@@ -6,7 +6,7 @@ Nothing is published yet: there is no release to download and no package index h
 
 | File | What is in it |
 |---|---|
-| `motion-0.1.0-linux-x86_64.tar.gz` | `lib/libmotion.so`, `include/motion.h`, `include/motion_controller.h`, this guide, the licenses |
+| `motion-0.1.0-linux-x86_64.tar.gz` | `lib/libmotion.so`, the C headers and `motion.hpp` in `include/`, the files for [CMake and pkg-config](#cmake-and-pkg-config), this guide, the licenses |
 | `verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl` | the Python package `motion` with the library inside, the licenses |
 
 ## Platform limits
@@ -42,6 +42,28 @@ tar -xzf motion-0.1.0-linux-x86_64.tar.gz -C /opt
 M=/opt/motion-0.1.0-linux-x86_64
 g++ -std=c++17 -I"$M/include" app.cpp -L"$M/lib" -lmotion -Wl,-rpath,"$M/lib" -o app
 ```
+
+### CMake and pkg-config
+
+The unpacked folder can be moved anywhere, as a whole: its files find the library from where they are. In a CMake project,
+with `-DCMAKE_PREFIX_PATH=/opt/motion-0.1.0-linux-x86_64`:
+
+```cmake
+find_package(motion 0.1 REQUIRED)
+target_link_libraries(app PRIVATE motion::motion)
+```
+
+It asks for C++17 in a project with C++, and works in one with C alone. A version fits if its first two numbers are the ones asked
+for and it is not older than that: 0.1.0 does not fit `find_package(motion 0.1.5)`. With pkg-config, which leaves the run path to you:
+
+```sh
+export PKG_CONFIG_PATH="$M/lib/pkgconfig"
+g++ -std=c++17 app.cpp $(pkg-config --cflags --libs motion) -Wl,-rpath,"$(pkg-config --variable=libdir motion)" -o app
+```
+
+This command needs a folder without spaces in its path; CMake does not mind them.
+
+### Rust and Python
 
 Rust has no crate. Declare the C functions and structs as
 [the example](https://github.com/allwinlucious/verified-trajectories/blob/main/examples/library/move.rs) does, then:
@@ -86,7 +108,14 @@ mode="time")`, each with its own mode, and returns one motion for each, to sampl
 [Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#once-per-control-cycle).
 `motion.JointController(cycle)` is the loop for a list of `motion.Joint`, with a stop of all of them.
 
-### C and C++
+### C++
+
+[`motion.hpp`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion.hpp) is one header for C++17 over the
+C functions below: `motion::plan(input)` calls `motion_plan`. What can fail returns a `motion::Result`: ask it for `ok()`, or call
+`value()`, which throws if there is none. Numbers for several joints come from `std::vector`, `std::array`, Eigen vectors and the
+like: [From C++](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#from-c).
+
+### C
 
 [`motion.h`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion.h) has the types and,
 in `MOTION_VERSION`, the version.
@@ -139,7 +168,7 @@ differences of the rounded samples. For a target a rounding error past the end o
 ends, the least motion can be a long detour ([what is missing](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-missing)). The exact statements and what they leave out are in
 [Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-proved).
 
-No proof covers the step that compiles and joins the proved code into `libmotion.so`, the header, the Python wrapper, your own
+No proof covers the step that compiles and joins the proved code into `libmotion.so`, the headers (`motion.hpp` too), the Python wrapper, your own
 declarations, or the packaging script. The script packages only a library that it has just had Bazel build from the
 checkout, which checks the proofs; it trusts the Rattle sources and compiler that it finds in `build/rattle-src`.
 

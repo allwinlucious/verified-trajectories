@@ -1,0 +1,5 @@
+project(part LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 14)
+find_package(motion 0.1 REQUIRED)
+add_library(part STATIC part.cpp)
+target_link_libraries(part PRIVATE motion::motion)

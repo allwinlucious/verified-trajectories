@@ -100,9 +100,10 @@ This checks the Lean part and downloads about 5 GB. [docs/reproduce.md](docs/rep
 part and the tests. CI checks all proofs on every change.
 
 What you should check yourself are the [specs](spec/): the proofs are only worth as much as what they prove. You also have
-to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C and Python
-wrappers, which are tested but not proved. One Rattle program is built without proofs: `tests/programs/cycle_cost`, a
-test that counts memory requests. It is not part of the library. See [docs/trust.md](docs/trust.md).
+to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
+Python wrappers, which are tested but not proved. Rattle code in two crates is built without proofs:
+`tests/programs/cycle_cost`, a test that counts memory requests, and `tools/bindings_trial/velocity_lib`, an early trial
+of calls from Python and C++. Neither is part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
 

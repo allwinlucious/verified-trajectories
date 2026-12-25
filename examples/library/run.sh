@@ -27,3 +27,9 @@ for name in move loop joints; do
   rust=$("$work/rust")
   python3 examples/library/check_output.py "$name" "$python" "$cpp" "$rust"
 done
+
+# The loop for three joints with motion.hpp: the same line as from C.
+g++ -std=c++17 -Wall -Werror -Iinclude examples/library/joints_hpp.cpp -L"$work" -lmotion -o "$work/cpp"
+hpp=$("$work/cpp")
+[ "$hpp" = "$cpp" ] || { echo "joints_hpp.cpp differs from joints.cpp: $hpp" >&2; exit 1; }
+echo "motion.hpp: the same"
