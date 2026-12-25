@@ -1,0 +1,77 @@
+-- For each kind of input the published contract allows only the answers of that kind, whatever the input is.
+from Rattle.attack_unlimited.specs use Fits
+from Rattle.unlimited.specs use
+    infinity, Legal, Numbers, Phases, Position, PositionKind, Rate, Rated, RateKind, Rows, States, Trapezoid, TrapezoidKind, Velocity, VelocityKind
+from Rattle.unlimited.specs.Lemmas.Kinds use one-position, one-rate, one-trapezoid, one-velocity
+from Rattle.unlimited.types use
+    plan-Error, plan-Answer, InvalidInput, LimitRange, NoMotion, Unbounded, TrajectoryDuration, WithoutJerk, Still, Steady, Moving,
+    plan-Kind, Invalid, Jerkless, Stuck, Here, Line, Endless, Outside, Moves
+from RattleGenerated.Prelude use Err, Ok, Result, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.Logic use inl, inr
+from std.Path use refl, subst
+
+as_kind : {M : Type 0} (K : plan-Kind → Type 0) → ((k k' : plan-Kind) → K k → K k' → k ≡ k')
+    → (k k' : plan-Kind) → K k → K k' → (r : Result (plan-Answer M) plan-Error) → Fits k' r → Fits k r
+as_kind K one k k' x y r fits = subst (λ z. Fits z r) (one k' k y x) fits
+
+pub rated : (K : plan-Kind → Type 0) → ((k k' : plan-Kind) → K k → K k' → k ≡ k')
+    → (x0 x1 b c m l : ℕ) (k : plan-Kind) → K k → (r : Result (plan-Answer Phases) plan-Error) → Rated K x0 x1 b c m l r → Fits k r
+rated K one x0 x1 b c m l k x (Ok Still) M = as_kind K one k Here x M.0 _ refl
+rated K one x0 x1 b c m l k x (Ok (Steady T)) M = as_kind K one k Line x M.0 _ (inl (T, refl))
+rated K one x0 x1 b c m l k x (Ok (Moving ((r, h, s, down), m'))) M = as_kind K one k Moves x M.0 _ (inl (_, refl))
+rated K one x0 x1 b c m l k x (Err InvalidInput) M = as_kind K one k Invalid x M.lower _ refl
+rated K one x0 x1 b c m l k x (Err LimitRange) (inl M) = as_kind K one k Outside x M.lower _ refl
+rated K one x0 x1 b c m l k x (Err LimitRange) (inr M) = as_kind K one k Moves x M.0 _ (inr (inl refl))
+rated K one x0 x1 b c m l k x (Err NoMotion) M = as_kind K one k Stuck x M.0 _ refl
+rated K one x0 x1 b c m l k x (Err Unbounded) M = as_kind K one k Endless x M.lower _ refl
+rated K one x0 x1 b c m l k x (Err TrajectoryDuration) (inl M, _) = as_kind K one k Line x M.lower _ (inr refl)
+rated K one x0 x1 b c m l k x (Err TrajectoryDuration) (inr M, _) = as_kind K one k Moves x M.0 _ (inr (inr refl))
+rated K one x0 x1 b c m l k x (Err WithoutJerk) M = as_kind K one k Jerkless x M.lower _ refl
+
+pub only_rate : (x0 x1 b c m l : ℕ) (k : plan-Kind) → RateKind x0 x1 b c m l k
+    → (r : Result (plan-Answer Phases) plan-Error) → Rate x0 x1 b c m l r → Fits k r
+only_rate x0 x1 b c m l = rated _ (one-rate x0 x1 b c m l) x0 x1 b c m l
+
+pub only_trapezoid : (p0 pf u w f v a : ℕ) (k : plan-Kind) → TrapezoidKind p0 pf u w f v a k
+    → (r : Result (plan-Answer Phases) plan-Error) → Trapezoid p0 pf u w f v a r → Fits k r
+only_trapezoid p0 pf u w f v a = rated _ (one-trapezoid p0 pf u w f v a) p0 pf u w v a
+
+pub only_velocity : (u b w f a j : ℕ) (k : plan-Kind) → VelocityKind u b w f a j k
+    → (r : Result (plan-Answer Phases) plan-Error) → Velocity u b w f a j r → Fits k r
+only_velocity u b w f a j = rated _ (one-velocity u b w f a j) u w b f a j
+
+pub only_position : (p0 pf u b w f v a j : ℕ) (k : plan-Kind) → PositionKind p0 pf u b w f v a j k
+    → (r : Result (plan-Answer Rows) plan-Error) → Position p0 pf u b w f v a j r → Fits k r
+only_position p0 pf u b w f v a j k x r M = go r M
+  where
+    K : plan-Kind → Type 0
+    K = PositionKind p0 pf u b w f v a j
+    to : (k' : plan-Kind) → K k' → (r : Result (plan-Answer Rows) plan-Error) → Fits k' r → Fits k r
+    to k' = as_kind K (one-position p0 pf u b w f v a j) k k' x
+    go : (r : Result (plan-Answer Rows) plan-Error) → Position p0 pf u b w f v a j r → Fits k r
+    go (Ok Still) M = to Here M.0 _ refl
+    go (Ok (Steady T)) M = to Line M.0 _ (inl (T, refl))
+    go (Ok (Moving (down, (p, z, h, q, c), v', a'))) M = to Moves M.0 _ (inl (_, refl))
+    go (Err InvalidInput) M = to Invalid M.lower _ refl
+    go (Err LimitRange) (inl M) = to Outside M.lower _ refl
+    go (Err LimitRange) (inr M) = to Moves M.0 _ (inr (inl refl))
+    go (Err NoMotion) M = to Stuck M.0 _ refl
+    go (Err Unbounded) M = absurd M.lower
+    go (Err TrajectoryDuration) (inl M, _) = to Line M.lower _ (inr refl)
+    go (Err TrajectoryDuration) (inr M, _) = to Moves M.0 _ (inr (inr refl))
+    go (Err WithoutJerk) M = to Jerkless M.lower _ refl
+
+-- An input that is not one has no other answer. So `blind` is refused, whose limit is not a number, and so is any answer for an infinite place.
+pub not_a_rate : (x0 x1 b c m l : ℕ) (r : Result (plan-Answer Phases) plan-Error) → (¬ (Numbers x0 x1 b c m l)) → Rate x0 x1 b c m l r → r ≡ Err InvalidInput
+not_a_rate x0 x1 b c m l r bad = only_rate x0 x1 b c m l Invalid (inl (bad, refl)) r
+
+pub not_a_velocity : (u b w f a j : ℕ) (r : Result (plan-Answer Phases) plan-Error) → (¬ (Numbers u w b f a j)) → Velocity u b w f a j r → r ≡ Err InvalidInput
+not_a_velocity u b w f a j r bad = only_velocity u b w f a j Invalid (inl (bad, refl)) r
+
+pub not_a_position : (p0 pf u b w f v a j : ℕ) (r : Result (plan-Answer Rows) plan-Error) → (¬ (States p0 pf u b w f v a j))
+    → Position p0 pf u b w f v a j r → r ≡ Err InvalidInput
+not_a_position p0 pf u b w f v a j r bad = only_position p0 pf u b w f v a j Invalid (inl (bad, refl)) r
+
+pub no_jerk_limit : (p0 pf u b w f v a : ℕ) (r : Result (plan-Answer Rows) plan-Error) → States p0 pf u b w f v a infinity
+    → Position p0 pf u b w f v a infinity r → r ≡ Err WithoutJerk
+no_jerk_limit p0 pf u b w f v a r good = only_position p0 pf u b w f v a infinity Jerkless (inr (good, inl (refl, refl))) r

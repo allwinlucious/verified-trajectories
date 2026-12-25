@@ -1,65 +1,115 @@
 -- The published contract refuses the answers of the wrong planners.
 use Rattle.position_jerk_general.specs as G
-from Rattle.unlimited.specs use ceiling, F, infinity, Jerked, Position, Stands, value, 𝕣
-from Rattle.unlimited.types use plan-Error, LimitRange, NoMotion, TrajectoryDuration
+use Rattle.position_state.specs.Motion as SM
+from Rattle.unlimited.specs.Lemmas.Kinds use one-position, one-rate
+from Rattle.unlimited.specs use
+    Allows, Brief, ceiling, F, gap, infinity, Jerked, Legal, Phases, Position, PositionKind, Rate, RateKind, Rows, Sloped, stand, value, 𝕣
+from Rattle.unlimited.types use
+    plan-Error, plan-Answer, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Still, Steady, Moving, plan-Kind, Invalid, Moves, Outside
 from RattleFloats.Proofs.Real use rat_reflects, ≤_trans
 from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌
-use RattleFloats.Solve.Rat as Q
-from RattleGenerated.Prelude use Bool, Err, None, Ok, Some, inl, inr, ℕ, ◌≡◌, ◌^◌
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌^◌, ◌⊎◌
 from native.Rat use ≤_antisymm
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use 𝟘, ◌≤◌
-from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
-from std.Path use refl, subst, sym
+from reals.Field.CompleteField use 𝟘, ◌≤◌, ◌+◌, ◌*◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, leb, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from native.Rat use ≤→leb
+from std.Bool use cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
-itself : (l r : ℕ) → value l ≺ 1000000000 // 1 → Stands l r → r ≡ l
-itself l r h (inl (_, e)) = e
-itself l r h (inr (big, _)) = absurd (h big)
+abbrev moves? : plan-Kind → Bool
+moves? Moves = true
+moves? k = false
 
--- `refuses`: no LimitRange for usual limits and states that the solver takes.
-pub no_range : (p0 pf u b w f v a j : ℕ) → G.Rest u b w f v a j → Position p0 pf u b w f v a j (Err LimitRange) → ⊥
-no_range p0 pf u b w f v a j rest (v', a', sv, sa, why) =
-    let lv = rest.7 in
-    let la = rest.8 in
-    let lj = rest.9 in
-    let ev = itself v v' lv.1 sv in
-    let ea = itself a a' la.1 sa in
-    elim why [
-      | inl off ↦ elim off.lower.0 [
-          | inl h ↦ h lv.0
-          | inr (inl h) ↦ h la.0
-          | inr (inr (inl h)) ↦ h lj.0
-          | inr (inr (inr (h, _))) ↦ lj.1 h
-        ]
-      | inr (inl k) ↦ k.lower.1 (subst (λ z. G.Rest u b w f z a' j) (sym ev) (subst (λ z. G.Rest u b w f v z j) (sym ea) rest))
-      | inr (inr (inl (_, _, _, never))) ↦ never (inl ea, inl ev)
-      | inr (inr (inr (_, never))) ↦ never (inl ea, inl ev)
-    ]
+-- What stands for a limit from 1e9 on.
+other : (l : ℕ) → 1000000000 // 1 ≼ value l → stand l ≡ ceiling
+other l big = rw (is _ (≤→leb (1000000000 // 1) (value l) big)) refl
+  where
+    is : (b : Bool) → native.Rat.Dec.T b → b ≡ true
+    is true _ = refl
+    is false h = absurd h
 
--- `stuck`: no NoMotion if there is a motion, of any duration, and no TrajectoryDuration if one takes at most 7000 s.
-pub no_stuck : (p0 pf u b w f v a j : ℕ) (t : ℝ) → Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j t
+-- ---- `refuses`: no LimitRange for a motion of a solver if nothing stands for another limit.
+
+pub rate_no_range : (x0 x1 b c m l : ℕ) → stand m ≡ m → RateKind x0 x1 b c m l Moves → Rate x0 x1 b c m l (Err LimitRange) → ⊥
+rate_no_range x0 x1 b c m l e k (inl M) = false≢true (ap moves? (one-rate x0 x1 b c m l Outside Moves M.lower k))
+rate_no_range x0 x1 b c m l e k (inr (_, inl (r, h, s, down, _, _, never))) = never (inl e)
+rate_no_range x0 x1 b c m l e k (inr (_, inr (_, never))) = never (inl e)
+
+-- Nor for a position without an acceleration limit, if the speed limit alone keeps the acceleration small. So cruises of any length are answered.
+pub no_range : (p0 pf u b w f v a j : ℕ) → stand v ≡ v → (stand a ≡ a) ⊎ Brief (value b) (value f) v (stand a) j
+    → PositionKind p0 pf u b w f v a j Moves → Position p0 pf u b w f v a j (Err LimitRange) → ⊥
+no_range p0 pf u b w f v a j ev ea k (inl M) = false≢true (ap moves? (one-position p0 pf u b w f v a j Outside Moves M.lower k))
+no_range p0 pf u b w f v a j ev (inl ea) k (inr (_, inl (down, p, _, _, never))) = never (inl ea, inl ev)
+no_range p0 pf u b w f v a j ev (inr brief) k (inr (_, inl (down, p, _, _, never))) = never (inr (inr brief), inl ev)
+no_range p0 pf u b w f v a j ev (inl ea) k (inr (_, inr (_, never))) = never (inl ea, inl ev)
+no_range p0 pf u b w f v a j ev (inr brief) k (inr (_, inr (_, never))) = never (inr (inr brief), inl ev)
+
+-- ---- `denies`: no InvalidInput for a motion of a solver. Kinds.antt has the other kinds.
+
+pub rate_no_denial : (x0 x1 b c m l : ℕ) → RateKind x0 x1 b c m l Moves → Rate x0 x1 b c m l (Err InvalidInput) → ⊥
+rate_no_denial x0 x1 b c m l k M = false≢true (ap moves? (one-rate x0 x1 b c m l Invalid Moves M.lower k))
+
+pub no_denial : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Moves → Position p0 pf u b w f v a j (Err InvalidInput) → ⊥
+no_denial p0 pf u b w f v a j k M = false≢true (ap moves? (one-position p0 pf u b w f v a j Invalid Moves M.lower k))
+
+-- ---- `stuck`: no NoMotion if there is a motion, of any duration, and no TrajectoryDuration if one takes at most 7000 s.
+
+pub rate_no_stuck : (x0 x1 b c m l : ℕ) (t : ℝ) → Sloped (𝕣 (gap x0 x1)) (F b) (F c) m l t → Rate x0 x1 b c m l (Err NoMotion) → ⊥
+rate_no_stuck x0 x1 b c m l t motion M = M.1 t motion
+
+pub rate_no_late : (x0 x1 b c m l : ℕ) (t : ℝ) → Sloped (𝕣 (gap x0 x1)) (F b) (F c) m l t → t ≤ 𝕣 (7000 // 1)
+    → Rate x0 x1 b c m l (Err TrajectoryDuration) → ⊥
+rate_no_late x0 x1 b c m l t motion in-time (_, (_, never)) = never t motion in-time
+
+pub no_stuck : (p0 pf u b w f v a j : ℕ) (t : ℝ) → Jerked (𝕣 (gap p0 pf)) (F u) (F b) (F w) (F f) v a j t
     → Position p0 pf u b w f v a j (Err NoMotion) → ⊥
-no_stuck p0 pf u b w f v a j t motion never = never t motion
+no_stuck p0 pf u b w f v a j t motion M = M.1 t motion
 
-pub no_late : (p0 pf u b w f v a j : ℕ) (t : ℝ) → Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j t
+pub no_late : (p0 pf u b w f v a j : ℕ) (t : ℝ) → Jerked (𝕣 (gap p0 pf)) (F u) (F b) (F w) (F f) v a j t
     → t ≤ 𝕣 (7000 // 1) → Position p0 pf u b w f v a j (Err TrajectoryDuration) → ⊥
-no_late p0 pf u b w f v a j t motion in-time (_, never) = never t motion in-time
+no_late p0 pf u b w f v a j t motion in-time (_, (_, never)) = never t motion in-time
 
--- `idle`: a joint is there only if it has nowhere to go.
-pub no_idle : (p0 pf u b w f v a j : ℕ) → Position p0 pf u b w f v a j (Ok None) → G.between p0 pf ≡ Q0
+-- ---- `idle`: a joint is there only if it has nowhere to go.
+
+pub rate_no_idle : (x0 x1 b c m l : ℕ) → Rate x0 x1 b c m l (Ok Still) → gap x0 x1 ≡ Q0
+rate_no_idle x0 x1 b c m l M =
+    ≤_antisymm _ _ (rat_reflects _ _ (lin (of_≡ M.1.5) (reify atom) unfold follows in tt))
+      (rat_reflects _ _ (lin (of_≡ M.1.5) (reify atom) unfold follows in tt))
+
+pub no_idle : (p0 pf u b w f v a j : ℕ) → Position p0 pf u b w f v a j (Ok Still) → gap p0 pf ≡ Q0
 no_idle p0 pf u b w f v a j M =
-    ≤_antisymm _ _ (rat_reflects _ _ (lin (of_≡ M.8) (reify atom) unfold follows in tt))
-      (rat_reflects _ _ (lin (of_≡ M.8) (reify atom) unfold follows in tt))
+    ≤_antisymm _ _ (rat_reflects _ _ (lin (of_≡ M.1.8) (reify atom) unfold follows in tt))
+      (rat_reflects _ _ (lin (of_≡ M.1.8) (reify atom) unfold follows in tt))
 
--- `timid`: what stands for a missing limit is the largest number below 1e9, and no motion is shorter than the answer's.
-pub no_other : (p0 pf u b w f v a j : ℕ) (down : Bool) (p : G.Words) (v' a' : ℕ) → 1000000000 // 1 ≼ value v
-    → Position p0 pf u b w f v a j (Ok (Some (down, p, v', a'))) → v' ≡ ceiling
-no_other p0 pf u b w f v a j down p v' a' big (inl (small, _), _, _, _, _) = absurd (small big)
-no_other p0 pf u b w f v a j down p v' a' big (inr (_, e), _, _, _, _) = e
+-- ---- `timid`: what stands for a missing limit is the largest number below 1e9, and no motion is shorter than the answer's
+-- least time. Next to a jump of the least time that is the one of another displacement, and every motion is longer than the answer by 2⁻¹⁰.
 
-pub no_slower : (p0 pf u b w f v a j : ℕ) (down : Bool) (p : G.Words) (v' a' : ℕ)
-    → Position p0 pf u b w f v a j (Ok (Some (down, p, v', a')))
-    → (best : ℝ) × G.Motion.Accurate (F j) best (G.Contract.total down p (F b) (F f))
-      × ((t : ℝ) → Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j t → best ≤ t)
-no_slower p0 pf u b w f v a j down p v' a' (_, _, _, _, (best, _, least, _, near)) = (best, near.0, least)
+pub rate_no_other : (x0 x1 b c m l : ℕ) (r h s : ℕ) (down : Bool) (m' : ℕ) → 1000000000 // 1 ≼ value m
+    → Rate x0 x1 b c m l (Ok (Moving ((r, h, s, down), m'))) → m' ≡ ceiling
+rate_no_other x0 x1 b c m l r h s down m' big M = M.1 ∙ other m big
+
+pub rate_no_slower : (x0 x1 b c m l : ℕ) (r h s : ℕ) (down : Bool) (m' : ℕ)
+    → Rate x0 x1 b c m l (Ok (Moving ((r, h, s, down), m')))
+    → (best : ℝ) × SM.Accurate best (F r + F h + F s)
+      × ((t : ℝ) → Sloped (𝕣 (gap x0 x1)) (F b) (F c) m l t
+          → (best ≤ t) ⊎ (F r + F h + F s + (F r + F h + F s) * 𝕣 (1 // (2 ^ 10)) ≤ t))
+rate_no_slower x0 x1 b c m l r h s down m' (_, _, _, _, _, (e, inl same, (best, quick, near))) =
+    (best, near, λ t motion. inl (quick.1 t (subst (λ z. Sloped (𝕣 z) (F b) (F c) m l t) (sym same) motion)))
+rate_no_slower x0 x1 b c m l r h s down m' (_, _, _, _, _, (e, inr (_, slower), (best, quick, near))) = (best, near, λ t motion. inr (slower t motion))
+
+pub no_other : (p0 pf u b w f v a j : ℕ) (down : Bool) (p z h k c : ℕ) (v' a' : ℕ) → 1000000000 // 1 ≼ value v
+    → Position p0 pf u b w f v a j (Ok (Moving (down, (p, z, h, k, c), v', a'))) → v' ≡ ceiling
+no_other p0 pf u b w f v a j down p z h k c v' a' big M = M.1 ∙ other v big
+
+pub no_slower : (p0 pf u b w f v a j : ℕ) (down : Bool) (p z h k c : ℕ) (v' a' : ℕ)
+    → Position p0 pf u b w f v a j (Ok (Moving (down, (p, z, h, k, c), v', a')))
+    → let T = G.Contract.total down (p, z, h, k, c) (F b) (F f) in
+      (best : ℝ) × G.Motion.Accurate (F j) best T
+      × ((t : ℝ) → Jerked (𝕣 (gap p0 pf)) (F u) (F b) (F w) (F f) v a j t → (best ≤ t) ⊎ (T + T * 𝕣 (1 // (2 ^ 10)) ≤ F j * t))
+no_slower p0 pf u b w f v a j down p z h k c v' a' (_, _, _, _, _, _, (e, inl same, _, (best, quick, near, _))) =
+    (best, near, λ t motion. inl (quick.1 t (subst (λ x. Jerked (𝕣 x) (F u) (F b) (F w) (F f) v a j t) (sym same) motion)))
+no_slower p0 pf u b w f v a j down p z h k c v' a' (_, _, _, _, _, _, (e, inr (_, slower), _, (best, quick, near, _))) =
+    (best, near, λ t motion. inr (slower t motion))
