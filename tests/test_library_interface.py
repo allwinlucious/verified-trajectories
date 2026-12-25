@@ -370,14 +370,14 @@ class Wrapper(unittest.TestCase):
             self.assertEqual(self.plan(target=state).duration, self.plan().duration)
 
     def test_errors_say_what_is_wrong(self):
-        with self.assertRaisesRegex(motion.InvalidInput, "outside what the library accepts"):
+        with self.assertRaisesRegex(motion.InvalidInput, "outside the accepted range"):
             self.plan(v_max=0)
         with self.assertRaisesRegex(motion.TrajectoryDuration, "7000 s"):
             self.plan(v_max=1e-6)
         for control in ("Position", "velocty", "", 0, None):
             with self.subTest(control), self.assertRaisesRegex(motion.InvalidInput, "control is"):
                 self.plan(control=control)
-        with self.assertRaisesRegex(motion.InvalidInput, "outside what the library accepts"):
+        with self.assertRaisesRegex(motion.InvalidInput, "outside the accepted range"):
             self.plan().sample(-1)
 
     def test_integers_beyond_binary64(self):
