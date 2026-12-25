@@ -1,5 +1,5 @@
 == depends on
-motion ramps
+joint_modes motion multi_axis ramps shared_motion unlimited
 
 == rattle/queries/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
@@ -7,8 +7,12 @@ rattle_library(
 name = "queries",
 visibility = ["//visibility:public"],
 deps = [
+"//joint_modes",
 "//motion",
+"//multi_axis",
 "//ramps",
+"//shared_motion",
+"//unlimited",
 "@rattle//library/std",
 ],
 )
@@ -27,9 +31,10 @@ deps = [
 
 == rattle/queries/src/extrema.rt
 #![dialect(Rattle)]
+ghost { from reals.Rational.Rat use 𝟘, ◌<◌ as ◌≺◌ };
 use motion::input::Error;
 use motion::sample::{ Trajectory, wellformed };
-use ramps::nat::{ D, at_most, constant, decode, times };
+use ramps::nat::{ D, at_most, constant, copy, decode, minus, times };
 use crate::leg::{ Leg, forward, legs, lowest, mirrored, origin };
 use crate::number::{ down, opposite, rounded };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Extrema { pub least: f64, pub least_at: f64, pub greatest:
@@ -37,6 +42,16 @@ use crate::number::{ down, opposite, rounded };
 #[total] pub fn open(tr: &Trajectory) -> Option<(D, Vec<Leg>, D, D)>
   ensures { specs.Opened tr.now result }
   ensures size { specs.Scaled result }
+#[total] pub fn range<level l>(all: &[Leg], q: &D, j: &D, y: &D) -> Result<Extrema, Error>
+  where l >= 1, logic l
+  requires { (q.now.1 ≤ 4398046511104)
+  × (j.now.1 ≤ 1074)
+  × (y.now.1 ≤ 4296) }
+  requires scales { (𝟘 ≺ j.now.0)
+  × (𝟘 ≺ y.now.0) }
+  requires walk { specs.Walk all.now
+  × specs.Starts all.now q.now.0 }
+  ensures { (Good : Type 0) → Good → specs.RangeOf Good (specs.Takes all.now j.now.0 y.now.0) result }
 #[total] pub fn extrema<level l>(tr: &Trajectory) -> Result<Extrema, Error>
   where l >= 1, logic l
   ensures exact { specs.Extremes tr.now result }
@@ -44,19 +59,75 @@ use crate::number::{ down, opposite, rounded };
 
 == rattle/queries/src/first.rt
 #![dialect(Rattle)]
+ghost { from reals.Rational.Rat use 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
 use motion::input::Error;
 use motion::sample::{ Trajectory, velocity_row };
 use ramps::input::finite;
-use ramps::nat::{ D, constant, decode, sub, times };
+use ramps::nat::{ D, constant, copy, decode, plus, sub, times };
 use crate::extrema::open;
-use crate::leg::{ Leg, peak, size_of };
+use crate::leg::{ Leg, covered, size_of, speeds };
 use crate::number::{ leq, nought, rounded, whole };
 use crate::seek::{ Found, seek };
+#[total] pub fn timely(place: u64, start: u64) -> bool
+  ensures { result ≡ true → specs.Finite place
+  × specs.Time start }
+  ensures back { result ≡ false → ¬ (specs.Finite place
+  × specs.Time start) }
+#[total] pub fn arrives(x: &D, target: &D, from: &D, end: &D) -> bool
+  requires { (x.now.1 ≤ 1074)
+  × (target.now.1 ≤ 1074)
+  × (from.now.1 ≤ 4296)
+  × (end.now.1 ≤ 4398046511104) }
+  ensures { result ≡ true → (x.now.0 ≡ target.now.0)
+  × (from.now.0 ≼ end.now.0) }
+  ensures back { result ≡ false → ¬ ((x.now.0 ≡ target.now.0)
+  × (from.now.0 ≼ end.now.0)) }
+#[total] pub fn first_on<level l>(all: &[Leg], x: &D, from: &D, j: &D, there: bool, end: &D) -> Result<Option<
+  f64>, Error>
+  where l >= 1, logic l
+  requires { (x.now.1 ≤ 4296)
+  × (from.now.1 ≤ 4296)
+  × (j.now.1 ≤ 1074)
+  × (end.now.1 ≤ 4398046511104) }
+  requires scale { 𝟘 ≺ j.now.0 }
+  requires start { 𝟘 ≼ from.now.0 }
+  requires walk { specs.Walk all.now }
+  requires reach { there ≡ true → from.now.0 ≼ end.now.0 }
+  ensures { specs.Sighted all.now x.now.0 from.now.0 j.now.0 there end.now.0 result }
 #[total] pub fn first_time_at<level l>(tr: &Trajectory, position: f64, after: f64) -> Result<Option<f64>, Error
   >
   where l >= 1, logic l
   ensures exact { specs.Answered tr.now position after result }
   ensures replies { specs.Replies tr.now position after result }
+  ensures hits { specs.Hits tr.now position after result }
+#[total] pub fn first_time_at_speed<level l>(tr: &Trajectory, speed: f64, after: f64) -> Result<Option<f64>,
+  Error>
+  where l >= 1, logic l
+  ensures exact { specs.SpeedAnswered tr.now speed after result }
+  ensures replies { specs.Replies tr.now speed after result }
+
+== rattle/queries/src/joint.rt
+#![dialect(Rattle)]
+use crate::extrema::{ Extrema, extrema };
+use crate::first::{ first_time_at, first_time_at_speed };
+use crate::shared::{ shared_extrema, shared_first_time_at, shared_first_time_at_speed };
+use joint_modes::motion::Motion;
+use motion::input::Error;
+#[total] pub fn motion_extrema<level l>(motion: &Motion) -> Result<Extrema, Error>
+  where l >= 1, logic l
+  ensures exact { specs.MotionExtremes motion.now result }
+  ensures accepts { specs.MotionAccepts motion.now result }
+#[total] pub fn motion_first_time_at<level l>(motion: &Motion, position: f64, after: f64) -> Result<Option<f64
+  >, Error>
+  where l >= 1, logic l
+  ensures exact { specs.MotionAnswered motion.now position after result }
+  ensures replies { specs.MotionReplies motion.now position after result }
+  ensures hits { specs.MotionHits motion.now position after result }
+#[total] pub fn motion_first_time_at_speed<level l>(motion: &Motion, speed: f64, after: f64) -> Result<Option<
+  f64>, Error>
+  where l >= 1, logic l
+  ensures exact { specs.MotionSpeedAnswered motion.now speed after result }
+  ensures replies { specs.MotionReplies motion.now speed after result }
 
 == rattle/queries/src/leg.rt
 #![dialect(Rattle)]
@@ -66,22 +137,26 @@ use ramps::nat::{ D, constant, copy, decode, minus, plus, sub, times };
 use std::marker::Model;
 use crate::number::{ Root, before, high, leq, low, nought, whole };
 ghost { from reals.Rational.Rat use ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, 𝟘 };
-#[derive(Drop)] #[total] pub struct Leg { pub a: D, pub w: D, pub q: D, pub jerk: u32, pub start: D, pub end: D
-  , pub last: D, ghost small:
+#[derive(Drop)] #[total] pub struct Leg { pub a: D, pub w: D, pub q: D, pub rate: D, pub start: D, pub end: D,
+  pub last: D, ghost small:
   { (a.1 ≤ 4398046511104)
   × (w.1 ≤ 4398046511104)
   × (q.1 ≤ 4398046511104)
   × (start.1 ≤ 4398046511104)
   × (end.1 ≤ 4398046511104)
-  × (last.1 ≤ 4398046511104) }
-  , ghost ends: { last.0 ≡ specs.height ((a.0, w.0, q.0), jerk, start.0, end.0) end.0 }, }
+  × (last.1 ≤ 70368744177664)
+  × (rate.1 ≤ 4398046511104) }
+  , ghost ends: { last.0 ≡ specs.height ((a.0, w.0, q.0), rate.0, start.0, end.0) end.0 }, }
 impl Model for Leg { ghost Value =
    { specs.Leg }; ghost Leg =
-   { λ a w q jerk start end last. ((a.0, w.0, q.0), jerk, start.0, end.0) }; }
+   { λ a w q rate start end last. ((a.0, w.0, q.0), rate.0, start.0, end.0) }; }
 #[derive(Drop)] pub struct Spot { pub value: Root, pub time: Root, }
 impl Model for Spot { ghost Value =
    { specs.Spot }; ghost Spot =
    { λ value time. (value, time) }; }
+#[total] pub fn sign(jerk: u32) -> D
+  ensures { result.0 ≡ specs.sign jerk }
+  ensures size { result.1 ≡ 0 }
 #[total] pub fn legs(tr: &Trajectory, j: &D) ->(Vec<Leg>, D, D)
   requires { (j.now.0 ≡ specs.value tr.now.j)
   × (j.now.1 ≤ 1074) }
@@ -96,6 +171,10 @@ impl Model for Spot { ghost Value =
   ensures { result ≡ specs.mirror g.now }
 #[total] pub fn mirrored(legs: &[Leg]) -> Vec<Leg>
   ensures { result ≡ specs.mirrored legs.now }
+#[total] pub fn quick(g: &Leg) -> Leg
+  ensures { result ≡ specs.quick g.now }
+#[total] pub fn speeds(legs: &[Leg]) -> Vec<Leg>
+  ensures { result ≡ specs.speeds legs.now }
 #[total] pub fn height(g: &Leg, at: &D) -> D
   requires { at.now.1 ≤ 4398046511104 }
   ensures { result.0 ≡ specs.height g.now at.now.0 }
@@ -104,26 +183,29 @@ impl Model for Spot { ghost Value =
   ensures { result ≡ specs.dip g.now }
 #[total] pub fn lowest(from: Spot, legs: &[Leg]) -> Spot
   ensures { result ≡ specs.lowest from legs.now }
-#[total] pub fn origin(tr: &Trajectory, j: &D, down: bool) -> Spot
-  requires { (j.now.0 ≡ specs.value tr.now.j)
-  × (j.now.1 ≤ 1074) }
-  ensures { result ≡ (specs.whole (specs.signed down (specs.initial tr.now) .2), specs.whole 𝟘) }
+#[total] pub fn origin(q: &D) -> Spot
+  requires { q.now.1 ≤ 70368744177664 }
+  ensures { result ≡ (specs.whole q.now.0, specs.whole 𝟘) }
 #[total] pub fn size_of(x: D) -> D
   requires { x.1 < 2 ^ 64 }
   ensures { result.0 ≡ specs.mag x.0 }
   ensures size { result.1 ≤ x.1 }
-#[total] pub fn peak(legs: &[Leg]) -> D
-  ensures { result.0 ≡ specs.peak 𝟘 legs.now }
-  ensures size { result.1 ≤ 70368744177664 }
+#[total] pub fn covered(legs: &[Leg], miss: &D, c: &D) -> bool
+  requires { (miss.now.1 ≤ 70368744177664)
+  × (c.now.1 ≤ 70368744177664) }
+  ensures { result ≡ specs.covered legs.now miss.now.0 c.now.0 }
 
 == rattle/queries/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod extrema;
 pub mod first;
+pub mod joint;
 pub mod leg;
 pub mod number;
+pub mod phases;
 pub mod seek;
+pub mod shared;
 
 == rattle/queries/src/main.rt
 #![targets("x86_64-linux")]
@@ -181,6 +263,34 @@ impl Model for Root { ghost Value =
   requires start { specs.low 𝟘 x ≡ true }
   ensures { specs.Rounded x y.now.0 result }
 
+== rattle/queries/src/phases.rt
+#![dialect(Rattle)]
+use joint_modes::motion::Motion;
+use motion::input::Error;
+use motion::sample::{ Trajectory, rounded };
+use ramps::nat::{ D, constant, copy, decode, sub, times };
+use shared_motion::sample::Shared;
+use crate::extrema::open;
+use crate::leg::Leg;
+use crate::number::leq;
+use crate::shared::open as open_shared;
+ghost { from reals.Rational.Rat use 𝟘, ◌<◌ as ◌≺◌, ◌//◌ };
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Phase { pub start: f64, pub length: f64, pub jerk: f64, pub
+  p: f64, pub v: f64, pub a: f64, }
+#[total] pub fn phases<level l>(tr: &Trajectory) -> Result<Vec<Phase>, Error>
+  where l >= 1, logic l
+  ensures exact { specs.Phased tr.now result }
+  ensures drawn { specs.Motion tr.now → specs.Drawn (specs.value tr.now.j) (1 // (2 ^ 0)) (specs.legs tr.now) }
+#[total] pub fn shared_phases<level l>(m: &Shared) -> Result<Vec<Phase>, Error>
+  where l >= 1, logic l
+  ensures exact { specs.SharedPhased m.now result }
+  ensures drawn
+    { specs.Moves m.now → specs.Drawn (specs.value m.now.j) (specs.value m.now.den) (specs.parts m.now) }
+#[total] pub fn motion_phases<level l>(motion: &Motion) -> Result<Vec<Phase>, Error>
+  where l >= 1, logic l
+  ensures exact { specs.MotionPhased motion.now result }
+  ensures accepts { specs.MotionGiven motion.now result }
+
 == rattle/queries/src/seek.rt
 #![dialect(Rattle)]
 use ramps::nat::{ D, copy, decode, minus, sub, times };
@@ -195,9 +305,49 @@ ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, 
   requires start { 𝟘 ≼ from.now.0 }
   ensures { specs.Sought legs.now x.now.0 from.now.0 j.now.0 result }
 
+== rattle/queries/src/shared.rt
+#![dialect(Rattle)]
+ghost { from reals.Rational.Rat use ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ℚ, 𝟘 };
+use motion::input::Error;
+use ramps::fixed::{ F, blank, heap, set_decode, set_times };
+use ramps::nat::{ D, at_most, constant, copy, decode, minus, plus, sub, times };
+use shared_motion::phases::{ Room, level, row };
+use shared_motion::sample::{ Shared, formed };
+use std::marker::Model;
+use crate::extrema::{ Extrema, range };
+use crate::first::{ arrives, first_on, timely };
+use crate::leg::{ Leg, forward, sign, speeds };
+use crate::number::{ leq, nought };
+type Phase =
+  (D, u32);
+#[derive(Drop)] #[total] struct Stage { length: D, sets: bool, to: D, rate: D, ghost small:
+  { (length.1 ≤ 524288)
+  × (to.1 ≤ 8192)
+  × (rate.1 ≤ 8192) }, }
+impl Model for Stage { ghost Value =
+   { specs.Stage }; ghost Stage =
+   { λ length sets to rate. (length.0, sets, to.0, rate.0) }; }
+#[total] pub fn open(m: &Shared) -> Option<(D, Vec<Leg>, D)>
+  ensures { specs.Parted m.now result }
+  ensures size { specs.Kept result }
+#[total] pub fn shared_extrema<level l>(m: &Shared) -> Result<Extrema, Error>
+  where l >= 1, logic l
+  ensures exact { specs.SharedExtremes m.now result }
+  ensures accepts { specs.SharedAccepts m.now result }
+  ensures same { specs.Moves m.now → specs.Same m.now }
+#[total] pub fn shared_first_time_at<level l>(m: &Shared, position: f64, after: f64) -> Result<Option<f64>,
+  Error>
+  where l >= 1, logic l
+  ensures exact { specs.SharedAnswered m.now position after result }
+  ensures replies { specs.SharedReplies m.now position after result }
+#[total] pub fn shared_first_time_at_speed<level l>(m: &Shared, speed: f64, after: f64) -> Result<Option<f64>,
+  Error>
+  where l >= 1, logic l
+  ensures exact { specs.SharedSpeedAnswered m.now speed after result }
+  ensures replies { specs.SharedReplies m.now speed after result }
+
 == rattle/queries/specs/Along.antt
 from Prim.Native.Nat use ◌^◌
-from Rattle.motion.specs use sign
 from Rattle.queries.specs.Model use Leg
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -205,36 +355,60 @@ from reals.Field.CompleteField use rat, ◌*◌, ◌+◌
 from reals.Rational.Rat use ◌//◌
 abbrev pub along : Leg → ℝ → ℝ
 along g l =
-  rat g.0.2 + rat (6 // (2 ^ 0)) * (rat g.0.1 * l) + rat (3 // (2 ^ 0)) * (rat g.0.0 * (l * l)) + rat (sign g.1
-  ) * (l * l * l)
+  rat g.0.2 + rat (6 // (2 ^ 0)) * (rat g.0.1 * l) + rat (3 // (2 ^ 0)) * (rat g.0.0 * (l * l)) + rat g.1 * (l
+  * l * l)
 
 == rattle/queries/specs/Lib.antt
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, eqb, false, true, ℕ, ⊤, [], ◌%◌,
-  ◌&&◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, Some, eqb, false, length, true, ℕ,
+  ⊤, [], ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.types use input-Error, input-Input, InvalidInput, TrajectoryDuration, sample-Trajectory
-from Rattle.queries.types use extrema-Extrema
+from Rattle.motion.types use axes-Axis, input-Error, input-Input, InvalidInput, TrajectoryDuration,
+  sample-Trajectory
+from Rattle.group_motion.types use group-Pace
+use Rattle.joint_modes.specs as J
+use Rattle.motion.specs.Raise as R
+from Rattle.motion.specs.Axes use Planned as PlannedAxes
+from Rattle.joint_modes.types use joints-Joint, joints-Plan, motion-Motion, Own, Shared as Together
+from Rattle.queries.types use extrema-Extrema, phases-Phase
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌⊖◌, ◌≤◌ as ◌≤ℝ◌, neg as rneg
-from reals.Rational.Rat use ℚ, leb, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from reals.Rational.Rat use ℚ, leb, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 from std.Bool use cond
 from std.Option use none, some
 pub from Rattle.motion.specs use Brief, Finite, Forward, Phase, Scale, State3, Time, Wellformed, advance, enter
   , full, initial, length-of, mag, phase, reached, sign, signed, six-jj, state-is, value, velocity_row
 pub from Rattle.motion.specs.Raise use Always
 pub from Rattle.queries.specs.Model use Above, Below, Last, Leg, Lowered, Met, Root, Rounded, Sought, Spot,
-  Struck, apart, before, bend, better, clear, crest, dip, dipped, dips-to, end-of, forward, free, height, high
-  , hits, infinity, larger, later, legs-from, low, lowest, lowest-on, mirror, mirrored, negative, overflow,
-  peak, start-of, swap, swiftest, touches, turns, under, whole
+  Struck, apart, before, bend, better, clear, covered, covers, dip, dipped, dips-to, end-of, forward, free,
+  height, high, hits, flat, infinity, later, legs-from, low, lowest, lowest-on, mirror, mirrored, negative,
+  overflow, start-of, touches, turns, under, whole
 pub from Rattle.queries.specs.Along use along
-pub from Rattle.queries.specs.Points use On, Somewhere
+pub from Rattle.queries.specs.Points use Linked, On, Somewhere, Starts, Takes, Walk
+pub from Rattle.queries.specs.Question use FirstOf, GivenOf, GreatestOf, LeastOf, Lowers, NowhereOf, Raises,
+  RangeOf, Rounds, Sighted, TimeOf, number
 pub mod Along
 pub mod Points
+pub mod Question
+pub from Rattle.queries.specs.Slopes use quick, speeds
+pub mod Slopes
+pub from Rattle.queries.specs.Shared use entry, held, pace, paced, Finishing, Goes, Kept, Moves, Only, Pacing,
+  Same, Parted, Piece, Placed, Requested, SharedAccepts, SharedAnswered, SharedExtremes, SharedReplies,
+  SharedSpeedAnswered, Short, Speeds, Stage, blend, lasting, opens, parts, pull, pushed, ruled, staged, stages
+  , starts, strip, Sized, weave
+pub mod Shared
+pub from Rattle.shared_motion.specs use Formed, has-target, mixed, square
+pub from Rattle.shared_motion.specs use whole as span
+pub from Rattle.shared_motion.specs use Sized as Fitting, strip as held-strip, row as a-row, level as a-level,
+  signed as with-sign
 pub from Rattle.queries.specs.Rounding use Down, Floor, TooLarge, Turned, Up
 pub mod Rounding
+pub from Rattle.queries.specs.Phases use Among, Cut, Drawn, Listed, Shows, tall
+pub mod Phases
 pub mod Model
 abbrev pub phases : sample-Trajectory → List Phase
 phases tr =
@@ -247,59 +421,25 @@ finish tr =
   𝟘 ⊞ (phase tr 0) .0 ⊞ (phase tr 1) .0 ⊞ (phase tr 2) .0 ⊞ (phase tr 3) .0 ⊞ (phase tr 4) .0 ⊞ (phase tr 5) .0
   ⊞ (phase tr 6) .0
 abbrev pub Passes : sample-Trajectory → ℝ → ℝ → Type 1
-Passes tr t p =
-  Somewhere (legs tr) (rat (value tr.j) ⊛ t) (rat (six-jj tr) ⊛ p)
-abbrev pub Rounds : Float → ℝ → Type 0
-Rounds x t =
-  (w : ℕ)
-  × (x ≡ from_bits w)
-  × Floor w t
-abbrev pub Lowers : Float → ℝ → Type 0
-Lowers x p =
-  (w : ℕ)
-  × (x ≡ from_bits w)
-  × Down w p
-abbrev pub Raises : Float → ℝ → Type 0
-Raises x p =
-  (w : ℕ)
-  × (x ≡ from_bits w)
-  × Up w p
+Passes tr =
+  Takes (legs tr) (value tr.j) (six-jj tr)
+abbrev pub Runs : sample-Trajectory → ℝ → ℝ → Type 1
+Runs tr =
+  Takes (speeds (legs tr)) (value tr.j) ((6 // (2 ^ 0)) ⊠ value tr.j)
 abbrev pub Motion : sample-Trajectory → Type 0
 Motion tr =
   Wellformed tr
   × Scale tr
   × Forward tr
 abbrev pub Least : sample-Trajectory → ℝ → ℝ → Type 1
-Least tr m s =
-  Passes tr s m
-  × ((t p : ℝ) → Passes tr t p → m ≤ℝ p)
-  × ((t : ℝ) → Passes tr t m → s ≤ℝ t)
+Least tr =
+  LeastOf (Passes tr)
 abbrev pub Greatest : sample-Trajectory → ℝ → ℝ → Type 1
-Greatest tr m s =
-  Passes tr s m
-  × ((t p : ℝ) → Passes tr t p → p ≤ℝ m)
-  × ((t : ℝ) → Passes tr t m → s ≤ℝ t)
+Greatest tr =
+  GreatestOf (Passes tr)
 abbrev pub Extremes : sample-Trajectory → Result extrema-Extrema input-Error → Type 1
-Extremes tr (Ok out) =
-  Lift { 0, 1 } (Motion tr)
-  × ((m : ℝ)
-  × (s : ℝ)
-  × Least tr m s
-  × Lift { 0, 1 } (Lowers out.least m)
-  × Lift { 0, 1 } (Rounds out.least_at s))
-  × ((m : ℝ)
-  × (s : ℝ)
-  × Greatest tr m s
-  × Lift { 0, 1 } (Raises out.greatest m)
-  × Lift { 0, 1 } (Rounds out.greatest_at s))
-Extremes tr (Err InvalidInput) =
-  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (¬ (Motion tr))) (Lift { 0, 1 } (Motion tr)
-  × ((t : ℝ)
-  × (p : ℝ)
-  × ◌⊎◌ { 1, 1 } (Least tr p t) (Greatest tr p t)
-  × Lift { 0, 1 } (TooLarge t)))
-Extremes tr (Err _) =
-  Lift { 0, 1 } ⊥
+Extremes tr =
+  RangeOf (Motion tr) (Passes tr)
 abbrev pub Unplanned : sample-Trajectory → Type 0
 Unplanned tr =
   (¬ (Motion tr
@@ -315,26 +455,39 @@ Asked tr x from' =
   Motion tr
   × Finite (to_bits x)
   × Time (to_bits from')
-abbrev pub number : Float → ℝ
-number x =
-  rat (value (to_bits x))
 abbrev pub First : sample-Trajectory → Float → Float → ℝ → Type 1
-First tr x from' s =
-  Passes tr s (number x)
-  × Lift { 0, 1 } (number from' ≤ℝ s)
-  × ((t : ℝ) → Passes tr t (number x) → number from' ≤ℝ t → s ≤ℝ t)
+First tr x from' =
+  FirstOf (Passes tr) (number x) (number from')
 abbrev pub Nowhere : sample-Trajectory → Float → Float → Type 1
 Nowhere tr x from' =
-  (t : ℝ) → Passes tr t (number x) → number from' ≤ℝ t → ⊥
+  NowhereOf (Passes tr) (number x) (number from')
 abbrev pub slack : sample-Trajectory → ℚ
 slack tr =
-  cond (eqb tr.row 2) (4 // (2 ^ 52)) (cond (eqb tr.row 3) (1 // (2 ^ 43)) (cond (eqb tr.row 5) (6 // (2 ^ 53)
-  ) (cond (eqb (tr.v0 % 9223372036854775808) 0 && eqb (tr.vf % 9223372036854775808) 0) (4 // (2 ^ 53)) (8 // (
-  2 ^ 52)))))
+  cond (eqb tr.row 2) (4 // (2 ^ 52)) (cond (eqb tr.row 3) (1 // (2 ^ 43)) (8 // (2 ^ 52)))
+abbrev pub resting : sample-Trajectory → Bool
+resting tr =
+  eqb tr.row 5 || (eqb tr.row 4 && (eqb (tr.v0 % 9223372036854775808) 0 && (eqb (tr.a0 % 9223372036854775808) 0
+  && (eqb (tr.vf % 9223372036854775808) 0 && eqb (tr.af % 9223372036854775808) 0))))
+abbrev pub allowed : ℚ → ℚ → ℚ
+allowed far end =
+  (25 // (2 ^ 53)) ⊠ far ⊞ cond (leb end 𝟘) 𝟘 (1 // (2 ^ 1034))
+abbrev pub gliding : sample-Trajectory → Bool
+gliding tr =
+  eqb tr.row 2 && (eqb tr.j 4607182418800017408 && eqb (tr.lim % 9223372036854775808) 0)
+abbrev pub drift : ℚ → ℚ → ℚ
+drift speed end =
+  mag speed ⊠ ((1 // (2 ^ 50)) ⊠ end ⊞ (1 // (2 ^ 1000)))
+abbrev pub distance : sample-Trajectory → ℚ
+distance tr =
+  mag (value tr.pf ⊟ value tr.p0)
+abbrev pub near : sample-Trajectory → ℚ → List Leg → ℚ → ℚ → Bool
+near tr jj gs end last =
+  cond (resting tr) (leb (mag (last ⊟ jj ⊠ value tr.pf)) (jj ⊠ allowed (distance tr) end)) (cond (gliding tr) (
+  leb (mag (last ⊟ jj ⊠ value tr.pf)) (jj ⊠ drift (value tr.v0) end)) (covered gs (mag (last ⊟ jj ⊠ value tr.pf
+  )) (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ end))))
 abbrev pub Near : sample-Trajectory → Type 0
 Near tr =
-  mag ((reached tr) .2 ⊟ six-jj tr ⊠ value tr.pf) ≼ slack tr ⊠ ((6 // (2 ^ 0)) ⊠ (peak 𝟘 (legs tr) ⊠ length-of
-  tr))
+  near tr (six-jj tr) (legs tr) (length-of tr) (reached tr) .2 ≡ true
 abbrev pub Targeted : sample-Trajectory → Float → Float → Type 0
 Targeted tr x from' =
   (velocity_row tr.row ≡ false)
@@ -345,32 +498,45 @@ abbrev pub Ending : sample-Trajectory → ℝ → Type 1
 Ending tr T =
   rat (value tr.j) ⊛ T ≡ rat (length-of tr)
 abbrev pub Answered : sample-Trajectory → Float → Float → Result (Option Float) input-Error → Type 1
-Answered tr x from' (Ok (some t)) =
-  Lift { 0, 1 } (Asked tr x from')
-  × ((s : ℝ)
-  × Lift { 0, 1 } (Rounds t s)
-  × ◌⊎◌ { 1, 1 } (First tr x from' s) (Nowhere tr x from'
-  × Lift { 0, 1 } (Targeted tr x from')
-  × Ending tr s))
-Answered tr x from' (Ok none) =
-  Lift { 0, 1 } (Asked tr x from')
-  × Nowhere tr x from'
-  × Lift { 0, 1 } (¬ (Targeted tr x from'))
-Answered tr x from' (Err InvalidInput) =
-  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (¬ (Asked tr x from'))) (Lift { 0, 1 } (Asked tr x from')
-  × ((s : ℝ)
-  × Lift { 0, 1 } (TooLarge s)
-  × ◌⊎◌ { 1, 1 } (First tr x from' s) (Nowhere tr x from'
-  × Lift { 0, 1 } (Targeted tr x from')
-  × Ending tr s)))
-Answered tr x from' (Err _) =
-  Lift { 0, 1 } ⊥
+Answered tr x from' =
+  TimeOf (Asked tr x from') (Passes tr) (number x) (number from') (Targeted tr x from') (Ending tr)
 abbrev pub Replies : sample-Trajectory → Float → Float → Result (Option Float) input-Error → Type 0
 Replies tr x from' (Ok out) =
   ⊤
 Replies tr x from' (Err e) =
   Finite (to_bits x)
   × Time (to_bits from') → Unplanned tr
+abbrev pub Issued : sample-Trajectory → Type 1
+Issued tr =
+  ◌⊎◌ { 1, 1 } ((i : input-Input)
+  × R.Planned i (Ok tr)
+  × R.Safe i (Ok tr)) ((as' : List axes-Axis)
+  × (line : Bool)
+  × (trs : List sample-Trajectory)
+  × (n : ℕ)
+  × PlannedAxes as' line (Ok trs)
+  × (get_elem? trs n ≡ Some tr))
+abbrev pub Of-target : sample-Trajectory → Float → Float → Type 0
+Of-target tr x from' =
+  ((resting tr ≡ true)
+  ⊎ (gliding tr ≡ true))
+  × (𝟘 ≺ length-of tr)
+  × (value (to_bits x) ≡ value tr.pf)
+  × (value tr.j ⊠ value (to_bits from') ≼ length-of tr)
+abbrev pub Hits : sample-Trajectory → Float → Float → Result (Option Float) input-Error → Type 1
+Hits tr x from' (Ok (some t)) =
+  Lift ⊤
+Hits tr x from' (Ok none) =
+  Of-target tr x from' → ¬ (Issued tr)
+Hits tr x from' (Err e) =
+  Lift ⊤
+abbrev pub Paced : sample-Trajectory → Float → Float → Type 0
+Paced tr x from' =
+  (value (to_bits x) ≡ value tr.vf)
+  × (value tr.j ⊠ value (to_bits from') ≼ length-of tr)
+abbrev pub SpeedAnswered : sample-Trajectory → Float → Float → Result (Option Float) input-Error → Type 1
+SpeedAnswered tr x from' =
+  TimeOf (Asked tr x from') (Runs tr) (number x) (number from') (Paced tr x from') (Ending tr)
 abbrev pub Opened : sample-Trajectory → Option ((ℚ
   × ℕ
   × ℕ)
@@ -405,15 +571,84 @@ Scaled (some (j, all, end, last)) =
   (j.1 ≤ 1074)
   × (end.1 ≤ 4398046511104)
   × (last.1 ≤ 4398046511104)
-abbrev pub near : sample-Trajectory → ℚ → List Leg → ℚ → ℚ → Bool
-near tr jj gs end last =
-  leb (mag (last ⊟ jj ⊠ value tr.pf)) (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ (peak 𝟘 gs ⊠ end)))
 abbrev pub Final : sample-Trajectory → ℚ → ℚ → ℚ → List Leg → ℚ → ℚ → Type 0
 Final tr p F jj gs end last =
   (velocity_row tr.row ≡ false)
   × (p ≡ value tr.pf)
   × (F ≼ end)
   × (near tr jj gs end last ≡ true)
+abbrev pub MotionExtremes : motion-Motion → Result extrema-Extrema input-Error → Type 1
+MotionExtremes (Own tr) r =
+  Extremes tr r
+MotionExtremes (Together m) r =
+  SharedExtremes m r
+abbrev pub MotionAnswered : motion-Motion → Float → Float → Result (Option Float) input-Error → Type 1
+MotionAnswered (Own tr) x from' r =
+  Answered tr x from' r
+MotionAnswered (Together m) x from' r =
+  SharedAnswered m x from' r
+abbrev pub MotionSpeedAnswered : motion-Motion → Float → Float → Result (Option Float) input-Error → Type 1
+MotionSpeedAnswered (Own tr) x from' r =
+  SpeedAnswered tr x from' r
+MotionSpeedAnswered (Together m) x from' r =
+  SharedSpeedAnswered m x from' r
+abbrev pub Phased : sample-Trajectory → Result (List phases-Phase) input-Error → Type 0
+Phased tr (Ok out) =
+  Motion tr
+  × Listed (value tr.j) (1 // (2 ^ 0)) (legs tr) out
+  × (length out ≤ 7)
+Phased tr (Err InvalidInput) =
+  ¬ (Motion tr)
+Phased tr (Err _) =
+  ⊥
+abbrev pub SharedPhased : sample-Shared → Result (List phases-Phase) input-Error → Type 0
+SharedPhased m (Ok out) =
+  Moves m
+  × Listed (value m.j) (value m.den) (parts m) out
+  × (length out ≤ 18)
+SharedPhased m (Err InvalidInput) =
+  ¬ (Moves m)
+SharedPhased m (Err _) =
+  ⊥
+abbrev pub MotionPhased : motion-Motion → Result (List phases-Phase) input-Error → Type 0
+MotionPhased (Own tr) r =
+  Phased tr r
+MotionPhased (Together m) r =
+  SharedPhased m r
+abbrev pub In-plan : motion-Motion → Type 1
+In-plan m =
+  (js : List joints-Joint)
+  × (pace : group-Pace)
+  × (p : joints-Plan)
+  × (n : ℕ)
+  × J.Planned js pace (Ok p)
+  × J.Kept js (Ok p)
+  × (get_elem? p.motions n ≡ Some m)
+abbrev pub MotionAccepts : motion-Motion → Result extrema-Extrema input-Error → Type 1
+MotionAccepts m (Ok out) =
+  Lift ⊤
+MotionAccepts m (Err e) =
+  ¬ (In-plan m)
+abbrev pub MotionReplies : motion-Motion → Float → Float → Result (Option Float) input-Error → Type 1
+MotionReplies m x from' (Ok out) =
+  Lift ⊤
+MotionReplies m x from' (Err e) =
+  Finite (to_bits x)
+  × Time (to_bits from') → ¬ (In-plan m)
+abbrev pub MotionHits : motion-Motion → Float → Float → Result (Option Float) input-Error → Type 1
+MotionHits (Own tr) x from' (Ok (some t)) =
+  Lift ⊤
+MotionHits (Own tr) x from' (Ok none) =
+  Of-target tr x from' → ¬ (In-plan (Own tr))
+MotionHits (Own tr) x from' (Err e) =
+  Lift ⊤
+MotionHits (Together m) x from' r =
+  Lift ⊤
+abbrev pub MotionGiven : motion-Motion → Result (List phases-Phase) input-Error → Type 1
+MotionGiven m (Ok out) =
+  Lift ⊤
+MotionGiven m (Err e) =
+  ¬ (In-plan m)
 
 == rattle/queries/specs/Model.antt
 from Prim.Native.Nat use ◌^◌
@@ -465,28 +700,25 @@ before x y =
 abbrev pub Leg : Type 0
 Leg =
   State3
-  × ℕ
+  × ℚ
   × ℚ
   × ℚ
 abbrev pub legs-from : List Phase → State3 → ℚ → List Leg
 legs-from [] s σ =
   []
 legs-from (p ∷ ps) s σ =
-  (enter p s, p.3, σ, σ ⊞ p.0) ∷ legs-from ps (full p s) (σ ⊞ p.0)
+  (enter p s, sign p.3, σ, σ ⊞ p.0) ∷ legs-from ps (full p s) (σ ⊞ p.0)
 abbrev pub height : Leg → ℚ → ℚ
 height g σ =
-  (advance (sign g.1) (σ ⊟ g.2) g.0) .2
+  (advance g.1 (σ ⊟ g.2) g.0) .2
 abbrev pub forward : List Leg → Bool
 forward [] =
   true
 forward (g ∷ gs) =
   leb g.2 g.3 && forward gs
-abbrev pub swap : ℕ → ℕ
-swap jerk =
-  cond (eqb jerk 1) 2 (cond (eqb jerk 2) 1 0)
 abbrev pub mirror : Leg → Leg
 mirror g =
-  ((neg g.0.0, neg g.0.1, neg g.0.2), swap g.1, g.2, g.3)
+  ((neg g.0.0, neg g.0.1, neg g.0.2), neg g.1, g.2, g.3)
 abbrev pub mirrored : List Leg → List Leg
 mirrored [] =
   []
@@ -500,18 +732,24 @@ abbrev pub bend : Leg → Bool → ℚ → Option Spot
 bend g up d =
   let a =
   g.0.0 in
-  cond (leb 𝟘 d) (some ((g.0.2 ⊞ (3 // (2 ^ 0)) ⊠ (d ⊠ a) ⊟ a ⊠ a ⊠ a, (4 // (2 ^ 0)) ⊠ (d ⊠ d ⊠ d), 1 // (2 ^
-  0), false), (cond up (g.2 ⊟ a) (g.2 ⊞ a), d, 1 // (2 ^ 0), up))) none
-abbrev pub dip : Leg → Option Spot
-dip g =
+  let k =
+  g.1 in
+  let turned =
+  k ⊠ g.2 ⊟ a in
+  cond (leb 𝟘 d) (some ((k ⊠ k ⊠ g.0.2 ⊞ (3 // (2 ^ 0)) ⊠ (d ⊠ a) ⊟ a ⊠ a ⊠ a, (4 // (2 ^ 0)) ⊠ (d ⊠ d ⊠ d), k
+  ⊠ k, false), (cond up turned (neg turned), d, cond up k (neg k), up))) none
+abbrev pub flat : Leg → Option Spot
+flat g =
   let a =
   g.0.0 in
   let w =
   g.0.1 in
-  let two =
-  (2 // (2 ^ 0)) ⊠ w in
-  cond (eqb g.1 1) (bend g true (a ⊠ a ⊟ two)) (cond (eqb g.1 2) (bend g false (a ⊠ a ⊞ two)) (cond (leb a 𝟘)
-  none (some ((g.0.2 ⊠ a ⊟ (3 // (2 ^ 0)) ⊠ (w ⊠ w), 𝟘, a, false), (g.2 ⊠ a ⊟ w, 𝟘, a, false)))))
+  cond (leb a 𝟘) none (some ((g.0.2 ⊠ a ⊟ (3 // (2 ^ 0)) ⊠ (w ⊠ w), 𝟘, a, false), (g.2 ⊠ a ⊟ w, 𝟘, a, false)))
+abbrev pub dip : Leg → Option Spot
+dip g =
+  let d =
+  g.0.0 ⊠ g.0.0 ⊟ (2 // (2 ^ 0)) ⊠ (g.1 ⊠ g.0.1) in
+  cond (leb g.1 𝟘) (cond (leb 𝟘 g.1) (flat g) (bend g false d)) (bend g true d)
 abbrev pub better : Spot → Spot → Spot
 better s t =
   cond (before s.0 t.0) s t
@@ -534,29 +772,26 @@ lowest s [] =
   s
 lowest s (g ∷ gs) =
   lowest (better s (lowest-on g)) gs
-abbrev pub larger : ℚ → ℚ → ℚ
-larger x y =
-  cond (leb x y) y x
 abbrev pub turns : Leg → ℚ → Bool
 turns g l =
   let a =
   g.0.0 in
-  cond (eqb g.1 1) (leb a 𝟘 && leb 𝟘 (a ⊞ l)) (cond (eqb g.1 2) (leb 𝟘 a && leb a l) false)
-abbrev pub crest : Leg → ℚ
-crest g =
-  g.0.1 ⊟ sign g.1 ⊠ ((1 // (2 ^ 1)) ⊠ (g.0.0 ⊠ g.0.0))
-abbrev pub swiftest : Leg → ℚ
-swiftest g =
+  let b =
+  a ⊞ g.1 ⊠ l in
+  cond (leb g.1 𝟘) (not (leb 𝟘 g.1) && (leb 𝟘 a && leb b 𝟘)) (leb a 𝟘 && leb 𝟘 b)
+abbrev pub covers : Leg → ℚ → ℚ → Bool
+covers g miss c =
   let l =
   g.3 ⊟ g.2 in
-  let ends =
-  larger (mag g.0.1) (mag (advance (sign g.1) l g.0) .1) in
-  cond (turns g l) (larger ends (mag (crest g))) ends
-abbrev pub peak : ℚ → List Leg → ℚ
-peak v [] =
-  v
-peak v (g ∷ gs) =
-  peak (larger v (swiftest g)) gs
+  let k =
+  (2 // (2 ^ 0)) ⊠ g.1 in
+  leb miss (mag g.0.1 ⊠ c) || (leb miss (mag (advance g.1 l g.0) .1 ⊠ c) || (turns g l && leb (mag k ⊠ miss) (
+  mag (k ⊠ g.0.1 ⊟ g.0.0 ⊠ g.0.0) ⊠ c)))
+abbrev pub covered : List Leg → ℚ → ℚ → Bool
+covered [] miss c =
+  leb miss 𝟘
+covered (g ∷ gs) miss c =
+  covers g miss c || covered gs miss c
 abbrev pub dips-to : ℚ → ℚ → ℚ → Option Spot → Bool
 dips-to x lo b none =
   false
@@ -643,13 +878,76 @@ Sought (g ∷ gs) x from' j r =
   ⊎ ((r ≢ Never)
   × Met g x (later g.2 from') j r)))
 
-== rattle/queries/specs/Points.antt
-from RattleGenerated.Prelude use Lift, List, [], ◌∷◌
-from Rattle.queries.specs.Along use along
+== rattle/queries/specs/Phases.antt
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use List, None, Some, [], length, ℕ, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs use Rounded
 from Rattle.queries.specs.Model use Leg
+from Rattle.queries.specs.Points use Takes
+from Rattle.queries.specs.Slopes use speeds
+from Rattle.queries.types use phases-Phase
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat, ◌-◌, ◌≤◌
+from reals.Field.CompleteField use rat, ◌*◌, ◌+◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+abbrev pub Cut : ℚ → ℚ → Float → Type 0
+Cut y q x =
+  (w : ℕ)
+  × (x ≡ from_bits w)
+  × (Rounded y q (Some w)
+  ⊎ (Rounded y q None
+  × (((𝟘 ≼ q)
+  × (w ≡ 9218868437227405312))
+  ⊎ ((q ≺ 𝟘)
+  × (w ≡ 18442240474082181120)))))
+abbrev pub tall : (j d : ℚ) → ℚ
+tall j d =
+  d ⊠ ((6 // (2 ^ 0)) ⊠ (j ⊠ j))
+abbrev pub Shows : (j d : ℚ) → Leg → phases-Phase → Type 0
+Shows j d g x =
+  Cut j g.2 x.start
+  × Cut j (g.3 ⊟ g.2) x.length
+  × Cut d (g.1 ⊠ j) x.jerk
+  × Cut (tall j d) g.0.2 x.p
+  × Cut (d ⊠ j) g.0.1 x.v
+  × Cut d g.0.0 x.a
+abbrev pub Listed : (j d : ℚ) → List Leg → List phases-Phase → Type 0
+Listed j d [] out =
+  out ≡ []
+Listed j d (g ∷ gs) out =
+  ((g.3 ≼ g.2)
+  × Listed j d gs out)
+  ⊎ ((g.2 ≺ g.3)
+  × ((x : phases-Phase)
+  × (rest : List phases-Phase)
+  × (out ≡ x ∷ rest)
+  × Shows j d g x
+  × Listed j d gs rest))
+abbrev pub Among : Leg → List Leg → Type 0
+Among g [] =
+  ⊥
+Among g (h ∷ hs) =
+  (g ≡ h)
+  ⊎ Among g hs
+abbrev pub Drawn : (j d : ℚ) → List Leg → Type 1
+Drawn j d gs =
+  (g : Leg) → Among g gs → (s l k p v a u x y : ℝ) → rat j * s ≡ rat g.2 → rat j * l ≡ rat (g.3 ⊟ g.2) → rat d
+  * k ≡ rat (g.1 ⊠ j) → rat (tall j d) * p ≡ rat g.0.2 → rat (d ⊠ j) * v ≡ rat g.0.1 → rat d * a ≡ rat g.0.0 →
+  rat 𝟘 ≤ℝ u → u ≤ℝ l → rat (6 // (2 ^ 0)) * x ≡ rat (6 // (2 ^ 0)) * (p + v * u) + rat (3 // (2 ^ 0)) * (a * (
+  u * u)) + k * (u * u * u) → rat (6 // (2 ^ 0)) * y ≡ rat (6 // (2 ^ 0)) * (v + a * u) + rat (3 // (2 ^ 0)) *
+  (k * (u * u)) → Takes gs j (tall j d) (s + u) x
+  × Takes (speeds gs) j ((6 // (2 ^ 0)) ⊠ (d ⊠ j)) (s + u) y
+
+== rattle/queries/specs/Points.antt
+from RattleGenerated.Prelude use Lift, List, [], true, ⊤, ◌∷◌
+from Rattle.queries.specs.Along use along
+from Rattle.queries.specs.Model use Leg, forward
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌*◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, 𝟘
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 abbrev pub On : Leg → ℝ → ℝ → Type 1
@@ -662,6 +960,136 @@ Somewhere [] σ q =
   Lift { 0, 1 } ⊥
 Somewhere (g ∷ gs) σ q =
   ◌⊎◌ { 1, 1 } (On g σ q) (Somewhere gs σ q)
+abbrev pub Takes : List Leg → ℚ → ℚ → ℝ → ℝ → Type 1
+Takes gs j y t p =
+  Somewhere gs (rat j * t) (rat y * p)
+abbrev pub Linked : ℚ → List Leg → Type 0
+Linked b [] =
+  ⊤
+Linked b (g ∷ gs) =
+  (b ≡ g.2)
+  × Linked g.3 gs
+abbrev pub Walk : List Leg → Type 0
+Walk gs =
+  (forward gs ≡ true)
+  × Linked 𝟘 gs
+abbrev pub Starts : List Leg → ℚ → Type 0
+Starts [] q =
+  ⊥
+Starts (g ∷ gs) q =
+  (g.2 ≡ 𝟘)
+  × (g.0.2 ≡ q)
+
+== rattle/queries/specs/Question.antt
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, false, true, ℕ, ◌≡◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration
+from Rattle.queries.specs.Model use Leg
+from Rattle.queries.specs.Points use Somewhere
+from Rattle.queries.specs.Rounding use Down, Floor, TooLarge, Up
+from Rattle.queries.types use extrema-Extrema
+from Rattle.ramps.specs use value
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌*◌ as ◌⊛◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ
+from std.Option use none, some
+abbrev pub number : Float → ℝ
+number x =
+  rat (value (to_bits x))
+abbrev pub Rounds : Float → ℝ → Type 0
+Rounds x t =
+  (w : ℕ)
+  × (x ≡ from_bits w)
+  × Floor w t
+abbrev pub Lowers : Float → ℝ → Type 0
+Lowers x p =
+  (w : ℕ)
+  × (x ≡ from_bits w)
+  × Down w p
+abbrev pub Raises : Float → ℝ → Type 0
+Raises x p =
+  (w : ℕ)
+  × (x ≡ from_bits w)
+  × Up w p
+abbrev pub LeastOf : (ℝ → ℝ → Type 1) → ℝ → ℝ → Type 1
+LeastOf Takes m s =
+  Takes s m
+  × ((t p : ℝ) → Takes t p → m ≤ℝ p)
+  × ((t : ℝ) → Takes t m → s ≤ℝ t)
+abbrev pub GreatestOf : (ℝ → ℝ → Type 1) → ℝ → ℝ → Type 1
+GreatestOf Takes m s =
+  Takes s m
+  × ((t p : ℝ) → Takes t p → p ≤ℝ m)
+  × ((t : ℝ) → Takes t m → s ≤ℝ t)
+abbrev pub RangeOf : Type 0 → (ℝ → ℝ → Type 1) → Result extrema-Extrema input-Error → Type 1
+RangeOf Good Takes (Ok out) =
+  Lift { 0, 1 } Good
+  × ((m : ℝ)
+  × (s : ℝ)
+  × LeastOf Takes m s
+  × Lift { 0, 1 } (Lowers out.least m)
+  × Lift { 0, 1 } (Rounds out.least_at s))
+  × ((m : ℝ)
+  × (s : ℝ)
+  × GreatestOf Takes m s
+  × Lift { 0, 1 } (Raises out.greatest m)
+  × Lift { 0, 1 } (Rounds out.greatest_at s))
+RangeOf Good Takes (Err InvalidInput) =
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (¬ Good)) (Lift { 0, 1 } Good
+  × ((t : ℝ)
+  × (p : ℝ)
+  × ◌⊎◌ { 1, 1 } (LeastOf Takes p t) (GreatestOf Takes p t)
+  × Lift { 0, 1 } (TooLarge t)))
+RangeOf Good Takes (Err _) =
+  Lift { 0, 1 } ⊥
+abbrev pub FirstOf : (ℝ → ℝ → Type 1) → (x f s : ℝ) → Type 1
+FirstOf Takes x f s =
+  Takes s x
+  × Lift { 0, 1 } (f ≤ℝ s)
+  × ((t : ℝ) → Takes t x → f ≤ℝ t → s ≤ℝ t)
+abbrev pub NowhereOf : (ℝ → ℝ → Type 1) → (x f : ℝ) → Type 1
+NowhereOf Takes x f =
+  (t : ℝ) → Takes t x → f ≤ℝ t → ⊥
+abbrev pub GivenOf : (ℝ → ℝ → Type 1) → (x f : ℝ) → Type 0 → (ℝ → Type 1) → ℝ → Type 1
+GivenOf Takes x f There End s =
+  ◌⊎◌ { 1, 1 } (FirstOf Takes x f s) (NowhereOf Takes x f
+  × Lift { 0, 1 } There
+  × End s)
+abbrev pub TimeOf : Type 0 → (ℝ → ℝ → Type 1) → (x f : ℝ) → Type 0 → (ℝ → Type 1) → Result (Option Float)
+  input-Error → Type 1
+TimeOf Good Takes x f There End (Ok (some t)) =
+  Lift { 0, 1 } Good
+  × ((s : ℝ)
+  × Lift { 0, 1 } (Rounds t s)
+  × GivenOf Takes x f There End s)
+TimeOf Good Takes x f There End (Ok none) =
+  Lift { 0, 1 } Good
+  × NowhereOf Takes x f
+  × Lift { 0, 1 } (¬ There)
+TimeOf Good Takes x f There End (Err InvalidInput) =
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (¬ Good)) (Lift { 0, 1 } Good
+  × ((s : ℝ)
+  × Lift { 0, 1 } (TooLarge s)
+  × GivenOf Takes x f There End s))
+TimeOf Good Takes x f There End (Err _) =
+  Lift { 0, 1 } ⊥
+abbrev pub Sighted : List Leg → (x f j : ℚ) → (there : Bool) → (end : ℚ) → Result (Option Float) input-Error →
+  Type 1
+Sighted gs x f j there end (Ok (some t)) =
+  (σ : ℝ)
+  × ((s : ℝ) → rat j ⊛ s ≡ σ → Rounds t s)
+  × GivenOf (Somewhere gs) (rat x) (rat f) (there ≡ true) (λ s. s ≡ rat end) σ
+Sighted gs x f j there end (Ok none) =
+  NowhereOf (Somewhere gs) (rat x) (rat f)
+  × Lift { 0, 1 } (there ≡ false)
+Sighted gs x f j there end (Err InvalidInput) =
+  (σ : ℝ)
+  × ((s : ℝ) → rat j ⊛ s ≡ σ → TooLarge s)
+  × GivenOf (Somewhere gs) (rat x) (rat f) (there ≡ true) (λ s. s ≡ rat end) σ
+Sighted gs x f j there end (Err _) =
+  Lift { 0, 1 } ⊥
 
 == rattle/queries/specs/Rounding.antt
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
@@ -716,4 +1144,220 @@ Floor m u =
 abbrev pub TooLarge : ℝ → Type 0
 TooLarge u =
   rat overflow ≤ℝ u
+
+== rattle/queries/specs/Shared.antt
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Err, List, Ok, Option, Result, [], eqb, false, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.types use input-Error
+from Rattle.queries.specs.Model use Leg, forward
+from Rattle.queries.specs.Points use Somewhere, Takes
+from Rattle.queries.specs.Question use RangeOf, TimeOf, number
+from Rattle.queries.specs.Slopes use speeds
+from Rattle.queries.types use extrema-Extrema
+from Rattle.shared_motion.specs use up, Finite, Formed, Phase, State3, Time, advance, along as sampled, exact,
+  has-target, high, is-down, level, low, mixed, sign, signed, square, value, whole
+from Rattle.shared_motion.types use sample-Shared
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use ℚ, leb, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from std.Bool use cond
+from std.Option use none, some
+abbrev pub strip : List ((ℚ
+  × ℕ
+  × ℕ)
+  × ℕ) → List Phase
+strip [] =
+  []
+strip (p ∷ ps) =
+  (p.0.0, p.1) ∷ strip ps
+abbrev pub Sized : List ((ℚ
+  × ℕ
+  × ℕ)
+  × ℕ) → Type 0
+Sized [] =
+  ⊤
+Sized (p ∷ ps) =
+  (p.0.1 ≤ 16384)
+  × Sized ps
+abbrev pub Piece : Type 0
+Piece =
+  ℚ
+  × ℕ
+  × ℕ
+abbrev pub weave : ℕ → List Phase → List Phase → List Piece
+weave zero ps qs =
+  []
+weave (suc n) [] qs =
+  []
+weave (suc n) (p ∷ ps) [] =
+  []
+weave (suc n) (p ∷ ps) (q ∷ qs) =
+  cond (leb p.0 q.0) ((p.0, p.1, q.1) ∷ weave n ps ((q.0 ⊟ p.0, q.1) ∷ qs)) ((q.0, p.1, q.1) ∷ weave n ((p.0 ⊟
+  q.0, p.1) ∷ ps) qs)
+abbrev pub Stage : Type 0
+Stage =
+  ℚ
+  × Bool
+  × ℚ
+  × ℚ
+abbrev pub blend : (n m : ℚ) → List Piece → List Stage
+blend n m [] =
+  []
+blend n m (p ∷ ps) =
+  (p.0, false, 𝟘, n ⊠ mixed m (sign p.1) (sign p.2)) ∷ blend n m ps
+abbrev pub ruled : ℚ → List Phase → List Stage
+ruled n [] =
+  []
+ruled n (p ∷ ps) =
+  (p.0, false, 𝟘, n ⊠ sign p.1) ∷ ruled n ps
+abbrev pub pushed : (n j : ℚ) → List Phase → List Stage
+pushed n j [] =
+  []
+pushed n j (p ∷ ps) =
+  (p.0, true, n ⊠ (sign p.1 ⊠ j), 𝟘) ∷ pushed n j ps
+abbrev pub stages : sample-Shared → List Stage
+stages m =
+  let n =
+  value m.num in
+  cond (eqb m.kind 0) (blend n (value m.weight) (weave 18 (low m) (high m))) (cond (eqb m.kind 1) (ruled n (
+  level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m))) (cond (eqb m.kind 2) (cond (leb (whole
+  m) (value m.l0)) ((whole m, true, n ⊠ (sign (up (is-down m)) ⊠ value m.j), 𝟘) ∷ []) (pushed n (value m.j) (
+  level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)))) ((whole m, false, 𝟘, 𝟘) ∷ [])))
+abbrev pub pull : sample-Shared → ℚ
+pull m =
+  cond (eqb m.kind 3) (signed (is-down m) (value m.l0)) (cond (eqb m.kind 4) 𝟘 (value m.ra))
+abbrev pub pace : sample-Shared → ℚ
+pace m =
+  cond (eqb m.kind 4) (signed (is-down m) (value m.l0)) (value m.rv)
+abbrev pub held : sample-Shared → ℚ
+held m =
+  cond (eqb m.kind 4) (value m.vf) (value m.v0)
+abbrev pub entry : sample-Shared → ℚ
+entry m =
+  cond (leb (value m.t) 𝟘) (value m.den ⊠ (value m.j ⊠ held m)) (value m.num ⊠ (value m.j ⊠ pace m))
+abbrev pub starts : sample-Shared → State3
+starts m =
+  (value m.num ⊠ pull m, entry m, value m.den ⊠ (square m ⊠ value m.p0))
+abbrev pub opens : Stage → State3 → State3
+opens g s =
+  (cond g.1 g.2 s.0, s.1, s.2)
+abbrev pub staged : List Stage → State3 → ℚ → List Leg
+staged [] s σ =
+  []
+staged (g ∷ gs) s σ =
+  (opens g s, g.3, σ, σ ⊞ g.0) ∷ staged gs (advance g.3 g.0 (opens g s)) (σ ⊞ g.0)
+abbrev pub lasting : List Stage → ℚ → ℚ
+lasting [] σ =
+  σ
+lasting (g ∷ gs) σ =
+  lasting gs (σ ⊞ g.0)
+abbrev pub parts : sample-Shared → List Leg
+parts m =
+  staged (stages m) (starts m) 𝟘
+abbrev pub Only : List Leg → (s q : ℚ) → Type 1
+Only gs s q =
+  Somewhere gs (rat s) (rat q)
+  × ((h : ℝ) → Somewhere gs (rat s) h → h ≡ rat q)
+abbrev pub paced : sample-Shared → ℚ → ℚ
+paced m s =
+  cond (leb (value m.t) 𝟘) (exact m 𝟘) .1 (sampled m s) .1
+abbrev pub Same : sample-Shared → Type 1
+Same m =
+  (s : ℚ) → 𝟘 ≼ s → s ≼ whole m → Only (parts m) s (sampled m s) .2
+  × Only (speeds (parts m)) s ((6 // (2 ^ 0)) ⊠ paced m s)
+abbrev pub Moves : sample-Shared → Type 0
+Moves m =
+  Formed m
+  × (forward (parts m) ≡ true)
+  × (lasting (stages m) 𝟘 ≡ whole m)
+abbrev pub Goes : sample-Shared → ℝ → ℝ → Type 1
+Goes m =
+  Takes (parts m) (value m.j) (value m.den ⊠ square m)
+abbrev pub Speeds : sample-Shared → ℝ → ℝ → Type 1
+Speeds m =
+  Takes (speeds (parts m)) (value m.j) ((6 // (2 ^ 0)) ⊠ (value m.den ⊠ value m.j))
+abbrev pub SharedExtremes : sample-Shared → Result extrema-Extrema input-Error → Type 1
+SharedExtremes m =
+  RangeOf (Moves m) (Goes m)
+abbrev pub Requested : sample-Shared → Float → Float → Type 0
+Requested m x from' =
+  Moves m
+  × Finite (to_bits x)
+  × Time (to_bits from')
+abbrev pub Placed : sample-Shared → Float → Float → Type 0
+Placed m x from' =
+  (has-target m ≡ true)
+  × (value (to_bits x) ≡ value m.pf)
+  × (value m.j ⊠ value (to_bits from') ≼ whole m)
+abbrev pub Pacing : sample-Shared → Float → Float → Type 0
+Pacing m x from' =
+  (value (to_bits x) ≡ value m.vf)
+  × (value m.j ⊠ value (to_bits from') ≼ whole m)
+abbrev pub Finishing : sample-Shared → ℝ → Type 1
+Finishing m s =
+  s ≡ rat (value m.t)
+abbrev pub SharedAnswered : sample-Shared → Float → Float → Result (Option Float) input-Error → Type 1
+SharedAnswered m x from' =
+  TimeOf (Requested m x from') (Goes m) (number x) (number from') (Placed m x from') (Finishing m)
+abbrev pub SharedSpeedAnswered : sample-Shared → Float → Float → Result (Option Float) input-Error → Type 1
+SharedSpeedAnswered m x from' =
+  TimeOf (Requested m x from') (Speeds m) (number x) (number from') (Pacing m x from') (Finishing m)
+abbrev pub Short : sample-Shared → Type 0
+Short m =
+  Moves m
+  × (value m.t ≼ 7001 // (2 ^ 0))
+abbrev pub SharedAccepts : sample-Shared → Result extrema-Extrema input-Error → Type 0
+SharedAccepts m (Ok out) =
+  ⊤
+SharedAccepts m (Err e) =
+  ¬ (Short m)
+abbrev pub SharedReplies : sample-Shared → Float → Float → Result (Option Float) input-Error → Type 0
+SharedReplies m x from' (Ok out) =
+  ⊤
+SharedReplies m x from' (Err e) =
+  Finite (to_bits x)
+  × Time (to_bits from') → ¬ (Short m)
+abbrev pub Parted : sample-Shared → Option ((ℚ
+  × ℕ
+  × ℕ)
+  × List Leg
+  × (ℚ
+  × ℕ
+  × ℕ)) → Type 0
+Parted m none =
+  ¬ (Moves m)
+Parted m (some (j, all, end)) =
+  Moves m
+  × (j.0 ≡ value m.j)
+  × (all ≡ parts m)
+  × (end.0 ≡ whole m)
+abbrev pub Kept : Option ((ℚ
+  × ℕ
+  × ℕ)
+  × List Leg
+  × (ℚ
+  × ℕ
+  × ℕ)) → Type 0
+Kept none =
+  ⊤
+Kept (some (j, all, end)) =
+  (j.1 ≤ 1074)
+  × (end.1 ≤ 4398046511104)
+
+== rattle/queries/specs/Slopes.antt
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use List, [], ◌∷◌
+from Rattle.queries.specs.Model use Leg
+from reals.Rational.Rat use 𝟘, ◌//◌, ◌*◌ as ◌⊠◌
+abbrev pub quick : Leg → Leg
+quick g =
+  ((g.1, g.0.0, (6 // (2 ^ 0)) ⊠ g.0.1), 𝟘, g.2, g.3)
+abbrev pub speeds : List Leg → List Leg
+speeds [] =
+  []
+speeds (g ∷ gs) =
+  quick g ∷ speeds gs
 

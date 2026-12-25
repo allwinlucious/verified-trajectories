@@ -1,0 +1,57 @@
+-- The phases of a motion as a caller gets them: src/phases.rt.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use List, None, Some, [], length, ℕ, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs use Rounded
+from Rattle.queries.specs.Model use Leg
+from Rattle.queries.specs.Points use Takes
+from Rattle.queries.specs.Slopes use speeds
+from Rattle.queries.types use phases-Phase
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌*◌, ◌+◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+
+-- x is q / y, for y > 0, rounded toward zero; ∞ with the sign of q from the overflow threshold on.
+abbrev pub Cut : ℚ → ℚ → Float → Type 0
+Cut y q x =
+    (w : ℕ) × (x ≡ from_bits w)
+    × (Rounded y q (Some w)
+       ⊎ (Rounded y q None
+          × (((𝟘 ≼ q) × (w ≡ 9218868437227405312)) ⊎ ((q ≺ 𝟘) × (w ≡ 18442240474082181120)))))
+
+-- The scale of the position on a leg, 6 j² d, for the time scale j and the scale d of the whole motion.
+abbrev pub tall : (j d : ℚ) → ℚ
+tall j d = d ⊠ ((6 // (2 ^ 0)) ⊠ (j ⊠ j))
+
+-- x is the leg g in seconds. A leg has σ = j t, the acceleration times d, the speed times d j and the position times 6 j² d.
+abbrev pub Shows : (j d : ℚ) → Leg → phases-Phase → Type 0
+Shows j d g x =
+    Cut j g.2 x.start × Cut j (g.3 ⊟ g.2) x.length × Cut d (g.1 ⊠ j) x.jerk
+    × Cut (tall j d) g.0.2 x.p × Cut (d ⊠ j) g.0.1 x.v × Cut d g.0.0 x.a
+
+-- The phases are those of the legs that take time, in their order.
+abbrev pub Listed : (j d : ℚ) → List Leg → List phases-Phase → Type 0
+Listed j d [] out = out ≡ []
+Listed j d (g ∷ gs) out =
+    ((g.3 ≼ g.2) × Listed j d gs out)
+    ⊎ ((g.2 ≺ g.3)
+       × ((x : phases-Phase) × (rest : List phases-Phase) × (out ≡ x ∷ rest) × Shows j d g x × Listed j d gs rest))
+
+abbrev pub Among : Leg → List Leg → Type 0
+Among g [] = ⊥
+Among g (h ∷ hs) = (g ≡ h) ⊎ Among g hs
+
+-- What the exact numbers of a phase mean. They are s, l, k, p, v and a, the numbers that `Shows` rounds. At each real time s + u
+-- from s to s + l the motion is at the position p + v u + a u² / 2 + k u³ / 6, and its speed is v + a u + k u² / 2. Both equations are times 6.
+abbrev pub Drawn : (j d : ℚ) → List Leg → Type 1
+Drawn j d gs =
+    (g : Leg) → Among g gs → (s l k p v a u x y : ℝ)
+    → rat j * s ≡ rat g.2 → rat j * l ≡ rat (g.3 ⊟ g.2) → rat d * k ≡ rat (g.1 ⊠ j)
+    → rat (tall j d) * p ≡ rat g.0.2 → rat (d ⊠ j) * v ≡ rat g.0.1 → rat d * a ≡ rat g.0.0
+    → rat 𝟘 ≤ℝ u → u ≤ℝ l
+    → rat (6 // (2 ^ 0)) * x
+        ≡ rat (6 // (2 ^ 0)) * (p + v * u) + rat (3 // (2 ^ 0)) * (a * (u * u)) + k * (u * u * u)
+    → rat (6 // (2 ^ 0)) * y ≡ rat (6 // (2 ^ 0)) * (v + a * u) + rat (3 // (2 ^ 0)) * (k * (u * u))
+    → Takes gs j (tall j d) (s + u) x × Takes (speeds gs) j ((6 // (2 ^ 0)) ⊠ (d ⊠ j)) (s + u) y

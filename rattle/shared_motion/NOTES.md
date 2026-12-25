@@ -12,11 +12,12 @@ The functions are total. Everything is proved: no axioms, no unproved modules.
 | `sample(motion, t)` | `Sampled`: the exact state at `t`, each number rounded toward zero, or the refusal `InvalidInput` |
 | `sample_cycle(motion, k, δ)` | the same at the exact product `k δ` |
 | `sample_cycle_counted(motion, k, δ)` | the same, at most 300 words tried in its three searches, and at most 336 limbs in its longest exact result |
+| `jerk(motion, t)`, `jerk_at(motion, t)` | `Jerked`, `JerkAt`: the rate at which the exact acceleration changes right after `t`, rounded toward zero, or the refusal `InvalidInput`. That it is within the jerk limit is not stated. `jerk_at` takes an exact time, as the control loop has it |
 | `formed(motion)` | true exactly if the numbers are such a motion |
-| `blend(p, pf, T, joint, answer)` | `Blended`, `Keeps`, `Formed`: from an answer of [`moving_axes_general`](../moving_axes_general/NOTES.md) for `T`, a motion within the limits at every instant that ends at the target at `T` |
-| `velocity_jerk`, `position_plain`, `velocity_plain` | `Levelled`, `Keeps…`, `Formed`: the same for the other three kinds, from an answer of [`fixed_duration_state`](../fixed_duration_state/NOTES.md). The words that these kinds do not use are 0 (`Unused`) |
-| `position_jumps` | `Levelled`, `KeepsPositionJumps`, `Formed`: one constant speed within the limit from `t = 0` on, where the speed may jump |
-| `coast` | `Ends`, `Constant`, `Formed`: the motion at one constant acceleration, exactly, for a joint with a zero limit |
+| `blend(p, pf, T, joint, answer)` | `Blended`, `Keeps`, `Formed`, `Spanned`: from an answer of [`moving_axes_general`](../moving_axes_general/NOTES.md) for `T`, a motion within the limits at every instant that ends at the target at `T` |
+| `velocity_jerk`, `position_plain`, `velocity_plain` | `Levelled`, `Keeps…`, `Formed`, `Spanned`: the same for the other three kinds, from an answer of [`fixed_duration_state`](../fixed_duration_state/NOTES.md). The words that these kinds do not use are 0 (`Unused`) |
+| `position_jumps` | `Levelled`, `KeepsPositionJumps`, `Formed`, `Spanned`: one constant speed within the limit from `t = 0` on, where the speed may jump |
+| `coast` | `Ends`, `Constant`, `Formed`, `Spanned`: the motion at one constant acceleration, exactly, for a joint with a zero limit |
 
 
 ## How it is proved
@@ -35,7 +36,7 @@ The program walks in `σ = j t`, with the state `(a, j v, 6 j² p)`, over fracti
 
 ## Steps
 
-`walk` calls itself once for each phase, at most 9 times. Each of the three numbers is rounded with `toward` of `motion`, a search of at most 88 probes
+`walk` calls itself once for each phase, at most 9 times, and the loop `turning` of the jerk runs as often for each row. Each of the three numbers is rounded with `toward` of `motion`, a search of at most 88 probes
 ([table of loops](../../docs/determinism-and-running-time.md#every-loop-and-recursion)). So a state takes at most 18 steps of the walk and 264 probes. Nothing else repeats.
 
 ## Memory and time

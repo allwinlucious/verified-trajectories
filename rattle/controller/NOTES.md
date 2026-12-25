@@ -21,7 +21,7 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
 `specs/Lib.antt` states it; the build fails without the proofs, and there are no axioms or unproved modules.
 
 - `update` plans exactly when it does not follow (`Updated`), and its answer is the state of that motion at the exact
-  time `(k + 1)·δ`, each value rounded toward zero (`Followed`). An error leaves the controller as it was.
+  time `(k + 1)·δ`, each value rounded toward zero, with the jerk from that exact time on (`Followed`). An error leaves the controller as it was.
 - `finished` is true exactly from the first cycle at or past the end on.
 - For a controller that `controller` made and only these calls changed (`Sound`): every commanded state keeps `a_max`, and
   in position control `v_max` until the motion ends, both with `2·10⁻¹²` of relative room (`Bounded`, with what `plan`

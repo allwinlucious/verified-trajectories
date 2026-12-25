@@ -13,7 +13,7 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some
 ```
 
-This builds and proves the packages and runs the tests that twenty-two of them have, which show that the wrong answer is really
+This builds and proves the packages and runs the tests that twenty-four of them have, which show that the wrong answer is really
 given. `BAZEL` names the command to use, `OPTIONS` the options of all its
 commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
@@ -68,6 +68,9 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity, scurve and
 | `two_ends.rt` in the same four, and [motion](motion/src/two_ends.rt) for the library's `plan` | the second one, between two ends far from 0 or next to rest: the wrong way, twice as far, or not at all | `Beside` and `Slower` (only the direct motion, across a jump of 2⁻¹⁰) and `Rounding` in `Aside` |
 | [position_jerk_general](position_jerk_general/src/two_ends.rt), `past_the_tolerance_after_a_pause` | the motion after a pause, 0.53 s instead of 1.61 s, for a target 12 steps short of its end where a rounding error is 10.6 | `Rounding` in `Aside` |
 | [recovery](recovery/src/lib.rt) | answers each phase of 0 s as −0.0 s; a caller that orders the words takes that for the longest time | `plain` |
+| [queries](queries/src/jerk.rt), `src/jerk.rt` | answers about the jerk of a joint of a group that its first contract refuses already: the jerk without the joint's scale, that of one of the two rows, and that of the phase that ends at the time | `Jerked` of shared_motion; [`one_jerk.rt`](queries/src/one_jerk.rt) proves that it admits one answer |
+| [queries](queries/src/spans.rt), `src/spans.rt` | answers about the duration of a whole plan that its first contract refuses already: the duration of the first joint for that of all, and the right one without a word of a joint that arrives before the others | `First-of` and `Last-of` in `Spans` of joint_modes; [`Span.antt`](joint_modes/proofs/Span.antt) proves that it admits one answer |
+| [queries](queries/src/wrong.rt) | answers that the first contract refuses already, no program that met it: the extrema at the two ends of a motion that turns between them, the greatest position rounded down, the last time at a place for the first, "never", or a NaN for a time, a speed without its sign, for a joint of a group the motion without its scale or of one of its two rows, the speed of the state before a motion whose speed jumps, and phases that take no time | `Extremes`, `Answered`, `SpeedAnswered` and `Phased`, and the same four for a group; [`only.rt`](queries/src/only.rt) proves that each admits one answer, word for word |
 
 On `plan_joints` no such program was found: [joint_modes](joint_modes/src/lib.rt) holds only proofs of what its contract refuses.
 

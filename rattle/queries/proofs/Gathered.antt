@@ -1,0 +1,53 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Gathered ⦃this_target : ThisTarget⦄ where
+
+-- A row that is copied from the buffers of `shared_motion` to the heap keeps its phases.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use List, Some, [], length, take, ℕ, ◌+◌, ◌++◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌
+from Rattle.queries.crate.needs use shared-gathered-loop-i-preserved-goal
+from Rattle.queries.specs use Fitting, Sized, held-strip, strip
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ
+from RattleLanguage.Target use address_space
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+strip-snoc : (ps : List ((ℚ × ℕ × ℕ) × ℕ)) (p : (ℚ × ℕ × ℕ) × ℕ) → strip (ps ++ [ p ]) ≡ strip ps ++ [ (p.0.0, p.1) ]
+strip-snoc [] p = refl
+strip-snoc (q ∷ ps) p = ap (λ r. (q.0.0, q.1) ∷ r) (strip-snoc ps p)
+
+sized-snoc : (ps : List ((ℚ × ℕ × ℕ) × ℕ)) (p : (ℚ × ℕ × ℕ) × ℕ) → Sized ps → p.0.1 ≤ 16384 → Sized (ps ++ [ p ])
+sized-snoc [] p h small = (small, tt)
+sized-snoc (q ∷ ps) p h small = (h.0, sized-snoc ps p h.1 small)
+
+take-snoc : (ps : List ((ℚ × ℕ × ℕ × ℕ) × ℕ)) (i : ℕ) (p : (ℚ × ℕ × ℕ × ℕ) × ℕ) → get_elem? ps i ≡ Some p
+    → held-strip (take (suc i) ps) ≡ held-strip (take i ps) ++ [ (p.0.0, p.1) ]
+take-snoc [] i p at = absurd (grind only at)
+take-snoc (q ∷ ps) zero p at = let is : q ≡ p = grind only at in ap (λ z. (z.0.0, z.1) ∷ []) is
+take-snoc (q ∷ ps) (suc i) p at = ap (λ r. (q.0.0, q.1) ∷ r) (take-snoc ps i p at)
+
+fitting-at : (ps : List ((ℚ × ℕ × ℕ × ℕ) × ℕ)) (n i : ℕ) (p : (ℚ × ℕ × ℕ × ℕ) × ℕ) → Fitting (take n ps) → i < n
+    → get_elem? ps i ≡ Some p → p.0.1 ≤ 16384
+fitting-at [] n i p h below at = absurd (grind only at)
+fitting-at (q ∷ ps) zero i p h below at = absurd omega
+fitting-at (q ∷ ps) (suc n) zero p h below at = grind_qf only (h.0.0, at)
+fitting-at (q ∷ ps) (suc n) (suc i) p h below at = fitting-at ps n i p h.1 omega at
+
+pub shared-gathered-loop-i-preserved {𝓁} : shared-gathered-loop-i-preserved-goal {𝓁}
+shared-gathered-loop-i-preserved k =
+    let ps = k.args.ps.now in
+    let i = k.loop-i.i in
+    let h = k.loop-i.invariant in
+    let p = k.element-ps.value in
+    let at : get_elem? ps i ≡ Some p = k.element-ps.is in
+    let last : (ℚ × ℕ × ℕ) × ℕ = (k.heap.result, p.1) in
+    let below : i < k.args.n = grind_qf only (k.loop-i-test.is, h.3) in
+    let small : k.heap.result.1 ≤ 16384 =
+        subst (λ z. z ≤ 16384) (sym k.heap.ensures.size) (fitting-at ps k.args.n i p k.requires.1 below at) in
+    let is : k.borrow-push.new ≡ k.loop-i.out ++ [ last ] = grind (k.push.ensures.value) in
+    let few : i < 9 = grind_qf only (below, k.requires.0) in
+    let step : (i + 1) % address_space k.target ≡ suc i = grind (few, k.wide_words) in
+    (ap strip is ∙ strip-snoc k.loop-i.out last
+       ∙ (λ n. h.0 n ++ [ (k.heap.ensures.value n, p.1) ])
+       ∙ sym (take-snoc ps i p at) ∙ ap (λ z. held-strip (take z ps)) (sym step),
+     subst Sized (sym is) (sized-snoc k.loop-i.out last h.1 small),
+     subst (λ z. z ≤ k.args.n) (sym step) (grind_qf only (below)), h.3)

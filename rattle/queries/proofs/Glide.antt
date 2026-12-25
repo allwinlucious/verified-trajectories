@@ -1,0 +1,114 @@
+-- A motion at one speed ends at its target as `drift` measures it: its time is the exact one, rounded, and the exact one covers the way.
+from Prim.Native.Nat use zero, ◌^◌
+from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ◌≡◌
+from Rattle.motion.specs use Zero, one
+use Rattle.motion.specs as P
+from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, value-one, zero-word
+from Rattle.motion.types use sample-Trajectory
+from Rattle.queries.crate.proofs.Facts use which
+from Rattle.queries.crate.proofs.Zero use no, yes
+from Rattle.queries.specs use drift, length-of, mag, reached, six-jj, value
+from RattleFloats.Proofs.Real use of_abs_le, rat-add, rat-sub, rat_mono, rat_reflects
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as R
+from native.Rat use total
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, rat, 𝟘, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from reals.Field.FieldLaws use rat-mul
+from reals.Rational.Rat use
+    ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub F : ℚ → ℝ
+F = rat {R = ℝ}
+
+-- As `Accurate` of the solvers without a jerk limit.
+abbrev pub Close : ℝ → ℝ → Type 0
+Close best t = abs (t - best) ≤ F (1 // (2 ^ 52)) * best + F (3 // (2 ^ 1074))
+
+abbrev room : ℚ → ℚ
+room T = (1 // (2 ^ 50)) ⊠ T ⊞ (1 // (2 ^ 1000))
+
+room-is : (T : ℚ) → F (room T) ≡ F (1 // (2 ^ 50)) * F T + F (1 // (2 ^ 1000))
+room-is T = rat-add ((1 // (2 ^ 50)) ⊠ T) (1 // (2 ^ 1000)) ∙ (λ n. rat-mul (1 // (2 ^ 50)) T n + F (1 // (2 ^ 1000)))
+
+opposite : (v : ℚ) → F (qneg v) ≡ F Q0 - F v
+opposite v = ap F (ring (reify atom) (unfold alike in tt)) ∙ rat-sub Q0 v
+
+-- The rounded time is within `room` of the exact one.
+timed : (best : ℝ) (T : ℚ) → 𝟘 ≤ best → Close best (F T) → (F T - best ≤ F (room T)) × (best - F T ≤ F (room T))
+timed best T b0 near =
+    let (lo, hi) = of_abs_le _ _ near in
+    let is = R.of_≡ (room-is T) in
+    (R.lin (lo R.& hi R.& b0 R.& is) (reify R.atom) unfold R.follows in tt, R.lin (lo R.& hi R.& b0 R.& is) (reify R.atom) unfold R.follows in tt)
+
+-- What the time misses, times the speed, is what the way misses.
+pub covers-way : (v T d : ℚ) (best : ℝ) → 𝟘 ≤ best → Close best (F T) → F v * best ≡ F d → mag (v ⊠ T ⊟ d) ≼ drift v T
+covers-way v T d best b0 near way =
+    let (hi, lo) = timed best T b0 near in
+    let is : F (v ⊠ T ⊟ d) ≡ F v * F T - F d = rat-sub (v ⊠ T) d ∙ (λ n. rat-mul v T n - F d) in
+    let as' : F (d ⊟ v ⊠ T) ≡ F d - F v * F T = rat-sub d (v ⊠ T) ∙ (λ n. F d - rat-mul v T n) in
+    let both : (w : ℚ) → (Q0 ≼ w) → ((w ≡ v) ⊎ (w ≡ qneg v)) → (v ⊠ T ⊟ d ≼ w ⊠ room T) × (d ⊟ v ⊠ T ≼ w ⊠ room T) = signs is as' hi lo in
+    let size : (v ⊠ T ⊟ d ≼ mag v ⊠ room T) × (d ⊟ v ⊠ T ≼ mag v ⊠ room T) =
+      elim (which (leb Q0 v)) [
+        | inl y ↦ let e = mag-pos v (yes _ _ y) in both (mag v) (subst (λ z. Q0 ≼ z) (sym e) (yes _ _ y)) (inl e)
+        | inr n ↦
+          let low : v ≼ Q0 = total _ _ (no _ _ n) in
+          let e = mag-neg v (qneg v) (ring (reify atom) (unfold alike in tt)) (lin low (reify atom) unfold follows in tt) in
+          both (mag v) (subst (λ z. Q0 ≼ z) (sym e) (lin low (reify atom) unfold follows in tt)) (inr e)
+      ] in
+    let x = v ⊠ T ⊟ d in
+    elim (which (leb Q0 x)) [
+      | inl y ↦ subst (λ z. z ≼ drift v T) (sym (mag-pos x (yes _ _ y))) size.0
+      | inr n ↦ subst (λ z. z ≼ drift v T) (sym (mag-neg x (d ⊟ v ⊠ T) (ring (reify atom) (unfold alike in tt)) (lin (total _ _ (no _ _ n)) (reify atom) unfold follows in tt))) size.1
+    ]
+  where
+    signs : F (v ⊠ T ⊟ d) ≡ F v * F T - F d → F (d ⊟ v ⊠ T) ≡ F d - F v * F T
+        → F T - best ≤ F (room T) → best - F T ≤ F (room T)
+        → (w : ℚ) → (Q0 ≼ w) → ((w ≡ v) ⊎ (w ≡ qneg v)) → (v ⊠ T ⊟ d ≼ w ⊠ room T) × (d ⊟ v ⊠ T ≼ w ⊠ room T)
+    signs is as' hi lo w w0 (inl e) =
+        let W = rat_mono _ _ (subst (λ z. Q0 ≼ z) e w0) in
+        let m = R.of_≡ (rat-mul {R = ℝ} v (room T)) in
+        subst (λ z. (v ⊠ T ⊟ d ≼ z ⊠ room T) × (d ⊟ v ⊠ T ≼ z ⊠ room T)) (sym e)
+          (rat_reflects _ _ (R.lin (R.of_≡ way R.& R.of_≡ is R.& m R.& W R.✕ hi) (reify R.atom) unfold R.follows in tt),
+           rat_reflects _ _ (R.lin (R.of_≡ way R.& R.of_≡ as' R.& m R.& W R.✕ lo) (reify R.atom) unfold R.follows in tt))
+    signs is as' hi lo w w0 (inr e) =
+        let W' : F v ≤ 𝟘 = R.lin (rat_mono _ _ (subst (λ z. Q0 ≼ z) e w0) R.& R.of_≡ (opposite v)) (reify R.atom) unfold R.follows in tt in
+        let m = R.of_≡ (rat-mul {R = ℝ} (qneg v) (room T) ∙ (λ n. opposite v n * F (room T))) in
+        subst (λ z. (v ⊠ T ⊟ d ≼ z ⊠ room T) × (d ⊟ v ⊠ T ≼ z ⊠ room T)) (sym e)
+          (rat_reflects _ _ (R.lin (R.of_≡ way R.& R.of_≡ is R.& m R.& W' R.✕ lo) (reify R.atom) unfold R.follows in tt),
+           rat_reflects _ _ (R.lin (R.of_≡ way R.& R.of_≡ as' R.& m R.& W' R.✕ hi) (reify R.atom) unfold R.follows in tt))
+
+-- ---- The phases of such a motion
+
+abbrev made : sample-Trajectory → (row flip a0 j lim w0 w2 : ℕ) → sample-Trajectory
+made tr r f a j l w0 w2 = record {
+    row = r; flip = f; p0 = tr.p0; v0 = tr.v0; a0 = a; pf = tr.pf; vf = tr.vf; af = tr.af; j = j; lim = l;
+    w0 = w0; w1 = tr.w1; w2 = w2; w3 = tr.w3; w4 = tr.w4 }
+
+-- What its phases come to, where z is the length of the two that take no time.
+abbrev walk : (a l z j p v T : ℚ) → P.State3
+walk a l z j p v T =
+    P.full P.still (P.full P.still (P.full P.still (P.full P.still
+      (P.full (P.accelerating z (qneg l)) (P.full (P.accelerating T Q0) (P.full (P.accelerating z l) (a, j ⊠ v, (6 // (2 ^ 0)) ⊠ (j ⊠ j ⊠ p))))))))
+
+pub ends-at : (tr : sample-Trajectory) → tr.row ≡ 2 → tr.flip ≡ 0 → tr.j ≡ one → tr.w0 ≡ 0 → tr.w2 ≡ 0
+    → ((reached tr).2 ≡ six-jj tr ⊠ (value tr.p0 ⊞ value tr.v0 ⊠ value tr.w1)) × (length-of tr ≡ value tr.w1)
+ends-at tr row flip' j w0 w2 =
+    let J = value tr.j in
+    let J1 : J ≡ 1 // 1 = ap value j ∙ value-one in
+    let p = value tr.p0 in
+    let v = value tr.v0 in
+    let T = value tr.w1 in
+    let l = value tr.lim in
+    let at-nil : (reached (made tr 2 0 tr.a0 tr.j tr.lim 0 0)).2 ≡ (6 // (2 ^ 0)) ⊠ (J ⊠ J ⊠ p) ⊞ (6 // (2 ^ 0)) ⊠ (J ⊠ v ⊠ T) =
+        (λ n. (walk (value tr.a0) l (zero-word n) J p v T).2) ∙ ring (reify atom) (unfold alike in tt) in
+    let same : (6 // (2 ^ 0)) ⊠ (J ⊠ J ⊠ p) ⊞ (6 // (2 ^ 0)) ⊠ (J ⊠ v ⊠ T) ≡ six-jj tr ⊠ (p ⊞ v ⊠ T) =
+        ring {y = (6 // (2 ^ 0)) ⊠ (J ⊠ J ⊠ p) ⊞ (6 // (2 ^ 0)) ⊠ (J ⊠ (1 // 1) ⊠ v ⊠ T)} (reify atom) (unfold alike in tt)
+        ∙ (λ n. (6 // (2 ^ 0)) ⊠ (J ⊠ J ⊠ p) ⊞ (6 // (2 ^ 0)) ⊠ (J ⊠ sym J1 n ⊠ v ⊠ T))
+        ∙ ring (reify atom) (unfold alike in tt) in
+    ((λ n. (reached (made tr (row n) (flip' n) tr.a0 tr.j tr.lim (w0 n) (w2 n))).2) ∙ at-nil ∙ same,
+     (λ n. length-of (made tr (row n) (flip' n) tr.a0 tr.j tr.lim (w0 n) (w2 n)))
+     ∙ (λ n. zero-word n ⊞ T ⊞ zero-word n ⊞ Q0 ⊞ Q0 ⊞ Q0 ⊞ Q0) ∙ ring (reify atom) (unfold alike in tt))

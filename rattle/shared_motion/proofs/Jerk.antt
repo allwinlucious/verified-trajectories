@@ -1,0 +1,159 @@
+-- Right after any time the exact acceleration is a line whose slope is the jerk. Nothing here cites a goal; the answers
+-- are in JerkGoals.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, List, [], eqb, false, true, ℕ, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.shared_motion.specs use blended as woven
+from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, which, within, beyond
+from Rattle.shared_motion.specs use
+    Phase, State3, advance, arrived, at, begins, begun, gliding, high, is-down, level, levelled, low, mixed, own, pulled, reference, scaled, sign,
+    signed, sped, times-den, value, whole
+from Rattle.shared_motion.specs.Jerk use Drives, driven, jolt, turn
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use mul-inv_of_pos, mul-pos, total
+from reals.Rational.Rat use ℚ, inv, leb, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- Right after s the walk is on one phase: its code is that of `turn`, and the acceleration is a line.
+abbrev pub Settles : List Phase → ℚ → State3 → Type 0
+Settles ps s x =
+    (δ : ℚ) × (c : ℚ) × (Q0 ≺ δ)
+    × ((τ : ℚ) → Q0 ≺ τ → τ ≺ δ
+       → ((at ps (s ⊞ τ) x).0.0 ≡ c ⊞ sign (turn ps s) ⊠ τ) × ((at ps (s ⊞ τ) x).1 ≡ turn ps s))
+
+pub settles : (ps : List Phase) (s : ℚ) (x : State3) → Settles ps s x
+settles [] s x =
+    (1 // 1, x.0, λ back. lin back (reify atom) unfold follows in tt, λ τ _ _. (ring (reify atom) (unfold alike in tt), refl))
+settles (p ∷ ps) s x =
+    elim (which (leb p.0 s)) [
+      | inl yes' ↦
+        let y = advance (sign p.1) p.0 x in
+        let r = settles ps (s ⊟ p.0) y in
+        let past = within p.0 s yes' in
+        (r.0, r.1, r.2, λ τ up small.
+            let no' : leb (s ⊞ τ) p.0 ≡ false = leb_no (s ⊞ τ) p.0 (λ back. up (lin (back & past) (reify atom) unfold follows in tt)) in
+            let left : (s ⊞ τ) ⊟ p.0 ≡ (s ⊟ p.0) ⊞ τ = ring (reify atom) (unfold alike in tt) in
+            let is : at (p ∷ ps) (s ⊞ τ) x ≡ at ps ((s ⊟ p.0) ⊞ τ) y =
+                ap (λ c. cond c (advance (sign p.1) (s ⊞ τ) x, p.1) (at ps ((s ⊞ τ) ⊟ p.0) y)) no' ∙ ap (λ l. at ps l y) left in
+            let code : turn (p ∷ ps) s ≡ turn ps (s ⊟ p.0) = ap (λ c. cond c (turn ps (s ⊟ p.0)) p.1) yes' in
+            let h = r.3 τ up small in
+            (ap (λ z. z.0.0) is ∙ h.0 ∙ ap (λ k. r.1 ⊞ sign k ⊠ τ) (sym code), ap (λ z. z.1) is ∙ h.1 ∙ sym code))
+      | inr no' ↦
+        let ahead = beyond p.0 s no' in
+        (p.0 ⊟ s, x.0 ⊞ sign p.1 ⊠ s, λ back. ahead (lin back (reify atom) unfold follows in tt), λ τ up small.
+            let yes' : leb (s ⊞ τ) p.0 ≡ true =
+                leb_yes (s ⊞ τ) p.0 (lin (total (p.0 ⊟ s) τ small) (reify atom) unfold follows in tt) in
+            let is : at (p ∷ ps) (s ⊞ τ) x ≡ (advance (sign p.1) (s ⊞ τ) x, p.1) =
+                ap (λ c. cond c (advance (sign p.1) (s ⊞ τ) x, p.1) (at ps ((s ⊞ τ) ⊟ p.0) (advance (sign p.1) p.0 x))) yes' in
+            let code : turn (p ∷ ps) s ≡ p.1 = ap (λ c. cond c (turn ps (s ⊟ p.0)) p.1) no' in
+            (ap (λ z. z.0.0) is ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ k. (x.0 ⊞ sign p.1 ⊠ s) ⊞ sign k ⊠ τ) (sym code),
+             ap (λ z. z.1) is ∙ sym code))
+    ]
+
+-- A length that is below two others.
+pub least-of : (a b : ℚ) → Q0 ≺ a → Q0 ≺ b → (m : ℚ) × (Q0 ≺ m) × (m ≼ a) × (m ≼ b)
+least-of a b ha hb =
+    elim (which (leb a b)) [
+      | inl yes' ↦ (a, ha, lin tt (reify atom) unfold follows in tt, within a b yes')
+      | inr no' ↦ (b, hb, total a b (beyond a b no'), lin tt (reify atom) unfold follows in tt)
+    ]
+
+below : (τ m a : ℚ) → τ ≺ m → m ≼ a → τ ≺ a
+below τ m a h k back = h (lin (back & k) (reify atom) unfold follows in tt)
+
+-- The same for the reference joint: a line whose slope over s is the jerk over j. The kind is given by its three tests.
+abbrev pub levels : sample-Shared → List Phase
+levels m = level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)
+
+abbrev pub driven-as : Bool → Bool → sample-Shared → ℚ → ℚ
+driven-as k0 k1 m s =
+    let j = value m.j in
+    cond k0 (mixed (value m.weight) (sign (turn (low m) s) ⊠ j) (sign (turn (high m) s) ⊠ j))
+      (cond k1 (sign (turn (levels m) s) ⊠ j) Q0)
+
+abbrev pub reference-as : Bool → Bool → Bool → Bool → sample-Shared → ℚ → State3
+reference-as k0 k1 k2 k3 m s =
+    cond k0 (woven m s) (cond k1 (levelled m s) (cond k2 (sped m s) (cond k3 (pulled m s) (gliding m s))))
+
+abbrev pub Leads : Bool → Bool → Bool → Bool → sample-Shared → ℚ → Type 0
+Leads k0 k1 k2 k3 m s =
+    (δ : ℚ) × (c : ℚ) × (r : ℚ) × (Q0 ≺ δ) × (driven-as k0 k1 m s ≡ r ⊠ value m.j)
+    × ((τ : ℚ) → Q0 ≺ τ → τ ≺ δ → (reference-as k0 k1 k2 k3 m (s ⊞ τ)).0 ≡ c ⊞ r ⊠ τ)
+
+pub leads : (k0 k1 k2 k3 : Bool) (m : sample-Shared) (s : ℚ) → Leads k0 k1 k2 k3 m s
+leads true k1 k2 k3 m s =
+    let w = value m.weight in
+    let l = settles (low m) s (begins m) in
+    let h = settles (high m) s (begins m) in
+    let a = sign (turn (low m) s) in
+    let b = sign (turn (high m) s) in
+    let d = least-of l.0 h.0 l.2 h.2 in
+    (d.0, mixed w l.1 h.1, mixed w a b, d.1, ring (reify atom) (unfold alike in tt), λ τ up small.
+        (λ n. mixed w ((l.3 τ up (below τ d.0 l.0 small d.2)).0 n) ((h.3 τ up (below τ d.0 h.0 small d.3)).0 n))
+        ∙ ring (reify atom) (unfold alike in tt))
+leads false true k2 k3 m s =
+    let l = settles (levels m) s (begins m) in
+    (l.0, l.1, sign (turn (levels m) s), l.2, refl, λ τ up small. (l.3 τ up small).0)
+leads false false true k3 m s =
+    let j = value m.j in
+    let ps = level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m) in
+    let l = settles ps s (value m.rv, j ⊠ value m.rp, Q0) in
+    (l.0, sign (turn ps s) ⊠ j, Q0, l.2, ring (reify atom) (unfold alike in tt), λ τ up small.
+        ap (λ k. sign k ⊠ j) (l.3 τ up small).1 ∙ ring (reify atom) (unfold alike in tt))
+leads false false false true m s =
+    (1 // 1, signed (is-down m) (value m.l0), Q0, λ back. lin back (reify atom) unfold follows in tt, ring (reify atom) (unfold alike in tt),
+     λ τ _ _. ring (reify atom) (unfold alike in tt))
+
+leads false false false false m s =
+    (1 // 1, Q0, Q0, λ back. lin back (reify atom) unfold follows in tt, ring (reify atom) (unfold alike in tt),
+     λ τ _ _. ring (reify atom) (unfold alike in tt))
+
+-- The seconds that a length of σ takes.
+seconds : (j l : ℚ) → Q0 ≺ j → (τ : ℚ) × (j ⊠ τ ≡ l)
+seconds j l pos =
+    (l ⊠ inv j,
+     ring (reify atom) (unfold alike in tt) ∙ ap (λ x. l ⊠ x) (mul-inv_of_pos j pos) ∙ ring (reify atom) (unfold alike in tt))
+
+pub drives : (m : sample-Shared) (t : ℚ) → Q0 ≺ value m.j → Q0 ≼ t → Drives m t (jolt m t)
+drives m t j0 t0 =
+    let j = value m.j in
+    let T = value m.t in
+    let N = value m.num in
+    let started : (τ : ℚ) → Q0 ≺ τ → leb (t ⊞ τ) Q0 ≡ false =
+        λ τ up. leb_no (t ⊞ τ) Q0 (λ back. up (lin (back & t0) (reify atom) unfold follows in tt)) in
+    let start : ℚ → State3 = λ u. begun m u in
+    let held : ℚ → State3 = λ u. advance Q0 (j ⊠ (u ⊟ T)) (arrived m) in
+    let moving : ℚ → State3 = λ u. own m (reference m (j ⊠ u)) in
+    elim (which (leb T t)) [
+      | inl yes' ↦
+        let past = within T t yes' in
+        (1 // 1, (arrived m).0, λ back. lin back (reify atom) unfold follows in tt, λ τ up _.
+            let over : leb T (t ⊞ τ) ≡ true = leb_yes T (t ⊞ τ) (lin (past & total τ Q0 up) (reify atom) unfold follows in tt) in
+            ap (λ c. (cond c (start (t ⊞ τ)) (cond (leb T (t ⊞ τ)) (held (t ⊞ τ)) (moving (t ⊞ τ)))).0) (started τ up)
+            ∙ ap (λ c. (cond c (held (t ⊞ τ)) (moving (t ⊞ τ))).0) over
+            ∙ ring (reify atom) (unfold alike in tt)
+            ∙ ap (λ c. (arrived m).0 ⊞ cond c Q0 (N ⊠ driven m (j ⊠ t)) ⊠ τ) (sym yes'))
+      | inr no' ↦
+        let early = beyond T t no' in
+        let l = leads (eqb m.kind 0) (eqb m.kind 1) (eqb m.kind 2) (eqb m.kind 3) m (j ⊠ t) in
+        let u = seconds j l.0 j0 in
+        let up' : Q0 ≺ u.0 = λ back. l.3 (lin (u.1 & total j Q0 j0 ✕ back) (reify atom) unfold follows in tt) in
+        let left : Q0 ≺ T ⊟ t = λ back. early (lin back (reify atom) unfold follows in tt) in
+        let d = least-of u.0 (T ⊟ t) up' left in
+        (d.0, N ⊠ l.1, d.1, λ τ up small.
+            let ends : leb T (t ⊞ τ) ≡ false =
+                leb_no T (t ⊞ τ) (λ back. below τ d.0 (T ⊟ t) small d.3 (lin back (reify atom) unfold follows in tt)) in
+            let gap : Q0 ≺ u.0 ⊟ τ = λ back. below τ d.0 u.0 small d.2 (lin back (reify atom) unfold follows in tt) in
+            let room : Q0 ≺ j ⊠ (u.0 ⊟ τ) = mul-pos _ _ j0 gap in
+            let near : j ⊠ τ ≺ l.0 = λ back. room (lin (back & u.1) (reify atom) unfold follows in tt) in
+            let spread : j ⊠ (t ⊞ τ) ≡ j ⊠ t ⊞ j ⊠ τ = ring (reify atom) (unfold alike in tt) in
+            ap (λ c. (cond c (start (t ⊞ τ)) (cond (leb T (t ⊞ τ)) (held (t ⊞ τ)) (moving (t ⊞ τ)))).0) (started τ up)
+            ∙ ap (λ c. (cond c (held (t ⊞ τ)) (moving (t ⊞ τ))).0) ends
+            ∙ ap (λ s. N ⊠ (reference m s).0) spread
+            ∙ ap (λ x. N ⊠ x) (l.5 (j ⊠ τ) (mul-pos _ _ j0 up) near)
+            ∙ ring (reify atom) (unfold alike in tt)
+            ∙ ap (λ x. N ⊠ l.1 ⊞ (N ⊠ x) ⊠ τ) (sym l.4)
+            ∙ ap (λ c. N ⊠ l.1 ⊞ cond c Q0 (N ⊠ driven m (j ⊠ t)) ⊠ τ) (sym no'))
+    ]

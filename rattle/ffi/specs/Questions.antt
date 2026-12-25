@@ -1,0 +1,75 @@
+-- What the functions of include/motion_queries.h promise: the answers of the crate `queries`, handed on.
+from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌
+from RattleFloats.Ieee use Float
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.joint_modes.types use motion-Motion
+from Rattle.motion.types use input-Error, sample-Trajectory
+from Rattle.motion_ffi.specs use Given, code
+from Rattle.motion_ffi.specs.Joints use unpack
+from Rattle.motion_ffi.types use joints-Move, questions-Instant
+from Rattle.queries.specs use
+    Accepts, Answered, Extremes, MotionAccepts, MotionAnswered, MotionExtremes, MotionReplies, MotionSpeedAnswered, Replies, SpeedAnswered
+from Rattle.queries.types use extrema-Extrema
+
+abbrev pub ExtremaCall : Option (Option extrema-Extrema × Option extrema-Extrema) → Option sample-Trajectory → ℕ → Type 1
+ExtremaCall None tr status = Lift {0, 1} (status ≡ 1)
+ExtremaCall (Some (old, new)) None status = Lift {0, 1} ((status ≡ 1) × (new ≡ old))
+ExtremaCall (Some (old, new)) (Some tr) status =
+    (r : Result extrema-Extrema input-Error) × Extremes tr r × Lift {0, 1} (Accepts tr r) × Lift {0, 1} (Given r old new status)
+
+-- That there is no such time is an answer: `found` is 0 and the time is 0.
+abbrev pub instant : Option Float → questions-Instant
+instant (Some t) = record { found = 1; time = t }
+instant None = record { found = 0; time = from_bits 0 }
+
+abbrev pub Tells-first : Result (Option Float) input-Error → Option questions-Instant → Option questions-Instant → ℕ → Type 0
+Tells-first (Ok o) old new status = (status ≡ 0) × (new ≡ Some (instant o))
+Tells-first (Err e) old new status = (status ≡ code e) × (new ≡ old)
+
+abbrev pub FirstCall : Option (Option questions-Instant × Option questions-Instant) → Option sample-Trajectory → Float → Float → ℕ → Type 1
+FirstCall None tr position after status = Lift {0, 1} (status ≡ 1)
+FirstCall (Some (old, new)) None position after status = Lift {0, 1} ((status ≡ 1) × (new ≡ old))
+FirstCall (Some (old, new)) (Some tr) position after status =
+    (r : Result (Option Float) input-Error) × Answered tr position after r × Lift {0, 1} (Replies tr position after r)
+    × Lift {0, 1} (Tells-first r old new status)
+
+abbrev pub SpeedCall : Option (Option questions-Instant × Option questions-Instant) → Option sample-Trajectory → Float → Float → ℕ → Type 1
+SpeedCall None tr speed after status = Lift {0, 1} (status ≡ 1)
+SpeedCall (Some (old, new)) None speed after status = Lift {0, 1} ((status ≡ 1) × (new ≡ old))
+SpeedCall (Some (old, new)) (Some tr) speed after status =
+    (r : Result (Option Float) input-Error) × SpeedAnswered tr speed after r × Lift {0, 1} (Replies tr speed after r)
+    × Lift {0, 1} (Tells-first r old new status)
+
+-- ---- A joint among several. A `motion_move` that is of neither kind is refused.
+
+abbrev pub Ranges : Option motion-Motion → (old new : Option extrema-Extrema) → ℕ → Type 1
+Ranges None old new status = Lift {0, 1} ((status ≡ 1) × (new ≡ old))
+Ranges (Some m) old new status =
+    (r : Result extrema-Extrema input-Error) × MotionExtremes m r × MotionAccepts m r × Lift {0, 1} (Given r old new status)
+
+abbrev pub Firsts : Option motion-Motion → Float → Float → (old new : Option questions-Instant) → ℕ → Type 1
+Firsts None position after old new status = Lift {0, 1} ((status ≡ 1) × (new ≡ old))
+Firsts (Some m) position after old new status =
+    (r : Result (Option Float) input-Error) × MotionAnswered m position after r × MotionReplies m position after r
+    × Lift {0, 1} (Tells-first r old new status)
+
+abbrev pub Paces : Option motion-Motion → Float → Float → (old new : Option questions-Instant) → ℕ → Type 1
+Paces None speed after old new status = Lift {0, 1} ((status ≡ 1) × (new ≡ old))
+Paces (Some m) speed after old new status =
+    (r : Result (Option Float) input-Error) × MotionSpeedAnswered m speed after r × MotionReplies m speed after r
+    × Lift {0, 1} (Tells-first r old new status)
+
+abbrev pub MoveExtremaCall : Option (Option extrema-Extrema × Option extrema-Extrema) → Option joints-Move → ℕ → Type 1
+MoveExtremaCall None one status = Lift {0, 1} (status ≡ 1)
+MoveExtremaCall (Some (old, new)) None status = Lift {0, 1} ((status ≡ 1) × (new ≡ old))
+MoveExtremaCall (Some (old, new)) (Some one) status = Ranges (unpack one) old new status
+
+abbrev pub MoveFirstCall : Option (Option questions-Instant × Option questions-Instant) → Option joints-Move → Float → Float → ℕ → Type 1
+MoveFirstCall None one position after status = Lift {0, 1} (status ≡ 1)
+MoveFirstCall (Some (old, new)) None position after status = Lift {0, 1} ((status ≡ 1) × (new ≡ old))
+MoveFirstCall (Some (old, new)) (Some one) position after status = Firsts (unpack one) position after old new status
+
+abbrev pub MoveSpeedCall : Option (Option questions-Instant × Option questions-Instant) → Option joints-Move → Float → Float → ℕ → Type 1
+MoveSpeedCall None one speed after status = Lift {0, 1} (status ≡ 1)
+MoveSpeedCall (Some (old, new)) None speed after status = Lift {0, 1} ((status ≡ 1) × (new ≡ old))
+MoveSpeedCall (Some (old, new)) (Some one) speed after status = Paces (unpack one) speed after old new status

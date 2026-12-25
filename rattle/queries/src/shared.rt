@@ -1,0 +1,464 @@
+#![dialect(Rattle)]
+
+// The same questions about a joint of a group: spec/library-and-online-loop.md, "Questions about a joint of a group". Its
+// motion becomes legs, times the denominator of its scale, and the rest is as for one joint.
+
+ghost { from reals.Rational.Rat use ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ℚ, 𝟘 };
+
+use motion::input::Error;
+use ramps::fixed::{F, blank, heap, set_decode, set_times};
+use ramps::nat::{D, at_most, constant, copy, decode, minus, plus, sub, times};
+use shared_motion::phases::{Room, level, row};
+use shared_motion::sample::{Shared, formed};
+use std::marker::Model;
+
+use crate::extrema::{Extrema, range};
+use crate::first::{arrives, first_on, timely};
+use crate::leg::{Leg, forward, sign, speeds};
+use crate::number::{leq, nought};
+
+// A phase of a row: its length times j, and the sign of its rate, 0 none, 1 up, 2 down.
+type Phase = (D, u32);
+
+// A part of the motion: how long it takes, whether it sets the acceleration at its start and to which number, and the rate.
+#[derive(Drop)]
+#[total]
+struct Stage {
+    length: D,
+    sets: bool,
+    to: D,
+    rate: D,
+    ghost small: { (length.1 ≤ 524288) × (to.1 ≤ 8192) × (rate.1 ≤ 8192) },
+}
+
+impl Model for Stage {
+    ghost Value = { specs.Stage };
+    ghost Stage = { λ length sets to rate. (length.0, sets, to.0, rate.0) };
+}
+
+// ---- The rows, from the buffers of `shared_motion`, in numbers of the heap.
+
+#[total]
+fn gathered(ps: &Room, n: usize) -> Vec<Phase>
+    requires { (n ≤ 9) × specs.Fitting (take n ps.now) }
+    ensures { specs.strip result ≡ specs.held-strip (take n ps.now) }
+    ensures size { specs.Sized result }
+{
+    let mut out = Vec::new();
+    for i in 0..n {
+        let p = &ps[i];
+        out.push((heap(&p.0), p.1));
+    }
+    out
+}
+
+#[total]
+fn empty() -> Room
+{
+    [
+        (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0),
+    ]
+}
+
+// The duration times j.
+#[total]
+fn lasting(m: &Shared) -> F
+    ensures { result.0 ≡ specs.span m.now }
+    ensures size { (result.1 ≤ 2148) × (result.2 ≤ 34) × (result.3 ≤ 34) }
+{
+    let (mut j, mut t, mut all) = (blank(), blank(), blank());
+    set_decode(&mut j, m.j);
+    set_decode(&mut t, m.t);
+    set_times(&mut all, &j, &t);
+    all
+}
+
+#[total]
+fn word(x: u64) -> F
+    ensures { result.0 ≡ specs.value x }
+    ensures size { (result.1 ≤ 1074) × (result.2 ≤ 17) × (result.3 ≤ 17) }
+{
+    let mut out = blank();
+    set_decode(&mut out, x);
+    out
+}
+
+// The row with a jerk limit that moves down first, or up.
+#[total]
+fn one_row(m: &Shared, down: bool, n: u64, p: u64, z: u64, h: u64, k: u64) -> Vec<Phase>
+    ensures {
+        specs.strip result ≡ specs.a-row down n (specs.value p) (specs.value z) (specs.value h) (specs.value k)
+            (specs.value m.now.ra) (specs.value m.now.raf) (specs.span m.now)
+    }
+    ensures size { specs.Sized result }
+{
+    let mut ps = empty();
+    let (mut a, mut b, mut c, mut d, mut e) = (blank(), blank(), blank(), blank(), blank());
+    let (mut f, mut g, mut u, mut v, mut w) = (blank(), blank(), blank(), blank(), blank());
+    let count = row(
+        &mut ps, down, n, &word(p), &word(z), &word(h), &word(k), &word(m.ra), &word(m.raf), &lasting(m),
+        &mut a, &mut b, &mut c, &mut d, &mut e, &mut f, &mut g, &mut u, &mut v, &mut w,
+    );
+    gathered(&ps, count)
+}
+
+// The row of the kinds 1 and 2, from u to its level and to w.
+#[total]
+fn one_level(m: &Shared, u: u64, w: u64) -> Vec<Phase>
+    ensures { specs.strip result ≡ specs.a-level (eqb m.now.down 1) (specs.value m.now.l0) (specs.value u) (specs.value w) (specs.span m.now) }
+    ensures size { specs.Sized result }
+{
+    let mut ps = empty();
+    let (mut a, mut b, mut c, mut d) = (blank(), blank(), blank(), blank());
+    let count = level(&mut ps, m.down == 1, &word(m.l0), &word(u), &word(w), &lasting(m), &mut a, &mut b, &mut c, &mut d);
+    gathered(&ps, count)
+}
+
+#[total]
+fn signed(down: bool, x: D) -> D
+    ensures { result.0 ≡ specs.with-sign down x.0 }
+    ensures size { result.1 ≡ x.1 }
+{
+    if down { minus(x) } else { x }
+}
+
+// ---- Two rows as one list.
+
+#[total]
+fn mix(n: &D, m: &D, c: u32, d: u32) -> D
+    requires { (n.now.1 ≤ 1074) × (m.now.1 ≤ 1074) }
+    ensures { result.0 ≡ n.now.0 ⊠ specs.mixed m.now.0 (specs.sign c) (specs.sign d) }
+    ensures size { result.1 ≤ 8192 }
+{
+    times(n, &plus(&times(&sub(&constant(1, 0), m), &sign(c)), &times(m, &sign(d))))
+}
+
+// The rest of a row from its phase i on, or None after the last one.
+#[total]
+fn next(ps: &[Phase], i: usize) -> Option<Phase>
+    requires { specs.Sized ps.now }
+    ensures some { (p : (ℚ × ℕ × ℕ) × ℕ) → result ≡ Some p → specs.strip (drop i ps.now) ≡ (p.0.0, p.1) ∷ specs.strip (drop (i + 1) ps.now) }
+    ensures none { result ≡ None → specs.strip (drop i ps.now) ≡ [] }
+    ensures size { (p : (ℚ × ℕ × ℕ) × ℕ) → result ≡ Some p → (p.0.1 ≤ 16384) × (i < length ps.now) }
+{
+    if i >= ps.len() {
+        return None;
+    }
+    let p = &ps[i];
+    Some((copy(&p.0), p.1))
+}
+
+// The parts of the mix from the phases p and q on, which the rows go on with at i and k.
+#[total]
+fn weave(out: Vec<Stage>, count: u64, p: Phase, ps: &[Phase], i: usize, q: Phase, qs: &[Phase], k: usize, n: &D, m: &D) -> Vec<Stage>
+    requires { (n.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × specs.Sized ps.now × specs.Sized qs.now }
+    requires room { (count ≤ 18) × (p.0.1 + q.0.1 ≤ 16384 * (20 - count)) }
+    requires places { (i ≤ length ps.now) × (k ≤ length qs.now) }
+    ensures {
+        result ≡ out ++ specs.blend n.now.0 m.now.0
+            (specs.weave count ((p.0.0, p.1) ∷ specs.strip (drop i ps.now)) ((q.0.0, q.1) ∷ specs.strip (drop k qs.now)))
+    }
+{
+    if count == 0 {
+        return out;
+    }
+    let mut out = out;
+    let rate = mix(n, m, p.1, q.1);
+    if at_most(&p.0, &q.0) {
+        let left = sub(&q.0, &p.0);
+        out.push(Stage { length: p.0, sets: false, to: nought(), rate });
+        return match next(ps, i) {
+            Some(more) => weave(out, count - 1, more, ps, i + 1, (left, q.1), qs, k, n, m),
+            None => out,
+        };
+    }
+    let left = sub(&p.0, &q.0);
+    out.push(Stage { length: q.0, sets: false, to: nought(), rate });
+    match next(qs, k) {
+        Some(more) => weave(out, count - 1, (left, p.1), ps, i, more, qs, k + 1, n, m),
+        None => out,
+    }
+}
+
+#[total]
+fn blended(ps: &[Phase], qs: &[Phase], n: &D, m: &D) -> Vec<Stage>
+    requires { (n.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × specs.Sized ps.now × specs.Sized qs.now }
+    ensures { result ≡ specs.blend n.now.0 m.now.0 (specs.weave 18 (specs.strip ps.now) (specs.strip qs.now)) }
+{
+    let Some(p) = next(ps, 0) else {
+        return Vec::new();
+    };
+    let Some(q) = next(qs, 0) else {
+        return Vec::new();
+    };
+    weave(Vec::new(), 18, p, ps, 1, q, qs, 1, n, m)
+}
+
+// ---- One row.
+
+#[total]
+fn ruled(ps: &[Phase], n: &D) -> Vec<Stage>
+    requires { (n.now.1 ≤ 1074) × specs.Sized ps.now }
+    ensures { result ≡ specs.ruled n.now.0 (specs.strip ps.now) }
+{
+    let mut out = Vec::new();
+    for p in ps {
+        out.push(Stage { length: copy(&p.0), sets: false, to: nought(), rate: times(n, &sign(p.1)) });
+    }
+    out
+}
+
+#[total]
+fn pushed(ps: &[Phase], n: &D, j: &D) -> Vec<Stage>
+    requires { (n.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × specs.Sized ps.now }
+    ensures { result ≡ specs.pushed n.now.0 j.now.0 (specs.strip ps.now) }
+{
+    let mut out = Vec::new();
+    for p in ps {
+        out.push(Stage { length: copy(&p.0), sets: true, to: times(n, &times(&sign(p.1), j)), rate: nought() });
+    }
+    out
+}
+
+// ---- The legs.
+
+// The state after the length l at the rate k.
+#[total]
+fn advance(k: &D, l: &D, a: &D, w: &D, q: &D) -> (D, D, D)
+    requires { (k.now.1 ≤ 8192) × (l.now.1 ≤ 524288) × (a.now.1 ≤ 33554432) × (w.now.1 ≤ 2147483648) × (q.now.1 ≤ 137438953472) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.advance k.now.0 l.now.0 (a.now.0, w.now.0, q.now.0)) }
+    ensures size {
+        (result.0.1 ≤ a.now.1 + 1048576) × (result.1.1 ≤ w.now.1 + 67108864) × (result.2.1 ≤ q.now.1 + 4294967296)
+    }
+{
+    let kl = times(k, l);
+    let steep = plus(a, &times(&constant(1, 1), &kl));
+    let climb = plus(&times(&constant(6, 0), w), &times(l, &plus(&times(&constant(3, 0), a), &kl)));
+    (plus(a, &kl), plus(w, &times(l, &steep)), plus(q, &times(l, &climb)))
+}
+
+// The leg of a stage, the i-th one, from the state (a, w, q) at σ = start, with the state and the σ at its end.
+#[total]
+fn enter(g: &Stage, a: D, w: D, q: D, start: D, i: u64) -> (Leg, D, D, D, D)
+    requires { i ≤ 17 }
+    requires room {
+        (a.1 ≤ 8192 + 1048576 * i) × (w.1 ≤ 8192 + 67108864 * i) × (q.1 ≤ 8192 + 4294967296 * i) × (start.1 ≤ 1048576 * i)
+    }
+    ensures {
+        result.0 ≡ (specs.opens g.now (a.0, w.0, q.0), g.now.3, start.0, start.0 ⊞ g.now.0)
+    }
+    ensures state {
+        specs.state-is result.1.0 result.2.0 result.3.0 (specs.advance g.now.3 g.now.0 (specs.opens g.now (a.0, w.0, q.0)))
+    }
+    ensures end { result.4.0 ≡ start.0 ⊞ g.now.0 }
+    ensures size {
+        (result.1.1 ≤ 8192 + 1048576 * (i + 1)) × (result.2.1 ≤ 8192 + 67108864 * (i + 1))
+        × (result.3.1 ≤ 8192 + 4294967296 * (i + 1)) × (result.4.1 ≤ 1048576 * (i + 1))
+    }
+{
+    let first = if g.sets { copy(&g.to) } else { a };
+    let next = advance(&g.rate, &g.length, &first, &w, &q);
+    let end = plus(&start, &g.length);
+    let leg = Leg { a: first, w, q, rate: copy(&g.rate), start, end: copy(&end), last: copy(&next.2) };
+    (leg, next.0, next.1, next.2, end)
+}
+
+// All legs from σ = 0, and the σ at the end.
+#[total]
+fn staged(stages: &[Stage], a: D, w: D, q: D) -> (Vec<Leg>, D)
+    requires { (length stages.now ≤ 18) × (a.1 ≤ 8192) × (w.1 ≤ 8192) × (q.1 ≤ 8192) }
+    ensures { result.0 ≡ specs.staged stages.now (a.0, w.0, q.0) 𝟘 }
+    ensures end { result.1.0 ≡ specs.lasting stages.now 𝟘 }
+    ensures size { result.1.1 ≤ 33554432 }
+{
+    let mut out = Vec::new();
+    let mut at = (a, w, q, nought());
+    let mut i = 0;
+    for g in stages {
+        let next = enter(g, at.0, at.1, at.2, at.3, i);
+        out.push(next.0);
+        at = (next.1, next.2, next.3, next.4);
+        i += 1;
+    }
+    (out, at.3)
+}
+
+#[total]
+fn stages(m: &Shared, j: &D, n: &D, all: &D) -> Vec<Stage>
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (n.now.0 ≡ specs.value m.now.num) × (n.now.1 ≤ 1074) }
+    requires whole { (all.now.0 ≡ specs.span m.now) × (all.now.1 ≤ 2148) }
+    ensures { result ≡ specs.stages m.now }
+{
+    if m.kind == 0 {
+        let low = one_row(m, true, m.l0, m.l1, m.l2, m.l3, m.l4);
+        let high = one_row(m, false, m.h0, m.h1, m.h2, m.h3, m.h4);
+        blended(&low, &high, n, &decode(m.weight))
+    } else if m.kind == 1 {
+        ruled(&one_level(m, m.ra, m.raf), n)
+    } else if m.kind == 2 {
+        let level = decode(m.l0);
+        if leq(all, &level) {
+            // One acceleration to the end, for a joint with a zero jerk limit: its level is never reached.
+            let mut out = Vec::new();
+            let to = times(n, &times(&sign(if m.down == 1 { 2 } else { 1 }), j));
+            out.push(Stage { length: copy(all), sets: true, to, rate: nought() });
+            out
+        } else {
+            pushed(&one_level(m, m.rv, m.rvf), n, j)
+        }
+    } else {
+        let mut out = Vec::new();
+        out.push(Stage { length: copy(all), sets: false, to: nought(), rate: nought() });
+        out
+    }
+}
+
+#[total]
+fn parts(m: &Shared, j: &D, all: &D) -> (Vec<Leg>, D)
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (all.now.0 ≡ specs.span m.now) × (all.now.1 ≤ 2148) }
+    ensures { result.0 ≡ specs.parts m.now }
+    ensures end { result.1.0 ≡ specs.lasting (specs.stages m.now) 𝟘 }
+    ensures size { result.1.1 ≤ 33554432 }
+{
+    let n = decode(m.num);
+    let level = signed(m.down == 1, decode(m.l0));
+    // Where the speed jumps (kind 4) the motion has its own speed from the start on, and no acceleration.
+    let (pull, pace) = if m.kind == 3 {
+        (level, decode(m.rv))
+    } else if m.kind == 4 {
+        (nought(), level)
+    } else {
+        (decode(m.ra), decode(m.rv))
+    };
+    let den = decode(m.den);
+    // A motion that takes no time has only the speed that `sample` gives at 0.
+    let speed = if leq(&decode(m.t), &nought()) {
+        times(&den, &times(j, &decode(if m.kind == 4 { m.vf } else { m.v0 })))
+    } else {
+        times(&n, &times(j, &pace))
+    };
+    let square = times(&constant(6, 0), &times(j, j));
+    staged(
+        &stages(m, j, &n, all),
+        times(&n, &pull),
+        speed,
+        times(&den, &times(&square, &decode(m.p0))),
+    )
+}
+
+// The time scale j, the legs, and the σ at the end. None for words that are not a motion: `specs.Moves`.
+#[total]
+pub fn open(m: &Shared) -> Option<(D, Vec<Leg>, D)>
+    ensures { specs.Parted m.now result }
+    ensures size { specs.Kept result }
+{
+    if !formed(m) {
+        return None;
+    }
+    let j = decode(m.j);
+    let all = times(&j, &decode(m.t));
+    let (legs, end) = parts(m, &j, &all);
+    if !forward(&legs) {
+        return None;
+    }
+    if !leq(&end, &all) {
+        return None;
+    }
+    if !leq(&all, &end) {
+        return None;
+    }
+    Some((j, legs, all))
+}
+
+// ---- The questions.
+
+// 6 j² times the denominator, the height scale.
+#[total]
+fn height(m: &Shared, j: &D) -> D
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) }
+    ensures { result.0 ≡ specs.value m.now.den ⊠ specs.square m.now }
+    ensures size { result.1 ≤ 3222 }
+{
+    times(&decode(m.den), &times(&constant(6, 0), &times(j, j)))
+}
+
+/// The least and the greatest position of a joint of a group between its start and its end, and when it is first there, as
+/// `extrema` gives them for one joint. An error only for words that are not a motion (`specs.Moves`) and where the first
+/// time of the least or of the greatest position is too large for binary64. A motion that `joint_modes` plans is never
+/// refused. `same` says that the motion asked about is the one that `shared_motion::sample::sample` rounds.
+#[total]
+pub fn shared_extrema<level l>(m: &Shared) -> Result<Extrema, Error>
+    where l >= 1, logic l
+    ensures exact { specs.SharedExtremes m.now result }
+    ensures accepts { specs.SharedAccepts m.now result }
+    ensures same { specs.Moves m.now → specs.Same m.now }
+{
+    let (j, all, _) = match open(m) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let y = height(m, &j);
+    let q = times(&y, &decode(m.p0));
+    range(&all, &q, &j, &y)
+}
+
+// Whether the joint has a target position: position control.
+#[total]
+fn has_target(m: &Shared) -> bool
+    ensures { result ≡ specs.has-target m.now }
+{
+    m.kind == 0 || m.kind == 2 || m.kind == 4
+}
+
+/// The first time from `after` on at which the joint is at `position`, or None if it is never there between `after` and the
+/// end of its motion, rounded down as in `first_time_at`.
+///
+/// In position control the target counts as reached at the end, since `sample` gives exactly the target from there on.
+///
+/// An error only for words that are not a motion (`specs.Moves`), a position that is not finite, a time that is negative or
+/// not finite, and a first time too large for binary64. A motion that `joint_modes` plans is never refused.
+#[total]
+pub fn shared_first_time_at<level l>(m: &Shared, position: f64, after: f64) -> Result<Option<f64>, Error>
+    where l >= 1, logic l
+    ensures exact { specs.SharedAnswered m.now position after result }
+    ensures replies { specs.SharedReplies m.now position after result }
+{
+    let (j, all, end) = match open(m) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let place = position.to_bits();
+    let start = after.to_bits();
+    if !timely(place, start) {
+        return Err(Error::InvalidInput);
+    }
+    let p = decode(place);
+    let x = times(&height(m, &j), &p);
+    let from = times(&j, &decode(start));
+    let there = if has_target(m) { arrives(&p, &decode(m.pf), &from, &end) } else { false };
+    first_on(&all, &x, &from, &j, there, &end)
+}
+
+/// The first time from `after` on at which the joint has the speed `speed`, with its sign, or None: as
+/// `first_time_at_speed`. The end counts as having the target speed.
+#[total]
+pub fn shared_first_time_at_speed<level l>(m: &Shared, speed: f64, after: f64) -> Result<Option<f64>, Error>
+    where l >= 1, logic l
+    ensures exact { specs.SharedSpeedAnswered m.now speed after result }
+    ensures replies { specs.SharedReplies m.now speed after result }
+{
+    let (j, all, end) = match open(m) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let pace = speed.to_bits();
+    let start = after.to_bits();
+    if !timely(pace, start) {
+        return Err(Error::InvalidInput);
+    }
+    let v = decode(pace);
+    let x = times(&times(&constant(6, 0), &times(&decode(m.den), &j)), &v);
+    let from = times(&j, &decode(start));
+    let there = arrives(&v, &decode(m.vf), &from, &end);
+    first_on(&speeds(&all), &x, &from, &j, there, &end)
+}

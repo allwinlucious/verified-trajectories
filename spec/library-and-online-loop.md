@@ -10,7 +10,8 @@ settings are [limits-and-durations.md](limits-and-durations.md).
 rest to rest ([`rattle/motion`](../rattle/motion/); *The first version* below), the reason of a refusal, the jerk at a
 time and each joint's own shortest time (*Reasons, jerk and own times* below), and the controller with a protective stop, for one joint
 ([`rattle/controller`](../rattle/controller/); *The controller* below). Position extrema and the first time at a position are
-built as a crate of their own ([`rattle/queries`](../rattle/queries/)), not yet part of the library. The rest of this spec
+part of the library for a motion of one joint and for a joint among several, as are the first time at a speed and the phases
+([`rattle/queries`](../rattle/queries/); *Questions about a planned motion* and the sections after it). The rest of this spec
 (`validate_input`, recovery) is not built. **The first version differs from this spec** (details under *Known
 differences*): jerk-limited position control refuses some inputs that have a motion; a state within `τ` past a limit
 raises that limit on both sides; the controller replans from the numbers it is given, not from an exact stored state;
@@ -257,8 +258,10 @@ This is not `validate_input` below, which checks the limits strictly and says no
 
 **The jerk at a time.** `jerk(trajectory, t)` is the jerk of the motion of the trajectory from `t` on. *At a switch it is
 the jerk of the phase that begins there.* From the end of the motion on it is 0. Without a jerk limit the acceleration
-jumps at the switches, and the jerk is 0 at every time. It is exact: `0`, `j` or `−j` for the jerk `j` of the
-trajectory. It refuses what `sample` refuses, except a state too large for binary64, which it does not compute.
+jumps at the switches, and the jerk is 0 at every time. **Where the acceleration or the speed jumps the jerk would be infinite: the answer is
+the jerk right after the jump, which without a jerk limit is 0.** Reason: an infinity would hold at one instant only, and a drive that takes
+the number as a feedforward could not follow it. The answer is exact: `0`, `j` or `−j` for the jerk `j` of the
+trajectory. The function refuses what `sample` refuses, except a state too large for binary64, which it does not compute.
 
 Proved: from `t` on, for some time that is not 0, the exact acceleration is that at `t` plus the jerk times the time
 since. At `t = 0` of a motion that takes no time `sample` gives the current state, and right after it the target. There the
@@ -266,6 +269,27 @@ acceleration can jump, which is no rate, and the jerk is 0. This leaves one valu
 Before the end its size is within every jerk limit that the motion keeps to. That is `j_max` with no tolerance, or where a
 [raise](#a-start-that-misses-a-limit-by-its-rounding) saves a detour the raised one, at most `j_max (1 + 10⁻¹²)`. From
 the end on it is 0, for a motion of `plan` that takes no time from `t = 0` on.
+
+**The jerk of a joint of a group.** A joint that shares the duration of its group (`Shared`, [group-motion.md](group-motion.md)) has a jerk by the same
+definition: that of the motion from `t` on, at a switch that of the phase that begins there, 0 from the end of the motion on, and 0 at every time
+without a jerk limit. `jerk(motion, t)` of `joint_modes` answers for a motion of either kind.
+
+- **Its value is a product** of the weights of the two rows, the jerk limit and the scale of a line, divided by the denominator of that scale. This is not a binary64 number
+  in general, so the answer is the exact jerk rounded toward zero, as `sample` rounds and as `phases` gives it. For a trajectory of one joint it stays exact.
+- **A switch of either row counts.** Between two switches the jerk is constant.
+- **It refuses what is not such a motion** and a time that is negative or not finite, nothing else. A jerk too large for binary64 is an infinity with its sign, as in
+  `phases`: a control loop that has a state to command must not lose it to a number that is only for information. No planned motion is known to have one, but no theorem bounds the jerk of a joint of a group.
+- **Where the speed jumps** (kind 4) the rule is the same: 0 at every time, the jumps at the start and at the end included.
+- Proved: right after `t`, for some time that is not 0, the exact acceleration is a line whose slope is the exact jerk. The acceleration at `t` itself is left out, because it can
+  jump there; the slope after it is one number at every `t`, also at the start and at the end.
+
+**The jerk in the loops.** The output of both control loops has the jerk of the motion at the time of the commanded state, `count · δ` without rounding: what a drive
+with a torque feedforward needs beside the acceleration. It is the jerk from that instant on, so it holds until the next switch of the motion, which can come before
+the next cycle. It is the last field, so that every field before it keeps its place.
+
+- It is computed after the state and refuses nothing: where there is a state to command, there is a jerk.
+- It takes no memory from the heap.
+- When the motion has ended, it is 0. A joint that is off, or a place that no joint uses, has the jerk 0.
 
 **Each joint's own shortest time.** `shortest_times(axes)` gives for each joint the time it would need alone, under its
 own limits. Without a line the slowest of them sets the common duration of `plan_axes`, so these say which joint
@@ -277,6 +301,23 @@ than 7000 s.
 
 The time of a joint is not compared with the duration of its trajectory in `plan_axes` by a theorem: that trajectory
 may pass the limits by `5·2⁻⁵³`, so it can be shorter by about as much. The tests compare them.
+
+**The duration of a whole group.** `span(motions)` of `joint_modes` answers for the motions of all joints of one plan, of either kind, in one call: when the first
+of them ends and when the last one does, and which joints those are. Without it a caller takes the greatest of the numbers that `duration` gives, and
+has to know which joints arrive together.
+
+- **The duration of the whole is `last`**: from then on every joint has ended. `first` is the time at which the first joint has.
+- **Joints that arrive separately** are the reason for two numbers. `plan_joints` may give them: a joint with the mode "independent", one that waits at its target
+  ("time_if_necessary"), and a joint that is off or at its target already, whose motion takes no time. Then `first < last`, and the call does not choose
+  one of the two silently. A joint that takes no time counts, so with one `first` is 0.
+- **Joints that move as a group** (`Shared`) have one duration, the same number, so for such joints alone `first = last`, also where the speed of some of them jumps or a zero limit keeps
+  their acceleration. The joints of a group from rest to rest have a
+  trajectory each, whose exact phases can sum to numbers that differ by their rounding. So `first` and `last` can then differ in the last places, though the joints
+  arrive together, and a caller who asks whether joints arrived together must not compare them for equality.
+- **Exact.** The motions are compared by the exact sums of their phases, not by rounded numbers. Each of the two times is what `duration` gives for that joint: the exact
+  one rounded toward zero, or the common duration of a group as it is. Of joints that end at the same exact time the one with the smallest place is named.
+- **It refuses** an empty list, as invalid, and a list with a motion that `duration` refuses, with the same error.
+- It is a call for the time of planning, not for a control cycle: it compares numbers on the heap. The control loop says itself when all joints have ended.
 
 
 ## The controller
@@ -335,7 +376,8 @@ controller of zero bytes is refused by `update` and `stop`.
   released, or gets an input that differs from the expected one in a field that is not ignored. Else, and always
   during a stop, it follows the motion it holds. A plan is one of `plan`, under all of its contract.
 - **What it answers** (`specs.Followed`). The state at the exact time `k δ`, each value rounded toward zero;
-  `finished` exactly when `k δ ≥ T`; `new_calculation` exactly when it planned; `time` is `k δ` rounded to nearest.
+  `finished` exactly when `k δ ≥ T`; `new_calculation` exactly when it planned; `time` is `k δ` rounded to nearest;
+  `jerk` is that of the motion from the exact time `k δ` on ([the jerk in the loops](#reasons-jerk-and-own-times)).
 - **Errors change nothing** (`specs.Updated`, `specs.Stopped`): the controller is then equal to what it was.
 - **Limits** (`specs.Sound`, `specs.Bounded`). A controller from `controller(cycle)` holds only motions that keep to
   what `plan` promises for its input, whatever calls are made, and each commanded state keeps every bound on `|a|` and
@@ -473,7 +515,7 @@ For `T = 0` the only point is the current state at `0`.
 
 **Status:** built and proved.
 [`rattle/queries`](../rattle/queries/) answers `extrema(trajectory)` and `first_time_at(trajectory, position, after)`
-for the trajectories of `rattle/motion`. It is a crate of its own; the C and Python libraries do not have it yet. Its
+for the trajectories of `rattle/motion`; how C and Python call it is under *The questions from C and Python* below. Its
 contract differs from the text above and from *What a calculation reports* in these points, each with its reason:
 
 - **The motion is the one of the exact phases over the reals**: position is the cubic of each phase at every real time
@@ -495,21 +537,52 @@ contract differs from the text above and from *What a calculation reports* in th
 - **The target position.** In position control the phases end near `pf`, not always on it. If `position = pf`,
   `after ≤ T`, no time in `[after, T]` matches **and the phases really end near `pf`**, the answer is `T`. Near means
 
-  `|p(T) − pf| ≤ c · u · T`
+  - **from rest to rest** (`position`, and `position_jerk` without a speed or an acceleration at either end)
+    `|p(T) − pf| ≤ 25·2⁻⁵³ · |pf − p0| + 2⁻¹⁰³⁴`, without the last term if the motion takes no time. The solvers publish a part of the
+    distance: `12·2⁻⁵³` (`position`), `8·2⁻⁵³` (`position_jerk`), and for several joints `24·2⁻⁵³ d + 2⁻¹⁰³⁴`, where `d` is the IEEE
+    difference of the two positions, within `2⁻⁵¹` of its size; so `25`. A motion that stands still misses by the whole distance.
+  - **otherwise** `|p(T) − pf| ≤ c · u · T` with the greatest speed `u` of **the motion itself**, and the `c` of the solver's published
+    tolerance: `4·2⁻⁵²` for `position_state`, `2⁻⁴³` for `position_jerk_general`, `8·2⁻⁵²` for `position_jerk_state`.
+  - **at one speed `v` from the start to the end** (without a jerk limit: the motion whose speed jumps, and that of a joint which a zero limit lets only go on)
+    `|p(T) − pf| ≤ |v| (2⁻⁵⁰ T + 2⁻¹⁰⁰⁰)`. The time is the exact one within `2⁻⁵²` of it and `3·2⁻¹⁰⁷⁴ s`, so the way misses that times `|v|`; the rest of
+    the factor is room for the rounded `T` in place of the exact time. This rule is told by the words: row 2 with a limit of the acceleration of 0, which `position_state` never has. It came
+    with the jumps (2026-12-25). The second rule has no term for an underflow, so with it the promise did not follow for times near `2⁻¹⁰²²`.
 
-  with the greatest speed `u` of **the motion itself**, and the `c` of the solver's published tolerance: `4·2⁻⁵²` for
-  `position_state`, `2⁻⁴³` for `position_jerk_general`, `8·2⁻⁵²` for `position_jerk_state`. From rest to rest the
-  solvers publish a part of the distance instead, `8·2⁻⁵³` (`position_jerk`) and `12·2⁻⁵³` (`position`); `c` is half
-  of that, because `u T` is at most twice the distance `D = |pf − p0|` of such a motion (`u T = 2 D` on a triangle,
-  `u T → D` on a long cruise). `u` is not the speed **limit**, although several
+  `u` is not the speed **limit**, although several
   contracts of the solvers have a clause with it: under a limit of `10⁹` that lets a motion that stands still count as
   one that ends on a target far from it. The clauses found by attack on 2026-12-24 (`Arrives`, `Paced`, `Exact`) speak of the
-  motion's own speeds too. For the same reason there is no absolute part (the solvers have one, `10⁻⁸` or an
-  underflow term). It is not proved that every planned motion meets the rule. `motion` hands these clauses on, but not in
-  this form: they have an underflow term, the one for `position_state` has `8·2⁻⁵²`, the one for
-  `position_jerk_general` adds up speeds instead of taking the greatest, and on the rest-to-rest rows the halving of `c`
-  takes `u T` to be twice `D`; on a long cruise `u T` approaches `D`, so the rule is up to twice tighter than the
-  published distance bound (`12·2⁻⁵³ D` for `position`, `8·2⁻⁵³ D` for `position_jerk`). 11,624 planned moves from
+  motion's own speeds too. For the same reason the second rule has no absolute part (the solvers have one, `10⁻⁸` or an
+  underflow term).
+
+  **Proved: a motion of the two solvers for moves from rest to rest (`position`, `position_jerk`) is at its target.** If it takes time,
+  `first_time_at(pf, after)` with `after ≤ T` is never "never" (`Hits`, `MotionHits`). These two solvers plan
+
+  - every motion of `plan_axes` (one that takes no time is not meant here: a way so short that its time is rounded to 0 is not gone), and so the joints of `plan_joints` that arrive together, all from rest to rest under a jerk limit;
+  - a move of `plan` from rest to rest if `pf − p0` is **exactly** a binary64 number, without a jerk limit also `0` or at least `2⁻⁷⁴` in size, and no limit is infinite or zero.
+
+  **Proved too: a motion that takes time at one speed without a jerk limit is at its target**, by the third rule and in the same two clauses. With a jerk limit and a zero limit of the acceleration a joint also goes on at one speed,
+  but in the words of `position_jerk_state`: the second rule judges it, and that it is met is only tested.
+
+  **Not proved for the other moves of `plan` from rest to rest**, such as from `0.1` to `0.7`, where `pf − p0` is not a binary64 number. They are ordinary: about half of
+  all random moves. `position_state` or `position_jerk_general` plans them, and the second rule judges their end. It does not follow from what these two promise: their bounds have
+  an underflow term, and twice the factor or a sum of two speeds (next paragraph). No planned move was found that breaks it, in the review of 2026-12-25 and by
+  [`tests/check_queries.py`](../tests/check_queries.py), which fails on one. (Until 2026-12-25 this text claimed the proof for every planned motion from rest to rest.)
+
+  (Until 2026-12-25 the first rule
+  was `|p(T) − pf| ≤ c u T` too, with half of the published numbers, because `u T` is at most twice the distance. On a long cruise `u T` approaches the distance, so it was up to
+  twice tighter than the promise for one joint, and six times tighter than that for several: the first joint of
+  `plan_joints` from `1.946` to `668.258` under `(4.28, 79501, 15788)` was "never" at its target.)
+
+  **Infinite, zero and raised limits** change nothing in these rules, which know only the words of the motion. Under a zero limit a joint at rest is at its target already, or there is no motion. A joint
+  that moves on under a jerk limit, a zero one too, has the words of `position_jerk_state`, and a solver's motion under an infinite or a raised limit those of its solver; the second rule judges them.
+  One at a constant speed without a jerk limit is judged by the third.
+
+  **Where the speed jumps** ([why it does](unlimited-and-zero-limits.md#neither-acceleration-nor-jerk-limited)) the position is continuous, so nothing else changes here: the least and the greatest position are the start and the end of a line,
+  and the first time at a position is the one at which the line is there.
+
+  Between moving states it is not proved that every planned motion meets the second rule. `motion` hands these clauses on, but not in
+  this form: they have an underflow term, the one for `position_state` has `8·2⁻⁵²`, and the one for
+  `position_jerk_general` adds up speeds instead of taking the greatest. 11,624 planned moves from
   `10⁻¹²` to `10³` long, under limits up to `10⁹`, all did
   (2026-12-24). If one ends further from `pf`, its end does not count, and the answer speaks of the phases alone, which is true. (Until 2026-12-24 the
   rule did not look at the distance at all: forged words that take no time from `p0 ≠ pf` were "at `pf`" at `0`, where
@@ -549,6 +622,92 @@ contract differs from the text above and from *What a calculation reports* in th
   most `7001 s` (`Forward` and `Brief` in `specs.Always`; the solvers' `7000 s` plus their rounding), and from
   that it is proved that `extrema` answers for every trajectory of `plan`, and `first_time_at` for every finite
   position and time `after ≥ 0` (`Accepts`, `Replies`).
+
+### The first time at a speed
+
+`first_time_at_speed(trajectory, speed, after)` is the same question about the speed, with its sign: the first time in `[after, T]` at which
+the motion has the speed `speed`, rounded down, or "never". Reason to have it: "when is it at full speed", "when does it turn back" (speed `0`) and "when does it pass
+the speed at which a tool may engage" are asked in planning, and a search over samples misses a speed that is touched only for an instant.
+
+- **The motion is the one of the exact phases**, as for the position. On a phase the speed is `v + a l + ½ k l²` after the time `l`. In the scale of the walk six times
+  that is a cubic without its cubic term, so the search and its proof are those of the position (`speeds` in `rattle/queries/specs`).
+- **A phase may set the acceleration at once** (without a jerk limit). The speed is continuous there, so there is no gap to talk about.
+- **The speed itself may jump**, at the start and at the end of a motion without an acceleration and a jerk limit. Then the motion has its one speed at every time in `[0, T]`, and the end has the target speed
+  too. The speeds that a jump passes over are never found, and neither is the speed of the state before the motion: no instant has them. So "when does it turn back" (speed `0`) is "never" for a joint
+  that is thrown from `−1` to `+1` at once.
+- **A motion that takes no time** has only the instant `0`. Its speed there is the one that `sample` gives at `0`: that of the target where the speed jumps, and otherwise that of the start. The target
+  speed counts as reached too.
+- **The target speed.** The phases end near `vf`, not always at it; at `T` `sample` gives exactly `vf` (and after it only without a target acceleration). If `speed = vf`, `after ≤ T` and no time in `[after, T]`
+  matches, the answer is `T`, in both kinds of control. Unlike for the target position there is no condition on the distance: what a planned motion misses here is a rounding (measured
+  2026-12-25 on 5,707 planned motions of one joint: at most `7·2⁻⁵²` of the motion's greatest speed), and there is no case like the target next to a jump, where a motion ends at another place on purpose.
+  For words that `plan` did not make the answer still says what `sample` does at `T`.
+- Between the speed at the end of the phases and `vf` the answer is "never", as for the position.
+- Errors and what is never refused are as for `first_time_at`.
+
+### Questions about a joint of a group
+
+A joint of a group moves by the words of [group-motion.md](group-motion.md) (`Shared`), not by a `Trajectory`. `shared_extrema`, `shared_first_time_at` and
+`shared_first_time_at_speed` answer the same three questions about it, with the same rounding, the same "first" and the same "never".
+
+- **One list of legs.** With a jerk limit the motion is the mix of two rows, each with its own switch times. Between two switch times of either row the position
+  is one cubic, whose rate is the mix of the two rates. So the switch times are merged, and the legs that come out are treated as those of one joint, with any rational number as the
+  rate instead of `0, ±1`. The start is this joint's own; its scale `num / den` on a line is a factor of the state and of the rate. All of this is exact.
+- **Every kind of motion is asked in the same way**, also that whose speed jumps (kind 4: one leg at its own speed, whatever the state before it was) and that of a joint which a zero limit
+  lets only go on. The latter has kind 2 with a level that it never reaches, so its first phase would be longer than the motion: it is one leg up to `T`.
+- **It is the motion that is sampled.** Proved: at every rational time in `[0, T]` the legs are at the exact position and speed that `sample` rounds (`along` in the specs of
+  `rattle/shared_motion`), and at no other. At `T = 0` the speed is the one that `sample` rounds at the time `0` (`exact` there), so the answers are those of the joint alone. (Until 2026-12-25 the
+  statement compared the legs with `along` there too, which is only the motion of the reference. For a motion that takes no time its words say the speed 0, so a joint of a group that is
+  thrown from `−1` to `+1` at once, or is at its target speed already, was found at the speed `0`. Found in review.) The position is that of the start, as for one joint.
+- **The rows are those of `shared_motion`**, which holds their lengths in buffers of fixed size. The questions copy them to numbers of the heap with the same values, so what
+  is promised is unchanged; only the name of a held row in the published statement follows.
+- **The time `T` is the same number for all joints of the group**, so an extremum or a target that is reached at the end has the same word for all of them.
+- **The target counts as reached at the end.** If `position = pf` in position control, `after ≤ T` and the phases are at `pf` at no time in `[after, T]`, the answer is `T`, with no
+  condition on the distance. Reason: `sample` gives exactly `pf` from `T` on. What the phases miss is bounded by what `arrange` accepts: a joint on a line may differ from the
+  reference's way by `10⁻¹⁰` of its own way and by `2⁻⁵⁰` of the positions, those of the reference too. A caller cannot see the reference, so a condition on the distance could only be explained by numbers
+  that the caller does not have. The same holds for `speed = vf`. `extrema` speaks of the phases alone, as for one joint.
+- **What is refused:** words that are not such a motion (`Formed`), a merged phase of negative length, rows that do not take the whole duration `T`, a number that is not one to ask about, and a time too large
+  for binary64. No motion that `plan_joints` gives is refused.
+- **A joint that is off, stands, or was planned alone** has a `Trajectory`. `motion_extrema(Motion)` and its two sisters in `rattle/queries` take either kind. A joint that is off takes no time:
+  its least and greatest position are its start, and it has no phases, although `sample` goes on from there at its acceleration. The questions are about the motion up to its end.
+- **The end of the group is not the end of a joint.** For a joint that arrives earlier than others the questions are about its own motion, up to its own end.
+
+### The phases of a motion
+
+`phases(Motion) -> Result<[Phase], Error>` gives the pieces on which the jerk is constant, for a motion of either kind. A `Phase` is `(start, length, jerk, p, v, a)`: when it
+begins, how long it takes, its jerk, and the position, speed and acceleration at its start. So for `0 ≤ u ≤ length` the motion is
+`p + v·u + a·u²/2 + jerk·u³/6` at the time `start + u`, and a caller can plot, check or convert a motion without sampling it.
+
+- **Each number is the exact one, rounded toward zero**, as `sample` rounds. The polynomial above holds for the exact numbers. With the rounded ones it is off by rounding errors, which
+  grow with the length of the phase: `sample` stays the way to get a state. A number too large for binary64 is given as `∞` with its sign, as in `extrema`, and not
+  as an error, because the other phases are still an answer.
+- **Phases that take no time are left out.** The solvers have a fixed number of phases and give some of them the length 0. A caller would have to skip them, and at such
+  a one "the jerk now" has no meaning. The next one starts at the same time in the same state, but for an acceleration that jumps. So a motion that takes no time has no phases.
+- **Neighbors can have the same jerk.** For a joint of a group a phase ends where either of its two rows switches, and the mix may go on unchanged there. They are not
+  joined: that would need another definition and helps nobody who integrates them.
+- **The acceleration is that on the phase**, and so is the speed. Without a jerk limit the acceleration jumps between phases, and the jerk is 0 on each. A motion whose speed jumps is one phase with the speed
+  of the motion and the acceleration 0; the jumps are at its two ends, so they are read from the states before and after it and not from a phase.
+- **How many:** at most 7 for a trajectory of its own, at most 18 for a joint of a group.
+- **Only words that are not a motion are refused**, with `InvalidInput`. No planned motion is.
+- What the end of the last phase misses of the target is said [above](#questions-about-a-planned-motion-the-first-version): `phases` gives the phases, not the target.
+
+### The questions from C and Python
+
+[`include/motion_queries.h`](../include/motion_queries.h) and the trajectories in [`python/motion`](../python/motion/) hand on the
+answers above unchanged. `rattle/ffi` proves of `motion_extrema`, `motion_first_time_at` and `motion_first_time_at_speed`, and of the three
+`motion_move_…` for a joint among several (`ExtremaCall`, `FirstCall`, `SpeedCall`, `Move…` in
+[`specs/Questions.antt`](../rattle/ffi/specs/Questions.antt)), that what they write is an answer that `queries` promises for the
+motion they were given.
+
+- **A `motion_move` has functions of its own**, because its type says which kind of motion it holds, and a caller who planned one joint has only a
+  `motion_trajectory`. A `motion_move` of neither kind (`shared` is neither 0 nor 1) is `InvalidInput`.
+- **"There is no such time" is an answer, not an error.** `motion_first_time_at` then returns `MOTION_OK` with `found = 0`
+  and the time `0`, and Python returns `None`. A NaN would pass silently through comparisons in the caller, and an error code would
+  mix up "never there" with "not a motion".
+- **An error leaves the output as it was**, as in every function of the library. A null pointer is refused as `InvalidInput`.
+- **A function for each question.** The extrema need both turning points of every phase, the first time a search; a caller mostly wants
+  one of them. A speed is not a second argument of the first time at a position: one function with a mark for "position or speed" is easier to call wrongly.
+- They are for planning and checking, not for a control cycle: they allocate, and a search compares up to 63 times.
+- They have a header of their own, because a program that only plans and samples does not need them.
 
 ## The online loop
 
@@ -921,6 +1080,7 @@ with Ruckig lists it as a known difference.
 |---|---|
 | `new_calculation` | true exactly when this `update` recalculated (rule 1) |
 | `time` | `k δ`, rounded to nearest: the time since the last calculation |
+| `jerk` | the jerk of the motion from `k δ` on, 0 when it has ended |
 | `independent_min_durations` | per axis, its own least duration `Tᵢ*` from the planning state, without synchronization, `t_min` or discretization; `0` for a disabled axis. For an axis that keeps a rest of an old trajectory: the smaller of `Tᵢ*`, if it exists, and the time that rest still takes (the rest time if `Tᵢ*` does not exist) |
 
 `get_first_time_at_position(trajectory, axis, position, time_after = 0)` returns the first time

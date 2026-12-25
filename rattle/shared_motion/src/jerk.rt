@@ -1,0 +1,194 @@
+#![dialect(Rattle)]
+
+// The jerk of a joint of a group at a time: spec/library-and-online-loop.md, "The jerk of a joint of a group".
+// Its numbers are in buffers of fixed size, so nothing here asks for memory.
+
+use crate::phases::{Room, level, row};
+use crate::sample::{Shared, formed, mixed, rate, time};
+use motion::input::Error;
+use motion::sample::toward;
+use ramps::fixed::{F, at_most, blank, set_constant, set_copy, set_decode, set_sub, set_times};
+
+ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, Jerked, Worded, driven, turn, jolt };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero };
+
+// The code of the rate of the phase that holds the time s. At a switch that is the phase which begins there.
+#[total]
+fn turning(ps: &Room, n: usize, s: &F, left: &mut F, next: &mut F) -> u32
+    requires { (n ≤ 9) × specs.Sized (take n ps.now) × (s.now.1 ≤ 16384) × (s.now.2 ≤ 34) × (s.now.3 ≤ 36) }
+    ensures { result ≡ turn (specs.strip (take n ps.now)) s.now.0 }
+{
+    set_copy(left, s);
+    let mut i = 0;
+    while i < n {
+        let p = &ps[i];
+        if !at_most(&p.0, left) {
+            return p.1;
+        }
+        set_sub(next, left, &p.0);
+        set_copy(left, next);
+        i += 1;
+    }
+    0
+}
+
+#[total]
+fn empty() -> Room
+{
+    [
+        (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0),
+    ]
+}
+
+// The jerk of the reference joint of kind 0: the mix of those of its two rows.
+#[total]
+fn blended(out: &mut F, m: &Shared, j: &F, s: &F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now × (m.now.kind ≡ 0) }
+    ensures { out.new.0 ≡ driven m.now s.now.0 }
+    ensures size { (out.new.1 ≤ 50000000000000) × (out.new.2 ≤ 120) × (out.new.3 ≤ 178) }
+{
+    let mut ps = empty();
+    let mut b = blank();
+    let mut f = blank();
+    let mut all = blank();
+    let mut l1 = blank();
+    let mut l2 = blank();
+    let mut l3 = blank();
+    let mut l4 = blank();
+    let mut a = blank();
+    let mut c = blank();
+    let mut d = blank();
+    let mut e = blank();
+    let mut g = blank();
+    let mut h = blank();
+    let mut k = blank();
+    let mut u = blank();
+    let mut v = blank();
+    let mut w = blank();
+    set_decode(&mut b, m.ra);
+    set_decode(&mut f, m.raf);
+    set_decode(&mut a, m.t);
+    set_times(&mut all, j, &a);
+    set_decode(&mut l1, m.l1);
+    set_decode(&mut l2, m.l2);
+    set_decode(&mut l3, m.l3);
+    set_decode(&mut l4, m.l4);
+    let low = row(&mut ps, true, m.l0, &l1, &l2, &l3, &l4, &b, &f, &all, &mut a, &mut c, &mut d, &mut e, &mut g, &mut h, &mut k, &mut u, &mut v, &mut w);
+    let first = turning(&ps, low, s, &mut a, &mut c);
+    set_decode(&mut l1, m.h1);
+    set_decode(&mut l2, m.h2);
+    set_decode(&mut l3, m.h3);
+    set_decode(&mut l4, m.h4);
+    let high = row(&mut ps, false, m.h0, &l1, &l2, &l3, &l4, &b, &f, &all, &mut a, &mut c, &mut d, &mut e, &mut g, &mut h, &mut k, &mut u, &mut v, &mut w);
+    let second = turning(&ps, high, s, &mut a, &mut c);
+    rate(&mut l1, first, j);
+    rate(&mut l2, second, j);
+    set_decode(&mut b, m.weight);
+    mixed(out, &b, &l1, &l2, &mut a, &mut c, &mut d);
+}
+
+// The same for kind 1.
+#[total]
+fn levelled(out: &mut F, m: &Shared, j: &F, s: &F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now × (m.now.kind ≡ 1) }
+    ensures { out.new.0 ≡ driven m.now s.now.0 }
+    ensures size { specs.Word out.new }
+{
+    let mut ps = empty();
+    let mut t = blank();
+    let mut all = blank();
+    let mut b = blank();
+    let mut f = blank();
+    let mut u = blank();
+    let mut v = blank();
+    let mut w = blank();
+    let mut c = blank();
+    set_decode(&mut t, m.t);
+    set_times(&mut all, j, &t);
+    set_decode(&mut t, m.l0);
+    set_decode(&mut b, m.ra);
+    set_decode(&mut f, m.raf);
+    let n = level(&mut ps, m.down == 1, &t, &b, &f, &all, &mut u, &mut v, &mut w, &mut c);
+    let code = turning(&ps, n, s, &mut u, &mut v);
+    rate(out, code, j);
+}
+
+// The jerk at the time t, times the denominator of the scale.
+#[total]
+fn exact(out: &mut F, m: &Shared, t: &F)
+    requires { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    ensures { out.new.0 ≡ jolt m.now t.now.0 }
+    ensures size { (out.new.1 ≤ 60000000000000) × (out.new.2 ≤ 137) × (out.new.3 ≤ 195) }
+{
+    let mut end = blank();
+    set_decode(&mut end, m.t);
+    if m.kind > 1 || at_most(&end, t) {
+        set_constant(out, 0, 0);
+        return;
+    }
+    let mut j = blank();
+    let mut s = blank();
+    let mut own = blank();
+    set_decode(&mut j, m.j);
+    set_times(&mut s, &j, t);
+    if m.kind == 0 {
+        blended(&mut own, m, &j, &s);
+    } else {
+        levelled(&mut own, m, &j, &s);
+    }
+    set_decode(&mut end, m.num);
+    set_times(out, &end, &own);
+}
+
+// q / y rounded toward zero, or an infinity with its sign.
+#[total]
+fn cut(q: &F, y: &F) -> f64
+    requires { (q.now.1 ≤ 60000000000000) × (q.now.2 ≤ 137) × (q.now.3 ≤ 195) × specs.Word y.now × (qzero ≺ y.now.0) }
+    ensures { Worded y.now.0 q.now.0 result }
+{
+    let mut a = blank();
+    let mut b = blank();
+    let mut c = blank();
+    let mut d = blank();
+    let word = match toward(q, y, &mut a, &mut b, &mut c, &mut d).0 {
+        Some(w) => w,
+        None => {
+            set_constant(&mut a, 0, 0);
+            if at_most(&a, q) { 9218868437227405312 } else { 18442240474082181120 }
+        }
+    };
+    f64::from_bits(word)
+}
+
+/// The jerk from the time t ≥ 0 on, rounded toward zero. The time is a number that a caller already has, as a control
+/// loop does. An infinity with its sign stands for a jerk too large for binary64.
+#[total]
+pub fn jerk_at(m: &Shared, t: &F) -> f64
+    requires { specs.Formed m.now × (qzero ≼ t.now.0) }
+    requires reach { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    ensures { JerkAt m.now t.now.0 result }
+{
+    let mut q = blank();
+    let mut den = blank();
+    exact(&mut q, m, t);
+    set_decode(&mut den, m.den);
+    cut(&q, &den)
+}
+
+/// The jerk from the time t ≥ 0 on. At a switch it is that of the phase which begins there, and from the end of the
+/// motion on it is 0. Without a jerk limit it is 0 at every time, also where the acceleration or the speed jumps: there the jerk
+/// would be infinite, and this is the one right after the jump. It refuses what `sample` refuses, but for a state too
+/// large for binary64.
+#[total]
+pub fn jerk(m: &Shared, t: f64) -> Result<f64, Error>
+    ensures { Jerked m.now t result }
+{
+    let bits = t.to_bits();
+    let mut at = blank();
+    let mut zero = blank();
+    if !time(bits, &mut at, &mut zero) || !formed(m) {
+        return Err(Error::InvalidInput);
+    }
+    set_decode(&mut at, bits);
+    Ok(jerk_at(m, &at))
+}

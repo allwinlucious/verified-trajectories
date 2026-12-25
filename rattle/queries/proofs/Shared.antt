@@ -1,0 +1,545 @@
+-- The goals of shared.rt: the legs of a joint of a group, and the answers about them.
+from RattleGenerated.Prelude use ThisTarget
+mod Shared ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], drop, eqb, false, length, ltb, true, ℕ, ⊤, ◌∷◌, ◌++◌, ◌+◌,
+    ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌&&◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
+from Rattle.queries.crate.needs use
+    shared-advance-returns-goal, shared-enter-invariant_of-leg-goal, shared-next-returns-clause-size-goal,
+    shared-next-returns-clause-some-goal, shared-open-returns-goal, shared-open-returns-then-not-leq-2-goal, shared-open-returns-then-not-leq-goal,
+    shared-shared_extrema-range-requires-clause-scales-goal, shared-shared_extrema-range-requires-clause-walk-goal,
+    shared-shared_extrema-returns-clause-accepts-goal, shared-shared_extrema-returns-clause-exact-goal, shared-shared_extrema-returns-clause-same-goal,
+    shared-shared_extrema-returns-in-None-clause-same-goal,
+    shared-shared_first_time_at-first_on-requires-clause-start-goal,
+    shared-shared_first_time_at-first_on-requires-clause-walk-goal,
+    shared-shared_first_time_at-returns-clause-exact-goal, shared-shared_first_time_at-returns-clause-replies-goal,
+    shared-shared_first_time_at_speed-first_on-requires-clause-start-goal,
+    shared-shared_first_time_at_speed-first_on-requires-clause-walk-goal,
+    shared-shared_first_time_at_speed-returns-clause-exact-goal,
+    shared-shared_first_time_at_speed-returns-clause-replies-goal, shared-parts-staged-requires-goal,
+    shared-weave-returns-goal, shared-weave-returns-then-at_most-goal
+use Rattle.queries.crate.proofs.Answers
+use Rattle.queries.crate.proofs.Points
+from Rattle.queries.crate.proofs.Answers use
+    above, linked_chained, seen, soon, speeds-final, speeds-walk
+from Rattle.queries.crate.proofs.Agree use Some-of, same-motion
+from Rattle.queries.crate.proofs.Facts use leb_no, leb_yes, which
+from Rattle.queries.crate.proofs.Numbers use rmul
+from Rattle.queries.crate.proofs.Public use late, sighted
+from Rattle.queries.crate.proofs.Round use cancel
+from Rattle.queries.crate.proofs.Shapes use span
+from Rattle.queries.crate.proofs.Zero use yes
+from Rattle.queries.specs use
+    Finishing, Finite, Goes, Leg, Linked, Moves, Pacing, Parted, Piece, Placed, RangeOf, Requested, SharedAccepts,
+    SharedAnswered, SharedExtremes, SharedReplies, SharedSpeedAnswered, Short, Speeds, Stage, Starts, State3, Takes, Time,
+    TimeOf, TooLarge, Walk, advance, blend, forward, has-target, height, lasting, number, opens, parts, pushed, ruled,
+    Sized, mixed, sign, speeds, square, staged, stages, starts, strip, value, weave
+from Rattle.shared_motion.specs use up, Phase, high, is-down, level, low, row, whole
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from std.List use append_assoc, append-nil
+from native.List use get_elem?
+from native.Rat use total, ≤_antisymm, ≤_refl, ≤_trans
+from RattleFloats.Proofs.Real use rat-mul, rat_mono
+use RattleFloats.Proofs.Real as PR
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use mul-pos
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌*◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Field.FieldLaws use ≤_antisymm as ≤ℝ_antisymm
+from reals.Rational.Rat use
+    ℚ, leb, neg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- Two rows as one list.
+
+sized-at : (ps : List ((ℚ × ℕ × ℕ) × ℕ)) (i : ℕ) {p : (ℚ × ℕ × ℕ) × ℕ} → Sized ps → get_elem? ps i ≡ Some p → p.0.1 ≤ 16384
+sized-at [] i s found = absurd (grind only found)
+sized-at (q ∷ ps) zero {p} s found = grind_qf only (s.0, found)
+sized-at (q ∷ ps) (suc i) {p} s found = sized-at ps i s.1 found
+
+strip-next : (ps : List ((ℚ × ℕ × ℕ) × ℕ)) (i : ℕ) {p : (ℚ × ℕ × ℕ) × ℕ} → get_elem? ps i ≡ Some p
+    → strip (drop i ps) ≡ (p.0.0, p.1) ∷ strip (drop (i + 1) ps)
+strip-next ps i found = ap strip (drop_next ps i found)
+
+pub shared-next-returns-clause-some {𝓁} : shared-next-returns-clause-some-goal {𝓁}
+shared-next-returns-clause-some k p is =
+    let same : (k.copy.result, k.element-ps.value.1) ≡ p = grind_qf only (is) in
+    strip-next k.args.ps.now k.args.i k.element-ps.is
+    ∙ λ n. ((sym k.copy.ensures.value ∙ ap (λ z. z.0.0) same) n, (same n).1) ∷ strip (drop (k.args.i + 1) k.args.ps.now)
+
+pub shared-next-returns-clause-size {𝓁} : shared-next-returns-clause-size-goal {𝓁}
+shared-next-returns-clause-size k p is =
+    let same : (k.copy.result, k.element-ps.value.1) ≡ p = grind_qf only (is) in
+    let small = sized-at k.args.ps.now k.args.i k.requires k.element-ps.is in
+    (subst (λ z. z.0.1 ≤ 16384) same (subst (λ z. z ≤ 16384) (sym k.copy.ensures.size) small), grind_qf only (k.if-i-len.is, k.len.ensures.value))
+
+abbrev here : (n m : ℚ) (l : ℚ) (c d : ℕ) → Stage
+here n m l c d = (l, false, Q0, n ⊠ mixed m (sign c) (sign d))
+
+-- One step where the first row switches no later than the second one, and where it does later.
+step-low : (n m : ℚ) (count : ℕ) (p q : ℚ × ℕ) (ps qs : List Phase) → ¬ (count ≡ 0) → leb p.0 q.0 ≡ true
+    → blend n m (weave count (p ∷ ps) (q ∷ qs))
+      ≡ here n m p.0 p.1 q.1 ∷ blend n m (weave (count - 1) ps ((q.0 ⊟ p.0, q.1) ∷ qs))
+step-low n m zero p q ps qs some' h = absurd (some' refl)
+step-low n m (suc c) p q ps qs some' h =
+    let less : c ≡ suc c - 1 = omega in
+    ap (λ b. blend n m (cond b ((p.0, p.1, q.1) ∷ weave c ps ((q.0 ⊟ p.0, q.1) ∷ qs))
+                               ((q.0, p.1, q.1) ∷ weave c ((p.0 ⊟ q.0, p.1) ∷ ps) qs))) h
+    ∙ ap (λ c'. here n m p.0 p.1 q.1 ∷ blend n m (weave c' ps ((q.0 ⊟ p.0, q.1) ∷ qs))) less
+
+step-high : (n m : ℚ) (count : ℕ) (p q : ℚ × ℕ) (ps qs : List Phase) → ¬ (count ≡ 0) → leb p.0 q.0 ≡ false
+    → blend n m (weave count (p ∷ ps) (q ∷ qs))
+      ≡ here n m q.0 p.1 q.1 ∷ blend n m (weave (count - 1) ((p.0 ⊟ q.0, p.1) ∷ ps) qs)
+step-high n m zero p q ps qs some' h = absurd (some' refl)
+step-high n m (suc c) p q ps qs some' h =
+    let less : c ≡ suc c - 1 = omega in
+    ap (λ b. blend n m (cond b ((p.0, p.1, q.1) ∷ weave c ps ((q.0 ⊟ p.0, q.1) ∷ qs))
+                               ((q.0, p.1, q.1) ∷ weave c ((p.0 ⊟ q.0, p.1) ∷ ps) qs))) h
+    ∙ ap (λ c'. here n m q.0 p.1 q.1 ∷ blend n m (weave c' ((p.0 ⊟ q.0, p.1) ∷ ps) qs)) less
+
+no-first : (count : ℕ) (qs : List Phase) → weave count [] qs ≡ []
+no-first zero qs = refl
+no-first (suc c) qs = refl
+
+no-second : (count : ℕ) (ps : List Phase) → weave count ps [] ≡ []
+no-second zero ps = refl
+no-second (suc c) [] = refl
+no-second (suc c) (p ∷ ps) = refl
+
+joined : (out new : List Stage) (g : Stage) (rest value' : List Stage) → new ≡ out ++ (g ∷ []) → value' ≡ new ++ rest
+    → value' ≡ out ++ (g ∷ rest)
+joined out new g rest value' a b = b ∙ ap (λ z. z ++ rest) a ∙ append_assoc out (g ∷ []) rest
+
+pub shared-weave-returns-then-at_most {𝓁} : shared-weave-returns-then-at_most-goal {𝓁}
+shared-weave-returns-then-at_most k =
+    let n = k.args.n.now.0 in let m = k.args.m.now.0 in
+    let p = k.args.p in let q = k.args.q in
+    let ps = strip (drop k.args.i k.args.ps.now) in let qs = strip (drop k.args.k k.args.qs.now) in
+    let le = leb_yes _ _ (k.at_most.ensures.value k.if-at_most.is) in
+    let step = step-low n m k.args.count (p.0.0, p.1) (q.0.0, q.1) ps qs k.if-count-eq0.is le in
+    let g : (p.0.0, false, k.nought.result.0, k.mix-rate.result.0) ≡ here n m p.0.0 p.1 q.1 =
+      λ i. (p.0.0, false, k.nought.ensures.value i, k.mix-rate.ensures.value i) in
+    let new = k.push.ensures.value ∙ ap (λ z. k.args.out ++ (z ∷ [])) g in
+    let left = k.sub-left.ensures.value in
+    elim k.match-next.branch [
+      | inl way ↦
+        let more = k.next.ensures.some way.in-Some.field-0 way.in-Some.is in
+        joined k.args.out _ _ _ _ new
+          (way.value-is ∙ way.weave.ensures.value
+            ∙ λ i. k.borrow-push.new ++ blend n m (weave (k.args.count - 1) (sym more i) ((left i, q.1) ∷ qs)))
+        ∙ ap (λ z. k.args.out ++ z) (sym step)
+      | inr way ↦
+        let nothing = k.next.ensures.none way.in-None.is in
+        let empty : blend n m (weave (k.args.count - 1) ps ((q.0.0 ⊟ p.0.0, q.1) ∷ qs)) ≡ [] =
+          ap (λ z. blend n m (weave (k.args.count - 1) z ((q.0.0 ⊟ p.0.0, q.1) ∷ qs))) nothing
+          ∙ ap (blend n m) (no-first (k.args.count - 1) _) in
+        joined k.args.out _ _ _ _ new
+          (way.value-is ∙ sym (append-nil k.borrow-push.new) ∙ ap (λ z. k.borrow-push.new ++ z) (sym empty))
+        ∙ ap (λ z. k.args.out ++ z) (sym step)
+    ]
+
+pub shared-weave-returns {𝓁} : shared-weave-returns-goal {𝓁}
+shared-weave-returns k =
+    let n = k.args.n.now.0 in let m = k.args.m.now.0 in
+    let p = k.args.p in let q = k.args.q in
+    let ps = strip (drop k.args.i k.args.ps.now) in let qs = strip (drop k.args.k k.args.qs.now) in
+    let gt = leb_no _ _ (k.at_most.ensures.back k.if-at_most.is) in
+    let step = step-high n m k.args.count (p.0.0, p.1) (q.0.0, q.1) ps qs k.if-count-eq0.is gt in
+    let g : (q.0.0, false, k.nought-2.result.0, k.mix-rate.result.0) ≡ here n m q.0.0 p.1 q.1 =
+      λ i. (q.0.0, false, k.nought-2.ensures.value i, k.mix-rate.ensures.value i) in
+    let new = k.push-2.ensures.value ∙ ap (λ z. k.args.out ++ (z ∷ [])) g in
+    let left = k.sub-left-2.ensures.value in
+    elim k.match-next-2.branch [
+      | inl way ↦
+        let more = k.next-2.ensures.some way.in-Some-next.field-0 way.in-Some-next.is in
+        joined k.args.out _ _ _ _ new
+          (way.value-is ∙ way.weave-in-Some.ensures.value
+            ∙ λ i. k.borrow-push-2.new ++ blend n m (weave (k.args.count - 1) ((left i, p.1) ∷ ps) (sym more i)))
+        ∙ ap (λ z. k.args.out ++ z) (sym step)
+      | inr way ↦
+        let nothing = k.next-2.ensures.none way.in-None-next.is in
+        let empty : blend n m (weave (k.args.count - 1) ((p.0.0 ⊟ q.0.0, p.1) ∷ ps) qs) ≡ [] =
+          ap (λ z. blend n m (weave (k.args.count - 1) ((p.0.0 ⊟ q.0.0, p.1) ∷ ps) z)) nothing
+          ∙ ap (blend n m) (no-second (k.args.count - 1) _) in
+        joined k.args.out _ _ _ _ new
+          (way.value-is ∙ sym (append-nil k.borrow-push-2.new) ∙ ap (λ z. k.borrow-push-2.new ++ z) (sym empty))
+        ∙ ap (λ z. k.args.out ++ z) (sym step)
+    ]
+
+-- ---- How many there are.
+
+weave-few : (n : ℕ) (ps qs : List Phase) → length (weave n ps qs) ≤ n
+weave-few zero ps qs = omega
+weave-few (suc n) [] qs = omega
+weave-few (suc n) (p ∷ ps) [] = omega
+weave-few (suc n) (p ∷ ps) (q ∷ qs) = elim (which (leb p.0 q.0)) [
+  | inl h ↦
+    let r = weave-few n ps ((q.0 ⊟ p.0, q.1) ∷ qs) in
+    subst (λ b. length (cond b ((p.0, p.1, q.1) ∷ weave n ps ((q.0 ⊟ p.0, q.1) ∷ qs))
+                               ((q.0, p.1, q.1) ∷ weave n ((p.0 ⊟ q.0, p.1) ∷ ps) qs)) ≤ suc n) (sym h) (omega (r))
+  | inr h ↦
+    let r = weave-few n ((p.0 ⊟ q.0, p.1) ∷ ps) qs in
+    subst (λ b. length (cond b ((p.0, p.1, q.1) ∷ weave n ps ((q.0 ⊟ p.0, q.1) ∷ qs))
+                               ((q.0, p.1, q.1) ∷ weave n ((p.0 ⊟ q.0, p.1) ∷ ps) qs)) ≤ suc n) (sym h) (omega (r))
+]
+
+blend-length : (n m : ℚ) (ps : List Piece) → length (blend n m ps) ≡ length ps
+blend-length n m [] = refl
+blend-length n m (p ∷ ps) = ap suc (blend-length n m ps)
+
+pub stages-few : (m : sample-Shared) → length (stages m) ≤ 18
+stages-few m =
+    let low' = weave-few 18 (low m) (high m) in
+    let same = blend-length (value m.num) (value m.weight) (weave 18 (low m) (high m)) in
+    by-kind (λ gs. length gs ≤ 18) (eqb m.kind 0) (eqb m.kind 1) (eqb m.kind 2) (omega (low', same)) omega (either (leb (whole m) (value m.l0))) omega
+  where
+    either : (e : Bool) → length (cond e ((whole m, true, value m.num ⊠ (sign (up (is-down m)) ⊠ value m.j), Q0) ∷ [])
+        (pushed (value m.num) (value m.j) (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)))) ≤ 18
+    either true = omega
+    either false = omega
+    by-kind : (P : List Stage → Type 0) (a b c : Bool) {A B C D : List Stage} → P A → P B → P C → P D
+        → P (cond a A (cond b B (cond c C D)))
+    by-kind P true b c pa pb pc pd = pa
+    by-kind P false true c pa pb pc pd = pb
+    by-kind P false false true pa pb pc pd = pc
+    by-kind P false false false pa pb pc pd = pd
+
+pub shared-parts-staged-requires {𝓁} : shared-parts-staged-requires-goal {𝓁}
+shared-parts-staged-requires k =
+    let gs : k.deref.result.now ≡ k.stages.result = grind (k.deref.ensures.value) in
+    let few = subst (λ z. length z ≤ 18) (sym (gs ∙ k.stages.ensures.value)) (stages-few k.args.m.now) in
+    grind_qf
+-- ---- The legs.
+
+pub shared-advance-returns {𝓁} : shared-advance-returns-goal {𝓁}
+shared-advance-returns k =
+    let r = k.args.k.now.0 in let l = k.args.l.now.0 in
+    let a = k.args.a.now.0 in let w = k.args.w.now.0 in let q = k.args.q.now.0 in
+    let kl = k.times-kl.ensures.value in
+    let steep = k.plus-steep.ensures.value
+        ∙ λ n. a ⊞ (k.times.ensures.value ∙ λ i. k.constant.ensures.value i ⊠ kl i) n in
+    let climb = k.plus-climb.ensures.value
+        ∙ λ n. (k.times-2.ensures.value ∙ λ i. k.constant-2.ensures.value i ⊠ w) n
+            ⊞ (k.times-4.ensures.value ∙ λ i. l ⊠ (k.plus.ensures.value
+                ∙ λ e. (k.times-3.ensures.value ∙ λ o. k.constant-3.ensures.value o ⊠ a) e ⊞ kl e) i) n in
+    let to-w : w ⊞ l ⊠ (a ⊞ (1 // (2 ^ 1)) ⊠ (r ⊠ l)) ≡ (advance r l (a, w, q)).1 = ring (reify atom) (unfold alike in tt) in
+    let to-q : q ⊞ l ⊠ ((6 // (2 ^ 0)) ⊠ w ⊞ l ⊠ ((3 // (2 ^ 0)) ⊠ a ⊞ r ⊠ l)) ≡ (advance r l (a, w, q)).2 =
+      ring (reify atom) (unfold alike in tt) in
+    (k.plus-2.ensures.value ∙ ap (λ z. a ⊞ z) kl,
+     k.plus-3.ensures.value ∙ ap (λ z. w ⊞ z) (k.times-5.ensures.value ∙ ap (λ z. l ⊠ z) steep) ∙ to-w,
+     k.plus-4.ensures.value ∙ ap (λ z. q ⊞ z) (k.times-6.ensures.value ∙ ap (λ z. l ⊠ z) climb) ∙ to-q)
+
+pub shared-enter-invariant_of-leg {𝓁} : shared-enter-invariant_of-leg-goal {𝓁}
+shared-enter-invariant_of-leg k =
+    let st : State3 = (k.if-sets.first.0, k.args.w.0, k.args.q.0) in
+    let len = span k.args.start.0 k.fields_of-g.length.0 k.copy-2.result.0 (k.copy-2.ensures.value ∙ k.plus-end.ensures.value) in
+    record {
+      small = grind_qf;
+      ends = k.copy-3.ensures.value ∙ k.advance-next.ensures.value.2
+          ∙ ap (λ l. (advance k.fields_of-g.rate.0 l st).2) (sym len)
+          ∙ ap (λ z. (advance z (k.copy-2.result.0 ⊟ k.args.start.0) st).2) (sym k.copy.ensures.value);
+    }
+
+abbrev final : ℚ → List Leg → ℚ
+final = Rattle.queries.crate.proofs.Points.final
+
+staged-linked : (gs : List Stage) (s : State3) (σ : ℚ) → Linked σ (staged gs s σ)
+staged-linked [] s σ = tt
+staged-linked (g ∷ gs) s σ = (refl, staged-linked gs _ (σ ⊞ g.0))
+
+staged-final : (gs : List Stage) (s : State3) (σ : ℚ) → final σ (staged gs s σ) ≡ lasting gs σ
+staged-final [] s σ = refl
+staged-final (g ∷ gs) s σ = staged-final gs _ (σ ⊞ g.0)
+
+abbrev Some-stage : List Stage → Type 0
+Some-stage = Some-of
+
+staged-starts : (gs : List Stage) (s : State3) → Some-stage gs → Starts (staged gs s Q0) s.2
+staged-starts [] s h = h
+staged-starts (g ∷ gs) s h = (refl, refl)
+
+abbrev Some-phase : List Phase → Type 0
+Some-phase [] = ⊥
+Some-phase (p ∷ ps) = ⊤
+
+row-some : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → Some-phase (row down n p z h k b f s)
+row-some down n p z h k b f s = go (ltb n 3) (eqb n 1)
+  where
+    go : (c d : Bool) → {A B C : List Phase} {x y v : Phase} → Some-phase (cond c (cond d (x ∷ A) (y ∷ B)) (v ∷ C))
+    go true true = tt
+    go true false = tt
+    go false d = tt
+
+weave-some : (n m : ℚ) (count : ℕ) (ps qs : List Phase) → Some-phase ps → Some-phase qs
+    → Some-stage (blend n m (weave (suc count) ps qs))
+weave-some n m count [] qs a b = absurd a
+weave-some n m count (p ∷ ps) [] a b = absurd b
+weave-some n m count (p ∷ ps) (q ∷ qs) a b = go (leb p.0 q.0)
+  where
+    go : (c : Bool) → Some-stage (blend n m (cond c ((p.0, p.1, q.1) ∷ weave count ps ((q.0 ⊟ p.0, q.1) ∷ qs))
+                               ((q.0, p.1, q.1) ∷ weave count ((p.0 ⊟ q.0, p.1) ∷ ps) qs)))
+    go true = tt
+    go false = tt
+
+pub stages-some : (m : sample-Shared) → Some-stage (stages m)
+stages-some m = go (eqb m.kind 0) (eqb m.kind 1) (eqb m.kind 2) (leb (whole m) (value m.l0))
+  where
+    first' : Some-stage (blend (value m.num) (value m.weight) (weave 18 (low m) (high m)))
+    first' = weave-some (value m.num) (value m.weight) 17 (low m) (high m) 
+        (row-some true m.l0 (value m.l1) (value m.l2) (value m.l3) (value m.l4) (value m.ra) (value m.raf) (whole m))
+        (row-some false m.h0 (value m.h1) (value m.h2) (value m.h3) (value m.h4) (value m.ra) (value m.raf) (whole m))
+    go : (a b c e : Bool) → Some-stage (cond a (blend (value m.num) (value m.weight) (weave 18 (low m) (high m)))
+          (cond b (ruled (value m.num) (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)))
+            (cond c (cond e ((whole m, true, value m.num ⊠ (sign (up (is-down m)) ⊠ value m.j), Q0) ∷ [])
+                (pushed (value m.num) (value m.j) (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m))))
+              ((whole m, false, Q0, Q0) ∷ []))))
+    go true b c e = first'
+    go false true c e = tt
+    go false false true true = tt
+    go false false true false = tt
+    go false false false e = tt
+
+pub parts-walk : (m : sample-Shared) → Moves m → Walk (parts m)
+parts-walk m moves = (moves.1, staged-linked (stages m) (starts m) Q0)
+
+parts-start : (m : sample-Shared) → Starts (parts m) ((value m.den ⊠ square m) ⊠ value m.p0)
+parts-start m =
+    let same : (starts m).2 ≡ (value m.den ⊠ square m) ⊠ value m.p0 = ring (reify atom) (unfold alike in tt) in
+    subst (Starts (parts m)) same (staged-starts (stages m) (starts m) (stages-some m))
+
+pub parts-final : (m : sample-Shared) → Moves m → final Q0 (parts m) ≡ whole m
+parts-final m moves = staged-final (stages m) (starts m) Q0 ∙ moves.2
+
+-- ---- open
+
+pub shared-open-returns-then-not-leq {𝓁} : shared-open-returns-then-not-leq-goal {𝓁}
+shared-open-returns-then-not-leq k moves =
+    let all = k.times-all.ensures.value ∙ λ n. k.decode-j.ensures.value n ⊠ k.decode.ensures.value n in
+    let end = k.parts-legs.ensures.end ∙ moves.2 ∙ sym all in
+    false≢true (sym k.if-not-leq.is ∙ k.leq.ensures.value ∙ leb_yes _ _ (subst (λ z. k.parts-legs.result.1.0 ≼ z) end (≤_refl _)))
+
+pub shared-open-returns-then-not-leq-2 {𝓁} : shared-open-returns-then-not-leq-2-goal {𝓁}
+shared-open-returns-then-not-leq-2 k moves =
+    let all = k.times-all.ensures.value ∙ λ n. k.decode-j.ensures.value n ⊠ k.decode.ensures.value n in
+    let end = k.parts-legs.ensures.end ∙ moves.2 ∙ sym all in
+    false≢true (sym k.if-not-leq-2.is ∙ k.leq-2.ensures.value ∙ leb_yes _ _ (subst (λ z. z ≼ k.parts-legs.result.1.0) end (≤_refl _)))
+
+pub shared-open-returns {𝓁} : shared-open-returns-goal {𝓁}
+shared-open-returns k =
+    let all = k.times-all.ensures.value ∙ λ n. k.decode-j.ensures.value n ⊠ k.decode.ensures.value n in
+    let gs : k.deref.result.now ≡ k.parts-legs.result.0 = grind (k.deref.ensures.value) in
+    let same = gs ∙ k.parts-legs.ensures.value in
+    let end = ≤_antisymm _ _ (yes _ _ (sym k.leq.ensures.value ∙ k.if-not-leq.is))
+        (yes _ _ (sym k.leq-2.ensures.value ∙ k.if-not-leq-2.is)) in
+    ((k.formed.ensures.value k.if-not-formed.is, sym (ap forward same) ∙ sym k.forward.ensures.value ∙ k.if-not-forward.is,
+      sym k.parts-legs.ensures.end ∙ end ∙ all),
+     k.decode-j.ensures.value, k.parts-legs.ensures.value, all)
+
+-- ---- No time is too large.
+
+mod _ (m : sample-Shared) (moves : Moves m) where
+  j0 : Q0 ≺ value m.j
+  j0 = moves.0.8
+
+  den0 : Q0 ≺ value m.den
+  den0 = moves.0.9
+
+  pub height0 : Q0 ≺ value m.den ⊠ square m
+  height0 = mul-pos _ _ den0 (Answers.six-jj-pos (value m.j) j0)
+
+  pub pace0 : Q0 ≺ (6 // (2 ^ 0)) ⊠ (value m.den ⊠ value m.j)
+  pace0 = Answers.six-pos _ (mul-pos _ _ den0 j0)
+
+  goes-within : (t p : ℝ) → Goes m t p → rat (value m.j) * t ≤ℝ rat (whole m)
+  goes-within t p h =
+      let w = parts-walk m moves in
+      subst (λ z. rat (value m.j) * t ≤ℝ rat z) (parts-final m moves)
+        (Points.ends_by (parts m) Q0 w.0 (linked_chained (parts m) Q0 w.1) _ _ h)
+
+  speeds-within : (t p : ℝ) → Speeds m t p → rat (value m.j) * t ≤ℝ rat (whole m)
+  speeds-within t p h =
+      let w = speeds-walk (parts m) (parts-walk m moves) in
+      subst (λ z. rat (value m.j) * t ≤ℝ rat z) (speeds-final (parts m) Q0 ∙ parts-final m moves)
+        (Points.ends_by (speeds (parts m)) Q0 w.0 (linked_chained (speeds (parts m)) Q0 w.1) _ _ h)
+
+  not-large : value m.t ≼ 7001 // (2 ^ 0) → (t : ℝ) → rat (value m.j) * t ≤ℝ rat (whole m) → TooLarge t → ⊥
+  not-large brief =
+      let gap : Q0 ≼ 7001 // (2 ^ 0) ⊟ value m.t = lin brief (reify atom) unfold follows in tt in
+      soon (value m.j) (whole m) j0 (lin (total _ _ j0 ✕ gap) (reify atom) unfold follows in tt)
+
+  -- The end of the legs is the duration.
+  finishing : (s : ℝ) → rat (value m.j) * s ≡ rat (whole m) → Finishing m s
+  finishing s e =
+      let same = e ∙ rat-mul (value m.j) (value m.t) in
+      ≤ℝ_antisymm _ _
+        (cancel (rat (value m.j)) s (rat (value m.t)) (above _ j0) (subst (λ z. rat (value m.j) * s ≤ℝ z) same (PR.≤_refl _)))
+        (cancel (rat (value m.j)) (rat (value m.t)) s (above _ j0) (subst (λ z. z ≤ℝ rat (value m.j) * s) same (PR.≤_refl _)))
+
+pub accepted : (m : sample-Shared) (r : Result _ input-Error) → SharedExtremes m r → SharedAccepts m r
+accepted m (Ok out) h = tt
+accepted m (Err InvalidInput) (inl bad) = λ short. bad.lower short.0
+accepted m (Err InvalidInput) (inr (_, (t, p, extreme, large))) = λ (moves, brief). elim extreme [
+  | inl least ↦ not-large m moves brief t (goes-within m moves t p least.0) large.lower
+  | inr greatest ↦ not-large m moves brief t (goes-within m moves t p greatest.0) large.lower
+]
+accepted m (Err TrajectoryDuration) h = absurd h.lower
+accepted m (Err NoMotion) h = absurd h.lower
+accepted m (Err Unbounded) h = absurd h.lower
+accepted m (Err LimitRange) h = absurd h.lower
+
+replied : (m : sample-Shared) (x from' : Float) (P : ℝ → ℝ → Type 1) (There : Type 0)
+    → (Moves m → (t p : ℝ) → P t p → rat (value m.j) * t ≤ℝ rat (whole m)) → (r : Result (Option Float) input-Error)
+    → TimeOf (Requested m x from') P (number x) (number from') There (Finishing m) r → SharedReplies m x from' r
+replied m x from' P There within (Ok out) h = tt
+replied m x from' P There within (Err InvalidInput) (inl bad) = λ asked short. bad.lower (short.0, asked.0, asked.1)
+replied m x from' P There within (Err InvalidInput) (inr (_, (s, large, which'))) = λ asked (moves, brief). elim which' [
+  | inl first ↦ not-large m moves brief s (within moves s (number x) first.0) large.lower
+  | inr (_, _, ending) ↦
+    not-large m moves brief s
+      (subst (λ z. rat (value m.j) * z ≤ℝ rat (whole m)) (sym ending)
+        (subst (λ z. z ≤ℝ rat (whole m)) (rat-mul (value m.j) (value m.t)) (PR.≤_refl _))) large.lower
+]
+replied m x from' P There within (Err TrajectoryDuration) h = absurd h.lower
+replied m x from' P There within (Err NoMotion) h = absurd h.lower
+replied m x from' P There within (Err Unbounded) h = absurd h.lower
+replied m x from' P There within (Err LimitRange) h = absurd h.lower
+
+-- ---- shared_extrema
+
+pub shared-shared_extrema-range-requires-clause-scales {𝓁} : shared-shared_extrema-range-requires-clause-scales-goal {𝓁}
+shared-shared_extrema-range-requires-clause-scales k =
+    let o = subst (Parted k.args.m.now) k.in-Some.is k.open.ensures.value in
+    (subst (λ z. Q0 ≺ z) (sym o.1) (j0 k.args.m.now o.0),
+     subst (λ z. Q0 ≺ z) (sym k.height-y.ensures.value) (height0 k.args.m.now o.0))
+
+pub shared-shared_extrema-range-requires-clause-walk {𝓁} : shared-shared_extrema-range-requires-clause-walk-goal {𝓁}
+shared-shared_extrema-range-requires-clause-walk k =
+    let o = subst (Parted k.args.m.now) k.in-Some.is k.open.ensures.value in
+    let gs : k.deref.result.now ≡ k.in-Some.field-0.1 = grind (k.deref.ensures.value) in
+    let q = k.times-q.ensures.value ∙ λ n. k.height-y.ensures.value n ⊠ k.decode.ensures.value n in
+    (subst Walk (sym (gs ∙ o.2)) (parts-walk k.args.m.now o.0),
+     subst (λ s. s) (λ n. Starts (sym (gs ∙ o.2) n) (sym q n)) (parts-start k.args.m.now))
+
+pub shared-shared_extrema-returns-clause-exact {𝓁} : shared-shared_extrema-returns-clause-exact-goal {𝓁}
+shared-shared_extrema-returns-clause-exact k =
+    let o = subst (Parted k.args.m.now) k.in-Some.is k.open.ensures.value in
+    let gs : k.deref.result.now ≡ k.in-Some.field-0.1 = grind (k.deref.ensures.value) in
+    subst (λ s. s)
+      (λ n. RangeOf (Moves k.args.m.now) (Takes ((gs ∙ o.2) n) (o.1 n) (k.height-y.ensures.value n)) k.range.result)
+      (k.range.ensures.value (Moves k.args.m.now) o.0)
+
+pub shared-shared_extrema-returns-clause-accepts {𝓁} : shared-shared_extrema-returns-clause-accepts-goal {𝓁}
+shared-shared_extrema-returns-clause-accepts k =
+    accepted k.args.m.now k.range.result (shared-shared_extrema-returns-clause-exact {𝓁} k)
+
+pub shared-shared_extrema-returns-clause-same {𝓁} : shared-shared_extrema-returns-clause-same-goal {𝓁}
+shared-shared_extrema-returns-clause-same k moves = same-motion k.args.m.now (stages-some k.args.m.now) moves
+
+pub shared-shared_extrema-returns-in-None-clause-same {𝓁} : shared-shared_extrema-returns-in-None-clause-same-goal {𝓁}
+shared-shared_extrema-returns-in-None-clause-same k moves = same-motion k.args.m.now (stages-some k.args.m.now) moves
+
+-- ---- shared_first_time_at
+
+pub shared-shared_first_time_at-first_on-requires-clause-start {𝓁} : shared-shared_first_time_at-first_on-requires-clause-start-goal {𝓁}
+shared-shared_first_time_at-first_on-requires-clause-start k =
+    let o = subst (Parted k.args.m.now) k.in-Some.is k.open.ensures.value in
+    let t = k.timely.ensures.value k.if-not-timely.is in
+    subst (λ z. Q0 ≼ z) (sym (k.times-from.ensures.value ∙ λ n. o.1 n ⊠ k.decode.ensures.value n))
+      (late _ _ (j0 k.args.m.now o.0) t.1.1)
+
+pub shared-shared_first_time_at-first_on-requires-clause-walk {𝓁} : shared-shared_first_time_at-first_on-requires-clause-walk-goal {𝓁}
+shared-shared_first_time_at-first_on-requires-clause-walk k =
+    let o = subst (Parted k.args.m.now) k.in-Some.is k.open.ensures.value in
+    let gs : k.deref.result.now ≡ k.in-Some.field-0.1 = grind (k.deref.ensures.value) in
+    subst Walk (sym (gs ∙ o.2)) (parts-walk k.args.m.now o.0)
+
+pub shared-shared_first_time_at-returns-clause-exact {𝓁} : shared-shared_first_time_at-returns-clause-exact-goal {𝓁}
+shared-shared_first_time_at-returns-clause-exact k =
+    let m = k.args.m.now in
+    let o = subst (Parted m) k.in-Some.is k.open.ensures.value in
+    let t = k.timely.ensures.value k.if-not-timely.is in
+    let place = k.to_bits-place.ensures.value in
+    let start = k.to_bits-start.ensures.value in
+    let gs : k.deref.result.now ≡ k.in-Some.field-0.1 = grind (k.deref.ensures.value) in
+    let p = k.decode-p.ensures.value ∙ ap value place in
+    let f = k.times-from.ensures.value ∙ λ n. o.1 n ⊠ (k.decode.ensures.value ∙ ap value start) n in
+    seen (parts m) (value m.j) (value m.den ⊠ square m) (j0 m o.0) (height0 m o.0) _ _ (whole m)
+      (number k.args.position) (number k.args.after) (rmul refl refl) (rmul refl refl)
+      (Requested m k.args.position k.args.after) (o.0, subst Finite place t.0, subst Time start t.1)
+      (Placed m k.args.position k.args.after) (Finishing m) (finishing m o.0) k.if-has_target.there
+      (λ y. elim k.if-has_target.branch [
+        | inl way ↦
+          let (a, b) = way.arrives-there.ensures.value (sym way.there-is ∙ y) in
+          (sym k.has_target.ensures.value ∙ way.if-has_target.is, sym p ∙ a ∙ way.decode-then-has_target.ensures.value,
+           subst (λ s. s) (λ n. f n ≼ o.3 n) b)
+        | inr way ↦ absurd (false≢true (sym way.there-is ∙ y))
+      ])
+      (λ n (has, a, b). elim k.if-has_target.branch [
+        | inl way ↦
+          way.arrives-there.ensures.back (sym way.there-is ∙ n)
+            (p ∙ a ∙ sym way.decode-then-has_target.ensures.value, subst (λ s. s) (λ n. sym f n ≼ sym o.3 n) b)
+        | inr way ↦ false≢true (sym way.if-has_target.is ∙ k.has_target.ensures.value ∙ has)
+      ])
+      k.first_on.result
+      (sighted (gs ∙ o.2) (k.times-x.ensures.value ∙ λ n. k.height.ensures.value n ⊠ p n) f o.1 o.3 k.first_on.ensures.value)
+
+pub shared-shared_first_time_at-returns-clause-replies {𝓁} : shared-shared_first_time_at-returns-clause-replies-goal {𝓁}
+shared-shared_first_time_at-returns-clause-replies k =
+    replied k.args.m.now k.args.position k.args.after (Goes k.args.m.now) (Placed k.args.m.now k.args.position k.args.after)
+      (goes-within k.args.m.now) _ (shared-shared_first_time_at-returns-clause-exact {𝓁} k)
+
+-- ---- shared_first_time_at_speed
+
+pub shared-shared_first_time_at_speed-first_on-requires-clause-start {𝓁} : shared-shared_first_time_at_speed-first_on-requires-clause-start-goal {𝓁}
+shared-shared_first_time_at_speed-first_on-requires-clause-start k =
+    let o = subst (Parted k.args.m.now) k.in-Some.is k.open.ensures.value in
+    let t = k.timely.ensures.value k.if-not-timely.is in
+    subst (λ z. Q0 ≼ z) (sym (k.times-from.ensures.value ∙ λ n. o.1 n ⊠ k.decode-2.ensures.value n))
+      (late _ _ (j0 k.args.m.now o.0) t.1.1)
+
+pub shared-shared_first_time_at_speed-first_on-requires-clause-walk {𝓁} : shared-shared_first_time_at_speed-first_on-requires-clause-walk-goal {𝓁}
+shared-shared_first_time_at_speed-first_on-requires-clause-walk k =
+    let o = subst (Parted k.args.m.now) k.in-Some.is k.open.ensures.value in
+    let gs : k.deref.result.now ≡ k.in-Some.field-0.1 = grind (k.deref.ensures.value) in
+    let hs : k.deref-2.result.now ≡ k.speeds.result = grind (k.deref-2.ensures.value) in
+    subst Walk (sym (hs ∙ k.speeds.ensures.value ∙ ap speeds (gs ∙ o.2)))
+      (speeds-walk (parts k.args.m.now) (parts-walk k.args.m.now o.0))
+
+pub shared-shared_first_time_at_speed-returns-clause-exact {𝓁} : shared-shared_first_time_at_speed-returns-clause-exact-goal {𝓁}
+shared-shared_first_time_at_speed-returns-clause-exact k =
+    let m = k.args.m.now in
+    let o = subst (Parted m) k.in-Some.is k.open.ensures.value in
+    let t = k.timely.ensures.value k.if-not-timely.is in
+    let pace = k.to_bits-pace.ensures.value in
+    let start = k.to_bits-start.ensures.value in
+    let gs : k.deref.result.now ≡ k.in-Some.field-0.1 = grind (k.deref.ensures.value) in
+    let hs : k.deref-2.result.now ≡ k.speeds.result = grind (k.deref-2.ensures.value) in
+    let v = k.decode-v.ensures.value ∙ ap value pace in
+    let y = k.times-2.ensures.value
+        ∙ λ n. k.constant.ensures.value n ⊠ (k.times.ensures.value ∙ λ i. k.decode.ensures.value i ⊠ o.1 i) n in
+    let f = k.times-from.ensures.value ∙ λ n. o.1 n ⊠ (k.decode-2.ensures.value ∙ ap value start) n in
+    let vf = k.decode-3.ensures.value in
+    seen (speeds (parts m)) (value m.j) ((6 // (2 ^ 0)) ⊠ (value m.den ⊠ value m.j)) (j0 m o.0) (pace0 m o.0) _ _ (whole m)
+      (number k.args.speed) (number k.args.after) (rmul refl refl) (rmul refl refl)
+      (Requested m k.args.speed k.args.after) (o.0, subst Finite pace t.0, subst Time start t.1)
+      (Pacing m k.args.speed k.args.after) (Finishing m) (finishing m o.0) k.arrives-there.result
+      (λ y. let (a, b) = k.arrives-there.ensures.value y in (sym v ∙ a ∙ vf, subst (λ s. s) (λ n. f n ≼ o.3 n) b))
+      (λ n (a, b). k.arrives-there.ensures.back n (v ∙ a ∙ sym vf, subst (λ s. s) (λ n. sym f n ≼ sym o.3 n) b))
+      k.first_on.result
+      (sighted (hs ∙ k.speeds.ensures.value ∙ ap speeds (gs ∙ o.2)) (k.times-x.ensures.value ∙ λ n. y n ⊠ v n) f o.1 o.3
+        k.first_on.ensures.value)
+
+pub shared-shared_first_time_at_speed-returns-clause-replies {𝓁} : shared-shared_first_time_at_speed-returns-clause-replies-goal {𝓁}
+shared-shared_first_time_at_speed-returns-clause-replies k =
+    replied k.args.m.now k.args.speed k.args.after (Speeds k.args.m.now) (Pacing k.args.m.now k.args.speed k.args.after)
+      (speeds-within k.args.m.now) _ (shared-shared_first_time_at_speed-returns-clause-exact {𝓁} k)

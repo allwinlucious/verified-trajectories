@@ -41,6 +41,7 @@ typedef struct {
     double time;              /* seconds since the motion was planned */
     uint32_t finished;        /* 1 once the motion has ended, else 0 */
     uint32_t new_calculation; /* 1 if this call planned, else 0 */
+    double jerk;              /* the jerk of the motion from the time of this state on; 0 once the motion has ended */
 } motion_output;
 
 /* A controller for a cycle time in seconds, from 1e-6 to 1e3. */

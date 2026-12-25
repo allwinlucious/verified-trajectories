@@ -264,20 +264,21 @@ class Checker(unittest.TestCase):
         tr = trajectory(row=3, flip=1, p0=1.0, pf=2.0**-60, j=1.0, w0=tw, w1=tw)
         self.assertEqual(self.planned(given, tr), ("ok", "at"))
 
-    def test_a_planned_motion_outside_the_target_rule_accepts_never(self):
-        # A long cruise ends 10 ulps of 1023 past its end: within motion's 12·2^-53 · D bound but not
-        # the tighter c · u · T of the queries' target rule, so the contract allows only never found.
+    def test_a_planned_motion_from_rest_to_rest_is_at_its_target(self):
+        # A long cruise ends 10 ulps of 1023 past its end: within motion's 12·2^-53 · D, so its end counts, although speed times
+        # duration is hardly more than the distance.
         pf = 1023.0 + 10 * 2.0**-43
         given = ("position", 0.0, 0.0, 0.0, pf, 0.0, 0.0, 1.0, 1.0, math.inf)
         cruise = trajectory(row=5, j=1.0, pf=pf, w0=1.0, w1=1024.0, w2=1.0)
         motion = legs(cruise)
-        self.assertFalse(near(cruise, motion))
+        self.assertTrue(near(cruise, motion))
         extrema = tuple(map(number, extremes(motion)))
-        self.assertEqual(check_line(("plan", given, word(pf), word(0.0)), line(cruise, extrema, "never")),
-                         ("ok", "never"))
         end = number(moment(exact(motion[-1][1])))
+        self.assertEqual(check_line(("plan", given, word(pf), word(0.0)), line(cruise, extrema, end))[0], "ok")
         with self.assertRaisesRegex(ValueError, "first time"):
-            check_line(("plan", given, word(pf), word(0.0)), line(cruise, extrema, end))
+            check_line(("plan", given, word(pf), word(0.0)), line(cruise, extrema, "never"))
+        # Between moving states the bound is the motion's own speed times its duration.
+        self.assertFalse(near(trajectory(row=2, j=1.0, pf=pf + 1.0, w0=1.0, w1=1024.0, w2=1.0), motion))
 
     # The direct motions of JUMPS in words, and the next words a little before the end at which they pass the target.
     direct = (trajectory(row=2, p0=1000.0, v0=1.0, vf=0.5, j=1.0, lim=0.5, w2=1.0),

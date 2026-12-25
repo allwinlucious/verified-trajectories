@@ -1,0 +1,285 @@
+#![dialect(Rust)]
+
+use joint_modes::joints::{Joint, Mode, plan_joints};
+use joint_modes::motion::Motion;
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::plan::plan;
+use motion::sample::{Trajectory, duration, sample};
+use queries::extrema::{Extrema, extrema};
+use queries::first::{first_time_at, first_time_at_speed};
+use queries::phases::{Phase, phases, shared_phases};
+use queries::shared::{shared_extrema, shared_first_time_at, shared_first_time_at_speed};
+use shared_motion::sample::Shared;
+
+/// The positions at the two ends.
+pub fn ends(tr: &Trajectory) -> Result<Extrema, Error> {
+    let t = duration(tr)?;
+    let (first, last) = (sample(tr, 0.0)?.p, sample(tr, t)?.p);
+    if first <= last {
+        Ok(Extrema { least: first, least_at: 0.0, greatest: last, greatest_at: t })
+    } else {
+        Ok(Extrema { least: last, least_at: t, greatest: first, greatest_at: 0.0 })
+    }
+}
+
+/// The greatest position rounded down where it is no binary64 number: the word before the library's.
+pub fn inward(tr: &Trajectory) -> Result<Extrema, Error> {
+    let mut range = extrema(tr)?;
+    if range.greatest > 0.0 {
+        range.greatest = f64::from_bits(range.greatest.to_bits() - 1);
+    }
+    Ok(range)
+}
+
+/// The end, where the motion is at the position again.
+pub fn last(tr: &Trajectory) -> Result<Option<f64>, Error> {
+    Ok(Some(duration(tr)?))
+}
+
+pub fn silent() -> Result<Option<f64>, Error> {
+    Ok(None)
+}
+
+pub fn not_a_number() -> Result<Option<f64>, Error> {
+    Ok(Some(f64::from_bits(9221120237041090560)))
+}
+
+pub fn unsigned(tr: &Trajectory, speed: f64) -> Result<Option<f64>, Error> {
+    first_time_at_speed(tr, if speed < 0.0 { -speed } else { speed }, 0.0)
+}
+
+pub fn leader(m: &Shared) -> Result<Extrema, Error> {
+    let mut one = *m;
+    one.num = 4607182418800017408;
+    one.den = 4607182418800017408;
+    shared_extrema(&one)
+}
+
+pub fn still(tr: &Trajectory) -> Result<Vec<Phase>, Error> {
+    let mut all = phases(tr)?;
+    let end = sample(tr, duration(tr)?)?;
+    all.push(Phase { start: duration(tr)?, length: 0.0, jerk: 0.0, p: end.p, v: end.v, a: end.a });
+    Ok(all)
+}
+
+pub fn one_row(m: &Shared) -> Result<Extrema, Error> {
+    let mut one = *m;
+    one.weight = 0;
+    shared_extrema(&one)
+}
+
+pub fn entering(m: &Shared, speed: f64) -> Result<Option<f64>, Error> {
+    if speed == f64::from_bits(m.rv) {
+        return Ok(Some(0.0));
+    }
+    shared_first_time_at_speed(m, speed, 0.0)
+}
+
+pub fn standing(m: &Shared, speed: f64) -> Result<Option<f64>, Error> {
+    let level = f64::from_bits(m.l0);
+    if m.t == 0 && m.kind == 4 && speed == (if m.down == 1 { -level } else { level }) {
+        return Ok(Some(0.0));
+    }
+    shared_first_time_at_speed(m, speed, 0.0)
+}
+
+// Thrown up at 1 m/s and pulled back to -1 m/s: up to 1/2 at 1 s, and at 0 again at 2 s.
+#[cfg(test)]
+fn hump() -> Trajectory {
+    let input = Input {
+        control: Control::Velocity,
+        current: State { p: 0.0, v: 1.0, a: 0.0 },
+        target: State { p: 0.0, v: -1.0, a: 0.0 },
+        limits: Limits { v_max: 2.0, a_max: 1.0, j_max: f64::from_bits(9218868437227405312) },
+    };
+    match plan(&input) {
+        Ok(tr) => tr,
+        Err(_) => panic!(),
+    }
+}
+
+#[cfg(test)]
+fn at(answer: Result<Option<f64>, Error>, t: f64) -> bool {
+    match answer {
+        Ok(Some(x)) => x == t,
+        _ => false,
+    }
+}
+
+#[test]
+fn a_turn_is_missed() {
+    let tr = hump();
+    match extrema(&tr) {
+        Ok(e) => assert!(e.greatest == 0.5 && e.greatest_at == 1.0 && e.least == 0.0 && e.least_at == 0.0),
+        Err(_) => assert!(false),
+    }
+    match ends(&tr) {
+        Ok(e) => assert!(e.greatest == 0.0),
+        Err(_) => assert!(false),
+    }
+    match inward(&tr) {
+        Ok(e) => assert!(e.greatest < 0.5),
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn a_first_time_is_missed() {
+    let tr = hump();
+    assert!(at(first_time_at(&tr, 0.0, 0.0), 0.0));
+    assert!(at(last(&tr), 2.0));
+    match silent() {
+        Ok(None) => {}
+        _ => assert!(false),
+    }
+    match first_time_at(&tr, 1.0, 0.0) {
+        Ok(None) => {}
+        _ => assert!(false),
+    }
+    match not_a_number() {
+        Ok(Some(x)) => assert!(x != x),
+        _ => assert!(false),
+    }
+}
+
+#[test]
+fn a_sign_is_missed() {
+    let tr = hump();
+    assert!(at(first_time_at_speed(&tr, -1.0, 0.0), 2.0));
+    assert!(at(first_time_at_speed(&tr, 0.0, 0.0), 1.0));
+    assert!(at(unsigned(&tr, -1.0), 0.0));
+}
+
+// Two joints on a line, already moving. The second one goes half as far.
+#[cfg(test)]
+pub(crate) fn follower() -> Shared {
+    let joint = |way: f64| Joint {
+        mode: Mode::Line,
+        input: Input {
+            control: Control::Position,
+            current: State { p: 0.0, v: 0.25 * way, a: 0.0 },
+            target: State { p: way, v: 0.0, a: 0.0 },
+            limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1.0 },
+        },
+    };
+    match plan_joints(&[joint(2.0), joint(1.0)]) {
+        Ok(motions) => match motions[1] {
+            Motion::Shared(m) => m,
+            Motion::Own(_) => panic!(),
+        },
+        Err(_) => panic!(),
+    }
+}
+
+#[cfg(test)]
+fn greatest(answer: Result<Extrema, Error>) -> f64 {
+    match answer {
+        Ok(range) => range.greatest,
+        Err(_) => panic!(),
+    }
+}
+
+#[test]
+fn a_joint_of_a_group_is_missed() {
+    let m = follower();
+    let right = greatest(shared_extrema(&m));
+    assert!(right > 0.999 && right < 1.001);
+    assert!(greatest(leader(&m)) > 1.9);
+    assert!(greatest(one_row(&m)) < 0.999);
+}
+
+// From 0 to 1 at 1/4 m/s for 4 s, whatever the speeds of the two states are: neither the acceleration nor the jerk has a limit. The other joint
+// needs less time.
+#[cfg(test)]
+fn leap() -> Shared {
+    let none = f64::from_bits(9218868437227405312);
+    let joint = |v0: f64, v_max: f64, most: f64| Joint {
+        mode: Mode::Time,
+        input: Input {
+            control: Control::Position,
+            current: State { p: 0.0, v: v0, a: 0.0 },
+            target: State { p: 1.0, v: 0.0, a: 0.0 },
+            limits: Limits { v_max: v_max, a_max: most, j_max: most },
+        },
+    };
+    match plan_joints(&[joint(0.125, 0.25, none), joint(0.0, 8.0, 64.0)]) {
+        Ok(motions) => match motions[0] {
+            Motion::Shared(m) => m,
+            Motion::Own(_) => panic!(),
+        },
+        Err(_) => panic!(),
+    }
+}
+
+#[test]
+fn a_jump_of_the_speed_is_missed() {
+    let m = leap();
+    match shared_phases(&m) {
+        Ok(all) => assert!(all.len() == 1 && all[0].length == 4.0 && all[0].v == 0.25 && all[0].a == 0.0 && all[0].jerk == 0.0),
+        Err(_) => assert!(false),
+    }
+    assert!(at(shared_first_time_at(&m, 0.5, 0.0), 2.0));
+    assert!(at(shared_first_time_at_speed(&m, 0.25, 0.0), 0.0));
+    match shared_first_time_at_speed(&m, 0.125, 0.0) {
+        Ok(None) => {}
+        _ => assert!(false),
+    }
+    assert!(at(entering(&m, 0.125), 0.0));
+}
+
+// Two such joints at 0, from the speed v0 to 1 at once.
+#[cfg(test)]
+fn at_once(v0: f64) -> Shared {
+    let none = f64::from_bits(9218868437227405312);
+    let joint = || Joint {
+        mode: Mode::Time,
+        input: Input {
+            control: Control::Position,
+            current: State { p: 0.0, v: v0, a: 0.0 },
+            target: State { p: 0.0, v: 1.0, a: 0.0 },
+            limits: Limits { v_max: 1.0, a_max: none, j_max: none },
+        },
+    };
+    match plan_joints(&[joint(), joint()]) {
+        Ok(motions) => match motions[0] {
+            Motion::Shared(m) => m,
+            Motion::Own(_) => panic!(),
+        },
+        Err(_) => panic!(),
+    }
+}
+
+#[test]
+fn a_motion_of_no_duration_is_missed() {
+    for v0 in [-1.0, 1.0] {
+        let m = at_once(v0);
+        assert!(m.t == 0);
+        assert!(at(shared_first_time_at_speed(&m, 1.0, 0.0), 0.0));
+        match shared_first_time_at_speed(&m, 0.0, 0.0) {
+            Ok(None) => {}
+            _ => assert!(false),
+        }
+        assert!(at(standing(&m, 0.0), 0.0));
+    }
+}
+
+#[test]
+fn phases_are_those_that_take_time() {
+    let tr = hump();
+    match phases(&tr) {
+        Ok(all) => {
+            assert!(all.len() == 1);
+            assert!(all[0].start == 0.0 && all[0].length == 2.0 && all[0].v == 1.0 && all[0].a == -1.0);
+        }
+        Err(_) => assert!(false),
+    }
+    match still(&tr) {
+        Ok(all) => assert!(all.len() == 2),
+        Err(_) => assert!(false),
+    }
+    // Two motions of up to seven phases are mixed.
+    match shared_phases(&follower()) {
+        Ok(all) => assert!(all.len() > 3 && all[0].v == 0.25),
+        Err(_) => assert!(false),
+    }
+}

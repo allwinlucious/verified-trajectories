@@ -1,0 +1,35 @@
+#![dialect(Rust)]
+
+//! The jerk of one of several joints at a time: see include/motion.h.
+
+use std::mem::MaybeUninit;
+
+use joint_modes::jerk::jerk;
+
+use crate::joints::{Move, unpacked};
+use crate::{INVALID_INPUT, OK, code};
+
+ghost { from Rattle.motion_ffi.specs.Jerks use MoveJerkCall };
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_move_jerk(one: Option<&Move>, t: f64, out: Option<&mut MaybeUninit<f64>>) -> u32
+    ensures {
+        MoveJerkCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim one [ Some m ↦ Some m.now | None ↦ None ]) t result
+    }
+{
+    let (Some(one), Some(out)) = (one, out) else {
+        return INVALID_INPUT;
+    };
+    let Some(motion) = unpacked(one) else {
+        return INVALID_INPUT;
+    };
+    match jerk(&motion, t) {
+        Ok(rate) => {
+            *out = MaybeUninit::new(rate);
+            OK
+        }
+        Err(error) => code(error),
+    }
+}

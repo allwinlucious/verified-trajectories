@@ -1,0 +1,526 @@
+-- The legs of a joint of a group are the motion that `shared_motion::sample::sample` rounds: at each rational time they are at
+-- the position and have the speed of `along`, and no other.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, Lift, List, [], eqb, false, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≤◌ as ◌≦◌, ◌<◌ as ◌≪◌, ◌&&◌
+from Rattle.queries.crate.proofs.Answers use both, takes
+from Rattle.queries.crate.proofs.Dips use at, height_is
+from Rattle.queries.crate.proofs.Facts use leb_no, leb_yes, which
+from Rattle.queries.crate.proofs.Numbers use leb_says
+use Rattle.queries.crate.proofs.Numbers as N
+from Rattle.queries.crate.proofs.Zero use no, yes
+from Rattle.queries.specs use
+    Leg, Moves, On, Piece, Same, Somewhere, Stage, State3, advance, blend, forward, height, lasting, mixed, Only, opens, parts,
+    entry, held, pace, paced, pull, pushed, quick, ruled, sign, signed, speeds, square, staged, stages, starts, value, weave
+from Rattle.shared_motion.specs use Phase, along, begins, high, is-down, level, lifted, low, mix, own, reference, whole
+use Rattle.shared_motion.specs as S
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Proofs.Real use rat-add, rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from native.Rat use total, ≤_antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌-◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use
+    ℚ, leb, neg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- The state after the time s of the stages.
+
+abbrev passed : List Stage → State3 → ℚ → State3
+passed [] x s = x
+passed (g ∷ gs) x s =
+    cond (leb s g.0) (advance g.3 s (opens g x)) (passed gs (advance g.3 g.0 (opens g x)) (s ⊟ g.0))
+
+abbrev pub amount : List Stage → ℚ
+amount [] = Q0
+amount (g ∷ gs) = g.0 ⊞ amount gs
+
+pub lasts : (gs : List Stage) (σ : ℚ) → lasting gs σ ≡ σ ⊞ amount gs
+lasts [] σ = ring (reify atom) (unfold alike in tt)
+lasts (g ∷ gs) σ = lasts gs (σ ⊞ g.0) ∙ ring (reify atom) (unfold alike in tt)
+
+abbrev pub Some-of : {A : Type 0} → List A → Type 0
+Some-of [] = ⊥
+Some-of (g ∷ gs) = ⊤
+
+early : (g : Stage) (gs : List Stage) (x : State3) (s : ℚ) → leb s g.0 ≡ true
+    → passed (g ∷ gs) x s ≡ advance g.3 s (opens g x)
+early g gs x s h =
+    ap (λ b. cond b (advance g.3 s (opens g x)) (passed gs (advance g.3 g.0 (opens g x)) (s ⊟ g.0))) h
+
+onward : (g : Stage) (gs : List Stage) (x : State3) (s : ℚ) → leb s g.0 ≡ false
+    → passed (g ∷ gs) x s ≡ passed gs (advance g.3 g.0 (opens g x)) (s ⊟ g.0)
+onward g gs x s h =
+    ap (λ b. cond b (advance g.3 s (opens g x)) (passed gs (advance g.3 g.0 (opens g x)) (s ⊟ g.0))) h
+
+-- ---- The legs are at that state, seen as a position or as a speed.
+
+abbrev views : (Leg → Leg) → List Leg → List Leg
+views view [] = []
+views view (g ∷ gs) = view g ∷ views view gs
+
+mod _ (view : Leg → Leg) (val : State3 → ℚ) (from-is : (g : Leg) → (view g).2 ≡ g.2) (to-is : (g : Leg) → (view g).3 ≡ g.3)
+    (read : (x : State3) (k a b s : ℚ) → height (view (x, k, a, b)) s ≡ val (advance k (s ⊟ a) x))
+    (still : (g : Stage) (x : State3) → val (advance g.3 Q0 (opens g x)) ≡ val x) where
+
+  not-before : (gs : List Stage) (x : State3) (σ : ℚ) → forward (staged gs x σ) ≡ true → (t q : ℝ)
+      → Somewhere (views view (staged gs x σ)) t q → rat σ ≤ℝ t
+  not-before [] x σ f t q h = absurd h.lower
+  not-before (g ∷ gs) x σ f t q (inl on) =
+      subst (λ z. rat {R = ℝ} z ≤ℝ t) (from-is (opens g x, g.3, σ, σ ⊞ g.0)) on.0.lower
+  not-before (g ∷ gs) x σ f t q (inr h) =
+      let (one', more) = both _ _ f in
+      ≤_trans _ _ _ (rat_mono _ _ (yes _ _ one')) (not-before gs _ (σ ⊞ g.0) more t q h)
+
+  at-start : (gs : List Stage) (x : State3) (σ : ℚ) → forward (staged gs x σ) ≡ true → val (passed gs x Q0) ≡ val x
+  at-start [] x σ f = refl
+  at-start (g ∷ gs) x σ f =
+      let l0 = takes σ g.0 (both _ _ f).0 in
+      ap val (early g gs x Q0 (leb_yes _ _ l0)) ∙ still g x
+
+  -- What the leg of a stage says.
+  on-leg : (g : Stage) (x : State3) (σ s : ℚ) (q : ℝ) → On (view (opens g x, g.3, σ, σ ⊞ g.0)) (rat (σ ⊞ s)) q
+      → q ≡ rat (val (advance g.3 s (opens g x)))
+  on-leg g x σ s q (_, _, is) =
+      let l : (σ ⊞ s) ⊟ σ ≡ s = ring (reify atom) (unfold alike in tt) in
+      is ∙ sym (height_is (view (opens g x, g.3, σ, σ ⊞ g.0)) (σ ⊞ s))
+      ∙ ap rat (read (opens g x) g.3 σ (σ ⊞ g.0) (σ ⊞ s) ∙ ap (λ z. val (advance g.3 z (opens g x))) l)
+
+  moved-on : (σ l s : ℚ) → σ ⊞ s ≡ (σ ⊞ l) ⊞ (s ⊟ l)
+  moved-on σ l s = ring (reify atom) (unfold alike in tt)
+
+  unique : (gs : List Stage) (x : State3) (σ s : ℚ) (q : ℝ) → forward (staged gs x σ) ≡ true → Q0 ≼ s
+      → Somewhere (views view (staged gs x σ)) (rat (σ ⊞ s)) q → q ≡ rat (val (passed gs x s))
+  unique [] x σ s q f s0 h = absurd h.lower
+  unique (g ∷ gs) x σ s q f s0 (inl on) =
+      let end = subst (λ z. rat {R = ℝ} (σ ⊞ s) ≤ℝ rat z) (to-is (opens g x, g.3, σ, σ ⊞ g.0)) on.1.lower in
+      let in-time : s ≼ g.0 = lin (rat_reflects _ _ end) (reify atom) unfold follows in tt in
+      on-leg g x σ s q on ∙ ap (λ z. rat (val z)) (sym (early g gs x s (leb_yes _ _ in-time)))
+  unique (g ∷ gs) x σ s q f s0 (inr h) =
+      let (one', more) = both _ _ f in
+      let x' = advance g.3 g.0 (opens g x) in
+      let past : g.0 ≼ s =
+        lin (rat_reflects _ _ (not-before gs x' (σ ⊞ g.0) more _ q h)) (reify atom) unfold follows in tt in
+      let there = subst (λ z. Somewhere (views view (staged gs x' (σ ⊞ g.0))) (rat z) q) (moved-on σ g.0 s) h in
+      elim (which (leb s g.0)) [
+        | inl now ↦
+          let same : s ≡ g.0 = ≤_antisymm _ _ (yes _ _ now) past in
+          let none' : s ⊟ g.0 ≡ Q0 = ap (λ z. z ⊟ g.0) same ∙ ring (reify atom) (unfold alike in tt) in
+          let there' = subst (λ z. Somewhere (views view (staged gs x' (σ ⊞ g.0))) (rat ((σ ⊞ g.0) ⊞ z)) q) none' there in
+          unique gs x' (σ ⊞ g.0) Q0 q more (lin tt (reify atom) unfold follows in tt) there'
+          ∙ ap rat (at-start gs x' (σ ⊞ g.0) more ∙ ap (λ z. val (advance g.3 z (opens g x))) (sym same)
+              ∙ ap val (sym (early g gs x s now)))
+        | inr later ↦
+          unique gs x' (σ ⊞ g.0) (s ⊟ g.0) q more (lin past (reify atom) unfold follows in tt) there
+          ∙ ap (λ z. rat (val z)) (sym (onward g gs x s later))
+      ]
+
+  exists : (gs : List Stage) (x : State3) (σ s : ℚ) → (Q0 ≺ s) ⊎ Some-of gs → Q0 ≼ s → s ≼ amount gs
+      → (q : ℝ) × Somewhere (views view (staged gs x σ)) (rat (σ ⊞ s)) q
+  exists [] x σ s (inl s0) _ le = absurd (s0 le)
+  exists [] x σ s (inr some') _ le = absurd some'
+  exists (g ∷ gs) x σ s ready s0 le = elim (which (leb s g.0)) [
+    | inl now ↦
+      let leg : Leg = (opens g x, g.3, σ, σ ⊞ g.0) in
+      let from' : rat {R = ℝ} (view leg).2 ≤ℝ rat (σ ⊞ s) =
+        subst (λ z. rat {R = ℝ} z ≤ℝ rat (σ ⊞ s)) (sym (from-is leg)) (rat_mono _ _ (lin s0 (reify atom) unfold follows in tt)) in
+      let to : rat {R = ℝ} (σ ⊞ s) ≤ℝ rat (view leg).3 =
+        subst (λ z. rat {R = ℝ} (σ ⊞ s) ≤ℝ rat z) (sym (to-is leg)) (rat_mono _ _ (lin (yes _ _ now) (reify atom) unfold follows in tt)) in
+      (at (view leg) (rat (σ ⊞ s)), inl (record { lower = from' }, record { lower = to }, refl))
+    | inr later ↦
+      let past = no _ _ later in
+      let ahead : Q0 ≺ s ⊟ g.0 = λ back. past (lin back (reify atom) unfold follows in tt) in
+      let (q, h) = exists gs (advance g.3 g.0 (opens g x)) (σ ⊞ g.0) (s ⊟ g.0) (inl ahead) (total _ _ ahead)
+          (lin le (reify atom) unfold follows in tt) in
+      (q, inr (subst (λ z. Somewhere (views view (staged gs (advance g.3 g.0 (opens g x)) (σ ⊞ g.0))) (rat z) q) (sym (moved-on σ g.0 s)) h))
+  ]
+
+  -- Both, from σ = 0 on.
+  pub exactly : (gs : List Stage) (x : State3) → forward (staged gs x Q0) ≡ true → Some-of gs → (s : ℚ) → Q0 ≼ s → s ≼ amount gs
+      → (v : ℚ) → val (passed gs x s) ≡ v
+      → Somewhere (views view (staged gs x Q0)) (rat s) (rat v)
+        × ((q : ℝ) → Somewhere (views view (staged gs x Q0)) (rat s) q → q ≡ rat v)
+  exactly gs x f some' s s0 le v is =
+      let zero' : s ≡ Q0 ⊞ s = ring (reify atom) (unfold alike in tt) in
+      let one' : (q : ℝ) → Somewhere (views view (staged gs x Q0)) (rat s) q → q ≡ rat v = λ q h.
+        unique gs x Q0 s q f s0 (subst (λ z. Somewhere (views view (staged gs x Q0)) (rat z) q) zero' h) ∙ ap rat is in
+      let (q, h) = exists gs x Q0 s (inr some') s0 le in
+      let h' = subst (λ z. Somewhere (views view (staged gs x Q0)) (rat z) q) (sym zero') h in
+      (subst (Somewhere (views view (staged gs x Q0)) (rat s)) (one' q h') h', one')
+
+-- ---- The stages of each kind are the walk over the phases.
+
+abbrev follow : List Phase → ℚ → State3 → State3
+follow ps s x = (S.at ps s x).0
+
+abbrev rest-of : List Phase → List Phase
+rest-of [] = []
+rest-of (p ∷ ps) = ps
+
+walk-early : (p : Phase) (ps : List Phase) (s : ℚ) (x : State3) → leb s p.0 ≡ true → S.at (p ∷ ps) s x ≡ (advance (sign p.1) s x, p.1)
+walk-early p ps s x h = ap (λ b. cond b (advance (sign p.1) s x, p.1) (S.at ps (s ⊟ p.0) (advance (sign p.1) p.0 x))) h
+
+walk-onward : (p : Phase) (ps : List Phase) (s : ℚ) (x : State3) → leb s p.0 ≡ false
+    → S.at (p ∷ ps) s x ≡ S.at ps (s ⊟ p.0) (advance (sign p.1) p.0 x)
+walk-onward p ps s x h = ap (λ b. cond b (advance (sign p.1) s x, p.1) (S.at ps (s ⊟ p.0) (advance (sign p.1) p.0 x))) h
+
+twice : (k l s : ℚ) (x : State3) → advance k (s ⊟ l) (advance k l x) ≡ advance k s x
+twice k l s x =
+    let e0 : (advance k (s ⊟ l) (advance k l x)).0 ≡ (advance k s x).0 = ring (reify atom) (unfold alike in tt) in
+    let e1 : (advance k (s ⊟ l) (advance k l x)).1 ≡ (advance k s x).1 = ring (reify atom) (unfold alike in tt) in
+    let e2 : (advance k (s ⊟ l) (advance k l x)).2 ≡ (advance k s x).2 = ring (reify atom) (unfold alike in tt) in
+    λ n. (e0 n, e1 n, e2 n)
+
+-- A phase of which the length l is gone.
+trimmed : (q : Phase) (qs : List Phase) (l s : ℚ) (x : State3)
+    → S.at ((q.0 ⊟ l, q.1) ∷ qs) (s ⊟ l) (advance (sign q.1) l x) ≡ S.at (q ∷ qs) s x
+trimmed q qs l s x = elim (which (leb s q.0)) [
+  | inl h ↦
+    walk-early (q.0 ⊟ l, q.1) qs (s ⊟ l) _ (leb_yes _ _ (lin (yes _ _ h) (reify atom) unfold follows in tt))
+    ∙ (λ n. (twice (sign q.1) l s x n, q.1)) ∙ sym (walk-early q qs s x h)
+  | inr h ↦
+    let past = no _ _ h in
+    let gone : (s ⊟ l) ⊟ (q.0 ⊟ l) ≡ s ⊟ q.0 = ring (reify atom) (unfold alike in tt) in
+    walk-onward (q.0 ⊟ l, q.1) qs (s ⊟ l) _ (leb_no _ _ (λ back. past (lin back (reify atom) unfold follows in tt)))
+    ∙ (λ n. S.at qs (gone n) (twice (sign q.1) l q.0 x n)) ∙ sym (walk-onward q qs s x h)
+]
+
+mod _ (m : sample-Shared) where
+  abbrev n : ℚ
+  n = value m.num
+
+  abbrev w : ℚ
+  w = value m.weight
+
+  own-advance : (k l : ℚ) (y : State3) → advance (n ⊠ k) l (own m y) ≡ own m (advance k l y)
+  own-advance k l y =
+      let e0 : (advance (n ⊠ k) l (own m y)).0 ≡ (own m (advance k l y)).0 = ring (reify atom) (unfold alike in tt) in
+      let e1 : (advance (n ⊠ k) l (own m y)).1 ≡ (own m (advance k l y)).1 = ring (reify atom) (unfold alike in tt) in
+      let e2 : (advance (n ⊠ k) l (own m y)).2 ≡ (own m (advance k l y)).2 = ring (reify atom) (unfold alike in tt) in
+      λ i. (e0 i, e1 i, e2 i)
+
+  mix-advance : (a b l : ℚ) (x y : State3) → advance (mixed w a b) l (mix w x y) ≡ mix w (advance a l x) (advance b l y)
+  mix-advance a b l x y =
+      let e0 : (advance (mixed w a b) l (mix w x y)).0 ≡ (mix w (advance a l x) (advance b l y)).0 = ring (reify atom) (unfold alike in tt) in
+      let e1 : (advance (mixed w a b) l (mix w x y)).1 ≡ (mix w (advance a l x) (advance b l y)).1 = ring (reify atom) (unfold alike in tt) in
+      let e2 : (advance (mixed w a b) l (mix w x y)).2 ≡ (mix w (advance a l x) (advance b l y)).2 = ring (reify atom) (unfold alike in tt) in
+      λ i. (e0 i, e1 i, e2 i)
+
+  -- One row.
+  ruled-is : (ps : List Phase) (y : State3) (s : ℚ) → passed (ruled n ps) (own m y) s ≡ own m (follow ps s y)
+  ruled-is [] y s = refl
+  ruled-is (p ∷ ps) y s = elim (which (leb s p.0)) [
+    | inl h ↦
+      early (p.0, false, Q0, n ⊠ sign p.1) (ruled n ps) (own m y) s h ∙ own-advance (sign p.1) s y
+      ∙ ap (λ z. own m z.0) (sym (walk-early p ps s y h))
+    | inr h ↦
+      onward (p.0, false, Q0, n ⊠ sign p.1) (ruled n ps) (own m y) s h
+      ∙ ap (λ z. passed (ruled n ps) z (s ⊟ p.0)) (own-advance (sign p.1) p.0 y)
+      ∙ ruled-is ps (advance (sign p.1) p.0 y) (s ⊟ p.0) ∙ ap (λ z. own m z.0) (sym (walk-onward p ps s y h))
+  ]
+
+  -- The mix of two rows, as far as the parts go.
+  abbrev both-at : List Phase → List Phase → ℚ → State3 → State3 → State3
+  both-at ps qs s x y = own m (mix w (follow ps s x) (follow qs s y))
+
+  mix-step : (c d : ℕ) (l : ℚ) (x y : State3)
+      → advance (n ⊠ mixed w (sign c) (sign d)) l (own m (mix w x y)) ≡ own m (mix w (advance (sign c) l x) (advance (sign d) l y))
+  mix-step c d l x y = own-advance (mixed w (sign c) (sign d)) l (mix w x y) ∙ ap (own m) (mix-advance (sign c) (sign d) l x y)
+
+  blend-is : (f : ℕ) (ps qs : List Phase) (x y : State3) (s : ℚ) → (Q0 ≺ s) ⊎ Some-of (blend n w (weave f ps qs))
+      → s ≼ amount (blend n w (weave f ps qs)) → passed (blend n w (weave f ps qs)) (own m (mix w x y)) s ≡ both-at ps qs s x y
+  blend-is zero ps qs x y s (inl s0) le = absurd (s0 le)
+  blend-is zero ps qs x y s (inr some') le = absurd some'
+  blend-is (suc f) [] qs x y s (inl s0) le = absurd (s0 le)
+  blend-is (suc f) [] qs x y s (inr some') le = absurd some'
+  blend-is (suc f) (p ∷ ps) [] x y s (inl s0) le = absurd (s0 le)
+  blend-is (suc f) (p ∷ ps) [] x y s (inr some') le = absurd some'
+  blend-is (suc f) (p ∷ ps) (q ∷ qs) x y s _ le = elim (which (leb p.0 q.0)) [
+    | inl first ↦
+      let rest = weave f ps ((q.0 ⊟ p.0, q.1) ∷ qs) in
+      let list : blend n w (weave (suc f) (p ∷ ps) (q ∷ qs)) ≡ blend n w ((p.0, p.1, q.1) ∷ rest) =
+        ap (λ b. blend n w (cond b ((p.0, p.1, q.1) ∷ rest) ((q.0, p.1, q.1) ∷ weave f ((p.0 ⊟ q.0, p.1) ∷ ps) qs))) first in
+      let le' = subst (λ z. s ≼ amount z) list le in
+      ap (λ z. passed z (own m (mix w x y)) s) list ∙ elim (which (leb s p.0)) [
+        | inl h ↦
+          let h' = leb_yes s q.0 (lin (yes _ _ h & yes _ _ first) (reify atom) unfold follows in tt) in
+          early (p.0, false, Q0, n ⊠ mixed w (sign p.1) (sign q.1)) (blend n w rest) (own m (mix w x y)) s h
+          ∙ mix-step p.1 q.1 s x y
+          ∙ λ i. own m (mix w (sym (walk-early p ps s x h) i).0 (sym (walk-early q qs s y h') i).0)
+        | inr h ↦
+          let past = no _ _ h in
+          let ahead : Q0 ≺ s ⊟ p.0 = λ back. past (lin back (reify atom) unfold follows in tt) in
+          onward (p.0, false, Q0, n ⊠ mixed w (sign p.1) (sign q.1)) (blend n w rest) (own m (mix w x y)) s h
+          ∙ ap (λ z. passed (blend n w rest) z (s ⊟ p.0)) (mix-step p.1 q.1 p.0 x y)
+          ∙ blend-is f ps ((q.0 ⊟ p.0, q.1) ∷ qs) (advance (sign p.1) p.0 x) (advance (sign q.1) p.0 y) (s ⊟ p.0) (inl ahead)
+              (lin le' (reify atom) unfold follows in tt)
+          ∙ λ i. own m (mix w (sym (walk-onward p ps s x h) i).0 (trimmed q qs p.0 s y i).0)
+      ]
+    | inr first ↦
+      let rest = weave f ((p.0 ⊟ q.0, p.1) ∷ ps) qs in
+      let list : blend n w (weave (suc f) (p ∷ ps) (q ∷ qs)) ≡ blend n w ((q.0, p.1, q.1) ∷ rest) =
+        ap (λ b. blend n w (cond b ((p.0, p.1, q.1) ∷ weave f ps ((q.0 ⊟ p.0, q.1) ∷ qs)) ((q.0, p.1, q.1) ∷ rest))) first in
+      let le' = subst (λ z. s ≼ amount z) list le in
+      ap (λ z. passed z (own m (mix w x y)) s) list ∙ elim (which (leb s q.0)) [
+        | inl h ↦
+          let h' = leb_yes s p.0 (lin (yes _ _ h & total _ _ (no _ _ first)) (reify atom) unfold follows in tt) in
+          early (q.0, false, Q0, n ⊠ mixed w (sign p.1) (sign q.1)) (blend n w rest) (own m (mix w x y)) s h
+          ∙ mix-step p.1 q.1 s x y
+          ∙ λ i. own m (mix w (sym (walk-early p ps s x h') i).0 (sym (walk-early q qs s y h) i).0)
+        | inr h ↦
+          let past = no _ _ h in
+          let ahead : Q0 ≺ s ⊟ q.0 = λ back. past (lin back (reify atom) unfold follows in tt) in
+          onward (q.0, false, Q0, n ⊠ mixed w (sign p.1) (sign q.1)) (blend n w rest) (own m (mix w x y)) s h
+          ∙ ap (λ z. passed (blend n w rest) z (s ⊟ q.0)) (mix-step p.1 q.1 q.0 x y)
+          ∙ blend-is f ((p.0 ⊟ q.0, p.1) ∷ ps) qs (advance (sign p.1) q.0 x) (advance (sign q.1) q.0 y) (s ⊟ q.0) (inl ahead)
+              (lin le' (reify atom) unfold follows in tt)
+          ∙ λ i. own m (mix w (trimmed p ps q.0 s x i).0 (sym (walk-onward q qs s y h) i).0)
+      ]
+  ]
+
+  -- Without a jerk limit a phase is an acceleration: the state y = (speed, j · position) of the walk, whatever a was.
+  abbrev j : ℚ
+  j = value m.j
+
+  abbrev raised : ℚ → State3 → State3
+  raised a y = (a, (own m (lifted j (y, 0))).1, (own m (lifted j (y, 0))).2)
+
+  pushed-step : (c : ℕ) (l a : ℚ) (y : State3)
+      → advance Q0 l (n ⊠ (sign c ⊠ j), (raised a y).1, (raised a y).2) ≡ raised (n ⊠ (sign c ⊠ j)) (advance (sign c) l y)
+  pushed-step c l a y =
+      let e0 : (advance Q0 l (n ⊠ (sign c ⊠ j), (raised a y).1, (raised a y).2)).0 ≡ n ⊠ (sign c ⊠ j) = ring (reify atom) (unfold alike in tt) in
+      let e1 : (advance Q0 l (n ⊠ (sign c ⊠ j), (raised a y).1, (raised a y).2)).1 ≡ (raised (n ⊠ (sign c ⊠ j)) (advance (sign c) l y)).1 =
+        ring (reify atom) (unfold alike in tt) in
+      let e2 : (advance Q0 l (n ⊠ (sign c ⊠ j), (raised a y).1, (raised a y).2)).2 ≡ (raised (n ⊠ (sign c ⊠ j)) (advance (sign c) l y)).2 =
+        ring (reify atom) (unfold alike in tt) in
+      λ i. (e0 i, e1 i, e2 i)
+
+  pushed-is : (ps : List Phase) (a : ℚ) (y : State3) (s : ℚ) → (Q0 ≺ s) ⊎ Some-of (pushed n j ps) → s ≼ amount (pushed n j ps)
+      → passed (pushed n j ps) (raised a y) s ≡ own m (lifted j (S.at ps s y))
+  pushed-is [] a y s (inl s0) le = absurd (s0 le)
+  pushed-is [] a y s (inr some') le = absurd some'
+  pushed-is (p ∷ ps) a y s _ le = elim (which (leb s p.0)) [
+    | inl h ↦
+      early (p.0, true, n ⊠ (sign p.1 ⊠ j), Q0) (pushed n j ps) (raised a y) s h ∙ pushed-step p.1 s a y
+      ∙ ap (λ z. own m (lifted j z)) (sym (walk-early p ps s y h))
+    | inr h ↦
+      let past = no _ _ h in
+      let ahead : Q0 ≺ s ⊟ p.0 = λ back. past (lin back (reify atom) unfold follows in tt) in
+      onward (p.0, true, n ⊠ (sign p.1 ⊠ j), Q0) (pushed n j ps) (raised a y) s h
+      ∙ ap (λ z. passed (pushed n j ps) z (s ⊟ p.0)) (pushed-step p.1 p.0 a y)
+      ∙ pushed-is ps (n ⊠ (sign p.1 ⊠ j)) (advance (sign p.1) p.0 y) (s ⊟ p.0) (inl ahead) (lin le (reify atom) unfold follows in tt)
+      ∙ ap (λ z. own m (lifted j z)) (sym (walk-onward p ps s y h))
+  ]
+
+  -- ---- The start.
+
+  -- The state of the way at its start. `starts` is it, but for a motion that takes no time.
+  abbrev pub moving : State3
+  moving = (n ⊠ pull m, n ⊠ (j ⊠ pace m), value m.den ⊠ (square m ⊠ value m.p0))
+
+  starts-same : pull m ≡ value m.ra → pace m ≡ value m.rv → moving ≡ own m (begins m)
+  starts-same e v =
+      let e2 : (moving).2 ≡ (own m (begins m)).2 = ring (reify atom) (unfold alike in tt) in
+      λ i. (n ⊠ e i, n ⊠ (j ⊠ v i), e2 i)
+
+  starts-mix : pull m ≡ value m.ra → pace m ≡ value m.rv → moving ≡ own m (mix w (begins m) (begins m))
+  starts-mix e v =
+      let twin : (z : ℚ) → z ≡ mixed w z z = λ z. ring (reify atom) (unfold alike in tt) in
+      starts-same e v ∙ λ i. own m (twin (begins m).0 i, twin (begins m).1 i, twin (begins m).2 i)
+
+  starts-raised : pace m ≡ value m.rv → moving ≡ raised (moving).0 (value m.rv, j ⊠ value m.rp, Q0)
+  starts-raised v =
+      let e2 : (moving).2 ≡ (raised (moving).0 (value m.rv, j ⊠ value m.rp, Q0)).2 = ring (reify atom) (unfold alike in tt) in
+      λ i. ((moving).0, n ⊠ (j ⊠ v i), e2 i)
+
+  -- ---- All kinds.
+
+  abbrev lower-row : List Stage
+  lower-row = blend n w (weave 18 (low m) (high m))
+
+  abbrev one-row : List Stage
+  one-row = ruled n (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m))
+
+  abbrev one-pull : List Stage
+  one-pull = (whole m, true, n ⊠ (sign (S.up (is-down m)) ⊠ j), Q0) ∷ []
+
+  abbrev ramp-row : List Stage
+  ramp-row = pushed n j (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m))
+
+  abbrev speed-row : List Stage
+  speed-row = cond (leb (whole m) (value m.l0)) one-pull ramp-row
+
+  abbrev still-row : List Stage
+  still-row = (whole m, false, Q0, Q0) ∷ []
+
+  chosen : {A : Type 0} (a b c d : A) (k : ℕ) → (m.kind ≡ k)
+      → cond (eqb m.kind 0) a (cond (eqb m.kind 1) b (cond (eqb m.kind 2) c d))
+        ≡ cond (eqb k 0) a (cond (eqb k 1) b (cond (eqb k 2) c d))
+  chosen a b c d k e = ap (λ z. cond (eqb z 0) a (cond (eqb z 1) b (cond (eqb z 2) c d))) e
+
+  pulling : (k : ℕ) → (m.kind ≡ k) → pull m ≡ cond (eqb k 3) (signed (is-down m) (value m.l0)) (cond (eqb k 4) Q0 (value m.ra))
+  pulling k e = ap (λ z. cond (eqb z 3) (signed (is-down m) (value m.l0)) (cond (eqb z 4) Q0 (value m.ra))) e
+
+  pacing : (k : ℕ) → (m.kind ≡ k) → pace m ≡ cond (eqb k 4) (signed (is-down m) (value m.l0)) (value m.rv)
+  pacing k e = ap (λ z. cond (eqb z 4) (signed (is-down m) (value m.l0)) (value m.rv)) e
+
+  -- The state of the reference for the kind k.
+  refers : (k : ℕ) (s : ℚ) → (m.kind ≡ k)
+      → reference m s ≡ cond (eqb k 0) (S.blended m s) (cond (eqb k 1) (S.levelled m s) (cond (eqb k 2) (S.sped m s) (cond (eqb k 3) (S.pulled m s) (S.gliding m s))))
+  refers k s e = ap (λ z. cond (eqb z 0) (S.blended m s) (cond (eqb z 1) (S.levelled m s) (cond (eqb z 2) (S.sped m s) (cond (eqb z 3) (S.pulled m s) (S.gliding m s))))) e
+
+  -- One acceleration to the end: the walk stays on its first phase.
+  pulls-on : (s a : ℚ) (y : State3) → s ≼ whole m → whole m ≼ value m.l0
+      → passed one-pull (raised a y) s ≡ own m (lifted j (S.at (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)) s y))
+  pulls-on s a y within far =
+      let c = S.up (is-down m) in
+      early (whole m, true, n ⊠ (sign c ⊠ j), Q0) [] (raised a y) s (leb_yes _ _ within) ∙ pushed-step c s a y
+      ∙ ap (λ z. own m (lifted j z)) (sym (walk-early (value m.l0, c) (rest-of (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m))) s y (leb_yes _ _ (lin (within & far) (reify atom) unfold follows in tt))))
+
+  pub follows-along : m.kind ≦ 4 → Some-of (stages m) → (s : ℚ) → s ≼ amount (stages m) → passed (stages m) (moving) s ≡ along m s
+  follows-along known some' s le =
+      let kinds : (m.kind ≡ 0) ⊎ (m.kind ≡ 1) ⊎ (m.kind ≡ 2) ⊎ (m.kind ≡ 3) ⊎ (m.kind ≡ 4) = omega (known) in
+      elim kinds [
+        | inl k ↦
+          let list = chosen lower-row one-row speed-row still-row 0 k in
+          (λ i. passed (list i) (starts-mix (pulling 0 k) (pacing 0 k) i) s)
+          ∙ blend-is 18 (low m) (high m) (begins m) (begins m) s (inr (subst Some-of list some')) (subst (λ z. s ≼ amount z) list le)
+          ∙ ap (own m) (sym (refers 0 s k))
+        | inr (inl k) ↦
+          let list = chosen lower-row one-row speed-row still-row 1 k in
+          (λ i. passed (list i) (starts-same (pulling 1 k) (pacing 1 k) i) s)
+          ∙ ruled-is (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)) (begins m) s
+          ∙ ap (own m) (sym (refers 1 s k))
+        | inr (inr (inl k)) ↦
+          let list = chosen lower-row one-row speed-row still-row 2 k in
+          let row = level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m) in
+          let y : State3 = (value m.rv, j ⊠ value m.rp, Q0) in
+          let some2 = subst Some-of list some' in
+          let le2 = subst (λ z. s ≼ amount z) list le in
+          let to-end = ap (own m) (sym (refers 2 s k)) in
+          elim (which (leb (whole m) (value m.l0))) [
+            | inl far ↦
+              let short = ap (λ b. cond b one-pull ramp-row) far in
+              let within : s ≼ whole m = lin (subst (λ z. s ≼ amount z) short le2) (reify atom) unfold follows in tt in
+              (λ i. passed ((list ∙ short) i) (starts-raised (pacing 2 k) i) s)
+              ∙ pulls-on s (moving).0 y within (yes _ _ far) ∙ to-end
+            | inr near ↦
+              let short = ap (λ b. cond b one-pull ramp-row) near in
+              (λ i. passed ((list ∙ short) i) (starts-raised (pacing 2 k) i) s)
+              ∙ pushed-is row (moving).0 y s (inr (subst Some-of short some2)) (subst (λ z. s ≼ amount z) short le2) ∙ to-end
+          ]
+        | inr (inr (inr (inl k))) ↦
+          let list = chosen lower-row one-row speed-row still-row 3 k in
+          let within = subst (λ z. s ≼ amount z) list le in
+          let now = leb_yes s (whole m) (lin within (reify atom) unfold follows in tt) in
+          let u = signed (is-down m) (value m.l0) in
+          let x : State3 = (n ⊠ u, n ⊠ (j ⊠ value m.rv), (moving).2) in
+          let e0 : (advance Q0 s x).0 ≡ (own m (S.pulled m s)).0 = ring (reify atom) (unfold alike in tt) in
+          let e1 : (advance Q0 s x).1 ≡ (own m (S.pulled m s)).1 = ring (reify atom) (unfold alike in tt) in
+          let e2 : (advance Q0 s x).2 ≡ (own m (S.pulled m s)).2 = ring (reify atom) (unfold alike in tt) in
+          (λ i. passed (list i) (n ⊠ pulling 3 k i, n ⊠ (j ⊠ pacing 3 k i), (moving).2) s)
+          ∙ early (whole m, false, Q0, Q0) [] x s now ∙ (λ i. (e0 i, e1 i, e2 i))
+          ∙ ap (own m) (sym (refers 3 s k))
+        | inr (inr (inr (inr k))) ↦
+          let list = chosen lower-row one-row speed-row still-row 4 k in
+          let within = subst (λ z. s ≼ amount z) list le in
+          let now = leb_yes s (whole m) (lin within (reify atom) unfold follows in tt) in
+          let u = signed (is-down m) (value m.l0) in
+          let x : State3 = (n ⊠ Q0, n ⊠ (j ⊠ u), (moving).2) in
+          let e0 : (advance Q0 s x).0 ≡ (own m (S.gliding m s)).0 = ring (reify atom) (unfold alike in tt) in
+          let e1 : (advance Q0 s x).1 ≡ (own m (S.gliding m s)).1 = ring (reify atom) (unfold alike in tt) in
+          let e2 : (advance Q0 s x).2 ≡ (own m (S.gliding m s)).2 = ring (reify atom) (unfold alike in tt) in
+          (λ i. passed (list i) (n ⊠ pulling 4 k i, n ⊠ (j ⊠ pacing 4 k i), (moving).2) s)
+          ∙ early (whole m, false, Q0, Q0) [] x s now ∙ (λ i. (e0 i, e1 i, e2 i))
+          ∙ ap (own m) (sym (refers 4 s k))
+      ]
+
+-- ---- Together.
+
+plain-views : (gs : List Leg) → views (λ g. g) gs ≡ gs
+plain-views [] = refl
+plain-views (g ∷ gs) = ap (λ z. g ∷ z) (plain-views gs)
+
+quick-views : (gs : List Leg) → views quick gs ≡ speeds gs
+quick-views [] = refl
+quick-views (g ∷ gs) = ap (λ z. quick g ∷ z) (quick-views gs)
+
+still-place : (g : Stage) (x : State3) → (advance g.3 Q0 (opens g x)).2 ≡ x.2
+still-place g x = ring (reify atom) (unfold alike in tt)
+
+still-speed : (g : Stage) (x : State3) → (6 // (2 ^ 0)) ⊠ (advance g.3 Q0 (opens g x)).1 ≡ (6 // (2 ^ 0)) ⊠ x.1
+still-speed g x = ring (reify atom) (unfold alike in tt)
+
+slope : (x : State3) (k a b s : ℚ) → height (quick (x, k, a, b)) s ≡ (6 // (2 ^ 0)) ⊠ (advance k (s ⊟ a) x).1
+slope x k a b s = ring (reify atom) (unfold alike in tt)
+
+-- Whether the legs go forward does not depend on the state.
+forward-any : (gs : List Stage) (x y : State3) (σ : ℚ) → forward (staged gs x σ) ≡ forward (staged gs y σ)
+forward-any [] x y σ = refl
+forward-any (g ∷ gs) x y σ = ap (λ b. leb σ (σ ⊞ g.0) && b) (forward-any gs _ _ (σ ⊞ g.0))
+
+place-at-start : (gs : List Stage) (x : State3) → forward (staged gs x Q0) ≡ true → (passed gs x Q0).2 ≡ x.2
+place-at-start gs x f = at-start (λ g. g) (λ x. x.2) (λ g. refl) (λ g. refl) (λ x k a b s. refl) still-place gs x Q0 f
+
+speed-at-start : (gs : List Stage) (x : State3) → forward (staged gs x Q0) ≡ true
+    → (6 // (2 ^ 0)) ⊠ (passed gs x Q0).1 ≡ (6 // (2 ^ 0)) ⊠ x.1
+speed-at-start gs x f = at-start quick (λ x. (6 // (2 ^ 0)) ⊠ x.1) (λ g. refl) (λ g. refl) slope still-speed gs x Q0 f
+
+-- For a motion that takes no time the speed at the start is the one that `sample` rounds at 0.
+entered : (m : sample-Shared) → leb (value m.t) Q0 ≡ true → value m.t ≡ Q0 → entry m ≡ (S.exact m Q0).1
+entered m now zero' =
+    ap (λ b. cond b (value m.den ⊠ (value m.j ⊠ held m)) (value m.num ⊠ (value m.j ⊠ pace m))) now ∙ go (eqb m.kind 4) refl
+    ∙ ap (λ b. (cond b (S.begun m Q0) (S.going m Q0)).1) (sym (leb_yes Q0 Q0 (lin tt (reify atom) unfold follows in tt)))
+  where
+    own-state : State3
+    own-state = S.times-den m (S.scaled (value m.j) (value m.p0) (value m.v0) (value m.a0))
+    go : (b : Bool) → eqb m.kind 4 ≡ b → value m.den ⊠ (value m.j ⊠ held m) ≡ (S.begun m Q0).1
+    go true is =
+        let x = S.arrived m in
+        let still : value m.den ⊠ (value m.j ⊠ value m.vf) ≡ (advance Q0 (value m.j ⊠ (Q0 ⊟ Q0)) x).1 = ring (reify atom) (unfold alike in tt) in
+        ap (λ b. value m.den ⊠ (value m.j ⊠ cond b (value m.vf) (value m.v0))) is ∙ still
+        ∙ ap (λ z. (advance Q0 (value m.j ⊠ (Q0 ⊟ z)) x).1) (sym zero')
+        ∙ ap (λ b. (cond b (advance Q0 (value m.j ⊠ (Q0 ⊟ value m.t)) x) (own m (reference m (value m.j ⊠ Q0)))).1) (sym now)
+        ∙ ap (λ b. (cond b (S.going m Q0) own-state).1) (sym is)
+    go false is =
+        ap (λ b. value m.den ⊠ (value m.j ⊠ cond b (value m.vf) (value m.v0))) is
+        ∙ ap (λ b. (cond b (S.going m Q0) own-state).1) (sym is)
+
+pub same-motion : (m : sample-Shared) → Some-of (stages m) → Moves m → Same m
+same-motion m some' moves s s0 le =
+    let gs = stages m in
+    let all : whole m ≡ amount gs = sym moves.2 ∙ lasts gs Q0 ∙ ring (reify atom) (unfold alike in tt) in
+    let le' = subst (λ z. s ≼ z) all le in
+    let (at-place, at-speed) = states (which (leb (value m.t) Q0)) in
+    let place = exactly (λ g. g) (λ x. x.2) (λ g. refl) (λ g. refl) (λ x k a b s. refl) still-place gs (starts m) moves.1 some' s s0 le'
+        (along m s).2 at-place in
+    let speed = exactly quick (λ x. (6 // (2 ^ 0)) ⊠ x.1) (λ g. refl) (λ g. refl) slope still-speed gs (starts m) moves.1 some' s s0 le'
+        ((6 // (2 ^ 0)) ⊠ paced m s) at-speed in
+    (subst (λ z. Only z s (along m s).2) (plain-views (parts m)) place,
+     subst (λ z. Only z s ((6 // (2 ^ 0)) ⊠ paced m s)) (quick-views (parts m)) speed)
+  where
+    gs' : List Stage
+    gs' = stages m
+    way : passed gs' (moving m) s ≡ along m s
+    way = follows-along m moves.0.0.0 some' s
+        (subst (λ z. s ≼ z) (sym moves.2 ∙ lasts gs' Q0 ∙ ring (reify atom) (unfold alike in tt)) le)
+    states : (leb (value m.t) Q0 ≡ true) ⊎ (leb (value m.t) Q0 ≡ false)
+        → ((passed gs' (starts m) s).2 ≡ (along m s).2)
+          × ((6 // (2 ^ 0)) ⊠ (passed gs' (starts m) s).1 ≡ (6 // (2 ^ 0)) ⊠ paced m s)
+    states (inl now) =
+        let zero' : value m.t ≡ Q0 = ≤_antisymm _ _ (yes _ _ now) moves.0.10 in
+        let none' : whole m ≡ Q0 = ap (λ z. value m.j ⊠ z) zero' ∙ ring (reify atom) (unfold alike in tt) in
+        let here : s ≡ Q0 = ≤_antisymm _ _ (subst (λ z. s ≼ z) none' le) s0 in
+        let on = forward-any gs' (moving m) (starts m) Q0 ∙ moves.1 in
+        (ap (λ z. (passed gs' (starts m) z).2) here ∙ place-at-start gs' (starts m) moves.1
+         ∙ sym (place-at-start gs' (moving m) on) ∙ ap (λ z. (passed gs' (moving m) z).2) (sym here) ∙ ap (λ z. z.2) way,
+         ap (λ z. (6 // (2 ^ 0)) ⊠ (passed gs' (starts m) z).1) here ∙ speed-at-start gs' (starts m) moves.1
+         ∙ ap (λ z. (6 // (2 ^ 0)) ⊠ z) (entered m now zero' ∙ ap (λ b. cond b (S.exact m Q0).1 (along m s).1) (sym now)))
+    states (inr later) =
+        let same : starts m ≡ moving m =
+          λ i. ((moving m).0, cond (later i) (value m.den ⊠ (value m.j ⊠ held m)) (moving m).1, (moving m).2) in
+        let state = ap (λ x. passed gs' x s) same ∙ way in
+        (ap (λ z. z.2) state,
+         ap (λ z. (6 // (2 ^ 0)) ⊠ z.1) state ∙ ap (λ b. (6 // (2 ^ 0)) ⊠ cond b (S.exact m Q0).1 (along m s).1) (sym later))

@@ -40,7 +40,8 @@ docker compose -f examples/docker-compose.yml run --rm library examples/library/
 - **C++:** include [`include/motion.hpp`](../include/motion.hpp), see [below](#from-c).
 - **C:** include [`include/motion.h`](../include/motion.h), or
   [`include/motion_controller.h`](../include/motion_controller.h) for the control loop, or
-  [`include/motion_joints_controller.h`](../include/motion_joints_controller.h) for that of several joints, and link the shared library.
+  [`include/motion_joints_controller.h`](../include/motion_joints_controller.h) for that of several joints, or
+  [`include/motion_queries.h`](../include/motion_queries.h) for [questions about a motion](#how-far-a-motion-goes-and-when-it-is-at-a-position), and link the shared library.
 - **Rust:** the same C interface, with its structs and functions declared by hand, as the example does. Code written
   in Rattle depends on `//motion`, `//controller` or `//joint_loop` instead.
 
@@ -71,6 +72,8 @@ for (bool finished = false; !finished;) {
   `value()`, which throws `motion::Exception` if there is none. `motion::check(input)` has [the reason](#why-an-input-is-refused).
 - **Joints:** their number is known when the program runs. The numbers come from and go to any container with `size()` and
   `[]`: `std::vector`, `std::array`, an Eigen vector. Containers of different sizes, or for more than 32 joints, are refused as `invalid_input`.
+- **Questions about a motion** are methods of `motion::Trajectory` and `motion::Move`: `extrema()`, `first_time_at(position, after)`, `first_time_at_speed(speed, after)`
+  and `phases()`, as [below](#how-far-a-motion-goes-and-when-it-is-at-a-position).
 - **Other structs** are those of C, with the constants `MOTION_...`. `motion::Replanner` is `motion_replan` with its memory.
 - **Allocation:** the header takes no memory from the heap in a control cycle: a test counts the calls of `malloc` and `new` in
   1500 cycles of the three loops, with new targets and stops. The library has an allocator of its own, which
@@ -140,16 +143,57 @@ are not covered by a proof, only that they end within their 96 bytes.
 
 ## The jerk at a time
 
-`trajectory.jerk(t)` (in C, `motion_jerk`) is the jerk from the time `t` on, for one joint or any joint of
-`plan_axes` or `plan_joints`:
+`trajectory.jerk(t)` (in C, `motion_jerk`, and `motion_move_jerk` for a joint of `motion_plan_joints`) is the jerk from the time `t` on,
+for one joint or any joint of `plan_axes` or `plan_joints`:
 
 - At a switch it is the jerk of the phase that begins there. From the end of the motion on it is 0.
 - Without a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time.
-- It is exact, not rounded: 0, or the jerk of the trajectory with its sign.
+- Where the acceleration or the speed jumps the jerk would be infinite: this is the jerk right after the jump, 0 without a jerk limit.
+- It is exact, not rounded: 0, or the jerk of the trajectory with its sign. Only for a joint in a group that moves it is rounded toward zero, because
+  there it is a mix of the jerks of two motions, scaled on a line. It changes where either of the two switches.
 
 It is proved that right after `t` the exact acceleration changes by exactly this jerk times the time, and that its size
-is at most `j_max` until the motion ends. No struct changed for it: `motion_state` still holds position, velocity and
-acceleration, and so does the output of the controller, which has no jerk.
+is at most `j_max` until the motion ends. For a joint in a group that moves the first is proved of the number before it is rounded, and
+the second is not stated by the contract of the jerk.
+
+The outputs of both control loops have it too, as `jerk`: the jerk from the time of the commanded state on, 0 once the motion has ended.
+The time is the exact product of count and cycle time, so near a switch it can differ from `trajectory.jerk(k * cycle)`, whose time is
+rounded. `motion_state` still holds position, velocity and acceleration only.
+
+## How far a motion goes, and when it is at a position
+
+```python
+throw = motion.plan(current=(0, 1, 0), target=(0, -1, 0), v_max=2, a_max=1, control="velocity")
+throw.extrema()               # Extrema(least=0.0, least_at=0.0, greatest=0.5, greatest_at=1.0)
+throw.first_time_at(0.5)      # 1.0
+throw.first_time_at(0, 0.5)   # 2.0: from 0.5 s on
+throw.first_time_at(0.6)      # None: it is never there
+throw.phases()                # [Phase(start=0.0, length=2.0, jerk=0.0, p=0.0, v=1.0, a=-1.0)]
+throw.first_time_at_speed(0)  # 1.0: where it turns. A speed has its sign, so 0.5 and -0.5 are two questions
+```
+
+Every motion of `plan`, `plan_axes` and `plan_joints` has the four methods, also a joint of a group that moves together, on a line or not. In C they are
+`motion_extrema`, `motion_first_time_at`, `motion_first_time_at_speed` and `motion_phases` of [`motion_queries.h`](../include/motion_queries.h), and `motion_move_extrema`,
+`motion_move_first_time_at`, `motion_move_first_time_at_speed` and `motion_move_phases` for a `motion_move`.
+
+- `least` is rounded down and `greatest` up, so the motion is between the two **at every instant** from its start to its end, not only at sampled ones. That
+  answers whether a motion passes a position limit, which `plan` does not know.
+- `phases` gives the pieces of constant jerk that take time, each number rounded toward zero. `sample` stays the way to get a state.
+- Times are rounded down. At the time of `first_time_at` the motion may not be there yet, but it is before the next double.
+- A motion ends near its target, up to rounding. `first_time_at` counts that end as being at the target, and `first_time_at_speed` as having the
+  target speed; `extrema` does not add the target to its range. That the end counts is proved for motions that take time: for every one of `plan_axes`, and for a
+  move of `plan` from rest to rest under finite limits above 0 whose length `pf - p0` is exactly a binary64 number, without a jerk limit at least `2⁻⁷⁴` ([which moves exactly](../spec/library-and-online-loop.md#questions-about-a-planned-motion-the-first-version)); for others, such as from
+  `0.1` to `0.7`, it is only tested. Next to a
+  [jump of the least time](../spec/library-and-online-loop.md#questions-about-a-planned-motion-the-first-version) a moving one can end beside its target.
+- **Where the speed jumps** (neither an acceleration nor a jerk limit) the motion has one speed from its start to its end. `extrema` and `first_time_at` are those of that line, `phases` is one phase with that
+  speed, and `first_time_at_speed` finds that speed at the start and the target speed at the end, but never a speed that a jump passes over. That the end counts as the target is proved
+  if the motion takes time. One that takes no time has only the speed that `sample` gives at `0`, and the target speed, alone or in a group.
+- What `sample` gives after the end is not asked about. So for a joint that is `"off"`, whose motion takes no time, `extrema` gives its start alone and there
+  are no phases, although `sample` goes on at its acceleration.
+- `extrema` answers for every motion that `plan` or `plan_joints` returns, and the first times for every finite position or speed and every time `after ≥ 0`.
+
+All of this is proved over the real numbers ([notes](../rattle/queries/NOTES.md)). The calls allocate and take many
+exact steps, so make them when planning, not in every control cycle.
 
 ## Once per control cycle
 
@@ -263,7 +307,19 @@ The duration is the whole number of cycles rounded up to a binary64 number, so i
 decides when the motion is over, as in the loop above. `while k * cycle < duration` runs one cycle more for about half of all numbers.
 `cycles` is 0 for a group that is at its targets at once, and `None` without `cycle` or a group; in C both are 0.
 
-In C the motions of `motion_plan_joints` are read with `motion_move_sample` and `motion_move_duration`. The jerk of a joint in a group that moves is not available.
+How long the whole takes is one call, exact, for the answer of `plan_joints` or `plan_axes`:
+
+```python
+whole = motion.span(arm)   # Span(first, last, first_joint, last_joint)
+whole.last                 # the duration: from then on every joint has ended
+```
+
+`first` is when the first joint ends. It is less than `last` where **joints arrive separately**: with `"independent"` or `"time_if_necessary"`, and for a joint that is off or
+at its target already, which ends at 0. A moving group has one duration, so there the two are the same number. The joints of a group from rest to rest arrive together as well, but
+their durations can differ by rounding, so do not compare the two for equality to learn whether joints arrived together. In C this is `motion_moves_duration`, for `motion_plan_joints`, and in
+C++ `Moves::duration()`.
+
+In C the motions of `motion_plan_joints` are read with `motion_move_sample`, `motion_move_duration` and `motion_move_jerk`.
 
 ### Once per control cycle
 
@@ -395,11 +451,10 @@ the limits keeps every joint's `a_max` and `v_max` exactly ([notes](../rattle/jo
 
 ## What is missing
 
-- **No position limits, collision checks or waypoints.** With several joints, nothing but `line=True` says where they go on
+- **No position limits, collision checks or waypoints.** `extrema` says afterwards how far the motion of a joint goes. With several joints, nothing but `line=True` says where they go on
   the way.
 - **The control loop for several joints does not shorten a motion that a joint keeps.** `replan` is for one joint. Nothing is proved about the position from one
   motion to the next when the input changes. A group on a line gets no new target off that line while it moves (`motion.NoLine`), and a stop brakes each joint by itself, not along the path.
-- **Two things about a motion that a joint shares with a group that moves:** its jerk is not available, and the size of the exact numbers that sampling it takes has no proved bound.
 - **A state past a limit is refused**, apart from the relative `10⁻¹²` above. The solver for the way back,
   [`recovery`](../rattle/recovery/NOTES.md), is proved and not in the library yet.
 - **Nothing proves that a rounding error never costs a detour.** The least time jumps at some targets, and next to them a rounding error of the target or of a start in motion decides between the short way and a long one.
@@ -426,7 +481,8 @@ Using the library adds things that you have to trust on top of the [proofs](trus
   compiler says of that machine code that no theorem covers it. The proofs are about the source and its contracts
 - the hand-written headers ([`motion.h`](../include/motion.h),
   [`motion_controller.h`](../include/motion_controller.h),
-  [`motion_joints_controller.h`](../include/motion_joints_controller.h)), the C++ header
+  [`motion_joints_controller.h`](../include/motion_joints_controller.h),
+  [`motion_queries.h`](../include/motion_queries.h)), the C++ header
   [`motion.hpp`](../include/motion.hpp), the [Python wrapper](../python/motion/), and the Rust
   declarations that a Rust caller writes
 - the pointers and structs that a caller passes in: the contracts of the [C functions](../rattle/ffi/src/) say that

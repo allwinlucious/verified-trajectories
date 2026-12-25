@@ -21,7 +21,7 @@ prefix=/opt/motion-$version-linux-x86_64
 grep -qxF "#define MOTION_VERSION \"$version\"" "$prefix/include/motion.h" || fail "motion.h is not version $version"
 
 # Each header is C from C89 on, by itself, as well as C++.
-for header in motion motion_controller motion_joints_controller; do
+for header in motion motion_controller motion_joints_controller motion_queries; do
     for standard in c89 c11; do
         printf '#include <%s.h>\n' "$header" |
             gcc -std=$standard -Wall -Werror -pedantic -fsyntax-only -I"$prefix/include" -x c -

@@ -1,0 +1,420 @@
+"""An exact checker for the questions about a joint among several, and about a speed (spec/library-and-online-loop.md, "The first
+time at a speed", "Questions about a joint of a group" and "The phases of a motion").
+
+    python tests/check_group_queries.py [N] [SEED]
+
+It plans N calls of `plan_joints`, N / 3 more with infinite limits, N / 3 with a joint whose speed jumps or that a zero limit lets only
+go on and N / 3 whose motions take no time, N single joints and N more under infinite, zero and raised limits, through the shared library MOTION_LIBRARY, asks every motion for its extrema, its phases, its jerk
+at some times and first times, and decides each answer exactly. The motion of a joint in a group is spelled here from the words of the plan, by
+spec/group-motion.md: the two rows as check_fixed_duration_general.py has them, cut at the switch times of both. That this is the
+motion that is sampled is checked at some times too. What is decided about the cubics is in check_queries.py.
+"""
+import math
+import random
+import sys
+from collections import Counter
+from fractions import Fraction as Q
+from pathlib import Path
+
+import check_queries as one
+from check_fixed_duration_general import phases as row_phases
+from check_joint_modes import FIXED, calls
+from common import require
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+import motion  # noqa: E402
+
+FIELDS = ("t j p0 v0 a0 pf vf af weight l0 l1 l2 l3 l4 h0 h1 h2 h3 h4 rp rv ra rvf raf num den").split()
+
+
+def shared_words(raw):
+    """The words of `motion_move.group` as numbers; the row numbers l0 and h0 of kind 0 as integers."""
+    first, *words = raw.words[14:]
+    x = dict(zip(FIELDS, words), kind=first & 0xFFFFFFFF, down=first >> 32)
+    integers = ("kind", "down") + (("l0", "h0") if x["kind"] == 0 else ())
+    return {name: w if name in integers else Q(one.number(w)) for name, w in x.items()}
+
+
+def blended_row(x, s, n, words):
+    """[(jerk, length)] of a row that is numbered as in fixed-duration-general.md."""
+    j, a, f = x["j"], x["ra"], x["raf"]
+    joint = lambda a, f: (0, 0, a, 0, f, 0, 0, j)
+    if n < 3:
+        return row_phases(joint(a, f), x["t"], (s, n, *words))
+    ends = abs(a) / j, abs(f) / j
+    return ([(-j if a >= 0 else j, ends[0])] + row_phases(joint(0, 0), x["t"] - sum(ends), (s, n - 3, *words))
+            + [(j if f >= 0 else -j, ends[1])])
+
+
+def level(x, start, end):
+    """[(rate, length)] from `start` to a level, along it, and to `end`."""
+    s = -1 if x["down"] else 1
+    top = start + s * x["l0"]
+    up, back = x["l0"] / x["j"], abs(top - end) / x["j"]
+    return [(s * x["j"], up), (0, x["t"] - up - back), (x["j"] if end > top else -x["j"], back)]
+
+
+def cut(low, high, weight):
+    """The mix of two lists of rates, on the pieces between the switch times of both."""
+    low, high, out = list(low), list(high), []
+    while low and high:
+        (a, l), (b, h) = low[0], high[0]
+        step = min(l, h)
+        out.append(((1 - weight) * a + weight * b, step))
+        low[0], high[0] = (a, l - step), (b, h - step)
+        low, high = low[l == step:], high[h == step:]
+    require(all(length == 0 for _, length in low + high), "the rows do not last equally long")
+    return out
+
+
+def shared_legs(x):
+    """The legs (start, end, cubic) of the joint, as check_queries.legs gives them for one joint."""
+    if x["kind"] == 0:
+        low = blended_row(x, -1, x["l0"], [x[f"l{i}"] for i in range(1, 5)])
+        high = blended_row(x, 1, x["h0"], [x[f"h{i}"] for i in range(1, 5)])
+        rates = [(None, rate, length) for rate, length in cut(low, high, x["weight"])]
+        require(all(length >= 0 for _, length in low + high), "a phase of negative length")
+    elif x["kind"] == 1:
+        rates = [(None, rate, length) for rate, length in level(x, x["ra"], x["raf"])]
+    elif x["kind"] == 2 and x["t"] * x["j"] <= x["l0"]:  # one acceleration to the end: the level is never reached
+        rates = [(Q(-1 if x["down"] else 1) * x["j"], 0, x["t"])]
+    elif x["kind"] == 2:
+        rates = [(Q(rate), 0, length) for rate, length in level(x, x["rv"], x["rvf"])]
+    elif x["kind"] == 3:
+        rates = [((-1 if x["down"] else 1) * x["l0"], 0, x["t"])]
+    else:  # the speed jumps: that of the motion, whatever the one before it was
+        rates = [(Q(0), 0, x["t"])]
+        x = {**x, "rv": (-1 if x["down"] else 1) * x["l0"]}
+    scale = x["num"] / x["den"]
+    p, v, a = x["p0"], scale * x["rv"], scale * x["ra"]
+    if x["t"] == 0:  # only the instant 0, with the speed that `sample` gives there and not that of the reference
+        v = x["vf"] if x["kind"] == 4 else x["v0"]
+    legs, start = [], Q(0)
+    for sets, rate, u in rates:
+        require(u >= 0, "a phase of negative length")
+        a, k = a if sets is None else scale * sets, scale * rate
+        legs.append((start, start + u, (p, v, a / 2, k / 6)))
+        p, v, a = p + v * u + a * u * u / 2 + k * u**3 / 6, v + a * u + k * u * u / 2, a + k * u
+        start += u
+    require(start == x["t"], "the phases do not take the duration")
+    return legs
+
+
+def speeds_of(legs):
+    return [(start, end, (c[1], 2 * c[2], 3 * c[3], Q(0))) for start, end, c in legs]
+
+
+def toward_zero(x):
+    return one.number(one.floor((x, Q(0), Q(0)))) if x >= 0 else -toward_zero(-x)
+
+
+def check_samples(rng, trajectory, legs):
+    """The legs are at the position and have the speed that `sample` rounds."""
+    end = legs[-1][1]
+    if end == 0:
+        require(Q(trajectory.sample(0.0).v) == legs[0][2][1], "not the speed that is sampled at 0")
+    for part in (rng.random(), rng.random()):
+        t = float(end) * part
+        if not 0 < t < end:
+            continue
+        start, _, c = next(leg for leg in legs if t <= leg[1])
+        state, u = trajectory.sample(t), Q(t) - start
+        exact = one.at(c, u), c[1] + u * (2 * c[2] + 3 * u * c[3])
+        require((state.p, state.v) == tuple(map(toward_zero, exact)), f"not the motion that is sampled at {t!r}")
+
+
+def legs_of(trajectory):
+    """The legs of a motion of either kind."""
+    raw = trajectory._raw
+    if isinstance(trajectory, motion.GroupTrajectory):
+        return shared_legs(shared_words(raw))
+    return one.legs(dict(zip(one.NAMES, (raw.row, raw.flip, *raw.words))))
+
+
+def jerk_at(legs, t):
+    """The jerk from the exact time t on, rounded toward zero: at a switch that of the leg that begins, and 0 from the end on."""
+    return next((toward_zero(6 * c[3]) for start, end, c in legs if start <= t < end), 0.0)
+
+
+def check_jerk(rng, trajectory, legs):
+    """The jerk at the ends, between, and next to the switches. How many times it asked."""
+    end = float(legs[-1][1])
+    near = [float(start) for start, stop, _ in legs if start < stop] + [end]
+    near += [math.nextafter(t, math.inf) for t in near] + [math.nextafter(t, 0) for t in near]
+    times = {0.0, 1e300, *near, *(end * rng.random() for _ in range(3))}
+    for t in times:
+        found, wanted = trajectory.jerk(t), jerk_at(legs, Q(t))
+        require(one.word(found) == one.word(wanted), f"the jerk {found} at {t!r}, not {wanted}")
+    return len(times)
+
+
+def asked(call):
+    """The answer of the library as check_queries.check_time takes it."""
+    try:
+        t = call()
+    except motion.InvalidInput:
+        return (one.ERROR,)
+    return (one.NEVER,) if t is None else ("at", one.word(t))
+
+
+def owes(given, tr, legs):
+    """Whether "never" is wrong for the target of this planned motion, asked about from 0 on: always from rest to rest, and between
+    moving states unless the least time jumps there, where `plan` may answer with the direct motion to a place beside it."""
+    if one.resting(tr) or one.gliding(tr) or one.near(tr, legs) or 0 in given[7:]:  # with a zero limit there is one motion at most, and no jump
+        return True
+    given = one.widened(given, tr)
+    given = *given[:7], *(min(x, 999999999.0) for x in given[7:9]), given[9]  # what stands in for an infinite limit
+    return one.direct_end(given, tr["row"]) is None
+
+
+def check_at_once(trajectory, given):
+    """A joint of a group with a motion that takes no time answers as it does alone."""
+    alone = motion.plan(given[1:4], given[4:7], *given[7:], control=given[0])
+    require(alone.duration == 0, "alone it takes time")
+    v, w = given[2], given[5]
+    answers = lambda one_motion: (
+        one_motion.extrema(), one_motion.phases(), one_motion.jerk(0.0), one_motion.sample(0.0).v,
+        [one_motion.first_time_at(q, after) for q in (given[1], given[4], given[1] + 1.0) for after in (0.0, 1.0)],
+        [one_motion.first_time_at_speed(q, after) for q in (0.0, v, w, (v + w) / 2, -w, w + 1.0) for after in (0.0, 1.0)])
+    found, wanted = answers(trajectory), answers(alone)
+    require(found == wanted, f"{found} in a group, {wanted} alone")
+
+
+def check_motion(rng, trajectory, given, tally):
+    raw = trajectory._raw
+    if isinstance(trajectory, motion.GroupTrajectory):
+        x = shared_words(raw)
+        legs, name = shared_legs(x), f"kind {x['kind']}" + (", scaled" if x["num"] != x["den"] else "")
+        if x["kind"] == 2 and x["t"] * x["j"] <= x["l0"]:
+            name = "one acceleration"
+        target, final, before = (x["pf"] if x["kind"] in (0, 2, 4) else None), x["vf"], x["v0"]
+        held, owed = lambda: True, True
+        check_samples(rng, trajectory, legs)
+        if x["t"] == 0:
+            check_at_once(trajectory, given)
+            tally["no duration", "jumps" if before != final else "motions"] += 1
+    else:
+        tr = dict(zip(one.NAMES, (raw.row, raw.flip, *raw.words)))
+        legs, name = one.legs(tr), "own, one speed" if one.gliding(tr) else f"own, row {tr['row']}"
+        require(legs is not None, "a planned motion is not one")
+        position = tr["row"] in (2, 3, 4, 5)
+        target, final = (Q(one.number(tr["pf"])) if position else None), Q(one.number(tr["vf"]))
+        before = Q(given[2])
+        held = lambda: one.near(tr, legs)
+        owed = position and owes(given, tr, legs)
+    end, found = legs[-1][1], trajectory.extrema()
+    wanted = one.extremes(legs)
+    require(tuple(map(one.word, found)) == wanted, f"extrema {found}, not {tuple(map(one.number, wanted))}")
+    tally[name, "extrema"] += 1
+    phases = trajectory.phases()
+    check_phases(phases, legs)
+    tally[name, "phases"] += len(phases)
+    tally[name, "jerk"] += check_jerk(rng, trajectory, legs)
+
+    paces = speeds_of(legs)
+    somewhere = lambda curve: float(rng.choice([one.at(c, (to - at) * Q(rng.random())) for at, to, c in curve]))
+    span = one.extremes(paces)
+    places = [found.least, found.greatest, one.number(raw_start(legs)), somewhere(legs), found.greatest + 1.0]
+    rates = [0.0, float(final), one.number(span[0]), one.number(span[2]), somewhere(paces), one.number(span[2]) + 1.0]
+    first = legs[0][2][1]
+    if before != first:  # the speed jumps at the start: neither the speed before it nor one between is a speed of the motion
+        rates += [float(before), float((before + first) / 2)]
+        tally["a speed jump", "motions"] += 1
+    questions = [("position", q, legs, trajectory.first_time_at, lambda q: q == target and held()) for q in places]
+    questions += [("position", float(target), legs, trajectory.first_time_at, lambda q: held())] if target is not None else []
+    questions += [("speed", q, paces, trajectory.first_time_at_speed, lambda q: q == final) for q in rates]
+    for what, q, curve, call, there in questions:
+        for after in {0.0, rng.choice((float(end) * rng.random(), float(end), math.nextafter(float(end), math.inf), 1e300))}:
+            answer = asked(lambda: call(q, after))
+            kind = one.check_time(curve, Q(q), Q(after), answer, lambda: there(Q(q)))
+            require(kind != one.NEVER or after > 0 or not owed or what == "speed" or q != target, "never at the target of a planned motion")
+            tally[name, f"{what}: {kind}"] += 1
+
+
+def check_phases(found, legs):
+    """The phases are those of the legs that take time, and each number is the exact one rounded toward zero."""
+    wanted = [tuple(map(toward_zero, (start, end - start, 6 * c[3], c[0], c[1], 2 * c[2]))) for start, end, c in legs if start < end]
+    require([tuple(phase) for phase in found] == wanted, f"phases {found}, not {wanted}")
+
+
+def raw_start(legs):
+    return one.down((legs[0][2][0], Q(0), Q(0)))
+
+
+def single(rng):
+    """One joint that moves, of any row: `calls` has those without a jerk limit, or from no acceleration to none, only at rest."""
+    size = 10 ** rng.uniform(-3, 3)
+    v, a, j = (size * 10 ** rng.uniform(-1, 1) for _ in range(3))
+    j = rng.choice((j, math.inf))
+    speed = lambda: rng.choice((0.0, rng.uniform(-v, v)))
+    push = lambda: rng.choice((0.0, 0.0, rng.uniform(-a, a) / 4)) if j < math.inf else 0.0
+    current, target = ((rng.uniform(-size, size), speed(), push()) for _ in range(2))
+    return rng.choice(("position", "velocity")), *current, *target, v, a, j
+
+
+def raised(given):
+    """Whether `plan` raises a limit of this input."""
+    try:
+        raw = motion.plan(given[1:4], given[4:7], *given[7:], control=given[0])._raw
+    except motion.Error:
+        return False
+    return one.widened(given, dict(zip(one.NAMES, (raw.row, raw.flip, *raw.words)))) != given
+
+
+def open_single(rng):
+    """One joint with an infinite or a zero limit, or one whose limits `plan` raises by a hair."""
+    control, *current, _, vf, af, v, a, j = single(rng)
+    p, u, b = current
+    way = rng.choice((-1, 1))
+    style = rng.choice(("infinite", "infinite", "jump", "steady speed", "steady acceleration", "stand", "raise", "raise"))
+    if style == "infinite":
+        v, a = rng.choice(((math.inf, a), (math.inf, a), (v, math.inf), (math.inf, math.inf))) if j < math.inf else (math.inf, a)
+        if rng.random() < 0.2:
+            u, vf, b, af = 0.0, 0.0, 0.0, 0.0
+    elif style == "jump":  # neither an acceleration nor a jerk limit
+        return "position", p, u, 0.0, rng.uniform(-10, 10) * abs(p), min(max(vf, -v), v), 0.0, v, math.inf, math.inf
+    elif style == "steady speed":  # goes on as it is; the time is rounded
+        u = vf = way * v / 3
+        b, af, a, j = 0.0, 0.0, *rng.choice(((0.0, math.inf), (0.0, j), (a, 0.0)))
+        return "position", p, u, b, p + way * v * rng.uniform(0.01, 100), vf, af, v, a, j
+    elif style == "steady acceleration":  # w² = u² + 2 b d, in small binary fractions
+        u, b, t = rng.randrange(-64, 65) / 8, way * rng.randrange(1, 65) / 8, rng.choice((rng.randrange(1, 257) / 16, rng.randrange(1, 65) * 0.75))
+        w = u + b * t
+        if rng.random() < 0.3:
+            return "velocity", p, u, b, 0.0, way * 100.0 / 3 + u, b, v, 100.0, 0.0
+        return "position", 0.0, u, b, u * t + b * t * t / 2, w, b, math.inf, 100.0, 0.0
+    elif style == "stand":
+        return "position", p, 0.0, 0.0, p, 0.0, 0.0, *rng.choice(((0.0, a, j), (v, 0.0, j), (0.0, 0.0, 0.0)))
+    else:  # on the way of another motion: the state that `sample` rounds can miss a limit, which costs a detour unless `plan` raises it
+        while True:
+            given = single(rng)
+            if given[0] == "position" and given[5] and (given[2] or given[3]):
+                try:
+                    first = motion.plan(given[1:4], given[4:7], *given[7:])
+                except motion.Error:
+                    continue
+                state = first.sample(first.duration * rng.random())
+                given = "position", state.p, state.v, state.a, *given[4:]
+                if raised(given) or rng.random() < 0.01:  # few of them are
+                    return given
+    return control, p, u, b, rng.uniform(-10, 10) * abs(p), vf, af, v, a, j
+
+
+def opened(rng, joints):
+    """The same joints, some of them without a limit on the speed or the acceleration."""
+    return [joint._replace(**rng.choice(({}, {"v_max": math.inf}, {"a_max": math.inf}))) if joint.j_max < math.inf else joint for joint in joints]
+
+
+def special(rng):
+    """A group with a joint whose speed jumps, or with one that a zero limit lets only go on, which sets the duration of all."""
+    way, size = rng.choice((-1, 1)), 10 ** rng.uniform(-2, 2)
+    others = [motion.Joint((rng.uniform(-1, 1), 0, 0), (rng.uniform(-1, 1), 0, 0), 1e3, 1e4, rng.choice((1e6, math.inf))) for _ in range(rng.randint(1, 3))]
+    u, t = rng.randrange(-16, 17) / 8, rng.randrange(8, 65) / 8
+    b = way * rng.randrange(1, 17) / 8
+    style = rng.choice(("jump", "jump", "speed", "acceleration", "acceleration", "velocity"))
+    if style == "jump":
+        v = size * rng.uniform(0.1, 1)
+        ends = [(size * rng.uniform(-3, 3), rng.choice((0.0, rng.uniform(-v, v))), 0.0) for _ in range(2)]
+        one_joint = motion.Joint(*ends, v, math.inf, math.inf)
+    elif style == "speed":
+        u = way * size
+        one_joint = motion.Joint((0.0, u, 0.0), (u * t * rng.uniform(0.5, 1), u, 0.0), 2 * size, *rng.choice(((0.0, 1.0), (1.0, 0.0), (0.0, math.inf))))
+    elif style == "acceleration":  # with small binary fractions the target is exactly where it goes
+        one_joint = motion.Joint((0.0, u, b), (u * t + b * t * t / 2, u + b * t, b), 1e3, 100.0, 0.0)
+    else:
+        one_joint = motion.Joint((0.0, u, b), (0.0, u + b * t, b), 1.0, 100.0, 0.0, control="velocity")
+    group = [one_joint, *others]
+    rng.shuffle(group)
+    return group
+
+
+def at_once(rng):
+    """A group whose motions take no time: each joint is thrown from one speed to another, or is at its target already."""
+    group = []
+    for _ in range(rng.randint(2, 4)):
+        p, v = rng.choice((0.0, rng.uniform(-10, 10))), 10 ** rng.uniform(-2, 2)
+        u, w = (rng.choice((-v, v, 0.0, rng.uniform(-v, v))) for _ in range(2))
+        style = rng.choice(("jump", "jump", "there", "velocity"))
+        if style == "jump":
+            joint = motion.Joint((p, u, 0.0), (p, w, 0.0), v, math.inf, math.inf)
+        elif style == "there":
+            joint = motion.Joint((p, w, 0.0), (p, w, 0.0), v, *rng.choice(((math.inf, math.inf), (1.0, math.inf), (1.0, 1.0))))
+        else:
+            joint = motion.Joint((p, w, 0.0), (0.0, w, 0.0), v, 1.0, rng.choice((1.0, math.inf)), control="velocity")
+        group.append(joint)
+    return group
+
+
+def arguments(joint):
+    """The input of a joint as `single` gives it."""
+    return joint.control, *joint.current, *joint.target, joint.v_max, joint.a_max, joint.j_max
+
+
+# From rest to rest on long cruises: the phases of the first joints end up to 4.001 2^-53 of the distance short of the target, so only
+# a bound by the distance counts their end.
+CRUISES = [
+    [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)],
+    [motion.Joint((-4.676, 0, 0), (1378.862, 0, 0), 2.46, 24783, 19289), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)],
+]
+# What N = 100 calls and single joints always have of each kind of motion and answer, at least.
+KINDS = ("kind 0", "kind 1", "kind 2", "kind 3", "kind 4", "one acceleration", "own, one speed", "own, row 0", "own, row 1", "own, row 2", "own, row 3", "own, row 4", "own, row 5", "own, row 6")
+LIMITS = "a zero limit", "an infinite limit", "a raised limit", "a speed jump", "no duration"
+ANSWERS = ("extrema", "phases", "jerk", "position: at", "position: never", "position: the end", "speed: at", "speed: never", "speed: the end")
+
+
+def missing(tally, count):
+    """What the run did not see: a kind of motion or an answer without a check, or more refusals than answers."""
+    seen = lambda test: sum(amount for key, amount in tally.items() if test(*key))
+    out = [f"no {kind}" for kind in KINDS if not seen(lambda name, what: name.startswith(kind) and what == "extrema")]
+    out += [f"no {answer!r}" for answer in ANSWERS if not seen(lambda name, what: what == answer)]
+    out += [f"no motion under {limit}" for limit in LIMITS if not seen(lambda name, what: name == limit)]
+    planned = seen(lambda name, what: what == "extrema")
+    return out + ([f"only {planned} motions"] if planned < 2 * count else [])
+
+
+def check(count, seed):
+    rng, tally, failures = random.Random(seed), Counter(), []
+    for n, joints in enumerate([*FIXED, *CRUISES, *calls(rng, count), *(opened(rng, joints) for joints in calls(rng, count // 3)),
+                                *(special(rng) for _ in range(count // 3)), *(at_once(rng) for _ in range(count // 3))]):
+        # Now and then a longer duration than the least, so that every kind of row is there.
+        pace = {} if joints in CRUISES or n >= len(FIXED) + len(CRUISES) + count + 2 * (count // 3) or any(0 in joint[2:5] for joint in joints) else rng.choice(({}, {}, {"min_duration": rng.choice((3.0, 20.0))}, {"cycle": 0.001}))
+        try:
+            plan = motion.plan_joints(joints, **pace)
+        except motion.Error:
+            tally["refused", ""] += 1
+            continue
+        for i, trajectory in enumerate(plan):
+            try:
+                check_motion(rng, trajectory, arguments(joints[i]), tally)
+            except (ValueError, OverflowError, AssertionError, motion.Error) as error:
+                failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
+    for n in range(2 * count):
+        try:
+            given = single(rng) if n % 2 else open_single(rng)
+            trajectory = motion.plan(given[1:4], given[4:7], *given[7:], control=given[0])
+        except motion.Error:
+            tally["refused", ""] += 1
+            continue
+        raw = trajectory._raw
+        kind = ("a zero limit" if 0 in given[7:] else "an infinite limit" if math.inf in given[7:9] else
+                "a raised limit" if one.widened(given, dict(zip(one.NAMES, (raw.row, raw.flip, *raw.words)))) != given else None)
+        if kind:
+            tally[kind, "motions"] += 1
+        try:
+            check_motion(rng, trajectory, given, tally)
+        except (ValueError, OverflowError, AssertionError, motion.Error) as error:
+            failures.append(f"single joint {n}: {type(error).__name__}: {error}: {trajectory._raw.row} {list(trajectory._raw.words)}")
+    for (name, kind), amount in sorted(tally.items()):
+        print(f"{name:18} {kind:24} {amount}")
+    if count >= 100:
+        failures += missing(tally, count)
+    print(f"{len(failures)} failures")
+    for failure in failures[:20]:
+        print(failure)
+    return not failures
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 3:
+        sys.exit(__doc__)
+    sys.exit(0 if check(int(sys.argv[1]) if len(sys.argv) > 1 else 300, int(sys.argv[2]) if len(sys.argv) > 2 else 1) else 1)

@@ -1,8 +1,10 @@
 #![dialect(Rattle)]
 
+ghost { from reals.Rational.Rat use 𝟘, ◌<◌ as ◌≺◌ };
+
 use motion::input::Error;
 use motion::sample::{Trajectory, wellformed};
-use ramps::nat::{D, at_most, constant, decode, times};
+use ramps::nat::{D, at_most, constant, copy, decode, minus, times};
 
 use crate::leg::{Leg, forward, legs, lowest, mirrored, origin};
 use crate::number::{down, opposite, rounded};
@@ -41,6 +43,36 @@ pub fn open(tr: &Trajectory) -> Option<(D, Vec<Leg>, D, D)>
     Some((j, all, end, last))
 }
 
+/// The least and the greatest position of any motion given by its legs, which starts at the height q. j is its time scale and y
+/// its height scale. An error only where the first time of the least or of the greatest position is too large for binary64.
+#[total]
+pub fn range<level l>(all: &[Leg], q: &D, j: &D, y: &D) -> Result<Extrema, Error>
+    where l >= 1, logic l
+    requires { (q.now.1 ≤ 4398046511104) × (j.now.1 ≤ 1074) × (y.now.1 ≤ 4296) }
+    requires scales { (𝟘 ≺ j.now.0) × (𝟘 ≺ y.now.0) }
+    requires walk { specs.Walk all.now × specs.Starts all.now q.now.0 }
+    ensures { (Good : Type 0) → Good → specs.RangeOf Good (specs.Takes all.now j.now.0 y.now.0) result }
+{
+    let low = lowest(origin(q), all);
+    let least = down(low.value, y);
+    let least_at = match rounded(low.time, j) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let high = lowest(origin(&minus(copy(q))), &mirrored(all));
+    let greatest = opposite(down(high.value, y));
+    let greatest_at = match rounded(high.time, j) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    Ok(Extrema {
+        least: f64::from_bits(least),
+        least_at: f64::from_bits(least_at),
+        greatest: f64::from_bits(greatest),
+        greatest_at: f64::from_bits(greatest_at),
+    })
+}
+
 /// The least and the greatest position of the motion between its start and its end, and when it is first
 /// there. An error only for words that are not a motion (`specs.Motion`) and where the first time of the least
 /// or of the greatest position is too large for binary64. A trajectory from `motion::plan` is never refused.
@@ -54,23 +86,8 @@ pub fn extrema<level l>(tr: &Trajectory) -> Result<Extrema, Error>
         Some(x) => x,
         None => return Err(Error::InvalidInput),
     };
-    let y = times(&constant(6, 0), &times(&j, &j));
-    let low = lowest(origin(tr, &j, false), &all);
-    let least = down(low.value, &y);
-    let least_at = match rounded(low.time, &j) {
-        Some(x) => x,
-        None => return Err(Error::InvalidInput),
-    };
-    let high = lowest(origin(tr, &j, true), &mirrored(&all));
-    let greatest = opposite(down(high.value, &y));
-    let greatest_at = match rounded(high.time, &j) {
-        Some(x) => x,
-        None => return Err(Error::InvalidInput),
-    };
-    Ok(Extrema {
-        least: f64::from_bits(least),
-        least_at: f64::from_bits(least_at),
-        greatest: f64::from_bits(greatest),
-        greatest_at: f64::from_bits(greatest_at),
-    })
+    let jj = times(&j, &j);
+    let y = times(&constant(6, 0), &jj);
+    let q = times(&constant(6, 0), &times(&jj, &decode(tr.p0)));
+    range(&all, &q, &j, &y)
 }

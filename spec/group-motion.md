@@ -59,7 +59,9 @@ See `late` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/l
 `blend(p, pf, T, joint, answer)` writes the motion for a joint of `moving_axes_general`: position control with a jerk limit, from the position `p`. `pf` is the target that is held at the end.
 From the answer of the solver for `T` it promises, for the motion as `sample` computes it:
 
-1. the numbers of the motion are those of the joint and of the answer, and `sample` never refuses the motion as malformed;
+1. the numbers of the motion are those of the joint and of the answer, and `sample` never refuses the motion as malformed. No phase of its rows is negative and
+   each row takes exactly `T ≤ 7000` (`Spanned`). `sample` does not test this. The [questions about a joint of a group](library-and-online-loop.md#questions-about-a-joint-of-a-group)
+   do, because "the first time" means nothing in a motion that goes backward, and without this promise it could not be proved that they answer for every planned motion;
 2. at every instant in `[0, T]` the acceleration is within `A` exactly, and the speed within `V (1 + 2⁻⁴³)`;
 3. just before the target is held, at `T`, the acceleration is `af` exactly, the speed is within `2⁻⁴³ V` of `vf`, and the position within `2·2⁻⁴³ V (T + 1000002·2⁻¹⁰²²)` of `p + D`.
    The finer errors of [fixed-duration-general.md](fixed-duration-general.md) hold too: the answer of the solver meets its whole contract, and clause 1 names its numbers.

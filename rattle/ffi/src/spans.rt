@@ -1,0 +1,54 @@
+#![dialect(Rust)]
+
+//! When the first and the last joint of a plan end: see include/motion.h.
+
+use std::mem::MaybeUninit;
+
+use joint_modes::motion::Motion;
+use joint_modes::span::{Span, span};
+
+use crate::joints::{Move, Moves, unpacked};
+use crate::{INVALID_INPUT, OK, code};
+
+ghost { from Rattle.motion_ffi.specs.Spans use SpanCall, unpack-all as unpack_all };
+
+// The motions, or nothing if some words hold none.
+#[total]
+fn read(moves: &[Move]) -> Option<Vec<Motion>>
+    ensures { result ≡ unpack_all moves.now }
+{
+    let mut out = Vec::with_capacity(moves.len());
+    for one in moves {
+        match unpacked(one) {
+            Some(motion) => out.push(motion),
+            None => return None,
+        }
+    }
+    Some(out)
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_moves_duration(moves: Option<&Moves>, count: u32, out: Option<&mut MaybeUninit<Span>>) -> u32
+    ensures {
+        SpanCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim moves [ Some m ↦ Some m.now | None ↦ None ]) count result
+    }
+{
+    let (Some(moves), Some(out)) = (moves, out) else {
+        return INVALID_INPUT;
+    };
+    if count > 32 {
+        return INVALID_INPUT;
+    }
+    let Some(motions) = read(&moves.joints[..count as usize]) else {
+        return INVALID_INPUT;
+    };
+    match span(&motions) {
+        Ok(answer) => {
+            *out = MaybeUninit::new(answer);
+            OK
+        }
+        Err(error) => code(error),
+    }
+}

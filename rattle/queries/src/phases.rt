@@ -1,0 +1,118 @@
+#![dialect(Rattle)]
+
+// The pieces of a motion on which the jerk is constant: spec/library-and-online-loop.md, "The phases of a motion".
+
+use joint_modes::motion::Motion;
+use motion::input::Error;
+use motion::sample::{Trajectory, rounded};
+use ramps::nat::{D, constant, copy, decode, sub, times};
+use shared_motion::sample::Shared;
+
+use crate::extrema::open;
+use crate::leg::Leg;
+use crate::number::leq;
+use crate::shared::open as open_shared;
+
+ghost { from reals.Rational.Rat use 𝟘, ◌<◌ as ◌≺◌, ◌//◌ };
+
+/// A piece of a motion: when it starts and how long it takes, its jerk, and the state at its start. Each number is the
+/// exact one, rounded toward zero, or an infinity with its sign where that is beyond the finite numbers.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Phase {
+    pub start: f64,
+    pub length: f64,
+    pub jerk: f64,
+    pub p: f64,
+    pub v: f64,
+    pub a: f64,
+}
+
+// q / y rounded toward zero.
+#[total]
+fn cut(q: &D, y: &D) -> f64
+    requires { (q.now.1 ≤ 1125899906842624) × (y.now.1 ≤ 10000) }
+    requires positive { 𝟘 ≺ y.now.0 }
+    ensures { specs.Cut y.now.0 q.now.0 result }
+{
+    let word = match rounded(q, y).0 {
+        Some(w) => w,
+        None => if leq(&constant(0, 0), q) { 9218868437227405312 } else { 18442240474082181120 },
+    };
+    f64::from_bits(word)
+}
+
+// The phase of a leg, with the scales of time, position, speed and acceleration.
+#[total]
+fn shown(g: &Leg, j: &D, d: &D) -> Phase
+    requires { (j.now.1 ≤ 1074) × (d.now.1 ≤ 1074) }
+    requires scales { (𝟘 ≺ j.now.0) × (𝟘 ≺ d.now.0) }
+    ensures { specs.Shows j.now.0 d.now.0 g.now result }
+{
+    Phase {
+        start: cut(&g.start, j),
+        length: cut(&sub(&g.end, &g.start), j),
+        jerk: cut(&times(&g.rate, j), d),
+        p: cut(&g.q, &times(d, &times(&constant(6, 0), &times(j, j)))),
+        v: cut(&g.w, &times(d, j)),
+        a: cut(&g.a, d),
+    }
+}
+
+// Those of the legs that take time.
+#[total]
+fn listed(legs: &[Leg], j: &D, d: &D) -> Vec<Phase>
+    requires { (j.now.1 ≤ 1074) × (d.now.1 ≤ 1074) }
+    requires scales { (𝟘 ≺ j.now.0) × (𝟘 ≺ d.now.0) }
+    ensures { specs.Listed j.now.0 d.now.0 legs.now result }
+{
+    let mut out = Vec::new();
+    for g in legs {
+        if !leq(&g.end, &g.start) {
+            out.push(shown(g, j, d));
+        }
+    }
+    out
+}
+
+/// The phases of a trajectory that take time, in their order: at most 7. An error only for words that are not a motion
+/// (`specs.Motion`). `drawn` says that the motion on each is the polynomial of its exact numbers.
+#[total]
+pub fn phases<level l>(tr: &Trajectory) -> Result<Vec<Phase>, Error>
+    where l >= 1, logic l
+    ensures exact { specs.Phased tr.now result }
+    ensures drawn { specs.Motion tr.now → specs.Drawn (specs.value tr.now.j) (1 // (2 ^ 0)) (specs.legs tr.now) }
+{
+    let (j, all, _, _) = match open(tr) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    Ok(listed(&all, &j, &constant(1, 0)))
+}
+
+/// The same for a joint of a group: at most 18. An error only for words that are not a motion (`specs.Moves`).
+#[total]
+pub fn shared_phases<level l>(m: &Shared) -> Result<Vec<Phase>, Error>
+    where l >= 1, logic l
+    ensures exact { specs.SharedPhased m.now result }
+    ensures drawn { specs.Moves m.now → specs.Drawn (specs.value m.now.j) (specs.value m.now.den) (specs.parts m.now) }
+{
+    let (j, all, _) = match open_shared(m) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    Ok(listed(&all, &j, &decode(m.den)))
+}
+
+/// The same for either kind of motion. It answers for every motion in a plan of `joint_modes` (`accepts`).
+#[total]
+pub fn motion_phases<level l>(motion: &Motion) -> Result<Vec<Phase>, Error>
+    where l >= 1, logic l
+    ensures exact { specs.MotionPhased motion.now result }
+    ensures accepts { specs.MotionGiven motion.now result }
+{
+    match motion {
+        Motion::Own(x) => phases(x),
+        Motion::Shared(x) => shared_phases(x),
+    }
+}

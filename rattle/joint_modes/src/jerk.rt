@@ -1,0 +1,55 @@
+#![dialect(Rattle)]
+
+// The jerk of a joint's motion at a time, for a motion of its own and for one that it shares with its group:
+// spec/library-and-online-loop.md, "The jerk of a joint of a group". The numbers are in buffers of fixed size: nothing
+// here asks for memory.
+
+use crate::motion::Motion;
+use motion::input::Error;
+use motion::rate;
+use ramps::fixed::{F, blank, set_constant, set_decode, set_times};
+use shared_motion::jerk as shared;
+
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.joint_modes.specs.Jerk use JerkAt, Jerked, Readable };
+ghost { from Rattle.motion.specs use Time, moment };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, 𝟘 as qzero };
+
+/// The jerk from the time t ≥ 0 on, as `motion::jerk::jerk` and `shared_motion::jerk::jerk` give it.
+#[total]
+pub fn jerk(motion: &Motion, t: f64) -> Result<f64, Error>
+    ensures { Jerked motion.now t result }
+{
+    match motion {
+        Motion::Own(x) => motion::jerk::jerk(x, t),
+        Motion::Shared(x) => shared::jerk(x, t),
+    }
+}
+
+/// The same at a time that the caller has as a number. A motion that has a state at that time has a jerk: nothing is refused.
+#[total]
+pub fn jerk_at(motion: &Motion, t: &F) -> f64
+    requires { Readable motion.now × (qzero ≼ t.now.0) }
+    requires reach { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    ensures { JerkAt motion.now t.now.0 result }
+{
+    match motion {
+        Motion::Own(x) => rate::jerk_at(x, t),
+        Motion::Shared(x) => shared::jerk_at(x, t),
+    }
+}
+
+/// The jerk from the time count · cycle on, a product that is not rounded.
+#[total]
+pub fn jerk_cycle(motion: &Motion, count: u64, cycle: f64) -> f64
+    requires { Readable motion.now × Time (to_bits cycle) }
+    ensures { JerkAt motion.now (moment count (to_bits cycle)) result }
+{
+    let mut n = blank();
+    let mut step = blank();
+    let mut at = blank();
+    set_constant(&mut n, count, 0);
+    set_decode(&mut step, cycle.to_bits());
+    set_times(&mut at, &n, &step);
+    jerk_at(motion, &at)
+}

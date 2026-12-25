@@ -1,0 +1,54 @@
+-- What `jerk::jerk` promises for a joint of a group: the rate at which the exact acceleration changes from a time on.
+from RattleGenerated.Prelude use Err, List, Ok, Result, Bool, [], eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use None, Some
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Rounded
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration
+from Rattle.shared_motion.specs use Formed, Phase, Time, exact, high, is-down, level, low, mixed, moment, sign, value, whole
+from Rattle.shared_motion.types use sample-Shared
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
+
+-- The code of the rate of the phase that holds the time s. At a switch that is the phase which begins there, and after
+-- the last phase there is none.
+abbrev pub turn : List Phase → ℚ → ℕ
+turn [] s = 0
+turn (p ∷ ps) s = cond (leb p.0 s) (turn ps (s ⊟ p.0)) p.1
+
+-- The jerk of the reference joint, the time s in σ = j·t after the start. Without a jerk limit the acceleration jumps
+-- at the switches and stays between them.
+abbrev pub driven : sample-Shared → ℚ → ℚ
+driven m s =
+    let j = value m.j in
+    cond (eqb m.kind 0) (mixed (value m.weight) (sign (turn (low m) s) ⊠ j) (sign (turn (high m) s) ⊠ j))
+      (cond (eqb m.kind 1) (sign (turn (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)) s) ⊠ j) Q0)
+
+-- The jerk of this joint from the time t on, times the denominator of its scale: 0 from the end on.
+abbrev pub jolt : sample-Shared → ℚ → ℚ
+jolt m t = cond (leb (value m.t) t) Q0 (value m.num ⊠ driven m (value m.j ⊠ t))
+
+-- Right after t, for some time that is not 0, the exact acceleration is a line of the slope x. Only one x does that.
+-- The acceleration at t itself is left out: it can jump there.
+abbrev pub Drives : sample-Shared → ℚ → ℚ → Type 0
+Drives m t x =
+    (δ : ℚ) × (c : ℚ) × (Q0 ≺ δ) × ((τ : ℚ) → Q0 ≺ τ → τ ≺ δ → (exact m (t ⊞ τ)).0 ≡ c ⊞ x ⊠ τ)
+
+-- x is q / y rounded toward zero, or an infinity with its sign where that is beyond the finite numbers.
+abbrev pub Cut : ℚ → ℚ → ℕ → Type 0
+Cut y q w =
+    Rounded y q (Some w)
+    ⊎ (Rounded y q None × (((Q0 ≼ q) × (w ≡ 9218868437227405312)) ⊎ ((q ≺ Q0) × (w ≡ 18442240474082181120))))
+
+abbrev pub Worded : ℚ → ℚ → Float → Type 0
+Worded y q out = (w : ℕ) × (out ≡ from_bits w) × Cut y q w
+
+-- The jerk at the time t, as the word that stands for it. `Drives` says what its exact value means.
+abbrev pub JerkAt : sample-Shared → ℚ → Float → Type 0
+JerkAt m t out = Worded (value m.den) (jolt m t) out × Drives m t (jolt m t)
+
+abbrev pub Jerked : sample-Shared → Float → Result Float input-Error → Type 0
+Jerked m t (Ok out) =
+    Time (to_bits t) × Formed m × JerkAt m (value (to_bits t)) out
+Jerked m t (Err InvalidInput) = (¬ (Time (to_bits t))) ⊎ (¬ (Formed m))
+Jerked m t (Err _) = ⊥

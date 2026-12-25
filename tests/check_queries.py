@@ -1,7 +1,11 @@
 """Cases and an exact checker for rattle/queries (spec/library-and-online-loop.md, "Questions about a planned motion").
 
     python tests/check_queries.py cases [N] > build/queries.txt
+    python tests/check_queries.py library build/queries.txt > build/queries_library.out
     python tests/check_queries.py check build/queries.txt build/queries.out
+
+`library` answers the cases through python/motion, that is, through the shared library MOTION_LIBRARY, in the format of
+queries_cli.
 
 The checker takes the fifteen words of a trajectory and spells the seven phases itself as exact fractions. Where
 the motion turns, its time and height are numbers A + B √d with fractions A, B and d, and every comparison of two
@@ -16,6 +20,7 @@ import struct
 import sys
 from collections import Counter
 from fractions import Fraction as Q
+from pathlib import Path
 
 import common
 from common import require, rows
@@ -241,16 +246,26 @@ def ending(motion):
     return end, at(c, u), c[1] + u * (2 * c[2] + u * 3 * c[3]), 2 * c[2] + 6 * c[3] * u
 
 
-def slack(tr):
-    """The tolerance of the solver of the row, as a part of the greatest speed times the duration."""
-    rest = tr["row"] == 4 and tr["v0"] % SIGN == 0 == tr["vf"] % SIGN
-    return Q(4, 2**53) if rest else {2: Q(4, 2**52), 3: Q(1, 2**43), 4: Q(8, 2**52), 5: Q(6, 2**53)}[tr["row"]]
+def resting(tr):
+    """Whether the row is one of position control from rest to rest."""
+    return tr["row"] == 5 or tr["row"] == 4 and all(tr[name] % SIGN == 0 for name in ("v0", "a0", "vf", "af"))
+
+
+def gliding(tr):
+    """Whether the motion has one speed from its start to its end: the speed jumps, or a zero limit lets the joint only go on."""
+    return tr["row"] == 2 and tr["j"] == word(1.0) and tr["lim"] % SIGN == 0
 
 
 def near(tr, motion):
-    """Whether the phases end as near to the target position as their solver promises, for the motion's own speed."""
+    """Whether the phases end as near to the target position as their solver promises: from rest to rest by the distance, at one
+    speed by the rounding of the time, and otherwise by the motion's own speed."""
     end, p, _, _ = ending(motion)
-    return abs(p - Q(number(tr["pf"]))) <= slack(tr) * peak(motion) * end
+    pf = Q(number(tr["pf"]))
+    if resting(tr):
+        return abs(p - pf) <= Q(25, 2**53) * abs(pf - Q(number(tr["p0"]))) + (Q(1, 2**1034) if end > 0 else 0)
+    if gliding(tr):
+        return abs(p - pf) <= abs(Q(number(tr["v0"]))) * (end / 2**50 + Q(1, 2**1000))
+    return abs(p - pf) <= {2: Q(4, 2**52), 3: Q(1, 2**43), 4: Q(8, 2**52)}[tr["row"]] * peak(motion) * end
 
 
 def arrived(given, tr, motion, move):
@@ -478,10 +493,17 @@ def meets(motion, x, lo, hi):
 
 
 def check_first(tr, motion, x, after, answer):
+    # In position control the target counts as reached at the end, if the phases really end near it.
+    return check_time(motion, x, after, answer,
+                      lambda: tr["row"] in (2, 3, 4, 5) and x == Q(number(tr["pf"])) and near(tr, motion))
+
+
+def check_time(motion, x, after, answer, held):
+    """The answer is the first time from `after` on at which the cubics are at x. `held` says whether the end counts as being
+    there."""
     end = motion[-1][1]
     if not meets(motion, x, after, end):
-        # In position control the target counts as reached at the end, if the phases really end near it.
-        target = tr["row"] in (2, 3, 4, 5) and x == Q(number(tr["pf"])) and after <= end and near(tr, motion)
+        target = after <= end and held()
         w = moment(exact(end))
         wanted = NEVER if not target else ERROR if w is None else ("at", w)
         require(answer == (wanted if isinstance(wanted, tuple) else (wanted,)), f"first time: {answer}, not {wanted}")
@@ -833,9 +855,40 @@ def check(case_path, result_path):
     return not failures
 
 
+def through_library(case_path, stream):
+    """The answers of the shared library, in the lines that queries_cli writes."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+    import motion
+
+    def asked(call, shown):
+        try:
+            return shown(call())
+        except motion.InvalidInput:
+            return ERROR
+
+    for case_id, (kind, given, position, after) in read_cases(case_path).items():
+        if kind == "words":
+            raw = motion._Trajectory(given["row"], given["flip"], tuple(given[name] for name in NAMES[2:]))
+            planned = motion.Trajectory(raw)
+        else:
+            control, p0, v0, a0, pf, vf, af, v, a, j = given
+            try:
+                planned = motion.plan((p0, v0, a0), (pf, vf, af), v, a, j, control)
+            except motion.Error:
+                stream.write(f"{case_id} unplanned\n")
+                continue
+        raw = planned._raw
+        extrema = asked(planned.extrema, lambda e: " ".join(map(str, ["ok", *map(word, e)])))
+        first = asked(lambda: planned.first_time_at(number(position), number(after)),
+                      lambda t: NEVER if t is None else f"at {word(t)}")
+        stream.write(" ".join(map(str, [case_id, raw.row, raw.flip, *raw.words, extrema, first])) + "\n")
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["cases"]:
         write_cases(cases(*map(int, sys.argv[2:3])), sys.stdout)
+    elif len(sys.argv) == 3 and sys.argv[1] == "library":
+        through_library(sys.argv[2], sys.stdout)
     elif len(sys.argv) == 4 and sys.argv[1] == "check":
         sys.exit(0 if check(*sys.argv[2:]) else 1)
     else:

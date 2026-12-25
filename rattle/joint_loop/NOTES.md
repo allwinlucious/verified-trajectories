@@ -39,7 +39,7 @@ need it to arrive: it never plans a joint again whose request is unchanged and w
 have [two ways](../../spec/many-axes-loop.md#the-protective-stop).
 
 **Memory.** The loop itself allocates nothing: every list is an array of 32 in the caller's memory or on the stack. A cycle that follows asks for no memory
-either: `sample_cycle` and `ended` compute their exact numbers in buffers of fixed size, as in the one-joint loop, also for a motion that a joint shares with its group.
+either: `sample_cycle`, `ended` and `jerk_cycle` compute their exact numbers in buffers of fixed size, as in the one-joint loop, also for a motion that a joint shares with its group.
 That is tested for three joints, with motions of their own and as a group, and not proved ([`tests/check_cycle_cost.py`](../../tests/check_cycle_cost.py)). A cycle that plans does ask: `plan_joints` returns a list, and the comparison of the speeds
 computes on numbers of the heap.
 

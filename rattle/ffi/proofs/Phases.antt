@@ -1,0 +1,51 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Phases ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/phases.rt: the list is copied to the front of the array, as in AxesGoals.antt.
+from Prim.Native.Nat use suc, zero
+from Rattle.motion_ffi.crate.needs use
+    phases-listed-loop-i-init-goal, phases-listed-loop-i-preserved-goal, phases-listed-returns-goal
+from Rattle.motion_ffi.crate.proofs.Axes use none-some
+from Rattle.motion_ffi.specs.Phases use blank, blanks
+from Rattle.queries.types use phases-Phase
+from RattleGenerated.Prelude use List, Option, Some, [], length, take, ℕ, ◌++◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, replicate, set, take-length
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+blanks-are : (n : ℕ) → replicate n blank ≡ blanks n
+unfolding replicate
+blanks-are zero = refl
+blanks-are (suc n) = ap (λ zs. blank ∷ zs) (blanks-are n)
+
+placed : (ps : List phases-Phase) (i m : ℕ) (x : phases-Phase) → get_elem? ps i ≡ Some x
+    → set (take i ps ++ blanks (suc m)) i x ≡ take (suc i) ps ++ blanks m
+placed [] i m x found = absurd (none-some x i [] refl found)
+placed (y ∷ ys) zero m x found = ap (λ z. z ∷ blanks m) (sym (some-injective _ _ found))
+placed (y ∷ ys) (suc i) m x found = ap (λ zs. y ∷ zs) (placed ys i m x found)
+
+pub phases-listed-loop-i-init {𝓁} : phases-listed-loop-i-init-goal {𝓁}
+phases-listed-loop-i-init k = (omega, blanks-are 18)
+
+pub phases-listed-loop-i-preserved {𝓁} : phases-listed-loop-i-preserved-goal {𝓁}
+phases-listed-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let ps = k.args.all.now in
+    let x = k.element-all.value in
+    let next : k.i.result ≡ suc i = grind (k.i.is) in
+    let inside : suc i ≤ length ps = omega only (k.loop-i-test.is, k.len.ensures.value) in
+    let left : 18 - i ≡ suc (18 - suc i) = omega only (inside, k.requires) in
+    let before : k.loop-i.phases ≡ take i ps ++ blanks (suc (18 - suc i)) =
+        k.loop-i.invariant.1 ∙ ap (λ n. take i ps ++ blanks n) left in
+    let after : set k.loop-i.phases i x ≡ take (suc i) ps ++ blanks (18 - suc i) =
+        ap (λ xs. set xs i x) before ∙ placed ps i (18 - suc i) x k.element-all.is in
+    subst (λ n. (n ≤ length ps) × (set k.loop-i.phases i x ≡ take n ps ++ blanks (18 - n))) (sym next) (inside, after)
+
+pub phases-listed-returns {𝓁} : phases-listed-returns-goal {𝓁}
+phases-listed-returns k =
+    let i = k.loop-i.i in
+    let ps = k.args.all.now in
+    let end : i ≡ length ps = omega only (k.loop-i-test.is, k.len.ensures.value, k.loop-i.invariant.0) in
+    (k.len-2.ensures.value,
+     subst (λ n. k.loop-i.phases ≡ take n ps ++ blanks (18 - n)) end k.loop-i.invariant.1
+     ∙ ap (λ xs. xs ++ blanks (18 - length ps)) (take-length ps))

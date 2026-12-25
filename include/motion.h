@@ -186,7 +186,8 @@ uint32_t motion_duration(const motion_trajectory *MOTION_RESTRICT trajectory,
 
 /* The jerk from the time t >= 0 on, exactly: 0, or the trajectory's jerk with its sign. At a switch it is that of the
  * phase which begins there, and from the end of the motion on it is 0. Without a jerk limit the acceleration jumps
- * at the switches, and the jerk is 0 at every time. A motion that takes no time has the jerk 0. */
+ * at the switches, and the jerk is 0 at every time. Where the acceleration or the speed jumps the jerk would be infinite:
+ * this is the jerk right after the jump, 0 without a jerk limit. A motion that takes no time has the jerk 0. */
 uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double t, double *MOTION_RESTRICT jerk);
 
 /* Why an input is MOTION_INVALID_INPUT: motion_reason.rule. The rules are checked in this order. "Past a limit" is by
@@ -348,6 +349,25 @@ uint32_t motion_plan_joints(const motion_joints *MOTION_RESTRICT input, motion_m
  * the same double. */
 uint32_t motion_move_sample(const motion_move *MOTION_RESTRICT move, double t, motion_state *MOTION_RESTRICT out);
 uint32_t motion_move_duration(const motion_move *MOTION_RESTRICT move, double *MOTION_RESTRICT seconds);
+
+/* The jerk from the time t >= 0 on, as motion_jerk, for one of several joints. In a moving group it is rounded toward zero:
+ * there it is a mix of two motions, scaled on a line, and changes where either of them switches. */
+uint32_t motion_move_jerk(const motion_move *MOTION_RESTRICT move, double t, double *MOTION_RESTRICT jerk);
+
+/* When the first joint of a plan ends and when the last one does, in seconds, and which joints those are (the smallest place where several end
+ * at the same exact time). */
+typedef struct {
+    double first, last;
+    uint64_t first_joint, last_joint;
+} motion_span;
+
+/* The duration of a whole plan is `last`: from then on all of its `count` joints have ended. `first` is less where they arrive
+ * separately: with MOTION_INDEPENDENT or MOTION_TIME_IF_NECESSARY, and for a joint that is off or at its target already, which ends at 0.
+ * The joints of a moving group have the same duration, as the same double. Those of a group from rest to rest arrive together too, but
+ * their durations can differ by rounding: do not ask first == last to learn whether joints arrived together. The motions are compared
+ * exactly, and both times are what motion_move_duration gives for that joint.
+ * MOTION_INVALID_INPUT for a null pointer, a count that is not from 1 to 32, and words that are not a motion, as those after the last joint. */
+uint32_t motion_moves_duration(const motion_moves *MOTION_RESTRICT moves, uint32_t count, motion_span *MOTION_RESTRICT out);
 
 #ifdef __cplusplus
 }

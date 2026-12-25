@@ -1,0 +1,104 @@
+from RattleGenerated.Prelude use ThisTarget
+mod JerkGoals ⦃this_target : ThisTarget⦄ where
+
+-- What src/jerk.rt leaves to prove beside its loop.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, List, Some, drop, eqb, false, length, take, true, ℕ, ◌∷◌, ◌*◌, ◌%◌, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌, inl, inr
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
+from Rattle.shared_motion.crate.needs use
+    jerk-jerk_at-returns-goal, jerk-turning-returns-then-not-at_most-goal, jerk-turning-loop-i-preserved-goal,
+    jerk-exact-returns-then-at_most-goal, jerk-exact-returns-goal
+from Rattle.shared_motion.crate.proofs.Jerk use driven-as, drives
+from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, sized-at, strip-next, which
+from Rattle.shared_motion.specs use Held, Phase, Sized, sign, strip, value
+from Rattle.shared_motion.specs.Jerk use Worded, driven, jolt, turn
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleLanguage.Target use address_space
+from native.Bool use eqb-eq-false_iff
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use cond
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- One phase of the walk: it holds the time, or the time is past it.
+holds : (ps : List Phase) (s len : ℚ) (code : ℕ) (rest : List Phase) → ps ≡ (len, code) ∷ rest → s ≺ len → turn ps s ≡ code
+holds ps s len code rest e h =
+    ap (λ l. turn l s) e ∙ ap (λ c. cond c (turn rest (s ⊟ len)) code) (leb_no len s h)
+
+passes : (ps : List Phase) (s len left : ℚ) (code : ℕ) (rest : List Phase) → ps ≡ (len, code) ∷ rest → len ≼ s → left ≡ s ⊟ len
+    → turn ps s ≡ turn rest left
+passes ps s len left code rest e h is =
+    ap (λ l. turn l s) e ∙ ap (λ c. cond c (turn rest (s ⊟ len)) code) (leb_yes len s h) ∙ ap (turn rest) (sym is)
+
+pub jerk-jerk_at-returns {𝓁} : jerk-jerk_at-returns-goal {𝓁}
+jerk-jerk_at-returns k =
+    let m = k.args.m.now in
+    let t = k.args.t.now.0 in
+    (subst (λ y. Worded y (jolt m t) k.cut.result) k.set_decode.ensures.value
+       (subst (λ q. Worded k.borrow-set_decode.new.0 q k.cut.result) k.exact.ensures.value k.cut.ensures.value),
+     drives m t k.requires.unnamed-1.0.8 k.requires.unnamed-1.1)
+
+pub jerk-turning-returns-then-not-at_most {𝓁} : jerk-turning-returns-then-not-at_most-goal {𝓁}
+jerk-turning-returns-then-not-at_most k =
+    let ps = take k.args.n k.args.ps.now in
+    let h = k.loop-i.invariant in
+    let p = k.element-ps.value in
+    let found : get_elem? ps k.loop-i.i ≡ Some p = at_take k.args.ps.now k.args.n k.loop-i.i k.loop-i-test.is ∙ k.element-ps.is in
+    sym (h.0 ∙ holds _ _ p.0.0 p.1 _ (strip-next ps k.loop-i.i found) (k.at_most.ensures.back k.if-not-at_most.is))
+
+pub jerk-turning-loop-i-preserved {𝓁} : jerk-turning-loop-i-preserved-goal {𝓁}
+jerk-turning-loop-i-preserved k =
+    let ps = take k.args.n k.args.ps.now in
+    let i = k.loop-i.i in
+    let h = k.loop-i.invariant in
+    let p = k.element-ps.value in
+    let found : get_elem? ps i ≡ Some p = at_take k.args.ps.now k.args.n i k.loop-i-test.is ∙ k.element-ps.is in
+    let held : Held p.0 = sized-at ps i k.requires.1 found in
+    let c = k.set_copy-2.ensures in
+    let d = k.set_sub.ensures in
+    let next : k.i.result ≡ i + 1 = grind_qf only (k.i.is) in
+    (h.0 ∙ passes _ _ p.0.0 _ p.1 _ (strip-next ps i found) (k.at_most.ensures.value k.if-not-at_most.is) (c.value ∙ d.value)
+       ∙ ap (λ z. turn (strip (drop z ps)) k.borrow-set_copy-2.new.0) (sym next),
+     omega only (k.loop-i-test.is, next),
+     omega only (c.size, d.size, held.0, h.2, next), omega only (c.low, d.low, held.1, h.3), omega only (c.high, d.high, held.2, h.4, next))
+
+other-kind : (m : sample-Shared) (s : ℚ) → 1 < m.kind → driven m s ≡ Q0
+other-kind m s h =
+    let a : eqb m.kind 0 ≡ false = (eqb-eq-false_iff m.kind 0).1 (λ e. omega (e, h)) in
+    let b : eqb m.kind 1 ≡ false = (eqb-eq-false_iff m.kind 1).1 (λ e. omega (e, h)) in
+    ap (λ c. driven-as c (eqb m.kind 1) m s) a ∙ ap (λ c. driven-as false c m s) b
+
+pub jerk-exact-returns-then-at_most {𝓁} : jerk-exact-returns-then-at_most-goal {𝓁}
+jerk-exact-returns-then-at_most k =
+    let m = k.args.m.now in
+    let t = k.args.t.now.0 in
+    let zeroed : k.args.out.new.0 ≡ Q0 = k.set_constant.ensures.value in
+    elim k.after-if-kind-gt1-2.branch [
+      | inl way ↦
+        zeroed
+        ∙ elim (which (leb (value m.t) t)) as (λ _. Q0 ≡ jolt m t) [
+            | inl yes' ↦ ap (λ c. cond c Q0 (value m.num ⊠ driven m (value m.j ⊠ t))) (sym yes')
+            | inr no' ↦
+              ring (reify atom) (unfold alike in tt) ∙ ap (λ x. value m.num ⊠ x) (sym (other-kind m (value m.j ⊠ t) way.if-kind-gt1.is))
+              ∙ ap (λ c. cond c Q0 (value m.num ⊠ driven m (value m.j ⊠ t))) (sym no')
+          ]
+      | inr way ↦
+        let past : value m.t ≼ t = subst (λ x. x ≼ t) k.set_decode.ensures.value (way.at_most.ensures.value way.if-at_most.is) in
+        zeroed ∙ ap (λ c. cond c Q0 (value m.num ⊠ driven m (value m.j ⊠ t))) (sym (leb_yes _ _ past))
+    ]
+
+pub jerk-exact-returns {𝓁} : jerk-exact-returns-goal {𝓁}
+jerk-exact-returns k =
+    let m = k.args.m.now in
+    let t = k.args.t.now.0 in
+    let early : t ≺ value m.t = subst (λ x. t ≺ x) k.set_decode.ensures.value (k.at_most.ensures.back k.if-at_most.is) in
+    let at-s : k.borrow-set_times.new.0 ≡ value m.j ⊠ t =
+        k.set_times.ensures.value ∙ ap (λ x. x ⊠ t) k.set_decode-2.ensures.value in
+    let own : k.if-kind-eq0.own.0 ≡ driven m (value m.j ⊠ t) =
+        elim k.if-kind-eq0.branch [
+          | inl way ↦ ap (λ (z : ℚ × ℕ × ℕ × ℕ). z.0) way.own-is ∙ way.blended.ensures.value ∙ ap (driven m) at-s
+          | inr way ↦ ap (λ (z : ℚ × ℕ × ℕ × ℕ). z.0) way.own-is ∙ way.levelled.ensures.value ∙ ap (driven m) at-s
+        ] in
+    k.set_times-2.ensures.value ∙ (λ n. k.set_decode-3.ensures.value n ⊠ own n)
+    ∙ ap (λ c. cond c Q0 (value m.num ⊠ driven m (value m.j ⊠ t))) (sym (leb_no _ _ early))

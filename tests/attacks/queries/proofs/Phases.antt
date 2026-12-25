@@ -1,0 +1,112 @@
+-- The contract of `phases` admits one list: which legs take time is decided, and a number is rounded toward zero to one word.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Err, List, None, Ok, Result, Some, [], ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≢◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.joint_modes.types use motion-Motion, Own, Shared
+from Rattle.motion.specs use Toward, infinity, mag, overflow
+from Rattle.motion.specs.Lemmas.Words use mono
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
+from Rattle.queries.specs use Cut, Leg, Listed, MotionPhased, Shows, legs, parts, tall, value
+from Rattle.queries.types use phases-Phase
+from native.Rat use mul-pos, total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- As in rattle/motion/proofs/Held.antt, which another crate cannot import.
+no-less : (m n : ℕ) (y q : ℚ) → Q0 ≺ y → n < infinity → value n ⊠ y ≼ mag q
+    → (m + 1 ≡ infinity) ⊎ (mag q ≺ value (m + 1) ⊠ y) → ¬ (m < n)
+no-less m n y q yp small fits (inl top) less = let none : ⊥ = omega in none
+no-less m n y q yp small fits (inr above) less =
+    let next : m + 1 ≤ n = omega in
+    let short : n < 2 ^ 63 = omega in
+    let gap : Q0 ≼ value n ⊟ value (m + 1) = lin (mono (m + 1) n next short) (reify atom) unfold follows in tt in
+    let y0 : Q0 ≼ y = total y Q0 yp in
+    above (lin (fits & gap ✕ y0) (reify atom) unfold follows in tt)
+
+-- A number is rounded to one word.
+pub one-word : (w v : ℕ) (y q : ℚ) → Q0 ≺ y → Toward w y q → Toward v y q → w ≡ v
+one-word w v y q yp a b =
+    let not-less = no-less a.0 b.0 y q yp b.1 b.2 a.3 in
+    let not-more = no-less b.0 a.0 y q yp a.1 a.2 b.3 in
+    let same : a.0 ≡ b.0 = omega in
+    elim a.5 [
+      | inl up ↦ elim b.5 [
+          | inl up' ↦ up.1 ∙ same ∙ sym up'.1
+          | inr down ↦ absurd (down.0 up.0)
+        ]
+      | inr down ↦ elim b.5 [
+          | inl up ↦ absurd (down.0 up.0)
+          | inr down' ↦ elim down.1 [
+              | inl x ↦ elim down'.1 [
+                  | inl y ↦ x.0 ∙ ap (λ n. n + 9223372036854775808) same ∙ sym y.0
+                  | inr y ↦ absurd (x.1 (same ∙ y.1))
+                ]
+              | inr x ↦ elim down'.1 [
+                  | inl y ↦ absurd (y.1 (sym same ∙ x.1))
+                  | inr y ↦ x.0 ∙ sym y.0
+                ]
+            ]
+        ]
+    ]
+
+-- One word for the number, or an infinity.
+pub one-cut : (y q : ℚ) (a b : Float) → Q0 ≺ y → Cut y q a → Cut y q b → a ≡ b
+one-cut y q a b yp (w, e, inl t) (v, f, inl u) = e ∙ ap from_bits (one-word w v y q yp t u) ∙ sym f
+one-cut y q a b yp (w, e, inl t) (v, f, inr (far, _)) = absurd (t.4 far)
+one-cut y q a b yp (w, e, inr (far, _)) (v, f, inl u) = absurd (u.4 far)
+one-cut y q a b yp (w, e, inr (_, inl (_, s))) (v, f, inr (_, inl (_, t))) = e ∙ ap from_bits (s ∙ sym t) ∙ sym f
+one-cut y q a b yp (w, e, inr (_, inl (up, _))) (v, f, inr (_, inr (down, _))) = absurd (down up)
+one-cut y q a b yp (w, e, inr (_, inr (down, _))) (v, f, inr (_, inl (up, _))) = absurd (down up)
+one-cut y q a b yp (w, e, inr (_, inr (_, s))) (v, f, inr (_, inr (_, t))) = e ∙ ap from_bits (s ∙ sym t) ∙ sym f
+
+six : Q0 ≺ 6 // (2 ^ 0)
+six back = lin back (reify atom) unfold follows in tt
+
+one-shown : (j d : ℚ) (g : Leg) (x y : phases-Phase) → Q0 ≺ j → Q0 ≺ d → Shows j d g x → Shows j d g y → x ≡ y
+one-shown j d g x y j0 d0 a b =
+    let s = one-cut _ _ _ _ j0 a.0 b.0 in
+    let l = one-cut _ _ _ _ j0 a.1 b.1 in
+    let k = one-cut _ _ _ _ d0 a.2 b.2 in
+    let p = one-cut _ _ _ _ (mul-pos _ _ d0 (mul-pos _ _ six (mul-pos _ _ j0 j0))) a.3 b.3 in
+    let v = one-cut _ _ _ _ (mul-pos _ _ d0 j0) a.4 b.4 in
+    let u = one-cut _ _ _ _ d0 a.5 b.5 in
+    λ i. record { start = s i; length = l i; jerk = k i; p = p i; v = v i; a = u i; }
+
+one-list : (j d : ℚ) (gs : List Leg) (a b : List phases-Phase) → Q0 ≺ j → Q0 ≺ d → Listed j d gs a → Listed j d gs b → a ≡ b
+one-list j d [] a b j0 d0 h k = h ∙ sym k
+one-list j d (g ∷ gs) a b j0 d0 (inl (_, h)) (inl (_, k)) = one-list j d gs a b j0 d0 h k
+one-list j d (g ∷ gs) a b j0 d0 (inl (still, _)) (inr (moves, _)) = absurd (moves still)
+one-list j d (g ∷ gs) a b j0 d0 (inr (moves, _)) (inl (still, _)) = absurd (moves still)
+one-list j d (g ∷ gs) a b j0 d0 (inr (_, (x, r, e, s, h))) (inr (_, (y, q, f, t, k))) =
+    e ∙ (λ i. one-shown j d g x y j0 d0 s t i ∷ one-list j d gs r q j0 d0 h k i) ∙ sym f
+
+pub one-phases : (m : motion-Motion) (a b : Result (List phases-Phase) input-Error) → MotionPhased m a → MotionPhased m b → a ≡ b
+one-phases (Own tr) (Ok a) (Ok b) h k =
+    ap Ok (one-list (value tr.j) (1 // (2 ^ 0)) (legs tr) a b h.0.1 (λ back. lin back (reify atom) unfold follows in tt) h.1 k.1)
+one-phases (Own tr) (Ok a) (Err InvalidInput) h k = absurd (k h.0)
+one-phases (Own tr) (Err InvalidInput) (Ok b) h k = absurd (h k.0)
+one-phases (Own tr) (Err InvalidInput) (Err InvalidInput) h k = refl
+one-phases (Own tr) (Err TrajectoryDuration) b h k = absurd h
+one-phases (Own tr) (Err NoMotion) b h k = absurd h
+one-phases (Own tr) (Err Unbounded) b h k = absurd h
+one-phases (Own tr) (Err LimitRange) b h k = absurd h
+one-phases (Own tr) a (Err TrajectoryDuration) h k = absurd k
+one-phases (Own tr) a (Err NoMotion) h k = absurd k
+one-phases (Own tr) a (Err Unbounded) h k = absurd k
+one-phases (Own tr) a (Err LimitRange) h k = absurd k
+one-phases (Shared m) (Ok a) (Ok b) h k =
+    ap Ok (one-list (value m.j) (value m.den) (parts m) a b h.0.0.8 h.0.0.9 h.1 k.1)
+one-phases (Shared m) (Ok a) (Err InvalidInput) h k = absurd (k h.0)
+one-phases (Shared m) (Err InvalidInput) (Ok b) h k = absurd (h k.0)
+one-phases (Shared m) (Err InvalidInput) (Err InvalidInput) h k = refl
+one-phases (Shared m) (Err TrajectoryDuration) b h k = absurd h
+one-phases (Shared m) (Err NoMotion) b h k = absurd h
+one-phases (Shared m) (Err Unbounded) b h k = absurd h
+one-phases (Shared m) (Err LimitRange) b h k = absurd h
+one-phases (Shared m) a (Err TrajectoryDuration) h k = absurd k
+one-phases (Shared m) a (Err NoMotion) h k = absurd k
+one-phases (Shared m) a (Err Unbounded) h k = absurd k
+one-phases (Shared m) a (Err LimitRange) h k = absurd k

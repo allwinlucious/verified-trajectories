@@ -51,18 +51,18 @@ before x y =
 
 -- ---- Legs: a phase with the state in which it starts.
 
--- The state (a, w, q) with the phase's own acceleration, the sign of its jerk as a code, and the σ at
--- which it starts and ends.
+-- The state (a, w, q) with the phase's own acceleration, its rate k, and the σ at which it starts and ends. The rate is
+-- the jerk over the jerk scale: 1, -1 or 0 for a motion of one joint, any rational number for a joint of a group.
 abbrev pub Leg : Type 0
-Leg = State3 × ℕ × ℚ × ℚ
+Leg = State3 × ℚ × ℚ × ℚ
 
 abbrev pub legs-from : List Phase → State3 → ℚ → List Leg
 legs-from [] s σ = []
-legs-from (p ∷ ps) s σ = (enter p s, p.3, σ, σ ⊞ p.0) ∷ legs-from ps (full p s) (σ ⊞ p.0)
+legs-from (p ∷ ps) s σ = (enter p s, sign p.3, σ, σ ⊞ p.0) ∷ legs-from ps (full p s) (σ ⊞ p.0)
 
 -- The position q = 6 j² p on the leg's cubic at σ.
 abbrev pub height : Leg → ℚ → ℚ
-height g σ = (advance (sign g.1) (σ ⊟ g.2) g.0).2
+height g σ = (advance g.1 (σ ⊟ g.2) g.0).2
 
 -- Every leg ends no earlier than it starts.
 abbrev pub forward : List Leg → Bool
@@ -70,11 +70,8 @@ forward [] = true
 forward (g ∷ gs) = leb g.2 g.3 && forward gs
 
 -- The motion upside down.
-abbrev pub swap : ℕ → ℕ
-swap jerk = cond (eqb jerk 1) 2 (cond (eqb jerk 2) 1 0)
-
 abbrev pub mirror : Leg → Leg
-mirror g = ((neg g.0.0, neg g.0.1, neg g.0.2), swap g.1, g.2, g.3)
+mirror g = ((neg g.0.0, neg g.0.1, neg g.0.2), neg g.1, g.2, g.3)
 
 abbrev pub mirrored : List Leg → List Leg
 mirrored [] = []
@@ -86,29 +83,34 @@ mirrored (g ∷ gs) = mirror g ∷ mirrored gs
 abbrev pub Spot : Type 0
 Spot = Root × Root
 
--- Under a jerk of ±1 with d = a² ∓ 2 w ≥ 0 the cubic has its one local minimum where the
--- acceleration is √d.
+-- Under the rate k ≠ 0 with d = a² - 2 k w ≥ 0 the cubic has its one local minimum where the acceleration a + k l is
+-- √d: at (k σ₀ - a + √d) / k, of the height (k² q + 3 d a - a³ - 2 √d³) / k². The denominators are positive.
 abbrev pub bend : Leg → Bool → ℚ → Option Spot
 bend g up d =
     let a = g.0.0 in
+    let k = g.1 in
+    let turned = k ⊠ g.2 ⊟ a in
     cond (leb 𝟘 d)
       (some
-        ((g.0.2 ⊞ (3 // (2 ^ 0)) ⊠ (d ⊠ a) ⊟ a ⊠ a ⊠ a, (4 // (2 ^ 0)) ⊠ (d ⊠ d ⊠ d), 1 // (2 ^ 0), false),
-         (cond up (g.2 ⊟ a) (g.2 ⊞ a), d, 1 // (2 ^ 0), up)))
+        ((k ⊠ k ⊠ g.0.2 ⊞ (3 // (2 ^ 0)) ⊠ (d ⊠ a) ⊟ a ⊠ a ⊠ a, (4 // (2 ^ 0)) ⊠ (d ⊠ d ⊠ d), k ⊠ k, false),
+         (cond up turned (neg turned), d, cond up k (neg k), up)))
       none
+
+-- The minimum of a leg without a jerk.
+abbrev pub flat : Leg → Option Spot
+flat g =
+    let a = g.0.0 in
+    let w = g.0.1 in
+    cond (leb a 𝟘) none
+      (some
+        ((g.0.2 ⊠ a ⊟ (3 // (2 ^ 0)) ⊠ (w ⊠ w), 𝟘, a, false),
+         (g.2 ⊠ a ⊟ w, 𝟘, a, false)))
 
 -- The local minimum of a leg's cubic, wherever on the time line it is.
 abbrev pub dip : Leg → Option Spot
 dip g =
-    let a = g.0.0 in
-    let w = g.0.1 in
-    let two = (2 // (2 ^ 0)) ⊠ w in
-    cond (eqb g.1 1) (bend g true (a ⊠ a ⊟ two))
-      (cond (eqb g.1 2) (bend g false (a ⊠ a ⊞ two))
-        (cond (leb a 𝟘) none
-          (some
-            ((g.0.2 ⊠ a ⊟ (3 // (2 ^ 0)) ⊠ (w ⊠ w), 𝟘, a, false),
-             (g.2 ⊠ a ⊟ w, 𝟘, a, false)))))
+    let d = g.0.0 ⊠ g.0.0 ⊟ (2 // (2 ^ 0)) ⊠ (g.1 ⊠ g.0.1) in
+    cond (leb g.1 𝟘) (cond (leb 𝟘 g.1) (flat g) (bend g false d)) (bend g true d)
 
 abbrev pub better : Spot → Spot → Spot
 better s t = cond (before s.0 t.0) s t
@@ -130,31 +132,29 @@ abbrev pub lowest : Spot → List Leg → Spot
 lowest s [] = s
 lowest s (g ∷ gs) = lowest (better s (lowest-on g)) gs
 
--- ---- The greatest speed, in the scale w = j v.
-
-abbrev pub larger : ℚ → ℚ → ℚ
-larger x y = cond (leb x y) y x
+-- ---- Whether a distance is small beside the greatest speed, in the scale w = j v.
 
 -- Whether the acceleration of a leg of the length l is zero somewhere on it, under a jerk.
 abbrev pub turns : Leg → ℚ → Bool
 turns g l =
     let a = g.0.0 in
-    cond (eqb g.1 1) (leb a 𝟘 && leb 𝟘 (a ⊞ l)) (cond (eqb g.1 2) (leb 𝟘 a && leb a l) false)
+    let b = a ⊞ g.1 ⊠ l in
+    cond (leb g.1 𝟘) (not (leb 𝟘 g.1) && (leb 𝟘 a && leb b 𝟘)) (leb a 𝟘 && leb 𝟘 b)
 
--- The speed there: w ∓ a² / 2.
-abbrev pub crest : Leg → ℚ
-crest g = g.0.1 ⊟ sign g.1 ⊠ ((1 // (2 ^ 1)) ⊠ (g.0.0 ⊠ g.0.0))
-
--- The greatest speed on a leg is that at its start, at its end, or where the acceleration is zero.
-abbrev pub swiftest : Leg → ℚ
-swiftest g =
+-- miss ≤ u c for the greatest speed u on the leg: that at its start, at its end, or where the acceleration is zero. There it
+-- is w - a² / (2 k), so both sides are times 2 |k|.
+abbrev pub covers : Leg → ℚ → ℚ → Bool
+covers g miss c =
     let l = g.3 ⊟ g.2 in
-    let ends = larger (mag g.0.1) (mag (advance (sign g.1) l g.0).1) in
-    cond (turns g l) (larger ends (mag (crest g))) ends
+    let k = (2 // (2 ^ 0)) ⊠ g.1 in
+    leb miss (mag g.0.1 ⊠ c)
+      || (leb miss (mag (advance g.1 l g.0).1 ⊠ c)
+        || (turns g l && leb (mag k ⊠ miss) (mag (k ⊠ g.0.1 ⊟ g.0.0 ⊠ g.0.0) ⊠ c)))
 
-abbrev pub peak : ℚ → List Leg → ℚ
-peak v [] = v
-peak v (g ∷ gs) = peak (larger v (swiftest g)) gs
+-- The same for the greatest speed on any leg. Without legs only the miss 0 is small.
+abbrev pub covered : List Leg → ℚ → ℚ → Bool
+covered [] miss c = leb miss 𝟘
+covered (g ∷ gs) miss c = covers g miss c || covered gs miss c
 
 -- ---- The first time at a position x, on one leg that is not below x at the σ lo.
 

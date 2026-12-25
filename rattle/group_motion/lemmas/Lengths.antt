@@ -1,0 +1,83 @@
+-- In every motion of a group no phase is negative, and the phases last as long as the motion, which is at most 7000 s.
+from RattleGenerated.Prelude use Bool, Lift, List, Ok, [], cond, false, true, inl, inr, ℕ, ⊤, ◌≡◌, ◌∷◌
+from Rattle.any_joints.types use Jerky, Level, Mix, Plain
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use Arranged as Direct, copied, head-or, JointV, MotionV, placed, tail, woven, Writes, Written, Wrote, Coasted, inert
+from Rattle.group_motion.specs.Raise use Arranged
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Member
+from Rattle.motion.types use input-Input
+from Rattle.shared_motion.specs use Ends, Formed, KeepsPositionJumps, KeepsPositionPlain, KeepsVelocityJerk, KeepsVelocityPlain, Levelled, ONE, Spanned
+from Rattle.shared_motion.types use sample-Shared
+from std.Path use subst, sym
+
+wrote-spanned : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Wrote i t q p m → Spanned m
+wrote-spanned i t (Jerky (d, u, b, w, f, v, a, j)) (Mix (c, part, low, high)) m g = g.3
+wrote-spanned i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) m g = absurd g
+wrote-spanned i t (Plain (true, p, q, u, w, l, r)) (Level x) m g = either (placed i) g
+  where
+    either : (b : Bool) → cond b
+          (Levelled 4 t ONE x m × Ends m p (to_bits i.current.v) 0 q (to_bits i.target.v) 0
+           × KeepsPositionJumps t (true, p, q, u, w, l, r) x m × Formed m × Spanned m)
+          (Levelled 3 t ONE x m × Ends m (to_bits i.current.p) p 0 0 q 0 × KeepsVelocityPlain t (true, p, q, u, w, l, r) x m × Formed m × Spanned m) → Spanned m
+    either true h = h.4
+    either false h = h.4
+wrote-spanned i t (Plain (false, p, q, u, w, l, r)) (Level x) m g = either (placed i) g
+  where
+    either : (b : Bool) → cond b
+          (Levelled 2 t r x m × Ends m p u 0 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x m × Formed m × Spanned m)
+          (Levelled 1 t r x m × Ends m (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x m × Formed m × Spanned m) → Spanned m
+    either true h = h.4
+    either false h = h.4
+wrote-spanned i t (Plain (true, p, q, u, w, l, r)) (Mix x) m g = absurd g
+wrote-spanned i t (Plain (false, p, q, u, w, l, r)) (Mix x) m g = absurd g
+
+-- A joint that goes on as it is has one phase or a few, and they last as long too.
+written-spanned : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Written i t q p m → Spanned m
+written-spanned i t q p m g = either (inert i) g
+  where
+    either : (b : Bool) → cond b (Coasted i t m) (Wrote i t q p m) → Spanned m
+    either true (_, _, _, _, _, _, _, spans) = spans
+    either false h = wrote-spanned i t q p m h
+
+abbrev pub All-spanned : List sample-Shared → Type 0
+All-spanned [] = ⊤
+All-spanned (m ∷ ms) = Spanned m × All-spanned ms
+
+writes-spanned : (t : ℕ) (is : List input-Input) (qs : List JointV) (ps : List MotionV) (ms : List sample-Shared) → Writes t is qs ps ms → All-spanned ms
+writes-spanned t [] [] [] [] h = tt
+writes-spanned t (i ∷ is) (q ∷ qs) (p ∷ ps) (m ∷ ms) h = (written-spanned i t q p m h.0, writes-spanned t is qs ps ms h.1)
+writes-spanned t [] [] [] (m ∷ ms) h = absurd h
+writes-spanned t [] [] (p ∷ ps) ms h = absurd h
+writes-spanned t [] (q ∷ qs) ps ms h = absurd h
+writes-spanned t (i ∷ is) [] ps ms h = absurd h
+writes-spanned t (i ∷ is) (q ∷ qs) [] ms h = absurd h
+writes-spanned t (i ∷ is) (q ∷ qs) (p ∷ ps) [] h = absurd h
+
+-- A joint on the line has the phases of the reference g.
+woven-spanned : (c : ℕ) (r : input-Input) (g : sample-Shared) (ms : List line-Member) (gs : List sample-Shared) → Spanned g → All-spanned gs
+    → All-spanned (woven c r g ms gs)
+woven-spanned c r g [] gs lead h = tt
+woven-spanned c r g (m ∷ ms) gs lead h = go (woven-spanned c r g ms gs lead h) (woven-spanned c r g ms (tail gs) lead (rest gs h)) m.line
+  where
+    first : (gs : List sample-Shared) → All-spanned gs → Spanned (head-or g gs)
+    first [] h = lead
+    first (x ∷ gs) h = h.0
+
+    rest : (gs : List sample-Shared) → All-spanned gs → All-spanned (tail gs)
+    rest [] h = tt
+    rest (x ∷ gs) h = h.1
+
+    go : All-spanned (woven c r g ms gs) → All-spanned (woven c r g ms (tail gs)) → (b : Bool) → All-spanned (cond b (copied c r m.input g ∷ woven c r g ms gs) (head-or g gs ∷ woven c r g ms (tail gs)))
+    go x y true = (lead, x)
+    go x y false = (first gs h, y)
+
+direct-spanned : (ms : List line-Member) (pace : group-Pace) (plan : group-Plan) → Direct ms pace (Ok plan) → All-spanned plan.motions
+direct-spanned ms pace plan (inl (few, (qs, ps, k, n, asks, _, _, writes, _, _))) = writes-spanned plan.duration _ qs ps plan.motions writes
+direct-spanned ms pace plan (inr (c, n, r, is, p, (g, gs, (qs, ps, k, n', asks, _, _, writes, _, _), same))) =
+    let all = writes-spanned plan.duration is qs ps (g ∷ gs) writes in
+    subst All-spanned (sym same) (woven-spanned c r.input g ms gs all.0 all.1)
+
+-- Under raised limits the motions are those of another group, and it answers for them all the same.
+pub arranged-spanned : (ms : List line-Member) (pace : group-Pace) (plan : group-Plan) → Arranged ms pace (Ok plan) → All-spanned plan.motions
+arranged-spanned ms pace plan (inl kept) = direct-spanned ms pace plan kept.0
+arranged-spanned ms pace plan (inr (_, (_, _, (_, _, _, (ls, _, direct), _, _)))) = direct-spanned ls pace plan direct

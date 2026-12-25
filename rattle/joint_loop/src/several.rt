@@ -5,6 +5,7 @@
 
 use controller::control::{self, Mode, seconds};
 use joint_modes::joints::{Error, Fault, Joint, Mode as Kind, drifts, grouped, outruns, plan_joints};
+use joint_modes::jerk::jerk_cycle;
 use joint_modes::motion::{Motion, ended, rate, sample_cycle, span};
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
 use motion::sample::Trajectory;
@@ -293,7 +294,9 @@ fn advance(h: &Held, cycle: f64, fresh: bool) -> Option<(control::Output, Held)>
         Err(_) => return None,
     };
     let finished = ended(&h.motion, count, cycle);
-    let answer = control::Output { state, finished, new_calculation: fresh && h.count == 0, time: seconds(count, cycle) };
+    let answer = control::Output {
+        state, finished, new_calculation: fresh && h.count == 0, time: seconds(count, cycle), jerk: jerk_cycle(&h.motion, count, cycle),
+    };
     let i = h.joint.input;
     let input = Input { control: i.control, current: state, target: i.target, limits: i.limits };
     Some((answer, Held { joint: Joint { mode: h.joint.mode, input }, motion: h.motion, count }))
@@ -317,7 +320,7 @@ fn follow<level l>(c: &Controller, fresh: bool) -> Result<(Output, Controller), 
         return Err(UNNAMED);
     }
     let still = State { p: 0.0, v: 0.0, a: 0.0 };
-    let mut joints = [control::Output { state: still, finished: false, new_calculation: false, time: 0.0 }; 32];
+    let mut joints = [control::Output { state: still, finished: false, new_calculation: false, time: 0.0, jerk: 0.0 }; 32];
     let mut held = c.held;
     let mut finished = true;
     let mut i = 0;

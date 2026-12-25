@@ -1,0 +1,92 @@
+-- The questions about a motion, whichever it is. A motion is what it takes: `Takes t p` says that at the real time t, in
+-- seconds, the position is the real number p. For the questions about the speed p is the speed.
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, false, true, ℕ, ◌≡◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration
+from Rattle.queries.specs.Model use Leg
+from Rattle.queries.specs.Points use Somewhere
+from Rattle.queries.specs.Rounding use Down, Floor, TooLarge, Up
+from Rattle.queries.types use extrema-Extrema
+from Rattle.ramps.specs use value
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌*◌ as ◌⊛◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ
+from std.Option use none, some
+
+abbrev pub number : Float → ℝ
+number x = rat (value (to_bits x))
+
+-- ---- Rounding: see Rounding.antt.
+
+-- x is the time t rounded down. So the motion may not be there yet at x.
+abbrev pub Rounds : Float → ℝ → Type 0
+Rounds x t = (w : ℕ) × (x ≡ from_bits w) × Floor w t
+
+-- x is the position p rounded down, or up.
+abbrev pub Lowers : Float → ℝ → Type 0
+Lowers x p = (w : ℕ) × (x ≡ from_bits w) × Down w p
+
+abbrev pub Raises : Float → ℝ → Type 0
+Raises x p = (w : ℕ) × (x ≡ from_bits w) × Up w p
+
+-- ---- The least and the greatest position.
+
+-- m is the least position of the motion, and s the first time at which it is there.
+abbrev pub LeastOf : (ℝ → ℝ → Type 1) → ℝ → ℝ → Type 1
+LeastOf Takes m s = Takes s m × ((t p : ℝ) → Takes t p → m ≤ℝ p) × ((t : ℝ) → Takes t m → s ≤ℝ t)
+
+abbrev pub GreatestOf : (ℝ → ℝ → Type 1) → ℝ → ℝ → Type 1
+GreatestOf Takes m s = Takes s m × ((t p : ℝ) → Takes t p → p ≤ℝ m) × ((t : ℝ) → Takes t m → s ≤ℝ t)
+
+-- `least` is rounded down and `greatest` up, so the motion lies between them at every time. `Good` says that the words are a
+-- motion. An error for words that are one says that the first time of an extremum is too large, and so are all its times.
+abbrev pub RangeOf : Type 0 → (ℝ → ℝ → Type 1) → Result extrema-Extrema input-Error → Type 1
+RangeOf Good Takes (Ok out) =
+    Lift {0, 1} Good
+    × ((m : ℝ) × (s : ℝ) × LeastOf Takes m s × Lift {0, 1} (Lowers out.least m) × Lift {0, 1} (Rounds out.least_at s))
+    × ((m : ℝ) × (s : ℝ) × GreatestOf Takes m s × Lift {0, 1} (Raises out.greatest m)
+       × Lift {0, 1} (Rounds out.greatest_at s))
+RangeOf Good Takes (Err InvalidInput) =
+    ◌⊎◌ {1, 1} (Lift {0, 1} (¬ Good))
+        (Lift {0, 1} Good
+         × ((t : ℝ) × (p : ℝ) × ◌⊎◌ {1, 1} (LeastOf Takes p t) (GreatestOf Takes p t) × Lift {0, 1} (TooLarge t)))
+RangeOf Good Takes (Err _) = Lift {0, 1} ⊥
+
+-- ---- The first time at a place.
+
+-- s is the first time from f on at which the motion is at x.
+abbrev pub FirstOf : (ℝ → ℝ → Type 1) → (x f s : ℝ) → Type 1
+FirstOf Takes x f s = Takes s x × Lift {0, 1} (f ≤ℝ s) × ((t : ℝ) → Takes t x → f ≤ℝ t → s ≤ℝ t)
+
+abbrev pub NowhereOf : (ℝ → ℝ → Type 1) → (x f : ℝ) → Type 1
+NowhereOf Takes x f = (t : ℝ) → Takes t x → f ≤ℝ t → ⊥
+
+-- s is the time to give: the first one, or if there is none and the end counts as being there, the end.
+abbrev pub GivenOf : (ℝ → ℝ → Type 1) → (x f : ℝ) → Type 0 → (ℝ → Type 1) → ℝ → Type 1
+GivenOf Takes x f There End s =
+    ◌⊎◌ {1, 1} (FirstOf Takes x f s) (NowhereOf Takes x f × Lift {0, 1} There × End s)
+
+-- `Good` says that the words are a motion, and x and f numbers to ask about.
+abbrev pub TimeOf : Type 0 → (ℝ → ℝ → Type 1) → (x f : ℝ) → Type 0 → (ℝ → Type 1)
+    → Result (Option Float) input-Error → Type 1
+TimeOf Good Takes x f There End (Ok (some t)) =
+    Lift {0, 1} Good × ((s : ℝ) × Lift {0, 1} (Rounds t s) × GivenOf Takes x f There End s)
+TimeOf Good Takes x f There End (Ok none) = Lift {0, 1} Good × NowhereOf Takes x f × Lift {0, 1} (¬ There)
+TimeOf Good Takes x f There End (Err InvalidInput) =
+    ◌⊎◌ {1, 1} (Lift {0, 1} (¬ Good))
+        (Lift {0, 1} Good × ((s : ℝ) × Lift {0, 1} (TooLarge s) × GivenOf Takes x f There End s))
+TimeOf Good Takes x f There End (Err _) = Lift {0, 1} ⊥
+
+-- The same of the legs in their own scale, as the code finds it: σ is the time times j. `there` says whether the end counts
+-- as being at x.
+abbrev pub Sighted : List Leg → (x f j : ℚ) → (there : Bool) → (end : ℚ) → Result (Option Float) input-Error → Type 1
+Sighted gs x f j there end (Ok (some t)) =
+    (σ : ℝ) × ((s : ℝ) → rat j ⊛ s ≡ σ → Rounds t s)
+    × GivenOf (Somewhere gs) (rat x) (rat f) (there ≡ true) (λ s. s ≡ rat end) σ
+Sighted gs x f j there end (Ok none) = NowhereOf (Somewhere gs) (rat x) (rat f) × Lift {0, 1} (there ≡ false)
+Sighted gs x f j there end (Err InvalidInput) =
+    (σ : ℝ) × ((s : ℝ) → rat j ⊛ s ≡ σ → TooLarge s)
+    × GivenOf (Somewhere gs) (rat x) (rat f) (there ≡ true) (λ s. s ≡ rat end) σ
+Sighted gs x f j there end (Err _) = Lift {0, 1} ⊥

@@ -1,0 +1,82 @@
+#![dialect(Rust)]
+
+//! The phases of a planned motion: see include/motion_queries.h.
+
+use std::mem::MaybeUninit;
+
+use motion::sample::Trajectory;
+use queries::phases::{Phase, motion_phases as phases_of, phases};
+
+use crate::joints::{Move, unpacked};
+use crate::{INVALID_INPUT, OK, code};
+
+ghost { from Rattle.motion_ffi.specs.Phases use MovePhasesCall, PhasesCall, blanks as none_after };
+
+/// `motion_phases_list`: the phases are the first `count` ones, and zeros follow.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct List {
+    pub count: u64,
+    pub phases: [Phase; 18],
+}
+
+const NO_PHASE: Phase = Phase { start: 0.0, length: 0.0, jerk: 0.0, p: 0.0, v: 0.0, a: 0.0 };
+
+#[total]
+fn listed(all: &[Phase]) -> List
+    requires { length all.now ≤ 18 }
+    ensures { (result.count ≡ length all.now) × (result.phases ≡ all.now ++ none_after (18 - length all.now)) }
+{
+    let mut phases = [NO_PHASE; 18];
+    let mut i = 0;
+    while i < all.len() {
+        phases[i] = all[i];
+        i += 1;
+    }
+    List { count: all.len() as u64, phases }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_phases<level l>(trajectory: Option<&Trajectory>, out: Option<&mut MaybeUninit<List>>) -> u32
+    where l >= 1, logic l
+    ensures {
+        PhasesCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim trajectory [ Some x ↦ Some x.now | None ↦ None ]) result
+    }
+{
+    let (Some(trajectory), Some(out)) = (trajectory, out) else {
+        return INVALID_INPUT;
+    };
+    match phases(trajectory) {
+        Ok(all) => {
+            *out = MaybeUninit::new(listed(&all));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_move_phases<level l>(one: Option<&Move>, out: Option<&mut MaybeUninit<List>>) -> u32
+    where l >= 1, logic l
+    ensures {
+        MovePhasesCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim one [ Some x ↦ Some x.now | None ↦ None ]) result
+    }
+{
+    let (Some(one), Some(out)) = (one, out) else {
+        return INVALID_INPUT;
+    };
+    let Some(motion) = unpacked(one) else {
+        return INVALID_INPUT;
+    };
+    match phases_of(&motion) {
+        Ok(all) => {
+            *out = MaybeUninit::new(listed(&all));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
