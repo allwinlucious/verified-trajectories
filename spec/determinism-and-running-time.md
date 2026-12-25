@@ -133,7 +133,8 @@ contracts as merged on 2026-12-24, not checked by machine:
 | `sample`, `duration`, `sample_cycle` | `Sampled`, `Lasts`, `SampledCycle`: words of the exact state rounded toward zero | believed yes; needs the lemma that `Toward w y q` fits one `w` (the value of a word grows with the word) |
 | `controller::controller` | `Built`: the cycle time, the count 0 and the mode `Idle` are given; the stored state and trajectory of the new controller are not | no: it needs a clause for the other two fields |
 | `ended`, `paced` | true exactly when a statement of the spec holds | yes once both directions are joined: one short lemma each |
-| `scurve`, `position`, `position_jerk`, `brake`, `multi_axis`; `velocity::motion::with_duration` outside the limits | allowances of the motion itself | no |
+| `position::motion`: `fits`, `fastest`, `with_duration`, `run_case` | `exact`: the result as a function of the inputs (since 2026-12-25) | yes, already a theorem |
+| `scurve`, `position_jerk`, `brake`, `multi_axis`; `velocity::motion::with_duration` outside the limits | allowances of the motion itself | no |
 | `plan`, `stop`, `plan_axes`, `update`, `protective_stop` | built from the rows above | no better than their rows: not read row by row. `plan` keeps an end allowance from rest to rest (`RestKeeps`) |
 | the search of `ramps` (`Bracket`) | the word returned separates "holds" from "does not hold" next to it | yes where `0 < y`, which holds at every call in `solve` (`y` is `j` or `j a`): the value at a word grows with the word, and both tests, with and without `root`, hold up to one word and fail after it. The contract of `search` does not require `0 < y`, so today it is not stated |
 | the searches of `fixed_duration` | | not stated to be monotonic |

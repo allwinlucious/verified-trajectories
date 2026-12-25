@@ -1,8 +1,9 @@
 # Attacks on the published contracts
 
 A proof only shows that a program meets its contract. It says nothing if the contract also admits a wrong program. So each
-folder here holds deliberately wrong programs, and Rattle accepts them: they are proved to meet the clauses that a crate
-published before. Beside them are proofs that the clauses added since refuse their answers.
+folder here but two holds deliberately wrong programs, and Rattle accepts them: they are proved to meet the clauses that a crate
+published before. Beside them are proofs that the clauses added since refuse their answers. For `controller` and `joint_modes` no
+wrong program was found, so their folders have only proofs of what the contract refuses.
 
 If a contract changes, these packages show whether it still refuses the wrong programs. Nothing here is shipped: the
 packages are linked into `rattle/` only while they build.
@@ -35,6 +36,7 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve)
 | [motion](motion/src/wrong.rt) | the library's `plan` answers "do not move, for 0 s" to moves of at most 2⁻²⁷ from rest to rest | `RestKeeps`, `Arrives` in `RestSolved` |
 | [unlimited](unlimited/src/lib.rt) | with infinite or zero limits: refuses everything for its range, calls every move impossible or every input invalid, says that every joint is there already, plans with a limit of 1 where there is none, or takes a limit that is not a number for a missing one. For many inputs the first contract allowed these answers, except the limit of 1 | the kind of the input in every clause; the named check of `LimitRange`; `stand` and `Quickest` for the limit of 1 |
 | [position](position/src/lib.rt) | stands still for the least time for a move of 2⁻⁶⁵ | the distance error in `checked`, now a share of the move from 2⁻⁷⁴ on |
+| [position](position/src/wrong.rt), for a requested duration | starts at the full acceleration where 2/3 of it does; does not move for a distance of 2⁻⁸⁰ | `exact`, which names one result per input |
 | [routes](routes/src/lib.rt) | the library's `plan` does not begin a small move, on each of the routes velocity_state, position_state, position_jerk_general, position_jerk_state, scurve and position | the solvers' newer clauses in `planned`; the motion's own size in `safe` |
 | [fixed_duration](fixed_duration/src/lib.rt) | `fixed` and `moving` of moving_axes let a joint stand still for a move of 0.05 in 7000 s, with a speed limit of 9e8 that it cannot reach; `moving` answers 0.0704 s for a move of 1e-6 that takes 3.17 s | `Measured` |
 | [velocity_state](velocity_state/src/elsewhere.rt), [position_state](position_state/src/elsewhere.rt), [position_jerk_state](position_jerk_state/src/elsewhere.rt), [position_jerk_general](position_jerk_general/src/elsewhere.rt) | the first [tolerance at a jump of `T*`](../../spec/position-state-1dof.md#near-a-jump-of-t), between ends at rest: the wrong way, half-way, or not at all | `Jump` in `Aside` |
@@ -68,6 +70,8 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | motion's `check`, `check_axes`, `jerk` | one answer per input is admitted, and no other |
 | motion's `shortest_times` | two admitted times differ by at most a relative 17·2⁻⁵² and 2⁻¹⁰⁷² s, before the rounding |
 | fixed_duration, moving_axes | no refusal of a duration that can be met, no answer to invalid input, no duration later than one that all joints can make, no row too few or too many |
+| position | any result but one per input, for the fastest motion and for a requested duration: its clause `exact` names it |
+| controller | an error that changes the controller; a new plan, or a lost cycle, while the input is the expected one; an answer from the old motion after the input changed; `finished` too early; a stop that reads its input; from a state within the limits, a stop refused though it takes at most 7000 s, or an accepted stop that leaves the limits or does not end at rest up to the stated error ([`Refused.antt`](controller/proofs/Refused.antt)). No wrong program was found. What a new controller holds is open, and no answer or error depends on it (`idle-forgets`, `idle-refuses`) |
 
 ## What is still open
 
@@ -79,8 +83,11 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - position_jerk_state refuses some valid moves within about 1e-12 s below 7000 s, as its spec says.
 - fixed_duration and moving_axes: a joint that starts or ends at a speed may miss by `2⁻⁴⁴` of that speed times `T`, also when its
   distance is much smaller. With every joint within its tolerance, a common duration may be earlier than an exact one.
-- position answers moves below 2⁻⁷⁴ with a profile that does not move, and its contract says so. The library asks position_state
-  for them. Apart from standing still, position was not attacked.
+- position answers a fastest move below 2⁻⁷⁴ with a profile that does not move, and its contract says so. The library asks
+  position_state for them.
+- The library's `plan` promises of position's answers only `Checked` and `Least`, not `exact`. For a fastest move that never cruises these
+  leave the ramp open by a little, because the distance hardly changes with the ramp there: for `d = 1`, `v = 10`, `a = 1` the profile
+  `t = 2`, `r = 1 − 3·10⁻⁸`, `k = 1` misses by `9·10⁻¹⁶`, which is allowed. position's own `exact` refuses it.
 - What the `main.rt` programs parse and print is outside the proofs.
 
 ## How the folders are built

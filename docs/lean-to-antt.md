@@ -121,7 +121,7 @@ Feasible d v a best t c = IsLeast d v a best
     × (best ≤ t → d ≤ c) × (d ≤ c → best ≤ t)
 ```
 
-[rattle/position/specs/Lib.antt:160-172](../rattle/position/specs/Lib.antt#L160-L172)
+[rattle/position/specs/Lib.antt:162-174](../rattle/position/specs/Lib.antt#L162-L174)
 
 ```antt
 abbrev pub tolerance : ℚ
@@ -139,13 +139,13 @@ RealFeasibility t d v a = (best : ℝ) × Motion.Exact (real d) (real v) (real a
     × Motion.Feasible (real d) (real v) (real a) best (real t) (rat (Capacity t v a))
 ```
 
-[rattle/position/src/motion.rt:92-92](../rattle/position/src/motion.rt#L92-L92)
+[rattle/position/src/motion.rt:94-94](../rattle/position/src/motion.rt#L94-L94)
 
 ```rt
     ensures optimal { specs.OnOk1 (λ p. specs.Optimal d v a p.0) result }
 ```
 
-[rattle/position/src/motion.rt:133-133](../rattle/position/src/motion.rt#L133-L133)
+[rattle/position/src/motion.rt:136-136](../rattle/position/src/motion.rt#L136-L136)
 
 ```rt
     ensures real_feasibility { specs.RealFeasibility t d v a }

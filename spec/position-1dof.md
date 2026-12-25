@@ -93,11 +93,17 @@ duration is within `7e3 s`, but for which no profile of exactly that duration ex
 accepted range, both errors, and guarantees 1 to 7 with the bounds above. It decides `D ≤ C` exactly, so
 `with_duration` returns `Some` exactly when `D ≤ C`.
 
+**One answer.** Items 1 to 7 do not say which ramp a motion of a requested duration has. So a version that starts at the full
+acceleration for half of the ramp met all of them (`D = v_max = a_max = 1`, `t_f = 2.5`: `r = 0.5`, `k = 1` instead of `r = 1`, `k = 2/3`),
+and so did one that does not move for a `D` below `2⁻⁷⁴`, where the program does
+([the wrong programs](../tests/attacks/position/src/lib.rt)). Since 2026-12-25 a clause `exact` on `fits`, `fastest`, `with_duration` and
+`run_case` gives the result as a function of the inputs, word for word: item 8. No program changed.
+
 **What the entry point states.** A caller of `run_case` (the binary, and the [`motion`](../rattle/motion/) library)
-sees only `run_case`'s own contract, so all of the guarantees are stated there, in two clauses. `Checked` gives the
+sees only `run_case`'s own contract, so all of the guarantees are stated there, in three clauses. `Checked` gives the
 ranges, both errors and items 1 to 4. `Least` gives the rest: for the fastest motion (`t_f = 0`), item 7 with item 6's
 least time and `t = 0` when `D = 0`; for a requested duration, item 5's margin and item 6's capacity rule; and for a
-refusal of the fastest motion for its duration, that the least time over the reals is above `7e3 s`. Until 2026-12-24
+refusal of the fastest motion for its duration, that the least time over the reals is above `7e3 s`. `exact` gives item 8. Until 2026-12-24
 `run_case` stated `Checked` alone, which any profile of the right shape satisfied, however slow: for `D = 1`,
 `v_max = a_max = 1` the profile `t = 7000, r = 1, k = 1/6999` passed. `fastest` proved the least time all along; its
 caller did not repeat it.
@@ -139,6 +145,11 @@ The optimality proof is in AnTT in [the position crate](../rattle/position/NOTES
    `η = 2⁻¹⁰⁷⁴` accounts for absolute error under underflow. `with_duration` uses the
    exact requested time and the feasibility rule above. The `optimal` clause of
    `fastest` pairs `Motion.IsLeast` and `Accurate` for one and the same real time.
+
+8. **The gentlest of its kind, and one answer:** for a requested duration and `D > 0`, `r` is the longest ramp,
+   `min(t_f/2, v_max/a_max)`, and `k = min(D / (r (t_f - r)), a_max)`, each operation rounded to nearest in binary64. A longer ramp needs a
+   smaller acceleration for the same distance, so this is the least one up to rounding. All other results are fixed in the same way
+   (`answered` in [`specs/Lib.antt`](../rattle/position/specs/Lib.antt)).
 
 ### Real motions in AnTT
 
