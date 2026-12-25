@@ -57,13 +57,18 @@ an accepted input), the joint, the value and a text. The rules and their order a
 [spec](../spec/library-and-online-loop.md#reasons-jerk-and-own-times). An error for an argument of the wrong shape or type
 comes from the Python layer itself, and has no `reason`.
 
+In `plan_joints` an `InvalidInput` has the reason of the joint that it names, if `plan` refuses that joint. It has none if the
+joint is off, or if no single joint is named. There is no `check` for the whole list: ask `check` about one joint. In C, fill a
+`motion_input` with the joint's control, states and limits.
+
 It is proved that the rule is broken, that every rule before it holds, and that **there is a reason exactly when `plan`
 (`plan_axes`) refuses the input as invalid**. A motion longer than 7000 s is not invalid, so it has none. The texts
 are not covered by a proof, only that they end within their 96 bytes.
 
 ## The jerk at a time
 
-`trajectory.jerk(t)` (in C, `motion_jerk`) is the jerk from the time `t` on, for one joint or any joint of `plan_axes`:
+`trajectory.jerk(t)` (in C, `motion_jerk`) is the jerk from the time `t` on, for one joint or any joint of
+`plan_axes` or `plan_joints`:
 
 - At a switch it is the jerk of the phase that begins there. From the end of the motion on it is 0.
 - Without a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time.
@@ -125,6 +130,31 @@ largest is the common duration is only tested, to a relative `10⁻¹²`. On a l
 
 [`reasons.py`](../examples/library/reasons.py) shows the reasons, the jerk and these times in one short script.
 
+`motion.plan_joints` takes joints that each have a state, a target, limits, a control and a mode of their own:
+
+```python
+arm = motion.plan_joints([
+    motion.Joint((0, 0, 0), (1, 0, 0), v_max=2, a_max=5, j_max=50),                         # arrives with the next one
+    motion.Joint((0.5, 0, 0), (-0.2, 0, 0), v_max=2, a_max=5, j_max=50),
+    motion.Joint((0, 0.3, 0), (0, 1, 0), 2, 5, 50, control="velocity", mode="independent"),
+    motion.Joint((0.1, 0, 0), mode="off"),                                                  # only its state counts
+])
+```
+
+| Mode | The joint |
+|---|---|
+| `"time"` | arrives together with the other joints of the group |
+| `"time_if_necessary"` | takes its own fastest motion and waits, if it ends at rest; otherwise as `"time"` |
+| `"line"` | stays with the group on the straight line from start to target |
+| `"independent"` | takes its own fastest motion |
+| `"off"` | is not planned, and goes on at its acceleration |
+
+A group of two or more joints is planned only from rest to rest, by position and with jerk limits, all on the line or none.
+Otherwise the error is `motion.CommonDuration`. No joint is ever sent off a line that was asked for. If a joint ends with an
+acceleration and would pass its speed limit before the last joint ends, the error is `motion.SpeedLimit`. An error's `joint` is the place of a joint that
+caused it, from 0 on, or `None` if only the group as a whole did. The
+[spec](../spec/many-axes-modes.md#the-first-version) has the exact rules.
+
 ## What is proved
 
 For every motion that `plan` returns (the `safe` contract of
@@ -165,9 +195,31 @@ of [`multi_axis`](../rattle/multi_axis/NOTES.md#what-is-proved), with its proof 
 contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints,
 and zeros after them.
 
+For joints with modes, [`specs.Planned`](../rattle/joint_modes/specs/Lib.antt) says that each has the motion that `plan` or
+`plan_axes` promises, or goes on as it is if it is off, and when each error is given. `specs.Bounded` says that every joint
+controlled by position keeps its speed limit, with `2·10⁻¹²` of relative room, until the last one ends
+([notes](../rattle/joint_modes/NOTES.md)).
+
+## What is missing
+
+- **No position limits, collision checks or waypoints.** With several joints, nothing but `line=True` says where they go on
+  the way.
+- **Joints that arrive together start and end at rest.** Any other such group is `CommonDuration`. The [control loop](#once-per-control-cycle) and its protective stop are for one
+  joint, and nothing is proved about the step from one motion to the next when the input changes.
+- **A state past a limit is refused**, apart from the relative `10⁻¹²` above. The solver for the way back,
+  [`recovery`](../rattle/recovery/NOTES.md), is proved and not in the library yet.
+- **The limits are the same in both directions.** The mathematics for limits per direction is proved in Lean
+  ([spec](../spec/limits-and-durations.md)).
+- **Some states and targets close to the speed limit are refused** although a motion exists
+  ([which ones](install.md#inputs-and-results)). Velocity control has no speed limit.
+- **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](verified-code.md#how-close-to-the-target)
+  follows the size of the motion. It can exceed a very small distance if the joint is moving at the start or the end.
+- **No running time is proved.** On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
+  and `sample` 0.5 to 0.9 µs ([measurements](benchmark.md#the-librarys-sample-before-and-after)).
+
 ## What no proof covers
 
-Using the library adds things that you have to trust on top of the [proofs](../README.md#what-you-have-to-trust):
+Using the library adds things that you have to trust on top of the [proofs](trust.md):
 
 - the step that makes `libmotion.so` (`rattle_join`): it compiles the proved crates again, as one and optimized, and the
   compiler says of that machine code that no theorem covers it. The proofs are about the source and its contracts

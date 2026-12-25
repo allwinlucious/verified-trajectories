@@ -44,16 +44,14 @@ def tool_paths(demo: Demo, data, timeline, times):
     return out
 
 
-def snapshot(demo: Demo, data, renderer, trails, camera: dict | None = None):
-    """The posed robot, seen by the demo's camera (or `camera`), with lines through `trails`: (points, colour, opacity,
-    radius)."""
+def snapshot(demo: Demo, data, renderer, trails):
+    """The posed robot, seen by the demo's camera, with lines through `trails`: (points, colour, opacity, radius)."""
     mujoco.mj_comPos(demo.model, data)
     mujoco.mj_camlight(demo.model, data)
     view = mujoco.MjvCamera()
-    wanted = camera or demo.camera
-    view.lookat[:] = wanted["lookat"]
+    view.lookat[:] = demo.camera["lookat"]
     for name in ("distance", "azimuth", "elevation"):
-        setattr(view, name, wanted[name])
+        setattr(view, name, demo.camera[name])
     options = mujoco.MjvOption()
     options.geomgroup[3:] = 0            # collision shapes of the downloaded models
     renderer.update_scene(data, view, options)

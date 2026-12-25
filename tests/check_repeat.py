@@ -3,7 +3,7 @@
     docker compose run --rm rattle python3 tests/check_repeat.py
 
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Each job is one sequence of C calls from
-fixed inputs: a plan with its duration and samples, a plan of several joints, a stop, a run of the controller
+fixed inputs: a plan with its duration and samples, plans of several joints, a stop, a run of the controller
 with a change of target and a protective stop, and calls with arbitrary bit patterns. Among the plans are small
 moves under limits near 1e9 and changes down to 5e-324. A job returns every byte
 that the library wrote, and every result code. The jobs run once on one thread, and then on several threads at
@@ -17,6 +17,7 @@ This is the test of spec/determinism-and-running-time.md, "What is only tested".
 machine in one floating-point environment; it says nothing about another of any of those.
 """
 import ctypes
+import itertools
 import math
 import random
 import struct
@@ -27,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_library  # noqa: E402  (it adds python/ to the path)
+import check_joint_modes  # noqa: E402
 import motion  # noqa: E402
 from motion import controller as online  # noqa: E402
 
@@ -96,6 +98,19 @@ def axes_job(library, m, line):
         reason, times = room(motion._Reason), room(motion._Times)
         record.call(library.motion_check_axes(ctypes.byref(axes), ctypes.byref(reason)), reason)
         record.call(library.motion_shortest_times(ctypes.byref(axes), ctypes.byref(times)), times)
+        return record.done()
+    return run
+
+
+def joints_job(library, joints):
+    """motion_plan_joints for the joints of check_joint_modes, with the place that an error names."""
+    def run():
+        record = Record()
+        request = motion._Joints(len(joints))
+        for i, joint in enumerate(joints):
+            request.joints[i] = motion._joint(i, joint)
+        raw, place = room(motion._Trajectories), room(ctypes.c_uint32)
+        record.call(library.motion_plan_joints(ctypes.byref(request), ctypes.byref(raw), ctypes.byref(place)), raw, place)
         return record.done()
     return run
 
@@ -200,6 +215,8 @@ def jobs(library):
                  j_max=[check_library.between(rng, 1, 500) for _ in range(count)])
         for line in (0, 1):
             out.append((f"axes {i} line {line}", axes_job(library, m, line)))
+    for i, joints in enumerate(itertools.chain(check_joint_modes.FIXED, check_joint_modes.calls(rng, 60))):
+        out.append((f"joints {i}", joints_job(library, joints)))
     for i in range(40):
         out.append((f"words {i}", words_job(library, [rng.getrandbits(64) for _ in range(25)])))
     return out
@@ -291,10 +308,10 @@ def answered(first):
 def one_sided(counts):
     """A kind of job in which no job had every call succeed, or none had a refusal where refusals are its point."""
     failures = []
-    for kind in ("plan", "small", "axes", "controller", "stop"):
+    for kind in ("plan", "small", "axes", "joints", "controller", "stop"):
         if counts.get(kind, (0, 0))[0] == 0:
             failures.append(f"in no job of the kind '{kind}' did every call succeed")
-    for kind in ("refusal", "words", "axes"):
+    for kind in ("refusal", "words", "axes", "joints"):
         ok, total = counts.get(kind, (0, 0))
         if ok == total:
             failures.append(f"no job of the kind '{kind}' was refused")

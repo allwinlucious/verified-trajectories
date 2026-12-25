@@ -34,7 +34,7 @@ class _Controller(ctypes.Structure):
                 ("trajectory", _Trajectory)]
 
 
-_STOPPING = 2  # _Controller.mode during a protective stop
+_IDLE, _STOPPING = 0, 2  # _Controller.mode before the first motion, and during a protective stop
 
 
 class _Output(ctypes.Structure):
@@ -80,7 +80,11 @@ class Controller:
         try:
             _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(limits))
         except InvalidInput as error:
-            raise _explained(error, *_stop_requests(self._raw.current, limits)) from None
+            explained = _explained(error, *_stop_requests(self._raw.current, limits))
+            if explained is error and self._raw.mode == _IDLE:  # nothing is wrong with the limits
+                raise InvalidInput("motion_controller_stop: no state was commanded yet, so there is nothing to stop. "
+                                   "Call update first") from None
+            raise explained from None
 
     def release(self):
         """Ends a protective stop: the next `update` plans from its current state."""

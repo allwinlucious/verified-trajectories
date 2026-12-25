@@ -228,6 +228,36 @@ def joints(rng, count):
     require(all(seen[rule] for rule in (0, SPEED, ACCELERATION, JERK, P0, PF, DISTANCE)), "a rule of joints was not met", seen)
 
 
+def joint_modes(rng, count):
+    """An error of plan_joints says what `check` says of the joint that it names; a joint that is off has no reason."""
+    seen = Counter()
+    good = motion.Joint((0, 0, 0), (1, 0, 0), 2, 5, 50)
+    for _ in range(count):
+        joints = [good._replace(mode=rng.choice(("time", "independent"))) for _ in range(rng.randint(1, 5))]
+        k = rng.randrange(len(joints))
+        change = rng.choice((dict(v_max=-1.0), dict(a_max=0.0), dict(j_max=NAN), dict(current=(0, NAN, 0)),
+                             dict(target=(INF, 0, 0)), dict(target=(1, 3, 0)), dict(current=(0, 1.99, 4.9)), dict()))
+        off = rng.random() < 0.2
+        joints[k] = joints[k]._replace(**change, mode="off" if off else joints[k].mode)
+        own = None if off else motion.check(*joints[k][:6])
+        refused = math.isnan(joints[k].current[1]) if off else own is not None
+        try:
+            moves = motion.plan_joints(joints)
+            require(not refused, joints, "accepted")
+            require(not off or moves[k].jerk(0) == moves[k].jerk(9) == 0, joints, "a joint that is off has a jerk")
+        except motion.InvalidInput as error:
+            require(refused and error.joint == k and f"joint {k}: " in str(error), joints, error)
+            told = error.reason
+            require((told is None) == off, joints, error)
+            if told:
+                require((told.rule, told.joint, told.text) == (own.rule, k, own.text) and same(told.value, own.value), joints, error)
+            seen["off" if off else own.rule] += 1
+        else:
+            seen[0] += 1
+    met = {0, "off", SPEED, ACCELERATION, JERK, V0, PF, VF_PAST, STOP}
+    require(met <= set(seen), "a kind of refused joint was not met", met - set(seen))
+
+
 # ---- The jerk at a time.
 
 def switches():
@@ -440,6 +470,7 @@ def main():
     require(met <= set(seen), "rules that no input broke", met - set(seen))
     require(seen[0] > 1000 and sum(seen.values()) == table + 6000, "too few accepted inputs", seen)
     joints(rng, 1500)
+    joint_modes(rng, 600)
     switches()
     rates(rng, 240)
     joint_rates(rng, 60)
@@ -447,7 +478,8 @@ def main():
     online(rng, 1000)
     own_times(rng, 200)
     print(f"{table + 6000} inputs of one joint ({seen[0]} accepted, {small} small moves under limits near 1e9), "
-          "1500 of several joints, 300 motions for the jerk, 1000 stops, 200 for the own times: all agree")
+          "1500 of several joints, 600 of joints with modes, 300 motions for the jerk, 1000 stops, 200 for the own "
+          "times: all agree")
 
 
 if __name__ == "__main__":
