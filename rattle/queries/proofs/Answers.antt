@@ -13,13 +13,14 @@ from Rattle.motion.types use input-Error, input-Input, InvalidInput, TrajectoryD
 from Rattle.queries.specs use
     Accepts, Always, Answered, Asked, Brief, Ending, Extremes, First, Forward, Greatest, Least, Motion, Nowhere,
     Passes, Phase, Replies, State3, Targeted, Unplanned, enter, finish, full, initial, legs, length-of, number, phase,
-    phases, signed, six-jj, value
+    phases, signed, six-jj, value, FirstOf, GivenOf, GreatestOf, LeastOf, Linked, NowhereOf, Paced, RangeOf, Rounds,
+    Runs, Sighted, SpeedAnswered, Starts, Takes, TimeOf, Walk, speeds
 from Rattle.queries.crate.proofs.Dips use Names
 use Rattle.queries.crate.proofs.Numbers
 from Rattle.queries.crate.proofs.Numbers use
     leb_says, lift, means_negative, means_whole, no, radd, rmul, rneg, said, which, yes
 from Rattle.queries.crate.proofs.Points use
-    Chained, chained, ends_by, lowest_says, mirrored-back, mirrored-chained, mirrored-forward, mirrored-somewhere
+    Chained, ends_by, final, lowest_says, mirrored-back, mirrored-chained, mirrored-forward, mirrored-somewhere
 from Rattle.queries.crate.proofs.Round use cancel, lowered_says, refused_says, rounded_says
 from Rattle.queries.crate.proofs.Search use Earliest, Outcome, Timed, sought_says
 from Rattle.queries.specs.Model use
@@ -39,10 +40,6 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
--- What `first_time_at` returns for a time.
-abbrev pub timed : Float → Result (Option Float) input-Error
-timed t = Ok (some t)
-
 -- ---- Dividing by a positive rational.
 
 pub quotient : (d : ℚ) → Q0 ≺ d → (x : ℝ) → (y : ℝ) × (rat d * y ≡ x)
@@ -53,6 +50,11 @@ quotient d d0 x =
 
 pub above : (d : ℚ) → Q0 ≺ d → 𝟘 < rat d
 above d d0 back = d0 (rat_reflects d Q0 back)
+
+pub six-pos : (j : ℚ) → Q0 ≺ j → Q0 ≺ (6 // (2 ^ 0)) ⊠ j
+six-pos j j0 =
+    let six : Q0 ≺ (6 // (2 ^ 0)) = λ back. lin' back (reify atom') unfold follows' in tt in
+    mul-pos _ _ six j0
 
 pub six-jj-pos : (j : ℚ) → Q0 ≺ j → Q0 ≺ (6 // (2 ^ 0)) ⊠ (j ⊠ j)
 six-jj-pos j j0 =
@@ -69,18 +71,18 @@ far h = false≢true (sym small ∙ leb_yes _ _ h)
 
 -- ---- No phase takes a negative time.
 
-both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+pub both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
 both true b h = (refl, h)
 both false b h = absurd (false≢true h)
 
-join : (a b : Bool) → a ≡ true → b ≡ true → a && b ≡ true
+pub join : (a b : Bool) → a ≡ true → b ≡ true → a && b ≡ true
 join a b h k = rw (h) k
 
 ends-after : (σ l : ℚ) → Q0 ≼ l → leb σ (σ ⊞ l) ≡ true
 ends-after σ l h =
     said (leb_says σ (σ ⊞ l)) (lin (rat_mono Q0 l h & of_≡ (rat-add σ l)) (reify atom) unfold follows in tt)
 
-takes : (σ l : ℚ) → leb σ (σ ⊞ l) ≡ true → Q0 ≼ l
+pub takes : (σ l : ℚ) → leb σ (σ ⊞ l) ≡ true → Q0 ≼ l
 takes σ l h =
     rat_reflects Q0 l (lin (yes (leb_says σ (σ ⊞ l)) h & of_≡ (rat-add σ l)) (reify atom) unfold follows in tt)
 
@@ -112,29 +114,57 @@ forward-back tr h =
     seven (λ i. Q0 ≼ (phase tr i).0) (takes _ _ a) (takes _ _ b) (takes _ _ c) (takes _ _ d) (takes _ _ e)
       (takes _ _ f) (takes _ _ g)
 
+-- ---- Legs that are one motion.
+
+pub linked_chained : (gs : List Leg) (b : ℚ) → Linked b gs → Chained (rat b) gs
+linked_chained [] b h = tt
+linked_chained (g ∷ gs) b (e, h) = (subst (λ z. rat {R = ℝ} b ≤ rat z) e (≤_refl _), linked_chained gs g.3 h)
+
+pub linked-from : (ps : List Phase) (s : State3) (σ : ℚ) → Linked σ (legs-from ps s σ)
+linked-from [] s σ = tt
+linked-from (p ∷ ps) s σ = (refl, linked-from ps (full p s) (σ ⊞ p.0))
+
+pub speeds-forward : (gs : List Leg) → forward (speeds gs) ≡ forward gs
+speeds-forward [] = refl
+speeds-forward (g ∷ gs) = ap (λ b. leb g.2 g.3 && b) (speeds-forward gs)
+
+pub speeds-linked : (gs : List Leg) (b : ℚ) → Linked b gs → Linked b (speeds gs)
+speeds-linked [] b h = tt
+speeds-linked (g ∷ gs) b (e, h) = (e, speeds-linked gs g.3 h)
+
+pub speeds-final : (gs : List Leg) (b : ℚ) → final b (speeds gs) ≡ final b gs
+speeds-final [] b = refl
+speeds-final (g ∷ gs) b = speeds-final gs g.3
+
+pub speeds-walk : (gs : List Leg) → Walk gs → Walk (speeds gs)
+speeds-walk gs (f, l) = (speeds-forward gs ∙ f, speeds-linked gs Q0 l)
+
+pub walks : (tr : sample-Trajectory) → Motion tr → Walk (legs tr)
+walks tr moves = (forward-yes tr moves.2, linked-from (phases tr) (initial tr) Q0)
+
+pub starting : (tr : sample-Trajectory) → Starts (legs tr) (initial tr).2
+starting tr = (refl, refl)
+
+begins : (gs : List Leg) (q : ℚ) → forward gs ≡ true → Starts gs q → Somewhere gs (rat Q0) (rat q)
+begins [] q ahead h = absurd h
+begins (((a, w, p), k, s, e) ∷ gs) q ahead (zero', same) =
+    let at-zero : leb Q0 e ≡ true = ap (λ z. leb z e) (sym zero') ∙ (both _ _ ahead).0 in
+    let there : (z : ℚ) → Q0 ≡ z → On ((a, w, p), k, z, e) (rat Q0) (rat p) =
+      λ z is. subst (λ z. On ((a, w, p), k, z, e) (rat Q0) (rat p)) is
+        (lift (≤_refl _), lift (yes (leb_says Q0 e) at-zero), to_≡ (lin tt (reify atom) unfold follows in tt)) in
+    inl (subst (λ z. On ((a, w, p), k, s, e) (rat Q0) (rat z)) same (there s (sym zero')))
+
 -- ---- The least and the greatest position.
 
-mod _ (tr : sample-Trajectory) (moves : Motion tr) where
-  abbrev j : ℚ
-  j = value tr.j
-
-  abbrev j0 : Q0 ≺ j
-  j0 = moves.1
-
-  abbrev y : ℚ
-  y = six-jj tr
-
-  y0 : Q0 ≺ y
-  y0 = six-jj-pos j j0
-
-  abbrev all : List Leg
-  all = legs tr
-
+mod _ (all : List Leg) (j y q0 : ℚ) (j0 : Q0 ≺ j) (y0 : Q0 ≺ y) (walk : Walk all) (starts : Starts all q0) where
   ahead : forward all ≡ true
-  ahead = forward-yes tr moves.2
+  ahead = walk.0
 
-  abbrev q0 : ℚ
-  q0 = (initial tr).2
+  begins' : Somewhere all (rat Q0) (rat q0)
+  begins' = begins all q0 ahead starts
+
+  chain : Chained (rat Q0) all
+  chain = linked_chained all Q0 walk.1
 
   -- What rounding a time, or a refusal to round it, says.
   abbrev pub Outcome' : Option ℕ → ℝ → Type 0
@@ -146,16 +176,8 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
   case x X means d d0 P scale none h = refused_says x X means d (above d d0) P scale h
   case x X means d d0 P scale (some w) h = rounded_says x X means d (above d d0) P scale w h
 
-  begins : Somewhere all (rat Q0) (rat q0)
-  begins =
-      inl (lift (≤_refl _), lift (yes (leb_says Q0 _) (ends-after Q0 _ (moves.2 0 omega))),
-           to_≡ (lin tt (reify atom) unfold follows in tt))
-
   same : {P Q : ℝ} → P ≡ Q → (t : ℝ) → Somewhere all t P → Somewhere all t Q
   same e t h = subst (Somewhere all t) e h
-
-  chain : Chained (rat Q0) all
-  chain = chained (phases tr) (initial tr) Q0
 
   -- The time of a lowest point is not before 0, where its rounding starts.
   not-before : (x : Root) (T : ℝ) → Numbers.Means x T → rat Q0 ≤ T → low Q0 x ≡ true
@@ -163,12 +185,12 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
 
   pub least_says :
       let lows = lowest (whole q0, whole Q0) all in
-      (m : ℝ) × (s : ℝ) × Least tr m s × ((w : ℕ) → Lowered lows.0 y w → Down w m)
+      (m : ℝ) × (s : ℝ) × LeastOf (Takes all j y) m s × ((w : ℕ) → Lowered lows.0 y w → Down w m)
       × ((o : Option ℕ) → Rounded lows.1 j o → Outcome' o s) × (low Q0 lows.1 ≡ true)
   least_says =
       let (T, V, names, there, _, least, early, _, late) =
         lowest_says all all (whole q0, whole Q0) (rat Q0) (rat q0) ahead (λ σ q h. h)
-          (means_whole q0, means_whole Q0, refl) begins (rat Q0) chain (≤_refl _) in
+          (means_whole q0, means_whole Q0, refl) begins' (rat Q0) chain (≤_refl _) in
       let (m, ym) = quotient y y0 V in
       let (s, js) = quotient j j0 T in
       (m, s,
@@ -182,12 +204,12 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
   -- The least position upside down is V, so the greatest is m with y m = -V.
   pub greatest_says :
       let highs = lowest (whole (qneg q0), whole Q0) (mirrored all) in
-      (m : ℝ) × (s : ℝ) × Greatest tr m s × ((w : ℕ) → Lowered highs.0 y w → Down w (neg m))
+      (m : ℝ) × (s : ℝ) × GreatestOf (Takes all j y) m s × ((w : ℕ) → Lowered highs.0 y w → Down w (neg m))
       × ((o : Option ℕ) → Rounded highs.1 j o → Outcome' o s) × (low Q0 highs.1 ≡ true)
   greatest_says =
       let n : neg (rat q0) ≡ rat (qneg q0) = rneg refl in
       let start : Somewhere (mirrored all) (rat Q0) (rat (qneg q0)) =
-        subst (Somewhere (mirrored all) (rat Q0)) n (mirrored-somewhere all _ _ begins) in
+        subst (Somewhere (mirrored all) (rat Q0)) n (mirrored-somewhere all _ _ begins') in
       let (T, V, names, there, _, least, early, _, late) =
         lowest_says (mirrored all) (mirrored all) (whole (qneg q0), whole Q0) (rat Q0) (rat (qneg q0))
           (mirrored-forward all ∙ ahead) (λ σ q h. h) (means_whole (qneg q0), means_whole Q0, refl) start
@@ -210,135 +232,139 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
   pub high-starts : (s : Spot) → s ≡ lowest (whole (qneg q0), whole Q0) (mirrored all) → low Q0 s.1 ≡ true
   high-starts s is = subst (λ z. low Q0 z.1 ≡ true) (sym is) greatest_says.5
 
-  -- ---- What `extrema` answers, from what its parts return.
-  pub low-fails : (s : Spot) → s ≡ lowest (whole q0, whole Q0) all → Rounded s.1 j none
-      → Extremes tr (Err InvalidInput)
-  low-fails s is h =
+  -- ---- What `range` answers, from what its parts return.
+  pub low-fails : (Good : Type 0) → Good → (s : Spot) → s ≡ lowest (whole q0, whole Q0) all → Rounded s.1 j none
+      → RangeOf Good (Takes all j y) (Err InvalidInput)
+  low-fails Good good s is h =
       let (m, t, least, _, time', _) = least_says in
-      inr (lift moves, (t, m, inl least, lift (time' none (subst (λ z. Rounded z.1 j none) is h))))
+      inr (lift good, (t, m, inl least, lift (time' none (subst (λ z. Rounded z.1 j none) is h))))
 
-  pub high-fails : (s : Spot) → s ≡ lowest (whole (qneg q0), whole Q0) (mirrored all) → Rounded s.1 j none
-      → Extremes tr (Err InvalidInput)
-  high-fails s is h =
+  pub high-fails : (Good : Type 0) → Good → (s : Spot) → s ≡ lowest (whole (qneg q0), whole Q0) (mirrored all) → Rounded s.1 j none
+      → RangeOf Good (Takes all j y) (Err InvalidInput)
+  high-fails Good good s is h =
       let (m, t, greatest, _, time', _) = greatest_says in
-      inr (lift moves, (t, m, inr greatest, lift (time' none (subst (λ z. Rounded z.1 j none) is h))))
+      inr (lift good, (t, m, inr greatest, lift (time' none (subst (λ z. Rounded z.1 j none) is h))))
 
-  pub found : (s t : Spot) → s ≡ lowest (whole q0, whole Q0) all
+  pub found : (Good : Type 0) → Good → (s t : Spot) → s ≡ lowest (whole q0, whole Q0) all
       → t ≡ lowest (whole (qneg q0), whole Q0) (mirrored all) → (a b c c' d : ℕ)
       → Lowered s.0 y a → Rounded s.1 j (some b)
       → Lowered t.0 y c → Turned c c' → Rounded t.1 j (some d) → (out : extrema-Extrema)
       → out.least ≡ from_bits a → out.least_at ≡ from_bits b → out.greatest ≡ from_bits c'
-      → out.greatest_at ≡ from_bits d → Extremes tr (Ok out)
-  found s t is it a b c c' d ra rb rc turned rd out ea eb ec ed =
+      → out.greatest_at ≡ from_bits d → RangeOf Good (Takes all j y) (Ok out)
+  found Good good s t is it a b c c' d ra rb rc turned rd out ea eb ec ed =
       let (m, u, least, value', time', _) = least_says in
       let (n, v, greatest, value2, time2, _) = greatest_says in
-      (lift moves,
+      (lift good,
        (m, u, least, lift (a, ea, value' a (subst (λ z. Lowered z.0 y a) is ra)),
         lift (b, eb, time' (some b) (subst (λ z. Rounded z.1 j (some b)) is rb))),
        (n, v, greatest, lift (c', ec, (c, value2 c (subst (λ z. Lowered z.0 y c) it rc), turned)),
         lift (d, ed, time2 (some d) (subst (λ z. Rounded z.1 j (some d)) it rd))))
 
-  -- ---- No time of a motion of at most 7001 s is too large.
-  soon-enough : Brief tr → (t : ℝ) → rat j * t ≤ rat (length-of tr) → TooLarge t → ⊥
-  soon-enough brief t within large =
-      let seven = 7001 // (2 ^ 0) in
-      let top : rat (length-of tr) ≤ rat j * rat seven =
-        subst (λ z. rat (length-of tr) ≤ z) (rat-mul j seven) (rat_mono _ _ brief) in
-      let short : t ≤ rat seven = cancel (rat j) t (rat seven) (above j j0) (≤_trans _ _ _ within top) in
-      far (rat_reflects overflow seven (≤_trans _ _ _ large short))
+-- ---- The first time.
 
-  passes-within : (t p : ℝ) → Passes tr t p → rat j * t ≤ rat (length-of tr)
-  passes-within t p h =
-      let e : finish tr ≡ length-of tr = ring' (reify atom') (unfold alike' in tt) in
-      subst (λ z. rat j * t ≤ rat z) e (ends_by all Q0 ahead chain _ _ h)
+mod _ (gs : List Leg) (j : ℚ) (j0 : Q0 ≺ j) (walk : Walk gs) (x f end : ℚ) where
+  -- What the search and the end return, in the scale of the legs.
+  floored : (w : ℕ) (σ : ℝ) → ((S : ℝ) → rat j * S ≡ σ → Floor w S) → (S : ℝ) → rat j * S ≡ σ → Rounds (from_bits w) S
+  floored w σ h S e = (w, refl, h S e)
 
-  -- ---- The first time.
-  mod _ (x from' : Float) (soon : Q0 ≼ value (to_bits from')) where
-    abbrev X : ℚ
-    X = y ⊠ value (to_bits x)
+  seek-says : (r : seek-Found) → Sought gs x f j r → Outcome (Somewhere gs) (rat x) (rat f) j r
+  seek-says r h = sought_says j (above j j0) gs (rat Q0) x f walk.0 (linked_chained gs Q0 walk.1) r h
 
-    abbrev F : ℚ
-    F = j ⊠ value (to_bits from')
+  pub at-seen : (there : Bool) (w : ℕ) → Sought gs x f j (At w) → Sighted gs x f j there end (Ok (some (from_bits w)))
+  at-seen there w h =
+      let (σ, early, timed') = seek-says (At w) h in
+      (σ, floored w σ timed', inl early)
 
-    x-is : rat y * number x ≡ rat X
-    x-is = rmul refl refl
+  pub beyond-seen : (there : Bool) → Sought gs x f j Beyond → Sighted gs x f j there end (Err InvalidInput)
+  beyond-seen there h =
+      let (σ, early, timed') = seek-says Beyond h in
+      (σ, timed', inl early)
 
-    f-is : rat j * number from' ≡ rat F
-    f-is = rmul refl refl
+  pub never-seen : (there : Bool) → Sought gs x f j Never → there ≡ false → Sighted gs x f j there end (Ok none)
+  never-seen there h no-end = (seek-says Never h, lift no-end)
 
-    into : (t : ℝ) → Passes tr t (number x) → Somewhere all (rat j * t) (rat X)
-    into t h = same x-is _ h
+  pub end-seen : (there : Bool) → Sought gs x f j Never → there ≡ true → (o : Option ℕ) → Rounded (whole end) j o
+      → (r : Result (Option Float) input-Error) → ((w : ℕ) → o ≡ some w → r ≡ Ok (some (from_bits w)))
+      → (o ≡ none → r ≡ Err InvalidInput) → Sighted gs x f j there end r
+  end-seen there h yes-end none round r gives refuses =
+      subst (Sighted gs x f j there end) (sym (refuses refl))
+        (rat end, (λ S e. refused_says (whole end) (rat end) (means_whole end) j (above j j0) S e round),
+         inr (seek-says Never h, lift yes-end, refl))
+  end-seen there h yes-end (some w) round r gives refuses =
+      subst (Sighted gs x f j there end) (sym (gives w refl))
+        (rat end, floored w (rat end) (λ S e. rounded_says (whole end) (rat end) (means_whole end) j (above j j0) S e w round),
+         inr (seek-says Never h, lift yes-end, refl))
 
-    later' : (t : ℝ) → number from' ≤ t → rat F ≤ rat j * t
-    later' t h =
-        let gap : 𝟘 ≤ t - number from' = lin h (reify atom) unfold follows in tt in
-        lin (total _ _ (above j j0) ✕ gap & of_≡ f-is) (reify atom) unfold follows in tt
+-- From the scale of the legs to seconds and positions.
+mod _ (gs : List Leg) (j y : ℚ) (j0 : Q0 ≺ j) (y0 : Q0 ≺ y) (x f end : ℚ) (X F : ℝ)
+    (x-is : rat y * X ≡ rat x) (f-is : rat j * F ≡ rat f)
+    (Good : Type 0) (good : Good) (There : Type 0) (End : ℝ → Type 1)
+    (ending' : (s : ℝ) → rat j * s ≡ rat end → End s) where
+  into : (t : ℝ) → Takes gs j y t X → Somewhere gs (rat j * t) (rat x)
+  into t h = subst (Somewhere gs (rat j * t)) x-is h
 
-    -- What the search found, in seconds.
-    abbrev pub Told : seek-Found → Type 1
-    Told Never = Nowhere tr x from'
-    Told (At w) = (s : ℝ) × First tr x from' s × Lift {0, 1} (Floor w s)
-    Told Beyond = (s : ℝ) × First tr x from' s × Lift {0, 1} (TooLarge s)
+  later' : (t : ℝ) → F ≤ t → rat f ≤ rat j * t
+  later' t h =
+      let gap : 𝟘 ≤ t - F = lin h (reify atom) unfold follows in tt in
+      lin (total _ _ (above j j0) ✕ gap & of_≡ f-is) (reify atom) unfold follows in tt
 
-    firstly : (σ : ℝ) → Earliest (Somewhere all) (rat X) (rat F) σ → (s : ℝ) → rat j * s ≡ σ → First tr x from' s
-    firstly σ (there, after', first) s js =
-        (subst (λ z. Somewhere all z (rat y * number x)) (sym js) (same (sym x-is) σ there),
-         lift (cancel (rat j) (number from') s (above j j0)
-           (lin (after'.lower & of_≡ f-is & of_≡ js) (reify atom) unfold follows in tt)),
-         λ t h l. cancel (rat j) s t (above j j0)
-           (subst (λ z. z ≤ rat j * t) (sym js) (first (rat j * t) (into t h) (later' t l))))
+  nowhere : NowhereOf (Somewhere gs) (rat x) (rat f) → NowhereOf (Takes gs j y) X F
+  nowhere h = λ t p l. h (rat j * t) (into t p) (later' t l)
 
-    pub told : (r : seek-Found) → Sought all X F j r → Told r
-    told r h = go r (sought_says j (above j j0) (phases tr) (initial tr) Q0 X F ahead r h)
-      where
-        go : (r : seek-Found) → Outcome (Somewhere all) (rat X) (rat F) j r → Told r
-        go Never h = λ t p l. h (rat j * t) (into t p) (later' t l)
-        go (At w) (σ, early, timed) =
-            let (s, js) = quotient j j0 σ in
-            let first = firstly σ early s js in
-            (s, first, lift (timed s js))
-        go Beyond (σ, early, timed) =
-            let (s, js) = quotient j j0 σ in
-            (s, firstly σ early s js, lift (timed s js))
+  firstly : (σ : ℝ) → FirstOf (Somewhere gs) (rat x) (rat f) σ → (s : ℝ) → rat j * s ≡ σ → FirstOf (Takes gs j y) X F s
+  firstly σ (there, after', first) s js =
+      (subst (λ z. Somewhere gs z (rat y * X)) (sym js) (subst (Somewhere gs σ) (sym x-is) there),
+       lift (cancel (rat j) F s (above j j0)
+         (lin (after'.lower & of_≡ f-is & of_≡ js) (reify atom) unfold follows in tt)),
+       λ t h l. cancel (rat j) s t (above j j0)
+         (subst (λ z. z ≤ rat j * t) (sym js) (first (rat j * t) (into t h) (later' t l))))
 
-    -- ---- What `first_time_at` answers, from what the search and the end return.
-    pub at-answer : Asked tr x from' → (w : ℕ) → Sought all X F j (At w)
-        → Answered tr x from' (Ok (some (from_bits w)))
-    at-answer asked w h =
-        let (s, first, r) = told (At w) h in
-        (lift asked, (s, lift (w, refl, r.lower), inl first))
+  given : (there : Bool) → (there ≡ true → There) → (σ s : ℝ) → rat j * s ≡ σ
+      → GivenOf (Somewhere gs) (rat x) (rat f) (there ≡ true) (λ s. s ≡ rat end) σ → GivenOf (Takes gs j y) X F There End s
+  given there yes-end σ s js (inl first) = inl (firstly σ first s js)
+  given there yes-end σ s js (inr (none', is, at-end)) =
+      inr (nowhere none', lift (yes-end is.lower), ending' s (js ∙ at-end))
 
-    pub beyond-answer : Asked tr x from' → Sought all X F j Beyond → Answered tr x from' (Err InvalidInput)
-    beyond-answer asked h =
-        let (s, first, r) = told Beyond h in
-        inr (lift asked, (s, r, inl first))
+  pub seen : (there : Bool) → (there ≡ true → There) → (there ≡ false → ¬ There)
+      → (r : Result (Option Float) input-Error) → Sighted gs x f j there end r → TimeOf Good (Takes gs j y) X F There End r
+  seen there yes-end no-end (Ok (some t)) (σ, rounds, which') =
+      let (s, js) = quotient j j0 σ in
+      (lift good, (s, lift (rounds s js), given there yes-end σ s js which'))
+  seen there yes-end no-end (Ok none) (none', is) = (lift good, nowhere none', lift (no-end is.lower))
+  seen there yes-end no-end (Err InvalidInput) (σ, large, which') =
+      let (s, js) = quotient j j0 σ in
+      inr (lift good, (s, lift (large s js), given there yes-end σ s js which'))
+  seen there yes-end no-end (Err TrajectoryDuration) h = absurd h.lower
+  seen there yes-end no-end (Err NoMotion) h = absurd h.lower
+  seen there yes-end no-end (Err Unbounded) h = absurd h.lower
+  seen there yes-end no-end (Err LimitRange) h = absurd h.lower
 
-    pub never-answer : Asked tr x from' → Sought all X F j Never → ¬ (Targeted tr x from')
-        → Answered tr x from' (Ok none)
-    never-answer asked h not-there = (lift asked, told Never h, lift not-there)
+-- ---- No time of a motion of at most 7001 s is too large.
 
-    ends : finish tr ≡ length-of tr
-    ends = ring' (reify atom') (unfold alike' in tt)
+pub ends : (tr : sample-Trajectory) → finish tr ≡ length-of tr
+ends tr = ring' (reify atom') (unfold alike' in tt)
 
-    pub end-answer : Asked tr x from' → Sought all X F j Never → Targeted tr x from'
-        → (o : Option ℕ) → Rounded (whole (finish tr)) j o → (r : Result (Option Float) input-Error)
-        → ((w : ℕ) → o ≡ some w → r ≡ Ok (some (from_bits w))) → (o ≡ none → r ≡ Err InvalidInput)
-        → Answered tr x from' r
-    end-answer asked h target o round r gives refuses =
-        let (T, jT) = quotient j j0 (rat (length-of tr)) in
-        let last = subst (λ z. Rounded (whole z) j o) ends round in
-        go T jT (case (whole (length-of tr)) (rat (length-of tr)) (means_whole _) j j0 T jT o last) o refl
-      where
-        go : (T : ℝ) → rat j * T ≡ rat (length-of tr) → Outcome' o T → (o' : Option ℕ) → o ≡ o'
-            → Answered tr x from' r
-        go T jT means none e =
-            subst (Answered tr x from') (sym (refuses e))
-              (inr (lift asked, (T, lift (subst (λ z. Outcome' z T) e means),
-                                 inr (told Never h, lift target, jT))))
-        go T jT means (some w) e =
-            subst (Answered tr x from') (sym (gives w e))
-              (lift asked, (T, lift (w, refl, subst (λ z. Outcome' z T) e means),
-                            inr (told Never h, lift target, jT)))
+pub soon : (j L : ℚ) → Q0 ≺ j → L ≼ j ⊠ (7001 // (2 ^ 0)) → (t : ℝ) → rat j * t ≤ rat L → TooLarge t → ⊥
+soon j L j0 brief t within large =
+    let seven = 7001 // (2 ^ 0) in
+    let top : rat L ≤ rat j * rat seven = subst (λ z. rat L ≤ z) (rat-mul j seven) (rat_mono _ _ brief) in
+    let short : t ≤ rat seven = cancel (rat j) t (rat seven) (above j j0) (≤_trans _ _ _ within top) in
+    far (rat_reflects overflow seven (≤_trans _ _ _ large short))
+
+soon-enough : (tr : sample-Trajectory) → Motion tr → Brief tr → (t : ℝ) → rat (value tr.j) * t ≤ rat (length-of tr)
+    → TooLarge t → ⊥
+soon-enough tr moves brief = soon (value tr.j) (length-of tr) moves.1 brief
+
+passes-within : (tr : sample-Trajectory) → Motion tr → (t p : ℝ) → Passes tr t p → rat (value tr.j) * t ≤ rat (length-of tr)
+passes-within tr moves t p h =
+    let w = walks tr moves in
+    subst (λ z. rat (value tr.j) * t ≤ rat z) (ends tr) (ends_by (legs tr) Q0 w.0 (linked_chained (legs tr) Q0 w.1) _ _ h)
+
+runs-within : (tr : sample-Trajectory) → Motion tr → (t p : ℝ) → Runs tr t p → rat (value tr.j) * t ≤ rat (length-of tr)
+runs-within tr moves t p h =
+    let w = speeds-walk (legs tr) (walks tr moves) in
+    subst (λ z. rat (value tr.j) * t ≤ rat z) (speeds-final (legs tr) Q0 ∙ ends tr)
+      (ends_by (speeds (legs tr)) Q0 w.0 (linked_chained (speeds (legs tr)) Q0 w.1) _ _ h)
 
 -- A time that is not negative is where its rounding starts.
 pub whole-starts : (q : ℚ) → Q0 ≼ q → low Q0 (whole q) ≡ true
@@ -346,7 +372,7 @@ whole-starts q h = said (Numbers.low_says Q0 (whole q) (rat q) (means_whole q)) 
 
 -- ---- What is never refused.
 
-unplanned : (tr : sample-Trajectory) → (Motion tr → Brief tr → ⊥) → Unplanned tr
+pub unplanned : (tr : sample-Trajectory) → (Motion tr → Brief tr → ⊥) → Unplanned tr
 unplanned tr f = (λ h. f h.0 h.1, λ i always. f (always.6, always.0, always.7.0) always.7.1)
 
 pub accepted : (tr : sample-Trajectory) (r : Result extrema-Extrema input-Error) → Extremes tr r → Accepts tr r
@@ -362,17 +388,28 @@ accepted tr (Err NoMotion) h = absurd h.lower
 accepted tr (Err Unbounded) h = absurd h.lower
 accepted tr (Err LimitRange) h = absurd h.lower
 
-pub replied : (tr : sample-Trajectory) (x from' : Float) (r : Result (Option Float) input-Error)
-    → Answered tr x from' r → Replies tr x from' r
-replied tr x from' (Ok out) h = tt
-replied tr x from' (Err InvalidInput) (inl bad) = λ asked. unplanned tr (λ m _. bad.lower (m, asked.0, asked.1))
-replied tr x from' (Err InvalidInput) (inr (_, (s, large, which'))) = λ _.
+replied-of : (tr : sample-Trajectory) (x from' : Float) (P : ℝ → ℝ → Type 1) (There : Type 0)
+    → (Motion tr → (t p : ℝ) → P t p → rat (value tr.j) * t ≤ rat (length-of tr))
+    → (r : Result (Option Float) input-Error)
+    → TimeOf (Asked tr x from') P (number x) (number from') There (Ending tr) r → Replies tr x from' r
+replied-of tr x from' P There within (Ok out) h = tt
+replied-of tr x from' P There within (Err InvalidInput) (inl bad) =
+    λ asked. unplanned tr (λ m _. bad.lower (m, asked.0, asked.1))
+replied-of tr x from' P There within (Err InvalidInput) (inr (_, (s, large, which'))) = λ _.
     unplanned tr (λ m b. elim which' [
-      | inl first ↦ soon-enough tr m b s (passes-within tr m s (number x) first.0) large.lower
+      | inl first ↦ soon-enough tr m b s (within m s (number x) first.0) large.lower
       | inr (_, _, ending) ↦
         soon-enough tr m b s (subst (λ z. rat (value tr.j) * s ≤ z) ending (≤_refl _)) large.lower
     ])
-replied tr x from' (Err TrajectoryDuration) h = absurd h.lower
-replied tr x from' (Err NoMotion) h = absurd h.lower
-replied tr x from' (Err Unbounded) h = absurd h.lower
-replied tr x from' (Err LimitRange) h = absurd h.lower
+replied-of tr x from' P There within (Err TrajectoryDuration) h = absurd h.lower
+replied-of tr x from' P There within (Err NoMotion) h = absurd h.lower
+replied-of tr x from' P There within (Err Unbounded) h = absurd h.lower
+replied-of tr x from' P There within (Err LimitRange) h = absurd h.lower
+
+pub replied : (tr : sample-Trajectory) (x from' : Float) (r : Result (Option Float) input-Error)
+    → Answered tr x from' r → Replies tr x from' r
+replied tr x from' r h = replied-of tr x from' (Passes tr) (Targeted tr x from') (passes-within tr) r h
+
+pub speed-replied : (tr : sample-Trajectory) (x from' : Float) (r : Result (Option Float) input-Error)
+    → SpeedAnswered tr x from' r → Replies tr x from' r
+speed-replied tr x from' r h = replied-of tr x from' (Runs tr) (Paced tr x from') (runs-within tr) r h

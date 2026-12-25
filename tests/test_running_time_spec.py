@@ -10,7 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = (ROOT / "spec" / "determinism-and-running-time.md").read_text()
 NUMBERS = dict(enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
-                         "sixteen seventeen eighteen nineteen twenty twenty-one".split()))
+                         "sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four "
+                         "twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two".split()))
 # The C functions whose name is not the one of the function that they wrap.
 WRAPS = {"motion_controller_init": "controller", "motion_controller_update": "update",
          "motion_controller_stop": "protective_stop", "motion_controller_release": "release",

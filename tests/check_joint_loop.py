@@ -134,7 +134,7 @@ class Model:
             state = one.trajectory.sample(t)
             # The duration is rounded toward zero, so at that very time it does not tell whether the motion has ended.
             end = one.trajectory.duration
-            out.append(motion.Output(state, None if end == t != 0 else end < t, fresh and one.count == 0, t))
+            out.append(motion.Output(state, None if end == t != 0 else end < t, fresh and one.count == 0, t, one.trajectory.jerk(t)))
             after.append(Held(one.joint._replace(current=tuple(state)), one.trajectory, k))
         self.held = after
         if self.mode != "stopping":

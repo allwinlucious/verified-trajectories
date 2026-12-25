@@ -1,0 +1,219 @@
+-- The contracts of the questions admit one answer, about a motion of either kind. The real numbers that they name are unique, and one word
+-- is a real number rounded in a given direction.
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use rat_mono, rat_pos, rat_reflects, stable, ≤_antisymm, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Err, Lift, Ok, Option, Result, ℕ, ◌+◌ as ◌⊹◌, ◌-◌ as ◌∸◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs.Lemmas.Words use mono, strict
+from Rattle.joint_modes.types use motion-Motion, Own, Shared
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.queries.types use extrema-Extrema
+from Rattle.queries.specs use
+    Answered, Asked, Ending, Extremes, FirstOf, Finishing, GivenOf, Goes, GreatestOf, LeastOf, Lowers, Motion, MotionAnswered,
+    MotionExtremes, MotionSpeedAnswered, Moves, NowhereOf, Paced, Pacing, Passes, Placed, Raises, RangeOf, Requested, Rounds, Runs,
+    SharedAnswered, SharedExtremes, SharedSpeedAnswered, SpeedAnswered, Speeds, Targeted, TimeOf, TooLarge, Turned, infinity,
+    length-of, number, value
+from Rattle.queries.specs.Rounding use Down, Floor, Over, Under, Up
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Words.
+
+order : (a b : ℕ) → (a ≡ b) ⊎ ((a ≪ b) ⊎ (b ≪ a))
+order a b = omega
+
+-- Two last words below one number: the lower one has the other above its next word.
+short : (a b : ℕ) (u : ℝ) → Under a u → Under b u → a ≪ b → ⊥
+short a b u (_, _, last) (b-fits, b-under, _) lt = elim last [
+    | inl end ↦ absurd omega
+    | inr beyond ↦ beyond (≤_trans _ _ _ (rat_mono _ _ (mono (a ⊹ 1) b omega omega)) b-under)
+  ]
+
+pub one-under : (a b : ℕ) (u : ℝ) → Under a u → Under b u → a ≡ b
+one-under a b u x y = elim (order a b) [
+    | inl same ↦ same
+    | inr other ↦ elim other [ inl lt ↦ absurd (short a b u x y lt) | inr gt ↦ absurd (short b a u y x gt) ]
+  ]
+
+-- The word of the number itself is the last one below it.
+exact-under : (m : ℕ) (u : ℝ) → m ≪ infinity → rat (value m) ≤ u → u ≤ rat (value m) → Under m u
+exact-under m u fits lo hi =
+    (fits, lo, elim (order (m ⊹ 1) infinity) [
+      | inl end ↦ inl end
+      | inr _ ↦ inr λ next.
+          strict m (m ⊹ 1) omega omega (rat_reflects _ _ (≤_trans _ _ _ next hi))
+    ])
+
+pub one-over : (a b : ℕ) (u : ℝ) → Over a u → Over b u → a ≡ b
+one-over a b u (inl (f, lo, hi)) (inl (g, lo', hi')) = one-under a b u (exact-under a u f lo hi) (exact-under b u g lo' hi')
+one-over a b u (inl (f, lo, hi)) (inr (r, _, under, past)) =
+    let same : a ≡ r = one-under a r u (exact-under a u f lo hi) under in
+    absurd (past (subst (λ z. u ≤ rat (value z)) same hi))
+one-over a b u (inr (r, _, under, past)) (inl (f, lo, hi)) =
+    let same : b ≡ r = one-under b r u (exact-under b u f lo hi) under in
+    absurd (past (subst (λ z. u ≤ rat (value z)) same hi))
+one-over a b u (inr (r, e, under, _)) (inr (s, f, under', _)) = e ∙ ap (λ z. z ⊹ 1) (one-under r s u under under') ∙ sym f
+
+pub one-down : (a b : ℕ) (p : ℝ) → Down a p → Down b p → a ≡ b
+one-down a b p (inl (_, x)) (inl (_, y)) = one-under a b p x y
+one-down a b p (inl (up, _)) (inr (down, _)) = absurd (down up)
+one-down a b p (inr (down, _)) (inl (up, _)) = absurd (down up)
+one-down a b p (inr (_, (m, x, e))) (inr (_, (n, y, f))) =
+    e ∙ ap (λ z. z ⊹ 9223372036854775808) (one-over m n (neg p) x y) ∙ sym f
+
+one-turned : (w a b : ℕ) → Turned w a → Turned w b → a ≡ b
+one-turned w a b x y = omega only (x, y)
+
+pub one-up : (a b : ℕ) (p : ℝ) → Up a p → Up b p → a ≡ b
+one-up a b p (d, x, s) (e, y, t) =
+    one-turned d a b s (subst (λ z. Turned z b) (sym (one-down d e (neg p) x y)) t)
+
+-- ---- Numbers rounded.
+
+one-rounds : (x y : Float) (s t : ℝ) → s ≡ t → Rounds x s → Rounds y t → x ≡ y
+one-rounds x y s t e (a, xa, fa) (b, yb, fb) =
+    xa ∙ ap from_bits (one-under a b s fa.0 (subst (λ z. Under b z) (sym e) fb.0)) ∙ sym yb
+
+one-lowers : (x y : Float) (s t : ℝ) → s ≡ t → Lowers x s → Lowers y t → x ≡ y
+one-lowers x y s t e (a, xa, da) (b, yb, db) =
+    xa ∙ ap from_bits (one-down a b s da (subst (λ z. Down b z) (sym e) db)) ∙ sym yb
+
+one-raises : (x y : Float) (s t : ℝ) → s ≡ t → Raises x s → Raises y t → x ≡ y
+one-raises x y s t e (a, xa, da) (b, yb, db) =
+    xa ∙ ap from_bits (one-up a b s da (subst (λ z. Up b z) (sym e) db)) ∙ sym yb
+
+too-large : (x : Float) (s t : ℝ) → s ≡ t → Rounds x s → TooLarge t → ⊥
+too-large x s t e (_, _, (_, small)) big = small (subst TooLarge (sym e) big)
+
+-- ---- The least and the greatest position of any motion.
+
+mod _ (Good : Type 0) (Takes : ℝ → ℝ → Type 1) where
+
+  one-least : (m s n t : ℝ) → LeastOf Takes m s → LeastOf Takes n t → (m ≡ n) × (s ≡ t)
+  one-least m s n t (at, all, first) (at', all', first') =
+      let e : m ≡ n = ≤_antisymm m n (all t n at') (all' s m at) in
+      (e, ≤_antisymm s t (first t (subst (Takes t) (sym e) at')) (first' s (subst (Takes s) e at)))
+
+  one-greatest : (m s n t : ℝ) → GreatestOf Takes m s → GreatestOf Takes n t → (m ≡ n) × (s ≡ t)
+  one-greatest m s n t (at, all, first) (at', all', first') =
+      let e : m ≡ n = ≤_antisymm m n (all' s m at) (all t n at') in
+      (e, ≤_antisymm s t (first t (subst (Takes t) (sym e) at')) (first' s (subst (Takes s) e at)))
+
+  -- A range is not refused.
+  refused : (a : extrema-Extrema) → RangeOf Good Takes (Ok a) → RangeOf Good Takes (Err InvalidInput) → ⊥
+  refused a (motion, (m, s, l, _, sl), (n, t, g, _, sg)) (inl none') = none'.lower motion.lower
+  refused a (motion, (m, s, l, _, sl), (n, t, g, _, sg)) (inr (_, (u, p, inl low, big))) =
+      too-large a.least_at s u (one-least m s p u l low).1 sl.lower big.lower
+  refused a (motion, (m, s, l, _, sl), (n, t, g, _, sg)) (inr (_, (u, p, inr high, big))) =
+      too-large a.greatest_at t u (one-greatest n t p u g high).1 sg.lower big.lower
+
+  range : (a b : extrema-Extrema) → a.least ≡ b.least → a.least_at ≡ b.least_at → a.greatest ≡ b.greatest
+      → a.greatest_at ≡ b.greatest_at → a ≡ b
+  range a b e f g h = λ i. record { least = e i; least_at = f i; greatest = g i; greatest_at = h i; }
+
+  one-range-of : (a b : Result extrema-Extrema input-Error) → RangeOf Good Takes a → RangeOf Good Takes b → a ≡ b
+  one-range-of (Ok a) (Ok b) (_, (m, s, l, ml, sl), (n, t, g, ng, tg)) (_, (m', s', l', ml', sl'), (n', t', g', ng', tg')) =
+      let low = one-least m s m' s' l l' in
+      let high = one-greatest n t n' t' g g' in
+      ap Ok (range a b
+        (one-lowers _ _ m m' low.0 ml.lower ml'.lower) (one-rounds _ _ s s' low.1 sl.lower sl'.lower)
+        (one-raises _ _ n n' high.0 ng.lower ng'.lower) (one-rounds _ _ t t' high.1 tg.lower tg'.lower))
+  one-range-of (Ok a) (Err InvalidInput) x y = absurd (refused a x y)
+  one-range-of (Err InvalidInput) (Ok b) x y = absurd (refused b y x)
+  one-range-of (Err InvalidInput) (Err InvalidInput) _ _ = refl
+  one-range-of (Err TrajectoryDuration) _ bad _ = absurd bad.lower
+  one-range-of (Err NoMotion) _ bad _ = absurd bad.lower
+  one-range-of (Err Unbounded) _ bad _ = absurd bad.lower
+  one-range-of (Err LimitRange) _ bad _ = absurd bad.lower
+  one-range-of _ (Err TrajectoryDuration) _ bad = absurd bad.lower
+  one-range-of _ (Err NoMotion) _ bad = absurd bad.lower
+  one-range-of _ (Err Unbounded) _ bad = absurd bad.lower
+  one-range-of _ (Err LimitRange) _ bad = absurd bad.lower
+
+-- ---- The first time of any motion, whose end is one time.
+
+mod _ (Good : Type 0) (Takes : ℝ → ℝ → Type 1) (x f : ℝ) (There : Type 0) (End : ℝ → Type 1)
+    (one-end : Good → (s t : ℝ) → End s → End t → s ≡ t) where
+
+  no-first : (s : ℝ) → FirstOf Takes x f s → NowhereOf Takes x f → ⊥
+  no-first s (at, late, _) none' = none' s at late.lower
+
+  one-timed : (s t : ℝ) → Good → GivenOf Takes x f There End s → GivenOf Takes x f There End t → s ≡ t
+  one-timed s t good (inl (at, late, first)) (inl (at', late', first')) =
+      ≤_antisymm s t (first t at' late'.lower) (first' s at late.lower)
+  one-timed s t good (inl g) (inr (none', _, _)) = absurd (no-first s g none')
+  one-timed s t good (inr (none', _, _)) (inl g) = absurd (no-first t g none')
+  one-timed s t good (inr (_, _, e)) (inr (_, _, e')) = one-end good s t e e'
+
+  never-timed : (s : ℝ) → GivenOf Takes x f There End s → NowhereOf Takes x f → ¬ There → ⊥
+  never-timed s (inl g) none' _ = no-first s g none'
+  never-timed s (inr (_, there, _)) _ away = away there.lower
+
+  abbrev Tells : Result (Option Float) input-Error → Type 1
+  Tells = TimeOf Good Takes x f There End
+
+  given : (a : Option Float) → Tells (Ok a) → Tells (Err InvalidInput) → ⊥
+  given (some t) (good, _) (inl not') = not'.lower good.lower
+  given none (good, _, _) (inl not') = not'.lower good.lower
+  given (some t) (good, (s, r, w)) (inr (_, (u, big, v))) = too-large t s u (one-timed s u good.lower w v) r.lower big.lower
+  given none (_, none', away) (inr (_, (u, _, v))) = never-timed u v none' away.lower
+
+  one-time-of : (a b : Result (Option Float) input-Error) → Tells a → Tells b → a ≡ b
+  one-time-of (Ok (some t)) (Ok (some u)) (good, (s, r, w)) (_, (s', r', w')) =
+      ap (λ z. Ok (some z)) (one-rounds t u s s' (one-timed s s' good.lower w w') r.lower r'.lower)
+  one-time-of (Ok (some t)) (Ok none) (_, (s, _, w)) (_, none', away) = absurd (never-timed s w none' away.lower)
+  one-time-of (Ok none) (Ok (some t)) (_, none', away) (_, (s, _, w)) = absurd (never-timed s w none' away.lower)
+  one-time-of (Ok none) (Ok none) _ _ = refl
+  one-time-of (Ok a) (Err InvalidInput) h bad = absurd (given a h bad)
+  one-time-of (Err InvalidInput) (Ok b) bad h = absurd (given b h bad)
+  one-time-of (Err InvalidInput) (Err InvalidInput) _ _ = refl
+  one-time-of (Err TrajectoryDuration) _ bad _ = absurd bad.lower
+  one-time-of (Err NoMotion) _ bad _ = absurd bad.lower
+  one-time-of (Err Unbounded) _ bad _ = absurd bad.lower
+  one-time-of (Err LimitRange) _ bad _ = absurd bad.lower
+  one-time-of _ (Err TrajectoryDuration) _ bad = absurd bad.lower
+  one-time-of _ (Err NoMotion) _ bad = absurd bad.lower
+  one-time-of _ (Err Unbounded) _ bad = absurd bad.lower
+  one-time-of _ (Err LimitRange) _ bad = absurd bad.lower
+
+-- ---- The two kinds of motion.
+
+cancel : (k a b : ℝ) → 𝟘 < k → k * a ≤ k * b → a ≤ b
+cancel k a b k0 h = stable _ _ λ over.
+    let gap : 𝟘 < a - b = lin over (reify atom) unfold follows in tt in
+    lin (k0 ✕ gap & h) (reify atom) unfold follows in tt
+
+own-end : (tr : sample-Trajectory) (x from' : Float) → Asked tr x from' → (s t : ℝ) → Ending tr s → Ending tr t → s ≡ t
+own-end tr x from' asked s t e e' =
+    let j0 = rat_pos _ asked.0.1 in
+    let same = e ∙ sym e' in
+    ≤_antisymm s t
+      (cancel _ s t j0 (lin (of_≡ same) (reify atom) unfold follows in tt))
+      (cancel _ t s j0 (lin (of_≡ same) (reify atom) unfold follows in tt))
+
+shared-end : (m : sample-Shared) (x from' : Float) → Requested m x from' → (s t : ℝ) → Finishing m s → Finishing m t → s ≡ t
+shared-end m x from' _ s t e e' = e ∙ sym e'
+
+pub one-range : (m : motion-Motion) (a b : Result extrema-Extrema input-Error) → MotionExtremes m a → MotionExtremes m b → a ≡ b
+one-range (Own tr) = one-range-of (Motion tr) (Passes tr)
+one-range (Shared m) = one-range-of (Moves m) (Goes m)
+
+pub one-time : (m : motion-Motion) (x from' : Float) (a b : Result (Option Float) input-Error)
+    → MotionAnswered m x from' a → MotionAnswered m x from' b → a ≡ b
+one-time (Own tr) x from' =
+    one-time-of (Asked tr x from') (Passes tr) (number x) (number from') (Targeted tr x from') (Ending tr) (own-end tr x from')
+one-time (Shared m) x from' =
+    one-time-of (Requested m x from') (Goes m) (number x) (number from') (Placed m x from') (Finishing m) (shared-end m x from')
+
+pub one-pace : (m : motion-Motion) (x from' : Float) (a b : Result (Option Float) input-Error)
+    → MotionSpeedAnswered m x from' a → MotionSpeedAnswered m x from' b → a ≡ b
+one-pace (Own tr) x from' =
+    one-time-of (Asked tr x from') (Runs tr) (number x) (number from') (Paced tr x from') (Ending tr) (own-end tr x from')
+one-pace (Shared m) x from' =
+    one-time-of (Requested m x from') (Speeds m) (number x) (number from') (Pacing m x from') (Finishing m) (shared-end m x from')

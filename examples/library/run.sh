@@ -19,7 +19,32 @@ done
 # Prints the reason of a refusal, the jerk and the joints' own times.
 python3 examples/library/reasons.py
 
+# The structs that a Rust example declares, against the headers: the size, the fields and where each is. State is motion_state, JointsOutput is
+# motion_joints_output. The fields on the side of C are those of the header, so one that Rust leaves out is missed even where padding hides it.
+layouts() {
+  perl -0777 -e '
+    ($lang, $_, $headers) = (shift, scalar <>, join "", <>); s|//[^\n]*||g; $headers =~ s|/\*.*?\*/||gs;
+    while (/((?:#\[[^\]]*\]\s*)*)struct (\w+)\s*\{(.*?)\}/gs) {
+      my ($attributes, $name, $body) = ($1, $2, $3);
+      (my $c = "motion$name") =~ s/([A-Z])/_\l$1/g;
+      $types .= ($attributes =~ /repr\(C\)/ ? "#[repr(C)] " : "") . "struct $name {$body}\n";
+      $print .= $lang eq "c" ? "printf(\"$name %zu\\n\", sizeof($c));\n" : "println!(\"$name {}\", std::mem::size_of::<$name>());\n";
+      my ($declared) = $headers =~ /struct \{([^{}]*)\} $c;/;
+      for my $field ($lang eq "c" ? $declared =~ /(\w+)\s*(?:\[[^\]]*\])?\s*[,;]/g : $body =~ /(\w+)\s*:/g) {
+        $print .= $lang eq "c" ? "printf(\"$name.$field %zu\\n\", offsetof($c, $field));\n"
+          : "{ let s = std::mem::MaybeUninit::<$name>::uninit(); let p = s.as_ptr();
+               println!(\"$name.$field {}\", unsafe { std::ptr::addr_of!((*p).$field) } as usize - p as usize); }\n";
+      }
+    }
+    print $lang eq "c" ? "#include <motion_joints_controller.h>\n#include <motion_queries.h>\n#include <stddef.h>\n#include <stdio.h>\nint main(void) {\n$print}\n"
+      : "#![allow(dead_code)]\n${types}fn main() {\n$print}\n"' "$1" "$2" include/*.h
+}
+
 for name in move loop joints; do
+  layouts c "examples/library/$name.rs" > "$work/layout.c" && gcc -std=c99 -Wall -Werror -Iinclude "$work/layout.c" -o "$work/c"
+  layouts rust "examples/library/$name.rs" > "$work/layout.rs" && rustc --edition 2021 -D warnings "$work/layout.rs" -o "$work/rust"
+  "$work/c" > "$work/c.txt"; "$work/rust" > "$work/rust.txt"
+  [ -s "$work/c.txt" ] && diff "$work/c.txt" "$work/rust.txt" || { echo "$name.rs: a struct is not that of the header" >&2; exit 1; }
   g++ -std=c++17 -Wall -Werror -Iinclude "examples/library/$name.cpp" -L"$work" -lmotion -o "$work/cpp"
   rustc --edition 2021 -D warnings -L "$work" "examples/library/$name.rs" -o "$work/rust"
   python=$(python3 "examples/library/$name.py")

@@ -131,7 +131,8 @@ in `MOTION_VERSION`, the version.
 | `motion_plan_joints(const motion_joints *, motion_moves *, uint32_t *)` | plans up to 32 joints, each with its own mode; the last pointer, which may be null, gets the joint that an error is about |
 | `motion_sample(const motion_trajectory *, double t, motion_state *)` | the state at `t >= 0` |
 | `motion_duration(const motion_trajectory *, double *)` | the duration in seconds |
-| `motion_move_sample(const motion_move *, double t, motion_state *)`, `motion_move_duration(const motion_move *, double *)` | the same for one joint of `motion_plan_joints` |
+| `motion_move_sample(const motion_move *, double t, motion_state *)`, `motion_move_duration(const motion_move *, double *)`, `motion_move_jerk(const motion_move *, double t, double *)` | the same for one joint of `motion_plan_joints` |
+| `motion_moves_duration(const motion_moves *, uint32_t count, motion_span *)` | how long a whole plan of `motion_plan_joints` takes: when its first and its last joint end, and which these are |
 | `motion_replan(motion_held *, uint64_t count, double cycle, const motion_input *)` | for a loop that plans in every cycle: keeps the rest of the motion held unless a new one is strictly shorter, the input asks for something else, or the state is not on it at `count * cycle`. Start with a zeroed `motion_held`, which only this function writes; `cycle` is the nominal period, not a measured one |
 | `motion_jerk(const motion_trajectory *, double t, double *)` | the jerk from `t >= 0` on |
 | `motion_check(const motion_input *, motion_reason *)` | the first rule that an input of `motion_plan` breaks, if any |
@@ -150,6 +151,16 @@ the last pointer of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
 declares and explains the control loop and the protective stop, with the same status codes, and
 [`motion_joints_controller.h`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion_joints_controller.h)
 those for several joints.
+
+[`motion_queries.h`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion_queries.h) answers questions
+about a `motion_trajectory`, and with `motion_move_` for `motion_` the same about a `motion_move`, a joint of `motion_plan_joints`:
+
+| Function | What it does |
+|---|---|
+| `motion_extrema(const motion_trajectory *, motion_range *)` | the least position, rounded down, and the greatest, rounded up, each with the first time there |
+| `motion_first_time_at(const motion_trajectory *, double position, double after, motion_instant *)` | the first time from `after` on at which the motion is at `position`; `found` is 0 if there is none |
+| `motion_first_time_at_speed(const motion_trajectory *, double speed, double after, motion_instant *)` | the same for a speed, with its sign |
+| `motion_phases(const motion_trajectory *, motion_phase_list *)` | the pieces of constant jerk: start, length, jerk, and the state at the start of each |
 
 ### Inputs and results
 

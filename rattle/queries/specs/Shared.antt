@@ -1,0 +1,192 @@
+-- The motion of a joint of a group (`Shared` of rattle/shared_motion) as legs, and what is asked about it. That these legs are
+-- the motion that `shared_motion::sample::sample` gives is `Same`.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Err, List, Ok, Option, Result, [], eqb, false, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.types use input-Error
+from Rattle.queries.specs.Model use Leg, forward
+from Rattle.queries.specs.Points use Somewhere, Takes
+from Rattle.queries.specs.Question use RangeOf, TimeOf, number
+from Rattle.queries.specs.Slopes use speeds
+from Rattle.queries.types use extrema-Extrema
+from Rattle.shared_motion.specs use
+    up, Finite, Formed, Phase, State3, Time, advance, along as sampled, exact, has-target, high, is-down, level, low, mixed, sign, signed, square,
+    value, whole
+from Rattle.shared_motion.types use sample-Shared
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use ℚ, leb, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from std.Bool use cond
+from std.Option use none, some
+
+-- The phases of a row as the program holds them on the heap: each length with a bound on the size of its number, and one on its
+-- limbs.
+abbrev pub strip : List ((ℚ × ℕ × ℕ) × ℕ) → List Phase
+strip [] = []
+strip (p ∷ ps) = (p.0.0, p.1) ∷ strip ps
+
+abbrev pub Sized : List ((ℚ × ℕ × ℕ) × ℕ) → Type 0
+Sized [] = ⊤
+Sized (p ∷ ps) = (p.0.1 ≤ 16384) × Sized ps
+
+-- ---- Two rows as one list.
+
+-- A length with the sign of the rate in the first row and in the second one.
+abbrev pub Piece : Type 0
+Piece = ℚ × ℕ × ℕ
+
+-- Up to the next switch time of either row, n times at most. What a phase has left stays at the head of its row.
+abbrev pub weave : ℕ → List Phase → List Phase → List Piece
+weave zero ps qs = []
+weave (suc n) [] qs = []
+weave (suc n) (p ∷ ps) [] = []
+weave (suc n) (p ∷ ps) (q ∷ qs) =
+    cond (leb p.0 q.0) ((p.0, p.1, q.1) ∷ weave n ps ((q.0 ⊟ p.0, q.1) ∷ qs))
+      ((q.0, p.1, q.1) ∷ weave n ((p.0 ⊟ q.0, p.1) ∷ ps) qs)
+
+-- ---- The parts of this joint's own motion, times the denominator of its scale.
+
+-- The length, whether the acceleration is set at the start, to which number, and the rate of the acceleration.
+abbrev pub Stage : Type 0
+Stage = ℚ × Bool × ℚ × ℚ
+
+-- The mix of the two rows with the weight m, times n.
+abbrev pub blend : (n m : ℚ) → List Piece → List Stage
+blend n m [] = []
+blend n m (p ∷ ps) = (p.0, false, 𝟘, n ⊠ mixed m (sign p.1) (sign p.2)) ∷ blend n m ps
+
+-- With a jerk limit a phase is a rate of the acceleration, without one it is an acceleration.
+abbrev pub ruled : ℚ → List Phase → List Stage
+ruled n [] = []
+ruled n (p ∷ ps) = (p.0, false, 𝟘, n ⊠ sign p.1) ∷ ruled n ps
+
+abbrev pub pushed : (n j : ℚ) → List Phase → List Stage
+pushed n j [] = []
+pushed n j (p ∷ ps) = (p.0, true, n ⊠ (sign p.1 ⊠ j), 𝟘) ∷ pushed n j ps
+
+-- By the kind of the motion: see spec/group-motion.md. Without a jerk limit the first phase can go on beyond the end, when a joint with a
+-- zero jerk limit keeps its acceleration. Then it is all there is, up to the end.
+abbrev pub stages : sample-Shared → List Stage
+stages m =
+    let n = value m.num in
+    cond (eqb m.kind 0) (blend n (value m.weight) (weave 18 (low m) (high m)))
+      (cond (eqb m.kind 1) (ruled n (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)))
+        (cond (eqb m.kind 2)
+          (cond (leb (whole m) (value m.l0)) ((whole m, true, n ⊠ (sign (up (is-down m)) ⊠ value m.j), 𝟘) ∷ [])
+            (pushed n (value m.j) (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m))))
+          ((whole m, false, 𝟘, 𝟘) ∷ [])))
+
+-- The acceleration of the reference at the start.
+abbrev pub pull : sample-Shared → ℚ
+pull m = cond (eqb m.kind 3) (signed (is-down m) (value m.l0)) (cond (eqb m.kind 4) 𝟘 (value m.ra))
+
+-- Its speed there. Where the speed jumps it is that of the motion already, not the one before it.
+abbrev pub pace : sample-Shared → ℚ
+pace m = cond (eqb m.kind 4) (signed (is-down m) (value m.l0)) (value m.rv)
+
+-- A motion that takes no time has only the instant 0, and there the speed that `sample` gives: this joint's own one, or the target where the speed
+-- jumps. The numbers of the reference say nothing of it.
+abbrev pub held : sample-Shared → ℚ
+held m = cond (eqb m.kind 4) (value m.vf) (value m.v0)
+
+-- This joint's speed at the start, times j and the denominator.
+abbrev pub entry : sample-Shared → ℚ
+entry m = cond (leb (value m.t) 𝟘) (value m.den ⊠ (value m.j ⊠ held m)) (value m.num ⊠ (value m.j ⊠ pace m))
+
+abbrev pub starts : sample-Shared → State3
+starts m = (value m.num ⊠ pull m, entry m, value m.den ⊠ (square m ⊠ value m.p0))
+
+abbrev pub opens : Stage → State3 → State3
+opens g s = (cond g.1 g.2 s.0, s.1, s.2)
+
+abbrev pub staged : List Stage → State3 → ℚ → List Leg
+staged [] s σ = []
+staged (g ∷ gs) s σ =
+    (opens g s, g.3, σ, σ ⊞ g.0) ∷ staged gs (advance g.3 g.0 (opens g s)) (σ ⊞ g.0)
+
+-- Where they end.
+abbrev pub lasting : List Stage → ℚ → ℚ
+lasting [] σ = σ
+lasting (g ∷ gs) σ = lasting gs (σ ⊞ g.0)
+
+abbrev pub parts : sample-Shared → List Leg
+parts m = staged (stages m) (starts m) 𝟘
+
+-- ---- They are the motion that is sampled.
+
+-- At σ = s the legs are at the height q and at no other.
+abbrev pub Only : List Leg → (s q : ℚ) → Type 1
+Only gs s q = Somewhere gs (rat s) (rat q) × ((h : ℝ) → Somewhere gs (rat s) h → h ≡ rat q)
+
+-- The speed that `sample` rounds at the time s: on the way that of `along`, and for a motion that takes no time that of `exact` at 0.
+abbrev pub paced : sample-Shared → ℚ → ℚ
+paced m s = cond (leb (value m.t) 𝟘) (exact m 𝟘).1 (sampled m s).1
+
+-- At every rational time from the start to the end the legs have the position and the speed that `sample` rounds. For a motion that takes no time
+-- the position is that of its start, as for one joint.
+abbrev pub Same : sample-Shared → Type 1
+Same m =
+    (s : ℚ) → 𝟘 ≼ s → s ≼ whole m
+      → Only (parts m) s (sampled m s).2 × Only (speeds (parts m)) s ((6 // (2 ^ 0)) ⊠ paced m s)
+
+-- ---- What is asked about.
+
+-- The words are a motion that takes its whole duration, forward in time.
+abbrev pub Moves : sample-Shared → Type 0
+Moves m = Formed m × (forward (parts m) ≡ true) × (lasting (stages m) 𝟘 ≡ whole m)
+
+-- At the real time t, in seconds, the joint is at the real position p, or has the real speed v.
+abbrev pub Goes : sample-Shared → ℝ → ℝ → Type 1
+Goes m = Takes (parts m) (value m.j) (value m.den ⊠ square m)
+
+abbrev pub Speeds : sample-Shared → ℝ → ℝ → Type 1
+Speeds m = Takes (speeds (parts m)) (value m.j) ((6 // (2 ^ 0)) ⊠ (value m.den ⊠ value m.j))
+
+abbrev pub SharedExtremes : sample-Shared → Result extrema-Extrema input-Error → Type 1
+SharedExtremes m = RangeOf (Moves m) (Goes m)
+
+abbrev pub Requested : sample-Shared → Float → Float → Type 0
+Requested m x from' = Moves m × Finite (to_bits x) × Time (to_bits from')
+
+-- `sample` gives exactly the target from the end on, so the end counts as being there.
+abbrev pub Placed : sample-Shared → Float → Float → Type 0
+Placed m x from' =
+    (has-target m ≡ true) × (value (to_bits x) ≡ value m.pf) × (value m.j ⊠ value (to_bits from') ≼ whole m)
+
+abbrev pub Pacing : sample-Shared → Float → Float → Type 0
+Pacing m x from' = (value (to_bits x) ≡ value m.vf) × (value m.j ⊠ value (to_bits from') ≼ whole m)
+
+-- The duration that all joints of the group have.
+abbrev pub Finishing : sample-Shared → ℝ → Type 1
+Finishing m s = s ≡ rat (value m.t)
+
+abbrev pub SharedAnswered : sample-Shared → Float → Float → Result (Option Float) input-Error → Type 1
+SharedAnswered m x from' =
+    TimeOf (Requested m x from') (Goes m) (number x) (number from') (Placed m x from') (Finishing m)
+
+abbrev pub SharedSpeedAnswered : sample-Shared → Float → Float → Result (Option Float) input-Error → Type 1
+SharedSpeedAnswered m x from' =
+    TimeOf (Requested m x from') (Speeds m) (number x) (number from') (Pacing m x from') (Finishing m)
+
+-- What is never refused: a motion of at most 7001 s.
+abbrev pub Short : sample-Shared → Type 0
+Short m = Moves m × (value m.t ≼ 7001 // (2 ^ 0))
+
+abbrev pub SharedAccepts : sample-Shared → Result extrema-Extrema input-Error → Type 0
+SharedAccepts m (Ok out) = ⊤
+SharedAccepts m (Err e) = ¬ (Short m)
+
+abbrev pub SharedReplies : sample-Shared → Float → Float → Result (Option Float) input-Error → Type 0
+SharedReplies m x from' (Ok out) = ⊤
+SharedReplies m x from' (Err e) = Finite (to_bits x) × Time (to_bits from') → ¬ (Short m)
+
+-- The words taken apart: j, the legs, and the σ at the end.
+abbrev pub Parted : sample-Shared → Option ((ℚ × ℕ × ℕ) × List Leg × (ℚ × ℕ × ℕ)) → Type 0
+Parted m none = ¬ (Moves m)
+Parted m (some (j, all, end)) = Moves m × (j.0 ≡ value m.j) × (all ≡ parts m) × (end.0 ≡ whole m)
+
+abbrev pub Kept : Option ((ℚ × ℕ × ℕ) × List Leg × (ℚ × ℕ × ℕ)) → Type 0
+Kept none = ⊤
+Kept (some (j, all, end)) = (j.1 ≤ 1074) × (end.1 ≤ 4398046511104)

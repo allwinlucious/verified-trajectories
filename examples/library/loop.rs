@@ -9,7 +9,7 @@ struct Controller {
     cycle: f64, count: u64, mode: u32, control: u32, current: State, target: State, limits: Limits,
     trajectory: Trajectory,
 }
-#[repr(C)] #[derive(Default)] struct Output { state: State, time: f64, finished: u32, new_calculation: u32 }
+#[repr(C)] #[derive(Default)] struct Output { state: State, time: f64, finished: u32, new_calculation: u32, jerk: f64 }
 
 #[link(name = "motion")]
 extern "C" {

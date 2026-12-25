@@ -36,6 +36,7 @@ const ONE: u64 =
   ensures words { specs.Blended p pf t q found result }
   ensures keeps { specs.Keeps p t q result }
   ensures formed { specs.Formed result }
+  ensures spans { specs.Spanned result }
 #[total] pub fn velocity_jerk(p: u64, t: u64, q: plain::Joint, found:(bool, u64)) -> Shared
   requires { specs.Levels t q found
   × (q.0 ≡ false)
@@ -44,6 +45,7 @@ const ONE: u64 =
   ensures ends { specs.Ends result p q.1 q.3 0 q.2 q.4 }
   ensures keeps { specs.KeepsVelocityJerk t q found result }
   ensures formed { specs.Formed result }
+  ensures spans { specs.Spanned result }
 #[total] pub fn position_plain(t: u64, q: plain::Joint, found:(bool, u64)) -> Shared
   requires { specs.Levels t q found
   × (q.0 ≡ false) }
@@ -51,6 +53,7 @@ const ONE: u64 =
   ensures ends { specs.Ends result q.1 q.3 0 q.2 q.4 0 }
   ensures keeps { specs.KeepsPositionPlain t q found result }
   ensures formed { specs.Formed result }
+  ensures spans { specs.Spanned result }
 #[total] pub fn velocity_plain(p: u64, t: u64, q: plain::Joint, found:(bool, u64)) -> Shared
   requires { specs.Levels t q found
   × (q.0 ≡ true)
@@ -59,6 +62,7 @@ const ONE: u64 =
   ensures ends { specs.Ends result p q.1 0 0 q.2 0 }
   ensures keeps { specs.KeepsVelocityPlain t q found result }
   ensures formed { specs.Formed result }
+  ensures spans { specs.Spanned result }
 #[total] pub fn position_jumps(t: u64, q: plain::Joint, v: u64, w: u64, found:(bool, u64)) -> Shared
   requires { specs.Levels t q found
   × (q.0 ≡ true)
@@ -68,6 +72,7 @@ const ONE: u64 =
   ensures ends { specs.Ends result q.1 v 0 q.2 w 0 }
   ensures keeps { specs.KeepsPositionJumps t q found result }
   ensures formed { specs.Formed result }
+  ensures spans { specs.Spanned result }
 #[total] pub fn coast(placed: bool, t: u64, from:(u64, u64, u64), to:(u64, u64, u64)) -> Shared
   requires
     { (t ≤ 4664418596095524864)
@@ -86,11 +91,32 @@ const ONE: u64 =
   ensures target { specs.has-target result ≡ placed }
   ensures constant { specs.Constant t from.0 from.1 from.2 result }
   ensures formed { specs.Formed result }
+  ensures spans { specs.Spanned result }
+
+== rattle/shared_motion/src/jerk.rt
+#![dialect(Rattle)]
+use crate::phases::{ Room, level, row };
+use crate::sample::{ Shared, formed, mixed, rate, time };
+use motion::input::Error;
+use motion::sample::toward;
+use ramps::fixed::{ F, at_most, blank, set_constant, set_copy, set_decode, set_sub, set_times };
+ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, Jerked, Worded, driven, turn, jolt };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero };
+#[total] pub fn jerk_at(m: &Shared, t: &F) -> f64
+  requires { specs.Formed m.now
+  × (qzero ≼ t.now.0) }
+  requires reach { (t.now.1 ≤ 1074)
+  × (t.now.2 ≤ 17)
+  × (t.now.3 ≤ 18) }
+  ensures { JerkAt m.now t.now.0 result }
+#[total] pub fn jerk(m: &Shared, t: f64) -> Result<f64, Error>
+  ensures { Jerked m.now t result }
 
 == rattle/shared_motion/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod build;
+pub mod jerk;
 pub mod phases;
 pub mod sample;
 
@@ -148,9 +174,28 @@ use ramps::input::finite;
   u64, pub p0: u64, pub v0: u64, pub a0: u64, pub pf: u64, pub vf: u64, pub af: u64, pub weight: u64, pub l0:
   u64, pub l1: u64, pub l2: u64, pub l3: u64, pub l4: u64, pub h0: u64, pub h1: u64, pub h2: u64, pub h3: u64,
   pub h4: u64, pub rp: u64, pub rv: u64, pub ra: u64, pub rvf: u64, pub raf: u64, pub num: u64, pub den: u64, }
+#[total] pub fn mixed(out: &mut F, m: &F, x: &F, y: &F, t0: &mut F, t1: &mut F, t2: &mut F)
+  requires { specs.Word m.now
+  × (x.now.1 ≤ 20000000000000)
+  × (y.now.1 ≤ 20000000000000) }
+  requires reach { (x.now.2 ≤ 103)
+  × (x.now.3 ≤ 159)
+  × (y.now.2 ≤ 103)
+  × (y.now.3 ≤ 159) }
+  ensures { out.new.0 ≡ specs.mixed m.now.0 x.now.0 y.now.0 }
+  ensures size { out.new.1 ≤ 50000000000000 }
+  ensures reach { (out.new.2 ≤ 120)
+  × (out.new.3 ≤ 178) }
+#[total] pub fn rate(out: &mut F, code: u32, j: &F)
+  requires { specs.Word j.now }
+  ensures { out.new.0 ≡ specs.sign code ⊠ j.now.0 }
+  ensures size { specs.Word out.new }
 #[total] pub fn formed(m: &Shared) -> bool
   ensures { result ≡ true → specs.Formed m.now }
   ensures back { result ≡ false → ¬ (specs.Formed m.now) }
+#[total] pub fn time(t: u64, number: &mut F, zero: &mut F) -> bool
+  ensures { result ≡ true → specs.Time t }
+  ensures back { result ≡ false → ¬ (specs.Time t) }
 #[total] pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
   ensures exact { specs.Sampled m.now t result }
 #[total] pub fn sample_cycle_counted(m: &Shared, count: u64, cycle: f64) ->(Result<State, Error>, u64, u64)
@@ -160,7 +205,68 @@ use ramps::input::finite;
 #[total] pub fn sample_cycle(m: &Shared, count: u64, cycle: f64) -> Result<State, Error>
   ensures exact { specs.SampledCycle m.now count cycle result }
 
+== rattle/shared_motion/specs/Jerk.antt
+from RattleGenerated.Prelude use Err, List, Ok, Result, Bool, [], eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use None, Some
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Rounded
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration
+from Rattle.shared_motion.specs use Formed, Phase, Time, exact, high, is-down, level, low, mixed, moment, sign
+  , value, whole
+from Rattle.shared_motion.types use sample-Shared
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
+abbrev pub turn : List Phase → ℚ → ℕ
+turn [] s =
+  0
+turn (p ∷ ps) s =
+  cond (leb p.0 s) (turn ps (s ⊟ p.0)) p.1
+abbrev pub driven : sample-Shared → ℚ → ℚ
+driven m s =
+  let j =
+  value m.j in
+  cond (eqb m.kind 0) (mixed (value m.weight) (sign (turn (low m) s) ⊠ j) (sign (turn (high m) s) ⊠ j)) (cond (
+  eqb m.kind 1) (sign (turn (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)) s) ⊠ j) Q0)
+abbrev pub jolt : sample-Shared → ℚ → ℚ
+jolt m t =
+  cond (leb (value m.t) t) Q0 (value m.num ⊠ driven m (value m.j ⊠ t))
+abbrev pub Drives : sample-Shared → ℚ → ℚ → Type 0
+Drives m t x =
+  (δ : ℚ)
+  × (c : ℚ)
+  × (Q0 ≺ δ)
+  × ((τ : ℚ) → Q0 ≺ τ → τ ≺ δ → (exact m (t ⊞ τ)) .0 ≡ c ⊞ x ⊠ τ)
+abbrev pub Cut : ℚ → ℚ → ℕ → Type 0
+Cut y q w =
+  Rounded y q (Some w)
+  ⊎ (Rounded y q None
+  × (((Q0 ≼ q)
+  × (w ≡ 9218868437227405312))
+  ⊎ ((q ≺ Q0)
+  × (w ≡ 18442240474082181120))))
+abbrev pub Worded : ℚ → ℚ → Float → Type 0
+Worded y q out =
+  (w : ℕ)
+  × (out ≡ from_bits w)
+  × Cut y q w
+abbrev pub JerkAt : sample-Shared → ℚ → Float → Type 0
+JerkAt m t out =
+  Worded (value m.den) (jolt m t) out
+  × Drives m t (jolt m t)
+abbrev pub Jerked : sample-Shared → Float → Result Float input-Error → Type 0
+Jerked m t (Ok out) =
+  Time (to_bits t)
+  × Formed m
+  × JerkAt m (value (to_bits t)) out
+Jerked m t (Err InvalidInput) =
+  (¬ (Time (to_bits t)))
+  ⊎ (¬ (Formed m))
+Jerked m t (Err _) =
+  ⊥
+
 == rattle/shared_motion/specs/Lib.antt
+pub mod Jerk
 from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, ltb,
   true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
@@ -385,6 +491,31 @@ Formed m =
   × (Q0 ≺ value m.j)
   × (Q0 ≺ value m.den)
   × (Q0 ≼ value m.t)
+abbrev pub Onward : List Phase → Type 0
+Onward [] =
+  ⊤
+Onward (p ∷ ps) =
+  (Q0 ≼ p.0)
+  × Onward ps
+abbrev pub lengths : List Phase → ℚ
+lengths [] =
+  Q0
+lengths (p ∷ ps) =
+  p.0 ⊞ lengths ps
+abbrev pub Fills : ℚ → List Phase → Type 0
+Fills s ps =
+  Onward ps
+  × (lengths ps ≡ s)
+abbrev pub Rows-fill : ℕ → sample-Shared → Type 0
+Rows-fill k m =
+  cond (eqb k 0) (Fills (whole m) (low m)
+  × Fills (whole m) (high m)) (cond (eqb k 1) (Fills (whole m) (level (is-down m) (value m.l0) (value m.ra) (
+  value m.raf) (whole m))) (cond (eqb k 2) ((whole m ≼ value m.l0)
+  ⊎ Fills (whole m) (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m))) ⊤))
+abbrev pub Spanned : sample-Shared → Type 0
+Spanned m =
+  Rows-fill m.kind m
+  × (value m.t ≼ 7000 // 1)
 abbrev pub Given : sample-Shared → State3 → input-State → Type 0
 Given m x out =
   (wp : ℕ)

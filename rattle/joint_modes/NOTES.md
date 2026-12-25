@@ -15,7 +15,7 @@ answer is `plan`'s, `plan_axes`'s, that of [`group_motion`](../group_motion/NOTE
    of them are on the line. Its trajectories replace those of the first step. Any other group, and one with a setting, goes to `arrange` of `group_motion`. It plans several joints on the line as one, if their states are on it, and otherwise answers `Line`.
 4. A joint that has ended with an acceleration must keep its speed limit until the last joint ends. That is compared exactly.
 
-A [`Motion`](src/motion.rt) is a trajectory of `motion` or a motion of `shared_motion`, with one function each for the state at a time, the state after a cycle and the duration.
+A [`Motion`](src/motion.rt) is a trajectory of `motion` or a motion of `shared_motion`, with one function each for the state at a time, the state after a cycle, the duration and the jerk ([`src/jerk.rt`](src/jerk.rt)).
 
 ## What is proved
 
@@ -26,6 +26,8 @@ A [`Motion`](src/motion.rt) is a trajectory of `motion` or a motion of `shared_m
   the promise of `plan_axes` or of `arrange` for its joints, dealt back in order. A joint that is off has at every `t ≥ 0` exactly the state
   that goes on from its current one. Each error is allowed only for its reason, and `Line` and `SpeedLimit` only if
   every joint has a motion of its own.
+- `span` ([`src/span.rt`](src/span.rt)) says when the first and the last of several motions end, and which these are (`Spans` in [`specs/Span.antt`](specs/Span.antt)). The
+  comparison is of the exact durations. That the contract admits one answer is proved in [an attack package](../../tests/attacks/joint_modes/proofs/Span.antt).
 - An error names the joint that caused it, and is without a joint only where no single one did: an empty list, or a
   group that is refused although every joint has a motion of its own.
 - `Bounded`: without an error, every joint that is not off and is controlled by position keeps `|v| ≤ v_max (1 + 2·10⁻¹²)`

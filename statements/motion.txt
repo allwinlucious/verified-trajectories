@@ -117,6 +117,16 @@ use ramps::fixed::{ F, at_most, blank, set_constant, set_copy, set_decode, set_s
 use crate::input::Error;
 use crate::sample::{ Trajectory, phase, wellformed };
 ghost { from Rattle.motion.specs.Jerk use Bounded, Jerked, Later, Still, Turning };
+#[total] pub fn turning(tr: &Trajectory, j: &F, t: &F) -> u32
+  requires { (j.now.0 ≡ specs.value tr.now.j)
+  × (j.now.1 ≤ 1074)
+  × (t.now.1 ≤ 1074) }
+  requires reach { (j.now.2 ≤ 17)
+  × (j.now.3 ≤ 17)
+  × (t.now.2 ≤ 17)
+  × (t.now.3 ≤ 18) }
+  requires later { Later tr.now t.now.0 }
+  ensures { Turning tr.now t.now.0 result }
 #[total] pub fn jerk(tr: &Trajectory, t: f64) -> Result<f64, Error>
   ensures exact { Jerked tr.now t result }
   ensures bounds { Bounded tr.now t result }
@@ -134,6 +144,7 @@ pub mod jerk;
 mod near;
 pub mod plan;
 pub mod raise;
+pub mod rate;
 pub mod reason;
 pub mod replan;
 pub mod sample;
@@ -260,6 +271,33 @@ pub const CAP: u64 =
   ensures some { (tr : _) → result ≡ Some tr → Raised input.now (Ok tr)
   × Kept_raised input.now (Ok tr) }
   ensures none { result ≡ None → Useless 1024 input.now slow.now }
+
+== rattle/motion/src/rate.rt
+#![dialect(Rattle)]
+use ramps::fixed::{ F, blank, set_constant, set_decode, set_times };
+use crate::jerk::turning;
+use crate::sample::Trajectory;
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Jerk use Later };
+ghost { from Rattle.motion.specs.Rate use Ends, Inside, JerkAt };
+#[total] pub fn jerk_at(tr: &Trajectory, t: &F) -> f64
+  requires { specs.Wellformed tr.now
+  × Later tr.now t.now.0 }
+  requires reach { (t.now.1 ≤ 1074)
+  × (t.now.2 ≤ 17)
+  × (t.now.3 ≤ 18) }
+  ensures exact { JerkAt tr.now t.now.0 result }
+  ensures bounds { Inside tr.now t.now.0 result }
+  ensures ends { Ends tr.now t.now.0 result }
+  ensures only { (r : _) → JerkAt tr.now t.now.0 r → r ≡ result }
+#[total] pub fn jerk_cycle(tr: &Trajectory, count: u64, cycle: f64) -> f64
+  requires { specs.Wellformed tr.now
+  × specs.Scale tr.now
+  × specs.Time (to_bits cycle) }
+  ensures exact { JerkAt tr.now (specs.moment count (to_bits cycle)) result }
+  ensures bounds { Inside tr.now (specs.moment count (to_bits cycle)) result }
+  ensures ends { Ends tr.now (specs.moment count (to_bits cycle)) result }
+  ensures only { (r : _) → JerkAt tr.now (specs.moment count (to_bits cycle)) r → r ≡ result }
 
 == rattle/motion/src/reason.rt
 #![dialect(Rattle)]
@@ -728,6 +766,7 @@ pub mod Raise
 pub mod Replan
 pub mod Axes
 pub mod Jerk
+pub mod Rate
 pub mod Reason
 pub mod Times
 pub mod Stop
@@ -2273,6 +2312,33 @@ Safe i (Ok tr) =
   × (frozen i ≡ false → Contained i → Hair i tr)
 Safe i (Err e) =
   ⊤
+
+== rattle/motion/specs/Rate.antt
+from RattleGenerated.Prelude use eqb, ℕ, ◌%◌, ◌+◌, ◌≡◌
+from RattleFloats.Ieee use Float
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Holds-exact, Jerks, Size, length-of, moment, value
+from Rattle.motion.specs.Jerk use Turning
+from Rattle.motion.types use input-Input, sample-Trajectory
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
+from std.Bool use cond
+abbrev pub worded : ℕ → ℕ → ℕ
+worded k j =
+  cond (eqb k 1) j (cond (eqb k 2) (j % 9223372036854775808 + 9223372036854775808) 0)
+abbrev pub JerkAt : sample-Trajectory → ℚ → Float → Type 0
+JerkAt tr t out =
+  (k : ℕ)
+  × Turning tr t k
+  × (out ≡ from_bits (worded k tr.j))
+abbrev pub Inside : sample-Trajectory → ℚ → Float → Type 0
+Inside tr t out =
+  (J : ℚ) → Jerks tr J → value tr.j ⊠ t ≺ length-of tr → Size (value (to_bits out)) J
+abbrev pub Ends : sample-Trajectory → ℚ → Float → Type 0
+Ends tr t out =
+  (i : input-Input) → Holds-exact i tr → length-of tr ≼ value tr.j ⊠ t → value (to_bits out) ≡ Q0
+abbrev pub JerkedCycle : sample-Trajectory → ℕ → Float → Float → Type 0
+JerkedCycle tr k cycle out =
+  JerkAt tr (moment k (to_bits cycle)) out
 
 == rattle/motion/specs/Reason.antt
 from Prim.Native.Nat use suc, zero

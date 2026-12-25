@@ -22,6 +22,10 @@ class Line:
     def sample(self, t):
         return State(self.p + self.v * t, self.v, 0.0) if t < self.duration else State(self.end, self.last, 0.0)
 
+    def jerk(self, t):
+        """Any number that tells a moving joint from one that has ended: the checker compares, it does not derive."""
+        return self.v if t < self.duration else 0.0
+
 
 def refuse(name, joint=None):
     error = getattr(motion, name)(name)
@@ -137,6 +141,15 @@ class WrongZero(Loop):
         return found._replace(joints=flipped)
 
 
+class JerkOfCycleBefore(Loop):
+    def answer(self, found):
+        found = super().answer(found)
+        if not isinstance(found, motion.JointsOutput):
+            return found
+        late = [one._replace(jerk=held.trajectory.jerk((held.count - 1) * self.cycle)) for one, held in zip(found.joints, self.held)]
+        return found._replace(joints=late)
+
+
 class SilentSpeed(Loop):
     def too_fast(self, held):
         return None
@@ -163,7 +176,7 @@ class Sessions(unittest.TestCase):
 
     def test_wrong_loops_are_refused(self):
         for loop in (PlansAll, KeepsChanged, BreaksGroup, ForgetsOnError, NamesShortList, SkipsOne, RefusesGroupStop, ReadsInputInStop,
-                     SaysDoneEarly, WrongZero, SilentSpeed):
+                     SaysDoneEarly, WrongZero, JerkOfCycleBefore, SilentSpeed):
             with self.subTest(loop=loop.__name__), self.assertRaises(checker.Failure):
                 self.run_all(loop)
 

@@ -16,7 +16,7 @@ the rows:
 - **No allocation** in `update` that follows a motion (before and after a protective stop), `sample`, `jerk`,
   `sample_cycle`, `ended` and `duration`, and in a cycle of the loop for several joints that follows (`joints`:
   three joints with the request of the case, each on its own motion; `group`: three that are to arrive together,
-  on motions that they share where they move at an end; `share`: one sample of such a motion of arbitrary words):
+  on motions that they share where they move at an end; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
   on every case, in every call. `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
@@ -74,7 +74,7 @@ PARTS = {
     "brake": ("follow", "joints", "group", "stop", "after"),
     "sample": ("duration", "sample", "jerk", "cycle", "ended"),
     "words": ("sample", "jerk", "cycle", "ended", "duration"),
-    "share": ("share",),
+    "share": ("share", "share_jerk"),
     "stop": ("stop",),
     "plan": ("plan",),
     "vector": ("vector",),
@@ -82,7 +82,7 @@ PARTS = {
 # What a kind prints when its first call (the plan, or the start of the controller) is refused.
 REFUSED_AS = {"follow": "follow", "brake": "follow", "sample": "sample"}
 # Parts in which no call may ask for memory, and those that report a counted cycle.
-FREE = {"follow", "after", "sample", "jerk", "cycle", "ended", "duration", "joints", "group", "share"}
+FREE = {"follow", "after", "sample", "jerk", "cycle", "ended", "duration", "joints", "group", "share", "share_jerk"}
 COUNTED = {"follow", "after", "cycle", "group", "share"}
 # The parts whose cycles sample a shared motion: three exact searches, and the bound on the length of its numbers.
 SHARED = {"group", "share"}
@@ -293,7 +293,7 @@ def summary(ran):
     lines = ["| Part | Cases | Calls | Requests for memory | Most in one call | Most words tried in a cycle | "
              "Longest exact number, limbs | Counted cycles on exact numbers | Usual time, ns | Worst time, ns |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for part in ("follow", "after", "joints", "group", "share", "cycle", "ended", "sample", "jerk", "duration", "stop", "plan", "vector"):
+    for part in ("follow", "after", "joints", "group", "share", "share_jerk", "cycle", "ended", "sample", "jerk", "duration", "stop", "plan", "vector"):
         found = [n for _, _, n in ran.get(part, [])]
         if not found:
             continue

@@ -1,0 +1,60 @@
+-- In every motion of a group that is planned no phase is negative, and the phases last as long as the motion, which is at most 7000 s.
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Some, [], cond, false, true, inl, inr, ℕ, ⊤, ◌≡◌, ◌∷◌
+from Prim.Native.Nat use suc, zero
+from Rattle.group_motion.specs.Lemmas.Lengths use All-spanned, arranged-spanned
+from Rattle.group_motion.types use group-Pace
+from Rattle.joint_modes.specs use Alones, dealt, grouped, head-or, Motions, owns, Planned, shares, tail
+from Rattle.joint_modes.types use joints-Joint, joints-Plan, motion-Motion, Own, Shared
+from Rattle.motion.types use sample-Trajectory
+from Rattle.shared_motion.specs use Spanned
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from std.Path use subst, sym
+
+abbrev pub Lasts : motion-Motion → Type 0
+Lasts (Own tr) = ⊤
+Lasts (Shared m) = Spanned m
+
+abbrev pub All-last : List motion-Motion → Type 0
+All-last [] = ⊤
+All-last (m ∷ ms) = Lasts m × All-last ms
+
+owns-last : (trs : List sample-Trajectory) → All-last (owns trs)
+owns-last [] = tt
+owns-last (tr ∷ trs) = (tt, owns-last trs)
+
+shares-last : (ms : List sample-Shared) → All-spanned ms → All-last (shares ms)
+shares-last [] h = tt
+shares-last (m ∷ ms) h = (h.0, shares-last ms h.1)
+
+alones-last : (js : List joints-Joint) (ms : List motion-Motion) → Alones js ms → All-last ms
+alones-last [] [] h = tt
+alones-last [] (m ∷ ms) h = absurd h.lower
+alones-last (j ∷ js) [] h = absurd h.lower
+alones-last (j ∷ js) (Own tr ∷ ms) h = (tt, alones-last js ms h.1)
+alones-last (j ∷ js) (Shared m ∷ ms) h = absurd h.lower
+
+dealt-last : (js : List joints-Joint) (own moved : List motion-Motion) → All-last own → All-last moved → All-last (dealt js own moved)
+dealt-last [] own moved h k = tt
+dealt-last (j ∷ js) [] moved h k = tt
+dealt-last (j ∷ js) (m ∷ own) moved h k = (first (grouped j) moved k, dealt-last js own _ h.1 (rest (grouped j) moved k))
+  where
+    first : (b : Bool) (moved : List motion-Motion) → All-last moved → Lasts (cond b (head-or m moved) m)
+    first true [] k = h.0
+    first true (x ∷ moved) k = k.0
+    first false moved k = h.0
+
+    rest : (b : Bool) (moved : List motion-Motion) → All-last moved → All-last (cond b (tail moved) moved)
+    rest true [] k = tt
+    rest true (x ∷ moved) k = k.1
+    rest false moved k = k
+
+motions-last : (js : List joints-Joint) (pace : group-Pace) (p : joints-Plan) → Motions js pace p → All-last p.motions
+motions-last js pace p (inl h) = alones-last js p.motions h.2
+motions-last js pace p (inr (own, h, _, inl (_, (line, t, (moved, _, _, is))))) =
+    subst All-last (sym is) (dealt-last js own (owns moved) (alones-last js own h) (owns-last moved))
+motions-last js pace p (inr (own, h, _, inr (_, (g, arranged, _, is)))) =
+    subst All-last (sym is) (dealt-last js own (shares g.motions) (alones-last js own h) (shares-last g.motions (arranged-spanned _ pace g arranged)))
+
+pub planned-lasts : (js : List joints-Joint) (pace : group-Pace) (p : joints-Plan) → Planned js pace (Ok p) → All-last p.motions
+planned-lasts js pace p h = motions-last js pace p h.0

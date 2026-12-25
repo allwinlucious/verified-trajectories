@@ -31,9 +31,9 @@ from typing import NamedTuple
 __version__ = "0.1.0"
 
 __all__ = ["Error", "InvalidInput", "TrajectoryDuration", "Reason", "State", "Trajectory", "GroupTrajectory",
-           "Plan", "plan", "replan", "plan_axes",
+           "Extrema", "Plan", "plan", "replan", "plan_axes",
            "check", "check_axes", "shortest_times", "NoLine", "SpeedLimit", "NoMotion",
-           "Unbounded", "LimitRange", "Joint", "plan_joints",
+           "Unbounded", "LimitRange", "Joint", "plan_joints", "Span", "span",
            "Controller", "Output", "stop", "JointController", "JointsOutput"]
 
 
@@ -160,6 +160,11 @@ class _Moves(ctypes.Structure):
     _fields_ = [("cycles", ctypes.c_uint64), ("joints", _Move * MAX_AXES)]
 
 
+class _Span(ctypes.Structure):
+    _fields_ = [("first", ctypes.c_double), ("last", ctypes.c_double), ("first_joint", ctypes.c_uint64),
+                ("last_joint", ctypes.c_uint64)]
+
+
 def _load():
     here = Path(__file__).resolve().parent
     default = here / "libmotion.so"  # in the wheel
@@ -179,6 +184,17 @@ def _load():
         "motion_plan_joints": [ctypes.POINTER(_Joints), ctypes.POINTER(_Moves), ctypes.POINTER(ctypes.c_uint32)],
         "motion_move_sample": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_move_duration": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
+        "motion_moves_duration": [ctypes.POINTER(_Moves), ctypes.c_uint32, ctypes.POINTER(_Span)],
+        "motion_move_jerk": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(ctypes.c_double)],
+        # include/motion_queries.h: queries.py passes these structs by reference.
+        "motion_extrema": [ctypes.POINTER(_Trajectory), ctypes.c_void_p],
+        "motion_first_time_at": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.c_double, ctypes.c_void_p],
+        "motion_first_time_at_speed": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.c_double, ctypes.c_void_p],
+        "motion_phases": [ctypes.POINTER(_Trajectory), ctypes.c_void_p],
+        "motion_move_phases": [ctypes.POINTER(_Move), ctypes.c_void_p],
+        "motion_move_extrema": [ctypes.POINTER(_Move), ctypes.c_void_p],
+        "motion_move_first_time_at": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.c_double, ctypes.c_void_p],
+        "motion_move_first_time_at_speed": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.c_double, ctypes.c_void_p],
         # include/motion_controller.h: controller.py passes these structs by reference.
         "motion_controller_init": [ctypes.c_void_p, ctypes.c_double],
         "motion_controller_update": [ctypes.c_void_p] * 3,
@@ -285,11 +301,43 @@ class Trajectory:
         """The jerk from the time t >= 0 on, exactly.
 
         At a switch it is that of the phase which begins there, and from the end of the motion on it is 0. Without
-        a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time.
+        a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time. Where the acceleration or
+        the speed jumps the jerk would be infinite: this is the jerk right after the jump.
         """
         jerk = ctypes.c_double()
         self._read("motion_jerk", t, jerk)
         return jerk.value
+
+    def extrema(self):
+        """The least and the greatest position from the start to the end, each with the first time there.
+
+        `least` is rounded down and `greatest` up, so the motion is between the two at every instant. The times are rounded
+        down.
+        """
+        return queries.extrema("motion_extrema", self._raw)
+
+    def first_time_at(self, position, after=0.0):
+        """The first time from `after` on at which the motion is at `position`, rounded down, or None if there is none.
+
+        At that time the motion may not be there yet, but it is before the next float. The end of a motion that its solver
+        brought near the target counts as being at the target.
+        """
+        return queries.first_time("motion_first_time_at", self._raw, "position", position, after)
+
+    def first_time_at_speed(self, speed, after=0.0):
+        """The first time from `after` on at which the motion has the speed `speed`, with its sign, rounded down, or None.
+
+        The speed 0 asks where the motion stands or turns back. The speeds that a jump passes over are never found. The end of the motion counts as having the target speed.
+        """
+        return queries.first_time("motion_first_time_at_speed", self._raw, "speed", speed, after)
+
+    def phases(self):
+        """The pieces of constant jerk that take time, in their order: a list of `queries.Phase(start, length, jerk, p, v, a)`.
+
+        On each the motion is p + v u + a u²/2 + jerk u³/6 at the time start + u, up to the rounding of these numbers toward zero;
+        `sample` has no such error. A motion that takes no time has no phases.
+        """
+        return queries.phases("motion_phases", self._raw)
 
     def _read(self, name, t, out):
         time = _number("t", t)
@@ -302,7 +350,7 @@ class Trajectory:
 
 
 class GroupTrajectory(Trajectory):
-    """The motion of one joint of a group that `plan_joints` planned in motion. It has no `jerk`."""
+    """The motion of one joint of a group that `plan_joints` planned in motion."""
 
     @property
     def duration(self):
@@ -318,7 +366,32 @@ class GroupTrajectory(Trajectory):
         return State(state.p, state.v, state.a)
 
     def jerk(self, t):
-        raise NotImplementedError("the jerk of a joint in a moving group is not available")
+        """The jerk from the time t >= 0 on, as for one joint, but rounded toward zero.
+
+        It is a mix of the jerks of two motions, scaled on a line, and changes where either of them switches.
+        """
+        jerk = ctypes.c_double()
+        self._read("motion_move_jerk", t, jerk)
+        return jerk.value
+
+    def extrema(self):
+        """The least and the greatest position from the start to the end, each with the first time there: as for one joint."""
+        return queries.extrema("motion_move_extrema", self._raw)
+
+    def first_time_at(self, position, after=0.0):
+        """The first time from `after` on at which the joint is at `position`, rounded down, or None if there is none.
+
+        In position control the end counts as being at the target.
+        """
+        return queries.first_time("motion_move_first_time_at", self._raw, "position", position, after)
+
+    def first_time_at_speed(self, speed, after=0.0):
+        """The first time from `after` on at which the joint has the speed `speed`: as for one joint."""
+        return queries.first_time("motion_move_first_time_at_speed", self._raw, "speed", speed, after)
+
+    def phases(self):
+        """The pieces of constant jerk that take time: as for one joint. Two neighbors can have the same jerk."""
+        return queries.phases("motion_move_phases", self._raw)
 
 
 class Plan(list):
@@ -654,11 +727,48 @@ def plan_joints(joints, min_duration=None, cycle=None):
     return answer
 
 
+class Span(NamedTuple):
+    """When the first of several motions ends and when the last one does, in seconds, and the places of these two."""
+    first: float
+    last: float
+    first_joint: int
+    last_joint: int
+
+
+def span(motions):
+    """The duration of a whole plan, `last`, and when its first joint ends, `first`: a Span.
+
+    `motions` is what `plan_joints` or `plan_axes` returned, or any other list of 1 to 32 trajectories that start together.
+    `first` is less than `last` where joints arrive separately: with "independent" or "time_if_necessary", and for a joint that
+    is off or at its target already, which ends at 0. The joints of a moving group have the same duration, as the same number.
+    Those of a group from rest to rest arrive together too, but their durations can differ by rounding: do not ask
+    first == last to learn whether joints arrived together. The motions are compared exactly.
+    """
+    try:
+        motions = list(itertools.islice(motions, MAX_AXES + 1))
+    except TypeError:
+        raise InvalidInput(f"motions is a list of trajectories, not {motions!r}") from None
+    if not 1 <= len(motions) <= MAX_AXES:
+        raise InvalidInput(f"there are 1 to {MAX_AXES} motions")
+    raw, out = _Moves(), _Span()
+    for i, one in enumerate(motions):
+        if not isinstance(one, Trajectory):
+            raise InvalidInput(f"motions[{i}] is a trajectory, not {one!r}")
+        if isinstance(one, GroupTrajectory):
+            raw.joints[i] = one._raw
+        else:
+            ctypes.memmove(ctypes.byref(raw.joints[i], _Move.words.offset), ctypes.byref(one._raw), ctypes.sizeof(_Trajectory))
+    _call("motion_moves_duration", raw, len(motions), out)
+    return Span(out.first, out.last, out.first_joint, out.last_joint)
+
+
 def _motion(move):
     if move.shared:
         return GroupTrajectory(_Move.from_buffer_copy(move))
     return Trajectory(_Trajectory.from_buffer_copy(move, _Move.words.offset))
 
 
+from . import queries  # noqa: E402  (it needs the names above)
+from .queries import Extrema  # noqa: E402
 from .controller import Controller, Output, stop  # noqa: E402  (it needs the names above)
 from .joints_controller import JointController, JointsOutput  # noqa: E402

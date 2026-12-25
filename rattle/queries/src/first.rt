@@ -1,18 +1,20 @@
 #![dialect(Rattle)]
 
+ghost { from reals.Rational.Rat use 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
+
 use motion::input::Error;
 use motion::sample::{Trajectory, velocity_row};
 use ramps::input::finite;
-use ramps::nat::{D, constant, decode, sub, times};
+use ramps::nat::{D, constant, copy, decode, plus, sub, times};
 
 use crate::extrema::open;
-use crate::leg::{Leg, peak, size_of};
+use crate::leg::{Leg, covered, size_of, speeds};
 use crate::number::{leq, nought, rounded, whole};
 use crate::seek::{Found, seek};
 
-// Whether the words are a finite position and a time.
+// Whether the words are a finite number and a time.
 #[total]
-fn timely(place: u64, start: u64) -> bool
+pub fn timely(place: u64, start: u64) -> bool
     ensures { result ≡ true → specs.Finite place × specs.Time start }
     ensures back { result ≡ false → ¬ (specs.Finite place × specs.Time start) }
 {
@@ -22,34 +24,95 @@ fn timely(place: u64, start: u64) -> bool
     leq(&nought(), &decode(start))
 }
 
+/// Whether x is the target and `from` not after the end.
+#[total]
+pub fn arrives(x: &D, target: &D, from: &D, end: &D) -> bool
+    requires { (x.now.1 ≤ 1074) × (target.now.1 ≤ 1074) × (from.now.1 ≤ 4296) × (end.now.1 ≤ 4398046511104) }
+    ensures { result ≡ true → (x.now.0 ≡ target.now.0) × (from.now.0 ≼ end.now.0) }
+    ensures back { result ≡ false → ¬ ((x.now.0 ≡ target.now.0) × (from.now.0 ≼ end.now.0)) }
+{
+    if !leq(x, target) {
+        return false;
+    }
+    if !leq(target, x) {
+        return false;
+    }
+    leq(from, end)
+}
+
 // How far from the target the phases may end, as a part of the greatest speed times the duration: the
 // tolerance of the solver whose phases these are.
 #[total]
 fn slack(tr: &Trajectory) -> D
     ensures { result.0 ≡ specs.slack tr.now }
-    ensures size { result.1 ≤ 53 }
+    ensures size { result.1 ≤ 52 }
 {
     if tr.row == 2 {
         constant(4, 52)
     } else if tr.row == 3 {
         constant(1, 43)
-    } else if tr.row == 5 {
-        constant(6, 53)
-    } else if tr.v0 % 9223372036854775808 == 0 && tr.vf % 9223372036854775808 == 0 {
-        constant(4, 53)
     } else {
         constant(8, 52)
     }
 }
 
-// Whether the phases end as near to the target as their solver promises, for the speed of the motion itself.
+// Whether the motion is one of position control from rest to rest.
+#[total]
+fn resting(tr: &Trajectory) -> bool
+    ensures { result ≡ specs.resting tr.now }
+{
+    const SIGN: u64 = 9223372036854775808;
+    tr.row == 5
+        || tr.row == 4 && tr.v0 % SIGN == 0 && tr.a0 % SIGN == 0 && tr.vf % SIGN == 0 && tr.af % SIGN == 0
+}
+
+// Whether the motion has one speed from its start to its end.
+#[total]
+fn gliding(tr: &Trajectory) -> bool
+    ensures { result ≡ specs.gliding tr.now }
+{
+    const SIGN: u64 = 9223372036854775808;
+    const ONE: u64 = 4607182418800017408;
+    tr.row == 2 && tr.j == ONE && tr.lim % SIGN == 0
+}
+
+// How far from the target a motion at one speed may end.
+#[total]
+fn drift(speed: &D, end: &D) -> D
+    requires { (speed.now.1 ≤ 1074) × (end.now.1 ≤ 4398046511104) }
+    ensures { result.0 ≡ specs.drift speed.now.0 end.now.0 }
+    ensures size { result.1 ≤ 4398046600000 }
+{
+    times(&size_of(copy(speed)), &plus(&times(&constant(1, 50), end), &constant(1, 1000)))
+}
+
+// How far from the target a motion from rest to rest may end.
+#[total]
+fn allowed(far: &D, end: &D) -> D
+    requires { (far.now.1 ≤ 2148) × (end.now.1 ≤ 4398046511104) }
+    ensures { result.0 ≡ specs.allowed far.now.0 end.now.0 }
+    ensures size { result.1 ≤ 3235 }
+{
+    let part = times(&constant(25, 53), far);
+    if leq(end, &nought()) { part } else { plus(&part, &constant(1, 1034)) }
+}
+
+// Whether the phases end as near to the target as their solver promises, for the motion itself and not for its limits.
 #[total]
 fn near(tr: &Trajectory, jj: &D, legs: &[Leg], end: &D, last: &D) -> bool
     requires { (jj.now.1 ≤ 2148) × (end.now.1 ≤ 4398046511104) × (last.now.1 ≤ 4398046511104) }
     ensures { result ≡ specs.near tr.now jj.now.0 legs.now end.now.0 last.now.0 }
 {
-    let miss = size_of(sub(last, &times(jj, &decode(tr.pf))));
-    leq(&miss, &times(&slack(tr), &times(&constant(6, 0), &times(&peak(legs), end))))
+    let target = decode(tr.pf);
+    let miss = size_of(sub(last, &times(jj, &target)));
+    if resting(tr) {
+        let far = size_of(sub(&target, &decode(tr.p0)));
+        return leq(&miss, &times(jj, &allowed(&far, end)));
+    }
+    if gliding(tr) {
+        return leq(&miss, &times(jj, &drift(&decode(tr.v0), end)));
+    }
+    covered(legs, &miss, &times(&slack(tr), &times(&constant(6, 0), end)))
 }
 
 // Whether the position p counts as reached at the end.
@@ -62,14 +125,40 @@ fn targeted(tr: &Trajectory, p: &D, from: &D, jj: &D, legs: &[Leg], end: &D, las
         result ≡ false → ¬ (specs.Final tr.now p.now.0 from.now.0 jj.now.0 legs.now end.now.0 last.now.0)
     }
 {
-    let pf = decode(tr.pf);
-    if velocity_row(tr.row) || !leq(p, &pf) || !leq(&pf, p) {
+    if velocity_row(tr.row) {
         return false;
     }
-    if !leq(from, end) {
+    if !arrives(p, &decode(tr.pf), from, end) {
         return false;
     }
     near(tr, jj, legs, end, last)
+}
+
+/// The first time from σ = `from` on at which the legs are at the height x, in seconds: j is their time scale. If they are
+/// never there and `there` says that the end counts as being at x, it is the σ `end`. The time is rounded down. An error only
+/// for a time too large for binary64.
+#[total]
+pub fn first_on<level l>(all: &[Leg], x: &D, from: &D, j: &D, there: bool, end: &D) -> Result<Option<f64>, Error>
+    where l >= 1, logic l
+    requires { (x.now.1 ≤ 4296) × (from.now.1 ≤ 4296) × (j.now.1 ≤ 1074) × (end.now.1 ≤ 4398046511104) }
+    requires scale { 𝟘 ≺ j.now.0 }
+    requires start { 𝟘 ≼ from.now.0 }
+    requires walk { specs.Walk all.now }
+    requires reach { there ≡ true → from.now.0 ≼ end.now.0 }
+    ensures { specs.Sighted all.now x.now.0 from.now.0 j.now.0 there end.now.0 result }
+{
+    match seek(all, x, from, j) {
+        Found::At(t) => return Ok(Some(f64::from_bits(t))),
+        Found::Beyond => return Err(Error::InvalidInput),
+        Found::Never => {}
+    }
+    if !there {
+        return Ok(None);
+    }
+    match rounded(whole(end), j) {
+        Some(t) => Ok(Some(f64::from_bits(t))),
+        None => Err(Error::InvalidInput),
+    }
 }
 
 /// The first time from `after` on at which the motion is at `position`, or None if it is never there between
@@ -77,7 +166,10 @@ fn targeted(tr: &Trajectory, p: &D, from: &D, jj: &D, legs: &[Leg], end: &D, las
 /// it is strictly before the next finite binary64 number after it (never at it).
 ///
 /// In position control the target position counts as reached at the end if the phases end within the solver's
-/// tolerance of it, although they are not at it. `extrema` knows only the phases, so such a position can lie
+/// tolerance of it, although they are not at it. For a motion of the two solvers for moves from
+/// rest to rest they always do if the motion takes time (`hits`); `plan` uses these if the length of the move is exactly a binary64 number, without a
+/// jerk limit also 0 or at least 2^-74 in size, and no limit is infinite or zero. They also do for a motion that takes time
+/// at one speed without a jerk limit, as where the speed jumps because only the speed has a limit. For its other motions that is only tested. `extrema` knows only the phases, so such a position can lie
 /// outside of `[least, greatest]`, and the positions strictly between the end of the phases and the target
 /// are answered with None.
 ///
@@ -95,6 +187,7 @@ pub fn first_time_at<level l>(tr: &Trajectory, position: f64, after: f64) -> Res
     where l >= 1, logic l
     ensures exact { specs.Answered tr.now position after result }
     ensures replies { specs.Replies tr.now position after result }
+    ensures hits { specs.Hits tr.now position after result }
 {
     let (j, all, end, last) = match open(tr) {
         Some(x) => x,
@@ -109,16 +202,39 @@ pub fn first_time_at<level l>(tr: &Trajectory, position: f64, after: f64) -> Res
     let jj = times(&constant(6, 0), &times(&j, &j));
     let x = times(&jj, &p);
     let from = times(&j, &decode(start));
-    match seek(&all, &x, &from, &j) {
-        Found::At(t) => return Ok(Some(f64::from_bits(t))),
-        Found::Beyond => return Err(Error::InvalidInput),
-        Found::Never => {}
+    let there = targeted(tr, &p, &from, &jj, &all, &end, &last);
+    first_on(&all, &x, &from, &j, there, &end)
+}
+
+/// The first time from `after` on at which the motion has the speed `speed`, with its sign, or None if it never has it between
+/// `after` and its end. The time is rounded down, as that of `first_time_at`.
+///
+/// Where the speed jumps the motion is at none of the speeds that the jump passes over. The speed of the state before such a motion is not
+/// a speed of the motion either.
+///
+/// The phases end near the target speed, not always at it. At the end `sample` gives exactly the target speed, so the end
+/// counts as having it. (After the end the speed stays the same only without a target acceleration.)
+///
+/// An error only for words that are not a motion (`specs.Motion`), a speed that is not finite, a time that is negative or
+/// not finite, and a first time too large for binary64. A trajectory from `motion::plan` is never refused.
+#[total]
+pub fn first_time_at_speed<level l>(tr: &Trajectory, speed: f64, after: f64) -> Result<Option<f64>, Error>
+    where l >= 1, logic l
+    ensures exact { specs.SpeedAnswered tr.now speed after result }
+    ensures replies { specs.Replies tr.now speed after result }
+{
+    let (j, all, end, _) = match open(tr) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let pace = speed.to_bits();
+    let start = after.to_bits();
+    if !timely(pace, start) {
+        return Err(Error::InvalidInput);
     }
-    if !targeted(tr, &p, &from, &jj, &all, &end, &last) {
-        return Ok(None);
-    }
-    match rounded(whole(&end), &j) {
-        Some(t) => Ok(Some(f64::from_bits(t))),
-        None => Err(Error::InvalidInput),
-    }
+    let v = decode(pace);
+    let x = times(&times(&constant(6, 0), &j), &v);
+    let from = times(&j, &decode(start));
+    let there = arrives(&v, &decode(tr.vf), &from, &end);
+    first_on(&speeds(&all), &x, &from, &j, there, &end)
 }

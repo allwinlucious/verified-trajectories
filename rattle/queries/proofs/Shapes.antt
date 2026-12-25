@@ -7,13 +7,14 @@ from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.queries.crate.needs use
     leg-enter-invariant_of-result-goal, leg-height-returns-goal, leg-mirror-invariant_of-result-goal,
-    leg-swiftest-returns-goal, number-below-floor-requires-clause-fits-goal,
+    leg-quick-invariant_of-result-goal,
+    number-below-floor-requires-clause-fits-goal,
     number-down-above-requires-clause-start-goal, seek-seek-meet-requires-clause-start-goal,
     seek-strike-search-requires-clause-clear-goal
 from Rattle.queries.crate.proofs.Facts use differ, which
 from Rattle.queries.crate.proofs.Zero use clear_zero, fits, negative_low, no
 from Rattle.queries.specs use
-    Leg, State3, advance, crest, height, larger, low, mag, sign, swap, swiftest, turns
+    Leg, State3, advance, height, low, sign
 from native.Rat use total
 from reals.Rational.Rat use
     ℚ, neg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
@@ -21,7 +22,7 @@ from std.Bool use cond, false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
-span : (s l e : ℚ) → e ≡ s ⊞ l → e ⊟ s ≡ l
+pub span : (s l e : ℚ) → e ≡ s ⊞ l → e ⊟ s ≡ l
 span s l e h = ap (λ z. z ⊟ s) h ∙ ring (reify atom) (unfold alike in tt)
 
 -- The leg is handed out in numbers of the heap, each with the value of the number in a buffer that it was made from.
@@ -37,25 +38,13 @@ leg-enter-invariant_of-result k =
     record {
       small = grind_qf;
       ends = k.heap-6.ensures.value ∙ k.advance.ensures.value.2
-          ∙ (λ i. (advance (sign k.args.jerk) (sym len i) (sym a0 i, sym w0 i, sym q0 i)).2);
+           ∙ (λ i. (advance (sign k.args.jerk) (sym len i) (sym a0 i, sym w0 i, sym q0 i)).2)
+           ∙ ap (λ z. (advance z (k.heap-5.result.0 ⊟ k.heap-4.result.0) (k.heap.result.0, k.heap-2.result.0, k.heap-3.result.0)).2) (sym k.sign.ensures.value);
     }
 
-neither : (jerk : ℕ) → jerk ≢ 1 → jerk ≢ 2 → sign jerk ≡ Q0
-neither jerk a b = rw (differ jerk 1 a) (rw (differ jerk 2 b) refl)
-
-swap-sign : (jerk : ℕ) → sign (swap jerk) ≡ neg (sign jerk)
-swap-sign jerk = elim (which (eqb jerk 1)) [
-  | inl one ↦ rw (one) refl
-  | inr other ↦ rw (other) (elim (which (eqb jerk 2)) [
-    | inl two ↦ rw (two) (ring (reify atom) (unfold alike in tt))
-    | inr none ↦ rw (none) (ring (reify atom) (unfold alike in tt))
-  ])
-]
-
-flipped : (a w q l : ℚ) (jerk : ℕ)
-    → neg (advance (sign jerk) l (a, w, q)).2 ≡ (advance (sign (swap jerk)) l (neg a, neg w, neg q)).2
-flipped a w q l jerk =
-    ring (reify atom) (unfold alike in tt) ∙ ap (λ s. (advance s l (neg a, neg w, neg q)).2) (sym (swap-sign jerk))
+flipped : (k l : ℚ) (st : State3)
+    → neg (advance k l st).2 ≡ (advance (neg k) l (neg st.0, neg st.1, neg st.2)).2
+flipped k l st = ring (reify atom) (unfold alike in tt)
 
 pub leg-mirror-invariant_of-result {𝓁} : leg-mirror-invariant_of-result-goal {𝓁}
 leg-mirror-invariant_of-result k =
@@ -63,123 +52,52 @@ leg-mirror-invariant_of-result k =
     let a = sym (k.minus.ensures.value ∙ ap neg k.copy.ensures.value) in
     let w = sym (k.minus-2.ensures.value ∙ ap neg k.copy-2.ensures.value) in
     let q = sym (k.minus-3.ensures.value ∙ ap neg k.copy-3.ensures.value) in
-    let from' = sym k.copy-4.ensures.value in
-    let to = sym k.copy-5.ensures.value in
-    let jerk : swap g.jerk ≡ k.if-jerk-eq1.jerk = grind_qf in
+    let rate = sym (k.minus-4.ensures.value ∙ ap neg k.copy-4.ensures.value) in
+    let from' = sym k.copy-5.ensures.value in
+    let to = sym k.copy-6.ensures.value in
     record {
       small = grind_qf;
-      ends = k.minus-4.ensures.value ∙ ap neg (k.copy-6.ensures.value ∙ k.invariant_of-g.ends)
-          ∙ flipped g.a.0 g.w.0 g.q.0 (g.end.0 ⊟ g.start.0) g.jerk
-          ∙ λ n. height ((a n, w n, q n), jerk n, from' n, to n) (to n);
+      ends = k.minus-5.ensures.value ∙ ap neg (k.copy-7.ensures.value ∙ k.invariant_of-g.ends)
+          ∙ flipped g.rate.0 (g.end.0 ⊟ g.start.0) (g.a.0, g.w.0, g.q.0)
+          ∙ λ n. height ((a n, w n, q n), rate n, from' n, to n) (to n);
+    }
+
+sloped : (a w k l : ℚ)
+    → (6 // (2 ^ 0)) ⊠ w ⊞ ((6 // (2 ^ 0)) ⊠ a ⊞ (3 // (2 ^ 0)) ⊠ (k ⊠ l)) ⊠ l
+      ≡ (advance Q0 l (k, a, (6 // (2 ^ 0)) ⊠ w)).2
+sloped a w k l = ring (reify atom) (unfold alike in tt)
+
+pub leg-quick-invariant_of-result {𝓁} : leg-quick-invariant_of-result-goal {𝓁}
+leg-quick-invariant_of-result k =
+    let g = k.fields_of-g in
+    let l = k.sub-l.ensures.value in
+    let q = k.times-q.ensures.value ∙ λ n. k.constant.ensures.value n ⊠ g.w.0 in
+    let pull = k.plus-pull.ensures.value
+        ∙ λ n. (k.times.ensures.value ∙ λ m. k.constant-2.ensures.value m ⊠ g.a.0) n
+            ⊞ (k.times-3.ensures.value ∙ λ m. k.constant-3.ensures.value m ⊠ (k.times-2.ensures.value ∙ λ i. g.rate.0 ⊠ l i) m) n in
+    record {
+      small = grind_qf;
+      ends = k.plus-last.ensures.value
+          ∙ (λ n. q n ⊞ (k.times-4.ensures.value ∙ λ m. pull m ⊠ l m) n)
+          ∙ sloped g.a.0 g.w.0 g.rate.0 (g.end.0 ⊟ g.start.0)
+          ∙ λ n. height ((sym k.copy.ensures.value n, sym k.copy-2.ensures.value n, sym q n), sym k.nought.ensures.value n,
+                         sym k.copy-3.ensures.value n, sym k.copy-4.ensures.value n) (sym k.copy-4.ensures.value n);
     }
 
 pub leg-height-returns {𝓁} : leg-height-returns-goal {𝓁}
 leg-height-returns k =
     let g = k.fields_of-g in
     let l = k.sub-l.result.0 in
-    let c : k.if-jerk-eq1.cubic.0 ≡ sign g.jerk ⊠ l =
-        elim k.if-jerk-eq1.branch [
-          | inl y ↦
-            let one : l ≡ sign 1 ⊠ l = ring (reify atom) (unfold alike in tt) in
-            ap (λ z. z.0) y.cubic-is ∙ y.copy-cubic.ensures.value ∙ one
-            ∙ ap (λ s. sign s ⊠ l) (sym y.if-jerk-eq1.is)
-          | inr n ↦
-            ap (λ z. z.0) n.cubic-is ∙ elim n.if-jerk-eq2.branch [
-              | inl y ↦
-                let two : neg l ≡ sign 2 ⊠ l = ring (reify atom) (unfold alike in tt) in
-                ap (λ z. z.0) y.cubic-is ∙ y.minus-cubic.ensures.value ∙ ap neg y.copy.ensures.value ∙ two
-                ∙ ap (λ s. sign s ⊠ l) (sym y.if-jerk-eq2.is)
-              | inr m ↦
-                let none : Q0 ≡ Q0 ⊠ l = ring (reify atom) (unfold alike in tt) in
-                ap (λ z. z.0) m.cubic-is ∙ m.nought-cubic.ensures.value ∙ none
-                ∙ ap (λ s. s ⊠ l) (sym (neither g.jerk n.if-jerk-eq1.is m.if-jerk-eq2.is))
-            ]
-        ] in
     let inner = k.plus-inner.ensures.value
-        ∙ λ n. (k.times.ensures.value ∙ λ m. k.constant.ensures.value m ⊠ g.a.0) n ⊞ c n in
+        ∙ λ n. (k.times.ensures.value ∙ λ m. k.constant.ensures.value m ⊠ g.a.0) n ⊞ k.times-cubic.ensures.value n in
     let slope = k.plus-slope.ensures.value
         ∙ λ n. (k.times-2.ensures.value ∙ λ m. k.constant-2.ensures.value m ⊠ g.w.0) n
             ⊞ (k.times-3.ensures.value ∙ λ m. inner m ⊠ l) n in
     let whole' = k.plus.ensures.value ∙ λ n. g.q.0 ⊞ (k.times-4.ensures.value ∙ λ m. slope m ⊠ l) n in
-    let shape : g.q.0 ⊞ ((6 // (2 ^ 0)) ⊠ g.w.0 ⊞ ((3 // (2 ^ 0)) ⊠ g.a.0 ⊞ sign g.jerk ⊠ l) ⊠ l) ⊠ l
-            ≡ (advance (sign g.jerk) l (g.a.0, g.w.0, g.q.0)).2 = ring (reify atom) (unfold alike in tt) in
-    whole' ∙ shape ∙ ap (λ z. (advance (sign g.jerk) z (g.a.0, g.w.0, g.q.0)).2) k.sub-l.ensures.value
+    let shape : g.q.0 ⊞ ((6 // (2 ^ 0)) ⊠ g.w.0 ⊞ ((3 // (2 ^ 0)) ⊠ g.a.0 ⊞ g.rate.0 ⊠ l) ⊠ l) ⊠ l
+            ≡ (advance g.rate.0 l (g.a.0, g.w.0, g.q.0)).2 = ring (reify atom) (unfold alike in tt) in
+    whole' ∙ shape ∙ ap (λ z. (advance g.rate.0 z (g.a.0, g.w.0, g.q.0)).2) k.sub-l.ensures.value
     ∙ ap (λ z. height z k.args.at.now.0) (sym g.is)
-
--- ---- The greatest speed on a leg.
-
-still : (st : State3) (jerk : ℕ) (s e l : ℚ) → jerk ≢ 1 → jerk ≢ 2 → turns (st, jerk, s, e) l ≡ false
-still st jerk s e l a b = rw (differ jerk 1 a) (rw (differ jerk 2 b) refl)
-
-pub leg-swiftest-returns {𝓁} : leg-swiftest-returns-goal {𝓁}
-leg-swiftest-returns k =
-    let g = k.fields_of-g in
-    let l = k.sub-l.result.0 in
-    let a = g.a.0 in
-    let w = g.w.0 in
-    let st : State3 = (a, w, g.q.0) in
-    let G : Leg = (st, g.jerk, g.start.0, g.end.0) in
-    let H : ℚ = (1 // (2 ^ 1)) ⊠ (a ⊠ a) in
-    let B : ℚ = (1 // (2 ^ 1)) ⊠ (l ⊠ l) in
-    let half : k.times-half.result.0 ≡ H =
-        k.times-half.ensures.value ∙ λ n. k.constant.ensures.value n ⊠ k.times.ensures.value n in
-    let bent : k.times-bent.result.0 ≡ B =
-        k.times-bent.ensures.value ∙ λ n. k.constant-2.ensures.value n ⊠ k.times-2.ensures.value n in
-    let straight : k.plus-straight.result.0 ≡ w ⊞ a ⊠ l =
-        k.plus-straight.ensures.value ∙ λ n. w ⊞ k.times-3.ensures.value n in
-    let end' : k.if-jerk-eq1.value-field-0.0 ≡ (advance (sign g.jerk) l st).1 =
-        elim k.if-jerk-eq1.branch [
-          | inl y ↦
-            let one : (w ⊞ a ⊠ l) ⊞ B ≡ (advance (sign 1) l st).1 = ring (reify atom) (unfold alike in tt) in
-            ap (λ z. z.0) y.value-field-0-is ∙ y.plus.ensures.value ∙ (λ n. straight n ⊞ bent n) ∙ one
-            ∙ ap (λ s. (advance (sign s) l st).1) (sym y.if-jerk-eq1.is)
-          | inr n ↦
-            ap (λ z. z.0) n.value-field-0-is ∙ elim n.if-jerk-eq2.branch [
-              | inl y ↦
-                let two : (w ⊞ a ⊠ l) ⊟ B ≡ (advance (sign 2) l st).1 = ring (reify atom) (unfold alike in tt) in
-                ap (λ z. z.0) y.value-field-0-is ∙ y.sub-then-jerk-eq2.ensures.value
-                ∙ (λ i. straight i ⊟ bent i) ∙ two ∙ ap (λ s. (advance (sign s) l st).1) (sym y.if-jerk-eq2.is)
-              | inr m ↦
-                let none : w ⊞ a ⊠ l ≡ (advance Q0 l st).1 = ring (reify atom) (unfold alike in tt) in
-                ap (λ z. z.0) m.value-field-0-is ∙ straight ∙ none
-                ∙ ap (λ s. (advance s l st).1) (sym (neither g.jerk n.if-jerk-eq1.is m.if-jerk-eq2.is))
-            ]
-        ] in
-    let top : turns G l ≡ true → k.if-jerk-eq1.value-field-1.0 ≡ crest G = λ t.
-        elim k.if-jerk-eq1.branch [
-          | inl y ↦
-            let one : w ⊟ H ≡ w ⊟ sign 1 ⊠ H = ring (reify atom) (unfold alike in tt) in
-            ap (λ z. z.0) y.value-field-1-is ∙ y.sub.ensures.value ∙ (λ n. w ⊟ half n) ∙ one
-            ∙ ap (λ s. w ⊟ sign s ⊠ H) (sym y.if-jerk-eq1.is)
-          | inr n ↦
-            ap (λ z. z.0) n.value-field-1-is ∙ elim n.if-jerk-eq2.branch [
-              | inl y ↦
-                let two : w ⊞ H ≡ w ⊟ sign 2 ⊠ H = ring (reify atom) (unfold alike in tt) in
-                ap (λ z. z.0) y.value-field-1-is ∙ y.plus-then-jerk-eq2.ensures.value ∙ (λ i. w ⊞ half i) ∙ two
-                ∙ ap (λ s. w ⊟ sign s ⊠ H) (sym y.if-jerk-eq2.is)
-              | inr m ↦
-                absurd (false≢true (sym (still st g.jerk g.start.0 g.end.0 l n.if-jerk-eq1.is m.if-jerk-eq2.is) ∙ t))
-            ]
-        ] in
-    let E : ℚ → ℚ = λ z. larger (mag w) (mag (advance (sign g.jerk) z st).1) in
-    let F : ℚ → ℚ = λ z. cond (turns G z) (larger (E z) (mag (crest G))) (E z) in
-    let ends' : k.larger-ends.result.0 ≡ E l =
-        k.larger-ends.ensures.value
-        ∙ λ n. larger ((k.size_of.ensures.value ∙ ap mag k.copy.ensures.value) n)
-                 ((k.size_of-2.ensures.value ∙ ap mag end') n) in
-    let turn : k.turns.result ≡ turns G l = k.turns.ensures.value ∙ ap (λ z. turns z l) g.is in
-    let all : k.if-turns.value.0 ≡ F l =
-        elim k.if-turns.branch [
-          | inl y ↦
-            let t : turns G l ≡ true = sym turn ∙ y.if-turns.is in
-            ap (λ z. z.0) y.value-is ∙ y.larger.ensures.value
-            ∙ (λ n. larger (ends' n) ((y.size_of-then-turns.ensures.value ∙ ap mag (top t)) n))
-            ∙ ap (λ b. cond b (larger (E l) (mag (crest G))) (E l)) (sym t)
-          | inr n ↦
-            let t : turns G l ≡ false = sym turn ∙ n.if-turns.is in
-            ap (λ z. z.0) n.value-is ∙ ends' ∙ ap (λ b. cond b (larger (E l) (mag (crest G))) (E l)) (sym t)
-        ] in
-    all ∙ ap F k.sub-l.ensures.value ∙ ap (λ z. swiftest z) (sym g.is)
 
 -- ---- Where the searches begin.
 

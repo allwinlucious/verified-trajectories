@@ -20,8 +20,8 @@ pub struct Leg {
     pub a: D,
     pub w: D,
     pub q: D,
-    // The sign of the jerk: 1 up, 2 down, else none.
-    pub jerk: u32,
+    // The jerk over the jerk scale: 1, -1 or 0 for one joint, any number for a joint of a group.
+    pub rate: D,
     // The σ at the start and at the end.
     pub start: D,
     pub end: D,
@@ -29,14 +29,14 @@ pub struct Leg {
     pub last: D,
     ghost small: {
         (a.1 ≤ 4398046511104) × (w.1 ≤ 4398046511104) × (q.1 ≤ 4398046511104) × (start.1 ≤ 4398046511104)
-        × (end.1 ≤ 4398046511104) × (last.1 ≤ 4398046511104)
+        × (end.1 ≤ 4398046511104) × (last.1 ≤ 70368744177664) × (rate.1 ≤ 4398046511104)
     },
-    ghost ends: { last.0 ≡ specs.height ((a.0, w.0, q.0), jerk, start.0, end.0) end.0 },
+    ghost ends: { last.0 ≡ specs.height ((a.0, w.0, q.0), rate.0, start.0, end.0) end.0 },
 }
 
 impl Model for Leg {
     ghost Value = { specs.Leg };
-    ghost Leg = { λ a w q jerk start end last. ((a.0, w.0, q.0), jerk, start.0, end.0) };
+    ghost Leg = { λ a w q rate start end last. ((a.0, w.0, q.0), rate.0, start.0, end.0) };
 }
 
 /// A position and the σ at which it is taken.
@@ -49,6 +49,21 @@ pub struct Spot {
 impl Model for Spot {
     ghost Value = { specs.Spot };
     ghost Spot = { λ value time. (value, time) };
+}
+
+/// The rate of a phase with this sign: 1 up, 2 down, 0 none.
+#[total]
+pub fn sign(jerk: u32) -> D
+    ensures { result.0 ≡ specs.sign jerk }
+    ensures size { result.1 ≡ 0 }
+{
+    if jerk == 1 {
+        constant(1, 0)
+    } else if jerk == 2 {
+        minus(constant(1, 0))
+    } else {
+        nought()
+    }
 }
 
 // The leg of the phase (len, sets, acc, jerk) from the state (a, w, q) at σ = start. The phase and the state are
@@ -67,7 +82,7 @@ fn enter(na: &mut F, nw: &mut F, nq: &mut F, nend: &mut F, len: &F, sets: bool, 
         × (a.now.3 ≤ 44 + r) × (w.now.3 ≤ 88 + 2 * r) × (q.now.3 ≤ 132 + 3 * r) × (start.now.3 ≤ 36 + r) × (r ≤ 6)
     }
     ensures {
-        result ≡ (specs.enter (len.now.0, sets, acc.now.0, jerk) (a.now.0, w.now.0, q.now.0), jerk, start.now.0,
+        result ≡ (specs.enter (len.now.0, sets, acc.now.0, jerk) (a.now.0, w.now.0, q.now.0), specs.sign jerk, start.now.0,
                   start.now.0 ⊞ len.now.0)
     }
     ensures state {
@@ -83,7 +98,7 @@ fn enter(na: &mut F, nw: &mut F, nq: &mut F, nend: &mut F, len: &F, sets: bool, 
     let first = if sets { acc } else { a };
     advance(na, nw, nq, first, w, q, jerk, len, m, r, k, ll, c, t0, t1, t2);
     set_plus(nend, start, len);
-    Leg { a: heap(first), w: heap(w), q: heap(q), jerk, start: heap(start), end: heap(nend), last: heap(nq) }
+    Leg { a: heap(first), w: heap(w), q: heap(q), rate: sign(jerk), start: heap(start), end: heap(nend), last: heap(nq) }
 }
 
 /// The seven legs, one after the other from σ = 0, and the σ and the position at the end of the last one.
@@ -167,18 +182,11 @@ pub fn forward(legs: &[Leg]) -> bool
 pub fn mirror(g: &Leg) -> Leg
     ensures { result ≡ specs.mirror g.now }
 {
-    let jerk = if g.jerk == 1 {
-        2
-    } else if g.jerk == 2 {
-        1
-    } else {
-        0
-    };
     Leg {
         a: minus(copy(&g.a)),
         w: minus(copy(&g.w)),
         q: minus(copy(&g.q)),
-        jerk,
+        rate: minus(copy(&g.rate)),
         start: copy(&g.start),
         end: copy(&g.end),
         last: minus(copy(&g.last)),
@@ -196,6 +204,29 @@ pub fn mirrored(legs: &[Leg]) -> Vec<Leg>
     out
 }
 
+/// The leg whose height is the slope of this one: six times its speed.
+#[total]
+pub fn quick(g: &Leg) -> Leg
+    ensures { result ≡ specs.quick g.now }
+{
+    let l = sub(&g.end, &g.start);
+    let q = times(&constant(6, 0), &g.w);
+    let pull = plus(&times(&constant(6, 0), &g.a), &times(&constant(3, 0), &times(&g.rate, &l)));
+    let last = plus(&q, &times(&pull, &l));
+    Leg { a: copy(&g.rate), w: copy(&g.a), q, rate: nought(), start: copy(&g.start), end: copy(&g.end), last }
+}
+
+#[total]
+pub fn speeds(legs: &[Leg]) -> Vec<Leg>
+    ensures { result ≡ specs.speeds legs.now }
+{
+    let mut out = Vec::new();
+    for g in legs {
+        out.push(quick(g));
+    }
+    out
+}
+
 /// The position on the leg's cubic at σ.
 #[total]
 pub fn height(g: &Leg, at: &D) -> D
@@ -204,48 +235,38 @@ pub fn height(g: &Leg, at: &D) -> D
     ensures size { result.1 ≤ 70368744177664 }
 {
     let l = sub(at, &g.start);
-    let cubic = if g.jerk == 1 {
-        copy(&l)
-    } else if g.jerk == 2 {
-        minus(copy(&l))
-    } else {
-        nought()
-    };
+    let cubic = times(&g.rate, &l);
     let inner = plus(&times(&constant(3, 0), &g.a), &cubic);
     let slope = plus(&times(&constant(6, 0), &g.w), &times(&inner, &l));
     plus(&g.q, &times(&slope, &l))
 }
 
-// The local minimum where the acceleration is √d, under a jerk of 1 (up) or -1.
+// The local minimum where the acceleration is √d, under a rate above 0 (up) or below.
 #[total]
 fn bend(g: &Leg, up: bool, d: D) -> Option<Spot>
-    requires { d.1 ≤ 13194139533312 }
+    requires { d.1 ≤ 17592186044416 }
     ensures { result ≡ specs.bend g.now up d.0 }
 {
     if !leq(&nought(), &d) {
         return None;
     }
-    let lead = plus(&g.q, &times(&constant(3, 0), &times(&d, &g.a)));
+    let kk = times(&g.rate, &g.rate);
+    let lead = plus(&times(&kk, &g.q), &times(&constant(3, 0), &times(&d, &g.a)));
     let n = sub(&lead, &times(&times(&g.a, &g.a), &g.a));
     let r = times(&constant(4, 0), &times(&times(&d, &d), &d));
-    let at = if up { sub(&g.start, &g.a) } else { plus(&g.start, &g.a) };
+    let turned = sub(&times(&g.rate, &g.start), &g.a);
+    let (at, k) = if up { (turned, copy(&g.rate)) } else { (minus(turned), minus(copy(&g.rate))) };
     Some(Spot {
-        value: Root { n, r, m: constant(1, 0), up: false },
-        time: Root { n: at, r: d, m: constant(1, 0), up },
+        value: Root { n, r, m: kk, up: false },
+        time: Root { n: at, r: d, m: k, up },
     })
 }
 
-/// The local minimum of the leg's cubic, wherever it is, if there is one.
+// The local minimum of a leg without a jerk.
 #[total]
-pub fn dip(g: &Leg) -> Option<Spot>
-    ensures { result ≡ specs.dip g.now }
+fn flat(g: &Leg) -> Option<Spot>
+    ensures { result ≡ specs.flat g.now }
 {
-    if g.jerk == 1 {
-        return bend(g, true, sub(&times(&g.a, &g.a), &times(&constant(2, 0), &g.w)));
-    }
-    if g.jerk == 2 {
-        return bend(g, false, plus(&times(&g.a, &g.a), &times(&constant(2, 0), &g.w)));
-    }
     if leq(&g.a, &nought()) {
         return None;
     }
@@ -255,6 +276,19 @@ pub fn dip(g: &Leg) -> Option<Spot>
         value: Root { n, r: nought(), m: copy(&g.a), up: false },
         time: Root { n: at, r: nought(), m: copy(&g.a), up: false },
     })
+}
+
+/// The local minimum of the leg's cubic, wherever it is, if there is one.
+#[total]
+pub fn dip(g: &Leg) -> Option<Spot>
+    ensures { result ≡ specs.dip g.now }
+{
+    let zero = nought();
+    let down = leq(&g.rate, &zero);
+    if down && leq(&zero, &g.rate) {
+        return flat(g);
+    }
+    bend(g, !down, sub(&times(&g.a, &g.a), &times(&constant(2, 0), &times(&g.rate, &g.w))))
 }
 
 // The lower of two, and the first where they are level.
@@ -290,19 +324,13 @@ pub fn lowest(from: Spot, legs: &[Leg]) -> Spot
     best
 }
 
-/// The state in which the motion starts, as a point.
+/// The start of a motion, at the height q, as a point.
 #[total]
-pub fn origin(tr: &Trajectory, j: &D, down: bool) -> Spot
-    requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) }
-    ensures { result ≡ (specs.whole (specs.signed down (specs.initial tr.now).2), specs.whole 𝟘) }
+pub fn origin(q: &D) -> Spot
+    requires { q.now.1 ≤ 70368744177664 }
+    ensures { result ≡ (specs.whole q.now.0, specs.whole 𝟘) }
 {
-    let q = times(&constant(6, 0), &times(&times(j, j), &decode(tr.p0)));
-    let zero = nought();
-    if down {
-        Spot { value: whole(&minus(q)), time: whole(&zero) }
-    } else {
-        Spot { value: whole(&q), time: whole(&zero) }
-    }
+    Spot { value: whole(q), time: whole(&nought()) }
 }
 
 #[total]
@@ -314,61 +342,54 @@ pub fn size_of(x: D) -> D
     if leq(&nought(), &x) { x } else { minus(x) }
 }
 
-#[total]
-fn larger(x: D, y: D) -> D
-    requires { x.1 + y.1 < 2 ^ 64 }
-    ensures { result.0 ≡ specs.larger x.0 y.0 }
-    ensures size { (result.1 ≤ x.1) ⊎ (result.1 ≤ y.1) }
-{
-    if leq(&x, &y) { y } else { x }
-}
-
 // Whether the acceleration of a leg of the length l is zero somewhere on it, under a jerk.
 #[total]
 fn turns(g: &Leg, l: &D) -> bool
     requires { l.now.1 ≤ 8796093022208 }
     ensures { result ≡ specs.turns g.now l.now.0 }
 {
-    if g.jerk == 1 {
-        leq(&g.a, &nought()) && leq(&nought(), &plus(&g.a, l))
-    } else if g.jerk == 2 {
-        leq(&nought(), &g.a) && leq(&g.a, l)
+    let zero = nought();
+    let last = plus(&g.a, &times(&g.rate, l));
+    if leq(&g.rate, &zero) {
+        !leq(&zero, &g.rate) && (leq(&zero, &g.a) && leq(&last, &zero))
     } else {
-        false
+        leq(&g.a, &zero) && leq(&zero, &last)
     }
 }
 
-// The greatest speed on a leg, in the scale w = j v: at its start, at its end, or where its acceleration is
-// zero.
+// Whether miss ≤ u c for the greatest speed u on the leg, in the scale w = j v.
 #[total]
-fn swiftest(g: &Leg) -> D
-    ensures { result.0 ≡ specs.swiftest g.now }
-    ensures size { result.1 ≤ 70368744177664 }
+fn covers(g: &Leg, miss: &D, c: &D) -> bool
+    requires { (miss.now.1 ≤ 70368744177664) × (c.now.1 ≤ 70368744177664) }
+    ensures { result ≡ specs.covers g.now miss.now.0 c.now.0 }
 {
+    if leq(miss, &times(&size_of(copy(&g.w)), c)) {
+        return true;
+    }
     let l = sub(&g.end, &g.start);
-    let half = times(&constant(1, 1), &times(&g.a, &g.a));
-    let bent = times(&constant(1, 1), &times(&l, &l));
-    let straight = plus(&g.w, &times(&g.a, &l));
-    let (last, crest) = if g.jerk == 1 {
-        (plus(&straight, &bent), sub(&g.w, &half))
-    } else if g.jerk == 2 {
-        (sub(&straight, &bent), plus(&g.w, &half))
-    } else {
-        (straight, nought())
-    };
-    let ends = larger(size_of(copy(&g.w)), size_of(last));
-    if turns(g, &l) { larger(ends, size_of(crest)) } else { ends }
+    let bent = times(&constant(1, 1), &times(&g.rate, &times(&l, &l)));
+    let last = plus(&plus(&g.w, &times(&g.a, &l)), &bent);
+    if leq(miss, &times(&size_of(last), c)) {
+        return true;
+    }
+    if !turns(g, &l) {
+        return false;
+    }
+    let k = times(&constant(2, 0), &g.rate);
+    let crest = sub(&times(&k, &g.w), &times(&g.a, &g.a));
+    leq(&times(&size_of(k), miss), &times(&size_of(crest), c))
 }
 
-/// The greatest speed of the motion, in the scale w = j v.
+/// Whether miss ≤ u c for the greatest speed u on any of the legs, in the scale w = j v.
 #[total]
-pub fn peak(legs: &[Leg]) -> D
-    ensures { result.0 ≡ specs.peak 𝟘 legs.now }
-    ensures size { result.1 ≤ 70368744177664 }
+pub fn covered(legs: &[Leg], miss: &D, c: &D) -> bool
+    requires { (miss.now.1 ≤ 70368744177664) × (c.now.1 ≤ 70368744177664) }
+    ensures { result ≡ specs.covered legs.now miss.now.0 c.now.0 }
 {
-    let mut best = nought();
     for g in legs {
-        best = larger(best, swiftest(g));
+        if covers(g, miss, c) {
+            return true;
+        }
     }
-    best
+    leq(miss, &nought())
 }

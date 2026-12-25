@@ -1,5 +1,5 @@
-// The motion library for C++17: a thin layer over motion.h, motion_controller.h and motion_joints_controller.h, which say
-// what each call means. It decides nothing about a motion: the C functions do. No proof covers this header (docs/trust.md).
+// The motion library for C++17: a thin layer over motion.h, motion_controller.h, motion_joints_controller.h and
+// motion_queries.h, which say what each call means. It decides nothing about a motion: the C functions do. No proof covers this header (docs/trust.md).
 //
 //     #include <motion.hpp>
 //     const motion::Input input{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 3, 20}};  // control, current, target, limits
@@ -26,16 +26,22 @@
 #include "motion.h"
 #include "motion_controller.h"
 #include "motion_joints_controller.h"
+#include "motion_queries.h"
 
 namespace motion {
 
 using State = motion_state;        // p, v, a
 using Limits = motion_limits;      // v_max, a_max, j_max
 using Input = motion_input;        // control, current, target, limits
-using Output = motion_output;      // state, time, finished, new_calculation
+using Output = motion_output;      // state, time, finished, new_calculation, jerk
 using Joint = motion_joint;        // mode, control, current, target, limits
 using Reason = motion_reason;      // rule (0: accepted), joint, value, text
 using Times = motion_times;        // seconds[]
+using Range = motion_range;        // least, least_at, greatest, greatest_at
+using Instant = motion_instant;    // found (0: never), time
+using Span = motion_span;          // first, last, first_joint, last_joint
+using Phase = motion_phase;        // start, length, jerk, p, v, a
+using Phases = motion_phase_list;  // count, phases[]
 
 // ---- Errors ----
 
@@ -165,6 +171,16 @@ struct Trajectory : motion_trajectory {
     Result<State> sample(double t) const { return detail::call(State{}, motion_sample, this, t); }
     Result<double> duration() const { return detail::call(0.0, motion_duration, this); }
     Result<double> jerk(double t) const { return detail::call(0.0, motion_jerk, this, t); }
+
+    // Questions about the motion from its start to its end: motion_queries.h.
+    Result<Range> extrema() const { return detail::call(Range{}, motion_extrema, this); }
+    Result<Instant> first_time_at(double position, double after = 0) const {
+        return detail::call(Instant{}, motion_first_time_at, this, position, after);
+    }
+    Result<Instant> first_time_at_speed(double speed, double after = 0) const {
+        return detail::call(Instant{}, motion_first_time_at_speed, this, speed, after);
+    }
+    Result<Phases> phases() const { return detail::call(Phases{}, motion_phases, this); }
 };
 
 inline Result<Trajectory> plan(const Input &input) { return detail::call(Trajectory{}, motion_plan, &input); }
@@ -314,6 +330,17 @@ private:
 struct Move : motion_move {
     Result<State> sample(double t) const { return detail::call(State{}, motion_move_sample, this, t); }
     Result<double> duration() const { return detail::call(0.0, motion_move_duration, this); }
+    Result<double> jerk(double t) const { return detail::call(0.0, motion_move_jerk, this, t); }
+
+    // Questions about the motion from its start to its end: motion_queries.h.
+    Result<Range> extrema() const { return detail::call(Range{}, motion_move_extrema, this); }
+    Result<Instant> first_time_at(double position, double after = 0) const {
+        return detail::call(Instant{}, motion_move_first_time_at, this, position, after);
+    }
+    Result<Instant> first_time_at_speed(double speed, double after = 0) const {
+        return detail::call(Instant{}, motion_move_first_time_at_speed, this, speed, after);
+    }
+    Result<Phases> phases() const { return detail::call(Phases{}, motion_move_phases, this); }
 };
 
 struct Moves : motion_moves {  // cycles, joints[]
@@ -322,6 +349,8 @@ struct Moves : motion_moves {  // cycles, joints[]
     Move operator[](std::size_t i) const { return {joints[i]}; }  // i < count
     template <class P, class V, class A>
     Status sample(double t, P &&p, V &&v, A &&a) const { return detail::sample(*this, t, p, v, a); }
+    // `last` is the duration of the whole plan; `first` is less where joints arrive separately.
+    Result<Span> duration() const { return detail::call(Span{}, motion_moves_duration, this, count); }
 };
 
 inline Result<Moves> plan_joints(const motion_joints &input) {

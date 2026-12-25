@@ -1,0 +1,58 @@
+#![dialect(Rust)]
+
+// Wrong answers to what the jerk of a joint of a group is at a time. src/one_jerk.rt proves that the contract admits one.
+
+use motion::input::Error;
+use shared_motion::jerk::jerk;
+use shared_motion::sample::Shared;
+
+#[cfg(test)]
+use crate::wrong::follower;
+
+const ONE: u64 = 4607182418800017408;
+
+/// The jerk of the motion that the joints on a line follow, without this joint's own scale.
+pub fn unscaled(m: &Shared, t: f64) -> Result<f64, Error> {
+    let mut one = *m;
+    one.num = ONE;
+    one.den = ONE;
+    jerk(&one, t)
+}
+
+/// The jerk of the lower one of the two rows, without the mix.
+pub fn one_row(m: &Shared, t: f64) -> Result<f64, Error> {
+    let mut one = *m;
+    one.weight = 0;
+    jerk(&one, t)
+}
+
+/// At a switch the jerk of the phase that ends there, and at the end of the motion that of its last phase.
+pub fn before(m: &Shared, t: f64) -> Result<f64, Error> {
+    let bits = t.to_bits();
+    jerk(m, f64::from_bits(if bits == 0 { 0 } else { bits - 1 }))
+}
+
+#[cfg(test)]
+fn number(answer: Result<f64, Error>) -> f64 {
+    match answer {
+        Ok(x) => x,
+        Err(_) => panic!(),
+    }
+}
+
+#[test]
+fn a_part_of_the_motion_is_missed() {
+    let m = follower();
+    let right = number(jerk(&m, 0.0));
+    assert!(right != 0.0);
+    assert!(number(unscaled(&m, 0.0)) == 2.0 * right);
+    assert!(number(one_row(&m, 0.0)) != right);
+}
+
+#[test]
+fn the_end_is_missed() {
+    let m = follower();
+    let end = f64::from_bits(m.t);
+    assert!(number(jerk(&m, end)) == 0.0);
+    assert!(number(before(&m, end)) != 0.0);
+}

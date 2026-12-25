@@ -1,0 +1,231 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Joint ⦃this_target : ThisTarget⦄ where
+
+-- No motion that `joint_modes` plans is refused: the phases of a group's motion take its whole duration, forward in time.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, Some, [], cond, eqb, false, length, ltb, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≤◌ as ◌≦◌, ◌+◌, ◌-◌ as ◌-ₙ◌, ◌++◌
+from Rattle.group_motion.types use group-Pace
+from Rattle.joint_modes.specs use All-keep, Keeps, Keeps-as, Keeps-motion, Kept, Planned
+from Rattle.joint_modes.specs.Lemmas.Lengths use All-last, Lasts, planned-lasts
+from Rattle.joint_modes.types use
+    IfNecessary, Independent, Line, Off, Own, Shared, Time, joints-Joint, joints-Mode, joints-Plan, motion-Motion
+from Rattle.motion.specs use Brief
+from Rattle.motion.specs.Raise use Always
+from Rattle.queries.types use extrema-Extrema
+from RattleFloats.Ieee use Float
+from Rattle.motion.types use input-Error, input-Input, sample-Trajectory
+from Rattle.queries.crate.needs use
+    joint-motion_extrema-returns-clause-accepts-goal, joint-motion_first_time_at-returns-clause-replies-goal,
+    joint-motion_first_time_at_speed-returns-clause-replies-goal
+from Rattle.queries.crate.proofs.Agree use amount, lasts
+from Rattle.queries.crate.proofs.Answers use join
+from Rattle.queries.crate.proofs.Facts use leb_no, leb_yes, which
+from Rattle.queries.crate.proofs.Zero use no, yes
+from Rattle.queries.specs use
+    Accepts, In-plan, Motion, Replies, SharedAccepts, SharedReplies, MotionAccepts, MotionReplies, Moves, Short, Stage, State3, Unplanned, advance, blend, forward, lasting, opens, pushed, ruled, sign, staged, stages, starts,
+    value, weave
+from Rattle.shared_motion.specs use
+    Fills, Formed, Onward, Phase, Spanned, apart, back, cruise, height as rise, high, is-down, lengths, level, low, negative, ramps, row, turn, up, whole
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.List use get_elem?
+from native.Rat use total
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use Bool-discrete, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- A row has nine phases at most.
+
+snoc-length : (xs : List Phase) (x : Phase) → length (xs ++ (x ∷ [])) ≡ suc (length xs)
+snoc-length [] x = refl
+snoc-length (y ∷ xs) x = ap suc (snoc-length xs x)
+
+either-few : (c : Bool) (xs ys : List Phase) (n : ℕ) → length xs ≦ n → length ys ≦ n → length (cond c xs ys) ≦ n
+either-few true xs ys n a b = a
+either-few false xs ys n a b = b
+
+ramps-few : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → length (ramps down n p z h k b f s) ≦ 7
+ramps-few down n p z h k b f s = either-few (eqb n 1) (cruise down p z h k b f s) (turn down (eqb n 0) p z h k b f s) 7 omega omega
+
+apart-few : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → length (apart down n p z h k b f s) ≦ 9
+apart-few down n p z h k b f s =
+    let inner = ramps down n p z h k Q0 Q0 (s ⊟ (rise b ⊞ rise f)) in
+    let first : Phase = (rise b, back (negative b)) in
+    omega (snoc-length (first ∷ inner) (rise f, up (negative f)), ramps-few down n p z h k Q0 Q0 (s ⊟ (rise b ⊞ rise f)))
+
+row-few : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → length (row down n p z h k b f s) ≦ 9
+row-few down n p z h k b f s =
+    either-few (ltb n 3) (ramps down n p z h k b f s) (apart down (n -ₙ 3) p z h k b f s) 9
+      (omega (ramps-few down n p z h k b f s)) (apart-few down (n -ₙ 3) p z h k b f s)
+
+-- ---- The stages go forward and take the time of the rows.
+
+abbrev Ahead : List Stage → Type 0
+Ahead [] = ⊤
+Ahead (g ∷ gs) = (Q0 ≼ g.0) × Ahead gs
+
+goes-forward : (gs : List Stage) (x : State3) (σ : ℚ) → Ahead gs → forward (staged gs x σ) ≡ true
+goes-forward [] x σ h = refl
+goes-forward (g ∷ gs) x σ h =
+    join _ _ (leb_yes σ (σ ⊞ g.0) (lin h.0 (reify atom) unfold follows in tt)) (goes-forward gs (advance g.3 g.0 (opens g x)) (σ ⊞ g.0) h.1)
+
+ruled-on : (n : ℚ) (ps : List Phase) → Onward ps → Ahead (ruled n ps) × (amount (ruled n ps) ≡ lengths ps)
+ruled-on n [] h = (tt, refl)
+ruled-on n (p ∷ ps) h = let r = ruled-on n ps h.1 in ((h.0, r.0), ap (λ z. p.0 ⊞ z) r.1)
+
+pushed-on : (n j : ℚ) (ps : List Phase) → Onward ps → Ahead (pushed n j ps) × (amount (pushed n j ps) ≡ lengths ps)
+pushed-on n j [] h = (tt, refl)
+pushed-on n j (p ∷ ps) h = let r = pushed-on n j ps h.1 in ((h.0, r.0), ap (λ z. p.0 ⊞ z) r.1)
+
+abbrev Covers : ℚ → List Stage → Type 0
+Covers s gs = Ahead gs × (amount gs ≡ s)
+
+-- Two rows of the same length, merged with enough fuel.
+woven-on : (n w : ℚ) (f : ℕ) (ps qs : List Phase) → length ps + length qs ≦ f → Onward ps → Onward qs → lengths ps ≡ lengths qs
+    → Covers (lengths ps) (blend n w (weave f ps qs))
+woven-on n w zero [] qs few a b e = (tt, refl)
+woven-on n w zero (p ∷ ps) qs few a b e = absurd omega
+woven-on n w (suc f) [] qs few a b e = (tt, refl)
+woven-on n w (suc f) (p ∷ ps) [] few a b e = (tt, sym e)
+woven-on n w (suc f) (p ∷ ps) (q ∷ qs) few a b e = elim (which (leb p.0 q.0)) [
+  | inl first ↦
+    let rest = weave f ps ((q.0 ⊟ p.0, q.1) ∷ qs) in
+    let list : blend n w (weave (suc f) (p ∷ ps) (q ∷ qs)) ≡ blend n w ((p.0, p.1, q.1) ∷ rest) =
+      ap (λ b. blend n w (cond b ((p.0, p.1, q.1) ∷ rest) ((q.0, p.1, q.1) ∷ weave f ((p.0 ⊟ q.0, p.1) ∷ ps) qs))) first in
+    let left : Q0 ≼ q.0 ⊟ p.0 = lin (yes _ _ first) (reify atom) unfold follows in tt in
+    let same : lengths ps ≡ (q.0 ⊟ p.0) ⊞ lengths qs = shorter p.0 (lengths ps) q.0 (lengths qs) e in
+    let r = woven-on n w f ps ((q.0 ⊟ p.0, q.1) ∷ qs) omega a.1 (left, b.1) same in
+    subst (Covers (lengths (p ∷ ps))) (sym list) ((a.0, r.0), ap (λ z. p.0 ⊞ z) r.1)
+  | inr first ↦
+    let rest = weave f ((p.0 ⊟ q.0, p.1) ∷ ps) qs in
+    let list : blend n w (weave (suc f) (p ∷ ps) (q ∷ qs)) ≡ blend n w ((q.0, p.1, q.1) ∷ rest) =
+      ap (λ b. blend n w (cond b ((p.0, p.1, q.1) ∷ weave f ps ((q.0 ⊟ p.0, q.1) ∷ qs)) ((q.0, p.1, q.1) ∷ rest))) first in
+    let left : Q0 ≼ p.0 ⊟ q.0 = lin (total _ _ (no _ _ first)) (reify atom) unfold follows in tt in
+    let same : (p.0 ⊟ q.0) ⊞ lengths ps ≡ lengths qs = sym (shorter q.0 (lengths qs) p.0 (lengths ps) (sym e)) in
+    let r = woven-on n w f ((p.0 ⊟ q.0, p.1) ∷ ps) qs omega (left, a.1) b.1 same in
+    let back : q.0 ⊞ ((p.0 ⊟ q.0) ⊞ lengths ps) ≡ p.0 ⊞ lengths ps = ring (reify atom) (unfold alike in tt) in
+    subst (Covers (lengths (p ∷ ps))) (sym list) ((b.0, r.0), ap (λ z. q.0 ⊞ z) r.1 ∙ back)
+]
+  where
+    shorter : (a x b y : ℚ) → a ⊞ x ≡ b ⊞ y → x ≡ (b ⊟ a) ⊞ y
+    shorter a x b y e =
+        let one' : x ≡ (a ⊞ x) ⊟ a = ring (reify atom) (unfold alike in tt) in
+        let two : (b ⊞ y) ⊟ a ≡ (b ⊟ a) ⊞ y = ring (reify atom) (unfold alike in tt) in
+        one' ∙ ap (λ z. z ⊟ a) e ∙ two
+
+abbrev one-row : sample-Shared → List Phase
+one-row m = level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)
+
+abbrev speed-row : sample-Shared → List Phase
+speed-row m = level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)
+
+stages-on : (m : sample-Shared) → Formed m → Spanned m → Covers (whole m) (stages m)
+stages-on m formed spanned = go (eqb m.kind 0) (eqb m.kind 1) (eqb m.kind 2) (leb (whole m) (value m.l0)) refl spanned.0
+  where
+    long : Q0 ≼ whole m
+    long = lin (total _ _ formed.8 ✕ formed.10) (reify atom) unfold follows in tt
+    go : (a b c e : Bool) → leb (whole m) (value m.l0) ≡ e
+        → cond a (Fills (whole m) (low m) × Fills (whole m) (high m)) (cond b (Fills (whole m) (one-row m)) (cond c ((whole m ≼ value m.l0) ⊎ Fills (whole m) (speed-row m)) ⊤))
+        → Covers (whole m)
+            (cond a (blend (value m.num) (value m.weight) (weave 18 (low m) (high m)))
+              (cond b (ruled (value m.num) (one-row m)) (cond c (cond e ((whole m, true, value m.num ⊠ (sign (up (is-down m)) ⊠ value m.j), Q0) ∷ []) (pushed (value m.num) (value m.j) (speed-row m))) ((whole m, false, Q0, Q0) ∷ []))))
+    go true b c e _ h =
+        let few = row-few true m.l0 (value m.l1) (value m.l2) (value m.l3) (value m.l4) (value m.ra) (value m.raf) (whole m) in
+        let few' = row-few false m.h0 (value m.h1) (value m.h2) (value m.h3) (value m.h4) (value m.ra) (value m.raf) (whole m) in
+        let r = woven-on (value m.num) (value m.weight) 18 (low m) (high m) omega h.0.0 h.1.0 (h.0.1 ∙ sym h.1.1) in
+        (r.0, r.1 ∙ h.0.1)
+    go false true c e _ h = let r = ruled-on (value m.num) (one-row m) h.0 in (r.0, r.1 ∙ h.1)
+    go false false true true _ h = ((long, tt), ring (reify atom) (unfold alike in tt))
+    go false false true false e (inl far) = absurd (false≢true (sym e ∙ leb_yes _ _ far))
+    go false false true false e (inr h) = let r = pushed-on (value m.num) (value m.j) (speed-row m) h.0 in (r.0, r.1 ∙ h.1)
+    go false false false e _ h = ((long, tt), ring (reify atom) (unfold alike in tt))
+
+pub short : (m : sample-Shared) → Formed m → Spanned m → Short m
+short m formed spanned =
+    let r = stages-on m formed spanned in
+    ((formed, goes-forward (stages m) (starts m) Q0 r.0, lasts (stages m) Q0 ∙ ap (λ z. Q0 ⊞ z) r.1 ∙ ring (reify atom) (unfold alike in tt)),
+     lin spanned.1 (reify atom) unfold follows in tt)
+
+-- ---- In a plan.
+
+abbrev Answerable : motion-Motion → Type 0
+Answerable (Own tr) = (Motion tr × Brief tr) ⊎ ((i : input-Input) × Always i tr)
+Answerable (Shared m) = Short m
+
+moving : (i : input-Input) (m : motion-Motion) → Keeps-motion i m → Lasts m → Answerable m
+moving i (Own tr) k l = inr (i, k.0)
+moving i (Shared m) k l = short m k.0 l
+
+by-mode : (d : joints-Mode) (i : input-Input) (m : motion-Motion) → Keeps-as d i m → Lasts m → Answerable m
+by-mode Off i (Own tr) k l = inl ((k.4, k.3, k.7.0), k.7.1)
+by-mode Off i (Shared m) k l = absurd k
+by-mode Time i m k l = moving i m k l
+by-mode Line i m k l = moving i m k l
+by-mode IfNecessary i m k l = moving i m k l
+by-mode Independent i m k l = moving i m k l
+
+one-of : (js : List joints-Joint) (ms : List motion-Motion) (n : ℕ) (m : motion-Motion) → All-keep js ms → All-last ms
+    → get_elem? ms n ≡ Some m → Answerable m
+one-of [] [] n m k l at = absurd (grind (at))
+one-of [] (x ∷ ms) n m k l at = absurd k
+one-of (j ∷ js) [] n m k l at = absurd k
+one-of (j ∷ js) (x ∷ ms) zero m k l at = subst Answerable (grind (at)) (by-mode j.mode j.input x k.0 l.0)
+one-of (j ∷ js) (x ∷ ms) (suc n) m k l at = one-of js ms n m k.1 l.1 at
+
+pub in-plan : (m : motion-Motion) → In-plan m → Answerable m
+in-plan m (js, pace, p, n, planned, kept, at) = one-of js p.motions n m kept (planned-lasts js pace p planned) at
+
+pub own-refused : (tr : sample-Trajectory) → Unplanned tr → ¬ (In-plan (Own tr))
+own-refused tr un h = elim (in-plan (Own tr) h) [ | inl a ↦ un.0 a | inr a ↦ un.1 a.0 a.1 ]
+
+pub shared-refused : (m : sample-Shared) → ¬ (Short m) → ¬ (In-plan (Shared m))
+shared-refused m un h = un (in-plan (Shared m) h)
+
+-- ---- What the functions promise.
+
+accept-own : (tr : sample-Trajectory) (r : Result extrema-Extrema input-Error) → Accepts tr r → MotionAccepts (Own tr) r
+accept-own tr (Ok out) h = record { lower = tt }
+accept-own tr (Err e) h = own-refused tr h
+
+accept-shared : (m : sample-Shared) (r : Result extrema-Extrema input-Error) → SharedAccepts m r → MotionAccepts (Shared m) r
+accept-shared m (Ok out) h = record { lower = tt }
+accept-shared m (Err e) h = shared-refused m h
+
+reply-own : (tr : sample-Trajectory) (x from' : Float) (r : Result (Option Float) input-Error) → Replies tr x from' r → MotionReplies (Own tr) x from' r
+reply-own tr x from' (Ok out) h = record { lower = tt }
+reply-own tr x from' (Err e) h = λ asked. own-refused tr (h asked)
+
+reply-shared : (m : sample-Shared) (x from' : Float) (r : Result (Option Float) input-Error) → SharedReplies m x from' r → MotionReplies (Shared m) x from' r
+reply-shared m x from' (Ok out) h = record { lower = tt }
+reply-shared m x from' (Err e) h = λ asked. shared-refused m (h asked)
+
+pub joint-motion_extrema-returns-clause-accepts {𝓁} : joint-motion_extrema-returns-clause-accepts-goal {𝓁}
+joint-motion_extrema-returns-clause-accepts k = elim k.match-motion.branch [
+  | inl way ↦
+    subst (λ r. MotionAccepts k.args.motion.now r) (sym way.value-is)
+      (subst (λ z. MotionAccepts z way.extrema.result) (sym way.in-Own.is) (accept-own _ _ way.extrema.ensures.accepts))
+  | inr way ↦
+    subst (λ r. MotionAccepts k.args.motion.now r) (sym way.value-is)
+      (subst (λ z. MotionAccepts z way.shared_extrema.result) (sym way.in-Shared.is) (accept-shared _ _ way.shared_extrema.ensures.accepts))
+]
+
+pub joint-motion_first_time_at-returns-clause-replies {𝓁} : joint-motion_first_time_at-returns-clause-replies-goal {𝓁}
+joint-motion_first_time_at-returns-clause-replies k = elim k.match-motion.branch [
+  | inl way ↦
+    subst (λ r. MotionReplies k.args.motion.now k.args.position k.args.after r) (sym way.value-is)
+      (subst (λ z. MotionReplies z k.args.position k.args.after way.first_time_at.result) (sym way.in-Own.is) (reply-own _ _ _ _ way.first_time_at.ensures.replies))
+  | inr way ↦
+    subst (λ r. MotionReplies k.args.motion.now k.args.position k.args.after r) (sym way.value-is)
+      (subst (λ z. MotionReplies z k.args.position k.args.after way.shared_first_time_at.result) (sym way.in-Shared.is) (reply-shared _ _ _ _ way.shared_first_time_at.ensures.replies))
+]
+
+pub joint-motion_first_time_at_speed-returns-clause-replies {𝓁} : joint-motion_first_time_at_speed-returns-clause-replies-goal {𝓁}
+joint-motion_first_time_at_speed-returns-clause-replies k = elim k.match-motion.branch [
+  | inl way ↦
+    subst (λ r. MotionReplies k.args.motion.now k.args.speed k.args.after r) (sym way.value-is)
+      (subst (λ z. MotionReplies z k.args.speed k.args.after way.first_time_at_speed.result) (sym way.in-Own.is) (reply-own _ _ _ _ way.first_time_at_speed.ensures.replies))
+  | inr way ↦
+    subst (λ r. MotionReplies k.args.motion.now k.args.speed k.args.after r) (sym way.value-is)
+      (subst (λ z. MotionReplies z k.args.speed k.args.after way.shared_first_time_at_speed.result) (sym way.in-Shared.is) (reply-shared _ _ _ _ way.shared_first_time_at_speed.ensures.replies))
+]

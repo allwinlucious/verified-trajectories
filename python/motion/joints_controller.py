@@ -118,7 +118,7 @@ class JointController(_Locked):
                 size = self._raw.size
             break
         return JointsOutput([Output(State(one.state.p, one.state.v, one.state.a), bool(one.finished),
-                                    bool(one.new_calculation), one.time) for one in out.joints[:size]],
+                                    bool(one.new_calculation), one.time, one.jerk) for one in out.joints[:size]],
                             bool(out.finished), bool(out.new_calculation))
 
     def stop(self, limits):

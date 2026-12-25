@@ -68,6 +68,32 @@ static motion::Input any_input() {
     return input;
 }
 
+// The questions about a motion, next to the four C calls; `raw` is the C struct of `mine`.
+template <class Mine, class Raw, class Extrema, class First, class Listed>
+static void questions(const Mine &mine, const Raw &raw, Extrema extrema, First at, First at_speed, Listed phases) {
+    motion_range range{};
+    CHECK(agrees(mine.extrema(), extrema(&raw, &range), range));
+    motion_phase_list list{};
+    CHECK(agrees(mine.phases(), phases(&raw, &list), list));
+    const auto equal = [&raw](const motion::Result<motion::Instant> &result, First function, double x, double after) {
+        motion_instant one{};
+        const std::uint32_t code = function(&raw, x, after, &one);
+        CHECK(std::uint32_t(result.error()) == code);
+        if (code == MOTION_OK) CHECK(result.value().found == one.found && same(result.value().time, one.time));
+        return code == MOTION_OK && one.found != 0;
+    };
+    // The start is always there, at the time 0.
+    const double start = mine.sample(0).value().p;
+    equal(mine.first_time_at(start), at, start, 0);
+    for (const double x : {uniform(-2, 2), 0., 1e6, double(NAN)}) {
+        for (const double after : {uniform(0, 1), -1.}) {
+            equal(mine.first_time_at(x, after), at, x, after);
+            equal(mine.first_time_at_speed(x, after), at_speed, x, after);
+        }
+    }
+    CHECK(mine.first_time_at(1e6).value().found == 0);
+}
+
 static void one_joint() {
     int planned = 0, refused = 0, too_long = 0, still = 0, unbounded = 0;
     for (int n = 0; n < 5000; n++) {
@@ -95,6 +121,7 @@ static void one_joint() {
         if (code != MOTION_OK) continue;
         double seconds = 0;
         CHECK(agrees(mine.value().duration(), motion_duration(&move, &seconds), seconds));
+        if (n % 10 == 0) questions(mine.value(), move, motion_extrema, motion_first_time_at, motion_first_time_at_speed, motion_phases);
         for (const double t : {0., uniform(0, 1) * seconds, seconds, seconds + 1, -1., double(NAN)}) {
             motion_state s{};
             double jerk = 0;
@@ -218,6 +245,8 @@ static void joints_with_modes() {
         (plan.ok() ? planned : refused)++;
         named += plan.joint() != MOTION_NO_JOINT;
         if (!plan.ok()) continue;
+        motion_span span{};
+        CHECK(agrees(plan.value().duration(), motion_moves_duration(&moves, std::uint32_t(size), &span), span));
         std::vector<double> sp(size), sv(size), sa(size);
         CHECK(plan.value().sample(.3, sp, sv, sa).ok());
         for (std::size_t i = 0; i < size; i++) {
@@ -225,6 +254,13 @@ static void joints_with_modes() {
             double seconds = 0;
             CHECK(motion_move_sample(&moves.joints[i], .3, &s) == MOTION_OK && same(s, motion_state{sp[i], sv[i], sa[i]}));
             CHECK(agrees(plan.value()[i].duration(), motion_move_duration(&moves.joints[i], &seconds), seconds));
+            for (const double t : {0., uniform(0, 1) * seconds, seconds, -1., double(NAN)}) {
+                double jerk = 0;
+                CHECK(agrees(plan.value()[i].jerk(t), motion_move_jerk(&moves.joints[i], t, &jerk), jerk));
+            }
+            if (n % 10 == 0)
+                questions(plan.value()[i], moves.joints[i], motion_move_extrema, motion_move_first_time_at,
+                          motion_move_first_time_at_speed, motion_move_phases);
         }
     }
     CHECK(planned > 300 && refused > 100 && named > 100);

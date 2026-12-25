@@ -160,7 +160,7 @@ def main():
     OUT.mkdir(parents=True)
 
     top = f"motion-{number}-linux-x86_64"
-    headers = ("motion.h", "motion_controller.h", "motion_joints_controller.h", "motion.hpp")
+    headers = ("motion.h", "motion_controller.h", "motion_joints_controller.h", "motion_queries.h", "motion.hpp")
     archive(OUT / f"{top}.tar.gz", top, notices + [
         (f"include/{name}", (ROOT / "include" / name).read_bytes(), 0o644) for name in headers
     ] + [
@@ -188,6 +188,7 @@ def main():
     contents = f"Wheel-Version: 1.0\nGenerator: tools/release.py\nRoot-Is-Purelib: false\nTag: {tag}\n"
     wheel(OUT / f"{DISTRIBUTION}-{number}-{tag}.whl", info, [
         ("motion/__init__.py", (ROOT / "python/motion/__init__.py").read_bytes(), 0o644),
+        ("motion/queries.py", (ROOT / "python/motion/queries.py").read_bytes(), 0o644),
         ("motion/controller.py", (ROOT / "python/motion/controller.py").read_bytes(), 0o644),
         ("motion/joints_controller.py", (ROOT / "python/motion/joints_controller.py").read_bytes(), 0o644),
         ("motion/libmotion.so", library, 0o755),

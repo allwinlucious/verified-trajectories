@@ -70,6 +70,8 @@ def follow(name, c):
         expect(output.new_calculation == (k == 1), f"{name}: planned in cycle {k}")
         expect(output.time == k * cycle, f"{name}: time {output.time} in cycle {k}")
         expect(state == trajectory.sample(k * cycle), f"{name}: cycle {k} is not the sample at {k * cycle}")
+        expect(output.jerk == trajectory.jerk(k * cycle), f"{name}: jerk {output.jerk} in cycle {k}")
+        expect(not finished or output.jerk == 0, f"{name}: a jerk after the end")
         expect(finished == (k * cycle > T) or k * cycle == T, f"{name}: finished is {finished} at {k * cycle} of {T}")
         expect(abs(state.a) <= c["a_max"] * ROOM, f"{name}: acceleration {state.a}")
         if c["control"] == "position" and (not finished or c["target"][2] == 0):

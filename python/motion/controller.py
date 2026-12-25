@@ -27,6 +27,7 @@ class Output(NamedTuple):
     finished: bool
     new_calculation: bool
     time: float
+    jerk: float  # of the motion from the time of this state on
 
 
 class _Controller(ctypes.Structure):
@@ -40,7 +41,7 @@ _IDLE, _STOPPING = 0, 2  # _Controller.mode before the first motion, and during 
 
 class _Output(ctypes.Structure):
     _fields_ = [("state", _State), ("time", ctypes.c_double), ("finished", ctypes.c_uint32),
-                ("new_calculation", ctypes.c_uint32)]
+                ("new_calculation", ctypes.c_uint32), ("jerk", ctypes.c_double)]
 
 
 class _Locked:
@@ -96,7 +97,7 @@ class Controller(_Locked):
                     raise _explained(error, request) from None
             break
         return Output(State(out.state.p, out.state.v, out.state.a), bool(out.finished),
-                      bool(out.new_calculation), out.time)
+                      bool(out.new_calculation), out.time, out.jerk)
 
     def stop(self, v_max, a_max, j_max=math.inf):
         """The protective stop: from the next `update` on, brake to rest whatever its input is.

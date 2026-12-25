@@ -1,0 +1,603 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Target ⦃this_target : ThisTarget⦄ where
+
+-- A motion of the two solvers for moves from rest to rest ends at its target, as `Near` measures it, so nobody is told that it is never there.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float, binary64
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use fits
+from RattleFloats.Value use IsFinite, val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, Some, [], eqb, false, true, ℕ, ⊤, ◌%◌, ◌<◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.group_motion.types use group-Pace
+from Rattle.joint_modes.specs use Alone, AloneAs, Alones, dealt, grouped, head-or, Motions, owns, shares, tail
+from Rattle.joint_modes.types use
+    IfNecessary, Independent, Line, Off, Own, Shared, Time, joints-Joint, joints-Mode, joints-Plan, motion-Motion
+from Rattle.motion.specs use Keeps, Scale, Size, Below, p-start, p-target, Zero, Finite
+use Rattle.motion.specs as P
+use Rattle.motion.specs.Raise as R
+from Rattle.motion.specs.Lemmas.Kinds use same-extended
+from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-pos
+use Rattle.unlimited.specs as U
+from Rattle.unlimited.specs.Lemmas.Kinds use position-here, position-line, rate-moves, trapezoid-rate
+from Rattle.unlimited.types use Unbounded as UEndless, InvalidInput as UBad, LimitRange as URange, NoMotion as UNone, TrajectoryDuration as ULong, WithoutJerk as UJerkless, Moves, plan-Error, Still, Steady, Moving as Solver
+from Rattle.motion.specs.Axes use Arrived, Asked, Asks, Row, Rows, alone, own-reach
+from Rattle.motion.specs.Axes use Planned as PlannedAxes
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Words use cleared, mag-neg, mag-nonneg, mag-pos, value-to_bits, zero-of, zero-word
+from Rattle.motion.types use InvalidInput, Position, TrajectoryDuration, Velocity, axes-Axis, input-Control, input-Error, input-Input, sample-Trajectory
+from Rattle.multi_axis.specs use JointV, ProfileV
+use Rattle.multi_axis.specs as M
+from Rattle.queries.crate.needs use first-allowed-returns-goal, first-first_time_at-returns-clause-hits-goal, joint-motion_first_time_at-returns-clause-hits-goal
+from Rattle.queries.crate.proofs.Facts use differ, leb_no, leb_yes, which
+from Rattle.queries.crate.proofs.Zero use no, yes
+use Rattle.queries.crate.proofs.Glide as G
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, ◌*◌ as ◌*ℝ◌, ◌≤◌ as ◌≤ℝ◌
+from Rattle.queries.crate.proofs.Answers use six-jj-pos
+from Rattle.queries.crate.proofs.Public use first-first_time_at-returns-clause-exact
+from Rattle.queries.specs use
+    Answered, Hits, In-plan, Issued, MotionHits, Near, Of-target, allowed, distance, covered, drift, gliding, legs, length-of, mag, reached, resting, six-jj, slack, value,
+    velocity_row
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from native.Rat use total
+from reals.Rational.Rat use
+    ℚ, abs, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- Numbers.
+
+sides : (x : ℚ) → (Q0 ≼ x) ⊎ (x ≼ Q0)
+sides x = elim (which (leb Q0 x)) [ | inl y ↦ inl (yes _ _ y) | inr n ↦ inr (total _ _ (no _ _ n)) ]
+
+minus : (x : ℚ) → x ≼ Q0 → mag x ≡ qneg x
+minus x h = mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt)) (lin h (reify atom) unfold follows in tt)
+
+sized : (x b : ℚ) → Size x b → mag x ≼ b
+sized x b h = elim (sides x) [
+  | inl y ↦ subst (λ z. z ≼ b) (sym (mag-pos x y)) h.1
+  | inr n ↦ subst (λ z. z ≼ b) (sym (minus x n)) (lin h.0 (reify atom) unfold follows in tt)
+]
+
+within : (x b : ℚ) → Below x b → Size x b
+within x b h = (total _ _ h.0, total _ _ h.1)
+
+-- |x| ≤ |y| + |x - y|
+apart : (x y b : ℚ) → Size (x ⊟ y) b → mag x ≼ mag y ⊞ b
+apart x y b h =
+    let up : y ≼ mag y = elim (sides y) [
+      | inl p ↦ subst (λ z. y ≼ z) (sym (mag-pos y p)) (lin tt (reify atom) unfold follows in tt)
+      | inr n ↦ subst (λ z. y ≼ z) (sym (minus y n)) (lin n (reify atom) unfold follows in tt)
+    ] in
+    let down : qneg y ≼ mag y = elim (sides y) [
+      | inl p ↦ subst (λ z. qneg y ≼ z) (sym (mag-pos y p)) (lin p (reify atom) unfold follows in tt)
+      | inr n ↦ subst (λ z. qneg y ≼ z) (sym (minus y n)) (lin tt (reify atom) unfold follows in tt)
+    ] in
+    sized x (mag y ⊞ b) (lin (h.0 & down) (reify atom) unfold follows in tt, lin (h.1 & up) (reify atom) unfold follows in tt)
+
+abs-mag : (x : ℚ) → abs x ≡ mag x
+abs-mag x = elim (sides x) [
+  | inl y ↦ O.abs_of_nonneg ℚ_algebra x y ∙ sym (mag-pos x y)
+  | inr n ↦ O.abs_of_nonpos ℚ_algebra x n ∙ sym (minus x n)
+]
+
+finite-is : (x : Float) → T (fits binary64 x) → Finite (to_bits x) → IsFinite x
+unfolding fits
+finite-is (F.fin _ _ _) _ _ = tt
+finite-is (F.inf false) _ h = absurd (omega only h)
+finite-is (F.inf true) _ h = absurd (omega only h)
+finite-is (F.nan true true p) fit h = let small : p < 2 ^ 51 = grind_qf in absurd (omega only (h, small))
+finite-is (F.nan true false p) fit h = let small : p < 2 ^ 51 = grind_qf in absurd (omega only (h, small))
+finite-is (F.nan false true p) fit h = let small : p < 2 ^ 51 = grind_qf in absurd (omega only (h, small))
+finite-is (F.nan false false p) fit h = let small : p < 2 ^ 51 = grind_qf in absurd (omega only (h, small))
+
+nought : (x : ℕ) → x < 2 ^ 64 → Zero x → value x ≡ Q0
+nought x small z = zero-of x small z
+
+ok-not : (tr : sample-Trajectory) (e : input-Error) → Ok tr ≡ Err e → ⊥
+ok-not tr e h = absurd (grind_qf only (h))
+
+-- ---- Which rows are from rest to rest.
+
+abbrev Quiet : sample-Trajectory → Type 0
+Quiet tr = (tr.row ≡ 4) × Zero tr.v0 × Zero tr.vf
+
+quiet-row : (tr : sample-Trajectory) → resting tr ≡ true → (tr.row ≡ 5) ⊎ Quiet tr
+quiet-row tr h = grind (h)
+
+other-row : (tr : sample-Trajectory) (n : ℕ) → tr.row ≡ n → eqb n 5 ≡ false → eqb n 4 ≡ false → resting tr ≡ true → ⊥
+other-row tr n is a b h = grind (h, is, a, b)
+
+placed : (tr : sample-Trajectory) → resting tr ≡ true → velocity_row tr.row ≡ false
+placed tr h = elim (quiet-row tr h) [ | inl five ↦ ap velocity_row five | inr four ↦ ap velocity_row four.0 ]
+
+-- ---- The end is near if it is within a bound that `allowed` covers.
+
+close : (tr : sample-Trajectory) (tol : ℚ) → Scale tr → resting tr ≡ true → tol ≼ allowed (distance tr) (length-of tr)
+    → Size ((reached tr).2 ⊟ six-jj tr ⊠ value tr.pf) (six-jj tr ⊠ tol) → Near tr
+close tr tol scale rest small h =
+    let J = six-jj tr in
+    let A = allowed (distance tr) (length-of tr) in
+    let miss = mag ((reached tr).2 ⊟ J ⊠ value tr.pf) in
+    let one : miss ≼ J ⊠ tol = sized _ _ h in
+    let more : miss ≼ J ⊠ A = lin (one & (total _ _ (six-jj-pos _ scale) ✕ small)) (reify atom) unfold follows in tt in
+    ap (λ b. cond b (leb miss (J ⊠ A)) (cond (gliding tr) (leb miss (J ⊠ drift (value tr.v0) (length-of tr)))
+      (covered (legs tr) miss (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr))))) rest ∙ leb_yes _ _ more
+
+-- A part of the distance, no more than 25·2^-53 of it.
+part : (tr : sample-Trajectory) (n : ℚ) → n ≼ 25 // (2 ^ 53) → n ⊠ distance tr ≼ allowed (distance tr) (length-of tr)
+part tr n small =
+    let far : Q0 ≼ distance tr = mag-nonneg _ in
+    elim (which (leb (length-of tr) Q0)) [
+      | inl y ↦ subst (λ b. n ⊠ distance tr ≼ (25 // (2 ^ 53)) ⊠ distance tr ⊞ cond b Q0 (1 // (2 ^ 1034))) (sym y)
+          (lin (far ✕ small) (reify atom) unfold follows in tt)
+      | inr y ↦ subst (λ b. n ⊠ distance tr ≼ (25 // (2 ^ 53)) ⊠ distance tr ⊞ cond b Q0 (1 // (2 ^ 1034))) (sym y)
+          (lin (far ✕ small) (reify atom) unfold follows in tt)
+    ]
+
+-- ---- A trajectory of `plan`.
+
+abbrev Worded : input-Input → sample-Trajectory → Type 0
+Worded i tr = (tr.p0 ≡ to_bits i.current.p) × (tr.v0 ≡ to_bits i.current.v) × (tr.pf ≡ to_bits i.target.p) × (tr.vf ≡ to_bits i.target.v)
+
+worded : (b : Bool) (i : input-Input) (tr : sample-Trajectory) → P.PlannedAt Position b i (Ok tr) → Worded i tr
+worded true i tr (inl (cap, _, (r, h, s, down, _, _, _, w))) = (w.2, w.3, w.5, w.6)
+worded true i tr (inr (m, down, _, _, (t, r, k, _, _, w, _), _, _)) = (w.2, w.3, w.5, w.6)
+worded false i tr (inl (_, (speed, acc, _, (down, p, z, h, k, c, _, w)))) = (w.2, w.3, w.5, w.6)
+worded false i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inl (_, w)), _))) = (w.2, w.3, w.5, w.6)
+worded false i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inr (_, w)), _))) = (w.2, w.3, w.5, w.6)
+worded false i tr (inr (inr (d, _, _, (_, (speed, acc, _, (r1, h1, c, r2, h2, down, _, w))), _))) = (w.2, w.3, w.5, w.6)
+
+far-is : (i : input-Input) (tr : sample-Trajectory) → Worded i tr → mag (p-target i ⊟ p-start i) ≡ distance tr
+far-is i tr w = λ n. mag (value (sym w.2 n) ⊟ value (sym w.0 n))
+
+ends-of : (i : input-Input) (tr : sample-Trajectory) (n : ℚ) → Scale tr → resting tr ≡ true → Worded i tr → n ≼ 25 // (2 ^ 53)
+    → Size ((reached tr).2 ⊟ six-jj tr ⊠ p-target i) (six-jj tr ⊠ (n ⊠ mag (p-target i ⊟ p-start i))) → Near tr
+ends-of i tr n scale rest w small h =
+    close tr (n ⊠ distance tr) scale rest (part tr n small)
+      (subst₂ (λ x y. Size ((reached tr).2 ⊟ six-jj tr ⊠ value x) (six-jj tr ⊠ (n ⊠ y))) (sym w.2) (far-is i tr w) h)
+
+same-words : (i u : input-Input) (tr : sample-Trajectory) → u.current ≡ i.current → u.target ≡ i.target → Worded i tr → Worded u tr
+same-words i u tr cur tar w =
+    (w.0 ∙ ap (λ x. to_bits x.p) (sym cur), w.1 ∙ ap (λ x. to_bits x.v) (sym cur), w.2 ∙ ap (λ x. to_bits x.p) (sym tar), w.3 ∙ ap (λ x. to_bits x.v) (sym tar))
+
+worded-if : (c : input-Control) (b : Bool) (i : input-Input) (tr : sample-Trajectory) → P.PlannedAt c b i (Ok tr) → c ≡ Position → Worded i tr
+worded-if Position b i tr h _ = worded b i tr h
+worded-if Velocity b i tr h e = absurd (grind_qf only (e))
+
+-- By what the solver's route keeps to. The words are those of the request i, and the limits those of the input u: the same,
+-- raised ones, or the ones that stand in for infinite limits.
+by-keeps : (c : input-Control) (b : Bool) (i u : input-Input) (tr : sample-Trajectory) → Scale tr → resting tr ≡ true
+    → (c ≡ Position → Worded i tr) → (u.current ≡ i.current) → (u.target ≡ i.target) → Keeps c b u tr → Near tr
+by-keeps Velocity true i u tr scale rest w cur tar k = absurd (other-row tr 0 k.0 refl refl rest)
+by-keeps Velocity false i u tr scale rest w cur tar (inl k) = absurd (other-row tr 6 k.0 refl refl rest)
+by-keeps Velocity false i u tr scale rest w cur tar (inr k) = absurd (other-row tr 1 k.0 refl refl rest)
+by-keeps Position true i u tr scale rest w cur tar (inr k) = absurd (other-row tr 2 k.0 refl refl rest)
+by-keeps Position true i u tr scale rest w cur tar (inl (_, (_, _, _, inl h))) =
+    ends-of u tr Q0 scale rest (same-words i u tr cur tar (w refl)) (lin tt (reify atom) unfold follows in tt)
+      (subst (λ z. Size ((reached tr).2 ⊟ six-jj tr ⊠ p-target u) (six-jj tr ⊠ z)) (ring (reify atom) (unfold alike in tt)) h)
+by-keeps Position true i u tr scale rest w cur tar (inl (_, (_, _, _, inr h))) =
+    ends-of u tr (12 // (2 ^ 53)) scale rest (same-words i u tr cur tar (w refl)) (lin tt (reify atom) unfold follows in tt) (within _ _ h)
+by-keeps Position false i u tr scale rest w cur tar (inl k) = absurd (other-row tr 3 k.0 refl refl rest)
+by-keeps Position false i u tr scale rest w cur tar (inr (inl (_, _, (_, _, _, _, _, _, h)))) =
+    ends-of u tr (8 // (2 ^ 53)) scale rest (same-words i u tr cur tar (w refl)) (lin tt (reify atom) unfold follows in tt) h
+by-keeps Position false i u tr scale rest w cur tar (inr (inr (four, moves, _))) =
+    let z = same-words i u tr cur tar (w refl) in
+    elim (quiet-row tr rest) [
+      | inl five ↦ absurd (grind (five, four))
+      | inr q ↦ absurd (moves (subst Zero z.1 q.1, subst Zero z.3 q.2))
+    ]
+
+-- With an infinite or a zero limit a motion from rest to rest is one that takes no time, at its target: a joint at rest
+-- cannot go on as it is and get anywhere, and the solvers' own motions have other rows.
+idle : (x : ℚ) (k : ℚ) (s o : P.State3) → x ≡ Q0 → s ≡ o → P.advance k x s ≡ o
+idle x k s o e is =
+    (λ n. P.advance k (e n) (is n))
+    ∙ (λ n. (ring {x = o.0 ⊞ k ⊠ Q0} {y = o.0} (reify atom) (unfold alike in tt) n,
+             ring {x = (P.advance k Q0 o).1} {y = o.1} (reify atom) (unfold alike in tt) n,
+             ring {x = (P.advance k Q0 o).2} {y = o.2} (reify atom) (unfold alike in tt) n))
+
+none-of : (j : ℚ) → j ⊠ value 0 ≡ Q0
+none-of j = ap (λ x. j ⊠ x) zero-word ∙ ring (reify atom) (unfold alike in tt)
+
+-- Phases that take no time end where they begin.
+unmoved : (tr : sample-Trajectory) → tr.row ≡ 4 → tr.w0 ≡ 0 → tr.w1 ≡ 0 → tr.w2 ≡ 0 → tr.w3 ≡ 0 → tr.w4 ≡ 0
+    → (reached tr).2 ≡ six-jj tr ⊠ value tr.p0
+unmoved tr row a b c d e =
+    let made : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → sample-Trajectory = λ r a b c d e. record {
+        row = r; flip = tr.flip; p0 = tr.p0; v0 = tr.v0; a0 = tr.a0; pf = tr.pf; vf = tr.vf; af = tr.af; j = tr.j; lim = tr.lim;
+        w0 = a; w1 = b; w2 = c; w3 = d; w4 = e } in
+    let j = value tr.j in
+    let z = none-of j in
+    (λ n. (reached (made (row n) (a n) (b n) (c n) (d n) (e n))).2)
+    ∙ ap (λ s. s.2) (idle _ _ _ (P.initial tr) z (idle _ _ _ _ z (idle _ _ _ _ z (idle _ _ _ _ z (idle _ _ _ _ z (idle _ _ _ _ z (idle _ _ _ _ z refl)))))))
+    ∙ ring (reify atom) (unfold alike in tt)
+
+abbrev Small : sample-Trajectory → Type 0
+Small tr = (tr.v0 < 2 ^ 64) × (tr.vf < 2 ^ 64) × (tr.lim < 2 ^ 64)
+
+leapt-row : (e : plan-Error) (i : input-Input) (speed : ℕ) (tr : sample-Trajectory) → P.Slides i speed (Err e) (Ok tr) → tr.row ≡ 2
+leapt-row UEndless i speed tr (_, (b, T, _, h)) = h.0
+leapt-row UBad i speed tr h = absurd h.lower
+leapt-row URange i speed tr h = absurd h.lower
+leapt-row UNone i speed tr h = absurd h.lower
+leapt-row ULong i speed tr h = absurd h.lower
+leapt-row UJerkless i speed tr h = absurd h.lower
+
+open-near : (c : input-Control) (b : Bool) (i : input-Input) (tr : sample-Trajectory) → Small tr → Scale tr → resting tr ≡ true
+    → P.OpenedAt c b i (Ok tr) → Near tr
+open-near Velocity true i tr small scale rest h = absurd (other-row tr 0 h.lower.2.0 refl refl rest)
+open-near Velocity false i tr small scale rest (_, (_, _, (Ok Still, _, h))) = absurd (other-row tr 1 h.0 refl refl rest)
+open-near Velocity false i tr small scale rest (_, (_, _, (Ok (Steady T), _, h))) = absurd (other-row tr 1 h.0 refl refl rest)
+open-near Velocity false i tr small scale rest (_, (_, _, (Ok (Solver (_, _)), _, h))) = absurd (other-row tr 1 h.0 refl refl rest)
+open-near Velocity false i tr small scale rest (_, (_, _, (Err e, _, h))) = absurd h
+open-near Position true i tr small scale rest (_, _, (Ok Still, _, h)) = absurd (other-row tr 2 h.lower.0 refl refl rest)
+open-near Position true i tr small scale rest (_, _, (Ok (Steady T), _, h)) = absurd (other-row tr 2 h.lower.0 refl refl rest)
+open-near Position true i tr small scale rest (_, _, (Ok (Solver (_, _)), _, h)) = absurd (other-row tr 2 h.lower.0 refl refl rest)
+open-near Position true i tr small scale rest (speed, _, (Err e, _, h)) = absurd (other-row tr 2 (leapt-row e i speed tr h) refl refl rest)
+open-near Position false i tr small scale rest (_, _, (_, _, (Ok Still, u, h))) =
+    let (_, _, at, _) = position-here _ _ _ _ _ _ _ _ _ u.0 in
+    let there = unmoved tr h.0 h.10 h.11 h.12 h.13 h.14 in
+    let start = ap value h.2 in
+    let goal = ap value h.5 in
+    let J = six-jj tr in
+    let same : (reached tr).2 ⊟ J ⊠ value tr.pf ≡ Q0 =
+        (λ n. there n ⊟ J ⊠ value tr.pf) ∙ (λ n. J ⊠ start n ⊟ J ⊠ goal n)
+        ∙ ring {y = Q0 ⊟ J ⊠ (value (to_bits i.target.p) ⊟ value (to_bits i.current.p))} (reify atom) (unfold alike in tt)
+        ∙ ap (λ x. Q0 ⊟ J ⊠ x) at ∙ ring (reify atom) (unfold alike in tt) in
+    close tr (Q0 ⊠ distance tr) scale rest (part tr Q0 (lin tt (reify atom) unfold follows in tt))
+      (lin same (reify atom) unfold follows in tt, lin same (reify atom) unfold follows in tt)
+open-near Position false i tr small scale rest (_, _, (_, _, (Ok (Steady T), u, h))) =
+    let (_, _, _, _, line, _) = position-line _ _ _ _ _ _ _ _ _ u.0 in
+    elim (quiet-row tr rest) [
+      | inl five ↦ absurd (grind (five, h.0))
+      | inr q ↦
+        let u0 = sym (ap value h.3) ∙ nought _ small.0 q.1 in
+        let w0 = sym (ap value h.6) ∙ nought _ small.1 q.2 in
+        elim line [
+          | inl (_, _, on) ↦
+            absurd (lin (on & (ap (λ x. x ⊠ U.gap (to_bits i.current.p) (to_bits i.target.p)) u0)) (reify atom) unfold follows in tt)
+          | inr (_, on) ↦
+            let b = value (to_bits i.current.a) in
+            let still' : (value (to_bits i.target.v) ⊟ value (to_bits i.current.v)) ⊠ b ≡ (Q0 ⊟ Q0) ⊠ b = λ n. (w0 n ⊟ u0 n) ⊠ b in
+            absurd (lin (on & still') (reify atom) unfold follows in tt)
+        ]
+    ]
+open-near Position false i tr small scale rest (_, _, (_, _, (Ok (Solver (_, _, _, _)), _, h))) = absurd (other-row tr 3 h.0 refl refl rest)
+open-near Position false i tr small scale rest (_, _, (_, _, (Err e, _, h))) = absurd h
+
+-- ---- A trajectory of `plan_axes`.
+
+by-axis : (a : axes-Axis) (q : JointV) (p : ProfileV) (tr : sample-Trajectory) → Scale tr → resting tr ≡ true → Q0 ≺ length-of tr
+    → Asked a q → Row a p tr → P.Ends-p-under tr (p-target (alone a)) (own-reach (M.mag q)) → Near tr
+by-axis a q p tr scale rest long asked row h =
+    let d = asked.0.0 in
+    let q-is = asked.0.1 in
+    let near = asked.0.3 in
+    let w : (tr.p0 ≡ to_bits a.start) × (tr.pf ≡ to_bits a.target) =
+        elim row.2 [ | inl (_, z) ↦ (z.2, z.5) | inr (_, z) ↦ (z.2, z.5) ] in
+    let fit = of_bits-fits binary64 d in
+    let back = word-bits d near.0 in
+    let is : val q.0 ≡ value d =
+        ap val q-is ∙ sym (value-to_bits (from_bits d) (finite-is (from_bits d) fit (subst Finite (sym back) near.1)) fit) ∙ ap value back in
+    let D = distance tr in
+    let m = mag (value d) in
+    let m-is : M.mag q ≡ m = ap abs is ∙ abs-mag (value d) in
+    let off : Size (value d ⊟ (value tr.pf ⊟ value tr.p0)) (m ⊠ (1 // (2 ^ 51))) =
+        subst₂ (λ x y. Size (value d ⊟ x) (y ⊠ (1 // (2 ^ 51)))) (λ n. value (sym w.1 n) ⊟ value (sym w.0 n)) (cleared d near.0) near.4 in
+    let size : m ≼ D ⊞ m ⊠ (1 // (2 ^ 51)) = apart _ _ _ off in
+    let far : Q0 ≼ D = mag-nonneg _ in
+    let least : own-reach m ≼ allowed D (length-of tr) =
+        subst (λ b. own-reach m ≼ (25 // (2 ^ 53)) ⊠ D ⊞ cond b Q0 (1 // (2 ^ 1034))) (sym (leb_no _ _ long))
+          (lin (size & far) (reify atom) unfold follows in tt) in
+    close tr (own-reach m) scale rest least
+      (within _ _ (subst₂ (λ x y. P.Ends-p-under tr (value x) (own-reach y)) (sym w.1) m-is h))
+
+by-axes : (D : ℚ) (as' : List axes-Axis) (qs : List JointV) (ps : List ProfileV) (trs : List sample-Trajectory) (n : ℕ)
+    (tr : sample-Trajectory) → Asks as' qs → Rows D as' ps trs → Arrived as' qs ps trs → get_elem? trs n ≡ Some tr
+    → resting tr ≡ true → Q0 ≺ length-of tr → Near tr
+by-axes D [] [] [] [] n tr asks rows there at = absurd (grind (at))
+by-axes D [] (_ ∷ _) ps trs n tr asks rows there at = absurd asks
+by-axes D (_ ∷ _) [] ps trs n tr asks rows there at = absurd asks
+by-axes D [] [] (_ ∷ _) trs n tr asks rows there at = absurd rows
+by-axes D [] [] [] (_ ∷ _) n tr asks rows there at = absurd rows
+by-axes D (_ ∷ _) (_ ∷ _) [] trs n tr asks rows there at = absurd rows
+by-axes D (_ ∷ _) (_ ∷ _) (_ ∷ _) [] n tr asks rows there at = absurd rows
+by-axes D (a ∷ as') (q ∷ qs) (p ∷ ps) (x ∷ trs) zero tr asks rows there at = λ rest long.
+    let is : x ≡ tr = grind (at) in
+    subst Near is
+      (by-axis a q p x rows.0.1.0 (subst (λ z. resting z ≡ true) (sym is) rest) (subst (λ z. Q0 ≺ length-of z) (sym is) long)
+        asks.0 rows.0.0 there.0.1)
+by-axes D (a ∷ as') (q ∷ qs) (p ∷ ps) (x ∷ trs) (suc n) tr asks rows there at =
+    by-axes D as' qs ps trs n tr asks.1 rows.1 there.1 at
+
+-- One solve, under the limits of u: those of the request i or raised ones.
+by-solve : (e : Bool) (i u : input-Input) (tr : sample-Trajectory) → Small tr → Scale tr → resting tr ≡ true → (u.current ≡ i.current) → (u.target ≡ i.target)
+    → u.control ≡ i.control → P.PlannedFor e u (Ok tr) → (P.KeepsFor e i tr ⊎ ((k : ℕ) × P.KeepsFor e (R.lifted k i) tr)) → Near tr
+by-solve true i u tr small scale rest cur tar con (inl h) keeps = absurd (ok-not tr _ h.lower.1)
+by-solve true i u tr small scale rest cur tar con (inr (inl h)) keeps = absurd (ok-not tr _ h.lower.2)
+by-solve true i u tr small scale rest cur tar con (inr (inr (_, h))) keeps = open-near _ _ u tr small scale rest h
+by-solve false i u tr small scale rest cur tar con h keeps =
+    let words : i.control ≡ Position → Worded i tr = λ e. same-words u i tr (sym cur) (sym tar) (worded-if _ _ u tr h (con ∙ e)) in
+    elim keeps [
+      | inl k ↦ by-keeps _ _ i i tr scale rest words refl refl k
+      | inr (n, k) ↦ by-keeps _ _ i (R.lifted n i) tr scale rest words refl refl k
+    ]
+
+issued-near : (tr : sample-Trajectory) → Small tr → Issued tr → resting tr ≡ true → Q0 ≺ length-of tr → Near tr
+issued-near tr small (inl (i, planned, safe)) rest long =
+    let keeps : P.KeepsFor (P.extended i) i tr ⊎ ((k : ℕ) × P.KeepsFor (P.extended i) (R.lifted k i) tr) =
+        elim safe.1 [ | inl k ↦ inl k | inr (n, _, _, k, _) ↦ inr (n, k) ] in
+    elim planned [
+      | inl kept ↦ by-solve (P.extended i) i i tr small safe.0.0 rest refl refl refl kept.0 keeps
+      | inr (_, (_, _, (k, _, _, direct, _, _, _))) ↦
+        by-solve (P.extended i) i (R.lifted k i) tr small safe.0.0 rest refl refl refl
+          (subst (λ e. P.PlannedFor e (R.lifted k i) (Ok tr)) (same-extended k i) direct) keeps
+    ]
+issued-near tr small (inr (as', line, trs, n, (qs, ps, D, asks, _, _, rows, there), at)) rest long =
+    by-axes D as' qs ps trs n tr asks rows there at rest long
+
+-- ---- At one speed
+
+abbrev Glides : sample-Trajectory → Type 0
+Glides tr = (tr.row ≡ 2) × (tr.j ≡ 4607182418800017408) × Zero tr.lim
+
+glides : (tr : sample-Trajectory) → gliding tr ≡ true → Glides tr
+glides tr h = grind (h)
+
+unlike : (tr : sample-Trajectory) (n : ℕ) → tr.row ≡ n → eqb n 2 ≡ false → Glides tr → ⊥
+unlike tr n is a g = grind (g.0, is, a)
+
+tired : (tr : sample-Trajectory) → tr.row ≡ 2 → resting tr ≡ false
+tired tr h = grind (h)
+
+-- From the words of the motion and the exact time of the way.
+arriving : (tr : sample-Trajectory) (best : ℝ) → Scale tr → gliding tr ≡ true → tr.flip ≡ 0 → tr.w0 ≡ 0 → tr.w2 ≡ 0
+    → 𝟘 ≤ℝ best → G.Close best (G.F (value tr.w1)) → G.F (value tr.v0) *ℝ best ≡ G.F (value tr.pf ⊟ value tr.p0) → Near tr
+arriving tr best scale glide flip' w0 w2 b0 near way =
+    let words = glides tr glide in
+    let (at, long) = G.ends-at tr words.0 flip' words.1 w0 w2 in
+    let J = six-jj tr in
+    let d = value tr.pf ⊟ value tr.p0 in
+    let v = value tr.v0 in
+    let T = value tr.w1 in
+    let x = v ⊠ T ⊟ d in
+    let miss = mag ((reached tr).2 ⊟ J ⊠ value tr.pf) in
+    let D = drift v T in
+    let is : (reached tr).2 ⊟ J ⊠ value tr.pf ≡ J ⊠ x =
+        (λ n. at n ⊟ J ⊠ value tr.pf) ∙ ring (reify atom) (unfold alike in tt) in
+    let J0 : Q0 ≼ J = total _ _ (six-jj-pos _ scale) in
+    let small : mag x ≼ D = G.covers-way v T d best b0 near way in
+    let ge : (x ≼ mag x) × (qneg x ≼ mag x) = elim (sides x) [
+      | inl p ↦ subst (λ z. (x ≼ z) × (qneg x ≼ z)) (sym (mag-pos x p)) (lin tt (reify atom) unfold follows in tt, lin p (reify atom) unfold follows in tt)
+      | inr n ↦ subst (λ z. (x ≼ z) × (qneg x ≼ z)) (sym (minus x n)) (lin n (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+    ] in
+    let bound : miss ≼ J ⊠ D = subst (λ z. mag z ≼ J ⊠ D) (sym is)
+        (sized _ _ (lin ((J0 ✕ small) & (J0 ✕ ge.1)) (reify atom) unfold follows in tt, lin ((J0 ✕ small) & (J0 ✕ ge.0)) (reify atom) unfold follows in tt)) in
+    let R' = covered (legs tr) miss (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr)) in
+    let A = leb miss (J ⊠ allowed (distance tr) (length-of tr)) in
+    let B = leb miss (J ⊠ drift v (length-of tr)) in
+    ap (λ b. cond b A (cond (gliding tr) B R')) (tired tr words.0) ∙ ap (λ b. cond b B R') glide
+    ∙ leb_yes _ _ (subst (λ z. miss ≼ J ⊠ drift v z) (sym long) bound)
+
+none-is : {x : ℕ} → value x ≡ Q0 → U.Zero x
+none-is e = lin e (reify atom) unfold follows in tt
+
+-- The solver's own motion has a limit of the acceleration that is not zero.
+position-glide : (b : Bool) (i : input-Input) (tr : sample-Trajectory) → P.PlannedAt Position b i (Ok tr) → Glides tr → ⊥
+position-glide false i tr (inl (_, (speed, acc, _, (down, p, z, h, k, c, _, w)))) g = unlike tr 3 w.0 refl g
+position-glide false i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inl (_, w)), _))) g = unlike tr 4 w.0 refl g
+position-glide false i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inr (_, w)), _))) g = unlike tr 4 w.0 refl g
+position-glide false i tr (inr (inr (d, _, _, (_, (speed, acc, _, (r1, h1, c, r2, h2, down, _, w))), _))) g = unlike tr 4 w.0 refl g
+position-glide true i tr (inr (m, down, _, _, (t, r, k', _, _, w, _), _, _)) g = unlike tr 5 w.0 refl g
+position-glide true i tr (inl (cap, asked, (r, h, s, down, _, _, _, w))) g =
+    let some' = asked.6.1 in
+    let low = limit-low (to_bits i.limits.a_max) some' in
+    let nil = zero-of (to_bits i.limits.a_max) omega (subst Zero w.9 g.2) in
+    absurd (limit-pos (to_bits i.limits.a_max) some' (lin nil (reify atom) unfold follows in tt))
+
+-- The rows that the route keeps to leave only position control without a jerk limit.
+planned-glide : (c c' : input-Control) (b b' : Bool) (i u : input-Input) (tr : sample-Trajectory) → c ≡ c'
+    → P.PlannedAt c b i (Ok tr) → Keeps c' b' u tr → Glides tr → ⊥
+planned-glide c Velocity b true i u tr same h k g = unlike tr 0 k.0 refl g
+planned-glide c Velocity b false i u tr same h (inl k) g = unlike tr 6 k.0 refl g
+planned-glide c Velocity b false i u tr same h (inr k) g = unlike tr 1 k.0 refl g
+planned-glide c Position b b' i u tr same h k g = position-glide b i tr (subst (λ z. P.PlannedAt z b i (Ok tr)) same h) g
+
+opened-glide : (c : input-Control) (b : Bool) (i : input-Input) (tr : sample-Trajectory) → Small tr → Scale tr → gliding tr ≡ true → Q0 ≺ length-of tr
+    → P.OpenedAt c b i (Ok tr) → Near tr
+opened-glide Velocity true i tr small scale g long h = absurd (unlike tr 0 h.lower.2.0 refl (glides tr g))
+opened-glide Velocity false i tr small scale g long (_, (_, _, (Ok Still, _, h))) = absurd (unlike tr 1 h.0 refl (glides tr g))
+opened-glide Velocity false i tr small scale g long (_, (_, _, (Ok (Steady T), _, h))) = absurd (unlike tr 1 h.0 refl (glides tr g))
+opened-glide Velocity false i tr small scale g long (_, (_, _, (Ok (Solver (_, _)), _, h))) = absurd (unlike tr 1 h.0 refl (glides tr g))
+opened-glide Velocity false i tr small scale g long (_, (_, _, (Err e, _, h))) = absurd h
+opened-glide Position false i tr small scale g long (_, _, (_, _, (Ok Still, _, h))) = absurd (unlike tr 4 h.0 refl (glides tr g))
+opened-glide Position false i tr small scale g long (_, _, (_, _, (Ok (Steady T), _, h))) = absurd (unlike tr 4 h.0 refl (glides tr g))
+opened-glide Position false i tr small scale g long (_, _, (_, _, (Ok (Solver (_, _, _, _)), _, h))) = absurd (unlike tr 3 h.0 refl (glides tr g))
+opened-glide Position false i tr small scale g long (_, _, (_, _, (Err e, _, h))) = absurd h
+opened-glide Position true i tr small scale g long (speed, _, (Ok Still, _, h)) =
+    let words = glides tr g in
+    let brief : length-of tr ≡ Q0 = (G.ends-at tr words.0 h.lower.1 words.1 h.lower.10 h.lower.12).1 ∙ ap value h.lower.11 ∙ zero-word in
+    absurd (long (subst (λ z. z ≼ Q0) (sym brief) (lin tt (reify atom) unfold follows in tt)))
+opened-glide Position true i tr small scale g long (speed, _, (Ok (Steady T), u, h)) =
+    let h = h.lower in
+    let (_, (best, alone, way, near), _, _) = u in
+    arriving tr best scale g h.1 h.10 h.12 alone.0.2 (subst (λ z. G.Close best (G.F (value z))) (sym h.11) near)
+      ((λ n. G.F (value (h.3 n)) *ℝ best) ∙ way ∙ (λ n. G.F (value (sym h.5 n) ⊟ value (sym h.2 n))))
+opened-glide Position true i tr small scale g long (speed, _, (Ok (Solver ((_, _, _, _), _)), u, h)) =
+    let (_, rates) = trapezoid-rate _ _ _ _ _ _ _ Moves (λ e. absurd (grind_qf only (e))) u.0 in
+    absurd ((rate-moves _ _ _ _ _ _ rates).1 (inr (none-is (ap value (sym h.lower.9) ∙ nought _ small.2 (glides tr g).2))))
+opened-glide Position true i tr small scale g long (speed, _, (Err e, u, h)) = by-error e u h
+  where
+    by-error : (e : plan-Error) → U.Trapezoid (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits i.target.a) speed
+        (to_bits i.limits.a_max) (Err e) → P.Slides i speed (Err e) (Ok tr) → Near tr
+    by-error UEndless u (_, (b, T, (best, quick, near, _, _, _, way), h)) = elim way [
+      | inl (_, _, none') ↦
+        let words = glides tr g in
+        let brief : length-of tr ≡ Q0 = (G.ends-at tr words.0 h.1 words.1 h.10 h.12).1 ∙ ap value (h.11 ∙ none') ∙ zero-word in
+        absurd (long (subst (λ z. z ≼ Q0) (sym brief) (lin tt (reify atom) unfold follows in tt)))
+      | inr (_, _, runs) ↦
+        arriving tr best scale g h.1 h.10 h.12 quick.0.1 (subst (λ z. G.Close best (G.F (value z))) (sym h.11) near)
+          ((λ n. G.F (value (h.3 n)) *ℝ best) ∙ runs ∙ (λ n. G.F (value (sym h.5 n) ⊟ value (sym h.2 n))))
+    ]
+    by-error UBad u h = absurd h.lower
+    by-error URange u h = absurd h.lower
+    by-error UNone u h = absurd h.lower
+    by-error ULong u h = absurd h.lower
+    by-error UJerkless u h = absurd h.lower
+
+solved-glide : (e : Bool) (i u : input-Input) (tr : sample-Trajectory) → Small tr → Scale tr → gliding tr ≡ true → Q0 ≺ length-of tr
+    → P.PlannedFor e u (Ok tr)
+    → u.control ≡ i.control → (P.KeepsFor e i tr ⊎ ((k : ℕ) × P.KeepsFor e (R.lifted k i) tr)) → Near tr
+solved-glide true i u tr small scale g long (inl h) con keeps = absurd (ok-not tr _ h.lower.1)
+solved-glide true i u tr small scale g long (inr (inl h)) con keeps = absurd (ok-not tr _ h.lower.2)
+solved-glide true i u tr small scale g long (inr (inr (_, h))) con keeps = opened-glide _ _ u tr small scale g long h
+solved-glide false i u tr small scale g long h con keeps = elim keeps [
+  | inl k ↦ absurd (planned-glide _ _ _ _ u i tr con h k (glides tr g))
+  | inr (n, k) ↦ absurd (planned-glide _ _ _ _ u (R.lifted n i) tr con h k (glides tr g))
+]
+
+axis-glide : (as' : List axes-Axis) (D : ℚ) (ps : List ProfileV) (trs : List sample-Trajectory) (n : ℕ) (tr : sample-Trajectory)
+    → Rows D as' ps trs → get_elem? trs n ≡ Some tr → Glides tr → ⊥
+axis-glide [] D [] [] n tr rows at g = absurd (grind (at))
+axis-glide [] D (_ ∷ _) trs n tr rows at g = absurd rows
+axis-glide [] D [] (_ ∷ _) n tr rows at g = absurd rows
+axis-glide (_ ∷ _) D [] trs n tr rows at g = absurd rows
+axis-glide (_ ∷ _) D (_ ∷ _) [] n tr rows at g = absurd rows
+axis-glide (a ∷ as') D (p ∷ ps) (x ∷ trs) zero tr rows at g =
+    let is : x ≡ tr = grind (at) in
+    let g' : Glides x = subst Glides (sym is) g in
+    elim rows.0.0.2 [ | inl (_, z) ↦ unlike x _ z.0 refl g' | inr (_, z) ↦ unlike x _ z.0 refl g' ]
+axis-glide (a ∷ as') D (p ∷ ps) (x ∷ trs) (suc n) tr rows at g = axis-glide as' D ps trs n tr rows.1 at g
+
+glide-near : (tr : sample-Trajectory) → Small tr → Issued tr → gliding tr ≡ true → Q0 ≺ length-of tr → Near tr
+glide-near tr small (inr (as', line, trs, n, (qs, ps, D, asks, _, _, rows, there), at)) g long =
+    absurd (axis-glide as' D ps trs n tr rows at (glides tr g))
+glide-near tr small (inl (i, planned, safe)) g long =
+    let keeps : P.KeepsFor (P.extended i) i tr ⊎ ((k : ℕ) × P.KeepsFor (P.extended i) (R.lifted k i) tr) =
+        elim safe.1 [ | inl k ↦ inl k | inr (n, _, _, k, _) ↦ inr (n, k) ] in
+    elim planned [
+      | inl kept ↦ solved-glide (P.extended i) i i tr small safe.0.0 g long kept.0 refl keeps
+      | inr (_, (_, _, (k, _, _, direct, _, _, _))) ↦
+        solved-glide (P.extended i) i (R.lifted k i) tr small safe.0.0 g long
+          (subst (λ e. P.PlannedFor e (R.lifted k i) (Ok tr)) (same-extended k i) direct) refl keeps
+    ]
+
+hit : (tr : sample-Trajectory) (small : Small tr) (x from' : Float) (r : Result (Option Float) input-Error) → Answered tr x from' r → Hits tr x from' r
+hit tr small x from' (Ok (some t)) h = record { lower = tt }
+hit tr small x from' (Ok none) h = λ (rest, long, is, late) issued.
+    elim rest [
+      | inl r ↦ h.2.lower (placed tr r, is, late, issued-near tr small issued r long)
+      | inr g ↦ h.2.lower (ap velocity_row (glides tr g).0, is, late, glide-near tr small issued g long)
+    ]
+hit tr small x from' (Err e) h = record { lower = tt }
+
+pub first-first_time_at-returns-clause-hits {𝓁} : first-first_time_at-returns-clause-hits-goal {𝓁}
+first-first_time_at-returns-clause-hits k = hit k.args.tr.now (k.ranges.tr-v0, k.ranges.tr-vf, k.ranges.tr-lim) k.args.position k.args.after _ (first-first_time_at-returns-clause-exact {𝓁} k)
+
+-- ---- In a plan of `joint_modes`: each motion of its own is issued, or that of a joint which is off and takes no time.
+
+abbrev Origin : motion-Motion → Type 1
+Origin (Own tr) = ◌⊎◌ {1, 0} (Issued tr) (length-of tr ≡ Q0)
+Origin (Shared m) = Lift ⊤
+
+abbrev Origins : List motion-Motion → Type 1
+Origins [] = Lift ⊤
+Origins (m ∷ ms) = Origin m × Origins ms
+
+alone-from : (d : joints-Mode) (i : input-Input) (tr : sample-Trajectory) → AloneAs d i (Ok tr) → Origin (Own tr)
+alone-from Off i tr h = inr h.lower.5
+alone-from Time i tr h = inl (inl (i, h.0, h.1))
+alone-from Line i tr h = inl (inl (i, h.0, h.1))
+alone-from IfNecessary i tr h = inl (inl (i, h.0, h.1))
+alone-from Independent i tr h = inl (inl (i, h.0, h.1))
+
+alones-from : (js : List joints-Joint) (ms : List motion-Motion) → Alones js ms → Origins ms
+alones-from [] [] h = record { lower = tt }
+alones-from [] (m ∷ ms) h = absurd h.lower
+alones-from (j ∷ js) [] h = absurd h.lower
+alones-from (j ∷ js) (Own tr ∷ ms) h = (alone-from j.mode j.input tr h.0, alones-from js ms h.1)
+alones-from (j ∷ js) (Shared m ∷ ms) h = absurd h.lower
+
+owns-from : (trs : List sample-Trajectory) → ((n : ℕ) (tr : sample-Trajectory) → get_elem? trs n ≡ Some tr → Issued tr) → Origins (owns trs)
+owns-from [] h = record { lower = tt }
+owns-from (tr ∷ trs) h = (inl (h 0 tr refl), owns-from trs (λ n x at. h (suc n) x at))
+
+shares-from : (ms : List sample-Shared) → Origins (shares ms)
+shares-from [] = record { lower = tt }
+shares-from (m ∷ ms) = (record { lower = tt }, shares-from ms)
+
+dealt-from : (js : List joints-Joint) (own moved : List motion-Motion) → Origins own → Origins moved → Origins (dealt js own moved)
+dealt-from [] own moved h k = record { lower = tt }
+dealt-from (j ∷ js) [] moved h k = record { lower = tt }
+dealt-from (j ∷ js) (m ∷ own) moved h k = (first (grouped j) moved k, dealt-from js own _ h.1 (rest (grouped j) moved k))
+  where
+    first : (b : Bool) (moved : List motion-Motion) → Origins moved → Origin (cond b (head-or m moved) m)
+    first true [] k = h.0
+    first true (x ∷ moved) k = k.0
+    first false moved k = h.0
+
+    rest : (b : Bool) (moved : List motion-Motion) → Origins moved → Origins (cond b (tail moved) moved)
+    rest true [] k = record { lower = tt }
+    rest true (x ∷ moved) k = k.1
+    rest false moved k = k
+
+motions-from : (js : List joints-Joint) (pace : group-Pace) (p : joints-Plan) → Motions js pace p → Origins p.motions
+motions-from js pace p (inl h) = alones-from js p.motions h.2
+motions-from js pace p (inr (own, h, _, inl (_, (line, t, (moved, planned, _, is))))) =
+    subst Origins (sym is)
+      (dealt-from js own (owns moved) (alones-from js own h) (owns-from moved (λ n tr at. inr (_, line, moved, n, planned, at))))
+motions-from js pace p (inr (own, h, _, inr (_, (g, arranged, _, is)))) =
+    subst Origins (sym is) (dealt-from js own (shares g.motions) (alones-from js own h) (shares-from g.motions))
+
+one-from : (ms : List motion-Motion) (n : ℕ) (m : motion-Motion) → Origins ms → get_elem? ms n ≡ Some m → Origin m
+one-from [] n m h at = absurd (grind (at))
+one-from (x ∷ ms) zero m h at = subst Origin (grind (at)) h.0
+one-from (x ∷ ms) (suc n) m h at = one-from ms n m h.1 at
+
+own-hit : (tr : sample-Trajectory) (x from' : Float) (r : Result (Option Float) input-Error) → Hits tr x from' r → MotionHits (Own tr) x from' r
+own-hit tr x from' (Ok (some t)) h = h
+own-hit tr x from' (Ok none) h = λ asked (js, pace, p, n, planned, _, at).
+    elim (one-from p.motions n (Own tr) (motions-from js pace p planned.0) at) [
+      | inl issued ↦ h asked issued
+      | inr none' ↦ asked.1 (subst (λ z. z ≼ Q0) (sym none') (lin tt (reify atom) unfold follows in tt))
+    ]
+own-hit tr x from' (Err e) h = h
+
+pub joint-motion_first_time_at-returns-clause-hits {𝓁} : joint-motion_first_time_at-returns-clause-hits-goal {𝓁}
+joint-motion_first_time_at-returns-clause-hits k = elim k.match-motion.branch [
+  | inl way ↦
+    subst (λ r. MotionHits k.args.motion.now k.args.position k.args.after r) (sym way.value-is)
+      (subst (λ z. MotionHits z k.args.position k.args.after way.first_time_at.result) (sym way.in-Own.is) (own-hit _ _ _ _ way.first_time_at.ensures.hits))
+  | inr way ↦
+    subst (λ r. MotionHits k.args.motion.now k.args.position k.args.after r) (sym way.value-is)
+      (subst (λ z. MotionHits z k.args.position k.args.after way.shared_first_time_at.result) (sym way.in-Shared.is) (record { lower = tt }))
+]
+
+-- ---- `allowed`
+
+pub first-allowed-returns {𝓁} : first-allowed-returns-goal {𝓁}
+first-allowed-returns k =
+    let far = k.args.far.now.0 in
+    let end = k.args.end.now.0 in
+    let part : k.times-part.result.0 ≡ (25 // (2 ^ 53)) ⊠ far =
+        k.times-part.ensures.value ∙ ap (λ z. z ⊠ far) k.constant.ensures.value in
+    let test : k.leq.result ≡ leb end Q0 = k.leq.ensures.value ∙ ap (λ z. leb end z) k.nought.ensures.value in
+    elim k.if-leq.branch [
+      | inl way ↦
+        ap (λ d. d.0) way.value-is ∙ part ∙ ring (reify atom) (unfold alike in tt)
+        ∙ ap (λ b. (25 // (2 ^ 53)) ⊠ far ⊞ cond b Q0 (1 // (2 ^ 1034))) (sym (sym test ∙ way.if-leq.is))
+      | inr way ↦
+        ap (λ d. d.0) way.value-is ∙ way.plus.ensures.value ∙ (λ n. part n ⊞ way.constant-else-leq.ensures.value n)
+        ∙ ap (λ b. (25 // (2 ^ 53)) ⊠ far ⊞ cond b Q0 (1 // (2 ^ 1034))) (sym (sym test ∙ way.if-leq.is))
+    ]

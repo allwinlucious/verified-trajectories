@@ -8,6 +8,7 @@ import math
 import os
 import pickle
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -51,20 +52,12 @@ LAYOUT = """
 #include "motion.h"
 #include "motion_controller.h"
 #include "motion_joints_controller.h"
+#include "motion_queries.h"
 #include <stddef.h>
 #include <stdio.h>
 #define N(x) (unsigned long)(x)
 int main(void) {
-    printf("%lu %lu %lu %lu ", N(sizeof(motion_state)), N(sizeof(motion_limits)), N(sizeof(motion_input)),
-           N(sizeof(motion_trajectory)));
-    printf("%lu %lu %lu ", N(sizeof(motion_held)), N(offsetof(motion_held, input)), N(offsetof(motion_held, trajectory)));
-    printf("%lu %lu %lu ", N(offsetof(motion_state, p)), N(offsetof(motion_state, v)), N(offsetof(motion_state, a)));
-    printf("%lu %lu %lu ", N(offsetof(motion_limits, v_max)), N(offsetof(motion_limits, a_max)),
-           N(offsetof(motion_limits, j_max)));
-    printf("%lu %lu %lu %lu ", N(offsetof(motion_input, control)), N(offsetof(motion_input, current)),
-           N(offsetof(motion_input, target)), N(offsetof(motion_input, limits)));
-    printf("%lu %lu %lu\\n", N(offsetof(motion_trajectory, row)), N(offsetof(motion_trajectory, flip)),
-           N(offsetof(motion_trajectory, words)));
+LAYOUTS
     return MOTION_POSITION != 0 || MOTION_VELOCITY != 1 || MOTION_OK != 0 || MOTION_INVALID_INPUT != 1
         || MOTION_TRAJECTORY_DURATION != 2 || MOTION_KEPT != 5
         || MOTION_NO_MOTION != 6 || MOTION_UNBOUNDED != 7 || MOTION_LIMIT_RANGE != 8;
@@ -144,6 +137,86 @@ class CInterface(unittest.TestCase):
                      lib.motion_duration(raw, None), lib.motion_duration(None, seconds)):
             self.assertEqual(code, 1)
         self.assertEqual((bytes(raw), state.p, state.v, state.a, seconds.value), (before, 1, 2, 3, 4))
+
+    def test_null_pointers_and_errors_of_the_queries(self):
+        from motion.queries import _Instant, _Range
+        lib, raw = self.library.lib, self.answer()
+        lib.motion_first_time_at.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_double, ctypes.c_void_p]
+        span, moment, wrong = _Range(1, 2, 3, 4), _Instant(5, 6), motion._Trajectory()
+        kept = bytes(span), bytes(moment)
+        ref = ctypes.byref
+        for code in (lib.motion_extrema(None, None), lib.motion_extrema(None, ref(span)), lib.motion_extrema(ref(raw), None),
+                     lib.motion_extrema(ref(wrong), ref(span)), lib.motion_first_time_at(None, 0, 0, None),
+                     lib.motion_first_time_at(None, 0, 0, ref(moment)), lib.motion_first_time_at(ref(raw), 0, 0, None),
+                     lib.motion_first_time_at(ref(wrong), 0, 0, ref(moment)),
+                     lib.motion_first_time_at(ref(raw), NAN, 0, ref(moment)),
+                     lib.motion_first_time_at(ref(raw), 0, -1, ref(moment)),
+                     lib.motion_first_time_at(ref(raw), 0, INF, ref(moment))):
+            self.assertEqual(code, 1)
+        self.assertEqual((bytes(span), bytes(moment)), kept)
+        # Never there is an answer: no error, no NaN.
+        self.assertEqual(lib.motion_first_time_at(ref(raw), 1e9, 0, ref(moment)), 0)
+        self.assertEqual((moment.found, moment.time), (0, 0))
+
+    def test_null_pointers_and_errors_of_the_queries_about_a_speed_and_a_joint_among_several(self):
+        from motion.queries import _Instant, _Range
+        lib, ref = self.library.lib, ctypes.byref
+        joints = [motion.Joint((0, 0.1, 0), (1, 0, 0), 1, 1, 1), motion.Joint((0, 0, 0), (0.1, 0, 0), 1, 1, 1)]
+        moves = [trajectory._raw for trajectory in motion.plan_joints(joints)]
+        # The zeros after the last joint are an own trajectory of row 0 without a scale, and no motion.
+        wrong = motion._Move(), motion._Move(2), motion._Move(1)
+        span, moment = _Range(1, 2, 3, 4), _Instant(5, 6)
+        kept = bytes(span), bytes(moment)
+        times = lib.motion_move_first_time_at, lib.motion_move_first_time_at_speed
+        for call in (*times, lib.motion_first_time_at_speed):
+            call.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_double, ctypes.c_void_p]
+        for move in (None, *wrong):
+            pointer = None if move is None else ref(move)
+            self.assertEqual(lib.motion_move_extrema(pointer, ref(span)), 1)
+            for call in times:
+                self.assertEqual(call(pointer, 0, 0, ref(moment)), 1)
+        self.assertEqual(lib.motion_first_time_at_speed(None, 0, 0, ref(moment)), 1)
+        self.assertEqual(lib.motion_first_time_at_speed(ref(motion._Trajectory()), 0, 0, ref(moment)), 1)
+        asked = [(lib.motion_first_time_at_speed, ref(self.answer())), *((call, ref(move)) for move in moves for call in times)]
+        for call, pointer in asked:
+            self.assertEqual(call(pointer, 0, 0, None), 1)
+            for value, after in ((NAN, 0), (INF, 0), (0, -1), (0, INF), (0, NAN)):
+                self.assertEqual(call(pointer, value, after, ref(moment)), 1)
+        for move in moves:
+            self.assertEqual(lib.motion_move_extrema(ref(move), None), 1)
+        self.assertEqual((bytes(span), bytes(moment)), kept)
+        for call, pointer in asked:
+            moment = _Instant(5, 6)
+            self.assertEqual(call(pointer, 1e9, 0, ref(moment)), 0)
+            self.assertEqual((moment.found, moment.time), (0, 0))
+
+    def test_null_pointers_and_errors_of_the_phases(self):
+        from motion.queries import _Phase, _Phases
+        lib, ref = self.library.lib, ctypes.byref
+        joints = [motion.Joint((0, 0.1, 0), (1, 0, 0), 1, 1, 1), motion.Joint((0, 0, 0), (0.1, 0, 0), 1, 1, 1)]
+        moves = [trajectory._raw for trajectory in motion.plan_joints(joints)]
+        # motion_phase_list: a count and 18 phases of six numbers.
+        self.assertEqual((ctypes.sizeof(_Phases), _Phases.count.offset, _Phases.phases.offset), (872, 0, 8))
+        self.assertEqual([(name, getattr(_Phase, name).offset) for name, _ in _Phase._fields_],
+                         [("start", 0), ("length", 8), ("jerk", 16), ("p", 24), ("v", 32), ("a", 40)])
+        for call, good, wrong in (
+            (lib.motion_phases, [self.answer()], [motion._Trajectory()]),
+            (lib.motion_move_phases, moves, [motion._Move(), motion._Move(2), motion._Move(1)]),
+        ):
+            call.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            out = _Phases(7)
+            kept = bytes(out)
+            self.assertEqual(call(None, None), 1)
+            for raw in good:
+                self.assertEqual(call(ref(raw), None), 1)
+            for raw in (None, *map(ref, wrong)):
+                self.assertEqual(call(raw, ref(out)), 1)
+            self.assertEqual(bytes(out), kept)
+            for raw in good:
+                ctypes.memset(ref(out), 255, ctypes.sizeof(out))
+                self.assertEqual(call(ref(raw), ref(out)), 0)
+                self.assertTrue(1 <= out.count <= 18)
+                self.assertFalse(any(bytes(out)[8 + 48 * out.count:]))
 
     def test_other_controls(self):
         for control in (2, 3, 255, 256, 65536, 2**31, 2**32 - 1):
@@ -554,17 +627,32 @@ class Header(unittest.TestCase):
         return subprocess.run([f"{work}/program"], capture_output=True, text=True, timeout=60)
 
     def test_every_standard_and_the_layout(self):
-        from motion import _Held, _Input, _Limits, _State, _Trajectory
-        want = [*map(ctypes.sizeof, (_State, _Limits, _Input, _Trajectory, _Held))]
-        want += [_Held.input.offset, _Held.trajectory.offset]
-        want += [getattr(kind, name).offset for kind in (_State, _Limits, _Input, _Trajectory)
-                 for name, _ in kind._fields_]
+        # Every ctypes copy of a struct, and every struct of the headers has one. motion_input is _Input, and these have other names:
+        names = {"JointsController": "joints_controller._Controller", "JointHeld": "joints_controller._Held",
+                 "JointsOutput": "joints_controller._Outputs", "JointsLimits": "joints_controller._Bounds", "PhaseList": "queries._Phases"}
+        names = {f"motion.{python}": c for c, python in names.items()}
+        kinds = {}
+        for module in (motion, motion.controller, motion.joints_controller, motion.queries):
+            for kind in vars(module).values():
+                if isinstance(kind, type) and issubclass(kind, ctypes.Structure) and kind.__module__ == module.__name__:
+                    name = names.get(f"{kind.__module__}.{kind.__name__}", kind.__name__.strip("_"))
+                    kinds["motion" + re.sub("([A-Z])", r"_\1", name).lower()] = kind
+        headers = "".join(path.read_text() for path in (ROOT/"include").glob("*.h"))
+        self.assertEqual(sorted(kinds), sorted(re.findall(r"^\} (\w+);", headers, re.M)))
+        # The fields too: padding can hide one that is left out.
+        for body, c in re.findall(r"struct \{([^{}]*)\} (\w+);", re.sub(r"/\*.*?\*/", "", headers, flags=re.S)):
+            self.assertEqual([name for name, _ in kinds[c]._fields_], re.findall(r"(\w+)\s*(?:\[[^\]]*\])?\s*[,;]", body), c)
+        want, lines = [], []
+        for c, kind in kinds.items():
+            want += [ctypes.sizeof(kind), *(getattr(kind, name).offset for name, _ in kind._fields_)]
+            lines += [f"N(sizeof({c}))", *(f"N(offsetof({c}, {name}))" for name, _ in kind._fields_)]
+        layout = LAYOUT.replace("LAYOUTS", "\n".join(f'    printf("%lu ", {line});' for line in lines))
         for command in (*(("gcc", f"-std={s}") for s in ("c89", "gnu89", "iso9899:199409", "c99", "c11", "c17")),
                         ("gcc", "-std=c89", "-DOTHER_COMPILER"),
                         *(("g++", f"-std={s}", "-x", "c++") for s in ("c++98", "c++11", "c++17", "c++20"))):
             with self.subTest(command), tempfile.TemporaryDirectory() as work:
                 path = Path(work)/"layout.c"
-                path.write_text(LAYOUT)
+                path.write_text(layout)
                 subprocess.run([*command, "-Wall", "-Wextra", "-pedantic", "-Werror", f"-I{ROOT/'include'}", str(path),
                                 "-o", f"{work}/layout"], check=True)
                 run = subprocess.run([f"{work}/layout"], capture_output=True, text=True)
@@ -675,6 +763,72 @@ class Wrapper(unittest.TestCase):
                     self.plan(**changes)
             with self.subTest(sample=x), self.assertRaises(motion.InvalidInput):
                 self.plan().sample(x)
+
+    def test_queries(self):
+        moved = motion.plan((0, 0, 0), (1, 0, 0), 1, 4, 30)
+        span = moved.extrema()
+        self.assertEqual((span.least, span.least_at), (0, 0))
+        self.assertAlmostEqual(span.greatest, 1)
+        self.assertEqual(moved.first_time_at(0), 0)
+        self.assertIsNone(moved.first_time_at(0, after=0.5))
+        self.assertIsNone(moved.first_time_at(2))
+        half = moved.first_time_at(0.5)
+        self.assertAlmostEqual(moved.sample(half).p, 0.5)
+        for wrong in (dict(position=NAN), dict(position=INF), dict(position=0, after=-1), dict(position=0, after=INF),
+                      dict(position="far"), dict(position=0, after=None)):
+            with self.subTest(wrong), self.assertRaises(motion.InvalidInput):
+                moved.first_time_at(**wrong)
+
+    def test_queries_about_a_speed(self):
+        # Thrown up at 1 and pulled back to -1: it turns at 1 s.
+        thrown = motion.plan((0, 1, 0), (0, -1, 0), 2, 1, control="velocity")
+        self.assertEqual([thrown.first_time_at_speed(v) for v in (1, 0.5, 0, -1, 1.5)], [0, 0.5, 1, 2, None])
+        self.assertIsNone(thrown.first_time_at_speed(1, after=0.5))
+        with self.assertRaises(motion.InvalidInput):
+            thrown.first_time_at_speed(NAN)
+
+    def test_queries_about_a_joint_of_a_group(self):
+        joints = [motion.Joint((0, 0.1, 0), (1, 0, 0), 1, 1, 1), motion.Joint((0, 0, 0), (0.1, 0, 0), 1, 1, 1)]
+        plan = motion.plan_joints(joints)
+        self.assertTrue(all(isinstance(moved, motion.GroupTrajectory) for moved in plan))
+        for joint, moved in zip(joints, plan):
+            span, target = moved.extrema(), joint.target[0]
+            # The phases may end a rounding error off the target.
+            self.assertEqual((span.least, span.least_at), (0, 0))
+            self.assertAlmostEqual(span.greatest, target)
+            self.assertIsNotNone(moved.first_time_at(target))
+            self.assertAlmostEqual(moved.sample(moved.first_time_at(target / 2)).p, target / 2)
+            self.assertAlmostEqual(moved.sample(moved.first_time_at_speed(0.05)).v, 0.05)
+            self.assertIsNotNone(moved.first_time_at_speed(0, after=0.1))
+            self.assertIsNone(moved.first_time_at(2))
+            for wrong in (dict(position=NAN), dict(position=0, after=-1)):
+                with self.subTest(wrong), self.assertRaises(motion.InvalidInput):
+                    moved.first_time_at(**wrong)
+
+    def test_the_target_of_a_long_cruise_is_reached(self):
+        # The phases end 4.001 2^-53 of the distance short of the target.
+        joints = [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)]
+        for pace in ({}, {"min_duration": 200}):
+            moved = motion.plan_joints(joints, **pace)[0]
+            self.assertAlmostEqual(moved.first_time_at(668.258), moved.duration)
+
+    def test_phases(self):
+        # Thrown up at 1 and pulled back to -1.
+        thrown = motion.plan((0, 1, 0), (0, -1, 0), 2, 1, control="velocity")
+        self.assertEqual(thrown.phases(), [motion.queries.Phase(start=0, length=2, jerk=0, p=0, v=1, a=-1)])
+        moved = motion.plan((0, 0, 0), (1, 0, 0), 1, 4, 30)
+        joints = [motion.Joint((0, 0.1, 0), (1, 0, 0), 1, 1, 1), motion.Joint((0, 0, 0), (0.1, 0, 0), 1, 1, 1)]
+        for trajectory in (moved, *motion.plan_joints(joints)):
+            phases = trajectory.phases()
+            self.assertEqual(phases[0].start, 0)
+            self.assertAlmostEqual(phases[-1].start + phases[-1].length, trajectory.duration)
+            for one, next_one in zip(phases, phases[1:]):
+                u = one.length
+                self.assertGreater(u, 0)
+                self.assertAlmostEqual(one.start + u, next_one.start)
+                self.assertAlmostEqual(one.p + one.v * u + one.a * u * u / 2 + one.jerk * u**3 / 6, next_one.p)
+                self.assertAlmostEqual(trajectory.sample(next_one.start).v, next_one.v)
+        self.assertEqual(motion.plan((1, 0, 0), (1, 0, 0), 1, 4, 30).phases(), [])
 
     def test_numpy(self):
         try:

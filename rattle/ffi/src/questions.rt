@@ -1,0 +1,195 @@
+#![dialect(Rust)]
+
+//! The least and the greatest position of a planned motion, and the first time at a position or with a speed: see
+//! include/motion_queries.h.
+
+use std::mem::MaybeUninit;
+
+use motion::sample::Trajectory;
+use queries::extrema::{Extrema, extrema};
+use queries::first::{first_time_at, first_time_at_speed};
+use queries::joint;
+
+use crate::joints::{Move, unpacked};
+use crate::{INVALID_INPUT, OK, code};
+
+ghost { from Rattle.motion_ffi.specs.Questions use ExtremaCall, FirstCall, MoveExtremaCall, MoveFirstCall, MoveSpeedCall, SpeedCall, instant };
+
+/// `motion_instant`: a time, or that there is none.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Instant {
+    pub found: u32,
+    pub time: f64,
+}
+
+#[total]
+fn told(found: Option<f64>) -> Instant
+    ensures { result ≡ instant found }
+{
+    match found {
+        Some(time) => Instant { found: 1, time },
+        None => Instant { found: 0, time: f64::from_bits(0) },
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_extrema<level l>(
+    trajectory: Option<&Trajectory>,
+    out: Option<&mut MaybeUninit<Extrema>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        ExtremaCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim trajectory [ Some tr ↦ Some tr.now | None ↦ None ]) result
+    }
+{
+    let (Some(trajectory), Some(out)) = (trajectory, out) else {
+        return INVALID_INPUT;
+    };
+    match extrema(trajectory) {
+        Ok(range) => {
+            *out = MaybeUninit::new(range);
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_first_time_at<level l>(
+    trajectory: Option<&Trajectory>,
+    position: f64,
+    after: f64,
+    out: Option<&mut MaybeUninit<Instant>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        FirstCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim trajectory [ Some tr ↦ Some tr.now | None ↦ None ]) position after result
+    }
+{
+    let (Some(trajectory), Some(out)) = (trajectory, out) else {
+        return INVALID_INPUT;
+    };
+    match first_time_at(trajectory, position, after) {
+        Ok(found) => {
+            *out = MaybeUninit::new(told(found));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_first_time_at_speed<level l>(
+    trajectory: Option<&Trajectory>,
+    speed: f64,
+    after: f64,
+    out: Option<&mut MaybeUninit<Instant>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        SpeedCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim trajectory [ Some x ↦ Some x.now | None ↦ None ]) speed after result
+    }
+{
+    let (Some(trajectory), Some(out)) = (trajectory, out) else {
+        return INVALID_INPUT;
+    };
+    match first_time_at_speed(trajectory, speed, after) {
+        Ok(found) => {
+            *out = MaybeUninit::new(told(found));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_move_extrema<level l>(
+    one: Option<&Move>,
+    out: Option<&mut MaybeUninit<Extrema>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        MoveExtremaCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim one [ Some x ↦ Some x.now | None ↦ None ]) result
+    }
+{
+    let (Some(one), Some(out)) = (one, out) else {
+        return INVALID_INPUT;
+    };
+    let Some(motion) = unpacked(one) else {
+        return INVALID_INPUT;
+    };
+    match joint::motion_extrema(&motion) {
+        Ok(range) => {
+            *out = MaybeUninit::new(range);
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_move_first_time_at<level l>(
+    one: Option<&Move>,
+    position: f64,
+    after: f64,
+    out: Option<&mut MaybeUninit<Instant>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        MoveFirstCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim one [ Some x ↦ Some x.now | None ↦ None ]) position after result
+    }
+{
+    let (Some(one), Some(out)) = (one, out) else {
+        return INVALID_INPUT;
+    };
+    let Some(motion) = unpacked(one) else {
+        return INVALID_INPUT;
+    };
+    match joint::motion_first_time_at(&motion, position, after) {
+        Ok(found) => {
+            *out = MaybeUninit::new(told(found));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_move_first_time_at_speed<level l>(
+    one: Option<&Move>,
+    speed: f64,
+    after: f64,
+    out: Option<&mut MaybeUninit<Instant>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        MoveSpeedCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim one [ Some x ↦ Some x.now | None ↦ None ]) speed after result
+    }
+{
+    let (Some(one), Some(out)) = (one, out) else {
+        return INVALID_INPUT;
+    };
+    let Some(motion) = unpacked(one) else {
+        return INVALID_INPUT;
+    };
+    match joint::motion_first_time_at_speed(&motion, speed, after) {
+        Ok(found) => {
+            *out = MaybeUninit::new(told(found));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}

@@ -1,0 +1,56 @@
+#![dialect(Rattle)]
+
+// The jerk at a time that a caller already has as a number, and at the exact time of a control cycle: what `jerk::jerk`
+// gives at a binary64 time. Where the trajectory is known to be one there is nothing to refuse, so a loop that has a
+// state to command has its jerk too. The numbers are in buffers of fixed size: nothing here asks for memory.
+
+use ramps::fixed::{F, blank, set_constant, set_decode, set_times};
+
+use crate::jerk::turning;
+use crate::sample::Trajectory;
+
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Jerk use Later };
+ghost { from Rattle.motion.specs.Rate use Ends, Inside, JerkAt };
+
+/// The jerk from the time t ≥ 0 on, exactly.
+#[total]
+pub fn jerk_at(tr: &Trajectory, t: &F) -> f64
+    requires { specs.Wellformed tr.now × Later tr.now t.now.0 }
+    requires reach { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    ensures exact { JerkAt tr.now t.now.0 result }
+    ensures bounds { Inside tr.now t.now.0 result }
+    ensures ends { Ends tr.now t.now.0 result }
+    ensures only { (r : _) → JerkAt tr.now t.now.0 r → r ≡ result }
+{
+    let mut j = blank();
+    set_decode(&mut j, tr.j);
+    let sign = turning(tr, &j, t);
+    let word = if sign == 1 {
+        tr.j
+    } else if sign == 2 {
+        // `j` is positive, so its sign bit is clear.
+        tr.j % 9223372036854775808 + 9223372036854775808
+    } else {
+        0
+    };
+    f64::from_bits(word)
+}
+
+/// The jerk from the time count · cycle on, a product that is not rounded.
+#[total]
+pub fn jerk_cycle(tr: &Trajectory, count: u64, cycle: f64) -> f64
+    requires { specs.Wellformed tr.now × specs.Scale tr.now × specs.Time (to_bits cycle) }
+    ensures exact { JerkAt tr.now (specs.moment count (to_bits cycle)) result }
+    ensures bounds { Inside tr.now (specs.moment count (to_bits cycle)) result }
+    ensures ends { Ends tr.now (specs.moment count (to_bits cycle)) result }
+    ensures only { (r : _) → JerkAt tr.now (specs.moment count (to_bits cycle)) r → r ≡ result }
+{
+    let mut n = blank();
+    let mut step = blank();
+    let mut at = blank();
+    set_constant(&mut n, count, 0);
+    set_decode(&mut step, cycle.to_bits());
+    set_times(&mut at, &n, &step);
+    jerk_at(tr, &at)
+}

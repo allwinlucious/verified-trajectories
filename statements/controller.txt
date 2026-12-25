@@ -17,13 +17,14 @@ deps = [
 use motion::cycles::{ ended, sample_cycle_counted };
 use motion::input::{ Control, Error, Input, Limits, State };
 use motion::plan::plan;
+use motion::rate::jerk_cycle;
 use motion::sample::Trajectory;
 use motion::stop::{ halt, stop };
 #[derive(Copy, Clone, Drop)] pub enum Mode { Idle, Following, Stopping, Released, }
 #[derive(Copy, Clone, Drop)] pub struct Controller { pub cycle: f64, pub count: u64, pub mode: Mode, pub
   expected: Input, pub trajectory: Trajectory, }
 #[derive(Copy, Clone, Drop)] pub struct Output { pub state: State, pub finished: bool, pub new_calculation:
-  bool, pub time: f64, }
+  bool, pub time: f64, pub jerk: f64, }
 #[total] pub fn same(x: &Input, y: &Input) -> bool
   ensures { result ≡ specs.same x.now y.now }
 #[total] pub fn seconds(count: u64, cycle: f64) -> f64
@@ -78,6 +79,7 @@ from Rattle.motion.types use input-Control, Position, Velocity, input-Input, inp
 from Rattle.motion.specs use value, infinity, Accelerates, Speeds, Unramped, SampledCycle, Ended, Underway,
   moment, Size, Holds-exact, At-place, a-target, v-target, p-target
 from Rattle.motion.specs.Raise use Always, Planned
+from Rattle.motion.specs.Rate use JerkedCycle
 from Rattle.motion.specs.Stop use halt, Stops, Halts
 from Rattle.controller.types use control-Mode, Idle, Following, Stopping, Released, control-Controller,
   control-Output
@@ -131,6 +133,7 @@ Followed c fresh (Ok (out, next)) =
   × (out.finished ≡ false → Underway c.trajectory (c.count + 1) c.cycle)
   × (out.new_calculation ≡ fresh)
   × Clock (c.count + 1) c.cycle out.time
+  × JerkedCycle c.trajectory (c.count + 1) c.cycle out.jerk
   × (next ≡ onward c out.state)
 Followed c fresh (Err InvalidInput) =
   (¬ (Paced c.cycle))
@@ -321,6 +324,7 @@ Answers tr k cycle fresh out =
   × (out.finished ≡ false → Underway tr k cycle)
   × (out.new_calculation ≡ fresh)
   × Clock k cycle out.time
+  × JerkedCycle tr k cycle out.jerk
 abbrev pub is-first : ℕ → Bool
 is-first zero =
   true
