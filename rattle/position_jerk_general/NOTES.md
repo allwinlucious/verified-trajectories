@@ -23,23 +23,38 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
   other from the exact start (`Follows`), every phase has a nonnegative length and at **every instant** the acceleration is
   within `A` and the speed within `(1 + 2⁻⁴³) V`. At the end the acceleration is exactly `af`, the speed is within `2⁻⁴³ V`
   of `vf`, and the position within `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` of the target.
-* **`Fastest`.** `T*` is attained, is at most the time of **any** motion with a Lipschitz acceleration within the limits
+* **`Fastest`** is `Exact` or `Nearby`.
+* **`Exact`.** `T*` is attained, is at most the time of **any** motion with a Lipschitz acceleration within the limits
   (`IsLeast`, over the reals), and is at most 7000 s. The time `T` of the row satisfies `|T − T*| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J`, and it
   is 0 when `T*` is, so for a state that is already the target. `T` itself can pass 7000 s by this rounding, about
   1.6e-12 s.
+* **`Nearby`.** The row is `Exact` for the end `e` of the direct motion, rounded to a binary64 number, and not for the displacement asked for, `d`.
+  [`Aside`](specs/Contract.antt) allows that only where all of this holds:
+  - `T*` jumps between the two, at the end of the direct motion, with `d` strictly beyond that end and `e` not
+    ([`jumps`](specs/Jump.antt), decided by the solver's own exact tests);
+  - `T*` jumps between `e` and the next binary64 number `x` on the side of `d` too, so `e` is that end and nothing else, and every motion for `x`
+    takes at least `(1 + 2⁻¹⁰) T`: the height of the jump;
+  - `|e − d| ≤ 2⁻⁴⁹ P` and `|e − d| ≤ 2⁻¹⁰ |d|`, a rounding error. `P` is `|d|` for `fastest` and `|p0| + |pf|`
+    for `fastest_between`. No limit and no duration is in it;
+  - `|e − d|` is within the end tolerance `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` too;
+  - every motion for `d` takes at least `(1 + 2⁻¹⁰) T`.
+
+  From rest to rest `T*` has no such jump, so there `e` is `d`. `Safe` still speaks of `d`. When the least time for `d` is 0, so is the row's (`Near.at_rest`). See [below](#next-to-a-jump).
 
 `Safe` alone is relative to the limit `V`, so for a move that is small next to `V` it admits a row that stands still
 ([spec](../../spec/position-jerk-general-1dof.md#guarantees), and the wrong program in
-[`tests/attacks`](../../tests/attacks/position_jerk_general/src/lib.rt)). Two more clauses rule that out:
+[`tests/attacks`](../../tests/attacks/position_jerk_general/src/lib.rt)). One more clause, **`found`** ([`Finds`](specs/Lib.antt)),
+rules that out. It holds for one displacement `e`: the exact one asked for or, [next to a jump](#next-to-a-jump), the `e`
+in `Nearby`. A refusal is what `solve` gives for the one asked for. For a row it says:
 
-* **`precise`** ([`Paced`](specs/Contract.antt)). The promise of `Safe` with the row's own `pace` in place of `V`: a sum of
+* **`Exact`**, above, for `e`.
+* **`Solves`.** The row is exactly what `solve` in [`Solve.antt`](specs/Solve.antt) gives for `e`.
+* **`Precise`** ([`Paced`](specs/Contract.antt)). The promise of `Safe` with the row's own `pace` in place of `V`: a sum of
   the end speeds and of the speeds that the row gains and loses. So the errors at the end are relative to the motion.
-* **`found`** ([`Finds`](specs/Lib.antt)). The answer is exactly what `solve` in [`Solve.antt`](specs/Solve.antt) gives for
-  the exact input.
 
-`found` admits one answer per input ([`Only.antt`](../../tests/attacks/position_jerk_general/proofs/Only.antt)). `precise` alone does
+`found` admits one answer for each `e` ([`Only.antt`](../../tests/attacks/position_jerk_general/proofs/Only.antt)). `Precise` alone does
 not: the pace counts `a0²/J` and `af²/J`, also when the motion is too short to gain such speeds. From `a0 = 1` back to
-`af = 1` in 2⁻²¹ s with `J = 1`, a row with the two jerks swapped meets `optimal` and `precise` and misses the distance and the
+`af = 1` in 2⁻²¹ s with `J = 1`, a row with the two jerks swapped meets `optimal` and `Precise` and misses the distance and the
 speed by 2⁻²² of them ([`Swapped.antt`](../../tests/attacks/position_jerk_general/proofs/Swapped.antt)). The program's own rows are
 not that loose. In 353,794 answered random moves, most of them brief next to `A/J`, the largest errors were `4.4 · 2⁻⁵³` of the speed
 gained and lost along the way and `2.0 · 2⁻⁵³` of the way driven plus that speed times the duration (measured, not proved).
@@ -76,6 +91,32 @@ under the acceleration is a dyadic number. Remove the end accelerations by exten
    return `ErrorTrajectoryDuration`. The search tries a floating-point guess and its neighbour first ([below](#guesses)).
 5. **Read the row off** at that time (`Solve.row`): the switches rounded down, and one hold or the cruise takes the time
    that is left, so the sum of the phases stays within a spacing of the least time.
+
+### Next to a jump
+
+The direct motion is the quickest one between the two end states, wherever it leads: the first level, `-f`, of either
+direction. If the area falls with the level there, the motion that goes furthest goes less far with a little more
+time. A target just beyond the end of the direct motion then needs a detour, and `T*` jumps. Rounding the inputs can
+put a target on either side. The spec allows the direct motion for a target beyond its end by a rounding error ("Near a
+jump of `T*`").
+
+The area `A` changes with the level `y` at the rate `(p + y)(2m + p y)/p`, with `m = r + y²` and the peak `p`, which is `a` when it is
+held and else `sqrt(r − l + y²)`. So it falls after the level `-f` when `2(r + f²) < p f` (`falls` in [`Jump.antt`](specs/Jump.antt)).
+
+[`check.rt`](src/check.rt) first solves the exact problem. `guess::aside` then estimates in floating point whether the target lies
+just beyond the end of a direct motion, and how far. Only if it does, the exact solver runs again, for the
+end `e` of the direct motion, rounded to the near side, and for the next binary64 number `x` beyond it. The row for `e` counts if exact tests pass: `jumps` between `e` and
+the target and between `e` and `x`, the size of `e − d` (`rounding` in [`ramps::jump`](../ramps/src/jump.rt)), its
+end within the tolerance of the target (`near::closes`), and its time plus 2⁻⁹ of it below the times of the answers for the target and for `x`, or
+below 7000 s where there is none (`near::saves`). Otherwise the first answer stays. `Near.accepted` proves that these tests are
+enough.
+
+Three kinds of target get the exact answer, though a shorter motion ends a rounding error away:
+
+* The estimate is not proved, so it can miss a jump.
+* `T*` also jumps after a pause in the feasible times. The rule leaves these jumps out. One case is a direct motion that starts at
+  the level `sqrt(hollow)`, because the level `-f` is no motion (`low_start` fails).
+* Without a first answer the direct motion has to take less than about 6986 s, because only `T* > 7000 s` is known then.
 
 ### Enclosures first
 
@@ -127,7 +168,8 @@ numbers of any size ([`ramps`](../ramps/NOTES.md#arithmetic)) and, first, by enc
 | `Timed` | `least_close`: the word that the bisection finds is the least time of its level rounded up, by at most 2⁻⁵² of it and one unit; the exact test never answers no when the time is enough, not even at the least time itself |
 | `Turned` | a row that `Sound` applies to is a list of five or seven phases within the limits, driven from its start or read backwards from its end, and ends close to the state asked for |
 | `Units`, `Sides`, `Named` | phases in other units and with the opposite signs, which problem each side and direction stands for, and the input accelerations as words |
-| `Home`, `Whole` | `Whole.right`: for every valid input, the answer of [`Solve.solve`](specs/Solve.antt) is right in the sense of [`Contract.antt`](specs/Contract.antt): a row is `Safe` and `Fastest`, and no row means `TooLong` |
+| `Home`, `Whole` | `Whole.right`: for every valid input, the answer of [`Solve.solve`](specs/Solve.antt) is right in the sense of [`Contract.antt`](specs/Contract.antt): a row is `Safe` and `Exact`, and no row means `TooLong` |
+| `Near` | `accepted`: a row for `e` that passes the exact tests is `Safe` for the displacement asked for, and `Nearby` |
 | `Input` | the same for the input test as the program makes it, and `once_right`: the search for the least time has one answer |
 
 ### The rounding argument
@@ -138,7 +180,7 @@ what is left of `t`, rounded down. That moves the top speed by at most `230 ε V
 and the position by at most `342 ε V T` (`Rounding`, `Rows`). A row read backwards starts at the exact start instead of ending at
 the exact end, which costs at most another `161 ε V T` (`Turned`). All are below `512 ε = 2⁻⁴³`.
 None of these bounds uses that `V` is the limit, only that it is at least the speeds of the exact profile. So they hold with a
-sum of those speeds in place of `V` too (`Pace`), which gives the clause `precise`. These are proved bounds, not
+sum of those speeds in place of `V` too (`Pace`), which gives `Precise`. These are proved bounds, not
 measured ones; the largest errors seen are below `16 · 2⁻⁵³`.
 
 ### What the row does not say
@@ -162,7 +204,8 @@ roots instead of from this search (`pjgeneral_replay` and `pjgeneral_bounds` in 
 | invalid input | 252 | 0 |
 
 The first row and the invalid inputs are the same for every seed. Another 66 edge cases, among them both jumps in the
-spec's regressions, and 9 malformed rows pass too. The largest speed and end errors are below 2% of the proved bounds;
+spec's regressions, and 9 malformed rows pass too. The largest speed and end errors are below 2% of the proved bounds,
+but a [nearby answer](#next-to-a-jump) also misses the position by `e − d`, which can reach the bound when the positions are large;
 the duration error reaches its bound. On the 20,019 generated cases the durations are within 1.88 ulp of `T*`.
 
 ```sh

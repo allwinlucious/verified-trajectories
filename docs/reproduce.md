@@ -11,10 +11,15 @@ not the full case files.
 ```sh
 cd lean
 docker compose run --rm lean lake exe cache get      # Mathlib's prebuilt cache, ~5 GB, once
+docker compose run --rm lean scripts/check_packages.sh                # the packages match lake-manifest.json and packages.sha256
 docker compose run --rm lean lake build
 docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axioms of every declaration
 docker compose run --rm lean scripts/test_check_axioms.sh             # that check refuses a sorry, an axiom, a stray file
+docker compose run --rm lean lake env lean scripts/Statements.lean    # the statements are those of lean/statements.txt
+docker compose run --rm lean scripts/replay.sh                        # the kernel accepts the compiled modules again
 ```
+
+[What CI checks about the proofs](lean-gates.md) says what each of these guarantees, and what it does not.
 
 On macOS, Docker's file sharing can run out of file handles when Lean checks modules in parallel. Building them one
 at a time first avoids it:
@@ -53,9 +58,11 @@ follow the same pattern; the exact commands are the steps of
 ## Figures
 
 ```sh
-examples/run.sh front-page                                      # the README's banner and race, and two more
-docker compose run --rm py python tools/benchmark.py front-page # the README's speed figure, from docs/benchmark-native.json
+examples/run.sh front-page                                      # the two figures of docs/math.md on the fastest move, and the rail's
+docker compose run --rm py python tools/benchmark.py front-page # the speed figure of docs/benchmark.md, from docs/benchmark-native.json
 docker compose run --rm py python tools/benchmark.py animate
+examples/blender/run.sh humanoid final 1800 128                 # the README's two loops; needs Blender
+examples/blender/run.sh arm final 1800 128
 docker compose run --rm py python tools/benchmark.py ruckig     # from docs/ruckig-range.json
 ```
 
@@ -84,7 +91,7 @@ On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds 
 
 ## The measured figures
 
-With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the twelve binaries (not `position_jerk_general`, `multi_axis`, `fixed_duration` or `moving_axes`) on 714,391
+With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the thirteen binaries (not `position_jerk_general`, `multi_axis`, `fixed_duration`, `moving_axes` or `recovery`) on 714,391
 cases, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
 the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).

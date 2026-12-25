@@ -36,3 +36,6 @@ import Trajectories.DirectionalContact
 import Trajectories.DirectionalRoots
 import Trajectories.DirectionalFixed
 import Trajectories.DirectionalClosed
+import Trajectories.DurationSearch
+import Trajectories.DirectionalSync
+import Trajectories.DirectionalLine

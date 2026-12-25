@@ -28,6 +28,10 @@ phases that sum to at most 7000 s for every such move, which the searches do not
 remainder of the others, and the sum of the rounded phases can pass the exact total. Parsing, printing and the diagnostic
 replay are outside the contract.
 
+The clause `rounded` (`specs.WordsAt`) says more of a profile, all for one displacement `e`: `D` itself or,
+[next to a jump](#next-to-a-jump-of-the-least-time), that of the direct ramp. T is the least time for `e` up to rounding, and `specs.Arrived` and `specs.Rounded` below hold for `e`.
+A refusal is one for `D` itself.
+
 `specs.Arrived` bounds the end errors by the move itself: with s the largest of `|v0|`, `|vf|` and the returned peak
 speed, the final velocity error is at most `8·2⁻⁵²·s + 2⁻¹⁰⁰⁰` and the final position error at most
 `8·2⁻⁵²·s·T + 2⁻¹⁰⁰⁰`.
@@ -43,7 +47,7 @@ published.
 clauses refuse them. The second one meets only the `optimal` of before 2026-12-24: `specs.Refused` now names the phases too.
 
 `specs.Rounded` leaves nothing open for one sign. [Only.antt](../../tests/attacks/position_jerk_state/proofs/Only.antt) proves that two profiles it admits for one
-input and one sign are the same words. With different signs the move is exactly the direct ramp, written as the first or as
+displacement `e` and one sign are the same words. With different signs the move is exactly the direct ramp, written as the first or as
 the second ramp; then only a hold after a rise that stops below the full acceleration may differ, by at most `2⁻⁵⁰` of that
 rise. So no answer with swapped phases, a wrong sign or a changed rise meets the contract. This needs the exact
 `specs.RampPicked` and `specs.Settled`, which say when the floor on the velocity changes the first hold.
@@ -55,12 +59,39 @@ rise. So no answer with swapped phases, a wrong sign or a changed rise meets the
   [`safe_motion` corollary](proofs/Bridge.antt) applies the seven-phase proof to the returned durations and computed
   endpoints, which establishes the limits throughout and zero final acceleration.
 * `Fastest` compares the exact duration sum T with the attained real minimum T*, to
-  `|T − T*| ≤ 2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`. [Envelope.antt](proofs/Envelope.antt) integrates the bounds on an arbitrary
+  `|T − T*| ≤ 2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`. T* is the minimum for the displacement asked for or, next to a jump of T*, for that
+  of the direct ramp (the next section). [Envelope.antt](proofs/Envelope.antt) integrates the bounds on an arbitrary
   competitor, [Optimum.antt](proofs/Optimum.antt) attains the bound with a seven-phase motion and shows that nothing
   is faster, and [Bridge.antt](proofs/Bridge.antt) places the solver's words next to it, including the mirrored
   orientation. The spec explains the correspondence with Lean's `PositionJerkState1D.fastest_isLeast`.
 
 The crate has no axioms or exempt modules.
+
+## Next to a jump of the least time
+
+A displacement computed in binary64 often lies a rounding error past the direct ramp's, where the least motion is a long
+detour. The spec lets the solver answer for the ramp's own displacement there. `pjstate 0.3 0.1 0.2 1 0.1
+0.1` takes 2 s this way, and 6.24 s without it.
+
+`exactly` in [check.rt](src/check.rt) is the solver without the tolerance. `fastest` returns its answer unless `aside` in
+[guess.rt](src/guess.rt) estimates that the displacement `d` lies past the jump by less than the bounds below,
+with both velocities of the same sign. Then `nearby` also solves for `e`, the ramp's displacement rounded to the next binary64 number across
+the jump. It takes that answer only if the exact tests of [near.rt](src/near.rt) pass:
+
+* The direct ramp's displacement `D₀` lies between `d` and `e` (`Jump`): the exact comparison `d0_cmp` puts `d` strictly past it
+  and `e` not.
+* `D₀` lies between `e` and the next binary64 number `x` on the side of `d` too. So `e` is `D₀`, rounded.
+* `e` is a rounding error away, at most `2⁻⁴⁹ (|from| + |to|)` and at most `2⁻¹⁰ |d|` (`Rounding`). `between` takes
+  the two positions for this, and `fastest` is the move from 0 to `d`.
+* The phases end within the tolerance of `d`, `e` lies within it, and `d` is not 0.
+* The time `t` satisfies `t(1 + 2⁻⁹) + 2⁻¹⁰⁰⁰ ≤ b`, where `b` is the time of the exact answer for `d`, or 7000 s if that
+  is a refusal. The same holds with the answer for `x`: the least time jumps by that much.
+
+[Near.antt](proofs/Near.antt) proves that this suffices. The limits, the final velocity and the final acceleration do not
+depend on the displacement, so they carry over from the answer for `e`. The exact answer or refusal for `d` gives a time of
+at least `b` that is within the duration bound of T*, or a T* above 7000 s. The `2⁻⁹` covers that rounding and leaves the
+`(1 + 2⁻¹⁰) t` that the spec asks of every motion for `d` and for `x`. Nothing is claimed about the estimate: a wrong one can only miss
+a nearby answer or cost time.
 
 ## Arithmetic and search
 
@@ -70,8 +101,8 @@ which is what rules out overflow.
 
 [motion.rt](src/motion.rt) compares the input displacement with the direct ramp's exactly, including its square roots,
 then searches the binary64 words for every duration: the rise and hold of each ramp, and the cruise. The hold uses the
-rounded rise, so a zero hold in the real optimum can become positive. Each probe is decided exactly, so the solver has
-no tolerance test. The peak velocity is never rounded to a float first; the spec says why.
+rounded rise, so a zero hold in the real optimum can become positive. Each probe is decided exactly, so this
+search has no tolerance test. The peak velocity is never rounded to a float first; the spec says why.
 
 [guess.rt](src/guess.rt) estimates the words in floating point, and `pick` probes the estimate first, then takes
 growing steps away from it, then bisects. The searches' contracts hold for any probe strictly inside the bracket, so
@@ -162,3 +193,9 @@ ulps about 10³²⁴.
 `v_max = 1e9`, `T = 7e3`, so for a target closer than that it is larger than the distance asked for. The earlier
 long-reversal example `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6`, which missed by 181, is now refused for its
 duration.
+
+**The answers next to a jump** (2026-12-24, native x86-64). Three aimed runs of `tests/stress_states.py` accepted 15,212 nearby
+answers in 259,049 cases by the second rule of that day (the spec tells the difference), and refused no row. In its `jump` mode, targets as a replanning
+controller gives them, 58,536 of 113,871 cases lie past the jump, and Ruckig, which ends next to the target there, is quicker in 27.
+Those keep the detour: past the jump by more than 4/5 of the smaller bound, or with a very short ramp, where a displacement
+that far away takes a longer motion itself.

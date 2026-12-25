@@ -231,7 +231,8 @@ smallest floats, and for those a rounding past the last ramp of a stop, where th
 ## The program, for tests
 
 The binary `brake_cli` reads whitespace-separated lines, skips blank lines and lines whose first
-nonwhitespace character is `#`, and writes one result with the same ID per case.
+nonwhitespace character is `#`, and writes one result with the same ID per case. A line of another kind, with a column missing
+or too many, or with a number that cannot be read stops the program with an error: a skipped case would go unnoticed.
 
 ```
 in:   id brake v0 a0 a_max j v_max

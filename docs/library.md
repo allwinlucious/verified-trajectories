@@ -118,9 +118,26 @@ of [`multi_axis`](../rattle/multi_axis/NOTES.md#what-is-proved), with its proof 
 contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints,
 and zeros after them.
 
+## What is missing
+
+- **No position limits, collision checks or waypoints.** With several joints, nothing but `line=True` says where they go on
+  the way.
+- **Several joints start and end at rest.** The [control loop](#once-per-control-cycle) and its protective stop are for one
+  joint, and nothing is proved about the step from one motion to the next when the input changes.
+- **A state past a limit is refused**, apart from the relative `10⁻¹²` above. The solver for the way back,
+  [`recovery`](../rattle/recovery/NOTES.md), is proved and not in the library yet.
+- **The limits are the same in both directions.** The mathematics for limits per direction is proved in Lean
+  ([spec](../spec/limits-and-durations.md)).
+- **Some states and targets close to the speed limit are refused** although a motion exists
+  ([which ones](install.md#inputs-and-results)). Velocity control has no speed limit.
+- **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](verified-code.md#how-close-to-the-target)
+  follows the size of the motion. It can exceed a very small distance if the joint is moving at the start or the end.
+- **No running time is proved.** On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
+  and `sample` 0.5 to 0.9 µs ([measurements](benchmark.md#the-librarys-sample-before-and-after)).
+
 ## What no proof covers
 
-Using the library adds things that you have to trust on top of the [proofs](../README.md#what-you-have-to-trust):
+Using the library adds things that you have to trust on top of the [proofs](trust.md):
 
 - the step that makes `libmotion.so` (`rattle_join`): it compiles the proved crates again, as one and optimized, and the
   compiler says of that machine code that no theorem covers it. The proofs are about the source and its contracts

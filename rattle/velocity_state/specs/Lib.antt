@@ -2,8 +2,8 @@ from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, �
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from RattleFloats.Proofs.Real use ◌<◌ as ◌⊏◌
-from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.velocity_state.specs.Motion use IsLeast, Optimal, TooLong
+from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from Rattle.velocity_state.specs.Motion use Changes, IsLeast, Optimal, TooLong
 from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
@@ -15,10 +15,11 @@ from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
 pub from Rattle.velocity_state.specs.Checks use Physical, Ideal
+pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 
-pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within
+pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room, span, Jump, Rounding, Beside, scale
 
 abbrev pub face : Bool → ℝ → ℝ
 face false x = x
@@ -36,9 +37,39 @@ Safe v0 a0 vf af a j p =
     × Physical (face p.3 (F vf ⊖ F v0)) (face p.3 (F a0)) (face p.3 (F af))
         (F a) (F j) (F p.0) (F p.1) (F p.2)
 
+-- The duration is the least one, up to rounding.
+abbrev pub LeastAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+LeastAt d v0 vf a j p =
+    Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+
+-- Every motion over x takes longer than p by 2⁻¹⁰ of its duration.
+abbrev pub Slower : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Slower x v0 vf a j p =
+    let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
+    (u : ℝ) → Changes (rat x) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u
+
+-- The velocity change e may stand for d only where all of this holds.
+-- * e is that of the direct ramp between the two end states, rounded away from 0: the ramp ends at the number of the word n
+--   or between it and its neighbour x (`Jump`, `Beside`). Nothing else may stand for d.
+-- * The least time really jumps there: every motion over x takes longer than p by 2⁻¹⁰ of its duration.
+-- * d lies strictly on the far side of the ramp, a rounding error of the two ends away, whose sizes add up to o, and by
+--   at most 2⁻¹⁰ of its own size (`Rounding`). It lies within the end tolerance too.
+-- * Every motion over d itself takes longer than p by 2⁻¹⁰ of its duration.
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf a j p =
+    Jump d e (value v0) (value vf) (value j) × Rounding d e o
+    × ((m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m))
+    × Slower d v0 vf a j p
+    × ((n : ℕ) × (x : ℕ) × (e ≡ value n) × Beside n x × Jump (value x) e (value v0) (value vf) (value j) × Slower (value x) v0 vf a j p)
+
+abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt o d v0 vf a j p = (e : ℚ) × Aside o d e v0 vf a j p × LeastAt e v0 vf a j p
+
+abbrev pub FastestAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt o d v0 vf a j p = LeastAt d v0 vf a j p ⊎ NearbyAt o d v0 vf a j p
+
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest v0 a0 vf af a j p =
-    Optimal (F vf ⊖ F v0) (F a0) (F af) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+Fastest v0 a0 vf af a j p = FastestAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j p
 
 abbrev pub Max : ℚ → ℚ → ℚ → Type 0
 Max b c m = ((b ≼ c) × (m ≡ c)) ⊎ ((c ≺ b) × (m ≡ b))
@@ -60,6 +91,35 @@ Answer v0 a0 vf af a j (Err InvalidInput) = Lift (¬ (Inputs v0 a0 vf af a j))
 Answer v0 a0 vf af a j (Err TrajectoryDuration) =
     Inputs v0 a0 vf af a j × Refused v0 a0 vf af a j
 
+-- The promises for the exact velocity change d, which no binary64 number need hold.
+abbrev pub Bounds : ℕ → ℕ → ℕ → ℕ → Type 0
+Bounds b c a j =
+    Limit a × Limit j × Within b a × Within c a × Finite j × Finite a × Finite b × Finite c
+
+abbrev pub SafeAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+SafeAt d v0 vf a j p =
+    Finite p.0 × Finite p.1 × Finite p.2 × Finite j
+    × Physical (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf))
+        (F a) (F j) (F p.0) (F p.1) (F p.2)
+
+abbrev pub RefusedAt : ℚ → ℕ → ℕ → ℕ → ℕ → Type 1
+RefusedAt d v0 vf a j = TooLong (rat d) (F v0) (F vf) (F a) (F j)
+
+abbrev pub Between : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Between o d v0 vf a j (Ok p) = SafeAt d v0 vf a j p × FastestAt o d v0 vf a j p
+Between o d v0 vf a j (Err InvalidInput) = Lift ⊥
+Between o d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
+
+-- The same without the tolerance at a jump.
+abbrev pub Exactly : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exactly d v0 vf a j (Ok p) = SafeAt d v0 vf a j p × LeastAt d v0 vf a j p
+Exactly d v0 vf a j (Err InvalidInput) = Lift ⊥
+Exactly d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
+
+abbrev pub Bound : Result Profile check-Error → ℚ → Type 0
+Bound (Ok p) t = t ≡ span (p.0, p.1, p.2)
+Bound (Err _) t = t ≡ 7000 // 1
+
 -- The phase words themselves. `Safe` allows end errors relative to the limits, so for a small move many
 -- wrong profiles have the right duration. `Picked` leaves one word for each phase.
 abbrev pub Half : ℚ → ℚ → ℚ
@@ -75,12 +135,11 @@ Chosen b c a j m w res down =
     ((down ≡ false) × (m ⊠ m ≼ q) × Picked b c a j m q res)
     ⊎ ((down ≡ true) × (q ≺ m ⊠ m) × ((n : ℚ) × Max x y n × Picked x y a j n (Half b c ⊟ w) res))
 
-abbrev pub Pinned : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
-Pinned v0 a0 vf af a j (Ok p) =
-    (m : ℚ) × Max (value a0) (value af) m
-    × Chosen (value a0) (value af) (value a) (value j) m (value j ⊠ (value vf ⊟ value v0))
-        (some (p.0, p.1, p.2)) p.3
-Pinned v0 a0 vf af a j (Err _) = ⊤
+abbrev pub PinnedAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+PinnedAt d v0 vf a j (Ok p) =
+    (m : ℚ) × Max (value v0) (value vf) m
+    × Chosen (value v0) (value vf) (value a) (value j) m (value j ⊠ d) (some (p.0, p.1, p.2)) p.3
+PinnedAt d v0 vf a j (Err _) = ⊤
 
 -- The word n is the time t rounded down: n is not above t, and the next word is.
 abbrev pub Down : ℝ → ℕ → Type 0
@@ -88,10 +147,20 @@ Down t n = (F n ⊑ t) × (t ⊏ F (n + 1))
 
 -- Behind the words stands a fastest motion that reaches the target exactly, and each word is its phase time
 -- rounded down. So the error comes from rounding three times and from nothing else, however small the move is.
-abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
-Exact v0 a0 vf af a j (Ok p) =
+abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactAt d v0 vf a j (Ok p) =
     (r : ℝ) × (h : ℝ) × (s : ℝ)
-    × Ideal (face p.3 (F vf ⊖ F v0)) (face p.3 (F a0)) (face p.3 (F af)) (F a) (F j) r h s
-    × IsLeast (F vf ⊖ F v0) (F a0) (F af) (F a) (F j) (r ⊡ h ⊡ s)
+    × Ideal (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf)) (F a) (F j) r h s
+    × IsLeast (rat d) (F v0) (F vf) (F a) (F j) (r ⊡ h ⊡ s)
     × Down r p.0 × Down h p.1 × Down s p.2
-Exact v0 a0 vf af a j (Err _) = Lift ⊤
+ExactAt d v0 vf a j (Err _) = Lift ⊤
+
+-- All of this holds for one velocity change e: for d itself, or next to a jump of the least time for one aside.
+abbrev pub WordsAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+WordsAt o d v0 vf a j (Ok p) =
+    (e : ℚ) × ((e ≡ d) ⊎ Aside o d e v0 vf a j p)
+    × LeastAt e v0 vf a j p × ExactAt e v0 vf a j (Ok p) × PinnedAt e v0 vf a j (Ok p)
+WordsAt o d v0 vf a j (Err _) = Lift ⊤
+
+abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exact v0 a0 vf af a j r = WordsAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j r

@@ -1,5 +1,5 @@
-== Rattle
-3237c1496bb7566637d2bacf51c67d8c984d4e56
+== depends on
+ramps
 
 == rattle/position_jerk_state/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
@@ -26,32 +26,39 @@ deps = [
 == rattle/position_jerk_state/src/check.rt
 #![dialect(Rattle)]
 use ramps::nat::{ D, at_most, constant, decode, minus };
+use crate::near::{ closes, duration, jumps, saves };
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+#[total] pub fn between<level l>(d: u64, from: u64, to: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) ->
+  Result<(u64, u64, u64, u64, u64, bool), Error>
+  where l >= 1, logic l
+  ensures optimal { specs.Answer (specs.scale from to) d v0 vf v a j result }
+  ensures rounded { specs.WordsAt (specs.scale from to) d v0 vf v a j result }
 #[total] pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> Result<(u64, u64, u64,
   u64, u64, bool), Error>
   where l >= 1, logic l
-  ensures optimal { specs.Answer d v0 vf v a j result }
-  ensures arrives { specs.Arrived d v0 vf v a j result }
-  ensures rounded { specs.Rounded d v0 vf v a j result }
-#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+  ensures optimal { specs.Answer (specs.scale 0 d) d v0 vf v a j result }
+  ensures rounded { specs.WordsAt (specs.scale 0 d) d v0 vf v a j result }
 
 == rattle/position_jerk_state/src/guess.rt
 #![dialect(Rust)]
 #[total] pub fn guesses(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) ->(u64, u64, u64, u64, u64, u64)
+#[total] pub fn aside(d: u64, from: u64, to: u64, v0: u64, vf: u64, a: u64, j: u64) -> u64
 
 == rattle/position_jerk_state/src/lib.rt
-pub use ramps::nat;
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod check;
 pub mod guess;
 pub mod motion;
+pub mod near;
+pub use ramps::nat;
 
 == rattle/position_jerk_state/src/main.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
 use position_jerk_state::motion;
 use position_jerk_state::check;
 use position_jerk_state::guess;
-#![targets("x86_64-linux")]
-#![dialect(Rust)]
 fn main()
 calls check::Error, check::fastest
 
@@ -277,20 +284,31 @@ ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
   v0.now.0) → (qzero ≼ v.now.0 ⊞ vf.now.0) → specs.SolvedAny d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0
   result }
 
-== rattle/ramps/src/nat.rt
+== rattle/position_jerk_state/src/near.rt
 #![dialect(Rattle)]
-use crate::limbs::{ add_at, cloned, mul, order, order_at, pair, sub_high, sub_low, zeros };
-use std::marker::Model;
-ghost { from Rattle.ramps.specs use base, digits, scaled, signed };
-ghost
-  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
-#[derive(Drop)] #[total] pub struct D { minus: bool, m: Vec<u64>, up: u64, down: u64, e: u64, ghost within:
-  { (up ≤ e)
-  × (down ≤ e) }, }
-impl Model for D { ghost Value =
-   { ℚ
-  × ℕ }; ghost D =
-   { λ minus m up down e. (specs.scaled minus m up down, e) }; }
+use crate::motion::d0_cmp;
+use ramps::jump::rounding;
+use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
+#[total] pub fn duration(p:(u64, u64, u64, u64, u64, bool)) -> D
+  ensures { result.0 ≡ specs.total p.0 p.1 p.2 p.3 p.4 }
+  ensures size { result.1 ≤ 8000 }
+#[total] pub fn jumps(d: &D, e: &D, v0: &D, vf: &D, a: &D, j: &D) -> bool
+  requires
+    { (d.now.1 ≤ 1074)
+  × (e.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures { result ≡ true → specs.Jump d.now.0 e.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 }
+#[total] pub fn closes(d: u64, e: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, o: &D, p:(u64, u64, u64, u64,
+  u64, bool)) -> bool
+  requires { o.now.1 ≤ 2148 }
+  ensures { result ≡ true → specs.Closes o.now.0 d e v0 vf v a j p }
+#[total] pub fn ramp_word(v0: u64, vf: u64, a: u64, j: u64, near: u64) -> u64
+#[total] pub fn saves(p:(u64, u64, u64, u64, u64, bool), bound: &D) -> bool
+  requires { bound.now.1 ≤ 8000 }
+  ensures { result ≡ true → specs.Saves p bound.now.0 }
 
 == rattle/position_jerk_state/specs/Checks.antt
 from reals.Dedekind use ℝ
@@ -352,6 +370,9 @@ Arrives d v0 vf r1 h1 c r2 h2 k =
   × (neg (rat (8 // (2 ^ 52)) * (s * t) + rat (1 // (2 ^ 1000))) ≤ disp - d)
   × (disp - d ≤ rat (8 // (2 ^ 52)) * (s * t) + rat (1 // (2 ^ 1000)))
 
+== rattle/position_jerk_state/specs/Lemmas.antt
+pub mod Motion
+
 == rattle/position_jerk_state/specs/Lib.antt
 from reals.Analysis.Sqrt use sqrt
 from reals.Rational.Rat use leb as qleb, ◌/◌ as ◌÷◌
@@ -361,7 +382,7 @@ from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, �
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.position_jerk_state.specs.Motion use Optimal, TooLong
+from Rattle.position_jerk_state.specs.Motion use Moves, Optimal, TooLong
 from Rattle.position_jerk_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.Option use Option, none, some
 from Prim.Native.Nat use ◌^◌
@@ -372,8 +393,10 @@ from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift, ⊤
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
 pub from Rattle.position_jerk_state.specs.Checks use Arrives, Physical
+pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
+pub from Rattle.ramps.specs use Beside, Rounding, scale
 abbrev pub magnitude : ℕ → ℚ
 magnitude bits =
   let exp =
@@ -414,18 +437,78 @@ Safe d v0 vf v a j p =
   × Finite p.4
   × Finite j
   × Physical (F d) (F v0) (F vf) (F v) (F a) (F j) (F p.0) (F p.1) (F p.2) (F p.3) (F p.4) (face p.5 (F j))
-abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest d v0 vf v a j p =
-  Optimal (F d) (F v0) (F vf) (F v) (F a) (F j) (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
-abbrev pub top : ℕ
-top =
-  4805340802404319232
+abbrev pub total : ℕ → ℕ → ℕ → ℕ → ℕ → ℚ
+total r1 h1 c r2 h2 =
+  value r1 ⊞ value r1 ⊞ value h1 ⊞ value c ⊞ value r2 ⊞ value r2 ⊞ value h2
+abbrev pub Room : ℚ → ℚ → ℚ → Type 0
+Room v t m =
+  (u : ℚ)
+  × ((u ≡ 1 // 1)
+  ⊎ (u ≡ v))
+  × (m ≡ (8 // (2 ^ 52)) ⊠ (v ⊠ t) ⊞ (8 // (2 ^ 1074)) ⊠ u)
+abbrev pub Apart : ℚ → ℚ → ℚ → Type 0
+Apart x y most =
+  (x ⊟ y ≼ most)
+  × (y ⊟ x ≼ most)
+abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+ExactAt d v0 vf v a j p =
+  Optimal (rat d) (F v0) (F vf) (F v) (F a) (F j) (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
 abbrev pub RT : ℚ → ℚ → ℚ → ℝ
 RT a j w =
   cond (qleb (j ⊠ w) (a ⊠ a)) (rat { R =
   ℝ } (2 // 1) ⊛ sqrt (rat { R =
   ℝ } (w ÷ j))) (rat { R =
   ℝ } ((w ÷ a) ⊞ (a ÷ j)))
+abbrev pub D0real : ℚ → ℚ → ℚ → ℚ → ℝ
+D0real a j v0 vf =
+  rat { R =
+  ℝ } ((v0 ⊞ vf) ÷ (2 // 1)) ⊛ RT a j ((Q.max v0 vf) ⊟ (Q.min v0 vf))
+abbrev pub Jump : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Jump d e v0 vf a j =
+  ((Q.𝟘 ≺ v0)
+  × (Q.𝟘 ≺ vf)
+  × (rat { R =
+  ℝ } d <ℝ D0real a j v0 vf)
+  × (D0real a j v0 vf ≤ℝ rat { R =
+  ℝ } e))
+  ⊎ ((v0 ≺ Q.𝟘)
+  × (vf ≺ Q.𝟘)
+  × (D0real a j v0 vf <ℝ rat { R =
+  ℝ } d)
+  × (rat { R =
+  ℝ } e ≤ℝ D0real a j v0 vf))
+abbrev pub Slower : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Slower x v0 vf v a j p =
+  let t =
+  F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4 in
+  (u : ℝ) → Moves (rat x) (F v0) (F vf) (F v) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf v a j p =
+  Jump d e (value v0) (value vf) (value a) (value j)
+  × Rounding d e o
+  × ((m : ℚ)
+  × Room (value v) (total p.0 p.1 p.2 p.3 p.4) m
+  × (e ⊟ d ≼ m)
+  × (d ⊟ e ≼ m))
+  × Slower d v0 vf v a j p
+  × ((n : ℕ)
+  × (x : ℕ)
+  × (e ≡ value n)
+  × Beside n x
+  × Jump (value x) e (value v0) (value vf) (value a) (value j)
+  × Slower (value x) v0 vf v a j p)
+abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt o d v0 vf v a j p =
+  (e : ℚ)
+  × Aside o d e v0 vf v a j p
+  × ExactAt e v0 vf v a j p
+abbrev pub Fastest : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest o d v0 vf v a j p =
+  ExactAt (value d) v0 vf v a j p
+  ⊎ NearbyAt o (value d) v0 vf v a j p
+abbrev pub top : ℕ
+top =
+  4805340802404319232
 abbrev pub Bdisp : ℚ → ℚ → ℚ → ℚ → ℚ → ℝ
 Bdisp a j v0 vf m =
   ((rat { R =
@@ -511,10 +594,6 @@ BracketLin y q lo hi r =
   ⊎ (y ⊠ value r ≼ q))
   × ((r + 1 ≡ hi)
   ⊎ (q ≺ y ⊠ value (r + 1)))
-abbrev pub D0real : ℚ → ℚ → ℚ → ℚ → ℝ
-D0real a j v0 vf =
-  rat { R =
-  ℝ } ((v0 ⊞ vf) ÷ (2 // 1)) ⊛ RT a j ((Q.max v0 vf) ⊟ (Q.min v0 vf))
 abbrev pub D0Cmp : ℚ → ℚ → ℚ → ℚ → ℚ → (Bool
   × Bool) → Type 0
 D0Cmp d v0 vf a j r =
@@ -693,9 +772,6 @@ Words =
   × ℕ
   × ℕ
   × ℕ
-abbrev pub total : ℕ → ℕ → ℕ → ℕ → ℕ → ℚ
-total r1 h1 c r2 h2 =
-  value r1 ⊞ value r1 ⊞ value h1 ⊞ value c ⊞ value r2 ⊞ value r2 ⊞ value h2
 abbrev pub Ramps : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Words → Type 0
 Ramps d v0 vf v a j cap search p =
   (h1 : ℕ)
@@ -794,14 +870,24 @@ abbrev pub Refused : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
 Refused d v0 vf v a j =
   TooLong (F d) (F v0) (F vf) (F v) (F a) (F j)
   × SolvedAny (value d) (value v0) (value vf) (value v) (value a) (value j) none
-abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
-Answer d v0 vf v a j (Ok p) =
+abbrev pub Answer : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Answer o d v0 vf v a j (Ok p) =
   Inputs d v0 vf v a j
   × Safe d v0 vf v a j p
-  × Fastest d v0 vf v a j p
-Answer d v0 vf v a j (Err InvalidInput) =
+  × Fastest o d v0 vf v a j p
+Answer o d v0 vf v a j (Err InvalidInput) =
   Lift (¬ (Inputs d v0 vf v a j))
-Answer d v0 vf v a j (Err TrajectoryDuration) =
+Answer o d v0 vf v a j (Err TrajectoryDuration) =
+  Inputs d v0 vf v a j
+  × Refused d v0 vf v a j
+abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exact d v0 vf v a j (Ok p) =
+  Inputs d v0 vf v a j
+  × Safe d v0 vf v a j p
+  × ExactAt (value d) v0 vf v a j p
+Exact d v0 vf v a j (Err InvalidInput) =
+  Lift (¬ (Inputs d v0 vf v a j))
+Exact d v0 vf v a j (Err TrajectoryDuration) =
   Inputs d v0 vf v a j
   × Refused d v0 vf v a j
 abbrev pub Rounded : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
@@ -816,6 +902,48 @@ Arrived d v0 vf v a j (Ok p) =
   Arrives (F d) (F v0) (F vf) (F p.0) (F p.1) (F p.2) (F p.3) (F p.4) (face p.5 (F j))
 Arrived d v0 vf v a j (Err e) =
   Lift ⊤
+abbrev pub WordsAt : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+WordsAt o d v0 vf v a j (Ok p) =
+  (e : ℕ)
+  × ((e ≡ d)
+  ⊎ Aside o (value d) (value e) v0 vf v a j p)
+  × ExactAt (value e) v0 vf v a j p
+  × Rounded e v0 vf v a j (Ok p)
+  × Arrived e v0 vf v a j (Ok p)
+WordsAt o d v0 vf v a j (Err e) =
+  Rounded d v0 vf v a j (Err e)
+abbrev pub Bound : Result Profile check-Error → ℚ → Type 0
+Bound (Ok p) t =
+  t ≡ total p.0 p.1 p.2 p.3 p.4
+Bound (Err InvalidInput) t =
+  t ≡ 0 // 1
+Bound (Err TrajectoryDuration) t =
+  t ≡ 7000 // 1
+abbrev pub Saves : Profile → ℚ → Type 0
+Saves p bound =
+  total p.0 p.1 p.2 p.3 p.4 ⊠ (513 // (2 ^ 9)) ⊞ (1 // (2 ^ 1000)) ≼ bound
+abbrev pub signed : Bool → ℚ → ℚ
+signed false x =
+  x
+signed true x =
+  Q.neg x
+abbrev pub reach : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+reach b k r1 h1 c r2 h2 =
+  let p =
+  b ⊞ k ⊠ r1 ⊠ (r1 ⊞ h1) in
+  let f =
+  p ⊟ k ⊠ r2 ⊠ (r2 ⊞ h2) in
+  (b ⊞ p) ⊠ (r1 ⊞ r1 ⊞ h1) ⊠ (1 // 2) ⊞ p ⊠ c ⊞ (p ⊞ f) ⊠ (r2 ⊞ r2 ⊞ h2) ⊠ (1 // 2)
+abbrev pub Closes : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 0
+Closes o d e v0 vf v a j p =
+  (value d ≡ Q.𝟘 → ⊥)
+  × ((m : ℚ)
+  × Room (value v) (total p.0 p.1 p.2 p.3 p.4) m
+  × Apart (reach (value v0) (signed p.5 (value j)) (value p.0) (value p.1) (value p.2) (value p.3) (value p.4)
+  ) (value d) m
+  × Apart (value e) (value d) m)
+  × Jump (value d) (value e) (value v0) (value vf) (value a) (value j)
+  × Rounding (value d) (value e) o
 
 == rattle/position_jerk_state/specs/Motion.antt
 from reals.Dedekind use ℝ
@@ -872,180 +1000,4 @@ TooLong d v0 vf v a j =
   ⊎ ((t : ℝ)
   × (rat (7000 // 1) < t)
   × Accurate best t))
-
-== rattle/ramps/specs/Exact.antt
-from native.Rat use den, num_down, num_up
-from RattleGenerated.Prelude use ℕ
-pub from reals.Rational.Rat use ℚ
-from reals.Rational.Rat use ◌//◌, ◌-◌ as ◌⊟◌
-from RattleOwnership.Formula use Definition, ftrue
-from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
-from std.Option use none
-abbrev pub read : Model → ℚ
-read m =
-  (number_of (left_of m) // number_of (right_of (right_of m))) ⊟ (number_of (left_of (right_of m)) // number_of
-  (right_of (right_of m)))
-abbrev pub written : ℚ → Model
-written x =
-  pair (number (num_up x)) (pair (number (num_down x)) (number (den x)))
-abbrev pub owns_nothing { 𝓁 } : Definition { 𝓁 }
-owns_nothing =
-  record { owned =
-  λ _ _. ftrue; lent =
-  λ _ _ _. ftrue; pinned =
-  none }
-
-== rattle/ramps/specs/Lib.antt
-pub mod Exact
-pub from Rattle.ramps.specs.Exact use owns_nothing, read
-from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
-from Prim.Native.Nat use ◌^◌
-from reals.Rational.Rat use ℚ, ◌//◌
-from std.Logic use ◌⊎◌
-from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌
-from std.Option use Option, none, some
-from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
-use reals.Rational.Rat as Q
-abbrev pub base : ℕ
-base =
-  18446744073709551616
-abbrev pub digits : List ℕ → ℕ
-digits [] =
-  0
-digits (x ∷ xs) =
-  digits xs * 18446744073709551616 + x
-abbrev pub signed : Bool → ℚ → ℚ
-signed minus x =
-  cond minus (Q.neg x) x
-abbrev pub scaled : Bool → List ℕ → ℕ → ℕ → ℚ
-scaled minus m up down =
-  signed minus ((digits m * base ^ up) // (base ^ down))
-abbrev pub Order : ℕ → ℕ → ℕ → Type 0
-Order x y r =
-  ((r ≡ 0)
-  × (x < y))
-  ⊎ ((r ≡ 1)
-  × (x ≡ y))
-  ⊎ ((r ≡ 2)
-  × (y < x))
-abbrev pub magnitude : ℕ → ℚ
-magnitude bits =
-  let exp =
-  bits / (2 ^ 52) in
-  let shift =
-  exp - 1 in
-  let mant =
-  bits - shift * 2 ^ 52 in
-  (mant * 2 ^ (shift - 1074)) // (2 ^ (1074 - shift))
-abbrev pub value : ℕ → ℚ
-value bits =
-  cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits - 2 ^ 63)))
-abbrev pub Low : Bool → ℚ → ℚ → Type 0
-Low false v q =
-  v ≼ q
-Low true v q =
-  (v ≺ Q.𝟘)
-  ⊎ (v ⊠ v ≼ q)
-abbrev pub High : Bool → ℚ → ℚ → Type 0
-High false v q =
-  q ≺ v
-High true v q =
-  (Q.𝟘 ≼ v)
-  × (q ≺ v ⊠ v)
-abbrev pub top : ℕ
-top =
-  4805340802404319232
-abbrev pub Bracket : ℚ → ℚ → ℚ → Bool → ℕ → ℕ → ℕ → Type 0
-Bracket x y q root lo hi r =
-  (lo ≤ r)
-  × (r < hi)
-  × ((r ≡ lo)
-  ⊎ Low root (x ⊞ y ⊠ value r) q)
-  × ((r + 1 ≡ hi)
-  ⊎ High root (x ⊞ y ⊠ value (r + 1)) q)
-abbrev pub Outcome : Type 0 → Type 0 → ((ℕ
-  × ℕ
-  × ℕ) → Type 0) → Option (ℕ
-  × ℕ
-  × ℕ) → Type 0
-Outcome short long good none =
-  long
-Outcome short long good (some p) =
-  short
-  × good p
-abbrev pub Picked : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ
-  × ℕ
-  × ℕ) → Type 0
-Picked b c a j m q r =
-  let s =
-  (7000 // 1) ⊠ j in
-  let ramps : ℚ → Bool → (ℕ
-  × ℕ
-  × ℕ) → Type 0 =
-  λ x root p. Bracket b j x root 0 top p.0
-  × Bracket c j x root 0 top p.2 in
-  let direct =
-  m ⊞ m ⊟ b ⊟ c in
-  let w =
-  s ⊞ b ⊞ c in
-  let four =
-  (4 // 1) ⊠ q in
-  let long =
-  a ⊠ a ⊟ a ⊠ (b ⊞ c) ⊞ q in
-  ((q ≼ m ⊠ m)
-  × Outcome (direct ≼ s) (s ≺ direct) (λ p. ramps m false p
-  × (p.1 ≡ 0)) r)
-  ⊎ ((m ⊠ m ≺ q)
-  × (((q ≼ a ⊠ a)
-  × Outcome ((Q.𝟘 ≼ w)
-  × (four ≼ w ⊠ w)) ((w ≺ Q.𝟘)
-  ⊎ (w ⊠ w ≺ four)) (λ p. ramps q true p
-  × (p.1 ≡ 0)) r)
-  ⊎ ((a ⊠ a ≺ q)
-  × Outcome (long ≼ s ⊠ a) (s ⊠ a ≺ long) (λ p. ramps a false p
-  × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1) r)))
-abbrev pub Finite : ℕ → Type 0
-Finite bits =
-  bits % (2 ^ 63) < 9218868437227405312
-abbrev pub Limit : ℕ → Type 0
-Limit x =
-  let low =
-  4722366482869645 // 4722366482869645213696 in
-  (low ≼ value x)
-  × (value x ≺ 1000000000 // 1)
-abbrev pub Within : ℕ → ℕ → Type 0
-Within x a =
-  (Q.neg (value a) ≼ value x)
-  × (value x ≼ value a)
-  × Finite x
-  × Finite a
-abbrev pub two : ℕ → ℚ
-two n =
-  (2 ^ n) // 1
-unfoldable pub Close : Bool → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
-Close s m u v k x =
-  (signed s (m // 1) ⊠ two u ⊟ (k // 1) ⊠ two u ≼ x ⊠ two v)
-  × (x ⊠ two v ≼ signed s (m // 1) ⊠ two u ⊞ (k // 1) ⊠ two u)
-abbrev pub Near : Bool → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
-Near s m u v k x =
-  k < 2 ^ 126 → Close s m u v k x
-abbrev pub Within_two : ℕ → ℕ → ℕ → ℕ → Type 0
-Within_two x s q r =
-  (q * 2 ^ s ≤ x)
-  × (x ≤ (q + r) * 2 ^ s)
-abbrev pub Known : { A : Type 0 } → Option A → A → Type 0
-Known r x =
-  (r ≡ none)
-  ⊎ (r ≡ some x)
-abbrev pub Parts : Bool → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
-Parts s a i t b j d u v x =
-  (p : ℚ)
-  × (q : ℚ)
-  × (x ≡ p ⊞ q)
-  × (i < 2 ^ 126 → Close s (a * 2 ^ d) u v (i * 2 ^ d) p)
-  × Near t b u v j q
-abbrev pub Each : { A : Type 0 } → Option A → (A → Type 0) → Type 0
-Each { A } r P =
-  (x : A) → r ≡ some x → P x
 

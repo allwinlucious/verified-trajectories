@@ -8,21 +8,34 @@ outside the repository, is on the
 
 A proof shows that the code meets a statement, not that the statement is the right one.
 
-- **Who wrote them.** AI agents wrote the specs, the Lean theorem statements, the contracts, the checkers, the list of
-  allowed axioms and the CI workflows, as well as the code and the proofs. No human review of them is recorded.
+- **Who wrote them.** AI agents drafted the specs and wrote the Lean theorem statements, the contracts, the checkers, the list of
+  allowed axioms and the CI workflows, as well as the code and the proofs. The owner of the repository gave the direction
+  and reviewed the specs.
 - **What CI checks about them.** CI fails if a Rattle crate's contracts or spec definitions differ from their record in
-  [`statements/`](../statements/). A change that rewrites the record with them passes: reading that diff is a person's
-  job. The Lean theorem statements have no such record.
+  [`statements/`](../statements/), or if a Lean theorem statement or a definition it rests on differs from
+  [`lean/statements.txt`](../lean/statements.txt) ([what that covers](lean-gates.md)). A change that rewrites a record
+  with them passes: reading that diff is a person's job.
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
-  allowance](verified-code.md#how-close-to-the-target), which for a small move can exceed the move. The limits are
+  allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
+  start or the end. The limits are
   stated at every instant in the contracts of `position_jerk_general`, `multi_axis`, `fixed_duration` and `moving_axes`.
   The library's `plan` states them at every rational time, not every real one: the speed limit in position control only,
   and only until the motion ends if the target acceleration is not zero, and the jerk limit only before the end. The
   other solvers' contracts, `brake`'s among them, bound the peaks or the phase ends of a profile of fixed shape, and
   that this bounds the whole motion is not part of their public contract. No running time is proved.
+
+## The record of the statements
+
+- **Reading it.** Each text is in one file of [`statements/`](../statements/). A crate's file has its own text and names
+  the crates it depends on, so what a crate promises is its file and theirs, and theirs in turn; `rattle.txt` has the
+  pinned Rattle commit. A folder of lemmas that no spec or contract imports from is proof and is left out. A failing
+  check names the crate whose record changed and the crates that depend on it.
+- **Merge conflicts in it.** Merge the sources, then run
+  `docker compose run --rm py python tools/statements.py update` and `git add statements`. Never edit these files by
+  hand or pick a side.
 
 ## The step from Lean to Rattle
 
@@ -35,9 +48,11 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
 
 ## The tools
 
-- **Lean:** its kernel, Mathlib, and Mathlib's prebuilt cache, which CI downloads. No second checker re-checks the
-  compiled proofs.
-- **Rattle and AnTT:** a research preview. [Rattle's threat
+- **Lean:** its kernel, Mathlib, and Mathlib's prebuilt cache, which CI downloads and compares with a recorded digest.
+  CI gives the compiled `Trajectories` modules to the same kernel a second time. No second implementation of a kernel
+  checks them, and Mathlib's compiled proofs are replayed only on request ([details](lean-gates.md)).
+- **Rattle and AnTT:** a research preview. Its authors write that both [have known
+  holes](https://github.com/anthropics/rattle#security-considerations) and ask not to use them in production. [Rattle's threat
   model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
   says what a verdict covers: among other things, proofs are about Rattle's intermediate code, so its front end is
   trusted, and that front end is known to compile some programs differently from how they read. A proved program may
