@@ -8,7 +8,9 @@ change before a useful bound can be proved, and the order of the work that is le
 `duration` and `sample_cycle` of `motion`, for a control cycle that follows its motion, and for a stop of one joint
 [from every state](../spec/determinism-and-running-time.md#stops). The number of probes is proved for
 the searches of `recovery`, `multi_axis`, `ramps` and those same calls of `motion`. **No clause counts the work inside a probe**. The length of the numbers in it is bounded for `sample`,
-`duration`, `sample_cycle` and the cycle that follows, but not for a stop, whose searches are those of `ramps`. The pattern for both is a small package,
+`duration`, `sample_cycle` and the cycle that follows, but not for a stop, whose searches are those of `ramps`: a cycle that follows computes in buffers of 340 limbs, on numbers of
+at most 260, and asks for no memory, which is tested ([spec](../spec/determinism-and-running-time.md#a-following-cycle)).
+The pattern for both is a small package,
 [`rattle/determinism_and_steps`](../rattle/determinism_and_steps/NOTES.md). For the rest, planning above all, equal bits are tested
 ([`tests/check_repeat.py`](../tests/check_repeat.py)), and the step counts below are read from the code and from a model of the search rule
 ([`tests/search_probes.py`](../tests/search_probes.py)).
@@ -28,7 +30,7 @@ have none.
 | recovery | proved: `exact` on `recover`. The guesses of `src/guess.rt` (private) have no contract and cannot reach the result | proved: at most 93 probes in each search, counted by the shipped `search`; that `recover` runs at most two is read from the code. The work in each probe has no proved bound: the limb loops of `ramps` |
 | multi_axis | proved: `exact` on `together`, `straight` and the functions below them | proved: at most 93 probes in each search, and the number that the shipped `last` and `first` return is the one the probe rule takes to that word (`count`). The work in each probe has no proved bound: `holds` runs over 4 caps, or `n` along a line, each with the limb loops of `ramps`. Nor have the loops over the joints, or the recursions of `position_jerk/src/exact.rt`, which `together` reaches through the fastest motion of a joint |
 | brake | proved: `exact` on `stop`. Below it, the clauses of `src/guess.rt` and of the private helpers `reaches`, `sound` and `slow` of `src/quick.rt` hold up to the bits of a NaN; `nat.rt` has one on `at_most` only, and `check.rt` none on `exact_room` and `magnitude` | no search. The loops of `careful` run at most 16 and 4 times: their ranges, and the fuel of the functions that `exact` names. The recursions of `src/nat.rt` have no proved bound beyond their termination measure |
-| motion | proved for `sample`, `duration` and `sample_cycle` (`only`), and for `check` and `check_axes` in [an attack package](../tests/attacks/reasons/src/only.rt). The contract of `jerk` admits one number there, not one word, and that of `shortest_times` leaves a rounding. `stop`: proved for every state and all limits ([the cases](../spec/determinism-and-running-time.md#stops)). `plan` and `plan_axes` are open | proved for `sample`, `duration` and `sample_cycle`: at most 100 probes in each search, on enclosures (`below` in `src/near.rt`) and on exact numbers (`search` in `src/sample.rt`), and at most 600 in one call (the clauses `most` of the private `read`; 100 for `duration`). A search that finds its word returns the count of the probe rule (`count`); for one that ends because an enclosure cannot tell, only the limit is stated. A probe on enclosures has no loop; an exact probe works on numbers of bounded length (the clauses `limbs`): at most 300 limbs. `stop`: no search within the limits, and at most 837 probes in a call elsewhere (the clauses `none` and `steps` of `stop_counted`; that each search adds its count is read from the code). The work in each of those probes, and the exact numbers of `brake` and `scurve` near `7000 s`, have no proved bound. For `plan` and `plan_axes` no clause gives a number |
+| motion | proved for `sample`, `duration` and `sample_cycle` (`only`), and for `check` and `check_axes` in [an attack package](../tests/attacks/reasons/src/only.rt). The contract of `jerk` admits one number there, not one word, and that of `shortest_times` leaves a rounding. `stop`: proved for every state and all limits ([the cases](../spec/determinism-and-running-time.md#stops)). `plan` and `plan_axes` are open | proved for `sample`, `duration` and `sample_cycle`: at most 100 probes in each search, on enclosures (`below` in `src/near.rt`) and on exact numbers (`search` in `src/sample.rt`), and at most 600 in one call (the clauses `most` of the private `read`; 100 for `duration`). A search that finds its word returns the count of the probe rule (`count`); for one that ends because an enclosure cannot tell, the count is that of some word (`stopped`), so in effect only the limit is stated. A probe on enclosures has no loop; an exact probe works on numbers of bounded length (the clauses `reach`): at most 260 limbs, in buffers. `stop`: no search within the limits, and at most 837 probes in a call elsewhere (the clauses `none` and `steps` of `stop_counted`; that each search adds its count is read from the code). The work in each of those probes, and the exact numbers of `brake` and `scurve` near `7000 s`, have no proved bound. For `plan` and `plan_axes` no clause gives a number |
 | controller | proved for `controller` (every field named), `release`, and an `update` that follows (`only`). `protective_stop`: proved from every state, the refusal when nothing was commanded yet included. An `update` that plans rests on `plan`: open | a cycle that follows calls `sample_cycle` and `ended` once each (read from the code): at most 600 probes. `protective_stop` calls `stop` once (read from the code): at most 837 probes, and the same work without a proved bound as `stop` |
 
 ## The search that every solver uses
@@ -98,11 +100,19 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ramps | `src/limbs.rt` | `mul` | loop | 1 | `length x - i` | the same, exact | one `add_row`: `\|y\|` limb steps |
 | ramps | `src/limbs.rt` | `zeros` | loop | 1 | `length x - k` | usually 1 | one compare |
 | ramps | `src/limbs.rt` | `cloned` | library | 1 | none: `extend_from_slice` has a contract on its result and none on its work | `\|x\|`: the length of the slice | one copy of a limb. Runs in every `copy` and `tidy`, in `join` when one operand is zero, in `add_at` and `sub_high` |
+| ramps | `src/fixed_limbs.rt` | `add` | loop | 2 | `m - i`, `n - i`; the result fits the buffer, so **at most 340 passes together** | the same | one add with carry, one write into the buffer |
+| ramps | `src/fixed_limbs.rt` | `take_away` | loop | 2 | `m - i`, `n - i`; at most 340 together | the same | one subtract with borrow, one write |
+| ramps | `src/fixed_limbs.rt` | `fill` | loop | 1 | `k - i`; at most 340, because `k` limbs have to fit | the same | one write |
+| ramps | `src/fixed_limbs.rt` | `trimmed` | loop | 1 | `n`: the length, at most 340 | the zero limbs at the top, plus 1 | one compare |
+| ramps | `src/fixed_limbs.rt` | `first_row` | loop | 1 | `length y - i`; at most 271 | the same, exact | one multiply with carry, one write |
+| ramps | `src/fixed_limbs.rt` | `mul` | loop | 1 | `length x - i`; `length x + length y ≤ 340` is required | the same, exact | one `add_row` of `limbs.rt`: `\|y\|` limb steps |
+| ramps | `src/fixed_limbs.rt` | `set` | loop | 1 | `length x - i`; at most 340 | the same, exact | one copy of a limb |
 | ramps | `src/motion.rt` | `search` | recursion | 1 | `hi - lo`: `4.8·10^18`; **93 probes and the count, in the contract** | 85 probes | `decode`, `times`, `plus`, one or two `at_most`, with `root` a square: exact numbers of sizes up to 20000 |
 | ramps | `src/jump.rt` | `ramp_word` | loop | 1 | the range | 8 | `decode`, `times`, `at_most` on exact numbers. Once in a solve that may be next to a jump of the least time |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
-| motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
-| motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `decode`, `times`, `at_most` on exact numbers |
+| motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
+| motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `fits`: `decode`, `times`, `at_most` on numbers of at most 2, 69 and 260 limbs, in buffers that the search is lent |
+| motion | `src/plan.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | the same search on the numbers of the heap: `decode`, `times`, `at_most`. Only `plan` between moving states runs it, at most once |
 | motion | `src/axes.rt` | `plan_axes` | loop | 2 | the range, and `length axes - i` | `n` each | exact compares, one `push` |
 | motion | `src/jerk.rt` | `turning` | loop | 1 | `7 - i` | 7, or up to the phase that holds the time | one phase, one compare and one difference on exact numbers |
 | motion | `src/reason.rt` | `broken` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule: compares, for some rules on exact numbers. The search for the speed limit that applies runs once, before the loop |
@@ -111,13 +121,19 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/times.rt` | `shortest_times` | loop | 1 | `length axes - i` | `n` | the fastest motion of a joint, one `search` of `src/sample.rt`, one `push` |
 | ffi | `src/axes.rt` | `fill` | loop | 1 | `length planned - i` | at most 32, by the contract | one copy of a trajectory |
 | ffi | `src/joints.rt` | `read` | loop | 1 | `length entries - i` | at most 32: the caller hands over at most as many | one entry, one `push` |
-| ffi | `src/joints.rt` | `fill` | loop | 1 | `length motions - i` | at most 32, by the contract | one copy of a motion |
 | ffi | `src/more.rt` | `filled` | loop | 1 | `95 - i` | the length of the text, at most 95 | one byte |
 | ffi | `src/more.rt` | `padded_times` | loop | 1 | `length times - i` | at most 32, by the contract | one word |
+| ffi | `src/joints.rt` | `fill` | loop | 1 | `length motions - i` | at most 32, by the contract | one copy of a motion |
 | ffi | `src/joints_online.rt` | `load_held` | loop | 1 | `32 - i` | 32, or up to the first place that holds no motion | one copy of a joint and its motion |
 | ffi | `src/joints_online.rt` | `store_held` | loop | 1 | `32 - i` | 32 | one copy of a joint and its motion |
 | ffi | `src/joints_online.rt` | `answers_of` | loop | 1 | `32 - i` | 32 | one copy of an answer |
 | ffi | `src/joints_online.rt` | `read` | loop | 1 | `count - i` | at most 32, by the contract, or up to the first entry that is no joint | one copy of a joint |
+| joint_loop | `src/several.rt` | `all_unchanged` | loop | 1 | `length joints - i` | `n`, or up to the first joint that changed | compares of one joint |
+| joint_loop | `src/several.rt` | `group_stays` | loop | 1 | `length joints - i` | `n`, or up to the first joint of the group that changed | compares of one joint |
+| joint_loop | `src/several.rt` | `asked` | loop | 1 | `length joints - i` | `n` | compares of one joint, one copy |
+| joint_loop | `src/several.rt` | `place` | loop | 1 | `length joints - i` | `n`, or up to the joint sought | compares of one joint |
+| joint_loop | `src/several.rt` | `weave` | loop | 1 | `length joints - i` | `n` | compares of one joint, one copy of a motion |
+| joint_loop | `src/several.rt` | `first_leaves` | loop | 2 | `size - i`, and `size - n` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
 | recovery | `src/solve.rt` | `search` | recursion | 1 | `hi - lo`: `4.8·10^18`; **93 probes, in the contract** | 85 probes | as `ramps` (row added later on 2026-12-24) |
 | multi_axis | `src/solve.rt` | `all_valid` | loop | 1 | the range | `n` | float tests |
 | multi_axis | `src/solve.rt` | `longest` | loop | 1 | the range | `n` | one float compare |
@@ -173,7 +189,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | moving_axes_general | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63 | one exact test, no solve |
 | moving_axes_general | `src/solve.rt` | `common` | recursion | 1 | `remaining`: `16 n` | `16 n` | `n` solves, one `release` search |
 | moving_axes_general | `src/solve.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` |
-| shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i` | 9 | one phase in exact arithmetic |
+| shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one phase on exact numbers of at most 262 limbs, in buffers that it is lent |
 | group_motion | `src/group.rt` | `questions` | loop | 1 | the joints left | `n` | one exact comparison, one `push` |
 | group_motion | `src/group.rt` | `motions` | loop | 1 | the joints left | `n` | one motion written, no search |
 | group_motion | `src/line.rt` | `second` | loop | 1 | the joints left | `n` | one test |
@@ -194,12 +210,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_modes | `src/joints.rt` | `shared_motions` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `deal` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `first_leaves` | loop | 2 | the joints left, inside each other | `n` each, so `n²` together | one exact comparison |
-| joint_loop | `src/several.rt` | `all_unchanged` | loop | 1 | `length joints - i` | `n`, or up to the first joint that changed | compares of one joint |
-| joint_loop | `src/several.rt` | `group_stays` | loop | 1 | `length joints - i` | `n`, or up to the first joint of the group that changed | compares of one joint |
-| joint_loop | `src/several.rt` | `asked` | loop | 1 | `length joints - i` | `n` | compares of one joint, one copy |
-| joint_loop | `src/several.rt` | `place` | loop | 1 | `length joints - i` | `n`, or up to the joint sought | compares of one joint |
-| joint_loop | `src/several.rt` | `weave` | loop | 1 | `length joints - i` | `n` | compares of one joint, one copy of a motion |
-| joint_loop | `src/several.rt` | `first_leaves` | loop | 2 | `size - i`, and `size - n` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
 | joint_loop | `src/several.rt` | `follow` | loop | 1 | `size - i` | `n`, or up to the first joint without an answer | one `sample_cycle` and one `ended`, of a motion of either kind |
 | joint_loop | `src/several.rt` | `protective_stop` | loop | 1 | `size - i` | `n`, or up to the first joint that is refused | one `stop` |
 | queries | `src/leg.rt` | `forward` | loop | 1 | the legs left | 7, the legs of a motion, or up to the first that ends before it starts | one compare of exact numbers |
@@ -232,14 +242,20 @@ paths, read from the code:
 - Next to a jump of the least time these four solvers solve up to three times (`nearby` in each `src/check.rt`): for the move,
   for the number at which the direct motion ends, and for the word below it. So the searches of a solve count up to three times.
 - `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
-  it run the exact path: about 100 exact operations and three exact searches.
-- `sample_cycle` runs the same way as `sample`, at the time `k·δ` as a product: enclosures first, the exact path only
-  when a comparison of enclosures cannot tell.
-- `ended` adds the seven phase lengths and compares them with `j·k·δ`, on enclosures first, else on exact numbers: about
-  16 operations and no search. Only the exact numbers allocate.
-- `duration` has no enclosure path: seven exact phase lengths and **one** exact search of up to 88 probes.
-- The controller's `update`, when it follows, runs `sample_cycle` and `ended`. So a
-  cycle allocates nothing while the enclosures can tell. Nothing proves how often they can. When it plans, it runs `plan` first.
+  it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
+  limbs. It calls nothing that allocates.
+- `sample_cycle` does the same since 2026-12-25: the time `k·δ` as an enclosure of the exact product, then the
+  walk and three searches on enclosures (`near::state_at`), and the exact path only where a comparison cannot
+  tell. Its searches count their words: at most 600 in a call, proved.
+- `ended` asks the enclosures first too (`near::ended`: seven phase lengths, two products, one comparison), and
+  adds the seven exact phase lengths only where that comparison cannot tell. No search, nothing that allocates.
+- `duration` asks the enclosures first as well (`near::lasts`: seven phase lengths and one search), and adds
+  seven exact phase lengths and **one** exact search, of at most 100 words, in buffers, only where they cannot
+  tell.
+- The controller's `update`, when it follows, runs `sample_cycle` and `ended`. So **a control cycle that
+  follows runs at most six searches of at most 100 words each, in buffers of 340 limbs, and calls
+  nothing that allocates**; `control::follow_counted` returns the two numbers. When it plans, it runs `plan`
+  first, which is not covered.
 - `stop` runs `brake`: float code with loops of 16 and 4, and exact arithmetic of fixed shape on narrow
   conditions. When `brake` refuses the state, it runs the solver of `plan` for velocity control: velocity without a jerk limit, scurve
   from no acceleration, velocity_state from any other. Only the last one searches.
@@ -253,25 +269,34 @@ paths, read from the code:
 
 ## Exact numbers
 
-**The limb numbers of `ramps`** (used by `motion` and the moving-state solvers): a sign, limbs, and two limb
-exponents. A product costs `|x|·|y|` limb steps and is `|x| + |y|` long; a sum costs and is as long as the longer
+**The limb numbers of `ramps` in buffers** (`ramps::fixed`, used by `motion::sample` and `motion::cycles`): a
+sign, a buffer of 340 limbs with a length, and two limb exponents. An operation writes its result into a number
+that its caller lends, and the limbs of a buffer are not written before they are used. Each operation requires that
+its result fits and says how far the limbs of its result reach below and above the unit, in limbs (`low`,
+`high`); the length is at most their sum. `motion` proves the `requires` at each use from the reach of a decoded
+word (17 below, 17 above): a phase time reaches at most 34 and 36, the walked position at most 103 and 156.
+Nothing is allocated, and every limb loop is bounded by the capacity
+([how the form was chosen](../rattle/ramps/NOTES.md#numbers-without-the-heap)).
+
+**The limb numbers of `ramps` on the heap** (used by the moving-state solvers, `multi_axis` and the one search
+of `motion::plan`): a sign, limbs, and two limb exponents. A product costs `|x|·|y|` limb steps and is `|x| + |y|` long; a sum costs and is as long as the longer
 operand plus the gap between the two units. Each operation allocates one or two vectors, each with its final
 capacity, so no `push` allocates again. `copy`, `tidy`, `add_at` and `sub_high` copy their operand limb by limb
 through `cloned`. **Every probe of every exact search allocates.**
 
-The value of a number carries its **window** in the contracts (since 2026-12-25): the number of whole limbs that it reaches to
+The value of a number of the heap carries its **window** in the contracts (since 2026-12-25): the number of whole limbs that it reaches to
 either side of the point. A number has at most twice as many limbs as its window. A binary64 word has a window of at
 most 17, a product at most the sum of the windows, a sum at most the larger one and one more (the clauses `limbs` in
 `ramps/src/nat.rt`). The size `e`, which bounds the two exponents, adds up in sums too and reaches `2^51` in `motion`,
 so it gives no useful length.
 
-With the windows, the exact path of `motion` is bounded for every input: the state at a time has windows of at most 55, 100 and
-149 (`at` in `motion/src/sample.rt`, `specs.Narrow` through the seven phases), and each exact search requires at most
-150 for the number and 36 for the divisor. So an exact probe multiplies numbers of at most 34 and 72 limbs and
-compares one of at most 106 with one of at most 300. That the limb loops run over the lengths of their operands is read from their
-ranges and measures. One does not: `fill` runs over the gap between the units of the two operands. The length of the sum bounds that too, and no
-exact probe of `motion` calls it; no function returns a count of limb steps. The solvers of `ramps` and of moving states state no
-windows yet.
+The exact path of `motion`'s sampling does not use these numbers: it computes in buffers (above), where a number states how far
+it reaches below and above the point. The state at a time reaches at most 34 and 52 limbs (the acceleration), 69 and 104
+(the speed) and 103 and 156 (the position), and each exact search requires at most 34 and 35 for the divisor. So an exact probe
+multiplies a number of at most 2 limbs by one of at most 69 and compares the product with one of at most 260 (a magnitude: one limb more is proved for it than for the 259 of the position). That the limb
+loops run over the lengths of their operands is read from their ranges and measures. One does not: `fill` runs over the gap
+between the units of the two operands. The length of the sum bounds that too; no function returns a count of limb steps. The
+solvers of `ramps` and of moving states state no windows yet.
 
 **The older numbers** of `brake`, `position`, `scurve` and `position_jerk`: two vectors of 32-bit words and a bit
 exponent, written as recursions. Leading zeros are kept, so the lengths depend on the shape of the expression and
@@ -286,10 +311,11 @@ functions run only on narrow conditions (near `7000 s`, near the capacity of a m
 | What | Why no useful bound can be proved as it is | The change |
 |---|---|---|
 | Every search but that of `ramps`, that of `recovery`, the two of `multi_axis` and the two of `motion`, which have it (16 recursions and 2 loops were counted, these among them) | The measure is the width of the bracket | **Program**: the search returns its count, as the pattern does, and its caller drops it. One addition per probe. Or proofs only: a measure of the pattern's kind, which then appears in no theorem. A plain bisection after a failed guess would lower 85 to about 64, at the cost of the two-probe case |
-| The limb loops of `ramps`, outside `motion`'s sampling | Each operation bounds the length of its result (`limbs`), but the solvers do not carry the bound to their searches | **Contracts and proofs**: the clause `limbs` at each use, as in `motion/src/sample.rt` |
+| The limb loops of `ramps` on the heap | Each operation bounds the length of its result (`limbs`), but the solvers do not carry the bound to their searches. **Done for the cycle**, in buffers (`ramps::fixed`) | **Contracts and proofs**: the clause `limbs` at each use in the solvers; then numbers that the caller lends, as in the cycle ([what the forms cost](../rattle/ramps/NOTES.md#numbers-without-the-heap)) |
 | The older numbers | Lengths and depths follow from sizes that their users do not state; recursion uses a frame per word | **Program**: replace them by the limb numbers, as the moving-state solvers already did. Otherwise size clauses through their seven users |
-| The allocator | Its work is not a step of this code, and a refusal aborts | **Program**: buffers of bounded size, as the enclosures have, or one buffer that the caller lends. First in the order below |
+| The allocator | Its work is not a step of this code, and a refusal aborts. **Out of `sample`, `duration`, `sample_cycle`, `ended` and the `update` that follows**; still in `plan`, `stop` and the solvers | **Program**: as above |
 | `plan_axes` and the many-joint solvers | Linear in a length that only `ffi` bounds | a `requires` on the length |
+| `update`, `sample_cycle`, `ended` | **Done**: enclosures first, counted searches, buffers | |
 
 ## The order of the work
 
@@ -298,16 +324,35 @@ motion, so the order follows a call of `update` and not the crates from the leav
 separate line of work: each step also states one answer for the functions it touches
 ([how](../spec/determinism-and-running-time.md#what-has-to-be-added-for-the-rest)).
 
-1. **Exact numbers in buffers of bounded size, without the heap.** Every exact operation allocates one or two vectors, in
-   every probe of every exact search. The lengths are bounded in the contracts of `ramps` since 2026-12-25, and at each use
-   in `motion`'s sampling. To do: the same clauses at the uses in the solvers; then a fixed capacity (an array of limbs with a
-   length, or a buffer that the caller lends), which takes the allocator out of the cycle, with its uncounted work and
-   its abort. The bounds give the capacity: 300 limbs for sampling.
-2. **Following a trajectory: `sample_cycle`, `ended`, `update`.** Done on 2026-12-25:
-   the enclosure path of both (`state_at` and `ended` in `motion/src/near.rt`), so that the usual cycle runs no exact
-   operation and no exact search, one answer for `sample`, `duration`, `sample_cycle`, `controller` and the `update` that follows, and the
-   count of both searches: at most 100 probes each, 600 in a cycle. To do:
-   - the exact path without the heap (step 1). The lengths of its numbers are bounded already.
+1. **Exact numbers in buffers of bounded size, without the heap. Done for `ramps` and `motion`
+   (2026-12-25).** `ramps::fixed` has the limb numbers in a buffer of 340 limbs with a length; each operation
+   writes into a number that its caller lends, has
+   a `requires` that its result fits and an `ensures` on how far the result reaches, and `motion` proves the
+   capacity enough for every trajectory of finite words. That takes the allocator out of `sample`, `duration`,
+   `sample_cycle` and `ended`, with its uncounted work and its abort, and gives every limb loop there a proved
+   bound: the capacity. **Left:** the solver crates and `motion::plan` still use the vectors of `ramps::nat`.
+   Most of their numbers are short (2 to 40 limbs); the form for them is the lent number of the cycle
+   ([what the forms cost](../rattle/ramps/NOTES.md#numbers-without-the-heap)). They wait for the branches that
+   are changing the solvers. **Measured, and accepted:** the usual `update` that follows went from 5.5 µs to
+   1.4 µs, and the slowest one from 11 µs to 15 µs, 19 µs in a second run (69 µs while each exact result was an
+   array returned by value). Right after the same call the slowest one takes 9 µs, less than before; in its
+   place among the other calls an exact cycle is rare and finds its code and its 33 numbers of 2,200 bytes
+   outside the caches
+   ([the measurement](../spec/determinism-and-running-time.md#a-cycle-before-and-after-the-numbers-left-the-heap)).
+   `jerk` and the samples of `shared_motion` compute in the same buffers, the latter in 6.3 µs where they took 3.6 µs
+   on the heap; `replan`, the planners for several joints and the questions of `queries`
+   take their phase lengths and legs from the same functions and go on with numbers of the heap, because they
+   plan or hand out lists.
+2. **Following a trajectory: `sample_cycle`, `ended`, `update`. Done (2026-12-25).**
+   - An enclosure path for both (`state_at` and `ended` in `motion/src/near.rt`), so that the usual cycle runs no exact
+     operation and no exact search; and one for `duration` (`near::lasts`).
+   - One answer for `sample`, `duration`, `sample_cycle`, `controller` and the `update` that follows.
+   - The count of both searches: at most 100 probes each, 600 in a cycle; the number of a search that returns a word
+     is bound from both sides, that of one on enclosures that stops without a word from above only. `sample_cycle_counted` and `follow_counted` return the words of a cycle and the
+     length of its longest exact result, at most 259 limbs
+     ([spec](../spec/determinism-and-running-time.md#a-following-cycle)).
+   - The exact path without the heap (step 1).
+   - **Left:** a sum of the limb steps of a cycle in a contract. The lengths that it needs are proved.
 3. **Stop**: `brake`, `stop`, `protective_stop`. The float loops of 16 and 4 are `for` loops over a range. The
    exact conditions use the older numbers (a frame per word): they move to the numbers of step 1. One answer for every
    state, and at most 837 probes where `brake` refuses the state, are done (2026-12-25).
@@ -332,6 +377,27 @@ step on a named machine.
     docker compose run --rm py python tests/search_probes.py compare    # the pattern's search against the shipped one
     docker compose run --rm py python tests/loops.py compare            # the sources against the table above; fails on a difference
     docker compose run --rm rattle python3 tests/check_repeat.py        # needs build/libmotion.so
+    docker compose run --rm py python -m unittest discover -s tests -p 'test_cycle_cost_checker.py'
+    docker compose run --rm py python -m unittest discover -s tests -p 'test_answers_digest.py'
+
+The cost of a cycle (requests to the allocator, words tried, lengths, times):
+
+    docker compose run --rm rattle tests/programs/build.sh               # builds build/cycle_cost_cli
+    docker compose run --rm -T py python tests/check_cycle_cost.py cases > build/cycle_cases.txt
+    docker compose run --rm -T rattle sh -c 'build/cycle_cost_cli < build/cycle_cases.txt' > build/cycle_rows.txt
+    docker compose run --rm py python tests/check_cycle_cost.py check build/cycle_cases.txt build/cycle_rows.txt
+
+Times of the cycle calls of the C library, natively on x86-64 Linux (`RUNS` passes; a call counts at its fastest):
+
+    g++ -std=c++17 -O2 -Iinclude tools/cycle_speed.cpp -Lbuild -lmotion -o build/cycle_speed
+    LD_LIBRARY_PATH=build build/cycle_speed 5 < build/cycle_cases.txt
+
+The answers of two builds of the library, bit for bit:
+
+    MOTION_LIBRARY=build/before.so docker compose run --rm -T -e MOTION_LIBRARY rattle python3 tests/answers_digest.py write > build/before.txt
+    MOTION_LIBRARY=build/libmotion.so docker compose run --rm -T -e MOTION_LIBRARY rattle python3 tests/answers_digest.py write > build/after.txt
+    docker compose run --rm py python tests/answers_digest.py compare build/before.txt build/after.txt
 
 The proofs of the pattern: `bazel build //determinism_and_steps` in `rattle/`, as for every crate
-([reproduce.md](reproduce.md)), and `tests/pattern_refused.sh` for the wrong programs that its contracts refuse.
+([reproduce.md](reproduce.md)), and `tests/pattern_refused.sh` for the wrong programs that its contracts refuse;
+`tests/cycle_refused.sh` does the same for the contracts of a following cycle in `motion`.

@@ -10,11 +10,12 @@
 //     a + k·l,    w + a·l + k·l²/2,    q + 6·w·l + 3·a·l² + k·l³.
 
 use ramps::input::finite;
-use ramps::nat::{D, at_most, constant, decode, lead, minus, plus, sub, times};
+use ramps::fixed::{F, at_most, blank, heap, lead, negate, set_constant, set_copy, set_decode, set_plus, set_sub, set_times};
+use ramps::nat::{self, D};
 
 use crate::input::{Error, State};
 
-ghost { from Rattle.ramps.specs.Search use Fits as Spans, left as probes_left, probe as next_word, probes, stride };
+ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probe as tried_word, probes, stride };
 
 /// A planned motion: plain words, which `plan` fills in. Words that `plan` did not fill in may be
 /// passed too: `sample` and `duration` read them as the phases they spell, and refuse them where a
@@ -49,195 +50,261 @@ pub struct Trajectory {
 // The binary64 word of +∞: every smaller word is a finite number that is not negative.
 const INFINITY: u64 = 9218868437227405312;
 
-// A phase: its length in σ, whether it sets the acceleration, that acceleration, and the
-// sign of its jerk as 0 none, 1 up, 2 down.
+// A phase is written into two numbers that the caller lends: its length in σ, and the acceleration
+// that it sets, if it sets one. The two results say whether it sets the acceleration, and the sign
+// of its jerk as 0 none, 1 up, 2 down. The numbers `s0` to `s3` of these functions are scratch space
+// that the caller lends too; nothing is required of them and nothing is said about them.
 #[total]
-fn rest() -> (D, bool, D, u32)
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 specs.still }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn rest(len: &mut F, acc: &mut F) -> (bool, u32)
+    ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 specs.still }
+    ensures size { (len.new.1 ≤ 4296) × (acc.new.1 ≤ 1074) }
+    ensures reach { (len.new.2 ≤ 34) × (len.new.3 ≤ 36) × (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
-    (constant(0, 0), false, constant(0, 0), 0)
+    set_constant(len, 0, 0);
+    set_constant(acc, 0, 0);
+    (false, 0)
 }
 
 #[total]
-fn jerking(len: D, jerk: u32) -> (D, bool, D, u32)
-    requires { (len.1 ≤ 4296) × (len.2 ≤ 37) }
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.jerking len.0 jerk) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn jerking(len: &F, acc: &mut F, jerk: u32) -> (bool, u32)
+    ensures { specs.phase-is len.now.0 result.0 acc.new.0 result.1 (specs.jerking len.now.0 jerk) }
+    ensures size { acc.new.1 ≤ 1074 }
+    ensures reach { (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
-    (len, false, constant(0, 0), jerk)
+    set_constant(acc, 0, 0);
+    (false, jerk)
 }
 
 #[total]
-fn accelerating(len: D, acc: D) -> (D, bool, D, u32)
-    requires { (len.1 ≤ 4296) × (acc.1 ≤ 1074) × (len.2 ≤ 37) × (acc.2 ≤ 17) }
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.accelerating len.0 acc.0) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn accelerating(len: &F, acc: &F) -> (bool, u32)
+    ensures { specs.phase-is len.now.0 result.0 acc.now.0 result.1 (specs.accelerating len.now.0 acc.now.0) }
 {
-    (len, true, acc, 0)
+    (true, 0)
 }
 
 #[total]
-fn signed(down: bool, x: u64) -> D
-    ensures { result.0 ≡ specs.signed down (specs.value x) }
-    ensures size { result.1 ≤ 1074 }
-    ensures limbs { result.2 ≤ 17 }
+fn signed(out: &mut F, down: bool, x: u64)
+    ensures { out.new.0 ≡ specs.signed down (specs.value x) }
+    ensures size { out.new.1 ≤ 1074 }
+    ensures reach { (out.new.2 ≤ 17) × (out.new.3 ≤ 17) }
 {
-    if down { minus(decode(x)) } else { decode(x) }
+    set_decode(out, x);
+    if down {
+        negate(out);
+    }
 }
 
 // Row 0: one phase at the acceleration w0 for the time w1.
 #[total]
-fn velocity_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.velocity_phase tr.now i) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn velocity_phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32) -> (bool, u32)
+    ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.velocity_phase tr.now i) }
+    ensures size { (len.new.1 ≤ 4296) × (acc.new.1 ≤ 1074) }
+    ensures reach { (len.new.2 ≤ 34) × (len.new.3 ≤ 36) × (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
-    if i == 0 { accelerating(decode(tr.w1), decode(tr.w0)) } else { rest() }
+    if i == 0 {
+        set_decode(len, tr.w1);
+        set_decode(acc, tr.w0);
+        accelerating(len, acc)
+    } else {
+        rest(len, acc)
+    }
 }
 
 // Row 1: jerk up for w0, hold for w1, jerk down for w2; the other way round when flipped.
 #[total]
-fn ramp_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.ramp_phase tr.now i) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn ramp_phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: &mut F) -> (bool, u32)
+    ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.ramp_phase tr.now i) }
+    ensures size { (len.new.1 ≤ 4296) × (acc.new.1 ≤ 1074) }
+    ensures reach { (len.new.2 ≤ 34) × (len.new.3 ≤ 36) × (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
-    let j = decode(tr.j);
+    set_decode(s0, tr.j);
     let first: u32 = if tr.flip == 1 { 2 } else { 1 };
     let last: u32 = if tr.flip == 1 { 1 } else { 2 };
     if i == 0 {
-        jerking(times(&j, &decode(tr.w0)), first)
+        set_decode(s1, tr.w0);
+        set_times(len, s0, s1);
+        jerking(len, acc, first)
     } else if i == 1 {
-        jerking(times(&j, &decode(tr.w1)), 0)
+        set_decode(s1, tr.w1);
+        set_times(len, s0, s1);
+        jerking(len, acc, 0)
     } else if i == 2 {
-        jerking(times(&j, &decode(tr.w2)), last)
+        set_decode(s1, tr.w2);
+        set_times(len, s0, s1);
+        jerking(len, acc, last)
     } else {
-        rest()
+        rest(len, acc)
     }
 }
 
 // Row 2: accelerate at lim for w0, hold for w1, brake for w2; the other way round when flipped.
 #[total]
-fn position_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.position_phase tr.now i) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn position_phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32) -> (bool, u32)
+    ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.position_phase tr.now i) }
+    ensures size { (len.new.1 ≤ 4296) × (acc.new.1 ≤ 1074) }
+    ensures reach { (len.new.2 ≤ 34) × (len.new.3 ≤ 36) × (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
     let down = tr.flip == 1;
     if i == 0 {
-        accelerating(decode(tr.w0), signed(down, tr.lim))
+        set_decode(len, tr.w0);
+        signed(acc, down, tr.lim);
+        accelerating(len, acc)
     } else if i == 1 {
-        accelerating(decode(tr.w1), constant(0, 0))
+        set_decode(len, tr.w1);
+        set_constant(acc, 0, 0);
+        accelerating(len, acc)
     } else if i == 2 {
-        accelerating(decode(tr.w2), signed(!down, tr.lim))
+        set_decode(len, tr.w2);
+        signed(acc, !down, tr.lim);
+        accelerating(len, acc)
     } else {
-        rest()
+        rest(len, acc)
     }
 }
 
 // Row 3: the general solver's row p z h k c, in w0 to w4, from the acceleration a0 to af.
 #[total]
-fn general_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.general_phase tr.now i) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn general_phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: &mut F) -> (bool, u32)
+    ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.general_phase tr.now i) }
+    ensures size { (len.new.1 ≤ 4296) × (acc.new.1 ≤ 1074) }
+    ensures reach { (len.new.2 ≤ 34) × (len.new.3 ≤ 36) × (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
     let down = tr.flip == 1;
     let up: u32 = if down { 2 } else { 1 };
     let back: u32 = if down { 1 } else { 2 };
-    let cruises = !at_most(&decode(tr.w4), &constant(0, 0));
+    set_decode(s0, tr.w4);
+    set_constant(s1, 0, 0);
+    let cruises = !at_most(s0, s1);
     if i == 0 {
-        jerking(sub(&decode(tr.w0), &signed(down, tr.a0)), up)
+        set_decode(s0, tr.w0);
+        signed(s1, down, tr.a0);
+        set_sub(len, s0, s1);
+        jerking(len, acc, up)
     } else if i == 1 {
-        jerking(decode(tr.w2), 0)
+        set_decode(len, tr.w2);
+        jerking(len, acc, 0)
     } else if cruises {
         if i == 2 {
-            jerking(decode(tr.w0), back)
+            set_decode(len, tr.w0);
+            jerking(len, acc, back)
         } else if i == 3 {
-            jerking(decode(tr.w4), 0)
+            set_decode(len, tr.w4);
+            jerking(len, acc, 0)
         } else if i == 4 {
-            jerking(decode(tr.w1), back)
+            set_decode(len, tr.w1);
+            jerking(len, acc, back)
         } else if i == 5 {
-            jerking(decode(tr.w3), 0)
+            set_decode(len, tr.w3);
+            jerking(len, acc, 0)
         } else if i == 6 {
-            jerking(plus(&decode(tr.w1), &signed(down, tr.af)), up)
+            set_decode(s0, tr.w1);
+            signed(s1, down, tr.af);
+            set_plus(len, s0, s1);
+            jerking(len, acc, up)
         } else {
-            rest()
+            rest(len, acc)
         }
     } else if i == 2 {
-        jerking(plus(&decode(tr.w0), &decode(tr.w1)), back)
+        set_decode(s0, tr.w0);
+        set_decode(s1, tr.w1);
+        set_plus(len, s0, s1);
+        jerking(len, acc, back)
     } else if i == 3 {
-        jerking(decode(tr.w3), 0)
+        set_decode(len, tr.w3);
+        jerking(len, acc, 0)
     } else if i == 4 {
-        jerking(plus(&decode(tr.w1), &signed(down, tr.af)), up)
+        set_decode(s0, tr.w1);
+        signed(s1, down, tr.af);
+        set_plus(len, s0, s1);
+        jerking(len, acc, up)
     } else {
-        rest()
+        rest(len, acc)
     }
 }
 
 // Row 4: the two ramps w0 (jerk) and w1 (hold), a cruise w2, then the ramps w3 and w4 the
 // other way; the whole the other way round when flipped.
 #[total]
-fn symmetric_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.symmetric_phase tr.now i) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn symmetric_phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: &mut F) -> (bool, u32)
+    ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.symmetric_phase tr.now i) }
+    ensures size { (len.new.1 ≤ 4296) × (acc.new.1 ≤ 1074) }
+    ensures reach { (len.new.2 ≤ 34) × (len.new.3 ≤ 36) × (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
-    let j = decode(tr.j);
+    set_decode(s0, tr.j);
     let first: u32 = if tr.flip == 1 { 2 } else { 1 };
     let last: u32 = if tr.flip == 1 { 1 } else { 2 };
     if i == 0 {
-        jerking(times(&j, &decode(tr.w0)), first)
+        set_decode(s1, tr.w0);
+        set_times(len, s0, s1);
+        jerking(len, acc, first)
     } else if i == 1 {
-        jerking(times(&j, &decode(tr.w1)), 0)
+        set_decode(s1, tr.w1);
+        set_times(len, s0, s1);
+        jerking(len, acc, 0)
     } else if i == 2 {
-        jerking(times(&j, &decode(tr.w0)), last)
+        set_decode(s1, tr.w0);
+        set_times(len, s0, s1);
+        jerking(len, acc, last)
     } else if i == 3 {
-        jerking(times(&j, &decode(tr.w2)), 0)
+        set_decode(s1, tr.w2);
+        set_times(len, s0, s1);
+        jerking(len, acc, 0)
     } else if i == 4 {
-        jerking(times(&j, &decode(tr.w3)), last)
+        set_decode(s1, tr.w3);
+        set_times(len, s0, s1);
+        jerking(len, acc, last)
     } else if i == 5 {
-        jerking(times(&j, &decode(tr.w4)), 0)
+        set_decode(s1, tr.w4);
+        set_times(len, s0, s1);
+        jerking(len, acc, 0)
     } else if i == 6 {
-        jerking(times(&j, &decode(tr.w3)), first)
+        set_decode(s1, tr.w3);
+        set_times(len, s0, s1);
+        jerking(len, acc, first)
     } else {
-        rest()
+        rest(len, acc)
     }
 }
 
 // Row 5: accelerate at w2 for w0, cruise to the time w1 - w0, brake for w0; the other way
 // round when flipped.
 #[total]
-fn trapezoid_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.trapezoid_phase tr.now i) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn trapezoid_phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: &mut F, s2: &mut F) -> (bool, u32)
+    ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.trapezoid_phase tr.now i) }
+    ensures size { (len.new.1 ≤ 4296) × (acc.new.1 ≤ 1074) }
+    ensures reach { (len.new.2 ≤ 34) × (len.new.3 ≤ 36) × (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
     let down = tr.flip == 1;
     if i == 0 {
-        accelerating(decode(tr.w0), signed(down, tr.w2))
+        set_decode(len, tr.w0);
+        signed(acc, down, tr.w2);
+        accelerating(len, acc)
     } else if i == 1 {
-        let ramps = times(&constant(2, 0), &decode(tr.w0));
-        accelerating(sub(&decode(tr.w1), &ramps), constant(0, 0))
+        set_constant(s0, 2, 0);
+        set_decode(s1, tr.w0);
+        set_times(s2, s0, s1);
+        set_decode(s0, tr.w1);
+        set_sub(len, s0, s2);
+        set_constant(acc, 0, 0);
+        accelerating(len, acc)
     } else if i == 2 {
-        accelerating(decode(tr.w0), signed(!down, tr.w2))
+        set_decode(len, tr.w0);
+        signed(acc, !down, tr.w2);
+        accelerating(len, acc)
     } else {
-        rest()
+        rest(len, acc)
     }
 }
 
 // The sign of the jerk k as a code, or of -k when reversed.
 #[total]
-fn code_of(k: &D, reversed: bool) -> u32
+fn code_of(k: &F, reversed: bool, zero: &mut F) -> u32
     requires { k.now.1 ≤ 1074 }
     ensures { result ≡ cond reversed (specs.opposite k.now.0) (specs.code k.now.0) }
 {
-    let below = at_most(k, &constant(0, 0));
-    let above = at_most(&constant(0, 0), k);
+    set_constant(zero, 0, 0);
+    let below = at_most(k, zero);
+    let above = at_most(zero, k);
     if !below {
         if reversed { 2 } else { 1 }
     } else if above {
@@ -249,100 +316,194 @@ fn code_of(k: &D, reversed: bool) -> u32
 
 // Row 6: the jerk of the sign of w2 for w0, hold to the time w1 - w0, the opposite jerk for w0.
 #[total]
-fn swept_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.swept_phase tr.now i) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+fn swept_phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: &mut F, s2: &mut F, s3: &mut F) -> (bool, u32)
+    ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.swept_phase tr.now i) }
+    ensures size { (len.new.1 ≤ 4296) × (acc.new.1 ≤ 1074) }
+    ensures reach { (len.new.2 ≤ 34) × (len.new.3 ≤ 36) × (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
-    let j = decode(tr.j);
-    let k = decode(tr.w2);
-    let first = code_of(&k, false);
-    let last = code_of(&k, true);
+    set_decode(s0, tr.j);
+    set_decode(s1, tr.w2);
+    let first = code_of(s1, false, s2);
+    let last = code_of(s1, true, s2);
     if i == 0 {
-        jerking(times(&j, &decode(tr.w0)), first)
+        set_decode(s1, tr.w0);
+        set_times(len, s0, s1);
+        jerking(len, acc, first)
     } else if i == 1 {
-        let ramps = times(&constant(2, 0), &decode(tr.w0));
-        jerking(times(&j, &sub(&decode(tr.w1), &ramps)), 0)
+        set_constant(s1, 2, 0);
+        set_decode(s2, tr.w0);
+        set_times(s3, s1, s2);
+        set_decode(s1, tr.w1);
+        set_sub(s2, s1, s3);
+        set_times(len, s0, s2);
+        jerking(len, acc, 0)
     } else if i == 2 {
-        jerking(times(&j, &decode(tr.w0)), last)
+        set_decode(s1, tr.w0);
+        set_times(len, s0, s1);
+        jerking(len, acc, last)
     } else {
-        rest()
+        rest(len, acc)
     }
 }
 
 // The phase i of a trajectory, in the exact numbers that its words spell.
 #[total]
-pub fn phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
-    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.phase tr.now i) }
-    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
-    ensures limbs { (result.0.2 ≤ 37) × (result.2.2 ≤ 17) }
+pub fn phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: &mut F, s2: &mut F, s3: &mut F) -> (bool, u32)
+    ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.phase tr.now i) }
+    ensures size { (len.new.1 ≤ 4296) × (acc.new.1 ≤ 1074) }
+    ensures reach { (len.new.2 ≤ 34) × (len.new.3 ≤ 36) × (acc.new.2 ≤ 17) × (acc.new.3 ≤ 17) }
 {
     if tr.row == 0 {
-        velocity_phase(tr, i)
+        velocity_phase(len, acc, tr, i)
     } else if tr.row == 1 {
-        ramp_phase(tr, i)
+        ramp_phase(len, acc, tr, i, s0, s1)
     } else if tr.row == 2 {
-        position_phase(tr, i)
+        position_phase(len, acc, tr, i)
     } else if tr.row == 3 {
-        general_phase(tr, i)
+        general_phase(len, acc, tr, i, s0, s1)
     } else if tr.row == 4 {
-        symmetric_phase(tr, i)
+        symmetric_phase(len, acc, tr, i, s0, s1)
     } else if tr.row == 5 {
-        trapezoid_phase(tr, i)
+        trapezoid_phase(len, acc, tr, i, s0, s1, s2)
     } else {
-        swept_phase(tr, i)
+        swept_phase(len, acc, tr, i, s0, s1, s2, s3)
     }
 }
 
-// The exact state after a length l of σ with the jerk sign `jerk`.
+// The sum of the seven phase lengths, j·T, written into `out`.
 #[total]
-pub fn advance(a: &D, w: &D, q: &D, jerk: u32, l: &D, m: u64) -> (D, D, D)
+pub(crate) fn summed(out: &mut F, tr: &Trajectory)
+    ensures { out.new.0 ≡ specs.length-of tr.now }
+    ensures size { out.new.1 ≤ 30072 }
+    ensures reach { (out.new.2 ≤ 34) × (out.new.3 ≤ 42) }
+{
+    let mut sum = blank();
+    let mut len = blank();
+    let mut acc = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    let mut s3 = blank();
+    phase(out, &mut acc, tr, 0, &mut s0, &mut s1, &mut s2, &mut s3);
+    phase(&mut len, &mut acc, tr, 1, &mut s0, &mut s1, &mut s2, &mut s3);
+    set_plus(&mut sum, out, &len);
+    phase(&mut len, &mut acc, tr, 2, &mut s0, &mut s1, &mut s2, &mut s3);
+    set_plus(out, &sum, &len);
+    phase(&mut len, &mut acc, tr, 3, &mut s0, &mut s1, &mut s2, &mut s3);
+    set_plus(&mut sum, out, &len);
+    phase(&mut len, &mut acc, tr, 4, &mut s0, &mut s1, &mut s2, &mut s3);
+    set_plus(out, &sum, &len);
+    phase(&mut len, &mut acc, tr, 5, &mut s0, &mut s1, &mut s2, &mut s3);
+    set_plus(&mut sum, out, &len);
+    phase(&mut len, &mut acc, tr, 6, &mut s0, &mut s1, &mut s2, &mut s3);
+    set_plus(out, &sum, &len);
+}
+
+/// The exact sum of the seven phase lengths: the duration times the jerk `j` of the words. It is computed in
+/// buffers and handed out as a number of the heap, for callers that go on with those: they plan, and planning
+/// asks for memory anyway.
+#[total]
+pub fn length(tr: &Trajectory) -> D
+    ensures { result.0 ≡ specs.length-of tr.now }
+    ensures size { result.1 ≤ 30072 }
+    ensures limbs { result.2 ≤ 43 }
+{
+    let mut sum = blank();
+    summed(&mut sum, tr);
+    heap(&sum)
+}
+
+// The exact state after a length l of σ with the jerk sign `jerk`, written into na, nw and nq. The
+// six numbers after `r` are scratch space.
+#[total]
+pub fn advance(na: &mut F, nw: &mut F, nq: &mut F, a: &F, w: &F, q: &F, jerk: u32, l: &F, m: u64, r: u64,
+           k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
     requires { (a.now.1 ≤ m) × (w.now.1 ≤ m) × (q.now.1 ≤ m) × (l.now.1 ≤ m) × (8 ≤ m) × (m ≤ 1125899906842624) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.advance (specs.sign jerk) l.now.0 (a.now.0, w.now.0, q.now.0)) }
-    ensures size { (result.0.1 ≤ 16 * m) × (result.1.1 ≤ 16 * m) × (result.2.1 ≤ 16 * m) }
-    ensures limbs {
-        (n : ℕ) → (a.now.2 ≤ 47 + n) × (w.now.2 ≤ 84 + 2 * n) × (q.now.2 ≤ 123 + 3 * n) × (l.now.2 ≤ 37 + n)
-            → (result.0.2 ≤ 48 + n) × (result.1.2 ≤ 86 + 2 * n) × (result.2.2 ≤ 126 + 3 * n)
+    requires reach {
+        (a.now.2 ≤ 34) × (w.now.2 ≤ 69) × (q.now.2 ≤ 103) × (l.now.2 ≤ 34) × (l.now.3 ≤ 36 + r)
+        × (a.now.3 ≤ 44 + r) × (w.now.3 ≤ 88 + 2 * r) × (q.now.3 ≤ 132 + 3 * r) × (r ≤ 9)
+    }
+    ensures { specs.state-is na.new.0 nw.new.0 nq.new.0 (specs.advance (specs.sign jerk) l.now.0 (a.now.0, w.now.0, q.now.0)) }
+    ensures size { (na.new.1 ≤ 10 * m) × (nw.new.1 ≤ 10 * m) × (nq.new.1 ≤ 10 * m) }
+    ensures reach {
+        (na.new.2 ≤ 34) × (nw.new.2 ≤ 69) × (nq.new.2 ≤ 103)
+        × (na.new.3 ≤ 45 + r) × (nw.new.3 ≤ 90 + 2 * r) × (nq.new.3 ≤ 135 + 3 * r)
     }
 {
-    let k = if jerk == 1 {
-        constant(1, 0)
+    if jerk == 1 {
+        set_constant(k, 1, 0);
     } else if jerk == 2 {
-        minus(constant(1, 0))
+        set_constant(k, 1, 0);
+        negate(k);
     } else {
-        constant(0, 0)
-    };
-    let ll = times(l, l);
-    let next_a = plus(a, &times(&k, l));
-    let next_w = plus(&plus(w, &times(a, l)), &times(&constant(1, 1), &times(&k, &ll)));
-    let step_w = times(&constant(6, 0), &times(w, l));
-    let step_a = times(&constant(3, 0), &times(a, &ll));
-    let next_q = plus(&plus(&plus(q, &step_w), &step_a), &times(&k, &times(&ll, l)));
-    (next_a, next_w, next_q)
+        set_constant(k, 0, 0);
+    }
+    set_times(ll, l, l);
+    // a + k l
+    set_times(t0, k, l);
+    set_plus(na, a, t0);
+    // w + a l + k l² / 2
+    set_times(t0, a, l);
+    set_plus(t1, w, t0);
+    set_times(t0, k, ll);
+    set_constant(c, 1, 1);
+    set_times(t2, c, t0);
+    set_plus(nw, t1, t2);
+    // q + 6 w l + 3 a l² + k l³
+    set_times(t0, w, l);
+    set_constant(c, 6, 0);
+    set_times(t1, c, t0);
+    set_plus(t2, q, t1);
+    set_times(t0, a, ll);
+    set_constant(c, 3, 0);
+    set_times(t1, c, t0);
+    set_plus(t0, t2, t1);
+    set_times(t1, ll, l);
+    set_times(t2, k, t1);
+    set_plus(nq, t0, t2);
 }
 
 // One phase of the walk towards the σ that is left: the whole phase if it ends by then,
-// else the part of it up to there, after which the walk has stopped.
+// else the part of it up to there, after which the walk has stopped. The phase is `len`, `sets`,
+// `acc` and `jerk`; the state before is a, w, q and left; the state after is written into na, nw, nq
+// and nleft, and the result says whether the walk has stopped.
 #[total]
-fn step(p: (D, bool, D, u32), a: D, w: D, q: D, left: D, done: bool, m: u64) -> (D, D, D, D, bool)
-    requires { (p.0.1 ≤ m) × (p.2.1 ≤ m) × (a.1 ≤ m) × (w.1 ≤ m) × (q.1 ≤ m) × (left.1 ≤ m) }
+fn step(na: &mut F, nw: &mut F, nq: &mut F, nleft: &mut F, len: &F, sets: bool, acc: &F, jerk: u32,
+        a: &F, w: &F, q: &F, left: &F, done: bool, m: u64, r: u64,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F) -> bool
+    requires { (len.now.1 ≤ m) × (acc.now.1 ≤ m) × (a.now.1 ≤ m) × (w.now.1 ≤ m) × (q.now.1 ≤ m) × (left.now.1 ≤ m) }
     requires room { (4296 ≤ m) × (m ≤ 1125899906842624) }
-    requires phase { (p.0.2 ≤ 37) × (p.2.2 ≤ 17) }
-    ensures { specs.walk-is result.0.0 result.1.0 result.2.0 result.3.0 result.4 (specs.step (p.0.0, p.1, p.2.0, p.3) (((a.0, w.0, q.0), left.0), done)) }
-    ensures size { (result.0.1 ≤ 16 * m) × (result.1.1 ≤ 16 * m) × (result.2.1 ≤ 16 * m) × (result.3.1 ≤ 16 * m) }
-    ensures limbs { (n : ℕ) → specs.Narrow n a.2 w.2 q.2 left.2 → specs.Narrow (n + 1) result.0.2 result.1.2 result.2.2 result.3.2 }
+    requires reach {
+        (len.now.2 ≤ 34) × (len.now.3 ≤ 36) × (acc.now.2 ≤ 17) × (acc.now.3 ≤ 17)
+        × (a.now.2 ≤ 34) × (w.now.2 ≤ 69) × (q.now.2 ≤ 103) × (left.now.2 ≤ 34)
+        × (a.now.3 ≤ 44 + r) × (w.now.3 ≤ 88 + 2 * r) × (q.now.3 ≤ 132 + 3 * r) × (left.now.3 ≤ 36 + r) × (r ≤ 6)
+    }
+    ensures {
+        specs.walk-is na.new.0 nw.new.0 nq.new.0 nleft.new.0 result
+            (specs.step (len.now.0, sets, acc.now.0, jerk) (((a.now.0, w.now.0, q.now.0), left.now.0), done))
+    }
+    ensures size { (na.new.1 ≤ 16 * m) × (nw.new.1 ≤ 16 * m) × (nq.new.1 ≤ 16 * m) × (nleft.new.1 ≤ 16 * m) }
+    ensures reach {
+        (na.new.2 ≤ 34) × (nw.new.2 ≤ 69) × (nq.new.2 ≤ 103) × (nleft.new.2 ≤ 34)
+        × (na.new.3 ≤ 45 + r) × (nw.new.3 ≤ 90 + 2 * r) × (nq.new.3 ≤ 135 + 3 * r) × (nleft.new.3 ≤ 37 + r)
+    }
 {
     if done {
-        return (a, w, q, left, true);
+        set_copy(na, a);
+        set_copy(nw, w);
+        set_copy(nq, q);
+        set_copy(nleft, left);
+        return true;
     }
-    let start = if p.1 { p.2 } else { a };
-    if at_most(&p.0, &left) {
-        let next = advance(&start, &w, &q, p.3, &p.0, m);
-        let remaining = sub(&left, &p.0);
-        (next.0, next.1, next.2, remaining, false)
+    let start = if sets { acc } else { a };
+    if at_most(len, left) {
+        advance(na, nw, nq, start, w, q, jerk, len, m, r, k, ll, c, t0, t1, t2);
+        set_sub(nleft, left, len);
+        false
     } else {
-        let next = advance(&start, &w, &q, p.3, &left, m);
-        (next.0, next.1, next.2, left, true)
+        advance(na, nw, nq, start, w, q, jerk, left, m, r, k, ll, c, t0, t1, t2);
+        set_copy(nleft, left);
+        true
     }
 }
 
@@ -354,53 +515,133 @@ pub fn velocity_row(row: u32) -> bool
     row < 2 || row == 6
 }
 
-// The exact state at the time t ≥ 0: within the motion, at its start, or on the target
-// that is held after it.
+// The state at the start, in the scaled units: a0, j v0 and 6 j² p0.
 #[total]
-pub(crate) fn at(tr: &Trajectory, j: &D, t: &D) -> (D, D, D)
-    requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
-    requires limbs { (j.now.2 ≤ 17) × (t.now.2 ≤ 19) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.exact tr.now t.now.0) }
-    ensures size { (result.0.1 ≤ 1125899906842624) × (result.1.1 ≤ 1125899906842624) × (result.2.1 ≤ 1125899906842624) }
-    ensures limbs { (result.0.2 ≤ 55) × (result.1.2 ≤ 100) × (result.2.2 ≤ 149) }
+pub fn initial(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, s0: &mut F, s1: &mut F, s2: &mut F)
+    requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) }
+    requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) }
+    ensures { specs.state-is a.new.0 w.new.0 q.new.0 (specs.initial tr.now) }
+    ensures size { (a.new.1 ≤ 1074) × (w.new.1 ≤ 2148) × (q.new.1 ≤ 3222) }
+    ensures reach {
+        (a.new.2 ≤ 17) × (a.new.3 ≤ 17) × (w.new.2 ≤ 34) × (w.new.3 ≤ 34) × (q.new.2 ≤ 51) × (q.new.3 ≤ 52)
+    }
 {
-    let six = constant(6, 0);
-    let a = decode(tr.a0);
-    let w = times(j, &decode(tr.v0));
-    let q = times(&six, &times(&times(j, j), &decode(tr.p0)));
-    let left = times(j, t);
-    let start = at_most(&left, &constant(0, 0));
-    let s0 = step(phase(tr, 0), a, w, q, left, false, 8192);
-    let s1 = step(phase(tr, 1), s0.0, s0.1, s0.2, s0.3, s0.4, 131072);
-    let s2 = step(phase(tr, 2), s1.0, s1.1, s1.2, s1.3, s1.4, 2097152);
-    let s3 = step(phase(tr, 3), s2.0, s2.1, s2.2, s2.3, s2.4, 33554432);
-    let s4 = step(phase(tr, 4), s3.0, s3.1, s3.2, s3.3, s3.4, 536870912);
-    let s5 = step(phase(tr, 5), s4.0, s4.1, s4.2, s4.3, s4.4, 8589934592);
-    let s6 = step(phase(tr, 6), s5.0, s5.1, s5.2, s5.3, s5.4, 137438953472);
-    prove! { specs.Narrow 7 s6.0.2 s6.1.2 s6.2.2 s6.3.2 };
-    if s6.4 {
-        return (s6.0, s6.1, s6.2);
-    }
-    if start {
-        return (decode(tr.a0), times(j, &decode(tr.v0)), times(&six, &times(&times(j, j), &decode(tr.p0))));
-    }
-    // After the motion the target is held: a position, or the position that was reached.
-    let target_a = decode(tr.af);
-    let target_w = times(j, &decode(tr.vf));
-    let target_q = if velocity_row(tr.row) { s6.2 } else { times(&six, &times(&times(j, j), &decode(tr.pf))) };
-    advance(&target_a, &target_w, &target_q, 0, &s6.3, 2199023255552)
+    set_decode(a, tr.a0);
+    set_decode(s0, tr.v0);
+    set_times(w, j, s0);
+    set_times(s0, j, j);
+    set_decode(s1, tr.p0);
+    set_times(s2, s0, s1);
+    set_constant(s0, 6, 0);
+    set_times(q, s0, s2);
 }
 
-// The magnitude of q.
+// The walk of the seven phases towards the time t ≥ 0: the state reached, the σ that is left, and
+// whether the walk stopped within a phase. The state goes back and forth between the four numbers of
+// the result and four of its own, so that no number is copied; the six numbers after `t` are scratch
+// space.
 #[total]
-fn magnitude(q: &D) -> D
-    requires { q.now.1 ≤ 2251799813685248 }
-    ensures { result.0 ≡ specs.mag q.now.0 }
-    ensures size { result.1 ≤ q.now.1 }
-    ensures limbs { result.2 ≤ max q.now.2 2 + 1 }
+fn walk(a: &mut F, w: &mut F, q: &mut F, left: &mut F, tr: &Trajectory, j: &F, t: &F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F) -> bool
+    requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
+    requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    ensures { specs.walk-is a.new.0 w.new.0 q.new.0 left.new.0 result (specs.walked tr.now t.now.0) }
+    ensures size {
+        (a.new.1 ≤ 2199023255552) × (w.new.1 ≤ 2199023255552) × (q.new.1 ≤ 2199023255552) × (left.new.1 ≤ 2199023255552)
+    }
+    ensures reach {
+        (a.new.2 ≤ 34) × (a.new.3 ≤ 51) × (w.new.2 ≤ 69) × (w.new.3 ≤ 102) × (q.new.2 ≤ 103) × (q.new.3 ≤ 153)
+        × (left.new.2 ≤ 34) × (left.new.3 ≤ 43)
+    }
 {
-    let zero = constant(0, 0);
-    if at_most(&zero, q) { plus(q, &zero) } else { sub(&zero, q) }
+    let mut ba = blank();
+    let mut bw = blank();
+    let mut bq = blank();
+    let mut bl = blank();
+    let mut len = blank();
+    let mut acc = blank();
+    initial(&mut ba, &mut bw, &mut bq, tr, j, t0, t1, t2);
+    set_times(&mut bl, j, t);
+    let p0 = phase(&mut len, &mut acc, tr, 0, c, t0, t1, t2);
+    let d0 = step(a, w, q, left, &len, p0.0, &acc, p0.1, &ba, &bw, &bq, &bl, false, 8192, 0, k, ll, c, t0, t1, t2);
+    let p1 = phase(&mut len, &mut acc, tr, 1, c, t0, t1, t2);
+    let d1 = step(&mut ba, &mut bw, &mut bq, &mut bl, &len, p1.0, &acc, p1.1, a, w, q, left, d0, 131072, 1, k, ll, c, t0, t1, t2);
+    let p2 = phase(&mut len, &mut acc, tr, 2, c, t0, t1, t2);
+    let d2 = step(a, w, q, left, &len, p2.0, &acc, p2.1, &ba, &bw, &bq, &bl, d1, 2097152, 2, k, ll, c, t0, t1, t2);
+    let p3 = phase(&mut len, &mut acc, tr, 3, c, t0, t1, t2);
+    let d3 = step(&mut ba, &mut bw, &mut bq, &mut bl, &len, p3.0, &acc, p3.1, a, w, q, left, d2, 33554432, 3, k, ll, c, t0, t1, t2);
+    let p4 = phase(&mut len, &mut acc, tr, 4, c, t0, t1, t2);
+    let d4 = step(a, w, q, left, &len, p4.0, &acc, p4.1, &ba, &bw, &bq, &bl, d3, 536870912, 4, k, ll, c, t0, t1, t2);
+    let p5 = phase(&mut len, &mut acc, tr, 5, c, t0, t1, t2);
+    let d5 = step(&mut ba, &mut bw, &mut bq, &mut bl, &len, p5.0, &acc, p5.1, a, w, q, left, d4, 8589934592, 5, k, ll, c, t0, t1, t2);
+    let p6 = phase(&mut len, &mut acc, tr, 6, c, t0, t1, t2);
+    step(a, w, q, left, &len, p6.0, &acc, p6.1, &ba, &bw, &bq, &bl, d5, 137438953472, 6, k, ll, c, t0, t1, t2)
+}
+
+// The exact state at the time t ≥ 0, written into a, w and q: within the motion, at its start, or on
+// the target that is held after it. All the scratch space of the walk is made here, once: seventeen
+// numbers with those of `walk`, on the stack, and none of them is copied.
+#[total]
+pub(crate) fn at(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, t: &F)
+    requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
+    requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    ensures { specs.state-is a.new.0 w.new.0 q.new.0 (specs.exact tr.now t.now.0) }
+    ensures size { (a.new.1 ≤ 1125899906842624) × (w.new.1 ≤ 1125899906842624) × (q.new.1 ≤ 1125899906842624) }
+    ensures reach {
+        (a.new.2 ≤ 34) × (a.new.3 ≤ 52) × (w.new.2 ≤ 69) × (w.new.3 ≤ 104)
+        × (q.new.2 ≤ 103) × (q.new.3 ≤ 156)
+    }
+{
+    let mut left = blank();
+    let mut k = blank();
+    let mut ll = blank();
+    let mut c = blank();
+    let mut t0 = blank();
+    let mut t1 = blank();
+    let mut t2 = blank();
+    if walk(a, w, q, &mut left, tr, j, t, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2) {
+        return;
+    }
+    set_times(&mut t0, j, t);
+    set_constant(&mut t1, 0, 0);
+    if at_most(&t0, &t1) {
+        initial(a, w, q, tr, j, &mut t0, &mut t1, &mut t2);
+        return;
+    }
+    // After the motion the target is held: a position, or the position that was reached.
+    let mut target_a = blank();
+    let mut target_w = blank();
+    let mut target_q = blank();
+    set_decode(&mut target_a, tr.af);
+    set_decode(&mut t0, tr.vf);
+    set_times(&mut target_w, j, &t0);
+    if velocity_row(tr.row) {
+        set_copy(&mut target_q, q);
+    } else {
+        set_times(&mut t0, j, j);
+        set_decode(&mut t1, tr.pf);
+        set_times(&mut t2, &t0, &t1);
+        set_constant(&mut t0, 6, 0);
+        set_times(&mut target_q, &t0, &t2);
+    }
+    advance(a, w, q, &target_a, &target_w, &target_q, 0, &left, 2199023255552, 7, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+}
+
+// The magnitude of q. `zero` is scratch space.
+#[total]
+fn magnitude(out: &mut F, q: &F, zero: &mut F)
+    requires { q.now.1 ≤ 2251799813685248 }
+    requires reach { q.now.2 + max q.now.3 1 < specs.room }
+    ensures { out.new.0 ≡ specs.mag q.now.0 }
+    ensures size { out.new.1 ≤ q.now.1 }
+    ensures reach { (out.new.2 ≤ q.now.2) × (out.new.3 ≤ max q.now.3 1 + 1) }
+{
+    set_constant(zero, 0, 0);
+    if at_most(zero, q) {
+        set_plus(out, q, zero);
+    } else {
+        set_sub(out, zero, q);
+    }
 }
 
 // The next probe of a search over (lo, hi): the guess when it lies inside, else a growing step from the
@@ -413,7 +654,7 @@ pub(crate) fn probe(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
     ensures below { result.0 < hi }
     ensures positive { 0 < result.1 }
     ensures bounded { result.1 ≤ specs.infinity }
-    ensures exact { (result.0 ≡ next_word lo hi guess step) × (result.1 ≡ stride lo hi guess step) }
+    ensures exact { (result.0 ≡ tried_word lo hi guess step) × (result.1 ≡ stride lo hi guess step) }
 {
     let wider = if step < 576460752303423488 { step * 8 } else { step };
     if guess <= lo {
@@ -425,18 +666,33 @@ pub(crate) fn probe(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
     }
 }
 
-// The last word in [lo, hi) whose number times y is at most m, and the number of words tried: the count of the probe rule
-// of rattle/ramps/specs/Search.antt on the way to that word (`count`), and at most 100 (`most`) for every bracket, guess and
-// step. `probes` is the bound that the induction carries. That the number is the work done is read from the body, which
-// adds one per call and has no loop.
+// Whether the number of a word times y is at most m. `d` and `p` are scratch space, which the search
+// passes on, so that a word tried costs no buffer.
 #[total]
-fn search(m: &D, y: &D, guess: u64, step: u64, lo: u64, hi: u64) -> (u64, u64)
+fn fits(m: &F, y: &F, word: u64, d: &mut F, p: &mut F) -> bool
+    requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
+    requires reach { (y.now.2 ≤ 60) × (y.now.3 ≤ 60) }
+    ensures { result ≡ true → specs.Fits word y.now.0 m.now.0 }
+    ensures back { result ≡ false → specs.Misses word y.now.0 m.now.0 }
+{
+    set_decode(d, word);
+    set_times(p, d, y);
+    at_most(p, m)
+}
+
+// The last word in [lo, hi) whose number times y is at most m, and the number of words tried: the count of
+// the probe rule of rattle/ramps/specs/Search.antt on the way to that word (`count`), and at most 100 (`most`)
+// for every bracket, guess and step. `probes` is the bound that the induction carries. That the number is the
+// work done is read from the body, which adds one per call and has no loop. `d` and `p` are scratch space.
+#[total]
+fn search(m: &F, y: &F, guess: u64, step: u64, lo: u64, hi: u64, d: &mut F, p: &mut F) -> (u64, u64)
     requires { (lo < hi) × (hi ≤ specs.infinity) × (0 < step) × (step ≤ specs.infinity) }
     requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
+    requires reach { (y.now.2 ≤ 60) × (y.now.3 ≤ 60) }
     requires low { specs.Fits lo y.now.0 m.now.0 }
     ensures { specs.Under m.now.0 y.now.0 lo hi result.0 }
     ensures count { (fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ probes fuel lo hi guess step result.0 }
-    ensures probes { (n k : ℕ) → Spans lo hi step n k → result.1 ≤ probes_left lo hi guess step n k }
+    ensures probes { (n k : ℕ) → Measured lo hi step n k → result.1 ≤ left lo hi guess step n k }
     ensures most { result.1 ≤ 100 }
 {
     if hi == lo + 1 {
@@ -444,27 +700,65 @@ fn search(m: &D, y: &D, guess: u64, step: u64, lo: u64, hi: u64) -> (u64, u64)
     }
     let next = probe(lo, hi, guess, step);
     let mid = next.0;
-    let rest = if at_most(&times(&decode(mid), y), m) {
-        search(m, y, guess, next.1, mid, hi)
+    let rest = if fits(m, y, mid, d, p) {
+        search(m, y, guess, next.1, mid, hi, d, p)
     } else {
-        search(m, y, guess, next.1, lo, mid)
+        search(m, y, guess, next.1, lo, mid, d, p)
     };
     (rest.0, rest.1 + 1)
 }
 
 // The same word, found from a guess, and the number of words tried.
 #[total]
-pub fn below(m: &D, y: &D, lo: u64, hi: u64) -> (u64, u64)
+fn below(m: &F, y: &F, lo: u64, hi: u64, d: &mut F, p: &mut F) -> (u64, u64)
     requires { (lo < hi) × (hi ≤ 9218868437227405312) }
     requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
+    requires reach { (y.now.2 ≤ 60) × (y.now.3 ≤ 60) }
     requires low { specs.Fits lo y.now.0 m.now.0 }
     ensures { specs.Under m.now.0 y.now.0 lo hi result.0 }
     ensures most { result.1 ≤ 100 }
 {
-    search(m, y, crate::guess::quotient(lead(m), lead(y)), 1, lo, hi)
+    search(m, y, crate::guess::quotient(lead(m), lead(y)), 1, lo, hi, d, p)
 }
 
-// q / y rounded toward zero, as a word, or None where that is beyond the finite numbers. And the number of words tried.
+// q / y rounded toward zero, as a word, or None where that is beyond the finite numbers. And the number of
+// words tried. The four numbers after `y` are scratch space.
+#[total]
+pub fn toward(q: &F, y: &F, m: &mut F, s0: &mut F, s1: &mut F, s2: &mut F) -> (Option<u64>, u64)
+    requires { (q.now.1 ≤ 1125899906842624) × (y.now.1 ≤ 10000) }
+    requires reach { (q.now.2 + max q.now.3 1 < specs.room) × (y.now.2 ≤ 60) × (y.now.3 ≤ 60) }
+    requires positive { specs.Positive y.now.0 }
+    ensures { specs.Rounded y.now.0 q.now.0 result.0 }
+    ensures most { result.1 ≤ 100 }
+{
+    magnitude(m, q, s0);
+    // The largest finite number and 2^970 more: from there on, rounding to nearest overflows.
+    set_decode(s0, 9218868437227405311);
+    set_decode(s1, 8975249000899010560);
+    set_plus(s2, s0, s1);
+    set_times(s0, s2, y);
+    if at_most(s0, m) {
+        return (None, 0);
+    }
+    let found = below(m, y, 0, INFINITY, s0, s1);
+    let r = found.0;
+    set_constant(s0, 0, 0);
+    let word = if !at_most(s0, q) && r != 0 { r + 9223372036854775808 } else { r };
+    (Some(word), found.1)
+}
+
+// The magnitude of a number of the heap.
+#[total]
+fn heap_magnitude(q: &D) -> D
+    requires { q.now.1 ≤ 2251799813685248 }
+    ensures { result.0 ≡ specs.mag q.now.0 }
+    ensures size { result.1 ≤ q.now.1 }
+{
+    let zero = nat::constant(0, 0);
+    if nat::at_most(&zero, q) { nat::plus(q, &zero) } else { nat::sub(&zero, q) }
+}
+
+/// `toward` on numbers of the heap of any length, for `group_motion`, which plans: q / y rounded toward zero, as a word, or None where that is beyond the finite numbers. And the number of words tried.
 #[total]
 pub fn rounded(q: &D, y: &D) -> (Option<u64>, u64)
     requires { (q.now.1 ≤ 1125899906842624) × (y.now.1 ≤ 10000) }
@@ -472,28 +766,16 @@ pub fn rounded(q: &D, y: &D) -> (Option<u64>, u64)
     ensures { specs.Rounded y.now.0 q.now.0 result.0 }
     ensures most { result.1 ≤ 100 }
 {
-    let m = magnitude(q);
-    // The largest finite number and 2^970 more: from there on, rounding to nearest overflows.
-    let edge = plus(&decode(9218868437227405311), &decode(8975249000899010560));
-    if at_most(&times(&edge, y), &m) {
+    let m = heap_magnitude(q);
+    // As in `toward`.
+    let edge = nat::plus(&nat::decode(9218868437227405311), &nat::decode(8975249000899010560));
+    if nat::at_most(&nat::times(&edge, y), &m) {
         return (None, 0);
     }
-    let found = below(&m, y, 0, INFINITY);
+    let found = crate::plan::below(&m, y, 0, INFINITY);
     let r = found.0;
-    let word = if !at_most(&constant(0, 0), q) && r != 0 { r + 9223372036854775808 } else { r };
+    let word = if !nat::at_most(&nat::constant(0, 0), q) && r != 0 { r + 9223372036854775808 } else { r };
     (Some(word), found.1)
-}
-
-// The same for a trajectory, whose numbers have few limbs. The motions of `shared_motion` have more.
-#[total]
-pub(crate) fn toward(q: &D, y: &D) -> (Option<u64>, u64)
-    requires { (q.now.1 ≤ 1125899906842624) × (y.now.1 ≤ 10000) }
-    requires limbs { (q.now.2 ≤ 149) × (y.now.2 ≤ 36) }
-    requires positive { specs.Positive y.now.0 }
-    ensures { specs.Rounded y.now.0 q.now.0 result.0 }
-    ensures most { result.1 ≤ 100 }
-{
-    rounded(q, y)
 }
 
 // Whether every word is a finite number, the row is one of the seven and the flip is 0 or 1. The
@@ -549,8 +831,8 @@ pub fn wellformed(tr: &Trajectory) -> bool
     finite(tr.w4)
 }
 
-// The work of `sample`, and the number of words that its searches try: three searches on enclosures and, where those cannot
-// tell, three on exact numbers.
+// The work of `sample`, and the number of words that its searches try: three searches on enclosures and, where
+// those cannot tell, three on exact numbers.
 #[total]
 fn read(tr: &Trajectory, t: f64) -> (Result<State, Error>, u64)
     ensures { specs.Sampled tr.now t result.0 }
@@ -568,18 +850,35 @@ fn read(tr: &Trajectory, t: f64) -> (Result<State, Error>, u64)
     if let Some(state) = quick.0 {
         return (Ok(state), before);
     }
-    let time = decode(bits);
-    if !at_most(&constant(0, 0), &time) {
+    // The exact numbers, where an enclosure could not tell. Their buffers are made here and in `at`,
+    // once for the call, and lent to every operation.
+    let mut time = blank();
+    let mut s0 = blank();
+    set_decode(&mut time, bits);
+    set_constant(&mut s0, 0, 0);
+    if !at_most(&s0, &time) {
         return (Err(Error::InvalidInput), before);
     }
-    let j = decode(tr.j);
-    if at_most(&j, &constant(0, 0)) {
+    let mut j = blank();
+    set_decode(&mut j, tr.j);
+    if at_most(&j, &s0) {
         return (Err(Error::InvalidInput), before);
     }
-    let end = at(tr, &j, &time);
-    let got_a = toward(&end.0, &constant(1, 0));
-    let got_v = toward(&end.1, &j);
-    let got_p = toward(&end.2, &times(&constant(6, 0), &times(&j, &j)));
+    let mut end_a = blank();
+    let mut end_w = blank();
+    let mut end_q = blank();
+    at(&mut end_a, &mut end_w, &mut end_q, tr, &j, &time);
+    let mut y = blank();
+    let mut m = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    set_constant(&mut y, 1, 0);
+    let got_a = toward(&end_a, &y, &mut m, &mut s0, &mut s1, &mut s2);
+    let got_v = toward(&end_w, &j, &mut m, &mut s0, &mut s1, &mut s2);
+    set_times(&mut s1, &j, &j);
+    set_constant(&mut s2, 6, 0);
+    set_times(&mut y, &s2, &s1);
+    let got_p = toward(&end_q, &y, &mut m, &mut s0, &mut s1, &mut s2);
     let tried = before + got_a.1 + got_v.1 + got_p.1;
     let a = match got_a.0 {
         Some(x) => x,
@@ -607,39 +906,38 @@ pub fn sample(tr: &Trajectory, t: f64) -> Result<State, Error>
     read(tr, t).0
 }
 
-/// The exact sum of the seven phase lengths: the duration times the jerk `j` of the words.
-#[total]
-pub fn length(tr: &Trajectory) -> D
-    ensures { result.0 ≡ specs.length-of tr.now }
-    ensures size { result.1 ≤ 30072 }
-    ensures limbs { result.2 ≤ 43 }
-{
-    let t0 = phase(tr, 0).0;
-    let t1 = plus(&t0, &phase(tr, 1).0);
-    let t2 = plus(&t1, &phase(tr, 2).0);
-    let t3 = plus(&t2, &phase(tr, 3).0);
-    let t4 = plus(&t3, &phase(tr, 4).0);
-    let t5 = plus(&t4, &phase(tr, 5).0);
-    plus(&t5, &phase(tr, 6).0)
-}
-
-// The work of `duration`, and the number of words that its search tries.
+// The work of `duration`, and the number of words that its searches try: one search on enclosures and, where
+// those cannot tell, one on exact numbers.
 #[total]
 fn lasting(tr: &Trajectory) -> (Result<f64, Error>, u64)
     ensures { specs.Lasts tr.now result.0 }
-    ensures most { result.1 ≤ 100 }
+    ensures most { result.1 ≤ 200 }
 {
     if !wellformed(tr) {
         return (Err(Error::InvalidInput), 0);
     }
-    let j = decode(tr.j);
-    if at_most(&j, &constant(0, 0)) {
-        return (Err(Error::InvalidInput), 0);
+    // The enclosures first, as in `sample`; the exact numbers where they cannot tell.
+    let quick = crate::near::lasts(tr);
+    let before = quick.1;
+    if let Some(seconds) = quick.0 {
+        return (Ok(seconds), before);
     }
-    let found = toward(&length(tr), &j);
+    let mut j = blank();
+    let mut s0 = blank();
+    set_decode(&mut j, tr.j);
+    set_constant(&mut s0, 0, 0);
+    if at_most(&j, &s0) {
+        return (Err(Error::InvalidInput), before);
+    }
+    let mut total = blank();
+    summed(&mut total, tr);
+    let mut m = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    let found = toward(&total, &j, &mut m, &mut s0, &mut s1, &mut s2);
     match found.0 {
-        Some(x) => (Ok(f64::from_bits(x)), found.1),
-        None => (Err(Error::InvalidInput), found.1),
+        Some(x) => (Ok(f64::from_bits(x)), before + found.1),
+        None => (Err(Error::InvalidInput), before + found.1),
     }
 }
 

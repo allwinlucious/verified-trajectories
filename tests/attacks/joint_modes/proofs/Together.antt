@@ -1,0 +1,146 @@
+-- The motions that a group in motion shares end as one, at a time that keeps to the setting, for every program that meets the contract of
+-- `plan_joints_at`. A group from rest to rest gets motions of its joints' own from `plan_axes`: `one-end` says nothing of their durations.
+from Prim.Native.Nat use suc, zero as nought
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Some, [], cond, false, inl, inr, length, true, ℕ, ⊤, ◌≡◌, ◌∷◌, ◌⊎◌
+from Rattle.any_joints.specs use JointV, MotionV
+from Rattle.any_joints.types use step-Joint, Jerky, Plain, step-Motion, Mix, Level
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.durations.specs use Up, lasting
+from Rattle.group_motion.specs use Answered, Arranged, Straight, Together, Writes, Written, copied, counted, head-or as head-of, inputs, placed, tail as rest-of, woven
+from Rattle.group_motion.types use AtLeast, Cycles, Fastest as Soonest, group-Pace, group-Plan, line-Member
+from Rattle.joint_modes.specs use Alones, Planned, crowd, dealt, grouped, head-or, owns, shares, tail
+from Rattle.joint_modes.types use joints-Joint, joints-Plan, motion-Motion, Own as Single, Shared
+from Rattle.motion.types use input-Input, sample-Trajectory
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.motion.specs use value
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌
+from native.List use get_elem?
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- Every shared motion of the list has the duration t.
+abbrev pub Lasting-all : ℕ → List motion-Motion → Type 0
+Lasting-all t [] = ⊤
+Lasting-all t (Single tr ∷ ms) = Lasting-all t ms
+Lasting-all t (Shared m ∷ ms) = (m.t ≡ t) × Lasting-all t ms
+
+abbrev Same : ℕ → List sample-Shared → Type 0
+Same t [] = ⊤
+Same t (m ∷ ms) = (m.t ≡ t) × Same t ms
+
+-- What the setting asks of the duration t and of the number of cycles k.
+abbrev pub Obeys : group-Pace → ℕ → ℕ → Type 0
+Obeys Soonest k t = k ≡ 0
+Obeys (AtLeast m) k t = (k ≡ 0) × (value (to_bits m) ≼ value t)
+Obeys (Cycles (c, m)) k t = (value (to_bits m) ≼ lasting k (to_bits c)) × Up (lasting k (to_bits c)) t
+
+either : (b : Bool) (A B : Type 0) → cond b A B → A ⊎ B
+either true A B h = inl h
+either false A B h = inr h
+
+written : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Written i t q p m → m.t ≡ t
+written i t (Jerky q) (Mix p) m h = h.0.2
+written i t (Jerky q) (Level p) m h = absurd h
+written i t (Plain q) (Mix p) m h = absurd h
+written i t (Plain (true, p, q, u, w, l, r)) (Level x) m h = h.0.2
+written i t (Plain (false, p, q, u, w, l, r)) (Level x) m h =
+    elim (either (placed i) _ _ h) [ inl g ↦ g.0.2 | inr g ↦ g.0.2 ]
+
+writes : (t : ℕ) (is : List input-Input) (qs : List JointV) (ps : List MotionV) (ms : List sample-Shared) → Writes t is qs ps ms → Same t ms
+writes t [] [] [] [] h = tt
+writes t (i ∷ is) (q ∷ qs) (p ∷ ps) (m ∷ ms) h = (written i t q p m h.0, writes t is qs ps ms h.1)
+writes t [] [] [] (m ∷ ms) h = absurd h
+writes t [] [] (p ∷ ps) ms h = absurd h
+writes t [] (q ∷ qs) ps ms h = absurd h
+writes t (i ∷ is) [] ps ms h = absurd h
+writes t (i ∷ is) (q ∷ qs) [] ms h = absurd h
+writes t (i ∷ is) (q ∷ qs) (p ∷ ps) [] h = absurd h
+
+obeys : (qs : List JointV) (pace : group-Pace) (k t n c : ℕ) (ps : List MotionV) → Answered qs pace (Ok (k, t, ps, n)) → c ≡ counted pace k
+    → Obeys pace c t
+obeys qs Soonest k t n c ps h is = is
+obeys qs (AtLeast m) k t n c ps h is = (is, h.4)
+obeys qs (Cycles (d, m)) k t n c ps h is = subst (λ z. (value (to_bits m) ≼ lasting z (to_bits d)) × Up (lasting z (to_bits d)) t) (sym is) (h.3, h.5)
+
+as-one : (is : List input-Input) (pace : group-Pace) (g : group-Plan) → Together is pace (Ok g) → Same g.duration g.motions × Obeys pace g.cycles g.duration
+as-one is pace g (qs, ps, k, n, _, answered, counts, all) = (writes _ is qs ps g.motions all, obeys qs pace k _ n _ ps answered counts)
+
+same-head : (t : ℕ) (g : sample-Shared) (xs : List sample-Shared) → g.t ≡ t → Same t xs → ((head-of g xs).t ≡ t) × Same t (rest-of xs)
+same-head t g [] e h = (e, tt)
+same-head t g (x ∷ xs) e h = h
+
+same-woven : (t c : ℕ) (r : input-Input) (g : sample-Shared) (ms : List line-Member) (xs : List sample-Shared) → g.t ≡ t → Same t xs → Same t (woven c r g ms xs)
+same-woven t c r g [] xs e h = tt
+same-woven t c r g (m ∷ ms) xs e h = go m.line (λ ys. same-woven t c r g ms ys e)
+  where
+    go : (b : Bool) → ((ys : List sample-Shared) → Same t ys → Same t (woven c r g ms ys)) → Same t (cond b (copied c r m.input g ∷ woven c r g ms xs) (head-of g xs ∷ woven c r g ms (rest-of xs)))
+    go true more = (e, more xs h)
+    go false more = let s = same-head t g xs e h in (s.0, more (rest-of xs) s.1)
+
+arranged : (ms : List line-Member) (pace : group-Pace) (g : group-Plan) → Arranged ms pace (Ok g) → Same g.duration g.motions × Obeys pace g.cycles g.duration
+arranged ms pace g (inl few) = as-one (inputs ms) pace g few.1
+arranged ms pace g (inr (c, n, r, is, _, (x, xs, h, same))) =
+    let s = as-one is pace _ h in
+    (subst (λ z. Same g.duration z) (sym same) (same-woven g.duration c r.input x ms xs s.0.0 s.0.1), s.1)
+
+same-shares : (t : ℕ) (gs : List sample-Shared) → Same t gs → Lasting-all t (shares gs)
+same-shares t [] h = tt
+same-shares t (g ∷ gs) h = (h.0, same-shares t gs h.1)
+
+none-shared : (t : ℕ) (trs : List sample-Trajectory) → Lasting-all t (owns trs)
+none-shared t [] = tt
+none-shared t (tr ∷ trs) = none-shared t trs
+
+own-shares-none : (t : ℕ) (js : List joints-Joint) (ms : List motion-Motion) → Alones js ms → Lasting-all t ms
+own-shares-none t [] [] h = tt
+own-shares-none t [] (m ∷ ms) h = absurd h.lower
+own-shares-none t (j ∷ js) [] h = absurd h.lower
+own-shares-none t (j ∷ js) (Single tr ∷ ms) h = own-shares-none t js ms h.1
+own-shares-none t (j ∷ js) (Shared m ∷ ms) h = absurd h.lower
+
+lasting-dealt : (t : ℕ) (js : List joints-Joint) (own moved : List motion-Motion) → Lasting-all t own → Lasting-all t moved → Lasting-all t (dealt js own moved)
+lasting-dealt t [] own moved h h' = tt
+lasting-dealt t (j ∷ js) [] moved h h' = tt
+lasting-dealt t (j ∷ js) (x ∷ own) moved h h' = go (grouped j) x moved (λ zs. lasting-dealt t js own zs) h h'
+  where
+    after : (x : motion-Motion) → Lasting-all t (x ∷ own) → Lasting-all t own
+    after (Single tr) h = h
+    after (Shared m) h = h.1
+    join : (x : motion-Motion) (ys zs : List motion-Motion) → Lasting-all t (x ∷ zs) → Lasting-all t ys → Lasting-all t (x ∷ ys)
+    join (Single tr) ys zs h g = g
+    join (Shared m) ys zs h g = (h.0, g)
+    go : (b : Bool) (x : motion-Motion) (moved : List motion-Motion)
+        → ((zs : List motion-Motion) → Lasting-all t own → Lasting-all t zs → Lasting-all t (dealt js own zs)) → Lasting-all t (x ∷ own) → Lasting-all t moved
+        → Lasting-all t (cond b (head-or x moved) x ∷ dealt js own (cond b (tail moved) moved))
+    go false x moved more h h' = join x _ own h (more moved (after x h) h')
+    go true x [] more h h' = join x _ own h (more [] (after x h) tt)
+    go true x (Single tr ∷ ys) more h h' = more ys (after x h) h'
+    go true x (Shared m ∷ ys) more h h' = (h'.0, more ys (after x h) h'.1)
+
+-- All motions that are shared have one duration, and it keeps to the setting. So no joint of a group in motion ends before the others, and no program
+-- answers with a time below the minimum, or with a number of cycles that does not belong to the duration.
+pub one-end : (js : List joints-Joint) (pace : group-Pace) (p : joints-Plan) → Planned js pace (Ok p)
+    → ((t : ℕ) → Lasting-all t p.motions) ⊎ ((t : ℕ) × Lasting-all t p.motions × Obeys pace p.cycles t)
+one-end js pace p (inl few, _) = inl (λ t. own-shares-none t js p.motions few.2)
+one-end js pace p (inr (own, alone, _, inl (_, (line, _, (moved, _, _, is)))), _) =
+    inl (λ t. subst (λ z. Lasting-all t z) (sym is) (lasting-dealt t js own (owns moved) (own-shares-none t js own alone) (none-shared t moved)))
+one-end js pace p (inr (own, alone, _, inr (_, (g, h, counts, is))), _) =
+    let s = arranged (crowd js) pace g h in
+    let t = g.duration in
+    inr (t, subst (λ z. Lasting-all t z) (sym is) (lasting-dealt t js own (shares g.motions) (own-shares-none t js own alone) (same-shares t g.motions s.0)),
+         subst (λ k. Obeys pace k t) (sym counts) s.1)
+
+at-place : (t : ℕ) (ms : List motion-Motion) (n : ℕ) (x : sample-Shared) → Lasting-all t ms → get_elem? ms n ≡ Some (Shared x) → x.t ≡ t
+at-place t [] n x h at = absurd (grind (at))
+at-place t (Single tr ∷ ms) nought x h at = absurd (grind (some-injective _ _ at))
+at-place t (Shared m ∷ ms) nought x h at = grind (some-injective _ _ at, h.0)
+at-place t (Single tr ∷ ms) (suc n) x h at = at-place t ms n x h at
+at-place t (Shared m ∷ ms) (suc n) x h at = at-place t ms n x h.1 at
+
+pub arrive-together : (js : List joints-Joint) (pace : group-Pace) (p : joints-Plan) (i k : ℕ) (x y : sample-Shared) → Planned js pace (Ok p)
+    → get_elem? p.motions i ≡ Some (Shared x) → get_elem? p.motions k ≡ Some (Shared y) → x.t ≡ y.t
+arrive-together js pace p i k x y h at at' = go (one-end js pace p h)
+  where
+    go : ((t : ℕ) → Lasting-all t p.motions) ⊎ ((t : ℕ) × Lasting-all t p.motions × Obeys pace p.cycles t) → x.t ≡ y.t
+    go (inl all) = at-place y.t p.motions i x (all y.t) at
+    go (inr (t, all, _)) = at-place t p.motions i x all at ∙ sym (at-place t p.motions k y all at')

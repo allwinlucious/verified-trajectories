@@ -11,7 +11,7 @@ use ramps::near::{N, at_most, constant, copy, decode, lead, minus, plus, sub, ti
 use crate::input::State;
 use crate::sample::{Trajectory, probe, velocity_row};
 
-ghost { from Rattle.ramps.specs.Search use Fits as Spans, left as probes_left, probes };
+ghost { from Rattle.ramps.specs.Search use Fits as Spans, left as probes_left, probes, stops };
 ghost { from Rattle.ramps.specs use Each, Known };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
@@ -342,7 +342,10 @@ fn at(tr: &Trajectory, j: &N, t: &N) -> Option<(N, N, N, u64)>
 }
 
 // The last word in [lo, hi) whose number x has y (x − b) ≤ m, and the number of words tried, as in `search` of sample.rt.
-// Where a comparison is not known the search ends without a word, after at most 100 tries too (`most`).
+// Where a comparison is not known the search ends without a word, after at most 100 tries too (`most`). Its count is
+// then that of the probe rule on the way to some word of the bracket (`stopped`), which excludes 0 and every number that
+// no word gives. No clause says that this word is the one that could not be placed: `at_most` claims nothing where it does
+// not tell. That the count is the work done is read from the body, here as elsewhere.
 #[total]
 fn below(m: &N, y: &N, b: &N, guess: u64, step: u64, lo: u64, hi: u64) -> (Option<u64>, u64)
     requires { (lo < hi) × (hi ≤ specs.infinity) × (0 < step) × (step ≤ specs.infinity) }
@@ -350,6 +353,10 @@ fn below(m: &N, y: &N, b: &N, guess: u64, step: u64, lo: u64, hi: u64) -> (Optio
     ensures { Each result.0 (specs.Under (y.now ⊠ b.now ⊞ m.now) y.now lo hi) }
     ensures count {
         (r : ℕ) → result.0 ≡ Some r → (fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ probes fuel lo hi guess step r
+    }
+    ensures stopped {
+        result.0 ≡ None → (u : ℕ) × (lo < u) × (u < hi)
+            × ((fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ stops fuel lo hi guess step u)
     }
     ensures probes { (n k : ℕ) → Spans lo hi step n k → result.1 ≤ probes_left lo hi guess step n k }
     ensures most { result.1 ≤ 100 }
@@ -489,4 +496,42 @@ pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> Option<bool>
     let t6 = plus(&t5, &phase(tr, &j, 6)?.0);
     let left = times(&j, &moment(count, cycle.to_bits()));
     at_most(&t6, &left)
+}
+
+// The jerk of the words and the exact sum of the seven phase lengths, where the enclosures tell and the jerk is
+// positive.
+#[total]
+fn spanned(tr: &Trajectory) -> Option<(N, N)>
+    ensures { Each result λ s. (s.0 ≡ specs.value tr.now.j) × specs.Positive s.0 × (s.1 ≡ specs.length-of tr.now) }
+{
+    let j = decode(tr.j);
+    if at_most(&j, &zero())? {
+        return None;
+    }
+    let t0 = phase(tr, &j, 0)?.0;
+    let t1 = plus(&t0, &phase(tr, &j, 1)?.0);
+    let t2 = plus(&t1, &phase(tr, &j, 2)?.0);
+    let t3 = plus(&t2, &phase(tr, &j, 3)?.0);
+    let t4 = plus(&t3, &phase(tr, &j, 4)?.0);
+    let t5 = plus(&t4, &phase(tr, &j, 5)?.0);
+    let t6 = plus(&t5, &phase(tr, &j, 6)?.0);
+    Some((j, t6))
+}
+
+/// What `duration` returns, where the enclosures tell, and the number of words tried.
+#[total]
+pub fn lasts(tr: &Trajectory) -> (Option<f64>, u64)
+    requires { specs.Wellformed tr.now }
+    ensures { Each result.0 λ out. specs.Lasts tr.now (Ok out) }
+    ensures most { result.1 ≤ 100 }
+{
+    let (j, sum) = match spanned(tr) {
+        Some(found) => found,
+        None => return (None, 0),
+    };
+    let found = toward(sum, &j, 0);
+    match found.0 {
+        Some(w) => (Some(f64::from_bits(w)), found.1),
+        None => (None, found.1),
+    }
 }

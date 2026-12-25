@@ -1,0 +1,150 @@
+-- `sample`, `sample_cycle` and `duration` have one answer each, for a motion of either kind, any words and any time. So no wrong
+-- state, no other rounding, no other bits and no refusal of a state that there is meet their contracts.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.joint_modes.specs use Lasts, Sampled, SampledCycle
+from Rattle.joint_modes.types use motion-Motion, Own, Shared
+from Rattle.motion.specs.Lemmas.Words use either, mono
+from Rattle.motion.specs use Beyond, Given, Scale, State3, Time, Toward, Wellformed, exact, infinity, length-of, mag, moment, overflow, six-jj, value
+from Rattle.motion.types use input-Error, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration
+use Rattle.shared_motion.specs as S
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Err, Ok, Result, ◌≢◌
+from native.Rat use mul-pos
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Of two words that fit, the smaller would have a next word that fits too.
+less : (m n : ℕ) (y q : ℚ) → Q0 ≺ y → n < infinity → value n ⊠ y ≼ mag q → (m + 1 ≡ infinity) ⊎ (mag q ≺ value (m + 1) ⊠ y) → m < n → ⊥
+less m n y q pos small fits (inl last) lt = absurd omega
+less m n y q pos small fits (inr past) lt =
+    let up : value (m + 1) ≼ value n = mono (m + 1) n omega omega in
+    past (lin (fits & (up ✕ pos)) (reify atom) unfold follows in tt)
+
+same-size : (m n : ℕ) → ¬ (m < n) → ¬ (n < m) → m ≡ n
+same-size m n a b = elim (either m n) [
+    | inl le ↦ elim (either n m) [ | inl ge ↦ omega | inr lt ↦ absurd (a lt) ]
+    | inr lt ↦ absurd (b lt)
+  ]
+
+toward-one : (w x : ℕ) (y q : ℚ) → Q0 ≺ y → Toward w y q → Toward x y q → w ≡ x
+toward-one w x y q pos (m, ms, mf, mn, _, mw) (n, ns, nf, nn, _, nx) =
+    signs mw nx (same-size m n (less m n y q pos ns nf mn) (less n m y q pos ms mf nn))
+  where
+    signs : ((Q0 ≼ q) × (w ≡ m)) ⊎ ((q ≺ Q0) × (((w ≡ m + 9223372036854775808) × (m ≢ 0)) ⊎ ((w ≡ 0) × (m ≡ 0))))
+        → ((Q0 ≼ q) × (x ≡ n)) ⊎ ((q ≺ Q0) × (((x ≡ n + 9223372036854775808) × (n ≢ 0)) ⊎ ((x ≡ 0) × (n ≡ 0))))
+        → m ≡ n → w ≡ x
+    signs (inl (_, a)) (inl (_, b)) is = a ∙ is ∙ sym b
+    signs (inl (up, _)) (inr (down, _)) is = absurd (down up)
+    signs (inr (down, _)) (inl (up, _)) is = absurd (down up)
+    signs (inr (_, inl (a, _))) (inr (_, inl (b, _))) is = a ∙ ap (λ z. z + 9223372036854775808) is ∙ sym b
+    signs (inr (_, inl (_, some))) (inr (_, inr (_, none))) is = absurd (some (is ∙ none))
+    signs (inr (_, inr (_, none))) (inr (_, inl (_, some))) is = absurd (some (sym is ∙ none))
+    signs (inr (_, inr (a, _))) (inr (_, inr (b, _))) is = a ∙ sym b
+
+-- A state in units of its own, x for the position, y for the speed and z for the acceleration, rounded.
+abbrev Rounds : (x y z : ℚ) → State3 → input-State → Type 0
+Rounds x y z s out =
+    (wp : ℕ) × (wv : ℕ) × (wa : ℕ) × Toward wp x s.2 × Toward wv y s.1 × Toward wa z s.0
+    × (out.p ≡ from_bits wp) × (out.v ≡ from_bits wv) × (out.a ≡ from_bits wa)
+
+abbrev Far : (x y z : ℚ) → State3 → Type 0
+Far x y z s = (overflow ⊠ z ≼ mag s.0) ⊎ ((overflow ⊠ y ≼ mag s.1) ⊎ (overflow ⊠ x ≼ mag s.2))
+
+rounds-one : (x y z : ℚ) (s : State3) (a b : input-State) → Q0 ≺ x → Q0 ≺ y → Q0 ≺ z → Rounds x y z s a → Rounds x y z s b → a ≡ b
+rounds-one x y z s a b x0 y0 z0 (p, v, c, tp, tv, tc, ep, ev, ec) (p', v', c', tp', tv', tc', ep', ev', ec') =
+    let at-p = ep ∙ ap from_bits (toward-one p p' x s.2 x0 tp tp') ∙ sym ep' in
+    let at-v = ev ∙ ap from_bits (toward-one v v' y s.1 y0 tv tv') ∙ sym ev' in
+    let at-a = ec ∙ ap from_bits (toward-one c c' z s.0 z0 tc tc') ∙ sym ec' in
+    λ i. record { p = at-p i; v = at-v i; a = at-a i; }
+
+not-far : (x y z : ℚ) (s : State3) (a : input-State) → Rounds x y z s a → Far x y z s → ⊥
+not-far x y z s a (_, _, _, tp, tv, tc, _, _, _) (inl far) = tc.4 far
+not-far x y z s a (_, _, _, tp, tv, tc, _, _, _) (inr (inl far)) = tv.4 far
+not-far x y z s a (_, _, _, tp, tv, tc, _, _, _) (inr (inr far)) = tp.4 far
+
+one0 : Q0 ≺ 1 // (2 ^ 0)
+one0 back = lin back (reify atom) unfold follows in tt
+
+six0 : Q0 ≺ 6 // (2 ^ 0)
+six0 back = lin back (reify atom) unfold follows in tt
+
+square0 : (j : ℚ) → Q0 ≺ j → Q0 ≺ (6 // (2 ^ 0)) ⊠ (j ⊠ j)
+square0 j j0 = mul-pos _ _ six0 (mul-pos _ _ j0 j0)
+
+-- ---- The motion of a joint of its own.
+
+own-one : (T : Type 0) (tr : sample-Trajectory) (s : State3) (a b : input-State)
+    → T × Scale tr × Given a tr s × Wellformed tr → T × Scale tr × Given b tr s × Wellformed tr → a ≡ b
+own-one T tr s a b x y = rounds-one (six-jj tr) (value tr.j) (1 // (2 ^ 0)) s a b (square0 _ x.1) x.1 one0 x.2 y.2
+
+own-clash : (T : Type 0) (tr : sample-Trajectory) (s : State3) (a : input-State) → T × Scale tr × Given a tr s × Wellformed tr
+    → (¬ (Wellformed tr)) ⊎ ((¬ T) ⊎ ((¬ (Scale tr)) ⊎ (T × Beyond tr s))) → ⊥
+own-clash T tr s a x (inl bad) = bad x.3
+own-clash T tr s a x (inr (inl bad)) = bad x.0
+own-clash T tr s a x (inr (inr (inl bad))) = bad x.1
+own-clash T tr s a x (inr (inr (inr (_, far)))) = not-far (six-jj tr) (value tr.j) (1 // (2 ^ 0)) s a x.2 far
+
+-- ---- The motion that a joint takes in a group.
+
+shared-one : (m : sample-Shared) (t : ℚ) (a b : input-State) → S.Read m t (Ok a) → S.Read m t (Ok b) → a ≡ b
+shared-one m t a b (f, x) (_, y) =
+    rounds-one (value m.den ⊠ S.square m) (value m.den ⊠ value m.j) (value m.den) (S.exact m t) a b
+      (mul-pos _ _ f.9 (square0 _ f.8)) (mul-pos _ _ f.9 f.8) f.9 x y
+
+shared-clash : (T : Type 0) (m : sample-Shared) (t : ℚ) (a : input-State) → T × S.Read m t (Ok a) → (¬ T) ⊎ S.Read m t (Err InvalidInput) → ⊥
+shared-clash T m t a x (inl bad) = bad x.0
+shared-clash T m t a x (inr (inl bad)) = bad x.1.0
+shared-clash T m t a x (inr (inr far)) = not-far (value m.den ⊠ S.square m) (value m.den ⊠ value m.j) (value m.den) (S.exact m t) a x.1.1 far
+
+-- ---- One answer.
+
+pub sample-one : (m : motion-Motion) (t : Float) (r s : Result input-State input-Error) → Sampled m t r → Sampled m t s → r ≡ s
+sample-one (Own tr) t (Ok a) (Ok b) x y = ap Ok (own-one _ tr _ a b x y)
+sample-one (Own tr) t (Ok a) (Err InvalidInput) x y = absurd (own-clash _ tr _ a x y)
+sample-one (Own tr) t (Err InvalidInput) (Ok b) x y = absurd (own-clash _ tr _ b y x)
+sample-one (Own tr) t (Err InvalidInput) (Err InvalidInput) x y = refl
+sample-one (Own tr) t (Err TrajectoryDuration) s x y = absurd x
+sample-one (Own tr) t r (Err TrajectoryDuration) x y = absurd y
+sample-one (Shared m) t (Ok a) (Ok b) x y = ap Ok (shared-one m _ a b x.1 y.1)
+sample-one (Shared m) t (Ok a) (Err InvalidInput) x y = absurd (shared-clash _ m _ a x y)
+sample-one (Shared m) t (Err InvalidInput) (Ok b) x y = absurd (shared-clash _ m _ b y x)
+sample-one (Shared m) t (Err InvalidInput) (Err InvalidInput) x y = refl
+sample-one (Shared m) t (Err TrajectoryDuration) s x y = absurd x
+sample-one (Shared m) t r (Err TrajectoryDuration) x y = absurd y
+
+pub cycle-one : (m : motion-Motion) (k : ℕ) (δ : Float) (r s : Result input-State input-Error) → SampledCycle m k δ r → SampledCycle m k δ s → r ≡ s
+cycle-one (Own tr) k δ (Ok a) (Ok b) x y = ap Ok (own-one _ tr _ a b x y)
+cycle-one (Own tr) k δ (Ok a) (Err InvalidInput) x y = absurd (own-clash _ tr _ a x y)
+cycle-one (Own tr) k δ (Err InvalidInput) (Ok b) x y = absurd (own-clash _ tr _ b y x)
+cycle-one (Own tr) k δ (Err InvalidInput) (Err InvalidInput) x y = refl
+cycle-one (Own tr) k δ (Err TrajectoryDuration) s x y = absurd x
+cycle-one (Own tr) k δ r (Err TrajectoryDuration) x y = absurd y
+cycle-one (Shared m) k δ (Ok a) (Ok b) x y = ap Ok (shared-one m _ a b x.1 y.1)
+cycle-one (Shared m) k δ (Ok a) (Err InvalidInput) x y = absurd (shared-clash _ m _ a x y)
+cycle-one (Shared m) k δ (Err InvalidInput) (Ok b) x y = absurd (shared-clash _ m _ b y x)
+cycle-one (Shared m) k δ (Err InvalidInput) (Err InvalidInput) x y = refl
+cycle-one (Shared m) k δ (Err TrajectoryDuration) s x y = absurd x
+cycle-one (Shared m) k δ r (Err TrajectoryDuration) x y = absurd y
+
+own-lasts : (tr : sample-Trajectory) (a : Float) → Lasts (Own tr) (Ok a) → Lasts (Own tr) (Err InvalidInput) → ⊥
+own-lasts tr a x (inl bad) = bad x.2
+own-lasts tr a x (inr (inl bad)) = bad x.0
+own-lasts tr a x (inr (inr far)) = x.1.1.4 far
+
+pub duration-one : (m : motion-Motion) (r s : Result Float input-Error) → Lasts m r → Lasts m s → r ≡ s
+duration-one (Own tr) (Ok a) (Ok b) (j, (w, tw, ew), _) (_, (x, tx, ex), _) = ap Ok (ew ∙ ap from_bits (toward-one w x _ _ j tw tx) ∙ sym ex)
+duration-one (Own tr) (Ok a) (Err InvalidInput) x y = absurd (own-lasts tr a x y)
+duration-one (Own tr) (Err InvalidInput) (Ok b) x y = absurd (own-lasts tr b y x)
+duration-one (Own tr) (Err InvalidInput) (Err InvalidInput) x y = refl
+duration-one (Own tr) (Err TrajectoryDuration) s x y = absurd x
+duration-one (Own tr) r (Err TrajectoryDuration) x y = absurd y
+duration-one (Shared m) (Ok a) (Ok b) x y = ap Ok (x.1 ∙ sym y.1)
+duration-one (Shared m) (Ok a) (Err InvalidInput) x y = absurd (y x.0)
+duration-one (Shared m) (Err InvalidInput) (Ok b) x y = absurd (x y.0)
+duration-one (Shared m) (Err InvalidInput) (Err InvalidInput) x y = refl
+duration-one (Shared m) (Err TrajectoryDuration) s x y = absurd x
+duration-one (Shared m) r (Err TrajectoryDuration) x y = absurd y

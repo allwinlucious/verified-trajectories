@@ -2,14 +2,18 @@
 
 // The state of a joint of a group at a time: spec/group-motion.md. The walk is in the units of motion::sample, the
 // acceleration a, the speed j·v and the position 6·j²·p, and exact.
+//
+// Its numbers are in buffers of fixed size (ramps::fixed), so nothing here asks for memory. A state is written into
+// three numbers that the caller lends, before the arguments; the numbers after them are scratch space, lent too. The clauses `reach` bound how many limbs each number has
+// below and above the point: at most 137 and 199 for the state that is rounded, on arbitrary finite words.
 
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌ };
 
-use crate::phases::{Phase, level, row, signed};
+use crate::phases::{Phase, Room, level, row, signed};
 use motion::input::{Error, State};
-use motion::sample::rounded;
+use motion::sample::{advance, toward};
+use ramps::fixed::{F, at_most, blank, limbs, negate, set_constant, set_copy, set_decode, set_plus, set_sub, set_times};
 use ramps::input::finite;
-use ramps::nat::{D, at_most, constant, copy, decode, minus, plus, sub, times};
 
 /// The motion of one joint of a group: plain words, whose meaning is in spec/group-motion.md.
 #[derive(Copy, Clone, Drop)]
@@ -52,228 +56,415 @@ pub struct Shared {
     pub den: u64,
 }
 
-// The exact state after a length l with the sign `code` of the rate.
+// The state after the length s of the phases from i on, and the sign of the rate there. The state x, w, q before them
+// and the length s are used up: the walk hands them on as its scratch space, with the ten numbers after `m`.
 #[total]
-fn advance(x: &D, w: &D, q: &D, code: u32, l: &D, m: u64) -> (D, D, D)
-    requires { (x.now.1 ≤ m) × (w.now.1 ≤ m) × (q.now.1 ≤ m) × (l.now.1 ≤ m) × (8 ≤ m) × (m ≤ 1000000000000000) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.advance (specs.sign code) l.now.0 (x.now.0, w.now.0, q.now.0)) }
-    ensures size { (result.0.1 ≤ 10 * m) × (result.1.1 ≤ 10 * m) × (result.2.1 ≤ 10 * m) }
-{
-    let k = if code == 1 {
-        constant(1, 0)
-    } else if code == 2 {
-        minus(constant(1, 0))
-    } else {
-        constant(0, 0)
-    };
-    let ll = times(l, l);
-    let next_x = plus(x, &times(&k, l));
-    let next_w = plus(&plus(w, &times(x, l)), &times(&constant(1, 1), &times(&k, &ll)));
-    let step_w = times(&constant(6, 0), &times(w, l));
-    let step_x = times(&constant(3, 0), &times(x, &ll));
-    let next_q = plus(&plus(&plus(q, &step_w), &step_x), &times(&k, &times(&ll, l)));
-    (next_x, next_w, next_q)
-}
-
-// The state after the length s of the phases from i on, and the sign of the rate there.
-#[total]
-fn walk(ps: &[Phase], i: usize, s: &D, x: D, w: D, q: D, m: u64) -> (D, D, D, u32)
-    requires { (x.1 ≤ m) × (w.1 ≤ m) × (q.1 ≤ m) × (s.now.1 ≤ m) × (16384 ≤ m) × specs.Sized ps.now }
+fn walk(ox: &mut F, ow: &mut F, oq: &mut F, ps: &[Phase], i: usize, s: &mut F, x: &mut F, w: &mut F, q: &mut F, m: u64,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F) -> u32
+    requires { (x.old.1 ≤ m) × (w.old.1 ≤ m) × (q.old.1 ≤ m) × (s.old.1 ≤ m) × (16384 ≤ m) × specs.Sized ps.now }
     requires room { (i ≤ length ps.now) × (m * 10 ^ (length ps.now - i) ≤ 20000000000000) }
-    ensures { specs.walk-is result.0.0 result.1.0 result.2.0 result.3 (specs.at (specs.strip (drop i ps.now)) s.now.0 (x.0, w.0, q.0)) }
-    ensures size { (result.0.1 ≤ 20000000000000) × (result.1.1 ≤ 20000000000000) × (result.2.1 ≤ 20000000000000) }
+    requires reach {
+        (x.old.2 ≤ 34) × (w.old.2 ≤ 69) × (q.old.2 ≤ 103) × (s.old.2 ≤ 34)
+        × (x.old.3 ≤ 44 + i) × (w.old.3 ≤ 88 + 2 * i) × (q.old.3 ≤ 132 + 3 * i) × (s.old.3 ≤ 36 + i)
+        × (length ps.now ≤ 9)
+    }
+    ensures { specs.walk-is ox.new.0 ow.new.0 oq.new.0 result (specs.at (specs.strip (drop i ps.now)) s.old.0 (x.old.0, w.old.0, q.old.0)) }
+    ensures size { (ox.new.1 ≤ 20000000000000) × (ow.new.1 ≤ 20000000000000) × (oq.new.1 ≤ 20000000000000) }
+    ensures reach {
+        (ox.new.2 ≤ 34) × (ow.new.2 ≤ 69) × (oq.new.2 ≤ 103) × (ox.new.3 ≤ 53) × (ow.new.3 ≤ 106) × (oq.new.3 ≤ 159)
+    }
 {
     if i >= ps.len() {
-        return (x, w, q, 0);
+        set_copy(ox, x);
+        set_copy(ow, w);
+        set_copy(oq, q);
+        return 0;
     }
     let p = &ps[i];
     if at_most(s, &p.0) {
-        let r = advance(&x, &w, &q, p.1, s, m);
-        return (r.0, r.1, r.2, p.1);
+        advance(ox, ow, oq, x, w, q, p.1, s, m, i as u64, k, ll, c, t0, t1, t2);
+        return p.1;
     }
-    let r = advance(&x, &w, &q, p.1, &p.0, m);
-    let left = sub(s, &p.0);
-    walk(ps, i + 1, &left, r.0, r.1, r.2, 10 * m)
+    advance(nx, nw, nq, x, w, q, p.1, &p.0, m, i as u64, k, ll, c, t0, t1, t2);
+    set_sub(ns, s, &p.0);
+    walk(ox, ow, oq, ps, i + 1, ns, nx, nw, nq, 10 * m, s, x, w, q, k, ll, c, t0, t1, t2)
 }
 
-// All phases, from the state x, w, q.
+// All phases, from the state x, w, q, which is used up.
 #[total]
-fn after(ps: &[Phase], s: &D, x: D, w: D, q: D) -> (D, D, D, u32)
-    requires { (x.1 ≤ 16384) × (w.1 ≤ 16384) × (q.1 ≤ 16384) × (s.now.1 ≤ 16384) × specs.Sized ps.now × (length ps.now ≤ 9) }
-    ensures { specs.walk-is result.0.0 result.1.0 result.2.0 result.3 (specs.at (specs.strip ps.now) s.now.0 (x.0, w.0, q.0)) }
-    ensures size { (result.0.1 ≤ 20000000000000) × (result.1.1 ≤ 20000000000000) × (result.2.1 ≤ 20000000000000) }
+fn after(ox: &mut F, ow: &mut F, oq: &mut F, ps: &Room, n: usize, s: &F, x: &mut F, w: &mut F, q: &mut F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F) -> u32
+    requires { (x.old.1 ≤ 16384) × (w.old.1 ≤ 16384) × (q.old.1 ≤ 16384) × (s.now.1 ≤ 16384) }
+    requires phases { (n ≤ 9) × specs.Sized (take n ps.now) }
+    requires reach {
+        (x.old.2 ≤ 34) × (w.old.2 ≤ 69) × (q.old.2 ≤ 103) × (s.now.2 ≤ 34)
+        × (x.old.3 ≤ 44) × (w.old.3 ≤ 88) × (q.old.3 ≤ 132) × (s.now.3 ≤ 36)
+    }
+    ensures { specs.walk-is ox.new.0 ow.new.0 oq.new.0 result (specs.at (specs.strip (take n ps.now)) s.now.0 (x.old.0, w.old.0, q.old.0)) }
+    ensures size { (ox.new.1 ≤ 20000000000000) × (ow.new.1 ≤ 20000000000000) × (oq.new.1 ≤ 20000000000000) }
+    ensures reach {
+        (ox.new.2 ≤ 34) × (ow.new.2 ≤ 69) × (oq.new.2 ≤ 103) × (ox.new.3 ≤ 53) × (ow.new.3 ≤ 106) × (oq.new.3 ≤ 159)
+    }
 {
-    walk(ps, 0, s, x, w, q, 16384)
+    let mut left = blank();
+    set_copy(&mut left, s);
+    walk(ox, ow, oq, &ps[..n], 0, &mut left, x, w, q, 16384, ns, nx, nw, nq, k, ll, c, t0, t1, t2)
 }
 
 #[total]
-fn scaled(j: &D, p: u64, v: u64, a: u64) -> (D, D, D)
-    requires { j.now.1 ≤ 1074 }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.scaled j.now.0 (specs.value p) (specs.value v) (specs.value a)) }
-    ensures size { (result.0.1 ≤ 5000) × (result.1.1 ≤ 5000) × (result.2.1 ≤ 5000) }
+fn scaled(x: &mut F, w: &mut F, q: &mut F, j: &F, p: u64, v: u64, a: u64, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { specs.Word j.now }
+    ensures { specs.state-is x.new.0 w.new.0 q.new.0 (specs.scaled j.now.0 (specs.value p) (specs.value v) (specs.value a)) }
+    ensures size { (x.new.1 ≤ 5000) × (w.new.1 ≤ 5000) × (q.new.1 ≤ 5000) }
+    ensures reach {
+        (x.new.2 ≤ 17) × (w.new.2 ≤ 34) × (q.new.2 ≤ 51) × (x.new.3 ≤ 17) × (w.new.3 ≤ 34) × (q.new.3 ≤ 52)
+    }
 {
-    (decode(a), times(j, &decode(v)), times(&constant(6, 0), &times(&times(j, j), &decode(p))))
+    set_decode(x, a);
+    set_decode(t0, v);
+    set_times(w, j, t0);
+    set_times(t0, j, j);
+    set_decode(t1, p);
+    set_times(t2, t0, t1);
+    set_constant(t0, 6, 0);
+    set_times(q, t0, t2);
 }
 
 #[total]
-fn mixed(m: &D, x: &D, y: &D) -> D
-    requires { (m.now.1 ≤ 1074) × (x.now.1 ≤ 20000000000000) × (y.now.1 ≤ 20000000000000) }
-    ensures { result.0 ≡ specs.mixed m.now.0 x.now.0 y.now.0 }
-    ensures size { result.1 ≤ 50000000000000 }
+fn mixed(out: &mut F, m: &F, x: &F, y: &F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { specs.Word m.now × (x.now.1 ≤ 20000000000000) × (y.now.1 ≤ 20000000000000) }
+    requires reach { (x.now.2 ≤ 103) × (x.now.3 ≤ 159) × (y.now.2 ≤ 103) × (y.now.3 ≤ 159) }
+    ensures { out.new.0 ≡ specs.mixed m.now.0 x.now.0 y.now.0 }
+    ensures size { out.new.1 ≤ 50000000000000 }
+    ensures reach { (out.new.2 ≤ 120) × (out.new.3 ≤ 178) }
 {
-    plus(&times(&sub(&constant(1, 0), m), x), &times(m, y))
+    set_constant(t0, 1, 0);
+    set_sub(t1, t0, m);
+    set_times(t2, t1, x);
+    set_times(t0, m, y);
+    set_plus(out, t2, t0);
 }
 
 #[total]
-fn blended(m: &Shared, j: &D, s: &D) -> (D, D, D)
-    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.blended m.now s.now.0) }
-    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+fn blended(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.blended m.now s.now.0) }
+    ensures size { (ox.new.1 ≤ 50000000000000) × (ow.new.1 ≤ 50000000000000) × (oq.new.1 ≤ 50000000000000) }
+    ensures reach { specs.Near ox.new × specs.Near ow.new × specs.Near oq.new }
 {
-    let b = decode(m.ra);
-    let f = decode(m.raf);
-    let all = times(j, &decode(m.t));
-    let lower = row(true, m.l0, &decode(m.l1), &decode(m.l2), &decode(m.l3), &decode(m.l4), &b, &f, &all);
-    let upper = row(false, m.h0, &decode(m.h1), &decode(m.h2), &decode(m.h3), &decode(m.h4), &b, &f, &all);
-    let from = scaled(j, m.rp, m.rv, m.ra);
-    let again = scaled(j, m.rp, m.rv, m.ra);
-    let x = after(&lower, s, from.0, from.1, from.2);
-    let y = after(&upper, s, again.0, again.1, again.2);
-    let part = decode(m.weight);
-    (mixed(&part, &x.0, &y.0), mixed(&part, &x.1, &y.1), mixed(&part, &x.2, &y.2))
+    let mut ps: Room = [
+        (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0),
+    ];
+    let mut b = blank();
+    let mut f = blank();
+    let mut all = blank();
+    let mut l1 = blank();
+    let mut l2 = blank();
+    let mut l3 = blank();
+    let mut l4 = blank();
+    let mut fx = blank();
+    let mut fw = blank();
+    let mut fq = blank();
+    let mut x0 = blank();
+    let mut x1 = blank();
+    let mut x2 = blank();
+    let mut y0 = blank();
+    let mut y1 = blank();
+    let mut y2 = blank();
+    set_decode(&mut b, m.ra);
+    set_decode(&mut f, m.raf);
+    set_decode(t0, m.t);
+    set_times(&mut all, j, t0);
+    set_decode(&mut l1, m.l1);
+    set_decode(&mut l2, m.l2);
+    set_decode(&mut l3, m.l3);
+    set_decode(&mut l4, m.l4);
+    let low = row(&mut ps, true, m.l0, &l1, &l2, &l3, &l4, &b, &f, &all, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+    scaled(&mut fx, &mut fw, &mut fq, j, m.rp, m.rv, m.ra, t0, t1, t2);
+    after(&mut x0, &mut x1, &mut x2, &ps, low, s, &mut fx, &mut fw, &mut fq, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+    set_decode(&mut l1, m.h1);
+    set_decode(&mut l2, m.h2);
+    set_decode(&mut l3, m.h3);
+    set_decode(&mut l4, m.h4);
+    let high = row(&mut ps, false, m.h0, &l1, &l2, &l3, &l4, &b, &f, &all, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+    scaled(&mut fx, &mut fw, &mut fq, j, m.rp, m.rv, m.ra, t0, t1, t2);
+    after(&mut y0, &mut y1, &mut y2, &ps, high, s, &mut fx, &mut fw, &mut fq, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+    set_decode(&mut b, m.weight);
+    mixed(ox, &b, &x0, &y0, t0, t1, t2);
+    mixed(ow, &b, &x1, &y1, t0, t1, t2);
+    mixed(oq, &b, &x2, &y2, t0, t1, t2);
 }
 
 #[total]
-fn levelled(m: &Shared, j: &D, s: &D) -> (D, D, D)
-    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.levelled m.now s.now.0) }
-    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+fn levelled(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.levelled m.now s.now.0) }
+    ensures size { (ox.new.1 ≤ 50000000000000) × (ow.new.1 ≤ 50000000000000) × (oq.new.1 ≤ 50000000000000) }
+    ensures reach { specs.Near ox.new × specs.Near ow.new × specs.Near oq.new }
 {
-    let all = times(j, &decode(m.t));
-    let ps = level(m.down == 1, &decode(m.l0), &decode(m.ra), &decode(m.raf), &all);
-    let from = scaled(j, m.rp, m.rv, m.ra);
-    let x = after(&ps, s, from.0, from.1, from.2);
-    (x.0, x.1, x.2)
+    let mut ps: Room = [
+        (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0),
+    ];
+    let mut t = blank();
+    let mut all = blank();
+    let mut b = blank();
+    let mut f = blank();
+    let mut fx = blank();
+    let mut fw = blank();
+    let mut fq = blank();
+    set_decode(&mut t, m.t);
+    set_times(&mut all, j, &t);
+    set_decode(&mut t, m.l0);
+    set_decode(&mut b, m.ra);
+    set_decode(&mut f, m.raf);
+    let n = level(&mut ps, m.down == 1, &t, &b, &f, &all, t0, t1, t2, c);
+    scaled(&mut fx, &mut fw, &mut fq, j, m.rp, m.rv, m.ra, t0, t1, t2);
+    after(ox, ow, oq, &ps, n, s, &mut fx, &mut fw, &mut fq, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
 }
 
 #[total]
-fn rate(code: u32, j: &D) -> D
-    requires { j.now.1 ≤ 1074 }
-    ensures { result.0 ≡ specs.sign code ⊠ j.now.0 }
-    ensures size { result.1 ≤ 1074 }
+fn rate(out: &mut F, code: u32, j: &F)
+    requires { specs.Word j.now }
+    ensures { out.new.0 ≡ specs.sign code ⊠ j.now.0 }
+    ensures size { specs.Word out.new }
 {
     if code == 1 {
-        copy(j)
+        set_copy(out, j);
     } else if code == 2 {
-        minus(copy(j))
+        set_copy(out, j);
+        negate(out);
     } else {
-        constant(0, 0)
+        set_constant(out, 0, 0);
     }
 }
 
 #[total]
-fn sped(m: &Shared, j: &D, s: &D) -> (D, D, D)
-    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.sped m.now s.now.0) }
-    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+fn sped(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.sped m.now s.now.0) }
+    ensures size { (ox.new.1 ≤ 50000000000000) × (ow.new.1 ≤ 50000000000000) × (oq.new.1 ≤ 50000000000000) }
+    ensures reach { specs.Near ox.new × specs.Near ow.new × specs.Near oq.new }
 {
-    let all = times(j, &decode(m.t));
-    let ps = level(m.down == 1, &decode(m.l0), &decode(m.rv), &decode(m.rvf), &all);
-    let x = after(&ps, s, decode(m.rv), times(j, &decode(m.rp)), constant(0, 0));
-    (rate(x.3, j), times(j, &x.0), times(&constant(6, 0), &times(j, &x.1)))
+    let mut ps: Room = [
+        (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0),
+    ];
+    let mut t = blank();
+    let mut all = blank();
+    let mut u = blank();
+    let mut f = blank();
+    let mut from = blank();
+    let mut o = blank();
+    let mut x0 = blank();
+    let mut x1 = blank();
+    let mut x2 = blank();
+    set_decode(&mut t, m.t);
+    set_times(&mut all, j, &t);
+    set_decode(&mut t, m.l0);
+    set_decode(&mut u, m.rv);
+    set_decode(&mut f, m.rvf);
+    let n = level(&mut ps, m.down == 1, &t, &u, &f, &all, t0, t1, t2, c);
+    set_decode(&mut t, m.rp);
+    set_times(&mut from, j, &t);
+    set_constant(&mut o, 0, 0);
+    let code = after(&mut x0, &mut x1, &mut x2, &ps, n, s, &mut u, &mut from, &mut o, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+    rate(ox, code, j);
+    set_times(ow, j, &x0);
+    set_times(&mut t, j, &x1);
+    set_constant(&mut f, 6, 0);
+    set_times(oq, &f, &t);
 }
 
 #[total]
-fn pulled(m: &Shared, j: &D, s: &D) -> (D, D, D)
-    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.pulled m.now s.now.0) }
-    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+fn pulled(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.pulled m.now s.now.0) }
+    ensures size { (ox.new.1 ≤ 50000000000000) × (ow.new.1 ≤ 50000000000000) × (oq.new.1 ≤ 50000000000000) }
+    ensures reach { specs.Near ox.new × specs.Near ow.new × specs.Near oq.new }
 {
-    let from = scaled(j, m.rp, m.rv, 0);
-    advance(&signed(m.down == 1, &decode(m.l0)), &from.1, &from.2, 0, s, 16384)
+    let mut fx = blank();
+    let mut fw = blank();
+    let mut fq = blank();
+    scaled(&mut fx, &mut fw, &mut fq, j, m.rp, m.rv, 0, t0, t1, t2);
+    set_decode(t0, m.l0);
+    signed(&mut fx, m.down == 1, t0);
+    advance(ox, ow, oq, &fx, &fw, &fq, 0, s, 16384, 0, k, ll, c, t0, t1, t2);
 }
 
 #[total]
-fn reference(m: &Shared, j: &D, s: &D) -> (D, D, D)
-    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.reference m.now s.now.0) }
-    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+fn reference(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.reference m.now s.now.0) }
+    ensures size { (ox.new.1 ≤ 50000000000000) × (ow.new.1 ≤ 50000000000000) × (oq.new.1 ≤ 50000000000000) }
+    ensures reach { specs.Near ox.new × specs.Near ow.new × specs.Near oq.new }
 {
     if m.kind == 0 {
-        blended(m, j, s)
+        blended(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
     } else if m.kind == 1 {
-        levelled(m, j, s)
+        levelled(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
     } else if m.kind == 2 {
-        sped(m, j, s)
+        sped(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
     } else {
-        pulled(m, j, s)
+        pulled(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
     }
 }
 
 #[total]
-fn square(j: &D) -> D
-    requires { j.now.1 ≤ 1074 }
-    ensures { result.0 ≡ (6 // (2 ^ 0)) ⊠ (j.now.0 ⊠ j.now.0) }
-    ensures size { result.1 ≤ 2148 }
+fn square(out: &mut F, j: &F, six: &mut F, both: &mut F)
+    requires { specs.Word j.now }
+    ensures { out.new.0 ≡ (6 // (2 ^ 0)) ⊠ (j.now.0 ⊠ j.now.0) }
+    ensures size { out.new.1 ≤ 2148 }
+    ensures reach { (out.new.2 ≤ 34) × (out.new.3 ≤ 35) }
 {
-    times(&constant(6, 0), &times(j, j))
+    set_constant(six, 6, 0);
+    set_times(both, j, j);
+    set_times(out, six, both);
 }
 
 // This joint while it follows the reference, times the denominator of the scale.
 #[total]
-fn own(m: &Shared, j: &D, s: &D) -> (D, D, D)
-    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.own m.now (specs.reference m.now s.now.0)) }
-    ensures size { (result.0.1 ≤ 60000000000000) × (result.1.1 ≤ 60000000000000) × (result.2.1 ≤ 60000000000000) }
+fn own(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.own m.now (specs.reference m.now s.now.0)) }
+    ensures size { (ox.new.1 ≤ 60000000000000) × (ow.new.1 ≤ 60000000000000) × (oq.new.1 ≤ 60000000000000) }
+    ensures reach {
+        (ox.new.2 ≤ 137) × (ox.new.3 ≤ 195) × (ow.new.2 ≤ 137) × (ow.new.3 ≤ 195) × (oq.new.2 ≤ 137) × (oq.new.3 ≤ 197)
+    }
 {
-    let x = reference(m, j, s);
-    let n = decode(m.num);
-    let unit = square(j);
-    let start = times(&decode(m.den), &times(&unit, &decode(m.p0)));
-    let way = sub(&x.2, &times(&unit, &decode(m.rp)));
-    (times(&n, &x.0), times(&n, &x.1), plus(&start, &times(&n, &way)))
+    let mut x0 = blank();
+    let mut x1 = blank();
+    let mut x2 = blank();
+    reference(&mut x0, &mut x1, &mut x2, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+    let mut n = blank();
+    set_decode(&mut n, m.num);
+    square(ns, j, t0, t1);
+    set_decode(t0, m.p0);
+    set_times(t1, ns, t0);
+    set_decode(t0, m.den);
+    set_times(nx, t0, t1);
+    set_decode(t0, m.rp);
+    set_times(t1, ns, t0);
+    set_sub(nw, &x2, t1);
+    set_times(ox, &n, &x0);
+    set_times(ow, &n, &x1);
+    set_times(t0, &n, nw);
+    set_plus(oq, nx, t0);
 }
 
+// A state given by three words, times the denominator.
 #[total]
-fn whole(den: &D, x: (D, D, D)) -> (D, D, D)
-    requires { (den.now.1 ≤ 1074) × (x.0.1 ≤ 5000) × (x.1.1 ≤ 5000) × (x.2.1 ≤ 5000) }
-    ensures { (result.0.0 ≡ den.now.0 ⊠ x.0.0) × (result.1.0 ≡ den.now.0 ⊠ x.1.0) × (result.2.0 ≡ den.now.0 ⊠ x.2.0) }
-    ensures size { (result.0.1 ≤ 6074) × (result.1.1 ≤ 6074) × (result.2.1 ≤ 6074) }
+fn whole(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, p: u64, v: u64, a: u64,
+         den: &mut F, x0: &mut F, x1: &mut F, x2: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now }
+    ensures {
+        specs.state-is ox.new.0 ow.new.0 oq.new.0
+            (specs.times-den m.now (specs.scaled (specs.value m.now.j) (specs.value p) (specs.value v) (specs.value a)))
+    }
+    ensures size { (ox.new.1 ≤ 6074) × (ow.new.1 ≤ 6074) × (oq.new.1 ≤ 6074) }
+    ensures reach {
+        (ox.new.2 ≤ 34) × (ox.new.3 ≤ 34) × (ow.new.2 ≤ 51) × (ow.new.3 ≤ 51) × (oq.new.2 ≤ 68) × (oq.new.3 ≤ 69)
+    }
 {
-    (times(den, &x.0), times(den, &x.1), times(den, &x.2))
+    set_decode(den, m.den);
+    scaled(x0, x1, x2, j, p, v, a, t0, t1, t2);
+    set_times(ox, den, x0);
+    set_times(ow, den, x1);
+    set_times(oq, den, x2);
 }
 
 // The target, or for velocity control the position that was reached.
 #[total]
-fn arrived(m: &Shared, j: &D) -> (D, D, D)
-    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.arrived m.now) }
-    ensures size { (result.0.1 ≤ 60000000000000) × (result.1.1 ≤ 60000000000000) × (result.2.1 ≤ 60000000000000) }
-{
-    let x = whole(&decode(m.den), scaled(j, m.pf, m.vf, m.af));
-    if m.kind == 0 || m.kind == 2 {
-        return x;
+fn arrived(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.arrived m.now) }
+    ensures size { (ox.new.1 ≤ 6074) × (ow.new.1 ≤ 6074) × (oq.new.1 ≤ 60000000000000) }
+    ensures reach {
+        (ox.new.2 ≤ 34) × (ox.new.3 ≤ 34) × (ow.new.2 ≤ 51) × (ow.new.3 ≤ 51) × (oq.new.2 ≤ 137) × (oq.new.3 ≤ 197)
     }
-    let end = own(m, j, &times(j, &decode(m.t)));
-    (x.0, x.1, end.2)
+{
+    whole(ox, ow, oq, m, j, m.pf, m.vf, m.af, ns, nx, nw, nq, t0, t1, t2);
+    if m.kind == 0 || m.kind == 2 {
+        return;
+    }
+    let mut s = blank();
+    let mut x0 = blank();
+    let mut x1 = blank();
+    set_decode(t0, m.t);
+    set_times(&mut s, j, t0);
+    own(&mut x0, &mut x1, oq, m, j, &s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+}
+
+// The state after a length l at the acceleration x, which stays.
+#[total]
+fn drift(ow: &mut F, oq: &mut F, x: &F, w: &F, q: &F, l: &F, t0: &mut F, t1: &mut F, c: &mut F, sum: &mut F)
+    requires { (x.now.1 ≤ 6074) × (w.now.1 ≤ 6074) × (q.now.1 ≤ 60000000000000) × (l.now.1 ≤ 4296) }
+    requires reach {
+        (x.now.2 ≤ 34) × (x.now.3 ≤ 34) × (w.now.2 ≤ 51) × (w.now.3 ≤ 51) × (q.now.2 ≤ 137) × (q.now.3 ≤ 197)
+        × (l.now.2 ≤ 34) × (l.now.3 ≤ 36)
+    }
+    ensures { specs.state-is x.now.0 ow.new.0 oq.new.0 (specs.advance qzero l.now.0 (x.now.0, w.now.0, q.now.0)) }
+    ensures size { (ow.new.1 ≤ 100000) × (oq.new.1 ≤ 61000000000000) }
+    ensures reach { (ow.new.2 ≤ 137) × (ow.new.3 ≤ 199) × (oq.new.2 ≤ 137) × (oq.new.3 ≤ 199) }
+{
+    set_times(t0, x, l);
+    set_plus(ow, w, t0);
+    // q + 6 w l + 3 x l²
+    set_times(t1, t0, l);
+    set_constant(c, 3, 0);
+    set_times(t0, c, t1);
+    set_times(t1, w, l);
+    set_constant(c, 6, 0);
+    set_times(sum, c, t1);
+    set_plus(t1, q, sum);
+    set_plus(oq, t1, t0);
 }
 
 // The exact state at the time t ≥ 0.
 #[total]
-fn exact(m: &Shared, j: &D, t: &D) -> (D, D, D)
-    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
-    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.exact m.now t.now.0) }
-    ensures size { (result.0.1 ≤ 1000000000000000) × (result.1.1 ≤ 1000000000000000) × (result.2.1 ≤ 1000000000000000) }
+fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.exact m.now t.now.0) }
+    ensures size { (ox.new.1 ≤ 1000000000000000) × (ow.new.1 ≤ 1000000000000000) × (oq.new.1 ≤ 1000000000000000) }
+    ensures reach {
+        (ox.new.2 ≤ 137) × (ox.new.3 ≤ 199) × (ow.new.2 ≤ 137) × (ow.new.3 ≤ 199) × (oq.new.2 ≤ 137) × (oq.new.3 ≤ 199)
+    }
 {
-    if at_most(t, &constant(0, 0)) {
-        return whole(&decode(m.den), scaled(j, m.p0, m.v0, m.a0));
+    let mut end = blank();
+    let mut s = blank();
+    set_constant(&mut s, 0, 0);
+    if at_most(t, &s) {
+        whole(ox, ow, oq, m, j, m.p0, m.v0, m.a0, ns, nx, nw, nq, t0, t1, t2);
+        return;
     }
-    let end = decode(m.t);
+    set_decode(&mut end, m.t);
     if at_most(&end, t) {
-        let x = arrived(m, j);
-        return advance(&x.0, &x.1, &x.2, 0, &times(j, &sub(t, &end)), 60000000000000);
+        let mut x1 = blank();
+        let mut x2 = blank();
+        arrived(ox, &mut x1, &mut x2, m, j, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+        set_sub(t0, t, &end);
+        set_times(&mut s, j, t0);
+        drift(ow, oq, ox, &x1, &x2, &s, t0, t1, c, k);
+        return;
     }
-    own(m, j, &times(j, t))
+    set_times(&mut s, j, t);
+    own(ox, ow, oq, m, j, &s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
 }
 
 #[total]
@@ -293,11 +484,23 @@ fn named(m: &Shared) -> bool
 }
 
 #[total]
-fn above(x: u64) -> bool
+fn above(x: u64, number: &mut F, zero: &mut F) -> bool
     ensures { result ≡ true → qzero ≺ specs.value x }
     ensures back { result ≡ false → ¬ (qzero ≺ specs.value x) }
 {
-    !at_most(&decode(x), &constant(0, 0))
+    set_decode(number, x);
+    set_constant(zero, 0, 0);
+    !at_most(number, zero)
+}
+
+#[total]
+fn from_zero(x: u64, number: &mut F, zero: &mut F) -> bool
+    ensures { result ≡ true → qzero ≼ specs.value x }
+    ensures back { result ≡ false → ¬ (qzero ≼ specs.value x) }
+{
+    set_decode(number, x);
+    set_constant(zero, 0, 0);
+    at_most(zero, number)
 }
 
 /// Whether the words are such a motion: `specs.Formed`.
@@ -306,43 +509,83 @@ pub fn formed(m: &Shared) -> bool
     ensures { result ≡ true → specs.Formed m.now }
     ensures back { result ≡ false → ¬ (specs.Formed m.now) }
 {
+    let mut number = blank();
+    let mut zero = blank();
     named(m) && four(m.p0, m.v0, m.a0, m.pf) && four(m.vf, m.af, m.t, m.j) && four(m.weight, m.l0, m.l1, m.l2)
         && four(m.l3, m.l4, m.h1, m.h2) && four(m.h3, m.h4, m.rp, m.rv) && four(m.ra, m.rvf, m.raf, m.num)
-        && finite(m.den) && above(m.j) && above(m.den) && at_most(&constant(0, 0), &decode(m.t))
+        && finite(m.den) && above(m.j, &mut number, &mut zero) && above(m.den, &mut number, &mut zero)
+        && from_zero(m.t, &mut number, &mut zero)
 }
 
+// The longer of two lengths.
 #[total]
-fn read(m: &Shared, t: &D) -> Result<State, Error>
-    requires { t.now.1 ≤ 1074 }
-    ensures { specs.Read m.now t.now.0 result }
+fn longer(x: u64, y: u64) -> u64
+    ensures { result ≡ max x y }
+{
+    if x < y { y } else { x }
+}
+
+// The state at the time t ≥ 0, each number rounded toward zero; the number of words that the three searches try; and the
+// length in limbs of the longest of the three exact numbers.
+#[total]
+fn read(m: &Shared, t: &F) -> (Result<State, Error>, u64, u64)
+    requires { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    ensures { specs.Read m.now t.now.0 result.0 }
+    ensures most { result.1 ≤ 300 }
+    ensures limbs { result.2 ≤ 336 }
 {
     if !formed(m) {
-        return Err(Error::InvalidInput);
+        return (Err(Error::InvalidInput), 0, 0);
     }
-    let j = decode(m.j);
-    let den = decode(m.den);
-    let x = exact(m, &j, t);
-    let a = match rounded(&x.0, &den).0 {
+    let mut j = blank();
+    let mut den = blank();
+    let mut x0 = blank();
+    let mut x1 = blank();
+    let mut x2 = blank();
+    set_decode(&mut j, m.j);
+    set_decode(&mut den, m.den);
+    // The scratch numbers of the call, lent to every function below: making one costs a copy of its room. A function that needs more
+    // than these makes its own, `blended` 25.
+    let mut ns = blank();
+    let mut nx = blank();
+    let mut nw = blank();
+    let mut nq = blank();
+    let mut k = blank();
+    let mut ll = blank();
+    let mut c = blank();
+    let mut t0 = blank();
+    let mut t1 = blank();
+    let mut t2 = blank();
+    exact(&mut x0, &mut x1, &mut x2, m, &j, t, &mut ns, &mut nx, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    let longest = longer(longer(limbs(&x0), limbs(&x1)), limbs(&x2));
+    let got_a = toward(&x0, &den, &mut k, &mut t0, &mut t1, &mut t2);
+    set_times(&mut c, &den, &j);
+    let got_v = toward(&x1, &c, &mut k, &mut t0, &mut t1, &mut t2);
+    square(&mut ll, &j, &mut t0, &mut t1);
+    set_times(&mut c, &den, &ll);
+    let got_p = toward(&x2, &c, &mut k, &mut t0, &mut t1, &mut t2);
+    let tried = got_a.1 + got_v.1 + got_p.1;
+    let a = match got_a.0 {
         Some(a) => a,
-        None => return Err(Error::InvalidInput),
+        None => return (Err(Error::InvalidInput), tried, longest),
     };
-    let v = match rounded(&x.1, &times(&den, &j)).0 {
+    let v = match got_v.0 {
         Some(v) => v,
-        None => return Err(Error::InvalidInput),
+        None => return (Err(Error::InvalidInput), tried, longest),
     };
-    let p = match rounded(&x.2, &times(&den, &square(&j))).0 {
+    let p = match got_p.0 {
         Some(p) => p,
-        None => return Err(Error::InvalidInput),
+        None => return (Err(Error::InvalidInput), tried, longest),
     };
-    Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) })
+    (Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried, longest)
 }
 
 #[total]
-fn time(t: u64) -> bool
+fn time(t: u64, number: &mut F, zero: &mut F) -> bool
     ensures { result ≡ true → specs.Time t }
     ensures back { result ≡ false → ¬ (specs.Time t) }
 {
-    finite(t) && at_most(&constant(0, 0), &decode(t))
+    finite(t) && from_zero(t, number, zero)
 }
 
 /// The state at the time t ≥ 0, each number rounded toward zero. An error for words that are not such a motion, for a
@@ -352,10 +595,36 @@ pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
     ensures exact { specs.Sampled m.now t result }
 {
     let bits = t.to_bits();
-    if !time(bits) {
+    let mut at = blank();
+    let mut zero = blank();
+    if !time(bits, &mut at, &mut zero) {
         return Err(Error::InvalidInput);
     }
-    read(m, &decode(bits))
+    set_decode(&mut at, bits);
+    read(m, &at).0
+}
+
+/// `sample_cycle`, and what it cost. The second result is the number of words that its three searches tried: at most 300.
+/// The third is the length in 64-bit limbs of the longest of the three exact numbers of the state, times the denominator:
+/// at most 336. Each number of the call is in a buffer of `ramps::buffer::ROOM` limbs. Every call computes on exact
+/// numbers: a shared motion has no enclosures. That the numbers reported are the work is read from the bodies.
+#[total]
+pub fn sample_cycle_counted(m: &Shared, count: u64, cycle: f64) -> (Result<State, Error>, u64, u64)
+    ensures exact { specs.SampledCycle m.now count cycle result.0 }
+    ensures most { result.1 ≤ 300 }
+    ensures limbs { result.2 ≤ 336 }
+{
+    let bits = cycle.to_bits();
+    let mut n = blank();
+    let mut step = blank();
+    if !time(bits, &mut n, &mut step) {
+        return (Err(Error::InvalidInput), 0, 0);
+    }
+    let mut at = blank();
+    set_constant(&mut n, count, 0);
+    set_decode(&mut step, bits);
+    set_times(&mut at, &n, &step);
+    read(m, &at)
 }
 
 /// The state at the time count · cycle, a product that is not rounded.
@@ -363,9 +632,5 @@ pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
 pub fn sample_cycle(m: &Shared, count: u64, cycle: f64) -> Result<State, Error>
     ensures exact { specs.SampledCycle m.now count cycle result }
 {
-    let bits = cycle.to_bits();
-    if !time(bits) {
-        return Err(Error::InvalidInput);
-    }
-    read(m, &times(&constant(count, 0), &decode(bits)))
+    sample_cycle_counted(m, count, cycle).0
 }

@@ -3,10 +3,12 @@
 // Checks an input, routes it to a proved solver, and keeps what the solver answered.
 
 use ramps::input::{finite, limit, within};
-use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+use ramps::nat::{D, at_most, constant, decode, lead, minus, plus, sub, times};
 
 use crate::input::{Control, Error, Input};
-use crate::sample::{Trajectory, below};
+use crate::sample::{Trajectory, probe};
+
+ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probes };
 
 pub(crate) const INFINITY: u64 = 9218868437227405312;
 const ONE: u64 = 4607182418800017408;
@@ -56,6 +58,45 @@ pub fn relaxed(x: u64, a: u64) -> u64
     } else {
         a
     }
+}
+
+// The search of sample.rt on the numbers of the heap: planning runs once per motion, and its
+// numbers are those of the solvers.
+// The last word in [lo, hi) whose number times y is at most m, and the number of words tried, counted by the
+// same rule and with the same bound as in sample.rt.
+#[total]
+fn search(m: &D, y: &D, guess: u64, step: u64, lo: u64, hi: u64) -> (u64, u64)
+    requires { (lo < hi) × (hi ≤ specs.infinity) × (0 < step) × (step ≤ specs.infinity) }
+    requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
+    requires low { specs.Fits lo y.now.0 m.now.0 }
+    ensures { specs.Under m.now.0 y.now.0 lo hi result.0 }
+    ensures count { (fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ probes fuel lo hi guess step result.0 }
+    ensures probes { (n k : ℕ) → Measured lo hi step n k → result.1 ≤ left lo hi guess step n k }
+    ensures most { result.1 ≤ 100 }
+{
+    if hi == lo + 1 {
+        return (lo, 0);
+    }
+    let next = probe(lo, hi, guess, step);
+    let mid = next.0;
+    let rest = if at_most(&times(&decode(mid), y), m) {
+        search(m, y, guess, next.1, mid, hi)
+    } else {
+        search(m, y, guess, next.1, lo, mid)
+    };
+    (rest.0, rest.1 + 1)
+}
+
+// The same word, found from a guess, and the number of words tried.
+#[total]
+pub(crate) fn below(m: &D, y: &D, lo: u64, hi: u64) -> (u64, u64)
+    requires { (lo < hi) × (hi ≤ 9218868437227405312) }
+    requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
+    requires low { specs.Fits lo y.now.0 m.now.0 }
+    ensures { specs.Under m.now.0 y.now.0 lo hi result.0 }
+    ensures most { result.1 ≤ 100 }
+{
+    search(m, y, crate::guess::quotient(lead(m), lead(y)), 1, lo, hi)
 }
 
 // The limit `cur`, raised to the settled speed |v0 + a0 |a0| / (2 j)|, rounded up, when the

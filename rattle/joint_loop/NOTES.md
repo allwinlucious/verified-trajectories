@@ -38,9 +38,10 @@ need it to arrive: it never plans a joint again whose request is unchanged and w
 **Threads.** A call copies the controller, computes and writes it back, so calls on one controller must not overlap, or a stop is lost. The Python wrapper has a lock; C callers
 have [two ways](../../spec/many-axes-loop.md#the-protective-stop).
 
-**Memory.** The loop itself allocates nothing: every list is an array of 32 in the caller's memory or on the stack. Two things that it calls do. `sample_cycle` and
-`ended` hold exact numbers on the heap in every cycle, as in the one-joint loop, and so does the comparison of the speeds when it plans. That goes away with a
-[`ramps`](../ramps/) without a heap. `plan_joints` returns a list, only in a cycle that plans.
+**Memory.** The loop itself allocates nothing: every list is an array of 32 in the caller's memory or on the stack. A cycle that follows asks for no memory
+either: `sample_cycle` and `ended` compute their exact numbers in buffers of fixed size, as in the one-joint loop, also for a motion that a joint shares with its group.
+That is tested for three joints, with motions of their own and as a group, and not proved ([`tests/check_cycle_cost.py`](../../tests/check_cycle_cost.py)). A cycle that plans does ask: `plan_joints` returns a list, and the comparison of the speeds
+computes on numbers of the heap.
 
 ## What is proved
 

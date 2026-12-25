@@ -1,0 +1,220 @@
+#![dialect(Rattle)]
+
+// The sums, differences and products of limbs.rt, written into a buffer of fixed size that the
+// caller lends, in place of vectors from the heap. Nothing here makes a buffer or copies one: a
+// result costs its own limbs. Each function requires that its result fits the buffer and says how
+// long the result is at most, so every loop here ends within `room` passes.
+
+use crate::buffer::{Limbs, clear, cut, len, push, rest, view};
+use crate::limbs::{add_row, limb, longer, shorter};
+
+ghost { from Rattle.ramps.specs use digits, base, room };
+ghost { from native.List use get_or };
+
+// The limbs of a + b behind those of out.
+#[total]
+fn add(out: &mut Limbs, a: &[u64], b: &[u64])
+    requires room { (length out.old + length a.now < room) × (length out.old + length b.now < room) }
+    ensures { digits out.new ≡ digits out.old + base ^ length out.old * (digits a.now + digits b.now) }
+    ensures size { length out.new ≤ length out.old + max (length a.now) (length b.now) + 1 }
+{
+    let m = shorter(a.len(), b.len());
+    let n = longer(a.len(), b.len());
+    let mut carry = false;
+    let mut i = 0;
+    'both: while i < m {
+        let s = a[i].carrying_add(b[i], carry);
+        push(out, s.0);
+        carry = s.1;
+        i += 1;
+    }
+    'one: while i < n {
+        let s = limb(a, i).carrying_add(limb(b, i), carry);
+        push(out, s.0);
+        carry = s.1;
+        i += 1;
+    }
+    if carry {
+        push(out, 1);
+    }
+}
+
+// The limbs of a − b − first behind those of out, and whether that is negative.
+#[total]
+fn take_away(out: &mut Limbs, a: &[u64], b: &[u64], first: bool) -> bool
+    requires room { (length out.old + length a.now ≤ room) × (length out.old + length b.now ≤ room) }
+    ensures {
+        digits out.new + base ^ length out.old * (digits b.now + cond first 1 0)
+            ≡ digits out.old + base ^ length out.old * digits a.now + base ^ length out.new * cond result 1 0
+    }
+    ensures size { length out.new ≡ length out.old + max (length a.now) (length b.now) }
+{
+    let m = shorter(a.len(), b.len());
+    let n = longer(a.len(), b.len());
+    let mut borrow = first;
+    let mut i = 0;
+    'both: while i < m {
+        let s = a[i].borrowing_sub(b[i], borrow);
+        push(out, s.0);
+        borrow = s.1;
+        i += 1;
+    }
+    'one: while i < n {
+        let s = limb(a, i).borrowing_sub(limb(b, i), borrow);
+        push(out, s.0);
+        borrow = s.1;
+        i += 1;
+    }
+    borrow
+}
+
+// k more limbs, all zero, or all ones to pass a borrow on.
+#[total]
+fn fill(out: &mut Limbs, k: usize, ones: bool)
+    requires room { length out.old + k ≤ room }
+    ensures {
+        digits out.new + base ^ length out.old * cond ones 1 0 ≡ digits out.old + base ^ length out.new * cond ones 1 0
+    }
+    ensures size { length out.new ≡ length out.old + k }
+{
+    let d = if ones { 18446744073709551615 } else { 0 };
+    let mut i = 0;
+    while i < k {
+        push(out, d);
+        i += 1;
+    }
+}
+
+// Without the zero limbs at the end.
+#[total]
+fn trimmed(x: &mut Limbs)
+    ensures { digits x.new ≡ digits x.old }
+    ensures size { length x.new ≤ length x.old }
+    ensures small { digits x.old < base ^ length x.old }
+{
+    let mut n = len(x);
+    while n > 0 {
+        if view(x)[n - 1] != 0 {
+            break;
+        }
+        n -= 1;
+    }
+    cut(x, n);
+}
+
+// k y as one limb more than y has.
+#[total]
+fn first_row(out: &mut Limbs, y: &[u64], k: u64)
+    requires room { length y.now < room }
+    ensures { digits out.new ≡ k * digits y.now }
+    ensures size { length out.new ≡ length y.now + 1 }
+{
+    clear(out);
+    let mut carry = 0;
+    let mut i = 0;
+    while i < y.len() {
+        let s = y[i].carrying_mul(k, carry);
+        push(out, s.0);
+        carry = s.1;
+        i += 1;
+    }
+    push(out, carry);
+}
+
+#[total]
+pub fn mul(out: &mut Limbs, x: &[u64], y: &[u64])
+    requires room { length x.now + length y.now ≤ room }
+    ensures { digits out.new ≡ digits x.now * digits y.now }
+    ensures size { length out.new ≤ length x.now + length y.now }
+{
+    if x.len() == 0 || y.len() == 0 {
+        clear(out);
+        return;
+    }
+    first_row(out, y, x[0]);
+    let mut i = 1;
+    while i < x.len() {
+        let c = add_row(rest(out, i), y, x[i]);
+        push(out, c);
+        i += 1;
+    }
+    trimmed(out);
+}
+
+// The limbs of x.
+#[total]
+pub fn set(out: &mut Limbs, x: &[u64])
+    requires room { length x.now ≤ room }
+    ensures { out.new ≡ x.now }
+{
+    clear(out);
+    let mut i = 0;
+    while i < x.len() {
+        push(out, x[i]);
+        i += 1;
+    }
+}
+
+// low + high 2^(64 d)
+#[total]
+pub fn add_at(out: &mut Limbs, low: &[u64], high: &[u64], d: usize)
+    requires room { (length low.now < room) × (length high.now + d < room) }
+    ensures { digits out.new ≡ digits low.now + base ^ d * digits high.now }
+    ensures size { length out.new ≤ max (length low.now) (length high.now + d) + 1 }
+{
+    let k = shorter(d, low.len());
+    set(out, &low[..k]);
+    fill(out, d - k, false);
+    add(out, &low[k..], high);
+}
+
+// low − high 2^(64 d)
+#[total]
+pub fn sub_high(out: &mut Limbs, low: &[u64], high: &[u64], d: usize)
+    requires { base ^ d * digits high.now ≤ digits low.now }
+    requires room { (length low.now ≤ room) × (length high.now + d ≤ room) }
+    ensures { digits out.new + base ^ d * digits high.now ≡ digits low.now }
+    ensures size { length out.new ≤ max (length low.now) (length high.now + d) }
+{
+    let k = shorter(d, low.len());
+    set(out, &low[..k]);
+    fill(out, d - k, false);
+    let under = take_away(out, &low[k..], high, false);
+    trimmed(out);
+}
+
+// high 2^(64 d) − low
+#[total]
+pub fn sub_low(out: &mut Limbs, low: &[u64], high: &[u64], d: usize)
+    requires { digits low.now ≤ base ^ d * digits high.now }
+    requires room { (length low.now ≤ room) × (length high.now + d ≤ room) }
+    ensures { digits out.new + digits low.now ≡ base ^ d * digits high.now }
+    ensures size { length out.new ≤ max (length low.now) (length high.now + d) }
+{
+    let k = shorter(d, low.len());
+    clear(out);
+    let start = take_away(out, &[], &low[..k], false);
+    fill(out, d - k, start);
+    let under = take_away(out, high, &low[k..], start);
+    trimmed(out);
+}
+
+// The limbs of n 2^s.
+#[total]
+pub fn pair(out: &mut Limbs, n: u64, s: u64)
+    requires { s < 64 }
+    ensures { digits out.new ≡ n * 2 ^ s }
+    ensures size { length out.new ≤ 2 }
+    ensures short { s ≡ 0 → length out.new ≤ 1 }
+{
+    let z = n as u128 * (1u64 << s) as u128;
+    let low = (z % 18446744073709551616) as u64;
+    let high = (z / 18446744073709551616) as u64;
+    clear(out);
+    if high > 0 {
+        push(out, low);
+        push(out, high);
+    } else if low > 0 {
+        push(out, low);
+    }
+}

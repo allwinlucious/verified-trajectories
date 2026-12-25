@@ -19,14 +19,34 @@ from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌
 abbrev pub Phase : Type 0
 Phase = ℚ × ℕ
 
--- The program holds each length with a bound on the size of its number, and one on its limbs.
-abbrev pub strip : List ((ℚ × ℕ × ℕ) × ℕ) → List Phase
+-- The program holds each length as a number in a buffer: with it go a bound on the size of its exponents, and how many
+-- limbs it reaches below and above the point.
+abbrev pub Number : Type 0
+Number = ℚ × ℕ × ℕ × ℕ
+
+-- The number of a binary64 word.
+abbrev pub Word : Number → Type 0
+Word x = (x.1 ≤ 1074) × (x.2 ≤ 17) × (x.3 ≤ 17)
+
+-- The length of a phase.
+abbrev pub Held : Number → Type 0
+Held x = (x.1 ≤ 16384) × (x.2 ≤ 34) × (x.3 ≤ 36)
+
+-- The time j·t since the start, for the time of a cycle.
+abbrev pub Moment : Number → Type 0
+Moment x = (x.1 ≤ 2148) × (x.2 ≤ 34) × (x.3 ≤ 35)
+
+-- A number of the reference joint's state.
+abbrev pub Near : Number → Type 0
+Near x = (x.2 ≤ 120) × (x.3 ≤ 178)
+
+abbrev pub strip : List (Number × ℕ) → List Phase
 strip [] = []
 strip (p ∷ ps) = (p.0.0, p.1) ∷ strip ps
 
-abbrev pub Sized : List ((ℚ × ℕ × ℕ) × ℕ) → Type 0
+abbrev pub Sized : List (Number × ℕ) → Type 0
 Sized [] = ⊤
-Sized (p ∷ ps) = (p.0.1 ≤ 16384) × Sized ps
+Sized (p ∷ ps) = Held p.0 × Sized ps
 
 abbrev pub negative : ℚ → Bool
 negative x = not (leb Q0 x)
@@ -215,12 +235,14 @@ Time t = Finite t × (Q0 ≼ value t)
 
 abbrev pub Sampled : sample-Shared → Float → Result input-State input-Error → Type 0
 Sampled m t (Ok out) = Time (to_bits t) × Read m (value (to_bits t)) (Ok out)
-Sampled m t (Err e) = (¬ (Time (to_bits t))) ⊎ Read m (value (to_bits t)) (Err e)
+Sampled m t (Err InvalidInput) = (¬ (Time (to_bits t))) ⊎ Read m (value (to_bits t)) (Err InvalidInput)
+Sampled m t (Err TrajectoryDuration) = ⊥
 
 -- The time k·δ, exactly.
 abbrev pub SampledCycle : sample-Shared → ℕ → Float → Result input-State input-Error → Type 0
 SampledCycle m k cycle (Ok out) = Time (to_bits cycle) × Read m (moment k (to_bits cycle)) (Ok out)
-SampledCycle m k cycle (Err e) = (¬ (Time (to_bits cycle))) ⊎ Read m (moment k (to_bits cycle)) (Err e)
+SampledCycle m k cycle (Err InvalidInput) = (¬ (Time (to_bits cycle))) ⊎ Read m (moment k (to_bits cycle)) (Err InvalidInput)
+SampledCycle m k cycle (Err TrajectoryDuration) = ⊥
 
 -- ---- What the words of a solver's answer become
 
@@ -279,9 +301,14 @@ Keeps p t (d, u, b, w, f, v, a, j) m =
 abbrev pub Levels : ℕ → P.JointV → P.RowV → Type 0
 Levels t q found = P.Valid q × (t ≤ P.last) × P.Drives t q found
 
+-- The words that such a joint does not use. No time depends on them, but the caller stores their bits.
+abbrev pub Unused : sample-Shared → Type 0
+Unused m =
+    (m.weight ≡ 0) × (m.l1 ≡ 0) × (m.l2 ≡ 0) × (m.l3 ≡ 0) × (m.l4 ≡ 0) × (m.h0 ≡ 0) × (m.h1 ≡ 0) × (m.h2 ≡ 0) × (m.h3 ≡ 0) × (m.h4 ≡ 0)
+
 -- A joint that goes to one level: at rate j, in the direction down, to the level x.
 abbrev pub Levelled : (kind t j : ℕ) → P.RowV → sample-Shared → Type 0
-Levelled kind t j (down, x) m = (m.kind ≡ kind) × (m.down ≡ cond down 1 0) × (m.t ≡ t) × (m.j ≡ j) × (m.l0 ≡ x) × Itself m
+Levelled kind t j (down, x) m = (m.kind ≡ kind) × (m.down ≡ cond down 1 0) × (m.t ≡ t) × (m.j ≡ j) × (m.l0 ≡ x) × Itself m × Unused m
 
 -- What such a motion may miss, times the rate: its last level is one binary64 number too low at most, and the duration may
 -- lie between two such numbers.

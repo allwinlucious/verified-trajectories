@@ -1,0 +1,302 @@
+#![dialect(Rattle)]
+
+// The exact numbers of nat.rt in buffers of fixed size, without the heap. The values and the
+// operations are the same, but an operation writes its result into a number that the caller lends
+// (`out`), so that no buffer is made or copied for a result: `blank` makes one, once, where the
+// caller keeps its scratch space. Each number also shows how far its limbs reach below and above the
+// point, and each operation requires that its result fits the buffer:
+//   low:  the limbs below the point, down − up at most;
+//   high: the limbs above it, up + length − down at most.
+// A product adds both, a sum takes the larger of each and one limb more above. A number has at most
+// low + high limbs, so `room` limbs are enough where low + high stays within `room`.
+
+use crate::buffer::{Limbs, empty, len, skip, view};
+use crate::fixed_limbs::{add_at, mul, pair, set, sub_high, sub_low};
+use crate::limbs::{order, order_at, zeros};
+use std::marker::Model;
+
+ghost { from Rattle.ramps.specs use base, digits, room, scaled, signed };
+ghost { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+
+// An exact dyadic rational: ± m 2^(64 up) / 2^(64 down), as in nat.rt.
+#[derive(Drop)]
+#[total]
+pub struct F {
+    minus: bool,
+    m: Limbs,
+    up: u64,
+    down: u64,
+    e: u64,
+    ghost within: { (up ≤ e) × (down ≤ e) },
+}
+
+// The value, the size that bounds the exponents, and how far the limbs reach below and above the point.
+impl Model for F {
+    ghost Value = { ℚ × ℕ × ℕ × ℕ };
+    ghost F = { λ minus m up down e. (specs.scaled minus m up down, e, down - up, up + length m - down) };
+}
+
+/// A number to lend as the place of a result. Nothing is claimed about it, and its limbs are not set to
+/// anything. But `let mut x = blank()` costs one copy of its 2,760 bytes, whatever they hold: the compiler makes the
+/// result in one place and moves it to another (seen in the machine code, also with `#[inline(always)]`). So a caller
+/// makes few of them, once, and lends them on.
+#[total]
+#[inline]
+pub fn blank() -> F {
+    F { minus: false, m: empty(), up: 0, down: 0, e: 0 }
+}
+
+/// −x, in place.
+#[total]
+pub fn negate(x: &mut F)
+    ensures { x.new.0 ≡ neg x.old.0 }
+    ensures size { x.new.1 ≡ x.old.1 }
+    ensures low { x.new.2 ≡ x.old.2 }
+    ensures high { x.new.3 ≡ x.old.3 }
+{
+    x.minus = !x.minus;
+}
+
+/// out = x
+#[total]
+pub fn set_copy(out: &mut F, x: &F)
+    ensures { out.new.0 ≡ x.now.0 }
+    ensures size { out.new.1 ≡ x.now.1 }
+    ensures low { out.new.2 ≡ x.now.2 }
+    ensures high { out.new.3 ≡ x.now.3 }
+{
+    set(&mut out.m, view(&x.m));
+    out.minus = x.minus;
+    out.up = x.up;
+    out.down = x.down;
+    out.e = x.e;
+}
+
+// The number without zero limbs at the start, in place.
+#[total]
+fn tidy(x: &mut F)
+    ensures { x.new.0 ≡ x.old.0 }
+    ensures size { x.new.1 ≡ x.old.1 }
+    ensures low { x.new.2 ≤ x.old.2 }
+    ensures high { x.new.3 ≤ x.old.3 }
+{
+    let k = zeros(view(&x.m), x.down);
+    if k > 0 {
+        skip(&mut x.m, k);
+        x.down = x.down - k as u64;
+    }
+}
+
+// The limbs and the sign of ± low ± high 2^(64 d).
+#[total]
+fn merge(out: &mut Limbs, s: bool, low: &[u64], t: bool, high: &[u64], d: usize) -> bool
+    requires room { (length low.now < room) × (length high.now + d < room) }
+    ensures {
+        (u v : ℕ) → scaled result out.new u v
+            ≡ scaled s low.now u v ⊞ signed t ((base ^ d * digits high.now * base ^ u) // (base ^ v))
+    }
+    ensures size { length out.new ≤ max (length low.now) (length high.now + d) + 1 }
+{
+    if s == t {
+        add_at(out, low, high, d);
+        return s;
+    }
+    if order_at(low, high, d) == 0 {
+        sub_low(out, low, high, d);
+        t
+    } else {
+        sub_high(out, low, high, d);
+        s
+    }
+}
+
+#[total]
+fn exponent(x: u64, y: u64) -> u64
+    requires { x + y < 2 ^ 64 }
+    ensures { result ≡ x + y }
+{
+    x + y
+}
+
+// out = x + y, or x − y if t, as a number of the size e.
+#[total]
+fn join(out: &mut F, x: &F, y: &F, t: bool, e: u64)
+    requires { (x.now.1 ≤ e) × (y.now.1 ≤ e) × (x.now.1 + y.now.1 < 2 ^ 64) }
+    requires room { max x.now.2 y.now.2 + max x.now.3 y.now.3 < room }
+    ensures { out.new.0 ≡ x.now.0 ⊞ signed t y.now.0 }
+    ensures size { out.new.1 ≡ e }
+    ensures low { out.new.2 ≤ max x.now.2 y.now.2 }
+    ensures high { out.new.3 ≤ max x.now.3 y.now.3 + 1 }
+{
+    let q = y.minus != t;
+    if len(&x.m) == 0 {
+        set(&mut out.m, view(&y.m));
+        out.minus = q;
+        out.up = y.up;
+        out.down = y.down;
+        out.e = e;
+        return;
+    }
+    if len(&y.m) == 0 {
+        set(&mut out.m, view(&x.m));
+        out.minus = x.minus;
+        out.up = x.up;
+        out.down = x.down;
+        out.e = e;
+        return;
+    }
+    let a = exponent(x.up, y.down);
+    let b = exponent(y.up, x.down);
+    if a <= b {
+        out.minus = merge(&mut out.m, x.minus, view(&x.m), q, view(&y.m), (b - a) as usize);
+        out.up = x.up;
+        out.down = x.down;
+    } else {
+        out.minus = merge(&mut out.m, q, view(&y.m), x.minus, view(&x.m), (a - b) as usize);
+        out.up = y.up;
+        out.down = y.down;
+    }
+    out.e = e;
+    tidy(out);
+}
+
+/// out = x + y
+#[total]
+pub fn set_plus(out: &mut F, x: &F, y: &F)
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    requires room { max x.now.2 y.now.2 + max x.now.3 y.now.3 < room }
+    ensures { out.new.0 ≡ x.now.0 ⊞ y.now.0 }
+    ensures size { out.new.1 ≡ x.now.1 + y.now.1 }
+    ensures low { out.new.2 ≤ max x.now.2 y.now.2 }
+    ensures high { out.new.3 ≤ max x.now.3 y.now.3 + 1 }
+{
+    join(out, x, y, false, exponent(x.e, y.e));
+}
+
+/// out = x − y
+#[total]
+pub fn set_sub(out: &mut F, x: &F, y: &F)
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    requires room { max x.now.2 y.now.2 + max x.now.3 y.now.3 < room }
+    ensures { out.new.0 ≡ x.now.0 ⊟ y.now.0 }
+    ensures size { out.new.1 ≡ x.now.1 + y.now.1 }
+    ensures low { out.new.2 ≤ max x.now.2 y.now.2 }
+    ensures high { out.new.3 ≤ max x.now.3 y.now.3 + 1 }
+{
+    join(out, x, y, true, exponent(x.e, y.e));
+}
+
+/// out = x y
+#[total]
+pub fn set_times(out: &mut F, x: &F, y: &F)
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    requires room { x.now.2 + y.now.2 + x.now.3 + y.now.3 ≤ room }
+    ensures { out.new.0 ≡ x.now.0 ⊠ y.now.0 }
+    ensures size { out.new.1 ≡ x.now.1 + y.now.1 }
+    ensures low { out.new.2 ≤ x.now.2 + y.now.2 }
+    ensures high { out.new.3 ≤ x.now.3 + y.now.3 }
+{
+    mul(&mut out.m, view(&x.m), view(&y.m));
+    out.minus = x.minus != y.minus;
+    out.up = exponent(x.up, y.up);
+    out.down = exponent(x.down, y.down);
+    out.e = exponent(x.e, y.e);
+    tidy(out);
+}
+
+/// out = the number of a binary64 word
+#[total]
+pub fn set_decode(out: &mut F, bits: u64)
+    ensures { out.new.0 ≡ specs.value bits }
+    ensures size { out.new.1 ≤ 1074 }
+    ensures low { out.new.2 ≤ 17 }
+    ensures high { out.new.3 ≤ 17 }
+{
+    let minus = bits >= 9223372036854775808;
+    let size = if minus { bits - 9223372036854775808 } else { bits };
+    let exp = size / 4503599627370496;
+    let k = if exp == 0 { 0 } else { exp - 1 };
+    // 2^1074 is 2^(64 · 17) / 2^14.
+    let s = k + 14;
+    pair(&mut out.m, size - k * 4503599627370496, s % 64);
+    out.minus = minus;
+    out.up = s / 64;
+    out.down = 17;
+    out.e = 1074;
+    tidy(out);
+}
+
+/// out = n / 2^e
+#[total]
+pub fn set_constant(out: &mut F, n: u64, e: u64)
+    ensures { out.new.0 ≡ n // (2 ^ e) }
+    ensures size { out.new.1 ≡ e }
+    ensures low { out.new.2 ≤ e / 64 + 1 }
+    ensures high { out.new.3 ≤ 1 }
+    ensures whole { e ≡ 0 → out.new.2 ≡ 0 }
+{
+    let part = e % 64;
+    out.minus = false;
+    out.up = 0;
+    out.e = e;
+    if part == 0 {
+        pair(&mut out.m, n, 0);
+        out.down = e / 64;
+    } else {
+        pair(&mut out.m, n, 64 - part);
+        out.down = e / 64 + 1;
+    }
+    tidy(out);
+}
+
+// How x 2^(64 (u − v)) and y 2^(64 (w − z)) compare: 0, 1 or 2 for less, equal or more.
+#[total]
+fn compare(x: &[u64], u: u64, v: u64, y: &[u64], w: u64, z: u64) -> u64
+    requires { (u + z < 2 ^ 64) × (w + v < 2 ^ 64) }
+    ensures { specs.Order (digits x.now * base ^ (u + z)) (digits y.now * base ^ (w + v)) result }
+{
+    let a = exponent(u, z);
+    let b = exponent(w, v);
+    if a <= b { order_at(x, y, (b - a) as usize) } else { 2 - order_at(y, x, (a - b) as usize) }
+}
+
+#[total]
+pub fn at_most(x: &F, y: &F) -> bool
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result ≡ true → x.now.0 ≼ y.now.0 }
+    ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+{
+    if x.minus {
+        if y.minus { compare(view(&y.m), y.up, y.down, view(&x.m), x.up, x.down) <= 1 } else { true }
+    } else if y.minus {
+        order(view(&x.m), &[]) == 1 && order(view(&y.m), &[]) == 1
+    } else {
+        compare(view(&x.m), x.up, x.down, view(&y.m), y.up, y.down) <= 1
+    }
+}
+
+// The leading digits, for the guesses. Nothing is claimed about them.
+#[total]
+pub fn lead(x: &F) -> crate::guess::Lead {
+    crate::guess::lead(x.minus, view(&x.m), x.up, x.down)
+}
+
+/// The same number on the heap, for callers that go on with the numbers of nat.rt. Its window there is the
+/// longer of the two reaches.
+#[total]
+pub fn heap(x: &F) -> crate::nat::D
+    ensures { result.0 ≡ x.now.0 }
+    ensures size { result.1 ≡ x.now.1 }
+    ensures limbs { result.2 ≡ max x.now.2 x.now.3 }
+{
+    crate::nat::of_limbs(x.minus, view(&x.m), x.up, x.down, x.e)
+}
+
+/// How many limbs the number has.
+#[total]
+pub fn limbs(x: &F) -> u64
+    ensures { result ≤ x.now.2 + x.now.3 }
+    ensures fits { result ≤ room }
+{
+    len(&x.m) as u64
+}

@@ -3,7 +3,7 @@
 // The online loop. The controller holds the motion it follows and how many cycles of it have been
 // given out. It plans only when the input is not the one it expects.
 
-use motion::cycles::{ended, sample_cycle};
+use motion::cycles::{ended, sample_cycle_counted};
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
 use motion::sample::Trajectory;
@@ -120,12 +120,17 @@ pub fn seconds(count: u64, cycle: f64) -> f64
     (count as f64) * cycle
 }
 
-// The next cycle of the motion that c holds.
+// The next cycle of the motion that c holds. It sets `tried` to the number of words that the searches of
+// its sample tried, and `longest` to the length in limbs of the longest of the three exact results of that
+// sample (not of the numbers on the way to them), 0 where it has none.
 #[total]
-fn follow(c: &Controller, fresh: bool) -> Result<(Output, Controller), Error>
+fn follow(c: &Controller, fresh: bool, tried: &mut u64, longest: &mut u64) -> Result<(Output, Controller), Error>
+    requires few { (tried.old ≡ 0) × (longest.old ≡ 0) }
     ensures { specs.Followed c.now fresh result }
     ensures bounded { specs.Kept result }
     ensures arrives { specs.Ending c.now result }
+    ensures most { tried.new ≤ 600 }
+    ensures limbs { longest.new ≤ 259 }
     ensures only { (r : _) → specs.Followed c.now fresh r → r ≡ result }
 {
     if !paced(c.cycle) {
@@ -135,7 +140,10 @@ fn follow(c: &Controller, fresh: bool) -> Result<(Output, Controller), Error>
         return Err(Error::InvalidInput);
     }
     let count = c.count + 1;
-    let state = match sample_cycle(&c.trajectory, count, c.cycle) {
+    let sampled = sample_cycle_counted(&c.trajectory, count, c.cycle);
+    *tried = sampled.1;
+    *longest = sampled.2;
+    let state = match sampled.0 {
         Ok(state) => state,
         Err(error) => return Err(error),
     };
@@ -147,6 +155,29 @@ fn follow(c: &Controller, fresh: bool) -> Result<(Output, Controller), Error>
         Output { state, finished, new_calculation: fresh, time },
         Controller { cycle: c.cycle, count, mode: c.mode, expected, trajectory: c.trajectory },
     ))
+}
+
+/// The cycle that `update` runs when it follows the motion that the controller holds (`fresh` is false
+/// then), and what it cost. The second result is the number of words that its searches tried: at most
+/// 600. The third is the length in 64-bit limbs of the longest of the three exact results of its sample
+/// (the acceleration, the speed times `j`, the position times `6 j²`): at most 259. It does not measure the
+/// numbers on the way to them. It is 0 where the enclosures answered, and also where exact numbers decided
+/// and all three results are 0, so a 0 does not say which. See `motion::cycles::sample_cycle_counted`.
+/// The cycle calls no allocator: its exact numbers are in buffers of fixed size. That is tested
+/// (`tests/check_cycle_cost.py`), not proved.
+#[total]
+pub fn follow_counted(c: &Controller, fresh: bool) -> (Result<(Output, Controller), Error>, u64, u64)
+    ensures { specs.Followed c.now fresh result.0 }
+    ensures bounded { specs.Kept result.0 }
+    ensures arrives { specs.Ending c.now result.0 }
+    ensures only { (r : _) → specs.Followed c.now fresh r → r ≡ result.0 }
+    ensures most { result.1 ≤ 600 }
+    ensures limbs { result.2 ≤ 259 }
+{
+    let mut tried = 0;
+    let mut longest = 0;
+    let step = follow(c, fresh, &mut tried, &mut longest);
+    (step, tried, longest)
 }
 
 /// A controller for a cycle time in seconds, from 1e-6 to 1e3.
@@ -180,8 +211,10 @@ pub fn update<level l>(c: &mut Controller, input: &Input) -> Result<Output, Erro
     ensures arrives { specs.Sound c.old → specs.Arrives c.new result }
     ensures only { specs.follows c.old input.now ≡ true → (new : _) → (r : _) → specs.Updated c.old input.now new r → (new ≡ c.new) × (r ≡ result) }
 {
+    let mut tried = 0;
+    let mut longest = 0;
     if follows(c, input) {
-        let (output, next) = match follow(c, false) {
+        let (output, next) = match follow(c, false, &mut tried, &mut longest) {
             Ok(step) => step,
             Err(error) => return Err(error),
         };
@@ -193,7 +226,7 @@ pub fn update<level l>(c: &mut Controller, input: &Input) -> Result<Output, Erro
         Err(error) => return Err(error),
     };
     let planned = Controller { cycle: c.cycle, count: 0, mode: Mode::Following, expected: *input, trajectory };
-    let (output, next) = match follow(&planned, true) {
+    let (output, next) = match follow(&planned, true, &mut tried, &mut longest) {
         Ok(step) => step,
         Err(error) => return Err(error),
     };

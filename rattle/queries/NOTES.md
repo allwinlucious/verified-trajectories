@@ -21,7 +21,9 @@ Two questions about the trajectory words that [`motion::plan`](../motion/src/pla
 | [specs/Model.antt](specs/Model.antt) | what the code computes, as functions over the rationals |
 | [proofs/](proofs/) | that those functions give the truth about the real motion (`Cubic`, `Dips`, `Points`, `First`, `Search`, `Round`), and that the code computes them, and so keeps the contracts ([Answers.antt](proofs/Answers.antt), [Public.antt](proofs/Public.antt)) |
 
-The seven phases of a trajectory come from `motion::sample` (`phase`, `advance`, `velocity_row`, `wellformed`).
+The seven phases of a trajectory come from `motion::sample` (`initial`, `phase`, `advance`, `velocity_row`, `wellformed`),
+which computes them in buffers of fixed size. `legs` walks them there and hands each leg out in numbers of the heap, in a
+list: a question asks for memory.
 
 ## What is promised
 

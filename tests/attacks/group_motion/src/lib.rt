@@ -1,0 +1,66 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+// Three programs that meet the contracts of shared_motion and group_motion as published at commit 7ee6ea52.
+//
+// `noisy` is `velocity_plain` of shared_motion with the word 1.0 as the weight of a motion that has none. `sample` does not read it, so
+// no state is wrong. But the caller stores the words, those of the C struct too, and two builds could differ there. `Unused` in `Levelled` refuses it.
+//
+// `last_named` is `together` of group_motion, except that InvalidInput names the last joint without a question where the spec
+// promises the first: joint 2 instead of joint 0 if both have an acceleration limit of 0. `First-unasked` in `Refused` refuses it.
+//
+// `late` is `sample` of shared_motion, except that a time that is NaN or infinite gets the error TrajectoryDuration, as if the group took too
+// long, where `sample` says InvalidInput. The clause for a refusal did not name the error. `Sampled` and `SampledCycle` do now.
+//
+// proofs/Lib.antt proves the refusals for every input: `noisy-refused`, `last-refused` and `late-refused`.
+
+pub mod wrong;
+
+use group_motion::group::{Pace, together};
+use motion::input::{Control, Error, Input, Limits, State};
+use shared_motion::sample::sample;
+use fixed_duration_state::solve::Joint;
+use wrong::{both, last_named, late};
+
+#[cfg(test)]
+fn input(a_max: f64) -> Input {
+    Input {
+        control: Control::Position,
+        current: State { p: 0.0, v: 0.0, a: 0.0 },
+        target: State { p: 1.0, v: 0.0, a: 0.0 },
+        limits: Limits { v_max: 1.0, a_max, j_max: 1.0 },
+    }
+}
+
+#[test]
+fn names_the_last_joint() {
+    let inputs = [input(0.0), input(1.0), input(0.0)];
+    assert!(matches!(together(&inputs, Pace::Fastest), Err(f) if matches!(f.joint, Some(0))));
+    assert!(matches!(last_named(&inputs, Pace::Fastest), Err(f) if matches!(f.joint, Some(2))));
+}
+
+#[test]
+fn blames_the_duration() {
+    let inputs = [input(1.0), input(1.0)];
+    let motions = match together(&inputs, Pace::Fastest) {
+        Ok(plan) => plan.motions,
+        Err(_) => panic!(),
+    };
+    assert!(matches!(sample(&motions[0], f64::NAN), Err(Error::InvalidInput)));
+    assert!(matches!(late(&motions[0], f64::NAN), Err(Error::TrajectoryDuration)));
+    assert!(matches!(late(&motions[0], 0.5), Ok(_)));
+}
+
+#[test]
+fn gives_other_bits() {
+    // From 0 to 1 m/s in 1 s, with at most 2 m/s².
+    let one = 4607182418800017408;
+    let q = Joint { ramp: true, p: 0, q: one, u: 0, w: 0, m: 0, r: 4611686018427387904 };
+    assert!(matches!(both(0, one, q), Some((right, other)) if right.weight == 0 && other.weight == one));
+    // The same state all the same.
+    let halfway = |m: &shared_motion::sample::Shared| match sample(m, 0.5) {
+        Ok(s) => s.v == 0.5 && s.p == 0.125,
+        Err(_) => false,
+    };
+    assert!(matches!(both(0, one, q), Some((right, other)) if halfway(&right) && halfway(&other)));
+}
