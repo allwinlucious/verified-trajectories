@@ -1,15 +1,15 @@
 -- What a motion can do in a time t, over the reals: how large its speed and acceleration can become, and where it can be
 -- when one of them is held.
 from Rattle.position_jerk_general.specs.Motion use Primitive
-from RattleFloats.Proofs.Real use total, ≤_antisymm, ≤_refl, ≤_trans
-from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
+from RattleFloats.Proofs.Real use stable, total, ≤_antisymm, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, square, to_≡, ◌&◌, ◌✕◌
 use RattleFloats.Solve.Rat as Q
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Field.FieldLaws use mul-inv, mul-pos, not-lt_of_≤, not-≤_of_<, ≤_of_<, ≤_of_not-lt, <_of_gap, <_of_≤_of_<, rat-pos
 from reals.Field.Stable use by_cases
-from reals.Field.Strict use pos_of_mul-pos
+from reals.Field.Strict use pos_of_mul-pos, sub-pos
 from reals.Rational.Rat use ◌//◌
 from std.Logic use inl, inr
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
@@ -86,3 +86,86 @@ gains b J t b0 J0 t0 h =
   where
     mul_le : (y b : ℝ) → 𝟘 < y → y * b ≤ 𝟘 → b ≤ 𝟘
     mul_le y b y0 h = ≤_of_not-lt _ _ (λ bad. not-≤_of_< _ _ (mul-pos y b y0 bad) h)
+
+-- ---- With the speed within V, an acceleration needs room: it takes the speed g² / (2 J) to build up and again to take
+-- off, less what the ends b and c have of it already.
+
+-- Before the time s: up to s the speed has risen by (G² - b²) / (2 J) from some instant on.
+climbs : (g r : ℝ → ℝ) (J i t s : ℝ) → 𝟘 ≤ J → 𝟘 ≤ i → J * i ≡ 𝟙 → Slopes J g t → Primitive t g r → 𝟘 ≤ s → s ≤ t → 𝟘 ≤ g s
+    → ((y : ℝ) → 𝟘 ≤ y → y ≤ s → g s * g s ≤ g 𝟘 * g 𝟘 + (J + J) * (r s - r y) → ⊥) → ⊥
+climbs g r J i t s J0 i0 Ji h P s0 st G0 k = by_cases (J * s ≤ g s) (λ n. n (λ x. x))
+    (λ le.
+      let area = P 𝟘 s (≤_refl 𝟘) s0 st (neg 𝟙) (neg J) (J * s - g s) (λ q q0 qs. line q q0 qs) in
+      let low : g s - J * s ≤ g 𝟘 = lin ((h 𝟘 s (≤_refl 𝟘) s0 st).1) (reify atom) unfold follows in tt in
+      k 𝟘 (≤_refl 𝟘) s0 (lin (J0 ✕ area & low ✕ low & le ✕ low) (reify atom) unfold follows in tt))
+    (λ gt.
+      let le : g s ≤ J * s = total _ _ gt in
+      let y = s - g s * i in
+      let y0 : 𝟘 ≤ y = lin (le ✕ i0 & multiple s (of_≡ Ji)) (reify atom) unfold follows in tt in
+      let ys : y ≤ s = lin (G0 ✕ i0) (reify atom) unfold follows in tt in
+      let area = P y s y0 ys st (neg 𝟙) (neg J) (J * s - g s) (λ q yq qs. line q (≤_trans _ _ _ y0 yq) qs) in
+      k y y0 ys (lin (J0 ✕ area & square (g 𝟘) & multiple (g s * g s * (J * i - 𝟙)) (of_≡ Ji)) (reify atom) unfold follows in tt))
+  where
+    line : (q : ℝ) → 𝟘 ≤ q → q ≤ s → neg 𝟙 * g q ≤ neg J * q + (J * s - g s)
+    line q q0 qs = lin ((h q s q0 qs st).1) (reify atom) unfold follows in tt
+
+-- And after it, up to some instant.
+fades : (g r : ℝ → ℝ) (J i t s : ℝ) → 𝟘 ≤ J → 𝟘 ≤ i → J * i ≡ 𝟙 → Slopes J g t → Primitive t g r → 𝟘 ≤ s → s ≤ t → 𝟘 ≤ g s
+    → ((y : ℝ) → s ≤ y → y ≤ t → g s * g s ≤ g t * g t + (J + J) * (r y - r s) → ⊥) → ⊥
+fades g r J i t s J0 i0 Ji h P s0 st G0 k = by_cases (J * (t - s) ≤ g s) (λ n. n (λ x. x))
+    (λ le.
+      let area = P s t s0 st (≤_refl t) (neg 𝟙) J (neg (J * s) - g s) (λ q sq qt. line q sq qt) in
+      let low : g s - J * (t - s) ≤ g t = lin ((h s t s0 st (≤_refl t)).0) (reify atom) unfold follows in tt in
+      k t st (≤_refl t) (lin (J0 ✕ area & low ✕ low & le ✕ low) (reify atom) unfold follows in tt))
+    (λ gt.
+      let le : g s ≤ J * (t - s) = total _ _ gt in
+      let y = s + g s * i in
+      let yt : y ≤ t = lin (le ✕ i0 & multiple (t - s) (of_≡ Ji)) (reify atom) unfold follows in tt in
+      let sy : s ≤ y = lin (G0 ✕ i0) (reify atom) unfold follows in tt in
+      let area = P s y s0 sy yt (neg 𝟙) J (neg (J * s) - g s) (λ q sq qy. line q sq (≤_trans _ _ _ qy yt)) in
+      k y sy yt (lin (J0 ✕ area & square (g t) & multiple (g s * g s * (J * i - 𝟙)) (of_≡ Ji)) (reify atom) unfold follows in tt))
+  where
+    line : (q : ℝ) → s ≤ q → q ≤ t → neg 𝟙 * g q ≤ J * q + (neg (J * s) - g s)
+    line q sq qt = lin ((h s q s0 sq qt).0) (reify atom) unfold follows in tt
+
+steep : (g r : ℝ → ℝ) (J V t s : ℝ) → 𝟘 < J → Slopes J g t → Primitive t g r → ((y : ℝ) → 𝟘 ≤ y → y ≤ t → (neg V ≤ r y) × (r y ≤ V))
+    → 𝟘 ≤ s → s ≤ t → 𝟘 ≤ g s → g s * g s + g s * g s ≤ g 𝟘 * g 𝟘 + g t * g t + (J + J) * (V + V)
+steep g r J V t s J1 h P speeds s0 st G0 =
+    let i = inv J (inr J1) in
+    let is : J * i ≡ 𝟙 = mul-inv J (inr J1) in
+    let one : 𝟘 {R = ℝ} < 𝟙 = rat-pos ℝ (1 // 1) (λ bad. Q.lin bad (reify Q.atom) unfold Q.follows in tt) in
+    let J0 = ≤_of_< _ _ J1 in
+    let i0 : 𝟘 ≤ i = ≤_of_< _ _ (pos_of_mul-pos J i J0 (subst (λ z. 𝟘 < z) (sym is) one)) in
+    stable _ _ (λ bad.
+      climbs g r J i t s J0 i0 is h P s0 st G0 (λ y y0 ys up.
+        fades g r J i t s J0 i0 is h P s0 st G0 (λ z sz zt down.
+          let low = (speeds y y0 (≤_trans _ _ _ ys st)).0 in
+          let high = (speeds z (≤_trans _ _ _ s0 sz) zt).1 in
+          bad (lin (up & down & J0 ✕ low & J0 ✕ high) (reify atom) unfold follows in tt))))
+
+root_le : (x A : ℝ) → 𝟘 ≤ A → x * x + x * x ≤ A * A + A * A → x ≤ A
+root_le x A A0 h = ≤_of_not-lt _ _ (λ more.
+    let gap = sub-pos A x more in
+    not-≤_of_< _ _ (mul-pos (x - A) (x - A) gap gap) (lin (h & A0 ✕ ≤_of_< _ _ more) (reify atom) unfold follows in tt))
+
+-- So with b² + c² + 4 J V ≤ 2 A² the acceleration stays within A.
+pub gentle : (g r : ℝ → ℝ) (J V A t : ℝ) → 𝟘 < J → 𝟘 ≤ A → Slopes J g t → Primitive t g r
+    → ((y : ℝ) → 𝟘 ≤ y → y ≤ t → (neg V ≤ r y) × (r y ≤ V)) → g 𝟘 * g 𝟘 + g t * g t + (J + J) * (V + V) ≤ A * A + A * A
+    → (s : ℝ) → 𝟘 ≤ s → s ≤ t → (neg A ≤ g s) × (g s ≤ A)
+gentle g r J V A t J1 A0 h P speeds room s s0 st = (lower, upper)
+  where
+    upper : g s ≤ A
+    upper = stable _ _ (λ bad.
+      let G0 : 𝟘 ≤ g s = ≤_trans _ _ _ A0 (total _ _ bad) in
+      bad (root_le (g s) A A0 (≤_trans _ _ _ (steep g r J V t s J1 h P speeds s0 st G0) room)))
+    lower : neg A ≤ g s
+    lower = stable _ _ (λ bad.
+      let G0 : 𝟘 ≤ neg (g s) = lin (A0 & total _ _ bad) (reify atom) unfold follows in tt in
+      let k = steep (λ y. neg (g y)) (λ y. neg (r y)) J V t s J1
+        (λ y q y0 yq qt. let e = h y q y0 yq qt in
+          (lin e.1 (reify atom) unfold follows in tt, lin e.0 (reify atom) unfold follows in tt))
+        (λ y q y0 yq qt w m c above. lin (P y q y0 yq qt (neg w) m c
+          (λ z yz zq. lin (above z yz zq) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+        (λ y y0 yt. let e = speeds y y0 yt in (lin e.1 (reify atom) unfold follows in tt, lin e.0 (reify atom) unfold follows in tt))
+        s0 st G0 in
+      bad (lin (root_le (neg (g s)) A A0 (lin (k & room) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))

@@ -1,0 +1,244 @@
+-- What the kind of an input says about it, and that every input has one kind only.
+from Rattle.unlimited.specs use
+    Allows, Along, constant, Fixed, gap, Held, infinity, Inside, Is, Jerked, Nothing, Numbers, PositionKind, Range, RateKind, Reach, Settled, Sloped,
+    States, TrapezoidKind, Unless, Usual, value, VelocityKind, When, Zero
+from Rattle.unlimited.types use plan-Kind, Invalid, Jerkless, Stuck, Here, Line, Endless, Outside, Moves
+from RattleGenerated.Prelude use eqb, not, ℕ, ◌%◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
+from std.Logic use inl, inr
+from native.Rat.Dec use T
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- One kind only
+
+abbrev One : (plan-Kind → Type 0) → Type 0
+One A = (k k' : plan-Kind) → A k → A k' → k ≡ k'
+
+one-is : (kind : plan-Kind) → One (Is kind)
+one-is kind k k' e e' = e ∙ sym e'
+
+one-when : (P : Type 0) (A B : plan-Kind → Type 0) → One A → One B → One (When P A B)
+one-when P A B a b k k' (inl (p, x)) (inl (_, y)) = a k k' x y
+one-when P A B a b k k' (inl (p, x)) (inr (n, y)) = absurd (n p)
+one-when P A B a b k k' (inr (n, x)) (inl (p, y)) = absurd (n p)
+one-when P A B a b k k' (inr (n, x)) (inr (_, y)) = b k k' x y
+
+one-unless : (P : Type 0) (A B : plan-Kind → Type 0) → One A → One B → One (Unless P A B)
+one-unless P A B a b k k' (inl (n, x)) (inl (_, y)) = a k k' x y
+one-unless P A B a b k k' (inl (n, x)) (inr (p, y)) = absurd (n p)
+one-unless P A B a b k k' (inr (p, x)) (inl (n, y)) = absurd (n p)
+one-unless P A B a b k k' (inr (p, x)) (inr (_, y)) = b k k' x y
+
+one-held : (x0 x1 b c m : ℕ) → One (Held x0 x1 b c m)
+one-held x0 x1 b c m =
+    one-unless _ _ _ (one-is Stuck) (one-when _ _ _ (one-is Here) (one-when _ _ _ (one-is Stuck) (one-unless _ _ _ (one-is Outside) (one-is Line))))
+
+pub one-rate : (x0 x1 b c m l : ℕ) → One (RateKind x0 x1 b c m l)
+one-rate x0 x1 b c m l =
+    one-unless _ _ _ (one-is Invalid) (one-when _ _ _ (one-held x0 x1 b c m) (one-unless _ _ _ (one-is Invalid)
+      (one-when _ _ _ (one-when _ _ _ (one-is Here) (one-is Endless)) (one-unless _ _ _ (one-is Outside) (one-is Moves)))))
+
+pub one-trapezoid : (p0 pf u w f v a : ℕ) → One (TrapezoidKind p0 pf u w f v a)
+one-trapezoid p0 pf u w f v a = one-unless _ _ _ (one-is Invalid) (one-rate p0 pf u w v a)
+
+pub one-velocity : (u b w f a j : ℕ) → One (VelocityKind u b w f a j)
+one-velocity u b w f a j = one-unless _ _ _ (one-is Invalid) (one-when _ _ _ (one-is Jerkless) (one-rate u w b f a j))
+
+one-fixed : (p0 pf u b w f v a : ℕ) → One (Fixed p0 pf u b w f v a)
+one-fixed p0 pf u b w f v a =
+    one-unless _ _ _ (one-is Stuck) (one-when _ _ _ (one-is Here) (one-when _ _ _ (one-is Stuck) (one-unless _ _ _ (one-is Stuck)
+      (one-unless _ _ _ (one-is Outside) (one-is Line)))))
+
+pub one-position : (p0 pf u b w f v a j : ℕ) → One (PositionKind p0 pf u b w f v a j)
+one-position p0 pf u b w f v a j =
+    one-unless _ _ _ (one-is Invalid) (one-when _ _ _ (one-is Jerkless) (one-when _ _ _ (one-fixed p0 pf u b w f v a)
+      (one-unless _ _ _ (one-is Invalid) (one-unless _ _ _ (one-is Outside) (one-is Moves)))))
+
+-- ---- What a kind says
+
+abbrev rank : plan-Kind → ℕ
+rank Invalid = 0
+rank Jerkless = 1
+rank Stuck = 2
+rank Here = 3
+rank Line = 4
+rank Endless = 5
+rank Outside = 6
+rank Moves = 7
+
+abbrev Other : plan-Kind → plan-Kind → Type 0
+Other k a = rank k ≡ rank a → ⊥
+
+clash : {A : Type 0} (k a : plan-Kind) → Other k a → k ≡ a → A
+clash k a h e = absurd (h (ap rank e))
+
+-- A row of another kind is not the one.
+past : (P : Type 0) (a : plan-Kind) (X : Type 0) (k : plan-Kind) → Other k a → (P × (k ≡ a)) ⊎ ((¬ P) × X) → (¬ P) × X
+past P a X k h (inl (_, e)) = clash k a h e
+past P a X k h (inr x) = x
+
+beyond : (P : Type 0) (a : plan-Kind) (X : Type 0) (k : plan-Kind) → Other k a → ((¬ P) × (k ≡ a)) ⊎ (P × X) → P × X
+beyond P a X k h (inl (_, e)) = clash k a h e
+beyond P a X k h (inr x) = x
+
+pub rate-moves : (x0 x1 b c m l : ℕ) → RateKind x0 x1 b c m l Moves → Numbers x0 x1 b c m l × (¬ (Zero m ⊎ Zero l)) × (l ≢ infinity) × Range b c m l
+rate-moves x0 x1 b c m l k =
+    let (n, k) = beyond _ Invalid _ Moves omega k in
+    elim k [
+      | inl (_, k) ↦
+        let (_, k) = beyond _ Stuck _ Moves omega k in
+        let (_, k) = past _ Here _ Moves omega k in
+        let (_, k) = past _ Stuck _ Moves omega k in
+        clash Moves Line omega (beyond _ Outside _ Moves omega k).1
+      | inr (z, k) ↦ elim (beyond _ Invalid _ Moves omega k).1 [
+          | inl (_, k) ↦ clash Moves Endless omega (past _ Here _ Moves omega k).1
+          | inr (lf, k) ↦ (n, z, lf, (beyond _ Outside _ Moves omega k).0)
+        ]
+    ]
+
+-- Without a zero limit there is no such kind.
+rate-zero : (x0 x1 b c m l : ℕ) (k : plan-Kind) → Other k Invalid × Other k Here × Other k Endless × Other k Outside × Other k Moves
+    → RateKind x0 x1 b c m l k → Numbers x0 x1 b c m l × (Zero m ⊎ Zero l) × Held x0 x1 b c m k
+rate-zero x0 x1 b c m l a (o0, o1, o2, o3, o4) k =
+    let (n, k) = beyond _ Invalid _ a o0 k in
+    elim k [
+      | inl (z, k) ↦ (n, z, k)
+      | inr (z, k) ↦ elim (beyond _ Invalid _ a o0 k).1 [
+          | inl (_, k) ↦ clash a Endless o2 (past _ Here _ a o1 k).1
+          | inr (lf, k) ↦ clash a Moves o4 (beyond _ Outside _ a o3 k).1
+        ]
+    ]
+
+pub rate-line : (x0 x1 b c m l : ℕ) → RateKind x0 x1 b c m l Line
+    → Numbers x0 x1 b c m l × (Zero m ⊎ Zero l) × Allows m (value b) × (value b ≡ value c) × (Q0 ≺ value b ⊠ gap x0 x1) × Usual (value b)
+rate-line x0 x1 b c m l k =
+    let (n, z, k) = rate-zero x0 x1 b c m l Line (omega, omega, omega, omega, omega) k in
+    let (h, k) = beyond _ Stuck _ Line omega k in
+    let (_, k) = past _ Here _ Line omega k in
+    let (ahead, k) = past _ Stuck _ Line omega k in
+    (n, z, h.0, h.1, ahead, (beyond _ Outside _ Line omega k).0)
+
+pub rate-stuck : (x0 x1 b c m l : ℕ) → RateKind x0 x1 b c m l Stuck
+    → (Zero m ⊎ Zero l) × ((¬ (Allows m (value b) × (value b ≡ value c))) ⊎ ((gap x0 x1 ≢ Q0) × (value b ⊠ gap x0 x1 ≼ Q0)))
+rate-stuck x0 x1 b c m l k =
+    let (n, z, k) = rate-zero x0 x1 b c m l Stuck (omega, omega, omega, omega, omega) k in
+    (z, elim k [
+      | inl (never, _) ↦ inl never
+      | inr (_, k) ↦
+        let (moves, k) = past _ Here _ Stuck omega k in
+        elim k [
+          | inl (back, _) ↦ inr (moves, back)
+          | inr (_, k) ↦ clash Stuck Line omega (beyond _ Outside _ Stuck omega k).1
+        ]
+    ])
+
+pub rate-here : (x0 x1 b c m l : ℕ) → RateKind x0 x1 b c m l Here → Allows m (value b) × (value b ≡ value c) × (gap x0 x1 ≡ Q0)
+rate-here x0 x1 b c m l k =
+    let (n, k) = beyond _ Invalid _ Here omega k in
+    elim k [
+      | inl (_, k) ↦
+        let (h, k) = beyond _ Stuck _ Here omega k in
+        elim k [
+          | inl (d0, _) ↦ (h.0, h.1, d0)
+          | inr (_, k) ↦
+            let (_, k) = past _ Stuck _ Here omega k in
+            clash Here Line omega (beyond _ Outside _ Here omega k).1
+        ]
+      | inr (_, k) ↦
+        let (inside, k) = beyond _ Invalid _ Here omega k in
+        elim k [
+          | inl (_, inl (h, _)) ↦ (inside.0, h.0, h.1)
+          | inl (_, inr (_, e)) ↦ clash Here Endless omega e
+          | inr (_, k) ↦ clash Here Moves omega (beyond _ Outside _ Here omega k).1
+        ]
+    ]
+
+pub rate-jerkless : (x0 x1 b c m l : ℕ) → RateKind x0 x1 b c m l Jerkless → ⊥
+rate-jerkless x0 x1 b c m l k =
+    let (_, _, k) = rate-zero x0 x1 b c m l Jerkless (omega, omega, omega, omega, omega) k in
+    let (_, k) = beyond _ Stuck _ Jerkless omega k in
+    let (_, k) = past _ Here _ Jerkless omega k in
+    let (_, k) = past _ Stuck _ Jerkless omega k in
+    clash Jerkless Line omega (beyond _ Outside _ Jerkless omega k).1
+
+-- ---- Speed and acceleration
+
+fixed-only : (p0 pf u b w f v a j : ℕ) (k : plan-Kind) → Other k Invalid × Other k Jerkless × Other k Outside × Other k Moves
+    → PositionKind p0 pf u b w f v a j k → States p0 pf u b w f v a j × (Zero v ⊎ (Zero a ⊎ Zero j)) × Fixed p0 pf u b w f v a k
+fixed-only p0 pf u b w f v a j x (o0, o1, o2, o3) k =
+    let (n, k) = beyond _ Invalid _ x o0 k in
+    let (_, k) = past _ Jerkless _ x o1 k in
+    elim k [
+      | inl (z, k) ↦ (n, z, k)
+      | inr (_, k) ↦
+        let (_, k) = beyond _ Invalid _ x o0 k in
+        clash x Moves o3 (beyond _ Outside _ x o2 k).1
+    ]
+
+pub position-moves : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Moves
+    → States p0 pf u b w f v a j × (j ≢ infinity) × (¬ (Zero v ⊎ (Zero a ⊎ Zero j))) × Reach u b w f v a j
+position-moves p0 pf u b w f v a j k =
+    let (n, k) = beyond _ Invalid _ Moves omega k in
+    let (jf, k) = past _ Jerkless _ Moves omega k in
+    elim k [
+      | inl (_, k) ↦
+        let (_, k) = beyond _ Stuck _ Moves omega k in
+        let (_, k) = past _ Here _ Moves omega k in
+        let (_, k) = past _ Stuck _ Moves omega k in
+        let (_, k) = beyond _ Stuck _ Moves omega k in
+        clash Moves Line omega (beyond _ Outside _ Moves omega k).1
+      | inr (z, k) ↦
+        let (_, k) = beyond _ Invalid _ Moves omega k in
+        (n, jf, z, (beyond _ Outside _ Moves omega k).0)
+    ]
+
+pub position-line : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Line
+    → States p0 pf u b w f v a j × (Zero a ⊎ Zero j) × Inside u b w f v a × (value b ≡ value f)
+      × Along (value u) (value b) (value w) (gap p0 pf) × Usual (constant (value u) (value b))
+position-line p0 pf u b w f v a j k =
+    let (n, z, k) = fixed-only p0 pf u b w f v a j Line (omega, omega, omega, omega) k in
+    let (h, k) = beyond _ Stuck _ Line omega k in
+    let (_, k) = past _ Here _ Line omega k in
+    let (moves, k) = past _ Stuck _ Line omega k in
+    let (line, k) = beyond _ Stuck _ Line omega k in
+    (n, elim z [ | inl z ↦ absurd (moves z) | inr z ↦ z ], h.0, h.1, line, (beyond _ Outside _ Line omega k).0)
+
+pub position-here : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Here
+    → Inside u b w f v a × (value b ≡ value f) × (gap p0 pf ≡ Q0) × (value u ≡ value w)
+position-here p0 pf u b w f v a j k =
+    let (n, z, k) = fixed-only p0 pf u b w f v a j Here (omega, omega, omega, omega) k in
+    let (h, k) = beyond _ Stuck _ Here omega k in
+    elim k [
+      | inl (at, _) ↦ (h.0, h.1, at.0, at.1)
+      | inr (_, k) ↦
+        let (_, k) = past _ Stuck _ Here omega k in
+        let (_, k) = beyond _ Stuck _ Here omega k in
+        clash Here Line omega (beyond _ Outside _ Here omega k).1
+    ]
+
+pub position-endless : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Endless → ⊥
+position-endless p0 pf u b w f v a j k =
+    let (n, z, k) = fixed-only p0 pf u b w f v a j Endless (omega, omega, omega, omega) k in
+    let (_, k) = beyond _ Stuck _ Endless omega k in
+    let (_, k) = past _ Here _ Endless omega k in
+    let (_, k) = past _ Stuck _ Endless omega k in
+    let (_, k) = beyond _ Stuck _ Endless omega k in
+    clash Endless Line omega (beyond _ Outside _ Endless omega k).1
+
+-- Why nothing moves: the ends do not fit, the speed must be 0, or the target is not on the line.
+pub position-stuck : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Stuck
+    → States p0 pf u b w f v a j × (Zero v ⊎ (Zero a ⊎ Zero j))
+      × ((¬ (Inside u b w f v a × (value b ≡ value f)))
+        ⊎ ((¬ ((gap p0 pf ≡ Q0) × (value u ≡ value w))) × (Zero v ⊎ ((¬ (Zero v)) × (¬ (Along (value u) (value b) (value w) (gap p0 pf)))))))
+position-stuck p0 pf u b w f v a j k =
+    let (n, z, k) = fixed-only p0 pf u b w f v a j Stuck (omega, omega, omega, omega) k in
+    (n, z, elim k [
+      | inl (never, _) ↦ inl never
+      | inr (_, k) ↦
+        let (moves, k) = past _ Here _ Stuck omega k in
+        elim k [
+          | inl (v0, _) ↦ inr (moves, inl v0)
+          | inr (v1, inl (off, _)) ↦ inr (moves, inr (v1, off))
+          | inr (_, inr (_, k)) ↦ clash Stuck Line omega (beyond _ Outside _ Stuck omega k).1
+        ]
+    ])

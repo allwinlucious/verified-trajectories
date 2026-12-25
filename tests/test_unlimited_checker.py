@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_unlimited import INSTEAD, INVALID, OPEN, RANGE, SOLVER, STUCK, TOO_LONG, WITHOUT, cases, check_line, versus  # noqa: E402
+from check_unlimited import INSTEAD, INVALID, OPEN, RANGE, STUCK, TOO_LONG, WITHOUT, cases, check_line, versus  # noqa: E402
 
 INF = math.inf
 C = repr(INSTEAD)
@@ -40,7 +40,8 @@ class Checker(unittest.TestCase):
 
     def test_wrong_motions(self):
         self.wrong(move(1.0, INF, 1.0, INF), f"ok rate 0 0.5 1.5 0.5 {C}", "float optimality")   # as if there were a speed limit
-        self.wrong(move(1.0, INF, 1.0, INF), f"ok rate 0 0.9 0.0 0.9 {C}", "misses its target")
+        self.wrong(move(1.0, INF, 1.0, INF), f"ok rate 0 0.9 0.0 0.9 {C}", "another target")
+        self.wrong(move(1.0, INF, 1.0, INF), f"ok rate 0 0.9 0.1 1.0 {C}", "misses its target")
         self.wrong(move(1.0, INF, 1.0, INF), "ok rate 0 1.0 0.0 1.0 1.0", "not the limit that stands")
         self.wrong(move(1.0, INF, 1.0, INF), "ok still", "expected ok")
         self.wrong(move(2.0, INF, INF, 1.0), f"ok jerk 1 1.0 1.0 0.0 0.0 0.0 {C} 1.0", "not the limits that stand")
@@ -56,9 +57,30 @@ class Checker(unittest.TestCase):
         self.wrong(move(1.0, INF, 1.0, INF), TOO_LONG, "expected ok")
         self.wrong(move(1.0, 1.0, 1.0, 1.0), INVALID, "expected ok")
         self.wrong(move(1.0, 0.0, 1.0, 1.0), INVALID, f"expected {STUCK}")
-        self.wrong(move(1.0, 1.0, 0.0, 1.0, u=0.5, w=0.5), STUCK, f"expected {SOLVER}")
-        self.wrong(move(-1.0, 1.0, 0.0, 1.0, u=0.5, w=0.5), SOLVER, f"expected {STUCK}")
+        self.wrong(move(1.0, 1.0, 0.0, 1.0, u=0.5, w=0.5), STUCK, "expected steady")
+        self.wrong(move(1.0, 1.0, 0.0, 1.0, u=0.5, w=0.5), "ok steady 2.1", "not the time that the line takes")
+        self.wrong(move(-1.0, 1.0, 0.0, 1.0, u=0.5, w=0.5), "ok steady 2.0", f"expected {STUCK}")
         self.wrong(turn(0.0, 1.0, 1.0, INF), "ok still", f"expected {WITHOUT}")
+
+    def test_the_order_of_the_table(self):
+        for case, status in (
+                (move(math.nan, 1.0, 1.0, INF), INVALID), (turn(math.nan, 0.0, 1.0, INF), INVALID),      # before WithoutJerk
+                (move(0.0, 0.0, 1.0, 1.0, u=1.0, w=1.0), STUCK), (move(0.0, 1.0, 0.0, 1.0, b=1.0, f=1.0), STUCK),  # before InvalidInput
+                (move(0.0, INF, 1e-7, INF, u=1.0, w=1.0), RANGE), (move(1.0, 1e-7, 0.0, 1.0), STUCK),
+                (move(0.0, 1.0, INF, 1.0, b=2e9), INVALID), (move(1.0, 1e9, 1e9, 1.0, b=1e6), INVALID),  # settled past v
+                (move(0.0, 1.0, 1.0, 0.0, b=1.0, f=1.0), "ok still"), (move(0.5, 1.0, 1.0, 0.0, b=1.0, w=1.0, f=1.0), "ok steady 1.0"),
+                (move(1.0, INF, 0.0, 1.0, u=1e-7, w=1e-7), RANGE), (move(7001.0, INF, 0.0, INF, u=1.0, w=1.0), TOO_LONG)):
+            answer(case, status)
+            for other in (INVALID, STUCK, OPEN, RANGE, TOO_LONG, WITHOUT, "ok still"):
+                if other != status:
+                    self.wrong(case, other, "expected|refused for its range")
+
+    def test_a_refusal_has_to_fail_the_check(self):
+        self.wrong(move(1e8, INF, 1.0, INF), RANGE, f"the answer is {TOO_LONG}")                  # 7000 m/s at most in 7000 s
+        self.wrong(turn(0.0, 1e8, INF, 1.0), RANGE, f"the answer is {TOO_LONG}")
+        for case in (move(5.0, 1.0, INF, 5e8), move(250.0, 10.0, INF, 1e8), move(2500.0, 1.0, INF, 1e6)):
+            self.wrong(case, RANGE, "the answer is ok")
+        self.wrong(move(1e4, 1.0, INF, 1e6), RANGE, f"the answer is {TOO_LONG}")
 
     def test_right_errors(self):
         for case, status in (
@@ -80,6 +102,7 @@ class Checker(unittest.TestCase):
         row = "ok jerk 1 1.0 1.0 0 0 0 1 1".split()
         self.assertEqual(versus(*case, row, "0", "4.0", "2.0", "0", "0"), ("v=inf a=inf j=usual: the same duration to 1e-9", False))
         self.assertTrue(versus(*case, row, "0", "3.0", "2.0", "0", "0")[1])
+        self.assertIn("misses", versus(*case, row, "0", "3.0", "2.0", "0", "0.1")[0])              # another acceleration at the end
 
 
 if __name__ == "__main__":

@@ -2,17 +2,18 @@
 from Rattle.position_jerk_general.specs.Motion use Primitive
 from Rattle.unlimited.crate.proofs.Reach use adds, fixed, flat, gains, nought, ramp, Slopes
 from Rattle.unlimited.crate.proofs.Stand use infinity-is, rat-neg
-from Rattle.unlimited.specs use Allows, Along, F, infinity, Inside, Jerked, Nothing, Sloped, Under, value, Zero, 𝕣
+from Rattle.unlimited.specs use Allows, Along, F, infinity, Inside, Jerked, Nothing, Quickest, Sloped, Under, value, Zero, 𝕣
 from RattleFloats.Proofs.Real use rat-mul, rat-sub, rat_mono, rat_reflects, total, ≤_antisymm, ≤_refl, ≤_trans
 from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, square, to_≡, ◌&◌, ◌✕◌
 use RattleFloats.Solve.Rat as Q
 from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
-from native.Rat use ≤_antisymm as q_antisymm, ≤_dec as q_dec, mul-pos as q_pos
+from native.Rat use total as q_total, ≤_antisymm as q_antisymm, ≤_dec as q_dec, mul-pos as q_pos
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Field.FieldLaws use mul-pos, not-lt_of_≤, not-≤_of_<, ≤_of_<, ≤_of_not-lt
-from reals.Field.Strict use <_of_same_gap
+from reals.Field.FieldLaws use mul-pos, not-lt_of_≤, not-≤_of_<, rat-pos, ≤_of_<, ≤_of_not-lt
+from reals.Field.Strict use sub-pos, <_of_same_gap
+from Rattle.position_jerk_general.specs.Lemmas.Phase use distance, position, speed, velocity
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -26,8 +27,8 @@ pub same : (p q : ℚ) → 𝕣 p ≡ 𝕣 q → p ≡ q
 same p q e = q_antisymm _ _
     (rat_reflects _ _ (lin (of_≡ e) (reify atom) unfold follows in tt)) (rat_reflects _ _ (lin (of_≡ e) (reify atom) unfold follows in tt))
 
-pub zero? : (x : ℚ) → (x ≡ Q0) ⊎ (x ≢ Q0)
-zero? x = elim (q_dec x Q0) [
+pub is-zero : (x : ℚ) → (x ≡ Q0) ⊎ (x ≢ Q0)
+is-zero x = elim (q_dec x Q0) [
     | inr above ↦ inr (λ e. above (Q.lin e (reify Q.atom) unfold Q.follows in tt))
     | inl low ↦ elim (q_dec Q0 x) [
         | inl up ↦ inl (q_antisymm _ _ low up)
@@ -37,7 +38,7 @@ zero? x = elim (q_dec x Q0) [
 
 -- x is 0 if its square is not above 0.
 pub rootless : (x : ℚ) → x ⊠ x ≼ Q0 → x ≡ Q0
-rootless x h = elim (zero? x) [
+rootless x h = elim (is-zero x) [
     | inl e ↦ e
     | inr ne ↦ absurd (elim (q_dec x Q0) [
         | inr above ↦ q_pos x x above above h
@@ -54,7 +55,7 @@ factor x y e nx = elim (q_dec (y ⊠ y) Q0) [
         (Q.lin (Q.multiple (x ⊠ y) e) (reify Q.atom) unfold Q.follows in tt))
   ]
 
-rootless_real : (x : ℝ) → x * x ≤ 𝟘 → x ≡ 𝟘
+pub rootless_real : (x : ℝ) → x * x ≤ 𝟘 → x ≡ 𝟘
 rootless_real x h = ≤_antisymm _ _
     (≤_of_not-lt _ _ (λ up. not-≤_of_< _ _ (mul-pos x x up up) h))
     (≤_of_not-lt _ _ (λ down. let y0 = flip x down in
@@ -196,7 +197,7 @@ pinned d u b w f v a j z ne t (g, r, x, t0, g0, gt, r0, rt, xd, bound, slope, Pr
 -- With a constant acceleration the states lie on one line.
 pub astray : (d : ℚ) (u b w f v a j : ℕ) → Zero a ⊎ Zero j → (¬ ((d ≡ Q0) × (value u ≡ value w)))
     → (¬ (Along (value u) (value b) (value w) d)) → Nothing (Jerked (𝕣 d) (F u) (F b) (F w) (F f) v a j)
-astray d u b w f v a j z ne off t M = elim (zero? (value b)) [
+astray d u b w f v a j z ne off t M = elim (is-zero (value b)) [
     | inl b0 ↦
       let still = to_≡ (lin (of_≡ gain & multiple t (of_≡ (ap 𝕣 b0))) (reify atom) unfold follows in tt) in
       let uw : value u ≡ value w = same _ _ still in
@@ -236,3 +237,108 @@ at_once d u b w f v a j h e d0 uw =
       (λ s q s0 sq q0. let e = ≤_antisymm _ _ (≤_trans _ _ _ q0 s0) sq in
         (lin (multiple (F j) (of_≡ e)) (reify atom) unfold follows in tt, lin (multiple (F j) (of_≡ e)) (reify atom) unfold follows in tt)),
       (λ s q s0 sq q0 k m c h. moment _ s q k m c s0 sq q0), (λ s q s0 sq q0 k m c h. moment _ s q k m c s0 sq q0))
+
+-- ---- Along the line: the rate, or the acceleration, stays what it is, and there is one such motion.
+
+-- x is y if their difference times a number other than 0 is 0.
+pub cancel_real : (k : ℚ) (x y : ℝ) → k ≢ Q0 → 𝕣 k * x ≡ 𝕣 k * y → x ≡ y
+cancel_real k x y ne e =
+    let k2 : Q0 ≺ k ⊠ k = λ h. ne (rootless k h) in
+    let K : 𝟘 < 𝕣 (k ⊠ k) = rat-pos ℝ (k ⊠ k) k2 in
+    let up : (p q : ℝ) → 𝕣 k * p ≡ 𝕣 k * q → p ≤ q = λ p q h. ≤_of_not-lt _ _ (λ bad.
+      not-≤_of_< _ _ (mul-pos (𝕣 (k ⊠ k)) (p - q) K (sub-pos q p bad))
+        (lin (multiple (p - q) (of_≡ (rat-mul k k)) & multiple (𝕣 k) (of_≡ h)) (reify atom) unfold follows in tt)) in
+    ≤_antisymm _ _ (up x y e) (up y x (sym e))
+
+-- The trapezoid rule for a constant.
+pub level_adds : (b t : ℝ) → Primitive t (λ _. b) (λ s. b * s)
+level_adds b t x y _ xy _ w m c above =
+    lin (above x (≤_refl _) xy ✕ xy & above y xy (≤_refl _) ✕ xy) (reify atom) unfold follows in tt
+
+pub passing_motion : (d : ℚ) (b c m l : ℕ) (best : ℝ) → Q0 ≼ value l → Allows m (value b) → value b ≡ value c
+    → 𝟘 ≤ best → F b * best ≡ 𝕣 d → Sloped (𝕣 d) (F b) (F c) m l best
+passing_motion d b c m l best l0 h e best0 is =
+    ((λ _. F b), (λ s. F b * s), best0, refl, ap 𝕣 e, to_≡ (lin (of_≡ is) (reify atom) unfold follows in tt),
+      (λ s _ _. within m b h),
+      (λ s q s0 sq qt _. (lin (rat_mono _ _ l0 ✕ sq) (reify atom) unfold follows in tt, lin (rat_mono _ _ l0 ✕ sq) (reify atom) unfold follows in tt)),
+      level_adds (F b) best)
+
+pub passing_least : (d : ℚ) (b c m l : ℕ) (best : ℝ) → Zero m ⊎ Zero l → Q0 ≺ value b ⊠ d → F b * best ≡ 𝕣 d
+    → (t : ℝ) → Sloped (𝕣 d) (F b) (F c) m l t → best ≤ t
+passing_least d b c m l best z ahead is t M =
+    let way = flat M.0 M.1 (F b) t M.2 M.8 (steady (𝕣 d) b c m l t z M) in
+    let same-time = cancel_real (value b) best t (λ b0. ahead (Q.lin (Q.multiple d b0) (reify Q.atom) unfold Q.follows in tt))
+      (is ∙ sym M.5 ∙ way) in
+    lin (of_≡ same-time) (reify atom) unfold follows in tt
+
+pub passing : (d : ℚ) (b c m l : ℕ) (best : ℝ) → Zero m ⊎ Zero l → Q0 ≼ value l → Allows m (value b) → value b ≡ value c → Q0 ≺ value b ⊠ d
+    → 𝟘 ≤ best → best ≤ 𝕣 (7000 // 1) → F b * best ≡ 𝕣 d → Quickest (Sloped (𝕣 d) (F b) (F c) m l) best
+passing d b c m l best z l0 h e ahead best0 cap is = (passing_motion d b c m l best l0 h e best0 is, passing_least d b c m l best z ahead is, cap)
+
+-- With an acceleration: what a joint does whose acceleration stays.
+drift : (d : ℚ) (u b w f v a j : ℕ) (t : ℝ) → Zero a ⊎ Zero j → Jerked (𝕣 d) (F u) (F b) (F w) (F f) v a j t
+    → (F w ≡ F u + F b * t) × (𝕣 d ≡ F u * t + ½ * F b * t * t)
+drift d u b w f v a j t z M = (gain, way)
+  where
+    gain : F w ≡ F u + F b * t
+    gain = to_≡ (lin (of_≡ (flat M.0 M.1 (F b) t M.3 M.11 (level (𝕣 d) u b w f v a j t z M)) & of_≡ M.6 & of_≡ M.7) (reify atom) unfold follows in tt)
+    speed : (s : ℝ) → 𝟘 ≤ s → s ≤ t → M.1 s ≡ F u + F b * s
+    speed s s0 st = to_≡ (lin (of_≡ (flat M.0 M.1 (F b) s s0 (shorter M.0 M.1 t s st M.11)
+      (λ q q0 qs. level (𝕣 d) u b w f v a j t z M q q0 (≤_trans _ _ _ qs st))) & of_≡ M.6) (reify atom) unfold follows in tt)
+    way : 𝕣 d ≡ F u * t + ½ * F b * t * t
+    way = sym M.8 ∙ ramp M.1 (M.2) (F u) (F b) t M.3 M.12 speed
+
+-- The time in which it passes: b T = w - u, or without an acceleration u T = d.
+pub drifts : (u b w : ℕ) (d : ℚ) (best : ℝ) → Along (value u) (value b) (value w) d
+    → ((value b ≡ Q0) × (F u * best ≡ 𝕣 d)) ⊎ ((value b ≢ Q0) × (F b * best ≡ 𝕣 (value w ⊟ value u)))
+    → (F u + F b * best ≡ F w) × (F u * best + ½ * F b * best * best ≡ 𝕣 d)
+drifts u b w d best line (inl (b0, is)) = elim line [
+    | inr (_, ahead) ↦ absurd (ahead (Q.lin (Q.multiple (value w ⊟ value u) b0) (reify Q.atom) unfold Q.follows in tt))
+    | inl (_, uw, _) ↦
+      (to_≡ (lin (multiple best (of_≡ (ap 𝕣 b0)) & of_≡ (ap 𝕣 uw)) (reify atom) unfold follows in tt),
+       to_≡ (lin (multiple (best * best) (of_≡ (ap 𝕣 b0)) & of_≡ is) (reify atom) unfold follows in tt))
+  ]
+drifts u b w d best line (inr (b1, is)) = elim line [
+    | inl (b0, _, _) ↦ absurd (b1 b0)
+    | inr (e, _) ↦
+      let gain : F u + F b * best ≡ F w = to_≡ (lin (of_≡ is & of_≡ (rat-sub (value w) (value u))) (reify atom) unfold follows in tt) in
+      (gain, cancel_real (value b) _ _ b1 (to_≡ (lin (of_≡ (ap 𝕣 e) & of_≡ (rat-mul (2 // 1) (value b ⊠ d)) & multiple (rat (2 // 1)) (of_≡ (rat-mul (value b) d))
+        & of_≡ (rat-sub (value w ⊠ value w) (value u ⊠ value u)) & of_≡ (rat-mul (value w) (value w)) & of_≡ (rat-mul (value u) (value u))
+        & multiple (F w + F u + F b * best) (of_≡ gain)) (reify atom) unfold follows in tt)))
+  ]
+
+pub drifting_least : (d : ℚ) (u b w f v a j : ℕ) (best : ℝ) → Zero a ⊎ Zero j → Along (value u) (value b) (value w) d
+    → (F u + F b * best ≡ F w) × (F u * best + ½ * F b * best * best ≡ 𝕣 d)
+    → (t : ℝ) → Jerked (𝕣 d) (F u) (F b) (F w) (F f) v a j t → best ≤ t
+drifting_least d u b w f v a j best z line (gain, way) t M =
+    let (gain', way') = drift d u b w f v a j t z M in
+    let same-time : best ≡ t = elim line [
+      | inl (b0, _, ahead) ↦ cancel_real (value u) best t (λ u0. ahead (Q.lin (Q.multiple d u0) (reify Q.atom) unfold Q.follows in tt))
+          (to_≡ (lin (of_≡ way & of_≡ way' & multiple (best * best) (of_≡ (ap 𝕣 b0)) & multiple (t * t) (of_≡ (ap 𝕣 b0))) (reify atom) unfold follows in tt))
+      | inr (_, ahead) ↦ cancel_real (value b) best t (λ b0. ahead (Q.lin (Q.multiple (value w ⊟ value u) b0) (reify Q.atom) unfold Q.follows in tt))
+          (to_≡ (lin (of_≡ gain & of_≡ gain') (reify atom) unfold follows in tt))
+    ] in
+    lin (of_≡ same-time) (reify atom) unfold follows in tt
+
+pub drifting : (d : ℚ) (u b w f v a j : ℕ) (best : ℝ) → Q0 ≼ value j → Inside u b w f v a → value b ≡ value f → 𝟘 ≤ best
+    → (F u + F b * best ≡ F w) × (F u * best + ½ * F b * best * best ≡ 𝕣 d)
+    → Jerked (𝕣 d) (F u) (F b) (F w) (F f) v a j best
+drifting d u b w f v a j best j0 h bf best0 (gain, way) =
+    ((λ _. F b), speed (F u) (F b) 𝟘, distance (F u) (F b) 𝟘, best0, refl, ap 𝕣 bf,
+      to_≡ (lin tt (reify atom) unfold follows in tt), to_≡ (lin (of_≡ gain) (reify atom) unfold follows in tt),
+      to_≡ (lin (of_≡ way) (reify atom) unfold follows in tt),
+      (λ s s0 st. (within a b h.2, λ fin. between s s0 st (within v u h.0 fin) (within v w h.1 fin))),
+      (λ s q s0 sq qt. (lin (rat_mono _ _ j0 ✕ sq) (reify atom) unfold follows in tt, lin (rat_mono _ _ j0 ✕ sq) (reify atom) unfold follows in tt)),
+      (λ x y x0 xy yt n m c above. velocity (F u) (F b) 𝟘 best x y x0 xy yt n m c
+        (λ s xs sy. lin (above s xs sy) (reify atom) unfold follows in tt)),
+      position (F u) (F b) 𝟘 best)
+  where
+    -- A speed that changes evenly stays between its ends.
+    between : (s : ℝ) → 𝟘 ≤ s → s ≤ best → (neg (F v) ≤ F u) × (F u ≤ F v) → (neg (F v) ≤ F w) × (F w ≤ F v)
+        → (neg (F v) ≤ speed (F u) (F b) 𝟘 s) × (speed (F u) (F b) 𝟘 s ≤ F v)
+    between s s0 st (ul, uh) (wl, wh) = elim (q_dec Q0 (value b)) [
+        | inl up ↦ let b0 = rat_mono _ _ up in
+          (lin (ul & b0 ✕ s0) (reify atom) unfold follows in tt, lin (wh & b0 ✕ st & of_≡ gain) (reify atom) unfold follows in tt)
+        | inr down ↦ let b0 = rat_mono _ _ (q_total Q0 (value b) down) in
+          (lin (wl & b0 ✕ st & of_≡ gain) (reify atom) unfold follows in tt, lin (uh & b0 ✕ s0) (reify atom) unfold follows in tt)
+      ]

@@ -2,30 +2,38 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Answer
+pub mod Kinds
+pub mod Pass
 pub mod Reach
 pub mod Stand
 pub mod Still
 from Rattle.core.specs.Lemmas.Auto use with_powers
-from Rattle.unlimited.crate.proofs.Answer use finite-stand, long2, ok2, rate_long, rate_ok, refused, standing
-from Rattle.unlimited.crate.proofs.Still use astray, at_once, differs, none_q, outside, pinned, rate_back, rate_differs, rate_here, rate_outside
+from Rattle.unlimited.crate.proofs.Answer use
+    Coasts, coasts-both, coasts-speed, finite-stand, long2, ok2, position_line, rate_line, rate_long, rate_ok, real-finite
+from Rattle.unlimited.crate.proofs.Kinds use
+    position-endless, position-here, position-line, position-moves, position-stuck, rate-here, rate-jerkless, rate-line, rate-moves, rate-stuck
+from Rattle.unlimited.crate.proofs.Pass use asked, bare, pass_long, pass_ok
+from Rattle.unlimited.crate.proofs.Stand use stands
+from Rattle.unlimited.crate.proofs.Still use
+    astray, at_once, differs, is-zero, none_q, outside, pinned, rate_back, rate_differs, rate_here, rate_outside
+from Rattle.unlimited.crate.proofs.Answer use legal_nonneg
 from Rattle.unlimited.crate.needs use
-    plan-same-returns-goal, plan-same-returns-clause-back-goal, plan-size-returns-goal, plan-held-returns-then-not-same-clause-rate-goal,
-    plan-held-returns-then-same-clause-rate-goal, plan-held-returns-clause-rate-goal, plan-swept-between-requires-goal, plan-swept-returns-clause-rate-goal,
-    plan-rate-returns-then-same-clause-rate-goal, plan-rate-returns-then-large-clause-rate-goal, plan-along-returns-then-same-clause-back-goal,
-    plan-fixed-returns-then-not-inside-goal, plan-fixed-returns-then-not-same-goal, plan-fixed-returns-then-same-goal, plan-fixed-returns-goal,
-    plan-solved-returns-goal, plan-position-fixed-requires-clause-jerk-goal, plan-position-returns-then-off-goal
+    limits-stand-returns-goal, plan-along-returns-then-same-clause-back-goal, plan-position-returns-goal, plan-position_kind-returns-then-not-settled-goal, plan-position_kind-returns-goal, plan-position-steady-requires-goal,
+    plan-position-steady-else-zero_number-requires-goal, plan-rate-returns-clause-rate-goal, plan-same-returns-goal, plan-same-returns-clause-back-goal,
+    plan-size-returns-goal, plan-solved-returns-goal, plan-steady-between-requires-goal, plan-steady-returns-goal, plan-swept-returns-clause-rate-goal,
+    plan-zero_number-returns-goal
 use Rattle.position_jerk_general.specs as G
-from Rattle.position_jerk_general.types use InvalidInput as JerkInvalid
 use Rattle.position_state.specs as S
-from Rattle.unlimited.crate.proofs.Answer use real-finite
-from Rattle.unlimited.specs use
-    Allows, Along, Ample, ceiling, Enough, Finite, infinity, Legal, Limit, longer, Position, Rate, size, Stands, total, value, Within, Zero
-from RattleFloats.Proofs.Fractions use //_mono, zero-//
+from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
-from RattleGenerated.Prelude use Bool, Err, None, Ok, Some, ltb, ℕ, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌^◌
+from Rattle.unlimited.types use plan-Kind, Line, Moves, Stuck, Here, Endless, Jerkless
+from Rattle.unlimited.specs use
+    Allows, Along, Ample, ceiling, constant, Enough, Finite, gap, infinity, Inside, longer, Passes, Position, PositionKind, Rate, RateKind, Rated, size, stand,
+    total, Usual, value, Zero, zero?
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Some, ltb, ℕ, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌^◌
 from native.Rat use leb→≤, ≤→leb, ≤_antisymm, ≤_dec
 from reals.Rational.Rat use ℚ, leb, computes, 𝟘 as Q0, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
-from std.Bool use false, false≢true, true
+from std.Bool use cond, false, false≢true, true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -73,129 +81,168 @@ plan-size-returns known =
           ∙ sym (size_down _ (λ h. down (lin (h & v & known.constant.ensures.value) (reify atom) unfold follows in tt))))
     ]
 
-gap : {d x y x' y' : ℚ} → d ≡ x ⊟ y → x ≡ x' → y ≡ y' → d ≡ x' ⊟ y'
-gap e ex ey = rw (sym ex, sym ey) e
+
+-- ---- Tests with an answer in a formula
+
+leb-true : (x y : ℚ) → x ≼ y → leb x y ≡ true
+leb-true x y h = pick (leb x y) (≤→leb x y h)
+  where
+    pick : (b : Bool) → native.Rat.Dec.T b → b ≡ true
+    pick true _ = refl
+    pick false h = absurd h
+
+leb-false : (x y : ℚ) → (x ≼ y → ⊥) → leb x y ≡ false
+leb-false x y h = pick (leb x y) (λ t. h (leb→≤ x y t))
+  where
+    pick : (b : Bool) → (¬ (native.Rat.Dec.T b)) → b ≡ false
+    pick true h = absurd (h tt)
+    pick false _ = refl
+
+pub limits-stand-returns {𝓁} : limits-stand-returns-goal {𝓁}
+limits-stand-returns known =
+    let l = known.args.l in
+    let big = known.constant.ensures.value in
+    let is = known.decode.ensures.value in
+    elim known.if-at_most.branch [
+      | inl way ↦
+        let h : 1000000000 // 1 ≼ value l = lin (known.at_most.ensures.value way.if-at_most.is & big & is) (reify atom) unfold follows in tt in
+        way.value-is ∙ sym (ap (λ t. cond t ceiling l) (leb-true _ _ h))
+      | inr way ↦
+        let h : (1000000000 // 1 ≼ value l) → ⊥ = λ k. known.at_most.ensures.back way.if-at_most.is (lin (k & big & is) (reify atom) unfold follows in tt) in
+        way.value-is ∙ sym (ap (λ t. cond t ceiling l) (leb-false _ _ h))
+    ]
+
+zero-yes : (x : ℚ) → x ≡ Q0 → zero? x ≡ true
+zero-yes x e = rw (leb-true x Q0 (lin e (reify atom) unfold follows in tt)) (leb-true Q0 x (lin e (reify atom) unfold follows in tt))
+
+zero-no : (x : ℚ) → x ≢ Q0 → zero? x ≡ false
+zero-no x ne = elim (≤_dec x Q0) [
+    | inr above ↦ rw (leb-false x Q0 above) refl
+    | inl low ↦ rw (leb-true x Q0 low) (leb-false Q0 x (λ up. ne (≤_antisymm _ _ low up)))
+  ]
+
+pub plan-zero_number-returns {𝓁} : plan-zero_number-returns-goal {𝓁}
+plan-zero_number-returns known = split known.same.result refl
+  where
+    x : ℚ
+    x = value known.args.b
+    split : (t : Bool) → known.same.result ≡ t → known.same.result ≡ zero? x
+    split true e = e ∙ sym (zero-yes x (sym known.decode.ensures.value ∙ known.same.ensures.value e ∙ known.constant.ensures.value))
+    split false e = e ∙ sym (zero-no x (λ h. known.same.ensures.back e (known.decode.ensures.value ∙ h ∙ sym known.constant.ensures.value)))
+
+apart : {d x y x' y' : ℚ} → d ≡ x ⊟ y → x ≡ x' → y ≡ y' → d ≡ x' ⊟ y'
+apart e ex ey = rw (sym ex, sym ey) e
 
 -- ---- A rate
 
-pub plan-held-returns-then-not-same-clause-rate {𝓁} : plan-held-returns-then-not-same-clause-rate-goal {𝓁}
-plan-held-returns-then-not-same-clause-rate known = elim known.after-if-not-allows-2.branch [
-    | inl way ↦ rate_outside _ _ _ _ _ (λ h. known.allows.ensures.back way.if-not-allows.is
-        (subst (Allows known.args.m) (sym known.decode-start.ensures.value) h))
-    | inr way ↦ rate_differs _ _ _ _ _ known.requires (λ e. way.same.ensures.back way.if-not-same.is
-        (known.decode-start.ensures.value ∙ e ∙ sym way.decode.ensures.value))
-  ]
-
-pub plan-held-returns-then-same-clause-rate {𝓁} : plan-held-returns-then-same-clause-rate-goal {𝓁}
-plan-held-returns-then-same-clause-rate known =
-    rate_here _ known.args.b known.args.c known.args.m known.args.s
-      (subst (Allows known.args.m) known.decode-start.ensures.value (known.allows.ensures.value known.if-not-allows.is))
-      (sym known.decode-start.ensures.value ∙ known.same.ensures.value known.if-not-same.is ∙ known.decode.ensures.value)
-      (sym (gap (known.difference-d.ensures.value) known.decode-2.ensures.value known.decode-3.ensures.value) ∙ known.same-2.ensures.value known.if-same.is ∙ known.constant.ensures.value)
-
-pub plan-held-returns-clause-rate {𝓁} : plan-held-returns-clause-rate-goal {𝓁}
-plan-held-returns-clause-rate known =
-    let k = known.args in
-    let start = known.decode-start.ensures.value in
-    let bc = sym start ∙ known.same.ensures.value known.if-not-same.is ∙ known.decode.ensures.value in
-    let d = gap known.difference-d.ensures.value known.decode-2.ensures.value known.decode-3.ensures.value in
-    let product : known.times.result.0 ≡ value k.b ⊠ (value k.x1 ⊟ value k.x0) = known.times.ensures.value ∙ rw (start, d) refl in
-    elim known.if-positive.branch [
-      | inl way ↦ rw way.value-is (record { lower =
-          (known.requires, bc, subst (λ z. Q0 ≺ z) product (known.positive.ensures.value way.if-positive.is),
-            subst (Allows k.m) start (known.allows.ensures.value known.if-not-allows.is)) })
-      | inr way ↦ rw way.value-is (rate_back _ k.b k.c k.m k.s known.requires
-          (λ e. known.same-2.ensures.back known.if-same.is (d ∙ e ∙ sym known.constant.ensures.value))
-          (subst (λ z. z ≼ Q0) product (known.positive.ensures.back way.if-positive.is)))
-    ]
-
-pub plan-swept-between-requires {𝓁} : plan-swept-between-requires-goal {𝓁}
-plan-swept-between-requires known =
-    let k = known.args in
-    let st = known.stand-stood.ensures.value in
-    let (fb, fc, ls, sf, m0) = known.requires.unnamed-1 in
+pub plan-steady-between-requires {𝓁} : plan-steady-between-requires-goal {𝓁}
+plan-steady-between-requires known =
+    let b = known.args.b in
     let small : known.difference-d.result.1 ≤ 2148 = let h = known.difference-d.ensures.size in omega in
-    (small, (standing k.m _ st m0, ls, known.within.ensures.value known.if-not-within.is,
-      known.within-else-not-within.ensures.value known.if-not-within-else-not-within.is,
-      real-finite k.s known.requires.legal.1 sf, finite-stand k.m _ st known.requires.legal.0, fb, fc))
+    (small, asked b known.size.result known.requires.0 known.requires.1
+      (ap value known.size.is ∙ bare b known.ranges.b) known.size.is)
 
-bounded : (b c m m' s : ℕ) → Stands m m' → Finite b × Finite c × Limit s × (s ≢ infinity) × (4722366482869645 // (2 ^ 72) ≼ value m)
-    → Legal m × Legal s → Within b m' → Within c m' → S.Bounds b c m' s
-bounded b c m m' s st (fb, fc, ls, sf, m0) legal wb wc =
-    (standing m m' st m0, ls, wb, wc, real-finite s legal.1 sf, finite-stand m m' st legal.0, fb, fc)
+pub plan-steady-returns {𝓁} : plan-steady-returns-goal {𝓁}
+plan-steady-returns known =
+    let k = known.args in
+    let m = known.size.result in
+    let o = S.scale k.x0 k.x1 in
+    let e = ap value known.size.is ∙ bare k.b known.ranges.b in
+    let d : known.difference-d.result.0 ≡ gap k.x0 k.x1 = apart known.difference-d.ensures.value known.decode.ensures.value known.decode-2.ensures.value in
+    let fits = subst (λ z. S.Between o z k.b k.b m 4607182418800017408 known.between.result) d known.between.ensures.fits in
+    let exact = subst (λ z. S.WordsAt o z k.b k.b m 4607182418800017408 known.between.result) d known.between.ensures.exact in
+    elim known.match-between.branch [
+      | inl way ↦
+        let is = way.in-Ok.is in
+        rw way.value-is (pass_ok o (gap k.x0 k.x1) k.b m way.in-Ok.field-0 e known.requires.2
+          (subst (S.Between o (gap k.x0 k.x1) k.b k.b m 4607182418800017408) is fits) (subst (S.WordsAt o (gap k.x0 k.x1) k.b k.b m 4607182418800017408) is exact))
+      | inr way ↦ rw way.value-is (late way.in-Err.field-0 (subst (S.Between o (gap k.x0 k.x1) k.b k.b m 4607182418800017408) way.in-Err.is fits))
+    ]
+  where
+    late : (x : check-Error) → S.Between (S.scale known.args.x0 known.args.x1) (gap known.args.x0 known.args.x1) known.args.b known.args.b known.size.result 4607182418800017408 (Err x)
+        → Passes known.args.b (gap known.args.x0 known.args.x1) None
+    late InvalidInput h = absurd h.lower
+    late TrajectoryDuration h = pass_long (S.scale known.args.x0 known.args.x1) (gap known.args.x0 known.args.x1) known.args.b known.size.result
+      (ap value known.size.is ∙ bare known.args.b known.ranges.b) known.requires.2 h
 
 pub plan-swept-returns-clause-rate {𝓁} : plan-swept-returns-clause-rate-goal {𝓁}
 plan-swept-returns-clause-rate known =
     let k = known.args in
-    let m' = known.stand-stood.result in
-    let st = known.stand-stood.ensures.value in
-    let sf = known.requires.unnamed-1.3 in
-    let bounds = bounded k.b k.c k.m m' k.s st known.requires.unnamed-1 known.requires.legal
-      (known.within.ensures.value known.if-not-within.is) (known.within-else-not-within.ensures.value known.if-not-within-else-not-within.is) in
-    let d = gap known.difference-d.ensures.value known.decode.ensures.value known.decode-2.ensures.value in
-    let fits = subst (λ z. S.Between z k.b k.c m' k.s known.between.result) d known.between.ensures.fits in
-    let exact = subst (λ z. S.ExactAt z k.b k.c m' k.s known.between.result) d known.between.ensures.exact in
-    let pin = subst (λ z. S.PinnedAt z k.b k.c m' k.s known.between.result) d known.between.ensures.pinned in
+    let (n, z, lf, range) = rate-moves k.x0 k.x1 k.b k.c k.m k.s known.requires in
+    let K = RateKind k.x0 k.x1 k.b k.c k.m k.s in
+    let o = S.scale k.x0 k.x1 in
+    let g = gap k.x0 k.x1 in
+    let ms : known.stand-stood.result ≡ stand k.m = known.stand-stood.ensures.value in
+    let d : known.difference-d.result.0 ≡ g = apart known.difference-d.ensures.value known.decode.ensures.value known.decode-2.ensures.value in
+    let fits = subst (λ y. S.Between o g k.b k.c y k.s known.between.result) ms
+      (subst (λ z. S.Between o z k.b k.c known.stand-stood.result k.s known.between.result) d known.between.ensures.fits) in
+    let exact = subst (λ y. S.WordsAt o g k.b k.c y k.s known.between.result) ms
+      (subst (λ z. S.WordsAt o z k.b k.c known.stand-stood.result k.s known.between.result) d known.between.ensures.exact) in
+    let Fits : _ → _ = S.Between o g k.b k.c (stand k.m) k.s in
+    let Room : ℚ → Type 0 = Ample (value k.b) (value k.c) k.m (stand k.m) k.s in
     elim known.match-between.branch [
       | inl way ↦
         let p = way.in-Ok.field-0 in
         let is = way.in-Ok.is in
-        let fits' = subst (S.Between (value k.x1 ⊟ value k.x0) k.b k.c m' k.s) is fits in
+        let fits' = subst Fits is fits in
+        let exact' = subst (S.WordsAt o g k.b k.c (stand k.m) k.s) is exact in
         let time : way.longer.result.0 ≡ longer (value p.0 ⊞ value p.1 ⊞ value p.2) (1 // 1) =
           way.longer.ensures.value ∙ rw (way.plus-time.ensures.value, way.plus.ensures.value, way.decode-in-Ok.ensures.value,
             way.decode-in-Ok-2.ensures.value, way.decode-in-Ok-3.ensures.value, way.constant.ensures.value) refl in
         elim way.if-ample.branch [
-          | inl good' ↦ rw (way.value-is ∙ good'.value-is) (rate_ok k.x0 k.x1 k.b k.c k.m m' k.s p way.longer.result.0 st bounds sf fits'
-              (subst (S.ExactAt (value k.x1 ⊟ value k.x0) k.b k.c m' k.s) is exact)
-              (subst (S.PinnedAt (value k.x1 ⊟ value k.x0) k.b k.c m' k.s) is pin)
-              time (way.ample.ensures.value good'.if-ample.is))
-          | inr bad' ↦ rw (way.value-is ∙ bad'.value-is) (m', st, inr (inr (inl (p.0, p.1, p.2, p.3, fits',
-              subst (λ z. ¬ (Ample (value k.b) (value k.c) k.m m' k.s z)) time (way.ample.ensures.back bad'.if-ample.is)))))
+          | inl good' ↦ rw (way.value-is ∙ good'.value-is, ms) (rate_ok K k.x0 k.x1 k.b k.c k.m k.s p way.longer.result.0 known.requires range.1.0 lf fits' exact' time
+              (subst (λ y. Ample (value k.b) (value k.c) k.m y k.s way.longer.result.0) ms (way.ample.ensures.value good'.if-ample.is)))
+          | inr bad' ↦ rw (way.value-is ∙ bad'.value-is) (inr (known.requires, inl (p.0, p.1, p.2, p.3, fits', exact',
+              subst (λ z. ¬ (Room z)) time (subst (λ y. ¬ (Ample (value k.b) (value k.c) k.m y k.s way.longer.result.0)) ms (way.ample.ensures.back bad'.if-ample.is)))))
         ]
       | inr way ↦ elim way.match-between-in-Err.branch [
-          | inl bad ↦ absurd ((subst (S.Between (value k.x1 ⊟ value k.x0) k.b k.c m' k.s) (way.in-Err.is ∙ ap Err bad.in-InvalidInput.is) fits).lower)
+          | inl bad ↦ absurd ((subst Fits (way.in-Err.is ∙ ap Err bad.in-InvalidInput.is) fits).lower)
           | inr long ↦
-            let fits' = subst (S.Between (value k.x1 ⊟ value k.x0) k.b k.c m' k.s) (way.in-Err.is ∙ ap Err long.in-TrajectoryDuration.is) fits in
+            let fits' = subst Fits (way.in-Err.is ∙ ap Err long.in-TrajectoryDuration.is) fits in
             let time = long.constant-in-TrajectoryDuration.ensures.value in
             elim long.if-ample-in-TrajectoryDuration.branch [
-              | inl good' ↦ rw (way.value-is ∙ long.value-is ∙ good'.value-is) (rate_long k.x0 k.x1 k.b k.c k.m m' k.s st bounds sf fits'
-                  (subst (Ample (value k.b) (value k.c) k.m m' k.s) time (long.ample-in-TrajectoryDuration.ensures.value good'.if-ample-in-TrajectoryDuration.is)))
-              | inr bad' ↦ rw (way.value-is ∙ long.value-is ∙ bad'.value-is) (m', st, inr (inr (inr (fits',
-                  subst (λ z. ¬ (Ample (value k.b) (value k.c) k.m m' k.s z)) time (long.ample-in-TrajectoryDuration.ensures.back bad'.if-ample-in-TrajectoryDuration.is)))))
+              | inl good' ↦ rw (way.value-is ∙ long.value-is ∙ good'.value-is) (rate_long K k.x0 k.x1 k.b k.c k.m k.s known.requires range.1.0 lf fits'
+                  (subst Room time (subst (λ y. Ample (value k.b) (value k.c) k.m y k.s long.constant-in-TrajectoryDuration.result.0) ms
+                    (long.ample-in-TrajectoryDuration.ensures.value good'.if-ample-in-TrajectoryDuration.is))))
+              | inr bad' ↦ rw (way.value-is ∙ long.value-is ∙ bad'.value-is) (inr (known.requires, inr (fits',
+                  subst (λ z. ¬ (Room z)) time (subst (λ y. ¬ (Ample (value k.b) (value k.c) k.m y k.s long.constant-in-TrajectoryDuration.result.0)) ms
+                    (long.ample-in-TrajectoryDuration.ensures.back bad'.if-ample-in-TrajectoryDuration.is)))))
             ]
         ]
     ]
 
-pub plan-rate-returns-then-same-clause-rate {𝓁} : plan-rate-returns-then-same-clause-rate-goal {𝓁}
-plan-rate-returns-then-same-clause-rate known =
+pub plan-rate-returns-clause-rate {𝓁} : plan-rate-returns-clause-rate-goal {𝓁}
+plan-rate-returns-clause-rate known =
     let k = known.args in
-    rate_here _ k.b k.c k.m k.s
-      (subst (Allows k.m) known.decode.ensures.value (known.allows.ensures.value known.if-not-allows.is))
-      (sym known.decode-then-s-eq9218868437227405312-3.ensures.value ∙ known.same.ensures.value known.if-same.is
-        ∙ known.decode-then-s-eq9218868437227405312-4.ensures.value)
-      (sym (gap known.difference-d.ensures.value known.decode-then-s-eq9218868437227405312.ensures.value known.decode-then-s-eq9218868437227405312-2.ensures.value)
-        ∙ known.same-then-same.ensures.value known.if-same-then-same.is ∙ known.constant.ensures.value)
-
--- Every limit has a stand-in.
-stands : (l : ℕ) → (r : ℕ) × Stands l r
-stands l = elim (≤_dec (1000000000 // 1) (value l)) [
-    | inl h ↦ (ceiling, inr (h, refl))
-    | inr h ↦ (l, inl (h, refl))
-  ]
-
-pub plan-rate-returns-then-large-clause-rate {𝓁} : plan-rate-returns-then-large-clause-rate-goal {𝓁}
-plan-rate-returns-then-large-clause-rate known =
-    let k = known.args in
-    let s = stands k.m in
-    let m0 : Q0 ≺ value k.m = known.zero.ensures.back known.if-zero.is in
-    let l0 : Q0 ≺ value k.s = known.zero-else-zero.ensures.back known.if-zero-else-zero.is in
-    (s.0, s.1, inl (record { lower = elim known.after-if-low-2.branch [
-      | inl way ↦ elim way.after-if-low-3.branch [
-          | inl w ↦ inl (m0, known.low.ensures.value w.if-low.is)
-          | inr w ↦ inr (inl (l0, w.low-else-low.ensures.value w.if-low-else-low.is))
+    let K = RateKind k.x0 k.x1 k.b k.c k.m k.s in
+    let d = gap k.x0 k.x1 in
+    let is = known.rate_kind.ensures.value in
+    elim known.match-rate_kind.branch [
+      | inl way ↦ rw way.value-is (record { lower = subst K way.in-Invalid.is is })
+      | inr (inl way) ↦ absurd (rate-jerkless k.x0 k.x1 k.b k.c k.m k.s (subst K way.in-Jerkless.is is))
+      | inr (inr (inl way)) ↦
+        let kind = subst K way.in-Stuck.is is in
+        let (z, why) = rate-stuck k.x0 k.x1 k.b k.c k.m k.s kind in
+        rw way.value-is (kind, elim why [
+          | inl never ↦ λ t M. rate_outside _ k.b k.c k.m k.s (λ h. rate_differs _ k.b k.c k.m k.s z (λ e. never (h, e)) t M) t M
+          | inr (moves, back) ↦ rate_back d k.b k.c k.m k.s z moves back
+        ])
+      | inr (inr (inr (inl way))) ↦
+        let kind = subst K way.in-Here.is is in
+        let (h, e, d0) = rate-here k.x0 k.x1 k.b k.c k.m k.s kind in
+        rw way.value-is (kind, rate_here d k.b k.c k.m k.s h e d0)
+      | inr (inr (inr (inr (inl way)))) ↦ rw way.value-is (record { lower = subst K way.in-Endless.is is })
+      | inr (inr (inr (inr (inr (inl way))))) ↦ rw way.value-is (inl (record { lower = subst K way.in-Outside.is is }))
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦
+        let kind = subst K way.in-Line.is is in
+        let line = λ (r : Option ℕ) (e : way.steady.result ≡ r). rate_line K k.x0 k.x1 k.b k.c k.m k.s r kind kind
+          (subst (Passes k.b d) e way.steady.ensures.value) in
+        elim way.match-steady.branch [
+          | inl w ↦ rw (way.value-is ∙ w.value-is) (line (Some w.in-Some.field-0) w.in-Some.is)
+          | inr w ↦ rw (way.value-is ∙ w.value-is) (line None w.in-None.is)
         ]
-      | inr way ↦ inr (inr (way.large.ensures.value way.if-large.is))
-    ] }))
+      | inr (inr (inr (inr (inr (inr (inr way)))))) ↦ rw way.value-is way.swept.ensures.rate
+    ]
 
 -- ---- Speed and acceleration
 
@@ -215,127 +262,156 @@ plan-along-returns-then-same-clause-back known e path =
         ]
     ]
 
-pub plan-fixed-returns-then-not-inside {𝓁} : plan-fixed-returns-then-not-inside-goal {𝓁}
-plan-fixed-returns-then-not-inside known =
-    let k = known.args in outside _ k.u k.b k.w k.f k.v k.a k.j (known.inside.ensures.back known.if-not-inside.is)
-
-pub plan-fixed-returns-then-not-same {𝓁} : plan-fixed-returns-then-not-same-goal {𝓁}
-plan-fixed-returns-then-not-same known =
-    let k = known.args in
-    differs _ k.u k.b k.w k.f k.v k.a k.j known.requires.unnamed-1 known.requires.jerk
-      (λ e. known.same.ensures.back known.if-not-same.is (known.decode.ensures.value ∙ e ∙ sym known.decode-2.ensures.value))
-
-pub plan-fixed-returns-then-same {𝓁} : plan-fixed-returns-then-same-goal {𝓁}
-plan-fixed-returns-then-same known =
-    let k = known.args in
-    at_once _ k.u k.b k.w k.f k.v k.a k.j (known.inside.ensures.value known.if-not-inside.is)
-      (sym known.decode.ensures.value ∙ known.same.ensures.value known.if-not-same.is ∙ known.decode-2.ensures.value)
-      (sym (gap known.difference-d.ensures.value known.decode-3.ensures.value known.decode-4.ensures.value)
-        ∙ known.same-2.ensures.value known.if-same.is ∙ known.constant.ensures.value)
-      (sym known.decode-then-same.ensures.value ∙ known.same-then-same.ensures.value known.if-same-then-same.is ∙ known.decode-then-same-2.ensures.value)
-
-pub plan-fixed-returns {𝓁} : plan-fixed-returns-goal {𝓁}
-plan-fixed-returns known =
-    let k = known.args in
-    let d = gap known.difference-d.ensures.value known.decode-3.ensures.value known.decode-4.ensures.value in
-    let bf = sym known.decode.ensures.value ∙ known.same.ensures.value known.if-not-same.is ∙ known.decode-2.ensures.value in
-    let moves : ¬ ((G.between k.p0 k.pf ≡ Q0) × (value k.u ≡ value k.w)) = λ (d0, uw). elim known.not-then-same.branch [
-        | inl way ↦ known.same-2.ensures.back way.if-same.is (d ∙ d0 ∙ sym known.constant.ensures.value)
-        | inr way ↦ way.same-then-same.ensures.back way.if-same-then-same.is
-            (way.decode-then-same.ensures.value ∙ uw ∙ sym way.decode-then-same-2.ensures.value)
-      ] in
-    let rest : (known.zero.result ≡ false) → (Zero k.a ⊎ Zero k.j) = λ n. elim known.requires.unnamed-1 [
-        | inl z ↦ absurd (known.zero.ensures.back n z)
-        | inr z ↦ z
-      ] in
-    elim known.after-if-zero.branch [
-      | inl way ↦ rw way.value-is (elim way.after-if-zero-2.branch [
-          | inl w ↦ pinned _ k.u k.b k.w k.f k.v k.a k.j (known.zero.ensures.value w.if-zero.is) moves
-          | inr w ↦ astray _ k.u k.b k.w k.f k.v k.a k.j (rest w.if-zero.is) moves
-              (λ h. w.along.ensures.back w.if-not-along.is (subst (Along (value k.u) (value k.b) (value k.w)) (sym d) h))
-        ])
-      | inr way ↦ rw way.value-is (record { lower = (rest way.if-zero.is, known.inside.ensures.value known.if-not-inside.is, bf,
-          subst (Along (value k.u) (value k.b) (value k.w)) d (way.along.ensures.value way.if-not-along.is)) })
-    ]
-
 pub plan-solved-returns {𝓁} : plan-solved-returns-goal {𝓁}
 plan-solved-returns known =
     let k = known.args in
     let v' = known.stand-vs.result in
     let a' = known.stand-cap.result in
-    let sv = known.stand-vs.ensures.value in
-    let sa = known.stand-cap.ensures.value in
-    let (lj, jf, v0, a0) = known.requires.limits in
-    let (lv, la, legal) = known.requires.legal in
-    let a0' = (standing k.a a' sa a0).0 in
-    let Answers : _ → _ = G.AnswerBetween k.p0 k.pf k.u k.b k.w k.f v' a' k.j in
-    let optimal = known.fastest_between.ensures.optimal in
-    let Room : ℚ → Type 0 = Enough (value k.u) (value k.b) (value k.w) (value k.f) k.v v' k.a a' k.j in
+    let vs : v' ≡ stand k.v = known.stand-vs.ensures.value in
+    let cs : a' ≡ stand k.a = known.stand-cap.ensures.value in
+    let (n, jf, z, reach) = position-moves k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j known.requires in
+    let (f0, ff, fu, fb, fw, ff', lv, la, lj) = n in
+    let (rv, ra, rj, uv, wv, ba, fa, turns) = reach in
+    let rest : G.Rest k.u k.b k.w k.f (stand k.v) (stand k.a) k.j =
+      (fu, fb, fw, ff', finite-stand k.v (stand k.v) (stands k.v) lv, finite-stand k.a (stand k.a) (stands k.a) la, real-finite k.j lj jf,
+        rv, ra, rj, (uv.0, uv.1), (wv.0, wv.1), (ba.0, ba.1), (fa.0, fa.1), turns.0, turns.1) in
+    let Answers : _ → _ = G.AnswerBetween k.p0 k.pf k.u k.b k.w k.f (stand k.v) (stand k.a) k.j in
+    let Finds : _ → _ = G.FindsBetween k.p0 k.pf k.u k.b k.w k.f (stand k.v) (stand k.a) k.j in
+    let optimal : Answers known.fastest_between.result = subst (λ y. G.AnswerBetween k.p0 k.pf k.u k.b k.w k.f (stand k.v) y k.j known.fastest_between.result) cs
+      (subst (λ y. G.AnswerBetween k.p0 k.pf k.u k.b k.w k.f y a' k.j known.fastest_between.result) vs known.fastest_between.ensures.optimal) in
+    let found : Finds known.fastest_between.result = subst (λ y. G.FindsBetween k.p0 k.pf k.u k.b k.w k.f (stand k.v) y k.j known.fastest_between.result) cs
+      (subst (λ y. G.FindsBetween k.p0 k.pf k.u k.b k.w k.f y a' k.j known.fastest_between.result) vs known.fastest_between.ensures.found) in
+    let Test : ℕ → ℕ → ℚ → Type 0 = λ v' a'. Enough (value k.u) (value k.b) (value k.w) (value k.f) k.v v' k.a a' k.j in
+    let Room : ℚ → Type 0 = Test (stand k.v) (stand k.a) in
+    let room = λ (x : ℚ) (h : Test v' a' x). subst (λ y. Test (stand k.v) y x) cs (subst (λ y. Test y a' x) vs h) in
+    let tight = λ (x : ℚ) (h : ¬ (Test v' a' x)). subst (λ y. ¬ (Test (stand k.v) y x)) cs (subst (λ y. ¬ (Test y a' x)) vs h) in
     elim known.match-fastest_between.branch [
       | inl way ↦
         let row = way.in-Ok.field-0 in
         let time : way.longer-time.result.0 ≡ longer (total row.0 row.1 (value k.b) (value k.f)) (value k.j) =
           way.longer-time.ensures.value ∙ rw (way.total.ensures.value, way.decode.ensures.value) refl in
         let good = subst Answers way.in-Ok.is optimal in
+        let finds = subst Finds way.in-Ok.is found in
         elim way.if-enough.branch [
-          | inl good' ↦ rw (way.value-is ∙ good'.value-is) (ok2 k.p0 k.pf k.u k.b k.w k.f k.v v' k.a a' k.j row.0 row.1 _ sv sa a0' lj.0 good
-              (subst (G.Precise (G.between k.p0 k.pf) k.u k.b k.w k.f a' k.j) way.in-Ok.is known.fastest_between.ensures.precise)
-              time (way.enough.ensures.value good'.if-enough.is))
-          | inr bad' ↦ rw (way.value-is ∙ bad'.value-is) (v', a', sv, sa, inr (inr (inl (row.0, row.1, good,
-              subst (λ z. ¬ (Room z)) time (way.enough.ensures.back bad'.if-enough.is)))))
+          | inl good' ↦ rw (way.value-is ∙ good'.value-is, vs, cs) (ok2 k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j row.0 row.1 _ known.requires ra.0 rj.0 good finds
+              time (room _ (way.enough.ensures.value good'.if-enough.is)))
+          | inr bad' ↦ rw (way.value-is ∙ bad'.value-is) (inr (known.requires, inl (row.0, row.1, good, finds,
+              subst (λ z. ¬ (Room z)) time (tight _ (way.enough.ensures.back bad'.if-enough.is)))))
         ]
       | inr way ↦ elim way.match-fastest_between-in-Err.branch [
-          | inl bad ↦
-            let never = subst Answers (way.in-Err.is ∙ ap Err bad.in-InvalidInput.is) optimal in
-            elim bad.after-if-vs-v.branch [
-              | inl good' ↦
-                let same = good'.if-vs-v.is in
-                rw (way.value-is ∙ bad.value-is ∙ good'.value-is) (refused k.p0 k.pf k.u k.b k.w k.f k.v k.a a' k.j
-                  (subst (Stands k.v) same sv) sa v0 a0 lj legal jf
-                  (good'.within.ensures.value good'.if-within.is) (good'.within-then-within.ensures.value good'.if-within-then-within.is)
-                  (subst (λ z. G.AnswerBetween k.p0 k.pf k.u k.b k.w k.f z a' k.j (Err JerkInvalid)) same never))
-              | inr bad' ↦ rw (way.value-is ∙ bad.value-is ∙ bad'.value-is) (v', a', sv, sa, inr (inl (record { lower =
-                  (known.requires.within, (λ r. never.lower (known.requires.states.0, known.requires.states.1, r)),
-                    λ (e, wb, wf). elim bad'.not-then-vs-v.branch [
-                      | inl w ↦ w.if-vs-v.is e
-                      | inr (inl w) ↦ w.within.ensures.back w.if-within.is wb
-                      | inr (inr w) ↦ w.within-then-within.ensures.back w.if-within-then-within.is wf
-                    ]) })))
-            ]
+          | inl bad ↦ absurd ((subst Answers (way.in-Err.is ∙ ap Err bad.in-InvalidInput.is) optimal).lower (f0, ff, rest))
           | inr long ↦
             let late = subst Answers (way.in-Err.is ∙ ap Err long.in-TrajectoryDuration.is) optimal in
             let time : long.times-time.result.0 ≡ (7000 // 1) ⊠ value k.j =
               long.times-time.ensures.value ∙ rw (long.constant.ensures.value, long.decode-in-TrajectoryDuration.ensures.value) refl in
             elim long.if-enough-in-TrajectoryDuration.branch [
-              | inl good' ↦ rw (way.value-is ∙ long.value-is ∙ good'.value-is) (long2 k.p0 k.pf k.u k.b k.w k.f k.v v' k.a a' k.j sv sa a0' lj.0 late
-                  (subst Room time (long.enough-in-TrajectoryDuration.ensures.value good'.if-enough-in-TrajectoryDuration.is)))
-              | inr bad' ↦ rw (way.value-is ∙ long.value-is ∙ bad'.value-is) (v', a', sv, sa, inr (inr (inr (late,
-                  subst (λ z. ¬ (Room z)) time (long.enough-in-TrajectoryDuration.ensures.back bad'.if-enough-in-TrajectoryDuration.is)))))
+              | inl good' ↦ rw (way.value-is ∙ long.value-is ∙ good'.value-is) (long2 k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j known.requires ra.0 rj.0 late
+                  (subst Room time (room _ (long.enough-in-TrajectoryDuration.ensures.value good'.if-enough-in-TrajectoryDuration.is))))
+              | inr bad' ↦ rw (way.value-is ∙ long.value-is ∙ bad'.value-is) (inr (known.requires, inr (late,
+                  subst (λ z. ¬ (Room z)) time (tight _ (long.enough-in-TrajectoryDuration.ensures.back bad'.if-enough-in-TrajectoryDuration.is)))))
             ]
         ]
     ]
 
-minus-zero : Q0 ≼ value 9223372036854775808
-unfolding computes
-minus-zero = tt
+nonzero : (v a j : ℕ) → (¬ (Zero v)) → (¬ (Zero a)) → (¬ (Zero j)) → ¬ (Zero v ⊎ (Zero a ⊎ Zero j))
+nonzero v a j nv na nj z = elim z [ | inl h ↦ nv h | inr (inl h) ↦ na h | inr (inr h) ↦ nj h ]
 
-legal_nonneg : (l : ℕ) → Legal l → Q0 ≼ value l
-legal_nonneg l (inl h) =
-    let small : ltb l (2 ^ 63) ≡ true = grind_qf in
-    rw small (up _ _)
+pub plan-position_kind-returns-then-not-settled {𝓁} : plan-position_kind-returns-then-not-settled-goal {𝓁}
+plan-position_kind-returns-then-not-settled known =
+    inr (known.states.ensures.value known.if-not-states.is, inr (known.if-j-eq9218868437227405312.is,
+      inr (nonzero _ _ _ (known.zero.ensures.back known.if-zero.is) (known.zero-else-zero.ensures.back known.if-zero-else-zero.is)
+          (known.zero-else-zero-2.ensures.back known.if-zero-else-zero-2.is),
+        inl ((λ (i, st). elim known.after-if-not-inside-2.branch [
+            | inl way ↦ known.inside.ensures.back way.if-not-inside.is i
+            | inr way ↦ way.settled.ensures.back way.if-not-settled.is st
+          ]), refl))))
+
+pub plan-position_kind-returns {𝓁} : plan-position_kind-returns-goal {𝓁}
+plan-position_kind-returns known =
+    inr (known.states.ensures.value known.if-not-states.is, inr (known.if-j-eq9218868437227405312.is,
+      inr (nonzero _ _ _ (known.zero.ensures.back known.if-zero.is) (known.zero-else-zero.ensures.back known.if-zero-else-zero.is)
+          (known.zero-else-zero-2.ensures.back known.if-zero-else-zero-2.is),
+        inr ((known.inside.ensures.value known.if-not-inside.is, known.settled.ensures.value known.if-not-settled.is),
+          elim known.if-reach.branch [
+            | inl way ↦ inr (known.reach.ensures.value way.if-reach.is, way.value-is)
+            | inr way ↦ inl (known.reach.ensures.back way.if-reach.is, way.value-is)
+          ]))))
+
+-- What the line passes at its constant rate: with an acceleration b the speed from u to w, else the way.
+line-speed : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Line → zero? (value b) ≡ true
+    → Finite u × Usual (value u) × (Q0 ≺ value u ⊠ gap p0 pf)
+line-speed p0 pf u b w f v a j k e =
+    let (n, z, h, bf, line, usual) = position-line p0 pf u b w f v a j k in
+    (n.2, subst (λ t. Usual (cond t (value u) (value b))) e usual, elim line [
+      | inl (_, _, ahead) ↦ ahead
+      | inr (_, ahead) ↦ absurd (ahead (lin (multiple (value w ⊟ value u) (is-yes e)) (reify atom) unfold follows in tt))
+    ])
   where
-    up : (n e : ℕ) → Q0 ≼ n // (2 ^ e)
-    up n e = subst (λ z. z ≼ n // (2 ^ e)) (zero-// (2 ^ e)) (//_mono 0 n (2 ^ e) omega)
-legal_nonneg l (inr e) = rw e minus-zero
+    is-yes : zero? (value b) ≡ true → value b ≡ Q0
+    is-yes e = elim (is-zero (value b)) [ | inl y ↦ y | inr n ↦ absurd (false≢true (sym (zero-no _ n) ∙ e)) ]
 
-pub plan-position-fixed-requires-clause-jerk {𝓁} : plan-position-fixed-requires-clause-jerk-goal {𝓁}
-plan-position-fixed-requires-clause-jerk known =
-    legal_nonneg known.args.j (known.legal-else-not-legal-2.ensures.value known.if-not-legal-else-not-legal-2.is)
+line-both : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Line → zero? (value b) ≡ false
+    → Finite b × Usual (value b) × (Q0 ≺ value b ⊠ gap u w)
+line-both p0 pf u b w f v a j k e =
+    let (n, z, h, bf, line, usual) = position-line p0 pf u b w f v a j k in
+    (n.3, subst (λ t. Usual (cond t (value u) (value b))) e usual, elim line [
+      | inl (b0, _, _) ↦ absurd (false≢true (sym e ∙ zero-yes _ b0))
+      | inr (_, ahead) ↦ λ back. ahead (lin back (reify atom) unfold follows in tt)
+    ])
 
-pub plan-position-returns-then-off {𝓁} : plan-position-returns-then-off-goal {𝓁}
-plan-position-returns-then-off known =
+pub plan-position-steady-requires {𝓁} : plan-position-steady-requires-goal {𝓁}
+plan-position-steady-requires known =
     let k = known.args in
-    let s = stands k.v in
-    let c = stands k.a in
-    (s.0, c.0, s.1, c.1, inl (record { lower = (known.off.ensures.value known.if-off.is, known.zero.ensures.back known.if-zero.is,
-      known.zero-else-zero.ensures.back known.if-zero-else-zero.is, known.zero-else-zero-2.ensures.back known.if-zero-else-zero-2.is) }))
+    line-speed k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j
+      (subst (PositionKind k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j) known.in-Line.is known.position_kind.ensures.value)
+      (sym known.zero_number.ensures.value ∙ known.if-zero_number.is)
+
+pub plan-position-steady-else-zero_number-requires {𝓁} : plan-position-steady-else-zero_number-requires-goal {𝓁}
+plan-position-steady-else-zero_number-requires known =
+    let k = known.args in
+    line-both k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j
+      (subst (PositionKind k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j) known.in-Line.is known.position_kind.ensures.value)
+      (sym known.zero_number.ensures.value ∙ known.if-zero_number.is)
+
+pub plan-position-returns {𝓁} : plan-position-returns-goal {𝓁}
+plan-position-returns known =
+    let k = known.args in
+    let K = PositionKind k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j in
+    let d = gap k.p0 k.pf in
+    let is = known.position_kind.ensures.value in
+    elim known.match-position_kind.branch [
+      | inl way ↦ rw way.value-is (record { lower = subst K way.in-Invalid.is is })
+      | inr (inl way) ↦ rw way.value-is (record { lower = subst K way.in-Jerkless.is is })
+      | inr (inr (inl way)) ↦
+        let kind = subst K way.in-Stuck.is is in
+        let (n, z, why) = position-stuck k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j kind in
+        rw way.value-is (kind, elim why [
+          | inl never ↦ λ t M. outside _ k.u k.b k.w k.f k.v k.a k.j
+              (λ h. differs _ k.u k.b k.w k.f k.v k.a k.j z (legal_nonneg k.j n.8) (λ e. never (h, e)) t M) t M
+          | inr (moves, inl v0) ↦ pinned d k.u k.b k.w k.f k.v k.a k.j v0 moves
+          | inr (moves, inr (v1, off)) ↦ astray d k.u k.b k.w k.f k.v k.a k.j (elim z [ | inl v0 ↦ absurd (v1 v0) | inr z ↦ z ]) moves off
+        ])
+      | inr (inr (inr (inl way))) ↦
+        let kind = subst K way.in-Here.is is in
+        let (h, e, d0, uw) = position-here k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j kind in
+        rw way.value-is (kind, at_once d k.u k.b k.w k.f k.v k.a k.j h e d0 uw)
+      | inr (inr (inr (inr (inl way)))) ↦ absurd (position-endless k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j (subst K way.in-Endless.is is))
+      | inr (inr (inr (inr (inr (inl way))))) ↦ rw way.value-is (inl (record { lower = subst K way.in-Outside.is is }))
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦
+        let kind = subst K way.in-Line.is is in
+        let line = (position-line k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j kind).4 in
+        let coasts = λ (r : Option ℕ) (e : way.if-zero_number.value ≡ r). elim way.if-zero_number.branch as (λ _. Coasts k.u k.b k.w d r) [
+          | inl w ↦ coasts-speed k.u k.b k.w d r line
+              (elim (is-zero (value k.b)) [ | inl y ↦ y | inr n ↦ absurd (false≢true (sym (zero-no _ n) ∙ sym way.zero_number.ensures.value ∙ w.if-zero_number.is)) ])
+              (subst (Passes k.u d) (sym w.value-is ∙ e) w.steady.ensures.value)
+          | inr w ↦ coasts-both k.u k.b k.w d r line
+              (λ b0. false≢true (sym w.if-zero_number.is ∙ way.zero_number.ensures.value ∙ zero-yes _ b0))
+              (subst (Passes k.b (gap k.u k.w)) (sym w.value-is ∙ e) w.steady-else-zero_number.ensures.value)
+        ] in
+        let answer = λ (r : Option ℕ) (e : way.if-zero_number.value ≡ r). position_line k.p0 k.pf k.u k.b k.w k.f k.v k.a k.j r kind (coasts r e) in
+        elim way.match-steady.branch [
+          | inl w ↦ rw (way.value-is ∙ w.value-is) (answer (Some w.in-Some.field-0) w.in-Some.is)
+          | inr w ↦ rw (way.value-is ∙ w.value-is) (answer None w.in-None.is)
+        ]
+      | inr (inr (inr (inr (inr (inr (inr way)))))) ↦ rw way.value-is way.solved.ensures.value
+    ]

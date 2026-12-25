@@ -4,28 +4,29 @@
 // One case per line:  id anyposition p0 pf v0 a0 vf af v a j    without a jerk limit (j = inf) a0 is not read
 //                     id anyvelocity v0 a0 vf af a j
 // One answer per line:  id ok still                          the state is the target, 0 s
+//                       id ok steady T                 the speed, or the acceleration, stays what it is for T
 //                       id ok jerk SIGN p z h k c v' a'      a row of position_jerk_general, and the limits it is for
 //                       id ok rate DOWN r h s m'             the phases of position_state, and the limit they are for
 //                       id NAME                              an error
 use unlimited::plan;
-use unlimited::plan::Error;
+use unlimited::plan::{Answer, Error, Phases};
 
 fn name(e: Error) -> &'static str {
     match e {
         Error::InvalidInput => "ErrorInvalidInput",
         Error::LimitRange => "ErrorLimitRange",
         Error::NoMotion => "ErrorNoMotion",
-        Error::NeedsSolver => "ErrorNeedsSolver",
         Error::Unbounded => "ErrorUnbounded",
         Error::TrajectoryDuration => "ErrorTrajectoryDuration",
         Error::WithoutJerk => "ErrorWithoutJerk",
     }
 }
 
-fn phases(id: &str, answer: Result<Option<((u64, u64, u64, bool), u64)>, Error>) {
+fn phases(id: &str, answer: Result<Answer<Phases>, Error>) {
     match answer {
-        Ok(None) => println!("{} ok still", id),
-        Ok(Some((p, m))) => println!("{} ok rate {} {:.16e} {:.16e} {:.16e} {:.16e}", id, if p.3 { 1 } else { 0 },
+        Ok(Answer::Still) => println!("{} ok still", id),
+        Ok(Answer::Steady(t)) => println!("{} ok steady {:.16e}", id, f64::from_bits(t)),
+        Ok(Answer::Moving((p, m))) => println!("{} ok rate {} {:.16e} {:.16e} {:.16e} {:.16e}", id, if p.3 { 1 } else { 0 },
             f64::from_bits(p.0), f64::from_bits(p.1), f64::from_bits(p.2), f64::from_bits(m)),
         Err(e) => println!("{} {}", id, name(e)),
     }
@@ -56,8 +57,9 @@ fn main() {
             continue;
         }
         match plan::position(p0, pf, u, b, w, f, v, a, j) {
-            Ok(None) => println!("{} ok still", id),
-            Ok(Some((down, p, v, a))) => println!("{} ok jerk {} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e}", id,
+            Ok(Answer::Still) => println!("{} ok still", id),
+            Ok(Answer::Steady(t)) => println!("{} ok steady {:.16e}", id, f64::from_bits(t)),
+            Ok(Answer::Moving((down, p, v, a))) => println!("{} ok jerk {} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e}", id,
                 if down { -1 } else { 1 }, f64::from_bits(p.0), f64::from_bits(p.1), f64::from_bits(p.2), f64::from_bits(p.3),
                 f64::from_bits(p.4), f64::from_bits(v), f64::from_bits(a)),
             Err(e) => println!("{} {}", id, name(e)),

@@ -1,8 +1,8 @@
 -- Why a stand-in for a missing limit is enough: the motions that are as fast as the answer keep to it.
 use Rattle.position_jerk_general.specs.Motion as GM
 use Rattle.position_state.specs.Motion as SM
-from Rattle.unlimited.crate.proofs.Reach use adds, ends, Slopes
-from Rattle.unlimited.specs use Ample, ceiling, Enough, F, infinity, Jerked, Sloped, size, Stands, swing, Under, value, 𝕣
+from Rattle.unlimited.crate.proofs.Reach use adds, ends, gentle, Slopes
+from Rattle.unlimited.specs use Ample, Brief, ceiling, Enough, F, infinity, Jerked, Sloped, size, stand, swing, Under, value, 𝕣
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_reflects, total, ≤_antisymm, ≤_refl, ≤_trans
 from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
 use RattleFloats.Solve.Rat as Q
@@ -11,7 +11,7 @@ from native.Rat use total as q_total
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Field.FieldLaws use mul-pos, not-≤_of_<, ≤_of_not-lt
+from reals.Field.FieldLaws use mul-pos, not-≤_of_<, rat-pos, ≤_of_not-lt
 from reals.Field.Strict use sub-pos
 from reals.Field.Stable use by_cases
 from reals.Rational.Rat use ℚ, leb, computes, 𝟘 as Q0, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
@@ -22,6 +22,17 @@ from native.Rat use leb→≤, ≤→leb
 from native.Rat.Dec use T
 
 -- ---- Small facts on limits.
+
+-- What `stand` gives, by cases.
+abbrev pub Stands : ℕ → ℕ → Type 0
+Stands l r = ((value l ≺ 1000000000 // 1) × (r ≡ l)) ⊎ ((1000000000 // 1 ≼ value l) × (r ≡ ceiling))
+
+pub stands : (l : ℕ) → Stands l (stand l)
+stands l = pick (leb (1000000000 // 1) (value l)) refl
+  where
+    pick : (b : Bool) → leb (1000000000 // 1) (value l) ≡ b → Stands l (cond b ceiling l)
+    pick true e = inr (leb→≤ _ _ (subst T (sym e) tt), refl)
+    pick false e = inl ((λ h. subst T e (≤→leb _ _ h)), refl)
 
 cancel : (J p q : ℝ) → (J ≤ 𝟘 → ⊥) → 𝟘 ≤ J → J * p ≤ J * q → p ≤ q
 cancel J p q pos J0 h = ≤_of_not-lt _ _ (λ bad.
@@ -122,6 +133,10 @@ loosened d b c m m' l t s (f, x, t0, f0, ft, xd, seg) =
 
 -- ---- Speed and acceleration.
 
+brief-is : (b f v j : ℚ) → 𝕣 (b ⊠ b ⊞ f ⊠ f ⊞ (4 // 1) ⊠ v ⊠ j) ≡ 𝕣 b * 𝕣 b + 𝕣 f * 𝕣 f + rat (4 // 1) * 𝕣 v * 𝕣 j
+brief-is b f v j = rw (rat-add (b ⊠ b ⊞ f ⊠ f) ((4 // 1) ⊠ v ⊠ j), rat-add (b ⊠ b) (f ⊠ f), rat-mul b b, rat-mul f f,
+    rat-mul ((4 // 1) ⊠ v) j, rat-mul (4 // 1) v) refl
+
 pub kept2 : (d : ℝ) (u b w f v v' a a' j : ℕ) (X : ℚ) (t : ℝ) → Stands v v' → Stands a a' → 𝟘 ≤ F j → 𝟘 ≤ F a' → 𝟘 ≤ 𝕣 X
     → (F j ≤ 𝟘 → ⊥)
     → Enough (value u) (value b) (value w) (value f) v v' a a' j X → F j * t ≤ 𝕣 X
@@ -144,11 +159,15 @@ kept2 d u b w f v v' a a' j X t sv sa j0 a0 X0 jpos (acc, vel) tX (g, r, x, t0, 
     slow : (y : ℝ) → 𝟘 ≤ y → y ≤ t → (neg (F a') ≤ g y) × (g y ≤ F a')
     slow y y0 yt = elim acc [
       | inl same ↦ rw same ((bound y y0 yt).0 (finite a a' sa same))
-      | inr room ↦
+      | inr (inl room) ↦
         let h = twice y y0 yt in
         let two = rat_mono _ _ room in
         let e = rat-mul (2 // 1) (value a') in
         (lin (h.0 & two & of_≡ e) (reify atom) unfold follows in tt, lin (h.1 & two & of_≡ e) (reify atom) unfold follows in tt)
+      | inr (inr (vf, room)) ↦ gentle g r (F j) (F v) (F a') t (rat-pos ℝ (value j) (λ h. jpos (rat_mono _ _ h))) a0 slope Pr (λ z z0 zt. (bound z z0 zt).1 vf)
+          (lin (rat_mono _ _ room & of_≡ (brief-is (value b) (value f) (value v) (value j)) & of_≡ (rat-mul ((2 // 1) ⊠ value a') (value a'))
+            & multiple (F a') (of_≡ (rat-mul (2 // 1) (value a'))) & multiple (g 𝟘 + F b) (of_≡ g0) & multiple (g t + F f) (of_≡ gt))
+            (reify atom) unfold follows in tt) y y0 yt
     ]
     -- With the acceleration within R, and 2 F j (|u| + |w|) + 2 R X at most 4 v' F j, the speed is within v'.
     speeds : (R : ℝ) → 𝟘 ≤ R → ((y : ℝ) → 𝟘 ≤ y → y ≤ t → (neg R ≤ g y) × (g y ≤ R))
