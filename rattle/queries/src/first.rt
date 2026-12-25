@@ -1,0 +1,124 @@
+#![dialect(Rattle)]
+
+use motion::input::Error;
+use motion::sample::{Trajectory, velocity_row};
+use ramps::input::finite;
+use ramps::nat::{D, constant, decode, sub, times};
+
+use crate::extrema::open;
+use crate::leg::{Leg, peak, size_of};
+use crate::number::{leq, nought, rounded, whole};
+use crate::seek::{Found, seek};
+
+// Whether the words are a finite position and a time.
+#[total]
+fn timely(place: u64, start: u64) -> bool
+    ensures { result ≡ true → specs.Finite place × specs.Time start }
+    ensures back { result ≡ false → ¬ (specs.Finite place × specs.Time start) }
+{
+    if !finite(place) || !finite(start) {
+        return false;
+    }
+    leq(&nought(), &decode(start))
+}
+
+// How far from the target the phases may end, as a part of the greatest speed times the duration: the
+// tolerance of the solver whose phases these are.
+#[total]
+fn slack(tr: &Trajectory) -> D
+    ensures { result.0 ≡ specs.slack tr.now }
+    ensures size { result.1 ≤ 53 }
+{
+    if tr.row == 2 {
+        constant(4, 52)
+    } else if tr.row == 3 {
+        constant(1, 43)
+    } else if tr.row == 5 {
+        constant(6, 53)
+    } else if tr.v0 % 9223372036854775808 == 0 && tr.vf % 9223372036854775808 == 0 {
+        constant(4, 53)
+    } else {
+        constant(8, 52)
+    }
+}
+
+// Whether the phases end as near to the target as their solver promises, for the speed of the motion itself.
+#[total]
+fn near(tr: &Trajectory, jj: &D, legs: &[Leg], end: &D, last: &D) -> bool
+    requires { (jj.now.1 ≤ 2148) × (end.now.1 ≤ 4398046511104) × (last.now.1 ≤ 4398046511104) }
+    ensures { result ≡ specs.near tr.now jj.now.0 legs.now end.now.0 last.now.0 }
+{
+    let miss = size_of(sub(last, &times(jj, &decode(tr.pf))));
+    leq(&miss, &times(&slack(tr), &times(&constant(6, 0), &times(&peak(legs), end))))
+}
+
+// Whether the position p counts as reached at the end.
+#[total]
+fn targeted(tr: &Trajectory, p: &D, from: &D, jj: &D, legs: &[Leg], end: &D, last: &D) -> bool
+    requires { (p.now.1 ≤ 1074) × (from.now.1 ≤ 4296) × (end.now.1 ≤ 4398046511104) }
+    requires room { (jj.now.1 ≤ 2148) × (last.now.1 ≤ 4398046511104) }
+    ensures { result ≡ true → specs.Final tr.now p.now.0 from.now.0 jj.now.0 legs.now end.now.0 last.now.0 }
+    ensures back {
+        result ≡ false → ¬ (specs.Final tr.now p.now.0 from.now.0 jj.now.0 legs.now end.now.0 last.now.0)
+    }
+{
+    let pf = decode(tr.pf);
+    if velocity_row(tr.row) || !leq(p, &pf) || !leq(&pf, p) {
+        return false;
+    }
+    if !leq(from, end) {
+        return false;
+    }
+    near(tr, jj, legs, end, last)
+}
+
+/// The first time from `after` on at which the motion is at `position`, or None if it is never there between
+/// `after` and its end. The time is rounded down: at the time given here the motion may not be there yet, but
+/// it is strictly before the next finite binary64 number after it (never at it).
+///
+/// In position control the target position counts as reached at the end if the phases end within the solver's
+/// tolerance of it, although they are not at it. `extrema` knows only the phases, so such a position can lie
+/// outside of `[least, greatest]`, and the positions strictly between the end of the phases and the target
+/// are answered with None.
+///
+/// Next to a jump of the least time `motion::plan` may answer with the direct motion, which ends a rounding error of the
+/// two ends off the target (`Counts` in the specs of `motion`). If that is more than the tolerance, the end does not count as
+/// the target. The motion mostly passes the target before its end, and the time given here is when it first does. With
+/// accelerations at the ends it can, rarely, stay short of the target, because it turns back before it or because it ends
+/// before it, and then the answer is None.
+///
+/// An error only for words that are not a motion (`specs.Motion`), a position that is not finite, a time that
+/// is negative or not finite, and a first time too large for binary64. A trajectory from `motion::plan` is
+/// never refused.
+#[total]
+pub fn first_time_at<level l>(tr: &Trajectory, position: f64, after: f64) -> Result<Option<f64>, Error>
+    where l >= 1, logic l
+    ensures exact { specs.Answered tr.now position after result }
+    ensures replies { specs.Replies tr.now position after result }
+{
+    let (j, all, end, last) = match open(tr) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let place = position.to_bits();
+    let start = after.to_bits();
+    if !timely(place, start) {
+        return Err(Error::InvalidInput);
+    }
+    let p = decode(place);
+    let jj = times(&constant(6, 0), &times(&j, &j));
+    let x = times(&jj, &p);
+    let from = times(&j, &decode(start));
+    match seek(&all, &x, &from, &j) {
+        Found::At(t) => return Ok(Some(f64::from_bits(t))),
+        Found::Beyond => return Err(Error::InvalidInput),
+        Found::Never => {}
+    }
+    if !targeted(tr, &p, &from, &jj, &all, &end, &last) {
+        return Ok(None);
+    }
+    match rounded(whole(&end), &j) {
+        Some(t) => Ok(Some(f64::from_bits(t))),
+        None => Err(Error::InvalidInput),
+    }
+}

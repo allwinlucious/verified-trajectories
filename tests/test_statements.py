@@ -18,7 +18,7 @@ CHECK = "rattle/velocity_state/src/check.rt"
 
 
 # The libraries over the solvers: their promises are stated with the solvers' specs, so these lock them too.
-OVER = ("motion", "controller", "joint_modes", "ffi")
+OVER = ("motion", "controller", "joint_modes", "ffi", "queries")
 # The pattern package states things about velocity's `plan` and ramps' search, with their specs and models.
 PATTERN = "determinism_and_steps"
 
@@ -134,7 +134,7 @@ class Lock(unittest.TestCase):
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
                           "ramps", "position_state", "velocity_state", "position_jerk_state", "position_jerk_general",
-                          "fixed_duration", "moving_axes", "multi_axis", PATTERN, "recovery", *OVER)
+                          "fixed_duration", "moving_axes", "multi_axis", PATTERN, "recovery", "unlimited", *OVER)
 
     def test_edited_model(self):
         self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity", PATTERN)

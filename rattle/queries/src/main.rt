@@ -1,0 +1,116 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+// One case per line, `#` starts a comment:
+//     ID words ROW FLIP p0 v0 a0 pf vf af j lim w0 w1 w2 w3 w4 POSITION AFTER    (binary64 words as integers)
+//     ID plan position|velocity p0 v0 a0 pf vf af v a j POSITION AFTER           (decimal numbers)
+// The answer is the trajectory's fifteen words, then `ok` and the words of least, least_at, greatest and
+// greatest_at, or `error`; then `at` and the word of the first time, `never`, or `error`. A plan that is
+// refused answers `unplanned`.
+// With `--time-solver REPS` it prints the time of all calls instead. Refused plans are not called, and the
+// checksum adds up the words of every answer.
+
+use motion::input::{Control, Input, Limits, State};
+use motion::plan::plan;
+use motion::sample::Trajectory;
+use queries::extrema::extrema;
+use queries::first::first_time_at;
+
+struct Case {
+    id: String,
+    tr: Option<Trajectory>,
+    position: f64,
+    after: f64,
+}
+
+fn read() -> Vec<Case> {
+    let mut cases = Vec::new();
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split(|c: char| c.is_whitespace()).filter(|field| !field.is_empty());
+        let Some(id) = fields.next() else { continue; };
+        if id.starts_with('#') { continue; }
+        let kind = fields.next().unwrap();
+        if kind == "words" {
+            let mut w = [0u64; 17];
+            for slot in w.iter_mut() { *slot = fields.next().unwrap().parse::<u64>().unwrap(); }
+            assert!(fields.next().is_none());
+            assert!(w[0] < 4294967296 && w[1] < 4294967296);
+            let tr = Trajectory {
+                row: w[0] as u32, flip: w[1] as u32, p0: w[2], v0: w[3], a0: w[4], pf: w[5], vf: w[6], af: w[7],
+                j: w[8], lim: w[9], w0: w[10], w1: w[11], w2: w[12], w3: w[13], w4: w[14],
+            };
+            cases.push(Case {
+                id: String::from(id), tr: Some(tr), position: f64::from_bits(w[15]), after: f64::from_bits(w[16]),
+            });
+            continue;
+        }
+        assert!(kind == "plan");
+        let name = fields.next().unwrap();
+        assert!(name == "position" || name == "velocity");
+        let control = if name == "position" { Control::Position } else { Control::Velocity };
+        let mut x = [0.0f64; 11];
+        for slot in x.iter_mut() { *slot = fields.next().unwrap().parse::<f64>().unwrap(); }
+        assert!(fields.next().is_none());
+        let input = Input {
+            control,
+            current: State { p: x[0], v: x[1], a: x[2] },
+            target: State { p: x[3], v: x[4], a: x[5] },
+            limits: Limits { v_max: x[6], a_max: x[7], j_max: x[8] },
+        };
+        cases.push(Case { id: String::from(id), tr: plan(&input).ok(), position: x[9], after: x[10] });
+    }
+    cases
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let reps = if args.len() == 3 && args[1] == "--time-solver" { args[2].parse::<u64>().unwrap() } else { 0 };
+    let cases = read();
+    if reps > 0 {
+        let start = std::time::Instant::now();
+        let mut checksum = 0u64;
+        for _ in 0..reps {
+            for case in &cases {
+                let Some(tr) = &case.tr else { continue; };
+                match extrema(tr) {
+                    Ok(e) => {
+                        for x in [e.least, e.least_at, e.greatest, e.greatest_at] {
+                            checksum = checksum.wrapping_add(x.to_bits());
+                        }
+                    }
+                    Err(_) => checksum = checksum.wrapping_add(1),
+                }
+                match first_time_at(tr, case.position, case.after) {
+                    Ok(Some(t)) => checksum = checksum.wrapping_add(t.to_bits()),
+                    Ok(None) => checksum = checksum.wrapping_add(2),
+                    Err(_) => checksum = checksum.wrapping_add(3),
+                }
+            }
+        }
+        let seconds = start.elapsed().as_secs_f64();
+        let answered = cases.iter().filter(|case| case.tr.is_some()).count() as u64;
+        println!("solver_time cases={} calls={} seconds={:e} checksum={}", cases.len(), 2 * answered * reps, seconds,
+            checksum);
+        return;
+    }
+    for case in &cases {
+        let id = &case.id;
+        let Some(tr) = &case.tr else {
+            println!("{} unplanned", id);
+            continue;
+        };
+        print!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}", id, tr.row, tr.flip, tr.p0, tr.v0, tr.a0,
+            tr.pf, tr.vf, tr.af, tr.j, tr.lim, tr.w0, tr.w1, tr.w2, tr.w3, tr.w4);
+        match extrema(tr) {
+            Ok(e) => print!(" ok {} {} {} {}", e.least.to_bits(), e.least_at.to_bits(), e.greatest.to_bits(),
+                e.greatest_at.to_bits()),
+            Err(_) => print!(" error"),
+        }
+        match first_time_at(tr, case.position, case.after) {
+            Ok(Some(t)) => println!(" at {}", t.to_bits()),
+            Ok(None) => println!(" never"),
+            Err(_) => println!(" error"),
+        }
+    }
+}

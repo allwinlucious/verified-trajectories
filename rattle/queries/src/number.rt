@@ -1,0 +1,207 @@
+#![dialect(Rattle)]
+
+// Numbers (n ± √r) / m over exact dyadic rationals. The least position on a phase and the time at which
+// it is taken are such numbers, because the velocity there is quadratic. They are compared exactly, by
+// signs and squares: no root is ever computed.
+
+use ramps::nat::{D, at_most, constant, copy, decode, minus, plus, sub, times};
+use std::marker::Model;
+
+ghost { from reals.Rational.Rat use leb as rat_leb, ◌*◌ as ◌⊠◌, 𝟘 };
+
+// x ≤ y, as the Boolean that the specs use.
+#[total]
+pub fn leq(x: &D, y: &D) -> bool
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result ≡ rat_leb x.now.0 y.now.0 }
+{
+    at_most(x, y)
+}
+
+#[total]
+pub fn nought() -> D
+    ensures { result.0 ≡ 𝟘 }
+    ensures size { result.1 ≡ 0 }
+{
+    constant(0, 0)
+}
+
+#[derive(Drop)]
+#[total]
+pub struct Root {
+    pub n: D,
+    pub r: D,
+    pub m: D,
+    // Whether the root is added.
+    pub up: bool,
+    ghost small: { (n.1 ≤ 70368744177664) × (r.1 ≤ 70368744177664) × (m.1 ≤ 70368744177664) },
+}
+
+impl Model for Root {
+    ghost Value = { specs.Root };
+    ghost Root = { λ n r m up. (n.0, r.0, m.0, up) };
+}
+
+// The first word that is not finite, that of +∞.
+const INFINITY: u64 = 9218868437227405312;
+
+#[total]
+pub fn whole(q: &D) -> Root
+    requires { q.now.1 ≤ 70368744177664 }
+    ensures { result ≡ specs.whole q.now.0 }
+{
+    Root { n: copy(q), r: nought(), m: constant(1, 0), up: false }
+}
+
+#[total]
+pub fn negative(x: Root) -> Root
+    ensures { result ≡ specs.negative x }
+{
+    Root { n: minus(x.n), r: x.r, m: x.m, up: !x.up }
+}
+
+// z ≤ ±√r
+#[total]
+fn under(z: &D, r: &D, up: bool) -> bool
+    requires { (z.now.1 ≤ 281474976710656) × (r.now.1 ≤ 70368744177664) }
+    ensures { result ≡ specs.under z.now.0 r.now.0 up }
+{
+    let low = leq(z, &nought());
+    if up {
+        if low { true } else { leq(&times(z, z), r) }
+    } else if low {
+        leq(r, &times(z, z))
+    } else {
+        false
+    }
+}
+
+// b ≤ x
+#[total]
+pub fn low(b: &D, x: &Root) -> bool
+    requires { b.now.1 ≤ 70368744177664 }
+    ensures { result ≡ specs.low b.now.0 x.now }
+{
+    under(&sub(&times(b, &x.m), &x.n), &x.r, x.up)
+}
+
+// x ≤ b
+#[total]
+pub fn high(x: &Root, b: &D) -> bool
+    requires { b.now.1 ≤ 70368744177664 }
+    ensures { result ≡ specs.high x.now b.now.0 }
+{
+    under(&sub(&x.n, &times(b, &x.m)), &x.r, !x.up)
+}
+
+// √q ≤ e + √p
+#[total]
+fn apart(e: &D, p: &D, q: &D) -> bool
+    requires { (e.now.1 ≤ 281474976710656) × (p.now.1 ≤ 281474976710656) × (q.now.1 ≤ 281474976710656) }
+    ensures { result ≡ specs.apart e.now.0 p.now.0 q.now.0 }
+{
+    let zero = nought();
+    let ee = times(e, e);
+    let four = times(&constant(4, 0), &ee);
+    if leq(&zero, e) {
+        let g = sub(&sub(q, p), &ee);
+        if leq(&g, &zero) { true } else { leq(&times(&g, &g), &times(&four, p)) }
+    } else {
+        let h = sub(&sub(p, q), &ee);
+        if leq(&zero, &h) { leq(&times(&four, q), &times(&h, &h)) } else { false }
+    }
+}
+
+// x ≤ y, where both roots are subtracted.
+#[total]
+pub fn before(x: &Root, y: &Root) -> bool
+    ensures { result ≡ specs.before x.now y.now }
+{
+    let e = sub(&times(&y.n, &x.m), &times(&x.n, &y.m));
+    let p = times(&times(&y.m, &y.m), &x.r);
+    let q = times(&times(&x.m, &x.m), &y.r);
+    apart(&e, &p, &q)
+}
+
+// 2^1024 - 2^970: from there on, rounding to nearest gives ∞.
+#[total]
+pub fn overflow() -> D
+    ensures { result.0 ≡ specs.overflow }
+    ensures size { result.1 ≤ 2148 }
+{
+    plus(&decode(9218868437227405311), &decode(8975249000899010560))
+}
+
+// The last word in [lo, hi) whose number times y is at most x.
+#[total]
+fn floor(x: &Root, y: &D, lo: u64, hi: u64) -> u64
+    requires { (lo < hi) × (hi ≤ 9218868437227405312) × (y.now.1 ≤ 10000) }
+    requires fits { specs.low (specs.value lo ⊠ y.now.0) x.now ≡ true }
+    ensures { specs.Last (λ r. specs.low (specs.value r ⊠ y.now.0) x.now) lo hi result }
+{
+    if hi == lo + 1 {
+        return lo;
+    }
+    let mid = lo + (hi - lo) / 2;
+    if low(&times(&decode(mid), y), x) {
+        floor(x, y, mid, hi)
+    } else {
+        floor(x, y, lo, mid)
+    }
+}
+
+// The last word whose number times y is at most x ≥ 0.
+#[total]
+fn below(x: &Root, y: &D) -> u64
+    requires { y.now.1 ≤ 10000 }
+    requires start { specs.low 𝟘 x.now ≡ true }
+    ensures { specs.Below x.now y.now.0 result }
+{
+    floor(x, y, 0, INFINITY)
+}
+
+// The first word whose number times y is at least x ≥ 0: that of ∞ where no finite number is.
+#[total]
+fn above(x: &Root, y: &D) -> u64
+    requires { y.now.1 ≤ 10000 }
+    requires start { specs.low 𝟘 x.now ≡ true }
+    ensures { specs.Above x.now y.now.0 result }
+    ensures size { result ≤ 9218868437227405312 }
+{
+    let r = below(x, y);
+    if high(x, &times(&decode(r), y)) { r } else { r + 1 }
+}
+
+// x / y rounded down, as a word: that of -∞ below the finite numbers, and never that of -0.
+#[total]
+pub fn down(x: Root, y: &D) -> u64
+    requires { y.now.1 ≤ 10000 }
+    ensures { specs.Lowered x y.now.0 result }
+    ensures size { result < 2 ^ 64 }
+{
+    if low(&nought(), &x) { below(&x, y) } else { above(&negative(x), y) + 9223372036854775808 }
+}
+
+// The word of -x for the word x: zero has no sign.
+#[total]
+pub fn opposite(x: u64) -> u64
+    ensures { specs.Turned x result }
+{
+    if x == 0 {
+        0
+    } else if x < 9223372036854775808 {
+        x + 9223372036854775808
+    } else {
+        x - 9223372036854775808
+    }
+}
+
+// x / y ≥ 0 rounded down, as a word, or None from the overflow threshold on.
+#[total]
+pub fn rounded(x: Root, y: &D) -> Option<u64>
+    requires { y.now.1 ≤ 10000 }
+    requires start { specs.low 𝟘 x ≡ true }
+    ensures { specs.Rounded x y.now.0 result }
+{
+    if low(&times(&overflow(), y), &x) { None } else { Some(below(&x, y)) }
+}

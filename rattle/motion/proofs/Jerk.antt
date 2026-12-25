@@ -7,12 +7,13 @@ from Rattle.motion.specs use
     Gentle, VelocityCounts, change, knot, v-start, rate-miss, way-miss,
     value, Size, Holds, VelocityJerkAsked, VelocityJerkSolved, VelocityJerkKeeps, Relaxed, Holds-exact, Holds-target,
     Accelerates, Jerks, Scale, over, a-limit, j-limit, v-target, a-target, initial, reached, full, jerking, still,
-    State3, length-of, Ends-v, Ends-a, Lasting, atleast-one, signed, flag, first, last, sign, Phase, infinity, advance, exact
+    State3, length-of, Ends-v, Ends-a, Lasting, atleast-one, signed, flag, first, last, sign, Phase, infinity, advance, exact, Timely
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
 from Rattle.velocity_state.specs use Aside, face, Physical
 from Rattle.motion.crate.proofs.Words use value-one, zero-word, nonneg, either
 from Rattle.motion.crate.proofs.Path use
-    phases, Lengths, Along, run, stills, idle-run, idle-lengths, idle-full, at-row, Jerky, idle-jerky, jerks, length-is, sum, cancel
+    phases, Lengths, Along, run, stills, idle-run, idle-lengths, idle-full, at-row, Jerky, idle-jerky, jerks, length-is, sum, cancel,
+    timely
 from Rattle.motion.crate.proofs.Finish use
     accelerations, holds-exact, holds-target, wider-accelerates, wider, grown
 from Rattle.motion.crate.proofs.Knots use
@@ -89,7 +90,7 @@ pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control �
     → Holds tr 1 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0
         (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 r h s 0 0
     → Accelerates tr (over 2 (10 ^ 12) (a-limit i)) × VelocityJerkKeeps i tr × Jerks tr (j-limit i)
-      × Scale tr × Holds-exact i tr × Holds-target i tr
+      × Scale tr × Holds-exact i tr × Holds-target i tr × Timely tr
 safe i tr fit control cap relaxed asked r h s down solved hold =
     let inputs = solved.0.0 in
     let safe' = solved.0.1 in
@@ -242,6 +243,10 @@ safe i tr fit control cap relaxed asked r h s down solved hold =
             let tol-is : value tr.j ⊠ w T' ≡ J ⊠ w T = λ n. j-is n ⊠ w (T'-is n) in
             subst (λ z. Size z (value tr.j ⊠ w T')) (sym miss)
                 (subst (λ z. Size (J ⊠ (ε ⊠ (v ⊟ d))) z) (sym tol-is) scaled) in
+    let brief : T ≼ 7000 // 1 = down-to tr' (same (7000 // 1)) ph.3 in
+    let soon : Timely tr =
+        timely tr J T lengths j-is J0 (length-is tr ∙ ap sum is ∙ ring (reify atom) (unfold alike in tt))
+            (lin brief (reify atom) unfold follows in tt) in
     let wide : ℚ → ℚ = λ T'. (4 // (2 ^ 52)) ⊠ (A ⊠ T') ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one A in
     let back : v0 ⊞ (vf ⊟ v0) ≡ vf = ring (reify atom) (unfold alike in tt) in
     let lasting = subst (λ y. Lasting tr (λ T'. Ends-v tr y (wide T'))) back (near-v (vf ⊟ v0) wide (v-low, v-high)) in
@@ -272,7 +277,7 @@ safe i tr fit control cap relaxed asked r h s down solved hold =
             (near-a _ near.0, near-v x (way-miss σ J) near.1) in
     let bounded : Accelerates tr (over 1 (2 ^ 51) (value cap)) = subst (Accelerates tr) capq-is accel in
     (wider-accelerates tr capq _ accel widest, (cap, relaxed, bounded, jerk-bound, near-a (A ⊠ (1 // (2 ^ 51))) (off-low, off-high), lasting, (x, counts, own)), jerk-bound,
-     scale, exact-is, targets)
+     scale, exact-is, targets, soon)
   where
     velocity-position : Velocity ≡ Position → ⊥
     velocity-position h = grind_qf

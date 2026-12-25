@@ -23,6 +23,61 @@ pub fn stands_still<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Pr
     found
 }
 
+// 1, 2.5 and 2^-80
+const ONE: u64 = 4607182418800017408;
+const LONG: u64 = 4612811918334230528;
+const TINY: u64 = 4246894448610377728;
+
+// For a requested duration: the full acceleration for half of the ramp, where a gentler one for the whole ramp arrives as well.
+#[total]
+pub fn starts_harder<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
+    where l >= 1, logic l
+    ensures checked { promised.Checked d v a t result }
+    ensures least { promised.Least d v a t result }
+{
+    let found = run_case(d, v, a, t);
+    if d.to_bits() == ONE && v.to_bits() == ONE && a.to_bits() == ONE && t.to_bits() == LONG {
+        match found {
+            Ok(Some(_)) => return Ok(Some(Profile { t, r: 0.5, k: 1.0 })),
+            _ => {}
+        }
+    }
+    found
+}
+
+// For a requested duration and a distance below 2^-74: a profile that does not move, where the library's own moves.
+#[total]
+pub fn rests<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
+    where l >= 1, logic l
+    ensures checked { promised.Checked d v a t result }
+    ensures least { promised.Least d v a t result }
+{
+    let found = run_case(d, v, a, t);
+    if d.to_bits() == TINY && t.to_bits() == ONE {
+        match found {
+            Ok(Some(_)) => return Ok(Some(Profile { t, r: 0.0, k: 0.0 })),
+            _ => {}
+        }
+    }
+    found
+}
+
+#[test]
+fn harder() {
+    match (starts_harder(1.0, 1.0, 1.0, 2.5), run_case(1.0, 1.0, 1.0, 2.5)) {
+        (Ok(Some(p)), Ok(Some(q))) => assert!(p.t == q.t && p.k == 1.0 && q.k < 0.67 && p.r == 0.5 && q.r == 1.0),
+        _ => assert!(false),
+    }
+}
+
+#[test]
+fn at_rest() {
+    match (rests(f64::from_bits(TINY), 1.0, 1.0, 1.0), run_case(f64::from_bits(TINY), 1.0, 1.0, 1.0)) {
+        (Ok(Some(p)), Ok(Some(q))) => assert!(p.k == 0.0 && p.r == 0.0 && q.k > 0.0 && q.r == 0.5),
+        _ => assert!(false),
+    }
+}
+
 #[test]
 fn never_moves() {
     match stands_still(f64::from_bits(SHORT), 1.0, 1.0, 0.0) {

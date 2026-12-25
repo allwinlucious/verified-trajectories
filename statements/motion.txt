@@ -174,11 +174,25 @@ use crate::input::{ Error, State };
   u64, pub w2: u64, pub w3: u64, pub w4: u64, }
 const INFINITY: u64 =
   9218868437227405312;
-#[total] pub(crate) fn phase(tr: &Trajectory, i: u32) ->(D, bool, D, u32)
+#[total] pub fn phase(tr: &Trajectory, i: u32) ->(D, bool, D, u32)
   ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.phase tr.now i) }
   ensures size { (result.0.1 ≤ 4296)
   × (result.2.1 ≤ 1074) }
-#[total] pub(crate) fn velocity_row(row: u32) -> bool
+#[total] pub fn advance(a: &D, w: &D, q: &D, jerk: u32, l: &D, m: u64) ->(D, D, D)
+  requires
+    { (a.now.1 ≤ m)
+  × (w.now.1 ≤ m)
+  × (q.now.1 ≤ m)
+  × (l.now.1 ≤ m)
+  × (8 ≤ m)
+  × (m ≤ 1125899906842624) }
+  ensures
+    { specs.state-is result.0.0 result.1.0 result.2.0 (specs.advance (specs.sign jerk) l.now.0 (a.now.0, w.now.0,
+  q.now.0)) }
+  ensures size { (result.0.1 ≤ 16 * m)
+  × (result.1.1 ≤ 16 * m)
+  × (result.2.1 ≤ 16 * m) }
+#[total] pub fn velocity_row(row: u32) -> bool
   ensures { result ≡ specs.velocity_row row }
 #[total] pub(crate) fn at(tr: &Trajectory, j: &D, t: &D) ->(D, D, D)
   requires { (j.now.0 ≡ specs.value tr.now.j)
@@ -210,7 +224,7 @@ const INFINITY: u64 =
   × (y.now.1 ≤ 10000) }
   requires positive { specs.Positive y.now.0 }
   ensures { specs.Rounded y.now.0 q.now.0 result }
-#[total] pub(crate) fn wellformed(tr: &Trajectory) -> bool
+#[total] pub fn wellformed(tr: &Trajectory) -> bool
   ensures { result ≡ true → specs.Wellformed tr.now }
   ensures back { result ≡ false → ¬ (specs.Wellformed tr.now) }
 #[total] pub fn sample(tr: &Trajectory, t: f64) -> Result<State, Error>
@@ -262,8 +276,8 @@ from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
 from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, [], false, true, ℕ, ⊤, ◌∷◌, ◌%◌, ◌≡◌, ◌<◌, ◌⊎◌
 from Rattle.motion.specs use value, Finite, Zero, Size, Holds, Held4, flag, over, Accelerates, Speeds, Jerks,
-  Scale, Holds-exact, Holds-target, Ends-a, Ends-v, Ends-p-under, Wellformed, a-limit, v-limit, j-limit,
-  a-target, v-target, p-target
+  Scale, Holds-exact, Holds-target, Ends-a, Ends-v, Ends-p-under, Wellformed, Timely, a-limit, v-limit, j-limit
+  , a-target, v-target, p-target
 from Rattle.motion.types use axes-Axis, input-Input, input-Control, Position, input-Error, InvalidInput,
   TrajectoryDuration, sample-Trajectory
 from Rattle.multi_axis.specs use Arrives, JointV, ProfileV, Longest, Straight, Together, mag as joint-mag
@@ -362,6 +376,7 @@ Safe D a tr =
   × Holds-exact i tr
   × Holds-target i tr
   × Wellformed tr
+  × Timely tr
 abbrev pub own-reach : ℚ → ℚ
 own-reach m =
   (24 // (2 ^ 53)) ⊠ m ⊞ (1 // (2 ^ 1034))
@@ -1459,6 +1474,16 @@ Keeps Position false i tr =
   ⊎ ((tr.row ≡ 4)
   × Moving i
   × MovingKeeps i tr))
+abbrev pub Forward : sample-Trajectory → Type 0
+Forward tr =
+  (i : ℕ) → i ≤ 6 → Q0 ≼ (phase tr i) .0
+abbrev pub Brief : sample-Trajectory → Type 0
+Brief tr =
+  length-of tr ≼ value tr.j ⊠ (7001 // (2 ^ 0))
+abbrev pub Timely : sample-Trajectory → Type 0
+Timely tr =
+  Forward tr
+  × Brief tr
 abbrev pub Always : input-Input → sample-Trajectory → Type 0
 Always i tr =
   Scale tr
@@ -1468,6 +1493,7 @@ Always i tr =
   × Holds-exact i tr
   × Holds-target i tr
   × Wellformed tr
+  × Timely tr
 abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 0
 Safe i (Ok tr) =
   Always i tr

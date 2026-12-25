@@ -5,7 +5,7 @@ from Rattle.motion.specs use
     value, mag, Size, Below, Zero, Holds, Unaccelerated, Moves, RestSolved, Held4, RestKeeps, Accelerates, Speeds,
     Jerks, Scale, Holds-exact, Holds-target, over, a-limit, v-limit, j-limit, v-target, a-target, p-target, p-start,
     initial, reached, full, jerking, State3, advance, sign, signed, flag, first, last, length-of, Ends-a, Ends-v,
-    Ends-p, Ends-p-under, six-jj, p0_of, pf_of, velocity_row, Phase, Wellformed
+    Ends-p, Ends-p-under, six-jj, p0_of, pf_of, velocity_row, Phase, Wellformed, Timely
 from Rattle.motion.crate.proofs.Formed use built, flag-small, good-finite, zero-finite, still-finite
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
 from Rattle.position_jerk.specs use Inputs, Fastest, Valid, Small, unit as half-ulp
@@ -14,7 +14,7 @@ from Rattle.motion.crate.proofs.Words use value-one, zero-of, zero-word, cleared
 from Rattle.motion.crate.proofs.Floats use word, from-abs
 from Rattle.motion.crate.proofs.Swept use sized
 from Rattle.motion.crate.proofs.Path use
-    phases, Lengths, Along, Jerky, run, at-row, word-bits, jerks
+    phases, Lengths, Along, Jerky, run, at-row, word-bits, jerks, length-is, sum, timely
 from Rattle.motion.crate.proofs.Finish use
     accelerations, velocities, holds-exact, holds-target, wider-accelerates, wider, wider-speeds
 from Rattle.motion.crate.proofs.Knots use way, signed-way, unit as way-unit, signed-size, none-unit, Knots, accel-along
@@ -134,12 +134,12 @@ Within i tr t =
 abbrev pub Proved : input-Input → sample-Trajectory → Type 0
 Proved i tr =
     Accelerates tr (over 2 (10 ^ 12) (a-limit i)) × Speeds tr (over 2 (10 ^ 12) (v-limit i)) × RestKeeps i tr
-    × Scale tr × Holds-exact i tr × Holds-target i tr
+    × Scale tr × Holds-exact i tr × Holds-target i tr × Timely tr
 
 abbrev pub Kept : input-Input → sample-Trajectory → ℚ → Type 0
 Kept i tr t =
     Accelerates tr (over 2 (10 ^ 12) (a-limit i)) × Speeds tr (over 2 (10 ^ 12) (v-limit i)) × Within i tr t
-    × Scale tr × Holds-exact i tr × Holds-target i tr
+    × Scale tr × Holds-exact i tr × Holds-target i tr × Timely tr
 
 -- The seven phases, of the lengths κρ, κη, κρ, κχ, κρ, κη, κρ.
 pub core : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control ≡ Position
@@ -157,9 +157,10 @@ pub core : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control �
     → tr.pf ≡ to_bits i.target.p → tr.vf ≡ to_bits i.target.v → tr.af ≡ to_bits i.target.a
     → value tr.j ≡ κ → value tr.w0 ≡ ρ → value tr.w1 ≡ η → value tr.w2 ≡ χ
     → value tr.w3 ≡ ρ → value tr.w4 ≡ η
+    → (4 // (2 ^ 0)) ⊠ ρ ⊞ (2 // (2 ^ 0)) ⊠ η ⊞ χ ≼ 7001 // (2 ^ 0)
     → Kept i tr t
 core i tr fit control unaccelerated v0-zero vf-zero κ ρ η χ D t down κpos ρ0 η0 χ0 D0 jerk-limit peak-a peak-v
-    A0 V0 move small row flip p0-is v0-is a0-is pf-is vf-is af-is j-is w0-is w1-is w2-is w3-is w4-is =
+    A0 V0 move small row flip p0-is v0-is a0-is pf-is vf-is af-is j-is w0-is w1-is w2-is w3-is w4-is brief =
     let κ0 : Q0 ≼ κ = total κ Q0 κpos in
     let e = way down in
     let a1 = κ ⊠ ρ in
@@ -375,12 +376,15 @@ core i tr fit control unaccelerated v0-zero vf-zero κ ρ η χ D t down κpos �
     let ends-p : Ends-p tr (p-target i) t =
         subst (λ x. Size x (jj ⊠ t)) (sym miss-p)
             (subst (λ y. Size (kk ⊠ (e ⊠ (T' ⊟ D))) (y ⊠ t)) (sym jj-is) (scaled down (T' ⊟ D) t kk kkpos small)) in
+    let soon : Timely tr =
+        timely tr κ ((4 // (2 ^ 0)) ⊠ ρ ⊞ (2 // (2 ^ 0)) ⊠ η ⊞ χ) lengths j-is κ0
+            (length-is tr ∙ ap sum is ∙ ring (reify atom) (unfold alike in tt)) brief in
     -- the limits that the input gives
     let widest : Accelerates tr (over 2 (10 ^ 12) (a-limit i)) =
         wider-accelerates tr A _ accel (lin A0 (reify atom) unfold follows in tt) in
     let fastest' : Speeds tr (over 2 (10 ^ 12) (v-limit i)) =
         wider-speeds tr V _ scale speed (lin V0 (reify atom) unfold follows in tt) in
-    (widest, fastest', (accel, speed, jerk, ends-a, ends-v, ends-p), scale, exact-is, targets)
+    (widest, fastest', (accel, speed, jerk, ends-a, ends-v, ends-p), scale, exact-is, targets, soon)
   where
     words : {x : ℕ} → Zero x → x % (2 ^ 63) ≡ 0
     words h = h
@@ -462,7 +466,7 @@ safe i tr fit control unaccelerated v0-zero vf-zero m down moves r h c k solved 
               ] in
             let whole = subst (λ d. Ends-p tr (p-target i) ((8 // (2 ^ 53)) ⊠ d)) (sym distance)
                   (looser tr (p-target i) off u8 kept.3 near w.5) in
-            (kept.0, kept.1, (w.0, w.1, w.2, w.3, w.4, strict, whole), kept.3, kept.4, kept.5) in
+            (kept.0, kept.1, (w.0, w.1, w.2, w.3, w.4, strict, whole), kept.3, kept.4, kept.5, kept.6) in
     finish (
     elim choice [
       | inl z ↦
@@ -481,6 +485,7 @@ safe i tr fit control unaccelerated v0-zero vf-zero m down moves r h c k solved 
             held'.0 held'.1 held'.2 held'.3 held'.4 held'.5 held'.6 held'.7 j-is
             (ap value held'.10 ∙ zero-word) (ap value held'.11 ∙ zero-word) (ap value held'.12 ∙ zero-word)
             (ap value held'.13 ∙ zero-word) (ap value held'.14 ∙ zero-word)
+            (lin tt (reify atom) unfold follows in tt)
       | inr n ↦
         let held' = n.1 in
         let kword : to_bits k < 2 ^ 64 = to_bits-lt binary64 k held.3 in
@@ -497,6 +502,7 @@ safe i tr fit control unaccelerated v0-zero vf-zero m down moves r h c k solved 
             held'.0 held'.1 held'.2 held'.3 held'.4 held'.5 held'.6 held'.7 j-is
             (ap value held'.10 ∙ r-is) (ap value held'.11 ∙ h-is) (ap value held'.12 ∙ c-is)
             (ap value held'.13 ∙ r-is) (ap value held'.14 ∙ h-is)
+            (lin valid.2.3 (reify atom) unfold follows in tt)
     ])
   where
     words : {x : ℕ} → Zero x → x % (2 ^ 63) ≡ 0

@@ -1,0 +1,510 @@
+== depends on
+position_jerk_general position_state ramps
+
+== rattle/unlimited/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+rattle_library(
+name = "unlimited",
+visibility = ["//visibility:public"],
+deps = [
+"//position_jerk_general",
+"//position_state",
+"//ramps",
+"@rattle//library/std",
+],
+)
+rattle_binary(
+name = "unlimited_cli",
+o3 = True,
+srcs = ["src/main.rt"],
+proofs = [],
+specs = [],
+deps = [
+":unlimited",
+"@rattle//library/std",
+],
+)
+
+== rattle/unlimited/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod limits;
+pub mod plan;
+
+== rattle/unlimited/src/limits.rt
+#![dialect(Rattle)]
+use ramps::nat::{ D, at_most, constant, decode, minus };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, 𝟘 as Q0 };
+pub const INFINITY: u64 =
+  9218868437227405312;
+pub const CEILING: u64 =
+  4741671816366391295;
+#[total] pub fn legal(l: u64) -> bool
+  ensures { result ≡ true → specs.Legal l }
+  ensures back { result ≡ false → ¬ (specs.Legal l) }
+#[total] pub fn zero(l: u64) -> bool
+  ensures { result ≡ true → specs.value l ≼ Q0 }
+  ensures back { result ≡ false → ¬ (specs.value l ≼ Q0) }
+#[total] pub fn allows(l: u64, x: &D) -> bool
+  requires { x.now.1 ≤ 1074 }
+  ensures { result ≡ true → specs.Allows l x.now.0 }
+  ensures back { result ≡ false → ¬ (specs.Allows l x.now.0) }
+#[total] pub fn stand(l: u64) -> u64
+  ensures { result ≡ specs.stand l }
+
+== rattle/unlimited/src/main.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+use unlimited::plan;
+use unlimited::plan::{ Answer, Error, Phases };
+fn main()
+calls plan::Answer, plan::Error, plan::Phases, plan::position, plan::trapezoid, plan::velocity
+
+== rattle/unlimited/src/plan.rt
+#![dialect(Rattle)]
+use ramps::input::{ finite, limit, within };
+use ramps::nat::{ D, at_most, constant, decode, difference, minus, plus, sub, times };
+use crate::limits::{ INFINITY, allows, legal, stand, zero };
+ghost
+  { from reals.Rational.Rat use neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as
+  ◌⊟◌ }
+  ;
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, LimitRange, NoMotion, Unbounded, TrajectoryDuration
+  , WithoutJerk, }
+#[derive(Copy, Clone, Drop)] pub enum Kind { Invalid, Jerkless, Stuck, Here, Line, Endless, Outside, Moves, }
+#[derive(Copy, Clone, Drop)] pub enum Answer<M> { Still, Steady(u64), Moving(M), }
+pub type Phases =
+  ((u64, u64, u64, bool), u64);
+pub type Row =
+  (bool,(u64, u64, u64, u64, u64), u64, u64);
+#[total] pub fn rate_kind(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64) -> Kind
+  ensures { specs.RateKind x0 x1 b c m s result }
+pub const ONE: u64 =
+  4607182418800017408;
+#[total] pub fn rate<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64) -> Result<Answer<Phases>, Error
+  >
+  where l >= 1, logic l
+  ensures rate { specs.Rate x0 x1 b c m s result }
+#[total] pub fn trapezoid<level l>(p0: u64, pf: u64, v0: u64, vf: u64, af: u64, v: u64, a: u64) -> Result<
+  Answer<Phases>, Error>
+  where l >= 1, logic l
+  ensures { specs.Trapezoid p0 pf v0 vf af v a result }
+#[total] pub fn velocity<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> Result<Answer<Phases>
+  , Error>
+  where l >= 1, logic l
+  ensures { specs.Velocity v0 a0 vf af a j result }
+#[total] pub fn position_kind(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> Kind
+  ensures { specs.PositionKind p0 pf u b w f v a j result }
+#[total] pub fn position<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) ->
+  Result<Answer<Row>, Error>
+  where l >= 1, logic l
+  ensures { specs.Position p0 pf u b w f v a j result }
+
+== rattle/unlimited/specs/Lemmas.antt
+pub mod Kinds
+
+== rattle/unlimited/specs/Lib.antt
+from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌%◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌^◌
+from Rattle.unlimited.types use plan-Error, plan-Answer, InvalidInput, LimitRange, NoMotion, Unbounded,
+  TrajectoryDuration, WithoutJerk, Still, Steady, Moving, plan-Kind, Invalid, Jerkless, Stuck, Here, Line,
+  Endless, Outside, Moves
+use Rattle.position_jerk_general.specs as G
+use Rattle.position_jerk_general.specs.Motion as GM
+use Rattle.position_jerk_general.types as GT
+use Rattle.position_state.specs as S
+use Rattle.position_state.specs.Motion as SM
+use Rattle.position_state.types as ST
+pub from Rattle.position_jerk_general.specs.Contract use Turns
+pub from Rattle.ramps.specs use value, Finite, Limit, Within
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, neg as qneg, leb, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+  , ◌-◌ as ◌⊟◌
+from std.Bool use Bool, cond, false, true
+pub mod Lemmas
+abbrev pub infinity : ℕ
+infinity =
+  9218868437227405312
+abbrev pub ceiling : ℕ
+ceiling =
+  4741671816366391295
+abbrev pub 𝕣 : ℚ → ℝ
+𝕣 =
+  rat { R =
+  ℝ }
+abbrev pub F : ℕ → ℝ
+F x =
+  𝕣 (value x)
+abbrev pub size : ℚ → ℚ
+size x =
+  cond (leb Q0 x) x (qneg x)
+abbrev pub Legal : ℕ → Type 0
+Legal l =
+  (l ≤ infinity)
+  ⊎ (l ≡ 9223372036854775808)
+abbrev pub Allows : ℕ → ℚ → Type 0
+Allows l x =
+  l ≢ infinity → (qneg (value l) ≼ x)
+  × (x ≼ value l)
+abbrev pub Under : ℕ → ℝ → Type 0
+Under l x =
+  l ≢ infinity → (neg (F l) ≤ℝ x)
+  × (x ≤ℝ F l)
+abbrev pub stand : ℕ → ℕ
+stand l =
+  cond (leb (1000000000 // 1) (value l)) ceiling l
+abbrev pub zero? : ℚ → Bool
+zero? x =
+  cond (leb x Q0) (leb Q0 x) false
+abbrev pub Zero : ℕ → Type 0
+Zero l =
+  value l ≼ Q0
+abbrev pub Usual : ℚ → Type 0
+Usual x =
+  (4722366482869645 // (2 ^ 72) ≼ size x)
+  × (size x ≺ 1000000000 // 1)
+abbrev pub Jerked : (d u b w f : ℝ) → (v a j : ℕ) → ℝ → Type 1
+Jerked d u b w f v a j t =
+  (g r x : ℝ → ℝ)
+  × (𝟘 ≤ℝ t)
+  × (g 𝟘 ≡ b)
+  × (g t ≡ f)
+  × (r 𝟘 ≡ u)
+  × (r t ≡ w)
+  × (x t - x 𝟘 ≡ d)
+  × ((s : ℝ) → 𝟘 ≤ℝ s → s ≤ℝ t → Under a (g s)
+  × Under v (r s))
+  × ((s q : ℝ) → 𝟘 ≤ℝ s → s ≤ℝ q → q ≤ℝ t → (neg (F j * (q - s)) ≤ℝ g q - g s)
+  × (g q - g s ≤ℝ F j * (q - s)))
+  × GM.Primitive t g r
+  × GM.Primitive t r x
+abbrev pub Sloped : (d b c : ℝ) → (m l : ℕ) → ℝ → Type 1
+Sloped d b c m l t =
+  (f x : ℝ → ℝ)
+  × (𝟘 ≤ℝ t)
+  × (f 𝟘 ≡ b)
+  × (f t ≡ c)
+  × (x t - x 𝟘 ≡ d)
+  × ((s : ℝ) → 𝟘 ≤ℝ s → s ≤ℝ t → Under m (f s))
+  × ((s q : ℝ) → 𝟘 ≤ℝ s → s ≤ℝ q → q ≤ℝ t → l ≢ infinity → (neg (F l * (q - s)) ≤ℝ f q - f s)
+  × (f q - f s ≤ℝ F l * (q - s)))
+  × GM.Primitive t f x
+abbrev pub Nothing : (ℝ → Type 1) → Type 1
+Nothing M =
+  (t : ℝ) → M t → ⊥
+abbrev pub Quickest : (ℝ → Type 1) → ℝ → Type 1
+Quickest M best =
+  M best
+  × ((t : ℝ) → M t → best ≤ℝ t)
+  × (best ≤ℝ 𝕣 (7000 // 1))
+abbrev pub Alone : (ℝ → Type 1) → ℝ → Type 1
+Alone M best =
+  M best
+  × ((t : ℝ) → M t → t ≡ best)
+  × (best ≤ℝ 𝕣 (7000 // 1))
+abbrev pub TooLong : (ℝ → Type 1) → Type 1
+TooLong M =
+  ((t : ℝ)
+  × M t)
+  × ((t : ℝ) → M t → t ≤ℝ 𝕣 (7000 // 1) → ⊥)
+abbrev pub swing : (b f X : ℚ) → ℚ
+swing b f X =
+  size b ⊞ size f ⊞ X
+abbrev pub Brief : (b f : ℚ) → (v a' j : ℕ) → Type 0
+Brief b f v a' j =
+  (v ≢ infinity)
+  × (b ⊠ b ⊞ f ⊠ f ⊞ (4 // 1) ⊠ value v ⊠ value j ≼ (2 // 1) ⊠ value a' ⊠ value a')
+abbrev pub Enough : (u b w f : ℚ) → (v v' a a' j : ℕ) → ℚ → Type 0
+Enough u b w f v v' a a' j X =
+  let ends =
+  (2 // 1) ⊠ value j ⊠ (size u ⊞ size w) in
+  let room =
+  (4 // 1) ⊠ value v' ⊠ value j in
+  ((a' ≡ a)
+  ⊎ ((swing b f X ≼ (2 // 1) ⊠ value a')
+  ⊎ Brief b f v a' j))
+  × ((v' ≡ v)
+  ⊎ ((ends ⊞ swing b f X ⊠ X ≼ room)
+  ⊎ (ends ⊞ (2 // 1) ⊠ value a' ⊠ X ≼ room)))
+abbrev pub Ample : (b c : ℚ) → (m m' l : ℕ) → ℚ → Type 0
+Ample b c m m' l X =
+  (m' ≡ m)
+  ⊎ (size b ⊞ size c ⊞ value l ⊠ X ≼ (2 // 1) ⊠ value m')
+abbrev pub longer : ℚ → ℚ → ℚ
+longer T e =
+  T ⊞ (1 // (2 ^ 9)) ⊠ T ⊞ (1 // (2 ^ 20)) ⊠ e
+abbrev pub total : Bool → G.Words → ℚ → ℚ → ℚ
+total down (p, z, h, k, c) b f =
+  let σ : ℚ → ℚ =
+  λ x. cond down (qneg x) x in
+  (value p ⊟ σ b) ⊞ value h ⊞ (value p ⊞ value z) ⊞ value c ⊞ value k ⊞ (value z ⊞ σ f)
+abbrev pub Either : Type 1 → Type 1 → Type 1
+Either A B =
+  ◌⊎◌ { 1, 1 } A B
+abbrev pub Slower : (ℝ → Type 1) → ℝ → Type 1
+Slower M T =
+  (t : ℝ) → M t → T + T * 𝕣 (1 // (2 ^ 10)) ≤ℝ t
+abbrev pub When : Type 0 → (plan-Kind → Type 0) → (plan-Kind → Type 0) → plan-Kind → Type 0
+When P A B k =
+  (P
+  × A k)
+  ⊎ ((¬ P)
+  × B k)
+abbrev pub Unless : Type 0 → (plan-Kind → Type 0) → (plan-Kind → Type 0) → plan-Kind → Type 0
+Unless P A B k =
+  ((¬ P)
+  × A k)
+  ⊎ (P
+  × B k)
+abbrev pub Is : plan-Kind → plan-Kind → Type 0
+Is kind k =
+  k ≡ kind
+abbrev pub gap : ℕ → ℕ → ℚ
+gap x0 x1 =
+  value x1 ⊟ value x0
+abbrev pub Numbers : (x0 x1 b c m l : ℕ) → Type 0
+Numbers x0 x1 b c m l =
+  Finite x0
+  × Finite x1
+  × Finite b
+  × Finite c
+  × Legal m
+  × Legal l
+abbrev pub Range : (b c m l : ℕ) → Type 0
+Range b c m l =
+  Limit (stand m)
+  × Limit l
+  × Within b (stand m)
+  × Within c (stand m)
+abbrev pub Held : (x0 x1 b c m : ℕ) → plan-Kind → Type 0
+Held x0 x1 b c m =
+  Unless (Allows m (value b)
+  × (value b ≡ value c)) (Is Stuck) (When (gap x0 x1 ≡ Q0) (Is Here) (When (value b ⊠ gap x0 x1 ≼ Q0) (Is Stuck
+  ) (Unless (Usual (value b)) (Is Outside) (Is Line))))
+abbrev pub RateKind : (x0 x1 b c m l : ℕ) → plan-Kind → Type 0
+RateKind x0 x1 b c m l =
+  Unless (Numbers x0 x1 b c m l) (Is Invalid) (When (Zero m
+  ⊎ Zero l) (Held x0 x1 b c m) (Unless (Allows m (value b)
+  × Allows m (value c)) (Is Invalid) (When (l ≡ infinity) (When ((value b ≡ value c)
+  × (gap x0 x1 ≡ Q0)) (Is Here) (Is Endless)) (Unless (Range b c m l) (Is Outside) (Is Moves)))))
+abbrev pub Passes : (b : ℕ) → (d : ℚ) → Option ℕ → Type 1
+Passes b d (Some T) =
+  (best : ℝ)
+  × (F b * best ≡ 𝕣 d)
+  × (𝟘 ≤ℝ best)
+  × (best ≤ℝ 𝕣 (7000 // 1))
+  × SM.Accurate best (F T)
+Passes b d None =
+  (best : ℝ)
+  × (F b * best ≡ 𝕣 d)
+  × (𝟘 ≤ℝ best)
+  × (best ≤ℝ 𝕣 (7000 // 1) → ⊥)
+abbrev pub TrapezoidKind : (p0 pf u w f v a : ℕ) → plan-Kind → Type 0
+TrapezoidKind p0 pf u w f v a =
+  Unless (f % 9223372036854775808 ≡ 0) (Is Invalid) (RateKind p0 pf u w v a)
+abbrev pub VelocityKind : (u b w f a j : ℕ) → plan-Kind → Type 0
+VelocityKind u b w f a j =
+  Unless (Numbers u w b f a j) (Is Invalid) (When (j ≡ infinity) (Is Jerkless) (RateKind u w b f a j))
+abbrev pub Phases : Type 0
+Phases =
+  S.Profile
+  × ℕ
+abbrev pub Rated : (plan-Kind → Type 0) → (x0 x1 b c m l : ℕ) → Result (plan-Answer Phases) plan-Error → Type 1
+Rated K x0 x1 b c m l (Ok Still) =
+  K Here
+  × Sloped (𝕣 (gap x0 x1)) (F b) (F c) m l 𝟘
+Rated K x0 x1 b c m l (Ok (Steady T)) =
+  K Line
+  × ((best : ℝ)
+  × Alone (Sloped (𝕣 (gap x0 x1)) (F b) (F c) m l) best
+  × (F b * best ≡ 𝕣 (gap x0 x1))
+  × SM.Accurate best (F T))
+Rated K x0 x1 b c m l (Ok (Moving ((r, h, s, down), m'))) =
+  let d =
+  gap x0 x1 in
+  let o =
+  S.scale x0 x1 in
+  let p : S.Profile =
+  (r, h, s, down) in
+  let T =
+  F r + F h + F s in
+  K Moves
+  × (m' ≡ stand m)
+  × S.Between o d b c m' l (Ok p)
+  × S.WordsAt o d b c m' l (Ok p)
+  × Ample (value b) (value c) m m' l (longer (value r ⊞ value h ⊞ value s) (1 // 1))
+  × ((e : ℚ)
+  × ((e ≡ d)
+  ⊎ (S.Aside o d e b c m' l p
+  × Slower (Sloped (𝕣 d) (F b) (F c) m l) T))
+  × ((best : ℝ)
+  × Quickest (Sloped (𝕣 e) (F b) (F c) m l) best
+  × SM.Accurate best T))
+Rated K x0 x1 b c m l (Err InvalidInput) =
+  Lift (K Invalid)
+Rated K x0 x1 b c m l (Err LimitRange) =
+  let d =
+  gap x0 x1 in
+  let o =
+  S.scale x0 x1 in
+  let m' =
+  stand m in
+  Either (Lift (K Outside)) (K Moves
+  × Either ((r : ℕ)
+  × (h : ℕ)
+  × (s : ℕ)
+  × (down : Bool)
+  × S.Between o d b c m' l (Ok (r, h, s, down))
+  × S.WordsAt o d b c m' l (Ok (r, h, s, down))
+  × (¬ (Ample (value b) (value c) m m' l (longer (value r ⊞ value h ⊞ value s) (1 // 1))))) (S.Between o d b c
+  m' l (Err ST.TrajectoryDuration)
+  × (¬ (Ample (value b) (value c) m m' l (7000 // 1)))))
+Rated K x0 x1 b c m l (Err NoMotion) =
+  K Stuck
+  × Nothing (Sloped (𝕣 (gap x0 x1)) (F b) (F c) m l)
+Rated K x0 x1 b c m l (Err Unbounded) =
+  Lift (K Endless)
+Rated K x0 x1 b c m l (Err TrajectoryDuration) =
+  Either (Lift (K Line)) (K Moves
+  × S.Between (S.scale x0 x1) (gap x0 x1) b c (stand m) l (Err ST.TrajectoryDuration)
+  × Ample (value b) (value c) m (stand m) l (7000 // 1))
+  × TooLong (Sloped (𝕣 (gap x0 x1)) (F b) (F c) m l)
+Rated K x0 x1 b c m l (Err WithoutJerk) =
+  Lift (K Jerkless)
+abbrev pub Rate : (x0 x1 b c m l : ℕ) → Result (plan-Answer Phases) plan-Error → Type 1
+Rate x0 x1 b c m l r =
+  Rated (RateKind x0 x1 b c m l) x0 x1 b c m l r
+abbrev pub Trapezoid : (p0 pf u w f v a : ℕ) → Result (plan-Answer Phases) plan-Error → Type 1
+Trapezoid p0 pf u w f v a r =
+  Rated (TrapezoidKind p0 pf u w f v a) p0 pf u w v a r
+abbrev pub Velocity : (u b w f a j : ℕ) → Result (plan-Answer Phases) plan-Error → Type 1
+Velocity u b w f a j r =
+  Rated (VelocityKind u b w f a j) u w b f a j r
+abbrev pub States : (p0 pf u b w f v a j : ℕ) → Type 0
+States p0 pf u b w f v a j =
+  Finite p0
+  × Finite pf
+  × Finite u
+  × Finite b
+  × Finite w
+  × Finite f
+  × Legal v
+  × Legal a
+  × Legal j
+abbrev pub Inside : (u b w f v a : ℕ) → Type 0
+Inside u b w f v a =
+  Allows v (value u)
+  × Allows v (value w)
+  × Allows a (value b)
+  × Allows a (value f)
+abbrev pub Turned : (u b w f v j : ℕ) → Type 0
+Turned u b w f v j =
+  G.Turns (value u) (value b) (value v) (value j)
+  × G.Turns (value w) (qneg (value f)) (value v) (value j)
+abbrev pub Settled : (u b w f v j : ℕ) → Type 0
+Settled u b w f v j =
+  v ≢ infinity → Turned u b w f v j
+abbrev pub Along : (u b w d : ℚ) → Type 0
+Along u b w d =
+  ((b ≡ Q0)
+  × (u ≡ w)
+  × (Q0 ≺ u ⊠ d))
+  ⊎ (((2 // 1) ⊠ (b ⊠ d) ≡ w ⊠ w ⊟ u ⊠ u)
+  × (Q0 ≺ (w ⊟ u) ⊠ b))
+abbrev pub constant : ℚ → ℚ → ℚ
+constant u b =
+  cond (zero? b) u b
+abbrev pub Reach : (u b w f v a j : ℕ) → Type 0
+Reach u b w f v a j =
+  Limit (stand v)
+  × Limit (stand a)
+  × Limit j
+  × Within u (stand v)
+  × Within w (stand v)
+  × Within b (stand a)
+  × Within f (stand a)
+  × Turned u b w f (stand v) j
+abbrev pub Fixed : (p0 pf u b w f v a : ℕ) → plan-Kind → Type 0
+Fixed p0 pf u b w f v a =
+  Unless (Inside u b w f v a
+  × (value b ≡ value f)) (Is Stuck) (When ((gap p0 pf ≡ Q0)
+  × (value u ≡ value w)) (Is Here) (When (Zero v) (Is Stuck) (Unless (Along (value u) (value b) (value w) (gap
+  p0 pf)) (Is Stuck) (Unless (Usual (constant (value u) (value b))) (Is Outside) (Is Line)))))
+abbrev pub PositionKind : (p0 pf u b w f v a j : ℕ) → plan-Kind → Type 0
+PositionKind p0 pf u b w f v a j =
+  Unless (States p0 pf u b w f v a j) (Is Invalid) (When (j ≡ infinity) (Is Jerkless) (When (Zero v
+  ⊎ (Zero a
+  ⊎ Zero j)) (Fixed p0 pf u b w f v a) (Unless (Inside u b w f v a
+  × Settled u b w f v j) (Is Invalid) (Unless (Reach u b w f v a j) (Is Outside) (Is Moves)))))
+abbrev pub Rows : Type 0
+Rows =
+  Bool
+  × G.Words
+  × ℕ
+  × ℕ
+abbrev pub Position : (p0 pf u b w f v a j : ℕ) → Result (plan-Answer Rows) plan-Error → Type 1
+Position p0 pf u b w f v a j (Ok Still) =
+  PositionKind p0 pf u b w f v a j Here
+  × Jerked (𝕣 (gap p0 pf)) (F u) (F b) (F w) (F f) v a j 𝟘
+Position p0 pf u b w f v a j (Ok (Steady T)) =
+  PositionKind p0 pf u b w f v a j Line
+  × ((best : ℝ)
+  × Alone (Jerked (𝕣 (gap p0 pf)) (F u) (F b) (F w) (F f) v a j) best
+  × (F u + F b * best ≡ F w)
+  × (F u * best + ½ * F b * best * best ≡ 𝕣 (gap p0 pf))
+  × SM.Accurate best (F T))
+Position p0 pf u b w f v a j (Ok (Moving (down, (p, z, h, k, c), v', a'))) =
+  let d =
+  gap p0 pf in
+  let q : Bool
+  × G.Words =
+  (down, (p, z, h, k, c)) in
+  let T =
+  G.Contract.total down (p, z, h, k, c) (F b) (F f) in
+  PositionKind p0 pf u b w f v a j Moves
+  × (v' ≡ stand v)
+  × (a' ≡ stand a)
+  × G.AnswerBetween p0 pf u b w f v' a' j (Ok q)
+  × G.FindsBetween p0 pf u b w f v' a' j (Ok q)
+  × Enough (value u) (value b) (value w) (value f) v v' a a' j (longer (total down (p, z, h, k, c) (value b) (
+  value f)) (value j))
+  × ((e : ℚ)
+  × ((e ≡ d)
+  ⊎ (G.Aside d e (G.scale p0 pf) (value u) (value b) (value w) (value f) (value v') (value a') (value j) q
+  × ((t : ℝ) → Jerked (𝕣 d) (F u) (F b) (F w) (F f) v a j t → T + T * 𝕣 (1 // (2 ^ 10)) ≤ℝ F j * t)))
+  × G.Precise e u b w f a' j (Ok q)
+  × ((best : ℝ)
+  × Quickest (Jerked (𝕣 e) (F u) (F b) (F w) (F f) v a j) best
+  × GM.Accurate (F j) best T
+  × (best ≤ℝ 𝟘 → T ≤ℝ 𝟘)))
+Position p0 pf u b w f v a j (Err InvalidInput) =
+  Lift (PositionKind p0 pf u b w f v a j Invalid)
+Position p0 pf u b w f v a j (Err LimitRange) =
+  let v' =
+  stand v in
+  let a' =
+  stand a in
+  let Room =
+  Enough (value u) (value b) (value w) (value f) v v' a a' j in
+  Either (Lift (PositionKind p0 pf u b w f v a j Outside)) (PositionKind p0 pf u b w f v a j Moves
+  × Either ((down : Bool)
+  × (p : G.Words)
+  × G.AnswerBetween p0 pf u b w f v' a' j (Ok (down, p))
+  × G.FindsBetween p0 pf u b w f v' a' j (Ok (down, p))
+  × (¬ (Room (longer (total down p (value b) (value f)) (value j))))) (G.AnswerBetween p0 pf u b w f v' a' j (
+  Err GT.TrajectoryDuration)
+  × (¬ (Room ((7000 // 1) ⊠ value j)))))
+Position p0 pf u b w f v a j (Err NoMotion) =
+  PositionKind p0 pf u b w f v a j Stuck
+  × Nothing (Jerked (𝕣 (gap p0 pf)) (F u) (F b) (F w) (F f) v a j)
+Position p0 pf u b w f v a j (Err Unbounded) =
+  Lift ⊥
+Position p0 pf u b w f v a j (Err TrajectoryDuration) =
+  Either (Lift (PositionKind p0 pf u b w f v a j Line)) (PositionKind p0 pf u b w f v a j Moves
+  × G.AnswerBetween p0 pf u b w f (stand v) (stand a) j (Err GT.TrajectoryDuration)
+  × Enough (value u) (value b) (value w) (value f) v (stand v) a (stand a) j ((7000 // 1) ⊠ value j))
+  × TooLong (Jerked (𝕣 (gap p0 pf)) (F u) (F b) (F w) (F f) v a j)
+Position p0 pf u b w f v a j (Err WithoutJerk) =
+  Lift (PositionKind p0 pf u b w f v a j Jerkless)
+

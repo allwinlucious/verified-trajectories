@@ -51,6 +51,7 @@ impl Model for Profile { ghost Value =
   requires inputs { specs.Inputs d v a }
   requires duration { specs.Duration t }
   ensures { specs.Fits t d v a result }
+  ensures exact { result ≡ specs.fits_in t d v a }
 #[total] pub fn fastest<level l>(d: f64, v: f64, a: f64) -> Result<Profile, Error>
   where l >= 1, logic l
   requires { specs.Inputs d v a }
@@ -63,6 +64,7 @@ impl Model for Profile { ghost Value =
   ensures optimal { specs.OnOk1 (λ p. specs.Optimal d v a p.0) result }
   ensures decision { specs.Decision d v a result }
   ensures real_duration { specs.RealFeasibility specs.t_hi d v a }
+  ensures exact { result ≡ specs.quickest d v a }
 #[total] pub fn with_duration<level l>(t: f64, d: f64, v: f64, a: f64) -> Option<Profile>
   where l >= 1, logic l
   requires inputs { specs.Inputs d v a }
@@ -70,10 +72,12 @@ impl Model for Profile { ghost Value =
   ensures accepted { specs.Accepted t d v a result }
   ensures feasible { specs.Feasibility t d v a result }
   ensures real_feasibility { specs.RealFeasibility t d v a }
+  ensures exact { result ≡ specs.timed t d v a }
 #[total] pub fn run_case<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
   where l >= 1, logic l
   ensures checked { specs.Checked d v a t result }
   ensures least { specs.Least d v a t result }
+  ensures exact { result ≡ specs.answered d v a t }
 
 == rattle/position/src/nat.rt
 #![dialect(Rattle)]
@@ -135,7 +139,9 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat, ◌-◌ as ◌-ℝ◌, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌ as ◌≤ℝ◌
 use reals.Field.CompleteField as R
-from RattleFloats.Ieee use Float, binary64, fin, fits
+from Rattle.core.specs.Numbers.F64 use from_bits, sqrt
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from RattleFloats.Ieee use Float, add, binary64, div, eq, fin, fits, le, lt, mul, sub
 from RattleFloats.Value use IsFinite, val, least_normal
 from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, ℕ, cond, ltb, ◌∷◌, []
 from RattleGenerated.Prelude use ◌+◌ as ◌⊞◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊠◌, ◌/◌ as ◌⊘◌
@@ -144,8 +150,8 @@ from RattleTriples.Tests use T
 from Rattle.position.types use motion-Error, InvalidInput, TrajectoryDuration
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use abs, ℚ, 𝟘, nat, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
-from native.Rat use ≤_dec
-from std.Bool use false, true
+from native.Rat use ≤_dec, leb as qleb
+from std.Bool use false, true, ◌&&◌
 from std.List use reverse
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -365,6 +371,52 @@ Least d v a t (Ok (some p)) =
   × Optimal d v a p.0) (Duration t
   × Feasibility t d v a (some p)
   × RealFeasibility t d v a)
+abbrev pub lesser : Float → Float → Float
+lesser x y =
+  cond (le x y) x y
+abbrev pub half : Float
+half =
+  from_bits 4602678819172646912
+abbrev pub fits_in : Float → Float → Float → Float → Bool
+fits_in t d v a =
+  qleb (val d) (Capacity t v a)
+abbrev pub quickest : Float → Float → Float → Result Profile motion-Error
+quickest d v a =
+  let root =
+  div binary64 (sqrt d) (sqrt a) in
+  let ramp =
+  lesser (sqrt (div binary64 d a)) (from_bits 4659914996468154368) in
+  let tau =
+  div binary64 v a in
+  let travel =
+  div binary64 d v in
+  cond (fits_in t_hi d v a) (cond (eq d zero) (Ok (zero, zero, zero)) (cond (lt d (from_bits
+  4273916046374600704)) (Ok (add binary64 root root, zero, zero)) (cond (le travel tau) (Ok (add binary64 ramp
+  ramp, ramp, a)) (Ok (lesser (add binary64 travel tau) t_hi, tau, a))))) (Err TrajectoryDuration)
+abbrev pub longest : Float → Float → Float → Float
+longest t v a =
+  lesser (mul binary64 half t) (div binary64 v a)
+abbrev pub gentlest : Float → Float → Float → Float → Float
+gentlest t d r a =
+  lesser (div binary64 d (mul binary64 r (sub binary64 t r))) a
+abbrev pub timed : Float → Float → Float → Float → Option Profile
+timed t d v a =
+  let r =
+  longest t v a in
+  cond (eq d zero) (some (t, zero, zero)) (cond (fits_in t d v a) (some (t, r, gentlest t d r a)) none)
+abbrev pub offered : Result Profile motion-Error → Result (Option Profile) motion-Error
+offered (Ok p) =
+  Ok (some p)
+offered (Err e) =
+  Err e
+abbrev pub in_range : Float → Bool
+in_range x =
+  le l_lo x && lt x l_hi
+abbrev pub answered : Float → Float → Float → Float → Result (Option Profile) motion-Error
+answered d v a t =
+  cond (le zero d && is_finite d && in_range v && in_range a) (cond (eq t zero) (offered (quickest d v a)) (
+  cond (le t_lo t && is_finite t) (cond (lt t_hi t) (Err TrajectoryDuration) (cond (fits_in t_hi d v a) (Ok (
+  timed t d v a)) (Err TrajectoryDuration))) (Err InvalidInput))) (Err InvalidInput)
 
 == rattle/position/specs/Motion.antt
 from reals.Dedekind use ℝ
