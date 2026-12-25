@@ -3,8 +3,8 @@
     python examples/blender/compose.py build/blender --name test --still 60   one picture of each theme rendered so far
     python examples/blender/compose.py build/blender --name final             the loops: animated WebP, GIF and MP4
 
-The folder is build/blender for the arm and build/blender-humanoid for the humanoid. Reads frames/NAME/{light,dark}/
-and motion.json in it and writes NAME-{light,dark}.* there.
+The folder is build/blender for the arm, build/blender-humanoid for the humanoid and build/blender-hand for the hand.
+Reads frames/NAME/{light,dark}/ and motion.json in it and writes NAME-{light,dark}.* there.
 """
 import argparse
 import json
