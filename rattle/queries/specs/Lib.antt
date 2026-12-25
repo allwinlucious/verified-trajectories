@@ -1,0 +1,193 @@
+-- What `extrema` and `first_time_at` promise. Every claim is about the motion of a trajectory over the
+-- reals: the cubics that its seven phases spell, at every real time from 0 to the end.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, List, Ok, Option, Result, eqb, false, true, ℕ, ⊤, [], ◌%◌, ◌&&◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.types use input-Error, input-Input, InvalidInput, TrajectoryDuration, sample-Trajectory
+from Rattle.queries.types use extrema-Extrema
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌⊖◌, ◌≤◌ as ◌≤ℝ◌, neg as rneg
+from reals.Rational.Rat use ℚ, leb, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from std.Bool use cond
+from std.Option use none, some
+
+pub from Rattle.motion.specs use
+    Always, Brief, Finite, Forward, Phase, Scale, State3, Time, Wellformed, advance, enter, full, initial, length-of,
+    mag, phase, reached, sign, signed, six-jj, state-is, value, velocity_row
+pub from Rattle.queries.specs.Model use
+    Above, Below, Last, Leg, Lowered, Met, Root, Rounded, Sought, Spot, Struck, apart, before, bend, better, clear,
+    crest, dip, dipped, dips-to, end-of, forward, free, height, high, hits, infinity, larger, later, legs-from,
+    low, lowest, lowest-on, mirror, mirrored, negative, overflow, peak, start-of, swap, swiftest, touches, turns, under, whole
+pub from Rattle.queries.specs.Along use along
+pub from Rattle.queries.specs.Points use On, Somewhere
+pub mod Along
+pub mod Points
+pub from Rattle.queries.specs.Rounding use Down, Floor, TooLarge, Turned, Up
+pub mod Rounding
+pub mod Model
+
+-- ---- The motion.
+
+abbrev pub phases : sample-Trajectory → List Phase
+phases tr =
+    phase tr 0 ∷ phase tr 1 ∷ phase tr 2 ∷ phase tr 3 ∷ phase tr 4 ∷ phase tr 5 ∷ phase tr 6 ∷ []
+
+abbrev pub legs : sample-Trajectory → List Leg
+legs tr = legs-from (phases tr) (initial tr) 𝟘
+
+-- The σ at which the last leg ends: the length of the motion, `length-of`.
+abbrev pub finish : sample-Trajectory → ℚ
+finish tr =
+    𝟘 ⊞ (phase tr 0).0 ⊞ (phase tr 1).0 ⊞ (phase tr 2).0 ⊞ (phase tr 3).0 ⊞ (phase tr 4).0 ⊞ (phase tr 5).0
+    ⊞ (phase tr 6).0
+
+-- At the real time t, in seconds, the motion is at the real position p. The times that have a position
+-- are those from 0 to the end of the last phase; that end counts with the position that the phases
+-- reach, not with the target that `sample` holds from there on.
+abbrev pub Passes : sample-Trajectory → ℝ → ℝ → Type 1
+Passes tr t p = Somewhere (legs tr) (rat (value tr.j) ⊛ t) (rat (six-jj tr) ⊛ p)
+
+-- ---- Rounding: see Rounding.antt.
+
+-- x is the time t rounded down. So the motion may not be there yet at x.
+abbrev pub Rounds : Float → ℝ → Type 0
+Rounds x t = (w : ℕ) × (x ≡ from_bits w) × Floor w t
+
+-- x is the position p rounded down, or up.
+abbrev pub Lowers : Float → ℝ → Type 0
+Lowers x p = (w : ℕ) × (x ≡ from_bits w) × Down w p
+
+abbrev pub Raises : Float → ℝ → Type 0
+Raises x p = (w : ℕ) × (x ≡ from_bits w) × Up w p
+
+-- ---- Which words are asked about.
+
+-- The words are a trajectory, and none of its seven phases takes a negative time.
+abbrev pub Motion : sample-Trajectory → Type 0
+Motion tr = Wellformed tr × Scale tr × Forward tr
+
+-- ---- extrema.
+
+-- m is the least position of the motion, and s the first time at which it is there.
+abbrev pub Least : sample-Trajectory → ℝ → ℝ → Type 1
+Least tr m s =
+    Passes tr s m × ((t p : ℝ) → Passes tr t p → m ≤ℝ p) × ((t : ℝ) → Passes tr t m → s ≤ℝ t)
+
+abbrev pub Greatest : sample-Trajectory → ℝ → ℝ → Type 1
+Greatest tr m s =
+    Passes tr s m × ((t p : ℝ) → Passes tr t p → p ≤ℝ m) × ((t : ℝ) → Passes tr t m → s ≤ℝ t)
+
+-- `least` is rounded down and `greatest` up, so the motion lies between them at every time. An error for
+-- words that are a motion says that the first time of an extremum is too large, and so are all its times.
+abbrev pub Extremes : sample-Trajectory → Result extrema-Extrema input-Error → Type 1
+Extremes tr (Ok out) =
+    Lift {0, 1} (Motion tr)
+    × ((m : ℝ) × (s : ℝ) × Least tr m s × Lift {0, 1} (Lowers out.least m) × Lift {0, 1} (Rounds out.least_at s))
+    × ((m : ℝ) × (s : ℝ) × Greatest tr m s × Lift {0, 1} (Raises out.greatest m)
+       × Lift {0, 1} (Rounds out.greatest_at s))
+Extremes tr (Err InvalidInput) =
+    ◌⊎◌ {1, 1} (Lift {0, 1} (¬ (Motion tr)))
+        (Lift {0, 1} (Motion tr)
+         × ((t : ℝ) × (p : ℝ) × ◌⊎◌ {1, 1} (Least tr p t) (Greatest tr p t) × Lift {0, 1} (TooLarge t)))
+Extremes tr (Err TrajectoryDuration) = Lift {0, 1} ⊥
+
+-- What is never refused: a motion of at most 7001 s, and so every trajectory of which `motion` promises
+-- `Always`, as it does for those of `plan` and `stop`, whatever the input was.
+abbrev pub Unplanned : sample-Trajectory → Type 0
+Unplanned tr = (¬ (Motion tr × Brief tr)) × ((i : input-Input) → ¬ (Always i tr))
+
+abbrev pub Accepts : sample-Trajectory → Result extrema-Extrema input-Error → Type 0
+Accepts tr (Ok out) = ⊤
+Accepts tr (Err e) = Unplanned tr
+
+-- ---- first_time_at.
+
+abbrev pub Asked : sample-Trajectory → Float → Float → Type 0
+Asked tr x from' = Motion tr × Finite (to_bits x) × Time (to_bits from')
+
+abbrev pub number : Float → ℝ
+number x = rat (value (to_bits x))
+
+-- s is the first time from `from'` on at which the motion is at x.
+abbrev pub First : sample-Trajectory → Float → Float → ℝ → Type 1
+First tr x from' s =
+    Passes tr s (number x) × Lift {0, 1} (number from' ≤ℝ s)
+    × ((t : ℝ) → Passes tr t (number x) → number from' ≤ℝ t → s ≤ℝ t)
+
+abbrev pub Nowhere : sample-Trajectory → Float → Float → Type 1
+Nowhere tr x from' = (t : ℝ) → Passes tr t (number x) → number from' ≤ℝ t → ⊥
+
+-- How far from the target the phases may end, as a part of the greatest speed times the duration. It is what
+-- the solver of the row publishes: 4·2^-52 for position_state (row 2), 2^-43 for position_jerk_general (row 3)
+-- and 8·2^-52 for position_jerk_state (row 4). From rest to rest the solvers publish a part of the distance,
+-- 12·2^-53 for position (row 5) and 8·2^-53 for position_jerk (row 4); half of it is taken here, since speed
+-- times duration is at most twice the distance. On a long cruise speed times duration approaches the distance,
+-- so that halving makes this bound up to twice tighter than the published distance bound.
+abbrev pub slack : sample-Trajectory → ℚ
+slack tr =
+    cond (eqb tr.row 2) (4 // (2 ^ 52))
+      (cond (eqb tr.row 3) (1 // (2 ^ 43))
+        (cond (eqb tr.row 5) (6 // (2 ^ 53))
+          (cond (eqb (tr.v0 % 9223372036854775808) 0 && eqb (tr.vf % 9223372036854775808) 0) (4 // (2 ^ 53))
+            (8 // (2 ^ 52)))))
+
+-- The phases really end near the target: |p(T) - pf| ≤ slack · u · T for the greatest speed u of the motion
+-- itself, not for the limit on it, and with no absolute part. Both sides are times 6 j².
+abbrev pub Near : sample-Trajectory → Type 0
+Near tr =
+    mag ((reached tr).2 ⊟ six-jj tr ⊠ value tr.pf)
+    ≼ slack tr ⊠ ((6 // (2 ^ 0)) ⊠ (peak 𝟘 (legs tr) ⊠ length-of tr))
+
+-- The target position of position control: it counts as reached at the end if the phases end near it.
+-- `extrema` does not know this rule, so the target can lie outside of what it gives.
+abbrev pub Targeted : sample-Trajectory → Float → Float → Type 0
+Targeted tr x from' =
+    (velocity_row tr.row ≡ false) × (value (to_bits x) ≡ value tr.pf)
+    × (value tr.j ⊠ value (to_bits from') ≼ length-of tr) × Near tr
+
+-- T is the end of the motion.
+abbrev pub Ending : sample-Trajectory → ℝ → Type 1
+Ending tr T = rat (value tr.j) ⊛ T ≡ rat (length-of tr)
+
+abbrev pub Answered : sample-Trajectory → Float → Float → Result (Option Float) input-Error → Type 1
+Answered tr x from' (Ok (some t)) =
+    Lift {0, 1} (Asked tr x from')
+    × ((s : ℝ) × Lift {0, 1} (Rounds t s)
+       × ◌⊎◌ {1, 1} (First tr x from' s) (Nowhere tr x from' × Lift {0, 1} (Targeted tr x from') × Ending tr s))
+Answered tr x from' (Ok none) =
+    Lift {0, 1} (Asked tr x from') × Nowhere tr x from' × Lift {0, 1} (¬ (Targeted tr x from'))
+Answered tr x from' (Err InvalidInput) =
+    ◌⊎◌ {1, 1} (Lift {0, 1} (¬ (Asked tr x from')))
+        (Lift {0, 1} (Asked tr x from')
+         × ((s : ℝ) × Lift {0, 1} (TooLarge s)
+            × ◌⊎◌ {1, 1} (First tr x from' s) (Nowhere tr x from' × Lift {0, 1} (Targeted tr x from') × Ending tr s)))
+Answered tr x from' (Err TrajectoryDuration) = Lift {0, 1} ⊥
+
+abbrev pub Replies : sample-Trajectory → Float → Float → Result (Option Float) input-Error → Type 0
+Replies tr x from' (Ok out) = ⊤
+Replies tr x from' (Err e) = Finite (to_bits x) × Time (to_bits from') → Unplanned tr
+
+-- ---- What the parts of the code hand to each other.
+
+-- The words were taken apart, or are not a motion.
+abbrev pub Opened : sample-Trajectory → Option ((ℚ × ℕ) × List Leg × (ℚ × ℕ) × (ℚ × ℕ)) → Type 0
+Opened tr none = ¬ (Motion tr)
+Opened tr (some (j, all, end, last)) =
+    Motion tr × (j.0 ≡ value tr.j) × (all ≡ legs tr) × (end.0 ≡ finish tr) × (last.0 ≡ (reached tr).2)
+
+abbrev pub Scaled : Option ((ℚ × ℕ) × List Leg × (ℚ × ℕ) × (ℚ × ℕ)) → Type 0
+Scaled none = ⊤
+Scaled (some (j, all, end, last)) = (j.1 ≤ 1074) × (end.1 ≤ 4398046511104) × (last.1 ≤ 4398046511104)
+
+-- `Near`, from what the code has.
+abbrev pub near : sample-Trajectory → ℚ → List Leg → ℚ → ℚ → Bool
+near tr jj gs end last =
+    leb (mag (last ⊟ jj ⊠ value tr.pf)) (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ (peak 𝟘 gs ⊠ end)))
+
+-- The place p counts as reached at the end, asked about from F on.
+abbrev pub Final : sample-Trajectory → ℚ → ℚ → ℚ → List Leg → ℚ → ℚ → Type 0
+Final tr p F jj gs end last =
+    (velocity_row tr.row ≡ false) × (p ≡ value tr.pf) × (F ≼ end) × (near tr jj gs end last ≡ true)

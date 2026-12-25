@@ -1,0 +1,240 @@
+-- The local minimum that `dip` gives is the one of the leg's cubic, and where it gives none there is none:
+-- no point of the leg is lower than an earlier one and no higher than a later one.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Real use stable, total, ≤_antisymm, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Option, eqb, false, true, ℕ
+from Rattle.motion.specs use sign
+from Rattle.queries.specs.Along use along
+from Rattle.queries.crate.proofs.Cubic use
+    bowl, cube, downward, downward_real, plain, plain_real, three, upward, upward_real
+from Rattle.queries.crate.proofs.Numbers use
+    Means, Says, face, leb_says, no, radd, rmul, rneg, rpos, rsub, which, yes
+from Rattle.queries.specs.Model use Leg, Spot, bend, dip, height
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, rat-pos
+from reals.Rational.Rat use
+    ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The height of the leg's cubic at σ.
+abbrev pub at : Leg → ℝ → ℝ
+at g σ = along g (σ - rat g.2)
+
+pub height_is : (g : Leg) (σ : ℚ) → rat (height g σ) ≡ at g (rat σ)
+height_is g σ =
+    let l : rat σ - rat g.2 ≡ rat (σ ⊟ g.2) = rsub refl refl in
+    sym (radd (radd (radd refl (rmul refl (rmul refl l))) (rmul refl (rmul refl (rmul l l)))) (rmul refl (rmul (rmul l l) l)))
+
+-- s names a point: its height V at T.
+abbrev pub Names : Spot → ℝ → ℝ → Type 1
+Names s T V = Means s.0 V × Means s.1 T × (s.0.3 ≡ false)
+
+-- What a valley between u and v says, at a point x between them.
+abbrev pub Valley : Leg → ℝ → ℝ → Type 1
+Valley g T V =
+    (u x v : ℝ) → u < x → x < v → at g x < at g u → at g x ≤ at g v → (u ≤ T) × (T < v) × (V ≤ at g x)
+
+abbrev pub Dips : Leg → Option Spot → Type 1
+Dips g none = (u x v : ℝ) → u < x → x < v → at g x < at g u → at g x ≤ at g v → ⊥
+Dips g (some t) = (T : ℝ) × (V : ℝ) × Names t T V × (at g T ≡ V) × Valley g T V
+
+mod _ (g : Leg) where
+  abbrev A : ℝ
+  A = rat g.0.0
+
+  abbrev W : ℝ
+  W = rat g.0.1
+
+  abbrev H : ℝ
+  H = rat g.0.2
+
+  abbrev S : ℝ
+  S = rat g.2
+
+  -- The cubic in terms of the acceleration e at σ, under the jerk ±1.
+  mod _ (d : ℚ) where
+    abbrev D : ℝ
+    D = rat d
+
+    abbrev c : ℚ
+    c = g.0.2 ⊞ (3 // (2 ^ 0)) ⊠ (d ⊠ g.0.0) ⊟ g.0.0 ⊠ g.0.0 ⊠ g.0.0
+
+    c-is : H + rat (3 // (2 ^ 0)) * (D * A) - A * A * A ≡ rat c
+    c-is = rsub (radd refl (rmul refl (rmul refl refl))) (rmul (rmul refl refl) refl)
+
+    -- The height c - 2 r³ as the first root of the spot, and r² = d.
+    value-means : (r : ℝ) → 𝟘 ≤ r → r * r ≡ D
+        → Means (c, (4 // (2 ^ 0)) ⊠ (d ⊠ d ⊠ d), 1 // (2 ^ 0), false) (rat c - rat (2 // 1) * (r * r * r))
+    value-means r r0 rr =
+        let rrr : 𝟘 ≤ r * r * r = lin (r0 ✕ square r) (reify atom) unfold follows in tt in
+        let six' : rat (2 // 1) * (r * r * r) * (rat (2 // 1) * (r * r * r))
+              ≡ rat (4 // (2 ^ 0)) * (r * r * (r * r) * (r * r)) =
+          to_≡ (lin tt (reify atom) unfold follows in tt) in
+        (rat (2 // 1) * (r * r * r), lin rrr (reify atom) unfold follows in tt,
+         six' ∙ rmul refl (rmul (rmul rr rr) rr),
+         to_≡ (lin tt (reify atom) unfold follows in tt), lin tt (reify atom) unfold follows in tt)
+
+    mod _ (jerk : ℝ) (e : ℝ → ℝ) (form : (σ : ℝ) → at g σ ≡ cube (rat c) D (e σ)) where
+      formed : (r : ℝ) → r * r ≡ D → (σ : ℝ) → at g σ ≡ cube (rat c) (r * r) (e σ)
+      formed r rr σ = form σ ∙ ap (λ z. cube (rat c) z (e σ)) (sym rr)
+
+      bottom : (r T : ℝ) → r * r ≡ D → e T ≡ r → at g T ≡ rat c - rat (2 // 1) * (r * r * r)
+      bottom r T rr er =
+          formed r rr T ∙ ap (cube (rat c) (r * r)) er ∙ to_≡ (lin tt (reify atom) unfold follows in tt)
+
+  up_says : eqb g.1 1 ≡ true → Dips g (bend g true (g.0.0 ⊠ g.0.0 ⊟ (2 // (2 ^ 0)) ⊠ g.0.1))
+  up_says one =
+      let d = g.0.0 ⊠ g.0.0 ⊟ (2 // (2 ^ 0)) ⊠ g.0.1 in
+      let d-is : A * A - rat (2 // (2 ^ 0)) * W ≡ rat d = rsub (rmul refl refl) (rmul refl refl) in
+      let k : rat (sign g.1) ≡ rat (1 // 1) = ap (λ b. rat (cond b (1 // 1) (cond (eqb g.1 2) (qneg (1 // 1)) Q0))) one in
+      let e : ℝ → ℝ = λ σ. A + (σ - S) in
+      let form : (σ : ℝ) → at g σ ≡ cube (rat (c d)) (rat d) (e σ) = λ σ.
+        let l = σ - S in
+        to_≡ (lin (multiple (l * l * l) (of_≡ k) & of_≡ (c-is d) & multiple (rat (3 // 1) * l) (of_≡ d-is)) (reify atom)
+          unfold follows in tt) in
+      elim (which (leb Q0 d)) [
+        | inl real ↦
+          let d0 : 𝟘 ≤ rat d = yes (leb_says Q0 d) real in
+          let r = sqrt (rat d) in
+          let r0 : 𝟘 ≤ r = sqrt_nonneg (rat d) in
+          let rr : r * r ≡ rat d = sqrt-mul-sqrt_of_nonneg (rat d) d0 in
+          let T : ℝ = S - A + r in
+          let V : ℝ = rat (c d) - rat (2 // 1) * (r * r * r) in
+          let n : S - A ≡ rat (g.2 ⊟ g.0.0) = rsub refl refl in
+          let eT : e T ≡ r = ring (reify atom) (unfold alike in tt) in
+          rw (real)
+            (T, V,
+             (value-means d r r0 rr,
+              (r, r0, rr, to_≡ (lin (of_≡ n) (reify atom) unfold follows in tt), lin tt (reify atom) unfold follows in tt),
+              refl),
+             bottom d 𝟙 e form r T rr eT,
+             λ u x v ux xv down up.
+               let f = formed d 𝟙 e form r rr in
+               let h = upward r r0 (rat (c d)) (e u) (e x) (e v)
+                   (lin ux (reify atom) unfold follows in tt) (lin xv (reify atom) unfold follows in tt)
+                   (lin (down & of_≡ (f x) & of_≡ (f u)) (reify atom) unfold follows in tt)
+                   (lin (up & of_≡ (f x) & of_≡ (f v)) (reify atom) unfold follows in tt) in
+               (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt,
+                lin (h.2 & of_≡ (f x)) (reify atom) unfold follows in tt))
+        | inr none' ↦
+          rw (none') λ u x v ux xv down up.
+            no (leb_says Q0 d) none'
+              (upward_real (rat (c d)) (rat d) (e u) (e x) (lin ux (reify atom) unfold follows in tt)
+                (lin (down & of_≡ (form x) & of_≡ (form u)) (reify atom) unfold follows in tt))
+      ]
+
+  down_says : eqb g.1 1 ≡ false → eqb g.1 2 ≡ true
+      → Dips g (bend g false (g.0.0 ⊠ g.0.0 ⊞ (2 // (2 ^ 0)) ⊠ g.0.1))
+  down_says one two' =
+      let d = g.0.0 ⊠ g.0.0 ⊞ (2 // (2 ^ 0)) ⊠ g.0.1 in
+      let d-is : A * A + rat (2 // (2 ^ 0)) * W ≡ rat d = radd (rmul refl refl) (rmul refl refl) in
+      let k : rat (sign g.1) ≡ neg (rat (1 // 1)) =
+        ap (λ b. rat (cond b (1 // 1) (cond (eqb g.1 2) (qneg (1 // 1)) Q0))) one
+        ∙ ap (λ b. rat (cond b (qneg (1 // 1)) Q0)) two' ∙ sym (rneg refl) in
+      let e : ℝ → ℝ = λ σ. A - (σ - S) in
+      let form : (σ : ℝ) → at g σ ≡ cube (rat (c d)) (rat d) (e σ) = λ σ.
+        let l = σ - S in
+        to_≡ (lin (multiple (l * l * l) (of_≡ k) & of_≡ (c-is d) & multiple (rat (3 // 1) * l) (of_≡ d-is)) (reify atom)
+          unfold follows in tt) in
+      elim (which (leb Q0 d)) [
+        | inl real ↦
+          let d0 : 𝟘 ≤ rat d = yes (leb_says Q0 d) real in
+          let r = sqrt (rat d) in
+          let r0 : 𝟘 ≤ r = sqrt_nonneg (rat d) in
+          let rr : r * r ≡ rat d = sqrt-mul-sqrt_of_nonneg (rat d) d0 in
+          let T : ℝ = S + A - r in
+          let V : ℝ = rat (c d) - rat (2 // 1) * (r * r * r) in
+          let n : S + A ≡ rat (g.2 ⊞ g.0.0) = radd refl refl in
+          let eT : e T ≡ r = ring (reify atom) (unfold alike in tt) in
+          rw (real)
+            (T, V,
+             (value-means d r r0 rr,
+              (r, r0, rr, to_≡ (lin (of_≡ n) (reify atom) unfold follows in tt), lin tt (reify atom) unfold follows in tt),
+              refl),
+             bottom d 𝟙 e form r T rr eT,
+             λ u x v ux xv down up.
+               let f = formed d 𝟙 e form r rr in
+               let h = downward r r0 (rat (c d)) (e u) (e x) (e v)
+                   (lin ux (reify atom) unfold follows in tt) (lin xv (reify atom) unfold follows in tt)
+                   (lin (down & of_≡ (f x) & of_≡ (f u)) (reify atom) unfold follows in tt)
+                   (lin (up & of_≡ (f x) & of_≡ (f v)) (reify atom) unfold follows in tt) in
+               (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt,
+                lin (h.2 & of_≡ (f x)) (reify atom) unfold follows in tt))
+        | inr none' ↦
+          rw (none') λ u x v ux xv down up.
+            no (leb_says Q0 d) none'
+              (downward_real (rat (c d)) (rat d) (e x) (e v) (lin xv (reify atom) unfold follows in tt)
+                (lin (up & of_≡ (form x) & of_≡ (form v)) (reify atom) unfold follows in tt))
+      ]
+
+  abbrev flat : Option Spot
+  flat =
+      cond (leb g.0.0 Q0) none
+        (some
+          ((g.0.2 ⊠ g.0.0 ⊟ (3 // (2 ^ 0)) ⊠ (g.0.1 ⊠ g.0.1), Q0, g.0.0, false),
+           (g.2 ⊠ g.0.0 ⊟ g.0.1, Q0, g.0.0, false)))
+
+  flat_says : eqb g.1 1 ≡ false → eqb g.1 2 ≡ false → Dips g flat
+  flat_says one two' =
+      let k : rat (sign g.1) ≡ 𝟘 =
+        ap (λ b. rat (cond b (1 // 1) (cond (eqb g.1 2) (qneg (1 // 1)) Q0))) one
+        ∙ ap (λ b. rat (cond b (qneg (1 // 1)) Q0)) two' in
+      let form : (σ : ℝ) → at g σ ≡ bowl A W H (σ - S) = λ σ.
+        let l = σ - S in
+        to_≡ (lin (multiple (l * l * l) (of_≡ k)) (reify atom) unfold follows in tt) in
+      elim (which (leb g.0.0 Q0)) [
+        | inl none' ↦
+          rw (none') λ u x v ux xv down up.
+            plain_real A W H (u - S) (x - S) (v - S)
+              (lin ux (reify atom) unfold follows in tt) (lin xv (reify atom) unfold follows in tt)
+              (lin (down & of_≡ (form x) & of_≡ (form u)) (reify atom) unfold follows in tt)
+              (lin (up & of_≡ (form x) & of_≡ (form v)) (reify atom) unfold follows in tt)
+              (yes (leb_says g.0.0 Q0) none')
+        | inr some' ↦
+          let q0 : Q0 ≺ g.0.0 = λ back. no (leb_says g.0.0 Q0) some' (RattleFloats.Proofs.Real.rat_mono g.0.0 Q0 back) in
+          let a0 : 𝟘 < A = no (leb_says g.0.0 Q0) some' in
+          let i = inv A (inr (rat-pos ℝ g.0.0 q0)) in
+          let ai : A * i ≡ 𝟙 = mul-inv A (inr (rat-pos ℝ g.0.0 q0)) in
+          let l : ℝ = neg W * i in
+          let al : A * l ≡ neg W = to_≡ (lin (multiple (neg W) (of_≡ ai)) (reify atom) unfold follows in tt) in
+          let T : ℝ = S + l in
+          let V : ℝ = bowl A W H l in
+          let n0 : H * A - rat (3 // (2 ^ 0)) * (W * W) ≡ rat (g.0.2 ⊠ g.0.0 ⊟ (3 // (2 ^ 0)) ⊠ (g.0.1 ⊠ g.0.1)) =
+            rsub (rmul refl refl) (rmul refl (rmul refl refl)) in
+          let n1 : S * A - W ≡ rat (g.2 ⊠ g.0.0 ⊟ g.0.1) = rsub (rmul refl refl) refl in
+          let zero : 𝟘 * 𝟘 ≡ rat Q0 = to_≡ (lin tt (reify atom) unfold follows in tt) in
+          let z0 : 𝟘 ≤ 𝟘 = ≤_refl 𝟘 in
+          let same : T - S ≡ l = ring (reify atom) (unfold alike in tt) in
+          rw (some')
+            (T, V,
+             ((𝟘, z0, zero,
+               to_≡ (lin (of_≡ n0 & multiple (rat (6 // 1) * W) (of_≡ al) & multiple (rat (3 // 1) * (A * l)) (of_≡ al)
+                 & multiple (rat (3 // 1) * W) (of_≡ al)) (reify atom)
+                 unfold follows in tt), a0),
+              (𝟘, z0, zero, to_≡ (lin (of_≡ n1 & of_≡ al) (reify atom) unfold follows in tt), a0),
+              refl),
+             form T ∙ ap (bowl A W H) same,
+             λ u x v ux xv down up.
+               let h = plain A W H l (u - S) (x - S) (v - S) a0 al
+                   (lin ux (reify atom) unfold follows in tt) (lin xv (reify atom) unfold follows in tt)
+                   (lin (down & of_≡ (form x) & of_≡ (form u)) (reify atom) unfold follows in tt)
+                   (lin (up & of_≡ (form x) & of_≡ (form v)) (reify atom) unfold follows in tt) in
+               (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt,
+                lin (h.2 & of_≡ (form x)) (reify atom) unfold follows in tt))
+      ]
+
+  pub dip_says : Dips g (dip g)
+  dip_says = elim (which (eqb g.1 1)) [
+    | inl one ↦ rw (one) (up_says one)
+    | inr other ↦ rw (other) (elim (which (eqb g.1 2)) [
+      | inl two' ↦ rw (two') (down_says other two')
+      | inr none' ↦ rw (none') (flat_says other none')
+    ])
+  ]

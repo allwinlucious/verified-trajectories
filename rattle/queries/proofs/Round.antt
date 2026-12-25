@@ -1,0 +1,84 @@
+-- The rounding of the code is that of specs/Rounding.antt.
+from RattleFloats.Proofs.Real use rat-mul, stable, total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Option, false, true, ℕ, ◌+◌ as ◌⊹◌, ◌<◌ as ◌≪◌
+from Rattle.queries.crate.proofs.Numbers use Means, Says, high_says, low_says, means_negative, no, says, yes
+from Rattle.queries.specs.Model use Above, Below, Last, Lowered, Root, Rounded, high, infinity, low, negative, overflow
+from Rattle.queries.specs.Rounding use Down, Floor, Over, TooLarge, Under
+from Rattle.ramps.specs use value
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌*◌ as ◌⊠◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub cancel : (m a b : ℝ) → 𝟘 < m → m * a ≤ m * b → a ≤ b
+cancel m a b m0 h = stable _ _ λ over.
+    let gap : 𝟘 < a - b = lin over (reify atom) unfold follows in tt in
+    lin (m0 ✕ gap & h) (reify atom) unfold follows in tt
+
+-- In the scale y: q ⊠ y against y P is q against P.
+pub scaled : (b : Bool) (q y : ℚ) (P Z : ℝ) → 𝟘 < rat y → rat y * P ≡ Z
+    → Says b (rat (q ⊠ y) ≤ Z) → Says b (rat q ≤ P)
+scaled b q y P Z y0 is =
+    let m : rat (q ⊠ y) ≡ rat q * rat y = rat-mul q y in
+    says b
+      (λ h. cancel (rat y) (rat q) P y0 (lin (h & of_≡ m & of_≡ is) (reify atom) unfold follows in tt))
+      (λ h.
+        let gap : 𝟘 ≤ P - rat q = lin h (reify atom) unfold follows in tt in
+        lin (total _ _ y0 ✕ gap & of_≡ m & of_≡ is) (reify atom) unfold follows in tt)
+
+scaled_up : (b : Bool) (q y : ℚ) (P Z : ℝ) → 𝟘 < rat y → rat y * P ≡ Z
+    → Says b (Z ≤ rat (q ⊠ y)) → Says b (P ≤ rat q)
+scaled_up b q y P Z y0 is =
+    let m : rat (q ⊠ y) ≡ rat q * rat y = rat-mul q y in
+    says b
+      (λ h. cancel (rat y) P (rat q) y0 (lin (h & of_≡ m & of_≡ is) (reify atom) unfold follows in tt))
+      (λ h.
+        let gap : 𝟘 ≤ rat q - P = lin h (reify atom) unfold follows in tt in
+        lin (total _ _ y0 ✕ gap & of_≡ m & of_≡ is) (reify atom) unfold follows in tt)
+
+-- The last word that a comparison with P accepts.
+under_says : (P : ℝ) (b : ℚ → Bool) → ((q : ℚ) → Says (b q) (rat q ≤ P)) → (m : ℕ)
+    → Last (λ r. b (value r)) 0 infinity m → Under m P
+under_says P b ok m (_, below, yes', next) =
+    (below, yes (ok (value m)) yes', elim next [ inl e ↦ inl e | inr e ↦ inr (no (ok (value (m ⊹ 1))) e) ])
+
+pub floor_says : (P : ℝ) (b : ℚ → Bool) → ((q : ℚ) → Says (b q) (rat q ≤ P)) → (m : ℕ)
+    → Last (λ r. b (value r)) 0 infinity m → b overflow ≡ false → Floor m P
+floor_says P b ok m last small = (under_says P b ok m last, no (ok overflow) small)
+
+mod _ (x : Root) (X : ℝ) (is : Means x X) (y : ℚ) (y0 : 𝟘 < rat y) (P : ℝ) (scale : rat y * P ≡ X) where
+  against : (z : Root) (Z Q : ℝ) → Means z Z → rat y * Q ≡ Z → (q : ℚ) → Says (low (q ⊠ y) z) (rat q ≤ Q)
+  against z Z Q means scale' q = scaled (low (q ⊠ y) z) q y Q Z y0 scale' (low_says (q ⊠ y) z Z means)
+
+  over_says : (z : Root) (Z Q : ℝ) → Means z Z → rat y * Q ≡ Z → (m : ℕ) → Above z y m → Over m Q
+  over_says z Z Q means scale' m (r, last, side) =
+      let under' = under_says Q (λ q. low (q ⊠ y) z) (against z Z Q means scale') r last in
+      let capped = scaled_up (high z (value r ⊠ y)) (value r) y Q Z y0 scale'
+          (high_says z (value r ⊠ y) Z means) in
+      elim side [
+        | inl (h, e) ↦
+          inl (subst (λ v. (v ≪ infinity) × (rat (value v) ≤ Q) × (Q ≤ rat (value v))) (sym e)
+            (under'.0, under'.1, yes capped h))
+        | inr (h, e) ↦ inr (r, e, under', no capped h)
+      ]
+
+  pub lowered_says : (w : ℕ) → Lowered x y w → Down w P
+  lowered_says w (inl (up, last)) =
+      inl (cancel (rat y) 𝟘 P y0 (lin (yes (low_says Q0 x X is) up & of_≡ scale) (reify atom) unfold follows in tt),
+           under_says P (λ q. low (q ⊠ y) x) (against x X P is scale) w last)
+  lowered_says w (inr (down, (m, above', e))) =
+      inr (λ p0. no (low_says Q0 x X is) down
+             (lin (total _ _ y0 ✕ p0 & of_≡ scale) (reify atom) unfold follows in tt),
+           (m, over_says (negative x) (neg X) (neg P) (means_negative x X is)
+                 (to_≡ (lin (of_≡ scale) (reify atom) unfold follows in tt)) m above', e))
+
+  pub rounded_says : (w : ℕ) → Rounded x y (some w) → Floor w P
+  rounded_says w (small, last) = floor_says P (λ q. low (q ⊠ y) x) (against x X P is scale) w last small
+
+  pub refused_says : Rounded x y none → TooLarge P
+  refused_says large = yes (against x X P is scale overflow) large

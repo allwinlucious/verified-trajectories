@@ -9,8 +9,9 @@ settings are [limits-and-durations.md](limits-and-durations.md).
 **Status:** a first version is built: planning, sampling and the duration, for one joint, and several joints from
 rest to rest ([`rattle/motion`](../rattle/motion/); *The first version* below), the reason of a refusal, the jerk at a
 time and each joint's own shortest time (*Reasons, jerk and own times* below), and the controller with a protective stop, for one joint
-([`rattle/controller`](../rattle/controller/); *The controller* below). The rest of this spec (extrema, `validate_input`,
-recovery, first time at a position) is not built. **The first version differs from this spec** (details under *Known
+([`rattle/controller`](../rattle/controller/); *The controller* below). Position extrema and the first time at a position are
+built as a crate of their own ([`rattle/queries`](../rattle/queries/)), not yet part of the library. The rest of this spec
+(`validate_input`, recovery) is not built. **The first version differs from this spec** (details under *Known
 differences*): jerk-limited position control refuses some inputs that have a motion; a state within `τ` past a limit
 raises that limit on both sides; the controller replans from the numbers it is given, not from an exact stored state;
 and `sample(duration)` can be the state a moment before the end. That
@@ -66,7 +67,8 @@ binary64 number; otherwise the input goes to the next row that applies.
   are not a trajectory or a sum too large for binary64. Words are **not a trajectory** when one of the thirteen is
   `∞` or NaN, the row is not one of the seven, `flip` is not 0 or 1, or the jerk `j` is not positive
   (`specs.Wellformed`, `specs.Scale`).
-  Every trajectory that `plan` returns is one (part of `specs.Safe`). Until 2026-12-24 only the jerk was checked:
+  Every trajectory that `plan` returns is one (part of `specs.Safe`). Since 2026-12-24 `specs.Safe` also says that no phase
+  of it takes a negative time and that it takes at most `7001 s`: other crates need both, and only the proofs had them. Until 2026-12-24 only the jerk was checked:
   the exact arithmetic reads the word of `∞` as `2¹⁰²⁴` and a NaN as more, and a row past 6 as row 6, so forged
   words got made-up finite answers, for example a duration of `1.0` for `j = w1 = ∞`.
   How it is computed (2026-12-24, for speed; the contract is unchanged): `sample` first computes with 128-bit
@@ -171,14 +173,15 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
   *Near a jump* in their specs. Everywhere else the answer is the one for `d`.
 - **No stored state.** `plan` reads the numbers as given. Passing a rounded sample back as the new state can plan a
   different motion. The controller below avoids that while the input is unchanged, by not planning.
-- **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
+- **Not there:** `validate_input`, recovery, direction-dependent limits,
   `t_min`, discretization, and a common duration of several axes that already move, have to arrive moving or are
   controlled by velocity. The modes of several axes that are there are in
   [many-axes-modes.md](many-axes-modes.md#the-first-version). The error of `plan` itself says only which of the two kinds it
-  is; `check` gives the reason (*Reasons, jerk and own times* below).
+  is; `check` gives the reason (*Reasons, jerk and own times* below). `extrema` and the first time at a position are in
+  `rattle/queries` only (*Questions about a planned motion*).
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
 - **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
-  trajectory's words. `plan` never returns a negative one, but with words changed by hand the exact sum, and so
+  trajectory's words. `plan` never returns a negative one (`Forward` in `specs.Always`), but with words changed by hand the exact sum, and so
   `duration`, can be negative.
 - **The `7000 s` bound is not sharp on one row.** An `ErrorTrajectoryDuration` from the `position_jerk_state` row
   means that the least time is above `7000 s`, or that it is not and the phases that the solver built for it,
@@ -443,6 +446,86 @@ it is taken. It is the phase-integrated motion including its own limit at `T`; t
 `sample` for `t ≥ T` is not part of `extrema` (the endpoint step of guarantee 2 is excluded). Position is a
 polynomial of degree at most 3 in each phase, so the candidates are the phase ends and the roots of the velocity.
 For `T = 0` the only point is the current state at `0`.
+
+### Questions about a planned motion: the first version
+
+**Status:** built and proved.
+[`rattle/queries`](../rattle/queries/) answers `extrema(trajectory)` and `first_time_at(trajectory, position, after)`
+for the trajectories of `rattle/motion`. It is a crate of its own; the C and Python libraries do not have it yet. Its
+contract differs from the text above and from *What a calculation reports* in these points, each with its reason:
+
+- **The motion is the one of the exact phases over the reals**: position is the cubic of each phase at every real time
+  from `0` to the end `T`, with the end's own position as the phases reach it. Times and positions of the binary64
+  answers are not the motion's own numbers, because the time of an extremum is in general irrational.
+- **One rounding instead of `ε s + η`.** Every number of an answer is one exact real number, rounded in a fixed
+  direction to binary64, so nothing is left to choose and the error is less than one unit in the last place:
+  - **`least` is rounded down and `greatest` up**, so that `least ≤ p(t) ≤ greatest` holds at every real time `t` in
+    `[0, T]`, and a caller who compares the two with a clearance needs no margin. Above the largest binary64 number
+    `greatest` is `+∞`, below the smallest one `least` is `−∞`: a planned motion can start at the largest number and
+    move up, and no finite pair encloses that. (Until 2026-12-24 both were rounded toward zero, which rounds a
+    negative `least` up and a positive `greatest` down: inward.)
+  - **Times are rounded down**: `t ≤ s < t + 1 ulp` for the exact time `s`. So at the time that is returned the motion
+    **may not be at the position yet**; it is there within the next unit in the last place, and `sample` at the
+    returned time can differ from the position. The first time is never before `after`, which is a binary64 number.
+- **An extremum taken more than once** has the **first** time at which it is taken.
+- **Nothing means nothing.** The answer that there is no such time holds only if the exact motion is at the position at
+  no real time in `[after, T]`, tangencies included, and `position` is not the target below.
+- **The target position.** In position control the phases end near `pf`, not always on it. If `position = pf`,
+  `after ≤ T`, no time in `[after, T]` matches **and the phases really end near `pf`**, the answer is `T`. Near means
+
+  `|p(T) − pf| ≤ c · u · T`
+
+  with the greatest speed `u` of **the motion itself**, and the `c` of the solver's published tolerance: `4·2⁻⁵²` for
+  `position_state`, `2⁻⁴³` for `position_jerk_general`, `8·2⁻⁵²` for `position_jerk_state`. From rest to rest the
+  solvers publish a part of the distance instead, `8·2⁻⁵³` (`position_jerk`) and `12·2⁻⁵³` (`position`); `c` is half
+  of that, because `u T` is at most twice the distance `D = |pf − p0|` of such a motion (`u T = 2 D` on a triangle,
+  `u T → D` on a long cruise). `u` is not the speed **limit**, although several
+  contracts of the solvers have a clause with it: under a limit of `10⁹` that lets a motion that stands still count as
+  one that ends on a target far from it. The clauses found by attack on 2026-12-24 (`Arrives`, `Paced`, `Exact`) speak of the
+  motion's own speeds too. For the same reason there is no absolute part (the solvers have one, `10⁻⁸` or an
+  underflow term). It is not proved that every planned motion meets the rule. `motion` hands these clauses on, but not in
+  this form: they have an underflow term, the one for `position_state` has `8·2⁻⁵²`, the one for
+  `position_jerk_general` adds up speeds instead of taking the greatest, and on the rest-to-rest rows the halving of `c`
+  takes `u T` to be twice `D`; on a long cruise `u T` approaches `D`, so the rule is up to twice tighter than the
+  published distance bound (`12·2⁻⁵³ D` for `position`, `8·2⁻⁵³ D` for `position_jerk`). 11,624 planned moves from
+  `10⁻¹²` to `10³` long, under limits up to `10⁹`, all did
+  (2026-12-24). If one ends further from `pf`, its end does not count, and the answer speaks of the phases alone, which is true. (Until 2026-12-24 the
+  rule did not look at the distance at all: forged words that take no time from `p0 ≠ pf` were "at `pf`" at `0`, where
+  `sample` gives `p0`.)
+- **A target next to a jump of the least time.** There `plan` may answer with the direct motion between the two end states,
+  which ends at `p0 + e` instead of `pf = p0 + d` (`Counts`, in [The first version](#the-first-version)). The rule above holds for `e`: the phases end near
+  `p0 + e`. But the question is about `pf`, and `Near` is still measured from there. Far from 0, `|e − d|`, a rounding error of the two ends,
+  can be much more than `c u T`; then the end does not count as the target, and `first_time_at(pf, after)` speaks of the phases alone:
+
+  - **The motion passes `pf` before its end:** the answer is the first time from `after` on at which it does, before `T`. This is always so from `after = 0` if
+    `|d| < |e|`, because `e` and `d` have one sign (`|e − d| ≤ 2⁻¹⁰ |d|`); if the rounded phases
+    end short of `pf` after all, they are within the solver's error of it. `position_state` and `position_jerk_state` have
+    no other jumps: both end velocities have one sign, and the target is short of the end. After the last time at `pf`, up to `T` too, the answer is "never".
+  - **The motion stays short of `pf`:** the answer is "never" from `0` on. Only `position_jerk_general` has jumps with `|d| > |e|`, where this can happen, in
+    two ways. The motion can turn back: it comes back to `p0 + e` at its end, from a turning point that lies before `pf`.
+    Example: `p0 = −94042.911931114`, a move of `d = 1.478934·10⁻⁵`, `e = 1.478931·10⁻⁵`, farthest point `1.4789315·10⁻⁵`. Or
+    it ends there: `p0 + e` is its farthest point, and it still moves toward `pf`. Example: `p0 = 3000`, `e = 0.0209465827960`, `pf` one
+    binary64 number past the end, `vf = +0.296`. (Until 2026-12-25 only the first way was named here.) Jumps with
+    `|d| > |e|` are rare, 12 of 22,482 random states with a jump. In the review, 5 of the 12 found among 30,000 random states were of the second kind.
+    The positions are `6·10⁹` times the move in the first example, and `10⁵` times in the second.
+
+  In both cases `sample` holds `pf` from `T` on, `|e − d|` away from `p(T)`. The rule was not widened to "ends near `p0 + e`": the
+  words do not hold the acceleration limit that decides whether the least time jumps, so `first_time_at` could not tell such an end from forged words
+  that stop up to a thousandth of the move early. What it says of the phases stays exact and proved (`Answered`), and
+  [`tests/check_queries.py`](../tests/check_queries.py) has both cases.
+- **`first_time_at` and `extrema` differ at the target.** `extrema` speaks of the phases alone. So for a target that the
+  phases miss by a rounding, `first_time_at(pf)` can answer `T` for a position **outside** `[least, greatest]`, and it
+  answers "never" for the positions strictly between `p(T)` and `pf`. `sample` jumps from `p(T)` to `pf` there.
+- **Errors.** `InvalidInput` holds only for words that are not a motion, a position that is not finite, a time that is
+  negative or not finite, or a **time** to answer that is too large for binary64. For `extrema` that is the first time of
+  the least or of the greatest position, so all its times are too large. (Until 2026-12-24 one
+  such time was enough: a motion that rests at its extremum from `0` to `10⁶⁰⁰` could be refused.) Words are not a motion if they are not a
+  trajectory (`specs.Wellformed`, `specs.Scale` of `rattle/motion`) or if a phase has a **negative length**. `sample`
+  accepts such forged lengths; here they are refused, since a motion that runs backward has no first time.
+- **No planned motion is refused.** `plan` promises that no phase takes a negative time and that the motion takes at
+  most `7001 s` (`Forward` and `Brief` in `specs.Always`; the solvers' `7000 s` plus their rounding), and from
+  that it is proved that `extrema` answers for every trajectory of `plan`, and `first_time_at` for every finite
+  position and time `after ≥ 0` (`Accepts`, `Replies`).
 
 ## The online loop
 

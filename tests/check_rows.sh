@@ -28,10 +28,21 @@ check brake/brake_cli "c brake 0.5 0 1 1 1"
 check position/position_cli "c position 1 1 1 0 0"
 check position_jerk/position_jerk_cli "c position 1 1 1 1 0"
 check multi_axis/multi_axis_cli "c together 2 1 1 1 1 2 1 1 1"
+check queries/queries_cli "c words 0 0 0 0 0 0 0 0 4607182418800017408 0 0 0 0 0 0 0 0"
+check queries/queries_cli "c plan position 0 0 0 1 0 0 1 1 1 1 0"
 
 # The checksum takes in every axis, not just the first.
 sum() { printf 'c together 2 1 1 1 1 %s 1 1 1\n' "$1" | "$bin/multi_axis/multi_axis_cli" --time-solver 1 | sed 's/.*checksum=//'; }
 [ "$(sum 0.5)" != "$(sum 0.25)" ] || { echo "FAIL multi_axis: the checksum misses the second axis"; failures=$((failures + 1)); }
+
+# That of queries takes in the times of the extrema: over 1 in 1 second or in 1/2 the rest is the same. A plan that
+# is refused is not called, and does not count.
+one=4607182418800017408 two=4611686018427387904 half=4602678819172646912
+timed() { printf '%b' "$1" | "$bin/queries/queries_cli" --time-solver 3; }
+slow=$(timed "a words 0 0 0 $one 0 0 0 0 $one 0 0 $one 0 0 0 0 0\n") fast=$(timed "a words 0 0 0 $two 0 0 0 0 $one 0 0 $half 0 0 0 0 0\n")
+[ "${slow##*checksum=}" != "${fast##*checksum=}" ] || { echo "FAIL queries: the checksum misses the times of the extrema"; failures=$((failures + 1)); }
+[[ $(timed "a plan position 0 0 0 1 0 0 0 1 1 0 0\nb plan position 0 0 0 1 0 0 1 1 1 0 0\n") == "solver_time cases=2 calls=6 "* ]] ||
+  { echo "FAIL queries: refused plans count as calls"; failures=$((failures + 1)); }
 
 echo "$failures failures"
 [ "$failures" -eq 0 ]

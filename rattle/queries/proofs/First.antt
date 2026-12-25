@@ -1,0 +1,290 @@
+-- The first point of a leg at a height x, from a leg that is not below x at lo: it exists wherever the leg
+-- comes down to x, and `clear` tells for every rational b whether b lies past it.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Real use archimedean, dense, rat-mul, rat_mono, rat_reflects, stable, total, ≤_antisymm, ≤_refl, ≤_trans, ◌<◌, ℝ_algebra
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Option, false, not, true, ℕ, ◌&&◌, ◌||◌
+from Rattle.motion.specs use sign
+from Rattle.queries.crate.proofs.Cubic use three
+from Rattle.queries.crate.proofs.Dips use Dips, at, dip_says, height_is
+from Rattle.queries.crate.proofs.Numbers use Says, high_says, leb_says, low_says, no, rsub, said, says, which, yes
+from Rattle.queries.specs.Model use Leg, Spot, clear, dip, dips-to, free, height, high, hits, low, touches
+use reals.Dedekind.SupLocated as Sup
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use not-≤_of_<, rat-lt, ≤_of_not-lt
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+use reals.Rational.RatFacts
+from reals.Rational.RatFacts use small_step
+from std.Bool use false≢true
+from std.HLevel use ⊥_prop
+from std.Logic use inl, inr, ∥∥₁_elim, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Booleans.
+
+and-true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+and-true true b h = (refl, h)
+and-true false b h = absurd (false≢true h)
+
+and-false : (a b : Bool) → a && b ≡ false → (a ≡ false) ⊎ (b ≡ false)
+and-false true b h = inr h
+and-false false b h = inl refl
+
+or-true : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+or-true true b h = inl refl
+or-true false b h = inr h
+
+or-false : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+or-false true b h = absurd (false≢true (sym h))
+or-false false b h = (refl, h)
+
+not-true : (a : Bool) → not a ≡ true → a ≡ false
+not-true true h = absurd (false≢true h)
+not-true false h = refl
+
+not-false : (a : Bool) → not a ≡ false → a ≡ true
+not-false true h = refl
+not-false false h = absurd (false≢true (sym h))
+
+mod _ (g : Leg) (x lo : ℚ) where
+  abbrev f : ℝ → ℝ
+  f = at g
+
+  abbrev X : ℝ
+  X = rat x
+
+  abbrev L : ℝ
+  L = rat lo
+
+  over-is : (b : ℚ) → rat (height g b ⊟ x) ≡ f (rat b) - X
+  over-is b = sym (rsub (sym (height_is g b)) refl)
+
+  -- Somewhere on [lo, b] the leg is not above x, and before b or below x.
+  abbrev pub Hit : ℝ → Type 1
+  Hit b = (t : ℝ) × (L ≤ t) × (t ≤ b) × (f t ≤ X) × ((t < b) ⊎ (f t < X))
+
+  abbrev pub Above : ℝ → Type 1
+  Above b = (t : ℝ) → L ≤ t → t < b → X < f t
+
+  -- ---- What `free` decides, for a leg above x at lo.
+  mod _ (high' : X < f L) where
+    free-above : (b : ℚ) → free g x lo b ≡ true → Above (rat b)
+    free-above b h t lt tb under' =
+        let (up, calm) = and-true (leb Q0 (height g b ⊟ x)) (not (dips-to x lo b (dip g))) h in
+        let fb : X ≤ f (rat b) =
+          lin (yes (leb_says Q0 (height g b ⊟ x)) up & of_≡ (over-is b)) (reify atom) unfold follows in tt in
+        let left' : L < t = λ back. high' (subst (λ z. f z ≤ X) (≤_antisymm _ _ back lt) under') in
+        let down : f t < f L = λ back. high' (≤_trans _ _ _ back under') in
+        go (dip g) (dip_says g) (not-true _ calm) left' down (≤_trans _ _ _ under' fb)
+      where
+        go : (d : Option Spot) → Dips g d → dips-to x lo b d ≡ false → L < t → f t < f L → f t ≤ f (rat b) → ⊥
+        go none h' _ l d u = h' L t (rat b) l tb d u
+        go (some s) (T, V, names, there, valley) calm l d u =
+            let (a, c, e) = valley L t (rat b) l tb d u in
+            elim (and-false (low lo s.1 && not (low b s.1)) (high s.0 x) calm) [
+              | inl z ↦ elim (and-false (low lo s.1) (not (low b s.1)) z) [
+                | inl y ↦ no (low_says lo s.1 T names.1) y a
+                | inr y ↦ c (yes (low_says b s.1 T names.1) (not-false _ y))
+              ]
+              | inr z ↦ no (high_says s.0 x V names.0) z (≤_trans _ _ _ e under')
+            ]
+
+    free-hit : (b : ℚ) → L ≤ rat b → free g x lo b ≡ false → Hit (rat b)
+    free-hit b lb h = elim (and-false (leb Q0 (height g b ⊟ x)) _ h) [
+      | inl z ↦
+        let down : f (rat b) < X = λ back.
+          no (leb_says Q0 (height g b ⊟ x)) z (lin (back & of_≡ (over-is b)) (reify atom) unfold follows in tt) in
+        (rat b, lb, ≤_refl _, total _ _ down, inr down)
+      | inr z ↦ go (dip g) (dip_says g) (not-false _ z)
+    ]
+      where
+        go : (d : Option Spot) → Dips g d → dips-to x lo b d ≡ true → Hit (rat b)
+        go none _ e = absurd (false≢true e)
+        go (some s) (T, V, names, there, valley) e =
+            let (l, i) = and-true (low lo s.1 && not (low b s.1)) (high s.0 x) e in
+            let (a, c) = and-true (low lo s.1) (not (low b s.1)) l in
+            let tb : T < rat b = no (low_says b s.1 T names.1) (not-true _ c) in
+            (T, yes (low_says lo s.1 T names.1) a, total _ _ tb,
+             subst (λ z. z ≤ X) (sym there) (yes (high_says s.0 x V names.0) i), inl tb)
+
+  -- ---- What `clear` and `hits` decide.
+  touch-says : Says (touches g x lo) (f L ≤ X)
+  touch-says =
+      says (touches g x lo)
+        (λ h. lin (h & of_≡ (over-is lo)) (reify atom) unfold follows in tt)
+        (λ h. lin (h & of_≡ (over-is lo)) (reify atom) unfold follows in tt)
+        (leb_says (height g lo ⊟ x) Q0)
+
+  clear-above : (b : ℚ) → clear g x lo b ≡ true → Above (rat b)
+  clear-above b h = elim (or-true (leb b lo) _ h) [
+    | inl z ↦ λ t lt tb _. tb (≤_trans _ _ _ (yes (leb_says b lo) z) lt)
+    | inr z ↦
+      let (a, c) = and-true (not (touches g x lo)) _ z in
+      free-above (no touch-says (not-true _ a)) b c
+  ]
+
+  clear-hit : (b : ℚ) → clear g x lo b ≡ false → Hit (rat b)
+  clear-hit b h =
+      let (past, rest) = or-false (leb b lo) _ h in
+      let lb : L < rat b = no (leb_says b lo) past in
+      elim (which (touches g x lo)) [
+        | inl t ↦ (L, ≤_refl _, total _ _ lb, yes touch-says t, inl lb)
+        | inr t ↦ elim (and-false (not (touches g x lo)) _ rest) [
+          | inl z ↦ absurd (false≢true (sym t ∙ not-false _ z))
+          | inr z ↦ free-hit (no touch-says t) b (total _ _ lb) z
+        ]
+      ]
+
+  pub hits-never : hits g x lo ≡ false → (t : ℝ) → L ≤ t → t ≤ rat g.3 → X < f t
+  hits-never h t lt te under' =
+      let (a, r) = or-false (touches g x lo) _ h in
+      let (b, c) = or-false (not (free g x lo g.3)) _ r in
+      let past : t < rat g.3 = λ back.
+        no (leb_says (height g g.3 ⊟ x) Q0) c
+          (lin (subst (λ z. f z ≤ X) (≤_antisymm _ _ te back) under' & of_≡ (over-is g.3)) (reify atom)
+            unfold follows in tt) in
+      free-above (no touch-says a) g.3 (not-false _ b) t lt past under'
+
+  -- The leg comes down to x by its end.
+  pub hits-hit : L ≤ rat g.3 → hits g x lo ≡ true → (t : ℝ) × (L ≤ t) × (t ≤ rat g.3) × (f t ≤ X)
+  hits-hit le h = elim (which (touches g x lo)) [
+    | inl t ↦ (L, ≤_refl _, le, yes touch-says t)
+    | inr t ↦ elim (or-true (touches g x lo) _ h) [
+      | inl z ↦ absurd (false≢true (sym t ∙ z))
+      | inr z ↦ elim (or-true (not (free g x lo g.3)) _ z) [
+        | inl a ↦ let k = free-hit (no touch-says t) g.3 le (not-true _ a) in (k.0, k.1, k.2, k.3)
+        | inr a ↦
+          (rat g.3, le, ≤_refl _,
+           lin (yes (leb_says (height g g.3 ⊟ x) Q0) a & of_≡ (over-is g.3)) (reify atom) unfold follows in tt)
+      ]
+    ]
+  ]
+
+  -- ---- Near a point the leg stays near its height.
+  bounded : (δ h B : ℝ) → neg δ ≤ h → h ≤ δ
+      → (h * B ≤ δ * (B * B + 𝟙)) × (neg (δ * (B * B + 𝟙)) ≤ h * B)
+  bounded δ h B l r =
+      let p : 𝟘 ≤ δ + h = lin l (reify atom) unfold follows in tt in
+      let q : 𝟘 ≤ δ - h = lin r (reify atom) unfold follows in tt in
+      let s = square (B + rat (1 // 2)) in
+      let d = square (B - rat (1 // 2)) in
+      (lin (q ✕ s & p ✕ d & p & q) (reify atom) unfold follows in tt,
+       lin (p ✕ s & q ✕ d & p & q) (reify atom) unfold follows in tt)
+
+  near : (m e : ℝ) → 𝟘 < e
+      → ¬ ¬ ((δ : ℚ) × (𝟘 < rat δ)
+             × ((t : ℝ) → m - rat δ ≤ t → t ≤ m + rat δ → (f t < f m + e) × (f m - e < f t)))
+  near m e e0 none' =
+      let M = m - rat g.2 in
+      let a : ℝ = rat g.0.0 in
+      let w : ℝ = rat g.0.1 in
+      let k : ℝ = rat (sign g.1) in
+      let B : ℝ = rat (6 // 1) * w + rat (6 // 1) * (a * M) + three * (k * (M * M)) in
+      let C : ℝ = three * a + three * (k * M) in
+      let K : ℝ = B * B + 𝟙 + (C * C + 𝟙) + (k * k + 𝟙) in
+      dense (rat (1 // 2) * e) e (lin e0 (reify atom) unfold follows in tt) λ (ε, ε-low, ε-high).
+      archimedean K λ (n, big).
+        let K0 : 𝟘 ≤ K = lin (square B & square C & square k) (reify atom) unfold follows in tt in
+        let ε0 : Q0 ≺ ε = λ back.
+          e0 (lin (rat_mono ε Q0 back & ε-low) (reify atom) unfold follows in tt) in
+        let n0 : Q0 ≼ Q.nat n = rat_reflects Q0 (Q.nat n) (≤_trans _ _ _ K0 big) in
+        let (δ, δ0, δ1, small) = small_step (Q.nat n) ε n0 ε0 in
+        let d0 : 𝟘 < rat δ = not-≤_of_< _ _ ((rat-lt ℝ Q0 δ).0 δ0) in
+        let d0' = total _ _ d0 in
+        let d1 : rat δ ≤ 𝟙 = rat_mono δ _ δ1 in
+        let tiny : rat (Q.nat n) * rat δ < e = λ back.
+          not-≤_of_< _ _ ((rat-lt ℝ _ ε).0 small)
+            (lin (back & ε-high & of_≡ (rat-mul (Q.nat n) δ)) (reify atom) unfold follows in tt) in
+        none'
+          (δ, d0, λ t l r.
+            let h : ℝ = t - m in
+            let lh : neg (rat δ) ≤ h = lin l (reify atom) unfold follows in tt in
+            let rh : h ≤ rat δ = lin r (reify atom) unfold follows in tt in
+            let p : 𝟘 ≤ rat δ + h = lin l (reify atom) unfold follows in tt in
+            let q : 𝟘 ≤ rat δ - h = lin r (reify atom) unfold follows in tt in
+            let u : ◌≤◌ {R = ℝ} 𝟘 (𝟙 - rat δ) = lin d1 (reify atom) unfold follows in tt in
+            let hh = square h in
+            let two-high : h * h ≤ rat δ = lin (p ✕ q & d0' ✕ u) (reify atom) unfold follows in tt in
+            let two-low : neg (rat δ) ≤ h * h = lin (hh & d0') (reify atom) unfold follows in tt in
+            let one' : ◌≤◌ {R = ℝ} 𝟘 (𝟙 - h * h) = lin (two-high & d1) (reify atom) unfold follows in tt in
+            let three-high : h * h * h ≤ rat δ = lin (q ✕ hh & d0' ✕ one') (reify atom) unfold follows in tt in
+            let three-low : neg (rat δ) ≤ h * h * h = lin (p ✕ hh & d0' ✕ one') (reify atom) unfold follows in tt in
+            let b1 = bounded (rat δ) h B lh rh in
+            let b2 = bounded (rat δ) (h * h) C two-low two-high in
+            let b3 = bounded (rat δ) (h * h * h) k three-low three-high in
+            let step : f t - f m ≡ h * B + h * h * C + h * h * h * k =
+              to_≡ (lin tt (reify atom) unfold follows in tt) in
+            let room : 𝟘 ≤ rat (Q.nat n) - K = lin big (reify atom) unfold follows in tt in
+            let most : rat δ * K ≤ rat (Q.nat n) * rat δ = lin (d0' ✕ room) (reify atom) unfold follows in tt in
+            (λ back. tiny (lin (back & of_≡ step & b1.0 & b2.0 & b3.0 & most) (reify atom) unfold follows in tt),
+             λ back. tiny (lin (back & of_≡ step & b1.1 & b2.1 & b3.1 & most) (reify atom) unfold follows in tt)))
+
+  -- ---- The first point.
+  -- s is the first σ from lo on at which the leg is at x.
+  abbrev pub Start : ℝ → Type 1
+  Start s =
+      (L ≤ s) × (f s ≡ X) × ((t : ℝ) → L ≤ t → f t ≤ X → s ≤ t)
+      × ((b : ℚ) → Says (clear g x lo b) (rat b ≤ s))
+
+  mod _ (high0 : X ≤ f L) (e : ℚ) (t0 : ℝ) (l0 : L ≤ t0) (te : t0 ≤ rat e) (h0 : f t0 ≤ X) where
+    abbrev I : Type 0
+    I = (q : ℚ) × (clear g x lo q ≡ true)
+
+    past : (i : I) (t : ℝ) → L ≤ t → f t ≤ X → rat i.0 ≤ t
+    past (q, c) t lt ft = stable _ _ λ back. clear-above q c t lt back ft
+
+    abbrev begin : I
+    begin = (lo, ap (λ b. b || (not (touches g x lo) && free g x lo lo)) (said (leb_says lo lo) (≤_refl _)))
+
+    located : Sup.Located I (λ i. rat i.0)
+    located p q pq = elim (which (clear g x lo q)) [
+      | inl c ↦ ∣ inl ((q, c), (rat-lt ℝ p q).0 pq) ∣₁
+      | inr c ↦ let (t, lt, tq, ft, _) = clear-hit q c in ∣ inr (λ i. ≤_trans _ _ _ (past i t lt ft) tq) ∣₁
+    ]
+
+    pub start : (s : ℝ) × Start s
+    start =
+          let (s, upper, close) =
+            Sup.supremum I (λ i. rat i.0) ∣ begin ∣₁
+              ∣ (e, λ i. ≤_trans _ _ _ (past i t0 l0 h0) te) ∣₁ located in
+          let first : (t : ℝ) → L ≤ t → f t ≤ X → s ≤ t = λ t lt ft.
+            ≤_of_not-lt s t λ ts. ∥∥₁_elim (close t ts) ⊥_prop λ (i, ti). not-≤_of_< _ _ ti (past i t lt ft) in
+          let ls : L ≤ s = upper begin in
+          let low' : f s ≤ X = stable _ _ λ over.
+            near s (f s - X) (λ h. over (lin h (reify atom) unfold follows in tt)) λ (δ, d0, close').
+              dense (s + rat (1 // 2) * rat δ) (s + rat δ)
+                  (λ h. d0 (lin h (reify atom) unfold follows in tt)) λ (q, ql, qh).
+                let sq : s < rat q = λ h. d0 (lin (h & ql) (reify atom) unfold follows in tt) in
+                elim (which (clear g x lo q)) [
+                  | inl c ↦ sq (upper (q, c))
+                  | inr c ↦
+                    let (t, lt, tq, ft, _) = clear-hit q c in
+                    let st = first t lt ft in
+                    (close' t (lin (st & total _ _ d0) (reify atom) unfold follows in tt) (≤_trans _ _ _ tq qh)).1
+                      (lin ft (reify atom) unfold follows in tt)
+                ] in
+          let high' : X ≤ f s = stable _ _ λ under'.
+            near s (X - f s) (λ h. under' (lin h (reify atom) unfold follows in tt)) λ (δ, d0, close').
+              let d0' = total _ _ d0 in
+              let not-left : ¬ (L ≤ s - rat δ) = λ c.
+                let ft = (close' (s - rat δ) (≤_refl _) (lin d0' (reify atom) unfold follows in tt)).0 in
+                d0 (lin (first (s - rat δ) c (total _ _ (λ h. ft (lin h (reify atom) unfold follows in tt))))
+                  (reify atom) unfold follows in tt) in
+              (close' L (total _ _ not-left) (lin (ls & d0') (reify atom) unfold follows in tt)).0
+                (lin high0 (reify atom) unfold follows in tt) in
+            (s, (ls, ≤_antisymm _ _ low' high', first, λ b. elim (which (clear g x lo b)) [
+              | inl c ↦ subst (λ z. Says z (rat b ≤ s)) (sym c) (upper (b, c))
+              | inr c ↦ subst (λ z. Says z (rat b ≤ s)) (sym c) λ bs.
+                let (t, lt, tb, ft, strict) = clear-hit b c in
+                let st = first t lt ft in
+                elim strict [
+                  | inl tb' ↦ tb' (≤_trans _ _ _ bs st)
+                  | inr ft' ↦
+                    let e : t ≡ s = ≤_antisymm _ _ (≤_trans _ _ _ tb bs) st in
+                    ft' (subst (λ z. X ≤ f z) (sym e) high')
+                ]
+            ]))
