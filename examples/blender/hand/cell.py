@@ -46,7 +46,8 @@ TWO = pose(FINGERS[:2], (0.103, 1.2, 0.2, 0.5, 1.495), (-0.27, 0.17, 0, 0), wris
 THREE = pose(FINGERS[:3], (0.526, 1.2, 0.2, 0.5, 1.485), (-0.27, 0, -0.27, 0), wrist=(-0.03, 0.0))
 FOUR = pose(FINGERS, (0.7, 1.2, 0.2, 0.45, 1.4), (-0.25, -0.03, -0.1, -0.3), wrist=(0.04, 0.0))
 FIVE = pose(FINGERS, (-0.5, 0.5, 0.0, 0.0, 0.0), (-0.33, -0.06, -0.12, -0.33), wrist=(-0.02, -0.08))
-CYCLE = [(ONE, 0.3), (TWO, 0.3), (THREE, 0.3), (FOUR, 0.3), (FIVE, 0.36), (FIST, 0.3), (FIVE, 0.2)]     # and how long to stay [s]
+# The poses in order, and how long to stay [s]: at the end until the trails of scene.py are gone.
+CYCLE = [(ONE, 0.3), (TWO, 0.3), (THREE, 0.3), (FOUR, 0.3), (FIVE, 0.36), (FIST, 0.3), (FIVE, 0.62)]
 WAVE = FIST, FIVE                              # the move in which the fingers follow one another
 ORDER, AFTER = ["TH", *FINGERS], 0.15          # who follows whom, and how much later [s]
 

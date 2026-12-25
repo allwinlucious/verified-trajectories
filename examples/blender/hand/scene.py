@@ -21,6 +21,9 @@ from blender.studio import DARK, FRAMES, MOTION, box, material  # noqa: E402
 
 SCALE = 0.30                                   # of the plate, its holes and the light, against the first loop
 TURN = radians(-14)                            # the palm looks a little past the camera
+FAR = 0.06                                     # a fingertip that travels less in a move leaves no trail [m]
+LASTS = 0.55                                   # how long a trail can be seen [s]
+BESIDE = 0.040                                 # how far a finger's trail stays from the thumb's tip [m]
 DEEP = 0.172                                   # how much of the forearm is below the plate [m]
 
 
@@ -72,14 +75,24 @@ def check_meshes(made):
 
 
 def trails(stand):
-    """The way of each fingertip, visible for a moment after it has passed."""
-    look = studio.trail_material(0.55)
+    """The way of each fingertip in each move, visible for a moment after it has passed. Short ways are left out."""
+    look = studio.trail_material(LASTS)
     times = np.array(MOTION["path_t"])
     place = np.array(stand.matrix_world)
-    for i in range(len(MOTION["tips"])):
-        points = np.array([tips[i] for tips in MOTION["path"]]) @ place[:3, :3].T + place[:3, 3]
-        kept = studio.spaced(points, 0.0012)
-        studio.trail(points[kept], times[kept], 0.0011, look)
+    thumb, *fingers = (np.array(MOTION["path"]) @ place[:3, :3].T + place[:3, 3]).transpose(1, 0, 2)
+    for points in (thumb, *fingers):
+        for begin, end in zip(MOTION["begin"], [*MOTION["begin"][1:], MOTION["duration"]]):
+            move = (times >= begin) & (times <= end)
+            line, when = points[move], times[move]
+            way = np.append(0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1)))
+            if way[-1] > FAR:
+                if points is not thumb:        # a finger that opens past the thumb: its trail begins beyond it
+                    near = [np.linalg.norm(thumb[(times >= t) & (times <= t + LASTS)] - p, axis=1).min() < BESIDE
+                            for p, t in zip(line[way < way[-1] / 2], when)]
+                    begins = max(np.flatnonzero(near), default=-1) + 1
+                    line, when = line[begins:], when[begins:]
+                kept = studio.spaced(line, 0.0012)
+                studio.trail(line[kept], when[kept], 0.0011, look)
 
 
 studio.begin()
