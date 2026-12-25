@@ -57,7 +57,8 @@ It has 24 joints and 20 drives: the last two joints of each finger share one, as
 angle. The maker says that the middle joint never bends less than the last one; here they bend equally.
 
 - **All together:** from pose to pose, every joint starts and arrives at the same moment, although one has 0.01 rad to go
-  and another 2.83 rad (joints with no way to go stay still). These six moves are straight lines in the space of the joints, each planned as one.
+  and another 2.83 rad (joints with no way to go stay still). These six moves are straight lines in the space of the
+  joints, each planned as one.
 - **One after another:** out of the fist, the thumb begins and each finger follows 0.15 s later. Here every joint is
   planned alone and takes the shortest time its own limits allow, so the lines in the strip cross.
 
@@ -116,18 +117,18 @@ for the check above) and [`studio.py`](studio.py) (materials, light, camera and 
   opens, half way, and when it closes. Blender only blurs between these. `scene.py` stops if the fingertips, or the
   G1's hands, are more than 0.01 mm from where MuJoCo puts them at any of these instants.
 - **The loop closes** because all parts and all crates look alike and each belt moves on by exactly one place. The part
-  that leaves stops inside the second hood, out of sight. The cycle begins and
+  that leaves stops inside the second hood, out of sight. The hand ends in the pose it began with. The cycle begins and
   ends at rest, and lasts an even number of frames (a pause of about 0.1 s at the end makes up the difference).
 - **After a change to the strip only**, no frame has to be rendered again: run the `export.py` of the loop and then
   `compose.py`, both in Docker as in [`run.sh`](run.sh).
-- **After a change to the moves**, ask the binaries again with [`solve.sh arm`](solve.sh) (or `humanoid`, or `hand`), which needs [the crates
-  built](../../docs/reproduce.md#the-rattle-binaries). A move without a recorded answer is an error.
+- **After a change to the moves**, ask the binaries again with [`solve.sh arm`](solve.sh) (or `humanoid`, or `hand`), which
+  needs [the crates built](../../docs/reproduce.md#the-rattle-binaries). A move without a recorded answer is an error.
 
 On a MacBook with an M5 and 16 GB, a frame of the Franka's `final` takes 12 s, so both themes take a bit over an hour. A
 frame of the G1's took 18 s while another render shared the GPU, which would make 1.5 hours. Blender's memory peaks at
 2.8 to 2.9 GB with the cap that `run.sh` sets, and at about 7 GB without it. A frame of the hand's takes about 11 s, so its
-218 frames in both themes take about 80 minutes. The first run on a machine also compiles
-Blender's GPU code, which took five minutes.
+218 frames in both themes take about 80 minutes. The first run on a machine also compiles Blender's GPU code, which took
+five minutes.
 
 ## The file format
 
