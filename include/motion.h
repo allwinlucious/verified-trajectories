@@ -1,5 +1,5 @@
 /* The C interface of the motion library: one joint or several, planned and sampled. It can be included
- * from C (C99 or later) and C++. The behaviour is specified in spec/library-and-online-loop.md,
+ * from C (C89 with <stdint.h>, or later) and C++. The behaviour is specified in spec/library-and-online-loop.md,
  * whose section "The first version" says what is proved and what is not.
  *
  * The library computes with the structs that are passed to it and keeps nothing between
@@ -19,10 +19,16 @@
 
 #define MOTION_VERSION "0.1.0"
 
+/* restrict is a keyword of C since C99. GCC and Clang take __restrict in C89 too; for other C89 compilers
+ * nothing is said to the compiler, and the rule that the pointers must not overlap stays. */
 #ifdef __cplusplus
 #define MOTION_RESTRICT __restrict
-#else
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
 #define MOTION_RESTRICT restrict
+#elif defined(__GNUC__)
+#define MOTION_RESTRICT __restrict
+#else
+#define MOTION_RESTRICT
 #endif
 
 #ifdef __cplusplus
