@@ -58,6 +58,29 @@ within 3 binary64 numbers of the direct motion's end, and whose answer is the di
 | `position_jerk_state` | 18.0 | 18.0 | 22.6 | 58.3 |
 | `position_jerk_general` | 11.1 | 11.8 | 8.8 | 49.7 |
 
+**The second jump (2026-12-25).** `position_jerk_general` applies the rule at the first motion after a pause too. The library's `plan` before and
+after, same machine, one core, median of 31 runs, ns a call:
+
+| Inputs | before | after | answers changed |
+|---|---:|---:|---:|
+| 4,019 cases of `tests/cases.py position_jerk_general` | 3,695 | 3,761 | 0 |
+| 4,000 ordinary robot moves between any states | 3,486 | 3,543 | 0 |
+| 4,000 targets at the end of the direct motion | 7,207 | 7,558 | 5 |
+| 4,000 targets at the end of the slower motion | 3,072 | 7,057 | 856 |
+
+**All five places (2026-12-25).** `position_jerk_general` applies the rule at every [kind of motion at which `T*` jumps](../spec/position-jerk-general-1dof.md#near-a-jump-of-t). `plan` with
+the rule at two kinds, before, and at all five, after. The same measurement, while other work ran on the machine:
+
+| Inputs | before | after | answers changed |
+|---|---:|---:|---:|
+| 4,019 cases of `tests/cases.py position_jerk_general` | 5,544 | 5,680 | 0 |
+| 4,000 ordinary robot moves between any states | 3,690 | 3,706 | 0 |
+| 4,000 targets at the end of the direct motion | 8,254 | 8,556 | 3 |
+| 2,590 after a pause | 8,189 | 9,786 | 36 |
+| 2,038 before a pause | 4,178 | 14,479 | 848 |
+| 1,518 at the furthest motion of a duration, with a hold | 4,438 | 16,651 | 749 |
+| 3,778 the same without a hold | 4,479 | 16,398 | 1,852 |
+
 The slowest inputs above were found without the rule, and no search for slow inputs was made at jumps. Three solves can
 take about three times as long as one.
 

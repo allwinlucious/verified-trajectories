@@ -1,0 +1,257 @@
+-- From starts within the limits, the joints of a group without a line pass the limits as given by at most 10⁻¹² of them, the solvers' own errors
+-- and a raise included. On a line this need not hold: there a start may miss the line by 10⁻¹² of itself.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, length, true, ℕ, ⊤, ◌+◌, ◌∷◌, ◌≡◌, ◌⊎◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from Rattle.any_joints.types use Jerky, Level, Mix, Plain
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use Arranged as Direct, full, stood, Asked, Asks, JointV, MotionV, Valid, Writes, Written, inputs, lines, placed
+from Rattle.group_motion.specs.Lemmas.Drawn use pulls
+from Rattle.group_motion.specs.Lemmas.Full use applies-tight, full-some, pull-low, pull-some, settles-tight
+from Rattle.group_motion.specs.Lemmas.Follow use All-small, Small, fine, pull-limit, speed-limit
+use Rattle.group_motion.specs.Lemmas.Raise as R
+from Rattle.group_motion.specs.Lemmas.Speed use moves, wide, written-formed
+from Rattle.group_motion.specs.Raise use Able, Lifts, Raised, Saves, lifted-one
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Error, line-Fault, line-Member, InvalidInput, Line, LimitRange, TrajectoryDuration
+from Rattle.motion.specs use a-limit, a-start, infinity, j-limit, over, Relaxed, v-limit, v-start
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Raise use Hairs, hairs-any
+from Rattle.motion.specs.Raise use Contained, lift, lift-speed, lifted
+from Rattle.motion.types use input-Input, Position
+from Rattle.ramps.specs use Limit
+from Rattle.shared_motion.specs use Ends, exact, Formed, KeepsPositionPlain, KeepsVelocityJerk, Levelled, ONE, Size, spare, value
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The bounds x of the acceleration and y of the speed.
+abbrev Pulled : sample-Shared → ℚ → Type 0
+Pulled m x = (t : ℚ) → Q0 ≺ t → t ≺ value m.t → Size (exact m t).0 (value m.den ⊠ x)
+
+abbrev Runs : input-Input → sample-Shared → ℚ → Type 0
+Runs i m y = placed i ≡ true → (t : ℚ) → Q0 ≺ t → t ≺ value m.t → Size (exact m t).1 (value m.den ⊠ value m.j ⊠ y)
+
+-- |a| ≤ A (1 + 10⁻¹²) while it moves, and |v| ≤ V (1 + 10⁻¹²) in position control.
+abbrev pub Tight : input-Input → sample-Shared → Type 0
+Tight i m = Pulled m (over 1 (10 ^ 12) (a-limit i)) × Runs i m (over 1 (10 ^ 12) (v-limit i))
+
+-- The same where the start is within the limits.
+abbrev pub All-held : List line-Member → List sample-Shared → Type 0
+All-held [] [] = ⊤
+All-held [] (g ∷ gs) = ⊥
+All-held (m ∷ ms) [] = ⊥
+All-held (m ∷ ms) (g ∷ gs) = (Contained m.input → Tight m.input g) × All-held ms gs
+
+-- Under a raise also where the start is up to 2⁻⁴² beyond them, so that the joint takes part.
+abbrev pub All-sure : List line-Member → List sample-Shared → Type 0
+All-sure [] [] = ⊤
+All-sure [] (g ∷ gs) = ⊥
+All-sure (m ∷ ms) [] = ⊥
+All-sure (m ∷ ms) (g ∷ gs) = ((Able m.input ⊎ Contained m.input) → Tight m.input g) × All-sure ms gs
+
+at-place : (i : input-Input) → placed i ≡ true → i.control ≡ Position
+at-place i h = grind_qf only (h)
+
+with-turns : {A B C : Type 0} (b : Bool) → (B → C) → cond b ⊤ (A × B) → cond b ⊤ (A × C)
+with-turns true f h = tt
+with-turns false f h = (h.0, f h.1)
+
+without-turns : {A B : Type 0} (b : Bool) → cond b ⊤ (A × B) → cond b ⊤ A
+without-turns true h = tt
+without-turns false h = h.0
+
+-- ---- Under limits as they stand: 1.2·10⁻¹³.
+
+abbrev Close : input-Input → sample-Shared → Type 0
+Close i m = Contained i → Pulled m (over 12 (10 ^ 14) (a-limit i)) × Runs i m (over 12 (10 ^ 14) (v-limit i))
+
+close : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Small i → Asked i q → Valid q → Written i t q p m → Close i m
+close i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) m s h ok g start = absurd g
+close i t (Plain (true, p, q, u, w, l, r)) (Mix x) m s h ok g start = absurd g
+close i t (Plain (false, p, q, u, w, l, r)) (Mix x) m s h ok g start = absurd g
+close i t (Jerky (d, u, b, w, f, v, a, j)) (Mix (c, part, low, high)) m s h ok g start =
+    let A0 : Q0 ≼ a-limit i = pull-some i h.5 in
+    let V0 : Q0 ≼ v-limit i = full-some i.limits.v_max h.4 in
+    let some : eqb (to_bits i.limits.j_max) infinity ≡ false = grind_qf only (h.2) in
+    let e = h.10.1 in
+    let lj : Limit (to_bits i.limits.j_max) = subst Limit h.11 ok.10 in
+    let full-pull : (stood i).limits.a_max ≡ full i.limits.a_max = ap (λ b. cond b i.limits.a_max (full i.limits.a_max)) some in
+    ((let up = applies-tight (to_bits i.current.a) a i.limits.a_max s.1 (subst (λ x. Limit (to_bits x)) full-pull h.5) (start.0 some)
+              (subst (λ x. Relaxed (to_bits i.current.a) (to_bits x) a) full-pull h.10.0) in
+        pulls m (value a) (over 12 (10 ^ 14) (a-limit i)) g.2 g.0.5.6 (λ x s0 s1. (g.1.0 x s0 s1).0) (lin (up & A0) (reify atom) unfold follows in tt)),
+     (λ at.
+        let up = settles-tight (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.j_max) e.0 v i.limits.v_max s.0 lj h.4 ok.8
+              (with-turns (eqb (to_bits i.limits.v_max) infinity) (λ t. t some) (start.1 (at-place i h.1))) e.1 e.2 in
+        moves m (value a) (value v ⊞ spare v) (over 12 (10 ^ 14) (v-limit i)) g.2 g.0.5.6 g.1.0 (lin (up & V0) (reify atom) unfold follows in tt)))
+close i t (Plain (true, p, q, u, w, l, r)) (Level x) m s h ok g start =
+    let A0 = total _ _ (limit-pos r ok.2) in
+    ((pulls m (value r) (over 12 (10 ^ 14) (a-limit i)) g.3 g.0.5.6 g.2.0
+       (lin (A0 & ap value h.8 & pull-low i) (reify atom) unfold follows in tt)),
+     λ at. absurd (false≢true (sym h.1 ∙ at)))
+close i t (Plain (false, p, q, u, w, l, r)) (Level x) m s (fin, inl h) ok g start =
+    let A0 = total _ _ (limit-pos r ok.3) in
+    let V0 : Q0 ≼ v-limit i = full-some i.limits.v_max h.8 in
+    let g' = subst (λ b. cond b
+          (Levelled 2 t r x m × Ends m p u 0 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x m × Formed m)
+          (Levelled 1 t r x m × Ends m (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x m × Formed m)) h.0 g in
+    ((pulls m (value r) (over 12 (10 ^ 14) (a-limit i)) g'.3 g'.0.5.6 (λ x s0 s1. (g'.2.0 x s0 s1).0)
+       (lin (A0 & ap value h.7 & pull-low i) (reify atom) unfold follows in tt)),
+     (λ at.
+        let up = applies-tight (to_bits i.current.v) l i.limits.v_max s.0 h.8
+              (without-turns (eqb (to_bits i.limits.v_max) infinity) (start.1 (at-place i at))) h.6 in
+        moves m (value r) (value l) (over 12 (10 ^ 14) (v-limit i)) g'.3 g'.0.5.6 g'.2.0 (lin (up & V0) (reify atom) unfold follows in tt)))
+close i t (Plain (false, p, q, u, w, l, r)) (Level x) m s (fin, inr h) ok g start =
+    let A0 : Q0 ≼ a-limit i = pull-some i h.8 in
+    let g' = subst (λ b. cond b
+          (Levelled 2 t r x m × Ends m p u 0 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x m × Formed m)
+          (Levelled 1 t r x m × Ends m (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x m × Formed m)) h.0 g in
+    ((let some : eqb (to_bits i.limits.j_max) infinity ≡ false = grind_qf only (h.1) in
+        let full-pull : (stood i).limits.a_max ≡ full i.limits.a_max = ap (λ b. cond b i.limits.a_max (full i.limits.a_max)) some in
+        let up = applies-tight (to_bits i.current.a) l i.limits.a_max s.1 (subst (λ x. Limit (to_bits x)) full-pull h.8) (start.0 some)
+              (subst (λ x. Relaxed (to_bits i.current.a) (to_bits x) l) full-pull h.6) in
+        pulls m (value l) (over 12 (10 ^ 14) (a-limit i)) g'.3 g'.0.5.6 g'.2.0 (lin (up & A0) (reify atom) unfold follows in tt)),
+     λ at. absurd (false≢true (sym h.0 ∙ at)))
+
+-- ---- With a raise: 1.2·10⁻¹³ and 2.3·10⁻¹³.
+
+times-up : (d a b : ℚ) → Q0 ≼ d → a ≼ b → d ⊠ a ≼ d ⊠ b
+times-up d a b d0 more =
+    let gap : Q0 ≼ b ⊟ a = lin more (reify atom) unfold follows in tt in
+    lin (d0 ✕ gap) (reify atom) unfold follows in tt
+
+-- Numbers of the joint that the bounds need.
+abbrev Ranged : input-Input → Type 0
+Ranged i = R.Bounded i
+
+ranged : (i : input-Input) (q : JointV) → Asked i q → Valid q → Ranged i
+ranged i q h ok = R.bounded i q h ok
+
+tight-lifted : (k : ℕ) (i : input-Input) (m : sample-Shared) → k ≤ₙ 1024 → Ranged i → Formed m → Close (lifted k i) m → Contained (lifted k i) → Tight i m
+tight-lifted k i m small lim form h start =
+    let A0 : Q0 ≼ a-limit i = lim.1 in
+    let ha : Hairs (a-limit i) (a-limit (lifted k i)) = hairs-any k i.limits.a_max small lim.1 in
+    let d0 : Q0 ≼ value m.den = total _ _ form.9 in
+    let j0 : Q0 ≼ value m.j = total _ _ form.8 in
+    let dj : Q0 ≼ value m.den ⊠ value m.j = lin (d0 ✕ j0) (reify atom) unfold follows in tt in
+    let c = h start in
+    ((λ t t0 t1. wide _ _ _ (c.0 t t0 t1) (times-up _ _ _ d0 (lin (ha.0 & ha.1 & A0) (reify atom) unfold follows in tt))),
+     (λ at t t0 t1.
+        let lv = lim.0 at in
+        let V0 : Q0 ≼ v-limit i = lv in
+        let e : (lifted k i).limits.v_max ≡ lift k i.limits.v_max = ap (λ c. lift-speed c k i.limits.v_max) (at-place i at) in
+        let hv : Hairs (v-limit i) (v-limit (lifted k i)) =
+            subst (λ x. Hairs (v-limit i) (value (to_bits x))) (sym e) (hairs-any k i.limits.v_max small lv) in
+        wide _ _ _ (c.1 at t t0 t1) (times-up _ _ _ dj (lin (hv.0 & hv.1 & V0) (reify atom) unfold follows in tt))))
+
+tight-same : (i : input-Input) (m : sample-Shared) → Ranged i → Formed m → Close i m → Contained i → Tight i m
+tight-same i m lim form h start =
+    let A0 : Q0 ≼ a-limit i = lim.1 in
+    let d0 : Q0 ≼ value m.den = total _ _ form.9 in
+    let j0 : Q0 ≼ value m.j = total _ _ form.8 in
+    let dj : Q0 ≼ value m.den ⊠ value m.j = lin (d0 ✕ j0) (reify atom) unfold follows in tt in
+    let c = h start in
+    ((λ t t0 t1. wide _ _ _ (c.0 t t0 t1) (times-up _ _ _ d0 (lin A0 (reify atom) unfold follows in tt))),
+     (λ at t t0 t1.
+        let V0 : Q0 ≼ v-limit i = lim.0 at in
+        wide _ _ _ (c.1 at t t0 t1) (times-up _ _ _ dj (lin V0 (reify atom) unfold follows in tt))))
+
+-- ---- All joints.
+
+abbrev All-ranged : List line-Member → Type 0
+All-ranged [] = ⊤
+All-ranged (m ∷ ms) = Ranged m.input × All-ranged ms
+
+ranged-all : (ms : List line-Member) (qs : List JointV) → Asks (inputs ms) qs → All-ranged ms
+ranged-all [] qs h = tt
+ranged-all (m ∷ ms) [] h = absurd h
+ranged-all (m ∷ ms) (q ∷ qs) h = (ranged m.input q h.0.0 h.0.1, ranged-all ms qs h.1)
+
+abbrev All-close : List line-Member → List sample-Shared → Type 0
+All-close [] [] = ⊤
+All-close [] (g ∷ gs) = ⊥
+All-close (m ∷ ms) [] = ⊥
+All-close (m ∷ ms) (g ∷ gs) = (Formed g × Close m.input g) × All-close ms gs
+
+close-all : (t : ℕ) (ms : List line-Member) (qs : List JointV) (ps : List MotionV) (gs : List sample-Shared) → All-small ms → Asks (inputs ms) qs
+    → Writes t (inputs ms) qs ps gs → All-close ms gs
+close-all t [] [] [] [] s h w = tt
+close-all t [] [] [] (g ∷ gs) s h w = absurd w
+close-all t [] [] (p ∷ ps) gs s h w = absurd w
+close-all t [] (q ∷ qs) ps gs s h w = absurd h
+close-all t (m ∷ ms) [] ps gs s h w = absurd h
+close-all t (m ∷ ms) (q ∷ qs) [] gs s h w = absurd w
+close-all t (m ∷ ms) (q ∷ qs) (p ∷ ps) [] s h w = absurd w
+close-all t (m ∷ ms) (q ∷ qs) (p ∷ ps) (g ∷ gs) s h w =
+    ((written-formed m.input t q p g w.0, close m.input t q p g s.0 h.0.0 h.0.1 w.0), close-all t ms qs ps gs s.1 h.1 w.1)
+
+-- Without a line there is one question and one motion for each joint.
+own : (ms : List line-Member) (pace : group-Pace) (plan : group-Plan) → lines ms ≤ₙ 1 → All-small ms → Direct ms pace (Ok plan)
+    → All-ranged ms × All-close ms plan.motions
+own ms pace plan few s (inl (_, (qs, ps, k, n, asks, _, _, writes, _))) =
+    (ranged-all ms qs asks, close-all plan.duration ms qs ps plan.motions s asks writes)
+own ms pace plan few s (inr (c, n, r, is, p, rest)) = absurd (omega only (few, p.0))
+
+asked-ranged : (ms : List line-Member) (pace : group-Pace) (r : Result group-Plan line-Fault) (plan : group-Plan) → lines ms ≤ₙ 1 → Direct ms pace r → Saves r plan
+    → All-ranged ms
+asked-ranged ms pace (Ok p) plan few (inl h) s = ranged-all ms h.1.0 h.1.4
+asked-ranged ms pace (Ok p) plan few (inr h) s = let q = h.4.1 in ranged-all ms q.0 q.1
+asked-ranged ms pace (Err f) plan few h s = by-error f.error f.joint h s
+  where
+    by-error : (e : line-Error) (n : Option ℕ) → Rattle.group_motion.specs.Unarranged ms pace e n → Rattle.group_motion.specs.Raise.Saves-for e → All-ranged ms
+    by-error InvalidInput n h s = absurd s
+    by-error Line n h s = absurd s
+    by-error LimitRange n h s = absurd s
+    by-error TrajectoryDuration (Some n) h s = absurd h.lower
+    by-error TrajectoryDuration None (inl h) s = ranged-all ms h.1.0 h.1.1
+    by-error TrajectoryDuration None (inr h) s = let q = h.4.1 in ranged-all ms q.0 q.1
+
+all-same : (ms : List line-Member) (gs : List sample-Shared) → All-ranged ms → All-close ms gs → All-held ms gs
+all-same [] [] b h = tt
+all-same [] (g ∷ gs) b h = absurd h
+all-same (m ∷ ms) [] b h = absurd h
+all-same (m ∷ ms) (g ∷ gs) b h = (tight-same m.input g b.0 h.0.0 h.0.1, all-same ms gs b.1 h.1)
+
+all-lifted : (k : ℕ) (ms ls : List line-Member) (gs : List sample-Shared) → k ≤ₙ 1024 → All-ranged ms → Lifts k ms ls → All-close ls gs
+    → All-sure ms gs
+all-lifted k [] [] [] small b w h = tt
+all-lifted k [] [] (g ∷ gs) small b w h = absurd h
+all-lifted k [] (l ∷ ls) gs small b w h = absurd w
+all-lifted k (m ∷ ms) [] gs small b w h = absurd w
+all-lifted k (m ∷ ms) (l ∷ ls) [] small b w h = absurd h
+all-lifted k (m ∷ ms) (l ∷ ls) (g ∷ gs) small b w h =
+    (elim w.0 [
+       | inl up ↦ λ _. tight-lifted k m.input g small b.0 h.0.0 (subst (λ x. Close x.input g) up.2 h.0.1) up.1
+       | inr as-was ↦ λ start. elim start [
+           | inl able ↦ absurd (as-was.0 able)
+           | inr within ↦ tight-same m.input g b.0 h.0.0 (subst (λ x. Close x.input g) as-was.1 h.0.1) within
+         ]
+     ],
+     all-lifted k ms ls gs small b.1 w.1 h.1)
+
+-- A raise leaves the line as it is.
+pub same-lines : (k : ℕ) (ms ls : List line-Member) → Lifts k ms ls → lines ls ≡ lines ms
+same-lines k [] [] w = refl
+same-lines k [] (l ∷ ls) w = absurd w
+same-lines k (m ∷ ms) [] w = absurd w
+same-lines k (m ∷ ms) (l ∷ ls) w =
+    let line : l.line ≡ m.line = elim w.0 [ inl up ↦ ap (λ x. x.line) up.2 | inr as-was ↦ ap (λ x. x.line) as-was.1 ] in
+    ap (λ n. cond l.line 1 0 + n) (same-lines k ms ls w.1) ∙ ap (λ b. cond b 1 0 + lines ms) line
+
+-- Every answer of `raise::arrange` for a group without a line: under the limits as given from starts within them,
+pub arranged-held : (ms : List line-Member) (pace : group-Pace) (plan : group-Plan) → lines ms ≤ₙ 1 → All-small ms → Direct ms pace (Ok plan)
+    → All-held ms plan.motions
+arranged-held ms pace plan few s h = let o = own ms pace plan few s h in all-same ms plan.motions o.0 o.1
+
+-- and under raised ones also from starts that take part in the raise.
+pub raised-sure : (ms : List line-Member) (pace : group-Pace) (plan : group-Plan) → lines ms ≤ₙ 1 → All-small ms → Raised ms pace plan
+    → All-sure ms plan.motions
+raised-sure ms pace plan few s h =
+    let slow = h.1 in
+    let k = slow.2 in
+    let up = k.3 in
+    let few' : lines up.0 ≤ₙ 1 = subst (λ n. n ≤ₙ 1) (sym (same-lines k.0 ms up.0 up.1)) few in
+    all-lifted k.0 ms up.0 plan.motions k.2 (asked-ranged ms pace slow.0 plan few slow.1 k.4) up.1
+      (own up.0 pace plan few' (R.lifted-small k.0 ms up.0 up.1 s) up.2).1

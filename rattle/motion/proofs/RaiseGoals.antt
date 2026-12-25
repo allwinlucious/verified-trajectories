@@ -1,0 +1,111 @@
+-- The goals of src/raise.rt and of `plan`.
+from RattleGenerated.Prelude use ThisTarget
+mod RaiseGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, false, true, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌&&◌
+from Rattle.motion.crate.needs use
+    plan-plan-returns-then-frozen-clause-safe-goal, plan-plan-returns-clause-planned-goal, plan-plan-returns-clause-safe-goal,
+    raise-raised-loop-width-init-goal, raise-raised-loop-width-preserved-goal, raise-raised-returns-clause-some-goal
+from Rattle.motion.crate.proofs.Plain use Fit
+from Rattle.motion.crate.proofs.Raising use plain-safe, raised-safe, ruled
+from Rattle.motion.specs use Planned as Direct, Safe as Kept-direct
+from Rattle.motion.specs.Lemmas.Raise use halved, single
+from Rattle.motion.specs.Raise use Contained, Final, Least, Planned, Raised, Safe, Saves, Useless, lifted
+from Rattle.motion.types use input-Input, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub plan-plan-returns-then-frozen-clause-safe {𝓁} : plan-plan-returns-then-frozen-clause-safe-goal {𝓁}
+plan-plan-returns-then-frozen-clause-safe k =
+    let r = k.ranges in
+    plain-safe k.args.input.now k.direct-found.result
+      (r.input-current-p.0, r.input-current-v.0, r.input-current-a.0, r.input-target-p.0, r.input-target-v.0, r.input-target-a.0,
+       r.input-limits-v_max.0, r.input-limits-a_max.0, r.input-limits-j_max.0)
+      k.direct-found.ensures.planned k.direct-found.ensures.safe
+
+pub plan-plan-returns-clause-planned {𝓁} : plan-plan-returns-clause-planned-goal {𝓁}
+plan-plan-returns-clause-planned k =
+    let i = k.args.input.now in
+    elim k.match-raised.branch [
+      | inl way ↦
+        subst (Planned i) (sym way.value-is) (inr (k.raised.ensures.some way.in-Some.field-0 way.in-Some.is).0)
+      | inr way ↦
+        subst (Planned i) (sym way.value-is) (inl (k.direct-found.ensures.planned, inr (inr (k.raised.ensures.none way.in-None.is))))
+    ]
+
+pub plan-plan-returns-clause-safe {𝓁} : plan-plan-returns-clause-safe-goal {𝓁}
+plan-plan-returns-clause-safe k =
+    let i = k.args.input.now in
+    let r = k.ranges in
+    elim k.match-raised.branch [
+      | inl way ↦
+        subst (Safe i) (sym way.value-is) (k.raised.ensures.some way.in-Some.field-0 way.in-Some.is).1
+      | inr way ↦
+        subst (Safe i) (sym way.value-is) (plain-safe i k.direct-found.result
+          (r.input-current-p.0, r.input-current-v.0, r.input-current-a.0, r.input-target-p.0, r.input-target-v.0, r.input-target-a.0,
+           r.input-limits-v_max.0, r.input-limits-a_max.0, r.input-limits-j_max.0)
+          k.direct-found.ensures.planned k.direct-found.ensures.safe)
+    ]
+
+pub raise-raised-loop-width-init {𝓁} : raise-raised-loop-width-init-goal {𝓁}
+raise-raised-loop-width-init k =
+    ((10, refl), omega, k.attempt.ensures.some k.in-Some.field-0 k.in-Some.is, inl refl)
+
+inside : {x y : sample-Trajectory} → Some x ≡ Some y → x ≡ y
+inside h = grind_qf only (h)
+
+abbrev Holding : input-Input → Result sample-Trajectory input-Error → ℕ → sample-Trajectory → Type 1
+Holding i slow k best = Direct (lifted k i) (Ok best) × Kept-direct (lifted k i) (Ok best) × Saves slow best × Contained (lifted k i)
+
+pub raise-raised-loop-width-preserved {𝓁} : raise-raised-loop-width-preserved-goal {𝓁}
+raise-raised-loop-width-preserved k =
+    let i = k.args.input.now in
+    let slow = k.args.slow.now in
+    let w = k.loop-width.width in
+    let low = k.loop-width.low in
+    let inv = k.loop-width.invariant in
+    let h = halved inv.0.0 w inv.0.1 k.loop-width-test.is in
+    let half : k.width.result ≡ w / 2 = k.width.is in
+    let power : (m : ℕ) × (k.width.result ≡ 2 ^ m) = (h.0, half ∙ h.1) in
+    let up : low + k.width.result + k.width.result ≡ low + w = omega only (half, h.2) in
+    elim k.match-attempt-2.branch [
+      | inl way ↦
+        let is : k.match-attempt-2.low ≡ low = way.low-is in
+        (power, omega only (is, up, inv.1),
+         subst (Holding i slow (k.match-attempt-2.low + k.width.result)) (sym way.best-is)
+           (subst (λ n. Holding i slow (n + k.width.result) way.in-Some-attempt.field-0) (sym is)
+             (k.attempt-2.ensures.some way.in-Some-attempt.field-0 way.in-Some-attempt.is)),
+         elim inv.3 [ inl z ↦ inl (is ∙ z) | inr u ↦ inr (subst (λ n. Useless n i slow) (sym is) u) ])
+      | inr way ↦
+        let is : k.match-attempt-2.low ≡ low + k.width.result = way.low-is ∙ way.low.is in
+        let sum : low + w ≡ k.match-attempt-2.low + k.width.result = omega only (is, up) in
+        (power, omega only (sum, inv.1),
+         subst (Holding i slow (k.match-attempt-2.low + k.width.result)) (sym way.best-is)
+           (subst (λ n. Holding i slow n k.loop-width.best) sum inv.2),
+         inr (subst (λ n. Useless n i slow) (sym is) (k.attempt-2.ensures.none way.in-None-attempt.is)))
+    ]
+
+pub raise-raised-returns-clause-some {𝓁} : raise-raised-returns-clause-some-goal {𝓁}
+raise-raised-returns-clause-some k tr is =
+    let i = k.args.input.now in
+    let slow = k.args.slow.now in
+    let r = k.ranges in
+    let fit : Fit i =
+      (r.input-current-p.0, r.input-current-v.0, r.input-current-a.0, r.input-target-p.0, r.input-target-v.0, r.input-target-a.0,
+       r.input-limits-v_max.0, r.input-limits-a_max.0, r.input-limits-j_max.0) in
+    let inv = k.loop-width.invariant in
+    let low = k.loop-width.low in
+    let n = low + k.loop-width.width in
+    let one' : k.loop-width.width ≡ 1 = single inv.0.0 _ inv.0.1 k.loop-width-test.is in
+    let back : n - 1 ≡ low = omega only (one') in
+    let some : 1 ≤ n = omega only (one') in
+    let same : k.loop-width.best ≡ tr = inside is in
+    let held = subst (Holding i slow n) same inv.2 in
+    let least : Least n i slow = elim inv.3 [
+        | inl z ↦ inl (omega only (z, one'))
+        | inr u ↦ inr (subst (λ m. Useless m i slow) (sym back) u)
+      ] in
+    ((k.requires.way, (slow, k.requires.unnamed-1, (n, some, inv.1, held.0, held.2, least, held.3))),
+     raised-safe i n tr fit
+       (ruled i slow fit k.requires.unnamed-1 (λ e. k.requires.valid (subst Final (sym e) tt))) k.requires.way.3 some inv.1 held.0 held.1 held.3)

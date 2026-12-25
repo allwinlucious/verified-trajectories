@@ -118,6 +118,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/reason.rt` | `broken` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule: compares, for some rules on exact numbers. The search for the speed limit that applies runs once, before the loop |
 | motion | `src/reason.rt` | `broken_axis` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule |
 | motion | `src/reason.rt` | `check_axes` | loop | 1 | `length axes - i` | `n`, or up to the first joint that breaks a rule | one `broken_axis` |
+| motion | `src/raise.rt` | `raised` | loop | 1 | `width`: 1024, halved | 10 | a whole solve of one joint and one exact compare. Only for a start and a target in motion, and only if the solve for 1024 saves a detour |
 | motion | `src/times.rt` | `shortest_times` | loop | 1 | `length axes - i` | `n` | the fastest motion of a joint, one `search` of `src/sample.rt`, one `push` |
 | ffi | `src/axes.rt` | `fill` | loop | 1 | `length planned - i` | at most 32, by the contract | one copy of a trajectory |
 | ffi | `src/joints.rt` | `read` | loop | 1 | `length entries - i` | at most 32: the caller hands over at most as many | one entry, one `push` |
@@ -192,6 +193,12 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one phase on exact numbers of at most 262 limbs, in buffers that it is lent |
 | group_motion | `src/group.rt` | `questions` | loop | 1 | the joints left | `n` | one exact comparison, one `push` |
 | group_motion | `src/group.rt` | `motions` | loop | 1 | the joints left | `n` | one motion written, no search |
+| group_motion | `src/raise.rt` | `raised` | loop | 1 | `width`: 1024, halved | 10 | a whole solve of the group and one exact compare, under the same condition as in `motion` |
+| group_motion | `src/raise.rt` | `lifted_all` | loop | 1 | the joints left | `n` | one copy with raised limits |
+| group_motion | `src/raise.rt` | `some_starts` | loop | 1 | the joints left | `n` | one test |
+| group_motion | `src/raise.rt` | `some_goes` | loop | 1 | the joints left | `n` | one test |
+| group_motion | `src/wide.rt` | `narrow` | loop | 1 | the joints left | `n`, or up to the first joint that might pass a number for a missing limit | exact comparisons, no search |
+| group_motion | `src/wide.rt` | `kept` | loop | 1 | the joints left | `n` | exact comparisons, one `push` |
 | group_motion | `src/line.rt` | `second` | loop | 1 | the joints left | `n` | one test |
 | group_motion | `src/line.rt` | `inputs` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `eligible` | loop | 1 | the joints left | `n` | one test |
@@ -239,6 +246,8 @@ paths, read from the code:
   control between moving states runs `motion::sample::search` at most once, then up to 8 searches of
   `position_jerk_state`, or the enclosure solver of `position_jerk_general` (at most 6 searches of constant work)
   and, where the enclosures cannot tell, its exact solver from the start (6 more).
+- With a start and a target in motion `plan` solves once more, under raised limits, and up to 10 times more if that saves a detour: at most 12 solves in all. The same
+  holds for the joints that arrive together, with one solve of the group each time. From rest or to rest it is one solve.
 - Next to a jump of the least time these four solvers solve up to three times (`nearby` in each `src/check.rt`): for the move,
   for the number at which the direct motion ends, and for the word below it. So the searches of a solve count up to three times.
 - `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does

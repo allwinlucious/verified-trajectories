@@ -1,0 +1,188 @@
+-- Where the area turns with the peak held it stays below what it is there for a while, and that takes time.
+from Rattle.position_jerk_general.specs.Jump use sharp_held
+from Rattle.position_jerk_general.specs.Model use also, atleast, either, held_top, junction, ramp_top, starts_held
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use gain_cast, less_by, negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Dips use both_of, Dip, step_of, time_held
+from Rattle.position_jerk_general.specs.Lemmas.Foot use Foot, foot_root, foot_zero, past_no
+from Rattle.position_jerk_general.specs.Lemmas.Hold use bend, crest, crest_fall, crest_past, past_crest
+from Rattle.position_jerk_general.specs.Lemmas.Profile use area_of, low_le, peak_of, time_of
+from Rattle.position_jerk_general.specs.Lemmas.Radical use also_yes, atleast_false, both_true, clash, leb_false, leb_true, leb_yes, not_true, one_true, radical, which
+from Rattle.position_jerk_general.specs.Lemmas.Regime use held_peak, ramp_peak
+from Rattle.position_jerk_general.specs.Lemmas.Profile use over_a
+from Rattle.position_jerk_general.specs.Lemmas.Span use Ends, Starts
+from Rattle.position_jerk_general.specs.Lemmas.Strict use below
+from Rattle.position_jerk_general.specs.Lemmas.Turnover use past_turn, peak, peak0, peak_sq, square_up, turn_at, turn_fall, turn_past, turn_some, turn_square
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
+use Rattle.position_jerk_general.specs.Lemmas.HeldPart as H
+use Rattle.position_jerk_general.specs.Lemmas.RampPart as R
+from RattleFloats.Proofs.Real use rat-add, rat-mul, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt-pos, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-pos, not-lt_of_≤, ≤_of_<, ≤_of_not-lt as le_of_not_lt, ≤_of_not-≤
+from reals.Field.Strict use inv-pos, pos_of_mul-pos
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use Bool, cond, false, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- The lesser of two positive numbers, or less.
+pub least : (x y : ℝ) → 𝟘 < x → 𝟘 < y → (z : ℝ) × (𝟘 < z) × (z ≤ 𝟙) × (z ≤ x) × (z ≤ y)
+least x y xp yp =
+    let one = step_of 𝟙 x (lin tt (reify atom) unfold follows in tt) xp in
+    let two = step_of 𝟙 y (lin tt (reify atom) unfold follows in tt) yp in
+    both_of (λ e. e ≤ x) (λ e. e ≤ y) (λ _ _ _ xy h. ≤_trans _ _ _ xy h) (λ _ _ _ xy h. ≤_trans _ _ _ xy h)
+      one.0 two.0 one.1 one.2 (lin one.3 (reify atom) unfold follows in tt) two.1 two.2 (lin two.3 (reify atom) unfold follows in tt)
+
+-- With the peak held: strictly past the turn.
+mod _ (l r a : ℝ) (ap_ : 𝟘 < a) (ρ : ℝ) (ρ0 : 𝟘 ≤ ρ) (root : ρ * ρ ≡ rat (1 // 16) * a * a - r) where
+
+  held_gap : (κ : ℝ) → crest l r a ρ ρ0 root ≤ κ → (bend l r a κ < 𝟘) ⊎ (𝟘 < rat (4 // 1) * κ + a) → 𝟘 < κ - crest l r a ρ ρ0 root
+  held_gap κ past side = elim side [
+      | inl down ↦
+        let left = neg (rat (1 // 4) * a) + ρ - κ in
+        let prod : 𝟘 < left * (κ - crest l r a ρ ρ0 root) = less_by _ _ _ _ down (lin (of_≡ root) (reify atom) unfold follows in tt) in
+        let left0 : 𝟘 ≤ left = classical (𝟘 ≤ left) _ _ (λ h. h) (λ no'.
+              absurd (not-lt_of_≤ _ _ (lin (≤_of_not-≤ _ _ no' ✕ past) (reify atom) unfold follows in tt) prod)) in
+        pos_of_mul-pos left _ left0 prod
+      | inr right ↦
+        pos_of_mul-pos (rat (4 // 1)) _ (lin tt (reify atom) unfold follows in tt) (less_by _ _ _ _ right (lin ρ0 (reify atom) unfold follows in tt))
+    ]
+
+-- What is wanted of a turn t, for the displacements asked for w, not reached, and q, reached.
+abbrev pub Turn : (l r a : ℝ) (ap_ : 𝟘 < a) (lr : l ≤ r) → ℝ → ℝ → ℝ → ℝ → Type 1
+Turn l r a ap_ lr f w q t =
+    (neg a ≤ t) × (neg f ≤ t) × (t ≤ 𝟘) × Dip l r a ap_ lr t
+    × ((x : ℝ) → neg a ≤ x → x < t → time_of l r a ap_ lr t ≤ time_of l r a ap_ lr x → ⊥)
+    × (q ≤ area_of l r a ap_ lr t) × (area_of l r a ap_ lr t < w)
+
+mod _ (l r f a : ℚ) (ap_ : 𝟘 < 𝕣 a) (lr : 𝕣 l ≤ 𝕣 r) (f0 : 𝟘 ≤ 𝕣 f) (fa : 𝕣 f ≤ 𝕣 a)
+      (held : starts_held l r a f ≡ true) (sharp : sharp_held l r a f ≡ true)
+      (w q : ℚ) (off : held_top w l r a ≡ false) (on : held_top q l r a ≡ true) where
+
+  a0 : 𝟘 ≤ 𝕣 a
+  a0 = ≤_of_< _ _ ap_
+
+  big : 𝕣 a * 𝕣 a ≤ 𝕣 r - 𝕣 l + 𝕣 f * 𝕣 f
+  big = lin (≤_of_< _ _ (leb_false _ _ (not_true _ held)) & of_≡ (rat-mul a a) & of_≡ (gain_cast w l r a ap_ lr f)) (reify atom) unfold follows in tt
+
+  bent : (f a r : ℚ) → 𝕣 (f ⊠ f ⊟ (1 // 2) ⊠ a ⊠ f ⊞ r) ≡ 𝕣 f * 𝕣 f - rat (1 // 2) * 𝕣 a * 𝕣 f + 𝕣 r
+  bent f a r = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))
+
+  abbrev j : ℚ
+  j = junction l r a
+
+  abbrev d : ℚ
+  d = (1 // 16) ⊠ a ⊠ a ⊟ r
+
+  dp : 𝟘 < 𝕣 d
+  dp = leb_false _ _ (not_true _ (both_true _ _ sharp).0)
+
+  ds : leb Q0 d ≡ true
+  ds = leb_yes _ _ (≤_of_< _ _ dp)
+
+  -- The last level with a held peak, for every displacement asked for.
+  mod _ (κ : ℝ) (foot : (z : ℚ) → Foot z l r a f κ) (strict : (bend (𝕣 l) (𝕣 r) (𝕣 a) κ < 𝟘) ⊎ (𝟘 < rat (4 // 1) * κ + 𝕣 a)) where
+
+    abbrev ρ : ℝ
+    ρ = sqrt (𝕣 d)
+
+    ρ0 : 𝟘 ≤ ρ
+    ρ0 = sqrt_nonneg _
+
+    root : ρ * ρ ≡ rat (1 // 16) * 𝕣 a * 𝕣 a - 𝕣 r
+    root = H.root w l r a f ap_ lr f0 fa κ (foot w) ds
+
+    abbrev t : ℝ
+    t = crest (𝕣 l) (𝕣 r) (𝕣 a) ρ ρ0 root
+
+    -- The turn is not before the first level, where the area still rises, or stands still and will fall.
+    ft : neg (𝕣 f) ≤ t
+    ft =
+        let (s1, s2) = both_true _ _ (both_true _ _ (both_true _ _ sharp).1).0 in
+        let up : 𝟘 ≤ 𝕣 f * 𝕣 f - rat (1 // 2) * 𝕣 a * 𝕣 f + 𝕣 r =
+          lin (leb_true _ _ s1 & of_≡ (bent f a r)) (reify atom) unfold follows in tt in
+        let left : 𝟘 < rat (4 // 1) * 𝕣 f - 𝕣 a = less_by _ _ _ _ (leb_false _ _ (not_true _ s2)) (lin (of_≡ (rat-mul (4 // 1) f)) (reify atom) unfold follows in tt) in
+        let right : 𝟘 < 𝕣 f - rat (1 // 4) * 𝕣 a + ρ =
+          pos_of_mul-pos (rat (4 // 1)) _ (lin tt (reify atom) unfold follows in tt) (less_by _ _ _ _ left (lin ρ0 (reify atom) unfold follows in tt)) in
+        mul_cancel ℝ_algebra _ _ (𝕣 f - rat (1 // 4) * 𝕣 a + ρ) (λ bad. not-lt_of_≤ _ _ bad right) (lin (up & of_≡ root) (reify atom) unfold follows in tt)
+
+    tκ : t ≤ κ
+    tκ = crest_past (𝕣 l) (𝕣 r) (𝕣 a) ρ ρ0 root κ (elim strict [
+        | inl h ↦ inl (≤_of_< _ _ h)
+        | inr h ↦ inr (≤_of_< _ _ h)
+      ])
+
+    κ0 : κ ≤ 𝟘
+    κ0 = (foot w).1
+
+    t0 : t ≤ 𝟘
+    t0 = ≤_trans _ _ _ tκ κ0
+
+    at_ : neg (𝕣 a) ≤ t
+    at_ = lin (ft & fa) (reify atom) unfold follows in tt
+
+    still : (x : ℝ) → x ≤ κ → 𝕣 a * 𝕣 a ≤ 𝕣 r - 𝕣 l + x * x
+    still x xκ = lin ((foot w).2 & times_nonneg (κ - x) (neg κ - x) (lin xκ (reify atom) unfold follows in tt) (lin (xκ & κ0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+    T : ℝ → ℝ
+    T = time_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr
+
+    took : (x : ℝ) → neg (𝕣 a) ≤ x → x ≤ κ → 𝕣 a * T x ≡ 𝕣 a * 𝕣 a + (𝕣 r - 𝕣 l) + x * x + rat (2 // 1) * 𝕣 a * x
+    unfolding T
+    took x ax xκ = time_held (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr x ax (≤_trans _ _ _ xκ (≤_trans _ _ _ κ0 a0)) (still x xκ)
+
+    dip : Dip (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr t
+    unfolding T
+    dip =
+        let (η, ηp, _, ηκ, ηρ) = least (κ - t) ρ (held_gap (𝕣 l) (𝕣 r) (𝕣 a) ap_ ρ ρ0 root κ tκ strict) (sqrt-pos _ dp) in
+        let η0 = ≤_of_< _ _ ηp in
+        let δ = η * η * inv (𝕣 a) (inr ap_) in
+        (η, δ, mul-pos _ _ (mul-pos _ _ ηp ηp) (inv-pos (𝕣 a) (inr ap_) ap_), η0,
+         λ x tx xη.
+           H.up w l r a f ap_ lr f0 fa κ (foot w) x t (lin (xη & ηκ) (reify atom) unfold follows in tt) tκ
+             (crest_fall (𝕣 l) (𝕣 r) (𝕣 a) ρ ρ0 root t x at_ (≤_refl _) tx (lin (xη & ηρ & ρ0) (reify atom) unfold follows in tt)),
+         let e1 = took t at_ tκ in
+         let e2 = took (t + η) (lin (at_ & η0) (reify atom) unfold follows in tt) (lin ηκ (reify atom) unfold follows in tt) in
+         let e3 : 𝕣 a * δ ≡ η * η = over_a (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (η * η) in
+         mul_cancel ℝ_algebra _ _ (𝕣 a) (λ bad. not-lt_of_≤ _ _ bad ap_)
+           (lin (of_≡ e1 & of_≡ e2 & of_≡ e3 & η0 ✕ at_) (reify atom) unfold follows in tt))
+
+    alone : (x : ℝ) → neg (𝕣 a) ≤ x → x < t → T t ≤ T x → ⊥
+    alone x ax less late =
+        let xt = ≤_of_< _ _ less in
+        let some : 𝟘 < t - x = less_by _ _ _ _ less (lin tt (reify atom) unfold follows in tt) in
+        not-lt_of_≤ _ _ (lin (late ✕ a0 & of_≡ (took t at_ tκ) & of_≡ (took x ax (≤_trans _ _ _ xt tκ)) & xt ✕ ax) (reify atom) unfold follows in tt)
+          (mul-pos _ _ some some)
+
+    held_at : (t : ℝ) × Turn (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 f) (𝕣 w) (𝕣 q) t × (𝕣 a * 𝕣 a ≤ 𝕣 r - 𝕣 l + t * t)
+    unfolding T
+    held_at =
+        (t, (at_, ft, t0, dip, alone,
+          H.ge q l r a f ap_ lr f0 fa κ (foot q) t tκ (H.top_true q l r a f ap_ lr f0 fa κ (foot q) ds on),
+          H.lt w l r a f ap_ lr f0 fa κ (foot w) t tκ (H.top_no w l r a f ap_ lr f0 fa κ (foot w) ds off)), still t tκ)
+
+  pub held_turn : (t : ℝ) × Turn (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 f) (𝕣 w) (𝕣 q) t × (𝕣 a * 𝕣 a ≤ 𝕣 r - 𝕣 l + t * t)
+  held_turn = elim (which (leb j Q0)) [
+      | inl e ↦ held_at 𝟘 (λ z. foot_zero z l r a f ap_ lr f0 big e) (inr (less_by _ _ _ _ ap_ (lin tt (reify atom) unfold follows in tt)))
+      | inr e ↦
+        let j0 = ≤_of_< _ _ (leb_false _ _ e) in
+        let ss = sqrt-mul-sqrt_of_nonneg (𝕣 j) j0 in
+        held_at (neg (sqrt (𝕣 j))) (λ z. foot_root z l r a f ap_ lr f0 big e) (sides j ss j0
+          (subst (λ x. either x (either (not (atleast (j ⊞ r) (qneg ((1 // 2) ⊠ a)) j)) (not (atleast (qneg a) (4 // 1) j))) ≡ true) e (both_true _ _ (both_true _ _ sharp).1).1))
+    ]
+    where
+      sides : (j : ℚ) → sqrt (𝕣 j) * sqrt (𝕣 j) ≡ 𝕣 j → 𝟘 ≤ 𝕣 j
+          → either false (either (not (atleast (j ⊞ r) (qneg ((1 // 2) ⊠ a)) j)) (not (atleast (qneg a) (4 // 1) j))) ≡ true
+          → (bend (𝕣 l) (𝕣 r) (𝕣 a) (neg (sqrt (𝕣 j))) < 𝟘) ⊎ (𝟘 < rat (4 // 1) * neg (sqrt (𝕣 j)) + 𝕣 a)
+      sides j ss j0 e =
+          let e1 : radical (j ⊞ r) (qneg ((1 // 2) ⊠ a)) j ≡ 𝕣 j + 𝕣 r - rat (1 // 2) * 𝕣 a * sqrt (𝕣 j) = simp (negq, rat-add, rat-mul) (ring (reify atom) (unfold alike in tt)) in
+          let e2 : radical (qneg a) (4 // 1) j ≡ rat (4 // 1) * sqrt (𝕣 j) - 𝕣 a = simp (negq) (ring (reify atom) (unfold alike in tt)) in
+          elim (one_true _ _ e) [
+            | inl k ↦ inl (less_by _ _ _ _ (atleast_false _ _ _ j0 (not_true _ k)) (lin (of_≡ e1 & of_≡ ss) (reify atom) unfold follows in tt))
+            | inr (_, k) ↦ inr (less_by _ _ _ _ (atleast_false _ _ _ j0 (not_true _ k)) (lin (of_≡ e2) (reify atom) unfold follows in tt))
+          ]

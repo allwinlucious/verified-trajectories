@@ -9,10 +9,10 @@ from RattleFloats.Proofs.Fractions use zero-//
 from RattleSep.Proofs.Ieee.Bits use to_bits-lt
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use value, Scale, Size, Speeds, Zero, Holds-exact, exact, length-of, over, v-limit, v-target, a-target
+from Rattle.motion.specs use value, Scale, Size, Speeds, Zero, Holds-exact, exact, frozen, length-of, over, v-limit, v-target, a-target
 from Rattle.motion.types use input-Control, input-Input, Position, Velocity, sample-Trajectory
-from Rattle.joint_modes.specs use Keeps-motion, Slow-at, is-position, rate, span, zero
-from Rattle.group_motion.specs.Lemmas.Speed use Sped
+from Rattle.joint_modes.specs use Keeps-motion, Slow-at, is-position, rate, span, target-limit, zero
+from Rattle.group_motion.specs.Lemmas.Raise use Sped
 from Rattle.motion.specs.Lemmas.Words use value-one
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.shared_motion.types use sample-Shared
@@ -64,6 +64,14 @@ between j l L M t τ vf a V jp lp τ-is past inside V0 v end =
 wider-size : (x V : ℚ) → Size x V → 𝟘 ≤ V → Size x (over 2 (10 ^ 12) V)
 wider-size x V s V0 = (lin (s.0 & V0) (reify atom) (unfold follows in tt), lin (s.1 & V0) (reify atom) (unfold follows in tt))
 
+-- The bound on a held target is within the one on the way.
+target-wide : (i : input-Input) → 𝟘 ≤ v-limit i → Size (v-target i) (target-limit i) → Size (v-target i) (over 2 (10 ^ 12) (v-limit i))
+target-wide i V0 = pick (frozen i)
+  where
+    pick : (b : Bool) → Size (v-target i) (cond b (over 2 (10 ^ 12) (v-limit i)) (v-limit i)) → Size (v-target i) (over 2 (10 ^ 12) (v-limit i))
+    pick true h = h
+    pick false h = wider-size _ _ h V0
+
 pub at-position : (c : input-Control) → is-position c ≡ true → c ≡ Position
 at-position Position h = refl
 at-position Velocity h = absurd (false≢true h)
@@ -102,7 +110,7 @@ abbrev pub Held : input-Input → sample-Trajectory → Type 0
 Held i tr =
     Scale tr × Speeds tr (over 2 (10 ^ 12) (v-limit i)) × (value tr.af ≡ a-target i)
     × (Zero (to_bits i.target.a)
-       ⊎ (Holds-exact i tr × (𝟘 ≤ v-limit i) × Size (v-target i) (v-limit i)))
+       ⊎ (Holds-exact i tr × (𝟘 ≤ v-limit i) × Size (v-target i) (target-limit i)))
 
 -- The joint has ended when the other motion ends, and holding its target has taken it past v_max (1 + 10⁻¹²) by then: `Overruns` of the
 -- specs for a motion that started at the same time.
@@ -130,7 +138,7 @@ slow-own i tr l M fit (jp, speeds, af-is, target) lp stays t t0 inside =
         ]
     ]
   where
-    ended : Holds-exact i tr → 𝟘 ≤ v-limit i → Size (v-target i) (v-limit i) → ¬ (Passes i (Own tr) l M)
+    ended : Holds-exact i tr → 𝟘 ≤ v-limit i → Size (v-target i) (target-limit i) → ¬ (Passes i (Own tr) l M)
         → length-of tr < value tr.j * t → Size (exact tr t).1 (value tr.j * over 2 (10 ^ 12) (v-limit i))
     ended holds V0 within not past =
         let j = value tr.j in
@@ -145,7 +153,7 @@ slow-own i tr l M fit (jp, speeds, af-is, target) lp stays t t0 inside =
             lin (inside ✕ total _ _ jp & past0 ✕ total _ _ lp) (reify atom) (unfold follows in tt) in
         let end = size-of _ _ (λ s. not (late, s)) in
         subst (λ v. Size v (j * over 2 (10 ^ 12) (v-limit i))) (sym state.1)
-          (between j l L M t τ (v-target i) (a-target i) (v-limit i) jp lp τ-is past0 inside V0 (wider-size _ _ within V0) end)
+          (between j l L M t τ (v-target i) (a-target i) (v-limit i) jp lp τ-is past0 inside V0 (target-wide i V0 within) end)
 
 -- A motion in a group: until T by `sped`, and from T on the target is held.
 pub one : value S.ONE ≡ 1 // 1

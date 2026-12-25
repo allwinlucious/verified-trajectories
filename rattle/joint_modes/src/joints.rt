@@ -5,8 +5,10 @@
 
 use crate::motion::{Motion, rate, span};
 use group_motion::group::Pace;
-use group_motion::line::{self, Member, arrange};
+use group_motion::line::{self, Member};
+use group_motion::raise::arrange;
 use motion::axes::{Axis, plan_axes};
+use motion::extended::extended;
 use motion::input::{Control, Error as Refusal, Input};
 use motion::plan::plan;
 use motion::sample::Trajectory;
@@ -49,6 +51,12 @@ pub enum Error {
     Line,
     /// A joint that has ended would pass its speed limit before the last one ends.
     SpeedLimit,
+    /// As `plan` answers for this joint alone, which has a limit that is zero or infinite: no motion keeps to the limits.
+    NoMotion,
+    /// The same: there is no shortest motion, since neither the acceleration nor the jerk is limited, or only a cruise at exactly `v_max`.
+    Unbounded,
+    /// The same: the fastest motion might pass 1e9 where a limit is missing, or what a zero limit holds is not from 1e-6 to below 1e9.
+    LimitRange,
 }
 
 /// An error, and the place of a joint that caused it. `None` if it is not about one joint: there is none, or the
@@ -73,6 +81,9 @@ fn passed_on(e: Refusal) -> Error
     match e {
         Refusal::InvalidInput => Error::InvalidInput,
         Refusal::TrajectoryDuration => Error::TrajectoryDuration,
+        Refusal::NoMotion => Error::NoMotion,
+        Refusal::Unbounded => Error::Unbounded,
+        Refusal::LimitRange => Error::LimitRange,
     }
 }
 
@@ -113,7 +124,7 @@ pub fn grouped(joint: &Joint) -> bool
     }
 }
 
-// Whether plan_axes takes the joint: from rest to rest in position control, with a jerk limit.
+// Whether plan_axes takes the joint: from rest to rest in position control, with a jerk limit, and no limit infinite or zero.
 #[total]
 fn resting(input: &Input) -> bool
     ensures { result ≡ specs.resting input.now }
@@ -123,7 +134,7 @@ fn resting(input: &Input) -> bool
         Control::Velocity => false,
     };
     position && zero(input.current.v) && zero(input.current.a) && zero(input.target.v) && zero(input.target.a)
-        && input.limits.j_max.to_bits() != INFINITY
+        && (input.limits.j_max.to_bits() != INFINITY && !extended(input))
 }
 
 #[total]
@@ -382,6 +393,7 @@ fn no_group(e: line::Error) -> Error
     match e {
         line::Error::InvalidInput => Error::InvalidInput,
         line::Error::TrajectoryDuration => Error::TrajectoryDuration,
+        line::Error::LimitRange => Error::LimitRange,
         line::Error::Line => Error::Line,
     }
 }

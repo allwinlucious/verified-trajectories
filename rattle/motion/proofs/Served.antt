@@ -1,0 +1,323 @@
+-- Limits that are infinite or zero, or usual: which one it is, and what the limits that apply to a state are then.
+from RattleGenerated.Prelude use eqb, ⊤, ℕ, ◌%◌, ◌&&◌, ◌||◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use
+    value, over, Finite, Limit, Within, Near, Relaxed, Settled, Raise, settling, infinity, special, usual, served, zero?,
+    Loosened, Speeding, Unless-infinite
+from Rattle.motion.types use input-Input
+use Rattle.unlimited.specs as U
+pub from Rattle.motion.specs.Lemmas.Kinds use limit-usual
+from Rattle.motion.specs.Lemmas.Facts use differ, leb_yes, of_path, which
+from Rattle.motion.specs.Lemmas.FiniteWords use size-finite, twice-room
+from Rattle.motion.specs.Lemmas.Raised use floor, relaxed-bound, relaxed-nonneg, settled-bound
+from Rattle.motion.crate.proofs.Same use
+    limit-finite, limit-low, limit-pos, near-relaxed, relaxed-one, relaxed-some, relaxed-up, settled-one, settled-some, settled-up, twice-pos
+from Rattle.motion.specs.Lemmas.Words use nonneg, strict, zero-of, zero-word, mag-nonneg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use leb→≤, total, ≤_antisymm
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- Tests.
+
+pub both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true true e = (refl, refl)
+both true false e = absurd (false≢true e)
+both false b e = absurd (false≢true e)
+
+pub one-of : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one-of true b e = inl refl
+one-of false b e = inr e
+
+pub none-of : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+none-of true b e = absurd (false≢true (sym e))
+none-of false b e = (refl, e)
+
+pub word-is : (m n : ℕ) → eqb m n ≡ true → m ≡ n
+word-is m n e = grind_qf
+
+pub usual-limit : (l : ℕ) → usual l ≡ true → Limit l
+usual-limit l e = pick (leb (4722366482869645 // (2 ^ 72)) (value l)) (leb (1000000000 // 1) (value l)) refl refl e
+  where
+    pick : (b c : Bool) → leb (4722366482869645 // (2 ^ 72)) (value l) ≡ b → leb (1000000000 // 1) (value l) ≡ c
+        → cond b (cond c false true) false ≡ true → Limit l
+    pick true false low high h =
+        (leb→≤ _ _ (of_path _ low), λ back. false≢true (sym high ∙ leb_yes _ _ back))
+    pick true true low high h = absurd (false≢true h)
+    pick false c low high h = absurd (false≢true h)
+
+pub endless-not : ¬ (Limit infinity)
+endless-not h = absurd (omega only (limit-finite infinity h))
+
+pub nothing-not : (l : ℕ) → l < 2 ^ 64 → l % (2 ^ 63) ≡ 0 → ¬ (Limit l)
+nothing-not l small z h = limit-pos l h (lin (zero-of l small z) (reify atom) unfold follows in tt)
+
+abbrev pub Kinds : ℕ → Type 0
+Kinds l = (l ≡ infinity) ⊎ ((l % (2 ^ 63) ≡ 0) ⊎ Limit l)
+
+pub kinds : (l : ℕ) → served l ≡ true → Kinds l
+kinds l e = elim (one-of _ _ e) [
+    | inl s ↦ elim (one-of _ _ s) [
+        | inl i ↦ inl (word-is _ _ i)
+        | inr z ↦ inr (inl (word-is _ _ z))
+      ]
+    | inr u ↦ inr (inr (usual-limit l u))
+  ]
+
+pub not-endless : (l : ℕ) → l ≢ infinity → eqb l infinity ≡ false
+not-endless l h = differ l infinity h
+
+pub limit-ends : (l : ℕ) → Limit l → l ≢ infinity
+limit-ends l h e = endless-not (subst Limit e h)
+
+pub zero-ends : (l : ℕ) → l % (2 ^ 63) ≡ 0 → l ≢ infinity
+zero-ends l z e = absurd (omega only (z, e))
+
+-- What is asked of a limit that is not infinite.
+pub asked : (l : ℕ) (P : Type 0) → l ≢ infinity → Unless-infinite l P → P
+asked l P h x = subst (λ b. cond b ⊤ P) (not-endless l h) x
+
+pub asks : (l : ℕ) (P : Type 0) → (l ≢ infinity → P) → Unless-infinite l P
+asks l P h = elim (which (eqb l infinity)) [
+    | inl e ↦ subst (λ b. cond b ⊤ P) (sym e) tt
+    | inr e ↦ subst (λ b. cond b ⊤ P) (sym e) (h (λ is. false≢true (sym e ∙ ap (λ n. eqb n infinity) is)))
+  ]
+
+-- ---- The limit r that applies to the state x under the limit l.
+
+abbrev pub Lifted : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Lifted n d x l r =
+    ((l ≡ infinity) × (r ≡ infinity))
+    ⊎ (((l % (2 ^ 63) ≡ 0) × (value r ≡ Q0) × U.Legal r)
+       ⊎ (Limit l × Finite r × (r < 2 ^ 63) × (value l ≼ value r) × (value r ≼ over n d (value l)) × (Near x l → Within x r)))
+
+room : (r : ℕ) (v : ℚ) → Q0 ≼ value r → v ≺ 1000000000 // 1 → value r ≼ over 12 (10 ^ 13) v → Finite r
+room r v pos small top =
+    size-finite r ((1000000000 // 1) ⊞ (1000000000 // 1)) (lin pos (reify atom) unfold follows in tt)
+      (lin (top & total _ _ small) (reify atom) unfold follows in tt) twice-room
+
+legal-mod : (x : ℕ) → Finite x → U.Legal (x % (2 ^ 63))
+legal-mod x h = inl (omega only h)
+
+legal-zero : (l : ℕ) → l < 2 ^ 64 → l % (2 ^ 63) ≡ 0 → U.Legal l
+legal-zero l small z =
+    let either : (l ≡ 0) ⊎ (l ≡ 9223372036854775808) = omega only (small, z) in
+    elim either [ inl e ↦ inl (omega only e) | inr e ↦ inr e ]
+
+-- Under a zero limit nothing is lifted.
+relaxed-zero : (x l r : ℕ) → x < 2 ^ 64 → l < 2 ^ 64 → Finite x → l % (2 ^ 63) ≡ 0 → Relaxed x l r → (value r ≡ Q0) × U.Legal r
+relaxed-zero x l r fx fl fin z h =
+    let z0 = zero-of l fl z in
+    let low : Q0 ≼ value r = relaxed-nonneg x l r fx (lin z0 (reify atom) unfold follows in tt) h in
+    let top = relaxed-bound x l r fx low h in
+    (≤_antisymm _ _ (lin (top & z0) (reify atom) unfold follows in tt) low,
+     elim h [
+       | inl w ↦ subst U.Legal (sym w.1) (legal-zero l fl z)
+       | inr q ↦ elim q [
+         | inl s ↦ subst U.Legal (sym s.2) (legal-mod x fin)
+         | inr s ↦ subst U.Legal (sym s.2) (legal-zero l fl z)
+       ]
+     ])
+
+pub relaxed-lifts : (x l r : ℕ) → x < 2 ^ 64 → Finite x → Limit l → Relaxed x l r
+    → Finite r × (r < 2 ^ 63) × (value l ≼ value r) × (value r ≼ over 1 (10 ^ 12) (value l)) × (Near x l → Within x r)
+relaxed-lifts x l r fx fin lim h =
+    let low = relaxed-some x l r lim h in
+    let top = relaxed-bound x l r fx (nonneg r low) h in
+    let l0 = total _ _ (limit-pos l lim) in
+    let f = room r (value l) (nonneg r low) lim.1 (lin (top & l0) (reify atom) unfold follows in tt) in
+    (f, low, relaxed-up x l r fx lim fin h, top, λ near. near-relaxed x l r fx fin f near h)
+
+pub loosened : (x l r : ℕ) → x < 2 ^ 64 → l < 2 ^ 64 → Finite x → served l ≡ true → Loosened x l r → Lifted 1 (10 ^ 12) x l r
+loosened x l r fx fl fin s h = elim (kinds l s) [
+    | inl e ↦ inl (e, subst (λ n. cond (eqb n infinity) (r ≡ infinity) (Relaxed x n r)) e h)
+    | inr (inl z) ↦
+      let (none, legal) = relaxed-zero x l r fx fl fin z
+            (subst (λ b. cond b (r ≡ infinity) (Relaxed x l r)) (not-endless l (zero-ends l z)) h) in
+      inr (inl (z, none, legal))
+    | inr (inr lim) ↦
+      let (f, low, up, top, in') = relaxed-lifts x l r fx fin lim
+            (subst (λ b. cond b (r ≡ infinity) (Relaxed x l r)) (not-endless l (limit-ends l lim)) h) in
+      inr (inr (lim, f, low, up, top, in'))
+  ]
+
+positive : (v0 a0 v j cur r : ℕ) → Limit j → Q0 ≺ value cur → Settled v0 a0 v j cur r → Q0 ≺ value r
+positive v0 a0 v j cur r lim pos (inr q) back = pos (subst (λ n. value n ≼ Q0) q.1 back)
+positive v0 a0 v j cur r lim pos (inl p) back =
+    let y0 = total _ _ (twice-pos j lim) in
+    let c0 = total _ _ pos in
+    elim p.1 [
+      | inl e ↦ p.0.0 (lin (e & back ✕ y0 & c0 ✕ y0) (reify atom) unfold follows in tt)
+      | inr b ↦ elim b.1 [
+        | inl i ↦
+          let some : Q0 ≺ value infinity = subst (λ q. q ≺ value infinity) zero-word (strict 0 infinity omega omega) in
+          some (subst (λ n. value n ≼ Q0) i back)
+        | inr up ↦ up (lin (back ✕ y0 & total _ _ p.0.0 & c0 ✕ y0) (reify atom) unfold follows in tt)
+      ]
+    ]
+
+speed-of : (i : input-Input) (r : ℕ) → to_bits i.limits.v_max ≢ infinity → Speeding i r
+    → (cap : ℕ) × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
+      × ((Limit (to_bits i.limits.j_max)
+          × Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) cap r)
+         ⊎ ((¬ (Limit (to_bits i.limits.j_max))) × (r ≡ cap)))
+speed-of i r h x =
+    subst (λ b. cond b (r ≡ infinity)
+      ((cap : ℕ) × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
+       × ((Limit (to_bits i.limits.j_max)
+           × Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) cap r)
+          ⊎ ((¬ (Limit (to_bits i.limits.j_max))) × (r ≡ cap))))) (not-endless _ h) x
+
+pub speeding : (i : input-Input) (r : ℕ) → to_bits i.current.v < 2 ^ 64 → to_bits i.limits.v_max < 2 ^ 64 → Finite (to_bits i.current.v)
+    → served (to_bits i.limits.v_max) ≡ true → Speeding i r
+    → Lifted 12 (10 ^ 13) (to_bits i.current.v) (to_bits i.limits.v_max) r
+speeding i r fx fl fin s h = elim (kinds v s) [
+    | inl e ↦ inl (e, ends (subst (λ b. Shape b) (ap (λ n. eqb n infinity) e) h))
+    | inr (inl z) ↦
+      let (cap, rel, rest) = speed-of i r (zero-ends v z) h in
+      let (c0, legal) = relaxed-zero x v cap fx fl fin z rel in
+      let is : r ≡ cap = elim rest [
+        | inl (lj, set) ↦ elim set [
+          | inl p ↦ absurd (none lj cap c0 (zero-of v fl z) p.0)
+          | inr q ↦ q.1
+        ]
+        | inr (_, e) ↦ e
+      ] in
+      inr (inl (z, ap value is ∙ c0, subst U.Legal (sym is) legal))
+    | inr (inr lim) ↦
+      let (cap, rel, rest) = speed-of i r (limit-ends v lim) h in
+      let up = relaxed-lifts x v cap fx fin lim rel in
+      let v0 = total _ _ (limit-pos v lim) in
+      elim rest [
+        | inl (lj, set) ↦
+          let pos : Q0 ≺ value cap = λ back. limit-pos v lim (lin (back & up.2) (reify atom) unfold follows in tt) in
+          let some = positive x b v j cap r lj pos set in
+          let low = settled-some x b v j cap r lj up.1 set in
+          let top = settled-bound x b v j cap r (limit-pos j lj) lim.0 up.3 some low set in
+          let f = room r (value v) (total _ _ some) lim.1 top in
+          let more = settled-up x b v j cap r lj up.1 set f in
+          inr (inr (lim, f, low, (lin (more & up.2) (reify atom) unfold follows in tt), top,
+            λ near.
+              let w = up.4 near in
+              ((lin (w.0 & more) (reify atom) unfold follows in tt), (lin (w.1 & more) (reify atom) unfold follows in tt), fin, f)))
+        | inr (_, is) ↦
+          subst (λ n. Lifted 12 (10 ^ 13) x v n) (sym is)
+            (inr (inr (lim, up.0, up.1, up.2, (lin (up.3 & v0) (reify atom) unfold follows in tt), up.4)))
+      ]
+  ]
+  where
+    Shape : Bool → Type 0
+    Shape b =
+        cond b (r ≡ infinity)
+          ((cap : ℕ) × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
+           × ((Limit (to_bits i.limits.j_max)
+               × Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) cap r)
+              ⊎ ((¬ (Limit (to_bits i.limits.j_max))) × (r ≡ cap))))
+    ends : Shape true → r ≡ infinity
+    ends h = h
+    x : ℕ
+    x = to_bits i.current.v
+    b : ℕ
+    b = to_bits i.current.a
+    v : ℕ
+    v = to_bits i.limits.v_max
+    j : ℕ
+    j = to_bits i.limits.j_max
+    none : Limit j → (cap : ℕ) → value cap ≡ Q0 → value v ≡ Q0 → ¬ (Raise x b v j cap)
+    none lj cap c0 v0 raise =
+        let S0 : Q0 ≼ settling x b j = mag-nonneg _ in
+        let a1 : value cap ⊠ ((2 // (2 ^ 0)) ⊠ value j) ≡ Q0 =
+            ap (λ q. q ⊠ ((2 // (2 ^ 0)) ⊠ value j)) c0 ∙ ring (reify atom) (unfold alike in tt) in
+        let a2 : (2 // (2 ^ 0)) ⊠ value j ⊠ value v ⊠ (1000000000001 // (2 ^ 0)) ≡ Q0 =
+            ap (λ q. (2 // (2 ^ 0)) ⊠ value j ⊠ q ⊠ (1000000000001 // (2 ^ 0))) v0 ∙ ring (reify atom) (unfold alike in tt) in
+        raise.0 (lin (raise.1 & a1 & a2) (reify atom) unfold follows in tt)
+
+-- The speed limit that applies is one number.
+pub one-speed : (i : input-Input) (r r' : ℕ) → Limit (to_bits i.limits.v_max) → Speeding i r → Speeding i r' → Finite r' → value r ≡ value r'
+one-speed i r r' lim h h' fin =
+    let ends = limit-ends _ lim in
+    let (cap, rel, rest) = speed-of i r ends h in
+    let (cap', rel', rest') = speed-of i r' ends h' in
+    let same : cap' ≡ cap = relaxed-one _ _ cap' cap rel' rel in
+    elim rest [
+      | inl (lj, set) ↦ elim rest' [
+        | inl (_, set') ↦
+          settled-one _ _ _ _ cap r r' lj (relaxed-some _ _ cap lim rel) set
+            (subst (λ n. Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) n r') same set')
+            fin
+        | inr (no', _) ↦ absurd (no' lj)
+      ]
+      | inr (no', is) ↦ elim rest' [
+        | inl (lj, _) ↦ absurd (no' lj)
+        | inr (_, is') ↦ ap value (is ∙ sym same ∙ sym is')
+      ]
+    ]
+
+-- ---- Which limits are zero.
+
+pub legal-of : (l : ℕ) → l < 2 ^ 64 → served l ≡ true → U.Legal l
+legal-of l small s = elim (kinds l s) [
+    | inl e ↦ inl (omega only e)
+    | inr (inl z) ↦ legal-zero l small z
+    | inr (inr h) ↦ let f = limit-finite l h in let low = limit-low l h in inl (omega only (f, low))
+  ]
+
+pub lifted-legal : (n d x l r : ℕ) → Lifted n d x l r → U.Legal r
+lifted-legal n d x l r (inl e) = inl (omega only e)
+lifted-legal n d x l r (inr (inl z)) = z.2
+lifted-legal n d x l r (inr (inr h)) = let f = h.1 in let low = h.2 in inl (omega only (f, low))
+
+infinite-pos : Q0 ≺ value infinity
+infinite-pos = subst (λ q. q ≺ value infinity) zero-word (strict 0 infinity omega omega)
+
+pub limit-mod : (l : ℕ) → Limit l → l % (2 ^ 63) ≢ 0
+limit-mod l h z = let low = limit-low l h in nothing-not l (omega only low) z h
+
+pub lifted-zero : (n d x l r : ℕ) → Lifted n d x l r → zero? l ≡ true → U.Zero r
+lifted-zero n d x l r (inl e) z = absurd (zero-ends l (word-is _ _ z) e.0)
+lifted-zero n d x l r (inr (inl h)) z = lin h.1 (reify atom) unfold follows in tt
+lifted-zero n d x l r (inr (inr h)) z = absurd (limit-mod l h.0 (word-is _ _ z))
+
+pub lifted-some : (n d x l r : ℕ) → Lifted n d x l r → zero? l ≡ false → ¬ (U.Zero r)
+lifted-some n d x l r (inl e) z = λ back. infinite-pos (subst (λ q. value q ≼ Q0) e.1 back)
+lifted-some n d x l r (inr (inl h)) z = absurd (false≢true (sym z ∙ grind_qf only (h.0)))
+lifted-some n d x l r (inr (inr h)) z = λ back. limit-pos l h.0 (lin (back & h.3) (reify atom) unfold follows in tt)
+
+-- A limit that is passed on as it is.
+pub plainly : (l : ℕ) → l < 2 ^ 64 → served l ≡ true → (zero? l ≡ true → U.Zero l) × (zero? l ≡ false → ¬ (U.Zero l))
+plainly l small s =
+    ((λ z. lin (zero-of l small (word-is _ _ z)) (reify atom) unfold follows in tt),
+     λ z back. elim (kinds l s) [
+       | inl e ↦ infinite-pos (subst (λ q. value q ≼ Q0) e back)
+       | inr (inl h) ↦ false≢true (sym z ∙ grind_qf only (h))
+       | inr (inr h) ↦ limit-pos l h back
+     ])
+
+-- States that fit are within the limit that applies, where that is not zero.
+pub lifted-fits : (n d x y l r : ℕ) → Lifted n d x l r → zero? l ≡ false → Unless-infinite l (Within y l) → Unless-infinite l (Near x l)
+    → U.Allows r (value x) × U.Allows r (value y)
+lifted-fits n d x y l r (inl e) z w near = ((λ no'. absurd (no' e.1)), (λ no'. absurd (no' e.1)))
+lifted-fits n d x y l r (inr (inl h)) z w near = absurd (false≢true (sym z ∙ grind_qf only (h.0)))
+lifted-fits n d x y l r (inr (inr h)) z w near =
+    let ends = limit-ends l h.0 in
+    let a = h.5 (asked l _ ends near) in
+    let b = asked l _ ends w in
+    ((λ _. (a.0, a.1)),
+     (λ _. (lin (b.0 & h.3) (reify atom) unfold follows in tt, lin (b.1 & h.3) (reify atom) unfold follows in tt)))
+
+pub each : (l : ℕ) (P Q : Type 0) → Unless-infinite l (P × Q) → Unless-infinite l P × Unless-infinite l Q
+each l P Q h = pick (eqb l infinity) h
+  where
+    pick : (b : Bool) → cond b ⊤ (P × Q) → cond b ⊤ P × cond b ⊤ Q
+    pick true h = (tt, tt)
+    pick false h = h
+
+pub all-of : (l : ℕ) (P Q : Type 0) → Unless-infinite l P → Unless-infinite l Q → Unless-infinite l (P × Q)
+all-of l P Q = pick (eqb l infinity)
+  where
+    pick : (b : Bool) → cond b ⊤ P → cond b ⊤ Q → cond b ⊤ (P × Q)
+    pick true p q = tt
+    pick false p q = (p, q)

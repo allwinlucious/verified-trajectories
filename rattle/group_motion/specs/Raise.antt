@@ -1,0 +1,91 @@
+-- What `raise::arrange` promises of a group: the answer of `line::arrange` under the limits as given or, where a start that misses a limit
+-- by its rounding costs a detour, the one under limits raised by a hair. One raise counts for all joints that have room for it. The rule is that of `plan`, in
+-- rattle/motion/specs/Raise.antt: "A start that misses a limit by its rounding" in spec/library-and-online-loop.md.
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌||◌
+from Rattle.group_motion.specs use Arranged as Direct
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Error, line-Fault, line-Member, InvalidInput, Line, LimitRange, TrajectoryDuration
+from Rattle.motion.types use input-Input
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Raise use CAP, Contained, goes, lifted, roomy, starts
+from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌
+
+abbrev pub lifted-one : ℕ → line-Member → line-Member
+lifted-one k m = record { input = lifted k m.input; line = m.line }
+
+-- The joint takes part in a raise: its speeds stay clear of 1e9, and the largest raise has room for its start.
+abbrev pub Able : input-Input → Type 0
+Able i = (roomy i ≡ true) × Contained (lifted CAP i)
+
+-- The group `ls` is `ms` with the limits of each joint that takes part raised by k binary64 numbers each, and there is room for its start then. The
+-- other joints are as they were.
+abbrev pub Lifts : ℕ → List line-Member → List line-Member → Type 0
+Lifts k [] [] = ⊤
+Lifts k [] (l ∷ ls) = ⊥
+Lifts k (m ∷ ms) [] = ⊥
+Lifts k (m ∷ ms) (l ∷ ls) =
+    ((Able m.input × Contained (lifted k m.input) × (l ≡ lifted-one k m)) ⊎ ((¬ (Able m.input)) × (l ≡ m))) × Lifts k ms ls
+
+abbrev pub some-starts : List line-Member → Bool
+some-starts [] = false
+some-starts (m ∷ ms) = starts m.input || some-starts ms
+
+abbrev pub some-goes : List line-Member → Bool
+some-goes [] = false
+some-goes (m ∷ ms) = goes m.input || some-goes ms
+
+-- Some joint moves at the start, and some target is in motion.
+abbrev pub Under-way : List line-Member → Type 0
+Under-way ms = (some-starts ms ≡ true) × (some-goes ms ≡ true)
+
+-- A refusal for another reason than the duration stays.
+abbrev pub Final-for : line-Error → Type 0
+Final-for InvalidInput = ⊤
+Final-for Line = ⊤
+Final-for LimitRange = ⊤
+Final-for TrajectoryDuration = ⊥
+
+abbrev pub Final : Result group-Plan line-Fault → Type 0
+Final (Ok p) = ⊥
+Final (Err f) = Final-for f.error
+
+-- (1 + 2⁻¹⁰) T' ≤ T for the common durations T' of `quick` and T of `slow`. An answer that takes too long has the duration ∞.
+abbrev pub Saves-for : line-Error → Type 0
+Saves-for InvalidInput = ⊥
+Saves-for Line = ⊥
+Saves-for LimitRange = ⊥
+Saves-for TrajectoryDuration = ⊤
+
+abbrev pub Saves : Result group-Plan line-Fault → group-Plan → Type 0
+Saves (Ok slow) quick = (1025 // 1) ⊠ value quick.duration ≼ (1024 // 1) ⊠ value slow.duration
+Saves (Err f) quick = Saves-for f.error
+
+abbrev pub Counts : Result group-Plan line-Fault → Result group-Plan line-Fault → Type 0
+Counts slow (Ok quick) = Saves slow quick
+Counts slow (Err f) = ⊥
+
+-- The limits raised k times save nothing against the answer `slow`, or have no room for the start of some joint that takes part.
+abbrev pub Useless : ℕ → List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Useless k ms pace slow =
+    ◌⊎◌ {0, 1} ((ls : List line-Member) → ¬ (Lifts k ms ls))
+      ((ls : List line-Member) × Lifts k ms ls × ((r : Result group-Plan line-Fault) × Direct ls pace r × (¬ (Counts slow r))))
+
+-- The limits as given: nothing is on its way, the group is refused for good, or even the largest raise saves nothing.
+abbrev pub Kept : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Kept ms pace r = Direct ms pace r × ◌⊎◌ {0, 1} (¬ (Under-way ms)) (◌⊎◌ {0, 1} (Final r) (Useless CAP ms pace r))
+
+abbrev pub Least : ℕ → List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Least k ms pace slow = ◌⊎◌ {0, 1} (k ≡ 1) (Useless (k - 1) ms pace slow)
+
+abbrev pub Raised : List line-Member → group-Pace → group-Plan → Type 1
+Raised ms pace plan =
+    Under-way ms
+    × ((slow : Result group-Plan line-Fault) × Direct ms pace slow
+       × ((k : ℕ) × (1 ≤ k) × (k ≤ CAP) × ((ls : List line-Member) × Lifts k ms ls × Direct ls pace (Ok plan)) × Saves slow plan × Least k ms pace slow))
+
+-- Why there is no answer. That it takes too long also holds under the largest raise.
+abbrev pub Unarranged : List line-Member → group-Pace → line-Error → Option ℕ → Type 1
+Unarranged ms pace e n = Kept ms pace (Err (record { error = e; joint = n }))
+
+abbrev pub Arranged : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Arranged ms pace (Ok plan) = ◌⊎◌ {1, 1} (Kept ms pace (Ok plan)) (Raised ms pace plan)
+Arranged ms pace (Err f) = Unarranged ms pace f.error f.joint

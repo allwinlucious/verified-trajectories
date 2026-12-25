@@ -13,10 +13,11 @@ Rattle, and their platform limits.
 
 ## Build it
 
-Build the shared library once, on x86-64 Linux or emulated. It needs the Rattle compiler
-([reproducing it](https://github.com/allwinlucious/verified-trajectories/wiki/Reproducing-It)).
+Build the shared library once, on x86-64 Linux or emulated. It needs Rattle's sources and compiler, which the
+first command downloads into `build/rattle-src` ([what it trusts](reproduce.md#the-rattle-binaries)).
 
 ```sh
+tools/fetch_rattle.sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 \
     //motion //controller //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
 ```
@@ -78,6 +79,32 @@ for (bool finished = false; !finished;) {
 
 [`joints_hpp.cpp`](../examples/library/joints_hpp.cpp) is the loop above with a stop. To link it with CMake or pkg-config, see
 [Installing the library](install.md#cmake-and-pkg-config).
+
+## A joint without a limit, or with a limit of zero
+
+For one joint each limit may also be infinite, which means that there is none, or zero, which means that the thing never changes. The answer is still the
+fastest motion under the limits that are there.
+
+```python
+from math import inf
+motion.plan((0, 0, 0), (1, 0, 0), v_max=inf, a_max=2, j_max=10)   # no speed limit
+motion.plan((0, 0, 0), (1, 0, 0), v_max=1, a_max=inf, j_max=10)   # no acceleration limit
+motion.plan((0, 1, 0), (5, 1, 0), v_max=1, a_max=0)               # goes on at its speed for 5 s
+motion.plan((0, 0, 0), (1, 0, 0), v_max=0, a_max=1, j_max=1)      # raises NoMotion: the joint must not move
+```
+
+Three errors belong to these limits, in C++ `no_motion`, `unbounded` and `limit_range`. An input whose limits are all in `[1e-6, 1e9)` never gets them.
+
+| Python | C | Meaning |
+|---|---|---|
+| `NoMotion` | `MOTION_NO_MOTION` | A limit is zero, and no motion of any duration keeps to the limits. |
+| `Unbounded` | `MOTION_UNBOUNDED` | Neither the acceleration nor the jerk is limited. There is no shortest motion: one can always be shorter. One case has a shortest motion and gets this error all the same: a joint that already moves at exactly `v_max` towards a target with that speed. |
+| `LimitRange` | `MOTION_LIMIT_RANGE` | The fastest motion might need a speed or acceleration from 1e9 on where there is no limit; or a zero limit keeps a speed or acceleration that is not from 1e-6 to below 1e9. |
+
+With a zero limit whether there is a motion is decided exactly, without rounding. A target or a state that was computed with a rounding error can therefore be `NoMotion`.
+While the target and the limits stay the same, a loop that calls `replan` with the rounded state of each cycle goes on with the motion that it has, and so does a controller.
+A changed target is a new request: if it is `NoMotion`, both raise it, even if it differs only by a rounding error, and what is held stays as it was. The meaning of every combination is in the
+[spec](../spec/unlimited-and-zero-limits.md#what-each-combination-means).
 
 ## Why an input is refused
 
@@ -151,7 +178,9 @@ while True:
 
   Or hold one lock around every call on the controller. The same holds for the loop for several joints below.
 - An error leaves the controller as it was. In particular a `stop` that raises does not stop. It raises for a limit
-  out of range, `v_max` too.
+  out of range (`v_max` too), an acceleration past `a_max`, a stop of more than 7000 s, and before the first `update`. Limits that are
+  infinite or zero are taken, but some of them leave no stop: a joint that moves cannot come to rest with `a_max=0` (`NoMotion`), there is no
+  fastest stop with neither `a_max` nor `j_max` (`Unbounded`), and without `a_max` a stop might need 1e9 or more (`LimitRange`).
 
 This is software, not a safety function: it is not certified, and it only computes states. Nothing here checks that
 the drive follows them.
@@ -166,9 +195,9 @@ joints = motion.plan_axes(start=[0, 0.5], target=[1, -0.2], v_max=[2, 2], a_max=
 states = [joint.sample(0.1) for joint in joints]
 ```
 
-Each joint takes its own way; `line=True` keeps them on the straight line between start and target. Every `j_max` has
-to be finite. In Python, a joint that starts or arrives moving has its state in the place of the position, `(position, velocity, acceleration)`, as in `start=[(0, 0.3, 0), 0.5]`. That is a call of
-`plan_joints` (below), which is also the function for it in C. A joint with nothing to move, or less than `2⁻¹⁰³³`, may stay still; its own `duration` is then 0, so take
+Each joint takes its own way; `line=True` keeps them on the straight line between start and target. In C every limit has
+to be in `[1e-6, 1e9)`. In Python a limit may also be infinite or 0, as for [one joint](#a-joint-without-a-limit-or-with-a-limit-of-zero). In Python, a joint that starts or arrives moving has its state in the place of the position, `(position, velocity, acceleration)`, as in `start=[(0, 0.3, 0), 0.5]`. Both are calls of
+`plan_joints` (below), which is also the function for them in C. A joint with nothing to move, or less than `2⁻¹⁰³³`, may stay still; its own `duration` is then 0, so take
 the largest one.
 
 `motion.shortest_times` (in C, `motion_shortest_times`) takes the same arguments without `line`, and gives the time that
@@ -247,10 +276,9 @@ while True:
   every cycle, and the others still arrive on time. The joints that arrive together are the exception: if one of them changes, all of them are planned again.
 - With another number of joints than in the cycle before, every joint is planned again.
 - Such a group can get a new target while it moves: it is planned from the commanded states and arrives together. With `"line"` that raises `motion.NoLine` if no straight line
-  leads there from these states. Such a plan took about 0.5 ms for 6 joints and 6 ms for 32 ([measured](../rattle/joint_loop/NOTES.md#time-per-call)), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
-- **A target in motion can be reached much later after a new plan on the way.** A commanded state is rounded, and can miss by a hair the only motion that is as fast. In
-  15,000 new plans each this was so for 3% of single joints and 1.8% of groups of three, at worst by minutes. With targets at rest none was more than 0.07 ms later. So
-  change a joint only when it has a new target ([spec](../spec/group-motion.md#a-group-with-joints-on-a-line)).
+  leads there from these states. Such a plan took 1 to 2 ms for 6 joints and 5 to 7 ms for 32 ([measured](../rattle/joint_loop/NOTES.md#time-per-call)), and several times that where a detour is [avoided](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
+- **To a target in motion, change a joint only when it has a new target.** A commanded state is rounded, and can miss by a hair the only motion that is as fast. Then the rule of
+  [the next section](#a-start-that-misses-a-limit-by-its-rounding) saves the detour, but each new plan uses up some of its room. A joint that is passed back unchanged keeps its motion and needs none of it.
 - The settings `min_duration` and `cycle` of `plan_joints` do not exist here: the loop asks for the least time. In C a value other than 0 is refused.
 - `controller.stop([(v_max, a_max, j_max), ...])`, one entry for each joint, brakes every joint to rest by itself, also those that are off and
   a group in motion, whatever `update` gets, until `controller.release()`. The joints do not come to rest at the same time, and leave a line.
@@ -260,15 +288,48 @@ while True:
 
 The [spec](../spec/many-axes-loop.md) has the exact rules.
 
+## A start that misses a limit by its rounding
+
+A sampled state is rounded. On the way to a target **in motion** it can miss by a hair the only motion that is as fast, and within the exact limits the joint then has to turn back and come again: up to minutes later.
+So `plan`, `plan_joints` and the loops do this:
+
+- **The limits as given are tried first.** Their answer stays unless the rule below saves at least `2⁻¹⁰` (0.1 %) of its time.
+- If it does, `v_max` (in position control), `a_max` and `j_max` are raised by a number `k` of units in the last place that saves the detour, where `k − 1` does not, at most 1024. That is a relative `2.3·10⁻¹³`.
+  A raised limit stays below `1e9`, and `math.inf` stays `math.inf`. Joints that arrive together share one `k`.
+- **A joint is not raised** if it starts more than about `2.3e-13` past a limit (such a start is accepted up to `1e-12`), the speed that is left without the acceleration included; if a limit is 0; or in position control if `v_max` is finite and above
+  `999999999`: give `math.inf` if no speed limit is meant. In a group such a joint keeps its own limits, and the others are raised all the same.
+- Speed and acceleration then pass their limits by at most a relative **`1e-12`** in all, the solvers' own errors included, and for one joint the jerk too. For a joint of a group on a line it is `2e-12`,
+  and no bound on the jerk of a joint of a group is proved.
+- **The states on the way are starts that `plan` accepts** for a new target, unless the speed that is left without the acceleration there is past `v_max` by more than that, as near the end of a motion that arrives with an
+  acceleration. This is tested, not proved.
+- **From rest or to rest nothing is raised**, and nothing takes longer.
+
+| Replans on the way | Number | Detours without the rule | With it | Worst delay without | With it |
+|---|---:|---:|---:|---:|---:|
+| one joint, position control, target in motion | 15,000 | 402 | 0 | 23 s | 3 ms |
+| one joint, velocity control, target in motion | 15,000 | 102 | 2 | 41 s | 13 ms |
+| three joints together, targets in motion | 15,000 | 416 | 0 | 157 s | 75 ns |
+| six joints together, targets in motion | 7,020 | 229 | 0 | 157 s | 44 ns |
+| targets at rest | 22,500 | 0 | 0 | 0.07 ms | 0.07 ms |
+
+**`plan` in every cycle uses up the room**, because each new state is rounded again. Of 100 joints planned 400 times on the way, 38 still arrived late (63 without the rule). Use `replan`, `Controller` or
+`JointsController`: they keep the rest of the motion instead.
+
+With start and target in motion a `plan` takes about twice as long (7 µs instead of 3 in one measurement), and about 0.1 ms where a detour is avoided. For joints together it is twice as long too
+(0.65 ms for three, 1.1 ms for six), and where a detour is avoided 2 ms for three joints and 4 ms for six, up to 6 and 10 ms for 99 of 100: more than a control cycle of 1 ms. The [spec](../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding) has
+the exact rule and all measurements.
+
 ## What is proved
 
 For every motion that `plan` returns (the `safe` contract of
-[`plan`](../rattle/motion/src/plan.rt), spelled out in [`specs.Safe`](../rattle/motion/specs/Lib.antt)), for every time
+[`plan`](../rattle/motion/src/plan.rt), spelled out in [`specs.Raise.Safe`](../rattle/motion/specs/Raise.antt)), for every time
 and for what `sample` returns, rounding included:
 
 - `|a| ≤ a_max` and, in position control, `|v| ≤ v_max`, both with `2·10⁻¹²` of relative room. The velocity bound
   holds until the motion ends; after that the target acceleration is held, so a non-zero `af` carries the velocity on.
-- With a jerk limit, the exact acceleration changes no faster than `j_max` until the motion ends.
+- With a jerk limit, the exact acceleration changes no faster than `j_max (1 + 10⁻¹²)` until the motion ends, and no faster than `j_max` where no limit was [raised](#a-start-that-misses-a-limit-by-its-rounding).
+- `10⁻¹²` is the room for `|a|` and `|v|` too where a limit was raised, and from every start within the limits. For a finite `j_max` in position control that includes the speed that is left
+  when the acceleration is taken away, `|v0 + a0 |a0| / (2 j_max)| ≤ v_max`.
 - The motion ends on the target within the tolerance of the solver that answered. From then on, for `t > 0`, `sample`
   returns the target acceleration; if that is zero, the target velocity; and at rest, in position control, the
   target position.
@@ -278,7 +339,7 @@ the fastest, within [that solver's bound](verified-code.md#how-close-to-the-leas
 starting state is slightly past `v_max` or `a_max` (by at most `10⁻¹²` relative), `plan` raises that limit before
 solving (`Relaxed`, and `Settled` for the settled speed under a jerk limit, in
 [`specs`](../rattle/motion/specs/Lib.antt)), so optimality is proved under the raised limit, not the caller's original
-one.
+one. The other exception is the raise that saves a detour: the motion is then the fastest under the raised limits.
 `sample` returns the exact state of the planned phases, rounded toward zero.
 
 A loop that plans in every cycle calls [`replan`](../rattle/motion/src/replan.rt) (`motion_replan` in C). With `plan` alone it may
@@ -287,11 +348,14 @@ never reach a target that moves. `replan` keeps the rest of the motion held unle
 the motion ends, for a caller that passes the commanded state back and keeps the target and the limits. The motion followed is in
 every cycle one that `plan` promises for that target, with its bounds on the end. The motion is held together with the input it was planned for
 (`motion_held` in C, the `Trajectory` itself in Python), so a changed target or limit always gives a new motion or an error. It is proved
-that a kept rest stays within the limits of the input that is passed. The rest is only kept if the state passed in is the
-sample of the held motion at the double `count * cycle`: a wrong count or another cycle time gives a
+that a kept rest stays within the limits of the input that is passed, with the room that `plan` has, if only `replan` wrote what is
+held; velocity control does not read `v_max`. Each joint needs its own held motion and its own count. After an error the motion
+held is as it was: go on with it, one cycle further, under the limits it was planned for, or follow a stop from the last commanded
+state (`motion_stop` in C, `motion.stop` in Python). To sample at the old count again would be a dead stop.
+The rest is only kept if the state passed in is the sample of the held motion at the double `count * cycle`: a wrong count or another cycle time gives a
 new motion from that state, not a jump. `cycle` has to be the nominal, constant period: after one change of it 14 of 691 test moves to a moving
-target took a detour, and with a measured period in every cycle 229 of the 691 did not arrive in 5 times their first duration
-([spec](../spec/library-and-online-loop.md#planning-again-in-every-cycle)).
+target took a detour, and with a period that changed at random by about 0.1 % in every cycle 229 of the 691 did not
+arrive within 5 times their first duration ([spec](../spec/library-and-online-loop.md#planning-again-in-every-cycle)).
 
 For the controller it is proved when it plans, that an unchanged input gives the samples of one motion at the exact
 times `k·cycle`, that `finished` is exact, that errors change nothing, and that every commanded state keeps the bounds
@@ -330,21 +394,15 @@ the limits keeps every joint's `a_max` and `v_max` exactly ([notes](../rattle/jo
 - **Two things about a motion that a joint shares with a group that moves:** its jerk is not available, and the size of the exact numbers that sampling it takes has no proved bound.
 - **A state past a limit is refused**, apart from the relative `10⁻¹²` above. The solver for the way back,
   [`recovery`](../rattle/recovery/NOTES.md), is proved and not in the library yet.
-- **A long way round for a target a rounding error off.** `plan` answers with the least motion for the target exactly as given, and the least
-  time jumps at some targets. Where it jumps at the end of the direct motion, `plan` may answer with that short motion. At one
-  other place it does not. In position control with a finite jerk limit, two motions with one ramp each way can join the end states. Next to the end of the slower
-  one a target can need a detour: in tests 2,515 of 12,000 targets within two units in the last place, up to **283 times as long** as that motion.
-  - *Which inputs:* the start and target accelerations are both nonzero with the same sign, and the speed changes little between them (if
-    `a_max` is not reached: `|a0² − af²| / 2 ≤ |vf − v0| · j_max ≤ (a0² + af²) / 2`). The target position is the end of that motion to a rounding
-    error, for example one computed from the caller's own ramps. It never happens with an acceleration of 0 at either end.
-  - *What to do:* check the duration of a plan for such a target, and plan to the end that the caller's own motion has, a step nearer.
-  - Ruckig returns the short motion for 2,028 of the 2,515
-    ([comparison](ruckig-comparison.md#where-the-binaries-are-worse), [spec](../spec/position-jerk-general-1dof.md#near-a-jump-of-t)).
+- **Nothing proves that a rounding error never costs a detour.** The least time jumps at some targets, and next to them a rounding error of the target or of a start in motion decides between the short way and a long one.
+  `plan` may answer for the end of a short motion that is a rounding error off the target ([spec](../spec/position-jerk-general-1dof.md#near-a-jump-of-t)), or [raise the limits by a hair](#a-start-that-misses-a-limit-by-its-rounding).
+  It is proved that both keep their bounds, not that they always find the short way. Measured: none of 66,791 targets at such jumps took a detour, and 2 of 52,020 replans on the way to a target in motion, by at most 13 ms.
 - **The limits are the same in both directions.** The mathematics for limits per direction is proved in Lean
   ([spec](../spec/limits-and-durations.md)).
-- **Every limit but the jerk limit has to be usual.** A joint without a speed or acceleration limit, or with a limit of zero, is
-  solved by [`unlimited`](../rattle/unlimited/NOTES.md), which is proved and not in the library yet. It does not take every combination either
-  ([which ones](verified-code.md)).
+- **Some infinite and zero limits are refused.** Among joints that arrive together, one with a zero limit has to stand at its target, and one has to have an acceleration or
+  a jerk limit; anything else is refused. In C, `motion_plan_axes` needs limits in `[1e-6, 1e9)`; `motion_plan_joints` takes the others.
+  Some moves with a limit left out are refused with `LimitRange`, because they might need 1e9 there
+  ([which ones](../spec/unlimited-and-zero-limits.md#a-limit-that-is-not-there)). A finite limit from 1e9 on is refused as invalid: write infinity for no limit.
 - **Some states and targets close to the speed limit are refused** although a motion exists
   ([which ones](install.md#inputs-and-results)). Velocity control has no speed limit.
 - **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](verified-code.md#how-close-to-the-target)

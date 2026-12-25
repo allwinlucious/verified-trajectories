@@ -56,7 +56,7 @@ they move are the usual case, and the solver for them is there now. So the error
 
 **When a straight line is not possible.** Joints that move or have to arrive moving can stay on one line only if their
 states are collinear (*Phase synchronization*). In binary64 that is tested with a stated share of the joint's own numbers, since a state that a controller sampled is rounded.
-If they are not, or if the least limits of all of them leave no motion, the call has the error `Line`. (Changed: before, it was the error for every such group, whether or not there was a line.)
+If they are not, or if the least limits of all of them leave no motion, the call has the error `Line` (or `LimitRange`, where a limit is missing and there might be a motion with 1e9 or more). (Changed: before, it was the error for every such group, whether or not there was a line.)
 There is no fallback to `Time`, so nothing to report about one. The reason: a caller that asks for a line usually needs it, to pass an obstacle or to keep a tool on a path. A joint path
 that leaves the line has to be asked for. The fallback of *Phase synchronization* stays the plan for a later version
 only if the caller can see it in the answer.
@@ -85,14 +85,16 @@ held, and the caller has to plan again.
 | `TrajectoryDuration` | a joint or the group needs more than `7000 s`, or has no motion in whole cycles up to there | `MOTION_TRAJECTORY_DURATION` (2) |
 | `Line` | several joints have to stay on the line, and one of them is not on it, or they have no motion there within all their limits | `MOTION_NO_LINE` (3), in Python `NoLine` |
 | `SpeedLimit` | a joint that has ended would pass its speed limit before the last one ends | `MOTION_SPEED_LIMIT` (4) |
+| `NoMotion`, `Unbounded`, `LimitRange` | what `plan` answers for a joint alone that has an infinite or a zero limit ([unlimited-and-zero-limits.md](unlimited-and-zero-limits.md#in-the-library)). `LimitRange` also when the group might be faster with 1e9 or more [where a joint has no limit](unlimited-and-zero-limits.md#joints-that-arrive-together) and its other joints do not need the time by themselves, or when joints on a line might need that much to have a motion there; since 2026-12-25 | `MOTION_NO_MOTION` (6), `MOTION_UNBOUNDED` (7), `MOTION_LIMIT_RANGE` (8) |
 
 **Which joint.** An error also names one joint that caused it, by its place in the list from 0 on, so that a caller knows what
 to change. The first release needs this: among 32 joints, "invalid input" alone cannot be acted on.
 
 | Error | The joint named | No joint is named when |
 |---|---|---|
-| `InvalidInput` | the first that `plan` refuses, or that is off with a state that is not finite | the list is empty or too long, or the group is refused although each joint has a motion of its own: a setting is out of range |
+| `InvalidInput` | the first that `plan` refuses, or that is off with a state that is not finite. If there is none, the first of the group with [a kind of limit](unlimited-and-zero-limits.md#joints-that-arrive-together) that a group cannot have | the list is empty or too long, or a setting is out of range |
 | `TrajectoryDuration` | the first that needs more than `7000 s` alone; if an earlier joint has another error, that is given | only the group together needs more than `7000 s` |
+| `NoMotion`, `Unbounded`, `LimitRange` | the first for which `plan` answers so; if an earlier joint has another error, that is given. If there is none, `LimitRange` names the first joint of the group that might need more | `LimitRange` of a group with several joints on a line |
 | `Line` | the first joint that is not on the line with the reference; or the reference, if there is no motion within the limits of all | never |
 | `SpeedLimit` | the first that passes its speed limit | never |
 

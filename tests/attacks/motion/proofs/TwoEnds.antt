@@ -1,10 +1,11 @@
 -- `Planned` names the solver and its limits by the input, so what the solver's contract refuses `plan` may not answer.
 from Rattle.motion.specs use
-    flag, Holds, infinity, Moves, Planned, PlannedAt, Relaxed, Settled, settling, value, Within, Zero
+    extended, displacement, PlannedFor, flag, Holds, infinity, Moves, Planned, PlannedAt, Relaxed, Settled, settling, value, Within, Zero
 from Rattle.motion.types use input-Input, Position, sample-Trajectory, Velocity
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.position_jerk_general.specs use AnswerBetween, Words
 from Rattle.position_jerk_state.specs use Answer as MovingAnswer
+from Rattle.position_state.specs use WordsAt as PlainWords
 from Rattle.velocity_state.specs use Answer as VelocityStateAnswer
 from RattleGenerated.Prelude use Bool, eqb, false, Ok, true, ℕ, ◌%◌, ◌≡◌, ◌⊎◌
 from RattleFloats.Proofs.Fractions use //_same
@@ -61,16 +62,16 @@ calm v0 v j r j0 in_ (inl ((past, _), _)) = absurd (past least)
         either true w h = h.0
         either false w h = h.1
 
-at : (i : input-Input) (tr : sample-Trajectory) (b : Bool) → eqb (to_bits i.limits.j_max) infinity ≡ b → Planned i (Ok tr) → PlannedAt i.control b i (Ok tr)
-at i tr b e = subst (λ x. PlannedAt i.control x i (Ok tr)) e
+at : (i : input-Input) (tr : sample-Trajectory) (b : Bool) → eqb (to_bits i.limits.j_max) infinity ≡ b → extended i ≡ false → Planned i (Ok tr) → PlannedAt i.control b i (Ok tr)
+at i tr b e ordinary given = subst (λ x. PlannedAt i.control x i (Ok tr)) e (subst (λ x. PlannedFor x i (Ok tr)) ordinary given)
 
 pub velocity : (i : input-Input) (q : ℕ × ℕ × ℕ × Bool) (tr : sample-Trajectory) (a j : ℕ) → a ≡ to_bits i.limits.a_max → j ≡ to_bits i.limits.j_max
     → tr.row ≡ 1 → tr.flip ≡ flag q.3 → tr.w0 ≡ q.0 → tr.w1 ≡ q.1 → tr.w2 ≡ q.2
     → i.control ≡ Velocity → ¬ (j ≡ infinity) → Within (to_bits i.current.a) a
     → (VelocityStateAnswer (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) a j (Ok q) → ⊥)
-    → Planned i (Ok tr) → ⊥
-velocity i q tr a j ea ej row flip w0 w1 w2 control limited in_ never given =
-    by (subst (λ c. PlannedAt c false i (Ok tr)) control (at i tr false (differs _ _ (λ e. limited (ej ∙ e))) given))
+    → extended i ≡ false → Planned i (Ok tr) → ⊥
+velocity i q tr a j ea ej row flip w0 w1 w2 control limited in_ never ordinary given =
+    by (subst (λ c. PlannedAt c false i (Ok tr)) control (at i tr false (differs _ _ (λ e. limited (ej ∙ e))) ordinary given))
   where
     by : PlannedAt Velocity false i (Ok tr) → ⊥
     by (inl (_, (cap, relaxed, (r, h, s, down, solved, holds)))) =
@@ -87,9 +88,9 @@ pub moving : (i : input-Input) (q : ℕ × ℕ × ℕ × ℕ × ℕ × Bool) (tr
     → i.control ≡ Position → ¬ (j ≡ infinity) → Within (to_bits i.current.v) v → Within (to_bits i.current.a) a
     → to_bits i.current.a ≡ 0 → ¬ (Zero (to_bits i.current.v)) → value d ≡ value (to_bits i.target.p) ⊟ value (to_bits i.current.p)
     → ((x : ℕ) → value x ≡ value d → MovingAnswer (scale (to_bits i.current.p) (to_bits i.target.p)) x (to_bits i.current.v) (to_bits i.target.v) v a j (Ok q) → ⊥)
-    → Planned i (Ok tr) → ⊥
-moving i q tr d v a j ev ea ej row flip w0 w1 w2 w3 w4 control limited in_v in_a still going is never given =
-    by (subst (λ c. PlannedAt c false i (Ok tr)) control (at i tr false (differs _ _ (λ e. limited (ej ∙ e))) given))
+    → extended i ≡ false → Planned i (Ok tr) → ⊥
+moving i q tr d v a j ev ea ej row flip w0 w1 w2 w3 w4 control limited in_v in_a still going is never ordinary given =
+    by (subst (λ c. PlannedAt c false i (Ok tr)) control (at i tr false (differs _ _ (λ e. limited (ej ∙ e))) ordinary given))
   where
     by : PlannedAt Position false i (Ok tr) → ⊥
     by (inl (_, (_, _, _, (_, _, _, _, _, _, _, holds)))) = absurd (omega only (holds.0, row))
@@ -114,9 +115,9 @@ pub general : (i : input-Input) (q : Bool × Words) (tr : sample-Trajectory) (v 
     → tr.row ≡ 3 → tr.flip ≡ flag q.0 → tr.w0 ≡ q.1.0 → tr.w1 ≡ q.1.1 → tr.w2 ≡ q.1.2 → tr.w3 ≡ q.1.3 → tr.w4 ≡ q.1.4
     → i.control ≡ Position → ¬ (j ≡ infinity) → Within (to_bits i.current.v) v → Within (to_bits i.current.a) a → to_bits i.current.a ≡ 0
     → (AnswerBetween (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) v a j (Ok q) → ⊥)
-    → Planned i (Ok tr) → ⊥
-general i q tr v a j ev ea ej row flip w0 w1 w2 w3 w4 control limited in_v in_a still never given =
-    by (subst (λ c. PlannedAt c false i (Ok tr)) control (at i tr false (differs _ _ (λ e. limited (ej ∙ e))) given))
+    → extended i ≡ false → Planned i (Ok tr) → ⊥
+general i q tr v a j ev ea ej row flip w0 w1 w2 w3 w4 control limited in_v in_a still never ordinary given =
+    by (subst (λ c. PlannedAt c false i (Ok tr)) control (at i tr false (differs _ _ (λ e. limited (ej ∙ e))) ordinary given))
   where
     by : PlannedAt Position false i (Ok tr) → ⊥
     by (inl (asked, (speed, acc, (relaxed, (cap, raised, settled)), (down, p, z, h, k, c, solved, holds)))) =
@@ -135,3 +136,19 @@ general i q tr v a j ev ea ej row flip w0 w1 w2 w3 w4 control limited in_v in_a 
     by (inr (inl (_, _, _, _, _, _, (_, _, _, _, _, _, inl (_, holds)), _))) = absurd (omega only (holds.0, row))
     by (inr (inl (_, _, _, _, _, _, (_, _, _, _, _, _, inr (_, holds)), _))) = absurd (omega only (holds.0, row))
     by (inr (inr (_, _, _, (_, (_, _, _, (_, _, _, _, _, _, _, holds))), _))) = absurd (omega only (holds.0, row))
+
+pub plain : (i : input-Input) (q : ℕ × ℕ × ℕ × Bool) (tr : sample-Trajectory) (v : ℕ) → v ≡ to_bits i.limits.v_max
+    → tr.row ≡ 2 → tr.flip ≡ flag q.3 → tr.w0 ≡ q.0 → tr.w1 ≡ q.1 → tr.w2 ≡ q.2
+    → i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ true → Within (to_bits i.current.v) v
+    → (PlainWords (scale (to_bits i.current.p) (to_bits i.target.p)) (displacement i) (to_bits i.current.v) (to_bits i.target.v) v (to_bits i.limits.a_max) (Ok q) → ⊥)
+    → extended i ≡ false → Planned i (Ok tr) → ⊥
+plain i q tr v ev row flip w0 w1 w2 control free in_v never ordinary given =
+    by (subst (λ c. PlannedAt c true i (Ok tr)) control (at i tr true free ordinary given))
+  where
+    by : PlannedAt Position true i (Ok tr) → ⊥
+    by (inl (cap, asked, (r, h, s, down, _, _, solved, holds))) =
+      let c = kept _ _ cap (subst (Within _) ev in_v) asked.5 ∙ sym ev in
+      let same : ◌≡◌ {A = ℕ × ℕ × ℕ × Bool} (r, h, s, down) q =
+        λ n. ((sym holds.10 ∙ w0) n, (sym holds.11 ∙ w1) n, (sym holds.12 ∙ w2) n, flag_same down q.3 (sym holds.1 ∙ flip) n) in
+      never (subst (λ x. PlainWords _ _ _ _ v _ (Ok x)) same (subst (λ x. PlainWords _ _ _ _ x _ (Ok (r, h, s, down))) c solved))
+    by (inr (_, _, _, _, (_, _, _, _, _, holds, _), _, _)) = absurd (omega only (holds.0, row))

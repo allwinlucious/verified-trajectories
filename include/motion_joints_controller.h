@@ -63,12 +63,11 @@ uint32_t motion_joints_controller_init(motion_joints_controller *controller, dou
  * them changes, all of the group is planned again, also while it moves, and arrives together at the new targets. On a line
  * that is MOTION_NO_LINE if no straight line leads there from the current states. With another `count` than in the last
  * update every joint is planned again. A call that plans a group in motion takes much longer than one that follows: about
- * 0.5 ms for 6 joints and 6 ms for 32 in one measurement, see rattle/joint_loop/NOTES.md.
+ * 1 to 2 ms for 6 joints and 5 to 7 ms for 32 in one measurement, and several times that where a detour is saved.
  *
- * A group that has to arrive MOVING can arrive much later after a new plan on the way than the old motion would have: a
- * commanded state is rounded, and can miss by a hair the only motion that is as fast. This was so for 3% of single joints and
- * 1.8% of groups of three in 15,000 new plans each. With targets at rest none was more than 0.07 ms later. So change a joint only when it has a
- * new target.
+ * A group that has to arrive MOVING: change a joint only when it has a new target. A commanded state is rounded, and can miss by a hair the only
+ * motion that is as fast. The limits are then raised by at most a relative 2^-42 to save the detour, but each new plan on the way uses up
+ * some of that room, and a joint that starts more than about 2.3e-13 past a limit is not raised. A joint that is passed back unchanged needs none of it.
  *
  * A joint that is MOTION_OFF counts as finished from its first cycle on, also while it goes on moving. So a loop that ends when
  * `finished` is 1 leaves it moving: stop it first if it is to stand.
@@ -88,8 +87,10 @@ uint32_t motion_joints_controller_update(motion_joints_controller *MOTION_RESTRI
  * Each stops as fast as it can by itself, so they do not come to rest together, and joints on a line leave it. The limits
  * are as for motion_controller_stop, one entry for each joint.
  *
- * On anything but MOTION_OK (no state commanded yet, another number of limits than joints, limits out of range, an acceleration
- * past a_max, a stop of more than 7000 s) the controller is left as it was, and NO JOINT STOPS: check what it returns. */
+ * On anything but MOTION_OK the controller is left as it was, and NO JOINT STOPS: check what it returns. The causes are those of
+ * motion_controller_stop for one of the joints, which `joint` names, and another number of limits than joints
+ * (MOTION_INVALID_INPUT). So one joint that cannot stop under its limits, for example a moving one with a_max = 0, keeps all
+ * others from stopping. */
 uint32_t motion_joints_controller_stop(motion_joints_controller *MOTION_RESTRICT controller,
                                        const motion_joints_limits *MOTION_RESTRICT limits,
                                        uint32_t *MOTION_RESTRICT joint);

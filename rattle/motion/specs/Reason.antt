@@ -6,8 +6,8 @@ from RattleGenerated.Prelude use
     ◌∷◌, ◌⊎◌, Bool, Err, List, None, Ok, Option, Result, Some, [], eqb, false, length, take, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌≢◌, ◌<◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
-    value, Finite, Limit, Within, Zero, Relaxed, Settled, infinity
-from Rattle.motion.specs use Planned as Plans
+    value, extended, frozen, served, Finite, Limit, Within, Zero, Relaxed, Settled, Speeding, Unless-infinite, infinity
+from Rattle.motion.specs.Raise use Planned as Plans
 from Rattle.motion.specs use Near as Close
 from Rattle.motion.specs.Axes use Near
 from Rattle.motion.specs.Axes use Planned as Plans-axes
@@ -89,7 +89,7 @@ SettlesAt u i s b =
 abbrev pub Settles : input-Input → ℚ → ℚ → Type 0
 Settles i s b = SettlesAt (unlimited i) i s b
 
--- What each rule asks of an input under the control c, without a jerk limit if u.
+-- What each rule asks of an input with usual limits under the control c, without a jerk limit if u.
 abbrev pub HoldsAt : input-Control → Bool → input-Input → reason-Rule → Type 0
 HoldsAt c u i Control = ⊤
 HoldsAt c u i Line = ⊤
@@ -116,8 +116,44 @@ HoldsAt c u i NoStop =
 HoldsAt c u i TargetUnreachable =
     Placed c (Jerking u (SettlesAt u i (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a)))))
 
+-- ---- With an infinite or a zero limit (`extended`).
+
+-- With a zero limit a state past a limit is not refused as invalid: there is no motion from it.
+abbrev pub Unfrozen : input-Input → Type 0 → Type 0
+Unfrozen i P = cond (frozen i) ⊤ P
+
+-- The acceleration b can be taken away from the speed s within the speed limit that applies, if there is one.
+abbrev pub Escapes : input-Input → ℚ → ℚ → Type 0
+Escapes i s b = (r : ℕ) × Speeding i r × Unless-infinite r (Turns s b (value r) (value (to_bits i.limits.j_max)))
+
+-- What each rule after those of the limits asks then. The numbers, and a target that can be held, are asked as before. A current
+-- state below a limit that is there need not be below 1e9: that is `LimitRange`, not invalid.
+abbrev pub HoldsOpen : input-Control → Bool → input-Input → reason-Rule → Type 0
+HoldsOpen c u i TargetPastSpeed =
+    Unfrozen i (Placed c (Unless-infinite (to_bits i.limits.v_max) (Within (to_bits i.target.v) (to_bits i.limits.v_max))))
+HoldsOpen c u i TargetPastAcceleration =
+    Unfrozen i (Jerking u (Unless-infinite (to_bits i.limits.a_max) (Within (to_bits i.target.a) (to_bits i.limits.a_max))))
+HoldsOpen c u i CurrentPastSpeed =
+    Unfrozen i (Placed c (Unless-infinite (to_bits i.limits.v_max) (Close (to_bits i.current.v) (to_bits i.limits.v_max))))
+HoldsOpen c u i CurrentPastAcceleration =
+    Unfrozen i (Jerking u (Unless-infinite (to_bits i.limits.a_max) (Close (to_bits i.current.a) (to_bits i.limits.a_max))))
+HoldsOpen c u i NoStop =
+    Unfrozen i (Placed c (Jerking u (Escapes i (value (to_bits i.current.v)) (value (to_bits i.current.a)))))
+HoldsOpen c u i TargetUnreachable =
+    Unfrozen i (Placed c (Jerking u (Escapes i (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a))))))
+HoldsOpen c u i s = HoldsAt c u i s
+
+-- ---- All inputs. Every limit that is read has to be one that is served.
+
+abbrev pub HoldsFor : Bool → input-Input → reason-Rule → Type 0
+HoldsFor e i SpeedLimit = Placed i.control (served (to_bits i.limits.v_max) ≡ true)
+HoldsFor e i AccelerationLimit = served (to_bits i.limits.a_max) ≡ true
+HoldsFor e i JerkLimit = served (to_bits i.limits.j_max) ≡ true
+HoldsFor true i s = HoldsOpen i.control (unlimited i) i s
+HoldsFor false i s = HoldsAt i.control (unlimited i) i s
+
 abbrev pub Holds : input-Input → reason-Rule → Type 0
-Holds i = HoldsAt i.control (unlimited i) i
+Holds i = HoldsFor (extended i) i
 
 -- Every rule before this number holds.
 abbrev pub Before : (reason-Rule → Type 0) → ℕ → Type 0

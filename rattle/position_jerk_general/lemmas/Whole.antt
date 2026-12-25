@@ -1,7 +1,8 @@
 -- The whole search: what the row that `solve` gives does, and when it gives none.
 from Rattle.position_jerk_general.specs.Contract use Exact, signed, longest, pace as pace_of, Paced, phases, real, Safe, TooLong, total
-from Rattle.position_jerk_general.specs.Model use arrive, back, decide, oriented, other, Side, side
-from Rattle.position_jerk_general.specs.Motion use Accurate, IsLeast
+from Rattle.position_jerk_general.specs.Jump use beyond, jumps
+from Rattle.position_jerk_general.specs.Model use arrive, back, decide, either, oriented, other, Side, side
+from Rattle.position_jerk_general.specs.Motion use Accurate, IsLeast, Motion
 from Rattle.position_jerk_general.specs.Solve use asked, bisect, differ, finish, Found, least_time, Once, prepared, row, Settles, solve, top, turn, value, Words
 from Rattle.position_jerk_general.specs.Lemmas.Arrive use arrive_firm, arrive_yes
 from Rattle.position_jerk_general.specs.Lemmas.Attain use Calm
@@ -12,6 +13,7 @@ from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by, negq, 𝕣
 from Rattle.position_jerk_general.specs.Lemmas.Grid use F, le_mono, tiny, tiny_is, V, ε, ε0
 from Rattle.position_jerk_general.specs.Lemmas.Home use big, Does, does, home, long, small, tiny_three
 from Rattle.position_jerk_general.specs.Lemmas.Judge use best
+from Rattle.position_jerk_general.specs.Lemmas.Jumps use Cliff, Drop, Leaps, scaled_cliff, scaled_drop, unit_either
 from Rattle.position_jerk_general.specs.Lemmas.Named use Both, Named, named, named_neg, named_word, oriented_both, other_both, V_top
 from Rattle.position_jerk_general.specs.Lemmas.Orient use answered, choice, down, down_good, found, least_of, up, up_good
 from Rattle.position_jerk_general.specs.Lemmas.Pace use abs_times, pace0, paced_end, paced_start, sized, sound_mono
@@ -504,3 +506,48 @@ mod _ (d : ℚ) (u b w f v a j : ℕ) (b64 : b ≪ 2 ^ 64) (f64 : f ≪ 2 ^ 64) 
   -- Every answer of the solver is right, for every valid input.
   pub right : Says (solve (d) (value u) (value b) (value w) (value f) (value v) (value a) (value j))
   right = subst Says (sym (solve_is ∙ finish_is)) (said _ refl)
+
+unit_leaps : {d d' e e' u u' b b' w w' f f' v v' a a' : ℝ} → d ≡ d' → e ≡ e' → u ≡ u' → b ≡ b' → w ≡ w' → f ≡ f' → v ≡ v' → a ≡ a'
+    → Cliff (λ x t. Motion x u b w f v a 𝟙 t) e d ⊎ Drop (λ x t. Motion x u b w f v a 𝟙 t) e d
+    → Cliff (λ x t. Motion x u' b' w' f' v' a' 𝟙 t) e' d' ⊎ Drop (λ x t. Motion x u' b' w' f' v' a' 𝟙 t) e' d'
+unit_leaps ed ee eu eb ew ef ev ea h =
+    subst (λ x. x) (λ i. Cliff (λ x t. Motion x (eu i) (eb i) (ew i) (ef i) (ev i) (ea i) 𝟙 t) (ee i) (ed i)
+        ⊎ Drop (λ x t. Motion x (eu i) (eb i) (ew i) (ef i) (ev i) (ea i) 𝟙 t) (ee i) (ed i)) h
+
+-- What `jumps` says of the motions in between, for every valid input.
+pub leaps : (d e : ℚ) (u b w f v a j : ℕ) (b64 : b ≪ 2 ^ 64) (f64 : f ≪ 2 ^ 64) (a64 : a ≪ 2 ^ 64)
+    (lv : Ranged (𝕣 (value v))) (la : Ranged (𝕣 (value a))) (lj : Ranged (𝕣 (value j)))
+    (uv : (neg (𝕣 (value v)) ≤ 𝕣 (value u)) × (𝕣 (value u) ≤ 𝕣 (value v)))
+    (wv : (neg (𝕣 (value v)) ≤ 𝕣 (value w)) × (𝕣 (value w) ≤ 𝕣 (value v)))
+    (ba : (neg (𝕣 (value a)) ≤ 𝕣 (value b)) × (𝕣 (value b) ≤ 𝕣 (value a)))
+    (fa : (neg (𝕣 (value a)) ≤ 𝕣 (value f)) × (𝕣 (value f) ≤ 𝕣 (value a)))
+    (tu : Turning (𝕣 (value u)) (𝕣 (value b)) (𝕣 (value v)) (𝕣 (value j)))
+    (tw : Turning (𝕣 (value w)) (neg (𝕣 (value f))) (𝕣 (value v)) (𝕣 (value j)))
+    → jumps d e (value u) (value b) (value w) (value f) (value a) (value j) ≡ true
+    → Leaps d e (𝕣 (value u)) (𝕣 (value b)) (𝕣 (value w)) (𝕣 (value f)) (𝕣 (value v)) (𝕣 (value a)) (𝕣 (value j))
+leaps d e u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw h =
+    let sd = prepared_is d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw in
+    let se = prepared_is e u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw in
+    let A = Aq d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw in
+    let h' = subst (λ s0. (let s = oriented s0 in let t = oriented (prepared e (value u) (value b) (value w) (value f) (value j)) in
+          either (beyond A s t) (beyond A (other s) (other t))) ≡ true) sd h in
+    let h'' = subst (λ t0. (let s = oriented (start d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw) in let t = oriented t0 in
+          either (beyond A s t) (beyond A (other s) (other t))) ≡ true) se h' in
+    let unit = unit_either (Vq d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw) A
+          (vp d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw) (ap_ d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw)
+          _ _ _ _ (Dq d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw) (Dq e u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw)
+          (cb d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw) (cf d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw) h'' in
+    let same = unit_leaps
+          (eD d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw ∙ ring (reify atom) (unfold alike in tt))
+          (eD e u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw ∙ ring (reify atom) (unfold alike in tt))
+          (eU d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw ∙ ring (reify atom) (unfold alike in tt))
+          (eB d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw)
+          (eW d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw ∙ ring (reify atom) (unfold alike in tt))
+          (eF d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw)
+          (eV d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw ∙ ring (reify atom) (unfold alike in tt))
+          (eA d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw) unit in
+    let jp' = jp d u b w f v a j b64 f64 a64 lv la lj uv wv ba fa tu tw in
+    elim same [
+      | inl k ↦ inl (scaled_cliff _ _ _ _ _ _ _ jp' _ _ k)
+      | inr k ↦ inr (scaled_drop _ _ _ _ _ _ _ jp' _ _ k)
+    ]

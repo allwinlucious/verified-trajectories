@@ -34,7 +34,7 @@ pub enum Kind {
     Here,
     /// A zero limit, and the state moves to the target by itself.
     Line,
-    /// Shorter and shorter motions, and no shortest one.
+    /// Shorter and shorter motions, and no shortest one; or a cruise at exactly the speed limit, which is not told apart.
     Endless,
     /// Out of the solvers' range.
     Outside,
@@ -105,7 +105,7 @@ fn longer(x: &D, e: &D) -> D
 // ---- One rate.
 
 #[total]
-fn ample(b: u64, c: u64, m: u64, stood: u64, l: u64, x: &D) -> bool
+pub fn ample(b: u64, c: u64, m: u64, stood: u64, l: u64, x: &D) -> bool
     requires { x.now.1 ≤ 50000 }
     ensures { result ≡ true → specs.Ample (specs.value b) (specs.value c) m stood l x.now.0 }
     ensures back { result ≡ false → ¬ (specs.Ample (specs.value b) (specs.value c) m stood l x.now.0) }
@@ -180,14 +180,16 @@ pub const ONE: u64 = 4607182418800017408;
 // The time in which x goes from x0 to x1 at the rate b, or nothing if that is more than 7000 s. It is the fastest way with
 // the rate |b| at most, which position_state finds: its first and last phase take no time.
 #[total]
-fn steady<level l>(x0: u64, x1: u64, b: u64) -> Option<u64>
+fn steady<level l>(x0: u64, x1: u64, b: u64, tried: &mut u64) -> Option<u64>
     where l >= 1, logic l
     requires { specs.Finite b × specs.Usual (specs.value b) × (Q0 ≺ specs.value b ⊠ specs.gap x0 x1) }
-    ensures { specs.Passes b (specs.gap x0 x1) result }
+    requires room { tried.old ≤ 1000 }
+    ensures time { specs.Passes b (specs.gap x0 x1) result }
+    ensures steps { tried.new ≤ tried.old + 837 }
 {
     let d = difference(&decode(x1), &decode(x0));
     let size = b % 9223372036854775808;
-    match position_state::check::between(&d, x0, x1, rounded_difference(x1, x0), b, b, size, ONE) {
+    match position_state::check::between_counted(&d, x0, x1, rounded_difference(x1, x0), b, b, size, ONE, tried) {
         Ok(p) => Some(p.1),
         Err(_) => None,
     }
@@ -195,14 +197,16 @@ fn steady<level l>(x0: u64, x1: u64, b: u64) -> Option<u64>
 
 // The answer in the solver's range, with a stand-in for m.
 #[total]
-fn swept<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64) -> Result<Answer<Phases>, Error>
+fn swept<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
     where l >= 1, logic l
     requires { specs.RateKind x0 x1 b c m s types.Moves }
+    requires room { tried.old ≤ 1000 }
     ensures rate { specs.Rate x0 x1 b c m s result }
+    ensures steps { tried.new ≤ tried.old + 837 }
 {
     let stood = stand(m);
     let d = difference(&decode(x1), &decode(x0));
-    match position_state::check::between(&d, x0, x1, rounded_difference(x1, x0), b, c, stood, s) {
+    match position_state::check::between_counted(&d, x0, x1, rounded_difference(x1, x0), b, c, stood, s, tried) {
         Ok(p) => {
             let time = plus(&plus(&decode(p.0), &decode(p.1)), &decode(p.2));
             if ample(b, c, m, stood, s, &longer(&time, &constant(1, 0))) { Ok(Answer::Moving((p, stood))) } else { Err(Error::LimitRange) }
@@ -220,6 +224,18 @@ pub fn rate<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64) -> Result
     where l >= 1, logic l
     ensures rate { specs.Rate x0 x1 b c m s result }
 {
+    let mut tried = 0;
+    rate_counted(x0, x1, b, c, m, s, &mut tried)
+}
+
+/// The same, and adds to `tried` how many words its searches tried.
+#[total]
+pub fn rate_counted<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where l >= 1, logic l
+    requires room { tried.old ≤ 1000 }
+    ensures rate { specs.Rate x0 x1 b c m s result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+{
     match rate_kind(x0, x1, b, c, m, s) {
         Kind::Invalid => Err(Error::InvalidInput),
         Kind::Jerkless => Err(Error::WithoutJerk),
@@ -227,11 +243,11 @@ pub fn rate<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64) -> Result
         Kind::Here => Ok(Answer::Still),
         Kind::Endless => Err(Error::Unbounded),
         Kind::Outside => Err(Error::LimitRange),
-        Kind::Line => match steady(x0, x1, b) {
+        Kind::Line => match steady(x0, x1, b, tried) {
             Some(t) => Ok(Answer::Steady(t)),
             None => Err(Error::TrajectoryDuration),
         },
-        Kind::Moves => swept(x0, x1, b, c, m, s),
+        Kind::Moves => swept(x0, x1, b, c, m, s, tried),
     }
 }
 
@@ -255,13 +271,26 @@ pub fn velocity<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
     where l >= 1, logic l
     ensures { specs.Velocity v0 a0 vf af a j result }
 {
+    let mut tried = 0;
+    velocity_counted(v0, a0, vf, af, a, j, &mut tried)
+}
+
+/// The same, and adds to `tried` how many words its searches tried.
+#[total]
+pub fn velocity_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64)
+    -> Result<Answer<Phases>, Error>
+    where l >= 1, logic l
+    requires room { tried.old ≤ 1000 }
+    ensures answer { specs.Velocity v0 a0 vf af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+{
     if !finite(v0) || !finite(vf) || !finite(a0) || !finite(af) || !legal(a) || !legal(j) {
         return Err(Error::InvalidInput);
     }
     if j == INFINITY {
         return Err(Error::WithoutJerk);
     }
-    rate(v0, vf, a0, af, a, j)
+    rate_counted(v0, vf, a0, af, a, j, tried)
 }
 
 // ---- Position control with a jerk limit.
@@ -281,7 +310,7 @@ fn brief(b: u64, f: u64, v: u64, cap: u64, j: u64) -> bool
 }
 
 #[total]
-fn enough(u: u64, b: u64, w: u64, f: u64, v: u64, vs: u64, a: u64, cap: u64, j: u64, x: &D) -> bool
+pub fn enough(u: u64, b: u64, w: u64, f: u64, v: u64, vs: u64, a: u64, cap: u64, j: u64, x: &D) -> bool
     requires { x.now.1 ≤ 50000 }
     ensures { result ≡ true → specs.Enough (specs.value u) (specs.value b) (specs.value w) (specs.value f) v vs a cap j x.now.0 }
     ensures back { result ≡ false → ¬ (specs.Enough (specs.value u) (specs.value b) (specs.value w) (specs.value f) v vs a cap j x.now.0) }
@@ -466,6 +495,7 @@ pub fn position<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u6
     where l >= 1, logic l
     ensures { specs.Position p0 pf u b w f v a j result }
 {
+    let mut tried = 0;
     match position_kind(p0, pf, u, b, w, f, v, a, j) {
         Kind::Invalid => Err(Error::InvalidInput),
         Kind::Jerkless => Err(Error::WithoutJerk),
@@ -473,7 +503,7 @@ pub fn position<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u6
         Kind::Here => Ok(Answer::Still),
         Kind::Endless => Err(Error::Unbounded),
         Kind::Outside => Err(Error::LimitRange),
-        Kind::Line => match if zero_number(b) { steady(p0, pf, u) } else { steady(u, w, b) } {
+        Kind::Line => match if zero_number(b) { steady(p0, pf, u, &mut tried) } else { steady(u, w, b, &mut tried) } {
             Some(t) => Ok(Answer::Steady(t)),
             None => Err(Error::TrajectoryDuration),
         },

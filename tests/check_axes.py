@@ -104,8 +104,10 @@ def problems(m, planned):
 def refusals():
     ok = dict(start=[0.0, 1.0], target=[1.0, 1.0], v_max=[1.0] * 2, a_max=[1.0] * 2, j_max=[1.0] * 2)
     bad = motion.InvalidInput
-    yield dict(ok, v_max=[1.0, 0.0]), bad
-    yield dict(ok, j_max=[1.0, math.inf]), bad
+    yield dict(ok, v_max=[1.0, -1.0]), bad
+    yield dict(ok, j_max=[1.0, 1e9]), bad
+    yield dict(ok, v_max=[0.0, 1.0]), motion.NoMotion
+    yield dict(ok, a_max=[math.inf, 1.0], j_max=[math.inf, 1.0]), motion.Unbounded
     yield dict(ok, a_max=[1.0, math.nan]), bad
     yield dict(ok, start=[0.0, math.nan]), bad
     yield dict(ok, target=[math.inf, 1.0]), bad

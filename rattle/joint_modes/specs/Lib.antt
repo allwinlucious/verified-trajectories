@@ -8,18 +8,20 @@ from RattleGenerated.Prelude use
     ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
-    value, Always, Finite, Zero, Size, Scale, State3, Wellformed, Holds, exact, length-of, one, infinity, over, six-jj, a-limit, v-limit, v-target,
+    value, Finite, Zero, Size, Scale, State3, Wellformed, Holds, exact, length-of, one, infinity, over, six-jj, a-limit, v-limit, v-target,
     a-target, p-target, p-start, v-start, moment, At-place, Fit-target, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
-    SampledCycle as SampledCycleOwn, Lasts as LastsOwn, Planned as Solved, Safe
+    SampledCycle as SampledCycleOwn, Lasts as LastsOwn, extended, frozen
+from Rattle.motion.specs.Raise use Always, Planned as Solved, Safe
+from Rattle.group_motion.specs use Unasked
+from Rattle.group_motion.specs.Raise use Arranged, Unarranged
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.types use
     axes-Axis, input-Input, input-Control, Position, Velocity, input-Error, InvalidInput as Refused,
-    TrajectoryDuration as Longer, sample-Trajectory, input-State
+    TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded as Endless, LimitRange as Ranged, sample-Trajectory, input-State
 from Rattle.joint_modes.types use
     joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, joints-Error, InvalidInput, TrajectoryDuration,
-    Line as NoLine, SpeedLimit, joints-Plan, motion-Motion, Own, Shared
-from Rattle.group_motion.specs use Arranged, Unarranged, Unasked
-from Rattle.group_motion.types use group-Pace, Fastest as Soonest, AtLeast, Cycles, group-Plan, line-Member, line-Error, line-Fault, InvalidInput as Refused-group, TrajectoryDuration as Longer-group, Line as Unlined
+    Line as NoLine, SpeedLimit, NoMotion, Unbounded, LimitRange, joints-Plan, motion-Motion, Own, Shared
+from Rattle.group_motion.types use group-Pace, Fastest as Soonest, AtLeast, Cycles, group-Plan, line-Member, line-Error, line-Fault, InvalidInput as Refused-group, TrajectoryDuration as Longer-group, LimitRange as Ranged-group, Line as Unlined
 from Rattle.shared_motion.types use sample-Shared
 use Rattle.shared_motion.specs as S
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
@@ -40,7 +42,7 @@ SampledCycle (Shared m) k cycle r = S.SampledCycle m k cycle r
 abbrev pub LastsShared : sample-Shared → Result Float input-Error → Type 0
 LastsShared m (Ok t) = S.Formed m × (t ≡ from_bits m.t)
 LastsShared m (Err Refused) = ¬ (S.Formed m)
-LastsShared m (Err Longer) = ⊥
+LastsShared m (Err _) = ⊥
 
 abbrev pub Lasts : motion-Motion → Result Float input-Error → Type 0
 Lasts (Own tr) r = LastsOwn tr r
@@ -92,6 +94,9 @@ Speeds (Shared m) V = (t : ℚ) → Q0 ≺ t → Unramped (Shared m) t → Size 
 abbrev pub passed-on : input-Error → joints-Error
 passed-on Refused = InvalidInput
 passed-on Longer = TrajectoryDuration
+passed-on Motionless = NoMotion
+passed-on Endless = Unbounded
+passed-on Ranged = LimitRange
 
 -- ---- Which joints arrive together.
 
@@ -139,9 +144,9 @@ abbrev pub members : List joints-Joint → List axes-Axis
 members [] = []
 members (j ∷ js) = cond (grouped j) [ axis j.input ] [] ++ members js
 
--- From rest to rest in position control, with a jerk limit.
+-- From rest to rest in position control, with a jerk limit, and no limit that is infinite or zero.
 abbrev pub resting : input-Input → Bool
-resting i = is-position i.control && (quiet i && not (eqb (to_bits i.limits.j_max) infinity))
+resting i = is-position i.control && (quiet i && (not (eqb (to_bits i.limits.j_max) infinity) && not (extended i)))
 
 abbrev pub is-line : joints-Mode → Bool
 is-line Line = true
@@ -203,6 +208,9 @@ Fastest i (Err InvalidInput) = Solved i (Err Refused)
 Fastest i (Err TrajectoryDuration) = Solved i (Err Longer)
 Fastest i (Err NoLine) = Lift ⊥
 Fastest i (Err SpeedLimit) = Lift ⊥
+Fastest i (Err NoMotion) = Solved i (Err Motionless)
+Fastest i (Err Unbounded) = Solved i (Err Endless)
+Fastest i (Err LimitRange) = Solved i (Err Ranged)
 
 abbrev pub Drifting : input-Input → Result sample-Trajectory joints-Error → Type 0
 Drifting i (Ok tr) = Drifts i tr
@@ -210,6 +218,9 @@ Drifting i (Err InvalidInput) = Undrifting i
 Drifting i (Err TrajectoryDuration) = ⊥
 Drifting i (Err NoLine) = ⊥
 Drifting i (Err SpeedLimit) = ⊥
+Drifting i (Err NoMotion) = ⊥
+Drifting i (Err Unbounded) = ⊥
+Drifting i (Err LimitRange) = ⊥
 
 abbrev pub AloneAs : joints-Mode → input-Input → Result sample-Trajectory joints-Error → Type 1
 AloneAs Off i r = Lift (Drifting i r)
@@ -302,6 +313,7 @@ Unplanned js pace e (Some n) = (k : ℕ) × Place js k n × Unarranged (crowd js
 abbrev pub no-group : line-Error → joints-Error
 no-group Refused-group = InvalidInput
 no-group Longer-group = TrajectoryDuration
+no-group Ranged-group = LimitRange
 no-group Unlined = NoLine
 
 abbrev pub Moving : List joints-Joint → List motion-Motion → group-Pace → Result joints-Plan joints-Fault → Type 1
@@ -399,6 +411,9 @@ abbrev pub Refusal : List joints-Joint → group-Pace → joints-Error → Optio
 Refusal js pace InvalidInput n = Stuck js pace InvalidInput n
 Refusal js pace TrajectoryDuration n = Stuck js pace TrajectoryDuration n
 Refusal js pace NoLine n = Stuck js pace NoLine n
+Refusal js pace NoMotion n = Stuck js pace NoMotion n
+Refusal js pace Unbounded n = Stuck js pace Unbounded n
+Refusal js pace LimitRange n = Stuck js pace LimitRange n
 Refusal js pace SpeedLimit n = Overrun js pace n
 
 abbrev pub Planned : List joints-Joint → group-Pace → Result joints-Plan joints-Fault → Type 1
@@ -443,6 +458,11 @@ Bounded-fastest js (Err f) = ⊤
 
 -- ---- Each joint by itself.
 
+-- What the speed of a target that is held stays within: the speed limit, or next to a zero limit that with the
+-- 2·10⁻¹² of room that `Always` has. There the current state may be past the speed limit by 10⁻¹² and the target be the same.
+abbrev pub target-limit : input-Input → ℚ
+target-limit i = cond (frozen i) (over 2 (10 ^ 12) (v-limit i)) (v-limit i)
+
 -- What `plan` promises of the motion of one joint, and that it holds its target: in position control its words have the target
 -- acceleration, and a target that is not at constant velocity is within the speed limit.
 abbrev pub Keeps-own : input-Input → sample-Trajectory → Type 0
@@ -450,7 +470,7 @@ Keeps-own i tr =
     Always i tr
     × (is-position i.control ≡ true
        → (value tr.af ≡ a-target i)
-         × (Zero (to_bits i.target.a) ⊎ ((Q0 ≼ v-limit i) × Size (v-target i) (v-limit i))))
+         × (Zero (to_bits i.target.a) ⊎ ((Q0 ≼ v-limit i) × Size (v-target i) (target-limit i))))
 
 -- What a motion in a group keeps, for the same request: the limits of `plan` from the first instant on, the speed limit until the end or as
 -- long as nothing accelerates it, and its own target, which is held from the end on.

@@ -1,5 +1,5 @@
 -- What the stop promises: brake's profile read as a trajectory of this library, and what it keeps to.
-from RattleGenerated.Prelude use Err, Ok, Result, eqb, false, ⊤, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Err, Ok, Result, eqb, false, true, ⊤, ◌≡◌, ◌⊎◌
 from RattleFloats.Ieee use Float, binary64, fits, lt
 from RattleFloats.Value use underflow_error, unit_error, val
 from RattleTriples.Tests use T
@@ -9,7 +9,7 @@ from reals.Rational.Rat use ℚ, abs, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌
 from Rattle.motion.types use
     Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use
-    value, Finite, Limit, Holds, Zero, flag, infinity, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v, full, initial,
+    value, Finite, Holds, Zero, extended, infinity, served, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v, full, initial,
     phase
 from Rattle.brake.specs use
     Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long, Residual, zero, Finite as Sized,
@@ -50,13 +50,15 @@ Braked s l q =
     × FullJerk l.j_max q
     × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Ok q)
 
--- The speed limit is in [1e-6, 1e9). Velocity control does not read it, so a stop checks it itself.
+-- The speed limit is one that `plan` serves. Velocity control does not read it, so a stop checks it itself. A stop may pass it, so
+-- it may be zero too.
 abbrev pub Limited : input-Limits → Type 0
-Limited l = Limit (to_bits l.v_max)
+Limited l = served (to_bits l.v_max) ≡ true
 
--- From no acceleration under a jerk limit `Planned` allows the rows of two solvers. A stop takes scurve's, and this names it.
+-- From no acceleration under a jerk limit `Planned` allows the rows of two solvers. A stop takes scurve's, and this names it. With an infinite or
+-- a zero limit `Planned` allows one answer to a stop as it is.
 abbrev pub Takes : input-Input → Result sample-Trajectory input-Error → Type 0
-Takes i r = eqb (to_bits i.limits.j_max) infinity ≡ false → Zero (to_bits i.current.a) → r ≡ swept i
+Takes i r = extended i ≡ false → eqb (to_bits i.limits.j_max) infinity ≡ false → Zero (to_bits i.current.a) → r ≡ swept i
 
 -- Which solver answers: brake inside the limits, and velocity control to rest elsewhere. A speed limit
 -- out of range is refused, whatever the state: a stop that is not Inside is so for its state, or has no jerk limit.
@@ -71,6 +73,7 @@ Stops s l (Err TrajectoryDuration) =
     Limited l
     × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Err BLong))
         ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration) × Takes (halt s l) (Err TrajectoryDuration))
+Stops s l (Err e) = Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err e) × Takes (halt s l) (Err e)
 
 -- The size of this stop: the initial velocity with what the initial acceleration still adds to it, and the initial and
 -- the peak acceleration. Next to a high limit both can be tiny.

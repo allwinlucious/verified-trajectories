@@ -1,0 +1,269 @@
+-- What `plan` keeps to when limits were raised, and what it says of the rules when they were not. Nothing here cites a goal.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ⊤, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌%◌, ◌&&◌, ◌||◌
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use
+    value, Within, Near, Limit, Finite, Size, v-target, Accelerates, Speeds, Jerks, Keeps, KeepsFor, Planned as Direct, PlannedFor, PlannedAt, Safe as Kept-direct, infinity, over, a-limit, v-limit, j-limit, length-of,
+    At-place, Moved-on, exact, p-target, extended, extended-at, frozen, frozen-at, served, special, usual, zero?, Unless-infinite, Fitting-at, Opened
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos
+from Rattle.motion.specs.Lemmas.Kinds use same-extended, same-frozen
+from Rattle.motion.specs.Lemmas.Raise use Hairs, Like, hairs-any, like-of, loose, pulls, runs, still-limited
+from Rattle.motion.specs.Raise use Contained, Final, Hair, Planned, Safe, lift, lift-speed, lifted, limit-word, up-to
+from Rattle.motion.specs.Replan use aims, aims-at
+from Rattle.motion.crate.proofs.Held use answer-aims
+from Rattle.motion.crate.proofs.Kept use Near-limits, opened, within-size
+from Rattle.motion.crate.proofs.Open use opened-tells, read-of, usual-tells
+from Rattle.motion.crate.proofs.Served use asked, kinds, limit-ends, limit-usual, word-is
+from Rattle.motion.specs.Lemmas.Words use zero-of
+from Rattle.motion.specs.Reason use Holds, HoldsAt, HoldsFor, Placed, Jerking, unlimited
+from Rattle.motion.types use
+    input-Control, input-Error, InvalidInput, NoMotion, Unbounded, LimitRange, TrajectoryDuration, input-Input, Position, Velocity, sample-Trajectory, reason-Rule,
+    AccelerationLimit, JerkLimit, SpeedLimit, TargetPastSpeed, TargetVelocity
+from Rattle.motion.crate.proofs.Finish use wider, wider-accelerates, wider-speeds
+from Rattle.motion.crate.proofs.Plain use Fit
+from Rattle.motion.crate.proofs.Refusals use Says, Tells, ok-not, refused-iff, says, small
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- What an answer says of the rules
+
+tells : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Direct i r → Tells (Holds i) r
+tells i r fit h = elim (which (extended i)) [
+    | inl e ↦ opened-tells i r fit e (subst (λ b. PlannedFor b i r) e h)
+    | inr e ↦
+      usual-tells i r e (refused-iff i.control (unlimited i) i r
+        (says i.control (unlimited i) i r fit (subst (λ b. PlannedFor b i r) e h)))
+  ]
+
+saves-valid : (r : Result sample-Trajectory input-Error) (tr : sample-Trajectory) → Rattle.motion.specs.Raise.Saves r tr → r ≢ Err InvalidInput
+saves-valid r tr saves is = subst (λ x. Rattle.motion.specs.Raise.Saves x tr) is saves
+
+-- Under raised limits the answer is one to an input that keeps the rules.
+pub plan-tells : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Planned i r → Tells (Holds i) r
+plan-tells i r fit (inl kept) = tells i r fit kept.0
+plan-tells i (Ok tr) fit (inr h) =
+    let slow = h.1.0 in
+    ((λ e. absurd (ok-not tr InvalidInput e)),
+     (λ no'. absurd (saves-valid slow tr h.1.2.4 ((tells i slow fit h.1.1).1 no'))))
+plan-tells i (Err e) fit (inr h) = absurd h.lower
+
+-- A motion that `plan` answers with aims at the target of its input.
+pub plan-aims : (i : input-Input) (tr : sample-Trajectory) → Planned i (Ok tr) → aims i tr ≡ true
+plan-aims i tr (inl kept) = answer-aims i tr kept.0
+plan-aims i tr (inr h) = answer-aims (lifted h.1.2.0 i) tr h.1.2.3
+
+wider-jerks : (tr : sample-Trajectory) (J J' : ℚ) → J ≼ J' → Jerks tr J → Jerks tr J'
+wider-jerks tr J J' le h s t s0 st under =
+    let gap : Q0 ≼ J' ⊟ J = lin le (reify atom) unfold follows in tt in
+    let len : Q0 ≼ t ⊟ s = lin st (reify atom) unfold follows in tt in
+    wider _ _ _ (h s t s0 st under) (lin (gap ✕ len) (reify atom) unfold follows in tt)
+
+-- ---- What the limits are, where the input is not refused
+
+abbrev pub Ruled : input-Input → Type 0
+Ruled i =
+    (served (to_bits i.limits.a_max) ≡ true) × (served (to_bits i.limits.j_max) ≡ true)
+    × (i.control ≡ Position → served (to_bits i.limits.v_max) ≡ true)
+    × (frozen i ≡ false → i.control ≡ Position → Size (v-target i) (v-limit i))
+
+or-true : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or-true a b h = grind_qf
+
+limit-served : (l : ℕ) → Limit l → served l ≡ true
+limit-served l h = or-true (special l) (usual l) (limit-usual l h)
+
+-- An answer under limits that are usual keeps every rule, but for the refusal.
+rules-of : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → extended i ≡ false → Direct i r → r ≢ Err InvalidInput
+    → (s : reason-Rule) → HoldsAt i.control (unlimited i) i s
+rules-of i r fit e planned valid = of r (says i.control (unlimited i) i r fit (subst (λ b. PlannedFor b i r) e planned)) valid
+  where
+    of : (r : Result sample-Trajectory input-Error) → Says i.control (unlimited i) i r → r ≢ Err InvalidInput
+        → (s : reason-Rule) → HoldsAt i.control (unlimited i) i s
+    of (Ok tr) h _ = h
+    of (Err TrajectoryDuration) h _ = h
+    of (Err InvalidInput) h no' = absurd (no' refl)
+    of (Err NoMotion) h _ = absurd h
+    of (Err Unbounded) h _ = absurd h
+    of (Err LimitRange) h _ = absurd h
+
+at-place : (i : input-Input) (P : Type 0) → i.control ≡ Position → Placed i.control P → P
+at-place i P is h = subst (λ c. Placed c P) is h
+
+finite-target : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Direct i r → r ≢ Err InvalidInput → Finite (to_bits i.target.v)
+finite-target i r fit planned valid = elim (either (to_bits i.target.v)) [
+    | inl fin ↦ fin
+    | inr no' ↦ absurd (valid ((tells i r fit planned).1 (λ all. no' (of (extended i) (all TargetVelocity)))))
+  ]
+  where
+    either : (x : ℕ) → Finite x ⊎ (¬ (Finite x))
+    either x = omega
+    of : (b : Bool) → HoldsFor b i TargetVelocity → Finite (to_bits i.target.v)
+    of true h = h
+    of false h = h
+
+pub ruled : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Direct i r → r ≢ Err InvalidInput → Ruled i
+ruled i r fit planned valid = elim (which (extended i)) [
+    | inr e ↦
+      let rules = rules-of i r fit e planned valid in
+      (limit-served _ (rules AccelerationLimit),
+       jerk (unlimited i) refl (rules JerkLimit),
+       (λ is. limit-served _ (at-place i _ is (rules SpeedLimit))),
+       (λ _ is. let w = at-place i _ is (rules TargetPastSpeed) in (w.0, w.1)))
+    | inl e ↦
+      let read = read-of i e in
+      (read.1, read.2, (λ is. at-place i _ is read.0),
+       (λ some is. elim (subst (λ b. PlannedFor b i r) e planned) [
+          | inl out ↦ absurd (valid out.lower.1)
+          | inr (inl out) ↦ absurd (valid out.lower.2)
+          | inr (inr out) ↦
+            within-size _ _ (small _ fit.4) (finite-target i r fit planned valid) (pick (eqb (to_bits i.limits.j_max) infinity)
+              (subst (λ c. Fitting-at c (eqb (to_bits i.limits.j_max) infinity) i) is
+                (subst (λ b. cond b ⊤ (Fitting-at i.control (eqb (to_bits i.limits.j_max) infinity) i)) some out.0)))
+        ]))
+  ]
+  where
+    J : ℕ
+    J = to_bits i.limits.j_max
+    endless : (l : ℕ) → l ≡ infinity → served l ≡ true
+    endless l is = subst (λ n. served n ≡ true) (sym is) refl
+    jerk : (u : Bool) → eqb J infinity ≡ u → Jerking u (Limit J) → served J ≡ true
+    jerk true is h = endless J (word-is _ _ is)
+    jerk false is h = limit-served J h
+    first-of : {A B : Type 0} (b : Bool) → cond b ⊤ (A × B) → cond b ⊤ A
+    first-of true h = tt
+    first-of false h = h.0
+    pick : (u : Bool) → Fitting-at Position u i → Unless-infinite (to_bits i.limits.v_max) (Within (to_bits i.target.v) (to_bits i.limits.v_max))
+    pick true h = first-of (eqb (to_bits i.limits.v_max) infinity) h
+    pick false h = first-of (eqb (to_bits i.limits.v_max) infinity) h.0
+
+pub served-low : (l : ℕ) → l < 2 ^ 64 → served l ≡ true → Q0 ≼ value l
+served-low l fl s = elim (kinds l s) [
+    | inl e ↦ subst (λ n. Q0 ≼ value n) (sym e) far
+    | inr (inl z) ↦ lin (zero-of l fl z) (reify atom) unfold follows in tt
+    | inr (inr h) ↦ total _ _ (limit-pos l h)
+  ]
+  where
+    far : Q0 ≼ value infinity
+    far = Rattle.motion.specs.Lemmas.Words.nonneg infinity omega
+
+-- ---- From a start within the limits
+
+-- A motion from there passes them by at most 2⁻⁴³, under usual limits.
+close : (i : input-Input) (tr : sample-Trajectory) → Fit i → ((s : reason-Rule) → HoldsAt i.control (unlimited i) i s)
+    → Rattle.motion.specs.Scale tr → Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr → Contained i → Near-limits i tr
+close i tr fit rules scale keeps start =
+    let A0 : Q0 ≼ a-limit i = total _ _ (limit-pos _ (rules AccelerationLimit)) in
+    (let p = pulls i.control (eqb (to_bits i.limits.j_max) infinity) i tr (small i.current.a fit.2) A0
+           (λ some. let w = asked _ _ (limit-ends _ (rules AccelerationLimit)) (start.0 some) in (w.0, w.1)) keeps in
+       wider-accelerates tr p.0 _ p.1 p.2,
+     (λ is.
+        let lv = at-place i _ is (rules SpeedLimit) in
+        let w = asked _ _ (limit-ends _ lv) (start.1 is) in
+        let r = runs (eqb (to_bits i.limits.j_max) infinity) i tr (small i.current.v fit.1) (total _ _ (limit-pos _ lv))
+              (λ some. limit-pos _ (subst (λ u. Jerking u (Limit (to_bits i.limits.j_max))) some (rules JerkLimit))) w.0 w.1
+              (subst (λ c. Keeps c (eqb (to_bits i.limits.j_max) infinity) i tr) is keeps) in
+        wider-speeds tr r.0 _ scale r.1 r.2))
+
+-- Under any limits, but a zero one.
+near-any : (i : input-Input) (tr : sample-Trajectory) → Fit i → frozen i ≡ false → Contained i → Direct i (Ok tr) → Kept-direct i (Ok tr) → Near-limits i tr
+near-any i tr fit some start planned kept = elim (which (extended i)) [
+    | inl e ↦ (opened i tr fit e (subst (λ b. PlannedFor b i (Ok tr)) e planned)).2 (some, start)
+    | inr e ↦
+      close i tr fit (rules-of i (Ok tr) fit e planned (λ is. ok-not tr InvalidInput is)) kept.0.0
+        (subst (λ b. KeepsFor b i tr) e kept.1) start
+  ]
+
+held-word : (c : input-Control) (i : input-Input) (tr : sample-Trajectory) → aims-at c i tr ≡ true → tr.af ≡ to_bits i.target.a
+held-word Position i tr h = grind_qf only (h)
+held-word Velocity i tr h = grind_qf only (h)
+
+-- Without a raise the promise is that of one solve, whose bound on the jerk has no room at all.
+pub plain-safe : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Direct i r → Kept-direct i r → Safe i r
+plain-safe i (Err e) fit planned h = tt
+plain-safe i (Ok tr) fit planned h =
+    let r = ruled i (Ok tr) fit planned (λ is. ok-not tr InvalidInput is) in
+    let A0 = served-low _ (small _ fit.7) r.0 in
+    (loose i tr h.0, inl h.1, (held-word i.control i tr (answer-aims i tr planned), aim r (which (frozen i))),
+     (λ some start.
+        let c = near-any i tr fit some start planned h in
+        (wider-accelerates tr _ _ c.0 (lin A0 (reify atom) unfold follows in tt),
+         (λ is. wider-speeds tr _ _ h.0.0 (c.1 is) (lin (served-low _ (small _ fit.6) (r.2 is)) (reify atom) unfold follows in tt)))))
+  where
+    Goal : Bool → Type 0
+    Goal b = i.control ≡ Position → Size (v-target i) (cond b (over 2 (10 ^ 12) (v-limit i)) (v-limit i))
+    aim : Ruled i → (frozen i ≡ true) ⊎ (frozen i ≡ false) → Goal (frozen i)
+    aim r (inr e) = subst Goal (sym e) (r.3 e)
+    aim r (inl e) = subst Goal (sym e) (λ is. elim (which (extended i)) [
+        | inl x ↦ (subst (λ b. KeepsFor b i tr) x h.1).0.1 is
+        | inr x ↦
+          let w = at-place i _ is (rules-of i (Ok tr) fit x planned (λ no'. ok-not tr InvalidInput no') TargetPastSpeed) in
+          let V0 = served-low _ (small _ fit.6) (r.2 is) in
+          wider _ _ _ (w.0, w.1) (lin V0 (reify atom) unfold follows in tt)
+      ])
+
+fits-lift : (k : ℕ) (x : Float) → T (fits binary64 x) → T (fits binary64 (lift k x))
+fits-lift k x h = pick (limit-word (to_bits x))
+  where
+    pick : (b : Bool) → T (fits binary64 (cond b (from_bits (up-to k (to_bits x))) x))
+    pick true = of_bits-fits binary64 (up-to k (to_bits x))
+    pick false = h
+
+fits-lifted : (k : ℕ) (i : input-Input) → Fit i → Fit (lifted k i)
+fits-lifted k i fit = (fit.0, fit.1, fit.2, fit.3, fit.4, fit.5, speed i.control, fits-lift k _ fit.7, fits-lift k _ fit.8)
+  where
+    speed : (c : input-Control) → T (fits binary64 (lift-speed c k i.limits.v_max))
+    speed Position = fits-lift k _ fit.6
+    speed Velocity = fit.6
+
+-- What is kept under limits raised by k is kept within a hair of those given.
+pub raised-safe : (i : input-Input) (k : ℕ) (tr : sample-Trajectory) → Fit i → Ruled i → frozen i ≡ false → 1 ≤ k → k ≤ 1024
+    → Direct (lifted k i) (Ok tr) → Kept-direct (lifted k i) (Ok tr) → Contained (lifted k i) → Safe i (Ok tr)
+raised-safe i k tr fit rules some one' most planned h start =
+    let a = h.0 in
+    ((a.0,
+      wider-accelerates tr _ _ hair.0 (lin A0 (reify atom) unfold follows in tt),
+      (λ at. wider-speeds tr _ _ a.0 (hair.1 at) (lin (V0 at) (reify atom) unfold follows in tt)),
+      (λ some.
+         wider-jerks tr (j-limit i') _ (lin (hj.1 & J0) (reify atom) unfold follows in tt)
+           (a.3 (still-limited k i.limits.j_max ∙ some))),
+      (λ t τ start done at. let e = a.4 t τ start done at in (e.0, e.1, moved i.control τ (exact tr t).2 e.2)),
+      (λ t out at start done.
+        let e = a.5 t out at start done in
+        (e.0, λ none'. let f = e.1 none' in (f.0, λ rest. placed i.control (value (to_bits out.p)) (f.1 rest)))),
+      a.6, a.7),
+     inr (k, one', most, subst (λ b. KeepsFor b i' tr) (same-extended k i) h.1, hair),
+     (held-word i.control i tr (answer-aims i' tr planned), subst (λ b. i.control ≡ Position → Size (v-target i) (cond b (over 2 (10 ^ 12) (v-limit i)) (v-limit i))) (sym some) (rules.3 some)), (λ _ _. hair))
+  where
+    moved : (c : input-Control) (τ q : ℚ) → Moved-on c (lifted k i) tr τ q → Moved-on c i tr τ q
+    moved Position τ q e = e
+    moved Velocity τ q e = tt
+    placed : (c : input-Control) (q : ℚ) → At-place c q (p-target (lifted k i)) → At-place c q (p-target i)
+    placed Position q e = e
+    placed Velocity q e = tt
+    i' : input-Input
+    i' = lifted k i
+    A0 : Q0 ≼ a-limit i
+    A0 = served-low _ (small _ fit.7) rules.0
+    J0 : Q0 ≼ j-limit i
+    J0 = served-low _ (small _ fit.8) rules.1
+    V0 : i.control ≡ Position → Q0 ≼ v-limit i
+    V0 at = served-low _ (small _ fit.6) (rules.2 at)
+    ha : Hairs (a-limit i) (a-limit i')
+    ha = hairs-any k i.limits.a_max most A0
+    hj : Hairs (j-limit i) (j-limit i')
+    hj = hairs-any k i.limits.j_max most J0
+    hairs : i.control ≡ Position → Hairs (v-limit i) (v-limit i')
+    hairs at = subst (λ x. Hairs (v-limit i) (value (to_bits x))) (sym (ap (λ c. lift-speed c k i.limits.v_max) at)) (hairs-any k i.limits.v_max most (V0 at))
+    hair : Hair i tr
+    hair =
+        let c = near-any i' tr (fits-lifted k i fit) (same-frozen k i ∙ some) start planned h in
+        (wider-accelerates tr _ _ c.0 (lin (ha.0 & ha.1 & A0) (reify atom) unfold follows in tt),
+         (λ at. let hv = hairs at in wider-speeds tr _ _ h.0.0 (c.1 at) (lin (hv.0 & hv.1 & V0 at) (reify atom) unfold follows in tt)))

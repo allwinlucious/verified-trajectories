@@ -1,7 +1,7 @@
 # Spec: limits that are infinite or zero
 
 A user leaves out the speed limit or the acceleration limit, or sets a limit to zero for a joint that must not move.
-Until now only the jerk limit may be infinite, and every other limit must lie in `[1e-6, 1e9)`
+Before, only the jerk limit could be infinite, and every other limit had to lie in `[1e-6, 1e9)`
 ([library-and-online-loop.md](library-and-online-loop.md)). This spec says what each combination means for one joint,
 and how a thin layer over the existing solvers answers it: [`rattle/unlimited`](../rattle/unlimited/). It has no
 solver of its own.
@@ -14,6 +14,9 @@ the one this text gives, such as an error for the range on an input that is not 
 conditions, and they overlapped. Now the *kind* of an input is decided once, in a fixed order, and every answer names its
 kind. The review also found that an infinite acceleration limit made ordinary cruises fail; the speed limit now bounds the
 acceleration too. And a joint that has only to keep its speed is now answered instead of refused.
+
+**Reason for the third version (2026-12-25).** The library, C and Python now take such limits for one joint; see
+[In the library](#in-the-library). For that the contract also says that a duration `T` it returns for a steady motion is a finite number and not negative.
 
 ## Words
 
@@ -195,10 +198,93 @@ For every input of the layer ([`rattle/unlimited/specs`](../rattle/unlimited/spe
    `NoMotion` and `TrajectoryDuration` hold for all motions under the real limits.
 6. No input makes it panic or hang. It calls one solver once.
 
+## In the library
+
+`plan` asks the layer when a limit that it reads is infinite or zero, except where only the jerk limit is infinite, which its own rows answer as
+before. Every limit that is read has to be zero, infinite or in `[1e-6, 1e9)`. An input whose limits are all in `[1e-6, 1e9)` takes the same way
+through `plan` as before, with the same contract.
+
+- **Two things stay with `plan`.** A finite limit from 1e9 on, and a positive one below 1e-6, is still `InvalidInput`, although the layer takes
+  the first. Reason: `plan` has always refused it, a caller who means "no limit" now has a plain way to say so, and a typing error in an exponent is
+  still found. And a current state may be past a limit by a relative `10⁻¹²`, as before: the layer gets the limit raised to
+  that state (`Loosened`, `Speeding`). Zero has no such room.
+- **Errors.** `NoMotion`, `Unbounded` and `LimitRange` are errors of `plan` too, beside `InvalidInput` and `TrajectoryDuration`, which keep their
+  meaning. An input with only usual limits never gets one of the three.
+- **`check`** gives a reason exactly for `InvalidInput`, also here. With a zero limit it does not ask whether a state is past a limit, since that is
+  `NoMotion`. An infinite limit is never passed. A current state from 1e9 on under an infinite limit is `LimitRange`, not invalid.
+- **Velocity control with `j = ∞`** and an acceleration limit that is zero or infinite is not a call of the layer. The motion of 0 s is the answer if
+  the velocity is the target's already. Otherwise it is `NoMotion` for `a = 0` and `Unbounded` for `a = ∞`.
+- **The trajectory** has one of the rows that `sample` reads anyway, so every function on a trajectory works unchanged: `sample`, `duration`,
+  `jerk`, `extrema`, `first_time_at`, `replan`, the control loops. The motion of 0 s and the steady one have a jerk of 1 in their words
+  (any positive number serves: no phase uses it) and one phase in which nothing changes.
+- **What is proved** (`Safe`): everything that is proved of an ordinary plan, with an infinite limit asking nothing and a zero limit asking
+  exactly for zero. That is `|a|` and `|v|` within the limits up to `2·10⁻¹²` of them at every time, the jerk limit, the exact target after the end, and the
+  sharper bounds of the solver that answered, under the numbers that it was given and which are not above the real limits (`SolvedKeeps`).
+  The end of a motion of 0 s is exact (`StillKeeps`). A steady motion ends within `2⁻⁵²|vf − v0| + 3·2⁻¹⁰⁷⁴|a0|` of the target speed and within
+  `2⁻⁵⁰(|v0| + |vf|) T + 2⁻¹⁰⁰⁰(|v0| + |vf| + 1)` of the target position (`SteadyKeeps`).
+- **`stop`** has one answer, after at most 837 tried words, for these limits as for all others. It takes infinite limits, and zero for the speed limit, which a stop may pass. With a zero acceleration or jerk limit a moving
+  joint cannot stop: `NoMotion`. With neither the acceleration nor the jerk limited there is no fastest stop: `Unbounded`. Without an acceleration limit a stop can be `LimitRange`.
+- **`replan`** and the control loops hand `plan`'s errors on, and an error leaves what is held as it was. A joint with a zero limit that
+  follows a steady motion keeps it: the state between two cycles is a rounded one, and from a rounded state the exact question often has the answer
+  `NoMotion`. So `replan` answers "go on" when a new plan is an error and the rest of the held motion is still that of the same request, as it does for every other error.
+- **A start that misses a limit by its rounding.** Where `plan` [raises the limits by a hair](library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding) to save a detour, an infinite limit stays infinite and the others are raised as
+  ever. With a limit of zero nothing is raised, and the three errors above are never changed by a raise.
+- **Several joints.** `plan_joints` and the loop for several joints take a joint with such a limit if it stands at its target or is on its own, and in a
+  group as the next section says. In C, `motion_plan_axes`, `motion_check_axes` and `motion_shortest_times` still need limits in `[1e-6, 1e9)`.
+
+## Joints that arrive together
+
+A joint of a group has to take a given time `T`, at most 7000 s, and not its own least time. Which limits can be stretched to a given `T`:
+
+1. **No jerk limit**, `v` and `a` usual: solved, and in the library.
+2. **No speed limit**, with or without a jerk limit: `C` stands for it, and a check at the `T` that was found shows that no motion of a shorter common time needs more than `C`.
+3. **No acceleration limit, with a jerk limit**: the same, in both controls.
+4. **Neither of the two, with a jerk limit**: the same. Where the check fails the answer is `LimitRange`, as for one joint.
+5. **A zero limit, at rest at its target**: no solver is needed. `plan_joints` leaves the joint out of the group; `plan_axes` refused it.
+6. **A zero limit in velocity control, already at the target speed**: every `T` is possible, but no solver takes a zero limit. A small new case.
+7. **A zero limit and a steady motion to a target ahead**: one `T` is possible. New: the search for the common time has to take a joint with one duration.
+8. **A zero limit, anything else**: no `T`. The answer is `NoMotion` with the name of the joint, since each joint is planned alone first.
+9. **Neither acceleration nor jerk limited**: every `T` above a bound, and no least one. New, and of use only where another joint or a least duration sets `T`.
+10. **Refused as before**: finite limits from 1e9 on, and positive ones below 1e-6.
+
+**Done: 1 to 5 and 8**, with the solvers that existed, for every pace, in time and on a line, in `plan_joints` and the loop for several joints. In Python also in
+`plan_axes`, which hands a call with an infinite or a zero limit to `plan_joints`, as it does for joints that move. **Open, in this order: 6, 7, 9.** A joint of kind 6 or 7 is
+`InvalidInput` in a group, with its name. One of kind 9 is `Unbounded` with its name, as alone, unless it is in the target state already.
+
+**How.** `C` stands for a missing limit, and the group is planned. Then, for the duration `t` that was found, one exact test for each such joint: can a motion that takes at most `t`
+need more than `C`? The bounds are those of [*A limit that is not there*](#a-limit-that-is-not-there), with `t` for `T`. If no joint can, the
+answer is the shortest one under the real limits. If one can, the joints for which none can are
+planned once more without the others. If they alone take the same time, nothing shorter is possible with the others either, and the answer stands: a slow joint with usual limits excludes every shorter
+time, whatever its partners could do. Otherwise the answer is `LimitRange` with the name of the first joint that can. When no duration up to 7000 s was found, the test is made for 7000 s.
+It is not made where the pace itself allows nothing shorter: a duration of 0 s, exactly the least duration that was asked for, or the first cycle count that lasts as long. Without this exception a long
+least duration would be refused for no reason.
+
+**What is promised**, on top of what a group with usual limits has ([group-motion.md](group-motion.md#all-joints-of-a-group)):
+
+1. No common duration that the pace allows, and that all joints have a motion for under their **real** limits, is shorter than the answer, within the bounds of [duration-settings.md](duration-settings.md).
+2. `TrajectoryDuration` holds for all motions under the real limits.
+3. `LimitRange` names a joint for which the test fails at the duration that was found, and the joints that pass it have an earlier common duration without the others, or there are none. Refusing a
+   group that passes it, or one whose other joints already exclude every shorter duration, is not an allowed answer.
+
+On a line the reference gets the least limit that the joints allow it. If none has one, or if it comes out at 1e9 or more, the reference has none, and the test is made for it. `LimitRange` then names no
+joint, because the limit is not that of one joint. The reference can also be out of the solvers' range where each joint alone is not: it has the least jerk limit of all, and may need a speed from 1e9 on to
+get rid of its acceleration. With a limit missing that is `LimitRange` too, without a name. `NoLine` is given only if the reference breaks a rule of `plan` with the limits that it really has.
+
+| Wrong program | Clause that it breaks |
+|---|---|
+| refuses a joint without a limit, as before | the question exists, so `InvalidInput` is not allowed |
+| puts `C` for the limit and does not test | 1, or 2 if it finds nothing up to 7000 s |
+| answers `LimitRange` whenever a limit is missing | 3 |
+| answers `LimitRange` although the other joints already need the time | 3 |
+| answers `NoLine` where only `C` is in the way | the rules hold, so `NoLine` is not allowed |
+
+They are in [`tests/attacks/group_motion`](../tests/attacks/group_motion).
+
 ## Not done
 
-- Several joints. `plan_axes` still asks for usual limits. A joint that must not move can be left out of the call.
-- The library, C and Python do not call the layer yet.
+- In a group: a joint with a zero limit that is at its target speed already or moves steadily, and one with neither the acceleration nor the jerk limited (6, 7 and 9 above). In C,
+  `motion_plan_axes` asks for usual limits: its answer holds only motions from rest to rest of one form, so use `motion_plan_joints`.
+- The library refuses finite limits from 1e9 on.
 - Steady motions slower than `1e-6` or from 1e9 on, and, with a jerk limit and without a speed limit, some moves with a peak speed between
   1/4 of 1e9 and 1e9.
-- That `Unbounded` has no fastest motion is argued above, not proved.
+- That `Unbounded` has no fastest motion, except for a cruise at exactly `v`, is argued above, not proved.

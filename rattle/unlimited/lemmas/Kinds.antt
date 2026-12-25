@@ -242,3 +242,111 @@ position-stuck p0 pf u b w f v a j k =
           | inr (_, inr (_, k)) ↦ clash Stuck Line omega (beyond _ Outside _ Stuck omega k).1
         ]
     ])
+
+-- ---- Which requests are valid
+
+-- A valid request has numbers and limits, and states that keep to the limit m unless a limit is zero.
+pub rate-valid : (x0 x1 b c m l : ℕ) (k : plan-Kind) → k ≢ Invalid → RateKind x0 x1 b c m l k
+    → Numbers x0 x1 b c m l × ((Zero m ⊎ Zero l) ⊎ (Allows m (value b) × Allows m (value c)))
+rate-valid x0 x1 b c m l k h (inl (_, e)) = absurd (h e)
+rate-valid x0 x1 b c m l k h (inr (n, inl (z, _))) = (n, inl z)
+rate-valid x0 x1 b c m l k h (inr (n, inr (_, inl (_, e)))) = absurd (h e)
+rate-valid x0 x1 b c m l k h (inr (n, inr (_, inr (inside, _)))) = (n, inr inside)
+
+held-valid : (x0 x1 b c m : ℕ) → Held x0 x1 b c m Invalid → ⊥
+held-valid x0 x1 b c m k =
+    let (_, k) = beyond _ Stuck _ Invalid omega k in
+    let (_, k) = past _ Here _ Invalid omega k in
+    let (_, k) = past _ Stuck _ Invalid omega k in
+    clash Invalid Line omega (beyond _ Outside _ Invalid omega k).1
+
+pub rate-invalid : (x0 x1 b c m l : ℕ) → RateKind x0 x1 b c m l Invalid
+    → (¬ (Numbers x0 x1 b c m l)) ⊎ ((¬ (Zero m ⊎ Zero l)) × (¬ (Allows m (value b) × Allows m (value c))))
+rate-invalid x0 x1 b c m l (inl (no', _)) = inl no'
+rate-invalid x0 x1 b c m l (inr (n, inl (z, k))) = absurd (held-valid x0 x1 b c m k)
+rate-invalid x0 x1 b c m l (inr (n, inr (z, inl (no', _)))) = inr (z, no')
+rate-invalid x0 x1 b c m l (inr (n, inr (z, inr (_, inl (_, k))))) =
+    clash Invalid Endless omega (past _ Here _ Invalid omega k).1
+rate-invalid x0 x1 b c m l (inr (n, inr (z, inr (_, inr (_, k))))) = clash Invalid Moves omega (beyond _ Outside _ Invalid omega k).1
+
+pub trapezoid-valid : (p0 pf u w f v a : ℕ) (k : plan-Kind) → k ≢ Invalid → TrapezoidKind p0 pf u w f v a k
+    → (f % 9223372036854775808 ≡ 0) × Numbers p0 pf u w v a × ((Zero v ⊎ Zero a) ⊎ (Allows v (value u) × Allows v (value w)))
+trapezoid-valid p0 pf u w f v a k h (inl (_, e)) = absurd (h e)
+trapezoid-valid p0 pf u w f v a k h (inr (z, r)) =
+    let (n, fits) = rate-valid p0 pf u w v a k h r in (z, n, fits)
+
+pub trapezoid-invalid : (p0 pf u w f v a : ℕ) → TrapezoidKind p0 pf u w f v a Invalid
+    → (¬ (f % 9223372036854775808 ≡ 0)) ⊎ ((¬ (Numbers p0 pf u w v a)) ⊎ ((¬ (Zero v ⊎ Zero a)) × (¬ (Allows v (value u) × Allows v (value w)))))
+trapezoid-invalid p0 pf u w f v a (inl (no', _)) = inl no'
+trapezoid-invalid p0 pf u w f v a (inr (z, r)) = inr (rate-invalid p0 pf u w v a r)
+
+pub trapezoid-jerkless : (p0 pf u w f v a : ℕ) → TrapezoidKind p0 pf u w f v a Jerkless → ⊥
+trapezoid-jerkless p0 pf u w f v a (inl (_, e)) = clash Jerkless Invalid omega e
+trapezoid-jerkless p0 pf u w f v a (inr (z, r)) = rate-jerkless p0 pf u w v a r
+
+pub velocity-valid : (u b w f a j : ℕ) (k : plan-Kind) → j ≢ infinity → k ≢ Invalid → VelocityKind u b w f a j k
+    → Numbers u w b f a j × ((Zero a ⊎ Zero j) ⊎ (Allows a (value b) × Allows a (value f)))
+velocity-valid u b w f a j k jf h (inl (_, e)) = absurd (h e)
+velocity-valid u b w f a j k jf h (inr (_, inl (e, _))) = absurd (jf e)
+velocity-valid u b w f a j k jf h (inr (_, inr (_, r))) = rate-valid u w b f a j k h r
+
+pub velocity-invalid : (u b w f a j : ℕ) → VelocityKind u b w f a j Invalid
+    → (¬ (Numbers u w b f a j)) ⊎ ((¬ (Zero a ⊎ Zero j)) × (¬ (Allows a (value b) × Allows a (value f))))
+velocity-invalid u b w f a j (inl (no', _)) = inl no'
+velocity-invalid u b w f a j (inr (_, inl (_, e))) = clash Invalid Jerkless omega e
+velocity-invalid u b w f a j (inr (_, inr (_, r))) = rate-invalid u w b f a j r
+
+pub velocity-jerkless : (u b w f a j : ℕ) → j ≢ infinity → VelocityKind u b w f a j Jerkless → ⊥
+velocity-jerkless u b w f a j jf (inl (_, e)) = clash Jerkless Invalid omega e
+velocity-jerkless u b w f a j jf (inr (_, inl (e, _))) = jf e
+velocity-jerkless u b w f a j jf (inr (_, inr (_, r))) = rate-jerkless u w b f a j r
+
+pub position-valid : (p0 pf u b w f v a j : ℕ) (k : plan-Kind) → j ≢ infinity → k ≢ Invalid → PositionKind p0 pf u b w f v a j k
+    → States p0 pf u b w f v a j × ((Zero v ⊎ (Zero a ⊎ Zero j)) ⊎ (Inside u b w f v a × Settled u b w f v j))
+position-valid p0 pf u b w f v a j k jf h (inl (_, e)) = absurd (h e)
+position-valid p0 pf u b w f v a j k jf h (inr (_, inl (e, _))) = absurd (jf e)
+position-valid p0 pf u b w f v a j k jf h (inr (n, inr (_, inl (z, _)))) = (n, inl z)
+position-valid p0 pf u b w f v a j k jf h (inr (n, inr (_, inr (_, inl (_, e))))) = absurd (h e)
+position-valid p0 pf u b w f v a j k jf h (inr (n, inr (_, inr (_, inr (inside, _))))) = (n, inr inside)
+
+fixed-valid : (p0 pf u b w f v a : ℕ) → Fixed p0 pf u b w f v a Invalid → ⊥
+fixed-valid p0 pf u b w f v a k =
+    let (_, k) = beyond _ Stuck _ Invalid omega k in
+    let (_, k) = past _ Here _ Invalid omega k in
+    let (_, k) = past _ Stuck _ Invalid omega k in
+    let (_, k) = beyond _ Stuck _ Invalid omega k in
+    clash Invalid Line omega (beyond _ Outside _ Invalid omega k).1
+
+pub position-invalid : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Invalid
+    → (¬ (States p0 pf u b w f v a j)) ⊎ ((¬ (Zero v ⊎ (Zero a ⊎ Zero j))) × (¬ (Inside u b w f v a × Settled u b w f v j)))
+position-invalid p0 pf u b w f v a j (inl (no', _)) = inl no'
+position-invalid p0 pf u b w f v a j (inr (_, inl (_, e))) = clash Invalid Jerkless omega e
+position-invalid p0 pf u b w f v a j (inr (_, inr (_, inl (z, k)))) = absurd (fixed-valid p0 pf u b w f v a k)
+position-invalid p0 pf u b w f v a j (inr (_, inr (_, inr (z, inl (no', _))))) = inr (z, no')
+position-invalid p0 pf u b w f v a j (inr (_, inr (_, inr (z, inr (_, k))))) = clash Invalid Moves omega (beyond _ Outside _ Invalid omega k).1
+
+pub position-jerkless : (p0 pf u b w f v a j : ℕ) → j ≢ infinity → PositionKind p0 pf u b w f v a j Jerkless → ⊥
+position-jerkless p0 pf u b w f v a j jf (inl (_, e)) = clash Jerkless Invalid omega e
+position-jerkless p0 pf u b w f v a j jf (inr (_, inl (e, _))) = jf e
+position-jerkless p0 pf u b w f v a j jf (inr (_, inr (_, inl (z, k)))) =
+    let (_, k) = beyond _ Stuck _ Jerkless omega k in
+    let (_, k) = past _ Here _ Jerkless omega k in
+    let (_, k) = past _ Stuck _ Jerkless omega k in
+    let (_, k) = beyond _ Stuck _ Jerkless omega k in
+    clash Jerkless Line omega (beyond _ Outside _ Jerkless omega k).1
+position-jerkless p0 pf u b w f v a j jf (inr (_, inr (_, inr (_, inl (_, e))))) = clash Jerkless Invalid omega e
+position-jerkless p0 pf u b w f v a j jf (inr (_, inr (_, inr (_, inr (_, k))))) = clash Jerkless Moves omega (beyond _ Outside _ Jerkless omega k).1
+
+-- The rate that the table of a control leads to.
+pub trapezoid-rate : (p0 pf u w f v a : ℕ) (k : plan-Kind) → k ≢ Invalid → TrapezoidKind p0 pf u w f v a k
+    → (f % 9223372036854775808 ≡ 0) × RateKind p0 pf u w v a k
+trapezoid-rate p0 pf u w f v a k h (inl (_, e)) = absurd (h e)
+trapezoid-rate p0 pf u w f v a k h (inr (z, r)) = (z, r)
+
+pub velocity-rate : (u b w f a j : ℕ) (k : plan-Kind) → j ≢ infinity → k ≢ Invalid → VelocityKind u b w f a j k → RateKind u w b f a j k
+velocity-rate u b w f a j k jf h (inl (_, e)) = absurd (h e)
+velocity-rate u b w f a j k jf h (inr (_, inl (e, _))) = absurd (jf e)
+velocity-rate u b w f a j k jf h (inr (_, inr (_, r))) = r
+
+pub rate-numbers : (x0 x1 b c m l : ℕ) (k : plan-Kind) → k ≢ Invalid → RateKind x0 x1 b c m l k → Numbers x0 x1 b c m l
+rate-numbers x0 x1 b c m l k h kind = (rate-valid x0 x1 b c m l k h kind).0

@@ -421,9 +421,10 @@ pub fn time(n: u64, w: Lead, l: Lead, r: Lead, b: Lead, f: Lead, v: Lead, a: Lea
     down(scale(t, power(h.wrapping_sub(z))))
 }
 
-// Whether to answer for the displacement of the direct motion. The spec, "Near a jump of T*", says when that is
-// allowed; `check` decides it exactly. In one direction a profile is given by its level. The first level, -f, is the direct
-// motion, and the time jumps there if the area falls after it.
+// Whether to answer for the end of a motion that goes further than all that take a little longer. The spec, "Near a jump of
+// T*", says when that is allowed; `check` decides it exactly. In one direction a profile is given by its level. The motion of the
+// first level, -f, has no last ramp, those of the levels -sqrt(hollow) and sqrt(hollow), before and after a pause, have no first
+// one, and at a turn of the area both ramps are left.
 
 // One direction for a jerk of 1, read so that l ≤ r: the speeds l and r of the state without its acceleration at the
 // start and the end, the accelerations b and f, and the area w asked for.
@@ -452,7 +453,8 @@ fn arc(s: f64, d: Twice, u: Twice, b: f64, w: Twice, f: f64, a: f64) -> Arc {
     let cubes = div(sub(mul(bb, (b, 0.0)), mul(ff, (f, 0.0))), (6.0, 0.0));
     let w = add(add(d, sub(mul(l, (b, 0.0)), mul(r, (f, 0.0)))), cubes);
     let aa = two_prod(a, a);
-    if sub(l, r).0 > 0.0 {
+    let gap = sub(l, r).0;
+    if gap > 0.0 || gap == 0.0 && b < 0.0 {
         Arc { l: r, r: l, b: -f, f: -b, w, a, aa }
     } else {
         Arc { l, r, b, f, w, a, aa }
@@ -475,21 +477,71 @@ fn reach(g: &Arc, y: Twice) -> (f64, f64, bool) {
     (add(add(rise, fall), ends).0, sub(g.w, area).0, 2.0 * m.0 + peak * y.0 < 0.0)
 }
 
-// How far what is asked for lies beyond the end of the direct motion of one direction, or 0 where the time does not jump
-// there, or the row for what is asked for, whose time is `time`, is no detour. The last test asks for a gain above 2⁻⁹.
+// How far what is asked for lies beyond the end of the motion of a level, or 1e300 where it does not, or where the row for
+// what is asked for, whose time is `time`, is no detour. The last test asks for a gain of 5/4096, a little above the 2⁻¹⁰ of
+// the contract. With `falling` the area has to fall after the level.
 #[total]
-fn direct(g: &Arc, time: f64) -> f64 {
-    let hollow = sub(two_prod(g.b, g.b), sub(g.r, g.l));
-    // Then the levels start later and the level -f is no motion.
-    if g.b > 0.0 && hollow.0 > 0.0 && sub(hollow, two_prod(g.f, g.f)).0 > 0.0 {
-        return 0.0;
-    }
-    let x = reach(g, (-g.f, 0.0));
-    if x.2 && x.1 > 0.0 && x.0 > 1e-60 && x.0 * 1.00196 < time { x.1 } else { 0.0 }
+fn beyond(g: &Arc, y: Twice, time: f64, falling: bool) -> f64 {
+    let x = reach(g, y);
+    if (x.2 || !falling) && x.1 > 0.0 && x.0 > 1e-60 && x.0 * 1.00123 < time { x.1 } else { 1e300 }
 }
 
-/// The word of the displacement of the direct motion, about, and whether what is asked for lies above it: the displacement
-/// d, from p0 to pf. Or 0 where it does not lie just beyond. The row, a sign with p, z, h, k and c, answers for d itself.
+#[total]
+fn lesser(x: f64, y: f64) -> f64 {
+    if x < y { x } else { y }
+}
+
+// The least of these for the two levels where the area turns, between -f < 0 and the pause, whose lower end is -sqrt(hollow).
+// Either can lie exactly at -f or where the hold ends, so the bounds have some room here.
+#[total]
+fn turns(g: &Arc, hollow: f64, time: f64) -> f64 {
+    let c = sub(g.r, g.l);
+    let far = g.f * g.f * (1.0 + 1e-12);
+    let d = sub(scale(g.aa, 0.0625), g.r);
+    let held = if d.0 > 0.0 && c.0 + far > g.aa.0 {
+        let y = neg(add((0.25 * g.a, 0.0), sqrt(d)));
+        let yy = y.0 * y.0;
+        if yy < far && yy >= hollow && c.0 + yy >= g.aa.0 * (1.0 - 1e-12) { beyond(g, y, time, false) } else { 1e300 }
+    } else {
+        1e300
+    };
+    let s = add(g.l, g.r);
+    let cc = mul(c, c);
+    let n = sub(scale(mul(s, s), 4.0), mul(cc, (3.0, 0.0)));
+    if s.0 < 0.0 && n.0 > 0.0 && c.0 > 0.0 {
+        // The square of p + z there, for the peak p and the level z.
+        let x = sqrt(div(cc, sub(sqrt(n), scale(s, 2.0))));
+        let y = scale(sub(x, div(c, x)), 0.5);
+        let yy = y.0 * y.0;
+        if y.0 < 0.0 && yy < far && yy >= hollow && c.0 + yy <= g.aa.0 * (1.0 + 1e-12) { lesser(held, beyond(g, y, time, false)) } else { held }
+    } else {
+        held
+    }
+}
+
+// The least for all of these motions in one direction.
+#[total]
+fn nearest(g: &Arc, time: f64) -> f64 {
+    let hollow = sub(two_prod(g.b, g.b), sub(g.r, g.l));
+    if !(g.b > 0.0 && hollow.0 > 0.0) {
+        // A single ramp has l = r, and its area is that of the level 0.
+        let alone = g.f > 0.0 && sub(g.r, g.l).0 == 0.0;
+        let first = beyond(g, (if alone { 0.0 } else { -g.f }, 0.0), time, true);
+        return if g.f > 0.0 { lesser(first, turns(g, 0.0, time)) } else { first };
+    }
+    // The levels between the roots of `hollow` are no motions, and the lower ones only if -f is one of them.
+    let past = sub(hollow, two_prod(g.f, g.f)).0;
+    let root = sqrt(hollow);
+    let last = if g.f >= 0.0 || past >= 0.0 { beyond(g, root, time, true) } else { 1e300 };
+    if past > 0.0 {
+        return last;
+    }
+    let first = lesser(last, beyond(g, (-g.f, 0.0), time, true));
+    if g.f > 0.0 { lesser(first, lesser(beyond(g, neg(root), time, false), turns(g, hollow.0, time))) } else { first }
+}
+
+/// The word of the displacement of the nearest of these motions, about, and whether what is asked
+/// for lies above it: the displacement d, from p0 to pf. Or 0 where it does not lie just beyond. The row, a sign with p, z, h, k and c, answers for d itself.
 /// Without one its time is over 7000 s.
 #[total]
 pub fn aside(d: Lead, p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, a: u64, j: u64, row: Option<(bool, (u64, u64, u64, u64, u64))>) -> (u64, bool) {
@@ -511,16 +563,16 @@ pub fn aside(d: Lead, p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, a: u64, 
     let d = mul(to, jj);
     let u = two_prod(f64::from_bits(u), j);
     let w = two_prod(f64::from_bits(w), j);
-    let p = direct(&arc(1.0, d, u, b, w, f, a), time);
-    let q = direct(&arc(-1.0, d, u, b, w, f, a), time);
+    let up = nearest(&arc(1.0, d, u, b, w, f, a), time);
+    let down = nearest(&arc(-1.0, d, u, b, w, f, a), time);
     // 2⁻⁴⁹ of the two positions, with some room for the rounding here.
     let most = 2e-15 * (f64::from_bits(p0).abs() + f64::from_bits(pf).abs());
-    let p = p / jj.0;
-    let q = q / jj.0;
-    if p > 0.0 && p <= most {
-        (sub(to, (p, 0.0)).0.to_bits(), true)
-    } else if q > 0.0 && q <= most {
-        (add(to, (q, 0.0)).0.to_bits(), false)
+    let one = up / jj.0;
+    let two = down / jj.0;
+    if one <= most && one <= two {
+        (sub(to, (one, 0.0)).0.to_bits(), true)
+    } else if two <= most {
+        (add(to, (two, 0.0)).0.to_bits(), false)
     } else {
         (0, false)
     }

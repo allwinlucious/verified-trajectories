@@ -4,8 +4,9 @@
 // that brake does not take, the fastest change to rest in velocity control.
 
 use brake::motion::Profile;
-use ramps::input::{finite, limit};
+use ramps::input::finite;
 
+use crate::extended::{extended, opened, served};
 use crate::input::{Control, Error, Input, Limits, State};
 use crate::plan::{INFINITY, velocity_jerk_counted, velocity_plain, velocity_swept, zero};
 use crate::sample::Trajectory;
@@ -42,7 +43,8 @@ fn braking(state: &State, limits: &Limits, q: &Profile) -> Trajectory
 }
 
 // Velocity control to rest, by the solver for the state, and how many words its searches tried, added to `tried`. It is the
-// choice of `plan`, made here because the contract of `plan` does not say which solver answers.
+// choice of `plan`, made here because the contract of `plan` does not say which solver answers. With an infinite or a zero limit
+// `opened` answers, as in `plan`.
 #[total]
 fn slowing<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
@@ -53,6 +55,9 @@ fn slowing<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory, Error>
     ensures takes { Takes input.now result }
     ensures steps { tried.new ≤ tried.old + 837 }
 {
+    if extended(input) {
+        return opened(input, tried);
+    }
     if input.limits.j_max.to_bits() == INFINITY {
         velocity_plain(input)
     } else if zero(input.current.a.to_bits()) {
@@ -74,7 +79,7 @@ pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64) ->
     ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
 {
     // The solvers would not look at it: velocity control has no use for a speed limit.
-    if !limit(limits.v_max.to_bits()) {
+    if !served(limits.v_max.to_bits()) {
         return Err(Error::InvalidInput);
     }
     let input = halt(state, limits);
@@ -90,8 +95,9 @@ pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64) ->
 
 /// The fastest stop from a state under the limits, as a trajectory to sample. From a state within the
 /// limits it stays within them exactly and is the fastest; from any other state the acceleration
-/// limit still holds as `plan` keeps it, and the speed is not bounded. Every limit has to be in range, `v_max`
-/// too, and only `j_max` may be infinite, for no jerk limit.
+/// limit still holds as `plan` keeps it, and the speed is not bounded. Every limit has to be one that `plan` serves,
+/// `v_max` too. With an infinite or a zero limit the answer is that of `plan`: no stop if the speed cannot change, and no
+/// fastest one if neither the acceleration nor the jerk is limited.
 #[total]
 pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
     where l >= 1, logic l

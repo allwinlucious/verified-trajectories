@@ -254,7 +254,8 @@ def refusals():
         controller.stop(1.0, 1.0, 1.0)
     except motion.InvalidInput as error:
         expect("no state was commanded yet" in str(error), f"a stop before the first state is refused for: {error}")
-    expect(refused(lambda: controller.update(**dict(c, v_max=0.0))), "v_max = 0 is accepted")
+    expect(refused(lambda: controller.update(**dict(c, v_max=-1.0))), "v_max = -1 is accepted")
+    expect(refused(lambda: controller.update(**dict(c, v_max=0.0)), motion.NoMotion), "moves with v_max = 0")
     expect(refused(lambda: controller.update(**dict(c, target=(1e6, 0.0, 0.0))), motion.TrajectoryDuration),
            "a motion of 1e6 s is accepted")
     expect(memory(controller) == before, "a refused call changes the memory")
@@ -262,14 +263,16 @@ def refusals():
     before = memory(controller)
     state = controller._raw.current
     for place in range(3):
-        for wrong in (math.nan, math.inf, -math.inf, -1.0, 0.0, -0.0, 5e-324, math.nextafter(1e-6, 0), 1e9):
+        for wrong in (math.nan, -math.inf, -1.0, 5e-324, math.nextafter(1e-6, 0), 1e9):
             limits = [1.0, 1.0, 1.0]
             limits[place] = wrong
-            if place == 2 and wrong == math.inf:
-                continue  # no jerk limit
             expect(refused(lambda: controller.stop(*limits)), f"a stop under {limits} is accepted")
             expect(refused(lambda: motion.stop((state.p, state.v, state.a), *limits)), f"stop accepts {limits}")
             expect(memory(controller) == before, "a refused stop changes the memory")
+    # A limit of 0 is not invalid, but a moving joint cannot stop with one on the acceleration or the jerk.
+    for limits in ((1.0, 0.0, 1.0), (1.0, 1.0, -0.0)):
+        expect(refused(lambda: controller.stop(*limits), motion.NoMotion), f"stops under {limits}")
+        expect(memory(controller) == before, "a refused stop changes the memory")
     # Without a stop, an update without a meaningful input is an error that says what is wrong, and changes nothing.
     for wrong in (dict(control="bad"), dict(current=None), dict(target=(1.0,)), dict(v_max="fast")):
         expect(refused(lambda: controller.update(**dict(c, **wrong))), f"an update with {wrong} is accepted")

@@ -5,8 +5,11 @@ from Rattle.attack_replan.specs use Earlier
 from Rattle.attack_routes.specs.Lemmas.Words use mono, nonneg
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
-    Planned, PlannedAt, Sampled, Scale, Toward, exact, infinity, length-of, mag, one, six-jj, value
+    extended, OpenedAt, PlannedAt, PlannedFor, Sampled, Scale, Toward, exact, infinity, length-of, mag, one, six-jj, value
+from Rattle.motion.specs.Lemmas.Raise use still-limited
+from Rattle.motion.specs.Raise use Planned, lifted
 from Rattle.motion.specs.Replan use NoBetter, NotShorter, Pace, Replanned, elapsed, here, unlimited
+from Rattle.unlimited.types use Still, Steady, Moving
 from Rattle.motion.types use
     Position, Velocity, input-Control, input-Error, input-Input, input-State, replan-Held, sample-Trajectory
 from RattleFloats.Ieee use Float
@@ -31,6 +34,31 @@ scale-one Position true i tr _ _ (inr h) = h.4.5.8
 scale-one Position false i tr _ free h = absurd (false≢true free)
 scale-one Velocity free i tr place _ h = grind_qf
 
+scale-open : (c : input-Control) (free : Bool) (i : input-Input) (tr : sample-Trajectory) → c ≡ Position → free ≡ true
+    → OpenedAt c free i (Ok tr) → tr.j ≡ one
+scale-open Position true i tr _ _ (_, _, (Ok Still, _, h)) = h.8
+scale-open Position true i tr _ _ (_, _, (Ok (Steady T), _, h)) = h.8
+scale-open Position true i tr _ _ (_, _, (Ok (Moving ((_, _, _, _), _)), _, h)) = h.8
+scale-open Position true i tr _ _ (_, _, (Err e, _, h)) = absurd h
+scale-open Position false i tr _ free h = absurd (false≢true free)
+scale-open Velocity free i tr place _ h = grind_qf
+
+scale-for : (b : Bool) (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ true
+    → PlannedFor b i (Ok tr) → tr.j ≡ one
+scale-for false i tr place free h = scale-one i.control _ i tr place free h
+scale-for true i tr place free (inl bad) = grind_qf only (bad.lower.1)
+scale-for true i tr place free (inr (inl bad)) = grind_qf only (bad.lower.2)
+scale-for true i tr place free (inr (inr (_, h))) = scale-open i.control _ i tr place free h
+
+-- Nor is it another one after a raise, which leaves ∞ as it is.
+scale-raised : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ true
+    → Planned i (Ok tr) → tr.j ≡ one
+scale-raised i tr place free (inl h) = scale-for (extended i) i tr place free h.0
+scale-raised i tr place free (inr h) =
+    let k = h.1.2 in
+    let same = still-limited k.0 i.limits.j_max in
+    scale-for (extended (lifted k.0 i)) (lifted k.0 i) tr place (same ∙ free) k.3
+
 less-left : (held fresh : sample-Trajectory) (k k' δ δ' : ℕ) → Scale held → Q0 ≼ value fresh.j → elapsed k δ ≼ elapsed k' δ'
     → NotShorter fresh held k δ → NotShorter fresh held k' δ'
 less-left held fresh k k' δ δ' scale some later h =
@@ -51,7 +79,7 @@ later-still expected now held k k' δ δ' place free pace later state h =
         | inr (fresh, planned, longer) ↦
           let short : one < 2 ^ 63 = omega in
           let some : Q0 ≼ value fresh.j =
-              subst (λ w. Q0 ≼ value w) (sym (scale-one now.control _ now fresh place free planned)) (nonneg one short) in
+              subst (λ w. Q0 ≼ value w) (sym (scale-raised now fresh place free planned)) (nonneg one short) in
           inr (fresh, planned, less-left held fresh k k' (to_bits δ) (to_bits δ') may.2 some later longer)
       ] in
     (pace, ((may.0, state), may.1, may.2), better)

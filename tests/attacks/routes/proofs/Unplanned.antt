@@ -13,9 +13,9 @@ from Rattle.attack_routes.crate.proofs.Refused use apart, word
 from Rattle.attack_routes.crate.proofs.Sweeping use Fit, nought-val, number, speck-val, zero-zero
 from Rattle.attack_routes.crate.proofs.Waiting use limit-cap, limit-one, limit-wide, move-is, not-raised, slow-is, way-is, zero-is, zero-within, limit-up
 from Rattle.attack_routes.specs use
-    Asks, cap, general-row, gentle, goal, least, moving-row, part, position-row, short, slow, swept-row, two, velocity-row, wait, way, wide
+    ordinary, Asks, cap, general-row, gentle, goal, least, moving-row, part, position-row, short, slow, swept-row, two, velocity-row, wait, way, wide
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Planned, PlannedAt, Relaxed, Settled, Within, flag, infinity, one, value
+from Rattle.motion.specs use extended, PlannedFor, Planned, PlannedAt, Relaxed, Settled, Within, flag, infinity, one, value
 from Rattle.motion.types use Position, Velocity, input-Control, input-Input, sample-Trajectory
 from Rattle.position_jerk_general.specs use FindsBetween, between, scale
 from Rattle.attack_position_jerk_general.specs.Lemmas.Rest use nowhere
@@ -44,9 +44,9 @@ absurdly bad =
 
 -- What the control and the jerk limit of an input choose.
 pub chosen : (c : input-Control) (u : Bool) (i : input-Input) (tr : sample-Trajectory) → i.control ≡ c → eqb (to_bits i.limits.j_max) infinity ≡ u
-    → Planned i (Ok tr) → PlannedAt c u i (Ok tr)
-chosen c u i tr control limited plans =
-    subst (λ b. PlannedAt c b i (Ok tr)) limited (subst (λ c. PlannedAt c (eqb (to_bits i.limits.j_max) infinity) i (Ok tr)) control plans)
+    → extended i ≡ false → Planned i (Ok tr) → PlannedAt c u i (Ok tr)
+chosen c u i tr control limited usual plans =
+    subst (λ b. PlannedAt c b i (Ok tr)) limited (subst (λ c. PlannedAt c (eqb (to_bits i.limits.j_max) infinity) i (Ok tr)) control (subst (λ b. PlannedFor b i (Ok tr)) usual plans))
 
 pub upward : (down : Bool) → 0 ≡ flag down → down ≡ false
 upward false _ = refl
@@ -73,7 +73,7 @@ velocity-moves (d, inr aside, _, _, _) = at-rest _ d _ _ _ zero-is aside.0
 
 pub velocity-unplanned : (i : input-Input) → Asks i false (0, 0, 0, goal, one, cap, one) → Planned i (Ok velocity-row) → ⊥
 velocity-unplanned i e plans =
-    elim (chosen Velocity false i velocity-row e.0 (word _ _ _ e.9 refl) plans) [
+    elim (chosen Velocity false i velocity-row e.0 (word _ _ _ e.9 refl) (ordinary i false _ e refl) plans) [
       | inr swept ↦ apart 1 6 refl swept.2.5.2.0
       | inl (_, (most, limit, (r, h, s, down, solved, holds))) ↦
         let c = kept-limit 0 cap most (zero-within cap limit-cap omega) (transport (λ n. Relaxed (e.3 n) (e.8 n) most) limit) in
@@ -96,7 +96,7 @@ position-moves (d, inr aside, _, _, _) = at-rest _ d _ _ _ zero-is aside.0
 
 pub position-unplanned : (i : input-Input) → Asks i true (0, 0, goal, 0, cap, one, infinity) → Planned i (Ok position-row) → ⊥
 position-unplanned i e plans =
-    elim (chosen Position true i position-row e.0 (word _ _ _ e.9 refl) plans) [
+    elim (chosen Position true i position-row e.0 (word _ _ _ e.9 refl) (ordinary i true _ e refl) plans) [
       | inr (_, _, _, _, (_, _, _, _, _, holds, _), _, _) ↦ apart 2 5 refl holds.0
       | inl (most, asked, (r, h, s, down, _, _, exact, holds)) ↦
         let c = kept-limit 0 cap most (zero-within cap limit-cap omega) (transport (λ n. Relaxed (e.2 n) (e.7 n) most) asked.5) in
@@ -126,7 +126,7 @@ kept-speed v0 v j most speed j0 low high (inl (raise, _)) = absurd (not-raised v
 
 pub general-unplanned : (i : input-Input) → Asks i true (0, 0, short, 0, wide, wide, one) → Planned i (Ok general-row) → ⊥
 general-unplanned i e plans =
-    elim (chosen Position false i general-row e.0 (word _ _ _ e.9 refl) plans) [
+    elim (chosen Position false i general-row e.0 (word _ _ _ e.9 refl) (ordinary i true _ e refl) plans) [
       | inr (inl (_, _, _, _, _, _, (_, _, _, _, _, _, rows), _)) ↦ elim rows [
           | inl still ↦ apart 3 4 refl still.1.0
           | inr goes ↦ apart 3 4 refl goes.1.0
@@ -164,7 +164,7 @@ moves-on d t s z k ed et es ez arrives =
 
 pub moving-unplanned : (i : input-Input) → Asks i true (0, slow, way, slow, wide, one, gentle) → Planned i (Ok moving-row) → ⊥
 moving-unplanned i e plans =
-    elim (chosen Position false i moving-row e.0 (word _ _ _ e.9 refl) plans) [
+    elim (chosen Position false i moving-row e.0 (word _ _ _ e.9 refl) (ordinary i true _ e refl) plans) [
       | inl (_, (_, _, _, (_, _, _, _, _, _, _, holds))) ↦ apart 4 3 refl holds.0
       | inr (inl (_, _, _, z, _, _, _, _)) ↦ omega (z, e.2)
       | inr (inr (d, _, moves, (_, (_, _, _, (r1, h1, c, r2, h2, down, solved, holds))), _)) ↦
@@ -190,7 +190,7 @@ still-short t k h =
 
 pub swept-unplanned : (i : input-Input) → Asks i false (0, 0, 0, least, one, one, one) → Fit i → (t : ℕ) → Planned i (Ok (swept-row t)) → ⊥
 swept-unplanned i e fit w plans =
-    elim (chosen Velocity false i (swept-row w) e.0 (word _ _ _ e.9 refl) plans) [
+    elim (chosen Velocity false i (swept-row w) e.0 (word _ _ _ e.9 refl) (ordinary i false _ e refl) plans) [
       | inl (_, (_, _, (_, _, _, _, _, holds))) ↦ apart 6 1 refl holds.0
       | inr (_, _, (t, r, k, solved, held, (_, _, holds))) ↦
         let v0 = ap val (number _ 0 fit.0 e.2) ∙ nought-val in

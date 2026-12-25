@@ -1,6 +1,6 @@
 # Installing the library (0.1.0)
 
-A library that plans and samples the motion of one joint. Using the packaged form needs no Rattle, Bazel or Lean.
+A library that plans and samples the motion of one joint, or of up to 32 joints together. Using the packaged form needs no Rattle, Bazel or Lean.
 Nothing is published yet: there is no release to download and no package index has it, so the two files come from
 [making them yourself](#make-the-files).
 
@@ -20,7 +20,7 @@ Nothing is published yet: there is no release to download and no package index h
   with `-ffast-math` or `-Ofast` can switch on flush-to-zero for the whole process. Nothing checks this, and the
   proved bounds say nothing about such a process.
 - Call it from any thread, but not from a signal handler, and do not `longjmp` or unwind through a call. Calls on
-  [one controller](library.md#once-per-control-cycle) must not overlap. After a `fork` in a program with several threads, do not call it in the child. (These are
+  [one controller](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#once-per-control-cycle) must not overlap. After a `fork` in a program with several threads, do not call it in the child. (These are
   [Rattle's rules for foreign callers](https://github.com/anthropics/rattle/blob/main/rattle/compiler/backend/abi/ffi/README.md).)
 - No bound on the time or memory of a call is proved, so it makes no real-time promise.
 
@@ -35,7 +35,7 @@ Rattle's repository, laid out as they are there; `rattle/NOTICE` in it is about 
 
 ## Install
 
-C and C++, in any folder (here `/opt`):
+C and C++, in any folder that you may write to (here `/opt`, as root):
 
 ```sh
 tar -xzf motion-0.1.0-linux-x86_64.tar.gz -C /opt
@@ -95,13 +95,17 @@ move.sample(0.5)    # State(p, v, a) at t = 0.5
 ```
 
 `plan(current, target, v_max, a_max, j_max=math.inf, control="position")` returns a `Trajectory`. It raises
-`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`.
+`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`; a joint with an infinite or a zero limit has
+[three more](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#a-joint-without-a-limit-or-with-a-limit-of-zero).
 `plan_axes(start, target, v_max, a_max, j_max, line=False)` plans up to 32 joints from rest to rest and returns one
 `Trajectory` for each; every argument but `line` has one number for each joint.
 `plan_joints(joints, min_duration=None, cycle=None)` plans up to 32 `motion.Joint(current, target, v_max, a_max, j_max=math.inf, control="position",
 mode="time")`, each with its own mode, and returns one motion for each, to sample like a `Trajectory`. It can also raise `motion.NoLine` and
 `motion.SpeedLimit`: [Several joints](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#several-joints).
-`motion.__version__` is the version.
+`motion.replan(trajectory, count, cycle, ...)`, with the arguments of `plan` after these, is for a loop that plans in every cycle:
+[Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-proved).
+`motion.check` and `motion.check_axes` name the first rule that an input breaks, `Trajectory.jerk(t)` is the jerk, and
+`motion.shortest_times` has the time each joint would need alone. `motion.__version__` is the version.
 
 `motion.Controller(cycle)` is the same once per control cycle, with a protective stop, and
 `motion.stop(current, v_max, a_max, j_max=math.inf)` is a stop as a `Trajectory`:
@@ -134,7 +138,8 @@ in `MOTION_VERSION`, the version.
 | `motion_check_axes(const motion_axes *, motion_reason *)` | the same for `motion_plan_axes`, with the joint |
 | `motion_shortest_times(const motion_axes *, motion_times *)` | the time each joint would need alone |
 
-Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION`, `motion_plan_joints` also
+Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION` (with an infinite or a zero limit
+also `MOTION_NO_MOTION`, `MOTION_UNBOUNDED` or `MOTION_LIMIT_RANGE`), `motion_plan_joints` also
 `MOTION_NO_LINE` or `MOTION_SPEED_LIMIT` and `motion_replan` also `MOTION_KEPT`, and writes its output only on
 `MOTION_OK`; `motion_plan_joints` writes the joint on every call. A pointer must be null or point to a whole struct. Null is refused, except for
 the last pointer of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
@@ -148,8 +153,10 @@ those for several joints.
 
 ### Inputs and results
 
-- Limits are in `[1e-6, 1e9)`. `j_max` may instead be infinity, for no jerk limit: then the target acceleration
-  must be 0 and the current one is ignored.
+- Limits are in `[1e-6, 1e9)`. Each may instead be infinity, for no limit, or 0, for what must never change
+  ([more](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#a-joint-without-a-limit-or-with-a-limit-of-zero)), but not in `motion_plan_axes`, and for joints that arrive together
+  [not every kind](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/unlimited-and-zero-limits.md#joints-that-arrive-together) is possible.
+- With `j_max` infinite the target acceleration must be 0 and the current one is ignored.
 - Velocity control reaches the target velocity and acceleration, and ignores the target position and `v_max`.
 - States and targets must respect the limits (the current state to within a relative `1e-12`).
 - With a jerk limit, position control also refuses, even where a motion exists, a current state whose speed once its
@@ -162,10 +169,10 @@ those for several joints.
 ## What is proved
 
 The proofs cover every motion that `plan` returns, also inside the controller: it keeps the acceleration and, in position control, the velocity
-limit (with `2·10⁻¹²` of relative room, the velocity one until the motion ends) and the jerk limit, and ends on the
+limit (with `2·10⁻¹²` of relative room, the velocity one until the motion ends) and the jerk limit (with `10⁻¹²`), and ends on the
 target within stated tolerances. The jerk limit is proved for the exact acceleration until the motion ends, not for
-differences of the rounded samples. For a target a rounding error past the end of a motion that the caller computed, with accelerations at both
-ends, the least motion can be a long detour ([what is missing](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-missing)). The exact statements and what they leave out are in
+differences of the rounded samples. Where the least time jumps, `plan` may answer for the end of a short motion that is a rounding error off
+the target, or raise the limits by a hair within those bounds; that this always avoids a detour is tested, not proved ([what is missing](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-missing)). The exact statements and what they leave out are in
 [Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-proved).
 
 No proof covers the step that compiles and joins the proved code into `libmotion.so`, the headers (`motion.hpp` too), the Python wrapper, your own
@@ -174,12 +181,14 @@ checkout, which checks the proofs; it trusts the Rattle sources and compiler tha
 
 ## Make the files
 
-In a checkout of the repository, on x86-64 Linux or emulated, with the Rattle sources and compiler in
-`build/rattle-src` ([reproducing it](https://github.com/allwinlucious/verified-trajectories/wiki/Reproducing-It)).
-The first command builds the library, checking its proofs, and packages it into `build/release/` with `SHA256SUMS`;
-the second installs the files in clean containers without network and runs the Python, C++ and Rust examples.
+In a checkout of the repository, on x86-64 Linux or emulated, with git, curl and Docker, and about 8 GB of free memory.
+The first command downloads Rattle's sources and compiler, pinned by SHA-256, into `build/rattle-src`. The second builds
+the library, checking its proofs, and packages it into `build/release/` with `SHA256SUMS`: about 10 minutes the first
+time on 16 processors. The third installs the files in clean containers without network and runs the Python, C++ and Rust examples.
+The files belong to root, as the container's user; reading and copying them needs no rights.
 
 ```sh
+tools/fetch_rattle.sh
 docker compose run --rm rattle python3 tools/release.py
 tools/release_smoke.sh
 ```

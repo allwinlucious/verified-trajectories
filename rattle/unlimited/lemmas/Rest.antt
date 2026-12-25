@@ -1,0 +1,158 @@
+-- To the target rate 0 the contract leaves one answer. The input has one kind. In a kind that a solver answers, each phase is the
+-- last word that is not beyond the ideal time, and the second answer that position_state's contract allows, next to a jump of
+-- the least time, needs a rate at both ends. A line at one rate does not end at 0.
+from Rattle.position_state.specs use Between, LeastAt, PinnedAt, Profile, RefusedAt, WordsAt, scale
+from Rattle.position_state.types use check-Error, InvalidInput as SBad, TrajectoryDuration as SLong
+from Rattle.ramps.specs.Lemmas.Once use positive, same_row
+from Rattle.unlimited.specs use Ample, Phases, Rated, RateKind, Velocity, VelocityKind, gap, infinity, longer, stand, value
+from Rattle.unlimited.specs.Lemmas.Kinds use one-velocity, rate-line, rate-moves, velocity-rate
+from Rattle.unlimited.types use
+    plan-Answer, plan-Error, plan-Kind, Invalid, Jerkless, Stuck, Here, Line, Endless, Outside, Moves, Still, Steady, Moving,
+    InvalidInput, LimitRange, NoMotion, Unbounded, TrajectoryDuration, WithoutJerk
+from RattleGenerated.Prelude use Err, Lift, Ok, Result, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleFloats.Proofs.Real use ≤_trans
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- The solver
+
+abbrev Found : (o d : ℚ) (b c a j : ℕ) → Result Profile check-Error → Type 1
+Found o d b c a j (Ok p) = Between o d b c a j (Ok p) × WordsAt o d b c a j (Ok p)
+Found o d b c a j (Err e) = Between o d b c a j (Err e)
+
+-- The answer is for the displacement itself: there is no jump next to it.
+itself : (o d : ℚ) (b c a j : ℕ) (p : Profile) → value c ≡ Q0 → WordsAt o d b c a j (Ok p)
+    → LeastAt d b c a j p × PinnedAt d b c a j (Ok p)
+itself o d b c a j p rest (e, inl is, least, _, pin) =
+    (subst (λ x. LeastAt x b c a j p) is least, subst (λ x. PinnedAt x b c a j (Ok p)) is pin)
+itself o d b c a j p rest (e, inr aside, _, _, _) = elim aside.0 [
+    | inl up ↦ absurd (up.1 (lin rest (reify atom) unfold follows in tt))
+    | inr down ↦ absurd (down.1 (lin (sym rest) (reify atom) unfold follows in tt))
+  ]
+
+in-time : (o d : ℚ) (b c a j : ℕ) (p : Profile) → value c ≡ Q0 → WordsAt o d b c a j (Ok p) → RefusedAt d b c a j → ⊥
+in-time o d b c a j p rest x long =
+    let fast = (itself o d b c a j p rest x).0 in
+    long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2)
+
+row-one : (o d : ℚ) (b c a j : ℕ) (r s : Result Profile check-Error) → value c ≡ Q0 → Q.𝟘 ≼ value a → Q.𝟘 ≼ value j
+    → Found o d b c a j r → Found o d b c a j s → r ≡ s
+row-one o d b c a j (Ok p) (Ok q) rest a1 j1 (_, x) (_, y) =
+    ap Ok (same_row (value b) (value c) (value a) (value j) (value j ⊠ d) p q j1
+      (lin (a1 ✕ j1) (reify atom) unfold follows in tt)
+      (itself o d b c a j p rest x).1 (itself o d b c a j q rest y).1)
+row-one o d b c a j (Ok p) (Err SLong) rest _ _ (_, x) y = absurd (in-time o d b c a j p rest x y)
+row-one o d b c a j (Err SLong) (Ok q) rest _ _ x (_, y) = absurd (in-time o d b c a j q rest y x)
+row-one o d b c a j (Err SLong) (Err SLong) rest _ _ _ _ = refl
+row-one o d b c a j (Err SBad) s rest _ _ x _ = absurd x.lower
+row-one o d b c a j (Ok p) (Err SBad) rest _ _ _ y = absurd y.lower
+row-one o d b c a j (Err SLong) (Err SBad) rest _ _ _ y = absurd y.lower
+
+-- ---- What the kind leaves
+
+abbrev Answered : Type 0
+Answered = Result (plan-Answer Phases) plan-Error
+
+-- Whether the stand-in is wide enough for what the solver found, and what is answered then.
+abbrev Wide : (b c m l : ℕ) → Result Profile check-Error → Type 0
+Wide b c m l (Ok p) = Ample (value b) (value c) m (stand m) l (longer (value p.0 ⊞ value p.1 ⊞ value p.2) (1 // 1))
+Wide b c m l (Err _) = Ample (value b) (value c) m (stand m) l (7000 // 1)
+
+abbrev given : ℕ → Result Profile check-Error → Answered
+given m (Ok p) = Ok (Moving (p, stand m))
+given m (Err _) = Err TrajectoryDuration
+
+abbrev Passed : (b c m l : ℕ) → Result Profile check-Error → Answered → Type 0
+Passed b c m l q r = (Wide b c m l q × (r ≡ given m q)) ⊎ ((¬ (Wide b c m l q)) × (r ≡ Err LimitRange))
+
+abbrev Fate : (x0 x1 b c m l : ℕ) → plan-Kind → Answered → Type 1
+Fate x0 x1 b c m l Moves r =
+    (q : Result Profile check-Error) × Found (scale x0 x1) (gap x0 x1) b c (stand m) l q × Passed b c m l q r
+Fate x0 x1 b c m l Invalid r = Lift (r ≡ Err InvalidInput)
+Fate x0 x1 b c m l Jerkless r = Lift (r ≡ Err WithoutJerk)
+Fate x0 x1 b c m l Stuck r = Lift (r ≡ Err NoMotion)
+Fate x0 x1 b c m l Here r = Lift (r ≡ Ok Still)
+Fate x0 x1 b c m l Line r = Lift ⊥
+Fate x0 x1 b c m l Endless r = Lift (r ≡ Err Unbounded)
+Fate x0 x1 b c m l Outside r = Lift (r ≡ Err LimitRange)
+
+no-line : (x0 x1 b c m l : ℕ) → value c ≡ Q0 → RateKind x0 x1 b c m l Line → ⊥
+no-line x0 x1 b c m l rest k =
+    let (_, _, _, same, ahead, _) = rate-line x0 x1 b c m l k in
+    ahead (lin (ap (λ z. z ⊠ gap x0 x1) (same ∙ rest)) (reify atom) unfold follows in tt)
+
+fate : (K : plan-Kind → Type 0) (x0 x1 b c m l : ℕ) (r : Answered) → ((k : plan-Kind) → k ≡ Line → K k → ⊥)
+    → Rated K x0 x1 b c m l r → (k : plan-Kind) × K k × Fate x0 x1 b c m l k r
+fate K x0 x1 b c m l (Ok Still) none (k, _) = (Here, k, record { lower = refl })
+fate K x0 x1 b c m l (Ok (Steady T)) none (k, _, _, _) = absurd (none Line refl k)
+fate K x0 x1 b c m l (Ok (Moving ((r, h, s, down), m'))) none (k, is, fits, words, wide, _) =
+    (Moves, k, (Ok (r, h, s, down), (fits', words'), inl (wide', ap (λ z. Ok (Moving ((r, h, s, down), z))) is)))
+  where
+    fits' : Between (scale x0 x1) (gap x0 x1) b c (stand m) l (Ok (r, h, s, down))
+    fits' = subst (λ z. Between (scale x0 x1) (gap x0 x1) b c z l (Ok (r, h, s, down))) is fits
+    words' : WordsAt (scale x0 x1) (gap x0 x1) b c (stand m) l (Ok (r, h, s, down))
+    words' = subst (λ z. WordsAt (scale x0 x1) (gap x0 x1) b c z l (Ok (r, h, s, down))) is words
+    wide' : Ample (value b) (value c) m (stand m) l (longer (value r ⊞ value h ⊞ value s) (1 // 1))
+    wide' = subst (λ z. Ample (value b) (value c) m z l (longer (value r ⊞ value h ⊞ value s) (1 // 1))) is wide
+fate K x0 x1 b c m l (Err InvalidInput) none k = (Invalid, k.lower, record { lower = refl })
+fate K x0 x1 b c m l (Err LimitRange) none (inl k) = (Outside, k.lower, record { lower = refl })
+fate K x0 x1 b c m l (Err LimitRange) none (inr (k, inl (r, h, s, down, fits, words, narrow))) =
+    (Moves, k, (Ok (r, h, s, down), (fits, words), inr (narrow, refl)))
+fate K x0 x1 b c m l (Err LimitRange) none (inr (k, inr (long, narrow))) = (Moves, k, (Err SLong, long, inr (narrow, refl)))
+fate K x0 x1 b c m l (Err NoMotion) none (k, _) = (Stuck, k, record { lower = refl })
+fate K x0 x1 b c m l (Err Unbounded) none k = (Endless, k.lower, record { lower = refl })
+fate K x0 x1 b c m l (Err TrajectoryDuration) none (inl k, _) = absurd (none Line refl k.lower)
+fate K x0 x1 b c m l (Err TrajectoryDuration) none (inr (k, long, wide), _) = (Moves, k, (Err SLong, long, inl (wide, refl)))
+fate K x0 x1 b c m l (Err WithoutJerk) none k = (Jerkless, k.lower, record { lower = refl })
+
+passed-one : (b c m l : ℕ) (q : Result Profile check-Error) (r s : Answered) → Passed b c m l q r → Passed b c m l q s → r ≡ s
+passed-one b c m l q r s (inl (_, x)) (inl (_, y)) = x ∙ sym y
+passed-one b c m l q r s (inl (w, _)) (inr (n, _)) = absurd (n w)
+passed-one b c m l q r s (inr (n, _)) (inl (w, _)) = absurd (n w)
+passed-one b c m l q r s (inr (_, x)) (inr (_, y)) = x ∙ sym y
+
+fate-one : (x0 x1 b c m l : ℕ) (k : plan-Kind) (r s : Answered) → value c ≡ Q0 → (k ≡ Moves → (Q.𝟘 ≼ value (stand m)) × (Q.𝟘 ≼ value l))
+    → Fate x0 x1 b c m l k r → Fate x0 x1 b c m l k s → r ≡ s
+fate-one x0 x1 b c m l Moves r s rest up (q, x, y) (q', x', y') =
+    let same : q ≡ q' = row-one (scale x0 x1) (gap x0 x1) b c (stand m) l q q' rest (up refl).0 (up refl).1 x x' in
+    passed-one b c m l q r s y (subst (λ z. Passed b c m l z s) (sym same) y')
+fate-one x0 x1 b c m l Invalid r s _ _ x y = x.lower ∙ sym y.lower
+fate-one x0 x1 b c m l Jerkless r s _ _ x y = x.lower ∙ sym y.lower
+fate-one x0 x1 b c m l Stuck r s _ _ x y = x.lower ∙ sym y.lower
+fate-one x0 x1 b c m l Here r s _ _ x y = x.lower ∙ sym y.lower
+fate-one x0 x1 b c m l Line r s _ _ x y = absurd x.lower
+fate-one x0 x1 b c m l Endless r s _ _ x y = x.lower ∙ sym y.lower
+fate-one x0 x1 b c m l Outside r s _ _ x y = x.lower ∙ sym y.lower
+
+abbrev order : plan-Kind → ℕ
+order Invalid = 0
+order Line = 1
+order Moves = 2
+order _ = 3
+
+abbrev Other-than-bad : plan-Kind → Type 0
+Other-than-bad k = k ≢ Invalid
+
+line-good : Other-than-bad Line
+line-good e = let h : 1 ≡ 0 = ap order e in absurd omega
+
+moves-good : Other-than-bad Moves
+moves-good e = let h : 2 ≡ 0 = ap order e in absurd omega
+
+-- One answer of velocity control to an acceleration of 0.
+pub velocity-rest : (u b w f a j : ℕ) (r s : Answered) → value f ≡ Q0 → j ≢ infinity
+    → Velocity u b w f a j r → Velocity u b w f a j s → r ≡ s
+velocity-rest u b w f a j r s rest ends x y =
+    let rate : (k : plan-Kind) → Other-than-bad k → VelocityKind u b w f a j k → RateKind u w b f a j k =
+        λ k ne h. velocity-rate u b w f a j k ends ne h in
+    let none : (k : plan-Kind) → k ≡ Line → VelocityKind u b w f a j k → ⊥ =
+        λ k is h. no-line u w b f a j rest (rate Line line-good (subst (VelocityKind u b w f a j) is h)) in
+    let (k, kind, x') = fate (VelocityKind u b w f a j) u w b f a j r none x in
+    let (k', kind', y') = fate (VelocityKind u b w f a j) u w b f a j s none y in
+    let up : k ≡ Moves → (Q.𝟘 ≼ value (stand a)) × (Q.𝟘 ≼ value j) = λ is.
+        let range = (rate-moves u w b f a j (rate Moves moves-good (subst (VelocityKind u b w f a j) is kind))).3 in
+        (positive (stand a) range.0, positive j range.1) in
+    fate-one u w b f a j k r s rest up x' (subst (λ z. Fate u w b f a j z s) (one-velocity u b w f a j k' k kind' kind) y')

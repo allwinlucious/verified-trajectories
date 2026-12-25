@@ -100,7 +100,7 @@ static void one_joint() {
 }
 
 static void errors() {
-    const motion::Input bad{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 0, 20}};
+    const motion::Input bad{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, -1, 20}};
     try {
         (void)motion::plan(bad).value();
         CHECK(false);
@@ -110,7 +110,8 @@ static void errors() {
     }
     motion::Joints joints(2);
     joints[0].limits = {1, 4, 30};
-    const auto refused = motion::plan_joints(joints);  // joint 1 has no limits
+    joints[1].limits = {1, -4, 30};
+    const auto refused = motion::plan_joints(joints);
     CHECK(refused.error() == Error::invalid_input && refused.joint() == 1);
     try {
         (void)refused.value();
@@ -119,6 +120,10 @@ static void errors() {
         CHECK(std::strstr(error.what(), "joint 1"));
     }
     CHECK(std::strstr(motion::text(Error(77)), "not know"));  // a code of a later library
+    CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {0, 3, 20}}).error() == Error::no_motion);
+    CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, INFINITY, INFINITY}}).error() == Error::unbounded);
+    CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1e12, 0, 0}, {INFINITY, 9e8, 9e8}}).error() == Error::limit_range);
+    CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {INFINITY, INFINITY, 20}}).ok());
     CHECK(motion::Controller::create(0).error() == Error::invalid_input);
     CHECK(motion::JointsController::create(NAN).error() == Error::invalid_input);
     CHECK(motion::Replanner(0).update({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 3, 20}}).error() == Error::invalid_input);

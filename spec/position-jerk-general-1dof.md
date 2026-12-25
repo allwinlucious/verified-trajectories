@@ -297,23 +297,50 @@ For every profile, driven phase by phase from the exact start state in real arit
 
 ### Near a jump of `T*`
 
-The **direct motion** is the quickest one between the two end states, wherever it leads. With a little more time than that,
-the motion that goes furthest can go less far: a car that rolls backwards all the way loses ground while it waits. Then no
-motion just longer than the direct one reaches a `D` beyond the end of the direct one, and `T*` jumps there. A target
-computed in binary64 often lies a rounding error on the far side of the jump. The least motion for exactly that
-target is then a long detour, although a short motion ends a rounding error away. So there, and only there, a
-rounding error of the target is allowed. No other bound changes (owner's decision, 2026-12-24).
+The least time jumps where a motion gets further than every motion that takes a little longer. A target beyond the end of that motion
+has to wait for a much slower one. There are five such places, in each of the two directions:
+
+| | Motion | Why a little more time does not help |
+|---|---|---|
+| 1 | The **direct motion**: the quickest one between the two end states, wherever it leads | Waiting loses ground: a car that rolls backwards all the way ends further back. |
+| 2 | The last one **before a pause**, a stretch of durations at which nothing joins the end states | There is no motion that takes a little longer. |
+| 3 | The first one **after a pause** | As in 1: it is the only motion of its duration. |
+| 4 | The **furthest motion of its duration**, with the acceleration held at its limit | The greatest displacement of a duration rises up to here and falls after it. |
+| 5 | The same without a hold | As in 4. |
+
+The motions 1 to 3 have one ramp of the acceleration each way, or a single ramp. Two end states can be joined by up to three such motions: the direct one, and one on each side of
+a pause. 4 and 5 keep all their ramps. They can fall together with others: the furthest motion can be the direct one, or the one after which the acceleration is no longer held.
+
+A target computed in binary64 often lies a rounding error on the far side of such a jump. The least motion for exactly that
+target is then a long detour, although a short motion ends a rounding error away: up to 1,806 times the time was found. A rounding error in the target must not cost
+a detour. So at these places, and only there, a rounding error of the target is allowed. No other bound changes (owner's decisions, 2026-12-24 for
+the direct motion and 2026-12-25 for the others).
+
+**How the list was found, and that it is complete as far as tests go.** The first versions knew place 1, then 1 and 3, and called each list complete. So the places were searched
+without any formula of them: [`tests/jumps/scan.c`](../tests/jumps/scan.c) asks only `plan` for the least time over a grid of displacements, and narrows every
+interval whose ends differ by more than 1 % down to neighbouring numbers. In 30,000 random pairs of states it found 16,177 jumps, of all sign cases. Each lies at one of the
+five: 9,460 at the end of the direct motion, 4,420 after a pause, 1,566 and 315 at the furthest motion without and with a hold, 416 before a pause. That there is no sixth place is this search, not a proof.
+Another place was suggested for motions with three ramps: the furthest motion of its duration whose acceleration also changes its sign between the peak and the low. So every extreme of the displacement along the motions with
+three ramps was computed for random states, with and without holds, to 60 digits. At none of the 274 with such a change of sign does the least time jump: a quicker motion gets there. All 1,701 jumps found lie at the ends of motions with one ramp each way or at places 4 and 5.
+For 8,505 targets at most two binary64 numbers from them the library's `plan` gives the short motion each time, and the solver alone does so for all but 3,745 at a lone ramp (below). This too is a test, not a proof.
+In 20,000 other pairs it found 10,963 jumps, and at each of them the program now gives the short motion for the target two binary64 numbers past the exact end. The search compares neighbouring numbers, so it cannot
+see a short motion that ends strictly between two of them and has nothing near it: that is the lone ramp below. It also missed that two places can fall together, which random states rarely do and round numbers often.
 
 Write `T*(D)` for the least time at `D`. A returned profile of duration `T` satisfies one of:
 
 1. **Exact:** `T*(D) ≤ 7e3` and `T` is accurate as above to `T*(D)`.
 2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for the one `e` below, where all of these hold:
-   - **Jump.** `D` lies strictly beyond the end of the direct motion and more time loses ground there. In one of the two directions
-     (`D`, velocities and accelerations with their signs, or all negated), that is: with the peak `p = min(A, √(J (vf − v0) + (a0² + af²)/2))` of the direct motion,
+   - **Jump.** `D` lies strictly beyond the end of a motion of the table, and no motion that takes a little longer gets further than that one.
+     `jumps` in [Jump.antt](../rattle/position_jerk_general/specs/Jump.antt) is the exact form. In one of the two directions
+     (`D`, velocities and accelerations with their signs, or all negated) it says for the direct motion: with the peak `p = min(A, √(J (vf − v0) + (a0² + af²)/2))` of the direct motion,
      `2 J vf + af² < p af`, or for `af = a0 = 0` simply `vf < 0`. This is for a direct motion that ends without a last ramp up from below 0 and
-     whose peak is not below `a0`; one that slows down is read backwards in time, which swaps the states and negates their accelerations. The exact
-     form is `jumps` in [Jump.antt](../rattle/position_jerk_general/specs/Jump.antt).
-   - **Only the direct motion.** `e` is the displacement of the direct motion itself: where that is no binary64 number, the next one on the side away
+     whose peak is not below `a0`; one that slows down is read backwards in time, which swaps the states and negates their accelerations.
+     A single ramp with `a0 ≤ 0 ≤ af` takes `vf < af²/(2J)` instead: the speed at which the acceleration passes 0 is negative.
+     For the motion after a pause, which ramps down from `a0 > 0` to `-q` and then up to `af`: `q² = (a0² + af²)/2 − J (vf − v0) > 0` with `q ≥ 0`, `−q ≤ af`,
+     and `2 J vf − af² + 2 q² + a0 q < 0`. The motion before the pause ramps down to `+q` instead, for `q ≤ af`. It needs no further condition, because the pause itself is the reason.
+     For the furthest motion, with `m = J vf − af²/2`, `g = J (vf − v0) + (a0² − af²)/2` and the ramp down to `x > 0`, `x ≤ af`: with a hold `x = A/4 + √(A²/16 − m)`
+     and `g + x² ≥ A²`. Without one `x = (g/s − s)/2` for `s² = g² / (√(4 (2m − g)² − 3 g²) − 2 (2m − g))`, with `2m < g` and `g + x² ≤ A²`. Both need a stretch after them in which the displacement falls.
+   - **Only these motions.** `e` is the displacement of that motion itself: where that is no binary64 number, the next one on the side away
      from `D`. No other number is ever allowed.
    - **Height.** The least time really jumps there: for the next binary64 number on the side of `D`, every motion takes at least `(1 + 2⁻¹⁰) T`.
    - **Rounding.** `|e − D| ≤ 2⁻⁴⁹ (|p0| + |pf|)` and `|e − D| ≤ 2⁻¹⁰ |D|`. For a displacement alone, not a difference of two positions, `|p0| + |pf|` is `|D|`.
@@ -322,27 +349,56 @@ Write `T*(D)` for the least time at `D`. A returned profile of duration `T` sati
    - **Gain.** Every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
 
 Everywhere else `e = D`. In particular no other target is ever allowed between ends at rest. When the two end states have the same
-speed and acceleration, the exact answer always stays, also for a target a rounding error behind: the direct motion is no motion at all, so `e` would be 0. `T*` also jumps in other places, listed under *Other jumps* below. There too the exact
-answer stays, though it can take many times as long. That `T*` jumps
-wherever `jumps` holds was checked numerically and is not a theorem here. **Height** and **Gain** are, for every nearby answer.
+speed and acceleration, the exact answer always stays at the end of the direct motion, also for a target a rounding error
+behind: the direct motion is no motion at all, so `e` would be 0.
+
+**What is proved of `jumps`**, for every valid input (`jump_right` in [Input.antt](../rattle/position_jerk_general/lemmas/Input.antt)): there are an end `c`
+between `e` and `D` with `D` strictly beyond it, a motion to `c` of some duration `T` and a `δ > 0`, so that no motion to any place beyond `c` has a duration from `T` up to `T + δ`.
+So after that motion no motion gets further than it for a while. This alone does not say that `T*` jumps there: an **earlier** motion can already get beyond `c`. For example with `v0 = −1.4296875`,
+`a0 = 1.5625`, `vf = 6.326171875`, `af = 3.625`, `V = 32`, `A = 4`, `J = 1` the motion after the pause ends at `6.0068359375` after 5.5625 s, and `T*` is 2.938 s on both sides of it.
+That `T*` really jumps, by at least `2⁻¹⁰` of the time, is what **Height** and **Gain** ask, and both are proved for every nearby answer. (Until 2026-12-25 this section said that `T*` jumps wherever `jumps` holds.)
+
+So a nearby answer can take **less** time than the least time of the exact target `D`, at all five places. It is the least time for `e`. The theorems in Lean (`closed_isLeast`)
+hold for every real displacement, so they cover `T*(e)` as they cover `T*(D)`. They say nothing about which of the two is answered:
+the tolerance is in this section and in the contract, and is proved in AnTT.
 
 `T` is never above the least time for `D` by more than the accuracy in 1. `ErrorTrajectoryDuration` still implies
 `T*(D) > 7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
 
-**Other jumps, where the exact answer stays.** Often two motions with one ramp each way join the end states, one ramping up first
-and one down first. The quicker is the direct motion. `T*` can jump at the end of the slower one too: the durations at which
-the end states can be joined have a gap, the slower motion is the first after it, and with a little more time the motion that goes furthest goes
-less far. A smaller group starts at a later level of the [Method](#method), because the level `-af` is no motion.
+**How often.** Random pairs of valid states, half of them in round numbers, with a target at the end of every such motion between them that keeps the limits, moved by up to two units in the last place. Counted with
+[`tests/stress_direct.py`](../tests/stress_direct.py), with `--states 8000` and seeds 1 to 3. A detour is an answer longer than that motion. The last rows are states made so that two places fall together or a single ramp joins them, and targets next to the start.
 
-| Targets within two units in the last place of | Targets | Exact answer longer than that motion | of these, Ruckig returns that motion |
-|---|---:|---:|---:|
-| the end of the direct motion | 12,000 | 21 | 14 |
-| the end of the slower motion, where there are two | 12,000 | 2,515 | 2,028 |
+| Targets at the end of | Targets | Detours before | longest, times the time | of these short with Ruckig | Detours now |
+|---|---:|---:|---:|---:|---:|
+| the direct motion | 21,064 | 28 | 11.4 | 22 | 2 |
+| the last before a pause | 317 | 117 | 1,456.5 | 97 | 0 |
+| the first after a pause | 439 | 6 | 3.1 | 4 | 0 |
+| the furthest of its duration, with a hold | 237 | 119 | 27.3 | 29 | 0 |
+| the same without a hold | 614 | 298 | 30.6 | 56 | 0 |
+| places that fall together, and single ramps | 30,420 | 8,382 | 97.0 | 4,002 | 176 |
+| a lone ramp that ends at no binary64 number | 2,164 | 2,164 | 281.3 | 617 | 2,164 |
+| any of these, at or near displacement 0 | 274 | 24 | 14.1 | 7 | 24 |
 
-Counted on random states with [`tests/stress_direct.py`](../tests/stress_direct.py). In the second row the exact answer takes up to 283 times as long. These jumps get no
-tolerance (decision of 2026-12-24): to state one, the rule would also have to say where the gap ends, and `jumps` does not give that. The first
-kind needs no such condition, and a tolerance that is not tied to a proved, plainly stated place is what let wrong answers through
-before. A caller who computes such a target from the end of a motion can plan to that motion's own end, a step nearer.
+Before means with the rule at places 1 and 3 only. The 178 detours that are left outside the last two rows are at most 0.13 % longer than the short motion.
+
+No answer got longer than before in any row. A refusal of such a target counts as a failure, and there is none.
+
+**Where the detour stays, 1: a lone ramp.** A single ramp whose acceleration keeps its sign, from `a0` to `af ≠ a0` with `a0 af > 0`, is the only motion of its duration, and there is none for a while before it and after it.
+So `T*` is short at its displacement `c` alone. If `c` is a binary64 number, `e = c` and the rule applies. If it is none, every number near it needs the detour, also the `e` that the rule allows, and the exact answer stays:
+all 2,164 such targets, up to 281 times the time. For example `v0 = 1/8`, `a0 = 3/4`, `vf = 3/8`, `af = 1/4`, `V = A = J = 1` with the target `13/96` rounded takes 4.1 s and not 0.5 s. It needs `2 J (vf − v0) = ±(af² − a0²)` exactly in the numbers given, or so nearly that no number lies among the few short displacements.
+The rule cannot cover it as it is: it would have to allow a duration that is right for `c` and for no binary64 number, which changes what `e` is in every clause of the contract. In velocity control there is no such jump.
+
+**Where the detour stays, 2: at and near displacement 0.** **Rounding** allows `e` only within `2⁻¹⁰ |D|` of the target, so for `D = 0` only `e = 0`, and for a `D` below about `2¹⁰` rounding errors of the move not the end of every short motion.
+That bound keeps a motion the wrong way and no motion at all out of the contract (below), so it stays. For example `v0 = 0.24`, `a0 = −0.8`, `vf = 0`, `af = 0.4`, `V = 3`, `A = J = 1` with the target 0: in decimals the direct motion ends
+at 0 after 1.2 s, in binary64 at `−4.3·10⁻¹⁷`, and the answer takes 2.8 s. Of 10,428 targets at or near 0, made so that a motion of each kind ends there, 246 take a detour, up to 95 times the time: 184 of 345 at a turn without a hold, 12 of 24 with one, 19 of 138
+before a pause, 2 of 132 after one and 29 of 9,789 at the direct motion.
+
+Both cases have a start and a target in motion. There `plan` of the library [raises the limits by a hair](library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding) where that saves a detour, and none of these targets took one through it.
+
+Elsewhere the exact answer stays only where it costs less than 0.13 %: where the gain is below the `2⁻¹⁰` that **Height** and **Gain** ask for, or below the `5·2⁻¹²` that the program asks for.
+
+**The contract allows the short motion and does not demand it.** The least motion to the exact `D` is a right answer too, so no clause
+refuses a program that gives the detour. `tests/stress_direct.py` does: it fails on any detour that is more than 0.13 % longer, except in the two cases above.
 
 **Why each condition is there.** The first version of this section, of the same day, asked only for **End** and **Gain**. The end tolerance
 grows with the limit, so for a small move under a large limit it is larger than the whole move, and a motion the wrong way, one that
@@ -350,7 +406,7 @@ stops half-way and no motion at all met that contract. The second version asked 
 `2⁻⁵⁰` of the move's size with `|p0| + |pf|` in it. A second review showed that this still admits wrong answers, for two reasons:
 
 - With end speeds of `1e-100` the least time jumps by some `1e-94 s`. That is a jump, but the gain of `2⁻¹⁰` came from the
-  ordinary slope of `T*`. **Height** now asks the jump itself to be that high, and with **Only the direct motion** nothing but the jump can give the gain.
+  ordinary slope of `T*`. **Height** now asks the jump itself to be that high, and with **Only these motions** nothing but the jump can give the gain.
 - Between two positions near `2³¹` that differ by one step, `2⁻²²`, a rounding error of the positions is larger than the move. The second part of **Rounding** now
   keeps `e` within a thousandth of `D`.
 
@@ -362,7 +418,7 @@ wrong way, stops half-way or goes twice as far. It never takes no time either: t
 relative to the change alone covers it, and the exact answer is a detour. The same change from `v0 = 0` gets that detour.
 
 [`tests/attacks/`](../tests/attacks/) keeps the wrong programs of both reviews. For any input, not only the examples, a proof there says that an answer which
-saves `2⁻¹⁰` of the time is refused when the direct motion ends further from `D` than `2⁻¹⁰ |D|`.
+saves `2⁻¹⁰` of the time is refused when `jumps` holds for no displacement within `2⁻¹⁰ |D|` of `D`, or for none within `2⁻⁴⁹ (|p0| + |pf|)`.
 
 The solver tries `e` where a floating-point estimate places the input next to a jump, and decides
 everything else by exact comparisons. That it finds every nearby answer is tested, not proved.

@@ -1,0 +1,137 @@
+-- For each kind of input with an infinite or a zero limit, the contract of `plan` allows only the answers of that kind.
+from Rattle.attack_limits.specs use Answers, One-phase
+from Rattle.attack_unlimited.specs use Fits
+from Rattle.attack_unlimited.specs.Lemmas.Kinds use only_position, only_trapezoid, only_velocity
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use
+    extended, infinity, told, Bent, Finite, Fitting, Loosened, Opened, OpenedAt, Planned, PlannedFor, Slid, Speeding, Turning
+from Rattle.motion.types use input-Error, input-Input, Position, Velocity, sample-Trajectory
+use Rattle.unlimited.specs as U
+from Rattle.unlimited.types use
+    plan-Answer, plan-Error, Still, Steady, Moving, InvalidInput, WithoutJerk, NoMotion, Unbounded, LimitRange, TrajectoryDuration,
+    plan-Kind, Invalid, Jerkless, Stuck, Here, Line, Endless, Outside, Moves
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ℕ, ◌≡◌, ◌⊎◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- How the answers a of rattle/unlimited become those of `plan`.
+abbrev Carries : {M : Type 0} → (Result (plan-Answer M) plan-Error → Result sample-Trajectory input-Error → Type 0) → Type 0
+Carries {M} R =
+    ((r : Result sample-Trajectory input-Error) → R (Ok Still) r → Answers Here r)
+    × ((T : ℕ) (r : Result sample-Trajectory input-Error) → R (Ok (Steady T)) r → (tr : sample-Trajectory) × (r ≡ Ok tr) × One-phase tr)
+    × ((m : M) (r : Result sample-Trajectory input-Error) → R (Ok (Moving m)) r → (tr : sample-Trajectory) × (r ≡ Ok tr))
+    × ((e : plan-Error) (r : Result sample-Trajectory input-Error) → R (Err e) r → r ≡ Err (told e))
+
+carried : {M : Type 0} (R : Result (plan-Answer M) plan-Error → Result sample-Trajectory input-Error → Type 0) → Carries R
+    → (k : plan-Kind) (a : Result (plan-Answer M) plan-Error) (r : Result sample-Trajectory input-Error) → Fits k a → R a r → Answers k r
+carried R c Invalid a r fits h = c.3 InvalidInput r (subst (λ x. R x r) fits h)
+carried R c Jerkless a r fits h = c.3 WithoutJerk r (subst (λ x. R x r) fits h)
+carried R c Stuck a r fits h = c.3 NoMotion r (subst (λ x. R x r) fits h)
+carried R c Here a r fits h = c.0 r (subst (λ x. R x r) fits h)
+carried R c Line a r (inl (T, fits)) h = inl (c.1 T r (subst (λ x. R x r) fits h))
+carried R c Line a r (inr fits) h = inr (c.3 TrajectoryDuration r (subst (λ x. R x r) fits h))
+carried R c Endless a r fits h = c.3 Unbounded r (subst (λ x. R x r) fits h)
+carried R c Outside a r fits h = c.3 LimitRange r (subst (λ x. R x r) fits h)
+carried R c Moves a r (inl (m, fits)) h = inl (c.2 m r (subst (λ x. R x r) fits h))
+carried R c Moves a r (inr (inl fits)) h = inr (inl (c.3 LimitRange r (subst (λ x. R x r) fits h)))
+carried R c Moves a r (inr (inr fits)) h = inr (inr (c.3 TrajectoryDuration r (subst (λ x. R x r) fits h)))
+
+slid : (i : input-Input) → Carries (Slid i)
+slid i = (still, steady, moving, fails)
+  where
+    still : (r : Result sample-Trajectory input-Error) → Slid i (Ok Still) r → Answers Here r
+    still (Ok tr) h = (tr, refl, (h.10, h.12, h.13, h.14), h.11)
+    still (Err e) h = absurd h
+    steady : (T : ℕ) (r : Result sample-Trajectory input-Error) → Slid i (Ok (Steady T)) r → (tr : sample-Trajectory) × (r ≡ Ok tr) × One-phase tr
+    steady T (Ok tr) h = (tr, refl, (h.10, h.12, h.13, h.14))
+    steady T (Err e) h = absurd h
+    moving : (m : U.Phases) (r : Result sample-Trajectory input-Error) → Slid i (Ok (Moving m)) r → (tr : sample-Trajectory) × (r ≡ Ok tr)
+    moving m (Ok tr) h = (tr, refl)
+    moving ((_, _, _, _), _) (Err e) h = absurd h
+    fails : (e : plan-Error) (r : Result sample-Trajectory input-Error) → Slid i (Err e) r → r ≡ Err (told e)
+    fails e (Ok tr) h = absurd h
+    fails e (Err e') h = ap Err h
+
+turning : (i : input-Input) → Carries (Turning i)
+turning i = (still, steady, moving, fails)
+  where
+    still : (r : Result sample-Trajectory input-Error) → Turning i (Ok Still) r → Answers Here r
+    still (Ok tr) h = (tr, refl, (h.10, h.12, h.13, h.14), h.11)
+    still (Err e) h = absurd h
+    steady : (T : ℕ) (r : Result sample-Trajectory input-Error) → Turning i (Ok (Steady T)) r → (tr : sample-Trajectory) × (r ≡ Ok tr) × One-phase tr
+    steady T (Ok tr) h = (tr, refl, (h.10, h.12, h.13, h.14))
+    steady T (Err e) h = absurd h
+    moving : (m : U.Phases) (r : Result sample-Trajectory input-Error) → Turning i (Ok (Moving m)) r → (tr : sample-Trajectory) × (r ≡ Ok tr)
+    moving m (Ok tr) h = (tr, refl)
+    moving ((_, _, _, _), _) (Err e) h = absurd h
+    fails : (e : plan-Error) (r : Result sample-Trajectory input-Error) → Turning i (Err e) r → r ≡ Err (told e)
+    fails e (Ok tr) h = absurd h
+    fails e (Err e') h = ap Err h
+
+bent : (i : input-Input) → Carries (Bent i)
+bent i = (still, steady, moving, fails)
+  where
+    still : (r : Result sample-Trajectory input-Error) → Bent i (Ok Still) r → Answers Here r
+    still (Ok tr) h = (tr, refl, (h.10, h.12, h.13, h.14), h.11)
+    still (Err e) h = absurd h
+    steady : (T : ℕ) (r : Result sample-Trajectory input-Error) → Bent i (Ok (Steady T)) r → (tr : sample-Trajectory) × (r ≡ Ok tr) × One-phase tr
+    steady T (Ok tr) h = (tr, refl, (h.10, h.12, h.13, h.14))
+    steady T (Err e) h = absurd h
+    moving : (m : U.Rows) (r : Result sample-Trajectory input-Error) → Bent i (Ok (Moving m)) r → (tr : sample-Trajectory) × (r ≡ Ok tr)
+    moving m (Ok tr) h = (tr, refl)
+    moving (_, (_, _, _, _, _), _, _) (Err e) h = absurd h
+    fails : (e : plan-Error) (r : Result sample-Trajectory input-Error) → Bent i (Err e) r → r ≡ Err (told e)
+    fails e (Ok tr) h = absurd h
+    fails e (Err e') h = ap Err h
+
+other-control : Velocity ≡ Position → ⊥
+other-control h = grind_qf only h
+
+-- Position control, with a jerk limit and without.
+pub position-kind : (i : input-Input) (r : Result sample-Trajectory input-Error) (k : plan-Kind) → extended i ≡ true → i.control ≡ Position
+    → eqb (to_bits i.limits.j_max) infinity ≡ false → Fitting i
+    → ((v a : ℕ) → Speeding i v → Loosened (to_bits i.current.a) (to_bits i.limits.a_max) a
+        → U.PositionKind (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v)
+            (to_bits i.target.a) v a (to_bits i.limits.j_max) k)
+    → Planned i r → Answers k r
+position-kind i r k opens control limited fit is plan = go (subst (λ b. PlannedFor b i r) opens plan)
+  where
+    at : OpenedAt Position false i r → Answers k r
+    at (v, speeding, (a, loose, (ans, answer, carry))) =
+      carried (Bent i) (bent i) k ans r (only_position _ _ _ _ _ _ v a _ k (is v a speeding loose) ans answer) carry
+    go : Opened i r → Answers k r
+    go (inl bad) = absurd (bad.lower.0 fit)
+    go (inr (inl bad)) = absurd (other-control (sym bad.lower.0 ∙ control))
+    go (inr (inr (_, h))) = at (subst (λ b. OpenedAt Position b i r) limited (subst (λ c. OpenedAt c (eqb (to_bits i.limits.j_max) infinity) i r) control h))
+
+pub trapezoid-kind : (i : input-Input) (r : Result sample-Trajectory input-Error) (k : plan-Kind) → extended i ≡ true → i.control ≡ Position
+    → eqb (to_bits i.limits.j_max) infinity ≡ true → Fitting i
+    → ((v : ℕ) → Speeding i v
+        → U.TrapezoidKind (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits i.target.a) v
+            (to_bits i.limits.a_max) k)
+    → Planned i r → Answers k r
+trapezoid-kind i r k opens control free fit is plan = go (subst (λ b. PlannedFor b i r) opens plan)
+  where
+    at : OpenedAt Position true i r → Answers k r
+    at (v, speeding, (ans, answer, carry)) =
+      carried (Slid i) (slid i) k ans r (only_trapezoid _ _ _ _ _ v _ k (is v speeding) ans answer) carry
+    go : Opened i r → Answers k r
+    go (inl bad) = absurd (bad.lower.0 fit)
+    go (inr (inl bad)) = absurd (other-control (sym bad.lower.0 ∙ control))
+    go (inr (inr (_, h))) = at (subst (λ b. OpenedAt Position b i r) free (subst (λ c. OpenedAt c (eqb (to_bits i.limits.j_max) infinity) i r) control h))
+
+-- Velocity control with a jerk limit.
+pub velocity-kind : (i : input-Input) (r : Result sample-Trajectory input-Error) (k : plan-Kind) → extended i ≡ true → i.control ≡ Velocity
+    → eqb (to_bits i.limits.j_max) infinity ≡ false → Fitting i → Finite (to_bits i.current.p)
+    → ((a : ℕ) → Loosened (to_bits i.current.a) (to_bits i.limits.a_max) a
+        → U.VelocityKind (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) a (to_bits i.limits.j_max) k)
+    → Planned i r → Answers k r
+velocity-kind i r k opens control limited fit place is plan = go (subst (λ b. PlannedFor b i r) opens plan)
+  where
+    at : OpenedAt Velocity false i r → Answers k r
+    at (_, (a, loose, (ans, answer, carry))) =
+      carried (Turning i) (turning i) k ans r (only_velocity _ _ _ _ a _ k (is a loose) ans answer) carry
+    go : Opened i r → Answers k r
+    go (inl bad) = absurd (bad.lower.0 fit)
+    go (inr (inl bad)) = absurd (bad.lower.1 place)
+    go (inr (inr (_, h))) = at (subst (λ b. OpenedAt Velocity b i r) limited (subst (λ c. OpenedAt c (eqb (to_bits i.limits.j_max) infinity) i r) control h))

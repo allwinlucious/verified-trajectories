@@ -87,7 +87,7 @@ binary64 number; otherwise the input goes to the next row that applies.
   |---|---|---|
   | `|a|` | `≤ a_max (1 + 2·10⁻¹²)` | every `t ≥ 0`, exact state and samples |
   | `|v|`, position control | `≤ v_max (1 + 2·10⁻¹²)` | every `t` up to the end, and every `t` if `af = 0`; exact state and samples |
-  | change of `a`, finite `j_max` | `|a(t) − a(s)| ≤ j_max (t − s)` | exact state, `s ≤ t <` end |
+  | change of `a`, finite `j_max` | `|a(t) − a(s)| ≤ j_max (1 + 10⁻¹²) (t − s)`, and without the `10⁻¹²` where [no limit was raised](#a-start-that-misses-a-limit-by-its-rounding) | exact state, `s ≤ t <` end |
   | state where the phases end | within the solver's tolerance of the target (table below) | the end |
   | state after the end, at `τ` past it | `a = af`, `v = vf + af τ`; in position control `p = pf + vf τ + af τ²/2` | `t > 0`, exact state |
   | samples after the end | `a = af`; if `af = 0`, `v = vf`; if also `vf = 0`, in position control, `p = pf` | `t > 0` |
@@ -119,7 +119,8 @@ binary64 number; otherwise the input goes to the next row that applies.
   | `position_jerk_state` | `v`: `8·2⁻⁵² s + 2⁻¹⁰⁰⁰`; `p`: `8·2⁻⁵² s T + 2⁻¹⁰⁰⁰` |
   | `position_jerk_general` | `v`: `2⁻⁴³ q`; `p`: `2⁻⁴³ q (T + 2⁻¹⁰²² / j_max)`, with `q` the sum of the speeds of its row (`own-pace`), from rest to rest twice the top speed |
 
-  These four solvers may answer for the displacement of the direct motion, `e`, instead of the asked one, `d`, where the
+  These four solvers may answer for the displacement of the direct motion, `e` (`position_jerk_general` also of the last motion before a pause, the first one after it, and the furthest of its duration),
+  instead of the asked one, `d`, where the
   least time jumps between the two ([position-state-1dof.md](position-state-1dof.md#near-a-jump-of-t)). The two tables say
   what that means for the end. The first holds for the asked target in every case: `e` lies within its tolerance. The
   second is measured from the start plus the displacement that counts (for `velocity_state` the change of velocity),
@@ -215,9 +216,9 @@ first joint that breaks a rule, and the first rule that it breaks. The numbers a
 | 1 | control | (C only) `control` is 0 or 1 | |
 | 2 | line | | (C only) `line` is 0 or 1 |
 | 3 | joints | | there is at least one joint (from C: 1 to 32) |
-| 4 | speed limit | position control: `v_max` in `[1e-6, 1e9)` | `v_max` in `[1e-6, 1e9)` |
-| 5 | acceleration limit | `a_max` in `[1e-6, 1e9)` | the same |
-| 6 | jerk limit | `j_max` in `[1e-6, 1e9)`, or `+∞` | `j_max` in `[1e-6, 1e9)` |
+| 4 | speed limit | position control: `v_max` in `[1e-6, 1e9)`, or 0 or `+∞` | `v_max` in `[1e-6, 1e9)` |
+| 5 | acceleration limit | `a_max` in `[1e-6, 1e9)`, or 0 or `+∞` | `a_max` in `[1e-6, 1e9)` |
+| 6 | jerk limit | `j_max` in `[1e-6, 1e9)`, or 0 or `+∞` | `j_max` in `[1e-6, 1e9)` |
 | 7 | current position | `p0` finite | `start` finite |
 | 8 | current velocity | `v0` finite | |
 | 9 | current acceleration | finite `j_max`: `a0` finite | |
@@ -242,6 +243,9 @@ first joint that breaks a rule, and the first rule that it breaks. The numbers a
   already past the limit. Rule 20 is its mirror in time.
 - *The value concerned* is the field that the rule is about (`v0` for rule 19, `vf` for rule 20), the binary64
   `target − start` for rule 13, and 0 for rules 1 to 3.
+- *Next to an infinite or a zero limit* (since 2026-12-25; before, rules 4 and 5 refused it): with a zero limit rules 15 to 20 are not asked, because
+  a state past a limit is then the error `NoMotion` and not an invalid input. An infinite limit is never past. See
+  [unlimited-and-zero-limits.md](unlimited-and-zero-limits.md#in-the-library).
 - Rule 13 is broken by finite numbers only if their difference is too large for binary64.
 - The order puts the limits first, then what is not a number, then what is past a limit, so that a reason never rests on
   a number that is itself refused.
@@ -259,7 +263,8 @@ trajectory. It refuses what `sample` refuses, except a state too large for binar
 Proved: from `t` on, for some time that is not 0, the exact acceleration is that at `t` plus the jerk times the time
 since. At `t = 0` of a motion that takes no time `sample` gives the current state, and right after it the target. There the
 acceleration can jump, which is no rate, and the jerk is 0. This leaves one value at each `t`, and it is a finite word.
-Before the end its size is within every jerk limit that the motion keeps to, so within `j_max`, with no tolerance. From
+Before the end its size is within every jerk limit that the motion keeps to. That is `j_max` with no tolerance, or where a
+[raise](#a-start-that-misses-a-limit-by-its-rounding) saves a detour the raised one, at most `j_max (1 + 10⁻¹²)`. From
 the end on it is 0, for a motion of `plan` that takes no time from `t = 0` on.
 
 **Each joint's own shortest time.** `shortest_times(axes)` gives for each joint the time it would need alone, under its
@@ -299,14 +304,17 @@ the next `update` plans from the current state of its input, whatever that is. T
   meaningless input also during a stop, which then did not go on, and Python used to read its arguments first.)
 - It starts from the last commanded state, which the controller knows, so that the stop itself needs no input but the
   limits. The limits are an argument because a stop often may use more than the motion did.
-- **Every limit of a stop is checked**, `v_max` too: each must be in `[1e-6, 1e9)`, or `+∞` for `j_max`. Velocity control
+- **Every limit of a stop is checked**, `v_max` too: each must be in `[1e-6, 1e9)`, infinite or zero
+  ([unlimited-and-zero-limits.md](unlimited-and-zero-limits.md#in-the-library); until 2026-12-25 only `j_max` could be infinite, and none zero). Velocity control
   does not read `v_max`, so a stop that left it to velocity control accepted a NaN or a negative `v_max`, and then did
   not keep the exact bounds that a stop from a state within the limits has. (Changed on 2026-12-24.)
 - Calls on one controller must not overlap, or a stop is lost. How to ask for one from another thread is in
   [many-axes-loop.md](many-axes-loop.md#the-protective-stop).
 - Before the first `update` there is no commanded state, so `stop` is `ErrorInvalidInput`. **A refused stop does not
   stop**: the controller goes on as before. The other causes are limits out of range, an acceleration past `a_max`
-  (beyond the tolerance `τ`) and a stop of more than `7e3` s.
+  (beyond the tolerance `τ`) and a stop of more than `7e3` s. With infinite or zero limits there are three more: `NoMotion` for an axis that
+  cannot come to rest because `a_max` or `j_max` is zero, `Unbounded` for one that moves with neither of the two limited, and `LimitRange` where
+  a stop without `a_max` might need 1e9 or more.
 - A `stop` during a stop plans again, from the state reached.
 
 **Which stop.** From a state within the limits (`|v| ≤ v_max`, `|a| ≤ a_max`, `|v + a|a|/(2 j_max)| ≤ v_max`, all
@@ -507,6 +515,7 @@ contract differs from the text above and from *What a calculation reports* in th
   rule did not look at the distance at all: forged words that take no time from `p0 ≠ pf` were "at `pf`" at `0`, where
   `sample` gives `p0`.)
 - **A target next to a jump of the least time.** There `plan` may answer with the direct motion between the two end states,
+  or, in `position_jerk_general`, with the last one before or the first one after a pause, or the furthest of its duration ([where](position-jerk-general-1dof.md#near-a-jump-of-t)),
   which ends at `p0 + e` instead of `pf = p0 + d` (`Counts`, in [The first version](#the-first-version)). The rule above holds for `e`: the phases end near
   `p0 + e`. But the question is about `pf`, and `Near` is still measured from there. Far from 0, `|e − d|`, a rounding error of the two ends,
   can be much more than `c u T`; then the end does not count as the target, and `first_time_at(pf, after)` speaks of the phases alone:
@@ -520,7 +529,7 @@ contract differs from the text above and from *What a calculation reports* in th
     Example: `p0 = −94042.911931114`, a move of `d = 1.478934·10⁻⁵`, `e = 1.478931·10⁻⁵`, farthest point `1.4789315·10⁻⁵`. Or
     it ends there: `p0 + e` is its farthest point, and it still moves toward `pf`. Example: `p0 = 3000`, `e = 0.0209465827960`, `pf` one
     binary64 number past the end, `vf = +0.296`. (Until 2026-12-25 only the first way was named here.) Jumps with
-    `|d| > |e|` are rare, 12 of 22,482 random states with a jump. In the review, 5 of the 12 found among 30,000 random states were of the second kind.
+    `|d| > |e|` are rare, 12 of 22,482 random states with a jump (counted for the direct motion and the first one after a pause). In the review, 5 of the 12 found among 30,000 random states were of the second kind.
     The positions are `6·10⁹` times the move in the first example, and `10⁵` times in the second.
 
   In both cases `sample` holds `pf` from `T` on, `|e − d|` away from `p(T)`. The rule was not widened to "ends near `p0 + e`": the
@@ -647,6 +656,116 @@ not have to be bitwise equal. A `None` axis's rest is its own `T_old,i − k δ`
 synchronized group's rest is `(K_S − k) δ` with the group's old cycle count `K_S`, a `None` axis's rest is
 `(K_i − k) δ` with its own state's old count `K_i`, and a rest is `0` once that axis has ended.
 
+## A start that misses a limit by its rounding
+
+The contract of `plan` is `Planned` and `Safe` in [`Raise.antt`](../rattle/motion/specs/Raise.antt) of `motion`, that of joints that arrive together `Arranged` in [`Raise.antt`](../rattle/group_motion/specs/Raise.antt) of `group_motion`.
+
+A motion that arrives at its target in motion is often the only one of its duration: it runs at full jerk or at a limit until the end. A state sampled on its way is
+rounded, and can lie beyond it by a hair. Then the target can only be reached by turning back and coming again, and `plan` rightly answers with that detour. A rounding error must
+not cost a detour (owner's decision, 2026-12-25). At the target this is the tolerance of [position-jerk-general-1dof.md](position-jerk-general-1dof.md#near-a-jump-of-t). At the start it is this rule, one for `plan`,
+`plan_joints`, `replan` and the two loops:
+
+1. **The limits as given come first.** The solver answers under them, as before. Let `T` be the duration of its answer, or `∞` if it refuses the duration as too long. Any other error stays: `InvalidInput`,
+   and `NoMotion`, `Unbounded` and `LimitRange` of a joint with an [infinite or a zero limit](unlimited-and-zero-limits.md#in-the-library).
+2. **Raised limits.** For a whole number `k` from 1 to 1024, `v_max` (in position control), `a_max` and `j_max` are each replaced by the `k`-th binary64 number after
+   it, or by the largest number below `1e9` if that comes first. No limit, `∞`, stays. With a limit of zero nothing is raised at all: such a joint has at most one motion, so there is nothing to choose. That is a share of at most `2⁻⁴² ≈ 2.3·10⁻¹³` of each.
+3. **Only for a detour, from a start within the raised limits.** The answer under raised limits, of duration `T'`, counts only if `(1 + 2⁻¹⁰) T' ≤ T`, compared exactly, and if the start is
+   within these limits: `|a0|` with a jerk limit, and in position control `|v0|` and with a jerk limit also the speed that is left when `a0` is taken away. An infinite limit asks nothing.
+   So a start that misses a limit by more than `2.3·10⁻¹³` is accepted up to `10⁻¹²`, as ever, but gets no raise. Reason: from such a start no bound of `10⁻¹²` on the whole motion could be kept.
+4. **No more than needed.** `k` is such that the answer for `k` counts and that for `k − 1` does not (for `k = 1`, the limits as given). A bisection finds it in 10 steps.
+   If the answer for 1024 does not count, nothing is raised.
+5. **Only on the way to a target in motion.** With `vf = af = 0` nothing is raised, and neither with `v0 = a0 = 0`: a joint at rest is not on the way of a motion that a sample could have
+   missed by its rounding. So a plan from rest or to rest is the single solve that it was. In a group some joint has to start in motion and some target has to be in motion.
+6. **Only with room below `1e9`.** In position control `v_max` has to be `∞` or at most `999999999`. With a finite limit beyond that nothing is raised.
+
+Without a `k` the answer of 1 stays. For joints that arrive together, `T` is their common duration and one `k` counts for all of them that take part. A joint takes part if point 6 allows it and its start is within
+its limits raised by 1024 (point 3). Any other keeps its limits as given, and does not turn the rule off for the rest. For each `k` that is tried the starts of all joints that take part have to be within the limits
+raised by that `k`. Raising only the joints controlled by position left 120 of 219 detours in groups of three.
+
+The end is not touched: the motion ends on the target within the bounds that hold without the rule. Neither is the choice of the input: what is refused as invalid stays refused.
+The answer can take **less** than the least time under the limits as given. It takes the least time under the raised ones, by the solver's own contract.
+
+**What changes in the promises.** `|a|` and `|v|` keep the bounds of *The motion itself*, `2·10⁻¹²`, which already have room for it. The bound on the change of `a` becomes `j_max (1 + 10⁻¹²)`, and that
+on the jerk at a time likewise. Where limits were raised, and, unless a limit is zero, from every start within the limits as given (point 3 says what counts), `|v|` and `|a|` pass their limits by at most a relative `10⁻¹²`, the solvers' own
+errors included. The largest of those is `2⁻⁴³`, on the speed in `position_jerk_general`.
+
+**Why at most 1024.** `plan` accepts a start that passes a limit by up to `10⁻¹²`, and has to accept every state of its own motion. The speed that is left without the acceleration, `|v + a|a| / (2 j_max)|`, is
+the critical one: it is counted with the jerk limit as given, so the raise of `v_max` counts once in it and that of `j_max` twice. With the error of the solver it passes `v_max` by at most
+`3·1024·2⁻⁵² + 2⁻⁴³ ≈ 8·10⁻¹³`, and the rest is room for the rounding of the state. The first version of this rule allowed 2048, and a review found a motion with `k = 1900` whose states `plan` refused. From
+about 1330 on the sum is past `10⁻¹²`. The step from the raised limits to those given is proved (`accepted` in [`Raise.antt`](../rattle/motion/lemmas/Raise.antt)): *if* an exact state is within the raised limits up to `2⁻⁴³`, *and* the speed that is left
+without its acceleration is too, then both are within those given up to `9·10⁻¹³`. That the states of a motion meet the second condition is not proved, and no other proof uses this lemma.
+That the rounded states are accepted is tested, for one joint, a group, the controller and the loop.
+Near the end of a motion that arrives with an acceleration, the speed that is left without it can pass `v_max` by far more, with or without a raise. A new target is refused there, as before.
+
+**Why a raise stops below `1e9`.** No limit from `1e9` on is accepted. Without the stop a joint with, say, `a_max = 999999999.9998` got no raise at all, since 1024 numbers further the input is invalid, and with it no joint of its group.
+
+**Why `v_max` needs more room.** `plan` refuses a state whose speed, or the speed left without its acceleration, is `1e9` or more, whatever the limit. A motion may pass `v_max` by `10⁻¹²`, so next to `1e9` it could have states
+that are no starts. A review found one, under a limit just below. At `999999999` that room is 1, a thousand times what `10⁻¹²` of `1e9` is, so no raised motion comes near. An acceleration or a jerk has no such bound on what is left. Who means no
+speed limit should give `∞`, which keeps the rule. (Even without a raise some rounded states of a motion under the very last limits below `1e9` are refused, by the error of the solver alone.)
+
+**Measured** on random joints, each planned once and then again from the rounded sample at 0.1, 0.3, 0.5, 0.7 and 0.9 of the way. A detour takes more than `2⁻¹⁰` longer than what was left of the
+motion. (About 15 % of the joints in position control have no jerk limit; joints in groups are controlled by velocity with a chance of 0.3.) *Before* is the library without this rule and without that of
+[position-jerk-general-1dof.md](position-jerk-general-1dof.md#near-a-jump-of-t) for its last three places, *now* the one with both.
+
+| Replans | Number | Detours before | Now | Worst delay before | Now | `k`: median, 95 %, largest |
+|---|---:|---:|---:|---:|---:|---|
+| one joint, position control, target in motion | 15,000 | 402 | 0 | 23 s | 3 ms | 7, 59, 507 |
+| one joint, velocity control, target in motion | 15,000 | 102 | 2 | 41 s | 13 ms | 6, 53, 603 |
+| three joints together, targets in motion | 15,000 | 416 | 0 | 157 s | 75 ns | 2, 19, 193 |
+| six joints together, targets in motion | 7,020 | 229 | 0 | 157 s | 44 ns | 2, 15, 39 |
+| one joint and three, targets at rest | 22,500 | 0 | 0 | 0.07 ms | 0.07 ms | never used |
+
+The rule was never used where there was no detour. The two that are left would need `k = 1148` and `k = 2896`: they change the speed by so little that one rounding step of it is `1.9·10⁻¹³` and `5.5·10⁻¹³` of the change, about as much as the largest raise.
+With the cap at 2048 one of the two was left, so the lower cap costs one cure in about 100 in velocity control and none in the other rows.
+
+**With the rule of the solver.** The solver may answer for a target a rounding error off where the least time jumps, but not where the target is near displacement 0 or at the end of a lone ramp
+([why](position-jerk-general-1dof.md#near-a-jump-of-t)). Start and target are in motion there, so this rule applies. Targets at such jumps, each rounded:
+
+| Targets | Number | Detours, solver alone | `plan` | Longest, times the time, solver alone |
+|---|---:|---:|---:|---:|
+| a lone ramp that ends at no binary64 number | 841 | 833 | 0 | 266 |
+| at or near displacement 0 | 10,428 | 246 | 0 | 94.7 |
+| other jumps | 19,992 | 0 | 0 | 1 |
+| at or near displacement 0, from rest or to rest (nothing is raised) | 35,530 | 0 | 0 | 1 |
+
+They needed `k ≤ 9` at lone ramps and `k ≤ 14` near 0. As a group of two equal joints none had a detour either. In no case are the two rules together slower than one of them alone by more than a relative `10⁻⁷`, but for the one replan that the
+lower cap leaves.
+
+**In every cycle.** A caller that plans again in every cycle with `plan` uses up the room, since each new state is rounded again. Of 500 joints planned again 60 times on the way, 190 arrived more than
+`2⁻¹⁰` late before and 23 now. Of 100 planned again 400 times it was 63 and 38, and of 200 groups of three planned again 60 times 71 and 27. So the rule does not replace `replan` and the loops, which keep the rest of a motion.
+
+**Joints of a group.** `|v|` and `|a|` of a joint that is not on a line with others pass their limits by at most `10⁻¹²` too, under the same condition, which is proved
+([`Hair.antt`](../rattle/group_motion/lemmas/Hair.antt)). On a line it is `2·10⁻¹²`, since a joint may be beside the line by a share of `10⁻¹²` of its own, besides the raise. No bound on the jerk of a joint of a
+group is stated, with or without the rule.
+
+**Cost.** One more solve for each plan with a start and a target in motion, and up to 10 more where a detour is avoided. Measured on one machine (x86-64, 2026-12-25), with the library before and now:
+
+| Plan | Before: median, 99 % | Now |
+|---|---:|---:|
+| one joint, from rest or to rest | 3 µs, 7 µs | the same |
+| one joint, start and target in motion | 3 µs, 6–29 µs | 7 µs, 13–37 µs |
+| the same, where a detour is avoided | 3 µs, 11 µs | 0.10 ms, 0.24 ms |
+| three joints together, from rest or to rest | 0.34 ms, 0.71 ms | the same |
+| three joints together, start and target in motion | 0.36 ms, 0.69 ms | 0.65 ms, 1.2 ms |
+| the same, where a detour is avoided | 0.23 ms, 0.69 ms | 1.9 ms, 5.9 ms |
+| six joints together, start and target in motion | 0.59 ms, 1.1 ms | 1.1 ms, 1.8 ms |
+| the same, where a detour is avoided | 0.44 ms, 1.0 ms | 4.2 ms, 10 ms |
+
+So where a detour is avoided the plan of a group can take longer than a control cycle of 1 ms.
+
+**Tested** by [`tests/check_late_replans.py`](../tests/check_late_replans.py). An exact model, which does not use the library's solvers, finds for each answer of one joint whether a raise was due and that one unit less is not enough. For a group it does the
+same with a joint that needs the raise and one that can take any longer time.
+
+The contract refuses these. The first four are kept, for one joint and for a group, as proofs and tests in [`tests/attacks/late`](../tests/attacks/late/src/wrong.rt):
+
+| Wrong program | Point that it breaks |
+|---|---|
+| raises the limits of every input | 3 |
+| always takes `k = 1024` | 4 |
+| raises by more, for example by `10⁻⁹` | 2 |
+| keeps the detour, although a raise saves it | 3 and 4: without a raise it has to be shown that `k = 1024` saves nothing |
+| ends beside the target to save time | the bounds at the end, which are unchanged |
+
 ## Planning again in every cycle
 
 A caller without a controller may ask for a plan in every cycle, from the state it has just commanded. With `plan` alone this may
@@ -758,7 +877,7 @@ structural range is rejected with `ErrorInvalidInput`; a valid input whose least
 arithmetic proofs need bounded nonzero divisors and rounding terms. The old caps `|p0|, |pf| ≤ 1e9`, `|pf − p0| ≤
 1e4`, `|v0|, |vf| ≤ 2e3`/`1e6`, limits `≤ 1e6`, and the old duration cap `1e13` are replaced. This accepted range is
 this repository's own specification. For one joint,
-[unlimited-and-zero-limits.md](unlimited-and-zero-limits.md) says what limits outside it mean; the library does not take them yet. The first version of the library and the one-axis binaries
+[unlimited-and-zero-limits.md](unlimited-and-zero-limits.md) says what an infinite or a zero limit means, and `plan` takes them since 2026-12-25; a finite limit outside the range is still refused. Otherwise the first version of the library and the one-axis binaries
 take these limits and this duration cap; the binaries have their own specs.
 
 ## Checking input without planning

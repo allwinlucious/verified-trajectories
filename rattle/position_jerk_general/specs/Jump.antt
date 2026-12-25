@@ -1,10 +1,28 @@
--- Where the least time really jumps: at the direct motion.
+-- Where the least time can jump: at a motion that gets further than every motion that takes just a little longer.
 --
--- The direct motion is the quickest one between the two end states, wherever it leads. It is the first level, -f, of either
--- direction. With a little more time than that, the motion that goes furthest can go less far: a car that rolls
--- backwards all the way loses ground while it waits. Then no motion just longer than the direct one reaches a displacement
--- beyond the end of the direct one. Its least time is that of a detour, and T* jumps there.
-from Rattle.position_jerk_general.specs.Model use also, atleast, either, low_start, oriented, other, Side, start_ge, starts_held
+-- The motions that go furthest in their time form a line, given by their level (Model.antt), and the time grows with the
+-- level. The least time for a displacement belongs to the first level whose area reaches it. So it can only jump past a level
+-- whose area is the greatest for a while. There are five such places:
+--
+-- * the first level, -f, where the area falls after it. This is the direct motion, the quickest between the two end states.
+--   It has no last ramp (`beyond_last`), and where it is a single ramp the area can stay as it is for a while and then fall
+--   (`beyond_ramp_alone`).
+-- * The last level before a pause. For some end states there is no motion at all for a while, though there are quicker ones and
+--   slower ones: the levels between -sqrt(hollow) and sqrt(hollow) would need a peak below b. At both ends of the pause the
+--   peak is b, so that motion has no first ramp. Whatever lies beyond the lower end has to wait until after the pause
+--   (`beyond_pause`).
+-- * The first level after a pause, sqrt(hollow), where the area falls after it (`beyond_first`).
+-- * A level below 0 at which the area turns from rising to falling, with the peak held at a (`beyond_held`) or below a
+--   (`beyond_ramp`). It is the furthest that the end states allow in that time. This can be the first level itself, or the one
+--   from which on the peak is no longer held.
+--
+-- lemmas/Input.antt proves for every valid input (`jump_right`): where `jumps` holds there are an end c between e and d (e at
+-- most at c, d strictly beyond it), a motion to c that takes a time T, and a δ > 0, so that no motion whatever to any place
+-- beyond c takes a time from T up to T + δ. An earlier motion can still get beyond c, and then the least time does not
+-- jump there. That it does jump, and by how much, is asked of an answer separately (`Slower` in Contract.antt).
+from Rattle.position_jerk_general.specs.Model use
+    also, atleast, either, gap_ge, held_top, hill, hollow, junction, low_start, oriented, other, ramp_end, ramp_top, Side, start_ge,
+    starts_held
 from Rattle.position_jerk_general.specs.Solve use prepared
 from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
 from std.Bool use Bool, cond, not
@@ -20,16 +38,99 @@ falls l r a f =
       (not (leb (f * a) ((2 // 1) * m)))
       (not (atleast ((2 // 1) * m) (neg f) (r - l + f * f)))
 
--- One direction, asked for the displacement d in s and for e in t: the level -f is a motion, the area falls after it, d
--- lies strictly beyond its end, and e does not.
-abbrev pub beyond : ℚ → Side → Side → Bool
-beyond a s t =
+-- The same at the level sqrt(hollow), whose peak is b.
+abbrev pub ebbs : ℚ → ℚ → ℚ → Bool
+ebbs l r b =
+    let h = hollow l r b in
+    not (atleast ((2 // 1) * (r + h)) b h)
+
+-- Whether -f ≤ sqrt(hollow), so that a motion at that level ends at f.
+abbrev pub ends_at : ℚ → ℚ → ℚ → ℚ → Bool
+ends_at l r b f = either (leb 𝟘 f) (leb (f * f) (hollow l r b))
+
+-- One direction, asked for the displacement d in s and for e in t. Without a last ramp: the level -f is a motion, the area
+-- falls after it, d lies strictly beyond its end, and e does not.
+abbrev pub beyond_last : ℚ → Side → Side → Bool
+beyond_last a s t =
     also (low_start s.1 s.2 s.3 s.4)
       (also (falls s.1 s.2 a s.4)
         (also (not (start_ge s.0 s.1 s.2 a s.3 s.4)) (start_ge t.0 t.1 t.2 a t.3 t.4)))
 
--- Whether the least time jumps between e and d, in the one direction or in the other: at the end of the direct motion,
--- with d strictly on the far side.
+-- Without a first ramp: there are levels whose peak would lie below b, their upper end is a level of the search (no level
+-- lies below -f), the area falls after it, and d and e lie as before.
+abbrev pub beyond_first : Side → Side → Bool
+beyond_first s t =
+    also (hill s.1 s.2 s.3)
+      (also (ends_at s.1 s.2 s.3 s.4)
+        (also (ebbs s.1 s.2 s.3)
+          (also (not (gap_ge s.0 s.1 s.2 s.3)) (gap_ge t.0 t.1 t.2 t.3))))
+
+-- One ramp from b to f through 0 has l = r. Then every level from -f to 0 is this same motion, and the area, 0 there, falls after
+-- the level 0 if r < 0. (If b > 0 the acceleration keeps its sign, and that motion is one at the end of a pause.)
+abbrev pub beyond_ramp_alone : Side → Side → Bool
+beyond_ramp_alone s t =
+    also (leb 𝟘 s.4)
+      (also (leb s.2 s.1) (also (not (hill s.1 s.2 s.3)) (also (not (leb 𝟘 s.2)) (also (not (leb s.0 𝟘)) (leb t.0 𝟘)))))
+
+-- The last level before the pause: -sqrt(hollow), where that is a level, not below -f. Nothing is asked of the area, because no
+-- motion takes a little longer.
+abbrev pub beyond_pause : Side → Side → Bool
+beyond_pause s t =
+    also (hill s.1 s.2 s.3)
+      (also (leb 𝟘 s.4)
+        (also (leb (hollow s.1 s.2 s.3) (s.4 * s.4))
+          (also (not (ramp_end s.0 s.1 s.2 s.3)) (ramp_end t.0 t.1 t.2 t.3))))
+
+-- With the peak held the area turns at -a/4 - sqrt(d) and turns back at -a/4 + sqrt(d). Whether these are two levels, the
+-- first one is not below -f, and the last level with the peak held, -sqrt(junction) or 0, lies strictly past it.
+abbrev pub sharp_held : ℚ → ℚ → ℚ → ℚ → Bool
+sharp_held l r a f =
+    let j = junction l r a in
+    also (not (leb ((1 // 16) * a * a - r) 𝟘))
+      (also (also (leb 𝟘 (f * f - (1 // 2) * a * f + r)) (not (leb ((4 // 1) * f) a)))
+        (either (leb j 𝟘)
+          (either (not (atleast (j + r) (neg ((1 // 2) * a)) j)) (not (atleast (neg a) (4 // 1) j)))))
+
+-- Whether the area does not turn before a level y ≤ 0 whose peak is p ≤ a: y * y = g and -p * y = x * sqrt(q).
+abbrev pub unturned : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+unturned l r g x q =
+    also (atleast ((2 // 1) * (r + g)) (neg x) q) (not (atleast (r - l + (2 // 1) * g) (neg ((4 // 1) * x)) q))
+
+-- The same as `sharp_held` without a hold, from -f or -sqrt(junction) to the last level before the pause, -sqrt(hollow), or to 0.
+abbrev pub sharp_ramp : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+sharp_ramp l r a b f =
+    let h = hollow l r b in
+    let j = junction l r a in
+    also (not (leb (r - l) 𝟘))
+      (also (not (leb ((4 // 1) * (l + r) * (l + r) - (3 // 1) * (r - l) * (r - l)) 𝟘))
+        (also (cond (starts_held l r a f) (unturned l r j a j) (unturned l r (f * f) f (r - l + f * f)))
+          (either (not (hill l r b))
+            (either (not (atleast (r + h) (neg ((1 // 2) * b)) h)) (not (atleast (neg (b * b + h)) ((4 // 1) * b) h))))))
+
+-- The area turns at the first level or after it, and there it reaches what t asks for but not what s asks for.
+abbrev pub beyond_held : ℚ → Side → Side → Bool
+beyond_held a s t =
+    also (not (leb s.4 𝟘))
+      (also (low_start s.1 s.2 s.3 s.4)
+        (also (starts_held s.1 s.2 a s.4)
+          (also (sharp_held s.1 s.2 a s.4)
+            (also (not (held_top s.0 s.1 s.2 a)) (held_top t.0 t.1 t.2 a)))))
+
+abbrev pub beyond_ramp : ℚ → Side → Side → Bool
+beyond_ramp a s t =
+    also (not (leb s.4 𝟘))
+      (also (low_start s.1 s.2 s.3 s.4)
+        (also (not (leb (junction s.1 s.2 a) 𝟘))
+          (also (sharp_ramp s.1 s.2 a s.3 s.4)
+            (also (not (ramp_top s.0 s.1 s.2)) (ramp_top t.0 t.1 t.2)))))
+
+abbrev pub beyond : ℚ → Side → Side → Bool
+beyond a s t =
+    either (beyond_last a s t)
+      (either (beyond_first s t)
+        (either (beyond_pause s t) (either (beyond_held a s t) (either (beyond_ramp a s t) (beyond_ramp_alone s t)))))
+
+-- Whether such a motion ends between e and d, in the one direction or in the other, with d strictly on the far side.
 abbrev pub jumps : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
 jumps d e u b w f a j =
     let s = oriented (prepared d u b w f j) in

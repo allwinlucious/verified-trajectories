@@ -11,17 +11,19 @@ The functions are total. Everything is proved: no axioms, no unproved modules.
 |---|---|
 | `ask(input)` | `Question`: the question of the joint, in the range of its solver, or that it has none there |
 | `write(input, T, question, answer)` | `Written`: the motion with the numbers of the answer, and what the solver promises, for that motion at every time |
+| `wide::stood(input)`, `wide::narrow(inputs, questions, t)` | the input with a number for each missing limit; the first joint of which some motion within `t` might pass it, or that none does |
 | `together(inputs, pace)` | `Together`: the shortest common duration that the pace allows with a motion for each joint, or a true reason why not |
 | `arrange(members, pace)` | `Arranged`: `together` for at most one joint on the line. Several move as one, the reference, under limits that hold for all, in the least time, or there is a true reason why not |
 
 ## How it is proved
 
 [`Asking`](proofs/Asking.antt) shows that a joint has one question only, up to the way its speed limit is written. So if that one is out of range, there is no other.
-[`Lists`](proofs/Lists.antt) goes from one joint to all. [`Straight`](proofs/Straight.antt) has the loops for the line, and [`lemmas/Follow`](lemmas/Follow.antt) shows that a joint on it can be sampled and keeps to its speed limit. The rest is what the crates below promise.
+[`Lists`](proofs/Lists.antt) goes from one joint to all. [`Straight`](proofs/Straight.antt) has the loops for the line, and [`lemmas/Follow`](lemmas/Follow.antt) shows that a joint on it can be sampled and keeps to its speed limit. [`Quick`](proofs/Quick.antt) shows that with missing limits the answer is still the shortest: a motion that would be faster takes at most the time that was found, so by the test it keeps to the numbers that
+the solvers had, and they allow no faster one. The bounds behind the test are lemmas of [`unlimited`](../unlimited/NOTES.md). The rest is what the crates below promise.
 
 ## Steps
 
-`together` has two loops over the joints, and `arrange` two more. With several joints on the line there are at most 14 passes over the joints besides: two to ask each joint, one to find a joint that can lead, five for the reference, one to test, three for the limits, one to list the joints and one to write. The search is that of [`durations`](../durations/NOTES.md).
+`together` has at most three loops over the joints, the third only to test missing limits, and `arrange` two more. With several joints on the line there are at most 14 passes over the joints besides: two to ask each joint, one to find a joint that can lead, five for the reference, one to test, three for the limits, one to list the joints and one to write. The search is that of [`durations`](../durations/NOTES.md).
 
 ## Not done
 

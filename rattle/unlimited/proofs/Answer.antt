@@ -5,7 +5,7 @@ use Rattle.position_jerk_general.types as GT
 use Rattle.position_state.specs as S
 use Rattle.position_state.specs.Motion as SM
 use Rattle.position_state.types as ST
-from Rattle.unlimited.crate.proofs.Stand use finite, kept, kept2, loosened, loosened2, rat-neg, Stands, stands
+from Rattle.unlimited.specs.Lemmas.Stand use finite, kept, kept2, loosened, loosened2, rat-neg, Stands, stands, Stood, stood
 from Rattle.unlimited.specs.Lemmas.Kinds use position-line, rate-line
 from Rattle.unlimited.crate.proofs.Pass use quotient_nonneg
 from Rattle.unlimited.crate.proofs.Still use drifting, drifting_only, drifts, passing, passing_only, passing_motion
@@ -45,7 +45,7 @@ low-room : 1 // (2 ^ 20) ≼ low
 unfolding computes
 low-room = tt
 
-pub standing : (l l' : ℕ) → Stands l l' → low ≼ value l → Limit l'
+pub standing : (l l' : ℕ) → Stood l l' → low ≼ value l → Limit l'
 standing l l' (inl (under, e)) h = rw e (h, under)
 standing l l' (inr (_, e)) h = rw e (ceiling-low, ceiling-under)
 
@@ -56,7 +56,7 @@ pub real-finite : (l : ℕ) → Legal l → l ≢ infinity → Finite l
 real-finite l (inl h) ne = omega
 real-finite l (inr h) ne = omega
 
-pub finite-stand : (l l' : ℕ) → Stands l l' → Legal l → Finite l'
+pub finite-stand : (l l' : ℕ) → Stood l l' → Legal l → Finite l'
 finite-stand l l' (inl (under, e)) h = rw e (real-finite l h (finite l l' (inl (under, e)) e))
 finite-stand l l' (inr (_, e)) h = rw e omega
 
@@ -216,9 +216,9 @@ legal_nonneg l (inr e) = rw e minus-zero
 
 pub rate_line : (K : plan-Kind → Type 0) (x0 x1 b c m l : ℕ) (r : Option ℕ) → K Line → RateKind x0 x1 b c m l Line → Passes b (gap x0 x1) r
     → Rated K x0 x1 b c m l (elim r [ | Some t ↦ Ok (Steady t) | None ↦ Err TrajectoryDuration ])
-rate_line K x0 x1 b c m l (Some t) kind k (best, is, best0, cap, near) =
+rate_line K x0 x1 b c m l (Some t) kind k (best, is, best0, cap, near, fine, up) =
     let (n, z, h, e, ahead, _) = rate-line x0 x1 b c m l k in
-    (kind, (best, passing (gap x0 x1) b c m l best z (legal_nonneg l n.5) h e ahead best0 cap is, is, near))
+    (kind, (best, passing (gap x0 x1) b c m l best z (legal_nonneg l n.5) h e ahead best0 cap is, is, near), fine, up)
 rate_line K x0 x1 b c m l None kind k (best, is, best0, long) =
     let (n, z, h, e, ahead, _) = rate-line x0 x1 b c m l k in
     let d = gap x0 x1 in
@@ -227,24 +227,24 @@ rate_line K x0 x1 b c m l None kind k (best, is, best0, long) =
 
 -- The time in which the constant acceleration b leads from u to w, or none if that is more than 7000 s.
 abbrev pub Coasts : (u b w : ℕ) → (d : ℚ) → Option ℕ → Type 1
-Coasts u b w d (Some T) = (best : ℝ) × (F u + F b * best ≡ F w) × (F u * best + ½ * F b * best * best ≡ 𝕣 d) × (𝟘 ≤ best) × (best ≤ 𝕣 (7000 // 1)) × SM.Accurate best (F T)
+Coasts u b w d (Some T) = (best : ℝ) × (F u + F b * best ≡ F w) × (F u * best + ½ * F b * best * best ≡ 𝕣 d) × (𝟘 ≤ best) × (best ≤ 𝕣 (7000 // 1)) × SM.Accurate best (F T) × Finite T × (𝟘 ≤ F T)
 Coasts u b w d None = (best : ℝ) × (F u + F b * best ≡ F w) × (F u * best + ½ * F b * best * best ≡ 𝕣 d) × (𝟘 ≤ best) × (best ≤ 𝕣 (7000 // 1) → ⊥)
 
 pub coasts-speed : (u b w : ℕ) (d : ℚ) (r : Option ℕ) → Along (value u) (value b) (value w) d → value b ≡ Q0 → Passes u d r → Coasts u b w d r
-coasts-speed u b w d (Some t) line b0 (best, is, best0, cap, near) = let k = drifts u b w d best line (inl (b0, is)) in (best, k.0, k.1, best0, cap, near)
+coasts-speed u b w d (Some t) line b0 (best, is, best0, cap, near, fine, up) = let k = drifts u b w d best line (inl (b0, is)) in (best, k.0, k.1, best0, cap, near, fine, up)
 coasts-speed u b w d None line b0 (best, is, best0, long) = let k = drifts u b w d best line (inl (b0, is)) in (best, k.0, k.1, best0, long)
 
 pub coasts-both : (u b w : ℕ) (d : ℚ) (r : Option ℕ) → Along (value u) (value b) (value w) d → value b ≢ Q0 → Passes b (value w ⊟ value u) r → Coasts u b w d r
-coasts-both u b w d (Some t) line b1 (best, is, best0, cap, near) = let k = drifts u b w d best line (inr (b1, is)) in (best, k.0, k.1, best0, cap, near)
+coasts-both u b w d (Some t) line b1 (best, is, best0, cap, near, fine, up) = let k = drifts u b w d best line (inr (b1, is)) in (best, k.0, k.1, best0, cap, near, fine, up)
 coasts-both u b w d None line b1 (best, is, best0, long) = let k = drifts u b w d best line (inr (b1, is)) in (best, k.0, k.1, best0, long)
 
 pub position_line : (p0 pf u b w f v a j : ℕ) (r : Option ℕ) → PositionKind p0 pf u b w f v a j Line → Coasts u b w (gap p0 pf) r
     → Position p0 pf u b w f v a j (elim r [ | Some t ↦ Ok (Steady t) | None ↦ Err TrajectoryDuration ])
-position_line p0 pf u b w f v a j (Some t) k (best, gain, way, best0, cap, near) =
+position_line p0 pf u b w f v a j (Some t) k (best, gain, way, best0, cap, near, fine, up) =
     let (n, z, h, bf, line, _) = position-line p0 pf u b w f v a j k in
     let d = gap p0 pf in
     (k, (best, (drifting d u b w f v a j best (legal_nonneg j n.8) h bf best0 (gain, way), drifting_only d u b w f v a j best z line (gain, way), cap),
-      gain, way, near))
+      gain, way, near), fine, up)
 position_line p0 pf u b w f v a j None k (best, gain, way, best0, long) =
     let (n, z, h, bf, line, _) = position-line p0 pf u b w f v a j k in
     let d = gap p0 pf in

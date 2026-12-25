@@ -101,7 +101,9 @@ class Controller(_Locked):
     def stop(self, v_max, a_max, j_max=math.inf):
         """The protective stop: from the next `update` on, brake to rest whatever its input is.
 
-        On an error, such as a limit out of range, the controller is left as it was, and does not stop."""
+        On an error the controller is left as it was, and does not stop. The errors are InvalidInput (a limit out of range, an acceleration past
+        a_max, or no state commanded yet), TrajectoryDuration, and for limits that are infinite or 0 NoMotion (a joint that moves, with
+        a_max=0 or j_max=0), Unbounded (neither a_max nor j_max) and LimitRange."""
         limits = _limits(v_max, a_max, j_max)
         with self._lock:
             try:

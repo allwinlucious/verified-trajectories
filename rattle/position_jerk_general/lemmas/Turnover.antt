@@ -1,6 +1,6 @@
 -- Where the area turns below the level 0 when nothing is held, in terms of the level.
 from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
-from Rattle.position_jerk_general.specs.Lemmas.Ramp use lean, ramp_straight, ramped, past_ridge, ridge, ridge_past, ridge_passed, ridge_pos, ridge_reached, ridge_rise, ridge_starts, strip, summit, summit_area, summit_at
+from Rattle.position_jerk_general.specs.Lemmas.Ramp use lean, ramp_straight, ramped, past_ridge, ridge, ridge_fall, ridge_past, ridge_passed, ridge_pos, ridge_reached, ridge_rise, ridge_starts, strip, summit, summit_area, summit_at
 from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
 from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
 from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
@@ -9,6 +9,8 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-≤
+from reals.Field.Strict use pos_of_mul-pos
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by
 from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_of_squares
 from reals.Rational.Rat use ◌//◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -68,7 +70,12 @@ mod _ (l r : ℝ) (cp : 𝟘 < r - l) where
         (lin (times_nonneg (y - x) (P + x + y) (lin xy (reify atom) unfold follows in tt) (lin (peak_down x & peak_down y) (reify atom) unfold follows in tt)
           & of_≡ (peak_sq x) & of_≡ (peak_sq y)) (reify atom) unfold follows in tt)
 
-  square_up : (x y : ℝ) → x ≤ y → (peak x + x) * (peak x + x) ≤ (peak y + y) * (peak y + y)
+  positive_coord : (y : ℝ) → 𝟘 < peak y + y
+  positive_coord y =
+      pos_of_mul-pos (peak y - y) (peak y + y) (lin (peak_up y) (reify atom) unfold follows in tt)
+        (less_by _ _ _ _ cp (lin (of_≡ (peak_sq y)) (reify atom) unfold follows in tt))
+
+  pub square_up : (x y : ℝ) → x ≤ y → (peak x + x) * (peak x + x) ≤ (peak y + y) * (peak y + y)
   square_up x y xy =
       let h = coord_up x y xy in
       lin ((point x).2 ✕ h & h ✕ (point y).2) (reify atom) unfold follows in tt
@@ -129,8 +136,8 @@ mod _ (l r : ℝ) (cp : 𝟘 < r - l) where
     turn_other : peak turn_at - turn_at ≡ top.1
     turn_other = to_≡ (lin (of_≡ turn_peak) (reify atom) unfold follows in tt)
 
-    turn_square : (peak turn_at + turn_at) * (peak turn_at + turn_at) ≡ ridge s c cp n n0 root sn
-    turn_square = ap (λ q. q * q) turn_coord ∙ summit_at s c cp n n0 root sn
+    turn_there : (peak turn_at + turn_at) * (peak turn_at + turn_at) ≡ ridge s c cp n n0 root sn
+    turn_there = ap (λ q. q * q) turn_coord ∙ summit_at s c cp n n0 root sn
 
     pub turn_area : ramp_area_at turn_at ≡ top.0 * (ridge s c cp n n0 root sn + s + s)
     turn_area =
@@ -141,15 +148,27 @@ mod _ (l r : ℝ) (cp : 𝟘 < r - l) where
         to_≡ (lin (of_≡ e1 & of_≡ e2 & of_≡ e3) (reify atom) unfold follows in tt)
 
     from_ridge : (y : ℝ) → ridge s c cp n n0 root sn ≤ (peak y + y) * (peak y + y) → turn_at ≤ y
-    from_ridge y h = coord_down _ _ (lin (h & of_≡ turn_square) (reify atom) unfold follows in tt)
+    from_ridge y h = coord_down _ _ (lin (h & of_≡ turn_there) (reify atom) unfold follows in tt)
 
     to_ridge : (y : ℝ) → turn_at ≤ y → ridge s c cp n n0 root sn ≤ (peak y + y) * (peak y + y)
-    to_ridge y h = lin (square_up _ _ h & of_≡ turn_square) (reify atom) unfold follows in tt
+    to_ridge y h = lin (square_up _ _ h & of_≡ turn_there) (reify atom) unfold follows in tt
 
     pub turn_rise : (x y : ℝ) → x ≤ y → y ≤ turn_at → ramp_area_at x ≤ ramp_area_at y
     turn_rise x y xy h =
         lin (ridge_rise s c cp n n0 root sn (point x) (point y) (square_up x y xy)
-          (lin (square_up _ _ h & of_≡ turn_square) (reify atom) unfold follows in tt) & of_≡ (is x) & of_≡ (is y)) (reify atom) unfold follows in tt
+          (lin (square_up _ _ h & of_≡ turn_there) (reify atom) unfold follows in tt) & of_≡ (is x) & of_≡ (is y)) (reify atom) unfold follows in tt
+
+    -- After the turn it falls, while the square of the coordinate is at most -(2s - n)/3.
+    pub turn_fall : (y : ℝ) → turn_at ≤ y → (peak y + y) * (peak y + y) ≤ neg (rat (1 // 3) * (s + s - n)) → ramp_area_at y ≤ ramp_area_at turn_at
+    turn_fall y h hi =
+        lin (ridge_fall s c cp n n0 root sn (point turn_at) (point y) (lin (of_≡ turn_there) (reify atom) unfold follows in tt)
+          (square_up _ _ h) hi & of_≡ (is turn_at) & of_≡ (is y)) (reify atom) unfold follows in tt
+
+    pub turn_square : (peak turn_at + turn_at) * (peak turn_at + turn_at) ≡ neg (rat (1 // 3) * (s + s + n))
+    turn_square = turn_there
+
+    pub turn_some : 𝟘 < peak turn_at + turn_at
+    turn_some = positive_coord turn_at
 
     pub turn_past : (y : ℝ) → Past y → turn_at ≤ y
     turn_past y side = from_ridge y (ridge_past s c cp n n0 root sn (point y) (into y side))

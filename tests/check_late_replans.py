@@ -1,0 +1,220 @@
+"""Tests that a rounded state on the way of a motion to a target in motion costs no detour, through the shared library.
+
+    MOTION_LIBRARY=build/libmotion.so python tests/check_late_replans.py
+
+The rule is "A start that misses a limit by its rounding" in spec/library-and-online-loop.md. Each move is planned, sampled on the way
+and planned again from there.
+
+- One joint: the exact model of stress_library.py checks every answer. In rational arithmetic it finds the least times under the limits as given and
+  under raised ones, and so whether a raise was due, that it is the least one, and that no detour is left that one saves.
+- One speed limit in four is replaced by one just below 1e9: up to 999999999 the rule holds, and beyond that nothing may be raised.
+- One joint in five has no speed limit, no acceleration limit or neither: an infinite limit stays, and the others are raised as ever.
+- A group: it has to arrive when the first motion would have, up to 2^-10 of the rest, and to keep to the limits up to 1e-12 of them.
+- The raise of a group: a joint that needs one, with another that moves from rest to rest and can take any longer time. So the common duration is the
+  larger of the two least times, and the exact model says whether a raise was due. Both motions carry the same raise, and one unit less is late. In half of the
+  groups a third joint starts too far past its speed limit to take part, which must change nothing for the other two.
+- The states of a raised motion, rounded, for one joint and for a group: `plan` accepts them under the limits as given, whatever the raise.
+- The targets of stress_direct.py, the ends of the motions at which the least time jumps, up to a rounding error: none may need a detour. The solver
+  has a tolerance for the target there, but none at a lone ramp or near displacement 0, where only the raise helps.
+- From rest and to rest nothing may be raised: there the answer has to repeat the limits as given.
+
+It fails if the rule was never needed, since then it tested nothing.
+"""
+import math
+import os
+import random
+import sys
+from collections import Counter
+from fractions import Fraction as Q
+from multiprocessing import Pool
+
+import check_joint_modes as modes
+import stress_direct
+import stress_library as model
+from check_joint_modes import motion
+
+MOVES, GROUPS, JOBS = 1200, 600, 4
+ON_THE_WAY = (.1, .3, .5, .7, .9)
+ROOM = 1 + Q(1, 10**12)
+JERK = 16  # the word of the jerk limit in the motion of a joint of a group
+
+
+def one_joint(rng, library, count):
+    """Problems of one move, planned again on its way."""
+    joint = modes.joint(rng, "move", "time")
+    if rng.random() < .25:
+        joint = joint._replace(v_max=rng.choice((999999998., model.ROOMY, model.ROOMY, 999999999.9998, model.TOP)))
+    case = (joint.control, *joint.current, *joint.target, joint.v_max, joint.a_max, joint.j_max)
+    code, raw, _ = library.plan(case)
+    if code:
+        return
+    length = library.duration(raw)[1]
+    for part in ON_THE_WAY:
+        now = (case[0], *library.sample(raw, part*length)[1], *case[4:])
+        before = model.SEEN["raised"]
+        try:
+            model.check_case(library, now, rng)
+        except ValueError as error:
+            yield f"{error}: {now}"
+        count["one joint"] += 1
+        count["one joint, raised"] += model.SEEN["raised"] - before
+        if model.SEEN["raised"] > before:
+            count["one joint near 1e9, raised"] += 9e8 < joint.v_max < math.inf
+            count["one joint without a limit, raised"] += math.inf in (joint.v_max, joint.a_max)
+            code, raw, _ = library.plan(now)
+            yield from accepted(rng, library, now, lambda t: library.sample(raw, t)[1], library.duration(raw)[1], count, "one joint")
+            if joint.j_max != math.inf:
+                yield from raise_of_a_group(rng, library, joint._replace(current=now[1:4]), count)
+
+
+def accepted(rng, library, case, sample, length, count, name):
+    """Problems of the rounded states of a raised motion as starts for `plan` under the limits as given. The settled speed that a target asks for
+    may be past the limit by far, near the end: then a hair is not what refuses them."""
+    for _ in range(4):
+        state = sample(rng.random()**3*length)
+        count[f"states of a raised motion of {name}"] += 1
+        if library.plan((case[0], *state, state[0] + 1, 0., 0., *case[7:]))[0] == 1 and excess(case, state) < Q(1, 10**9):
+            yield f"a state of a raised motion is refused: {state} of {case}"
+
+
+def excess(case, state):
+    v, a = map(Q, state[1:])
+    left = v if case[9] == math.inf else v + a*abs(a)/(2*Q(case[9]))
+    share = lambda x, limit: 0 if limit == math.inf else abs(x)/Q(limit)
+    return max(share(a, case[8]), max(share(v, case[7]), share(left, case[7])) if case[0] == "position" else 0) - 1
+
+
+def past(x, limit):
+    """Whether x is more than 1e-12 past the limit."""
+    return limit < math.inf and abs(Q(x)) > ROOM*Q(limit)
+
+
+def word(x):
+    return model.struct.unpack("Q", model.struct.pack("d", x))[0]
+
+
+def raise_of_a_group(rng, library, late, count):
+    """Problems of the raise of a group of this joint, which needs one alone, and one that moves from rest to rest."""
+    case = lambda joint: (joint.control, *joint.current, *joint.target, joint.v_max, joint.a_max, joint.j_max)
+    rest = late._replace(current=(0., 0., 0.), target=(rng.uniform(1e-9, 1e-6), 0., 0.), control="position", v_max=20., j_max=float(rng.randint(100, 500)))
+    joints = [late, rest]
+    if model.limit(late.j_max*1.001) is False:
+        return
+    # 5e-13 past its limit, which `plan` accepts. It can take any longer time too, since it can stop on the way.
+    far = motion.Joint((0., 1e-6*(1 + 5e-13), 0.), (1e-12, 0., 0.), 1e-6, 20.) if rng.random() < .5 else None
+    moves = modes.attempt(lambda: motion.plan_joints(joints + [far]*(far is not None)))
+    if isinstance(moves, str):
+        yield f"{moves}: {joints}, {far}"
+        return
+    count["groups with a joint that takes no part"] += far is not None
+    count["groups with a raise due"] += 1
+    ks = {m._raw.words[JERK] - word(joint.j_max) for m, joint in zip(moves, joints)}
+    took = Q(max(m.duration for m in moves))
+    time = lambda k: max(model.least(model.raised(case(joint), k)) for joint in joints)
+    if len(ks) > 1 or not 0 <= min(ks) <= model.CAP:
+        yield f"the joints of a group are raised by {ks}: {joints}"
+        return
+    k, = ks
+    count["groups with a raise due, raised"] += k > 0
+    if took > model.SAVED*time(model.CAP)*model.NEAR:
+        yield f"a group takes {float(took)} s, a detour that a raise saves: {joints}"
+    if k and model.SAVED*took > time(0)*model.NEAR:
+        yield f"a group is raised by {k} without need: {joints}"
+    if k > 1 and model.SAVED*time(k - 1)*model.NEAR < time(0):
+        yield f"a group is raised by {k}, more than it takes: {joints}"
+    if k:
+        yield from accepted(rng, library, case(late), lambda t: tuple(moves[0].sample(t)), float(took), count, "a group")
+
+
+def at_an_end(rng, library, count):
+    """From rest or to rest, with an acceleration at the other end: the words repeat the limits as given."""
+    joint = modes.joint(rng, "move", "time")
+    if joint.j_max == math.inf:
+        return
+    p, v, a = joint.current
+    pf, vf, af = joint.target
+    hard = rng.uniform(-1, 1)*min(joint.a_max, math.sqrt(joint.v_max*joint.j_max))*.7
+    case = ((p, 0., 0., pf, vf, hard) if rng.random() < .5 else (p, v, hard, pf, 0., 0.))
+    case = ("position", *case, joint.v_max, joint.a_max, joint.j_max)
+    code, raw, _ = library.plan(case)
+    if not code:
+        count["from or to rest"] += 1
+        if raw.words[6] != model.struct.unpack("Q", model.struct.pack("d", joint.j_max))[0]:
+            yield f"raised from or to rest: {case}"
+
+
+def group(rng, count):
+    """Problems of a group, planned again on its way."""
+    joints = [modes.joint(rng, "move", "time") for _ in range(3)]
+    if not any(any(j.target[1:]) for j in joints):
+        return
+    first = modes.attempt(lambda: motion.plan_joints(joints))
+    if isinstance(first, str):
+        return
+    length = max(m.duration for m in first)
+    for part in ON_THE_WAY:
+        now = [j._replace(current=tuple(m.sample(part*length))) for j, m in zip(joints, first)]
+        again = modes.attempt(lambda: motion.plan_joints(now))
+        count["groups"] += 1
+        if isinstance(again, str):
+            yield f"{again}: {now}"
+            continue
+        last, rest = max(m.duration for m in again), (1 - part)*length
+        if last > rest*(1 + 2**-10) + 1e-6*length:
+            yield f"arrives after {last} s, {rest} s were left: {now}"
+        for joint, m in zip(now, again):
+            wrong = modes.motion_problems(joint, m, last)
+            path = [m.sample(last*k/16) for k in range(1, 16)]
+            if abs(joint.current[2]) <= joint.a_max and any(past(s.a, joint.a_max) for s in path):
+                wrong.append("passes the acceleration limit by more than 1e-12")
+            if joint.control == "position" and settled(joint) and any(past(s.v, joint.v_max) for s in path):
+                wrong.append("passes the speed limit by more than 1e-12")
+            if wrong:
+                yield f"{wrong}: {joint} of {now}"
+
+
+def settled(joint):
+    v, a = Q(joint.current[1]), Q(joint.current[2])
+    left = v if joint.j_max == math.inf else v + a*abs(a)/(2*Q(joint.j_max))
+    return joint.v_max == math.inf or max(abs(v), abs(left)) <= Q(joint.v_max)
+
+
+def jumps(seed, library, count):
+    """Targets at which the least time jumps, for one joint."""
+    for targets in (stress_direct.moves(seed, 300), stress_direct.moves(seed, 300, True), stress_direct.returns(seed, 800)):
+        for place, (d, u, b, w, f, v, a, j), least in targets:
+            case = "position", 0., u, b, d, w, f, v, a, j
+            code, raw, _ = library.plan(case)
+            place = {"lone ramp": "at a lone ramp", "near 0": "near displacement 0"}.get(place, "at another jump")
+            count[place] += 1
+            count[place + ", raised"] += not code and model.raise_of(case, raw) > 0
+            if code or library.duration(raw)[1] > least*(1 + stress_direct.MORE):
+                yield f"a detour {place}, {least} s: {case}"
+
+
+NEEDED = ("one joint, raised", "one joint near 1e9, raised", "one joint without a limit, raised", "at a lone ramp, raised", "near displacement 0, raised", "groups with a raise due, raised",
+          "states of a raised motion of one joint", "states of a raised motion of a group")
+
+
+def part(seed):
+    rng, library, count, problems = random.Random(seed), model.Library(os.environ["MOTION_LIBRARY"]), Counter(), []
+    for _ in range(MOVES//JOBS):
+        problems += one_joint(rng, library, count)
+        problems += at_an_end(rng, library, count)
+    problems += jumps(seed, library, count)
+    for _ in range(GROUPS//JOBS):
+        problems += group(rng, count)
+    return count, problems
+
+
+def main():
+    with Pool(JOBS) as pool:
+        parts = pool.map(part, range(JOBS))
+    count, problems = sum((c for c, _ in parts), Counter()), [p for _, ps in parts for p in ps]
+    print("late replans:", ", ".join(f"{n} {name}" for name, n in sorted(count.items())), f"{len(problems)} failures")
+    print("\n".join(problems[:10]))
+    sys.exit(bool(problems) or min(count[name] for name in NEEDED) < 10)
+
+
+if __name__ == "__main__":
+    main()

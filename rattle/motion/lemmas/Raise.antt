@@ -1,0 +1,345 @@
+-- Limits raised by k binary64 numbers each: how far that is, and that whatever a solver keeps under them is kept within a hair of
+-- the limits as given.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, leb as lebₙ, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use
+    value, mag, Size, Finite, Limit, Within, Tolerated, Relaxed, Settled, Raise, settling, over, Accelerates, Speeds, Jerks, Always as Strict, Scale, Keeps, infinity,
+    a-limit, v-limit, j-limit, a-start, v-start
+from Rattle.motion.specs.Raise use Always, lift, limit-word, up-to
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, which
+from Rattle.motion.specs.Lemmas.Limits use cancel, limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Raised use floor, mag-within, relaxed-nonneg
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Words use close, either, high, mag-of, mono, nonneg, tiny
+from Rattle.position_jerk_general.specs use Turns
+from Rattle.motion.types use input-Control, input-Input, Position, Velocity, sample-Trajectory
+from RattleFloats.Proofs.Fractions use //_same, add-//, zero-//
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from RattleFloats.Support.Numbers use pow_pos
+from native.Nat use pow-add
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- Words.
+
+low-word : value 4517329193108106637 ≡ floor
+low-word = mag-of 4517329193108106637 omega ∙ //_same _ _ _ _ (pow_pos 72) (pow_pos 72) omega
+
+high-word : value 4741671816366391296 ≡ 1000000000 // 1
+high-word = mag-of 4741671816366391296 omega ∙ //_same _ _ _ _ (pow_pos 23) (pow_pos 0) omega
+
+pub limit-range : (w : ℕ) → Limit w → (4517329193108106637 ≤ w) × (w < 4741671816366391296)
+limit-range w h = (low, high)
+  where
+    small : w < 2 ^ 63
+    small = limit-low w h
+    low : 4517329193108106637 ≤ w
+    low = elim (either 4517329193108106637 w) [
+        | inl le ↦ le
+        | inr lt' ↦
+          let next' : w + 1 ≤ 4517329193108106637 = omega only lt' in
+          let step = Rattle.motion.specs.Lemmas.Words.strict w 4517329193108106637 lt' omega in
+          absurd (step (lin (low-word & h.0) (reify atom) unfold follows in tt))
+      ]
+    high : w < 4741671816366391296
+    high = elim (either 4741671816366391296 w) [
+        | inl le ↦ absurd (h.1 (lin (high-word & mono 4741671816366391296 w le small) (reify atom) unfold follows in tt))
+        | inr lt' ↦ lt'
+      ]
+
+pub limit-is : (w : ℕ) → Limit w → limit-word w ≡ true
+limit-is w h = let r = limit-range w h in grind_qf only (r.0, r.1)
+
+-- The raised word is that of a raise by some m ≤ k, and below 1e9.
+pub up-to-is : (k w : ℕ) → limit-word w ≡ true → (m : ℕ) × (m ≤ k) × (up-to k w ≡ w + m) × (w + m ≤ 4741671816366391295)
+up-to-is k w h =
+    let small : w ≤ 4741671816366391295 = grind_qf only (h) in
+    elim (either (w + k) 4741671816366391295) [
+      | inl le ↦ (k, omega, grind_qf only (le), le)
+      | inr past ↦
+        let is : up-to k w ≡ 4741671816366391295 = grind_qf only (past) in
+        (4741671816366391295 - w, omega only (past, small), omega only (is, small), omega only (small))
+    ]
+
+pub lift-word : (k : ℕ) (x : Float) → limit-word (to_bits x) ≡ true → (m : ℕ) × (m ≤ k) × (to_bits (lift k x) ≡ to_bits x + m) × (to_bits x + m ≤ 4741671816366391295)
+lift-word k x h =
+    let u = up-to-is k (to_bits x) h in
+    let fits : up-to k (to_bits x) < 2 ^ 64 = omega only (u.2, u.3) in
+    (u.0, u.1, ap (λ b. to_bits (cond b (from_bits (up-to k (to_bits x))) x)) h ∙ word-bits (up-to k (to_bits x)) fits ∙ u.2, u.3)
+
+-- Raising changes nothing about whether there is a jerk limit.
+pub still-limited : (k : ℕ) (x : Float) → eqb (to_bits (lift k x)) infinity ≡ eqb (to_bits x) infinity
+still-limited k x =
+    elim (which (limit-word (to_bits x))) [
+      | inl yes' ↦
+        let w = lift-word k x yes' in
+        let far : to_bits (lift k x) < 9218868437227405312 = omega only (w.2, w.3) in
+        let near' : to_bits x < 9218868437227405312 = omega only (w.3) in
+        let a : eqb (to_bits (lift k x)) infinity ≡ false = grind_qf only (far) in
+        let b : eqb (to_bits x) infinity ≡ false = grind_qf only (near') in
+        a ∙ sym b
+      | inr no' ↦ ap (λ b. eqb (to_bits (cond b (from_bits (up-to k (to_bits x))) x)) infinity) no'
+    ]
+
+-- ---- How far a raise is: each of the numbers adds 2⁻⁵² of the limit and a trace.
+
+abbrev unit' : ℚ
+unit' = 1073741825 // (2 ^ 82)
+
+climb : (w : ℕ) → Limit w → (k : ℕ) → k ≤ 1024 → value (w + k) ≼ value w ⊞ (value w ⊠ (k // 1)) ⊠ unit'
+climb w h zero small =
+    let e : w + 0 ≡ w = omega in
+    lin (ap value e & ap (λ z. value w ⊠ z) (zero-// 1)) (reify atom) unfold follows in tt
+climb w h (suc k) small =
+    let less : k ≤ 1024 = omega only small in
+    let r = limit-range w h in
+    let before = climb w h k less in
+    let e : w + suc k ≡ (w + k) + 1 = omega in
+    let room : (w + k) + 1 < 2 ^ 63 = omega only (r.1, small) in
+    let step = close (w + k) room in
+    let part : suc k // 1 ≡ (k // 1) ⊞ (1 // 1) = ap (λ n. n // 1) (sucs k) ∙ add-// k 1 1 in
+    let V0 : Q0 ≼ value w = total _ _ (limit-pos w h) in
+    let most : k // 1 ≼ 1024 // 1 = RattleFloats.Proofs.Fractions.//_mono k 1024 1 less in
+    let gap : Q0 ≼ (1024 // 1) ⊟ (k // 1) = lin most (reify atom) unfold follows in tt in
+    let cap : value w ⊠ (k // 1) ≼ value w ⊠ (1024 // 1) = lin (V0 ✕ gap) (reify atom) unfold follows in tt in
+    let split : value w ⊠ (suc k // 1) ≡ value w ⊠ (k // 1) ⊞ value w =
+        ap (λ z. value w ⊠ z) part ∙ ring (reify atom) (unfold alike in tt) in
+    lin (ap value e & step & before & split & cap & h.0) (reify atom) unfold follows in tt
+  where
+    sucs : (k : ℕ) → suc k ≡ k + 1
+    sucs k = omega
+
+-- The raised limit is at least the limit, and past it by less than 2.3·10⁻¹³ of it.
+abbrev pub Hairs : ℚ → ℚ → Type 0
+Hairs x y = (x ≼ y) × (y ≼ over 23 (10 ^ 14) x)
+
+pub raised-by : (w k : ℕ) → Limit w → k ≤ 1024 → Hairs (value w) (value (w + k))
+raised-by w k h small =
+    let r = limit-range w h in
+    let room : w + k < 2 ^ 63 = omega only (r.1, small) in
+    let le : w ≤ w + k = omega in
+    let V0 : Q0 ≼ value w = total _ _ (limit-pos w h) in
+    let most : k // 1 ≼ 1024 // 1 = RattleFloats.Proofs.Fractions.//_mono k 1024 1 small in
+    let gap : Q0 ≼ (1024 // 1) ⊟ (k // 1) = lin most (reify atom) unfold follows in tt in
+    let cap : value w ⊠ (k // 1) ≼ value w ⊠ (1024 // 1) = lin (V0 ✕ gap) (reify atom) unfold follows in tt in
+    (mono w (w + k) le room, lin (climb w h k small & cap & V0) (reify atom) unfold follows in tt)
+
+pub hairs-of : (k : ℕ) (x : Float) → k ≤ 1024 → Limit (to_bits x) → Hairs (value (to_bits x)) (value (to_bits (lift k x)))
+hairs-of k x small h =
+    let w = lift-word k x (limit-is (to_bits x) h) in
+    subst (λ w. Hairs (value (to_bits x)) (value w)) (sym w.2) (raised-by (to_bits x) w.0 h (omega only (w.1, small)))
+
+-- Raised, a limit from 1e-6 to 1e9 stays one, and any other number stays what it is.
+abbrev pub Like : ℕ → ℕ → Type 0
+Like w w' = (w' ≡ w) ⊎ (Limit w × Limit w')
+
+range-limit : (w : ℕ) → 4517329193108106637 ≤ w → w ≤ 4741671816366391295 → Limit w
+range-limit w low high =
+    let up = mono 4517329193108106637 w low omega in
+    let less = Rattle.motion.specs.Lemmas.Words.strict w 4741671816366391296 omega omega in
+    (lin (low-word & up) (reify atom) unfold follows in tt,
+     λ back. less (lin (high-word & back) (reify atom) unfold follows in tt))
+
+pub like-of : (k : ℕ) (x : Float) → Like (to_bits x) (to_bits (lift k x))
+like-of k x =
+    elim (which (limit-word (to_bits x))) [
+      | inl yes' ↦
+        let w = lift-word k x yes' in
+        let low : 4517329193108106637 ≤ to_bits x = grind_qf only (yes') in
+        inr (range-limit (to_bits x) low (omega only (w.3)),
+             subst Limit (sym w.2) (range-limit (to_bits x + w.0) (omega only (low)) w.3))
+      | inr no' ↦ inl (ap (λ b. to_bits (cond b (from_bits (up-to k (to_bits x))) x)) no')
+    ]
+
+pub hairs-any : (k : ℕ) (x : Float) → k ≤ 1024 → Q0 ≼ value (to_bits x) → Hairs (value (to_bits x)) (value (to_bits (lift k x)))
+hairs-any k x small some = elim (like-of k x) [
+    | inl e ↦ (lin (ap value e) (reify atom) unfold follows in tt, lin (ap value e & some) (reify atom) unfold follows in tt)
+    | inr h ↦ hairs-of k x small h.0
+  ]
+
+-- ---- What applies to a start within the limits.
+
+pub relaxed-tight : (x a r : ℕ) → x < 2 ^ 64 → Size (value x) (value a) → Relaxed x a r → value r ≼ value a
+relaxed-tight x a r word inside (inl w) = lin (ap value w.1) (reify atom) unfold follows in tt
+relaxed-tight x a r word inside (inr (inl t)) =
+    lin (ap value t.2 & Rattle.motion.specs.Lemmas.Words.cleared x word & mag-within (value x) (value a) inside) (reify atom) unfold follows in tt
+relaxed-tight x a r word inside (inr (inr f)) = lin (ap value f.2) (reify atom) unfold follows in tt
+
+pub settled-tight : (v0 a0 v j cur r : ℕ) → Finite v0 → Finite v → Size (value v0) (value v)
+    → settling v0 a0 j ≼ (2 // 1) ⊠ value j ⊠ value v → Relaxed v0 v cur → Settled v0 a0 v j cur r → value r ≼ value v
+settled-tight v0 a0 v j cur r f0 fv inside within rel h =
+    let is : cur ≡ v = given rel in
+    elim h [
+      | inl raise ↦
+        absurd (raise.0.0 (lin (ap (λ z. value z ⊠ ((2 // (2 ^ 0)) ⊠ value j)) is & within) (reify atom) unfold follows in tt))
+      | inr still ↦ lin (ap value (still.1 ∙ is)) (reify atom) unfold follows in tt
+    ]
+  where
+    given : Relaxed v0 v cur → cur ≡ v
+    given (inl w) = w.1
+    given (inr (inl t)) = absurd (t.0 (inside.0, inside.1, f0, fv))
+    given (inr (inr f)) = f.2
+
+-- A settled limit is not negative.
+settled-nonneg : (v0 a0 v j cur r : ℕ) → Q0 ≺ value j → Q0 ≼ value cur → Settled v0 a0 v j cur r → Q0 ≼ value r
+settled-nonneg v0 a0 v j cur r jerk some (inr still) = lin (ap value still.1 & some) (reify atom) unfold follows in tt
+settled-nonneg v0 a0 v j cur r jerk some (inl raise) =
+    let y0 : Q0 ≺ (2 // (2 ^ 0)) ⊠ value j = λ back. jerk (lin back (reify atom) unfold follows in tt) in
+    let m0 : Q0 ≼ settling v0 a0 j = Rattle.motion.specs.Lemmas.Words.mag-nonneg _ in
+    elim raise.1 [
+      | inl exact ↦ cancel Q0 (value r) _ y0 (lin (exact & m0) (reify atom) unfold follows in tt)
+      | inr above ↦ elim (either (2 ^ 63) r) [
+        | inl up ↦ elim above.1 [
+          | inl top ↦ absurd (omega only (up, top))
+          | inr more ↦
+            let gap : Q0 ≼ Q0 ⊟ value r = lin (high r up) (reify atom) unfold follows in tt in
+            absurd (more (lin (m0 & gap ✕ total _ _ y0) (reify atom) unfold follows in tt))
+        ]
+        | inr down ↦ nonneg r down
+      ]
+    ]
+
+pub mag-size : (q b : ℚ) → mag q ≼ b → Size q b
+mag-size q b h =
+    elim (which (leb Q0 q)) [
+      | inl yes' ↦
+        let is : mag q ≡ q = ap (λ c. cond c q (qneg q)) yes' in
+        let up : Q0 ≼ q = native.Rat.leb→≤ Q0 q (Rattle.motion.specs.Lemmas.Facts.of_path (leb Q0 q) yes') in
+        (lin (is & h & up) (reify atom) unfold follows in tt, lin (is & h) (reify atom) unfold follows in tt)
+      | inr no' ↦
+        let is : mag q ≡ qneg q = ap (λ c. cond c q (qneg q)) no' in
+        let some = Rattle.motion.specs.Lemmas.Words.mag-nonneg q in
+        (lin (is & h) (reify atom) unfold follows in tt, lin (is & h & some) (reify atom) unfold follows in tt)
+    ]
+
+-- The speed that is left without the acceleration, in the two forms in which the contracts say that it is within the limit.
+pub settled-size : (v0 a0 j : ℕ) (V : ℚ) → Q0 ≼ value j → Size (value v0) V → Turns (value v0) (value a0) V (value j) → settling v0 a0 j ≼ (2 // 1) ⊠ value j ⊠ V
+settled-size v0 a0 j V j0 inside h =
+    let J = value j in
+    let s = value v0 in
+    let b = value a0 in
+    let up : Q0 ≼ V ⊟ s = lin inside.1 (reify atom) unfold follows in tt in
+    let down : Q0 ≼ V ⊞ s = lin inside.0 (reify atom) unfold follows in tt in
+    mag-within _ _ (elim (which (leb Q0 b)) [
+      | inl y ↦
+        let some : Q0 ≼ b = native.Rat.leb→≤ Q0 b (Rattle.motion.specs.Lemmas.Facts.of_path (leb Q0 b) y) in
+        let square : Q0 ≼ b ⊠ b = lin (some ✕ some) (reify atom) unfold follows in tt in
+        subst (λ c. Size (cond c ((2 // (2 ^ 0)) ⊠ J ⊠ s ⊞ b ⊠ b) ((2 // (2 ^ 0)) ⊠ J ⊠ s ⊟ b ⊠ b)) ((2 // 1) ⊠ J ⊠ V)) (sym y)
+          (lin (square & j0 ✕ down) (reify atom) unfold follows in tt, lin (h.0 some) (reify atom) unfold follows in tt)
+      | inr n ↦
+        let some : b ≼ Q0 = total Q0 b (λ back. absurd (std.Bool.false≢true (sym n ∙ leb_yes Q0 b back))) in
+        let neg' : Q0 ≼ qneg b = lin some (reify atom) unfold follows in tt in
+        let square : Q0 ≼ b ⊠ b = lin (neg' ✕ neg') (reify atom) unfold follows in tt in
+        subst (λ c. Size (cond c ((2 // (2 ^ 0)) ⊠ J ⊠ s ⊞ b ⊠ b) ((2 // (2 ^ 0)) ⊠ J ⊠ s ⊟ b ⊠ b)) ((2 // 1) ⊠ J ⊠ V)) (sym n)
+          (lin (h.1 some) (reify atom) unfold follows in tt, lin (square & j0 ✕ up) (reify atom) unfold follows in tt)
+    ])
+
+-- ---- A state on a raised motion.
+
+-- A state (s, b) that is within limits V', A', J', a hair above V, A, J, up to the largest error 2⁻⁴³ of a solver, is one that `plan` accepts under
+-- V, A, J: it passes none of them by more than 10⁻¹², and neither does the speed that is left without the acceleration.
+pub accepted : (V V' A A' J J' s b : ℚ) → Q0 ≼ V → Q0 ≼ A → Q0 ≼ J → Hairs V V' → Hairs A A' → Hairs J J'
+    → Size s (over 1 (2 ^ 43) V') → Size b (over 1 (2 ^ 43) A') → Turns s b (over 1 (2 ^ 43) V') J'
+    → Size s (over 9 (10 ^ 13) V) × Size b (over 9 (10 ^ 13) A) × Turns s b (over 9 (10 ^ 13) V) J
+accepted V V' A A' J J' s b V0 A0 J0 hv ha hj sv sa h =
+    let W = over 1 (2 ^ 43) V' in
+    let up : Q0 ≼ W ⊟ s = lin sv.1 (reify atom) unfold follows in tt in
+    let down : Q0 ≼ W ⊞ s = lin sv.0 (reify atom) unfold follows in tt in
+    let more : Q0 ≼ J' ⊟ J = lin hj.0 (reify atom) unfold follows in tt in
+    let few : Q0 ≼ over 23 (10 ^ 14) J ⊟ J' = lin hj.1 (reify atom) unfold follows in tt in
+    let W0 : Q0 ≼ W = lin (V0 & hv.0) (reify atom) unfold follows in tt in
+    let near' : Q0 ≼ over 35 (10 ^ 14) V ⊟ W = lin (V0 & hv.0 & hv.1) (reify atom) unfold follows in tt in
+    ((lin (sv.0 & hv.1 & V0 & hv.0) (reify atom) unfold follows in tt, lin (sv.1 & hv.1 & V0 & hv.0) (reify atom) unfold follows in tt),
+     (lin (sa.0 & ha.1 & A0 & ha.0) (reify atom) unfold follows in tt, lin (sa.1 & ha.1 & A0 & ha.0) (reify atom) unfold follows in tt),
+     ((λ some. lin (h.0 some & more ✕ down & few ✕ W0 & near' ✕ J0 & J0 ✕ V0) (reify atom) unfold follows in tt),
+      (λ some. lin (h.1 some & more ✕ up & few ✕ W0 & near' ✕ J0 & J0 ✕ V0) (reify atom) unfold follows in tt)))
+
+-- ---- What a route keeps, as one bound for all of them.
+
+-- The solvers pass the limits by at most 2⁻⁴³, from a start within them.
+pub pulls : (c : input-Control) (u : Bool) (i : input-Input) (tr : sample-Trajectory) → to_bits i.current.a < 2 ^ 64
+    → Q0 ≼ a-limit i → (u ≡ false → Size (a-start i) (a-limit i)) → Keeps c u i tr
+    → (B : ℚ) × Accelerates tr B × (B ≼ over 1 (2 ^ 43) (a-limit i))
+pulls c u i tr small L0 inside = at c u inside
+  where
+    A : ℚ
+    A = a-limit i
+    under : (r : ℕ) → Size (a-start i) A → Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) r → (B : ℚ) → B ≼ over 1 (2 ^ 51) (value r) → Accelerates tr B
+        → (B : ℚ) × Accelerates tr B × (B ≼ over 1 (2 ^ 43) A)
+    under r inside rel B le h = (B, h, lin (relaxed-tight _ _ r small inside rel & le & L0) (reify atom) unfold follows in tt)
+    exact' : Accelerates tr A → (B : ℚ) × Accelerates tr B × (B ≼ over 1 (2 ^ 43) A)
+    exact' h = (A, h, lin L0 (reify atom) unfold follows in tt)
+    at : (c : input-Control) (u : Bool) → (u ≡ false → Size (a-start i) A) → Keeps c u i tr → (B : ℚ) × Accelerates tr B × (B ≼ over 1 (2 ^ 43) A)
+    at Velocity true inside h = exact' h.1.0
+    at Velocity false inside (inl h) = (over 1 (2 ^ 50) A, h.1.0, lin L0 (reify atom) unfold follows in tt)
+    at Velocity false inside (inr h) = under h.1.0 (inside refl) h.1.1 _ (lin tt (reify atom) unfold follows in tt) h.1.2
+    at Position true inside (inl h) = exact' h.1.0
+    at Position true inside (inr h) = exact' h.1.2
+    at Position false inside (inl h) =
+        let r0 = relaxed-nonneg _ _ h.1.1 small L0 h.1.2.0 in under h.1.1 (inside refl) h.1.2.0 _ (lin r0 (reify atom) unfold follows in tt) h.1.3
+    at Position false inside (inr (inl h)) = (over 5 (2 ^ 53) A, h.2.0, lin L0 (reify atom) unfold follows in tt)
+    at Position false inside (inr (inr h)) = under h.2.1 (inside refl) h.2.2.0 _ (lin tt (reify atom) unfold follows in tt) h.2.3
+
+pub runs : (u : Bool) (i : input-Input) (tr : sample-Trajectory) → to_bits i.current.v < 2 ^ 64
+    → Q0 ≼ v-limit i → (u ≡ false → Q0 ≺ j-limit i)
+    → Within (to_bits i.current.v) (to_bits i.limits.v_max) → (u ≡ false → Turns (v-start i) (a-start i) (v-limit i) (j-limit i)) → Keeps Position u i tr
+    → (B : ℚ) × Speeds tr B × (B ≼ over 1 (2 ^ 43) (v-limit i))
+runs u i tr small V0 lj inside turns = at u lj turns
+  where
+    V : ℚ
+    V = v-limit i
+    in' : Size (v-start i) V
+    in' = (inside.0, inside.1)
+    under : (r : ℕ) (cap : ℕ) → Q0 ≺ j-limit i → Turns (v-start i) (a-start i) V (j-limit i)
+        → Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
+        → Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) cap r
+        → (B : ℚ) → B ≼ over 1 (2 ^ 43) (value r) → Speeds tr B
+        → (B : ℚ) × Speeds tr B × (B ≼ over 1 (2 ^ 43) V)
+    under r cap lj turns rel set B le h =
+        let calm = settled-size (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.j_max) V (total _ _ lj) in' turns in
+        (B, h, lin (settled-tight _ _ _ _ cap r inside.2 inside.3 in' calm rel set & le & V0) (reify atom) unfold follows in tt)
+    at : (u : Bool) → (u ≡ false → Q0 ≺ j-limit i) → (u ≡ false → Turns (v-start i) (a-start i) V (j-limit i)) → Keeps Position u i tr
+        → (B : ℚ) × Speeds tr B × (B ≼ over 1 (2 ^ 43) V)
+    at true lj turns (inl h) = (over 10 (2 ^ 53) V, h.1.1, lin V0 (reify atom) unfold follows in tt)
+    at true lj turns (inr k) =
+        let r = k.1.0 in
+        (over 1 (2 ^ 51) (value r), k.1.3, lin (relaxed-tight _ _ r small in' k.1.1 & V0) (reify atom) unfold follows in tt)
+    at false lj turns (inl h) =
+        let e = h.1.2.1 in under h.1.0 e.0 (lj refl) (turns refl) e.1 e.2 _ (lin tt (reify atom) unfold follows in tt) h.1.4
+    at false lj turns (inr (inl h)) = (over 5 (2 ^ 53) V, h.2.1, lin V0 (reify atom) unfold follows in tt)
+    at false lj turns (inr (inr h)) =
+        let e = h.2.2.1 in
+        let wide : over 1 (2 ^ 51) (value h.2.0) ≼ over 1 (2 ^ 43) (value h.2.0) =
+            lin (settled-nonneg _ _ _ _ e.0 h.2.0 (lj refl) (relaxed-nonneg _ _ e.0 small V0 e.1) e.2) (reify atom) unfold follows in tt in
+        under h.2.0 e.0 (lj refl) (turns refl) e.1 e.2 _ wide h.2.4
+
+-- ---- A bound on the jerk with room.
+
+pub loose-jerks : (tr : sample-Trajectory) (J : ℚ) → Jerks tr J → Jerks tr (over 1 (10 ^ 12) J)
+loose-jerks tr J h s t s0 st under =
+    let b = h s t s0 st under in
+    let some : Q0 ≼ J ⊠ (t ⊟ s) = lin (b.0 & b.1) (reify atom) unfold follows in tt in
+    (lin (b.0 & some) (reify atom) unfold follows in tt, lin (b.1 & some) (reify atom) unfold follows in tt)
+
+-- What one solve keeps to is what `plan` promises, whose bound on the jerk has room for a raise.
+pub loose : (i : input-Input) (tr : sample-Trajectory) → Strict i tr → Always i tr
+loose i tr a = (a.0, a.1, a.2, (λ some. loose-jerks tr (j-limit i) (a.3 some)), a.4, a.5, a.6, a.7)
+
+-- ---- Halving the raise.
+
+-- Half of a power of 2 above 1.
+pub halved : (n w : ℕ) → w ≡ 2 ^ n → 1 < w → (m : ℕ) × (w / 2 ≡ 2 ^ m) × (w / 2 + w / 2 ≡ w)
+halved zero w is more = absurd (omega only (is, more))
+halved (suc m) w is more =
+    let twice : 2 ^ suc m ≡ 2 ^ m * 2 = ap (λ e. 2 ^ e) (sucs m) ∙ pow-add 2 m 1 in
+    (m, omega only (is, twice), omega only (is, twice))
+  where
+    sucs : (m : ℕ) → suc m ≡ m + 1
+    sucs m = omega
+
+pub single : (n w : ℕ) → w ≡ 2 ^ n → w ≤ 1 → w ≡ 1
+single n w is less = let pos = pow_pos n in omega only (is, less, pos)

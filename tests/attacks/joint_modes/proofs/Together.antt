@@ -7,6 +7,7 @@ from Rattle.any_joints.types use step-Joint, Jerky, Plain, step-Motion, Mix, Lev
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.durations.specs use Up, lasting
 from Rattle.group_motion.specs use Answered, Arranged, Straight, Together, Writes, Written, copied, counted, head-or as head-of, inputs, placed, tail as rest-of, woven
+from Rattle.group_motion.specs.Raise use Arranged as Raising
 from Rattle.group_motion.types use AtLeast, Cycles, Fastest as Soonest, group-Pace, group-Plan, line-Member
 from Rattle.joint_modes.specs use Alones, Planned, crowd, dealt, grouped, head-or, owns, shares, tail
 from Rattle.joint_modes.types use joints-Joint, joints-Plan, motion-Motion, Own as Single, Shared
@@ -63,7 +64,7 @@ obeys qs (AtLeast m) k t n c ps h is = (is, h.4)
 obeys qs (Cycles (d, m)) k t n c ps h is = subst (λ z. (value (to_bits m) ≼ lasting z (to_bits d)) × Up (lasting z (to_bits d)) t) (sym is) (h.3, h.5)
 
 as-one : (is : List input-Input) (pace : group-Pace) (g : group-Plan) → Together is pace (Ok g) → Same g.duration g.motions × Obeys pace g.cycles g.duration
-as-one is pace g (qs, ps, k, n, _, answered, counts, all) = (writes _ is qs ps g.motions all, obeys qs pace k _ n _ ps answered counts)
+as-one is pace g (qs, ps, k, n, _, answered, counts, all, _) = (writes _ is qs ps g.motions all, obeys qs pace k _ n _ ps answered counts)
 
 same-head : (t : ℕ) (g : sample-Shared) (xs : List sample-Shared) → g.t ≡ t → Same t xs → ((head-of g xs).t ≡ t) × Same t (rest-of xs)
 same-head t g [] e h = (e, tt)
@@ -82,6 +83,11 @@ arranged ms pace g (inl few) = as-one (inputs ms) pace g few.1
 arranged ms pace g (inr (c, n, r, is, _, (x, xs, h, same))) =
     let s = as-one is pace _ h in
     (subst (λ z. Same g.duration z) (sym same) (same-woven g.duration c r.input x ms xs s.0.0 s.0.1), s.1)
+
+-- Under raised limits as well.
+raised : (ms : List line-Member) (pace : group-Pace) (g : group-Plan) → Raising ms pace (Ok g) → Same g.duration g.motions × Obeys pace g.cycles g.duration
+raised ms pace g (inl h) = arranged ms pace g h.0
+raised ms pace g (inr h) = let up = h.1.2.3 in arranged up.0 pace g up.2
 
 same-shares : (t : ℕ) (gs : List sample-Shared) → Same t gs → Lasting-all t (shares gs)
 same-shares t [] h = tt
@@ -125,7 +131,7 @@ one-end js pace p (inl few, _) = inl (λ t. own-shares-none t js p.motions few.2
 one-end js pace p (inr (own, alone, _, inl (_, (line, _, (moved, _, _, is)))), _) =
     inl (λ t. subst (λ z. Lasting-all t z) (sym is) (lasting-dealt t js own (owns moved) (own-shares-none t js own alone) (none-shared t moved)))
 one-end js pace p (inr (own, alone, _, inr (_, (g, h, counts, is))), _) =
-    let s = arranged (crowd js) pace g h in
+    let s = raised (crowd js) pace g h in
     let t = g.duration in
     inr (t, subst (λ z. Lasting-all t z) (sym is) (lasting-dealt t js own (shares g.motions) (own-shares-none t js own alone) (same-shares t g.motions s.0)),
          subst (λ k. Obeys pace k t) (sym counts) s.1)

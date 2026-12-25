@@ -36,6 +36,20 @@ def is_limit(x):
     return math.isfinite(x) and 1e-6 <= x < 1e9
 
 
+def served(x):
+    return x in (0, INF) or is_limit(x)
+
+
+def read_limits(c):
+    return [c["v_max"]]*(c["control"] == "position") + [c["a_max"], c["j_max"]]
+
+
+def extended(c):
+    """Whether a limit that is read is infinite or zero, and all are served; an infinite jerk limit alone is not meant."""
+    read = read_limits(c)
+    return all(map(served, read)) and (0 in read or INF in read[:-1])
+
+
 def relaxed(x, limit):
     return abs(x) if abs(x) > limit and F(abs(x)) <= F(limit) * ROOM else limit
 
@@ -67,19 +81,23 @@ def broken(c):
     (p0, v0, a0), (pf, vf, af) = c["current"], c["target"]
     v, a, j = c["v_max"], c["a_max"], c["j_max"]
     placed, limited = c["control"] == "position", j != INF
+    # With a zero limit a state past a limit is not invalid, and nothing is past an infinite one.
+    special, frozen = extended(c), extended(c) and 0 in read_limits(c)
+    fast, hard = frozen or special and v == INF, frozen or special and a == INF
+    top = INF if special else 1e9  # what a current state stays below
     speed = lambda: applying(c)  # noqa: E731
     acceleration = lambda: relaxed(a0, a)  # noqa: E731
     rules = [
-        (SPEED, v, not placed or is_limit(v)), (ACCELERATION, a, is_limit(a)), (JERK, j, not limited or is_limit(j)),
+        (SPEED, v, not placed or served(v)), (ACCELERATION, a, served(a)), (JERK, j, served(j)),
         (P0, p0, math.isfinite(p0)), (V0, v0, math.isfinite(v0)), (A0, a0, not limited or math.isfinite(a0)),
         (PF, pf, not placed or math.isfinite(pf)), (VF, vf, math.isfinite(vf)), (AF, af, math.isfinite(af)),
-        (NOT_HELD, af, limited or af == 0), (VF_PAST, vf, not placed or abs(vf) <= v),
-        (AF_PAST, af, not limited or abs(af) <= a),
+        (NOT_HELD, af, limited or af == 0), (VF_PAST, vf, not placed or fast or abs(vf) <= v),
+        (AF_PAST, af, not limited or hard or abs(af) <= a),
         # These need numbers and limits, so they are only worked out when all of the above hold.
-        (V0_PAST, v0, lambda: not placed or (abs(v0) < 1e9 and F(abs(v0)) <= F(v) * ROOM)),
-        (A0_PAST, a0, lambda: not limited or (abs(a0) <= acceleration() < 1e9)),
-        (STOP, v0, lambda: not placed or not limited or (speed() < 1e9 and turns(v0, a0, speed(), j))),
-        (REACH, vf, lambda: not placed or not limited or (speed() < 1e9 and turns(vf, -af, speed(), j))),
+        (V0_PAST, v0, lambda: not placed or fast or (abs(v0) < top and F(abs(v0)) <= F(v) * ROOM)),
+        (A0_PAST, a0, lambda: not limited or hard or (abs(a0) <= acceleration() < top)),
+        (STOP, v0, lambda: not placed or not limited or fast or (speed() < top and turns(v0, a0, speed(), j))),
+        (REACH, vf, lambda: not placed or not limited or fast or (speed() < top and turns(vf, -af, speed(), j))),
     ]
     for rule, value, holds in rules:
         if not (holds() if callable(holds) else holds):
@@ -110,6 +128,10 @@ def agree(c, seen):
         refused = error
     except motion.TrajectoryDuration:
         refused = None
+    except (motion.NoMotion, motion.Unbounded, motion.LimitRange) as error:
+        require(extended(c), "an error of infinite and zero limits", c, error)
+        seen[type(error).__name__] += 1
+        refused = None
     require((refused is None) == (reason is None), c, reason, refused)
     if refused:
         require(same(refused.reason.value, reason.value) and refused.reason.rule == reason.rule
@@ -122,8 +144,8 @@ def one_of_each(seen):
     v0, a0 = F(EDGE), F(math.sqrt(1.5e-16 * 60))
     require(v0 > ROOM >= v0 - a0**2 / 60 and rounded_up(v0 - a0**2 / 60) == EDGE, "not the edge that is meant")
     table = [
-        (SPEED, dict(v_max=0.0)), (SPEED, dict(v_max=1e9)), (SPEED, dict(v_max=NAN, a_max=NAN, current=(NAN, 0, 0))),
-        (ACCELERATION, dict(a_max=-1.0, j_max=0.0)), (JERK, dict(j_max=0.0, current=(INF, 0.0, 0.0))),
+        (SPEED, dict(v_max=5e-324)), (SPEED, dict(v_max=1e9)), (SPEED, dict(v_max=NAN, a_max=NAN, current=(NAN, 0, 0))),
+        (ACCELERATION, dict(a_max=-1.0, j_max=0.0)), (JERK, dict(j_max=1e9, current=(INF, 0.0, 0.0))),
         (P0, dict(current=(NAN, NAN, 0.0))), (V0, dict(current=(0.0, INF, NAN))), (A0, dict(current=(0.0, 5.0, NAN))),
         (PF, dict(target=(INF, NAN, 0.0))), (VF, dict(target=(0.0, NAN, NAN))), (AF, dict(target=(0.0, 9.0, INF))),
         (NOT_HELD, dict(target=(1.0, 9.0, 1.0), j_max=INF)), (VF_PAST, dict(target=(1.0, up(1.0, 2), 9.0))),
@@ -140,6 +162,13 @@ def one_of_each(seen):
         # Velocity control reads neither v_max nor the target position.
         (0, dict(control="velocity", v_max=NAN, target=(NAN, 5.0, 0.0))),
         (AF_PAST, dict(control="velocity", v_max=NAN, target=(NAN, 5.0, 5.0))),
+        # An infinite or a zero limit is accepted, next to others that are; the other rules go on as far as they mean something.
+        (0, dict(v_max=0.0)), (0, dict(v_max=INF, a_max=INF)), (0, dict(a_max=INF, j_max=INF)), (JERK, dict(v_max=INF, j_max=-1.0)),
+        (SPEED, dict(v_max=-0.5, a_max=0.0)), (P0, dict(j_max=0.0, current=(INF, 0.0, 0.0))), (NOT_HELD, dict(v_max=INF, j_max=INF, target=(1.0, 0.0, 1.0))),
+        (0, dict(v_max=0.0, target=(1.0, 9.0, 9.0), current=(0.0, 9.0, 9.0))), (0, dict(v_max=INF, target=(1.0, 9.0, 0.0), current=(0.0, 2e9, 0.0))),
+        (VF_PAST, dict(a_max=INF, target=(1.0, 9.0, 9.0))), (AF_PAST, dict(v_max=INF, target=(1.0, 9.0, 9.0))),
+        (V0_PAST, dict(a_max=INF, current=(0.0, 2.0, 0.0))), (A0_PAST, dict(v_max=INF, current=(0.0, 2.0, 5.0))),
+        (STOP, dict(a_max=INF, current=(0.0, 0.9, 4.0))), (REACH, dict(a_max=INF, target=(1.0, 0.9, -4.0))),
         # Too long is not invalid.
         (0, dict(target=(1e6, 0.0, 0.0), v_max=1e-3)),
     ]
@@ -147,7 +176,7 @@ def one_of_each(seen):
         reason = agree(GOOD | change, seen)
         require((reason.rule if reason else 0) == rule, rule, change, reason)
     lower, far = motion.check(**GOOD | dict(j_max=-INF)), motion.check_axes([-1.7e308], [1.7e308], [1], [1], [1])
-    require(lower.rule == JERK and "not +infinity" in lower.text, lower)
+    require(lower.rule == JERK and "0 or +infinity" in lower.text, lower)
     require(far.rule == DISTANCE and far.value == INF and far.text.endswith("is too large"), far)
     return len(table)
 
@@ -183,7 +212,10 @@ def many(rng, count, seen):
         c = dict(current=(rng.uniform(-1, 1), v0, a0), target=(rng.uniform(-1, 1) * size, vf, af), v_max=v, a_max=a,
                  j_max=j, control=rng.choice(("position", "position", "velocity")))
         if rng.random() < 0.05:
-            c[rng.choice(("v_max", "a_max", "j_max"))] = rng.choice((0.0, -1.0, NAN, 1e9, 1e-7, INF))
+            c[rng.choice(("v_max", "a_max", "j_max"))] = rng.choice((-1.0, NAN, 1e9, 1e-7))
+        if rng.random() < 0.2:
+            for name in rng.sample(("v_max", "a_max", "j_max"), rng.choice((1, 1, 2, 3))):
+                c[name] = rng.choice((0.0, -0.0, INF, INF))
         if rng.random() < 0.05:
             name, k = rng.choice(("current", "target")), rng.randrange(3)
             c[name] = tuple(rng.choice((NAN, INF, -INF)) if i == k else x for i, x in enumerate(c[name]))
@@ -192,7 +224,8 @@ def many(rng, count, seen):
 
 
 def joints(rng, count):
-    """check_axes against plan_axes, on a line and not."""
+    """check_axes against plan_axes, on a line and not. Python passes joints with an infinite or a zero limit on to plan_joints
+    (check_library_limits.py), so for those C is asked, which takes none."""
     seen = Counter()
     for _ in range(count):
         n = rng.randint(1, 6)
@@ -206,7 +239,8 @@ def joints(rng, count):
             k = rng.randrange(n)
             c["start"][k], c["target"][k] = -1.7e308, 1.7e308
             wrong.append(k)
-        reason = motion.check_axes(**c)
+        special = any(limit in (0.0, INF) for name in ("v_max", "a_max", "j_max") for limit in c[name])
+        reason = motion._reason("motion_check_axes", motion._joints(**c)) if special else motion.check_axes(**c)
         require((reason is None) == (not wrong), c, reason)
         rule = 0
         if reason:
@@ -218,6 +252,12 @@ def joints(rng, count):
             first = next((r, x) for r, x, holds in order if not holds(x))
             require(first[0] == rule and same(first[1], reason.value), c, reason, first)
         seen[rule] += 1
+        if special:
+            seen["special"] += 1
+            for name, line, out in (("motion_plan_axes", False, motion._Trajectories()), ("motion_plan_axes", True, motion._Trajectories()),
+                                    ("motion_shortest_times", False, motion._Times())):
+                require(motion._function(name)(motion._joints(**c, line=line), out) == 1, name, c)
+            continue
         for call in (lambda: motion.plan_axes(**c), lambda: motion.plan_axes(**c, line=True),
                      lambda: motion.shortest_times(**c)):
             try:
@@ -225,7 +265,7 @@ def joints(rng, count):
                 require(reason is None, c, reason)
             except motion.InvalidInput as error:
                 require(reason is not None and error.reason.rule == rule and f"joint {reason.joint}: " in str(error), c, error)
-    require(all(seen[rule] for rule in (0, SPEED, ACCELERATION, JERK, P0, PF, DISTANCE)), "a rule of joints was not met", seen)
+    require(all(seen[rule] for rule in (0, "special", SPEED, ACCELERATION, JERK, P0, PF, DISTANCE)), "a rule of joints was not met", seen)
 
 
 def joint_modes(rng, count):
@@ -235,7 +275,7 @@ def joint_modes(rng, count):
     for _ in range(count):
         joints = [good._replace(mode=rng.choice(("time", "independent"))) for _ in range(rng.randint(1, 5))]
         k = rng.randrange(len(joints))
-        change = rng.choice((dict(v_max=-1.0), dict(a_max=0.0), dict(j_max=NAN), dict(current=(0, NAN, 0)),
+        change = rng.choice((dict(v_max=-1.0), dict(a_max=1e9), dict(j_max=NAN), dict(current=(0, NAN, 0)),
                              dict(target=(INF, 0, 0)), dict(target=(1, 3, 0)), dict(current=(0, 1.99, 4.9)), dict()))
         off = rng.random() < 0.2
         joints[k] = joints[k]._replace(**change, mode="off" if off else joints[k].mode)
@@ -403,7 +443,7 @@ def online(rng, count):
         state = controller.update(state, **given).state
     require(state.a > 3, state)
     before = bytes(controller._raw)
-    for limits, rule, value in (((10, 1, 30), A0_PAST, state.a), ((NAN, 4, 30), SPEED, NAN), ((10, 4, 0), JERK, 0.0)):
+    for limits, rule, value in (((10, 1, 30), A0_PAST, state.a), ((NAN, 4, 30), SPEED, NAN), ((10, 4, -1), JERK, -1.0)):
         for error in (refusal(controller.stop, *limits), refusal(motion.stop, state, *limits)):
             require(error.reason and error.reason.rule == rule and same(error.reason.value, value)
                     and error.reason.text in str(error), limits, error)
@@ -467,8 +507,9 @@ def main():
     small = many(rng, 6000, seen)
     require(small > 500, "too few small moves under limits near 1e9", small)
     met = set(range(4, 21)) - {DISTANCE} | {0}
+    met |= {"NoMotion", "Unbounded", "LimitRange"}
     require(met <= set(seen), "rules that no input broke", met - set(seen))
-    require(seen[0] > 1000 and sum(seen.values()) == table + 6000, "too few accepted inputs", seen)
+    require(seen[0] > 1000 and sum(seen[rule] for rule in range(21)) == table + 6000, "too few accepted inputs", seen)
     joints(rng, 1500)
     joint_modes(rng, 600)
     switches()

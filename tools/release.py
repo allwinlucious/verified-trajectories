@@ -45,7 +45,11 @@ def version():
         if line not in (ROOT / path).read_text().splitlines():
             sys.exit(f"{path} does not say {line!r}, as VERSION does")
     # The guide ships in both files: its title and its file names.
-    stated = set(re.findall(r"(?:\(|motion-)(\d+\.\d+\.\d+)", (ROOT / "docs/install.md").read_text()))
+    guide = (ROOT / "docs/install.md").read_text()
+    lost = [link for link in re.findall(r"\]\(([^)\s]+)", guide) if not link.startswith(("https://", "#"))]
+    if lost:
+        sys.exit(f"docs/install.md links {', '.join(lost)}, which leads nowhere from inside the packages")
+    stated = set(re.findall(r"(?:\(|motion-)(\d+\.\d+\.\d+)", guide))
     if stated != {number}:
         sys.exit(f"docs/install.md names version {', '.join(sorted(stated))}, but VERSION says {number}")
     return number
@@ -173,7 +177,7 @@ def main():
         "Metadata-Version: 2.1",
         f"Name: {DISTRIBUTION.replace('_', '-')}",
         f"Version: {number}",
-        "Summary: One-joint motion planning over proved solvers. x86-64 Linux; noncommercial use only",
+        "Summary: Motion planning for one joint or several over proved solvers. x86-64 Linux; noncommercial use only",
         "License: PolyForm-Noncommercial-1.0.0; the shared library includes Apache-2.0 and other code, see licenses/",
         "Project-URL: Source, https://github.com/allwinlucious/verified-trajectories",
         "Requires-Python: >=3.9",

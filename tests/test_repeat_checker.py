@@ -123,13 +123,13 @@ class RepeatChecker(unittest.TestCase):
 
 class Kinds(unittest.TestCase):
     FULL = {"plan": (3, 4), "small": (2, 5), "axes": (4, 6), "joints": (3, 5), "loop": (1, 2), "controller": (2, 2), "stop": (1, 1),
-            "refusal": (0, 9), "words": (0, 40)}
+            "open": (2, 6), "refusal": (0, 9), "words": (0, 40)}
 
     def test_answers_and_refusals_of_every_kind_pass(self):
         self.assertEqual(check_repeat.one_sided(self.FULL), [])
 
     def test_a_kind_in_which_no_job_fully_succeeds_fails(self):
-        for kind in ("plan", "small", "axes", "joints", "loop", "controller", "stop"):
+        for kind in ("plan", "open", "small", "axes", "joints", "loop", "controller", "stop"):
             counts = dict(self.FULL, **{kind: (0, 3)})
             self.assertIn(f"in no job of the kind '{kind}' did every call succeed", check_repeat.one_sided(counts))
 
@@ -137,10 +137,10 @@ class Kinds(unittest.TestCase):
         counts = dict(self.FULL)
         del counts["controller"]
         self.assertEqual(check_repeat.one_sided(counts), ["in no job of the kind 'controller' did every call succeed"])
-        self.assertEqual(len(check_repeat.one_sided({})), 11)
+        self.assertEqual(len(check_repeat.one_sided({})), 13)
 
     def test_refusals_that_are_all_answered_fail(self):
-        for kind in ("refusal", "words", "axes", "joints"):
+        for kind in ("refusal", "words", "open", "axes", "joints"):
             counts = dict(self.FULL, **{kind: (7, 7)})
             self.assertIn(f"no job of the kind '{kind}' was refused", check_repeat.one_sided(counts))
 

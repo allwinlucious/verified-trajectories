@@ -733,7 +733,7 @@ abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 Fastest d v0 vf a j p = FastestAt (scale 0 d) (value d) v0 vf a j p
 ```
 
-[rattle/position_state/src/check.rt:121-125](../rattle/position_state/src/check.rt#L121-L125)
+[rattle/position_state/src/check.rt:139-143](../rattle/position_state/src/check.rt#L139-L143)
 
 ```rt
 #[total]
@@ -808,11 +808,11 @@ the attained minimum is above 7000 s, and a row only when it is at most
 
 `Exact` is the attained minimum of Lean's theorem. The minimum jumps where the
 least contact of an envelope disappears. `Nearby` is the answer allowed there:
-the attained minimum for the end `e` of the direct motion, rounded to a word, when the
+the attained minimum for the end `e` of a motion that gets further than all that take a little longer, rounded to a word, when the
 asked `d` lies a rounding error beyond it. Every motion for `d`, and for the next word beyond,
 takes longer by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
 
-[rattle/position_jerk_general/specs/Lib.antt:86-94](../rattle/position_jerk_general/specs/Lib.antt#L86-L94)
+[rattle/position_jerk_general/specs/Lib.antt:87-95](../rattle/position_jerk_general/specs/Lib.antt#L87-L95)
 
 ```antt
 abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
@@ -843,7 +843,7 @@ Safe d u b w f v a j (t, row) =
       → Follows (v + slack * v) a (phases t row b f j i) 𝟘 u b (Arrives d w f v i (i * total t row b f)))
 ```
 
-[rattle/position_jerk_general/specs/Contract.antt:88-134](../rattle/position_jerk_general/specs/Contract.antt#L88-L134)
+[rattle/position_jerk_general/specs/Contract.antt:88-135](../rattle/position_jerk_general/specs/Contract.antt#L88-L135)
 
 ```antt
 -- 7000 s, above which a least time is refused.
@@ -864,10 +864,11 @@ Slower x u b w f v a j (t, row) =
     (s : ℝ) → Motion (real x) (real u) (real b) (real w) (real f) (real v) (real a) (real j) s → T + T * rat (1 // (2 ^ 10)) ≤ real j * s
 
 -- The displacement e may stand for d only where all of this holds.
--- * e is that of the direct motion between the two end states, rounded: that motion ends at the number of the word n or
---   between it and its neighbour x, which lies on the side of d (`jumps`, `Beside`). Nothing else may stand for d.
+-- * e is that of a motion that gets further than all that take a little longer, one of the five kinds in Jump.antt,
+--   rounded: that motion ends at the number of the word n or between it and its neighbour x, which lies on the side of d
+--   (`jumps`, `Beside`). Nothing else may stand for d.
 -- * The least time really jumps there: every motion for x takes longer than the row by 2⁻¹⁰ of its time.
--- * d lies strictly beyond the end of the direct motion (`jumps`), a rounding error of the two positions away, whose sizes
+-- * d lies strictly beyond the end of that motion (`jumps`), a rounding error of the two positions away, whose sizes
 --   add up to o, and by at most 2⁻¹⁰ of its own size (`Rounding`).
 -- * It lies within the end tolerance too, here times j.
 -- * Every motion for d itself takes longer than the row by 2⁻¹⁰ of its time.

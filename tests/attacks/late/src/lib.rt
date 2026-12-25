@@ -1,0 +1,194 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+// Planners that raise the limits where a start misses one by its rounding, and do it wrongly: without need, further than the least raise,
+// and beyond the cap. The library's rule is in spec/library-and-online-loop.md, "A start that misses a limit by its rounding".
+
+pub mod wrong;
+
+#[cfg(test)]
+mod tests {
+    use super::wrong::{above, group_above, group_largest, group_needless, largest, marked, needless};
+    use group_motion::group::{Pace, Plan};
+    use group_motion::line::{Fault, Member};
+    use group_motion::raise::arrange;
+    use motion::input::{Control, Error, Input, Limits, State};
+    use motion::plan::plan;
+    use motion::sample::{Trajectory, duration};
+
+    fn state(p: u64, v: u64, a: u64) -> State {
+        State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }
+    }
+
+    const JERK: u64 = 0x4013e246c4765243;
+
+    // A state sampled on the way of a motion for this target, 0.42 s before its end. Under the limits as given the target takes
+    // 1.45 s from there, and 3 units in the last place save the detour.
+    fn late() -> Input {
+        Input {
+            control: Control::Position,
+            current: state(0xbff70408b58a3889, 0xbfee3c8563736623, 0x4000abaa320fb800),
+            target: state(0xbffb667a022d5eb5, 0xbfe04287b3e2384a, 0),
+            limits: Limits { v_max: f64::from_bits(0x4010ef0d5f71941c), a_max: f64::from_bits(0x40217b04433d229b), j_max: f64::from_bits(JERK) },
+        }
+    }
+
+    fn of(answer: Result<Trajectory, Error>) -> (u64, f64) {
+        match answer {
+            Ok(tr) => (tr.j, duration(&tr).unwrap_or(0.0)),
+            Err(_) => (0, 0.0),
+        }
+    }
+
+    #[test]
+    fn the_least_raise() {
+        assert!(marked(&late()));
+        let (j, t) = of(plan(&late()));
+        assert_eq!(j, JERK + 3);
+        assert!(0.419 < t && t < 0.4193);
+    }
+
+    #[test]
+    fn further_than_the_least() {
+        let (j, t) = of(largest(&late()));
+        assert_eq!(j, JERK + 1024);
+        assert!(0.419 < t && t < 0.4193);
+    }
+
+    #[test]
+    fn beyond_the_cap() {
+        assert_eq!(of(above(&late())).0, JERK + 2048);
+    }
+
+    #[test]
+    fn without_need() {
+        let mut rest = late();
+        rest.current.v = 0.0;
+        rest.current.a = 0.0;
+        rest.target.a = 0.5;
+        assert!(marked(&rest));
+        assert_eq!(of(plan(&rest)).0, JERK);
+        assert_eq!(of(needless(&rest)).0, JERK + 1);
+    }
+
+    // Up to 999999999 a speed limit keeps the rule. Beyond that a raised motion could have speeds that `plan` refuses, so there is no raise.
+    #[test]
+    fn a_limit_near_the_largest() {
+        let mut wide = late();
+        for v in [999999998.0, 999999999.0] {
+            wide.limits.v_max = v;
+            let (j, t) = of(plan(&wide));
+            assert_eq!(j, JERK + 3);
+            assert!(0.419 < t && t < 0.4193);
+        }
+        for v in [999999999.0000001, 999999999.9998, 999999999.9999999] {
+            wide.limits.v_max = v;
+            let (j, t) = of(plan(&wide));
+            assert_eq!(j, JERK);
+            assert!(1.45 < t && t < 1.46);
+        }
+        // The other two limits have no such bound: a raise of them stops below 1e9.
+        wide = late();
+        wide.limits.a_max = 999999999.9998;
+        assert_eq!(of(plan(&wide)).0, JERK + 3);
+    }
+
+    // The jerk limit that the motion of the first joint carries, and the common duration.
+    fn first(answer: &Result<Plan, Fault>) -> (u64, f64) {
+        match answer {
+            Ok(p) => (p.motions[0].j, f64::from_bits(p.duration)),
+            Err(_) => (0, 0.0),
+        }
+    }
+
+    // Another joint of the same mode, from rest to rest, that needs less time and can take more.
+    fn quick() -> Input {
+        let mut other = late();
+        other.current = State { p: 0.0, v: 0.0, a: 0.0 };
+        other.target = State { p: 0.001, v: 0.0, a: 0.0 };
+        other
+    }
+
+    #[test]
+    fn one_raise_for_a_group() {
+        let members = [Member { input: late(), line: false }, Member { input: quick(), line: false }];
+        let answer = arrange(&members, Pace::Fastest);
+        let (j, t) = first(&answer);
+        assert_eq!(j, JERK + 3);
+        assert!(0.419 < t && t < 0.4193);
+        match &answer {
+            Ok(p) => assert_eq!(p.motions[1].j, JERK + 3),
+            Err(_) => assert!(false),
+        }
+    }
+
+    #[test]
+    fn wrong_raises_for_a_group() {
+        let members = [Member { input: late(), line: false }, Member { input: quick(), line: false }];
+        let (j, t) = first(&group_largest(&members, Pace::Fastest));
+        assert_eq!(j, JERK + 1024);
+        assert!(0.419 < t && t < 0.4193);
+        assert_eq!(first(&group_above(&members, Pace::Fastest)).0, JERK + 2048);
+        let mut rest = late();
+        rest.current.v = 0.0;
+        rest.current.a = 0.0;
+        let still = [Member { input: rest, line: false }];
+        assert_eq!(first(&arrange(&still, Pace::Fastest)).0, JERK);
+        assert_eq!(first(&group_needless(&still, Pace::Fastest)).0, JERK + 1);
+    }
+
+    #[test]
+    fn a_group_with_a_limit_near_the_largest() {
+        let mut wide = quick();
+        wide.limits.v_max = 999999999.9998;
+        let members = [Member { input: late(), line: false }, Member { input: wide, line: false }];
+        let answer = arrange(&members, Pace::Fastest);
+        assert_eq!(first(&answer).0, JERK + 3);
+        assert_eq!(second(&answer), JERK);
+    }
+
+    fn second(answer: &Result<Plan, Fault>) -> u64 {
+        match answer {
+            Ok(p) => p.motions[1].j,
+            Err(_) => 0,
+        }
+    }
+
+    // A joint whose start is further past its limit than the largest raise keeps its limits, and the other is raised all the same.
+    #[test]
+    fn a_joint_without_room_for_a_raise() {
+        let mut past = quick();
+        past.current.v = 1.0;
+        past.target = State { p: 0.4, v: 0.95, a: 0.0 };
+        past.limits = Limits { v_max: 1.0 / (1.0 + 5e-13), a_max: 5.0, j_max: f64::from_bits(JERK) };
+        assert!(plan(&past).is_ok());
+        let members = [Member { input: late(), line: false }, Member { input: past, line: false }];
+        let answer = arrange(&members, Pace::Fastest);
+        assert_eq!(first(&answer).0, JERK + 3);
+        assert_eq!(second(&answer), JERK);
+    }
+
+    // Without a speed limit the rule stays, alone and in a group: the infinite limit is not raised, the other two are.
+    #[test]
+    fn no_speed_limit() {
+        let mut free = late();
+        free.limits.v_max = f64::INFINITY;
+        let (j, t) = of(plan(&free));
+        assert_eq!(j, JERK + 3);
+        assert!(0.419 < t && t < 0.4193);
+        let members = [Member { input: free, line: false }, Member { input: quick(), line: false }];
+        let (j, t) = first(&arrange(&members, Pace::Fastest));
+        assert_eq!(j, JERK + 3);
+        assert!(0.419 < t && t < 0.4193);
+    }
+
+    // With an acceleration limit of 0 there is at most one motion, so nothing to raise.
+    #[test]
+    fn a_zero_limit() {
+        let mut still = late();
+        still.current.a = 0.0;
+        still.target = State { p: still.current.p + still.current.v, v: still.current.v, a: 0.0 };
+        still.limits.a_max = 0.0;
+        assert_eq!(of(plan(&still)).0, 4607182418800017408);
+    }
+}

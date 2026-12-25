@@ -1,0 +1,113 @@
+#![dialect(Rattle)]
+
+// Joints without a speed or acceleration limit: the number that the solvers get for it, and whether it was in the way.
+
+use crate::group::Pace;
+use any_joints::step::Joint;
+use motion::input::{Control, Input, Limits};
+use ramps::nat::{at_most, constant, decode, times};
+use unlimited::limits::CEILING;
+use unlimited::plan::{ample, enough};
+
+const INFINITY: u64 = 9218868437227405312;
+
+#[total]
+fn full(x: f64) -> f64
+    ensures { result ≡ specs.full x }
+{
+    if x.to_bits() == INFINITY { f64::from_bits(CEILING) } else { x }
+}
+
+#[total]
+pub(crate) fn stood(input: &Input) -> Input
+    ensures { result ≡ specs.stood input.now }
+{
+    Input {
+        control: input.control,
+        current: input.current,
+        target: input.target,
+        limits: Limits {
+            v_max: full(input.limits.v_max),
+            a_max: if input.limits.j_max.to_bits() == INFINITY { input.limits.a_max } else { full(input.limits.a_max) },
+            j_max: input.limits.j_max,
+        },
+    }
+}
+
+#[total]
+fn real(x: f64, m: u64) -> u64
+    ensures { result ≡ specs.real x m }
+{
+    if x.to_bits() == INFINITY { INFINITY } else { m }
+}
+
+#[total]
+fn level(input: &Input) -> f64
+    ensures { result ≡ specs.level input.now }
+{
+    match input.control {
+        Control::Position => input.limits.v_max,
+        Control::Velocity => input.limits.a_max,
+    }
+}
+
+// Whether no motion of the joint that takes at most t passes a stand-in.
+#[total]
+fn wide(input: &Input, q: Joint, t: u64) -> bool
+    ensures { result ≡ true → specs.Wide t input.now q }
+    ensures back { result ≡ false → ¬ (specs.Wide t input.now q) }
+{
+    match q {
+        Joint::Jerky(x) => {
+            let v = real(input.limits.v_max, x.v);
+            let a = real(input.limits.a_max, x.a);
+            if v == x.v && a == x.a { return true; }
+            enough(x.u, x.b, x.w, x.f, v, x.v, a, x.a, x.j, &times(&decode(x.j), &decode(t)))
+        }
+        Joint::Plain(x) => x.ramp || ample(x.u, x.w, real(level(input), x.m), x.m, x.r, &decode(t)),
+    }
+}
+
+// The first joint for which one might.
+#[total]
+pub(crate) fn narrow(inputs: &[Input], joints: &[Joint], t: u64) -> Option<usize>
+    requires { specs.Asks inputs.now joints.now }
+    ensures none { result ≡ None → specs.Wides t inputs.now joints.now }
+    ensures some { (n : ℕ) → result ≡ Some n → specs.Narrow-at t inputs.now joints.now n }
+{
+    let mut i = 0;
+    while i < inputs.len() {
+        if !wide(&inputs[i], joints[i], t) { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
+// The questions of the joints for which none might.
+#[total]
+pub(crate) fn kept(inputs: &[Input], joints: &[Joint], t: u64) -> Vec<Joint>
+    requires { specs.Asks inputs.now joints.now }
+    ensures { specs.Kept t inputs.now joints.now result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < inputs.len() {
+        if wide(&inputs[i], joints[i], t) { out.push(joints[i]); }
+        i += 1;
+    }
+    out
+}
+
+// Whether the pace allows nothing shorter than k cycles or the time t.
+#[total]
+pub(crate) fn floor(pace: Pace, k: u64, t: u64) -> bool
+    ensures { result ≡ true → specs.Floor pace k t }
+    ensures back { result ≡ false → ¬ (specs.Floor pace k t) }
+{
+    match pace {
+        Pace::Fastest => t == 0,
+        Pace::AtLeast(m) => t == m.to_bits(),
+        Pace::Cycles((c, m)) =>
+            k == 0 || !at_most(&decode(m.to_bits()), &times(&constant(k - 1, 0), &decode(c.to_bits()))),
+    }
+}

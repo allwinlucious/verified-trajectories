@@ -28,12 +28,12 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
   (`IsLeast`, over the reals), and is at most 7000 s. The time `T` of the row satisfies `|T − T*| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J`, and it
   is 0 when `T*` is, so for a state that is already the target. `T` itself can pass 7000 s by this rounding, about
   1.6e-12 s.
-* **`Nearby`.** The row is `Exact` for the end `e` of the direct motion, rounded to a binary64 number, and not for the displacement asked for, `d`.
+* **`Nearby`.** The row is `Exact` for the end `e` of a motion that gets further than all that take a little longer, rounded to a binary64 number, and not for the displacement asked for, `d`.
   [`Aside`](specs/Contract.antt) allows that only where all of this holds:
-  - `T*` jumps between the two, at the end of the direct motion, with `d` strictly beyond that end and `e` not
+  - such a motion ends between the two, with `d` strictly beyond that end and `e` not
     ([`jumps`](specs/Jump.antt), decided by the solver's own exact tests);
-  - `T*` jumps between `e` and the next binary64 number `x` on the side of `d` too, so `e` is that end and nothing else, and every motion for `x`
-    takes at least `(1 + 2⁻¹⁰) T`: the height of the jump;
+  - it ends between `e` and the next binary64 number `x` on the side of `d` too, so `e` is that end and nothing else, and every motion for `x`
+    takes at least `(1 + 2⁻¹⁰) T`: `T*` really jumps there, by that height;
   - `|e − d| ≤ 2⁻⁴⁹ P` and `|e − d| ≤ 2⁻¹⁰ |d|`, a rounding error. `P` is `|d|` for `fastest` and `|p0| + |pf|`
     for `fastest_between`. No limit and no duration is in it;
   - `|e − d|` is within the end tolerance `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` too;
@@ -94,30 +94,41 @@ under the acceleration is a dyadic number. Remove the end accelerations by exten
 
 ### Next to a jump
 
-The direct motion is the quickest one between the two end states, wherever it leads: the first level, `-f`, of either
-direction. If the area falls with the level there, the motion that goes furthest goes less far with a little more
-time. A target just beyond the end of the direct motion then needs a detour, and `T*` jumps. Rounding the inputs can
-put a target on either side. The spec allows the direct motion for a target beyond its end by a rounding error ("Near a
-jump of `T*`").
+`T*` belongs to the first level whose area reaches the target, so it can only jump past a level whose area is the greatest for a
+while. A target just beyond the end of that motion needs a detour, and rounding the inputs can put a target on either side.
+The spec allows the short motion for a target beyond its end by a rounding error ("Near a jump of `T*`"). With
+the area's rate of change `(p + y)(2m + p y)/p` in the level `y`, where `m = r + y²` and the peak `p` is `a` when it is
+held and else `sqrt(r − l + y²)`, the levels are, each by its name in [`Jump.antt`](specs/Jump.antt):
 
-The area `A` changes with the level `y` at the rate `(p + y)(2m + p y)/p`, with `m = r + y²` and the peak `p`, which is `a` when it is
-held and else `sqrt(r − l + y²)`. So it falls after the level `-f` when `2(r + f²) < p f` (`falls` in [`Jump.antt`](specs/Jump.antt)).
+* `beyond_last`: the first level, `-f`, where the area falls after it, so `2(r + f²) < p f`. This is the direct motion.
+* `beyond_ramp_alone`: the direct motion as a single ramp through 0, with `l = r`. All levels from `-f` to 0 are this motion, and the area falls after 0 if `r < 0`.
+* `beyond_pause`: `-sqrt(hollow)`. The levels strictly between `±sqrt(hollow)` would have a peak below `b`, so no motion takes a little longer, whatever the area does.
+* `beyond_first`: `sqrt(hollow)`, the first level after the pause, where `2m + b sqrt(hollow) < 0`.
+* `beyond_held` and `beyond_ramp`: the level where the area turns from rising to falling, with the peak held and not. Which of them reaches the target was
+  decided exactly before (`held_top`, `ramp_top`). `sharp_held` and `sharp_ramp` say that the turn is at the first level or later, and
+  that the area falls strictly for a while after it.
+
+`Input.jump_right` proves what `jumps` means: an end `c` with the target strictly beyond it, a motion to `c` of the time `T`, and a `δ > 0` so that no motion beyond `c`
+takes a time from `T` up to `T + δ`. An earlier motion can still get beyond `c`; `Slower` in the contract rules that out for every answer.
+[`Dips.antt`](lemmas/Dips.antt), [`HeldTurn.antt`](lemmas/HeldTurn.antt) and [`RampTurn.antt`](lemmas/RampTurn.antt) prove that the area falls right after each level, and [`Jumps.antt`](lemmas/Jumps.antt)
+that no motion a little longer goes beyond.
 
 [`check.rt`](src/check.rt) first solves the exact problem. `guess::aside` then estimates in floating point whether the target lies
-just beyond the end of a direct motion, and how far. Only if it does, the exact solver runs again, for the
-end `e` of the direct motion, rounded to the near side, and for the next binary64 number `x` beyond it. The row for `e` counts if exact tests pass: `jumps` between `e` and
+just beyond the end of such a motion, and how far. Only if it does, the exact solver runs again, for the
+end `e` of that motion, rounded to the near side, and for the next binary64 number `x` beyond it. The row for `e` counts if exact tests pass: `jumps` between `e` and
 the target and between `e` and `x`, the size of `e − d` (`rounding` in [`ramps::jump`](../ramps/src/jump.rt)), its
-end within the tolerance of the target (`near::closes`), and its time plus 2⁻⁹ of it below the times of the answers for the target and for `x`, or
+end within the tolerance of the target (`near::closes`), and its time plus 5·2⁻¹² of it below the times of the answers for the target and for `x`, or
 below 7000 s where there is none (`near::saves`). Otherwise the first answer stays. `Near.accepted` proves that these tests are
 enough.
 
 Some targets get the exact answer, though a shorter motion ends a rounding error away:
 
 * The estimate is not proved, so it can miss a jump.
-* `T*` also jumps after a pause in the feasible times, at the end of the slower of the two motions with one ramp each way, and for a
-  direct motion that starts at the level `sqrt(hollow)`, because the level `-f` is no motion (`low_start` fails). The rule leaves these jumps
-  out; the [spec](../../spec/position-jerk-general-1dof.md#near-a-jump-of-t) says why, and how often they occur.
-* `direct` asks for a gain of 2⁻⁹, where the contract allows 2⁻¹⁰.
+* A single ramp whose acceleration keeps its sign is the only motion for a while. If it ends at no binary64 number, every number near it
+  needs the detour, up to 281 times the time ([a lone ramp](../../spec/position-jerk-general-1dof.md#near-a-jump-of-t)).
+* A target at or near displacement 0 may be missed only by a share of itself, which is less than a rounding error of the move. Of 10,428 such targets 246 take a detour, up to 95 times the time.
+  In both cases `plan` of the library raises the limits by a hair instead.
+* `near::saves` asks for a gain of 5·2⁻¹², where the contract allows 2⁻¹⁰.
 * Without a first answer the direct motion has to take less than about 6986 s, because only `T* > 7000 s` is known then.
 
 ### Enclosures first

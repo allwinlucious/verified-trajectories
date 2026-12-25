@@ -1,0 +1,122 @@
+-- The goals of src/raise.rt.
+from RattleGenerated.Prelude use ThisTarget
+mod RaiseGoals ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, None, Ok, Option, Result, Some, [], ℕ, ◌++◌, ◌∷◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌^◌
+from Rattle.group_motion.crate.needs use
+    raise-lifted_all-loop-m-preserved-goal, raise-lifted_all-returns-clause-some-goal,
+    raise-raised-loop-width-init-goal, raise-raised-loop-width-preserved-goal, raise-raised-returns-clause-some-goal
+from Rattle.group_motion.specs use Arranged as Direct
+from Rattle.group_motion.specs.Raise use Able, Least, Lifts, Raised, Saves, Useless, lifted-one
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Fault, line-Member
+from Rattle.motion.types use input-Input
+from Rattle.motion.specs.Lemmas.Raise use halved, single
+from Rattle.motion.specs.Raise use Contained, lifted
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The joint m becomes l.
+abbrev Became : ℕ → line-Member → line-Member → Type 0
+Became k m l = (Able m.input × Contained (lifted k m.input) × (l ≡ lifted-one k m)) ⊎ ((¬ (Able m.input)) × (l ≡ m))
+
+rest-of : (k : ℕ) (m : line-Member) (ms ls : List line-Member) → Lifts k (m ∷ ms) ls → (rest : List line-Member) × Lifts k ms rest
+rest-of k m ms [] h = absurd h
+rest-of k m ms (l ∷ ls) h = (ls, h.1)
+
+abbrev Going : ℕ → List line-Member → List line-Member → List line-Member → Type 0
+Going k all out left =
+    ((ls : List line-Member) → Lifts k left ls → Lifts k all (out ++ ls))
+    × ((ls : List line-Member) → Lifts k all ls → (rest : List line-Member) × Lifts k left rest)
+
+one-more : (k : ℕ) (all out left : List line-Member) (m l : line-Member) → Going k all out (m ∷ left) → Became k m l → Going k all (out ++ [ l ]) left
+one-more k all out left m l h turned =
+    ((λ ls w. subst (Lifts k all) (sym (append_assoc out [ l ] ls)) (h.0 (l ∷ ls) (turned, w))),
+     (λ ls w. let r = h.1 ls w in rest-of k m left r.0 r.1))
+
+pub raise-lifted_all-loop-m-preserved {𝓁} : raise-lifted_all-loop-m-preserved-goal {𝓁}
+raise-lifted_all-loop-m-preserved k =
+    let n = k.args.k in
+    let all = k.args.members.now in
+    let out = k.loop-m.out in
+    let m = k.in-Some.field-0.now in
+    let left = k.borrow-next.new in
+    let step : k.loop-m.m-iterator ≡ m ∷ left = grind_qf only (k.next.ensures.value, k.in-Some.is) in
+    let h : Going n all out (m ∷ left) = subst (Going n all out) step k.loop-m.invariant in
+    elim k.if-able.branch [
+      | inl way ↦
+        let is : way.lifted-wider.result ≡ lifted n m.input = way.lifted-wider.ensures.value in
+        let l : line-Member = record { input = way.lifted-wider.result; line = m.line } in
+        let same : l ≡ lifted-one n m = ap (λ (i : input-Input). record { input = i; line = m.line }) is in
+        subst (λ o. Going n all o left) (sym (way.out-is ∙ way.push.ensures.value))
+          (one-more n all out left m l h
+            (inl (k.able.ensures.value way.if-able.is, subst Contained is (way.contained.ensures.value way.if-not-contained.is), same)))
+      | inr way ↦
+        subst (λ o. Going n all o left) (sym (way.out-is ∙ way.push-else-able.ensures.value))
+          (one-more n all out left m m h (inr (k.able.ensures.back way.if-able.is, refl)))
+    ]
+
+pub raise-lifted_all-returns-clause-some {𝓁} : raise-lifted_all-returns-clause-some-goal {𝓁}
+raise-lifted_all-returns-clause-some k ls is =
+    let done : k.loop-m.m-iterator ≡ [] = grind_qf only (k.next.ensures.value, k.in-None.is) in
+    let all = k.args.members.now in
+    let h : Going k.args.k all k.loop-m.out [] = subst (Going k.args.k all k.loop-m.out) done k.loop-m.invariant in
+    let same : k.loop-m.out ≡ ls = grind_qf only (is) in
+    subst (Lifts k.args.k all) (append-nil k.loop-m.out ∙ same) (h.0 [] tt)
+
+pub raise-raised-loop-width-init {𝓁} : raise-raised-loop-width-init-goal {𝓁}
+raise-raised-loop-width-init k =
+    ((10, refl), omega, k.attempt.ensures.some k.in-Some.field-0 k.in-Some.is, inl refl)
+
+inside : {x y : group-Plan} → Some x ≡ Some y → x ≡ y
+inside h = grind_qf only (h)
+
+abbrev Holding : List line-Member → group-Pace → Result group-Plan line-Fault → ℕ → group-Plan → Type 1
+Holding ms pace slow k best = ((ls : List line-Member) × Lifts k ms ls × Direct ls pace (Ok best)) × Saves slow best
+
+pub raise-raised-loop-width-preserved {𝓁} : raise-raised-loop-width-preserved-goal {𝓁}
+raise-raised-loop-width-preserved k =
+    let ms = k.args.members.now in
+    let pace = k.args.pace in
+    let slow = k.args.slow.now in
+    let w = k.loop-width.width in
+    let low = k.loop-width.low in
+    let inv = k.loop-width.invariant in
+    let h = halved inv.0.0 w inv.0.1 k.loop-width-test.is in
+    let half : k.width.result ≡ w / 2 = k.width.is in
+    let power : (m : ℕ) × (k.width.result ≡ 2 ^ m) = (h.0, half ∙ h.1) in
+    let up : low + k.width.result + k.width.result ≡ low + w = omega only (half, h.2) in
+    elim k.match-attempt-2.branch [
+      | inl way ↦
+        let is : k.match-attempt-2.low ≡ low = way.low-is in
+        (power, omega only (is, up, inv.1),
+         subst (Holding ms pace slow (k.match-attempt-2.low + k.width.result)) (sym way.best-is)
+           (subst (λ n. Holding ms pace slow (n + k.width.result) way.in-Some-attempt.field-0) (sym is)
+             (k.attempt-2.ensures.some way.in-Some-attempt.field-0 way.in-Some-attempt.is)),
+         elim inv.3 [ inl z ↦ inl (is ∙ z) | inr u ↦ inr (subst (λ n. Useless n ms pace slow) (sym is) u) ])
+      | inr way ↦
+        let is : k.match-attempt-2.low ≡ low + k.width.result = way.low-is ∙ way.low.is in
+        let sum : low + w ≡ k.match-attempt-2.low + k.width.result = omega only (is, up) in
+        (power, omega only (sum, inv.1),
+         subst (Holding ms pace slow (k.match-attempt-2.low + k.width.result)) (sym way.best-is)
+           (subst (λ n. Holding ms pace slow n k.loop-width.best) sum inv.2),
+         inr (subst (λ n. Useless n ms pace slow) (sym is) (k.attempt-2.ensures.none way.in-None-attempt.is)))
+    ]
+
+pub raise-raised-returns-clause-some {𝓁} : raise-raised-returns-clause-some-goal {𝓁}
+raise-raised-returns-clause-some k plan is =
+    let ms = k.args.members.now in
+    let pace = k.args.pace in
+    let slow = k.args.slow.now in
+    let inv = k.loop-width.invariant in
+    let low = k.loop-width.low in
+    let n = low + k.loop-width.width in
+    let one' : k.loop-width.width ≡ 1 = single inv.0.0 _ inv.0.1 k.loop-width-test.is in
+    let back : n - 1 ≡ low = omega only (one') in
+    let some : 1 ≤ n = omega only (one') in
+    let held = subst (Holding ms pace slow n) (inside is) inv.2 in
+    let least : Least n ms pace slow = elim inv.3 [
+        | inl z ↦ inl (omega only (z, one'))
+        | inr u ↦ inr (subst (λ m. Useless m ms pace slow) (sym back) u)
+      ] in
+    (k.requires.way, (slow, k.requires.unnamed-1, (n, some, inv.1, held.0, held.1, least)))

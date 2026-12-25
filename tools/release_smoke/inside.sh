@@ -20,14 +20,19 @@ tar -xzf "/release/$tarball" -C /opt
 prefix=/opt/motion-$version-linux-x86_64
 grep -qxF "#define MOTION_VERSION \"$version\"" "$prefix/include/motion.h" || fail "motion.h is not version $version"
 
-# The header is C as well as C++.
-printf '#include <motion_joints_controller.h>\n' |
-    gcc -std=c11 -Wall -Werror -pedantic -fsyntax-only -I"$prefix/include" -x c -
+# Each header is C from C89 on, by itself, as well as C++.
+for header in motion motion_controller motion_joints_controller; do
+    for standard in c89 c11; do
+        printf '#include <%s.h>\n' "$header" |
+            gcc -std=$standard -Wall -Werror -pedantic -fsyntax-only -I"$prefix/include" -x c -
+    done
+done
 
 python3 -m venv venv
 venv/bin/pip install --quiet --no-index "/release/$wheel"
 venv/bin/python /smoke/check.py "$prefix" "$version"
 
+venv/bin/python /examples/reasons.py
 for name in move loop joints; do
     g++ -std=c++17 -Wall -Werror -I"$prefix/include" "/examples/$name.cpp" \
         -L"$prefix/lib" -lmotion -Wl,-rpath,"$prefix/lib" -o cpp

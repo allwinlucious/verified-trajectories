@@ -8,6 +8,11 @@ use durations::plan::{Answer, Error as Refusal, cycles, minimum};
 use motion::input::{Error, Input};
 use shared_motion::sample::Shared;
 
+use crate::wide::{floor, kept, narrow};
+
+// 7000 s.
+const LAST: u64 = 4664418596095524864;
+
 /// Which common duration is wanted.
 #[derive(Copy, Clone, Drop)]
 pub enum Pace {
@@ -79,6 +84,25 @@ fn motions<level l>(inputs: &[Input], t: u64, joints: &[Joint], found: &[Motion]
     out
 }
 
+// Whether the joints that no stand-in limits up to t need the time `end` without the others: k cycles or none and t seconds, or more than 7000 s.
+#[total]
+fn forced<level l>(inputs: &[Input], joints: &[Joint], pace: Pace, t: u64, end: Option<(u64, u64)>) -> bool
+    where l >= 1, logic l
+    requires { specs.Asks inputs.now joints.now }
+    ensures yes { result ≡ true → (ws : _) × specs.Kept t inputs.now joints.now ws × ((r : _) × specs.Answered ws pace r × specs.Ending end r) }
+    ensures not { result ≡ false → specs.Spare inputs.now joints.now pace t end }
+{
+    let rest = kept(inputs, joints, t);
+    match answered(&rest, pace) {
+        Ok(r) => match end {
+            Some(e) => r.0 == e.0 && r.1 == e.1,
+            None => false,
+        },
+        Err(Refusal::InvalidInput) => false,
+        Err(Refusal::TrajectoryDuration) => end.is_none(),
+    }
+}
+
 /// All joints start at once and arrive at once, after exactly the same duration.
 #[total]
 pub fn together<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
@@ -91,8 +115,24 @@ pub fn together<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
     };
     match answered(&joints, pace) {
         Err(Refusal::InvalidInput) => Err(Fault { error: Error::InvalidInput, joint: None }),
-        Err(Refusal::TrajectoryDuration) => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+        Err(Refusal::TrajectoryDuration) => match narrow(inputs, &joints, LAST) {
+            None => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+            Some(i) => {
+                if forced(inputs, &joints, pace, LAST, None) {
+                    Err(Fault { error: Error::TrajectoryDuration, joint: None })
+                } else {
+                    Err(Fault { error: Error::LimitRange, joint: Some(i) })
+                }
+            }
+        },
         Ok(r) => {
+            if !floor(pace, r.0, r.1) {
+                if let Some(i) = narrow(inputs, &joints, r.1) {
+                    if !forced(inputs, &joints, pace, r.1, Some((r.0, r.1))) {
+                        return Err(Fault { error: Error::LimitRange, joint: Some(i) });
+                    }
+                }
+            }
             let out = motions(inputs, r.1, &joints, &r.2);
             let count = match pace {
                 Pace::Cycles(_) => r.0,

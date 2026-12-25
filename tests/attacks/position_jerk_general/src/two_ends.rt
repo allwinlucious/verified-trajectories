@@ -7,19 +7,50 @@
 use position_jerk_general::check::{Error, fastest, fastest_between};
 use position_jerk_general::near::{saves, span};
 use position_jerk_general::solve::jumps;
-use ramps::nat::{D, at_most, constant, decode, difference, times};
+use ramps::nat::{D, at_most, constant, decode, difference, plus, sub, times};
 
 ghost { use Rattle.position_jerk_general.specs as S };
-ghost { from Rattle.attack_position_jerk_general.specs.TwoEnds use Around };
+ghost { from Rattle.ramps.specs use size as span };
+ghost { from Rattle.attack_position_jerk_general.specs.TwoEnds use Around, Error, Share };
 
 #[total]
-fn around(d: &D, lo: &D, hi: &D) -> bool
+fn share(d: &D, lo: &D, hi: &D) -> bool
     requires { (d.now.1 ≤ 1074) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) }
-    ensures { result ≡ true → Around d.now.0 lo.now.0 hi.now.0 }
+    ensures { result ≡ true → Share d.now.0 lo.now.0 hi.now.0 }
 {
     let more = times(d, &constant(1025, 10));
     let less = times(d, &constant(1023, 10));
     at_most(lo, &less) && at_most(lo, &more) && at_most(&less, hi) && at_most(&more, hi)
+}
+
+#[total]
+fn size(x: &D) -> D
+    requires { x.now.1 ≤ 1074 }
+    ensures { result.0 ≡ span x.now.0 }
+    ensures size { result.1 ≤ x.now.1 }
+{
+    let zero = constant(0, 0);
+    if at_most(&zero, x) { plus(x, &zero) } else { sub(&zero, x) }
+}
+
+#[total]
+fn error(d: &D, o: &D, lo: &D, hi: &D) -> bool
+    requires { (d.now.1 ≤ 1074) × (o.now.1 ≤ 3000) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) }
+    ensures { result ≡ true → Error d.now.0 o.now.0 lo.now.0 hi.now.0 }
+{
+    let room = times(&constant(1, 49), o);
+    at_most(lo, &sub(d, &room)) && at_most(&plus(d, &room), hi)
+}
+
+#[total]
+fn around(d: &D, o: &D, lo: &D, hi: &D) -> bool
+    requires { (d.now.1 ≤ 1074) × (o.now.1 ≤ 3000) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) }
+    ensures { result ≡ true → Around d.now.0 o.now.0 lo.now.0 hi.now.0 }
+{
+    if share(d, lo, hi) {
+        return true;
+    }
+    error(d, o, lo, hi)
 }
 
 #[total]
@@ -33,8 +64,8 @@ fn bound(p: Result<(bool, (u64, u64, u64, u64, u64)), Error>, b: u64, f: u64, j:
     }
 }
 
-// Whether the least time jumps at the end of the direct motion neither between the move and lo nor between it and hi, which
-// enclose all that lies within 2⁻¹⁰ of it, and q saves 2⁻¹⁰ of the time. Then the contract takes no such q, whatever
+// Whether `jumps` holds neither between the move and lo nor between it and hi, which enclose all that lies within 2⁻¹⁰ of
+// it, or all within the rounding error of the two ends that the contract allows, and q saves 2⁻¹⁰ of the time. Then the contract takes no such q, whatever
 // displacement it is said to stand for.
 #[total]
 fn astray<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, lo: u64, hi: u64, q: (bool, (u64, u64, u64, u64, u64))) -> bool
@@ -53,7 +84,8 @@ fn astray<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: 
     if !saves(q, b, f, &bound(p, b, f, j)) {
         return false;
     }
-    if !around(&d, &lo, &hi) {
+    let o = plus(&size(&decode(p0)), &size(&decode(pf)));
+    if !around(&d, &o, &lo, &hi) {
         return false;
     }
     if jumps(&d, &lo, &du, &db, &dw, &df, &da, &dj) {
@@ -99,4 +131,50 @@ fn no_motion() {
     let speed = f64::from_bits(1 << 52);
     let q = answer(p0, pf, speed, speed, 9.99e8, 1.0, 1e-6, 0.0, -2.0 * step, -step / 2.0);
     assert!(matches!(q, (true, (_, (0, 0, 0, 0, 0)))));
+}
+
+// The motion that ends a pause in the feasible durations, 0.53 s from 0 to 21.26953125, for a target short of that. The
+// least motion to the target itself takes 1.61 s. The target is 2^-48 times 12 short of the end, and a rounding error of
+// the target is 2^-49 of it, 10.6 of these steps: lo and hi are 11 steps away.
+#[test]
+fn past_the_tolerance_after_a_pause() {
+    let step: f64 = 3.552713678800501e-15;
+    let end: f64 = 21.26953125;
+    let d: f64 = end - 12.0 * step;
+    let (lo, hi): (f64, f64) = (d - 11.0 * step, d + 11.0 * step);
+    let (u, b, w, f) = (59.875_f64, -120.0_f64, 32.0_f64, 0.0_f64);
+    let (v, a, j) = (61.875_f64, 128.0_f64, 256.0_f64);
+    let q = two_ends(0, d.to_bits(), u.to_bits(), b.to_bits(), w.to_bits(), f.to_bits(), v.to_bits(), a.to_bits(), j.to_bits(),
+        end.to_bits(), lo.to_bits(), hi.to_bits());
+    // It takes 17/32 s: 136 for J T with the jerks +1 to 8 and back to 0.
+    assert!(matches!(q, (true, (false, _))));
+}
+
+// The same at the last motion before a pause: the acceleration goes from 1 to 0.5 and back in 1 s, and the least motion to a target
+// past 10.375 takes 24.86 s. 2^-49 of the target is 10.4 steps.
+#[test]
+fn past_the_tolerance_before_a_pause() {
+    let step: f64 = 1.7763568394002505e-15;
+    let end: f64 = 10.375;
+    let d: f64 = end + 12.0 * step;
+    let (lo, hi): (f64, f64) = (d - 11.0 * step, d + 11.0 * step);
+    let (u, b, w, f) = (10.0_f64, 1.0_f64, 10.75_f64, 1.0_f64);
+    let (v, a, j) = (100.0_f64, 2.0_f64, 1.0_f64);
+    let q = two_ends(0, d.to_bits(), u.to_bits(), b.to_bits(), w.to_bits(), f.to_bits(), v.to_bits(), a.to_bits(), j.to_bits(),
+        end.to_bits(), lo.to_bits(), hi.to_bits());
+    assert!(q.0);
+}
+
+// And at the furthest motion of its duration, 0.5 s to -1/128: past it the least motion takes 3.04 s. 2^-49 of the target is 16 steps.
+#[test]
+fn past_the_tolerance_at_a_turn() {
+    let step: f64 = 8.673617379884035e-19;
+    let end: f64 = -0.0078125;
+    let d: f64 = end + 18.0 * step;
+    let (lo, hi): (f64, f64) = (d - 17.0 * step, d + 17.0 * step);
+    let (u, b, w, f) = (-0.2421875_f64, 0.875_f64, 0.1953125_f64, 0.875_f64);
+    let (v, a, j) = (1.0_f64, 1.5_f64, 1.0_f64);
+    let q = two_ends(0, d.to_bits(), u.to_bits(), b.to_bits(), w.to_bits(), f.to_bits(), v.to_bits(), a.to_bits(), j.to_bits(),
+        end.to_bits(), lo.to_bits(), hi.to_bits());
+    assert!(q.0);
 }

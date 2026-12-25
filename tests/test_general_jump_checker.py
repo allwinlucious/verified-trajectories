@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
-from common import TOO_LONG, pjgeneral_bounds, pjgeneral_edges, pjgeneral_jumps, pjgeneral_nearby  # noqa: E402
+from common import TOO_LONG, pjgeneral_bounds, pjgeneral_edges, pjgeneral_jumps, pjgeneral_last, pjgeneral_nearby  # noqa: E402
 
 
 def row(case, *fields):
@@ -48,11 +48,24 @@ class Jump(unittest.TestCase):
         case = tuple(map(Q, self.past))
         fields = -1, 1.5, 0, 0, 0, 0
         for time in (Q(8), 9 - Q(1, 10**6), Q(12), Q(20)):
-            with self.assertRaisesRegex(ValueError, "optimality bound of the direct motion"):
+            with self.assertRaisesRegex(ValueError, "optimality bound of the short motion"):
                 pjgeneral_nearby(case, time, fields)
         # Not 2^-10 quicker than every motion for the target, whatever e says.
         with self.assertRaisesRegex(ValueError, "optimality"):
             pjgeneral_nearby(case, Q(77, 3)*(1 - Q(1, 2**11)), fields)
+
+    def test_the_second_nearest_end_counts_too(self):
+        # A single ramp ends between two neighbouring numbers, so it is the last motion from either side. The row ends at
+        # one of them, past which the least time jumps from 0.06 s to 3.04 s. Past the other it does not.
+        p0, pf = Q(-2.756522059108763), Q(-2.7441918342284906)
+        case = pf - p0, *map(Q, (0.20722710834848745, -0.1607292111016861, 0.19930788851944053, -0.09997719561618307,
+                                 0.26842578981264364, 0.33475922897110444, 1.0))
+        fields = (1, -0.09997719561618307, 0.09997719561618307, 0.0, 2.0816681711721685e-17, 0.0)
+        size, time = abs(p0) + abs(pf), check.pjgeneral_replay(case, tuple(map(Q, fields)))[0]
+        self.assertLess(pjgeneral_nearby(case, time, fields, size)[1], 0.07)
+        for other in (time*(1 + Q(1, 2**20)), time*(1 - Q(1, 2**20)), Q(3)):
+            with self.assertRaises(ValueError):
+                pjgeneral_nearby(case, other, fields, size)
 
     def test_a_slower_or_quicker_motion_within_the_end_tolerance_is_refused(self):
         rest = 2., 0., 0., 0., 0., 1., 1., 1.
@@ -124,16 +137,60 @@ class Jump(unittest.TestCase):
         self.assertFalse(list(pjgeneral_jumps(tuple(map(Q, (1., 0., 0., 1., 0., 4., 4., 4.))))))
         self.assertEqual([way for way, _ in pjgeneral_jumps(tuple(map(Q, self.past)))], [1])
 
-    def test_a_jump_at_a_later_level_does_not_count(self):
-        """Read from this side the levels start later than the direct motion. T* jumps there too, from 0.53 s to 1.61 s,
-        but the spec's tolerance is only for the first level."""
-        case = 21.269531249999993, 59.875, -120., 32., 0., 61.875, 128., 256.
+    def test_the_motion_that_ends_a_pause(self):
+        """Read from this side the levels start later than the direct motion: one more motion with one ramp each way ends a
+        pause in the feasible durations. T* jumps there too, from 0.53 s to 1.61 s."""
+        case = 21.26953125, 59.875, -120., 32., 0., 61.875, 128., 256.
+        rest, short = case[1:], (1, 8., 0, 0, 0, 0)
         exact = tuple(map(Q, case))
-        self.assertGreater(pjgeneral_bounds(exact)[0], 1.6)
-        self.assertLess(pjgeneral_bounds((Q(21.26953125) + Q(1, 2**60), *exact[1:]))[1], 0.54)
-        self.assertEqual([way for way, e in pjgeneral_jumps(exact) if abs(e - exact[0]) < 1e-9], [])
-        with self.assertRaisesRegex(ValueError, "without a jump"):
-            row(case, 1, 8., 2.4158453015843038e-13, 7.3711162983851343e-27, 0, 0)
+        self.assertGreater(pjgeneral_bounds((exact[0] - Q(1, 2**60), *exact[1:]))[0], 1.6)
+        self.assertLess(pjgeneral_bounds((exact[0] + Q(1, 2**60), *exact[1:]))[1], 0.54)
+        self.assertEqual([way for way, e in pjgeneral_jumps(exact) if e == exact[0]], [-1])
+        steps = [case[0] - n*2.**-48 for n in range(11)]  # 2^-49 of the target is 10.6 of its steps
+        for d in steps:
+            self.assertEqual(row((d, *rest), *short)[0], Q(17, 32))
+        detour = -1, 128., 103.97668527469696, 68.462117818073352, 0, 0
+        self.assertGreater(row((steps[10], *rest), *detour)[0], 1.6)  # right too, though `plan` never gives it
+        for d in (case[0] - 11*2.**-48, case[0]*(1 - 2.**-48), case[0] - 1e-12):
+            with self.assertRaisesRegex(ValueError, "than a rounding error"):
+                row((d, *rest), *short)
+
+    def test_the_last_motion_before_a_pause(self):
+        """The third motion with one ramp each way: down from a0 to a level above 0 and up to af. It is found from the other
+        side as the last one before a pause: 1 s, and 24.86 s for the next number."""
+        case = 10.375, 10., 1., 10.75, 1., 100., 2., 1.
+        exact = tuple(map(Q, case))
+        self.assertIn((1, exact[0]), list(pjgeneral_jumps(exact)))
+        self.assertEqual(pjgeneral_last(exact, 1, "paused"), (0, True))
+        for d in (case[0], math.nextafter(case[0], 11), case[0]*(1 + 2.**-50)):
+            self.assertEqual(row((d, *case[1:]), 1, 1., -.5, 0, 0, 0)[0], 1)
+        self.assertGreater(pjgeneral_bounds((exact[0] + Q(1, 2**60), *exact[1:]))[0], 24.8)
+        with self.assertRaisesRegex(ValueError, "than a rounding error"):
+            row((case[0]*(1 + 2.**-47), *case[1:]), 1, 1., -.5, 0, 0, 0)
+
+    def test_the_furthest_motion_of_a_duration(self):
+        """Here T* jumps from 0.5 s to 3.04 s at a motion that keeps both of its ramps: the greatest displacement of a
+        duration rises until then and falls after it."""
+        case = -1/128, -31/128, 7/8, 25/128, 7/8, 1., 1.5, 1.
+        fields = 1, 1., -.75, 0, 0, 0
+        exact = tuple(map(Q, case))
+        self.assertIn((1, exact[0]), [(way, round(e, 300)) for way, e in pjgeneral_jumps(exact)])
+        for d in (case[0], math.nextafter(case[0], 1)):
+            self.assertEqual(row((d, *case[1:]), *fields)[0], Q(1, 2))
+        past = (math.nextafter(case[0], 1), *case[1:])
+        self.assertGreater(pjgeneral_bounds(tuple(map(Q, past)))[0], 3)
+
+    def test_the_turn_at_the_edge_of_the_levels(self):
+        """The furthest motion of a duration can be the direct one itself, or the one after which the peak is no longer held.
+        The area does not fall there yet, in the first order, and T* jumps all the same."""
+        for state, short, long in (((-16., 0., 2., 2., 40., 4., 1.), 7, 11.8), ((-12., 0., 4.5, 3., 40., 4., 1.), 7, 11.6),
+                                   ((-17.5, 0., 3., 3., 40., 8., 1.), 7, 15.4)):
+            exact = Q(0), *map(Q, state)
+            found = [(way, e) for way, e in pjgeneral_jumps(exact)
+                     if short*.999 < pjgeneral_bounds((e - way*Q(1, 2**80), *exact[1:]))[1] < short*1.001
+                     and pjgeneral_bounds((e + way*Q(1, 2**80), *exact[1:]))[0] > long]
+            with self.subTest(state):
+                self.assertEqual(len(found), 1)
 
     def test_the_edges_are_displacements_of_real_motions(self):
         self.assertLess(min(abs(e - Q(self.at[0])) for e in pjgeneral_edges(tuple(map(Q, self.at)))), Q(1, 2**1000))
