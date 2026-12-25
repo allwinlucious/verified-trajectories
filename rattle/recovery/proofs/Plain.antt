@@ -1,0 +1,77 @@
+-- The clause `plain`: the words of a phase have no sign, and only a state outside the limits gets a ramp or a hold.
+from Rattle.recovery.specs use Bracket, F, Fallen, Falls, Outcome, Plain, Through, top, value
+from Rattle.recovery.specs.Motion use Within
+from Rattle.recovery.crate.proofs.Bridge use Reply, cast, lt, rat_neg, weak
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleGenerated.Prelude use Bool, false, true, ◌<◌ as ◌≪◌
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, total, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use abs-neg, abs_of_nonneg
+use reals.Rational.Rat as R
+from reals.Rational.Rat use ℚ, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use subst, ◌≡◌, ◌∙◌, refl
+
+abbrev Unsigned : Option (ℕ × ℕ) → Type 0
+Unsigned none = Unit
+Unsigned (some q) = (q.0 ≪ 2 ^ 63) × (q.1 ≪ 2 ^ 63)
+
+through-words : (v a hi n j : ℚ) (r : Option (ℕ × ℕ)) → Through v a hi n j r → Unsigned r
+through-words v a hi n j none _ = tt
+through-words v a hi n j (some q) (inl (_, (_, (b, z)))) = (omega (b.1), omega (z))
+through-words v a hi n j (some q) (inr (_, (_, (b, c)))) = (omega (b.1), omega (c.1))
+
+fallen-words : (v a lo hi n p j : ℚ) (r : Option (ℕ × ℕ)) → Fallen v a lo hi n p j r → Unsigned r
+fallen-words v a lo hi n p j none _ = tt
+fallen-words v a lo hi n p j (some q) (inl (_, _, (_, (b, c)))) = (omega (b.1), omega (c.1))
+fallen-words v a lo hi n p j (some q) (inr (inl (_, _, _, (_, (b, z))))) = (omega (b.1), omega (z))
+fallen-words v a lo hi n p j (some q) (inr (inr (inl (_, _, _, h)))) = through-words v a hi n j (some q) h
+fallen-words v a lo hi n p j (some q) (inr (inr (inr (_, h)))) = through-words v a hi n j (some q) h
+
+-- A state that falls is not within the limits.
+outside : (v a hi n p j : ℚ) (lo : ℝ) → Falls v a hi n p j → Within lo (rat hi) (rat n) (rat p) (rat j) (rat v) (rat a) → ⊥
+outside v a hi n p j lo (inl over) (_, below, _, _, _, _) = lt p a over below
+outside v a hi n p j lo (inr (_, _, inl (up, more))) (_, _, _, _, _, high) =
+    let w = (j ⊞ j) ⊠ (v ⊟ hi) ⊞ a ⊠ a in
+    let ew : rat {R = ℝ} w ≡ (rat j + rat j) * (rat v - rat hi) + rat a * rat a =
+      simp (rat-add, cast, rat-mul) (ring (reify atom) (unfold alike in tt)) in
+    let size : abs (rat a) ≡ rat a = abs_of_nonneg ℝ_algebra (rat a) (lin (rat_mono _ _ up) (reify atom) unfold follows in tt) in
+    lt R.𝟘 w more (lin (subst (λ x. (rat j + rat j) * rat v + rat a * x ≤ (rat j + rat j) * rat hi) size high & of_≡ ew)
+      (reify atom) unfold follows in tt)
+outside v a hi n p j lo (inr (_, _, inr (_, fast))) (_, _, _, slow, _, _) = lt hi v fast slow
+
+-- The mirror image of a state within the limits is within the mirrored limits.
+turned : (lo hi n p j v a : ℝ) → Within lo hi n p j v a → Within (neg hi) (neg lo) (neg p) (neg n) j (neg v) (neg a)
+turned lo hi n p j v a (h0, h1, h2, h3, h4, h5) =
+    let size : abs (neg a) ≡ abs a = abs-neg ℝ_algebra a in
+    let e : (j + j) * neg v + neg a * abs (neg a) ≡ neg ((j + j) * v + a * abs a) =
+      (λ i. (j + j) * neg v + neg a * size i) ∙ ring (reify atom) (unfold alike in tt) in
+    (lin h1 (reify atom) unfold follows in tt, lin h0 (reify atom) unfold follows in tt,
+     lin h3 (reify atom) unfold follows in tt, lin h2 (reify atom) unfold follows in tt,
+     lin (h5 & of_≡ e) (reify atom) unfold follows in tt, lin (h4 & of_≡ e) (reify atom) unfold follows in tt)
+
+pub plain : (v0 a0 vlo vhi alo ahi j : ℕ) (res : Option (ℕ × ℕ))
+    → Falls (value v0) (value a0) (value vhi) (value alo) (value ahi) (value j)
+    → Fallen (value v0) (value a0) (value vlo) (value vhi) (value alo) (value ahi) (value j) res
+    → Plain v0 a0 vlo vhi alo ahi j (Reply res false)
+plain v0 a0 vlo vhi alo ahi j none falls shape = tt
+plain v0 a0 vlo vhi alo ahi j (some q) falls shape =
+    let words = fallen-words _ _ _ _ _ _ _ (some q) shape in
+    (words.0, words.1, λ inside. absurd (outside (value v0) (value a0) (value vhi) (value alo) (value ahi) (value j) (F vlo) falls inside))
+
+pub plain-mirror : (v0 a0 vlo vhi alo ahi j : ℕ) (res : Option (ℕ × ℕ))
+    → Falls (R.neg (value v0)) (R.neg (value a0)) (R.neg (value vlo)) (R.neg (value ahi)) (R.neg (value alo)) (value j)
+    → Fallen (R.neg (value v0)) (R.neg (value a0)) (R.neg (value vhi)) (R.neg (value vlo))
+        (R.neg (value ahi)) (R.neg (value alo)) (value j) res
+    → Plain v0 a0 vlo vhi alo ahi j (Reply res true)
+plain-mirror v0 a0 vlo vhi alo ahi j none falls shape = tt
+plain-mirror v0 a0 vlo vhi alo ahi j (some q) falls shape =
+    let words = fallen-words _ _ _ _ _ _ _ (some q) shape in
+    (words.0, words.1, λ inside. absurd (outside (R.neg (value v0)) (R.neg (value a0)) (R.neg (value vlo)) (R.neg (value ahi))
+      (R.neg (value alo)) (value j) (neg (F vhi)) falls
+      (rw (← rat_neg (value v0), ← rat_neg (value a0), ← rat_neg (value vlo), ← rat_neg (value ahi), ← rat_neg (value alo))
+        (turned _ _ _ _ _ _ _ inside))))

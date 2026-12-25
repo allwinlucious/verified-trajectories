@@ -57,15 +57,25 @@ no-stale old new i out is h = at (subst (λ b. UpdatedAs b old i new (Ok out)) i
         ok-err : Ok out ≡ Err e → ⊥
         ok-err p = subst is-ok p tt
 
--- `finished` is not said before the motion has ended.
-pub no-early-end : (old new : control-Controller) (i : input-Input) (out : control-Output) → follows old i ≡ true → Updated old i new (Ok out)
-    → Underway old.trajectory (old.count + 1) old.cycle → out.finished ≢ true
-no-early-end old new i out is h under done =
-    let step = (subst (λ b. UpdatedAs b old i new (Ok out)) is h).lower in
-    before (step.3 done) under
+-- `finished` is not said before the motion has ended, neither in the first cycle after a plan nor later.
+pub no-early-end : (old new : control-Controller) (i : input-Input) (out : control-Output) → Updated old i new (Ok out)
+    → Underway new.trajectory new.count new.cycle → out.finished ≢ true
+no-early-end old new i out h under done = at (follows old i) h
   where
-    before : Ended old.trajectory (old.count + 1) old.cycle → Underway old.trajectory (old.count + 1) old.cycle → ⊥
-    before e u = u e
+    ended : (base : control-Controller) (fresh : Bool) → Followed base fresh (Ok (out, new)) → ⊥
+    ended base fresh step =
+        let over : Ended new.trajectory new.count new.cycle =
+          subst (λ c. Ended c.trajectory c.count c.cycle) (sym step.7) (step.3 done) in
+        under over
+
+    at : (b : Bool) → UpdatedAs b old i new (Ok out) → ⊥
+    at true h = ended old false h.lower
+    at false (inl (tr, _, step)) = ended (replanned old i tr) true step
+    at false (inr (e, _, is, _)) = subst is-ok is tt
+      where
+        is-ok : Result control-Output input-Error → Type 0
+        is-ok (Ok _) = ⊤
+        is-ok (Err _) = ⊥
 
 -- ---- The stop.
 
@@ -95,7 +105,7 @@ stop-brakes old new l u within (_, (tr, _, halts, is)) =
 
 -- ---- What a new controller holds.
 
--- The contract of `controller` leaves the request and the motion of a new controller open. No answer depends on them.
+-- The contract of `controller` leaves the request and the motion of a new controller open. No answer depends on them,
 pub idle-forgets : (old other new : control-Controller) (i : input-Input) (out : control-Output)
     → old.mode ≡ Idle → other.mode ≡ Idle → other.cycle ≡ old.cycle → Updated old i new (Ok out) → Updated other i new (Ok out)
 idle-forgets old other new i out idle idle' pace h =
@@ -115,3 +125,17 @@ idle-forgets old other new i out idle idle' pace h =
 
         never : (e : input-Error) → Ok out ≡ Err e → ⊥
         never e p = subst is-ok p tt
+
+-- and no error: the other controller refuses the same input with the same error, and is left as it was.
+pub idle-refuses : (old other new : control-Controller) (i : input-Input) (e : input-Error)
+    → old.mode ≡ Idle → other.mode ≡ Idle → other.cycle ≡ old.cycle → Updated old i new (Err e) → Updated other i other (Err e)
+idle-refuses old other new i e idle idle' pace h =
+    let from = subst (λ b. UpdatedAs b old i new (Err e)) (ap (λ m. follows-at m old i) idle) h in
+    subst (λ b. UpdatedAs b other i other (Err e)) (sym (ap (λ m. follows-at m other i) idle')) (at from)
+  where
+    base : (tr : sample-Trajectory) → replanned old i tr ≡ replanned other i tr
+    base tr = ap (λ δ. record { cycle = δ; count = 0; mode = Following; expected = i; trajectory = tr }) (sym pace)
+
+    at : UpdatedAs false old i new (Err e) → UpdatedAs false other i other (Err e)
+    at (inl (tr, plan, step)) = inl (tr, plan, (subst (λ b. Followed b true (Err e)) (base tr) step.0, refl))
+    at (inr (why, plan, is, _)) = inr (why, plan, is, refl)

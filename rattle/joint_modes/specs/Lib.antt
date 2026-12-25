@@ -1,0 +1,314 @@
+-- What `plan_joints` promises. The modes in plain words: "The first version" in spec/many-axes-modes.md.
+from Prim.Native.Nat use suc, zero as nought, ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], eqb, false, length, true, ℕ, ⊤,
+    ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use
+    value, Finite, Size, Scale, State3, Wellformed, Holds, exact, length-of, one, infinity, over, six-jj, v-limit, v-target,
+    a-target, p-start, v-start, Planned as Solved, Safe
+from Rattle.motion.specs.Axes use Planned as PlannedAxes
+from Rattle.motion.types use
+    axes-Axis, input-Input, input-Control, Position, Velocity, input-Error, InvalidInput as Refused,
+    TrajectoryDuration as Longer, sample-Trajectory
+from Rattle.joint_modes.types use
+    joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, joints-Error, InvalidInput, TrajectoryDuration,
+    CommonDuration, SpeedLimit
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from native.List use get_elem?
+from std.Bool use cond, not
+
+abbrev pub passed-on : input-Error → joints-Error
+passed-on Refused = InvalidInput
+passed-on Longer = TrajectoryDuration
+
+-- ---- Which joints arrive together.
+
+abbrev pub zero : Float → Bool
+zero x = eqb (to_bits x % 9223372036854775808) 0
+
+abbrev pub is-position : input-Control → Bool
+is-position Position = true
+is-position Velocity = false
+
+-- No velocity and no acceleration at either end.
+abbrev pub quiet : input-Input → Bool
+quiet i = zero i.current.v && (zero i.current.a && (zero i.target.v && zero i.target.a))
+
+abbrev pub there : input-Control → input-Input → Bool
+there Velocity i = true
+there Position i = eqb (to_bits i.current.p) (to_bits i.target.p) || (zero i.current.p && zero i.target.p)
+
+-- The same for a joint that may have no jerk limit: `plan` then does not use its current acceleration.
+abbrev pub still : input-Input → Bool
+still i =
+    zero i.current.v
+    && ((eqb (to_bits i.limits.j_max) infinity || zero i.current.a) && (zero i.target.v && zero i.target.a))
+
+-- The joint has nothing to do: it is at rest at both ends and, in position control, already at its target.
+abbrev pub stands : input-Input → Bool
+stands i = still i && there i.control i
+
+-- The group: the joints with Time or Line that do not stand, and those with IfNecessary that have to arrive moving.
+abbrev pub grouped-as : joints-Mode → input-Input → Bool
+grouped-as Time i = not (stands i)
+grouped-as Line i = not (stands i)
+grouped-as IfNecessary i = not (zero i.target.v && zero i.target.a)
+grouped-as Independent i = false
+grouped-as Off i = false
+
+abbrev pub grouped : joints-Joint → Bool
+grouped j = grouped-as j.mode j.input
+
+abbrev pub axis : input-Input → axes-Axis
+axis i = record { start = i.current.p; target = i.target.p; limits = i.limits }
+
+-- The group as plan_axes takes it, in the order of the joints.
+abbrev pub members : List joints-Joint → List axes-Axis
+members [] = []
+members (j ∷ js) = cond (grouped j) [ axis j.input ] [] ++ members js
+
+-- From rest to rest in position control, with a jerk limit.
+abbrev pub resting : input-Input → Bool
+resting i = is-position i.control && (quiet i && not (eqb (to_bits i.limits.j_max) infinity))
+
+abbrev pub is-line : joints-Mode → Bool
+is-line Line = true
+is-line Time = false
+is-line IfNecessary = false
+is-line Independent = false
+is-line Off = false
+
+abbrev pub on-line : joints-Joint → Bool
+on-line j = is-line j.mode
+
+-- A joint of the group can be planned with the others: from rest to rest, and on the line if `line`, off it if not.
+abbrev pub fits : Bool → joints-Joint → Bool
+fits line j = resting j.input && cond line (on-line j) (not (on-line j))
+
+-- Every joint of the group fits.
+abbrev pub together : Bool → List joints-Joint → Bool
+together line [] = true
+together line (j ∷ js) = cond (grouped j) (fits line j) true && together line js
+
+-- Joint n is in the group and does not fit.
+abbrev pub Unfit-at : Bool → List joints-Joint → ℕ → Type 0
+Unfit-at line js n = (j : joints-Joint) × (get_elem? js n ≡ Some j) × (grouped j ≡ true) × (fits line j ≡ false)
+
+abbrev pub Unfit : Bool → List joints-Joint → Option ℕ → Type 0
+Unfit line js None = together line js ≡ true
+Unfit line js (Some n) = (together line js ≡ false) × Unfit-at line js n
+
+-- Joint n keeps the group from being planned: it does not go from rest to rest by position with a jerk limit, or another
+-- joint of the group is on the line and it is not, or the other way round.
+abbrev pub Strays : List joints-Joint → ℕ → Type 0
+Strays js n =
+    (j : joints-Joint) × (get_elem? js n ≡ Some j) × (grouped j ≡ true)
+    × ((resting j.input ≡ false)
+       ⊎ ((m : ℕ) × (k : joints-Joint) × (get_elem? js m ≡ Some k) × (grouped k ≡ true) × (on-line j ≡ not (on-line k))))
+
+-- ---- One joint by itself.
+
+-- A joint that is switched off: at every time t ≥ 0 it has moved on from its current state at its current acceleration.
+-- Its words are a trajectory, which `sample` and `duration` accept.
+abbrev pub Drifts : input-Input → sample-Trajectory → Type 0
+Drifts i tr =
+    Finite (to_bits i.current.p) × Finite (to_bits i.current.v) × Finite (to_bits i.current.a)
+    × Scale tr × Wellformed tr × (length-of tr ≡ Q0)
+    × ((t : ℚ) → Q0 ≼ t
+       → exact tr t
+         ≡ (value (to_bits i.current.a),
+            value tr.j ⊠ (v-start i ⊞ value (to_bits i.current.a) ⊠ t),
+            six-jj tr ⊠ (p-start i ⊞ v-start i ⊠ t ⊞ (1 // (2 ^ 1)) ⊠ (value (to_bits i.current.a) ⊠ (t ⊠ t)))))
+
+abbrev pub Undrifting : input-Input → Type 0
+Undrifting i =
+    (¬ (Finite (to_bits i.current.p))) ⊎ ((¬ (Finite (to_bits i.current.v))) ⊎ (¬ (Finite (to_bits i.current.a))))
+
+abbrev pub Drifted : input-Input → Option sample-Trajectory → Type 0
+Drifted i (Some tr) = Drifts i tr
+Drifted i None = Undrifting i
+
+-- The joint's own fastest motion, as `plan` answers it.
+abbrev pub Fastest : input-Input → Result sample-Trajectory joints-Error → Type 1
+Fastest i (Ok tr) = Solved i (Ok tr) × Safe i (Ok tr)
+Fastest i (Err InvalidInput) = Solved i (Err Refused)
+Fastest i (Err TrajectoryDuration) = Solved i (Err Longer)
+Fastest i (Err CommonDuration) = Lift ⊥
+Fastest i (Err SpeedLimit) = Lift ⊥
+
+abbrev pub Drifting : input-Input → Result sample-Trajectory joints-Error → Type 0
+Drifting i (Ok tr) = Drifts i tr
+Drifting i (Err InvalidInput) = Undrifting i
+Drifting i (Err TrajectoryDuration) = ⊥
+Drifting i (Err CommonDuration) = ⊥
+Drifting i (Err SpeedLimit) = ⊥
+
+abbrev pub AloneAs : joints-Mode → input-Input → Result sample-Trajectory joints-Error → Type 1
+AloneAs Off i r = Lift (Drifting i r)
+AloneAs Time i r = Fastest i r
+AloneAs Line i r = Fastest i r
+AloneAs IfNecessary i r = Fastest i r
+AloneAs Independent i r = Fastest i r
+
+abbrev pub Alone : joints-Joint → Result sample-Trajectory joints-Error → Type 1
+Alone j r = AloneAs j.mode j.input r
+
+-- Every joint has its own motion.
+abbrev pub Alones : List joints-Joint → List sample-Trajectory → Type 1
+Alones [] [] = Lift ⊤
+Alones [] (tr ∷ trs) = Lift ⊥
+Alones (j ∷ js) [] = Lift ⊥
+Alones (j ∷ js) (tr ∷ trs) = Alone j (Ok tr) × Alones js trs
+
+-- Joint n has none, for the reason e.
+abbrev pub Fails-at : List joints-Joint → ℕ → joints-Error → Type 1
+Fails-at js n e = (j : joints-Joint) × (get_elem? js n ≡ Some j) × Alone j (Err e)
+
+abbrev pub Fails : List joints-Joint → joints-Error → Option ℕ → Type 1
+Fails js e (Some n) = Fails-at js n e
+Fails js e None = Lift ⊥
+
+abbrev pub EachAlone : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 1
+EachAlone js (Ok trs) = Alones js trs
+EachAlone js (Err f) = Fails js f.error f.joint
+
+-- ---- All joints.
+
+abbrev pub head-or : sample-Trajectory → List sample-Trajectory → sample-Trajectory
+head-or d [] = d
+head-or d (tr ∷ trs) = tr
+
+abbrev pub tail : List sample-Trajectory → List sample-Trajectory
+tail [] = []
+tail (tr ∷ trs) = trs
+
+-- The answers in the order of the joints: the next of `moved` for a joint of the group, its own for any other.
+abbrev pub dealt : List joints-Joint → List sample-Trajectory → List sample-Trajectory → List sample-Trajectory
+dealt [] own moved = []
+dealt (j ∷ js) [] moved = []
+dealt (j ∷ js) (tr ∷ own) moved =
+    cond (grouped j) (head-or tr moved) tr ∷ dealt js own (cond (grouped j) (tail moved) moved)
+
+-- A group of one joint, or none: every joint has its own motion. A larger one has plan_axes's answer, all on the
+-- line or all off it, and every other joint has its own motion.
+abbrev pub Motions : List joints-Joint → List sample-Trajectory → Type 1
+Motions js trs =
+    ◌⊎◌ {1, 1} ((length (members js) ≤ 1) × Alones js trs)
+        ((1 < length (members js))
+         × ((line : Bool) × (own : List sample-Trajectory) × (moved : List sample-Trajectory)
+            × (together line js ≡ true) × Alones js own × PlannedAxes (members js) line (Ok moved)
+            × (trs ≡ dealt js own moved)))
+
+-- plan_axes refuses the group for the reason e, although it fits and every joint has a motion of its own.
+abbrev pub Group-refused : List joints-Joint → input-Error → Type 1
+Group-refused js e =
+    (1 < length (members js))
+    × ((line : Bool) × (together line js ≡ true) × PlannedAxes (members js) line (Err e))
+    × ((own : List sample-Trajectory) × Alones js own)
+
+-- Why there are no motions, and which joint caused it. Every error names something that is wrong with the joints given, never
+-- only that no answer was found. Without a joint it is about the list or the group as a whole.
+abbrev pub Stuck : List joints-Joint → joints-Error → Option ℕ → Type 1
+Stuck js InvalidInput (Some n) = Fails-at js n InvalidInput
+Stuck js InvalidInput None = ◌⊎◌ {0, 1} (js ≡ []) (Group-refused js Refused)
+Stuck js TrajectoryDuration (Some n) = Fails-at js n TrajectoryDuration
+Stuck js TrajectoryDuration None = Group-refused js Longer
+Stuck js CommonDuration (Some n) =
+    (1 < length (members js)) × (together true js ≡ false) × (together false js ≡ false)
+    × ((own : List sample-Trajectory) × Alones js own) × Strays js n
+Stuck js CommonDuration None = Lift ⊥
+Stuck js SpeedLimit n = Lift ⊥
+
+abbrev pub Moved : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 1
+Moved js (Ok trs) = Motions js trs
+Moved js (Err f) = Stuck js f.error f.joint
+
+-- ---- After a joint's own end.
+
+-- How much later `last` ends than `tr`, times the two jerks of their words, which are positive.
+abbrev pub later : sample-Trajectory → sample-Trajectory → ℚ
+later tr last = length-of last ⊠ value tr.j ⊟ length-of tr ⊠ value last.j
+
+-- A planned joint in position control with a target acceleration has ended when `last` ends, and holding its target
+-- has taken it past v_max (1 + 10⁻¹²) by then. Both sides are times 10¹² and the two jerks.
+abbrev pub Overruns : input-Input → sample-Trajectory → sample-Trajectory → Type 0
+Overruns i tr last =
+    let both = value tr.j ⊠ value last.j in
+    (Q0 ≼ later tr last)
+    × (¬ (Size ((v-target i ⊠ both ⊞ a-target i ⊠ later tr last) ⊠ (1000000000000 // (2 ^ 0)))
+            (v-limit i ⊠ both ⊠ (1000000000001 // (2 ^ 0)))))
+
+abbrev pub watched-as : joints-Mode → input-Input → Bool
+watched-as Off i = false
+watched-as Time i = is-position i.control
+watched-as Line i = is-position i.control
+watched-as IfNecessary i = is-position i.control
+watched-as Independent i = is-position i.control
+
+-- The joint has a speed limit: it is planned, in position control.
+abbrev pub watched : joints-Joint → Bool
+watched j = watched-as j.mode j.input
+
+abbrev pub Leaves : joints-Joint → sample-Trajectory → sample-Trajectory → Type 0
+Leaves j tr last = (watched j ≡ true) × (zero j.input.target.a ≡ false) × Overruns j.input tr last
+
+abbrev pub Leaves-one : joints-Joint → sample-Trajectory → List sample-Trajectory → Type 0
+Leaves-one j tr [] = ⊥
+Leaves-one j tr (last ∷ rest) = Leaves j tr last ⊎ Leaves-one j tr rest
+
+-- Some joint passes its speed limit before one of `all` has ended.
+abbrev pub Some-leaves : List joints-Joint → List sample-Trajectory → List sample-Trajectory → Type 0
+Some-leaves [] trs all = ⊥
+Some-leaves (j ∷ js) [] all = ⊥
+Some-leaves (j ∷ js) (tr ∷ trs) all = Leaves-one j tr all ⊎ Some-leaves js trs all
+
+abbrev pub None-leaves : List joints-Joint → List sample-Trajectory → List sample-Trajectory → Type 0
+None-leaves js trs all = ¬ (Some-leaves js trs all)
+
+-- Joint n passes its speed limit before one of `trs` has ended.
+abbrev pub Leaves-at : List joints-Joint → List sample-Trajectory → ℕ → Type 0
+Leaves-at js trs n =
+    (j : joints-Joint) × (tr : sample-Trajectory) × (get_elem? js n ≡ Some j) × (get_elem? trs n ≡ Some tr) × Leaves-one j tr trs
+
+abbrev pub First-leaves : List joints-Joint → List sample-Trajectory → Option ℕ → Type 0
+First-leaves js trs None = None-leaves js trs trs
+First-leaves js trs (Some n) = Leaves-at js trs n
+
+-- ---- The answer.
+
+abbrev pub Refusal : List joints-Joint → joints-Error → Option ℕ → Type 1
+Refusal js InvalidInput n = Stuck js InvalidInput n
+Refusal js TrajectoryDuration n = Stuck js TrajectoryDuration n
+Refusal js CommonDuration n = Stuck js CommonDuration n
+Refusal js SpeedLimit (Some n) = (trs : List sample-Trajectory) × Motions js trs × Leaves-at js trs n
+Refusal js SpeedLimit None = Lift ⊥
+
+abbrev pub Planned : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 1
+Planned js (Ok trs) = Motions js trs × None-leaves js trs trs
+Planned js (Err f) = Refusal js f.error f.joint
+
+-- ---- The speed until the last joint has ended.
+
+-- At every time t > 0 at which `last` has not ended, |v| ≤ v_max (1 + 2·10⁻¹²). At t = 0 the state is the one given.
+abbrev pub Slow-until : input-Input → sample-Trajectory → sample-Trajectory → Type 0
+Slow-until i tr last =
+    (t : ℚ) → Q0 ≺ t → value last.j ⊠ t ≼ length-of last
+    → Size (exact tr t).1 (value tr.j ⊠ over 2 (10 ^ 12) (v-limit i))
+
+abbrev pub Slow : joints-Joint → sample-Trajectory → List sample-Trajectory → Type 0
+Slow j tr [] = ⊤
+Slow j tr (last ∷ rest) = (watched j ≡ true → Slow-until j.input tr last) × Slow j tr rest
+
+abbrev pub All-slow : List joints-Joint → List sample-Trajectory → List sample-Trajectory → Type 0
+All-slow [] [] all = ⊤
+All-slow [] (tr ∷ trs) all = ⊥
+All-slow (j ∷ js) [] all = ⊥
+All-slow (j ∷ js) (tr ∷ trs) all = Slow j tr all × All-slow js trs all
+
+-- One trajectory for each joint, and each planned joint in position control keeps to its speed limit until the last
+-- joint has ended, also after its own end.
+abbrev pub Bounded : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 0
+Bounded js (Ok trs) = All-slow js trs trs
+Bounded js (Err f) = ⊤
