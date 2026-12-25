@@ -103,8 +103,8 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - position_jerk_state refuses some valid moves within about 1e-12 s below 7000 s, as its spec says.
 - fixed_duration and moving_axes: a joint that starts or ends at a speed may miss by `2⁻⁴⁴` of that speed times `T`, also when its
   distance is much smaller. With every joint within its tolerance, a common duration may be earlier than an exact one.
-- fixed_duration_general, moving_axes_general and durations: in a thin band of targets, too far for a middle and not for a whole motion, a joint with an acceleration at an end may ignore a change
-  of the end speed below `2⁻⁴³ min(P T, V)` ([spec](../../spec/fixed-duration-general.md#errors-relative-to-the-motion), *Why 9 is there*).
+- fixed_duration_general, moving_axes_general and durations: for every target that a whole motion reaches and no middle does, a joint with an acceleration at an end may ignore a change
+  of the end speed up to `2⁻⁴³ min(P T, V)` ([spec](../../spec/fixed-duration-general.md#errors-relative-to-the-motion), *Why 9 is there*).
 - fixed_duration_general and moving_axes_general: the same two points, the first with `2⁻⁵⁰` of the speeds times `T`. Their spec gives the reasons.
 - position answers a fastest move below 2⁻⁷⁴ with a profile that does not move, and its contract says so. The library asks
   position_state for them.

@@ -139,9 +139,13 @@ class Checker(unittest.TestCase):
         """The target is just beyond the reach of a middle. This removes a0 and then keeps the speed 1."""
         joint = (8.47916666666715, 0.875, 0.5, 1 - 2.0**-43, 0.0, *ONES)
         self.refuses("there is a middle", answer, joint, 8.5, 0.0, (-1, 1, 0.0, 0.0, 0.0, 0.0), (1, 1, 0.5, 0.0, 0.0, 0.0), 0.5)
-        # Further off a middle misses the target and a whole motion does not: the band that the spec leaves open.
+        # Further off a middle misses the target and a whole motion does not: what the spec leaves open.
         band = (8.47916666666849, *joint[1:])
         self.assertEqual(answer(band, 8.5, 0.0, (-1, 1, 0.0, 0.0, 0.0, 0.0), (1, 1, 0.5, 0.0, 0.0, 0.0), 0.5), "ok")
+        # That can be far off: a middle gets to about 8.06, and a whole motion can keep a0 for a while. Both rows end at the speed 1.
+        far = (8.15, 0.5, 0.5, 1 - 2.0**-43, 0.0, *ONES)
+        rows = (-1, 1, 0.0, 0.5, 0.0, 0.25), (1, 1, 0.5, 0.0, 0.75, 0.0)
+        self.assertEqual(answer(far, 8.5, 0.9651340996168584, *rows, 0.5), "ok")
 
     def test_the_form_of_an_answer(self):
         whole = (-1, 0, *LEAST[2:]), (1, 0, *MOST[2:])

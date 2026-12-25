@@ -108,7 +108,7 @@ So the two answers exclude each other up to the tolerances, and a wrong program 
 |---|---|
 | never moves, or moves another distance | 3 with 6, unless the acceleration that the way needs is below `2⁻³⁹⁹` (see below) |
 | stands still because the change of speed is small | 3 (the end acceleration is exact) or 4 |
-| names a large `P` so that its errors are allowed | 5 or 6, and for a target just beyond reach 8, or 9 for the form *whole*; one thin band stays open (see *Why 9 is there*) |
+| names a large `P` so that its errors are allowed | 5 or 6, and for a target just beyond reach 8, or 9 for the form *whole*; targets that only a whole motion reaches stay open (see *Why 9 is there*) |
 | removes `a0`, then stands still, and names `P = 2 abs a0` | 7 for the form *whole*, 3 with 6 of the middle for the form *apart* |
 | names a form that does not exist | a row has a number from `0` to `5`, and both rows have the same form |
 | takes another duration | 1 |
@@ -156,9 +156,11 @@ middle, where 7 is silent: 7 speaks of half the tolerance only. For `D = 8.47916
 removes `a0` and then keeps the speed `1` meets 1 to 8 with `P = 0.5`, because `P/2` is below `a0`. It ignores the whole change of the end speed. The solver finds a middle there, the program answers *apart*, and
 9 refuses the form *whole* ([proof](../tests/attacks/fixed_duration_general/proofs/Whole.antt)).
 
-*What stays open.* The tolerance of a middle is a share of `V T'⁺` and that of a whole motion one of `V T⁺`, and `T'` is shorter than `T` by the end ramps. So there is a thin band of targets, at most `2⁻⁴² V (b + f)`
-wide on a long cruise, that are too far for a middle and not for a whole motion. There the form *whole* is right, `P` can be up to twice the larger of `|a0|` and `|af|`, and an answer may ignore a change
-of the end speed below `2⁻⁴³ min(P T⁺, V)`. All the bounds of 1 to 6 hold there as well.
+*What stays open.* Every target that a whole motion reaches and no middle does. There the form *whole* is right, 7 and 9 say nothing more, and 8 stops at `|a0|` and `|af|`. So `P` can be up to twice the larger of the two, and an
+answer may ignore a change of the end speed up to `2⁻⁴³ min(P T⁺, V)`, although an exact motion may exist. All the bounds of 1 to 6 hold there as well. These targets can span a share of `V (b + f)`: a middle
+has to start and end without acceleration, and a whole motion can keep `a0` for a while and get further. For `D = 8.15`, `v0 = a0 = 0.5`, `vf = 1 − 2⁻⁴³`, `af = 0`, `V = A = J = 1` and `T = 8.5` a middle gets to about `8.06` only, and a
+motion that ends at the speed `1` meets 1 to 9 with `P = 0.5`. The same two rows do so for targets from `8.08` to `8.24`. Only where both forms get equally far, as in the example of 9, is this a thin band, at
+most `2⁻⁴² V (b + f)` wide on a long cruise: the tolerance of a middle is a share of `V T'⁺` and that of a whole motion one of `V T⁺`.
 
 **From rest to rest** the errors are a share of the distance itself, for every program that meets 1 to 7: the end misses `D` by at most `2⁻³⁴ |D|`, and the
 speed there is at most `2⁻³⁶ |D| / T`, but for `P/2 ≤ 2⁻⁴⁰⁰` and for `T` below `2⁻¹⁰²² (1 + 1/J)`. If `|D|` were below `P T²/64` and `V T/128`, a motion within `P/2` would arrive, which 6
