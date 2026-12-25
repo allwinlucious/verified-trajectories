@@ -19,6 +19,9 @@ docker compose run --rm lean lake env lean scripts/Statements.lean    # the stat
 docker compose run --rm lean scripts/replay.sh                        # the kernel accepts the compiled modules again
 ```
 
+If the download stands still, stop it and run it again: it goes on from where it was. After an update of this repository,
+`docker compose build` makes the images anew; `run` alone goes on with old ones of the same name.
+
 [What CI checks about the proofs](lean-gates.md) says what each of these guarantees, and what it does not.
 
 On macOS, Docker's file sharing can run out of file handles when Lean checks modules in parallel. Building them one
@@ -55,6 +58,19 @@ The other problems (`velocity_state`, `position_state`, `position_jerk_state`, `
 follow the same pattern; the exact commands are the steps of
 [`spec-tests.yml`](../.github/workflows/spec-tests.yml).
 
+The stress tests (`tests/stress*.py`) start programs themselves, so they need Ruckig's test program as a file. Without `--ruckig` they run too and
+leave out the comparison. With the crates built ([below](#the-rattle-binaries)):
+
+```sh
+docker compose build ruckig
+mkdir -p build/stress && id=$(docker create verified-trajectories-ruckig)
+docker cp "$id:/usr/local/bin/ruckig-harness" build/stress/ && docker rm "$id"
+docker compose run --rm rattle python3 tests/stress.py position_jerk_general \
+  rattle/bazel-bin/position_jerk_general/position_jerk_general_cli --ruckig build/stress/ruckig-harness
+```
+
+`tests/stress_replan.py arrive` takes another program, [`loop.cpp`](../oracle/ruckig/loop.cpp); its first lines say how to build it.
+
 ## Figures
 
 ```sh
@@ -71,9 +87,8 @@ The old numerical blend experiments were removed; they are in git history at `c1
 
 ## The Rattle binaries
 
-Rattle runs on x86-64 Linux only. The quick way to get its compiler is the prebuilt one that CI downloads, pinned by
-SHA-256: the step *Clone Rattle sources and install the compiler* of
-[`rattle.yml`](../.github/workflows/rattle.yml) has the commands. Building it yourself, which takes 3–6 hours and 32 GB
+Rattle runs on x86-64 Linux only. The quick way to get its compiler is the prebuilt one that CI downloads too, pinned by
+SHA-256: [`tools/fetch_rattle.sh`](../tools/fetch_rattle.sh) puts it and Rattle's sources into `build/rattle-src`. Building it yourself, which takes 3–6 hours and 32 GB
 of memory, avoids trusting that download; [`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) does it on a remote
 machine. With the compiler in `build/rattle-src/rattle/build/rattle`, the crates prove and build locally, also on Apple silicon under emulation
 (the standard library once, about 15 minutes; then a crate in under a minute):
@@ -87,6 +102,14 @@ On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds 
 
 [`tests/check_moving_axes_general.py`](../tests/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers (`check`) and compares the common
 durations with Ruckig's (`sync`, `against`). [`tests/check_fixed_duration_general.py`](../tests/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. The [workflow](../.github/workflows/rattle.yml) has the commands.
+
+[`tests/check_library_limits.py`](../tests/check_library_limits.py) checks infinite and zero limits through the shared library: it plans
+4,080 requests and compares each answer with an exact model of the [spec](../spec/unlimited-and-zero-limits.md), follows motions
+through the control loop, and changes targets and limits on the way:
+
+```sh
+docker compose run --rm -e MOTION_LIBRARY=/work/build/libmotion.so py python tests/check_library_limits.py
+```
 
 ## The measured figures
 

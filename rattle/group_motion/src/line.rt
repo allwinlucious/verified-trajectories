@@ -6,6 +6,7 @@ use crate::ask::placed;
 use crate::group::{Pace, Plan, questions, together};
 use motion::axes::near;
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
+use motion::reason::check;
 use motion::sample::rounded;
 use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
 use shared_motion::sample::Shared;
@@ -27,6 +28,8 @@ pub struct Member {
 pub enum Error {
     InvalidInput,
     TrajectoryDuration,
+    /// A joint without a speed or acceleration limit might need 1e9 or more of it to be faster, or to have a motion on the line.
+    LimitRange,
     /// The joint is not on the line, or there is no motion on it within the limits.
     Line,
 }
@@ -298,11 +301,25 @@ fn stray(members: &[Member], c: u64, r: &Input) -> Option<usize>
 }
 
 #[total]
+fn far(w: u64) -> u64
+    ensures { result ≡ specs.far w }
+{
+    if w == INFINITY { INFINITY - 1 } else { w }
+}
+
+#[total]
+fn opened(w: u64) -> u64
+    ensures { result ≡ specs.opened w }
+{
+    if w < 4741671816366391296 { w } else { INFINITY }
+}
+
+#[total]
 fn cap(k: u64, input: &Input) -> u64
     ensures { result ≡ specs.cap k input.now }
 {
-    if k == 0 { return if placed(input) { input.limits.v_max.to_bits() } else { INFINITY }; }
-    if k == 1 { input.limits.a_max.to_bits() } else { input.limits.j_max.to_bits() }
+    if k == 0 { return if placed(input) { far(input.limits.v_max.to_bits()) } else { INFINITY }; }
+    if k == 1 { far(input.limits.a_max.to_bits()) } else { input.limits.j_max.to_bits() }
 }
 
 // l d / |n|, rounded down.
@@ -383,6 +400,20 @@ fn woven(members: &[Member], c: u64, r: &Input, found: &[Shared]) -> Vec<Shared>
     out
 }
 
+// Whether only the number for a limit that is not there can be in the way of the reference.
+#[total]
+fn doubtful<level l>(input: &Input) -> bool
+    where l >= 1, logic l
+    ensures { result ≡ true → specs.Doubtful input.now }
+    ensures back { result ≡ false → specs.Barred input.now }
+{
+    if input.limits.a_max.to_bits() != INFINITY && !(placed(input) && input.limits.v_max.to_bits() == INFINITY) { return false; }
+    match check(input) {
+        None => true,
+        Some(_) => false,
+    }
+}
+
 // Several joints on the line, one of them `first`.
 #[total]
 fn straight<level l>(members: &[Member], first: usize, pace: Pace) -> Result<Plan, Fault>
@@ -399,17 +430,26 @@ fn straight<level l>(members: &[Member], first: usize, pace: Pace) -> Result<Pla
     if let Some(i) = stray(members, c, &r) {
         return Err(Fault { error: Error::Line, joint: Some(i) });
     }
-    let reference = scaled(&r, least(members, 0, c, &r), least(members, 1, c, &r), least(members, 2, c, &r));
+    let reference = scaled(&r, opened(least(members, 0, c, &r)), opened(least(members, 1, c, &r)), least(members, 2, c, &r));
     let asked = after(reference, members);
     match together(&asked, pace) {
         Ok(plan) => Ok(Plan { cycles: plan.cycles, duration: plan.duration, motions: woven(members, c, &r, &plan.motions) }),
         Err(f) => match f.error {
             Refusal::TrajectoryDuration => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+            Refusal::LimitRange => Err(Fault { error: Error::LimitRange, joint: None }),
             Refusal::InvalidInput => match f.joint {
                 None => Err(Fault { error: Error::InvalidInput, joint: None }),
                 // Only the reference has changed, and every joint had a question before.
-                Some(_) => Err(Fault { error: Error::Line, joint: Some(n) }),
+                Some(_) => {
+                    if doubtful(&reference) {
+                        Err(Fault { error: Error::LimitRange, joint: None })
+                    } else {
+                        Err(Fault { error: Error::Line, joint: Some(n) })
+                    }
+                }
             },
+            // `together` has no other error.
+            _ => Err(Fault { error: Error::InvalidInput, joint: None }),
         },
     }
 }
@@ -428,6 +468,9 @@ pub fn arrange<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
         Err(f) => match f.error {
             Refusal::InvalidInput => Err(Fault { error: Error::InvalidInput, joint: f.joint }),
             Refusal::TrajectoryDuration => Err(Fault { error: Error::TrajectoryDuration, joint: f.joint }),
+            Refusal::LimitRange => Err(Fault { error: Error::LimitRange, joint: f.joint }),
+            // `together` has no other error.
+            _ => Err(Fault { error: Error::InvalidInput, joint: None }),
         },
     }
 }

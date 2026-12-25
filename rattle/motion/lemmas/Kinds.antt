@@ -1,0 +1,59 @@
+-- Raised limits are of the kind of those given: usual, infinite or zero.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ℕ, ◌%◌, ◌&&◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌||◌
+from RattleFloats.Ieee use Float
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use Limit, extended, extended-at, frozen, frozen-at, infinity, served, special, usual, value, zero?
+from Rattle.motion.specs.Raise use lift, lift-speed, lifted
+from Rattle.motion.specs.Lemmas.Facts use differ, leb_yes, of_path
+from Rattle.motion.specs.Lemmas.Raise use Like, like-of, limit-range
+from Rattle.motion.types use input-Control, input-Input, Position, Velocity
+from native.Rat use leb→≤
+from reals.Rational.Rat use leb, ◌//◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub limit-usual : (l : ℕ) → Limit l → usual l ≡ true
+limit-usual l h =
+    ap (λ b. cond b (cond (leb (1000000000 // 1) (value l)) false true) false) (leb_yes _ _ h.0)
+    ∙ pick (leb (1000000000 // 1) (value l)) refl
+  where
+    pick : (c : Bool) → leb (1000000000 // 1) (value l) ≡ c → cond c false true ≡ true
+    pick true e = absurd (h.1 (leb→≤ _ _ (of_path _ e)))
+    pick false e = refl
+
+or-true : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or-true true b h = refl
+or-true false b h = h
+
+like-speed : (c : input-Control) (k : ℕ) (x : Float) → Like (to_bits x) (to_bits (lift-speed c k x))
+like-speed Position k x = like-of k x
+like-speed Velocity k x = inl refl
+
+usual-kind : (l : ℕ) → Limit l → (zero? l ≡ false) × (special l ≡ false) × (served l ≡ true)
+usual-kind l h =
+    let r = limit-range l h in
+    let z : zero? l ≡ false = differ (l % 9223372036854775808) 0 (λ e. omega only (r.0, r.1, e)) in
+    let n : eqb l infinity ≡ false = differ l infinity (λ e. omega only (r.1, e)) in
+    (z, grind_qf only (z, n), or-true (special l) (usual l) (limit-usual l h))
+
+same-kind : (l l' : ℕ) → Like l l' → (zero? l' ≡ zero? l) × (special l' ≡ special l) × (served l' ≡ served l)
+same-kind l l' (inl e) = (ap zero? e, ap special e, ap served e)
+same-kind l l' (inr (h, h')) =
+    let a = usual-kind l h in let b = usual-kind l' h' in (b.0 ∙ sym a.0, b.1 ∙ sym a.1, b.2 ∙ sym a.2)
+
+pub same-frozen : (k : ℕ) (i : input-Input) → frozen (lifted k i) ≡ frozen i
+same-frozen k i = go i.control (same-kind _ _ (like-speed i.control k i.limits.v_max)).0 (same-kind _ _ (like-of k i.limits.a_max)).0 (same-kind _ _ (like-of k i.limits.j_max)).0
+  where
+    go : (c : input-Control) {v v' a a' j j' : ℕ} → zero? v' ≡ zero? v → zero? a' ≡ zero? a → zero? j' ≡ zero? j → frozen-at c v' a' j' ≡ frozen-at c v a j
+    go Position e f g = λ m. e m || (f m || g m)
+    go Velocity e f g = λ m. f m || g m
+
+pub same-extended : (k : ℕ) (i : input-Input) → extended (lifted k i) ≡ extended i
+same-extended k i = go i.control (same-kind _ _ (like-speed i.control k i.limits.v_max)) (same-kind _ _ (like-of k i.limits.a_max)) (same-kind _ _ (like-of k i.limits.j_max))
+  where
+    Same : ℕ → ℕ → Type 0
+    Same l l' = (zero? l' ≡ zero? l) × (special l' ≡ special l) × (served l' ≡ served l)
+    go : (c : input-Control) {v v' a a' j j' : ℕ} → Same v v' → Same a a' → Same j j' → extended-at c v' a' j' ≡ extended-at c v a j
+    go Position e f g = λ m. (e.1 m || (f.1 m || g.0 m)) && (e.2 m && (f.2 m && g.2 m))
+    go Velocity e f g = λ m. (f.1 m || g.0 m) && (f.2 m && g.2 m)

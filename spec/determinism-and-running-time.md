@@ -167,6 +167,7 @@ answer by its contract for **every** state and all limits, and `protective_stop`
 | not within the limits, no jerk limit | velocity | velocity's contract, which `Planned` carries, names the acceleration (`a_star`) and the time (`fast_time`), and `Holds` every other field. An answer, a refusal for the input and one for the duration exclude each other |
 | not within the limits, a jerk limit, an acceleration of 0 (or -0.0) | scurve | `Takes` in `Stops` names the trajectory: scurve's `answered` for this state and these limits. Before, the row of velocity_state met the clause too ([`ramp`](../tests/attacks/stop/src/other.rt)) |
 | not within the limits, a jerk limit, another acceleration | velocity_state | its contract allows a second answer only next to a jump of the least time, and such a jump needs an acceleration at both ends. A stop ends without one |
+| an infinite or a zero limit, other than an infinite jerk limit alone | [`rattle/unlimited`](../rattle/unlimited/NOTES.md) | the contract gives an input one kind, and a kind one answer to a target acceleration of 0 ([`velocity-rest`](../rattle/unlimited/lemmas/Rest.antt)): the search is that of `position_state`, with the same argument about jumps |
 
 **The solver is part of the contract of a stop, not of `plan`.** `Planned` lists every row that may answer, and for a state without
 acceleration two solvers can. `stop` therefore chooses the solver itself, by the rule that `plan` uses, and its contract says which
@@ -175,7 +176,7 @@ one it takes. So no answer changed: 3,000,000 stops have the same bytes in the b
 A stop outside the limits comes up in ordinary use: at a steady 6 m/s, a stop with a new speed limit of 5 m/s is one.
 
 **The stop of the loop for several joints has more than one answer by its contract.** It calls `stop` for each joint, but if several joints cannot
-stop, the contract lets the refusal name **any** of them. For two joints with `v_max = 0`, `InvalidInput` for joint 0 and `InvalidInput` for joint 1 both
+stop, the contract lets the refusal name **any** of them. For two joints with `v_max = -1`, `InvalidInput` for joint 0 and `InvalidInput` for joint 1 both
 meet it. The program names the first, which is read from the code. That a success has one answer follows from the clause for each joint, but it is not
 stated or proved for the call.
 
@@ -234,13 +235,13 @@ CI fails when they change without their record.
 ### What is only tested
 
 [`tests/check_repeat.py`](../tests/check_repeat.py) runs every C function on fixed inputs (answered and refused
-plans of each kind, small moves under limits near `1e9`, changes down to `5e-324`, several joints, stops, runs of
+plans of each kind, small moves under limits near `1e9`, changes down to `5e-324`, infinite and zero limits, several joints, stops, runs of
 the controllers for one and for several joints with a change of target, a protective stop and a release, and arbitrary bit patterns), once on one
 thread and then on twelve threads at once, each in its own shuffled order, and compares every byte and every
 result code. It fails on any difference, on a job that returns nothing, on a duplicate job, on a thread that
 dies, when no two jobs ran at the same time, and when a kind of job has no job in which **every call
 succeeded** (for a job of the one-joint controller: the start, each of its 40 updates, the stop and the release) or its refusals
-were never refused. It takes about 14 seconds: 343 jobs of 3433 calls, each job ten times on each thread.
+were never refused. It takes about 40 seconds on a desktop PC: 500 jobs of 6438 calls, each job ten times on each thread.
 
 It tests one binary on one machine under one setting. It is evidence for the whole library where the proof covers
 one crate; it says nothing about another machine, and finding no difference proves none.
@@ -319,10 +320,11 @@ the same stop and adds the probes of its searches to a counter, and `stop` is th
 
 - `none`: from a state within the limits, the counter does not change. That `brake` has no search is read from its body: it does not get the counter;
 - `steps`: otherwise it grows by at most 837. That is three solves next to a jump of the least time, of three searches each, of at
-  most 93 probes. Only a stop from an acceleration that is not 0, under a jerk limit, outside the limits, runs any search.
+  most 93 probes. Under usual limits only a stop from an acceleration that is not 0, under a jerk limit, outside the limits, runs any search.
+  With an infinite or a zero limit it is one call of [`rattle/unlimited`](../rattle/unlimited/src/plan.rt), whose search is that of `position_state`, with the same bound.
 
 What this does and does not say. The number that one search returns is tied to the probe rule by `count`. **That every search adds
-its number to the counter is read from the bodies** (`solve_counted` in `ramps`, `fastest_counted` in `velocity_state`): `steps` is
+its number to the counter is read from the bodies** (`solve_counted` in `ramps`, `fastest_counted` in `velocity_state`, `between_counted` in `position_state`, `velocity_counted` in `unlimited`): `steps` is
 an upper bound only, and a body that adds nothing meets it ([`uncounted`](../tests/attacks/stop/src/other.rt)). A test guards it: with the limits 5, 10
 and 1 the stops from `v = -8, a = 4`, from `6, 1` and from `600, 1`, one for each place where `ramps` adds, count 3, 4 and 6 probes. `protective_stop` calls `stop` once and states no number. And as
 everywhere, no clause bounds the work inside a probe, nor that of `brake` and `scurve` near `7000 s`, whose exact numbers are
@@ -546,6 +548,7 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `plan`, position, rest to rest | none | exact arithmetic of fixed shape only above `6999 s` |
 | `plan`, position, moving, no accelerations | at most 25: one of 88 and eight of 85 in a solve | float loops of 64 and 8 in a solve; one loop of 3, in exact arithmetic |
 | `plan`, position, any state | at most 37: one of 88 and twice six of 85 in a solve | float loops of 80 and 60, twice in a solve |
+| `plan`, an infinite or a zero limit | where a limit is zero none, or 2 or 3 (85) for the time in which a joint goes on as it is; else as the row for any state (position with a jerk limit) or for a moving state (the others) | exact arithmetic of fixed shape for the kind of the input and for the largest number below `1e9` in place of a missing limit |
 | `replan` | as `plan`, and where the input held asks for the same, as one `sample` | twice seven exact phase lengths in buffers, then some products and one comparison on numbers of the heap; allocates |
 | `sample` | 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
 | `duration` | 1 on enclosures; only when those cannot tell, 1 more on exact numbers. **Proved: at most 100 words in each** | seven phase lengths; exact numbers in buffers, nothing allocates |

@@ -17,9 +17,11 @@ from RattleTriples.Tests use T
 from native.Rat use total
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
 from Rattle.motion.types use
-    input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State, sample-Trajectory
+    input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, input-State, sample-Trajectory
+use Rattle.unlimited.specs as U
+from Rattle.unlimited.types use plan-Answer, plan-Error, Still, Steady, Moving as Phased
 from Rattle.motion.specs use
-    value, mag, Finite, Given, Holds, Planned, PlannedAt, Sampled, Scale, Toward, State3, exact, infinity, six-jj, velocity_row
+    extended, Bent, OpenedAt, PlannedFor, Slid, Turning, value, mag, Finite, Given, Holds, Planned, PlannedAt, Sampled, Scale, Toward, State3, exact, infinity, six-jj, velocity_row
 from Rattle.motion.specs.Replan use aims, aims-at, here, product
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.crate.proofs.Path use six-jj-pos, one-pos
@@ -79,6 +81,9 @@ one-sample tr t x y h g =
 pub not-refused : (tr : sample-Trajectory) (t : Float) (x : input-State) (e : input-Error)
     → Sampled tr t (Ok x) → Sampled tr t (Err e) → ⊥
 not-refused tr t x TrajectoryDuration h bad = bad
+not-refused tr t x NoMotion h bad = bad
+not-refused tr t x Unbounded h bad = bad
+not-refused tr t x LimitRange h bad = bad
 not-refused tr t x InvalidInput h (inl bad) = bad h.3
 not-refused tr t x InvalidInput h (inr (inl bad)) = bad h.0
 not-refused tr t x InvalidInput h (inr (inr (inl bad))) = bad h.1
@@ -147,3 +152,45 @@ planned-aims Position false i tr (inr (inl h)) = elim h.6.6 [
     | inr g ↦ moving i tr 4 refl g.1.0 g.1.5 g.1.6 g.1.7
   ]
 planned-aims Position false i tr (inr (inr h)) = let g = h.3.1.3.7 in moving i tr 4 refl g.0 g.5 g.6 g.7
+
+slid-aims : (i : input-Input) (tr : sample-Trajectory) (ans : Result (plan-Answer U.Phases) plan-Error) → Slid i ans (Ok tr)
+    → aims-at Position i tr ≡ true
+slid-aims i tr (Ok Still) g = moving i tr 2 refl g.0 g.5 g.6 g.7
+slid-aims i tr (Ok (Steady T)) g = moving i tr 2 refl g.0 g.5 g.6 g.7
+slid-aims i tr (Ok (Phased ((r, h, s, down), m))) g = moving i tr 2 refl g.0 g.5 g.6 g.7
+slid-aims i tr (Err e) g = absurd g
+
+turned-aims : (i : input-Input) (tr : sample-Trajectory) (ans : Result (plan-Answer U.Phases) plan-Error) → Turning i ans (Ok tr)
+    → aims-at Velocity i tr ≡ true
+turned-aims i tr (Ok Still) g = turning i tr 1 refl g.0 g.6 g.7
+turned-aims i tr (Ok (Steady T)) g = turning i tr 1 refl g.0 g.6 g.7
+turned-aims i tr (Ok (Phased ((r, h, s, down), m))) g = turning i tr 1 refl g.0 g.6 g.7
+turned-aims i tr (Err e) g = absurd g
+
+bent-aims : (i : input-Input) (tr : sample-Trajectory) (ans : Result (plan-Answer U.Rows) plan-Error) → Bent i ans (Ok tr)
+    → aims-at Position i tr ≡ true
+bent-aims i tr (Ok Still) g = moving i tr 4 refl g.0 g.5 g.6 g.7
+bent-aims i tr (Ok (Steady T)) g = moving i tr 4 refl g.0 g.5 g.6 g.7
+bent-aims i tr (Ok (Phased (down, (p, z, h, k, c), v', a'))) g = moving i tr 3 refl g.0 g.5 g.6 g.7
+bent-aims i tr (Err e) g = absurd g
+
+opened-aims : (c : input-Control) (free : Bool) (i : input-Input) (tr : sample-Trajectory) → OpenedAt c free i (Ok tr)
+    → aims-at c i tr ≡ true
+opened-aims Velocity true i tr h = let g = h.lower.2 in turning i tr 0 refl g.0 g.6 g.7
+opened-aims Velocity false i tr h = turned-aims i tr h.1.2.0 h.1.2.2
+opened-aims Position true i tr h = slid-aims i tr h.2.0 h.2.2
+opened-aims Position false i tr h = bent-aims i tr h.2.2.0 h.2.2.2
+
+-- The motion that `plan` answers aims at the target, for any limits.
+pub answer-aims : (i : input-Input) (tr : sample-Trajectory) → Planned i (Ok tr) → aims-at i.control i tr ≡ true
+answer-aims i tr h = elim (which (extended i)) [
+    | inl e ↦ elim (subst (λ b. PlannedFor b i (Ok tr)) e h) [
+        | inl out ↦ absurd (ok-not tr InvalidInput out.lower.1)
+        | inr (inl start) ↦ absurd (ok-not tr InvalidInput start.lower.2)
+        | inr (inr (_, answer)) ↦ opened-aims i.control (eqb (to_bits i.limits.j_max) infinity) i tr answer
+      ]
+    | inr e ↦ planned-aims i.control (eqb (to_bits i.limits.j_max) infinity) i tr (subst (λ b. PlannedFor b i (Ok tr)) e h)
+  ]
+  where
+    ok-not : (x : sample-Trajectory) (e : input-Error) → Ok x ≡ Err e → ⊥
+    ok-not x e same = subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) same tt

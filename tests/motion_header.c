@@ -43,6 +43,19 @@ int main(void) {
     CHECK(motion_duration(NULL, &seconds) == MOTION_INVALID_INPUT && motion_duration(&move, NULL) == MOTION_INVALID_INPUT);
     CHECK(memcmp(&move, &kept, sizeof move) == 0);
 
+    /* A limit that is infinite or zero. */
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {INFINITY, 1, INFINITY}};
+    CHECK(motion_plan(&input, &move) == MOTION_OK && motion_duration(&move, &seconds) == MOTION_OK && seconds == 2);
+    kept = move;
+    input.limits.v_max = 0;
+    CHECK(motion_plan(&input, &move) == MOTION_NO_MOTION);
+    input.limits.v_max = 1;
+    input.limits.a_max = INFINITY;
+    CHECK(motion_plan(&input, &move) == MOTION_UNBOUNDED);
+    input.target.p = 1e15;
+    input.limits = (motion_limits){INFINITY, 9e8, 9e8};
+    CHECK(motion_plan(&input, &move) == MOTION_LIMIT_RANGE && memcmp(&move, &kept, sizeof move) == 0);
+
     /* A loop that plans in every cycle, with one input struct: it starts with nothing held, and the rest is then kept. */
     motion_state on;
     motion_held held = {0}, was;
@@ -128,7 +141,7 @@ int main(void) {
     input.limits.v_max = -3;
     memset(&reason, 0xff, sizeof reason);
     CHECK(motion_check(&input, &reason) == MOTION_OK && reason.rule == MOTION_RULE_SPEED_LIMIT && reason.value == -3);
-    CHECK(reason.joint == 0 && strcmp(reason.text, "the speed limit v_max is not in [1e-6, 1e9)") == 0);
+    CHECK(reason.joint == 0 && strncmp(reason.text, "the speed limit v_max is not in [1e-6, 1e9), nor", 48) == 0);
     input.control = 2;
     CHECK(motion_check(&input, &reason) == MOTION_OK && reason.rule == MOTION_RULE_CONTROL && reason.value == 0);
     CHECK(motion_check(NULL, &reason) == MOTION_INVALID_INPUT && motion_check(&input, NULL) == MOTION_INVALID_INPUT);

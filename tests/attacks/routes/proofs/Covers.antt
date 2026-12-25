@@ -6,7 +6,7 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.attack_position.specs.Lemmas.Plan use over-trapezoid, keeps as trapezoid-keeps
 use Rattle.attack_routes.specs as Old
 use Rattle.motion.specs as New
-from Rattle.motion.types use input-Input, sample-Trajectory, input-Error, input-Control, Position, Velocity, InvalidInput, TrajectoryDuration
+from Rattle.motion.types use input-Input, sample-Trajectory, input-Error, input-Control, Position, Velocity, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
 from native.Rat use total
 from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from std.Logic use inl, inr
@@ -17,6 +17,9 @@ velocity-jerk i (Ok tr) (asked, (cap, limit, (r, h, s, down, solved, holds))) = 
 velocity-jerk i (Err InvalidInput) (inl h) = inl h
 velocity-jerk i (Err InvalidInput) (inr (cap, limit, solved)) = inr (cap, limit, solved.0)
 velocity-jerk i (Err TrajectoryDuration) (asked, (cap, limit, solved)) = (asked, (cap, limit, solved.0))
+velocity-jerk i (Err NoMotion) bad = absurd bad.lower
+velocity-jerk i (Err Unbounded) bad = absurd bad.lower
+velocity-jerk i (Err LimitRange) bad = absurd bad.lower
 
 velocity-swept : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.VelocitySwept i r → Old.VelocitySwept i r
 velocity-swept i (Ok tr) (fine, rest, (t, r, k, solved, held, h)) = (fine, rest, (t, r, k, solved.0, held, h))
@@ -24,11 +27,17 @@ velocity-swept i (Err InvalidInput) (rest, inl h) = (rest, inl h)
 velocity-swept i (Err InvalidInput) (rest, inr (inl solved)) = (rest, inr (inl solved.0))
 velocity-swept i (Err InvalidInput) (rest, inr (inr solved)) = (rest, inr (inr solved.0))
 velocity-swept i (Err TrajectoryDuration) (fine, rest, solved) = (fine, rest, solved.0)
+velocity-swept i (Err NoMotion) bad = absurd bad.lower
+velocity-swept i (Err Unbounded) bad = absurd bad.lower
+velocity-swept i (Err LimitRange) bad = absurd bad.lower
 
 position-plain : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.PositionPlain i r → Old.PositionPlain i r
 position-plain i (Ok tr) (cap, asked, (r, h, s, down, safe, fast, _, holds)) = (cap, asked, (r, h, s, down, safe, fast, holds))
 position-plain i (Err InvalidInput) h = h
 position-plain i (Err TrajectoryDuration) h = h
+position-plain i (Err NoMotion) bad = absurd bad.lower
+position-plain i (Err Unbounded) bad = absurd bad.lower
+position-plain i (Err LimitRange) bad = absurd bad.lower
 
 position-jerk : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.PositionJerk i r → Old.PositionJerk i r
 position-jerk i (Ok tr) (asked, (speed, acc, limits, (down, p, z, h, k, c, solved, holds))) =
@@ -36,6 +45,9 @@ position-jerk i (Ok tr) (asked, (speed, acc, limits, (down, p, z, h, k, c, solve
 position-jerk i (Err InvalidInput) (inl h) = inl h
 position-jerk i (Err InvalidInput) (inr (speed, acc, limits, solved)) = inr (speed, acc, limits, solved.0)
 position-jerk i (Err TrajectoryDuration) (asked, (speed, acc, limits, solved)) = (asked, (speed, acc, limits, solved.0))
+position-jerk i (Err NoMotion) bad = absurd bad.lower
+position-jerk i (Err Unbounded) bad = absurd bad.lower
+position-jerk i (Err LimitRange) bad = absurd bad.lower
 
 over-moving : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.OverMoving i r → Old.OverMoving i r
 over-moving i (Ok tr) (d, rest, moves, (asked, (speed, acc, limits, (r1, h1, c, r2, h2, down, solved, holds))), moving) =
@@ -45,6 +57,9 @@ over-moving i (Err InvalidInput) (d, rest, moves, inr (speed, acc, limits, solve
     (d, rest, moves, inr (speed, acc, limits, solved.0), moving)
 over-moving i (Err TrajectoryDuration) (d, rest, moves, (asked, (speed, acc, limits, solved)), moving) =
     (d, rest, moves, (asked, (speed, acc, limits, solved.0)), moving)
+over-moving i (Err NoMotion) (_, _, _, bad, _) = absurd bad.lower
+over-moving i (Err Unbounded) (_, _, _, bad, _) = absurd bad.lower
+over-moving i (Err LimitRange) (_, _, _, bad, _) = absurd bad.lower
 
 pub planned-at : (c : input-Control) (u : Bool) (i : input-Input) (r : Result sample-Trajectory input-Error)
     → New.PlannedAt c u i r → Old.PlannedAt c u i r
@@ -56,6 +71,10 @@ planned-at Position true i r (inr h) = inr (over-trapezoid i r h)
 planned-at Position false i r (inl h) = inl (position-jerk i r h)
 planned-at Position false i r (inr (inl h)) = inr (inl h)
 planned-at Position false i r (inr (inr h)) = inr (inr (over-moving i r h))
+
+pub planned-for : (b : Bool) (i : input-Input) (r : Result sample-Trajectory input-Error) → New.PlannedFor b i r → Old.PlannedFor b i r
+planned-for false i r h = planned-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i r h
+planned-for true i r h = h
 
 -- The end velocity of scurve's row had 2^-900 more room.
 under : (i : input-Input) (tr : sample-Trajectory) (b : ℚ) → New.Scale tr → New.Ends-v tr (New.v-target i) b
@@ -79,5 +98,9 @@ kept-at Position false i tr _ (inr (inr (row, moving, (speed, acc, limits, a, b,
     inr (inr (row, moving, (speed, acc, limits, a, b, c, d, v, p)))
 
 pub safe-too : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.Safe i r → Old.Safe i r
-safe-too i (Ok tr) s = (s.0, kept-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i tr s.0.0 s.1)
+safe-too i (Ok tr) s = (s.0, kept-for (New.extended i) s.1)
+  where
+    kept-for : (b : Bool) → New.KeepsFor b i tr → Old.KeepsFor b i tr
+    kept-for false h = kept-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i tr s.0.0 h
+    kept-for true h = h
 safe-too i (Err e) s = s

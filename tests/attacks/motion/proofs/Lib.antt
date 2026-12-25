@@ -11,14 +11,14 @@ from Rattle.attack_motion.crate.needs use
     wrong-frozen-returns-goal, wrong-held-returns-goal, wrong-stands_still-returns-clause-planned-goal, wrong-stands_still-returns-clause-safe-goal
 from Rattle.attack_motion.crate.needs use
     two_ends-exactly-returns-goal, two_ends-velocity-returns-clause-refused-goal, two_ends-position_moving-returns-clause-refused-goal,
-    two_ends-position_jerk-returns-clause-refused-goal
+    two_ends-position_jerk-returns-clause-refused-goal, two_ends-position-returns-clause-refused-goal
 use Rattle.attack_motion.crate.proofs.TwoEnds as W
 from native.Rat use ≤_antisymm
 from Rattle.attack_motion.crate.proofs.Admitted use above, below, origin, still
 from Rattle.attack_motion.crate.proofs.Kept use Fit, kept
 use Rattle.attack_motion.specs as Old
 use Rattle.motion.specs as New
-from Rattle.motion.types use input-Input, sample-Trajectory, input-Error, input-Control, Position, Velocity, InvalidInput, TrajectoryDuration
+from Rattle.motion.types use input-Input, sample-Trajectory, input-Error, input-Control, Position, Velocity, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Ieee use Float, binary64, fits
@@ -75,6 +75,13 @@ planned-at Position false i (Err InvalidInput) (inr (inl (m, down, a, b, c, d, s
     inr (inl (m, down, a, b, c, d, solved.0, u))
 planned-at Position false i (Err TrajectoryDuration) (inr (inl (m, down, a, b, c, d, solved, u))) =
     inr (inl (m, down, a, b, c, d, solved.0, u))
+planned-at Position false i (Err NoMotion) (inr (inl (_, _, _, _, _, _, bad, _))) = absurd bad.lower
+planned-at Position false i (Err Unbounded) (inr (inl (_, _, _, _, _, _, bad, _))) = absurd bad.lower
+planned-at Position false i (Err LimitRange) (inr (inl (_, _, _, _, _, _, bad, _))) = absurd bad.lower
+
+planned-for : (b : Bool) (i : input-Input) (r : Result sample-Trajectory input-Error) → New.PlannedFor b i r → Old.PlannedFor b i r
+planned-for false i r h = planned-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i r h
+planned-for true i r h = h
 
 -- position_jerk's answer with the jerk 0, which stands for the motion that does not move.
 frozen-planned : (i : input-Input) (tr : sample-Trajectory) → T (fits binary64 i.target.p) → Old.Frozen i tr → Old.Planned i (Ok tr)
@@ -97,11 +104,15 @@ frozen-planned i tr fit (t, small, (r, h, c, k, solved, held), (row, rests), is)
         (held.0, held.1, held.2, origin-fits), inl (zero, holds)),
        t.10) in
     subst (λ x. Old.Planned i (Ok x)) (sym is)
-      (subst (λ c. Old.PlannedAt c (eqb (to_bits i.limits.j_max) New.infinity) i (Ok (Old.none i))) (sym t.0)
-        (subst (λ b. Old.PlannedAt Position b i (Ok (Old.none i))) (sym (limited i t)) (inr (inl over'))))
+      (subst (λ b. Old.PlannedFor b i (Ok (Old.none i))) (sym t.11) (subst (λ c. Old.PlannedAt c (eqb (to_bits i.limits.j_max) New.infinity) i (Ok (Old.none i))) (sym t.0)
+        (subst (λ b. Old.PlannedAt Position b i (Ok (Old.none i))) (sym (limited i t)) (inr (inl over')))))
 
 safe-too : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.Safe i r → Old.Safe i r
-safe-too i (Ok tr) s = (s.0, kept-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i tr s.0.0 s.1)
+safe-too i (Ok tr) s = (s.0, kept-for (New.extended i) s.1)
+  where
+    kept-for : (b : Bool) → New.KeepsFor b i tr → Old.KeepsFor b i tr
+    kept-for false h = kept-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i tr s.0.0 h
+    kept-for true h = h
 safe-too i (Err e) s = s
 
 none-some : (t : sample-Trajectory) → ◌≡◌ None (Some t) → ⊥
@@ -137,10 +148,9 @@ pub wrong-stands_still-returns-clause-planned {𝓁} : wrong-stands_still-return
 wrong-stands_still-returns-clause-planned k =
     let i = k.args.input.now in
     elim k.match-frozen.branch [
-      | inl way ↦ subst (Old.Planned i) (sym way.value-is)
-          (frozen-planned i way.in-Some.field-0 k.ranges.input-target-p.0 (k.frozen.ensures.value _ way.in-Some.is))
-      | inr way ↦ subst (Old.Planned i) (sym way.value-is)
-          (planned-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i _ way.plan.ensures.planned)
+      | inl way ↦ subst (Old.Planned-or i) (sym way.value-is)
+          (inl (frozen-planned i way.in-Some.field-0 k.ranges.input-target-p.0 (k.frozen.ensures.value _ way.in-Some.is)))
+      | inr way ↦ subst (Old.Planned-or i) (sym way.value-is) (inr way.plan.ensures.planned)
     ]
 
 pub wrong-stands_still-returns-clause-safe {𝓁} : wrong-stands_still-returns-clause-safe-goal {𝓁}
@@ -151,8 +161,8 @@ wrong-stands_still-returns-clause-safe k =
     elim k.match-frozen.branch [
       | inl way ↦
         let z = k.frozen.ensures.value _ way.in-Some.is in
-        subst (Old.Safe i) (sym way.value-is) (kept i way.in-Some.field-0 fit z (limited i z.0))
-      | inr way ↦ subst (Old.Safe i) (sym way.value-is) (safe-too i _ way.plan.ensures.safe)
+        subst (Old.Safe-or i) (sym way.value-is) (inl (kept i way.in-Some.field-0 fit z (limited i z.0)))
+      | inr way ↦ subst (Old.Safe-or i) (sym way.value-is) (inr way.plan.ensures.safe)
     ]
 
 -- ---- The planners of two_ends.
@@ -168,6 +178,7 @@ two_ends-velocity-returns-clause-refused k got =
       k.in-Velocity.is k.if-j-eq9218868437227405312.is
       (rw (k.to_bits-3.ensures.value) at k.within.ensures.value k.if-not-within.is)
       (rw (k.to_bits-2.ensures.value, k.to_bits-3.ensures.value, k.to_bits-4.ensures.value, k.to_bits-5.ensures.value) at k.two_ends-wrong.ensures.unfit got)
+      (sym k.extended.ensures.value ∙ k.if-extended.is)
 
 pub two_ends-position_moving-returns-clause-refused {𝓁} : two_ends-position_moving-returns-clause-refused-goal {𝓁}
 two_ends-position_moving-returns-clause-refused k got =
@@ -179,6 +190,7 @@ two_ends-position_moving-returns-clause-refused k got =
       (rw (k.to_bits-2.ensures.value) at k.zero.ensures.back k.if-zero.is)
       (rw (k.to_bits.ensures.value, k.to_bits-4.ensures.value) at k.exactly.ensures.value k.if-not-exactly.is)
       (rw (k.to_bits.ensures.value, k.to_bits-2.ensures.value, k.to_bits-4.ensures.value, k.to_bits-5.ensures.value) at k.two_ends-wrong.ensures.unfit got)
+      (sym k.extended.ensures.value ∙ k.if-extended.is)
 
 pub two_ends-position_jerk-returns-clause-refused {𝓁} : two_ends-position_jerk-returns-clause-refused-goal {𝓁}
 two_ends-position_jerk-returns-clause-refused k got =
@@ -188,3 +200,12 @@ two_ends-position_jerk-returns-clause-refused k got =
       (rw (k.to_bits-3.ensures.value) at k.within-else-not-within.ensures.value k.if-not-within-else-not-within.is)
       (sym k.to_bits-3.ensures.value ∙ k.if-a0-ne0.is)
       (rw (k.to_bits.ensures.value, k.to_bits-2.ensures.value, k.to_bits-3.ensures.value, k.to_bits-4.ensures.value, k.to_bits-5.ensures.value, k.to_bits-6.ensures.value) at k.two_ends-wrong.ensures.unfit got)
+      (sym k.extended.ensures.value ∙ k.if-extended.is)
+
+pub two_ends-position-returns-clause-refused {𝓁} : two_ends-position-returns-clause-refused-goal {𝓁}
+two_ends-position-returns-clause-refused k got =
+    W.plain k.args.input.now k.two_ends-wrong.result.1 _ _ k.to_bits-6.ensures.value refl k.flag-flip.ensures.value refl refl refl k.in-Position.is
+      (ap (λ w. eqb w New.infinity) (sym k.to_bits-8.ensures.value ∙ k.if-to_bits-ne9218868437227405312.is))
+      (rw (k.to_bits-2.ensures.value) at k.within.ensures.value k.if-not-within.is)
+      (rw (k.to_bits.ensures.value, k.to_bits-2.ensures.value, k.to_bits-3.ensures.value, k.to_bits-4.ensures.value, k.to_bits-7.ensures.value) at k.two_ends-wrong.ensures.refused got)
+      (sym k.extended.ensures.value ∙ k.if-extended.is)

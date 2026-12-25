@@ -34,7 +34,8 @@ class GeneralChecker(unittest.TestCase):
         move that takes no time, so the detour of 4 s is the only answer."""
         for d in ("5e-324", "1e-320"):
             self.verify(f"{d} 0 1 0 1 1 1 1", "ok -1 1 1 0 0 0")
-        self.verify("5e-324 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0", "without a jump")
+        # Standing still is the last motion before a pause here, but 5e-324 is no rounding error of itself.
+        self.verify("5e-324 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0", "than a rounding error")
         self.verify("1e-320 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0", "misses its target")
 
     def test_nonminimum_and_nonstationary_loops(self):

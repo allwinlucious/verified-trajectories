@@ -105,5 +105,13 @@ and one independent joint; 60 calls that plan all, 60 stops, 6,000 of each other
 | 6 | moving | 521, 1,219 | 16, 81 | 25, 93 | 3.9, 7.1 |
 | 32 | moving | 6,144, 13,839 | 84, 165 | 87, 162 | 7.6, 18 |
 
-These are measurements of a few motions, not a bound. **A new target for a group in motion costs far more than one from rest**: the search asks the general solver for every joint at several
+These are measurements of a few motions, not a bound. They were made before `plan_joints` [raised limits against a detour](../../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding). With the start and
+the target of every joint in motion, 300 groups each, one call of `plan_joints` from Python now takes, median and 99th percentile in ms:
+
+| Joints | Time |
+|---:|---:|
+| 6 | 1.1, 2.0 |
+| 32 | 5.0, 7.1 |
+
+Where a detour is avoided it takes several times that. **A new target for a group in motion costs far more than one from rest**: the search asks the general solver for every joint at several
 durations. For 32 joints it does not fit in a cycle of 1 ms, and for 6 joints not always. Every call copies the caller's 13.6 kB twice.

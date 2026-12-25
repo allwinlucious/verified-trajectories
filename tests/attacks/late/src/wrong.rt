@@ -1,0 +1,130 @@
+#![dialect(Rattle)]
+
+use group_motion::group::{Pace, Plan};
+use group_motion::line::{Fault, Member};
+use group_motion::raise::arrange;
+use motion::input::{Control, Error, Input};
+use motion::extended::extended;
+use motion::plan::plan;
+use motion::raise::lifted;
+use motion::sample::Trajectory;
+
+ghost { from Rattle.motion.specs.Raise use Contained, Counts, Planned, Under-way as Moves_on, lifted as lifted_of };
+ghost { from Rattle.attack_late.specs use lifted-all as lifted_members, Marked-first as Marked_first, Raised-anyhow as Raised_anyhow, Raised-somehow as Raised_somehow };
+ghost { from Rattle.group_motion.specs use Arranged as Exact };
+ghost { from Rattle.group_motion.specs.Raise use Arranged, Counts as Counts_all, Lifts, Under-way as Under_way_all };
+ghost { from Rattle.motion.specs use Planned as Direct };
+
+const INFINITY: u64 = 9218868437227405312;
+// 4096 numbers below the largest one under 1e9.
+const ROOM: u64 = 4741671816366387199;
+
+// Whether the motion for this input carries its jerk limit.
+#[total]
+pub fn marked(input: &Input) -> bool
+    ensures { result ≡ true → specs.Marked input.now }
+{
+    let at_position = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    let still = input.current.a.to_bits() % 9223372036854775808 == 0 && input.target.a.to_bits() % 9223372036854775808 == 0;
+    at_position && input.limits.j_max.to_bits() != INFINITY && !still && input.limits.j_max.to_bits() <= ROOM && !extended(input)
+}
+
+/// Raises the limits by one unit in the last place whether it helps or not. Refused from rest and to rest, where nothing may be raised.
+#[total]
+pub fn needless<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures somehow { Raised_somehow input.now result }
+    ensures refused { specs.Marked input.now → (¬ (Moves_on input.now)) → (tr : _) → result ≡ Ok tr → ¬ (Planned input.now result) }
+{
+    let once = lifted(0, input);
+    let twice = lifted(1, &once);
+    plan(&twice)
+}
+
+/// Raises the limits as far as is allowed at once, without looking for the least raise. Refused wherever one unit less does too.
+#[total]
+pub fn largest<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures somehow { Raised_somehow input.now result }
+    ensures refused {
+        specs.Marked input.now
+        → Contained (lifted_of 1023 input.now) → ((slow : _) → (quick : _) → Direct input.now slow → Direct (lifted_of 1023 input.now) quick → Counts slow quick)
+        → (tr : _) → result ≡ Ok tr → ¬ (Planned input.now result)
+    }
+{
+    let once = lifted(0, input);
+    let twice = lifted(1024, &once);
+    plan(&twice)
+}
+
+/// Raises the limits twice as far as is allowed. Always refused.
+#[total]
+pub fn above<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures somehow { Raised_somehow input.now result }
+    ensures refused { specs.Marked input.now → (tr : _) → result ≡ Ok tr → ¬ (Planned input.now result) }
+{
+    let once = lifted(1024, input);
+    let twice = lifted(1024, &once);
+    plan(&twice)
+}
+
+// ---- The same for a group.
+
+// Every joint raised, whether it has room for it or not.
+#[total]
+fn lifted_all(k: u64, members: &[Member]) -> Vec<Member>
+    requires { k ≤ 1024 }
+    ensures { result ≡ lifted_members k members.now }
+{
+    let mut out = Vec::with_capacity(members.len());
+    for m in members {
+        out.push(Member { input: lifted(k, &m.input), line: m.line });
+    }
+    out
+}
+
+/// Raises the limits of a group by one unit in the last place whether it helps or not.
+#[total]
+pub fn group_needless<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures somehow { Raised_anyhow members.now pace result }
+    ensures refused {
+        Marked_first members.now → (¬ (Under_way_all members.now)) → (p : _) → result ≡ Ok p → ¬ (Arranged members.now pace result)
+    }
+{
+    let once = lifted_all(0, members);
+    let twice = lifted_all(1, &once);
+    arrange(&twice, pace)
+}
+
+/// Raises them as far as is allowed at once. Refused wherever one unit less does too.
+#[total]
+pub fn group_largest<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures somehow { Raised_anyhow members.now pace result }
+    ensures refused {
+        Marked_first members.now → ((ls : _) × Lifts 1023 members.now ls)
+        → ((slow : _) → (quick : _) → (ls : _) → Lifts 1023 members.now ls → Exact members.now pace slow → Exact ls pace quick → Counts_all slow quick)
+        → (p : _) → result ≡ Ok p → ¬ (Arranged members.now pace result)
+    }
+{
+    let once = lifted_all(0, members);
+    let twice = lifted_all(1024, &once);
+    arrange(&twice, pace)
+}
+
+/// Raises them twice as far as is allowed. Always refused.
+#[total]
+pub fn group_above<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures somehow { Raised_anyhow members.now pace result }
+    ensures refused { Marked_first members.now → (p : _) → result ≡ Ok p → ¬ (Arranged members.now pace result) }
+{
+    let once = lifted_all(1024, members);
+    let twice = lifted_all(1024, &once);
+    arrange(&twice, pace)
+}

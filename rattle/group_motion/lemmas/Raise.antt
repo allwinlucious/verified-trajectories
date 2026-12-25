@@ -1,0 +1,197 @@
+-- What `raise::arrange` promises of each joint: the limits as given up to 2·10⁻¹², also where they were raised. Under limits as they stand
+-- the bound is 1.4·10⁻¹² (Follow.antt), and a raise adds less than 2.3·10⁻¹³.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], false, length, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.any_joints.specs use JointV, Valid
+from Rattle.group_motion.specs use Arranged as Direct, stood, Asked, Asks, Refused, inputs, is-placed, placed
+from Rattle.group_motion.specs.Lemmas.Follow use All-small, Small, pull-limit, speed-limit
+use Rattle.group_motion.specs.Lemmas.Follow as F
+use Rattle.group_motion.specs.Lemmas.Speed as S
+use Rattle.group_motion.specs.Lemmas.Drawn as D
+from Rattle.group_motion.specs.Lemmas.Full use full-some, pull-some
+from Rattle.group_motion.specs.Raise use Arranged, Lifts, Saves, lifted-one
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Error, line-Fault, line-Member, InvalidInput, Line, LimitRange, TrajectoryDuration
+from Rattle.motion.specs use a-limit, over, v-limit
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Raise use Hairs, hairs-any
+from Rattle.motion.specs.Raise use lift, lift-speed, lifted
+from Rattle.motion.types use input-Control, input-Input, Position, Velocity
+from Rattle.ramps.specs use Limit
+from Rattle.shared_motion.specs use exact, Formed, has-target, Size, value
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- V (1 + 2·10⁻¹²) and A (1 + 2·10⁻¹²)
+abbrev pub most : input-Input → ℚ
+most i = over 2 (10 ^ 12) (value (to_bits i.limits.v_max))
+
+abbrev pub top : input-Input → ℚ
+top i = over 2 (10 ^ 12) (value (to_bits i.limits.a_max))
+
+abbrev pub Sped : input-Input → sample-Shared → Type 0
+Sped i m =
+    Formed m × (Q0 ≼ value (to_bits i.limits.v_max))
+    × Size (value (to_bits i.target.v)) (most i)
+    × (value m.vf ≡ value (to_bits i.target.v)) × (value m.af ≡ value (to_bits i.target.a))
+    × ((t : ℚ) → Q0 ≺ t → t ≺ value m.t → Size (exact m t).1 (value m.den ⊠ value m.j ⊠ most i))
+
+abbrev pub Drawn : input-Input → sample-Shared → Type 0
+Drawn i m =
+    (value m.af ≡ value (to_bits i.target.a)) × (value m.vf ≡ value (to_bits i.target.v))
+    × Size (value (to_bits i.target.a)) (top i)
+    × (placed i ≡ true → (has-target m ≡ true) × (value m.pf ≡ value (to_bits i.target.p)))
+    × ((t : ℚ) → Q0 ≺ t → t ≺ value m.t → Size (exact m t).0 (value m.den ⊠ top i))
+
+abbrev pub Kept : input-Input → sample-Shared → Type 0
+Kept i m = Formed m × (placed i ≡ true → Sped i m) × Drawn i m
+
+abbrev pub All-kept : List line-Member → List sample-Shared → Type 0
+All-kept [] [] = ⊤
+All-kept [] (g ∷ gs) = ⊥
+All-kept (m ∷ ms) [] = ⊥
+All-kept (m ∷ ms) (g ∷ gs) = Kept m.input g × All-kept ms gs
+
+-- The limits of the joint are not negative.
+abbrev pub Bounded : input-Input → Type 0
+Bounded i = (placed i ≡ true → Q0 ≼ v-limit i) × (Q0 ≼ a-limit i)
+
+abbrev pub All-bounded : List line-Member → Type 0
+All-bounded [] = ⊤
+All-bounded (m ∷ ms) = Bounded m.input × All-bounded ms
+
+pub bounded : (i : input-Input) (q : JointV) → Asked i q → Valid q → Bounded i
+bounded i q h ok = ((λ at. full-some i.limits.v_max (speed-limit (stood i) q at h)), pull-some i (pull-limit (stood i) q h ok))
+
+pub bounded-of : (ms : List line-Member) (qs : List JointV) → Asks (inputs ms) qs → All-bounded ms
+bounded-of [] qs h = tt
+bounded-of (m ∷ ms) [] h = absurd h
+bounded-of (m ∷ ms) (q ∷ qs) h =
+    (bounded m.input q h.0.0 h.0.1, bounded-of ms qs h.1)
+
+-- An answer, and a refusal for the duration, only come after every joint has a question.
+pub asked-all : (ms : List line-Member) (pace : group-Pace) (r : Result group-Plan line-Fault) (plan : group-Plan) → Direct ms pace r → Saves r plan
+    → All-bounded ms
+asked-all ms pace (Ok p) plan (inl h) s = bounded-of ms h.1.0 h.1.4
+asked-all ms pace (Ok p) plan (inr h) s = let q = h.4.1 in bounded-of ms q.0 q.1
+asked-all ms pace (Err f) plan h s = by-error f.error f.joint h s
+  where
+    by-error : (e : line-Error) (n : Option ℕ) → Rattle.group_motion.specs.Unarranged ms pace e n → Rattle.group_motion.specs.Raise.Saves-for e → All-bounded ms
+    by-error InvalidInput n h s = absurd s
+    by-error Line n h s = absurd s
+    by-error LimitRange n h s = absurd s
+    by-error TrajectoryDuration (Some n) h s = absurd h.lower
+    by-error TrajectoryDuration None (inl h) s = bounded-of ms h.1.0 h.1.1
+    by-error TrajectoryDuration None (inr h) s = let q = h.4.1 in bounded-of ms q.0 q.1
+
+-- ---- From the raised limits to those given.
+
+size-up : (x a b : ℚ) → Size x a → a ≼ b → Size x b
+size-up x a b s more = S.wide x a b s more
+
+times-up : (d a b : ℚ) → Q0 ≼ d → a ≼ b → d ⊠ a ≼ d ⊠ b
+times-up d a b d0 more =
+    let gap : Q0 ≼ b ⊟ a = lin more (reify atom) unfold follows in tt in
+    lin (d0 ✕ gap) (reify atom) unfold follows in tt
+
+at-place : (c : input-Control) → is-placed c ≡ true → c ≡ Position
+at-place Position h = refl
+at-place Velocity h = absurd (false≢true h)
+
+-- A motion that keeps to x, which has the target of i, keeps to i, whose limits are wider by the two factors.
+over-to : (k : ℕ) (i : input-Input) (m : sample-Shared) → k ≤ₙ 1024 → Bounded i → F.Kept (lifted k i) m → Kept i m
+over-to k i m small lim h =
+    let ha : Hairs (a-limit i) (a-limit (lifted k i)) = hairs-any k i.limits.a_max small lim.1 in
+    let A0 : Q0 ≼ a-limit i = lim.1 in
+    let up : D.top (lifted k i) ≼ top i = lin (ha.0 & ha.1 & A0) (reify atom) unfold follows in tt in
+    let d0 : Q0 ≼ value m.den = total _ _ h.0.9 in
+    let j0 : Q0 ≼ value m.j = total _ _ h.0.8 in
+    let dj : Q0 ≼ value m.den ⊠ value m.j = lin (d0 ✕ j0) (reify atom) unfold follows in tt in
+    (h.0,
+     (λ at.
+        let s = h.1 at in
+        let e : (lifted k i).limits.v_max ≡ lift k i.limits.v_max = ap (λ c. lift-speed c k i.limits.v_max) (at-place i.control at) in
+        let hv : Hairs (v-limit i) (v-limit (lifted k i)) =
+            subst (λ x. Hairs (v-limit i) (value (to_bits x))) (sym e) (hairs-any k i.limits.v_max small (lim.0 at)) in
+        let V0 : Q0 ≼ v-limit i = lim.0 at in
+        let more : S.most (lifted k i) ≼ most i = lin (hv.0 & hv.1 & V0) (reify atom) unfold follows in tt in
+        (s.0, V0, size-up _ _ _ s.2 more, s.3, s.4, λ t t0 t1. size-up _ _ _ (s.5 t t0 t1) (times-up _ _ _ dj more))),
+     (h.2.0, h.2.1, size-up _ _ _ h.2.2 up, h.2.3, λ t t0 t1. size-up _ _ _ (h.2.4 t t0 t1) (times-up _ _ _ d0 up)))
+
+-- The same without a raise.
+over-same : (i : input-Input) (m : sample-Shared) → Bounded i → F.Kept i m → Kept i m
+over-same i m lim h =
+    let A0 : Q0 ≼ a-limit i = lim.1 in
+    let up : D.top i ≼ top i = lin A0 (reify atom) unfold follows in tt in
+    let d0 : Q0 ≼ value m.den = total _ _ h.0.9 in
+    let j0 : Q0 ≼ value m.j = total _ _ h.0.8 in
+    let dj : Q0 ≼ value m.den ⊠ value m.j = lin (d0 ✕ j0) (reify atom) unfold follows in tt in
+    (h.0,
+     (λ at.
+        let s = h.1 at in
+        let V0 : Q0 ≼ v-limit i = lim.0 at in
+        let more : S.most i ≼ most i = lin V0 (reify atom) unfold follows in tt in
+        (s.0, V0, size-up _ _ _ s.2 more, s.3, s.4, λ t t0 t1. size-up _ _ _ (s.5 t t0 t1) (times-up _ _ _ dj more))),
+     (h.2.0, h.2.1, size-up _ _ _ h.2.2 up, h.2.3, λ t t0 t1. size-up _ _ _ (h.2.4 t t0 t1) (times-up _ _ _ d0 up)))
+
+all-over : (k : ℕ) (ms ls : List line-Member) (gs : List sample-Shared) → k ≤ₙ 1024 → All-bounded ms → Lifts k ms ls → F.All-kept ls gs → All-kept ms gs
+all-over k [] [] [] small b w h = tt
+all-over k [] [] (g ∷ gs) small b w h = absurd h
+all-over k [] (l ∷ ls) gs small b w h = absurd w
+all-over k (m ∷ ms) [] gs small b w h = absurd w
+all-over k (m ∷ ms) (l ∷ ls) [] small b w h = absurd h
+all-over k (m ∷ ms) (l ∷ ls) (g ∷ gs) small b w h =
+    (elim w.0 [
+       | inl up ↦ over-to k m.input g small b.0 (subst (λ x. F.Kept x.input g) up.2 h.0)
+       | inr as-was ↦ over-same m.input g b.0 (subst (λ x. F.Kept x.input g) as-was.1 h.0)
+     ],
+     all-over k ms ls gs small b.1 w.1 h.1)
+
+all-same : (ms : List line-Member) (gs : List sample-Shared) → All-bounded ms → F.All-kept ms gs → All-kept ms gs
+all-same [] [] b h = tt
+all-same [] (g ∷ gs) b h = absurd h
+all-same (m ∷ ms) [] b h = absurd h
+all-same (m ∷ ms) (g ∷ gs) b h = (over-same m.input g b.0 h.0, all-same ms gs b.1 h.1)
+
+pub lifted-small : (k : ℕ) (ms ls : List line-Member) → Lifts k ms ls → All-small ms → All-small ls
+lifted-small k [] [] w h = tt
+lifted-small k [] (l ∷ ls) w h = absurd w
+lifted-small k (m ∷ ms) [] w h = absurd w
+lifted-small k (m ∷ ms) (l ∷ ls) w h =
+    (elim w.0 [
+       | inl up ↦ subst (λ x. Small x.input) (sym up.2) h.0
+       | inr as-was ↦ subst (λ x. Small x.input) (sym as-was.1) h.0
+     ],
+     lifted-small k ms ls w.1 h.1)
+
+lifted-length : (k : ℕ) (ms ls : List line-Member) → Lifts k ms ls → length ls ≡ length ms
+lifted-length k [] [] w = refl
+lifted-length k [] (l ∷ ls) w = absurd w
+lifted-length k (m ∷ ms) [] w = absurd w
+lifted-length k (m ∷ ms) (l ∷ ls) w = ap (λ n. Prim.Native.Nat.suc n) (lifted-length k ms ls w.1)
+
+-- ---- What the answer keeps.
+
+pub arranged-kept : (ms : List line-Member) (pace : group-Pace) (plan : group-Plan) → All-small ms → Arranged ms pace (Ok plan) → All-kept ms plan.motions
+arranged-kept ms pace plan s (inl h) =
+    all-same ms plan.motions (own h.0) (F.arranged-kept ms pace plan s h.0)
+  where
+    own : Direct ms pace (Ok plan) → All-bounded ms
+    own (inl h) = bounded-of ms h.1.0 h.1.4
+    own (inr h) = let q = h.4.1 in bounded-of ms q.0 q.1
+arranged-kept ms pace plan s (inr h) =
+    let slow = h.1 in
+    let k = slow.2 in
+    let up = k.3 in
+    all-over k.0 ms up.0 plan.motions k.2 (asked-all ms pace slow.0 plan slow.1 k.4) up.1
+      (F.arranged-kept up.0 pace plan (lifted-small k.0 ms up.0 up.1 s) up.2)
+
+pub arranged-length : (ms : List line-Member) (pace : group-Pace) (plan : group-Plan) → Arranged ms pace (Ok plan) → length plan.motions ≡ length ms
+arranged-length ms pace plan (inl h) = F.arranged-length ms pace plan h.0
+arranged-length ms pace plan (inr h) =
+    let k = h.1.2 in F.arranged-length k.3.0 pace plan k.3.2 ∙ lifted-length k.0 ms k.3.0 k.3.1

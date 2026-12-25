@@ -78,12 +78,6 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   that much. On the CI cases neither side misses at all.
 - **Long moves.** The binaries refuse motions longer than `7e3 s`. Ruckig documents the same range but often returns a
   profile beyond it; those inputs are not compared.
-- **A target at the end of the slower of two motions.** In position control from any state, with accelerations of the same sign at both ends and a
-  small change of speed, two motions with one ramp each way can join the end states, and `T*` jumps at the end of the slower one. For
-  12,000 targets within two units in the last place of it, the exact answer is a detour in 2,515, up to 283 times as long. Ruckig returns the short
-  motion, which misses the target by a rounding error, in 2,028 of them and the same detour in the other 487. At the end of the direct motion both can
-  answer with the short motion: of 12,000 targets 21 get a detour, and Ruckig returns the short motion in 14 of these
-  ([`tests/stress_direct.py`](../tests/stress_direct.py), [inputs](library.md#what-is-missing)).
 - **Speed for moving states: no current comparison.** In the [full benchmark](benchmark.md#the-moving-state-binaries) the
   versions of that time took 11 times (`position_jerk_state`) and 7 times (`position_jerk_general`) as long as Ruckig end to
   end, text included, and `velocity_state` and `position_state` about as long. All four have
@@ -110,7 +104,8 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   out: in 4,711 of them, replayed exactly, Ruckig's profile keeps the limits and ends within `1e-8` of the
   target without reaching it exactly. At such inputs `T*` jumps: a target a rounding error away is much quicker to reach, or a change
   of `5e-324` needs a long swing while Ruckig returns `0 s`. For practical use Ruckig's answer is often the more useful
-  one, so since 2026-12-24 the specs allow one short motion too: the direct motion, where `T*` jumps between its end and
+  one, so since 2026-12-24 the specs allow a short motion too: the direct motion, and since 2026-12-25 for position from any state also the
+  other motions that get further than all that take a little longer, where `T*` jumps between their end and
   the target by at least a thousandth of the duration, and that end is only a rounding error of the move away
   ([reason](../spec/position-jerk-general-1dof.md#near-a-jump-of-t)). At other inputs the answer is still the exact one.
   The counts here are from before that.

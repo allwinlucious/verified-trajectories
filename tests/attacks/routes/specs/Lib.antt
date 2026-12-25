@@ -37,8 +37,9 @@ from Rattle.position_jerk_state.types use check-Error as ms-Error, InvalidInput 
 from Rattle.motion.types use
     input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration,
     input-State, sample-Trajectory
+from std.Path use ◌∙◌
 from Rattle.motion.specs use
-    mag, infinity, one, Relaxed, Holds, flag, VelocityPlain, VelocityJerkAsked, displacement, PositionAsked, PositionJerkAsked, Effective, Unaccelerated, p0_of, pf_of, Moves, Scaled, Held, AtRest, OverRest, Moving, TrapezoidLeast, Unsigned, over, unity, atleast-one, a-limit, j-limit, v-start, p-target, v-target, a-target, Accelerates, Speeds, Jerks, Ends-a, Ends-v, Ends-v-under, Ends-p, Ends-p-under, p-start, v-limit, Lasting, VelocityPlainKeeps, RestKeeps, Always
+    extended, extended-at, Opened, OpenKeeps, mag, infinity, one, Relaxed, Holds, flag, VelocityPlain, VelocityJerkAsked, displacement, PositionAsked, PositionJerkAsked, Effective, Unaccelerated, p0_of, pf_of, Moves, Scaled, Held, AtRest, OverRest, Moving, TrapezoidLeast, Unsigned, over, unity, atleast-one, a-limit, j-limit, v-start, p-target, v-target, a-target, Accelerates, Speeds, Jerks, Ends-a, Ends-v, Ends-v-under, Ends-p, Ends-p-under, p-start, v-limit, Lasting, VelocityPlainKeeps, RestKeeps, Always
 
 abbrev pub VelocityJerkSolved : input-Input → ℕ → Result (ℕ × ℕ × ℕ × Bool) vs-Error → Type 1
 VelocityJerkSolved i cap r =
@@ -58,6 +59,7 @@ VelocityJerk i (Err InvalidInput) =
 VelocityJerk i (Err TrajectoryDuration) =
     VelocityJerkAsked i
     × ((cap : ℕ) × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) cap × VelocityJerkSolved i cap (Err SLong))
+VelocityJerk i (Err _) = Lift ⊥
 
 abbrev pub PositionPlain : input-Input → Result sample-Trajectory input-Error → Type 1
 PositionPlain i (Ok tr) =
@@ -72,6 +74,7 @@ PositionPlain i (Err InvalidInput) =
 PositionPlain i (Err TrajectoryDuration) =
     (cap : ℕ) × PositionAsked i cap
     × RefusedAt (displacement i) (to_bits i.current.v) (to_bits i.target.v) cap (to_bits i.limits.a_max)
+PositionPlain i (Err _) = Lift ⊥
 
 abbrev pub PositionJerkSolved : input-Input → ℕ → ℕ → Result (Bool × Words) pj-Error → Type 1
 PositionJerkSolved i speed acc r =
@@ -91,6 +94,7 @@ PositionJerk i (Err InvalidInput) =
 PositionJerk i (Err TrajectoryDuration) =
     PositionJerkAsked i
     × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc × PositionJerkSolved i speed acc (Err GLong))
+PositionJerk i (Err _) = Lift ⊥
 
 abbrev pub SweptSolved : input-Input → Result (Option (Float × Float × Float)) sc-Error → Type 1
 SweptSolved i r = SweptAnswer i.current.v i.target.v i.limits.a_max i.limits.j_max (from_bits 0) r
@@ -110,6 +114,7 @@ VelocitySwept i (Err InvalidInput) =
         (◌⊎◌ {1, 1} (SweptSolved i (Err CBad)) (SweptSolved i (Ok none)))
 VelocitySwept i (Err TrajectoryDuration) =
     Finite (to_bits i.current.p) × Unaccelerated i × SweptSolved i (Err CLong)
+VelocitySwept i (Err _) = Lift ⊥
 
 abbrev pub MovingSolved : input-Input → ℕ → ℕ → ℕ → Result (ℕ × ℕ × ℕ × ℕ × ℕ × Bool) ms-Error → Type 1
 MovingSolved i d speed acc r =
@@ -130,6 +135,7 @@ PositionMoving i d (Err InvalidInput) =
 PositionMoving i d (Err TrajectoryDuration) =
     PositionJerkAsked i
     × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc × MovingSolved i d speed acc (Err MLong))
+PositionMoving i d (Err _) = Lift ⊥
 
 abbrev pub OverMoving : input-Input → Result sample-Trajectory input-Error → Type 1
 OverMoving i r =
@@ -141,8 +147,13 @@ PlannedAt Velocity false i r = ◌⊎◌ {1, 1} (VelocityJerk i r) (VelocitySwep
 PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (OverTrapezoid i r)
 PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (◌⊎◌ {1, 1} (OverRest i r) (OverMoving i r))
 
+-- With an infinite or a zero limit there was no answer then, so the contract of today stands here.
+abbrev pub PlannedFor : Bool → input-Input → Result sample-Trajectory input-Error → Type 1
+PlannedFor false i r = PlannedAt i.control (eqb (to_bits i.limits.j_max) infinity) i r
+PlannedFor true i r = Opened i r
+
 abbrev pub Planned : input-Input → Result sample-Trajectory input-Error → Type 1
-Planned i r = PlannedAt i.control (eqb (to_bits i.limits.j_max) infinity) i r
+Planned i r = PlannedFor (extended i) i r
 
 abbrev pub VelocityJerkKeeps : input-Input → sample-Trajectory → Type 0
 VelocityJerkKeeps i tr =
@@ -193,8 +204,12 @@ Keeps Position false i tr =
     ((tr.row ≡ 3) × GeneralKeeps i tr)
     ⊎ (((tr.row ≡ 4) × AtRest i × RestKeeps i tr) ⊎ ((tr.row ≡ 4) × Moving i × MovingKeeps i tr))
 
+abbrev pub KeepsFor : Bool → input-Input → sample-Trajectory → Type 0
+KeepsFor false i tr = Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr
+KeepsFor true i tr = OpenKeeps i tr
+
 abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 0
-Safe i (Ok tr) = Always i tr × Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr
+Safe i (Ok tr) = Always i tr × KeepsFor (extended i) i tr
 Safe i (Err e) = ⊤
 
 -- ---- The six inputs and the rows that do not begin the motion.
@@ -206,6 +221,12 @@ Asks i place (p0, v0, pf, vf, v, a, j) =
     × (to_bits i.current.p ≡ p0) × (to_bits i.current.v ≡ v0) × (to_bits i.current.a ≡ 0)
     × (to_bits i.target.p ≡ pf) × (to_bits i.target.v ≡ vf) × (to_bits i.target.a ≡ 0)
     × (to_bits i.limits.v_max ≡ v) × (to_bits i.limits.a_max ≡ a) × (to_bits i.limits.j_max ≡ j)
+
+-- None of these limits is infinite or zero.
+pub ordinary : (i : input-Input) (place : Bool) (w : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) → Asks i place w
+    → extended-at (cond place Position Velocity) w.4 w.5 w.6 ≡ false → extended i ≡ false
+ordinary i true w e h = (λ n. extended-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ∙ h
+ordinary i false w e h = (λ n. extended-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ∙ h
 
 -- 1, 1e-14, 5e8 and 2e-7
 abbrev pub goal : ℕ
@@ -315,3 +336,10 @@ abbrev pub Waits : input-Input → sample-Trajectory → Type 1
 Waits i tr =
     ◌⊎◌ {1, 1} (Waits-velocity i tr) (◌⊎◌ {1, 1} (Waits-position i tr)
       (◌⊎◌ {1, 1} (Waits-general i tr) (◌⊎◌ {1, 1} (Waits-moving i tr) (◌⊎◌ {1, 1} (Waits-swept i tr) (Waits-trapezoid i tr)))))
+
+-- The wrong planner hands every other input to `plan`, whose answers have a contract of their own since limits can be raised by a hair.
+abbrev pub Planned-or : input-Input → Result sample-Trajectory input-Error → Type 1
+Planned-or i r = ◌⊎◌ {1, 1} (Planned i r) (Rattle.motion.specs.Raise.Planned i r)
+
+abbrev pub Safe-or : input-Input → Result sample-Trajectory input-Error → Type 0
+Safe-or i r = Safe i r ⊎ Rattle.motion.specs.Raise.Safe i r

@@ -278,18 +278,20 @@ def arrived(given, tr, motion, move):
     return miss <= Q(1, 2**43) * pace * (end + Q(1, 2**1022) * u)
 
 
-def direct_end(given, row):
-    """The displacement of the direct motion, a binary64 number, where the least time jumps and it may count instead of the
+def direct_end(given, row, tr=None, motion=None):
+    """The displacement of the direct motion, or in row 3 of the one that ends a pause, a binary64 number, where the least time jumps and it may count instead of the
     one asked for (`Counts` in rattle/motion/specs/Lib.antt), or None. The target lies past the direct motion's end in the
-    direction `way`, a rounding error of the two ends and a small part of the move away at most."""
+    direction `way`, a rounding error of the two ends and a small part of the move away at most. In row 3 several such motions can end there:
+    the one that this trajectory arrives at, if one is given."""
     _, p0, v0, a0, pf, vf, af, v, a, j = given
     move, b, c = Q(pf) - Q(p0), Q(v0), Q(vf)
     if move == 0:
         return None
     if row == 3:
         state = b, Q(a0), c, Q(af), Q(v), max(Q(a), abs(Q(a0))), Q(j)
-        way = next((s for s in (1, -1) if common.pjgeneral_direct((move, *state), s) == (1, True)), 0)
-        beyond = lambda e: common.pjgeneral_direct((e, *state), way)[0] > 0
+        room = common.nearby_room(move, abs(Q(p0)) + abs(Q(pf)))
+        ends = [e for e, _ in common.pjgeneral_beside((move, *state), room)]
+        return next((e for e in ends if tr is None or arrived(given, tr, motion, e)), None)
     elif row in (2, 4):
         side = ((lambda e: common.ramp_side(e, b, c, Q(a))) if row == 2 else
                 (lambda e: common.direct_side(e, min(b, c), max(b, c), a, j)))
@@ -369,15 +371,28 @@ def solver(given):
     return row, error
 
 
+def widened(given, tr):
+    """The input under the limits that the words show: between a start and a target in motion `plan` may raise each by up to 1024 binary64 numbers.
+    tests/stress_library.py checks that it does so only where that saves time."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = given
+    shown, limit = (tr["lim"], a) if tr["row"] == 2 else (tr["j"], j)
+    k = shown - word(limit)
+    if not (v0 or a0) or not (vf or af) or limit == math.inf or not 0 < k <= 1024:
+        return given
+    v, a, j = (x if x == math.inf else number(word(x) + k) for x in (v, a, j))
+    return control, p0, v0, a0, pf, vf, af, v, a, j
+
+
 def check_planned(given, tr, motion):
     """The words belong to the input: its states and limits, and phases that arrive at its target. Returns whether they
     arrive only at the end of the direct motion instead, next to a jump of the least time."""
+    given = widened(given, tr)
     control, p0, v0, a0, pf, vf, af, v, a, j = given
     row, error = solver(given)
     # Where the exact target takes more than 7000 s, only the direct motion next to a jump may answer. Both may end within
     # the tolerance of both places, so the time tells them apart: the detour to the target is no answer at any length.
     if error == common.TOO_LONG and control == "position":
-        end, e = motion[-1][1], direct_end(given, row)
+        end, e = motion[-1][1], direct_end(given, row, tr, motion)
         require(e is not None and end < 7000 * (1 - Q(1, 2**40)) and arrived(given, tr, motion, e),
                 f"planned an input that asks for {error}")
     else:
@@ -399,7 +414,7 @@ def check_planned(given, tr, motion):
     require(end <= 7001, "a motion longer than 7001 s")
     aside = control == "position" and not arrived(given, tr, motion, Q(pf) - Q(p0))
     if aside:
-        e = direct_end(given, row)
+        e = direct_end(given, row, tr, motion)
         require(e is not None and arrived(given, tr, motion, e), "the phases do not end at the target position")
         # A target between the start and that end is passed. The motion may stay short of one beyond it: it turns back
         # before it, or ends before it.

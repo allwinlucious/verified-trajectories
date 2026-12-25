@@ -7,9 +7,10 @@ from Rattle.joint_loop.crate.needs use
     several-calculate-returns-clause-sound-goal, several-advance-returns-goal,
     several-advance-returns-clause-within-goal, several-advance-returns-clause-arrives-goal, several-follow-loop-i-preserved-goal, several-follow-returns-clause-sound-goal,
     several-follow-returns-clause-limited-goal, several-follow-returns-clause-arrives-goal, several-update-returns-clause-sound-goal,
-    several-update-returns-clause-limited-goal, several-update-returns-clause-arrives-goal, several-protective_stop-loop-i-preserved-goal
+    several-update-returns-clause-limited-goal, several-update-returns-clause-arrives-goal, several-protective_stop-loop-i-preserved-goal,
+    several-protective_stop-returns-clause-sound-goal
 from Rattle.controller.specs use Paced
-from Rattle.controller.types use control-Mode, control-Output, Following
+from Rattle.controller.types use control-Mode, control-Output, Following, Stopping
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.crate.proofs.Lists use
     asked-in, asked-out, drop-at, finished-more, in-front, kept-length, set-here, set-there, some-at, some-inside, take-set, woven-in, woven-length,
@@ -24,7 +25,9 @@ use Rattle.joint_modes.specs as J
 from Rattle.joint_modes.specs use All-keep, Keeps-motion, rate, span, watched, watched-as
 from Rattle.joint_modes.types use joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, motion-Motion, Own, Shared
 from Rattle.motion.specs use a-limit, over, value
-from Rattle.motion.types use input-Input, input-State, sample-Trajectory
+from Rattle.motion.specs.Lemmas.Raise use loose
+from Rattle.motion.specs.Stop use halt
+from Rattle.motion.types use input-Input, input-Limits, input-State, sample-Trajectory
 from RattleFloats.Ieee use Float
 from Prim.Native.Nat use suc, zero as nought, ◌^◌
 from RattleGenerated.Prelude use
@@ -423,3 +426,21 @@ several-protective_stop-loop-i-preserved k =
                  (tr, (rw k.in-Ok.is at k.stop.ensures.stops), (rw k.in-Ok.is at k.stop.ensures.safe), new-is)))
        ]),
      (λ n least. set-there k.loop-i.held i n new (omega only (least, k.i.is)) ∙ inv.2 n (omega only (least, k.i.is))))
+
+-- A joint that brakes is in velocity control: its motion keeps to what `plan` promises, and nothing watches its speed limit.
+brakes-well : (a : Option several-Held) (b : Option input-Limits) (c : Option several-Held) → Brakes-at a b c → (h : several-Held)
+    → c ≡ Some h → Keeps h × (watched h.joint ≡ false)
+brakes-well (Some x) (Some l) (Some z) b h at =
+    subst (λ y. Keeps y × (watched y.joint ≡ false)) (sym b.3 ∙ some-injective _ _ at)
+      ((loose (halt x.joint.input.current l) b.0 b.2.0, λ e. absurd (false≢true e)), refl)
+brakes-well None l z b h at = absurd b.lower
+brakes-well (Some x) None z b h at = absurd b.lower
+brakes-well (Some x) (Some l) None b h at = absurd b.lower
+
+pub several-protective_stop-returns-clause-sound {𝓁} : several-protective_stop-returns-clause-sound-goal {𝓁}
+several-protective_stop-returns-clause-sound k sound =
+    let well : (n : ℕ) (h : several-Held) → n < k.args.c.old.size → get_elem? k.loop-i.held n ≡ Some h → Keeps h × (watched h.joint ≡ false) =
+        λ n h less at. brakes-well _ _ _ (k.loop-i.invariant.1 n (omega only (less, k.loop-i-test.is))) h at in
+    subst Sound (sym k.end-c)
+      (sound.0, (λ n h less at. (well n h less at).0),
+       (λ n m h last less _ at _ w. absurd (false≢true (sym (well n h less at).1 ∙ w))))

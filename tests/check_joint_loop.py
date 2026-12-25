@@ -91,7 +91,7 @@ class Model:
         last = max(map(self.left, held))
         for i, one in enumerate(held):
             joint = one.joint
-            if joint.mode == "off" or joint.control != "position" or joint.target[2] == 0:
+            if joint.mode == "off" or joint.control != "position" or joint.target[2] == 0 or joint.v_max == math.inf:
                 continue
             # A joint that slows down first may be past its limit only at a later end, and at none before: every end counts.
             for end in map(self.left, held):
@@ -192,8 +192,8 @@ def bounds(joints, output, moving, what):
     for i, (joint, one) in enumerate(zip(joints, output.joints)):
         if joint.mode == "off":
             continue
-        expect(abs(Fraction(one.state.a)) <= Fraction(joint.a_max) * room, f"{what}: joint {i} accelerates with {one.state.a}")
-        if joint.control == "position" and (moving or joint.target[2] == 0):
+        expect(joint.a_max == math.inf or abs(Fraction(one.state.a)) <= Fraction(joint.a_max) * room, f"{what}: joint {i} accelerates with {one.state.a}")
+        if joint.control == "position" and joint.v_max != math.inf and (moving or joint.target[2] == 0):
             expect(abs(Fraction(one.state.v)) <= Fraction(joint.v_max) * room, f"{what}: joint {i} moves at {one.state.v}")
 
 
@@ -201,6 +201,12 @@ def moved_group(joints, output):
     """Whether this call planned a group of several joints of which one was moving."""
     group = [joint for joint, one in zip(joints, output.joints) if one.new_calculation and modes.grouped(joint)]
     return len(group) > 1 and any(joint.current[1] != 0 for joint in group)
+
+
+def unlimited_group(joints, output):
+    """Whether this call planned a group of several joints of which one has no speed or no acceleration limit."""
+    group = [joint for joint, one in zip(joints, output.joints) if one.new_calculation and modes.grouped(joint)]
+    return len(group) > 1 and any(map(modes.endless, group))
 
 
 def inside(bound, state):
@@ -331,6 +337,7 @@ def session(rng, make, seen, steps=STEPS):
             bounds(asked, got, moving, what)
             kept = sum(any(one.trajectory is other for other in old) for one in model.held)
             seen["group planned in motion"] += moved_group(asked, got)
+            seen["group planned without a limit"] += unlimited_group(asked, got)
             seen["kept beside a new plan"] += got.new_calculation and kept > 0
         seen["cycles"] += 1
         seen["finished"] += got.finished
@@ -554,7 +561,7 @@ def main():
     seen.update(bits(random.Random(7), 3000))
     print("joint loop:", ", ".join(f"{n} {name}" for name, n in sorted(seen.items())))
     needed = ("cycles", "finished", "stops", "refused stops", "releases", "releases in motion", "kept beside a new plan", "InvalidInput", "TrajectoryDuration",
-              "SpeedLimit", "NoLine", "group planned in motion", "random memory refused", "random memory answered")
+              "SpeedLimit", "NoLine", "group planned in motion", "group planned without a limit", "random memory refused", "random memory answered")
     missing = [name for name in needed if not seen[name]]
     if missing or seen["undecided"] > SESSIONS // 20:
         print(f"too little ran: none of {missing}, {seen['undecided']} undecided")

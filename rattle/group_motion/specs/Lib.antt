@@ -1,24 +1,32 @@
 -- What rattle/group_motion promises. spec/group-motion.md says the same in words.
 pub mod Lines
+pub mod Loose
+pub mod Raise
 pub mod Lemmas
 from RattleFloats.Ieee use Float, binary64, sub
-from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, length, take, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, length, take, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Value use IsFinite
 from Rattle.any_joints.specs use Zip1
-pub from Rattle.group_motion.specs.Lines use AllOn, Along, Alike, bare, cap, copied, den, flip, gone, head-or, is-placed, jerky, key, Largest, leads, Leads, Least, num, OnLine, others, part, placed, places, scaled, Share, some-jerky, start, Still, tail, way, Within, woven
+pub from Rattle.group_motion.specs.Lines use AllOn, Along, Alike, bare, cap, copied, den, far, flip, gone, head-or, is-placed, jerky, key, Largest, leads, Leads, Least, num, OnLine, opened, others, part, placed, places, scaled, Share, some-jerky, start, Still, tail, way, Within, woven
+pub from Rattle.group_motion.specs.Loose use Free, Frees, full, Kept, lacks, level, Narrow-at, real, Sound, stood, Wide, Wides
+from Rattle.any_joints.specs use After, F
 pub from Rattle.any_joints.specs use Drives, JointV, last, MotionV, Valid
 from Rattle.any_joints.types use step-Joint, Jerky, Plain, step-Motion, Mix, Level
-from Rattle.durations.specs use Cycles as Fewest-cycles, Minimum
+from Rattle.durations.specs use Cycles as Fewest-cycles, lasting, Minimum
 from Rattle.durations.types use plan-Error, InvalidInput as Bad, TrajectoryDuration as Long
-from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, AtLeast, Cycles, Fastest, line-Error, line-Fault, line-Member, InvalidInput as Invalid, Line, TrajectoryDuration as Longer
-from Rattle.motion.specs use Effective, infinity, Relaxed, Zero
+from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, AtLeast, Cycles, Fastest, line-Error, line-Fault, line-Member, InvalidInput as Invalid, LimitRange as Outranged, Line, TrajectoryDuration as Longer
+from Rattle.motion.specs use Effective, infinity, Relaxed, value, Zero
 from Rattle.motion.specs.Axes use Near
-from Rattle.motion.types use input-Control, input-Error, input-Input, InvalidInput, Position, TrajectoryDuration, Velocity
+from Rattle.motion.types use input-Control, input-Error, input-Input, InvalidInput, LimitRange, Position, TrajectoryDuration, Velocity
 from Rattle.ramps.specs use Finite, Limit
 from Rattle.shared_motion.specs use Blended, Ends, Formed, Keeps, KeepsPositionPlain, KeepsVelocityJerk, KeepsVelocityPlain, Levelled, ONE
 from Rattle.shared_motion.types use sample-Shared
 from native.List use get_elem?
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ◌//◌, ◌≤◌ as ◌≼◌
 
 -- ---- What a joint asks of the solver of its kind
 
@@ -35,16 +43,16 @@ Unlimited i = (to_bits i.limits.j_max ≡ infinity) × Zero (to_bits i.target.a)
 
 -- The numbers of the input, with the limits raised to a state that is past them by at most 10⁻¹², as `plan` does. A limit is in the
 -- accepted range before that: otherwise no speed is within the limit ∞, and the speed at the start would take its place.
-abbrev pub Asked : input-Input → JointV → Type 0
-Asked i (Jerky (d, u, b, w, f, v, a, j)) =
+abbrev pub Posed : input-Input → JointV → Type 0
+Posed i (Jerky (d, u, b, w, f, v, a, j)) =
     Finite (to_bits i.current.p) × (placed i ≡ true) × Limited i × Distance i.current.p i.target.p d
     × Limit (to_bits i.limits.v_max) × Limit (to_bits i.limits.a_max)
     × (u ≡ to_bits i.current.v) × (b ≡ to_bits i.current.a) × (w ≡ to_bits i.target.v) × (f ≡ to_bits i.target.a)
     × Effective i v a × (j ≡ to_bits i.limits.j_max)
-Asked i (Plain (true, p, q, u, w, m, r)) =
+Posed i (Plain (true, p, q, u, w, m, r)) =
     Finite (to_bits i.current.p) × (placed i ≡ false) × Unlimited i
     × (p ≡ to_bits i.current.v) × (q ≡ to_bits i.target.v) × (u ≡ 0) × (w ≡ 0) × (m ≡ 0) × (r ≡ to_bits i.limits.a_max)
-Asked i (Plain (false, p, q, u, w, m, r)) =
+Posed i (Plain (false, p, q, u, w, m, r)) =
     Finite (to_bits i.current.p)
     × (((placed i ≡ true) × Unlimited i × (p ≡ to_bits i.current.p) × (q ≡ to_bits i.target.p) × (u ≡ to_bits i.current.v)
         × (w ≡ to_bits i.target.v) × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) m × (r ≡ to_bits i.limits.a_max)
@@ -52,6 +60,10 @@ Asked i (Plain (false, p, q, u, w, m, r)) =
        ⊎ ((placed i ≡ false) × Limited i × (p ≡ to_bits i.current.v) × (q ≡ to_bits i.target.v) × (u ≡ to_bits i.current.a)
           × (w ≡ to_bits i.target.a) × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) m × (r ≡ to_bits i.limits.j_max)
           × Limit (to_bits i.limits.a_max)))
+
+-- What the joint asks, with a number for a speed or acceleration limit that it does not have.
+abbrev pub Asked : input-Input → JointV → Type 0
+Asked i q = Posed (stood i) q
 
 -- No question of the joint is in the accepted range.
 abbrev pub Unasked : input-Input → Type 0
@@ -61,10 +73,10 @@ abbrev pub Question : input-Input → Option JointV → Type 0
 Question i (Some q) = Asked i q × Valid q
 Question i None = Unasked i
 
--- The question, before a look at its range: there is only one.
+-- The question of an input that has its stand-ins, before a look at its range: there is only one.
 abbrev pub Questioned : input-Input → Option JointV → Type 0
-Questioned i (Some q) = Asked i q × ((q' : JointV) → Asked i q' → Valid q' → Valid q)
-Questioned i None = Unasked i
+Questioned i (Some q) = Posed i q × ((q' : JointV) → Posed i q' → Valid q' → Valid q)
+Questioned i None = (q : JointV) → Posed i q → Valid q → ⊥
 
 abbrev pub Asks : List input-Input → List JointV → Type 0
 Asks [] [] = ⊤
@@ -131,19 +143,71 @@ counted Fastest k = 0
 counted (AtLeast m) k = 0
 counted (Cycles c) k = k
 
--- Why there is no answer: a joint without a valid question, the first one, a pace that is out of range or no joint at all, or no duration
+-- No common duration of at least m seconds is shorter than t, also not one that needs more than the stand-ins.
+abbrev pub Quicker : ℕ → List input-Input → List JointV → ℕ → Type 1
+Quicker m is qs t = (T : ℝ) → F m ≤ℝ T → Frees T is qs → After t T
+
+-- The answer is the first duration that the pace allows and the limits of the joints do.
+abbrev pub Soonest : List input-Input → List JointV → group-Pace → ℕ → ℕ → Type 1
+Soonest is qs Fastest k t = Quicker 0 is qs t
+Soonest is qs (AtLeast m) k t = Quicker (to_bits m) is qs t
+Soonest is qs (Cycles (c, m)) k t =
+    (n : ℕ) → n < k → value (to_bits m) ≼ lasting n (to_bits c) → Frees (rat (lasting n (to_bits c))) is qs → ⊥
+
+-- No duration up to 7000 s is one.
+abbrev pub Never : List input-Input → List JointV → group-Pace → Type 1
+Never is qs Fastest = Quicker 0 is qs (last + 1)
+Never is qs (AtLeast m) = Quicker (to_bits m) is qs (last + 1)
+Never is qs (Cycles (c, m)) =
+    (n : ℕ) → lasting n (to_bits c) ≼ 7000 // 1 → value (to_bits m) ≼ lasting n (to_bits c) → Frees (rat (lasting n (to_bits c))) is qs → ⊥
+
+-- The pace allows nothing shorter, whatever the joints can do.
+abbrev pub Floor : group-Pace → ℕ → ℕ → Type 0
+Floor Fastest k t = t ≡ 0
+Floor (AtLeast m) k t = t ≡ to_bits m
+Floor (Cycles (c, m)) k t = (k ≡ 0) ⊎ (value (to_bits m) ≼ lasting (k - 1) (to_bits c) → ⊥)
+
+-- An answer is k cycles or none, and the time t; or that there is none up to 7000 s.
+abbrev pub Ending : Option (ℕ × ℕ) → Result (ℕ × ℕ × List MotionV × ℕ) plan-Error → Type 0
+Ending (Some (k, t)) (Ok (k', t', ps, n)) = (k' ≡ k) × (t' ≡ t)
+Ending None (Err Long) = ⊤
+Ending (Some e) (Err x) = ⊥
+Ending None (Err Bad) = ⊥
+Ending None (Ok r) = ⊥
+
+-- The joints whose motions up to t pass no stand-in do not need the time e by themselves: without the others they have another answer, or
+-- there are none of them.
+abbrev pub Spare : List input-Input → List JointV → group-Pace → ℕ → Option (ℕ × ℕ) → Type 1
+Spare is qs pace t e =
+    (ws : List JointV) × Kept t is qs ws × ((r : Result (ℕ × ℕ × List MotionV × ℕ) plan-Error) × Answered ws pace r × (¬ (Ending e r)))
+
+-- The time up to which a motion might be faster than what the solvers found.
+abbrev pub Reached : List input-Input → List JointV → group-Pace → ℕ → Type 1
+Reached is qs pace t =
+    ◌⊎◌ {1, 1} ((k : ℕ) × (ps : List MotionV) × (n : ℕ) × Answered qs pace (Ok (k, t, ps, n)) × (¬ (Floor pace k t)) × Spare is qs pace t (Some (k, t)))
+      (Answered qs pace (Err Long) × (t ≡ last) × Spare is qs pace t None)
+
+-- Joint n might need more than a stand-in to be faster.
+abbrev pub Tight : List input-Input → group-Pace → ℕ → Type 1
+Tight is pace n = (qs : List JointV) × Asks is qs × (t : ℕ) × Reached is qs pace t × Narrow-at t is qs n
+
+-- Why there is no answer: a joint without a valid question, a pace that is out of range or no joint at all, or no duration
 -- that the pace allows is possible up to 7000 s.
 abbrev pub Refused : List input-Input → group-Pace → input-Error → Option ℕ → Type 1
 Refused is pace InvalidInput (Some n) = Lift (First-unasked is n)
 Refused is pace InvalidInput None = (qs : List JointV) × Asks is qs × Answered qs pace (Err Bad)
-Refused is pace TrajectoryDuration None = (qs : List JointV) × Asks is qs × Answered qs pace (Err Long)
+Refused is pace TrajectoryDuration None = (qs : List JointV) × Asks is qs × Answered qs pace (Err Long) × Never is qs pace
 Refused is pace TrajectoryDuration (Some n) = Lift ⊥
+Refused is pace LimitRange (Some n) = Tight is pace n
+Refused is pace LimitRange None = Lift ⊥
+-- Those of `plan` for one joint.
+Refused is pace _ n = Lift ⊥
 
 abbrev pub Together : List input-Input → group-Pace → Result group-Plan group-Fault → Type 1
 Together is pace (Ok plan) =
     (qs : List JointV) × (ps : List MotionV) × (k : ℕ) × (n : ℕ)
     × Asks is qs × Answered qs pace (Ok (k, plan.duration, ps, n)) × (plan.cycles ≡ counted pace k)
-    × Writes plan.duration is qs ps plan.motions
+    × Writes plan.duration is qs ps plan.motions × Soonest is qs pace k plan.duration
 Together is pace (Err fault) = Refused is pace fault.error fault.joint
 
 -- ---- A group with joints on a line
@@ -166,7 +230,19 @@ abbrev pub Problem : List line-Member → (c n : ℕ) → line-Member → List i
 Problem ms c n r is =
     (1 < lines ms) × ((qs : List JointV) × Asks (inputs ms) qs) × Leads ms c n r × AllOn ms c r.input
     × ((v : ℕ) × (a : ℕ) × (j : ℕ) × Least 0 c r.input ms v × Least 1 c r.input ms a × Least 2 c r.input ms j
-       × (is ≡ scaled r.input v a j ∷ others ms))
+       × (is ≡ scaled r.input (opened v) (opened a) j ∷ others ms))
+
+-- The first of them has no valid question, and P holds for it.
+abbrev pub Head-unasked : (input-Input → Type 0) → List input-Input → Type 0
+Head-unasked P is = (i : input-Input) × (get_elem? is 0 ≡ Some i) × Unasked i × P i
+
+-- Not only a number for a limit that is not there is in the way: a rule of `plan` is broken without it.
+abbrev pub Barred : input-Input → Type 0
+Barred i = lacks i ≡ true → ¬ (Sound i)
+
+-- Only such a number is.
+abbrev pub Doubtful : input-Input → Type 0
+Doubtful i = (lacks i ≡ true) × Sound i
 
 -- Joint n is not on the line with the reference, or it is the reference, and has no motion within the limits of all.
 abbrev pub Strays : List line-Member → ℕ → Type 0
@@ -174,7 +250,7 @@ Strays ms n =
     (1 < lines ms) × ((qs : List JointV) × Asks (inputs ms) qs)
     × ((c : ℕ) × (k : ℕ) × (r : line-Member) × Leads ms c k r
        × (((m : line-Member) × (get_elem? ms n ≡ Some m) × (m.line ≡ true) × (¬ (OnLine c r.input m.input)))
-          ⊎ ((k ≡ n) × ((is : List input-Input) × Problem ms c k r is × Unasked-at is 0))))
+          ⊎ ((k ≡ n) × ((is : List input-Input) × Problem ms c k r is × Head-unasked Barred is))))
 
 -- The group as a whole is refused.
 abbrev pub Jammed : List line-Member → group-Pace → input-Error → Type 1
@@ -193,6 +269,11 @@ Unarranged ms pace Invalid None = ◌⊎◌ {1, 1} ((lines ms ≤ 1) × Refused 
 Unarranged ms pace Longer (Some n) = Lift ⊥
 Unarranged ms pace Longer None =
     ◌⊎◌ {1, 1} ((lines ms ≤ 1) × Refused (inputs ms) pace TrajectoryDuration None) (Jammed ms pace TrajectoryDuration)
+-- One joint, or on a line the group.
+Unarranged ms pace Outranged (Some n) = (lines ms ≤ 1) × Refused (inputs ms) pace LimitRange (Some n)
+Unarranged ms pace Outranged None =
+    (c : ℕ) × (k : ℕ) × (r : line-Member) × (is : List input-Input) × Problem ms c k r is
+    × ◌⊎◌ {1, 1} ((n : ℕ) × Refused is pace LimitRange (Some n)) (Lift (Head-unasked Doubtful is))
 Unarranged ms pace Line (Some n) = Lift (Strays ms n)
 Unarranged ms pace Line None = Lift ⊥
 

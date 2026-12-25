@@ -435,12 +435,31 @@ fn falls(l: &D, r: &D, a: &D, f: &D) -> bool
     }
 }
 
-/// Whether, in one direction, the least time jumps at the end of the direct motion, what s asks for lies strictly beyond
-/// that end, and what t asks for does not.
+// The same at the upper end of the excluded levels.
 #[total]
-pub fn beyond(a: &D, s: &Side, t: &Side) -> bool
+fn ebbs(l: &D, r: &D, b: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.ebbs l.now.0 r.now.0 b.now.0 }
+{
+    let h = hollow(l, r, b);
+    !atleast(&times(&num(2), &plus(r, &h)), b, &h)
+}
+
+// Whether the upper end of the excluded levels is a level of the search: not below -f.
+#[total]
+fn ends_at(l: &D, r: &D, b: &D, f: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) × (f.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.ends_at l.now.0 r.now.0 b.now.0 f.now.0 }
+{
+    if leq(&num(0), f) { true } else { leq(&sq(f), &hollow(l, r, b)) }
+}
+
+// In one direction: the area falls after the motion without a last ramp, what s asks for lies strictly beyond its end, and
+// what t asks for does not.
+#[total]
+fn beyond_last(a: &D, s: &Side, t: &Side) -> bool
     requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
-    ensures { result ≡ specs.beyond a.now.0 s.now.0 t.now.0 }
+    ensures { result ≡ specs.beyond_last a.now.0 s.now.0 t.now.0 }
 {
     if !low_start(&s.l, &s.r, &s.b, &s.f) {
         return false;
@@ -452,6 +471,219 @@ pub fn beyond(a: &D, s: &Side, t: &Side) -> bool
         return false;
     }
     start_ge(t, a)
+}
+
+// The same for the motion without a first ramp.
+#[total]
+fn beyond_first(s: &Side, t: &Side) -> bool
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.beyond_first s.now.0 t.now.0 }
+{
+    if !hill(&s.l, &s.r, &s.b) {
+        return false;
+    }
+    if !ends_at(&s.l, &s.r, &s.b, &s.f) {
+        return false;
+    }
+    if !ebbs(&s.l, &s.r, &s.b) {
+        return false;
+    }
+    if gap_ge(s) {
+        return false;
+    }
+    gap_ge(t)
+}
+
+// The same for the last motion before a pause.
+#[total]
+fn beyond_pause(s: &Side, t: &Side) -> bool
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.beyond_pause s.now.0 t.now.0 }
+{
+    if !hill(&s.l, &s.r, &s.b) {
+        return false;
+    }
+    if !leq(&num(0), &s.f) {
+        return false;
+    }
+    if !leq(&hollow(&s.l, &s.r, &s.b), &sq(&s.f)) {
+        return false;
+    }
+    if ramp_end(&s.w, &s.l, &s.r, &s.b) {
+        return false;
+    }
+    ramp_end(&t.w, &t.l, &t.r, &t.b)
+}
+
+// Whether the area turns at -f or later, and before the last level whose peak is held.
+#[total]
+fn sharp_held(l: &D, r: &D, a: &D, f: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (f.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.sharp_held l.now.0 r.now.0 a.now.0 f.now.0 }
+{
+    let j = junction(l, r, a);
+    let z = num(0);
+    if leq(&sub(&times(&times(&constant(1, 4), a), a), r), &z) {
+        return false;
+    }
+    if !leq(&z, &plus(&sub(&sq(f), &times(&times(&half(), a), f)), r)) {
+        return false;
+    }
+    if leq(&times(&num(4), f), a) {
+        return false;
+    }
+    if leq(&j, &z) {
+        return true;
+    }
+    if !atleast(&plus(&j, r), &minus(times(&half(), a)), &j) {
+        return true;
+    }
+    !atleast(&negated(a), &num(4), &j)
+}
+
+// Whether the area does not turn before a level y ≤ 0 with the peak p: g is y², and x √q is -p y.
+#[total]
+fn unturned(l: &D, r: &D, g: &D, x: &D, q: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (g.now.1 ≤ 10000000) × (x.now.1 ≤ 1000000) × (q.now.1 ≤ 10000000) }
+    ensures { result ≡ specs.unturned l.now.0 r.now.0 g.now.0 x.now.0 q.now.0 }
+{
+    if !atleast(&times(&num(2), &plus(r, g)), &negated(x), q) {
+        return false;
+    }
+    !atleast(&plus(&sub(r, l), &times(&num(2), g)), &minus(times(&num(4), x)), q)
+}
+
+// Whether it turns where the peak is no longer held, or at -f, or later, and before the last level below 0, or before the pause.
+#[total]
+fn sharp_ramp(l: &D, r: &D, a: &D, b: &D, f: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) × (f.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.sharp_ramp l.now.0 r.now.0 a.now.0 b.now.0 f.now.0 }
+{
+    let h = hollow(l, r, b);
+    let j = junction(l, r, a);
+    let s = plus(l, r);
+    let c = sub(r, l);
+    if leq(&c, &num(0)) {
+        return false;
+    }
+    if leq(&sub(&times(&times(&num(4), &s), &s), &times(&times(&num(3), &c), &c)), &num(0)) {
+        return false;
+    }
+    if starts_held(l, r, a, f) {
+        if !unturned(l, r, &j, a, &j) {
+            return false;
+        }
+    } else {
+        let ff = sq(f);
+        if !unturned(l, r, &ff, f, &plus(&c, &ff)) {
+            return false;
+        }
+    }
+    if !hill(l, r, b) {
+        return true;
+    }
+    if !atleast(&plus(r, &h), &minus(times(&half(), b)), &h) {
+        return true;
+    }
+    !atleast(&minus(plus(&sq(b), &h)), &times(&num(4), b), &h)
+}
+
+// The same as `beyond_last` for the furthest motion of a duration, with the peak held at a.
+#[total]
+fn beyond_held(a: &D, s: &Side, t: &Side) -> bool
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.beyond_held a.now.0 s.now.0 t.now.0 }
+{
+    if leq(&s.f, &num(0)) {
+        return false;
+    }
+    if !low_start(&s.l, &s.r, &s.b, &s.f) {
+        return false;
+    }
+    if !starts_held(&s.l, &s.r, a, &s.f) {
+        return false;
+    }
+    if !sharp_held(&s.l, &s.r, a, &s.f) {
+        return false;
+    }
+    if held_top(&s.w, &s.l, &s.r, a) {
+        return false;
+    }
+    held_top(&t.w, &t.l, &t.r, a)
+}
+
+// The same with a lower peak.
+#[total]
+fn beyond_ramp(a: &D, s: &Side, t: &Side) -> bool
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.beyond_ramp a.now.0 s.now.0 t.now.0 }
+{
+    if leq(&s.f, &num(0)) {
+        return false;
+    }
+    if !low_start(&s.l, &s.r, &s.b, &s.f) {
+        return false;
+    }
+    if leq(&junction(&s.l, &s.r, a), &num(0)) {
+        return false;
+    }
+    if !sharp_ramp(&s.l, &s.r, a, &s.b, &s.f) {
+        return false;
+    }
+    if ramp_top(&s.w, &s.l, &s.r) {
+        return false;
+    }
+    ramp_top(&t.w, &t.l, &t.r)
+}
+
+// The same as `beyond_last` for a single ramp through 0, after which the area stays as it is for a while.
+#[total]
+fn beyond_ramp_alone(s: &Side, t: &Side) -> bool
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.beyond_ramp_alone s.now.0 t.now.0 }
+{
+    let z = num(0);
+    if !leq(&z, &s.f) {
+        return false;
+    }
+    if !leq(&s.r, &s.l) {
+        return false;
+    }
+    if hill(&s.l, &s.r, &s.b) {
+        return false;
+    }
+    if leq(&z, &s.r) {
+        return false;
+    }
+    if leq(&s.w, &z) {
+        return false;
+    }
+    leq(&t.w, &z)
+}
+
+/// Whether, in one direction, a motion that goes furthest for a while ends between what s and what t ask for, with s on the
+/// far side.
+#[total]
+pub fn beyond(a: &D, s: &Side, t: &Side) -> bool
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.beyond a.now.0 s.now.0 t.now.0 }
+{
+    if beyond_last(a, s, t) {
+        return true;
+    }
+    if beyond_first(s, t) {
+        return true;
+    }
+    if beyond_pause(s, t) {
+        return true;
+    }
+    if beyond_held(a, s, t) {
+        return true;
+    }
+    if beyond_ramp(a, s, t) {
+        return true;
+    }
+    beyond_ramp_alone(s, t)
 }
 
 #[total]

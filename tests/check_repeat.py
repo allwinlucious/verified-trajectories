@@ -5,7 +5,7 @@
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Each job is one sequence of C calls from
 fixed inputs: a plan with its duration and samples, plans of several joints, a stop, a run of the controller
 with a change of target and a protective stop, and calls with arbitrary bit patterns. Among the plans are small
-moves under limits near 1e9 and changes down to 5e-324. A job returns every byte
+moves under limits near 1e9 and changes down to 5e-324, and infinite and zero limits. A job returns every byte
 that the library wrote, and every result code. The jobs run once on one thread, and then on several threads at
 the same time, each thread in its own order. Any byte that differs is a failure. So is a run in which no two
 jobs were under way at the same time, since it tested no threads, and a kind of job in which no job had every
@@ -237,6 +237,18 @@ def jobs(library):
                 c = dict(current=(0.0, 0.0, 0.0), target=(d, 0.0, 0.0), v_max=v, a_max=a, j_max=j, control="position")
                 out.append((f"controller small {tag}", controller_job(library, c, 2.0 ** -10, (-d, 0.0, 0.0), limits)))
                 out.append((f"stop small {tag}", stop_job(library, (1e9, slow, 0.0), limits)))
+    # Infinite and zero limits: each combination in a plan, and each one alone in a loop and a stop.
+    rest = (0.0, 0.0, 0.0)
+    some = itertools.product((math.inf, 0.0, 1.0), repeat=3)
+    for v, a, j in ((v, a, j) for v, a, j in some if (v, a, j) != (1.0, 1.0, 1.0)):
+        for control, current, target in (("position", rest, (1.0, 0.0, 0.0)), ("position", (0.0, 0.5, 0.0), (1.0, 0.5, 0.0)),
+                                         ("velocity", rest, (0.0, 0.5, 0.0)), ("velocity", (0.0, 0.0, 0.5), (0.0, 1.0, 0.5))):
+            c = dict(current=current, target=target, v_max=v, a_max=a, j_max=j, control=control)
+            tag = f"{control} {current} under {v}, {a}, {j}"
+            out.append((f"open {tag}", plan_job(library, c)))
+            if control == "position" and (v, a, j).count(1.0) == 2:  # one such limit
+                out.append((f"controller open {tag}", controller_job(library, c, 2.0 ** -6, (0.5, 0.0, 0.0), (v, a, j))))
+                out.append((f"stop open {tag}", stop_job(library, (0.0, 0.5, 0.0), (v, a, j))))
     for i, (c, _) in enumerate(check_library.refusals()):
         out.append((f"refusal {i}", plan_job(library, c)))
     for i in range(6):
@@ -342,10 +354,10 @@ def answered(first):
 def one_sided(counts):
     """A kind of job in which no job had every call succeed, or none had a refusal where refusals are its point."""
     failures = []
-    for kind in ("plan", "small", "axes", "joints", "loop", "controller", "stop"):
+    for kind in ("plan", "open", "small", "axes", "joints", "loop", "controller", "stop"):
         if counts.get(kind, (0, 0))[0] == 0:
             failures.append(f"in no job of the kind '{kind}' did every call succeed")
-    for kind in ("refusal", "words", "axes", "joints"):
+    for kind in ("refusal", "words", "open", "axes", "joints"):
         ok, total = counts.get(kind, (0, 0))
         if ok == total:
             failures.append(f"no job of the kind '{kind}' was refused")

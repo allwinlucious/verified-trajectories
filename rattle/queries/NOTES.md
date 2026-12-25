@@ -47,7 +47,7 @@ The motion is the cubic that each phase spells, at every **real** time from 0 to
   `c · u · T` of `pf`** (`Near`: `u` is the greatest speed of the motion itself, `T` its duration, `c` the solver's own
   factor), the answer is the end time. The contract states this case apart (`Targeted`). A target further away is
   "never" reached, like any other position.
-* **Next to a jump of the least time** `plan` may answer with the direct motion, which ends at the displacement that counts, `e`,
+* **Next to a jump of the least time** `plan` may answer with the direct motion, or another that gets further than all that take a little longer, which ends at the displacement that counts, `e`,
   and not at the target (`Counts` in the specs of `motion`). `Near` is still measured from the target. The motion mostly passes the target on its way:
   then `first_time_at(pf, 0)` gives that time, before the end, and "never" if asked from after it. With accelerations at the ends it can, rarely, stay
   short of the target, because it turns back before it or because it ends before it; then the answer is "never" ([why](../../spec/library-and-online-loop.md#questions-about-a-planned-motion-the-first-version)).

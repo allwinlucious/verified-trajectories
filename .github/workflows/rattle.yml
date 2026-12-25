@@ -52,29 +52,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Clone Rattle sources and install the compiler
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p build/rattle-src
-          git -C build/rattle-src init -q
-          git -C build/rattle-src remote add origin https://github.com/anthropics/rattle
-          git -C build/rattle-src fetch --depth 1 origin "$RATTLE_COMMIT"
-          git -C build/rattle-src checkout -q FETCH_HEAD
-          test "$(git -C build/rattle-src rev-parse HEAD)" = "$RATTLE_COMMIT"
-
-          # Bootstrapping Rattle takes 4-6 hours and 32 GB, so use the checksum-pinned
-          # community toolchain archive: its compiler SHA-256 equals the one from a
-          # from-source bootstrap, so compare the hashes again on a version bump.
-          archive="build/rattle-${RATTLE_TOOLCHAIN_VERSION}-linux-x86_64.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/rattle-tools/rattle-toolchain/releases/download/v${RATTLE_TOOLCHAIN_VERSION}/rattle-${RATTLE_TOOLCHAIN_VERSION}-linux-x86_64.tar.gz"
-          echo "${RATTLE_TOOLCHAIN_SHA256}  $archive" | sha256sum -c -
-          mkdir -p build/rattle-src/rattle/build
-          tar -xzf "$archive" -C build/rattle-src/rattle/build --strip-components=3 \
-            "rattle-${RATTLE_TOOLCHAIN_VERSION}-linux-x86_64/rattle/build/rattle"
-          chmod 755 build/rattle-src/rattle/build/rattle
-          echo "${RATTLE_COMPILER_SHA256}  build/rattle-src/rattle/build/rattle" | sha256sum -c -
-          rm -f "$archive"
+        run: tools/fetch_rattle.sh
 
       - name: The proof check refuses crates that would not be proved
         run: .github/test_rattle_proofs.sh
@@ -109,6 +87,9 @@ jobs:
           python3 tests/test_stress_replan.py
           python3 tests/stress_replan.py check "$MOTION_LIBRARY" --moves 200 --cycle 0.01 --jobs 4
 
+      - name: Test that a rounded state on the way to a target in motion costs no detour
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_late_replans.py
+
       - name: Test planning several joints through Python
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_axes.py
 
@@ -130,6 +111,9 @@ jobs:
 
       - name: Check that the shared library refuses words that are not a trajectory
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_library_words.py
+
+      - name: Check infinite and zero limits through the library
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_library_limits.py
 
       - name: Build and run the library examples in Python, C++ and Rust
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" examples/library/run.sh
@@ -182,6 +166,9 @@ jobs:
               { cat "build/$name.log"; echo "::error::wrong answers from $name" >&2; exit 1; }
             echo "$name: $(grep -vc '^#' "build/$name.txt") cases checked"
           done
+          # No contract refuses a detour next to a jump of the least time: only this run does.
+          python3 tests/test_general_jump_checker.py
+          python3 tests/stress_direct.py rattle/bazel-bin/position_jerk_general/position_jerk_general_cli
 
       - name: Check the answers of fixed_duration_general and moving_axes_general with exact arithmetic
         shell: bash

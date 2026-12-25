@@ -10,10 +10,10 @@ from Rattle.attack_routes.crate.proofs.Waiting use
     short-is, slow-is, velocity-idles, velocity-time, way-is, zero-is
 from Rattle.attack_routes.specs.Lemmas.Words use mag-up, nonneg
 from Rattle.attack_routes.specs use
-    Asks, cap, general-row, gentle as calm-jerk, goal, least, moving-row, position-row, short, slow as slow-word, swept-row, velocity-row, way, wide
+    ordinary, Asks, cap, general-row, gentle as calm-jerk, goal, least, moving-row, position-row, short, slow as slow-word, swept-row, velocity-row, way, wide
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
-    Finite, Keeps, Safe, Size, a-limit, a-start, a-target, change, displacement, infinity, j-limit, length-of, mag, one, own-pace, p-start, p-target, rate-miss, reached,
+    extended, KeepsFor, Finite, Keeps, Safe, Size, a-limit, a-start, a-target, change, displacement, infinity, j-limit, length-of, mag, one, own-pace, p-start, p-target, rate-miss, reached,
     six-jj, unity, v-start, v-target, value, way-miss
 from Rattle.motion.types use Position, Velocity, input-Control, input-Input, sample-Trajectory
 from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -29,9 +29,9 @@ apart a b h e = false≢true (sym h ∙ (λ n. eqb a (sym e n)) ∙ same a)
 
 -- What the row of an input keeps to.
 pub kept : (c : input-Control) (u : Bool) (i : input-Input) (tr : sample-Trajectory) → i.control ≡ c → eqb (to_bits i.limits.j_max) infinity ≡ u
-    → Safe i (Ok tr) → Keeps c u i tr
-kept c u i tr control limited safe =
-    subst (λ b. Keeps c b i tr) limited (subst (λ c. Keeps c (eqb (to_bits i.limits.j_max) infinity) i tr) control safe.1)
+    → extended i ≡ false → Safe i (Ok tr) → Keeps c u i tr
+kept c u i tr control limited usual safe =
+    subst (λ b. Keeps c b i tr) limited (subst (λ c. Keeps c (eqb (to_bits i.limits.j_max) infinity) i tr) control (subst (λ b. KeepsFor b i tr) usual safe.1))
 
 pub word : (x y : ℕ) (b : Bool) → x ≡ y → eqb y infinity ≡ b → eqb x infinity ≡ b
 word x y b e h = ap (λ z. eqb z infinity) e ∙ h
@@ -41,7 +41,7 @@ J1 = λ b. lin (b & one-is) (reify atom) unfold follows in tt
 
 pub velocity-refused : (i : input-Input) → Asks i false (0, 0, 0, goal, one, cap, one) → Safe i (Ok velocity-row) → ⊥
 velocity-refused i e safe =
-    elim (kept Velocity false i velocity-row e.0 (word _ _ _ e.9 refl) safe) [
+    elim (kept Velocity false i velocity-row e.0 (word _ _ _ e.9 refl) (ordinary i false _ e refl) safe) [
       | inl swept ↦ apart 1 6 refl swept.0
       | inr (_, (_, _, _, _, _, _, (x, counts, own))) ↦
         let asked = no-ramp _ x _ _ _ _ (ap value e.3 ∙ zero-is) counts in
@@ -62,7 +62,7 @@ velocity-refused i e safe =
 
 pub position-refused : (i : input-Input) → Asks i true (0, 0, goal, 0, cap, one, infinity) → Safe i (Ok position-row) → ⊥
 position-refused i e safe =
-    elim (kept Position true i position-row e.0 (word _ _ _ e.9 refl) safe) [
+    elim (kept Position true i position-row e.0 (word _ _ _ e.9 refl) (ordinary i true _ e refl) safe) [
       | inl trapezoid ↦ apart 2 5 refl trapezoid.0
       | inr (_, (_, _, _, _, _, _, (x, counts, own))) ↦
         let asked = no-ramp _ x _ _ _ _ (ap value e.2 ∙ zero-is) counts in
@@ -89,7 +89,7 @@ speck = 1 // (2 ^ 1022)
 
 pub general-refused : (i : input-Input) → Asks i true (0, 0, short, 0, wide, wide, one) → Safe i (Ok general-row) → ⊥
 general-refused i e safe =
-    elim (kept Position false i general-row e.0 (word _ _ _ e.9 refl) safe) [
+    elim (kept Position false i general-row e.0 (word _ _ _ e.9 refl) (ordinary i true _ e refl) safe) [
       | inr (inl rest) ↦ apart 3 4 refl rest.0
       | inr (inr moving) ↦ apart 3 4 refl moving.0
       | inl (_, (_, _, _, _, _, _, _, _, _, (x, counts, own))) ↦
@@ -125,7 +125,7 @@ general-refused i e safe =
 
 pub moving-refused : (i : input-Input) → Asks i true (0, slow-word, way, slow-word, wide, one, calm-jerk) → Safe i (Ok moving-row) → ⊥
 moving-refused i e safe =
-    elim (kept Position false i moving-row e.0 (word _ _ _ e.9 refl) safe) [
+    elim (kept Position false i moving-row e.0 (word _ _ _ e.9 refl) (ordinary i true _ e refl) safe) [
       | inl general ↦ apart 4 3 refl general.0
       | inr (inl (_, rest, _)) ↦ omega (rest.0, e.2)
       | inr (inr (_, _, (_, _, _, _, _, _, _, _, _, (x, counts, own)))) ↦
@@ -154,7 +154,7 @@ moving-refused i e safe =
 pub swept-refused : (i : input-Input) → Asks i false (0, 0, 0, least, one, one, one) → Fit i
     → (t : ℕ) → Finite t → t <ₙ 9223372036854775808 → Safe i (Ok (swept-row t)) → ⊥
 swept-refused i e fit t fine small safe =
-    elim (kept Velocity false i (swept-row t) e.0 (word _ _ _ e.9 refl) safe) [
+    elim (kept Velocity false i (swept-row t) e.0 (word _ _ _ e.9 refl) (ordinary i false _ e refl) safe) [
       | inr jerk ↦ apart 6 1 refl jerk.0
       | inl (_, (_, _, _, near)) ↦
         let w = 1 // (2 ^ 901) in

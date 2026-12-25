@@ -1,0 +1,193 @@
+#![dialect(Rattle)]
+
+// A start that misses a limit by its rounding must not cost a detour: "A start that misses a limit by its rounding" in
+// spec/library-and-online-loop.md. A state sampled on the way of a motion that runs at a limit until its end can lie beyond that motion by a
+// hair, and then the target is only reached by turning back and coming again. So where limits raised by at most 1024 units in the
+// last place save a 2^-10th of the time, the answer is the one under a raise that does, where one unit less does not.
+
+use ramps::input::within;
+use ramps::nat::{at_most, constant, decode, times};
+
+use crate::input::{Control, Error, Input, Limits};
+use crate::plan::{INFINITY, direct, zero};
+use crate::reason::turns;
+use crate::sample::{Trajectory, length};
+
+ghost { from Rattle.motion.specs use Planned as Direct, Safe as Kept_direct };
+ghost { from Rattle.motion.specs.Raise use Under-way as Moves_on, Contained, Saves, Final, Useless, lift as lift_of, lift-speed as speed_of, lifted as lifted_of, Raised, Safe as Kept_raised, starts as starts_as, goes as goes_as, roomy as roomy_as };
+
+/// The largest raise of a limit, in binary64 numbers: a relative 2^-42. So a state that is within the raised limits is one that `plan` accepts
+/// under those given, also where the raise of the speed and that of the jerk add up in the speed that is left without the acceleration.
+pub const CAP: u64 = 1024;
+
+// The largest number below 1e9: every limit is below that, a raised one too.
+const TOP: u64 = 4741671816366391295;
+
+// The k-th binary64 number after the limit x, or the largest one below 1e9. What is no limit between 1e-6 and 1e9, such as infinity or zero, stays.
+#[total]
+fn lift(k: u64, x: f64) -> f64
+    requires { k ≤ 1024 }
+    ensures { result ≡ lift_of k x }
+{
+    let w = x.to_bits();
+    // From 1e-6 on, below 1e9.
+    if w >= 4517329193108106637 && w <= TOP { f64::from_bits(if w + k <= TOP { w + k } else { TOP }) } else { x }
+}
+
+#[total]
+fn lift_speed(control: Control, k: u64, x: f64) -> f64
+    requires { k ≤ 1024 }
+    ensures { result ≡ speed_of control k x }
+{
+    match control {
+        Control::Position => lift(k, x),
+        Control::Velocity => x,
+    }
+}
+
+/// The same input under limits raised by k binary64 numbers each. In velocity control the speed limit is none, and stays.
+#[total]
+pub fn lifted(k: u64, input: &Input) -> Input
+    requires { k ≤ 1024 }
+    ensures { result ≡ lifted_of k input.now }
+{
+    Input {
+        control: input.control,
+        current: input.current,
+        target: input.target,
+        limits: Limits {
+            v_max: lift_speed(input.control, k, input.limits.v_max),
+            a_max: lift(k, input.limits.a_max),
+            j_max: lift(k, input.limits.j_max),
+        },
+    }
+}
+
+/// Whether the joint moves at the start.
+#[total]
+pub fn starts(input: &Input) -> bool
+    ensures { result ≡ starts_as input.now }
+{
+    !(input.current.v.to_bits() % 9223372036854775808 == 0 && input.current.a.to_bits() % 9223372036854775808 == 0)
+}
+
+/// Whether the target is in motion.
+#[total]
+pub fn goes(input: &Input) -> bool
+    ensures { result ≡ goes_as input.now }
+{
+    !(input.target.v.to_bits() % 9223372036854775808 == 0 && input.target.a.to_bits() % 9223372036854775808 == 0)
+}
+
+// 999999999.
+const ROOM: u64 = 4741671816358002688;
+
+/// Whether every speed of a raised motion is surely below 1e9, that without the acceleration included: `plan` refuses a state from there on.
+/// They pass the speed limit by at most 1e-12 of it, so it has to be 999999999 at most, or infinite. In velocity control no speed is refused.
+#[total]
+pub fn roomy(input: &Input) -> bool
+    ensures { result ≡ roomy_as input.now }
+{
+    match input.control {
+        Control::Position => {
+            let v = input.limits.v_max.to_bits();
+            v == INFINITY || v <= ROOM
+        }
+        Control::Velocity => true,
+    }
+}
+
+/// Whether the start is within the limits: its speed, its acceleration, and the speed that is left when the acceleration is taken away.
+/// Without a jerk limit the acceleration does not count, and in velocity control the speed does not. An infinite limit asks nothing.
+#[total]
+pub fn contained(input: &Input) -> bool
+    ensures { result ≡ true → Contained input.now }
+    ensures back { result ≡ false → ¬ (Contained input.now) }
+{
+    let jerk = input.limits.j_max.to_bits();
+    let a = input.limits.a_max.to_bits();
+    if jerk != INFINITY && a != INFINITY && !within(input.current.a.to_bits(), a) {
+        return false;
+    }
+    if let Control::Velocity = input.control {
+        return true;
+    }
+    let v0 = input.current.v.to_bits();
+    let v = input.limits.v_max.to_bits();
+    if v == INFINITY {
+        return true;
+    }
+    if !within(v0, v) {
+        return false;
+    }
+    if jerk == INFINITY {
+        return true;
+    }
+    turns(&decode(v0), &decode(input.current.a.to_bits()), &decode(v), &decode(jerk))
+}
+
+// Whether `quick` takes at least a 2^-10th less time than `slow`: (1 + 2^-10) T' <= T, exactly.
+#[total]
+fn saves(slow: &Result<Trajectory, Error>, quick: &Trajectory) -> bool
+    ensures { result ≡ true → Saves slow.now quick.now }
+    ensures back { result ≡ false → ¬ (Saves slow.now quick.now) }
+{
+    match slow {
+        Ok(held) => {
+            let less = times(&constant(1025, 0), &times(&length(quick), &decode(held.j)));
+            let more = times(&constant(1024, 0), &times(&length(held), &decode(quick.j)));
+            at_most(&less, &more)
+        }
+        Err(Error::TrajectoryDuration) => true,
+        Err(_) => false,
+    }
+}
+
+// The answer under limits raised by k, if the start is within these and the answer counts against `slow`.
+#[total]
+fn attempt<level l>(k: u64, input: &Input, slow: &Result<Trajectory, Error>) -> Option<Trajectory>
+    where l >= 1, logic l
+    requires { k ≤ 1024 }
+    ensures some {
+        (tr : _) → result ≡ Some tr
+        → Direct (lifted_of k input.now) (Ok tr) × Kept_direct (lifted_of k input.now) (Ok tr) × Saves slow.now tr × Contained (lifted_of k input.now)
+    }
+    ensures none { result ≡ None → Useless k input.now slow.now }
+{
+    let wider = lifted(k, input);
+    if !contained(&wider) {
+        return None;
+    }
+    match direct(&wider) {
+        Ok(quick) => if saves(slow, &quick) { Some(quick) } else { None },
+        Err(_) => None,
+    }
+}
+
+/// The answer under a raise by k that counts against `slow`, the answer under the limits as given. None if the largest does not
+/// count. The raise by k - 1 does not count. It is found by halving the raise 10 times.
+#[total]
+pub(crate) fn raised<level l>(input: &Input, slow: &Result<Trajectory, Error>) -> Option<Trajectory>
+    where l >= 1, logic l
+    requires { Direct input.now slow.now }
+    requires way { Moves_on input.now }
+    requires valid { ¬ (Final slow.now) }
+    ensures some { (tr : _) → result ≡ Some tr → Raised input.now (Ok tr) × Kept_raised input.now (Ok tr) }
+    ensures none { result ≡ None → Useless 1024 input.now slow.now }
+{
+    let mut best = match attempt(CAP, input, slow) {
+        Some(quick) => quick,
+        None => return None,
+    };
+    // `best` is the answer for low + width, which counts; that for low does not.
+    let mut low = 0;
+    let mut width = CAP;
+    while width > 1 {
+        width = width / 2;
+        match attempt(low + width, input, slow) {
+            Some(quick) => best = quick,
+            None => low = low + width,
+        }
+    }
+    Some(best)
+}

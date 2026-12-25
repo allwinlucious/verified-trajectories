@@ -5,8 +5,8 @@ mod ReasonGoals ⦃this_target : ThisTarget⦄ where
 from Rattle.motion.crate.needs use
     reason-turning_back-returns-clause-back-goal,
     reason-acceleration_within-returns-clause-back-goal,
-    reason-turning_back-returns-goal,
-    reason-holds-turning_back-requires-clause-unnamed-1-goal, reason-holds-turning_back-else-unlimited-requires-clause-unnamed-1-goal,
+    reason-turning_back-returns-goal, reason-escapes-returns-clause-back-goal, reason-holds-holds_usual-requires-clause-unnamed-1-goal,
+    reason-holds_usual-turning_back-requires-clause-unnamed-1-goal, reason-holds_usual-turning_back-else-unlimited-requires-clause-unnamed-1-goal,
     reason-broken-loop-k-init-goal, reason-broken-returns-then-not-holds-goal, reason-broken-loop-k-preserved-goal,
     reason-broken-returns-goal, reason-check-returns-clause-agrees-goal, reason-holds_axis-not_nan_sub-result-goal,
     reason-named_axis-not_nan_sub-result-goal, reason-broken_axis-loop-k-init-goal,
@@ -19,17 +19,20 @@ from Rattle.motion.crate.needs use
 from Rattle.motion.crate.proofs.Axes use take-all, take-snoc
 from Rattle.motion.crate.proofs.Chosen use
     agreed-of, agrees-of, before-all, before-next, before-one, first-of, held-of
+from Rattle.motion.crate.proofs.Open use escaped, some-speed, usual-rule
 from Rattle.motion.crate.proofs.Plain use Fit
 from Rattle.motion.crate.proofs.Refusals use settles-at
 from Rattle.motion.crate.proofs.RefusalsAxes use All-held, all-snoc
 from Rattle.motion.crate.proofs.Same use finite-is, relaxed-one
-from Rattle.motion.specs use Limit, Within, value
+from Rattle.motion.specs use served, Limit, Within, value
 from Rattle.motion.specs.Reason use
-    Agreed, All-hold, Applies, Before, Checked, Checks, First, Holds, Keeps, Moderate, number, unlimited
+    Agreed, All-hold, Applies, Before, Checked, Checks, Escapes, First, Holds, HoldsAt, Keeps, Moderate, number, unlimited, Placed, HoldsFor
 from Rattle.motion.types use
-    axes-Axis, reason-Reason, CurrentPosition, Position, SpeedLimit, JerkLimit, TargetPosition
+    axes-Axis, reason-Reason, CurrentPosition, CurrentVelocity, Position, AccelerationLimit, SpeedLimit, JerkLimit, TargetPosition
 from Rattle.position_jerk_general.specs use Turns
 from RattleFloats.Value use IsFinite
+from RattleIeee.Float use binary64
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleGenerated.Prelude use None, Option, Some, eqb, false, length, take, ◌++◌, ◌∷◌, [], ◌≡◌, ◌<◌
 from Prim.Native.Nat use suc
@@ -66,19 +69,19 @@ reason-turning_back-returns-clause-back k = λ e held.
     let got = settles-at i k.args.r _ _ lv lj mine (rw off at held) in
     absurd (grind_qf (got.0, got.1, e))
 
-pub reason-holds-turning_back-requires-clause-unnamed-1 {𝓁} : reason-holds-turning_back-requires-clause-unnamed-1-goal {𝓁}
-reason-holds-turning_back-requires-clause-unnamed-1 k =
+pub reason-holds_usual-turning_back-requires-clause-unnamed-1 {𝓁} : reason-holds_usual-turning_back-requires-clause-unnamed-1-goal {𝓁}
+reason-holds_usual-turning_back-requires-clause-unnamed-1 k =
     (elim k.match-control.branch [
        | inl a ↦ a.in-Position.is
        | inr b ↦ absurd (false≢true (sym b.placed-is ∙ k.if-not-placed-in-NoStop.is))
      ],
      sym (k.unlimited.is ∙ ap (λ n. eqb n 9218868437227405312) k.to_bits.ensures.value)
        ∙ k.if-unlimited-else-not-placed.is,
-     subst (λ r. Before (Holds k.args.input.now) (number r)) k.in-NoStop.is k.requires.unnamed-1)
+     subst (λ r. Before (HoldsAt k.args.input.now.control (unlimited k.args.input.now) k.args.input.now) (number r)) k.in-NoStop.is k.requires.unnamed-1)
 
-pub reason-holds-turning_back-else-unlimited-requires-clause-unnamed-1 {𝓁} : reason-holds-turning_back-else-unlimited-requires-clause-unnamed-1-goal {𝓁}
-reason-holds-turning_back-else-unlimited-requires-clause-unnamed-1 k =
-    let all = subst (λ r. Before (Holds k.args.input.now) (number r)) k.in-TargetUnreachable.is k.requires.unnamed-1 in
+pub reason-holds_usual-turning_back-else-unlimited-requires-clause-unnamed-1 {𝓁} : reason-holds_usual-turning_back-else-unlimited-requires-clause-unnamed-1-goal {𝓁}
+reason-holds_usual-turning_back-else-unlimited-requires-clause-unnamed-1 k =
+    let all = subst (λ r. Before (HoldsAt k.args.input.now.control (unlimited k.args.input.now) k.args.input.now) (number r)) k.in-TargetUnreachable.is k.requires.unnamed-1 in
     (elim k.match-control.branch [
        | inl a ↦ a.in-Position.is
        | inr b ↦ absurd (false≢true (sym b.placed-is ∙ k.if-not-placed-in-TargetUnreachable.is))
@@ -86,6 +89,34 @@ reason-holds-turning_back-else-unlimited-requires-clause-unnamed-1 k =
      sym (k.unlimited.is ∙ ap (λ n. eqb n 9218868437227405312) k.to_bits.ensures.value)
        ∙ k.if-unlimited-else-not-placed-2.is,
      λ s small. all s (omega only small))
+
+pub reason-escapes-returns-clause-back {𝓁} : reason-escapes-returns-clause-back-goal {𝓁}
+reason-escapes-returns-clause-back k = λ e out.
+    let i = k.args.input.now in
+    let (is, ext, warm, before') = k.requires.asked in
+    let j-is = k.decode-j.ensures.value ∙ ap value k.to_bits.ensures.value in
+    elim k.after-if-r-eq9218868437227405312.branch [
+      | inl w ↦ absurd (false≢true (sym e ∙ w.value-is))
+      | inr w ↦
+        let served-v = subst (λ c. Placed c (served (to_bits i.limits.v_max) ≡ true)) is (before' SpeedLimit omega) in
+        let start = subst (λ b. HoldsFor b i CurrentVelocity) ext (before' CurrentVelocity omega) in
+        let found = escaped i k.args.r _ _ (to_bits-lt binary64 _ k.ranges.input-current-v.0) (to_bits-lt binary64 _ k.ranges.input-limits-v_max.0) start served-v
+            (some-speed i is warm) k.requires.unnamed-1 out w.if-r-eq9218868437227405312.is in
+        let change : k.if-mirrored.change.0 ≡ cond k.args.mirrored (qneg (value k.args.b)) (value k.args.b) = elim k.if-mirrored.branch [
+          | inl m ↦ rw (m.if-mirrored.is, m.change-is) (m.minus-change.ensures.value ∙ ap qneg m.decode.ensures.value)
+          | inr m ↦ rw (m.if-mirrored.is, m.change-is) m.decode-change.ensures.value
+        ] in
+        w.turns.ensures.back w.if-turns.is
+          (rw (w.decode-else-r-eq9218868437227405312.ensures.value, change, w.decode-else-r-eq9218868437227405312-2.ensures.value, j-is) found)
+    ]
+
+pub reason-holds-holds_usual-requires-clause-unnamed-1 {𝓁} : reason-holds-holds_usual-requires-clause-unnamed-1-goal {𝓁}
+reason-holds-holds_usual-requires-clause-unnamed-1 k = λ s small.
+    let i = k.args.input.now in
+    let before' = k.requires.unnamed-1 in
+    let late : 6 < number k.args.rule = grind_qf only (k.in_default.is) in
+    usual-rule i (sym k.requires.which ∙ k.if-special.is)
+      (before' SpeedLimit (omega only late), before' AccelerationLimit (omega only late), before' JerkLimit (omega only late)) s (before' s small)
 
 pub reason-broken-loop-k-init {𝓁} : reason-broken-loop-k-init-goal {𝓁}
 reason-broken-loop-k-init k = (omega, omega, before-one _)

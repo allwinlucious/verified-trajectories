@@ -1,7 +1,7 @@
 -- Why a stand-in for a missing limit is enough: the motions that are as fast as the answer keep to it.
 use Rattle.position_jerk_general.specs.Motion as GM
 use Rattle.position_state.specs.Motion as SM
-from Rattle.unlimited.crate.proofs.Reach use adds, ends, gentle, Slopes
+from Rattle.unlimited.specs.Lemmas.Reach use adds, ends, gentle, Slopes
 from Rattle.unlimited.specs use Ample, Brief, ceiling, Enough, F, infinity, Jerked, Sloped, size, stand, swing, Under, value, 𝕣
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_reflects, total, ≤_antisymm, ≤_refl, ≤_trans
 from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
@@ -23,16 +23,27 @@ from native.Rat.Dec use T
 
 -- ---- Small facts on limits.
 
--- What `stand` gives, by cases.
+-- What stands for a limit l: l itself below 1e9, and for one from 1e9 on some number below 1e9.
 abbrev pub Stands : ℕ → ℕ → Type 0
-Stands l r = ((value l ≺ 1000000000 // 1) × (r ≡ l)) ⊎ ((1000000000 // 1 ≼ value l) × (r ≡ ceiling))
+Stands l r = ((value l ≺ 1000000000 // 1) × (r ≡ l)) ⊎ ((1000000000 // 1 ≼ value l) × (value r ≺ 1000000000 // 1))
 
-pub stands : (l : ℕ) → Stands l (stand l)
-stands l = pick (leb (1000000000 // 1) (value l)) refl
+ceiling-is : value ceiling ≺ 1000000000 // 1
+unfolding computes
+ceiling-is = λ h. h
+
+-- What `stand` gives, by cases.
+abbrev pub Stood : ℕ → ℕ → Type 0
+Stood l r = ((value l ≺ 1000000000 // 1) × (r ≡ l)) ⊎ ((1000000000 // 1 ≼ value l) × (r ≡ ceiling))
+
+pub stood : (l : ℕ) → Stood l (stand l)
+stood l = pick (leb (1000000000 // 1) (value l)) refl
   where
-    pick : (b : Bool) → leb (1000000000 // 1) (value l) ≡ b → Stands l (cond b ceiling l)
+    pick : (b : Bool) → leb (1000000000 // 1) (value l) ≡ b → Stood l (cond b ceiling l)
     pick true e = inr (leb→≤ _ _ (subst T (sym e) tt), refl)
     pick false e = inl ((λ h. subst T e (≤→leb _ _ h)), refl)
+
+pub stands : (l : ℕ) → Stands l (stand l)
+stands l = elim (stood l) [ | inl h ↦ inl h | inr h ↦ inr (h.0, subst (λ z. value z ≺ 1000000000 // 1) (sym h.1) ceiling-is) ]
 
 cancel : (J p q : ℝ) → (J ≤ 𝟘 → ⊥) → 𝟘 ≤ J → J * p ≤ J * q → p ≤ q
 cancel J p q pos J0 h = ≤_of_not-lt _ _ (λ bad.
@@ -65,10 +76,6 @@ sized x =
     let low : qneg (size x) ≼ x = Q.lin h.1 (reify Q.atom) unfold Q.follows in tt in
     (rat_mono _ _ h.0, lin (rat_mono _ _ low & of_≡ (rat-neg (size x))) (reify atom) unfold follows in tt)
 
-ceiling-is : value ceiling ≼ 1000000000 // 1
-unfolding computes
-ceiling-is = tt
-
 pub infinity-is : 1000000000 // 1 ≼ value infinity
 unfolding computes
 infinity-is = tt
@@ -76,15 +83,12 @@ infinity-is = tt
 -- The stand-in is not above the limit.
 pub lower : (l l' : ℕ) → Stands l l' → F l' ≤ F l
 lower l l' (inl (_, e)) = rw e (≤_refl (F l))
-lower l l' (inr (big, e)) = rw e (≤_trans _ _ _ (rat_mono _ _ ceiling-is) (rat_mono _ _ big))
+lower l l' (inr (big, low)) = ≤_trans _ _ _ (rat_mono _ _ (q_total _ _ low)) (rat_mono _ _ big)
 
 -- A limit that stands for itself is not infinite.
 pub finite : (l l' : ℕ) → Stands l l' → l' ≡ l → l ≢ infinity
 finite l l' (inl (low, _)) e is = low (subst (λ z. 1000000000 // 1 ≼ value z) (sym is) infinity-is)
-finite l l' (inr (_, c)) e is = ceiling≢ (sym c ∙ e ∙ is)
-  where
-    ceiling≢ : ceiling ≡ infinity → ⊥
-    ceiling≢ h = omega
+finite l l' (inr (big, low)) e is = low (subst (λ z. 1000000000 // 1 ≼ value z) (sym e) big)
 
 -- What keeps to the stand-in keeps to the limit.
 pub under : (l l' : ℕ) (x : ℝ) → Stands l l' → (neg (F l') ≤ x) × (x ≤ F l') → Under l x

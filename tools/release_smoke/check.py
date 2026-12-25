@@ -1,4 +1,5 @@
-"""Checks what tools/release_smoke/inside.sh installed: the version, and the licenses in the archive and the wheel.
+"""Checks what tools/release_smoke/inside.sh installed: the version, a loop with replan, which no example has, and the
+licenses in the archive and the wheel.
 
     check.py <unpacked archive> <version>, with the wheel installed
 """
@@ -22,6 +23,22 @@ need(motion.__file__.startswith(sys.prefix + "/"), f"imported {motion.__file__},
 need(motion.__version__ == version, f"motion.__version__ is {motion.__version__}, not {version}")
 installed = metadata.distribution("verified-trajectories-motion")
 need(installed.version == version, f"the wheel says version {installed.version}, not {version}")
+
+# The loop of replan's own description. It may change to a new motion that is shorter, if only by a rounding, and it arrives as
+# soon as the first plan does.
+request = dict(target=(1, 0, 0), v_max=1, a_max=3, j_max=20)
+followed = motion.plan(current=(0, 0, 0), **request)
+need(1.4833 < followed.duration < 1.4834, f"the first plan takes {followed.duration} s")
+count = cycles = 0
+while count * 0.001 < followed.duration and cycles < 2000:
+    count, cycles = count + 1, cycles + 1
+    state = followed.sample(count * 0.001)
+    new = motion.replan(followed, count, 0.001, state, **request)
+    if new is not followed:
+        followed, count = new, 0
+need(cycles == 1484, f"the loop with replan ends after {cycles} cycles")
+need(abs(state.p - 1) < 1e-12 and abs(state.v) < 1e-12, f"the loop with replan ends at {state}")
+
 info = Path(installed.locate_file(f"verified_trajectories_motion-{version}.dist-info"))
 
 

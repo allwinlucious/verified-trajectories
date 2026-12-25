@@ -38,6 +38,7 @@ CALLS = 3000
 MODES = ("time", "time_if_necessary", "line", "independent", "off")
 CLOSE = 1e-12  # how near the speed test may be to its limit before the rounded durations cannot decide it
 TIMES = 6  # as many as the harness samples
+ENDLESS = 1e30  # a limit that is not there, for the exact test of a duration: nothing that is tested comes near it
 
 
 # ---- What the spec says
@@ -59,7 +60,8 @@ def grouped(joint):
 
 
 def rest_to_rest(joint):
-    return joint.control == "position" and at_rest(joint.current) and at_rest(joint.target) and joint.j_max != math.inf
+    limits = joint.v_max, joint.a_max, joint.j_max  # plan_axes takes none that is infinite or zero
+    return joint.control == "position" and at_rest(joint.current) and at_rest(joint.target) and not {0, math.inf} & set(limits)
 
 
 def words(trajectory):
@@ -67,6 +69,9 @@ def words(trajectory):
     if isinstance(trajectory, motion.GroupTrajectory):
         return ("group", raw.shared, raw.spare, *raw.words)
     return (raw.row, raw.flip, *raw.words)
+
+
+SPECIAL = "NoMotion", "Unbounded", "LimitRange"  # errors of a joint alone with an infinite or a zero limit
 
 
 class Refusal(str):
@@ -88,6 +93,17 @@ def attempt(call):
 
 def alone(joint):
     return attempt(lambda: motion.plan(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control))
+
+
+def unshared(joint):
+    """Whether only a motion of its own exists for the joint: a limit that is read is zero, or neither the acceleration nor the jerk has one."""
+    read = (joint.v_max, joint.a_max, joint.j_max) if joint.control == "position" else (joint.a_max, joint.j_max)
+    return 0 in read or joint.a_max == joint.j_max == math.inf
+
+
+def endless(joint):
+    """Whether the joint has no speed limit that is read, or no acceleration limit, but a jerk limit or an acceleration limit."""
+    return joint.a_max == math.inf or joint.control == "position" and joint.v_max == math.inf
 
 
 def as_before(joints, group, pace):
@@ -144,7 +160,8 @@ def line_of(members):
     def least(limit):
         found = [toward_zero(Fraction(limit(members[i])) / abs(r)) for i in line
                  for r in [ratio(members[i], one)] if r != 0 and limit(members[i]) != math.inf]
-        return min(found, default=math.inf)
+        # From 1e9 on it is as good as none.
+        return min((x for x in found if x < 1e9), default=math.inf)
     return one._replace(current=(one.current[0], one.current[1], parts(one)[3]), j_max=least(lambda j: j.j_max), a_max=least(lambda j: j.a_max),
                         v_max=least(lambda j: j.v_max) if one.control == "position" else one.v_max), leaders
 
@@ -175,6 +192,8 @@ def expected(joints, pace={}):
     group = [i for i, joint in enumerate(joints) if grouped(joint)]
     if len(group) > 1 or group and pace:
         members = [joints[i] for i in group]
+        if any(map(unshared, members)):
+            return {"InvalidInput"}
         if as_before(joints, group, pace):
             moved = attempt(lambda: motion.plan_axes(
                 [m.current[0] for m in members], [m.target[0] for m in members], [m.v_max for m in members],
@@ -193,6 +212,7 @@ def expected(joints, pace={}):
 def question(joint):
     """The joint as check_durations.py writes it."""
     (p, v, a), (pf, vf, af) = joint.current, joint.target
+    joint = joint._replace(v_max=min(joint.v_max, ENDLESS), a_max=min(joint.a_max, ENDLESS))
     if joint.control == "position":
         if joint.j_max != math.inf:
             return (pf - p, v, a, vf, af, joint.v_max, joint.a_max, joint.j_max)
@@ -314,7 +334,14 @@ def named_problems(joints, answer, pace={}):
     first = next(((str(found), i) for i, found in enumerate(own) if isinstance(found, str)), None)
     group = [i for i, joint in enumerate(joints) if grouped(joint)]
     at = answer.joint
-    if answer in ("InvalidInput", "TrajectoryDuration"):
+    apart = [i for i in group if unshared(joints[i])] if len(group) > 1 or pace else []
+    if not first and apart:
+        right = (str(answer), at) == ("InvalidInput", apart[0])
+    elif not first and answer == "LimitRange":
+        # The joint might need 1e9 or more to be faster; several on a line are not told apart.
+        lines = sum(joints[i].mode == "line" for i in group) > 1
+        right = at is None and any(endless(joints[i]) for i in group) if lines else at in group and endless(joints[at]) and not needless([joints[i] for i in group], pace)
+    elif answer in ("InvalidInput", "TrajectoryDuration") + SPECIAL:
         right = (str(answer), at) == first if first else at is None and (len(group) > 1 or bool(group and pace))
     elif at not in range(len(joints)):
         right = False
@@ -326,6 +353,19 @@ def named_problems(joints, answer, pace={}):
     return [] if right else [f"{answer} names joint {at}"]
 
 
+def needless(group, pace):
+    """Whether the joints that have their limits need the time by themselves that the group needs with almost 1e9 for each limit that is not there."""
+    most = math.nextafter(1e9, 0)
+    held = [joint for joint in group if not endless(joint)]
+    if not held:
+        return False
+    capped = [joint._replace(v_max=min(joint.v_max, most), a_max=min(joint.a_max, most) if joint.j_max != math.inf else joint.a_max) for joint in group]
+    both, rest = (attempt(lambda: motion.plan_joints(some, **pace)) for some in (capped, held))
+    if isinstance(both, str) or isinstance(rest, str):
+        return both == rest == "TrajectoryDuration"
+    return abs(both[0].duration - rest[0].duration) <= 1e-12 * both[0].duration
+
+
 def overruns(joints, trajectories, only=None):
     """Whether some joint, or joint `only`, passes its speed limit before the last one ends: "yes", "no", or "close"."""
     ends = [Fraction(0) if t is None else Fraction(t.duration) for t in trajectories]
@@ -334,7 +374,13 @@ def overruns(joints, trajectories, only=None):
     for i, (joint, end) in enumerate(zip(joints, ends)):
         if only not in (None, i) or joint.mode == "off" or joint.control != "position" or joint.target[2] == 0:
             continue
+        if joint.v_max == math.inf:
+            continue
         speed = abs(Fraction(joint.target[1]) + Fraction(joint.target[2]) * (last - end))
+        if joint.v_max == 0:
+            if speed:
+                return "yes"
+            continue
         over = float(speed / Fraction(joint.v_max) - 1 - Fraction(1, 10**12))
         room = CLOSE * 1e-3 + 1e-15 * float(last) * abs(joint.target[2]) / joint.v_max
         if abs(over) <= room:
@@ -368,6 +414,8 @@ def drift_problems(joint, trajectory):
 
 def speed_problems(joint, trajectory, last):
     """The speed of a planned joint in position control, until all have ended."""
+    if joint.v_max == math.inf:
+        return []
     bound = Fraction(joint.v_max) * (1 + Fraction(2, 10**12))
     return [f"moves at {trajectory.sample(t).v} at {t}, over {joint.v_max}"
             for t in (last * k / 16 for k in range(1, 17))
@@ -430,6 +478,9 @@ def joint(rng, kind, mode):
     if mode == "off" and rng.random() < 0.5:
         # Nothing but the current state is read.
         target, v, a, j = (math.nan, math.inf, -1.0), -1.0, math.nan, 0.0
+    elif rng.random() < 0.2:  # no speed limit, no acceleration limit, or neither
+        which = rng.choice("vab") if j != math.inf else "v"
+        v, a = math.inf if which in "vb" else v, math.inf if which in "ab" else a
     return Joint(current, target, v, a, j, control, mode)
 
 
@@ -453,6 +504,9 @@ def moving_line(rng, size):
         i, off = rng.randrange(size), 1 + rng.choice((-1, 1)) * between(rng, 1e-9, 1)
         p, v, a = made[i].target
         made[i] = made[i]._replace(target=(p, v * off, a)) if v else made[i]._replace(target=(p + off, v, a))
+    if rng.random() < 0.3:  # some have no speed limit or no acceleration limit
+        for i in rng.sample(range(size), rng.randint(1, size)):
+            made[i] = made[i]._replace(**{"v_max": math.inf} if made[i].j_max == math.inf or rng.random() < 0.5 else {"a_max": math.inf})
     if rng.random() < 0.1:  # a limit that one of them cannot keep at the speed of the others
         i = rng.randrange(size)
         made[i] = made[i]._replace(v_max=made[i].v_max * 0.3, a_max=made[i].a_max * 0.3)
@@ -522,6 +576,17 @@ FIXED = [
     [REST, REST._replace(v_max=-1), REST._replace(a_max=-1)], [REST._replace(target=(1e9, 0, 0)), REST._replace(v_max=-1)],
     [REST._replace(v_max=-1), REST._replace(target=(1e9, 0, 0))],
     LONG_LINE,
+    # A limit that is infinite or zero: in a group, outside it, at the target, and with each of its errors.
+    [REST, REST._replace(v_max=math.inf)], [REST, REST._replace(a_max=math.inf, mode="independent")], [REST._replace(v_max=math.inf)],
+    [REST._replace(target=(0, 0, 0), v_max=0), REST], [REST, REST._replace(v_max=0)], [REST._replace(a_max=math.inf, j_max=math.inf), REST],
+    [REST, REST._replace(target=(1e15, 0, 0), v_max=math.inf, a_max=9e8, j_max=9e8)], [REST._replace(v_max=-1), REST._replace(a_max=0)],
+    [REST._replace(j_max=0), REST._replace(v_max=-1)], [Joint((0, 0.5, 0), (1, 0.5, 0), 1, 0, 1, mode="independent"), REST],
+    # Without a speed or acceleration limit in a group and on a line, and moves that might need 1e9 of what is not limited.
+    [REST, REST._replace(a_max=math.inf)], [REST, REST._replace(v_max=math.inf, a_max=math.inf)], [REST, REST._replace(v_max=math.inf, j_max=math.inf)],
+    [REST._replace(mode="line"), REST._replace(v_max=math.inf, mode="line")], [REST._replace(v_max=math.inf, mode="line")] * 2,
+    [REST._replace(target=(1e10, 0, 0), v_max=math.inf, a_max=1e8, j_max=1e8), REST._replace(target=(6000, 0, 0))],
+    [REST._replace(target=(1e10, 0, 0), v_max=math.inf, a_max=1e8, j_max=1e8, mode="line"), REST._replace(target=(6000, 0, 0), mode="line")],
+    [REST, REST._replace(v_max=0, target=(1, 0, 0))], [REST, Joint((0, 0.1, 0), (1, 0.1, 0), 1, 0, 1)],
     # Each can remove its acceleration within its speed limit, but not at the least speed limit and the least jerk limit of both.
     [Joint((0, 0.9, 1), (1, 0, 0), 1, 2, 100, mode="line"), Joint((0, 0.9, 1), (1, 0, 0), 5, 2, 1, mode="line")],
     # Nothing moves but the acceleration at the start, which the first joint does not have.
@@ -537,6 +602,52 @@ def near(one, two):
         return False
     times = [one.duration * k / 7 for k in range(1, 7)]
     return all(abs(x - y) <= 1e-9 * (1 + abs(x)) for t in times for x, y in zip(one.sample(t), two.sample(t)))
+
+
+def open_pairs(rng, count):
+    """Pairs that each have a motion alone and a joint without a limit: together some of them might need 1e9 or more of it."""
+    for n in range(count):
+        size = 10 ** rng.uniform(-1, 1)
+        kind = n % 4
+        if kind == 0:  # The first has no motion of a middle duration, so it does not need the time by itself.
+            v = between(rng, 0.3, 3)
+            pair = [Joint((0, v, 0), (0, v, 0), v, between(rng, 0.3, 3), 1), Joint((0, 0, 0), (size, 0, 0), math.inf, math.inf, 9e8)]
+        elif kind == 1:  # It needs the time by itself.
+            pair = [Joint((0, 0, 0), (70 * size, 0, 0), size, 1, 1), Joint((0, 0, 0), (size, 0, 0), math.inf, math.inf, between(rng, 1e6, 9e8))]
+        elif kind == 2:  # On a line: with the least jerk limit the first cannot get rid of its acceleration below 1e9.
+            share = 10 ** rng.uniform(-4, -2)
+            a = between(rng, 1e7, 2.9e7)
+            pair = [Joint((0, 0, a), (size, 0, 0), math.inf, math.inf, 9e8, mode="line"),
+                    Joint((0, 0, a * share), (size * share, 0, 0), math.inf, math.inf, between(rng, 5e4, 9e5) * share, mode="line")]
+        else:  # On a line, and no limit is in the way.
+            share = 10 ** rng.uniform(-2, 0)
+            pair = [Joint((0, 0, 0), (size, 0, 0), math.inf, math.inf, between(rng, 1, 1e3), mode="line"),
+                    Joint((0, 0, 0), (size * share, 0, 0), math.inf, between(rng, 1, 1e3), 1e3, mode="line")]
+        yield pair if rng.random() < 0.5 else pair[::-1]
+
+
+def pair_problems(rng, count=200):
+    """The pairs of open_pairs: what is wrong, and how many of them get LimitRange, in time and on a line."""
+    wrong, refused, planned = [], {"time": 0, "line": 0}, {"time": 0, "line": 0}
+    for pair in open_pairs(rng, count):
+        if any(isinstance(alone(joint), str) for joint in pair):
+            wrong.append(f"no motion alone for one of {pair}")
+            continue
+        answer = attempt(lambda: motion.plan_joints(pair))
+        mode = pair[0].mode
+        if answer == "LimitRange":
+            refused[mode] += 1
+            wrong += [f"{what}: {pair}" for what in named_problems(pair, answer)]
+        elif isinstance(answer, str):
+            wrong.append(f"{answer} for {pair}")
+        else:
+            planned[mode] += 1
+            wrong += [f"{what}: {pair}" for what in problems(pair, answer) + ([] if as_before(pair, [0, 1], {}) else group_problems(pair, {}))]
+    for mode in refused:
+        if min(refused[mode], planned[mode]) < count / 8:
+            wrong.append(f"{refused[mode]} pairs with {mode!r} got LimitRange, and {planned[mode]} a motion")
+    print(f"{count} pairs that have a motion alone and lack limits: {refused['time']} in time and {refused['line']} on a line got LimitRange")
+    return wrong
 
 
 def settings(rng):
@@ -569,7 +680,7 @@ def axes_problems(rng, count=300):
 
 def check(seed=11, count=CALLS):
     rng = random.Random(seed)
-    counts, failures, groups, lines = {}, 0, 0, 0
+    counts, failures, groups, lines, open_ones = {}, 0, 0, 0, 0
     for joints in itertools.chain(FIXED, calls(rng, count)):
         pace = settings(rng)
         answer = attempt(lambda: motion.plan_joints(joints, **pace))
@@ -583,6 +694,7 @@ def check(seed=11, count=CALLS):
             wrong += group_problems(members, pace)
             groups += 1
             lines += questions_of(members) is not members
+            open_ones += any(map(endless, members))
             if not too_long and any(isinstance(got, motion.GroupTrajectory) != grouped(joint) for joint, got in zip(joints, answer)):
                 wrong.append("a joint outside the group has a motion of the group, or the other way round")
         # The order of the joints changes nothing but the order of the answers.
@@ -606,7 +718,8 @@ def check(seed=11, count=CALLS):
             failures += 1
             print(f"{what}\n    {joints} {pace}")
     print(f"{sum(counts.values())} calls ({', '.join(f'{n} {name}' for name, n in sorted(counts.items()))}), "
-          f"{failures} failures. {groups} groups that move or have a setting were checked by themselves, {lines} with joints on a line")
+          f"{failures} failures. {groups} groups that move or have a setting were checked by themselves, {lines} with joints on a line, "
+          f"{open_ones} with a joint without a speed or acceleration limit")
     # A cycle out of range is an error of the group as a whole, and nothing without a group.
     for joints, right in (([REST, REST], ("InvalidInput", None)), ([REST._replace(mode="independent")], None)):
         got = attempt(lambda: motion.plan_joints(joints, cycle=1e-9))
@@ -627,11 +740,11 @@ def check(seed=11, count=CALLS):
     if (str(whole), getattr(whole, "joint", 0)) != ("TrajectoryDuration", None):
         failures += 1
         print(f"a line that takes too long only together: {whole!r}")
-    for what in axes_problems(rng):
+    for what in axes_problems(rng) + pair_problems(rng):
         failures += 1
         print(what)
-    needed = {"planned", "InvalidInput", "TrajectoryDuration", "NoLine", "SpeedLimit"}
-    if needed - counts.keys() or groups < 300 or lines < 200:
+    needed = {"planned", "InvalidInput", "TrajectoryDuration", "NoLine", "SpeedLimit", *SPECIAL}
+    if needed - counts.keys() or groups < 300 or lines < 200 or open_ones < 150:
         print(f"no call got {needed - counts.keys()}, and {groups} groups moved, {lines} on a line")
         return 1
     return 1 if failures else 0
@@ -642,6 +755,7 @@ def check(seed=11, count=CALLS):
 def compared(rng, count):
     """Calls that both can answer: no nonsense in a joint that is off, and one direction of a group."""
     for joints in calls(rng, count):
+        joints = [j._replace(v_max=20.0 if j.v_max == math.inf else j.v_max, a_max=50.0 if j.a_max == math.inf else j.a_max) for j in joints]
         clean = [j if math.isfinite(j.v_max) and j.v_max > 0 and j.a_max > 0 and j.j_max > 0 else
                  j._replace(target=(0.0, 0.0, 0.0), v_max=1.0, a_max=1.0, j_max=1.0) for j in joints]
         if not isinstance(expected(clean), set):

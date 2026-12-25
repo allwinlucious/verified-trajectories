@@ -5,15 +5,19 @@ mod Calls ⦃this_target : ThisTarget⦄ where
 from Rattle.controller.crate.needs use
     control-paced-returns-goal, control-paced-returns-clause-back-goal, control-seconds-not_nan_mul-result-goal, control-seconds-returns-goal,
     control-follow-returns-goal, control-follow-returns-clause-arrives-goal,
-    control-update-returns-then-follows-clause-sound-goal
+    control-update-returns-then-follows-clause-sound-goal, control-update-returns-clause-updated-goal,
+    control-protective_stop-returns-clause-sound-goal
 from RattleGenerated.Prelude use Ok, ℕ, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌
 from Prim.Native.Nat use ◌^◌
 from Rattle.motion.types use Position, Velocity, input-Control, input-Input, input-State, sample-Trajectory
 from reals.Rational.Rat use ℚ
-from Rattle.motion.specs use Always, Moved-on, exact, SampledCycle, CycleArrives, Ended, Underway
+from Rattle.motion.specs.Raise use Always, Planned
+from Rattle.motion.specs.Lemmas.Raise use loose
+from Rattle.motion.specs.Stop use Halts, halt
+from Rattle.motion.specs use Moved-on, exact, SampledCycle, CycleArrives, Ended, Underway
 from Rattle.controller.types use
     control-Mode, control-Controller, Idle, Following, Stopping, Released
-from Rattle.controller.specs use Paced, Clock, Followed, Sound, SoundAt, onward
+from Rattle.controller.specs use Paced, Clock, Followed, Sound, SoundAt, UpdatedAs, follows, onward, replanned
 from Rattle.controller.crate.proofs.Cycle use in-range, range-of, paced-pos, clock, clock-number
 from std.Bool use false, true, false≢true
 from std.Logic use inl, inr
@@ -102,3 +106,32 @@ control-update-returns-then-follows-clause-sound k sound =
     let followed = subst (Followed c false) k.in-Ok.is k.follow.ensures.value in
     let is : k.args.c.new ≡ onward c step.0.state = k.end-c ∙ followed.7 in
     subst Sound (sym is) (sound.0, still-sound c.mode c step.0.state sound.1)
+
+-- The motion just planned for the input, and its first state.
+pub control-update-returns-clause-updated {𝓁} : control-update-returns-clause-updated-goal {𝓁}
+control-update-returns-clause-updated k =
+    let old = k.args.c.old in
+    let i = k.args.input.now in
+    let tr = k.in-Ok-plan.field-0 in
+    let step = k.in-Ok-follow.field-0 in
+    let out = step.0 in
+    let turned : follows old i ≡ false = sym k.follows.ensures.value ∙ k.if-follows.is in
+    let planned : Planned i (Ok tr) = subst (Planned i) k.in-Ok-plan.is k.plan.ensures.planned in
+    let went = subst (Followed (replanned old i tr) true) k.in-Ok-follow.is k.follow-2.ensures.value in
+    let stepped = subst (λ c. Followed (replanned old i tr) true (Ok (out, c))) (sym k.end-c) went in
+    subst (λ b. UpdatedAs b old i k.args.c.new (Ok out)) (sym turned) (inl (tr, planned, stepped))
+
+-- A stop keeps to the jerk limit exactly, and so to it with room.
+pub control-protective_stop-returns-clause-sound {𝓁} : control-protective_stop-returns-clause-sound-goal {𝓁}
+control-protective_stop-returns-clause-sound k sound =
+    let old = k.args.c.old in
+    let l = k.args.limits.now in
+    elim k.match-stop.branch [
+      | inl way ↦
+        let tr = way.in-Ok.field-0 in
+        let safe = subst (Halts old.expected.current l) way.in-Ok.is k.stop.ensures.safe in
+        let to : control-Controller = record { cycle = old.cycle; count = 0; mode = Stopping; expected = way.halt.result; trajectory = tr; } in
+        subst Sound {x = to} (sym (k.end-c ∙ way.c-is))
+          (sound.0, subst (λ x. Always x tr) (sym way.halt.ensures.value) (loose (halt old.expected.current l) tr safe.0))
+      | inr way ↦ subst Sound (sym (k.end-c ∙ way.c-is)) sound
+    ]

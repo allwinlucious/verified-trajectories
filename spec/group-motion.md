@@ -103,6 +103,8 @@ Each joint asks one question of the solver of its kind:
 
 `V` and `A` are raised to a start that is past them by at most `10⁻¹²` of them, as `plan` does. Otherwise a joint that a controller samples at its limit could be planned alone, and not in a group.
 A limit that is used has to be in the accepted range itself. (Corrected: for the limit `∞`, which no speed is within by the rule for raising, the speed at the start took its place.)
+An infinite `V`, or with a jerk limit an infinite `A`, is replaced by the largest number below 1e9 and tested afterwards
+([unlimited-and-zero-limits.md](unlimited-and-zero-limits.md#joints-that-arrive-together)).
 `D` has to be as close to `pf − p0` as `plan_axes` asks for. A rounded difference always is, unless it overflows, and `plan` refuses such a joint first. The program still checks it, so
 that the contract does not rest on that.
 
@@ -113,6 +115,7 @@ What is promised:
 3. `InvalidInput` names the first joint that has no question in the accepted range. Without a name it is about the group: no joint at all, or a time or cycle out of range. That it is the first is proved since
    2026-12-25; before, any joint without a question would do (`last_named` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/lib.rt)).
 4. `TrajectoryDuration` means that no duration up to 7000 s is possible, as in [duration-settings.md](duration-settings.md).
+5. `LimitRange` names a joint without a speed or acceleration limit that might need more than the number in its place to be faster, where the other joints do not need the time by themselves. 1 and 4 hold under the limits that the joints really have.
 
 | Wrong program | Clause that it breaks |
 |---|---|
@@ -144,16 +147,19 @@ What is promised:
 
 1. The reference and the other joints of the group have what *All joints of a group* promises for these inputs: the shortest duration, or the fewest cycles.
 2. The motion of a joint on the line has the phases of the reference, its own states at both ends, and the ratio above.
-3. `Line` names a joint that asked for the line: one that is not on it with the reference, or the reference itself if it has no question in the accepted range within these limits, although each joint has one within its own.
+3. `Line` names a joint that asked for the line: one that is not on it with the reference, or the reference itself if it breaks a rule of `plan` with these limits, although each joint has one within its own.
    (That it is the first that is not on the line is tested, not proved.) The second can be when one of these limits is below the accepted range, or when the least speed limit and the least jerk limit are those of different joints: the acceleration at the start cannot be removed in time.
+   Where the reference has no speed or no acceleration limit, a number stands for it ([unlimited-and-zero-limits.md](unlimited-and-zero-limits.md#joints-that-arrive-together)). If the reference is out of
+   the accepted range with that number and breaks no rule without it, the error is `LimitRange`, and names no joint.
 4. The other errors are those of the group. Each joint is asked first whether it has a question at all.
 
 It follows, and is proved, that every joint on the line in position control keeps to its own speed limit with a relative `2·10⁻¹²`, as every other joint does. That its acceleration and jerk stay within its limits follows in
 the same way, and is tested.
 
 **Arriving in motion.** A state that was sampled is rounded. If the only motion that is as fast ends at a limit in motion, the rounded state can miss it by a hair, and the next possible duration is much
-later: the joint has to turn and come again. This is not about the line: one joint with `plan` does the same. In 15,000 replans on the way to a target in motion this was so for 3% of single joints and
-1.8% of groups of three. With a target at rest no replan was more than 0.07 ms later. So a caller that goes on with a motion should keep it, and plan again only when something changes.
+later: the joint has to turn and come again. In 15,000 replans on the way to a target in motion this was so for 402 single joints (2.7%), and for 416 of 15,000 groups of three (2.8%). Then, and only then, the limits of the joints of the group are
+raised by the same few units in the last place, at most a relative `2⁻⁴²`; a joint that starts further than that past a limit keeps its own. The rule is [*A start that misses a limit by its rounding*](library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding); with it none of 15,000 was late.
+It does not last for hundreds of replans of one motion, since each uses up some of the room. So a caller that goes on with a motion should keep it, and plan again only when something changes.
 
 | Wrong program | Clause that it breaks |
 |---|---|
@@ -162,5 +168,6 @@ later: the joint has to turn and come again. This is not about the line: one joi
 | plans the reference under its own limits only | the limits |
 | gives the error `Line` to a group without two such joints | the error says that there are two |
 | gives the error `Line` for a joint with the numbers of the reference | 3 |
+| gives the error `Line` where only the number for a missing limit is in the way | 3 |
 | gives the error `Line` for a joint without a jerk limit, because of its `a0` | who is on the line |
 | takes another reference if two are as large, so that the words of the answer are not determined | the reference |

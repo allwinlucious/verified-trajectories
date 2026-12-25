@@ -54,7 +54,7 @@ int main(void) {
 
     /* So are the limits of a stop that are out of range, v_max like the others. */
     {
-        const double wrong[] = {NAN, -1, 0, INFINITY, 1e-7, 1e9};
+        const double wrong[] = {NAN, -1, -INFINITY, 1e-7, 1e9};
         size_t i;
         state = c.current;
         for (i = 0; i < sizeof wrong / sizeof *wrong; i++) {
@@ -67,9 +67,13 @@ int main(void) {
             CHECK(motion_controller_stop(&c, &bad) == MOTION_INVALID_INPUT);
             bad.a_max = 4;
             bad.j_max = wrong[i];
-            if (!isinf(wrong[i])) { /* no jerk limit */
-                CHECK(motion_controller_stop(&c, &bad) == MOTION_INVALID_INPUT);
-            }
+            CHECK(motion_controller_stop(&c, &bad) == MOTION_INVALID_INPUT);
+        }
+        {   /* A limit of 0 is no such error, but a moving joint cannot stop with one on the acceleration. */
+            motion_limits none = limits;
+            none.a_max = 0;
+            CHECK(motion_controller_stop(&c, &none) == MOTION_NO_MOTION);
+            CHECK(motion_stop(&state, &none, &stop) == MOTION_NO_MOTION);
         }
     }
     CHECK(motion_controller_stop(&c, NULL) == MOTION_INVALID_INPUT);

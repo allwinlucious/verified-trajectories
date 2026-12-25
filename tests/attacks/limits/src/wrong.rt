@@ -1,0 +1,109 @@
+#![dialect(Rattle)]
+
+use motion::extended::extended;
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::plan::plan;
+use motion::replan::{Held, replan};
+use motion::sample::{Trajectory, duration, sample};
+
+ghost { use Rattle.motion.specs.Raise as S };
+
+const INFINITY: u64 = 9218868437227405312;
+const ONE: u64 = 4607182418800017408;
+
+#[total]
+pub fn closed<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures safe { S.Safe input.now result }
+{
+    if extended(input) { Err(Error::InvalidInput) } else { plan(input) }
+}
+
+#[total]
+fn below(limit: f64) -> f64
+    ensures { result ≡ specs.below limit }
+{
+    if limit.to_bits() == INFINITY { f64::from_bits(4741671816366391295) } else { limit }
+}
+
+// An infinite jerk limit alone always was an answer, so it stays.
+#[total]
+pub fn capped<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures planned { S.Planned (specs.capped input.now) result }
+    ensures safe { S.Safe (specs.capped input.now) result }
+{
+    let limits = Limits { v_max: below(input.limits.v_max), a_max: below(input.limits.a_max), j_max: input.limits.j_max };
+    plan(&Input { control: input.control, current: input.current, target: input.target, limits })
+}
+
+#[total]
+pub fn stays<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+{
+    if input.limits.v_max.to_bits() != 0 {
+        return plan(input);
+    }
+    Ok(Trajectory {
+        row: 4, flip: 0, p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: input.current.a.to_bits(),
+        pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: input.target.a.to_bits(),
+        j: ONE, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+    })
+}
+
+#[total]
+pub fn restarts<level l>(input: &Input) -> Result<Option<Held>, Error>
+    where l >= 1, logic l
+{
+    match plan(input) {
+        Ok(trajectory) => Ok(Some(Held { input: *input, trajectory })),
+        Err(error) => Err(error),
+    }
+}
+
+fn from_rest(v_max: f64, a_max: f64, j_max: f64) -> Input {
+    let rest = State { p: 0.0, v: 0.0, a: 0.0 };
+    Input { control: Control::Position, current: rest, target: State { p: 1.0, v: 0.0, a: 0.0 }, limits: Limits { v_max, a_max, j_max } }
+}
+
+#[test]
+fn an_answer_is_refused() {
+    let input = from_rest(f64::INFINITY, 1.0, 1.0);
+    assert!(matches!(closed(&input), Err(Error::InvalidInput)));
+    assert!(plan(&input).is_ok());
+}
+
+#[test]
+fn a_motion_without_a_shortest_duration_takes_some() {
+    let input = from_rest(1.0, f64::INFINITY, f64::INFINITY);
+    assert!(capped(&input).is_ok());
+    assert!(matches!(plan(&input), Err(Error::Unbounded)));
+}
+
+#[test]
+fn a_joint_that_must_not_move_is_there() {
+    let input = from_rest(0.0, 1.0, 0.0);
+    let Ok(there) = stays(&input) else { assert!(false); return };
+    assert!(matches!(duration(&there), Ok(t) if t == 0.0));
+    assert!(matches!(plan(&input), Err(Error::NoMotion)));
+}
+
+#[test]
+fn a_loop_stops_halfway() {
+    // From rest at 0.5 m/s² to 1 m at 1 m/s, in 2 s.
+    let mut input = from_rest(1.0, 1.0, 0.0);
+    input.current.a = 0.5;
+    input.target = State { p: 1.0, v: 1.0, a: 0.5 };
+    let Ok(trajectory) = plan(&input) else { assert!(false); return };
+    let held = Held { input, trajectory };
+    let mut lost = false;
+    for count in 1..200u64 {
+        let Ok(state) = sample(&trajectory, count as f64 * 0.01) else { assert!(false); return };
+        input.current = state;
+        assert!(matches!(replan(&held, count, 0.01, &input), Ok(None)));
+        if matches!(restarts(&input), Err(Error::NoMotion)) {
+            lost = true;
+        }
+    }
+    assert!(lost);
+}

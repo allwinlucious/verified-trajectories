@@ -53,9 +53,9 @@ answers of fifteen kinds do not meet the contract. For several joints on the lin
 [`tests/check_joint_modes.py`](../../tests/check_joint_modes.py) works through the C library and Python. It decides from the
 spec who answers for each joint and compares the words, and it computes the motion of a joint that is off and the speeds itself.
 
-- 3,030 calls with 1 to 32 joints, 0 failures: 2,669 plans, 118 `Line`, 222 `SpeedLimit`, 17 `InvalidInput`,
-  4 `TrajectoryDuration`. The joints in another order get the same answers in that order.
-- 1,000 groups that move or have a setting are checked by themselves, 532 of them with joints on a line, which have to be at the same share of their ways at every time: one duration, both ends, the limits, that position, speed and acceleration belong together, and on
+- 3,049 calls with 1 to 32 joints, 0 failures: 2,689 plans, 109 `Line`, 220 `SpeedLimit`, 11 `InvalidInput`,
+  4 `TrajectoryDuration`, and 16 errors that only infinite and zero limits have. The joints in another order get the same answers in that order.
+- 1,257 groups that move or have a setting are checked by themselves, 629 of them with a joint without a speed or acceleration limit, and 674 with joints on a line, which have to be at the same share of their ways at every time: one duration, both ends, the limits, that position, speed and acceleration belong together, and on
   fractions that nothing shorter is possible, or no smaller number of cycles.
 - Against Ruckig, through its public interface with a setting for each joint: the figures are
   [in the spec](../../spec/many-axes-modes.md#compared-with-ruckig).

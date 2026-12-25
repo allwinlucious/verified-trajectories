@@ -57,10 +57,15 @@ uint32_t motion_controller_update(motion_controller *MOTION_RESTRICT controller,
 
 /* The protective stop: from the next update on, the axis brakes to rest from the last commanded
  * state under these limits, whatever input the updates get, until motion_controller_release. All
- * three limits are read and must be in range, as in motion_input; only j_max may be INFINITY, for no
- * jerk limit. On anything but MOTION_OK (no state commanded yet, limits out of range, an
- * acceleration past a_max, a stop of more than 7000 s) the controller is left as it was, and DOES
- * NOT STOP: check what it returns. */
+ * three limits are read, and each is in [1e-6, 1e9), or INFINITY for no limit, or 0, as in
+ * motion_limits. The stop may pass v_max, also a v_max of 0.
+ * On anything but MOTION_OK the controller is left as it was, and DOES NOT STOP: check what it
+ * returns. The causes:
+ * - MOTION_INVALID_INPUT: no state commanded yet, a limit out of range, an acceleration past a_max.
+ * - MOTION_TRAJECTORY_DURATION: a stop of more than 7000 s.
+ * - MOTION_NO_MOTION: a_max or j_max is 0, and the axis cannot come to rest with it.
+ * - MOTION_UNBOUNDED: the axis moves, and a_max and j_max are both INFINITY, so no stop is the fastest.
+ * - MOTION_LIMIT_RANGE: without a_max the stop might need an acceleration of 1e9 or more. */
 uint32_t motion_controller_stop(motion_controller *MOTION_RESTRICT controller,
                                 const motion_limits *MOTION_RESTRICT limits);
 

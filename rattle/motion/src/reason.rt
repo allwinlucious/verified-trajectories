@@ -6,10 +6,12 @@ use ramps::input::{finite, limit, within};
 use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
 
 use crate::axes::{Axis, near};
+use crate::extended::{extended, frozen, served, speeding};
 use crate::input::{Control, Input};
 use crate::plan::{INFINITY, near as close, relaxed, settled, zero};
 
-ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, Checked, Checks, First, Holds, Keeps, Keeping, Moderate, Raised, Settles, about, named, number, unlimited };
+ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, Checked, Checks, First, Holds, Keeps, Keeping, Moderate, Raised, Settles, Escapes, HoldsAt, HoldsOpen, about, named, number, unlimited };
+ghost { from Rattle.motion.specs use Speeding };
 ghost { from Rattle.motion.types use Position };
 ghost { from Rattle.position_jerk_general.specs use Turns };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
@@ -82,7 +84,7 @@ fn rule_at(k: u32) -> Rule
 
 // Whether the acceleration b can be removed from the speed u at the jerk j within the speed v.
 #[total]
-fn turns(u: &D, b: &D, v: &D, j: &D) -> bool
+pub(crate) fn turns(u: &D, b: &D, v: &D, j: &D) -> bool
     requires { (u.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (v.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
     ensures { result ≡ true → Turns u.now.0 b.now.0 v.now.0 j.now.0 }
     ensures back { result ≡ false → ¬ (Turns u.now.0 b.now.0 v.now.0 j.now.0) }
@@ -132,7 +134,10 @@ fn applying(input: &Input) -> u64
 // the speed limit `r` that applies.
 #[total]
 fn turning_back(input: &Input, r: u64, u: u64, b: u64, mirrored: bool) -> bool
-    requires { (input.now.control ≡ Position) × (unlimited input.now ≡ false) × Before (Holds input.now) 19 }
+    requires {
+        (input.now.control ≡ Position) × (unlimited input.now ≡ false)
+        × Before (HoldsAt input.now.control (unlimited input.now) input.now) 19
+    }
     requires raised { Raised input.now r }
     ensures { result ≡ true → Settles input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)) }
     ensures back {
@@ -163,13 +168,14 @@ fn acceleration_within(a0: u64, a: u64) -> bool
     limit(r) && within(a0, r)
 }
 
-// Whether the input keeps to the rule, given that it keeps to every rule before it. `speed` is the limit that applies.
+// Whether an input with usual limits keeps to the rule, given that it keeps to every rule before it. `speed` is the limit that
+// applies.
 #[total]
-fn holds(input: &Input, speed: u64, rule: Rule) -> bool
-    requires { Before (Holds input.now) (number rule) }
+fn holds_usual(input: &Input, speed: u64, rule: Rule) -> bool
+    requires { Before (HoldsAt input.now.control (unlimited input.now) input.now) (number rule) }
     requires raised { Raised input.now speed }
-    ensures { result ≡ true → Holds input.now rule }
-    ensures back { result ≡ false → ¬ (Holds input.now rule) }
+    ensures { result ≡ true → HoldsAt input.now.control (unlimited input.now) input.now rule }
+    ensures back { result ≡ false → ¬ (HoldsAt input.now.control (unlimited input.now) input.now rule) }
 {
     let placed = match input.control {
         Control::Position => true,
@@ -203,6 +209,83 @@ fn holds(input: &Input, speed: u64, rule: Rule) -> bool
     }
 }
 
+// The acceleration b can be taken away from the speed u within the speed limit r, if there is one.
+#[total]
+fn escapes(input: &Input, r: u64, u: u64, b: u64, mirrored: bool) -> bool
+    requires { Speeding input.now r }
+    requires asked {
+        (input.now.control ≡ Position) × (specs.extended input.now ≡ true) × (specs.frozen input.now ≡ false)
+        × Before (Holds input.now) 19
+    }
+    ensures { result ≡ true → Escapes input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)) }
+    ensures back {
+        result ≡ false → ¬ (Escapes input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)))
+    }
+{
+    let j = decode(input.limits.j_max.to_bits());
+    let change = if mirrored { minus(decode(b)) } else { decode(b) };
+    r == INFINITY || turns(&decode(u), &change, &decode(r), &j)
+}
+
+// The same with an infinite or a zero limit, for the rules after those of the limits.
+#[total]
+fn holds_open(input: &Input, speed: u64, rule: Rule) -> bool
+    requires { Speeding input.now speed }
+    requires later { 6 < number rule }
+    requires asked { (specs.extended input.now ≡ true) × Before (Holds input.now) (number rule) }
+    ensures { result ≡ true → HoldsOpen input.now.control (unlimited input.now) input.now rule }
+    ensures back { result ≡ false → ¬ (HoldsOpen input.now.control (unlimited input.now) input.now rule) }
+{
+    let placed = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    let unlimited = input.limits.j_max.to_bits() == INFINITY;
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let v = input.limits.v_max.to_bits();
+    let a = input.limits.a_max.to_bits();
+    match rule {
+        Rule::CurrentPosition => finite(input.current.p.to_bits()),
+        Rule::CurrentVelocity => finite(v0),
+        Rule::CurrentAcceleration => unlimited || finite(a0),
+        Rule::TargetPosition => !placed || finite(input.target.p.to_bits()),
+        Rule::TargetVelocity => finite(vf),
+        Rule::TargetAcceleration => finite(af),
+        Rule::TargetNotHeld => !unlimited || zero(af),
+        Rule::TargetPastSpeed => frozen(input) || !placed || v == INFINITY || within(vf, v),
+        Rule::TargetPastAcceleration => frozen(input) || unlimited || a == INFINITY || within(af, a),
+        Rule::CurrentPastSpeed => frozen(input) || !placed || v == INFINITY || close(v0, v),
+        Rule::CurrentPastAcceleration => frozen(input) || unlimited || a == INFINITY || close(a0, a),
+        Rule::NoStop => frozen(input) || !placed || unlimited || escapes(input, speed, v0, a0, false),
+        Rule::TargetUnreachable => frozen(input) || !placed || unlimited || escapes(input, speed, vf, af, true),
+        _ => true,
+    }
+}
+
+// Whether any input keeps to the rule, given that it keeps to every rule before it.
+#[total]
+fn holds(input: &Input, special: bool, speed: u64, rule: Rule) -> bool
+    requires { Before (Holds input.now) (number rule) }
+    requires which { special ≡ specs.extended input.now }
+    requires raised { cond special (Speeding input.now speed) (Raised input.now speed) }
+    ensures { result ≡ true → Holds input.now rule }
+    ensures back { result ≡ false → ¬ (Holds input.now rule) }
+{
+    match rule {
+        Rule::Control | Rule::Line | Rule::Joints => true,
+        Rule::SpeedLimit => match input.control {
+            Control::Position => served(input.limits.v_max.to_bits()),
+            Control::Velocity => true,
+        },
+        Rule::AccelerationLimit => served(input.limits.a_max.to_bits()),
+        Rule::JerkLimit => served(input.limits.j_max.to_bits()),
+        _ => if special { holds_open(input, speed, rule) } else { holds_usual(input, speed, rule) },
+    }
+}
+
 // The value that the rule is about.
 #[total]
 fn named_value(input: &Input, rule: Rule) -> f64
@@ -227,11 +310,12 @@ fn named_value(input: &Input, rule: Rule) -> f64
 fn broken(input: &Input) -> Option<Rule>
     ensures { First (Holds input.now) result }
 {
-    let speed = applying(input);
+    let special = extended(input);
+    let speed = if special { speeding(input) } else { applying(input) };
     let mut k: u32 = 1;
     while k <= 20 {
         let rule = rule_at(k);
-        if !holds(input, speed, rule) {
+        if !holds(input, special, speed, rule) {
             return Some(rule);
         }
         k += 1;
@@ -239,7 +323,8 @@ fn broken(input: &Input) -> Option<Rule>
     None
 }
 
-/// Why `plan` refuses this input as invalid: the first rule that it breaks. None means that `plan` does not.
+/// Why `plan` refuses this input as invalid: the first rule that it breaks. None means that `plan` does not. The other errors
+/// (`NoMotion`, `Unbounded`, `LimitRange`, `TrajectoryDuration`) say their reason themselves.
 #[total]
 pub fn check<level l>(input: &Input) -> Option<Reason>
     where l >= 1, logic l

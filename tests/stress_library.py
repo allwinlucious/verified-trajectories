@@ -20,6 +20,7 @@ sample of the plan before, to count refusals and moves whose remaining time grow
 A crash or a call of more than 30 s kills the worker, and the report names the input it was on.
 """
 import argparse
+import bisect
 import ctypes
 import json
 import math
@@ -38,6 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import motion  # noqa: E402
 
+import check_unlimited as open_limits  # noqa: E402
 import stress  # noqa: E402
 from common import (EPS, EPS_STATE, ETA, ETA_STATE, L_LO, POSITION_STILL, T_HI, WIDE_L_HI, check_least,
                     check_optimal, cmp, compare_position_jerk_state_time, compare_position_jerk_time,
@@ -50,13 +52,24 @@ INF, NAN = math.inf, math.nan
 TAU = Q(1, 10**12)
 ROOM = 1 + 2*TAU
 MAX = Q(sys.float_info.max)
-NAMES = {0: "ok", 1: "ErrorInvalidInput", 2: "ErrorTrajectoryDuration"}
+NAMES = {0: "ok", 1: "ErrorInvalidInput", 2: "ErrorTrajectoryDuration", 6: open_limits.STUCK, 7: open_limits.OPEN, 8: open_limits.RANGE}
 KEEP = 12
 MARK = 0x5a5a5a5a  # what the output holds before a call, to see an error write to it
 
 
 def limit(x):
     return math.isfinite(x) and L_LO <= Q(x) < WIDE_L_HI
+
+
+def within(x, limit_):
+    """Whether x keeps to a limit up to what the library allows; an infinite one asks nothing, and zero has no room."""
+    return limit_ == INF or abs(x) <= ROOM*Q(limit_)
+
+
+def extended(case):
+    """Whether a limit that is read is infinite or zero, and all of them are served. An infinite jerk limit alone is not meant."""
+    read = case[7:] if case[0] == "position" else case[8:]
+    return all(x == 0 or x == INF or limit(x) for x in read) and (0 in read or INF in read[:-1])
 
 
 def exact_float(x):
@@ -126,6 +139,8 @@ def problem(case):
 
 def cause(case):
     """Why the spec refuses a case that `problem` calls ErrorInvalidInput: the first broken rule."""
+    if extended(case):
+        return "a state that is not finite or past a limit, next to an infinite or a zero limit"
     control, p0, v0, a0, pf, vf, af, v, a, j = case
     position, jerk = control == "position", j != INF
     if not all(map(math.isfinite, [p0, v0, vf, af] + [pf]*position + [a0]*jerk)):
@@ -409,8 +424,232 @@ class Library:
         return self.lib.motion_duration(raw, out), out.value
 
 
+# ---- A start that misses a limit by its rounding: the section of that name in spec/library-and-online-loop.md.
+
+CAP = 1024  # the largest raise, in binary64 numbers
+TOP = math.nextafter(1e9, 0)  # the largest limit
+
+
+def raised(case, k):
+    """The case under limits raised by k binary64 numbers each, but to none from 1e9 on. A speed limit counts in position control only."""
+    def bump(x):
+        return min(TOP, struct.unpack("d", struct.pack("Q", struct.unpack("Q", struct.pack("d", x))[0] + k))[0]) if limit(x) else x
+    v, a, j = case[7:]
+    return (*case[:7], bump(v) if case[0] == "position" else v, bump(a), bump(j))
+
+
+ROOMY = 999999999.  # the largest speed limit under which every state of a raised motion is surely one that `plan` accepts
+
+
+def under_way(case):
+    """Whether the joint starts in motion and has a target in motion, no limit is zero, and its speeds stay clear of 1e9 under a raise."""
+    return 0 not in (case[7:] if case[0] == "position" else case[8:]) and any(case[2:4]) and any(case[5:7]) and (case[0] == "velocity" or case[7] == INF or case[7] <= ROOMY)
+
+
+def contained(case):
+    """Whether the start is within the limits, and in position control also the speed that is left without its acceleration."""
+    control, _, v0, a0, *_, v, a, j = case
+    if j != INF and abs(a0) > a:
+        return False
+    return control == "velocity" or v == INF or max(abs(Q(v0)), 0 if j == INF else abs(Q(v0) + Q(a0)*abs(Q(a0))/(2*Q(j)))) <= Q(v)
+
+
+def raise_of(case, raw):
+    """How far the limits of an answer are raised, by the limit that its words repeat, or if that is the largest limit by the motion. 0 where that cannot be a raise."""
+    if not under_way(case):
+        return 0
+    if raw.row == 6:  # scurve chooses its own jerk, so its words show no raise. It only helps where the time was too long.
+        ks = range(CAP + 1) if problem(case)[0] == stress.check.TOO_LONG else (0,)
+        return min(bisect.bisect_left(ks, True, key=lambda k: least(raised(case, k)) != INF), CAP) if len(ks) > 1 else 0
+    if extended(case) and not any(raw.words[8:]):
+        return 0  # it is there, and the words show no limit
+    word, given = {0: (raw.words[8] % 2**63, case[8]), 2: (raw.words[7], case[8])}.get(raw.row, (raw.words[6], case[9]))
+    k = word - struct.unpack("Q", struct.pack("d", given))[0]
+    if limit(given) and word == struct.unpack("Q", struct.pack("d", TOP))[0]:
+        return shown(case, raw, k)  # this limit went no further, so it doesn't show how far the others did
+    return k if 0 < k < 2**20 and limit(given) else 0
+
+
+def shown(case, raw, first):
+    """The least raise from `first` on, with which the limit that the words repeat reaches the largest one, under which the motion keeps to its limits, 0 for none. It is at most the one that was used, so
+    the checks of the limits are as strict or stricter. A raise further than it takes is seen only as far as the motion shows it."""
+    def keeps(k):
+        try:
+            one_verdict(raised(case, k), 0, raw, case)
+        except ValueError as e:
+            return str(e) not in ("acceleration over limit", "speed over limit")
+        return True
+    return first + min(bisect.bisect_left(range(first, CAP + 1), True, key=keeps), max(CAP - first, 0))
+
+
+def least(case):
+    """The least time under these limits, from below and to a relative 1e-20: None for an invalid input, INF past 7000 s."""
+    if extended(case):
+        return open_least(case)
+    error, row, cap, top = problem(case)
+    if error == stress.INVALID:
+        return None
+    if error == stress.check.TOO_LONG:
+        return INF
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    d, dv = Q(pf) - Q(p0) if control == "position" else None, Q(vf) - Q(v0)
+    if error == "ask":
+        lo = pjgeneral_bounds((d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j)))[0]
+        return INF if lo > T_HI else lo
+    compare = {"velocity": lambda t: cmp(t*Q(a), abs(dv)),
+               "scurve": lambda t: compare_ramp_time(t, abs(dv), top, Q(j)),
+               "velocity_state": lambda t: compare_velocity_state_time(t, Q(v0), Q(a0), Q(vf), Q(af), top, Q(j)),
+               "position_state": lambda t: compare_position_state_time(t, d, Q(v0), Q(vf), cap, Q(a)),
+               }.get(row, lambda t: compare_position_jerk_state_time(t, d, Q(v0), Q(vf), cap, top, Q(j)))
+    return least_by(compare)
+
+
+def least_by(compare):
+    lo, hi = Q(0), T_HI
+    while hi - lo > hi/2**70 + ETA:
+        mid = (lo + hi)/2
+        lo, hi = (mid, hi) if compare(mid) < 0 else (lo, mid)
+    return lo
+
+
+def open_least(case):
+    """The same with an infinite limit and none of zero."""
+    asked = open_problem(case)
+    if isinstance(asked, str):
+        return 0 if asked == open_limits.STILL else None
+    motion = open_limits.problem(*asked)
+    right = motion.expected()
+    if right != "ok":
+        return {stress.check.TOO_LONG: INF, open_limits.STILL: 0}.get(right)
+    if isinstance(motion, open_limits.Jerk):
+        return pjgeneral_bounds(motion.real())[0]
+    return least_by(lambda t: motion.compare(t, motion.real_limit()))
+
+
+SAVED = 1 + Q(1, 2**10)
+NEAR, TINY = 1 + Q(1, 10**9), Q(1, 10**300)  # room for the errors of the solvers, underflow too, where two durations are compared
+
+
 def verdict(case, code, raw):
-    """Checks the status and the words of a trajectory. Returns (status, row, phases or None, duration or None)."""
+    """Checks the status and the words of a trajectory, and that the limits are raised where a raise saves a detour, by no more
+    than it takes. Returns (status, row, phases or None, duration or None)."""
+    k = 0 if code else raise_of(case, raw)
+    if not k:
+        out = one_verdict(case, code, raw)
+        if out[0] in ("ok", stress.check.TOO_LONG) and under_way(case):
+            most = raised(case, CAP)
+            quick, slow = least(most), INF if out[3] is None else out[3]
+            require(quick is not None or not contained(most), "limits raised out of their range")
+            require(quick == INF or not contained(most) or slow != INF and slow <= SAVED*quick*NEAR + TINY, "a detour that a raise saves")
+        return out
+    require(k <= CAP, "limits raised past the cap")
+    require(contained(raised(case, k)), "limits raised for a start that is not within them")
+    out = one_verdict(raised(case, k), code, raw, case)
+    fewer = raised(case, k - 1)
+    slow, before = least(case), least(fewer) if contained(fewer) else INF
+    require(slow is not None, "expected ErrorInvalidInput")
+    require(slow == INF or SAVED*out[3] <= slow*NEAR + TINY, "limits raised without need")
+    require(k == 1 or raw.row == 6 or before == INF or slow != INF and SAVED*before*NEAR + TINY >= slow, "limits raised by more than it takes")
+    SEEN["raised"] += 1
+    return out
+
+
+def applied(x, limit_):
+    """The limit that applies to a current state x: raised to it where x is past it by no more than the tolerance."""
+    return abs(x) if limit_ < abs(x) and abs(Q(x)) <= (1 + TAU)*Q(limit_) else limit_
+
+
+def open_problem(case):
+    """What spec/unlimited-and-zero-limits.md asks for: an error or "still", or (kind, numbers) for its own checker."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    if control == "velocity" and j == INF:
+        if not all(map(math.isfinite, (p0, v0, vf))) or af != 0:
+            return stress.INVALID
+        return open_limits.STILL if v0 == vf else open_limits.STUCK if a == 0 else open_limits.OPEN
+    ends = (p0, v0, vf, af) + ((a0,) if j < INF else ()) + ((pf,) if control == "position" else ())
+    if not all(map(math.isfinite, ends)):
+        return stress.INVALID
+    if 0 not in (case[7:] if control == "position" else case[8:]):
+        # With a zero limit a state past a limit has no motion, which the checker of the layer decides.
+        speeds = [(vf, v0, v)] if control == "position" else []
+        for target, current, top in speeds + ([(af, a0, a)] if j < INF else []):
+            if top < INF and not (abs(target) <= top and abs(Q(current)) <= (1 + TAU)*Q(top)):
+                return stress.INVALID
+    top = applied(a0, a) if a < INF else a
+    if control == "velocity":
+        return "anyvelocity", (v0, a0, vf, af, top, j)
+    cap = applied(v0, v) if v < INF else v
+    if v < INF and limit(j):
+        settled_ = abs(Q(v0) + Q(a0)*abs(Q(a0))/(2*Q(j)))
+        if Q(cap) < settled_ <= (1 + TAU)*Q(v):
+            cap = float(settled_) if Q(float(settled_)) >= settled_ else up(float(settled_))
+    return "anyposition", (p0, pf, v0, a0, vf, af, cap, a if j == INF else top, j)
+
+
+def open_verdict(case, code, raw, given=None):
+    """`one_verdict` for a case with an infinite or a zero limit. The least time, and whether there is a motion at all, are decided
+    by check_unlimited from the inputs alone."""
+    status = NAMES.get(code, f"code {code}")
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    if code:
+        require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
+    asked = open_problem(case)
+    if code and isinstance(asked, tuple):
+        open_limits.check_line(*asked, [status])
+        return status, None, None, None
+    right = asked if isinstance(asked, str) else open_limits.problem(*asked).expected()
+    if code or right not in ("ok", open_limits.STILL, open_limits.STEADY):
+        require(status == right, f"{status}, expected {right}")
+        return status, None, None, None
+    w = [f for f in ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents]
+    solved = right == "ok"
+    row = {("velocity", True): "velocity", ("velocity", False): "velocity_state", ("position", True): "position_state",
+           ("position", False): "position_jerk_general" if solved else "position_jerk_state"}[control, j == INF]
+    names = "p0 v0 a0 pf vf af j lim".split()
+    want = (p0, v0, 0.0 if j == INF else a0, pf if control == "position" else 0.0, vf, af, j if solved and j < INF else 1.0,
+            a if solved and row == "position_state" else 0.0)
+    for name, word, x in zip(names, raw.words, want):
+        require(word == struct.unpack("Q", struct.pack("d", x))[0], f"the word {name} is not that of the input")
+    fast, hard = (given or case)[7:9]
+    if not solved:
+        require(raw.flip == 0 and w[0] == w[2] == w[3] == w[4] == 0 and (w[1] == 0 or right == open_limits.STEADY), "phases where none belong")
+        if isinstance(asked, tuple):
+            open_limits.check_line(*asked, ["ok", right] + [repr(w[1])]*(right == open_limits.STEADY))
+    elif row == "position_jerk_general":
+        stands = (repr(open_limits.stand_in(x)) for x in asked[1][6:8])
+        open_limits.check_line(*asked, ["ok", "jerk", "-1" if raw.flip else "1", *map(repr, w), *stands])
+    else:
+        require(w[3] == w[4] == 0, "phases that the row does not have")
+        top = asked[1][-2 if control == "velocity" else -3]
+        open_limits.check_line(*asked, ["ok", "rate", str(raw.flip), *map(repr, w[:3]), repr(open_limits.stand_in(top))])
+    plan = phases(case, raw, row)
+    T = sum(t for t, _, _ in plan)
+    state = Q(p0), Q(v0), Q(0) if j == INF else Q(a0)
+    for length, start, jerk in plan:
+        require(length >= 0, "negative phase")
+        begin = state if start is None else (state[0], state[1], start)
+        state = advance(state, length, start, jerk)
+        if not length:
+            continue
+        require(within(begin[2], hard) and within(state[2], hard), "acceleration over limit")
+        require(j == INF or abs(jerk) <= Q(j), "jerk over limit")
+        if control == "position":
+            speeds = [begin[1], state[1]]
+            if jerk and 0 < -begin[2]/jerk < length:
+                speeds.append(begin[1] - begin[2]**2/(2*jerk))
+            require(all(within(x, fast) for x in speeds), "speed over limit")
+    if not solved:
+        sizes = abs(Q(v0)) + abs(Q(vf))
+        rooms = (0, abs(Q(vf) - Q(v0))/2**52 + 3*ETA*abs(Q(af)), sizes*T/2**50 + (sizes + 1)/2**1000) if T else (0, 0, 0)
+        misses = state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else 0
+        require(all(abs(miss) <= room for miss, room in zip(misses, rooms)), "ends off the target")
+    return status, row, plan, T
+
+
+def one_verdict(case, code, raw, given=None):
+    """The checks of `verdict` for the answer of one solve under the limits of the case. The motion keeps to those of `given`."""
+    if extended(case):
+        return open_verdict(case, code, raw, given)
     status = NAMES.get(code, f"code {code}")
     error, row, cap, top = problem(case)
     bounds = None
@@ -446,19 +685,20 @@ def verdict(case, code, raw):
     require(T <= T_HI + past, "duration over 7000 s")
     state = Q(p0), Q(v0), Q(0) if j == INF else Q(a0)
     most_a, most_v = allowances(row, case, cap, top)
-    most_a = min(most_a, ROOM*Q(a))
+    hard, fast = (given or case)[8], (given or case)[7]
+    most_a = min(most_a, ROOM*Q(hard))
     for length, start, jerk in plan:
         begin = state if start is None else (state[0], state[1], start)
         state = advance(state, length, start, jerk)
         if not length:
             continue
         require(max(abs(begin[2]), abs(state[2])) <= most_a, "acceleration over limit")
-        require(j == INF or abs(jerk) <= Q(j), "jerk over limit")
+        require(j == INF or abs(jerk) <= Q(j), "jerk over limit")  # and j is at most 2^-42 past the one given
         if control == "position":
             speeds = [begin[1], state[1]]
             if jerk and 0 < -begin[2]/jerk < length:
                 speeds.append(begin[1] - begin[2]**2/(2*jerk))
-            require(max(map(abs, speeds)) <= min(most_v, ROOM*Q(v)), "speed over limit")
+            require(max(map(abs, speeds)) <= min(most_v, ROOM*Q(fast)), "speed over limit")
     names = zip("avp", (state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else Q(0)),
                 end_room(row, case, T, cap, top))
     for name, miss, room in names:
@@ -480,9 +720,9 @@ def check_sample(library, case, plan, row, raw, T, t):
         return None, used
     require(code == 0 and got == expected, f"sample({t!r}) = {got}, code {code}, not {expected}")
     control, *_, af, v, a, _ = case
-    require(abs(Q(got[2])) <= ROOM*Q(a), f"sample({t!r}) is over the acceleration limit")
+    require(within(Q(got[2]), a), f"sample({t!r}) is over the acceleration limit")
     if control == "position" and (t <= T or af == 0):
-        require(abs(Q(got[1])) <= ROOM*Q(v), f"sample({t!r}) is over the speed limit")
+        require(within(Q(got[1]), v), f"sample({t!r}) is over the speed limit")
     return got, used
 
 
@@ -503,9 +743,9 @@ def check_grid(library, case, plan, row, raw, T, n=24):
             dt, now = Q(t) - Q(before), tuple(map(Q, got))
             dp, dv, da = (y - x for x, y in zip(last, now))
             ep, ev, ea = (Q(math.ulp(float(x)) + math.ulp(float(y))) for x, y in zip(last, now))
-            require(j == INF or abs(da) <= Q(j)*dt + ea, f"the acceleration jumps before {t!r}")
-            require(abs(dv) <= ROOM*Q(a)*dt + ev, f"the velocity jumps before {t!r}")
-            require(abs(dp - last[1]*dt) <= ROOM*Q(a)*dt*dt/2 + ev*dt + ep, f"the position jumps before {t!r}")
+            require(j == INF or abs(da) <= (1 + TAU)*Q(j)*dt + ea, f"the acceleration jumps before {t!r}")
+            require(a == INF or abs(dv) <= ROOM*Q(a)*dt + ev, f"the velocity jumps before {t!r}")
+            require(a == INF or abs(dp - last[1]*dt) <= ROOM*Q(a)*dt*dt/2 + ev*dt + ep, f"the position jumps before {t!r}")
             if row in ahead:
                 k, goal, start = ahead[row]
                 step = (dp, dv)[k]
@@ -743,7 +983,7 @@ def work(path, ruckig, seed, until, mark, results, ends=False):
         for i, why in gone.items():
             note(f"Ruckig: {why}", batch[int(i)], why)
         for i, tokens in theirs.items():
-            if i not in seen:
+            if i not in seen or extended(batch[int(i)]):  # check_unlimited.py compares those, by their ends too
                 continue
             (status, T), case, t = seen[i], batch[int(i)], float(tokens[1])
             if int(tokens[0]) < 0 or not math.isfinite(t):

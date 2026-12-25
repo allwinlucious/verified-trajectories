@@ -1,0 +1,370 @@
+-- Motions whose acceleration never changes: what they keep to, and what the rounded duration of one misses. With an infinite or
+-- a zero limit those are the motion of 0 s and the one in which nothing but the acceleration it has is left. Nothing here cites
+-- a goal.
+from RattleGenerated.Prelude use Bool, List, eqb, ℕ, ⊤, [], ◌∷◌, ◌≡◌, ◌⊎◌
+from Prim.Native.Nat use ◌^◌
+from Rattle.motion.specs use
+    value, mag, Phase, State3, advance, enter, full, sign, initial, exact, target, reached, length-of, six-jj, Size, Scale, Accelerates, Speeds,
+    Jerks, Holds-exact, Holds-target, Timely, a-target, v-target, p-target, a-start, v-start, p-start, velocity_row
+from Rattle.motion.types use sample-Trajectory, input-Input, Position
+from Rattle.motion.specs.Lemmas.Facts use which, leb_yes, of_path
+from Rattle.motion.crate.proofs.Finish use accelerations, velocities, holds-exact, holds-target
+from Rattle.motion.crate.proofs.Path use phases, Lengths, Along, run, sum, exact-inside, length-is, mag-within, timely-by
+from Rattle.motion.crate.proofs.Plain use Fit
+from Rattle.motion.crate.proofs.Reals use down-to, radd, rmul, rneg, rsub
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Proofs.Real use of_abs_le, rat-add, rat-mul, rat-sub, rat_mono, rat_reflects
+use RattleFloats.Solve.Real as R
+from native.Rat use leb→≤, total, ≤_antisymm, ≤_dec
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+zz : Q0 ≼ Q0
+zz = lin tt (reify atom) unfold follows in tt
+
+-- ---- Phases that leave the acceleration a as it is.
+
+-- It sets none but a, and has no jerk or no length.
+abbrev pub Flat : ℚ → Phase → Type 0
+Flat a p = (cond p.1 p.2 a ≡ a) × ((sign p.3 ≡ Q0) ⊎ (p.0 ≡ Q0)) × (Q0 ≼ p.0)
+
+abbrev pub All-flat : ℚ → List Phase → Type 0
+All-flat a [] = ⊤
+All-flat a (p ∷ ps) = Flat a p × All-flat a ps
+
+pub flat-lengths : (a : ℚ) (ps : List Phase) → All-flat a ps → Lengths ps
+flat-lengths a [] h = tt
+flat-lengths a (p ∷ ps) h = (h.0.2, flat-lengths a ps h.1)
+
+flat-sum : (a : ℚ) (ps : List Phase) → All-flat a ps → Q0 ≼ sum ps
+flat-sum a [] h = zz
+flat-sum a (p ∷ ps) h = lin (h.0.2 & flat-sum a ps h.1) (reify atom) unfold follows in tt
+
+nowhere : (k : ℚ) (s : State3) → advance k Q0 s ≡ advance Q0 Q0 s
+nowhere k s =
+    let a : (advance k Q0 s).0 ≡ (advance Q0 Q0 s).0 = ring (reify atom) (unfold alike in tt) in
+    let w : (advance k Q0 s).1 ≡ (advance Q0 Q0 s).1 = ring (reify atom) (unfold alike in tt) in
+    let q : (advance k Q0 s).2 ≡ (advance Q0 Q0 s).2 = ring (reify atom) (unfold alike in tt) in
+    λ n. (a n, w n, q n)
+
+pub start-is : (s : State3) → advance Q0 Q0 s ≡ s
+start-is s =
+    let a : (advance Q0 Q0 s).0 ≡ s.0 = ring (reify atom) (unfold alike in tt) in
+    let w : (advance Q0 Q0 s).1 ≡ s.1 = ring (reify atom) (unfold alike in tt) in
+    let q : (advance Q0 Q0 s).2 ≡ s.2 = ring (reify atom) (unfold alike in tt) in
+    λ n. (a n, w n, q n)
+
+further : (σ l : ℚ) (s : State3) → advance Q0 l (advance Q0 σ s) ≡ advance Q0 (σ ⊞ l) s
+further σ l s =
+    let a : (advance Q0 l (advance Q0 σ s)).0 ≡ (advance Q0 (σ ⊞ l) s).0 = ring (reify atom) (unfold alike in tt) in
+    let w : (advance Q0 l (advance Q0 σ s)).1 ≡ (advance Q0 (σ ⊞ l) s).1 = ring (reify atom) (unfold alike in tt) in
+    let q : (advance Q0 l (advance Q0 σ s)).2 ≡ (advance Q0 (σ ⊞ l) s).2 = ring (reify atom) (unfold alike in tt) in
+    λ n. (a n, w n, q n)
+
+flat-step : (p : Phase) (s : State3) (l : ℚ) → Flat s.0 p → Q0 ≼ l → l ≼ p.0
+    → advance (sign p.3) l (enter p s) ≡ advance Q0 l s
+flat-step p s l (sets, either, _) low high =
+    (λ n. advance (sign p.3) l (sets n, s.1, s.2))
+    ∙ elim either [
+      | inl none ↦ ap (λ k. advance k l s) none
+      | inr short ↦
+        let l0 : l ≡ Q0 = ≤_antisymm _ _ (lin (high & short) (reify atom) unfold follows in tt) low in
+        ap (λ x. advance (sign p.3) x s) l0 ∙ nowhere (sign p.3) s ∙ ap (λ x. advance Q0 x s) (sym l0)
+    ]
+
+-- A phase from where the motion is after σ.
+flat-from : (p : Phase) (s : State3) (σ l : ℚ) → Flat s.0 p → Q0 ≼ l → l ≼ p.0
+    → advance (sign p.3) l (enter p (advance Q0 σ s)) ≡ advance Q0 (σ ⊞ l) s
+flat-from p s σ l flat low high =
+    let still : s.0 ≡ (advance Q0 σ s).0 = ring (reify atom) (unfold alike in tt) in
+    flat-step p (advance Q0 σ s) l (subst (λ a. Flat a p) still flat) low high ∙ further σ l s
+
+along-from : (P : State3 → Type 0) (ps : List Phase) (s : State3) (σ : ℚ) → All-flat s.0 ps → Q0 ≼ σ
+    → ((τ : ℚ) → Q0 ≼ τ → τ ≼ σ ⊞ sum ps → P (advance Q0 τ s)) → Along P ps (advance Q0 σ s)
+along-from P [] s σ h pos all = tt
+along-from P (p ∷ ps) s σ h pos all =
+    let rest = flat-sum s.0 ps h.1 in
+    let whole : p.0 ≼ p.0 = lin tt (reify atom) unfold follows in tt in
+    ((λ l low high. subst P (sym (flat-from p s σ l h.0 low high))
+        (all (σ ⊞ l) (lin (pos & low) (reify atom) unfold follows in tt) (lin (high & rest) (reify atom) unfold follows in tt))),
+     subst (Along P ps) (sym (flat-from p s σ p.0 h.0 h.0.2 whole))
+       (along-from P ps s (σ ⊞ p.0) h.1 (lin (pos & h.0.2) (reify atom) unfold follows in tt)
+         (λ τ low high. all τ low (lin high (reify atom) unfold follows in tt))))
+
+run-from : (ps : List Phase) (s : State3) (σ : ℚ) → All-flat s.0 ps → run ps (advance Q0 σ s) ≡ advance Q0 (σ ⊞ sum ps) s
+run-from [] s σ h =
+    let e : σ ≡ σ ⊞ Q0 = ring (reify atom) (unfold alike in tt) in
+    ap (λ x. advance Q0 x s) e
+run-from (p ∷ ps) s σ h =
+    let whole : p.0 ≼ p.0 = lin tt (reify atom) unfold follows in tt in
+    let e : σ ⊞ p.0 ⊞ sum ps ≡ σ ⊞ (p.0 ⊞ sum ps) = ring (reify atom) (unfold alike in tt) in
+    ap (run ps) (flat-from p s σ p.0 h.0 h.0.2 whole) ∙ run-from ps s (σ ⊞ p.0) h.1 ∙ ap (λ x. advance Q0 x s) e
+
+pub flat-along : (P : State3 → Type 0) (ps : List Phase) (s : State3) → All-flat s.0 ps
+    → ((τ : ℚ) → Q0 ≼ τ → τ ≼ sum ps → P (advance Q0 τ s)) → Along P ps s
+flat-along P ps s h all =
+    subst (Along P ps) (start-is s) (along-from P ps s Q0 h zz (λ τ low high. all τ low (lin high (reify atom) unfold follows in tt)))
+
+pub flat-run : (ps : List Phase) (s : State3) → All-flat s.0 ps → run ps s ≡ advance Q0 (sum ps) s
+flat-run ps s h =
+    let e : Q0 ⊞ sum ps ≡ sum ps = ring (reify atom) (unfold alike in tt) in
+    ap (run ps) (sym (start-is s)) ∙ run-from ps s Q0 h ∙ ap (λ x. advance Q0 x s) e
+
+-- ---- Such a motion.
+
+-- A speed between those at the two ends of a time.
+between : (v a σ T V : ℚ) → Q0 ≼ σ → σ ≼ T → Size v V → Size (v ⊞ a ⊠ T) V → Size (v ⊞ a ⊠ σ) V
+between v a σ T V low high s e =
+    let gap : Q0 ≼ T ⊟ σ = lin high (reify atom) unfold follows in tt in
+    elim (≤_dec Q0 a) [
+      | inl up ↦
+        (lin (s.0 & up ✕ low) (reify atom) unfold follows in tt, lin (e.1 & up ✕ gap) (reify atom) unfold follows in tt)
+      | inr no' ↦
+        let down : Q0 ≼ qneg a = lin (total _ _ no') (reify atom) unfold follows in tt in
+        (lin (e.0 & down ✕ gap) (reify atom) unfold follows in tt, lin (s.1 & down ✕ low) (reify atom) unfold follows in tt)
+    ]
+
+none-size : (x B : ℚ) → x ≡ Q0 → Q0 ≼ B → Size x B
+none-size x B e h = (lin (e & h) (reify atom) unfold follows in tt, lin (e & h) (reify atom) unfold follows in tt)
+
+abbrev pub Kept : input-Input → sample-Trajectory → ℚ → ℚ → ℚ → Type 0
+Kept i tr T A V =
+    Scale tr × Accelerates tr A × (i.control ≡ Position → Speeds tr V) × ((J : ℚ) → Q0 ≼ J → Jerks tr J)
+    × Holds-exact i tr × Holds-target i tr × Timely tr
+    × ((t : ℚ) → Q0 ≼ t → (exact tr t).0 ≡ value tr.a0)
+    × (reached tr ≡ advance Q0 T (initial tr))
+
+-- At the time scale 1 s, with the duration T.
+pub constant : (i : input-Input) (tr : sample-Trajectory) (T A V : ℚ) → Fit i → value tr.j ≡ 1 // 1 → All-flat (value tr.a0) (phases tr)
+    → sum (phases tr) ≡ T → T ≼ 7001 // 1 → value tr.af ≡ a-target i → value tr.vf ≡ v-target i → value tr.a0 ≡ value tr.af
+    → (i.control ≡ Position → (velocity_row tr.row ≡ Bool.false) × (value tr.pf ≡ p-target i))
+    → Size (value tr.a0) A
+    → (i.control ≡ Position → Size (value tr.v0) V × Size (value tr.v0 ⊞ value tr.a0 ⊠ T) V × Size (value tr.vf) V)
+    → Kept i tr T A V
+constant i tr T A V fit j1 flat total-is brief af-is vf-is same place a-in v-in =
+    let j = value tr.j in
+    let a = value tr.a0 in
+    let s0 = initial tr in
+    let ps = phases tr in
+    let scale : Scale tr = λ back. lin (back & j1) (reify atom) unfold follows in tt in
+    let j0 : Q0 ≼ j = lin j1 (reify atom) unfold follows in tt in
+    let lengths = flat-lengths a ps flat in
+    let long : sum ps ≼ T = lin total-is (reify atom) unfold follows in tt in
+    let along-a = flat-along (λ s. Size s.0 A) ps s0 flat (λ τ low high.
+          let e : a ≡ (advance Q0 τ s0).0 = ring (reify atom) (unfold alike in tt) in
+          subst (λ x. Size x A) e a-in) in
+    let stays = flat-along (λ s. s.0 ≡ a) ps s0 flat (λ τ low high. ring (reify atom) (unfold alike in tt)) in
+    let kept : (t : ℚ) → Q0 ≼ t → (exact tr t).0 ≡ a = λ t t0.
+        exact-inside (λ s. s.0 ≡ a) tr t (lin (j0 ✕ t0) (reify atom) unfold follows in tt) stays refl
+          (λ l _ _.
+            let e : (advance Q0 l (target tr (run ps s0))).0 ≡ value tr.af = ring (reify atom) (unfold alike in tt) in
+            e ∙ sym same) in
+    let speeds : i.control ≡ Position → Speeds tr V = λ is.
+        let (first, last, end) = v-in is in
+        velocities tr V scale (flat-along (λ s. Size s.1 (j ⊠ V)) ps s0 flat (λ τ low high.
+          let b = between (value tr.v0) a τ T V low (lin (high & long) (reify atom) unfold follows in tt) first last in
+          let e : value tr.v0 ⊞ a ⊠ τ ≡ (advance Q0 τ s0).1 =
+              ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊠ value tr.v0 ⊞ a ⊠ τ) (sym j1) ∙ ring (reify atom) (unfold alike in tt) in
+          let e' : V ≡ j ⊠ V = ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊠ V) (sym j1) in
+          subst (λ x. Size x (j ⊠ V)) e (subst (λ x. Size (value tr.v0 ⊞ a ⊠ τ) x) e' b))) first end in
+    let jerks : (J : ℚ) → Q0 ≼ J → Jerks tr J = λ J J0 s t s0' st early.
+        let t0 : Q0 ≼ t = lin (s0' & st) (reify atom) unfold follows in tt in
+        let gap : Q0 ≼ t ⊟ s = lin st (reify atom) unfold follows in tt in
+        let e : (exact tr t).0 ⊟ (exact tr s).0 ≡ Q0 =
+            (λ n. kept t t0 n ⊟ kept s s0' n) ∙ ring (reify atom) (unfold alike in tt) in
+        none-size _ _ e (lin (J0 ✕ gap) (reify atom) unfold follows in tt) in
+    let held : Holds-exact i tr = holds-exact i tr scale lengths af-is vf-is place in
+    let soon : Timely tr =
+        timely-by tr lengths (lin (length-is tr & total-is & brief & multiple (7001 // 1) j1) (reify atom) unfold follows in tt) in
+    (scale, accelerations tr A scale along-a a-in (subst (λ x. Size x A) same a-in), speeds, jerks, held,
+     holds-target i tr scale held fit.3 fit.4 fit.5, soon, kept, flat-run ps s0 flat ∙ ap (λ x. advance Q0 x s0) total-is)
+
+-- How far from a target it ends, in seconds as in the time scale.
+pub speed-end : (tr : sample-Trajectory) (T w tol : ℚ) → value tr.j ≡ 1 // 1 → reached tr ≡ advance Q0 T (initial tr)
+    → Size (value tr.v0 ⊞ value tr.a0 ⊠ T ⊟ w) tol → Size ((reached tr).1 ⊟ value tr.j ⊠ w) (value tr.j ⊠ tol)
+speed-end tr T w tol j1 end h =
+    let j = value tr.j in
+    let e : value tr.v0 ⊞ value tr.a0 ⊠ T ⊟ w ≡ (reached tr).1 ⊟ j ⊠ w =
+        ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊠ value tr.v0 ⊞ value tr.a0 ⊠ T ⊟ x ⊠ w) (sym j1)
+        ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ s. s.1 ⊟ j ⊠ w) (sym end) in
+    let t : tol ≡ j ⊠ tol = ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊠ tol) (sym j1) in
+    subst (λ x. Size x (j ⊠ tol)) e (subst (λ x. Size (value tr.v0 ⊞ value tr.a0 ⊠ T ⊟ w) x) t h)
+
+pub place-end : (tr : sample-Trajectory) (T q tol : ℚ) → value tr.j ≡ 1 // 1 → reached tr ≡ advance Q0 T (initial tr)
+    → Size (value tr.p0 ⊞ value tr.v0 ⊠ T ⊞ (1 // 2) ⊠ (value tr.a0 ⊠ (T ⊠ T)) ⊟ q) tol
+    → Size ((reached tr).2 ⊟ six-jj tr ⊠ q) (six-jj tr ⊠ tol)
+place-end tr T q tol j1 end h =
+    let j = value tr.j in
+    let miss = value tr.p0 ⊞ value tr.v0 ⊠ T ⊞ (1 // 2) ⊠ (value tr.a0 ⊠ (T ⊠ T)) ⊟ q in
+    let at : ℚ → ℚ = λ x. (6 // 1) ⊠ (x ⊠ x) ⊠ (value tr.p0 ⊟ q) ⊞ (6 // 1) ⊠ x ⊠ value tr.v0 ⊠ T ⊞ (3 // 1) ⊠ (value tr.a0 ⊠ (T ⊠ T)) in
+    let first : (6 // 1) ⊠ miss ≡ at (1 // 1) = ring (reify atom) (unfold alike in tt) in
+    let second : at j ≡ (advance Q0 T (initial tr)).2 ⊟ six-jj tr ⊠ q = ring (reify atom) (unfold alike in tt) in
+    let e : (6 // 1) ⊠ miss ≡ (reached tr).2 ⊟ six-jj tr ⊠ q =
+        first ∙ ap at (sym j1) ∙ second ∙ ap (λ s. s.2 ⊟ six-jj tr ⊠ q) (sym end) in
+    let t-one : (6 // 1) ⊠ tol ≡ (6 // 1) ⊠ ((1 // 1) ⊠ (1 // 1)) ⊠ tol = ring (reify atom) (unfold alike in tt) in
+    let t-j : (6 // 1) ⊠ (j ⊠ j) ⊠ tol ≡ six-jj tr ⊠ tol = ring (reify atom) (unfold alike in tt) in
+    let t : (6 // 1) ⊠ tol ≡ six-jj tr ⊠ tol = t-one ∙ ap (λ x. (6 // 1) ⊠ (x ⊠ x) ⊠ tol) (sym j1) ∙ t-j in
+    let six : Size ((6 // 1) ⊠ miss) ((6 // 1) ⊠ tol) =
+        (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt) in
+    subst (λ x. Size x (six-jj tr ⊠ tol)) e (subst (λ x. Size ((6 // 1) ⊠ miss) x) t six)
+
+-- ---- What the rounding of the duration misses.
+
+pub mag-ge : (x : ℚ) → (x ≼ mag x) × (qneg x ≼ mag x)
+mag-ge x = pick (leb Q0 x) refl
+  where
+    pick : (b : Bool) → leb Q0 x ≡ b → (x ≼ cond b x (qneg x)) × (qneg x ≼ cond b x (qneg x))
+    pick true e =
+        let up = leb→≤ Q0 x (of_path (leb Q0 x) e) in
+        (lin tt (reify atom) unfold follows in tt, lin up (reify atom) unfold follows in tt)
+    pick false e =
+        let down = total Q0 x (λ h. false≢true (sym e ∙ leb_yes Q0 x h)) in
+        (lin down (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+
+abbrev F : ℚ → ℝ
+F = rat {R = ℝ}
+
+-- T is the time t from the speed u to w over d at the acceleration a, rounded.
+abbrev pub Timed : (u a w d T : ℚ) → Type 1
+Timed u a w d T =
+    (t : ℝ) × (F u + F a * t ≡ F w) × (F u * t + ½ * F a * t * t ≡ F d) × (𝟘 ≤ t) × (t ≤ F (7000 // 1)) × (Q0 ≼ T)
+    × (abs (F T - t) ≤ F (1 // (2 ^ 52)) * t + F (3 // (2 ^ 1074)))
+
+pub timed-brief : (u a w d T : ℚ) → Timed u a w d T → T ≼ 7001 // 1
+timed-brief u a w d T (t, _, _, _, top, _, near) =
+    rat_reflects _ _ (R.lin ((of_abs_le _ _ near).1 R.& top) (reify R.atom) unfold R.follows in tt)
+
+-- With d = T - t the speed misses a d, and the place d (w + a d / 2).
+speed-miss : (u a w t T W B ε η : ℝ) → u + a * t ≡ w → w - u ≤ W → u - w ≤ W → a ≤ B → neg a ≤ B → 𝟘 ≤ ε → 𝟘 ≤ η → 𝟘 ≤ t
+    → neg (ε * t + η) ≤ T - t → T - t ≤ ε * t + η → (𝟘 ≤ a) ⊎ (a ≤ 𝟘)
+    → (neg (ε * W + η * B) ≤ u + a * T - w) × (u + a * T - w ≤ ε * W + η * B)
+speed-miss u a w t T W B ε η gain w1 w2 b1 b2 ε0 η0 t0 lo hi (inl up) =
+    (R.lin (up R.✕ lo' R.& w1 R.✕ ε0 R.& b1 R.✕ η0 R.& R.of_≡ gain R.& R.multiple ε (R.of_≡ gain)) (reify R.atom) unfold R.follows in tt,
+     R.lin (up R.✕ hi' R.& w1 R.✕ ε0 R.& b1 R.✕ η0 R.& R.of_≡ gain R.& R.multiple ε (R.of_≡ gain)) (reify R.atom) unfold R.follows in tt)
+  where
+    lo' : 𝟘 ≤ T - t + (ε * t + η)
+    lo' = R.lin lo (reify R.atom) unfold R.follows in tt
+    hi' : 𝟘 ≤ ε * t + η - (T - t)
+    hi' = R.lin hi (reify R.atom) unfold R.follows in tt
+speed-miss u a w t T W B ε η gain w1 w2 b1 b2 ε0 η0 t0 lo hi (inr down) =
+    (R.lin (down' R.✕ hi' R.& w2 R.✕ ε0 R.& b2 R.✕ η0 R.& R.of_≡ gain R.& R.multiple ε (R.of_≡ gain)) (reify R.atom) unfold R.follows in tt,
+     R.lin (down' R.✕ lo' R.& w2 R.✕ ε0 R.& b2 R.✕ η0 R.& R.of_≡ gain R.& R.multiple ε (R.of_≡ gain)) (reify R.atom) unfold R.follows in tt)
+  where
+    down' : 𝟘 ≤ neg a
+    down' = R.lin down (reify R.atom) unfold R.follows in tt
+    lo' : 𝟘 ≤ T - t + (ε * t + η)
+    lo' = R.lin lo (reify R.atom) unfold R.follows in tt
+    hi' : 𝟘 ≤ ε * t + η - (T - t)
+    hi' = R.lin hi (reify R.atom) unfold R.follows in tt
+
+abbrev E : ℝ
+E = F (1 // (2 ^ 52))
+
+abbrev N : ℝ
+N = F (3 // (2 ^ 1074))
+
+E0 : 𝟘 ≤ E
+E0 = rat_mono Q0 _ (lin tt (reify atom) unfold follows in tt)
+
+N0 : 𝟘 ≤ N
+N0 = rat_mono Q0 _ (lin tt (reify atom) unfold follows in tt)
+
+abbrev Missed : (u a w T : ℚ) → Type 0
+Missed u a w T =
+    (neg (E * F (mag (w ⊟ u)) + N * F (mag a)) ≤ F u + F a * F T - F w) × (F u + F a * F T - F w ≤ E * F (mag (w ⊟ u)) + N * F (mag a))
+
+-- What the speed alone needs.
+abbrev pub Gains : (u a w T : ℚ) → Type 1
+Gains u a w T = (t : ℝ) × (F u + F a * t ≡ F w) × (𝟘 ≤ t) × (abs (F T - t) ≤ F (1 // (2 ^ 52)) * t + F (3 // (2 ^ 1074)))
+
+missed : (u a w T : ℚ) → Gains u a w T → Missed u a w T
+missed u a w T (t, gain, t0, near) =
+    let (lo, hi) = of_abs_le _ _ near in
+    let gw = mag-ge (w ⊟ u) in
+    let ga = mag-ge a in
+    let w-is = rat-sub w u in
+    speed-miss (F u) (F a) (F w) t (F T) (F (mag (w ⊟ u))) (F (mag a)) E N gain
+      (R.lin (rat_mono _ _ gw.0 R.& R.of_≡ w-is) (reify R.atom) unfold R.follows in tt)
+      (R.lin (rat_mono _ _ gw.1 R.& R.of_≡ (rneg {a = w ⊟ u} refl) R.& R.of_≡ w-is) (reify R.atom) unfold R.follows in tt)
+      (rat_mono _ _ ga.0) (R.lin (rat_mono _ _ ga.1 R.& R.of_≡ (rneg {a = a} refl)) (reify R.atom) unfold R.follows in tt)
+      E0 N0 t0 lo hi
+      (elim (≤_dec Q0 a) [ | inl up ↦ inl (rat_mono _ _ up) | inr no' ↦ inr (rat_mono _ _ (total _ _ no')) ])
+
+pub gained : (u a w T : ℚ) → Gains u a w T
+    → Size (u ⊞ a ⊠ T ⊟ w) ((1 // (2 ^ 52)) ⊠ mag (w ⊟ u) ⊞ (3 // (2 ^ 1074)) ⊠ mag a)
+gained u a w T h =
+    let (lo, hi) = missed u a w T h in
+    let x-is : F u + F a * F T - F w ≡ rat (u ⊞ a ⊠ T ⊟ w) = rsub (radd refl (rmul refl refl)) refl in
+    let tol-is : E * F (mag (w ⊟ u)) + N * F (mag a) ≡ rat ((1 // (2 ^ 52)) ⊠ mag (w ⊟ u) ⊞ (3 // (2 ^ 1074)) ⊠ mag a) =
+        radd (rmul refl refl) (rmul refl refl) in
+    (down-to (rneg tol-is) x-is lo, down-to x-is tol-is hi)
+
+pub timed-speed : (u a w d T : ℚ) → Timed u a w d T
+    → Size (u ⊞ a ⊠ T ⊟ w) ((1 // (2 ^ 52)) ⊠ mag (w ⊟ u) ⊞ (3 // (2 ^ 1074)) ⊠ mag a)
+timed-speed u a w d T (t, gain, _, t0, _, _, near) = gained u a w T (t, gain, t0, near)
+
+product : (x y X Y : ℝ) → neg X ≤ x → x ≤ X → neg Y ≤ y → y ≤ Y → (neg (X * Y) ≤ x * y) × (x * y ≤ X * Y)
+product x y X Y x1 x2 y1 y2 =
+    let a : 𝟘 ≤ X + x = R.lin x1 (reify R.atom) unfold R.follows in tt in
+    let b : 𝟘 ≤ X - x = R.lin x2 (reify R.atom) unfold R.follows in tt in
+    let c : 𝟘 ≤ Y + y = R.lin y1 (reify R.atom) unfold R.follows in tt in
+    let d : 𝟘 ≤ Y - y = R.lin y2 (reify R.atom) unfold R.follows in tt in
+    (R.lin (a R.✕ c R.& b R.✕ d) (reify R.atom) unfold R.follows in tt, R.lin (a R.✕ d R.& b R.✕ c) (reify R.atom) unfold R.follows in tt)
+
+abbrev room-of : ℝ → ℝ → ℝ
+room-of S T = F (1 // (2 ^ 50)) * S * T + F (1 // (2 ^ 1000)) * (S + 𝟙)
+
+-- D = ε t + η times C = S (1 + ε / 2) + η 10⁹ / 2.
+enough : (S t T : ℝ) → 𝟘 ≤ S → 𝟘 ≤ T → t ≤ F (7000 // 1) → t ≤ F (2 // 1) * T + F (2 // 1) * N
+    → (E * t + N) * (S + ½ * (E * S + N * F (1000000000 // 1))) ≤ room-of S T
+enough S t T S0 T0 top twice =
+    let gap : 𝟘 ≤ F (2 // 1) * T + F (2 // 1) * N - t = R.lin twice (reify R.atom) unfold R.follows in tt in
+    R.lin (gap R.✕ S0 R.& S0 R.& S0 R.✕ T0 R.& top) (reify R.atom) unfold R.follows in tt
+
+pub timed-place : (u a w d T : ℚ) → Timed u a w d T → mag a ≼ 1000000000 // 1
+    → Size (u ⊠ T ⊞ (1 // 2) ⊠ (a ⊠ (T ⊠ T)) ⊟ d)
+        ((1 // (2 ^ 50)) ⊠ (mag u ⊞ mag w) ⊠ T ⊞ (1 // (2 ^ 1000)) ⊠ (mag u ⊞ mag w ⊞ (1 // 1)))
+timed-place u a w d T h slow =
+    let (t, gain, way, t0, top, T0, near) = h in
+    let (lo, hi) = of_abs_le _ _ near in
+    let miss = missed u a w T (t, gain, t0, near) in
+    let S = mag u ⊞ mag w in
+    let gu = mag-ge u in
+    let gw = mag-ge w in
+    let W-in : mag (w ⊟ u) ≼ S =
+        mag-within (w ⊟ u) S (lin (gu.0 & gw.1) (reify atom) unfold follows in tt, lin (gu.1 & gw.0) (reify atom) unfold follows in tt) in
+    let S-pos : Q0 ≼ S = lin (gu.0 & gu.1 & gw.0 & gw.1) (reify atom) unfold follows in tt in
+    let w-hi : w ≼ S = lin (gu.0 & gu.1 & gw.0) (reify atom) unfold follows in tt in
+    let w-lo : qneg w ≼ S = lin (gu.0 & gu.1 & gw.1) (reify atom) unfold follows in tt in
+    let X = E * F S + N * F (1000000000 // 1) in
+    let within : E * F (mag (w ⊟ u)) + N * F (mag a) ≤ X =
+        R.lin (rat_mono _ _ W-in R.✕ E0 R.& rat_mono _ _ slow R.✕ N0) (reify R.atom) unfold R.follows in tt in
+    let δ = F T - t in
+    let c = F w + ½ * (F u + F a * F T - F w) in
+    let D = E * t + N in
+    let C = F S + ½ * X in
+    let c-lo : neg C ≤ c =
+        R.lin (rat_mono _ _ w-lo R.& R.of_≡ (rneg {a = w} refl) R.& miss.0 R.& within) (reify R.atom) unfold R.follows in tt in
+    let c-hi : c ≤ C = R.lin (rat_mono _ _ w-hi R.& miss.1 R.& within) (reify R.atom) unfold R.follows in tt in
+    let both = product δ c D C lo hi c-lo c-hi in
+    let twice : t ≤ F (2 // 1) * F T + F (2 // 1) * N = R.lin (lo R.& t0) (reify R.atom) unfold R.follows in tt in
+    let room' = enough (F S) t (F T) (rat_mono _ _ S-pos) (rat_mono _ _ T0) top twice in
+    let off : δ * c ≡ F u * F T + ½ * F a * F T * F T - F d =
+        R.to_≡ (R.lin (R.of_≡ way R.& R.multiple t (R.of_≡ gain) R.& R.multiple (F T) (R.of_≡ gain)) (reify R.atom) unfold R.follows in tt) in
+    let x-is : δ * c ≡ rat (u ⊠ T ⊞ (1 // 2) ⊠ (a ⊠ (T ⊠ T)) ⊟ d) =
+        off ∙ R.to_≡ (R.lin (R.of_≡ (rsub (radd (rmul {a = u} {b = T} refl refl)
+            (rmul {a = 1 // 2} refl (rmul {a = a} refl (rmul {a = T} {b = T} refl refl)))) (rsame d))) (reify R.atom) unfold R.follows in tt) in
+    let tol-is : room-of (F S) (F T) ≡ rat ((1 // (2 ^ 50)) ⊠ S ⊠ T ⊞ (1 // (2 ^ 1000)) ⊠ (S ⊞ (1 // 1))) =
+        radd (rmul (rmul refl refl) refl) (rmul refl (radd refl one-is)) in
+    (down-to (rneg tol-is) x-is (R.lin (both.0 R.& room') (reify R.atom) unfold R.follows in tt),
+     down-to x-is tol-is (R.lin (both.1 R.& room') (reify R.atom) unfold R.follows in tt))
+  where
+    rsame : (q : ℚ) → F q ≡ rat q
+    rsame q = refl
+    one-is : ◌≡◌ {A = ℝ} 𝟙 (rat (1 // 1))
+    one-is = R.to_≡ (R.lin tt (reify R.atom) unfold R.follows in tt)

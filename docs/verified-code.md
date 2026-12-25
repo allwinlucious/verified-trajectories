@@ -2,7 +2,7 @@
 
 Seventeen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
-what the proof covers, how it was tested). [The library](library.md) uses all but `recovery`, `unlimited` and `queries`,
+what the proof covers, how it was tested). [The library](library.md) uses all but `recovery` and `queries`,
 which are separate programs.
 
 | Crate | Functions | Notes |
@@ -17,7 +17,7 @@ which are separate programs.
 | [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
 | [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them (not yet used by the library) | `recover` | [notes](../rattle/recovery/NOTES.md) |
-| [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `position_state` and `position_jerk_general` (not yet used by the library) | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
+| [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `position_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
 | [`queries`](../rattle/queries/), the least and greatest position of a planned motion, and when it is at a position (not yet used by the library) | `extrema`, `first_time_at` | [notes](../rattle/queries/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
 | [`fixed_duration_general`](../rattle/fixed_duration_general/), one joint in exactly the given duration, any end accelerations | `fixed` | [notes](../rattle/fixed_duration_general/NOTES.md) |

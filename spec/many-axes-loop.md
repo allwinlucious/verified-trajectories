@@ -73,7 +73,8 @@ therefore read and have to be in range.
 - From a state within the limits every sample keeps `|a| ≤ a_max` and `|v| ≤ v_max` of that joint exactly, whatever the inputs are, until the release.
 - If one joint cannot stop, no joint gets a stop: the call has the error of that joint, with its place (if several cannot, the contract
   lets any of them be named, and the program names the first), and the controller **goes on as before**. The causes are the ones of
-  one joint: limits out of range, an acceleration past `a_max` or a stop of more than `7000 s`. The caller has to look at the answer, and can
+  one joint: limits out of range, an acceleration past `a_max`, a stop of more than `7000 s`, and with infinite or zero limits `NoMotion`, `Unbounded` and `LimitRange`
+  ([library-and-online-loop.md](library-and-online-loop.md)). The caller has to look at the answer, and can
   call again with other limits.
 - Before the first command, or with another number of limits than joints, it is `InvalidInput` without a joint.
 

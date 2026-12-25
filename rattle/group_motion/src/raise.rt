@@ -1,0 +1,163 @@
+#![dialect(Rattle)]
+
+// A start that misses a limit by its rounding must not cost a group a detour. The rule is that of rattle/motion/src/raise.rt, with one raise for
+// all joints: "A start that misses a limit by its rounding" in spec/library-and-online-loop.md.
+
+use motion::input::Input;
+use motion::raise::{CAP, contained, goes, lifted, roomy, starts};
+use ramps::nat::{at_most, constant, decode, times};
+
+use crate::group::{Pace, Plan};
+use crate::line;
+use crate::line::{Error, Fault, Member};
+
+ghost { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Lifts, Saves, Under-way as Moves_on, Useless, some-goes as goes_some, some-starts as starts_some };
+
+/// Whether the joint takes part in a raise: its speeds stay clear of 1e9, and the largest raise has room for its start.
+#[total]
+pub fn able(input: &Input) -> bool
+    ensures { result ≡ true → Able input.now }
+    ensures back { result ≡ false → ¬ (Able input.now) }
+{
+    roomy(input) && contained(&lifted(CAP, input))
+}
+
+/// The group with the limits of each joint that takes part raised by k binary64 numbers each. None if the start of one of these is not within them.
+#[total]
+pub fn lifted_all(k: u64, members: &[Member]) -> Option<Vec<Member>>
+    requires { k ≤ 1024 }
+    ensures some { (ls : _) → result ≡ Some ls → Lifts k members.now ls }
+    ensures none { result ≡ None → (ls : _) → ¬ (Lifts k members.now ls) }
+{
+    let mut out = Vec::with_capacity(members.len());
+    for m in members {
+        if able(&m.input) {
+            let wider = lifted(k, &m.input);
+            if !contained(&wider) {
+                return None;
+            }
+            out.push(Member { input: wider, line: m.line });
+        } else {
+            out.push(*m);
+        }
+    }
+    Some(out)
+}
+
+#[total]
+fn some_starts(members: &[Member]) -> bool
+    ensures { result ≡ starts_some members.now }
+{
+    for m in members {
+        if starts(&m.input) {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn some_goes(members: &[Member]) -> bool
+    ensures { result ≡ goes_some members.now }
+{
+    for m in members {
+        if goes(&m.input) {
+            return true;
+        }
+    }
+    false
+}
+
+// Whether the group is refused for another reason than its duration.
+#[total]
+fn refused(answer: &Result<Plan, Fault>) -> bool
+    ensures { result ≡ true → Final answer.now }
+    ensures back { result ≡ false → ¬ (Final answer.now) }
+{
+    match answer {
+        Ok(_) => false,
+        Err(f) => match f.error {
+            Error::TrajectoryDuration => false,
+            _ => true,
+        },
+    }
+}
+
+// Whether `quick` takes at least a 2^-10th less time than `slow`, exactly.
+#[total]
+fn saves(slow: &Result<Plan, Fault>, quick: &Plan) -> bool
+    ensures { result ≡ true → Saves slow.now quick.now }
+    ensures back { result ≡ false → ¬ (Saves slow.now quick.now) }
+{
+    match slow {
+        Ok(held) => at_most(&times(&constant(1025, 0), &decode(quick.duration)), &times(&constant(1024, 0), &decode(held.duration))),
+        Err(f) => match f.error {
+            Error::TrajectoryDuration => true,
+            _ => false,
+        },
+    }
+}
+
+// The answer under limits raised by k, if these have room for every start that takes part and the answer counts against `slow`.
+#[total]
+fn attempt<level l>(k: u64, members: &[Member], pace: Pace, slow: &Result<Plan, Fault>) -> Option<Plan>
+    where l >= 1, logic l
+    requires { k ≤ 1024 }
+    ensures some {
+        (plan : _) → result ≡ Some plan → ((ls : _) × Lifts k members.now ls × specs.Arranged ls pace (Ok plan)) × Saves slow.now plan
+    }
+    ensures none { result ≡ None → Useless k members.now pace slow.now }
+{
+    let wider = match lifted_all(k, members) {
+        Some(wider) => wider,
+        None => return None,
+    };
+    match line::arrange(&wider, pace) {
+        Ok(quick) => if saves(slow, &quick) { Some(quick) } else { None },
+        Err(_) => None,
+    }
+}
+
+// The answer under a raise by k that counts where k - 1 does not, found by halving the raise 10 times. None if the largest does not count.
+#[total]
+fn raised<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>) -> Option<Plan>
+    where l >= 1, logic l
+    requires { specs.Arranged members.now pace slow.now }
+    requires way { Moves_on members.now }
+    ensures some { (plan : _) → result ≡ Some plan → Raised members.now pace plan }
+    ensures none { result ≡ None → Useless 1024 members.now pace slow.now }
+{
+    let mut best = match attempt(CAP, members, pace, slow) {
+        Some(quick) => quick,
+        None => return None,
+    };
+    // `best` is the answer for low + width, which counts; that for low does not.
+    let mut low = 0;
+    let mut width = CAP;
+    while width > 1 {
+        width = width / 2;
+        match attempt(low + width, members, pace, slow) {
+            Some(quick) => best = quick,
+            None => low = low + width,
+        }
+    }
+    Some(best)
+}
+
+/// The motions of the group, or why there are none. Where a start in motion misses a limit by its rounding, so that targets in motion could
+/// only be reached by a detour, the limits are raised by a hair, no further than it takes, a relative 2^-42 at most. A joint without room for
+/// that keeps its own.
+#[total]
+pub fn arrange<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures { Arranged members.now pace result }
+{
+    let found = line::arrange(members, pace);
+    if !some_starts(members) || !some_goes(members) || refused(&found) {
+        return found;
+    }
+    match raised(members, pace, &found) {
+        Some(quick) => Ok(quick),
+        None => found,
+    }
+}

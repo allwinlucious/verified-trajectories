@@ -39,7 +39,8 @@ CLAUSE = re.compile(r"^\s*(requires|ensures|ghost|where)\b")
 def functions(text):
     """(name, body lines) of each function: the body is from its opening brace to the matching one."""
     # In a contract `//` also makes a fraction, as in `1 // 2 }`, so there only a whole line can be a comment.
-    raw = re.sub(r"(?m)^\s*//[^\n]*", "", text).split("\n")
+    raw = re.sub(r"(?m)^\s*//[^\n]*", "", text)
+    raw = re.sub(r'"((?:[^"\\\n]|\\.)*)"', lambda text: text[0] if text[1] == "C" else '""', raw).split("\n")  # "for" in a text is no loop
     lines = [re.sub(r"//.*", "", line) for line in raw]
     out = []
     i = 0

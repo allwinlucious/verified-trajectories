@@ -5,10 +5,14 @@
 use ramps::input::{finite, limit, within};
 use ramps::nat::{D, at_most, constant, decode, lead, minus, plus, sub, times};
 
+use crate::extended::{extended, frozen, opened};
 use crate::input::{Control, Error, Input};
+use crate::raise::{goes, raised, roomy, starts};
 use crate::sample::{Trajectory, probe};
 
 ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probes };
+
+ghost { from Rattle.motion.specs.Raise use Planned, Safe };
 
 pub(crate) const INFINITY: u64 = 9218868437227405312;
 const ONE: u64 = 4607182418800017408;
@@ -398,22 +402,49 @@ fn position_moving<level l>(input: &Input, d: u64) -> Result<Trajectory, Error>
     }
 }
 
-/// The motion that the solver for this input answers with, or why there is none. An answered
-/// motion, sampled at any time, stays within the limits and ends on the target (`specs.Safe`).
+/// The fastest motion for this input, or why there is none. An answered motion, sampled at any time, stays within the limits
+/// and ends on the target (`Safe` in specs/Raise.antt). Where a start in motion misses a limit by its rounding, so that a target in
+/// motion could only be reached by a detour, the limits are raised by a hair, no further than it takes, a relative 2^-42 at most.
 #[total]
 pub fn plan<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures planned { Planned input.now result }
+    ensures safe { Safe input.now result }
+{
+    let found = direct(input);
+    if !starts(input) || !goes(input) || !roomy(input) || frozen(input) {
+        return found;
+    }
+    match found {
+        Ok(_) | Err(Error::TrajectoryDuration) => {}
+        Err(_) => return found,
+    }
+    match raised(input, &found) {
+        Some(quick) => Ok(quick),
+        None => found,
+    }
+}
+
+// The motion that the solver for this input answers with, under the limits as given.
+#[total]
+pub(crate) fn direct<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures planned { specs.Planned input.now result }
     ensures safe { specs.Safe input.now result }
 {
-    route(input)
+    if extended(input) {
+        let mut tried = 0;
+        opened(input, &mut tried)
+    } else {
+        route(input)
+    }
 }
 
-// Chooses the solver.
+// Chooses the solver, for limits that are usual, or one that is not served.
 #[total]
 fn route<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    ensures planned { specs.Planned input.now result }
+    ensures planned { specs.PlannedFor false input.now result }
 {
     let unlimited = input.limits.j_max.to_bits() == INFINITY;
     let still = zero(input.current.a.to_bits()) && zero(input.target.a.to_bits());

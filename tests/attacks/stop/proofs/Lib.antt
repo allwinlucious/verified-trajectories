@@ -9,16 +9,19 @@ from Rattle.brake.specs use
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.brake.types use motion-Error
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Finite, Limit, Planned, PlannedAt, Relaxed, VelocityJerk, Zero, flag, infinity
+from Rattle.motion.specs use Finite, Limit, Planned, PlannedAt, PlannedFor, extended, served, special, usual, value, Relaxed, VelocityJerk, Zero, flag, infinity
 from Rattle.motion.specs.Stop use Inside, Limited, Stops, halt
 from Rattle.motion.specs.Swept use carried, swept
 from Rattle.motion.types use
-    Velocity, input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration
+    Velocity, input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
 from Rattle.velocity_state.specs use Answer, Exact, Profile as Row
 from Rattle.scurve.specs use answered
 from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, cond, eqb, false, ltb, true, ℕ, ◌%◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, cond, eqb, false, ltb, true, ℕ, ◌%◌, ◌≡◌, ◌||◌
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path
+from native.Rat use leb→≤
+from reals.Rational.Rat use leb, ◌//◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -32,6 +35,9 @@ weaker s l (Err InvalidInput) (inl bad) = inl bad
 weaker s l (Err InvalidInput) (inr h) = inr (h.0, h.1, h.2)
 weaker s l (Err TrajectoryDuration) (limited, inl h) = (limited, inl (h.0, h.1))
 weaker s l (Err TrajectoryDuration) (limited, inr h) = (limited, inr (h.0, h.1))
+weaker s l (Err NoMotion) h = (h.0, h.1, h.2)
+weaker s l (Err Unbounded) h = (h.0, h.1, h.2)
+weaker s l (Err LimitRange) h = (h.0, h.1, h.2)
 
 -- So it does the one that named no solver.
 forget : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Stops s l r → StopsOpen s l r
@@ -41,6 +47,22 @@ forget s l (Err InvalidInput) (inl bad) = inl bad
 forget s l (Err InvalidInput) (inr h) = inr (h.0, h.1, h.2)
 forget s l (Err TrajectoryDuration) (limited, inl h) = (limited, inl h)
 forget s l (Err TrajectoryDuration) (limited, inr h) = (limited, inr (h.0, h.1))
+forget s l (Err NoMotion) h = (h.0, h.1, h.2)
+forget s l (Err Unbounded) h = (h.0, h.1, h.2)
+forget s l (Err LimitRange) h = (h.0, h.1, h.2)
+
+-- A limit in [1e-6, 1e9) is served.
+usual-served : (l : ℕ) → Limit l → served l ≡ true
+usual-served l h =
+    either (special l) (usual l) (ap (λ b. cond b (cond (leb (1000000000 // 1) (value l)) false true) false) (leb_yes _ _ h.0)
+      ∙ pick (leb (1000000000 // 1) (value l)) refl)
+  where
+    pick : (c : Bool) → leb (1000000000 // 1) (value l) ≡ c → cond c false true ≡ true
+    pick true e = absurd (h.1 (leb→≤ _ _ (of_path _ e)))
+    pick false e = refl
+    either : (a b : Bool) → b ≡ true → (a || b) ≡ true
+    either true b e = refl
+    either false b e = e
 
 -- ---- The clause of today refuses both answers.
 
@@ -80,10 +102,10 @@ swept-row i = guarded (ltb (to_bits i.current.p % 9223372036854775808) 921886843
 
 -- `ramp`: from no acceleration, outside the limits and under a jerk limit, velocity_state's row 1 is refused.
 pub ramp-refused : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → ¬ (Inside s l)
-    → eqb (to_bits l.j_max) infinity ≡ false → Zero (to_bits s.a) → tr.row ≡ 1 → Stops s l (Ok tr) → ⊥
-ramp-refused s l tr out _ _ _ (_, inl h) = absurd (out h.0)
-ramp-refused s l tr out finite rest one (_, inr (_, _, takes)) =
-    let words : 1 ≡ 6 = sym one ∙ ap row-of (takes finite rest) ∙ swept-row (halt s l) in
+    → extended (halt s l) ≡ false → eqb (to_bits l.j_max) infinity ≡ false → Zero (to_bits s.a) → tr.row ≡ 1 → Stops s l (Ok tr) → ⊥
+ramp-refused s l tr out _ _ _ _ (_, inl h) = absurd (out h.0)
+ramp-refused s l tr out plain finite rest one (_, inr (_, _, takes)) =
+    let words : 1 ≡ 6 = sym one ∙ ap row-of (takes plain finite rest) ∙ swept-row (halt s l) in
     absurd omega
 
 pub other-signed_zero-returns-clause-before {𝓁} : other-signed_zero-returns-clause-before-goal {𝓁}
@@ -95,7 +117,7 @@ other-signed_zero-returns-in-Ok-clause-before k =
     let l = k.args.limits.now in
     let e = k.signed_zero.ensures in
     let is = k.in-Ok.is in
-    (subst Limit k.to_bits.ensures.value (k.limit.ensures.value k.if-limit.is),
+    (usual-served _ (subst Limit k.to_bits.ensures.value (k.limit.ensures.value k.if-limit.is)),
      inl ((subst Finite k.to_bits-then-limit.ensures.value (k.finite.ensures.value k.if-finite.is),
            subst (Decision s.v s.a l.v_max l.a_max l.j_max) is e.decision),
        (k.in-Ok.field-0,
@@ -138,7 +160,7 @@ other-ramp-returns-clause-open k =
       | inl w ↦
           let q = w.in-Ok-fastest.field-0 in
           let is = w.in-Ok-fastest.is in
-          let limited : Limited l = subst Limit k.to_bits.ensures.value (k.limit.ensures.value k.if-not-limit.is) in
+          let limited : Limited l = usual-served _ (subst Limit k.to_bits.ensures.value (k.limit.ensures.value k.if-not-limit.is)) in
           let outside : ¬ (Inside s l) = λ h.
               subst (Decision s.v s.a l.v_max l.a_max l.j_max) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.stop-2.ensures.decision h.1 in
           let ij = k.to_bits-j.ensures.value in
@@ -151,7 +173,9 @@ other-ramp-returns-clause-open k =
           let answer : Result sample-Trajectory input-Error = Ok (record {
                 row = 1; flip = w.if-q.flip; p0 = to_bits s.p; v0 = k.to_bits-v0.result; a0 = 0; pf = 0; vf = 0; af = 0;
                 j = k.to_bits-j.result; lim = 0; w0 = q.0; w1 = q.1; w2 = q.2; w3 = 0; w4 = 0; }) in
-          let planned : Planned (halt s l) answer = subst (λ z. PlannedAt Velocity z (halt s l) answer) (sym finite) (inl row) in
+          let plain : extended (halt s l) ≡ false = ap extended (sym k.halt.ensures.value) ∙ sym k.extended.ensures.value ∙ k.if-extended.is in
+          let planned : Planned (halt s l) answer = subst (λ z. PlannedFor z (halt s l) answer) (sym plain)
+              (subst (λ z. PlannedAt Velocity z (halt s l) answer) (sym finite) (inl row)) in
           subst (StopsOpen s l)
             ((λ i. Ok (record { row = 1; flip = w.if-q.flip; p0 = sym k.to_bits-p0.ensures.value i; v0 = k.to_bits-v0.result; a0 = 0;
                 pf = 0; vf = 0; af = 0; j = k.to_bits-j.result; lim = 0; w0 = q.0; w1 = q.1; w2 = q.2; w3 = 0; w4 = 0; }))

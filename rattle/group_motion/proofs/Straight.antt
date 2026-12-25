@@ -10,12 +10,13 @@ from Rattle.group_motion.crate.needs use
     line-share-rounded-requires-clause-positive-goal, line-least-loop-i-preserved-goal, line-woven-in_bounds-found-2-goal, line-woven-overflow_add-k-goal,
     line-woven-loop-i-preserved-goal, line-woven-returns-goal, line-straight-in_bounds-members-goal, line-straight-woven-requires-goal, line-straight-returns-goal
 from Rattle.group_motion.crate.proofs.Lists use drop-at, drop-end
-from Rattle.group_motion.specs use Arranged, Asked, Asks, bare, cap, copied, den, inputs, jerky, JointV, Leads, leads, some-jerky, Least, MotionV, num, OnLine, others, part, Problem, Questions, Refused, Share, Together, Unasked-at, Valid, woven, Writes
+from Rattle.group_motion.specs use Arranged, Asked, Asks, Barred, Doubtful, lacks, placed, bare, cap, copied, den, inputs, jerky, JointV, Leads, leads, some-jerky, Least, MotionV, num, OnLine, opened, others, part, Problem, Questions, Refused, scaled, Share, Together, Unarranged, Unasked-at, Valid, woven, Writes
 from Rattle.group_motion.specs.Lemmas.Follow use writes-length
-from Rattle.group_motion.types use group-Pace, line-Member
-from Rattle.motion.specs use value
+from Rattle.group_motion.types use group-Pace, line-Member, LimitRange as Outranged
+from Rattle.motion.specs use infinity, value
+from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs.Lemmas.Words use strict, zero-word
-from Rattle.motion.types use input-Input, InvalidInput, TrajectoryDuration
+from Rattle.motion.types use input-Input, InvalidInput, LimitRange, TrajectoryDuration
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from native.List use get_elem?
@@ -388,6 +389,9 @@ only-first ms c n r is p (suc k) h =
     let q = asks-at (others ms) o.0 o.1 k h.0 at in
     absurd (h.2 q.0 q.1 q.2)
 
+lacking : (i : input-Input) → lacks i ≡ true → (to_bits i.limits.a_max ≡ infinity) ⊎ ((placed i ≡ true) × (to_bits i.limits.v_max ≡ infinity))
+lacking i h = grind (h)
+
 pub line-straight-returns {𝓁} : line-straight-returns-goal {𝓁}
 line-straight-returns k =
     let ms = k.args.members.now in
@@ -404,7 +408,9 @@ line-straight-returns k =
     let problem : Problem ms c n r is =
         (k.requires.0, (qs, asks), leads, k.stray.ensures.none k.in-None.is,
          (k.least.result, k.least-2.result, k.least-3.result, k.least.ensures.value, k.least-2.ensures.value, k.least-3.ensures.value,
-          k.deref-2.ensures.value ∙ k.after-asked.ensures.value ∙ ap (λ i. i ∷ others ms) k.scaled-reference.ensures.value)) in
+          k.deref-2.ensures.value ∙ k.after-asked.ensures.value ∙ ap (λ i. i ∷ others ms) (k.scaled-reference.ensures.value
+              ∙ ap (λ x. scaled r.input x k.opened-2.result k.least-3.result) k.opened.ensures.value
+              ∙ ap (λ x. scaled r.input (opened k.least.result) x k.least-3.result) k.opened-2.ensures.value))) in
     elim k.match-together.branch [
       | inl w ↦
         let p = w.in-Ok-together.field-0 in
@@ -420,7 +426,14 @@ line-straight-returns k =
           | inl y ↦
             subst (Arranged ms pace) (sym (w.value-is ∙ y.value-is))
               (inr (c, n, r, is, problem, whole is pace f.joint (subst (λ e. Refused is pace e f.joint) y.in-TrajectoryDuration.is t)))
-          | inr y ↦
+          | inr (inl y) ↦
+            subst (Arranged ms pace) (sym (w.value-is ∙ y.value-is))
+              (c, n, r, is, problem, inl (some-joint f.joint (subst (λ e. Refused is pace e f.joint) y.in-LimitRange.is t)))
+          | inr (inr (inr y)) ↦ absurd (elim y.in_default.is [
+              | inl e ↦ (subst (λ e. Refused is pace e f.joint) e.is t).lower
+              | inr e ↦ (subst (λ e. Refused is pace e f.joint) e.is t).lower
+            ])
+          | inr (inr (inl y)) ↦
             let t' : Refused is pace InvalidInput f.joint = subst (λ e. Refused is pace e f.joint) y.in-InvalidInput.is t in
             elim y.match-joint.branch [
               | inl z ↦
@@ -428,8 +441,21 @@ line-straight-returns k =
                   (inr (c, n, r, is, problem, subst (Refused is pace InvalidInput) z.in-None-joint.is t'))
               | inr z ↦
                 let bad : Unasked-at is z.in-Some-joint.field-0 = (subst (Refused is pace InvalidInput) z.in-Some-joint.is t').lower.1 in
-                subst (Arranged ms pace) (sym (w.value-is ∙ y.value-is ∙ z.value-is))
-                  (record { lower = (k.requires.0, (qs, asks), (c, n, r, leads, inr (refl, (is, problem, only-first ms c n r is problem _ bad)))) })
+                let (i, at, bad') = only-first ms c n r is problem _ bad in
+                let ref : i ≡ k.scaled-reference.result = some-injective _ _ (sym at ∙ ap (λ l. get_elem? l 0) (k.deref-2.ensures.value ∙ k.after-asked.ensures.value)) in
+                elim z.if-doubtful.branch [
+                  | inl f ↦
+                    subst (Arranged ms pace) (sym (w.value-is ∙ y.value-is ∙ z.value-is ∙ f.value-is))
+                      (c, n, r, is, problem, inr (record { lower = (i, at, bad', subst Doubtful (sym ref) (z.doubtful.ensures.value f.if-doubtful.is)) }))
+                  | inr f ↦
+                    subst (Arranged ms pace) (sym (w.value-is ∙ y.value-is ∙ z.value-is ∙ f.value-is))
+                      (record { lower = (k.requires.0, (qs, asks), (c, n, r, leads,
+                        inr (refl, (is, problem, (i, at, bad', subst Barred (sym ref) (z.doubtful.ensures.back f.if-doubtful.is)))))) })
+                ]
             ]
         ]
     ]
+  where
+    some-joint : (j : Option ℕ) → Refused k.deref-2.result.now k.args.pace LimitRange j → (n : ℕ) × Refused k.deref-2.result.now k.args.pace LimitRange (Some n)
+    some-joint None h = absurd h.lower
+    some-joint (Some m) h = (m, h)

@@ -1,0 +1,917 @@
+-- What `jumps` means: there is an end c between the two displacements that a motion reaches in the time T,
+-- and no motion that ends beyond c takes a time from T on up to T + δ, for some δ > 0.
+from Rattle.position_jerk_general.specs.Jump use beyond, beyond_first, beyond_held, beyond_last, beyond_pause, beyond_ramp, beyond_ramp_alone, ebbs, ends_at, falls, sharp_held, sharp_ramp, unturned
+from Rattle.position_jerk_general.specs.Model use asked_other, atleast, back, either, gap_ge, held_top, hill, hollow, junction, low_start, ramp_end, ramp_top, oriented, other, side, Side, start_ge, starts_held
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Lemmas.Attain use Calm, crossing, dipping, recast
+from Rattle.position_jerk_general.specs.Lemmas.Best use leveled
+from Rattle.position_jerk_general.specs.Lemmas.Choose use Good
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Strict use below
+from Rattle.position_jerk_general.specs.Lemmas.Span use Ends as Lasts, Starts
+from Rattle.position_jerk_general.specs.Lemmas.Decide use area_no, area_yes, gain_cast, less_by, negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Dips use Crest, crest_of, Dip, half_pos, dip_free, dip_held, dip_high, dip_still
+from Rattle.position_jerk_general.specs.Lemmas.Gate use flat_ground, gate_f, gate_hill, opened, split
+from Rattle.position_jerk_general.specs.Lemmas.Level use Level, area, opposed, time, wanted
+from Rattle.position_jerk_general.specs.Lemmas.Mirror use negate, rename
+from Rattle.position_jerk_general.specs.Lemmas.Orient use other_good, up_good
+from Rattle.position_jerk_general.specs.Lemmas.Profile use area_of, hold_of, level_at, low_le, low_of, low_positive, peak_of, rest_of, speed_of, time_mono, time_of
+from Rattle.position_jerk_general.specs.Lemmas.Radical use atleast_false, atleast_true, both_true, clash, radical, leb_false, leb_true, not_true, one_true, which
+from Rattle.position_jerk_general.specs.Lemmas.Regime use held_peak, ramp_area, ramp_peak
+from Rattle.position_jerk_general.specs.Lemmas.Rescale use stretch, three
+from Rattle.position_jerk_general.specs.Lemmas.Settle use displacement, start_speed
+from Rattle.position_jerk_general.specs.Lemmas.Span use ends, hill_yes, starts
+from Rattle.position_jerk_general.specs.Lemmas.Start use af, ba, bp, bv, fa, fv, G, G0, Ga, gap_no, gap_yes, gg, hollow_is, low_fit, low_means, rv
+from Rattle.position_jerk_general.specs.Lemmas.Strict use below
+from Rattle.position_jerk_general.specs.Lemmas.HeldTurn use held_turn, Turn
+from Rattle.position_jerk_general.specs.Lemmas.RampTurn use ramp_at
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical, reverse
+from RattleFloats.Proofs.Real use rat-add, rat-mul, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt-pos, sqrt_nonneg, sqrt_unique
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, mul-pos, not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt, ≤_of_not-≤
+from reals.Field.Strict use inv-pos, pos_of_mul-pos
+from reals.Solver.Order use max-≤, mul_cancel, mul_mono, square_nonneg, ≤_of_squares
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use Bool, cond, false, not, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- M x t: a motion of the displacement x that takes the time t. From E to D upwards, the least time jumps at some end c: a
+-- motion ends there after the time T, D lies strictly beyond it, E does not, and no motion that ends anywhere beyond it
+-- takes a time from T up to T + δ.
+abbrev pub Cliff : (ℝ → ℝ → Type 1) → ℝ → ℝ → Type 1
+Cliff M E D =
+    (c T δ : ℝ) × (𝟘 < δ) × (E ≤ c) × (c < D) × M c T
+    × ((x t : ℝ) → c < x → M x t → T ≤ t → T + δ ≤ t)
+
+-- The same downwards.
+abbrev pub Drop : (ℝ → ℝ → Type 1) → ℝ → ℝ → Type 1
+Drop M E D =
+    (c T δ : ℝ) × (𝟘 < δ) × (c ≤ E) × (D < c) × M c T
+    × ((x t : ℝ) → x < c → M x t → T ≤ t → T + δ ≤ t)
+
+pub carried : (M N : ℝ → ℝ → Type 1) → ((x t : ℝ) → M x t → N x t) → ((x t : ℝ) → N x t → M x t)
+    → (E D : ℝ) → Cliff M E D → Cliff N E D
+carried M N to from_ E D (c, T, δ, δp, ec, cd, at, none) = (c, T, δ, δp, ec, cd, to _ _ at, λ x t cx n. none x t cx (from_ _ _ n))
+
+pub carried_down : (M N : ℝ → ℝ → Type 1) → ((x t : ℝ) → M x t → N x t) → ((x t : ℝ) → N x t → M x t)
+    → (E D : ℝ) → Drop M E D → Drop N E D
+carried_down M N to from_ E D (c, T, δ, δp, ec, cd, at, none) = (c, T, δ, δp, ec, cd, to _ _ at, λ x t cx n. none x t cx (from_ _ _ n))
+
+pub upside : (M N : ℝ → ℝ → Type 1) → ((x t : ℝ) → M x t → N (neg x) t) → ((x t : ℝ) → N x t → M (neg x) t)
+    → (E D E' D' : ℝ) → E' ≡ neg E → D' ≡ neg D → Cliff M E D → Drop N E' D'
+upside M N to from_ E D E' D' ee ed (c, T, δ, δp, ec, cd, at, none) =
+    (neg c, T, δ, δp, lin (ec & of_≡ ee) (reify atom) unfold follows in tt, less_by _ _ _ _ cd (lin (of_≡ ed) (reify atom) unfold follows in tt), to _ _ at,
+     λ x t xc n. none (neg x) t (less_by _ _ _ _ xc (lin tt (reify atom) unfold follows in tt)) (from_ _ _ n))
+
+-- From a level where the area falls to the jump.
+mod _ (u b w f v a : ℝ) (vp : 𝟘 < v) (ap_ : 𝟘 < a)
+      (lr : u - ½ * b * b ≤ w - ½ * f * f)
+      (tie : w - ½ * f * f - (u - ½ * b * b) ≤ 𝟘 → (𝟘 ≤ b) ⊎ (𝟘 ≤ f)) where
+
+  abbrev l : ℝ
+  l = u - ½ * b * b
+
+  abbrev r : ℝ
+  r = w - ½ * f * f
+
+  abbrev T : ℝ → ℝ
+  T = time_of l r a ap_ lr
+
+  abbrev F : ℝ → ℝ
+  F = area_of l r a ap_ lr
+
+  abbrev Fits : ℝ → Type 0
+  Fits y = (neg a ≤ y) × (neg f ≤ y) × (b ≤ peak_of l r a ap_ lr y)
+
+  pub cliff : (y : ℝ) → Fits y → Crest l r a ap_ lr b f y
+      → ((x : ℝ) → Fits x → x < y → T y ≤ T x → (F x ≤ F y → ⊥) → ⊥)
+      → (b ≤ 𝟘) ⊎ (𝟘 ≤ b) → (neg f ≤ 𝟘) ⊎ (𝟘 ≤ neg f) → Calm u b v a → Calm w (neg f) v a
+      → ((𝟘 ≤ y) × (speed_of l r a ap_ lr y ≤ v)) ⊎ (y ≤ 𝟘)
+      → (E D : ℝ) → wanted E u b w f ≤ F y → F y < wanted D u b w f
+      → Cliff (λ x t. Motion x u b w f v a 𝟙 t) E D
+  cliff y (ay, fy, bp) (δ, δp, later) apart sb sf cb cf side E D eF Fd =
+      let c = F y - wanted 𝟘 u b w f in
+      let ec : wanted c u b w f ≡ F y = ring (reify atom) (unfold alike in tt) in
+      let level = level_at l r a ap_ lr y ay in
+      let P = peak_of l r a ap_ lr y in
+      let H = hold_of l r a ap_ lr y in
+      let Z = low_of l r a ap_ lr y in
+      let K = rest_of l r a ap_ lr y in
+      let a0 = ≤_of_< _ _ ap_ in
+      let fa : neg f ≤ a = cf.1 in
+      let fz : neg f ≤ Z = lin (max-≤ ℝ_algebra (neg y) (neg a) f (lin fy (reify atom) unfold follows in tt) (lin fa (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+      (c, T y + f - b, δ, δp, lin (eF & of_≡ ec) (reify atom) unfold follows in tt, less_by _ _ _ _ Fd (lin tt (reify atom) unfold follows in tt),
+       elim side [
+         | inl (y0, top) ↦
+           recast v a c u b w f _ c w f _ refl refl refl (ring (reify atom) (unfold alike in tt))
+             (crossing v a c u b w f P H Z K 𝟘 sb sf cb cf level bp fz (low_positive l r a ap_ lr y y0) (≤_refl _) top
+               (to_≡ (lin (of_≡ ec) (reify atom) unfold follows in tt)))
+         | inr y0 ↦
+           let (zy, k0) = low_le l r a ap_ lr y (≤_trans _ _ _ y0 a0) in
+           let level' = subst (λ q. Level l r a P H Z q) k0 level in
+           let e0 : wanted c u b w f ≡ area l r P H Z 𝟘 = ec ∙ ap (λ q. area l r P H Z q) k0 in
+           recast v a c u b w f _ c w f _ refl refl refl (to_≡ (lin (of_≡ k0) (reify atom) unfold follows in tt))
+             (dipping v a c u b w f P H Z sb cb cf level' bp fz
+               (lin (of_≡ zy & y0) (reify atom) unfold follows in tt)
+               (lin (opposed l r a P H Z K lr level) (reify atom) unfold follows in tt) e0)
+       ],
+       λ x t cx path late.
+         let more : F y < wanted x u b w f = less_by _ _ _ _ cx (lin tt (reify atom) unfold follows in tt) in
+         leveled x u b w f v a vp ap_ lr tie t path _ _ (λ g fit et far.
+           let high : F g ≤ F y → ⊥ = λ low. not-lt_of_≤ _ _ (≤_trans _ _ _ far low) more in
+           classical (y ≤ g) _ _
+             (λ yg. lin (later g fit yg high & of_≡ et) (reify atom) unfold follows in tt)
+             (λ no'. classical (g < y) _ _
+               (λ less. absurd (apart g fit less (lin (late & of_≡ et) (reify atom) unfold follows in tt) high))
+               (λ bad. absurd (no' (le_of_not_lt _ _ bad))))))
+
+-- One direction of the search, asked for w beyond the end of the motion, and for a q that is not.
+mod _ (w l r b f v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) (lr : 𝕣 l ≤ 𝕣 r)
+      (tie : 𝕣 r - 𝕣 l ≤ 𝟘 → (𝟘 ≤ 𝕣 b) ⊎ (𝟘 ≤ 𝕣 f))
+      (cb : Calm (start_speed (𝕣 l) (𝕣 b)) (𝕣 b) (𝕣 v) (𝕣 a))
+      (cf : Calm (start_speed (𝕣 r) (𝕣 f)) (neg (𝕣 f)) (𝕣 v) (𝕣 a)) where
+
+  abbrev Reach : ℝ → ℝ → Type 1
+  Reach x t = Motion x (start_speed (𝕣 l) (𝕣 b)) (𝕣 b) (start_speed (𝕣 r) (𝕣 f)) (𝕣 f) (𝕣 v) (𝕣 a) 𝟙 t
+
+  abbrev Far : ℚ → ℝ
+  Far q = displacement (𝕣 q) (𝕣 l) (𝕣 r) (𝕣 b) (𝕣 f)
+
+  abbrev Fq : ℝ → ℝ
+  Fq = area_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr
+
+  abbrev Tq : ℝ → ℝ
+  Tq = time_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr
+
+  abbrev Pq : ℝ → ℝ
+  Pq = peak_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr
+
+  abbrev Fit : ℝ → Type 0
+  Fit y = (neg (𝕣 a) ≤ y) × (neg (𝕣 f) ≤ y) × (𝕣 b ≤ Pq y)
+
+  a0 : 𝟘 ≤ 𝕣 a
+  a0 = ≤_of_< _ _ ap_
+
+  sides : (q : ℚ) → (𝕣 q ≤ 𝟘) ⊎ (𝟘 ≤ 𝕣 q)
+  sides q = elim (which (leb q Q0)) [
+      | inl e ↦ inl (leb_true _ _ e)
+      | inr e ↦ inr (≤_of_< _ _ (leb_false _ _ e))
+    ]
+
+  turned : neg (𝕣 f) ≤ 𝟘 ⊎ 𝟘 ≤ neg (𝕣 f)
+  turned = elim (sides f) [
+      | inl h ↦ inr (lin h (reify atom) unfold follows in tt)
+      | inr h ↦ inl (lin h (reify atom) unfold follows in tt)
+    ]
+
+  -- `cliff` with the ends of the area as variables.
+  Cliffs : ℝ → ℝ → Type 1
+  Cliffs l' r' =
+      (lr' : l' ≤ r') → (r' - l' ≤ 𝟘 → (𝟘 ≤ 𝕣 b) ⊎ (𝟘 ≤ 𝕣 f)) → (y : ℝ)
+      → (neg (𝕣 a) ≤ y) × (neg (𝕣 f) ≤ y) × (𝕣 b ≤ peak_of l' r' (𝕣 a) ap_ lr' y)
+      → Crest l' r' (𝕣 a) ap_ lr' (𝕣 b) (𝕣 f) y
+      → ((x : ℝ) → (neg (𝕣 a) ≤ x) × (neg (𝕣 f) ≤ x) × (𝕣 b ≤ peak_of l' r' (𝕣 a) ap_ lr' x) → x < y
+          → time_of l' r' (𝕣 a) ap_ lr' y ≤ time_of l' r' (𝕣 a) ap_ lr' x
+          → (area_of l' r' (𝕣 a) ap_ lr' x ≤ area_of l' r' (𝕣 a) ap_ lr' y → ⊥) → ⊥)
+      → ((𝟘 ≤ y) × (speed_of l' r' (𝕣 a) ap_ lr' y ≤ 𝕣 v)) ⊎ (y ≤ 𝟘)
+      → (E D : ℝ) → wanted E (start_speed (𝕣 l) (𝕣 b)) (𝕣 b) (start_speed (𝕣 r) (𝕣 f)) (𝕣 f) ≤ area_of l' r' (𝕣 a) ap_ lr' y
+      → area_of l' r' (𝕣 a) ap_ lr' y < wanted D (start_speed (𝕣 l) (𝕣 b)) (𝕣 b) (start_speed (𝕣 r) (𝕣 f)) (𝕣 f)
+      → Cliff Reach E D
+
+  same_l : start_speed (𝕣 l) (𝕣 b) - ½ * 𝕣 b * 𝕣 b ≡ 𝕣 l
+  same_l = ring (reify atom) (unfold alike in tt)
+
+  same_r : start_speed (𝕣 r) (𝕣 f) - ½ * 𝕣 f * 𝕣 f ≡ 𝕣 r
+  same_r = ring (reify atom) (unfold alike in tt)
+
+  same_w : (q : ℚ) → wanted (Far q) (start_speed (𝕣 l) (𝕣 b)) (𝕣 b) (start_speed (𝕣 r) (𝕣 f)) (𝕣 f) ≡ 𝕣 q
+  same_w q = ring (reify atom) (unfold alike in tt)
+
+  cliffs : Cliffs (𝕣 l) (𝕣 r)
+  unfolding Cliffs
+  cliffs = subst (λ q. Cliffs (𝕣 l) q) same_r (subst (λ q. Cliffs q (start_speed (𝕣 r) (𝕣 f) - ½ * 𝕣 f * 𝕣 f)) same_l
+      (λ lr' tie' y fit dip apart side. cliff _ (𝕣 b) _ (𝕣 f) (𝕣 v) (𝕣 a) vp ap_ lr' tie' y fit dip apart (sides b) turned cb cf side))
+
+  at_level : (q : ℚ) (y : ℝ) → Fit y → Crest (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 b) (𝕣 f) y
+      → ((x : ℝ) → Fit x → x < y → Tq y ≤ Tq x → (Fq x ≤ Fq y → ⊥) → ⊥)
+      → ((𝟘 ≤ y) × (speed_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y ≤ 𝕣 v)) ⊎ (y ≤ 𝟘)
+      → 𝕣 q ≤ Fq y → Fq y < 𝕣 w → Cliff Reach (Far q) (Far w)
+  unfolding Cliffs
+  at_level q y fit dip apart side qF Fw =
+      cliffs lr tie y fit dip apart side (Far q) (Far w)
+        (lin (qF & of_≡ (same_w q)) (reify atom) unfold follows in tt)
+        (less_by _ _ _ _ Fw (lin (of_≡ (same_w w)) (reify atom) unfold follows in tt))
+
+  -- `falls` is about the level -f.
+  abbrev y0 : ℝ
+  y0 = 𝕣 (qneg f)
+
+  yf : y0 ≡ neg (𝕣 f)
+  yf = negq f
+
+  yy : y0 * y0 ≡ 𝕣 f * 𝕣 f
+  yy = to_≡ (lin (multiple (y0 - 𝕣 f) (of_≡ yf)) (reify atom) unfold follows in tt)
+
+  ay0 : neg (𝕣 a) ≤ y0
+  ay0 = lin (ba' & of_≡ yf) (reify atom) unfold follows in tt
+    where
+      ba' : 𝕣 f ≤ 𝕣 a
+      ba' = fa w l r b f v a vp ap_ lr tie cb cf
+
+  y0a : y0 ≤ 𝕣 a
+  y0a = lin (af w l r b f v a vp ap_ lr tie cb cf & of_≡ yf) (reify atom) unfold follows in tt
+
+  gain : 𝕣 (r ⊟ l ⊞ f ⊠ f) ≡ 𝕣 r - 𝕣 l + y0 * y0
+  gain = to_≡ (lin (of_≡ (gain_cast w l r a ap_ lr f) & of_≡ yy) (reify atom) unfold follows in tt)
+
+  twice_m : 𝕣 ((2 // 1) ⊠ (r ⊞ f ⊠ f)) ≡ rat (2 // 1) * (𝕣 r + y0 * y0)
+  twice_m = simp (rat-add, rat-mul) (to_≡ (lin (multiple (rat (2 // 1)) (of_≡ yy)) (reify atom) unfold follows in tt))
+
+  dip_last : falls l r a f ≡ true → Dip (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y0
+  dip_last e = elim (which (leb (r ⊟ l ⊞ f ⊠ f) (a ⊠ a))) [
+      | inr big ↦
+        let over : 𝕣 a * 𝕣 a < 𝕣 r - 𝕣 l + y0 * y0 =
+          less_by _ _ _ _ (leb_false _ _ big) (lin (of_≡ (rat-mul a a) & of_≡ gain) (reify atom) unfold follows in tt) in
+        let fall : rat (2 // 1) * (𝕣 r + y0 * y0) + 𝕣 a * y0 < 𝟘 =
+          less_by _ _ _ _ (leb_false _ _ (not_true _ (rw big at e)))
+            (lin (of_≡ twice_m & of_≡ (rat-mul f a) & multiple (𝕣 a) (of_≡ yf)) (reify atom) unfold follows in tt) in
+        elim (which (leb f Q0)) [
+          | inl f0 ↦
+            let P = held_peak (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y0 y0a (≤_of_< _ _ over) in
+            dip_high (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y0 (lin (leb_true _ _ f0 & of_≡ yf) (reify atom) unfold follows in tt) y0a
+              (less_by _ _ _ _ (half _ fall) (lin (multiple (½ * y0) (of_≡ P)) (reify atom) unfold follows in tt))
+          | inr f1 ↦
+            dip_held (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y0 ay0 (less_by _ _ _ _ (leb_false _ _ f1) (lin (of_≡ yf) (reify atom) unfold follows in tt)) over fall
+        ]
+      | inl small ↦
+        let under : 𝕣 r - 𝕣 l + y0 * y0 ≤ 𝕣 a * 𝕣 a =
+          lin (leb_true _ _ small & of_≡ (rat-mul a a) & of_≡ gain) (reify atom) unfold follows in tt in
+        let S = sqrt (𝕣 r - 𝕣 l + y0 * y0) in
+        let nonneg : 𝟘 ≤ 𝕣 (r ⊟ l ⊞ f ⊠ f) = lin (lr & square_nonneg ℝ_algebra y0 & of_≡ gain) (reify atom) unfold follows in tt in
+        let fall : rat (2 // 1) * (𝕣 r + y0 * y0) + S * y0 < 𝟘 =
+          less_by _ _ _ _ (atleast_false _ _ _ nonneg (not_true _ (rw small at e)))
+            (lin (of_≡ twice_m & multiple y0 (of_≡ (ap sqrt gain))) (reify atom) unfold follows in tt) in
+        elim (which (leb f Q0)) [
+          | inl f0 ↦
+            let P = (ramp_peak (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y0 y0a under).0 in
+            dip_high (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y0 (lin (leb_true _ _ f0 & of_≡ yf) (reify atom) unfold follows in tt) y0a
+              (less_by _ _ _ _ (half _ fall) (lin (multiple (½ * y0) (of_≡ P)) (reify atom) unfold follows in tt))
+          | inr f1 ↦
+            let yn : y0 < 𝟘 = less_by _ _ _ _ (leb_false _ _ f1) (lin (of_≡ yf) (reify atom) unfold follows in tt) in
+            elim (which (leb r l)) [
+              | inr more ↦ dip_free (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y0 ay0 yn under (less_by _ _ _ _ (leb_false _ _ more) (lin tt (reify atom) unfold follows in tt)) fall
+              | inl none ↦
+                let c0 : 𝕣 r - 𝕣 l ≤ 𝟘 = lin (leb_true _ _ none) (reify atom) unfold follows in tt in
+                let yn0 = ≤_of_< _ _ yn in
+                let S1 : S ≤ neg y0 = ≤_of_squares ℝ_algebra _ _ (lin yn0 (reify atom) unfold follows in tt)
+                  (lin (of_≡ (sqrt-mul-sqrt_of_nonneg (𝕣 r - 𝕣 l + y0 * y0) (lin (lr & square_nonneg ℝ_algebra y0) (reify atom) unfold follows in tt)) & c0) (reify atom) unfold follows in tt) in
+                let two : rat (2 // 1) * 𝕣 r < 𝟘 = less_by _ _ _ _ fall (lin (S1 ✕ yn0 & square_nonneg ℝ_algebra y0) (reify atom) unfold follows in tt) in
+                dip_still (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y0 ay0 yn under c0
+                  (dip_high (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr 𝟘 (≤_refl _) a0
+                    (less_by _ _ _ _ (half _ two) (lin tt (reify atom) unfold follows in tt)))
+            ]
+        ]
+    ]
+    where
+      half : (x : ℝ) → x < 𝟘 → ½ * x < 𝟘
+      half x h = less_by _ _ _ _ (mul-pos ½ (neg x) half_pos (less_by _ _ _ _ h (lin tt (reify atom) unfold follows in tt))) (lin tt (reify atom) unfold follows in tt)
+
+  last_cliff : (q : ℚ) → low_start l r b f ≡ true → falls l r a f ≡ true → start_ge w l r a b f ≡ false → start_ge q l r a b f ≡ true
+      → Cliff Reach (Far q) (Far w)
+  last_cliff q low e short met =
+      at_level q y0 (low_fit w l r b f v a vp ap_ lr tie cb cf low) (crest_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 b) (𝕣 f) y0 ay0 (dip_last e))
+        (λ x fit less _ _. not-lt_of_≤ _ _ (lin (fit.1 & of_≡ yf) (reify atom) unfold follows in tt) less)
+        (elim (which (leb f Q0)) [
+          | inl s ↦
+            let gate = gate_f w l r a v b f ap_ lr (ba w l r b f v a vp ap_ lr tie cb cf) (fa w l r b f v a vp ap_ lr tie cb cf) (af w l r b f v a vp ap_ lr tie cb cf)
+              (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) (leb_true _ _ s) low in
+            inl (gate.0, gate.2)
+          | inr s ↦ inr (lin (≤_of_< _ _ (leb_false _ _ s) & of_≡ yf) (reify atom) unfold follows in tt)
+        ])
+        (area_yes q l r a ap_ lr (qneg f) (rw low at met))
+        (area_no w l r a ap_ lr (qneg f) (rw low at short))
+
+  -- The upper end of the excluded levels.
+  first_cliff : (q : ℚ) → hill l r b ≡ true → ends_at l r b f ≡ true → ebbs l r b ≡ true → gap_ge w l r b ≡ false → gap_ge q l r b ≡ true
+      → Cliff Reach (Far q) (Far w)
+  first_cliff q h ends e short met =
+      let g = G w l r b f v a vp ap_ lr tie cb cf in
+      let g0 = G0 w l r b f v a vp ap_ lr tie cb cf h in
+      let ga = Ga w l r b f v a vp ap_ lr tie cb cf h in
+      let sq = gg w l r b f v a vp ap_ lr tie cb cf h in
+      let hol = hollow_is w l r b f v a vp ap_ lr tie cb cf in
+      let b0 = bp w l r b f v a vp ap_ lr tie cb cf h in
+      let ba' = ba w l r b f v a vp ap_ lr tie cb cf in
+      let bpos = (hill_yes l r b h).0 in
+      let nonneg = ≤_of_< _ _ (hill_yes l r b h).1 in
+      let fg : neg (𝕣 f) ≤ g = elim (one_true _ _ ends) [
+          | inl f0 ↦ lin (leb_true _ _ f0 & g0) (reify atom) unfold follows in tt
+          | inr (_, k) ↦ ≤_of_squares ℝ_algebra (neg (𝕣 f)) g g0
+              (lin (leb_true _ _ k & of_≡ (rat-mul f f) & of_≡ sq & of_≡ hol) (reify atom) unfold follows in tt)
+        ] in
+      let gate = gate_hill w l r a v b f ap_ lr ba' (fa w l r b f v a vp ap_ lr tie cb cf) (af w l r b f v a vp ap_ lr tie cb cf)
+              (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) h fg in
+      let fit : Fit g = gate.5 g (≤_refl _) in
+      let peak : Pq g ≡ 𝕣 b =
+        (ramp_peak (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr g ga (lin (of_≡ sq & b0 ✕ ba' & ba' ✕ a0) (reify atom) unfold follows in tt)).0
+        ∙ sqrt_unique _ (𝕣 b) b0 (to_≡ (lin (of_≡ sq) (reify atom) unfold follows in tt)) in
+      let level = level_at (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr g fit.0 in
+      let some : 𝟘 < Tq g = less_by _ _ _ _ bpos (lin (of_≡ peak & b0 & level.2 & low_positive (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr g g0 & level.5) (reify atom) unfold follows in tt) in
+      let fall : rat (2 // 1) * (𝕣 r + 𝕣 (hollow l r b)) + 𝕣 b * g < 𝟘 =
+        less_by _ _ _ _ (atleast_false _ _ _ nonneg (not_true _ e)) (lin (of_≡ (twice_h (hollow l r b))) (reify atom) unfold follows in tt) in
+      at_level q g fit
+        (crest_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 b) (𝕣 f) g fit.0 (dip_high (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr g g0 ga
+          (less_by _ _ _ _ (half _ fall) (lin (multiple (½ * g) (of_≡ peak) & of_≡ sq & of_≡ hol) (reify atom) unfold follows in tt))))
+        (λ x fx less late _. not-lt_of_≤ _ _ (below (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr x g fx.0 fit.0 late (less_by _ _ _ _ some (lin late (reify atom) unfold follows in tt))) less)
+        (inl (g0, gate.2))
+        (gap_yes q l r b f v a vp ap_ lr tie cb cf h met)
+        (gap_no w l r b f v a vp ap_ lr tie cb cf h short)
+    where
+      half : (x : ℝ) → x < 𝟘 → ½ * x < 𝟘
+      half x h = less_by _ _ _ _ (mul-pos ½ (neg x) half_pos (less_by _ _ _ _ h (lin tt (reify atom) unfold follows in tt))) (lin tt (reify atom) unfold follows in tt)
+      twice_h : (h : ℚ) → 𝕣 ((2 // 1) ⊠ (r ⊞ h)) ≡ rat (2 // 1) * (𝕣 r + 𝕣 h)
+      twice_h h = simp (rat-add, rat-mul) refl
+
+  -- With l = r no level up to 0 covers anything.
+  nothing : 𝕣 r - 𝕣 l ≤ 𝟘 → (x : ℝ) → neg (𝕣 a) ≤ x → x ≤ 𝟘 → Fq x ≡ 𝟘
+  nothing c0 x ax xn =
+      let flat : 𝕣 r ≡ 𝕣 l = ≤_antisymm _ _ (lin c0 (reify atom) unfold follows in tt) lr in
+      let small : 𝕣 r - 𝕣 l + x * x ≤ 𝕣 a * 𝕣 a =
+        lin (c0 & times_nonneg (𝕣 a - x) (𝕣 a + x) (lin (xn & a0) (reify atom) unfold follows in tt) (lin ax (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+      let S : sqrt (𝕣 r - 𝕣 l + x * x) ≡ neg x = sqrt_unique _ (neg x) (lin xn (reify atom) unfold follows in tt) (to_≡ (lin (of_≡ flat) (reify atom) unfold follows in tt)) in
+      ramp_area (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr x (≤_trans _ _ _ xn a0) small
+        ∙ to_≡ (lin (multiple (𝕣 r + x * x + 𝕣 l) (of_≡ S) & multiple x (of_≡ flat)) (reify atom) unfold follows in tt)
+
+  -- The last level of Span.antt by its name.
+  ends_hill : (z : ℚ) → hill l r b ≡ true → Lasts z l r a ap_ lr b f (neg (sqrt (𝕣 (hollow l r b))))
+  ends_hill z h =
+      let e = ends z l r a ap_ lr b f (inl h) in
+      elim e.2 [
+        | inl (_, k) ↦ subst (Lasts z l r a ap_ lr b f) k e.1
+        | inr (n, _) ↦ absurd (clash _ h n)
+      ]
+
+  ends_flat : (z : ℚ) → hill l r b ≡ false → Lasts z l r a ap_ lr b f 𝟘
+  ends_flat z h =
+      let e = ends z l r a ap_ lr b f (inr h) in
+      elim e.2 [
+        | inl (y, _) ↦ absurd (clash _ y h)
+        | inr (_, k) ↦ subst (Lasts z l r a ap_ lr b f) k e.1
+      ]
+
+  -- The lower end of the excluded levels: the next motion comes after the pause.
+  pause_cliff : (q : ℚ) → hill l r b ≡ true → leb Q0 f ≡ true → leb (hollow l r b) (f ⊠ f) ≡ true → ramp_end w l r b ≡ false → ramp_end q l r b ≡ true
+      → Cliff Reach (Far q) (Far w)
+  pause_cliff q h f0 deep short met =
+      let g = G w l r b f v a vp ap_ lr tie cb cf in
+      let g0 = G0 w l r b f v a vp ap_ lr tie cb cf h in
+      let ga = Ga w l r b f v a vp ap_ lr tie cb cf h in
+      let sq = gg w l r b f v a vp ap_ lr tie cb cf h in
+      let hol = hollow_is w l r b f v a vp ap_ lr tie cb cf in
+      let b0 = bp w l r b f v a vp ap_ lr tie cb cf h in
+      let ba' = ba w l r b f v a vp ap_ lr tie cb cf in
+      let gp : 𝟘 < g = sqrt-pos _ (hill_yes l r b h).1 in
+      let y = neg g in
+      let yn : y ≤ 𝟘 = lin g0 (reify atom) unfold follows in tt in
+      let ya : y ≤ 𝕣 a = ≤_trans _ _ _ yn a0 in
+      let ay : neg (𝕣 a) ≤ y = lin ga (reify atom) unfold follows in tt in
+      let yf' : neg (𝕣 f) ≤ y = lin (≤_of_squares ℝ_algebra g (𝕣 f) (leb_true _ _ f0)
+            (lin (leb_true _ _ deep & of_≡ (rat-mul f f) & of_≡ sq & of_≡ hol) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+      let small : (z : ℝ) → z * z ≡ g * g → 𝕣 r - 𝕣 l + z * z ≤ 𝕣 a * 𝕣 a =
+        λ z e. lin (of_≡ e & of_≡ sq & b0 ✕ ba' & ba' ✕ a0) (reify atom) unfold follows in tt in
+      let yy : y * y ≡ g * g = ring (reify atom) (unfold alike in tt) in
+      let top : (z : ℝ) → z * z ≡ g * g → sqrt (𝕣 r - 𝕣 l + z * z) ≡ 𝕣 b =
+        λ z e. sqrt_unique _ (𝕣 b) b0 (to_≡ (lin (of_≡ e & of_≡ sq) (reify atom) unfold follows in tt)) in
+      let took : (z : ℝ) → z ≤ 𝕣 a → z * z ≡ g * g → Tq z ≡ rat (2 // 1) * (𝕣 b + z) = λ z za e.
+        (let k = ramp_peak (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr z za (small z e) in
+         let o = low_is z za in
+         to_≡ (lin (multiple (rat (2 // 1)) (of_≡ k.0) & multiple (rat (2 // 1)) (of_≡ (top z e)) & of_≡ k.1 & multiple (rat (2 // 1)) (of_≡ o.0) & of_≡ o.1) (reify atom) unfold follows in tt)) in
+      let peak : Pq y ≡ 𝕣 b = (ramp_peak (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y ya (small y yy)).0 ∙ top y yy in
+      let here = ramp_area (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr y ya (small y yy) in
+      let area = (𝕣 r + y * y + 𝕣 l) * sqrt (𝕣 r - 𝕣 l + y * y) + (𝕣 r + y * y + 𝕣 r) * y in
+      let reached : 𝕣 q ≤ area = (ends_hill q h).5 met in
+      let missed : area < 𝕣 w = (ends_hill w h).6 short in
+      at_level q y (ay, yf', lin (of_≡ peak) (reify atom) unfold follows in tt)
+        (g, gp, λ x fx yx high. classical (x < g) _ _
+          (λ less.
+            let low = split w l r a v b f ap_ lr ba' (fa w l r b f v a vp ap_ lr tie cb cf) (af w l r b f v a vp ap_ lr tie cb cf)
+                  (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) h x fx less in
+            absurd (high (lin (of_≡ (ap Fq (≤_antisymm x y low yx))) (reify atom) unfold follows in tt)))
+          (λ no'.
+            let gx = le_of_not_lt _ _ no' in
+            lin (time_mono (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr g x (lin (g0 & a0) (reify atom) unfold follows in tt) gx & of_≡ (took g ga refl) & of_≡ (took y ya yy) & g0) (reify atom) unfold follows in tt))
+        (λ x fx less late high. elim (which (leb r l)) [
+          | inl none ↦
+            let c0 : 𝕣 r - 𝕣 l ≤ 𝟘 = lin (leb_true _ _ none) (reify atom) unfold follows in tt in
+            high (lin (of_≡ (nothing c0 x fx.0 (≤_trans _ _ _ (≤_of_< _ _ less) yn)) & of_≡ (nothing c0 y ay yn)) (reify atom) unfold follows in tt)
+          | inr some ↦
+            let bg : 𝟘 < 𝕣 b - g = pos_of_mul-pos (𝕣 b + g) (𝕣 b - g) (lin (b0 & g0) (reify atom) unfold follows in tt)
+                  (less_by _ _ _ _ (leb_false _ _ some) (lin (of_≡ sq) (reify atom) unfold follows in tt)) in
+            not-lt_of_≤ _ _ (below (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr x y fx.0 ay late
+              (less_by _ _ _ _ bg (lin (late & of_≡ (took y ya yy) & ≤_of_< _ _ bg) (reify atom) unfold follows in tt))) less
+        ])
+        (inr yn)
+        (lin (reached & of_≡ here) (reify atom) unfold follows in tt)
+        (less_by _ _ _ _ missed (lin (of_≡ here) (reify atom) unfold follows in tt))
+    where
+      low_is : (z : ℝ) → z ≤ 𝕣 a → (low_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr z ≡ z) × (rest_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr z ≡ 𝟘)
+      low_is z za = low_le (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr z za
+
+  -- The furthest motion of a duration, at a turn of the area.
+  turn_cliff : (q : ℚ) → (t : ℝ) × Turn (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 f) (𝕣 w) (𝕣 q) t × (𝕣 b ≤ Pq t) → Cliff Reach (Far q) (Far w)
+  turn_cliff q (t, (at_, ft, t0, dip, alone, qF, Fw), top) =
+      at_level q t (at_, ft, top) (crest_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 b) (𝕣 f) t at_ dip)
+        (λ x fx less late _. alone x fx.0 less late) (inr t0) qF Fw
+
+  held_cliff : (q : ℚ) → leb f Q0 ≡ false → starts_held l r a f ≡ true → sharp_held l r a f ≡ true
+      → held_top w l r a ≡ false → held_top q l r a ≡ true → Cliff Reach (Far q) (Far w)
+  held_cliff q fp held sharp off on =
+      let (t, turn, big) = held_turn l r f a ap_ lr (≤_of_< _ _ (leb_false _ _ fp)) (fa w l r b f v a vp ap_ lr tie cb cf) held sharp w q off on in
+      turn_cliff q (t, turn,
+        lin (of_≡ (held_peak (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr t (≤_trans _ _ _ turn.2 a0) big) & ba w l r b f v a vp ap_ lr tie cb cf) (reify atom) unfold follows in tt)
+
+  abbrev pub Strict : ℝ → Type 0
+  Strict κ = (𝕣 r + κ * κ + ½ * κ * sqrt (𝕣 r - 𝕣 l + κ * κ) < 𝟘) ⊎ (𝟘 < 𝕣 r - 𝕣 l + κ * κ + κ * κ + rat (4 // 1) * κ * sqrt (𝕣 r - 𝕣 l + κ * κ))
+
+  abbrev pub Before : ℝ → Type 0
+  Before α = (𝟘 ≤ rat (2 // 1) * (𝕣 r + α * α) + α * sqrt (𝕣 r - 𝕣 l + α * α)) × (𝕣 r - 𝕣 l + rat (2 // 1) * α * α + rat (4 // 1) * α * sqrt (𝕣 r - 𝕣 l + α * α) < 𝟘)
+
+  ramp_cliff : (q : ℚ) → leb f Q0 ≡ false → low_start l r b f ≡ true → leb (junction l r a) Q0 ≡ false → sharp_ramp l r a b f ≡ true
+      → ramp_top w l r ≡ false → ramp_top q l r ≡ true → Cliff Reach (Far q) (Far w)
+  ramp_cliff q fp low jq sharp off on = elim (which (hill l r b)) [
+      | inl h ↦
+        let g = G w l r b f v a vp ap_ lr tie cb cf in
+        let g0 = G0 w l r b f v a vp ap_ lr tie cb cf h in
+        let sq = gg w l r b f v a vp ap_ lr tie cb cf h in
+        let hol = hollow_is w l r b f v a vp ap_ lr tie cb cf in
+        let b0 = bp w l r b f v a vp ap_ lr tie cb cf h in
+        let h0 = ≤_of_< _ _ (hill_yes l r b h).1 in
+        let root : sqrt (𝕣 r - 𝕣 l + neg g * neg g) ≡ 𝕣 b = sqrt_unique _ (𝕣 b) b0 (to_≡ (lin (of_≡ sq) (reify atom) unfold follows in tt)) in
+        by_end (neg g) (λ z. ends_hill z h)
+          (lin (≤_of_squares ℝ_algebra g J (sqrt_nonneg _) (lin (of_≡ JJ & of_≡ jc & of_≡ sq & b0 ✕ ba'' & ba'' ✕ a0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+          (lin (≤_of_squares ℝ_algebra g (𝕣 f) f0 (lin (low_means w l r b f v a vp ap_ lr tie cb cf low (hill_yes l r b h).0 & of_≡ sq) (reify atom) unfold follows in tt) & of_≡ (negq f)) (reify atom) unfold follows in tt)
+          (sides (hollow l r b) h0 root (subst (λ x. either (not x) (either (not (atleast (r ⊞ hollow l r b) (qneg ((1 // 2) ⊠ b)) (hollow l r b)))
+              (not (atleast (qneg (b ⊠ b ⊞ hollow l r b)) ((4 // 1) ⊠ b) (hollow l r b)))) ≡ true) h parts.3))
+          (λ _. lin (of_≡ sq) (reify atom) unfold follows in tt)
+      | inr h ↦
+        by_end 𝟘 (λ z. ends_flat z h)
+          (lin (sqrt_nonneg (𝕣 (junction l r a))) (reify atom) unfold follows in tt)
+          (lin (f0 & of_≡ (negq f)) (reify atom) unfold follows in tt)
+          (inr (less_by _ _ _ _ (rising h) (lin tt (reify atom) unfold follows in tt)))
+          (flat_ground w l r a v b f ap_ lr ba'' (fa w l r b f v a vp ap_ lr tie cb cf) (af w l r b f v a vp ap_ lr tie cb cf)
+            (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) h 𝟘)
+    ]
+    where
+      parts : (leb (r ⊟ l) Q0 ≡ false) × (leb ((4 // 1) ⊠ (l ⊞ r) ⊠ (l ⊞ r) ⊟ (3 // 1) ⊠ (r ⊟ l) ⊠ (r ⊟ l)) Q0 ≡ false)
+          × (cond (starts_held l r a f) (unturned l r (junction l r a) a (junction l r a)) (unturned l r (f ⊠ f) f (r ⊟ l ⊞ f ⊠ f)) ≡ true)
+          × (either (not (hill l r b)) (either (not (atleast (r ⊞ hollow l r b) (qneg ((1 // 2) ⊠ b)) (hollow l r b)))
+              (not (atleast (qneg (b ⊠ b ⊞ hollow l r b)) ((4 // 1) ⊠ b) (hollow l r b)))) ≡ true)
+      parts =
+          let (e0, e') = both_true _ _ sharp in
+          let (e1, e'') = both_true _ _ e' in
+          let (e2, e3) = both_true _ _ e'' in
+          (not_true _ e0, not_true _ e1, e2, e3)
+      wide : leb (r ⊟ l) Q0 ≡ false
+      wide = parts.0
+      f0 : 𝟘 ≤ 𝕣 f
+      f0 = ≤_of_< _ _ (leb_false _ _ fp)
+      ba'' : 𝕣 b ≤ 𝕣 a
+      ba'' = ba w l r b f v a vp ap_ lr tie cb cf
+      jp : 𝟘 < 𝕣 (junction l r a)
+      jp = leb_false _ _ jq
+      J : ℝ
+      J = sqrt (𝕣 (junction l r a))
+      JJ : J * J ≡ 𝕣 (junction l r a)
+      JJ = sqrt-mul-sqrt_of_nonneg _ (≤_of_< _ _ jp)
+      jc : 𝕣 (junction l r a) ≡ 𝕣 a * 𝕣 a - (𝕣 r - 𝕣 l)
+      jc = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))
+      gap_is : 𝕣 (r ⊟ l) ≡ 𝕣 r - 𝕣 l
+      gap_is = simp (rat-add, negq) refl
+      cp' : 𝟘 < 𝕣 r - 𝕣 l
+      cp' = less_by _ _ _ _ (leb_false _ _ wide) (lin (of_≡ gap_is) (reify atom) unfold follows in tt)
+      rising : hill l r b ≡ false → 𝟘 < 𝕣 r - 𝕣 l
+      rising _ = cp'
+
+      sides : (h : ℚ) → 𝟘 ≤ 𝕣 h → sqrt (𝕣 r - 𝕣 l + neg (sqrt (𝕣 h)) * neg (sqrt (𝕣 h))) ≡ 𝕣 b
+          → either false (either (not (atleast (r ⊞ h) (qneg ((1 // 2) ⊠ b)) h)) (not (atleast (qneg (b ⊠ b ⊞ h)) ((4 // 1) ⊠ b) h))) ≡ true
+          → Strict (neg (sqrt (𝕣 h)))
+      sides h h0 root e =
+          let ss = sqrt-mul-sqrt_of_nonneg (𝕣 h) h0 in
+          let y = neg (sqrt (𝕣 h)) in
+          let S = sqrt (𝕣 r - 𝕣 l + y * y) in
+          let SS : S * S ≡ 𝕣 r - 𝕣 l + y * y = sqrt-mul-sqrt_of_nonneg _ (lin (lr & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt) in
+          let e1 : radical (r ⊞ h) (qneg ((1 // 2) ⊠ b)) h ≡ 𝕣 r + 𝕣 h - ½ * 𝕣 b * sqrt (𝕣 h) = simp (negq, rat-add, rat-mul) (ring (reify atom) (unfold alike in tt)) in
+          let e2 : radical (qneg (b ⊠ b ⊞ h)) ((4 // 1) ⊠ b) h ≡ rat (4 // 1) * 𝕣 b * sqrt (𝕣 h) - (𝕣 b * 𝕣 b + 𝕣 h) = simp (negq, rat-add, rat-mul) (ring (reify atom) (unfold alike in tt)) in
+          elim (one_true _ _ e) [
+            | inl k ↦ inl (less_by _ _ _ _ (atleast_false _ _ _ h0 (not_true _ k)) (lin (of_≡ e1 & of_≡ ss & multiple (½ * y) (of_≡ root)) (reify atom) unfold follows in tt))
+            | inr (_, k) ↦ inr (less_by _ _ _ _ (atleast_false _ _ _ h0 (not_true _ k))
+                (lin (of_≡ e2 & of_≡ ss & of_≡ SS & multiple (rat (4 // 1) * y) (of_≡ root) & multiple (S + 𝕣 b) (of_≡ root)) (reify atom) unfold follows in tt))
+          ]
+
+      -- `unturned` for the level y, with the peak p.
+      before_is : (g x q : ℚ) (y : ℝ) → y * y ≡ 𝕣 g → 𝟘 ≤ 𝕣 q → y * sqrt (𝕣 r - 𝕣 l + y * y) ≡ neg (𝕣 x * sqrt (𝕣 q)) → unturned l r g x q ≡ true → Before y
+      before_is g x q y yy q0 yp e =
+          let e1 : radical ((2 // 1) ⊠ (r ⊞ g)) (qneg x) q ≡ rat (2 // 1) * (𝕣 r + 𝕣 g) - 𝕣 x * sqrt (𝕣 q) = simp (negq, rat-add, rat-mul) (ring (reify atom) (unfold alike in tt)) in
+          let e2 : radical (r ⊟ l ⊞ (2 // 1) ⊠ g) (qneg ((4 // 1) ⊠ x)) q ≡ 𝕣 r - 𝕣 l + rat (2 // 1) * 𝕣 g - rat (4 // 1) * 𝕣 x * sqrt (𝕣 q) = simp (negq, rat-add, rat-mul) (ring (reify atom) (unfold alike in tt)) in
+          let (k1, k2) = both_true _ _ e in
+          (lin (atleast_true _ _ _ q0 k1 & of_≡ e1 & of_≡ yy & of_≡ yp) (reify atom) unfold follows in tt,
+           less_by _ _ _ _ (atleast_false _ _ _ q0 (not_true _ k2)) (lin (of_≡ e2 & of_≡ yy & of_≡ yp) (reify atom) unfold follows in tt))
+
+      by_start : (α κ : ℝ) → α ≤ κ → Before α → ((z : ℚ) → Starts z l r a ap_ lr b f α) → ((z : ℚ) → Lasts z l r a ap_ lr b f κ) → Strict κ
+          → (𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ 𝕣 r - 𝕣 l + κ * κ) → Cliff Reach (Far q) (Far w)
+      by_start α κ ακ before from_ to strict steep =
+          let (t, turn, tκ) = ramp_at l r b f a ap_ lr f0 (fa w l r b f v a vp ap_ lr tie cb cf) w q off on wide (leb_false _ _ parts.1) α κ ακ from_ to before strict in
+          let κ0 = (to w).0 in
+          let fit = opened w l r a v b f ap_ lr ba'' (fa w l r b f v a vp ap_ lr tie cb cf) (af w l r b f v a vp ap_ lr tie cb cf)
+                (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) t turn.0 turn.1
+                (λ b0. lin (steep b0 & times_nonneg (κ - t) (neg κ - t) (lin tκ (reify atom) unfold follows in tt) (lin (tκ & κ0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt) in
+          turn_cliff q (t, turn, fit.2)
+
+      begins_held : (z : ℚ) → starts_held l r a f ≡ true → Starts z l r a ap_ lr b f (neg J)
+      begins_held z h =
+          let e = starts z l r a ap_ lr b f jp f0 (inl h) in
+          elim e.2 [
+            | inl (_, k) ↦ subst (Starts z l r a ap_ lr b f) k e.1
+            | inr (n, _) ↦ absurd (clash _ h n)
+          ]
+
+      begins_free : (z : ℚ) → starts_held l r a f ≡ false → Starts z l r a ap_ lr b f (𝕣 (qneg f))
+      begins_free z h =
+          let e = starts z l r a ap_ lr b f jp f0 (inr h) in
+          elim e.2 [
+            | inl (y, _) ↦ absurd (clash _ y h)
+            | inr (_, k) ↦ subst (Starts z l r a ap_ lr b f) k e.1
+          ]
+
+      at_junction : unturned l r (junction l r a) a (junction l r a) ≡ true → Before (neg J)
+      at_junction = before_is _ _ _ (neg J) (to_≡ (lin (of_≡ JJ) (reify atom) unfold follows in tt)) (≤_of_< _ _ jp)
+          (let top : sqrt (𝕣 r - 𝕣 l + neg J * neg J) ≡ 𝕣 a = sqrt_unique _ (𝕣 a) a0 (to_≡ (lin (of_≡ JJ & of_≡ jc) (reify atom) unfold follows in tt)) in
+           to_≡ (lin (multiple J (of_≡ top)) (reify atom) unfold follows in tt))
+
+      at_first : unturned l r (f ⊠ f) f (r ⊟ l ⊞ f ⊠ f) ≡ true → Before (𝕣 (qneg f))
+      at_first =
+          let ff : 𝕣 (qneg f) * 𝕣 (qneg f) ≡ 𝕣 f * 𝕣 f = to_≡ (lin (multiple (𝕣 (qneg f) - 𝕣 f) (of_≡ (negq f))) (reify atom) unfold follows in tt) in
+          let g : 𝕣 (r ⊟ l ⊞ f ⊠ f) ≡ 𝕣 r - 𝕣 l + 𝕣 (qneg f) * 𝕣 (qneg f) = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt)) in
+          before_is _ _ _ (𝕣 (qneg f)) (ff ∙ sym (rat-mul f f)) (lin (of_≡ g & lr & square_nonneg ℝ_algebra (𝕣 (qneg f))) (reify atom) unfold follows in tt)
+            (ap (λ z. z * sqrt (𝕣 r - 𝕣 l + 𝕣 (qneg f) * 𝕣 (qneg f))) (negq f) ∙ to_≡ (lin (multiple (𝕣 f) (of_≡ (ap sqrt g))) (reify atom) unfold follows in tt))
+
+      by_end : (κ : ℝ) → ((z : ℚ) → Lasts z l r a ap_ lr b f κ) → neg J ≤ κ → 𝕣 (qneg f) ≤ κ → Strict κ
+          → (𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ 𝕣 r - 𝕣 l + κ * κ) → Cliff Reach (Far q) (Far w)
+      by_end κ to Jκ fκ strict steep = elim (which (starts_held l r a f)) [
+          | inl e ↦ by_start (neg J) κ Jκ (at_junction (sym (ap (λ c. cond c (unturned l r (junction l r a) a (junction l r a)) (unturned l r (f ⊠ f) f (r ⊟ l ⊞ f ⊠ f))) e) ∙ parts.2)) (λ z. begins_held z e) to strict steep
+          | inr e ↦ by_start (𝕣 (qneg f)) κ fκ (at_first (sym (ap (λ c. cond c (unturned l r (junction l r a) a (junction l r a)) (unturned l r (f ⊠ f) f (r ⊟ l ⊞ f ⊠ f))) e) ∙ parts.2)) (λ z. begins_free z e) to strict steep
+        ]
+
+  -- A single ramp through 0, as the level 0.
+  alone_cliff : (q : ℚ) → leb Q0 f ≡ true → leb r l ≡ true → hill l r b ≡ false → leb Q0 r ≡ false → leb w Q0 ≡ false → leb q Q0 ≡ true
+      → Cliff Reach (Far q) (Far w)
+  alone_cliff q f0 none h down past near =
+      let c0 : 𝕣 r - 𝕣 l ≤ 𝟘 = lin (leb_true _ _ none) (reify atom) unfold follows in tt in
+      let az : neg (𝕣 a) ≤ 𝟘 = lin a0 (reify atom) unfold follows in tt in
+      let fz : neg (𝕣 f) ≤ 𝟘 = lin (leb_true _ _ f0) (reify atom) unfold follows in tt in
+      let here = nothing c0 𝟘 az (≤_refl _) in
+      let fit = opened w l r a v b f ap_ lr (ba w l r b f v a vp ap_ lr tie cb cf) (fa w l r b f v a vp ap_ lr tie cb cf) (af w l r b f v a vp ap_ lr tie cb cf)
+            (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) 𝟘 az fz
+            (flat_ground w l r a v b f ap_ lr (ba w l r b f v a vp ap_ lr tie cb cf) (fa w l r b f v a vp ap_ lr tie cb cf) (af w l r b f v a vp ap_ lr tie cb cf)
+              (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) h 𝟘) in
+      at_level q 𝟘 (az, fz, fit.2)
+        (crest_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 b) (𝕣 f) 𝟘 az (dip_high (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr 𝟘 (≤_refl _) a0
+          (less_by _ _ _ _ (leb_false _ _ down) (lin tt (reify atom) unfold follows in tt))))
+        (λ x fx less _ high. high (lin (of_≡ (nothing c0 x fx.0 (≤_of_< _ _ less)) & of_≡ here) (reify atom) unfold follows in tt))
+        (inr (≤_refl _))
+        (lin (leb_true _ _ near & of_≡ here) (reify atom) unfold follows in tt)
+        (less_by _ _ _ _ (leb_false _ _ past) (lin (of_≡ here) (reify atom) unfold follows in tt))
+
+  pub side_cliff : (q : ℚ) → beyond a (w, l, r, b, f) (q, l, r, b, f) ≡ true → Cliff Reach (Far q) (Far w)
+  side_cliff q e = elim (one_true _ _ e) [
+      | inl k ↦
+        let (k0, k') = both_true _ _ k in
+        let (k1, k'') = both_true _ _ k' in
+        let (k2, k3) = both_true _ _ k'' in
+        last_cliff q k0 k1 (not_true _ k2) k3
+      | inr (_, e') ↦ elim (one_true _ _ e') [
+          | inl k ↦
+            let (k0, k') = both_true _ _ k in
+            let (k1, k'') = both_true _ _ k' in
+            let (k2, k3) = both_true _ _ k'' in
+            let (k4, k5) = both_true _ _ k3 in
+            first_cliff q k0 k1 k2 (not_true _ k4) k5
+          | inr (_, e'') ↦ elim (one_true _ _ e'') [
+              | inl k ↦
+                let (k0, k') = both_true _ _ k in
+                let (k1, k'') = both_true _ _ k' in
+                let (k2, k3) = both_true _ _ k'' in
+                let (k4, k5) = both_true _ _ k3 in
+                pause_cliff q k0 k1 k2 (not_true _ k4) k5
+              | inr (_, e3) ↦ elim (one_true _ _ e3) [
+                  | inl k ↦
+                    let (k0, k') = both_true _ _ k in
+                    let (_, k'') = both_true _ _ k' in
+                    let (k2, k3) = both_true _ _ k'' in
+                    let (k4, k5) = both_true _ _ k3 in
+                    let (k6, k7) = both_true _ _ k5 in
+                    held_cliff q (not_true _ k0) k2 k4 (not_true _ k6) k7
+                  | inr (_, e4) ↦ elim (one_true _ _ e4) [
+                      | inl k ↦
+                        let (k0, k') = both_true _ _ k in
+                        let (k1, k'') = both_true _ _ k' in
+                        let (k2, k3) = both_true _ _ k'' in
+                        let (k4, k5) = both_true _ _ k3 in
+                        let (k6, k7) = both_true _ _ k5 in
+                        ramp_cliff q (not_true _ k0) k1 (not_true _ k2) k4 (not_true _ k6) k7
+                      | inr (_, k) ↦
+                        let (k0, k') = both_true _ _ k in
+                        let (k1, k'') = both_true _ _ k' in
+                        let (k2, k3) = both_true _ _ k'' in
+                        let (k4, k5) = both_true _ _ k3 in
+                        let (k6, k7) = both_true _ _ k5 in
+                        alone_cliff q k0 k1 (not_true _ k2) (not_true _ k4) (not_true _ k6) k7
+                    ]
+                ]
+            ]
+        ]
+    ]
+
+-- The motions that the ends of a side have, whatever their displacement.
+abbrev pub Ends : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℝ → ℝ → Type 1
+Ends v a l r b f x t = Motion x (start_speed (𝕣 l) (𝕣 b)) (𝕣 b) (start_speed (𝕣 r) (𝕣 f)) (𝕣 f) (𝕣 v) (𝕣 a) 𝟙 t
+
+abbrev pub Going : ℚ → ℚ → ℚ → ℚ → ℚ → ℝ
+Going w l r b f = displacement (𝕣 w) (𝕣 l) (𝕣 r) (𝕣 b) (𝕣 f)
+
+mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
+
+  good_cliff : (w q l r b f : ℚ) → Good v a (w, l, r, b, f) → beyond a (w, l, r, b, f) (q, l, r, b, f) ≡ true
+      → Cliff (Ends v a l r b f) (Going q l r b f) (Going w l r b f)
+  good_cliff w q l r b f (lr, tie, cb, cf) e = side_cliff w l r b f v a vp ap_ lr tie cb cf q e
+
+  -- The other direction: every sign changed.
+  mod _ (l r b f : ℚ) where
+
+    abbrev m : ℚ
+    m = qneg (l ⊞ b ⊠ b)
+    abbrev n : ℚ
+    n = qneg (r ⊞ f ⊠ f)
+
+    abbrev U : ℝ
+    U = start_speed (𝕣 l) (𝕣 b)
+    abbrev W : ℝ
+    W = start_speed (𝕣 r) (𝕣 f)
+
+    em : 𝕣 m ≡ neg (𝕣 l + 𝕣 b * 𝕣 b)
+    em = simp (negq, rat-add, rat-mul) refl
+    en : 𝕣 n ≡ neg (𝕣 r + 𝕣 f * 𝕣 f)
+    en = simp (negq, rat-add, rat-mul) refl
+    eb : 𝕣 (qneg b) ≡ neg (𝕣 b)
+    eb = negq b
+    ef : 𝕣 (qneg f) ≡ neg (𝕣 f)
+    ef = negq f
+
+    mU : start_speed (𝕣 m) (𝕣 (qneg b)) ≡ neg U
+    mU = rw (em, eb) (ring (reify atom) (unfold alike in tt))
+    nW : start_speed (𝕣 n) (𝕣 (qneg f)) ≡ neg W
+    nW = rw (en, ef) (ring (reify atom) (unfold alike in tt))
+    mU' : start_speed (𝕣 m) (𝕣 b) ≡ neg U
+    mU' = rw em (ring (reify atom) (unfold alike in tt))
+    nW' : start_speed (𝕣 n) (𝕣 f) ≡ neg W
+    nW' = rw en (ring (reify atom) (unfold alike in tt))
+
+    twice : (x : ℝ) → neg (neg x) ≡ x
+    twice x = ring (reify atom) (unfold alike in tt)
+
+    asks : (w : ℚ) → 𝕣 (asked_other w l r b f) ≡ 𝕣 b * (𝕣 l + 𝕣 l + 𝕣 b * 𝕣 b) - 𝕣 f * (𝕣 r + 𝕣 r + 𝕣 f * 𝕣 f) - 𝕣 w
+    asks w = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))
+
+    straight : (w : ℚ) → Going w l r b f ≡ neg (Going (asked_other w l r b f) m n (qneg b) (qneg f))
+    straight w = rw (asks w, em, en, eb, ef) (ring (reify atom) (unfold alike in tt))
+
+    around : (w : ℚ) → Going w l r b f ≡ neg (Going (asked_other w l r b f) n m f b)
+    around w = rw (asks w, em, en) (ring (reify atom) (unfold alike in tt))
+
+    straight_drop : (w q : ℚ) → Cliff (Ends v a m n (qneg b) (qneg f)) (Going (asked_other q l r b f) m n (qneg b) (qneg f)) (Going (asked_other w l r b f) m n (qneg b) (qneg f))
+        → Drop (Ends v a l r b f) (Going q l r b f) (Going w l r b f)
+    straight_drop w q = upside (Ends v a m n (qneg b) (qneg f)) (Ends v a l r b f)
+        (λ x t path. rename _ _ _ _ _ _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t refl (ap neg mU ∙ twice U) (ap neg eb ∙ twice (𝕣 b)) (ap neg nW ∙ twice W) (ap neg ef ∙ twice (𝕣 f))
+          (negate _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t path))
+        (λ x t path. rename _ _ _ _ _ _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t refl (sym mU) (sym eb) (sym nW) (sym ef)
+          (negate _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t path))
+        _ _ _ _ (straight q) (straight w)
+
+    around_drop : (w q : ℚ) → Cliff (Ends v a n m f b) (Going (asked_other q l r b f) n m f b) (Going (asked_other w l r b f) n m f b)
+        → Drop (Ends v a l r b f) (Going q l r b f) (Going w l r b f)
+    around_drop w q = upside (Ends v a n m f b) (Ends v a l r b f)
+        (λ x t path. rename _ _ _ _ _ _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t refl (ap neg mU' ∙ twice U) (twice (𝕣 b)) (ap neg nW' ∙ twice W) (twice (𝕣 f))
+          (negate _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t (reverse _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t path)))
+        (λ x t path. rename _ _ _ _ _ _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t refl (sym nW') (twice (𝕣 f)) (sym mU') (twice (𝕣 b))
+          (reverse _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t (negate _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t path)))
+        _ _ _ _ (around q) (around w)
+
+    -- Read backwards.
+    rf : start_speed (𝕣 r) (𝕣 (qneg f)) ≡ W
+    rf = rw ef (ring (reify atom) (unfold alike in tt))
+    lb : start_speed (𝕣 l) (𝕣 (qneg b)) ≡ U
+    lb = rw eb (ring (reify atom) (unfold alike in tt))
+
+    back_to : (x t : ℝ) → Ends v a r l (qneg f) (qneg b) x t → Ends v a l r b f x t
+    back_to x t path = rename _ _ _ _ _ _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t refl lb (ap neg eb ∙ twice (𝕣 b)) rf (ap neg ef ∙ twice (𝕣 f))
+        (reverse _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t path)
+
+    back_from : (x t : ℝ) → Ends v a l r b f x t → Ends v a r l (qneg f) (qneg b) x t
+    back_from x t path = rename _ _ _ _ _ _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t refl (sym rf) (sym ef) (sym lb) (sym eb)
+        (reverse _ _ _ _ _ (𝕣 v) (𝕣 a) 𝟙 t path)
+
+    back_going : (w : ℚ) → Going w r l (qneg f) (qneg b) ≡ Going w l r b f
+    back_going w = rw (eb, ef) (ring (reify atom) (unfold alike in tt))
+
+  good_drop : (w q l r b f : ℚ) → Good v a (w, l, r, b, f) → beyond a (other (w, l, r, b, f)) (other (q, l, r, b, f)) ≡ true
+      → Drop (Ends v a l r b f) (Going q l r b f) (Going w l r b f)
+  good_drop w q l r b f good e =
+      let there = (other_good v a (w, l, r, b, f) good).0 in
+      elim (which (back (qneg (l ⊞ b ⊠ b)) (qneg (r ⊞ f ⊠ f)) (qneg b))) [
+        | inl k ↦ around_drop l r b f w q (good_cliff _ _ _ _ _ _ (rw k at there) (rw k at e))
+        | inr k ↦ straight_drop l r b f w q (good_cliff _ _ _ _ _ _ (rw k at there) (rw k at e))
+      ]
+
+  -- Both directions, for a side as it is read.
+  Either : (ℝ → ℝ → Type 1) → ℝ → ℝ → Type 1
+  Either M E D = Cliff M E D ⊎ Drop M E D
+
+  good_either : (w q l r b f : ℚ) → Good v a (w, l, r, b, f)
+      → either (beyond a (w, l, r, b, f) (q, l, r, b, f)) (beyond a (other (w, l, r, b, f)) (other (q, l, r, b, f))) ≡ true
+      → Either (Ends v a l r b f) (Going q l r b f) (Going w l r b f)
+  unfolding Either
+  good_either w q l r b f good e = elim (one_true _ _ e) [
+      | inl k ↦ inl (good_cliff w q l r b f good k)
+      | inr (_, k) ↦ inr (good_drop w q l r b f good k)
+    ]
+
+  turned_either : (w q l r b f : ℚ) → Either (Ends v a r l (qneg f) (qneg b)) (Going q r l (qneg f) (qneg b)) (Going w r l (qneg f) (qneg b))
+      → Either (Ends v a l r b f) (Going q l r b f) (Going w l r b f)
+  unfolding Either
+  turned_either w q l r b f h =
+      let same : Either (Ends v a r l (qneg f) (qneg b)) (Going q l r b f) (Going w l r b f) =
+        subst (λ x. Either (Ends v a r l (qneg f) (qneg b)) x (Going w l r b f)) (back_going l r b f q)
+          (subst (λ x. Either (Ends v a r l (qneg f) (qneg b)) (Going q r l (qneg f) (qneg b)) x) (back_going l r b f w) h) in
+      elim same [
+        | inl k ↦ inl (carried _ _ (back_to l r b f) (back_from l r b f) _ _ k)
+        | inr k ↦ inr (carried_down _ _ (back_to l r b f) (back_from l r b f) _ _ k)
+      ]
+
+  oriented_either : (w q l r b f : ℚ) → Good v a (oriented (w, l, r, b, f))
+      → either (beyond a (oriented (w, l, r, b, f)) (oriented (q, l, r, b, f))) (beyond a (other (oriented (w, l, r, b, f))) (other (oriented (q, l, r, b, f)))) ≡ true
+      → Either (Ends v a l r b f) (Going q l r b f) (Going w l r b f)
+  oriented_either w q l r b f good e = elim (which (back l r b)) [
+      | inl k ↦ turned_either w q l r b f (good_either w q r l (qneg f) (qneg b) (rw k at good) (rw k at e))
+      | inr k ↦ good_either w q l r b f (rw k at good) (rw k at e)
+    ]
+
+  -- The problem with a jerk limit of 1.
+  mod _ (u b w f : ℚ) where
+
+    abbrev L : ℚ
+    L = u ⊟ (1 // 2) ⊠ b ⊠ b
+    abbrev R : ℚ
+    R = w ⊟ (1 // 2) ⊠ f ⊠ f
+    abbrev asks_for : ℚ → ℚ
+    asks_for d = (side d u b w f).0
+
+    removed : (u b : ℚ) → 𝕣 (u ⊟ (1 // 2) ⊠ b ⊠ b) ≡ 𝕣 u - ½ * 𝕣 b * 𝕣 b
+    removed u b = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))
+    eu : start_speed (𝕣 L) (𝕣 b) ≡ 𝕣 u
+    eu = to_≡ (lin (of_≡ (removed u b)) (reify atom) unfold follows in tt)
+    ew : start_speed (𝕣 R) (𝕣 f) ≡ 𝕣 w
+    ew = to_≡ (lin (of_≡ (removed w f)) (reify atom) unfold follows in tt)
+    asked : (x : ℚ) → 𝕣 (asks_for x) ≡ 𝕣 x + 𝕣 L * 𝕣 b - 𝕣 R * 𝕣 f + rat (1 // 6) * (𝕣 b * 𝕣 b * 𝕣 b - 𝕣 f * 𝕣 f * 𝕣 f)
+    asked x = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))
+    ed : (x : ℚ) → Going (asks_for x) L R b f ≡ 𝕣 x
+    ed x = to_≡ (lin (of_≡ (asked x)) (reify atom) unfold follows in tt)
+
+    Unit : ℝ → ℝ → ℝ → ℝ → Type 1
+    Unit u' w' E D = Either (λ y t. Motion y u' (𝕣 b) w' (𝕣 f) (𝕣 v) (𝕣 a) 𝟙 t) E D
+
+    pub unit_either : (d e : ℚ) → Calm (𝕣 u) (𝕣 b) (𝕣 v) (𝕣 a) → Calm (𝕣 w) (neg (𝕣 f)) (𝕣 v) (𝕣 a)
+        → (let s = oriented (side d u b w f) in let t = oriented (side e u b w f) in either (beyond a s t) (beyond a (other s) (other t))) ≡ true
+        → Cliff (λ x t. Motion x (𝕣 u) (𝕣 b) (𝕣 w) (𝕣 f) (𝕣 v) (𝕣 a) 𝟙 t) (𝕣 e) (𝕣 d)
+          ⊎ Drop (λ x t. Motion x (𝕣 u) (𝕣 b) (𝕣 w) (𝕣 f) (𝕣 v) (𝕣 a) 𝟙 t) (𝕣 e) (𝕣 d)
+    unfolding Either Unit
+    unit_either d e cb cf h =
+        subst (λ x. Unit (𝕣 u) (𝕣 w) x (𝕣 d)) (ed e)
+          (subst (λ x. Unit (𝕣 u) (𝕣 w) (Going (asks_for e) L R b f) x) (ed d)
+            (subst (λ x. Unit (𝕣 u) x (Going (asks_for e) L R b f) (Going (asks_for d) L R b f)) ew
+              (subst (λ x. Unit x (start_speed (𝕣 R) (𝕣 f)) (Going (asks_for e) L R b f) (Going (asks_for d) L R b f)) eu
+                (oriented_either (asks_for d) (asks_for e) L R b f (up_good d u b w f v a vp ap_ cb cf) h))))
+
+third_pos : 𝟘 < rat {R = ℝ} (1 // 3)
+unfolding ◌//◌ leb
+third_pos = leb_false (1 // 3) Q0 refl
+
+three_pos : 𝟘 < three
+unfolding ◌//◌ leb
+three_pos = leb_false (3 // 1) Q0 refl
+
+-- With accelerations three times as large, and times 3 j times as long, the jerk limit is 1.
+mod _ (u b w f v a j : ℝ) (jp : 𝟘 < j) where
+
+  abbrev k : ℝ
+  k = three * j
+
+  kp : 𝟘 < k
+  kp = less_by _ _ _ _ jp (lin (≤_of_< _ _ jp) (reify atom) unfold follows in tt)
+
+  k0 : 𝟘 ≤ k
+  k0 = ≤_of_< _ _ kp
+
+  abbrev i : ℝ
+  i = inv k (inr kp)
+
+  ip : 𝟘 < i
+  ip = inv-pos k (inr kp) kp
+
+  i0 : 𝟘 ≤ i
+  i0 = ≤_of_< _ _ ip
+
+  ki : k * i ≡ 𝟙
+  ki = mul-inv k (inr kp)
+
+  ik : i * k ≡ 𝟙
+  ik = to_≡ (lin (of_≡ ki) (reify atom) unfold follows in tt)
+
+  abbrev M : ℝ → ℝ → Type 1
+  M x t = Motion x u b w f v a j t
+
+  abbrev N : ℝ → ℝ → Type 1
+  N x t = Motion x (three * k * u) (three * b) (three * k * w) (three * f) (three * k * v) (three * a) 𝟙 t
+
+  abbrev big : ℝ → ℝ
+  big x = three * k * k * x
+
+  small : ℝ → ℝ
+  small x = rat (1 // 3) * i * i * x
+
+  grow : (x t : ℝ) → M x t → N (big x) (k * t)
+  grow x t path =
+      subst (λ q. Motion (big x) (three * k * u) (three * b) (three * k * w) (three * f) (three * k * v) (three * a) q (k * t)) ki
+        (stretch k i k0 i0 ki three x u b w f v a j t (lin tt (reify atom) unfold follows in tt) path)
+
+  shrink : (x t : ℝ) → N x t → M (small x) (i * t)
+  unfolding small
+  shrink x t path =
+      let speed : (y : ℝ) → rat (1 // 3) * i * (three * k * y) ≡ y = λ y. to_≡ (lin (multiple y (of_≡ ki)) (reify atom) unfold follows in tt) in
+      let turn : (y : ℝ) → rat (1 // 3) * (three * y) ≡ y = λ y. ring (reify atom) (unfold alike in tt) in
+      let jerk : rat (1 // 3) * 𝟙 * k ≡ j = ring (reify atom) (unfold alike in tt) in
+      rw (speed u, speed w, speed v, turn b, turn f, turn a, jerk) at
+        (stretch i k i0 k0 ik (rat (1 // 3)) x _ _ _ _ _ _ _ t (lin tt (reify atom) unfold follows in tt) path)
+
+  -- Order is kept both ways.
+  small_big : (x : ℝ) → small (big x) ≡ x
+  unfolding small
+  small_big x = to_≡ (lin (multiple (x * (i * k) + x) (of_≡ ki)) (reify atom) unfold follows in tt)
+
+  scale0 : 𝟘 ≤ rat (1 // 3) * i * i
+  scale0 = lin (i0 ✕ i0) (reify atom) unfold follows in tt
+
+  small_mono : (x y : ℝ) → x ≤ y → small x ≤ small y
+  unfolding small
+  small_mono x y h = lin (mul_mono ℝ_algebra _ _ (rat (1 // 3) * i * i) scale0 h) (reify atom) unfold follows in tt
+
+  small_less : (x y : ℝ) → x < y → small x < small y
+  unfolding small
+  small_less x y h = less_by _ _ _ _ (mul-pos _ (y - x) (mul-pos _ _ (mul-pos _ _ third_pos ip) ip) (less_by _ _ _ _ h (lin tt (reify atom) unfold follows in tt))) (lin tt (reify atom) unfold follows in tt)
+
+  big_small : (x : ℝ) → big (small x) ≡ x
+  unfolding small
+  big_small x = to_≡ (lin (multiple (x * (i * k) + x) (of_≡ ki)) (reify atom) unfold follows in tt)
+
+  big_less : (x y : ℝ) → x < y → big x < big y
+  big_less x y h = less_by _ _ _ _ (mul-pos _ (y - x) (mul-pos _ _ (mul-pos _ _ three_pos kp) kp) (less_by _ _ _ _ h (lin tt (reify atom) unfold follows in tt))) (lin tt (reify atom) unfold follows in tt)
+
+  later_time : (T δ t : ℝ) → (T ≤ k * t → T + δ ≤ k * t) → i * T ≤ t → i * T + i * δ ≤ t
+  later_time T δ t h late =
+      let up = h (lin (mul_mono ℝ_algebra _ _ k k0 late & multiple T (of_≡ ki)) (reify atom) unfold follows in tt) in
+      lin (mul_mono ℝ_algebra _ _ i i0 up & multiple t (of_≡ ki)) (reify atom) unfold follows in tt
+
+  pub scaled_cliff : (E D : ℝ) → Cliff N (big E) (big D) → Cliff M E D
+  scaled_cliff E D (c, T, δ, δp, ec, cd, at, none) =
+      (small c, i * T, i * δ, mul-pos _ _ ip δp,
+       lin (small_mono _ _ ec & of_≡ (small_big E)) (reify atom) unfold follows in tt,
+       less_by _ _ _ _ (small_less _ _ cd) (lin (of_≡ (small_big D)) (reify atom) unfold follows in tt),
+       shrink c T at,
+       λ x t cx path. later_time T δ t (none (big x) (k * t) (less_by _ _ _ _ (big_less _ _ cx) (lin (of_≡ (big_small c)) (reify atom) unfold follows in tt)) (grow x t path)))
+
+  pub scaled_drop : (E D : ℝ) → Drop N (big E) (big D) → Drop M E D
+  scaled_drop E D (c, T, δ, δp, ec, cd, at, none) =
+      (small c, i * T, i * δ, mul-pos _ _ ip δp,
+       lin (small_mono _ _ ec & of_≡ (small_big E)) (reify atom) unfold follows in tt,
+       less_by _ _ _ _ (small_less _ _ cd) (lin (of_≡ (small_big D)) (reify atom) unfold follows in tt),
+       shrink c T at,
+       λ x t cx path. later_time T δ t (none (big x) (k * t) (less_by _ _ _ _ (big_less _ _ cx) (lin (of_≡ (big_small c)) (reify atom) unfold follows in tt)) (grow x t path)))
+
+-- What `jumps` means between e and d, upwards or downwards.
+abbrev pub Leaps : ℚ → ℚ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Leaps d e u b w f v a j =
+    Cliff (λ x t. Motion x u b w f v a j t) (𝕣 e) (𝕣 d) ⊎ Drop (λ x t. Motion x u b w f v a j t) (𝕣 e) (𝕣 d)

@@ -1,8 +1,8 @@
 -- The two clauses of `plan` before `RestSolved` had `Arrives` and `RestKeeps` lost its 1e-8.
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
-    Accelerates, Always, AtRest, Ends-a, Ends-p-under, Ends-v, GeneralKeeps, Held4, Holds, Jerks, MovingKeeps, Moves,
+    extended, Opened, OpenKeeps, Accelerates, Always, AtRest, Ends-a, Ends-p-under, Ends-v, GeneralKeeps, Held4, Holds, Jerks, MovingKeeps, Moves,
     OverMoving, PlainKeeps, PositionJerk, PositionPlain, Speeds, Unaccelerated, Unsigned,
     VelocityJerk, VelocityJerkKeeps, VelocityPlain, VelocityPlainKeeps, VelocitySwept, VelocitySweptKeeps, Zero,
     a-limit, a-target, flag, infinity, j-limit, mag, over, p-start, p-target, p0_of, pf_of, v-limit, v-target, value
@@ -34,6 +34,7 @@ PositionRest i m down (Ok tr) =
               (to_bits r) (to_bits h) (to_bits c) (to_bits r) (to_bits h)))
 PositionRest i m down (Err InvalidInput) = RestSolved i m (Err RBad)
 PositionRest i m down (Err TrajectoryDuration) = RestSolved i m (Err RLong)
+PositionRest i m down (Err _) = Lift ⊥
 
 abbrev pub OverRest : input-Input → Result sample-Trajectory input-Error → Type 1
 OverRest i r =
@@ -46,8 +47,13 @@ PlannedAt Velocity false i r = ◌⊎◌ {1, 1} (VelocityJerk i r) (VelocitySwep
 PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (OverTrapezoid i r)
 PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (◌⊎◌ {1, 1} (OverRest i r) (OverMoving i r))
 
+-- With an infinite or a zero limit there was no answer then, so the contract of today stands here.
+abbrev pub PlannedFor : Bool → input-Input → Result sample-Trajectory input-Error → Type 1
+PlannedFor false i r = PlannedAt i.control (eqb (to_bits i.limits.j_max) infinity) i r
+PlannedFor true i r = Opened i r
+
 abbrev pub Planned : input-Input → Result sample-Trajectory input-Error → Type 1
-Planned i r = PlannedAt i.control (eqb (to_bits i.limits.j_max) infinity) i r
+Planned i r = PlannedFor (extended i) i r
 
 abbrev pub RestKeeps : input-Input → sample-Trajectory → Type 0
 RestKeeps i tr =
@@ -65,8 +71,12 @@ Keeps Position false i tr =
     ((tr.row ≡ 3) × GeneralKeeps i tr)
     ⊎ (((tr.row ≡ 4) × AtRest i × RestKeeps i tr) ⊎ ((tr.row ≡ 4) × MovingKeeps i tr))
 
+abbrev pub KeepsFor : Bool → input-Input → sample-Trajectory → Type 0
+KeepsFor false i tr = Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr
+KeepsFor true i tr = OpenKeeps i tr
+
 abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 0
-Safe i (Ok tr) = Always i tr × Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr
+Safe i (Ok tr) = Always i tr × KeepsFor (extended i) i tr
 Safe i (Err e) = ⊤
 
 abbrev pub Tiny : input-Input → Type 0
@@ -76,7 +86,7 @@ Tiny i =
     × (to_bits i.target.v ≡ 0) × (to_bits i.target.a ≡ 0)
     × IsFinite i.target.p
     × (lt (of_bits binary64 0) i.target.p ≡ true) × (le i.target.p (of_bits binary64 4485585228861014016) ≡ true)
-    × (to_bits i.target.p < 9223372036854775808)
+    × (to_bits i.target.p < 9223372036854775808) × (extended i ≡ false)
 
 abbrev pub Held : Float × Float × Float × Float → Type 0
 Held p = Held4 p.0 p.1 p.2 p.3
@@ -97,3 +107,10 @@ Frozen i tr =
        × Answer i.target.p i.limits.v_max i.limits.a_max i.limits.j_max (Ok (r, h, c, k)) × Held4 r h c k)
     × ((t : sample-Trajectory) × Resting (joint i) t)
     × (tr ≡ none i)
+
+-- The wrong planner hands every other input to `plan`, whose answers have a contract of their own since limits can be raised by a hair.
+abbrev pub Planned-or : input-Input → Result sample-Trajectory input-Error → Type 1
+Planned-or i r = ◌⊎◌ {1, 1} (Planned i r) (Rattle.motion.specs.Raise.Planned i r)
+
+abbrev pub Safe-or : input-Input → Result sample-Trajectory input-Error → Type 0
+Safe-or i r = Safe i r ⊎ Rattle.motion.specs.Raise.Safe i r
