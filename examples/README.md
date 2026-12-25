@@ -29,14 +29,14 @@ Each demo is one short script, `NAME/demo.py`: the robot, its limits and the lis
 
 [`library/`](library/) is not a demo: it calls the [`motion` library](../docs/library.md) from Python, C++ and Rust.
 
-[`blender/`](blender/README.md) renders two loops with Blender, planned by the same binaries: the Franka arm in a small
-work cell, and the G1 humanoid moving crates between two belts. They are joined into the picture of the
-[README](../README.md), as `media/blender-light.gif` and `media/blender-dark.gif`.
+[`blender/`](blender/README.md) renders three loops with Blender, planned by the same binaries: the Franka arm in a small
+work cell, the G1 humanoid moving crates between two belts, and a Shadow Hand that counts. They are joined into the
+picture of the [README](../README.md), as `media/blender-light.gif` and `media/blender-dark.gif`.
 
 ## Run them
 
-You need Docker, and nothing else. The first run builds the image. The Franka and humanoid demos also download their
-models (about 75 MB, into the git-ignored `build/menagerie/`).
+You need Docker, and nothing else. The first run builds the image. The Franka and humanoid demos also download the
+models (about 78 MB, with the hand for [`blender/`](blender/README.md), into the git-ignored `build/menagerie/`).
 
 ```sh
 examples/run.sh rail            # or two_joint_arm, gantry, franka, humanoid, all
@@ -86,6 +86,7 @@ built](../docs/reproduce.md#the-rattle-binaries), `examples/run.sh --solve` asks
 | Rail, two-joint arm, gantry | written for this repository | [PolyForm Noncommercial](../LICENSE), like the repository |
 | Franka Emika Panda | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/franka_emika_panda) | Apache-2.0 |
 | Unitree G1 | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/unitree_g1) | BSD-3-Clause |
+| Shadow Hand (E3M5), only in [`blender/`](blender/README.md#the-hand) | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/shadow_hand) | Apache-2.0 |
 
-The two Menagerie models are not stored here. [`fetch_models.sh`](fetch_models.sh) downloads them at the pinned commit
+The three Menagerie models are not stored here. [`fetch_models.sh`](fetch_models.sh) downloads them at the pinned commit
 in the links, together with their licence files.

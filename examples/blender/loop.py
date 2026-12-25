@@ -1,4 +1,4 @@
-"""What the planning steps of both loops share: asking the verified binaries, and writing what Blender needs."""
+"""What the planning steps of all loops share: asking the verified binaries, and writing what Blender needs."""
 import argparse
 import json
 
@@ -12,12 +12,12 @@ FPS = 25
 SHUTTER = 0.5                                  # share of a frame during which the shutter is open
 
 
-def closed(answers, start, moves, limits, straight=False):
+def closed(answers, start, moves, limits, straight=False, planner=VerifiedPlanner):
     """The moves on one clock, for an even number of frames: the rest is one short pause at the end."""
-    first = Timeline(VerifiedPlanner(answers, straight), start, moves, limits)
+    first = Timeline(planner(answers, straight), start, moves, limits)
     frames = 2 * int(np.ceil((first.duration * FPS + 1) / 2))
     moves[-1].hold += frames / FPS - first.duration
-    return frames, Timeline(VerifiedPlanner(answers, straight), start, moves, limits)
+    return frames, Timeline(planner(answers, straight), start, moves, limits)
 
 
 def one(trajectory, t, before, after):
@@ -36,11 +36,12 @@ def shares(timeline, limits, times):
 def robot(file):
     """A robot as a tree of bodies, each with its place in its parent, its joint and its visible meshes."""
     spec = mujoco.MjSpec.from_file(str(file))
-    files = {mesh.name or mesh.file.rsplit(".", 1)[0]: mesh.file for mesh in spec.meshes}
+    files = {mesh.name or mesh.file.rsplit(".", 1)[0]: mesh for mesh in spec.meshes}
     bodies = []
     for body in spec.bodies[1:]:
-        meshes = [dict(file=files[g.meshname], material=g.material, pos=list(map(float, g.pos)),
-                       quat=list(map(float, g.quat))) for g in body.geoms if g.group == 2]
+        meshes = [dict(file=files[g.meshname].file, material=g.material, pos=list(map(float, g.pos)),
+                       quat=list(map(float, g.quat)), scale=list(map(float, files[g.meshname].scale)))
+                  for g in body.geoms if g.group == 2]
         joint = next((dict(name=j.name, slides=j.type == mujoco.mjtJoint.mjJNT_SLIDE, axis=list(map(float, j.axis)))
                       for j in body.joints if j.type != mujoco.mjtJoint.mjJNT_FREE), None)
         parent = body.parent.name
@@ -77,7 +78,7 @@ def _record(solver, requests, answers):
 
 
 def main(here, out, requests, plan, sample):
-    """The command line of both export.py.
+    """The command line of every export.py.
 
     `requests()` lists what to ask the binaries. `plan()` gives the cycle, which has `frames`, `duration` and
     `check()`, and what Blender needs besides the frames. `sample(cycle, t)` is everything that moves at one instant,
