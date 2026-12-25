@@ -12,6 +12,7 @@ import Trajectories.Blends.BlendAstra
 import Trajectories.Blends.BlendAstraExamples
 import Trajectories.Blends.BlendJerk
 import Trajectories.Blends.BlendJerkUpper
+import Trajectories.Ramp
 import Trajectories.VelocityState1D
 import Trajectories.PositionState1D
 import Trajectories.PositionJerkState1D

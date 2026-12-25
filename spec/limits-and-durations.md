@@ -5,7 +5,8 @@ ROADMAP: limits per direction, states outside the limits, and duration settings.
 errors and guarantees apply except where changed here.
 
 **Status:** proved over the reals: acceleration-limited velocity control with different acceleration limits
-([velocity-1dof.md](velocity-1dof.md), `Velocity1D`); and, for position control with a jerk limit and limits per
+([velocity-1dof.md](velocity-1dof.md), `Velocity1D`); position control without a jerk limit, and velocity control
+with one, from any state within limits per direction (`Trajectories.Ramp`, section 1); and, for position control with a jerk limit and limits per
 direction (`Trajectories.Recovery`), that a recovery exists, that the fastest one and the least total duration after
 it are attained, that after it every long enough duration is feasible for a valid target, and that the least
 duration at least `t_min` and the least cycle count exist. Also proved there (`Directional.lean`,
@@ -214,6 +215,32 @@ enough duration, with candidates that cover their boundary points and a test
 (`lean/Trajectories/DurationSearch.lean`: `search_common`, `search_ge`, `search_cycles`, `notMem_iff_gap`,
 `subset_or_disjoint_of_candidates`, `ncard_gaps_lt`). `SyncSearch` and `MinDuration` for symmetric limits and
 `DirectionalSync` for limits per direction are instances of it.
+
+### Without a jerk limit
+
+Position control without a jerk limit and velocity control with one are the same problem, one derivative apart: a
+quantity `x` goes from `b` to `c` in the time `T`, stays in `[lo, hi]` with `lo < 0 < hi`, rises at most at the rate
+`up` and falls at most at the rate `down`, and its integral is `D`. In position control `x` is the velocity, with
+`up = a_max` and `down = |a_min|`, and `D` is the distance. In velocity control `x` is the acceleration, both rates are
+`j`, and `D = vf − v0`.
+
+    T_min = max((c − b)/up, (b − c)/down)                            the direct ramp, which covers D₀ = (b + c)/2 · T_min
+    q     = (2 up down D + down b² + up c²) / (up + down)            the square of the peak without a hold
+    reach = (D + (p − b)²/(2 up) + (p − c)²/(2 down)) / p            with p = min(hi, √q)
+    leave = −√q (1/up + 1/down) − b/up − c/down
+
+- **The least time** is `T_min` if `D = D₀`, `reach` if `D > D₀`, and `reach` of the mirrored input if `D < D₀`
+  (`fastest_isLeast`).
+- **The possible durations** are all `T ≥ T_min` except `leave < T < reach` where `q > 0`, and the same for the
+  mirrored input (`exists_moves_iff_gaps`). Above the least time the first interval occurs only if `b < 0`, `c < 0` and
+  `D ≤ D₀` (`gap_signs`). With limits per direction the way back can reach the limit `hi` first and hold there, so
+  the right end is not always the formula of [position-state-1dof.md](position-state-1dof.md).
+- **The possible integrals** in a time `T ≥ T_min` are `[least T, most T]`, with `most T` the largest value of
+  `p T − (p − b)²/(2 up) − (p − c)²/(2 down)` for `p ≤ hi`, and `least T` from the mirrored input (`exists_moves_iff`).
+
+All of it is proved over the reals in [`Ramp.lean`](../lean/Trajectories/Ramp.lean), for `b` and `c` within
+`[lo, hi]`. `Ramp.model` and `Ramp.model_possible` say the least time and the possible integrals in any complete
+ordered field, for the translation to AnTT. No binary implements it.
 
 ### A straight line of several joints
 
@@ -499,8 +526,8 @@ fixed, a reference checker may use a numerically converged recovery optimum with
 1. The one-axis theorems again with `(v_min, v_max, a_min, a_max)`: existence under the new directional conditions,
    optimality, the envelope test, the closed form in the table, both symmetries, asymmetric braking. All proved
    with a jerk limit (section 1), and so are the least common duration of several joints and the straight line
-   (*Several joints*, *A straight line of several joints*); without a jerk limit only velocity control is
-   (`Velocity1D`). Open: a bound on the number of blocked intervals of one joint that does not depend on the
+   (*Several joints*, *A straight line of several joints*). Without a jerk limit the one-axis theorems are proved
+   too (`Velocity1D`, `Ramp`), those for several joints for symmetric limits only. Open: a bound on the number of blocked intervals of one joint that does not depend on the
    number of rows (proved for symmetric limits at jerk limit `1` only, `Blocked.blocked_two`).
 2. Recovery: the construction satisfies 1–4 with the full-`a0` bound; the least `T_r` is attained; an explicit
    profile of that duration for every case; the minimizing end state and explicit `ε_r, η_r` bounds. After `T_r`

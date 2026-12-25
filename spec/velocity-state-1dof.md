@@ -106,7 +106,9 @@ For every `a_max > 0`, `j_max > 0`, `|a0| ≤ a_max`, `|af| ≤ a_max`, and arbi
 
 Items 1 to 3 over the reals are proved in Lean: `Trajectories.VelocityState1D.exists_motion`,
 `Trajectories.VelocityState1D.fastest_isLeast`, `tStar_mirror`, `tStar_self_zero`, `tStar_zero_accel`, and
-`tStar_brake_isLeast` in [`VelocityState1D.lean`](../lean/Trajectories/VelocityState1D.lean).
+`tStar_brake_isLeast` in [`VelocityState1D.lean`](../lean/Trajectories/VelocityState1D.lean). They are the case of
+equal limits of `Trajectories.Ramp`, where the acceleration limits, and the jerk limits too, may differ by direction
+([limits-and-durations.md](limits-and-durations.md#without-a-jerk-limit)).
 
 ## Checked by tests
 
