@@ -39,6 +39,11 @@ These are the ordinary generated cases, not the whole input range. Nothing here 
 
 ## Solver only, the five closed-form binaries
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/speed-dark.png">
+  <img src="media/speed-light.png" width="800" alt="Bar chart of the time per call of five closed-form solvers, proved binary against Ruckig, in nanoseconds: change of speed 7.5 against 29, move from rest to rest 11 against 58, change of speed with a jerk limit 18 against 63, move from rest to rest with a jerk limit 31 against 144, emergency stop 27 against 60">
+</picture>
+
 All cases are read first; only the solver calls are timed, 50 passes over the cases. Where either program
 rejects a case, only the cases both solve are timed.
 

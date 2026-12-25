@@ -250,6 +250,10 @@ def refusals():
     controller = motion.Controller(0.01)
     before = memory(controller)
     expect(refused(lambda: controller.stop(1.0, 1.0, 1.0)), "a stop before the first state is accepted")
+    try:
+        controller.stop(1.0, 1.0, 1.0)
+    except motion.InvalidInput as error:
+        expect("no state was commanded yet" in str(error), f"a stop before the first state is refused for: {error}")
     expect(refused(lambda: controller.update(**dict(c, v_max=0.0))), "v_max = 0 is accepted")
     expect(refused(lambda: controller.update(**dict(c, target=(1e6, 0.0, 0.0))), motion.TrajectoryDuration),
            "a motion of 1e6 s is accepted")

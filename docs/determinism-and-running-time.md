@@ -168,6 +168,8 @@ paths, read from the code:
   conditions. When `brake` refuses the state, it plans in velocity control.
 - `plan_axes` is linear in the number of joints, which only the C function bounds (32). Along a straight line it
   runs three searches whose every probe is a loop over the joints.
+- `plan_joints` plans every joint alone and then the group with `plan_axes`. Its own loops are over the joints, and one is
+  over all pairs of them. It is newer than the table above.
 - `controller`, `release` and `halt` run no loop.
 
 ## Exact numbers

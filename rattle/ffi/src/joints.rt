@@ -1,0 +1,153 @@
+#![dialect(Rust)]
+
+//! Several joints, each with its own control and mode: see "Joint modes" in include/motion.h.
+
+use std::mem::MaybeUninit;
+
+use joint_modes::joints::{Error, Fault, Joint, Mode, plan_joints};
+use motion::input::{Control, Input, Limits, State};
+
+use crate::axes::{Trajectories, fill};
+use crate::{INVALID_INPUT, OK};
+
+ghost { from Rattle.motion_ffi.specs.Joints use Answers, JointsCall, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place };
+
+/// `motion_joint`: `mode` is one of MOTION_TIME to MOTION_OFF, and `control` as in `motion_input`.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Entry {
+    pub mode: u32,
+    pub control: u32,
+    pub current: State,
+    pub target: State,
+    pub limits: Limits,
+}
+
+/// `motion_joints`
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Joints {
+    pub count: u32,
+    pub joints: [Entry; 32],
+}
+
+#[total]
+fn code(error: Error) -> u32
+    ensures { result ≡ joint_code error }
+{
+    match error {
+        Error::InvalidInput => 1,
+        Error::TrajectoryDuration => 2,
+        Error::CommonDuration => 3,
+        Error::SpeedLimit => 4,
+    }
+}
+
+// The place of the joint that an error names, for C: MOTION_NO_JOINT if there is none.
+#[total]
+fn place_of(joint: Option<usize>) -> u32
+    requires { (n : ℕ) → joint ≡ Some n → n < 32 }
+    ensures { result ≡ place joint }
+{
+    match joint {
+        Some(n) => n as u32,
+        None => 4294967295,
+    }
+}
+
+// The joint that an entry asks for, or nothing for a mode or a control that does not exist.
+#[total]
+fn joint_of(entry: &Entry) -> Option<Joint>
+    ensures { result ≡ asked_joint entry.now }
+{
+    let mode = if entry.mode == 0 {
+        Mode::Time
+    } else if entry.mode == 1 {
+        Mode::IfNecessary
+    } else if entry.mode == 2 {
+        Mode::Line
+    } else if entry.mode == 3 {
+        Mode::Independent
+    } else if entry.mode == 4 {
+        Mode::Off
+    } else {
+        return None;
+    };
+    let control = if entry.control == 0 {
+        Control::Position
+    } else if entry.control == 1 {
+        Control::Velocity
+    } else {
+        return None;
+    };
+    Some(Joint { mode, input: Input { control, current: entry.current, target: entry.target, limits: entry.limits } })
+}
+
+// The joints that the entries ask for, or the place of the first entry that asks for none.
+#[total]
+fn read(entries: &[Entry]) -> Result<Vec<Joint>, usize>
+    ensures { Reads_all entries.now result }
+{
+    let mut joints = Vec::new();
+    let mut i = 0;
+    while i < entries.len() {
+        match joint_of(&entries[i]) {
+            Some(joint) => joints.push(joint),
+            None => return Err(i),
+        }
+        i += 1;
+    }
+    Ok(joints)
+}
+
+// The answer for a request, or its error and the joint that caused it.
+#[total]
+fn answer<level l>(input: &Joints) -> Result<Trajectories, (u32, u32)>
+    where l >= 1, logic l
+    ensures { Answers input.now result }
+{
+    let count = input.count as usize;
+    if count == 0 || count > 32 {
+        return Err((INVALID_INPUT, 4294967295));
+    }
+    let joints = match read(&input.joints[..count]) {
+        Ok(joints) => joints,
+        Err(i) => return Err((INVALID_INPUT, place_of(Some(i)))),
+    };
+    match plan_joints(&joints) {
+        Ok(planned) => Ok(fill(&planned)),
+        Err(Fault { error, joint }) => Err((code(error), place_of(joint))),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_plan_joints<level l>(
+    input: Option<&Joints>,
+    out: Option<&mut MaybeUninit<Trajectories>>,
+    joint: Option<&mut MaybeUninit<u32>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        JointsCall
+            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim joint [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim input [ Some request ↦ Some request.now | None ↦ None ])
+            result
+    }
+{
+    let (status, at) = match (input, out) {
+        (Some(input), Some(out)) => match answer(input) {
+            Ok(all) => {
+                *out = MaybeUninit::new(all);
+                (OK, 4294967295)
+            }
+            Err(fault) => fault,
+        },
+        _ => (INVALID_INPUT, 4294967295),
+    };
+    if let Some(joint) = joint {
+        *joint = MaybeUninit::new(at);
+    }
+    status
+}

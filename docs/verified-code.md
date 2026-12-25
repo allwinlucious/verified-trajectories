@@ -2,7 +2,8 @@
 
 Thirteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
-what the proof covers, how it was tested).
+what the proof covers, how it was tested). [The library](library.md) uses all but `recovery`, `fixed_duration` and
+`moving_axes`, which are separate programs.
 
 | Crate | Functions | Notes |
 |---|---|---|
@@ -27,8 +28,9 @@ In every crate, `src/main.rt` only parses text and prints results. It is outside
 fit the format of the crate's spec ends the program with an error; `position_jerk_general` answers it with
 `ErrorInvalidInput` instead. Each is
 a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) is the one-axis library over
-the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it, and
-[`ffi`](../rattle/ffi/) the C interface of both. The contracts of `ffi` say that each C function gives the library's
+the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it,
+[`joint_modes`](../rattle/joint_modes/NOTES.md) several joints with a mode each, and
+[`ffi`](../rattle/ffi/) the C interface of all three. The contracts of `ffi` say that each C function gives the library's
 answer; that a C caller's pointers are good is assumed.
 
 [`velocity`](../rattle/velocity/NOTES.md) is proved against its current spec: any finite velocities, limits in
@@ -114,11 +116,13 @@ a small move, because the first alone would also permit an answer that does not 
 | `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact | position within `2⁻⁴⁴·max(\|v0\|·T, \|vf\|·T, D)`, plus underflow; never faster than four times what that asks for |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
-So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴` (and, only at the edge of underflow, for `fixed_duration` and `moving_axes`: up to `2⁻¹⁰⁰⁴` of the duration)
-(`5.3e-23`), and the program gives that answer. The library's `plan` asks `position_state` for such moves instead. In the library, `plan_axes` and
-`stop` pass the bounds of the last column on, and so does `plan` for each solver that it asks. Wrong programs that met the
-contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md). The [tests](reproduce.md) check the
-returned answers, which is evidence, not proof.
+So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴`
+(`5.3e-23`), and the program gives that answer. The library's `plan` asks `position_state` for such moves instead. At the
+edge of underflow, up to `2⁻¹⁰⁰⁴` of the duration, the contracts of `fixed_duration` and `moving_axes` permit it too.
+
+In the library, `plan_axes` and `stop` pass the bounds of the last column on, and so does `plan` for each solver that it
+asks. Wrong programs that met the contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md).
+The [tests](reproduce.md) check the returned answers, which is evidence, not proof.
 
 ## One contract in words: velocity control
 
