@@ -156,7 +156,8 @@ For every `D, v0, vf ∈ ℝ`, `v_max > 0`, `a_max > 0` with `|v0| ≤ v_max` an
 All four guarantees over the reals are proved in Lean in
 [`Trajectories.PositionState1D`](../lean/Trajectories/PositionState1D.lean):
 `exists_motion`, `fastest_isLeast`, `exists_motion_iff_envelopes`, `exists_motion_iff`, `tStar_neg`,
-`tStar_swap`, and `tStar_rest`.
+`tStar_swap`, and `tStar_rest`. They are the case of equal limits of `Trajectories.Ramp`, where the limits may
+differ by direction ([limits-and-durations.md](limits-and-durations.md#without-a-jerk-limit)).
 
 ## Binary64 inputs and profile
 

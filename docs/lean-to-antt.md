@@ -414,7 +414,7 @@ is the answer allowed there: the attained minimum for the velocity change `e` of
 to a word, when the asked `d` lies a rounding error past it. Every motion for `d`, and for the next word past
 the ramp, takes longer by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
 
-[lean/Trajectories/VelocityState1D.lean:442-444](../lean/Trajectories/VelocityState1D.lean#L442-L444)
+[lean/Trajectories/VelocityState1D.lean:113-115](../lean/Trajectories/VelocityState1D.lean#L113-L115)
 
 ```lean
 theorem fastest_isLeast (ha : 0 < aMax) (hj : 0 < j)
@@ -664,11 +664,11 @@ is the answer allowed there: the attained minimum for the displacement `e` of th
 to a word, when the asked `d` lies a rounding error past it. Every motion for `d`, and for the next word past
 the ramp, takes longer by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
 
-[lean/Trajectories/PositionState1D.lean:751-752](../lean/Trajectories/PositionState1D.lean#L751-L752)
+[lean/Trajectories/PositionState1D.lean:277-278](../lean/Trajectories/PositionState1D.lean#L277-L278)
 
 ```lean
 theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (hvf : |vf| ≤ vMax) :
-    IsLeast {T | ∃ v, Moves D v0 vf vMax aMax T v} (tStar D v0 vf vMax aMax) :=
+    IsLeast {T | ∃ v, Moves D v0 vf vMax aMax T v} (tStar D v0 vf vMax aMax) := by
 ```
 
 [rattle/position_state/specs/Motion.antt:24-35](../rattle/position_state/specs/Motion.antt#L24-L35)
