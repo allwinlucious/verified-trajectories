@@ -1,11 +1,11 @@
 """The loops and recursive functions of the proved crates, read from the sources.
 
     docker compose run --rm py python tests/loops.py            # the list
-    docker compose run --rm py python tests/loops.py compare    # what differs from the table in the docs
+    docker compose run --rm py python tests/loops.py compare    # fails when the table in the docs differs
 
-The table of docs/determinism-and-running-time.md describes one commit. `compare` prints what the sources have
-that the table lacks, and the reverse. It never fails: a loop that is added, renamed or removed is an ordinary
-change, and the table is brought up to date when its bounds are looked at again.
+`compare` prints what the sources have that the table of docs/determinism-and-running-time.md lacks, and the
+reverse, and fails if there is any. A `for` over a range that is written as a number has to have that number in the
+column *Believed*. The other bounds are read by a person: a change that adds a loop also adds its row.
 
 What is found, by text:
 - a loop: `while`, `loop` or `for … in`, as a statement or inside an expression;
@@ -31,12 +31,16 @@ KINDS = ("loop", "recursion", "library")
 LOOP = re.compile(r"(?<![\w.'])(?:while\b|loop\s*\{|for\s+[^;{]*?\sin\s)")
 LIBRARY = re.compile(r"\.(extend_from_slice|copy_from_slice|to_vec|resize|fill)\(")
 FUNCTION = re.compile(r"^\s*(?:pub(?:\([a-z]+\))? )?(?:const )?(?:unsafe )?(?:extern \"C\" )?fn (\w+)")
+RANGE = re.compile(r"\bfor\s+\w+\s+in\s+0\.\.(\w+)")
+CONSTANT = re.compile(r"\bconst (\w+): \w+ = (\d+);")
 CLAUSE = re.compile(r"^\s*(requires|ensures|ghost|where)\b")
 
 
 def functions(text):
     """(name, body lines) of each function: the body is from its opening brace to the matching one."""
-    lines = re.sub(r"//[^\n]*", "", text).split("\n")
+    # In a contract `//` also makes a fraction, as in `1 // 2 }`, so there only a whole line can be a comment.
+    raw = re.sub(r"(?m)^\s*//[^\n]*", "", text).split("\n")
+    lines = [re.sub(r"//.*", "", line) for line in raw]
     out = []
     i = 0
     while i < len(lines):
@@ -50,6 +54,7 @@ def functions(text):
         while j < len(lines):
             line = lines[j]
             if first is None and (inside or CLAUSE.match(line)):
+                line = raw[j]
                 inside += line.count("{") - line.count("}")
             else:
                 if first is None and "{" in line:
@@ -108,6 +113,23 @@ def found(root=ROOT):
     return rows
 
 
+def ranges(root=ROOT):
+    """(crate, file, function, "loop") to the lengths of its `for` loops over a range that is written as a number."""
+    out = {}
+    for path in sorted((root / "rattle").glob("*/src/**/*.rt")):
+        crate = path.relative_to(root / "rattle").parts[0]
+        if path.name == "main.rt" or crate in LEFT_OUT:
+            continue
+        text = path.read_text()
+        constants = dict(CONSTANT.findall(text))
+        for name, body in functions(text):
+            ends = [constants.get(end, end) for end in RANGE.findall("\n".join(body))]
+            if numbers := [end for end in ends if end.isdigit()]:
+                key = (crate, str(path.relative_to(root / "rattle" / crate)), name, "loop")
+                out[key] = out.get(key, []) + numbers
+    return out
+
+
 def cells(line):
     """The cells of one table row. A `\\|` inside a cell is a bar of the text, not the end of the cell."""
     line = line.strip()
@@ -155,6 +177,18 @@ def compare(in_sources, text):
     return lines
 
 
+def compare_ranges(in_sources, text):
+    """Lines for the rows whose column *Believed* lacks the length of a loop. A row that is missing is left to `compare`."""
+    believed = {}
+    for line in text.split(HEADING, 1)[-1].split("\n## ", 1)[0].split("\n"):
+        row = cells(line)
+        if len(row) >= 7:
+            believed[(row[0], row[1].strip("`"), row[2].strip("`"), row[3])] = row[6]
+    return [f"{' '.join(key)}: {number} passes in the sources, but the table says: {believed[key]}"
+            for key, numbers in sorted(in_sources.items()) if key in believed
+            for number in numbers if not re.search(rf"(?<![\d.]){number}(?![\d.]*\d)", believed[key])]
+
+
 def totals(rows):
     count = Counter()
     for (_, _, _, kind), n in rows.items():
@@ -165,11 +199,12 @@ def totals(rows):
 def main(arguments):
     rows = found()
     if arguments == ["compare"]:
-        lines = compare(rows, PAGE.read_text())
+        text = PAGE.read_text()
+        lines = compare(rows, text) + compare_ranges(ranges(), text)
         for line in lines:
             print(line)
-        print(f"{totals(rows)} in the sources; {len(lines)} differences from the table of {PAGE.relative_to(ROOT)}")
-        return 0
+        print(f"{totals(rows)} in the sources; {len(lines)} differences from the table of docs/{PAGE.name}")
+        return 1 if lines else 0
     if arguments:
         print(__doc__)
         return 2

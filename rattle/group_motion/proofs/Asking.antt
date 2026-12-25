@@ -1,0 +1,52 @@
+-- A joint has one question.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, ℕ, false, true, inl, inr, ◌≡◌, ◌<◌
+from Rattle.any_joints.types use step-Joint, Jerky, Plain
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use Asked, Distance, JointV, Limited, placed, Valid
+from Rattle.motion.specs use Effective, Settled, value
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, relaxed-one, relaxed-some, settled-one
+from Rattle.motion.types use input-Input
+from Rattle.position_jerk_general.specs.Contract use Inputs, Limit as Range, Turns, Within
+from Rattle.ramps.specs use Finite, Limit
+from reals.Rational.Rat use ℚ, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub no-distance : (i : input-Input) → placed i ≡ true → Limited i → ((d : ℕ) → Distance i.current.p i.target.p d → ⊥) → (q : JointV) → Asked i q → ⊥
+no-distance i at lim none (Jerky (d, u, b, w, f, v, a, j)) h = none d h.3
+no-distance i at lim none (Plain (true, p, q, u, w, m, r)) h = false≢true (sym h.1 ∙ at)
+no-distance i at lim none (Plain (false, p, q, u, w, m, r)) (fin, inl h) = lim h.1.0
+no-distance i at lim none (Plain (false, p, q, u, w, m, r)) (fin, inr h) = false≢true (sym h.0 ∙ at)
+
+-- Two speeds of one value are the same to the solver.
+same-speed : (d u b w f v v' a j : ℕ) → value v ≡ value v' → Limit v → Inputs d u b w f v' a j → Inputs d u b w f v a j
+same-speed d u b w f v v' a j e lim ok =
+    let e' = sym e in
+    (ok.0, ok.1, ok.2, ok.3, ok.4, limit-finite v lim, ok.6, ok.7, lim, ok.9, ok.10,
+     subst (λ x. (qneg x ≼ value u) × (value u ≼ x)) e' ok.11, subst (λ x. (qneg x ≼ value w) × (value w ≼ x)) e' ok.12, ok.13, ok.14,
+     subst (λ x. Turns (value u) (value b) x (value j)) e' ok.15, subst (λ x. Turns (value w) (qneg (value f)) x (value j)) e' ok.16)
+
+one-speed : (v0 a0 vm j cap cap' v v' : ℕ) → Limit j → Limit vm → Rattle.motion.specs.Relaxed v0 vm cap → Rattle.motion.specs.Relaxed v0 vm cap' → Settled v0 a0 vm j cap v
+    → Settled v0 a0 vm j cap' v' → Finite v' → value v ≡ value v'
+one-speed v0 a0 vm j cap cap' v v' lj lv r r' s s' fin =
+    settled-one v0 a0 vm j cap v v' lj (relaxed-some v0 vm cap lv r) s (subst (λ c. Settled v0 a0 vm j c v') (relaxed-one v0 vm cap' cap r' r) s') fin
+
+pub jerky-one : (i : input-Input) (d u b w f v a j : ℕ) → Limit (to_bits i.limits.j_max) → Asked i (Jerky (d, u, b, w, f, v, a, j))
+    → (q : JointV) → Asked i q → Valid q → Valid (Jerky (d, u, b, w, f, v, a, j))
+jerky-one i d u b w f v a j lj h (Jerky (d', u', b', w', f', v', a', j')) k ok =
+    let ed : d' ≡ d = k.3.2 ∙ sym h.3.2 in
+    let ea : a' ≡ a = relaxed-one _ _ _ _ k.10.0 h.10.0 in
+    let made : Inputs d u b w f v' a j =
+        subst (λ x. Inputs x u b w f v' a j) ed
+          (subst (λ x. Inputs d' u b w f v' x j) ea
+            (subst (λ x. Inputs d' u b w f v' a' x) (k.11 ∙ sym h.11)
+              (subst (λ x. Inputs d' u b w x v' a' j') (k.9 ∙ sym h.9)
+                (subst (λ x. Inputs d' u b x f' v' a' j') (k.8 ∙ sym h.8)
+                  (subst (λ x. Inputs d' u x w' f' v' a' j') (k.7 ∙ sym h.7)
+                    (subst (λ x. Inputs d' x b' w' f' v' a' j') (k.6 ∙ sym h.6) ok)))))) in
+    let e = one-speed (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) h.10.1.0 k.10.1.0 v v' lj h.4 h.10.1.1 k.10.1.1 h.10.1.2 k.10.1.2 made.5 in
+    same-speed _ _ _ _ _ v v' _ _ e (subst (λ x. (4722366482869645 // 4722366482869645213696 ≼ x) × (x ≺ 1000000000 // 1)) (sym e) made.8) made
+jerky-one i d u b w f v a j lj h (Plain (true, p, q, u', w', m, r)) k ok = absurd (false≢true (sym k.1 ∙ h.1))
+jerky-one i d u b w f v a j lj h (Plain (false, p, q, u', w', m, r)) (fin, inl k) ok = absurd (h.2 k.1.0)
+jerky-one i d u b w f v a j lj h (Plain (false, p, q, u', w', m, r)) (fin, inr k) ok = absurd (false≢true (sym k.0 ∙ h.1))

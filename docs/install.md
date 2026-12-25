@@ -76,8 +76,8 @@ move.sample(0.5)    # State(p, v, a) at t = 0.5
 `motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`.
 `plan_axes(start, target, v_max, a_max, j_max, line=False)` plans up to 32 joints from rest to rest and returns one
 `Trajectory` for each; every argument but `line` has one number for each joint.
-`plan_joints(joints)` plans up to 32 `motion.Joint(current, target, v_max, a_max, j_max=math.inf, control="position",
-mode="time")`, each with its own mode, and returns one `Trajectory` for each. It can also raise `motion.CommonDuration` and
+`plan_joints(joints, min_duration=None, cycle=None)` plans up to 32 `motion.Joint(current, target, v_max, a_max, j_max=math.inf, control="position",
+mode="time")`, each with its own mode, and returns one motion for each, to sample like a `Trajectory`. It can also raise `motion.NoLine` and
 `motion.SpeedLimit`: [Several joints](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#several-joints).
 `motion.__version__` is the version.
 
@@ -95,9 +95,10 @@ in `MOTION_VERSION`, the version.
 |---|---|
 | `motion_plan(const motion_input *, motion_trajectory *)` | plans from `current` to `target` under `limits` |
 | `motion_plan_axes(const motion_axes *, motion_trajectories *)` | plans up to 32 joints together, from rest to rest |
-| `motion_plan_joints(const motion_joints *, motion_trajectories *, uint32_t *)` | plans up to 32 joints, each with its own mode; the last pointer, which may be null, gets the joint that an error is about |
+| `motion_plan_joints(const motion_joints *, motion_moves *, uint32_t *)` | plans up to 32 joints, each with its own mode; the last pointer, which may be null, gets the joint that an error is about |
 | `motion_sample(const motion_trajectory *, double t, motion_state *)` | the state at `t >= 0` |
 | `motion_duration(const motion_trajectory *, double *)` | the duration in seconds |
+| `motion_move_sample(const motion_move *, double t, motion_state *)`, `motion_move_duration(const motion_move *, double *)` | the same for one joint of `motion_plan_joints` |
 | `motion_replan(motion_held *, uint64_t count, double cycle, const motion_input *)` | for a loop that plans in every cycle: keeps the rest of the motion held unless a new one is strictly shorter, the input asks for something else, or the state is not on it at `count * cycle`. Start with a zeroed `motion_held`, which only this function writes; `cycle` is the nominal period, not a measured one |
 | `motion_jerk(const motion_trajectory *, double t, double *)` | the jerk from `t >= 0` on |
 | `motion_check(const motion_input *, motion_reason *)` | the first rule that an input of `motion_plan` breaks, if any |
@@ -105,11 +106,11 @@ in `MOTION_VERSION`, the version.
 | `motion_shortest_times(const motion_axes *, motion_times *)` | the time each joint would need alone |
 
 Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION`, `motion_plan_joints` also
-`MOTION_COMMON_DURATION` or `MOTION_SPEED_LIMIT` and `motion_replan` also `MOTION_KEPT`, and writes its output only on
+`MOTION_NO_LINE` or `MOTION_SPEED_LIMIT` and `motion_replan` also `MOTION_KEPT`, and writes its output only on
 `MOTION_OK`; `motion_plan_joints` writes the joint on every call. A pointer must be null or point to a whole struct. Null is refused, except for
 the last pointer of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
 `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be copied, but only
-`motion_plan`, `motion_replan`, `motion_plan_axes` and `motion_plan_joints` should fill it in, and it is not a format to store or pass between versions.
+`motion_plan`, `motion_replan` and `motion_plan_axes` should fill it in, as only `motion_plan_joints` a `motion_move`, and it is not a format to store or pass between versions.
 
 [`motion_controller.h`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion_controller.h)
 declares and explains the control loop and the protective stop, with the same status codes, and

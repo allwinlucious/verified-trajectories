@@ -10,13 +10,16 @@ use controller::control::{Mode, Output as One};
 use joint_loop::several::{self, Controller, Held, Output};
 use joint_modes::joints::{Fault, Joint, Mode as Kind};
 use motion::input::{Control, Input, Limits, State};
+use joint_modes::motion::Motion;
 use motion::sample::Trajectory;
+use shared_motion::sample::Shared;
 
-use crate::joints::{Entry, Joints, code, joint_of, place_of};
+use crate::joints::{Entry, Joints, Move, NO_OWN, code, joint_of, none, packed, place_of};
 use crate::online::{Cycle, answer_of};
 use crate::{INVALID_INPUT, OK};
 
-ghost { from Rattle.motion_ffi.specs.Joints use Unasked, place as place_in };
+ghost { from Rattle.motion_ffi.specs.Joints use Unasked, no-group as no_group, pack, place as place_in };
+ghost { from Rattle.motion_ffi.specs.Axes use blank as no_own };
 ghost { from Rattle.motion_ffi.specs.Online use Read, given };
 ghost {
     from Rattle.motion_ffi.specs.JointsOnline use
@@ -28,7 +31,7 @@ ghost {
 #[repr(C)]
 pub struct Cell {
     pub joint: Entry,
-    pub trajectory: Trajectory,
+    pub motion: Move,
     pub count: u64,
 }
 
@@ -83,16 +86,52 @@ fn entry_of(joint: &Joint) -> Entry
 fn cell_of(held: &Held) -> Cell
     ensures { result ≡ cell held.now }
 {
-    Cell { joint: entry_of(&held.joint), trajectory: held.trajectory, count: held.count }
+    Cell { joint: entry_of(&held.joint), motion: packed(held.motion), count: held.count }
+}
+
+#[total]
+fn no_own(x: &Trajectory) -> bool
+    ensures { result ≡ true → x.now ≡ no_own }
+    ensures back { result ≡ false → x.now ≢ no_own }
+{
+    x.row == 0 && x.flip == 0 && x.p0 == 0 && x.v0 == 0 && x.a0 == 0 && x.pf == 0 && x.vf == 0 && x.af == 0 && x.j == 0
+        && x.lim == 0 && x.w0 == 0 && x.w1 == 0 && x.w2 == 0 && x.w3 == 0 && x.w4 == 0
+}
+
+#[total]
+fn no_group(x: &Shared) -> bool
+    ensures { result ≡ true → x.now ≡ no_group }
+    ensures back { result ≡ false → x.now ≢ no_group }
+{
+    x.kind == 0 && x.down == 0 && x.t == 0 && x.j == 0 && x.p0 == 0 && x.v0 == 0 && x.a0 == 0 && x.pf == 0 && x.vf == 0
+        && x.af == 0 && x.weight == 0 && x.l0 == 0 && x.l1 == 0 && x.l2 == 0 && x.l3 == 0 && x.l4 == 0 && x.h0 == 0
+        && x.h1 == 0 && x.h2 == 0 && x.h3 == 0 && x.h4 == 0 && x.rp == 0 && x.rv == 0 && x.ra == 0 && x.rvf == 0
+        && x.raf == 0 && x.num == 0 && x.den == 0
+}
+
+// The motion that a call has written there. Other numbers, also in the half that is not used, are none.
+#[total]
+fn motion_of(it: &Move) -> Option<Motion>
+    ensures { Read pack it.now result }
+{
+    if it.spare != 0 {
+        None
+    } else if it.shared == 0 && no_group(&it.group) {
+        Some(Motion::Own(it.own))
+    } else if it.shared == 1 && no_own(&it.own) {
+        Some(Motion::Shared(it.group))
+    } else {
+        None
+    }
 }
 
 #[total]
 fn held_of(it: &Cell) -> Option<Held>
     ensures { Read cell it.now result }
 {
-    match joint_of(&it.joint) {
-        Some(joint) => Some(Held { joint, trajectory: it.trajectory, count: it.count }),
-        None => None,
+    match (joint_of(&it.joint), motion_of(&it.motion)) {
+        (Some(joint), Some(motion)) => Some(Held { joint, motion, count: it.count }),
+        _ => None,
     }
 }
 
@@ -106,15 +145,13 @@ const NONE: Joint = Joint {
         limits: Limits { v_max: 0.0, a_max: 0.0, j_max: 0.0 },
     },
 };
-const UNPLANNED: Trajectory = Trajectory {
-    row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
-};
+const UNPLANNED: Motion = Motion::Own(NO_OWN);
 
 #[total]
 fn load_held(cells: &[Cell; 32]) -> Option<[Held; 32]>
     ensures { Read (mapped cell) cells.now result }
 {
-    let mut held = [Held { joint: NONE, trajectory: UNPLANNED, count: 0 }; 32];
+    let mut held = [Held { joint: NONE, motion: UNPLANNED, count: 0 }; 32];
     let mut i = 0;
     while i < 32 {
         match held_of(&cells[i]) {
@@ -225,6 +262,10 @@ fn heard(input: Option<&Joints>) -> Result<([Joint; 32], usize), u32>
     };
     let count = input.count as usize;
     if count == 0 || count > 32 {
+        return Err(NOWHERE);
+    }
+    // The loop has no such settings. It says so instead of planning as if they were not there.
+    if !none(input.min_duration) || !none(input.cycle) {
         return Err(NOWHERE);
     }
     match read(&input.joints, count) {

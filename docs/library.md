@@ -130,7 +130,8 @@ states = [joint.sample(0.1) for joint in joints]
 ```
 
 Each joint takes its own way; `line=True` keeps them on the straight line between start and target. Every `j_max` has
-to be finite. A joint with nothing to move, or less than `2⁻¹⁰³³`, may stay still; its own `duration` is then 0, so take
+to be finite. In Python, a joint that starts or arrives moving has its state in the place of the position, `(position, velocity, acceleration)`, as in `start=[(0, 0.3, 0), 0.5]`. That is a call of
+`plan_joints` (below), which is also the function for it in C. A joint with nothing to move, or less than `2⁻¹⁰³³`, may stay still; its own `duration` is then 0, so take
 the largest one.
 
 `motion.shortest_times` (in C, `motion_shortest_times`) takes the same arguments without `line`, and gives the time that
@@ -165,11 +166,31 @@ arm = motion.plan_joints([
 | `"independent"` | takes its own fastest motion |
 | `"off"` | is not planned, and goes on at its acceleration |
 
-A group of two or more joints is planned only from rest to rest, by position and with jerk limits, all on the line or none.
-Otherwise the error is `motion.CommonDuration`. No joint is ever sent off a line that was asked for. If a joint ends with an
+The group arrives together in the least time in which it can, also if its joints start or arrive moving, are controlled by velocity or have no jerk limit.
+Several joints with `"line"` stay on it also if they start or arrive moving, as after a replan on the way. For that their speeds, accelerations and ways have to be in one ratio, up to
+rounding; otherwise, or if the limits of all together leave no motion, the error is `motion.NoLine`. No joint is ever sent off a line that was asked for. If a joint ends with an
 acceleration and would pass its speed limit before the last joint ends, the error is `motion.SpeedLimit`. An error's `joint` is the place of a joint that
 caused it, from 0 on, or `None` if only the group as a whole did. The
 [spec](../spec/many-axes-modes.md#the-first-version) has the exact rules.
+
+Two settings are about the group. With `min_duration=2.0` it arrives at the first possible time that is not before 2 s, and with `cycle=0.004` after a whole
+number of control cycles of 4 ms, which is `cycles` of the answer:
+
+```python
+arm = motion.plan_joints(joints, min_duration=2.0, cycle=0.004)
+arm.cycles            # at least 500
+arm[0].sample(0.1)    # as for any other motion
+
+for k in range(1, arm.cycles + 1):
+    t = k * 0.004 if k < arm.cycles else arm[0].duration
+    states = [joint.sample(t) for joint in arm]
+```
+
+The duration is the whole number of cycles rounded up to a binary64 number, so it can be one rounding step more than `cycles * cycle` in Python or C. The count
+decides when the motion is over, as in the loop above. `while k * cycle < duration` runs one cycle more for about half of all numbers.
+`cycles` is 0 for a group that is at its targets at once, and `None` without `cycle` or a group; in C both are 0.
+
+In C the motions of `motion_plan_joints` are read with `motion_move_sample` and `motion_move_duration`. The jerk of a joint in a group that moves is not available.
 
 ### Once per control cycle
 
@@ -188,8 +209,12 @@ while True:
 - A joint that is passed back unchanged keeps its motion, also while others are planned again. So one joint can follow a target that moves in
   every cycle, and the others still arrive on time. The joints that arrive together are the exception: if one of them changes, all of them are planned again.
 - With another number of joints than in the cycle before, every joint is planned again.
-- Such a group cannot be planned again while one of its joints moves, so a new target for it then raises `motion.CommonDuration`. The old motions go on if the old
-  joints are passed again.
+- Such a group can get a new target while it moves: it is planned from the commanded states and arrives together. With `"line"` that raises `motion.NoLine` if no straight line
+  leads there from these states. Such a plan took about 0.5 ms for 6 joints and 6 ms for 32 ([measured](../rattle/joint_loop/NOTES.md#time-per-call)), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
+- **A target in motion can be reached much later after a new plan on the way.** A commanded state is rounded, and can miss by a hair the only motion that is as fast. In
+  15,000 new plans each this was so for 3% of single joints and 1.8% of groups of three, at worst by minutes. With targets at rest none was more than 0.07 ms later. So
+  change a joint only when it has a new target ([spec](../spec/group-motion.md#a-group-with-joints-on-a-line)).
+- The settings `min_duration` and `cycle` of `plan_joints` do not exist here: the loop asks for the least time. In C a value other than 0 is refused.
 - `controller.stop([(v_max, a_max, j_max), ...])`, one entry for each joint, brakes every joint to rest by itself, also those that are off and
   a group in motion, whatever `update` gets, until `controller.release()`. The joints do not come to rest at the same time, and leave a line.
 - A joint that is off counts as finished from the first cycle on, also while it goes on moving. So the loop above, which ends when `output.finished` is true, can end with
@@ -250,8 +275,8 @@ of [`multi_axis`](../rattle/multi_axis/NOTES.md#what-is-proved), with its proof 
 contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints,
 and zeros after them.
 
-For joints with modes, [`specs.Planned`](../rattle/joint_modes/specs/Lib.antt) says that each has the motion that `plan` or
-`plan_axes` promises, or goes on as it is if it is off, and when each error is given. `specs.Bounded` says that every joint
+For joints with modes, [`specs.Planned`](../rattle/joint_modes/specs/Lib.antt) says that each has the motion that `plan`,
+`plan_axes` or [`group_motion`](../rattle/group_motion/NOTES.md) promises, or goes on as it is if it is off, and when each error is given. `specs.Bounded` says that every joint
 controlled by position keeps its speed limit, with `2·10⁻¹²` of relative room, until the last one ends
 ([notes](../rattle/joint_modes/NOTES.md)).
 
@@ -263,8 +288,9 @@ the limits keeps every joint's `a_max` and `v_max` exactly ([notes](../rattle/jo
 
 - **No position limits, collision checks or waypoints.** With several joints, nothing but `line=True` says where they go on
   the way.
-- **Joints that arrive together start and end at rest.** Any other such group is `CommonDuration`, so in the control loop such joints get no
-  new target while they move. Nothing is proved about the step from one motion to the next when the input changes.
+- **The control loop for several joints does not shorten a motion that a joint keeps.** `replan` is for one joint. Nothing is proved about the position from one
+  motion to the next when the input changes. A group on a line gets no new target off that line while it moves (`motion.NoLine`), and a stop brakes each joint by itself, not along the path.
+- **Two things about a motion that a joint shares with a group that moves:** its jerk is not available, and the size of the exact numbers that sampling it takes has no proved bound.
 - **A state past a limit is refused**, apart from the relative `10⁻¹²` above. The solver for the way back,
   [`recovery`](../rattle/recovery/NOTES.md), is proved and not in the library yet.
 - **A long way round for a target a rounding error off.** `plan` answers with the least motion for the target exactly as given, and the least

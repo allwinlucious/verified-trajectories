@@ -1,0 +1,433 @@
+#![dialect(Rattle)]
+
+// A group whose joints may have to stay on a line. spec/group-motion.md states what `arrange` promises.
+
+use crate::ask::placed;
+use crate::group::{Pace, Plan, questions, together};
+use motion::axes::near;
+use motion::input::{Control, Error as Refusal, Input, Limits, State};
+use motion::sample::rounded;
+use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
+use shared_motion::sample::Shared;
+
+ghost { from native.List use get_elem? as item_at };
+
+const INFINITY: u64 = 9218868437227405312;
+const HIGH: u64 = 9223372036854775808;
+const ONE: u64 = 4607182418800017408;
+
+/// A joint of the group, and whether it has to stay on the line with the others that do.
+#[derive(Copy, Clone, Drop)]
+pub struct Member {
+    pub input: Input,
+    pub line: bool,
+}
+
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    TrajectoryDuration,
+    /// The joint is not on the line, or there is no motion on it within the limits.
+    Line,
+}
+
+/// Why there is no answer, and the place of the joint that caused it. `None` if it is not about one joint.
+#[derive(Copy, Clone, Drop)]
+pub struct Fault {
+    pub error: Error,
+    pub joint: Option<usize>,
+}
+
+// The first two joints on the line.
+#[total]
+fn second(members: &[Member]) -> Option<usize>
+    ensures { specs.Second members.now result }
+{
+    let mut i = 0;
+    let mut seen = false;
+    while i < members.len() {
+        if members[i].line {
+            if seen { return Some(i); }
+            seen = true;
+        }
+        i += 1;
+    }
+    None
+}
+
+#[total]
+fn inputs(members: &[Member]) -> Vec<Input>
+    ensures { result ≡ specs.inputs members.now }
+{
+    let mut out = Vec::new();
+    for member in members {
+        out.push(member.input);
+    }
+    out
+}
+
+// The inputs of the joints off the line, after `front`.
+#[total]
+fn after(front: Input, members: &[Member]) -> Vec<Input>
+    ensures { result ≡ front ∷ specs.others members.now }
+{
+    let mut out = Vec::new();
+    out.push(front);
+    for member in members {
+        if !member.line { out.push(member.input); }
+    }
+    out
+}
+
+#[total]
+fn bare(x: u64) -> u64
+    ensures { result ≡ specs.bare x }
+{
+    x % HIGH
+}
+
+#[total]
+fn flip(x: u64) -> u64
+    ensures { result ≡ specs.flip x }
+{
+    if x < HIGH { x + HIGH } else { x - HIGH }
+}
+
+#[total]
+fn start(input: &Input) -> u64
+    ensures { result ≡ specs.start input.now }
+{
+    if input.limits.j_max.to_bits() == INFINITY { 0 } else { input.current.a.to_bits() }
+}
+
+#[total]
+fn way(input: &Input) -> u64
+    ensures { result ≡ specs.way input.now }
+{
+    if placed(input) && input.target.p.is_finite() && input.current.p.is_finite() {
+        (input.target.p - input.current.p).to_bits()
+    } else {
+        0
+    }
+}
+
+// The numbers that are proportional on a line, in the order in which they are looked at.
+#[total]
+fn part(c: u64, input: &Input) -> u64
+    ensures { result ≡ specs.part c input.now }
+{
+    if c == 0 { return input.current.v.to_bits(); }
+    if c == 1 { return input.target.v.to_bits(); }
+    if c == 2 { return input.target.a.to_bits(); }
+    if c == 3 { return start(input); }
+    way(input)
+}
+
+#[total]
+fn jerky(input: &Input) -> bool
+    ensures { result ≡ specs.jerky input.now }
+{
+    input.limits.j_max.to_bits() != INFINITY
+}
+
+#[total]
+fn leads(some: bool, member: &Member) -> bool
+    ensures { result ≡ specs.leads some member.now }
+{
+    member.line && (jerky(&member.input) || !some)
+}
+
+// Whether some joint on the line has a jerk limit, and a joint that can be the reference. Joint `first` is on the line.
+#[total]
+fn eligible(members: &[Member], first: usize) -> (bool, usize)
+    requires { (m : _) × (item_at members.now first ≡ Some m) × (m.line ≡ true) }
+    ensures some { result.0 ≡ specs.some-jerky members.now }
+    ensures one { (m : _) × (item_at members.now result.1 ≡ Some m) × (specs.leads result.0 m ≡ true) }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && jerky(&members[i].input) { return (true, i); }
+        i += 1;
+    }
+    (false, first)
+}
+
+// The first joint with the largest number c of all that can be the reference. Joint `first` is one of these.
+#[total]
+fn largest(members: &[Member], some: bool, c: u64, first: usize) -> usize
+    requires at { (m : _) × (item_at members.now first ≡ Some m) × (specs.leads some m ≡ true) }
+    requires is { some ≡ specs.some-jerky members.now }
+    ensures { (m : _) × specs.Largest members.now c result m }
+{
+    let mut best = first;
+    let mut top = bare(part(c, &members[first].input));
+    let mut i = 0;
+    while i < members.len() {
+        if leads(some, &members[i]) {
+            let x = bare(part(c, &members[i].input));
+            if x > top || (x == top && i < best) {
+                best = i;
+                top = x;
+            }
+        }
+        i += 1;
+    }
+    best
+}
+
+// The reference, and the number by which it was chosen.
+#[total]
+fn leader(members: &[Member], some: bool, first: usize) -> (u64, usize)
+    requires at { (m : _) × (item_at members.now first ≡ Some m) × (specs.leads some m ≡ true) }
+    requires is { some ≡ specs.some-jerky members.now }
+    ensures { (m : _) × specs.Leads members.now result.0 result.1 m }
+{
+    let mut c = 0;
+    while c < 4 {
+        let n = largest(members, some, c, first);
+        if bare(part(c, &members[n].input)) != 0 { return (c, n); }
+        c += 1;
+    }
+    (4, largest(members, some, 4, first))
+}
+
+#[total]
+fn key(c: u64, input: &Input) -> u64
+    ensures { result ≡ specs.key c input.now }
+{
+    if c == 3 && !jerky(input) { 4 } else { c }
+}
+
+#[total]
+fn den(c: u64, r: &Input, input: &Input) -> u64
+    ensures { result ≡ specs.den c r.now input.now }
+{
+    let x = bare(part(key(c, input), r));
+    if x == 0 { ONE } else { x }
+}
+
+#[total]
+fn num(c: u64, r: &Input, input: &Input) -> u64
+    ensures { result ≡ specs.num c r.now input.now }
+{
+    let k = key(c, input);
+    let x = part(k, r);
+    if bare(x) == 0 { return ONE; }
+    if x < HIGH { part(k, input) } else { flip(part(k, input)) }
+}
+
+// Whether -b <= x <= b.
+#[total]
+fn size(x: &D, b: &D) -> bool
+    requires { (x.now.1 ≤ 100000) × (b.now.1 ≤ 100000) }
+    ensures { result ≡ true → specs.Within x.now.0 b.now.0 }
+    ensures back { result ≡ false → ¬ (specs.Within x.now.0 b.now.0) }
+{
+    at_most(x, b) && at_most(&sub(&constant(0, 0), b), x)
+}
+
+#[total]
+fn alike(n: u64, d: u64, x: u64, y: u64) -> bool
+    ensures { result ≡ true → specs.Alike n d x y }
+    ensures back { result ≡ false → ¬ (specs.Alike n d x y) }
+{
+    let e = decode(d);
+    let off = sub(&times(&decode(x), &e), &times(&decode(n), &decode(y)));
+    size(&times(&off, &constant(1000000000000, 0)), &times(&decode(bare(x)), &e))
+}
+
+#[total]
+fn gone(input: &Input) -> D
+    ensures { result.0 ≡ specs.gone input.now }
+    ensures bound { result.1 ≤ 2148 }
+{
+    sub(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits()))
+}
+
+#[total]
+fn places(input: &Input) -> D
+    ensures { result.0 ≡ specs.places input.now }
+    ensures bound { result.1 ≤ 2148 }
+{
+    plus(&decode(bare(input.target.p.to_bits())), &decode(bare(input.current.p.to_bits())))
+}
+
+#[total]
+fn along(n: u64, d: u64, input: &Input, r: &Input) -> bool
+    ensures { result ≡ true → specs.Along n d input.now r.now }
+    ensures back { result ≡ false → ¬ (specs.Along n d input.now r.now) }
+{
+    let e = decode(d);
+    let off = sub(&times(&gone(input), &e), &times(&decode(n), &gone(r)));
+    let rounding = plus(&times(&e, &places(input)), &times(&decode(bare(n)), &places(r)));
+    let room = plus(&times(&decode(bare(way(input))), &e), &times(&rounding, &constant(10000000000, 50)));
+    size(&times(&off, &constant(10000000000, 0)), &room)
+}
+
+#[total]
+fn on_line(c: u64, r: &Input, input: &Input) -> bool
+    ensures { result ≡ true → specs.OnLine c r.now input.now }
+    ensures back { result ≡ false → ¬ (specs.OnLine c r.now input.now) }
+{
+    let n = num(c, r, input);
+    let d = den(c, r, input);
+    if placed(input) != placed(r) { return false; }
+    if !alike(n, d, input.current.v.to_bits(), r.current.v.to_bits()) { return false; }
+    if !alike(n, d, input.target.v.to_bits(), r.target.v.to_bits()) { return false; }
+    if jerky(input) && !alike(n, d, start(input), start(r)) { return false; }
+    if !alike(n, d, input.target.a.to_bits(), r.target.a.to_bits()) { return false; }
+    if !placed(input) { return true; }
+    if !near(way(input), input.current.p.to_bits(), input.target.p.to_bits()) { return false; }
+    along(n, d, input, r)
+}
+
+// The first joint that asks for the line and is not on it.
+#[total]
+fn stray(members: &[Member], c: u64, r: &Input) -> Option<usize>
+    ensures none { result ≡ None → specs.AllOn members.now c r.now }
+    ensures some {
+        (n : _) → result ≡ Some n → (m : _) × (item_at members.now n ≡ Some m) × (m.line ≡ true) × (¬ (specs.OnLine c r.now m.input))
+    }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && !on_line(c, r, &members[i].input) { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
+#[total]
+fn cap(k: u64, input: &Input) -> u64
+    ensures { result ≡ specs.cap k input.now }
+{
+    if k == 0 { return if placed(input) { input.limits.v_max.to_bits() } else { INFINITY }; }
+    if k == 1 { input.limits.a_max.to_bits() } else { input.limits.j_max.to_bits() }
+}
+
+// l d / |n|, rounded down.
+#[total]
+fn share(l: u64, n: u64, d: u64) -> u64
+    ensures { specs.Share l n d result }
+{
+    let m = bare(n);
+    if l == INFINITY || m == 0 { return INFINITY; }
+    match rounded(&times(&decode(l), &decode(d)), &decode(m)).0 {
+        Some(w) => w,
+        None => INFINITY,
+    }
+}
+
+// The limit k of the reference.
+#[total]
+fn least(members: &[Member], k: u64, c: u64, r: &Input) -> u64
+    ensures { specs.Least k c r.now members.now result }
+{
+    let mut i = members.len();
+    let mut w = INFINITY;
+    while i > 0 {
+        i -= 1;
+        if members[i].line {
+            let x = share(cap(k, &members[i].input), num(c, r, &members[i].input), den(c, r, &members[i].input));
+            if x < w { w = x; }
+        }
+    }
+    w
+}
+
+#[total]
+fn scaled(r: &Input, v: u64, a: u64, j: u64) -> Input
+    ensures { result ≡ specs.scaled r.now v a j }
+{
+    Input {
+        control: r.control,
+        current: State { p: r.current.p, v: r.current.v, a: f64::from_bits(start(r)) },
+        target: r.target,
+        limits: Limits { v_max: f64::from_bits(v), a_max: f64::from_bits(a), j_max: f64::from_bits(j) },
+    }
+}
+
+#[total]
+fn copied(c: u64, r: &Input, input: &Input, g: &Shared) -> Shared
+    ensures { result ≡ specs.copied c r.now input.now g.now }
+{
+    Shared {
+        kind: g.kind, down: g.down, t: g.t, j: g.j,
+        p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: start(input),
+        pf: if placed(input) { input.target.p.to_bits() } else { 0 }, vf: input.target.v.to_bits(), af: input.target.a.to_bits(),
+        weight: g.weight, l0: g.l0, l1: g.l1, l2: g.l2, l3: g.l3, l4: g.l4,
+        h0: g.h0, h1: g.h1, h2: g.h2, h3: g.h3, h4: g.h4,
+        rp: g.rp, rv: g.rv, ra: g.ra, rvf: g.rvf, raf: g.raf, num: num(c, r, input), den: den(c, r, input),
+    }
+}
+
+// The motions in the order of the joints. The first of `found` is that of the reference.
+#[total]
+fn woven(members: &[Member], c: u64, r: &Input, found: &[Shared]) -> Vec<Shared>
+    requires { (g : _) × (gs : _) × (found.now ≡ g ∷ gs) × (length gs ≡ length (specs.others members.now)) }
+    ensures { (g : _) × (gs : _) × (found.now ≡ g ∷ gs) × (result ≡ specs.woven c r.now g members.now gs) }
+{
+    let g = found[0];
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut k = 1;
+    while i < members.len() {
+        if members[i].line {
+            out.push(copied(c, r, &members[i].input, &g));
+        } else {
+            out.push(found[k]);
+            k += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+// Several joints on the line, one of them `first`.
+#[total]
+fn straight<level l>(members: &[Member], first: usize, pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    requires { specs.Second members.now (Some first) }
+    ensures { specs.Arranged members.now pace result }
+{
+    if let Err(i) = questions(&inputs(members)) {
+        return Err(Fault { error: Error::InvalidInput, joint: Some(i) });
+    }
+    let (some, one) = eligible(members, first);
+    let (c, n) = leader(members, some, one);
+    let r = members[n].input;
+    if let Some(i) = stray(members, c, &r) {
+        return Err(Fault { error: Error::Line, joint: Some(i) });
+    }
+    let reference = scaled(&r, least(members, 0, c, &r), least(members, 1, c, &r), least(members, 2, c, &r));
+    let asked = after(reference, members);
+    match together(&asked, pace) {
+        Ok(plan) => Ok(Plan { cycles: plan.cycles, duration: plan.duration, motions: woven(members, c, &r, &plan.motions) }),
+        Err(f) => match f.error {
+            Refusal::TrajectoryDuration => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+            Refusal::InvalidInput => match f.joint {
+                None => Err(Fault { error: Error::InvalidInput, joint: None }),
+                // Only the reference has changed, and every joint had a question before.
+                Some(_) => Err(Fault { error: Error::Line, joint: Some(n) }),
+            },
+        },
+    }
+}
+
+/// The motions of the group, or why there are none.
+#[total]
+pub fn arrange<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures { specs.Arranged members.now pace result }
+{
+    if let Some(i) = second(members) {
+        return straight(members, i, pace);
+    }
+    match together(&inputs(members), pace) {
+        Ok(plan) => Ok(plan),
+        Err(f) => match f.error {
+            Refusal::InvalidInput => Err(Fault { error: Error::InvalidInput, joint: f.joint }),
+            Refusal::TrajectoryDuration => Err(Fault { error: Error::TrajectoryDuration, joint: f.joint }),
+        },
+    }
+}

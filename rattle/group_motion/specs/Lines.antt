@@ -1,0 +1,190 @@
+-- Joints that stay on a straight line: one of them, the reference, is planned under limits that hold for all, and each
+-- other one is its motion times a ratio of two numbers. "A group with joints on a line" in spec/group-motion.md.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float, binary64, sub
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, ltb, min, not, true, ℕ, ◌%◌, ◌&&◌, ◌||◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.group_motion.types use line-Member
+from Rattle.motion.specs use infinity, Rounded, Size, value
+from Rattle.motion.specs.Axes use Near
+from Rattle.motion.types use input-Control, input-Input, Position, Velocity
+from Rattle.shared_motion.specs use ONE
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+
+abbrev pub is-placed : input-Control → Bool
+is-placed Position = true
+is-placed Velocity = false
+
+abbrev pub placed : input-Input → Bool
+placed i = is-placed i.control
+
+-- ---- The numbers of a joint that are proportional on a line
+
+-- The word of |x|, and that of -x.
+abbrev pub bare : ℕ → ℕ
+bare x = x % 9223372036854775808
+
+abbrev pub flip : ℕ → ℕ
+flip x = (x + 9223372036854775808) % 18446744073709551616
+
+-- The acceleration at the start. Without a jerk limit it is not used, whatever it is.
+abbrev pub start : input-Input → ℕ
+start i = cond (eqb (to_bits i.limits.j_max) infinity) 0 (to_bits i.current.a)
+
+-- target - start of a joint in position control, rounded once.
+abbrev pub way : input-Input → ℕ
+way i = cond (placed i && is_finite i.target.p && is_finite i.current.p) (to_bits (sub binary64 i.target.p i.current.p)) 0
+
+abbrev pub part : ℕ → input-Input → ℕ
+part c i =
+    cond (eqb c 0) (to_bits i.current.v)
+      (cond (eqb c 1) (to_bits i.target.v) (cond (eqb c 2) (to_bits i.target.a) (cond (eqb c 3) (start i) (way i))))
+
+-- ---- The reference
+
+abbrev pub jerky : input-Input → Bool
+jerky i = not (eqb (to_bits i.limits.j_max) infinity)
+
+-- Some joint on the line has a jerk limit. Then the reference is one of these: the acceleration of the others at the start is not
+-- known, since they can change it at once.
+abbrev pub some-jerky : List line-Member → Bool
+some-jerky [] = false
+some-jerky (m ∷ ms) = (m.line && jerky m.input) || some-jerky ms
+
+-- The joint can be the reference.
+abbrev pub leads : Bool → line-Member → Bool
+leads some m = m.line && (jerky m.input || not some)
+
+abbrev pub Still : List line-Member → ℕ → Type 0
+Still ms c = (i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true → bare (part c m.input) ≡ 0
+
+-- Joint n is the first with the largest number c of all that can be the reference.
+abbrev pub Largest : List line-Member → (c n : ℕ) → line-Member → Type 0
+Largest ms c n r =
+    (get_elem? ms n ≡ Some r) × (leads (some-jerky ms) r ≡ true)
+    × ((i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true
+         → (bare (part c m.input) ≤ bare (part c r.input)) × (i < n → bare (part c m.input) < bare (part c r.input)))
+
+-- c is the first number that is not 0 for all of them. The distances are the last, since they are the least exact: a
+-- position that a controller samples is rounded, and near the target that is much of what is left of the way.
+abbrev pub Leads : List line-Member → (c n : ℕ) → line-Member → Type 0
+Leads ms c n r = Largest ms c n r × ((k : ℕ) → k < c → Still ms k) × ((bare (part c r.input) ≢ 0) ⊎ (c ≡ 4))
+
+-- The number of the joint i that is compared: that one, or its way if that one is the acceleration at the start and it has none.
+abbrev pub key : ℕ → input-Input → ℕ
+key c i = cond (eqb c 3 && not (jerky i)) 4 c
+
+-- The joint i moves num/den times as far and as fast as the reference r. If nothing tells the ratio, that is 1.
+abbrev pub den : ℕ → (r i : input-Input) → ℕ
+den c r i = let x = part (key c i) r in cond (eqb (bare x) 0) ONE (bare x)
+
+abbrev pub num : ℕ → (r i : input-Input) → ℕ
+num c r i =
+    let x = part (key c i) r in
+    let y = part (key c i) i in
+    cond (eqb (bare x) 0) ONE (cond (ltb x 9223372036854775808) y (flip y))
+
+-- ---- Who is on the line
+
+-- |x| ≤ b
+abbrev pub Within : ℚ → ℚ → Type 0
+Within x b = Size x b
+
+-- |x - (n/d) y| ≤ 10⁻¹² |x|
+abbrev pub Alike : (n d x y : ℕ) → Type 0
+Alike n d x y =
+    Size ((value x ⊠ value d ⊟ value n ⊠ value y) ⊠ (1000000000000 // (2 ^ 0))) (value (bare x) ⊠ value d)
+
+abbrev pub gone : input-Input → ℚ
+gone i = value (to_bits i.target.p) ⊟ value (to_bits i.current.p)
+
+abbrev pub places : input-Input → ℚ
+places i = value (bare (to_bits i.target.p)) ⊞ value (bare (to_bits i.current.p))
+
+-- The same for the ways, exactly and not as `way` rounds them: up to 10⁻¹⁰ of this joint's own way, and what the rounding of the four
+-- positions to binary64 can make, 2⁻⁵⁰ of them.
+abbrev pub Along : (n d : ℕ) → (i r : input-Input) → Type 0
+Along n d i r =
+    let rounding = value d ⊠ places i ⊞ value (bare n) ⊠ places r in
+    Size ((gone i ⊠ value d ⊟ value n ⊠ gone r) ⊠ (10000000000 // (2 ^ 0)))
+      (value (bare (way i)) ⊠ value d ⊞ rounding ⊠ (10000000000 // (2 ^ 50)))
+
+-- The joint is controlled as the reference is, and its numbers are proportional. In position control its way can also be told from the rounding of its
+-- positions, as for every joint with a jerk limit.
+abbrev pub OnLine : ℕ → (r i : input-Input) → Type 0
+OnLine c r i =
+    let n = num c r i in
+    let d = den c r i in
+    (placed i ≡ placed r) × Alike n d (to_bits i.current.v) (to_bits r.current.v) × Alike n d (to_bits i.target.v) (to_bits r.target.v)
+    × (jerky i ≡ true → Alike n d (start i) (start r)) × Alike n d (to_bits i.target.a) (to_bits r.target.a)
+    × (placed i ≡ true → Near (way i) (to_bits i.current.p) (to_bits i.target.p) × Along n d i r)
+
+abbrev pub AllOn : List line-Member → ℕ → input-Input → Type 0
+AllOn ms c r = (i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → m.line ≡ true → OnLine c r m.input
+
+-- ---- The limits of the reference
+
+-- The speed limit, which velocity control does not have, the acceleration limit, or the jerk limit.
+abbrev pub cap : ℕ → input-Input → ℕ
+cap k i =
+    cond (eqb k 0) (cond (placed i) (to_bits i.limits.v_max) infinity) (cond (eqb k 1) (to_bits i.limits.a_max) (to_bits i.limits.j_max))
+
+abbrev pub or-none : Option ℕ → ℕ
+or-none (Some w) = w
+or-none None = infinity
+
+-- What the limit l of a joint that moves n/d times as fast allows the reference: l d / |n|, rounded down, or ∞.
+abbrev pub Share : (l n d w : ℕ) → Type 0
+Share l n d w =
+    (((l ≡ infinity) ⊎ (bare n ≡ 0)) × (w ≡ infinity))
+    ⊎ ((l ≢ infinity) × (bare n ≢ 0) × ((x : Option ℕ) × Rounded (value (bare n)) (value l ⊠ value d) x × (w ≡ or-none x)))
+
+-- The least of these.
+abbrev pub Least : ℕ → ℕ → input-Input → List line-Member → ℕ → Type 0
+Least k c r [] w = w ≡ infinity
+Least k c r (m ∷ ms) w =
+    cond m.line ((a : ℕ) × (b : ℕ) × Share (cap k m.input) (num c r m.input) (den c r m.input) a × Least k c r ms b × (w ≡ min a b))
+      (Least k c r ms w)
+
+-- The reference with these limits.
+abbrev pub scaled : input-Input → (v a j : ℕ) → input-Input
+scaled r v a j = record {
+  control = r.control;
+  current = record { p = r.current.p; v = r.current.v; a = from_bits (start r) };
+  target = r.target;
+  limits = record { v_max = from_bits v; a_max = from_bits a; j_max = from_bits j };
+}
+
+-- ---- The motions
+
+-- The motion g of the reference, times num/den, from where the joint i is to where it has to be.
+abbrev pub copied : ℕ → (r i : input-Input) → sample-Shared → sample-Shared
+copied c r i g = record {
+  kind = g.kind; down = g.down; t = g.t; j = g.j;
+  p0 = to_bits i.current.p; v0 = to_bits i.current.v; a0 = start i;
+  pf = cond (placed i) (to_bits i.target.p) 0; vf = to_bits i.target.v; af = to_bits i.target.a;
+  weight = g.weight; l0 = g.l0; l1 = g.l1; l2 = g.l2; l3 = g.l3; l4 = g.l4;
+  h0 = g.h0; h1 = g.h1; h2 = g.h2; h3 = g.h3; h4 = g.h4;
+  rp = g.rp; rv = g.rv; ra = g.ra; rvf = g.rvf; raf = g.raf; num = num c r i; den = den c r i;
+}
+
+abbrev pub others : List line-Member → List input-Input
+others [] = []
+others (m ∷ ms) = cond m.line (others ms) (m.input ∷ others ms)
+
+abbrev pub head-or : sample-Shared → List sample-Shared → sample-Shared
+head-or g [] = g
+head-or g (x ∷ xs) = x
+
+abbrev pub tail : List sample-Shared → List sample-Shared
+tail [] = []
+tail (x ∷ xs) = xs
+
+-- The motions in the order of the joints: a copy of g on the line, and the next of xs for each other joint.
+abbrev pub woven : ℕ → input-Input → sample-Shared → List line-Member → List sample-Shared → List sample-Shared
+woven c r g [] xs = []
+woven c r g (m ∷ ms) xs =
+    cond m.line (copied c r m.input g ∷ woven c r g ms xs) (head-or g xs ∷ woven c r g ms (tail xs))

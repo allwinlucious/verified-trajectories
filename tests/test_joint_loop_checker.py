@@ -31,13 +31,10 @@ def refuse(name, joint=None):
 
 def plan_joints(joints):
     for i, joint in enumerate(joints):
-        if joint.mode != "off" and not all(map(math.isfinite, (*joint.current, *joint.target, joint.v_max))) or joint.a_max < 0:
+        if joint.mode != "off" and not all(map(math.isfinite, (*joint.current, *joint.target, joint.v_max, joint.a_max))) or joint.a_max < 0:
             refuse("InvalidInput", i)
     if not joints:
         refuse("InvalidInput")
-    group = [i for i, joint in enumerate(joints) if modes.grouped(joint)]
-    if len(group) > 1 and any(joints[i].current[1] != 0 for i in group):
-        refuse("CommonDuration", next(i for i in group if joints[i].current[1] != 0))
     out = []
     for joint in joints:
         p, end = joint.current[0], joint.target[0]
@@ -114,7 +111,7 @@ class SkipsOne(Loop):
 class RefusesGroupStop(Loop):
     def stop(self, limits):
         if self.mode == "following" and sum(modes.grouped(held.joint) for held in self.held) > 1 and limits[-1][0] > 0:
-            refuse("CommonDuration", 0)
+            refuse("NoLine")
         super().stop(limits)
 
 
@@ -161,7 +158,7 @@ class Sessions(unittest.TestCase):
 
     def test_the_model_passes(self):
         seen = self.run_all(Loop)
-        for name in ("cycles", "stops", "refused stops", "releases", "kept beside a new plan", "InvalidInput", "CommonDuration", "SpeedLimit"):
+        for name in ("cycles", "stops", "refused stops", "releases", "kept beside a new plan", "InvalidInput", "group planned in motion", "SpeedLimit"):
             self.assertGreater(seen[name], 0, name)
 
     def test_wrong_loops_are_refused(self):

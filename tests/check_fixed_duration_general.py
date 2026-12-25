@@ -23,8 +23,7 @@ import sys
 from collections import Counter
 from fractions import Fraction as Q
 
-from check_fixed_duration import sign
-from common import INVALID, rows
+from common import INVALID, rows, sign
 
 IMPOSSIBLE = "ErrorImpossible"
 L_LO, L_HI = 1e-6, 1e9

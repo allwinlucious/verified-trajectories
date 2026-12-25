@@ -1,0 +1,127 @@
+#![dialect(Rattle)]
+
+// The question that a joint asks of the solvers, and the motion that their answer is.
+
+use any_joints::step::{all_valid, Joint, Motion};
+use fixed_duration_state::solve as plain;
+use motion::axes::near;
+use motion::input::{Control, Input};
+use motion::plan::{relaxed, settled, zero};
+use moving_axes_general::solve as jerky;
+use ramps::input::{finite, limit};
+use shared_motion::build::{blend, position_plain, velocity_jerk, velocity_plain};
+use shared_motion::sample::Shared;
+
+const INFINITY: u64 = 9218868437227405312;
+
+#[total]
+pub(crate) fn placed(input: &Input) -> bool
+    ensures { result ≡ specs.placed input.now }
+{
+    match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    }
+}
+
+// target - start in binary64, for two finite numbers.
+#[total]
+fn distance(start: f64, target: f64) -> Option<u64>
+    ensures some { (d : ℕ) → result ≡ Some d → specs.Distance start target d }
+    ensures none { result ≡ None → (d : ℕ) → specs.Distance start target d → ⊥ }
+{
+    if !start.is_finite() || !target.is_finite() { return None; }
+    let d = (target - start).to_bits();
+    if near(d, start.to_bits(), target.to_bits()) { Some(d) } else { None }
+}
+
+#[total]
+fn question(input: &Input) -> Option<Joint>
+    ensures { specs.Questioned input.now result }
+{
+    let p0 = input.current.p.to_bits();
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let pf = input.target.p.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let v = input.limits.v_max.to_bits();
+    let a = input.limits.a_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    if !finite(p0) { return None; }
+    if j == INFINITY {
+        if !zero(af) { return None; }
+        if placed(input) {
+            if !limit(v) { return None; }
+            let m = relaxed(v0, v);
+            return Some(Joint::Plain(plain::Joint { ramp: false, p: p0, q: pf, u: v0, w: vf, m, r: a }));
+        }
+        return Some(Joint::Plain(plain::Joint { ramp: true, p: v0, q: vf, u: 0, w: 0, m: 0, r: a }));
+    }
+    if !placed(input) {
+        if !limit(a) { return None; }
+        let m = relaxed(a0, a);
+        return Some(Joint::Plain(plain::Joint { ramp: false, p: v0, q: vf, u: a0, w: af, m, r: j }));
+    }
+    if !limit(v) || !limit(a) || !limit(j) { return None; }
+    let d = match distance(input.current.p, input.target.p) {
+        None => return None,
+        Some(d) => d,
+    };
+    let speed = settled(v0, a0, v, j, relaxed(v0, v));
+    let acc = relaxed(a0, a);
+    Some(Joint::Jerky(jerky::Joint { d, u: v0, b: a0, w: vf, f: af, v: speed, a: acc, j }))
+}
+
+/// What the joint asks of the solver of its kind, or None if there is no such question in the accepted range.
+#[total]
+pub fn ask(input: &Input) -> Option<Joint>
+    ensures { specs.Question input.now result }
+{
+    match question(input) {
+        None => return None,
+        Some(q) => {
+            if !all_valid(&[q]) { return None; }
+            Some(q)
+        }
+    }
+}
+
+/// The motion that the answer `found` for the duration t is.
+#[total]
+pub fn write<level l>(input: &Input, t: u64, q: Joint, found: Motion) -> Shared
+    where l >= 1, logic l
+    requires { specs.Asked input.now q × specs.Valid q × (t ≤ specs.last) × specs.Drives t q found }
+    ensures { specs.Written input.now t q found result }
+{
+    let p0 = input.current.p.to_bits();
+    match q {
+        Joint::Jerky(x) => match found {
+            Motion::Mix(y) => blend(p0, input.target.p.to_bits(), t, x, y),
+            Motion::Level(y) => velocity_none(p0, t, x.j),
+        },
+        Joint::Plain(x) => match found {
+            Motion::Mix(y) => velocity_none(p0, t, x.r),
+            Motion::Level(y) => {
+                if x.ramp {
+                    velocity_plain(p0, t, x, y)
+                } else if placed(input) {
+                    position_plain(t, x, y)
+                } else {
+                    velocity_jerk(p0, t, x, y)
+                }
+            }
+        },
+    }
+}
+
+// Never called: a joint and its answer are of one kind.
+#[total]
+fn velocity_none(p: u64, t: u64, j: u64) -> Shared
+{
+    Shared {
+        kind: 3, down: 0, t, j, p0: p, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, weight: 0,
+        l0: 0, l1: 0, l2: 0, l3: 0, l4: 0, h0: 0, h1: 0, h2: 0, h3: 0, h4: 0,
+        rp: p, rv: 0, ra: 0, rvf: 0, raf: 0, num: j, den: j,
+    }
+}

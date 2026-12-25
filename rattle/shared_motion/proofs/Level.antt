@@ -1,0 +1,153 @@
+-- A motion to one level: it stays between its ends and the level, and where it ends.
+from Prim.Native.Nat use zero, ◌^◌
+from RattleGenerated.Prelude use Bool, List, [], ℕ, ⊤, cond, eqb, false, true, inl, inr, ◌∷◌, ◌≡◌, ◌⊎◌, ◌&&◌
+from Rattle.fixed_duration_state.specs use cover, mag, turned
+from Rattle.shared_motion.crate.proofs.Walk use beyond, which, within
+from Rattle.shared_motion.specs use Phase, Size, State3, advance, at, back, differ, level, negative, sign, signed, up
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use leb→≤, total, ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use not
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub pick {ℓ} : {A : Type 0} (P : A → Type ℓ) (c : Bool) (x y : A) → (c ≡ true → P x) → (c ≡ false → P y) → P (cond c x y)
+pick P true x y f g = f refl
+pick P false x y f g = g refl
+
+-- ---- The state after all phases
+
+abbrev pub all : List Phase → State3 → State3
+all [] y = y
+all (p ∷ ps) y = all ps (advance (sign p.1) p.0 y)
+
+abbrev pub Lengths : List Phase → Type 0
+Lengths [] = ⊤
+Lengths (p ∷ ps) = (Q0 ≼ p.0) × Lengths ps
+
+abbrev pub sum : List Phase → ℚ
+sum [] = Q0
+sum (p ∷ ps) = p.0 ⊞ sum ps
+
+sum0 : (ps : List Phase) → Lengths ps → Q0 ≼ sum ps
+sum0 [] h = lin tt (reify atom) unfold follows in tt
+sum0 (p ∷ ps) h = let r = sum0 ps h.1 in lin (h.0 & r) (reify atom) unfold follows in tt
+
+no-time : (k : ℚ) (y : State3) → advance k Q0 y ≡ y
+no-time k y =
+    let e0 : (advance k Q0 y).0 ≡ y.0 = ring (reify atom) (unfold alike in tt) in
+    let e1 : (advance k Q0 y).1 ≡ y.1 = ring (reify atom) (unfold alike in tt) in
+    let e2 : (advance k Q0 y).2 ≡ y.2 = ring (reify atom) (unfold alike in tt) in
+    λ r. (e0 r, e1 r, e2 r)
+
+nothing-left : (ps : List Phase) → Lengths ps → sum ps ≼ Q0 → (y : State3) → all ps y ≡ y
+nothing-left [] h e y = refl
+nothing-left (p ∷ ps) h e y =
+    let r = sum0 ps h.1 in
+    let z : p.0 ≡ Q0 = ≤_antisymm _ _ (lin (e & r) (reify atom) unfold follows in tt) h.0 in
+    let first : advance (sign p.1) p.0 y ≡ y = ap (λ l. advance (sign p.1) l y) z ∙ no-time (sign p.1) y in
+    ap (all ps) first ∙ nothing-left ps h.1 (lin (e & h.0) (reify atom) unfold follows in tt) y
+
+pub at-end : (ps : List Phase) (s : ℚ) (y : State3) → Lengths ps → sum ps ≡ s → (at ps s y).0 ≡ all ps y
+at-end [] s y h e = refl
+at-end (p ∷ ps) s y h e =
+    pick (λ (x : State3 × ℕ). x.0 ≡ all ps (advance (sign p.1) p.0 y)) (leb s p.0) (advance (sign p.1) s y, p.1) (at ps (s ⊟ p.0) (advance (sign p.1) p.0 y))
+      (λ yes'.
+        let le : sum (p ∷ ps) ≼ p.0 = subst (λ z. z ≼ p.0) (sym e) (within s p.0 yes') in
+        let r = sum0 ps h.1 in
+        let is : s ≡ p.0 = ≤_antisymm _ _ (within s p.0 yes') (subst (λ z. p.0 ≼ z) e (lin r (reify atom) unfold follows in tt)) in
+        ap (λ l. advance (sign p.1) l y) is ∙ sym (nothing-left ps h.1 (lin le (reify atom) unfold follows in tt) (advance (sign p.1) p.0 y)))
+      (λ no'.
+        let rest : sum ps ≡ (p.0 ⊞ sum ps) ⊟ p.0 = ring (reify atom) (unfold alike in tt) in
+        at-end ps (s ⊟ p.0) (advance (sign p.1) p.0 y) h.1 (rest ∙ ap (λ z. z ⊟ p.0) e))
+
+-- ---- The three phases, with c for whether the level lies beyond the end
+
+abbrev part : (d c : Bool) → (x u w s : ℚ) → List Phase
+part d c x u w s =
+    let gap = signed d u ⊞ x ⊟ signed d w in
+    let last = signed (not c) gap in
+    (x, up d) ∷ (s ⊟ (x ⊞ last), 0) ∷ (last, cond (differ (not c) d) 1 2) ∷ []
+
+abbrev size-of : Bool → ℚ → ℚ
+size-of c x = signed (not c) x
+
+size-is : (c : Bool) (x : ℚ) → cond c x (qneg x) ≡ size-of c x
+size-is true x = refl
+size-is false x = refl
+
+abbrev covered : (c : Bool) → (b e s x : ℚ) → ℚ
+covered c b e s x = (b ⊞ x) ⊠ s ⊟ (1 // 2) ⊠ (x ⊠ x ⊞ (b ⊞ x ⊟ e) ⊠ cond c (b ⊞ x ⊟ e) (qneg (b ⊞ x ⊟ e)))
+
+part-end : (d c : Bool) (x u w s : ℚ) (y : State3) → y.0 ≡ u → (all (part d c x u w s) y).0 ≡ w
+part-end true true x u w s y e = ap (λ a. (all (part true true x u w s) (a, y.1, y.2)).0) e ∙ ring (reify atom) (unfold alike in tt)
+part-end true false x u w s y e = ap (λ a. (all (part true false x u w s) (a, y.1, y.2)).0) e ∙ ring (reify atom) (unfold alike in tt)
+part-end false true x u w s y e = ap (λ a. (all (part false true x u w s) (a, y.1, y.2)).0) e ∙ ring (reify atom) (unfold alike in tt)
+part-end false false x u w s y e = ap (λ a. (all (part false false x u w s) (a, y.1, y.2)).0) e ∙ ring (reify atom) (unfold alike in tt)
+
+part-way : (d c : Bool) (x u w s : ℚ) (y : State3) → y.0 ≡ u → (all (part d c x u w s) y).1 ≡ y.1 ⊞ signed d (covered c (signed d u) (signed d w) s x)
+part-way true true x u w s y e = ap (λ a. (all (part true true x u w s) (a, y.1, y.2)).1) e ∙ ring (reify atom) (unfold alike in tt)
+part-way true false x u w s y e = ap (λ a. (all (part true false x u w s) (a, y.1, y.2)).1) e ∙ ring (reify atom) (unfold alike in tt)
+part-way false true x u w s y e = ap (λ a. (all (part false true x u w s) (a, y.1, y.2)).1) e ∙ ring (reify atom) (unfold alike in tt)
+part-way false false x u w s y e = ap (λ a. (all (part false false x u w s) (a, y.1, y.2)).1) e ∙ ring (reify atom) (unfold alike in tt)
+
+sum-is : (d c : Bool) (x u w s : ℚ) → sum (part d c x u w s) ≡ s
+sum-is d c x u w s = ring (reify atom) (unfold alike in tt)
+
+-- What the solver's test says of a level: x is at least 0, the ramps fit, and the level is within m.
+abbrev pub Sits : (d : Bool) → (x u w s m : ℚ) → Type 0
+Sits d x u w s m = (Q0 ≼ x) × (x ⊞ mag (signed d u ⊞ x ⊟ signed d w) ≼ s) × (signed d u ⊞ x ≼ m) × Size u m × Size w m
+
+-- The same with c.
+abbrev Sits-c : (d c : Bool) → (x u w s m : ℚ) → Type 0
+Sits-c d c x u w s m =
+    (Q0 ≼ x) × (x ⊞ size-of c (signed d u ⊞ x ⊟ signed d w) ≼ s) × (signed d u ⊞ x ≼ m) × Size u m × Size w m × (Q0 ≼ size-of c (signed d u ⊞ x ⊟ signed d w))
+
+size0 : (x : ℚ) → Q0 ≼ size-of (leb Q0 x) x
+size0 x = subst (λ y. Q0 ≼ y) (size-is (leb Q0 x) x)
+    (pick (λ y. Q0 ≼ y) (leb Q0 x) x (qneg x) (λ e. within Q0 x e)
+      (λ e. let h = total _ _ (beyond Q0 x e) in lin h (reify atom) unfold follows in tt))
+
+part-inside : (d c : Bool) (x u w s m : ℚ) → Sits-c d c x u w s m → (τ : ℚ) → Q0 ≼ τ → (y : State3) → y.0 ≡ u → Size (at (part d c x u w s) τ y).0.0 m
+part-inside d c x u w s m h τ t0 y e =
+    subst (λ a. Size (at (part d c x u w s) τ (a, y.1, y.2)).0.0 m) (sym e)
+      (pick (λ (z : State3 × ℕ). Size z.0.0 m) (leb τ x) _ _ (λ q. first' d c h (within τ x q))
+        (λ q. pick (λ (z : State3 × ℕ). Size z.0.0 m) (leb (τ ⊟ x) _) _ _ (λ q'. second' d c h)
+          (λ q'. pick (λ (z : State3 × ℕ). Size z.0.0 m) (leb (τ ⊟ x ⊟ _) _) _ _
+            (λ q''. third' d c h _ (total _ _ (beyond _ _ q')) (within _ _ q''))
+            (λ q''. let z = part-end d c x u w s (u, y.1, y.2) refl in subst (λ a. Size a m) (sym z) h.4))))
+  where
+    first' : (d c : Bool) → Sits-c d c x u w s m → τ ≼ x → Size (u ⊞ sign (up d) ⊠ τ) m
+    first' true c h q = (lin (h.2 & q & t0 & h.3.0 & h.3.1) (reify atom) unfold follows in tt, lin (h.2 & q & t0 & h.3.0 & h.3.1) (reify atom) unfold follows in tt)
+    first' false c h q = (lin (h.2 & q & t0 & h.3.0 & h.3.1) (reify atom) unfold follows in tt, lin (h.2 & q & t0 & h.3.0 & h.3.1) (reify atom) unfold follows in tt)
+    second' : (d c : Bool) → Sits-c d c x u w s m → {l : ℚ} → Size (u ⊞ sign (up d) ⊠ x ⊞ sign 0 ⊠ l) m
+    second' true c h = (lin (h.2 & h.0 & h.3.0 & h.3.1) (reify atom) unfold follows in tt, lin (h.2 & h.0 & h.3.0 & h.3.1) (reify atom) unfold follows in tt)
+    second' false c h = (lin (h.2 & h.0 & h.3.0 & h.3.1) (reify atom) unfold follows in tt, lin (h.2 & h.0 & h.3.0 & h.3.1) (reify atom) unfold follows in tt)
+    third' : (d c : Bool) → Sits-c d c x u w s m → {l k : ℚ} (r : ℚ) → k ≼ r → r ⊟ k ≼ size-of c (signed d u ⊞ x ⊟ signed d w)
+        → Size (u ⊞ sign (up d) ⊠ x ⊞ sign 0 ⊠ l ⊞ sign (cond (differ (not c) d) 1 2) ⊠ (r ⊟ k)) m
+    third' true true h r q q' = (lin (h.0 & h.2 & h.3.0 & h.3.1 & h.4.0 & h.4.1 & q & q') (reify atom) unfold follows in tt, lin (h.0 & h.2 & h.3.0 & h.3.1 & h.4.0 & h.4.1 & q & q') (reify atom) unfold follows in tt)
+    third' true false h r q q' = (lin (h.0 & h.2 & h.3.0 & h.3.1 & h.4.0 & h.4.1 & q & q') (reify atom) unfold follows in tt, lin (h.0 & h.2 & h.3.0 & h.3.1 & h.4.0 & h.4.1 & q & q') (reify atom) unfold follows in tt)
+    third' false true h r q q' = (lin (h.0 & h.2 & h.3.0 & h.3.1 & h.4.0 & h.4.1 & q & q') (reify atom) unfold follows in tt, lin (h.0 & h.2 & h.3.0 & h.3.1 & h.4.0 & h.4.1 & q & q') (reify atom) unfold follows in tt)
+    third' false false h r q q' = (lin (h.0 & h.2 & h.3.0 & h.3.1 & h.4.0 & h.4.1 & q & q') (reify atom) unfold follows in tt, lin (h.0 & h.2 & h.3.0 & h.3.1 & h.4.0 & h.4.1 & q & q') (reify atom) unfold follows in tt)
+
+-- ---- The level of the program
+
+mod _ (d : Bool) (x u w s m : ℚ) (h : Sits d x u w s m) (y : State3) (e : y.0 ≡ u) where
+
+  abbrev c : Bool
+  c = leb Q0 (signed d u ⊞ x ⊟ signed d w)
+
+  room : x ⊞ size-of c (signed d u ⊞ x ⊟ signed d w) ≼ s
+  room = subst (λ z. x ⊞ z ≼ s) (size-is c _) h.1
+
+  pub inside : (τ : ℚ) → Q0 ≼ τ → Size (at (level d x u w s) τ y).0.0 m
+  inside τ t0 = part-inside d c x u w s m (h.0, room, h.2, h.3, h.4, size0 _) τ t0 y e
+
+  lengths : Lengths (level d x u w s)
+  lengths =
+      (h.0, (lin room (reify atom) unfold follows in tt, (size0 (signed d u ⊞ x ⊟ signed d w), tt)))
+
+  pub ends-at : (at (level d x u w s) s y).0.0 ≡ w
+  ends-at = ap (λ z. z.0) (at-end (level d x u w s) s y lengths (sum-is d c x u w s)) ∙ part-end d c x u w s y e
+
+  pub goes : (at (level d x u w s) s y).0.1 ≡ y.1 ⊞ signed d (cover (signed d u) (signed d w) s x)
+  goes = ap (λ z. z.1) (at-end (level d x u w s) s y lengths (sum-is d c x u w s)) ∙ part-way d c x u w s y e

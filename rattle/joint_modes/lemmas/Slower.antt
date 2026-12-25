@@ -1,0 +1,216 @@
+-- A joint that keeps its speed limit when it ends and when another motion ends keeps it in between, because its velocity changes evenly
+-- there. The other motion is given by its rate l and by l times the time M / l at which it ends, counted from the start of this joint's own:
+-- so the two may have been planned at different times.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ◌%◌, ◌≡◌, ◌⊎◌, ◌≤◌ as ◌≤ₙ◌, ◌<◌ as ◌<ₙ◌
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Proofs.Fractions use zero-//
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use value, Scale, Size, Speeds, Zero, Holds-exact, exact, length-of, over, v-limit, v-target, a-target
+from Rattle.motion.types use input-Control, input-Input, Position, Velocity, sample-Trajectory
+from Rattle.joint_modes.specs use Keeps-motion, Slow-at, is-position, rate, span, zero
+from Rattle.group_motion.specs.Lemmas.Speed use Sped
+from Rattle.motion.specs.Lemmas.Words use value-one
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
+from Rattle.shared_motion.types use sample-Shared
+use Rattle.shared_motion.specs as S
+from Rattle.joint_modes.types use motion-Motion, Own, Shared
+from native.Rat use inv, leb→≤, mul-inv_of_pos, mul-pos, total, ≤→leb
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use Bool-discrete, cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub split : (x y : ℚ) → (x ≤ y) ⊎ (y < x)
+split x y = elim (Bool-discrete (leb x y) true) [
+    | yes is ↦ inl (leb→≤ x y (T_of_true _ is))
+    | no not ↦ inr (λ le. not (true_of_T _ (≤→leb x y le)))
+  ]
+
+-- The speed at the time τ after the end, times j l.
+between : (j l L M t τ vf a V : ℚ) → 𝟘 < j → 𝟘 < l → j * τ ≡ j * t - L → L ≤ j * t → l * t ≤ M → 𝟘 ≤ V → Size vf (over 2 (10 ^ 12) V)
+    → Size ((vf * (j * l) + a * (M * j - L * l)) * (1000000000000 // (2 ^ 0))) (V * (j * l) * (1000000000001 // (2 ^ 0)))
+    → Size (j * (vf + a * τ)) (j * over 2 (10 ^ 12) V)
+between j l L M t τ vf a V jp lp τ-is past inside V0 v end =
+    let j0 = total _ _ jp in
+    let l0 = total _ _ lp in
+    let jl : 𝟘 ≤ j * l = lin (j0 ✕ l0) (reify atom) (unfold follows in tt) in
+    let on : 𝟘 ≤ j * τ = lin (past & τ-is) (reify atom) (unfold follows in tt) in
+    let left : j * τ * l ≤ M * j - L * l =
+        lin (inside ✕ j0 & RattleFloats.Solve.Rat.multiple l τ-is) (reify atom) (unfold follows in tt) in
+    let v1 = v.0 ✕ jl in
+    let v2 = v.1 ✕ jl in
+    let grown = V0 ✕ jl in
+    elim (split 𝟘 a) [
+      | inl up ↦
+        (O.mul_cancel ℚ_algebra _ _ l lp
+           (lin (v1 & grown & (up ✕ on) ✕ l0) (reify atom) (unfold follows in tt)),
+         O.mul_cancel ℚ_algebra _ _ l lp
+           (lin (end.1 & grown & up ✕ left) (reify atom) (unfold follows in tt)))
+      | inr down ↦
+        let down0 = total _ _ down in
+        (O.mul_cancel ℚ_algebra _ _ l lp
+           (lin (end.0 & grown & down0 ✕ left) (reify atom) (unfold follows in tt)),
+         O.mul_cancel ℚ_algebra _ _ l lp
+           (lin (v2 & grown & (down0 ✕ on) ✕ l0) (reify atom) (unfold follows in tt)))
+    ]
+
+wider-size : (x V : ℚ) → Size x V → 𝟘 ≤ V → Size x (over 2 (10 ^ 12) V)
+wider-size x V s V0 = (lin (s.0 & V0) (reify atom) (unfold follows in tt), lin (s.1 & V0) (reify atom) (unfold follows in tt))
+
+pub at-position : (c : input-Control) → is-position c ≡ true → c ≡ Position
+at-position Position h = refl
+at-position Velocity h = absurd (false≢true h)
+
+-- A size is decided.
+pub size-of : (x b : ℚ) → ¬ (¬ (Size x b)) → Size x b
+size-of x b h =
+    (elim (split (qneg b) x) [ | inl y ↦ y | inr n ↦ absurd (h (λ s. n s.0)) ],
+     elim (split x b) [ | inl y ↦ y | inr n ↦ absurd (h (λ s. n s.1)) ])
+
+-- ---- Zeros
+
+-- A word that is 0 or -0 is the number 0.
+pub zero-word : (n : ℕ) → n <ₙ 2 ^ 64 → Zero n → value n ≡ 𝟘
+zero-word n small z =
+    let cases : (n ≡ 0) ⊎ (n ≡ 9223372036854775808) = omega only (small, z) in
+    elim cases [
+      | inl is ↦ ap value is ∙ zero-// (2 ^ 1074)
+      | inr is ↦
+        ap value is ∙ ap qneg (zero-// (2 ^ 1074)) ∙ lin tt (reify atom) (unfold follows in tt)
+    ]
+
+abbrev pub Stored : Float → Type 0
+Stored x = T (fits binary64 x)
+
+pub zero-float : (x : Float) → Stored x → Zero (to_bits x) → value (to_bits x) ≡ 𝟘
+zero-float x fit z = zero-word (to_bits x) (to_bits-lt binary64 x fit) z
+
+pub is-zero : (x : Float) → zero x ≡ true → Zero (to_bits x)
+is-zero x h = grind_qf only h
+
+-- ---- What a trajectory needs for it
+
+-- The speed limit until the end, the target held after it, and a target within the limit.
+abbrev pub Held : input-Input → sample-Trajectory → Type 0
+Held i tr =
+    Scale tr × Speeds tr (over 2 (10 ^ 12) (v-limit i)) × (value tr.af ≡ a-target i)
+    × (Zero (to_bits i.target.a)
+       ⊎ (Holds-exact i tr × (𝟘 ≤ v-limit i) × Size (v-target i) (v-limit i)))
+
+-- The joint has ended when the other motion ends, and holding its target has taken it past v_max (1 + 10⁻¹²) by then: `Overruns` of the
+-- specs for a motion that started at the same time.
+abbrev pub Passes : input-Input → motion-Motion → (l M : ℚ) → Type 0
+Passes i m l M =
+    let both = value (rate m) * l in
+    let late = M * value (rate m) - span m * l in
+    (𝟘 ≤ late)
+    × (¬ (Size ((v-target i * both + a-target i * late) * (1000000000000 // (2 ^ 0)))
+            (v-limit i * both * (1000000000001 // (2 ^ 0)))))
+
+pub slow-own : (i : input-Input) (tr : sample-Trajectory) (l M : ℚ) → Stored i.target.a → Held i tr → 𝟘 < l
+    → (zero i.target.a ≡ false → ¬ (Passes i (Own tr) l M)) → (t : ℚ) → 𝟘 < t → l * t ≤ M → Slow-at i (Own tr) t
+slow-own i tr l M fit (jp, speeds, af-is, target) lp stays t t0 inside =
+    elim target [
+      | inl none ↦ speeds.0 t (total _ _ t0) (inr (af-is ∙ zero-float _ fit none))
+      | inr (holds, V0, within) ↦
+        elim (Bool-discrete (zero i.target.a) true) [
+          | yes none ↦ speeds.0 t (total _ _ t0) (inr (af-is ∙ zero-float _ fit (is-zero _ none)))
+          | no some ↦
+            elim (split (value tr.j * t) (length-of tr)) [
+              | inl early ↦ speeds.0 t (total _ _ t0) (inl early)
+              | inr past ↦ ended holds V0 within (stays (grind_qf only some)) past
+            ]
+        ]
+    ]
+  where
+    ended : Holds-exact i tr → 𝟘 ≤ v-limit i → Size (v-target i) (v-limit i) → ¬ (Passes i (Own tr) l M)
+        → length-of tr < value tr.j * t → Size (exact tr t).1 (value tr.j * over 2 (10 ^ 12) (v-limit i))
+    ended holds V0 within not past =
+        let j = value tr.j in
+        let L = length-of tr in
+        let past0 = total _ _ past in
+        let τ = t - L * inv j in
+        let τ-is : j * τ ≡ j * t - L =
+            lin (RattleFloats.Solve.Rat.multiple L (mul-inv_of_pos j jp)) (reify atom) (unfold follows in tt) in
+        let after : 𝟘 < j * t = mul-pos j t jp t0 in
+        let state = holds t τ after past0 τ-is in
+        let late : 𝟘 ≤ M * j - L * l =
+            lin (inside ✕ total _ _ jp & past0 ✕ total _ _ lp) (reify atom) (unfold follows in tt) in
+        let end = size-of _ _ (λ s. not (late, s)) in
+        subst (λ v. Size v (j * over 2 (10 ^ 12) (v-limit i))) (sym state.1)
+          (between j l L M t τ (v-target i) (a-target i) (v-limit i) jp lp τ-is past0 inside V0 (wider-size _ _ within V0) end)
+
+-- A motion in a group: until T by `sped`, and from T on the target is held.
+pub one : value S.ONE ≡ 1 // 1
+one = value-one
+
+times-den : (d j x b : ℚ) → 𝟘 ≤ d → 𝟘 ≤ j → Size x b → Size (d * j * x) (d * j * b)
+times-den d j x b d0 j0 s =
+    let dj : 𝟘 ≤ d * j = lin (d0 ✕ j0) (reify atom) (unfold follows in tt) in
+    (lin (s.0 ✕ dj) (reify atom) (unfold follows in tt), lin (s.1 ✕ dj) (reify atom) (unfold follows in tt))
+
+pub slow-shared : (i : input-Input) (m : sample-Shared) (l M : ℚ) → Stored i.target.a → Sped i m → 𝟘 < l
+    → (zero i.target.a ≡ false → ¬ (Passes i (Shared m) l M)) → (t : ℚ) → 𝟘 < t → l * t ≤ M → Slow-at i (Shared m) t
+slow-shared i m l M fit held lp stays t t0 inside =
+    elim (split (value m.t) t) [
+      | inr early ↦ held.5 t t0 early
+      | inl past ↦
+        let W = over 2 (10 ^ 12) (v-limit i) in
+        let d = value m.den in
+        let j = value m.j in
+        let vt = v-target i in
+        let at' = a-target i in
+        let τ = t - value m.t in
+        let is : (S.exact m t).1 ≡ d * j * (vt + at' * τ) =
+            ap (λ x. x.1) (ap (λ b. cond b (S.times-den m (S.scaled j (value m.p0) (value m.v0) (value m.a0)))
+                  (cond (leb (value m.t) t) (S.advance 𝟘 (j * τ) (S.arrived m)) (S.along m (j * t)))) (leb_no t 𝟘 t0)
+                ∙ ap (λ b. cond b (S.advance 𝟘 (j * τ) (S.arrived m)) (S.along m (j * t))) (leb_yes (value m.t) t past))
+            ∙ ring (reify atom) (unfold alike in tt)
+            ∙ ap (λ v. d * j * (v + value m.af * τ)) held.3 ∙ ap (λ a. d * j * (vt + a * τ)) held.4 in
+        let rest : Size (vt + at' * τ) W =
+            elim (Bool-discrete (zero i.target.a) true) [
+              | yes none ↦
+                let still : vt + at' * τ ≡ vt =
+                    ap (λ a. vt + a * τ) (zero-float _ fit (is-zero _ none)) ∙ ring (reify atom) (unfold alike in tt) in
+                subst (λ x. Size x W) (sym still) held.2
+              | no some ↦ later-on (grind_qf only some) past
+            ] in
+        subst (λ x. Size x (d * j * W)) (sym is) (times-den d j _ W (total _ _ held.0.9) (total _ _ held.0.8) rest)
+    ]
+  where
+    later-on : zero i.target.a ≡ false → value m.t ≤ t → Size (v-target i + a-target i * (t - value m.t)) (over 2 (10 ^ 12) (v-limit i))
+    later-on some past =
+        let T = value m.t in
+        let l0 = total _ _ lp in
+        let stop = stays some in
+        let stop' : ¬ ((𝟘 ≤ M * (1 // 1) - T * l)
+              × (¬ (Size ((v-target i * (1 // 1 * l) + a-target i * (M * (1 // 1) - T * l)) * (1000000000000 // (2 ^ 0)))
+                     (v-limit i * (1 // 1 * l) * (1000000000001 // (2 ^ 0)))))) =
+            subst (λ o. ¬ ((𝟘 ≤ M * o - T * l)
+              × (¬ (Size ((v-target i * (o * l) + a-target i * (M * o - T * l)) * (1000000000000 // (2 ^ 0)))
+                     (v-limit i * (o * l) * (1000000000001 // (2 ^ 0))))))) one stop in
+        let late : 𝟘 ≤ M * (1 // 1) - T * l = lin (inside & past ✕ l0) (reify atom) (unfold follows in tt) in
+        let end = size-of _ _ (λ s. stop' (late, s)) in
+        let whole = between (1 // 1) l T M t (t - T) (v-target i) (a-target i) (v-limit i) (λ no. lin no (reify atom) (unfold follows in tt)) lp
+            (ring (reify atom) (unfold alike in tt)) (lin past (reify atom) (unfold follows in tt)) inside held.1 held.2 end in
+        (lin whole.0 (reify atom) (unfold follows in tt), lin whole.1 (reify atom) (unfold follows in tt))
+
+-- What a motion keeps for its request, as `plan_joints` promises it, is enough for it.
+pub slow : (i : input-Input) (m : motion-Motion) (l M : ℚ) → Stored i.target.a → Keeps-motion i m → is-position i.control ≡ true → 𝟘 < l
+    → (zero i.target.a ≡ false → ¬ (Passes i m l M)) → (t : ℚ) → 𝟘 < t → l * t ≤ M → Slow-at i m t
+slow i (Own tr) l M fit h position lp stays =
+    slow-own i tr l M fit
+      (h.0.0, h.0.2 (at-position i.control position), (h.1 position).0,
+       elim (h.1 position).1 [ | inl z ↦ inl z | inr w ↦ inr (h.0.4, w.0, w.1) ]) lp stays
+slow i (Shared m) l M fit h position lp stays =
+    let p = h.2 position in
+    slow-shared i m l M fit
+      (h.0, p.1, p.2, h.4, h.3,
+       λ t t0 early. p.0 t t0 (inl (subst (λ o. o * t ≤ value m.t) (sym one) (lin (total _ _ early) (reify atom) (unfold follows in tt))))) lp stays

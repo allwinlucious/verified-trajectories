@@ -86,9 +86,6 @@ class Lock(unittest.TestCase):
 
     def test_the_same_source_files_are_recorded(self):
         self.assert_same_sources(ROOT)
-        # The specs of fixed_duration import from its lemmas.
-        record = statements.statements(ROOT)["fixed_duration"]
-        self.assertIn("== rattle/fixed_duration/lemmas/Ramps.antt\n", record)
 
     def assert_same_sources(self, root):
         """Every source file of every crate, as when each record had the texts of its dependencies too. Only lemmas
@@ -134,8 +131,8 @@ class Lock(unittest.TestCase):
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
                           "ramps", "any_joints", "durations", "position_state", "velocity_state", "position_jerk_state", "position_jerk_general",
-                          "fixed_duration", "fixed_duration_general", "fixed_duration_state", "moving_axes", "moving_axes_general", "multi_axis", PATTERN,
-                          "recovery", "unlimited", *OVER)
+                          "fixed_duration_general", "fixed_duration_state", "moving_axes_general", "multi_axis", PATTERN,
+                          "recovery", "shared_motion", "unlimited", *OVER)
 
     def test_edited_model(self):
         self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity", PATTERN)
@@ -161,14 +158,14 @@ class Lock(unittest.TestCase):
         tail, count = re.subn(r"ensures \{.*?\n    \}\n", "ensures { ⊤ }\n", tail, count=1, flags=re.S)
         self.assertEqual(count, 1)
         path.write_text(head + "pub fn solve<" + tail)
-        self.assert_refused("position_jerk_state", "fixed_duration", "moving_axes")
+        self.assert_refused("position_jerk_state")
 
     def test_changed_public_signature(self):
         self.assert_fails(MOTION, "pub fn plan(", "pub fn plan<const N: usize>(", "velocity", PATTERN, *OVER)
 
     def test_axiom_flag(self):
-        self.assert_fails("rattle/fixed_duration/BUILD.bazel", "proofs = [],",
-                          'proofs = [],\n    axioms = ["Prim.Axiom.lem"],', "fixed_duration", "moving_axes")
+        self.assert_fails("rattle/durations/BUILD.bazel", "proofs = [],",
+                          'proofs = [],\n    axioms = ["Prim.Axiom.lem"],', "durations")
 
     def test_new_crate_without_a_record(self):
         self.plant("rattle/fresh/BUILD.bazel", 'rattle_library(name = "fresh", deps = ["//ramps"])\n')
@@ -207,11 +204,6 @@ class Lock(unittest.TestCase):
         self.update()
         self.assertEqual(self.failing()[0], set())
         self.assertEqual(record.read_text(), text)
-
-    def test_a_lemma_that_a_spec_imports(self):
-        """Of fixed_duration's specs, Search imports `hold` from the lemmas, and Lemmas.Scurve's `Ramp` is in Lib."""
-        self.assert_fails("rattle/fixed_duration/lemmas/Ramps.antt", "\nhold ", "\nheld ", "fixed_duration",
-                          "moving_axes")
 
     def plant_lemma(self, crate):
         self.plant(f"rattle/{crate}/lemmas/Extra.antt", "abbrev pub extra : ℕ\nextra = 1\n")

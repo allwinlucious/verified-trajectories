@@ -1,0 +1,160 @@
+# Spec: the motion of a joint in a group
+
+[duration-settings.md](duration-settings.md) finds the common duration of joints that already move, and for each joint the numbers of its
+motion. This file says what position, speed and acceleration those numbers mean at a time, so that a controller can read them.
+
+**Status.** Implemented and proved: `rattle/shared_motion` and `rattle/group_motion`. `sample` and `sample_cycle` are proved for all kinds and for the scale, and so are the four functions that write a motion from the answer of a solver.
+`together` and `arrange`, which plan all joints of a group, are proved too, also for joints on a line, and `plan_joints` of the library calls them.
+
+## Why there is a second kind of motion
+
+The fastest motion of one joint is a list of at most seven phases (`Trajectory` in `rattle/motion`). A motion of exactly a given
+duration `T` is different in three ways:
+
+* With a jerk limit it is the **mix** of two motions of the duration `T`, with the weight `m`: `(1 − m)·low + m·high`, at every instant.
+* Each of the two can have nine phases: a ramp that removes `a0`, seven phases from acceleration 0 to 0, and a ramp that builds up `af`.
+* One phase is what the others leave of `T`. Its length is not a binary64 number, so it is not stored. That is why every joint of the group ends at exactly the same `T`.
+
+`Trajectory` stays as it is, with its proofs and its speed. A single joint, and a group from rest to rest, still get one.
+
+## The numbers
+
+| Field | Meaning |
+|---|---|
+| `kind` | 0: position control with a jerk limit. 1: velocity control with one. 2: position control without one. 3: velocity control without one |
+| `t` | the duration `T` |
+| `j` | the limit on the rate: the jerk limit for the kinds 0 and 1, the acceleration limit for 2, the number 1 for 3 |
+| `p0, v0, a0`, `pf, vf, af` | the states at both ends of this joint |
+| `weight`, `l0 … l4`, `h0 … h4` | kind 0: `m` and the two rows of [fixed-duration-general.md](fixed-duration-general.md) |
+| `down`, `l0` | the other kinds: the direction, and the level of [fixed-duration-state.md](fixed-duration-state.md) |
+| `rp, rv, ra`, `rvf, raf`, `num`, `den` | the reference motion and the scale `num / den`, see below |
+
+**Scale.** The phases describe a *reference* joint that starts at `rp, rv, ra`. This joint moves as
+
+    p(t) = p0 + (num / den) (r(t) − rp),   v = (num / den) r',   a = (num / den) r''.
+
+Off the line the reference is the joint itself and the scale is `1 / 1`. On a line all joints of the group have the same reference, and `num / den` is
+the ratio of two speeds or distances, kept as two numbers. So the joints are at the same fraction of their way at every instant, exactly.
+
+## What is promised
+
+`sample(motion, t)` is, for a finite `t ≥ 0`, the exact state at `t`, each number rounded toward zero to binary64:
+
+1. at `t = 0` the state `p0, v0, a0`;
+2. for `0 < t < T` the scaled mix above, computed without any rounding;
+3. from `T` on the target held: `af`, `vf + af τ`, `pf + vf τ + ½ af τ²` with `τ = t − T`. In velocity control the position goes on from the one that was reached.
+
+`sample_cycle(motion, k, δ)` is the same at the exact product `k δ`.
+
+It is refused, as for a `Trajectory`, for numbers that are not such a motion (a number that is not finite, a `kind`, `down` or row number out of range, `j ≤ 0`,
+`den ≤ 0`, `t < 0`), for a time that is negative or not finite, and for a state too large for binary64. Nothing else is refused.
+
+## From the answer of a solver
+
+`blend(p, pf, T, joint, answer)` writes the motion for a joint of `moving_axes_general`: position control with a jerk limit, from the position `p`. `pf` is the target that is held at the end.
+From the answer of the solver for `T` it promises, for the motion as `sample` computes it:
+
+1. the numbers of the motion are those of the joint and of the answer, and `sample` never refuses the motion as malformed;
+2. at every instant in `[0, T]` the acceleration is within `A` exactly, and the speed within `V (1 + 2⁻⁴³)`;
+3. just before the target is held, at `T`, the acceleration is `af` exactly, the speed is within `2⁻⁴³ V` of `vf`, and the position within `2·2⁻⁴³ V (T + 1000002·2⁻¹⁰²²)` of `p + D`.
+   The finer errors of [fixed-duration-general.md](fixed-duration-general.md) hold too: the answer of the solver meets its whole contract, and clause 1 names its numbers.
+
+`p + D` is the exact sum. The joint's `D` is `pf − p` rounded once, so at `T` the held target differs from it by that rounding.
+
+The other three kinds have a function each, from an answer of `fixed_duration_state` for `T`: the direction and the level `x`. `gap` is the distance from `x` to the next binary64 number,
+`T⁻` the binary64 number before `T`, and `err(R, b, c) = gap R T + ½ (|b| + |c|) R (T − T⁻)`.
+
+| Function | At every instant in `[0, T]` | At `T`, before the target is held |
+|---|---|---|
+| `velocity_jerk` | `\|a\| ≤ A` | the acceleration is `af` exactly, `J \|v − vf\| ≤ err(J, a0, af)` |
+| `position_plain` | `\|a\| ≤ A`, `\|v\| ≤ V` | the speed is `vf` exactly, `A \|p − pf\| ≤ err(A, v0, vf)` |
+| `velocity_plain` | `\|a\| ≤ A` | `\|v − vf\| ≤ gap T` |
+
+As in the rest of the library, a joint without a jerk limit starts and ends with the acceleration 0, whatever it was before.
+
+| Wrong program | Clause that it breaks |
+|---|---|
+| holds the start until `T` | 2 |
+| samples only one of the two motions | 2 |
+| rounds the phases to binary64 and ends a little before or after `T` | 2 |
+| goes on after `T` | 3 |
+| refuses a time or a motion | the refusals are named |
+| swaps the two rows, or leaves out the weight | 1 of `blend` |
+| gives the motion of another duration | 1 of `blend` |
+
+## All joints of a group
+
+`together(inputs, pace)` plans the joints of one group. An input is that of `plan` ([library-and-online-loop.md](library-and-online-loop.md)), and `pace` says which common duration is wanted: the shortest, the shortest of at least
+a given time, or the fewest whole control cycles that last at least a given time.
+
+Each joint asks one question of the solver of its kind:
+
+| Control | Jerk limit | Question |
+|---|---|---|
+| position | finite | `D = pf − p0`, rounded once, from `v0, a0` to `vf, af` within `V, A, J` |
+| velocity | finite | from `v0` to `vf`, with `a0, af` at the ends, within `A` and `J` |
+| position | none | from `p0` to `pf`, with `v0, vf` at the ends, within `V` and `A`. `af` has to be 0 |
+| velocity | none | from `v0` to `vf` within `A`. `af` has to be 0 |
+
+`V` and `A` are raised to a start that is past them by at most `10⁻¹²` of them, as `plan` does. Otherwise a joint that a controller samples at its limit could be planned alone, and not in a group.
+A limit that is used has to be in the accepted range itself. (Corrected: for the limit `∞`, which no speed is within by the rule for raising, the speed at the start took its place.)
+`D` has to be as close to `pf − p0` as `plan_axes` asks for. A rounded difference always is, unless it overflows, and `plan` refuses such a joint first. The program still checks it, so
+that the contract does not rest on that.
+
+What is promised:
+
+1. The common duration, and the answer for each joint, are what [duration-settings.md](duration-settings.md) promises for these questions. So the duration is the shortest one, within the bounds there.
+2. The motion of each joint is written from its answer, with everything that this file says above. All of them have the same duration, as one number.
+3. `InvalidInput` names the first joint that has no question in the accepted range. Without a name it is about the group: no joint at all, or a time or cycle out of range.
+4. `TrajectoryDuration` means that no duration up to 7000 s is possible, as in [duration-settings.md](duration-settings.md).
+
+| Wrong program | Clause that it breaks |
+|---|---|
+| refuses every group, or a valid joint | 3 and 4 |
+| plans a slower group than it could | 1 |
+| gives one joint the motion of another, or one motion too few | 2 |
+| changes a limit or a target before it asks | the question is stated number by number |
+
+## A group with joints on a line
+
+`arrange(members, pace)` is what `plan_joints` calls. A member is an input and whether it has to stay on the line. With at most one such joint it is `together`, since one joint is always on
+its line. Several move as one: the **reference**, one of them, is planned under limits that hold for all, together with the joints off the line, and each other one gets its motion times a
+ratio `num / den` of two binary64 numbers. So all are at the same share of their way at every instant, exactly, and the time is the least in which that is possible. This is
+*Phase synchronization* of [many-axes-modes.md](many-axes-modes.md#phase-synchronization) with one of the joints as `u`.
+
+**The reference.** Five numbers of a joint are proportional on a line: `v0`, `vf`, `af`, `a0`, and the way `pf − p0`, rounded once. (`a0` only with a jerk limit, and the way only in position control.)
+The first one that is not 0 for all decides, in this order, and the first joint that has the largest is the reference. The way is the last, because it is the least exact: near the target the
+rounding of a sampled position is much of what is left of it. If some joint has a jerk limit, the reference is one with a jerk limit, because the others say nothing about the acceleration at the start.
+The ratio of a joint is that of this number (of the way, if this number is `a0` and the joint has no jerk limit), and 1 if it is 0 for all.
+
+**Who is on the line.** A joint has to be controlled as the reference is. Its `v0`, `vf`, `af` and, with a jerk limit, `a0` have to be the reference's times the ratio, up to `10⁻¹²` of the number itself.
+In position control its exact way has to be that of the reference times the ratio, up to `10⁻¹⁰` of its way and `2⁻⁵⁰` of the positions that it comes from (its own, and the reference's times the ratio). The tests are in
+exact arithmetic. So no error is a share of a limit, and states that a controller sampled along the line pass. The motion starts at the joint's own state and holds its own target, so a joint that is
+off by less than that is off the exact line by as much, and no more, when the target is held.
+
+**The limits.** The reference's limit is the least `limit · den / |num|` over the joints on the line, rounded toward zero, for the speed (position control only), the acceleration and the jerk.
+
+What is promised:
+
+1. The reference and the other joints of the group have what *All joints of a group* promises for these inputs: the shortest duration, or the fewest cycles.
+2. The motion of a joint on the line has the phases of the reference, its own states at both ends, and the ratio above.
+3. `Line` names a joint that asked for the line: one that is not on it with the reference, or the reference itself if it has no question in the accepted range within these limits, although each joint has one within its own.
+   (That it is the first that is not on the line is tested, not proved.) The second can be when one of these limits is below the accepted range, or when the least speed limit and the least jerk limit are those of different joints: the acceleration at the start cannot be removed in time.
+4. The other errors are those of the group. Each joint is asked first whether it has a question at all.
+
+It follows, and is proved, that every joint on the line in position control keeps to its own speed limit with a relative `2·10⁻¹²`, as every other joint does. That its acceleration and jerk stay within its limits follows in
+the same way, and is tested.
+
+**Arriving in motion.** A state that was sampled is rounded. If the only motion that is as fast ends at a limit in motion, the rounded state can miss it by a hair, and the next possible duration is much
+later: the joint has to turn and come again. This is not about the line: one joint with `plan` does the same. In 15,000 replans on the way to a target in motion this was so for 3% of single joints and
+1.8% of groups of three. With a target at rest no replan was more than 0.07 ms later. So a caller that goes on with a motion should keep it, and plan again only when something changes.
+
+| Wrong program | Clause that it breaks |
+|---|---|
+| sends one of several joints that asked for the line another way, or lets it start later | 2 |
+| gives a slower motion on the line than there is | 1 |
+| plans the reference under its own limits only | the limits |
+| gives the error `Line` to a group without two such joints | the error says that there are two |
+| gives the error `Line` for a joint with the numbers of the reference | 3 |
+| gives the error `Line` for a joint without a jerk limit, because of its `a0` | who is on the line |
+| takes another reference if two are as large, so that the words of the answer are not determined | the reference |

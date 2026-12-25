@@ -4,7 +4,7 @@ Robots in [MuJoCo](https://mujoco.org), moved by planned trajectories, with ever
 limits.
 
 **All five demos are planned by this repository's verified binaries.** The gantry passes through points while moving
-([`moving_axes`](../rattle/moving_axes/NOTES.md)); the other demos with several joints move from rest to rest
+([`moving_axes_general`](../rattle/moving_axes_general/NOTES.md)); the other demos with several joints move from rest to rest
 ([`multi_axis`](../rattle/multi_axis/NOTES.md)).
 
 <picture>

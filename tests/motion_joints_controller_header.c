@@ -66,7 +66,7 @@ int main(void) {
     }
     CHECK(arrived > 0 && input.joints[0].current.p == 0.8 && input.joints[1].current.p == -0.3);
 
-    /* On its way again, a new target for one of the group is refused, and names a joint of it; nothing changes. */
+    /* On its way again, a wrong request is refused, and names the joint; nothing changes. */
     input.joints[0].target.p = 0;
     input.joints[1].target.p = 0.4;
     for (cycle = 1; cycle <= 300; cycle++) {
@@ -77,9 +77,6 @@ int main(void) {
     before = c;
     kept = out;
     wrong = input;
-    wrong.joints[0].target.p = 0.1;
-    CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_COMMON_DURATION && at == 0);
-    wrong = input;
     wrong.joints[2].limits.a_max = -1;
     CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == 2);
     wrong = input;
@@ -89,6 +86,13 @@ int main(void) {
     wrong.count = 33;
     CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
     wrong.count = 0;
+    CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
+    /* The loop has none of the two settings. */
+    wrong = input;
+    wrong.min_duration = 5;
+    CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
+    wrong.min_duration = 0;
+    wrong.cycle = 0.004;
     CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
     CHECK(motion_joints_controller_update(&c, NULL, &out, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
     CHECK(motion_joints_controller_update(&c, &input, NULL, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
@@ -106,7 +110,21 @@ int main(void) {
     CHECK(motion_joints_controller_stop(&c, NULL, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
     CHECK(memcmp(&c, &before, sizeof c) == 0 && memcmp(&out, &kept, sizeof out) == 0);
 
-    /* A group in motion cannot be planned again, and still it stops, with no request or a senseless one. */
+    /* A new target for one of the group in motion plans the two again, and not the third. */
+    input.joints[0].target.p = 0.1;
+    CHECK(motion_joints_controller_update(&c, &input, &out, &at) == MOTION_OK && at == MOTION_NO_JOINT);
+    CHECK(out.joints[0].new_calculation && out.joints[1].new_calculation && !out.joints[2].new_calculation);
+    CHECK(c.held[0].motion.shared == 1 && c.held[1].motion.shared == 1);
+    pass_back();
+    CHECK(motion_joints_controller_update(&c, &input, &out, &at) == MOTION_OK && !out.new_calculation);
+
+    /* Memory that no call wrote is refused, also if only the part of a motion that is not used differs. */
+    before = c;
+    c.held[0].motion.words[0] = 1;
+    CHECK(motion_joints_controller_update(&c, &input, &out, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
+    c = before;
+
+    /* Then all of them stop, with no request or a senseless one. */
     CHECK(motion_joints_controller_stop(&c, &stop, &at) == MOTION_OK && at == MOTION_NO_JOINT);
     memset(&wrong, 0xFF, sizeof wrong);
     for (cycle = 1; cycle <= 1000; cycle++) {

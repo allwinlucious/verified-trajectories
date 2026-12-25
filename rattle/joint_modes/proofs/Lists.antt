@@ -3,18 +3,18 @@ from Prim.Native.Nat use suc, zero as nought
 from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], drop, false, length, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌&&◌, ◌⊎◌
 from Rattle.joint_modes.specs use
-    Alone, AloneAs, Alones, Fails, Stuck, axis, dealt, fits, grouped, head-or, members, tail, together
+    Alone, AloneAs, Alones, Fails, axis, crowd, member, dealt, fits, grouped, head-or, members, tail, together
 from Rattle.joint_modes.types use
-    joints-Joint, joints-Mode, joints-Error, InvalidInput, TrajectoryDuration, CommonDuration, SpeedLimit, Time, IfNecessary, Line, Independent, Off
-from Rattle.motion.types use axes-Axis, input-Input, sample-Trajectory
+    joints-Joint, joints-Mode, joints-Error, InvalidInput, TrajectoryDuration, Line as NoLine, SpeedLimit, motion-Motion, Own, Shared, Time, IfNecessary, Line, Independent, Off
+from Rattle.motion.types use axes-Axis, input-Input
 from native.List use get_elem?
-from std.Bool use cond
+from std.Bool use Bool-discrete, cond
 from std.List use append-nil, append_assoc
 from std.Logic use inl, inr
 from std.Option use some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
-none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+pub none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
 none-some x i xs none p = grind (p, none)
 
 -- The rest of a list from a place in it.
@@ -29,13 +29,14 @@ drop-end [] (suc i) h = refl
 drop-end (y ∷ ys) nought h = absurd omega
 drop-end (y ∷ ys) (suc i) h = drop-end ys i omega
 
-pub alones-length : (js : List joints-Joint) (trs : List sample-Trajectory) → Alones js trs → length trs ≡ length js
+pub alones-length : (js : List joints-Joint) (trs : List motion-Motion) → Alones js trs → length trs ≡ length js
 alones-length [] [] h = refl
 alones-length [] (_ ∷ _) h = absurd h.lower
 alones-length (_ ∷ _) [] h = absurd h.lower
-alones-length (j ∷ js) (tr ∷ trs) h = ap suc (alones-length js trs h.1)
+alones-length (j ∷ js) (Shared m ∷ trs) h = absurd h.lower
+alones-length (j ∷ js) (Own tr ∷ trs) h = ap suc (alones-length js trs h.1)
 
-pub dealt-length : (js : List joints-Joint) (own moved : List sample-Trajectory) → length own ≡ length js
+pub dealt-length : (js : List joints-Joint) (own moved : List motion-Motion) → length own ≡ length js
     → length (dealt js own moved) ≡ length js
 dealt-length [] own moved h = refl
 dealt-length (_ ∷ _) [] moved h = absurd omega
@@ -47,12 +48,12 @@ members-in j js h = ap (λ b. cond b [ axis j.input ] [] ++ members js) h
 pub members-out : (j : joints-Joint) (js : List joints-Joint) → grouped j ≡ false → members (j ∷ js) ≡ members js
 members-out j js h = ap (λ b. cond b [ axis j.input ] [] ++ members js) h
 
-pub dealt-in : (j : joints-Joint) (js : List joints-Joint) (tr m : sample-Trajectory) (own moved : List sample-Trajectory)
+pub dealt-in : (j : joints-Joint) (js : List joints-Joint) (tr m : motion-Motion) (own moved : List motion-Motion)
     → grouped j ≡ true → dealt (j ∷ js) (tr ∷ own) (m ∷ moved) ≡ m ∷ dealt js own moved
 dealt-in j js tr m own moved h =
     ap (λ b. cond b (head-or tr (m ∷ moved)) tr ∷ dealt js own (cond b (tail (m ∷ moved)) (m ∷ moved))) h
 
-pub dealt-out : (j : joints-Joint) (js : List joints-Joint) (tr : sample-Trajectory) (own moved : List sample-Trajectory)
+pub dealt-out : (j : joints-Joint) (js : List joints-Joint) (tr : motion-Motion) (own moved : List motion-Motion)
     → grouped j ≡ false → dealt (j ∷ js) (tr ∷ own) moved ≡ tr ∷ dealt js own moved
 dealt-out j js tr own moved h = ap (λ b. cond b (head-or tr moved) tr ∷ dealt js own (cond b (tail moved) moved)) h
 
@@ -62,7 +63,7 @@ some-at (x ∷ xs) nought h = (x, refl)
 some-at (x ∷ xs) (suc i) h = some-at xs i omega
 
 -- One joint's error is an error of the call.
-alone-common : (m : joints-Mode) (i : input-Input) → AloneAs m i (Err CommonDuration) → ⊥
+alone-common : (m : joints-Mode) (i : input-Input) → AloneAs m i (Err NoLine) → ⊥
 alone-common Off i h = h.lower
 alone-common Time i h = h.lower
 alone-common Line i h = h.lower
@@ -76,12 +77,14 @@ alone-speed Line i h = h.lower
 alone-speed IfNecessary i h = h.lower
 alone-speed Independent i h = h.lower
 
-pub failed : (js : List joints-Joint) (e : joints-Error) (n : Option ℕ) → Fails js e n → Stuck js e n
-failed js InvalidInput (Some n) h = h
-failed js TrajectoryDuration (Some n) h = h
-failed js CommonDuration (Some n) (j, _, h) = absurd (alone-common j.mode j.input h)
-failed js SpeedLimit (Some n) (j, _, h) = absurd (alone-speed j.mode j.input h)
-failed js e None h = absurd h.lower
+-- Alone, no joint has these two errors.
+pub fails-common : (js : List joints-Joint) (n : Option ℕ) → Fails js NoLine n → ⊥
+fails-common js (Some n) (j, _, h) = alone-common j.mode j.input h
+fails-common js None h = h.lower
+
+pub fails-speed : (js : List joints-Joint) (n : Option ℕ) → Fails js SpeedLimit n → ⊥
+fails-speed js (Some n) (j, _, h) = alone-speed j.mode j.input h
+fails-speed js None h = h.lower
 
 pub some-inside : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → i < length xs
 some-inside [] i x at = absurd (none-some x i [] refl at)
@@ -102,3 +105,19 @@ together-in line j js (inr f) =
     always : (b : Bool) → cond b true true ≡ true
     always true = refl
     always false = refl
+
+pub crowd-in : (j : joints-Joint) (js : List joints-Joint) → grouped j ≡ true → crowd (j ∷ js) ≡ member j ∷ crowd js
+crowd-in j js h = ap (λ b. cond b [ member j ] [] ++ crowd js) h
+
+pub crowd-out : (j : joints-Joint) (js : List joints-Joint) → grouped j ≡ false → crowd (j ∷ js) ≡ crowd js
+crowd-out j js h = ap (λ b. cond b [ member j ] [] ++ crowd js) h
+
+-- The two lists of the group are of one length.
+pub crowd-length : (js : List joints-Joint) → length (crowd js) ≡ length (members js)
+crowd-length [] = refl
+crowd-length (j ∷ js) = elim (Bool-discrete (grouped j) true) [
+    | yes is ↦ ap length (crowd-in j js is) ∙ ap suc (crowd-length js) ∙ sym (ap length (members-in j js is))
+    | no not ↦
+      let out : grouped j ≡ false = grind_qf only not in
+      ap length (crowd-out j js out) ∙ crowd-length js ∙ sym (ap length (members-out j js out))
+  ]

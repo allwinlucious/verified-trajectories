@@ -33,7 +33,7 @@ use crate::sample::Trajectory;
 ghost { from Rattle.motion.specs.Axes use Near, Planned, Row };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Axis { pub start: f64, pub target: f64, pub limits: Limits,
   }
-#[total] pub(crate) fn near(d: u64, start: u64, target: u64) -> bool
+#[total] pub fn near(d: u64, start: u64, target: u64) -> bool
   ensures { result ≡ true → Near d start target }
   ensures back { result ≡ false → ¬ (Near d start target) }
 #[total] pub fn plan_axes<level l>(axes: &[Axis], line: bool) -> Result<Vec<Trajectory>, Error>
@@ -129,17 +129,33 @@ use crate::input::{ Control, Error, Input };
 use crate::sample::{ Trajectory, below };
 pub(crate) const INFINITY: u64 =
   9218868437227405312;
-#[total] pub(crate) fn zero(x: u64) -> bool
+const ONE: u64 =
+  4607182418800017408;
+#[total] pub fn zero(x: u64) -> bool
   ensures { result ≡ true → specs.Zero x }
   ensures back { result ≡ false → ¬ (specs.Zero x) }
 #[total] pub(crate) fn near(x: u64, a: u64) -> bool
   ensures { result ≡ true → specs.Near x a }
   ensures back { result ≡ false → ¬ (specs.Near x a) }
-#[total] pub(crate) fn relaxed(x: u64, a: u64) -> u64
+#[total] pub fn relaxed(x: u64, a: u64) -> u64
   ensures { specs.Relaxed x a result }
-#[total] pub(crate) fn settled(v0: u64, a0: u64, v: u64, j: u64, cur: u64) -> u64
+#[total] pub fn settled(v0: u64, a0: u64, v: u64, j: u64, cur: u64) -> u64
   requires { specs.Limit j }
   ensures { specs.Settled v0 a0 v j cur result }
+#[total] pub(crate) fn velocity_plain<level l>(input: &Input) -> Result<Trajectory, Error>
+  where l >= 1, logic l
+  ensures row { specs.VelocityPlain input.now result }
+#[total] pub(crate) fn velocity_jerk_counted<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory,
+  Error>
+  where l >= 1, logic l
+  requires { tried.old ≤ 1000 }
+  ensures row { specs.VelocityJerk input.now result }
+  ensures steps { tried.new ≤ tried.old + 837 }
+#[total] pub(crate) fn velocity_swept<level l>(input: &Input) -> Result<Trajectory, Error>
+  where l >= 1, logic l
+  requires { specs.Unaccelerated input.now }
+  ensures row { specs.VelocitySwept input.now result }
+  ensures exact { result ≡ specs.swept input.now }
 #[total] pub fn plan<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
   ensures planned { specs.Planned input.now result }
@@ -266,10 +282,14 @@ const INFINITY: u64 =
   × (hi ≤ 9218868437227405312) }
   requires sizes { (m.now.1 ≤ 2251799813685248)
   × (y.now.1 ≤ 10000) }
-  requires limbs { (m.now.2 ≤ 150)
-  × (y.now.2 ≤ 36) }
   requires low { specs.Fits lo y.now.0 m.now.0 }
   ensures { specs.Under m.now.0 y.now.0 lo hi result.0 }
+  ensures most { result.1 ≤ 100 }
+#[total] pub fn rounded(q: &D, y: &D) ->(Option<u64>, u64)
+  requires { (q.now.1 ≤ 1125899906842624)
+  × (y.now.1 ≤ 10000) }
+  requires positive { specs.Positive y.now.0 }
+  ensures { specs.Rounded y.now.0 q.now.0 result.0 }
   ensures most { result.1 ≤ 100 }
 #[total] pub(crate) fn toward(q: &D, y: &D) ->(Option<u64>, u64)
   requires { (q.now.1 ≤ 1125899906842624)
@@ -298,15 +318,27 @@ const INFINITY: u64 =
 use brake::motion::Profile;
 use ramps::input::{ finite, limit };
 use crate::input::{ Control, Error, Input, Limits, State };
-use crate::plan::plan;
+use crate::plan::{ INFINITY, velocity_jerk_counted, velocity_plain, velocity_swept, zero };
 use crate::sample::Trajectory;
-ghost { from Rattle.motion.specs.Stop use Carried, Halts, Stops, halt as halted };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs use Zero };
+ghost { from Rattle.motion.specs.Stop use Carried, Halts, Inside, Stops, Takes, halt as halted };
+ghost { from Rattle.motion.types use Velocity };
 #[total] pub fn halt(state: &State, limits: &Limits) -> Input
   ensures { result ≡ halted state.now limits.now }
+#[total] pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64) -> Result<Trajectory,
+  Error>
+  where l >= 1, logic l
+  requires room { tried.old ≤ 1000 }
+  ensures stops { Stops state.now limits.now result }
+  ensures safe { Halts state.now limits.now result }
+  ensures steps { tried.new ≤ tried.old + 837 }
+  ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
 #[total] pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
   where l >= 1, logic l
   ensures stops { Stops state.now limits.now result }
   ensures safe { Halts state.now limits.now result }
+  ensures only { (r : _) → Stops state.now limits.now r → r ≡ result }
 
 == rattle/motion/src/times.rt
 #![dialect(Rattle)]
@@ -533,13 +565,23 @@ Later tr t =
   Scale tr
   × (Q0 ≼ t)
 
+== rattle/motion/specs/Lemmas.antt
+pub mod Facts
+pub mod Words
+pub mod FiniteWords
+pub mod Limits
+pub mod Raised
+pub mod Rounding
+
 == rattle/motion/specs/Lib.antt
+pub mod Lemmas
 pub mod Replan
 pub mod Axes
 pub mod Jerk
 pub mod Reason
 pub mod Times
 pub mod Stop
+pub mod Swept
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ℕ, ⊤, ◌%◌,
   ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌
 from RattleFloats.Ieee use Float, binary64, eq, fits, neg
@@ -554,6 +596,7 @@ from reals.Rational.Rat use ℚ, leb, abs, ◌//◌, 𝟘 as Q0, neg as qneg, �
 from reals.Dedekind.Real use ℝ_field
 from reals.Dedekind use ℝ
 from reals.Field.CompleteField use rat
+pub from Rattle.motion.specs.Swept use swept
 pub from Rattle.ramps.specs use value, Finite, Limit, Within
 from Rattle.velocity.specs use Answer as VelocityAnswer, a_star
 from Rattle.velocity.types use motion-Error, InvalidInput as VBad, TrajectoryDuration as VLong
@@ -2027,7 +2070,7 @@ Answered (Err e) =
   ⊥
 
 == rattle/motion/specs/Stop.antt
-from RattleGenerated.Prelude use Err, Ok, Result, ⊤, ◌⊎◌
+from RattleGenerated.Prelude use Err, Ok, Result, eqb, false, ⊤, ◌≡◌, ◌⊎◌
 from RattleFloats.Ieee use Float, binary64, fits, lt
 from RattleFloats.Value use underflow_error, unit_error, val
 from RattleTriples.Tests use T
@@ -2035,10 +2078,12 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from reals.Rational.Rat use ℚ, abs, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 from Rattle.motion.types use Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State
   , input-Limits, sample-Trajectory
-from Rattle.motion.specs use value, Finite, Limit, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting,
-  Ends-a, Ends-v, full, initial, phase
+from Rattle.motion.specs use value, Finite, Limit, Holds, Zero, flag, infinity, Planned, Always, Accelerates,
+  Speeds, Lasting, Ends-a, Ends-v, full, initial, phase
 from Rattle.brake.specs use Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk,
-  Long, Residual, zero, Finite as Sized
+  Long, Residual, zero, Finite as Sized, answered
+from Rattle.motion.specs.Swept use swept
+from Rattle.brake.types use motion-Error, TrajectoryDuration as BLong
 abbrev pub still : input-State
 still =
   record { p =
@@ -2073,9 +2118,13 @@ Braked s l q =
   × Optimal s.v s.a l.v_max l.a_max l.j_max q
   × Stopped s.v s.a l.j_max q
   × FullJerk l.j_max q
+  × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Ok q)
 abbrev pub Limited : input-Limits → Type 0
 Limited l =
   Limit (to_bits l.v_max)
+abbrev pub Takes : input-Input → Result sample-Trajectory input-Error → Type 0
+Takes i r =
+  eqb (to_bits i.limits.j_max) infinity ≡ false → Zero (to_bits i.current.a) → r ≡ swept i
 abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
 Stops s l (Ok tr) =
   Limited l
@@ -2083,16 +2132,20 @@ Stops s l (Ok tr) =
   × ((q : Profile)
   × Braked s l q
   × Carried s l q tr)) ((¬ (Inside s l))
-  × Planned (halt s l) (Ok tr))
+  × Planned (halt s l) (Ok tr)
+  × Takes (halt s l) (Ok tr))
 Stops s l (Err InvalidInput) =
   ◌⊎◌ { 0, 1 } (¬ (Limited l)) (Limited l
   × (¬ (Inside s l))
-  × Planned (halt s l) (Err InvalidInput))
+  × Planned (halt s l) (Err InvalidInput)
+  × Takes (halt s l) (Err InvalidInput))
 Stops s l (Err TrajectoryDuration) =
   Limited l
   × ◌⊎◌ { 1, 1 } (Inside s l
-  × Long s.v s.a l.v_max l.a_max l.j_max) ((¬ (Inside s l))
-  × Planned (halt s l) (Err TrajectoryDuration))
+  × Long s.v s.a l.v_max l.a_max l.j_max
+  × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Err BLong)) ((¬ (Inside s l))
+  × Planned (halt s l) (Err TrajectoryDuration)
+  × Takes (halt s l) (Err TrajectoryDuration))
 abbrev pub own-speed : input-State → input-Limits → ℚ
 own-speed s l =
   abs (val s.v) ⊞ (val s.a ⊠ val s.a) / (nat 2 ⊠ val l.j_max)
@@ -2116,6 +2169,46 @@ Halts s l (Ok tr) =
   × (Inside s l → Exactly s l tr)
 Halts s l (Err e) =
   ⊤
+
+== rattle/motion/specs/Swept.antt
+from RattleGenerated.Prelude use Err, Ok, None, Result, Some, cond, eqb, ltb, ◌%◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.types use input-Error, input-Input, InvalidInput, TrajectoryDuration, sample-Trajectory
+from Rattle.scurve.specs use answered
+from Rattle.scurve.types use motion-Error, InvalidInput as CBad, TrajectoryDuration as CLong
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Option
+abbrev pub carried : input-Input → Result (Option (Float
+  × Float
+  × Float)) motion-Error → Result sample-Trajectory input-Error
+carried i (Ok (Some (t, r, k))) =
+  Ok (record { row =
+  6; flip =
+  0; p0 =
+  to_bits i.current.p; v0 =
+  to_bits i.current.v; a0 =
+  0; pf =
+  0; vf =
+  to_bits i.target.v; af =
+  to_bits i.target.a; j =
+  cond (eqb (to_bits k % 9223372036854775808) 0) (to_bits i.limits.j_max) (to_bits k % 9223372036854775808);
+  lim =
+  0; w0 =
+  to_bits r; w1 =
+  to_bits t; w2 =
+  to_bits k; w3 =
+  0; w4 =
+  0; })
+carried i (Ok None) =
+  Err InvalidInput
+carried i (Err CBad) =
+  Err InvalidInput
+carried i (Err CLong) =
+  Err TrajectoryDuration
+abbrev pub swept : input-Input → Result sample-Trajectory input-Error
+swept i =
+  cond (ltb (to_bits i.current.p % 9223372036854775808) 9218868437227405312) (carried i (answered i.current.v
+  i.target.v i.limits.a_max i.limits.j_max (from_bits 0))) (Err InvalidInput)
 
 == rattle/motion/specs/Times.antt
 from RattleFloats.Ieee use Float

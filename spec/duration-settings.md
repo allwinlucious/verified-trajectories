@@ -59,7 +59,10 @@ The motions are those of fixed-duration-general.md: a limit `P`, a weight and tw
 
 1. `t_min ≤ k δ ≤ 7000`, compared exactly.
 2. `T` is the least binary64 number that is at least `k δ`. So the motion ends in the cycle `k` or less than one rounding step after it,
-   and the count `k` decides when it is finished.
+   and the count `k` decides when it is finished. In binary64 the product `k · δ` can be the number before `T`: for `δ = 0.001` this is so for 3,465 of the counts from 1 to
+   7000. So a caller counts cycles and does not compare `k · δ` with `T`.
+   `T` is not the rounded product itself, because that can be less than `k δ`. A solver that refuses a duration `T` rules out only durations up to `T`, so
+   `k δ` could still be possible, and 4 would not hold.
 3. Every joint has all guarantees of the file of its kind for this `T`, as above, and its solver has an answer for it at `T`.
 4. **Fewest:** for no `m < k` with `m δ ≥ t_min` is the duration `m δ` possible.
 5. **`ErrorTrajectoryDuration` is truthful:** for no `m` with `t_min ≤ m δ ≤ 7000` is `m δ` possible.
@@ -133,7 +136,6 @@ ends on target, whether a shorter one was possible, and whether its discrete dur
 
 * Joints outside their limits, recovery, and a kept rest of an old trajectory (sections 2 to 4 of limits-and-durations.md).
 * Different limits in each direction, phase synchronization, joints without synchronization.
-* The C interface and Python.
 * Running time in seconds.
 
 ## State
@@ -144,4 +146,4 @@ ends on target, whether a shorter one was possible, and whether its discrete dur
 | Checker (`tests/check_durations.py`) | done, with tests that wrong answers are refused; 12,000 random cases without a failure, and 3,000 more since it tests the guarantees 8 and 9 |
 | Attacks on the contract (`tests/attacks/durations`) | four wrong planners that meet the contract without one clause, and three that met the first contract, proved to be refused |
 | Comparison with Ruckig | [done](../rattle/durations/NOTES.md#compared-with-ruckig) |
-| C interface and Python | not started |
+| C interface and Python | done: the settings `min_duration` and `cycle` of `motion_plan_joints` and `plan_joints` ([library](../docs/library.md#several-joints)) |

@@ -14,7 +14,7 @@ const ONE: u64 = 4607182418800017408;
 const CUTOFF: u64 = 4273916046374600704;
 
 #[total]
-pub(crate) fn zero(x: u64) -> bool
+pub fn zero(x: u64) -> bool
     ensures { result ≡ true → specs.Zero x }
     ensures back { result ≡ false → ¬ (specs.Zero x) }
 {
@@ -46,7 +46,7 @@ pub(crate) fn near(x: u64, a: u64) -> bool
 
 // The limit a, raised to |x| when the state x is past it by at most 10⁻¹² of it.
 #[total]
-pub(crate) fn relaxed(x: u64, a: u64) -> u64
+pub fn relaxed(x: u64, a: u64) -> u64
     ensures { specs.Relaxed x a result }
 {
     if within(x, a) {
@@ -61,7 +61,7 @@ pub(crate) fn relaxed(x: u64, a: u64) -> u64
 // The limit `cur`, raised to the settled speed |v0 + a0 |a0| / (2 j)|, rounded up, when the
 // speed is past `cur` and at most (1 + 10⁻¹²) v.
 #[total]
-pub(crate) fn settled(v0: u64, a0: u64, v: u64, j: u64, cur: u64) -> u64
+pub fn settled(v0: u64, a0: u64, v: u64, j: u64, cur: u64) -> u64
     requires { specs.Limit j }
     ensures { specs.Settled v0 a0 v j cur result }
 {
@@ -84,7 +84,7 @@ pub(crate) fn settled(v0: u64, a0: u64, v: u64, j: u64, cur: u64) -> u64
 
 // Velocity control without a jerk limit.
 #[total]
-fn velocity_plain<level l>(input: &Input) -> Result<Trajectory, Error>
+pub(crate) fn velocity_plain<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures row { specs.VelocityPlain input.now result }
 {
@@ -116,6 +116,18 @@ fn velocity_jerk<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures row { specs.VelocityJerk input.now result }
 {
+    let mut tried = 0;
+    velocity_jerk_counted(input, &mut tried)
+}
+
+// The same, and adds to `tried` how many words its searches tried.
+#[total]
+pub(crate) fn velocity_jerk_counted<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { tried.old ≤ 1000 }
+    ensures row { specs.VelocityJerk input.now result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+{
     let p0 = input.current.p.to_bits();
     let v0 = input.current.v.to_bits();
     let a0 = input.current.a.to_bits();
@@ -127,7 +139,7 @@ fn velocity_jerk<level l>(input: &Input) -> Result<Trajectory, Error>
         return Err(Error::InvalidInput);
     }
     let cap = relaxed(a0, a);
-    match velocity_state::check::fastest(v0, a0, vf, af, cap, j) {
+    match velocity_state::check::fastest_counted(v0, a0, vf, af, cap, j, tried) {
         Ok(q) => {
             let flip: u32 = if q.3 { 1 } else { 0 };
             Ok(Trajectory {
@@ -230,10 +242,11 @@ fn moves(m: u64, down: bool, pf: u64, p0: u64) -> bool
 
 // Velocity control under a jerk limit, from rest in acceleration to rest in acceleration.
 #[total]
-fn velocity_swept<level l>(input: &Input) -> Result<Trajectory, Error>
+pub(crate) fn velocity_swept<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires { specs.Unaccelerated input.now }
     ensures row { specs.VelocitySwept input.now result }
+    ensures exact { result ≡ specs.swept input.now }
 {
     let p0 = input.current.p.to_bits();
     if !finite(p0) {

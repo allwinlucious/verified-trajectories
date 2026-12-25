@@ -1,0 +1,98 @@
+-- Facts about the walk over phases, and what the comparisons decide.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, drop, eqb, false, length, ltb, not, true, ℕ, ⊤, ◌∷◌, ◌++◌, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
+from Rattle.shared_motion.specs use Phase, Sized, State3, advance, at, negative, own, exact, ramps, cruise, turn, apart, height, back, up, sign, strip
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from native.Rat use leb→≤, ≤→leb, mul-pos
+from native.Bool use eqb-eq-false_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌✕◌
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Logic use inl, inr
+
+pub which : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+which true = inl refl
+which false = inr refl
+
+pub leb_yes : (x y : ℚ) → x ≼ y → leb x y ≡ true
+leb_yes x y h =
+    elim (which (leb x y)) [ | inl yes' ↦ yes' | inr no' ↦ absurd (grind_qf only (≤→leb x y h, no')) ]
+
+pub leb_no : (x y : ℚ) → y ≺ x → leb x y ≡ false
+leb_no x y h =
+    elim (which (leb x y)) [ | inl yes' ↦ absurd (h (leb→≤ x y (grind_qf only (yes')))) | inr no' ↦ no' ]
+
+pub negative-is : (b : Bool) (x : ℚ) → (b ≡ true → Q0 ≼ x) → (b ≡ false → x ≺ Q0) → not b ≡ negative x
+negative-is true x h k = ap not (sym (leb_yes Q0 x (h refl)))
+negative-is false x h k = ap not (sym (leb_no Q0 x (k refl)))
+
+pub strip-length : (ps : List ((ℚ × ℕ × ℕ) × ℕ)) → length (strip ps) ≡ length ps
+strip-length [] = refl
+strip-length (p ∷ ps) = ap suc (strip-length ps)
+
+pub ramps-few : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → length (ramps down n p z h k b f s) ≤ 7
+ramps-few down n p z h k b f s =
+    elim (eqb n 1) as (λ c. length (cond c (cruise down p z h k b f s) (turn down (eqb n 0) p z h k b f s)) ≤ 7) [
+      | true ↦ omega
+      | false ↦ omega
+    ]
+
+snoc-length : (xs : List Phase) (x : Phase) → length (xs ++ (x ∷ [])) ≡ suc (length xs)
+snoc-length [] x = refl
+snoc-length (y ∷ xs) x = ap suc (snoc-length xs x)
+
+pub apart-few : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → length (apart down n p z h k b f s) ≤ 9
+apart-few down n p z h k b f s =
+    let inner = ramps down n p z h k Q0 Q0 (s ⊟ (height b ⊞ height f)) in
+    let first : Phase = (height b, back (negative b)) in
+    omega (snoc-length (first ∷ inner) (height f, up (negative f)), ramps-few down n p z h k Q0 Q0 (s ⊟ (height b ⊞ height f)))
+
+pub sized-at : (ps : List ((ℚ × ℕ × ℕ) × ℕ)) (i : ℕ) {p : (ℚ × ℕ × ℕ) × ℕ} → Sized ps → get_elem? ps i ≡ Some p → p.0.1 ≤ 16384
+sized-at [] i s found = absurd (grind only found)
+sized-at (q ∷ ps) zero {p} s found = grind_qf only (s.0, found)
+sized-at (q ∷ ps) (suc i) {p} s found = sized-at ps i s.1 found
+
+pub strip-next : (ps : List ((ℚ × ℕ × ℕ) × ℕ)) (i : ℕ) {p : (ℚ × ℕ × ℕ) × ℕ} → get_elem? ps i ≡ Some p
+    → strip (drop i ps) ≡ (p.0.0, p.1) ∷ strip (drop (i + 1) ps)
+strip-next ps i found = ap strip (drop_next ps i found)
+
+-- The room for the sizes: each phase uses a factor 10.
+pub room : (n i m : ℕ) → i < n → m * 10 ^ (n - i) ≡ (10 * m) * 10 ^ (n - (i + 1))
+room n i m h = go (n - i) (n - (i + 1)) omega
+  where
+    go : (a b : ℕ) → a ≡ suc b → m * 10 ^ a ≡ (10 * m) * 10 ^ b
+    go a b e = ap (λ k. m * 10 ^ k) e ∙ grind
+
+pub least : (k m : ℕ) → m ≤ m * 10 ^ k
+least zero m = grind
+least (suc k) m = grind (least k m)
+
+pub plain-rate : (j : ℚ) → j ≡ sign 1 ⊠ j
+plain-rate j = ring (reify atom) (unfold alike in tt)
+
+pub turned-rate : (j : ℚ) → qneg j ≡ sign 2 ⊠ j
+turned-rate j = ring (reify atom) (unfold alike in tt)
+
+pub no-rate : (code : ℕ) (j : ℚ) → (code ≡ 1 → ⊥) → (code ≡ 2 → ⊥) → Q0 ≡ sign code ⊠ j
+no-rate code j h k =
+    subst (λ c. Q0 ≡ cond c (1 // 1) (cond (eqb code 2) (qneg (1 // 1)) Q0) ⊠ j) (sym ((eqb-eq-false_iff code 1).1 h))
+      (subst (λ c. Q0 ≡ cond c (qneg (1 // 1)) Q0 ⊠ j) (sym ((eqb-eq-false_iff code 2).1 k)) (ring (reify atom) (unfold alike in tt)))
+
+pub six-pos : (j : ℚ) → Q0 ≺ j → Q0 ≺ (6 // (2 ^ 0)) ⊠ (j ⊠ j)
+unfolding leb ◌//◌
+six-pos j h = mul-pos (6 // (2 ^ 0)) (j ⊠ j) (λ back. ≤→leb _ _ back) (mul-pos j j h h)
+
+pub within : (x y : ℚ) → leb x y ≡ true → x ≼ y
+within x y e = leb→≤ x y (grind_qf only (e))
+
+pub beyond : (x y : ℚ) → leb x y ≡ false → y ≺ x
+beyond x y e h = grind_qf only (≤→leb x y h, e)
+
+pub lower : (x y : ℚ) → x ≼ y → Q0 ≼ y ⊟ x
+lower x y h = lin h (reify atom) unfold follows in tt
+
+pub scale-up : (x y : ℚ) → Q0 ≼ x → Q0 ≼ y → Q0 ≼ x ⊠ y
+scale-up x y h k = lin (h ✕ k) (reify atom) unfold follows in tt

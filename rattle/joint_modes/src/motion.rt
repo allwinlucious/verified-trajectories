@@ -1,0 +1,88 @@
+#![dialect(Rattle)]
+
+// The motion of one joint among several: a trajectory of its own, or one that takes the common duration of its group.
+
+use group_motion::group::Pace;
+use motion::cycles;
+use motion::input::{Error, State};
+use motion::sample::{self, Trajectory};
+use ramps::nat::{D, at_most, constant, decode, times};
+use shared_motion::sample::{self as shared, Shared};
+
+const ONE: u64 = 4607182418800017408;
+
+#[derive(Copy, Clone, Drop)]
+pub enum Motion {
+    Own(Trajectory),
+    Shared(Shared),
+}
+
+/// The state at the time t ≥ 0, as `motion::sample::sample` and `shared_motion::sample::sample` give it.
+#[total]
+pub fn sample(motion: &Motion, t: f64) -> Result<State, Error>
+    ensures { specs.Sampled motion.now t result }
+{
+    match motion {
+        Motion::Own(x) => sample::sample(x, t),
+        Motion::Shared(x) => shared::sample(x, t),
+    }
+}
+
+/// The state at the time count · cycle, a product that is not rounded.
+#[total]
+pub fn sample_cycle(motion: &Motion, count: u64, cycle: f64) -> Result<State, Error>
+    ensures exact { specs.SampledCycle motion.now count cycle result }
+    ensures bounds { specs.CycleBounds motion.now count cycle result }
+    ensures arrives { specs.CycleArrives motion.now count cycle result }
+{
+    match motion {
+        Motion::Own(x) => cycles::sample_cycle(x, count, cycle),
+        Motion::Shared(x) => shared::sample_cycle(x, count, cycle),
+    }
+}
+
+/// The duration in seconds. The common duration of a group is one binary64 number, that of a joint's own motion is rounded toward zero.
+#[total]
+pub fn duration(motion: &Motion) -> Result<f64, Error>
+    ensures { specs.Lasts motion.now result }
+{
+    match motion {
+        Motion::Own(x) => sample::duration(x),
+        Motion::Shared(x) => if shared::formed(x) { Ok(f64::from_bits(x.t)) } else { Err(Error::InvalidInput) },
+    }
+}
+
+/// The length of a motion, times its rate.
+#[total]
+pub fn span(motion: &Motion) -> D
+    ensures { result.0 ≡ specs.span motion.now }
+    ensures size { result.1 ≤ 30072 }
+{
+    match motion {
+        Motion::Own(x) => sample::length(x),
+        Motion::Shared(x) => decode(x.t),
+    }
+}
+
+/// The rate, as a word.
+#[total]
+pub fn rate(motion: &Motion) -> u64
+    ensures { result ≡ specs.rate motion.now }
+{
+    match motion {
+        Motion::Own(x) => x.j,
+        Motion::Shared(_) => ONE,
+    }
+}
+
+/// Whether the motion has ended by the time count · cycle, compared exactly.
+#[total]
+pub fn ended(motion: &Motion, count: u64, cycle: f64) -> bool
+    ensures { result ≡ true → specs.Ended motion.now count cycle }
+    ensures back { result ≡ false → specs.Underway motion.now count cycle }
+{
+    match motion {
+        Motion::Own(x) => cycles::ended(x, count, cycle),
+        Motion::Shared(x) => at_most(&decode(x.t), &times(&constant(count, 0), &decode(cycle.to_bits()))),
+    }
+}

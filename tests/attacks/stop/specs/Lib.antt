@@ -1,0 +1,44 @@
+-- Two earlier clauses `Stops` of motion's stop: before it named brake's profile (commit ccfde14), and before it named scurve's
+-- answer (commit 0a5a34b).
+from RattleGenerated.Prelude use Err, Ok, Result, ◌≡◌, ◌⊎◌
+from Rattle.brake.specs use
+    Profile, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long, Finite as Sized, answered
+from Rattle.brake.types use TrajectoryDuration as BLong
+from Rattle.motion.specs use Planned
+from Rattle.motion.specs.Stop use Braked, Carried, Inside, Limited, halt
+from Rattle.motion.types use
+    input-Error, InvalidInput, TrajectoryDuration, input-State, input-Limits, sample-Trajectory
+
+abbrev pub BrakedBefore : input-State → input-Limits → Profile → Type 1
+BrakedBefore s l q =
+    Sized q × WithinLimits s.v s.a l.v_max l.a_max l.j_max q
+    × Duration s.v s.a l.v_max l.a_max l.j_max q
+    × Rest s.v s.a l.v_max l.a_max q
+    × Shaped l.j_max q
+    × Optimal s.v s.a l.v_max l.a_max l.j_max q
+    × Stopped s.v s.a l.j_max q
+    × FullJerk l.j_max q
+
+abbrev pub StopsBefore : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+StopsBefore s l (Ok tr) =
+    Limited l
+    × ◌⊎◌ {1, 1} (Inside s l × ((q : Profile) × BrakedBefore s l q × Carried s l q tr))
+        ((¬ (Inside s l)) × Planned (halt s l) (Ok tr))
+StopsBefore s l (Err InvalidInput) =
+    ◌⊎◌ {0, 1} (¬ (Limited l)) (Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err InvalidInput))
+StopsBefore s l (Err TrajectoryDuration) =
+    Limited l
+    × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max)
+        ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration))
+
+abbrev pub StopsOpen : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+StopsOpen s l (Ok tr) =
+    Limited l
+    × ◌⊎◌ {1, 1} (Inside s l × ((q : Profile) × Braked s l q × Carried s l q tr))
+        ((¬ (Inside s l)) × Planned (halt s l) (Ok tr))
+StopsOpen s l (Err InvalidInput) =
+    ◌⊎◌ {0, 1} (¬ (Limited l)) (Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err InvalidInput))
+StopsOpen s l (Err TrajectoryDuration) =
+    Limited l
+    × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Err BLong))
+        ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration))

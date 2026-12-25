@@ -1,0 +1,87 @@
+#![dialect(Rattle)]
+
+// The answers of the solvers for a given duration as motions that can be sampled.
+
+use crate::sample::Shared;
+use fixed_duration_general::rows::Row;
+use fixed_duration_state::solve as plain;
+use moving_axes_general::solve as jerky;
+use ramps::input::finite;
+
+// The word of 1.
+const ONE: u64 = 4607182418800017408;
+
+/// Position control with a jerk limit, from the position p: the answer (limit, weight, low, high) for the joint q and the
+/// duration t. `pf` is the target that is held at the end.
+#[total]
+pub fn blend<level l>(p: u64, pf: u64, t: u64, q: jerky::Joint, found: (u64, u64, Row, Row)) -> Shared
+    where l >= 1, logic l
+    requires { specs.Answers t q found × specs.Finite p × specs.Finite pf }
+    ensures words { specs.Blended p pf t q found result }
+    ensures keeps { specs.Keeps p t q result }
+    ensures formed { specs.Formed result }
+{
+    let low = found.2;
+    let high = found.3;
+    Shared {
+        kind: 0, down: 0, t: t, j: q.j, p0: p, v0: q.u, a0: q.b, pf: pf, vf: q.w, af: q.f, weight: found.1,
+        l0: low.0, l1: low.1, l2: low.2, l3: low.3, l4: low.4,
+        h0: high.0, h1: high.1, h2: high.2, h3: high.3, h4: high.4,
+        rp: p, rv: q.u, ra: q.b, rvf: q.w, raf: q.f, num: ONE, den: ONE,
+    }
+}
+
+// A motion to one level, of a joint that starts and ends in the states given.
+#[total]
+fn levelled(kind: u32, t: u64, j: u64, found: (bool, u64), from: (u64, u64, u64), to: (u64, u64, u64)) -> Shared
+    ensures { specs.Levelled kind t j found result }
+    ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
+    ensures rest {
+        (result.weight ≡ 0) × (result.l1 ≡ 0) × (result.l2 ≡ 0) × (result.l3 ≡ 0) × (result.l4 ≡ 0)
+        × (result.h0 ≡ 0) × (result.h1 ≡ 0) × (result.h2 ≡ 0) × (result.h3 ≡ 0) × (result.h4 ≡ 0)
+    }
+{
+    let down: u32 = if found.0 { 1 } else { 0 };
+    Shared {
+        kind: kind, down: down, t: t, j: j, p0: from.0, v0: from.1, a0: from.2, pf: to.0, vf: to.1, af: to.2, weight: 0,
+        l0: found.1, l1: 0, l2: 0, l3: 0, l4: 0, h0: 0, h1: 0, h2: 0, h3: 0, h4: 0,
+        rp: from.0, rv: from.1, ra: from.2, rvf: to.1, raf: to.2, num: ONE, den: ONE,
+    }
+}
+
+/// Velocity control with a jerk limit, from the position p. The joint q goes from the speed `q.p` to `q.q` and from the
+/// acceleration `q.u` to `q.w`.
+#[total]
+pub fn velocity_jerk(p: u64, t: u64, q: plain::Joint, found: (bool, u64)) -> Shared
+    requires { specs.Levels t q found × (q.0 ≡ false) × specs.Finite p }
+    ensures words { specs.Levelled 1 t q.6 found result }
+    ensures ends { specs.Ends result p q.1 q.3 0 q.2 q.4 }
+    ensures keeps { specs.KeepsVelocityJerk t q found result }
+    ensures formed { specs.Formed result }
+{
+    levelled(1, t, q.r, found, (p, q.p, q.u), (0, q.q, q.w))
+}
+
+/// Position control without a jerk limit. The joint q goes from the position `q.p` to `q.q` and from the speed `q.u` to `q.w`.
+#[total]
+pub fn position_plain(t: u64, q: plain::Joint, found: (bool, u64)) -> Shared
+    requires { specs.Levels t q found × (q.0 ≡ false) }
+    ensures words { specs.Levelled 2 t q.6 found result }
+    ensures ends { specs.Ends result q.1 q.3 0 q.2 q.4 0 }
+    ensures keeps { specs.KeepsPositionPlain t q found result }
+    ensures formed { specs.Formed result }
+{
+    levelled(2, t, q.r, found, (q.p, q.u, 0), (q.q, q.w, 0))
+}
+
+/// Velocity control without a jerk limit, from the position p. The joint q goes from the speed `q.p` to `q.q`.
+#[total]
+pub fn velocity_plain(p: u64, t: u64, q: plain::Joint, found: (bool, u64)) -> Shared
+    requires { specs.Levels t q found × (q.0 ≡ true) × specs.Finite p }
+    ensures words { specs.Levelled 3 t specs.ONE found result }
+    ensures ends { specs.Ends result p q.1 0 0 q.2 0 }
+    ensures keeps { specs.KeepsVelocityPlain t q found result }
+    ensures formed { specs.Formed result }
+{
+    levelled(3, t, ONE, found, (p, q.p, 0), (0, q.q, 0))
+}

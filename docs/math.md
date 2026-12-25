@@ -15,7 +15,7 @@ binaries, see [The verified code](verified-code.md); for the statements side by 
 | Position between moving states, jerk limit, zero end accelerations | seven phases | ✅ `PositionJerkState1D` | ✅ |
 | Position from any state to any state, jerk limit | the least of finitely many candidate times, each from a real root of a polynomial of degree at most four, or an explicit cruise | ✅ `PositionJerkGeneral1D` | ✅ |
 | Many axes, rest to rest | the slowest axis's `T*` | ✅ `Sync` without a jerk limit, `SyncGeneral` with one | ✅ `multi_axis`, with a jerk limit (optimal by `position_jerk`'s theorem, in AnTT), durations equal to within rounding |
-| Many axes, any states | the earliest common duration | 🟡 exists and is attained (`SyncGeneral`, `ManyAxes`); no closed form | 🟡 `moving_axes`: zero end accelerations only, at most one binary64 number later than the earliest |
+| Many axes, any states | the earliest common duration | 🟡 exists and is attained (`SyncGeneral`, `ManyAxes`); no closed form | ✅ `moving_axes_general`: at most one binary64 number later than the earliest |
 | Blend, turning radius or turn rate, speed limit only | arc – straight – arc, if the legs are long enough | ✅ `Blend` | ⬜ |
 | Blend zone, acceleration limit, the turn fits, θ ≤ 120° | arc – straight – arc from the circle | ✅ `BlendZone` | ⬜ |
 | Blend zone, θ > 120° | slow slightly, catenary in velocity space | 🟡 computed, not proved | ⬜ |

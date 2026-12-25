@@ -1,0 +1,148 @@
+#![dialect(Rattle)]
+
+// The phases of a motion of a given duration, in exact numbers. Time is scaled by the limit j on the rate, as in
+// motion::sample: σ = j·t. A phase is its length in σ and the sign of its rate: 0 none, 1 up, 2 down.
+
+use ramps::nat::{D, at_most, constant, copy, decode, minus, plus, sub, times};
+
+pub type Phase = (D, u32);
+
+#[total]
+pub fn signed(down: bool, x: &D) -> D
+    ensures { result.0 ≡ specs.signed down x.now.0 }
+    ensures size { result.1 ≡ x.now.1 }
+{
+    if down { minus(copy(x)) } else { copy(x) }
+}
+
+#[total]
+fn negative(x: &D) -> bool
+    requires { x.now.1 ≤ 1000000 }
+    ensures { result ≡ specs.negative x.now.0 }
+{
+    !at_most(&constant(0, 0), x)
+}
+
+#[total]
+fn add(out: Vec<Phase>, length: D, code: u32) -> Vec<Phase>
+    requires { specs.Sized out × (length.1 ≤ 16384) }
+    ensures { specs.strip result ≡ specs.strip out ++ ((length.0, code) ∷ []) }
+    ensures size { specs.Sized result }
+{
+    let mut out = out;
+    out.push((length, code));
+    out
+}
+
+// The lengths of a row that are not among its words: of the first ramp, of the last one, and what all others leave of s.
+#[total]
+fn ends(down: bool, p: &D, z: &D, h: &D, k: &D, b: &D, f: &D, s: &D) -> (D, D, D)
+    requires { (p.now.1 ≤ 1074) × (z.now.1 ≤ 1074) × (h.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (s.now.1 ≤ 4296) }
+    ensures first { result.0.0 ≡ specs.first down p.now.0 b.now.0 }
+    ensures last { result.1.0 ≡ specs.last down z.now.0 f.now.0 }
+    ensures rest { result.2.0 ≡ specs.rest down p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
+    ensures size { (result.0.1 ≤ 16384) × (result.1.1 ≤ 16384) × (result.2.1 ≤ 16384) }
+{
+    let first = sub(p, &signed(down, b));
+    let last = plus(z, &signed(down, f));
+    let rest = sub(s, &plus(&plus(&plus(&plus(&first, h), &plus(p, z)), k), &last));
+    (first, last, rest)
+}
+
+// The row numbered 1, with a cruise.
+#[total]
+fn cruise(out: Vec<Phase>, down: bool, p: &D, z: &D, h: &D, k: &D, b: &D, f: &D, s: &D) -> Vec<Phase>
+    requires { (p.now.1 ≤ 1074) × (z.now.1 ≤ 1074) × (h.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (s.now.1 ≤ 4296) }
+    requires sizes { specs.Sized out }
+    ensures { specs.strip result ≡ specs.strip out ++ specs.cruise down p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
+    ensures size { specs.Sized result }
+{
+    let up: u32 = if down { 2 } else { 1 };
+    let back: u32 = if down { 1 } else { 2 };
+    let e = ends(down, p, z, h, k, b, f, s);
+    let o1 = add(out, e.0, up);
+    let o2 = add(o1, copy(h), 0);
+    let o3 = add(o2, copy(p), back);
+    let o4 = add(o3, e.2, 0);
+    let o5 = add(o4, copy(z), back);
+    let o6 = add(o5, copy(k), 0);
+    add(o6, e.1, up)
+}
+
+// A row without a cruise: the first hold is what is left, or the second one.
+#[total]
+fn turn(out: Vec<Phase>, down: bool, start: bool, p: &D, z: &D, h: &D, k: &D, b: &D, f: &D, s: &D) -> Vec<Phase>
+    requires { (p.now.1 ≤ 1074) × (z.now.1 ≤ 1074) × (h.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (s.now.1 ≤ 4296) }
+    requires sizes { specs.Sized out }
+    ensures { specs.strip result ≡ specs.strip out ++ specs.turn down start p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
+    ensures size { specs.Sized result }
+{
+    let up: u32 = if down { 2 } else { 1 };
+    let back: u32 = if down { 1 } else { 2 };
+    let e = ends(down, p, z, h, k, b, f, s);
+    let rest = e.2;
+    let holds = if start { (rest, copy(k)) } else { (copy(h), rest) };
+    let o1 = add(out, e.0, up);
+    let o2 = add(o1, holds.0, 0);
+    let o3 = add(o2, plus(p, z), back);
+    let o4 = add(o3, holds.1, 0);
+    add(o4, e.1, up)
+}
+
+#[total]
+fn ramps(out: Vec<Phase>, down: bool, n: u64, p: &D, z: &D, h: &D, k: &D, b: &D, f: &D, s: &D) -> Vec<Phase>
+    requires { (p.now.1 ≤ 1074) × (z.now.1 ≤ 1074) × (h.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (s.now.1 ≤ 4296) }
+    requires sizes { specs.Sized out }
+    ensures { specs.strip result ≡ specs.strip out ++ specs.ramps down n p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
+    ensures size { specs.Sized result }
+{
+    if n == 1 { cruise(out, down, p, z, h, k, b, f, s) } else { turn(out, down, n == 0, p, z, h, k, b, f, s) }
+}
+
+// Between two ramps that remove b and build up f.
+#[total]
+fn apart(down: bool, n: u64, p: &D, z: &D, h: &D, k: &D, b: &D, f: &D, s: &D) -> Vec<Phase>
+    requires { (p.now.1 ≤ 1074) × (z.now.1 ≤ 1074) × (h.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { specs.strip result ≡ specs.apart down n p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
+    ensures size { specs.Sized result }
+{
+    let low = negative(b);
+    let falls = negative(f);
+    let open = signed(low, b);
+    let close = signed(falls, f);
+    let o = constant(0, 0);
+    let inner = sub(s, &plus(&open, &close));
+    let o1 = add(Vec::new(), open, if low { 1 } else { 2 });
+    let o2 = ramps(o1, down, n, p, z, h, k, &o, &o, &inner);
+    add(o2, close, if falls { 2 } else { 1 })
+}
+
+// The phases of the row n, p, z, h, k.
+#[total]
+pub fn row(down: bool, n: u64, p: &D, z: &D, h: &D, k: &D, b: &D, f: &D, s: &D) -> Vec<Phase>
+    requires { (p.now.1 ≤ 1074) × (z.now.1 ≤ 1074) × (h.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { specs.strip result ≡ specs.row down n p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
+    ensures few { length result ≤ 9 }
+    ensures size { specs.Sized result }
+{
+    if n < 3 { ramps(Vec::new(), down, n, p, z, h, k, b, f, s) } else { apart(down, n - 3, p, z, h, k, b, f, s) }
+}
+
+// From u to the level that is x beyond it in the direction, and from there to w.
+#[total]
+pub fn level(down: bool, x: &D, u: &D, w: &D, s: &D) -> Vec<Phase>
+    requires { (x.now.1 ≤ 1074) × (u.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { specs.strip result ≡ specs.level down x.now.0 u.now.0 w.now.0 s.now.0 }
+    ensures few { length result ≤ 9 }
+    ensures size { specs.Sized result }
+{
+    let gap = sub(&plus(&signed(down, u), x), &signed(down, w));
+    let under = negative(&gap);
+    let last = signed(under, &gap);
+    let hold = sub(s, &plus(x, &last));
+    let mut out = Vec::new();
+    out.push((copy(x), if down { 2 } else { 1 }));
+    out.push((hold, 0));
+    out.push((last, if under != down { 1 } else { 2 }));
+    out
+}

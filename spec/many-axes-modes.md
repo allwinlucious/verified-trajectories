@@ -7,9 +7,7 @@ This file adds the other modes, per-axis settings, what each axis does, and what
 apply to each axis here.
 
 **Status:** the library has the part in *The first version* below. The rest of this file is the goal, of which
-*What is already proved* lists the proved parts. A program for `Time` with joints that move at any
-speed and acceleration at both ends is [`moving_axes_general`](../rattle/moving_axes_general/), proved against
-[fixed-duration-general.md](fixed-duration-general.md); the library does not call it yet.
+*What is already proved* lists the proved parts.
 
 **Accepted input range (implemented only for that mode).** Each enabled axis follows the library spec's range: positive
 `v_max, a_max, j_max` in `[1e-6, 1e9)` (the lower bound is kept because the solver proofs need bounded nonzero
@@ -26,8 +24,8 @@ range and relative bounds.
 `plan_joints` in [`rattle/joint_modes`](../rattle/joint_modes/) (C: `motion_plan_joints`, Python:
 `motion.plan_joints`) takes up to 32 joints from C and Python. Each has its own input, as for `plan` (control by position
 or by velocity, current state, target, limits), and **one** mode. Off is a mode, not a second setting, so no setting is
-ever ignored because of another one. The answer has one trajectory for each joint, in the same order, all starting at the
-same instant. It is a layer over `plan` and `plan_axes` and finds no motion of its own. The loop that calls it once per
+ever ignored because of another one. The answer has one motion for each joint, in the same order, all starting at the
+same instant. It is a layer over `plan`, `plan_axes` and `rattle/group_motion` ([group-motion.md](group-motion.md)) and finds no motion of its own. The loop that calls it once per
 control cycle is [many-axes-loop.md](many-axes-loop.md).
 
 | Mode | Python, C | What it promises |
@@ -41,22 +39,36 @@ control cycle is [many-axes-loop.md](many-axes-loop.md).
 **The group.** The joints with `Time`, those with `Line`, and those with `IfNecessary` that arrive moving are one group.
 A joint that **stands** is left out of it: zero velocity and acceleration at both ends, and in position control a target
 where it is. Without a jerk limit (`j_max = ∞`) `plan` does not use the current acceleration, so it does not count here either, whatever its value is (changed after a review: such a joint
-made the group `CommonDuration` although it had nothing to do). It stays where it is in every duration and on every line. Control may differ from joint to joint.
+made the whole group an error although it had nothing to do). It stays where it is in every duration and on every line. Control may differ from joint to joint.
 
 - A group of **one** joint has nothing to wait for: it takes its own fastest motion.
-- A group of **several** joints is planned if each goes from rest to rest in position control under a finite `j_max`, and
-  if they are all `Line` or none is. Then the answer is `plan_axes`'s. Between two points at rest the straight line is
-  always possible.
-- **Every other group** gets the error `CommonDuration`: a joint that starts or arrives moving, one controlled by
-  velocity, one without a jerk limit, or `Line` together with `Time`. The error says that the library cannot plan this group yet. It does not
-  say that no motion exists. It is only given if every joint has a motion of its own, so an invalid joint is reported as such.
+- A group of **several** joints that all go from rest to rest in position control under a finite `j_max`, all `Line` or none, gets
+  `plan_axes`'s answer. Between two points at rest the straight line is always possible.
+- **Any other group** starts or arrives moving, or has a joint controlled by velocity, or one without a jerk limit. It arrives together in the
+  least time in which it can, by *All joints of a group* in [group-motion.md](group-motion.md). Its joints end at exactly the same duration,
+  as one number. This can be later than the slowest joint needs alone: a joint at the speed 1 with the limits 1 and 1 that has to be where it is, at that speed, can do so
+  at once or after 4 s, and not in between.
+- A single joint with `Line` in such a group is on its line whatever it does, so it is planned with the others. **Two or more** move as one joint,
+  their reference, by *A group with joints on a line* in [group-motion.md](group-motion.md), if their states are on one line. The other joints of the group arrive with them.
+
+(Changed: before, any group but the first kind was the error `CommonDuration`, which said that the library could not plan it. Robots that are replanned while
+they move are the usual case, and the solver for them is there now. So the error is gone. The error `Line` took its place for joints that move on a line, and since these are planned too, it only says that there is no motion on the line.)
 
 **When a straight line is not possible.** Joints that move or have to arrive moving can stay on one line only if their
-states are collinear (*Phase synchronization*). This version does not look at that: it answers `Line` for such a group
-with `CommonDuration`, whether or not a line exists. So it has no fallback to `Time`, and nothing to report about
-one. The reason: a caller that asks for a line usually needs it, to pass an obstacle or to keep a tool on a path. A joint path
+states are collinear (*Phase synchronization*). In binary64 that is tested with a stated share of the joint's own numbers, since a state that a controller sampled is rounded.
+If they are not, or if the least limits of all of them leave no motion, the call has the error `Line`. (Changed: before, it was the error for every such group, whether or not there was a line.)
+There is no fallback to `Time`, so nothing to report about one. The reason: a caller that asks for a line usually needs it, to pass an obstacle or to keep a tool on a path. A joint path
 that leaves the line has to be asked for. The fallback of *Phase synchronization* stays the plan for a later version
 only if the caller can see it in the answer.
+
+**Settings for the duration.** Two settings are about the group, and are not read if there is none:
+
+- `min_duration`: the group arrives at the first possible time that is not before this one, in seconds.
+- `cycle`: the group arrives after a whole number of control cycles of this length, from `10⁻⁶` to `10³` s: the smallest number that is possible and not before
+  `min_duration`. The answer gives the number.
+
+In C, 0 is no setting. The promises are those of [duration-settings.md](duration-settings.md). With a setting, a group can be one joint. A joint
+outside the group keeps its own fastest motion, since the setting is for those who arrive together. So with both settings at 0 nothing changes for a caller.
 
 **After a joint's own end.** The trajectories have different ends if some joints are independent. A joint in position
 control with `af ≠ 0` keeps accelerating after its end, and can pass its speed limit before the last joint ends. The call
@@ -69,9 +81,9 @@ held, and the caller has to plan again.
 
 | Error | When | Name in C |
 |---|---|---|
-| `InvalidInput` | no joint; a joint that `plan` refuses; an `Off` joint with a current state that is not finite; a group that `plan_axes` refuses | `MOTION_INVALID_INPUT` (1) |
-| `TrajectoryDuration` | a joint or the group needs more than `7000 s` | `MOTION_TRAJECTORY_DURATION` (2) |
-| `CommonDuration` | the group above, which needs a common duration of moving joints | `MOTION_COMMON_DURATION` (3) |
+| `InvalidInput` | no joint; a joint that `plan` refuses; an `Off` joint with a current state that is not finite; a group that is refused as a whole, such as for a setting out of range | `MOTION_INVALID_INPUT` (1) |
+| `TrajectoryDuration` | a joint or the group needs more than `7000 s`, or has no motion in whole cycles up to there | `MOTION_TRAJECTORY_DURATION` (2) |
+| `Line` | several joints have to stay on the line, and one of them is not on it, or they have no motion there within all their limits | `MOTION_NO_LINE` (3), in Python `NoLine` |
 | `SpeedLimit` | a joint that has ended would pass its speed limit before the last one ends | `MOTION_SPEED_LIMIT` (4) |
 
 **Which joint.** An error also names one joint that caused it, by its place in the list from 0 on, so that a caller knows what
@@ -79,9 +91,9 @@ to change. The first release needs this: among 32 joints, "invalid input" alone 
 
 | Error | The joint named | No joint is named when |
 |---|---|---|
-| `InvalidInput` | the first that `plan` refuses, or that is off with a state that is not finite | the list is empty or too long, or `plan_axes` refuses the group although each joint has a motion of its own |
+| `InvalidInput` | the first that `plan` refuses, or that is off with a state that is not finite | the list is empty or too long, or the group is refused although each joint has a motion of its own: a setting is out of range |
 | `TrajectoryDuration` | the first that needs more than `7000 s` alone; if an earlier joint has another error, that is given | only the group together needs more than `7000 s` |
-| `CommonDuration` | a joint of the group that does not go from rest to rest by position with a jerk limit, or one that is on the line while another joint of the group is not, or the other way round | never |
+| `Line` | the first joint that is not on the line with the reference; or the reference, if there is no motion within the limits of all | never |
 | `SpeedLimit` | the first that passes its speed limit | never |
 
 **What cannot be read comes first.** The table is about joints that can be read. The C function first looks for an unknown mode or control in
@@ -91,35 +103,27 @@ joint has another error. (Corrected after a review: the table had promised the f
 Several joints can be at fault, and one is named. That it is a cause is proved; that it is the first is tested. In C the third argument, which may be null, gets the place or
 `MOTION_NO_JOINT`; it is written on every call. In Python it is the attribute `joint` of the exception, `None` if no joint is named, and part of its text.
 
-**What the general common duration has to give.** Another crate is to provide it. Two functions are enough to replace
-the error `CommonDuration`:
+**Reading the motions.** A joint outside a moving group has the trajectory of `plan` or `plan_axes`, and a joint in one has the motion of
+[group-motion.md](group-motion.md), which is a mix of two. `rattle/joint_modes` has one type for both, with a function for the state at a time and one for the duration, and
+in C these are `motion_move_sample` and `motion_move_duration`. The jerk of a motion in a group is not offered.
 
-1. *The least common duration* of a list of inputs (as for `plan`): the smallest `T` at which every joint has a motion, or an
-   error if there is none or it is above `7000 s`.
-2. *A motion of exactly this duration*: for one input and that `T`, a trajectory that `sample` accepts, with the promises of
-   `plan` about limits and target, whose exact duration is `T`.
-
-`plan_joints` would call the first for the group and the second for each of its joints. Its promises for `Time` stay as they
-are. `Line` for collinear moving joints needs only one joint's motion, scaled along the line, and a contract for the rounding of that.
-
-**Differences from the rules below, in this version:** the ones named above (`CommonDuration`, no fallback for
-`Line`); an error names the joint but not the field (for a joint that `plan` refuses, `check` gives the
-[reason](library-and-online-loop.md#reasons-jerk-and-own-times), and Python adds it to the error); `T` is not returned, it is the largest `duration`; no `t_min`, no `Discrete`, no
+**Differences from the rules below, in this version:** the one named above (no fallback from the line); an error names the joint but not the field (for a joint that `plan` refuses, `check` gives the
+[reason](library-and-online-loop.md#reasons-jerk-and-own-times), and Python adds it to the error); `T` is not returned, it is the largest `duration`; no
 recovery and no stored state for several joints.
 
 ### Compared with Ruckig
 
-[`tests/check_joint_modes.py`](../tests/check_joint_modes.py) gives both the same calls: 1,351 calls with 1 to 32 joints, one
+[`tests/check_joint_modes.py`](../tests/check_joint_modes.py) gives both the same calls: 1,447 calls with 1 to 32 joints, one
 synchronization and one control for each joint, through Ruckig's public interface. `Line` is its phase synchronization and
-`Off` a joint that is not enabled. 1,142 durations and 33,132 positions are compared and agree; the
-largest difference of a position is `8·10⁻¹³`. Positions are compared where there is only one right motion, so not inside
-a group that only has to arrive together. Three things differ, and are counted instead:
+`Off` a joint that is not enabled. 1,027 durations, 121 of them with a group that moves, and 30,024 positions are compared and agree; the
+largest difference of a position is `6.2·10⁻¹³`. Positions are compared where there is only one right motion, so not inside
+a group that only has to arrive together. Three things differ, and are counted instead. (A fourth is taken out of the calls: Ruckig refuses a joint without a jerk limit whose acceleration at the start is not a number, which is not read here. It gets 0 instead.)
 
-- **The line.** In 99 of the 143 calls with a line of several joints, all from rest to rest, Ruckig's joints are at different shares of their ways at the same time
-  (3·10⁻⁴ to 0.15 apart). So they are not on the line, and in 77 of these calls they arrive earlier than any motion on the line. `plan_joints` stays on it.
-- **The speed limit after a joint's end.** In 110 calls Ruckig returns a motion in which a joint that has ended passes its speed limit before the
+- **The line.** In 301 of the 387 planned calls with a line of several joints (125 of the 161 from rest to rest, and 176 of the 226 in which they move), Ruckig's joints are at different shares of their ways
+  at the same time, by more than 10⁻⁶ of the way. So they are not on the line, and in 191 of these calls they arrive earlier than any motion on the line. `plan_joints` stays on it.
+- **The speed limit after a joint's end.** In 119 calls Ruckig returns a motion in which a joint that has ended passes its speed limit before the
   last one ends. `plan_joints` answers `SpeedLimit`.
-- **Who sets the duration.** In 152 calls an independent joint takes longer than the group. Ruckig then stretches the group to
+- **Who sets the duration.** In 128 calls an independent joint takes longer than the group. Ruckig then stretches the group to
   the end of that joint. `plan_joints` gives the group its own least time, since an independent joint has no part in it.
 
 Of the joints that are off, 2,147 were given by Ruckig at the start as they are. For 143 it gave position 0 instead, 89 of them in

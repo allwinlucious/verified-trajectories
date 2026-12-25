@@ -48,9 +48,9 @@ extern "C" {
  * with no acceleration at either end and a speed at one of them, also a motion that takes 7000 s to
  * within rounding (a relative 2^-52). */
 #define MOTION_TRAJECTORY_DURATION 2
-/* motion_plan_joints and motion_joints_controller.h only: several joints are to arrive together, and the library
- * cannot plan that yet for their states. It does not say that there is no motion. */
-#define MOTION_COMMON_DURATION 3
+/* motion_plan_joints and motion_joints_controller.h only: several joints have to stay on a line, and one is not on
+ * it, or no motion there is within the limits of all. */
+#define MOTION_NO_LINE 3
 /* The same two only: a joint that has ended would pass its speed limit before the last one ends. */
 #define MOTION_SPEED_LIMIT 4
 /* Only motion_replan: go on with the motion that is held. */
@@ -79,8 +79,8 @@ typedef struct {
     motion_limits limits;
 } motion_input;
 
-/* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes,
- * motion_plan_joints and motion_replan should fill it in. Words that are not a trajectory (an infinity
+/* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes
+ * and motion_replan should fill it in. Words that are not a trajectory (an infinity
  * or a NaN among them, a row that does not exist, a flip other than 0 or 1, a jerk that is not
  * positive) are refused by motion_sample, motion_duration and motion_jerk with MOTION_INVALID_INPUT. */
 typedef struct {
@@ -230,13 +230,15 @@ typedef struct {
  * what motion_plan_axes does, and returns MOTION_TRAJECTORY_DURATION if some joint alone needs more than 7000 s. */
 uint32_t motion_shortest_times(const motion_axes *MOTION_RESTRICT input, motion_times *MOTION_RESTRICT times);
 
-/* Joint modes: several joints in one call, each controlled by position or by velocity and each with its own mode.
- * All start at the same instant. "The first version" in spec/many-axes-modes.md says what each mode promises.
+/* Joint modes: several joints in one call, each controlled by position or by velocity and each with its own mode, from any
+ * state of motion to any other. All start at the same instant. "The first version" in spec/many-axes-modes.md says what
+ * each mode promises.
  *
  * The joints with MOTION_TIME or MOTION_LINE, and those with MOTION_TIME_IF_NECESSARY that have to arrive moving, are
- * one group. A joint that is at rest at its target already stays there and is not part of it. A group of one joint
- * takes its own fastest motion. A larger one is planned if every joint goes from rest to rest in MOTION_POSITION with
- * a finite j_max, and if they are all MOTION_LINE or none is; any other is refused with MOTION_COMMON_DURATION. */
+ * one group. A joint that is at rest at its target already stays there and is not part of it. The group arrives together in the
+ * least time in which it can. A group of one joint takes its own fastest motion. Several joints with MOTION_LINE that
+ * start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to
+ * rounding. Otherwise the call is refused with MOTION_NO_LINE. */
 #define MOTION_TIME 0 /* arrives together with the group, in the least time in which all can */
 #define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
 #define MOTION_LINE 2 /* the group stays on the straight line between start and target, or the call is refused */
@@ -251,20 +253,51 @@ typedef struct {
     motion_limits limits;
 } motion_joint;
 
+/* The two settings are about the group, and are not read if there is none. 0 is no setting. With one, the group arrives at
+ * the first time that is possible, not before min_duration and, with a cycle, after a whole number of control cycles. */
 typedef struct {
     uint32_t count; /* 1 to MOTION_MAX_AXES */
+    uint32_t spare; /* not used */
+    double min_duration; /* seconds */
+    double cycle; /* the length of a control cycle in seconds */
     motion_joint joints[MOTION_MAX_AXES];
 } motion_joints;
 
-/* The first `count` trajectories are one for each joint, in order, to read with motion_sample and
- * motion_duration; the others are zero. It is proved that each planned joint in MOTION_POSITION keeps to v_max,
- * within a relative 2e-12, until the last joint has ended, also after its own end.
+/* The motion of one of several joints, to read with the two functions below. Plain data to copy and keep; only
+ * motion_plan_joints should fill it in. */
+typedef struct {
+    uint32_t shared, spare;
+    uint64_t words[41];
+} motion_move;
+
+typedef struct {
+    /* The number of control cycles in which the group arrives; 0 without the setting or a group, and also for a group that is
+     * at its targets at once. The duration is cycles * cycle rounded up to a double, so it can be one rounding step more than that
+     * product in C. Count the cycles, and read the last state at the duration:
+     *     for (uint64_t k = 1; k <= moves.cycles; k++)
+     *         motion_move_sample(&moves.joints[i], k < moves.cycles ? k * cycle : duration, &state);
+     * A loop "while (k * cycle < duration)" runs one cycle more for about half of all numbers. */
+    uint64_t cycles;
+    motion_move joints[MOTION_MAX_AXES];
+} motion_moves;
+
+/* The first `count` motions are one for each joint, in order; the others are zero, and refused by the functions that read
+ * them. It is proved that each planned joint in MOTION_POSITION keeps to v_max, within a relative 2e-12, until the last
+ * joint has ended, also after its own end.
  *
  * `joint` may be null. Otherwise every call writes to it: after an error the place in `joints`, from 0 on, of a joint
- * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the count, a null pointer, or a group that has no
- * motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT. */
-uint32_t motion_plan_joints(const motion_joints *MOTION_RESTRICT input, motion_trajectories *MOTION_RESTRICT out,
+ * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the count, a null pointer, a setting, or a group
+ * that has no motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT.
+ *
+ * A group that starts or arrives moving took about 0.5 ms for 6 joints and 6 ms for 32 in one measurement, see
+ * rattle/joint_loop/NOTES.md. */
+uint32_t motion_plan_joints(const motion_joints *MOTION_RESTRICT input, motion_moves *MOTION_RESTRICT out,
                             uint32_t *MOTION_RESTRICT joint);
+
+/* As motion_sample and motion_duration, for one of several joints. All joints of a moving group have the same duration, as
+ * the same double. */
+uint32_t motion_move_sample(const motion_move *MOTION_RESTRICT move, double t, motion_state *MOTION_RESTRICT out);
+uint32_t motion_move_duration(const motion_move *MOTION_RESTRICT move, double *MOTION_RESTRICT seconds);
 
 #ifdef __cplusplus
 }

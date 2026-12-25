@@ -3,17 +3,16 @@
 // The control loop for several joints. Each joint has its own motion and its own count of cycles, so that one can
 // be planned again while the others go on. See spec/many-axes-loop.md.
 
-use controller::control::{self, Mode};
-use joint_modes::joints::{Error, Fault, Joint, Mode as Kind, grouped, plan_joints};
-use motion::cycles::{ended, sample_cycle};
+use controller::control::{self, Mode, seconds};
+use joint_modes::joints::{Error, Fault, Joint, Mode as Kind, drifts, grouped, outruns, plan_joints};
+use joint_modes::motion::{Motion, ended, rate, sample_cycle, span};
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
-use motion::sample::{Trajectory, length};
+use motion::sample::Trajectory;
 use motion::stop::{halt, stop};
-use ramps::nat::{at_most, constant, decode, minus, plus, sub, times};
+use ramps::nat::{constant, decode, plus, sub, times};
 
-ghost { from Rattle.controller.specs use Arrives, Paced };
-ghost { from Rattle.joint_modes.specs use passed-on as passed, zero as is_zero };
-ghost { from Rattle.motion.specs use Always };
+ghost { from Rattle.controller.specs use Paced };
+ghost { from Rattle.joint_modes.specs use passed-on as passed };
 ghost { from native.List use get_elem? as item_at };
 
 /// The most joints of one controller.
@@ -27,7 +26,7 @@ const LAST: u64 = 9007199254740992;
 pub struct Held {
     /// The request that the motion was planned for, with the last commanded state as its current state.
     pub joint: Joint,
-    pub trajectory: Trajectory,
+    pub motion: Motion,
     /// Cycles since the motion was planned.
     pub count: u64,
 }
@@ -191,7 +190,7 @@ fn place(held: &[Held; 32], joints: &[Joint], now: bool, group: bool, m: usize) 
 
 // The motions held from now on: those that are kept, and the ones just planned.
 #[total]
-fn weave(old: &[Held; 32], joints: &[Joint], now: bool, group: bool, planned: &[Trajectory]) -> [Held; 32]
+fn weave(old: &[Held; 32], joints: &[Joint], now: bool, group: bool, planned: &[Motion]) -> [Held; 32]
     requires { length joints.now ≤ 32 }
     requires all { length planned.now ≡ length (specs.asked now group old.now joints.now) }
     ensures { result ≡ specs.woven now group old.now joints.now planned.now ++ drop (length joints.now) old.now }
@@ -201,19 +200,12 @@ fn weave(old: &[Held; 32], joints: &[Joint], now: bool, group: bool, planned: &[
     let mut i = 0;
     while i < joints.len() {
         if !keeps(&old[i], &joints[i], now, group) {
-            held[i] = Held { joint: joints[i], trajectory: planned[m], count: 0 };
+            held[i] = Held { joint: joints[i], motion: planned[m], count: 0 };
             m += 1;
         }
         i += 1;
     }
     held
-}
-
-#[total]
-fn zero(x: f64) -> bool
-    ensures { result ≡ is_zero x }
-{
-    x.to_bits() % 9223372036854775808 == 0
 }
 
 // Whether the joint, which holds its target from its end on, passes its speed limit by the end of `last`.
@@ -222,36 +214,16 @@ fn leaves(h: &Held, last: &Held, cycle: f64) -> bool
     ensures { result ≡ true → specs.Leaves cycle h.now last.now }
     ensures back { result ≡ false → ¬ (specs.Leaves cycle h.now last.now) }
 {
-    let off = match h.joint.mode {
-        Kind::Off => true,
-        _ => false,
-    };
-    let free = match h.joint.input.control {
-        Control::Velocity => true,
-        Control::Position => false,
-    };
-    if off || free || zero(h.joint.input.target.a) {
+    if !drifts(&h.joint) {
         return false;
     }
-    let j = decode(h.trajectory.j);
-    let k = decode(last.trajectory.j);
+    let j = decode(rate(&h.motion));
+    let k = decode(rate(&last.motion));
     let both = times(&j, &k);
     let pace = decode(cycle.to_bits());
     let spent = sub(&times(&constant(h.count, 0), &pace), &times(&constant(last.count, 0), &pace));
-    let ends = sub(&times(&length(&last.trajectory), &j), &times(&length(&h.trajectory), &k));
-    let later = plus(&ends, &times(&spent, &both));
-    if !at_most(&constant(0, 0), &later) {
-        return false;
-    }
-    // Both sides are times j k: the speed when `last` ends, and the limit.
-    let speed = plus(
-        &times(&decode(h.joint.input.target.v.to_bits()), &both),
-        &times(&decode(h.joint.input.target.a.to_bits()), &later),
-    );
-    let scaled = times(&speed, &constant(1000000000000, 0));
-    let limit = times(&decode(h.joint.input.limits.v_max.to_bits()), &both);
-    let bound = times(&limit, &constant(1000000000001, 0));
-    !(at_most(&scaled, &bound) && at_most(&minus(bound), &scaled))
+    let ends = sub(&times(&span(&last.motion), &j), &times(&span(&h.motion), &k));
+    outruns(&h.joint.input, &both, &plus(&ends, &times(&spent, &both)))
 }
 
 // The first joint that passes its speed limit before the last one has ended.
@@ -304,34 +276,27 @@ fn calculate<level l>(c: &Controller, joints: &[Joint]) -> Result<Controller, Fa
     }
 }
 
-// The next cycle of one motion, or nothing if it has none. The one-joint controller follows it as it follows a stop:
-// whatever the input is.
+// The next cycle of one motion, or nothing if it has none.
 #[total]
-fn advance<level l>(h: &Held, cycle: f64, fresh: bool) -> Option<(control::Output, Held)>
-    where l >= 1, logic l
+fn advance(h: &Held, cycle: f64, fresh: bool) -> Option<(control::Output, Held)>
     requires { Paced cycle }
     ensures { elim result [ Some step ↦ specs.Goes cycle fresh h.now step.0 step.1 | None ↦ specs.Halted cycle h.now ] }
     ensures within { elim result [ Some step ↦ specs.Within cycle step.1 step.0 | None ↦ ⊤ ] }
-    ensures arrives {
-        elim result [ Some step ↦ Always h.now.joint.input h.now.trajectory → Arrives (specs.single cycle step.1) (Ok step.0) | None ↦ ⊤ ]
-    }
+    ensures arrives { elim result [ Some step ↦ specs.Lands h.now step.0 | None ↦ ⊤ ] }
 {
-    let input = h.joint.input;
-    let mut one =
-        control::Controller { cycle, count: h.count, mode: Mode::Stopping, expected: input, trajectory: h.trajectory };
-    match control::update(&mut one, &input) {
-        Ok(out) => {
-            let answer = control::Output {
-                state: out.state,
-                finished: out.finished,
-                new_calculation: fresh && h.count == 0,
-                time: out.time,
-            };
-            let joint = Joint { mode: h.joint.mode, input: one.expected };
-            Some((answer, Held { joint, trajectory: h.trajectory, count: one.count }))
-        }
-        Err(_) => None,
+    if h.count >= LAST {
+        return None;
     }
+    let count = h.count + 1;
+    let state = match sample_cycle(&h.motion, count, cycle) {
+        Ok(state) => state,
+        Err(_) => return None,
+    };
+    let finished = ended(&h.motion, count, cycle);
+    let answer = control::Output { state, finished, new_calculation: fresh && h.count == 0, time: seconds(count, cycle) };
+    let i = h.joint.input;
+    let input = Input { control: i.control, current: state, target: i.target, limits: i.limits };
+    Some((answer, Held { joint: Joint { mode: h.joint.mode, input }, motion: h.motion, count }))
 }
 
 // One more cycle of every motion that c holds.
@@ -383,10 +348,10 @@ pub fn controller(cycle: f64) -> Result<Controller, Fault>
     }
     let zero = State { p: 0.0, v: 0.0, a: 0.0 };
     let input = halt(&zero, &Limits { v_max: 1.0, a_max: 1.0, j_max: 1.0 });
-    let trajectory = Trajectory {
+    let blank = Trajectory {
         row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
     };
-    let none = Held { joint: Joint { mode: Kind::Off, input }, trajectory, count: 0 };
+    let none = Held { joint: Joint { mode: Kind::Off, input }, motion: Motion::Own(blank), count: 0 };
     Ok(Controller { cycle, mode: Mode::Idle, size: 0, held: [none; 32] })
 }
 
@@ -455,7 +420,8 @@ pub fn protective_stop<level l>(c: &mut Controller, limits: &[Limits]) -> Result
             Ok(trajectory) => trajectory,
             Err(e) => return Err(Fault { error: passed_on(e), joint: Some(i) }),
         };
-        held[i] = Held { joint: Joint { mode: Kind::Independent, input: halt(&state, &limits[i]) }, trajectory, count: 0 };
+        let joint = Joint { mode: Kind::Independent, input: halt(&state, &limits[i]) };
+        held[i] = Held { joint, motion: Motion::Own(trajectory), count: 0 };
         i += 1;
     }
     *c = Controller { cycle: c.cycle, mode: Mode::Stopping, size: c.size, held };

@@ -5,7 +5,7 @@
   <img src="../media/gantry-light.gif" alt="A three-axis gantry picks three boxes and stacks them. Beside it: the gripper's path in 3D and the three axes' motion as shares of their limits. Planned by this repository's verified binary for joints that already move.">
 </picture>
 
-**Planned by this repository's verified binary [`moving_axes`](../../rattle/moving_axes/NOTES.md)**, one call per move. The
+**Planned by this repository's verified binary [`moving_axes_general`](../../rattle/moving_axes_general/NOTES.md)**, one call per move. The
 gripper doesn't stop above the boxes: it passes those points while already moving up or down, which rounds the corners
 of its path, and it passes the middle of each crossing at full speed. All three axes take exactly the same time for each
 move. That time is at most one binary64 number later than the shortest one in which all three can end exactly on target.

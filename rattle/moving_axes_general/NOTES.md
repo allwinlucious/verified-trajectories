@@ -3,7 +3,7 @@
 [`solve::moving`](src/solve.rt) brings several joints from `(0, v0, a0)` to `(D, vf, af)` in **one common duration `T`, the earliest one but for
 rounding**, each under its own limits on speed, acceleration and jerk. Every joint may already be moving and accelerating, and may have to arrive so.
 [spec/fixed-duration-general.md](../../spec/fixed-duration-general.md#several-joints) says in words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT.
-Everything is proved: no axioms, no unproved modules. [`moving_axes`](../moving_axes/NOTES.md) is the older solver for zero acceleration at both ends.
+Everything is proved: no axioms, no unproved modules.
 
 ## What is proved
 

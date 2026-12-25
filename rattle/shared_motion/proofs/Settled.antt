@@ -1,0 +1,206 @@
+-- What the solver's answers for the other three kinds of joint are as motions of the program.
+from Prim.Native.Nat use zero, ◌^◌
+from RattleGenerated.Prelude use Bool, [], ℕ, ⊤, cond, eqb, false, true, ◌≡◌, ◌&&◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌-◌ as ◌-ₙ◌
+from Rattle.fixed_duration_state.specs use cover, Drives, gap, JointV, Limit, mag, miss, RowV, turned, Valid, last
+from Rattle.motion.specs.Lemmas.FiniteWords use room, room-small, size-finite
+from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, nonneg
+from Rattle.shared_motion.crate.proofs.Blend use itself, one-is, timed
+from Rattle.shared_motion.crate.proofs.Level use ends-at, goes, inside, pick, Sits
+from Rattle.shared_motion.crate.proofs.Walk use beyond, scale-up, which, within
+from Rattle.shared_motion.specs use
+    Ends, Finite, Formed, Levelled, KeepsPositionPlain, KeepsVelocityJerk, KeepsVelocityPlain, Levels, ONE, Size, State3, advance, along, at, level, reference, short, sign, signed, square, value, whole
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use leb→≤, total, ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The motion that the program writes.
+abbrev pub made : (kind : ℕ) → (d : Bool) → (t j x p v a pf w f : ℕ) → sample-Shared
+made kind d t j x p v a pf w f = record {
+  kind = kind; down = cond d 1 0; t = t; j = j; p0 = p; v0 = v; a0 = a; pf = pf; vf = w; af = f; weight = 0;
+  l0 = x; l1 = 0; l2 = 0; l3 = 0; l4 = 0; h0 = 0; h1 = 0; h2 = 0; h3 = 0; h4 = 0;
+  rp = p; rv = v; ra = a; rvf = w; raf = f; num = ONE; den = ONE;
+}
+
+and-left : (x y : Bool) → (x && y) ≡ true → x ≡ true
+and-left true y e = refl
+and-left false y e = e
+
+and-right : (x y : Bool) → (x && y) ≡ true → y ≡ true
+and-right true y e = e
+and-right false true e = refl
+and-right false false e = e
+
+direction : (d : Bool) → eqb (cond d 1 0) 1 ≡ d
+direction true = refl
+direction false = refl
+
+mag-turned : (d : Bool) (x : ℚ) → mag (turned d x) ≡ mag x
+mag-turned false x = refl
+mag-turned true x =
+    pick (λ y. mag (qneg x) ≡ y) (leb Q0 x) x (qneg x)
+      (λ e. mag-neg (qneg x) x refl (within Q0 x e))
+      (λ e. let h = total _ _ (beyond Q0 x e) in mag-pos (qneg x) (lin h (reify atom) unfold follows in tt))
+
+-- For a joint with a level x that the solver answers.
+mod _ (d : Bool) (x t p q u w m r : ℕ) (ok : Valid (false, p, q, u, w, m, r)) (go : Drives t (false, p, q, u, w, m, r) (d, x)) where
+
+  abbrev s : ℚ
+  s = value r ⊠ value t
+  abbrev b : ℚ
+  b = turned d (value u)
+  abbrev c : ℚ
+  c = turned d (value w)
+  abbrev e : ℚ
+  e = turned d (value r ⊠ (value q ⊟ value p))
+
+  later : (leb (b ⊞ value x) (value m) && leb (cover b c s (value x)) e) ≡ true
+  later = and-right (leb (value x ⊞ mag (b ⊞ value x ⊟ c)) s) _ go.2
+
+  sits : Sits d (value x) (value u) (value w) s (value m)
+  sits =
+      (nonneg x go.0, within _ _ (and-left (leb (value x ⊞ mag (b ⊞ value x ⊟ c)) s) _ go.2), within _ _ (and-left _ _ later),
+       (ok.4.0, ok.4.1), (ok.5.0, ok.5.1))
+
+  under : cover b c s (value x) ≼ e
+  under = within _ _ (and-right (leb (b ⊞ value x) (value m)) _ later)
+
+  short-is : miss b c (value r ⊠ value (t -ₙ 1)) s x ≡ short r t u w x
+  short-is =
+      ap (λ z. gap x ⊠ s ⊞ (1 // 2) ⊠ (z ⊞ mag c) ⊠ (s ⊟ value r ⊠ value (t -ₙ 1))) (mag-turned d (value u))
+      ∙ ap (λ z. gap x ⊠ s ⊞ (1 // 2) ⊠ (mag (value u) ⊞ z) ⊠ (s ⊟ value r ⊠ value (t -ₙ 1))) (mag-turned d (value w))
+
+  over : e ≼ cover b c s (value x) ⊞ short r t u w x
+  over = subst (λ z. e ≼ cover b c s (value x) ⊞ z) short-is go.3
+
+  near : (d : Bool) (C M : ℚ) → C ≼ turned d (value r ⊠ (value q ⊟ value p)) → turned d (value r ⊠ (value q ⊟ value p)) ≼ C ⊞ M
+      → Size (value r ⊠ value p ⊞ signed d C ⊟ value r ⊠ value q) M
+  near true C M h k = (lin (h & k) (reify atom) unfold follows in tt, lin (h & k) (reify atom) unfold follows in tt)
+  near false C M h k = (lin (h & k) (reify atom) unfold follows in tt, lin (h & k) (reify atom) unfold follows in tt)
+
+  -- Where the walk ends: the integral of x at the target up to what the solver allows.
+  pub misses : (y : State3) → y.0 ≡ value u → y.1 ≡ value r ⊠ value p
+      → Size ((at (level d (value x) (value u) (value w) s) s y).0.1 ⊟ value r ⊠ value q) (short r t u w x)
+  misses y e0 e1 =
+      subst (λ z. Size (z ⊟ value r ⊠ value q) (short r t u w x))
+        (ap (λ z. z ⊞ signed d (cover b c s (value x))) (sym e1) ∙ sym (goes d (value x) (value u) (value w) s (value m) sits y e0))
+        (near d (cover b c s (value x)) (short r t u w x) under over)
+
+  pub stays : (y : State3) → y.0 ≡ value u → (τ : ℚ) → Q0 ≼ τ → Size (at (level d (value x) (value u) (value w) s) τ y).0.0 (value m)
+  stays y e0 = inside d (value x) (value u) (value w) s (value m) sits y e0
+
+  pub lands : (y : State3) → y.0 ≡ value u → (at (level d (value x) (value u) (value w) s) s y).0.0 ≡ value w
+  lands y e0 = ends-at d (value x) (value u) (value w) s (value m) sits y e0
+
+along-is : (kind : ℕ) (d : Bool) (t j x p v a pf w f : ℕ) (s : ℚ) → along (made kind d t j x p v a pf w f) s ≡ reference (made kind d t j x p v a pf w f) s
+along-is kind d t j x p v a pf w f s =
+    let m = made kind d t j x p v a pf w f in
+    itself (value ONE) (value ONE) (value p) (square m) (reference m s) one-is one-is
+
+pub velocity-jerk : (d : Bool) (x p t v w b f a j : ℕ) → Levels t (false, v, w, b, f, a, j) (d, x)
+    → KeepsVelocityJerk t (false, v, w, b, f, a, j) (d, x) (made 1 d t j x p v b 0 w f)
+velocity-jerk d x p t v w b f a j (ok, tl, go) =
+    let m = made 1 d t j x p v b 0 w f in
+    let y : State3 = (value b, value j ⊠ value v, (6 // (2 ^ 0)) ⊠ (value j ⊠ value j ⊠ value p)) in
+    let is : (s : ℚ) → (at (level d (value x) (value b) (value f) (whole m)) s y).0 ≡ along m s =
+        λ s. ap (λ k. (at (level k (value x) (value b) (value f) (whole m)) s y).0) (sym (direction d)) ∙ sym (along-is 1 d t j x p v b 0 w f s) in
+    ((λ s s0 end. subst (λ z. Size z.0 (value a)) (is s) (stays d x t v w b f a j ok go y refl s s0)),
+     ap (λ z. z.0) (sym (is (whole m))) ∙ lands d x t v w b f a j ok go y refl,
+     subst (λ z. Size (z.1 ⊟ value j ⊠ value w) (short j t b f x)) (is (whole m)) (misses d x t v w b f a j ok go y refl refl))
+
+one-way : (n : ℕ) (j : ℚ) → Q0 ≼ j → Size (sign n ⊠ j) j
+one-way n j j0 =
+    pick (λ z. Size (z ⊠ j) j) (eqb n 1) (1 // 1) (cond (eqb n 2) (qneg (1 // 1)) Q0)
+      (λ e. (lin j0 (reify atom) unfold follows in tt, lin j0 (reify atom) unfold follows in tt))
+      (λ e. pick (λ z. Size (z ⊠ j) j) (eqb n 2) (qneg (1 // 1)) Q0
+        (λ e. (lin j0 (reify atom) unfold follows in tt, lin j0 (reify atom) unfold follows in tt))
+        (λ e. (lin j0 (reify atom) unfold follows in tt, lin j0 (reify atom) unfold follows in tt)))
+
+times-size : (j z v : ℚ) → Q0 ≼ j → Size z v → Size (j ⊠ z) (j ⊠ v)
+times-size j z v j0 h = (lin (j0 ✕ h.0) (reify atom) unfold follows in tt, lin (j0 ✕ h.1) (reify atom) unfold follows in tt)
+
+limit0 : (a : ℕ) → Limit a → Q0 ≼ value a
+limit0 a h = lin h.0 (reify atom) unfold follows in tt
+
+pub limit-pos : (a : ℕ) → Limit a → Q0 ≺ value a
+limit-pos a h = λ back. lin (back & h.0) (reify atom) unfold follows in tt
+
+pub position-plain : (d : Bool) (x t p q u w v a : ℕ) → Levels t (false, p, q, u, w, v, a) (d, x)
+    → KeepsPositionPlain t (false, p, q, u, w, v, a) (d, x) (made 2 d t a x p u 0 q w 0)
+position-plain d x t p q u w v a (ok, tl, go) =
+    let m = made 2 d t a x p u 0 q w 0 in
+    let A = value a in
+    let y : State3 = (value u, A ⊠ value p, Q0) in
+    let g : Bool → ℚ → State3 = λ k s. let z = at (level k (value x) (value u) (value w) (whole m)) s y in (sign z.1 ⊠ A, A ⊠ z.0.0, (6 // (2 ^ 0)) ⊠ (A ⊠ z.0.1)) in
+    let is : (s : ℚ) → g d s ≡ along m s = λ s. ap (λ k. g k s) (sym (direction d)) ∙ sym (along-is 2 d t a x p u 0 q w 0 s) in
+    let a0 = limit0 a ok.3 in
+    let gone = (at (level d (value x) (value u) (value w) (whole m)) (whole m) y).0.1 in
+    let six : (6 // (2 ^ 0)) ⊠ (A ⊠ gone) ⊟ square m ⊠ value q ≡ (6 // (2 ^ 0)) ⊠ (A ⊠ (gone ⊟ A ⊠ value q)) = ring (reify atom) (unfold alike in tt) in
+    let far = times-size A _ _ a0 (misses d x t p q u w v a ok go y refl refl) in
+    ((λ s s0 end. subst (λ z. Size z.0 A × Size z.1 (A ⊠ value v)) (is s)
+        (one-way (at (level d (value x) (value u) (value w) (whole m)) s y).1 A a0, times-size A _ _ a0 (stays d x t p q u w v a ok go y refl s s0))),
+     ap (λ z. z.1) (sym (is (whole m))) ∙ ap (λ z. A ⊠ z) (lands d x t p q u w v a ok go y refl),
+     subst (λ z. Size (z.2 ⊟ square m ⊠ value q) ((6 // (2 ^ 0)) ⊠ (A ⊠ short a t u w x))) (is (whole m))
+       (subst (λ z. Size z ((6 // (2 ^ 0)) ⊠ (A ⊠ short a t u w x))) (sym six)
+         (lin (far.0) (reify atom) unfold follows in tt, lin (far.1) (reify atom) unfold follows in tt)))
+
+pub one-pos : Q0 ≺ value ONE
+one-pos = subst (λ x. Q0 ≺ x) (sym one-is) (λ back. lin back (reify atom) unfold follows in tt)
+
+-- Every limit is below 1e9, so its word is finite.
+pub limit-finite : (r : ℕ) → Limit r → Finite r
+limit-finite r h =
+    let top = total _ _ h.1 in
+    size-finite r room (lin (h.0) (reify atom) unfold follows in tt) (lin top (reify atom) unfold follows in tt) room-small
+
+steady : (d : Bool) (x a s : ℚ) → Q0 ≼ x → x ≼ a → Size (signed d x ⊞ Q0 ⊠ s) a
+steady true x a s h k = (lin (h & k) (reify atom) unfold follows in tt, lin (h & k) (reify atom) unfold follows in tt)
+steady false x a s h k = (lin (h & k) (reify atom) unfold follows in tt, lin (h & k) (reify atom) unfold follows in tt)
+
+steady-end : (d : Bool) (x t v w g : ℚ) (o j : ℚ) → j ≡ 1 // (2 ^ 0) → x ⊠ t ≼ turned d (w ⊟ v) → turned d (w ⊟ v) ≼ x ⊠ t ⊞ g
+    → Size ((advance Q0 (j ⊠ t) (signed d x, j ⊠ v, o)).1 ⊟ j ⊠ w) g
+steady-end true x t v w g o j e h k =
+    subst (λ j. Size ((advance Q0 (j ⊠ t) (signed true x, j ⊠ v, o)).1 ⊟ j ⊠ w) g) (sym e)
+      (lin (h & k) (reify atom) unfold follows in tt, lin (h & k) (reify atom) unfold follows in tt)
+steady-end false x t v w g o j e h k =
+    subst (λ j. Size ((advance Q0 (j ⊠ t) (signed false x, j ⊠ v, o)).1 ⊟ j ⊠ w) g) (sym e)
+      (lin (h & k) (reify atom) unfold follows in tt, lin (h & k) (reify atom) unfold follows in tt)
+
+pub velocity-plain : (d : Bool) (x p t v w b f c a : ℕ) → Levels t (true, v, w, b, f, c, a) (d, x)
+    → KeepsVelocityPlain t (true, v, w, b, f, c, a) (d, x) (made 3 d t ONE x p v 0 0 w 0)
+velocity-plain d x p t v w b f c a (ok, tl, go) =
+    let m = made 3 d t ONE x p v 0 0 w 0 in
+    let J = value ONE in
+    let O = (6 // (2 ^ 0)) ⊠ (J ⊠ J ⊠ value p) in
+    let g : Bool → ℚ → State3 = λ k s. advance Q0 s (signed k (value x), J ⊠ value v, O) in
+    let is : (s : ℚ) → g d s ≡ along m s = λ s. ap (λ k. g k s) (sym (direction d)) ∙ sym (along-is 3 d t ONE x p v 0 0 w 0 s) in
+    ((λ s s0 end. subst (λ z. Size z.0 (value a)) (is s) (steady d (value x) (value a) s (nonneg x go.0) go.2)),
+     subst (λ z. Size (z.1 ⊟ J ⊠ value w) (gap x ⊠ value t)) (is (whole m))
+       (steady-end d (value x) (value t) (value v) (value w) (gap x ⊠ value t) O J one-is go.3 go.4))
+
+pub formed-level : (kind : ℕ) (d : Bool) (t j x p v a pf w f : ℕ) → 1 ≤ₙ kind → kind ≤ₙ 3 → t ≤ₙ last → Finite p × Finite v × Finite a × Finite pf × Finite w × Finite f × Finite j × Finite x
+    → Q0 ≺ value j → Formed (made kind d t j x p v a pf w f)
+formed-level kind d t j x p v a pf w f k1 k3 tl fin jp =
+    let dur = timed t tl in
+    let z : Finite 0 = omega in
+    let o : Finite ONE = omega in
+    let dn : cond d 1 0 ≤ₙ 1 = grind in
+    ((k3, dn, omega, λ e. absurd omega), (fin.0, fin.1, fin.2, fin.3), (fin.4, fin.5, dur.0, fin.6), (z, fin.7, z, z), (z, z, z, z), (z, z, fin.0, fin.1), (fin.2, fin.4, fin.5, o), o,
+     jp, subst (λ x. Q0 ≺ x) (sym one-is) (λ back. lin back (reify atom) unfold follows in tt), dur.1)
+
+-- The written record, from what `levelled` says of each of its numbers.
+abbrev pub Rest : sample-Shared → Type 0
+Rest m =
+    (m.weight ≡ 0) × (m.l1 ≡ 0) × (m.l2 ≡ 0) × (m.l3 ≡ 0) × (m.l4 ≡ 0) × (m.h0 ≡ 0) × (m.h1 ≡ 0) × (m.h2 ≡ 0) × (m.h3 ≡ 0) × (m.h4 ≡ 0)
+
+pub made-is : (kind : ℕ) (d : Bool) (t j x p v a pf w f : ℕ) (m : sample-Shared) → Levelled kind t j (d, x) m → Ends m p v a pf w f → Rest m
+    → made kind d t j x p v a pf w f ≡ m
+made-is kind d t j x p v a pf w f m h e z = λ r. record {
+  kind = sym h.0 r; down = sym h.1 r; t = sym h.2 r; j = sym h.3 r; l0 = sym h.4 r;
+  p0 = sym e.0 r; v0 = sym e.1 r; a0 = sym e.2 r; pf = sym e.3 r; vf = sym e.4 r; af = sym e.5 r;
+  weight = sym z.0 r; l1 = sym z.1 r; l2 = sym z.2 r; l3 = sym z.3 r; l4 = sym z.4 r;
+  h0 = sym z.5 r; h1 = sym z.6 r; h2 = sym z.7 r; h3 = sym z.8 r; h4 = sym z.9 r;
+  rp = (sym e.0 ∙ sym h.5.0) r; rv = (sym e.1 ∙ sym h.5.1) r; ra = (sym e.2 ∙ sym h.5.2) r; rvf = (sym e.4 ∙ sym h.5.3) r; raf = (sym e.5 ∙ sym h.5.4) r;
+  num = sym h.5.5 r; den = sym h.5.6 r;
+}

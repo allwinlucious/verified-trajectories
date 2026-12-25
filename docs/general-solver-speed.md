@@ -157,8 +157,8 @@ be timed there, because the machine was not available:
   take 133, 166, 551, 589 µs with step three and 15, 169, 595, 632 µs in the final binary. A one-minute random search there found nothing above 0.18 ms in the final binary, so such a
   search misses slow inputs. On the Xeon it found 0.97 ms in the version timed there, on the last of these four inputs.
   Nothing bounds the time of a call.
-* **Same output.** Byte-identical on 23,497 cases of the general solver and 152,090 of the other three state solvers. `fixed_duration` and `moving_axes`, which use the
-  shared numbers through `position_jerk_state`, give the same 7,500 answers as before.
+* **Same output.** Byte-identical on 23,497 cases of the general solver and 152,090 of the other three state solvers. `fixed_duration` and `moving_axes`, two solvers removed since,
+  used the shared numbers through `position_jerk_state` and gave the same 7,500 answers as before.
 * **Proof.** `Answer` did not change. Most functions of the second solver are proved automatically, like their exact twins. By hand are the rounding of a product and
   a sum, the two searches, and that an answer which is there is the one of `specs.solve` (`Known`).
 * **Found by the proof.** The prototype could turn a bound that means *nothing known* into one that means something, in a sum of numbers of very different size. All

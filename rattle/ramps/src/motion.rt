@@ -12,6 +12,7 @@ fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
     ensures below { result.0 < hi }
     ensures positive { 0 < result.1 }
     ensures bounded { result.1 ≤ specs.top }
+    ensures exact { (result.0 ≡ specs.probe lo hi guess step) × (result.1 ≡ specs.stride lo hi guess step) }
 {
     let wider = if step < 576460752303423488 { step * 8 } else { step };
     if guess <= lo {
@@ -23,13 +24,16 @@ fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
     }
 }
 
-// Bracket x + y*t = q (or sqrt(q)) between adjacent binary64 words.
+// Bracket x + y*t = q (or sqrt(q)) between adjacent binary64 words: the lower one, and how many words were tried.
 #[total]
-fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64, guess: u64, step: u64) -> u64
+fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
     requires { (lo < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) × (x.now.1 ≤ 20000) × (y.now.1 ≤ 20000) × (q.now.1 ≤ 20000) }
-    ensures { specs.Bracket x.now.0 y.now.0 q.now.0 root lo hi result }
+    ensures { specs.Bracket x.now.0 y.now.0 q.now.0 root lo hi result.0 }
+    ensures count { (fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ specs.probes fuel lo hi guess step result.0 }
+    ensures most { result.1 ≤ 93 }
+    ensures probes { (n k : ℕ) → specs.Fits lo hi step n k → result.1 ≤ specs.left lo hi guess step n k }
 {
-    if hi == lo + 1 { return lo; }
+    if hi == lo + 1 { return (lo, 0); }
     let next = pick(lo, hi, guess, step);
     let mid = next.0;
     let v = plus(x, &times(y, &decode(mid)));
@@ -38,11 +42,12 @@ fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64, guess: u64, step: u
     } else {
         at_most(&v, q)
     };
-    if low {
+    let rest = if low {
         search(x, y, q, root, mid, hi, guess, next.1)
     } else {
         search(x, y, q, root, lo, mid, guess, next.1)
-    }
+    };
+    (rest.0, rest.1 + 1)
 }
 
 // The ideal phases of a move, or None when they sum to more than 7000 s. The comparison is exact.
@@ -54,6 +59,21 @@ pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D, given: (u64, u64, u64, u6
     }
     ensures { specs.Picked b.now.0 c.now.0 a.now.0 j.now.0 m.now.0 q.now.0 result }
 {
+    let mut tried = 0;
+    solve_counted(b, c, a, j, m, q, given, &mut tried)
+}
+
+/// The same, and adds to `tried` how many words its searches tried: at most three searches of at most 93.
+#[total]
+pub fn solve_counted(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D, given: (u64, u64, u64, u64, u64, u64, bool), tried: &mut u64) -> Option<(u64, u64, u64)>
+    requires {
+        (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (a.now.1 ≤ 1074)
+        × (j.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × (q.now.1 ≤ 10000)
+    }
+    requires room { tried.old ≤ 1000000 }
+    ensures { specs.Picked b.now.0 c.now.0 a.now.0 j.now.0 m.now.0 q.now.0 result }
+    ensures steps { tried.new ≤ tried.old + 279 }
+{
     let top = 4805340802404319232; // Encoding of 2^44, above every phase duration.
     let span = times(&constant(7000, 0), j);
     if at_most(q, &times(m, m)) {
@@ -62,7 +82,10 @@ pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D, given: (u64, u64, u64, u6
             return None;
         }
         let guess = crate::guess::guesses(0, given);
-        return Some((search(b, j, m, false, 0, top, guess.0, 1), 0, search(c, j, m, false, 0, top, guess.2, 1)));
+        let r = search(b, j, m, false, 0, top, guess.0, 1);
+        let s = search(c, j, m, false, 0, top, guess.2, 1);
+        *tried += r.1 + s.1;
+        return Some((r.0, 0, s.0));
     }
     let aa = times(a, a);
     if at_most(q, &aa) {
@@ -75,7 +98,10 @@ pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D, given: (u64, u64, u64, u6
             return None;
         }
         let guess = crate::guess::guesses(1, given);
-        Some((search(b, j, q, true, 0, top, guess.0, 1), 0, search(c, j, q, true, 0, top, guess.2, 1)))
+        let r = search(b, j, q, true, 0, top, guess.0, 1);
+        let s = search(c, j, q, true, 0, top, guess.2, 1);
+        *tried += r.1 + s.1;
+        Some((r.0, 0, s.0))
     } else {
         // j a T* = a^2 - a (b + c) + q
         if !at_most(&plus(&sub(&aa, &times(a, &plus(b, c))), q), &times(&span, a)) {
@@ -83,6 +109,9 @@ pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D, given: (u64, u64, u64, u6
         }
         let guess = crate::guess::guesses(2, given);
         let hold = search(&constant(0, 0), &times(j, a), &sub(q, &aa), false, 0, top, guess.1, 1);
-        Some((search(b, j, a, false, 0, top, guess.0, 1), hold, search(c, j, a, false, 0, top, guess.2, 1)))
+        let r = search(b, j, a, false, 0, top, guess.0, 1);
+        let s = search(c, j, a, false, 0, top, guess.2, 1);
+        *tried += r.1 + hold.1 + s.1;
+        Some((r.0, hold.0, s.0))
     }
 }

@@ -1,0 +1,106 @@
+-- A motion whose two rows the solver drives keeps the limits and ends at the target, as the program walks it.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, List, ℕ, ⊤, ◌∷◌, ◌≡◌
+from Rattle.fixed_duration_general.specs.Contract use At, blend, course, lasting, lasts, pacing, Small
+from Rattle.position_jerk_general.specs.Contract use slack
+from Rattle.shared_motion.crate.proofs.Transfer use Fits, Stands, nonneg, radd, rmul, rneg, rsub, same, walked
+from Rattle.shared_motion.crate.proofs.Walk use scale-up
+from Rattle.shared_motion.specs use Phase, Size, State3, at, mix, mixed, scaled
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects, ≤_refl
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Solver.Order use neg-≤-abs, ≤-abs
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub down-to : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x ≤ y → a ≼ b
+down-to {x} {y} {a} {b} h k le = rat_reflects a b (subst (λ z. z ≤ rat b) h (subst (λ z. x ≤ z) k le))
+
+-- What two motions of the duration T do together, whose weight is M.
+abbrev pub Pair : (T M A V : ℝ) → (u b w f d : ℝ) → (e g : ℝ) → (rs ts : List (ℝ × ℝ)) → Type 1
+Pair T M A V u b w f d e g rs ts =
+    (lasts rs ≡ T) × (lasts ts ≡ T)
+    × ((s x u' b' y w' f' : ℝ) → At rs 𝟘 u b s x u' b' → At ts 𝟘 u b s y w' f' → Small A (blend M b' f') × Small V (blend M u' w'))
+    × ((x u' b' y w' f' : ℝ) → At rs 𝟘 u b T x u' b' → At ts 𝟘 u b T y w' f'
+        → (blend M b' f' ≡ f) × Small e (blend M u' w' - w) × Small g (blend M x y - d))
+
+two-sided : (m x : ℝ) → Small m x → (neg m ≤ x) × (x ≤ m)
+two-sided m x h =
+    (lin (h & neg-≤-abs ℝ_algebra x) (reify atom) unfold follows in tt, lin (h & ≤-abs ℝ_algebra x) (reify atom) unfold follows in tt)
+
+pub sized : (m x : ℝ) (b y : ℚ) → m ≡ rat b → x ≡ rat y → Small m x → Size y b
+sized m x b y hm hx h = let g = two-sided m x h in (down-to (rneg hm) hx g.0, down-to hx hm g.1)
+
+-- The same after a factor J at least 0.
+pub sized-by : (J m x : ℝ) (c b y : ℚ) → J ≡ rat c → 𝟘 ≤ J → m ≡ rat b → J * x ≡ rat y → Small m x → Size y (c ⊠ b)
+sized-by J m x c b y hj j0 hm hx h =
+    let g = two-sided m x h in
+    let k = rmul hj hm in
+    (down-to (rneg k) hx (lin (j0 ✕ g.0) (reify atom) unfold follows in tt), down-to hx k (lin (j0 ✕ g.1) (reify atom) unfold follows in tt))
+
+blended : (M x y : ℝ) (m a b : ℚ) → M ≡ rat m → x ≡ rat a → y ≡ rat b → blend M x y ≡ rat (mixed m a b)
+blended M x y m a b hm hx hy = radd (rmul (rsub (same (1 // (2 ^ 0))) hm) hx) (rmul hm hy)
+
+scaled-blend : (J M x y : ℝ) → J * blend M x y ≡ blend M (J * x) (J * y)
+scaled-blend J M x y = ring (reify atom) (unfold alike in tt)
+
+placed-blend : (J M p x y : ℝ) → rat (6 // 1) * (J * J * (p + blend M x y)) ≡ blend M (rat (6 // 1) * (J * J * (p + x))) (rat (6 // 1) * (J * J * (p + y)))
+placed-blend J M p x y = ring (reify atom) (unfold alike in tt)
+
+-- The state of the program at its start.
+pub begun : (j p v a : ℚ) → Stands (rat j) (rat p) (scaled j p v a) 𝟘 (rat v) (rat a)
+begun j p v a =
+    (refl, rmul (same j) (same v),
+     rmul (same (6 // 1)) (rmul (rmul (same j) (same j)) (to_≡ {x = rat p + 𝟘} (lin tt (reify atom) unfold follows in tt) ∙ same p)))
+
+-- The mix stands for the mix of the two motions.
+together : (J p M : ℝ) (m : ℚ) (y z : State3) (x u b x' u' b' : ℝ) → M ≡ rat m → Stands J p y x u b → Stands J p z x' u' b'
+    → Stands J p (mix m y z) (blend M x x') (blend M u u') (blend M b b')
+together J p M m y z x u b x' u' b' hm h k =
+    (blended M b b' m y.0 z.0 hm h.0 k.0,
+     scaled-blend J M u u' ∙ blended M _ _ m y.1 z.1 hm h.1 k.1,
+     placed-blend J M p x x' ∙ blended M _ _ m y.2 z.2 hm h.2 k.2)
+
+-- What the program computes at the time s.
+abbrev pub walks : (j p v a m : ℚ) → (ps qs : List Phase) → ℚ → State3
+walks j p v a m ps qs s = mix m (at ps s (scaled j p v a)).0 (at qs s (scaled j p v a)).0
+
+pub kept : (j p v b m A V T : ℚ) (i w f d e g : ℝ) (ps qs : List Phase) (rs ts : List (ℝ × ℝ)) → rat j * i ≡ 𝟙 → 𝟘 ≤ i → Q0 ≼ j
+    → Fits (rat j) i ps rs → Fits (rat j) i qs ts → Pair (rat T) (rat m) (rat A) (rat V) (rat v) (rat b) w f d e g rs ts
+    → (s : ℚ) → Q0 ≼ s → s ≼ j ⊠ T
+    → Size (walks j p v b m ps qs s).0 A × Size (walks j p v b m ps qs s).1 (j ⊠ V)
+kept j p v b m A V T i w f d e g ps qs rs ts one i0 j0 fp fq pair s s0 end =
+    let bound : i * rat s ≤ rat T =
+        let r = rat_mono s (j ⊠ T) end in
+        let k = rmul (same j) (same T) in
+        lin (i0 ✕ r & multiple i (of_≡ k) & multiple (rat T) (of_≡ one)) (reify atom) unfold follows in tt in
+    let x = walked (rat j) i (rat p) one i0 ps rs fp s s0 (subst (λ z. i * rat s ≤ z) (sym pair.0) bound) (scaled j p v b) 𝟘 (rat v) (rat b) (begun j p v b) in
+    let y = walked (rat j) i (rat p) one i0 qs ts fq s s0 (subst (λ z. i * rat s ≤ z) (sym pair.1) bound) (scaled j p v b) 𝟘 (rat v) (rat b) (begun j p v b) in
+    let h = pair.2 (i * rat s) x.0 x.1 x.2 y.0 y.1 y.2 x.4 y.4 in
+    let t = together (rat j) (rat p) (rat m) m (at ps s (scaled j p v b)).0 (at qs s (scaled j p v b)).0 x.0 x.1 x.2 y.0 y.1 y.2 (same m) x.3 y.3 in
+    (sized (rat A) _ A _ (same A) t.0 h.0, sized-by (rat j) (rat V) _ j V _ (same j) (rat_mono Q0 j j0) (same V) t.1 h.1)
+
+-- And at the end.
+pub ended : (j p v b m A V T W F D E G : ℚ) (i : ℝ) (ps qs : List Phase) (rs ts : List (ℝ × ℝ)) → rat j * i ≡ 𝟙 → 𝟘 ≤ i → Q0 ≼ j → Q0 ≼ T
+    → Fits (rat j) i ps rs → Fits (rat j) i qs ts → Pair (rat T) (rat m) (rat A) (rat V) (rat v) (rat b) (rat W) (rat F) (rat D) (rat E) (rat G) rs ts
+    → let x = walks j p v b m ps qs (j ⊠ T) in
+      (◌≡◌ {A = ℝ} (rat x.0) (rat F)) × Size (x.1 ⊟ j ⊠ W) (j ⊠ E) × Size (x.2 ⊟ (6 // (2 ^ 0)) ⊠ (j ⊠ j) ⊠ (p ⊞ D)) ((6 // (2 ^ 0)) ⊠ (j ⊠ j) ⊠ G)
+ended j p v b m A V T W F D E G i ps qs rs ts one i0 j0 t0 fp fq pair =
+    let s = j ⊠ T in
+    let J = rat j in
+    let time : i * rat s ≡ rat T =
+        to_≡ (lin (multiple i (of_≡ (rmul (same j) (same T))) & multiple (rat T) (of_≡ one)) (reify atom) unfold follows in tt) in
+    let s0 : Q0 ≼ s = scale-up j T j0 t0 in
+    let low : i * rat s ≤ rat T = lin (of_≡ time) (reify atom) unfold follows in tt in
+    let x = walked J i (rat p) one i0 ps rs fp s s0 (subst (λ z. i * rat s ≤ z) (sym pair.0) low) (scaled j p v b) 𝟘 (rat v) (rat b) (begun j p v b) in
+    let y = walked J i (rat p) one i0 qs ts fq s s0 (subst (λ z. i * rat s ≤ z) (sym pair.1) low) (scaled j p v b) 𝟘 (rat v) (rat b) (begun j p v b) in
+    let h = pair.3 x.0 x.1 x.2 y.0 y.1 y.2 (subst (λ t. At rs 𝟘 (rat v) (rat b) t x.0 x.1 x.2) time x.4) (subst (λ t. At ts 𝟘 (rat v) (rat b) t y.0 y.1 y.2) time y.4) in
+    let t = together J (rat p) (rat m) m (at ps s (scaled j p v b)).0 (at qs s (scaled j p v b)).0 x.0 x.1 x.2 y.0 y.1 y.2 (same m) x.3 y.3 in
+    let r0 = rat_mono Q0 j j0 in
+    let six : rat (6 // 1) * (J * J) ≡ rat ((6 // (2 ^ 0)) ⊠ (j ⊠ j)) = rmul (same (6 // 1)) (rmul (same j) (same j)) in
+    (sym t.0 ∙ h.0,
+     sized-by J (rat E) _ j E _ (same j) r0 (same E) (to_≡ (lin tt (reify atom) unfold follows in tt) ∙ rsub t.1 (rmul (same j) (same W))) h.1,
+     sized-by (rat (6 // 1) * (J * J)) (rat G) _ _ G _ six (lin (r0 ✕ r0) (reify atom) unfold follows in tt) (same G)
+       (ring (reify atom) (unfold alike in tt) ∙ rsub t.2 (rmul six (radd (same p) (same D)))) h.2)

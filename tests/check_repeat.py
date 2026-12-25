@@ -103,15 +103,19 @@ def axes_job(library, m, line):
     return run
 
 
-def joints_job(library, joints):
+def joints_job(library, joints, *settings):
     """motion_plan_joints for the joints of check_joint_modes, with the place that an error names."""
     def run():
         record = Record()
-        request = motion._Joints(len(joints))
+        request = motion._Joints(len(joints), 0, *settings)
         for i, joint in enumerate(joints):
             request.joints[i] = motion._joint(i, joint)
-        raw, place = room(motion._Trajectories), room(ctypes.c_uint32)
+        raw, place = room(motion._Moves), room(ctypes.c_uint32)
         record.call(library.motion_plan_joints(ctypes.byref(request), ctypes.byref(raw), ctypes.byref(place)), raw, place)
+        for move in (raw.joints[i] for i in range(len(joints))):
+            state, seconds = room(motion._State), room(ctypes.c_double)
+            record.call(library.motion_move_duration(ctypes.byref(move), ctypes.byref(seconds)), seconds)
+            record.call(library.motion_move_sample(ctypes.byref(move), 0.3, ctypes.byref(state)), state)
         return record.done()
     return run
 

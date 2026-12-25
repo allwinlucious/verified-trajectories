@@ -127,6 +127,21 @@ class Wrapper(unittest.TestCase):
         self.assertEqual([(a.start, a.target, a.limits.v_max, a.limits.a_max, a.limits.j_max) for a in request.axes[:2]],
                          [(1, 3, 5, 7, 9), (2, 4, 6, 8, 10)])
 
+    def test_joints_that_move_reach_plan_joints(self):
+        good = dict(start=[(1, 2, 3), 4], target=[5, (6, 7, 8)], v_max=[1, 2], a_max=[3, 4], j_max=[5, math.inf])
+        for line, mode in ((False, 0), (True, 2)):
+            self.assertEqual(len(motion.plan_axes(**good, line=line)), 2)
+            request = self.library.motion_plan_joints.call_args.args[0]
+            self.assertEqual([(j.mode, j.control, j.current.p, j.current.v, j.current.a, j.target.p, j.target.v, j.target.a,
+                               j.limits.v_max, j.limits.a_max, j.limits.j_max) for j in request.joints[:2]],
+                             [(mode, 0, 1, 2, 3, 5, 0, 0, 1, 3, 5), (mode, 0, 4, 0, 0, 6, 7, 8, 2, 4, math.inf)])
+        self.library.motion_plan_joints.reset_mock()
+        for wrong in (dict(start=[(1, 2, 3)]), dict(start=[(1, 2), 4]), dict(target=[None, (6, 7, 8)]), dict(v_max=[1]),
+                      dict(v_max=[1, (1, 2, 3)]), dict(line=1), dict(start=[(1, 2, 3)] * 33), dict(j_max=5)):
+            with self.subTest(wrong=wrong), self.assertRaises(motion.InvalidInput):
+                motion.plan_axes(**{**good, **wrong})
+        self.library.motion_plan_joints.assert_not_called()
+
     def test_joints_with_modes_of_wrong_shapes_and_types(self):
         good = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
         for joints in ([], [good] * 33, None, 5, [None], [good, ((0, 0, 0), (1, 0, 0), 1, 1)], itertools.repeat(good)):
@@ -157,7 +172,7 @@ class Wrapper(unittest.TestCase):
                 return code
             return plan
 
-        for code, error in ((1, motion.InvalidInput), (2, motion.TrajectoryDuration), (3, motion.CommonDuration),
+        for code, error in ((1, motion.InvalidInput), (2, motion.TrajectoryDuration), (3, motion.NoLine),
                             (4, motion.SpeedLimit)):
             for place, joint in ((0, 0), (31, 31), (2**32 - 1, None)):
                 self.library.motion_plan_joints.side_effect = library(code, place)

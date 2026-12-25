@@ -1,9 +1,9 @@
 # The verified code
 
-Nineteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
+Seventeen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
-what the proof covers, how it was tested). [The library](library.md) uses all but `recovery`, `unlimited`, `queries`,
-`durations`, the three `fixed_duration` crates and the two `moving_axes` crates, which are separate programs.
+what the proof covers, how it was tested). [The library](library.md) uses all but `recovery`, `unlimited` and `queries`,
+which are separate programs.
 
 | Crate | Functions | Notes |
 |---|---|---|
@@ -20,11 +20,9 @@ what the proof covers, how it was tested). [The library](library.md) uses all bu
 | [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `position_state` and `position_jerk_general` (not yet used by the library) | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
 | [`queries`](../rattle/queries/), the least and greatest position of a planned motion, and when it is at a position (not yet used by the library) | `extrema`, `first_time_at` | [notes](../rattle/queries/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
-| [`fixed_duration`](../rattle/fixed_duration/), one moving joint in exactly the given duration, zero end accelerations | `fixed` | [notes](../rattle/fixed_duration/NOTES.md) |
 | [`fixed_duration_general`](../rattle/fixed_duration_general/), one joint in exactly the given duration, any end accelerations | `fixed` | [notes](../rattle/fixed_duration_general/NOTES.md) |
 | [`fixed_duration_state`](../rattle/fixed_duration_state/), one joint in exactly the given duration, without a jerk limit or controlled by velocity | `fixed`, `step` | [notes](../rattle/fixed_duration_state/NOTES.md) |
 | [`durations`](../rattle/durations/), several joints of all kinds in any state, with a minimum duration or in whole control cycles | `minimum`, `cycles` | [notes](../rattle/durations/NOTES.md) |
-| [`moving_axes`](../rattle/moving_axes/), several moving joints together, zero end accelerations | `moving` | [notes](../rattle/moving_axes/NOTES.md) |
 | [`moving_axes_general`](../rattle/moving_axes_general/), several moving joints together, any end accelerations | `moving` | [notes](../rattle/moving_axes_general/NOTES.md) |
 
 AI agents wrote them in a [clean room](clean-room.md): they saw the spec and Rattle's documentation, never Ruckig or
@@ -37,7 +35,9 @@ a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/mo
 the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it,
 [`joint_modes`](../rattle/joint_modes/NOTES.md) several joints with a mode each,
 [`joint_loop`](../rattle/joint_loop/NOTES.md) the control loop and protective stop for those,
-[`any_joints`](../rattle/any_joints/NOTES.md) one list for joints of all kinds under `durations`, and
+[`any_joints`](../rattle/any_joints/NOTES.md) one list for joints of all kinds under `durations`,
+[`shared_motion`](../rattle/shared_motion/NOTES.md) the state of a joint of a group at a time,
+[`group_motion`](../rattle/group_motion/NOTES.md) all joints of a group together, and
 [`ffi`](../rattle/ffi/) the C interface of `motion`, `controller`, `joint_modes` and `joint_loop`. The contracts of `ffi` say that each C function gives the library's
 answer; that a C caller's pointers are good is assumed.
 
@@ -63,15 +63,10 @@ contract names those phases, so nothing else is refused for its duration.
 [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md) (jerk-limited position from any state) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits from which every
 displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds.
-[`fixed_duration`](../rattle/fixed_duration/NOTES.md) and [`moving_axes`](../rattle/moving_axes/NOTES.md) are proved against
-[their spec](../spec/fixed-duration.md): any finite `D`, limits in `[1e-6, 1e9)`, end velocities within the velocity limit,
-zero end accelerations, durations at most `7e3 s`, and truthful errors. The common duration has a proved bound on one
-side only: it is at most one binary64 number later than the optimum. It can be earlier, because targets are met within a
-tolerance.
 [`fixed_duration_general`](../rattle/fixed_duration_general/NOTES.md) and [`moving_axes_general`](../rattle/moving_axes_general/NOTES.md) are proved against
 [their spec](../spec/fixed-duration-general.md): any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits
 from which every displacement can be reached, durations at most `7e3 s`, and truthful errors. Every allowed error is a share of `P T²`, with
-the acceleration `P` that the motion needs, and never more than a share of `V T`. The common duration is at most one binary64 number later than the optimum, and can be earlier, as above. The search for it
+the acceleration `P` that the motion needs, and never more than a share of `V T`. The common duration is at most one binary64 number later than the optimum, and can be earlier, because targets are met within a tolerance. The search for it
 makes at most 16 moves for each joint.
 
 [`recovery`](../rattle/recovery/NOTES.md) is proved against [its spec](../spec/recovery-1dof.md): any finite state,
@@ -133,12 +128,11 @@ a small move, because the first alone would also permit an answer that does not 
 | `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same |
 | `position_jerk_state` | position within `8·2⁻⁵²·v_max·T`, speed within `8·2⁻⁵²·v_max`, both plus underflow | position and speed relative to the speeds of the move (`arrives`); each phase time is fixed (`rounded`) |
 | `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact | position and speed relative to the speeds of the move (`precise`); the answer is fixed (`found`) |
-| `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact | position within `2⁻⁴⁴·max(\|v0\|·T, \|vf\|·T, D)`, plus underflow; never faster than four times what that asks for |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
 So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴`
-(`5.3e-23`), and the program gives that answer. The library's `plan` asks `position_state` for such moves instead. At the
-edge of underflow, up to `2⁻¹⁰⁰⁴` of the duration, the contracts of `fixed_duration` and `moving_axes` permit it too.
+(`5.3e-23`), and the program gives that answer. The library's `plan` asks `position_state` for such moves instead. For
+motions that need an acceleration of at most `2⁻³⁹⁹`, the contract of `fixed_duration_general` permits it too.
 
 In the library, `plan_axes` and `stop` pass the bounds of the last column on, and so does `plan` for each solver that it
 asks. Wrong programs that met the contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md).

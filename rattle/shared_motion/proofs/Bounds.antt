@@ -1,0 +1,126 @@
+-- The words of a row that the solver answers are finite: no phase is longer than the motion.
+from Prim.Native.Nat use zero, ◌^◌
+from RattleGenerated.Prelude use Bool, List, [], ℕ, ⊤, cond, eqb, false, true, inl, inr, ◌∷◌, ◌++◌, ◌≡◌, ◌⊎◌, ◌%◌, ◌<◌ as ◌≪◌
+from Rattle.fixed_duration_general.specs.Contract use lasts
+from Rattle.position_jerk_general.specs.Motion use distance, speed, Follows
+from Rattle.motion.specs.Lemmas.FiniteWords use room, room-small, size-finite
+from Rattle.shared_motion.crate.proofs.Transfer use Fits, radd, same
+from Rattle.shared_motion.crate.proofs.Kept use down-to
+from Rattle.shared_motion.specs use Finite, Phase, Size, apart, back, first, height, last, negative, ramps, rest, signed, turn, up, value
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as R
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- Every length is between 0 and s.
+abbrev pub Among : ℚ → List Phase → Type 0
+Among s [] = ⊤
+Among s (p ∷ ps) = (Q0 ≼ p.0) × (p.0 ≼ s) × Among s ps
+
+abbrev pub total : List Phase → ℚ
+total [] = Q0
+total (p ∷ ps) = p.0 ⊞ total ps
+
+pub among-left : (s : ℚ) (ps qs : List Phase) → Among s (ps ++ qs) → Among s ps
+among-left s [] qs h = tt
+among-left s (p ∷ ps) qs h = (h.0, h.1, among-left s ps qs h.2)
+
+pub total-append : (ps qs : List Phase) → total (ps ++ qs) ≡ total ps ⊞ total qs
+total-append [] qs = ring (reify atom) (unfold alike in tt)
+total-append (p ∷ ps) qs = ap (λ x. p.0 ⊞ x) (total-append ps qs) ∙ ring (reify atom) (unfold alike in tt)
+
+mod _ (J i : ℝ) (one : J * i ≡ 𝟙) (J0 : 𝟘 ≤ J) (v a : ℝ) (End : ℝ → ℝ → ℝ → Type 1) where
+
+  pub lasts0 : (rs : List (ℝ × ℝ)) (x u b : ℝ) → Follows v a rs x u b End → 𝟘 ≤ lasts rs
+  lasts0 [] x u b h = R.lin tt (reify atom) unfold R.follows in tt
+  lasts0 (r ∷ rs) x u b h =
+      let rest0 = lasts0 rs _ _ _ h.1 in
+      R.lin (h.0.0 R.& rest0) (reify atom) unfold R.follows in tt
+
+  pub among : (s : ℚ) (ps : List Phase) (rs : List (ℝ × ℝ)) (x u b : ℝ) → Fits J i ps rs → Follows v a rs x u b End → J * lasts rs ≤ rat s → Among s ps
+  among s [] rs x u b f h le = tt
+  among s (p ∷ ps) [] x u b f h le = absurd f.lower
+  among s (p ∷ ps) (r ∷ rs) x u b f h le =
+      let len : J * r.1 ≡ rat p.0 =
+          R.to_≡ (R.lin (R.multiple J (R.of_≡ f.1) R.& R.multiple (rat p.0) (R.of_≡ one)) (reify atom) unfold R.follows in tt) in
+      let rest0 = lasts0 rs _ _ _ h.1 in
+      (down-to refl len (R.lin (J0 R.✕ h.0.0) (reify atom) unfold R.follows in tt),
+       down-to len refl (R.lin (J0 R.✕ rest0 R.& le) (reify atom) unfold R.follows in tt),
+       among s ps rs _ _ _ f.2 h.1 (R.lin (J0 R.✕ h.0.0 R.& le) (reify atom) unfold R.follows in tt))
+
+  pub total-is : (ps : List Phase) (rs : List (ℝ × ℝ)) → Fits J i ps rs → J * lasts rs ≡ rat (total ps)
+  total-is [] [] f = R.ring (reify atom) (unfold R.alike in tt)
+  total-is [] (r ∷ rs) f = absurd f.lower
+  total-is (p ∷ ps) [] f = absurd f.lower
+  total-is (p ∷ ps) (r ∷ rs) f =
+      R.to_≡ {x = J * lasts (r ∷ rs)} {y = rat p.0 + J * lasts rs}
+        (R.lin (R.multiple J (R.of_≡ f.1) R.& R.multiple (rat p.0) (R.of_≡ one)) (reify atom) unfold R.follows in tt)
+      ∙ radd (same p.0) (total-is ps rs f.2)
+
+-- The words of a row between two ramps from β and to φ.
+abbrev pub Bounded : (n p z h k : ℕ) → Type 0
+Bounded n p z h k = Size (value p) room × Size (value z) room × Size (value h) room × Size (value k) room
+
+start-size : (t : Bool) (x β s a : ℚ) → Size β a → Q0 ≼ first t x β → first t x β ≼ s → s ⊞ a ≼ room → Size x room
+start-size true x β s a b l h r = (lin (b.0 & b.1 & l & h & r) (reify atom) unfold follows in tt, lin (b.0 & b.1 & l & h & r) (reify atom) unfold follows in tt)
+start-size false x β s a b l h r = (lin (b.0 & b.1 & l & h & r) (reify atom) unfold follows in tt, lin (b.0 & b.1 & l & h & r) (reify atom) unfold follows in tt)
+
+end-size : (t : Bool) (x β s a : ℚ) → Size β a → Q0 ≼ last t x β → last t x β ≼ s → s ⊞ a ≼ room → Size x room
+end-size true x β s a b l h r = (lin (b.0 & b.1 & l & h & r) (reify atom) unfold follows in tt, lin (b.0 & b.1 & l & h & r) (reify atom) unfold follows in tt)
+end-size false x β s a b l h r = (lin (b.0 & b.1 & l & h & r) (reify atom) unfold follows in tt, lin (b.0 & b.1 & l & h & r) (reify atom) unfold follows in tt)
+
+-- A length between 0 and s, and one that must be 0.
+length-size : (x s a : ℚ) → Q0 ≼ a → Q0 ≼ x → x ≼ s → s ⊞ a ≼ room → Size x room
+length-size x s a a0 l h r = (lin (a0 & l & h & r) (reify atom) unfold follows in tt, lin (a0 & h & r) (reify atom) unfold follows in tt)
+
+none-size : (x s a : ℚ) → Q0 ≼ a → Q0 ≼ s → x ≡ Q0 → s ⊞ a ≼ room → Size x room
+none-size x s a a0 s0 e r = subst (λ y. Size y room) (sym e) (length-size Q0 s a a0 (lin tt (reify atom) unfold follows in tt) s0 r)
+
+nothing : (x r : ℚ) → r ⊟ x ≡ r → x ≡ Q0
+nothing x r e =
+    let one : x ≡ r ⊟ (r ⊟ x) = ring (reify atom) (unfold alike in tt) in
+    let two : r ⊟ r ≡ Q0 = ring (reify atom) (unfold alike in tt) in
+    one ∙ ap (λ y. r ⊟ y) e ∙ two
+
+abbrev turn-of : Bool → Bool → (p z h k b f s : ℚ) → List Phase
+turn-of start t p z h k b f s = turn t start p z h k b f s
+
+-- What the phases of a row last together, when the row is numbered 0 or 2: the duration, less the word
+-- of the hold that the others leave.
+left-over : (t : Bool) (p z h k b f s : ℚ) → total (turn-of true t p z h k b f s) ≡ s ⊟ h
+left-over t p z h k b f s = ring (reify atom) (unfold alike in tt)
+
+right-over : (t : Bool) (p z h k b f s : ℚ) → total (turn-of false t p z h k b f s) ≡ s ⊟ k
+right-over t p z h k b f s = ring (reify atom) (unfold alike in tt)
+
+-- s is the longest length, r the duration of the row itself.
+pub bounded : (t : Bool) (n p z h k : ℕ) (β φ s r a : ℚ) → (n ≡ 0) ⊎ (n ≡ 1) ⊎ (n ≡ 2) → Size β a → Size φ a → Q0 ≼ s → s ⊞ a ≼ room
+    → Among s (ramps t n (value p) (value z) (value h) (value k) β φ r) → total (ramps t n (value p) (value z) (value h) (value k) β φ r) ≡ r
+    → Bounded n p z h k
+bounded t n p z h k β φ s r a (inl e) hb hf s0 small g sum =
+    let is : ramps t n (value p) (value z) (value h) (value k) β φ r ≡ turn-of true t (value p) (value z) (value h) (value k) β φ r = ap (λ m. ramps t m (value p) (value z) (value h) (value k) β φ r) e in
+    let g' = subst (Among s) is g in
+    let sum' = sym (left-over t (value p) (value z) (value h) (value k) β φ r) ∙ ap total (sym is) ∙ sum in
+    let a0 : Q0 ≼ a = lin (hb.0 & hb.1) (reify atom) unfold follows in tt in
+    (start-size t (value p) β s a hb g'.0 g'.1 small, end-size t (value z) φ s a hf g'.2.2.2.2.0 g'.2.2.2.2.1 small,
+     none-size (value h) s a a0 s0 (nothing (value h) r sum') small,
+     length-size (value k) s a a0 g'.2.2.2.0 g'.2.2.2.1 small)
+bounded t n p z h k β φ s r a (inr (inl e)) hb hf s0 small g sum =
+    let g' = subst (λ m. Among s (ramps t m (value p) (value z) (value h) (value k) β φ r)) e g in
+    let a0 : Q0 ≼ a = lin (hb.0 & hb.1) (reify atom) unfold follows in tt in
+    (start-size t (value p) β s a hb g'.0 g'.1 small, end-size t (value z) φ s a hf g'.2.2.2.2.2.2.0 g'.2.2.2.2.2.2.1 small,
+     length-size (value h) s a a0 g'.2.0 g'.2.1 small, length-size (value k) s a a0 g'.2.2.2.2.2.0 g'.2.2.2.2.2.1 small)
+bounded t n p z h k β φ s r a (inr (inr e)) hb hf s0 small g sum =
+    let is : ramps t n (value p) (value z) (value h) (value k) β φ r ≡ turn-of false t (value p) (value z) (value h) (value k) β φ r = ap (λ m. ramps t m (value p) (value z) (value h) (value k) β φ r) e in
+    let g' = subst (Among s) is g in
+    let sum' = sym (right-over t (value p) (value z) (value h) (value k) β φ r) ∙ ap total (sym is) ∙ sum in
+    let a0 : Q0 ≼ a = lin (hb.0 & hb.1) (reify atom) unfold follows in tt in
+    (start-size t (value p) β s a hb g'.0 g'.1 small, end-size t (value z) φ s a hf g'.2.2.2.2.0 g'.2.2.2.2.1 small,
+     length-size (value h) s a a0 g'.2.0 g'.2.1 small,
+     none-size (value k) s a a0 s0 (nothing (value k) r sum') small)
+
+pub word : (w : ℕ) → Size (value w) room → Finite w
+word w h = size-finite w room h.0 h.1 room-small

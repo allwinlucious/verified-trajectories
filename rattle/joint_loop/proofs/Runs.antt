@@ -13,9 +13,9 @@ from Rattle.joint_loop.specs use
     is-stopping, keeps, onward, spent, stays, unchanged, woven
 from Rattle.joint_loop.specs.Runs use Goes-on, Holding, One-motion, Run, Samples, Within-limits
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
-from Rattle.joint_modes.specs use grouped, head-or, tail
-from Rattle.joint_modes.types use joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off
-from Rattle.motion.specs use value, Size, Accelerates, Speeds
+from Rattle.joint_modes.specs use Accelerates, Speeds, end-pull, grouped, head-or, tail
+from Rattle.joint_modes.types use joints-Joint, joints-Mode, motion-Motion, Own, Time, IfNecessary, Line, Independent, Off
+from Rattle.motion.specs use value, Size
 from Rattle.motion.specs.Stop use Halts, Inside, Stops
 from Rattle.motion.types use input-Limits, input-State, sample-Trajectory
 from native.List use get_elem?
@@ -42,21 +42,21 @@ later true (suc n) more = grind_qf
 later false (suc n) more = refl
 
 -- One cycle of the motion.
-pub turn : (k : ℕ) (tr : sample-Trajectory) (m : ℕ) (δ : Float) (c new : several-Controller) (fresh : Bool) (out : several-Output)
+pub turn : (k : ℕ) (tr : motion-Motion) (m : ℕ) (δ : Float) (c new : several-Controller) (fresh : Bool) (out : several-Output)
     → Holding k tr m δ c → Followed c fresh (Ok (out, new))
     → ((o : control-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr (m + 1) δ o) × Holding k tr (m + 1) δ new
 turn k tr m δ c new fresh out (less, δ-is, (h, at, tr-is, m-is)) f =
     let g = went _ _ _ _ _ (f.1 k less) h at in
     let a = g.4.1 in
-    let one : Samples h.trajectory (h.count + 1) c.cycle g.0 = (a.0, a.1, a.2, a.4, λ more. a.3 ∙ later fresh h.count more) in
+    let one : Samples h.motion (h.count + 1) c.cycle g.0 = (a.0, a.1, a.2, a.4, λ more. a.3 ∙ later fresh h.count more) in
     let two = subst (λ t. Samples t (h.count + 1) c.cycle g.0) tr-is one in
     let three = subst (λ x. Samples tr (x + 1) c.cycle g.0) m-is two in
     ((g.0, g.2, subst (λ d. Samples tr (m + 1) d g.0) δ-is three),
      (subst (λ s. k < s) (sym f.7) less, f.5 ∙ δ-is,
-      (g.1, g.3, ap (λ y. y.trajectory) g.4.2 ∙ tr-is, ap (λ y. y.count) g.4.2 ∙ ap (λ x. x + 1) m-is)))
+      (g.1, g.3, ap (λ y. y.motion) g.4.2 ∙ tr-is, ap (λ y. y.count) g.4.2 ∙ ap (λ x. x + 1) m-is)))
 
 -- A joint that keeps its motion has it after a calculation.
-woven-kept : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (trs : List sample-Trajectory) (n : ℕ)
+woven-kept : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (trs : List motion-Motion) (n : ℕ)
     (h : several-Held) (j : joints-Joint) → get_elem? hs n ≡ Some h → get_elem? js n ≡ Some j → keeps now group h j ≡ true
     → get_elem? (woven now group hs js trs) n ≡ Some h
 woven-kept now group hs [] trs n h j at at' is = absurd (grind (at'))
@@ -66,11 +66,11 @@ woven-kept now group (x ∷ hs) (y ∷ js) trs nought h j at at' is =
     ap (λ xs. get_elem? xs nought) (woven-out now group x y hs js trs same) ∙ at
 woven-kept now group (x ∷ hs) (y ∷ js) trs (suc n) h j at at' is = woven-kept now group hs js _ n h j at at' is
 
-pub woven-long : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (trs : List sample-Trajectory) (n : ℕ)
+pub woven-long : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (trs : List motion-Motion) (n : ℕ)
     (h : several-Held) → get_elem? (woven now group hs js trs) n ≡ Some h → n < length (woven now group hs js trs)
 woven-long now group hs js trs n h at = some-inside _ n h at
 
-after : (k : ℕ) (tr : sample-Trajectory) (m : ℕ) (δ : Float) (c base : several-Controller) (js : List joints-Joint)
+after : (k : ℕ) (tr : motion-Motion) (m : ℕ) (δ : Float) (c base : several-Controller) (js : List joints-Joint)
     → Holding k tr m δ c → Goes-on k c js → follows c js ≡ false → Calculated c js base → Holding k tr m δ base
 after k tr m δ c base js held (inl f) other made = absurd (false≢true (sym other ∙ f))
 after k tr m δ c base js (less, δ-is, (h, at, tr-is, m-is)) (inr (h', j, at', at-j, is)) other ((few, (trs, _, base-is)), _) =
@@ -81,7 +81,7 @@ after k tr m δ c base js (less, δ-is, (h, at, tr-is, m-is)) (inr (h', j, at', 
      ap (λ b. b.cycle) base-is ∙ δ-is,
      (h, ap (λ b. get_elem? b.held k) base-is ∙ there ∙ ap Some same, tr-is, m-is))
 
-pub one-call : (k : ℕ) (tr : sample-Trajectory) (m : ℕ) (δ : Float) (c new : several-Controller) (js : List joints-Joint) (out : several-Output)
+pub one-call : (k : ℕ) (tr : motion-Motion) (m : ℕ) (δ : Float) (c new : several-Controller) (js : List joints-Joint) (out : several-Output)
     → Holding k tr m δ c → Goes-on k c js → Updates c js new (Ok out)
     → ((o : control-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr (m + 1) δ o) × Holding k tr (m + 1) δ new
 one-call k tr m δ c new js out held on (inl bad) = absurd (grind_qf (bad.1))
@@ -98,7 +98,7 @@ one-call k tr m δ c new js out held on (inr (few, updated)) =
     by is (inl (base, made, stepped)) = turn k tr m δ base new true out (after k tr m δ c base js held on is made) stepped
     by is (inr bad) = absurd (grind_qf (bad.2))
 
-holding : (N k : ℕ) (tr : sample-Trajectory) (m : ℕ) (δ : Float) (c : ℕ → several-Controller) (i : ℕ → List joints-Joint)
+holding : (N k : ℕ) (tr : motion-Motion) (m : ℕ) (δ : Float) (c : ℕ → several-Controller) (i : ℕ → List joints-Joint)
     (out : ℕ → several-Output) → Run N c i out → Holding k tr m δ (c 0) → ((n : ℕ) → n < N → Goes-on k (c n) (i n))
     → (n : ℕ) → n ≤ N → Holding k tr (m + n) δ (c n)
 holding N k tr m δ c i out run held on nought less = subst (λ x. Holding k tr x δ (c 0)) (omega) held
@@ -108,7 +108,7 @@ holding N k tr m δ c i out run held on (suc n) less =
     let sum : m + n + 1 ≡ m + suc n = omega in
     subst₂ (λ x y. Holding k tr x δ (c y)) sum (one-more n) next
 
-pub one-motion : (N k : ℕ) (tr : sample-Trajectory) (m : ℕ) (δ : Float) (c : ℕ → several-Controller) (i : ℕ → List joints-Joint)
+pub one-motion : (N k : ℕ) (tr : motion-Motion) (m : ℕ) (δ : Float) (c : ℕ → several-Controller) (i : ℕ → List joints-Joint)
     (out : ℕ → several-Output) → Run N c i out → Holding k tr m δ (c 0) → ((n : ℕ) → n < N → Goes-on k (c n) (i n))
     → One-motion N k tr m δ out
 one-motion N k tr m δ c i out run held on n less =
@@ -133,7 +133,7 @@ alone-goes-on k c js h j now at at' same mode =
 
 -- Joint k follows the stop tr.
 abbrev Braking : ℕ → sample-Trajectory → several-Controller → Type 0
-Braking k tr c = (c.mode ≡ Stopping) × (k < c.size) × ((h : several-Held) × (get_elem? c.held k ≡ Some h) × (h.trajectory ≡ tr))
+Braking k tr c = (c.mode ≡ Stopping) × (k < c.size) × ((h : several-Held) × (get_elem? c.held k ≡ Some h) × (h.motion ≡ Own tr))
 
 stop-call : (k : ℕ) (tr : sample-Trajectory) (c new : several-Controller) (js : List joints-Joint) (out : several-Output)
     → Braking k tr c → Updates c js new (Ok out)
@@ -143,7 +143,7 @@ stop-call k tr c new js out (stops, less, (h, at, tr-is)) (inr (few, updated)) =
     let is : follows c js ≡ true = ap (λ m. is-stopping m || (current c js && Rattle.joint_loop.specs.all-unchanged c.held js)) stops in
     let f : Followed c false (Ok (out, new)) = (subst (λ b. UpdatedAs b c js new (Ok out)) is updated).lower in
     let g = went c.cycle false (get_elem? c.held k) (get_elem? out.joints k) (get_elem? new.held k) (f.1 k less) h at in
-    ((g.0, g.2), (f.6 ∙ stops, subst (λ s. k < s) (sym f.7) less, (g.1, g.3, ap (λ y. y.trajectory) g.4.2 ∙ tr-is)))
+    ((g.0, g.2), (f.6 ∙ stops, subst (λ s. k < s) (sym f.7) less, (g.1, g.3, ap (λ y. y.motion) g.4.2 ∙ tr-is)))
 
 stopping : (N k : ℕ) (tr : sample-Trajectory) (c : ℕ → several-Controller) (i : ℕ → List joints-Joint) (out : ℕ → several-Output)
     → Run N c i out → Braking k tr (c 0) → (n : ℕ) → n ≤ N → Braking k tr (c n)
@@ -164,7 +164,7 @@ brakes (Some x) (Some y) None b h l at at' = absurd b.lower
 
 at-rest : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Inside s l → Stops s l (Ok tr) → value tr.af ≡ Q0
 at-rest s l tr inside (limited, inl (_, (q, _, carried))) = ap value carried.3.7 ∙ zero-// (2 ^ 1074)
-at-rest s l tr inside (limited, inr (not', _)) = absurd (not' inside)
+at-rest s l tr inside (limited, inr (not', _, _)) = absurd (not' inside)
 
 -- After a stop of a joint from a state within its limits l, it keeps |a| ≤ a_max and |v| ≤ v_max exactly in every cycle, whatever the
 -- inputs and the other joints are, until the release.
@@ -184,4 +184,4 @@ stop-keeps N k old ls c i out h l stopped run less at at' inside n in-run =
     (next.0.0, next.0.1,
      (within.0 _ (subst (λ t. Accelerates t (value (to_bits l.a_max))) (sym e.2) exactly.0),
       within.1 _ (subst (λ t. Speeds t (value (to_bits l.v_max))) (sym e.2) exactly.1)
-        (inr (ap (λ t. value t.af) e.2 ∙ at-rest _ l tr inside b.1))))
+        (inr (ap (λ t. end-pull t) e.2 ∙ at-rest _ l tr inside b.1))))

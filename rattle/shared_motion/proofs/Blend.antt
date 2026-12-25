@@ -1,0 +1,250 @@
+-- What the solver's answer for a joint with a jerk limit is as a motion of the program.
+from Prim.Native.Nat use zero, ◌^◌
+from RattleGenerated.Prelude use Bool, List, [], ℕ, ⊤, cond, eqb, false, ltb, true, inl, inr, ◌∷◌, ◌++◌, ◌≡◌, ◌⊎◌, ◌%◌, ◌+◌ as ◌+ₙ◌, ◌-◌ as ◌-ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from Rattle.fixed_duration_general.specs.Contract use closing, course, Duration, Kind, lasting, lasts, mid_time, opening, pacing, phases, Small
+from Rattle.fixed_duration_general.specs.Lemmas.Middle use inverse0, some_inverse
+from Rattle.position_jerk_general.specs.Contract use Inputs, slack
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F0, le_mono
+from Rattle.position_jerk_general.specs.Motion use Follows
+from Rattle.motion.specs.Lemmas.FiniteWords use room
+from Rattle.moving_axes_general.specs use Drives, JointV, RowV, last
+from Rattle.shared_motion.crate.proofs.Bounds use among, among-left, Bounded, bounded, total, total-append, total-is, word
+from Rattle.shared_motion.crate.proofs.Kept use ended, kept, Pair
+from Rattle.shared_motion.crate.proofs.Rows use apart-fit, ramps-fit
+from Rattle.shared_motion.crate.proofs.Transfer use Fits, radd, rmul, same
+from Rattle.shared_motion.crate.proofs.Walk use scale-up
+from Rattle.shared_motion.specs use
+    Answers, Finite, Formed, Inside, Keeps, ONE, Phase, Size, State3, Stops, along, apart, height, mix, off, own, ramps, reference, row, spare, square, value, whole, up, back, negative
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as Q
+from native.Rat use leb→≤, total as q-total, ≤_antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+same_rat : (x y : ℚ) → ◌≡◌ {A = ℝ} (rat x) (rat y) → x ≡ y
+same_rat x y e =
+    ≤_antisymm _ _ (rat_reflects _ _ (lin (of_≡ e) (reify atom) unfold follows in tt)) (rat_reflects _ _ (lin (of_≡ e) (reify atom) unfold follows in tt))
+
+low-kind : (n : ℕ) → (n ≡ 0) ⊎ (n ≡ 1) ⊎ (n ≡ 2) → ltb n 3 ≡ true
+low-kind n h = grind
+
+-- The row as the program reads it, whose phases are those of the solver.
+rowed : (t : Bool) (n p z h k b f : ℕ) (j i T : ℝ) (S : ℚ) → (n ≡ 0) ⊎ (n ≡ 1) ⊎ (n ≡ 2) → j * T ≡ rat S
+    → Fits j i (row t n (value p) (value z) (value h) (value k) (value b) (value f) S) (phases t (n, p, z, h, k) (rat (value b)) (rat (value f)) j i T)
+rowed t n p z h k b f j i T S kind hS =
+    subst (λ c. Fits j i (cond c (ramps t n (value p) (value z) (value h) (value k) (value b) (value f) S) (apart t (n -ₙ 3) (value p) (value z) (value h) (value k) (value b) (value f) S))
+        (phases t (n, p, z, h, k) (rat (value b)) (rat (value f)) j i T))
+      (sym (low-kind n kind)) (ramps-fit t n p z h k (rat (value b)) (rat (value f)) (value b) (value f) j i T S refl refl hS)
+
+rowed-apart : (t : Bool) (n p z h k b f : ℕ) (j i T : ℝ) (S : ℚ) → j * i ≡ 𝟙 → j * T ≡ rat S
+    → Fits j i (row t (n +ₙ 3) (value p) (value z) (value h) (value k) (value b) (value f) S)
+        (opening b j i ++ phases t (n, p, z, h, k) 𝟘 𝟘 j i (mid_time b f i T) ++ closing f j i)
+rowed-apart t n p z h k b f j i T S one hS =
+    let big : ltb (n +ₙ 3) 3 ≡ false = grind in
+    let less : n ≡ (n +ₙ 3) -ₙ 3 = omega in
+    subst (λ c. Fits j i (cond c (ramps t (n +ₙ 3) (value p) (value z) (value h) (value k) (value b) (value f) S) (apart t ((n +ₙ 3) -ₙ 3) (value p) (value z) (value h) (value k) (value b) (value f) S))
+        (opening b j i ++ phases t (n, p, z, h, k) 𝟘 𝟘 j i (mid_time b f i T) ++ closing f j i))
+      (sym big)
+      (subst (λ m. Fits j i (apart t m (value p) (value z) (value h) (value k) (value b) (value f) S) (opening b j i ++ phases t (n, p, z, h, k) 𝟘 𝟘 j i (mid_time b f i T) ++ closing f j i)) less
+        (apart-fit t n p z h k b f j i T S one hS))
+
+mod _ (j i T : ℝ) (one : j * i ≡ 𝟙) (j0 : 𝟘 ≤ j) (S A : ℚ) (hS : j * T ≡ rat S) (S0 : Q0 ≼ S) (small : S ⊞ A ≼ room) (b f : ℕ) (hb : Size (value b) A) (hf : Size (value f) A)
+    (v a : ℝ) (End : ℝ → ℝ → ℝ → Type 1) (x u c : ℝ) where
+
+  up-to : (y : ℝ) → y ≡ T → j * y ≤ rat S
+  up-to y e = lin (multiple j (of_≡ e) & of_≡ hS) (reify atom) unfold follows in tt
+
+  total-all : (ps : List Phase) (rs : List (ℝ × ℝ)) → Fits j i ps rs → lasts rs ≡ T → total ps ≡ S
+  total-all ps rs fit sum = same_rat _ _ (sym (total-is j i one j0 v a End ps rs fit) ∙ ap (λ y. j * y) sum ∙ hS)
+
+  whole-bounds : (t : Bool) (n p z h k : ℕ) → (n ≡ 0) ⊎ (n ≡ 1) ⊎ (n ≡ 2)
+      → let rs = phases t (n, p, z, h, k) (rat (value b)) (rat (value f)) j i T in lasts rs ≡ T → Follows v a rs x u c End → Bounded n p z h k
+  whole-bounds t n p z h k kind sum go =
+      let rs = phases t (n, p, z, h, k) (rat (value b)) (rat (value f)) j i T in
+      let ps = ramps t n (value p) (value z) (value h) (value k) (value b) (value f) S in
+      let fit = ramps-fit t n p z h k (rat (value b)) (rat (value f)) (value b) (value f) j i T S refl refl hS in
+      bounded t n p z h k (value b) (value f) S S A kind hb hf S0 small
+        (among j i one j0 v a End S ps rs x u c fit go (up-to _ sum)) (total-all ps rs fit sum)
+
+  apart-bounds : (t : Bool) (n p z h k : ℕ) → (n ≡ 0) ⊎ (n ≡ 1) ⊎ (n ≡ 2)
+      → let rs = opening b j i ++ phases t (n, p, z, h, k) 𝟘 𝟘 j i (mid_time b f i T) ++ closing f j i in
+        lasts rs ≡ T → Follows v a rs x u c End → Bounded n p z h k
+  apart-bounds t n p z h k kind sum go =
+      let rs = opening b j i ++ phases t (n, p, z, h, k) 𝟘 𝟘 j i (mid_time b f i T) ++ closing f j i in
+      let H = height (value b) in
+      let H' = height (value f) in
+      let S' = S ⊟ (H ⊞ H') in
+      let ps = ramps t n (value p) (value z) (value h) (value k) Q0 Q0 S' in
+      let end = (H', up (negative (value f))) ∷ [] in
+      let all = apart t n (value p) (value z) (value h) (value k) (value b) (value f) S in
+      let fit = apart-fit t n p z h k b f j i T S one hS in
+      let parts : total all ≡ H ⊞ (total ps ⊞ (H' ⊞ Q0)) = ap (λ y. H ⊞ y) (total-append ps end) in
+      let shift : total ps ≡ (H ⊞ (total ps ⊞ (H' ⊞ Q0))) ⊟ (H ⊞ H') = Q.ring (reify atom) (unfold Q.alike in tt) in
+      let sum' : total ps ≡ S' = shift ∙ ap (λ y. y ⊟ (H ⊞ H')) (sym parts ∙ total-all all rs fit sum) in
+      let g = among j i one j0 v a End S all rs x u c fit go (up-to _ sum) in
+      let zero' : Size Q0 A = (Q.lin (hb.0 Q.& hb.1) (reify atom) unfold Q.follows in tt, Q.lin (hb.0 Q.& hb.1) (reify atom) unfold Q.follows in tt) in
+      bounded t n p z h k Q0 Q0 S S' A kind zero' zero' S0 small (among-left S ps end g.2) sum'
+
+-- ---- The numbers of the input
+
+last-is : value last ≼ 7000 // 1
+unfolding ◌//◌ leb
+last-is = leb→≤ _ _ tt
+
+pub timed : (t : ℕ) → t ≤ₙ last → Duration t
+timed t h =
+    (omega, rat_reflects _ _ (lin (le_mono 0 t omega omega & of_≡ F0) (reify atom) unfold follows in tt),
+     rat_reflects _ _ (≤_trans _ _ _ (le_mono t last h omega) (rat_mono _ _ last-is)))
+
+pub one-is : value ONE ≡ 1 // (2 ^ 0)
+unfolding ◌//◌ leb
+one-is = ≤_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+-- A joint that is its own reference.
+pub itself : (n d p g : ℚ) (x : State3) → n ≡ 1 // (2 ^ 0) → d ≡ 1 // (2 ^ 0) → ◌≡◌ {A = State3} (n ⊠ x.0, n ⊠ x.1, d ⊠ (g ⊠ p) ⊞ n ⊠ (x.2 ⊟ g ⊠ p)) x
+itself n d p g x hn hd =
+    let e0 : n ⊠ x.0 ≡ x.0 = ap (λ y. y ⊠ x.0) hn ∙ Q.ring (reify atom) (unfold Q.alike in tt) in
+    let e1 : n ⊠ x.1 ≡ x.1 = ap (λ y. y ⊠ x.1) hn ∙ Q.ring (reify atom) (unfold Q.alike in tt) in
+    let e2 : d ⊠ (g ⊠ p) ⊞ n ⊠ (x.2 ⊟ g ⊠ p) ≡ x.2 =
+        ap (λ y. y ⊠ (g ⊠ p) ⊞ n ⊠ (x.2 ⊟ g ⊠ p)) hd ∙ ap (λ y. (1 // (2 ^ 0)) ⊠ (g ⊠ p) ⊞ y ⊠ (x.2 ⊟ g ⊠ p)) hn ∙ Q.ring (reify atom) (unfold Q.alike in tt) in
+    λ r. (e0 r, e1 r, e2 r)
+
+-- The motion that the program writes.
+abbrev pub built : (p pf t : ℕ) → JointV → RowV → sample-Shared
+built p pf t (d, u, b, w, f, v, a, j) (c, m, low, high) = record {
+  kind = 0; down = 0; t = t; j = j; p0 = p; v0 = u; a0 = b; pf = pf; vf = w; af = f; weight = m;
+  l0 = low.0; l1 = low.1; l2 = low.2; l3 = low.3; l4 = low.4; h0 = high.0; h1 = high.1; h2 = high.2; h3 = high.3; h4 = high.4;
+  rp = p; rv = u; ra = b; rvf = w; raf = f; num = ONE; den = ONE;
+}
+
+mod _ (d u b w f v a j t : ℕ) (ok : Inputs d u b w f v a j) (tl : t ≤ₙ last) where
+
+  dur : Duration t
+  dur = timed t tl
+  abbrev J : ℝ
+  J = rat (value j)
+  abbrev T : ℝ
+  T = rat (value t)
+  abbrev S : ℚ
+  S = value j ⊠ value t
+  hS : J * T ≡ rat S
+  hS = rmul (same (value j)) (same (value t))
+  jq : Q0 ≼ value j
+  jq = Q.lin (ok.10.0) (reify atom) unfold Q.follows in tt
+  J0 : 𝟘 ≤ J
+  J0 = rat_mono Q0 (value j) jq
+  S0 : Q0 ≼ S
+  S0 = scale-up (value j) (value t) jq dur.1
+  v0 : ◌≤◌ {R = ℝ} 𝟘 (rat (value v))
+  v0 = rat_mono Q0 (value v) (Q.lin (ok.8.0) (reify atom) unfold Q.follows in tt)
+
+  below : (x : ℚ) → x ≺ 1000000000 // 1 → x ≼ 1000000000 // 1
+  below x h = q-total _ _ h
+
+  small : S ⊞ value a ≼ room
+  small =
+      let ja = below (value j) ok.10.1 in
+      let aa = below (value a) ok.9.1 in
+      Q.lin (ja Q.✕ dur.1 Q.& dur.2 Q.& aa) (reify atom) unfold Q.follows in tt
+
+  -- What the program needs of an answer (m, the row n and that of N): the solver's phases for it, and words that are finite.
+  abbrev Ready : (i : ℝ) (m n p z h k N P Z H K : ℕ) → Type 1
+  Ready i m n p z h k N P Z H K =
+      (rs ts : List (ℝ × ℝ)) × Fits J i (row true n (value p) (value z) (value h) (value k) (value b) (value f) S) rs
+      × Fits J i (row false N (value P) (value Z) (value H) (value K) (value b) (value f) S) ts
+      × Pair T (rat (value m)) (rat (value a)) (rat (value v ⊞ spare v)) (rat (value u)) (rat (value b)) (rat (value w)) (rat (value f)) (rat (value d)) (rat (spare v)) (rat (off v t)) rs ts
+      × Bounded n p z h k × Bounded N P Z H K × Size (value m) room × (n ≤ₙ 5) × (N ≤ₙ 5)
+
+  mod _ (i : ℝ) (one : J * i ≡ 𝟙) where
+
+    i0 : 𝟘 ≤ i
+    i0 = inverse0 d u b w f v a j t ok dur i one
+
+    i-small : i ≤ rat (1000001 // 1)
+    i-small = lin (rat_mono _ _ ok.10.0 ✕ i0 & of_≡ one) (reify atom) unfold follows in tt
+
+    limit-is : rat (value v) + slack * rat (value v) ≤ rat (value v ⊞ spare v)
+    limit-is = lin (of_≡ (radd (same (value v)) (rmul (same (1 // (2 ^ 43))) (same (value v))))) (reify atom) unfold follows in tt
+
+    pace-is : pacing (rat (value v)) ≤ rat (spare v)
+    pace-is = lin (of_≡ (rmul (same (1 // (2 ^ 43))) (same (value v)))) (reify atom) unfold follows in tt
+
+    way-is : course (rat (value v)) i T + course (rat (value v)) i T ≤ rat (off v t)
+    way-is =
+        let e = rmul (same (2 // (2 ^ 0))) (rmul (rmul (same (1 // (2 ^ 43))) (same (value v))) (radd (same (value t)) (rmul (same (1 // (2 ^ 1022))) (same (1000002 // (2 ^ 0)))))) in
+        lin (v0 ✕ i-small & of_≡ e) (reify atom) unfold follows in tt
+
+    weight-size : (m : ℕ) → ◌≤◌ {R = ℝ} 𝟘 (rat (value m)) → ◌≤◌ {R = ℝ} (rat (value m)) 𝟙 → Size (value m) room
+    weight-size m l h =
+        let l' : Q0 ≼ value m = rat_reflects _ _ l in
+        let h' : value m ≼ 1 // 1 = rat_reflects _ _ h in
+        (Q.lin l' (reify atom) unfold Q.follows in tt, Q.lin h' (reify atom) unfold Q.follows in tt)
+
+    ready : (c m n p z h k N P Z H K : ℕ) → Drives t (d, u, b, w, f, v, a, j) (c, m, (n, p, z, h, k), (N, P, Z, H, K))
+        → Ready i m n p z h k N P Z H K
+    ready c m n p z h k N P Z H K (inl ((need, (room', kind, kind', m0, m1, all)), alone)) =
+        let g = all i one in
+        (_, _, rowed true n p z h k b f J i T S kind hS, rowed false N P Z H K b f J i T S kind' hS,
+         (g.0, g.1,
+          (λ s x u' b' y w' f' l r. let e = g.4 s x u' b' y w' f' l r in (≤_trans _ _ _ e.0 need.0, ≤_trans _ _ _ e.1 limit-is)),
+          (λ x u' b' y w' f' l r. let e = g.5 x u' b' y w' f' l r in (e.0, ≤_trans _ _ _ e.2 pace-is, ≤_trans _ _ _ e.4 way-is))),
+         whole-bounds J i T one J0 S (value a) hS S0 small b f ok.13 ok.14 _ _ _ _ _ _ true n p z h k kind g.0 g.2,
+         whole-bounds J i T one J0 S (value a) hS S0 small b f ok.13 ok.14 _ _ _ _ _ _ false N P Z H K kind' g.1 g.3,
+         weight-size m m0 m1, omega (kind), omega (kind'))
+    ready c m n p z h k N P Z H K (inr ((n', p', z', h', k'), (N', P', Z', H', K'), is, is', mid, all)) =
+        let r = mid i one in
+        let g = all i one in
+        let kind = r.1.1 in
+        let kind' = r.1.2 in
+        let made : Ready i m (n' +ₙ 3) p' z' h' k' (N' +ₙ 3) P' Z' H' K' =
+            (_, _, rowed-apart true n' p' z' h' k' b f J i T S one hS, rowed-apart false N' P' Z' H' K' b f J i T S one hS,
+             (g.0, g.1,
+              (λ s x u' b' y w' f' l r. let e = g.4 s x u' b' y w' f' l r in (e.0, ≤_trans _ _ _ e.1 limit-is)),
+              (λ x u' b' y w' f' l r. let e = g.5 x u' b' y w' f' l r in (e.0, ≤_trans _ _ _ e.2 pace-is, ≤_trans _ _ _ e.4 way-is))),
+             apart-bounds J i T one J0 S (value a) hS S0 small b f ok.13 ok.14 _ _ _ _ _ _ true n' p' z' h' k' kind g.0 g.2,
+             apart-bounds J i T one J0 S (value a) hS S0 small b f ok.13 ok.14 _ _ _ _ _ _ false N' P' Z' H' K' kind' g.1 g.3,
+             weight-size m r.1.3 r.1.4, omega (kind), omega (kind')) in
+        subst (λ x. Ready i m x.0 x.1 x.2 x.3 x.4 N P Z H K) (sym is)
+          (subst (λ x. Ready i m (n' +ₙ 3) p' z' h' k' x.0 x.1 x.2 x.3 x.4) (sym is') made)
+
+  mod _ (p pf c m n P Z H K n' P' Z' H' K' : ℕ)
+      (drives : Drives t (d, u, b, w, f, v, a, j) (c, m, (n, P, Z, H, K), (n', P', Z', H', K'))) where
+
+    abbrev motion : sample-Shared
+    motion = built p pf t (d, u, b, w, f, v, a, j) (c, m, (n, P, Z, H, K), (n', P', Z', H', K'))
+
+    abbrev i : ℝ
+    i = (some_inverse d u b w f v a j t ok dur).0
+    one : J * i ≡ 𝟙
+    one = (some_inverse d u b w f v a j t ok dur).1
+
+    got : Ready i m n P Z H K n' P' Z' H' K'
+    got = ready i one c m n P Z H K n' P' Z' H' K' drives
+
+    along-is : (s : ℚ) → along motion s ≡ reference motion s
+    along-is s = itself (value ONE) (value ONE) (value p) (square motion) (reference motion s) one-is one-is
+
+    pub keeps : Keeps p t (d, u, b, w, f, v, a, j) motion
+    keeps =
+        ((λ s s0 end. subst (λ x. Size x.0 (value a) × Size x.1 (value j ⊠ (value v ⊞ spare v))) (sym (along-is s))
+            (kept (value j) (value p) (value u) (value b) (value m) (value a) (value v ⊞ spare v) (value t) i _ _ _ _ _ _ _ got.0 got.1 one (i0 i one) jq got.2 got.3 got.4 s s0 end)),
+         (let e = ended (value j) (value p) (value u) (value b) (value m) (value a) (value v ⊞ spare v) (value t) (value w) (value f) (value d) (spare v) (off v t) i _ _ got.0 got.1
+                one (i0 i one) jq dur.1 got.2 got.3 got.4 in
+          subst (λ x. (x.0 ≡ value f) × Size (x.1 ⊟ value j ⊠ value w) (value j ⊠ spare v) × Size (x.2 ⊟ square motion ⊠ (value p ⊞ value d)) (square motion ⊠ off v t))
+            (sym (along-is S)) (same_rat _ _ e.0, e.1, e.2)))
+
+    pub formed : Finite p → Finite pf → Formed motion
+    formed hp hpf =
+        let l = got.5 in
+        let h = got.6 in
+        let few : (x : ℕ) → x ≤ₙ 5 → Finite x = λ x e. omega in
+        ((omega, omega, got.9, λ e. got.8),
+         (hp, ok.1, ok.2, hpf), (ok.3, ok.4, dur.0, ok.7), (word m got.7, few n got.8, word P l.0, word Z l.1),
+         (word H l.2, word K l.3, word P' h.0, word Z' h.1), (word H' h.2, word K' h.3, hp, ok.1), (ok.2, ok.3, ok.4, omega), omega,
+         (λ back. Q.lin (back Q.& ok.10.0) (reify atom) unfold Q.follows in tt),
+         subst (λ x. Q0 ≺ x) (sym one-is) (λ back. Q.lin back (reify atom) unfold Q.follows in tt), dur.1)
