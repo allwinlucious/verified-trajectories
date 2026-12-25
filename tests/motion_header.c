@@ -43,6 +43,36 @@ int main(void) {
     CHECK(motion_duration(NULL, &seconds) == MOTION_INVALID_INPUT && motion_duration(&move, NULL) == MOTION_INVALID_INPUT);
     CHECK(memcmp(&move, &kept, sizeof move) == 0);
 
+    /* A loop that plans in every cycle, with one input struct: it starts with nothing held, and the rest is then kept. */
+    motion_state on;
+    motion_held held = {0}, was;
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {0, 1, 0}, {1, 1, INFINITY}};
+    CHECK(motion_replan(&held, 0, 0.25, &input) == MOTION_OK);
+    CHECK(motion_sample(&held.trajectory, 0.25, &input.current) == MOTION_OK);
+    was = held;
+    CHECK(motion_replan(&held, 1, 0.25, &input) == MOTION_KEPT && memcmp(&held, &was, sizeof held) == 0);
+    /* Another cycle time, another count: the state is not on the motion there, so there is a new motion from it. */
+    CHECK(motion_replan(&held, 1, 0.5, &input) == MOTION_OK);
+    CHECK(motion_sample(&held.trajectory, 0, &on) == MOTION_OK && on.p == input.current.p && on.v == input.current.v);
+    held = was;
+    CHECK(motion_replan(&held, 2, 0.25, &input) == MOTION_OK);
+    CHECK(motion_sample(&held.trajectory, 0, &on) == MOTION_OK && on.p == input.current.p && on.v == input.current.v);
+    held = was;
+    CHECK(motion_replan(&held, 1, 0, &input) == MOTION_INVALID_INPUT && memcmp(&held, &was, sizeof held) == 0);
+    /* A limit lowered in that struct on the way, from 1 to 0.6 m/s at 0.5 m/s: a new motion that keeps to it. One that the
+     * state is past already is refused in every cycle, and nothing is forgotten. */
+    held = (motion_held){0};
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 1, INFINITY}};
+    CHECK(motion_replan(&held, 0, 0.001, &input) == MOTION_OK);
+    CHECK(motion_sample(&held.trajectory, 500 * 0.001, &input.current) == MOTION_OK && input.current.v == 0.5);
+    was = held;
+    input.limits.v_max = 0.3;
+    CHECK(motion_replan(&held, 500, 0.001, &input) == MOTION_INVALID_INPUT && memcmp(&held, &was, sizeof held) == 0);
+    CHECK(motion_replan(&held, 500, 0.001, &input) == MOTION_INVALID_INPUT);
+    input.limits.v_max = 0.6;
+    CHECK(motion_replan(&held, 500, 0.001, &input) == MOTION_OK && held.input.limits.v_max == 0.6);
+    CHECK(motion_sample(&held.trajectory, 0.5, &on) == MOTION_OK && on.v <= 0.6 && on.v > 0.59);
+
     /* Velocity control reads neither v_max nor target.p. */
     input.control = MOTION_VELOCITY;
     input.limits.v_max = NAN;

@@ -147,6 +147,7 @@ use std::alloc::Heap;
 use std::mem::MaybeUninit;
 use motion::input::{ Control, Error, Input, Limits, State };
 use motion::plan::plan;
+use motion::replan::replan;
 use motion::sample::{ Trajectory, duration, sample };
 ghost { from Rattle.motion_ffi.specs.Online use Read, asked };
 pub(crate) const OK: u32 =
@@ -184,6 +185,14 @@ pub(crate) const INVALID_INPUT: u32 =
   | None ↦ (result ≡ 1)
   × (room.new ≡ room.old)]
   | None ↦ result ≡ 1] }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Held { pub input: Request, pub trajectory: Trajectory, }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_replan<level l>(memory: Option<&mut Held>, count: u64,
+  cycle: f64, input: Option<&Request>) -> u32
+  where l >= 1, logic l
+  ensures
+    { specs.ReplanCall (elim memory [Some m ↦ Some (m.old, m.new)
+  | None ↦ None]) count cycle (elim input [Some request ↦ Some request.now
+  | None ↦ None]) result }
 
 == rattle/ffi/src/more.rt
 #![dialect(Rust)]
@@ -740,8 +749,10 @@ pub mod Online
 from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleFloats.Ieee use Float
 from Rattle.motion.specs use Lasts, Planned, Safe, Sampled
-from Rattle.motion.types use Position, Velocity, input-Input, input-Error, input-State, sample-Trajectory
-from Rattle.motion_ffi.types use Request
+from Rattle.motion.specs.Replan use Replanned
+from Rattle.motion.types use Position, Velocity, input-Input, input-Error, input-State, replan-Held,
+  sample-Trajectory
+from Rattle.motion_ffi.types use Held, Request
 pub from Rattle.motion_ffi.specs.Codes use code
 abbrev pub Given : { A : Type 0 } → Result A input-Error → Option A → Option A → ℕ → Type 0
 Given (Ok x) old new status =
@@ -789,6 +800,48 @@ Durations tr old new status =
   (r : Result Float input-Error)
   × Lasts tr r
   × Given r old new status
+abbrev pub Reading : Request → Option input-Input → Type 0
+Reading q (Some i) =
+  Reads q i
+Reading q None =
+  (q.control ≢ 0)
+  × (q.control ≢ 1)
+abbrev pub Holds : Held → replan-Held → Type 0
+Holds m h =
+  Reads m.input h.input
+  × (h.trajectory ≡ m.trajectory)
+abbrev pub Answers : Request → Result (Option replan-Held) input-Error → Held → Held → ℕ → Type 0
+Answers q (Ok (Some x)) old new status =
+  (status ≡ 0)
+  × (new.input ≡ q)
+  × (new.trajectory ≡ x.trajectory)
+Answers q (Ok None) old new status =
+  (status ≡ 5)
+  × (new ≡ old)
+Answers q (Err e) old new status =
+  (status ≡ code e)
+  × (new ≡ old)
+abbrev pub Replans : ℕ → Float → Request → Held → Held → ℕ → Type 1
+Replans k δ q old new status =
+  ◌⊎◌ { 0, 1 } ((Reading old.input None
+  ⊎ Reading q None)
+  × (status ≡ 1)
+  × (new ≡ old)) ((h : replan-Held)
+  × (i : input-Input)
+  × (r : Result (Option replan-Held) input-Error)
+  × Holds old h
+  × Reads q i
+  × Replanned h k δ i r
+  × Answers q r old new status)
+abbrev pub ReplanCall : Option (Held
+  × Held) → ℕ → Float → Option Request → ℕ → Type 1
+ReplanCall None k δ q status =
+  Lift (status ≡ 1)
+ReplanCall (Some (old, new)) k δ None status =
+  Lift ((status ≡ 1)
+  × (new ≡ old))
+ReplanCall (Some (old, new)) k δ (Some q) status =
+  Replans k δ q old new status
 
 == rattle/ffi/specs/More.antt
 from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], length, take, ℕ, ◌∷◌,

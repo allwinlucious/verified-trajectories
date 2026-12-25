@@ -1,0 +1,203 @@
+-- A loop that plans in every cycle with `replan` arrives. From the contract of `replan` alone: the time that is left goes
+-- down by at least δ in every cycle, so after N cycles with N·δ ≥ T the motion followed has ended, and it is one that
+-- `plan` promises for the same target under the same limits, planned from the first state or from a commanded one.
+from RattleGenerated.Prelude use Bool, Err, Ok, None, Option, Result, Some, false, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Ieee use Float, eq
+from RattleFloats.Proofs.Fractions use add-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use total, mul-pos
+from reals.Rational.RatLaws use stable
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Error, input-State, replan-Held, sample-Trajectory
+from Rattle.motion.specs use value, Always, Moved-on, Planned, Safe, Sampled, Scale, exact, length-of
+from Rattle.motion.specs.Replan use
+    Pace, elapsed, same, rest-of, Holdable, Shorter, Replanned, from-state, motion-after, count-after, Cycling, Followed, Left, Over, Answered, aims, here, product, unlimited
+from Rattle.motion.crate.proofs.Finish use end-time
+from Rattle.motion.crate.proofs.Held use planned-aims
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- `Always` reads nothing of the current state.
+anywhere : (i : input-Input) (s : input-State) (tr : sample-Trajectory) → Always (from-state i s) tr → Always i tr
+anywhere i s tr h =
+    (h.0, h.1, h.2, h.3, (λ t τ start done at. let e = h.4 t τ start done at in (e.0, e.1, moved i.control τ (exact tr t).2 e.2)),
+     h.5, h.6, h.7)
+  where
+    moved : (c : input-Control) (τ q : ℚ) → Moved-on c (from-state i s) tr τ q → Moved-on c i tr τ q
+    moved Position τ q e = e
+    moved Velocity τ q e = tt
+
+-- One cycle more.
+later : (k cycle : ℕ) → elapsed (k + 1) cycle ≡ elapsed k cycle ⊞ value cycle
+later k cycle =
+    ap (λ x. x ⊠ value cycle) (add-// k 1 (2 ^ 0)) ∙ ring (reify atom) (unfold alike in tt)
+
+-- The bound that one cycle gives: whatever was left before, the next cycle has at least δ less.
+abbrev Down : sample-Trajectory → ℕ → sample-Trajectory → ℕ → ℕ → Type 0
+Down tr k tr' k' cycle = (R : ℚ) → Left tr k cycle R → (R' : ℚ) × Left tr' k' cycle R' × (R' ≼ R ⊟ value cycle)
+
+kept : (tr : sample-Trajectory) (k cycle : ℕ) → Down tr k tr (k + 1) cycle
+kept tr k cycle R left =
+    (R ⊟ value cycle,
+     ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊟ value tr.j ⊠ value cycle) left
+     ∙ ring (reify atom) (unfold alike in tt)
+     ∙ ap (λ x. length-of tr ⊟ value tr.j ⊠ x) (sym (later k cycle)),
+     lin tt (reify atom) unfold follows in tt)
+
+-- A strictly shorter motion: with R' + δ its duration, j' j (R' + δ) < j' j R.
+fresher : (tr fresh : sample-Trajectory) (k cycle : ℕ) → Scale tr → Scale fresh → Shorter fresh tr k cycle
+    → Down tr k fresh 1 cycle
+fresher tr fresh k cycle scale scale' less R left =
+    let j = value tr.j in
+    let j' = value fresh.j in
+    let found = end-time j' (rest-of fresh 1 cycle) scale' in
+    let R' = found.0 in
+    let one : elapsed 1 cycle ≡ value cycle = ring (reify atom) (unfold alike in tt) in
+    let whole : j' ⊠ (R' ⊞ value cycle) ≡ length-of fresh =
+        ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊞ j' ⊠ value cycle) found.1
+        ∙ ap (λ x. length-of fresh ⊟ j' ⊠ x ⊞ j' ⊠ value cycle) one ∙ ring (reify atom) (unfold alike in tt) in
+    let cross : j' ⊠ (R' ⊞ value cycle) ⊠ j ≺ j ⊠ R ⊠ j' =
+        subst (λ x. x ⊠ j ≺ j ⊠ R ⊠ j') (sym whole) (subst (λ x. length-of fresh ⊠ j ≺ x ⊠ j') (sym left) less) in
+    (R', found.1,
+     stable _ _ (λ not-less.
+         let ge = total _ _ not-less in
+         let both = mul-pos _ _ scale scale' in
+         let gap : Q0 ≼ R' ⊞ value cycle ⊟ R = lin ge (reify atom) unfold follows in tt in
+         let some : Q0 ≼ j ⊠ j' = lin both (reify atom) unfold follows in tt in
+         cross (lin (some ✕ gap) (reify atom) unfold follows in tt)))
+
+-- The rest of a motion that `plan` promised for the request may be kept.
+may-keep : (i : input-Input) (δ : Float) (c s : input-State) (held : replan-Held) (k : ℕ)
+    → same i i ≡ true → here (unlimited i.limits.j_max) s s ≡ true → held.input ≡ from-state i c
+    → Planned (from-state i c) (Ok held.trajectory) → Always i held.trajectory
+    → k ≤ 2 ^ 53 → Sampled held.trajectory (product k δ) (Ok s) → Holdable held k δ (from-state i s)
+may-keep i δ c s held k self on is planned keeps small at =
+    let tr = held.trajectory in
+    (ap (λ x. same x (from-state i s)) is ∙ self, keeps.6, keeps.0,
+     ap (λ x. aims x tr) is ∙ planned-aims i.control (unlimited i.limits.j_max) (from-state i c) tr planned,
+     (small, (s, at, on)))
+
+-- What one call does.
+turn : (i : input-Input) (δ : Float) (s : input-State) (held : replan-Held) (k : ℕ)
+    (r : Result (Option replan-Held) input-Error)
+    → Pace (to_bits δ) → Holdable held k δ (from-state i s)
+    → Replanned held k δ (from-state i s) r
+    → Answered r × Down held.trajectory k (motion-after r held).trajectory (count-after r k) (to_bits δ)
+turn i δ s held k (Ok None) pace may h = (tt, kept held.trajectory k (to_bits δ))
+turn i δ s held k (Ok (Some fresh)) pace may h =
+    (tt, fresher held.trajectory fresh.trajectory k (to_bits δ) may.2 h.2.0.0 (h.3 may))
+turn i δ s held k (Err e) pace may (inl h) = absurd (h.0 pace)
+turn i δ s held k (Err e) pace may (inr h) = absurd (h.2 may)
+
+-- Where the motion followed one cycle later comes from.
+onward : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State) (n : ℕ)
+    (r : Result (Option replan-Held) input-Error) → Answered r
+    → Replanned (h n) (k n) δ (from-state i (s n)) r
+    → h (n + 1) ≡ motion-after r (h n) → k (n + 1) ≡ count-after r (k n)
+    → Followed i h k s n → Followed i h k s (n + 1)
+onward i δ h k s n (Ok None) _ call motion count (c, planned, safe, from, is) =
+    (c, subst (λ x. Planned (from-state i c) (Ok x.trajectory)) (sym motion) planned,
+     subst (λ x. Safe (from-state i c) (Ok x.trajectory)) (sym motion) safe,
+     elim from [
+       | inl first ↦ inl (first.0, count ∙ ap (λ x. x + 1) first.1)
+       | inr (m, total', at) ↦
+         let more : m + k (n + 1) ≡ n + 1 = omega only (total', count) in
+         inr (m, more, at)
+     ], ap (λ x. x.input) motion ∙ is)
+onward i δ h k s n (Ok (Some fresh)) _ call motion count before =
+    (s n, subst (λ x. Planned (from-state i (s n)) (Ok x.trajectory)) (sym motion) call.1,
+     subst (λ x. Safe (from-state i (s n)) (Ok x.trajectory)) (sym motion) call.2,
+     inr (n, ap (λ x. n + x) count, refl), ap (λ x. x.input) motion ∙ call.4)
+onward i δ h k s n (Err e) no-answer call motion count before = absurd no-answer
+
+one-more : (n : ℕ) → n + 1 ≡ suc n
+one-more n = omega
+
+early : (n : ℕ) → suc n ≤ 2 ^ 53 → n < 2 ^ 53
+early n h = omega
+
+counted : (i : input-Input) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State) (n : ℕ)
+    → Followed i h k s n → n < 2 ^ 53 → k n ≤ 2 ^ 53
+counted i h k s n (_, _, _, inl first, _) small = let is = first.1 in omega only (is, small)
+counted i h k s n (_, _, _, inr (m, is, _), _) small = omega only (is, small)
+
+-- In every cycle n < 2^53 the rest of the motion followed may be kept, since the state is on it.
+rests : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r → (n : ℕ) → n < 2 ^ 53
+    → Followed i h k s n → Holdable (h n) (k n) δ (from-state i (s n))
+rests i δ h k s r c n small f =
+    may-keep i δ f.0 (s n) (h n) (k n) c.3.0 (c.3.1 n) f.4 f.1 (anywhere i f.0 (h n).trajectory f.2.0)
+        (counted i h k s n f small) (c.7 n small)
+
+-- In every cycle the motion followed is one that `plan` promises for the request from the state it was planned from, and
+-- that state is the first one or a commanded one.
+pub follows-plan : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r → (n : ℕ) → n ≤ 2 ^ 53 → Followed i h k s n
+follows-plan i δ h k s r c zero small = (i.current, c.1.0, c.1.1, inl (refl, c.2), c.8)
+follows-plan i δ h k s r c (suc n) small =
+    let before = follows-plan i δ h k s r c n (omega only (small)) in
+    let may = rests i δ h k s r c n (early n small) before in
+    let answered = (turn i δ (s n) (h n) (k n) (r n) c.0 may (c.4 n)).0 in
+    subst (Followed i h k s) (one-more n) (onward i δ h k s n (r n) answered (c.4 n) (c.5 n) (c.6 n) before)
+
+pub keeps : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r → (n : ℕ) → n ≤ 2 ^ 53 → Always i (h n).trajectory
+keeps i δ h k s r c n small = let f = follows-plan i δ h k s r c n small in anywhere i f.0 (h n).trajectory f.2.0
+
+called : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r → (n : ℕ) → n < 2 ^ 53
+    → Answered (r n) × Down (h n).trajectory (k n) (motion-after (r n) (h n)).trajectory (count-after (r n) (k n)) (to_bits δ)
+called i δ h k s r c n small =
+    let f = follows-plan i δ h k s r c n (omega only (small)) in
+    turn i δ (s n) (h n) (k n) (r n) c.0 (rests i δ h k s r c n small f) (c.4 n)
+
+-- Every call answers.
+pub answers : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r → (n : ℕ) → n < 2 ^ 53 → Answered (r n)
+answers i δ h k s r c n small = (called i δ h k s r c n small).0
+
+-- The time that is left goes down by at least δ in every cycle.
+pub shrinks : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r
+    → (n : ℕ) → n < 2 ^ 53 → (R : ℚ) → Left (h n).trajectory (k n) (to_bits δ) R
+    → (R' : ℚ) × Left (h (n + 1)).trajectory (k (n + 1)) (to_bits δ) R' × (R' ≼ R ⊟ value (to_bits δ))
+shrinks i δ h k s r c n small =
+    let down = (called i δ h k s r c n small).1 in
+    subst (λ m. Down (h n).trajectory (k n) (h (n + 1)).trajectory m (to_bits δ)) (sym (c.6 n))
+        (subst (λ x. Down (h n).trajectory (k n) x.trajectory (count-after (r n) (k n)) (to_bits δ)) (sym (c.5 n)) down)
+
+-- With T the duration of the first motion: after n + 1 commanded cycles at most T - (n + 1)·δ is left.
+left-after : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r
+    → (T : ℚ) → value (h 0).trajectory.j ⊠ T ≡ length-of (h 0).trajectory
+    → (n : ℕ) → n ≤ 2 ^ 53 → (R : ℚ) × Left (h n).trajectory (k n) (to_bits δ) R × (R ≼ T ⊟ elapsed (n + 1) (to_bits δ))
+left-after i δ h k s r c T whole zero small =
+    let start = kept (h 0).trajectory 0 (to_bits δ) T
+          (whole ∙ ring (reify atom) (unfold alike in tt)) in
+    (start.0, subst (λ m. Left (h 0).trajectory m (to_bits δ) start.0) (sym c.2) start.1,
+     lin (start.2) (reify atom) unfold follows in tt)
+left-after i δ h k s r c T whole (suc n) small =
+    let before = left-after i δ h k s r c T whole n (omega only (small)) in
+    let step = shrinks i δ h k s r c n (early n small) before.0 before.1 in
+    subst (λ m. (R : ℚ) × Left (h m).trajectory (k m) (to_bits δ) R × (R ≼ T ⊟ elapsed (m + 1) (to_bits δ))) (one-more n)
+        (step.0, step.1,
+         lin (step.2 & before.2 & later (n + 1) (to_bits δ)) (reify atom) unfold follows in tt)
+
+-- It arrives: from the first n with (n + 1)·δ ≥ T on, the motion followed has ended. It is a motion that `plan` promises for
+-- the request from the state it was planned from (`Followed`), so it ends as close to the target as `Safe` says of its
+-- route, and every one of its samples from its end on is the target, held (`Always`). The end is met by the time (k n)·δ,
+-- exactly. The state commanded is the sample at that time rounded, which can be just before the end; the next one is past it.
+pub arrives : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r
+    → (T : ℚ) → value (h 0).trajectory.j ⊠ T ≡ length-of (h 0).trajectory
+    → (n : ℕ) → n ≤ 2 ^ 53 → T ≼ elapsed (n + 1) (to_bits δ)
+    → Over (h n).trajectory (k n) (to_bits δ) × Always i (h n).trajectory × Followed i h k s n
+arrives i δ h k s r c T whole n small late =
+    let always = keeps i δ h k s r c n small in
+    let left = left-after i δ h k s r c T whole n small in
+    let none : Q0 ≼ Q0 ⊟ left.0 = lin (left.2 & late) (reify atom) unfold follows in tt in
+    let scale : Q0 ≼ value (h n).trajectory.j = lin always.0 (reify atom) unfold follows in tt in
+    (lin (scale ✕ none & left.1) (reify atom) unfold follows in tt, always, follows-plan i δ h k s r c n small)

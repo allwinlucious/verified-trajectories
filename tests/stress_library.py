@@ -370,11 +370,29 @@ class Library:
         self.lib.motion_sample.argtypes = [ctypes.POINTER(motion._Trajectory), ctypes.c_double,
                                            ctypes.POINTER(motion._State)]
         self.lib.motion_duration.argtypes = [ctypes.POINTER(motion._Trajectory), ctypes.POINTER(ctypes.c_double)]
+        if hasattr(self.lib, "motion_replan"):  # older builds have none
+            self.lib.motion_replan.argtypes = [
+                ctypes.POINTER(motion._Held), ctypes.c_uint64, ctypes.c_double, ctypes.POINTER(motion._Input)]
+
+    @staticmethod
+    def request(case):
+        control, p0, v0, a0, pf, vf, af, v, a, j = case
+        return motion._Input(int(control == "velocity"), motion._State(p0, v0, a0), motion._State(pf, vf, af),
+                             motion._Limits(v, a, j))
+
+    def replan(self, planned_for, raw, count, cycle, case):
+        """The code, and the new trajectory held, or None: then the struct held has to be as it was."""
+        held, request = motion._Held(self.request(planned_for), raw), self.request(case)
+        before = bytes(held)
+        code = self.lib.motion_replan(held, count, cycle, request)
+        if code:
+            require(bytes(held) == before, "the motion held is changed without a new one")
+            return code, None
+        require(bytes(held.input) == bytes(request), "a new motion is held with another input")
+        return code, held.trajectory
 
     def plan(self, case):
-        control, p0, v0, a0, pf, vf, af, v, a, j = case
-        request = motion._Input(int(control == "velocity"), motion._State(p0, v0, a0), motion._State(pf, vf, af),
-                                motion._Limits(v, a, j))
+        request = self.request(case)
         raw = motion._Trajectory(MARK, MARK, (ctypes.c_uint64 * 13)(*[MARK]*13))
         start = time.perf_counter()
         code = self.lib.motion_plan(request, raw)

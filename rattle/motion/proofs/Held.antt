@@ -1,0 +1,149 @@
+-- What `replan` needs to tell whether a state is on the motion held: a motion has one sample at a time, the product of a
+-- count and a cycle time is a number, and a planned motion aims at the target it was planned for.
+from RattleGenerated.Prelude use Bool, Err, Ok, None, Option, Result, Some, eqb, leb, false, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, eq, fits, odd, of_bits
+from RattleFloats.Proofs.Whole use of_int_exact
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite
+from RattleIeee.Bits use of_fields
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt, of_bits-to_bits
+from RattleSep.Proofs.Ieee.Class use NotNan
+from RattleSep.Proofs.Ieee.Nan use finite_mul_finite
+from RattleTriples.Tests use T
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from Rattle.motion.types use
+    input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State, sample-Trajectory
+from Rattle.motion.specs use
+    value, mag, Finite, Given, Holds, Planned, PlannedAt, Sampled, Scale, Toward, State3, exact, infinity, six-jj, velocity_row
+from Rattle.motion.specs.Replan use aims, aims-at, here, product
+from Rattle.motion.crate.proofs.Facts use which
+from Rattle.motion.crate.proofs.Path use six-jj-pos, one-pos
+from Rattle.motion.crate.proofs.Words use either, mono
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- One sample at a time.
+
+no-less : (m n : ℕ) (y q : ℚ) → Q0 ≺ y → n < infinity → value n ⊠ y ≼ mag q
+    → (m + 1 ≡ infinity) ⊎ (mag q ≺ value (m + 1) ⊠ y) → ¬ (m < n)
+no-less m n y q yp small fits (inl top) less = let none : ⊥ = omega in none
+no-less m n y q yp small fits (inr above) less =
+    let next : m + 1 ≤ n = omega in
+    let short : n < 2 ^ 63 = omega in
+    let gap : Q0 ≼ value n ⊟ value (m + 1) = lin (mono (m + 1) n next short) (reify atom) unfold follows in tt in
+    let y0 : Q0 ≼ y = total y Q0 yp in
+    above (lin (fits & gap ✕ y0) (reify atom) unfold follows in tt)
+
+-- A number is rounded to one word.
+pub one-word : (w v : ℕ) (y q : ℚ) → Q0 ≺ y → Toward w y q → Toward v y q → w ≡ v
+one-word w v y q yp a b =
+    let not-less = no-less a.0 b.0 y q yp b.1 b.2 a.3 in
+    let not-more = no-less b.0 a.0 y q yp a.1 a.2 b.3 in
+    let same : a.0 ≡ b.0 = omega in
+    elim a.5 [
+      | inl up ↦ elim b.5 [
+          | inl up' ↦ up.1 ∙ same ∙ sym up'.1
+          | inr down ↦ absurd (down.0 up.0)
+        ]
+      | inr down ↦ elim b.5 [
+          | inl up ↦ absurd (down.0 up.0)
+          | inr down' ↦ elim down.1 [
+              | inl x ↦ elim down'.1 [
+                  | inl y ↦ x.0 ∙ ap (λ n. n + 9223372036854775808) same ∙ sym y.0
+                  | inr y ↦ absurd (x.1 (same ∙ y.1))
+                ]
+              | inr x ↦ elim down'.1 [
+                  | inl y ↦ absurd (y.1 (sym same ∙ x.1))
+                  | inr y ↦ x.0 ∙ sym y.0
+                ]
+            ]
+        ]
+    ]
+
+pub one-sample : (tr : sample-Trajectory) (t : Float) (x y : input-State) → Sampled tr t (Ok x) → Sampled tr t (Ok y)
+    → (x.p ≡ y.p) × (x.v ≡ y.v) × (x.a ≡ y.a)
+one-sample tr t x y h g =
+    let s : State3 = exact tr (value (to_bits t)) in
+    let a = h.2 in
+    let b = g.2 in
+    (a.6 ∙ ap from_bits (one-word a.0 b.0 (six-jj tr) s.2 (six-jj-pos tr h.1) a.3 b.3) ∙ sym b.6,
+     a.7 ∙ ap from_bits (one-word a.1 b.1 (value tr.j) s.1 h.1 a.4 b.4) ∙ sym b.7,
+     a.8 ∙ ap from_bits (one-word a.2 b.2 (1 // (2 ^ 0)) s.0 one-pos a.5 b.5) ∙ sym b.8)
+
+-- A sample is not refused as well.
+pub not-refused : (tr : sample-Trajectory) (t : Float) (x : input-State) (e : input-Error)
+    → Sampled tr t (Ok x) → Sampled tr t (Err e) → ⊥
+not-refused tr t x TrajectoryDuration h bad = bad
+not-refused tr t x InvalidInput h (inl bad) = bad h.3
+not-refused tr t x InvalidInput h (inr (inl bad)) = bad h.0
+not-refused tr t x InvalidInput h (inr (inr (inl bad))) = bad h.1
+not-refused tr t x InvalidInput h (inr (inr (inr (_, inl a)))) = h.2.5.4 a
+not-refused tr t x InvalidInput h (inr (inr (inr (_, inr (inl v))))) = h.2.4.4 v
+not-refused tr t x InvalidInput h (inr (inr (inr (_, inr (inr p))))) = h.2.3.4 p
+
+pub here-same : (free : Bool) (x y s : input-State) → (x.p ≡ y.p) × (x.v ≡ y.v) × (x.a ≡ y.a)
+    → here free x s ≡ here free y s
+here-same free x y s h =
+    ap (λ p. eq p s.p && eq x.v s.v && (free || eq x.a s.a)) h.0
+    ∙ ap (λ v. eq y.p s.p && eq v s.v && (free || eq x.a s.a)) h.1
+    ∙ ap (λ a. eq y.p s.p && eq y.v s.v && (free || eq a s.a)) h.2
+
+-- ---- The product of a count and a cycle time.
+
+odd-finite : (s : Bool) (q k : ℕ) → IsFinite (odd 53 s q k 1074)
+odd-finite s zero k = tt
+odd-finite s (suc q) k = tt
+
+low-field : (s : Bool) (e t : ℕ) → eqb e 2047 ≡ false → IsFinite (of_fields binary64 s e t)
+low-field s zero t low = odd-finite s t 0
+low-field s (suc e) t low =
+    let is : of_fields binary64 s (suc e) t ≡ odd 53 s (2 ^ 52 + t) e 1074 = rw low refl in
+    subst IsFinite (sym is) (odd-finite s (2 ^ 52 + t) e)
+
+pub finite-float : (x : Float) → T (fits binary64 x) → Finite (to_bits x) → IsFinite x
+finite-float x held finite =
+    let b = to_bits x in
+    let small : b < 2 ^ 64 = to_bits-lt binary64 x held in
+    let low : b % (2 ^ 63) < 9218868437227405312 = finite in
+    subst IsFinite (of_bits-to_bits binary64 x held) (elim (which (leb (2 ^ 63) b)) [
+      | inl high ↦
+        let field : eqb ((b % (2 ^ 63)) / (2 ^ 52)) 2047 ≡ false = grind_qf in
+        rw high (low-field true ((b % (2 ^ 63)) / (2 ^ 52)) (b % (2 ^ 52)) field)
+      | inr less ↦
+        let field : eqb ((b % (2 ^ 63)) / (2 ^ 52)) 2047 ≡ false = grind_qf in
+        rw less (low-field false ((b % (2 ^ 63)) / (2 ^ 52)) (b % (2 ^ 52)) field)
+    ])
+
+pub product-number : (k : ℕ) (δ : Float) → k ≤ 2 ^ 53 → T (fits binary64 δ) → Finite (to_bits δ) → NotNan (product k δ)
+unfolding RattleSep.Proofs.Ieee.Class.is_finite
+product-number k δ small held finite =
+    finite_mul_finite binary64 (F.of_int binary64 (pos k)) δ (of_int_exact (pos k) small).0.0 (finite-float δ held finite)
+
+-- ---- A planned motion aims at its target.
+
+turning : (i : input-Input) (tr : sample-Trajectory) (r : ℕ) → velocity_row r ≡ true → tr.row ≡ r
+    → tr.vf ≡ to_bits i.target.v → tr.af ≡ to_bits i.target.a → aims-at Velocity i tr ≡ true
+turning i tr r turn row vf af = rw (row, turn, vf, af) grind_qf
+
+moving : (i : input-Input) (tr : sample-Trajectory) (r : ℕ) → velocity_row r ≡ false → tr.row ≡ r
+    → tr.pf ≡ to_bits i.target.p → tr.vf ≡ to_bits i.target.v → tr.af ≡ to_bits i.target.a → aims-at Position i tr ≡ true
+moving i tr r turn row pf vf af = rw (row, turn, pf, vf, af) grind_qf
+
+pub planned-aims : (c : input-Control) (free : Bool) (i : input-Input) (tr : sample-Trajectory)
+    → PlannedAt c free i (Ok tr) → aims-at c i tr ≡ true
+planned-aims Velocity true i tr h = let g = h.1.4 in turning i tr 0 refl g.0 g.6 g.7
+planned-aims Velocity false i tr (inl h) = let g = h.1.2.5 in turning i tr 1 refl g.0 g.6 g.7
+planned-aims Velocity false i tr (inr h) = let g = h.2.5.2 in turning i tr 6 refl g.0 g.6 g.7
+planned-aims Position true i tr (inl h) = let g = h.2.7 in moving i tr 2 refl g.0 g.5 g.6 g.7
+planned-aims Position true i tr (inr h) = let g = h.4.5 in moving i tr 5 refl g.0 g.5 g.6 g.7
+planned-aims Position false i tr (inl h) = let g = h.1.3.7 in moving i tr 3 refl g.0 g.5 g.6 g.7
+planned-aims Position false i tr (inr (inl h)) = elim h.6.6 [
+    | inl g ↦ moving i tr 4 refl g.1.0 g.1.5 g.1.6 g.1.7
+    | inr g ↦ moving i tr 4 refl g.1.0 g.1.5 g.1.6 g.1.7
+  ]
+planned-aims Position false i tr (inr (inr h)) = let g = h.3.1.3.7 in moving i tr 4 refl g.0 g.5 g.6 g.7

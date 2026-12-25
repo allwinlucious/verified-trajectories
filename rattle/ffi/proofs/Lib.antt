@@ -7,15 +7,16 @@ pub mod JointsOnline
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use None, Option, Result, Some, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.motion.types use Position, Velocity, input-Error, input-Input
-from Rattle.motion_ffi.crate.needs use motion_plan-returns-goal, online-motion_controller_update-returns-goal
-from Rattle.motion_ffi.specs use Given, PlanCall, Reads
+from Rattle.motion.types use Position, Velocity, input-Error, input-Input, sample-Trajectory
+from Rattle.motion_ffi.crate.needs use motion_plan-returns-goal, motion_replan-returns-goal, online-motion_controller_update-returns-goal
+from Rattle.motion_ffi.specs use Answers, Given, PlanCall, Reading, Reads, ReplanCall, Replans
+from Rattle.motion.types use replan-Held
 from Rattle.controller.types use
     control-Controller, control-Mode, control-Output, Following, Idle, Released, Stopping
 from Rattle.controller.specs use Updated, UpdatedAs, follows-at
-from Rattle.motion_ffi.types use Request
+from Rattle.motion_ffi.types use Held, Request
 from Rattle.motion_ffi.specs.Online use Put, Read, Served, Update, UpdateCall, given, meant, stored
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -52,6 +53,48 @@ motion_plan-returns k =
         (subst (λ input. PlanCall (Some (room.old, room.new)) (elim input [ Some x ↦ Some x.now | None ↦ None ]) status)
             (sym k.in-Some.is)
             (inr (i, k.plan.result, reads, k.plan.ensures.planned, k.plan.ensures.safe, given)))
+
+-- A call that reached `replan`: the motion and the input read, and the answer, are the witnesses.
+pub motion_replan-returns {𝓁} : motion_replan-returns-goal {𝓁}
+motion_replan-returns k =
+    let memory = k.in-Some.field-0 in
+    let q = k.in-Some-2.field-0.now in
+    let status = k.match-replan.value in
+    let held : replan-Held = record { input = k.in-Some-read.field-0; trajectory = memory.old.trajectory; } in
+    let wrote : Request → sample-Trajectory → Held = λ i t. record { input = i; trajectory = t; } in
+    let answers : Answers q k.replan.result memory.old memory.new status =
+        elim k.match-replan.branch [
+          | inl w ↦
+            subst (λ r. Answers q r memory.old memory.new status) (sym w.in-Ok.is)
+                (elim w.match-replan-in-Ok.branch [
+                  | inl x ↦
+                    subst (λ r. Answers q (Ok r) memory.old memory.new status) (sym x.in-Some-replan.is)
+                        (w.value-is ∙ x.value-is,
+                         ap (λ m. m.input) k.end-memory ∙ w.memory-input-is ∙ x.memory-input-is,
+                         ap (λ m. m.trajectory) k.end-memory ∙ w.memory-trajectory-is ∙ x.memory-trajectory-is)
+                  | inr x ↦
+                    subst (λ r. Answers q (Ok r) memory.old memory.new status) (sym x.in-None-replan.is)
+                        (w.value-is ∙ x.value-is,
+                         k.end-memory
+                         ∙ ap (λ i. wrote i k.match-replan.memory-trajectory) (w.memory-input-is ∙ x.memory-input-is)
+                         ∙ ap (wrote memory.old.input) (w.memory-trajectory-is ∙ x.memory-trajectory-is))
+                ])
+          | inr w ↦
+            subst (λ r. Answers q r memory.old memory.new status) (sym w.in-Err.is)
+                (w.value-is ∙ w.code.ensures.value,
+                 k.end-memory ∙ ap (λ i. wrote i k.match-replan.memory-trajectory) w.memory-input-is
+                 ∙ ap (wrote memory.old.input) w.memory-trajectory-is)
+        ] in
+    let before = subst (Reading memory.old.input) k.in-Some-read.is k.read-before.ensures.value in
+    let asked' = subst (Reading q) k.in-Some-read-2.is k.read-now.ensures.value in
+    let done : Replans k.args.count k.args.cycle q memory.old memory.new status =
+        inr (held, k.in-Some-read-2.field-0, k.replan.result, (before, refl), asked', k.replan.ensures.value, answers) in
+    subst (λ m. ReplanCall (elim m [ Some x ↦ Some (x.old, x.new) | None ↦ None ]) k.args.count k.args.cycle
+            (elim k.args.input [ Some x ↦ Some x.now | None ↦ None ]) status)
+        (sym k.in-Some.is)
+        (subst (λ x. ReplanCall (Some (memory.old, memory.new)) k.args.count k.args.cycle
+                (elim x [ Some y ↦ Some y.now | None ↦ None ]) status)
+            (sym k.in-Some-2.is) done)
 
 -- A stop answers every input alike: `update` follows, and that contract does not name the input.
 any-input : (c new : control-Controller) (r : Result control-Output input-Error) (i j : input-Input)

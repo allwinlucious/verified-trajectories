@@ -8,9 +8,10 @@ pub mod Online
 from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleFloats.Ieee use Float
 from Rattle.motion.specs use Lasts, Planned, Safe, Sampled
+from Rattle.motion.specs.Replan use Replanned
 from Rattle.motion.types use
-    Position, Velocity, input-Input, input-Error, input-State, sample-Trajectory
-from Rattle.motion_ffi.types use Request
+    Position, Velocity, input-Input, input-Error, input-State, replan-Held, sample-Trajectory
+from Rattle.motion_ffi.types use Held, Request
 pub from Rattle.motion_ffi.specs.Codes use code
 
 -- The output after a call that the library answered with r.
@@ -42,3 +43,32 @@ Samples tr t old new status = (r : Result input-State input-Error) × Sampled tr
 
 abbrev pub Durations : sample-Trajectory → Option Float → Option Float → ℕ → Type 0
 Durations tr old new status = (r : Result Float input-Error) × Lasts tr r × Given r old new status
+
+-- A request whose control is another number stands for no input.
+abbrev pub Reading : Request → Option input-Input → Type 0
+Reading q (Some i) = Reads q i
+Reading q None = (q.control ≢ 0) × (q.control ≢ 1)
+
+-- The input held and the motion held, read from the caller's memory.
+abbrev pub Holds : Held → replan-Held → Type 0
+Holds m h = Reads m.input h.input × (h.trajectory ≡ m.trajectory)
+
+-- The memory after the answer of `replan`: a new motion is held with the request it was planned for, word for word. 5 keeps the
+-- motion held, and the memory is as it was, like after an error.
+abbrev pub Answers : Request → Result (Option replan-Held) input-Error → Held → Held → ℕ → Type 0
+Answers q (Ok (Some x)) old new status = (status ≡ 0) × (new.input ≡ q) × (new.trajectory ≡ x.trajectory)
+Answers q (Ok None) old new status = (status ≡ 5) × (new ≡ old)
+Answers q (Err e) old new status = (status ≡ code e) × (new ≡ old)
+
+-- Another control, held or asked for, is refused. Otherwise the call gives an answer that `replan` promises.
+abbrev pub Replans : ℕ → Float → Request → Held → Held → ℕ → Type 1
+Replans k δ q old new status =
+    ◌⊎◌ {0, 1} ((Reading old.input None ⊎ Reading q None) × (status ≡ 1) × (new ≡ old))
+        ((h : replan-Held) × (i : input-Input) × (r : Result (Option replan-Held) input-Error)
+            × Holds old h × Reads q i × Replanned h k δ i r × Answers q r old new status)
+
+-- The whole call: a null pointer is refused, and then the memory is left as it was.
+abbrev pub ReplanCall : Option (Held × Held) → ℕ → Float → Option Request → ℕ → Type 1
+ReplanCall None k δ q status = Lift (status ≡ 1)
+ReplanCall (Some (old, new)) k δ None status = Lift ((status ≡ 1) × (new ≡ old))
+ReplanCall (Some (old, new)) k δ (Some q) status = Replans k δ q old new status

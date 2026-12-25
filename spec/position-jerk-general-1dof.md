@@ -322,12 +322,27 @@ Write `T*(D)` for the least time at `D`. A returned profile of duration `T` sati
    - **Gain.** Every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
 
 Everywhere else `e = D`. In particular no other target is ever allowed between ends at rest. When the two end states have the same
-speed and acceleration, the exact answer always stays, also for a target a rounding error behind: the direct motion is no motion at all, so `e` would be 0. `T*` also jumps where its least motion has a pause or starts at a later level (see [Method](#method)). There too the exact
-answer stays, though it can take many times as long: 34 of 12,000 random targets next to a direct motion. That `T*` jumps
+speed and acceleration, the exact answer always stays, also for a target a rounding error behind: the direct motion is no motion at all, so `e` would be 0. `T*` also jumps in other places, listed under *Other jumps* below. There too the exact
+answer stays, though it can take many times as long. That `T*` jumps
 wherever `jumps` holds was checked numerically and is not a theorem here. **Height** and **Gain** are, for every nearby answer.
 
 `T` is never above the least time for `D` by more than the accuracy in 1. `ErrorTrajectoryDuration` still implies
 `T*(D) > 7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+
+**Other jumps, where the exact answer stays.** Often two motions with one ramp each way join the end states, one ramping up first
+and one down first. The quicker is the direct motion. `T*` can jump at the end of the slower one too: the durations at which
+the end states can be joined have a gap, the slower motion is the first after it, and with a little more time the motion that goes furthest goes
+less far. A smaller group starts at a later level of the [Method](#method), because the level `-af` is no motion.
+
+| Targets within two units in the last place of | Targets | Exact answer longer than that motion | of these, Ruckig returns that motion |
+|---|---:|---:|---:|
+| the end of the direct motion | 12,000 | 21 | 14 |
+| the end of the slower motion, where there are two | 12,000 | 2,515 | 2,028 |
+
+Counted on random states with [`tests/stress_direct.py`](../tests/stress_direct.py). In the second row the exact answer takes up to 283 times as long. These jumps get no
+tolerance (decision of 2026-12-24): to state one, the rule would also have to say where the gap ends, and `jumps` does not give that. The first
+kind needs no such condition, and a tolerance that is not tied to a proved, plainly stated place is what let wrong answers through
+before. A caller who computes such a target from the end of a motion can plan to that motion's own end, a step nearer.
 
 **Why each condition is there.** The first version of this section, of the same day, asked only for **End** and **Gain**. The end tolerance
 grows with the limit, so for a small move under a large limit it is larger than the whole move, and a motion the wrong way, one that

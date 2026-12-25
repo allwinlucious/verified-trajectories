@@ -172,7 +172,9 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
   at most `2⁻¹⁰ |d|`, and the least time jumps there by at least `2⁻¹⁰` of the duration. The motion is never slower than the exact answer:
   *Near a jump* in their specs. Everywhere else the answer is the one for `d`.
 - **No stored state.** `plan` reads the numbers as given. Passing a rounded sample back as the new state can plan a
-  different motion. The controller below avoids that while the input is unchanged, by not planning.
+  different motion, and doing so in every cycle may never reach a moving target. The controller below avoids that while the
+  input is unchanged, by not planning. A caller without it that plans again in every cycle calls `replan`
+  ([Planning again in every cycle](#planning-again-in-every-cycle)), which keeps the rest of the motion it has.
 - **Not there:** `validate_input`, recovery, direction-dependent limits,
   `t_min`, discretization, and a common duration of several axes that already move, have to arrive moving or are
   controlled by velocity. The modes of several axes that are there are in
@@ -634,6 +636,70 @@ not have to be bitwise equal. A `None` axis's rest is its own `T_old,i − k δ`
 `Discrete` ([limits-and-durations.md](limits-and-durations.md)), a rest lasts `(K − k) δ` by cycle count: a
 synchronized group's rest is `(K_S − k) δ` with the group's old cycle count `K_S`, a `None` axis's rest is
 `(K_i − k) δ` with its own state's old count `K_i`, and a rest is `0` once that axis has ended.
+
+## Planning again in every cycle
+
+A caller without a controller may ask for a plan in every cycle, from the state it has just commanded. With `plan` alone this may
+never reach a target that moves. The state is rounded, and a state a rounding error away can be out of reach of the last
+ramp. The least time jumps there, `plan` rightly answers with the least motion, a detour, and the next cycles
+do the same again. The time that is left then grows, and no bound of a single plan forbids it. Accepting a near target at the jump
+does not help in general: the state misses by about 1e-15 m, and near the end of a motion that is more than the end
+tolerance of the short time that is left. So the rest of the motion is kept instead.
+
+`replan` takes the motion held **together with the input it was planned for**, the number `k` of cycles commanded of it, the cycle
+time `δ` in `[1e-6, 1e3]` s, and the new input, whose current state is the last commanded one. A new motion is given back with its input, and in C
+`motion_replan` writes both into the struct that the caller keeps. The rest of the motion **may be kept** when all of this holds:
+
+1. **The same request.** Control, target and limits are equal as numbers to those of the input held. Fields that the control or the
+   missing jerk limit ignores are not compared. The state of the input held, from which the motion was planned, isn't either.
+2. **The planned state.** The current state is **on the motion held**: it is equal, as numbers, to
+   the sample of the held words at the binary64 number `k · δ`, the product rounded to nearest, each value rounded toward zero. That is what `count as f64 * cycle`
+   gives in Rust and `count * cycle` in C and Python, so it is the time a caller has sampled at. `replan` takes this
+   sample itself and compares. No other rounding is allowed: a state that differs at all, such as a measured one, is a new
+   state and is planned from. So `k` is at most `2^53`, up to where every count is exact. (Without a jerk limit the acceleration is not compared.)
+3. **A motion to this target.** The words held are a trajectory, as for `sample`, of the same control, and their target is that of
+   the input held, bit for bit. In velocity control there is no target position.
+
+Points 2 and 3 were added on 2026-12-25. Before, the state was compared with an expected input only and nothing tied `k`, `δ` and
+the held words to it. Example: 0 to 1 m with `v_max = a_max = 1` takes 2 s. After 1000 cycles of 1 ms the joint is at 0.5 m with 1 m/s. A call
+with `k = 1000` and `δ = 2 ms` saw a motion with no time left, kept it, and the next command was 1 m: a jump of 0.5 m in one
+cycle. A wrong `k` or the words of another motion did the same. All three now lead to a fresh plan from the state given.
+
+Holding the input with the motion was added on the same day. The words of a motion do not hold the limits it was planned under. Before,
+the caller passed an expected input next to the words, and a caller with one input struct passed it as both. After a limit was
+lowered in it the two were still equal, a fresh plan took longer, and the rest was kept to the end. Example: 0.125 m into the
+move above, at 0.5 m/s, `v_max` becomes 0.6; the rest takes 1.5 s, a fresh plan 1.77 s, and the joint went on to 1 m/s. Now the limits
+that are compared are always those of the plan, and the promise is in the contract: if the motion held has what `plan` promises for the input held (`Safe`), then
+a kept rest keeps to the limits of the **new** input and holds its target (`Always`). After an error nothing held changes, so the next call still compares
+with the input that the motion belongs to. A caller that writes the pair itself can still pair a motion with another
+input, which `replan` cannot see.
+
+**`δ` is the nominal period**, the same in every call. With another `δ` the state is not on the motion at `k · δ`, so each change gives a fresh plan from a
+rounded state, with the detour near a moving target that this section starts with. Measured with `tests/stress_replan.py change`, for cycles of 1 and 10 ms:
+after one change, 14 of 691 moves to a moving target took a detour, and all arrived, the slowest in 5 times its first duration. Of 919 moves to rest none did. With a period that
+changes in every cycle by about a thousandth, as a measured one does, only 462 of the 691 arrived within 5 times their first
+duration. So a loop must not pass its measured period.
+
+`replan` then plans from the new input too. It answers with that fresh motion if its duration is **strictly shorter** than
+`T − k δ`, compared exactly (here `k δ` is the exact product), and else keeps the rest. It also keeps the rest where `plan` has no answer. Where the rest may
+not be kept, it answers as `plan` does.
+
+- **It arrives.** Let the caller pass back what it was given, in every cycle. If the rest is kept, the time that is left goes down by
+  exactly `δ`. If not, the fresh motion is shorter than the rest and its first cycle takes `δ` off as well. So the time left goes
+  down by at least `δ` in every cycle, and after `N` cycles with `N δ ≥ T`, for the first motion's `T`, the motion held has
+  ended by the exact time `k δ`. A sample at or after the end is the target, as *Guarantees* says. The state commanded in that
+  cycle is the sample at `k · δ` **rounded**, which can be less than `k δ` (for 1 ms first at `k = 11`). If the end lies between the two, that command is still
+  just before the target, and the next one is on it: a cycle is longer than any such rounding up to `k = 2^53`. The proof
+  ([`Arrives`](../rattle/motion/proofs/Arrives.antt)) uses the contract of `replan` alone, for a loop whose state in every cycle is the
+  sample of the motion it follows at the rounded `k · δ`, for up to `2^53` cycles (285 years at 1 µs).
+- **It is as good as a fresh plan.** The rest takes no longer than the fresh motion does. It keeps the limits, and ends on the target, within
+  the bounds of the plan it is the rest of: that plan had the same target and the same limits. This is part of the same theorem
+  (`Followed`): in every cycle, and so also at the end, the motion followed is one for which `Planned` and `Safe`, all that `plan` promises, hold
+  from the state it was planned from. That state is the first one, or the state commanded when the motion was taken up.
+- **A controller needs none of this** while its input is the expected one: it follows its motion and doesn't plan, so
+  the time left goes down by `δ`. Its rule for a kept rest above covers more changes of the input than `replan` does.
+- **Not covered:** a loop that passes measured states back. Each one is a new start, and near a jump of `T*` each can need a detour. Such
+  a loop should pass the commanded state back and leave the difference to the servo.
 
 ## Errors
 

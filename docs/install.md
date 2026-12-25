@@ -98,17 +98,18 @@ in `MOTION_VERSION`, the version.
 | `motion_plan_joints(const motion_joints *, motion_trajectories *, uint32_t *)` | plans up to 32 joints, each with its own mode; the last pointer, which may be null, gets the joint that an error is about |
 | `motion_sample(const motion_trajectory *, double t, motion_state *)` | the state at `t >= 0` |
 | `motion_duration(const motion_trajectory *, double *)` | the duration in seconds |
+| `motion_replan(motion_held *, uint64_t count, double cycle, const motion_input *)` | for a loop that plans in every cycle: keeps the rest of the motion held unless a new one is strictly shorter, the input asks for something else, or the state is not on it at `count * cycle`. Start with a zeroed `motion_held`, which only this function writes; `cycle` is the nominal period, not a measured one |
 | `motion_jerk(const motion_trajectory *, double t, double *)` | the jerk from `t >= 0` on |
 | `motion_check(const motion_input *, motion_reason *)` | the first rule that an input of `motion_plan` breaks, if any |
 | `motion_check_axes(const motion_axes *, motion_reason *)` | the same for `motion_plan_axes`, with the joint |
 | `motion_shortest_times(const motion_axes *, motion_times *)` | the time each joint would need alone |
 
 Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION`, `motion_plan_joints` also
-`MOTION_COMMON_DURATION` or `MOTION_SPEED_LIMIT`, and writes its output only on
+`MOTION_COMMON_DURATION` or `MOTION_SPEED_LIMIT` and `motion_replan` also `MOTION_KEPT`, and writes its output only on
 `MOTION_OK`; `motion_plan_joints` writes the joint on every call. A pointer must be null or point to a whole struct. Null is refused, except for
 the last pointer of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
 `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be copied, but only
-`motion_plan`, `motion_plan_axes` and `motion_plan_joints` should fill it in, and it is not a format to store or pass between versions.
+`motion_plan`, `motion_replan`, `motion_plan_axes` and `motion_plan_joints` should fill it in, and it is not a format to store or pass between versions.
 
 [`motion_controller.h`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion_controller.h)
 declares and explains the control loop and the protective stop, with the same status codes, and
@@ -133,7 +134,8 @@ those for several joints.
 The proofs cover every motion that `plan` returns, also inside the controller: it keeps the acceleration and, in position control, the velocity
 limit (with `2·10⁻¹²` of relative room, the velocity one until the motion ends) and the jerk limit, and ends on the
 target within stated tolerances. The jerk limit is proved for the exact acceleration until the motion ends, not for
-differences of the rounded samples. The exact statements and what they leave out are in
+differences of the rounded samples. For a target a rounding error past the end of a motion that the caller computed, with accelerations at both
+ends, the least motion can be a long detour ([what is missing](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-missing)). The exact statements and what they leave out are in
 [Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-proved).
 
 No proof covers the step that compiles and joins the proved code into `libmotion.so`, the header, the Python wrapper, your own

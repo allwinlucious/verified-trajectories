@@ -13,7 +13,7 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some
 ```
 
-This builds and proves the packages and runs the tests that fourteen of them have, which show that the wrong answer is really
+This builds and proves the packages and runs the tests that fifteen of them have, which show that the wrong answer is really
 given. `BAZEL` names the command to use, `OPTIONS` the options of all its
 commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
@@ -46,6 +46,8 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity, scurve and
 | [position](position/src/lib.rt) | stands still for the least time for a move of 2⁻⁶⁵ | the distance error in `checked`, now a share of the move from 2⁻⁷⁴ on |
 | [position](position/src/wrong.rt), for a requested duration | starts at the full acceleration where 2/3 of it does; does not move for a distance of 2⁻⁸⁰ | `exact`, which names one result per input |
 | [routes](routes/src/lib.rt) | the library's `plan` does not begin a small move, on each of the routes velocity_state, position_state, position_jerk_general, position_jerk_state, scurve and position | the solvers' newer clauses in `planned`; the motion's own size in `safe` |
+| [replan](replan/src/wrong.rt) | the library's `replan` keeps a motion that the state is not on: with a cycle time of 2 ms after 1000 cycles of 1 ms, the next command jumps by 0.5 m | `On-way` in `Holdable`: the state is the sample at `count * cycle` |
+| [replan](replan/src/wrong.rt), `goes_on` with new limits | a caller with one input struct lowers `v_max` from 1 to 0.6 m/s on the way, and the motion held goes on to 1 m/s | the input that a motion was planned for is held with it: `same held.input now` in `Holdable`, and `Always now` of a kept rest |
 | [fixed_duration](fixed_duration/src/lib.rt) | `fixed` and `moving` of moving_axes let a joint stand still for a move of 0.05 in 7000 s, with a speed limit of 9e8 that it cannot reach; `moving` answers 0.0704 s for a move of 1e-6 that takes 3.17 s | `Measured` |
 | [velocity_state](velocity_state/src/elsewhere.rt), [position_state](position_state/src/elsewhere.rt), [position_jerk_state](position_jerk_state/src/elsewhere.rt), [position_jerk_general](position_jerk_general/src/elsewhere.rt) | the first [tolerance at a jump of `T*`](../../spec/position-state-1dof.md#near-a-jump-of-t), between ends at rest: the wrong way, half-way, or not at all | `Jump` in `Aside` |
 | `two_ends.rt` in the same four, and [motion](motion/src/two_ends.rt) for the library's `plan` | the second one, between two ends far from 0 or next to rest: the wrong way, twice as far, or not at all | `Beside` and `Slower` (only the direct motion, across a jump of 2⁻¹⁰) and `Rounding` in `Aside` |
@@ -106,6 +108,7 @@ Each package depends on the shipped libraries and holds no copy of a crate and n
 the real function where it needs one, and its proof uses only that function's published contract. So a change inside a crate
 cannot break a package here; a change to a contract can, and then the package says whether the wrong answers are still refused.
 
+- `replan` uses the lemmas of `routes` on the order of words (`specs.Lemmas.Words`).
 - `axes` uses the wrong joints of `multi_axis`. `motion` uses the resting row of `axes` and the wrong answers of the four solvers
   for moving states, and `routes` those answers too. `position` holds what the library promised of position's answers, for
   `motion` and `routes`. So `run.sh` links all folders.

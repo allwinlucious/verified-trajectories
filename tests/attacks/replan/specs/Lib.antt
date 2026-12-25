@@ -1,0 +1,23 @@
+-- What `replan` promised at commit 3875b3d5. The caller passed an expected input next to the motion held. Only the two inputs are
+-- compared, so nothing says where the motion held is after k cycles of δ seconds, or under which limits it was planned.
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, true, ℕ, ◌≡◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs use Planned, Safe, Scale, Wellformed
+from Rattle.motion.specs.Replan use NoBetter, Pace, Shorter, here, same, unlimited
+from Rattle.motion.types use InvalidInput, input-Error, input-Input, sample-Trajectory
+
+abbrev pub Holdable : input-Input → sample-Trajectory → input-Input → Type 0
+Holdable expected held now =
+    ((same expected now ≡ true) × (here (unlimited expected.limits.j_max) expected.current now.current ≡ true))
+    × Wellformed held × Scale held
+
+abbrev pub Earlier : input-Input → sample-Trajectory → ℕ → Float → input-Input → Result (Option sample-Trajectory) input-Error → Type 1
+Earlier expected held k δ now (Ok None) =
+    Pace (to_bits δ) × Holdable expected held now × NoBetter now held k (to_bits δ)
+Earlier expected held k δ now (Ok (Some fresh)) =
+    Pace (to_bits δ) × Planned now (Ok fresh) × Safe now (Ok fresh)
+    × (Holdable expected held now → Shorter fresh held k (to_bits δ))
+Earlier expected held k δ now (Err e) =
+    ◌⊎◌ {0, 1} ((¬ (Pace (to_bits δ))) × (e ≡ InvalidInput))
+        (Pace (to_bits δ) × Planned now (Err e) × (¬ (Holdable expected held now)))

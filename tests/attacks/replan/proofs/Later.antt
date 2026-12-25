@@ -1,0 +1,108 @@
+-- The old clauses do not ask when the state was commanded: what may be kept after k cycles of δ may be kept at any later time,
+-- since less is left then. And the sample of a motion at a time has one position.
+from Prim.Native.Nat use ◌^◌
+from Rattle.attack_replan.specs use Earlier
+from Rattle.attack_routes.specs.Lemmas.Words use mono, nonneg
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use
+    Planned, PlannedAt, Sampled, Scale, Toward, exact, infinity, length-of, mag, one, six-jj, value
+from Rattle.motion.specs.Replan use NoBetter, NotShorter, Pace, Replanned, elapsed, here, unlimited
+from Rattle.motion.types use
+    Position, Velocity, input-Control, input-Error, input-Input, input-State, replan-Held, sample-Trajectory
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use
+    Bool, Err, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.Rat use mul-pos, total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub none-only : (x : Option replan-Held) → elim x [ Some _ ↦ false | None ↦ true ] ≡ true → x ≡ None
+none-only None h = refl
+none-only (Some x) h = absurd (false≢true h)
+
+-- Without a jerk limit the scale of every planned motion in position control is 1.
+scale-one : (c : input-Control) (free : Bool) (i : input-Input) (tr : sample-Trajectory) → c ≡ Position → free ≡ true
+    → PlannedAt c free i (Ok tr) → tr.j ≡ one
+scale-one Position true i tr _ _ (inl h) = h.2.7.8
+scale-one Position true i tr _ _ (inr h) = h.4.5.8
+scale-one Position false i tr _ free h = absurd (false≢true free)
+scale-one Velocity free i tr place _ h = grind_qf
+
+less-left : (held fresh : sample-Trajectory) (k k' δ δ' : ℕ) → Scale held → Q0 ≼ value fresh.j → elapsed k δ ≼ elapsed k' δ'
+    → NotShorter fresh held k δ → NotShorter fresh held k' δ'
+less-left held fresh k k' δ δ' scale some later h =
+    let j0 : Q0 ≼ value held.j = total _ _ scale in
+    let gap : Q0 ≼ elapsed k' δ' ⊟ elapsed k δ = lin later (reify atom) unfold follows in tt in
+    let less : Q0 ≼ value held.j ⊠ (elapsed k' δ' ⊟ elapsed k δ) = lin (j0 ✕ gap) (reify atom) unfold follows in tt in
+    lin (h & less ✕ some) (reify atom) unfold follows in tt
+
+pub later-still : (expected now : input-Input) (held : sample-Trajectory) (k k' : ℕ) (δ δ' : Float)
+    → now.control ≡ Position → eqb (to_bits now.limits.j_max) infinity ≡ true → Pace (to_bits δ')
+    → elapsed k (to_bits δ) ≼ elapsed k' (to_bits δ')
+    → here (unlimited expected.limits.j_max) expected.current now.current ≡ true
+    → Replanned (record { input = expected; trajectory = held; }) k δ now (Ok None) → Earlier expected held k' δ' now (Ok None)
+later-still expected now held k k' δ δ' place free pace later state h =
+    let may = h.1 in
+    let better : NoBetter now held k' (to_bits δ') = elim h.2 [
+        | inl refused ↦ inl refused
+        | inr (fresh, planned, longer) ↦
+          let short : one < 2 ^ 63 = omega in
+          let some : Q0 ≼ value fresh.j =
+              subst (λ w. Q0 ≼ value w) (sym (scale-one now.control _ now fresh place free planned)) (nonneg one short) in
+          inr (fresh, planned, less-left held fresh k k' (to_bits δ) (to_bits δ') may.2 some later longer)
+      ] in
+    (pace, ((may.0, state), may.1, may.2), better)
+
+pub plain-of : (a b c : Bool) → a && b && c ≡ true → a ≡ true
+plain-of true b c h = refl
+plain-of false b c h = absurd (false≢true h)
+
+-- ---- One position at a time.
+
+no-less : (m n : ℕ) (y q : ℚ) → Q0 ≺ y → n < infinity → value n ⊠ y ≼ mag q
+    → (m + 1 ≡ infinity) ⊎ (mag q ≺ value (m + 1) ⊠ y) → ¬ (m < n)
+no-less m n y q yp small fits (inl top) less = let none : ⊥ = omega in none
+no-less m n y q yp small fits (inr above) less =
+    let next : m + 1 ≤ n = omega in
+    let short : n < 2 ^ 63 = omega in
+    let gap : Q0 ≼ value n ⊟ value (m + 1) = lin (mono (m + 1) n next short) (reify atom) unfold follows in tt in
+    let y0 : Q0 ≼ y = total y Q0 yp in
+    above (lin (fits & gap ✕ y0) (reify atom) unfold follows in tt)
+
+one-word : (w v : ℕ) (y q : ℚ) → Q0 ≺ y → Toward w y q → Toward v y q → w ≡ v
+one-word w v y q yp a b =
+    let not-less = no-less a.0 b.0 y q yp b.1 b.2 a.3 in
+    let not-more = no-less b.0 a.0 y q yp a.1 a.2 b.3 in
+    let same : a.0 ≡ b.0 = omega in
+    elim a.5 [
+      | inl up ↦ elim b.5 [
+          | inl up' ↦ up.1 ∙ same ∙ sym up'.1
+          | inr down ↦ absurd (down.0 up.0)
+        ]
+      | inr down ↦ elim b.5 [
+          | inl up ↦ absurd (down.0 up.0)
+          | inr down' ↦ elim down.1 [
+              | inl x ↦ elim down'.1 [
+                  | inl y ↦ x.0 ∙ ap (λ n. n + 9223372036854775808) same ∙ sym y.0
+                  | inr y ↦ absurd (x.1 (same ∙ y.1))
+                ]
+              | inr x ↦ elim down'.1 [
+                  | inl y ↦ absurd (y.1 (sym same ∙ x.1))
+                  | inr y ↦ x.0 ∙ sym y.0
+                ]
+            ]
+        ]
+    ]
+
+six : Q0 ≺ 6 // (2 ^ 0)
+six back = lin back (reify atom) unfold follows in tt
+
+pub one-place : (tr : sample-Trajectory) (t : Float) (x y : input-State) → Sampled tr t (Ok x) → Sampled tr t (Ok y) → x.p ≡ y.p
+one-place tr t x y h g =
+    let a = h.2 in
+    let b = g.2 in
+    a.6 ∙ ap from_bits (one-word a.0 b.0 (six-jj tr) (exact tr (value (to_bits t))).2 (mul-pos _ _ six (mul-pos _ _ h.1 h.1)) a.3 b.3)
+      ∙ sym b.6

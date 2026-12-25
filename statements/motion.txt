@@ -92,6 +92,7 @@ pub mod jerk;
 mod near;
 pub mod plan;
 pub mod reason;
+pub mod replan;
 pub mod sample;
 pub mod stop;
 pub mod times;
@@ -173,6 +174,25 @@ ghost { from std.Bool use cond };
   where l >= 1, logic l
   ensures checked { Checks axes.now result }
   ensures agrees { Agreed axes.now result }
+
+== rattle/motion/src/replan.rt
+#![dialect(Rattle)]
+ghost
+  { from Rattle.motion.specs.Replan use Pace, elapsed, same as same_request, is-position as positional, here as
+  same_state, aims as same_target, Holdable, Shorter, NotShorter, Replanned }
+  ;
+ghost { from Rattle.motion.specs use length-of as length_of };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+use ramps::input::finite;
+use ramps::nat::{ at_most, constant, decode, sub, times };
+use crate::input::{ Control, Error, Input, State };
+use crate::plan::plan;
+use crate::sample::{ Trajectory, length, sample, wellformed };
+#[derive(Copy, Clone, Drop)] pub struct Held { pub input: Input, pub trajectory: Trajectory, }
+#[total] pub fn replan<level l>(held: &Held, count: u64, cycle: f64, input: &Input) -> Result<Option<Held>,
+  Error>
+  where l >= 1, logic l
+  ensures { Replanned held.now count cycle input.now result }
 
 == rattle/motion/src/sample.rt
 #![dialect(Rattle)]
@@ -514,6 +534,7 @@ Later tr t =
   × (Q0 ≼ t)
 
 == rattle/motion/specs/Lib.antt
+pub mod Replan
 pub mod Axes
 pub mod Jerk
 pub mod Reason
@@ -1849,6 +1870,161 @@ Agreed as' o =
   (line : Bool) (a : Result (List sample-Trajectory) input-Error) → Plans-axes as' line a → (a ≡ Err
   InvalidInput → o ≢ None)
   × (o ≢ None → a ≡ Err InvalidInput)
+
+== rattle/motion/specs/Replan.antt
+from RattleGenerated.Prelude use Bool, Err, Ok, None, Option, Result, Some, eqb, false, true, ℕ, ⊤, ◌+◌, ◌<◌,
+  ◌≡◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
+from RattleFloats.Ieee use Float, eq, binary64
+use RattleFloats.Ieee as F
+from RattleIntegers.Integer use pos
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Prim.Native.Nat use ◌^◌
+from std.Bool use not
+from reals.Rational.Rat use ℚ, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Error, InvalidInput,
+  input-State, replan-Held, sample-Trajectory
+from Rattle.motion.specs use value, infinity, velocity_row, Always, Finite, Planned, Safe, Sampled, Scale,
+  Wellformed, length-of
+abbrev pub Pace : ℕ → Type 0
+Pace cycle =
+  Finite cycle
+  × (4722366482869645 // (2 ^ 72) ≼ value cycle)
+  × (value cycle ≼ 1000 // (2 ^ 0))
+abbrev pub elapsed : ℕ → ℕ → ℚ
+elapsed k cycle =
+  (k // (2 ^ 0)) ⊠ value cycle
+abbrev pub is-position : input-Control → Bool
+is-position Position =
+  true
+is-position Velocity =
+  false
+abbrev pub unlimited : Float → Bool
+unlimited j =
+  eqb (to_bits j) infinity
+abbrev pub same : input-Input → input-Input → Bool
+same x y =
+  let position =
+  is-position x.control in
+  std.Bool.beq position (is-position y.control) && (not position || eq x.target.p y.target.p) && eq x.target.v
+  y.target.v && eq x.target.a y.target.a && (not position || eq x.limits.v_max y.limits.v_max) && eq
+  x.limits.a_max y.limits.a_max && eq x.limits.j_max y.limits.j_max
+abbrev pub product : ℕ → Float → Float
+product k δ =
+  F.mul binary64 (F.of_int binary64 (pos k)) δ
+abbrev pub here : Bool → input-State → input-State → Bool
+here free x y =
+  eq x.p y.p && eq x.v y.v && (free || eq x.a y.a)
+abbrev pub aims-at : input-Control → input-Input → sample-Trajectory → Bool
+aims-at c i held =
+  let position =
+  is-position c in
+  std.Bool.beq position (not (velocity_row held.row)) && (not position || eqb held.pf (to_bits i.target.p)) &&
+  eqb held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a)
+abbrev pub aims : input-Input → sample-Trajectory → Bool
+aims i held =
+  aims-at i.control i held
+abbrev pub On-way : Bool → sample-Trajectory → ℕ → Float → input-State → Type 0
+On-way free held k δ s =
+  (k ≤ 2 ^ 53)
+  × ((out : input-State)
+  × Sampled held (product k δ) (Ok out)
+  × (here free out s ≡ true))
+abbrev pub Holdable : replan-Held → ℕ → Float → input-Input → Type 0
+Holdable held k δ now =
+  (same held.input now ≡ true)
+  × Wellformed held.trajectory
+  × Scale held.trajectory
+  × (aims held.input held.trajectory ≡ true)
+  × On-way (unlimited now.limits.j_max) held.trajectory k δ now.current
+abbrev pub rest-of : sample-Trajectory → ℕ → ℕ → ℚ
+rest-of tr k cycle =
+  length-of tr ⊟ value tr.j ⊠ elapsed k cycle
+abbrev pub Shorter : sample-Trajectory → sample-Trajectory → ℕ → ℕ → Type 0
+Shorter fresh held k cycle =
+  length-of fresh ⊠ value held.j ≺ rest-of held k cycle ⊠ value fresh.j
+abbrev pub NotShorter : sample-Trajectory → sample-Trajectory → ℕ → ℕ → Type 0
+NotShorter fresh held k cycle =
+  rest-of held k cycle ⊠ value fresh.j ≼ length-of fresh ⊠ value held.j
+abbrev pub NoBetter : input-Input → sample-Trajectory → ℕ → ℕ → Type 1
+NoBetter now held k cycle =
+  ◌⊎◌ { 1, 1 } ((e : input-Error)
+  × Planned now (Err e)) ((fresh : sample-Trajectory)
+  × Planned now (Ok fresh)
+  × NotShorter fresh held k cycle)
+abbrev pub Replanned : replan-Held → ℕ → Float → input-Input → Result (Option replan-Held) input-Error → Type 1
+Replanned held k δ now (Ok None) =
+  Pace (to_bits δ)
+  × Holdable held k δ now
+  × NoBetter now held.trajectory k (to_bits δ)
+  × (Safe held.input (Ok held.trajectory) → Always now held.trajectory)
+Replanned held k δ now (Ok (Some fresh)) =
+  Pace (to_bits δ)
+  × Planned now (Ok fresh.trajectory)
+  × Safe now (Ok fresh.trajectory)
+  × (Holdable held k δ now → Shorter fresh.trajectory held.trajectory k (to_bits δ))
+  × (fresh.input ≡ now)
+Replanned held k δ now (Err e) =
+  ◌⊎◌ { 0, 1 } ((¬ (Pace (to_bits δ)))
+  × (e ≡ InvalidInput)) (Pace (to_bits δ)
+  × Planned now (Err e)
+  × (¬ (Holdable held k δ now)))
+abbrev pub from-state : input-Input → input-State → input-Input
+from-state i s =
+  record { control =
+  i.control; current =
+  s; target =
+  i.target; limits =
+  i.limits; }
+abbrev pub motion-after : Result (Option replan-Held) input-Error → replan-Held → replan-Held
+motion-after (Ok (Some fresh)) h =
+  fresh
+motion-after (Ok None) h =
+  h
+motion-after (Err e) h =
+  h
+abbrev pub count-after : Result (Option replan-Held) input-Error → ℕ → ℕ
+count-after (Ok (Some fresh)) k =
+  1
+count-after (Ok None) k =
+  k + 1
+count-after (Err e) k =
+  k
+abbrev pub Cycling : input-Input → Float → (ℕ → replan-Held) → (ℕ → ℕ) → (ℕ → input-State) → (ℕ → Result (
+  Option replan-Held) input-Error) → Type 1
+Cycling i δ h k s r =
+  Pace (to_bits δ)
+  × (Planned i (Ok (h 0) .trajectory)
+  × Safe i (Ok (h 0) .trajectory))
+  × (k 0 ≡ 1)
+  × ((same i i ≡ true)
+  × ((n : ℕ) → here (unlimited i.limits.j_max) (s n) (s n) ≡ true))
+  × ((n : ℕ) → Replanned (h n) (k n) δ (from-state i (s n)) (r n))
+  × ((n : ℕ) → h (n + 1) ≡ motion-after (r n) (h n))
+  × ((n : ℕ) → k (n + 1) ≡ count-after (r n) (k n))
+  × ((n : ℕ) → n < 2 ^ 53 → Sampled (h n) .trajectory (product (k n) δ) (Ok (s n)))
+  × ((h 0) .input ≡ i)
+abbrev pub Followed : input-Input → (ℕ → replan-Held) → (ℕ → ℕ) → (ℕ → input-State) → ℕ → Type 1
+Followed i h k s n =
+  (c : input-State)
+  × Planned (from-state i c) (Ok (h n) .trajectory)
+  × Safe (from-state i c) (Ok (h n) .trajectory)
+  × (((c ≡ i.current)
+  × (k n ≡ n + 1))
+  ⊎ ((m : ℕ)
+  × (m + k n ≡ n)
+  × (c ≡ s m)))
+  × ((h n) .input ≡ from-state i c)
+abbrev pub Left : sample-Trajectory → ℕ → ℕ → ℚ → Type 0
+Left tr k cycle R =
+  value tr.j ⊠ R ≡ rest-of tr k cycle
+abbrev pub Over : sample-Trajectory → ℕ → ℕ → Type 0
+Over tr k cycle =
+  length-of tr ≼ value tr.j ⊠ elapsed k cycle
+abbrev pub Answered : Result (Option replan-Held) input-Error → Type 0
+Answered (Ok x) =
+  ⊤
+Answered (Err e) =
+  ⊥
 
 == rattle/motion/specs/Stop.antt
 from RattleGenerated.Prelude use Err, Ok, Result, ⊤, ◌⊎◌

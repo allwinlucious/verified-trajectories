@@ -1,0 +1,168 @@
+#![dialect(Rattle)]
+
+// Planning again in every cycle. From a rounded sample the fastest motion can be a long detour, cycle after cycle, so
+// that a moving target is never reached. So the rest of the motion held is kept unless a new one is strictly shorter. The
+// motion is held together with the input it was planned for, so that a limit that has changed since is always seen.
+
+ghost { from Rattle.motion.specs.Replan use Pace, elapsed, same as same_request, is-position as positional, here as same_state, aims as same_target, Holdable, Shorter, NotShorter, Replanned };
+ghost { from Rattle.motion.specs use length-of as length_of };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+
+use ramps::input::finite;
+use ramps::nat::{at_most, constant, decode, sub, times};
+
+use crate::input::{Control, Error, Input, State};
+use crate::plan::plan;
+use crate::sample::{Trajectory, length, sample, wellformed};
+
+/// A motion that is followed, and the input that it was planned for. Only `replan` should fill it in, or a caller that starts
+/// with an answer of `plan` for this input.
+#[derive(Copy, Clone, Drop)]
+pub struct Held {
+    pub input: Input,
+    pub trajectory: Trajectory,
+}
+
+// Up to here a count of cycles is exact as an f64.
+const LAST: u64 = 9007199254740992;
+
+#[total]
+fn is_position(control: Control) -> bool
+    ensures { result ≡ positional control }
+{
+    match control {
+        Control::Position => true,
+        Control::Velocity => false,
+    }
+}
+
+// Whether two inputs ask for the same control, target and limits: every field that is not ignored is equal as a number.
+#[total]
+fn same(x: &Input, y: &Input) -> bool
+    ensures { result ≡ same_request x.now y.now }
+{
+    let position = is_position(x.control);
+    position == is_position(y.control)
+        && (!position || x.target.p == y.target.p)
+        && x.target.v == y.target.v
+        && x.target.a == y.target.a
+        && (!position || x.limits.v_max == y.limits.v_max)
+        && x.limits.a_max == y.limits.a_max
+        && x.limits.j_max == y.limits.j_max
+}
+
+// Whether a cycle time is from 1e-6 to 1e3 seconds.
+#[total]
+fn paced(cycle: u64) -> bool
+    ensures { result ≡ true → Pace cycle }
+    ensures back { result ≡ false → ¬ (Pace cycle) }
+{
+    if !finite(cycle) {
+        return false;
+    }
+    let time = decode(cycle);
+    if !at_most(&constant(4722366482869645, 72), &time) {
+        return false;
+    }
+    at_most(&time, &constant(1000, 0))
+}
+
+// Whether two states are equal as numbers. Without a jerk limit the acceleration is ignored.
+#[total]
+fn here(unlimited: bool, x: &State, y: &State) -> bool
+    ensures { result ≡ same_state unlimited x.now y.now }
+{
+    x.p == y.p && x.v == y.v && (unlimited || x.a == y.a)
+}
+
+// Whether the words held are of a motion under the control and to the target of this input.
+#[total]
+fn aims(input: &Input, held: &Trajectory) -> bool
+    ensures { result ≡ same_target input.now held.now }
+{
+    let position = is_position(input.control);
+    let turning = held.row < 2 || held.row == 6;
+    position == !turning
+        && (!position || held.pf == input.target.p.to_bits())
+        && held.vf == input.target.v.to_bits()
+        && held.af == input.target.a.to_bits()
+}
+
+// Whether the rest of the motion held may be kept for this input. The state has to be the one that the motion commands
+// after `count` cycles, so with another count, another cycle time or another motion there is a fresh plan, not a jump.
+#[total]
+fn holdable(held: &Held, count: u64, cycle: f64, input: &Input) -> bool
+    requires { Pace (to_bits cycle) }
+    ensures { result ≡ true → Holdable held.now count cycle input.now }
+    ensures back { result ≡ false → ¬ (Holdable held.now count cycle input.now) }
+{
+    if !same(&held.input, input) {
+        return false;
+    }
+    if !wellformed(&held.trajectory) {
+        return false;
+    }
+    if at_most(&decode(held.trajectory.j), &constant(0, 0)) {
+        return false;
+    }
+    if !aims(&held.input, &held.trajectory) {
+        return false;
+    }
+    if count > LAST {
+        return false;
+    }
+    let time = (count as f64) * cycle;
+    match sample(&held.trajectory, time) {
+        Ok(state) => here(input.limits.j_max.to_bits() == 9218868437227405312, &state, &input.current),
+        Err(_) => false,
+    }
+}
+
+// Whether the fresh motion takes strictly less time than the rest of the one held, both multiplied by the two jerks.
+#[total]
+fn shorter(fresh: &Trajectory, held: &Trajectory, count: u64, cycle: u64) -> bool
+    ensures { result ≡ true → Shorter fresh.now held.now count cycle }
+    ensures back { result ≡ false → NotShorter fresh.now held.now count cycle }
+{
+    let j = decode(held.j);
+    let time = times(&constant(count, 0), &decode(cycle));
+    let rest = sub(&length(held), &times(&j, &time));
+    !at_most(&times(&rest, &decode(fresh.j)), &times(&length(fresh), &j))
+}
+
+/// A plan for a loop that plans in every cycle, and that arrives. `held` is the motion that is followed, with the input that it was
+/// planned for, and `count` the number of its cycles that were commanded, each `cycle` seconds long. `cycle` is the nominal
+/// period, the same in every call, and not a measured one. The current state of `input` is the one commanded last:
+/// `sample(&held.trajectory, count as f64 * cycle)`.
+///
+/// `None` means: go on with the motion held, whose next state is its sample at `(count + 1) as f64 * cycle`. It is only given
+/// if the control, target and limits of `input` are those that the motion was planned for, and its current state is on the
+/// motion. `Some` is a new motion with its input, to hold instead and to follow from its first cycle on. Without a kept rest
+/// the answer is that of `plan`. After an error, hold what was held.
+#[total]
+pub fn replan<level l>(held: &Held, count: u64, cycle: f64, input: &Input) -> Result<Option<Held>, Error>
+    where l >= 1, logic l
+    ensures { Replanned held.now count cycle input.now result }
+{
+    let pace = cycle.to_bits();
+    if !paced(pace) {
+        return Err(Error::InvalidInput);
+    }
+    let keeps = holdable(held, count, cycle, input);
+    match plan(input) {
+        Ok(fresh) => {
+            if keeps && !shorter(&fresh, &held.trajectory, count, pace) {
+                Ok(None)
+            } else {
+                Ok(Some(Held { input: *input, trajectory: fresh }))
+            }
+        }
+        Err(error) => {
+            if keeps {
+                Ok(None)
+            } else {
+                Err(error)
+            }
+        }
+    }
+}

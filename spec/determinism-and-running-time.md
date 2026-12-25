@@ -15,9 +15,9 @@ table of every loop and the order of the remaining work are in
 [docs/determinism-and-running-time.md](../docs/determinism-and-running-time.md).
 
 The functions meant are the public ones of the library ([library-and-online-loop.md](library-and-online-loop.md)):
-`plan`, `sample`, `duration`, `jerk`, `check`, `stop`, `plan_axes`, `check_axes`, `shortest_times`, `plan_joints`, the
+`plan`, `replan`, `sample`, `duration`, `jerk`, `check`, `stop`, `plan_axes`, `check_axes`, `shortest_times`, `plan_joints`, the
 controller's `controller`, `update`, `protective_stop` and `release`, the loop for several joints'
-`several.controller`, `several.update`, `several.protective_stop` and `several.release` ([many-axes-loop.md](many-axes-loop.md)), and the eighteen C functions `motion_…` that wrap them.
+`several.controller`, `several.update`, `several.protective_stop` and `several.release` ([many-axes-loop.md](many-axes-loop.md)), and the nineteen C functions `motion_…` that wrap them.
 
 ## Deterministic
 
@@ -324,6 +324,7 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `plan`, position, rest to rest | none | exact arithmetic of fixed shape only above `6999 s` |
 | `plan`, position, moving, no accelerations | at most 9: one of 88 and eight of 85 | one float loop of 64 |
 | `plan`, position, any state | at most 13: one of 88 and twice six of 85 | float loops of 80 and 60, twice |
+| `replan` | as `plan`, and where the input held asks for the same, as one `sample` | twice seven exact phase lengths, some products and one comparison; allocates |
 | `sample` | 3 on enclosures (88, constant work, no allocation); only when those cannot tell, 3 more on exact numbers (88) | one loop of 7 |
 | `duration` | 1 on exact numbers (88): it has no enclosure path | seven exact phase lengths; allocates |
 | `sample_cycle` | as `sample` | as `sample` |
