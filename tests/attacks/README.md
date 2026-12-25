@@ -13,7 +13,7 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some
 ```
 
-This builds and proves the packages and runs the tests that twelve of them have, which show that the wrong answer is really
+This builds and proves the packages and runs the tests that thirteen of them have, which show that the wrong answer is really
 given. `BAZEL` names the command to use, `OPTIONS` the options of all its
 commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).

@@ -1,9 +1,9 @@
 # The verified code
 
-Fourteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
+Fifteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
-what the proof covers, how it was tested). [The library](library.md) uses all but `recovery`, `unlimited`, `fixed_duration` and
-`moving_axes`, which are separate programs.
+what the proof covers, how it was tested). [The library](library.md) uses all but `recovery`, `unlimited`, `queries`,
+`fixed_duration` and `moving_axes`, which are separate programs.
 
 | Crate | Functions | Notes |
 |---|---|---|
@@ -18,6 +18,7 @@ what the proof covers, how it was tested). [The library](library.md) uses all bu
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
 | [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them (not yet used by the library) | `recover` | [notes](../rattle/recovery/NOTES.md) |
 | [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `position_state` and `position_jerk_general` (not yet used by the library) | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
+| [`queries`](../rattle/queries/), the least and greatest position of a planned motion, and when it is at a position (not yet used by the library) | `extrema`, `first_time_at` | [notes](../rattle/queries/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
 | [`fixed_duration`](../rattle/fixed_duration/), one moving joint in exactly the given duration, zero end accelerations | `fixed` | [notes](../rattle/fixed_duration/NOTES.md) |
 | [`moving_axes`](../rattle/moving_axes/), several moving joints together, zero end accelerations | `moving` | [notes](../rattle/moving_axes/NOTES.md) |
