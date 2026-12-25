@@ -12,8 +12,9 @@ native library, callable from Python and C.
   <img src="examples/media/blender-light.gif" width="900" alt="Rendered animation: a Unitree G1 humanoid takes a crate from a low belt and sets it down on a higher one, then a Franka arm moves orange parts from belt to belt, then a Shadow Hand counts from one to five, makes a fist and opens finger by finger. A strip below shows the speed of each joint over time; all joints start and stop together until the hand opens, and none passes its limit">
 </picture>
 
-<sub>Unitree G1 (29 joints), then a Franka arm (7 joints), then a Shadow Hand (20 drives), in real time. Planned with [`multi_axis`](rattle/multi_axis/),
-rendered in Blender. Kinematics only, no physics. [Source](examples/blender/README.md),
+<sub>Unitree G1 (29 joints), then a Franka arm (7 joints), then a Shadow Hand (20 drives), in real time. Planned with
+[`multi_axis`](rattle/multi_axis/) and [`position_jerk`](rattle/position_jerk/), rendered in Blender. Kinematics only, no
+physics. [Source](examples/blender/README.md),
 [more robots](examples/README.md)</sub>
 
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)

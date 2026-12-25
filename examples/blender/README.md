@@ -139,7 +139,7 @@ for the check above) and [`studio.py`](studio.py) (materials, light, camera and 
 On a MacBook with an M5 and 16 GB, a frame of the Franka's `final` takes 12 s, so both themes take a bit over an hour. A
 frame of the G1's took 18 s while another render shared the GPU, which would make 1.5 hours. A frame of the hand's takes
 about 11 s, so its frames in both themes take about 80 minutes. On an RTX 3080, a frame at 1800 pixels takes about 3 s
-with `CYCLES_DEVICE=CUDA`. Blender's memory peaks at 2.8 to 2.9 GB with the cap that `run.sh` sets, and at about 7 GB
+with `CYCLES_DEVICE=CUDA`, so the hand's 456 frames take about 23 minutes. Blender's memory peaks at 2.8 to 2.9 GB with the cap that `run.sh` sets, and at about 7 GB
 without it. The first run on a machine also compiles Blender's GPU code, which took five minutes.
 
 ## The file format
@@ -151,9 +151,8 @@ GIF, because macOS (and so Safari) decodes all earlier pictures of an animated W
 MacBook with an M5, 900 pixels and 152 pictures: WebP takes 25 ms a picture at the start and 290 ms at the end, GIF 3
 ms throughout.
 
-The joined GIF of all three loops is 11.4 MB (light) and 9.3 MB (dark), measured with a small render of the hand. In light it
-would be 15.9 MB without one step in [`join.py`](join.py): a pixel that changes by at most 2 of 255 levels stays as it
-is, so the renderer's faint noise is not stored. Each loop starts afresh, or a trace of the one before would stay in the
+The joined GIF of all three loops is 11.2 MB (light) and 9.3 MB (dark). It would be 15.3 MB and 11.0 MB without one step
+in [`join.py`](join.py): a pixel that changes by at most 2 of 255 levels stays as it is, so the renderer's faint noise is not stored. Each loop starts afresh, or a trace of the one before would stay in the
 background. Measured in light with the first two loops alone (9.9 MB): 128 colours save 24 %, no dithering 9 %, a weaker
 one 3 %, and gifsicle's lossy mode 2 %. They are not used, because the noise step saves more and keeps the soft shadows as
 they are.
