@@ -39,7 +39,15 @@ KINDS = [("velocity", .5, 1., 0., 0., -2., 0., 1., 3., INF), ("velocity", .5, 1.
          ("position", .5, .3, 0., -3., .1, 0., 1., 3., INF), ("position", .5, 0., 0., -3., 0., 0., 1., 3., 7.),
          ("position", .5, .3, 0., -3., .1, 0., 1., 3., 7.), MOVE]
 LAYOUT = """
+#ifdef OTHER_COMPILER   /* a C89 compiler without __restrict; the system's headers need __GNUC__ */
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#undef __GNUC__
+#define __restrict not_known
+#endif
 #include "motion.h"
+#include "motion_controller.h"
 #include <stddef.h>
 #include <stdio.h>
 #define N(x) (unsigned long)(x)
@@ -339,7 +347,8 @@ class Header(unittest.TestCase):
         want = [*map(ctypes.sizeof, (_State, _Limits, _Input, _Trajectory))]
         want += [getattr(kind, name).offset for kind in (_State, _Limits, _Input, _Trajectory)
                  for name, _ in kind._fields_]
-        for command in (*(("gcc", f"-std={s}") for s in ("c89", "c99", "c11", "c17")),
+        for command in (*(("gcc", f"-std={s}") for s in ("c89", "gnu89", "iso9899:199409", "c99", "c11", "c17")),
+                        ("gcc", "-std=c89", "-DOTHER_COMPILER"),
                         *(("g++", f"-std={s}", "-x", "c++") for s in ("c++98", "c++11", "c++17", "c++20"))):
             with self.subTest(command), tempfile.TemporaryDirectory() as work:
                 path = Path(work)/"layout.c"
