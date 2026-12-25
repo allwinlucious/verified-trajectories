@@ -6,18 +6,20 @@ from Rattle.motion_ffi.crate.needs use
     joints_online-load_held-returns-in-None-goal, joints_online-load_held-loop-i-preserved-goal, joints_online-store_held-loop-i-preserved-goal,
     joints_online-answers_of-loop-i-preserved-goal, joints_online-read-returns-in-None-goal, joints_online-read-loop-i-preserved-goal,
     joints_online-heard-place_of-requires-goal, joints_online-serve-place_of-requires-goal, joints_online-serve-returns-goal,
+    joints_online-heard-returns-goal, joints_online-motion_joints_controller_set_cycle-returns-goal,
     joints_online-motion_joints_controller_update-returns-goal
-from Rattle.motion_ffi.crate.proofs.Joints use at-place, none-some
-from Rattle.motion_ffi.specs.Joints use Asks, Places, asked-joint, joint-code, place
-from Rattle.motion_ffi.specs.JointsOnline use Answered, Asked, Goes-on, Heard, Put, Serves, Written, cell, given_all, mapped, stored
+from Rattle.motion_ffi.crate.proofs.Joints use at-place, flags-length, none-some, settled-length, take-whole
+from Rattle.joint_modes.specs.Settle use arriving, settled
+from Rattle.motion_ffi.specs.Joints use Asks, flags, Places, asked-joint, joint-code, place
+from Rattle.motion_ffi.specs.JointsOnline use Answered, Asked, CycleCall, Goes-on, Heard, Put, Serves, Written, cell, given_all, mapped, stored, timed
 from Rattle.motion_ffi.specs.Online use Read, given
 from Rattle.motion_ffi.types use joints-Entry, joints-Joints, joints_online-Cycles
 from Rattle.controller.types use control-Mode, Following, Idle, Released, Stopping
 from Rattle.joint_loop.specs use Followed, Stepped, Uncalculated, Updated, UpdatedAs, Updates, all-unchanged, current, follows, is-stopping, keeps, places
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
-from Rattle.joint_modes.types use joints-Fault, joints-Joint
+from Rattle.joint_modes.types use timing-Timing, joints-Fault, joints-Joint
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, length, take, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, false, length, take, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌
 from Prim.Native.Nat use suc, zero as nought
 from native.List use get_elem?, length-take, set
 from std.Bool use Bool-discrete
@@ -133,6 +135,44 @@ joints_online-heard-place_of-requires k n is =
     let same : k.in-Err.field-0 ≡ n = some-injective _ _ is in
     omega only (inside, same, length-take k.count.result k.in-Some.field-0.now.joints, k.if-count-gt32.is)
 
+take-front : {A : Type 0} (xs ys : List A) (n : ℕ) → length xs ≡ n → take n (xs ++ ys) ≡ xs
+take-front [] ys nought is = refl
+take-front [] ys (suc n) is = absurd omega
+take-front (x ∷ xs) ys nought is = absurd omega
+take-front (x ∷ xs) ys (suc n) is = ap (λ zs. x ∷ zs) (take-front xs ys n omega)
+
+pub joints_online-heard-returns {𝓁} : joints_online-heard-returns-goal {𝓁}
+joints_online-heard-returns k =
+    let q = k.in-Some.field-0.now in
+    let w = k.in-Some-timing_of.field-0 in
+    let n = k.count.result in
+    let es = take q.count q.joints in
+    let all = k.in-Ok.field-0 in
+    let raw = take n all in
+    let few : n ≤ 32 = k.if-count-gt32.is in
+    let count : n ≡ q.count = k.count.is in
+    let part : k.checked_subslice.result.now ≡ es = k.checked_subslice.ensures.picks ∙ ap (λ m. take m q.joints) count in
+    let size : length es ≡ n = omega only (length-take q.count q.joints, k.ranges-input.input-joints-length, few, count) in
+    let old : k.checked_subslice-2.result.old ≡ raw = k.checked_subslice-2.ensures.picks.0 in
+    let marks : k.checked_subslice-3.result.now ≡ flags es =
+        k.checked_subslice-3.ensures.picks
+        ∙ ap (λ m. take m k.choices-all.result) (sym (ap length part ∙ size))
+        ∙ k.choices-all.ensures.value ∙ ap flags part in
+    let done : k.checked_subslice-2.result.new ≡ settled (arriving raw) raw (flags es) =
+        k.end-value ∙ k.settle.ensures.value ∙ ap₂ (λ js xs. settled (arriving js) js xs) old marks in
+    let long : length (settled (arriving raw) raw (flags es)) ≡ n =
+        omega only (settled-length (arriving raw) raw (flags es), length-take n all, k.ranges-joints.joints-length, few) in
+    let front : take n k.borrow-checked_subslice.new ≡ settled (arriving raw) raw (flags es) =
+        ap (take n) (k.checked_subslice-2.ensures.picks.1 ∙ ap (λ xs. xs ++ drop n all) done)
+        ∙ take-front (settled (arriving raw) raw (flags es)) (drop n all) n long in
+    let asks : Asks es raw = subst (λ m. Asks (take m q.joints) raw) count (rw k.in-Ok.is at k.read.ensures.value) in
+    let positive : 0 < q.count = omega only (k.if-count-eq0.is, count) in
+    let most : q.count ≤ 32 = omega only (few, count) in
+    let timing : timed k.args.cycle q ≡ Some w = sym k.timing_of-timing.ensures.value ∙ k.in-Some-timing_of.is in
+    subst (λ i. Asked k.args.cycle (elim i [ Some x ↦ Some x.now | None ↦ None ]) (Ok (k.borrow-checked_subslice.new, n, w)))
+      (sym k.in-Some.is)
+      (few, (positive, most, timing, (raw, asks, front)))
+
 -- ---- The joint that an error names is one of the 32.
 
 below : (now group : Bool) (n : ℕ) (hs : List several-Held) (js : List joints-Joint) (m k : ℕ)
@@ -162,28 +202,29 @@ followed-below c fresh f (_, inl (none, _)) few n is = absurd (grind_qf only (no
 followed-below c fresh f (_, inr (m, _, at, less, _, _)) few n is =
     let same : m ≡ n = some-injective _ _ (sym at ∙ is) in omega only (same, less, few)
 
-uncalculated-below : (old : several-Controller) (js : List joints-Joint) (f : joints-Fault) → Uncalculated old js f → length js ≤ 32
+uncalculated-below : (old : several-Controller) (js : List joints-Joint) (w : timing-Timing) (f : joints-Fault) → Uncalculated old js w f → length js ≤ 32
     → (n : ℕ) → f.joint ≡ Some n → n < 32
-uncalculated-below old js f (inl (many, _)) few n is = absurd (omega only (many, few))
-uncalculated-below old js f (inr (inl (g, _, _, at))) few n is =
+uncalculated-below old js w f (inl (inl many, _)) few n is = absurd (omega only (many, few))
+uncalculated-below old js w f (inl (inr _, none)) few n is = absurd (grind_qf only (ap (λ x. x.joint) none, is))
+uncalculated-below old js w f (inr (inl (g, _, _, at))) few n is =
     by g.joint (sym at ∙ is)
   where
-    by : (o : Option ℕ) → Rattle.joint_loop.specs.placed (places (current old js) (Rattle.joint_loop.specs.stays old js) 0 old.held js) o ≡ Some n
+    by : (o : Option ℕ) → Rattle.joint_loop.specs.placed (places (current old js w) (Rattle.joint_loop.specs.stays old js) 0 old.held js) o ≡ Some n
         → n < 32
     by None h = absurd (grind_qf only h)
     by (Some m) h = let l = below _ _ 0 old.held js m n h in omega only (l, few)
-uncalculated-below old js f (inr (inr (base, m, made, _, at, (_, _, _, less, _, _, _, _)))) few n is =
+uncalculated-below old js w f (inr (inr (base, m, made, _, at, (_, _, _, less, _, _, _, _)))) few n is =
     let same : m ≡ n = some-injective _ _ (sym at ∙ is) in
-    let size : base.size ≡ length js = ap (λ b. b.size) made.1.2 in
+    let size : base.size ≡ length js = ap (λ b. b.size) made.2.2 in
     omega only (same, less, size, few)
 
-updated-below : (b : Bool) (old new : several-Controller) (js : List joints-Joint) (f : joints-Fault) → UpdatedAs b old js new (Err f)
+updated-below : (b : Bool) (old new : several-Controller) (js : List joints-Joint) (w : timing-Timing) (f : joints-Fault) → UpdatedAs b old js w new (Err f)
     → old.size ≤ 32 → length js ≤ 32 → (n : ℕ) → f.joint ≡ Some n → n < 32
-updated-below true old new js f h size few n is = followed-below old false f h.lower.0 size n is
-updated-below false old new js f (inl (base, made, h)) size few n is =
-    followed-below base true f h.0 (subst (λ m. m ≤ 32) (sym (ap (λ b. b.size) made.0.1.2)) few) n is
-updated-below false old new js f (inr (g, h, same, _)) size few n is =
-    uncalculated-below old js f (subst (Uncalculated old js) (faults same) h) few n is
+updated-below true old new js w f h size few n is = followed-below old false f h.lower.0 size n is
+updated-below false old new js w f (inl (base, made, h)) size few n is =
+    followed-below base true f h.0 (subst (λ m. m ≤ 32) (sym (ap (λ b. b.size) made.0.2.2)) few) n is
+updated-below false old new js w f (inr (g, h, same, _)) size few n is =
+    uncalculated-below old js w f (subst (Uncalculated old js w) (faults same) h) few n is
   where
     fault-of : Result several-Output joints-Fault → joints-Fault
     fault-of (Ok _) = g
@@ -199,21 +240,21 @@ joints_online-serve-place_of-requires k n is =
     let part : js ≡ take k.after-match-mode.value-field-1 all = grind (k.checked_subslice.ensures.picks) in
     let few : length js ≤ 32 =
         omega only (ap length part, length-take k.after-match-mode.value-field-1 all, k.ranges-value-field-0-2.joints-length) in
-    elim (rw k.in-Err-answer.is at k.update-answer.ensures.updated) [
+    elim (rw k.in-Err-answer.is at k.update_timed-answer.ensures.updated) [
       | inl h ↦ absurd (grind_qf only (h.1, is))
-      | inr h ↦ updated-below _ k.in-Some.field-0 k.borrow-update.new js k.in-Err-answer.field-0 h.1 h.0 few n is
+      | inr h ↦ updated-below _ k.in-Some.field-0 k.borrow-update_timed.new js k.after-match-mode.value-field-2 k.in-Err-answer.field-0 h.1 h.0 few n is
     ]
 
 -- ---- The calls.
 
 -- A stop answers any joints alike: `update` follows, and that contract does not name them.
-any-joints : (c new : several-Controller) (r : Result several-Output joints-Fault) (js others : List joints-Joint)
-    → c.mode ≡ Stopping → Updates c js new r → Updates c others new r
-any-joints c new r js others stops (inl h) = inl h
-any-joints c new r js others stops (inr (few, h)) =
-    let on : (xs : List joints-Joint) → follows c xs ≡ true =
-        λ xs. ap (λ m. is-stopping m || (current c xs && all-unchanged c.held xs)) stops in
-    inr (few, subst (λ b. UpdatedAs b c others new r) (sym (on others)) (subst (λ b. UpdatedAs b c js new r) (on js) h))
+any-joints : (c new : several-Controller) (r : Result several-Output joints-Fault) (js others : List joints-Joint) (w v : timing-Timing)
+    → c.mode ≡ Stopping → Updates c js w new r → Updates c others v new r
+any-joints c new r js others w v stops (inl h) = inl h
+any-joints c new r js others w v stops (inr (few, h)) =
+    let on : (xs : List joints-Joint) (t : timing-Timing) → follows c xs t ≡ true =
+        λ xs t. ap (λ m. is-stopping m || (current c xs t && all-unchanged c.held xs)) stops in
+    inr (few, subst (λ b. UpdatedAs b c others v new r) (sym (on others v)) (subst (λ b. UpdatedAs b c js w new r) (on js w) h))
 
 abbrev Other : control-Mode → Type 0
 Other Stopping = ⊥
@@ -228,23 +269,25 @@ pub joints_online-serve-returns {𝓁} : joints_online-serve-returns-goal {𝓁}
 joints_online-serve-returns k =
     let q : Option joints-Joints = elim k.args.input [ Some x ↦ Some x.now | None ↦ None ] in
     let c = k.in-Some.field-0 in
-    let new = k.borrow-update.new in
-    let r = k.update-answer.result in
+    let new = k.borrow-update_timed.new in
+    let r = k.update_timed-answer.result in
     let js = k.checked_subslice.result.now in
     let from-memory = subst (Read stored k.args.memory.old) k.in-Some.is k.load-c.ensures.value in
     let part : js ≡ take k.after-match-mode.value-field-1 k.after-match-mode.value-field-0 = grind (k.checked_subslice.ensures.picks) in
-    let updated : Updates c js new r = k.update-answer.ensures.updated in
+    let z = k.after-match-mode.value-field-2 in
+    let updated : Updates c js z new r = k.update_timed-answer.ensures.updated in
     let served : Goes-on c q new r =
         elim k.after-match-mode.branch [
-          | inl w ↦ inr (w.in-Stopping.is, λ others. any-joints c new r js others w.in-Stopping.is updated)
+          | inl w ↦ inr (w.in-Stopping.is, λ others v. any-joints c new r js others z v w.in-Stopping.is updated)
           | inr w ↦
             inl (elim w.in_default.is [
                    | inl x ↦ not-stopping (sym x.is) tt
                    | inr x ↦ elim x [ inl y ↦ not-stopping (sym y.is) tt | inr y ↦ not-stopping (sym y.is) tt ]
                  ],
-                 (js,
-                  subst (Heard q) (ap₂ (λ n xs. take n xs) (sym w.value-field-1-is) (sym w.value-field-0-is) ∙ sym part)
-                    (subst (Asked q) w.in-Ok.is w.heard.ensures.value).1,
+                 (js, z,
+                  subst₂ (Heard c.cycle q) (sym w.value-field-2-is)
+                    (ap₂ (λ n xs. take n xs) (sym w.value-field-1-is) (sym w.value-field-0-is) ∙ sym part)
+                    (subst (Asked c.cycle q) w.in-Ok.is w.heard.ensures.value).1,
                   updated))
         ] in
     let put : Put r k.match-answer.value =
@@ -253,7 +296,7 @@ joints_online-serve-returns k =
           | inr w ↦ subst₂ Put (sym w.in-Err-answer.is) (sym w.value-is) (w.code.ensures.value, w.place_of.ensures.value)
         ] in
     inr (c, new, r, from-memory, k.end-memory ∙ k.store-memory.ensures.value, served,
-         k.update-answer.ensures.sound, k.update-answer.ensures.within, k.update-answer.ensures.limited, k.update-answer.ensures.arrives, put)
+         k.update_timed-answer.ensures.sound, k.update_timed-answer.ensures.within, k.update_timed-answer.ensures.limited, k.update_timed-answer.ensures.arrives, put)
 
 pub joints_online-motion_joints_controller_update-returns {𝓁} : joints_online-motion_joints_controller_update-returns-goal {𝓁}
 joints_online-motion_joints_controller_update-returns k =
@@ -290,3 +333,16 @@ joints_online-motion_joints_controller_update-returns k =
           | inr w ↦ subst (λ o. Places (elim o [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) at) (sym w.in-None-joint.is) tt
         ] in
     (at, answered, placed)
+
+pub joints_online-motion_joints_controller_set_cycle-returns {𝓁} : joints_online-motion_joints_controller_set_cycle-returns-goal {𝓁}
+joints_online-motion_joints_controller_set_cycle-returns k =
+    let m = k.in-Some.field-0 in
+    let status : k.match-answer.value ≡ elim k.set_cycle-answer.result [ Ok x ↦ 0 | Err f ↦ joint-code f.error ] =
+        elim k.match-answer.branch [
+          | inl w ↦ w.value-is ∙ ap (λ r. elim r [ Ok x ↦ 0 | Err f ↦ joint-code f.error ]) (sym w.in-Ok.is)
+          | inr w ↦ w.value-is ∙ w.code.ensures.value ∙ ap (λ r. elim r [ Ok x ↦ 0 | Err f ↦ joint-code f.error ]) (sym w.in-Err.is)
+        ] in
+    subst (λ x. CycleCall (elim x [ Some m ↦ Some (m.old, m.new) | None ↦ None ]) k.args.cycle k.match-answer.value) (sym k.in-Some.is)
+      (inr (k.in-Some-load.field-0, k.borrow-set_cycle.new, k.set_cycle-answer.result,
+            subst (Read stored m.old) k.in-Some-load.is k.load-c.ensures.value, k.end-memory ∙ k.store-memory.ensures.value,
+            k.set_cycle-answer.ensures.value, k.set_cycle-answer.ensures.sound, status))

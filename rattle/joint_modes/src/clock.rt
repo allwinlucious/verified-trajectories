@@ -1,0 +1,228 @@
+#![dialect(Rattle)]
+
+// The time on a motion in a control loop, also when the cycle time changes on the way: "The cycle time can change" in
+// spec/loop-durations.md. A cycle that follows calls the allocator nowhere here.
+
+ghost { from Rattle.joint_modes.specs.Jerk use JerkAt, Readable };
+ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, StateAt, Tried, Turned, UnderwayAt, instant, on, snapped };
+
+use crate::motion::Motion;
+use ::motion::cycles::{ended as ended_cycle, sample_cycle_counted};
+use ::motion::input::{Error, State};
+use ::motion::rate;
+use ::motion::sample::Trajectory;
+use ::motion::ticks::{ended_tick, instant as set_instant, sample_tick, ticks};
+use ramps::fixed::{F, at_most, blank, set_constant, set_decode, set_times};
+use ramps::nat::{D, constant, decode, plus, times};
+use shared_motion::jerk as shared;
+use shared_motion::sample::{Shared, read};
+
+// 2^53 cycles: every count up to it is a binary64 number.
+const LAST: u64 = 9007199254740992;
+
+/// How long ago a motion began: `count` cycles. Once the cycle time has changed since, `passed` is not 0 and says the time, in ticks
+/// of 2^-72 s, and `count` only the number of cycles. Every cycle time is a whole number of ticks, so nothing is rounded.
+#[derive(Copy, Clone, Drop)]
+pub struct Clock {
+    pub count: u64,
+    pub passed: u128,
+}
+
+/// The instant at which a motion begins.
+pub const START: Clock = Clock { count: 0, passed: 0 };
+
+/// One cycle later, or `None` at the end of the clock: after 2^53 cycles, and at 2^56 s once the cycle time has changed.
+#[total]
+pub fn later(clock: &Clock, cycle: f64) -> Option<Clock>
+    requires { Regular cycle }
+    ensures { Later cycle clock.now result }
+{
+    if clock.count >= LAST {
+        return None;
+    }
+    if clock.passed == 0 {
+        return Some(Clock { count: clock.count + 1, passed: 0 });
+    }
+    let step = match ticks(cycle) {
+        Some(step) => step,
+        None => return None,
+    };
+    if clock.passed > u128::MAX - step {
+        return None;
+    }
+    Some(Clock { count: clock.count + 1, passed: clock.passed + step })
+}
+
+/// The same instant, for a loop whose cycle time was `cycle` and may now change. `None` if it is 2^56 s or more.
+#[total]
+pub fn turned(clock: &Clock, cycle: f64) -> Option<Clock>
+    requires { Regular cycle }
+    ensures { Turned cycle clock.now result }
+{
+    if clock.passed != 0 {
+        return Some(*clock);
+    }
+    let step = match ticks(cycle) {
+        Some(step) => step,
+        None => return None,
+    };
+    if step == 0 || clock.count as u128 > u128::MAX / step {
+        return None;
+    }
+    Some(Clock { count: clock.count, passed: clock.count as u128 * step })
+}
+
+/// The time on the clock, written into `out`. `s0` and `s1` are scratch space.
+#[total]
+fn time(out: &mut F, clock: &Clock, cycle: f64, s0: &mut F, s1: &mut F)
+    ensures { out.new.0 ≡ on clock.now cycle }
+    ensures size { out.new.1 ≤ 1074 }
+    ensures reach { (out.new.2 ≤ 17) × (out.new.3 ≤ 18) }
+{
+    if clock.passed == 0 {
+        set_constant(s0, clock.count, 0);
+        set_decode(s1, cycle.to_bits());
+        set_times(out, s0, s1);
+    } else {
+        set_instant(out, clock.passed, s0, s1);
+    }
+}
+
+/// The time on the clock as an exact number. Unlike the rest of this file it calls the allocator: it is for a call that plans.
+#[total]
+pub fn since(clock: &Clock, cycle: f64) -> D
+    ensures { result.0 ≡ on clock.now cycle }
+    ensures size { result.1 ≤ 1074 }
+{
+    if clock.passed == 0 {
+        return times(&constant(clock.count, 0), &decode(cycle.to_bits()));
+    }
+    plus(&constant((clock.passed >> 64) as u64, 8), &constant((clock.passed % 18446744073709551616) as u64, 72))
+}
+
+// Moves a time that lies between the end of the motion and the binary64 number before it to the end.
+#[total]
+fn snap(at: &mut F, m: &Shared, s0: &mut F)
+    requires { (at.old.1 ≤ 1074) × (at.old.2 ≤ 17) × (at.old.3 ≤ 18) }
+    ensures { at.new.0 ≡ snapped m.now at.old.0 }
+    ensures size { at.new.1 ≤ 1074 }
+    ensures reach { (at.new.2 ≤ 17) × (at.new.3 ≤ 18) }
+{
+    let before = if m.t == 0 { 0 } else { m.t - 1 };
+    set_decode(s0, before);
+    if at_most(at, s0) {
+        return;
+    }
+    set_decode(s0, m.t);
+    if at_most(at, s0) {
+        set_decode(at, m.t);
+    }
+}
+
+// The instant of a motion whose state a loop commands, written into `out`.
+#[total]
+fn place(out: &mut F, m: &Shared, clock: &Clock, cycle: f64, whole: bool)
+    ensures { out.new.0 ≡ instant whole (types.Shared m.now) clock.now cycle }
+    ensures size { out.new.1 ≤ 1074 }
+    ensures reach { (out.new.2 ≤ 17) × (out.new.3 ≤ 18) }
+{
+    let mut s0 = blank();
+    let mut s1 = blank();
+    time(out, clock, cycle, &mut s0, &mut s1);
+    if whole {
+        snap(out, m, &mut s0);
+    }
+}
+
+// A joint's own motion: its count of cycles is a time that `motion` knows.
+#[total]
+fn sample_own(x: &Trajectory, clock: &Clock, cycle: f64) -> (Result<State, Error>, u64, u64)
+    requires { Regular cycle }
+    ensures exact { StateAt (types.Own x.now) (on clock.now cycle) result.0 }
+    ensures bounds { BoundsAt (types.Own x.now) (on clock.now cycle) result.0 }
+    ensures arrives { ArrivesAt (types.Own x.now) (on clock.now cycle) result.0 }
+    ensures only { (r : _) → StateAt (types.Own x.now) (on clock.now cycle) r → r ≡ result.0 }
+    ensures most { result.1 ≤ 600 }
+    ensures limbs { result.2 ≤ 259 }
+{
+    if clock.passed == 0 {
+        return sample_cycle_counted(x, clock.count, cycle);
+    }
+    sample_tick(x, clock.passed)
+}
+
+#[total]
+fn ended_own(x: &Trajectory, clock: &Clock, cycle: f64) -> bool
+    ensures { result ≡ true → EndedAt (types.Own x.now) (on clock.now cycle) }
+    ensures back { result ≡ false → UnderwayAt (types.Own x.now) (on clock.now cycle) }
+{
+    if clock.passed == 0 {
+        return ended_cycle(x, clock.count, cycle);
+    }
+    ended_tick(x, clock.passed)
+}
+
+/// The state of a motion at the time on the clock, each value rounded toward zero. With `whole` the motion was planned to last a whole
+/// number of cycles, and its last cycle is at its end, though the duration is that number of cycles rounded up. The second result is the
+/// number of words that the searches tried and the third the length in limbs of the longest exact number of the state, as for
+/// `motion::cycles::sample_cycle_counted` and `shared_motion::sample::sample_cycle_counted`.
+#[total]
+pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<State, Error>, u64, u64)
+    requires { Regular cycle }
+    ensures exact { StateAt m.now (instant whole m.now clock.now cycle) result.0 }
+    ensures bounds { BoundsAt m.now (instant whole m.now clock.now cycle) result.0 }
+    ensures arrives { ArrivesAt m.now (instant whole m.now clock.now cycle) result.0 }
+    ensures only { (r : _) → StateAt m.now (instant whole m.now clock.now cycle) r → r ≡ result.0 }
+    ensures most { Tried m.now result.1 }
+    ensures limbs { Reached m.now result.2 }
+{
+    match m {
+        Motion::Own(x) => sample_own(x, clock, cycle),
+        Motion::Shared(x) => {
+            let mut at = blank();
+            place(&mut at, x, clock, cycle, whole);
+            read(x, &at)
+        }
+    }
+}
+
+/// Whether a motion has ended by the time on the clock, compared exactly, with `whole` as for `sample`.
+#[total]
+pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> bool
+    ensures { result ≡ true → EndedAt m.now (instant whole m.now clock.now cycle) }
+    ensures back { result ≡ false → UnderwayAt m.now (instant whole m.now clock.now cycle) }
+{
+    match m {
+        Motion::Own(x) => ended_own(x, clock, cycle),
+        Motion::Shared(x) => {
+            let mut at = blank();
+            let mut end = blank();
+            place(&mut at, x, clock, cycle, whole);
+            set_decode(&mut end, x.t);
+            at_most(&end, &at)
+        }
+    }
+}
+
+/// The jerk of a motion from the time on the clock on, with `whole` as for `sample`: exact for a motion of its own, and rounded toward
+/// zero for a shared one. A motion that has a state at that time has a jerk: nothing is refused.
+#[total]
+pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> f64
+    requires { Regular cycle × Readable m.now }
+    ensures exact { JerkAt m.now (instant whole m.now clock.now cycle) result }
+    ensures only { (r : _) → JerkAt m.now (instant whole m.now clock.now cycle) r → r ≡ result }
+{
+    let mut at = blank();
+    match m {
+        Motion::Own(x) => {
+            let mut s0 = blank();
+            let mut s1 = blank();
+            time(&mut at, clock, cycle, &mut s0, &mut s1);
+            rate::jerk_at(x, &at)
+        }
+        Motion::Shared(x) => {
+            place(&mut at, x, clock, cycle, whole);
+            shared::jerk_at(x, &at)
+        }
+    }
+}

@@ -376,8 +376,14 @@ static void loops() {
             }
             if (chance(.05)) CHECK(std::uint32_t(controller.release().error()) == motion_controller_release(&c));
             motion_output o{};
-            const std::uint32_t code = motion_controller_update(&c, &input, &o);
-            const auto output = controller.update(input);
+            if (chance(.02)) {  // 0 is refused
+                const double other = chance(.2) ? 0. : uniform(.001, .008);
+                CHECK(std::uint32_t(controller.set_cycle(other).error()) == motion_controller_set_cycle(&c, other));
+            }
+            const motion::Timing timing{k < 250 ? 1.5 : 0., std::uint64_t(k < 400)};
+            const bool timed = session % 2 == 1;
+            const std::uint32_t code = timed ? motion_controller_update_timed(&c, &input, &timing, &o) : motion_controller_update(&c, &input, &o);
+            const auto output = timed ? controller.update(input, timing) : controller.update(input);
             CHECK(agrees(output, code, o));
             if (output.ok()) input.current = output.value().state;
             refused += !output.ok();
@@ -425,6 +431,12 @@ static void loops() {
                 CHECK(code == MOTION_INVALID_INPUT && joint == size / 2);
                 CHECK(std::uint32_t(stop.error()) == code && stop.joint() == joint);
             }
+            if (session % 2 == 1 && k % 60 == 30) {  // a minimum duration in whole cycles, and another cycle time on the way
+                const double other = k == 90 ? 0. : .004 + k * 1e-5;  // 0 is refused
+                CHECK(std::uint32_t(controller.set_cycle(other).error()) == motion_joints_controller_set_cycle(&c, other));
+                if (k != 90) joints.cycle = other;
+                joints.min_duration = 1.5;
+            }
             motion_joints_output o{};
             const std::uint32_t code = motion_joints_controller_update(&c, &joints, &o, &joint);
             const auto output = controller.update(joints);
@@ -448,10 +460,10 @@ static void no_allocation() {
     std::free(std::malloc(1));
     CHECK(allocations >= before + 1);  // the counter sees them
 
-    motion::Controller one = motion::Controller::create(.001).value();
+    motion::Controller one = motion::Controller::create(.001).value(), timed = one;
     motion::JointsController several = motion::JointsController::create(.001).value();
     motion::Replanner replanner(.001);
-    motion::Input input{MOTION_POSITION, {0, 0, 0}, {1, .1, .1}, {1, 4, 30}}, again = input;
+    motion::Input input{MOTION_POSITION, {0, 0, 0}, {1, .1, .1}, {1, 4, 30}}, again = input, slow = input;
     std::vector<double> p(6), v(6), a(6), target(6, 1.), zero(6), unit(6, 1.), four(6, 4.), jerk(6, 30.);
     Eigen::VectorXd ep(6), ev(6), ea(6);
     motion::Joints joints(6);
@@ -463,6 +475,8 @@ static void no_allocation() {
         if (k == 1200) CHECK(one.stop({1, 8, 100}).ok() && several.stop(limits).ok());
         if (k == 1300) CHECK(one.release().ok() && several.release().ok());
         input.current = one.update(input).value().state;
+        if (k % 100 == 50) CHECK(timed.set_cycle(k % 200 == 50 ? .002 : .001).ok());
+        slow.current = timed.update(slow, {1.2, 1}).value().state;
         again.current = replanner.update(again).value();
         joints.current(p, v, a).target(target, zero, zero);
         const motion::JointsOutput output = several.update(joints).value();

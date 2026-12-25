@@ -7,11 +7,13 @@ command for each of them. `protective_stop` makes every joint brake whatever the
 
 ## How it works
 
-- `src/several.rt`: a `Controller` holds for each joint its request, its motion (`Motion`: a trajectory of its own, or one that it shares with a group) and its own count of cycles (`Held`).
+- `src/several.rt`: a `Controller` holds for each joint its request, its motion (`Motion`: a trajectory of its own, or one that it shares with a group) and its own clock (`Held`):
+  the cycles since the motion began, and once the cycle time has changed the exact time since then ([`clock.rt`](../joint_modes/src/clock.rt)).
 - In each cycle `follows` decides whether anything changed. If not, `follow` takes every motion one cycle on. One cycle of a joint is the same for
-  both kinds of motion: `sample_cycle` and `ended` of [`joint_modes`](../joint_modes/NOTES.md), and `seconds` of [`controller`](../controller/NOTES.md) for the time.
-- If something changed, `calculate` asks `plan_joints` ([`joint_modes`](../joint_modes/NOTES.md)) for the joints that do not keep their motion,
-  puts the answers between the motions that are kept (`weave`), and compares the speed of every joint with its limit until each other
+  both kinds of motion: `later`, `sample`, `ended` and `jerk` of `joint_modes::clock`, all at the exact time, and `stamp` of [`controller`](../controller/NOTES.md) for the time in the answer, rounded to nearest.
+- `set_cycle` writes the time on each clock exactly, without the cycle time that led to it, and changes the cycle time. No motion is planned.
+- If something changed, `calculate` first gives the joints with the mode `all_if_moving` the mode that it stands for now (`settle`), then asks `plan_joints_each` ([`joint_modes`](../joint_modes/NOTES.md)) for the joints that do not keep their motion,
+  with the timing of the request: the group as `plan_joints` does, and each joint that waits for no other as a group of one if there is a timing. It puts the answers between the motions that are kept (`weave`), and compares the speed of every joint with its limit until each other
   one ends (`first_leaves`), exactly, from the length and the rate of each motion (`span`, `rate`).
 - `protective_stop` asks `stop` of [`motion`](../motion/) for each joint by itself.
 - The interfaces are [`rattle/ffi/src/joints_online.rt`](../ffi/src/joints_online.rt) (C,
@@ -39,7 +41,7 @@ need it to arrive: it never plans a joint again whose request is unchanged and w
 have [two ways](../../spec/many-axes-loop.md#the-protective-stop).
 
 **Memory.** The loop itself allocates nothing: every list is an array of 32 in the caller's memory or on the stack. A cycle that follows asks for no memory
-either: `sample_cycle`, `ended` and `jerk_cycle` compute their exact numbers in buffers of fixed size, as in the one-joint loop, also for a motion that a joint shares with its group.
+either: `sample`, `ended` and `jerk` compute their exact numbers in buffers of fixed size, as in the one-joint loop, also for a motion that a joint shares with its group.
 That is tested for three joints, with motions of their own and as a group, and not proved ([`tests/check_cycle_cost.py`](../../tests/check_cycle_cost.py)). A cycle that plans does ask: `plan_joints` returns a list, and the comparison of the speeds
 computes on numbers of the heap.
 
@@ -48,17 +50,19 @@ computes on numbers of the heap.
 [`specs/Lib.antt`](specs/Lib.antt) states it; the build fails without the proofs, and there are no axioms or unproved modules.
 
 - Every function is total: no input and no contents of the memory make a call panic or hang.
-- `Updates`: a call plans exactly when something changed, and which joints. The planned ones have an answer of `plan_joints` with all
+- `Updates`: a call plans exactly when something changed, and which joints. The planned ones have an answer of `plan_joints_each` for the timing of the request with all
   of its contract, the others the motion that they had (`Woven`). No joint of the result passes its speed limit before another ends (`First-leaves`).
-- `Followed`: every answer is the state of the joint's motion at the exact time `(k + 1)·δ`, each value rounded toward zero, with `k` the joint's own count.
+- `Followed`: every answer is the state of the joint's motion at the exact time one cycle after the last, each value rounded toward zero, and the jerk from that time on: `(k + 1)·δ`, with `k` the joint's own count,
+  and after a change of the cycle time the exact sum of the cycle times. With whole cycles a time in the last rounding step before the end is the end. `time` is this time rounded to nearest.
 - An error has one of the stated causes, the joint it names is a cause, and the controller is what it was.
 - For a controller that `controller` made and only these calls changed (`Sound`): every commanded state of a joint that is not off keeps `a_max`, and in position control `v_max` until the
   last joint has ended, both with `2·10⁻¹²` of relative room, also when the motions come from different calculations (`Limited`). A
   joint that has finished is at its target (`Arrived`), also at the end of a motion that it shares with a group.
 - `Stopped`: every joint gets its own stop, also one that is off. It is refused only if a joint cannot stop by itself, never because of what
   they are together.
+- `Recycled`: `set_cycle` changes no request, no motion and no time on a motion, and an error leaves the controller as it was.
 - Over any number of cycles, from these contracts alone ([`proofs/Runs.antt`](proofs/Runs.antt)): `one-motion`, a joint that keeps its motion gets the samples of that
-  one motion at `δ, 2δ, …` whatever happens to the others, so it finishes on time; and `stop-keeps`, after a stop from states within the
+  one motion at the sums of the cycle times, `δ, 2δ, …` if that never changes, whatever happens to the others, so it finishes on time, and the time in its answers never goes down (`Never-back`); and `stop-keeps`, after a stop from states within the
   limits every joint keeps `|a| ≤ a_max` and `|v| ≤ v_max` exactly, for any inputs, until the release.
 - Each C function gives this answer for the controller that the caller's memory stands for, and refuses memory that stands for none
   ([`rattle/ffi/specs/JointsOnline.antt`](../ffi/specs/JointsOnline.antt)).
@@ -70,7 +74,9 @@ contract. No wrong program that meets it was found.
   calculation, the planning call included (`always-follows`, `one-calculation`, `from-the-plan`), and a joint outside the group gets those of one motion if only
   its own state is passed back (`alone-back`).
 
-Not proved: that a joint of a group goes on over many cycles while joints outside of the group change and its states are passed back (each call is proved, and `one-motion` covers
+Not proved: that with whole cycles every motion of the loop has `finished` in its cycle `n` and not before. For one motion of `n` cycles the rule for the last cycle is proved (`ends-in` and `not-before` in
+[`joint_modes/lemmas/Whole.antt`](../joint_modes/lemmas/Whole.antt)), and for the loop of one joint the whole statement; here it is compared with a model ([`tests/check_joint_loop.py`](../../tests/check_joint_loop.py)).
+Also not proved: that a joint of a group goes on over many cycles while joints outside of the group change and its states are passed back (each call is proved, and `one-motion` covers
 many if the whole group is unchanged in each, `Goes-on`); anything across a change of the input, as for one joint; which joint is named if several are a cause (the program names the first); the header
 and the Python wrapper, which are written by hand and tested.
 
@@ -106,7 +112,7 @@ and one independent joint; 60 calls that plan all, 60 stops, 6,000 of each other
 | 32 | moving (before) | 6,144, 13,839 | 84, 165 | 87, 162 | 7.6, 18 |
 
 These are measurements of a few motions, not a bound. **A new target for a group in motion costs far more than one from rest**: the search asks the general solver for every joint at several
-durations. Every call copies the caller's 13.6 kB twice.
+durations. Every call copies the caller's 14.1 kB twice.
 
 **Planning a group in motion** was measured again on the same PC with a load of 3 to 7 from other work. *Before* has the
 [limits raised against a detour](../../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding), which cost a second solve where a start and a target are in motion, but not yet the faster search: *now* enclosures are

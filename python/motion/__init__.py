@@ -198,12 +198,15 @@ def _load():
         # include/motion_controller.h: controller.py passes these structs by reference.
         "motion_controller_init": [ctypes.c_void_p, ctypes.c_double],
         "motion_controller_update": [ctypes.c_void_p] * 3,
+        "motion_controller_update_timed": [ctypes.c_void_p] * 4,
+        "motion_controller_set_cycle": [ctypes.c_void_p, ctypes.c_double],
         "motion_controller_stop": [ctypes.c_void_p] * 2,
         "motion_controller_release": [ctypes.c_void_p],
         "motion_stop": [ctypes.c_void_p] * 3,
         # include/motion_joints_controller.h, in the same way: joints_controller.py.
         "motion_joints_controller_init": [ctypes.c_void_p, ctypes.c_double],
         "motion_joints_controller_update": [ctypes.c_void_p] * 4,
+        "motion_joints_controller_set_cycle": [ctypes.c_void_p, ctypes.c_double],
         "motion_joints_controller_stop": [ctypes.c_void_p] * 3,
         "motion_joints_controller_release": [ctypes.c_void_p],
     }
@@ -633,6 +636,9 @@ class Joint(NamedTuple):
     mode="time_if_necessary": waits at a target at rest; the same as "time" if it has to arrive moving.
     mode="line": the group stays on the straight line between start and target, or NoLine is raised.
     mode="independent": its own fastest motion.
+    mode="moving_together": another name for "time_if_necessary": only the joints that arrive moving arrive together.
+    mode="all_if_moving": as "time" if some joint of the list arrives moving, and else as "independent". On every joint it says:
+        all arrive together as soon as one of them arrives moving.
     mode="off": not planned. It goes on at its current acceleration; target and limits are not used and may be anything.
     """
     current: tuple
@@ -644,7 +650,7 @@ class Joint(NamedTuple):
     mode: str = "time"
 
 
-_MODES = {"time": 0, "time_if_necessary": 1, "line": 2, "independent": 3, "off": 4}
+_MODES = {"time": 0, "time_if_necessary": 1, "line": 2, "independent": 3, "off": 4, "moving_together": 1, "all_if_moving": 5}
 
 
 def _joint(i, joint):

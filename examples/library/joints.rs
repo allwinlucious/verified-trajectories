@@ -8,8 +8,8 @@ struct Joint { mode: u32, control: u32, current: State, target: State, limits: L
 #[repr(C)] #[derive(Default)] struct Joints { count: u32, spare: u32, min_duration: f64, cycle: f64, joints: [Joint; 32] }
 #[repr(C)] #[derive(Clone, Copy)] struct Move { shared: u32, spare: u32, words: [u64; 41] }
 impl Default for Move { fn default() -> Self { Move { shared: 0, spare: 0, words: [0; 41] } } }
-#[repr(C)] #[derive(Clone, Copy, Default)] struct JointHeld { joint: Joint, motion: Move, count: u64 }
-#[repr(C)] #[derive(Default)] struct JointsController { cycle: f64, mode: u64, size: u64, held: [JointHeld; 32] }
+#[repr(C)] #[derive(Clone, Copy, Default)] struct JointHeld { joint: Joint, motion: Move, count: u64, passed_low: u64, passed_high: u64 }
+#[repr(C)] #[derive(Default)] struct JointsController { cycle: f64, mode: u64, size: u64, least: f64, whole: u64, held: [JointHeld; 32] }
 #[repr(C)] #[derive(Clone, Copy, Default)] struct Output { state: State, time: f64, finished: u32, new_calculation: u32, jerk: f64 }
 #[repr(C)] #[derive(Default)] struct JointsOutput { joints: [Output; 32], finished: u32, new_calculation: u32 }
 #[repr(C)] #[derive(Default)] struct JointsLimits { count: u32, limits: [Limits; 32] }

@@ -2,7 +2,7 @@
  * a control and limits of its own, and a protective stop of all of them. The behaviour is specified in
  * spec/many-axes-loop.md, whose section "What is proved" says what is proved.
  *
- * The caller owns the memory of a controller. It is plain data of about 13.6 kB: copy it to save it. The library keeps
+ * The caller owns the memory of a controller. It is plain data of about 14.1 kB: copy it to save it. The library keeps
  * nothing between calls. The rules for pointers are those at the top of motion_controller.h, and the library cannot check them:
  *   - A pointer is null, or points to a whole, aligned value of its type.
  *   - What a const pointer points to is initialized, also the entries past `count`, and so is the controller that is passed to
@@ -27,17 +27,19 @@ extern "C" {
 #endif
 
 /* One joint's motion: the request that it was planned for, with the last commanded state as its current state, and
- * the cycles since then. */
+ * the cycles since then. Once the cycle time has changed, `passed` is the time since then. */
 typedef struct {
     motion_joint joint;
     motion_move motion;
-    uint64_t count;
+    uint64_t count, passed_low, passed_high;
 } motion_joint_held;
 
 /* Only the functions below should write to it. The last commanded state of joint i is held[i].joint.current. */
 typedef struct {
     double cycle;
     uint64_t mode, size; /* size: the number of joints in use */
+    double least;        /* the timing of the last update that planned, for every joint: min_duration, and whether in whole cycles */
+    uint64_t whole;
     motion_joint_held held[MOTION_MAX_AXES];
 } motion_joints_controller;
 
@@ -55,9 +57,16 @@ typedef struct {
 /* A controller for a cycle time in seconds, from 1e-6 to 1e3. */
 uint32_t motion_joints_controller_init(motion_joints_controller *controller, double cycle);
 
-/* One cycle. The first call plans every joint from its current state, as motion_plan_joints does, in the least time.
- * min_duration and cycle of the input have to be 0: the loop has no such settings and refuses others with
- * MOTION_INVALID_INPUT and no joint. Pass each commanded state
+/* One cycle. The first call plans every joint from its current state, as motion_plan_joints does, but with min_duration
+ * and cycle of the input for EVERY JOINT THAT HAS TO MOVE, not only for the group: one that waits for no other
+ * (MOTION_INDEPENDENT, or MOTION_TIME_IF_NECESSARY with a target at rest) keeps to both by itself. Its limits are then those of a group
+ * of one, see motion_controller_update_timed. A joint that is at rest at its target has arrived in the first cycle whatever they are, and
+ * one that is MOTION_OFF does not read them. min_duration counts for each joint from the cycle in which that joint is planned. A
+ * min_duration that is negative or not finite is MOTION_INVALID_INPUT without a joint, also if no joint would use it.
+ * `cycle` has to be 0 or the controller's own cycle time, for durations in whole control cycles; others are MOTION_INVALID_INPUT without a
+ * joint. The state of the first cycle in which such a joint reports `finished` is then its target (in velocity control the target's
+ * velocity and acceleration), unless the cycle time is changed on the way.
+ * Another value of min_duration or cycle plans every joint again. Pass each commanded state
  * back as that joint's `current`. A joint whose fields are all as they were then keeps its motion, also while others are planned
  * again, so it arrives when that motion ends. The joints that arrive together are one group: if one of
  * them changes, all of the group is planned again, also while it moves, and arrives together at the new targets. On a line
@@ -81,6 +90,14 @@ uint32_t motion_joints_controller_init(motion_joints_controller *controller, dou
 uint32_t motion_joints_controller_update(motion_joints_controller *MOTION_RESTRICT controller,
                                          const motion_joints *MOTION_RESTRICT input,
                                          motion_joints_output *MOTION_RESTRICT out, uint32_t *MOTION_RESTRICT joint);
+
+/* Another cycle time, from 1e-6 to 1e3, from the next update on. Nothing is planned again: each joint goes on along its motion,
+ * one new cycle further, and a stop goes on too. If the input's `cycle` asks for whole cycles, set it to the new cycle time as
+ * well: the motion is kept, and can now end between two cycles. The times add up exactly, however often the cycle time changes, and `time` in
+ * the output never goes down by it. The cycles of a motion are counted on: after 2^53 of them an update is MOTION_INVALID_INPUT with this
+ * joint. So is this call if a joint's motion has gone on for 2^56 s or more, and, once the cycle time has changed, an
+ * update in which one would get there. On anything but MOTION_OK the controller is left as it was. */
+uint32_t motion_joints_controller_set_cycle(motion_joints_controller *controller, double cycle);
 
 /* The protective stop: from the next update on, every joint brakes to rest from its last commanded state under its
  * own limits, whatever input the updates get, until motion_joints_controller_release. Joints that are MOTION_OFF stop too.

@@ -26,6 +26,11 @@ def memory(controller):
     return ctypes.string_at(ctypes.byref(controller._raw), ctypes.sizeof(controller._raw))
 
 
+def own(controller):
+    """The words of a motion that `plan` gives, in the memory of a controller."""
+    return motion._Trajectory.from_buffer(controller._raw.motion, motion._Move.words.offset)
+
+
 def expect(condition, message):
     if not condition:
         raise AssertionError(message)
@@ -83,6 +88,238 @@ def follow(name, c):
         expect(state.v == target[1], f"{name}: ends at velocity {state.v}")
         if target[1] == 0 and c["control"] == "position":
             expect(state.p == target[0], f"{name}: ends at position {state.p}")
+
+
+def one_timing(name, c, rng):
+    """With a timing the loop follows the motion that `plan_joints` gives a group of this one joint, also across changes of the cycle
+    time. With whole cycles it has ended in its last cycle, and not before."""
+    asked = [motion.Joint(**dict(c, mode="time"))]
+    stood = c["current"][1:] == (0.0, 0.0) and c["target"][1:] == (0.0, 0.0) and (c["control"] == "velocity" or c["current"][0] == c["target"][0])
+    T = motion.plan(**c).duration
+    cycle, whole = cycle_for(T, 40), rng.random() < 0.6
+    if whole:
+        cycle *= rng.uniform(0.6, 1.0)
+        cycle = max(cycle, 1e-6)
+    least = rng.choice((0.0, rng.uniform(0, 3) * T)) if whole else rng.uniform(0.1, 3) * T
+    controller = motion.Controller(cycle)
+    pace = dict(min_duration=least, whole_cycles=whole)
+    try:
+        moves = motion.plan_joints(asked, min_duration=least or None, cycle=cycle if whole else None)
+    except motion.Error as error:
+        before = memory(controller)
+        expect(refused(lambda: controller.update(**c, **pace), type(error)), f"{name}: a timing is accepted, where plan_joints has {error}")
+        expect(memory(controller) == before, f"{name}: a refused timing changes the memory")
+        return "refused"
+    moved, state, k, time, finished = moves[0], c["current"], 0, Fraction(0), False
+    changes = 0
+    while not finished:
+        if not whole and k and rng.random() < 0.1:
+            cycle = max(2.0 ** -19, cycle * rng.choice((0.5, 2.0))) if changes < 5 else cycle
+            controller.set_cycle(cycle)
+            changes += 1
+        k += 1
+        time += Fraction(cycle)
+        output = controller.update(**dict(c, current=state), **pace)
+        state, finished = output.state, output.finished
+        expect(output.new_calculation == (k == 1), f"{name}: planned in cycle {k} with {pace}")
+        if whole:
+            expect(finished == (k >= moves.cycles) or stood, f"{name}: finished is {finished} in cycle {k} of {moves.cycles}")
+            if finished:
+                expect(state == moved.sample(moved.duration), f"{name}: not at the end in the last cycle")
+                expect(output.jerk == 0, f"{name}: a jerk in the last cycle")
+        else:
+            expect(output.time == time and state == moved.sample(float(time)), f"{name}: cycle {k} is not the sample at {float(time)}")
+            expect(output.jerk == moved.jerk(float(time)), f"{name}: jerk {output.jerk} in cycle {k}, at {float(time)}")
+            expect(not finished or stood or time >= least, f"{name}: ends after {float(time)} s, before {least}")
+            expect(finished == (time > moved.duration) or time == moved.duration, f"{name}: finished is {finished} at {float(time)}")
+        expect(k < 5000, f"{name}: does not finish")
+    return "whole cycles" if whole else "a minimum"
+
+
+def another_cycle():
+    """A change of the cycle time goes on along the same motion, exactly, however often; one that is refused changes nothing."""
+    c = dict(current=(0.0, 0.0, 0.0), target=(1.0, 0.0, 0.0), v_max=1.0, a_max=2.0, j_max=10.0)
+    trajectory = motion.plan(**c)
+    controller, rng = motion.Controller(0.01), random.Random(3)
+    time, state, finished = Fraction(0), c["current"], False
+    while not finished:
+        cycle = rng.uniform(0.0005, 0.003)
+        controller.set_cycle(cycle)
+        time += Fraction(cycle)
+        output = controller.update(**dict(c, current=state))
+        expect(output.time == float(time), f"the time is {output.time}, not {float(time)}")
+        rounded = float(time) if Fraction(float(time)) <= time else math.nextafter(float(time), 0)
+        expect(output.new_calculation == (state == c["current"]), "another cycle time plans again")
+        # The sample at the exact time lies between those at the two numbers next to it.
+        around = [trajectory.sample(t).p for t in (rounded, math.nextafter(rounded, 9))]
+        expect(min(around) <= output.state.p <= max(around), f"the state at {rounded} is off")
+        expect(output.finished == (time >= Fraction(trajectory.duration)) or abs(time - Fraction(trajectory.duration)) < 1e-15, "the end is off")
+        state, finished = output.state, output.finished
+    expect(state == motion.State(1.0, 0.0, 0.0), "the motion misses its target")
+    for wrong in (0.0, -0.01, math.nan, math.inf, 9e-7, 1000.1):
+        before = memory(controller)
+        expect(refused(lambda: controller.set_cycle(wrong)), f"a cycle time of {wrong} is accepted")
+        expect(memory(controller) == before, "a refused cycle time changes the memory")
+    same = motion.Controller(0.01)
+    same.update(**c)
+    before = memory(same)
+    same.set_cycle(0.01)
+    expect(memory(same) == before, "the cycle time that is set changes something")
+    # During a stop too.
+    state = same.update(**dict(c, current=same_state(same), target=(5.0, 0.0, 0.0))).state
+    for _ in range(40):
+        state = same.update(**dict(c, current=state, target=(5.0, 0.0, 0.0))).state
+    same.stop(1.0, 2.0, 10.0)
+    stop = motion.stop(state, 1.0, 2.0, 10.0)
+    same.update(None, None, None, None)
+    same.set_cycle(0.02)
+    time = Fraction(0.01) + Fraction(0.02)
+    output = same.update(None, None, None, None)
+    expect(abs(output.state.p - stop.sample(float(time)).p) < 1e-15 and not output.new_calculation, "a stop with another cycle time is another stop")
+
+
+def long_ago():
+    """The time after very many cycles, which the memory is set to: across a change of the cycle time it never goes back, the count of cycles
+    goes on to 2^53, and 2^56 s are the end."""
+    c = dict(current=(1.0, 0.0, 0.0), target=(1.0, 0.0, 0.0), v_max=1.0, a_max=2.0, j_max=10.0)
+    rng = random.Random(4)
+
+    def after(count, cycle):
+        controller = motion.Controller(cycle)
+        controller.update(**c)
+        controller._raw.count = count
+        return controller
+
+    for k in range(3000):
+        cycle = 999.9 if k == 0 else rng.uniform(1e-6, 1e-2) if k % 2 else rng.uniform(1, 1000)
+        count = 17181587 if k == 0 else rng.randrange(1, 2 ** rng.randrange(1, 46))
+        controller, time = after(count, cycle), count * Fraction(cycle)
+        before = controller._raw.cycle * count
+        for _ in range(4):
+            output = controller.update(**c)
+            time += Fraction(cycle)
+            count += 1
+            expect(output.time == float(time) >= before, f"after {count} cycles the time is {output.time}, not {float(time)}, and was {before}")
+            before = output.time
+            cycle = 1e-6 if k == 0 else max(1e-6, cycle * rng.uniform(0.001, 1))
+            controller.set_cycle(cycle)
+            expect(controller._raw.count == count, "another cycle time counts the cycles anew")
+    controller = after(2 ** 53 - 1, 1.0)
+    controller.set_cycle(0.5)
+    expect(controller.update(**c).time == 2.0 ** 53, "the last cycle has another time")  # 2^53 - 1/2, a tie
+    before = memory(controller)
+    expect(refused(lambda: controller.update(**c)), "2^53 + 1 cycles are accepted after a change of the cycle time")
+    controller.set_cycle(0.25)
+    before = memory(controller)
+    expect(refused(lambda: controller.update(**c)) and memory(controller) == before, "a change of the cycle time gives new cycles")
+    # 1000 k < 2^56 <= 1000 (k + 1)
+    last = 2 ** 56 // 1000
+    controller = after(last + 1, 1000.0)
+    before = memory(controller)
+    expect(refused(lambda: controller.set_cycle(1.0)) and memory(controller) == before, "a cycle time is changed after 2^56 s")
+    expect(controller.update(**c).time == 1000.0 * (last + 2), "without a change the loop ends at 2^56 s")
+    controller = after(last, 1000.0)
+    controller.set_cycle(999.0)
+    before = memory(controller)
+    expect(refused(lambda: controller.update(**c)) and memory(controller) == before, "a cycle past 2^56 s is accepted")
+
+
+def same_state(controller):
+    state = controller._raw.current
+    return (state.p, state.v, state.a)
+
+
+def timing_limits():
+    """With a timing the limits are those of a group of one, in both loops: infinite ones, and 0, which can leave one duration only."""
+    inf, late = math.inf, motion.TrajectoryDuration
+    go, still = (0.0, 1.0, 0.0), (0.0, 0.0, 0.0)
+    table = (  # current, target, limits, control, and the cycles of 0.25 s or the error for a minimum of 5 s, and of 6 s
+        (still, (1.0, 0.0, 0.0), (1.0, inf, inf), "position", 20, 24),
+        (still, (1.0, 0.0, 0.0), (1.0, inf, 30.0), "position", 20, 24),
+        (still, (1.0, 0.0, 0.0), (inf, 4.0, 30.0), "position", 20, 24),
+        (still, (1.0, 0.0, 0.0), (inf, inf, inf), "position", motion.Unbounded, motion.Unbounded),
+        (go, (5.0, 1.0, 0.0), (1.0, 0.0, inf), "position", 20, late),
+        (go, (5.0, 1.0, 0.0), (1.0, 1.0, 0.0), "position", 20, late),
+        (still, (1.0, 0.0, 0.0), (1.0, 0.0, inf), "position", motion.NoMotion, motion.NoMotion),
+        (still, go, (1.0, inf, inf), "velocity", motion.Unbounded, motion.Unbounded),
+        (still, go, (1.0, 0.0, inf), "velocity", motion.NoMotion, motion.NoMotion),
+        (go, go, (1.0, inf, inf), "velocity", 20, 24),
+        (go, go, (1.0, 0.0, inf), "velocity", 20, 24),
+        ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 0.0), "position", 1, 1))
+
+    def cycles(update, state):
+        for k in range(1, 30):
+            output = update(state)
+            state = tuple(output.state)
+            if output.finished:
+                return k
+        return None
+
+    for current, target, limits, control, *wanted in table:
+        for least, answer in zip((5.0, 6.0), wanted):
+            for whole in (False, True):
+                pace = dict(min_duration=least, whole_cycles=whole)
+                one, several = motion.Controller(0.25), motion.JointController(0.25)
+                ways = (lambda state: one.update(state, target, *limits, control=control, **pace),
+                        lambda state: several.update([motion.Joint(state, target, *limits, control=control, mode="independent")], **pace).joints[0])
+                for way in ways:
+                    found = f"{current} to {target} under {limits} with {pace}"
+                    if isinstance(answer, int):
+                        expect(cycles(way, current) == answer, f"{found}: not {answer} cycles")
+                    else:
+                        expect(refused(lambda: way(current), answer), f"{found}: not {answer.__name__}")
+
+
+def timing_rules():
+    """When a timing plans, and which ones are refused."""
+    c = dict(current=(0.0, 0.0, 0.0), target=(1.0, 0.0, 0.0), v_max=1.0, a_max=2.0, j_max=10.0)
+
+    def planned(first, then):
+        controller = motion.Controller(0.01)
+        state = controller.update(**c, **first).state
+        return controller.update(**dict(c, current=state), **then).new_calculation
+    long, longer = dict(min_duration=3.0), dict(min_duration=3.5)
+    whole = dict(min_duration=3.0, whole_cycles=True)
+    for first, then, want in ((long, long, False), (long, longer, True), (longer, long, True), (long, {}, True), ({}, long, True),
+                              (long, whole, True), (whole, whole, False), ({}, dict(min_duration=0.0), False),
+                              (dict(min_duration=-0.0), {}, False)):
+        expect(planned(first, then) == want, f"{then} after {first}: planned is {not want}")
+    # A refused timing, and then the old one: the motion goes on. A new target and a release count the minimum anew.
+    controller = motion.Controller(0.01)
+    state = controller.update(**c, **long).state
+    before = memory(controller)
+    for wrong in (dict(min_duration=-1.0), dict(min_duration=math.nan), dict(min_duration=math.inf), dict(min_duration="soon"),
+                  dict(whole_cycles=2), dict(whole_cycles="no")):
+        expect(refused(lambda: controller.update(**dict(c, current=state), **wrong)), f"{wrong} is accepted")
+    expect(refused(lambda: controller.update(**dict(c, current=state), min_duration=7000.5), motion.TrajectoryDuration), "7000.5 s are accepted")
+    expect(memory(controller) == before, "a refused timing changes the memory")
+    expect(not controller.update(**dict(c, current=state), **long).new_calculation, "the motion is lost after a refused timing")
+
+    def cycles_left(request):
+        for k in range(1, 1000):
+            output = controller.update(**request, **long)
+            request = dict(request, current=output.state)
+            if output.finished:
+                return k
+    for _ in range(100):
+        state = controller.update(**dict(c, current=same_state(controller)), **long).state
+    expect(cycles_left(dict(c, current=state, target=(1.2, 0.0, 0.0))) in (300, 301), "a new target does not count the minimum anew")
+    controller.update(**dict(c, current=same_state(controller), target=(0.0, 0.0, 0.0)), **long)
+    controller.stop(1.0, 2.0, 10.0)
+    while not controller.update(None, None, None, None, min_duration="soon", whole_cycles=None).finished:
+        pass
+    controller.release()
+    expect(cycles_left(dict(c, current=same_state(controller), target=(0.0, 0.0, 0.0))) in (300, 301), "after a stop the minimum does not count anew")
+    # The same for the words of C.
+    out = motion.controller._Output()
+    for least, word in ((-1.0, 0), (math.nan, 0), (math.inf, 1), (0.0, 2), (0.0, 2 ** 64 - 1)):
+        fresh = motion.Controller(0.01)
+        request = motion._request((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 1.0, 2.0, 10.0, "position")
+        timing = motion.controller._Timing(least, word)
+        before = memory(fresh)
+        expect(refused(lambda: motion._call("motion_controller_update_timed", ctypes.byref(fresh._raw), ctypes.byref(request),
+                                            ctypes.byref(timing), ctypes.byref(out))), f"the timing {least}, {word} is accepted")
+        expect(memory(fresh) == before, "a refused timing changes the memory")
 
 
 def replan(name, c, rng):
@@ -294,7 +531,7 @@ def refusals():
     controller.stop(1.0, 1.0, 1.0)
     whole = memory(controller)
     for place, word in ((9, 0x7FF0 << 48), (0, 0x7FF8 << 48), (6, 0), ("row", 7), ("flip", 2)):
-        trajectory = controller._raw.trajectory
+        trajectory = own(controller)
         if isinstance(place, int):
             trajectory.words[place] = word
         else:
@@ -324,7 +561,13 @@ def bits(rng, count):
     for _ in range(count):
         ctypes.memmove(ctypes.byref(controller._raw), rng.randbytes(size), size)
         controller._raw.mode, controller._raw.control = rng.randrange(5), rng.randrange(3)
-        controller._raw.trajectory.row = rng.randrange(8)
+        own(controller).row = rng.randrange(8)
+        if rng.random() < 0.7:  # a motion of its own, whose other words are zeros
+            controller._raw.motion.shared, controller._raw.motion.spare = 0, 0
+            for n in range(14, len(controller._raw.motion.words)):
+                controller._raw.motion.words[n] = 0
+        controller._raw.whole = rng.randrange(3)
+        controller._raw.passed_low, controller._raw.passed_high = rng.choice(((0, 0), (0, 0), (5, 2 ** 64 - 1), (rng.getrandbits(64), 0)))
         controller._raw.count = rng.choice((0, 5, 2 ** 53 - 1, 2 ** 64 - 1))
         controller._raw.cycle = rng.choice((*special, 0.01))
         before = memory(controller)
@@ -357,6 +600,7 @@ def main():
             continue
         follow(name, c)
         seen["loops"] += 1
+        seen["with a timing: " + one_timing(name, c, rng)] += 1
         seen["target changed: " + replan(name, c, rng)] += 1
         seen["stops, " + brake(name, c, rng)] += 1
     untouched()
@@ -365,6 +609,10 @@ def main():
     ignored()
     refusals()
     long_stops()
+    another_cycle()
+    timing_limits()
+    long_ago()
+    timing_rules()
     seen.update({f"random memory {key}": n for key, n in bits(rng, 3000).items()})
     print("controller:", ", ".join(f"{n} {key}" for key, n in sorted(seen.items())))
     expect(seen["loops"] >= 150 and seen["stops, within the limits"] >= 40, "too few cases ran")

@@ -16,9 +16,10 @@ the rows:
 - **No allocation** in `update` that follows a motion (before and after a protective stop), `sample`, `jerk`,
   `sample_cycle`, `ended` and `duration`, and in a cycle of the loop for several joints that follows (`joints`:
   three joints with the request of the case, each on its own motion; `group`: three that are to arrive together,
-  on motions that they share where they move at an end; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
+  on motions that they share where they move at an end; `joints-timed` and `group-timed`: the same with a minimum
+  duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
   on every case, in every call. `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
-- **Counts within the proved bounds**: a counted cycle reports at most 600 words tried and exact numbers of at
+- **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
 - **The exact numbers were reached**: in `update` that follows, in `update` after a protective stop, in
   `sample_cycle` and in the shared motions, at least one counted cycle reports an exact number. Without this the rows could all come from
@@ -68,10 +69,14 @@ MOST_LIMBS = 259
 MOST_TRIED_SHARED = 300
 MOST_LIMBS_SHARED = 336
 FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "usual", "worst")
+# One joint with a minimum duration in whole cycles, before and after a change of its cycle time.
+TIMED = ("timed", "recycled")
+# The parts that a request can be refused in, before a cycle follows.
+MAY_REFUSE = {*TIMED, "joints", "group", "joints-timed", "group-timed"}
 # The parts that each kind of case must print, in order. A case stops at the first part that is refused.
 PARTS = {
-    "follow": ("follow", "joints", "group"),
-    "brake": ("follow", "joints", "group", "stop", "after"),
+    "follow": ("follow", *TIMED, "joints", "group", "joints-timed", "group-timed"),
+    "brake": ("follow", *TIMED, "joints", "group", "joints-timed", "group-timed", "stop", "after"),
     "sample": ("duration", "sample", "jerk", "cycle", "ended"),
     "words": ("sample", "jerk", "cycle", "ended", "duration"),
     "share": ("share", "share_jerk"),
@@ -82,10 +87,10 @@ PARTS = {
 # What a kind prints when its first call (the plan, or the start of the controller) is refused.
 REFUSED_AS = {"follow": "follow", "brake": "follow", "sample": "sample"}
 # Parts in which no call may ask for memory, and those that report a counted cycle.
-FREE = {"follow", "after", "sample", "jerk", "cycle", "ended", "duration", "joints", "group", "share", "share_jerk"}
-COUNTED = {"follow", "after", "cycle", "group", "share"}
+FREE = {"follow", "after", "sample", "jerk", "cycle", "ended", "duration", "share", "share_jerk", *MAY_REFUSE}
+COUNTED = {"follow", "after", "cycle", "group", "group-timed", "share", *TIMED}
 # The parts whose cycles sample a shared motion: three exact searches, and the bound on the length of its numbers.
-SHARED = {"group", "share"}
+SHARED = {"group", "group-timed", "share"}
 # The cycles before a stop within a motion: few, so that the motion is still under way.
 EARLY = (1, 2, 3, 5, 8, 13, 21)
 # Shared motions of arbitrary words.
@@ -258,14 +263,14 @@ def check(case_text, row_text):
             ran.setdefault(part, []).append((name, code, n))
             if code not in CODES:
                 failures.append(f"{name} {part}: {code}")
-            if n["calls"] == 0 and part in ("joints", "group") and code != "ok":
-                continue  # the loop for several joints refused the request before a cycle followed
+            if n["calls"] == 0 and part in MAY_REFUSE and code != "ok":
+                continue  # the loop refused the request before a cycle followed
             if n["calls"] == 0:
                 failures.append(f"{name} {part}: no call was made")
             if part in FREE and (n["allocations"] or n["most"]):
                 failures.append(f"{name} {part}: {n['allocations']} requests for memory in {n['calls']} calls, "
                                 f"{n['most']} in one")
-            most_tried, most_limbs = (MOST_TRIED_SHARED, MOST_LIMBS_SHARED) if part in SHARED else (MOST_TRIED, MOST_LIMBS)
+            most_tried, most_limbs = (MOST_TRIED_SHARED, MOST_LIMBS_SHARED) if part in SHARED else (MOST_TRIED, MOST_LIMBS_SHARED if part in TIMED else MOST_LIMBS)
             if part in COUNTED and n["tried"] > most_tried:
                 failures.append(f"{name} {part}: {n['tried']} words tried in one cycle, over {most_tried}")
             if part in COUNTED and n["limbs"] > most_limbs:
@@ -293,7 +298,7 @@ def summary(ran):
     lines = ["| Part | Cases | Calls | Requests for memory | Most in one call | Most words tried in a cycle | "
              "Longest exact number, limbs | Counted cycles on exact numbers | Usual time, ns | Worst time, ns |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for part in ("follow", "after", "joints", "group", "share", "share_jerk", "cycle", "ended", "sample", "jerk", "duration", "stop", "plan", "vector"):
+    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_jerk", "cycle", "ended", "sample", "jerk", "duration", "stop", "plan", "vector"):
         found = [n for _, _, n in ran.get(part, [])]
         if not found:
             continue

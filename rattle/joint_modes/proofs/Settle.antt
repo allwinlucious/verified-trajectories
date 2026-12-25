@@ -1,0 +1,103 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Settle ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/settle.rt.
+from Rattle.joint_modes.crate.needs use settle-settle-loop-i-preserved-goal, settle-settle-returns-goal
+from Rattle.joint_modes.specs.Settle use arriving, chosen, settled
+from Rattle.joint_modes.types use joints-Joint
+from Prim.Native.Nat use suc, zero as nought
+from RattleGenerated.Prelude use Bool, List, Some, [], drop, false, length, take, true, ℕ, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
+from native.List use get_elem?, set
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- What is left to do from place i on.
+abbrev pub done : Bool → ℕ → List joints-Joint → List Bool → List joints-Joint
+done b i js xs = take i js ++ settled b (drop i js) (drop i xs)
+
+some-at : {A : Type 0} (xs : List A) (i : ℕ) → i < length xs → (x : A) × (get_elem? xs i ≡ Some x)
+some-at [] i h = absurd omega
+some-at (y ∷ ys) nought h = (y, refl)
+some-at (y ∷ ys) (suc i) h = some-at ys i omega
+
+no-place : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+no-place x i xs none p = grind (p, none)
+
+-- A joint that gets the mode.
+changed : (b : Bool) (js : List joints-Joint) (xs : List Bool) (i : ℕ) (j : joints-Joint) → get_elem? js i ≡ Some j → get_elem? xs i ≡ Some true
+    → done b (suc i) (set js i (record { mode = chosen b; input = j.input; })) xs ≡ done b i js xs
+changed b [] xs i j at at' = absurd (no-place j i [] refl at)
+changed b (y ∷ js) [] i j at at' = absurd (no-place true i [] refl at')
+changed b (y ∷ js) (x ∷ xs) nought j at at' =
+    let same : j ≡ y = sym (some-injective _ _ at) in
+    let yes : x ≡ true = some-injective _ _ at' in
+    ap (λ z. record { mode = chosen b; input = z.input; } ∷ settled b js xs) same
+    ∙ sym (ap (λ z. cond z (record { mode = chosen b; input = y.input; }) y ∷ settled b js xs) yes)
+changed b (y ∷ js) (x ∷ xs) (suc i) j at at' = ap (λ zs. y ∷ zs) (changed b js xs i j at at')
+
+-- One that stays.
+stayed : (b : Bool) (js : List joints-Joint) (xs : List Bool) (i : ℕ) (j : joints-Joint) → get_elem? js i ≡ Some j → get_elem? xs i ≡ Some false
+    → done b (suc i) js xs ≡ done b i js xs
+stayed b [] xs i j at at' = absurd (no-place j i [] refl at)
+stayed b (y ∷ js) [] i j at at' = absurd (no-place false i [] refl at')
+stayed b (y ∷ js) (x ∷ xs) nought j at at' =
+    sym (ap (λ z. cond z (record { mode = chosen b; input = y.input; }) y ∷ settled b js xs) (some-injective _ _ at'))
+stayed b (y ∷ js) (x ∷ xs) (suc i) j at at' = ap (λ zs. y ∷ zs) (stayed b js xs i j at at')
+
+none-left : (b : Bool) (js : List joints-Joint) → settled b js [] ≡ js
+none-left b [] = refl
+none-left b (j ∷ js) = refl
+
+-- Nothing is left at the end of one of the lists.
+ended : (b : Bool) (js : List joints-Joint) (xs : List Bool) (i : ℕ) → (length js ≤ i) ⊎ (length xs ≤ i) → done b i js xs ≡ js
+ended b [] xs nought h = refl
+ended b [] xs (suc i) h = refl
+ended b (j ∷ js) [] nought h = refl
+ended b (j ∷ js) [] (suc i) h =
+    ap (λ xs. j ∷ (take i js ++ settled b (drop i js) xs)) (sym (no-drop i)) ∙ ap (λ zs. j ∷ zs) (ended b js [] i (inr omega))
+  where
+    no-drop : (i : ℕ) → drop {A = Bool} i [] ≡ []
+    no-drop nought = refl
+    no-drop (suc i) = refl
+ended b (j ∷ js) (x ∷ xs) nought (inl h) = absurd omega
+ended b (j ∷ js) (x ∷ xs) nought (inr h) = absurd omega
+ended b (j ∷ js) (x ∷ xs) (suc i) (inl h) = ap (λ zs. j ∷ zs) (ended b js xs i (inl omega))
+ended b (j ∷ js) (x ∷ xs) (suc i) (inr h) = ap (λ zs. j ∷ zs) (ended b js xs i (inr omega))
+
+pub settle-settle-loop-i-preserved {𝓁} : settle-settle-loop-i-preserved-goal {𝓁}
+settle-settle-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let js = k.loop-i.joints in
+    let xs = k.args.all.now in
+    let b = arriving k.args.joints.old in
+    let inv = k.loop-i.invariant in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let inside : suc i ≤ length k.if-all.joints =
+        omega only (k.if-i-len.is, k.len.ensures.value, k.if-all.joints-keeps_length) in
+    let step : done b (suc i) k.if-all.joints xs ≡ done b i js xs =
+        elim k.if-all.branch [
+          | inl w ↦
+            ap (λ zs. done b (suc i) zs xs)
+              (w.joints-is ∙ ap (λ m. set js i (record { mode = m; input = w.element-joints.value.input; })) inv.0)
+            ∙ changed b js xs i w.element-joints.value w.element-joints.is (k.element-all.is ∙ ap (λ x. Some x) w.if-all.is)
+          | inr w ↦
+            let one = some-at js i (omega only (k.if-i-len.is, k.len.ensures.value)) in
+            ap (λ zs. done b (suc i) zs xs) w.joints-is
+            ∙ stayed b js xs i one.0 one.1 (k.element-all.is ∙ ap (λ x. Some x) w.if-all.is)
+        ] in
+    subst (λ n. (k.choice-mode.result ≡ chosen b) × (n ≤ length k.if-all.joints) × (done b n k.if-all.joints xs ≡ settled b k.args.joints.old xs))
+      (sym next) (inv.0, inside, step ∙ inv.2)
+
+pub settle-settle-returns {𝓁} : settle-settle-returns-goal {𝓁}
+settle-settle-returns k =
+    let i = k.loop-i.i in
+    let js = k.loop-i.joints in
+    let xs = k.args.all.now in
+    let b = arriving k.args.joints.old in
+    let over : (length js ≤ i) ⊎ (length xs ≤ i) = elim k.not-then-i-len.branch [
+        | inl w ↦ inl (omega only (w.if-i-len.is, k.len.ensures.value))
+        | inr w ↦ inr (omega only (w.if-i-len-then-i-len.is, w.len-then-i-len.ensures.value))
+      ] in
+    k.end-joints ∙ sym (ended b js xs i over) ∙ k.loop-i.invariant.2

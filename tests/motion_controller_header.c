@@ -97,11 +97,45 @@ int main(void) {
     CHECK(motion_controller_update(&c, NULL, NULL) == MOTION_INVALID_INPUT);
     CHECK(memcmp(&c, &before, sizeof c) == 0);
 
+    /* The cycle time can change during a stop; one out of range is refused. */
+    CHECK(motion_controller_set_cycle(&c, 0.002) == MOTION_OK && c.cycle == 0.002);
+    before = c;
+    CHECK(motion_controller_set_cycle(&c, 0) == MOTION_INVALID_INPUT && motion_controller_set_cycle(&c, NAN) == MOTION_INVALID_INPUT);
+    CHECK(motion_controller_set_cycle(NULL, 0.001) == MOTION_INVALID_INPUT && memcmp(&c, &before, sizeof c) == 0);
+
     /* Released, it reads its input again. */
     CHECK(motion_controller_release(&c) == MOTION_OK && motion_controller_release(NULL) == MOTION_INVALID_INPUT);
     CHECK(motion_controller_update(&c, NULL, &out) == MOTION_INVALID_INPUT);
     input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}};
     input.current = out.state;
     CHECK(motion_controller_update(&c, &input, &out) == MOTION_OK && out.new_calculation);
+
+    /* A timing: 1999.5 cycles of 1 ms at least, in whole cycles, so 2000. */
+    {
+        motion_timing timing = {1.9995, 1}, wrong = {-1, 0};
+        CHECK(motion_controller_init(&c, 0.001) == MOTION_OK);
+        input.current = (motion_state){0, 0, 0};
+        for (cycle = 1; cycle <= 2003; cycle++) {
+            CHECK(motion_controller_update_timed(&c, &input, &timing, &out) == MOTION_OK);
+            CHECK(out.new_calculation == (cycle == 1) && out.finished == (cycle >= 2000));
+            input.current = out.state;
+        }
+        CHECK(out.state.p == 1 && out.state.v == 0 && out.state.a == 0);
+        before = c;
+        CHECK(motion_controller_update_timed(&c, &input, &wrong, &out) == MOTION_INVALID_INPUT);
+        wrong = (motion_timing){0, 2};
+        CHECK(motion_controller_update_timed(&c, &input, &wrong, &out) == MOTION_INVALID_INPUT);
+        wrong = (motion_timing){7001, 0};
+        input.target.p = 2;
+        CHECK(motion_controller_update_timed(&c, &input, &wrong, &out) == MOTION_TRAJECTORY_DURATION);
+        CHECK(memcmp(&c, &before, sizeof c) == 0);
+        /* Without a timing it is another request. */
+        input.target.p = 0;
+        CHECK(motion_controller_update_timed(&c, &input, NULL, &out) == MOTION_OK && out.new_calculation);
+        /* Another cycle time goes on along the motion. */
+        input.current = out.state;
+        CHECK(motion_controller_set_cycle(&c, 0.25) == MOTION_OK);
+        CHECK(motion_controller_update(&c, &input, &out) == MOTION_OK && !out.new_calculation && fabs(out.time - 0.251) < 1e-15);
+    }
     return failures != 0;
 }

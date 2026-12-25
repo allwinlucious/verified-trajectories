@@ -37,7 +37,7 @@ The program walks in `σ = j t`, with the state `(a, j v, 6 j² p)`, over fracti
 ## Steps
 
 `walk` calls itself once for each phase, at most 9 times, and the loop `turning` of the jerk runs as often for each row. Each of the three numbers is rounded with `toward` of `motion`, a search of at most 88 probes
-([table of loops](../../docs/determinism-and-running-time.md#every-loop-and-recursion)). So a state takes at most 18 steps of the walk and 264 probes. Nothing else repeats.
+([table of loops](../../docs/determinism-and-running-time.md#every-loop-and-recursion)). So a state takes at most 18 steps of the walk and 264 probes, which `sample_cycle_counted` counts. The jerk takes one such search, of at most 88 probes, and nothing counts it. Nothing else repeats.
 
 ## Memory and time
 

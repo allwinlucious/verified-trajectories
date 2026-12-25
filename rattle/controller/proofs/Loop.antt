@@ -1,76 +1,155 @@
--- The loop without new input returns the samples of one motion: proof obligation 3 of
--- spec/library-and-online-loop.md, from the contract of `update` alone.
-from RattleGenerated.Prelude use Bool, Err, Ok, ℕ, false, true, ◌+◌, ◌<◌, ◌≡◌, ◌⊎◌, Lift
-from Prim.Native.Nat use suc, zero
-from Rattle.motion.types use sample-Trajectory, input-Input, input-Error
-from Rattle.motion.specs.Raise use Planned
+-- The loop without a new request returns the states of one motion, also when the cycle time changes on the way: proof obligation 3 of
+-- spec/library-and-online-loop.md and 4 of spec/loop-durations.md, from the contracts of `update_timed` and `set_cycle` alone.
+from RattleGenerated.Prelude use Bool, Err, Ok, ℕ, false, true, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, Lift
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use moment, value
+from Rattle.motion.types use input-Input, input-Error
+from Rattle.joint_modes.specs.Clock use EndedAt, StateAt, UnderwayAt, on, snap
+from Rattle.joint_modes.specs.Jerk use JerkAt
+from Rattle.joint_modes.specs.Timing use pace-of
+from Rattle.joint_modes.types use motion-Motion, timing-Timing
 from Rattle.controller.types use control-Controller, control-Output
 from Rattle.controller.specs use
-    Followed, Stepped, Updated, UpdatedAs, Loop, Answers, One-motion, is-first, follows, replanned, onward
+    Asked, Clock, Followed, Paced, Recycled, Stepped, Updated, UpdatedAs, Loop, Answers, Told, One-motion, ahead, elapsed, is-first, follows, replanned, onward
 from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Fractions use add-//, zero-//
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleFloats.Ieee use binary64, fits
+from Rattle.controller.crate.proofs.Cycle use clock, product
+from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Solve.Rat use follows as follows-from, lin, ◌&◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleFloats.Rounds use round_rat
+from RattleTriples.Tests use T
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
--- The controller holds the motion tr after k cycles.
-abbrev Holding : sample-Trajectory → ℕ → Float → control-Controller → Type 0
-Holding tr k δ c = (c.trajectory ≡ tr) × (c.count ≡ k) × (c.cycle ≡ δ)
+abbrev δ-of : control-Controller → ℚ
+δ-of c = value (to_bits c.cycle)
 
-next : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (c new : control-Controller) (fresh : Bool) (out : control-Output)
-    → Holding tr k δ c → Followed c fresh (Ok (out, new))
-    → Answers tr (k + 1) δ fresh out × Holding tr (k + 1) δ new
-next tr k δ c new fresh out held f =
-    let same = f.8 in
-    let one : Answers c.trajectory (c.count + 1) c.cycle fresh out = (f.2, f.3, f.4, f.5, f.6, f.7) in
-    let two = subst (λ t. Answers t (c.count + 1) c.cycle fresh out) held.0 one in
-    let three = subst (λ n. Answers tr (n + 1) c.cycle fresh out) held.1 two in
-    (subst (λ d. Answers tr (k + 1) d fresh out) held.2 three,
-     (ap (λ x. x.trajectory) same ∙ held.0,
-      ap (λ x. x.count) same ∙ ap (λ n. n + 1) held.1,
-      ap (λ x. x.cycle) same ∙ held.2))
+-- The controller is at the time t of the motion m.
+abbrev pub Holding : motion-Motion → Bool → ℚ → control-Controller → Type 0
+Holding m whole t c = (c.motion ≡ m) × (c.timing.whole ≡ whole) × (on c.clock c.cycle ≡ t)
 
-began : (old new : control-Controller) (i : input-Input) (out : control-Output)
-    → UpdatedAs false old i new (Ok out)
-    → (tr : sample-Trajectory) × Planned i (Ok tr) × Answers tr 1 old.cycle true out × Holding tr 1 old.cycle new
-began old new i out (inl h) =
-    let base = replanned old i h.0 in
-    let on = next h.0 0 old.cycle base new true out (refl, refl, refl) h.2 in
-    (h.0, h.1, on.0, on.1)
-began old new i out (inr h) = absurd (grind_qf (h.2))
+pub next : (m : motion-Motion) (whole : Bool) (t : ℚ) (c new : control-Controller) (fresh : Bool) (out : control-Output)
+    → Holding m whole t c → Followed c fresh (Ok (out, new))
+    → (Answers m whole (t ⊞ δ-of c) fresh out × Told (t ⊞ δ-of c) out.time) × Holding m whole (t ⊞ δ-of c) new
+next m whole t c new fresh out held f =
+    let same : new ≡ onward c out.state = f.7 in
+    let later : on new.clock c.cycle ≡ t ⊞ δ-of c = f.8 ∙ ap (λ x. x ⊞ δ-of c) held.2 in
+    let clock : on (onward c out.state).clock c.cycle ≡ t ⊞ δ-of c = ap (λ x. on x.clock c.cycle) (sym same) ∙ later in
+    let at : ahead c ≡ snap whole m (t ⊞ δ-of c) =
+        ap (λ x. snap c.timing.whole c.motion x) clock ∙ ap (λ w. snap w c.motion (t ⊞ δ-of c)) held.1
+        ∙ ap (λ n. snap whole n (t ⊞ δ-of c)) held.0 in
+    let Said = λ (n : motion-Motion) (x : ℚ).
+        StateAt n x (Ok out.state) × (out.finished ≡ true → EndedAt n x) × (out.finished ≡ false → UnderwayAt n x)
+        × (out.new_calculation ≡ fresh) × JerkAt n x out.jerk in
+    ((subst (λ x. Said m x) at (subst (λ n. Said n (ahead c)) held.0 (f.2, f.3, f.4, f.5, f.10)), subst (λ x. Told x out.time) later f.6),
+     (ap (λ x. x.motion) same ∙ held.0, ap (λ x. x.timing.whole) same ∙ held.1,
+      ap (λ x. on new.clock x.cycle) same ∙ later))
 
-pub one-motion : (N : ℕ) (c : ℕ → control-Controller) (i : ℕ → input-Input) (out : ℕ → control-Output)
-    → Loop N c i out → One-motion N c i out
-one-motion N c i out h =
-    let δ = (c 0).cycle in
-    let first = began (c 0) (c 1) (i 0) (out 0)
-          (subst (λ b. UpdatedAs b (c 0) (i 0) (c 1) (Ok (out 0))) h.2 (h.1 0 h.0)) in
-    let tr = first.0 in
-    let step : (n : ℕ) → n + 1 < N → Holding tr (n + 1) δ (c (n + 1))
-            → Answers tr (n + 1 + 1) δ false (out (n + 1)) × Holding tr (n + 1 + 1) δ (c (n + 1 + 1)) =
-        λ n less held.
-            let went = subst (λ b. UpdatedAs b (c (n + 1)) (i (n + 1)) (c (n + 1 + 1)) (Ok (out (n + 1)))) (h.3 n less)
-                  (h.1 (n + 1) less) in
-            next tr (n + 1) δ (c (n + 1)) (c (n + 1 + 1)) false (out (n + 1)) held went.lower in
-    (tr, first.1, answers N tr δ c out first.2 first.3 step)
+-- Another cycle time leaves the time on the motion as it is.
+pub turned : (m : motion-Motion) (whole : Bool) (t : ℚ) (c new : control-Controller)
+    → (new ≡ c) ⊎ ((δ : Float) × Recycled c δ new (Ok tt)) → Holding m whole t c → Holding m whole t new
+turned m whole t c new (inl same) held = subst (Holding m whole t) (sym same) held
+turned m whole t c new (inr (δ, (_, _, inl (_, same)))) held = subst (Holding m whole t) (sym same) held
+turned m whole t c new (inr (δ, (_, _, inr (_, same, clock)))) held =
+    (ap (λ x. x.motion) same ∙ held.0, ap (λ x. x.timing.whole) same ∙ held.1, clock new.cycle ∙ held.2)
+
+began : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output)
+    → UpdatedAs false old i w new (Ok out)
+    → (m : motion-Motion) × Asked i (pace-of w old.cycle) (Ok m) × (Answers m w.whole (δ-of old) true out × Told (δ-of old) out.time)
+      × Holding m w.whole (δ-of old) new
+began old new i w out (inl (_, (m, asked, step))) =
+    let base = replanned old i w m in
+    let none : on base.clock base.cycle ≡ Q0 =
+        ap (λ x. x ⊠ δ-of old) (zero-// _) ∙ ring (reify atom) (unfold alike in tt) in
+    let first : Q0 ⊞ δ-of old ≡ δ-of old = ring (reify atom) (unfold alike in tt) in
+    let on-it = next m w.whole Q0 base new true out (refl, refl, none) step in
+    (m, asked, subst (λ t. Answers m w.whole t true out × Told t out.time) first on-it.0, subst (λ t. Holding m w.whole t new) first on-it.1)
+began old new i w out (inr (inl (_, (e, _, is, _)))) = absurd (grind_qf (is))
+began old new i w out (inr (inr h)) = absurd (grind_qf (h.lower.1))
+
+-- A later time is not a smaller number in an answer.
+pub not-back : (t δ : ℚ) (x y : Float) → Q0 ≺ δ → Told t x → Told (t ⊞ δ) y → val x ≼ val y
+not-back t δ x y some a b =
+    let up = fl_mono binary64 t (t ⊞ δ) (lin (total _ _ some) (reify atom) (unfold follows-from in tt)) in
+    lin (up & a.1 & b.1) (reify atom) (unfold follows-from in tt)
+
+one-more : (n : ℕ) → n + 1 ≡ suc n
+one-more n = omega
+
+pub one-motion : (N : ℕ) (c d : ℕ → control-Controller) (i : ℕ → input-Input) (w : ℕ → timing-Timing) (out : ℕ → control-Output)
+    → Loop N c d i w out → One-motion N c i w out
+one-motion N c d i w out h = (m, first.1, answers, upward)
   where
-    one-more : (n : ℕ) → n + 1 ≡ suc n
-    one-more n = omega
+    first : (m : motion-Motion) × Asked (i 0) (pace-of (w 0) (c 0).cycle) (Ok m)
+        × (Answers m (w 0).whole (δ-of (c 0)) true (out 0) × Told (δ-of (c 0)) (out 0).time) × Holding m (w 0).whole (δ-of (c 0)) (d 1)
+    first = began (c 0) (d 1) (i 0) (w 0) (out 0)
+          (subst (λ b. UpdatedAs b (c 0) (i 0) (w 0) (d 1) (Ok (out 0))) h.2 (h.1 0 h.0))
 
-    holding : (N : ℕ) (tr : sample-Trajectory) (δ : Float) (c : ℕ → control-Controller) (out : ℕ → control-Output)
-        → Holding tr 1 δ (c 1)
-        → ((n : ℕ) → n + 1 < N → Holding tr (n + 1) δ (c (n + 1))
-            → Answers tr (n + 1 + 1) δ false (out (n + 1)) × Holding tr (n + 1 + 1) δ (c (n + 1 + 1)))
-        → (n : ℕ) → n < N → Holding tr (n + 1) δ (c (n + 1))
-    holding N tr δ c out base step zero less = base
-    holding N tr δ c out base step (suc n) less =
-        subst (λ m. Holding tr (m + 1) δ (c (m + 1))) (one-more n)
-            (step n omega (holding N tr δ c out base step n omega)).1
+    m : motion-Motion
+    m = first.0
 
-    answers : (N : ℕ) (tr : sample-Trajectory) (δ : Float) (c : ℕ → control-Controller) (out : ℕ → control-Output)
-        → Answers tr 1 δ true (out 0) → Holding tr 1 δ (c 1)
-        → ((n : ℕ) → n + 1 < N → Holding tr (n + 1) δ (c (n + 1))
-            → Answers tr (n + 1 + 1) δ false (out (n + 1)) × Holding tr (n + 1 + 1) δ (c (n + 1 + 1)))
-        → (n : ℕ) → n < N → Answers tr (n + 1) δ (is-first n) (out n)
-    answers N tr δ c out base start step zero less = base
-    answers N tr δ c out base start step (suc n) less =
-        subst (λ m. Answers tr (m + 1) δ false (out m)) (one-more n)
-            (step n omega (holding N tr δ c out start step n omega)).0
+    whole : Bool
+    whole = (w 0).whole
+
+    step : (n : ℕ) → n + 1 < N → Holding m whole (elapsed c n) (d (n + 1))
+        → (Answers m whole (elapsed c n ⊞ δ-of (c (n + 1))) false (out (n + 1)) × Told (elapsed c n ⊞ δ-of (c (n + 1))) (out (n + 1)).time)
+          × Holding m whole (elapsed c n ⊞ δ-of (c (n + 1))) (d (n + 1 + 1))
+    step n less held =
+        let went = subst (λ b. UpdatedAs b (c (n + 1)) (i (n + 1)) (w (n + 1)) (d (n + 1 + 1)) (Ok (out (n + 1)))) (h.3 n less)
+              (h.1 (n + 1) less) in
+        next m whole (elapsed c n) (c (n + 1)) (d (n + 1 + 1)) false (out (n + 1))
+          (turned m whole (elapsed c n) (d (n + 1)) (c (n + 1)) (h.4 n less) held) went.lower
+
+    holding : (n : ℕ) → n < N → Holding m whole (elapsed c n) (d (n + 1))
+    holding zero less = first.3
+    holding (suc n) less =
+        subst (λ k. Holding m whole (elapsed c n ⊞ δ-of (c k)) (d (k + 1))) (one-more n) (step n omega (holding n omega)).1
+
+    answers : (n : ℕ) → n < N → Answers m whole (elapsed c n) (is-first n) (out n) × Told (elapsed c n) (out n).time
+    answers zero less = first.2
+    answers (suc n) less =
+        subst (λ k. Answers m whole (elapsed c n ⊞ δ-of (c k)) false (out k) × Told (elapsed c n ⊞ δ-of (c k)) (out k).time) (one-more n) (step n omega (holding n omega)).0
+
+    upward : (n : ℕ) → n + 1 < N → val (out n).time ≼ val (out (n + 1)).time
+    upward n less =
+        let went = subst (λ b. UpdatedAs b (c (n + 1)) (i (n + 1)) (w (n + 1)) (d (n + 1 + 1)) (Ok (out (n + 1)))) (h.3 n less)
+              (h.1 (n + 1) less) in
+        not-back (elapsed c n) (δ-of (c (n + 1))) _ _ went.lower.9 (answers n omega).1 (step n less (holding n omega)).0.1
+
+-- ---- With one cycle time.
+
+one-cycle : (b : ℕ) → value b ≡ moment 1 b
+one-cycle b = ring (reify atom) (unfold alike in tt)
+
+next-moment : (k b : ℕ) → moment (k + 1) b ≡ moment k b ⊞ value b
+next-moment k b =
+    ap (λ x. x ⊠ value b) (add-// k 1 (2 ^ 0)) ∙ ring (reify atom) (unfold alike in tt)
+
+-- The time at the end of call n is n + 1 cycles.
+pub counted : (c : ℕ → control-Controller) (δ : Float) (N n : ℕ) → ((k : ℕ) → k < N → (c k).cycle ≡ δ) → n < N
+    → elapsed c n ≡ moment (n + 1) (to_bits δ)
+counted c δ N zero steady less = ap (λ x. value (to_bits x)) (steady 0 less) ∙ one-cycle (to_bits δ)
+counted c δ N (suc n) steady less =
+    let on-it : n + 1 ≡ suc n = omega in
+    ap (λ x. x ⊞ value (to_bits (c (suc n)).cycle)) (counted c δ N n steady omega)
+    ∙ ap (λ x. moment (n + 1) (to_bits δ) ⊞ value (to_bits x)) (steady (suc n) less)
+    ∙ sym (next-moment (n + 1) (to_bits δ)) ∙ ap (λ k. moment (k + 1) (to_bits δ)) on-it
+
+-- While the cycle time is the same, the time in answer n is the binary64 product of n + 1 and the cycle time, with its bits. Every cycle
+-- time that a controller holds is a binary64 number.
+pub as-a-product : (N : ℕ) (c d : ℕ → control-Controller) (i : ℕ → input-Input) (w : ℕ → timing-Timing) (out : ℕ → control-Output)
+    → Loop N c d i w out → N ≤ 2 ^ 53 → T (fits binary64 (c 0).cycle) → Paced (c 0).cycle
+    → ((n : ℕ) → n < N → (c n).cycle ≡ (c 0).cycle) → (n : ℕ) → n < N → Clock (n + 1) (c 0).cycle (out n).time
+as-a-product N c d i w out h few fit paced steady n less =
+    let δ = (c 0).cycle in
+    let same : (out n).time ≡ round_rat binary64 (moment (n + 1) (to_bits δ)) =
+        ((one-motion N c d i w out h).2 n less).1.2 ∙ ap (round_rat binary64) (counted c δ N n steady less) in
+    let is = same ∙ sym (product (n + 1) δ fit omega omega paced) in
+    let all = clock (n + 1) δ omega paced in
+    (subst IsFinite (sym is) all.0, ap val is ∙ all.1, is)

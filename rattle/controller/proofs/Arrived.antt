@@ -1,27 +1,31 @@
--- A loop without a new input arrives: from the first cycle at or past the end of its motion on, `update` reports that it has
--- finished. It never plans again, so the time that is left goes down by δ in every cycle. From the contract of `update` alone.
+-- A loop without a new request arrives: from the first cycle at or past the end of its motion on, `update` reports that it has
+-- finished. It never plans again, so the time that is left goes down by the cycle time in every cycle. From the contract of `update` alone.
 from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌+◌, ◌<◌, ◌≡◌
-from Rattle.motion.types use sample-Trajectory, input-Input
-from Rattle.motion.specs use Ended, Underway
+from Rattle.motion.types use input-Input
+from Rattle.joint_modes.specs.Clock use EndedAt, UnderwayAt, snap
+from Rattle.joint_modes.types use motion-Motion, timing-Timing
 from Rattle.controller.types use control-Controller, control-Output
-from Rattle.controller.specs use Loop, One-motion, Passed-back
+from Rattle.controller.specs use Loop, One-motion, Passed-back, elapsed
 from Rattle.controller.crate.proofs.Loop use one-motion
 from Rattle.controller.crate.proofs.Passed use loops
-from RattleFloats.Ieee use Float
+from reals.Rational.Rat use ℚ
 from std.Path use refl
 
-done : (b : Bool) (tr : sample-Trajectory) (k : ℕ) (δ : Float) → (b ≡ false → Underway tr k δ) → Ended tr k δ → b ≡ true
-done true tr k δ under over = refl
-done false tr k δ under over = absurd (under refl over)
+done : (b : Bool) (m : motion-Motion) (t : ℚ) → (b ≡ false → UnderwayAt m t) → EndedAt m t → b ≡ true
+done true m t under over = refl
+done false m t under over = absurd (under refl over)
 
-pub arrived : (N : ℕ) (c : ℕ → control-Controller) (i : ℕ → input-Input) (out : ℕ → control-Output)
-    → (h : Loop N c i out) → (n : ℕ) → n < N → Ended (one-motion N c i out h).0 (n + 1) (c 0).cycle
+pub arrived : (N : ℕ) (c d : ℕ → control-Controller) (i : ℕ → input-Input) (w : ℕ → timing-Timing) (out : ℕ → control-Output)
+    → (h : Loop N c d i w out) → (n : ℕ) → n < N
+    → EndedAt (one-motion N c d i w out h).0 (snap (w 0).whole (one-motion N c d i w out h).0 (elapsed c n))
     → (out n).finished ≡ true
-arrived N c i out h n less over =
-    let motion = one-motion N c i out h in
-    done (out n).finished motion.0 (n + 1) (c 0).cycle (motion.2 n less).2 over
+arrived N c d i w out h n less over =
+    let motion = one-motion N c d i w out h in
+    done (out n).finished motion.0 (snap (w 0).whole motion.0 (elapsed c n)) (motion.2 n less).0.2 over
 
-pub passed-back-arrives : (N : ℕ) (c : ℕ → control-Controller) (i : ℕ → input-Input) (out : ℕ → control-Output)
-    → (h : Passed-back N c i out) → (n : ℕ) → n < N
-    → Ended (one-motion N c i out (loops N c i out h)).0 (n + 1) (c 0).cycle → (out n).finished ≡ true
-passed-back-arrives N c i out h = arrived N c i out (loops N c i out h)
+pub passed-back-arrives : (N : ℕ) (c d : ℕ → control-Controller) (i : ℕ → input-Input) (w : ℕ → timing-Timing) (out : ℕ → control-Output)
+    → (h : Passed-back N c d i w out) → (n : ℕ) → n < N
+    → EndedAt (one-motion N c d i w out (loops N c d i w out h)).0
+        (snap (w 0).whole (one-motion N c d i w out (loops N c d i w out h)).0 (elapsed c n))
+    → (out n).finished ≡ true
+passed-back-arrives N c d i w out h = arrived N c d i w out (loops N c d i w out h)

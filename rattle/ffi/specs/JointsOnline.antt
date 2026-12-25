@@ -1,14 +1,14 @@
 -- What the C functions of include/motion_joints_controller.h promise: the contract of the loop for several joints, for the
 -- controller that the caller's memory stands for.
 from RattleGenerated.Prelude use
-    Err, Lift, List, None, Ok, Option, Result, Some, [], take, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
-from RattleFloats.Ieee use Float
+    Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, take, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
+from RattleFloats.Ieee use Float, eq
 from Rattle.controller.types use control-Output, Stopping
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
-from Rattle.joint_loop.specs use Arrived, Built, Each, Limited, Sound, Stopped, Updates, Within, released
-from Rattle.joint_modes.types use joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off
-from Rattle.motion_ffi.specs.Joints use Asks, Places, Unasked, joint-code, none, pack, place
-from Rattle.motion_ffi.specs.Online use Read, Same, control-code, flag-code, given, mode-code
+from Rattle.joint_loop.specs use Arrived, Built, Each, Limited, Recycled, Sound, Stopped, Updates, Within, released
+from Rattle.joint_modes.types use timing-Timing, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off
+from Rattle.motion_ffi.specs.Joints use Asked-for, Asks, Places, Unasked, joint-code, none, pack, place
+from Rattle.motion_ffi.specs.Online use Read, Same, high-word, low-word, control-code, flag-code, given, mode-code
 from Rattle.motion_ffi.types use
     joints-Entry, joints-Joints, joints_online-Bounds, joints_online-Cell, joints_online-Cycles, joints_online-Memory, online-Cycle
 
@@ -31,11 +31,13 @@ entry j = record {
   }
 
 abbrev pub cell : several-Held → joints_online-Cell
-cell h = record { joint = entry h.joint; motion = pack h.motion; count = h.count; }
+cell h = record { joint = entry h.joint; motion = pack h.motion; count = h.clock.count;
+    passed_low = low-word h.clock.passed; passed_high = high-word h.clock.passed; }
 
 -- The memory that stands for a controller, all 32 places of it.
 abbrev pub stored : several-Controller → joints_online-Memory
-stored c = record { cycle = c.cycle; mode = mode-code c.mode; size = c.size; held = mapped cell c.held; }
+stored c = record { cycle = c.cycle; mode = mode-code c.mode; size = c.size; least = c.timing.least;
+    whole = flag-code c.timing.whole; held = mapped cell c.held; }
 
 abbrev pub given_all : several-Output → joints_online-Cycles
 given_all o = record {
@@ -48,26 +50,30 @@ abbrev pub Reads : List joints-Entry → ℕ → Result (List joints-Joint) ℕ 
 Reads es n (Ok js) = Asks es (take n js)
 Reads es n (Err i) = Unasked es i
 
--- The two settings of `motion_plan_joints`, which the loop does not have, are 0.
-abbrev pub Unset : joints-Joints → Type 0
-Unset q = (none q.min_duration ≡ true) × (none q.cycle ≡ true)
+-- The timing that the two settings ask for in a loop with the cycle time δ: `cycle` is 0, or δ for a duration in whole cycles. Any other one
+-- asks for none.
+abbrev pub timed : Float → joints-Joints → Option timing-Timing
+timed δ q =
+    cond (none q.cycle) (Some (record { least = q.min_duration; whole = false; }))
+        (cond (eq q.cycle δ) (Some (record { least = q.min_duration; whole = true; })) None)
 
--- Why a request asks for no joints, and the place that the caller gets: it is null, its count is not from 1 to 32, it has a
--- setting, or an entry has a mode or a control that does not exist.
-abbrev pub Unheard : Option joints-Joints → ℕ → Type 0
-Unheard None at = at ≡ place None
-Unheard (Some q) at =
-    (((q.count ≡ 0) ⊎ (32 < q.count) ⊎ (¬ (Unset q))) × (at ≡ place None))
-    ⊎ ((q.count ≤ 32) × Unset q × ((n : ℕ) × Unasked (take q.count q.joints) n × (at ≡ place (Some n))))
+-- Why a request asks for no joints, and the place that the caller gets: it is null, its count is not from 1 to 32, its settings ask for no
+-- timing, or an entry has a mode or a control that does not exist.
+abbrev pub Unheard : Float → Option joints-Joints → ℕ → Type 0
+Unheard δ None at = at ≡ place None
+Unheard δ (Some q) at =
+    (((q.count ≡ 0) ⊎ (32 < q.count) ⊎ (timed δ q ≡ None)) × (at ≡ place None))
+    ⊎ ((q.count ≤ 32) × ((w : timing-Timing) × (timed δ q ≡ Some w))
+       × ((n : ℕ) × Unasked (take q.count q.joints) n × (at ≡ place (Some n))))
 
--- The joints that a request asks for.
-abbrev pub Heard : Option joints-Joints → List joints-Joint → Type 0
-Heard None js = ⊥
-Heard (Some q) js = (0 < q.count) × (q.count ≤ 32) × Unset q × Asks (take q.count q.joints) js
+-- The joints that a request asks for, and the timing.
+abbrev pub Heard : Float → Option joints-Joints → timing-Timing → List joints-Joint → Type 0
+Heard δ None w js = ⊥
+Heard δ (Some q) w js = (0 < q.count) × (q.count ≤ 32) × (timed δ q ≡ Some w) × Asked-for (take q.count q.joints) js
 
-abbrev pub Asked : Option joints-Joints → Result (List joints-Joint × ℕ) ℕ → Type 0
-Asked q (Ok (js, n)) = (n ≤ 32) × Heard q (take n js)
-Asked q (Err at) = Unheard q at
+abbrev pub Asked : Float → Option joints-Joints → Result (List joints-Joint × ℕ × timing-Timing) ℕ → Type 0
+Asked δ q (Ok (js, n, w)) = (n ≤ 32) × Heard δ q w (take n js)
+Asked δ q (Err at) = Unheard δ q at
 
 -- ---- The calls.
 
@@ -86,8 +92,8 @@ Refuses at (Err x) = (x.0 ≡ 1) × (x.1 ≡ at)
 -- one answer that all joints get.
 abbrev pub Goes-on : several-Controller → Option joints-Joints → several-Controller → Result several-Output joints-Fault → Type 1
 Goes-on c q new r =
-    ◌⊎◌ {1, 1} ((c.mode ≢ Stopping) × ((js : List joints-Joint) × Heard q js × Updates c js new r))
-        ((c.mode ≡ Stopping) × ((js : List joints-Joint) → Updates c js new r))
+    ◌⊎◌ {1, 1} ((c.mode ≢ Stopping) × ((js : List joints-Joint) × (w : timing-Timing) × Heard c.cycle q w js × Updates c js w new r))
+        ((c.mode ≡ Stopping) × ((js : List joints-Joint) (w : timing-Timing) → Updates c js w new r))
 
 -- One cycle. It is refused when the memory stands for no controller, or for one that is not stopping while the request asks for no
 -- joints; the memory is as it was then. Else the controller c that it stands for serves the request, and new is left there.
@@ -95,10 +101,10 @@ abbrev pub Serves : joints_online-Memory → joints_online-Memory → Option joi
 Serves old after q x =
     ◌⊎◌ {0, 1} ((after ≡ old)
          × ((Read stored old None × Refuses (place None) x)
-            ⊎ ((c : several-Controller) × (at : ℕ) × (old ≡ stored c) × (c.mode ≢ Stopping) × Unheard q at × Refuses at x)))
+            ⊎ ((c : several-Controller) × (at : ℕ) × (old ≡ stored c) × (c.mode ≢ Stopping) × Unheard c.cycle q at × Refuses at x)))
         ((c new : several-Controller) × (r : Result several-Output joints-Fault)
          × (old ≡ stored c) × (after ≡ stored new) × Goes-on c q new r
-         × (Sound c → Sound new) × Each new r (Within new.cycle) × (Sound c → Each new r (Limited new))
+         × (Sound c → Sound new) × Each new r (Within new.cycle new.timing.whole) × (Sound c → Each new r (Limited new))
          × (Sound c → Each new r (Arrived new)) × Put r x)
 
 -- The output, the place and the status after a call that gave x. An error leaves the output as it was.
@@ -151,3 +157,11 @@ ReleaseCall None status = status ≡ 1
 ReleaseCall (Some (old, after)) status =
     (Read stored old None × (status ≡ 1) × (after ≡ old))
     ⊎ ((c : several-Controller) × (old ≡ stored c) × (after ≡ stored (released c)) × (status ≡ 0))
+
+-- Another cycle time for the controller that the memory stands for.
+abbrev pub CycleCall : Option (joints_online-Memory × joints_online-Memory) → Float → ℕ → Type 0
+CycleCall None cycle status = status ≡ 1
+CycleCall (Some (old, after)) cycle status =
+    (Read stored old None × (status ≡ 1) × (after ≡ old))
+    ⊎ ((c new : several-Controller) × (r : Result ⊤ joints-Fault) × (old ≡ stored c) × (after ≡ stored new)
+       × Recycled c cycle new r × (Sound c → Sound new) × (status ≡ elim r [ Ok x ↦ 0 | Err f ↦ joint-code f.error ]))

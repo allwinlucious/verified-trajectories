@@ -8,22 +8,28 @@ from Rattle.joint_modes.types use
 from Rattle.motion_ffi.crate.needs use
     joints-fill-loop-i-init-goal, joints-fill-loop-i-preserved-goal, joints-fill-returns-goal,
     joints-answer-fill-requires-goal, joints-answer-place_of-requires-goal, joints-answer-place_of-in-Err-requires-goal,
-    joints-read-loop-i-preserved-goal, joints-read-returns-goal, joints-motion_plan_joints-returns-goal
-from Rattle.motion_ffi.specs.Joints use Asks, blank, blanks, pack, packs, Places, Served, Written
+    joints-choices-loop-i-preserved-goal, joints-choices-returns-goal, joints-chosen-returns-goal, joints-read-loop-i-preserved-goal, joints-read-returns-goal, joints-motion_plan_joints-returns-goal
+from Rattle.motion_ffi.specs.Joints use Asked-for, Asks, flags, blank, blanks, pack, packs, Places, Served, Written
 from Rattle.motion_ffi.types use joints-Entry
-from RattleGenerated.Prelude use List, None, Option, Some, [], drop, length, take, ℕ, ◌<◌, ◌∷◌, ◌++◌, ◌≡◌, ◌≤◌, ◌-◌
+from Rattle.joint_modes.specs.Settle use arriving, settled
+from RattleGenerated.Prelude use Bool, List, eqb, None, Option, Some, [], drop, length, take, ℕ, ◌<◌, ◌∷◌, ◌++◌, ◌≡◌, ◌≤◌, ◌-◌
 from Prim.Native.Nat use suc, zero as nought
 from native.List use get_elem?, length-take, replicate, set, take-length
 from std.List use append-nil, append_assoc
 from std.Logic use inl, inr
 from std.Option use some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
 
 asks-length : (es : List joints-Entry) (js : List joints-Joint) → Asks es js → length js ≡ length es
 asks-length [] [] h = refl
 asks-length [] (_ ∷ _) h = absurd h
 asks-length (_ ∷ _) [] h = absurd h
 asks-length (e ∷ es) (j ∷ js) h = ap suc (asks-length es js h.1)
+
+pub settled-length : (b : Bool) (js : List joints-Joint) (xs : List Bool) → length (settled b js xs) ≡ length js
+settled-length b [] xs = refl
+settled-length b (j ∷ js) [] = refl
+settled-length b (j ∷ js) (x ∷ xs) = ap suc (settled-length b js xs)
 
 slow-length : (js : List joints-Joint) (trs all : List motion-Motion) → All-slow js trs all → length trs ≡ length js
 slow-length [] [] all h = refl
@@ -71,22 +77,22 @@ pub joints-answer-place_of-requires {𝓁} : joints-answer-place_of-requires-goa
 joints-answer-place_of-requires k n is =
     let entries = k.args.input.now.joints in
     let part : k.checked_subslice.result.now ≡ take k.count.result entries = grind (k.checked_subslice.ensures.picks) in
-    let bad = rw k.in-Err.is at k.read.ensures.value in
+    let bad = rw k.in-Err.is at k.chosen.ensures.value in
     let inside = at-place _ k.in-Err.field-0 bad.0 bad.1 in
     let same : k.in-Err.field-0 ≡ n = some-injective _ _ is in
     omega only (inside, same, ap length part, length-take k.count.result entries, k.if-count-gt32.is)
 
 -- As many joints are read as were asked for, at most 32.
-few : (all es : List joints-Entry) (js : List joints-Joint) (n : ℕ) → es ≡ take n all → n ≤ 32 → Asks es js → length js ≤ 32
-few all es js n part most asks =
-    let h = asks-length es js asks in omega only (h, ap length part, length-take n all, most)
+few : (all es : List joints-Entry) (js : List joints-Joint) (n : ℕ) → es ≡ take n all → n ≤ 32 → Asked-for es js → length js ≤ 32
+few all es js n part most (raw, asks, is) =
+    let h = asks-length es raw asks in omega only (h, ap length is, settled-length (arriving raw) raw (flags es), ap length part, length-take n all, most)
 
 pub joints-answer-fill-requires {𝓁} : joints-answer-fill-requires-goal {𝓁}
 joints-answer-fill-requires k =
     let trs = k.in-Ok-plan_joints_at.field-0.motions in
     let part : k.checked_subslice.result.now ≡ take k.count.result k.args.input.now.joints = grind (k.checked_subslice.ensures.picks) in
     let asked : k.deref.result.now ≡ k.in-Ok.field-0 = grind (k.deref.ensures.value) in
-    let most = few _ _ k.in-Ok.field-0 _ part k.if-count-gt32.is (rw k.in-Ok.is at k.read.ensures.value) in
+    let most = few _ _ k.in-Ok.field-0 _ part k.if-count-gt32.is (rw k.in-Ok.is at k.chosen.ensures.value) in
     let second = slow-length _ trs trs (rw k.in-Ok-plan_joints_at.is at k.plan_joints_at.ensures.bounded) in
     omega only (second, ap length asked, most)
 
@@ -143,7 +149,7 @@ pub joints-answer-place_of-in-Err-requires {𝓁} : joints-answer-place_of-in-Er
 joints-answer-place_of-in-Err-requires k n is =
     let part : k.checked_subslice.result.now ≡ take k.count.result k.args.input.now.joints = grind (k.checked_subslice.ensures.picks) in
     let asked : k.deref.result.now ≡ k.in-Ok.field-0 = grind (k.deref.ensures.value) in
-    let most = few _ _ k.in-Ok.field-0 _ part k.if-count-gt32.is (rw k.in-Ok.is at k.read.ensures.value) in
+    let most = few _ _ k.in-Ok.field-0 _ part k.if-count-gt32.is (rw k.in-Ok.is at k.chosen.ensures.value) in
     let f = k.in-Err-plan_joints_at.field-0 in
     let inside = named _ k.pace.result f.error f.joint (rw k.in-Err-plan_joints_at.is at k.plan_joints_at.ensures.planned) n is in
     omega only (inside, most, ap length asked)
@@ -205,3 +211,56 @@ joints-motion_plan_joints-returns k =
           | inr w ↦ subst (λ o. Places (elim o [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) at) (sym w.in-None-joint.is) tt
         ] in
     (at, served, placed)
+
+-- ---- The choice for the whole list
+
+flags-more : (es : List joints-Entry) (e : joints-Entry) → flags (es ++ [ e ]) ≡ flags es ++ [ eqb e.mode 5 ]
+flags-more [] e = refl
+flags-more (x ∷ es) e = ap (λ zs. eqb x.mode 5 ∷ zs) (flags-more es e)
+
+pub flags-length : (es : List joints-Entry) → length (flags es) ≡ length es
+flags-length [] = refl
+flags-length (e ∷ es) = ap suc (flags-length es)
+
+take-one-set : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → i < length xs → take (suc i) (set xs i x) ≡ take i xs ++ [ x ]
+take-one-set [] i x h = absurd omega
+take-one-set (y ∷ ys) nought x h = refl
+take-one-set (y ∷ ys) (suc i) x h = ap (λ zs. y ∷ zs) (take-one-set ys i x omega)
+
+take-one : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-one [] i x at = absurd (none-some x i [] refl at)
+take-one (y ∷ ys) nought x at = ap (λ z. [ z ]) (some-injective _ _ at)
+take-one (y ∷ ys) (suc i) x at = ap (λ zs. y ∷ zs) (take-one ys i x at)
+
+pub take-whole : {A : Type 0} (xs : List A) (n : ℕ) → length xs ≡ n → take n xs ≡ xs
+take-whole xs n is = ap (λ m. take m xs) (sym is) ∙ take-length xs
+
+pub joints-choices-loop-i-preserved {𝓁} : joints-choices-loop-i-preserved-goal {𝓁}
+joints-choices-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let es = k.args.entries.now in
+    let e = k.element-entries.value in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let less : suc i ≤ length es = omega only (k.loop-i-test.is, k.len.ensures.value) in
+    let inside : i < length k.loop-i.all = omega only (less, k.requires, k.ranges-loop-i.all-length) in
+    subst (λ n. (n ≤ length es) × (take n (set k.loop-i.all i (eqb e.mode 5)) ≡ flags (take n es))) (sym next)
+      (less,
+       take-one-set k.loop-i.all i (eqb e.mode 5) inside ∙ ap (λ zs. zs ++ [ eqb e.mode 5 ]) k.loop-i.invariant.1
+       ∙ sym (flags-more (take i es) e) ∙ ap flags (sym (take-one es i e k.element-entries.is)))
+
+pub joints-choices-returns {𝓁} : joints-choices-returns-goal {𝓁}
+joints-choices-returns k =
+    let es = k.args.entries.now in
+    let end : k.loop-i.i ≡ length es = omega only (k.loop-i-test.is, k.len.ensures.value, k.loop-i.invariant.0) in
+    subst (λ n. take n k.loop-i.all ≡ flags (take n es)) end k.loop-i.invariant.1 ∙ ap flags (take-length es)
+
+pub joints-chosen-returns {𝓁} : joints-chosen-returns-goal {𝓁}
+joints-chosen-returns k =
+    let es = k.args.entries.now in
+    let raw = k.in-Ok.field-0 in
+    let old : k.deref_mut.result.old ≡ raw = k.deref_mut.ensures.before in
+    let all : k.checked_subslice.result.now ≡ flags es =
+        k.checked_subslice.ensures.picks ∙ ap (λ n. take n k.choices-all.result) k.len.ensures.value ∙ k.choices-all.ensures.value in
+    (raw, rw k.in-Ok.is at k.read.ensures.value,
+     sym k.deref_mut.ensures.after ∙ k.settle.ensures.value
+     ∙ ap₂ (λ js xs. settled (arriving js) js xs) old all)

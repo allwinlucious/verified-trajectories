@@ -1,16 +1,18 @@
 #![dialect(Rattle)]
 
-// The control loop for several joints. Each joint has its own motion and its own count of cycles, so that one can
-// be planned again while the others go on. See spec/many-axes-loop.md.
+// The control loop for several joints. Each joint has its own motion and its own clock, so that one can
+// be planned again while the others go on. See spec/many-axes-loop.md, and spec/loop-durations.md for the timing and the
+// change of the cycle time.
 
-use controller::control::{self, Mode, seconds};
-use joint_modes::joints::{Error, Fault, Joint, Mode as Kind, drifts, grouped, outruns, plan_joints};
-use joint_modes::jerk::jerk_cycle;
-use joint_modes::motion::{Motion, ended, rate, sample_cycle, span};
+use controller::control::{self, Mode, alike, stamp};
+use joint_modes::clock::{Clock, START, ended, jerk, later, sample, since, turned};
+use joint_modes::joints::{Error, Fault, Joint, Mode as Kind, drifts, grouped, outruns};
+use joint_modes::motion::{Motion, rate, span};
+use joint_modes::timing::{LEAST_TIME, Timing, pace_of, plan_joints_each, timely};
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
 use motion::sample::Trajectory;
 use motion::stop::{halt, stop};
-use ramps::nat::{constant, decode, plus, sub, times};
+use ramps::nat::{decode, plus, sub, times};
 
 ghost { from Rattle.controller.specs use Paced };
 ghost { from Rattle.joint_modes.specs use passed-on as passed };
@@ -19,17 +21,14 @@ ghost { from native.List use get_elem? as item_at };
 /// The most joints of one controller.
 pub const JOINTS: usize = 32;
 
-// 2^53 cycles: every count up to it is a binary64 number.
-const LAST: u64 = 9007199254740992;
-
 /// One joint's motion.
 #[derive(Copy, Clone, Drop)]
 pub struct Held {
     /// The request that the motion was planned for, with the last commanded state as its current state.
     pub joint: Joint,
     pub motion: Motion,
-    /// Cycles since the motion was planned.
-    pub count: u64,
+    /// How long ago the motion began.
+    pub clock: Clock,
 }
 
 /// The controller's memory, plain data. Every value of it is safe to use.
@@ -38,6 +37,8 @@ pub struct Controller {
     /// The cycle time in seconds.
     pub cycle: f64,
     pub mode: Mode,
+    /// The timing of the last calculation.
+    pub timing: Timing,
     /// The number of joints: the first ones of `held` are in use.
     pub size: usize,
     pub held: [Held; 32],
@@ -118,28 +119,28 @@ fn group_stays(held: &[Held; 32], joints: &[Joint]) -> bool
     true
 }
 
-// Whether the controller follows motions for as many joints as there are.
+// Whether the controller follows motions for as many joints as there are, with this timing.
 #[total]
-fn current(c: &Controller, joints: &[Joint]) -> bool
-    ensures { result ≡ specs.current c.now joints.now }
+fn current(c: &Controller, joints: &[Joint], timing: &Timing) -> bool
+    ensures { result ≡ specs.current c.now joints.now timing.now }
 {
     let following = match c.mode {
         Mode::Following => true,
         _ => false,
     };
-    following && c.size == joints.len()
+    following && c.size == joints.len() && alike(&c.timing, timing)
 }
 
 // Whether `update` follows the motions held.
 #[total]
-fn follows(c: &Controller, joints: &[Joint]) -> bool
+fn follows(c: &Controller, joints: &[Joint], timing: &Timing) -> bool
     requires { c.now.size ≤ 32 }
-    ensures { result ≡ specs.follows c.now joints.now }
+    ensures { result ≡ specs.follows c.now joints.now timing.now }
 {
     if let Mode::Stopping = c.mode {
         return true;
     }
-    current(c, joints) && all_unchanged(&c.held, joints)
+    current(c, joints, timing) && all_unchanged(&c.held, joints)
 }
 
 #[total]
@@ -201,7 +202,7 @@ fn weave(old: &[Held; 32], joints: &[Joint], now: bool, group: bool, planned: &[
     let mut i = 0;
     while i < joints.len() {
         if !keeps(&old[i], &joints[i], now, group) {
-            held[i] = Held { joint: joints[i], motion: planned[m], count: 0 };
+            held[i] = Held { joint: joints[i], motion: planned[m], clock: START };
             m += 1;
         }
         i += 1;
@@ -221,8 +222,7 @@ fn leaves(h: &Held, last: &Held, cycle: f64) -> bool
     let j = decode(rate(&h.motion));
     let k = decode(rate(&last.motion));
     let both = times(&j, &k);
-    let pace = decode(cycle.to_bits());
-    let spent = sub(&times(&constant(h.count, 0), &pace), &times(&constant(last.count, 0), &pace));
+    let spent = sub(&since(&h.clock, cycle), &since(&last.clock, cycle));
     let ends = sub(&times(&span(&last.motion), &j), &times(&span(&h.motion), &k));
     outruns(&h.joint.input, &both, &plus(&ends, &times(&spent, &both)))
 }
@@ -249,18 +249,21 @@ fn first_leaves(held: &[Held; 32], size: usize, cycle: f64) -> Option<usize>
 
 // The motions from this cycle on, when some joint has to be planned.
 #[total]
-fn calculate<level l>(c: &Controller, joints: &[Joint]) -> Result<Controller, Fault>
+fn calculate<level l>(c: &Controller, joints: &[Joint], timing: &Timing) -> Result<Controller, Fault>
     where l >= 1, logic l
-    ensures { specs.Calculates c.now joints.now result }
+    ensures { specs.Calculates c.now joints.now timing.now result }
     ensures sound { specs.Sound c.now → (elim result [ Ok base ↦ specs.Sound base | Err f ↦ ⊤ ]) }
 {
     if joints.len() > JOINTS {
         return Err(UNNAMED);
     }
-    let now = current(c, joints);
+    if !timely(timing) {
+        return Err(UNNAMED);
+    }
+    let now = current(c, joints, timing);
     let group = group_stays(&c.held, joints);
     let (some, count) = asked(&c.held, joints, now, group);
-    let planned = match plan_joints(&some[..count]) {
+    let planned = match plan_joints_each(&some[..count], pace_of(timing, c.cycle)) {
         Ok(planned) => planned,
         Err(fault) => {
             let joint = match fault.joint {
@@ -272,34 +275,33 @@ fn calculate<level l>(c: &Controller, joints: &[Joint]) -> Result<Controller, Fa
     };
     let held = weave(&c.held, joints, now, group, &planned);
     match first_leaves(&held, joints.len(), c.cycle) {
-        None => Ok(Controller { cycle: c.cycle, mode: Mode::Following, size: joints.len(), held }),
+        None => Ok(Controller { cycle: c.cycle, mode: Mode::Following, timing: *timing, size: joints.len(), held }),
         Some(i) => Err(Fault { error: Error::SpeedLimit, joint: Some(i) }),
     }
 }
 
 // The next cycle of one motion, or nothing if it has none.
 #[total]
-fn advance(h: &Held, cycle: f64, fresh: bool) -> Option<(control::Output, Held)>
+fn advance(h: &Held, cycle: f64, whole: bool, fresh: bool) -> Option<(control::Output, Held)>
     requires { Paced cycle }
-    ensures { elim result [ Some step ↦ specs.Goes cycle fresh h.now step.0 step.1 | None ↦ specs.Halted cycle h.now ] }
-    ensures within { elim result [ Some step ↦ specs.Within cycle step.1 step.0 | None ↦ ⊤ ] }
+    ensures { elim result [ Some step ↦ specs.Goes cycle whole fresh h.now step.0 step.1 | None ↦ specs.Halted cycle whole h.now ] }
+    ensures within { elim result [ Some step ↦ specs.Within cycle whole step.1 step.0 | None ↦ ⊤ ] }
     ensures arrives { elim result [ Some step ↦ specs.Lands h.now step.0 | None ↦ ⊤ ] }
 {
-    if h.count >= LAST {
-        return None;
-    }
-    let count = h.count + 1;
-    let state = match sample_cycle(&h.motion, count, cycle) {
+    let clock = match later(&h.clock, cycle) {
+        Some(clock) => clock,
+        None => return None,
+    };
+    let state = match sample(&h.motion, &clock, cycle, whole).0 {
         Ok(state) => state,
         Err(_) => return None,
     };
-    let finished = ended(&h.motion, count, cycle);
-    let answer = control::Output {
-        state, finished, new_calculation: fresh && h.count == 0, time: seconds(count, cycle), jerk: jerk_cycle(&h.motion, count, cycle),
-    };
+    let finished = ended(&h.motion, &clock, cycle, whole);
+    let new = fresh && h.clock.count == 0 && h.clock.passed == 0;
+    let answer = control::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk: jerk(&h.motion, &clock, cycle, whole) };
     let i = h.joint.input;
     let input = Input { control: i.control, current: state, target: i.target, limits: i.limits };
-    Some((answer, Held { joint: Joint { mode: h.joint.mode, input }, motion: h.motion, count }))
+    Some((answer, Held { joint: Joint { mode: h.joint.mode, input }, motion: h.motion, clock }))
 }
 
 // One more cycle of every motion that c holds.
@@ -308,7 +310,7 @@ fn follow<level l>(c: &Controller, fresh: bool) -> Result<(Output, Controller), 
     where l >= 1, logic l
     ensures { specs.Followed c.now fresh result }
     ensures sound { specs.Sound c.now → (elim result [ Ok step ↦ specs.Sound step.1 | Err f ↦ ⊤ ]) }
-    ensures within { elim result [ Ok step ↦ specs.Each step.1 (Ok step.0) (specs.Within c.now.cycle) | Err f ↦ ⊤ ] }
+    ensures within { elim result [ Ok step ↦ specs.Each step.1 (Ok step.0) (specs.Within c.now.cycle c.now.timing.whole) | Err f ↦ ⊤ ] }
     ensures limited {
         specs.Sound c.now → (elim result [ Ok step ↦ specs.Each step.1 (Ok step.0) (specs.Limited step.1) | Err f ↦ ⊤ ])
     }
@@ -325,7 +327,7 @@ fn follow<level l>(c: &Controller, fresh: bool) -> Result<(Output, Controller), 
     let mut finished = true;
     let mut i = 0;
     while i < c.size {
-        let (answer, next) = match advance(&c.held[i], c.cycle, fresh) {
+        let (answer, next) = match advance(&c.held[i], c.cycle, c.timing.whole, fresh) {
             Some(step) => step,
             None => return Err(Fault { error: Error::InvalidInput, joint: Some(i) }),
         };
@@ -336,7 +338,7 @@ fn follow<level l>(c: &Controller, fresh: bool) -> Result<(Output, Controller), 
     }
     Ok((
         Output { joints, finished, new_calculation: fresh },
-        Controller { cycle: c.cycle, mode: c.mode, size: c.size, held },
+        Controller { cycle: c.cycle, mode: c.mode, timing: c.timing, size: c.size, held },
     ))
 }
 
@@ -354,8 +356,8 @@ pub fn controller(cycle: f64) -> Result<Controller, Fault>
     let blank = Trajectory {
         row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
     };
-    let none = Held { joint: Joint { mode: Kind::Off, input }, motion: Motion::Own(blank), count: 0 };
-    Ok(Controller { cycle, mode: Mode::Idle, size: 0, held: [none; 32] })
+    let none = Held { joint: Joint { mode: Kind::Off, input }, motion: Motion::Own(blank), clock: START };
+    Ok(Controller { cycle, mode: Mode::Idle, timing: LEAST_TIME, size: 0, held: [none; 32] })
 }
 
 /// One cycle: the state to command now for each joint. The joints whose requests are the expected ones go on, and the others
@@ -363,18 +365,33 @@ pub fn controller(cycle: f64) -> Result<Controller, Fault>
 #[total]
 pub fn update<level l>(c: &mut Controller, joints: &[Joint]) -> Result<Output, Fault>
     where l >= 1, logic l
-    ensures updated { specs.Updates c.old joints.now c.new result }
+    ensures updated { specs.Updates c.old joints.now specs.at-once c.new result }
     ensures sound { specs.Sound c.old → specs.Sound c.new }
-    ensures within { specs.Each c.new result (specs.Within c.new.cycle) }
+    ensures within { specs.Each c.new result (specs.Within c.new.cycle c.new.timing.whole) }
+    ensures limited { specs.Sound c.old → specs.Each c.new result (specs.Limited c.new) }
+    ensures arrives { specs.Sound c.old → specs.Each c.new result (specs.Arrived c.new) }
+{
+    update_timed(c, joints, &LEAST_TIME)
+}
+
+/// `update` with a timing for all joints: each motion to a target lasts at least `timing.least` seconds, counted from the cycle in which
+/// it is planned, and with `timing.whole` a whole number of cycles. The joints that arrive together share one duration, and each
+/// other joint has the timing for itself. Another timing is another request for every joint.
+#[total]
+pub fn update_timed<level l>(c: &mut Controller, joints: &[Joint], timing: &Timing) -> Result<Output, Fault>
+    where l >= 1, logic l
+    ensures updated { specs.Updates c.old joints.now timing.now c.new result }
+    ensures sound { specs.Sound c.old → specs.Sound c.new }
+    ensures within { specs.Each c.new result (specs.Within c.new.cycle c.new.timing.whole) }
     ensures limited { specs.Sound c.old → specs.Each c.new result (specs.Limited c.new) }
     ensures arrives { specs.Sound c.old → specs.Each c.new result (specs.Arrived c.new) }
 {
     if c.size > JOINTS {
         return Err(UNNAMED);
     }
-    let fresh = !follows(c, joints);
+    let fresh = !follows(c, joints, timing);
     let base = if fresh {
-        match calculate(c, joints) {
+        match calculate(c, joints, timing) {
             Ok(base) => base,
             Err(fault) => return Err(fault),
         }
@@ -388,6 +405,47 @@ pub fn update<level l>(c: &mut Controller, joints: &[Joint]) -> Result<Output, F
         }
         Err(fault) => Err(fault),
     }
+}
+
+// The motions with their clocks for another cycle time.
+#[total]
+fn all_turned(held: &[Held; 32], size: usize, cycle: f64) -> Option<[Held; 32]>
+    requires { Paced cycle }
+    requires room { size ≤ 32 }
+    ensures { specs.All-turned cycle size held.now result }
+{
+    let mut out = *held;
+    let mut i = 0;
+    while i < size {
+        let clock = match turned(&held[i].clock, cycle) {
+            Some(clock) => clock,
+            None => return None,
+        };
+        out[i] = Held { joint: held[i].joint, motion: held[i].motion, clock };
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Sets the cycle time in seconds, from 1e-6 to 1e3, from the next `update` on. Every motion goes on from where it is, and nothing is
+/// planned. On an error the controller is left as it was.
+#[total]
+pub fn set_cycle(c: &mut Controller, cycle: f64) -> Result<(), Fault>
+    ensures { specs.Recycled c.old cycle c.new result }
+    ensures sound { specs.Sound c.old → specs.Sound c.new }
+{
+    if c.size > JOINTS || !paced(cycle) || !paced(c.cycle) {
+        return Err(UNNAMED);
+    }
+    if cycle == c.cycle {
+        return Ok(());
+    }
+    let held = match all_turned(&c.held, c.size, c.cycle) {
+        Some(held) => held,
+        None => return Err(UNNAMED),
+    };
+    *c = Controller { cycle, mode: c.mode, timing: c.timing, size: c.size, held };
+    Ok(())
 }
 
 #[total]
@@ -427,10 +485,10 @@ pub fn protective_stop<level l>(c: &mut Controller, limits: &[Limits]) -> Result
             Err(e) => return Err(Fault { error: passed_on(e), joint: Some(i) }),
         };
         let joint = Joint { mode: Kind::Independent, input: halt(&state, &limits[i]) };
-        held[i] = Held { joint, motion: Motion::Own(trajectory), count: 0 };
+        held[i] = Held { joint, motion: Motion::Own(trajectory), clock: START };
         i += 1;
     }
-    *c = Controller { cycle: c.cycle, mode: Mode::Stopping, size: c.size, held };
+    *c = Controller { cycle: c.cycle, mode: Mode::Stopping, timing: c.timing, size: c.size, held };
     Ok(())
 }
 

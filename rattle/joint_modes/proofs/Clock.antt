@@ -1,0 +1,343 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Clock ⦃this_target : ThisTarget⦄ where
+
+-- The time on a motion, and a motion at an exact time: src/clock.rt.
+from Prim.Native.Nat use suc, ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_modes.crate.needs use
+    clock-later-returns-then-passed-eq0-goal, clock-later-returns-goal, clock-turned-returns-goal, clock-snap-returns-then-at_most-goal,
+    clock-snap-returns-goal, clock-turned-returns-then-count-goal, clock-sample_own-returns-then-passed-eq0-clause-arrives-goal,
+    clock-sample_own-returns-clause-exact-goal, clock-sample-returns-clause-bounds-goal, clock-sample-returns-clause-arrives-goal,
+    clock-since-returns-goal, clock-ended-returns-goal, clock-ended-returns-clause-back-goal,
+    clock-jerk-jerk_at-requires-clause-unnamed-1-goal, clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1-goal, clock-jerk-returns-clause-only-goal
+from Rattle.joint_modes.crate.proofs.Cycles use shared-arrives-at, shared-bounds-at
+from Rattle.joint_modes.specs use Accelerates, Keeps-motion
+from Rattle.joint_modes.specs.Clock use
+    ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Room, StateAt, Tried, Turned, UnderwayAt, held, instant, on, snap, snapped, stepped
+from Rattle.joint_modes.specs.Jerk use JerkAt, Readable
+from Rattle.joint_modes.specs.Lemmas.Instants use on-nonneg, snap-is
+from Rattle.joint_modes.specs.Lemmas.Jerks use jerk-one
+from Rattle.joint_modes.specs.Lemmas.Slower use one
+from Rattle.joint_modes.specs.Lemmas.Times use counting, on-count, on-ticks, passing
+from Rattle.joint_modes.types use clock-Clock, motion-Motion, Own, Shared
+use Rattle.motion.specs as M
+from Rattle.motion.specs use moment, tick, ticks-of, value
+from Rattle.motion.types use input-Error, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
+use Rattle.shared_motion.specs as S
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
+from Rattle.motion.specs.Lemmas.Words use value-to_bits
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleTriples.Tests use T
+from RattleFloats.Proofs.Fractions use //_same, add-//, nat-mul-//, zero-//
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use
+    Bool, Err, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌&&◌, ◌⊎◌
+from native.Nat use div-add-mod', mod-lt, mul-pos, mul-le-mul_right, suc-mul
+from reals.Rational.Rat use ℚ, leb, nat, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from std.Bool use cond, false≢true, not
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- One cycle later.
+
+next-moment : (k b : ℕ) → moment (k + 1) b ≡ moment k b ⊞ value b
+next-moment k b =
+    ap (λ x. x ⊠ value b) (add-// k 1 (2 ^ 0) ∙ ap (λ o. (k // (2 ^ 0)) ⊞ o) whole) ∙ ring (reify atom) (unfold alike in tt)
+  where
+    whole : 1 // (2 ^ 0) ≡ 1 // 1
+    whole = refl
+
+pub clock-later-returns-then-passed-eq0 {𝓁} : clock-later-returns-then-passed-eq0-goal {𝓁}
+clock-later-returns-then-passed-eq0 k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let is : c.passed ≡ 0 = k.if-passed-eq0.is in
+    let X : clock-Clock = record { count = c.count + 1; passed = 0; } in
+    let Y : clock-Clock = record { count = c.count + 1; passed = c.passed + ticks-of δ; } in
+    ((omega only k.if-count-ge9007199254740992.is, λ not'. absurd (not' is)), sym (ap (λ b. cond b X Y) (counting c.passed is)),
+     next-moment c.count (to_bits δ) ∙ ap (λ x. x ⊞ value (to_bits δ)) (sym (on-count c δ is)))
+
+pub clock-later-returns {𝓁} : clock-later-returns-goal {𝓁}
+clock-later-returns k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let n = k.in-Some.field-0 in
+    let got : M.Ticks δ n = subst (M.Ticked δ) k.in-Some.is k.ticks.ensures.value in
+    let is : ¬ (c.passed ≡ 0) = k.if-passed-eq0.is in
+    let X : clock-Clock = record { count = c.count + 1; passed = 0; } in
+    let Y : clock-Clock = record { count = c.count + 1; passed = c.passed + ticks-of δ; } in
+    let Z : clock-Clock = record { count = c.count + 1; passed = c.passed + n; } in
+    let room : c.passed + n < 2 ^ 128 = omega only (k.if-passed.is, k.ranges-step.step) in
+    let more : ¬ (c.passed + n ≡ 0) = λ h. is (omega only h) in
+    ((omega only k.if-count-ge9007199254740992.is, λ _. subst (λ m. c.passed + m < 2 ^ 128) got.0 room),
+     ap (λ m. record { count = c.count + 1; passed = c.passed + m; }) got.0 ∙ sym (ap (λ b. cond b X Y) (passing c.passed is)),
+     on-ticks Z δ more ∙ add-// c.passed n (2 ^ 72) ∙ ap₂ (λ x y. x ⊞ y) (sym (on-ticks c δ is)) got.1)
+
+-- ---- Another cycle time.
+
+no-time : (b : ℕ) → moment 0 b ≡ Q0
+no-time b = ap (λ x. x ⊠ value b) (zero-// (2 ^ 0)) ∙ ring (reify atom) (unfold alike in tt)
+
+scaled : (k n b : ℕ) → tick n ≡ value b → tick (k * n) ≡ moment k b
+scaled k n b h = sym (nat-mul-// k n (2 ^ 72)) ∙ ap (λ x. nat k ⊠ x) h
+
+pub clock-turned-returns {𝓁} : clock-turned-returns-goal {𝓁}
+clock-turned-returns k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let n = k.in-Some.field-0 in
+    let got : M.Ticks δ n = subst (M.Ticked δ) k.in-Some.is k.ticks.ensures.value in
+    let is : c.passed ≡ 0 = omega only k.if-passed-ne0.is in
+    let X : ℕ → clock-Clock = λ m. record { count = c.count; passed = c.count * m; } in
+    let same : (δ' : Float) → on (X n) δ' ≡ on c δ = λ δ'.
+            elim (whether c.count) [
+              | inl none ↦
+                on-count (X n) δ' (ap (λ m. m * n) none ∙ omega) ∙ ap (λ m. moment m (to_bits δ')) none ∙ no-time (to_bits δ')
+                ∙ sym (on-count c δ is ∙ ap (λ m. moment m (to_bits δ)) none ∙ no-time (to_bits δ))
+              | inr some ↦
+                on-ticks (X n) δ' (some-ticks c.count n some got.2) ∙ scaled c.count n (to_bits δ) got.1 ∙ sym (on-count c δ is) ] in
+    (ap X got.0 ∙ sym (ap (λ b. cond b (X (ticks-of δ)) c) (counting c.passed is)), same)
+  where
+    whether : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
+    whether n = omega
+
+    some-ticks : (k n : ℕ) → 0 < k → 0 < n → ¬ (k * n ≡ 0)
+    some-ticks k n a b h = let more : 0 < k * n = mul-pos a b in omega only (h, more)
+
+next-is : (q : ℕ) → q + 1 ≡ suc q
+next-is q = omega
+
+above : (k n : ℕ) → 0 < n → 340282366920938463463374607431768211455 / n < k → 2 ^ 128 ≤ k * n
+above k n some h =
+    let q = 340282366920938463463374607431768211455 / n in
+    let row : (q + 1) * n ≤ k * n = mul-le-mul_right n omega in
+    let more : (q + 1) * n ≡ q * n + n = ap (λ m. m * n) (next-is q) ∙ suc-mul q n in
+    let all : q * n + 340282366920938463463374607431768211455 % n ≡ 340282366920938463463374607431768211455 = div-add-mod' _ n in
+    let rest : 340282366920938463463374607431768211455 % n < n = mod-lt _ some in
+    omega only (row, more, all, rest)
+
+pub clock-turned-returns-then-count {𝓁} : clock-turned-returns-then-count-goal {𝓁}
+clock-turned-returns-then-count k =
+    let c = k.args.clock.now in
+    let n = k.in-Some.field-0 in
+    let got : M.Ticks k.args.cycle n = subst (M.Ticked k.args.cycle) k.in-Some.is k.ticks.ensures.value in
+    let many : 340282366920938463463374607431768211455 / n < c.count = elim k.after-if-step-eq0-2.branch [
+          | inl w ↦ let none : n ≡ 0 = w.if-step-eq0.is in absurd (omega only (none, got.2))
+          | inr w ↦ w.if-count.is ] in
+    (omega only k.if-passed-ne0.is, subst (λ m. 2 ^ 128 ≤ c.count * m) got.0 (above c.count n got.2 many))
+
+-- ---- The end of a motion in whole cycles.
+
+outside-first : (m : sample-Shared) (t : ℚ) → t ≼ value (m.t - 1) → t ≡ snapped m t
+outside-first m t h = sym (ap (λ b. cond (not b && leb t (value m.t)) (value m.t) t) (leb_yes t _ h))
+
+pub inside : (m : sample-Shared) (t : ℚ) → value (m.t - 1) ≺ t → t ≼ value m.t → value m.t ≡ snapped m t
+inside m t a b = sym (ap₂ (λ x y. cond (not x && y) (value m.t) t) (leb_no t _ a) (leb_yes t _ b))
+
+past : (m : sample-Shared) (t : ℚ) → value (m.t - 1) ≺ t → value m.t ≺ t → t ≡ snapped m t
+past m t a b = sym (ap₂ (λ x y. cond (not x && y) (value m.t) t) (leb_no t _ a) (leb_no t _ b))
+
+pub clock-snap-returns-then-at_most {𝓁} : clock-snap-returns-then-at_most-goal {𝓁}
+clock-snap-returns-then-at_most k =
+    let m = k.args.m.now in
+    let t = k.args.at.old.0 in
+    let is : k.borrow-set_decode.new.0 ≡ value (m.t - 1) =
+        k.set_decode.ensures.value ∙ ap value (elim k.if-t-eq0.branch [
+            | inl w ↦ w.before-is ∙ omega only w.if-t-eq0.is
+            | inr w ↦ w.before-is ∙ omega only w.before-2.is ]) in
+    ap (λ x. x.0) k.end-at ∙ outside-first m t (subst (λ z. t ≼ z) is (k.at_most.ensures.value k.if-at_most.is))
+
+pub clock-snap-returns {𝓁} : clock-snap-returns-goal {𝓁}
+clock-snap-returns k =
+    let m = k.args.m.now in
+    let t = k.args.at.old.0 in
+    let is : k.borrow-set_decode.new.0 ≡ value (m.t - 1) =
+        k.set_decode.ensures.value ∙ ap value (elim k.if-t-eq0.branch [
+            | inl w ↦ w.before-is ∙ omega only w.if-t-eq0.is
+            | inr w ↦ w.before-is ∙ omega only w.before-2.is ]) in
+    let after : value (m.t - 1) ≺ t = subst (λ z. z ≺ t) is (k.at_most.ensures.back k.if-at_most.is) in
+    let end = k.set_decode-2.ensures.value in
+    elim k.if-at_most-2.branch [
+      | inl w ↦ w.set_decode-then-at_most.ensures.value ∙ inside m t after (subst (λ z. t ≼ z) end (k.at_most-2.ensures.value w.if-at_most-2.is))
+      | inr w ↦ ap (λ x. x.0) w.end-at ∙ past m t after (subst (λ z. z ≺ t) end (k.at_most-2.ensures.back w.if-at_most-2.is)) ]
+
+-- ---- A motion at that time.
+
+own-state : (tr : sample-Trajectory) (n : ℕ) (δ : Float) (r : Result input-State input-Error) → M.SampledCycle tr n δ r → S.Time (to_bits δ)
+    → StateAt (Own tr) (moment n (to_bits δ)) r
+own-state tr n δ (Ok out) h time = (h.1, h.2, h.3)
+own-state tr n δ (Err InvalidInput) (inl h) time = inl h
+own-state tr n δ (Err InvalidInput) (inr (inl h)) time = absurd (h time)
+own-state tr n δ (Err InvalidInput) (inr (inr (inl h))) time = inr (inl h)
+own-state tr n δ (Err InvalidInput) (inr (inr (inr h))) time = inr (inr h.1)
+own-state tr n δ (Err TrajectoryDuration) h time = absurd h
+own-state tr n δ (Err NoMotion) h time = absurd h
+own-state tr n δ (Err Unbounded) h time = absurd h
+own-state tr n δ (Err LimitRange) h time = absurd h
+
+own-cycle : (tr : sample-Trajectory) (n : ℕ) (δ : Float) (r : Result input-State input-Error) → StateAt (Own tr) (moment n (to_bits δ)) r
+    → S.Time (to_bits δ) → M.SampledCycle tr n δ r
+own-cycle tr n δ (Ok out) h time = (time, h.0, h.1, h.2)
+own-cycle tr n δ (Err InvalidInput) (inl h) time = inl h
+own-cycle tr n δ (Err InvalidInput) (inr (inl h)) time = inr (inr (inl h))
+own-cycle tr n δ (Err InvalidInput) (inr (inr h)) time = inr (inr (inr (time, h)))
+own-cycle tr n δ (Err TrajectoryDuration) h time = absurd h
+own-cycle tr n δ (Err NoMotion) h time = absurd h
+own-cycle tr n δ (Err Unbounded) h time = absurd h
+own-cycle tr n δ (Err LimitRange) h time = absurd h
+
+tick-state : (tr : sample-Trajectory) (n : ℕ) (r : Result input-State input-Error) → M.SampledTick tr n r → StateAt (Own tr) (tick n) r
+tick-state tr n (Ok out) h = h
+tick-state tr n (Err InvalidInput) h = h
+tick-state tr n (Err TrajectoryDuration) h = absurd h
+tick-state tr n (Err NoMotion) h = absurd h
+tick-state tr n (Err Unbounded) h = absurd h
+tick-state tr n (Err LimitRange) h = absurd h
+
+state-tick : (tr : sample-Trajectory) (n : ℕ) (r : Result input-State input-Error) → StateAt (Own tr) (tick n) r → M.SampledTick tr n r
+state-tick tr n (Ok out) h = h
+state-tick tr n (Err InvalidInput) h = h
+state-tick tr n (Err TrajectoryDuration) h = absurd h
+state-tick tr n (Err NoMotion) h = absurd h
+state-tick tr n (Err Unbounded) h = absurd h
+state-tick tr n (Err LimitRange) h = absurd h
+
+own-bounds : (tr : sample-Trajectory) (n : ℕ) (δ : Float) (r : Result input-State input-Error) → M.CycleBounds tr n δ r
+    → BoundsAt (Own tr) (moment n (to_bits δ)) r
+own-bounds tr n δ (Ok out) h = λ _. h
+own-bounds tr n δ (Err e) h = tt
+
+tick-bounds : (tr : sample-Trajectory) (n : ℕ) (r : Result input-State input-Error) → M.TickBounds tr n r → BoundsAt (Own tr) (tick n) r
+tick-bounds tr n (Ok out) h = λ _. h
+tick-bounds tr n (Err e) h = tt
+
+whether : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
+whether n = omega
+
+began : (n : ℕ) (δ : Float) → Q0 ≺ moment n (to_bits δ) → 0 < n
+began n δ h = elim (whether n) [ | inl none ↦ absurd (h (subst (λ x. x ≼ Q0) (sym (ap (λ m. moment m (to_bits δ)) none ∙ no-time (to_bits δ))) zero-≤)) | inr some ↦ some ]
+  where
+    zero-≤ : Q0 ≼ Q0
+    zero-≤ = lin one (reify atom) (unfold follows in tt)
+
+cycle-pos : (δ : Float) → T (fits binary64 δ) → Regular δ → Q0 ≺ val δ
+cycle-pos δ fit fine =
+    subst (λ z. Q0 ≺ z) (value-to_bits δ fine.3 fit) (λ back. lin (back & fine.0) (reify atom) (unfold follows in tt))
+
+own-arrives : (tr : sample-Trajectory) (n : ℕ) (δ : Float) (r : Result input-State input-Error) → T (fits binary64 δ) → Regular δ → M.CycleArrives tr n δ r
+    → ArrivesAt (Own tr) (moment n (to_bits δ)) r
+own-arrives tr n δ (Ok out) fit fine h = λ i fits held t0 over.
+    h i fits held (began n δ t0) fine.3 (cycle-pos δ fit fine) over
+own-arrives tr n δ (Err e) fit fine h = tt
+
+tick-arrives : (tr : sample-Trajectory) (n : ℕ) (r : Result input-State input-Error) → ¬ (n ≡ 0) → M.TickArrives tr n r → ArrivesAt (Own tr) (tick n) r
+tick-arrives tr n (Ok out) some h = λ i fits held t0 over. h i fits held omega over
+tick-arrives tr n (Err e) some h = tt
+
+-- ---- The goals of `sample` and `ended`.
+
+pub clock-sample_own-returns-then-passed-eq0-clause-arrives {𝓁} : clock-sample_own-returns-then-passed-eq0-clause-arrives-goal {𝓁}
+clock-sample_own-returns-then-passed-eq0-clause-arrives k =
+    let tr = k.args.x.now in
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    subst (λ t. ArrivesAt (Own tr) t k.sample_cycle_counted.result.0) (sym (on-count c δ k.if-passed-eq0.is))
+      (own-arrives tr c.count δ _ k.ranges.cycle.0 k.requires k.sample_cycle_counted.ensures.arrives)
+
+pub clock-sample_own-returns-clause-exact {𝓁} : clock-sample_own-returns-clause-exact-goal {𝓁}
+clock-sample_own-returns-clause-exact k =
+    let tr = k.args.x.now in
+    let c = k.args.clock.now in
+    subst (λ t. StateAt (Own tr) t k.sample_tick.result.0) (sym (on-ticks c k.args.cycle k.if-passed-eq0.is))
+      (tick-state tr c.passed _ k.sample_tick.ensures.exact)
+
+pub clock-sample-returns-clause-bounds {𝓁} : clock-sample-returns-clause-bounds-goal {𝓁}
+clock-sample-returns-clause-bounds k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let at = λ (m : motion-Motion) (r : Result input-State input-Error). BoundsAt m (instant k.args.whole m c δ) r in
+    elim k.match-m.branch [
+      | inl w ↦ subst₂ at (sym w.in-Own.is) (ap (λ x. x.0) (sym w.value-is)) w.sample_own.ensures.bounds
+      | inr w ↦ subst₂ at (sym w.in-Shared.is) (ap (λ x. x.0) (sym w.value-is))
+          (shared-bounds-at _ _ _ (subst (λ t. S.Read w.in-Shared.field-0 t w.read.result.0) w.place.ensures.value w.read.ensures.value))
+    ]
+
+pub clock-sample-returns-clause-arrives {𝓁} : clock-sample-returns-clause-arrives-goal {𝓁}
+clock-sample-returns-clause-arrives k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let at = λ (m : motion-Motion) (r : Result input-State input-Error). ArrivesAt m (instant k.args.whole m c δ) r in
+    elim k.match-m.branch [
+      | inl w ↦ subst₂ at (sym w.in-Own.is) (ap (λ x. x.0) (sym w.value-is)) w.sample_own.ensures.arrives
+      | inr w ↦ subst₂ at (sym w.in-Shared.is) (ap (λ x. x.0) (sym w.value-is))
+          (shared-arrives-at _ _ _ (subst (λ t. S.Read w.in-Shared.field-0 t w.read.result.0) w.place.ensures.value w.read.ensures.value))
+    ]
+
+unrated : (t : ℚ) → value S.ONE ⊠ t ≡ t
+unrated t = ap (λ o. o ⊠ t) one ∙ ring (reify atom) (unfold alike in tt)
+
+pub clock-ended-returns {𝓁} : clock-ended-returns-goal {𝓁}
+clock-ended-returns k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let at = λ (m : motion-Motion) (b : Bool). b ≡ true → EndedAt m (instant k.args.whole m c δ) in
+    elim k.match-m.branch [
+      | inl w ↦ subst₂ at (sym w.in-Own.is) (sym w.value-is) w.ended_own.ensures.value
+      | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is)
+          (λ h. subst₂ (λ x y. x ≼ y) w.set_decode.ensures.value (w.place.ensures.value ∙ sym (unrated _)) (w.at_most.ensures.value h))
+    ]
+
+pub clock-ended-returns-clause-back {𝓁} : clock-ended-returns-clause-back-goal {𝓁}
+clock-ended-returns-clause-back k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let at = λ (m : motion-Motion) (b : Bool). b ≡ false → UnderwayAt m (instant k.args.whole m c δ) in
+    elim k.match-m.branch [
+      | inl w ↦ subst₂ at (sym w.in-Own.is) (sym w.value-is) w.ended_own.ensures.back
+      | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is)
+          (λ h. subst₂ (λ x y. y ≺ x) w.set_decode.ensures.value (w.place.ensures.value ∙ sym (unrated _)) (w.at_most.ensures.back h))
+    ]
+
+pub clock-since-returns {𝓁} : clock-since-returns-goal {𝓁}
+clock-since-returns k =
+    let c = k.args.clock.now in
+    let high = c.passed / (2 ^ 64) in
+    let low = c.passed % 18446744073709551616 in
+    let no : eqb c.passed 0 ≡ false = grind_qf only (k.if-passed-eq0.is) in
+    let same : high * 2 ^ 72 ≡ high * 18446744073709551616 * 2 ^ 8 = omega in
+    let whole : high * 18446744073709551616 + low ≡ c.passed = omega in
+    let up : high // (2 ^ 8) ≡ (high * 18446744073709551616) // (2 ^ 72) = //_same _ _ _ _ omega omega same in
+    k.plus.ensures.value ∙ ap₂ (λ a b. a ⊞ b) (k.constant-2.ensures.value ∙ up) k.constant-3.ensures.value
+    ∙ sym (add-// (high * 18446744073709551616) low (2 ^ 72)) ∙ ap tick whole
+    ∙ sym (ap (λ b. cond b (moment c.count (to_bits k.args.cycle)) (tick c.passed)) no)
+
+pub clock-jerk-jerk_at-requires-clause-unnamed-1 {𝓁} : clock-jerk-jerk_at-requires-clause-unnamed-1-goal {𝓁}
+clock-jerk-jerk_at-requires-clause-unnamed-1 k =
+    let read = subst Readable k.in-Own.is k.requires.1 in
+    (read.0, (read.1, subst (λ t. Q0 ≼ t) (sym k.time.ensures.value) (on-nonneg k.args.clock.now k.args.cycle k.requires.0)))
+
+pub clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1 {𝓁} : clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1-goal {𝓁}
+clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1 k =
+    let m = k.in-Shared.field-0 in
+    let formed : S.Formed m = subst Readable k.in-Shared.is k.requires.1 in
+    let t = on k.args.clock.now k.args.cycle in
+    let before : Q0 ≼ t = on-nonneg k.args.clock.now k.args.cycle k.requires.0 in
+    (formed, subst (λ x. Q0 ≼ x) (sym k.place.ensures.value)
+        (elim (snap-is k.args.whole m t) [
+          | inl same ↦ subst (λ x. Q0 ≼ x) (sym same) before
+          | inr end ↦ subst (λ x. Q0 ≼ x) (sym end) formed.10 ]))
+
+pub clock-jerk-returns-clause-only {𝓁} : clock-jerk-returns-clause-only-goal {𝓁}
+clock-jerk-returns-clause-only k r h =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let at = λ (m : motion-Motion) (x : Float). JerkAt m (instant k.args.whole m c δ) x in
+    jerk-one k.args.m.now _ r _ k.requires.1 h (elim k.match-m.branch [
+      | inl w ↦ subst₂ at (sym w.in-Own.is) (sym w.value-is)
+          (subst (λ t. JerkAt (Own w.in-Own.field-0) t w.jerk_at.result) w.time.ensures.value
+            (w.jerk_at.ensures.exact, w.jerk_at.ensures.bounds, w.jerk_at.ensures.ends))
+      | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is)
+          (subst (λ t. JerkAt (Shared w.in-Shared.field-0) t w.jerk_at-in-Shared.result) w.place.ensures.value w.jerk_at-in-Shared.ensures.value)
+    ])

@@ -1,5 +1,5 @@
 == depends on
-controller joint_modes motion ramps shared_motion
+controller group_motion joint_modes motion ramps shared_motion
 
 == rattle/joint_loop/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -8,6 +8,7 @@ name = "joint_loop",
 visibility = ["//visibility:public"],
 deps = [
 "//controller",
+"//group_motion",
 "//joint_modes",
 "//motion",
 "//ramps",
@@ -23,22 +24,23 @@ pub mod several;
 
 == rattle/joint_loop/src/several.rt
 #![dialect(Rattle)]
-use controller::control::{ self, Mode, seconds };
-use joint_modes::joints::{ Error, Fault, Joint, Mode as Kind, drifts, grouped, outruns, plan_joints };
-use joint_modes::jerk::jerk_cycle;
-use joint_modes::motion::{ Motion, ended, rate, sample_cycle, span };
+use controller::control::{ self, Mode, alike, stamp };
+use joint_modes::clock::{ Clock, START, ended, jerk, later, sample, since, turned };
+use joint_modes::joints::{ Error, Fault, Joint, Mode as Kind, drifts, grouped, outruns };
+use joint_modes::motion::{ Motion, rate, span };
+use joint_modes::timing::{ LEAST_TIME, Timing, pace_of, plan_joints_each, timely };
 use motion::input::{ Control, Error as Refusal, Input, Limits, State };
 use motion::sample::Trajectory;
 use motion::stop::{ halt, stop };
-use ramps::nat::{ constant, decode, plus, sub, times };
+use ramps::nat::{ decode, plus, sub, times };
 ghost { from Rattle.controller.specs use Paced };
 ghost { from Rattle.joint_modes.specs use passed-on as passed };
 ghost { from native.List use get_elem? as item_at };
 pub const JOINTS: usize =
   32;
-#[derive(Copy, Clone, Drop)] pub struct Held { pub joint: Joint, pub motion: Motion, pub count: u64, }
-#[derive(Copy, Clone, Drop)] pub struct Controller { pub cycle: f64, pub mode: Mode, pub size: usize, pub held
-  : [Held; 32], }
+#[derive(Copy, Clone, Drop)] pub struct Held { pub joint: Joint, pub motion: Motion, pub clock: Clock, }
+#[derive(Copy, Clone, Drop)] pub struct Controller { pub cycle: f64, pub mode: Mode, pub timing: Timing, pub
+  size: usize, pub held: [Held; 32], }
 #[derive(Copy, Clone, Drop)] pub struct Output { pub joints: [control::Output; 32], pub finished: bool, pub
   new_calculation: bool, }
 #[total] pub fn controller(cycle: f64) -> Result<Controller, Fault>
@@ -47,11 +49,22 @@ pub const JOINTS: usize =
   | Err f ↦ ⊤] }
 #[total] pub fn update<level l>(c: &mut Controller, joints: &[Joint]) -> Result<Output, Fault>
   where l >= 1, logic l
-  ensures updated { specs.Updates c.old joints.now c.new result }
+  ensures updated { specs.Updates c.old joints.now specs.at-once c.new result }
   ensures sound { specs.Sound c.old → specs.Sound c.new }
-  ensures within { specs.Each c.new result (specs.Within c.new.cycle) }
+  ensures within { specs.Each c.new result (specs.Within c.new.cycle c.new.timing.whole) }
   ensures limited { specs.Sound c.old → specs.Each c.new result (specs.Limited c.new) }
   ensures arrives { specs.Sound c.old → specs.Each c.new result (specs.Arrived c.new) }
+#[total] pub fn update_timed<level l>(c: &mut Controller, joints: &[Joint], timing: &Timing) -> Result<Output,
+  Fault>
+  where l >= 1, logic l
+  ensures updated { specs.Updates c.old joints.now timing.now c.new result }
+  ensures sound { specs.Sound c.old → specs.Sound c.new }
+  ensures within { specs.Each c.new result (specs.Within c.new.cycle c.new.timing.whole) }
+  ensures limited { specs.Sound c.old → specs.Each c.new result (specs.Limited c.new) }
+  ensures arrives { specs.Sound c.old → specs.Each c.new result (specs.Arrived c.new) }
+#[total] pub fn set_cycle(c: &mut Controller, cycle: f64) -> Result<(), Fault>
+  ensures { specs.Recycled c.old cycle c.new result }
+  ensures sound { specs.Sound c.old → specs.Sound c.new }
 #[total] pub fn protective_stop<level l>(c: &mut Controller, limits: &[Limits]) -> Result<(), Fault>
   where l >= 1, logic l
   ensures stopped { specs.Stopped c.old limits.now c.new result }
@@ -65,15 +78,16 @@ from RattleFloats.Ieee use Float
 from Rattle.controller.types use control-Output
 from Rattle.joint_loop.types use several-Held
 from Rattle.joint_loop.specs use Goes, Lands, Within
-abbrev pub Did : Float → Bool → several-Held → control-Output → several-Held → Type 0
-Did δ fresh h o next =
-  Goes δ fresh h o next
-  × Within δ next o
+abbrev pub Did : Float → Bool → Bool → several-Held → control-Output → several-Held → Type 0
+Did δ whole fresh h o next =
+  Goes δ whole fresh h o next
+  × Within δ whole next o
   × Lands h o
-abbrev pub Did-at : Float → Bool → Option several-Held → Option control-Output → Option several-Held → Type 0
-Did-at δ fresh (Some h) (Some o) (Some next) =
-  Did δ fresh h o next
-Did-at δ fresh _ _ _ =
+abbrev pub Did-at : Float → Bool → Bool → Option several-Held → Option control-Output → Option several-Held →
+  Type 0
+Did-at δ whole fresh (Some h) (Some o) (Some next) =
+  Did δ whole fresh h o next
+Did-at δ whole fresh _ _ _ =
   ⊥
 
 == rattle/joint_loop/specs/Lib.antt
@@ -82,19 +96,20 @@ pub mod Runs
 from Prim.Native.Nat use suc, zero as nought, ◌^◌
 from RattleFloats.Ieee use Float, eq
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], drop, eqb, false,
-  length, take, true, ℕ, ⊤, ◌&&◌, ◌||◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
-from Rattle.controller.specs use Clock, Paced, same, unused
+  length, take, true, ℕ, ⊤, ◌&&◌, ◌||◌, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
+pub from Rattle.controller.specs use at-once
+from Rattle.controller.specs use Answers, Paced, Told, alike, same, unused
 from Rattle.controller.types use control-Controller, control-Mode, control-Output, Idle, Following, Stopping,
   Released
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
-from Rattle.joint_modes.specs use Accelerates, At-target, Ended, Keeps-motion, Outruns, Planned-fastest,
-  SampledCycle, Slow-at, Speeds, Underway, Unramped, grouped, head-or, passed-on, rate, span, tail, watched,
-  zero
-from Rattle.joint_modes.specs.Jerk use JerkedCycle
-from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary,
-  Line, Independent, Off, InvalidInput, SpeedLimit, motion-Motion, Own, Shared
-from Rattle.motion.specs use value, Scale, Size, a-limit, a-target, moment, over, v-limit, v-target
+from Rattle.joint_modes.specs use Accelerates, At-target, Keeps-motion, Outruns, Slow-at, Speeds, Unramped,
+  grouped, head-or, passed-on, rate, span, tail, watched, zero
+from Rattle.joint_modes.specs.Clock use Room, StateAt, held, on, snap, stepped
+from Rattle.joint_modes.specs.Timing use Each as Planned-each, Timely, pace-of
+from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Error, joints-Fault, joints-Joint,
+  joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, SpeedLimit, motion-Motion, Own, Shared
+from Rattle.motion.specs use value, Scale, Size, a-limit, a-target, over, ticks-of, v-limit, v-target
 from Rattle.shared_motion.specs use Formed
 from Rattle.motion.specs.Stop use Halts, Stops, halt, still
 from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, sample-Trajectory,
@@ -153,12 +168,12 @@ is-stopping Stopping =
   true
 is-stopping Released =
   false
-abbrev pub current : several-Controller → List joints-Joint → Bool
-current c js =
-  is-following c.mode && eqb c.size (length js)
-abbrev pub follows : several-Controller → List joints-Joint → Bool
-follows c js =
-  is-stopping c.mode || (current c js && all-unchanged c.held js)
+abbrev pub current : several-Controller → List joints-Joint → timing-Timing → Bool
+current c js w =
+  is-following c.mode && (eqb c.size (length js) && alike c.timing w)
+abbrev pub follows : several-Controller → List joints-Joint → timing-Timing → Bool
+follows c js w =
+  is-stopping c.mode || (current c js w && all-unchanged c.held js)
 abbrev pub stays : several-Controller → List joints-Joint → Bool
 stays c js =
   group-stays c.held js
@@ -183,8 +198,10 @@ abbrev pub begun : joints-Joint → motion-Motion → several-Held
 begun j m =
   record { joint =
   j; motion =
-  m; count =
-  0; }
+  m; clock =
+  record { count =
+  0; passed =
+  0; }; }
 abbrev pub woven : Bool → Bool → List several-Held → List joints-Joint → List motion-Motion → List several-Held
 woven now group hs [] ms =
   []
@@ -195,7 +212,7 @@ woven now group (h ∷ hs) (j ∷ js) ms =
   j) ms (tail ms))
 abbrev pub spent : Float → several-Held → ℚ
 spent δ h =
-  moment h.count (to_bits δ)
+  on h.clock δ
 abbrev pub later : Float → several-Held → several-Held → ℚ
 later δ h last =
   let j =
@@ -227,23 +244,25 @@ First-leaves δ size hs None =
   (n : ℕ) → ¬ (Leaves-at δ size hs n)
 First-leaves δ size hs (Some n) =
   Leaves-at δ size hs n
-abbrev pub Woven : several-Controller → List joints-Joint → several-Controller → Type 1
-Woven old js base =
+abbrev pub Woven : several-Controller → List joints-Joint → timing-Timing → several-Controller → Type 1
+Woven old js w base =
   let now =
-  current old js in
+  current old js w in
   let group =
   stays old js in
   (length js ≤ 32)
+  × Timely w
   × ((ms : List motion-Motion)
-  × Planned-fastest (asked now group old.held js) (Ok ms)
+  × Planned-each (asked now group old.held js) (pace-of w old.cycle) (Ok ms)
   × (base ≡ record { cycle =
   old.cycle; mode =
-  Following; size =
+  Following; timing =
+  w; size =
   length js; held =
   woven now group old.held js ms ++ drop (length js) old.held; }))
-abbrev pub Calculated : several-Controller → List joints-Joint → several-Controller → Type 1
-Calculated old js base =
-  Woven old js base
+abbrev pub Calculated : several-Controller → List joints-Joint → timing-Timing → several-Controller → Type 1
+Calculated old js w base =
+  Woven old js w base
   × First-leaves old.cycle base.size base.held None
 abbrev pub placed : List ℕ → Option ℕ → Option ℕ
 placed ns None =
@@ -255,30 +274,31 @@ unnamed =
   record { error =
   InvalidInput; joint =
   None; }
-abbrev pub Uncalculated : several-Controller → List joints-Joint → joints-Fault → Type 1
-Uncalculated old js f =
+abbrev pub Uncalculated : several-Controller → List joints-Joint → timing-Timing → joints-Fault → Type 1
+Uncalculated old js w f =
   let now =
-  current old js in
+  current old js w in
   let group =
   stays old js in
-  ◌⊎◌ { 0, 1 } ((32 < length js)
+  ◌⊎◌ { 0, 1 } (((32 < length js)
+  ⊎ (¬ (Timely w)))
   × (f ≡ unnamed)) (◌⊎◌ { 1, 1 } ((g : joints-Fault)
-  × Planned-fastest (asked now group old.held js) (Err g)
+  × Planned-each (asked now group old.held js) (pace-of w old.cycle) (Err g)
   × (f.error ≡ g.error)
   × (f.joint ≡ placed (places now group 0 old.held js) g.joint)) ((base : several-Controller)
   × (n : ℕ)
-  × Woven old js base
+  × Woven old js w base
   × (f.error ≡ SpeedLimit)
   × (f.joint ≡ Some n)
   × Leaves-at old.cycle base.size base.held n))
-abbrev pub Calculates : several-Controller → List joints-Joint → Result several-Controller joints-Fault → Type
-  1
-Calculates old js (Ok base) =
-  Calculated old js base
-Calculates old js (Err f) =
-  Uncalculated old js f
-abbrev pub onward : several-Held → input-State → several-Held
-onward h s =
+abbrev pub Calculates : several-Controller → List joints-Joint → timing-Timing → Result several-Controller
+  joints-Fault → Type 1
+Calculates old js w (Ok base) =
+  Calculated old js w base
+Calculates old js w (Err f) =
+  Uncalculated old js w f
+abbrev pub onward : Float → several-Held → input-State → several-Held
+onward δ h s =
   record { joint =
   record { mode =
   h.joint.mode; input =
@@ -287,29 +307,31 @@ onward h s =
   s; target =
   h.joint.input.target; limits =
   h.joint.input.limits; }; }; motion =
-  h.motion; count =
-  h.count + 1; }
-abbrev pub Answers : motion-Motion → ℕ → Float → Bool → control-Output → Type 0
-Answers m k δ fresh o =
-  SampledCycle m k δ (Ok o.state)
-  × (o.finished ≡ true → Ended m k δ)
-  × (o.finished ≡ false → Underway m k δ)
-  × (o.new_calculation ≡ fresh)
-  × Clock k δ o.time
-  × JerkedCycle m k δ o.jerk
-abbrev pub Goes : Float → Bool → several-Held → control-Output → several-Held → Type 0
-Goes δ fresh h o next =
-  (h.count < 2 ^ 53)
-  × Answers h.motion (h.count + 1) δ (fresh && eqb h.count 0) o
-  × (next ≡ onward h o.state)
-abbrev pub Halted : Float → several-Held → Type 0
-Halted δ h =
-  (2 ^ 53 ≤ h.count)
-  ⊎ SampledCycle h.motion (h.count + 1) δ (Err Refused)
-abbrev pub Goes-at : Float → Bool → Option several-Held → Option control-Output → Option several-Held → Type 0
-Goes-at δ fresh (Some h) (Some o) (Some next) =
-  Goes δ fresh h o next
-Goes-at δ fresh _ _ _ =
+  h.motion; clock =
+  stepped δ h.clock; }
+abbrev pub is-new : clock-Clock → Bool
+is-new c =
+  eqb c.count 0 && eqb c.passed 0
+abbrev pub coming : Float → several-Held → ℚ
+coming δ h =
+  on (stepped δ h.clock) δ
+abbrev pub Goes : Float → Bool → Bool → several-Held → control-Output → several-Held → Type 0
+Goes δ whole fresh h o next =
+  Room δ h.clock
+  × Answers h.motion whole (coming δ h) (fresh && is-new h.clock) o
+  × Told (coming δ h) o.time
+  × (next ≡ onward δ h o.state)
+  × (coming δ h ≡ spent δ h ⊞ value (to_bits δ))
+  × (Q0 ≺ value (to_bits δ))
+abbrev pub Halted : Float → Bool → several-Held → Type 0
+Halted δ whole h =
+  (¬ (Room δ h.clock))
+  ⊎ StateAt h.motion (snap whole h.motion (coming δ h)) (Err Refused)
+abbrev pub Goes-at : Float → Bool → Bool → Option several-Held → Option control-Output → Option several-Held →
+  Type 0
+Goes-at δ whole fresh (Some h) (Some o) (Some next) =
+  Goes δ whole fresh h o next
+Goes-at δ whole fresh _ _ _ =
   ⊥
 abbrev pub blank-state : input-State
 blank-state =
@@ -336,8 +358,8 @@ abbrev pub Followed : several-Controller → Bool → Result (several-Output
   × several-Controller) joints-Fault → Type 0
 Followed c fresh (Ok (out, next)) =
   Usable c
-  × ((n : ℕ) → n < c.size → Goes-at c.cycle fresh (get_elem? c.held n) (get_elem? out.joints n) (get_elem?
-  next.held n))
+  × ((n : ℕ) → n < c.size → Goes-at c.cycle c.timing.whole fresh (get_elem? c.held n) (get_elem? out.joints n)
+  (get_elem? next.held n))
   × ((n : ℕ) → c.size ≤ n → n < 32 → (get_elem? out.joints n ≡ Some blank)
   × (get_elem? next.held n ≡ get_elem? c.held n))
   × (out.finished ≡ all-finished (take c.size out.joints))
@@ -345,6 +367,7 @@ Followed c fresh (Ok (out, next)) =
   × (next.cycle ≡ c.cycle)
   × (next.mode ≡ c.mode)
   × (next.size ≡ c.size)
+  × (next.timing ≡ c.timing)
 Followed c fresh (Err f) =
   (f.error ≡ InvalidInput)
   × (((f.joint ≡ None)
@@ -354,7 +377,7 @@ Followed c fresh (Err f) =
   × (f.joint ≡ Some n)
   × (n < c.size)
   × (get_elem? c.held n ≡ Some h)
-  × Halted c.cycle h))
+  × Halted c.cycle c.timing.whole h))
 abbrev pub Stepped : several-Controller → several-Controller → Bool → several-Controller → Result
   several-Output joints-Fault → Type 0
 Stepped old base fresh new (Ok out) =
@@ -362,28 +385,28 @@ Stepped old base fresh new (Ok out) =
 Stepped old base fresh new (Err f) =
   Followed base fresh (Err f)
   × (new ≡ old)
-abbrev pub UpdatedAs : Bool → several-Controller → List joints-Joint → several-Controller → Result
-  several-Output joints-Fault → Type 1
-UpdatedAs true old js new r =
+abbrev pub UpdatedAs : Bool → several-Controller → List joints-Joint → timing-Timing → several-Controller →
+  Result several-Output joints-Fault → Type 1
+UpdatedAs true old js w new r =
   Lift (Stepped old old false new r)
-UpdatedAs false old js new r =
+UpdatedAs false old js w new r =
   ◌⊎◌ { 1, 1 } ((base : several-Controller)
-  × Calculated old js base
+  × Calculated old js w base
   × Stepped old base true new r) ((f : joints-Fault)
-  × Uncalculated old js f
+  × Uncalculated old js w f
   × (r ≡ Err f)
   × (new ≡ old))
-abbrev pub Updated : several-Controller → List joints-Joint → several-Controller → Result several-Output
-  joints-Fault → Type 1
-Updated old js new r =
-  UpdatedAs (follows old js) old js new r
-abbrev pub Updates : several-Controller → List joints-Joint → several-Controller → Result several-Output
-  joints-Fault → Type 1
-Updates old js new r =
+abbrev pub Updated : several-Controller → List joints-Joint → timing-Timing → several-Controller → Result
+  several-Output joints-Fault → Type 1
+Updated old js w new r =
+  UpdatedAs (follows old js w) old js w new r
+abbrev pub Updates : several-Controller → List joints-Joint → timing-Timing → several-Controller → Result
+  several-Output joints-Fault → Type 1
+Updates old js w new r =
   ◌⊎◌ { 0, 1 } ((32 < old.size)
   × (r ≡ Err unnamed)
   × (new ≡ old)) ((old.size ≤ 32)
-  × Updated old js new r)
+  × Updated old js w new r)
 abbrev pub Slow : Float → several-Held → several-Held → Type 0
 Slow δ h last =
   (t : ℚ) → Q0 ≺ t → value (rate last.motion) ⊠ (spent δ last ⊞ t) ≼ span last.motion → Slow-at h.joint.input
@@ -413,10 +436,11 @@ Sound c =
   × ((n : ℕ) (h : several-Held) → n < c.size → get_elem? c.held n ≡ Some h → Keeps h)
   × ((n m : ℕ) (h last : several-Held) → n < c.size → m < c.size → get_elem? c.held n ≡ Some h → get_elem?
   c.held m ≡ Some last → watched h.joint ≡ true → Slow c.cycle h last)
-abbrev pub Within : Float → several-Held → control-Output → Type 0
-Within δ h o =
+abbrev pub Within : Float → Bool → several-Held → control-Output → Type 0
+Within δ whole h o =
   ((A : ℚ) → Accelerates h.motion A → Size (value (to_bits o.state.a)) A)
-  × ((V : ℚ) → Speeds h.motion V → Unramped h.motion (spent δ h) → Size (value (to_bits o.state.v)) V)
+  × ((V : ℚ) → Speeds h.motion V → Unramped h.motion (snap whole h.motion (spent δ h)) → Size (value (to_bits
+  o.state.v)) V)
 abbrev pub Each : several-Controller → Result several-Output joints-Fault → (several-Held → control-Output →
   Type 0) → Type 0
 Each c (Ok out) P =
@@ -457,14 +481,17 @@ abbrev pub vacant : Float → several-Controller
 vacant cycle =
   record { cycle =
   cycle; mode =
-  Idle; size =
+  Idle; timing =
+  at-once; size =
   0; held =
   replicate 32 (record { joint =
   record { mode =
   Off; input =
   (unused cycle) .expected; }; motion =
-  Own (unused cycle) .trajectory; count =
-  0; }); }
+  (unused cycle) .motion; clock =
+  record { count =
+  0; passed =
+  0; }; }); }
 abbrev pub Built : Float → Result several-Controller joints-Fault → Type 0
 Built cycle (Ok c) =
   Paced cycle
@@ -478,8 +505,10 @@ braking h l tr =
   record { mode =
   Independent; input =
   halt h.joint.input.current l; }; motion =
-  Own tr; count =
-  0; }
+  Own tr; clock =
+  record { count =
+  0; passed =
+  0; }; }
 abbrev pub Brakes : several-Held → input-Limits → several-Held → Type 1
 Brakes h l next =
   (tr : sample-Trajectory)
@@ -506,6 +535,7 @@ Stopped old ls new (Ok _) =
   × (new.cycle ≡ old.cycle)
   × (new.mode ≡ Stopping)
   × (new.size ≡ old.size)
+  × (new.timing ≡ old.timing)
 Stopped old ls new (Err f) =
   (new ≡ old)
   × ◌⊎◌ { 0, 1 } ((¬ (Stoppable old ls))
@@ -533,58 +563,135 @@ abbrev pub released : several-Controller → several-Controller
 released c =
   record { cycle =
   c.cycle; mode =
-  release-mode c.mode; size =
+  release-mode c.mode; timing =
+  c.timing; size =
   c.size; held =
   c.held; }
+abbrev pub turned : Float → several-Held → several-Held
+turned δ h =
+  record { joint =
+  h.joint; motion =
+  h.motion; clock =
+  held δ h.clock; }
+abbrev pub Turns-at : Float → Option several-Held → Option several-Held → Type 0
+Turns-at δ (Some h) (Some next) =
+  (next ≡ turned δ h)
+  × ((δ' : Float) → on next.clock δ' ≡ on h.clock δ)
+Turns-at δ _ _ =
+  ⊥
+abbrev pub All-turned : Float → ℕ → List several-Held → Option (List several-Held) → Type 0
+All-turned δ size hs (Some out) =
+  ((n : ℕ) → n < size → Turns-at δ (get_elem? hs n) (get_elem? out n))
+  × ((n : ℕ) → size ≤ n → get_elem? out n ≡ get_elem? hs n)
+All-turned δ size hs None =
+  (n : ℕ)
+  × (h : several-Held)
+  × (n < size)
+  × (get_elem? hs n ≡ Some h)
+  × (h.clock.passed ≡ 0)
+  × (2 ^ 128 ≤ h.clock.count * ticks-of δ)
+abbrev pub Recycled : several-Controller → Float → several-Controller → Result ⊤ joints-Fault → Type 0
+Recycled old cycle new (Ok _) =
+  Paced cycle
+  × Paced old.cycle
+  × (old.size ≤ 32)
+  × (((eq cycle old.cycle ≡ true)
+  × (new ≡ old))
+  ⊎ ((eq cycle old.cycle ≡ false)
+  × (new.cycle ≡ cycle)
+  × (new.mode ≡ old.mode)
+  × (new.timing ≡ old.timing)
+  × (new.size ≡ old.size)
+  × All-turned old.cycle old.size old.held (Some new.held)))
+Recycled old cycle new (Err f) =
+  (new ≡ old)
+  × (f ≡ unnamed)
+  × ((¬ (Paced cycle
+  × Paced old.cycle
+  × (old.size ≤ 32)))
+  ⊎ ((eq cycle old.cycle ≡ false)
+  × All-turned old.cycle old.size old.held None))
 
 == rattle/joint_loop/specs/Runs.antt
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use List, Ok, Some, [], eqb, false, length, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
-from Rattle.controller.specs use Clock, is-first
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, List, Ok, Some, [], eqb, false, length, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌,
+  ◌∷◌, ◌⊎◌
+from Rattle.controller.specs use Answers, Told, alike, is-first
 from Rattle.controller.types use control-Output
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.joint_loop.specs use Answers, Calculated, Each, Updates, Within, current, follows, is-stopping,
-  keeps, stays, unchanged
+from Rattle.joint_loop.specs use Calculated, Each, Recycled, spent, is-new, Updates, Within, current, follows,
+  is-stopping, keeps, stays, unchanged
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
-from Rattle.joint_modes.specs use Ended, Planned-fastest, SampledCycle, Underway
-from Rattle.joint_modes.specs.Jerk use JerkedCycle
-from Rattle.joint_modes.types use Independent, Off, joints-Joint, motion-Motion
+from Rattle.joint_modes.specs.Clock use EndedAt, StateAt, UnderwayAt, snap
+from Rattle.joint_modes.specs.Jerk use JerkAt
+from Rattle.joint_modes.specs.Timing use Each as Planned-each, pace-of
+from Rattle.joint_modes.types use Independent, Off, joints-Joint, motion-Motion, timing-Timing
 from Rattle.motion.specs use value, Size
 from Rattle.motion.types use input-Limits, input-State
 from native.List use get_elem?
-abbrev pub Run : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) → Type 1
-Run N c i out =
-  (n : ℕ) → n < N → Updates (c n) (i n) (c (n + 1)) (Ok (out n))
-  × Each (c (n + 1)) (Ok (out n)) (Within (c (n + 1)) .cycle)
-abbrev pub Goes-on : ℕ → several-Controller → List joints-Joint → Type 0
-Goes-on k c js =
-  (follows c js ≡ true)
+from Prim.Native.Nat use suc, zero
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌
+abbrev pub Between : several-Controller → several-Controller → Type 0
+Between d c =
+  (c ≡ d)
+  ⊎ ((δ : Float)
+  × Recycled d δ c (Ok tt))
+abbrev pub Run : ℕ → (ℕ → several-Controller) → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ →
+  timing-Timing) → (ℕ → several-Output) → Type 1
+Run N c d i w out =
+  ((n : ℕ) → n < N → Updates (c n) (i n) (w n) (d (n + 1)) (Ok (out n))
+  × Each (d (n + 1)) (Ok (out n)) (Within (d (n + 1)) .cycle (d (n + 1)) .timing.whole))
+  × ((n : ℕ) → n + 1 < N → Between (d (n + 1)) (c (n + 1)))
+abbrev pub elapsed : (ℕ → several-Controller) → ℕ → ℚ
+elapsed c zero =
+  value (to_bits (c 0) .cycle)
+elapsed c (suc n) =
+  elapsed c n ⊞ value (to_bits (c (suc n)) .cycle)
+abbrev pub Goes-on : ℕ → several-Controller → List joints-Joint → timing-Timing → Type 0
+Goes-on k c js w =
+  (follows c js w ≡ true)
   ⊎ ((h : several-Held)
   × (j : joints-Joint)
   × (get_elem? c.held k ≡ Some h)
   × (get_elem? js k ≡ Some j)
-  × (keeps (current c js) (stays c js) h j ≡ true))
-abbrev pub Samples : motion-Motion → ℕ → Float → control-Output → Type 0
-Samples tr m δ o =
-  SampledCycle tr m δ (Ok o.state)
-  × (o.finished ≡ true → Ended tr m δ)
-  × (o.finished ≡ false → Underway tr m δ)
-  × Clock m δ o.time
-  × JerkedCycle tr m δ o.jerk
-  × (1 < m → o.new_calculation ≡ false)
-abbrev pub Holding : ℕ → motion-Motion → ℕ → Float → several-Controller → Type 0
-Holding k tr m δ c =
+  × (keeps (current c js w) (stays c js) h j ≡ true))
+abbrev pub Samples : motion-Motion → Bool → ℚ → ℚ → control-Output → Type 0
+Samples tr whole before t o =
+  StateAt tr (snap whole tr t) (Ok o.state)
+  × (o.finished ≡ true → EndedAt tr (snap whole tr t))
+  × (o.finished ≡ false → UnderwayAt tr (snap whole tr t))
+  × Told t o.time
+  × (Q0 ≺ before → o.new_calculation ≡ false)
+  × JerkAt tr (snap whole tr t) o.jerk
+abbrev pub Holding : ℕ → motion-Motion → Bool → ℚ → several-Controller → Type 0
+Holding k tr whole t c =
   (k < c.size)
-  × (c.cycle ≡ δ)
+  × (c.timing.whole ≡ whole)
   × ((h : several-Held)
   × (get_elem? c.held k ≡ Some h)
   × (h.motion ≡ tr)
-  × (h.count ≡ m))
-abbrev pub One-motion : ℕ → ℕ → motion-Motion → ℕ → Float → (ℕ → several-Output) → Type 0
-One-motion N k tr m δ out =
+  × (spent c.cycle h ≡ t))
+abbrev pub Never-back : ℕ → ℕ → (ℕ → several-Output) → Type 0
+Never-back N k out =
+  (n : ℕ) → n + 1 < N → (a b : control-Output) → get_elem? (out n) .joints k ≡ Some a → get_elem? (out (n + 1)
+  ) .joints k ≡ Some b → val a.time ≼ val b.time
+abbrev pub since : (ℕ → several-Controller) → ℚ → ℕ → ℚ
+since c t zero =
+  t
+since c t (suc n) =
+  t ⊞ elapsed c n
+abbrev pub Samples-of : ℕ → ℕ → motion-Motion → Bool → ℚ → (ℕ → several-Controller) → (ℕ → several-Output) →
+  Type 0
+Samples-of N k tr whole t c out =
   (n : ℕ) → n < N → (o : control-Output)
   × (get_elem? (out n) .joints k ≡ Some o)
-  × Samples tr (m + n + 1) δ o
+  × Samples tr whole (since c t n) (t ⊞ elapsed c n) o
+abbrev pub One-motion : ℕ → ℕ → motion-Motion → Bool → ℚ → (ℕ → several-Controller) → (ℕ → several-Output) →
+  Type 0
+One-motion N k tr whole t c out =
+  Samples-of N k tr whole t c out
+  × Never-back N k out
 abbrev pub returned : joints-Joint → input-State → joints-Joint
 returned j s =
   record { mode =
@@ -604,38 +711,46 @@ back (j ∷ js) (o ∷ os) =
 abbrev pub Comparable : List joints-Joint → Type 0
 Comparable js =
   (k : ℕ) (j : joints-Joint) → get_elem? js k ≡ Some j → unchanged j j ≡ true
-abbrev pub Passed-back : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) → Type 1
-Passed-back N c i out =
-  ((n : ℕ) → n < N → Updates (c n) (i n) (c (n + 1)) (Ok (out n)))
+abbrev pub Passed-back : ℕ → (ℕ → several-Controller) → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (
+  ℕ → timing-Timing) → (ℕ → several-Output) → Type 1
+Passed-back N c d i w out =
+  ((n : ℕ) → n < N → Updates (c n) (i n) (w n) (d (n + 1)) (Ok (out n)))
   × (length (c 0) .held ≡ 32)
   × (is-stopping (c 0) .mode ≡ false)
   × Comparable (i 0)
-  × ((n : ℕ) → n + 1 < N → i (n + 1) ≡ back (i n) (out n) .joints)
-abbrev pub One-calculation : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) →
-  Type 1
-One-calculation N c i out =
+  × (alike (w 0) (w 0) ≡ true)
+  × ((n : ℕ) → n + 1 < N → (i (n + 1) ≡ back (i n) (out n) .joints)
+  × (w (n + 1) ≡ w n)
+  × Between (d (n + 1)) (c (n + 1)))
+abbrev pub One-calculation : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing) → (ℕ
+  → several-Output) → Type 1
+One-calculation N c i w out =
   (base : several-Controller)
-  × Calculated (c 0) (i 0) base
+  × Calculated (c 0) (i 0) (w 0) base
   × ((n : ℕ) → n < N → (out n) .new_calculation ≡ is-first n)
   × ((k : ℕ) → k < length (i 0) → (h : several-Held)
   × (get_elem? base.held k ≡ Some h)
   × ((n : ℕ) → n < N → (o : control-Output)
   × (get_elem? (out n) .joints k ≡ Some o)
-  × Answers h.motion (h.count + n + 1) (c 0) .cycle (is-first n && eqb h.count 0) o))
-abbrev pub From-the-plan : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) → Type
-  1
-From-the-plan N c i out =
+  × Answers h.motion (w 0) .whole (spent (c 0) .cycle h ⊞ elapsed c n) (is-first n && is-new h.clock) o
+  × Told (spent (c 0) .cycle h ⊞ elapsed c n) o.time)
+  × Never-back N k out)
+abbrev pub From-the-plan : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing) → (ℕ →
+  several-Output) → Type 1
+From-the-plan N c i w out =
   (ms : List motion-Motion)
-  × Planned-fastest (i 0) (Ok ms)
+  × Planned-each (i 0) (pace-of (w 0) (c 0) .cycle) (Ok ms)
   × ((k : ℕ) → k < length (i 0) → (tr : motion-Motion)
   × (get_elem? ms k ≡ Some tr)
   × ((n : ℕ) → n < N → (o : control-Output)
   × (get_elem? (out n) .joints k ≡ Some o)
-  × Answers tr (n + 1) (c 0) .cycle (is-first n) o))
-abbrev pub Alone-back : ℕ → ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) →
-  Type 1
-Alone-back N k c i out =
-  ((n : ℕ) → n < N → Updates (c n) (i n) (c (n + 1)) (Ok (out n)))
+  × Answers tr (w 0) .whole (elapsed c n) (is-first n) o
+  × Told (elapsed c n) o.time)
+  × Never-back N k out)
+abbrev pub Alone-back : ℕ → ℕ → (ℕ → several-Controller) → (ℕ → several-Controller) → (ℕ → List joints-Joint) →
+  (ℕ → timing-Timing) → (ℕ → several-Output) → Type 1
+Alone-back N k c d i w out =
+  ((n : ℕ) → n < N → Updates (c n) (i n) (w n) (d (n + 1)) (Ok (out n)))
   × ((n : ℕ) → n < N → length (c n) .held ≡ 32)
   × (is-stopping (c 0) .mode ≡ false)
   × ((j : joints-Joint)
@@ -643,18 +758,23 @@ Alone-back N k c i out =
   × ((j.mode ≡ Independent)
   ⊎ (j.mode ≡ Off))
   × (unchanged j j ≡ true))
-  × ((n : ℕ) → n + 1 < N → length (i (n + 1)) ≡ length (i n))
+  × (alike (w 0) (w 0) ≡ true)
+  × ((n : ℕ) → n + 1 < N → (length (i (n + 1)) ≡ length (i n))
+  × (w (n + 1) ≡ w n)
+  × Between (d (n + 1)) (c (n + 1)))
   × ((n : ℕ) → n + 1 < N → (j : joints-Joint) → get_elem? (i n) k ≡ Some j → (o : control-Output) → get_elem? (
   out n) .joints k ≡ Some o → get_elem? (i (n + 1)) k ≡ Some (returned j o.state))
-abbrev pub Alone-motion : ℕ → ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) →
-  Type 1
-Alone-motion N k c i out =
+abbrev pub Alone-motion : ℕ → ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing) → (
+  ℕ → several-Output) → Type 1
+Alone-motion N k c i w out =
   (tr : motion-Motion)
-  × (m : ℕ)
-  × (◌⊎◌ { 0, 1 } (Holding k tr m (c 0) .cycle (c 0)) ((base : several-Controller)
-  × Calculated (c 0) (i 0) base
-  × Holding k tr m (c 0) .cycle base))
-  × One-motion N k tr m (c 0) .cycle out
+  × (whole : Bool)
+  × (t : ℚ)
+  × (◌⊎◌ { 0, 1 } (Holding k tr whole t (c 0)) ((base : several-Controller)
+  × Calculated (c 0) (i 0) (w 0) base
+  × (base.cycle ≡ (c 0) .cycle)
+  × Holding k tr whole t base))
+  × One-motion N k tr whole t c out
 abbrev pub Within-limits : input-Limits → input-State → Type 0
 Within-limits l s =
   Size (value (to_bits s.a)) (value (to_bits l.a_max))

@@ -80,16 +80,16 @@ int main(void) {
     wrong.joints[2].limits.a_max = -1;
     CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == 2);
     wrong = input;
-    wrong.joints[1].mode = 5;
+    wrong.joints[1].mode = 6;
     CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == 1);
     wrong = input;
     wrong.count = 33;
     CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
     wrong.count = 0;
     CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
-    /* The loop has none of the two settings. */
+    /* The minimum duration is not negative, and whole cycles are the loop's own. */
     wrong = input;
-    wrong.min_duration = 5;
+    wrong.min_duration = -5;
     CHECK(motion_joints_controller_update(&c, &wrong, &out, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
     wrong.min_duration = 0;
     wrong.cycle = 0.004;
@@ -148,5 +148,39 @@ int main(void) {
     pass_back();
     CHECK(motion_joints_controller_update(&c, &input, &out, &at) == MOTION_OK && out.new_calculation);
     CHECK(out.joints[0].new_calculation && out.joints[1].new_calculation && out.joints[2].new_calculation);
+
+    /* A minimum in whole cycles, for the group and for the joint by itself: all of them arrive in cycle 2000. */
+    CHECK(motion_joints_controller_init(&c, 0.001) == MOTION_OK);
+    input.min_duration = 1.9995;
+    input.cycle = 0.001;
+    for (i = 0; i < 3; i++) {
+        input.joints[i].current = (motion_state){0, 0, 0};
+        input.joints[i].target.p = 0.5;
+    }
+    for (cycle = 1; cycle <= 2002; cycle++) {
+        CHECK(motion_joints_controller_update(&c, &input, &out, &at) == MOTION_OK && out.new_calculation == (cycle == 1));
+        for (i = 0; i < 3; i++) {
+            CHECK(out.joints[i].finished == (cycle >= 2000));
+        }
+        pass_back();
+    }
+
+    /* All wait if one arrives moving; and the cycle time changes on the way. */
+    input.min_duration = input.cycle = 0;
+    for (i = 0; i < 3; i++) {
+        input.joints[i].mode = MOTION_ALL_IF_MOVING;
+        input.joints[i].target.p = 1 + 0.25 * i;
+    }
+    input.joints[1].target.v = 0.25;
+    CHECK(motion_joints_controller_update(&c, &input, &out, &at) == MOTION_OK && out.new_calculation);
+    CHECK(motion_joints_controller_set_cycle(&c, 0) == MOTION_INVALID_INPUT);
+    CHECK(motion_joints_controller_set_cycle(NULL, 0.002) == MOTION_INVALID_INPUT);
+    CHECK(motion_joints_controller_set_cycle(&c, 0.002) == MOTION_OK);
+    for (cycle = 1; cycle <= 1500; cycle++) {
+        pass_back();
+        CHECK(motion_joints_controller_update(&c, &input, &out, &at) == MOTION_OK && !out.new_calculation);
+        CHECK(out.joints[0].finished == out.joints[1].finished && out.joints[1].finished == out.joints[2].finished);
+    }
+    CHECK(out.finished);
     return failures != 0;
 }

@@ -238,6 +238,48 @@ class Wrapper(unittest.TestCase):
             with self.assertRaisesRegex(motion.InvalidInput, "motion_controller_update"):
                 controller.update(**{**OK, "current": None})
 
+    def test_a_timing_reaches_the_library(self):
+        with mock.patch.object(motion.controller, "_call") as call:
+            controller = motion.Controller(0.001)
+            for pace, name in (({}, "motion_controller_update"), (dict(min_duration=0), "motion_controller_update"),
+                               (dict(min_duration=2), "motion_controller_update_timed"), (dict(whole_cycles=True), "motion_controller_update_timed")):
+                controller.update(**OK, **pace)
+                self.assertEqual(call.call_args.args[0], name)
+            timing = call.call_args.args[3]._obj
+            self.assertEqual((timing.min_duration, timing.whole_cycles), (0, 1))
+            controller.set_cycle(0.002)
+            self.assertEqual((call.call_args.args[0], call.call_args.args[2]), ("motion_controller_set_cycle", 0.002))
+            call.reset_mock()
+            for wrong in (dict(min_duration="1"), dict(min_duration=-1), dict(min_duration=math.nan), dict(min_duration=math.inf),
+                          dict(whole_cycles=1), dict(whole_cycles=None)):
+                with self.subTest(wrong=wrong), self.assertRaises(motion.InvalidInput):
+                    controller.update(**OK, **wrong)
+            with self.assertRaises(motion.InvalidInput):
+                controller.set_cycle("fast")
+            call.assert_not_called()
+            controller._raw.mode = 2  # a stop reads no timing
+            controller.update(**OK, min_duration="1", whole_cycles=None)
+            self.assertEqual(call.call_args.args[0], "motion_controller_update")
+
+    def test_a_timing_of_several_joints_reaches_the_library(self):
+        update, change = self.library.motion_joints_controller_update, self.library.motion_joints_controller_set_cycle
+        for function in (self.library.motion_joints_controller_init, update, change):
+            function.return_value = 0
+        controller, joint = motion.JointController(0.001), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+        controller._raw.cycle = 0.004
+        for pace, words in (({}, (0, 0)), (dict(min_duration=2), (2, 0)), (dict(min_duration=2, whole_cycles=True), (2, 0.004))):
+            controller.update([joint._replace(mode="all_if_moving")], **pace)
+            request = update.call_args.args[1]._obj
+            self.assertEqual((request.min_duration, request.cycle, request.joints[0].mode), (*words, 5))
+        controller.set_cycle(0.002)
+        change.assert_called_once()
+        update.reset_mock()
+        for wrong in (dict(min_duration=-1), dict(min_duration="1"), dict(whole_cycles=1)):
+            with self.subTest(wrong=wrong), self.assertRaises(motion.InvalidInput) as caught:
+                controller.update([joint], **wrong)
+            self.assertIsNone(caught.exception.joint)
+        update.assert_not_called()
+
     def test_a_stop_that_begins_while_the_arguments_are_read_brakes_in_that_cycle(self):
         class Sensor:
             def __init__(self, controller, stops):

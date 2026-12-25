@@ -8,12 +8,13 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.crate.needs use
     cycles-sample_cycle-returns-clause-only-goal, cycles-sample_cycle_counted-returns-clause-only-goal,
-    sample-duration-returns-clause-only-goal, sample-sample-returns-clause-only-goal
+    sample-duration-returns-clause-only-goal, sample-sample-returns-clause-only-goal,
+    ticks-sample_tick-returns-clause-only-goal
 from Rattle.motion.crate.proofs.Path use one-pos
 from Rattle.motion.crate.proofs.Numbers use six_pos
-from Rattle.motion.specs.Lemmas.Words use either, mono
+from Rattle.motion.specs.Lemmas.Rounding use toward-one
 from Rattle.motion.specs use
-    Beyond, Given, Lasts, Sampled, SampledCycle, Scale, State3, Toward, Wellformed, exact, infinity, mag, moment, six-jj, value
+    Beyond, Given, Lasts, Sampled, SampledCycle, SampledTick, Scale, State3, Toward, Wellformed, exact, infinity, mag, moment, six-jj, value
 from Rattle.motion.types use input-Error, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
@@ -25,36 +26,6 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 six-jj-pos : (tr : sample-Trajectory) → Scale tr → Q0 ≺ six-jj tr
 six-jj-pos tr j = mul-pos _ _ six_pos (mul-pos _ _ j j)
-
--- Of two words that fit, the smaller would have a next word that fits too.
-less : (m n : ℕ) (y q : ℚ) → Q0 ≺ y → n < infinity → value n ⊠ y ≼ mag q
-    → (m + 1 ≡ infinity) ⊎ (mag q ≺ value (m + 1) ⊠ y) → m < n → ⊥
-less m n y q pos small fits (inl last) lt = absurd omega
-less m n y q pos small fits (inr past) lt =
-    let up : value (m + 1) ≼ value n = mono (m + 1) n omega omega in
-    past (lin (fits & (up ✕ pos)) (reify atom) unfold follows in tt)
-
-same-size : (m n : ℕ) → ¬ (m < n) → ¬ (n < m) → m ≡ n
-same-size m n a b = elim (either m n) [
-    | inl le ↦ elim (either n m) [ | inl ge ↦ omega | inr lt ↦ absurd (a lt) ]
-    | inr lt ↦ absurd (b lt)
-  ]
-
-pub toward-one : (w x : ℕ) (y q : ℚ) → Q0 ≺ y → Toward w y q → Toward x y q → w ≡ x
-toward-one w x y q pos (m, ms, mf, mn, _, mw) (n, ns, nf, nn, _, nx) =
-    let is : m ≡ n = same-size m n (less m n y q pos ns nf mn) (less n m y q pos ms mf nn) in
-    signs mw nx is
-  where
-    signs : ((Q0 ≼ q) × (w ≡ m)) ⊎ ((q ≺ Q0) × (((w ≡ m + 9223372036854775808) × (m ≢ 0)) ⊎ ((w ≡ 0) × (m ≡ 0))))
-        → ((Q0 ≼ q) × (x ≡ n)) ⊎ ((q ≺ Q0) × (((x ≡ n + 9223372036854775808) × (n ≢ 0)) ⊎ ((x ≡ 0) × (n ≡ 0))))
-        → m ≡ n → w ≡ x
-    signs (inl (_, a)) (inl (_, b)) is = a ∙ is ∙ sym b
-    signs (inl (up, _)) (inr (down, _)) is = absurd (down up)
-    signs (inr (down, _)) (inl (up, _)) is = absurd (down up)
-    signs (inr (_, inl (a, _))) (inr (_, inl (b, _))) is = a ∙ ap (λ z. z + 9223372036854775808) is ∙ sym b
-    signs (inr (_, inl (_, some))) (inr (_, inr (_, none))) is = absurd (some (is ∙ none))
-    signs (inr (_, inr (_, none))) (inr (_, inl (_, some))) is = absurd (some (sym is ∙ none))
-    signs (inr (_, inr (a, _))) (inr (_, inr (b, _))) is = a ∙ sym b
 
 given-one : (a b : input-State) (tr : sample-Trajectory) (s : State3) → Scale tr → Given a tr s → Given b tr s → a ≡ b
 given-one a b tr s j (p, v, c, tp, tv, tc, ep, ev, ec) (p', v', c', tp', tv', tc', ep', ev', ec') =
@@ -140,3 +111,25 @@ cycles-sample_cycle-returns-clause-only k r h =
 pub cycles-sample_cycle_counted-returns-clause-only {𝓁} : cycles-sample_cycle_counted-returns-clause-only-goal {𝓁}
 cycles-sample_cycle_counted-returns-clause-only k r h =
     cycle-one k.args.tr.now k.args.count k.args.cycle r k.read.result.0 h k.read.ensures.value
+
+pub tick-one : (tr : sample-Trajectory) (n : ℕ) (r s : Result input-State input-Error)
+    → SampledTick tr n r → SampledTick tr n s → r ≡ s
+tick-one tr n (Ok a) (Ok b) x y = ap Ok (given-one a b tr _ x.0 x.1 y.1)
+tick-one tr n (Ok a) (Err InvalidInput) x (inl bad) = absurd (bad x.2)
+tick-one tr n (Ok a) (Err InvalidInput) x (inr (inl bad)) = absurd (bad x.0)
+tick-one tr n (Ok a) (Err InvalidInput) x (inr (inr far)) = absurd (not-beyond a tr _ x.1 far)
+tick-one tr n (Err InvalidInput) (Ok b) (inl bad) y = absurd (bad y.2)
+tick-one tr n (Err InvalidInput) (Ok b) (inr (inl bad)) y = absurd (bad y.0)
+tick-one tr n (Err InvalidInput) (Ok b) (inr (inr far)) y = absurd (not-beyond b tr _ y.1 far)
+tick-one tr n (Err InvalidInput) (Err InvalidInput) x y = refl
+tick-one tr n (Err TrajectoryDuration) s x y = absurd x
+tick-one tr n (Err NoMotion) s x y = absurd x
+tick-one tr n (Err Unbounded) s x y = absurd x
+tick-one tr n (Err LimitRange) s x y = absurd x
+tick-one tr n r (Err TrajectoryDuration) x y = absurd y
+tick-one tr n r (Err NoMotion) x y = absurd y
+tick-one tr n r (Err Unbounded) x y = absurd y
+tick-one tr n r (Err LimitRange) x y = absurd y
+
+pub ticks-sample_tick-returns-clause-only {𝓁} : ticks-sample_tick-returns-clause-only-goal {𝓁}
+ticks-sample_tick-returns-clause-only k r h = tick-one k.args.tr.now k.args.ticks r k.read.result.0 h k.read.ensures.value

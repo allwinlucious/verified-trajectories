@@ -4,26 +4,32 @@ mod Goals ⦃this_target : ThisTarget⦄ where
 -- The answers to the goals of src/several.rt that are about whole controllers.
 from Rattle.joint_loop.crate.needs use
     several-first_leaves-loop-i-preserved-goal, several-first_leaves-loop-n-preserved-goal, several-calculate-weave-held-requires-clause-all-goal, several-calculate-returns-goal,
-    several-calculate-returns-clause-sound-goal, several-advance-returns-goal,
+    several-calculate-returns-clause-sound-goal, several-advance-returns-goal, several-all_turned-turned-requires-goal, several-all_turned-loop-i-preserved-goal, several-advance-later-requires-goal, several-advance-sample-requires-goal, several-advance-jerk-requires-goal,
     several-advance-returns-clause-within-goal, several-advance-returns-clause-arrives-goal, several-follow-loop-i-preserved-goal, several-follow-returns-clause-sound-goal,
-    several-follow-returns-clause-limited-goal, several-follow-returns-clause-arrives-goal, several-update-returns-clause-sound-goal,
-    several-update-returns-clause-limited-goal, several-update-returns-clause-arrives-goal, several-protective_stop-loop-i-preserved-goal,
+    several-follow-returns-clause-limited-goal, several-follow-returns-clause-arrives-goal, several-update_timed-returns-clause-sound-goal,
+    several-update_timed-returns-clause-limited-goal, several-update_timed-returns-clause-arrives-goal, several-protective_stop-loop-i-preserved-goal,
     several-protective_stop-returns-clause-sound-goal
-from Rattle.controller.specs use Paced
+from Rattle.controller.specs use Paced, Told
 from Rattle.controller.types use control-Mode, control-Output, Following, Stopping
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.crate.proofs.Lists use
     asked-in, asked-out, drop-at, finished-more, in-front, kept-length, set-here, set-there, some-at, some-inside, take-set, woven-in, woven-length,
     woven-out
-from Rattle.joint_loop.crate.proofs.Slow use Stored, keeps-on, pace, planned-as, rate-as, since, slow, slow-now, slow-on
+from Rattle.joint_loop.crate.proofs.Slow use Stored, keeps-on, pace, planned-as, rate-as, fine, slow, slow-now, slow-on, slow-turned
 from Rattle.joint_loop.specs use
-    Arrived, Brakes-at, Calculates, Each, First-leaves, Woven, Goes, Keeps, Keeps-as, Leaves, Leaves-at, Limited, Lands, Moving, Rated, Slow, Sound, Within, all-finished, asked, begun,
+    Arrived, Brakes-at, Calculates, Each, First-leaves, Woven, Goes, Keeps, Keeps-as, Leaves, Leaves-at, Limited, Lands, Moving, Rated, Turns-at, turned, Slow, Sound, Within, all-finished, asked, begun,
     blank, braking, current, is-following, is-off, keeps, onward, spent, stays, unchanged, woven
 from Rattle.joint_loop.specs.Cycle use Did, Did-at
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
 use Rattle.joint_modes.specs as J
 from Rattle.joint_modes.specs use All-keep, Keeps-motion, rate, span, watched, watched-as
-from Rattle.joint_modes.types use joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, motion-Motion, Own, Shared
+from Rattle.joint_modes.specs.Jerk use JerkAt
+from Rattle.joint_modes.specs.Lemmas.Instants use readable
+from Rattle.joint_modes.specs.Clock use
+    ArrivesAt, BoundsAt, EndedAt, Ends-on, Later, Regular, StateAt, UnderwayAt, instant, on, Turned
+from Rattle.joint_modes.specs.Lemmas.Instants use cycle-pos, later-pos, on-nonneg, snap-pos
+from Rattle.joint_modes.specs.Timing use Each as Planned-each
+from Rattle.joint_modes.types use clock-Clock, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, motion-Motion, Own, Shared
 from Rattle.motion.specs use a-limit, over, value
 from Rattle.motion.specs.Lemmas.Raise use loose
 from Rattle.motion.specs.Stop use halt
@@ -35,7 +41,7 @@ from RattleGenerated.Prelude use
 from native.List use get_elem?, set
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
 from RattleFloats.Value use val
-from reals.Rational.Rat use 𝟘, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌+◌ as ◌⊞◌, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
 from std.Bool use Bool-discrete, false≢true
 from std.Logic use inl, inr
 from std.Option use some-injective
@@ -132,7 +138,7 @@ woven-fit now group (x ∷ hs) (j ∷ js) trs old fits all n h less at =
 -- The joints that plan_joints is asked about.
 pub several-calculate-weave-held-requires-clause-all {𝓁} : several-calculate-weave-held-requires-clause-all-goal {𝓁}
 several-calculate-weave-held-requires-clause-all k =
-    let kept = rw k.in-Ok.is at k.plan_joints.ensures.kept in
+    let kept = rw k.in-Ok.is at k.plan_joints_each.ensures.kept in
     let same : k.deref.result.now ≡ k.in-Ok.field-0 = grind (k.deref.ensures.value) in
     let joints : k.index.result.now ≡ take k.asked-some.result.1 k.asked-some.result.0 = grind (k.index.ensures.value) in
     ap length same ∙ kept-length _ _ kept ∙ ap length (joints ∙ k.asked-some.ensures.value)
@@ -146,26 +152,28 @@ several-calculate-returns k =
     let js = k.args.joints.now in
     let same : k.deref.result.now ≡ k.in-Ok.field-0 = grind (k.deref.ensures.value) in
     let joints : k.index.result.now ≡ take k.asked-some.result.1 k.asked-some.result.0 = grind (k.index.ensures.value) in
+    let z = k.args.timing.now in
     let now-is = k.current-now.ensures.value in
     let group-is = k.group_stays-group.ensures.value in
     let asks = joints ∙ k.asked-some.ensures.value ∙ ap₂ (λ a b. asked a b c.held js) now-is group-is in
-    let planned = subst (λ xs. J.Planned-fastest xs (Ok k.in-Ok.field-0)) asks (rw k.in-Ok.is at k.plan_joints.ensures.planned) in
-    let held-is : k.weave-held.result ≡ woven (current c js) (stays c js) c.held js k.in-Ok.field-0 ++ drop (length js) c.held =
+    let planned = subst₂ (λ xs pace. Planned-each xs pace (Ok k.in-Ok.field-0)) asks k.pace_of.ensures.value
+          (rw k.in-Ok.is at k.plan_joints_each.ensures.planned) in
+    let held-is : k.weave-held.result ≡ woven (current c js z) (stays c js) c.held js k.in-Ok.field-0 ++ drop (length js) c.held =
         k.weave-held.ensures.value
         ∙ ap (λ trs. woven k.current-now.result k.group_stays-group.result c.held js trs ++ drop (length js) c.held) same
         ∙ ap₂ (λ a b. woven a b c.held js k.in-Ok.field-0 ++ drop (length js) c.held) now-is group-is in
     let few : length js ≤ 32 = omega only (k.if-len-gt32.is, k.len.ensures.value) in
-    let base : ℕ → several-Controller = λ n. record { cycle = c.cycle; mode = Following; size = n; held = k.weave-held.result; } in
-    let made : Woven c js (base (length js)) =
-        (few, (k.in-Ok.field-0, planned, ap (λ hs. record { cycle = c.cycle; mode = Following; size = length js; held = hs; }) held-is)) in
+    let base : ℕ → several-Controller = λ n. record { cycle = c.cycle; mode = Following; timing = z; size = n; held = k.weave-held.result; } in
+    let made : Woven c js z (base (length js)) =
+        (few, k.timely.ensures.value k.if-not-timely.is, (k.in-Ok.field-0, planned, ap (λ hs. record { cycle = c.cycle; mode = Following; timing = z; size = length js; held = hs; }) held-is)) in
     let found = subst (λ n. First-leaves c.cycle n k.weave-held.result k.first_leaves.result) k.len-2.ensures.value k.first_leaves.ensures.value in
     elim k.match-first_leaves.branch [
       | inl w ↦
-        subst (Calculates c js) (sym w.value-is)
-          (subst (λ n. Calculates c js (Ok (base n))) (sym w.len-in-None.ensures.value)
+        subst (Calculates c js z) (sym w.value-is)
+          (subst (λ n. Calculates c js z (Ok (base n))) (sym w.len-in-None.ensures.value)
             (made, subst (First-leaves c.cycle (length js) k.weave-held.result) w.in-None-first_leaves.is found))
       | inr w ↦
-        subst (Calculates c js) (sym w.value-is)
+        subst (Calculates c js z) (sym w.value-is)
           (inr (inr (base (length js), w.in-Some-first_leaves.field-0, made, refl, refl,
                      subst (First-leaves c.cycle (length js) k.weave-held.result) w.in-Some-first_leaves.is found)))
     ]
@@ -180,7 +188,7 @@ several-calculate-returns-clause-sound k sound =
     let same : k.deref.result.now ≡ k.in-Ok.field-0 = grind (k.deref.ensures.value) in
     let joints : k.index.result.now ≡ take k.asked-some.result.1 k.asked-some.result.0 = grind (k.index.ensures.value) in
     let kept : All-keep (asked now group c.held js) trs =
-        subst₂ All-keep (joints ∙ k.asked-some.ensures.value) (sym same) (rw k.in-Ok.is at k.plan_joints.ensures.kept) in
+        subst₂ All-keep (joints ∙ k.asked-some.ensures.value) (sym same) (rw k.in-Ok.is at k.plan_joints_each.ensures.kept) in
     let few : length js ≤ 32 = omega only (k.if-len-gt32.is, k.len.ensures.value) in
     let old : now ≡ true → (n : ℕ) (h : several-Held) → n < length js → get_elem? c.held n ≡ Some h → Fit h =
         λ is n h less at.
@@ -198,41 +206,84 @@ several-calculate-returns-clause-sound k sound =
       | inl w ↦
         let none = subst (First-leaves c.cycle (length js) k.weave-held.result) w.in-None-first_leaves.is found in
         rw w.value-is
-          (subst (λ m. Sound (record { cycle = c.cycle; mode = Following; size = m; held = k.weave-held.result; }))
+          (subst (λ m. Sound (record { cycle = c.cycle; mode = Following; timing = k.args.timing.now; size = m; held = k.weave-held.result; }))
             (sym w.len-in-None.ensures.value)
             (sound.0, (λ n h less at. (fit n h less at).0),
              (λ n m h last less less' at at' watch.
                let a = fit n h less at in
                let b = fit m last less' at' in
-               slow c.cycle h last a.1 a.0 (rate-as _ last.joint.input last.motion b.0) (since h.count c.cycle k.ranges.c-cycle.0 sound.0)
+               slow c.cycle h last a.1 a.0 (rate-as _ last.joint.input last.motion b.0) (on-nonneg h.clock c.cycle (fine c.cycle k.ranges.c-cycle.0 sound.0))
                  watch (λ bad. none n (m, h, last, less, less', at, at', bad)))))
       | inr w ↦ rw w.value-is tt
     ]
 
 -- ---- One cycle.
 
-goes-on : (δ : Float) → Paced δ → 𝟘 ≺ val δ
-goes-on δ h back = lin (back & h.1) (reify atom) unfold follows in tt
+pub several-advance-later-requires {𝓁} : several-advance-later-requires-goal {𝓁}
+several-advance-later-requires k = fine k.args.cycle k.ranges.cycle.0 k.requires
+
+pub several-advance-sample-requires {𝓁} : several-advance-sample-requires-goal {𝓁}
+several-advance-sample-requires k = fine k.args.cycle k.ranges.cycle.0 k.requires
+
+pub several-advance-jerk-requires {𝓁} : several-advance-jerk-requires-goal {𝓁}
+several-advance-jerk-requires k =
+    let h = k.args.h.now in
+    let at = instant k.args.whole h.motion k.in-Some.field-0 k.args.cycle in
+    (fine k.args.cycle k.ranges.cycle.0 k.requires,
+     readable h.motion at k.in-Ok.field-0 (subst (StateAt h.motion at) k.in-Ok.is k.sample.ensures.exact))
+
+pub several-advance-returns {𝓁} : several-advance-returns-goal {𝓁}
+several-advance-returns k =
+    let h = k.args.h.now in
+    let δ = k.args.cycle in
+    let n = k.in-Some.field-0 in
+    let next = subst (Later δ h.clock) k.in-Some.is k.later.ensures.value in
+    let sampled = subst (StateAt h.motion (instant k.args.whole h.motion n δ)) k.in-Ok.is k.sample.ensures.exact in
+    let at = λ (P : ℚ → Type 0) (e : P (instant k.args.whole h.motion n δ)).
+        subst (λ m. P (instant k.args.whole h.motion m δ)) next.1 e in
+    (next.0,
+     (at (λ t. StateAt h.motion t (Ok k.in-Ok.field-0)) sampled,
+      (λ e. at (EndedAt h.motion) (k.ended-finished.ensures.value e)),
+      (λ e. at (UnderwayAt h.motion) (k.ended-finished.ensures.back e)), grind_qf,
+      at (λ t. JerkAt h.motion t k.jerk.result) k.jerk.ensures.exact),
+     subst (λ m. Told (on m δ) k.stamp.result) next.1 k.stamp.ensures.value,
+     (λ i. record { joint = (onward δ h k.in-Ok.field-0).joint; motion = h.motion; clock = next.1 i; }),
+     subst (λ m. on m δ ≡ spent δ h ⊞ value (to_bits δ)) next.1 next.2, cycle-pos δ (fine δ k.ranges.cycle.0 k.requires))
+
+begun-at : (δ : Float) (whole : Bool) (h : several-Held) (n : clock-Clock) → Regular δ → on n δ ≡ spent δ h ⊞ value (to_bits δ)
+    → 𝟘 ≺ instant whole h.motion n δ
+begun-at δ whole h n fine' is = snap-pos whole h.motion (on n δ) (later-pos h.clock n δ fine' is)
 
 pub several-advance-returns-clause-within {𝓁} : several-advance-returns-clause-within-goal {𝓁}
 several-advance-returns-clause-within k =
-    let bounds = subst (J.CycleBounds k.args.h.now.motion k.count.result k.args.cycle) k.in-Ok.is k.sample_cycle.ensures.bounds in
-    bounds (omega only (k.count.is), k.requires.0, goes-on k.args.cycle k.requires)
+    let h = k.args.h.now in
+    let n = k.in-Some.field-0 in
+    let next = subst (Later k.args.cycle h.clock) k.in-Some.is k.later.ensures.value in
+    subst (BoundsAt h.motion (instant k.args.whole h.motion n k.args.cycle)) k.in-Ok.is k.sample.ensures.bounds
+      (begun-at k.args.cycle k.args.whole h n (fine k.args.cycle k.ranges.cycle.0 k.requires) next.2)
+
+ends-on : (i : input-Input) (m : motion-Motion) → Keeps-motion i m → Ends-on i m
+ends-on i (Own tr) h = h.0.4
+ends-on i (Shared m) h = h
 
 pub several-advance-returns-clause-arrives {𝓁} : several-advance-returns-clause-arrives-goal {𝓁}
 several-advance-returns-clause-arrives k keeps done =
-    let arrives = subst (J.CycleArrives k.args.h.now.motion k.count.result k.args.cycle) k.in-Ok.is k.sample_cycle.ensures.arrives in
-    arrives k.args.h.now.joint.input
-      (k.ranges.h-joint-input-target-p.0, k.ranges.h-joint-input-target-v.0, k.ranges.h-joint-input-target-a.0) keeps
-      (omega only (k.count.is), k.requires.0, goes-on k.args.cycle k.requires) (k.ended-finished.ensures.value done)
+    let h = k.args.h.now in
+    let n = k.in-Some.field-0 in
+    let next = subst (Later k.args.cycle h.clock) k.in-Some.is k.later.ensures.value in
+    let arrives = subst (ArrivesAt h.motion (instant k.args.whole h.motion n k.args.cycle)) k.in-Ok.is k.sample.ensures.arrives in
+    arrives h.joint.input
+      (k.ranges.h-joint-input-target-p.0, k.ranges.h-joint-input-target-v.0, k.ranges.h-joint-input-target-a.0)
+      (ends-on h.joint.input h.motion keeps)
+      (begun-at k.args.cycle k.args.whole h n (fine k.args.cycle k.ranges.cycle.0 k.requires) next.2) (k.ended-finished.ensures.value done)
 
 -- Every place of the answer is what the loop says of it.
-did : (δ : Float) (fresh : Bool) (a : Option several-Held) (b : Option control-Output) (c : Option several-Held) → Did-at δ fresh a b c
-    → (h : several-Held) × (o : control-Output) × (next : several-Held) × (a ≡ Some h) × (b ≡ Some o) × (c ≡ Some next) × Did δ fresh h o next
-did δ fresh (Some h) (Some o) (Some next) d = (h, o, next, refl, refl, refl, d)
-did δ fresh None b c d = absurd d
-did δ fresh (Some h) None c d = absurd d
-did δ fresh (Some h) (Some o) None d = absurd d
+did : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option control-Output) (c : Option several-Held) → Did-at δ whole fresh a b c
+    → (h : several-Held) × (o : control-Output) × (next : several-Held) × (a ≡ Some h) × (b ≡ Some o) × (c ≡ Some next) × Did δ whole fresh h o next
+did δ whole fresh (Some h) (Some o) (Some next) d = (h, o, next, refl, refl, refl, d)
+did δ whole fresh None b c d = absurd d
+did δ whole fresh (Some h) None c d = absurd d
+did δ whole fresh (Some h) (Some o) None d = absurd d
 
 pub several-follow-loop-i-preserved {𝓁} : several-follow-loop-i-preserved-goal {𝓁}
 several-follow-loop-i-preserved k =
@@ -244,7 +295,7 @@ several-follow-loop-i-preserved k =
     let out-in = some-inside k.loop-i.joints i _ k.element-joints.is in
     let held-in = some-inside k.loop-i.held i _ k.element-held.is in
     let h = k.element-c-held.value in
-    let one : Did c.cycle k.args.fresh h o next =
+    let one : Did c.cycle c.timing.whole k.args.fresh h o next =
         ((rw k.in-Some.is at k.advance.ensures.value), (rw k.in-Some.is at k.advance.ensures.within),
          (rw k.in-Some.is at k.advance.ensures.arrives)) in
     let more : k.i.result ≡ suc i = omega only (k.i.is) in
@@ -254,14 +305,14 @@ several-follow-loop-i-preserved k =
        elim cases [
          | inl before ↦
            let other : n ≢ i = omega only (before) in
-           subst₂ (Did-at c.cycle k.args.fresh (get_elem? c.held n)) (sym (set-there k.loop-i.joints i n o other))
+           subst₂ (Did-at c.cycle c.timing.whole k.args.fresh (get_elem? c.held n)) (sym (set-there k.loop-i.joints i n o other))
              (sym (set-there k.loop-i.held i n next other)) (inv.1 n before)
          | inr here ↦
-           subst (λ m. Did-at c.cycle k.args.fresh (get_elem? c.held m) (get_elem? (set k.loop-i.joints i o) m)
+           subst (λ m. Did-at c.cycle c.timing.whole k.args.fresh (get_elem? c.held m) (get_elem? (set k.loop-i.joints i o) m)
                    (get_elem? (set k.loop-i.held i next) m)) (sym here)
-             (subst (λ x. Did-at c.cycle k.args.fresh x (get_elem? (set k.loop-i.joints i o) i) (get_elem? (set k.loop-i.held i next) i))
+             (subst (λ x. Did-at c.cycle c.timing.whole k.args.fresh x (get_elem? (set k.loop-i.joints i o) i) (get_elem? (set k.loop-i.held i next) i))
                (sym k.element-c-held.is)
-               (subst₂ (Did-at c.cycle k.args.fresh (Some h)) (sym (set-here k.loop-i.joints i o out-in))
+               (subst₂ (Did-at c.cycle c.timing.whole k.args.fresh (Some h)) (sym (set-here k.loop-i.joints i o out-in))
                  (sym (set-here k.loop-i.held i next held-in)) one))
        ]),
      (λ n least most.
@@ -282,22 +333,22 @@ several-follow-loop-i-preserved k =
 
 -- What the loop knows when it is done.
 abbrev Cycled : several-Controller → Bool → List control-Output → List several-Held → Type 0
-Cycled c fresh os hs = (n : ℕ) → n < c.size → Did-at c.cycle fresh (get_elem? c.held n) (get_elem? os n) (get_elem? hs n)
+Cycled c fresh os hs = (n : ℕ) → n < c.size → Did-at c.cycle c.timing.whole fresh (get_elem? c.held n) (get_elem? os n) (get_elem? hs n)
 
 -- The motion and the answer at a place of the next controller.
 here : (c : several-Controller) (fresh : Bool) (os : List control-Output) (hs : List several-Held) → Cycled c fresh os hs
     → (n : ℕ) (x : several-Held) → n < c.size → get_elem? hs n ≡ Some x
-    → (h : several-Held) × (o : control-Output) × (get_elem? c.held n ≡ Some h) × (get_elem? os n ≡ Some o) × Did c.cycle fresh h o x
-      × (x ≡ onward h o.state)
+    → (h : several-Held) × (o : control-Output) × (get_elem? c.held n ≡ Some h) × (get_elem? os n ≡ Some o) × Did c.cycle c.timing.whole fresh h o x
+      × (x ≡ onward c.cycle h o.state)
 here c fresh os hs cycled n x less at =
-    let d = did _ _ _ _ _ (cycled n less) in
+    let d = did _ _ _ _ _ _ (cycled n less) in
     let same : d.2 ≡ x = some-injective _ _ (sym d.5 ∙ at) in
-    (d.0, d.1, d.3, d.4, subst (λ y. Did c.cycle fresh d.0 d.1 y) same d.6, sym same ∙ d.6.0.2)
+    (d.0, d.1, d.3, d.4, subst (λ y. Did c.cycle c.timing.whole fresh d.0 d.1 y) same d.6, sym same ∙ d.6.0.3)
 
-watched-on : (h : several-Held) (s : input-State) → watched (onward h s).joint ≡ true → watched h.joint ≡ true
-watched-on h s w = at h.joint.mode w
+watched-on : (δ : Float) (h : several-Held) (s : input-State) → watched (onward δ h s).joint ≡ true → watched h.joint ≡ true
+watched-on δ h s w = at h.joint.mode w
   where
-    at : (m : joints-Mode) → watched-as m (onward h s).joint.input ≡ true → watched-as m h.joint.input ≡ true
+    at : (m : joints-Mode) → watched-as m (onward δ h s).joint.input ≡ true → watched-as m h.joint.input ≡ true
     at Off w = w
     at Time w = w
     at Line w = w
@@ -305,18 +356,18 @@ watched-on h s w = at h.joint.mode w
     at Independent w = w
 
 still-sound : (c : several-Controller) (fresh : Bool) (os : List control-Output) (hs : List several-Held) → Stored c.cycle
-    → Cycled c fresh os hs → Sound c → Sound (record { cycle = c.cycle; mode = c.mode; size = c.size; held = hs; })
+    → Cycled c fresh os hs → Sound c → Sound (record { cycle = c.cycle; mode = c.mode; timing = c.timing; size = c.size; held = hs; })
 still-sound c fresh os hs fit cycled sound =
     (sound.0,
      (λ n x less at.
        let e = here c fresh os hs cycled n x less at in
-       subst Keeps (sym e.5) (keeps-on e.0 e.1.state (sound.1 n e.0 less e.2))),
+       subst Keeps (sym e.5) (keeps-on c.cycle e.0 e.1.state (sound.1 n e.0 less e.2))),
      (λ n m x last less less' at at' w.
        let e = here c fresh os hs cycled n x less at in
        let f = here c fresh os hs cycled m last less' at' in
-       let w' : watched e.0.joint ≡ true = watched-on e.0 e.1.state (ap (λ y. watched y.joint) (sym e.5) ∙ w) in
+       let w' : watched e.0.joint ≡ true = watched-on c.cycle e.0 e.1.state (ap (λ y. watched y.joint) (sym e.5) ∙ w) in
        subst₂ (Slow c.cycle) (sym e.5) (sym f.5)
-         (slow-on c.cycle e.0 f.0 e.1.state f.1.state (pace c.cycle fit sound.0) (sound.2 n m e.0 f.0 less less' e.2 f.2 w'))))
+         (slow-on c.cycle e.0 f.0 e.1.state f.1.state (pace c.cycle fit sound.0) e.4.0.4 f.4.0.4 (sound.2 n m e.0 f.0 less less' e.2 f.2 w'))))
 
 limited-by : (i : input-Input) (m : motion-Motion) → Keeps-motion i m → J.Accelerates m (over 2 (10 ^ 12) (a-limit i))
 limited-by i (Own tr) h = h.0.1
@@ -327,21 +378,23 @@ Unended δ y = value (rate y.motion) ⊠ spent δ y ≼ span y.motion
 
 limited : (c : several-Controller) (fresh : Bool) (os : List control-Output) (hs : List several-Held) → Stored c.cycle
     → Cycled c fresh os hs → Sound c → (done new : Bool)
-    → Each (record { cycle = c.cycle; mode = c.mode; size = c.size; held = hs; })
+    → Each (record { cycle = c.cycle; mode = c.mode; timing = c.timing; size = c.size; held = hs; })
         (Ok (record { joints = os; finished = done; new_calculation = new; }))
-        (Limited (record { cycle = c.cycle; mode = c.mode; size = c.size; held = hs; }))
+        (Limited (record { cycle = c.cycle; mode = c.mode; timing = c.timing; size = c.size; held = hs; }))
 limited c fresh os hs fit cycled sound done new n x o less at at-o =
     let e = here c fresh os hs cycled n x less at in
     let o-is : e.1 ≡ o = some-injective _ _ (sym e.3 ∙ at-o) in
-    let after : several-Controller = record { cycle = c.cycle; mode = c.mode; size = c.size; held = hs; } in
+    let after : several-Controller = record { cycle = c.cycle; mode = c.mode; timing = c.timing; size = c.size; held = hs; } in
     subst₂ (λ y z. Limited after y z) (sym e.5) o-is
       ((λ on.
           let always = planned-as e.0.joint.mode e.0.joint.input e.0.motion (sound.1 n e.0 less e.2) on in
-          (subst (λ y. Within c.cycle y e.1) e.5 e.4.1).0 _ (limited-by e.0.joint.input e.0.motion always)),
+          (subst (λ y. Within c.cycle c.timing.whole y e.1) e.5 e.4.1).0 _ (limited-by e.0.joint.input e.0.motion always)),
        (λ w moving.
           let f = here c fresh os hs cycled moving.0 moving.1 moving.2 moving.3 in
-          slow-now c.cycle fresh e.0 f.0 (onward e.0 e.1.state) e.1 f.1.state (pace c.cycle fit sound.0)
-            (e.4.0.0, e.4.0.1, refl) (sound.2 n moving.0 e.0 f.0 less moving.2 e.2 f.2 (watched-on e.0 e.1.state w))
+          let was = watched-on c.cycle e.0 e.1.state w in
+          slow-now c.cycle c.timing.whole fresh e.0 f.0 (onward c.cycle e.0 e.1.state) e.1 f.1.state (pace c.cycle fit sound.0)
+            (on-nonneg e.0.clock c.cycle (fine c.cycle fit sound.0)) (sound.1 n e.0 less e.2) was
+            (e.4.0.0, e.4.0.1, e.4.0.2, refl, e.4.0.4, e.4.0.5) f.4.0.4 (sound.2 n moving.0 e.0 f.0 less moving.2 e.2 f.2 was)
             (subst (Unended c.cycle) f.5 moving.4)))
 
 pub several-follow-returns-clause-sound {𝓁} : several-follow-returns-clause-sound-goal {𝓁}
@@ -363,8 +416,8 @@ several-follow-returns-clause-arrives k sound n x o less at at-o on =
     subst₂ (λ y z. z.finished ≡ true → J.At-target y.joint.input z.state) (sym e.5) o-is
       (e.4.2 (planned-as e.0.joint.mode e.0.joint.input e.0.motion (sound.1 n e.0 less e.2) on'))
 
-pub several-update-returns-clause-sound {𝓁} : several-update-returns-clause-sound-goal {𝓁}
-several-update-returns-clause-sound k sound =
+pub several-update_timed-returns-clause-sound {𝓁} : several-update_timed-returns-clause-sound-goal {𝓁}
+several-update_timed-returns-clause-sound k sound =
     let base : Sound k.if-fresh.base = elim k.if-fresh.branch [
         | inl w ↦ subst Sound (sym w.base-is) ((rw w.in-Ok.is at w.calculate.ensures.sound) sound)
         | inr w ↦ subst Sound (sym w.base-is) sound
@@ -374,8 +427,8 @@ several-update-returns-clause-sound k sound =
       | inr w ↦ subst Sound (sym (k.end-c ∙ w.c-is)) sound
     ]
 
-pub several-update-returns-clause-limited {𝓁} : several-update-returns-clause-limited-goal {𝓁}
-several-update-returns-clause-limited k sound =
+pub several-update_timed-returns-clause-limited {𝓁} : several-update_timed-returns-clause-limited-goal {𝓁}
+several-update_timed-returns-clause-limited k sound =
     let base : Sound k.if-fresh.base = elim k.if-fresh.branch [
         | inl w ↦ subst Sound (sym w.base-is) ((rw w.in-Ok.is at w.calculate.ensures.sound) sound)
         | inr w ↦ subst Sound (sym w.base-is) sound
@@ -387,8 +440,8 @@ several-update-returns-clause-limited k sound =
       | inr w ↦ subst₂ (λ c r. Each c r (Limited c)) (sym (k.end-c ∙ w.c-is)) (sym w.value-is) tt
     ]
 
-pub several-update-returns-clause-arrives {𝓁} : several-update-returns-clause-arrives-goal {𝓁}
-several-update-returns-clause-arrives k sound =
+pub several-update_timed-returns-clause-arrives {𝓁} : several-update_timed-returns-clause-arrives-goal {𝓁}
+several-update_timed-returns-clause-arrives k sound =
     let base : Sound k.if-fresh.base = elim k.if-fresh.branch [
         | inl w ↦ subst Sound (sym w.base-is) ((rw w.in-Ok.is at w.calculate.ensures.sound) sound)
         | inr w ↦ subst Sound (sym w.base-is) sound
@@ -410,8 +463,8 @@ several-protective_stop-loop-i-preserved k =
     let tr = k.in-Ok.field-0 in
     let next = braking h l tr in
     let held-in = some-inside k.loop-i.held i _ k.element-held.is in
-    let new : several-Held = record { joint = record { mode = Independent; input = k.halt.result; }; motion = Own tr; count = 0; } in
-    let new-is : new ≡ next = ap (λ x. record { joint = record { mode = Independent; input = x; }; motion = Own tr; count = 0; }) k.halt.ensures.value in
+    let new : several-Held = record { joint = record { mode = Independent; input = k.halt.result; }; motion = Own tr; clock = record { count = 0; passed = 0; }; } in
+    let new-is : new ≡ next = ap (λ x. record { joint = record { mode = Independent; input = x; }; motion = Own tr; clock = record { count = 0; passed = 0; }; }) k.halt.ensures.value in
     (omega only (k.i.is, k.loop-i-test.is),
      (λ n less.
        let cases : (n < i) ⊎ (n ≡ i) = omega only (less, k.i.is) in
@@ -426,6 +479,34 @@ several-protective_stop-loop-i-preserved k =
                  (tr, (rw k.in-Ok.is at k.stop.ensures.stops), (rw k.in-Ok.is at k.stop.ensures.safe), new-is)))
        ]),
      (λ n least. set-there k.loop-i.held i n new (omega only (least, k.i.is)) ∙ inv.2 n (omega only (least, k.i.is))))
+
+pub several-all_turned-turned-requires {𝓁} : several-all_turned-turned-requires-goal {𝓁}
+several-all_turned-turned-requires k = fine k.args.cycle k.ranges.cycle.0 k.requires.unnamed-1
+
+pub several-all_turned-loop-i-preserved {𝓁} : several-all_turned-loop-i-preserved-goal {𝓁}
+several-all_turned-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let δ = k.args.cycle in
+    let inv = k.loop-i.invariant in
+    let hs = k.args.held.now in
+    let h = k.element-held.value in
+    let next : several-Held = record { joint = h.joint; motion = h.motion; clock = k.in-Some.field-0; } in
+    let turned-is = subst (Turned δ h.clock) k.in-Some.is k.turned.ensures.value in
+    let one : Turns-at δ (Some h) (Some next) =
+        ((λ j. record { joint = h.joint; motion = h.motion; clock = turned-is.0 j; }), turned-is.1) in
+    let out-in = some-inside k.loop-i.out i _ k.element-out.is in
+    (omega only (k.i.is, k.loop-i-test.is),
+     (λ n less.
+       let cases : (n < i) ⊎ (n ≡ i) = omega only (less, k.i.is) in
+       elim cases [
+         | inl before ↦
+           let other : n ≢ i = omega only (before) in
+           subst (Turns-at δ (get_elem? hs n)) (sym (set-there k.loop-i.out i n next other)) (inv.1 n before)
+         | inr here ↦
+           subst (λ m. Turns-at δ (get_elem? hs m) (get_elem? (set k.loop-i.out i next) m)) (sym here)
+             (subst₂ (Turns-at δ) (sym k.element-held.is) (sym (set-here k.loop-i.out i next out-in)) one)
+       ]),
+     (λ n least. set-there k.loop-i.out i n next (omega only (least, k.i.is)) ∙ inv.2 n (omega only (least, k.i.is))))
 
 -- A joint that brakes is in velocity control: its motion keeps to what `plan` promises, and nothing watches its speed limit.
 brakes-well : (a : Option several-Held) (b : Option input-Limits) (c : Option several-Held) → Brakes-at a b c → (h : several-Held)

@@ -34,6 +34,7 @@ using State = motion_state;        // p, v, a
 using Limits = motion_limits;      // v_max, a_max, j_max
 using Input = motion_input;        // control, current, target, limits
 using Output = motion_output;      // state, time, finished, new_calculation, jerk
+using Timing = motion_timing;      // min_duration, whole_cycles
 using Joint = motion_joint;        // mode, control, current, target, limits
 using Reason = motion_reason;      // rule (0: accepted), joint, value, text
 using Times = motion_times;        // seconds[]
@@ -231,6 +232,10 @@ public:
     }
 
     Result<Output> update(const Input &input) { return detail::call(Output{}, motion_controller_update, &raw_, &input); }
+    Result<Output> update(const Input &input, const Timing &timing) {  // ends when the timing allows
+        return detail::call(Output{}, motion_controller_update_timed, &raw_, &input, &timing);
+    }
+    Status set_cycle(double cycle) { return detail::status(motion_controller_set_cycle(&raw_, cycle)); }  // goes on along the same motion; refused after 2^56 s
     Status stop(const Limits &limits) { return detail::status(motion_controller_stop(&raw_, &limits)); }  // not ok(): NO STOP
     Status release() { return detail::status(motion_controller_release(&raw_)); }
 
@@ -369,7 +374,7 @@ struct JointsLimits : motion_joints_limits {
     }
 };
 
-// The control loop for several joints, with a protective stop of all of them. About 13.6 kB, without the heap.
+// The control loop for several joints, with a protective stop of all of them. About 14.1 kB, without the heap.
 class JointsController {
 public:
     static Result<JointsController> create(double cycle) {
@@ -387,6 +392,9 @@ public:
         output.count = static_cast<std::uint32_t>(raw_.size);  // not input.count, which a stop does not read
         return output;
     }
+
+    // Goes on along the same motions; refused if one has gone on for 2^56 s. If the input's `cycle` asks for whole cycles, set it as well.
+    Status set_cycle(double cycle) { return detail::status(motion_joints_controller_set_cycle(&raw_, cycle)); }
 
     Status stop(const motion_joints_limits &limits) {  // not ok(): NO JOINT STOPS
         std::uint32_t joint = MOTION_NO_JOINT;

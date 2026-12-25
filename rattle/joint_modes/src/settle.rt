@@ -1,0 +1,62 @@
+//! "All together if one is moving": a mode that is a choice between two others, made for the whole list. See "All together as soon as one
+//! arrives moving" in spec/loop-durations.md.
+
+use crate::joints::{Joint, Mode};
+
+ghost { from Rattle.joint_modes.specs.Settle use arrives, arriving, chosen, settled };
+
+#[total]
+fn none(x: f64) -> bool
+    ensures { result ≡ specs.zero x }
+{
+    x.to_bits() % 9223372036854775808 == 0
+}
+
+/// Whether the joint arrives moving and may wait for others or make them wait.
+#[total]
+pub fn arrives_moving(joint: &Joint) -> bool
+    ensures { result ≡ arrives joint.now }
+{
+    let alone = match joint.mode {
+        Mode::Independent => true,
+        Mode::Off => true,
+        _ => false,
+    };
+    !alone && !(none(joint.input.target.v) && none(joint.input.target.a))
+}
+
+/// The mode that such a joint has: `moving` says whether some joint of the list arrives moving.
+#[total]
+pub fn choice(moving: bool) -> Mode
+    ensures { result ≡ chosen moving }
+{
+    if moving { Mode::Time } else { Mode::Independent }
+}
+
+#[total]
+fn one_moving(joints: &[Joint]) -> bool
+    ensures { result ≡ arriving joints.now }
+{
+    for joint in joints {
+        if arrives_moving(joint) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Gives each joint i with `all[i]` the mode `Time` if some joint of the list arrives moving, and else `Independent`. The mode that it has
+/// before should be `Time`, so that it counts itself. The other joints stay as they are.
+#[total]
+pub fn settle(joints: &mut [Joint], all: &[bool])
+    ensures { joints.new ≡ settled (arriving joints.old) joints.old all.now }
+{
+    let mode = choice(one_moving(joints));
+    let mut i = 0;
+    while i < joints.len() && i < all.len() {
+        if all[i] {
+            joints[i] = Joint { mode, input: joints[i].input };
+        }
+        i += 1;
+    }
+}

@@ -1,92 +1,256 @@
 -- What the contracts of the control loop for one joint refuse, for every program, every controller and every input.
 from Prim.Native.Nat use suc, ◌^◌
-from RattleFloats.Ieee use Float
+from RattleFloats.Ieee use Float, eq
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, Ok, Result, false, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌
+    Bool, Err, Lift, Ok, Result, cond, false, true, ℕ, ⊤, eqb, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌&&◌
 from Rattle.controller.types use
     control-Controller, control-Mode, control-Output, Idle, Following, Stopping, Released
-from Rattle.controller.specs use Followed, Stepped, Stopped, Updated, UpdatedAs, follows, follows-at, onward, released, replanned, same, stopping
-from Rattle.motion.specs use Ended, SampledCycle, Underway
+from Rattle.controller.specs use
+    Asked, Followed, Paced, Recycled, Stepped, Stopped, Updated, UpdatedAs, ahead, alike, follows, follows-at, onward, reached, recycled, released,
+    replanned, same, stopping
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_modes.specs.Jerk use JerkAt
+from Rattle.joint_modes.specs.Lemmas.Instants use readable
+from Rattle.joint_modes.specs.Lemmas.Jerks use jerk-one
+from Rattle.joint_modes.specs.Clock use EndedAt, StateAt, UnderwayAt, instant, on, snap
+from Rattle.joint_modes.specs.Timing use Timely, pace-of
+from Rattle.joint_modes.types use clock-Clock, motion-Motion, Own, Shared, timing-Timing
+from Rattle.motion.specs use ticks-of, value
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Rounds use round_rat
+from RattleFloats.Solve.Rat use atom, follows as follows-from, lin, ◌&◌
+from RattleFloats.Value use val
+from native.Rat use total
+from reals.Rational.Rat use leb, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
 from Rattle.motion.specs.Raise use Planned
 from Rattle.motion.specs.Stop use Exactly, Halts, Inside, Limited, Stops
 from Rattle.brake.specs use Long
 from Rattle.motion.types use
     input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
-from std.Bool use false≢true
+from std.Bool use false≢true, not
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
 
--- ---- An error leaves the controller as it was.
+-- ---- An error leaves the controller as it was, its timing and its clock too.
 
-keeps-as : (b : Bool) (old new : control-Controller) (i : input-Input) (e : input-Error) → UpdatedAs b old i new (Err e) → new ≡ old
-keeps-as true old new i e h = h.lower.1
-keeps-as false old new i e (inl (_, _, h)) = h.1
-keeps-as false old new i e (inr (_, _, _, h)) = h
+keeps-as : (b : Bool) (old new : control-Controller) (i : input-Input) (w : timing-Timing) (e : input-Error) → UpdatedAs b old i w new (Err e) → new ≡ old
+keeps-as true old new i w e h = h.lower.1
+keeps-as false old new i w e (inl (_, (_, _, h))) = h.1
+keeps-as false old new i w e (inr (inl (_, (_, _, _, h)))) = h
+keeps-as false old new i w e (inr (inr h)) = h.lower.2
 
-pub error-keeps : (old new : control-Controller) (i : input-Input) (e : input-Error) → Updated old i new (Err e) → new ≡ old
-error-keeps old new i e h = keeps-as (follows old i) old new i e h
+pub error-keeps : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (e : input-Error) → Updated old i w new (Err e) → new ≡ old
+error-keeps old new i w e h = keeps-as (follows old i w) old new i w e h
 
 pub stop-error-keeps : (old new : control-Controller) (l : input-Limits) (e : input-Error) → Stopped old l new (Err e) → new ≡ old
 stop-error-keeps old new l e h = h.0
 
 -- ---- When it plans.
 
--- While the input is the expected one, the motion held goes on: nothing is planned, and no cycle is lost.
-pub no-replan : (old new : control-Controller) (i : input-Input) (out : control-Output) → follows old i ≡ true → Updated old i new (Ok out)
-    → (out.new_calculation ≡ false) × (new.trajectory ≡ old.trajectory) × (new.count ≡ old.count + 1)
-      × SampledCycle old.trajectory (old.count + 1) old.cycle (Ok out.state)
-no-replan old new i out is h =
-    let step = (subst (λ b. UpdatedAs b old i new (Ok out)) is h).lower in
-    (step.5, ap (λ c. c.trajectory) step.8, ap (λ c. c.count) step.8, step.2)
+abbrev is-ok : Result control-Output input-Error → Type 0
+is-ok (Ok _) = ⊤
+is-ok (Err _) = ⊥
 
--- A changed input is never answered from the old motion: a plan for this very input is followed from its first cycle on.
-pub no-stale : (old new : control-Controller) (i : input-Input) (out : control-Output) → follows old i ≡ false → Updated old i new (Ok out)
-    → (out.new_calculation ≡ true) × (new.count ≡ 1)
-      × ((tr : sample-Trajectory) × Planned i (Ok tr) × (new.trajectory ≡ tr) × SampledCycle tr 1 old.cycle (Ok out.state))
-no-stale old new i out is h = at (subst (λ b. UpdatedAs b old i new (Ok out)) is h)
+ok-err : (out : control-Output) (e : input-Error) → Ok out ≡ Err e → ⊥
+ok-err out e p = subst is-ok p tt
+
+-- While the input and the timing are those held, the motion goes on: nothing is planned, and the time on it is one cycle time later. So a
+-- minimum duration is not counted down, and no cycle is lost.
+pub no-replan : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → follows old i w ≡ true
+    → Updated old i w new (Ok out)
+    → (out.new_calculation ≡ false) × (new.motion ≡ old.motion) × (new.timing ≡ old.timing)
+      × (reached new ≡ ahead old) × (on new.clock old.cycle ≡ on old.clock old.cycle ⊞ value (to_bits old.cycle))
+      × StateAt old.motion (ahead old) (Ok out.state)
+no-replan old new i w out is h =
+    let step = (subst (λ b. UpdatedAs b old i w new (Ok out)) is h).lower in
+    (step.5, ap (λ c. c.motion) step.7, ap (λ c. c.timing) step.7, ap reached step.7, step.8, step.2)
+
+-- What a call that plans has done: the timing is one, a motion for this very input and this very timing is followed from its first cycle on.
+planned-step : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → follows old i w ≡ false
+    → Updated old i w new (Ok out)
+    → Timely w × ((m : motion-Motion) × Asked i (pace-of w old.cycle) (Ok m) × Followed (replanned old i w m) true (Ok (out, new)))
+planned-step old new i w out is h = at (subst (λ b. UpdatedAs b old i w new (Ok out)) is h)
   where
-    at : UpdatedAs false old i new (Ok out)
-        → (out.new_calculation ≡ true) × (new.count ≡ 1)
-          × ((tr : sample-Trajectory) × Planned i (Ok tr) × (new.trajectory ≡ tr) × SampledCycle tr 1 old.cycle (Ok out.state))
-    at (inl (tr, plan, step)) = (step.5, ap (λ c. c.count) step.8, (tr, plan, ap (λ c. c.trajectory) step.8, step.2))
-    at (inr (e, _, is, _)) = absurd (ok-err is)
-      where
-        is-ok : Result control-Output input-Error → Type 0
-        is-ok (Ok _) = ⊤
-        is-ok (Err _) = ⊥
+    at : UpdatedAs false old i w new (Ok out)
+        → Timely w × ((m : motion-Motion) × Asked i (pace-of w old.cycle) (Ok m) × Followed (replanned old i w m) true (Ok (out, new)))
+    at (inl (timely, (m, plan, step))) = (timely, (m, plan, step))
+    at (inr (inl (_, (e, _, is, _)))) = absurd (ok-err out e is)
+    at (inr (inr h)) = absurd (ok-err out InvalidInput h.lower.1)
 
-        ok-err : Ok out ≡ Err e → ⊥
-        ok-err p = subst is-ok p tt
+-- A changed input or timing is never answered from the old motion. So no program ignores the timing: the motion is one that the pace gives.
+pub no-stale : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → follows old i w ≡ false
+    → Updated old i w new (Ok out)
+    → (out.new_calculation ≡ true) × (new.clock ≡ record { count = 1; passed = 0; }) × (new.timing ≡ w)
+      × ((m : motion-Motion) × Asked i (pace-of w old.cycle) (Ok m) × (new.motion ≡ m)
+         × StateAt m (instant w.whole m (record { count = 1; passed = 0; }) old.cycle) (Ok out.state))
+no-stale old new i w out is h =
+    let s = planned-step old new i w out is h in
+    let step = s.1.2 in
+    (step.5, ap (λ c. c.clock) step.7, ap (λ c. c.timing) step.7, (s.1.0, s.1.1, ap (λ c. c.motion) step.7, step.2))
 
--- `finished` is not said before the motion has ended, neither in the first cycle after a plan nor later.
-pub no-early-end : (old new : control-Controller) (i : input-Input) (out : control-Output) → Updated old i new (Ok out)
-    → Underway new.trajectory new.count new.cycle → out.finished ≢ true
-no-early-end old new i out h under done = at (follows old i) h
+-- Another timing is a changed request, unless the axis is stopping: a changed minimum does not go unnoticed.
+pub no-deaf-timing : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → old.mode ≢ Stopping
+    → alike old.timing w ≡ false → Updated old i w new (Ok out) → out.new_calculation ≡ true
+no-deaf-timing old new i w out going other h = (no-stale old new i w out (at old.mode going) h).0
   where
-    ended : (base : control-Controller) (fresh : Bool) → Followed base fresh (Ok (out, new)) → ⊥
-    ended base fresh step =
-        let over : Ended new.trajectory new.count new.cycle =
-          subst (λ c. Ended c.trajectory c.count c.cycle) (sym step.8) (step.3 done) in
-        under over
-
-    at : (b : Bool) → UpdatedAs b old i new (Ok out) → ⊥
-    at true h = ended old false h.lower
-    at false (inl (tr, _, step)) = ended (replanned old i tr) true step
-    at false (inr (e, _, is, _)) = subst is-ok is tt
+    at : (m : control-Mode) → m ≢ Stopping → follows-at m old i w ≡ false
+    at Idle going = refl
+    at Following going = ap (λ b. same old.expected i && b) other ∙ last (same old.expected i)
       where
-        is-ok : Result control-Output input-Error → Type 0
-        is-ok (Ok _) = ⊤
-        is-ok (Err _) = ⊥
+        last : (b : Bool) → (b && false) ≡ false
+        last true = refl
+        last false = refl
+    at Stopping going = absurd (going refl)
+    at Released going = refl
+
+-- A timing that is none, such as a negative minimum, gives no answer unless the axis is stopping.
+pub no-wrong-timing : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → follows old i w ≡ false
+    → ¬ (Timely w) → ¬ (Updated old i w new (Ok out))
+no-wrong-timing old new i w out is bad h = bad (planned-step old new i w out is h).0
+
+-- `finished` is said exactly when the motion has ended at the instant commanded, in the first cycle after a plan and later.
+step-of : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → Updated old i w new (Ok out)
+    → (base : control-Controller) × (fresh : Bool) × Followed base fresh (Ok (out, new))
+step-of old new i w out h = at (follows old i w) refl
+  where
+    at : (b : Bool) → follows old i w ≡ b → (base : control-Controller) × (fresh : Bool) × Followed base fresh (Ok (out, new))
+    at true is = (old, false, (subst (λ b. UpdatedAs b old i w new (Ok out)) is h).lower)
+    at false is = let s = planned-step old new i w out is h in (replanned old i w s.1.0, true, s.1.2)
+
+pub no-early-end : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → Updated old i w new (Ok out)
+    → UnderwayAt new.motion (reached new) → out.finished ≢ true
+no-early-end old new i w out h under done =
+    let s = step-of old new i w out h in
+    let over : EndedAt new.motion (reached new) = subst (λ c. EndedAt c.motion (reached c)) (sym s.2.7) (s.2.3 done) in
+    under over
+
+pub no-late-end : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → Updated old i w new (Ok out)
+    → EndedAt new.motion (reached new) → out.finished ≢ false
+no-late-end old new i w out h over going =
+    let s = step-of old new i w out h in
+    let under : UnderwayAt new.motion (reached new) = subst (λ c. UnderwayAt c.motion (reached c)) (sym s.2.7) (s.2.4 going) in
+    under over
+
+-- ---- The last cycle.
+
+-- With whole cycles, an instant past the number before the end counts as the end: n δ may lie a rounding step before it.
+pub last-is-the-end : (c : control-Controller) (m : sample-Shared) → c.motion ≡ Shared m → c.timing.whole ≡ true
+    → leb (on c.clock c.cycle) (value (m.t - 1)) ≡ false → leb (on c.clock c.cycle) (value m.t) ≡ true → reached c ≡ value m.t
+last-is-the-end c m is whole past before =
+    let t = on c.clock c.cycle in
+    ap₂ (λ w x. snap w x t) whole is
+    ∙ ap (λ b. cond (not b && leb t (value m.t)) (value m.t) t) past
+    ∙ ap (λ b. cond b (value m.t) t) before
+
+-- Without them no instant is moved.
+pub no-moved-instant : (c : control-Controller) → c.timing.whole ≡ false → reached c ≡ on c.clock c.cycle
+no-moved-instant c whole = ap (λ w. snap w c.motion (on c.clock c.cycle)) whole ∙ stays c.motion
+  where
+    stays : (m : motion-Motion) → snap false m (on c.clock c.cycle) ≡ on c.clock c.cycle
+    stays (Own tr) = refl
+    stays (Shared m) = refl
+
+-- ---- Another cycle time.
+
+-- The motion does not jump and does not begin again: the time on it is the same to the last bit, and the motion, the request, the timing and the mode
+-- are those from before.
+pub no-jump : (old new : control-Controller) (δ : Float) (u : ⊤) → Recycled old δ new (Ok u)
+    → (on new.clock new.cycle ≡ on old.clock old.cycle) × (new.motion ≡ old.motion) × (new.expected ≡ old.expected) × (new.timing ≡ old.timing)
+      × (new.mode ≡ old.mode)
+no-jump old new δ u (_, _, inl (_, is)) =
+    (ap (λ c. on c.clock c.cycle) is, ap (λ c. c.motion) is, ap (λ c. c.expected) is, ap (λ c. c.timing) is, ap (λ c. c.mode) is)
+no-jump old new δ u (_, _, inr (_, is, time)) =
+    (time new.cycle, ap (λ c. c.motion) is, ap (λ c. c.expected) is, ap (λ c. c.timing) is, ap (λ c. c.mode) is)
+
+-- It takes the cycle time that is asked for, whatever its zeros and bits: they are equal as numbers.
+pub takes-the-cycle : (old new : control-Controller) (δ : Float) (u : ⊤) → Recycled old δ new (Ok u) → (new.cycle ≡ δ) ⊎ (eq δ new.cycle ≡ true)
+takes-the-cycle old new δ u (_, _, inl (same, is)) = inr (ap (λ c. eq δ c.cycle) is ∙ same)
+takes-the-cycle old new δ u (_, _, inr (_, is, _)) = inl (ap (λ c. c.cycle) is)
+
+-- It is no reason to plan: the request that was followed is followed.
+pub no-new-plan : (old new : control-Controller) (δ : Float) (u : ⊤) (i : input-Input) (w : timing-Timing) → Recycled old δ new (Ok u)
+    → follows new i w ≡ follows old i w
+no-new-plan old new δ u i w (_, _, inl (_, is)) = ap (λ c. follows c i w) is
+no-new-plan old new δ u i w (_, _, inr (_, is, _)) = ap (λ c. follows c i w) is ∙ at old.mode
+  where
+    at : (m : control-Mode) → follows-at m (recycled old δ) i w ≡ follows-at m old i w
+    at Idle = refl
+    at Following = refl
+    at Stopping = refl
+    at Released = refl
+
+-- A cycle time out of range is refused, and an error changes nothing.
+pub no-wrong-cycle : (old new : control-Controller) (δ : Float) (u : ⊤) → ¬ (Paced δ) → ¬ (Recycled old δ new (Ok u))
+no-wrong-cycle old new δ u bad h = bad h.0
+
+pub cycle-error-keeps : (old new : control-Controller) (δ : Float) (e : input-Error) → Recycled old δ new (Err e) → new ≡ old
+cycle-error-keeps old new δ InvalidInput h = h.0
+cycle-error-keeps old new δ NoMotion h = elim h [ ]
+cycle-error-keeps old new δ Unbounded h = elim h [ ]
+cycle-error-keeps old new δ LimitRange h = elim h [ ]
+cycle-error-keeps old new δ TrajectoryDuration h = absurd h
+
+-- ---- The time in the answer.
+
+-- It is the one number that the exact time on the motion rounds to, to nearest: rounding it toward zero, where that is another number, is refused,
+-- before a change of the cycle time and after it.
+pub no-other-rounding : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → Updated old i w new (Ok out)
+    → out.time ≡ round_rat binary64 (on new.clock new.cycle)
+no-other-rounding old new i w out h =
+    let s = step-of old new i w out h in
+    s.2.6.2 ∙ ap (λ δ. round_rat binary64 (on new.clock δ)) (sym (ap (λ c. c.cycle) s.2.7))
+
+-- The jerk is that from the exact time on, before a change of the cycle time and after it: no other number is allowed, such as the jerk at the
+-- count times the new cycle time, at the rounded time, or one cycle before.
+pub no-other-jerk : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) (jerk : Float)
+    → Updated old i w new (Ok out) → JerkAt new.motion (reached new) jerk → out.jerk ≡ jerk
+no-other-jerk old new i w out jerk h other =
+    let s = step-of old new i w out h in
+    let held : JerkAt new.motion (reached new) out.jerk = subst (λ c. JerkAt c.motion (reached c) out.jerk) (sym s.2.7) s.2.10 in
+    let state : StateAt new.motion (reached new) (Ok out.state) = subst (λ c. StateAt c.motion (reached c) (Ok out.state)) (sym s.2.7) s.2.2 in
+    jerk-one new.motion (reached new) out.jerk jerk (readable new.motion _ out.state state) held other
+
+-- It does not go down from one call to the next one that follows, also if the cycle time has been changed between them.
+pub no-time-back : (old mid turned new : control-Controller) (i j : input-Input) (w v : timing-Timing) (δ : Float) (u : ⊤) (out next : control-Output)
+    → Updated old i w mid (Ok out) → Recycled mid δ turned (Ok u) → follows turned j v ≡ true → Updated turned j v new (Ok next)
+    → val out.time ≼ val next.time
+no-time-back old mid turned new i j w v δ u out next h change is h' =
+    let one = step-of old mid i w out h in
+    let two = (subst (λ b. UpdatedAs b turned j v new (Ok next)) is h').lower in
+    let same : on turned.clock turned.cycle ≡ on mid.clock one.0.cycle =
+        (no-jump mid turned δ u change).0 ∙ ap (λ c. on mid.clock c.cycle) one.2.7 in
+    let later : on mid.clock one.0.cycle ≼ on new.clock turned.cycle =
+        lin (two.8 & same & total _ _ two.9) (reify atom) (unfold follows-from in tt) in
+    lin (fl_mono binary64 _ _ later & one.2.6.1 & two.6.1) (reify atom) (unfold follows-from in tt)
+
+-- Another cycle time gives no new cycles: the count goes on, and at 2^53 no call that follows is answered.
+pub no-fresh-count : (old new : control-Controller) (δ : Float) (u : ⊤) → Recycled old δ new (Ok u) → new.clock.count ≡ old.clock.count
+no-fresh-count old new δ u (_, _, inl (_, is)) = ap (λ c. c.clock.count) is
+no-fresh-count old new δ u (_, _, inr (_, is, _)) = ap (λ c. c.clock.count) is ∙ kept (eqb old.clock.passed 0)
+  where
+    X : clock-Clock
+    X = record { count = old.clock.count; passed = old.clock.count * ticks-of old.cycle; }
+
+    kept : (b : Bool) → (cond b X old.clock).count ≡ old.clock.count
+    kept true = refl
+    kept false = refl
+
+pub no-endless-count : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → follows old i w ≡ true
+    → 2 ^ 53 ≤ old.clock.count → ¬ (Updated old i w new (Ok out))
+no-endless-count old new i w out is full h =
+    let room = (subst (λ b. UpdatedAs b old i w new (Ok out)) is h).lower.1 in absurd (omega only (full, room.0))
 
 -- ---- The stop.
 
--- During a stop the answer that is allowed does not depend on the input.
-pub stop-ignores-input : (old new : control-Controller) (i other : input-Input) (r : Result control-Output input-Error)
-    → old.mode ≡ Stopping → Updated old i new r → Updated old other new r
-stop-ignores-input old new i other r is h =
-    let braking : (x : input-Input) → follows old x ≡ true = λ x. ap (λ m. follows-at m old x) is in
-    let step = (subst (λ b. UpdatedAs b old i new r) (braking i) h).lower in
-    subst (λ b. UpdatedAs b old other new r) (sym (braking other)) (record { lower = step })
+-- During a stop the answer that is allowed does not depend on the input or its timing.
+pub stop-ignores-input : (old new : control-Controller) (i other : input-Input) (w v : timing-Timing) (r : Result control-Output input-Error)
+    → old.mode ≡ Stopping → Updated old i w new r → Updated old other v new r
+stop-ignores-input old new i other w v r is h =
+    let braking : (x : input-Input) (t : timing-Timing) → follows old x t ≡ true = λ x t. ap (λ m. follows-at m old x t) is in
+    let step = (subst (λ b. UpdatedAs b old i w new r) (braking i w) h).lower in
+    subst (λ b. UpdatedAs b old other v new r) (sym (braking other v)) (record { lower = step })
 
 -- A stop is not refused from a state within the limits, unless every stop there takes more than 7000 s.
 pub stop-refuses-only-long : (old new : control-Controller) (l : input-Limits) (e : input-Error) → old.mode ≢ Idle → Limited l
@@ -103,43 +267,39 @@ stop-refuses-only-long old new l LimitRange moving fair within (_, inr (_, (_, o
 
 -- An accepted stop is followed from its start on, and from a state within the limits it keeps them exactly and ends at rest.
 pub stop-brakes : (old new : control-Controller) (l : input-Limits) (u : ⊤) → Inside old.expected.current l → Stopped old l new (Ok u)
-    → (new.mode ≡ Stopping) × (new.count ≡ 0) × Exactly old.expected.current l new.trajectory
+    → (new.mode ≡ Stopping) × (new.clock ≡ record { count = 0; passed = 0; })
+      × ((tr : sample-Trajectory) × (new.motion ≡ Own tr) × Exactly old.expected.current l tr)
 stop-brakes old new l u within (_, (tr, _, halts, is)) =
-    (ap (λ c. c.mode) is, ap (λ c. c.count) is, subst (λ c. Exactly old.expected.current l c.trajectory) (sym is) (halts.1 within))
+    (ap (λ c. c.mode) is, ap (λ c. c.clock) is, (tr, ap (λ c. c.motion) is, halts.1 within))
 
 -- ---- What a new controller holds.
 
 -- The contract of `controller` leaves the request and the motion of a new controller open. No answer depends on them,
-pub idle-forgets : (old other new : control-Controller) (i : input-Input) (out : control-Output)
-    → old.mode ≡ Idle → other.mode ≡ Idle → other.cycle ≡ old.cycle → Updated old i new (Ok out) → Updated other i new (Ok out)
-idle-forgets old other new i out idle idle' pace h =
-    let from = subst (λ b. UpdatedAs b old i new (Ok out)) (ap (λ m. follows-at m old i) idle) h in
-    subst (λ b. UpdatedAs b other i new (Ok out)) (sym (ap (λ m. follows-at m other i) idle')) (at from)
+pub idle-forgets : (old other new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output)
+    → old.mode ≡ Idle → other.mode ≡ Idle → other.cycle ≡ old.cycle → Updated old i w new (Ok out) → Updated other i w new (Ok out)
+idle-forgets old other new i w out idle idle' pace h =
+    let s = planned-step old new i w out (ap (λ m. follows-at m old i w) idle) h in
+    subst (λ b. UpdatedAs b other i w new (Ok out)) (sym (ap (λ m. follows-at m other i w) idle'))
+      (inl (s.0, (s.1.0, subst (λ δ. Asked i (pace-of w δ) (Ok s.1.0)) (sym pace) s.1.1,
+                  subst (λ b. Followed b true (Ok (out, new))) (base old other i w s.1.0 pace) s.1.2)))
   where
-    base : (tr : sample-Trajectory) → replanned old i tr ≡ replanned other i tr
-    base tr = ap (λ δ. record { cycle = δ; count = 0; mode = Following; expected = i; trajectory = tr }) (sym pace)
-
-    at : UpdatedAs false old i new (Ok out) → UpdatedAs false other i new (Ok out)
-    at (inl (tr, plan, step)) = inl (tr, plan, subst (λ b. Followed b true (Ok (out, new))) (base tr) step)
-    at (inr (e, plan, is, _)) = inr (e, plan, is, absurd (never e is))
-      where
-        is-ok : Result control-Output input-Error → Type 0
-        is-ok (Ok _) = ⊤
-        is-ok (Err _) = ⊥
-
-        never : (e : input-Error) → Ok out ≡ Err e → ⊥
-        never e p = subst is-ok p tt
+    base : (old other : control-Controller) (i : input-Input) (w : timing-Timing) (m : motion-Motion) → other.cycle ≡ old.cycle
+        → replanned old i w m ≡ replanned other i w m
+    base old other i w m pace =
+        ap (λ δ. record { cycle = δ; clock = record { count = 0; passed = 0; }; mode = Following; timing = w; expected = i; motion = m; }) (sym pace)
 
 -- and no error: the other controller refuses the same input with the same error, and is left as it was.
-pub idle-refuses : (old other new : control-Controller) (i : input-Input) (e : input-Error)
-    → old.mode ≡ Idle → other.mode ≡ Idle → other.cycle ≡ old.cycle → Updated old i new (Err e) → Updated other i other (Err e)
-idle-refuses old other new i e idle idle' pace h =
-    let from = subst (λ b. UpdatedAs b old i new (Err e)) (ap (λ m. follows-at m old i) idle) h in
-    subst (λ b. UpdatedAs b other i other (Err e)) (sym (ap (λ m. follows-at m other i) idle')) (at from)
+pub idle-refuses : (old other new : control-Controller) (i : input-Input) (w : timing-Timing) (e : input-Error)
+    → old.mode ≡ Idle → other.mode ≡ Idle → other.cycle ≡ old.cycle → Updated old i w new (Err e) → Updated other i w other (Err e)
+idle-refuses old other new i w e idle idle' pace h =
+    let from = subst (λ b. UpdatedAs b old i w new (Err e)) (ap (λ m. follows-at m old i w) idle) h in
+    subst (λ b. UpdatedAs b other i w other (Err e)) (sym (ap (λ m. follows-at m other i w) idle')) (at from)
   where
-    base : (tr : sample-Trajectory) → replanned old i tr ≡ replanned other i tr
-    base tr = ap (λ δ. record { cycle = δ; count = 0; mode = Following; expected = i; trajectory = tr }) (sym pace)
+    base : (m : motion-Motion) → replanned old i w m ≡ replanned other i w m
+    base m = ap (λ δ. record { cycle = δ; clock = record { count = 0; passed = 0; }; mode = Following; timing = w; expected = i; motion = m; }) (sym pace)
 
-    at : UpdatedAs false old i new (Err e) → UpdatedAs false other i other (Err e)
-    at (inl (tr, plan, step)) = inl (tr, plan, (subst (λ b. Followed b true (Err e)) (base tr) step.0, refl))
-    at (inr (why, plan, is, _)) = inr (why, plan, is, refl)
+    at : UpdatedAs false old i w new (Err e) → UpdatedAs false other i w other (Err e)
+    at (inl (timely, (m, plan, step))) =
+        inl (timely, (m, subst (λ δ. Asked i (pace-of w δ) (Ok m)) (sym pace) plan, (subst (λ b. Followed b true (Err e)) (base m) step.0, refl)))
+    at (inr (inl (timely, (why, plan, is, _)))) = inr (inl (timely, (why, subst (λ δ. Asked i (pace-of w δ) (Err why)) (sym pace) plan, is, refl)))
+    at (inr (inr h)) = inr (inr (record { lower = (h.lower.0, h.lower.1, refl) }))

@@ -70,6 +70,8 @@ for (bool finished = false; !finished;) {
 
 - **Errors:** what can fail returns a `motion::Result`. Ask it for `ok()`, `error()` and `joint()`, which throws nothing, or call
   `value()`, which throws `motion::Exception` if there is none. `motion::check(input)` has [the reason](#why-an-input-is-refused).
+- **Durations:** `controller.update(input, {min_duration, whole_cycles})` has [the timing](#once-per-control-cycle) of one joint; for several joints it is in
+  `joints.min_duration` and `joints.cycle`. Both controllers have `set_cycle(seconds)`.
 - **Joints:** their number is known when the program runs. The numbers come from and go to any container with `size()` and
   `[]`: `std::vector`, `std::array`, an Eigen vector. Containers of different sizes, or for more than 32 joints, are refused as `invalid_input`.
 - **Questions about a motion** are methods of `motion::Trajectory` and `motion::Move`: `extrema()`, `first_time_at(position, after)`, `first_time_at_speed(speed, after)`
@@ -149,15 +151,15 @@ for one joint or any joint of `plan_axes` or `plan_joints`:
 - At a switch it is the jerk of the phase that begins there. From the end of the motion on it is 0.
 - Without a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time.
 - Where the acceleration or the speed jumps the jerk would be infinite: this is the jerk right after the jump, 0 without a jerk limit.
-- It is exact, not rounded: 0, or the jerk of the trajectory with its sign. Only for a joint in a group that moves it is rounded toward zero, because
-  there it is a mix of the jerks of two motions, scaled on a line. It changes where either of the two switches.
+- It is exact, not rounded: 0, or the jerk of the trajectory with its sign. It is rounded toward zero for a joint in a group that moves, and in the control loops for every motion that was planned with
+  `min_duration` or `whole_cycles`, also of a single joint: there it is a mix of the jerks of two motions, scaled on a line. It changes where either of the two switches.
 
 It is proved that right after `t` the exact acceleration changes by exactly this jerk times the time, and that its size
 is at most `j_max` until the motion ends. For a joint in a group that moves the first is proved of the number before it is rounded, and
 the second is not stated by the contract of the jerk.
 
 The outputs of both control loops have it too, as `jerk`: the jerk from the time of the commanded state on, 0 once the motion has ended.
-The time is the exact product of count and cycle time, so near a switch it can differ from `trajectory.jerk(k * cycle)`, whose time is
+The time is the exact one, the product of count and cycle time or the sum of the cycle times if that has changed, so near a switch it can differ from `trajectory.jerk(k * cycle)`, whose time is
 rounded. `motion_state` still holds position, velocity and acceleration only.
 
 ## How far a motion goes, and when it is at a position
@@ -211,6 +213,13 @@ while True:
 
 - While the commanded state is passed back and nothing else changes, the same motion is followed. Any other change of
   the input plans again, from the state that is passed in.
+- `controller.update(..., min_duration=2.0)` lets the motion end after 2 s or later, counted from the cycle in which the request is new, and
+  `whole_cycles=True` lets it end exactly in a control cycle. While all arguments stay the same nothing is planned again
+  ([spec](../spec/loop-durations.md)). A joint that is at rest at its target already has arrived in the first cycle, whatever the two are. Any other joint is then planned as a group of one, and
+  infinite limits and limits of 0 count as in [a group](#several-joints): with neither an acceleration nor a jerk limit it needs a speed limit, and a limit of 0 can leave only one duration,
+  which is `TrajectoryDuration` if the two do not allow it.
+- `controller.set_cycle(seconds)` changes the cycle time between two updates. The loop goes on along the same motion. The times add up exactly, and `output.time`, which is the exact time
+  rounded to nearest, never goes down on one motion. The cycles are counted on, at most 2⁵³ for one motion. Only a motion that has gone on for 2⁵⁶ s, two thousand million years, refuses another cycle time.
 - `controller.stop(v_max, a_max, j_max)` is the protective stop: from the next `update` on, the axis brakes to rest
   whatever the input says, until `controller.release()`. `motion.stop(state, ...)` gives the same stop as a trajectory.
   During a stop the arguments of `update` are not read, so they may be anything, `None` or a null pointer included.
@@ -342,7 +351,13 @@ while True:
   leads there from these states. Such a plan took 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32 ([measured](../rattle/joint_loop/NOTES.md#time-per-call)), and several times that where a detour is [avoided](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
 - **To a target in motion, change a joint only when it has a new target.** A commanded state is rounded, and can miss by a hair the only motion that is as fast. Then the rule of
   [the next section](#a-start-that-misses-a-limit-by-its-rounding) saves the detour, but each new plan uses up some of its room. A joint that is passed back unchanged keeps its motion and needs none of it.
-- The settings `min_duration` and `cycle` of `plan_joints` do not exist here: the loop asks for the least time. In C a value other than 0 is refused.
+- `controller.update(joints, min_duration=2.0)` lets no joint arrive before 2 s, counted from the cycle in which this request is new, and `whole_cycles=True`
+  lets every motion end exactly in a control cycle. Both count for each joint that has to move, also for one that is `"independent"`, or `"time_if_necessary"` with a target at rest: it waits for no other joint, but ends no earlier than that. (In
+  `plan_joints` they are about the group alone.) A target that changes counts the minimum anew for the joints that are planned again. A joint that is at rest at its target has arrived in the first cycle, whatever the two are.
+  A negative `min_duration` is refused also if no joint would use it. For infinite limits and limits of 0 the rules are those of the loop for one joint.
+- The mode `"all_if_moving"` lets all joints arrive together as soon as one of them arrives moving, and else each in its own time. With `"moving_together"` (the same as `"time_if_necessary"`)
+  only those that arrive moving wait for each other.
+- `controller.set_cycle(seconds)` changes the cycle time between two updates. The loop goes on along the same motions, with the times and the ends as for one joint.
 - `controller.stop([(v_max, a_max, j_max), ...])`, one entry for each joint, brakes every joint to rest by itself, also those that are off and
   a group in motion, whatever `update` gets, until `controller.release()`. The joints do not come to rest at the same time, and leave a line.
 - A joint that is off counts as finished from the first cycle on, also while it goes on moving. So the loop above, which ends when `output.finished` is true, can end with
@@ -422,8 +437,9 @@ target took a detour, and with a period that changed at random by about 0.1 % in
 arrive within 5 times their first duration ([spec](../spec/library-and-online-loop.md#planning-again-in-every-cycle)).
 
 For the controller it is proved when it plans, that an unchanged input gives the samples of one motion at the exact
-times `k·cycle`, that `finished` is exact, that errors change nothing, and that every commanded state keeps the bounds
-above. A stop from a state within the limits keeps `a_max` and `v_max` exactly. The
+times `k·cycle`, or, if the cycle time is changed on the way, at the exact sum of the cycle times, that `finished` is exact, that errors change
+nothing, and that every commanded state keeps the bounds above. With a timing the motion is the fastest one that ends when the timing allows, and with whole cycles and
+one cycle time a motion of `n` cycles has `finished` in cycle `n` and not before. `time` is the exact time rounded to nearest and never goes down on one motion. A stop from a state within the limits keeps `a_max` and `v_max` exactly. The
 [spec](../spec/library-and-online-loop.md#the-controller) has the details and what is left open.
 
 Not covered: there is no position limit, nothing is stated across a change of the input, and the jerk limit is not
@@ -446,8 +462,10 @@ controlled by position keeps its speed limit, with `2·10⁻¹²` of relative ro
 ([notes](../rattle/joint_modes/NOTES.md)).
 
 For the loop of several joints it is proved which joints are planned in a cycle, that every other one keeps its motion and so ends on time, that a caller who passes the
-commanded states back gets the samples of one plan, that every commanded state of a joint that is not off keeps the limits as above, also between motions that were planned at different times, that an error changes nothing, and that a stop from states within
+commanded states back gets the samples of one plan, also if the cycle time changes on the way, that the time in its answers never goes down, that a joint planned with a timing has the motion that the timing allows, that every commanded state of a joint that is not off keeps the limits as above, also between motions that were planned at different times, that an error changes nothing, and that a stop from states within
 the limits keeps every joint's `a_max` and `v_max` exactly ([notes](../rattle/joint_loop/NOTES.md#what-is-proved)).
+**Tested and not proved for several joints:** that with whole cycles each motion has `finished` in its cycle `n` and not before, over the whole loop. That is proved over the loop for one joint, and here only for
+a single motion that lasts `n` cycles; the loop is compared with a model.
 
 ## What is missing
 

@@ -6,19 +6,22 @@ from Prim.Native.Nat use suc, zero as nought, ◌^◌
 from RattleFloats.Ieee use Float, eq
 from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], drop, eqb, false, length, take, true, ℕ, ⊤,
-    ◌&&◌, ◌||◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
-from Rattle.controller.specs use Clock, Paced, same, unused
+    ◌&&◌, ◌||◌, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
+pub from Rattle.controller.specs use at-once
+from Rattle.controller.specs use Answers, Paced, Told, alike, same, unused
 from Rattle.controller.types use
     control-Controller, control-Mode, control-Output, Idle, Following, Stopping, Released
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
 from Rattle.joint_modes.specs use
-    Accelerates, At-target, Ended, Keeps-motion, Outruns, Planned-fastest, SampledCycle, Slow-at, Speeds, Underway, Unramped, grouped, head-or, passed-on, rate,
+    Accelerates, At-target, Keeps-motion, Outruns, Slow-at, Speeds, Unramped, grouped, head-or, passed-on, rate,
     span, tail, watched, zero
-from Rattle.joint_modes.specs.Jerk use JerkedCycle
+from Rattle.joint_modes.specs.Clock use Room, StateAt, held, on, snap, stepped
+from Rattle.joint_modes.specs.Timing use Each as Planned-each, Timely, pace-of
 from Rattle.joint_modes.types use
+    clock-Clock, timing-Timing,
     joints-Error, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, SpeedLimit, motion-Motion, Own, Shared
-from Rattle.motion.specs use value, Scale, Size, a-limit, a-target, moment, over, v-limit, v-target
+from Rattle.motion.specs use value, Scale, Size, a-limit, a-target, over, ticks-of, v-limit, v-target
 from Rattle.shared_motion.specs use Formed
 from Rattle.motion.specs.Stop use Halts, Stops, halt, still
 from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput as Refused
@@ -67,13 +70,13 @@ is-stopping Following = false
 is-stopping Stopping = true
 is-stopping Released = false
 
--- The controller follows motions for as many joints as there are.
-abbrev pub current : several-Controller → List joints-Joint → Bool
-current c js = is-following c.mode && eqb c.size (length js)
+-- The controller follows motions for as many joints as there are, with this timing.
+abbrev pub current : several-Controller → List joints-Joint → timing-Timing → Bool
+current c js w = is-following c.mode && (eqb c.size (length js) && alike c.timing w)
 
 -- Whether `update` follows the motions held, without planning.
-abbrev pub follows : several-Controller → List joints-Joint → Bool
-follows c js = is-stopping c.mode || (current c js && all-unchanged c.held js)
+abbrev pub follows : several-Controller → List joints-Joint → timing-Timing → Bool
+follows c js w = is-stopping c.mode || (current c js w && all-unchanged c.held js)
 
 -- Whether the motions held of a group can stay.
 abbrev pub stays : several-Controller → List joints-Joint → Bool
@@ -96,7 +99,7 @@ places now group n [] (j ∷ js) = []
 places now group n (h ∷ hs) (j ∷ js) = cond (keeps now group h j) [] [ n ] ++ places now group (n + 1) hs js
 
 abbrev pub begun : joints-Joint → motion-Motion → several-Held
-begun j m = record { joint = j; motion = m; count = 0; }
+begun j m = record { joint = j; motion = m; clock = record { count = 0; passed = 0; }; }
 
 -- The motions from this cycle on: the one held for a joint that keeps it, and the next of ms for any other.
 abbrev pub woven : Bool → Bool → List several-Held → List joints-Joint → List motion-Motion → List several-Held
@@ -110,7 +113,7 @@ woven now group (h ∷ hs) (j ∷ js) ms =
 
 -- How long ago the motion was planned.
 abbrev pub spent : Float → several-Held → ℚ
-spent δ h = moment h.count (to_bits δ)
+spent δ h = on h.clock δ
 
 -- How much later `last` ends than h, times the rates of the two motions, which are positive.
 abbrev pub later : Float → several-Held → several-Held → ℚ
@@ -139,19 +142,19 @@ First-leaves δ size hs (Some n) = Leaves-at δ size hs n
 
 -- ---- A calculation.
 
--- The controller with a motion for each of js: plan_joints has planned those that do not keep theirs, all in one call.
-abbrev pub Woven : several-Controller → List joints-Joint → several-Controller → Type 1
-Woven old js base =
-    let now = current old js in
+-- The controller with a motion for each of js: plan_joints_each has planned those that do not keep theirs, all in one call, with this timing.
+abbrev pub Woven : several-Controller → List joints-Joint → timing-Timing → several-Controller → Type 1
+Woven old js w base =
+    let now = current old js w in
     let group = stays old js in
-    (length js ≤ 32)
-    × ((ms : List motion-Motion) × Planned-fastest (asked now group old.held js) (Ok ms)
+    (length js ≤ 32) × Timely w
+    × ((ms : List motion-Motion) × Planned-each (asked now group old.held js) (pace-of w old.cycle) (Ok ms)
        × (base ≡ record {
-            cycle = old.cycle; mode = Following; size = length js;
+            cycle = old.cycle; mode = Following; timing = w; size = length js;
             held = woven now group old.held js ms ++ drop (length js) old.held; }))
 
-abbrev pub Calculated : several-Controller → List joints-Joint → several-Controller → Type 1
-Calculated old js base = Woven old js base × First-leaves old.cycle base.size base.held None
+abbrev pub Calculated : several-Controller → List joints-Joint → timing-Timing → several-Controller → Type 1
+Calculated old js w base = Woven old js w base × First-leaves old.cycle base.size base.held None
 
 -- The place of a joint in the whole list, from its place among those that were planned.
 abbrev pub placed : List ℕ → Option ℕ → Option ℕ
@@ -161,55 +164,59 @@ placed ns (Some m) = get_elem? ns m
 abbrev pub unnamed : joints-Fault
 unnamed = record { error = InvalidInput; joint = None; }
 
--- Why there is no calculation, and the joint that caused it: too many joints, an error of plan_joints, or the speed limit.
-abbrev pub Uncalculated : several-Controller → List joints-Joint → joints-Fault → Type 1
-Uncalculated old js f =
-    let now = current old js in
+-- Why there is no calculation, and the joint that caused it: too many joints or a timing that is none, an error of plan_joints_each, or
+-- the speed limit.
+abbrev pub Uncalculated : several-Controller → List joints-Joint → timing-Timing → joints-Fault → Type 1
+Uncalculated old js w f =
+    let now = current old js w in
     let group = stays old js in
-    ◌⊎◌ {0, 1} ((32 < length js) × (f ≡ unnamed))
+    ◌⊎◌ {0, 1} (((32 < length js) ⊎ (¬ (Timely w))) × (f ≡ unnamed))
         (◌⊎◌ {1, 1}
-            ((g : joints-Fault) × Planned-fastest (asked now group old.held js) (Err g)
+            ((g : joints-Fault) × Planned-each (asked now group old.held js) (pace-of w old.cycle) (Err g)
              × (f.error ≡ g.error) × (f.joint ≡ placed (places now group 0 old.held js) g.joint))
-            ((base : several-Controller) × (n : ℕ) × Woven old js base × (f.error ≡ SpeedLimit) × (f.joint ≡ Some n)
+            ((base : several-Controller) × (n : ℕ) × Woven old js w base × (f.error ≡ SpeedLimit) × (f.joint ≡ Some n)
              × Leaves-at old.cycle base.size base.held n))
 
-abbrev pub Calculates : several-Controller → List joints-Joint → Result several-Controller joints-Fault → Type 1
-Calculates old js (Ok base) = Calculated old js base
-Calculates old js (Err f) = Uncalculated old js f
+abbrev pub Calculates : several-Controller → List joints-Joint → timing-Timing → Result several-Controller joints-Fault → Type 1
+Calculates old js w (Ok base) = Calculated old js w base
+Calculates old js w (Err f) = Uncalculated old js w f
 
 -- ---- One cycle.
 
 -- The motion h after one more cycle that commanded the state s.
-abbrev pub onward : several-Held → input-State → several-Held
-onward h s = record {
+abbrev pub onward : Float → several-Held → input-State → several-Held
+onward δ h s = record {
     joint = record {
       mode = h.joint.mode;
       input = record {
         control = h.joint.input.control; current = s; target = h.joint.input.target; limits = h.joint.input.limits; };
     };
     motion = h.motion;
-    count = h.count + 1;
+    clock = stepped δ h.clock;
   }
 
--- The answer at the time k·δ of the motion m: its state then, each value rounded toward zero, and whether it has ended by then.
-abbrev pub Answers : motion-Motion → ℕ → Float → Bool → control-Output → Type 0
-Answers m k δ fresh o =
-    SampledCycle m k δ (Ok o.state) × (o.finished ≡ true → Ended m k δ) × (o.finished ≡ false → Underway m k δ)
-    × (o.new_calculation ≡ fresh) × Clock k δ o.time × JerkedCycle m k δ o.jerk
+-- The motion has not had a cycle yet.
+abbrev pub is-new : clock-Clock → Bool
+is-new c = eqb c.count 0 && eqb c.passed 0
 
--- The next cycle k + 1 of the motion h: its answer o, at the time (k + 1)·δ exactly, each value rounded toward zero. The answer is new
--- if this call has planned the motion.
-abbrev pub Goes : Float → Bool → several-Held → control-Output → several-Held → Type 0
-Goes δ fresh h o next =
-    (h.count < 2 ^ 53) × Answers h.motion (h.count + 1) δ (fresh && eqb h.count 0) o × (next ≡ onward h o.state)
+-- The time of the next cycle of the motion h.
+abbrev pub coming : Float → several-Held → ℚ
+coming δ h = on (stepped δ h.clock) δ
 
--- It has none: the count has ended, or a value is too large for binary64, or the words are not a motion.
-abbrev pub Halted : Float → several-Held → Type 0
-Halted δ h = (2 ^ 53 ≤ h.count) ⊎ SampledCycle h.motion (h.count + 1) δ (Err Refused)
+-- The next cycle of the motion h, one cycle time later: its answer o at that time exactly, each value rounded toward zero. With `whole` the
+-- motion was planned in whole cycles, and its last one is at its end. The answer is new if this call has planned the motion.
+abbrev pub Goes : Float → Bool → Bool → several-Held → control-Output → several-Held → Type 0
+Goes δ whole fresh h o next =
+    Room δ h.clock × Answers h.motion whole (coming δ h) (fresh && is-new h.clock) o × Told (coming δ h) o.time
+    × (next ≡ onward δ h o.state) × (coming δ h ≡ spent δ h ⊞ value (to_bits δ)) × (Q0 ≺ value (to_bits δ))
 
-abbrev pub Goes-at : Float → Bool → Option several-Held → Option control-Output → Option several-Held → Type 0
-Goes-at δ fresh (Some h) (Some o) (Some next) = Goes δ fresh h o next
-Goes-at δ fresh _ _ _ = ⊥
+-- It has none: the clock has ended, or a value is too large for binary64, or the words are not a motion.
+abbrev pub Halted : Float → Bool → several-Held → Type 0
+Halted δ whole h = (¬ (Room δ h.clock)) ⊎ StateAt h.motion (snap whole h.motion (coming δ h)) (Err Refused)
+
+abbrev pub Goes-at : Float → Bool → Bool → Option several-Held → Option control-Output → Option several-Held → Type 0
+Goes-at δ whole fresh (Some h) (Some o) (Some next) = Goes δ whole fresh h o next
+Goes-at δ whole fresh _ _ _ = ⊥
 
 abbrev pub blank-state : input-State
 blank-state = still
@@ -231,15 +238,15 @@ Usable c = Paced c.cycle × (0 < c.size) × (c.size ≤ 32)
 abbrev pub Followed : several-Controller → Bool → Result (several-Output × several-Controller) joints-Fault → Type 0
 Followed c fresh (Ok (out, next)) =
     Usable c
-    × ((n : ℕ) → n < c.size → Goes-at c.cycle fresh (get_elem? c.held n) (get_elem? out.joints n) (get_elem? next.held n))
+    × ((n : ℕ) → n < c.size → Goes-at c.cycle c.timing.whole fresh (get_elem? c.held n) (get_elem? out.joints n) (get_elem? next.held n))
     × ((n : ℕ) → c.size ≤ n → n < 32
        → (get_elem? out.joints n ≡ Some blank) × (get_elem? next.held n ≡ get_elem? c.held n))
     × (out.finished ≡ all-finished (take c.size out.joints)) × (out.new_calculation ≡ fresh)
-    × (next.cycle ≡ c.cycle) × (next.mode ≡ c.mode) × (next.size ≡ c.size)
+    × (next.cycle ≡ c.cycle) × (next.mode ≡ c.mode) × (next.size ≡ c.size) × (next.timing ≡ c.timing)
 Followed c fresh (Err f) =
     (f.error ≡ InvalidInput)
     × (((f.joint ≡ None) × (¬ (Usable c)))
-       ⊎ ((n : ℕ) × (h : several-Held) × (f.joint ≡ Some n) × (n < c.size) × (get_elem? c.held n ≡ Some h) × Halted c.cycle h))
+       ⊎ ((n : ℕ) × (h : several-Held) × (f.joint ≡ Some n) × (n < c.size) × (get_elem? c.held n ≡ Some h) × Halted c.cycle c.timing.whole h))
 
 -- The same for the controller that `update` leaves. An error leaves it as it was.
 abbrev pub Stepped : several-Controller → several-Controller → Bool → several-Controller
@@ -247,22 +254,22 @@ abbrev pub Stepped : several-Controller → several-Controller → Bool → seve
 Stepped old base fresh new (Ok out) = Followed base fresh (Ok (out, new))
 Stepped old base fresh new (Err f) = Followed base fresh (Err f) × (new ≡ old)
 
-abbrev pub UpdatedAs : Bool → several-Controller → List joints-Joint → several-Controller
+abbrev pub UpdatedAs : Bool → several-Controller → List joints-Joint → timing-Timing → several-Controller
     → Result several-Output joints-Fault → Type 1
-UpdatedAs true old js new r = Lift (Stepped old old false new r)
-UpdatedAs false old js new r =
+UpdatedAs true old js w new r = Lift (Stepped old old false new r)
+UpdatedAs false old js w new r =
     ◌⊎◌ {1, 1}
-        ((base : several-Controller) × Calculated old js base × Stepped old base true new r)
-        ((f : joints-Fault) × Uncalculated old js f × (r ≡ Err f) × (new ≡ old))
+        ((base : several-Controller) × Calculated old js w base × Stepped old base true new r)
+        ((f : joints-Fault) × Uncalculated old js w f × (r ≡ Err f) × (new ≡ old))
 
 -- One call of `update`: it plans exactly when it does not follow.
-abbrev pub Updated : several-Controller → List joints-Joint → several-Controller → Result several-Output joints-Fault → Type 1
-Updated old js new r = UpdatedAs (follows old js) old js new r
+abbrev pub Updated : several-Controller → List joints-Joint → timing-Timing → several-Controller → Result several-Output joints-Fault → Type 1
+Updated old js w new r = UpdatedAs (follows old js w) old js w new r
 
 -- The same for any memory: more joints than there is room for are no controller.
-abbrev pub Updates : several-Controller → List joints-Joint → several-Controller → Result several-Output joints-Fault → Type 1
-Updates old js new r =
-    ◌⊎◌ {0, 1} ((32 < old.size) × (r ≡ Err unnamed) × (new ≡ old)) ((old.size ≤ 32) × Updated old js new r)
+abbrev pub Updates : several-Controller → List joints-Joint → timing-Timing → several-Controller → Result several-Output joints-Fault → Type 1
+Updates old js w new r =
+    ◌⊎◌ {0, 1} ((32 < old.size) × (r ≡ Err unnamed) × (new ≡ old)) ((old.size ≤ 32) × Updated old js w new r)
 
 -- ---- What holds between the calls.
 
@@ -298,10 +305,10 @@ Sound c =
        → watched h.joint ≡ true → Slow c.cycle h last)
 
 -- A commanded state keeps to every bound that its motion keeps to.
-abbrev pub Within : Float → several-Held → control-Output → Type 0
-Within δ h o =
+abbrev pub Within : Float → Bool → several-Held → control-Output → Type 0
+Within δ whole h o =
     ((A : ℚ) → Accelerates h.motion A → Size (value (to_bits o.state.a)) A)
-    × ((V : ℚ) → Speeds h.motion V → Unramped h.motion (spent δ h) → Size (value (to_bits o.state.v)) V)
+    × ((V : ℚ) → Speeds h.motion V → Unramped h.motion (snap whole h.motion (spent δ h)) → Size (value (to_bits o.state.v)) V)
 
 abbrev pub Each : several-Controller → Result several-Output joints-Fault → (several-Held → control-Output → Type 0) → Type 0
 Each c (Ok out) P =
@@ -343,11 +350,11 @@ Lands h o = Keeps-motion h.joint.input h.motion → o.finished ≡ true → At-t
 -- caller stores.
 abbrev pub vacant : Float → several-Controller
 vacant cycle = record {
-    cycle = cycle; mode = Idle; size = 0;
+    cycle = cycle; mode = Idle; timing = at-once; size = 0;
     held = replicate 32 (record {
       joint = record { mode = Off; input = (unused cycle).expected; };
-      motion = Own (unused cycle).trajectory;
-      count = 0;
+      motion = (unused cycle).motion;
+      clock = record { count = 0; passed = 0; };
     });
   }
 
@@ -360,7 +367,7 @@ abbrev pub braking : several-Held → input-Limits → sample-Trajectory → sev
 braking h l tr = record {
     joint = record { mode = Independent; input = halt h.joint.input.current l; };
     motion = Own tr;
-    count = 0;
+    clock = record { count = 0; passed = 0; };
   }
 
 abbrev pub Brakes : several-Held → input-Limits → several-Held → Type 1
@@ -382,7 +389,7 @@ Stopped old ls new (Ok _) =
     Stoppable old ls
     × ((n : ℕ) → n < old.size → Brakes-at (get_elem? old.held n) (get_elem? ls n) (get_elem? new.held n))
     × ((n : ℕ) → old.size ≤ n → get_elem? new.held n ≡ get_elem? old.held n)
-    × (new.cycle ≡ old.cycle) × (new.mode ≡ Stopping) × (new.size ≡ old.size)
+    × (new.cycle ≡ old.cycle) × (new.mode ≡ Stopping) × (new.size ≡ old.size) × (new.timing ≡ old.timing)
 Stopped old ls new (Err f) =
     (new ≡ old)
     × ◌⊎◌ {0, 1} ((¬ (Stoppable old ls)) × (f ≡ unnamed))
@@ -397,4 +404,31 @@ release-mode Stopping = Released
 release-mode Released = Released
 
 abbrev pub released : several-Controller → several-Controller
-released c = record { cycle = c.cycle; mode = release-mode c.mode; size = c.size; held = c.held; }
+released c = record { cycle = c.cycle; mode = release-mode c.mode; timing = c.timing; size = c.size; held = c.held; }
+
+-- The motion h for another cycle time than δ, at the same time.
+abbrev pub turned : Float → several-Held → several-Held
+turned δ h = record { joint = h.joint; motion = h.motion; clock = held δ h.clock; }
+
+abbrev pub Turns-at : Float → Option several-Held → Option several-Held → Type 0
+Turns-at δ (Some h) (Some next) = (next ≡ turned δ h) × ((δ' : Float) → on next.clock δ' ≡ on h.clock δ)
+Turns-at δ _ _ = ⊥
+
+abbrev pub All-turned : Float → ℕ → List several-Held → Option (List several-Held) → Type 0
+All-turned δ size hs (Some out) =
+    ((n : ℕ) → n < size → Turns-at δ (get_elem? hs n) (get_elem? out n)) × ((n : ℕ) → size ≤ n → get_elem? out n ≡ get_elem? hs n)
+All-turned δ size hs None =
+    (n : ℕ) × (h : several-Held) × (n < size) × (get_elem? hs n ≡ Some h) × (h.clock.passed ≡ 0) × (2 ^ 128 ≤ h.clock.count * ticks-of δ)
+
+-- The controller with another cycle time: the time on every motion is the same, and nothing else changes. The cycle time that is set changes
+-- nothing at all. The time of a motion does not fit from 2⁵⁶ s on.
+abbrev pub Recycled : several-Controller → Float → several-Controller → Result ⊤ joints-Fault → Type 0
+Recycled old cycle new (Ok _) =
+    Paced cycle × Paced old.cycle × (old.size ≤ 32)
+    × (((eq cycle old.cycle ≡ true) × (new ≡ old))
+       ⊎ ((eq cycle old.cycle ≡ false) × (new.cycle ≡ cycle) × (new.mode ≡ old.mode) × (new.timing ≡ old.timing) × (new.size ≡ old.size)
+          × All-turned old.cycle old.size old.held (Some new.held)))
+Recycled old cycle new (Err f) =
+    (new ≡ old) × (f ≡ unnamed)
+    × ((¬ (Paced cycle × Paced old.cycle × (old.size ≤ 32)))
+       ⊎ ((eq cycle old.cycle ≡ false) × All-turned old.cycle old.size old.held None))

@@ -7,14 +7,18 @@
 use std::mem::MaybeUninit;
 
 use controller::control::{self, Controller, Mode, Output};
+use joint_modes::clock::{Clock, START};
+use joint_modes::motion::Motion;
+use joint_modes::timing::{LEAST_TIME, Timing};
 use motion::input::{Control, Input, Limits, State};
 use motion::sample::Trajectory;
 use motion::stop::stop;
 
+use crate::joints::{Move, NO_OWN, motion_into, motion_of, packed};
 use crate::{INVALID_INPUT, OK, Request, code, input_of};
 
 ghost {
-    from Rattle.motion_ffi.specs.Online use HaltCall, InitCall, Read, ReleaseCall, StopCall, UpdateCall, given, meant, stored
+    from Rattle.motion_ffi.specs.Online use flag-meant as flag_meant, CycleCall, TimedCall, high-word as high_word, low-word as low_word, timing-meant as timing_meant, HaltCall, InitCall, Read, ReleaseCall, StopCall, UpdateCall, given, meant, stored
 };
 
 /// `motion_controller`: a `Controller` with its two enums as numbers.
@@ -23,12 +27,24 @@ ghost {
 pub struct Memory {
     pub cycle: f64,
     pub count: u64,
+    pub passed_low: u64,
+    pub passed_high: u64,
+    pub least: f64,
+    pub whole: u64,
     pub mode: u32,
     pub control: u32,
     pub current: State,
     pub target: State,
     pub limits: Limits,
-    pub trajectory: Trajectory,
+    pub motion: Move,
+}
+
+/// `motion_timing`
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Settings {
+    pub min_duration: f64,
+    pub whole_cycles: u64,
 }
 
 /// `motion_output`: an `Output` with its two flags as numbers.
@@ -40,6 +56,41 @@ pub struct Cycle {
     pub finished: u32,
     pub new_calculation: u32,
     pub jerk: f64,
+}
+
+// Two words for the 128 bits of the time that has passed, so that C needs no such number.
+#[total]
+pub(crate) fn low(passed: u128) -> u64
+    ensures { result ≡ low_word passed }
+{
+    (passed % 18446744073709551616) as u64
+}
+
+#[total]
+pub(crate) fn high(passed: u128) -> u64
+    ensures { result ≡ high_word passed }
+{
+    (passed / 18446744073709551616) as u64
+}
+
+#[total]
+pub(crate) fn passed_of(low: u64, high: u64) -> u128
+    ensures { (result ≡ high * 18446744073709551616 + low) × (low ≡ low_word result) × (high ≡ high_word result) }
+{
+    high as u128 * 18446744073709551616 + low as u128
+}
+
+#[total]
+pub(crate) fn whole_of(whole: u64) -> Option<bool>
+    ensures { result ≡ flag_meant whole }
+{
+    if whole == 0 {
+        Some(false)
+    } else if whole == 1 {
+        Some(true)
+    } else {
+        None
+    }
 }
 
 #[total]
@@ -65,7 +116,70 @@ fn load(m: &Memory) -> Option<Controller>
         return None;
     };
     let expected = Input { control, current: m.current, target: m.target, limits: m.limits };
-    Some(Controller { cycle: m.cycle, count: m.count, mode, expected, trajectory: m.trajectory })
+    let (Some(whole), Some(motion)) = (whole_of(m.whole), motion_of(&m.motion)) else {
+        return None;
+    };
+    Some(Controller {
+        cycle: m.cycle,
+        clock: Clock { count: m.count, passed: passed_of(m.passed_low, m.passed_high) },
+        mode,
+        timing: Timing { least: m.least, whole },
+        expected,
+        motion,
+    })
+}
+
+// Where `fill` puts a controller.
+static ROOM: Controller = Controller {
+    cycle: 0.0,
+    clock: START,
+    mode: Mode::Idle,
+    timing: LEAST_TIME,
+    expected: Input {
+        control: Control::Position,
+        current: State { p: 0.0, v: 0.0, a: 0.0 },
+        target: State { p: 0.0, v: 0.0, a: 0.0 },
+        limits: Limits { v_max: 0.0, a_max: 0.0, j_max: 0.0 },
+    },
+    motion: Motion::Own(NO_OWN),
+};
+
+// `load` into a controller that is there: each cycle calls this, and returning a controller copies it once more.
+#[total]
+fn fill(c: &mut Controller, m: &Memory) -> bool
+    ensures { result ≡ true → m.now ≡ stored c.new }
+    ensures none { result ≡ false → Read stored m.now None }
+{
+    let mode = if m.mode == 0 {
+        Mode::Idle
+    } else if m.mode == 1 {
+        Mode::Following
+    } else if m.mode == 2 {
+        Mode::Stopping
+    } else if m.mode == 3 {
+        Mode::Released
+    } else {
+        return false;
+    };
+    let control = if m.control == 0 {
+        Control::Position
+    } else if m.control == 1 {
+        Control::Velocity
+    } else {
+        return false;
+    };
+    let Some(whole) = whole_of(m.whole) else {
+        return false;
+    };
+    if !motion_into(&mut c.motion, &m.motion) {
+        return false;
+    }
+    c.cycle = m.cycle;
+    c.clock = Clock { count: m.count, passed: passed_of(m.passed_low, m.passed_high) };
+    c.mode = mode;
+    c.timing = Timing { least: m.least, whole };
+    c.expected = Input { control, current: m.current, target: m.target, limits: m.limits };
+    true
 }
 
 #[total]
@@ -84,13 +198,17 @@ fn store(c: &Controller) -> Memory
     };
     Memory {
         cycle: c.cycle,
-        count: c.count,
+        count: c.clock.count,
+        passed_low: low(c.clock.passed),
+        passed_high: high(c.clock.passed),
+        least: c.timing.least,
+        whole: if c.timing.whole { 1 } else { 0 },
         mode,
         control,
         current: c.expected.current,
         target: c.expected.target,
         limits: c.expected.limits,
-        trajectory: c.trajectory,
+        motion: packed(c.motion),
     }
 }
 
@@ -135,6 +253,73 @@ pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>, 
     }
 }
 
+// The timing that the settings ask for. None are the least time.
+#[total]
+fn timing_of(settings: Option<&Settings>) -> Option<Timing>
+    ensures { result ≡ timing_meant (elim settings [ Some s ↦ Some s.now | None ↦ None ]) }
+{
+    match settings {
+        Some(settings) => match whole_of(settings.whole_cycles) {
+            Some(whole) => Some(Timing { least: settings.min_duration, whole }),
+            None => None,
+        },
+        None => Some(LEAST_TIME),
+    }
+}
+
+// One cycle, with a timing for the motion that it may plan.
+#[total]
+fn serve<level l>(
+    memory: Option<&mut Memory>,
+    input: Option<&Request>,
+    settings: Option<&Settings>,
+    out: Option<&mut MaybeUninit<Cycle>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        TimedCall
+            (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ])
+            (elim input [ Some q ↦ Some q.now | None ↦ None ])
+            (elim settings [ Some s ↦ Some s.now | None ↦ None ])
+            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            result
+    }
+{
+    let (Some(memory), Some(out)) = (memory, out) else {
+        return INVALID_INPUT;
+    };
+    let mut c = ROOM;
+    if !fill(&mut c, memory) {
+        return INVALID_INPUT;
+    }
+    // A stop goes on without the request, whatever it is: `update` ignores the input it gets then.
+    let (input, timing) = if let Mode::Stopping = c.mode {
+        (c.expected, LEAST_TIME)
+    } else {
+        match (heard(input), timing_of(settings)) {
+            (Some(input), Some(timing)) => (input, timing),
+            _ => return INVALID_INPUT,
+        }
+    };
+    let answer = control::update_timed(&mut c, &input, &timing);
+    // A cycle that follows changes the clock and the commanded state alone, and an error nothing.
+    match answer {
+        Ok(answer) => {
+            if answer.new_calculation {
+                *memory = store(&c);
+            } else {
+                memory.count = c.clock.count;
+                memory.passed_low = low(c.clock.passed);
+                memory.passed_high = high(c.clock.passed);
+                memory.current = c.expected.current;
+            }
+            *out = MaybeUninit::new(answer_of(&answer));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
 #[total]
 #[unsafe(no_mangle)]
 pub extern "C" fn motion_controller_update<level l>(
@@ -151,29 +336,45 @@ pub extern "C" fn motion_controller_update<level l>(
             result
     }
 {
-    let (Some(memory), Some(out)) = (memory, out) else {
+    serve(memory, input, None, out)
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_controller_update_timed<level l>(
+    memory: Option<&mut Memory>,
+    input: Option<&Request>,
+    settings: Option<&Settings>,
+    out: Option<&mut MaybeUninit<Cycle>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        TimedCall
+            (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ])
+            (elim input [ Some q ↦ Some q.now | None ↦ None ])
+            (elim settings [ Some s ↦ Some s.now | None ↦ None ])
+            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            result
+    }
+{
+    serve(memory, input, settings, out)
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_controller_set_cycle(memory: Option<&mut Memory>, cycle: f64) -> u32
+    ensures { CycleCall (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ]) cycle result }
+{
+    let Some(memory) = memory else {
         return INVALID_INPUT;
     };
     let Some(mut c) = load(memory) else {
         return INVALID_INPUT;
     };
-    // A stop goes on without the request, whatever it is: `update` ignores the input it gets then.
-    let input = if let Mode::Stopping = c.mode {
-        c.expected
-    } else {
-        match heard(input) {
-            Some(input) => input,
-            None => return INVALID_INPUT,
-        }
-    };
-    let answer = control::update(&mut c, &input);
-    // After an error this is what was there.
+    let answer = control::set_cycle(&mut c, cycle);
     *memory = store(&c);
     match answer {
-        Ok(answer) => {
-            *out = MaybeUninit::new(answer_of(&answer));
-            OK
-        }
+        Ok(()) => OK,
         Err(error) => code(error),
     }
 }

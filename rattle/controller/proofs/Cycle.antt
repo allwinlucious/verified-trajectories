@@ -1,21 +1,33 @@
 -- The cycle time and the time of a cycle, as floats.
-from RattleGenerated.Prelude use Bool, ℕ, false, true, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, ℕ, false, true, ◌≡◌, ◌≤◌, ◌<◌
 from Prim.Native.Nat use ◌^◌
-from Rattle.controller.specs use Paced, Clock
+from Rattle.controller.specs use Paced, Clock, Told
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use moment, tick, value
+from Rattle.motion.specs.Lemmas.Words use value-to_bits
 use RattleFloats.Ieee as F
-from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Ieee use Float, binary64, fits
 from RattleFloats.Proofs.Bounds use finite_between, true_of_T, val_mono
 from RattleFloats.Proofs.ErrorFree use in_range
 from RattleFloats.Proofs.FloatOps use le_iff, mul_val
 from RattleFloats.Proofs.Whole use of_int_exact
-from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
-from RattleFloats.Value use IsFinite, fl, val
+from RattleFloats.Proofs.Fractions use //_mono, //_pos
+from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Proofs.Results use mul_rounds, round_rat_scaled
+from RattleFloats.Proofs.RoundRat use HasVal-round_rat, fl-nat
+from RattleFloats.Proofs.FloatOps use round_gives
+from RattleFloats.Proofs.ErrorFree use Good, of_int-fits
+from RattleFloats.Rounds use round_rat
+from RattleFloats.Value use IsFinite, fl, largest, least_normal, val
+from RattleTriples.Tests use T
 from RattleIntegers.Integer use pos
 from RattleSep.Proofs.Ieee.Class use NotNan, finite_no_nan
 from reals.Rational.Rat use ℚ, abs, computes, nat, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
 use reals.Rational.RatLaws as QL
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
+from std.Logic use inl
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
 abbrev pub low : Float
@@ -74,3 +86,92 @@ pub clock-number : (k : ℕ) (δ : Float) → k ≤ 2 ^ 53 → Paced δ
     → NotNan (F.mul binary64 (F.of_int binary64 (pos k)) δ)
 unfolding RattleSep.Proofs.Ieee.Class.is_finite
 clock-number k δ small paced = finite_no_nan _ (clock k δ small paced).0
+
+-- ---- The time in an answer.
+
+-- The number nearest to a time that is not too long.
+pub told : (t : ℚ) (x : Float) → Q0 ≼ t → t ≼ nat (2 ^ 1020) → x ≡ round_rat binary64 t → Told t x
+told t x low high is =
+    let most : nat (2 ^ 1020) ≼ largest binary64 = unfold computes in tt in
+    let v = HasVal-round_rat binary64 t low (lin (high & most) (reify atom) unfold follows in tt) in
+    (subst IsFinite (sym is) v.0, ap val is ∙ v.1, is)
+
+product-pos : (a b : ℚ) → Q0 ≺ a → Q0 ≺ b → Q0 ≺ a ⊠ b
+product-pos a b a0 b0 back =
+    b0 (O.mul_cancel ℚ_algebra b Q0 a a0 (lin back (reify atom) unfold follows in tt))
+
+-- The bits of the product are those of the exact time, rounded.
+pub product : (k : ℕ) (δ : Float) → T (fits binary64 δ) → 0 < k → k ≤ 2 ^ 53 → Paced δ
+    → F.mul binary64 (F.of_int binary64 (pos k)) δ ≡ round_rat binary64 (moment k (to_bits δ))
+product k δ fit some small paced =
+    let whole = of_int_exact (pos k) small in
+    let x = F.of_int binary64 (pos k) in
+    let k0 : Q0 ≺ nat k = //_pos k 1 some omega in
+    let δ0 : Q0 ≺ val δ = paced-pos δ paced in
+    let same : val x ⊠ val δ ≡ moment k (to_bits δ) =
+        ap (λ z. z ⊠ val δ) whole.1 ∙ ap (λ z. nat k ⊠ z) (sym (value-to_bits δ paced.0 fit)) in
+    let up : Q0 ≺ nat k ⊠ val δ = λ back. product-pos (nat k) (val δ) k0 δ0 back in
+    mul_rounds binary64 x δ whole.0.0 paced.0 (λ none. up (lin (ap (λ z. z ⊠ val δ) (sym whole.1) & none) (reify atom) unfold follows in tt))
+    ∙ ap (round_rat binary64) same
+
+pub long-enough : (k : ℕ) (δ : Float) → T (fits binary64 δ) → k ≤ 2 ^ 53 → Paced δ → moment k (to_bits δ) ≼ nat (2 ^ 1020)
+long-enough k δ fit small paced =
+    let wide : nat (2 ^ 53) ⊠ nat 1000 ≼ nat (2 ^ 1020) = unfold computes in tt in
+    let less : nat k ≼ nat (2 ^ 53) = QL.nat_mono k (2 ^ 53) small in
+    let δ0 : Q0 ≼ val δ = lin (paced.1) (reify atom) unfold follows in tt in
+    let k1 : Q0 ≼ nat (2 ^ 53) ⊟ nat k = lin less (reify atom) unfold follows in tt in
+    let room : Q0 ≼ nat 1000 ⊟ val δ = lin paced.2 (reify atom) unfold follows in tt in
+    let some : Q0 ≼ nat (2 ^ 53) = QL.//_nonneg (2 ^ 53) 1 in
+    lin (k1 ✕ δ0 & some ✕ room & wide & ap (λ z. nat k ⊠ z) (value-to_bits δ paced.0 fit)) (reify atom) unfold follows in tt
+
+-- 2⁻⁷².
+abbrev pub tick-length : Float
+tick-length = F.of_bits binary64 4282923245629341696
+
+tick-value : val tick-length ≡ 1 // (2 ^ 72)
+unfolding val computes
+tick-value = refl
+
+-- A number of ticks, rounded once and then scaled by a power of two, which is exact.
+pub ticks-told : (n : ℕ) → 0 < n → n < 2 ^ 128
+    → F.mul binary64 (F.of_int binary64 (pos n)) tick-length ≡ round_rat binary64 (tick n)
+ticks-told n some small =
+    let x = F.of_int binary64 (pos n) in
+    let most : nat n ≼ nat (2 ^ 1020) = QL.nat_mono n (2 ^ 1020) omega in
+    let n1 : nat 1 ≼ nat n = QL.nat_mono 1 n some in
+    let n0 : Q0 ≼ nat n = QL.//_nonneg n 1 in
+    let one0 : Q0 ≺ nat 1 = //_pos 1 1 omega omega in
+    let size : abs (nat n) ≡ nat n = O.abs_of_nonneg ℚ_algebra (nat n) n0 in
+    let v = round_gives binary64 false n 1 omega (inl (in_range (nat n) (lin (most & size) (reify atom) unfold follows in tt))) in
+    let is : val x ≡ fl binary64 (nat n) = v.1 in
+    let one-is : fl binary64 (nat 1) ≡ nat 1 = fl-nat binary64 1 omega in
+    let up : nat 1 ≼ val x = lin (fl_mono binary64 (nat 1) (nat n) n1 & one-is & is) (reify atom) unfold follows in tt in
+    let t0 : Q0 ≺ 1 // (2 ^ 72) = //_pos 1 (2 ^ 72) omega omega in
+    let w = val x ⊠ val tick-length in
+    let w0 : Q0 ≺ w = subst (λ z. Q0 ≺ val x ⊠ z) (sym tick-value)
+        (product-pos (val x) (1 // (2 ^ 72)) (λ back. lin (back & up & one0) (reify atom) unfold follows in tt) t0) in
+    let q0 : Q0 ≺ tick n = //_pos n (2 ^ 72) some omega in
+    let whole : tick n ⊠ nat (2 ^ 72) ≡ nat n = QL.//-mul n (2 ^ 72) omega in
+    let unit : 1 // (2 ^ 72) ⊠ nat (2 ^ 72) ≡ nat 1 = QL.//-mul 1 (2 ^ 72) omega in
+    let least : least_normal binary64 ≼ 1 // (2 ^ 72) = unfold computes in tt in
+    let least' : least_normal binary64 ≼ nat 1 = unfold computes in tt in
+    let above : 1 // (2 ^ 72) ≼ tick n = //_mono 1 n (2 ^ 72) some in
+    let size' : abs (tick n) ≡ tick n = O.abs_of_nonneg ℚ_algebra (tick n) (QL.//_nonneg n (2 ^ 72)) in
+    let both : Q0 ≺ w ⊠ tick n = product-pos w (tick n) w0 q0 in
+    mul_rounds binary64 x tick-length v.0 tt (λ none. w0 (lin none (reify atom) unfold follows in tt))
+    ∙ round_rat_scaled binary64 72 0 (tick n) (nat n) w
+        (lin whole (reify atom) unfold follows in tt)
+        (lin (multiple (val x) unit & multiple (val x ⊠ nat (2 ^ 72)) tick-value & is) (reify atom) unfold follows in tt)
+        (lin (least & above & size') (reify atom) unfold follows in tt)
+        (lin (least' & n1 & size) (reify atom) unfold follows in tt)
+        both
+
+pub ticks-short : (n : ℕ) → n < 2 ^ 128 → tick n ≼ nat (2 ^ 1020)
+ticks-short n small =
+    let a : tick n ≼ (2 ^ 128) // (2 ^ 72) = //_mono n (2 ^ 128) (2 ^ 72) omega in
+    let b : (2 ^ 128) // (2 ^ 72) ≼ nat (2 ^ 1020) = unfold computes in tt in
+    lin (a & b) (reify atom) unfold follows in tt
+
+pub ticks-number : (n : ℕ) → 0 < n → n < 2 ^ 128 → NotNan (F.mul binary64 (F.of_int binary64 (pos n)) tick-length)
+unfolding RattleSep.Proofs.Ieee.Class.is_finite
+ticks-number n some small = finite_no_nan _ (told (tick n) _ (QL.//_nonneg n (2 ^ 72)) (ticks-short n small) (ticks-told n some small)).0

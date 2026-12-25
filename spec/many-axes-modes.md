@@ -36,6 +36,9 @@ control cycle is [many-axes-loop.md](many-axes-loop.md).
 | `Independent` | `"independent"`, 3 | The joint's own fastest motion, whatever the others do. After its end its target is held: at rest it waits, and with `vf ≠ 0` it passes the target and goes on. |
 | `Off` | `"off"`, 4 | The joint is not planned. It goes on at its current acceleration, as in *Disabled axes*. Target and limits are not used and may have any value; only the current state has to be finite. In C they still have to be initialized, as everything that a `const` pointer points to. |
 
+A caller who wants *all* joints together as soon as one of them arrives moving, and not only the moving ones as `IfNecessary` has it, has the mode `"all_if_moving"`
+(C: `MOTION_ALL_IF_MOVING`, 5). It is `Time` or `Independent`, chosen for the whole list: [loop-durations.md](loop-durations.md#all-together-as-soon-as-one-arrives-moving).
+
 **The group.** The joints with `Time`, those with `Line`, and those with `IfNecessary` that arrive moving are one group.
 A joint that **stands** is left out of it: zero velocity and acceleration at both ends, and in position control a target
 where it is. Without a jerk limit (`j_max = ∞`) `plan` does not use the current acceleration, so it does not count here either, whatever its value is (changed after a review: such a joint

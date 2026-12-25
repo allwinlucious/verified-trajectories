@@ -1,15 +1,21 @@
 #![dialect(Rattle)]
 
-// The online loop. The controller holds the motion it follows and how many cycles of it have been
-// given out. It plans only when the input is not the one it expects.
+// The online loop. The controller holds the motion it follows and the time that has passed on it. It plans only when the
+// request is not the one it expects. The durations and the change of the cycle time are in spec/loop-durations.md.
 
-use motion::cycles::{ended, sample_cycle_counted};
+ghost { from Rattle.joint_modes.specs.Clock use Regular, on };
+
+use joint_modes::clock::{Clock, START, ended, jerk, later, sample, turned};
+use joint_modes::joints::{Error as Fault, free, stands};
+use joint_modes::motion::Motion;
+use joint_modes::timing::{LEAST_TIME, Timing, pace_of, plan_timed, timely};
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
-use motion::rate::jerk_cycle;
 use motion::sample::Trajectory;
 use motion::stop::{halt, stop};
+use group_motion::group::Pace;
 
+use crate::nearest::nearest;
 
 /// What the next `update` does.
 #[derive(Copy, Clone, Drop)]
@@ -29,12 +35,14 @@ pub enum Mode {
 pub struct Controller {
     /// The cycle time in seconds.
     pub cycle: f64,
-    /// Cycles since the motion was planned.
-    pub count: u64,
+    /// How long ago the motion began.
+    pub clock: Clock,
     pub mode: Mode,
+    /// The timing of the last calculation that was not a stop.
+    pub timing: Timing,
     /// The input of the last calculation, with the last commanded state as its current state.
     pub expected: Input,
-    pub trajectory: Trajectory,
+    pub motion: Motion,
 }
 
 /// What one cycle answers.
@@ -46,14 +54,13 @@ pub struct Output {
     pub finished: bool,
     /// Whether this call planned.
     pub new_calculation: bool,
-    /// Seconds since the motion was planned, rounded to nearest.
+    /// Seconds since the motion was planned, rounded to nearest: the count times the cycle time, as long as that has not changed on this
+    /// motion. It never goes down while the motion is followed.
     pub time: f64,
-    /// The jerk of the motion from the time of the commanded state on, exactly: 0 when the motion has ended.
+    /// The jerk of the motion from the time of the commanded state on, also after a change of the cycle time: 0 when the motion has ended.
+    /// Exact for a joint planned for itself, and rounded toward zero for a motion planned with a timing.
     pub jerk: f64,
 }
-
-// 2^53 cycles: every count up to it is a binary64 number.
-const LAST: u64 = 9007199254740992;
 
 #[total]
 fn is_position(control: Control) -> bool
@@ -91,14 +98,22 @@ pub fn same(x: &Input, y: &Input) -> bool
         && x.limits.j_max == y.limits.j_max
 }
 
+/// Whether two timings are the same: equal as numbers, and both in whole cycles or both not.
+#[total]
+pub fn alike(x: &Timing, y: &Timing) -> bool
+    ensures { result ≡ specs.alike x.now y.now }
+{
+    x.least == y.least && x.whole == y.whole
+}
+
 // Whether `update` follows the motion it holds.
 #[total]
-fn follows(c: &Controller, input: &Input) -> bool
-    ensures { result ≡ specs.follows c.now input.now }
+fn follows(c: &Controller, input: &Input, timing: &Timing) -> bool
+    ensures { result ≡ specs.follows c.now input.now timing.now }
 {
     match c.mode {
         Mode::Idle => false,
-        Mode::Following => same(&c.expected, input),
+        Mode::Following => same(&c.expected, input) && alike(&c.timing, timing),
         Mode::Stopping => true,
         Mode::Released => false,
     }
@@ -123,50 +138,68 @@ pub fn seconds(count: u64, cycle: f64) -> f64
     (count as f64) * cycle
 }
 
+// 2^-72, the length of a tick in seconds.
+const TICK: f64 = 2.1175823681357508e-22;
+
+/// The time on the clock in seconds, as an answer has it: rounded to nearest, also once the cycle time has changed, so it never goes
+/// back. The number of ticks is rounded once, and the product with a power of two is exact.
+#[total]
+pub fn stamp(clock: &Clock, cycle: f64) -> f64
+    requires { specs.Paced cycle }
+    requires few { clock.now.passed ≡ 0 → (0 < clock.now.count) × (clock.now.count ≤ 9007199254740992) }
+    ensures { specs.Told (on clock.now cycle) result }
+{
+    if clock.passed == 0 {
+        return seconds(clock.count, cycle);
+    }
+    nearest(clock.passed) * TICK
+}
+
 // The next cycle of the motion that c holds. It sets `tried` to the number of words that the searches of
 // its sample tried, and `longest` to the length in limbs of the longest of the three exact results of that
 // sample (not of the numbers on the way to them), 0 where it has none.
 #[total]
-fn follow(c: &Controller, fresh: bool, tried: &mut u64, longest: &mut u64) -> Result<(Output, Controller), Error>
+fn follow(c: &mut Controller, fresh: bool, tried: &mut u64, longest: &mut u64) -> Result<Output, Error>
     requires few { (tried.old ≡ 0) × (longest.old ≡ 0) }
-    ensures { specs.Followed c.now fresh result }
-    ensures bounded { specs.Kept result }
-    ensures arrives { specs.Ending c.now result }
+    ensures { specs.Followed c.old fresh (specs.beside c.new result) }
+    ensures left { specs.Left c.old c.new result }
+    ensures bounded { specs.Kept (specs.beside c.new result) }
+    ensures arrives { specs.Ending c.old (specs.beside c.new result) }
     ensures most { tried.new ≤ 600 }
-    ensures limbs { longest.new ≤ 259 }
-    ensures only { (r : _) → specs.Followed c.now fresh r → r ≡ result }
+    ensures limbs { longest.new ≤ specs.longest-of c.old }
+    ensures only { (r : _) → specs.Followed c.old fresh r → r ≡ specs.beside c.new result }
 {
     if !paced(c.cycle) {
         return Err(Error::InvalidInput);
     }
-    if c.count >= LAST {
-        return Err(Error::InvalidInput);
-    }
-    let count = c.count + 1;
-    let sampled = sample_cycle_counted(&c.trajectory, count, c.cycle);
+    let clock = match later(&c.clock, c.cycle) {
+        Some(clock) => clock,
+        None => return Err(Error::InvalidInput),
+    };
+    let sampled = sample(&c.motion, &clock, c.cycle, c.timing.whole);
     *tried = sampled.1;
     *longest = sampled.2;
     let state = match sampled.0 {
         Ok(state) => state,
         Err(error) => return Err(error),
     };
-    let finished = ended(&c.trajectory, count, c.cycle);
-    let time = seconds(count, c.cycle);
-    let jerk = jerk_cycle(&c.trajectory, count, c.cycle);
-    let e = c.expected;
-    let expected = Input { control: e.control, current: state, target: e.target, limits: e.limits };
-    Ok((
-        Output { state, finished, new_calculation: fresh, time, jerk },
-        Controller { cycle: c.cycle, count, mode: c.mode, expected, trajectory: c.trajectory },
-    ))
+    let finished = ended(&c.motion, &clock, c.cycle, c.timing.whole);
+    let time = stamp(&clock, c.cycle);
+    let jerk = jerk(&c.motion, &clock, c.cycle, c.timing.whole);
+    // The rest of the controller stays in its place: a motion is a third of a kilobyte.
+    c.clock = clock;
+    c.expected.current = state;
+    Ok(Output { state, finished, new_calculation: fresh, time, jerk })
 }
 
 /// The cycle that `update` runs when it follows the motion that the controller holds (`fresh` is false
-/// then), and what it cost. The second result is the number of words that its searches tried: at most
-/// 600. The third is the length in 64-bit limbs of the longest of the three exact results of its sample
-/// (the acceleration, the speed times `j`, the position times `6 j²`): at most 259. It does not measure the
-/// numbers on the way to them. It is 0 where the enclosures answered, and also where exact numbers decided
-/// and all three results are 0, so a 0 does not say which. See `motion::cycles::sample_cycle_counted`.
+/// then), and what it cost. The second result is the number of words that the searches of its sample tried: at most
+/// 600, and 300 for a motion that was planned with a timing. The jerk of such a motion is rounded by one more search, of at most 100
+/// words, which is not counted here; the jerk of any other motion and `ended` have none. The third is the length in 64-bit limbs of the longest of the three exact results of its sample
+/// (the acceleration, the speed times `j`, the position times `6 j²`): at most 259, and 336 for a motion that was
+/// planned with a timing. It does not measure the numbers on the way to them. It is 0 where the enclosures answered, and
+/// also where exact numbers decided and all three results are 0, so a 0 does not say which. See
+/// `motion::cycles::sample_cycle_counted`.
 /// The cycle calls no allocator: its exact numbers are in buffers of fixed size. That is tested
 /// (`tests/check_cycle_cost.py`), not proved.
 #[total]
@@ -176,11 +209,15 @@ pub fn follow_counted(c: &Controller, fresh: bool) -> (Result<(Output, Controlle
     ensures arrives { specs.Ending c.now result.0 }
     ensures only { (r : _) → specs.Followed c.now fresh r → r ≡ result.0 }
     ensures most { result.1 ≤ 600 }
-    ensures limbs { result.2 ≤ 259 }
+    ensures limbs { result.2 ≤ specs.longest-of c.now }
 {
     let mut tried = 0;
     let mut longest = 0;
-    let step = follow(c, fresh, &mut tried, &mut longest);
+    let mut next = *c;
+    let step = match follow(&mut next, fresh, &mut tried, &mut longest) {
+        Ok(output) => Ok((output, next)),
+        Err(error) => Err(error),
+    };
     (step, tried, longest)
 }
 
@@ -195,13 +232,47 @@ pub fn controller(cycle: f64) -> Result<Controller, Error>
     let zero = State { p: 0.0, v: 0.0, a: 0.0 };
     Ok(Controller {
         cycle,
-        count: 0,
+        clock: START,
         mode: Mode::Idle,
+        timing: LEAST_TIME,
         expected: halt(&zero, &Limits { v_max: 1.0, a_max: 1.0, j_max: 1.0 }),
-        trajectory: Trajectory {
+        motion: Motion::Own(Trajectory {
             row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
-        },
+        }),
     })
+}
+
+// The reasons that one joint by itself can have. A joint alone is never refused for its line or its speed.
+#[total]
+fn plain(fault: Fault) -> Error
+    ensures { result ≡ specs.plain fault }
+{
+    match fault {
+        Fault::TrajectoryDuration => Error::TrajectoryDuration,
+        Fault::NoMotion => Error::NoMotion,
+        Fault::Unbounded => Error::Unbounded,
+        Fault::LimitRange => Error::LimitRange,
+        _ => Error::InvalidInput,
+    }
+}
+
+// The motion of one joint at a pace. Without one it is that of `plan`, and so it is for a joint that stands at its target.
+#[total]
+fn planned<level l>(input: &Input, pace: Pace) -> Result<Motion, Error>
+    where l >= 1, logic l
+    ensures { specs.Asked input.now pace result }
+    ensures held { specs.Holds input.now result }
+{
+    if free(pace) || stands(input) {
+        return match plan(input) {
+            Ok(trajectory) => Ok(Motion::Own(trajectory)),
+            Err(error) => Err(error),
+        };
+    }
+    match plan_timed(input, pace) {
+        Ok(motion) => Ok(motion),
+        Err(fault) => Err(plain(fault)),
+    }
 }
 
 /// One cycle: the state to command now. It plans when the input is not the expected one, and else
@@ -209,33 +280,74 @@ pub fn controller(cycle: f64) -> Result<Controller, Error>
 #[total]
 pub fn update<level l>(c: &mut Controller, input: &Input) -> Result<Output, Error>
     where l >= 1, logic l
-    ensures updated { specs.Updated c.old input.now c.new result }
+    ensures updated { specs.Updated c.old input.now specs.at-once c.new result }
     ensures sound { specs.Sound c.old → specs.Sound c.new }
     ensures bounded { specs.Bounded c.new result }
     ensures arrives { specs.Sound c.old → specs.Arrives c.new result }
-    ensures only { specs.follows c.old input.now ≡ true → (new : _) → (r : _) → specs.Updated c.old input.now new r → (new ≡ c.new) × (r ≡ result) }
+    ensures only {
+        specs.follows c.old input.now specs.at-once ≡ true
+        → (new : _) → (r : _) → specs.Updated c.old input.now specs.at-once new r → (new ≡ c.new) × (r ≡ result)
+    }
+{
+    update_timed(c, input, &LEAST_TIME)
+}
+
+/// `update` with a timing: the motion to the target lasts at least `timing.least` seconds, counted from the first cycle of the
+/// request, and with `timing.whole` a whole number of cycles. The timing is a part of the request: while it and the input are the
+/// expected ones, the motion goes on.
+#[total]
+pub fn update_timed<level l>(c: &mut Controller, input: &Input, timing: &Timing) -> Result<Output, Error>
+    where l >= 1, logic l
+    ensures updated { specs.Updated c.old input.now timing.now c.new result }
+    ensures sound { specs.Sound c.old → specs.Sound c.new }
+    ensures bounded { specs.Bounded c.new result }
+    ensures arrives { specs.Sound c.old → specs.Arrives c.new result }
+    ensures only {
+        specs.follows c.old input.now timing.now ≡ true
+        → (new : _) → (r : _) → specs.Updated c.old input.now timing.now new r → (new ≡ c.new) × (r ≡ result)
+    }
 {
     let mut tried = 0;
     let mut longest = 0;
-    if follows(c, input) {
-        let (output, next) = match follow(c, false, &mut tried, &mut longest) {
-            Ok(step) => step,
-            Err(error) => return Err(error),
-        };
-        *c = next;
-        return Ok(output);
+    if follows(c, input, timing) {
+        return follow(c, false, &mut tried, &mut longest);
     }
-    let trajectory = match plan(input) {
-        Ok(trajectory) => trajectory,
+    if !timely(timing) {
+        return Err(Error::InvalidInput);
+    }
+    let motion = match planned(input, pace_of(timing, c.cycle)) {
+        Ok(motion) => motion,
         Err(error) => return Err(error),
     };
-    let planned = Controller { cycle: c.cycle, count: 0, mode: Mode::Following, expected: *input, trajectory };
-    let (output, next) = match follow(&planned, true, &mut tried, &mut longest) {
-        Ok(step) => step,
+    let mut begun = Controller { cycle: c.cycle, clock: START, mode: Mode::Following, timing: *timing, expected: *input, motion };
+    let output = match follow(&mut begun, true, &mut tried, &mut longest) {
+        Ok(output) => output,
         Err(error) => return Err(error),
     };
-    *c = next;
+    *c = begun;
     Ok(output)
+}
+
+/// Sets the cycle time in seconds, from 1e-6 to 1e3, from the next `update` on. The motion goes on from where it is, and nothing is
+/// planned. On an error the controller is left as it was.
+#[total]
+pub fn set_cycle(c: &mut Controller, cycle: f64) -> Result<(), Error>
+    ensures { specs.Recycled c.old cycle c.new result }
+    ensures sound { specs.Sound c.old → specs.Sound c.new }
+{
+    if !paced(cycle) || !paced(c.cycle) {
+        return Err(Error::InvalidInput);
+    }
+    if cycle == c.cycle {
+        return Ok(());
+    }
+    let clock = match turned(&c.clock, c.cycle) {
+        Some(clock) => clock,
+        None => return Err(Error::InvalidInput),
+    };
+    c.clock = clock;
+    c.cycle = cycle;
+    Ok(())
 }
 
 /// The protective stop: from the next cycle on, `update` brakes to rest from the last commanded
@@ -254,7 +366,10 @@ pub fn protective_stop<level l>(c: &mut Controller, limits: &Limits) -> Result<(
     let state = c.expected.current;
     match stop(&state, limits) {
         Ok(trajectory) => {
-            *c = Controller { cycle: c.cycle, count: 0, mode: Mode::Stopping, expected: halt(&state, limits), trajectory };
+            *c = Controller {
+                cycle: c.cycle, clock: START, mode: Mode::Stopping, timing: c.timing, expected: halt(&state, limits),
+                motion: Motion::Own(trajectory),
+            };
             Ok(())
         }
         Err(error) => Err(error),

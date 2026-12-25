@@ -4,6 +4,7 @@ import math
 import random
 import unittest
 from collections import Counter
+from fractions import Fraction
 from unittest import mock
 
 import check_joint_loop as checker
@@ -13,11 +14,12 @@ from motion import Joint, State
 
 
 class Line:
-    """From p to `end` at the speed v, and then the state (end, last, 0)."""
+    """From p to `end` at the speed v, or in the given time, and then the state (end, last, 0)."""
 
-    def __init__(self, p, v, end, last=0.0):
-        self.p, self.v, self.end, self.last = p, v, end, last
-        self.duration = abs(end - p) / abs(v) if v else 0.0
+    def __init__(self, p, v, end, last=0.0, duration=None):
+        self.p, self.end, self.last = p, end, last
+        self.duration = duration or (abs(end - p) / abs(v) if v else 0.0)
+        self.v = (end - p) / duration if duration else v
 
     def sample(self, t):
         return State(self.p + self.v * t, self.v, 0.0) if t < self.duration else State(self.end, self.last, 0.0)
@@ -33,7 +35,7 @@ def refuse(name, joint=None):
     raise error
 
 
-def plan_joints(joints):
+def plan_joints(joints, min_duration=None, cycle=None):
     for i, joint in enumerate(joints):
         if joint.mode != "off" and not all(map(math.isfinite, (*joint.current, *joint.target, joint.v_max, joint.a_max))) or joint.a_max < 0:
             refuse("InvalidInput", i)
@@ -42,7 +44,11 @@ def plan_joints(joints):
     out = []
     for joint in joints:
         p, end = joint.current[0], joint.target[0]
-        out.append(Line(p, 0.0, p) if joint.mode == "off" else Line(p, math.copysign(joint.v_max / 2, end - p), end))
+        line = Line(p, 0.0, p) if joint.mode == "off" else Line(p, math.copysign(joint.v_max / 2, end - p), end)
+        if (min_duration or cycle) and line.duration and modes.grouped(joint):
+            lasts = max(line.duration, min_duration or 0.0)
+            line = Line(p, 0.0, end, duration=math.ceil(lasts / cycle) * cycle if cycle else lasts)
+        out.append(line)
     return out
 
 
@@ -53,8 +59,17 @@ def stop(current, v_max, a_max, j_max):
 class Loop(checker.Model):
     """The model as a controller: it raises its errors."""
 
-    def update(self, joints):
-        return self.answer(super().update(joints))
+    def update(self, joints, min_duration=None, whole_cycles=False):
+        if self.mode == "stopping":
+            return self.answer(super().update(joints))
+        if whole_cycles not in (True, False) or not 0 <= (min_duration or 0.0) < math.inf:
+            refuse("InvalidInput")
+        return self.answer(super().update(joints, (min_duration or 0.0, whole_cycles)))
+
+    def set_cycle(self, cycle):
+        if not 1e-6 <= cycle <= 1e3:
+            refuse("InvalidInput")
+        self.cycle = cycle
 
     def stop(self, limits):
         return self.answer(super().stop(limits))
@@ -63,44 +78,44 @@ class Loop(checker.Model):
         if isinstance(found, str):
             refuse(str(found), found.joint)
         if isinstance(found, motion.JointsOutput):
-            ends = [one.trajectory.duration <= one.count * self.cycle for one in self.held]
+            ends = [one.trajectory.duration <= one.time for one in self.held]
             joints = [one._replace(finished=end) for one, end in zip(found.joints, ends)]
             return found._replace(joints=joints, finished=all(ends))
         return found
 
 
 class PlansAll(Loop):
-    def keeps(self, joints):
-        kept = super().keeps(joints)
+    def keeps(self, joints, timing):
+        kept = super().keeps(joints, timing)
         return kept if all(kept) else [False] * len(kept)
 
 
 class KeepsChanged(Loop):
-    def keeps(self, joints):
-        kept = super().keeps(joints)
+    def keeps(self, joints, timing):
+        kept = super().keeps(joints, timing)
         return [True] + kept[1:] if any(kept) else kept
 
 
 class BreaksGroup(Loop):
-    def keeps(self, joints):
+    def keeps(self, joints, timing):
         if self.mode != "following" or len(joints) != len(self.held):
-            return super().keeps(joints)
+            return super().keeps(joints, timing)
         return [checker.unchanged(held.joint, joint) for held, joint in zip(self.held, joints)]
 
 
 class ForgetsOnError(Loop):
-    def update(self, joints):
+    def update(self, joints, **timing):
         try:
-            return super().update(joints)
+            return super().update(joints, **timing)
         except motion.Error:
             self.held = self.held[:-1]
             raise
 
 
 class NamesShortList(Loop):
-    def next(self, joints):
-        held, fresh = super().next(joints)
-        if isinstance(held, str) and held.joint and any(self.keeps(joints)):
+    def next(self, joints, timing):
+        held, fresh = super().next(joints, timing)
+        if isinstance(held, str) and held.joint and any(self.keeps(joints, timing)):
             return modes.Refusal(str(held), held.joint - 1), fresh
         return held, fresh
 
@@ -120,10 +135,10 @@ class RefusesGroupStop(Loop):
 
 
 class ReadsInputInStop(Loop):
-    def update(self, joints):
+    def update(self, joints, **timing):
         if self.mode == "stopping" and joints is None:
             refuse("InvalidInput")
-        return super().update(joints)
+        return super().update(joints, **timing)
 
 
 class SaysDoneEarly(Loop):
@@ -155,10 +170,63 @@ class SilentSpeed(Loop):
         return None
 
 
+class DeafToTiming(Loop):
+    def plan(self, joints, timing):
+        return super().plan(joints, (0.0, False))
+
+
+class TimesTheGroupAlone(Loop):
+    def plan(self, joints, timing):
+        least, whole = timing
+        return modes.attempt(lambda: motion.plan_joints(joints, min_duration=least or None, cycle=self.cycle if whole else None))
+
+
+class MissesANewTiming(Loop):
+    def keeps(self, joints, timing):
+        return super().keeps(joints, self.timing)
+
+
+class PlansWithEveryMinimum(Loop):
+    def keeps(self, joints, timing):
+        return [False] * len(joints) if timing[0] else super().keeps(joints, timing)
+
+
+class KeepsTheTimingOfAnError(Loop):
+    def update(self, joints, min_duration=None, whole_cycles=False):
+        try:
+            return super().update(joints, min_duration, whole_cycles)
+        except motion.Error:
+            self.timing = min_duration or 0.0, whole_cycles
+            raise
+
+
+class JumpsWithTheCycle(Loop):
+    def set_cycle(self, cycle):
+        super().set_cycle(cycle)
+        self.held = [one._replace(time=one.count * Fraction(cycle)) for one in self.held]
+
+
+class BeginsAgainWithTheCycle(Loop):
+    def set_cycle(self, cycle):
+        super().set_cycle(cycle)
+        self.held = [one._replace(count=0, time=Fraction(0)) for one in self.held]
+
+
+class PlansWithTheCycle(Loop):
+    def set_cycle(self, cycle):
+        super().set_cycle(cycle)
+        self.mode = "released" if self.mode == "following" else self.mode
+
+
+class TakesEveryCycle(Loop):
+    def set_cycle(self, cycle):
+        self.cycle = cycle if math.isfinite(cycle) and cycle > 0 else self.cycle
+
+
 class Sessions(unittest.TestCase):
     def setUp(self):
         for target, name, new in ((motion, "plan_joints", plan_joints), (motion, "stop", stop),
-                                  (checker, "memory", lambda c: (c.mode, tuple(c.held)))):
+                                  (checker, "memory", lambda c: (c.mode, tuple(c.held), c.timing, c.cycle))):
             patch = mock.patch.object(target, name, new)
             patch.start()
             self.addCleanup(patch.stop)
@@ -171,12 +239,14 @@ class Sessions(unittest.TestCase):
 
     def test_the_model_passes(self):
         seen = self.run_all(Loop)
-        for name in ("cycles", "stops", "refused stops", "releases", "kept beside a new plan", "InvalidInput", "group planned in motion", "SpeedLimit"):
+        for name in ("cycles", "stops", "refused stops", "releases", "kept beside a new plan", "InvalidInput", "group planned in motion", "SpeedLimit",
+                     "cycle times", "cycle times in a stop", "new timing", "cycles with a timing"):
             self.assertGreater(seen[name], 0, name)
 
     def test_wrong_loops_are_refused(self):
         for loop in (PlansAll, KeepsChanged, BreaksGroup, ForgetsOnError, NamesShortList, SkipsOne, RefusesGroupStop, ReadsInputInStop,
-                     SaysDoneEarly, WrongZero, JerkOfCycleBefore, SilentSpeed):
+                     SaysDoneEarly, WrongZero, JerkOfCycleBefore, SilentSpeed, DeafToTiming, TimesTheGroupAlone, MissesANewTiming, PlansWithEveryMinimum,
+                     KeepsTheTimingOfAnError, JumpsWithTheCycle, BeginsAgainWithTheCycle, PlansWithTheCycle, TakesEveryCycle):
             with self.subTest(loop=loop.__name__), self.assertRaises(checker.Failure):
                 self.run_all(loop)
 

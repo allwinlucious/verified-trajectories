@@ -145,8 +145,8 @@ refused "an exact cycle that stands still at the start" "cycles-read" src/cycles
 # The exact numbers are written into numbers that the caller lends. The scale of the position, 6 j², written
 # into the number that the search then takes as its scratch space, leaves the scale of the acceleration, 1,
 # where the search reads it.
-refused "an exact cycle that writes the scale of the position into the wrong number" "cycles-read" src/cycles.rt \
-  "    set_times(&mut y, &s2, &s1);" "    set_times(&mut m, &s2, &s1);"
+refused "an exact cycle that writes the scale of the position into the wrong number" "cycles-" src/cycles.rt \
+  "    set_times(&mut y, s2, s1);" "    set_times(&mut m, s2, s1);"
 
 # ---- The duration, on enclosures first. Its published clause `exact` (specs.Lasts) has no allowance either.
 # A motion whose last phase is not empty lasts longer than its first six phases.

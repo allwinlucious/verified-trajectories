@@ -794,6 +794,27 @@ def axes_problems(rng, count=300):
     return wrong if planned > count / 4 else wrong + [f"only {planned} of {count} moves of plan_axes are planned"]
 
 
+def moving_problems(rng, count=600):
+    """`all_if_moving` is `time` for all that have it if a joint of the list arrives moving, and else `independent`; `moving_together`
+    is `time_if_necessary`. Spec: spec/loop-durations.md, "All together as soon as one arrives moving"."""
+    def key(answer):
+        return (str(answer), answer.joint) if isinstance(answer, str) else [words(one) for one in answer]
+
+    wrong, seen = [], {True: 0, False: 0}
+    for n in range(count):
+        kinds = ("rest", "stands") if n % 3 == 0 else ("rest", "move", "velocity", "stands")
+        joints = [joint(rng, rng.choice(kinds), rng.choice(("all_if_moving",) * 4 + ("moving_together", *MODES))) for _ in range(rng.randint(1, 6))]
+        moving = any(j.mode not in ("independent", "off") and tuple(j.target[1:]) != (0, 0) for j in joints)
+        names = {"all_if_moving": "time" if moving else "independent", "moving_together": "time_if_necessary"}
+        plain = [j._replace(mode=names.get(j.mode, j.mode)) for j in joints]
+        pace = settings(rng)
+        here, there = (attempt(lambda: motion.plan_joints(which, **pace)) for which in (joints, plain))
+        seen[moving] += not isinstance(there, str)
+        if key(here) != key(there):
+            wrong.append(f"all_if_moving is not {names['all_if_moving']}: {joints} {pace}")
+    return wrong if min(seen.values()) > count / 10 else wrong + [f"too few calls planned, {seen}"]
+
+
 def check(seed=11, count=CALLS):
     rng = random.Random(seed)
     counts, failures, groups, lines, open_ones = {}, 0, 0, 0, 0
@@ -856,6 +877,9 @@ def check(seed=11, count=CALLS):
     if (str(whole), getattr(whole, "joint", 0)) != ("TrajectoryDuration", None):
         failures += 1
         print(f"a line that takes too long only together: {whole!r}")
+    for what in moving_problems(rng):
+        failures += 1
+        print(what)
     for what in axes_problems(rng) + pair_problems(rng) + set_problems(rng):
         failures += 1
         print(what)
