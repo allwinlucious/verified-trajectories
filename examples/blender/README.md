@@ -2,7 +2,7 @@
 
 - **The work cell:** a Franka arm takes parts from one belt to another, in 6.16 s.
 - **[The humanoid](#the-humanoid):** a Unitree G1 takes crates of these parts from one belt to another, in 6.08 s.
-- **[The hand](#the-hand):** a Shadow Hand counts to five, makes a fist and opens finger by finger, in 8.72 s.
+- **[The hand](#the-hand):** a Shadow Hand counts to five, makes a fist and opens finger by finger, in 9.12 s.
 
 All are played in real time.
 
@@ -17,7 +17,7 @@ are [below](#the-hand).
 together, and none passes its limit. The strong line is always the joint that is nearest to its limit at that moment.
 
 The blue line is the path of the fingertips, or of the point between the G1's hands, stronger where they have just been.
-The hand's fingertips leave short trails instead.
+The hand's fingertips leave short trails instead, only where they travel far, and the loop ends when these are gone.
 The checks of the [other demos](../README.md#what-is-checked-and-what-is-not) run on every planned motion first
 ([Franka](checks.json), [G1](humanoid/checks.json), [hand](hand/checks.json)).
 
@@ -102,16 +102,17 @@ examples/blender/run.sh hand final 1800 128             # and for the hand
 The results are `NAME-{light,dark}.{png,webp,gif,mp4}` in `build/blender/`, `build/blender-humanoid/` and
 `build/blender-hand/`, which git ignores.
 
-To make the joined GIF on the front page, run both loops with the same name, then join them in the demo container:
+To make the joined GIF on the front page, run all loops with the same name, then join them in the demo container:
 
 ```sh
 examples/blender/run.sh humanoid final 1800 128
 examples/blender/run.sh arm final 1800 128
+examples/blender/run.sh hand final 1800 128
 docker compose -f examples/docker-compose.yml run --rm -T demo python examples/blender/join.py final build/both
 ```
 
-[`join.py`](join.py) puts the G1 first, then the Franka, 900 pixels wide at 25 pictures a second, with a 0.4 s fade
-while both stand still. It writes `build/both-{light,dark}.gif`.
+[`join.py`](join.py) puts the G1 first, then the Franka, then the hand, 900 pixels wide at 25 pictures a second, with a
+0.4 s fade while the robots stand still. It writes `build/both-{light,dark}.gif`.
 
 | Step | Script | Runs in |
 |---|---|---|
@@ -148,8 +149,16 @@ unchanged. A `<video>` that points into the repository is removed, so an MP4 can
 
 GIF, because macOS (and so Safari) decodes all earlier pictures of an animated WebP again for each picture. Measured on a
 MacBook with an M5, 900 pixels and 152 pictures: WebP takes 25 ms a picture at the start and 290 ms at the end, GIF 3
-ms throughout. The loops on the front page are 9.9 MB (light) and 7.0 MB (dark). The same small clips (640
-pixels wide, every second frame):
+ms throughout.
+
+The joined GIF of all three loops is 11.4 MB (light) and 9.3 MB (dark), measured with a small render of the hand. In light it
+would be 15.9 MB without one step in [`join.py`](join.py): a pixel that changes by at most 2 of 255 levels stays as it
+is, so the renderer's faint noise is not stored. Each loop starts afresh, or a trace of the one before would stay in the
+background. Measured in light with the first two loops alone (9.9 MB): 128 colours save 24 %, no dithering 9 %, a weaker
+one 3 %, and gifsicle's lossy mode 2 %. They are not used, because the noise step saves more and keeps the soft shadows as
+they are.
+
+The same small clips (640 pixels wide, every second frame; the hand's before its last pose was held longer):
 
 | | WebP | GIF | MP4 |
 |---|---:|---:|---:|
@@ -165,6 +174,6 @@ GIF also has only 256 colours, which shows in the soft shadows.
 ## Sources
 
 All three robots are from [MuJoCo Menagerie](../README.md#models-and-licences), downloaded and not stored here: the Franka
-Emika Panda and the Shadow Hand (E3M5, right hand) under Apache-2.0 and the Unitree G1 under BSD-3-Clause. The renders leave out the makers' logos and names and
-use other materials. The G1's head is open in the model, and a plain dark visor closes it. Everything else is made by the
-scripts, without image textures.
+Emika Panda and the Shadow Hand (E3M5, right hand) under Apache-2.0 and the Unitree G1 under BSD-3-Clause.
+The renders leave out the makers' logos and names and use other materials. The G1's head is open in the model, and a
+plain dark visor closes it. Everything else is made by the scripts, without image textures.

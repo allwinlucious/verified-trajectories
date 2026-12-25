@@ -35,8 +35,8 @@ picture of the [README](../README.md), as `media/blender-light.gif` and `media/b
 
 ## Run them
 
-You need Docker, and nothing else. The first run builds the image. The Franka and humanoid demos also download their
-models (about 75 MB, into the git-ignored `build/menagerie/`).
+You need Docker, and nothing else. The first run builds the image. The Franka and humanoid demos also download the
+models (about 78 MB, with the hand for [`blender/`](blender/README.md), into the git-ignored `build/menagerie/`).
 
 ```sh
 examples/run.sh rail            # or two_joint_arm, gantry, franka, humanoid, all
