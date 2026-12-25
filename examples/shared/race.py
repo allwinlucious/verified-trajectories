@@ -1,4 +1,4 @@
-"""The README's race: one proved move against 240 others that keep the same limits. Run through run.sh:
+"""The race in docs/math.md: one proved move against 240 others that keep the same limits. Run through run.sh:
 
     examples/run.sh front-page --only race
 

@@ -29,6 +29,10 @@ Each demo is one short script, `NAME/demo.py`: the robot, its limits and the lis
 
 [`library/`](library/) is not a demo: it calls the [`motion` library](../docs/library.md) from Python, C++ and Rust.
 
+[`blender/`](blender/README.md) renders two loops with Blender, planned by the same binaries: the Franka arm in a small
+work cell, and the G1 humanoid moving crates between two belts. They are joined into the picture of the
+[README](../README.md), as `media/blender-light.gif` and `media/blender-dark.gif`.
+
 ## Run them
 
 You need Docker, and nothing else. The first run builds the image. The Franka and humanoid demos also download their
@@ -42,15 +46,13 @@ examples/run.sh all --still 2   # one frame of each theme and demo, 2 s in, as P
 
 Each run plans the motion, checks it, writes the results to the demo's `checks.json` and draws `media/<demo>-light.gif` and `media/<demo>-dark.gif`, one for GitHub's light page and one for its dark page.
 
-`examples/run.sh front-page` ([`shared/front_page.py`](shared/front_page.py)) draws the pictures of the
-[README](../README.md) and two more, each for light and dark pages:
+`examples/run.sh front-page` ([`shared/front_page.py`](shared/front_page.py)) draws three more pictures, each for light and
+dark pages:
 
-- `media/banner`: four of the demos in one row. Each runs a whole number of times in one loop, and is played slower where
-  that takes it (by up to 11 %), never faster.
-- `media/race` ([`shared/race.py`](shared/race.py)): the blue move is a recorded answer of `position_jerk`. The 240 grey ones
+- `media/race` ([`shared/race.py`](shared/race.py)), for [the math page](../docs/math.md): the blue move is a recorded answer of `position_jerk`. The 240 grey ones
   are made up in ordinary Python, and each is checked in exact arithmetic: it keeps the limits
   and ends at rest on the target, to within 10⁻⁹.
-- `media/fastest` ([`shared/fastest.py`](shared/fastest.py)), for [the math page](../docs/math.md): the same blue move, and
+- `media/fastest` ([`shared/fastest.py`](shared/fastest.py)), for the same page: the same blue move, and
   three attempts in red, also ordinary Python.
 - `media/rail-profile`, for [the rail's page](rail/README.md).
 
