@@ -53,6 +53,8 @@ extern "C" {
 #define MOTION_COMMON_DURATION 3
 /* The same two only: a joint that has ended would pass its speed limit before the last one ends. */
 #define MOTION_SPEED_LIMIT 4
+/* Only motion_replan: go on with the motion that is held. */
+#define MOTION_KEPT 5
 
 typedef struct {
     double p, v, a;
@@ -77,10 +79,10 @@ typedef struct {
     motion_limits limits;
 } motion_input;
 
-/* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes and
- * motion_plan_joints should fill it in. Words that are not a trajectory (an infinity or a NaN among them, a row that does not
- * exist, a flip other than 0 or 1, a jerk that is not positive) are refused by motion_sample, motion_duration and
- * motion_jerk with MOTION_INVALID_INPUT. */
+/* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes,
+ * motion_plan_joints and motion_replan should fill it in. Words that are not a trajectory (an infinity
+ * or a NaN among them, a row that does not exist, a flip other than 0 or 1, a jerk that is not
+ * positive) are refused by motion_sample, motion_duration and motion_jerk with MOTION_INVALID_INPUT. */
 typedef struct {
     uint32_t row, flip;
     uint64_t words[13];
@@ -92,10 +94,53 @@ typedef struct {
  * "The first version" in spec/library-and-online-loop.md. The speed limit is one of them in
  * MOTION_POSITION only: MOTION_VELOCITY does not read v_max.
  *
- * To follow a plan, keep it and sample it at growing times. Planning again in every cycle
- * from a rounded sample may never reach a target that moves: the least time jumps, and a
- * state a rounding error away can need a detour. */
+ * To follow a plan, keep it and sample it at growing times. A loop that calls motion_plan in every cycle
+ * from its rounded sample may never reach a target that moves: the least time jumps, and a state a
+ * rounding error away can need a detour. Such a loop calls motion_replan instead.
+ *
+ * The answer is the least motion for the target exactly as given. With a jerk limit in MOTION_POSITION
+ * and accelerations of the same sign, not 0, at both ends, that can be a long detour (up to 283 times
+ * the time in tests) for a target that was computed as the end of a motion and is a rounding error
+ * off. See "What is missing" in docs/library.md. */
 uint32_t motion_plan(const motion_input *MOTION_RESTRICT input, motion_trajectory *MOTION_RESTRICT out);
+
+/* A motion that is followed and the input it was planned for. Only motion_replan should write to it. */
+typedef struct {
+    motion_input input;
+    motion_trajectory trajectory;
+} motion_held;
+
+/* Plans in every cycle, for a loop that must arrive:
+ *     motion_held held = {0};              // nothing is held yet
+ *     uint64_t count = 0;                  // the cycles commanded of the motion held
+ *     // in every cycle, with the last commanded state in input.current:
+ *     uint32_t code = motion_replan(&held, count, cycle, &input);
+ *     if (code == MOTION_OK) count = 1; else if (code == MOTION_KEPT) count++; else ...
+ *     motion_sample(&held.trajectory, (double)count * cycle, &input.current);  // command this state
+ * The answer is one of:
+ *   MOTION_KEPT  go on with the motion held: *held is as it was.
+ *   MOTION_OK    follow a new motion from its first cycle on: *held is that motion, with *input.
+ * It keeps the rest of the motion held only when all of this holds:
+ *   *input has the control, target and limits that the motion was planned for, as numbers and in every
+ *     field that is read. So a changed target or limit always gives a new motion, or an error;
+ *   the current state is what motion_sample gives for the motion held at (double)count * cycle, the
+ *     product rounded to nearest, and count is at most 2^53. A state that differs at all from the
+ *     commanded one, such as a measured one, is a new state;
+ *   no motion that motion_plan gives for *input is strictly shorter than that rest.
+ * Else it answers as motion_plan does, from the current state. So a wrong count or another cycle time
+ * leads to a new motion and not to a jump. After an error *held is as it was: it still belongs to the
+ * last input that was answered. `input` must not point into *held.
+ *
+ * `cycle` is the nominal period of the loop, from 1e-6 to 1e3 s, and has to be the same in every call: do not
+ * pass a measured one. Each change of it gives a new motion from a rounded state, which near a target
+ * that moves can be a detour, and a loop that changes it in every cycle may never arrive.
+ *
+ * It is proved that a kept rest stays within the limits of *input, and that a loop which passes the
+ * commanded state back and changes nothing else has less time left after every cycle, by at least
+ * `cycle`, and so ends on its target. The end is met by count * cycle, exactly. Where the rounded product is
+ * less, the state commanded there can still be a rounding error of time before the end; the next is not. */
+uint32_t motion_replan(motion_held *MOTION_RESTRICT held, uint64_t count, double cycle,
+                       const motion_input *MOTION_RESTRICT input);
 
 /* The position, velocity and acceleration at the time t >= 0, each rounded toward zero.
  * After the end of the motion, for t > 0, the target acceleration is held; if it is 0, so is the

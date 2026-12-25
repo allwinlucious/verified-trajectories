@@ -1,0 +1,21 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+// A wrong version of motion's `replan`, for a caller that passes another cycle time or another count than the ones it
+// commanded. It meets the contract of commit 3875b3d5, which compared the input with the expected input but the state with
+// nothing: whatever count and cycle time came along, the rest of the motion might be kept.
+//
+// Example: 0 to 1 m with v_max = a_max = 1 and no jerk limit takes 2 s. After 1000 cycles of 1 ms the joint is at 0.5 m
+// with 1 m/s. A call with the count 1000 and a cycle time of 2 ms sees a motion that has ended, so nothing is shorter than
+// its rest, and "go on" is allowed. The next command is then the sample at 1001 * 2 ms, 1 m: a jump of 0.5 m in one cycle.
+//
+// `goes_on` asks the library with the count and the cycle time that are right. When that keeps the motion, it says "go on"
+// for the wrong ones too, or for limits that have changed. `refused` tells whether the contract takes that answer now: the state has to be the sample of
+// the motion held at `count as f64 * cycle`.
+//
+// The second trap is a limit that has changed. A caller with one input struct passed it as the expected and as the new input, so the
+// two were equal whatever changed in it. Example: 0.125 m into the same move, at 0.5 m/s, v_max becomes 0.6. A fresh plan
+// takes longer than the rest, so "go on" was allowed until the end, through 1 m/s. Now the input that a motion was planned
+// for is held with the motion, and `faster` tells that the contract refuses to go on under another v_max.
+
+pub mod wrong;

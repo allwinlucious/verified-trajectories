@@ -32,13 +32,13 @@ typedef struct {
     motion_joint joint;
     motion_trajectory trajectory;
     uint64_t count;
-} motion_held;
+} motion_joint_held;
 
 /* Only the functions below should write to it. The last commanded state of joint i is held[i].joint.current. */
 typedef struct {
     double cycle;
     uint64_t mode, size; /* size: the number of joints in use */
-    motion_held held[MOTION_MAX_AXES];
+    motion_joint_held held[MOTION_MAX_AXES];
 } motion_joints_controller;
 
 typedef struct {

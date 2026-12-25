@@ -20,6 +20,7 @@ use std::mem::MaybeUninit;
 
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
+use motion::replan::replan;
 use motion::sample::{Trajectory, duration, sample};
 
 ghost { from Rattle.motion_ffi.specs.Online use Read, asked };
@@ -30,6 +31,7 @@ static HEAP: Heap = Heap;
 pub(crate) const OK: u32 = 0;
 pub(crate) const INVALID_INPUT: u32 = 1;
 const TRAJECTORY_DURATION: u32 = 2;
+const KEPT: u32 = 5;
 
 /// `motion_input`: `control` is 0 for position and 1 for velocity.
 #[derive(Copy, Clone, Drop)]
@@ -142,6 +144,62 @@ pub extern "C" fn motion_duration(trajectory: Option<&Trajectory>, out: Option<&
             *out = MaybeUninit::new(seconds);
             OK
         }
+        Err(error) => code(error),
+    }
+}
+
+// The input that a request stands for, if its control is one.
+#[total]
+fn read(request: &Request) -> Option<Input>
+    ensures { specs.Reading request.now result }
+{
+    let control = if request.control == 0 {
+        Control::Position
+    } else if request.control == 1 {
+        Control::Velocity
+    } else {
+        return None;
+    };
+    Some(Input { control, current: request.current, target: request.target, limits: request.limits })
+}
+
+/// `motion_held`: the motion that a loop follows and the request it was planned for. `motion_replan` alone writes it, so the two
+/// always belong together.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Held {
+    pub input: Request,
+    pub trajectory: Trajectory,
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_replan<level l>(memory: Option<&mut Held>, count: u64, cycle: f64, input: Option<&Request>) -> u32
+    where l >= 1, logic l
+    ensures {
+        specs.ReplanCall
+            (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ])
+            count cycle
+            (elim input [ Some request ↦ Some request.now | None ↦ None ])
+            result
+    }
+{
+    let (Some(memory), Some(request)) = (memory, input) else {
+        return INVALID_INPUT;
+    };
+    let Some(before) = read(&memory.input) else {
+        return INVALID_INPUT;
+    };
+    let Some(now) = read(request) else {
+        return INVALID_INPUT;
+    };
+    let held = motion::replan::Held { input: before, trajectory: memory.trajectory };
+    match replan(&held, count, cycle, &now) {
+        Ok(Some(fresh)) => {
+            *memory = Held { input: *request, trajectory: fresh.trajectory };
+            OK
+        }
+        Ok(None) => KEPT,
         Err(error) => code(error),
     }
 }

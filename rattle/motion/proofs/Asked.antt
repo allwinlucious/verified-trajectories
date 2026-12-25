@@ -1,0 +1,116 @@
+-- Two inputs that ask for the same, as numbers, have the same limits and target. So what every route keeps to for the one
+-- (`Always`) holds for the other as well.
+from RattleGenerated.Prelude use Bool, Ok, eqb, false, true, ℕ, ◌≡◌, ◌&&◌, ◌||◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Ieee use Float, binary64, eq, fits
+from RattleFloats.Proofs.FloatOps use eq_iff
+from RattleIeee.Float use fin, inf, nan
+from RattleTriples.Tests use T
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Limits, input-State, sample-Trajectory
+from Rattle.motion.specs use
+    Always, Accelerates, Speeds, Jerks, Moved-on, At-place, a-limit, v-limit, j-limit, a-target, v-target, p-target, exact, infinity, over, six-jj, value
+from Rattle.motion.specs.Replan use is-position, same
+from Prim.Native.Nat use ◌^◌
+from Rattle.motion.crate.proofs.FiniteWords use finite-word
+from Rattle.motion.crate.proofs.Words use value-to_bits
+from std.Bool use false≢true, not
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub T-of : (b : Bool) → b ≡ true → T b
+T-of true h = tt
+T-of false h = absurd (false≢true h)
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true true h = (refl, refl)
+both true false h = absurd (false≢true h)
+both false b h = absurd (false≢true h)
+
+-- Equal as numbers is equal in value.
+pub equal-value : (x y : Float) → T (fits binary64 x) → T (fits binary64 y) → eq x y ≡ true
+    → value (to_bits x) ≡ value (to_bits y)
+equal-value (nan _ _ _) y fx fy h = absurd (false≢true h)
+equal-value (inf s) (nan _ _ _) fx fy h = absurd (false≢true h)
+equal-value (inf true) (inf true) fx fy h = refl
+equal-value (inf false) (inf false) fx fy h = refl
+equal-value (inf true) (inf false) fx fy h = absurd (false≢true h)
+equal-value (inf false) (inf true) fx fy h = absurd (false≢true h)
+equal-value (inf s) (fin t n d) fx fy h = absurd (false≢true h)
+equal-value (fin s m e) (nan _ _ _) fx fy h = absurd (false≢true h)
+equal-value (fin s m e) (inf t) fx fy h = absurd (false≢true h)
+equal-value (fin s m e) (fin t n d) fx fy h =
+    value-to_bits (fin s m e) tt fx ∙ (eq_iff (fin s m e) (fin t n d) tt tt).0 (T-of _ h) ∙ sym (value-to_bits (fin t n d) tt fy)
+
+-- No jerk limit is equal to none only.
+pub limited : (x y : Float) → T (fits binary64 x) → eq x y ≡ true → eqb (to_bits y) infinity ≡ false → eqb (to_bits x) infinity ≡ false
+limited (nan _ _ _) y fx h some = absurd (false≢true h)
+limited (inf false) (nan _ _ _) fx h some = absurd (false≢true h)
+limited (inf false) (inf false) fx h some = some
+limited (inf false) (inf true) fx h some = absurd (false≢true h)
+limited (inf false) (fin t n d) fx h some = absurd (false≢true h)
+limited (inf true) y fx h some = refl
+limited (fin s m e) y fx h some = let small = finite-word (fin s m e) tt fx in grind_qf only (small)
+
+one-control : (c d : input-Control) → std.Bool.beq (is-position c) (is-position d) ≡ true → c ≡ d
+one-control Position Position h = refl
+one-control Velocity Velocity h = refl
+one-control Position Velocity h = absurd (false≢true h)
+one-control Velocity Position h = absurd (false≢true h)
+
+unless : (c : input-Control) (b : Bool) → not (is-position c) || b ≡ true → c ≡ Position → b ≡ true
+unless Position b h _ = h
+unless Velocity b h is = absurd (false≢true (ap is-position is))
+
+abbrev pub FitAsk : input-Input → Type 0
+FitAsk i =
+    T (fits binary64 i.target.p) × T (fits binary64 i.target.v) × T (fits binary64 i.target.a)
+    × T (fits binary64 i.limits.v_max) × T (fits binary64 i.limits.a_max) × T (fits binary64 i.limits.j_max)
+
+-- A motion that keeps to the limits of x and ends on its target does so for every y that asks for the same.
+pub still-always : (x y : input-Input) (tr : sample-Trajectory) → FitAsk x → FitAsk y → same x y ≡ true → Always x tr → Always y tr
+still-always x y tr fx fy h always =
+    let h6 = both _ _ h in
+    let h5 = both _ _ h6.0 in
+    let h4 = both _ _ h5.0 in
+    let h3 = both _ _ h4.0 in
+    let h2 = both _ _ h3.0 in
+    let h1 = both _ _ h2.0 in
+    let control : x.control ≡ y.control = one-control x.control y.control h1.0 in
+    let v : v-target x ≡ v-target y = equal-value x.target.v y.target.v fx.1 fy.1 h2.1 in
+    let a : a-target x ≡ a-target y = equal-value x.target.a y.target.a fx.2 fy.2 h3.1 in
+    let am : a-limit x ≡ a-limit y = equal-value x.limits.a_max y.limits.a_max fx.4 fy.4 h5.1 in
+    let jm : j-limit x ≡ j-limit y = equal-value x.limits.j_max y.limits.j_max fx.5 fy.5 h6.1 in
+    let p : x.control ≡ Position → p-target x ≡ p-target y =
+        λ is. equal-value x.target.p y.target.p fx.0 fy.0 (unless x.control _ h1.1 is) in
+    let vm : x.control ≡ Position → v-limit x ≡ v-limit y =
+        λ is. equal-value x.limits.v_max y.limits.v_max fx.3 fy.3 (unless x.control _ h4.1 is) in
+    (always.0,
+     subst (λ l. Accelerates tr (over 2 (10 ^ 12) l)) am always.1,
+     (λ is. subst (λ l. Speeds tr (over 2 (10 ^ 12) l)) (vm (control ∙ is)) (always.2 (control ∙ is))),
+     (λ some. subst (Jerks tr) jm (always.3 (limited x.limits.j_max y.limits.j_max fx.5 h6.1 some))),
+     (λ t τ start done at.
+        let e = always.4 t τ start done at in
+        (e.0 ∙ a,
+         e.1 ∙ ap (λ v'. value tr.j ⊠ (v' ⊞ a-target x ⊠ τ)) v ∙ ap (λ a'. value tr.j ⊠ (v-target y ⊞ a' ⊠ τ)) a,
+         moved x.control y.control control p v a τ (exact tr t).2 e.2)),
+     (λ t out at start done.
+        let e = always.5 t out at start done in
+        (e.0 ∙ a, λ none.
+            let f = e.1 (a ∙ none) in
+            (f.0 ∙ v, λ rest. placed x.control y.control control p (value (to_bits out.p)) (f.1 (v ∙ rest))))),
+     always.6, always.7)
+  where
+    moved : (c d : input-Control) → c ≡ d → (c ≡ Position → p-target x ≡ p-target y)
+        → v-target x ≡ v-target y → a-target x ≡ a-target y → (τ q : ℚ)
+        → Moved-on c x tr τ q → Moved-on d y tr τ q
+    moved c Velocity is p v a τ q e = tt
+    moved Velocity Position is p v a τ q e = absurd (false≢true (ap is-position is))
+    moved Position Position is p v a τ q e =
+        e ∙ ap (λ p'. six-jj tr ⊠ (p' ⊞ v-target x ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (a-target x ⊠ (τ ⊠ τ)))) (p refl)
+          ∙ ap (λ v'. six-jj tr ⊠ (p-target y ⊞ v' ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (a-target x ⊠ (τ ⊠ τ)))) v
+          ∙ ap (λ a'. six-jj tr ⊠ (p-target y ⊞ v-target y ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (a' ⊠ (τ ⊠ τ)))) a
+    placed : (c d : input-Control) → c ≡ d → (c ≡ Position → p-target x ≡ p-target y) → (q : ℚ)
+        → At-place c q (p-target x) → At-place d q (p-target y)
+    placed c Velocity is p q e = tt
+    placed Velocity Position is p q e = absurd (false≢true (ap is-position is))
+    placed Position Position is p q e = e ∙ p refl

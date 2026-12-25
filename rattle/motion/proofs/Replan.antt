@@ -1,0 +1,110 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Replan ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, Err, Ok, None, Option, Result, Some, false, true, ℕ, eqb, ◌+◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Ieee use Float, binary64
+from Rattle.motion.crate.needs use
+    replan-replan-returns-goal, replan-holdable-not_nan_mul-time-goal, replan-holdable-returns-goal, replan-holdable-returns-clause-back-goal
+from Rattle.motion.specs use Always, Planned, Safe, Sampled, Scale, value, infinity
+from Rattle.motion.crate.proofs.Held use one-sample, not-refused, here-same, product-number
+from Rattle.motion.crate.proofs.Asked use still-always
+from Rattle.motion.specs.Replan use Pace, Holdable, On-way, NoBetter, here, product, unlimited, Replanned, Shorter, NotShorter
+from Rattle.motion.types use input-Input, input-Error, InvalidInput, input-State, replan-Held, sample-Trajectory
+from RattleFloats.Proofs.Fractions use zero-//
+from reals.Rational.Rat use ◌<◌ as ◌≺◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub replan-replan-returns {𝓁} : replan-replan-returns-goal {𝓁}
+replan-replan-returns k =
+    let held = k.args.held.now in
+    let now = k.args.input.now in
+    let n = k.args.count in
+    let δ = k.args.cycle in
+    let Goal : Result (Option replan-Held) input-Error → Type 1 = Replanned held n δ now in
+    let bits : k.to_bits-pace.result ≡ to_bits δ = k.to_bits-pace.ensures.value in
+    let pace : Pace (to_bits δ) = subst Pace bits (k.paced.ensures.value k.if-not-paced.is) in
+    let rest-always : Holdable held n δ now → Safe held.input (Ok held.trajectory) → Always now held.trajectory =
+        λ may safe. still-always held.input now held.trajectory
+            (k.ranges.held-input-target-p.0, k.ranges.held-input-target-v.0, k.ranges.held-input-target-a.0, k.ranges.held-input-limits-v_max.0, k.ranges.held-input-limits-a_max.0, k.ranges.held-input-limits-j_max.0)
+            (k.ranges.input-target-p.0, k.ranges.input-target-v.0, k.ranges.input-target-a.0, k.ranges.input-limits-v_max.0, k.ranges.input-limits-a_max.0, k.ranges.input-limits-j_max.0) may.0 safe.0 in
+    elim k.match-plan.branch [
+      | inl w ↦
+        let fresh = w.in-Ok.field-0 in
+        let planned = subst (Planned now) w.in-Ok.is k.plan.ensures.planned in
+        let safe = subst (Safe now) w.in-Ok.is k.plan.ensures.safe in
+        subst Goal (sym w.value-is) (elim w.after-if-keeps.branch [
+          | inl x ↦
+            subst Goal (sym x.value-is)
+                (pace, k.holdable-keeps.ensures.value x.if-keeps.is,
+                 inr (fresh, planned,
+                      subst (λ b. NotShorter fresh held.trajectory n b) bits (x.shorter.ensures.back x.if-not-shorter.is)),
+                 rest-always (k.holdable-keeps.ensures.value x.if-keeps.is))
+          | inr x ↦
+            subst Goal (sym x.value-is) (pace, planned, safe, elim x.not-then-keeps.branch [
+              | inl y ↦ λ may. absurd (k.holdable-keeps.ensures.back y.if-keeps.is may)
+              | inr y ↦ λ may. subst (λ b. Shorter fresh held.trajectory n b) bits (y.shorter.ensures.value y.if-not-shorter.is)
+            ], refl)
+        ])
+      | inr w ↦
+        let e = w.in-Err.field-0 in
+        let planned = subst (Planned now) w.in-Err.is k.plan.ensures.planned in
+        subst Goal (sym w.value-is) (elim w.if-keeps-in-Err.branch [
+          | inl x ↦
+            subst Goal (sym x.value-is) (pace, k.holdable-keeps.ensures.value x.if-keeps-in-Err.is, inl (e, planned),
+                 rest-always (k.holdable-keeps.ensures.value x.if-keeps-in-Err.is))
+          | inr x ↦
+            subst Goal (sym x.value-is) (inr (pace, planned, k.holdable-keeps.ensures.back x.if-keeps-in-Err.is))
+        ])
+    ]
+
+pub replan-holdable-not_nan_mul-time {𝓁} : replan-holdable-not_nan_mul-time-goal {𝓁}
+replan-holdable-not_nan_mul-time k =
+    product-number k.args.count k.args.cycle k.if-count-gt9007199254740992.is k.ranges.cycle.0 k.requires.0
+
+pub replan-holdable-returns {𝓁} : replan-holdable-returns-goal {𝓁}
+replan-holdable-returns k yes' =
+    let held = k.args.held.now.trajectory in
+    let now = k.args.input.now in
+    let scale : Scale held =
+        subst (λ x. x ≺ value held.j) (k.constant.ensures.value ∙ zero-// _)
+            (subst (λ x. k.constant.result.0 ≺ x) k.decode.ensures.value (k.at_most.ensures.back k.if-at_most.is)) in
+    elim k.match-sample.branch [
+      | inl w ↦
+        let out = w.in-Ok.field-0 in
+        let at : Sampled held (product k.args.count k.args.cycle) (Ok out) =
+            subst (λ t. Sampled held t (Ok out)) k.time.is (subst (Sampled held k.time.result) w.in-Ok.is k.sample.ensures.exact) in
+        let on : here (unlimited now.limits.j_max) out now.current ≡ true =
+            sym (w.here.ensures.value ∙ ap (λ b. here (eqb b infinity) out now.current) w.to_bits.ensures.value)
+            ∙ sym w.value-is ∙ yes' in
+        (sym k.same.ensures.value ∙ k.if-not-same.is, k.wellformed.ensures.value k.if-not-wellformed.is, scale,
+         sym k.aims.ensures.value ∙ k.if-not-aims.is, (k.if-count-gt9007199254740992.is, (out, at, on)))
+      | inr w ↦ absurd (false≢true (sym w.value-is ∙ yes'))
+    ]
+
+pub replan-holdable-returns-clause-back {𝓁} : replan-holdable-returns-clause-back-goal {𝓁}
+replan-holdable-returns-clause-back k no' may =
+    let held = k.args.held.now.trajectory in
+    let now = k.args.input.now in
+    let way = may.4 in
+    let there = way.1.0 in
+    let at = way.1.1 in
+    elim k.match-sample.branch [
+      | inl w ↦
+        let out = w.in-Ok.field-0 in
+        let mine : Sampled held (product k.args.count k.args.cycle) (Ok out) =
+            subst (λ t. Sampled held t (Ok out)) k.time.is (subst (Sampled held k.time.result) w.in-Ok.is k.sample.ensures.exact) in
+        let on : here (unlimited now.limits.j_max) out now.current ≡ false =
+            sym (w.here.ensures.value ∙ ap (λ b. here (eqb b infinity) out now.current) w.to_bits.ensures.value)
+            ∙ sym w.value-is ∙ no' in
+        false≢true (sym on
+            ∙ here-same (unlimited now.limits.j_max) out there now.current
+                (one-sample held (product k.args.count k.args.cycle) out there mine at)
+            ∙ way.1.2)
+      | inr w ↦
+        let e = w.in-Err.field-0 in
+        not-refused held (product k.args.count k.args.cycle) there e at
+            (subst (λ t. Sampled held t (Err e)) k.time.is (subst (Sampled held k.time.result) w.in-Err.is k.sample.ensures.exact))
+    ]

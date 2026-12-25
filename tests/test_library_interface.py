@@ -29,7 +29,8 @@ os.environ["MOTION_LIBRARY"] = str(FOUND)
 
 import motion  # noqa: E402
 
-import stress_library as model  # noqa: E402
+import stress_library as model
+import stress_replan as loops  # noqa: E402
 from test_stress_library import RULES  # noqa: E402
 
 INF, NAN = math.inf, math.nan
@@ -48,12 +49,14 @@ LAYOUT = """
 #endif
 #include "motion.h"
 #include "motion_controller.h"
+#include "motion_joints_controller.h"
 #include <stddef.h>
 #include <stdio.h>
 #define N(x) (unsigned long)(x)
 int main(void) {
     printf("%lu %lu %lu %lu ", N(sizeof(motion_state)), N(sizeof(motion_limits)), N(sizeof(motion_input)),
            N(sizeof(motion_trajectory)));
+    printf("%lu %lu %lu ", N(sizeof(motion_held)), N(offsetof(motion_held, input)), N(offsetof(motion_held, trajectory)));
     printf("%lu %lu %lu ", N(offsetof(motion_state, p)), N(offsetof(motion_state, v)), N(offsetof(motion_state, a)));
     printf("%lu %lu %lu ", N(offsetof(motion_limits, v_max)), N(offsetof(motion_limits, a_max)),
            N(offsetof(motion_limits, j_max)));
@@ -62,7 +65,7 @@ int main(void) {
     printf("%lu %lu %lu\\n", N(offsetof(motion_trajectory, row)), N(offsetof(motion_trajectory, flip)),
            N(offsetof(motion_trajectory, words)));
     return MOTION_POSITION != 0 || MOTION_VELOCITY != 1 || MOTION_OK != 0 || MOTION_INVALID_INPUT != 1
-        || MOTION_TRAJECTORY_DURATION != 2;
+        || MOTION_TRAJECTORY_DURATION != 2 || MOTION_KEPT != 5;
 }
 """
 SMALL_STACK = """
@@ -335,6 +338,42 @@ class CInterface(unittest.TestCase):
         self.assertEqual(loop(moving), INF)
         self.assertEqual(self.library.sample(self.answer(moving), 3.)[1][1], 1)
 
+    def test_a_loop_with_replan_arrives(self):
+        """The same loops, with motion_replan: they arrive in the cycle in which the first plan ends, or before."""
+        for j in (INF, 1.):
+            for target in ((1., 0., 0.), (0., 1., 0.)):
+                for cycle in (1e-3, .2, .01):
+                    case = ("position", 0., 0., 0., *target, 1., 1., j)
+                    with self.subTest(case, cycle=cycle):
+                        cycles, first, _, _ = loops.replanned(self.library, case, cycle)
+                        self.assertLessEqual(cycles, math.ceil(first/model.Q(cycle)))
+
+    def held(self, case=MOVE):
+        return motion._Held(self.library.request(case), self.answer(case))
+
+    def test_replan_refuses(self):
+        """Null pointers, other controls and cycle times out of range leave the motion held as it was."""
+        lib, request = self.library.lib, self.library.request(MOVE)
+        held, before = self.held(), bytes(self.held())
+        self.assertEqual(lib.motion_replan(None, 1, 1e-3, request), 1)
+        self.assertEqual(lib.motion_replan(held, 1, 1e-3, None), 1)
+        other = self.library.request(MOVE)
+        other.control = 2
+        for now, cycle in ((other, 1e-3), (request, NAN), (request, 0.), (request, 1001.), (request, INF)):
+            self.assertEqual(lib.motion_replan(held, 1, cycle, now), 1)
+        self.assertEqual(bytes(held), before)
+        held.input.control = 2
+        before = bytes(held)
+        self.assertEqual(lib.motion_replan(held, 1, 1e-3, request), 1)
+        self.assertEqual(bytes(held), before)
+
+    def test_replan_starts_from_nothing(self):
+        """A zeroed struct, as the header starts with, or any words that are no trajectory: the answer is motion_plan's."""
+        lib, request = self.library.lib, self.library.request(MOVE)
+        for held in (motion._Held(), motion._Held(request)):
+            self.assertEqual(lib.motion_replan(held, 0, 1e-3, request), 0)
+            self.assertEqual(bytes(held), bytes(self.held()))
+
     def test_after_a_fork(self):
         expected = bytes(self.answer())
         child = os.fork()
@@ -388,8 +427,9 @@ class Header(unittest.TestCase):
         return subprocess.run([f"{work}/program"], capture_output=True, text=True, timeout=60)
 
     def test_every_standard_and_the_layout(self):
-        from motion import _Input, _Limits, _State, _Trajectory
-        want = [*map(ctypes.sizeof, (_State, _Limits, _Input, _Trajectory))]
+        from motion import _Held, _Input, _Limits, _State, _Trajectory
+        want = [*map(ctypes.sizeof, (_State, _Limits, _Input, _Trajectory, _Held))]
+        want += [_Held.input.offset, _Held.trajectory.offset]
         want += [getattr(kind, name).offset for kind in (_State, _Limits, _Input, _Trajectory)
                  for name, _ in kind._fields_]
         for command in (*(("gcc", f"-std={s}") for s in ("c89", "gnu89", "iso9899:199409", "c99", "c11", "c17")),
@@ -462,6 +502,46 @@ class Wrapper(unittest.TestCase):
                          a_max=numpy.int64(1), j_max=numpy.float64(1))
         self.assertEqual(same.duration, self.plan().duration)
         self.assertEqual(same.sample(numpy.float64(1)), self.plan().sample(1))
+
+    def test_a_loop_that_plans_in_every_cycle(self):
+        """The loop of the docstring of replan, to a target that moves."""
+        request = dict(target=(0, 1, 0), v_max=1, a_max=1)
+        state, cycle, count, cycles = (0, 0, 0), .2, 0, 0
+        followed = motion.plan(state, **request)
+        first = followed.duration
+        while count*cycle < followed.duration:
+            count, cycles = count + 1, cycles + 1
+            state = followed.sample(count*cycle)
+            new = motion.replan(followed, count, cycle, state, **request)
+            if new is not followed:
+                followed, count = new, 0
+        self.assertEqual(state.v, 1)
+        self.assertLessEqual(cycles, math.ceil(first/cycle))
+
+    def test_replan_wants_a_trajectory_and_a_count(self):
+        plan = self.plan()
+        for held, count, cycle in ((None, 1, .1), (plan, -1, .1), (plan, 2**64, .1), (plan, 1., .1), (plan, 1, "x"), (plan, 1, 0)):
+            with self.subTest(count=count, cycle=cycle), self.assertRaises(motion.InvalidInput):
+                motion.replan(held, count, cycle, **self.ok)
+        # A count, a cycle time or a trajectory that the state is not on gives a new motion from the state.
+        request = dict(target=(1, 0, 0), v_max=1, a_max=1)
+        followed = motion.plan((0, 0, 0), **request)
+        state = followed.sample(1000*.001)
+        self.assertIs(motion.replan(followed, 1000, .001, state, **request), followed)
+        for held, count, cycle in ((followed, 1000, .002), (followed, 1500, .001), (motion.plan((0, 0, 0), **{**request, "target": (.6, 0, 0)}), 2000, .001)):
+            with self.subTest(count=count, cycle=cycle):
+                new = motion.replan(held, count, cycle, state, **request)
+                self.assertIsNot(new, held)
+                self.assertEqual(new.sample(0)[:2], state[:2])
+        # So does a lower limit, or it is an error: the motion held is not followed through it.
+        state = followed.sample(500*.001)
+        slower = motion.replan(followed, 500, .001, state, **{**request, "v_max": .6})
+        self.assertIsNot(slower, followed)
+        self.assertLessEqual(max(slower.sample(k*.01).v for k in range(200)), .6)
+        with self.assertRaises(motion.InvalidInput):
+            motion.replan(followed, 500, .001, state, **{**request, "v_max": .3})
+        moved = motion.replan(plan, 1, .1, **{**self.ok, "target": (2, 0, 0)})
+        self.assertEqual(moved.duration, self.plan(target=(2, 0, 0)).duration)
 
     def test_trajectories_can_be_copied_and_pickled(self):
         plan = self.plan()

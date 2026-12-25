@@ -78,6 +78,12 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   that much. On the CI cases neither side misses at all.
 - **Long moves.** The binaries refuse motions longer than `7e3 s`. Ruckig documents the same range but often returns a
   profile beyond it; those inputs are not compared.
+- **A target at the end of the slower of two motions.** In position control from any state, with accelerations of the same sign at both ends and a
+  small change of speed, two motions with one ramp each way can join the end states, and `T*` jumps at the end of the slower one. For
+  12,000 targets within two units in the last place of it, the exact answer is a detour in 2,515, up to 283 times as long. Ruckig returns the short
+  motion, which misses the target by a rounding error, in 2,028 of them and the same detour in the other 487. At the end of the direct motion both can
+  answer with the short motion: of 12,000 targets 21 get a detour, and Ruckig returns the short motion in 14 of these
+  ([`tests/stress_direct.py`](../tests/stress_direct.py), [inputs](library.md#what-is-missing)).
 - **Speed for moving states: no current comparison.** In the [full benchmark](benchmark.md#the-moving-state-binaries) the
   versions of that time took 11 times (`position_jerk_state`) and 7 times (`position_jerk_general`) as long as Ruckig end to
   end, text included, and `velocity_state` and `position_state` about as long. All four have

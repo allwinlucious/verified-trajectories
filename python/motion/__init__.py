@@ -9,6 +9,7 @@
 `check` says why `plan` refuses an input, and an InvalidInput says the same. `shortest_times` gives the time that each
 joint would need alone.
 
+A loop that plans in every cycle calls `replan`: with `plan` it may never reach a target that moves.
 Online, once per control cycle: `motion.Controller` for one joint (see controller.py) and `motion.JointController` for
 several (see joints_controller.py).
 
@@ -29,7 +30,7 @@ from typing import NamedTuple
 
 __version__ = "0.1.0"
 
-__all__ = ["Error", "InvalidInput", "TrajectoryDuration", "Reason", "State", "Trajectory", "plan", "plan_axes",
+__all__ = ["Error", "InvalidInput", "TrajectoryDuration", "Reason", "State", "Trajectory", "plan", "replan", "plan_axes",
            "check", "check_axes", "shortest_times", "CommonDuration", "SpeedLimit", "Joint", "plan_joints",
            "Controller", "Output", "stop", "JointController", "JointsOutput"]
 
@@ -109,6 +110,10 @@ class _Axes(ctypes.Structure):
     _fields_ = [("count", ctypes.c_uint32), ("line", ctypes.c_uint32), ("axes", _Axis * MAX_AXES)]
 
 
+class _Held(ctypes.Structure):
+    _fields_ = [("input", _Input), ("trajectory", _Trajectory)]
+
+
 class _Trajectories(ctypes.Structure):
     _fields_ = [("axes", _Trajectory * MAX_AXES)]
 
@@ -139,6 +144,7 @@ def _load():
     library = ctypes.CDLL(os.environ.get("MOTION_LIBRARY") or str(default))
     signatures = {
         "motion_plan": [ctypes.POINTER(_Input), ctypes.POINTER(_Trajectory)],
+        "motion_replan": [ctypes.POINTER(_Held), ctypes.c_uint64, ctypes.c_double, ctypes.POINTER(_Input)],
         "motion_sample": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_duration": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
         "motion_plan_axes": [ctypes.POINTER(_Axes), ctypes.POINTER(_Trajectories)],
@@ -191,6 +197,7 @@ _ERRORS = {
 
 
 _NO_JOINT = 2 ** 32 - 1  # MOTION_NO_JOINT
+_KEPT = 5  # MOTION_KEPT
 
 
 def _raise(name, code, joint=None):
@@ -228,8 +235,9 @@ def _explained(error, *requests):
 class Trajectory:
     """A planned motion."""
 
-    def __init__(self, raw):
+    def __init__(self, raw, request=None):
         self._raw = raw
+        self._request = request
 
     @property
     def duration(self):
@@ -306,7 +314,46 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
         _call("motion_plan", request, raw)
     except InvalidInput as error:
         raise _explained(error, request) from None
-    return Trajectory(raw)
+    return Trajectory(raw, request)
+
+
+def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.inf, control="position"):
+    """What a loop that plans in every cycle follows next: `trajectory` itself, or a new Trajectory.
+
+    `trajectory` is one that `plan` or `replan` returned; it knows the request it was planned for. `count` is the number of its
+    cycles that were commanded, each `cycle` seconds long, from 1e-6 to 1e3. `cycle` is the nominal period, the same in every
+    call, and not a measured one: each change of it gives a new motion, and a loop that changes it in every cycle may never
+    arrive. The other arguments are those of `plan`, with the last commanded state as `current`.
+
+    The rest of the trajectory is kept if it was planned for the same control, target and limits, `current` is
+    `trajectory.sample(count * cycle)`, and no plan is strictly shorter. Else there is a new motion from `current`, or the error
+    of `plan`: a changed limit is never ignored, and a wrong count is not a jump.
+
+        followed = motion.plan(state, **request)
+        count = 0
+        while count * cycle < followed.duration:
+            count += 1
+            state = followed.sample(count * cycle)
+            new = motion.replan(followed, count, cycle, state, **request)
+            if new is not followed:
+                followed, count = new, 0
+
+    It is proved that the time left goes down by at least `cycle` in every cycle of such a loop.
+    """
+    if not isinstance(trajectory, Trajectory) or trajectory._request is None:
+        raise InvalidInput(f"trajectory is one that plan or replan returned, not {trajectory!r}")
+    if not isinstance(count, int) or not 0 <= count < 2**64:
+        raise InvalidInput(f"count is a number of cycles, not {count!r}")
+    request = _request(current, target, v_max, a_max, j_max, control)
+    held = _Held(trajectory._request, trajectory._raw)
+    code = _function("motion_replan")(held, count, _number("cycle", cycle), request)
+    if code == _KEPT:
+        return trajectory
+    try:
+        _raise("motion_replan", code)
+    except InvalidInput as error:
+        raise _explained(error, request) from None
+    return Trajectory(held.trajectory, request)
 
 
 def check(current, target, v_max, a_max, j_max=math.inf, control="position"):

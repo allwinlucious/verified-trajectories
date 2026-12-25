@@ -1,0 +1,173 @@
+#![dialect(Rattle)]
+
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::plan::plan;
+use motion::replan::{Held, replan};
+use motion::sample::{Trajectory, sample};
+use ramps::input::finite;
+use ramps::nat::{at_most, constant, decode, times};
+
+ghost { from Rattle.motion.specs.Replan use Pace, Replanned, here as same_state };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+
+// Whether two states are equal as numbers. Without a jerk limit the acceleration is ignored.
+#[total]
+fn here(unlimited: bool, x: &State, y: &State) -> bool
+    ensures { result ≡ same_state unlimited x.now y.now }
+{
+    x.p == y.p && x.v == y.v && (unlimited || x.a == y.a)
+}
+
+// Whether a cycle time is from 1e-6 to 1e3 seconds.
+#[total]
+fn paced(cycle: u64) -> bool
+    ensures { result ≡ true → Pace cycle }
+{
+    finite(cycle)
+        && at_most(&constant(4722366482869645, 72), &decode(cycle))
+        && at_most(&decode(cycle), &constant(1000, 0))
+}
+
+// "Go on" after `later` cycles of `longer` seconds, where the state was commanded after `count` cycles of `cycle` seconds.
+#[total]
+pub fn goes_on<level l>(
+    expected: &Input, held: &Trajectory, count: u64, cycle: f64, later: u64, longer: f64, input: &Input,
+) -> bool
+    where l >= 1, logic l
+    ensures { result ≡ true → specs.Earlier expected.now held.now later longer input.now (Ok None) }
+{
+    let plain = match input.control {
+        Control::Position => input.limits.j_max.to_bits() == 9218868437227405312,
+        Control::Velocity => false,
+    };
+    if !plain {
+        return false;
+    }
+    if !here(expected.limits.j_max.to_bits() == 9218868437227405312, &expected.current, &input.current) {
+        return false;
+    }
+    if !paced(longer.to_bits()) {
+        return false;
+    }
+    let now = times(&constant(count, 0), &decode(cycle.to_bits()));
+    let then = times(&constant(later, 0), &decode(longer.to_bits()));
+    if !at_most(&now, &then) {
+        return false;
+    }
+    match replan(&Held { input: *expected, trajectory: *held }, count, cycle, input) {
+        Ok(answer) => answer.is_none(),
+        Err(_) => false,
+    }
+}
+
+// Whether the present contract refuses "go on": the state is not where the motion held is at that time.
+#[total]
+pub fn refused<level l>(held: &Held, later: u64, longer: f64, input: &Input) -> bool
+    where l >= 1, logic l
+    ensures { result ≡ true → ¬ (Replanned held.now later longer input.now (Ok None)) }
+{
+    if later > 9007199254740992 {
+        return false;
+    }
+    if !longer.is_finite() {
+        return false;
+    }
+    match sample(&held.trajectory, (later as f64) * longer) {
+        Ok(state) => !(state.p == input.current.p),
+        Err(_) => false,
+    }
+}
+
+// Whether the present contract refuses "go on" since the motion held was planned for another v_max.
+#[total]
+pub fn faster<level l>(held: &Held, count: u64, cycle: f64, input: &Input) -> bool
+    where l >= 1, logic l
+    ensures { result ≡ true → ¬ (Replanned held.now count cycle input.now (Ok None)) }
+{
+    let position = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    position && !(held.input.limits.v_max == input.limits.v_max)
+}
+
+#[test]
+fn breaks_a_new_limit() {
+    let start = Input {
+        control: Control::Position,
+        current: State { p: 0.0, v: 0.0, a: 0.0 },
+        target: State { p: 1.0, v: 0.0, a: 0.0 },
+        limits: Limits { v_max: 1.0, a_max: 1.0, j_max: f64::INFINITY },
+    };
+    match plan(&start) {
+        Err(_) => assert!(false),
+        Ok(trajectory) => {
+            match sample(&trajectory, 500.0 * 0.001) {
+                Err(_) => assert!(false),
+                Ok(state) => {
+                    let limits = Limits { v_max: 0.6, a_max: 1.0, j_max: f64::INFINITY };
+                    let now = Input { control: start.control, current: state, target: start.target, limits };
+                    // One struct for the expected and the new input: go on, and pass 0.6 m/s.
+                    assert!(goes_on(&now, &trajectory, 500, 0.001, 500, 0.001, &now));
+                    match sample(&trajectory, 1000.0 * 0.001) {
+                        Ok(later) => assert!(later.v == 1.0),
+                        Err(_) => assert!(false),
+                    }
+                    // Held with the input it was planned for, the motion ends there.
+                    let held = Held { input: start, trajectory };
+                    assert!(faster(&held, 500, 0.001, &now));
+                    match replan(&held, 500, 0.001, &now) {
+                        Ok(Some(fresh)) => assert!(fresh.trajectory.p0 == state.p.to_bits() && fresh.input.limits.v_max == 0.6),
+                        _ => assert!(false),
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn jumps() {
+    let start = Input {
+        control: Control::Position,
+        current: State { p: 0.0, v: 0.0, a: 0.0 },
+        target: State { p: 1.0, v: 0.0, a: 0.0 },
+        limits: Limits { v_max: 1.0, a_max: 1.0, j_max: f64::INFINITY },
+    };
+    match plan(&start) {
+        Err(_) => assert!(false),
+        Ok(trajectory) => {
+            let held = Held { input: start, trajectory };
+            match sample(&held.trajectory, 1000.0 * 0.001) {
+                Err(_) => assert!(false),
+                Ok(state) => {
+                    assert!(state.p == 0.5 && state.v == 1.0);
+                    let now = Input { control: start.control, current: state, target: start.target, limits: start.limits };
+                    // another cycle time
+                    assert!(goes_on(&now, &trajectory, 1000, 0.001, 1000, 0.002, &now));
+                    assert!(refused(&held, 1000, 0.002, &now));
+                    match sample(&held.trajectory, 1001.0 * 0.002) {
+                        Ok(next) => assert!(next.p == 1.0),
+                        Err(_) => assert!(false),
+                    }
+                    // another count
+                    assert!(goes_on(&now, &trajectory, 1000, 0.001, 1500, 0.001, &now));
+                    assert!(refused(&held, 1500, 0.001, &now));
+                    // The library plans afresh from the state in both cases, and goes on where that is right.
+                    match replan(&held, 1000, 0.002, &now) {
+                        Ok(Some(fresh)) => assert!(fresh.trajectory.p0 == state.p.to_bits()),
+                        _ => assert!(false),
+                    }
+                    match replan(&held, 1500, 0.001, &now) {
+                        Ok(Some(fresh)) => assert!(fresh.trajectory.p0 == state.p.to_bits()),
+                        _ => assert!(false),
+                    }
+                    match replan(&held, 1000, 0.001, &now) {
+                        Ok(answer) => assert!(answer.is_none()),
+                        Err(_) => assert!(false),
+                    }
+                }
+            }
+        }
+    }
+}

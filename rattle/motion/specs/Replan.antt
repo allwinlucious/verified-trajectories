@@ -1,0 +1,163 @@
+-- What `replan` promises, and the loop that plans in every cycle.
+from RattleGenerated.Prelude use
+    Bool, Err, Ok, None, Option, Result, Some, eqb, false, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
+from RattleFloats.Ieee use Float, eq, binary64
+use RattleFloats.Ieee as F
+from RattleIntegers.Integer use pos
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Prim.Native.Nat use ◌^◌
+from std.Bool use not
+from reals.Rational.Rat use ℚ, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from Rattle.motion.types use
+    input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, input-State, replan-Held, sample-Trajectory
+from Rattle.motion.specs use value, infinity, velocity_row, Always, Finite, Planned, Safe, Sampled, Scale, Wellformed, length-of
+
+-- ---- One call.
+
+-- A cycle time from 1e-6 (its binary64 value) to 1000 seconds.
+abbrev pub Pace : ℕ → Type 0
+Pace cycle = Finite cycle × (4722366482869645 // (2 ^ 72) ≼ value cycle) × (value cycle ≼ 1000 // (2 ^ 0))
+
+-- The time of k cycles, exactly.
+abbrev pub elapsed : ℕ → ℕ → ℚ
+elapsed k cycle = (k // (2 ^ 0)) ⊠ value cycle
+
+abbrev pub is-position : input-Control → Bool
+is-position Position = true
+is-position Velocity = false
+
+abbrev pub unlimited : Float → Bool
+unlimited j = eqb (to_bits j) infinity
+
+-- The two inputs ask for the same: control, target and limits. Every field that is not ignored is equal, as a number: the two
+-- zeros are equal, and a NaN equals nothing. Velocity control ignores the target position and v_max.
+abbrev pub same : input-Input → input-Input → Bool
+same x y =
+    let position = is-position x.control in
+    std.Bool.beq position (is-position y.control)
+    && (not position || eq x.target.p y.target.p) && eq x.target.v y.target.v && eq x.target.a y.target.a
+    && (not position || eq x.limits.v_max y.limits.v_max) && eq x.limits.a_max y.limits.a_max
+    && eq x.limits.j_max y.limits.j_max
+
+-- The time of the state that was commanded last: k·δ rounded to nearest, as `count as f64 * cycle` computes it here and
+-- `count * cycle` in C and Python.
+abbrev pub product : ℕ → Float → Float
+product k δ = F.mul binary64 (F.of_int binary64 (pos k)) δ
+
+-- The two states are equal as numbers. Without a jerk limit the acceleration is not compared.
+abbrev pub here : Bool → input-State → input-State → Bool
+here free x y = eq x.p y.p && eq x.v y.v && (free || eq x.a y.a)
+
+-- The words held are of a motion under the control c to the target of the input i, word for word. The limits that a motion
+-- was planned under cannot be read from its words, so the input it was planned for is held with it.
+abbrev pub aims-at : input-Control → input-Input → sample-Trajectory → Bool
+aims-at c i held =
+    let position = is-position c in
+    std.Bool.beq position (not (velocity_row held.row))
+    && (not position || eqb held.pf (to_bits i.target.p)) && eqb held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a)
+
+abbrev pub aims : input-Input → sample-Trajectory → Bool
+aims i held = aims-at i.control i held
+
+-- The state s is the sample of the motion held at the time `product k δ`. From 2^53 cycles on no count is exact.
+abbrev pub On-way : Bool → sample-Trajectory → ℕ → Float → input-State → Type 0
+On-way free held k δ s =
+    (k ≤ 2 ^ 53) × ((out : input-State) × Sampled held (product k δ) (Ok out) × (here free out s ≡ true))
+
+-- When the rest of the motion held may be kept: the new input asks for the same control, target and limits as the input held;
+-- the words held are a trajectory to that target; and the new state is on it, after k cycles.
+abbrev pub Holdable : replan-Held → ℕ → Float → input-Input → Type 0
+Holdable held k δ now =
+    (same held.input now ≡ true) × Wellformed held.trajectory × Scale held.trajectory × (aims held.input held.trajectory ≡ true)
+    × On-way (unlimited now.limits.j_max) held.trajectory k δ now.current
+
+-- What is left of a motion after k cycles, times its jerk j: j (T - k δ).
+abbrev pub rest-of : sample-Trajectory → ℕ → ℕ → ℚ
+rest-of tr k cycle = length-of tr ⊟ value tr.j ⊠ elapsed k cycle
+
+-- The fresh motion takes strictly less time than the rest of the one held, or not. Both times are multiplied by both
+-- jerks, which are positive.
+abbrev pub Shorter : sample-Trajectory → sample-Trajectory → ℕ → ℕ → Type 0
+Shorter fresh held k cycle = length-of fresh ⊠ value held.j ≺ rest-of held k cycle ⊠ value fresh.j
+
+abbrev pub NotShorter : sample-Trajectory → sample-Trajectory → ℕ → ℕ → Type 0
+NotShorter fresh held k cycle = rest-of held k cycle ⊠ value fresh.j ≼ length-of fresh ⊠ value held.j
+
+-- No motion that `plan` answers with here is shorter than the rest: it answers with none, or with one that is not.
+abbrev pub NoBetter : input-Input → sample-Trajectory → ℕ → ℕ → Type 1
+NoBetter now held k cycle =
+    ◌⊎◌ {1, 1} ((e : input-Error) × Planned now (Err e))
+        ((fresh : sample-Trajectory) × Planned now (Ok fresh) × NotShorter fresh held k cycle)
+
+-- `None` keeps the rest, and only where it may be kept and nothing is shorter. If the motion held keeps what `plan` promises for
+-- the input held (`Safe`), then it also keeps to the limits of the new input and holds its target (`Always`). A fresh motion is
+-- one that `plan` promises, held with the new input, and strictly shorter than a rest that might have been kept. An error is
+-- that of `plan`, without such a rest, or that of a cycle time out of range.
+abbrev pub Replanned : replan-Held → ℕ → Float → input-Input → Result (Option replan-Held) input-Error → Type 1
+Replanned held k δ now (Ok None) =
+    Pace (to_bits δ) × Holdable held k δ now × NoBetter now held.trajectory k (to_bits δ)
+    × (Safe held.input (Ok held.trajectory) → Always now held.trajectory)
+Replanned held k δ now (Ok (Some fresh)) =
+    Pace (to_bits δ) × Planned now (Ok fresh.trajectory) × Safe now (Ok fresh.trajectory)
+    × (Holdable held k δ now → Shorter fresh.trajectory held.trajectory k (to_bits δ))
+    × (fresh.input ≡ now)
+Replanned held k δ now (Err e) =
+    ◌⊎◌ {0, 1} ((¬ (Pace (to_bits δ))) × (e ≡ InvalidInput))
+        (Pace (to_bits δ) × Planned now (Err e) × (¬ (Holdable held k δ now)))
+
+-- ---- The loop.
+
+-- The request i from the state s.
+abbrev pub from-state : input-Input → input-State → input-Input
+from-state i s = record { control = i.control; current = s; target = i.target; limits = i.limits; }
+
+-- What is followed after a call: the same motion one cycle later, or the fresh one in its first cycle.
+abbrev pub motion-after : Result (Option replan-Held) input-Error → replan-Held → replan-Held
+motion-after (Ok (Some fresh)) h = fresh
+motion-after (Ok None) h = h
+motion-after (Err e) h = h
+
+abbrev pub count-after : Result (Option replan-Held) input-Error → ℕ → ℕ
+count-after (Ok (Some fresh)) k = 1
+count-after (Ok None) k = k + 1
+count-after (Err e) k = k
+
+-- A loop that plans in every cycle, at the cycles n = 0, 1, 2, …: it holds the motion h n with its input, has commanded k n of
+-- its cycles and, last, the state s n, which is the sample of that motion at the time `product (k n) δ`. It starts with what
+-- `plan` answers for the request i and commands the first cycle of it. In each cycle it passes the commanded state back and asks for
+-- the same. No number that is compared is a NaN, as none is in an answered request or in a sample. The samples are asked for
+-- up to cycle 2^53, 285 years at a cycle of 1 µs.
+abbrev pub Cycling : input-Input → Float → (ℕ → replan-Held) → (ℕ → ℕ) → (ℕ → input-State)
+    → (ℕ → Result (Option replan-Held) input-Error) → Type 1
+Cycling i δ h k s r =
+    Pace (to_bits δ) × (Planned i (Ok (h 0).trajectory) × Safe i (Ok (h 0).trajectory)) × (k 0 ≡ 1)
+    × ((same i i ≡ true) × ((n : ℕ) → here (unlimited i.limits.j_max) (s n) (s n) ≡ true))
+    × ((n : ℕ) → Replanned (h n) (k n) δ (from-state i (s n)) (r n))
+    × ((n : ℕ) → h (n + 1) ≡ motion-after (r n) (h n))
+    × ((n : ℕ) → k (n + 1) ≡ count-after (r n) (k n))
+    × ((n : ℕ) → n < 2 ^ 53 → Sampled (h n).trajectory (product (k n) δ) (Ok (s n)))
+    × ((h 0).input ≡ i)
+
+-- Where the motion followed at the cycle n comes from: it is one that `plan` promises for the request, with all that each route
+-- keeps to, how close it ends to the target among them (`Safe`). It was planned from the first state, and is followed since;
+-- or from the state s m that was commanded k n cycles ago, the sample of the motion h m followed then. The input held with it is
+-- the one it was planned for.
+abbrev pub Followed : input-Input → (ℕ → replan-Held) → (ℕ → ℕ) → (ℕ → input-State) → ℕ → Type 1
+Followed i h k s n =
+    (c : input-State) × Planned (from-state i c) (Ok (h n).trajectory) × Safe (from-state i c) (Ok (h n).trajectory)
+    × (((c ≡ i.current) × (k n ≡ n + 1)) ⊎ ((m : ℕ) × (m + k n ≡ n) × (c ≡ s m)))
+    × ((h n).input ≡ from-state i c)
+
+-- The motion has R seconds left after k cycles: j R = j (T - k δ).
+abbrev pub Left : sample-Trajectory → ℕ → ℕ → ℚ → Type 0
+Left tr k cycle R = value tr.j ⊠ R ≡ rest-of tr k cycle
+
+-- The motion has ended by the time k δ, exactly. The state commanded in that cycle is the sample at `product k δ`. If that is less
+-- than k δ and the end lies between the two, this state is still just before the end, and the next one is past it.
+abbrev pub Over : sample-Trajectory → ℕ → ℕ → Type 0
+Over tr k cycle = length-of tr ≼ value tr.j ⊠ elapsed k cycle
+
+-- Every call answers.
+abbrev pub Answered : Result (Option replan-Held) input-Error → Type 0
+Answered (Ok x) = ⊤
+Answered (Err e) = ⊥

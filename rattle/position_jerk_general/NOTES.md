@@ -111,11 +111,13 @@ end within the tolerance of the target (`near::closes`), and its time plus 2⁻�
 below 7000 s where there is none (`near::saves`). Otherwise the first answer stays. `Near.accepted` proves that these tests are
 enough.
 
-Three kinds of target get the exact answer, though a shorter motion ends a rounding error away:
+Some targets get the exact answer, though a shorter motion ends a rounding error away:
 
 * The estimate is not proved, so it can miss a jump.
-* `T*` also jumps after a pause in the feasible times. The rule leaves these jumps out. One case is a direct motion that starts at
-  the level `sqrt(hollow)`, because the level `-f` is no motion (`low_start` fails).
+* `T*` also jumps after a pause in the feasible times, at the end of the slower of the two motions with one ramp each way, and for a
+  direct motion that starts at the level `sqrt(hollow)`, because the level `-f` is no motion (`low_start` fails). The rule leaves these jumps
+  out; the [spec](../../spec/position-jerk-general-1dof.md#near-a-jump-of-t) says why, and how often they occur.
+* `direct` asks for a gain of 2⁻⁹, where the contract allows 2⁻¹⁰.
 * Without a first answer the direct motion has to take less than about 6986 s, because only `T* > 7000 s` is known then.
 
 ### Enclosures first

@@ -219,6 +219,18 @@ solving (`Relaxed`, and `Settled` for the settled speed under a jerk limit, in
 one.
 `sample` returns the exact state of the planned phases, rounded toward zero.
 
+A loop that plans in every cycle calls [`replan`](../rattle/motion/src/replan.rt) (`motion_replan` in C). With `plan` alone it may
+never reach a target that moves. `replan` keeps the rest of the motion held unless a new one is strictly shorter. It is proved
+([`Arrives`](../rattle/motion/proofs/Arrives.antt)) that then the time left goes down by at least one cycle in every cycle, so that
+the motion ends, for a caller that passes the commanded state back and keeps the target and the limits. The motion followed is in
+every cycle one that `plan` promises for that target, with its bounds on the end. The motion is held together with the input it was planned for
+(`motion_held` in C, the `Trajectory` itself in Python), so a changed target or limit always gives a new motion or an error. It is proved
+that a kept rest stays within the limits of the input that is passed. The rest is only kept if the state passed in is the
+sample of the held motion at the double `count * cycle`: a wrong count or another cycle time gives a
+new motion from that state, not a jump. `cycle` has to be the nominal, constant period: after one change of it 14 of 691 test moves to a moving
+target took a detour, and with a measured period in every cycle 229 of the 691 did not arrive in 5 times their first duration
+([spec](../spec/library-and-online-loop.md#planning-again-in-every-cycle)).
+
 For the controller it is proved when it plans, that an unchanged input gives the samples of one motion at the exact
 times `k·cycle`, that `finished` is exact, that errors change nothing, and that every commanded state keeps the bounds
 above. A stop from a state within the limits keeps `a_max` and `v_max` exactly. The
@@ -255,6 +267,16 @@ the limits keeps every joint's `a_max` and `v_max` exactly ([notes](../rattle/jo
   new target while they move. Nothing is proved about the step from one motion to the next when the input changes.
 - **A state past a limit is refused**, apart from the relative `10⁻¹²` above. The solver for the way back,
   [`recovery`](../rattle/recovery/NOTES.md), is proved and not in the library yet.
+- **A long way round for a target a rounding error off.** `plan` answers with the least motion for the target exactly as given, and the least
+  time jumps at some targets. Where it jumps at the end of the direct motion, `plan` may answer with that short motion. At one
+  other place it does not. In position control with a finite jerk limit, two motions with one ramp each way can join the end states. Next to the end of the slower
+  one a target can need a detour: in tests 2,515 of 12,000 targets within two units in the last place, up to **283 times as long** as that motion.
+  - *Which inputs:* the start and target accelerations are both nonzero with the same sign, and the speed changes little between them (if
+    `a_max` is not reached: `|a0² − af²| / 2 ≤ |vf − v0| · j_max ≤ (a0² + af²) / 2`). The target position is the end of that motion to a rounding
+    error, for example one computed from the caller's own ramps. It never happens with an acceleration of 0 at either end.
+  - *What to do:* check the duration of a plan for such a target, and plan to the end that the caller's own motion has, a step nearer.
+  - Ruckig returns the short motion for 2,028 of the 2,515
+    ([comparison](ruckig-comparison.md#where-the-binaries-are-worse), [spec](../spec/position-jerk-general-1dof.md#near-a-jump-of-t)).
 - **The limits are the same in both directions.** The mathematics for limits per direction is proved in Lean
   ([spec](../spec/limits-and-durations.md)).
 - **Every limit but the jerk limit has to be usual.** A joint without a speed or acceleration limit, or with a limit of zero, is
