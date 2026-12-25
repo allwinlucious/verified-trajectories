@@ -78,6 +78,31 @@ Each joint takes its own way; `line=True` keeps them on the straight line betwee
 to be finite. A joint with nothing to move, or less than `2⁻¹⁰³³`, may stay still; its own `duration` is then 0, so take
 the largest one.
 
+`motion.plan_joints` takes joints that each have a state, a target, limits, a control and a mode of their own:
+
+```python
+arm = motion.plan_joints([
+    motion.Joint((0, 0, 0), (1, 0, 0), v_max=2, a_max=5, j_max=50),                         # arrives with the next one
+    motion.Joint((0.5, 0, 0), (-0.2, 0, 0), v_max=2, a_max=5, j_max=50),
+    motion.Joint((0, 0.3, 0), (0, 1, 0), 2, 5, 50, control="velocity", mode="independent"),
+    motion.Joint((0.1, 0, 0), mode="off"),                                                  # only its state counts
+])
+```
+
+| Mode | The joint |
+|---|---|
+| `"time"` | arrives together with the other joints of the group |
+| `"time_if_necessary"` | takes its own fastest motion and waits, if it ends at rest; otherwise as `"time"` |
+| `"line"` | stays with the group on the straight line from start to target |
+| `"independent"` | takes its own fastest motion |
+| `"off"` | is not planned, and goes on at its acceleration |
+
+A group of two or more joints is planned only from rest to rest, by position and with jerk limits, all on the line or none.
+Otherwise the error is `motion.CommonDuration`. No joint is ever sent off a line that was asked for. If a joint ends with an
+acceleration and would pass its speed limit before the last joint ends, the error is `motion.SpeedLimit`. An error's `joint` is the place of a joint that
+caused it, from 0 on, or `None` if only the group as a whole did. The
+[spec](../spec/many-axes-modes.md#the-first-version) has the exact rules.
+
 ## What is proved
 
 For every motion that `plan` returns (the `safe` contract of
@@ -118,11 +143,16 @@ of [`multi_axis`](../rattle/multi_axis/NOTES.md#what-is-proved), with its proof 
 contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints,
 and zeros after them.
 
+For joints with modes, [`specs.Planned`](../rattle/joint_modes/specs/Lib.antt) says that each has the motion that `plan` or
+`plan_axes` promises, or goes on as it is if it is off, and when each error is given. `specs.Bounded` says that every joint
+controlled by position keeps its speed limit, with `2·10⁻¹²` of relative room, until the last one ends
+([notes](../rattle/joint_modes/NOTES.md)).
+
 ## What is missing
 
 - **No position limits, collision checks or waypoints.** With several joints, nothing but `line=True` says where they go on
   the way.
-- **Several joints start and end at rest.** The [control loop](#once-per-control-cycle) and its protective stop are for one
+- **Joints that arrive together start and end at rest.** Any other such group is `CommonDuration`. The [control loop](#once-per-control-cycle) and its protective stop are for one
   joint, and nothing is proved about the step from one motion to the next when the input changes.
 - **A state past a limit is refused**, apart from the relative `10⁻¹²` above. The solver for the way back,
   [`recovery`](../rattle/recovery/NOTES.md), is proved and not in the library yet.
