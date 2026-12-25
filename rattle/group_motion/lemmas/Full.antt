@@ -5,9 +5,9 @@ from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
 from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.group_motion.specs use far, full, opened, stood
+from Rattle.group_motion.specs use far, full, opened, opened-pull, stood
 from Rattle.group_motion.specs.Lemmas.Drawn use Drawn
-from Rattle.group_motion.specs.Lemmas.Speed use Sped, wide
+from Rattle.group_motion.specs.Lemmas.Speed use most, Sped, wide
 from Rattle.motion.specs use infinity, over, Relaxed, Settled, Unless-infinite, Within
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.specs.Lemmas.Raise use relaxed-tight, settled-size, settled-tight
@@ -17,6 +17,7 @@ from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
 from Rattle.motion.specs.Lemmas.Words use mono
 from Rattle.motion.types use input-Input
 from Rattle.ramps.specs use Finite, Limit, value
+from Rattle.shared_motion.specs use Size
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.unlimited.specs use ceiling
 from native.Rat use total, ≤_refl
@@ -37,12 +38,28 @@ full-low x = pick (eqb (to_bits x) infinity) refl
           (subst (λ w. value w ≼ value infinity) (sym (word-bits ceiling omega)) (mono ceiling infinity omega omega))
     pick false e = ≤_refl _
 
+pub raw-low : (b : Bool) (x : Float) → value (to_bits (cond b x (full x))) ≼ value (to_bits x)
+raw-low true x = ≤_refl _
+raw-low false x = full-low x
+
 pub pull-low : (i : input-Input) → value (to_bits (stood i).limits.a_max) ≼ value (to_bits i.limits.a_max)
-pull-low i = pick (eqb (to_bits i.limits.j_max) infinity)
+pull-low i = raw-low (eqb (to_bits i.limits.j_max) infinity) i.limits.a_max
+
+-- Limits for all that a joint can be asked: a missing one is what stands for it, also where the solvers get none.
+abbrev pub filled : input-Input → input-Input
+filled i = record {
+  control = i.control;
+  current = i.current;
+  target = i.target;
+  limits = record { v_max = full i.limits.v_max; a_max = full i.limits.a_max; j_max = i.limits.j_max; };
+}
+
+pub full-same : (x : Float) → to_bits x ≢ infinity → full x ≡ x
+full-same x h = pick (eqb (to_bits x) infinity) refl
   where
-    pick : (b : Bool) → value (to_bits (cond b i.limits.a_max (full i.limits.a_max))) ≼ value (to_bits i.limits.a_max)
-    pick true = ≤_refl _
-    pick false = full-low i.limits.a_max
+    pick : (b : Bool) → eqb (to_bits x) infinity ≡ b → cond b (from_bits ceiling) x ≡ x
+    pick true e = absurd (h (grind (e)))
+    pick false e = refl
 
 pub far-low : (w : ℕ) → value (far w) ≼ value w
 far-low w = pick (eqb w infinity) refl
@@ -83,16 +100,18 @@ full-opened v up = pick (ltb v 4741671816366391296) refl
         let is = unfolded infinity omega true refl in
         omega (is, high)
 
-pub pull-opened : (b : Bool) (a : ℕ) → a ≤ₙ infinity → Limit (to_bits (cond b (from_bits (opened a)) (full (from_bits (opened a)))))
-    → to_bits (cond b (from_bits (opened a)) (full (from_bits (opened a)))) ≤ₙ a
-pull-opened false a up lim = full-opened a up
-pull-opened true a up lim = pick (ltb a 4741671816366391296) lim
+-- Also for an acceleration limit that is not left out.
+pub pull-opened : (a j : ℕ) → a ≤ₙ infinity → to_bits (full (from_bits (opened-pull a j))) ≤ₙ a
+pull-opened a j up = pick (eqb j infinity)
   where
-    pick : (c : Bool) → Limit (to_bits (from_bits (cond c a infinity))) → to_bits (from_bits (cond c a infinity)) ≤ₙ a
-    pick true l = let is = word-bits a up in omega (is)
-    pick false l =
-        let fin : Finite infinity = subst Finite (word-bits infinity omega) (limit-finite (to_bits (from_bits infinity)) l) in
-        absurd (omega (fin))
+    kept : (w : ℕ) → w ≤ₙ infinity → w ≢ infinity → to_bits (full (from_bits w)) ≡ w
+    kept w small some = let is = word-bits w small in ap to_bits (full-same (from_bits w) (λ e. some (sym is ∙ e))) ∙ is
+    at : (c : Bool) → eqb a infinity ≡ c → to_bits (full (from_bits (cond c 9218868437227405311 a))) ≤ₙ a
+    at true e = let is = kept 9218868437227405311 omega omega in let top : a ≡ infinity = grind (e) in omega (is, top)
+    at false e = let is = kept a up (grind (e)) in omega (is)
+    pick : (c : Bool) → to_bits (full (from_bits (cond c (far a) (opened a)))) ≤ₙ a
+    pick true = at (eqb a infinity) refl
+    pick false = full-opened a up
 
 more : (d x y : ℚ) → Q0 ≼ d → x ≼ y → d ⊠ over 14 (10 ^ 13) x ≼ d ⊠ over 14 (10 ^ 13) y
 more d x y d0 le = lin (d0 ✕ le) (reify atom) unfold follows in tt
@@ -100,16 +119,20 @@ more d x y d0 le = lin (d0 ✕ le) (reify atom) unfold follows in tt
 least : (x y : ℚ) → x ≼ y → over 14 (10 ^ 13) x ≼ over 14 (10 ^ 13) y
 least x y le = lin le (reify atom) unfold follows in tt
 
-pub sped-on : (i : input-Input) (m : sample-Shared) → Sped (stood i) m → Sped i m
-sped-on i m h =
-    let up = full-low i.limits.v_max in
+-- A higher limit is kept to as well.
+pub sped-to : (i i' : input-Input) (m : sample-Shared) → i.target ≡ i'.target → value (to_bits i.limits.v_max) ≼ value (to_bits i'.limits.v_max) → Sped i m → Sped i' m
+sped-to i i' m same up h =
     let d0 : Q0 ≼ value m.den ⊠ value m.j = lin (total _ _ h.0.9 ✕ total _ _ h.0.8) (reify atom) unfold follows in tt in
-    (h.0, lin (h.1 & up) (reify atom) unfold follows in tt, wide _ _ _ h.2 (least _ _ up), h.3, h.4,
+    (h.0, lin (h.1 & up) (reify atom) unfold follows in tt,
+     subst (λ x. Size (value (to_bits x.v)) (most i')) same (wide _ _ _ h.2 (least _ _ up)), h.3 ∙ ap (λ x. value (to_bits x.v)) same, h.4 ∙ ap (λ x. value (to_bits x.a)) same,
      λ t t0 t1. wide _ _ _ (h.5 t t0 t1) (more _ _ _ d0 up))
 
-pub drawn-on : (i : input-Input) (m : sample-Shared) → Q0 ≼ value m.den → Drawn (stood i) m → Drawn i m
+pub sped-on : (i : input-Input) (m : sample-Shared) → Sped (filled i) m → Sped i m
+sped-on i m h = sped-to (filled i) i m refl (full-low i.limits.v_max) h
+
+pub drawn-on : (i : input-Input) (m : sample-Shared) → Q0 ≼ value m.den → Drawn (filled i) m → Drawn i m
 drawn-on i m d0 h =
-    let up = pull-low i in
+    let up = full-low i.limits.a_max in
     (h.0, h.1, wide _ _ _ h.2 (least _ _ up), h.3, λ t t0 t1. wide _ _ _ (h.4 t t0 t1) (more _ _ _ d0 up))
 
 -- The limits of a joint that has a question are not negative.

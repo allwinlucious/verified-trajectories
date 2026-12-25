@@ -4,13 +4,13 @@ from Rattle.attack_unlimited.specs use Fits
 from Rattle.attack_unlimited.specs.Lemmas.Kinds use only_position, only_trapezoid, only_velocity
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
-    extended, infinity, told, Bent, Finite, Fitting, Loosened, Opened, OpenedAt, Planned, PlannedFor, Slid, Speeding, Turning
+    extended, infinity, told, Bent, Finite, Fitting, Loosened, Opened, OpenedAt, Leapt, Planned, PlannedFor, Slid, Slides, Speeding, Turning
 from Rattle.motion.types use input-Error, input-Input, Position, Velocity, sample-Trajectory
 use Rattle.unlimited.specs as U
 from Rattle.unlimited.types use
     plan-Answer, plan-Error, Still, Steady, Moving, InvalidInput, WithoutJerk, NoMotion, Unbounded, LimitRange, TrajectoryDuration,
     plan-Kind, Invalid, Jerkless, Stuck, Here, Line, Endless, Outside, Moves
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ℕ, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -104,21 +104,57 @@ position-kind i r k opens control limited fit is plan = go (subst (λ b. Planned
     go (inr (inl bad)) = absurd (other-control (sym bad.lower.0 ∙ control))
     go (inr (inr (_, h))) = at (subst (λ b. OpenedAt Position b i r) limited (subst (λ c. OpenedAt c (eqb (to_bits i.limits.j_max) infinity) i r) control h))
 
-pub trapezoid-kind : (i : input-Input) (r : Result sample-Trajectory input-Error) (k : plan-Kind) → extended i ≡ true → i.control ≡ Position
-    → eqb (to_bits i.limits.j_max) infinity ≡ true → Fitting i
-    → ((v : ℕ) → Speeding i v
-        → U.TrapezoidKind (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits i.target.a) v
-            (to_bits i.limits.a_max) k)
-    → Planned i r → Answers k r
-trapezoid-kind i r k opens control free fit is plan = go (subst (λ b. PlannedFor b i r) opens plan)
+-- Only an input of the kind `Endless` gets the answer of `Leapt`; for the others an answer becomes that of `plan` as in the other rows.
+only-endless : {M : Type 0} (k : plan-Kind) → Fits {M = M} k (Err Unbounded) → k ≡ Endless
+only-endless Invalid h = grind_qf only h
+only-endless Jerkless h = grind_qf only h
+only-endless Stuck h = grind_qf only h
+only-endless Here h = grind_qf only h
+only-endless Line (inl (T, h)) = grind_qf only h
+only-endless Line (inr h) = grind_qf only h
+only-endless Endless h = refl
+only-endless Outside h = grind_qf only h
+only-endless Moves (inl (m, h)) = grind_qf only h
+only-endless Moves (inr (inl h)) = grind_qf only h
+only-endless Moves (inr (inr h)) = grind_qf only h
+
+plain : (i : input-Input) (v : ℕ) (k : plan-Kind) (a : Result (plan-Answer U.Phases) plan-Error) (r : Result sample-Trajectory input-Error) → k ≢ Endless
+    → Fits k a → Slides i v a r → Slid i a r
+plain i v k (Ok a) r other fits h = h.lower
+plain i v k (Err InvalidInput) r other fits h = h.lower
+plain i v k (Err WithoutJerk) r other fits h = h.lower
+plain i v k (Err NoMotion) r other fits h = h.lower
+plain i v k (Err LimitRange) r other fits h = h.lower
+plain i v k (Err TrajectoryDuration) r other fits h = h.lower
+plain i v k (Err Unbounded) r other fits h = absurd (other (only-endless k fits))
+
+abbrev pub Trapezoid-of : input-Input → ℕ → plan-Kind → Type 0
+Trapezoid-of i v k =
+    U.TrapezoidKind (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits i.target.a) v (to_bits i.limits.a_max) k
+
+opened-trapezoid : (i : input-Input) (r : Result sample-Trajectory input-Error) → extended i ≡ true → i.control ≡ Position
+    → eqb (to_bits i.limits.j_max) infinity ≡ true → Fitting i → Planned i r → OpenedAt Position true i r
+opened-trapezoid i r opens control free fit plan = go (subst (λ b. PlannedFor b i r) opens plan)
   where
-    at : OpenedAt Position true i r → Answers k r
-    at (v, speeding, (ans, answer, carry)) =
-      carried (Slid i) (slid i) k ans r (only_trapezoid _ _ _ _ _ v _ k (is v speeding) ans answer) carry
-    go : Opened i r → Answers k r
+    go : Opened i r → OpenedAt Position true i r
     go (inl bad) = absurd (bad.lower.0 fit)
     go (inr (inl bad)) = absurd (other-control (sym bad.lower.0 ∙ control))
-    go (inr (inr (_, h))) = at (subst (λ b. OpenedAt Position b i r) free (subst (λ c. OpenedAt c (eqb (to_bits i.limits.j_max) infinity) i r) control h))
+    go (inr (inr (_, h))) = subst (λ b. OpenedAt Position b i r) free (subst (λ c. OpenedAt c (eqb (to_bits i.limits.j_max) infinity) i r) control h)
+
+pub trapezoid-kind : (i : input-Input) (r : Result sample-Trajectory input-Error) (k : plan-Kind) → k ≢ Endless → extended i ≡ true → i.control ≡ Position
+    → eqb (to_bits i.limits.j_max) infinity ≡ true → Fitting i → ((v : ℕ) → Speeding i v → Trapezoid-of i v k) → Planned i r → Answers k r
+trapezoid-kind i r k other opens control free fit is plan =
+    let (v, speeding, (ans, answer, carry)) = opened-trapezoid i r opens control free fit plan in
+    let fits = only_trapezoid _ _ _ _ _ v _ k (is v speeding) ans answer in
+    carried (Slid i) (slid i) k ans r fits (plain i v k ans r other fits carry)
+
+-- With neither an acceleration nor a jerk limit: the motion with jumps of the speed under the speed limit that applies.
+pub endless-kind : (i : input-Input) (r : Result sample-Trajectory input-Error) → extended i ≡ true → i.control ≡ Position
+    → eqb (to_bits i.limits.j_max) infinity ≡ true → Fitting i → ((v : ℕ) → Speeding i v → Trapezoid-of i v Endless) → Planned i r
+    → (v : ℕ) × Speeding i v × Leapt i v r
+endless-kind i r opens control free fit is plan =
+    let (v, speeding, (ans, answer, carry)) = opened-trapezoid i r opens control free fit plan in
+    (v, speeding, subst (λ a. Slides i v a r) (only_trapezoid _ _ _ _ _ v _ Endless (is v speeding) ans answer) carry)
 
 -- Velocity control with a jerk limit.
 pub velocity-kind : (i : input-Input) (r : Result sample-Trajectory input-Error) (k : plan-Kind) → extended i ≡ true → i.control ≡ Velocity

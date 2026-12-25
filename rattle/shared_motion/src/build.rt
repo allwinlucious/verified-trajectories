@@ -10,6 +10,9 @@ use ramps::input::finite;
 
 // The word of 1.
 const ONE: u64 = 4607182418800017408;
+const HIGH: u64 = 9223372036854775808;
+// The word of 2^1000, a level that no motion of 7000 s reaches.
+const FAR: u64 = 9110782046170513408;
 
 /// Position control with a jerk limit, from the position p: the answer (limit, weight, low, high) for the joint q and the
 /// duration t. `pf` is the target that is held at the end.
@@ -80,4 +83,40 @@ pub fn velocity_plain(p: u64, t: u64, q: plain::Joint, found: (bool, u64)) -> Sh
     ensures formed { specs.Formed result }
 {
     levelled(3, t, ONE, found, (p, q.p, 0), (0, q.q, 0))
+}
+
+/// Position control with jumps of the speed. The joint q goes from the position `q.p` to `q.q`, at one speed. `v` and `w` are the speeds
+/// before and after it.
+#[total]
+pub fn position_jumps(t: u64, q: plain::Joint, v: u64, w: u64, found: (bool, u64)) -> Shared
+    requires { specs.Levels t q found × (q.0 ≡ true) × specs.Finite v × specs.Finite w }
+    ensures words { specs.Levelled 4 t specs.ONE found result }
+    ensures ends { specs.Ends result q.1 v 0 q.2 w 0 }
+    ensures keeps { specs.KeepsPositionJumps t q found result }
+    ensures formed { specs.Formed result }
+{
+    levelled(4, t, ONE, found, (q.p, v, 0), (q.q, w, 0))
+}
+
+/// One acceleration `from.2` from the start on, for a joint that must not change it: position control if `placed`, otherwise velocity control.
+#[total]
+pub fn coast(placed: bool, t: u64, from: (u64, u64, u64), to: (u64, u64, u64)) -> Shared
+    requires { (t ≤ 4664418596095524864) × specs.Finite from.0 × specs.Finite from.1 × specs.Finite from.2 × specs.Finite to.0 × specs.Finite to.1 × specs.Finite to.2 }
+    requires held { specs.Rated from.2 }
+    requires same { placed ≡ true → specs.value from.2 ≡ specs.value 0 → specs.value from.1 ≡ specs.value to.1 }
+    ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
+    ensures time { (result.t ≡ t) × specs.Itself result × (result.kind ≤ 3) }
+    ensures target { specs.has-target result ≡ placed }
+    ensures constant { specs.Constant t from.0 from.1 from.2 result }
+    ensures formed { specs.Formed result }
+{
+    let size = from.2 % HIGH;
+    let down = from.2 >= HIGH;
+    if !placed {
+        levelled(3, t, ONE, (down, size), from, to)
+    } else if size == 0 {
+        levelled(2, t, ONE, (false, 0), from, to)
+    } else {
+        levelled(2, t, size, (down, FAR), from, to)
+    }
 }

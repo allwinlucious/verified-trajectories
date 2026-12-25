@@ -8,10 +8,11 @@ use motion::axes::near;
 use motion::input::{Control, Input};
 use motion::plan::{relaxed, settled, zero};
 use moving_axes_general::solve as jerky;
-use ramps::input::{finite, limit};
-use shared_motion::build::{blend, position_plain, velocity_jerk, velocity_plain};
+use ramps::input::{finite, limit, within};
+use shared_motion::build::{blend, position_jumps, position_plain, velocity_jerk, velocity_plain};
 use shared_motion::sample::Shared;
 
+use crate::steady::{coasted, coasting, inert};
 use crate::wide::stood;
 
 const INFINITY: u64 = 9218868437227405312;
@@ -56,6 +57,10 @@ fn question(input: &Input) -> Option<Joint>
         if placed(input) {
             if !limit(v) { return None; }
             let m = relaxed(v0, v);
+            if a == INFINITY {
+                if !within(v0, m) || !within(vf, m) { return None; }
+                return Some(Joint::Plain(plain::Joint { ramp: true, p: p0, q: pf, u: 0, w: 0, m: 0, r: m }));
+            }
             return Some(Joint::Plain(plain::Joint { ramp: false, p: p0, q: pf, u: v0, w: vf, m, r: a }));
         }
         return Some(Joint::Plain(plain::Joint { ramp: true, p: v0, q: vf, u: 0, w: 0, m: 0, r: a }));
@@ -80,7 +85,7 @@ fn question(input: &Input) -> Option<Joint>
 pub fn ask(input: &Input) -> Option<Joint>
     ensures { specs.Question input.now result }
 {
-    match question(&stood(input)) {
+    match if inert(input) { coasting(input) } else { question(&stood(input)) } {
         None => return None,
         Some(q) => {
             if !all_valid(&[q]) { return None; }
@@ -96,6 +101,7 @@ pub fn write<level l>(input: &Input, t: u64, q: Joint, found: Motion) -> Shared
     requires { specs.Asked input.now q × specs.Valid q × (t ≤ specs.last) × specs.Drives t q found }
     ensures { specs.Written input.now t q found result }
 {
+    if inert(input) { return coasted(input, t); }
     let p0 = input.current.p.to_bits();
     match q {
         Joint::Jerky(x) => match found {
@@ -106,7 +112,11 @@ pub fn write<level l>(input: &Input, t: u64, q: Joint, found: Motion) -> Shared
             Motion::Mix(y) => velocity_none(p0, t, x.r),
             Motion::Level(y) => {
                 if x.ramp {
-                    velocity_plain(p0, t, x, y)
+                    if placed(input) {
+                        position_jumps(t, x, input.current.v.to_bits(), input.target.v.to_bits(), y)
+                    } else {
+                        velocity_plain(p0, t, x, y)
+                    }
                 } else if placed(input) {
                     position_plain(t, x, y)
                 } else {

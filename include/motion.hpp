@@ -46,7 +46,7 @@ enum class Error : std::uint32_t {
     trajectory_duration = MOTION_TRAJECTORY_DURATION,
     no_line = MOTION_NO_LINE,
     speed_limit = MOTION_SPEED_LIMIT,
-    no_motion = MOTION_NO_MOTION,
+    no_motion = MOTION_NO_MOTION,  // this one and the next two: only with a limit that is INFINITY or 0
     unbounded = MOTION_UNBOUNDED,
     limit_range = MOTION_LIMIT_RANGE,
 };
@@ -58,9 +58,12 @@ inline const char *text(Error error) noexcept {
         case Error::trajectory_duration: return "the fastest motion takes more than 7000 s";
         case Error::no_line: return "the joints have no motion on one line within their limits";
         case Error::speed_limit: return "after its own end a joint would pass v_max before the last joint ends";
-        case Error::no_motion: return "a limit is 0, and no motion of any duration keeps to the limits";
-        case Error::unbounded: return "neither the acceleration nor the jerk is limited, so there is no shortest motion";
-        case Error::limit_range: return "the fastest motion might need 1e9 or more where there is no limit, or a limit of 0 keeps a value out of range";
+        case Error::no_motion: return "a limit is zero, and no motion of any duration keeps to the limits";
+        case Error::unbounded:
+            return "neither the acceleration nor the jerk is limited, and no speed limit applies, so there is no shortest motion";
+        case Error::limit_range:
+            return "the fastest motion might need 1e9 or more where there is no limit, or a zero limit keeps a speed or an "
+                   "acceleration that is not from 1e-6 to below 1e9";
     }
     return "an error that this header does not know";
 }

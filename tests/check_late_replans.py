@@ -163,7 +163,8 @@ def group(rng, count):
         if last > rest*(1 + 2**-10) + 1e-6*length:
             yield f"arrives after {last} s, {rest} s were left: {now}"
         for joint, m in zip(now, again):
-            wrong = modes.motion_problems(joint, m, last)
+            wrong = modes.jump_problems(joint, m, last, room=ROOM) if modes.leaps(joint) else modes.motion_problems(joint, m, last)
+            count["joints of a group whose speed jumps"] += modes.leaps(joint)
             path = [m.sample(last*k/16) for k in range(1, 16)]
             if abs(joint.current[2]) <= joint.a_max and any(past(s.a, joint.a_max) for s in path):
                 wrong.append("passes the acceleration limit by more than 1e-12")

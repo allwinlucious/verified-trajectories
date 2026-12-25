@@ -1,11 +1,11 @@
 -- The contracts of `plan` and `replan` refuse the wrong answers of src/wrong.rt.
 from RattleFloats.Ieee use Float
-from Rattle.attack_limits.crate.proofs.Kinds use position-kind, trapezoid-kind
+from Rattle.attack_limits.crate.proofs.Kinds use endless-kind, position-kind
 from Rattle.attack_limits.specs use Answers, One-phase
 from Rattle.attack_routes.specs use Asks
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
-    extended, extended-at, frozen-at, infinity, one, value, Fitting, Fitting-at, Limit, Loosened, Near, Planned as Direct, Relaxed, Settled,
+    extended, extended-at, frozen-at, infinity, one, value, Fitting, Fitting-at, Leapt, Limit, Loosened, Near, Planned as Direct, Relaxed, Settled,
     Speeding, Unless-infinite, Within
 from Rattle.motion.specs.Raise use Planned, starts
 from Rattle.motion.specs.Replan use Holdable, Pace, Replanned
@@ -13,8 +13,9 @@ from Rattle.motion.types use input-Error, input-Input, Position, sample-Trajecto
 use Rattle.unlimited.specs as U
 from Rattle.unlimited.types use plan-Kind, Stuck, Endless, Moves
 from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleFloats.Solve.Rat use atom, follows, lin
 from native.Rat use ≤_antisymm
-from reals.Rational.Rat use computes, 𝟘 as Q0, ◌≤◌ as ◌≼◌
+from reals.Rational.Rat use computes, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
 from std.Bool use false≢true, not, ◌&&◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, transport, ◌∙◌
@@ -117,7 +118,7 @@ closed-refused i e plan = no (position-kind i (Err InvalidInput) Moves opens e.0
       let a-is : a ≡ one = kept 0 one a room (transport (λ n. cond (eqb (e.8 n) infinity) (a ≡ infinity) (Relaxed (e.3 n) (e.8 n) a)) loose) in
       transport (sym (λ n. U.PositionKind (e.1 n) (e.4 n) (e.2 n) (e.3 n) (e.5 n) (e.6 n) (v-is n) (a-is n) (e.9 n) Moves)) moves
 
--- ---- `capped`: without an acceleration and a jerk limit there is no shortest duration, so no trajectory.
+-- ---- `capped`: without an acceleration and a jerk limit the speed jumps, so no trajectory speeds up in a phase of its own.
 
 capped-kind : U.TrapezoidKind 0 one 0 0 0 one infinity Endless
 capped-kind =
@@ -126,8 +127,13 @@ capped-kind =
       inr ((λ z. elim z [ inl h ↦ unfold computes in h | inr h ↦ unfold computes in h ]),
         inr ((low, low), inl (refl, inr ((λ h. away h.1), refl))))))
 
-pub capped-refused : (i : input-Input) (tr : sample-Trajectory) → Asks i true (0, 0, one, 0, one, infinity, infinity) → Planned i (Ok tr) → ⊥
-capped-refused i tr e plan = wrong-answer tr (trapezoid-kind i (Ok tr) Endless opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ e.2 e.3 plan))
+abbrev pub Jumping : input-Input → Type 0
+Jumping i = Asks i true (0, 0, one, 0, one, infinity, infinity)
+
+jumping : (i : input-Input) (r : Result sample-Trajectory input-Error) → Jumping i → Planned i r → Leapt i one r
+jumping i r e plan =
+    let (v, speeding, leapt) = endless-kind i r opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i r e.2 e.3 plan) in
+    subst (λ v. Leapt i v r) (v-is v speeding) leapt
   where
     opens : extended i ≡ true
     opens = (λ n. extended-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ∙ unfold computes in refl
@@ -137,15 +143,36 @@ capped-refused i tr e plan = wrong-answer tr (trapezoid-kind i (Ok tr) Endless o
     fit =
       transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Fitting-at (e.0 n) (eqb (e.9 n) infinity) i)))
         (transport (sym (λ n. Unless-infinite (e.7 n) (Within (e.5 n) (e.7 n) × Near (e.2 n) (e.7 n)))) (room, inl room))
+    endless : Limit infinity → ⊥
+    endless h = h.1 (unfold computes in tt)
+    v-is : (v : ℕ) → Speeding i v → v ≡ one
+    v-is v speeding = own-limit i one v e.2 e.7 refl room (λ h. endless (subst Limit e.9 h)) speeding
     is : (v : ℕ) → Speeding i v
         → U.TrapezoidKind (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits i.target.a) v
             (to_bits i.limits.a_max) Endless
-    is v speeding =
-      let v-is : v ≡ one = own-limit i one v e.2 e.7 refl room (λ h. endless (subst Limit e.9 h)) speeding in
-      transport (sym (λ n. U.TrapezoidKind (e.1 n) (e.4 n) (e.2 n) (e.5 n) (e.6 n) (v-is n) (e.8 n) Endless)) capped-kind
-      where
-        endless : Limit infinity → ⊥
-        endless h = h.1 (unfold computes in tt)
+    is v speeding = transport (sym (λ n. U.TrapezoidKind (e.1 n) (e.4 n) (e.2 n) (e.5 n) (e.6 n) (v-is v speeding n) (e.8 n) Endless)) capped-kind
+
+pub capped-refused : (i : input-Input) (tr : sample-Trajectory) → Jumping i → tr.w0 ≢ 0 → Planned i (Ok tr) → ⊥
+capped-refused i tr e speeds-up plan = let (_, (b, T, _, holds)) = jumping i (Ok tr) e plan in speeds-up holds.10
+
+-- ---- `endless`: there is a speed limit, so the answer is not that there is no shortest motion.
+
+pub endless-refused : (i : input-Input) → Jumping i → Planned i (Err Unbounded) → ⊥
+endless-refused i e plan = let h = (jumping i (Err Unbounded) e plan).lower in omega only (h)
+
+-- ---- `crawls`: the motion goes at the limit, not at the speed that the joint has.
+
+pub crawls-refused : (i : input-Input) (tr : sample-Trajectory) → Jumping i → tr.v0 ≡ 0 → Planned i (Ok tr) → ⊥
+crawls-refused i tr e still plan =
+    let (_, (b, T, leap, holds)) = jumping i (Ok tr) e plan in
+    let none : b ≡ 0 = sym holds.3 ∙ still in
+    elim leap.6 [
+      | inl there ↦ away (sym (λ n. U.gap (e.1 n) (e.4 n)) ∙ there.0)
+      | inr goes ↦
+        let zero-is : value b ≡ Q0 = ap value none ∙ ≤_antisymm _ _ (unfold computes in tt) (unfold computes in tt) in
+        let back = subst (λ z. Q0 ≺ z ⊠ U.gap (to_bits i.current.p) (to_bits i.target.p)) zero-is goes.1 in
+        back (lin tt (reify atom) unfold follows in tt)
+    ]
 
 -- ---- `stays`: a joint that must not move does not get 1 m further, so there is no trajectory.
 

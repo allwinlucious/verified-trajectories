@@ -1,0 +1,234 @@
+#![dialect(Rattle)]
+
+// Joints with a zero limit. Nothing can change their acceleration, so they arrive by themselves, whenever the others do or at one time.
+
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌ };
+
+use any_joints::step::Joint;
+use fixed_duration_state::solve as plain;
+use motion::extended::{extended, frozen};
+use motion::input::{Control, Input};
+use motion::plan::near;
+use motion::sample::rounded;
+use ramps::input::{finite, limit};
+use ramps::nat::{D, at_most, constant, decode, difference, minus, sub, times};
+use shared_motion::build::coast;
+use shared_motion::sample::Shared;
+
+use crate::ask::placed;
+use crate::wide::full;
+
+const INFINITY: u64 = 9218868437227405312;
+const HIGH: u64 = 9223372036854775808;
+const ONE: u64 = 4607182418800017408;
+// 7000 s.
+const LAST: u64 = 4664418596095524864;
+
+/// When a joint can arrive.
+#[derive(Copy, Clone, Drop)]
+pub enum Date {
+    /// Whenever it is asked to.
+    Any,
+    /// In the step of binary64 numbers that ends at this one.
+    At(u64),
+    /// Not within 7000 s.
+    Late,
+}
+
+#[total]
+fn alike(x: u64, y: u64) -> bool
+    ensures { result ≡ specs.alike x y }
+{
+    x == y || (x % HIGH == 0 && y % HIGH == 0)
+}
+
+/// Whether the joint goes on as it is, whatever the others do: with a zero limit, or in velocity control at the target speed with neither
+/// an acceleration nor a jerk limit, where nothing but that asks for a motion of a given duration.
+#[total]
+pub(crate) fn inert(input: &Input) -> bool
+    ensures { result ≡ specs.inert input.now }
+{
+    if frozen(input) { return true; }
+    !placed(input) && input.limits.a_max.to_bits() == INFINITY && input.limits.j_max.to_bits() == INFINITY
+        && alike(input.current.v.to_bits(), input.target.v.to_bits())
+}
+
+// The acceleration at the start, which a joint without a jerk limit does not have.
+#[total]
+fn start(input: &Input) -> u64
+    ensures { result ≡ specs.start input.now }
+{
+    if input.limits.j_max.to_bits() == INFINITY { 0 } else { input.current.a.to_bits() }
+}
+
+#[total]
+fn same(x: &D, y: &D) -> bool
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result ≡ true → x.now.0 ≡ y.now.0 }
+    ensures back { result ≡ false → ¬ (x.now.0 ≡ y.now.0) }
+{
+    at_most(x, y) && at_most(y, x)
+}
+
+// Whether a state that is held is within the limit l.
+#[total]
+fn inside(x: u64, l: f64) -> bool
+    ensures { result ≡ true → specs.Near x (to_bits (specs.full l)) }
+    ensures back { result ≡ false → ¬ (specs.Near x (to_bits (specs.full l))) }
+{
+    near(x, full(l).to_bits())
+}
+
+#[total]
+fn speeds(input: &Input) -> bool
+    ensures { result ≡ true → specs.placed input.now ≡ true → specs.Near (to_bits input.now.current.v) (to_bits (specs.full input.now.limits.v_max)) × specs.Near (to_bits input.now.target.v) (to_bits (specs.full input.now.limits.v_max)) }
+    ensures back { result ≡ false → ¬ (specs.placed input.now ≡ true → specs.Near (to_bits input.now.current.v) (to_bits (specs.full input.now.limits.v_max)) × specs.Near (to_bits input.now.target.v) (to_bits (specs.full input.now.limits.v_max))) }
+{
+    let v = input.limits.v_max;
+    !placed(input) || (inside(input.current.v.to_bits(), v) && inside(input.target.v.to_bits(), v))
+}
+
+#[total]
+fn ranged(input: &Input) -> bool
+    ensures { result ≡ true → specs.Ranged input.now }
+    ensures back { result ≡ false → ¬ (specs.Ranged input.now) }
+{
+    let a = start(input);
+    let af = input.target.a.to_bits();
+    let (_v, _l) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits());
+    if !extended(input) || !finite(input.current.p.to_bits()) || !finite(input.current.v.to_bits()) || !finite(a) {
+        return false;
+    }
+    if !finite(input.target.v.to_bits()) || !finite(af) || (placed(input) && !finite(input.target.p.to_bits())) {
+        return false;
+    }
+    if a % HIGH != 0 && !limit(a % HIGH) { return false; }
+    if !same(&decode(a), &decode(af)) { return false; }
+    inside(a, input.limits.a_max) && speeds(input)
+}
+
+#[total]
+fn rate(input: &Input) -> D
+    ensures { result.0 ≡ specs.rate input.now }
+    ensures size { result.1 ≤ 1074 }
+{
+    let a = start(input);
+    if a % HIGH != 0 { return decode(a); }
+    if placed(input) { decode(input.current.v.to_bits()) } else { constant(0, 0) }
+}
+
+#[total]
+fn gain(input: &Input) -> D
+    ensures { result.0 ≡ specs.gain input.now }
+    ensures size { result.1 ≤ 1074 }
+{
+    if start(input) % HIGH != 0 {
+        return difference(&decode(input.target.v.to_bits()), &decode(input.current.v.to_bits()));
+    }
+    if placed(input) { difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())) } else { constant(0, 0) }
+}
+
+// Whether the way and the speeds fit together.
+#[total]
+fn joined(input: &Input) -> bool
+    ensures { result ≡ true → specs.Joined input.now }
+    ensures back { result ≡ false → ¬ (specs.Joined input.now) }
+{
+    let a = start(input);
+    let v = decode(input.current.v.to_bits());
+    let w = decode(input.target.v.to_bits());
+    if a % HIGH == 0 { return same(&v, &w); }
+    if !placed(input) { return true; }
+    let d = difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits()));
+    same(&times(&constant(2, 0), &times(&decode(a), &d)), &sub(&times(&w, &w), &times(&v, &v)))
+}
+
+#[total]
+fn aimed(input: &Input) -> bool
+    ensures { result ≡ true → specs.Aimed input.now }
+    ensures back { result ≡ false → ¬ (specs.Aimed input.now) }
+{
+    let r = rate(input);
+    let g = gain(input);
+    if !joined(input) || !at_most(&constant(0, 0), &times(&r, &g)) { return false; }
+    !same(&r, &constant(0, 0)) || same(&g, &constant(0, 0))
+}
+
+/// What a joint with a zero limit asks. No solver has work with it: its speed is asked to stay what it is, for any time.
+#[total]
+pub(crate) fn coasting(input: &Input) -> Option<Joint>
+    ensures some { (q : _) → result ≡ Some q → specs.Coasting input.now q }
+    ensures none { result ≡ None → ¬ (specs.Coasts input.now) }
+{
+    if !ranged(input) || !aimed(input) { return None; }
+    Some(Joint::Plain(plain::Joint { ramp: true, p: 0, q: 0, u: 0, w: 0, m: 0, r: ONE }))
+}
+
+// The first binary64 number that is not below g / r.
+#[total]
+fn quotient(g: &D, r: &D) -> Date
+    requires { (g.now.1 ≤ 3000) × (r.now.1 ≤ 3000) }
+    requires low { Q0 ≼ g.now.0 }
+    requires some { r.now.0 ≡ Q0 → ⊥ }
+    requires positive { Q0 ≼ r.now.0 }
+    ensures { specs.Quotient g.now.0 r.now.0 result }
+{
+    if !at_most(g, &times(&constant(7000, 0), r)) { return Date::Late; }
+    match rounded(g, r).0 {
+        None => Date::Late,
+        Some(w) => Date::At(if at_most(g, &times(&decode(w), r)) { w } else { w + 1 }),
+    }
+}
+
+/// When a joint with a zero limit arrives.
+#[total]
+pub(crate) fn date<level l>(input: &Input) -> Date
+    where l >= 1, logic l
+    requires { specs.Coasts input.now }
+    ensures { specs.Dated input.now result }
+{
+    let r = rate(input);
+    let g = gain(input);
+    let none = constant(0, 0);
+    if same(&r, &none) { return Date::Any; }
+    if at_most(&none, &r) { quotient(&g, &r) } else { quotient(&minus(g), &minus(r)) }
+}
+
+/// The motion of such a joint in a group that takes the time t.
+#[total]
+pub(crate) fn coasted(input: &Input, t: u64) -> Shared
+    requires { specs.Coasts input.now × (t ≤ specs.last) }
+    ensures { specs.Coasted input.now t result }
+{
+    let on = placed(input);
+    let pf = if on { input.target.p.to_bits() } else { 0 };
+    coast(on, t, (input.current.p.to_bits(), input.current.v.to_bits(), start(input)), (pf, input.target.v.to_bits(), input.target.a.to_bits()))
+}
+
+/// When all joints with a zero limit can arrive together.
+#[total]
+pub(crate) fn dates<level l>(inputs: &[Input], joints: &[Joint]) -> Date
+    where l >= 1, logic l
+    requires { specs.Asks inputs.now joints.now }
+    ensures { specs.All-dated inputs.now (length inputs.now) result }
+{
+    let mut all = Date::Any;
+    let mut i = 0;
+    while i < inputs.len() {
+        if inert(&inputs[i]) {
+            match date(&inputs[i]) {
+                Date::Any => {}
+                Date::Late => return Date::Late,
+                Date::At(t) => match all {
+                    Date::At(s) => {
+                        if s != t { return Date::Late; }
+                    }
+                    _ => all = Date::At(t),
+                },
+            }
+        }
+        i += 1;
+    }
+    all
+}

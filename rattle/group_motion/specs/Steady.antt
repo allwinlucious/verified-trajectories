@@ -1,0 +1,149 @@
+-- Joints that go on as they are, most of them because of a zero limit. "Joints that arrive together" in spec/unlimited-and-zero-limits.md.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Lift, List, None, Option, Some, cond, eqb, false, not, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌-◌ as ◌∸◌, ◌&&◌, ◌||◌
+from Rattle.any_joints.specs use After, F, JointV, last
+from Rattle.any_joints.types use Plain
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.unlimited.specs use ceiling, infinity
+from RattleFloats.Ieee use Float
+from Rattle.durations.specs use lasting, Up
+from Rattle.group_motion.specs.Lines use bare, placed, start
+from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest, steady-Date, Any, At, Late
+pub from Rattle.motion.specs use Near
+from Rattle.motion.specs use extended, frozen, signed, value, zero?
+from Rattle.motion.types use input-Input
+from Rattle.ramps.specs use Finite, Limit
+from Rattle.shared_motion.specs use Constant, Ends, Formed, has-target, Itself, ONE
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+
+-- One speed, of two words.
+abbrev pub alike : ℕ → ℕ → Bool
+alike x y = eqb x y || (zero? x && zero? y)
+
+-- Velocity control with neither an acceleration nor a jerk limit, at the target speed.
+abbrev pub idle : input-Input → Bool
+idle i =
+    not (placed i) && (eqb (to_bits i.limits.a_max) infinity && (eqb (to_bits i.limits.j_max) infinity
+      && alike (to_bits i.current.v) (to_bits i.target.v)))
+
+-- The joint goes on as it is in a group: a zero limit lets it do nothing else, or it has nothing to change.
+abbrev pub inert : input-Input → Bool
+inert i = frozen i || idle i
+
+-- The limit that the solvers get: the largest number below 1e9 for one that is infinite.
+abbrev pub full : Float → Float
+full x = cond (eqb (to_bits x) infinity) (from_bits ceiling) x
+
+-- Such a joint has the acceleration `start i` throughout. In the time T that takes it to the target state.
+abbrev pub Meets : ℝ → input-Input → Type 1
+Meets T i =
+    (𝟘 ≤ℝ T) × (F (to_bits i.current.v) + F (start i) * T ≡ F (to_bits i.target.v))
+    × (placed i ≡ true
+       → F (to_bits i.current.v) * T + ½ * F (start i) * T * T ≡ F (to_bits i.target.p) - F (to_bits i.current.p))
+
+-- Its speed never changes, either.
+abbrev pub steady : input-Input → Bool
+steady i = zero? (start i)
+
+-- What changes, how fast, and by how much: the speed, or without an acceleration the position. In velocity control nobody asks for that.
+abbrev pub rate : input-Input → ℚ
+rate i = cond (steady i) (cond (placed i) (value (to_bits i.current.v)) Q0) (value (start i))
+
+abbrev pub gain : input-Input → ℚ
+gain i =
+    cond (steady i) (cond (placed i) (value (to_bits i.target.p) ⊟ value (to_bits i.current.p)) Q0)
+      (value (to_bits i.target.v) ⊟ value (to_bits i.current.v))
+
+-- Some T is right: exactly the T ≥ 0 with rate T = gain.
+abbrev pub Joined : input-Input → Type 0
+Joined i =
+    cond (steady i) (value (to_bits i.current.v) ≡ value (to_bits i.target.v))
+      (placed i ≡ true → (2 // 1) ⊠ (value (start i) ⊠ (value (to_bits i.target.p) ⊟ value (to_bits i.current.p)))
+         ≡ value (to_bits i.target.v) ⊠ value (to_bits i.target.v) ⊟ value (to_bits i.current.v) ⊠ value (to_bits i.current.v))
+
+abbrev pub Aimed : input-Input → Type 0
+Aimed i =
+    Joined i
+    × (Q0 ≼ rate i ⊠ gain i) × (rate i ≡ Q0 → gain i ≡ Q0)
+
+-- The numbers are in range, and the state is within the limits all the way, up to a relative 10⁻¹². Without a limit they are below 1e9.
+abbrev pub Ranged : input-Input → Type 0
+Ranged i =
+    ((extended i ≡ true) × (to_bits i.limits.v_max < 2 ^ 64) × (to_bits i.limits.a_max < 2 ^ 64) × (start i < 2 ^ 64)) × Finite (to_bits i.current.p) × Finite (to_bits i.current.v) × Finite (start i) × Finite (to_bits i.target.v)
+    × Finite (to_bits i.target.a) × (placed i ≡ true → Finite (to_bits i.target.p))
+    × ((zero? (start i) ≡ true) ⊎ Limit (bare (start i))) × (value (start i) ≡ value (to_bits i.target.a))
+    × Near (start i) (to_bits (full i.limits.a_max))
+    × (placed i ≡ true → Near (to_bits i.current.v) (to_bits (full i.limits.v_max)) × Near (to_bits i.target.v) (to_bits (full i.limits.v_max)))
+
+abbrev pub Coasts : input-Input → Type 0
+Coasts i = Ranged i × Aimed i
+
+-- What it asks: to go on for any time. That it can only arrive at one time is asked of nobody, but found by `dates`.
+abbrev pub Coasting : input-Input → JointV → Type 0
+Coasting i q = (q ≡ Plain (true, 0, 0, 0, 0, 0, ONE)) × Coasts i
+
+-- Its motion for the time t.
+abbrev pub Coasted : input-Input → ℕ → sample-Shared → Type 0
+Coasted i t m =
+    Coasts i × Ends m (to_bits i.current.p) (to_bits i.current.v) (start i) (cond (placed i) (to_bits i.target.p) 0) (to_bits i.target.v) (to_bits i.target.a)
+    × (m.t ≡ t) × (Itself m × (m.kind ≤ 3)) × (has-target m ≡ placed i)
+    × Constant t (to_bits i.current.p) (to_bits i.current.v) (start i) m × Formed m
+
+-- T is in the step of binary64 numbers that ends at t.
+abbrev pub In-step : ℕ → ℝ → Type 0
+In-step t T = After t T × (T ≤ℝ F t)
+
+-- The joint arrives in that step.
+abbrev pub Arrives : ℕ → input-Input → Type 1
+Arrives t i = (T : ℝ) × Meets T i × In-step t T
+
+-- When it can arrive: whenever it is asked to, only in the step that ends at t, or not within 7000 s.
+abbrev pub Dated : input-Input → steady-Date → Type 1
+Dated i Any = (T : ℝ) → 𝟘 ≤ℝ T → Meets T i
+Dated i (At t) = (t ≤ last) × Arrives t i × ((T : ℝ) → Meets T i → In-step t T)
+Dated i Late = (T : ℝ) → Meets T i → T ≤ℝ F last → ⊥
+
+abbrev pub Frozen-at : List input-Input → ℕ → input-Input → Type 0
+Frozen-at is n i = (get_elem? is n ≡ Some i) × (inert i ≡ true)
+
+-- t is the first binary64 number that is not below g / r.
+abbrev pub Quotient : ℚ → ℚ → steady-Date → Type 0
+Quotient g r Any = ⊥
+Quotient g r (At t) = (t ≤ last) × (g ≼ value t ⊠ r) × ((t ≡ 0) ⊎ (value (t ∸ 1) ⊠ r ≺ g))
+Quotient g r Late = (7000 // 1) ⊠ r ≺ g
+
+-- One of the joints before place m arrives only in the step that ends at t.
+abbrev pub Bound : List input-Input → ℕ → ℕ → Type 1
+Bound is m t = (n : ℕ) × (n < m) × ((i : input-Input) × Frozen-at is n i × ((T : ℝ) → Meets T i → In-step t T))
+
+-- The joints before place m that have a zero limit all arrive in it.
+abbrev pub On-time : List input-Input → ℕ → ℕ → Type 1
+On-time is m t = (n : ℕ) (i : input-Input) → n < m → Frozen-at is n i → Arrives t i
+
+-- The same for the joints before place m together.
+abbrev pub All-dated : List input-Input → ℕ → steady-Date → Type 1
+All-dated is m Any = (n : ℕ) (i : input-Input) → n < m → Frozen-at is n i → Dated i Any
+All-dated is m (At t) = (t ≤ last) × Bound is m t × On-time is m t
+All-dated is m Late = ((n : ℕ) × (i : input-Input) × Frozen-at is n i) × ((T : ℝ) → ((n : ℕ) (i : input-Input) → Frozen-at is n i → Meets T i) → T ≤ℝ F last → ⊥)
+
+-- While they are read, `Late` is never held.
+abbrev pub Sofar : List input-Input → ℕ → steady-Date → Type 1
+Sofar is m Late = Lift ⊥
+Sofar is m Any = All-dated is m Any
+Sofar is m (At t) = All-dated is m (At t)
+
+-- The pace allows the time t, as k cycles. Without cycles k is 0.
+abbrev pub Allows : group-Pace → ℕ → ℕ → Type 0
+Allows Fastest k t = k ≡ 0
+Allows (AtLeast m) k t = (k ≡ 0) × (value (to_bits m) ≼ value t)
+Allows (Cycles (c, m)) k t = (value (to_bits m) ≼ lasting k (to_bits c)) × Up (lasting k (to_bits c)) t
+
+-- The fewest such cycles.
+abbrev pub Chosen : group-Pace → ℕ → Option ℕ → Type 0
+Chosen pace t (Some k) = Allows pace k t × ((n : ℕ) → n < k → Allows pace n t → ⊥)
+Chosen pace t None = (k : ℕ) → Allows pace k t → ⊥

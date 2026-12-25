@@ -38,6 +38,29 @@ pub fn capped<level l>(input: &Input) -> Result<Trajectory, Error>
 }
 
 #[total]
+pub fn endless<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+{
+    if input.limits.a_max.to_bits() == INFINITY && input.limits.j_max.to_bits() == INFINITY {
+        return Err(Error::Unbounded);
+    }
+    plan(input)
+}
+
+#[total]
+pub fn crawls<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+{
+    match plan(input) {
+        Ok(tr) => Ok(Trajectory {
+            row: tr.row, flip: tr.flip, p0: tr.p0, v0: input.current.v.to_bits(), a0: tr.a0, pf: tr.pf, vf: tr.vf, af: tr.af,
+            j: tr.j, lim: tr.lim, w0: tr.w0, w1: tr.w1, w2: tr.w2, w3: tr.w3, w4: tr.w4,
+        }),
+        Err(error) => Err(error),
+    }
+}
+
+#[total]
 pub fn stays<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
 {
@@ -74,10 +97,17 @@ fn an_answer_is_refused() {
 }
 
 #[test]
-fn a_motion_without_a_shortest_duration_takes_some() {
+fn a_motion_with_jumps_is_the_shortest() {
     let input = from_rest(1.0, f64::INFINITY, f64::INFINITY);
-    assert!(capped(&input).is_ok());
-    assert!(matches!(plan(&input), Err(Error::Unbounded)));
+    let Ok(right) = plan(&input) else { assert!(false); return };
+    let Ok(slow) = capped(&input) else { assert!(false); return };
+    let Ok(still) = crawls(&input) else { assert!(false); return };
+    assert!(right.w0 == 0 && slow.w0 != 0);
+    assert!(matches!(duration(&right), Ok(t) if t == 1.0));
+    assert!(matches!(duration(&slow), Ok(t) if t > 1.0));
+    assert!(matches!(sample(&right, 0.5), Ok(s) if s.p == 0.5 && s.v == 1.0 && s.a == 0.0));
+    assert!(matches!(sample(&still, 0.5), Ok(s) if s.p == 0.0));
+    assert!(matches!(endless(&input), Err(Error::Unbounded)));
 }
 
 #[test]

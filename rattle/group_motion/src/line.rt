@@ -3,6 +3,7 @@
 // A group whose joints may have to stay on a line. spec/group-motion.md states what `arrange` promises.
 
 use crate::ask::placed;
+use crate::steady::inert;
 use crate::group::{Pace, Plan, questions, together};
 use motion::axes::near;
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
@@ -352,6 +353,14 @@ fn least(members: &[Member], k: u64, c: u64, r: &Input) -> u64
     w
 }
 
+// Without a jerk limit the reference keeps an acceleration limit, so that its speed does not jump.
+#[total]
+fn opened_pull(a: u64, j: u64) -> u64
+    ensures { result ≡ specs.opened-pull a j }
+{
+    if j == INFINITY { far(a) } else { opened(a) }
+}
+
 #[total]
 fn scaled(r: &Input, v: u64, a: u64, j: u64) -> Input
     ensures { result ≡ specs.scaled r.now v a j }
@@ -407,6 +416,9 @@ fn doubtful<level l>(input: &Input) -> bool
     ensures { result ≡ true → specs.Doubtful input.now }
     ensures back { result ≡ false → specs.Barred input.now }
 {
+    let a = input.limits.a_max.to_bits();
+    if input.limits.j_max.to_bits() == INFINITY && a != INFINITY && a >= 4741671816366391296 { return true; }
+    if inert(input) { return false; }
     if input.limits.a_max.to_bits() != INFINITY && !(placed(input) && input.limits.v_max.to_bits() == INFINITY) { return false; }
     match check(input) {
         None => true,
@@ -430,7 +442,9 @@ fn straight<level l>(members: &[Member], first: usize, pace: Pace) -> Result<Pla
     if let Some(i) = stray(members, c, &r) {
         return Err(Fault { error: Error::Line, joint: Some(i) });
     }
-    let reference = scaled(&r, opened(least(members, 0, c, &r)), opened(least(members, 1, c, &r)), least(members, 2, c, &r));
+    let j = least(members, 2, c, &r);
+    let a = opened_pull(least(members, 1, c, &r), j);
+    let reference = scaled(&r, opened(least(members, 0, c, &r)), a, j);
     let asked = after(reference, members);
     match together(&asked, pace) {
         Ok(plan) => Ok(Plan { cycles: plan.cycles, duration: plan.duration, motions: woven(members, c, &r, &plan.motions) }),

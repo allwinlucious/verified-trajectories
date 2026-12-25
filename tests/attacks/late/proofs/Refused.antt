@@ -3,12 +3,12 @@ from RattleGenerated.Prelude use Bool, Err, List, Ok, [], cond, Result, eqb, fal
 from Rattle.attack_late.specs use Marked, Marked-first, lifted-all
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use PlannedAt, PlannedFor, extended, Zero, infinity, Planned as Direct
-from Rattle.motion.specs.Lemmas.Kinds use same-extended
+from Rattle.motion.specs.Lemmas.Kinds use same-extended, same-frozen
 from Rattle.motion.specs.Lemmas.Raise use limit-is, still-limited
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Raise use CAP, Contained, Counts, Final, Kept, TOP, Least, Planned, Under-way, Useless, lift, limit-word, lifted, up-to
 from Rattle.motion.types use Position, InvalidInput, input-Error, input-Input, sample-Trajectory
-from Rattle.group_motion.specs use Arranged as Exact, Asked, Asks, JointV, MotionV, Valid, Writes, Written, inputs, lines
+from Rattle.group_motion.specs use Arranged as Exact, Asked, Asks, Coasted, Coasting, JointV, MotionV, Posed, Valid, Writes, Written, Wrote, inert, inputs, lines, stood
 from Rattle.group_motion.specs.Raise use Arranged, Counts as Counts-all, Least as Least-all, Lifts, Raised as Raised-all, Under-way as Moves-on, lifted-one
 from Rattle.group_motion.types use group-Pace, group-Plan, line-Fault, line-Member
 from Rattle.any_joints.types use Jerky, Level, Mix, Plain
@@ -178,16 +178,19 @@ first p = first-of p.motions
 
 abbrev Jerked-first : List line-Member → Type 0
 Jerked-first [] = ⊥
-Jerked-first (m ∷ ms) = (lines (m ∷ ms) ≤ 1) × (¬ (to_bits m.input.limits.j_max ≡ infinity))
+Jerked-first (m ∷ ms) = (lines (m ∷ ms) ≤ 1) × (¬ (to_bits m.input.limits.j_max ≡ infinity)) × (inert m.input ≡ false)
 
-written-rate : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (g : sample-Shared) → ¬ (to_bits i.limits.j_max ≡ infinity) → Asked i q → Valid q → Written i t q p g
+same-inert : (k : ℕ) (i : input-Input) → inert (lifted k i) ≡ inert i
+same-inert k i = grind_qf only (same-frozen k i, still-limited k i.limits.a_max, still-limited k i.limits.j_max)
+
+written-rate : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (g : sample-Shared) → ¬ (to_bits i.limits.j_max ≡ infinity) → Posed (stood i) q → Valid q → Wrote i t q p g
     → (g.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
 written-rate i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) g some h ok wr = absurd wr
 written-rate i t (Plain (true, p, q, u, w, l, r)) (Mix x) g some h ok wr = absurd wr
 written-rate i t (Plain (false, p, q, u, w, l, r)) (Mix x) g some h ok wr = absurd wr
 written-rate i t (Jerky (d, u, b, w, f, v, a, j)) (Mix (c, part, low, high)) g some h ok wr =
     (wr.0.3 ∙ h.11, subst (λ n. limit-word n ≡ true) h.11 (limit-is j ok.10))
-written-rate i t (Plain (true, p, q, u, w, l, r)) (Level x) g some h ok wr = absurd (some h.2.0)
+written-rate i t (Plain (true, p, q, u, w, l, r)) (Level x) g some h ok wr = absurd (some h.1.0)
 written-rate i t (Plain (false, p, q, u, w, l, r)) (Level x) g some (fin, inl h) ok wr = absurd (some h.1.0)
 written-rate i t (Plain (false, p, q, u, w, l, r)) (Level x) g some (fin, inr h) ok wr =
     let wr' = subst (λ b. cond b
@@ -195,18 +198,20 @@ written-rate i t (Plain (false, p, q, u, w, l, r)) (Level x) g some (fin, inr h)
           (Levelled 1 t r x g × Ends g (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x g × Formed g)) h.0 wr in
     (wr'.0.3 ∙ h.7, subst (λ n. limit-word n ≡ true) h.7 (limit-is r ok.3))
 
-first-rate : (t : ℕ) (m : line-Member) (ms : List line-Member) (qs : List JointV) (ps : List MotionV) (gs : List sample-Shared) → ¬ (to_bits m.input.limits.j_max ≡ infinity)
+first-rate : (t : ℕ) (m : line-Member) (ms : List line-Member) (qs : List JointV) (ps : List MotionV) (gs : List sample-Shared) → (¬ (to_bits m.input.limits.j_max ≡ infinity)) × (inert m.input ≡ false)
     → Asks (inputs (m ∷ ms)) qs → Writes t (inputs (m ∷ ms)) qs ps gs
     → (first-of gs ≡ to_bits m.input.limits.j_max) × (limit-word (to_bits m.input.limits.j_max) ≡ true)
 first-rate t m ms [] ps gs some h w = absurd h
 first-rate t m ms (q ∷ qs) [] gs some h w = absurd w
 first-rate t m ms (q ∷ qs) (p ∷ ps) [] some h w = absurd w
-first-rate t m ms (q ∷ qs) (p ∷ ps) (g ∷ gs) some h w = written-rate m.input t q p g some h.0.0 h.0.1 w.0
+first-rate t m ms (q ∷ qs) (p ∷ ps) (g ∷ gs) some h w =
+    written-rate m.input t q p g some.0 (subst (λ b. cond b (Coasting m.input q) (Posed (stood m.input) q)) some.1 h.0.0) h.0.1
+      (subst (λ b. cond b (Coasted m.input t g) (Wrote m.input t q p g)) some.1 w.0)
 
 one-group : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Jerked-first ms → Exact ms pace (Ok p)
     → (first p ≡ given ms) × (limit-word (given ms) ≡ true)
 one-group [] pace p m h = absurd m
-one-group (m ∷ ms) pace p mark (inl (_, (qs, ps, k, n, asks, _, _, writes, _))) = first-rate p.duration m ms qs ps p.motions mark.1 asks writes
+one-group (m ∷ ms) pace p mark (inl (_, (qs, ps, k, n, asks, _, _, writes, _, _))) = first-rate p.duration m ms qs ps p.motions (mark.1, mark.2) asks writes
 one-group (m ∷ ms) pace p mark (inr (c, n, r, is, q, rest)) = absurd (omega only (mark.0, q.0))
 
 same-lines : (k : ℕ) (ms : List line-Member) → lines (lifted-all k ms) ≡ lines ms
@@ -215,7 +220,7 @@ same-lines k (m ∷ ms) = ap (λ n. cond m.line 1 0 + n) (same-lines k ms)
 
 first-on : (k : ℕ) (ms : List line-Member) → Jerked-first ms → Jerked-first (lifted-all k ms)
 first-on k [] m = m
-first-on k (m ∷ ms) mark = (subst (λ n. n ≤ 1) (sym (same-lines k (m ∷ ms))) mark.0, still-finite k m.input.limits.j_max mark.1)
+first-on k (m ∷ ms) mark = (subst (λ n. n ≤ 1) (sym (same-lines k (m ∷ ms))) mark.0, still-finite k m.input.limits.j_max mark.1, same-inert k m.input ∙ mark.2)
 
 abbrev Room-first : ℕ → List line-Member → Type 0
 Room-first n ms = given ms + n ≤ TOP
@@ -251,8 +256,8 @@ first-lifted k (m ∷ ms) (l ∷ ls) mark w =
     let few : lines (l ∷ ls) ≤ 1 = subst (λ n. n ≤ 1) (sym (lifts-lines k (m ∷ ms) (l ∷ ls) w)) mark.0 in
     let word : line-Member → ℕ = λ x. to_bits x.input.limits.j_max in
     elim w.0 [
-      | inl up ↦ ((few, λ e. still-finite k m.input.limits.j_max mark.1 (sym (ap word up.2) ∙ e)), inl (ap word up.2))
-      | inr as-was ↦ ((few, λ e. mark.1 (sym (ap word as-was.1) ∙ e)), inr (ap word as-was.1))
+      | inl up ↦ ((few, (λ e. still-finite k m.input.limits.j_max mark.1 (sym (ap word up.2) ∙ e)), ap (λ x. inert x.input) up.2 ∙ same-inert k m.input ∙ mark.2), inl (ap word up.2))
+      | inr as-was ↦ ((few, (λ e. mark.1 (sym (ap word as-was.1) ∙ e)), ap (λ x. inert x.input) as-was.1 ∙ mark.2), inr (ap word as-was.1))
     ]
 
 all-shown : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Jerked-first ms → Room-first 1024 ms → Arranged ms pace (Ok p)
@@ -270,7 +275,7 @@ all-shown ms pace p m room (inr (way, (slow, d, (k, some, small, (ls, up, quick)
 
 marked-near : (ms : List line-Member) → Marked-first ms → Jerked-first ms × Room-first 4096 ms
 marked-near [] m = absurd m
-marked-near (x ∷ ms) m = ((m.0, m.1), m.2)
+marked-near (x ∷ ms) m = ((m.0, m.1, m.3), m.2)
 
 pub all-at-least : (m n : ℕ) (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → m + n ≤ 2048 → Marked-first ms
     → Arranged (lifted-all n (lifted-all m ms)) pace (Ok p) → given ms + m + n ≤ first p

@@ -203,6 +203,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/raise.rt` | `some_goes` | loop | 1 | the joints left | `n` | one test |
 | group_motion | `src/wide.rt` | `narrow` | loop | 1 | the joints left | `n`, or up to the first joint that might pass a number for a missing limit | exact comparisons, no search |
 | group_motion | `src/wide.rt` | `kept` | loop | 1 | the joints left | `n` | exact comparisons, one `push` |
+| group_motion | `src/steady.rt` | `dates` | loop | 1 | the joints left | `n`, or up to the first joint that does not fit | for a joint that goes on as it is, one exact quotient rounded up, a search of 88 probes; for any other one test |
 | group_motion | `src/line.rt` | `second` | loop | 1 | the joints left | `n` | one test |
 | group_motion | `src/line.rt` | `inputs` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `eligible` | loop | 1 | the joints left | `n` | one test |
@@ -413,4 +414,4 @@ The answers of two builds of the library, bit for bit:
 
 The proofs of the pattern: `bazel build //determinism_and_steps` in `rattle/`, as for every crate
 ([reproduce.md](reproduce.md)), and `tests/pattern_refused.sh` for the wrong programs that its contracts refuse;
-`tests/cycle_refused.sh` does the same for the contracts of a following cycle in `motion`.
+`tests/cycle_refused.sh` does the same for the contracts of a following cycle in `motion`. Both change a copy of `rattle/` in `build/refused/`, not the sources that are checked out.

@@ -766,6 +766,28 @@ Slid i (Ok (Solver ((r, h, s, down), m))) (Ok tr) =
 Slid i (Err e) (Err e') = e' ≡ told e
 Slid i _ _ = ⊥
 
+-- Neither the acceleration nor the jerk has a limit: the shortest motion with jumps of the speed, if the speed limit that applies is a usual
+-- one. The motion starts at its own speed b, not at that of the state. Without a speed limit nothing is the shortest.
+abbrev pub Leapt : input-Input → ℕ → Result sample-Trajectory input-Error → Type 1
+Leapt i speed (Ok tr) =
+    Limit speed × ((b : ℕ) × (T : ℕ) × U.Leap (to_bits i.current.p) (to_bits i.target.p) (to_bits i.target.v) speed (Some (b, T))
+      × Holds tr 2 0 (to_bits i.current.p) b 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one 0 0 T 0 0 0)
+Leapt i speed (Err TrajectoryDuration) = Limit speed × U.Leap (to_bits i.current.p) (to_bits i.target.p) (to_bits i.target.v) speed None
+Leapt i speed (Err Unbounded) = Lift (speed ≡ infinity)
+Leapt i speed (Err LimitRange) = Lift ((¬ (Limit speed)) × (speed ≢ infinity))
+Leapt i speed (Err InvalidInput) = Lift ⊥
+Leapt i speed (Err NoMotion) = Lift ⊥
+
+-- Position control without a jerk limit, under the speed limit that applies.
+abbrev pub Slides : input-Input → ℕ → Result (plan-Answer U.Phases) plan-Error → Result sample-Trajectory input-Error → Type 1
+Slides i speed (Err UEndless) r = Leapt i speed r
+Slides i speed (Err UBad) r = Lift (Slid i (Err UBad) r)
+Slides i speed (Err URange) r = Lift (Slid i (Err URange) r)
+Slides i speed (Err UNone) r = Lift (Slid i (Err UNone) r)
+Slides i speed (Err ULong) r = Lift (Slid i (Err ULong) r)
+Slides i speed (Err UJerkless) r = Lift (Slid i (Err UJerkless) r)
+Slides i speed (Ok ans) r = Lift (Slid i (Ok ans) r)
+
 -- Velocity control with a jerk limit:
 abbrev pub Turning : input-Input → Result (plan-Answer U.Phases) plan-Error → Result sample-Trajectory input-Error → Type 0
 Turning i (Ok Still) (Ok tr) =
@@ -828,7 +850,7 @@ OpenedAt Position true i r =
     × ((ans : Result (plan-Answer U.Phases) plan-Error)
        × U.Trapezoid (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits i.target.a) speed
            (to_bits i.limits.a_max) ans
-       × Slid i ans r)
+       × Slides i speed ans r)
 OpenedAt Position false i r =
     (speed : ℕ) × Speeding i speed
     × ((acc : ℕ) × Loosened (to_bits i.current.a) (to_bits i.limits.a_max) acc
@@ -1188,6 +1210,20 @@ SteadyKeeps i tr =
     × (i.control ≡ Position
        → Lasting tr (λ T. Ends-p tr (p-target i) ((1 // (2 ^ 50)) ⊠ sizes ⊠ T ⊞ (1 // (2 ^ 1000)) ⊠ (sizes ⊞ unity))))
 
+-- Neither the acceleration nor the jerk has a limit, and the speed has one.
+abbrev pub leaps : input-Input → Type 0
+leaps i =
+    (i.control ≡ Position) × (eqb (to_bits i.limits.j_max) infinity ≡ true) × (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.v_max ≢ infinity)
+
+-- The motion with jumps of the speed: one speed until the end, not that of the start or the target, and no acceleration.
+abbrev pub LeapKeeps : input-Input → sample-Trajectory → Type 0
+LeapKeeps i tr =
+    let sizes = mag (value tr.v0) ⊞ mag (value tr.v0) in
+    leaps i
+    × ((t : ℚ) → Q0 ≼ t → value tr.j ⊠ t ≼ length-of tr → (exact tr t).0 ≡ value tr.a0)
+    × Ends-a tr (a-target i) Q0 × Ends-v tr (value tr.v0) Q0
+    × Lasting tr (λ T. Ends-p tr (p-target i) ((1 // (2 ^ 50)) ⊠ sizes ⊠ T ⊞ (1 // (2 ^ 1000)) ⊠ (sizes ⊞ unity)))
+
 -- The input with the limits v and a (words) in place of its own.
 abbrev pub under : input-Input → ℕ → ℕ → input-Input
 under i v a = record {
@@ -1209,7 +1245,7 @@ TargetKept i tr =
     (tr.af ≡ to_bits i.target.a) × (i.control ≡ Position → Size (v-target i) (over 2 (10 ^ 12) (v-limit i)))
 
 abbrev pub OpenKeeps : input-Input → sample-Trajectory → Type 0
-OpenKeeps i tr = TargetKept i tr × (StillKeeps i tr ⊎ (SteadyKeeps i tr ⊎ SolvedKeeps i tr))
+OpenKeeps i tr = TargetKept i tr × (StillKeeps i tr ⊎ (SteadyKeeps i tr ⊎ (LeapKeeps i tr ⊎ SolvedKeeps i tr)))
 
 abbrev pub KeepsFor : Bool → input-Input → sample-Trajectory → Type 0
 KeepsFor false i tr = Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr

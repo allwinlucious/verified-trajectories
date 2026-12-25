@@ -6,23 +6,16 @@
 # that none exists: the reason why the clause is false is given with each trial.
 # Each "accepted" trial is a body, with its proof, that the contracts ACCEPT: kept to show what they do not say.
 #
-# The sources are changed in place and put back at the end, so run one at a time and not during another build of
-# the package. BAZEL is the command to use, "bazel" if unset; OPTIONS holds the options for all its commands and
+# The changes are made in a copy of rattle/ in build/refused/pattern (tests/on_a_copy.sh), never in the sources that are checked out.
+# BAZEL is the command to use, "bazel" if unset; OPTIONS holds the options for all its commands and
 # BUILD_OPTIONS those that only a build takes, as in tests/attacks/run.sh. Needs python3.
 set -uo pipefail
-cd "$(dirname "$0")/../rattle"
-package=determinism_and_steps
-keep=$(mktemp -d)
-cp -R "$package/src" "$keep/src" && cp -R "$package/proofs" "$keep/proofs" || exit 2
-restore() {
-  rm -rf "$package/src" "$package/proofs"
-  cp -R "$keep/src" "$package/src" && cp -R "$keep/proofs" "$package/proofs"
-}
-trap 'restore; rm -rf "$keep"' EXIT
+. "$(dirname "$0")/on_a_copy.sh"
+work_on_a_copy pattern determinism_and_steps
 failures=0 trials=0
 
 trial_run() {
-  ${BAZEL:-bazel} run ${OPTIONS:-} ${BUILD_OPTIONS:-} "//$package:$package.dev" > "$keep/log" 2>&1
+  $bazel run ${OPTIONS:-} ${BUILD_OPTIONS:-} "//$package:$package.dev" > "$keep/log" 2>&1 9>&-
 }
 
 # change FILE OLD NEW: replaces OLD, which must occur exactly once.

@@ -593,7 +593,7 @@ class Wrapper(unittest.TestCase):
     def test_errors_say_what_is_wrong(self):
         with self.assertRaisesRegex(motion.InvalidInput, r"^the speed limit v_max is not in .*: -1\.0$"):
             self.plan(v_max=-1)
-        for error, why, changes in ((motion.NoMotion, "a limit is zero", dict(v_max=0)), (motion.Unbounded, "no shortest", dict(a_max=INF, j_max=INF)),
+        for error, why, changes in ((motion.NoMotion, "a limit is zero", dict(v_max=0)), (motion.Unbounded, "no shortest", dict(v_max=INF, a_max=INF, j_max=INF)),
                                     (motion.LimitRange, "1e9", dict(target=(1e15, 0, 0), v_max=INF, a_max=9e8, j_max=9e8))):
             with self.subTest(error), self.assertRaisesRegex(error, why):
                 self.plan(**changes)
@@ -604,6 +604,58 @@ class Wrapper(unittest.TestCase):
                 self.plan(control=control)
         with self.assertRaisesRegex(motion.InvalidInput, "^t is a finite time >= 0, not -1$"):
             self.plan().sample(-1)
+
+    def test_joints_in_a_group_whose_limits_are_infinite_or_zero(self):
+        """The inputs of a review: a refusal of a joint that can go on as it is, or with a reason that is not the one."""
+        one, state = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1), (0, 1, 0)
+        seconds = motion.plan(*one[:5]).duration
+        # Nothing limits how this speed changes, and it does not have to.
+        moves = motion.plan_joints([motion.Joint(state, state, INF, INF, INF, "velocity"), one])
+        self.assertEqual([(m.duration, m.sample(m.duration / 2).v) for m in moves][0], (seconds, 1))
+        with self.assertRaises(motion.Unbounded) as refused:
+            motion.plan_joints([motion.Joint(state, state, INF, INF, INF), one])
+        self.assertEqual(refused.exception.joint, 0)
+        # One takes 5 s and no other time, the other one can take them.
+        cruise = motion.Joint((0, .25, 0), (1.25, .25, 0), 1, 0, 1)
+        moves = motion.plan_joints([cruise, motion.Joint((0, 0, 0), (1, 0, 0), INF, 9e8, INF)])
+        self.assertEqual([m.duration for m in moves], [5, 5])
+        # What the docstring of plan_joints says: neither limit, and a limit of 0.
+        moves = motion.plan_joints([one, motion.Joint((0, 0, 0), (1, 0, 0), 1, INF, INF)])
+        self.assertEqual([m.duration for m in moves], [seconds]*2)
+        # Alone it is there already; in a group its acceleration is too small. No rule of `plan` is broken.
+        slow = motion.Joint((0, 0, 1e-7), (0, 0, 1e-7), 1, 1, 0)
+        self.assertEqual(motion.plan(*slow[:5]).duration, 0)
+        with self.assertRaises(motion.InvalidInput) as refused:
+            motion.plan_joints([slow, one])
+        self.assertEqual((refused.exception.joint, refused.exception.reason), (0, None))
+
+    def test_a_zero_limit_next_to_a_new_target(self):
+        """Planned again from its rounded state, a joint with a zero limit can have no motion, and all go on with those that they have."""
+        rise = motion.Joint((0, .25, .125), (2.8125, .875, .125), 1, 1, 0)
+        other = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+        moves = motion.plan_joints([rise, other])
+        self.assertEqual([m.duration for m in moves], [5, 5])
+        lost = 0
+        for k in range(1, 500):
+            here = [j._replace(current=tuple(m.sample(k*.01))) for j, m in zip((rise, other), moves)]
+            try:
+                motion.plan_joints([here[0], here[1]._replace(target=(1.1, 0, 0))])
+            except (motion.NoMotion, motion.TrajectoryDuration) as error:
+                lost += error.joint == 0
+        self.assertGreater(lost, 400)
+        # Two cruises of 5 s: from their rounded states their times are different binary64 numbers, so no one joint is named.
+        slow, fast = motion.Joint((0, .25, 0), (1.25, .25, 0), 1, 0, 1), motion.Joint((0, .75, 0), (3.75, .75, 0), 1, 0, 1)
+        moves = motion.plan_joints([slow, fast, other])
+        self.assertEqual([m.duration for m in moves], [5]*3)
+        apart = 0
+        for k in range(1, 500):
+            here = [j._replace(current=tuple(m.sample(k*.01))) for j, m in zip((slow, fast, other), moves)]
+            try:
+                motion.plan_joints([*here[:2], here[2]._replace(target=(1.1, 0, 0))])
+            except motion.TrajectoryDuration as error:
+                self.assertIsNone(error.joint)
+                apart += 1
+        self.assertGreater(apart, 100)
 
     def test_integers_beyond_binary64(self):
         """They used to raise OverflowError from `plan` and ctypes.ArgumentError from `sample`."""

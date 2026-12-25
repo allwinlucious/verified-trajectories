@@ -95,15 +95,40 @@ def alone(joint):
     return attempt(lambda: motion.plan(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control))
 
 
-def unshared(joint):
-    """Whether only a motion of its own exists for the joint: a limit that is read is zero, or neither the acceleration nor the jerk has one."""
-    read = (joint.v_max, joint.a_max, joint.j_max) if joint.control == "position" else (joint.a_max, joint.j_max)
-    return 0 in read or joint.a_max == joint.j_max == math.inf
+def leaps(joint):
+    """Whether neither the acceleration nor the jerk of a position has a limit: the speed of its motion jumps, except on a line."""
+    return joint.control == "position" and joint.a_max == joint.j_max == math.inf
+
+
+def coasts(joint):
+    """Whether the joint keeps its acceleration: a limit that is read is zero, or there is neither an acceleration nor a jerk limit and it has its speed."""
+    if joint.control == "velocity" and joint.a_max == joint.j_max == math.inf:
+        return joint.current[1] == joint.target[1]
+    return 0 in ((joint.v_max, joint.a_max, joint.j_max) if joint.control == "position" else (joint.a_max, joint.j_max))
+
+
+def boundless(joint):
+    """Whether a position has no limit at all."""
+    return joint.control == "position" and joint.v_max == joint.a_max == joint.j_max == math.inf
+
+
+def only_time(joint):
+    """The one duration of a joint that coasts and has a motion alone, up to the next binary64 number, or None if it can take any."""
+    (p, v, a), (pf, vf, _) = (tuple(map(Fraction, state)) if joint.control == "position" else (0, *map(Fraction, state[1:])) for state in
+                              (joint.current if joint.j_max != math.inf else (*joint.current[:2], 0), joint.target))
+    a = a if joint.j_max != math.inf else Fraction(0)
+    if a == 0 and (v == 0 or joint.control == "velocity"):
+        return None
+    exact = (vf - v) / a if a else (pf - p) / v
+    t = float(exact)
+    return t if Fraction(t) >= exact else math.nextafter(t, math.inf)
 
 
 def endless(joint):
-    """Whether the joint has no speed limit that is read, or no acceleration limit, but a jerk limit or an acceleration limit."""
-    return joint.a_max == math.inf or joint.control == "position" and joint.v_max == math.inf
+    """Whether the joint might be faster with 1e9 or more: no speed limit that is read, or no acceleration limit but a jerk limit."""
+    if coasts(joint):
+        return False
+    return joint.control == "position" and joint.v_max == math.inf or joint.a_max == math.inf and not leaps(joint)
 
 
 def as_before(joints, group, pace):
@@ -192,8 +217,6 @@ def expected(joints, pace={}):
     group = [i for i, joint in enumerate(joints) if grouped(joint)]
     if len(group) > 1 or group and pace:
         members = [joints[i] for i in group]
-        if any(map(unshared, members)):
-            return {"InvalidInput"}
         if as_before(joints, group, pace):
             moved = attempt(lambda: motion.plan_axes(
                 [m.current[0] for m in members], [m.target[0] for m in members], [m.v_max for m in members],
@@ -212,7 +235,10 @@ def expected(joints, pace={}):
 def question(joint):
     """The joint as check_durations.py writes it."""
     (p, v, a), (pf, vf, af) = joint.current, joint.target
+    jumps = leaps(joint)
     joint = joint._replace(v_max=min(joint.v_max, ENDLESS), a_max=min(joint.a_max, ENDLESS))
+    if jumps:
+        return "ramp", (p, pf, joint.v_max)
     if joint.control == "position":
         if joint.j_max != math.inf:
             return (pf - p, v, a, vf, af, joint.v_max, joint.a_max, joint.j_max)
@@ -234,10 +260,30 @@ def shorter(members, pace, before=None, cycles=None):
     return before != 0 and possible_from(asked, least, most) is not None
 
 
+def paced(t, pace):
+    """Whether a pace allows the duration t: at most 7000 s, not below the least, and a whole number of cycles rounded up."""
+    if not pace.get("min_duration", 0) <= t <= 7000:
+        return False
+    if "cycle" not in pace:
+        return True
+    end = math.floor(Fraction(t) / Fraction(pace["cycle"])) * Fraction(pace["cycle"])
+    return end >= Fraction(pace.get("min_duration", 0)) and (t == 0 or Fraction(math.nextafter(t, 0.0)) < end)
+
+
 def group_problems(members, pace):
     """What is wrong with the motions of a group that plan_axes does not answer for."""
-    asked = questions_of(members)
+    asked = every = questions_of(members)
     answer = attempt(lambda: motion.plan_joints(members, **pace))
+    set_times = {only_time(joint) for joint in asked if coasts(joint)} - {None}
+    asked = [joint for joint in asked if not coasts(joint)]
+    if set_times:
+        # A joint with one duration sets that of the group, and everything else fits to it or there is no motion.
+        t = min(set_times)
+        fits = len(set_times) == 1 and paced(t, pace) and possible_from(list(map(question, asked)), Fraction(t), Fraction(t)) is not None
+        if answer == "TrajectoryDuration" and answer.joint is None:
+            return [f"refused, but all can take {t}"] if fits else []
+        if not isinstance(answer, str) and (not fits or {one.duration for one in answer} != {t}):
+            return [f"lasts {answer[0].duration}, and a joint only {sorted(set_times)}"]
     if answer == "TrajectoryDuration" and answer.joint is None:
         return ["refused as too long, but a duration is possible"] if shorter(asked, pace) else []
     if isinstance(answer, str):
@@ -255,13 +301,16 @@ def group_problems(members, pace):
     if last < pace.get("min_duration", 0):
         wrong.append(f"{last} is before the least duration")
     # A group that ends with its slowest joint cannot be faster: that joint's own time is the least.
-    if pace or last > max(alone(joint).duration for joint in asked) * (1 + CLOSE):
+    if not set_times and (pace or last > max((alone(joint).duration for joint in asked), default=0) * (1 + CLOSE)):
         if shorter(asked, pace, last, answer.cycles):
             wrong.append(f"lasts {last}, and less is possible")
     for i, (joint, trajectory) in enumerate(zip(members, answer)):
-        wrong += [f"joint {i} of the group {what}" for what in motion_problems(joint, trajectory, last)]
-    if asked is not members:
+        shape = jump_problems if leaps(joint) and (joint.mode != "line" or every is members) else motion_problems
+        wrong += [f"joint {i} of the group {what}" for what in shape(joint, trajectory, last)]
+    if every is not members:
         wrong += line_problems(members, answer, last)
+        if leaps(every[0]):
+            wrong.append("has a motion on a line without an acceleration or a jerk limit")
     return wrong
 
 
@@ -281,6 +330,20 @@ def line_problems(members, answer, last, steps=23):
                     or abs(here.a - r * there.a) > 1e-14 * abs(here.a)):
                 return [f"the line is left at {t}: {tuple(here)}, and {r} times {tuple(there)}"]
     return []
+
+
+def jump_problems(joint, trajectory, last, steps=8, room=1):
+    """A motion whose speed jumps: one constant speed within the limit (times `room`, for a group whose limits may be raised), from t = 0 on, and the target from the end on."""
+    p, pf = joint.current[0], joint.target[0]
+    wrong = [] if last == 0 or trajectory.sample(0.0).p == p and tuple(trajectory.sample(last)) == tuple(joint.target) else ["misses an end"]
+    speed = (Fraction(pf) - Fraction(p)) / Fraction(last) if last else 0
+    over = lambda v: joint.v_max < math.inf and abs(Fraction(v)) > room * Fraction(joint.v_max)
+    for t in (*(last * k / steps for k in range(steps)), math.nextafter(last, 0.0)) if last else ():
+        here = trajectory.sample(t)
+        if (here.a != 0 or over(here.v) or abs(Fraction(here.v) - speed) > abs(speed) / 10**14
+                or abs(Fraction(here.p) - Fraction(p) - speed * Fraction(t)) > abs(speed * Fraction(last)) / 10**14 + Fraction(abs(p) + abs(pf)) / 10**15):
+            wrong.append(f"is at {tuple(here)} at {t}, with a jump at each end")
+    return wrong[:3]
 
 
 def motion_problems(joint, trajectory, last, steps=40):
@@ -334,13 +397,12 @@ def named_problems(joints, answer, pace={}):
     first = next(((str(found), i) for i, found in enumerate(own) if isinstance(found, str)), None)
     group = [i for i, joint in enumerate(joints) if grouped(joint)]
     at = answer.joint
-    apart = [i for i in group if unshared(joints[i])] if len(group) > 1 or pace else []
-    if not first and apart:
-        right = (str(answer), at) == ("InvalidInput", apart[0])
-    elif not first and answer == "LimitRange":
+    if not first and answer == "LimitRange":
         # The joint might need 1e9 or more to be faster; several on a line are not told apart.
         lines = sum(joints[i].mode == "line" for i in group) > 1
-        right = at is None and any(endless(joints[i]) for i in group) if lines else at in group and endless(joints[at]) and not needless([joints[i] for i in group], pace)
+        right = at is None and any(endless(joints[i]) or leaps(joints[i]) for i in group) if lines else at in group and endless(joints[at]) and not needless([joints[i] for i in group], pace)
+    elif not first and answer == "Unbounded":
+        right = at in group and boundless(joints[at]) and (len(group) > 1 or bool(pace))
     elif answer in ("InvalidInput", "TrajectoryDuration") + SPECIAL:
         right = (str(answer), at) == first if first else at is None and (len(group) > 1 or bool(group and pace))
     elif at not in range(len(joints)):
@@ -478,6 +540,9 @@ def joint(rng, kind, mode):
     if mode == "off" and rng.random() < 0.5:
         # Nothing but the current state is read.
         target, v, a, j = (math.nan, math.inf, -1.0), -1.0, math.nan, 0.0
+    elif control == "position" and rng.random() < 0.06:  # the speed jumps
+        a = j = math.inf
+        target = (*target[:2], 0.0)
     elif rng.random() < 0.2:  # no speed limit, no acceleration limit, or neither
         which = rng.choice("vab") if j != math.inf else "v"
         v, a = math.inf if which in "vb" else v, math.inf if which in "ab" else a
@@ -579,6 +644,7 @@ FIXED = [
     # A limit that is infinite or zero: in a group, outside it, at the target, and with each of its errors.
     [REST, REST._replace(v_max=math.inf)], [REST, REST._replace(a_max=math.inf, mode="independent")], [REST._replace(v_max=math.inf)],
     [REST._replace(target=(0, 0, 0), v_max=0), REST], [REST, REST._replace(v_max=0)], [REST._replace(a_max=math.inf, j_max=math.inf), REST],
+    [REST, REST._replace(v_max=math.inf, a_max=math.inf, j_max=math.inf)], [REST._replace(a_max=math.inf, j_max=math.inf, mode="line")] * 2,
     [REST, REST._replace(target=(1e15, 0, 0), v_max=math.inf, a_max=9e8, j_max=9e8)], [REST._replace(v_max=-1), REST._replace(a_max=0)],
     [REST._replace(j_max=0), REST._replace(v_max=-1)], [Joint((0, 0.5, 0), (1, 0.5, 0), 1, 0, 1, mode="independent"), REST],
     # Without a speed or acceleration limit in a group and on a line, and moves that might need 1e9 of what is not limited.
@@ -624,6 +690,56 @@ def open_pairs(rng, count):
             pair = [Joint((0, 0, 0), (size, 0, 0), math.inf, math.inf, between(rng, 1, 1e3), mode="line"),
                     Joint((0, 0, 0), (size * share, 0, 0), math.inf, between(rng, 1, 1e3), 1e3, mode="line")]
         yield pair if rng.random() < 0.5 else pair[::-1]
+
+
+def set_pairs(rng, count):
+    """Groups with a joint that a zero limit leaves one duration or any, next to joints that can take it, cannot, or have one too."""
+    for n in range(count):
+        t, v, a = between(rng, 0.3, 30), between(rng, 0.2, 2) * rng.choice((-1, 1)), between(rng, 0.01, 0.2)
+        p = rng.uniform(-1, 1)
+        cruise = Joint((p, v, 0), (p + v * t, v, 0), 3, 0, rng.choice((1, math.inf)))
+        rise = Joint((0, 0.25, 0.125), (0.25 * (k := rng.randint(1, 40)) / 4 + (k / 4)**2 / 16, 0.25 + k / 32, 0.125), 5, 1, 0)
+        same = Joint((p, v, 0), (0, v, 0), 0, 0, 1, "velocity")
+        kept, free = (Joint((p, v, 0), (p, v, 0), math.inf, math.inf, math.inf, control) for control in ("velocity", "position"))
+        turn = Joint((0, 0.5, a), (0, 0.5 + a * t, a), 1, 1, 0, "velocity")
+        first = (cruise, rise, same, turn)[n % 4]
+        slow = REST._replace(target=(rng.uniform(-4, 4), 0, 0))
+        others = [slow, slow._replace(a_max=math.inf, j_max=math.inf), slow._replace(j_max=math.inf), Joint((0, 0.3, 0), (0, 0.3, 0), 1, 1, 1),
+                  slow._replace(v_max=math.inf), Joint((0, 0, 0), (0, 0.7, 0), 1, 1, 5, "velocity"), first, same,
+                  kept, kept._replace(v_max=0), slow._replace(v_max=math.inf, a_max=9e8, j_max=math.inf), free]
+        group = [first, *rng.sample(others, rng.choice((1, 1, 2)))]
+        if n % 5 == 0:  # on a line
+            r = rng.choice((0.5, 2.0, -0.25))
+            if first.control == "position":
+                scaled = [tuple(r * x for x in state) for state in (cruise.current, cruise.target)]
+                group = [cruise._replace(mode="line"), Joint(*scaled, 9, rng.choice((0, 1)), cruise.j_max, mode="line")] + others[:n % 2]
+            else:
+                group = [slow._replace(a_max=math.inf, j_max=math.inf, mode="line"),
+                         slow._replace(target=(r * slow.target[0], 0, 0), a_max=rng.choice((1, math.inf)), j_max=math.inf, mode="line")]
+        rng.shuffle(group)
+        yield group, {} if n % 3 else {"min_duration": rng.choice((0.1, 5.0))} if n % 2 else {"cycle": rng.choice((0.25, 0.001))}
+
+
+def set_problems(rng, count=1000):
+    """The groups of set_pairs: what is wrong, and how many have a motion."""
+    wrong, seen, kept = [], {}, 0
+    for group, pace in set_pairs(rng, count):
+        if any(isinstance(alone(joint), str) for joint in group):
+            continue
+        answer = attempt(lambda: motion.plan_joints(group, **pace))
+        name = str(answer) if isinstance(answer, str) else "planned with a jump" if any(map(leaps, group)) else "planned"
+        seen[name] = seen.get(name, 0) + 1
+        found = named_problems(group, answer, pace) if isinstance(answer, str) else []
+        if any(map(boundless, group)) != (answer == "Unbounded"):
+            found.append(f"{name}, and only a position without any limit is Unbounded")
+        kept += any(joint.control == "velocity" and joint.a_max == math.inf and joint.v_max == math.inf for joint in group) and name.startswith("planned")
+        if answer not in ("LimitRange", "Unbounded"):
+            found += group_problems(group, pace)
+        wrong += [f"{what}: {group} {pace}" for what in found]
+    print(f"{sum(seen.values())} groups with a zero limit or a jump: {dict(sorted(seen.items()))}, {kept} planned with a speed that nothing limits")
+    if min(seen.get(name, 0) for name in ("planned", "planned with a jump", "TrajectoryDuration", "LimitRange", "Unbounded")) < count / 50 or kept < count / 50:
+        wrong.append("an answer to these groups is rare")
+    return wrong
 
 
 def pair_problems(rng, count=200):
@@ -740,7 +856,7 @@ def check(seed=11, count=CALLS):
     if (str(whole), getattr(whole, "joint", 0)) != ("TrajectoryDuration", None):
         failures += 1
         print(f"a line that takes too long only together: {whole!r}")
-    for what in axes_problems(rng) + pair_problems(rng):
+    for what in axes_problems(rng) + pair_problems(rng) + set_problems(rng):
         failures += 1
         print(what)
     needed = {"planned", "InvalidInput", "TrajectoryDuration", "NoLine", "SpeedLimit", *SPECIAL}

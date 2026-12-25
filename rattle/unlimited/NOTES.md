@@ -25,7 +25,7 @@ nothing of it. The spec has two ordered tables that give every input exactly one
 | `NoMotion` | no motion | no motion of any duration exists |
 | `TrajectoryDuration` | steady, for a solver | motions exist, and all take more than 7000 s |
 | `LimitRange` | out of range, for a solver | the limits, the states or the constant rate are out of the solvers' range; or the check that `v'` and `a'` are enough fails for the solver's answer, which the contract names |
-| `Unbounded` | unbounded | the kind. That there is no fastest motion, except for a joint that already cruises at exactly the speed limit, is argued in the spec, not proved |
+| `Unbounded` | unbounded | the kind. That no motion with a continuous speed is the fastest is argued in the spec, not proved. `leap` gives the fastest one whose speed may jump, and `plan` answers with it if there is a speed limit |
 | `InvalidInput`, `WithoutJerk` | invalid, no jerk limit | the kind |
 
 The errors at the end of a motion are the solver's, and those that count for a small move are relative to the motion itself. The number `v'` is in none of them.
@@ -93,4 +93,4 @@ The comparison fails, also in CI, if a result of Ruckig that reaches the target 
 - Steady motions with a speed or acceleration below 1e-6 or from 1e9 on: `position_state` takes no such limit, so they are `LimitRange`.
 - Some moves with a jerk limit and no speed limit, with or without an acceleration limit, whose peak speed is between about 1/4 of 1e9 and 1e9: the check is not sharp
   there. With an acceleration limit this needs one above about 2.8e5. With a speed limit only moves with `v·j` above about 5e17 can be refused.
-- Several joints, limits per direction, a given duration, states outside the limits. `plan` of the library calls the crate for one joint and refuses finite limits from 1e9 on ([spec](../../spec/unlimited-and-zero-limits.md#in-the-library)).
+- Several joints (see [`group_motion`](../group_motion/NOTES.md)), limits per direction, a given duration, states outside the limits. `plan` of the library calls the crate for one joint and refuses finite limits from 1e9 on ([spec](../../spec/unlimited-and-zero-limits.md#in-the-library)).

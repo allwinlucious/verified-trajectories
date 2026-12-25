@@ -1,31 +1,32 @@
 -- Limits that are infinite, for joints that arrive together. "Joints that arrive together" in spec/unlimited-and-zero-limits.md.
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Lift, List, Some, [], cond, eqb, false, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌&&◌, ◌||◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Lift, List, Some, [], cond, eqb, false, ltb, not, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌&&◌, ◌||◌, ◌⊎◌
 from Rattle.motion.specs.Reason use Holds
 from Rattle.any_joints.specs use Can, F, JointV
 from Rattle.any_joints.types use Jerky, Plain
-from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.specs.Lines use placed
+from Rattle.group_motion.specs.Steady use full, inert, Meets
 from Rattle.motion.types use input-Input, reason-Rule
-from Rattle.unlimited.specs use Ample, ceiling, Enough, infinity, Jerked, Sloped, value
+from Rattle.unlimited.specs use Ample, Enough, infinity, Jerked, Leaps, Sloped, value
 from native.List use get_elem?
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use ◌-◌
 from reals.Rational.Rat use ◌*◌ as ◌⊠◌
 
--- The limit that the solvers get: the largest number below 1e9 for one that is infinite.
-abbrev pub full : Float → Float
-full x = cond (eqb (to_bits x) infinity) (from_bits ceiling) x
+-- Neither the acceleration nor the jerk is limited.
+abbrev pub leaping : input-Input → Bool
+leaping i = eqb (to_bits i.limits.a_max) infinity && eqb (to_bits i.limits.j_max) infinity
 
--- The input that the solvers get. Without a jerk limit the acceleration limit is what the speed can change by, and nothing stands for it.
+-- The input that the solvers get. The speed limit is all that is left if there is neither of the others, so nothing stands for it then. Without a jerk limit the acceleration limit is what the speed can change by, and nothing stands for it.
 abbrev pub stood : input-Input → input-Input
 stood i = record {
   control = i.control;
   current = i.current;
   target = i.target;
   limits = record {
-    v_max = full i.limits.v_max;
+    v_max = cond (leaping i) i.limits.v_max (full i.limits.v_max);
     a_max = cond (eqb (to_bits i.limits.j_max) infinity) i.limits.a_max (full i.limits.a_max);
     j_max = i.limits.j_max;
   };
@@ -39,11 +40,19 @@ real x m = cond (eqb (to_bits x) infinity) infinity m
 abbrev pub level : input-Input → Float
 level i = cond (placed i) i.limits.v_max i.limits.a_max
 
+abbrev pub either-way : Bool → Type 1 → Type 1 → Type 1
+either-way true A B = A
+either-way false A B = B
+
 -- Some motion of the real duration T, within the limits that the joint has, does what the question q asks.
+abbrev pub Freed : ℝ → input-Input → JointV → Type 1
+Freed T i (Jerky (d, u, b, w, f, v, a, j)) = Jerked (F d) (F u) (F b) (F w) (F f) (real i.limits.v_max v) (real i.limits.a_max a) j T
+Freed T i (Plain (true, p, q, u, w, m, r)) = either-way (placed i) (Leaps (F q - F p) r T) (Can T (Plain (true, p, q, u, w, m, r)))
+Freed T i (Plain (false, p, q, u, w, m, r)) = Sloped (F q - F p) (F u) (F w) (real (level i) m) r T
+
+-- A joint with a zero limit goes on as it is, whatever its question.
 abbrev pub Free : ℝ → input-Input → JointV → Type 1
-Free T i (Jerky (d, u, b, w, f, v, a, j)) = Jerked (F d) (F u) (F b) (F w) (F f) (real i.limits.v_max v) (real i.limits.a_max a) j T
-Free T i (Plain (true, p, q, u, w, m, r)) = Can T (Plain (true, p, q, u, w, m, r))
-Free T i (Plain (false, p, q, u, w, m, r)) = Sloped (F q - F p) (F u) (F w) (real (level i) m) r T
+Free T i q = either-way (inert i) (Meets T i) (Freed T i q)
 
 abbrev pub Frees : ℝ → List input-Input → List JointV → Type 1
 Frees T [] [] = Lift ⊤
@@ -72,9 +81,13 @@ Kept t (i ∷ is) [] ws = ⊥
 Kept t (i ∷ is) (q ∷ qs) ws =
     (Wide t i q × ((vs : List JointV) × (ws ≡ q ∷ vs) × Kept t is qs vs)) ⊎ ((¬ (Wide t i q)) × Kept t is qs ws)
 
--- One of the limits for which a number stands is infinite. In velocity control the speed limit is not read.
+-- One of the limits for which a number stands is infinite, and none is zero. In velocity control the speed limit is not read.
 abbrev pub lacks : input-Input → Bool
-lacks i = eqb (to_bits i.limits.a_max) infinity || (placed i && eqb (to_bits i.limits.v_max) infinity)
+lacks i = not (inert i) && (eqb (to_bits i.limits.a_max) infinity || (placed i && eqb (to_bits i.limits.v_max) infinity))
+
+-- A joint without a jerk limit whose acceleration limit is too high for the solvers.
+abbrev pub vast : input-Input → Bool
+vast i = eqb (to_bits i.limits.j_max) infinity && (not (eqb (to_bits i.limits.a_max) infinity) && not (ltb (to_bits i.limits.a_max) 4741671816366391296))
 
 -- The input breaks no rule of `plan`, with the limits that it has.
 abbrev pub Sound : input-Input → Type 0

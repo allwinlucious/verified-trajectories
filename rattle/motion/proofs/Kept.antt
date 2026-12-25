@@ -9,7 +9,7 @@ from Rattle.motion.specs use
     value, mag, over, one, flag, first, last, sign, signed, still, jerking, accelerating, initial, reached, exact, extended, infinity, served,
     velocity_row, unity, change, length-of, a-limit, v-limit, j-limit, a-start, v-start, p-start, a-target, v-target, p-target,
     Accelerates, Always, At-place, Bent, Moved-on, Ends-a, Ends-p, Ends-v, Effective, Finite, Holds, Holds-exact, Holds-target, Jerks, Keeps, Lasting, Limit, OpenedAt, Opened, OpenKeeps,
-    KeepsFor, Relaxed, Raise, Settled, settling, Size, Slid, Speeds, StillKeeps, TargetKept, SteadyKeeps, SolvedKeeps, Turning, Wellformed, Within, Zero,
+    KeepsFor, Relaxed, Raise, Settled, settling, Size, Leapt, LeapKeeps, Slid, Slides, Speeds, StillKeeps, TargetKept, SteadyKeeps, SolvedKeeps, Turning, Wellformed, Within, Zero,
     under, Jumping, Near, VelocityJerk, VelocityJerkSolved, PositionJerkSolved, PositionPlain, PositionJerk
 from Rattle.motion.specs.Raise use Contained
 from Rattle.motion.specs use frozen, frozen-at, zero?, Loosened, Speeding, Unless-infinite
@@ -19,9 +19,10 @@ use Rattle.unlimited.specs as U
 use Rattle.position_state.specs as P
 use Rattle.velocity_state.specs as V
 from Rattle.unlimited.specs.Lemmas.Kinds use
-    position-here, position-line, position-moves, position-valid, rate-here, rate-line, rate-moves, rate-numbers, trapezoid-rate, velocity-rate
+    position-here, position-line, position-moves, position-valid, rate-endless, rate-here, rate-line, rate-moves, rate-numbers, trapezoid-rate, velocity-rate
 from Rattle.unlimited.types use
-    plan-Answer, plan-Error, plan-Kind, Invalid, Here, Line as Straight, Moves, Still, Steady, Moving
+    plan-Answer, plan-Error, plan-Kind, Invalid, Here, Line as Straight, Endless, Moves, Still, Steady, Moving, InvalidInput as UBad,
+    LimitRange as URange, NoMotion as UNone, Unbounded as UEndless, TrajectoryDuration as ULong, WithoutJerk as UJerkless
 from Rattle.position_jerk_general.specs use Turns
 from Rattle.motion.specs.Lemmas.Facts use differ, which, leb_yes
 from Rattle.motion.crate.proofs.Finish use wider, wider-accelerates, wider-speeds
@@ -145,11 +146,12 @@ Speedy u a w T V = Size u V × Size (u ⊞ a ⊠ T) V × Size w V
 abbrev Good : input-Input → sample-Trajectory → ℚ → ℚ → ℚ → Type 0
 Good i tr T A V = Kept i tr T A V × (value tr.j ≡ 1 // 1) × (length-of tr ≡ T)
 
-row-two : (i : input-Input) (tr : sample-Trajectory) (n : ℕ) (A V : ℚ) → Fit i → i.control ≡ Position
-    → Holds tr 2 0 (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one 0 0 n 0 0 0
-    → Zero (to_bits i.target.a) → Q0 ≼ value n → value n ≼ 7001 // 1 → Q0 ≼ A → Speedy (v-start i) Q0 (v-target i) (value n) V
+-- It starts at the speed b, which is that of the state or, with jumps of the speed, its own.
+row-two-at : (i : input-Input) (tr : sample-Trajectory) (b n : ℕ) (A V : ℚ) → Fit i → i.control ≡ Position
+    → Holds tr 2 0 (to_bits i.current.p) b 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one 0 0 n 0 0 0
+    → Zero (to_bits i.target.a) → Q0 ≼ value n → value n ≼ 7001 // 1 → Q0 ≼ A → Speedy (value b) Q0 (v-target i) (value n) V
     → Good i tr (value n) A V
-row-two i tr n A V fit is hold rest T0 brief A0 speeds =
+row-two-at i tr b n A V fit is hold rest T0 brief A0 speeds =
     let a0 = nothing _ hold.4 in
     let w0 = nothing _ hold.10 in
     let w1 = ap value hold.11 in
@@ -175,6 +177,12 @@ row-two i tr n A V fit is hold rest T0 brief A0 speeds =
        (λ _. (subst (λ x. Size x V) (sym v0) speeds.0, subst (λ x. Size x V) (λ m. sym v0 m ⊞ sym a0 m ⊠ value n) speeds.1,
               subst (λ x. Size x V) (sym vf) speeds.2)),
      j1, length-is tr ∙ whole)
+
+row-two : (i : input-Input) (tr : sample-Trajectory) (n : ℕ) (A V : ℚ) → Fit i → i.control ≡ Position
+    → Holds tr 2 0 (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one 0 0 n 0 0 0
+    → Zero (to_bits i.target.a) → Q0 ≼ value n → value n ≼ 7001 // 1 → Q0 ≼ A → Speedy (v-start i) Q0 (v-target i) (value n) V
+    → Good i tr (value n) A V
+row-two i tr n = row-two-at i tr (to_bits i.current.v) n
 
 -- The rows with a jerk limit have the same three facts about a phase without a length.
 empty : (j w : ℚ) → w ≡ Q0 → j ⊠ w ≡ Q0
@@ -450,7 +458,9 @@ Stood c u i tr =
        × (value a ≼ over 1 (10 ^ 12) (a-limit i)) × Keeps c u (under i v a) tr)
 
 abbrev Outcome : input-Control → Bool → input-Input → sample-Trajectory → Type 0
-Outcome c u i tr = TargetKept i tr × Tight i tr × ((Always i tr × StillKeeps i tr) ⊎ ((Always i tr × SteadyKeeps i tr) ⊎ Stood c u i tr))
+Outcome c u i tr =
+    TargetKept i tr × Tight i tr
+    × ((Always i tr × StillKeeps i tr) ⊎ ((Always i tr × SteadyKeeps i tr) ⊎ ((Always i tr × LeapKeeps i tr) ⊎ Stood c u i tr)))
 
 relaxed-within : (x l r : ℕ) → Within x l → Relaxed x l r → r ≡ l
 relaxed-within x l r in' (inl h) = h.1
@@ -730,7 +740,7 @@ slid i tr speed (Ok (Moving ((r, h', s', down), m))) fit is un (sv, s) sp h hold
         (r, h', s', down, h.2.0, h.2.1, h.3, hold))
        (λ s'. ((λ _. subst (λ x. value x ≼ v-limit i) m-is (lin (stand-below speed & speed-snug i speed (small _ fit.1) is s'.1 sp) (reify atom) unfold follows in tt)),
                lin tt (reify atom) unfold follows in tt)) in
-    ((hold.7, λ _. held-in _ _ _ ww top), st.1, inr (inr st.0))
+    ((hold.7, λ _. held-in _ _ _ ww top), st.1, inr (inr (inr st.0)))
 slid i tr speed (Err e) fit is un s sp h hold = absurd hold
 
 turned : (i : input-Input) (tr : sample-Trajectory) (cap : ℕ) (ans : Result (plan-Answer U.Phases) plan-Error) → Fit i → i.control ≡ Velocity
@@ -803,7 +813,7 @@ turned i tr cap (Ok (Moving ((r, h', s', down), m))) fit is un s fp loose h hold
        ((fp, lm, wf), (m, inl (wb, refl), (r, h', s', down,
          ((( lm, lj, wb, wf, limit-finite _ lj, limit-finite _ lm, n2, n3, n0, n1), (safe.0, safe.1, safe.2, safe.3, moved), h.2.1), h.3), hold)))
        (λ s'. subst (λ x. value x ≼ a-limit i) m-is (lin (stand-below cap & acc-snug _ _ cap (small _ fit.2) (s'.1.0 un) loose) (reify atom) unfold follows in tt)) in
-    ((hold.7, λ c. absurd (other-control (sym is ∙ c))), st.1, inr (inr st.0))
+    ((hold.7, λ c. absurd (other-control (sym is ∙ c))), st.1, inr (inr (inr st.0)))
 turned i tr cap (Err e) fit is un s fp loose h hold = absurd hold
 
 bent : (i : input-Input) (tr : sample-Trajectory) (speed acc : ℕ) (ans : Result (plan-Answer U.Rows) plan-Error) → Fit i → i.control ≡ Position
@@ -898,8 +908,112 @@ bent i tr speed acc (Ok (Moving (down, (p, z, h', k, c), v, a))) fit is un (sv, 
          (down, p, z, h', k, c, (h.3, h.4), hold)))
        (λ s'. ((λ _. subst (λ x. value x ≼ v-limit i) ev (lin (stand-below speed & speed-snug i speed (small _ fit.1) is s'.1 sp) (reify atom) unfold follows in tt)),
                subst (λ x. value x ≼ a-limit i) ea (lin (stand-below acc & acc-snug _ _ acc (small _ fit.2) (s'.1.0 un) loose) (reify atom) unfold follows in tt))) in
-    ((hold.7, λ _. held-in _ _ _ ww top-v), st.1, inr (inr st.0))
+    ((hold.7, λ _. held-in _ _ _ ww top-v), st.1, inr (inr (inr st.0)))
 bent i tr speed acc (Err e) fit is un s sp loose h hold = absurd hold
+
+-- A speed that is the limit in one of the two directions.
+jump-size : (b speed : ℕ) → Limit speed → (value b ≡ value speed) ⊎ (value b ≡ qneg (value speed))
+    → Size (value b) (value speed) × Size (value b) (value infinity)
+jump-size b speed lim (inl e) =
+    ((lin (e & lim.0) (reify atom) unfold follows in tt, lin (e & lim.0) (reify atom) unfold follows in tt),
+     (lin (e & lim.0 & big-infinity) (reify atom) unfold follows in tt, lin (e & total _ _ lim.1 & big-infinity) (reify atom) unfold follows in tt))
+jump-size b speed lim (inr e) =
+    ((lin (e & lim.0) (reify atom) unfold follows in tt, lin (e & lim.0) (reify atom) unfold follows in tt),
+     (lin (e & total _ _ lim.1 & big-infinity) (reify atom) unfold follows in tt, lin (e & lim.0 & big-infinity) (reify atom) unfold follows in tt))
+
+-- Motions with jumps of the speed.
+leapt : (i : input-Input) (tr : sample-Trajectory) (speed : ℕ) → Fit i → i.control ≡ Position
+    → eqb (to_bits i.limits.j_max) infinity ≡ true → Position-start i → Rattle.motion.specs.Speeding i speed
+    → U.TrapezoidKind (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits i.target.a) speed
+        (to_bits i.limits.a_max) Endless
+    → Leapt i speed (Ok tr) → Outcome Position true i tr
+leapt i tr speed fit is un (sv, s) sp h (lim, (b, T, leap, hold)) =
+    let (z, kind) = trapezoid-rate _ _ _ _ _ _ _ Endless (λ e. absurd (grind_qf)) h in
+    let (n0, n1, n2, n3, _, _) = rate-numbers _ _ _ _ _ _ Endless (λ e. absurd (grind_qf)) kind in
+    let (_, in-w, a-free) = rate-endless _ _ _ _ _ _ kind in
+    let (a-pos, j-pos) = limits-low i fit s in
+    let v-pos = served-nonneg _ (small _ fit.6) sv in
+    let up = speeding i speed (small _ fit.1) (small _ fit.6) n2 sv sp in
+    let w = v-target i in
+    let w-in = within-lifted _ _ _ _ _ _ twelfth (small _ fit.6) up in-w (finite-size _ (small _ fit.4) n3) in
+    let more : over 12 (10 ^ 13) (v-limit i) ≼ over 2 (10 ^ 12) (v-limit i) = lin v-pos (reify atom) unfold follows in tt in
+    let (best, (moving, _, top), near, fT, T0, fb, way) = leap in
+    let formed = built tr 2 0 _ _ _ _ _ _ _ _ _ _ _ _ _ hold omega omega n0 fb zero-finite n1 n3 (still-finite _ z) one-finite zero-finite
+          zero-finite fT zero-finite zero-finite zero-finite in
+    let a-is = nothing _ hold.4 in
+    let to-end = a-is ∙ sym (zero-of _ (small _ fit.5) z) in
+    let snug : Contained i → value speed ≼ v-limit i = λ s. speed-snug i speed (small _ fit.1) is s sp in
+    let w-snug : Contained i → Size w (v-limit i) = λ s. wider _ _ _ (in-w endless-speed) (snug s) in
+    elim way [
+      | inl (at, same, none') ↦
+        let quick = quick-speed (value b) Q0 w (v-limit i) (ap value same) v-pos (subst (λ x. Size x (over 12 (10 ^ 13) (v-limit i))) (sym (ap value same)) w-in) in
+        let hold' = subst (λ n. Holds tr 2 0 (to_bits i.current.p) b 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one 0 0 n 0 0 0) none' hold in
+        let good = row-two-at i tr b 0 _ _ fit is hold' z zero-low zero-brief (lin a-pos (reify atom) unfold follows in tt) quick in
+        ((hold.7, λ _. quick.2),
+         (λ s. near-limits i tr _ a-pos (λ _. v-pos) (row-two-at i tr b 0 (a-limit i) (v-limit i) fit is hold' z zero-low zero-brief a-pos
+            (same-speed (value b) Q0 w (v-limit i) (ap value same) (subst (λ x. Size x (v-limit i)) (sym (ap value same)) (w-snug s.1)))).0),
+         inl (always i tr _ a-pos j-pos formed good.0,
+              still-keeps i tr _ _ good to-end (ap value hold.3 ∙ ap value same) (λ _. ap value hold.2 ∙ level _ _ at)))
+      | inr (dir, _, runs) ↦
+        let sizes = jump-size b speed lim dir in
+        let b-in : Size (value b) (over 12 (10 ^ 13) (v-limit i)) =
+            within-lifted _ _ _ _ _ _ twelfth (small _ fit.6) up (λ _. sizes.0) sizes.1 in
+        let T0' : Q0 ≼ value T = rat_reflects _ _ T0 in
+        let d = U.gap (to_bits i.current.p) (to_bits i.target.p) in
+        let timed : Timed (value b) Q0 (value b) d (value T) =
+            (best, R.to_≡ (R.lin (R.of_≡ (real-nil best)) (reify R.atom) unfold R.follows in tt),
+             R.to_≡ (R.lin (R.of_≡ runs R.& R.multiple best (R.of_≡ (real-nil best))) (reify R.atom) unfold R.follows in tt), moving.1, top, T0', near) in
+        let slow = zero-mag Q0 refl in
+        let b-wide = wider _ _ _ b-in more in
+        let quick : Speedy (value b) Q0 w (value T) (over 2 (10 ^ 12) (v-limit i)) =
+            (b-wide, subst (λ x. Size x (over 2 (10 ^ 12) (v-limit i))) (ring (reify atom) (unfold alike in tt)) b-wide, wider _ _ _ w-in more) in
+        let good = row-two-at i tr b T _ _ fit is hold z T0' (timed-brief _ _ _ _ _ timed) (lin a-pos (reify atom) unfold follows in tt) quick in
+        let (k, j1, long) = good in
+        let v-is = ap value hold.3 in
+        ((hold.7, λ _. quick.2),
+         (λ s.
+            let b-snug : Size (value b) (v-limit i) = wider _ _ _ sizes.0 (snug s.1) in
+            near-limits i tr _ a-pos (λ _. v-pos) (row-two-at i tr b T (a-limit i) (v-limit i) fit is hold z T0' (timed-brief _ _ _ _ _ timed) a-pos
+              (b-snug, subst (λ x. Size x (v-limit i)) (ring (reify atom) (unfold alike in tt)) b-snug, w-snug s.1)).0),
+         inr (inr (inl (always i tr _ a-pos j-pos formed k,
+           ((is, un, a-free, λ e. speed-not e),
+            (λ t t0 _. k.7 t t0), ends-a i tr _ _ _ k to-end,
+            speed-end tr (value T) (value tr.v0) Q0 j1 k.8 (none _ ((λ m. value tr.v0 ⊞ a-is m ⊠ value T ⊟ value tr.v0) ∙ ring (reify atom) (unfold alike in tt))),
+            λ T' lasts.
+              let same : T' ≡ value T = ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊠ T') (sym j1) ∙ lasts ∙ long in
+              let S = mag (value tr.v0) ⊞ mag (value tr.v0) in
+              let e : value b ⊠ value T ⊞ (1 // 2) ⊠ (Q0 ⊠ (value T ⊠ value T)) ⊟ d
+                    ≡ value tr.p0 ⊞ value tr.v0 ⊠ value T ⊞ (1 // 2) ⊠ (value tr.a0 ⊠ (value T ⊠ value T)) ⊟ p-target i =
+                  ring (reify atom) (unfold alike in tt)
+                  ∙ (λ m. sym (ap value hold.2) m ⊞ sym v-is m ⊠ value T ⊞ (1 // 2) ⊠ (sym a-is m ⊠ (value T ⊠ value T)) ⊟ p-target i) in
+              subst (λ x. Ends-p tr (p-target i) ((1 // (2 ^ 50)) ⊠ S ⊠ x ⊞ (1 // (2 ^ 1000)) ⊠ (S ⊞ unity))) (sym same)
+                (place-end tr (value T) (p-target i) _ j1 k.8
+                  (subst (λ x. Size x ((1 // (2 ^ 50)) ⊠ S ⊠ value T ⊞ (1 // (2 ^ 1000)) ⊠ (S ⊞ unity))) e
+                    (subst (λ x. Size (value b ⊠ value T ⊞ (1 // 2) ⊠ (Q0 ⊠ (value T ⊠ value T)) ⊟ d)
+                          ((1 // (2 ^ 50)) ⊠ (mag x ⊞ mag x) ⊠ value T ⊞ (1 // (2 ^ 1000)) ⊠ (mag x ⊞ mag x ⊞ unity))) (sym v-is)
+                      (timed-place (value b) Q0 (value b) d (value T) timed slow)))))))))
+    ]
+  where
+    endless-speed : speed ≡ infinity → ⊥
+    endless-speed e = lim.1 (subst (λ n. 1000000000 // 1 ≼ value n) (sym e) big-infinity)
+    speed-not : to_bits i.limits.v_max ≡ infinity → ⊥
+    speed-not e = endless-speed (subst (λ b. cond b (speed ≡ infinity)
+      ((cap : ℕ) × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
+       × ((Limit (to_bits i.limits.j_max) × Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) cap speed)
+          ⊎ ((¬ (Limit (to_bits i.limits.j_max))) × (speed ≡ cap))))) (ap (λ n. eqb n infinity) e) sp)
+
+slides : (i : input-Input) (tr : sample-Trajectory) (speed : ℕ) (ans : Result (plan-Answer U.Phases) plan-Error) → Fit i → i.control ≡ Position
+    → eqb (to_bits i.limits.j_max) infinity ≡ true → Position-start i → Rattle.motion.specs.Speeding i speed
+    → U.Trapezoid (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits i.target.a) speed
+        (to_bits i.limits.a_max) ans
+    → Slides i speed ans (Ok tr) → Outcome Position true i tr
+slides i tr speed (Ok ans) fit is un start sp h g = slid i tr speed (Ok ans) fit is un start sp h g.lower
+slides i tr speed (Err UEndless) fit is un start sp h g = leapt i tr speed fit is un start sp h.lower g
+slides i tr speed (Err UBad) fit is un start sp h g = absurd g.lower
+slides i tr speed (Err URange) fit is un start sp h g = absurd g.lower
+slides i tr speed (Err UNone) fit is un start sp h g = absurd g.lower
+slides i tr speed (Err ULong) fit is un start sp h g = absurd g.lower
+slides i tr speed (Err UJerkless) fit is un start sp h g = absurd g.lower
 
 -- ---- Velocity control without a jerk limit: the motion of 0 s only
 
@@ -945,10 +1059,11 @@ settle : (i : input-Input) (tr : sample-Trajectory) (c : input-Control) (u : Boo
     → Outcome c u i tr → Always i tr × OpenKeeps i tr × Tight i tr
 settle i tr c u is un (hold, near, inl h) = (h.0, (hold, inl h.1), near)
 settle i tr c u is un (hold, near, inr (inl h)) = (h.0, (hold, inr (inl h.1)), near)
-settle i tr c u is un (hold, near, inr (inr (safe, (v, a, lv, la, top-v, top-a, keeps)))) =
-    (safe, (hold, inr (inr (v, a, lv, la, (λ p. top-v (sym is ∙ p)), top-a,
+settle i tr c u is un (hold, near, inr (inr (inl h))) = (h.0, (hold, inr (inr (inl h.1))), near)
+settle i tr c u is un (hold, near, inr (inr (inr (safe, (v, a, lv, la, top-v, top-a, keeps))))) =
+    (safe, (hold, inr (inr (inr (v, a, lv, la, (λ p. top-v (sym is ∙ p)), top-a,
       subst (λ x. Keeps x (eqb (to_bits i.limits.j_max) infinity) (under i v a) tr) (sym is)
-        (subst (λ b. Keeps c b (under i v a) tr) (sym un) keeps)))), near)
+        (subst (λ b. Keeps c b (under i v a) tr) (sym un) keeps))))), near)
 
 pub opened : (i : input-Input) (tr : sample-Trajectory) → Fit i → extended i ≡ true → Opened i (Ok tr) → Always i tr × OpenKeeps i tr × Tight i tr
 opened i tr fit e (inl h) = absurd (ok-not tr InvalidInput h.lower.1)
@@ -966,6 +1081,6 @@ opened i tr fit e (inr (inr (_, answer))) = pick i.control (eqb (to_bits i.limit
     pick Velocity false is un (fp, (cap, loose, (ans, h, row))) =
         settle i tr Velocity false is un (turned i tr cap ans fit is un (all.1, all.2) fp loose h row)
     pick Position true is un (speed, sp, (ans, h, row)) =
-        settle i tr Position true is un (slid i tr speed ans fit is un (speed-served is, (all.1, all.2)) sp h row)
+        settle i tr Position true is un (slides i tr speed ans fit is un (speed-served is, (all.1, all.2)) sp h row)
     pick Position false is un (speed, sp, (acc, loose, (ans, h, row))) =
         settle i tr Position false is un (bent i tr speed acc ans fit is un (speed-served is, (all.1, all.2)) sp loose h row)

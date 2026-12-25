@@ -1,0 +1,116 @@
+-- The shortest motion with jumps of the speed: the words of its speed, and what `leap` answers.
+use Rattle.position_state.specs.Motion as SM
+from Rattle.unlimited.crate.proofs.Pass use quotient_nonneg, size_down, size_up
+from Rattle.unlimited.specs.Lemmas.Leap use least, straight, Toward
+from Rattle.unlimited.specs.Lemmas.Stand use rat-neg, size_ge
+from Rattle.unlimited.specs use F, Finite, gap, Leap, Leaps, Limit, Passes, size, TooLong, Usual, value, 𝕣
+from Rattle.ramps.specs use magnitude
+from RattleFloats.Proofs.Real use abs_le, rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, to_≡, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as Q
+from RattleGenerated.Prelude use Bool, None, Some, false, true, ℕ, ltb, ◌%◌, ◌≡◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌⊎◌, ◌^◌, ◌+◌ as ◌✚◌, ◌-◌ as ◌−◌
+from native.Rat use total as q_total, ≤_antisymm as q_antisymm, ≤_dec as q_dec, mul-pos as q_mul-pos
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, computes, 𝟘 as Q0, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub sign-bit : ℕ
+sign-bit = 9223372036854775808
+
+pub nought : value 0 ≡ Q0
+unfolding computes
+nought = q_antisymm _ _ tt tt
+
+-- A word from 2⁶³ on is no positive number, so a limit is below.
+pub limit-word : (v : ℕ) → Limit v → v ≪ 2 ^ 63
+limit-word v h = pick (ltb v (2 ^ 63)) refl
+  where
+    pick : (t : Bool) → ltb v (2 ^ 63) ≡ t → v ≪ 2 ^ 63
+    pick true e = grind_qf
+    pick false e =
+        let is : value v ≡ qneg (magnitude (v − 2 ^ 63)) = rw e refl in
+        let m0 : Q0 ≼ magnitude (v − 2 ^ 63) = quotient_nonneg _ _ in
+        absurd (Q.lin (is Q.& m0 Q.& h.0) (reify Q.atom) unfold Q.follows in tt)
+
+-- With the sign bit it is the opposite number.
+pub opposite : (v : ℕ) → v ≪ 2 ^ 63 → value (v ✚ sign-bit) ≡ qneg (value v)
+opposite v h =
+    let up : ltb v (2 ^ 63) ≡ true = grind_qf in
+    let down : ltb (v ✚ sign-bit) (2 ^ 63) ≡ false = grind_qf in
+    let back : (v ✚ sign-bit) − 2 ^ 63 ≡ v = omega in
+    let is : value v ≡ magnitude v = rw up refl in
+    let there : value (v ✚ sign-bit) ≡ qneg (magnitude ((v ✚ sign-bit) − 2 ^ 63)) = rw down refl in
+    there ∙ ap (λ x. qneg (magnitude x)) back ∙ ap qneg (sym is)
+
+pub opposite-finite : (v : ℕ) → v ≪ 2 ^ 63 → Finite v → Finite (v ✚ sign-bit)
+opposite-finite v h f = let e : (v ✚ sign-bit) % (2 ^ 63) ≡ v % (2 ^ 63) = omega in subst (λ x. x ≪ 9218868437227405312) (sym e) f
+
+-- The speed of the motion: the limit, in one of the two directions.
+abbrev pub Either-way : ℕ → ℕ → Type 0
+Either-way b v = (value b ≡ value v) ⊎ (value b ≡ qneg (value v))
+
+positive-size : (x : ℚ) → Q0 ≼ x → size (qneg x) ≡ x
+positive-size x h = size_down (qneg x) (Q.lin h (reify Q.atom) unfold Q.follows in tt) ∙ q_antisymm _ _ (Q.lin tt (reify Q.atom) unfold Q.follows in tt) (Q.lin tt (reify Q.atom) unfold Q.follows in tt)
+
+pub usual-way : (b v : ℕ) → Limit v → Either-way b v → Usual (value b)
+usual-way b v h way =
+    let v0 : Q0 ≼ value v = Q.lin h.0 (reify Q.atom) unfold Q.follows in tt in
+    let e : size (value b) ≡ value v = elim way [
+      | inl up ↦ ap size up ∙ size_up _ v0
+      | inr down ↦ ap size down ∙ positive-size _ v0 ] in
+    subst (λ x. (4722366482869645 // (2 ^ 72) ≼ x) × (x ≺ 1000000000 // 1)) (sym e) h
+
+pub ahead : (b v : ℕ) (d : ℚ) → Limit v → ((value b ≡ value v) × (Q0 ≺ d)) ⊎ ((value b ≡ qneg (value v)) × (d ≺ Q0)) → Q0 ≺ value b ⊠ d
+ahead b v d h (inl (e, up)) = subst (λ x. Q0 ≺ x ⊠ d) (sym e) (q_mul-pos _ _ (λ z. Q.lin (z Q.& h.0) (reify Q.atom) unfold Q.follows in tt) up)
+ahead b v d h (inr (e, down)) = λ z.
+    q_mul-pos (value v) (qneg d) (λ z. Q.lin (z Q.& h.0) (reify Q.atom) unfold Q.follows in tt) (λ y. down (Q.lin y (reify Q.atom) unfold Q.follows in tt))
+      (Q.lin (subst (λ x. x ⊠ d ≼ Q0) e z) (reify Q.atom) unfold Q.follows in tt)
+
+real-way : (b v : ℕ) → Either-way b v → Toward (F b) (F v)
+real-way b v (inl e) = inl (ap 𝕣 e)
+real-way b v (inr e) = inr (ap 𝕣 e ∙ rat-neg (value v))
+
+pub leapt : (p0 pf w v b : ℕ) (r : _) → Limit v → Finite b → Either-way b v → Q0 ≺ value b ⊠ gap p0 pf → Passes b (gap p0 pf) r
+    → Leap p0 pf w v (elim r [ | None ↦ None | Some T ↦ Some (b, T) ])
+leapt p0 pf w v b (Some T) h fb way pos (best, e, b0, small, near, fT, T0) =
+    let v0 : Q0 ≼ value v = Q.lin h.0 (reify Q.atom) unfold Q.follows in tt in
+    let V0 = rat_mono _ _ v0 in
+    let some : F v ≤ 𝟘 → ⊥ = λ z. Q.lin (rat_reflects _ _ z Q.& h.0) (reify Q.atom) unfold Q.follows in tt in
+    let B = real-way b v way in
+    let d = 𝕣 (gap p0 pf) in
+    (best, (straight d (F b) best v V0 B b0 e, (λ t. least d (F b) best t v some V0 B e), small), near, fT, T0, fb, inr (way, pos, e))
+leapt p0 pf w v b None h fb way pos (best, e, b0, big) =
+    let v0 : Q0 ≼ value v = Q.lin h.0 (reify Q.atom) unfold Q.follows in tt in
+    let V0 = rat_mono _ _ v0 in
+    let some : F v ≤ 𝟘 → ⊥ = λ z. Q.lin (rat_reflects _ _ z Q.& h.0) (reify Q.atom) unfold Q.follows in tt in
+    let B = real-way b v way in
+    let d = 𝕣 (gap p0 pf) in
+    ((best, straight d (F b) best v V0 B b0 e), λ t M le. big (≤_trans _ _ _ (least d (F b) best t v some V0 B e M) le))
+
+pub leapt-here : (p0 pf w v : ℕ) → Limit v → Finite w → gap p0 pf ≡ Q0 → Leap p0 pf w v (Some (w, 0))
+leapt-here p0 pf w v h fw e =
+    let v0 : Q0 ≼ value v = Q.lin h.0 (reify Q.atom) unfold Q.follows in tt in
+    let V0 = rat_mono _ _ v0 in
+    let z0 : F 0 ≡ 𝟘 = ap 𝕣 nought in
+    let D0 : 𝕣 (gap p0 pf) ≡ 𝟘 = ap 𝕣 e in
+    let t0 : 𝟘 ≤ 𝕣 (3 // (2 ^ 1074)) = rat_mono _ _ (quotient_nonneg 3 (2 ^ 1074)) in
+    (𝟘,
+      (((λ _. 𝟘), ≤_refl 𝟘, to_≡ (lin (of_≡ D0) (reify atom) unfold follows in tt),
+          λ s q s0 sq qt. (lin (V0 ✕ sq) (reify atom) unfold follows in tt, lin (V0 ✕ sq) (reify atom) unfold follows in tt)),
+        (λ t M. M.1), rat_mono Q0 (7000 // 1) (Q.lin tt (reify Q.atom) unfold Q.follows in tt)),
+      abs_le _ _ (lin (of_≡ z0 & t0) (reify atom) unfold follows in tt) (lin (of_≡ z0 & t0) (reify atom) unfold follows in tt), omega, lin (of_≡ z0) (reify atom) unfold follows in tt, fw, inl (e, refl, refl))
+
+-- Which way `leap` goes, for a distance d that is not 0.
+pub turned-way : (b v : ℕ) (d : ℚ) → v ≪ 2 ^ 63 → Finite v → (d ≡ Q0 → ⊥) → ((Q0 ≺ d) × (b ≡ v)) ⊎ ((d ≼ Q0) × (b ≡ v ✚ sign-bit))
+    → Finite b × (((value b ≡ value v) × (Q0 ≺ d)) ⊎ ((value b ≡ qneg (value v)) × (d ≺ Q0)))
+turned-way b v d low fv some (inl (up, e)) = (subst Finite (sym e) fv, inl (ap value e, up))
+turned-way b v d low fv some (inr (down, e)) =
+    (subst Finite (sym e) (opposite-finite v low fv), inr (ap value e ∙ opposite v low, λ z. some (q_antisymm _ _ down z)))
+
+pub one-way : {b v : ℕ} {d : ℚ} → ((value b ≡ value v) × (Q0 ≺ d)) ⊎ ((value b ≡ qneg (value v)) × (d ≺ Q0)) → Either-way b v
+one-way (inl h) = inl h.0
+one-way (inr h) = inr h.0

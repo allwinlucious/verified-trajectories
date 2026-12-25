@@ -21,15 +21,15 @@ duration `T` is different in three ways:
 
 | Field | Meaning |
 |---|---|
-| `kind` | 0: position control with a jerk limit. 1: velocity control with one. 2: position control without one. 3: velocity control without one |
+| `kind` | 0: position control with a jerk limit. 1: velocity control with one. 2: position control without one. 3: velocity control without one. 4: position control with jumps of the speed |
 | `t` | the duration `T` |
-| `j` | the limit on the rate: the jerk limit for the kinds 0 and 1, the acceleration limit for 2, the number 1 for 3 |
-| `p0, v0, a0`, `pf, vf, af` | the states at both ends of this joint |
+| `j` | the limit on the rate: the jerk limit for the kinds 0 and 1, the acceleration limit for 2, the number 1 for 3 and 4 |
+| `p0, v0, a0`, `pf, vf, af` | the states at both ends of this joint. For the kind 4, `v0` is the speed before the motion, which no sample gives |
 | `weight`, `l0 … l4`, `h0 … h4` | kind 0: `m` and the two rows of [fixed-duration-general.md](fixed-duration-general.md) |
 | `down`, `l0` | the other kinds: the direction, and the level of [fixed-duration-state.md](fixed-duration-state.md) |
 | `rp, rv, ra`, `rvf, raf`, `num`, `den` | the reference motion and the scale `num / den`, see below |
 
-In the kinds 1 to 3 the words `weight`, `l1 … l4` and `h0 … h4` say nothing, and they are 0. The caller stores the motion, so without this rule two builds could give
+In the kinds 1 to 4 the words `weight`, `l1 … l4` and `h0 … h4` say nothing, and they are 0. The caller stores the motion, so without this rule two builds could give
 other bits for one motion (`noisy` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/lib.rt)).
 
 **Scale.** The phases describe a *reference* joint that starts at `rp, rv, ra`. This joint moves as
@@ -43,7 +43,7 @@ the ratio of two speeds or distances, kept as two numbers. So the joints are at 
 
 `sample(motion, t)` is, for a finite `t ≥ 0`, the exact state at `t`, each number rounded toward zero to binary64:
 
-1. at `t = 0` the state `p0, v0, a0`;
+1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target);
 2. for `0 < t < T` the scaled mix above, computed without any rounding;
 3. from `T` on the target held: `af`, `vf + af τ`, `pf + vf τ + ½ af τ²` with `τ = t − T`. In velocity control the position goes on from the one that was reached.
 
@@ -75,6 +75,14 @@ The other three kinds have a function each, from an answer of `fixed_duration_st
 | `position_plain` | `\|a\| ≤ A`, `\|v\| ≤ V` | the speed is `vf` exactly, `A \|p − pf\| ≤ err(A, v0, vf)` |
 | `velocity_plain` | `\|a\| ≤ A` | `\|v − vf\| ≤ gap T` |
 
+**Kind 4** has one constant speed, `x` in the direction `down`: `p0 ± x t`, and the acceleration 0. The speed jumps to it at the start and to `vf` at `T`
+([why](unlimited-and-zero-limits.md#neither-acceleration-nor-jerk-limited)). `position_jumps` writes it from an answer for the way from `p0` to `pf` at the rate `V`: `|v| ≤ V` at every instant in `[0, T]`, and
+`|p − pf| ≤ gap T` at `T`, before the target is held.
+
+**A constant acceleration `a`**, for a joint with a zero limit, needs no kind of its own: in velocity control it is kind 3 with the level `|a|`, and in position control kind 2 with the rate `|a|` and a level that is not
+reached by `T`, or for `a = 0` the level 0. `coast` writes it. `sample` is exact, so all that is missed at `T` comes from `T`, which is a binary64 number and not the exact time `T₀` in `(T⁻, T]`:
+at most `|a| (T − T₀)` of the speed, and `|vf| (T − T₀) + ½ |a| (T − T₀)²` of the position.
+
 As in the rest of the library, a joint without a jerk limit starts and ends with the acceleration 0, whatever it was before.
 
 | Wrong program | Clause that it breaks |
@@ -100,6 +108,8 @@ Each joint asks one question of the solver of its kind:
 | velocity | finite | from `v0` to `vf`, with `a0, af` at the ends, within `A` and `J` |
 | position | none | from `p0` to `pf`, with `v0, vf` at the ends, within `V` and `A`. `af` has to be 0 |
 | velocity | none | from `v0` to `vf` within `A`. `af` has to be 0 |
+| position | none, and no acceleration limit either | from `p0` to `pf` at the rate `V`. `v0` and `vf` have to be within `V`, and `af` has to be 0 |
+| both, with a zero limit | any | whether a constant acceleration takes it there at all; and at what time |
 
 `V` and `A` are raised to a start that is past them by at most `10⁻¹²` of them, as `plan` does. Otherwise a joint that a controller samples at its limit could be planned alone, and not in a group.
 A limit that is used has to be in the accepted range itself. (Corrected: for the limit `∞`, which no speed is within by the rule for raising, the speed at the start took its place.)
@@ -114,7 +124,8 @@ What is promised:
 2. The motion of each joint is written from its answer, with everything that this file says above. All of them have the same duration, as one number.
 3. `InvalidInput` names the first joint that has no question in the accepted range. Without a name it is about the group: no joint at all, or a time or cycle out of range. That it is the first is proved since
    2026-12-25; before, any joint without a question would do (`last_named` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/lib.rt)).
-4. `TrajectoryDuration` means that no duration up to 7000 s is possible, as in [duration-settings.md](duration-settings.md).
+4. `TrajectoryDuration` means that no duration up to 7000 s is possible, as in [duration-settings.md](duration-settings.md). With a joint that has only one time, because of a zero limit, 1 and 4 are as
+   [unlimited-and-zero-limits.md](unlimited-and-zero-limits.md#joints-that-arrive-together) says.
 5. `LimitRange` names a joint without a speed or acceleration limit that might need more than the number in its place to be faster, where the other joints do not need the time by themselves. 1 and 4 hold under the limits that the joints really have.
 
 | Wrong program | Clause that it breaks |

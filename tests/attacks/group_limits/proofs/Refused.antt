@@ -1,0 +1,159 @@
+-- The contract of `together` refuses the wrong answers of src/wrong.rt.
+from Prim.Native.Nat use suc, zero as nought, ◌^◌
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, length, true, inl, inr, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from Rattle.any_joints.specs use Can, Each1, F, JointV, last, Valid
+from Rattle.group_motion.specs.Raise use Arranged
+from Rattle.group_motion.specs use Answered, Asked, Asks, Ending, Frees, Kept, lacks, MotionV, OnLine, Problem, Proper, Reached, Some-frozen, Sound, Together, vast, Wide
+from Rattle.group_motion.specs.Steady use Allows, Bound, Dated, Frozen-at, In-step, Meets, On-time
+from Rattle.group_motion.specs.Lemmas.Follow use All-small, Smooth
+from Rattle.group_motion.specs.Lemmas.Raise use All-kept, arranged-kept
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fixed_duration_state.specs use gap, JointV as FJ
+from Rattle.motion.specs use infinity
+from Rattle.shared_motion.specs use
+    advance, along, blended, Ends, gliding, is-down, KeepsPositionJumps, Levelled, levelled, ONE, own, pulled, reference, signed, sped, square, value, whole
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring
+from Rattle.group_motion.types use Any, group-Fault, group-Pace, group-Plan, line-Fault, line-Member, Fastest, Line
+from Rattle.durations.types use plan-Error, TrajectoryDuration as Long
+from Rattle.motion.types use input-Error, input-Input, InvalidInput, LimitRange, TrajectoryDuration
+from native.List use get_elem?
+from native.Rat use ≤_antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use computes, neg, ℚ, 𝟘 as Q0, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌
+
+abbrev fault : input-Error → Option ℕ → group-Fault
+fault e n = record { error = e; joint = n }
+
+-- ---- `closed`: a joint that has a question for the solvers, without a limit or with it, is no invalid one.
+
+pub closed-refused : (is : List input-Input) (pace : group-Pace) (n : ℕ) (i : input-Input) (q : JointV) → get_elem? is n ≡ Some i → Asked i q → Valid q
+    → ¬ (Together is pace (Err (fault InvalidInput (Some n))))
+closed-refused is pace n i q at asked valid h =
+    let named = h.lower.1 in
+    let same : named.0 ≡ i = grind_qf only (named.1, at) in
+    named.2 q (subst (λ x. Asked x q) (sym same) asked) valid
+
+-- ---- `capped`: an answer is no later than any motion within the limits that the joints have, whatever speed or acceleration it needs.
+
+pub capped-refused : (is : List input-Input) (plan : group-Plan) (T : ℝ) (n : ℕ) → F 0 ≤ℝ T → ((qs : List JointV) → Asks is qs → Frees T is qs)
+    → n < plan.duration → T ≤ℝ F n → ¬ (Together is Fastest (Ok plan))
+capped-refused is plan T n from free sooner within (qs, ps, k, m, asks, _, _, _, soonest, _) = soonest T from (free qs asks) n sooner within
+
+-- With such a motion of at most 7000 s, no answer is that all take longer.
+pub too-long-refused : (is : List input-Input) (T : ℝ) → F 0 ≤ℝ T → ((qs : List JointV) → Asks is qs → Frees T is qs) → T ≤ℝ F last
+    → ¬ (Together is Fastest (Err (fault TrajectoryDuration None)))
+too-long-refused is T from free within (qs, asks, _, never) = never T from (free qs asks) last omega within
+
+-- ---- `shy`: a joint is not named if no motion up to the time that was found passes the number for its limit.
+
+pub shy-refused : (is : List input-Input) (pace : group-Pace) (n : ℕ)
+    → ((t : ℕ) (qs : List JointV) (i : input-Input) (q : JointV) → Asks is qs → Reached is qs pace t → get_elem? is n ≡ Some i → get_elem? qs n ≡ Some q → Wide t i q)
+    → ¬ (Some-frozen is) → ¬ (Together is pace (Err (fault LimitRange (Some n))))
+shy-refused is pace n wide moving (inl (qs, asks, _, t, reached, (i, q, at, its, narrow))) = narrow (wide t qs i q asks reached at its)
+shy-refused is pace n wide moving (inr (qs, asks, _, t, _, (m, _, (i, stands, _)), _, _, _, _, _)) = moving (m, i, stands)
+
+-- Next to a joint with a zero limit the same holds for the one time that this joint has.
+pub shy-dated-refused : (is : List input-Input) (pace : group-Pace) (n : ℕ)
+    → ((t : ℕ) (qs : List JointV) (i : input-Input) (q : JointV) → Asks is qs → ◌⊎◌ {1, 1} (Reached is qs pace t) (Bound is (length is) t) → get_elem? is n ≡ Some i → get_elem? qs n ≡ Some q → Wide t i q)
+    → ¬ (Together is pace (Err (fault LimitRange (Some n))))
+shy-dated-refused is pace n wide (inl (qs, asks, _, t, reached, (i, q, at, its, narrow))) = narrow (wide t qs i q asks (inl reached) at its)
+shy-dated-refused is pace n wide (inr (qs, asks, _, t, _, bound, _, _, _, (i, q, at, its, narrow), _)) = narrow (wide t qs i q asks (inr bound) at its)
+
+-- ---- `hasty`: a joint is not named if those whose motions pass no such number need the time that was found by themselves.
+
+-- They need it: without the others they have the same answer, or none up to 7000 s if that is what was found.
+abbrev Needed : List input-Input → List JointV → group-Pace → ℕ → Option (ℕ × ℕ) → Type 1
+Needed is qs pace t e = (ws : List JointV) → Kept t is qs ws → (r : Result (ℕ × ℕ × List MotionV × ℕ) plan-Error) → Answered ws pace r → Ending e r
+
+pub hasty-refused : (is : List input-Input) (pace : group-Pace) (n : ℕ)
+    → ((qs : List JointV) (k t m : ℕ) (ps : List MotionV) → Asks is qs → Answered qs pace (Ok (k, t, ps, m)) → Needed is qs pace t (Some (k, t)))
+    → ((qs : List JointV) → Asks is qs → Answered qs pace (Err Long) → Needed is qs pace last None)
+    → ¬ (Some-frozen is) → ¬ (Together is pace (Err (fault LimitRange (Some n))))
+hasty-refused is pace n found none moving (inr (qs, asks, _, t, _, (m, _, (i, stands, _)), _, _, _, _, _)) = moving (m, i, stands)
+hasty-refused is pace n found none moving (inl (qs, asks, _, t, inl (k, ps, m, answer, _, (ws, kept, (r, own, other))), _)) =
+    other (found qs k t m ps asks answer ws kept r own)
+hasty-refused is pace n found none moving (inl (qs, asks, _, t, inr (answer, at, (ws, kept, (r, own, other))), _)) =
+    other (none qs asks answer ws (subst (λ x. Kept x is qs ws) at kept) r own)
+
+-- ---- `rash`: the same where a joint with a zero limit gives the time. If all joints have motions in its step under the numbers for their
+-- limits, those are the answer, whatever the other joints need by themselves.
+
+pub rash-refused : (is : List input-Input) (pace : group-Pace) (n m : ℕ) (i : input-Input) → m < length is → Frozen-at is m i → ¬ (Dated i Any)
+    → ((t : ℕ) (qs : List JointV) → Asks is qs → Bound is (length is) t → (T : ℝ) × In-step t T × Each1 (Can T) qs)
+    → ¬ (Together is pace (Err (fault LimitRange (Some n))))
+rash-refused is pace n m i there stands one all (inl (qs, asks, any, _, _, _)) = one (any m i there stands)
+rash-refused is pace n m i there stands one all (inr (qs, asks, _, t, _, bound, _, _, none, _, _)) = let (T, within, can) = all t qs asks bound in none T within can
+
+-- Nor if the time of that joint is more than 7000 s, if the pace excludes it, or if another such joint does not arrive then: there is no motion at all, or the pace is out of range.
+pub rash-late : (is : List input-Input) (pace : group-Pace) (n m : ℕ) (i : input-Input) → m < length is → Frozen-at is m i → ¬ (Dated i Any)
+    → ((t k : ℕ) → Proper pace → t ≤ last → Allows pace k t → On-time is (length is) t → ⊥)
+    → ¬ (Together is pace (Err (fault LimitRange (Some n))))
+rash-late is pace n m i there stands one never (inl (qs, asks, any, _, _, _)) = one (any m i there stands)
+rash-late is pace n m i there stands one never (inr (qs, asks, proper, t, small, _, on, (k, allows), _, _, _)) = never t k proper small allows on
+
+-- ---- `blunt`: the joints are on a line, and their reference lacks a limit and breaks no rule. Then the error is not that there is no motion on the line.
+
+pub blunt-refused : (ms : List line-Member) (pace : group-Pace) (n : ℕ)
+    → ((c k : ℕ) (r : line-Member) (m : line-Member) → get_elem? ms n ≡ Some m → m.line ≡ true → OnLine c r.input m.input)
+    → ((c k : ℕ) (r : line-Member) (is : List input-Input) (i : input-Input) → Problem ms c k r is → get_elem? is 0 ≡ Some i → (vast i ≡ false) × (lacks i ≡ true) × Sound i)
+    → ¬ (Arranged ms pace (Err (record { error = Line; joint = Some n })))
+blunt-refused ms pace n on whole h = elim h.0.lower.2.4 [
+    | inl (m, at, line, off) ↦ off (on h.0.lower.2.0 h.0.lower.2.1 h.0.lower.2.2 m at line)
+    | inr (_, (is, problem, (i, first, _, barred))) ↦
+      let w = whole h.0.lower.2.0 h.0.lower.2.1 h.0.lower.2.2 is i problem first in
+      barred.1 w.1 w.2
+  ]
+
+-- ---- `early`: a joint with a zero limit arrives in the step of binary64 numbers that ends at the common duration. So no answer is a duration that it
+-- does not take: not its own time rounded down, not the least time of the others, and none if two such joints need different ones.
+
+pub early-refused : (is : List input-Input) (pace : group-Pace) (plan : group-Plan) (n : ℕ) (i : input-Input) → n < length is → Frozen-at is n i
+    → ((T : ℝ) → Meets T i → ¬ (In-step plan.duration T)) → ¬ (Together is pace (Ok plan))
+early-refused is pace plan n i there frozen never (qs, ps, k, m, _, _, _, _, _, on) = let (T, meets, in-step) = on n i there frozen in never T meets in-step
+
+-- ---- `leaping`: the speed jumps only for a joint with neither an acceleration nor a jerk limit.
+
+jumper : (ms : List line-Member) (gs : List sample-Shared) (n : ℕ) (m : line-Member) (g : sample-Shared) → All-kept ms gs → get_elem? ms n ≡ Some m → get_elem? gs n ≡ Some g
+    → Smooth m.input g
+jumper [] gs n m g h at its = absurd (grind (at))
+jumper (x ∷ ms) [] n m g h at its = absurd h
+jumper (x ∷ ms) (y ∷ gs) nought m g h at its = subst (λ x. Smooth x.input g) (some-injective _ _ at) (subst (Smooth x.input) (some-injective _ _ its) h.0.1)
+jumper (x ∷ ms) (y ∷ gs) (suc n) m g h at its = jumper ms gs n m g h.1 at its
+
+pub leaping-refused : (ms : List line-Member) (pace : group-Pace) (plan : group-Plan) (n : ℕ) (m : line-Member) (g : sample-Shared) → All-small ms
+    → get_elem? ms n ≡ Some m → get_elem? plan.motions n ≡ Some g → g.kind ≡ 4 → (to_bits m.input.limits.a_max ≢ infinity) ⊎ (to_bits m.input.limits.j_max ≢ infinity)
+    → ¬ (Arranged ms pace (Ok plan))
+leaping-refused ms pace plan n m g small at its four limited h =
+    let free = jumper ms plan.motions n m g (arranged-kept ms pace plan small h) at its four in
+    elim limited [ inl a ↦ a free.0 | inr j ↦ j free.1 ]
+
+-- ---- `idle`: a joint whose speed jumps does not keep the speed 0 that it has, if its target is further than that takes it by rounding.
+
+glide-is : (m : sample-Shared) (s : ℚ) → m.kind ≡ 4 → reference m s ≡ gliding m s
+glide-is m s k = ap (λ n. cond (eqb n 0) (blended m s) (cond (eqb n 1) (levelled m s) (cond (eqb n 2) (sped m s) (cond (eqb n 3) (pulled m s) (gliding m s))))) k
+
+one-is : value ONE ≡ 1 // (2 ^ 0)
+one-is = ≤_antisymm _ _ (unfold computes in tt) (unfold computes in tt)
+
+nothing : (d : Bool) → signed d (value 0) ≡ Q0
+nothing true = ≤_antisymm _ _ (unfold computes in tt) (unfold computes in tt)
+nothing false = ≤_antisymm _ _ (unfold computes in tt) (unfold computes in tt)
+
+pub idle-refused : (t p v q w : ℕ) (down : Bool) (joint : FJ) (m : sample-Shared) → Levelled 4 t ONE (down, 0) m → Ends m p v 0 q w 0 → joint.2 ≡ q
+    → gap 0 ⊠ value t ≺ value q ⊟ value p → ¬ (KeepsPositionJumps t joint (down, 0) m)
+idle-refused t p v q w down (g, p', q', b, f, c, r) m level ends to far (_, (low, high)) =
+    let den : value m.den ≡ 1 // (2 ^ 0) = ap value level.5.6 ∙ one-is in
+    let j : value m.j ≡ 1 // (2 ^ 0) = ap value level.3 ∙ one-is in
+    let still : signed (is-down m) (value m.l0) ≡ Q0 = ap (λ x. signed (is-down m) (value x)) level.4 ∙ nothing (is-down m) in
+    let at : (along m (whole m)).2 ≡ (6 // (2 ^ 0)) ⊠ value p =
+        ap (λ x. (own m x).2) (glide-is m (whole m) level.0) ∙ ap (λ z. value m.den ⊠ (square m ⊠ value m.p0) ⊞ value m.num ⊠ ((advance Q0 (whole m) (Q0, value m.j ⊠ z, (6 // (2 ^ 0)) ⊠ (value m.j ⊠ value m.j ⊠ value m.rp))).2 ⊟ square m ⊠ value m.rp)) still
+        ∙ ring (reify atom) (unfold alike in tt)
+        ∙ (λ n. den n ⊠ ((6 // (2 ^ 0)) ⊠ (j n ⊠ j n)) ⊠ value (ends.0 n)) ∙ ring (reify atom) (unfold alike in tt) in
+    let low' : neg ((6 // (2 ^ 0)) ⊠ (1 // (2 ^ 0) ⊠ (1 // (2 ^ 0))) ⊠ (gap 0 ⊠ value t)) ≼ (6 // (2 ^ 0)) ⊠ value p ⊟ (6 // (2 ^ 0)) ⊠ (1 // (2 ^ 0) ⊠ (1 // (2 ^ 0))) ⊠ value q =
+        transport (λ n. neg ((6 // (2 ^ 0)) ⊠ (j n ⊠ j n) ⊠ (gap 0 ⊠ value t)) ≼ at n ⊟ (6 // (2 ^ 0)) ⊠ (j n ⊠ j n) ⊠ value (to n)) low in
+    far (lin low' (reify atom) unfold follows in tt)

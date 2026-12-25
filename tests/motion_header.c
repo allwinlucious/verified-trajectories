@@ -51,7 +51,11 @@ int main(void) {
     CHECK(motion_plan(&input, &move) == MOTION_NO_MOTION);
     input.limits.v_max = 1;
     input.limits.a_max = INFINITY;
-    CHECK(motion_plan(&input, &move) == MOTION_UNBOUNDED);
+    CHECK(motion_plan(&input, &move) == MOTION_OK && motion_duration(&move, &seconds) == MOTION_OK && seconds == 1);
+    CHECK(motion_sample(&move, 0.5, &state) == MOTION_OK && state.p == 0.5 && state.v == 1);
+    kept = move;
+    input.limits.v_max = INFINITY;
+    CHECK(motion_plan(&input, &move) == MOTION_UNBOUNDED && memcmp(&move, &kept, sizeof move) == 0);
     input.target.p = 1e15;
     input.limits = (motion_limits){INFINITY, 9e8, 9e8};
     CHECK(motion_plan(&input, &move) == MOTION_LIMIT_RANGE && memcmp(&move, &kept, sizeof move) == 0);

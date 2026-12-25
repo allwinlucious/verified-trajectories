@@ -209,7 +209,7 @@ def changes():
     require(state.v > 1.5, state)
     held = bytes(controller._raw)
     for change, kind in ((dict(v_max=1), motion.InvalidInput), (dict(v_max=0), motion.NoMotion), (dict(a_max=0), motion.NoMotion),
-                         (dict(j_max=0), motion.NoMotion), (dict(a_max=INF, j_max=INF), motion.Unbounded), (dict(v_max=1e9), motion.InvalidInput)):
+                         (dict(j_max=0), motion.NoMotion), (dict(v_max=INF, a_max=INF, j_max=INF), motion.Unbounded), (dict(v_max=1e9), motion.InvalidInput)):
         error = attempt(lambda: controller.update(state, **given | change))
         require(type(error) is kind and bytes(controller._raw) == held, change, error)
     require(not controller.update(state, **given).new_calculation, "an error made it forget")
@@ -300,10 +300,26 @@ def joints():
             if out.finished:
                 break
         require(out.finished and cycle == math.ceil(together[0].duration / 0.01) and states[0] == states[1] == (1, 0, 0), group, cycle)
+    # A jump of the speed, and a joint that keeps its speed for one duration. In the loop the first cycle asks from the joint's own state.
+    leap, cruise = rest._replace(a_max=INF, j_max=INF), Joint((0, 0.25, 0), (1.25, 0.25, 0), 1, 0, 1)
+    for group, last in (([leap, rest], motion.plan(*rest[:6]).duration), ([leap, leap._replace(target=(3, 0.5, 0))], 3), ([cruise, rest], 5), ([rest, cruise, leap], 5)):
+        together = motion.plan_joints(group)
+        require(all(abs(one.duration / last - 1) < 1e-14 for one in together), group, together)
+        controller, states = motion.JointController(0.01), [one.current for one in group]
+        for cycle in range(1, 1000):
+            out = controller.update([one._replace(current=state) for one, state in zip(group, states)])
+            states = [one.state for one in out.joints]
+            for joint, state in zip(group, states):
+                if joint.a_max == INF and not out.finished:
+                    require(abs(state.v * last / joint.target[0] - 1) < 1e-13 and state.a == 0, "not the speed after the jump", state)
+            if out.finished:
+                break
+        require(out.finished and cycle == math.ceil(last / 0.01) and states == [one.target for one in group], group, cycle, states)
+    require(attempt(lambda: motion.plan_joints([cruise, rest._replace(target=(9, 0, 0))])).joint is None, "a joint that cannot take 5 s")
     long = rest._replace(target=(1e10, 0, 0), v_max=INF, a_max=1e8, j_max=1e8)
     slow = rest._replace(target=(6000, 0, 0))
     fails = (([slow, long], motion.LimitRange, 1), ([long, slow], motion.LimitRange, 0),
-             ([rest, stiff._replace(target=(1, 0, 0))], motion.NoMotion, 1), ([rest, rest, rest._replace(a_max=INF, j_max=INF)], motion.Unbounded, 2),
+             ([rest, stiff._replace(target=(1, 0, 0))], motion.NoMotion, 1), ([rest, rest, rest._replace(v_max=INF, a_max=INF, j_max=INF)], motion.Unbounded, 2),
              ([rest, rest._replace(target=(1e15, 0, 0), v_max=INF, a_max=9e8, j_max=9e8)], motion.LimitRange, 1),
              ([rest, rest._replace(v_max=1e9)], motion.InvalidInput, 1))
     for group, kind, place in fails:

@@ -82,9 +82,9 @@ halvings where 60 remain after the growing steps.
 
 ## Wrong programs that must be refused
 
-[`tests/pattern_refused.sh`](../../tests/pattern_refused.sh) keeps them. Each trial changes the package in place,
+[`tests/pattern_refused.sh`](../../tests/pattern_refused.sh) keeps them. Each trial changes a copy of the package in `build/refused/`,
 runs `bazel run //determinism_and_steps:determinism_and_steps.dev`, checks at which goal the proofs fail, and puts
-the sources back. A failing proof shows that the proofs as written do not fit the changed program; that no proof
+the copy back. A failing proof shows that the proofs as written do not fit the changed program; that no proof
 could fit is the last column.
 
 | Change | Fails at | Why no proof exists |
