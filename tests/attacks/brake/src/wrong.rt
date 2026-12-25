@@ -56,6 +56,42 @@ pub fn accelerates<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) ->
     }
 }
 
+// The answer of `stop`, but a hold time of 0.0 becomes -0.0: the same motion, other bits.
+#[total]
+pub fn signed_zero<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures decision { promised.Decision v0 a0 v_max a_max j result }
+    ensures refused { promised.Refused v0 a0 v_max a_max j result }
+    ensures too_long { promised.TooLong v0 a0 v_max a_max j result }
+    ensures safe { promised.OnOk (λ p. promised.Finite p) result }
+    ensures within_limits { promised.OnOk (λ p. promised.WithinLimits v0 a0 v_max a_max j p) result }
+    ensures sensible_duration { promised.OnOk (λ p. promised.Duration v0 a0 v_max a_max j p) result }
+    ensures reaches_rest { promised.OnOk (λ p. promised.Rest v0 a0 v_max a_max p) result }
+    ensures optimal { promised.OnOk1 (λ p. promised.Optimal v0 a0 v_max a_max j p) result }
+    ensures stops { promised.OnOk (λ p. promised.Stopped v0 a0 j p) result }
+    ensures full_jerk { promised.OnOk (λ p. promised.FullJerk j p) result }
+    ensures shape { promised.OnOk (λ p. promised.Shaped j p) result }
+{
+    match stop(v0, a0, v_max, a_max, j) {
+        Ok(p) => {
+            if p.d2.to_bits() == 0 && p.j1.to_bits() != 0 {
+                Ok(Profile { d1: p.d1, j1: p.j1, d2: -0.0, j2: p.j2, d3: p.d3, j3: p.j3, d4: p.d4, j4: p.j4 })
+            } else {
+                Ok(p)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[test]
+fn gives_other_bits() {
+    let p = signed_zero(1.0, 0.0, 5.0, 10.0, 1.0);
+    let q = stop(1.0, 0.0, 5.0, 10.0, 1.0);
+    assert!(matches!(p, Ok(x) if x.d2 == 0.0 && x.d2.to_bits() != 0));
+    assert!(matches!(q, Ok(x) if x.d2.to_bits() == 0));
+}
+
 #[test]
 fn doubles_the_speed() {
     let p = accelerates(5.9604644775390625e-8, 0.0, 999999999.0, 1.0, 1.0);

@@ -127,6 +127,13 @@ Item 9 has no bound relative to `Δv` on the end velocity, since a jerk can be t
 below about `3e-317` needs a jerk that rounds to 0, and the answer then changes the velocity by up to `1.2e-293 m/s`. `run_case`
 promises both items (`ensures measured`).
 
+**One result per input.** The ramp of a fastest profile, the jerk of a move that needs none (0.0 or -0.0) and the
+verdict of `with_duration` just above the capacity were still open: two different results could meet every item. The
+clause `exact` of `fastest`, `with_duration` and `run_case` says that the result is a function of the arguments that
+the crate's specs define (`quickest`, `timed`, `answered`), refusals included, so
+[equal input bits give equal result bits](determinism-and-running-time.md#deterministic). It adds no promise about the
+motion, and nothing is promised about bits across versions. Added on 2026-12-24.
+
 ### Real motions in AnTT
 
 [`Motion.Changes`](../rattle/scurve/specs/Motion.antt) uses an acceleration `f` and a velocity

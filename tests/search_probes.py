@@ -27,7 +27,6 @@ COUNTED = ROOT / "rattle" / "determinism_and_steps" / "src" / "counted.rt"
 ADDED = (("return (lo, 0);", "return lo;"), ("let rest = if low {", "if low {"), ("}; (rest.0, rest.1 + 1) }", "} }"))
 
 EIGHTFOLD = (8, 2 ** 59)  # factor, and the step from which it no longer grows
-EIGHTFOLD_MULTI_AXIS = (8, 2 ** 60)
 DOUBLING = (2, 2 ** 61)
 
 
@@ -99,9 +98,9 @@ def worst(width, rule):
 RANGES = [
     ("ramps, position_jerk_state, position_jerk_general: (0, word of 2^44)", word(2.0 ** 44), EIGHTFOLD),
     ("motion sample and duration: (0, word of infinity)", word(float("inf")), EIGHTFOLD),
-    ("multi_axis, a duration factor: (0, word of 1e9)", word(1e9), EIGHTFOLD_MULTI_AXIS),
-    ("multi_axis, a stretch: (0, word of 8192)", word(8192.0), EIGHTFOLD_MULTI_AXIS),
-    ("multi_axis, a path speed: (word of 1e-6, word of 1e9)", word(1e9) - word(1e-6), EIGHTFOLD_MULTI_AXIS),
+    ("multi_axis, a duration factor: (0, word of 1e9)", word(1e9), EIGHTFOLD),
+    ("multi_axis, a stretch: (0, word of 8192)", word(8192.0), EIGHTFOLD),
+    ("multi_axis, a path speed: (word of 1e-6, word of 1e9)", word(1e9) - word(1e-6), EIGHTFOLD),
     ("fixed_duration: (0, word of 2^52)", word(2.0 ** 52), DOUBLING),
     ("fixed_duration: (0, twice the word of 2^52)", 2 * word(2.0 ** 52) - 1, DOUBLING),
     ("moving_axes: (0, word of 7000, plus 1)", word(7000.0) + 1, DOUBLING),

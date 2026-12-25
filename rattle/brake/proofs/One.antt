@@ -1,0 +1,163 @@
+-- What the clauses `exact` of src/quick.rt, src/check.rt and src/nat.rt rest on.
+
+from Prim.Native.Nat use suc
+use RattleIeee.Arithmetic as A
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fin, inf, nan, of_bits
+from RattleTriples.Tests use T
+from Rattle.brake.crate.proofs.Steps use both
+from Rattle.brake.specs.One use
+    Best, better, careful_of, ends_by, finish_of, first_of, flip, least_of, longer, nearer, plain, profile_of, second_try, settle, shorter,
+    slow_of, sound_of, two_sum
+from RattleGenerated.Prelude use Bool, Option, Some, cond, false, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌≤◌ as ◌⊴◌, ◌<◌ as ◌⊲◌
+from reals.Rational.Rat use leb, ℚ, ◌≤◌, ◌<◌
+from native.Rat use leb→≤, ≤→leb
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A time that passes the two tests is a number, so it is the only float that its canonical form stands for.
+pub timed : (d : Float) → F.le (of_bits binary64 0) (plain d) ≡ true
+    → F.le (plain d) (of_bits binary64 4664418596095524864) ≡ true → plain d ≡ d
+timed (fin _ _ _) _ _ = refl
+timed (inf _) _ _ = refl
+timed (nan _ _ _) low _ = absurd (false≢true low)
+
+left : (a b : Bool) → a && b ≡ true → a ≡ true
+left a b is = (both a b is).0
+
+pub kept : (b q vm am j : Float) (turns : Bool) (d1 d2 d3 : Float)
+    → sound_of b q vm am j turns (plain d1) (plain d2) (plain d3) ≡ true
+    → (plain d1 ≡ d1) × (plain d2 ≡ d2) × (plain d3 ≡ d3)
+unfolding sound_of
+kept b q vm am j turns d1 d2 d3 is =
+    -- The six tests of the times are the first of sixteen, and `reaches_of` follows them all.
+    let six = left _ _ (left _ _ (left _ _ (left _ _ (left _ _ (left _ _ (left _ _ (left _ _ (left _ _ (left _ _
+        (left _ _ is)))))))))) in
+    let (r5, h3) = both _ _ six in
+    let (r4, l3) = both _ _ r5 in
+    let (r3, h2) = both _ _ r4 in
+    let (r2, l2) = both _ _ r3 in
+    let (l1, h1) = both _ _ r2 in
+    (timed d1 l1 h1, timed d2 l2 h2, timed d3 l3 h3)
+
+pub tried-yes : (up turns : Bool) (v0 a0 vm am j b q : Float) (e : Best)
+    → sound_of b q vm am j turns e.0 e.1 e.2 ≡ true
+    → second_try up turns v0 a0 vm am j b q e ≡ Some (profile_of up j e.0 e.1 e.2)
+unfolding second_try
+tried-yes up turns v0 a0 vm am j b q e is =
+    ap (λ c. cond c (Some (profile_of up j e.0 e.1 e.2)) (slow_of up v0 a0 vm am j e.0 e.1 e.2)) is
+
+pub tried-no : (up turns : Bool) (v0 a0 vm am j b q : Float) (e : Best)
+    → sound_of b q vm am j turns e.0 e.1 e.2 ≡ false
+    → second_try up turns v0 a0 vm am j b q e ≡ slow_of up v0 a0 vm am j e.0 e.1 e.2
+unfolding second_try
+tried-no up turns v0 a0 vm am j b q e is =
+    ap (λ c. cond c (Some (profile_of up j e.0 e.1 e.2)) (slow_of up v0 a0 vm am j e.0 e.1 e.2)) is
+
+-- ---- A test with both clauses is the comparison itself
+
+holds : (b : Bool) → T b → b ≡ true
+holds true _ = refl
+holds false h = absurd h
+
+fails : (b : Bool) → ¬ T b → b ≡ false
+fails false _ = refl
+fails true h = absurd (h tt)
+
+pub within : (x y : ℚ) → x ≤ y → true ≡ leb x y
+within x y h = sym (holds _ (≤→leb x y h))
+
+pub beyond : (x y : ℚ) → y < x → false ≡ leb x y
+beyond x y h = sym (fails _ (λ le. h (leb→≤ x y le)))
+
+pub exactly : (b : Bool) (x y : ℚ) → (b ≡ true → x ≤ y) → (b ≡ false → y < x) → b ≡ leb x y
+exactly true x y below _ = within x y (below refl)
+exactly false x y _ above = beyond x y (above refl)
+
+-- ---- One pass of each loop of src/guess.rt
+
+mod _ (b : Float) (q : Float × Float) (am j per : Float) (end : Float × Float) (least : Float) (n : ℕ)
+    (d : Float) (best : Best) (miss : Float) (f : Float × Float × Float × Float) where
+  pub shorter-good : f ≡ finish_of b q j per end d
+      → F.le f.2 (of_bits binary64 4486521795421909351) ≡ true
+      → shorter b q j per end least (suc n) d best miss ≡ (true, better d f best miss, nearer f miss)
+  unfolding shorter
+  shorter-good is good = grind_qf only (is, good)
+
+  pub shorter-low : f ≡ finish_of b q j per end d
+      → F.le f.2 (of_bits binary64 4486521795421909351) ≡ false
+      → F.lt (A.mul_add binary64 j (F.mul binary64 d (of_bits binary64 4607182418800017407)) b) least ≡ true
+      → shorter b q j per end least (suc n) d best miss ≡ (false, better d f best miss, nearer f miss)
+  unfolding shorter
+  shorter-low is good low = grind_qf only (is, good, low)
+
+  pub shorter-next : f ≡ finish_of b q j per end d
+      → F.le f.2 (of_bits binary64 4486521795421909351) ≡ false
+      → F.lt (A.mul_add binary64 j (F.mul binary64 d (of_bits binary64 4607182418800017407)) b) least ≡ false
+      → shorter b q j per end least (suc n) d best miss
+          ≡ shorter b q j per end least n (F.mul binary64 d (of_bits binary64 4607182418800017407))
+              (better d f best miss) (nearer f miss)
+  unfolding shorter
+  shorter-next is good low = grind_qf only (is, good, low)
+
+pub shorter-done : (b : Float) (q : Float × Float) (j per : Float) (end : Float × Float) (least d : Float) (best : Best)
+    (miss : Float) → shorter b q j per end least 0 d best miss ≡ (false, best, miss)
+unfolding shorter
+shorter-done _ _ _ _ _ _ _ _ _ = refl
+
+mod _ (b : Float) (q : Float × Float) (am j per : Float) (end : Float × Float) (n : ℕ) (d : Float) (best : Best)
+    (miss : Float) (e gain : Float) (peak : Float × Float) (past : Float)
+    (e-is : e ≡ F.add binary64 d (F.mul binary64 d (of_bits binary64 4368855817226887025)))
+    (gain-is : gain ≡ F.mul binary64 j e) (peak-is : peak ≡ two_sum b gain)
+    (past-is : past ≡ F.add binary64 (F.sub binary64 peak.0 am)
+        (F.add binary64 peak.1 (A.mul_add binary64 j e (flip gain)))) where
+  pub longer-past : F.lt (of_bits binary64 0) past ≡ true → longer b q am j per end (suc n) d best miss ≡ best
+  unfolding longer
+  longer-past late = grind_qf only (e-is, gain-is, peak-is, past-is, late)
+
+  mod _ (f : Float × Float × Float × Float) (f-is : f ≡ finish_of b q j per end e)
+      (kept : F.lt (of_bits binary64 0) past ≡ false) where
+    pub longer-over : F.lt f.3 (F.mul binary64 (flip (of_bits binary64 4374576361430476621)) q.0) ≡ true
+        → longer b q am j per end (suc n) d best miss ≡ best
+    unfolding longer
+    longer-over over = grind_qf only (e-is, gain-is, peak-is, past-is, f-is, kept, over)
+
+    pub longer-next : F.lt f.3 (F.mul binary64 (flip (of_bits binary64 4374576361430476621)) q.0) ≡ false
+        → longer b q am j per end (suc n) d best miss
+            ≡ longer b q am j per end n e (better e f best miss) (nearer f miss)
+    unfolding longer
+    longer-next over = grind_qf only (e-is, gain-is, peak-is, past-is, f-is, kept, over)
+
+pub longer-done : (b : Float) (q : Float × Float) (am j per : Float) (end : Float × Float) (d : Float) (best : Best)
+    (miss : Float) → longer b q am j per end 0 d best miss ≡ best
+unfolding longer
+longer-done _ _ _ _ _ _ _ _ _ = refl
+
+-- `careful_of` with names for what it works out first.
+pub careful-from : (b : Float) (q : Float × Float) (vm am j per : Float) (end : Float × Float) (start least : Float)
+    → per ≡ F.div binary64 (of_bits binary64 4607182418800017408) j → end ≡ ends_by vm am j
+    → start ≡ first_of b q.0 am j per → least ≡ least_of q.0 am
+    → careful_of b q vm am j
+        ≡ settle b q am j per end start
+            (shorter b q j per end least 16 start (start, of_bits binary64 0, of_bits binary64 0)
+              (of_bits binary64 9218868437227405312))
+unfolding careful_of
+careful-from b q vm am j per end start least per-is end-is start-is least-is =
+    rw (start-is, least-is, end-is, per-is) refl
+
+pub settled-early : (b : Float) (q : Float × Float) (am j per : Float) (end : Float × Float) (start : Float)
+    (t : Bool × Best × Float) (best : Best) (miss : Float) → t ≡ (true, best, miss)
+    → settle b q am j per end start t ≡ best
+settled-early b q am j per end start t best miss is = ap (settle b q am j per end start) is
+
+pub settled-late : (b : Float) (q : Float × Float) (am j per : Float) (end : Float × Float) (start : Float)
+    (t : Bool × Best × Float) (best : Best) (miss : Float) → t ≡ (false, best, miss)
+    → settle b q am j per end start t ≡ longer b q am j per end 4 start best miss
+settled-late b q am j per end start t best miss is = ap (settle b q am j per end start) is
+
+-- The counter of a loop that runs at most `top` times.
+pub one-left : (top count : ℕ) → count ⊲ top → top - count ≡ suc (top - (count + 1))
+one-left top count below = omega
+
+pub none-left : (top count : ℕ) → top ⊴ count → top - count ≡ 0
+none-left top count above = omega

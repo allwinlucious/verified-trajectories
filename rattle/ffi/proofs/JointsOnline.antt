@@ -1,0 +1,292 @@
+from RattleGenerated.Prelude use ThisTarget
+mod JointsOnline ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/joints_online.rt.
+from Rattle.motion_ffi.crate.needs use
+    joints_online-load_held-returns-in-None-goal, joints_online-load_held-loop-i-preserved-goal, joints_online-store_held-loop-i-preserved-goal,
+    joints_online-answers_of-loop-i-preserved-goal, joints_online-read-returns-in-None-goal, joints_online-read-loop-i-preserved-goal,
+    joints_online-heard-place_of-requires-goal, joints_online-serve-place_of-requires-goal, joints_online-serve-returns-goal,
+    joints_online-motion_joints_controller_update-returns-goal
+from Rattle.motion_ffi.crate.proofs.Joints use at-place, none-some
+from Rattle.motion_ffi.specs.Joints use Asks, Places, asked-joint, joint-code, place
+from Rattle.motion_ffi.specs.JointsOnline use Answered, Asked, Goes-on, Heard, Put, Serves, Written, cell, given_all, mapped, stored
+from Rattle.motion_ffi.specs.Online use Read, given
+from Rattle.motion_ffi.types use joints-Entry, joints-Joints, joints_online-Cycles
+from Rattle.controller.types use control-Mode, Following, Idle, Released, Stopping
+from Rattle.joint_loop.specs use Followed, Stepped, Uncalculated, Updated, UpdatedAs, Updates, all-unchanged, current, follows, is-stopping, keeps, places
+from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
+from Rattle.joint_modes.types use joints-Fault, joints-Joint
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, length, take, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌
+from Prim.Native.Nat use suc, zero as nought
+from native.List use get_elem?, length-take, set
+from std.Bool use Bool-discrete
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- Lists, one place at a time.
+
+take-set : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → i < length xs → take (suc i) (set xs i x) ≡ take i xs ++ [ x ]
+take-set [] i x h = absurd omega
+take-set (y ∷ ys) nought x h = refl
+take-set (y ∷ ys) (suc i) x h = ap (λ zs. y ∷ zs) (take-set ys i x omega)
+
+take-more : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-more [] i x at = absurd (none-some x i [] refl at)
+take-more (y ∷ ys) nought x at = ap (λ z. [ z ]) (some-injective _ _ at)
+take-more (y ∷ ys) (suc i) x at = ap (λ zs. y ∷ zs) (take-more ys i x at)
+
+take-at : {A : Type 0} (xs : List A) (n i : ℕ) → i < n → get_elem? (take n xs) i ≡ get_elem? xs i
+take-at [] nought i h = refl
+take-at [] (suc n) i h = refl
+take-at (y ∷ ys) nought i h = absurd omega
+take-at (y ∷ ys) (suc n) nought h = refl
+take-at (y ∷ ys) (suc n) (suc i) h = take-at ys n i omega
+
+mapped-more : {A B : Type 0} (f : A → B) (xs : List A) (x : A) → mapped f (xs ++ [ x ]) ≡ mapped f xs ++ [ f x ]
+mapped-more f [] x = refl
+mapped-more f (y ∷ ys) x = ap (λ zs. f y ∷ zs) (mapped-more f ys x)
+
+mapped-at : {A B : Type 0} (f : A → B) (xs : List A) (i : ℕ) (y : B) → get_elem? (mapped f xs) i ≡ Some y → (x : A) × (y ≡ f x)
+mapped-at f [] i y at = absurd (none-some y i [] refl at)
+mapped-at f (x ∷ xs) nought y at = (x, sym (some-injective _ _ at))
+mapped-at f (x ∷ xs) (suc i) y at = mapped-at f xs i y at
+
+-- One more place of a list that is mapped into another.
+into : {A B : Type 0} (f : A → B) (xs : List A) (ys : List B) (i : ℕ) (x : A) → take i ys ≡ mapped f (take i xs)
+    → get_elem? xs i ≡ Some x → i < length ys → take (suc i) (set ys i (f x)) ≡ mapped f (take (suc i) xs)
+into f xs ys i x same at less =
+    take-set ys i (f x) less ∙ ap (λ zs. zs ++ [ f x ]) same ∙ sym (mapped-more f (take i xs) x) ∙ ap (mapped f) (sym (take-more xs i x at))
+
+-- The same from the other side.
+out-of : {A B : Type 0} (f : A → B) (xs : List A) (ys : List B) (i : ℕ) (x : A) → take i ys ≡ mapped f (take i xs)
+    → get_elem? ys i ≡ Some (f x) → i < length xs → take (suc i) ys ≡ mapped f (take (suc i) (set xs i x))
+out-of f xs ys i x same at less =
+    take-more ys i (f x) at ∙ ap (λ zs. zs ++ [ f x ]) same ∙ sym (mapped-more f (take i xs) x) ∙ ap (mapped f) (sym (take-set xs i x less))
+
+asks-more : (es : List joints-Entry) (js : List joints-Joint) (e : joints-Entry) (j : joints-Joint) → Asks es js → asked-joint e ≡ Some j
+    → Asks (es ++ [ e ]) (js ++ [ j ])
+asks-more [] [] e j h is = (is, tt)
+asks-more [] (_ ∷ _) e j h is = absurd h
+asks-more (_ ∷ _) [] e j h is = absurd h
+asks-more (_ ∷ es) (_ ∷ js) e j h is = (h.0, asks-more es js e j h.1 is)
+
+-- ---- The four loops.
+
+pub joints_online-load_held-returns-in-None {𝓁} : joints_online-load_held-returns-in-None-goal {𝓁}
+joints_online-load_held-returns-in-None k hs is =
+    let found = mapped-at cell hs k.loop-i.i k.element-cells.value (ap (λ cs. get_elem? cs k.loop-i.i) (sym is) ∙ k.element-cells.is) in
+    subst (Read cell k.element-cells.value) k.in-None.is k.held_of.ensures.value found.0 found.1
+
+pub joints_online-load_held-loop-i-preserved {𝓁} : joints_online-load_held-loop-i-preserved-goal {𝓁}
+joints_online-load_held-loop-i-preserved k =
+    let next : k.i.result ≡ suc k.loop-i.i = grind_qf only (k.i.is) in
+    let is = subst (Read cell k.element-cells.value) k.in-Some.is k.held_of.ensures.value in
+    let inside : k.loop-i.i < length k.loop-i.held = subst (λ n. k.loop-i.i < n) (sym k.ranges-loop-i.held-length) k.loop-i-test.is in
+    let less : suc k.loop-i.i ≤ 32 = omega only (k.loop-i-test.is) in
+    subst (λ n. (n ≤ 32) × (take n k.args.cells.now ≡ mapped cell (take n (set k.loop-i.held k.loop-i.i k.in-Some.field-0)))) (sym next)
+      (less, out-of cell k.loop-i.held k.args.cells.now k.loop-i.i k.in-Some.field-0 k.loop-i.invariant.1
+         (k.element-cells.is ∙ ap (λ x. Some x) is) inside)
+
+pub joints_online-store_held-loop-i-preserved {𝓁} : joints_online-store_held-loop-i-preserved-goal {𝓁}
+joints_online-store_held-loop-i-preserved k =
+    let next : k.i.result ≡ suc k.loop-i.i = grind_qf only (k.i.is) in
+    let inside : k.loop-i.i < length k.loop-i.cells = subst (λ n. k.loop-i.i < n) (sym k.ranges-loop-i.cells-length) k.loop-i-test.is in
+    let less : suc k.loop-i.i ≤ 32 = omega only (k.loop-i-test.is) in
+    subst₂ (λ n c. (n ≤ 32) × (take n (set k.loop-i.cells k.loop-i.i c) ≡ mapped cell (take n k.args.held.now))) (sym next)
+      (sym k.cell_of-cells.ensures.value)
+      (less, into cell k.args.held.now k.loop-i.cells k.loop-i.i k.element-held-2.value k.loop-i.invariant.1 k.element-held-2.is inside)
+
+pub joints_online-answers_of-loop-i-preserved {𝓁} : joints_online-answers_of-loop-i-preserved-goal {𝓁}
+joints_online-answers_of-loop-i-preserved k =
+    let next : k.i.result ≡ suc k.loop-i.i = grind_qf only (k.i.is) in
+    let inside : k.loop-i.i < length k.loop-i.all = subst (λ n. k.loop-i.i < n) (sym k.ranges-loop-i.all-length) k.loop-i-test.is in
+    let less : suc k.loop-i.i ≤ 32 = omega only (k.loop-i-test.is) in
+    subst₂ (λ n c. (n ≤ 32) × (take n (set k.loop-i.all k.loop-i.i c) ≡ mapped given (take n k.args.answers.now))) (sym next)
+      (sym k.answer_of-all.ensures.value)
+      (less, into given k.args.answers.now k.loop-i.all k.loop-i.i k.element-answers-2.value k.loop-i.invariant.1 k.element-answers-2.is inside)
+
+pub joints_online-read-returns-in-None {𝓁} : joints_online-read-returns-in-None-goal {𝓁}
+joints_online-read-returns-in-None k =
+    (k.element-entries.value, take-at k.args.entries.now k.args.count k.loop-i.i k.loop-i-test.is ∙ k.element-entries.is,
+     sym k.joint_of.ensures.value ∙ k.in-None.is)
+
+pub joints_online-read-loop-i-preserved {𝓁} : joints_online-read-loop-i-preserved-goal {𝓁}
+joints_online-read-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let es = k.args.entries.now in
+    let j = k.in-Some.field-0 in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let less : suc i ≤ k.args.count = omega only (k.loop-i-test.is) in
+    let inside : i < length k.loop-i.joints = omega only (k.loop-i-test.is, k.requires, k.ranges-loop-i.joints-length) in
+    subst (λ n. (n ≤ k.args.count) × Asks (take n es) (take n (set k.loop-i.joints i j))) (sym next)
+      (less,
+       subst₂ Asks (sym (take-more es i k.element-entries.value k.element-entries.is)) (sym (take-set k.loop-i.joints i j inside))
+         (asks-more (take i es) (take i k.loop-i.joints) k.element-entries.value j k.loop-i.invariant.1
+           (sym k.joint_of.ensures.value ∙ k.in-Some.is)))
+
+pub joints_online-heard-place_of-requires {𝓁} : joints_online-heard-place_of-requires-goal {𝓁}
+joints_online-heard-place_of-requires k n is =
+    let bad = rw k.in-Err.is at k.read.ensures.value in
+    let inside = at-place _ k.in-Err.field-0 bad.0 bad.1 in
+    let same : k.in-Err.field-0 ≡ n = some-injective _ _ is in
+    omega only (inside, same, length-take k.count.result k.in-Some.field-0.now.joints, k.if-count-gt32.is)
+
+-- ---- The joint that an error names is one of the 32.
+
+below : (now group : Bool) (n : ℕ) (hs : List several-Held) (js : List joints-Joint) (m k : ℕ)
+    → get_elem? (places now group n hs js) m ≡ Some k → k < n + length js
+below now group n hs [] m k at = absurd (none-some k m [] refl at)
+below now group n [] (j ∷ js) m k at = absurd (none-some k m [] refl at)
+below now group n (h ∷ hs) (j ∷ js) m k at =
+    elim (Bool-discrete (keeps now group h j) true) [
+      | yes is ↦
+        let rest = below now group (n + 1) hs js m k
+            (subst (λ b. get_elem? (cond b [] [ n ] ++ places now group (n + 1) hs js) m ≡ Some k) is at) in
+        omega only (rest)
+      | no other ↦
+        let is : keeps now group h j ≡ false = grind_qf only other in
+        first m (subst (λ b. get_elem? (cond b [] [ n ] ++ places now group (n + 1) hs js) m ≡ Some k) is at)
+          (λ i at'. below now group (n + 1) hs js i k at')
+    ]
+  where
+    first : (m : ℕ) → get_elem? (n ∷ places now group (n + 1) hs js) m ≡ Some k
+        → ((i : ℕ) → get_elem? (places now group (n + 1) hs js) i ≡ Some k → k < n + 1 + length js) → k < n + suc (length js)
+    first nought at rest = let is : n ≡ k = some-injective _ _ at in omega only (is)
+    first (suc i) at rest = let h = rest i at in omega only (h)
+
+followed-below : (c : several-Controller) (fresh : Bool) (f : joints-Fault) → Followed c fresh (Err f) → c.size ≤ 32
+    → (n : ℕ) → f.joint ≡ Some n → n < 32
+followed-below c fresh f (_, inl (none, _)) few n is = absurd (grind_qf only (none, is))
+followed-below c fresh f (_, inr (m, _, at, less, _, _)) few n is =
+    let same : m ≡ n = some-injective _ _ (sym at ∙ is) in omega only (same, less, few)
+
+uncalculated-below : (old : several-Controller) (js : List joints-Joint) (f : joints-Fault) → Uncalculated old js f → length js ≤ 32
+    → (n : ℕ) → f.joint ≡ Some n → n < 32
+uncalculated-below old js f (inl (many, _)) few n is = absurd (omega only (many, few))
+uncalculated-below old js f (inr (inl (g, _, _, at))) few n is =
+    by g.joint (sym at ∙ is)
+  where
+    by : (o : Option ℕ) → Rattle.joint_loop.specs.placed (places (current old js) (Rattle.joint_loop.specs.stays old js) 0 old.held js) o ≡ Some n
+        → n < 32
+    by None h = absurd (grind_qf only h)
+    by (Some m) h = let l = below _ _ 0 old.held js m n h in omega only (l, few)
+uncalculated-below old js f (inr (inr (base, m, made, _, at, (_, _, _, less, _, _, _, _)))) few n is =
+    let same : m ≡ n = some-injective _ _ (sym at ∙ is) in
+    let size : base.size ≡ length js = ap (λ b. b.size) made.1.2 in
+    omega only (same, less, size, few)
+
+updated-below : (b : Bool) (old new : several-Controller) (js : List joints-Joint) (f : joints-Fault) → UpdatedAs b old js new (Err f)
+    → old.size ≤ 32 → length js ≤ 32 → (n : ℕ) → f.joint ≡ Some n → n < 32
+updated-below true old new js f h size few n is = followed-below old false f h.lower.0 size n is
+updated-below false old new js f (inl (base, made, h)) size few n is =
+    followed-below base true f h.0 (subst (λ m. m ≤ 32) (sym (ap (λ b. b.size) made.0.1.2)) few) n is
+updated-below false old new js f (inr (g, h, same, _)) size few n is =
+    uncalculated-below old js f (subst (Uncalculated old js) (faults same) h) few n is
+  where
+    fault-of : Result several-Output joints-Fault → joints-Fault
+    fault-of (Ok _) = g
+    fault-of (Err x) = x
+
+    faults : ◌≡◌ {A = Result several-Output joints-Fault} (Err f) (Err g) → g ≡ f
+    faults same = sym (ap fault-of same)
+
+pub joints_online-serve-place_of-requires {𝓁} : joints_online-serve-place_of-requires-goal {𝓁}
+joints_online-serve-place_of-requires k n is =
+    let js = k.checked_subslice.result.now in
+    let all = k.after-match-mode.value-field-0 in
+    let part : js ≡ take k.after-match-mode.value-field-1 all = grind (k.checked_subslice.ensures.picks) in
+    let few : length js ≤ 32 =
+        omega only (ap length part, length-take k.after-match-mode.value-field-1 all, k.ranges-value-field-0-2.joints-length) in
+    elim (rw k.in-Err-answer.is at k.update-answer.ensures.updated) [
+      | inl h ↦ absurd (grind_qf only (h.1, is))
+      | inr h ↦ updated-below _ k.in-Some.field-0 k.borrow-update.new js k.in-Err-answer.field-0 h.1 h.0 few n is
+    ]
+
+-- ---- The calls.
+
+-- A stop answers any joints alike: `update` follows, and that contract does not name them.
+any-joints : (c new : several-Controller) (r : Result several-Output joints-Fault) (js others : List joints-Joint)
+    → c.mode ≡ Stopping → Updates c js new r → Updates c others new r
+any-joints c new r js others stops (inl h) = inl h
+any-joints c new r js others stops (inr (few, h)) =
+    let on : (xs : List joints-Joint) → follows c xs ≡ true =
+        λ xs. ap (λ m. is-stopping m || (current c xs && all-unchanged c.held xs)) stops in
+    inr (few, subst (λ b. UpdatedAs b c others new r) (sym (on others)) (subst (λ b. UpdatedAs b c js new r) (on js) h))
+
+abbrev Other : control-Mode → Type 0
+Other Stopping = ⊥
+Other Idle = ⊤
+Other Following = ⊤
+Other Released = ⊤
+
+not-stopping : {m n : control-Mode} → m ≡ n → Other m → n ≢ Stopping
+not-stopping same other stopping = subst Other (same ∙ stopping) other
+
+pub joints_online-serve-returns {𝓁} : joints_online-serve-returns-goal {𝓁}
+joints_online-serve-returns k =
+    let q : Option joints-Joints = elim k.args.input [ Some x ↦ Some x.now | None ↦ None ] in
+    let c = k.in-Some.field-0 in
+    let new = k.borrow-update.new in
+    let r = k.update-answer.result in
+    let js = k.checked_subslice.result.now in
+    let from-memory = subst (Read stored k.args.memory.old) k.in-Some.is k.load-c.ensures.value in
+    let part : js ≡ take k.after-match-mode.value-field-1 k.after-match-mode.value-field-0 = grind (k.checked_subslice.ensures.picks) in
+    let updated : Updates c js new r = k.update-answer.ensures.updated in
+    let served : Goes-on c q new r =
+        elim k.after-match-mode.branch [
+          | inl w ↦ inr (w.in-Stopping.is, λ others. any-joints c new r js others w.in-Stopping.is updated)
+          | inr w ↦
+            inl (elim w.in_default.is [
+                   | inl x ↦ not-stopping (sym x.is) tt
+                   | inr x ↦ elim x [ inl y ↦ not-stopping (sym y.is) tt | inr y ↦ not-stopping (sym y.is) tt ]
+                 ],
+                 (js,
+                  subst (Heard q) (ap₂ (λ n xs. take n xs) (sym w.value-field-1-is) (sym w.value-field-0-is) ∙ sym part)
+                    (subst (Asked q) w.in-Ok.is w.heard.ensures.value).1,
+                  updated))
+        ] in
+    let put : Put r k.match-answer.value =
+        elim k.match-answer.branch [
+          | inl w ↦ subst₂ Put (sym w.in-Ok-answer.is) (sym w.value-is) w.cycles_of.ensures.value
+          | inr w ↦ subst₂ Put (sym w.in-Err-answer.is) (sym w.value-is) (w.code.ensures.value, w.place_of.ensures.value)
+        ] in
+    inr (c, new, r, from-memory, k.end-memory ∙ k.store-memory.ensures.value, served,
+         k.update-answer.ensures.sound, k.update-answer.ensures.within, k.update-answer.ensures.limited, k.update-answer.ensures.arrives, put)
+
+pub joints_online-motion_joints_controller_update-returns {𝓁} : joints_online-motion_joints_controller_update-returns-goal {𝓁}
+joints_online-motion_joints_controller_update-returns k =
+    let at = k.after-match.value-field-1-2 in
+    let status = k.after-match.value-field-0-2 in
+    let q : Option joints-Joints = elim k.args.input [ Some x ↦ Some x.now | None ↦ None ] in
+    let answered : Answered (elim k.args.memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ]) q
+            (elim k.args.out [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) at status =
+        elim k.after-match.branch [
+          | inl w ↦
+            let m = w.in-Some.field-0 in
+            let room = w.in-Some-2.field-0 in
+            subst (λ x. Answered (elim x [ Some m ↦ Some (m.old, m.new) | None ↦ None ]) q
+                (elim k.args.out [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) at status) (sym w.in-Some.is)
+              (subst (λ x. Answered (Some (m.old, m.new)) q (elim x [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) at status)
+                (sym w.in-Some-2.is)
+                (w.serve.result, w.serve.ensures.value,
+                 elim w.match-serve.branch [
+                   | inl v ↦
+                     subst (λ r. Written r room.old room.new at status) (sym v.in-Ok.is)
+                       (w.value-field-0-2-is ∙ v.value-field-0-is, w.value-field-1-2-is ∙ v.value-field-1-is,
+                        w.end-out ∙ (v.out-is ∙ v.new-out.ensures.value))
+                   | inr v ↦
+                     subst (λ r. Written r room.old room.new at status) (sym v.in-Err.is)
+                       (w.value-field-0-2-is ∙ v.value-field-0-is, w.value-field-1-2-is ∙ v.value-field-1-is, w.end-out ∙ v.out-is)
+                 ]))
+          | inr w ↦ grind (w)
+        ] in
+    let placed : Places (elim k.args.joint [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) at =
+        elim k.after-match-joint.branch [
+          | inl w ↦
+            subst (λ o. Places (elim o [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) at) (sym w.in-Some-joint.is)
+              (w.end-joint ∙ w.new-joint.ensures.value)
+          | inr w ↦ subst (λ o. Places (elim o [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) at) (sym w.in-None-joint.is) tt
+        ] in
+    (at, answered, placed)

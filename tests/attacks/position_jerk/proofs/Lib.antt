@@ -1,5 +1,6 @@
 pub mod Admitted
 pub mod Rejected
+pub mod Signed
 pub mod Stopped
 
 from RattleGenerated.Prelude use ThisTarget
@@ -7,12 +8,18 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.attack_position_jerk.crate.needs use
-    wrong-stands_still-returns-clause-answer-goal, wrong-stops_short-returns-clause-answer-goal
+    wrong-stands_still-returns-clause-answer-goal, wrong-stops_short-returns-clause-answer-goal,
+    wrong-signed_zero-returns-clause-answer-goal, wrong-signed_zero-returns-clause-arrives-goal
 from Rattle.attack_position_jerk.crate.proofs.Admitted use short, still
-from Rattle.position_jerk.specs use Answer
+from Rattle.position_jerk.specs use Answer, Arrives
+from Rattle.attack_position_jerk.crate.proofs.Signed use nothing, still-answers, still-arrives
+from RattleFloats.Ieee use Float, binary64, fits, of_bits, to_bits
+from RattleGenerated.Prelude use ℕ
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from RattleTriples.Tests use T
 from RattleGenerated.Prelude use Ok
 from std.Logic use inl, inr
-from std.Path use subst, sym, ◌∙◌, ap
+from std.Path use subst, sym, ◌∙◌, ◌≡◌, ap
 
 pub ruleset default_tactic = (auto)
 
@@ -56,4 +63,49 @@ wrong-stops_short-returns-clause-answer known =
           ]
       | inr err ↦
           subst (Answer a.d a.v a.a a.j) (err.in-Err.is ∙ sym err.value-is) was
+    ]
+
+-- A float with the word 0 is 0.
+word : (x : Float) (n : ℕ) → T (fits binary64 x) → n ≡ to_bits binary64 x → n ≡ 0 → x ≡ of_bits binary64 0
+word x n held is known = sym (of_bits-to_bits binary64 x held) ∙ ap (of_bits binary64) (sym is ∙ known)
+
+pub wrong-signed_zero-returns-clause-answer {𝓁} : wrong-signed_zero-returns-clause-answer-goal {𝓁}
+wrong-signed_zero-returns-clause-answer known =
+    let a = known.args in
+    let was = known.run_case.ensures.answer in
+    elim known.match-run_case.branch [
+      | inl ok ↦
+          let p = ok.fields_of-p in
+          let got = subst (Answer a.d a.v a.a a.j) (ok.in-Ok.is ∙ ap (λ q. Ok q) p.is) was in
+          elim ok.if-to_bits-eq0.branch [
+            | inl none' ↦
+                let zero = nothing a.d (word a.d _ known.ranges.d.0 ok.to_bits.ensures.value none'.if-to_bits-eq0.is) in
+                subst (Answer a.d a.v a.a a.j) (sym (ok.value-is ∙ none'.value-is))
+                  (still-answers a.d a.v a.a a.j p.r p.h p.c p.k zero got)
+            | inr rest ↦
+                subst (Answer a.d a.v a.a a.j) (ok.in-Ok.is ∙ sym (ok.value-is ∙ rest.value-is)) was
+          ]
+      | inr err ↦
+          subst (Answer a.d a.v a.a a.j) (err.in-Err.is ∙ sym err.value-is) was
+    ]
+
+pub wrong-signed_zero-returns-clause-arrives {𝓁} : wrong-signed_zero-returns-clause-arrives-goal {𝓁}
+wrong-signed_zero-returns-clause-arrives known =
+    let a = known.args in
+    let was = known.run_case.ensures.arrives in
+    elim known.match-run_case.branch [
+      | inl ok ↦
+          let p = ok.fields_of-p in
+          let is = ok.in-Ok.is ∙ ap (λ q. Ok q) p.is in
+          elim ok.if-to_bits-eq0.branch [
+            | inl none' ↦
+                let zero = nothing a.d (word a.d _ known.ranges.d.0 ok.to_bits.ensures.value none'.if-to_bits-eq0.is) in
+                subst (Arrives a.d a.j) (sym (ok.value-is ∙ none'.value-is))
+                  (still-arrives a.d a.v a.a a.j p.r p.h p.c p.k zero
+                    (subst (Answer a.d a.v a.a a.j) is known.run_case.ensures.answer) (subst (Arrives a.d a.j) is was))
+            | inr rest ↦
+                subst (Arrives a.d a.j) (ok.in-Ok.is ∙ sym (ok.value-is ∙ rest.value-is)) was
+          ]
+      | inr err ↦
+          subst (Arrives a.d a.j) (err.in-Err.is ∙ sym err.value-is) was
     ]

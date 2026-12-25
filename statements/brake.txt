@@ -31,18 +31,25 @@ ghost { from std.Bool use cond };
   requires { specs.Bounded v0 a0 v_max a_max j }
   ensures { result ≡ true → specs.Headroom v0 a0 v_max j }
   ensures back { result ≡ false → specs.NoHeadroom v0 a0 v_max j }
+  ensures exact { result ≡ specs.headroom_of (val v0) (val a0) (val v_max) (val j) }
 #[total] pub fn short_enough<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
   where l >= 1, logic l
   requires { specs.Inputs v0 a0 v_max a_max j }
   ensures { result ≡ true → specs.Short v0 a0 v_max a_max j }
   ensures back { result ≡ false → specs.Long v0 a0 v_max a_max j }
+  ensures exact { result ≡ specs.short_of v0 a0 v_max a_max j }
 
 == rattle/brake/src/guess.rt
 #![dialect(Rust)]
 type Twice =
   (f64, f64);
 #[inline(never)] #[total] pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64) ->(f64, f64, f64)
+  ensures exact
+    { specs.plain3 result ≡ specs.careful_of (specs.plain b) (specs.plain2 q) (specs.plain v_max) (specs.plain a_max
+  ) (specs.plain j) }
 #[inline(always)] #[total] pub fn square(x: f64, x_low: f64, y: f64, y_low: f64) -> Twice
+  ensures exact
+    { specs.plain2 result ≡ specs.square_of (specs.plain x) (specs.plain x_low) (specs.plain y) (specs.plain y_low) }
 
 == rattle/brake/src/lib.rt
 #![targets("x86_64-linux")]
@@ -85,10 +92,12 @@ impl Model for Profile { ghost Value =
   ensures stops { specs.OnOk (λ p. specs.Stopped v0 a0 j p) result }
   ensures full_jerk { specs.OnOk (λ p. specs.FullJerk j p) result }
   ensures shape { specs.OnOk (λ p. specs.Shaped j p) result }
+  ensures exact { result ≡ specs.answered v0 a0 v_max a_max j }
 
 == rattle/brake/src/nat.rt
 #![dialect(Rattle)]
 ghost { from Rattle.brake.specs use number };
+ghost { from native.Rat use leb as qleb };
 #[total] pub fn word(x: u64) -> Vec<u32>
   ensures { number result ≡ x }
 #[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
@@ -137,6 +146,7 @@ impl Model for D { ghost Value =
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result ≡ true → x.now.0 ≼ y.now.0 }
   ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+  ensures exact { result ≡ qleb x.now.0 y.now.0 }
 
 == rattle/brake/src/quick.rt
 #![dialect(Rust)]
@@ -148,9 +158,15 @@ ghost { from reals.Rational.Rat use nat, 𝟘, ◌≤◌ as ◌≼◌ };
 #[inline(always)] #[total] pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profile>
   requires { specs.Inputs v0 a0 v_max a_max j }
   ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
+  ensures exact { result ≡ specs.attempted v0 a0 v_max a_max j }
 
 == rattle/brake/specs/Lib.antt
 pub mod Motion
+pub mod One
+unfoldable pub from Rattle.brake.specs.One use Begun, Proposed, Weighed, answered, attempted, brief_of,
+  careful_of, ends_by, finish_of, first_of, flip, headroom_of, in_range, landed, last_resort, later, least_of,
+  less_of, longer, nothing, plain, plain2, plain3, plain4, profile_of, ratio_of, reaches_of, rest_of,
+  second_try, settle, short_of, shorter, size, slow_of, sound_of, square_of, two_sum, within_of
 from Prim.Native.Nat use ◌^◌
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, fin, fits
@@ -701,4 +717,541 @@ IsLeast v0 a0 vMax aMax j best =
   ((a : ℝ → ℝ)
   × Stops v0 a0 vMax aMax j best a)
   × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
+
+== rattle/brake/specs/One.antt
+from Prim.Native.Nat use suc, zero, ◌^◌
+use RattleIeee.Arithmetic as A
+use RattleIeee.Bits
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, with_sign
+from RattleFloats.Value use val
+from Rattle.brake.types use motion-Error, InvalidInput, TrajectoryDuration
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, cond, false, not, true, ℕ, ◌&&◌,
+  ◌||◌, ◌≡◌
+from native.Rat use leb
+from reals.Rational.Rat use abs, nat, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+abbrev Phases : Type 0
+Phases =
+  (Float
+  × Float)
+  × (Float
+  × Float)
+  × (Float
+  × Float)
+  × (Float
+  × Float)
+abbrev pub plain : Float → Float
+plain =
+  canonicalize
+abbrev pub plain2 : Float
+  × Float → Float
+  × Float
+plain2 t =
+  (plain t.0, plain t.1)
+abbrev pub plain3 : Float
+  × Float
+  × Float → Float
+  × Float
+  × Float
+plain3 t =
+  (plain t.0, plain t.1, plain t.2)
+abbrev pub plain4 : Float
+  × Float
+  × Float
+  × Float → Float
+  × Float
+  × Float
+  × Float
+plain4 t =
+  (plain t.0, plain t.1, plain t.2, plain t.3)
+infixl 20 ◌⊕◌ ◌⊖◌
+infixl 30 ◌⊗◌ ◌⊘◌
+abbrev ◌⊕◌ : Float → Float → Float
+x ⊕ y =
+  F.add binary64 x y
+abbrev ◌⊖◌ : Float → Float → Float
+x ⊖ y =
+  F.sub binary64 x y
+abbrev ◌⊗◌ : Float → Float → Float
+x ⊗ y =
+  F.mul binary64 x y
+abbrev ◌⊘◌ : Float → Float → Float
+x ⊘ y =
+  F.div binary64 x y
+abbrev fused : Float → Float → Float → Float
+fused =
+  A.mul_add binary64
+abbrev root_of : Float → Float
+root_of =
+  A.sqrt binary64
+abbrev pub flip : Float → Float
+flip x =
+  plain (F.neg x)
+abbrev pub size : Float → Float
+size x =
+  plain (with_sign false x)
+abbrev bits : ℕ → Float
+bits =
+  F.of_bits binary64
+abbrev no : Float
+no =
+  bits 0
+abbrev next_down : Float
+next_down =
+  bits 4607182418800017407
+abbrev most : Float
+most =
+  bits 4374576361430476621
+abbrev pub two_sum : Float → Float → Float
+  × Float
+two_sum x y =
+  let s =
+  x ⊕ y in
+  let t =
+  s ⊖ x in
+  (s, (x ⊖ (s ⊖ t)) ⊕ (y ⊖ t))
+abbrev filled : (left more slope slope_low : Float) → Float
+filled left more slope slope_low =
+  let inverse =
+  bits 4607182418800017408 ⊘ slope in
+  let h =
+  left ⊗ inverse in
+  cond (F.lt no left) (h ⊕ ((fused (flip h) slope left ⊕ (more ⊖ (h ⊗ slope_low))) ⊗ inverse)) no
+abbrev rested : (left more slope slope_low p low j per d2 : Float) → Float
+  × Float
+  × Float
+rested left more slope slope_low p low j per d2 =
+  let d3 =
+  p ⊗ per in
+  (d2, d3 ⊕ ((fused (flip d3) j p ⊕ low) ⊗ per), fused (flip d2) slope left ⊕ (more ⊖ (d2 ⊗ slope_low)))
+abbrev pub rest_of : (b : Float) → (q : Float
+  × Float) → (j per d1 : Float) → Float
+  × Float
+  × Float
+rest_of b q j per d1 =
+  let gain =
+  j ⊗ d1 in
+  let peak =
+  two_sum b gain in
+  let p =
+  peak.0 in
+  let low =
+  peak.1 ⊕ fused j d1 (flip gain) in
+  let l =
+  two_sum (fused (flip p) p q.0) (q.1 ⊖ ((bits 4611686018427387904 ⊗ p) ⊗ low)) in
+  let slope =
+  j ⊗ p in
+  let slope_low =
+  fused j p (flip slope) ⊕ (j ⊗ low) in
+  rested l.0 l.1 slope slope_low p low j per (filled l.0 l.1 slope slope_low)
+abbrev first_from : (b j per p : Float) → Float
+first_from b j per p =
+  let rise =
+  p ⊖ b in
+  let rest =
+  (p ⊖ rise) ⊖ b in
+  let near =
+  rise ⊗ per in
+  let d1 =
+  near ⊕ ((fused (flip near) j rise ⊕ rest) ⊗ per) in
+  cond (F.lt (fused (flip d1) j rise ⊕ rest) no) (d1 ⊗ next_down) d1
+abbrev pub first_of : (b q am j per : Float) → Float
+first_of b q am j per =
+  let root =
+  root_of q ⊗ bits 4607182418800017406 in
+  first_from b j per (cond (F.le am root) am (cond (F.lt root b) b root))
+abbrev pub ratio_of : Float → Float → Float
+  × Float
+ratio_of x y =
+  (x ⊘ y, fused (flip (x ⊘ y)) y x ⊘ y)
+abbrev pub less_of : Float → Float → Float
+less_of d cut =
+  cond (F.lt (d ⊖ (d ⊖ cut)) cut) ((d ⊖ cut) ⊗ next_down) (d ⊖ cut)
+abbrev cut_off : (d2 d3 j dv late : Float) → Float
+  × Float
+  × Float
+cut_off d2 d3 j dv late =
+  let cut =
+  late ⊗ bits 4607182418800017410 in
+  cond (F.lt no late) (cond (F.le cut (most ⊗ d3)) (d2, less_of d3 cut, dv) (less_of d2 cut, d3, dv ⊕ ((d2 ⊖
+  less_of d2 cut) ⊗ (d3 ⊗ j)))) (d2, d3, dv)
+abbrev larger : Float → Float → Float
+larger x y =
+  cond (F.lt (size x) (size y)) (size y) (size x)
+abbrev ended_of : (b j d1 over : Float) → Float
+  × Float
+  × Float → Float
+  × Float
+  × Float
+  × Float
+ended_of b j d1 over t =
+  let gain =
+  j ⊗ d1 in
+  let peak =
+  two_sum b gain in
+  (t.0, t.1, larger t.2 (fused (flip t.1) j peak.0 ⊕ (peak.1 ⊕ fused j d1 (flip gain))), over)
+abbrev pub finish_of : (b : Float) → (q : Float
+  × Float) → (j per : Float) → (end : Float
+  × Float) → (d1 : Float) → Float
+  × Float
+  × Float
+  × Float
+finish_of b q j per end d1 =
+  let r =
+  rest_of b q j per d1 in
+  let ramps =
+  two_sum d1 r.1 in
+  let sum =
+  two_sum ramps.0 r.0 in
+  ended_of b j d1 r.2 (cut_off r.0 r.1 j (r.2 ⊗ per) ((sum.0 ⊖ end.0) ⊕ ((sum.1 ⊕ ramps.1) ⊖ end.1)))
+abbrev pub Best : Type 0
+Best =
+  Float
+  × Float
+  × Float
+abbrev pub better : (d1 : Float) → Float
+  × Float
+  × Float
+  × Float → Best → Float → Best
+better d1 f best miss =
+  cond (F.lt f.2 miss) (d1, f.0, f.1) best
+abbrev pub nearer : Float
+  × Float
+  × Float
+  × Float → Float → Float
+nearer f miss =
+  cond (F.lt f.2 miss) f.2 miss
+unfoldable pub shorter : (b : Float) → (q : Float
+  × Float) → (j per : Float) → (end : Float
+  × Float) → (least : Float) → ℕ → Float → Best → Float → Bool
+  × Best
+  × Float
+shorter b q j per end least zero d1 best miss =
+  (false, best, miss)
+shorter b q j per end least (suc n) d1 best miss =
+  let f =
+  finish_of b q j per end d1 in
+  cond (F.le f.2 (bits 4486521795421909351)) (true, better d1 f best miss, nearer f miss) (cond (F.lt (fused j
+  (d1 ⊗ next_down) b) least) (false, better d1 f best miss, nearer f miss) (shorter b q j per end least n (d1 ⊗
+  next_down) (better d1 f best miss) (nearer f miss)))
+unfoldable pub longer : (b : Float) → (q : Float
+  × Float) → (am j per : Float) → (end : Float
+  × Float) → ℕ → Float → Best → Float → Best
+longer b q am j per end zero d1 best miss =
+  best
+longer b q am j per end (suc n) d1 best miss =
+  let d =
+  d1 ⊕ (d1 ⊗ bits 4368855817226887025) in
+  let gain =
+  j ⊗ d in
+  let peak =
+  two_sum b gain in
+  let f =
+  finish_of b q j per end d in
+  cond (F.lt no ((peak.0 ⊖ am) ⊕ (peak.1 ⊕ fused j d (flip gain)))) best (cond (F.lt f.3 (flip most ⊗ q.0))
+  best (longer b q am j per end n d (better d f best miss) (nearer f miss)))
+abbrev pub ends_by : (vm am j : Float) → Float
+  × Float
+ends_by vm am j =
+  let x =
+  ratio_of vm am in
+  let y =
+  ratio_of (bits 4611686018427387904 ⊗ am) j in
+  let s =
+  two_sum x.0 y.0 in
+  let worst =
+  two_sum s.0 ((s.1 ⊕ x.1) ⊕ y.1) in
+  cond (F.lt worst.0 (bits 4664418596095524864)) worst (bits 4664418596095524864, no)
+abbrev pub least_of : (q am : Float) → Float
+least_of q am =
+  cond (F.lt (root_of q) am) (root_of q) am ⊗ bits 4607182418800017399
+abbrev pub settle : (b : Float) → (q : Float
+  × Float) → (am j per : Float) → (end : Float
+  × Float) → (start : Float) → Bool
+  × Best
+  × Float → Best
+settle b q am j per end start t =
+  cond t.0 t.1 (longer b q am j per end 4 start t.1 t.2)
+unfoldable pub careful_of : (b : Float) → (q : Float
+  × Float) → (vm am j : Float) → Best
+careful_of b q vm am j =
+  let per =
+  bits 4607182418800017408 ⊘ j in
+  let end =
+  ends_by vm am j in
+  let start =
+  first_of b q.0 am j per in
+  settle b q am j per end start (shorter b q j per end (least_of q.0 am) 16 start (start, no, no) (bits
+  9218868437227405312))
+abbrev pub Begun : (b : Float) → (q : Float
+  × Float) → (vm am j per : Float) → (end : Float
+  × Float) → (start least : Float) → Type 0
+Begun b q vm am j per end start least =
+  careful_of b q vm am j ≡ settle b q am j per end start (shorter b q j per end least 16 start (start, no, no)
+  (bits 9218868437227405312))
+unfoldable pub square_of : (x x_low y y_low : Float) → Float
+  × Float
+square_of x x_low y y_low =
+  let s =
+  two_sum x y in
+  let low =
+  s.1 ⊕ (x_low ⊕ y_low) in
+  let q =
+  s.0 ⊕ low in
+  (q, (s.0 ⊖ q) ⊕ low)
+unfoldable pub reaches_of : (b d1 am j : Float) → Bool
+reaches_of b d1 am j =
+  let gain =
+  j ⊗ d1 in
+  let gain_low =
+  fused j d1 (flip gain) in
+  let p =
+  b ⊕ gain in
+  let t =
+  p ⊖ b in
+  let low =
+  (b ⊖ (p ⊖ t)) ⊕ (gain ⊖ t) in
+  let down =
+  flip p in
+  let room =
+  am ⊕ down in
+  let inside =
+  F.lt (low ⊕ gain_low) room in
+  (F.eq d1 no && F.le b am) || (F.le (bits 418002527998569348) gain && (((F.eq p am && F.le low (flip gain_low
+  )) || (((F.le no p && F.lt p am) && F.eq ((am ⊖ room) ⊕ down) no) && inside)) || ((F.lt am p && F.eq ((down ⊖
+  room) ⊕ am) no) && inside)))
+unfoldable pub sound_of : (b q vm am j : Float) → Bool → (d1 d2 d3 : Float) → Bool
+sound_of b q vm am j turns d1 d2 d3 =
+  let seven =
+  bits 4664418596095524864 in
+  let near =
+  bits 4374373537334440104 in
+  let under =
+  bits 4607182418800017399 in
+  let p =
+  fused j d1 b in
+  let hold =
+  fused (flip p) p q in
+  let left =
+  fused (flip (p ⊗ j)) d2 hold in
+  let end =
+  fused (flip j) d3 p in
+  let t =
+  (d1 ⊕ d3) ⊕ d2 in
+  (F.le no d1 && F.le d1 seven && F.le no d2 && F.le d2 seven && F.le no d3 && F.le d3 seven && F.le t (bits
+  4664418585100408586) && F.le (bits 2811557277646183863) p && F.le p (bits 4741671816366391296) && F.le q (
+  bits 4748581863621132288 ⊗ j) && F.le (t ⊗ (am ⊗ j)) (((vm ⊗ j) ⊕ ((am ⊕ am) ⊗ am)) ⊗ under) && ((F.le b no
+  || F.le (b ⊗ b) (q ⊗ under)) || turns) && F.le ((b ⊗ b) ⊗ bits 4397347889687374747) q && F.le (size left) (q
+  ⊗ near) && F.le (size end) (p ⊗ near) && (F.le (am ⊗ bits 4607182418800017403) p || F.le hold (q ⊗ bits
+  4472406533629990549))) && (F.lt p am || reaches_of b d1 am j)
+abbrev pub landed : (v b vm am j d1 d2 d3 : ℚ) → Bool
+landed v b vm am j d1 d2 d3 =
+  let square =
+  b * b in
+  let twice_q =
+  square - (j + j) * v in
+  let slack =
+  twice_q * (1 // (2 ^ 51)) in
+  let p =
+  b + j * d1 in
+  let twice_p =
+  p + p in
+  let got =
+  twice_p * (p + j * d2) in
+  let end =
+  j * d3 in
+  let end_slack =
+  p * (1 // (2 ^ 51)) in
+  let t =
+  (d1 + d2) + d3 in
+  (((((((((not (leb p (0 // (2 ^ 0))) && leb p am) && (leb b (0 // (2 ^ 0)) || leb (square + square) twice_q))
+  && leb got (twice_q + slack)) && leb twice_q (got + slack)) && leb p (end + end_slack)) && leb end (p +
+  end_slack)) && (leb am (p + am * (5 // (2 ^ 52))) || leb twice_q (twice_p * p + twice_q * (1 // (2 ^ 30)))))
+  && leb t (7000 // (2 ^ 0))) && leb (t * (am * j)) (vm * j + (am + am) * am))
+abbrev pub profile_of : Bool → (j d1 d2 d3 : Float) → Phases
+profile_of up j d1 d2 d3 =
+  let k =
+  cond up j (F.neg j) in
+  ((d1, k), (d2, no), (d3, F.neg k), (no, no))
+abbrev in_time : Float → Bool
+in_time d =
+  F.le no d && F.le d (bits 4664418596095524864)
+unfoldable pub slow_of : Bool → (v0 a0 vm am j d1 d2 d3 : Float) → Option Phases
+slow_of up v0 a0 vm am j d1 d2 d3 =
+  cond (((((F.le no d1 && F.le d1 (bits 4664418596095524864)) && F.le no d2) && F.le d2 (bits
+  4664418596095524864)) && F.le no d3) && F.le d3 (bits 4664418596095524864)) (cond (landed (val (cond up v0 (
+  F.neg v0))) (val (cond up a0 (F.neg a0))) (val vm) (val am) (val j) (val d1) (val d2) (val d3)) (Some (
+  profile_of up j d1 d2 d3)) None) None
+unfoldable pub second_try : Bool → Bool → (v0 a0 vm am j b q : Float) → Best → Option Phases
+second_try up turns v0 a0 vm am j b q e =
+  cond (sound_of b q vm am j turns e.0 e.1 e.2) (Some (profile_of up j e.0 e.1 e.2)) (slow_of up v0 a0 vm am j
+  e.0 e.1 e.2)
+unfoldable pub later : Bool → (v0 a0 vm am j b q x x_low y y_low : Float) → Option Phases
+later up v0 a0 vm am j b q x x_low y y_low =
+  let over =
+  (x ⊖ y) ⊕ (x_low ⊖ y_low) in
+  let tiny =
+  y ⊗ bits 4158027847206421152 in
+  cond (F.lt q ((b ⊗ b) ⊗ bits 4397347889687374747) || (F.lt no b && F.lt over (flip tiny))) None (second_try
+  up (F.le (bits 1614679632300144556) y && F.le tiny over) v0 a0 vm am j b q (careful_of b (square_of x x_low y
+  y_low) vm am j))
+abbrev from_square : Bool → (v0 a0 vm am j b x x_low y y_low : Float) → Option Phases
+from_square up v0 a0 vm am j b x x_low y y_low =
+  let q =
+  (x ⊕ y) ⊕ (x_low ⊕ y_low) in
+  let root =
+  root_of q in
+  let top =
+  cond (F.lt root am) root am in
+  let rise =
+  top ⊖ b in
+  let near =
+  rise ⊘ j in
+  let d1 =
+  cond (F.lt (fused (flip near) j rise ⊕ ((top ⊖ rise) ⊖ b)) no) (near ⊗ next_down) near in
+  let p =
+  fused j d1 b in
+  let hold =
+  fused (flip p) p q in
+  let d2 =
+  cond (F.lt no hold) hold no ⊘ (p ⊗ j) in
+  let d3 =
+  p ⊘ j in
+  cond ((F.le p (bits 4716133919349538816) && F.le q (bits 4716133919349538816 ⊗ j)) && sound_of b q vm am j
+  false d1 d2 d3) (Some (profile_of up j d1 d2 d3)) (later up v0 a0 vm am j b q x x_low y y_low)
+unfoldable pub attempted : (v0 a0 vm am j : Float) → Option Phases
+attempted v0 a0 vm am j =
+  let half =
+  a0 ⊗ bits 4602678819172646912 in
+  let y =
+  a0 ⊗ half in
+  let y_low =
+  fused a0 half (flip y) in
+  let z =
+  v0 ⊗ j in
+  let z_low =
+  fused v0 j (flip z) in
+  let up =
+  F.lt (cond (F.lt a0 no) (z ⊖ y) (z ⊕ y)) no in
+  from_square up v0 a0 vm am j (cond up a0 (flip a0)) (cond up (flip z) z) (cond up (flip z_low) z_low) y y_low
+abbrev pub Proposed : (v0 a0 vm am j : Float) → Bool → (x x_low y y_low b q p d1 d2 d3 : Float) → Type 0
+Proposed v0 a0 vm am j up x x_low y y_low b q p d1 d2 d3 =
+  attempted v0 a0 vm am j ≡ cond ((F.le p (bits 4716133919349538816) && F.le q (bits 4716133919349538816 ⊗ j))
+  && sound_of b q vm am j false d1 d2 d3) (Some (profile_of up j d1 d2 d3)) (later up v0 a0 vm am j b q x x_low
+  y y_low)
+abbrev pub Weighed : (v0 a0 vm am j : Float) → Bool → Bool → (x x_low y y_low b q over tiny : Float) → Type 0
+Weighed v0 a0 vm am j up turns x x_low y y_low b q over tiny =
+  later up v0 a0 vm am j b q x x_low y y_low ≡ cond (F.lt q ((b ⊗ b) ⊗ bits 4397347889687374747) || (F.lt no b
+  && F.lt over (flip tiny))) None (second_try up turns v0 a0 vm am j b q (careful_of b (square_of x x_low y
+  y_low) vm am j))
+abbrev pub headroom_of : (v a vm j : ℚ) → Bool
+headroom_of v a vm j =
+  leb (abs (nat 2 * j * v + a * abs a)) (nat 2 * j * vm)
+abbrev pub within_of : (twice_q a : ℚ) → Bool → (am j : ℚ) → Bool
+within_of twice_q a braking am j =
+  let limit =
+  (7000 // (2 ^ 0)) * j in
+  let twice_square =
+  am * am + am * am in
+  let bound =
+  cond braking (limit + a) (limit - a) in
+  let left =
+  twice_square + twice_q in
+  let cross =
+  (am + am) * a in
+  let right =
+  (limit + limit) * am in
+  cond (leb twice_q twice_square) (leb (0 // (2 ^ 0)) bound && leb (twice_q + twice_q) (bound * bound)) (cond
+  braking (leb left (right + cross)) (leb (left + cross) right))
+abbrev pub unit_size : Float → ℚ
+unit_size x =
+  abs (val x) * nat (2 ^ 650)
+abbrev pub same_side : Float → Float → Bool
+same_side v a =
+  (F.le no v && F.le no a) || (F.le v no && F.le a no)
+abbrev brief_with : Bool → (twice_jv square a am j : ℚ) → Bool
+brief_with same twice_jv square a am j =
+  let braking =
+  not same && leb square twice_jv in
+  within_of (cond (braking || same) (twice_jv + square) (square - twice_jv)) a braking am j
+abbrev pub brief_of : (v a am j : Float) → Bool
+brief_of v a am j =
+  let x =
+  unit_size a in
+  let k =
+  unit_size j in
+  brief_with (same_side v a) ((k + k) * unit_size v) (x * x) x (unit_size am) k
+abbrev pub short_of : (v a vm am j : Float) → Bool
+short_of v a vm am j =
+  F.le ((vm ⊗ j) ⊕ ((am ⊕ am) ⊗ am)) (bits 4664418594996013236 ⊗ (am ⊗ j)) || brief_of v a am j
+abbrev pub in_range : (v a vm am j : Float) → Bool
+in_range v a vm am j =
+  ((((((((F.le (bits 4517329193108106637) vm && F.lt vm (bits 4741671816366391296)) && F.le (bits
+  4517329193108106637) am) && F.lt am (bits 4741671816366391296)) && F.le (bits 4517329193108106637) j) && F.lt
+  j (bits 4741671816366391296)) && F.le (F.neg vm) v) && F.le v vm) && F.le (F.neg am) a) && F.le a am
+abbrev pub nothing : Phases
+nothing =
+  ((no, no), (no, no), (no, no), (no, no))
+abbrev ramps_of : Bool → (cut b cap q am j : Float) → Phases
+ramps_of small cut b cap q am j =
+  let time =
+  bits 4607182418800017400 in
+  let down =
+  bits 1679842661009195008 in
+  let root =
+  cond (F.lt no q) (root_of q) no in
+  let peak =
+  cond (F.lt cap root) cap root in
+  let p =
+  cond (F.lt peak b) b peak in
+  let surplus =
+  fused (F.neg am) am q in
+  let hold =
+  cond (not small && F.lt cap root) (cond (F.lt no surplus) (surplus ⊘ (j ⊗ am)) no) no in
+  let t1 =
+  ((p ⊖ b) ⊘ j) ⊗ time in
+  let t3 =
+  (p ⊘ j) ⊗ time in
+  ((cond small (t1 ⊗ down) t1, cut), (hold ⊗ time, no), (cond small (t3 ⊗ down) t3, F.neg cut), (no, no))
+abbrev scaled_ramps : Bool → (orient u c am j : Float) → Phases
+scaled_ramps small orient u c am j =
+  let half_c =
+  c ⊗ bits 4602678819172646912 in
+  let accel_area =
+  c ⊗ half_c in
+  let signed_velocity =
+  u ⊗ j in
+  let accel_error =
+  fused c half_c (F.neg accel_area) in
+  let velocity_error =
+  fused u j (F.neg signed_velocity) in
+  let ramp_velocity =
+  signed_velocity ⊕ accel_area in
+  let ramp_error =
+  velocity_error ⊕ accel_error in
+  let keeps_sign =
+  F.lt no ramp_velocity || (F.eq ramp_velocity no && F.le no ramp_error) in
+  ramps_of small (cond keeps_sign (F.neg orient) orient) (cond keeps_sign (F.neg c) c) (cond small (am ⊗ bits
+  7534522176590839808) am) (cond keeps_sign (ramp_velocity ⊕ ramp_error) ((accel_area ⊖ signed_velocity) ⊕ (
+  accel_error ⊖ velocity_error))) am j
+abbrev oriented_ramps : (orient v a am j : Float) → Phases
+oriented_ramps orient v a am j =
+  let up =
+  bits 7534522176590839808 in
+  let small =
+  F.lt (with_sign false v) (bits 1016313833359795804) && F.lt a (bits 2811557277646183863) in
+  scaled_ramps small orient (cond small ((v ⊗ up) ⊗ up) v) (cond small (a ⊗ up) a) am j
+abbrev pub last_resort : (v a am j : Float) → Phases
+last_resort v a am j =
+  oriented_ramps (cond (F.lt a no) (F.neg j) j) (cond (F.lt a no) (F.neg v) v) (with_sign false a) am j
+abbrev or_else : Option Phases → Phases → Phases
+or_else (Some p) _ =
+  p
+or_else None p =
+  p
+abbrev pub answered : (v a vm am j : Float) → Result Phases motion-Error
+answered v a vm am j =
+  cond (in_range v a vm am j) (cond (headroom_of (val v) (val a) (val vm) (val j)) (cond (short_of v a vm am j
+  ) (cond (F.eq v no && F.eq a no) (Ok nothing) (Ok (or_else (attempted v a vm am j) (last_resort v a am j))))
+  (Err TrajectoryDuration)) (Err InvalidInput)) (Err InvalidInput)
 

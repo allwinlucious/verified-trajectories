@@ -1,0 +1,119 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Single ⦃this_target : ThisTarget⦄ where
+
+-- One answer: the contracts of `sample`, `sample_cycle` and `duration` leave one result each. A state is rounded
+-- toward zero to the farthest word that is not beyond it, and there is one such word because the value of a word grows
+-- with the word. So neither the guess of a search nor the path taken, enclosures or exact numbers, reaches the result.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.crate.needs use
+    cycles-sample_cycle-returns-clause-only-goal, sample-duration-returns-clause-only-goal, sample-sample-returns-clause-only-goal
+from Rattle.motion.crate.proofs.Path use one-pos
+from Rattle.motion.crate.proofs.Numbers use six_pos
+from Rattle.motion.crate.proofs.Words use either, mono
+from Rattle.motion.specs use
+    Beyond, Given, Lasts, Sampled, SampledCycle, Scale, State3, Toward, Wellformed, exact, infinity, mag, moment, six-jj, value
+from Rattle.motion.types use input-Error, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Err, Ok, Result, ◌≢◌
+from native.Rat use mul-pos
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+six-jj-pos : (tr : sample-Trajectory) → Scale tr → Q0 ≺ six-jj tr
+six-jj-pos tr j = mul-pos _ _ six_pos (mul-pos _ _ j j)
+
+-- Of two words that fit, the smaller would have a next word that fits too.
+less : (m n : ℕ) (y q : ℚ) → Q0 ≺ y → n < infinity → value n ⊠ y ≼ mag q
+    → (m + 1 ≡ infinity) ⊎ (mag q ≺ value (m + 1) ⊠ y) → m < n → ⊥
+less m n y q pos small fits (inl last) lt = absurd omega
+less m n y q pos small fits (inr past) lt =
+    let up : value (m + 1) ≼ value n = mono (m + 1) n omega omega in
+    past (lin (fits & (up ✕ pos)) (reify atom) unfold follows in tt)
+
+same-size : (m n : ℕ) → ¬ (m < n) → ¬ (n < m) → m ≡ n
+same-size m n a b = elim (either m n) [
+    | inl le ↦ elim (either n m) [ | inl ge ↦ omega | inr lt ↦ absurd (a lt) ]
+    | inr lt ↦ absurd (b lt)
+  ]
+
+pub toward-one : (w x : ℕ) (y q : ℚ) → Q0 ≺ y → Toward w y q → Toward x y q → w ≡ x
+toward-one w x y q pos (m, ms, mf, mn, _, mw) (n, ns, nf, nn, _, nx) =
+    let is : m ≡ n = same-size m n (less m n y q pos ns nf mn) (less n m y q pos ms mf nn) in
+    signs mw nx is
+  where
+    signs : ((Q0 ≼ q) × (w ≡ m)) ⊎ ((q ≺ Q0) × (((w ≡ m + 9223372036854775808) × (m ≢ 0)) ⊎ ((w ≡ 0) × (m ≡ 0))))
+        → ((Q0 ≼ q) × (x ≡ n)) ⊎ ((q ≺ Q0) × (((x ≡ n + 9223372036854775808) × (n ≢ 0)) ⊎ ((x ≡ 0) × (n ≡ 0))))
+        → m ≡ n → w ≡ x
+    signs (inl (_, a)) (inl (_, b)) is = a ∙ is ∙ sym b
+    signs (inl (up, _)) (inr (down, _)) is = absurd (down up)
+    signs (inr (down, _)) (inl (up, _)) is = absurd (down up)
+    signs (inr (_, inl (a, _))) (inr (_, inl (b, _))) is = a ∙ ap (λ z. z + 9223372036854775808) is ∙ sym b
+    signs (inr (_, inl (_, some))) (inr (_, inr (_, none))) is = absurd (some (is ∙ none))
+    signs (inr (_, inr (_, none))) (inr (_, inl (_, some))) is = absurd (some (sym is ∙ none))
+    signs (inr (_, inr (a, _))) (inr (_, inr (b, _))) is = a ∙ sym b
+
+given-one : (a b : input-State) (tr : sample-Trajectory) (s : State3) → Scale tr → Given a tr s → Given b tr s → a ≡ b
+given-one a b tr s j (p, v, c, tp, tv, tc, ep, ev, ec) (p', v', c', tp', tv', tc', ep', ev', ec') =
+    let at-p = ep ∙ ap from_bits (toward-one p p' _ s.2 (six-jj-pos tr j) tp tp') ∙ sym ep' in
+    let at-v = ev ∙ ap from_bits (toward-one v v' _ s.1 j tv tv') ∙ sym ev' in
+    let at-a = ec ∙ ap from_bits (toward-one c c' _ s.0 one-pos tc tc') ∙ sym ec' in
+    λ i. record { p = at-p i; v = at-v i; a = at-a i; }
+
+not-beyond : (a : input-State) (tr : sample-Trajectory) (s : State3) → Given a tr s → Beyond tr s → ⊥
+not-beyond a tr s (_, _, _, tp, tv, tc, _, _, _) (inl far) = tc.4 far
+not-beyond a tr s (_, _, _, tp, tv, tc, _, _, _) (inr (inl far)) = tv.4 far
+not-beyond a tr s (_, _, _, tp, tv, tc, _, _, _) (inr (inr far)) = tp.4 far
+
+-- An answer and a refusal exclude each other.
+either-way : (T : Type 0) (a : input-State) (tr : sample-Trajectory) (s : State3)
+    → T × Scale tr × Given a tr s × Wellformed tr
+    → (¬ (Wellformed tr)) ⊎ ((¬ T) ⊎ ((¬ (Scale tr)) ⊎ (T × Beyond tr s))) → ⊥
+either-way T a tr s x (inl bad) = bad x.3
+either-way T a tr s x (inr (inl bad)) = bad x.0
+either-way T a tr s x (inr (inr (inl bad))) = bad x.1
+either-way T a tr s x (inr (inr (inr (_, far)))) = not-beyond a tr s x.2 far
+
+pub sampled-one : (tr : sample-Trajectory) (t : Float) (r s : Result input-State input-Error)
+    → Sampled tr t r → Sampled tr t s → r ≡ s
+sampled-one tr t (Ok a) (Ok b) x y = ap Ok (given-one a b tr _ x.1 x.2 y.2)
+sampled-one tr t (Ok a) (Err InvalidInput) x y = absurd (either-way _ a tr _ x y)
+sampled-one tr t (Err InvalidInput) (Ok b) x y = absurd (either-way _ b tr _ y x)
+sampled-one tr t (Err InvalidInput) (Err InvalidInput) x y = refl
+sampled-one tr t (Err TrajectoryDuration) s x y = absurd x
+sampled-one tr t r (Err TrajectoryDuration) x y = absurd y
+
+pub cycle-one : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (r s : Result input-State input-Error)
+    → SampledCycle tr k δ r → SampledCycle tr k δ s → r ≡ s
+cycle-one tr k δ (Ok a) (Ok b) x y = ap Ok (given-one a b tr _ x.1 x.2 y.2)
+cycle-one tr k δ (Ok a) (Err InvalidInput) x y = absurd (either-way _ a tr _ x y)
+cycle-one tr k δ (Err InvalidInput) (Ok b) x y = absurd (either-way _ b tr _ y x)
+cycle-one tr k δ (Err InvalidInput) (Err InvalidInput) x y = refl
+cycle-one tr k δ (Err TrajectoryDuration) s x y = absurd x
+cycle-one tr k δ r (Err TrajectoryDuration) x y = absurd y
+
+no-length : (tr : sample-Trajectory) (a : Float) → Lasts tr (Ok a) → Lasts tr (Err InvalidInput) → ⊥
+no-length tr a x (inl bad) = bad x.2
+no-length tr a x (inr (inl bad)) = bad x.0
+no-length tr a x (inr (inr far)) = x.1.1.4 far
+
+pub lasts-one : (tr : sample-Trajectory) (r s : Result Float input-Error) → Lasts tr r → Lasts tr s → r ≡ s
+lasts-one tr (Ok a) (Ok b) (j, (w, tw, ew), _) (_, (x, tx, ex), _) =
+    ap Ok (ew ∙ ap from_bits (toward-one w x _ _ j tw tx) ∙ sym ex)
+lasts-one tr (Ok a) (Err InvalidInput) x y = absurd (no-length tr a x y)
+lasts-one tr (Err InvalidInput) (Ok b) x y = absurd (no-length tr b y x)
+lasts-one tr (Err InvalidInput) (Err InvalidInput) x y = refl
+lasts-one tr (Err TrajectoryDuration) s x y = absurd x
+lasts-one tr r (Err TrajectoryDuration) x y = absurd y
+
+pub sample-sample-returns-clause-only {𝓁} : sample-sample-returns-clause-only-goal {𝓁}
+sample-sample-returns-clause-only k r h = sampled-one k.args.tr.now k.args.t r k.read.result.0 h k.read.ensures.value
+
+pub sample-duration-returns-clause-only {𝓁} : sample-duration-returns-clause-only-goal {𝓁}
+sample-duration-returns-clause-only k r h = lasts-one k.args.tr.now r k.lasting.result.0 h k.lasting.ensures.value
+
+pub cycles-sample_cycle-returns-clause-only {𝓁} : cycles-sample_cycle-returns-clause-only-goal {𝓁}
+cycles-sample_cycle-returns-clause-only k r h =
+    cycle-one k.args.tr.now k.args.count k.args.cycle r k.read.result.0 h k.read.ensures.value

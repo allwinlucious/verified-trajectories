@@ -47,7 +47,7 @@ IsLeast v0 vf hi lo best =
     × ((t : ℝ) (v : ℝ → ℝ) → Reaches v0 vf hi lo t v → best ≤ t)
 ```
 
-[rattle/velocity/specs/Lib.antt:106-113](../rattle/velocity/specs/Lib.antt#L106-L113)
+[rattle/velocity/specs/Lib.antt:108-115](../rattle/velocity/specs/Lib.antt#L108-L115)
 
 ```antt
 abbrev pub Accurate : ℚ → Float → Type 0
@@ -60,7 +60,7 @@ Optimal v0 vf hi lo t =
     × Motion.IsLeast (real v0) (real vf) (real hi) (real lo) (rat best)
 ```
 
-[rattle/velocity/src/motion.rt:87-87](../rattle/velocity/src/motion.rt#L87-L87)
+[rattle/velocity/src/motion.rt:89-89](../rattle/velocity/src/motion.rt#L89-L89)
 
 ```rt
     ensures optimal { specs.OptimalResult v0 vf a_max a_min result }
@@ -209,14 +209,14 @@ IsLeast d a j best =
     × ((t : ℝ) → best ≤ t → Changes d a j t)
 ```
 
-[rattle/scurve/specs/Lib.antt:79-80](../rattle/scurve/specs/Lib.antt#L79-L80)
+[rattle/scurve/specs/Lib.antt:83-84](../rattle/scurve/specs/Lib.antt#L83-L84)
 
 ```antt
 abbrev pub Least : Float → Float → Float → Float → ℝ → Type 1
 Least v0 vf a j best = Motion.IsLeast (rat (change v0 vf)) (rat (val a)) (rat (val j)) best
 ```
 
-[rattle/scurve/specs/Lib.antt:124-127](../rattle/scurve/specs/Lib.antt#L124-L127)
+[rattle/scurve/specs/Lib.antt:128-131](../rattle/scurve/specs/Lib.antt#L128-L131)
 
 ```antt
 abbrev pub Optimal : Float → Float → Float → Float → Float → Type 1
@@ -225,7 +225,7 @@ Optimal v0 vf a j t =
     × (change v0 vf ≤ capacity t_hi a j)
 ```
 
-[rattle/scurve/specs/Lib.antt:135-137](../rattle/scurve/specs/Lib.antt#L135-L137)
+[rattle/scurve/specs/Lib.antt:139-141](../rattle/scurve/specs/Lib.antt#L139-L141)
 
 ```antt
 abbrev pub OptimalResult : Float → Float → Float → Float → Result (Float × Float × Float) motion-Error → Type 1
@@ -233,7 +233,7 @@ OptimalResult v0 vf a j (Ok p) = Optimal v0 vf a j p.0
 OptimalResult v0 vf a j (Err e) = Refused v0 vf a j e
 ```
 
-[rattle/scurve/src/motion.rt:165-165](../rattle/scurve/src/motion.rt#L165-L165)
+[rattle/scurve/src/motion.rt:172-172](../rattle/scurve/src/motion.rt#L172-L172)
 
 ```rt
     ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
@@ -283,7 +283,7 @@ IsLeast D vMax aMax jMax best =
 
 `Least` is `Motion.IsLeast` over the inputs read as reals, and `horizon` is `7000`.
 
-[rattle/position_jerk/specs/Lib.antt:148-156](../rattle/position_jerk/specs/Lib.antt#L148-L156)
+[rattle/position_jerk/specs/Lib.antt:151-159](../rattle/position_jerk/specs/Lib.antt#L151-L159)
 
 ```antt
 abbrev pub Accurate : ℝ → (Float × Float × Float × Float) → Type 0
@@ -366,7 +366,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:275-287](../rattle/brake/specs/Lib.antt#L275-L287)
+[rattle/brake/specs/Lib.antt:279-291](../rattle/brake/specs/Lib.antt#L279-L291)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0
@@ -384,7 +384,7 @@ Optimal v0 a0 vm am j p =
     × Brief p
 ```
 
-[rattle/brake/src/motion.rt:70-70](../rattle/brake/src/motion.rt#L70-L70)
+[rattle/brake/src/motion.rt:72-72](../rattle/brake/src/motion.rt#L72-L72)
 
 ```rt
     ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }

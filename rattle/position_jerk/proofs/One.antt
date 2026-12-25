@@ -1,0 +1,175 @@
+from RattleGenerated.Prelude use ThisTarget
+mod One ⦃this_target : ThisTarget⦄ where
+
+-- The clauses `exact` that the default tactic does not prove: the closed forms, whose cube root is a real number
+-- rounded once, and the comparison with 7000 s.
+
+from Rattle.position_jerk.crate.needs use
+    candidate-times-returns-then-r_dist-r_vel-clause-exact-goal,
+    candidate-times-returns-then-r_vel-r_acc-clause-exact-goal,
+    candidate-times-returns-clause-exact-goal,
+    exact-reaches-returns-clause-exact-goal,
+    exact-reaches-returns-clause-no-goal,
+    exact-reaches-returns-clause-yes-goal
+from Rattle.position_jerk.crate.proofs.Candidate use
+    first_of, le_val_of_le_false, make_acc_prep, make_dist_prep, make_prep, sd_of
+from Rattle.position_jerk.crate.proofs.Nearest use nearest-float
+from Rattle.position_jerk.specs use Fits, FitsQ, Over, OverQ, covers, held, nearest_root, scaled
+from Rattle.position_jerk.specs.One use by_distance, four, side, two
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from native.Rat use leb, leb→≤, ≤→leb
+from reals.Rational.RatLaws use ≤_trans
+from reals.Rational.Rat use nat, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+not-nan : (x : Float) → IsFinite x → F.is_nan x ≡ false
+not-nan (F.fin _ _ _) _ = refl
+not-nan (F.inf _) _ = refl
+not-nan (F.nan _ _ _) impossible = absurd impossible
+
+and-first : (b c : Bool) → b ≡ false → (b && c) ≡ false
+and-first b c h = ap (λ z. z && c) h
+
+and-second : (b c : Bool) → c ≡ false → (b && c) ≡ false
+and-second true c h = h
+and-second false c h = refl
+
+last : {A : Type 0} (b c : Bool) (x y z : A) → b ≡ false → c ≡ false → z ≡ cond b x (cond c y z)
+last b c x y z h i = sym (ap (λ t. cond t x (cond c y z)) h ∙ ap (λ t. cond t y z) i)
+
+holds : (x y : ℚ) → x ≤ y → leb x y ≡ true
+holds x y h = of-T _ (≤→leb x y h)
+  where
+    of-T : (b : Bool) → T b → b ≡ true
+    of-T true _ = refl
+    of-T false h = absurd h
+
+fails : (x y : ℚ) → y < x → leb x y ≡ false
+fails x y h = of-not-T _ (λ t. h (leb→≤ x y t))
+  where
+    of-not-T : (b : Bool) → ¬ (T b) → b ≡ false
+    of-not-T true h = absurd (h tt)
+    of-not-T false _ = refl
+
+covers-fits : (D V A J : ℚ) → FitsQ D V A J → covers D V A J ≡ true
+covers-fits D V A J h = elim h [
+  | inl (a, inl (b, c, d)) ↦ rw (holds _ _ a, holds _ _ b, holds _ _ c, holds _ _ d) refl
+  | inl (a, inr (b, c)) ↦ rw (holds _ _ a, fails _ _ b, holds _ _ c) refl
+  | inr (a, inl (b, c)) ↦ rw (fails _ _ a, holds _ _ b, holds _ _ c) refl
+  | inr (a, inr (b, inl (c, d))) ↦ rw (fails _ _ a, fails _ _ b, holds _ _ c, holds _ _ d) refl
+  | inr (a, inr (b, inr (c, d))) ↦ rw (fails _ _ a, fails _ _ b, fails _ _ c, holds _ _ d) refl
+]
+
+covers-over : (D V A J : ℚ) → OverQ D V A J → covers D V A J ≡ false
+covers-over D V A J h = elim h [
+  | inl (a, inl (b, inl c)) ↦ rw (holds _ _ a, holds _ _ b, fails _ _ c) refl
+  | inl (a, inl (b, inr (c, d))) ↦ rw (holds _ _ a, holds _ _ b, holds _ _ c, fails _ _ d) refl
+  | inl (a, inr (b, c)) ↦ rw (holds _ _ a, fails _ _ b, fails _ _ c) refl
+  | inr (a, inl (b, c)) ↦ rw (fails _ _ a, holds _ _ b, fails _ _ c) refl
+  | inr (a, inr (b, inl (c, d))) ↦ rw (fails _ _ a, fails _ _ b, holds _ _ c, fails _ _ d) refl
+  | inr (a, inr (b, inr (c, d))) ↦ rw (fails _ _ a, fails _ _ b, fails _ _ c, fails _ _ d) refl
+]
+
+decided : (d v a j : Float) (b : Bool) → (b ≡ true → Fits d v a j) → (b ≡ false → Over d v a j)
+    → b ≡ covers (val d) (val v) (val a) (val j)
+decided d v a j true fits _ = sym (covers-fits _ _ _ _ (fits refl))
+decided d v a j false _ over = sym (covers-over _ _ _ _ (over refl))
+
+pub exact-reaches-returns-clause-yes {𝓁} : exact-reaches-returns-clause-yes-goal {𝓁}
+exact-reaches-returns-clause-yes known = grind_qf
+
+pub exact-reaches-returns-clause-no {𝓁} : exact-reaches-returns-clause-no-goal {𝓁}
+exact-reaches-returns-clause-no known = grind_qf
+
+pub exact-reaches-returns-clause-exact {𝓁} : exact-reaches-returns-clause-exact-goal {𝓁}
+exact-reaches-returns-clause-exact k =
+    let a = k.args in
+    decided a.d a.v a.a a.j k.if-at_most.value (exact-reaches-returns-clause-yes k) (exact-reaches-returns-clause-no k)
+
+pub candidate-times-returns-then-r_dist-r_vel-clause-exact {𝓁} : candidate-times-returns-then-r_dist-r_vel-clause-exact-goal {𝓁}
+candidate-times-returns-then-r_dist-r_vel-clause-exact known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let near = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let root : known.cbrt_nearest.result ≡ nearest_root (val (scaled a.distance a.j_max)) =
+      nearest-float _ _ p.r_dist_div_good p.r_dist_div_lo_num p.r_dist_div_hi_num near in
+    grind_qf (root)
+
+pub candidate-times-returns-then-r_vel-r_acc-clause-exact {𝓁} : candidate-times-returns-then-r_vel-r_acc-clause-exact-goal {𝓁}
+candidate-times-returns-then-r_vel-r_acc-clause-exact known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let near = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let root : known.cbrt_nearest.result ≡ nearest_root (val (scaled a.distance a.j_max)) =
+      nearest-float _ _ p.r_dist_div_good p.r_dist_div_lo_num p.r_dist_div_hi_num near in
+    elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ grind_qf (root, way.if-r_dist-r_acc.is)
+      | inr way ↦ grind_qf (root, way.if-r_dist-r_acc.is, way.if-r_dist-r_vel.is)
+    ]
+
+pub candidate-times-returns-clause-exact {𝓁} : candidate-times-returns-clause-exact-goal {𝓁}
+candidate-times-returns-clause-exact known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    let sf_eq : known.s_first.result ≡ first_of a.distance a.a_max a.j_max =
+      known.s_first.is ∙ (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i))) in
+    let mn : F.is_nan (F.mul_add binary64 known.s_first.result known.s_first.result (F.neg known.q.result))
+             ≡ false =
+      (λ i. F.is_nan (F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))))
+      ∙ not-nan _ ap_.stepped.0.0 in
+    let ma_eq = known.mul_add.ensures.number mn
+          ∙ (λ i. F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))) in
+    let res_eq = known.residual.is
+          ∙ (λ i. F.add binary64 (ma_eq i) (F.mul binary64 (sf_eq i) (ra i))) in
+    let sd_eq : known.s_dist.result ≡ sd_of a.distance a.a_max a.j_max =
+      known.s_dist.is ∙ (λ i. F.sub binary64 (sf_eq i) (F.div binary64 (res_eq i)
+        (F.add binary64 (F.mul binary64 two (sf_eq i)) (ra i)))) in
+    let root : known.cbrt_nearest.result ≡ nearest_root (val (scaled a.distance a.j_max)) =
+      nearest-float _ _ p.r_dist_div_good p.r_dist_div_lo_num p.r_dist_div_hi_num nearest in
+    let s-is : known.s_dist.result ≡ side (F.div binary64 a.distance a.a_max) (F.div binary64 a.a_max a.j_max) = sd_eq in
+    let whole : known.if-s_dist-s_cap.value ≡ held a.distance a.v_max a.a_max (F.div binary64 a.a_max a.j_max) =
+      elim known.if-s_dist-s_cap.branch [
+        | inl way ↦ grind_qf only (way.value-is, way.max-then-s_dist-s_cap.ensures.value, way.if-s_dist-s_cap.is, s-is, ra, known.s_cap.is)
+        | inr way ↦ grind_qf only (way.value-is, way.max-else-s_dist-s_cap.ensures.value,
+            way.max-else-s_dist-s_cap-2.ensures.value, way.if-s_dist-s_cap.is, s-is, ra, known.s_cap.is)
+      ] in
+    let far-is : known.r_dist.result ≡ by_distance a.distance a.j_max =
+      rd_eq ∙ ap (λ z. F.mul binary64 z (F.of_bits binary64 3706462493325918208)) root in
+    let rv = known.sqrt-r_vel.ensures.value in
+    let not-far : (F.le (by_distance a.distance a.j_max) (F.div binary64 a.a_max a.j_max)
+        && F.le (by_distance a.distance a.j_max) (F.sqrt binary64 (F.div binary64 a.v_max a.j_max))) ≡ false =
+      elim known.not-then-r_dist-r_acc.branch [
+        | inl way ↦ and-first _ _ (sym (ap₂ F.le far-is ra) ∙ way.if-r_dist-r_acc.is)
+        | inr way ↦ and-second _ _ (sym (ap₂ F.le far-is rv) ∙ way.if-r_dist-r_vel.is)
+      ] in
+    let not-fast : F.le (F.sqrt binary64 (F.div binary64 a.v_max a.j_max)) (F.div binary64 a.a_max a.j_max) ≡ false =
+      sym (ap₂ F.le rv ra) ∙ known.if-r_vel-r_acc.is in
+    whole ∙ last _ _ _ _ _ not-far not-fast

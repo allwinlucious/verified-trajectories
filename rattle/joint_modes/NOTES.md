@@ -19,7 +19,7 @@ The general common duration of moving joints belongs in step 3. The spec says wh
 
 ## What is proved
 
-`plan_joints` is total: for every list it ends without a panic. Its contract has two clauses
+`plan_joints` is total: for every list it ends without a panic. Its contract has three clauses
 ([`specs`](specs/Lib.antt)).
 
 - `Planned`: which answer is allowed. A joint outside the group has the motion that `plan` promises for it alone. The group has
@@ -30,6 +30,9 @@ The general common duration of moving joints belongs in step 3. The spec says wh
   group that `plan_axes` refuses although every joint has a motion of its own.
 - `Bounded`: without an error, every joint that is not off and is controlled by position keeps `|v| ≤ v_max (1 + 2·10⁻¹²)`
   for every `t > 0` until the last joint has ended.
+- `Kept`: every joint that is not off has a motion with what `plan` promises for any answer (`Always`), and in position control it ends exactly
+  at the target acceleration, with a target speed within the limit unless that acceleration is 0. This follows from `Planned`. It is stated because [`joint_loop`](../joint_loop/NOTES.md) keeps
+  motions of a group for many cycles and needs it for each joint alone.
 
 What `plan` and `plan_axes` promise is in their own contracts, so the least time and the limits are as good as there. The C
 function's contract, [`JointsCall`](../ffi/specs/Joints.antt), says that it gives this answer for the first `count` joints and

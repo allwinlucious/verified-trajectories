@@ -1,0 +1,119 @@
+-- Floats up to the bits of a NaN: each operation of the Rust dialect gives the result of the same operation on its
+-- operands with canonical NaNs, and no test tells two NaNs apart. So a program of such operations is a function up to the
+-- bits of its NaNs, and a result that is a number is the same number each time.
+
+use RattleIeee.Arithmetic as A
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, fin, fits, inf, nan, rounded, with_sign
+from RattleFloats.Value use IsFinite
+from RattleSep.Proofs.Floats use rounded_same
+from RattleTriples.Tests use T
+from Rattle.brake.specs use flip, plain, size
+from std.Bool use Bool
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- A float of the format.
+abbrev pub Word : Float → Type 0
+Word x = T (fits binary64 x)
+
+pub snap : (x : Float) → Word x → rounded binary64 x ≡ plain x
+snap = rounded_same binary64
+
+pub twice : (x : Float) → plain (plain x) ≡ plain x
+twice (fin _ _ _) = refl
+twice (inf _) = refl
+twice (nan _ _ _) = refl
+
+pub add-is : (x y r : Float) → Word x → Word y → canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y)
+    → plain r ≡ F.add binary64 (plain x) (plain y)
+add-is x y r a b is = is ∙ ap₂ (F.add binary64) (snap x a) (snap y b)
+
+pub sub-is : (x y r : Float) → Word x → Word y → canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
+    → plain r ≡ F.sub binary64 (plain x) (plain y)
+sub-is x y r a b is = is ∙ ap₂ (F.sub binary64) (snap x a) (snap y b)
+
+pub mul-is : (x y r : Float) → Word x → Word y → canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y)
+    → plain r ≡ F.mul binary64 (plain x) (plain y)
+mul-is x y r a b is = is ∙ ap₂ (F.mul binary64) (snap x a) (snap y b)
+
+pub div-is : (x y r : Float) → Word x → Word y → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y)
+    → plain r ≡ F.div binary64 (plain x) (plain y)
+div-is x y r a b is = is ∙ ap₂ (F.div binary64) (snap x a) (snap y b)
+
+nan-last : (x : Float) (s : _) (m : _) (e : _) → F.add binary64 x (nan s m e) ≡ F.add binary64 x (plain (nan s m e))
+nan-last (fin _ _ _) _ _ _ = refl
+nan-last (inf _) _ _ _ = refl
+nan-last (nan _ _ _) _ _ _ = refl
+
+fused-plain : (x y z : Float) → A.mul_add binary64 x y z ≡ A.mul_add binary64 (plain x) (plain y) (plain z)
+fused-plain (fin _ _ _) (fin _ _ _) (fin _ _ _) = refl
+fused-plain (fin _ _ _) (fin _ _ _) (inf _) = refl
+fused-plain (fin _ _ _) (fin _ _ _) (nan _ _ _) = refl
+fused-plain (fin _ _ _) (inf _) (fin _ _ _) = refl
+fused-plain (fin _ _ _) (inf _) (inf _) = refl
+fused-plain (fin t n d) (inf s) (nan p m e) = nan-last (F.mul binary64 (fin t n d) (inf s)) p m e
+fused-plain (fin _ _ _) (nan _ _ _) _ = refl
+fused-plain (inf _) (fin _ _ _) (fin _ _ _) = refl
+fused-plain (inf _) (fin _ _ _) (inf _) = refl
+fused-plain (inf s) (fin t n d) (nan p m e) = nan-last (F.mul binary64 (inf s) (fin t n d)) p m e
+fused-plain (inf _) (inf _) (fin _ _ _) = refl
+fused-plain (inf _) (inf _) (inf _) = refl
+fused-plain (inf _) (inf _) (nan _ _ _) = refl
+fused-plain (inf _) (nan _ _ _) _ = refl
+fused-plain (nan _ _ _) _ _ = refl
+
+pub fused-is : (x y z r : Float) → canonicalize r ≡ A.mul_add binary64 x y z
+    → plain r ≡ A.mul_add binary64 (plain x) (plain y) (plain z)
+fused-is x y z r is = is ∙ fused-plain x y z
+
+pub root-is : (x r : Float) → canonicalize r ≡ A.sqrt binary64 x → plain r ≡ A.sqrt binary64 (plain x)
+root-is (fin _ _ _) r is = is
+root-is (inf _) r is = is
+root-is (nan _ _ _) r is = is
+
+pub flip-is : (x : Float) → plain (F.neg x) ≡ flip (plain x)
+flip-is (fin _ _ _) = refl
+flip-is (inf _) = refl
+flip-is (nan _ _ _) = refl
+
+pub size-is : (x : Float) → plain (with_sign Bool.false x) ≡ size (plain x)
+size-is (fin _ _ _) = refl
+size-is (inf _) = refl
+size-is (nan _ _ _) = refl
+
+pub lt-is : (x y : Float) → F.lt x y ≡ F.lt (plain x) (plain y)
+lt-is (fin _ _ _) (fin _ _ _) = refl
+lt-is (fin _ _ _) (inf _) = refl
+lt-is (fin _ _ _) (nan _ _ _) = refl
+lt-is (inf _) (fin _ _ _) = refl
+lt-is (inf _) (inf _) = refl
+lt-is (inf _) (nan _ _ _) = refl
+lt-is (nan _ _ _) _ = refl
+
+pub le-is : (x y : Float) → F.le x y ≡ F.le (plain x) (plain y)
+le-is (fin _ _ _) (fin _ _ _) = refl
+le-is (fin _ _ _) (inf _) = refl
+le-is (fin _ _ _) (nan _ _ _) = refl
+le-is (inf _) (fin _ _ _) = refl
+le-is (inf _) (inf _) = refl
+le-is (inf _) (nan _ _ _) = refl
+le-is (nan _ _ _) _ = refl
+
+pub eq-is : (x y : Float) → F.eq x y ≡ F.eq (plain x) (plain y)
+eq-is (fin _ _ _) (fin _ _ _) = refl
+eq-is (fin _ _ _) (inf _) = refl
+eq-is (fin _ _ _) (nan _ _ _) = refl
+eq-is (inf _) (fin _ _ _) = refl
+eq-is (inf _) (inf _) = refl
+eq-is (inf _) (nan _ _ _) = refl
+eq-is (nan _ _ _) _ = refl
+
+-- A number has no other bits.
+pub number-is : (x : Float) → IsFinite x → plain x ≡ x
+number-is (fin _ _ _) _ = refl
+number-is (inf _) h = absurd h
+number-is (nan _ _ _) h = absurd h
+
+-- All of them, for a tactic.
+pub ruleset steps =
+    (add-is, sub-is, mul-is, div-is, fused-is, root-is, flip-is, size-is, lt-is, le-is, eq-is, twice)

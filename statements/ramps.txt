@@ -113,18 +113,22 @@ ghost { from native.List use get_or };
   ensures { specs.Order (digits a.now) (digits b.now) result }
 #[total] pub fn mul(x: &[u64], y: &[u64]) -> Vec<u64>
   ensures { digits result ≡ digits x.now * digits y.now }
+  ensures limbs { length result ≤ length x.now + length y.now }
 #[total] pub fn cloned(x: &[u64], room: usize) -> Vec<u64>
   ensures { result ≡ x.now }
 #[total] pub fn add_at(low: &[u64], high: &[u64], d: usize) -> Vec<u64>
   ensures { digits result ≡ digits low.now + base ^ d * digits high.now }
+  ensures limbs { length result ≤ max (length low.now) (d + length high.now) + 1 }
 #[total] pub fn order_at(low: &[u64], high: &[u64], d: usize) -> u64
   ensures { specs.Order (digits low.now) (base ^ d * digits high.now) result }
 #[total] pub fn sub_high(low: &[u64], high: &[u64], d: usize) -> Vec<u64>
   requires { base ^ d * digits high.now ≤ digits low.now }
   ensures { digits result + base ^ d * digits high.now ≡ digits low.now }
+  ensures limbs { length result ≤ max (length low.now) (d + length high.now) }
 #[total] pub fn sub_low(low: &[u64], high: &[u64], d: usize) -> Vec<u64>
   requires { digits low.now ≤ base ^ d * digits high.now }
   ensures { digits result + digits low.now ≡ base ^ d * digits high.now }
+  ensures limbs { length result ≤ max (length low.now) (d + length high.now) }
 #[total] pub fn zeros(x: &[u64], most: u64) -> usize
   ensures { digits x.now ≡ base ^ result * digits (drop result x.now) }
   ensures bound { (result ≤ length x.now)
@@ -132,6 +136,7 @@ ghost { from native.List use get_or };
 #[total] pub fn pair(n: u64, s: u64) -> Vec<u64>
   requires { s < 64 }
   ensures { digits result ≡ n * 2 ^ s }
+  ensures limbs { length result ≤ 2 }
 
 == rattle/ramps/src/motion.rt
 #![dialect(Rattle)]
@@ -159,37 +164,46 @@ ghost
   × (down ≤ e) }, }
 impl Model for D { ghost Value =
    { ℚ
+  × ℕ
   × ℕ }; ghost D =
-   { λ minus m up down e. (specs.scaled minus m up down, e) }; }
+   { λ minus m up down e. (specs.scaled minus m up down, e, specs.window (length m) up down) }; }
 #[total] pub fn minus(x: D) -> D
   ensures { result.0 ≡ neg x.0 }
   ensures size { result.1 ≡ x.1 }
+  ensures limbs { result.2 ≡ x.2 }
 #[total] pub fn copy(x: &D) -> D
   ensures { result.0 ≡ x.now.0 }
   ensures size { result.1 ≡ x.now.1 }
+  ensures limbs { result.2 ≡ x.now.2 }
 #[total] pub fn plus(x: &D, y: &D) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
   ensures size { result.1 ≡ x.now.1 + y.now.1 }
+  ensures limbs { result.2 ≤ max x.now.2 y.now.2 + 1 }
 #[total] pub fn sub(x: &D, y: &D) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
   ensures size { result.1 ≡ x.now.1 + y.now.1 }
+  ensures limbs { result.2 ≤ max x.now.2 y.now.2 + 1 }
 #[total] pub fn difference(x: &D, y: &D) -> D
   requires { (x.now.1 ≤ 1074)
   × (y.now.1 ≤ 1074) }
   ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
   ensures size { result.1 ≤ 1074 }
+  ensures limbs { result.2 ≤ max x.now.2 y.now.2 + 1 }
 #[total] pub fn times(x: &D, y: &D) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
   ensures size { result.1 ≡ x.now.1 + y.now.1 }
+  ensures limbs { result.2 ≤ x.now.2 + y.now.2 }
 #[total] pub fn decode(bits: u64) -> D
   ensures { result.0 ≡ specs.value bits }
   ensures size { result.1 ≤ 1074 }
+  ensures limbs { result.2 ≤ 17 }
 #[total] pub fn constant(n: u64, e: u64) -> D
   ensures { result.0 ≡ n // (2 ^ e) }
   ensures size { result.1 ≡ e }
+  ensures limbs { result.2 ≤ e / 64 + 2 }
 #[total] pub fn at_most(x: &D, y: &D) -> bool
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result ≡ true → x.now.0 ≼ y.now.0 }
@@ -251,11 +265,16 @@ owns_nothing =
   λ _ _ _. ftrue; pinned =
   none }
 
+== rattle/ramps/specs/Lemmas.antt
+pub mod Search
+
 == rattle/ramps/specs/Lib.antt
 pub mod Exact
+pub mod Lemmas
+pub mod Search
 pub from Rattle.ramps.specs.Exact use owns_nothing, read
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
-from Prim.Native.Nat use ◌^◌
+from Prim.Native.Nat use max, ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
 from std.Bool use true, false
@@ -390,6 +409,9 @@ abbrev pub Within_two : ℕ → ℕ → ℕ → ℕ → Type 0
 Within_two x s q r =
   (q * 2 ^ s ≤ x)
   × (x ≤ (q + r) * 2 ^ s)
+abbrev pub window : ℕ → ℕ → ℕ → ℕ
+window n up down =
+  max (down - up) (up + n - down)
 abbrev pub Known : { A : Type 0 } → Option A → A → Type 0
 Known r x =
   (r ≡ none)
@@ -471,4 +493,43 @@ abbrev pub Saves : ℕ
   × ℕ → ℚ → Type 0
 Saves p bound =
   span p ⊠ (513 // (2 ^ 9)) ⊞ (1 // (2 ^ 1000)) ≼ bound
+
+== rattle/ramps/specs/Search.antt
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, cond, eqb, leb, ltb, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌||◌, ◌≤◌
+unfoldable pub greatest : ℕ → (ℕ → Bool) → ℕ
+greatest zero test =
+  zero
+greatest (suc n) test =
+  cond (test n) n (greatest n test)
+abbrev pub cap : ℕ
+cap =
+  576460752303423488
+abbrev pub wider : ℕ → ℕ
+wider step =
+  cond (ltb step cap) (step * 8) step
+abbrev pub probe : ℕ → ℕ → ℕ → ℕ → ℕ
+probe lo hi guess step =
+  cond (leb guess lo) (cond (ltb step (hi - lo)) (lo + step) ((lo + hi) / 2)) (cond (leb hi guess) (cond (ltb
+  step (hi - lo)) (hi - step) ((lo + hi) / 2)) guess)
+abbrev pub stride : ℕ → ℕ → ℕ → ℕ → ℕ
+stride lo hi guess step =
+  cond (leb guess lo || leb hi guess) (cond (ltb step (hi - lo)) (wider step) step) step
+abbrev pub probes : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+probes zero lo hi guess step r =
+  0
+probes (suc fuel) lo hi guess step r =
+  cond (eqb hi (lo + 1)) 0 (1 + cond (leb (probe lo hi guess step) r) (probes fuel (probe lo hi guess step) hi
+  guess (stride lo hi guess step) r) (probes fuel lo (probe lo hi guess step) guess (stride lo hi guess step) r
+  ))
+abbrev pub Fits : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Fits lo hi step n k =
+  (hi - lo ≤ 2 ^ n)
+  × (cap ≤ step * 8 ^ k)
+abbrev pub outside : ℕ → ℕ → ℕ → ℕ → ℕ
+outside width step n k =
+  cond (leb width step) n (n + k + width / cap + 1)
+abbrev pub left : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+left lo hi guess step n k =
+  cond (ltb lo guess && ltb guess hi) 1 0 + outside (hi - lo) step n k
 

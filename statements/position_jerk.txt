@@ -26,6 +26,7 @@ ghost { from RattleFloats.Ieee use eq };
   requires domain { specs.Domain distance v_max a_max j_max }
   requires nonzero { eq distance specs.zero ≡ false }
   ensures { specs.Times distance v_max a_max j_max result.0 result.1 result.2 }
+  ensures exact { result ≡ specs.closed distance v_max a_max j_max }
 
 == rattle/position_jerk/src/exact.rt
 #![dialect(Rattle)]
@@ -88,12 +89,13 @@ ghost { from RattleTriples.Tests use T };
   × specs.Readable j }
   ensures yes { result ≡ true → specs.Fits d v a j }
   ensures no { result ≡ false → specs.Over d v a j }
+  ensures exact { result ≡ specs.covers (val d) (val v) (val a) (val j) }
 
 == rattle/position_jerk/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod candidate;
-pub mod exact;
+mod exact;
 pub mod motion;
 pub mod trim;
 
@@ -101,7 +103,6 @@ pub mod trim;
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 use position_jerk::candidate;
-use position_jerk::exact;
 use position_jerk::motion;
 use position_jerk::trim;
 use position_jerk::motion::{ run_case, Error };
@@ -129,10 +130,12 @@ impl Model for Profile { ghost Value =
   requires domain { specs.Inputs d v a j }
   ensures outcome { specs.Fastest d v a j result }
   ensures arrives { specs.Arrives d j result }
+  ensures exact { result ≡ specs.quickest d v a j }
 #[total] pub fn run_case<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, Error>
   where l >= 1, logic l
   ensures answer { specs.Answer d v a j result }
   ensures arrives { specs.Arrives d j result }
+  ensures exact { result ≡ specs.answered d v a j }
 
 == rattle/position_jerk/src/trim.rt
 #![dialect(Rattle)]
@@ -140,6 +143,7 @@ ghost { from RattleFloats.Ieee use Float };
 #[total] pub fn trim(r: f64, h: f64, c: f64) ->(f64, f64, f64)
   requires { specs.Phases3 r h c }
   ensures { specs.Trimmed r h c result }
+  ensures exact { result ≡ specs.cut (r, h, c) }
 
 == rattle/position_jerk/specs/Exact.antt
 from RattleGenerated.Prelude use List, [], cond, ltb, ℕ, ◌∷◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
@@ -207,6 +211,9 @@ pub from Rattle.position_jerk.specs.Exact use digits, dyad, magnitude, number, v
 pub mod Kinematics
 pub mod Motion
 pub mod Phases
+pub mod One
+pub from Rattle.position_jerk.specs.One use answered, closed, covers, cut, held, moved, nearest_root, quickest
+  , room, scaled, with_jerk
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float, binary64, fin, fits
 from RattleFloats.Rounds use real
@@ -561,6 +568,160 @@ IsLeast D vMax aMax jMax best =
   ((a : ℝ → ℝ)
   × Moves D vMax aMax jMax best a)
   × ((T : ℝ) (a : ℝ → ℝ) → Moves D vMax aMax jMax T a → best ≤ T)
+
+== rattle/position_jerk/specs/One.antt
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌⊕◌
+from Rattle.core.specs.Numbers.F64 use from_bits, mul_add, sqrt
+from Rattle.core.specs.Numbers.F64.Plain use greatest as larger, is_finite
+from Rattle.position_jerk.specs.Exact use value
+from Rattle.position_jerk.types use motion-Error, InvalidInput, TrajectoryDuration
+from RattleFloats.Ieee use Float, add, binary64, div, eq, le, lt, mul, neg, sub
+from RattleFloats.Rounds use round_rat
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Rat use leb as qleb, ltb as qltb
+from reals.Rational.Rat use nat, ℚ, ◌//◌, ◌*◌, ◌+◌, ◌-◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
+abbrev pub cube : ℚ → ℚ
+cube x =
+  x * x * x
+unfoldable pub greatest : ℕ → (ℕ → Bool) → ℕ
+greatest zero test =
+  zero
+greatest (suc n) test =
+  cond (test n) n (greatest n test)
+abbrev pub endless : ℕ
+endless =
+  9218868437227405312
+abbrev pub root_below : ℚ → ℕ
+root_below x =
+  greatest endless (λ n. qleb (cube (value n)) x)
+abbrev pub middle : ℕ → ℚ
+middle n =
+  (value n + value (n ⊕ 1)) * (1 // 2)
+abbrev pub nearest_root : ℚ → Float
+nearest_root x =
+  let n =
+  root_below x in
+  cond (qltb x (cube (middle n))) (from_bits n) (cond (qltb (cube (middle n)) x) (from_bits (n ⊕ 1)) (
+  round_rat binary64 (middle n)))
+abbrev pub nil : Float
+nil =
+  from_bits 0
+abbrev pub two : Float
+two =
+  from_bits 4611686018427387904
+abbrev pub four : Float
+four =
+  from_bits 4616189618054758400
+abbrev pub scaled : Float → Float → Float
+scaled d j =
+  div binary64 (mul binary64 d (from_bits 7309342195222315008)) (mul binary64 two j)
+abbrev pub by_distance : Float → Float → Float
+by_distance d j =
+  mul binary64 (nearest_root (val (scaled d j))) (from_bits 3706462493325918208)
+abbrev pub first_side : Float → Float → Float
+first_side q r =
+  div binary64 (mul binary64 two q) (add binary64 r (sqrt (add binary64 (mul binary64 r r) (mul binary64 four q
+  ))))
+abbrev pub side : Float → Float → Float
+side q r =
+  let s =
+  first_side q r in
+  sub binary64 s (div binary64 (add binary64 (mul_add s s (neg q)) (mul binary64 s r)) (add binary64 (mul
+  binary64 two s) r))
+abbrev pub held : Float → Float → Float → Float → Float
+  × Float
+  × Float
+held d v a r =
+  let s =
+  side (div binary64 d a) r in
+  let cap =
+  div binary64 v a in
+  cond (le s cap) (r, larger (sub binary64 s r) nil, nil) (r, larger (sub binary64 cap r) nil, larger (sub
+  binary64 (div binary64 d v) (add binary64 r cap)) nil)
+abbrev pub closed : Float → Float → Float → Float → Float
+  × Float
+  × Float
+closed d v a j =
+  let ra =
+  div binary64 a j in
+  let rv =
+  sqrt (div binary64 v j) in
+  cond (le (by_distance d j) ra && le (by_distance d j) rv) (by_distance d j, nil, nil) (cond (le rv ra) (rv,
+  nil, larger (sub binary64 (div binary64 d v) (mul binary64 two rv)) nil) (held d v a ra))
+abbrev pub room : Float → Float → Float → Float
+room total x y =
+  let s =
+  add binary64 total (neg x) in
+  let sb =
+  sub binary64 s total in
+  let e1 =
+  add binary64 (sub binary64 total (sub binary64 s sb)) (sub binary64 (neg x) sb) in
+  let t =
+  add binary64 s (neg y) in
+  let tb =
+  sub binary64 t s in
+  let e2 =
+  add binary64 (sub binary64 s (sub binary64 t tb)) (sub binary64 (neg y) tb) in
+  let margin =
+  add binary64 (mul binary64 t (from_bits 4372995238176751616)) (from_bits 4246894448610377728) in
+  let w =
+  add binary64 t (sub binary64 (add binary64 e1 e2) margin) in
+  cond (lt nil w) w nil
+abbrev pub lesser : Float → Float → Float
+lesser x top =
+  cond (lt top x) top x
+abbrev pub cut : Float
+  × Float
+  × Float → Float
+  × Float
+  × Float
+cut p =
+  let r =
+  lesser p.0 (from_bits 4655411396840783872) in
+  let h =
+  lesser p.1 (room (from_bits 4659914996468154368) (mul binary64 two r) nil) in
+  (r, h, lesser p.2 (room (from_bits 4664418596095524864) (mul binary64 four r) (mul binary64 two h)))
+abbrev pub covers : ℚ → ℚ → ℚ → ℚ → Bool
+covers D V A J =
+  cond (qleb (V * J) (A * A)) (cond (qleb V (nat 3062500 * J)) (qleb D (nat 7000 * V) && qleb (nat 4 * (V * V *
+  V)) (J * ((nat 7000 * V - D) * (nat 7000 * V - D)))) (qleb D (nat 10718750000 * J))) (cond (qleb (V * J + A *
+  A) (nat 3500 * (A * J))) (qleb (D * A * J + V * (V * J) + V * (A * A)) (nat 7000 * (V * A * J))) (cond (qleb
+  (nat 1750 * J) A) (qleb D (nat 10718750000 * J)) (qleb (D * J + nat 3500 * (A * A)) (nat 12250000 * (A * J))
+  )))
+abbrev pub Profile : Type 0
+Profile =
+  Float
+  × Float
+  × Float
+  × Float
+abbrev pub with_jerk : Float
+  × Float
+  × Float → Float → Profile
+with_jerk p j =
+  (p.0, p.1, p.2, j)
+abbrev pub lasting : Float
+  × Float
+  × Float → Float
+lasting p =
+  add binary64 (add binary64 (mul binary64 four p.0) (mul binary64 two p.1)) p.2
+abbrev pub moved : Float → Float → Float → Float → Result Profile motion-Error
+moved d v a j =
+  cond (le (lasting (closed d v a j)) (from_bits 4664417496583897088)) (Ok (with_jerk (closed d v a j) j)) (
+  cond (covers (val d) (val v) (val a) (val j)) (Ok (with_jerk (cut (closed d v a j)) j)) (Err
+  TrajectoryDuration))
+abbrev pub quickest : Float → Float → Float → Float → Result Profile motion-Error
+quickest d v a j =
+  cond (eq d nil) (Ok (nil, nil, nil, nil)) (cond (lt (from_bits 4798998003522207744) d) (Err
+  TrajectoryDuration) (moved d v a j))
+abbrev pub in_range : Float → Bool
+in_range x =
+  le (from_bits 4517329193108106637) x && lt x (from_bits 4741671816366391296)
+abbrev pub answered : Float → Float → Float → Float → Result Profile motion-Error
+answered d v a j =
+  cond (((le nil d && is_finite d) && in_range v) && in_range a && in_range j) (quickest d v a j) (Err
+  InvalidInput)
 
 == rattle/position_jerk/specs/Phases.antt
 from reals.Dedekind use ℝ

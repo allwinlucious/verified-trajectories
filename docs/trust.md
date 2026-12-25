@@ -77,10 +77,10 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
   Nothing checks this at run time.
 - The default floating-point environment: round to nearest, subnormals kept, no traps. A program that links
   `libmotion.so` and changes it, for example with `-ffast-math`, voids the bounds, and the library does not notice.
-- That a call gives the same bits again is proved for two functions of `velocity` (`plan` and `too_long`: their
-  contracts admit one result per input), follows from the contracts of some others, which give their result
-  outright, and is otherwise tested. That a call ends within a known number of steps is proved for a copy of one
-  search, and the number proved is one that the program reports: that it is the work done is read from the body
+- That a call gives the same bits again is proved for every function that `velocity`, `scurve`, `position_jerk`, `multi_axis`, `brake` and `recovery` offer to other crates, and for those of `position/src/motion.rt` (their clauses `exact` name one
+  result per input), and for `sample`, `duration`, `sample_cycle` and an `update` of the controller that follows its motion (`only`; private helpers without one are listed in [the table](determinism-and-running-time.md#one-result-crate-by-crate)), follows from the contracts of some others, which give their result
+  outright, and is otherwise tested. **No call has a proved limit on its whole work.** What is proved is the number of probes in each search of `recovery` and `multi_axis` and in a copy of
+  another; the work inside a probe and the recursions of the exact numbers have no proved bound, except that sampling (`sample`, `duration` and the cycle that follows) tries at most 600 words, on numbers of bounded length. The number proved is one that the program reports: that it counts every probe is read from the body
   ([what is proved, assumed and tested](../spec/determinism-and-running-time.md)).
 
 ## Evidence that is not proof

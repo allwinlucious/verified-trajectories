@@ -3,7 +3,7 @@
 A program drives a joint by asking, once per control cycle, where the joint should be next. This spec covers
 ROADMAP: control-loop library. One library that validates the input, plans a motion, samples it at any time, replans when the
 input changes, and reports errors instead of returning a wrong motion. It is stated for one axis. Many axes are
-[many-axes-modes.md](many-axes-modes.md); limits that differ by direction, states outside the limits and duration
+[many-axes-modes.md](many-axes-modes.md) and, online, [many-axes-loop.md](many-axes-loop.md); limits that differ by direction, states outside the limits and duration
 settings are [limits-and-durations.md](limits-and-durations.md).
 
 **Status:** a first version is built: planning, sampling and the duration, for one joint, and several joints from
@@ -291,6 +291,8 @@ the next `update` plans from the current state of its input, whatever that is. T
 - **Every limit of a stop is checked**, `v_max` too: each must be in `[1e-6, 1e9)`, or `+∞` for `j_max`. Velocity control
   does not read `v_max`, so a stop that left it to velocity control accepted a NaN or a negative `v_max`, and then did
   not keep the exact bounds that a stop from a state within the limits has. (Changed on 2026-12-24.)
+- Calls on one controller must not overlap, or a stop is lost. How to ask for one from another thread is in
+  [many-axes-loop.md](many-axes-loop.md#the-protective-stop).
 - Before the first `update` there is no commanded state, so `stop` is `ErrorInvalidInput`. **A refused stop does not
   stop**: the controller goes on as before. The other causes are limits out of range, an acceleration past `a_max`
   (beyond the tolerance `τ`) and a stop of more than `7e3` s.
@@ -358,7 +360,7 @@ cycle.
   `−100` and `−101`.
 - **The count ends** at `2^53` cycles without a plan (285 years at 1 µs); then `update` is `ErrorInvalidInput`. Every
   count up to there is a binary64 number, which `time` needs.
-- **Not there:** `Discrete`, `t_min`, `independent_min_durations`, many axes.
+- **Not there:** `Discrete`, `t_min`, `independent_min_durations`. The same loop for several joints is [many-axes-loop.md](many-axes-loop.md).
 
 ## The input
 

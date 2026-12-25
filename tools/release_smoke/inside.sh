@@ -21,14 +21,14 @@ prefix=/opt/motion-$version-linux-x86_64
 grep -qxF "#define MOTION_VERSION \"$version\"" "$prefix/include/motion.h" || fail "motion.h is not version $version"
 
 # The header is C as well as C++.
-printf '#include <motion_controller.h>\n' |
+printf '#include <motion_joints_controller.h>\n' |
     gcc -std=c11 -Wall -Werror -pedantic -fsyntax-only -I"$prefix/include" -x c -
 
 python3 -m venv venv
 venv/bin/pip install --quiet --no-index "/release/$wheel"
 venv/bin/python /smoke/check.py "$prefix" "$version"
 
-for name in move loop; do
+for name in move loop joints; do
     g++ -std=c++17 -Wall -Werror -I"$prefix/include" "/examples/$name.cpp" \
         -L"$prefix/lib" -lmotion -Wl,-rpath,"$prefix/lib" -o cpp
     rustc --edition 2021 -D warnings "/examples/$name.rs" -L "$prefix/lib" \

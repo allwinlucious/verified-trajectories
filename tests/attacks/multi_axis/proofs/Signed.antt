@@ -1,0 +1,113 @@
+-- `signed_zero` of src/wrong.rt: the contract before the clause `exact` fixed the value of a hold time of 0, and not
+-- its bits.
+from Prim.Native.Nat use ◌^◌
+from Rattle.multi_axis.specs use
+    All-arrive, Arrives, Good, JointV, Lasts, ProfileV, Together, Within-factor, dur, eta, factor, loose, mag, own-short, rest,
+    short, span, together_of, ulp
+use Rattle.position_jerk.specs.Kinematics as Kinematics
+use Rattle.position_jerk.specs.Phases as Phases
+from Rattle.position_jerk.specs use Travel, horizon
+from RattleFloats.Ieee use Float, binary64, fin, inf, nan, of_bits
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Err, List, Ok, Result, Some, [], length, ◌∷◌
+from Rattle.multi_axis.types use solve-Error
+from reals.Dedekind use ℝ
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+from reals.Dedekind.Real use ℝ_field
+from reals.Rational.Rat use abs, neg, ◌//◌, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleIntegers.Integer use pos
+from native.List use elements, get_elem?, lengths
+from std.Bool use false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub minus : Float
+minus = of_bits binary64 9223372036854775808
+
+minus-val : val minus ≡ 𝟘
+unfolding val ◌//◌ neg
+minus-val = refl
+
+plus-val : val (of_bits binary64 0) ≡ 𝟘
+unfolding val ◌//◌ neg
+plus-val = refl
+
+abbrev pub turned : ProfileV → ProfileV
+turned p = (p.0, minus, p.2, p.3)
+
+-- `Good` after its first item, for a hold time with the value h.
+abbrev Rest : JointV → ℚ → (r c k : Float) → ℚ → Type 1
+Rest q D r' c' k' h =
+    let r = val r' in
+    let c = val c' in
+    let k = val k' in
+    let final = Kinematics.finish r h c k in
+    (𝟘 ≤ r × 𝟘 ≤ h × 𝟘 ≤ c)
+    × (abs k ≤ val q.3 × abs k * r ≤ loose (val q.2) × abs k * (r * (r + h)) ≤ loose (val q.1))
+    × (𝟘 ≤ k * val q.0)
+    × (abs (Travel r h c k) ≤ mag q × abs (Travel r h c k - val q.0) ≤ short D)
+    × (span r h c ≤ horizon * (𝟙 + ulp) + eta)
+    × ((final.0 ≡ Travel r h c k) × (final.1 ≡ 𝟘) × (final.2 ≡ 𝟘))
+    × Phases.Limits (rat r) (rat h) (rat c) (rat (abs k))
+
+same : (h : Float) → h ≡ of_bits binary64 0 → val h ≡ val minus
+same h is = ap val is ∙ plus-val ∙ sym minus-val
+
+good : (q : JointV) (D : ℚ) (p : ProfileV) → p.1 ≡ of_bits binary64 0 → Good q D p → Good q D (turned p)
+good q D p is g =
+    let moved = subst (Rest q D p.0 p.2 p.3) (same p.1 is) (g.1, g.2, g.3, g.4, g.5, g.6, g.7) in
+    ((g.0.0, tt, g.0.2, g.0.3), moved.0, moved.1, moved.2, moved.3, moved.4, moved.5, moved.6)
+
+-- The one item of a contract for a single joint, changed; the rest of the contract does not mention the bits.
+pub turned-arrives : (q : JointV) (p : ProfileV) → p.1 ≡ of_bits binary64 0
+    → All-arrive [ q ] (Ok [ p ]) → All-arrive [ q ] (Ok [ turned p ])
+turned-arrives q p is a =
+    (subst (λ h. (abs (Travel (val p.0) h (val p.2) (val p.3) - val q.0) ≤ own-short (mag q))
+                   × (span (val p.0) h (val p.2) ≡ 𝟘 → mag q ≡ 𝟘)) (same p.1 is) a.0, tt)
+
+rest-lasts : dur rest ≡ 𝟘
+rest-lasts =
+    let z : val (fin false 0 (pos 0)) ≡ 𝟘 = val-zero false (pos 0) in
+    ap (λ x. span x x x) z ∙ ring (reify atom) (unfold alike in tt)
+
+pub turned-answers : (q : JointV) (p : ProfileV) → p.1 ≡ of_bits binary64 0 → ¬ (mag q ≡ 𝟘)
+    → All-arrive [ q ] (Ok [ p ]) → Together [ q ] (Ok [ p ]) → Together [ q ] (Ok [ turned p ])
+turned-answers q p is some a t =
+    let (inputs, body) = t in
+    let (D, longest, goods, (T, T0, T1, lasts), fast, free) = body in
+    let e = same p.1 is in
+    let moving : ¬ (p ≡ rest) = λ still. some (a.0.1 (ap dur still ∙ rest-lasts)) in
+    let last : (T ≤ dur p) × (dur p ≤ T * (𝟙 + ulp) + eta) =
+      elim lasts.0.0 [ | inl still ↦ absurd (moving still.0) | inr l ↦ l ] in
+    let last' : (T ≤ dur (turned p)) × (dur (turned p) ≤ T * (𝟙 + ulp) + eta) =
+      subst (λ h. (T ≤ span (val p.0) h (val p.2)) × (span (val p.0) h (val p.2) ≤ T * (𝟙 + ulp) + eta)) e last in
+    (inputs, (D, longest, (good q D p is goods.0, goods.1),
+     (T, T0, T1, ((inr last', λ none. absurd (some none)), tt)),
+     ((λ t f. subst (λ h. R.◌≤◌ (rat (span (val p.0) h (val p.2))) (R.◌+◌ (R.◌*◌ (rat factor) t) (rat eta))) e
+                (fast.0 t f)), fast.1),
+     free))
+
+-- The clause `exact` admits one of the two results at most.
+abbrev positive : Float → Type 0
+positive (fin true _ _) = ⊥
+positive _ = Unit
+
+abbrev head : List ProfileV → Float
+head [] = of_bits binary64 0
+head (p ∷ _) = p.1
+
+pub signed-rejected : (qs : List JointV) (p : ProfileV) → p.1 ≡ of_bits binary64 0
+    → Ok [ p ] ≡ together_of qs → ¬ (Ok [ turned p ] ≡ together_of qs)
+signed-rejected qs p is right wrong =
+    let one : p.1 ≡ minus = ap hold (right ∙ sym wrong) in
+    subst positive (sym is ∙ one) tt
+  where
+    hold : Result (List ProfileV) solve-Error → Float
+    hold (Ok ps) = head ps
+    hold (Err _) = of_bits binary64 0
+
+pub single : {A : Type 0} (xs : List A) (x : A) → length xs ≡ 1 → get_elem? xs 0 ≡ Some x → xs ≡ [ x ]
+single xs x one at = grind (one, at, lengths, elements)

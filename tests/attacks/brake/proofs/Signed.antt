@@ -1,0 +1,91 @@
+-- `signed_zero` of src/wrong.rt: the contract before the clause `exact` fixed the value of a hold time of 0, and not
+-- its bits.
+from Rattle.brake.specs use
+    Duration, FullJerk, OnOk, OnOk1, Optimal, Profile, Rest, Shaped, Stopped, WithinLimits, finish, phase_limits, zero
+from Rattle.brake.specs use Finite as Sized
+from Rattle.brake.specs.One use answered
+from RattleFloats.Ieee use Float, binary64, fin, fits, inf, nan, of_bits, to_bits
+from RattleFloats.Value use val
+from Rattle.brake.types use motion-Error
+from RattleGenerated.Prelude use Err, Ok, Result, ℕ
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from reals.Rational.Rat use neg, ℚ, 𝟘, ◌//◌
+from std.Bool use false, true
+from RattleTriples.Tests use T
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub minus : Float
+minus = of_bits binary64 9223372036854775808
+
+minus-val : val minus ≡ 𝟘
+unfolding val ◌//◌ neg
+minus-val = refl
+
+plus-val : val (of_bits binary64 0) ≡ 𝟘
+unfolding val ◌//◌ neg
+plus-val = refl
+
+same : (h : Float) → h ≡ of_bits binary64 0 → val h ≡ val minus
+same h is = ap val is ∙ plus-val ∙ sym minus-val
+
+-- A float with the word 0 is the positive zero.
+pub no-hold : (x : Float) (n : ℕ) → T (fits binary64 x) → n ≡ to_bits binary64 x → n ≡ 0 → x ≡ of_bits binary64 0
+no-hold x n held is none = sym (of_bits-to_bits binary64 x held) ∙ ap (of_bits binary64) (sym is ∙ none)
+
+abbrev pub turned : Profile → Profile
+turned p = (p.0, (minus, p.1.1), p.2, p.3)
+
+-- The end of a phase and the limits within it depend on the value of its time.
+held : (x : ℚ × ℚ) (h k : Float) → h ≡ of_bits binary64 0 → finish x (h, k) ≡ finish x (minus, k)
+unfolding finish
+held x h k is = rw (same h is) refl
+
+within : (vm am j : ℚ) (x : ℚ × ℚ) (h k : Float) → h ≡ of_bits binary64 0
+    → phase_limits vm am j x (h, k) → phase_limits vm am j x (minus, k)
+unfolding phase_limits finish
+within vm am j x h k is l = rw (← same h is) l
+
+mod _ (p : Profile) (is : p.1.0 ≡ of_bits binary64 0) where
+  pub safe : Sized p → Sized (turned p)
+  safe s = (s.0, (tt, s.1.1), s.2, s.3)
+
+  pub limited : (v a vm am j : Float) → WithinLimits v a vm am j p → WithinLimits v a vm am j (turned p)
+  limited v a vm am j l =
+      let e = held (finish (val v, val a) p.0) p.1.0 p.1.1 is in
+      (l.0, within (val vm) (val am) (val j) (finish (val v, val a) p.0) p.1.0 p.1.1 is l.1, rw (← e) l.2, rw (← e) l.3)
+
+  pub timed : (v a vm am j : Float) → Duration v a vm am j p → Duration v a vm am j (turned p)
+  timed v a vm am j d = rw (← same p.1.0 is) d
+
+  pub rests : (v a vm am : Float) → Rest v a vm am p → Rest v a vm am (turned p)
+  rests v a vm am r = rw (← held (finish (val v, val a) p.0) p.1.0 p.1.1 is) r
+
+  pub best : (v a vm am j : Float) → Optimal v a vm am j p → Optimal v a vm am j (turned p)
+  best v a vm am j o = rw (← same p.1.0 is) o
+
+  pub stopped : (v a j : Float) → Stopped v a j p → Stopped v a j (turned p)
+  stopped v a j r = rw (← held (finish (val v, val a) p.0) p.1.0 p.1.1 is) r
+
+  pub ramped : (j : Float) → FullJerk j p → FullJerk j (turned p)
+  ramped j f = rw (← same p.1.0 is) f
+
+  -- Without a first jerk of zero the profile is not the empty one.
+  pub shaped : (j : Float) → ¬ (p.0.1 ≡ zero) → Shaped j p → Shaped j (turned p)
+  shaped j some (inl none) = absurd (some (ap (λ q. q.0.1) none))
+  shaped j some (inr s) = inr s
+
+  -- The clause `exact` admits one of the two results at most.
+  pub signed-rejected : (v a vm am j : Float) → Ok p ≡ answered v a vm am j → ¬ (Ok (turned p) ≡ answered v a vm am j)
+  signed-rejected v a vm am j right wrong =
+      let one : p.1.0 ≡ minus = ap hold (right ∙ sym wrong) in
+      subst positive (sym is ∙ one) tt
+    where
+      hold : Result Profile motion-Error → Float
+      hold (Ok q) = q.1.0
+      hold (Err _) = of_bits binary64 0
+      positive : Float → Type 0
+      positive (fin true _ _) = ⊥
+      positive (fin false _ _) = Unit
+      positive (inf _) = Unit
+      positive (nan _ _ _) = Unit

@@ -129,6 +129,12 @@ The optimality proof, proved in AnTT as `specs.Optimal`, part of the contract `o
    exact `Optimum` for the same distance `D` and nearby limits `(v', a', j')` within factors `σ`, `σ²`,
    `σ³` (`σ = 1 + 2⁻⁴⁹ = 1 + 8·2⁻⁵²`), and `Optimality.Moves-scale` scales admissible motions by `σ`
    in both directions to bound `|T − T*| ≤ (σ − 1) T*`.
+8. **One result per input:** the result is a function of the arguments that the crate's specs define (`quickest`,
+   `answered`; the clause `exact` of `fastest` and `run_case`), refusals included. Reason: items 1 to 7 are allowances, so
+   two results could meet them all: the times can be traded where the duration is flat, and a move of 0 m could have
+   a jerk of -0.0. The cube root is the binary64 number nearest to the real root, and there is one. So
+   [equal input bits give equal result bits](determinism-and-running-time.md#deterministic). The item adds no promise
+   about the motion, and nothing is promised about bits across versions. Added on 2026-12-24.
 
 Over the reals, the optimal profile has `k = j_max` for `D > 0` (the contract states only `k ≤ j_max`), `r = min(a_max/j_max, sqrt(vp/j_max))`,
 `h = max(0, vp/a_max - r)` and `c = max(0, D/v_max - t_r(v_max))`, where `vp` is the peak velocity of the section

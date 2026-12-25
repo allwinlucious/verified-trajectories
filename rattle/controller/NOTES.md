@@ -33,6 +33,9 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
   every call.
 - Each C function gives the controller's answer, for the controller that the caller's memory stands for, and refuses
   memory that stands for none, and without a stop a request that asks for no input ([`rattle/ffi/specs/Online.antt`](../ffi/specs/Online.antt)).
+- A cycle that follows has one result (the clause `only` of `follow` and of `update`, `proofs/Single.antt`): the output and
+  the controller after it, bit for bit. `controller` names the whole new controller (`Built`). For an `update` that plans
+  this is not stated, because the contract of `plan` admits more than one motion.
 - `proofs/Loop.antt` (`one-motion`): any number of calls without a new input give the samples of one motion.
   `proofs/Passed.antt` (`passed-back`): that is so when the caller passes the commanded state back and changes nothing.
 
@@ -42,7 +45,7 @@ caller passes in another state. The headers and the Python wrapper are written b
 ## Time per call
 
 [`tests/time_controller.cpp`](../../tests/time_controller.cpp) times single calls of the C interface, here on a shared
-cloud machine (AMD EPYC 7763, 2026-12-24, the library of commit `959b571`, with every check that is described above): the
+cloud machine (AMD EPYC 7763, 2026-12-24, the library of commit `959b571`, before a cycle tried enclosures first, with every check that is described above): the
 lowest and highest median of three runs, in µs, over 2,000 planning, 20,000 following and 5,000 stop calls for one motion
 of each kind. The clock's own time is included.
 
@@ -57,7 +60,21 @@ of each kind. The clock's own time is included.
 | position, moving | 7.5–7.6 | 2.9 | 0.14 |
 | position, any state | 8.1–8.2 | 3.0–3.1 | 0.14 |
 
-An `update` samples at the exact product `k·δ` with exact numbers, without the enclosures that `sample` tries first. The
-99th percentile was at most 57 µs for an `update` that plans, 14 µs for one that follows and 0.26 µs for `stop`. These are
+Since 2026-12-25 a cycle tries the 128-bit enclosures first, as `sample` does, and takes the exact numbers only where those
+cannot tell. The two libraries, built the same way and timed in turn on a desktop PC under other load (AMD Ryzen 7 9850X3D,
+2026-12-25), gave these lowest and highest medians of three runs for an `update` that follows, in µs:
+
+| Motion | Before | With enclosures first |
+|---|---:|---:|
+| velocity, no jerk limit | 1.7–1.9 | 0.54–0.58 |
+| velocity, from rest in acceleration | 3.4–3.6 | 0.79–0.83 |
+| velocity, any state | 2.4–2.6 | 0.77–0.82 |
+| position, rest to rest, no jerk limit | 1.9–2.0 | 0.60–0.62 |
+| position, moving, no jerk limit | 1.8–1.9 | 0.59–0.62 |
+| position, rest to rest | 2.5–2.6 | 0.78–0.83 |
+| position, moving | 2.6–2.9 | 0.80–0.86 |
+| position, any state | 2.7–3.0 | 0.82–0.87 |
+
+On the cloud machine, before the change, the 99th percentile was at most 57 µs for an `update` that plans, 14 µs for one that follows and 0.26 µs for `stop`. These are
 measurements of eight motions, not a bound: `stop` can also call the slower solver of velocity control, for a state
 outside the limits.

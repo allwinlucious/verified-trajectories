@@ -7,6 +7,11 @@
 // The inputs are fixed to keep the proofs short.
 // Both pass because the end velocity may miss its target by 1e-8 m/s, whatever the change is.
 // proofs/Rejected.antt shows that the clauses added since (`even`, `full`) refuse both answers.
+//
+// `shy` keeps every promise of `with_duration` as published at commit 3e5e3b2, `even` too, and gives other bits. From
+// 0 to 1 + 2^-52 m/s in 1 s under a limit of 1 m/s², the acceleration is one rounding above the limit. `with_duration`
+// takes it, and `shy` says that there is no profile. Both met the contract, so equal inputs could give unequal
+// answers. The clause `exact` refuses it.
 
 use velocity::motion::{fastest, with_duration, Error, Profile};
 
@@ -44,6 +49,26 @@ pub fn weak<level l>(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Profile
     {
         match found {
             Ok(p) => return Ok(Profile { a: 0.5, t: p.t }),
+            Err(e) => return Err(e),
+        }
+    }
+    found
+}
+
+#[total]
+pub fn shy(t_f: f64, v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Option<Profile>, Error>
+    requires { promised.Inputs v0 vf a_max a_min }
+    requires { promised.Duration t_f }
+    ensures outcome { promised.Timed t_f v0 vf a_max a_min result }
+    ensures agrees { promised.Agrees t_f v0 vf a_max a_min result }
+    ensures even { promised.Evenly t_f v0 vf result }
+{
+    let found = with_duration(t_f, v0, vf, a_max, a_min);
+    if t_f.to_bits() == 4607182418800017408 && v0.to_bits() == 0 && vf.to_bits() == 4607182418800017409
+        && a_max.to_bits() == 4607182418800017408 && a_min.to_bits() == 13830554455654793216
+    {
+        match found {
+            Ok(_) => return Ok(None),
             Err(e) => return Err(e),
         }
     }

@@ -1,0 +1,214 @@
+-- What is proved of the search of specs/Search.antt, for every crate that runs it: each probe uses up one of the probes that
+-- `left` counts; the count that a search returns is that of the rule; and one word is the greatest that passes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from Rattle.ramps.specs use top
+from Rattle.ramps.specs.Search use Fits, cap, greatest, left, outside, probe, probes, stride, wider
+from RattleGenerated.Prelude use
+    Bool, cond, false, leb, ltb, true, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌≡◌, ◌≤◌
+from RattleTriples.Tests use T
+from native.Nat use pow-suc
+from native.Rat use leb as qleb, leb→≤, ltb as qltb, ≤→leb
+from reals.Rational.Rat use ℚ, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true, not
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- One probe
+
+-- The halvings that are left after a probe: one fewer after a midpoint.
+abbrev pub fewer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+fewer lo hi guess step n = cond ((leb guess lo || leb hi guess) && leb (hi - lo) step) (n - 1) n
+
+-- The widenings that are left after a probe: one fewer after a step below the cap.
+abbrev pub narrower : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+narrower lo hi guess step k =
+    cond ((leb guess lo || leb hi guess) && ltb step (hi - lo) && ltb step cap) (k - 1) k
+
+-- The search goes on above the probe.
+pub descends-up : (lo hi guess step n k mid s : ℕ) → lo + 1 < hi → 0 < step
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step → Fits lo hi step n k
+    → Fits mid hi s (fewer lo hi guess step n) (narrower lo hi guess step k)
+      × (left mid hi guess s (fewer lo hi guess step n) (narrower lo hi guess step k) + 1 ≤ left lo hi guess step n k)
+descends-up lo hi guess step zero k mid s a b p q fits = absurd (omega only (a, fits.0))
+descends-up lo hi guess step (suc m) zero mid s a b p q fits =
+    (grind only (a, b, p, q, fits.0, fits.1, pow-suc 2 m), grind only (a, b, p, q, fits.0, fits.1, pow-suc 2 m))
+descends-up lo hi guess step (suc m) (suc j) mid s a b p q fits =
+    (grind only (a, b, p, q, fits.0, fits.1, pow-suc 2 m, pow-suc 8 j),
+     grind only (a, b, p, q, fits.0, fits.1, pow-suc 2 m, pow-suc 8 j))
+
+-- The search goes on below the probe.
+pub descends-down : (lo hi guess step n k mid s : ℕ) → lo + 1 < hi → 0 < step
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step → Fits lo hi step n k
+    → Fits lo mid s (fewer lo hi guess step n) (narrower lo hi guess step k)
+      × (left lo mid guess s (fewer lo hi guess step n) (narrower lo hi guess step k) + 1 ≤ left lo hi guess step n k)
+descends-down lo hi guess step zero k mid s a b p q fits = absurd (omega only (a, fits.0))
+descends-down lo hi guess step (suc m) zero mid s a b p q fits =
+    (grind only (a, b, p, q, fits.0, fits.1, pow-suc 2 m), grind only (a, b, p, q, fits.0, fits.1, pow-suc 2 m))
+descends-down lo hi guess step (suc m) (suc j) mid s a b p q fits =
+    (grind only (a, b, p, q, fits.0, fits.1, pow-suc 2 m, pow-suc 8 j),
+     grind only (a, b, p, q, fits.0, fits.1, pow-suc 2 m, pow-suc 8 j))
+
+-- Every bracket of finite words fits 63 halvings and 20 widenings.
+pub fits-all : (lo hi step : ℕ) → lo < hi → hi < 9223372036854775808 → 0 < step → Fits lo hi step 63 20
+fits-all lo hi step a b c = (omega only (a, b), omega only c)
+
+-- Up to `top` the bracket is 8 steps at the cap and a rest wide: 1 + 63 + 20 + 8 + 1 = 93 probes at most.
+pub at-most-93 : (lo hi guess step : ℕ) → lo < hi → hi ≤ top → left lo hi guess step 63 20 ≤ 93
+at-most-93 lo hi guess step a b = grind only (a, b)
+
+-- Up to the word of the infinity it is 15 steps and a rest wide: 1 + 63 + 20 + 15 + 1 = 100 probes at most.
+pub at-most-100 : (lo hi guess step : ℕ) → lo < hi → hi < 9223372036854775808 → left lo hi guess step 63 20 ≤ 100
+at-most-100 lo hi guess step a b = grind only (a, b)
+
+-- ---- The count
+
+-- The count of a search that is over.
+pub count-done : (fuel lo hi guess step r : ℕ) → hi ≡ lo + 1 → 0 ≡ probes fuel lo hi guess step r
+count-done zero lo hi guess step r e = refl
+count-done (suc fuel) lo hi guess step r e = grind only e
+
+-- One probe, and the count of the search above it.
+pub count-up : (fuel lo hi guess step r mid s c : ℕ) → lo + 1 < hi
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step → mid ≤ r
+    → c ≡ probes fuel mid hi guess s r → c + 1 ≡ probes (suc fuel) lo hi guess step r
+count-up fuel lo hi guess step r mid s c a p q m e = grind only (a, p, q, m, e)
+
+-- One probe, and the count of the search below it.
+pub count-down : (fuel lo hi guess step r mid s c : ℕ) → lo + 1 < hi
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step → r < mid
+    → c ≡ probes fuel lo mid guess s r → c + 1 ≡ probes (suc fuel) lo hi guess step r
+count-down fuel lo hi guess step r mid s c a p q m e = grind only (a, p, q, m, e)
+
+-- ---- A search written as a loop, from (low, high) with the first step 1
+
+-- The words tried so far and those that are left are at most `most`.
+abbrev pub Counted : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Counted most lo hi guess step tried =
+    (n : ℕ) × (k : ℕ) × Fits lo hi step n k × (tried + left lo hi guess step n k ≤ most)
+
+-- Whatever word r of its bracket the loop ends on, the words tried so far and the count of the rest are the whole count.
+abbrev pub Tallied : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Tallied low high lo hi guess step tried =
+    (all : ℕ) → high - low ≤ all → (fuel : ℕ) × (hi - lo ≤ fuel)
+      × ((r : ℕ) → lo ≤ r → r < hi → tried + probes fuel lo hi guess step r ≡ probes all low high guess 1 r)
+
+pub counted-start : (lo hi guess : ℕ) → lo < hi → hi ≤ top → Counted 93 lo hi guess 1 0
+counted-start lo hi guess a b = (63, 20, fits-all lo hi 1 a omega omega, omega only (at-most-93 lo hi guess 1 a b))
+
+pub counted-up : (most lo hi guess step tried mid s tried' : ℕ) → lo + 1 < hi → 0 < step
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step → tried' ≡ tried + 1
+    → Counted most lo hi guess step tried → Counted most mid hi guess s tried'
+counted-up most lo hi guess step tried mid s tried' a b p q t (n, k, fits, less) =
+    let d = descends-up lo hi guess step n k mid s a b p q fits in
+    (fewer lo hi guess step n, narrower lo hi guess step k, d.0, omega only (d.1, less, t))
+
+pub counted-down : (most lo hi guess step tried mid s tried' : ℕ) → lo + 1 < hi → 0 < step
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step → tried' ≡ tried + 1
+    → Counted most lo hi guess step tried → Counted most lo mid guess s tried'
+counted-down most lo hi guess step tried mid s tried' a b p q t (n, k, fits, less) =
+    let d = descends-down lo hi guess step n k mid s a b p q fits in
+    (fewer lo hi guess step n, narrower lo hi guess step k, d.0, omega only (d.1, less, t))
+
+pub tallied-start : (low high guess : ℕ) → Tallied low high low high guess 1 0
+tallied-start low high guess all enough = (all, enough, λ r _ _. omega)
+
+pub tallied-up : (low high lo hi guess step tried mid s tried' : ℕ) → lo + 1 < hi → lo < mid
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step → tried' ≡ tried + 1
+    → Tallied low high lo hi guess step tried → Tallied low high mid hi guess s tried'
+tallied-up low high lo hi guess step tried mid s tried' a l p q t so all enough = more (so all enough)
+  where
+    more : (fuel : ℕ) × (hi - lo ≤ fuel)
+          × ((r : ℕ) → lo ≤ r → r < hi → tried + probes fuel lo hi guess step r ≡ probes all low high guess 1 r)
+        → (fuel : ℕ) × (hi - mid ≤ fuel)
+          × ((r : ℕ) → mid ≤ r → r < hi → tried' + probes fuel mid hi guess s r ≡ probes all low high guess 1 r)
+    more (zero, wide, _) = absurd (omega only (a, wide))
+    more (suc fuel, wide, same) =
+      (fuel, omega only (wide, l, a), λ r m h.
+        let one = count-up fuel lo hi guess step r mid s (probes fuel mid hi guess s r) a p q m refl in
+        let old = same r (omega only (l, m)) h in
+        let sum : tried' + probes fuel mid hi guess s r ≡ tried + (probes fuel mid hi guess s r + 1) = omega only t in
+        sum ∙ ap (λ c. tried + c) one ∙ old)
+
+pub tallied-down : (low high lo hi guess step tried mid s tried' : ℕ) → lo + 1 < hi → mid < hi
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step → tried' ≡ tried + 1
+    → Tallied low high lo hi guess step tried → Tallied low high lo mid guess s tried'
+tallied-down low high lo hi guess step tried mid s tried' a l p q t so all enough = more (so all enough)
+  where
+    more : (fuel : ℕ) × (hi - lo ≤ fuel)
+          × ((r : ℕ) → lo ≤ r → r < hi → tried + probes fuel lo hi guess step r ≡ probes all low high guess 1 r)
+        → (fuel : ℕ) × (mid - lo ≤ fuel)
+          × ((r : ℕ) → lo ≤ r → r < mid → tried' + probes fuel lo mid guess s r ≡ probes all low high guess 1 r)
+    more (zero, wide, _) = absurd (omega only (a, wide))
+    more (suc fuel, wide, same) =
+      (fuel, omega only (wide, l, a), λ r m h.
+        let one = count-down fuel lo hi guess step r mid s (probes fuel lo mid guess s r) a p q h refl in
+        let old = same r m (omega only (l, h)) in
+        let sum : tried' + probes fuel lo mid guess s r ≡ tried + (probes fuel lo mid guess s r + 1) = omega only t in
+        sum ∙ ap (λ c. tried + c) one ∙ old)
+
+pub tallied-end : (low high lo hi guess step tried : ℕ) → hi ≡ lo + 1 → Tallied low high lo hi guess step tried
+    → (all : ℕ) → high - low ≤ all → tried ≡ probes all low high guess 1 lo
+tallied-end low high lo hi guess step tried one so all enough =
+    let e = so all enough in
+    let none = count-done e.0 lo hi guess step lo one in
+    let sum : tried ≡ tried + 0 = omega in
+    sum ∙ ap (λ c. tried + c) none ∙ e.2 lo omega (omega only one)
+
+-- ---- The tests of a search as booleans
+
+of-T : (b : Bool) → T b → b ≡ true
+of-T true _ = refl
+of-T false h = absurd h
+
+of-not-T : (b : Bool) → ¬ (T b) → b ≡ false
+of-not-T true h = absurd (h tt)
+of-not-T false _ = refl
+
+pub leb-true : (x y : ℚ) → x ≼ y → qleb x y ≡ true
+leb-true x y h = of-T _ (≤→leb x y h)
+
+pub leb-false : (x y : ℚ) → y ≺ x → qleb x y ≡ false
+leb-false x y h = of-not-T _ (λ t. h (leb→≤ x y t))
+
+pub leb-of : (x y : ℚ) → qleb x y ≡ true → x ≼ y
+leb-of x y h = leb→≤ x y (subst T (sym h) tt)
+
+pub ltb-true : (x y : ℚ) → x ≺ y → qltb x y ≡ true
+ltb-true x y h = ap not (leb-false y x h)
+
+pub ltb-false : (x y : ℚ) → y ≼ x → qltb x y ≡ false
+ltb-false x y h = ap not (leb-true y x h)
+
+pub first : {A : Type 0} (b : Bool) (x y : A) → b ≡ true → cond b x y ≡ x
+first b x y e = ap (λ z. cond z x y) e
+
+pub second : {A : Type 0} (b : Bool) (x y : A) → b ≡ false → cond b x y ≡ y
+second b x y e = ap (λ z. cond z x y) e
+
+-- ---- The greatest word that passes
+
+cases : (a b : ℕ) → (a ≤ b) ⊎ (b < a)
+cases a b = omega
+
+last : (b : Bool) (n g r : ℕ) → n ≡ r → (b ≡ true) ⊎ (g ≡ r) → cond b n g ≡ r
+last true n g r e _ = e
+last false n g r e (inl bad) = absurd (false≢true bad)
+last false n g r e (inr f) = f
+
+pub is-greatest : (test : ℕ → Bool) (n r : ℕ) → r < n → (r ≡ 0) ⊎ (test r ≡ true)
+    → ((m : ℕ) → r < m → m < n → test m ≡ false) → greatest n test ≡ r
+unfolding greatest
+is-greatest test zero r lt _ _ = absurd omega
+is-greatest test (suc n) r lt fits above = elim (cases n r) [
+    | inl le ↦
+      let e : n ≡ r = omega in
+      last (test n) n (greatest n test) r e (elim fits [
+        | inl z ↦ inr (subst (λ k. greatest k test ≡ r) (sym (e ∙ z)) (sym z))
+        | inr t ↦ inl (ap test e ∙ t)
+      ])
+    | inr more ↦
+      let within : n < suc n = omega in
+      ap (λ b. cond b n (greatest n test)) (above n more within)
+      ∙ is-greatest test n r more fits (λ m a b. let c : m < suc n = omega in above m a c)
+  ]

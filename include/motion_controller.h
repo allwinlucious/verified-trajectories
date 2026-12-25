@@ -11,6 +11,11 @@
  *     take uninitialized memory. A motion_controller_init that is refused writes nothing, so check
  *     what it returns, or start from "motion_controller c = {0};": update and stop refuse zeros.
  *   - The structs of one call do not overlap.
+ *   - CALLS ON ONE CONTROLLER DO NOT OVERLAP IN TIME, from any threads. An update writes the whole
+ *     controller back at its end, so a stop that another thread asks for during it would be lost. To
+ *     stop from another thread, set an atomic flag there, and let the thread that calls update look
+ *     at it before each update and call motion_controller_stop itself; or hold one lock around every
+ *     call.
  * Initialized memory of any content is safe to pass: the call answers or refuses. */
 #ifndef MOTION_CONTROLLER_H
 #define MOTION_CONTROLLER_H

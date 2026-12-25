@@ -1,0 +1,57 @@
+-- Each clause `exact`: the contract's own descriptions leave one value, and that value is the function of the specs.
+
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleTriples.Tests use T
+from Rattle.velocity.types use motion-Error, TrajectoryDuration
+from Rattle.velocity.specs use
+    Long, Planned, Refused, Short, a_star, admits, fast_time, horizon, long, planned, steady_rate, t_star, timed
+from native.Rat use leb, leb→≤, ltb, ≤→leb
+from reals.Rational.Rat use ℚ, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, not, true
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+not-true : (b : Bool) → ¬ (T b) → not b ≡ true
+not-true true h = absurd (h tt)
+not-true false _ = refl
+
+not-false : (b : Bool) → T b → not b ≡ false
+not-false true _ = refl
+not-false false h = absurd h
+
+pub ltb-true : (x y : ℚ) → x < y → ltb x y ≡ true
+ltb-true x y h = not-true (leb y x) (λ t. h (leb→≤ y x t))
+
+pub ltb-false : (x y : ℚ) → y ≤ x → ltb x y ≡ false
+ltb-false x y h = not-false (leb y x) (≤→leb y x h)
+
+pub decided : (v0 vf a : Float) (b : Bool) → (b ≡ true → Long v0 vf a) → (b ≡ false → Short v0 vf a)
+    → b ≡ long v0 vf a
+decided v0 vf a true above _ = sym (ltb-true _ _ (above refl))
+decided v0 vf a false _ below = sym (ltb-false _ _ (below refl))
+
+pub planned-is : (v0 vf hi lo : Float) (r : Result (Float × Float) motion-Error)
+    → Planned v0 vf hi lo r → r ≡ planned v0 vf hi lo
+planned-is v0 vf hi lo (Ok (a, t)) p =
+    (λ i. Ok (p.0 i, p.1 i))
+    ∙ sym (ap (λ b. cond b (Err TrajectoryDuration) (Ok (a_star v0 vf hi lo, fast_time v0 vf hi lo)))
+        (ltb-false _ _ p.2))
+planned-is v0 vf hi lo (Err e) p =
+    ap Err p.0
+    ∙ sym (ap (λ b. cond b (Err TrajectoryDuration) (Ok (a_star v0 vf hi lo, fast_time v0 vf hi lo)))
+        (ltb-true _ _ p.1))
+
+abbrev choice : Float → Float → Float → Float → Float → Option (Float × Float)
+choice t_f v0 vf hi lo =
+    cond (admits hi lo (steady_rate t_f v0 vf)) (some (steady_rate t_f v0 vf, t_f)) none
+
+pub refused-is : (t_f v0 vf hi lo : Float) (e : motion-Error) → Refused v0 vf hi lo e
+    → Err e ≡ timed t_f v0 vf hi lo
+refused-is t_f v0 vf hi lo e p =
+    ap Err p.0 ∙ sym (ap (λ b. cond b (Err TrajectoryDuration) (Ok (choice t_f v0 vf hi lo))) (ltb-true _ _ p.1))
+
+pub timed-is : (t_f v0 vf hi lo : Float) (found : Option (Float × Float)) → t_star v0 vf hi lo ≤ horizon
+    → found ≡ choice t_f v0 vf hi lo → Ok found ≡ timed t_f v0 vf hi lo
+timed-is t_f v0 vf hi lo found p is =
+    ap Ok is ∙ sym (ap (λ b. cond b (Err TrajectoryDuration) (Ok (choice t_f v0 vf hi lo))) (ltb-false _ _ p))

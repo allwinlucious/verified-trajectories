@@ -1,0 +1,92 @@
+-- One answer: every result as a function of the arguments. These say which words come back, and nothing about
+-- motions: that is what `Answer` is for. Each names one value, so two calls with the same bits give the same bits.
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use
+    Bool, Err, Ok, Result, cond, eqb, false, leb, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌||◌, ◌≤◌
+from Rattle.ramps.specs use top, value
+from Rattle.ramps.specs.Search use greatest
+from Rattle.recovery.types use solve-Error, InvalidInput, TrajectoryDuration, VelocityRange
+from native.Rat use leb as qleb, ltb as qltb
+from reals.Rational.Rat use ℚ, neg, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Option use Option, none, some
+
+-- ---- The word of a phase
+
+-- Whether v ≤ q, or v ≤ sqrt(q) if `root`.
+abbrev pub low : Bool → ℚ → ℚ → Bool
+low false v q = qleb v q
+low true v q = qltb v 𝟘 || qleb (v ⊠ v) q
+
+-- The largest binary64 word t below the encoding of 2^44 with x + y t ≤ q, or with x + y t ≤ sqrt(q) if `root`.
+abbrev pub word : ℚ → ℚ → ℚ → Bool → ℕ
+word x y q root = greatest top (λ n. low root (x ⊞ y ⊠ value n) q)
+
+-- ---- The answer of `recover`
+
+abbrev pub falling : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+falling v a hi n p j =
+    qltb p a || (qleb n a && cond (qleb 𝟘 a) (qltb 𝟘 ((j ⊞ j) ⊠ (v ⊟ hi) ⊞ a ⊠ a)) (qltb hi v))
+
+abbrev pub through : ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ × ℕ)
+through v a hi n j =
+    let jj = j ⊞ j in
+    let w = jj ⊠ (v ⊟ hi) ⊞ a ⊠ a in
+    let m = neg n in
+    let jm = jj ⊠ m in
+    let rest = w ⊟ n ⊠ n in
+    let held = (m ⊞ m) ⊠ (a ⊟ n) ⊞ rest in
+    let room = (7000 // 1) ⊠ j ⊟ a in
+    cond (qleb w (n ⊠ n))
+      (cond (qleb 𝟘 room && qleb w (room ⊠ room)) (some (word (neg a) j w true, 0)) none)
+      (cond (qleb held ((7000 // 1) ⊠ jm)) (some (word n j a false, word 𝟘 jm rest false)) none)
+
+abbrev pub fallen : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ × ℕ)
+fallen v a lo hi n p j =
+    let jj = j ⊞ j in
+    let w = jj ⊠ (v ⊟ hi) ⊞ a ⊠ a in
+    let u = jj ⊠ (v ⊟ lo) ⊞ a ⊠ a ⊟ p ⊠ p in
+    let jp = jj ⊠ p in
+    let steep = (p ⊞ p) ⊠ (a ⊟ p) ⊟ u in
+    cond (qltb p a)
+      (cond (qleb u 𝟘)
+        (cond (qleb steep ((7000 // 1) ⊠ jp)) (some (word p j a false, word 𝟘 jp (neg u) false)) none)
+        (cond (qleb w 𝟘)
+          (cond (qleb (a ⊟ p) ((7000 // 1) ⊠ j)) (some (word p j a false, 0)) none)
+          (through v a hi n j)))
+      (through v a hi n j)
+
+abbrev pub reply : Bool → Option (ℕ × ℕ) → Result (ℕ × ℕ × Bool) solve-Error
+reply rising none = Err TrajectoryDuration
+reply rising (some (x, y)) = Ok (x, y, rising)
+
+abbrev pub finite : ℕ → Bool
+finite x = ltb (x % (2 ^ 63)) 9218868437227405312
+
+-- In [1e-6, 1e9). The lower end is the exact binary64 encoding of 1e-6.
+abbrev pub sized : ℚ → Bool
+sized x = qleb (4722366482869645 // 4722366482869645213696) x && qltb x (1000000000 // 1)
+
+abbrev pub valid : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+valid v0 a0 vlo vhi alo ahi j =
+    finite v0 && finite a0 && sized (neg (value vlo)) && sized (value vhi)
+    && sized (neg (value alo)) && sized (value ahi) && sized (value j)
+
+abbrev pub wide : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+wide lo hi n p j =
+    qleb (p ⊠ p) ((j ⊞ j) ⊠ (hi ⊟ lo)) && qleb (n ⊠ n) ((j ⊞ j) ⊠ (hi ⊟ lo))
+
+abbrev pub fastest_of : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Result (ℕ × ℕ × Bool) solve-Error
+fastest_of v a lo hi n p j =
+    cond (falling v a hi n p j) (reply false (fallen v a lo hi n p j))
+      (cond (falling (neg v) (neg a) (neg lo) (neg p) (neg n) j)
+        (reply true (fallen (neg v) (neg a) (neg hi) (neg lo) (neg p) (neg n) j))
+        (Ok (0, 0, false)))
+
+abbrev pub answered : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (ℕ × ℕ × Bool) solve-Error
+answered v0 a0 vlo vhi alo ahi j =
+    cond (valid v0 a0 vlo vhi alo ahi j)
+      (cond (wide (value vlo) (value vhi) (value alo) (value ahi) (value j))
+        (fastest_of (value v0) (value a0) (value vlo) (value vhi) (value alo) (value ahi) (value j))
+        (Err VelocityRange))
+      (Err InvalidInput)

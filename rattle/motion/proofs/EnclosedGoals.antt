@@ -4,11 +4,12 @@ mod EnclosedGoals ⦃this_target : ThisTarget⦄ where
 -- The answers to the goals of src/near.rt, from the lemmas in Enclosed.
 from RattleGenerated.Prelude use Bool, Ok, false, true, ℕ, ◌≡◌, ◌≢◌, ◌+◌, ◌-◌, ◌<◌
 from Rattle.motion.crate.needs use
-    near-advance-returns-goal, near-below-below-requires-clause-low-goal, near-below-returns-goal,
+    cycles-ended-returns-in-Some-goal, cycles-ended-returns-in-Some-clause-back-goal,
+    near-advance-returns-goal, near-below-below-rest-requires-clause-low-goal, near-below-returns-goal,
     near-turned-returns-goal, near-at-loop-i-init-goal, near-at-loop-i-preserved-goal, near-at-returns-then-at_most-goal,
-    near-at-returns-goal, near-at-returns-then-not-at_most-goal, near-toward-below-r-requires-clause-low-goal, near-toward-below-r-else-up-requires-clause-low-goal,
-    near-toward-returns-goal, near-state-toward-a-requires-clause-positive-goal, near-state-toward-v-requires-clause-positive-goal,
-    near-state-toward-p-requires-clause-positive-goal, near-state-returns-goal, near-empty-returns-then-at_most-eq-goal
+    near-at-returns-goal, near-at-returns-then-not-at_most-goal, near-toward-below-found-requires-clause-low-goal, near-toward-below-found-else-up-requires-clause-low-goal,
+    near-toward-returns-goal, near-given-toward-got_a-requires-clause-positive-goal, near-given-toward-got_v-requires-clause-positive-goal,
+    near-given-toward-got_p-requires-clause-positive-goal, near-given-returns-goal, near-state-returns-goal, near-state_at-returns-goal, near-empty-returns-then-at_most-eq-goal
 from Rattle.motion.crate.proofs.Enclosed use
     advanced, at_start, held, lower, misses, part_phase, passes, past_end, placed, plain, remaining, rounded_down, rounded_up,
     same, starts, told, turned_down, turned_none, turned_up, unmoved, whole_phase, wider
@@ -18,14 +19,23 @@ from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
 from Rattle.motion.crate.proofs.Facts use of_path
 from Rattle.motion.specs use
-    advance, exact, infinity, sign, six-jj, state-is, State3, target, value, velocity_row, walked, Sampled, Toward, Under
+    advance, exact, infinity, sign, six-jj, state-is, State3, target, value, velocity_row, walked, Given, Sampled, Scale, Toward, Under, moment
 from Prim.Native.Nat use ◌^◌
 from native.Rat use leb→≤, mul-pos, total, ≤→leb, ≤_antisymm
 from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
-from std.Bool use cond, false≢true
+from std.Bool use beq, cond, false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 from Rattle.motion.crate.proofs.Facts use to_path
+
+-- The tests of a match on a known boolean.
+is-true : (b : Bool) → beq b true ≡ true → b ≡ true
+is-true true _ = refl
+is-true false e = absurd (false≢true e)
+
+is-false : (b : Bool) → beq b false ≡ true → b ≡ false
+is-false true e = absurd (false≢true e)
+is-false false _ = refl
 
 pub yes_of : (x y : ℚ) → leb x y ≡ true → x ≼ y
 yes_of x y e = leb→≤ x y (of_path (leb x y) e)
@@ -53,11 +63,11 @@ near-advance-returns k b =
     let all = advanced (sign k.args.jerk) l a w d b K k.turned-k.ensures.value in
     (k.plus-next_a.ensures.value ∙ all.0, step_w ∙ all.1, ap (λ x. b ⊞ x) step_d ∙ all.2)
 
-pub near-below-below-requires-clause-low {𝓁} : near-below-below-requires-clause-low-goal {𝓁}
-near-below-below-requires-clause-low k =
+pub near-below-below-rest-requires-clause-low {𝓁} : near-below-below-rest-requires-clause-low-goal {𝓁}
+near-below-below-rest-requires-clause-low k =
     let p = k.times.ensures.value ∙ ap (λ x. k.args.y.now ⊠ x)
         (k.sub.ensures.value ∙ ap (λ x. x ⊟ k.args.b.now) k.decode.ensures.value) in
-    passes _ _ _ _ _ p (yes_of _ _ (sym (told k.at_most.ensures.value k.in_ok-at_most.is) ∙ k.if-at_most.is))
+    passes _ _ _ _ _ p (yes_of _ _ (sym (told k.at_most.ensures.value k.in-Some.is) ∙ k.if-low.is))
 
 pub near-below-returns {𝓁} : near-below-returns-goal {𝓁}
 near-below-returns k =
@@ -66,14 +76,14 @@ near-below-returns k =
     let mid = k.probe-next.result.0 in
     let p = k.times.ensures.value ∙ ap (λ x. y ⊠ x)
         (k.sub.ensures.value ∙ ap (λ x. x ⊟ k.args.b.now) k.decode.ensures.value) in
-    let asked = sym (told k.at_most.ensures.value k.in_ok-at_most.is) in
-    elim k.if-at_most.branch [
+    let asked = sym (told k.at_most.ensures.value k.in-Some.is) in
+    elim k.if-low.branch [
       | inl w ↦ λ x e.
-        wider M y k.args.lo mid k.args.hi x k.probe-next.ensures.above (w.below.ensures.value x (sym w.value-is ∙ e))
+        wider M y k.args.lo mid k.args.hi x k.probe-next.ensures.above (w.below-rest.ensures.value x (sym w.rest-field-0-is ∙ e))
       | inr w ↦ λ x e.
         lower M y k.args.lo mid k.args.hi x k.probe-next.ensures.below
-            (misses _ _ _ _ _ p (no_of _ _ (asked ∙ w.if-at_most.is)))
-            (w.below-else-at_most.ensures.value x (sym w.value-is ∙ e))
+            (misses _ _ _ _ _ p (no_of _ _ (asked ∙ w.if-low.is)))
+            (w.below-rest-else-low.ensures.value x (sym w.rest-field-0-is ∙ e))
     ]
 
 pub near-turned-returns {𝓁} : near-turned-returns-goal {𝓁}
@@ -195,17 +205,17 @@ near-at-returns k r e =
 
 -- ---- Rounding.
 
-pub near-toward-below-r-requires-clause-low {𝓁} : near-toward-below-r-requires-clause-low-goal {𝓁}
-near-toward-below-r-requires-clause-low k =
+pub near-toward-below-found-requires-clause-low {𝓁} : near-toward-below-found-requires-clause-low-goal {𝓁}
+near-toward-below-found-requires-clause-low k =
     let is = k.plus-whole.ensures.value ∙ ap (λ x. x ⊞ k.args.d) k.times.ensures.value in
     fits_zero _ _ (subst (λ x. Q0 ≼ x) is (subst (λ x. x ≼ k.plus-whole.result) (k.zero.ensures.value ∙ zero-// _)
-        (yes_of _ _ (sym (told k.at_most-up.ensures.value k.in_ok-up.is) ∙ k.if-up.is))))
+        (yes_of _ _ (sym (told k.at_most.ensures.value k.in-Some.is) ∙ k.if-up.is))))
 
-pub near-toward-below-r-else-up-requires-clause-low {𝓁} : near-toward-below-r-else-up-requires-clause-low-goal {𝓁}
-near-toward-below-r-else-up-requires-clause-low k =
+pub near-toward-below-found-else-up-requires-clause-low {𝓁} : near-toward-below-found-else-up-requires-clause-low-goal {𝓁}
+near-toward-below-found-else-up-requires-clause-low k =
     let is = k.plus-whole.ensures.value ∙ ap (λ x. x ⊞ k.args.d) k.times.ensures.value in
     let low : k.plus-whole.result ≺ Q0 = subst (λ x. k.plus-whole.result ≺ x) (k.zero.ensures.value ∙ zero-// _)
-        (no_of _ _ (sym (told k.at_most-up.ensures.value k.in_ok-up.is) ∙ k.if-up.is)) in
+        (no_of _ _ (sym (told k.at_most.ensures.value k.in-Some.is) ∙ k.if-up.is)) in
     let le = total Q0 k.plus-whole.result low in
     fits_zero _ _ (lin (is & le & multiple k.args.y.now k.minus-else-up.ensures.value & k.minus.ensures.value) (reify atom) unfold follows in tt)
 
@@ -214,20 +224,20 @@ near-toward-returns k x e =
     let y = k.args.y.now in
     let d = k.args.d in
     let W = y ⊠ value k.args.b ⊞ d in
+    let R = k.in-Some-found.field-0 in
     let here : k.plus-whole.result ≡ W =
         k.plus-whole.ensures.value ∙ ap (λ z. z ⊞ d) (k.times.ensures.value ∙ ap (λ z. y ⊠ z) k.decode-base.ensures.value) in
-    let asked = sym (told k.at_most-up.ensures.value k.in_ok-up.is) in
+    let asked = sym (told k.at_most.ensures.value k.in-Some.is) in
     let none = k.zero.ensures.value ∙ zero-// _ in
     let far = k.if-r-eq9218868437227405312.is in
     elim k.if-up.branch [
       | inl u ↦
         let sign : Q0 ≼ W = subst (λ z. z ≼ W) none (subst (λ z. k.zero.result ≼ z) here (yes_of _ _ (asked ∙ u.if-up.is))) in
-        let under : Under W y 0 infinity k.if-up.r =
-            subst (Under W y 0 infinity) (sym u.r-is)
-              (subst (λ z. Under (y ⊠ z ⊞ d) y 0 infinity u.in_ok-r.field-0) k.decode-base.ensures.value
-                (u.below-r.ensures.value _ u.in_ok-r.is)) in
+        let under : Under W y 0 infinity R =
+            subst (λ z. Under (y ⊠ z ⊞ d) y 0 infinity R) k.decode-base.ensures.value
+                (u.below-found.ensures.value _ (sym u.found-field-0-is ∙ k.in-Some-found.is)) in
         elim k.after-if-up.branch [
-          | inl z ↦ subst (λ w. Toward w y W) (same (sym z.value-is ∙ e)) (rounded_up W y _ k.requires.positive sign under far)
+          | inl z ↦ subst (λ w. Toward w y W) (same (sym (ap (λ v. v.0) z.value-is) ∙ e)) (rounded_up W y _ k.requires.positive sign under far)
           | inr z ↦ absurd (false≢true (sym z.if-up-2.is ∙ u.if-up.is))
         ]
       | inr u ↦
@@ -236,74 +246,91 @@ near-toward-returns k x e =
         let is : M ≡ qneg W =
             lin (u.minus.ensures.value & multiple y u.minus-else-up.ensures.value & multiple y k.decode-base.ensures.value)
                 (reify atom) unfold follows in tt in
-        let under : Under M y 0 infinity k.if-up.r =
-            subst (Under M y 0 infinity) (sym u.r-is) (u.below-r-else-up.ensures.value _ u.in_ok-r-2.is) in
+        let under : Under M y 0 infinity R =
+            u.below-found-else-up.ensures.value _ (sym u.found-field-0-is ∙ k.in-Some-found.is) in
         elim k.after-if-up.branch [
           | inl z ↦
-            let zero' : k.if-up.r ≡ 0 = elim z.after-if-up-2.branch [
+            let zero' : R ≡ 0 = elim z.after-if-up-2.branch [
                 | inl bad ↦ absurd (false≢true (sym u.if-up.is ∙ bad.if-up-2.is))
                 | inr good ↦ good.if-r-eq0.is
               ] in
-            subst (λ w. Toward w y W) (same (sym z.value-is ∙ e))
+            subst (λ w. Toward w y W) (same (sym (ap (λ v. v.0) z.value-is) ∙ e))
                 (rounded_down W M y _ _ k.requires.positive sign is under far (inr (zero', zero')))
           | inr z ↦
-            subst (λ w. Toward w y W) (same (sym z.value-is ∙ e))
+            subst (λ w. Toward w y W) (same (sym (ap (λ v. v.0) z.value-is) ∙ e))
                 (rounded_down W M y _ _ k.requires.positive sign is under far (inl (refl, z.if-r-eq0.is)))
         ]
     ]
 
 -- ---- The whole.
 
-pub near-state-toward-a-requires-clause-positive {𝓁} : near-state-toward-a-requires-clause-positive-goal {𝓁}
-near-state-toward-a-requires-clause-positive k = subst (λ z. Q0 ≺ z) (sym k.constant.ensures.value) one_pos
+pub near-given-toward-got_a-requires-clause-positive {𝓁} : near-given-toward-got_a-requires-clause-positive-goal {𝓁}
+near-given-toward-got_a-requires-clause-positive k = subst (λ z. Q0 ≺ z) (sym k.constant.ensures.value) one_pos
 
-pub near-state-toward-v-requires-clause-positive {𝓁} : near-state-toward-v-requires-clause-positive-goal {𝓁}
-near-state-toward-v-requires-clause-positive k =
-    subst (λ z. z ≺ k.decode-j.result) (k.zero-2.ensures.value ∙ zero-// _)
-        (no_of _ _ (sym (told k.at_most-2.ensures.value k.in_ok-at_most-2.is) ∙ k.if-at_most.is))
+pub near-given-toward-got_v-requires-clause-positive {𝓁} : near-given-toward-got_v-requires-clause-positive-goal {𝓁}
+near-given-toward-got_v-requires-clause-positive k =
+    subst (λ z. z ≺ k.decode-j.result) (k.zero.ensures.value ∙ zero-// _)
+        (no_of _ _ (sym (told k.at_most.ensures.value k.in-Some.is) ∙ is-false _ k.if-at_most-eq0.is))
 
-pub near-state-toward-p-requires-clause-positive {𝓁} : near-state-toward-p-requires-clause-positive-goal {𝓁}
-near-state-toward-p-requires-clause-positive k =
+pub near-given-toward-got_p-requires-clause-positive {𝓁} : near-given-toward-got_p-requires-clause-positive-goal {𝓁}
+near-given-toward-got_p-requires-clause-positive k =
     let pos : Q0 ≺ k.decode-j.result =
-        subst (λ z. z ≺ k.decode-j.result) (k.zero-2.ensures.value ∙ zero-// _)
-            (no_of _ _ (sym (told k.at_most-2.ensures.value k.in_ok-at_most-2.is) ∙ k.if-at_most.is)) in
+        subst (λ z. z ≺ k.decode-j.result) (k.zero.ensures.value ∙ zero-// _)
+            (no_of _ _ (sym (told k.at_most.ensures.value k.in-Some.is) ∙ is-false _ k.if-at_most-eq0.is)) in
     let six : Q0 ≺ k.constant-2.result = subst (λ z. Q0 ≺ z) (sym k.constant-2.ensures.value) six_pos in
     subst (λ z. Q0 ≺ z) (sym k.times-2.ensures.value)
         (mul-pos _ _ six (subst (λ z. Q0 ≺ z) (sym k.times.ensures.value) (mul-pos _ _ pos pos)))
 
-pub near-state-returns {𝓁} : near-state-returns-goal {𝓁}
-near-state-returns k out e =
+pub near-given-returns {𝓁} : near-given-returns-goal {𝓁}
+near-given-returns k out e =
     let tr = k.args.tr.now in
-    let bits = k.to_bits.ensures.value in
-    let time : k.decode-time.result ≡ value (to_bits k.args.t) = k.decode-time.ensures.value ∙ ap value bits in
-    let late : Q0 ≼ value (to_bits k.args.t) =
-        subst (λ z. Q0 ≼ z) time (subst (λ z. z ≼ k.decode-time.result) (k.zero.ensures.value ∙ zero-// _)
-            (yes_of _ _ (sym (told k.at_most.ensures.value k.in_ok-at_most.is) ∙ k.if-not-at_most.is))) in
     let J : k.decode-j.result ≡ value tr.j = k.decode-j.ensures.value in
     let scale : Q0 ≺ value tr.j =
-        subst (λ z. Q0 ≺ z) J (subst (λ z. z ≺ k.decode-j.result) (k.zero-2.ensures.value ∙ zero-// _)
-            (no_of _ _ (sym (told k.at_most-2.ensures.value k.in_ok-at_most-2.is) ∙ k.if-at_most.is))) in
-    let s : State3 = exact tr (value (to_bits k.args.t)) in
-    let r = k.in_ok-end.field-0 in
+        subst (λ z. Q0 ≺ z) J (subst (λ z. z ≺ k.decode-j.result) (k.zero.ensures.value ∙ zero-// _)
+            (no_of _ _ (sym (told k.at_most.ensures.value k.in-Some.is) ∙ is-false _ k.if-at_most-eq0.is))) in
+    let s : State3 = exact tr k.args.time.now in
+    let r = k.in-Some-at.field-0 in
     let now : state-is r.0 r.1 (six-jj tr ⊠ value r.3 ⊞ r.2) s =
-        subst (λ z. state-is r.0 r.1 (six-jj tr ⊠ value r.3 ⊞ r.2) (exact tr z)) time (k.at-end.ensures.value r k.in_ok-end.is) in
-    let ta : Toward k.in_ok-a.field-0 (1 // (2 ^ 0)) s.0 =
-        subst (Toward k.in_ok-a.field-0 (1 // (2 ^ 0))) (plain _ _ _ now.0)
-            (subst (λ y. Toward k.in_ok-a.field-0 y (y ⊠ value 0 ⊞ r.0)) k.constant.ensures.value
-                (k.toward-a.ensures.value _ k.in_ok-a.is)) in
-    let tv : Toward k.in_ok-v.field-0 (value tr.j) s.1 =
-        subst (Toward k.in_ok-v.field-0 (value tr.j)) (plain _ _ _ now.1)
-            (subst (λ y. Toward k.in_ok-v.field-0 y (y ⊠ value 0 ⊞ r.1)) J (k.toward-v.ensures.value _ k.in_ok-v.is)) in
+        k.at.ensures.value r k.in-Some-at.is in
+    let ta : Toward k.in-Some-got_a.field-0 (1 // (2 ^ 0)) s.0 =
+        subst (Toward k.in-Some-got_a.field-0 (1 // (2 ^ 0))) (plain _ _ _ now.0)
+            (subst (λ y. Toward k.in-Some-got_a.field-0 y (y ⊠ value 0 ⊞ r.0)) k.constant.ensures.value
+                (k.toward-got_a.ensures.value _ k.in-Some-got_a.is)) in
+    let tv : Toward k.in-Some-got_v.field-0 (value tr.j) s.1 =
+        subst (Toward k.in-Some-got_v.field-0 (value tr.j)) (plain _ _ _ now.1)
+            (subst (λ y. Toward k.in-Some-got_v.field-0 y (y ⊠ value 0 ⊞ r.1)) J (k.toward-got_v.ensures.value _ k.in-Some-got_v.is)) in
     let six : k.times-2.result ≡ six-jj tr =
         k.times-2.ensures.value ∙ λ n. k.constant-2.ensures.value n ⊠ (k.times.ensures.value ∙ λ m. J m ⊠ J m) n in
-    let tp : Toward k.in_ok-p.field-0 (six-jj tr) s.2 =
-        subst (Toward k.in_ok-p.field-0 (six-jj tr)) now.2
-            (subst (λ y. Toward k.in_ok-p.field-0 y (y ⊠ value r.3 ⊞ r.2)) six (k.toward-p.ensures.value _ k.in_ok-p.is)) in
-    subst (λ out. Sampled tr k.args.t (Ok out)) (same e)
-        ((k.requires.1, late), scale,
-         (k.in_ok-p.field-0, k.in_ok-v.field-0, k.in_ok-a.field-0, tp, tv, ta,
-          k.from_bits.ensures.value, k.from_bits-2.ensures.value, k.from_bits-3.ensures.value),
-         k.requires.0)
+    let tp : Toward k.in-Some-got_p.field-0 (six-jj tr) s.2 =
+        subst (Toward k.in-Some-got_p.field-0 (six-jj tr)) now.2
+            (subst (λ y. Toward k.in-Some-got_p.field-0 y (y ⊠ value r.3 ⊞ r.2)) six (k.toward-got_p.ensures.value _ k.in-Some-got_p.is)) in
+    subst (λ out. Scale tr × Given out tr s) (same e)
+        (scale,
+         (k.in-Some-got_p.field-0, k.in-Some-got_v.field-0, k.in-Some-got_a.field-0, tp, tv, ta,
+          k.from_bits.ensures.value, k.from_bits-2.ensures.value, k.from_bits-3.ensures.value))
+
+pub near-state-returns {𝓁} : near-state-returns-goal {𝓁}
+near-state-returns k out e =
+    let time : k.decode-time.result ≡ value (to_bits k.args.t) =
+        k.decode-time.ensures.value ∙ ap value k.to_bits.ensures.value in
+    let late : Q0 ≼ value (to_bits k.args.t) =
+        subst (λ z. Q0 ≼ z) time (subst (λ z. z ≼ k.decode-time.result) (k.zero.ensures.value ∙ zero-// _)
+            (yes_of _ _ (sym (told k.at_most.ensures.value k.in-Some.is) ∙ is-true _ k.if-at_most-eq.is))) in
+    let known = k.given.ensures.value out e in
+    ((k.requires.1, late), known.0, subst (λ z. Given out k.args.tr.now (exact k.args.tr.now z)) time known.1, k.requires.0)
+
+pub near-state_at-returns {𝓁} : near-state_at-returns-goal {𝓁}
+near-state_at-returns k out e =
+    let δ = k.args.cycle in
+    let word : k.to_bits-bits.result ≡ to_bits δ = k.to_bits-bits.ensures.value in
+    let late : Q0 ≼ value (to_bits δ) =
+        subst (λ z. Q0 ≼ z) (k.decode.ensures.value ∙ ap value word)
+            (subst (λ z. z ≼ k.decode.result) (k.zero.ensures.value ∙ zero-// _)
+              (yes_of _ _ (sym (told k.at_most.ensures.value k.in-Some.is) ∙ is-true _ k.if-at_most-eq.is))) in
+    let known = k.given.ensures.value out e in
+    let time : k.moment.result ≡ moment k.args.count (to_bits δ) =
+        k.moment.ensures.value ∙ ap (moment k.args.count) word in
+    ((k.requires.1, late), known.0, subst (λ z. Given out k.args.tr.now (exact k.args.tr.now z)) time known.1, k.requires.0)
 
 pub near-empty-returns-then-at_most-eq {𝓁} : near-empty-returns-then-at_most-eq-goal {𝓁}
 near-empty-returns-then-at_most-eq k _ =
@@ -314,3 +341,11 @@ near-empty-returns-then-at_most-eq k _ =
     let above = subst (λ z. z ≼ k.args.x.now) (k.zero-then-at_most-eq.ensures.value ∙ zero-// _)
         (yes_of _ _ (sym (told k.at_most-then-at_most-eq.ensures.value k.in-Some-at_most.is) ∙ yes₂)) in
     ≤_antisymm _ _ below above ∙ sym (zero-// _)
+
+-- ---- Whether a motion has ended, where the enclosures tell.
+
+pub cycles-ended-returns-in-Some {𝓁} : cycles-ended-returns-in-Some-goal {𝓁}
+cycles-ended-returns-in-Some k h = yes_of _ _ (sym (told k.ended.ensures.value k.in-Some.is) ∙ h)
+
+pub cycles-ended-returns-in-Some-clause-back {𝓁} : cycles-ended-returns-in-Some-clause-back-goal {𝓁}
+cycles-ended-returns-in-Some-clause-back k h = no_of _ _ (sym (told k.ended.ensures.value k.in-Some.is) ∙ h)

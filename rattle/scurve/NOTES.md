@@ -78,8 +78,16 @@ slower than any real one, a refusal where a real motion takes at most 7000 s, an
 input; and on one input each, standing still, a jerk that does nothing, twice the jerk limit, and `None` or a refusal where
 there is an answer.
 
-What stays open: the ramp of a fastest profile near `t/2` is fixed only to about a relative `7e-8`, because the end velocity barely
+Those clauses fix the ramp of a fastest profile near `t/2` only to about a relative `7e-8`, because the end velocity barely
 depends on it there; duration, end velocity and jerk are fixed to a few roundings.
+
+**One result per input.** The clause `exact` of every function of `src/motion.rt`, and of `within`, says that the result is a
+function of the arguments, defined in [`specs/One.antt`](specs/One.antt): the arithmetic of the program over the binary64
+model, with `within` as a comparison over the rationals. The code is in the strict dialect, so the default tactic proves
+all but two of these clauses; those two are in [`proofs/One.antt`](proofs/One.antt). The clauses say which bits come back from
+this version, and nothing about motions. A program that answers with a jerk of -0.0 for a move from 0 to 0 met all the
+older clauses (`signed_zero` in [`tests/attacks/scurve`](../../tests/attacks/scurve/src/attack.rt)); `exact` refuses it.
+The recursions of `src/exact.rt` have no proved bound beyond their termination measure.
 
 ## Verification
 
@@ -104,5 +112,8 @@ Tests on the built binary, using exact fractions: 86,430 cases for each of the s
 errors of the range, and durations around capacity), no failures. On the seed-3 run the worst fastest duration
 was 1.34 units of `2⁻⁵²` from `T*`, the peak exceeded `a_max` by at most `1.38u`, the endpoint missed by at
 most `5.38u·Δv` (changes above `2⁻⁵⁰⁰`), and no accepted duration had `Δv` above `(1 + 1.73u) C`.
+
+After `exact` was added the binary is the same file. It was run again on 20,063 cases of `tests/cases.py scurve`, on 60,000 small changes
+under limits near `1e9` and `1e-6`, and by `tests/range_test.py scurve` on 46,430: no failures.
 
 The comparison with Ruckig over this range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md).

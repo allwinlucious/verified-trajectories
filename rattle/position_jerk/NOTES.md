@@ -33,6 +33,15 @@ the input test and returns `ErrorInvalidInput` otherwise. [Specification](../../
   `k = j_max` for `D > 0`. `Valid` keeps its floor, under which a profile with `k = 0` passed for `D < 1e-8`.
   `tests/attacks/position_jerk` has two such wrong solvers with a proof that `Arrives` refuses them, and
   `proofs/Stopped.antt` there proves that a false refusal, a slower motion and swapped phase times are refused.
+- `exact` (every function of `src/motion.rt`, `candidate.rt` and `trim.rt`, and `reaches`): the result is a function of the
+  arguments, defined in [`specs/One.antt`](specs/One.antt): the arithmetic of the program over the binary64 model, with
+  the cube root and `reaches` over the rationals. The clauses above are allowances, so a program that answers a move of 0 m
+  with a jerk of -0.0 met them all (`signed_zero` in
+  [`tests/attacks/position_jerk`](../../tests/attacks/position_jerk/src/lib.rt)); `exact` refuses it. The library promises of
+  `cbrt_nearest` that its result rounds the real cube root. [`proofs/Nearest.antt`](proofs/Nearest.antt) shows that this
+  is the number `specs.nearest_root`: of the two neighbors around the root, the one on its side of their middle.
+  [`proofs/One.antt`](proofs/One.antt) has the four clauses that the default tactic does not prove. No loop searches here;
+  the recursions of `src/exact.rt` have no proved bound beyond their termination measure.
 - How the float bounds are reached:
   - `proofs/Candidate.antt`, `Newton.antt`, `Roots.antt`: for each kind of ramp, the rounded `(r, h, c)` is the exact
     optimum of a nearby problem (same distance, limits within `σ`, `σ²`, `σ³`, `σ = 1 + 2⁻⁴⁹`), which gives the
@@ -50,5 +59,8 @@ the input test and returns `ErrorInvalidInput` otherwise. [Specification](../../
   failures, worst duration error `1.27·2⁻⁵²·T*`.
 - `tests/check.py position_jerk` passes all 20,259 cases of `tests/cases.py position_jerk --profiles` (39 of them
   now refused: low limits make them longer than `7000 s`), and `tests/range_test.py edges position_jerk` its 12 edge cases.
+- After `exact` was added the binary is the same file. It was run again on 20,090 cases of `tests/cases.py position_jerk`, on
+  120,018 moves down to `5e-324` m under limits from `1e-6` to just below `1e9`, and by `tests/range_test.py` on 31,290: no
+  failures.
 - The comparison with Ruckig over this range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md).
 - Native timing of this code is in [docs/benchmark.md](../../docs/benchmark.md).

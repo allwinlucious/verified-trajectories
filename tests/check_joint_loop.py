@@ -1,0 +1,523 @@
+"""Tests the control loop for several joints of the shared library, through python/motion.
+
+    MOTION_LIBRARY=build/libmotion.so python tests/check_joint_loop.py
+
+`Model` is the loop as spec/many-axes-loop.md describes it, written from that page alone: which joints keep their motions, which
+are planned, what each cycle answers and which joint an error names. It asks `plan_joints` and `stop` for the motions
+(check_joint_modes.py and check_controller.py check those). Random sessions of targets that change, errors, stops, releases and
+joints that come and go have to give the same states, flags and errors as the model, bit for bit, and an error may not change a bit of
+the memory. Times are compared exactly, so every cycle time is a power of two.
+"""
+import ctypes
+import itertools
+import math
+import random
+import struct
+import sys
+from collections import Counter
+from fractions import Fraction
+from pathlib import Path
+from typing import NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_joint_modes as modes  # noqa: E402  (it adds python/ to the path)
+import motion  # noqa: E402
+from motion import Joint  # noqa: E402
+
+SESSIONS = 900
+STEPS = 30
+CLOSE = 1e-9  # how near the speed test may be to its limit before the rounded durations cannot decide it
+LAST = 2 ** 53
+
+
+class Failure(AssertionError):
+    pass
+
+
+class Undecided(Exception):
+    """The rounded durations cannot tell whether a joint passes its speed limit."""
+
+
+def expect(condition, message):
+    if not condition:
+        raise Failure(message)
+
+
+# ---- What the spec says
+
+def fields(joint):
+    """What the mode and the control of a joint read, as numbers: 0.0 and -0.0 are one, and a NaN is not even itself."""
+    if joint.mode == "off":
+        return list(joint.current)
+    p, v, a = joint.current
+    free = joint.j_max == math.inf
+    read = [p, v] + ([] if free else [a]) + list(joint.target[1:]) + [joint.a_max, joint.j_max]
+    return read + ([joint.target[0], joint.v_max] if joint.control == "position" else [])
+
+
+def unchanged(x, y):
+    if x.mode != y.mode or (x.mode != "off" and x.control != y.control):
+        return False
+    a, b = fields(x), fields(y)
+    return len(a) == len(b) and all(p == q for p, q in zip(a, b))
+
+
+class Held(NamedTuple):
+    joint: Joint
+    trajectory: object
+    count: int
+
+
+class Model:
+    """The controller of the spec. `mode` is idle, following, stopping or released."""
+
+    def __init__(self, cycle):
+        self.cycle, self.mode, self.held = cycle, "idle", []
+
+    def keeps(self, joints):
+        """For each joint whether it keeps its motion, when something has to be planned."""
+        if self.mode != "following" or len(joints) != len(self.held):
+            return [False] * len(joints)
+        same = [unchanged(held.joint, joint) for held, joint in zip(self.held, joints)]
+        group = all(ok for ok, joint in zip(same, joints) if modes.grouped(joint))
+        return [ok and (group or not modes.grouped(joint)) for ok, joint in zip(same, joints)]
+
+    def left(self, held):
+        return Fraction(held.trajectory.duration) - held.count * Fraction(self.cycle)
+
+    def too_fast(self, held):
+        """The place of the first joint that passes its speed limit before another one ends, or None."""
+        last = max(map(self.left, held))
+        for i, one in enumerate(held):
+            joint = one.joint
+            if joint.mode == "off" or joint.control != "position" or joint.target[2] == 0:
+                continue
+            # A joint that slows down first may be past its limit only at a later end, and at none before: every end counts.
+            for end in map(self.left, held):
+                if end < self.left(one):
+                    continue
+                speed = abs(Fraction(joint.target[1]) + Fraction(joint.target[2]) * (end - self.left(one)))
+                over = float(speed / Fraction(joint.v_max) - 1 - Fraction(1, 10**12))
+                if abs(over) <= CLOSE * (1 + float(abs(last))):
+                    raise Undecided
+                if over > 0:
+                    return i
+        return None
+
+    def next(self, joints):
+        """The motions of the next cycle and whether they were planned, or a Refusal."""
+        if self.mode == "stopping":
+            return self.held, False
+        kept = self.keeps(joints)
+        if kept and all(kept):
+            return self.held, False
+        places = [i for i, keep in enumerate(kept) if not keep]
+        answer = modes.attempt(lambda: motion.plan_joints([joints[i] for i in places]))
+        if isinstance(answer, str):
+            return modes.Refusal(str(answer), None if answer.joint is None else places[answer.joint]), True
+        held = list(self.held) if any(kept) else [None] * len(joints)
+        for i, trajectory in zip(places, answer):
+            held[i] = Held(joints[i], trajectory, 0)
+        bad = self.too_fast(held)
+        return (held if bad is None else modes.Refusal("SpeedLimit", bad)), True
+
+    def update(self, joints):
+        """The answer, or a Refusal that changes nothing. `finished` is None where the model cannot tell."""
+        held, fresh = self.next(joints)
+        if isinstance(held, str):
+            return held
+        out, after = [], []
+        for one in held:
+            k = one.count + 1
+            t = k * self.cycle
+            state = one.trajectory.sample(t)
+            # The duration is rounded toward zero, so at that very time it does not tell whether the motion has ended.
+            end = one.trajectory.duration
+            out.append(motion.Output(state, None if end == t != 0 else end < t, fresh and one.count == 0, t))
+            after.append(Held(one.joint._replace(current=tuple(state)), one.trajectory, k))
+        self.held = after
+        if self.mode != "stopping":
+            self.mode = "following"
+        return motion.JointsOutput(out, None, fresh)
+
+    def stop(self, limits):
+        if self.mode == "idle" or len(limits) != len(self.held):
+            return modes.Refusal("InvalidInput")
+        stops = []
+        for i, (one, bound) in enumerate(zip(self.held, limits)):
+            answer = modes.attempt(lambda: motion.stop(one.joint.current, *bound))
+            if isinstance(answer, str):
+                return modes.Refusal(str(answer), i)
+            stops.append(Held(one.joint, answer, 0))
+        self.held, self.mode = stops, "stopping"
+        return None
+
+    def release(self):
+        if self.mode == "stopping":
+            self.mode = "released"
+
+
+# ---- A session
+
+def memory(controller):
+    return ctypes.string_at(ctypes.byref(controller._raw), ctypes.sizeof(controller._raw))
+
+
+def same_error(got, want, what):
+    expect(isinstance(got, str), f"{what}: answered, not {want} of joint {want.joint}")
+    expect((str(got), got.joint) == (str(want), want.joint), f"{what}: {got} of joint {got.joint}, not {want} of joint {want.joint}")
+
+
+def exact(value):
+    """A state or a number by its bits, so that 0.0 and -0.0 differ."""
+    return struct.pack("<3d", *value) if isinstance(value, tuple) else struct.pack("<d", value)
+
+
+def same_answer(got, want, what):
+    expect(not isinstance(got, str), f"{what}: refused with {got} of joint {getattr(got, 'joint', None)}")
+    expect(len(got.joints) == len(want.joints), f"{what}: {len(got.joints)} answers for {len(want.joints)} joints")
+    for i, (a, b) in enumerate(zip(got.joints, want.joints)):
+        for name in motion.Output._fields:
+            if name == "finished" and b.finished is None:
+                continue
+            expect(exact(getattr(a, name)) == exact(getattr(b, name)), f"{what}: joint {i} has {name} {getattr(a, name)}, not {getattr(b, name)}")
+    flags = all(one.finished for one in got.joints), want.new_calculation
+    expect((got.finished, got.new_calculation) == flags, f"{what}: the flags of the call differ")
+
+
+def bounds(joints, output, moving, what):
+    """Every commanded state keeps its limits: the acceleration always, and the speed until the last joint has ended."""
+    room = 1 + Fraction(2, 10**12)
+    for i, (joint, one) in enumerate(zip(joints, output.joints)):
+        if joint.mode == "off":
+            continue
+        expect(abs(Fraction(one.state.a)) <= Fraction(joint.a_max) * room, f"{what}: joint {i} accelerates with {one.state.a}")
+        if joint.control == "position" and (moving or joint.target[2] == 0):
+            expect(abs(Fraction(one.state.v)) <= Fraction(joint.v_max) * room, f"{what}: joint {i} moves at {one.state.v}")
+
+
+def inside(bound, state):
+    """Whether the state is within the limits, also once its acceleration is gone."""
+    if math.isinf(bound[2]):
+        return False
+    v_max, a_max, j, v, a = map(Fraction, (*bound, state[1], state[2]))
+    return abs(v) <= v_max and abs(a) <= a_max and abs(2 * j * v + a * abs(a)) <= 2 * j * v_max
+
+
+def usable(joint):
+    """Limits that a stop accepts, also for a joint that is off and has none."""
+    good = all(1e-6 <= x < 1e9 for x in (joint.v_max, joint.a_max)) and (1e-6 <= joint.j_max < 1e9 or joint.j_max == math.inf)
+    return (joint.v_max, 2 * joint.a_max, joint.j_max) if good else (1.0, 2.0, 30.0)
+
+
+def altered(rng, joints):
+    """What a caller may change from one cycle to the next: (what, the new joints)."""
+    joints = list(joints)
+    i = rng.randrange(len(joints))
+    one = joints[i]
+    what = rng.choice(("target", "target", "target", "own target", "own target", "mode", "limit", "noise", "zero", "broken", "count", "far"))
+    if what == "target":
+        joints[i] = one._replace(target=(rng.uniform(-3, 3), *one.target[1:]))
+    elif what == "own target":  # of a joint outside the group, if there is one
+        others = [n for n, joint in enumerate(joints) if joint.mode in ("independent", "time_if_necessary")] or [i]
+        i = rng.choice(others)
+        end = rng.choice((0.0, 0.0, 0.05 * joints[i].a_max if math.isfinite(joints[i].a_max) and joints[i].j_max != math.inf else 0.0))
+        joints[i] = joints[i]._replace(target=(rng.uniform(-3, 3), 0.0, end))
+    elif what == "mode":
+        joints[i] = one._replace(mode=rng.choice(modes.MODES))
+    elif what == "limit":
+        joints[i] = one._replace(a_max=one.a_max * 1.5)
+    elif what == "noise":  # a measured state instead of the commanded one
+        p, v, a = one.current
+        joints[i] = one._replace(current=(p + 1e-9, v, a))
+    elif what == "zero":  # equal as numbers, so nothing changes
+        joints[i] = one._replace(target=tuple(-x if x == 0 else x for x in one.target))
+    elif what == "broken":
+        joints[i] = one._replace(**rng.choice((dict(a_max=-1.0), dict(target=(0.0, math.nan, 0.0)), dict(current=(math.inf, 0.0, 0.0)))))
+    elif what == "far":
+        joints[i] = one._replace(target=(1e9, 0.0, 0.0), control="position")
+    elif rng.random() < 0.5 and len(joints) < motion.MAX_AXES:
+        joints.insert(i, Joint((0.0, 0.0, 0.0), (0.5, 0.0, 0.0), 1.0, 2.0, 10.0, mode=rng.choice(("time", "independent"))))
+    elif len(joints) > 1:
+        del joints[i]
+    return what, joints
+
+
+def senseless(rng):
+    return rng.choice((None, [], [None], iter(int, 1), "joints", [Joint((math.nan,) * 3, mode="phase")]))
+
+
+def start_of(rng):
+    """Joints that can start: mostly a group from rest to rest beside others."""
+    while True:
+        size = rng.choice((1, 2, 3, 3, 4, 6))
+        shared = rng.choice(("time", "line", "time_if_necessary"))
+        joints = [modes.joint(rng, "rest", shared) if rng.random() < 0.55 else
+                  modes.joint(rng, rng.choice(("rest", "move", "velocity")), rng.choice(("independent", "independent", "off")))
+                  for _ in range(size)]
+        answer = modes.attempt(lambda: motion.plan_joints(joints))
+        if not isinstance(answer, str):
+            return joints, max(trajectory.duration for trajectory in answer)
+
+
+def session(rng, make, seen, steps=STEPS):
+    """One controller from its start on, beside the model."""
+    joints, duration = start_of(rng)
+    cycle = 2.0 ** max(-19, min(9, math.floor(math.log2(max(duration, 1e-4) / rng.choice((8, 20, 60))))))
+    controller, model = make(cycle), Model(cycle)
+    braking = None  # the limits of the stop, and which joints began it within them
+    for step in range(steps):
+        what = f"cycle {step + 1}"
+        event = rng.random()
+        if event < 0.06:
+            limits = [usable(joint) for joint in joints]
+            if rng.random() < 0.3:
+                i = rng.randrange(len(limits))
+                limits = rng.choice((limits[:i] + [(-1.0, 1.0, 1.0)] + limits[i + 1:], limits + [(1.0, 1.0, 1.0)]))
+            before, states = memory(controller), [one.joint.current for one in model.held]
+            want, got = model.stop(limits), modes.attempt(lambda: controller.stop(limits))
+            if want is None:
+                expect(got is None, f"{what}: the stop is refused with {got}")
+                braking = limits, [inside(*pair) for pair in zip(limits, states)]
+                seen["stops"] += 1
+            else:
+                same_error(got, want, f"{what}, a stop")
+                expect(memory(controller) == before, f"{what}: a refused stop changes the memory")
+                seen["refused stops"] += 1
+        elif event < 0.12:
+            before = memory(controller)
+            expect(model.mode == "stopping" or controller.release() is None and memory(controller) == before,
+                   f"{what}: release changes a controller that does not stop")
+            still = all(tuple(one.joint.current[1:]) == (0.0, 0.0) for one in model.held)
+            if model.mode == "stopping" and (still or rng.random() < 0.3):
+                model.release()
+                controller.release()
+                braking = None
+                seen["releases" if still else "releases in motion"] += 1
+        asked = joints
+        if event > 0.6 and model.mode != "stopping":
+            kind, asked = altered(rng, joints)
+            seen[kind] += 1
+        stopping = model.mode == "stopping"
+        given = senseless(rng) if stopping else asked
+        before, old = memory(controller), [one.trajectory for one in model.held]
+        moving = None
+        try:
+            want = model.update(asked)
+        except Undecided:
+            seen["undecided"] += 1
+            return
+        got = modes.attempt(lambda: controller.update(given))
+        if isinstance(want, str):
+            same_error(got, want, what)
+            expect(memory(controller) == before, f"{what}: an error changes the memory")
+            seen[str(want)] += 1
+            continue
+        same_answer(got, want, what)
+        if stopping:
+            for i, (bound, within, one) in enumerate(zip(*braking, got.joints)):
+                expect(not within or (abs(one.state.v) <= bound[0] and abs(one.state.a) <= bound[1]),
+                       f"{what}: joint {i} leaves its limits in a stop, at {one.state}")
+                expect(not one.finished or (one.state.v, one.state.a) == (0.0, 0.0), f"{what}: joint {i} stops at {one.state}")
+        else:
+            moving = any(model.left(one) >= 0 for one in model.held)
+            bounds(asked, got, moving, what)
+            kept = sum(any(one.trajectory is other for other in old) for one in model.held)
+            seen["kept beside a new plan"] += got.new_calculation and kept > 0
+        seen["cycles"] += 1
+        seen["finished"] += got.finished
+        joints = [joint._replace(current=tuple(one.state)) for joint, one in zip(asked, got.joints)]
+
+
+# ---- Cases by hand
+
+LIMITS = dict(v_max=1.0, a_max=4.0, j_max=30.0)
+PAIR = [Joint((0.0, 0.0, 0.0), (0.8, 0.0, 0.0), **LIMITS), Joint((0.0, 0.0, 0.0), (-0.3, 0.0, 0.0), **LIMITS)]
+
+
+def back(joints, output):
+    return [joint._replace(current=tuple(one.state)) for joint, one in zip(joints, output.joints)]
+
+
+def chased():
+    """A joint whose target changes in every cycle does not keep the others from arriving, on time and on their targets."""
+    cycle = 2.0 ** -10
+    controller = motion.JointController(cycle)
+    joints = [*PAIR, Joint((0.0, 0.0, 0.0), mode="independent", **LIMITS)]
+    end = max(trajectory.duration for trajectory in motion.plan_joints(PAIR))
+    for k in range(1, 4000):
+        joints[2] = joints[2]._replace(target=(k / 4096, 0.0, 0.0))
+        output = controller.update(joints)
+        joints = back(joints, output)
+        expect(output.joints[0].finished == (k * cycle >= end), f"the group is not on time in cycle {k}")
+        if output.joints[0].finished:
+            break
+    expect([joint.current for joint in joints[:2]] == [(0.8, 0.0, 0.0), (-0.3, 0.0, 0.0)], "the group misses its target")
+
+
+def late_speed():
+    """A new, longer motion of one joint makes another pass its speed limit: the error names that one, though it did not change."""
+    controller = motion.JointController(2.0 ** -6)
+    joints = [Joint((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 1.0, 1.0, 1.0, mode="independent"),
+              Joint((0.0, 0.0, 0.0), (0.5, 0.0, 0.5), 1.0, 1.0, 1.0, mode="independent")]
+    joints = back(joints, controller.update(joints))
+    before = memory(controller)
+    found = modes.attempt(lambda: controller.update([joints[0]._replace(target=(20.0, 0.0, 0.0)), joints[1]]))
+    same_error(found, modes.Refusal("SpeedLimit", 1), "a longer motion beside a joint that ends with an acceleration")
+    expect(memory(controller) == before, "a refused target changes the memory")
+    expect(not controller.update(joints).new_calculation, "the old motions are lost")
+
+
+def grouped_stop():
+    """A group in motion cannot be planned again, and can be stopped, joints that are off too."""
+    controller = motion.JointController(2.0 ** -10)
+    joints = [*PAIR, Joint((0.0, 0.5, 0.0), mode="off")]
+    for _ in range(300):
+        joints = back(joints, controller.update(joints))
+    changed = [joints[0]._replace(target=(0.1, 0.0, 0.0)), *joints[1:]]
+    same_error(modes.attempt(lambda: controller.update(changed)), modes.Refusal("CommonDuration", 0), "a new target for a group in motion")
+    controller.stop([(1.0, 4.0, 30.0)] * 3)
+    for _ in range(3000):
+        output = controller.update(None)
+        if output.finished:
+            break
+    expect(output.finished and all(tuple(one.state[1:]) == (0.0, 0.0) for one in output.joints), "not every joint stops")
+    controller.release()
+    after = controller.update(back(changed, output))
+    expect(after.new_calculation and all(one.new_calculation for one in after.joints), "a release does not plan every joint again")
+
+
+def released_in_motion():
+    """The first update after a release before the joints are at rest: a group is refused, and joints on their own are planned from there."""
+    for mode in ("time", "line", "independent"):
+        controller = motion.JointController(2.0 ** -10)
+        joints = [joint._replace(mode=mode) for joint in PAIR]
+        for _ in range(300):
+            joints = back(joints, controller.update(joints))
+        controller.stop([(1.0, 4.0, 30.0)] * 2)
+        joints = back(joints, controller.update(None))
+        expect(all(joint.current[1] != 0 for joint in joints), "the stop ends in one cycle")
+        controller.release()
+        before = memory(controller)
+        found = modes.attempt(lambda: controller.update(joints))
+        if mode == "independent":
+            want = [motion.plan_joints(joints)[i].sample(2.0 ** -10) for i in range(2)]
+            expect(found.new_calculation and [exact(one.state) for one in found.joints] == list(map(exact, want)), "a release does not plan")
+        else:
+            same_error(found, modes.Refusal("CommonDuration", 0), f"a group ({mode}) released in motion")
+            expect(memory(controller) == before, "a refused release changes the memory")
+            controller.stop([(1.0, 4.0, 30.0)] * 2)  # and it can be stopped again
+            expect(all(one.time == 2.0 ** -10 for one in controller.update(None).joints), "no new stop after a release")
+
+
+def all_places():
+    """32 joints, of which every second one is in a group, beside the model: moves, an error of the last one, a kept and a new motion and a stop."""
+    last = motion.MAX_AXES - 1
+    cycle = 2.0 ** -7
+    controller, model = motion.JointController(cycle), Model(cycle)
+    joints = [PAIR[i % 2]._replace(target=(0.5 + 0.01 * i, 0.0, 0.0), mode="time" if i % 2 else "independent") for i in range(last + 1)]
+
+    def step(given, what):
+        want, got = model.update(given), modes.attempt(lambda: controller.update(given))
+        if isinstance(want, str):
+            return same_error(got, want, what)
+        return same_answer(got, want, what) or back(given, got)
+    for k in range(20):
+        joints = step(joints, f"32 joints, cycle {k + 1}")
+    before = memory(controller)
+    for change, error in ((dict(a_max=-1.0), "InvalidInput"), (dict(target=(0.1, 0.0, 0.0)), "CommonDuration")):
+        wrong = [*joints[:last], joints[last]._replace(**change)]
+        found = modes.attempt(lambda: controller.update(wrong))
+        expect(found == error and (error != "InvalidInput" or found.joint == last), f"{found} of joint {found.joint}, not {error}")
+        step(wrong, "32 joints with a wrong one")
+        expect(memory(controller) == before, "an error of the last joint changes the memory")
+    joints[0] = joints[0]._replace(target=(0.1, 0.0, 0.0))
+    joints = step(joints, "32 joints, one with a new target")
+    expect([held.count for held in model.held] == [1] + [21] * last, "not every other joint keeps its motion")
+    limits = [(1.0, 4.0, 30.0)] * last
+    same_error(modes.attempt(lambda: controller.stop(limits + [(-1.0, 4.0, 30.0)])), modes.Refusal("InvalidInput", last), "a stop with 32 joints")
+    expect(model.stop(limits + [(1.0, 4.0, 30.0)]) is None, "the model refuses the stop")
+    controller.stop(limits + [(1.0, 4.0, 30.0)])
+    for k in range(200):
+        joints = step(joints, f"a stop of 32 joints, cycle {k + 1}")
+    expect(all(tuple(joint.current[1:]) == (0.0, 0.0) for joint in joints), "not every one of 32 joints stops")
+
+
+def refusals():
+    for cycle in (0.0, -1.0, 9e-7, 1000.0001, math.nan, math.inf):
+        expect(modes.attempt(lambda: motion.JointController(cycle)) == "InvalidInput", f"a cycle time of {cycle} is accepted")
+    controller = motion.JointController(0.01)
+    before = memory(controller)
+    same_error(modes.attempt(lambda: controller.stop([(1.0, 1.0, 1.0)])), modes.Refusal("InvalidInput"), "a stop before the first state")
+    try:
+        controller.stop([(1.0, 1.0, 1.0)])
+    except motion.InvalidInput as error:
+        expect("no state was commanded yet" in str(error), f"a stop before the first state is refused for: {error}")
+    expect(memory(controller) == before, "a refused stop changes the memory")
+    # The count of one joint ends at 2^53, long before it could wrap.
+    joints = back(PAIR, controller.update(PAIR))
+    controller._raw.held[1].count = LAST - 1
+    joints = back(joints, controller.update(joints))
+    before = memory(controller)
+    same_error(modes.attempt(lambda: controller.update(joints)), modes.Refusal("InvalidInput", 1), "2^53 + 1 cycles")
+    expect(memory(controller) == before, "a refused cycle changes the memory")
+    # 32 joints.
+    many = [PAIR[i % 2]._replace(target=(0.01 * i, 0.0, 0.0), mode="independent") for i in range(motion.MAX_AXES)]
+    expect(len(motion.JointController(0.01).update(many).joints) == motion.MAX_AXES, "32 joints are too many")
+
+
+def bits(rng, count):
+    """Memory that no call wrote: every call answers or refuses, and an error changes nothing."""
+    seen = Counter()
+    controller = motion.JointController(0.01)
+    joints = PAIR
+    for _ in range(5):
+        joints = back(joints, controller.update(joints))
+    good, size = memory(controller), ctypes.sizeof(controller._raw)
+    for _ in range(count):
+        whole = rng.random() < 0.3
+        ctypes.memmove(ctypes.byref(controller._raw), rng.randbytes(size) if whole else good, size)
+        raw = controller._raw
+        raw.mode, raw.size = rng.choice((0, 1, 1, 2, 2, 3, 4, 2 ** 40)), rng.choice((0, 1, 2, 2, 2, 5, 32, 33, 2 ** 64 - 1))
+        raw.cycle = rng.choice((0.01, 0.01, 0.01, math.nan, 0.0, 1e300))
+        for held in raw.held:
+            if whole:
+                held.joint.mode, held.joint.control = rng.randrange(5), rng.randrange(2)
+        at = raw.held[rng.randrange(3)]
+        rng.choice((lambda: None, lambda: setattr(at.joint, "mode", 5), lambda: setattr(at.joint, "control", 2),
+                    lambda: setattr(at, "count", 2 ** 64 - 1), lambda: setattr(at.trajectory, "row", 9),
+                    lambda: at.trajectory.words.__setitem__(rng.randrange(13), rng.getrandbits(64))))()
+        before = memory(controller)
+        call = rng.choice((lambda: controller.update(joints), lambda: controller.update(joints),
+                           lambda: controller.stop([(1.0, 1.0, 1.0)] * rng.choice((1, 2, 2, 3))), controller.release))
+        if isinstance(modes.attempt(call), str):
+            seen["random memory refused"] += 1
+            expect(memory(controller) == before, "an error changes the memory")
+        else:
+            seen["random memory answered"] += 1
+    return seen
+
+
+def main():
+    seen = Counter()
+    for call in (chased, late_speed, grouped_stop, released_in_motion, all_places, refusals):
+        call()
+    for n in range(SESSIONS):
+        try:
+            session(random.Random(n), motion.JointController, seen)
+        except Failure as failure:
+            print(f"session {n}: {failure}")
+            return 1
+    seen.update(bits(random.Random(7), 3000))
+    print("joint loop:", ", ".join(f"{n} {name}" for name, n in sorted(seen.items())))
+    needed = ("cycles", "finished", "stops", "refused stops", "releases", "releases in motion", "kept beside a new plan", "InvalidInput", "TrajectoryDuration",
+              "CommonDuration", "SpeedLimit", "random memory refused", "random memory answered")
+    missing = [name for name in needed if not seen[name]]
+    if missing or seen["undecided"] > SESSIONS // 20:
+        print(f"too little ran: none of {missing}, {seen['undecided']} undecided")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

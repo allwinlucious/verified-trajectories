@@ -138,6 +138,19 @@ The optimality proof, proved in AnTT by `agreed` and `motion-with_duration-retur
    `|p.a · t_f − (vf − v0)| ≤ 3·2⁻⁵³·|vf − v0| + 2⁻¹⁰⁰`. Added on 2026-12-24 for the same reason as item 8 above: a
    program that answered `p.a = 0` for a change below `1e-8` met items 1 to 6 and never moved.
 
+## One result per input
+
+Items 1 to 8 of `fastest` leave one result. Items 1 to 7 of `with_duration` leave a choice in one place: when the
+exact acceleration is above a limit by no more than the padding and `t_f` is below the least duration, both a
+profile and `None` meet them. A program that says `None` there is proved to meet them all
+([`shy`](../tests/attacks/velocity/src/attack.rt)), so two calls with equal inputs could have differed.
+
+Each public function, and `plan` and `too_long` below them, therefore also has the clause `exact`: its result is the
+value of a function of its arguments that the crate's specs define (`planned`, `timed`, `answered`, `long`), refusals
+included. So [equal input bits give equal result bits](determinism-and-running-time.md#deterministic). The clause
+adds no promise about the motion, and another version of the crate may name another function: nothing is promised about bits
+across versions. Added on 2026-12-24.
+
 ## The program, for tests
 
 Besides the two functions, the crate has a binary `velocity` that the tests run. It reads lines from stdin

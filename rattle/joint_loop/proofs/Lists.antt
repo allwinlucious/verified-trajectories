@@ -1,0 +1,138 @@
+-- The lists of joints and motions, one joint at a time.
+from Prim.Native.Nat use suc, zero as nought
+from RattleGenerated.Prelude use
+    Bool, List, None, Ok, Option, Some, [], cond, drop, false, length, take, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌
+from Rattle.controller.types use control-Output
+from Rattle.joint_loop.specs use all-finished, asked, begun, keeps, places, woven
+from Rattle.joint_loop.types use several-Held
+from Rattle.joint_modes.specs use All-keep, head-or, tail
+from Rattle.joint_modes.types use joints-Joint
+from Rattle.motion.types use sample-Trajectory
+from native.List use get_elem?, set
+from std.List use append-nil, append_assoc
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+pub drop-at : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → drop i xs ≡ x ∷ drop (suc i) xs
+drop-at [] i x at = absurd (none-some x i [] refl at)
+drop-at (y ∷ ys) nought x at = ap (λ z. z ∷ ys) (some-injective _ _ at)
+drop-at (y ∷ ys) (suc i) x at = drop-at ys i x at
+
+pub drop-end : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → drop i xs ≡ []
+drop-end [] nought h = refl
+drop-end [] (suc i) h = refl
+drop-end (y ∷ ys) nought h = absurd omega
+drop-end (y ∷ ys) (suc i) h = drop-end ys i omega
+
+pub some-at : {A : Type 0} (xs : List A) (i : ℕ) → i < length xs → (x : A) × (get_elem? xs i ≡ Some x)
+some-at [] i h = absurd omega
+some-at (x ∷ xs) nought h = (x, refl)
+some-at (x ∷ xs) (suc i) h = some-at xs i omega
+
+pub some-inside : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → i < length xs
+some-inside [] i x at = absurd (none-some x i [] refl at)
+some-inside (y ∷ ys) nought x at = omega
+some-inside (y ∷ ys) (suc i) x at = let h = some-inside ys i x at in omega
+
+pub take-set : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → i < length xs → take (suc i) (set xs i x) ≡ take i xs ++ [ x ]
+take-set [] i x h = absurd omega
+take-set (y ∷ ys) nought x h = refl
+take-set (y ∷ ys) (suc i) x h = ap (λ zs. y ∷ zs) (take-set ys i x omega)
+
+pub take-more : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-more [] i x at = absurd (none-some x i [] refl at)
+take-more (y ∷ ys) nought x at = ap (λ z. [ z ]) (some-injective _ _ at)
+take-more (y ∷ ys) (suc i) x at = ap (λ zs. y ∷ zs) (take-more ys i x at)
+
+pub drop-set : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → drop (suc i) (set xs i x) ≡ drop (suc i) xs
+drop-set [] nought x = refl
+drop-set [] (suc i) x = refl
+drop-set (y ∷ ys) nought x = refl
+drop-set (y ∷ ys) (suc i) x = drop-set ys i x
+
+pub set-here : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → i < length xs → get_elem? (set xs i x) i ≡ Some x
+set-here [] i x h = absurd omega
+set-here (y ∷ ys) nought x h = refl
+set-here (y ∷ ys) (suc i) x h = set-here ys i x omega
+
+pub set-there : {A : Type 0} (xs : List A) (i n : ℕ) (x : A) → n ≢ i → get_elem? (set xs i x) n ≡ get_elem? xs n
+set-there [] i n x h = grind
+set-there (y ∷ ys) nought nought x h = absurd (h refl)
+set-there (y ∷ ys) nought (suc n) x h = refl
+set-there (y ∷ ys) (suc i) nought x h = refl
+set-there (y ∷ ys) (suc i) (suc n) x h = set-there ys i n x omega
+
+pub append-one : {A : Type 0} (xs ys : List A) (x : A) → (xs ++ [ x ]) ++ ys ≡ xs ++ (x ∷ ys)
+append-one xs ys x = append_assoc xs [ x ] ys
+
+pub finished-more : (os : List control-Output) (o : control-Output) → all-finished (os ++ [ o ]) ≡ (all-finished os && o.finished)
+finished-more [] o = grind_qf
+finished-more (x ∷ os) o = ap (λ b. x.finished && b) (finished-more os o) ∙ grind_qf
+
+-- ---- A joint that is planned, and one that keeps its motion.
+
+pub asked-in : (now group : Bool) (h : several-Held) (j : joints-Joint) (hs : List several-Held) (js : List joints-Joint)
+    → keeps now group h j ≡ false → asked now group (h ∷ hs) (j ∷ js) ≡ j ∷ asked now group hs js
+asked-in now group h j hs js is = ap (λ b. cond b [] [ j ] ++ asked now group hs js) is
+
+pub asked-out : (now group : Bool) (h : several-Held) (j : joints-Joint) (hs : List several-Held) (js : List joints-Joint)
+    → keeps now group h j ≡ true → asked now group (h ∷ hs) (j ∷ js) ≡ asked now group hs js
+asked-out now group h j hs js is = ap (λ b. cond b [] [ j ] ++ asked now group hs js) is
+
+pub places-in : (now group : Bool) (n : ℕ) (h : several-Held) (j : joints-Joint) (hs : List several-Held) (js : List joints-Joint)
+    → keeps now group h j ≡ false → places now group n (h ∷ hs) (j ∷ js) ≡ n ∷ places now group (n + 1) hs js
+places-in now group n h j hs js is = ap (λ b. cond b [] [ n ] ++ places now group (n + 1) hs js) is
+
+pub places-out : (now group : Bool) (n : ℕ) (h : several-Held) (j : joints-Joint) (hs : List several-Held) (js : List joints-Joint)
+    → keeps now group h j ≡ true → places now group n (h ∷ hs) (j ∷ js) ≡ places now group (n + 1) hs js
+places-out now group n h j hs js is = ap (λ b. cond b [] [ n ] ++ places now group (n + 1) hs js) is
+
+pub woven-in : (now group : Bool) (h : several-Held) (j : joints-Joint) (tr : sample-Trajectory) (hs : List several-Held)
+    (js : List joints-Joint) (trs : List sample-Trajectory) → keeps now group h j ≡ false
+    → woven now group (h ∷ hs) (j ∷ js) (tr ∷ trs) ≡ begun j tr ∷ woven now group hs js trs
+woven-in now group h j tr hs js trs is =
+    ap (λ b. cond b h (begun j tr) ∷ woven now group hs js (cond b (tr ∷ trs) trs)) is
+
+pub woven-out : (now group : Bool) (h : several-Held) (j : joints-Joint) (hs : List several-Held) (js : List joints-Joint)
+    (trs : List sample-Trajectory) → keeps now group h j ≡ true
+    → woven now group (h ∷ hs) (j ∷ js) trs ≡ h ∷ woven now group hs js trs
+woven-out now group h j hs js trs is =
+    ap (λ b. cond b h (begun j (head-or h.trajectory trs)) ∷ woven now group hs js (cond b trs (tail trs))) is
+
+pub kept-length : (js : List joints-Joint) (trs : List sample-Trajectory) → All-keep js trs → length trs ≡ length js
+kept-length [] [] h = refl
+kept-length [] (_ ∷ _) h = absurd h
+kept-length (_ ∷ _) [] h = absurd h
+kept-length (j ∷ js) (tr ∷ trs) h = ap suc (kept-length js trs h.1)
+
+pub woven-length : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (trs : List sample-Trajectory)
+    → length js ≤ length hs → length (woven now group hs js trs) ≡ length js
+woven-length now group hs [] trs h = refl
+woven-length now group [] (j ∷ js) trs h = absurd omega
+woven-length now group (x ∷ hs) (j ∷ js) trs h = ap suc (woven-length now group hs js _ omega)
+
+first : {A : Type 0} (xs : List A) (i : ℕ) → get_elem? xs i ≡ get_elem? (drop i xs) nought
+first [] nought = refl
+first [] (suc i) = refl
+first (x ∷ xs) nought = refl
+first (x ∷ xs) (suc i) = first xs i
+
+pub at-front : {A : Type 0} (xs ys : List A) (i : ℕ) (y : A) → drop i xs ≡ drop i ys → get_elem? ys i ≡ Some y → get_elem? xs i ≡ Some y
+at-front xs ys i y same at = first xs i ∙ ap (λ zs. get_elem? zs nought) same ∙ sym (first ys i) ∙ at
+
+one : {A : Type 0} (xs : List A) (i : ℕ) → drop (suc i) xs ≡ drop (suc nought) (drop i xs)
+one [] nought = refl
+one [] (suc i) = refl
+one (x ∷ xs) nought = refl
+one (x ∷ xs) (suc i) = one xs i
+
+pub drop-on : {A : Type 0} (xs ys : List A) (i : ℕ) → drop i xs ≡ drop i ys → drop (suc i) xs ≡ drop (suc i) ys
+drop-on xs ys i same = one xs i ∙ ap (drop (suc nought)) same ∙ sym (one ys i)
+
+pub in-front : {A : Type 0} (xs ys : List A) (n : ℕ) → n < length xs → get_elem? (xs ++ ys) n ≡ get_elem? xs n
+in-front [] ys n h = absurd omega
+in-front (x ∷ xs) ys nought h = refl
+in-front (x ∷ xs) ys (suc n) h = in-front xs ys n omega

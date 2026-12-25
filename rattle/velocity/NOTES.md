@@ -37,6 +37,11 @@ Both functions are `#[total]`. There are no `sorry`s, axioms or unproved modules
   `max(1e-8, 8·2⁻⁵³·max(|v0|, |vf|))`, the duration bound `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴`, the limits, and success of
   `with_duration` whenever the exact quotient `(vf − v0)/t_f` is within them or `t_f` is at least the fastest
   duration.
+- `proofs/Answers.antt` proves the clauses `exact`: each result is a function of the arguments (`planned`, `timed`,
+  `answered` and `long` in the specs), so equal inputs give equal bits. For `fastest` the older clauses already left
+  one result, and the proof uses only them. For `with_duration` they left two when the acceleration is a rounding
+  above a limit and the duration below the least one. The clauses say which bits come back from this version, not from
+  the next one.
 - `proofs/Obligations.antt` connects the lemmas to Rattle's generated goals.
 
 The `optimal` clause of `fastest` pairs a real minimum with the error bound on the returned time. Its logic
@@ -47,7 +52,8 @@ of `with_duration` says it succeeds at any `t_f` at or above the duration `faste
 The clauses `full` (`fastest`), `even` (`with_duration`) and `steady` (`run_case`) fix the acceleration and bound the
 end error relative to the change of velocity. The older clauses allow an error of `1e-8` for any change, so two wrong
 programs met them: one that never moves and one that holds half the limit. Both are proved in
-[`tests/attacks/velocity`](../../tests/attacks/velocity/), with proofs that the new clauses refuse them.
+[`tests/attacks/velocity`](../../tests/attacks/velocity/), with proofs that the new clauses refuse them. A third one,
+`shy`, met those clauses too and gave other bits than `with_duration`; `exact` refuses it.
 
 ## Verification
 

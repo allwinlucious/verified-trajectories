@@ -237,6 +237,51 @@ class CInterface(unittest.TestCase):
             thread.join()
         self.assertEqual(wrong, [])
 
+    def test_a_loop_for_joints_says_the_reason(self):
+        good, bad = motion.Joint((0, 0, 0), (1, 0, 0), 1, 2, 10), motion.Joint((0, 0, 0), (1, 0, 0), 1, 0, 10)
+        braking = motion.Joint((0, 0, 1.5), (1, 0, 0), 1, 2, 10, mode="independent")
+        controller = motion.JointController(0.001)
+        controller.update([good, braking])
+        for refused, place, value in ((lambda: motion.JointController(0.001).update([good, bad]), 1, 0),
+                                      (lambda: controller.stop([(1, 0, 10), (1, 2, 10)]), 0, 0),
+                                      (lambda: controller.stop([(1, 2, 10), (1, 1, 10)]), 1, None)):
+            with self.subTest(place=place, value=value), self.assertRaises(motion.InvalidInput) as raised:
+                refused()
+            error = raised.exception
+            self.assertEqual((error.joint, error.reason.joint), (place, place))
+            self.assertTrue(str(error).startswith(f"joint {place}: {error.reason.text}: "), error)
+            if value is not None:
+                self.assertEqual(error.reason.value, value)
+        off = motion.Joint((0, 1, 0), mode="off")
+        moving = motion.JointController(0.001).update([off])
+        self.assertEqual((moving.finished, moving.joints[0].state.v), (True, 1))  # it counts as finished while it moves
+
+    def test_a_stop_from_another_thread_is_never_lost(self):
+        joint = motion.Joint((0, 0, 0), (1, 0, 0), 1, 2, 10)
+        one, several = motion.Controller(0.001), motion.JointController(0.001)
+        for controller, update, stop in ((one, lambda: one.update((0, 0, 0), (1, 0, 0), 1, 2, 10), lambda: one.stop(1, 2, 10)),
+                                         (several, lambda: several.update([joint] * 8), lambda: several.stop([(1, 2, 10)] * 8))):
+            update()
+            ended = threading.Event()
+
+            def loop():
+                while not ended.is_set():
+                    update()
+            thread = threading.Thread(target=loop)
+            thread.start()
+            lost = 0
+            try:
+                for _ in range(500):
+                    stop()
+                    time.sleep(0.0002)  # some updates later
+                    lost += controller._raw.mode != 2
+                    controller.release()
+                    time.sleep(0.0002)
+            finally:
+                ended.set()
+                thread.join()
+            self.assertEqual(lost, 0, type(controller).__name__)
+
     @unittest.skipUnless(Path("/proc/self/statm").exists(), "needs /proc")
     def test_memory_does_not_grow(self):
         def resident():

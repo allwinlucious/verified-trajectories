@@ -1,6 +1,7 @@
 pub mod Motion
 
 from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from RattleFloats.Ieee use Float, add, binary64, div, eq, fin, fits, le, lt, mul, neg, sub, with_sign
 from RattleFloats.Rounds use real
 from RattleFloats.Value use IsFinite, val
@@ -10,8 +11,9 @@ from RattleTriples.Tests use T
 from Rattle.velocity.types use motion-Error, InvalidInput, TrajectoryDuration
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat
+from native.Rat use ltb
 from reals.Rational.Rat use abs, nat, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
-from std.Bool use cond, false, true
+from std.Bool use cond, false, true, ◌&&◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -229,3 +231,44 @@ Steady true v0 vf hi lo t_f r = Evenly t_f v0 vf r
 Steady false v0 vf hi lo _ (Ok (some p)) = Full v0 vf hi lo (Ok p)
 Steady false v0 vf hi lo _ (Ok none) = Unit
 Steady false v0 vf hi lo _ (Err _) = Unit
+
+-- ---- One answer: each result as a function of the arguments
+--
+-- These say which bits come back, and nothing about motions: that is what the clauses above are for. Each names
+-- one value, so two calls with the same bits give the same bits.
+
+-- Whether the least duration is above 7000 s, decided over the reals.
+abbrev pub long : Float → Float → Float → Bool
+long v0 vf a = ltb horizon ((val vf - val v0) / val a)
+
+abbrev pub planned : Float → Float → Float → Float → Result (Float × Float) motion-Error
+planned v0 vf hi lo =
+    cond (long v0 vf (a_star v0 vf hi lo)) (Err TrajectoryDuration)
+      (Ok (a_star v0 vf hi lo, fast_time v0 vf hi lo))
+
+abbrev pub steady_rate : Float → Float → Float → Float
+steady_rate t_f v0 vf = div binary64 (sub binary64 vf v0) t_f
+
+-- Whether `a` is within the two limits, each widened by one part in 2⁵¹.
+abbrev pub admits : Float → Float → Float → Bool
+admits hi lo a = le (mul binary64 lo padding) a && le a (mul binary64 hi padding)
+
+abbrev pub timed : Float → Float → Float → Float → Float → Result (Option (Float × Float)) motion-Error
+timed t_f v0 vf hi lo =
+    cond (long v0 vf (a_star v0 vf hi lo)) (Err TrajectoryDuration)
+      (Ok (cond (admits hi lo (steady_rate t_f v0 vf)) (some (steady_rate t_f v0 vf, t_f)) none))
+
+abbrev pub found_plan : Result (Float × Float) motion-Error → Result (Option (Float × Float)) motion-Error
+found_plan (Ok p) = Ok (some p)
+found_plan (Err e) = Err e
+
+abbrev pub answered : Bool → Float → Float → Float → Float → Float
+    → Result (Option (Float × Float)) motion-Error
+answered fixed v0 vf hi lo t_f =
+    cond (is_finite v0 && is_finite vf && (le a_lo hi && lt hi l_hi) && (lt l_neg_hi lo && le lo braking_hi))
+      (cond fixed
+        (cond (is_finite t_f && le t_lo t_f)
+          (cond (lt t_hi t_f) (Err TrajectoryDuration) (timed t_f v0 vf hi lo))
+          (Err InvalidInput))
+        (found_plan (planned v0 vf hi lo)))
+      (Err InvalidInput)

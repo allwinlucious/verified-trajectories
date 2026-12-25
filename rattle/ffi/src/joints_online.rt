@@ -1,0 +1,375 @@
+#![dialect(Rust)]
+
+//! The C interface of the control loop for several joints: see include/motion_joints_controller.h. The memory of a
+//! controller is the caller's, as plain data; memory that no call writes, with a mode or control that does not exist, is
+//! refused.
+
+use std::mem::MaybeUninit;
+
+use controller::control::{Mode, Output as One};
+use joint_loop::several::{self, Controller, Held, Output};
+use joint_modes::joints::{Fault, Joint, Mode as Kind};
+use motion::input::{Control, Input, Limits, State};
+use motion::sample::Trajectory;
+
+use crate::joints::{Entry, Joints, code, joint_of, place_of};
+use crate::online::{Cycle, answer_of};
+use crate::{INVALID_INPUT, OK};
+
+ghost { from Rattle.motion_ffi.specs.Joints use Unasked, place as place_in };
+ghost { from Rattle.motion_ffi.specs.Online use Read, given };
+ghost {
+    from Rattle.motion_ffi.specs.JointsOnline use
+        Asked, Halts, InitCall, Reads, ReleaseCall, Serves, StopCall, UpdateCall, cell, entry, given_all, mapped, stored
+};
+
+/// `motion_held`: a `Held` with the numbers of a `motion_joint`.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Cell {
+    pub joint: Entry,
+    pub trajectory: Trajectory,
+    pub count: u64,
+}
+
+/// `motion_joints_controller`: a `Controller` with its enums as numbers.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Memory {
+    pub cycle: f64,
+    pub mode: u64,
+    pub size: u64,
+    pub held: [Cell; 32],
+}
+
+/// `motion_joints_output`: an `Output` with its flags as numbers.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Cycles {
+    pub joints: [Cycle; 32],
+    pub finished: u32,
+    pub new_calculation: u32,
+}
+
+/// `motion_joints_limits`
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Bounds {
+    pub count: u32,
+    pub limits: [Limits; 32],
+}
+
+const NOWHERE: u32 = 4294967295;
+
+#[total]
+fn entry_of(joint: &Joint) -> Entry
+    ensures { result ≡ entry joint.now }
+{
+    let mode: u32 = match joint.mode {
+        Kind::Time => 0,
+        Kind::IfNecessary => 1,
+        Kind::Line => 2,
+        Kind::Independent => 3,
+        Kind::Off => 4,
+    };
+    let control: u32 = match joint.input.control {
+        Control::Position => 0,
+        Control::Velocity => 1,
+    };
+    Entry { mode, control, current: joint.input.current, target: joint.input.target, limits: joint.input.limits }
+}
+
+#[total]
+fn cell_of(held: &Held) -> Cell
+    ensures { result ≡ cell held.now }
+{
+    Cell { joint: entry_of(&held.joint), trajectory: held.trajectory, count: held.count }
+}
+
+#[total]
+fn held_of(it: &Cell) -> Option<Held>
+    ensures { Read cell it.now result }
+{
+    match joint_of(&it.joint) {
+        Some(joint) => Some(Held { joint, trajectory: it.trajectory, count: it.count }),
+        None => None,
+    }
+}
+
+const STILL: State = State { p: 0.0, v: 0.0, a: 0.0 };
+const NONE: Joint = Joint {
+    mode: Kind::Off,
+    input: Input {
+        control: Control::Velocity,
+        current: STILL,
+        target: STILL,
+        limits: Limits { v_max: 0.0, a_max: 0.0, j_max: 0.0 },
+    },
+};
+const UNPLANNED: Trajectory = Trajectory {
+    row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+};
+
+#[total]
+fn load_held(cells: &[Cell; 32]) -> Option<[Held; 32]>
+    ensures { Read (mapped cell) cells.now result }
+{
+    let mut held = [Held { joint: NONE, trajectory: UNPLANNED, count: 0 }; 32];
+    let mut i = 0;
+    while i < 32 {
+        match held_of(&cells[i]) {
+            Some(one) => held[i] = one,
+            None => return None,
+        }
+        i += 1;
+    }
+    Some(held)
+}
+
+#[total]
+fn store_held(held: &[Held; 32]) -> [Cell; 32]
+    ensures { result ≡ mapped cell held.now }
+{
+    let mut cells = [cell_of(&held[0]); 32];
+    let mut i = 0;
+    while i < 32 {
+        cells[i] = cell_of(&held[i]);
+        i += 1;
+    }
+    cells
+}
+
+#[total]
+fn load(m: &Memory) -> Option<Controller>
+    ensures { Read stored m.now result }
+{
+    let mode = if m.mode == 0 {
+        Mode::Idle
+    } else if m.mode == 1 {
+        Mode::Following
+    } else if m.mode == 2 {
+        Mode::Stopping
+    } else if m.mode == 3 {
+        Mode::Released
+    } else {
+        return None;
+    };
+    match load_held(&m.held) {
+        Some(held) => Some(Controller { cycle: m.cycle, mode, size: m.size as usize, held }),
+        None => None,
+    }
+}
+
+#[total]
+fn store(c: &Controller) -> Memory
+    ensures { result ≡ stored c.now }
+{
+    let mode: u64 = match c.mode {
+        Mode::Idle => 0,
+        Mode::Following => 1,
+        Mode::Stopping => 2,
+        Mode::Released => 3,
+    };
+    Memory { cycle: c.cycle, mode, size: c.size as u64, held: store_held(&c.held) }
+}
+
+#[total]
+fn answers_of(answers: &[One; 32]) -> [Cycle; 32]
+    ensures { result ≡ mapped given answers.now }
+{
+    let mut all = [answer_of(&answers[0]); 32];
+    let mut i = 0;
+    while i < 32 {
+        all[i] = answer_of(&answers[i]);
+        i += 1;
+    }
+    all
+}
+
+#[total]
+fn cycles_of(output: &Output) -> Cycles
+    ensures { result ≡ given_all output.now }
+{
+    Cycles {
+        joints: answers_of(&output.joints),
+        finished: if output.finished { 1 } else { 0 },
+        new_calculation: if output.new_calculation { 1 } else { 0 },
+    }
+}
+
+// The joints that the first `count` entries ask for, or the place of the first entry that asks for none.
+#[total]
+fn read(entries: &[Entry; 32], count: usize) -> Result<[Joint; 32], usize>
+    requires { count ≤ 32 }
+    ensures { Reads (take count entries.now) count result }
+{
+    let mut joints = [NONE; 32];
+    let mut i = 0;
+    while i < count {
+        match joint_of(&entries[i]) {
+            Some(joint) => joints[i] = joint,
+            None => return Err(i),
+        }
+        i += 1;
+    }
+    Ok(joints)
+}
+
+// The joints that a request asks for and how many there are, or the place of the one that asks for none.
+#[total]
+fn heard(input: Option<&Joints>) -> Result<([Joint; 32], usize), u32>
+    ensures { Asked (elim input [ Some q ↦ Some q.now | None ↦ None ]) result }
+{
+    let Some(input) = input else {
+        return Err(NOWHERE);
+    };
+    let count = input.count as usize;
+    if count == 0 || count > 32 {
+        return Err(NOWHERE);
+    }
+    match read(&input.joints, count) {
+        Ok(joints) => Ok((joints, count)),
+        Err(i) => Err(place_of(Some(i))),
+    }
+}
+
+// One cycle of the controller in the memory: the answer, or the status and the place of the joint that caused it.
+#[total]
+fn serve<level l>(memory: &mut Memory, input: Option<&Joints>) -> Result<Cycles, (u32, u32)>
+    where l >= 1, logic l
+    ensures { Serves memory.old memory.new (elim input [ Some q ↦ Some q.now | None ↦ None ]) result }
+{
+    let Some(mut c) = load(memory) else {
+        return Err((INVALID_INPUT, NOWHERE));
+    };
+    // A stop goes on without the request, whatever it is: `update` ignores the joints it gets then.
+    let (joints, count) = if let Mode::Stopping = c.mode {
+        ([NONE; 32], 0)
+    } else {
+        match heard(input) {
+            Ok(asked) => asked,
+            Err(at) => return Err((INVALID_INPUT, at)),
+        }
+    };
+    let answer = several::update(&mut c, &joints[..count]);
+    // After an error this is what was there.
+    *memory = store(&c);
+    match answer {
+        Ok(output) => Ok(cycles_of(&output)),
+        Err(Fault { error, joint }) => Err((code(error), place_of(joint))),
+    }
+}
+
+// The stop of the controller in the memory: the status and the place of the joint that caused an error.
+#[total]
+fn halt_all<level l>(memory: &mut Memory, limits: &Bounds) -> (u32, u32)
+    where l >= 1, logic l
+    ensures { Halts memory.old memory.new limits.now result.0 result.1 }
+{
+    let count = limits.count as usize;
+    if count > 32 {
+        return (INVALID_INPUT, NOWHERE);
+    }
+    let Some(mut c) = load(memory) else {
+        return (INVALID_INPUT, NOWHERE);
+    };
+    let answer = several::protective_stop(&mut c, &limits.limits[..count]);
+    *memory = store(&c);
+    match answer {
+        Ok(()) => (OK, NOWHERE),
+        Err(Fault { error, joint }) => (code(error), place_of(joint)),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_joints_controller_init(out: Option<&mut MaybeUninit<Memory>>, cycle: f64) -> u32
+    ensures { InitCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) cycle result }
+{
+    let Some(out) = out else {
+        return INVALID_INPUT;
+    };
+    match several::controller(cycle) {
+        Ok(c) => {
+            *out = MaybeUninit::new(store(&c));
+            OK
+        }
+        Err(fault) => code(fault.error),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_joints_controller_update<level l>(
+    memory: Option<&mut Memory>,
+    input: Option<&Joints>,
+    out: Option<&mut MaybeUninit<Cycles>>,
+    joint: Option<&mut MaybeUninit<u32>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        UpdateCall
+            (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ])
+            (elim input [ Some q ↦ Some q.now | None ↦ None ])
+            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim joint [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            result
+    }
+{
+    let (status, at) = match (memory, out) {
+        (Some(memory), Some(out)) => match serve(memory, input) {
+            Ok(all) => {
+                *out = MaybeUninit::new(all);
+                (OK, NOWHERE)
+            }
+            Err(fault) => fault,
+        },
+        _ => (INVALID_INPUT, NOWHERE),
+    };
+    if let Some(joint) = joint {
+        *joint = MaybeUninit::new(at);
+    }
+    status
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_joints_controller_stop<level l>(
+    memory: Option<&mut Memory>,
+    limits: Option<&Bounds>,
+    joint: Option<&mut MaybeUninit<u32>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        StopCall
+            (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ])
+            (elim limits [ Some l ↦ Some l.now | None ↦ None ])
+            (elim joint [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            result
+    }
+{
+    let (status, at) = match (memory, limits) {
+        (Some(memory), Some(limits)) => halt_all(memory, limits),
+        _ => (INVALID_INPUT, NOWHERE),
+    };
+    if let Some(joint) = joint {
+        *joint = MaybeUninit::new(at);
+    }
+    status
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_joints_controller_release(memory: Option<&mut Memory>) -> u32
+    ensures { ReleaseCall (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ]) result }
+{
+    let Some(memory) = memory else {
+        return INVALID_INPUT;
+    };
+    let Some(mut c) = load(memory) else {
+        return INVALID_INPUT;
+    };
+    several::release(&mut c);
+    *memory = store(&c);
+    OK
+}

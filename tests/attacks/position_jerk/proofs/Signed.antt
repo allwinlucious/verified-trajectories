@@ -1,0 +1,76 @@
+-- `signed_zero` of src/wrong.rt: for a move of 0 m the contract before the clause `exact` fixed the value of the jerk, 0,
+-- and not its bits.
+from Prim.Native.Nat use ◌^◌
+from Rattle.position_jerk.specs use Answer, Arrives, ExactMotion, Small, Travel, Valid, Velocity, answered, horizon, unit
+use Rattle.position_jerk.specs.Kinematics as Kinematics
+from Rattle.position_jerk.types use motion-Error, InvalidInput
+from RattleFloats.Ieee use Float, binary64, fin, inf, nan, of_bits
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Err, Ok, Result
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleFloats.Solve.Rat use atom, follows, lin
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub minus : Float
+minus = of_bits binary64 9223372036854775808
+
+minus-val : val minus ≡ 𝟘
+unfolding val ◌//◌ neg
+minus-val = refl
+
+plus-val : val (of_bits binary64 0) ≡ 𝟘
+unfolding val ◌//◌ neg
+plus-val = refl
+
+pub nothing : (d : Float) → d ≡ of_bits binary64 0 → val d ≡ 𝟘
+nothing d is = ap val is ∙ plus-val
+
+-- `Valid` without its first item, and `ExactMotion`, for a jerk with the value k.
+abbrev Rest : (d v a j r h c : Float) → ℚ → Type 0
+Rest d v a j r h c k =
+    let R = val r in
+    let H = val h in
+    let C = val c in
+    let tolerance = 𝟙 + nat 5 * unit in
+    (𝟘 ≤ k × k ≤ val j × k * R ≤ tolerance * val a × 𝟘 ≤ Velocity R H k × Velocity R H k ≤ tolerance * val v)
+    × (𝟘 ≤ R × 𝟘 ≤ H × 𝟘 ≤ C × nat 4 * R + nat 2 * H + C ≤ horizon)
+    × (val d ≡ 𝟘 → (R ≡ 𝟘) × (H ≡ 𝟘) × (C ≡ 𝟘) × (k ≡ 𝟘))
+    × Small (val d) (abs (Travel R H C k - val d))
+
+abbrev Motion : (r h c : Float) → ℚ → Type 0
+Motion r h c k =
+    let final = Kinematics.finish (val r) (val h) (val c) k in
+    (final.0 ≡ Travel (val r) (val h) (val c) k) × (final.1 ≡ 𝟘) × (final.2 ≡ 𝟘)
+
+pub still-answers : (d v a j r h c k : Float) → val d ≡ 𝟘 → Answer d v a j (Ok (r, h, c, k))
+    → Answer d v a j (Ok (r, h, c, minus))
+still-answers d v a j r h c k none' known =
+    let valid : Valid d v a j (r, h, c, k) = known.1.0 in
+    let exact : ExactMotion (r, h, c, k) = known.1.1 in
+    let zero : val k ≡ val minus = (valid.3 none').3 ∙ sym minus-val in
+    let rest = subst (Rest d v a j r h c) zero (valid.1, valid.2, valid.3, valid.4) in
+    (known.0,
+      (((valid.0.0, valid.0.1, valid.0.2, tt), rest.0, rest.1, rest.2, rest.3),
+      subst (Motion r h c) zero exact,
+      known.1.2))
+
+pub still-arrives : (d v a j r h c k : Float) → val d ≡ 𝟘 → Answer d v a j (Ok (r, h, c, k))
+    → Arrives d j (Ok (r, h, c, k)) → Arrives d j (Ok (r, h, c, minus))
+still-arrives d v a j r h c k none' known was =
+    let valid : Valid d v a j (r, h, c, k) = known.1.0 in
+    let zero : val k ≡ val minus = (valid.3 none').3 ∙ sym minus-val in
+    (subst (λ q. abs (Travel (val r) (val h) (val c) q - val d) ≤ (8 // (2 ^ 53)) * val d) zero was.0,
+     λ some. absurd (some (lin none' (reify atom) unfold follows in tt)))
+
+-- The clause `exact` admits only the positive zero, for any limits.
+abbrev plain : Result (Float × Float × Float × Float) motion-Error → Type 0
+plain (Ok (_, _, _, fin true _ _)) = ⊥
+plain _ = Unit
+
+either : (b : Bool) → plain (cond b (Ok (of_bits binary64 0, of_bits binary64 0, of_bits binary64 0, of_bits binary64 0)) (Err InvalidInput))
+either true = tt
+either false = tt
+
+pub signed-rejected : (v a j r h c : Float) → ¬ (Ok (r, h, c, minus) ≡ answered (of_bits binary64 0) v a j)
+signed-rejected v a j r h c same = subst plain (sym same) (either _)

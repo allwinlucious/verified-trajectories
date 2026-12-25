@@ -31,6 +31,7 @@ import check_library  # noqa: E402  (it adds python/ to the path)
 import check_joint_modes  # noqa: E402
 import motion  # noqa: E402
 from motion import controller as online  # noqa: E402
+from motion import joints_controller as several  # noqa: E402
 
 THREADS = 12
 ROUNDS = 10
@@ -153,6 +154,33 @@ def controller_job(library, c, cycle, changed, stop_limits):
     return run
 
 
+def joint_loop_job(library, joints, cycle, target):
+    """The loop for several joints: a new target for one joint, a stop of all and a release. It records as controller_job does."""
+    def run():
+        record = Record()
+        memory, place = room(several._Controller), room(ctypes.c_uint32)
+        record.call(library.motion_joints_controller_init(ctypes.byref(memory), cycle), memory)
+        now = list(joints)
+        for k in range(30):
+            if k == 10:
+                now[-1] = now[-1]._replace(target=target)
+            if k == 18:
+                limits = several._Bounds(len(now))
+                for i in range(len(now)):
+                    limits.limits[i] = motion._Limits(1.0, 100.0, 1000.0)
+                record.call(library.motion_joints_controller_stop(ctypes.byref(memory), ctypes.byref(limits), ctypes.byref(place)),
+                            memory, place)
+            if k == 26:
+                record.call(library.motion_joints_controller_release(ctypes.byref(memory)), memory)
+            out = room(several._Outputs)
+            result = record.call(library.motion_joints_controller_update(
+                ctypes.byref(memory), ctypes.byref(several._requests(now)), ctypes.byref(out), ctypes.byref(place)), out, memory, place)
+            if result == 0:
+                now = [joint._replace(current=(one.state.p, one.state.v, one.state.a)) for joint, one in zip(now, out.joints)]
+        return record.done()
+    return run
+
+
 def words_job(library, words):
     """Calls with arbitrary bits in every field: most are refused, and a refusal leaves its output alone."""
     def run():
@@ -217,6 +245,8 @@ def jobs(library):
             out.append((f"axes {i} line {line}", axes_job(library, m, line)))
     for i, joints in enumerate(itertools.chain(check_joint_modes.FIXED, check_joint_modes.calls(rng, 60))):
         out.append((f"joints {i}", joints_job(library, joints)))
+        if not isinstance(check_joint_modes.expected(joints), set) and i % 3 == 0:
+            out.append((f"loop {i}", joint_loop_job(library, joints, 2.0 ** -7, (0.25, 0.0, 0.0))))
     for i in range(40):
         out.append((f"words {i}", words_job(library, [rng.getrandbits(64) for _ in range(25)])))
     return out
@@ -308,7 +338,7 @@ def answered(first):
 def one_sided(counts):
     """A kind of job in which no job had every call succeed, or none had a refusal where refusals are its point."""
     failures = []
-    for kind in ("plan", "small", "axes", "joints", "controller", "stop"):
+    for kind in ("plan", "small", "axes", "joints", "loop", "controller", "stop"):
         if counts.get(kind, (0, 0))[0] == 0:
             failures.append(f"in no job of the kind '{kind}' did every call succeed")
     for kind in ("refusal", "words", "axes", "joints"):

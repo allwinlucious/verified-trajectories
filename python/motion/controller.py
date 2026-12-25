@@ -13,6 +13,7 @@ change plans again. What is proved: "The controller" in spec/library-and-online-
 """
 import ctypes
 import math
+import threading
 from typing import NamedTuple
 
 from . import (InvalidInput, State, Trajectory, _call, _explained, _Input, _Limits, _limits, _number, _State, _state,
@@ -42,11 +43,31 @@ class _Output(ctypes.Structure):
                 ("new_calculation", ctypes.c_uint32)]
 
 
-class Controller:
-    """Call `update` once per cycle of `cycle` seconds (1e-6 to 1e3)."""
+class _Locked:
+    """The memory of a controller, `_raw`, and a lock for the calls on it. `update` reads the memory, computes and writes it back,
+    so a stop from another thread in between would be lost. The lock is held for a call alone, not while arguments are read: a
+    sensor that hangs can't hold up a stop."""
+
+    def __init__(self, raw):
+        self._raw = raw
+        self._lock = threading.RLock()
+
+    def __getstate__(self):  # for copy and pickle, which can't take a lock
+        with self._lock:
+            return type(self._raw).from_buffer_copy(self._raw)
+
+    def __setstate__(self, raw):
+        _Locked.__init__(self, raw)
+
+
+class Controller(_Locked):
+    """Call `update` once per cycle of `cycle` seconds (1e-6 to 1e3).
+
+    Any thread may call `stop` and `release` while another calls `update`. A stop that begins during an `update` brakes from the
+    next one on."""
 
     def __init__(self, cycle):
-        self._raw = _Controller()
+        super().__init__(_Controller())
         _call("motion_controller_init", ctypes.byref(self._raw), _number("cycle", cycle))
 
     def update(self, current, target, v_max, a_max, j_max=math.inf, control="position"):
@@ -54,21 +75,26 @@ class Controller:
 
         During a protective stop the arguments are not read: it brakes on whatever they are, None included. A stop
         that begins while they are read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""
-        request = None  # a null pointer, with which only a stop goes on
-        if self._raw.mode != _STOPPING:
-            try:
-                request = _request(current, target, v_max, a_max, j_max, control)
-            except Exception:
-                if self._raw.mode != _STOPPING:
-                    raise
         out = _Output()
-        try:
-            _call("motion_controller_update", ctypes.byref(self._raw), None if request is None else ctypes.byref(request),
-                  ctypes.byref(out))
-        except InvalidInput as error:
-            if request is None:
-                raise
-            raise _explained(error, request) from None
+        while True:
+            request = None  # a null pointer, with which only a stop goes on
+            if self._raw.mode != _STOPPING:
+                try:
+                    request = _request(current, target, v_max, a_max, j_max, control)
+                except Exception:
+                    if self._raw.mode != _STOPPING:
+                        raise
+            with self._lock:
+                if request is None and self._raw.mode != _STOPPING:
+                    continue  # another thread has released it since: now the input counts
+                try:
+                    _call("motion_controller_update", ctypes.byref(self._raw), None if request is None else ctypes.byref(request),
+                          ctypes.byref(out))
+                except InvalidInput as error:
+                    if request is None:
+                        raise
+                    raise _explained(error, request) from None
+            break
         return Output(State(out.state.p, out.state.v, out.state.a), bool(out.finished),
                       bool(out.new_calculation), out.time)
 
@@ -77,18 +103,20 @@ class Controller:
 
         On an error, such as a limit out of range, the controller is left as it was, and does not stop."""
         limits = _limits(v_max, a_max, j_max)
-        try:
-            _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(limits))
-        except InvalidInput as error:
-            explained = _explained(error, *_stop_requests(self._raw.current, limits))
-            if explained is error and self._raw.mode == _IDLE:  # nothing is wrong with the limits
-                raise InvalidInput("motion_controller_stop: no state was commanded yet, so there is nothing to stop. "
-                                   "Call update first") from None
-            raise explained from None
+        with self._lock:
+            try:
+                _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(limits))
+            except InvalidInput as error:
+                explained = _explained(error, *_stop_requests(self._raw.current, limits))
+                if explained is error and self._raw.mode == _IDLE:  # nothing is wrong with the limits
+                    raise InvalidInput("motion_controller_stop: no state was commanded yet, so there is nothing to stop. "
+                                       "Call update first") from None
+                raise explained from None
 
     def release(self):
         """Ends a protective stop: the next `update` plans from its current state."""
-        _call("motion_controller_release", ctypes.byref(self._raw))
+        with self._lock:
+            _call("motion_controller_release", ctypes.byref(self._raw))
 
 
 def _stop_requests(state, limits):

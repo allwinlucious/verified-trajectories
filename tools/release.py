@@ -154,6 +154,7 @@ def main():
     archive(OUT / f"{top}.tar.gz", top, notices + [
         ("include/motion.h", (ROOT / "include/motion.h").read_bytes(), 0o644),
         ("include/motion_controller.h", (ROOT / "include/motion_controller.h").read_bytes(), 0o644),
+        ("include/motion_joints_controller.h", (ROOT / "include/motion_joints_controller.h").read_bytes(), 0o644),
         ("lib/libmotion.so", library, 0o755),
         ("INSTALL.md", (ROOT / "docs/install.md").read_bytes(), 0o644),
     ])
@@ -176,6 +177,7 @@ def main():
     wheel(OUT / f"{DISTRIBUTION}-{number}-{tag}.whl", info, [
         ("motion/__init__.py", (ROOT / "python/motion/__init__.py").read_bytes(), 0o644),
         ("motion/controller.py", (ROOT / "python/motion/controller.py").read_bytes(), 0o644),
+        ("motion/joints_controller.py", (ROOT / "python/motion/joints_controller.py").read_bytes(), 0o644),
         ("motion/libmotion.so", library, 0o755),
         (f"{info}/METADATA", metadata.encode(), 0o644),
         (f"{info}/WHEEL", contents.encode(), 0o644),

@@ -1,0 +1,470 @@
+-- The binary64 number nearest to a cube root is `specs.nearest_root`: the last number below the root and the next
+-- one enclose it, and the side of their middle that it is on says which of the two is nearer.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+use Rattle.core.specs.Numbers.Elementary as Elem
+use Rattle.core.specs.Numbers.Elementary.Functions as Functions
+from Rattle.core.specs.Lemmas.Numbers.Elementary.Powers use cbrt_cubed
+from Rattle.position_jerk.crate.proofs.Bits use magnitude-spelled, spelled, value-of_bits
+from Rattle.position_jerk.crate.proofs.Roots use le_of_cubes
+from Rattle.position_jerk.specs use nearest_root, value
+from Rattle.position_jerk.specs.One use cube, endless, greatest, middle, root_below
+from RattleFloats.Ieee use Float, binary64, down, fin, fits, inf, le, nan, odd, of_bits, to_bits, up
+from RattleFloats.Proofs.Bounds use T_of_true, finite_between, true_of_T
+from RattleFloats.Proofs.ErrorFree use Good, Held-val
+from RattleFloats.Proofs.FloatOps use HasVal-of_HasValue, val-zero
+from RattleFloats.Proofs.Fractions use //_mono, //_pos, add-//, zero-//
+from RattleFloats.Proofs.Held use fl_nearest
+from RattleFloats.Proofs.Real use
+    dense, obtain, rat-add, rat-mul, rat_mono, rat_nonneg, rat_reflects, ℝ_algebra, ≤_refl, ≤_trans, ◌<◌ as ◌≺◌
+from RattleFloats.Proofs.RoundRat use round_rat-fits, round_rat-val, round_rat_mono, val-round_rat
+from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Proofs.Rounds use Float-discrete, Rounds-unique
+from RattleFloats.Rounds use Rounds, round_rat
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use eqb, leb, ltb, pow_pos
+from RattleFloats.Value use IsFinite, fl, val
+from RattleIeee.Bits use of_fields
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, of_bits-to_bits, to_bits-lt
+from RattleSep.Proofs.Ieee.Exact use odd_sign
+from RattleTriples.Tests use T
+from RattleIntegers.Integer use ℤ
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.Nat use pow-suc
+from native.Rat use leb→≤, ≤→leb
+use native.Rat as Bools
+from reals.Analysis.Exp use exp-pos
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+use reals.Field.CompleteField as C
+from reals.Field.CompleteField use rat
+from reals.Field.FieldLaws use ≤_antisymm, ≤_of_<
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from reals.Rational.RatLaws use //_nonneg, ≤_dec, ℚ_algebra
+use reals.Solver.Order as Ord
+from std.Bool use Bool, cond, false, not, true, true≢false
+from std.HLevel use dec→stable
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+bool-cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool-cases true = inl refl
+bool-cases false = inr refl
+
+-- ---- The greatest number that passes a test
+
+pub greatest-passes : (n k : ℕ) (test : ℕ → Bool) → k < n → test k ≡ true
+    → (test (greatest n test) ≡ true) × (k ≤ greatest n test) × (greatest n test < n)
+unfolding greatest
+greatest-passes zero k test below _ = absurd (omega only below)
+greatest-passes (suc n) k test below passes = elim (bool-cases (test n)) [
+  | inl yes' ↦
+    let most : k ≤ n = omega only below in
+    let within : n < suc n = omega in
+    rw (yes') (yes', most, within)
+  | inr no' ↦
+    let cases : (k < n) ⊎ (k ≡ n) = omega only below in
+    let other : k < n = elim cases [
+      | inl less ↦ less
+      | inr same ↦ absurd (true≢false (sym passes ∙ ap test same ∙ no'))
+    ] in
+    let rest = greatest-passes n k test other passes in
+    let within : greatest n test < suc n = omega only (rest.2) in
+    rw (no') (rest.0, rest.1, within)
+]
+
+pub greatest-last : (n k : ℕ) (test : ℕ → Bool) → greatest n test < k → k < n → test k ≡ false
+unfolding greatest
+greatest-last zero k test _ below = absurd (omega only below)
+greatest-last (suc n) k test above below = elim (bool-cases (test n)) [
+  | inl yes' ↦
+    let over : n < k = rw (yes') at above in
+    absurd (omega only (over, below))
+  | inr no' ↦
+    let over : greatest n test < k = rw (no') at above in
+    let cases : (k < n) ⊎ (k ≡ n) = omega only below in
+    elim cases [
+      | inl less ↦ greatest-last n k test over less
+      | inr same ↦ ap test same ∙ no'
+    ]
+]
+
+-- ---- The values of the words grow
+
+-- The numerator over 2^1074.
+abbrev weight : ℕ → ℕ → ℕ
+weight zero t = t
+weight (suc x) t = (2 ^ 52 + t) * 2 ^ x
+
+abbrev heavy : ℕ → ℕ
+heavy n = weight (n / (2 ^ 52)) (n % (2 ^ 52))
+
+by-weight : (e t : ℕ) → spelled e t ≡ weight e t // (2 ^ 1074)
+by-weight zero t = refl
+by-weight (suc x) t = refl
+
+value-weight : (n : ℕ) → n < 2 ^ 63 → value n ≡ heavy n // (2 ^ 1074)
+value-weight n h =
+    let low : ltb n (2 ^ 63) ≡ true = grind_qf in
+    rw (low) (magnitude-spelled n) ∙ by-weight (n / (2 ^ 52)) (n % (2 ^ 52))
+
+heavier : (e t u : ℕ) → t < u → weight e t + 1 ≤ weight e u
+heavier zero t u h = omega
+heavier (suc x) t u h =
+    let one : 1 ≤ 2 ^ x = pow_pos x in
+    let k = 2 ^ x in
+    grind only (h, one)
+
+carried : (e : ℕ) → weight e (2 ^ 52 - 1) + 1 ≤ weight (suc e) 0
+carried zero = omega
+carried (suc x) =
+    let one : 1 ≤ 2 ^ x = pow_pos x in
+    let twice : 2 ^ suc x ≡ 2 * 2 ^ x = omega only (pow-suc 2 x) in
+    grind only (one, twice)
+
+heavy-next : (n : ℕ) → heavy n + 1 ≤ heavy (n + 1)
+heavy-next n =
+    let e = n / (2 ^ 52) in
+    let t = n % (2 ^ 52) in
+    let cases : (t < 2 ^ 52 - 1) ⊎ (t ≡ 2 ^ 52 - 1) = omega in
+    elim cases [
+      | inl inside ↦
+        let same : (n + 1) / (2 ^ 52) ≡ e = omega in
+        let more : (n + 1) % (2 ^ 52) ≡ t + 1 = omega in
+        let step : t < t + 1 = omega in
+        rw (same, more) (heavier e t (t + 1) step)
+      | inr last ↦
+        let up : (n + 1) / (2 ^ 52) ≡ suc e = omega in
+        let reset : (n + 1) % (2 ^ 52) ≡ 0 = omega in
+        rw (up, reset, last) (carried e)
+    ]
+
+heavy-mono : (d n : ℕ) → heavy n + d ≤ heavy (n + d)
+heavy-mono zero n =
+    let same : n + 0 ≡ n = omega in
+    let e : heavy (n + 0) ≡ heavy n = ap heavy same in
+    omega only e
+heavy-mono (suc d) n =
+    let before = heavy-mono d n in
+    let next' = heavy-next (n + d) in
+    let same : n + suc d ≡ n + d + 1 = omega in
+    let e : heavy (n + suc d) ≡ heavy (n + d + 1) = ap heavy same in
+    omega only (before, next', e)
+
+pub value-grows : (m n : ℕ) → m < n → n < 2 ^ 63 → Q.◌<◌ (value m) (value n)
+value-grows m n less within =
+    let low : m < 2 ^ 63 = omega in
+    let gap : m + (n - m) ≡ n = omega in
+    let e : heavy (m + (n - m)) ≡ heavy n = ap heavy gap in
+    let more : heavy m + 1 ≤ heavy n = omega only (heavy-mono (n - m) m, e, less) in
+    let up : Q.◌≤◌ ((heavy m + 1) // (2 ^ 1074)) (heavy n // (2 ^ 1074)) = //_mono _ _ (2 ^ 1074) more in
+    let split : (heavy m + 1) // (2 ^ 1074) ≡ Q.◌+◌ (heavy m // (2 ^ 1074)) (1 // (2 ^ 1074)) =
+      add-// (heavy m) 1 (2 ^ 1074) in
+    let part : Q.◌<◌ Q.𝟘 (1 // (2 ^ 1074)) = //_pos 1 (2 ^ 1074) omega (pow_pos 1074) in
+    QR.lin (part & up & split & (value-weight m low) & (value-weight n within))
+      (reify atom) unfold follows in tt
+
+-- Two words of one value are one word.
+pub same-word : (m n : ℕ) → m < 2 ^ 63 → n < 2 ^ 63 → value m ≡ value n → m ≡ n
+same-word m n low high same =
+    let cases : (m < n) ⊎ (m ≡ n) ⊎ (n < m) = omega in
+    elim cases [
+      | inl less ↦ absurd (value-grows m n less high (QR.lin (same) (reify atom) unfold follows in tt))
+      | inr (inl is) ↦ is
+      | inr (inr more) ↦ absurd (value-grows n m more low (QR.lin (same) (reify atom) unfold follows in tt))
+    ]
+
+-- ---- Words as floats
+
+finite-fields : (s : Bool) (e t : ℕ) → e < 2047 → IsFinite (of_fields binary64 s e t)
+finite-fields s zero t _ = (HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 s t 0 1074)).0
+finite-fields s (suc x) t h =
+    let ordinary : eqb (suc x) 2047 ≡ false = grind_qf in
+    let is : of_fields binary64 s (suc x) t ≡ odd 53 s (2 ^ 52 + t) x 1074 = rw (ordinary) refl in
+    subst IsFinite (sym is) ((HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 s (2 ^ 52 + t) x 1074)).0)
+
+pub good-word : (n : ℕ) → n < endless → Good (of_bits binary64 n) × (val (of_bits binary64 n) ≡ value n)
+good-word n h =
+    let small : n % (2 ^ 63) / (2 ^ 52) < 2047 = omega in
+    let finite = finite-fields (leb (2 ^ 63) n) (n % (2 ^ 63) / (2 ^ 52)) (n % (2 ^ 52)) small in
+    let within : n < 2 ^ 64 = omega in
+    ((finite, of_bits-fits binary64 n), value-of_bits n within finite)
+
+-- A number between two words, whose value is above 0, has a word of its own.
+word-of : (c : Float) → Good c → Q.◌<◌ Q.𝟘 (val c)
+    → (n : ℕ) × (n < 2 ^ 63) × (of_bits binary64 n ≡ c) × (value n ≡ val c)
+word-of c good positive =
+    let n = to_bits binary64 c in
+    let is : of_bits binary64 n ≡ c = of_bits-to_bits binary64 c good.1 in
+    let within : n < 2 ^ 64 = to_bits-lt binary64 c good.1 in
+    let same : val (of_bits binary64 n) ≡ value n = value-of_bits n within (subst IsFinite (sym is) good.0) in
+    let v : value n ≡ val c = sym same ∙ ap val is in
+    let cases : (n < 2 ^ 63) ⊎ (2 ^ 63 ≤ n) = omega in
+    elim cases [
+      | inl low ↦ (n, low, is, v)
+      | inr high ↦
+        let above : ltb n (2 ^ 63) ≡ false = grind_qf in
+        let down : value n ≡ Q.neg (weight ((n - 2 ^ 63) / (2 ^ 52)) ((n - 2 ^ 63) % (2 ^ 52)) // (2 ^ 1074)) =
+          rw (above) (ap Q.neg (magnitude-spelled (n - 2 ^ 63) ∙ by-weight _ _)) in
+        absurd (positive (QR.lin (//_nonneg (weight ((n - 2 ^ 63) / (2 ^ 52)) ((n - 2 ^ 63) % (2 ^ 52))) (2 ^ 1074)
+            & down & v) (reify atom) unfold follows in tt))
+    ]
+
+-- ---- Rounding between two neighbors
+
+-- A rational from one word to the next rounds to a word whose value is its float.
+rounded-word : (n : ℕ) (q : ℚ) → 1 ≤ n → n + 1 < endless → Q.◌≤◌ (value n) q → Q.◌≤◌ q (value (n + 1))
+    → (m : ℕ) × (m < 2 ^ 63) × (of_bits binary64 m ≡ round_rat binary64 q) × (value m ≡ fl binary64 q)
+      × Q.◌≤◌ (value n) (fl binary64 q) × Q.◌≤◌ (fl binary64 q) (value (n + 1))
+rounded-word n q some within lower upper =
+    let a = of_bits binary64 n in
+    let b = of_bits binary64 (n + 1) in
+    let small : n < endless = omega only within in
+    let (ga, va) = good-word n small in
+    let (gb, vb) = good-word (n + 1) within in
+    let zero-first : 0 < n = omega only some in
+    let n-low : n < 2 ^ 63 = omega in
+    let m-low : n + 1 < 2 ^ 63 = omega in
+    let floor : Q.◌<◌ Q.𝟘 (value n) =
+      QR.lin (value-grows 0 n zero-first n-low & value-zero) (reify atom) unfold follows in tt in
+    let pa : Q.◌<◌ Q.𝟘 (val a) = subst (λ z. Q.◌<◌ Q.𝟘 z) (sym va) floor in
+    let pb : Q.◌<◌ Q.𝟘 (val b) = QR.lin (floor & lower & upper & vb) (reify atom) unfold follows in tt in
+    let lo : Q.◌≤◌ (val a) q = QR.lin (lower & va) (reify atom) unfold follows in tt in
+    let hi : Q.◌≤◌ q (val b) = QR.lin (upper & vb) (reify atom) unfold follows in tt in
+    let c = round_rat binary64 q in
+    let ac : T (le a c) =
+      subst (λ z. T (le z c)) (round_rat-val binary64 a ga.1 pa) (round_rat_mono binary64 (val a) q lo) in
+    let cb : T (le c b) =
+      subst (λ z. T (le c z)) (round_rat-val binary64 b gb.1 pb) (round_rat_mono binary64 q (val b) hi) in
+    let finite : IsFinite c = finite_between a b c ga.0 gb.0 (true_of_T _ ac) (true_of_T _ cb) in
+    let vc : val c ≡ fl binary64 q = val-round_rat binary64 q finite in
+    let low : Q.◌≤◌ (value n) (fl binary64 q) =
+      QR.lin (fl_mono binary64 (val a) q lo & Held-val a ga & va) (reify atom) unfold follows in tt in
+    let high : Q.◌≤◌ (fl binary64 q) (value (n + 1)) =
+      QR.lin (fl_mono binary64 q (val b) hi & Held-val b gb & vb) (reify atom) unfold follows in tt in
+    let positive : Q.◌<◌ Q.𝟘 (val c) = QR.lin (floor & low & vc) (reify atom) unfold follows in tt in
+    let (m, m63, is, v) = word-of c (finite, round_rat-fits binary64 q) positive in
+    (m, m63, is, v ∙ vc, low, high)
+  where
+    value-zero : value 0 ≡ Q.𝟘
+    value-zero = value-weight 0 omega ∙ zero-// (2 ^ 1074)
+
+-- Of two neighbors, a rational rounds to the one on its side of their middle.
+pub rounds-down : (n : ℕ) (q : ℚ) → 1 ≤ n → n + 1 < endless → Q.◌≤◌ (value n) q → Q.◌<◌ q (middle n)
+    → round_rat binary64 q ≡ of_bits binary64 n
+rounds-down n q some within lower side =
+    let next' : n < n + 1 = omega in
+    let small : n < endless = omega only within in
+    let n-low : n < 2 ^ 63 = omega in
+    let m-low : n + 1 < 2 ^ 63 = omega in
+    let gap = value-grows n (n + 1) next' m-low in
+    let upper : Q.◌≤◌ q (value (n + 1)) = QR.lin (side & gap) (reify atom) unfold follows in tt in
+    let (m, m63, is, v, low, high) = rounded-word n q some within lower upper in
+    let (ga, va) = good-word n small in
+    let held = subst (λ z. fl binary64 z ≡ z) va (Held-val _ ga) in
+    let near = fl_nearest binary64 q (value n) held in
+    let off : Q.abs (Q.◌-◌ (value n) q) ≡ Q.neg (Q.◌-◌ (value n) q) =
+      Ord.abs_of_nonpos ℚ_algebra _ (QR.lin lower (reify atom) unfold follows in tt) in
+    let short : Q.◌<◌ (fl binary64 q) (value (n + 1)) =
+      QR.lin (near & off & side & Ord.≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 q) q)) (reify atom) unfold follows in tt in
+    let cases : (m < n) ⊎ (m ≡ n) ⊎ (m ≡ n + 1) ⊎ (n + 1 < m) = omega in
+    let one : m ≡ n = elim cases [
+      | inl less ↦ absurd (value-grows m n less n-low (QR.lin (low & v) (reify atom) unfold follows in tt))
+      | inr (inl same) ↦ same
+      | inr (inr (inl after)) ↦ absurd (short (QR.lin (v & ap value after) (reify atom) unfold follows in tt))
+      | inr (inr (inr more)) ↦
+        absurd (value-grows (n + 1) m more m63 (QR.lin (high & v) (reify atom) unfold follows in tt))
+    ] in
+    sym is ∙ ap (of_bits binary64) one
+
+pub rounds-up : (n : ℕ) (q : ℚ) → 1 ≤ n → n + 1 < endless → Q.◌<◌ (middle n) q → Q.◌≤◌ q (value (n + 1))
+    → round_rat binary64 q ≡ of_bits binary64 (n + 1)
+rounds-up n q some within side upper =
+    let next' : n < n + 1 = omega in
+    let n-low : n < 2 ^ 63 = omega in
+    let m-low : n + 1 < 2 ^ 63 = omega in
+    let gap = value-grows n (n + 1) next' m-low in
+    let lower : Q.◌≤◌ (value n) q = QR.lin (side & gap) (reify atom) unfold follows in tt in
+    let (m, m63, is, v, low, high) = rounded-word n q some within lower upper in
+    let (gb, vb) = good-word (n + 1) within in
+    let held = subst (λ z. fl binary64 z ≡ z) vb (Held-val _ gb) in
+    let near = fl_nearest binary64 q (value (n + 1)) held in
+    let off : Q.abs (Q.◌-◌ (value (n + 1)) q) ≡ Q.◌-◌ (value (n + 1)) q =
+      Ord.abs_of_nonneg ℚ_algebra _ (QR.lin upper (reify atom) unfold follows in tt) in
+    let short : Q.◌<◌ (value n) (fl binary64 q) =
+      QR.lin (near & off & side & Ord.neg-≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 q) q)) (reify atom) unfold follows in tt in
+    let cases : (m < n) ⊎ (m ≡ n) ⊎ (m ≡ n + 1) ⊎ (n + 1 < m) = omega in
+    let one : m ≡ n + 1 = elim cases [
+      | inl less ↦ absurd (value-grows m n less n-low (QR.lin (low & v) (reify atom) unfold follows in tt))
+      | inr (inl same) ↦ absurd (short (QR.lin (v & ap value same) (reify atom) unfold follows in tt))
+      | inr (inr (inl after)) ↦ after
+      | inr (inr (inr more)) ↦
+        absurd (value-grows (n + 1) m more m63 (QR.lin (high & v) (reify atom) unfold follows in tt))
+    ] in
+    sym is ∙ ap (of_bits binary64) one
+
+-- ---- The cube root
+
+rat-cube : (q : ℚ) → rat {R = ℝ} (cube q) ≡ C.◌*◌ (C.◌*◌ (rat q) (rat q)) (rat q)
+rat-cube q = rat-mul (Q.◌*◌ q q) q ∙ ap (λ z. C.◌*◌ z (rat q)) (rat-mul q q)
+
+cubes-grow : (a b : ℝ) → C.◌≤◌ C.𝟘 a → C.◌≤◌ a b
+    → C.◌≤◌ (C.◌*◌ (C.◌*◌ a a) a) (C.◌*◌ (C.◌*◌ b b) b)
+cubes-grow a b a0 h =
+    let b0 : C.◌≤◌ C.𝟘 b = lin (a0 & h) (reify atom) unfold follows in tt in
+    let first' : C.◌≤◌ (C.◌*◌ a a) (C.◌*◌ b b) = lin (h ✕ a0 & h ✕ b0) (reify atom) unfold follows in tt in
+    let square' : C.◌≤◌ C.𝟘 (C.◌*◌ b b) = lin (b0 ✕ b0) (reify atom) unfold follows in tt in
+    lin (first' ✕ a0 & h ✕ square') (reify atom) unfold follows in tt
+
+abbrev Root : ℚ → ℝ → Type 1
+Root x y = (C.◌≤◌ C.𝟘 y) × (C.◌*◌ (C.◌*◌ y y) y ≡ rat x)
+
+root-above : (x : ℚ) (y : ℝ) (q : ℚ) → Root x y → Q.◌≤◌ Q.𝟘 q → Q.◌≤◌ (cube q) x → C.◌≤◌ (rat q) y
+root-above x y q (y0, y3) q0 h =
+    le_of_cubes (rat q) y (rat_nonneg q q0) y0
+      (lin (rat_mono _ _ h & of_≡ (rat-cube q) & of_≡ y3) (reify atom) unfold follows in tt)
+
+root-below : (x : ℚ) (y : ℝ) (q : ℚ) → Root x y → Q.◌≤◌ Q.𝟘 q → Q.◌≤◌ x (cube q) → C.◌≤◌ y (rat q)
+root-below x y q (y0, y3) q0 h =
+    le_of_cubes y (rat q) y0 (rat_nonneg q q0)
+      (lin (rat_mono _ _ h & of_≡ (rat-cube q) & of_≡ y3) (reify atom) unfold follows in tt)
+
+-- A strict comparison of the cubes is one of the roots, with a rational between.
+between-above : (x : ℚ) (y : ℝ) (m : ℚ) → Root x y → Q.◌≤◌ Q.𝟘 m → Q.◌<◌ x (cube m)
+    → ¬ ¬ ((q : ℚ) × (C.◌≤◌ y (rat q)) × Q.◌<◌ q m)
+between-above x y m (y0, y3) m0 h none =
+    let apart : ¬ (C.◌≤◌ (rat m) y) = λ no'.
+      h (rat_reflects _ _ (lin (cubes-grow (rat m) y (rat_nonneg m m0) no' & of_≡ (rat-cube m) & of_≡ y3)
+        (reify atom) unfold follows in tt)) in
+    let z : ℝ = C.◌*◌ (rat (1 // 2)) (C.◌+◌ y (rat m)) in
+    let gap : y ≺ z = λ no'. apart (lin no' (reify atom) unfold follows in tt) in
+    dense y z gap λ (q, from, to).
+      none (q, from, λ no'. apart (lin (rat_mono m q no' & to) (reify atom) unfold follows in tt))
+
+between-below : (x : ℚ) (y : ℝ) (m : ℚ) → Root x y → Q.◌≤◌ Q.𝟘 m → Q.◌<◌ (cube m) x
+    → ¬ ¬ ((q : ℚ) × (C.◌≤◌ (rat q) y) × Q.◌<◌ m q)
+between-below x y m (y0, y3) m0 h none =
+    let apart : ¬ (C.◌≤◌ y (rat m)) = λ no'.
+      h (rat_reflects _ _ (lin (cubes-grow y (rat m) y0 no' & of_≡ (rat-cube m) & of_≡ y3)
+        (reify atom) unfold follows in tt)) in
+    let z : ℝ = C.◌*◌ (rat (1 // 2)) (C.◌+◌ y (rat m)) in
+    let gap : z ≺ y = λ no'. apart (lin no' (reify atom) unfold follows in tt) in
+    dense z y gap λ (q, from, to).
+      none (q, to, λ no'. apart (lin (rat_mono q m no' & from) (reify atom) unfold follows in tt))
+
+ends : (y : ℝ) (r : Float) (lo hi : ℚ) → C.◌≤◌ (rat lo) y → C.◌≤◌ y (rat hi)
+    → round_rat binary64 lo ≡ r → round_rat binary64 hi ≡ r → Rounds binary64 y r
+unfolding Rounds
+ends y r lo hi a b c d none = none (lo, hi, a, b, c, d)
+
+under : (a b : ℚ) → Bools.ltb a b ≡ true → Q.◌<◌ a b
+under a b h no' = true≢false (sym (true_of_T _ (≤→leb b a no')) ∙ flipped (Bools.leb b a) h)
+  where
+    flipped : (c : Bool) → not c ≡ true → c ≡ false
+    flipped true e = sym e
+    flipped false _ = refl
+
+over : (a b : ℚ) → Bools.ltb a b ≡ false → Q.◌≤◌ b a
+over a b h = leb→≤ b a (T_of_true _ (flipped (Bools.leb b a) h))
+  where
+    flipped : (c : Bool) → not c ≡ false → c ≡ true
+    flipped true _ = refl
+    flipped false e = sym e
+
+pub nearest : (x : ℚ) (y : ℝ) (r : Float) → Q.◌≤◌ (1 // (2 ^ 510)) x → Q.◌≤◌ x (nat (2 ^ 670)) → Root x y
+    → Rounds binary64 y r → r ≡ nearest_root x
+nearest x y r lo hi root rounds =
+    let test : ℕ → Bool = λ n. Bools.leb (cube (value n)) x in
+    let n = root_below x in
+    let least' : Q.◌≤◌ (cube (value 1)) (1 // (2 ^ 510)) = unfold computes in tt in
+    let first' : test 1 ≡ true = true_of_T _ (≤→leb _ _ (QR.lin (least' & lo) (reify atom) unfold follows in tt)) in
+    let one : 1 < endless = omega in
+    let (passes, some, below') = greatest-passes endless 1 test one first' in
+    let large : Q.◌<◌ (nat (2 ^ 670)) (cube (value (endless - 1))) = unfold computes in (λ h. h) in
+    let within : n + 1 < endless =
+      let cases : (n + 1 < endless) ⊎ (n ≡ endless - 1) = omega in
+      elim cases [
+        | inl h ↦ h
+        | inr last ↦
+          let too = leb→≤ _ _ (T_of_true _ passes) in
+          let at-last : Q.◌≤◌ (cube (value (endless - 1))) x = subst (λ k. Q.◌≤◌ (cube (value k)) x) last too in
+          absurd (large (QR.lin (at-last & hi) (reify atom) unfold follows in tt))
+      ] in
+    let step' : n < n + 1 = omega in
+    let failed = greatest-last endless (n + 1) test step' within in
+    let v-low : Q.◌≤◌ (cube (value n)) x = leb→≤ _ _ (T_of_true _ passes) in
+    let v-high : Q.◌≤◌ x (cube (value (n + 1))) =
+      let no' : ¬ Q.◌≤◌ (cube (value (n + 1))) x = λ h. true≢false (sym (true_of_T _ (≤→leb _ _ h)) ∙ failed) in
+      QR.lin no' (reify atom) unfold follows in tt in
+    let n-low : n < 2 ^ 63 = omega in
+    let m-low : n + 1 < 2 ^ 63 = omega in
+    let zero-first : 0 < n = omega only some in
+    let small : n < endless = omega only within in
+    let v0 : Q.◌≤◌ Q.𝟘 (value n) =
+      QR.lin (//_nonneg (heavy n) (2 ^ 1074) & value-weight n n-low) (reify atom) unfold follows in tt in
+    let v1 : Q.◌≤◌ Q.𝟘 (value (n + 1)) =
+      QR.lin (//_nonneg (heavy (n + 1)) (2 ^ 1074) & value-weight (n + 1) m-low) (reify atom) unfold follows in tt in
+    let m = middle n in
+    let m0 : Q.◌≤◌ Q.𝟘 m = QR.lin (v0 & v1) (reify atom) unfold follows in tt in
+    let gap = value-grows n (n + 1) step' m-low in
+    let y-low = root-above x y (value n) root v0 v-low in
+    let y-high = root-below x y (value (n + 1)) root v1 v-high in
+    let goal = dec→stable (Float-discrete r (nearest_root x)) in
+    elim (bool-cases (Bools.ltb x (cube m))) [
+      | inl left ↦
+        let chosen : nearest_root x ≡ of_bits binary64 n = rw (left) refl in
+        obtain goal (between-above x y m root m0 (under _ _ left)) λ (q, up, side).
+          let n≤q : Q.◌≤◌ (value n) q = rat_reflects _ _ (≤_trans _ y _ y-low up) in
+          let self : Q.◌≤◌ (value n) (value n) = QR.lin v0 (reify atom) unfold follows in tt in
+          let to-m : Q.◌<◌ (value n) m = QR.lin gap (reify atom) unfold follows in tt in
+          Rounds-unique binary64 y _ _ rounds
+            (ends y _ (value n) q y-low up (rounds-down n (value n) some within self to-m)
+              (rounds-down n q some within n≤q side))
+          ∙ sym chosen
+      | inr not-left ↦ elim (bool-cases (Bools.ltb (cube m) x)) [
+        | inl right ↦
+          let chosen : nearest_root x ≡ of_bits binary64 (n + 1) = rw (not-left, right) refl in
+          obtain goal (between-below x y m root m0 (under _ _ right)) λ (q, down, side).
+            let q≤n : Q.◌≤◌ q (value (n + 1)) = rat_reflects _ _ (≤_trans _ y _ down y-high) in
+            let self : Q.◌≤◌ (value (n + 1)) (value (n + 1)) = QR.lin v1 (reify atom) unfold follows in tt in
+            let to-m : Q.◌<◌ m (value (n + 1)) = QR.lin gap (reify atom) unfold follows in tt in
+            Rounds-unique binary64 y _ _ rounds
+              (ends y _ q (value (n + 1)) down y-high (rounds-up n q some within side q≤n)
+                (rounds-up n (value (n + 1)) some within to-m self))
+            ∙ sym chosen
+        | inr not-right ↦
+          let chosen : nearest_root x ≡ round_rat binary64 m = rw (not-left, not-right) refl in
+          let from = root-above x y m root m0 (over _ _ not-left) in
+          let to = root-below x y m root m0 (over _ _ not-right) in
+          Rounds-unique binary64 y _ _ rounds (ends y _ m m from to refl refl) ∙ sym chosen
+      ]
+    ]
+
+negative-value : (m : ℕ) (e : ℤ) → Q.◌≤◌ (val (fin true m e)) Q.𝟘
+unfolding val
+negative-value m e = QR.lin (//_nonneg (m * up e) (down e)) (reify atom) unfold follows in tt
+
+-- What the contract of the cube root says of a positive number.
+pub root-rounds : (x r : Float) → Good x → Q.◌≤◌ (1 // (2 ^ 510)) (val x)
+    → Elem.Nearest64 (Elem.cbrt x) r → Rounds binary64 (Functions.cbrt (val x)) r
+root-rounds (fin false zero e) _ _ lo _ = absurd (QR.lin (lo & val-zero false e) (reify atom) unfold follows in tt)
+root-rounds (fin false (suc m) e) r _ lo near =
+    let q = val (fin false (suc m) e) in
+    let at-least : Q.◌≤◌ Q.𝟘 q = QR.lin lo (reify atom) unfold follows in tt in
+    let positive : Q.ltb q Q.𝟘 ≡ false = ap not (true_of_T _ (≤→leb Q.𝟘 q at-least)) in
+    subst (λ z. Rounds binary64 z r)
+      (ap (λ b. Elem.signed b (Functions.cbrt (Q.abs q))) positive
+        ∙ ap Functions.cbrt (Ord.abs_of_nonneg ℚ_algebra q at-least)) near
+root-rounds (fin true m e) _ _ lo _ =
+    absurd (QR.lin (lo & negative-value m e) (reify atom) unfold follows in tt)
+root-rounds (inf _) _ X _ _ = absurd X.0
+root-rounds (nan _ _ _) _ X _ _ = absurd X.0
+
+pub nearest-float : (x r : Float) → Good x → Q.◌≤◌ (1 // (2 ^ 510)) (val x) → Q.◌≤◌ (val x) (nat (2 ^ 670))
+    → Elem.Nearest64 (Elem.cbrt x) r → r ≡ nearest_root (val x)
+nearest-float x r good lo hi near =
+    let positive : Q.◌<◌ Q.𝟘 (val x) = QR.lin lo (reify atom) unfold follows in tt in
+    nearest (val x) (Functions.cbrt (val x)) r lo hi
+      (≤_of_< C.𝟘 (Functions.cbrt (val x)) (exp-pos _), cbrt_cubed (val x) positive) (root-rounds x r good lo near)

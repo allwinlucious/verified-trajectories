@@ -49,15 +49,18 @@ impl Model for Profile { ghost Value =
   requires { specs.Askable v0 vf a }
   ensures long { result ≡ true → specs.Long v0 vf a }
   ensures short { result ≡ false → specs.Short v0 vf a }
+  ensures exact { result ≡ specs.long v0 vf a }
 #[total] pub fn plan(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Profile, Error>
   requires { specs.Inputs v0 vf a_max a_min }
   ensures planned { specs.Planned v0 vf a_max a_min result }
+  ensures exact { result ≡ specs.planned v0 vf a_max a_min }
 #[total] pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Profile, Error>
   where l >= 1, logic l
   requires { specs.Inputs v0 vf a_max a_min }
   ensures outcome { specs.Fastest v0 vf a_max a_min result }
   ensures optimal { specs.OptimalResult v0 vf a_max a_min result }
   ensures full { specs.Full v0 vf a_max a_min result }
+  ensures exact { result ≡ specs.planned v0 vf a_max a_min }
 #[total] pub fn with_duration(t_f: f64, v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Option<Profile>,
   Error>
   requires { specs.Inputs v0 vf a_max a_min }
@@ -65,15 +68,18 @@ impl Model for Profile { ghost Value =
   ensures outcome { specs.Timed t_f v0 vf a_max a_min result }
   ensures agrees { specs.Agrees t_f v0 vf a_max a_min result }
   ensures even { specs.Evenly t_f v0 vf result }
+  ensures exact { result ≡ specs.timed t_f v0 vf a_max a_min }
 #[total] pub fn run_case<level l>(fixed: bool, v0: f64, vf: f64, a_max: f64, a_min: f64, t_f: f64) -> Result<
   Option<Profile>, Error>
   where l >= 1, logic l
   ensures answer { specs.Answer fixed v0 vf a_max a_min t_f result }
   ensures steady { specs.Steady fixed v0 vf a_max a_min t_f result }
+  ensures exact { result ≡ specs.answered fixed v0 vf a_max a_min t_f }
 
 == rattle/velocity/specs/Lib.antt
 pub mod Motion
 from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from RattleFloats.Ieee use Float, add, binary64, div, eq, fin, fits, le, lt, mul, neg, sub, with_sign
 from RattleFloats.Rounds use real
 from RattleFloats.Value use IsFinite, val
@@ -83,8 +89,9 @@ from RattleTriples.Tests use T
 from Rattle.velocity.types use motion-Error, InvalidInput, TrajectoryDuration
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat
+from native.Rat use ltb
 from reals.Rational.Rat use abs, nat, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
-from std.Bool use cond, false, true
+from std.Bool use cond, false, true, ◌&&◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -333,6 +340,38 @@ Steady false v0 vf hi lo _ (Ok none) =
   Unit
 Steady false v0 vf hi lo _ (Err _) =
   Unit
+abbrev pub long : Float → Float → Float → Bool
+long v0 vf a =
+  ltb horizon ((val vf - val v0) / val a)
+abbrev pub planned : Float → Float → Float → Float → Result (Float
+  × Float) motion-Error
+planned v0 vf hi lo =
+  cond (long v0 vf (a_star v0 vf hi lo)) (Err TrajectoryDuration) (Ok (a_star v0 vf hi lo, fast_time v0 vf hi
+  lo))
+abbrev pub steady_rate : Float → Float → Float → Float
+steady_rate t_f v0 vf =
+  div binary64 (sub binary64 vf v0) t_f
+abbrev pub admits : Float → Float → Float → Bool
+admits hi lo a =
+  le (mul binary64 lo padding) a && le a (mul binary64 hi padding)
+abbrev pub timed : Float → Float → Float → Float → Float → Result (Option (Float
+  × Float)) motion-Error
+timed t_f v0 vf hi lo =
+  cond (long v0 vf (a_star v0 vf hi lo)) (Err TrajectoryDuration) (Ok (cond (admits hi lo (steady_rate t_f v0
+  vf)) (some (steady_rate t_f v0 vf, t_f)) none))
+abbrev pub found_plan : Result (Float
+  × Float) motion-Error → Result (Option (Float
+  × Float)) motion-Error
+found_plan (Ok p) =
+  Ok (some p)
+found_plan (Err e) =
+  Err e
+abbrev pub answered : Bool → Float → Float → Float → Float → Float → Result (Option (Float
+  × Float)) motion-Error
+answered fixed v0 vf hi lo t_f =
+  cond (is_finite v0 && is_finite vf && (le a_lo hi && lt hi l_hi) && (lt l_neg_hi lo && le lo braking_hi)) (
+  cond fixed (cond (is_finite t_f && le t_lo t_f) (cond (lt t_hi t_f) (Err TrajectoryDuration) (timed t_f v0 vf
+  hi lo)) (Err InvalidInput)) (found_plan (planned v0 vf hi lo))) (Err InvalidInput)
 
 == rattle/velocity/specs/Motion.antt
 from reals.Dedekind use ℝ
