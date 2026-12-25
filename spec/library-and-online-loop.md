@@ -427,10 +427,13 @@ contract differs from the text above and from *What a calculation reports* in th
     `|d| < |e|`, because `e` and `d` have one sign (`|e − d| ≤ 2⁻¹⁰ |d|`); if the rounded phases
     end short of `pf` after all, they are within the solver's error of it. `position_state` and `position_jerk_state` have
     no other jumps: both end velocities have one sign, and the target is short of the end. After the last time at `pf`, up to `T` too, the answer is "never".
-  - **The motion turns back short of `pf`:** the answer is "never" from `0` on. Only `position_jerk_general` has such jumps, with `|d| > |e|`: the motion comes back
-    to `p0 + e` at its end, from a turning point that can lie between `p0 + e` and `pf`. Example, found on 2026-12-25:
-    `p0 = −94042.911931114`, a move of `d = 1.478934·10⁻⁵`, `e = 1.478931·10⁻⁵`, farthest point `1.4789315·10⁻⁵`. Such
-    jumps are rare (12 of 22,482 random states with a jump). In the example the positions are `6·10⁹` times the move.
+  - **The motion stays short of `pf`:** the answer is "never" from `0` on. Only `position_jerk_general` has jumps with `|d| > |e|`, where this can happen, in
+    two ways. The motion can turn back: it comes back to `p0 + e` at its end, from a turning point that lies before `pf`.
+    Example: `p0 = −94042.911931114`, a move of `d = 1.478934·10⁻⁵`, `e = 1.478931·10⁻⁵`, farthest point `1.4789315·10⁻⁵`. Or
+    it ends there: `p0 + e` is its farthest point, and it still moves toward `pf`. Example: `p0 = 3000`, `e = 0.0209465827960`, `pf` one
+    binary64 number past the end, `vf = +0.296`. (Until 2026-12-25 only the first way was named here.) Jumps with
+    `|d| > |e|` are rare, 12 of 22,482 random states with a jump. In the review, 5 of the 12 found among 30,000 random states were of the second kind.
+    The positions are `6·10⁹` times the move in the first example, and `10⁵` times in the second.
 
   In both cases `sample` holds `pf` from `T` on, `|e − d|` away from `p(T)`. The rule was not widened to "ends near `p0 + e`": the
   words do not hold the acceleration limit that decides whether the least time jumps, so `first_time_at` could not tell such an end from forged words

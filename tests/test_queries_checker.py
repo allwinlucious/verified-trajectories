@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import common
-from check_queries import (INF, JUMPS, NAMES, SIGN, TURNS, at, candidates, cases, check, check_line, compare, direct_end, down,
+from check_queries import (ENDS, INF, JUMPS, LONG, NAMES, SIGN, TURNS, arrived, at, candidates, cases, check, check_line, compare, direct_end, down,
                            exact, extremes, legs, moment, near, number, sign_of, solver, touches, up, word, write_cases)
 
 
@@ -327,6 +327,47 @@ class Checker(unittest.TestCase):
         self.assertEqual(check_line(case, line(tr, extrema, "never")), ("ok", "never, jump"))
         with self.assertRaisesRegex(ValueError, "first time"):
             check_line(case, line(tr, extrema, number(moment(exact(motion[-1][1])))))
+
+    def test_next_to_a_jump_the_motion_may_end_short_of_its_target(self):
+        words = {"w0": 4601157266846875995, "w1": 4610566887281635082, "w3": 4368491638549381120}  # as `plan` gives them
+        tr = {**trajectory(row=3, flip=1, **dict(zip(("p0", "v0", "a0", "pf", "vf", "af"), ENDS[1:7])), j=ENDS[9]), **words}
+        motion = legs(tr)
+        least, _, greatest, last = extrema = tuple(map(number, extremes(motion)))
+        end = number(moment(exact(motion[-1][1])))
+        self.assertEqual(last, end)  # its end is its farthest point, and it still moves toward the target
+        self.assertLess(greatest, ENDS[4])
+        self.assertGreater(ENDS[5], 0)
+        case = "plan", ENDS, word(ENDS[4]), word(0.0)
+        self.assertEqual(check_line(case, line(tr, extrema, "never")), ("ok", "never, jump"))
+        with self.assertRaisesRegex(ValueError, "first time"):
+            check_line(case, line(tr, extrema, end))
+
+    def test_a_target_that_takes_too_long_gets_only_the_direct_motion(self):
+        # From 2^20 only the direct motion ends within its tolerance of the end that counts. From 1000 both motions end within
+        # the tolerance of both places.
+        near_by = (*LONG[:1], 1000.0, *LONG[2:4], 2050.075, *LONG[5:])
+        a = LONG[8]
+        for given in (LONG, near_by):
+            self.assertEqual(solver(given), (2, common.TOO_LONG))
+            place = dict(p0=given[1], v0=1.0, pf=given[4], vf=0.5, j=1.0, lim=a)
+            direct = trajectory(row=2, **place, w2=0.5 / a)
+            # It slows down to -back, about -1/2, and comes to 1/2 again: (1 + 1/4 - 2 back²) / 2a is the way.
+            move = Q(given[4]) - Q(given[1])
+            back = math.sqrt((Q(5, 4) - 2 * Q(a) * move) / 2)
+            detour = trajectory(row=2, flip=1, **place, w0=(1.0 + back) / a, w2=(0.5 + back) / a)
+            ask = lambda tr: check_line(("plan", given, word(0.0), word(0.0)),
+                                        line(tr, tuple(map(number, extremes(legs(tr)))), "never"))
+            with self.subTest(given=given):
+                self.assertEqual(ask(direct), ("ok", "never"))
+                self.assertTrue(arrived(given, detour, legs(detour), move))  # it does arrive, in 7000.5 s
+                with self.assertRaisesRegex(ValueError, "asks for ErrorTrajectoryDuration"):
+                    ask(detour)
+        self.assertTrue(arrived(near_by, detour, legs(detour), direct_end(near_by, 2)))
+        # Without a jump nothing may answer.
+        rest = ("position", 0.0, 0.0, 0.0, 6999.5, 0.0, 0.0, 1.0, 1.0, math.inf)
+        cruise = trajectory(row=5, j=1.0, pf=6999.5, w0=1.0, w1=7000.5, w2=1.0)
+        with self.assertRaisesRegex(ValueError, "asks for ErrorTrajectoryDuration"):
+            check_line(("plan", rest, word(0.0), word(0.0)), line(cruise, (0.0, 0.0, 6999.5, 7000.5), 0.0))
 
     def test_the_fixed_inputs_must_be_answered_next_to_a_jump(self):
         given, tr = JUMPS[0][0], {**self.direct[0], "pf": word(JUMPS[0][0][4])}

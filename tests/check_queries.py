@@ -374,9 +374,14 @@ def check_planned(given, tr, motion):
     arrive only at the end of the direct motion instead, next to a jump of the least time."""
     control, p0, v0, a0, pf, vf, af, v, a, j = given
     row, error = solver(given)
-    # The direct motion may be short enough where the exact target takes too long.
-    require(error is None or error == common.TOO_LONG and control == "position" and direct_end(given, row) is not None,
-            f"planned an input that asks for {error}")
+    # Where the exact target takes more than 7000 s, only the direct motion next to a jump may answer. Both may end within
+    # the tolerance of both places, so the time tells them apart: the detour to the target is no answer at any length.
+    if error == common.TOO_LONG and control == "position":
+        end, e = motion[-1][1], direct_end(given, row)
+        require(e is not None and end < 7000 * (1 - Q(1, 2**40)) and arrived(given, tr, motion, e),
+                f"planned an input that asks for {error}")
+    else:
+        require(error is None, f"planned an input that asks for {error}")
     require(tr["row"] == row, f"planned with row {tr['row']}, not {row}")
     wanted = {"p0": p0, "v0": v0, "a0": a0 if j != math.inf and row != 6 else 0.0, "vf": vf, "af": af,
               "pf": pf if control == "position" else 0.0, "lim": a if row == 2 else 0.0}
@@ -396,7 +401,8 @@ def check_planned(given, tr, motion):
     if aside:
         e = direct_end(given, row)
         require(e is not None and arrived(given, tr, motion, e), "the phases do not end at the target position")
-        # A target between the start and that end is passed. One beyond it may lie past the point where the motion turns.
+        # A target between the start and that end is passed. The motion may stay short of one beyond it: it turns back
+        # before it, or ends before it.
         require(abs(Q(pf) - Q(p0)) > abs(e) or meets(motion, Q(pf), Q(0), end), "the direct motion does not pass the target")
     # Relative to how much the motion itself changes its velocity and its acceleration.
     turned = sum(abs(2 * c[2] * u) + abs(3 * c[3] * u * u) for start, stop, c in motion for u in [stop - start])
@@ -678,7 +684,7 @@ def cases(n=3000, seed=1):
     # Next to a jump of the least time: the motion passes its target, and at its end it is past it.
     for given, late in JUMPS:
         out += [("plan", given, given[4], after) for after in (0.0, late)]
-    out.append(("plan", TURNS, TURNS[4], 0.0))
+    out += [("plan", given, given[4], 0.0) for given in (TURNS, ENDS, LONG)]
     for index in range(n):
         if index % 3 == 0:
             v, a, j = (10.0 ** rng.uniform(-1, hi) for hi in (1.3, 1.7, 2.7))
@@ -730,6 +736,11 @@ JUMPS = (
 # The direct motion turns back before its end, and the target is a little beyond its farthest point: it is never there.
 TURNS = ("position", -94042.911931114, -0.00012498323390618127, -0.02023111315498133, -94042.91191632465,
          0.0023731141074318316, 0.07735673695550029, 4632.756418910761, 0.11744608439042135, 1.0)
+# The direct motion ends at its farthest point, still moving toward the target, which is one word further: never there either.
+ENDS = ("position", 3000.0, -0.011829713949701, -0.1344957494176655, 3000.0209465827966, 0.29601953215787374,
+        1.751502966882017, 1e4, 2.191035590753235, 4.451058414266639)
+# The direct motion takes 1400 s, and the detour to the exact target 7000.5 s, which `plan` refuses.
+LONG = ("position", 2.0**20, 1.0, 0.0, 1049626.075, 0.5, 0.0, 512.0, 2.5 / 7000.5, math.inf)
 
 
 def beside_jump(rng):
@@ -794,7 +805,7 @@ def check(case_path, result_path):
             for name, kind in zip(("extrema", "first time"), kinds):
                 tally[name, kind] += 1
             # The detour would be right too, but then nothing here is asked next to a jump.
-            fixed = expected[case_id][1] in [TURNS, *(given for given, _ in JUMPS)]
+            fixed = expected[case_id][1] in [TURNS, ENDS, LONG, *(given for given, _ in JUMPS)]
             require(not fixed or kinds[1].endswith(", jump"), "a fixed input next to a jump got the detour")
         except (ValueError, OverflowError) as error:
             failures.append(f"{case_id}: {error}")
