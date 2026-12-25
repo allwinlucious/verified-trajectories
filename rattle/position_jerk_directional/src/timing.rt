@@ -1,0 +1,99 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use position_jerk_directional::check as directional;
+use position_jerk_general::check as general;
+
+// Times this solver and position_jerk_general on the same requests, whose limits are the same in both directions.
+// Requests as for position_jerk_general_cli: an id, the word pjgeneral, and D v0 a0 vf af V A J. The arguments are the
+// number of runs and the number of calls of a request in each run. One line a request: the id, the answer of this
+// solver (0 a row, 1 too long, 2 invalid), whether position_jerk_general gives the same words, and the least time of a
+// call over the runs in nanoseconds, for position_jerk_general and for this solver. The runs of the two alternate.
+fn general_answer(c: &[u64; 8]) -> (u64, bool, (u64, u64, u64, u64, u64)) {
+    match general::fastest(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]) {
+        Ok((down, p)) => (0, down, p),
+        Err(general::Error::TrajectoryDuration) => (1, false, (0, 0, 0, 0, 0)),
+        Err(general::Error::InvalidInput) => (2, false, (0, 0, 0, 0, 0)),
+    }
+}
+
+fn directional_answer(c: &[u64; 8]) -> (u64, bool, (u64, u64, u64, u64, u64)) {
+    let top: u64 = 9223372036854775808;
+    match directional::fastest(c[0], c[1], c[2], c[3], c[4], c[5] ^ top, c[5], c[6] ^ top, c[6], c[7]) {
+        Ok((down, p)) => (0, down, p),
+        Err(directional::Error::TrajectoryDuration) => (1, false, (0, 0, 0, 0, 0)),
+        Err(directional::Error::InvalidInput) => (2, false, (0, 0, 0, 0, 0)),
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    assert!(args.len() == 3);
+    let runs = args[1].parse::<u64>().unwrap();
+    let reps = args[2].parse::<u64>().unwrap();
+    assert!(runs > 0 && reps > 0);
+    let mut ids: Vec<String> = Vec::new();
+    let mut cases: Vec<[u64; 8]> = Vec::new();
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_whitespace();
+        let Some(id) = fields.next() else { continue; };
+        if id.starts_with('#') { continue; }
+        assert_eq!(fields.next(), Some("pjgeneral"));
+        let mut c = [0u64; 8];
+        let mut i: usize = 0;
+        while i < 8 {
+            c[i] = fields.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN).to_bits();
+            i += 1;
+        }
+        ids.push(id.to_string());
+        cases.push(c);
+    }
+    let mut theirs: Vec<u64> = Vec::new();
+    let mut mine: Vec<u64> = Vec::new();
+    let mut i: usize = 0;
+    while i < cases.len() {
+        theirs.push(u64::MAX);
+        mine.push(u64::MAX);
+        i += 1;
+    }
+    let mut checksum: u64 = 0;
+    let mut run: u64 = 0;
+    while run < runs {
+        let mut i: usize = 0;
+        while i < cases.len() {
+            let start = std::time::Instant::now();
+            let mut rep: u64 = 0;
+            while rep < reps {
+                checksum ^= general_answer(&cases[i]).2.0;
+                rep += 1;
+            }
+            let t = (start.elapsed().as_secs_f64() * 1e9 / reps as f64) as u64;
+            if t < theirs[i] { theirs[i] = t; }
+            i += 1;
+        }
+        let mut i: usize = 0;
+        while i < cases.len() {
+            let start = std::time::Instant::now();
+            let mut rep: u64 = 0;
+            while rep < reps {
+                checksum ^= directional_answer(&cases[i]).2.0;
+                rep += 1;
+            }
+            let t = (start.elapsed().as_secs_f64() * 1e9 / reps as f64) as u64;
+            if t < mine[i] { mine[i] = t; }
+            i += 1;
+        }
+        run += 1;
+    }
+    let mut i: usize = 0;
+    while i < cases.len() {
+        let g = general_answer(&cases[i]);
+        let d = directional_answer(&cases[i]);
+        let same = g.0 == d.0 && g.1 == d.1 && g.2 == d.2;
+        println!("{} {} {} {} {} {:016x} {:016x} {:016x} {:016x} {:016x}", ids[i], d.0, if same { "same" } else { "differs" }, theirs[i], mine[i],
+            d.2.0, d.2.1, d.2.2, d.2.3, d.2.4);
+        i += 1;
+    }
+    println!("# checksum {}", checksum);
+}

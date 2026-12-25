@@ -1,0 +1,155 @@
+-- The whole solver as a function of the input words: the search for the word of the least
+-- time, and the row read off at that time. The program computes these functions.
+from Rattle.position_jerk_directional.specs.Model use also, arrive, atleast, back, decide, either, hill, hollow, oriented, other, Side
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌*◌ as ◌*ℕ◌, ◌^◌, ◌/◌ as ◌/ℕ◌
+from native.Bool use eqb, ltb
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, not, true
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The words, the searches and the parts of a row that do not depend on which limit is which are those of the general
+-- solver.
+pub from Rattle.position_jerk_general.specs.Solve use
+    magnitude, value, top, Last, Once, fits, Words, rest, at, switch_word, hold_word, least, down, differ, turn, Found
+unfoldable pub from Rattle.position_jerk_general.specs.Solve use bisect, floor, plain
+
+-- The test of the search for the time: whether the time of the word x is not enough.
+abbrev pub late : ℕ → Side → ℕ → Bool
+late n s x = not (arrive n s ((3 // 1) * value x))
+
+-- The least word whose time is enough.
+unfoldable pub least_time : ℕ → Side → ℕ
+least_time n s =
+    cond (arrive n s 𝟘) 0 (bisect 64 (λ x. not (arrive n s ((3 // 1) * value x))) 0 top +ℕ 1)
+
+-- The ramps to the speed limit, with the cruise that takes the time that is left. The ramp up is
+-- under the limit s.5 and the ramp down under s.6.
+unfoldable pub row_cruise : Side → ℚ → Words
+row_cruise s τ =
+    let p = switch_word s.5 (s.7 - s.1) in
+    let h = hold_word s.5 (s.7 - s.1) in
+    let z = switch_word s.6 (s.7 - s.2) in
+    let k = hold_word s.6 (s.7 - s.2) in
+    (p, z, h, k, rest τ p z h k)
+
+unfoldable pub row_ramp : ℕ → Side → ℚ → ℚ → Words
+row_ramp n s τ x =
+    let c = s.2 - s.1 in
+    let e = x * x - c in
+    let u = x * x + c in
+    let six = (6 // 1) * x in
+    cond (also (eqb n 2) (also (leb 𝟘 e) (leb ((4 // 1) * (x * x) * (s.7 - s.2)) (e * e)))) (row_cruise s τ)
+      (cond (also (not (eqb n 2)) (also (hill s.1 s.2 s.3) (either (leb 𝟘 e) (leb u ((2 // 1) * s.3 * x)))))
+        (let p = plain s.3 in at τ p (down (floor 𝟘 (3 // 1) (1 // 1) (hollow s.1 s.2 s.3)) p s.4))
+        (let p = floor u six 𝟘 𝟘 in
+          at τ p (cond (leb 𝟘 e) (floor e six 𝟘 𝟘) (down (floor (neg e) six 𝟘 𝟘) p s.4))))
+
+unfoldable pub row_held : ℕ → Side → ℚ → ℚ → Words
+row_held n s τ q =
+    let a = s.5 in
+    let up = leb (a * a) q in
+    cond (also (eqb n 2) (also up (atleast (q + a * a - (s.7 - s.2)) (neg ((2 // 1) * a)) q))) (row_cruise s τ)
+      (let p = plain a in
+        at τ p (cond up (floor (neg a) (3 // 1) (1 // 1) q) (down (floor a (3 // 1) (neg (1 // 1)) q) p s.4)))
+
+-- The trough is held at s.6 and the peak is sqrt(q') - s.6. The hold is rounded down, and what
+-- is left of the time is a cruise at the top speed.
+unfoldable pub row_sunk : ℕ → Side → ℚ → ℚ → Words
+row_sunk n s τ q' =
+    let a' = s.6 in
+    cond (also (eqb n 2) (atleast (s.2 + a' * a' + a' * τ - s.7) (neg ((2 // 1) * a')) q')) (row_cruise s τ)
+      (cond (also (not (eqb n 2)) (hill s.1 s.2 s.3))
+        (let p = plain s.3 in at τ p (down (floor 𝟘 (3 // 1) (1 // 1) (hollow s.1 s.2 s.3)) p s.4))
+        (let p = floor (neg a') (3 // 1) (1 // 1) q' in
+         let z = plain a' in
+         let k = floor τ (3 // 1) (neg (2 // 1)) q' in
+         (p, z, 0, k, rest τ p z 0 k)))
+
+-- Both accelerations are held: the peak for (q' - σ²) / σ and the trough for (q - σ²) / σ, with
+-- σ = s.5 + s.6. Both holds are rounded down, and what is left of the time is a cruise at the top
+-- speed.
+unfoldable pub row_flat : ℕ → Side → ℚ → ℚ → ℚ → Words
+row_flat n s τ q q' =
+    let a = s.5 in
+    let a' = s.6 in
+    let σ = a + a' in
+    cond (also (eqb n 2) (leb (σ * s.7) (σ * (s.2 - a * a') + a' * q))) (row_cruise s τ)
+      (let p = plain a in
+       let z = plain a' in
+       let h = floor (q' - σ * σ) ((3 // 1) * σ) 𝟘 𝟘 in
+       let k = floor (q - σ * σ) ((3 // 1) * σ) 𝟘 𝟘 in
+       (p, z, h, k, rest τ p z h k))
+
+-- The first level itself, and the upper end of the excluded levels. That end is sqrt(hollow), or
+-- hollow / s.6 with the trough held when it is above s.6.
+abbrev pub row_first : Side → ℚ → Words
+row_first s τ =
+    at τ (switch_word s.5 (s.2 - s.1 + s.4 * s.4)) (cond (leb s.4 𝟘) (plain (neg s.4)) (2 ^ 63 +ℕ plain s.4))
+
+abbrev pub row_gap : Side → ℚ → Words
+row_gap s τ =
+    let g = hollow s.1 s.2 s.3 in
+    let a' = s.6 in
+    let p = plain s.3 in
+    cond (leb g (a' * a'))
+      (at τ p (floor 𝟘 (3 // 1) (1 // 1) g))
+      (let z = plain a' in
+       let k = floor (g - a' * a') ((3 // 1) * a') 𝟘 𝟘 in
+       (p, z, 0, k, rest τ p z 0 k))
+
+unfoldable pub row : ℕ → Side → ℚ → Words
+row n s t =
+    let τ = t - s.4 + s.3 in
+    let c = s.2 - s.1 in
+    let x = (1 // 2) * τ in
+    let a = s.5 in
+    let a' = s.6 in
+    let q = a * τ - c in
+    let q' = a' * τ + c in
+    let σ = (a + a') * (a + a') in
+    let ramp = leb (x * x + c) ((2 // 1) * a * x) in
+    cond (eqb n 1) (row_first s τ)
+      (cond (eqb n 7) (row_gap s τ)
+        (cond (also ramp (leb (x * x - c) ((2 // 1) * a' * x))) (row_ramp n s τ x)
+          (cond (also (not ramp) (leb q σ)) (row_held n s τ q)
+            (cond (leb q' σ) (row_sunk n s τ q') (row_flat n s τ q q')))))
+
+-- The problem with accelerations three times as large and times 3 j times as long. Its jerk
+-- limit is 1, and what it asks of the area is a dyadic number. The limits lo and n are the
+-- negative ones as they are given, and the side holds their sizes.
+abbrev pub prepared : (d u b w f lo hi n p j : ℚ) → Side
+prepared d u b w f lo hi n p j =
+    let l = (9 // 1) * (j * u) - (9 // 2) * (b * b) in
+    let r = (9 // 1) * (j * w) - (9 // 2) * (f * f) in
+    ((27 // 1) * (j * j * d) + (3 // 1) * (l * b - r * f) + (9 // 2) * (b * b * b - f * f * f), l, r, (3 // 1) * b, (3 // 1) * f,
+     (3 // 1) * p, neg ((3 // 1) * n), (9 // 1) * (j * hi), neg ((9 // 1) * (j * lo)))
+
+-- The answer from the two directions, given with accelerations 3 and times 3 j times as large.
+unfoldable pub finish : ℚ → Side → Side → Bool → Bool → Found
+finish j s t first second =
+    let x = decide s t in
+    let o = cond x.0 t s in
+    cond (arrive x.1 o ((21000 // 1) * j))
+      (some (x.0, turn (cond x.0 (differ first second) first) (row x.1 o ((3 // 1) * value (least_time x.1 o)))))
+      none
+
+-- The test of the search for the least time, on the side and in the mode that `finish` takes.
+abbrev pub asked : Side → Side → ℕ → Bool
+asked s t = let x = decide s t in late x.1 (cond x.0 t s)
+
+unfoldable pub solve : (d u b w f lo hi n p j : ℚ) → Found
+solve d u b w f lo hi n p j =
+    let s0 = prepared d u b w f lo hi n p j in
+    let s = oriented s0 in
+    finish j s (other s) (back s0.1 s0.2 s0.3)
+      (back (neg (s.1 + s.3 * s.3)) (neg (s.2 + s.4 * s.4)) (neg s.3))
+
+-- Whether the times of the problem that are not enough are those before some word. The proofs show
+-- it for every valid input.
+abbrev pub Settles : (d u b w f lo hi n p j : ℚ) → Type 0
+Settles d u b w f lo hi n p j =
+    let s = oriented (prepared d u b w f lo hi n p j) in
+    Once (asked s (other s))
+

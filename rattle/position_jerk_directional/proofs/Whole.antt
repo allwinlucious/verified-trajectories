@@ -1,0 +1,622 @@
+from Rattle.position_jerk_directional.specs.Contract use Exact, signed, longest, pace as pace_of, phases, real, Safe, swing, TooLong, total
+from Rattle.position_jerk_directional.specs.Model use arrive, back, decide, oriented, other, Side, side
+from Rattle.position_jerk_directional.specs.Motion use Accurate, IsLeast
+from Rattle.position_jerk_directional.specs.Solve use asked, bisect, differ, finish, Found, least_time, Once, prepared, row, Settles, solve, top, turn, value, Words
+from Rattle.position_jerk_directional.crate.proofs.Arrive use arrive_firm, arrive_yes
+from Rattle.position_jerk_directional.crate.proofs.Attain use Calm
+from Rattle.position_jerk_directional.crate.proofs.Cells use On, paces, Row, V-zero, tiny0, V0, Word, τ, τ_is
+from Rattle.position_jerk_directional.crate.proofs.Choose use Facts, Good, Outcome, Solved, SolvedAt
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_directional.crate.proofs.Decide use less_by, negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F, le_mono, tiny, tiny_is, V, ε, ε0, εp
+from Rattle.position_jerk_directional.crate.proofs.Home use big, Does, does, home, long, small, tiny_three
+from Rattle.position_jerk_directional.crate.proofs.Judge use best
+from Rattle.position_jerk_directional.crate.proofs.Named use Both, Named, named, named_neg, named_word, oriented_both, other_both, V_top
+from Rattle.position_jerk_directional.crate.proofs.Orient use answered, choice, down, found, least_of, Roomy, up
+from Rattle.position_jerk_directional.crate.proofs.Pace use abs_scaled, abs_times, sized, sound_mono, swing_scaled, swing_turned
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, not_false, which
+from Rattle.position_jerk_directional.crate.proofs.Rescale use to_unit
+from Rattle.position_jerk_directional.crate.proofs.Rows use row_fine
+from Rattle.position_jerk_directional.crate.proofs.Settle use displacement, start_speed
+from Rattle.position_jerk_directional.crate.proofs.Sides use flag, negated, posed, Problem, read, reading, Same, same_path
+from Rattle.position_jerk_directional.crate.proofs.Sound use Long
+from Rattle.position_jerk_directional.crate.proofs.Timed use best0, Close, least_close, thrice, thrice_is
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as QR
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, mul-pos, not-lt_of_≤, ≤_antisymm, ≤_of_<
+from reals.Field.Strict use inv-pos
+from reals.Solver.Order use abs-≤, abs_of_nonneg, mul_cancel, mul_mono, ≤_cases
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from Prim.Native.Nat use ℕ, ◌^◌, ◌<◌ as ◌≪◌, ◌-◌ as ◌∸◌, ◌+◌ as ◌⊕◌
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- The whole search: what the row that the search gives does, and when it gives none.
+
+-- The smallest limit, the binary64 number next to 1e-6.
+abbrev pub floor_limit : ℝ
+floor_limit = rat (4722366482869645 // 4722366482869645213696)
+
+abbrev pub Ranged : ℝ → Type 0
+Ranged x = (floor_limit ≤ x) × (x < rat (1000000000 // 1))
+
+-- The speed that taking the acceleration away leads to is within the limits.
+abbrev pub Turning : ℝ → ℝ → ℝ → ℝ → ℝ → Type 0
+Turning u b lo hi j = (𝟘 ≤ b → rat (2 // 1) * j * u + b * b ≤ rat (2 // 1) * j * hi) × (b ≤ 𝟘 → rat (2 // 1) * j * lo ≤ rat (2 // 1) * j * u - b * b)
+
+least_same : {d d' u u' b b' w w' f f' lo lo' hi hi' n n' p p' t t' : ℝ} → d ≡ d' → u ≡ u' → b ≡ b' → w ≡ w' → f ≡ f' → lo ≡ lo' → hi ≡ hi' → n ≡ n' → p ≡ p' → t ≡ t'
+    → IsLeast d u b w f lo hi n p 𝟙 t → IsLeast d' u' b' w' f' lo' hi' n' p' 𝟙 t'
+least_same ed eu eb ew ef el eh en ep et h = subst (λ x. x) (λ i. IsLeast (ed i) (eu i) (eb i) (ew i) (ef i) (el i) (eh i) (en i) (ep i) 𝟙 (et i)) h
+
+no_time : (n : ℕ) (o : Side) → arrive n o Q0 ≡ true → least_time n o ≡ 0
+unfolding least_time
+no_time n o h = ap (λ c. cond c 0 (bisect 64 (λ y. not (arrive n o (thrice y))) 0 top ⊕ 1)) h
+
+-- Both limits of the acceleration of a side are above every rounding of a zero and below 3e9.
+abbrev Mild : Side → Type 0
+Mild s = (tiny ≤ 𝕣 s.5) × (tiny ≤ 𝕣 s.6) × (𝕣 s.5 < rat (3000000000 // 1)) × (𝕣 s.6 < rat (3000000000 // 1))
+
+mild_oriented : (s : Side) → Mild s → Mild (oriented s)
+mild_oriented s h = elim (which (back s.1 s.2 s.3)) [
+    | inr e ↦ rw e h
+    | inl e ↦ rw e (h.1, h.0, h.3, h.2)
+  ]
+
+mild_other : (s : Side) → Mild s → Mild (other s)
+mild_other (w, l, r, b, f, a, a', v, v') h =
+    elim (which (back (qneg (l ⊞ b ⊠ b)) (qneg (r ⊞ f ⊠ f)) (qneg b))) [
+      | inr e ↦ rw e (h.1, h.0, h.3, h.2)
+      | inl e ↦ rw e h
+    ]
+
+mod _ (d : ℚ) (u b w f lo hi n p j : ℕ) (b64 : b ≪ 2 ^ 64) (f64 : f ≪ 2 ^ 64) (n64 : n ≪ 2 ^ 64) (p64 : p ≪ 2 ^ 64)
+      (llo : Ranged (neg (𝕣 (value lo)))) (lhi : Ranged (𝕣 (value hi))) (ln : Ranged (neg (𝕣 (value n)))) (lp : Ranged (𝕣 (value p))) (lj : Ranged (𝕣 (value j)))
+      (uv : (𝕣 (value lo) ≤ 𝕣 (value u)) × (𝕣 (value u) ≤ 𝕣 (value hi)))
+      (wv : (𝕣 (value lo) ≤ 𝕣 (value w)) × (𝕣 (value w) ≤ 𝕣 (value hi)))
+      (ba : (𝕣 (value n) ≤ 𝕣 (value b)) × (𝕣 (value b) ≤ 𝕣 (value p)))
+      (fa : (𝕣 (value n) ≤ 𝕣 (value f)) × (𝕣 (value f) ≤ 𝕣 (value p)))
+      (tu : Turning (𝕣 (value u)) (𝕣 (value b)) (𝕣 (value lo)) (𝕣 (value hi)) (𝕣 (value j)))
+      (tw : Turning (𝕣 (value w)) (neg (𝕣 (value f))) (𝕣 (value lo)) (𝕣 (value hi)) (𝕣 (value j))) where
+
+  -- The input as reals.
+  abbrev J : ℝ
+  J = 𝕣 (value j)
+  abbrev u' : ℝ
+  u' = 𝕣 (value u)
+  abbrev b' : ℝ
+  b' = 𝕣 (value b)
+  abbrev w' : ℝ
+  w' = 𝕣 (value w)
+  abbrev f' : ℝ
+  f' = 𝕣 (value f)
+  abbrev lo' : ℝ
+  lo' = 𝕣 (value lo)
+  abbrev hi' : ℝ
+  hi' = 𝕣 (value hi)
+  abbrev n' : ℝ
+  n' = 𝕣 (value n)
+  abbrev p' : ℝ
+  p' = 𝕣 (value p)
+
+  -- The problem in scaled units.
+  abbrev Dq : ℚ
+  Dq = (27 // 1) ⊠ (value j ⊠ value j ⊠ d)
+  abbrev Uq : ℚ
+  Uq = (9 // 1) ⊠ (value j ⊠ value u)
+  abbrev Bq : ℚ
+  Bq = (3 // 1) ⊠ value b
+  abbrev Wq : ℚ
+  Wq = (9 // 1) ⊠ (value j ⊠ value w)
+  abbrev Fq : ℚ
+  Fq = (3 // 1) ⊠ value f
+  abbrev Vq : ℚ
+  Vq = (9 // 1) ⊠ (value j ⊠ value hi)
+  abbrev V'q : ℚ
+  V'q = qneg ((9 // 1) ⊠ (value j ⊠ value lo))
+  abbrev Aq : ℚ
+  Aq = (3 // 1) ⊠ value p
+  abbrev A'q : ℚ
+  A'q = qneg ((3 // 1) ⊠ value n)
+
+  low_pos : 𝟘 < floor_limit
+  unfolding ◌//◌ leb
+  low_pos = leb_false (4722366482869645 // 4722366482869645213696) Q0 refl
+
+  jp : 𝟘 < J
+  jp = less_by _ _ _ _ low_pos (lin lj.0 (reify atom) unfold follows in tt)
+
+  hp : 𝟘 < hi'
+  hp = less_by _ _ _ _ low_pos (lin lhi.0 (reify atom) unfold follows in tt)
+
+  lp0 : 𝟘 < neg lo'
+  lp0 = less_by _ _ _ _ low_pos (lin llo.0 (reify atom) unfold follows in tt)
+
+  pp : 𝟘 < p'
+  pp = less_by _ _ _ _ low_pos (lin lp.0 (reify atom) unfold follows in tt)
+
+  np : 𝟘 < neg n'
+  np = less_by _ _ _ _ low_pos (lin ln.0 (reify atom) unfold follows in tt)
+
+  eU : 𝕣 Uq ≡ rat (9 // 1) * (J * u')
+  eU = simp (rat-mul) refl
+  eB : 𝕣 Bq ≡ rat (3 // 1) * b'
+  eB = rat-mul _ _
+  eW : 𝕣 Wq ≡ rat (9 // 1) * (J * w')
+  eW = simp (rat-mul) refl
+  eF : 𝕣 Fq ≡ rat (3 // 1) * f'
+  eF = rat-mul _ _
+  eV : 𝕣 Vq ≡ rat (9 // 1) * (J * hi')
+  eV = simp (rat-mul) refl
+  eVl : 𝕣 ((9 // 1) ⊠ (value j ⊠ value lo)) ≡ rat (9 // 1) * (J * lo')
+  eVl = simp (rat-mul) refl
+  eV' : 𝕣 V'q ≡ neg (rat (9 // 1) * (J * lo'))
+  eV' = negq _ ∙ ap neg eVl
+  eA : 𝕣 Aq ≡ rat (3 // 1) * p'
+  eA = rat-mul _ _
+  eAn : 𝕣 ((3 // 1) ⊠ value n) ≡ rat (3 // 1) * n'
+  eAn = rat-mul _ _
+  eA' : 𝕣 A'q ≡ neg (rat (3 // 1) * n')
+  eA' = negq _ ∙ ap neg eAn
+  eD : 𝕣 Dq ≡ rat (27 // 1) * (J * J * 𝕣 (d))
+  eD = simp (rat-mul) refl
+
+  jv : 𝟘 < J * hi'
+  jv = mul-pos _ _ jp hp
+
+  jv' : 𝟘 < J * neg lo'
+  jv' = mul-pos _ _ jp lp0
+
+  vp : 𝟘 < 𝕣 Vq
+  vp = less_by _ _ _ _ jv (lin (of_≡ eV & ≤_of_< _ _ jv) (reify atom) unfold follows in tt)
+
+  vp' : 𝟘 < 𝕣 V'q
+  vp' = less_by _ _ _ _ jv' (lin (of_≡ eV' & ≤_of_< _ _ jv') (reify atom) unfold follows in tt)
+
+  ap_ : 𝟘 < 𝕣 Aq
+  ap_ = less_by _ _ _ _ pp (lin (of_≡ eA & ≤_of_< _ _ pp) (reify atom) unfold follows in tt)
+
+  ap' : 𝟘 < 𝕣 A'q
+  ap' = less_by _ _ _ _ np (lin (of_≡ eA' & ≤_of_< _ _ np) (reify atom) unfold follows in tt)
+
+  -- The limits hold in scaled units.
+  j0 : 𝟘 ≤ J
+  j0 = ≤_of_< _ _ jp
+
+  calm_from : (u b lo hi n p : ℝ) → (lo ≤ u) × (u ≤ hi) → (n ≤ b) × (b ≤ p) → Turning u b lo hi J
+      → (U B Vh Vl Ah Al : ℝ) → U ≡ rat (9 // 1) * (J * u) → B ≡ rat (3 // 1) * b → Vh ≡ rat (9 // 1) * (J * hi) → Vl ≡ neg (rat (9 // 1) * (J * lo))
+      → Ah ≡ rat (3 // 1) * p → Al ≡ neg (rat (3 // 1) * n) → Calm U B Vh Vl Ah Al
+  calm_from u b lo hi n p hu hb turn U B Vh Vl Ah Al eu eb evh evl eah eal =
+      let sq : B * B ≡ rat (9 // 1) * (b * b) = rw eb (ring (reify atom) (unfold alike in tt)) in
+      (lin (hb.0 & of_≡ eb & of_≡ eal) (reify atom) unfold follows in tt, lin (hb.1 & of_≡ eb & of_≡ eah) (reify atom) unfold follows in tt,
+       lin (j0 ✕ hu.0 & of_≡ eu & of_≡ evl) (reify atom) unfold follows in tt, lin (j0 ✕ hu.1 & of_≡ eu & of_≡ evh) (reify atom) unfold follows in tt,
+       λ h. lin (turn.1 (lin (h & of_≡ eb) (reify atom) unfold follows in tt) & of_≡ sq & of_≡ eu & of_≡ evl) (reify atom) unfold follows in tt,
+       λ h. lin (turn.0 (lin (h & of_≡ eb) (reify atom) unfold follows in tt) & of_≡ sq & of_≡ eu & of_≡ evh) (reify atom) unfold follows in tt)
+
+  cb : Calm (𝕣 Uq) (𝕣 Bq) (𝕣 Vq) (𝕣 V'q) (𝕣 Aq) (𝕣 A'q)
+  cb = calm_from u' b' lo' hi' n' p' uv ba tu _ _ _ _ _ _ eU eB eV eV' eA eA'
+
+  cf : Calm (𝕣 Wq) (neg (𝕣 Fq)) (𝕣 Vq) (𝕣 V'q) (𝕣 A'q) (𝕣 Aq)
+  cf = calm_from w' (neg f') lo' hi' (neg p') (neg n') wv (lin fa.1 (reify atom) unfold follows in tt, lin fa.0 (reify atom) unfold follows in tt) tw _ _ _ _ _ _ eW
+    (to_≡ (lin (of_≡ eF) (reify atom) unfold follows in tt)) eV eV' (to_≡ (lin (of_≡ eA') (reify atom) unfold follows in tt)) (to_≡ (lin (of_≡ eA) (reify atom) unfold follows in tt))
+
+  abbrev start : Side
+  start = side Dq Uq Bq Wq Fq Aq A'q Vq V'q
+
+  left_is : (9 // 1) ⊠ (value j ⊠ value u) ⊟ (9 // 2) ⊠ (value b ⊠ value b) ≡ Uq ⊟ (1 // 2) ⊠ Bq ⊠ Bq
+  left_is = QR.ring (reify QR.atom) (unfold QR.alike in tt)
+
+  right_is : (9 // 1) ⊠ (value j ⊠ value w) ⊟ (9 // 2) ⊠ (value f ⊠ value f) ≡ Wq ⊟ (1 // 2) ⊠ Fq ⊠ Fq
+  right_is = QR.ring (reify QR.atom) (unfold QR.alike in tt)
+
+  first_is : (prepared (d) (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j)).0 ≡ start.0
+  first_is = QR.ring (reify QR.atom) (unfold QR.alike in tt)
+
+  prepared_is : prepared (d) (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) ≡ start
+  prepared_is i = (first_is i, left_is i, right_is i, Bq, Fq, Aq, A'q, Vq, V'q)
+
+  abbrev Up : Side
+  Up = oriented start
+
+  solve_is : solve (d) (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j)
+      ≡ finish (value j) Up (other Up) (back start.1 start.2 start.3) (flag Up)
+  unfolding solve
+  solve_is = ap (λ s0. let s = oriented s0 in finish (value j) s (other s) (back s0.1 s0.2 s0.3) (flag s)) prepared_is
+
+  -- Big enough for the searches.
+  abbrev cap : ℚ
+  cap = (100000000000000000000000000 // 1)
+
+  A_le : 𝕣 Aq ≤ rat (3000000000 // 1)
+  A_le = lin (of_≡ eA & ≤_of_< _ _ lp.1) (reify atom) unfold follows in tt
+
+  A'_le : 𝕣 A'q ≤ rat (3000000000 // 1)
+  A'_le = lin (of_≡ eA' & ≤_of_< _ _ ln.1) (reify atom) unfold follows in tt
+
+  A_ge : rat (3 // 1) * floor_limit ≤ 𝕣 Aq
+  A_ge = lin (of_≡ eA & lp.0) (reify atom) unfold follows in tt
+
+  A'_ge : rat (3 // 1) * floor_limit ≤ 𝕣 A'q
+  A'_ge = lin (of_≡ eA' & ln.0) (reify atom) unfold follows in tt
+
+  prod : J * hi' ≤ rat (1000000000 // 1) * rat (1000000000 // 1)
+  prod = lin (j0 ✕ ≤_of_< _ _ lhi.1 & ≤_of_< _ _ lj.1) (reify atom) unfold follows in tt
+
+  prod' : J * neg lo' ≤ rat (1000000000 // 1) * rat (1000000000 // 1)
+  prod' = lin (j0 ✕ ≤_of_< _ _ llo.1 & ≤_of_< _ _ lj.1) (reify atom) unfold follows in tt
+
+  A0 : 𝟘 ≤ 𝕣 Aq
+  A0 = ≤_of_< _ _ ap_
+
+  A'0 : 𝟘 ≤ 𝕣 A'q
+  A'0 = ≤_of_< _ _ ap'
+
+  room : Roomy cap Aq A'q Vq V'q
+  room =
+      (lin A_le (reify atom) unfold follows in tt, lin A'_le (reify atom) unfold follows in tt,
+       lin (prod & prod' & of_≡ eV & of_≡ eV' & A'_ge & A'0 ✕ A'_le) (reify atom) unfold follows in tt,
+       lin (prod & prod' & of_≡ eV & of_≡ eV' & A_ge & A0 ✕ A_le) (reify atom) unfold follows in tt,
+       lin (A0 ✕ A_le & A_le & A'_ge) (reify atom) unfold follows in tt,
+       lin (A'0 ✕ A'_le & A'_le & A_ge) (reify atom) unfold follows in tt)
+
+  outcome : Outcome Up (other Up) (decide Up (other Up))
+  outcome = answered Dq Uq Bq Wq Fq Vq V'q Aq A'q vp vp' ap_ ap' cb cf cap room
+
+  -- The accelerations are words, up to their signs.
+  abbrev limit : ℝ
+  limit = rat (1000000000 // 1)
+
+  b_low : neg limit ≤ b'
+  b_low = lin (ba.0 & ≤_of_< _ _ ln.1) (reify atom) unfold follows in tt
+
+  f_low : neg limit ≤ f'
+  f_low = lin (fa.0 & ≤_of_< _ _ ln.1) (reify atom) unfold follows in tt
+
+  name_a : Word (𝕣 Aq)
+  name_a = named_word _ (subst Named (sym eA) (named p limit p64 (lin (≤_of_< _ _ pp) (reify atom) unfold follows in tt) (≤_of_< _ _ lp.1) (≤_refl _))) A0
+
+  name_a' : Word (𝕣 A'q)
+  name_a' = named_word _ (subst Named (sym eA') (named_neg _ (named n limit n64 (lin (≤_of_< _ _ ln.1) (reify atom) unfold follows in tt) (lin (≤_of_< _ _ np) (reify atom) unfold follows in tt) (≤_refl _)))) A'0
+
+  names : Both start
+  names = (subst Named (sym eB) (named b limit b64 b_low (lin (ba.1 & ≤_of_< _ _ lp.1) (reify atom) unfold follows in tt) (≤_refl _)),
+           subst Named (sym eF) (named f limit f64 f_low (lin (fa.1 & ≤_of_< _ _ lp.1) (reify atom) unfold follows in tt) (≤_refl _)),
+           name_a, name_a')
+
+  abbrev late : ℚ
+  late = (21000 // 1) ⊠ value j
+
+  eL : 𝕣 late ≡ rat (21000 // 1) * J
+  eL = rat-mul _ _
+
+  seven : rat {R = ℝ} (7000000000000 // 1) < F (top ∸ 1)
+  unfolding ◌//◌ leb
+  seven = leb_false (value (top ∸ 1)) (7000000000000 // 1) refl
+
+  -- The least accelerations are above every rounding of a zero.
+  tiny_small : tiny ≤ floor_limit
+  unfolding ◌//◌ ◌≼◌ leb
+  tiny_small = rat_mono (3 // (2 ^ 1022)) (4722366482869645 // 4722366482869645213696) tt
+
+  mild0 : Mild start
+  mild0 = (lin (tiny_small & A_ge & ≤_of_< _ _ low_pos) (reify atom) unfold follows in tt, lin (tiny_small & A'_ge & ≤_of_< _ _ low_pos) (reify atom) unfold follows in tt,
+           less_by _ _ _ _ lp.1 (lin (of_≡ eA & ≤_of_< _ _ lp.1) (reify atom) unfold follows in tt), less_by _ _ _ _ ln.1 (lin (of_≡ eA' & ≤_of_< _ _ ln.1) (reify atom) unfold follows in tt))
+
+  -- 21000 j and an acceleration together are less than the greatest time.
+  room_t : rat (21000 // 1) * rat (1000000000 // 1) < V (top ∸ 1)
+  room_t = less_by _ _ _ _ seven (lin (≤_of_< _ _ seven) (reify atom) unfold follows in tt)
+
+  signs : (q : ℚ) → (𝕣 q ≤ 𝟘) ⊎ (𝟘 ≤ 𝕣 q)
+  signs q = elim (which (leb q Q0)) [
+      | inl e ↦ inl (leb_true _ _ e)
+      | inr e ↦ inr (≤_of_< _ _ (leb_false _ _ e))
+    ]
+
+  abbrev three : ℝ
+  three = rat (3 // 1)
+
+  abbrev Big : Problem
+  Big = (three * (three * J) * (three * J) * 𝕣 (d), three * (three * J) * u', three * b', three * (three * J) * w', three * f',
+         three * (three * J) * lo', three * (three * J) * hi', three * n', three * p')
+
+  eLo : neg (𝕣 V'q) ≡ three * (three * J) * lo'
+  eLo = to_≡ (lin (of_≡ eV') (reify atom) unfold follows in tt)
+
+  eHi : 𝕣 Vq ≡ three * (three * J) * hi'
+  eHi = eV ∙ (ring (reify atom) (unfold alike in tt))
+
+  eN : neg (𝕣 A'q) ≡ three * n'
+  eN = to_≡ (lin (of_≡ eA') (reify atom) unfold follows in tt)
+
+  big_is : posed start ≡ Big
+  big_is = same_path _ _ ((simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))), (simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))), eB, (simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))), eF, eLo, eHi, eN, eA)
+
+  -- The end accelerations of the problem with its sign.
+  first_acc : (sign : Bool) → (cond sign (negated (posed start)) (posed start)).2 ≡ three * signed sign b'
+  first_acc false = eB
+  first_acc true = ap neg eB ∙ (ring (reify atom) (unfold alike in tt))
+
+  last_acc : (sign : Bool) → (cond sign (negated (posed start)) (posed start)).4 ≡ three * signed sign f'
+  last_acc false = eF
+  last_acc true = ap neg eF ∙ (ring (reify atom) (unfold alike in tt))
+
+  mod _ (o : Side) (good : Good o) (bo : Both o) (mild : Mild o) (md : ℕ) (solved : SolvedAt md o good) (facts : Facts md o) where
+
+    abbrev Best : ℝ
+    Best = best o good md solved
+
+    abbrev q : ℕ
+    q = least_time md o
+
+    abbrev x : Words
+    x = row md o (thrice q)
+
+    late_small : 𝕣 late < V (top ∸ 1)
+    late_small = less_by _ _ _ _ room_t (lin (of_≡ eL & ≤_of_< _ _ lj.1) (reify atom) unfold follows in tt)
+
+    mod _ (intime : Best ≤ 𝕣 late) where
+
+      close : Close o good md solved q
+      close = least_close o good md solved late intime late_small
+
+      near : 𝕣 (thrice q) - Best ≤ ε * (𝕣 (thrice q) + tiny)
+      near = lin (close.1 & of_≡ (thrice_is q) & multiple ε (of_≡ (thrice_is q))) (reify atom) unfold follows in tt
+
+      enough : Best ≤ 𝕣 (thrice q)
+      enough = lin (close.0 & of_≡ (thrice_is q)) (reify atom) unfold follows in tt
+
+      billion : V top ≡ rat (3 // 1) * rat ((2 ^ 44) // 1)
+      billion = V_top
+
+      a_top : 𝕣 o.5 < V top
+      a_top = less_by _ _ _ _ mild.2 (lin (≤_of_< _ _ mild.2 & of_≡ billion) (reify atom) unfold follows in tt)
+
+      a'_top : 𝕣 o.6 < V top
+      a'_top = less_by _ _ _ _ mild.3 (lin (≤_of_< _ _ mild.3 & of_≡ billion) (reify atom) unfold follows in tt)
+
+      -- The time still has a word.
+      t_top : 𝕣 (τ o good mild.0 mild.1 (thrice q)) < V top
+      t_top = less_by _ _ _ _ mild.2 (lin (close.2 & intime & ε0 ✕ intime & of_≡ (thrice_is q) & of_≡ (τ_is o good mild.0 mild.1 (thrice q))
+          & of_≡ eL & multiple ε (of_≡ eL) & ε0 ✕ ≤_of_< _ _ lj.1 & ≤_of_< _ _ lj.1 & ≤_of_< _ _ mild.2 & ≤_of_< _ _ mild.3 & of_≡ billion & good.2.1 & good.3.1 & tiny_small & ε0 ✕ tiny_small) (reify atom) unfold follows in tt)
+
+      rowed : Row o good mild.0 mild.1 (thrice q) x
+      rowed = row_fine o good mild.0 mild.1 (thrice q) md solved enough near facts (named_word _ bo.0) (named_word _ bo.1) (named_word _ (named_neg _ bo.1)) a_top a'_top t_top
+
+      cruise0 : (over : Bool) → 𝟘 ≤ real (value (turn over x).4)
+      cruise0 false = lin rowed.8 (reify atom) unfold follows in tt
+      cruise0 true = lin rowed.8 (reify atom) unfold follows in tt
+
+      first_speed : (sign over : Bool) → Same (read over o) (cond sign (negated (posed start)) (posed start)) → (read over o).1 ≡ cond sign (neg Big.1) Big.1
+      first_speed false over same = same.1 ∙ ap (λ pr. pr.1) big_is
+      first_speed true over same = same.1 ∙ ap (λ pr. neg pr.1) big_is
+
+      last_speed : (sign over : Bool) → Same (read over o) (cond sign (negated (posed start)) (posed start)) → (read over o).3 ≡ cond sign (neg Big.3) Big.3
+      last_speed false over same = same.3 ∙ ap (λ pr. pr.3) big_is
+      last_speed true over same = same.3 ∙ ap (λ pr. neg pr.3) big_is
+
+      first_bend : (sign over : Bool) → Same (read over o) (cond sign (negated (posed start)) (posed start)) → (read over o).2 ≡ cond sign (neg Big.2) Big.2
+      first_bend false over same = same.2 ∙ ap (λ pr. pr.2) big_is
+      first_bend true over same = same.2 ∙ ap (λ pr. neg pr.2) big_is
+
+      last_bend : (sign over : Bool) → Same (read over o) (cond sign (negated (posed start)) (posed start)) → (read over o).4 ≡ cond sign (neg Big.4) Big.4
+      last_bend false over same = same.4 ∙ ap (λ pr. pr.4) big_is
+      last_bend true over same = same.4 ∙ ap (λ pr. neg pr.4) big_is
+
+      abbrev L : ℝ
+      L = Long (𝕣 o.3) (𝕣 o.4) (V x.0) (V x.1) (V x.2) (V x.3) (V x.4)
+
+      abbrev pin : Bool → Bool → ℝ → ℝ
+      pin sign over i = pace_of (turn over x) u' (signed sign b') w' (signed sign f') i
+
+      abbrev own : ℝ
+      own = paces o good mild.0 mild.1 (thrice q) x
+
+      abbrev Pr : ℝ
+      Pr = 𝕣 (value x.0)
+      abbrev Zr : ℝ
+      Zr = 𝕣 (value x.1)
+      abbrev Hr : ℝ
+      Hr = 𝕣 (value x.2)
+      abbrev Kr : ℝ
+      Kr = 𝕣 (value x.3)
+      abbrev Cr : ℝ
+      Cr = 𝕣 (value x.4)
+
+      c3 : 𝟘 ≤ three
+      c3 = lin tt (reify atom) unfold follows in tt
+
+      aZ : abs (V x.1) ≡ three * abs Zr
+      aZ = abs_scaled three Zr c3
+
+      aP : abs Pr ≡ Pr
+      aP = abs_of_nonneg ℝ_algebra Pr (lin rowed.1 (reify atom) unfold follows in tt)
+
+      -- What the row does on its side is at most what it does in the units of the input.
+      on_pace : (sign over : Bool) → Same (read over o) (cond sign (negated (posed start)) (posed start)) → (i : ℝ) → J * i ≡ 𝟙 → own ≤ three * (three * J) * pin sign over i
+      on_pace sign over same i ji =
+          let c0 : 𝟘 ≤ three * (three * J) = lin j0 (reify atom) unfold follows in tt in
+          let (m1, _) = sized sign _ _ (first_speed sign over same) in
+          let (m2, _) = sized sign _ _ (last_speed sign over same) in
+          let n1 = abs_times (three * (three * J)) u' c0 in
+          let n2 = abs_times (three * (three * J)) w' c0 in
+          turned sign over i ji m1 m2 (same.2 ∙ first_acc sign) (same.4 ∙ last_acc sign) n1 n2
+        where
+          turned : (sign over : Bool) (i : ℝ) → J * i ≡ 𝟙 → abs (read over o).1 ≤ abs Big.1 → abs (read over o).3 ≤ abs Big.3
+              → (read over o).2 ≡ three * signed sign b' → (read over o).4 ≡ three * signed sign f'
+              → abs Big.1 ≤ three * (three * J) * abs u' → abs Big.3 ≤ three * (three * J) * abs w'
+              → own ≤ three * (three * J) * pin sign over i
+          turned sign false i ji m1 m2 eb ef n1 n2 =
+              let β = signed sign b' in
+              let φ = signed sign f' in
+              let sb : swing (𝕣 o.3) ≡ three * three * swing β = swing_scaled three β (𝕣 o.3) c3 eb in
+              let sf : swing (𝕣 o.4) ≡ three * three * swing φ = swing_scaled three φ (𝕣 o.4) c3 ef in
+              let inner = abs Pr * (Pr + Hr) + abs Zr * (Zr + Kr) + ½ * (swing φ - swing β)
+                + rat (2 // 1) * (small * (abs Pr + abs Zr + ((Pr - β) + Hr + (Pr + Zr) + Cr + Kr + (Zr + φ)) + small)) in
+              lin (m1 & n1 & m2 & n2 & of_≡ sb & of_≡ sf & multiple (rat (9 // 1) * inner) (of_≡ ji)
+                & multiple (V x.1 + V x.3) (of_≡ aZ) & multiple small (of_≡ aZ) & multiple (Pr + Hr) (of_≡ aP) & multiple small (of_≡ aP)
+                & multiple small (of_≡ eb) & multiple small (of_≡ ef)
+                & multiple (V x.0 + abs (V x.1) + L + tiny + rat (3 // 1) * small) (of_≡ tiny_three)) (reify atom) unfold follows in tt
+          turned sign true i ji m1 m2 e1 e2 n1 n2 =
+              let β = signed sign b' in
+              let φ = signed sign f' in
+              let ef : 𝕣 o.4 ≡ neg (three * β) = to_≡ (lin (of_≡ e1) (reify atom) unfold follows in tt) in
+              let eb : 𝕣 o.3 ≡ neg (three * φ) = to_≡ (lin (of_≡ e2) (reify atom) unfold follows in tt) in
+              let sf : swing (𝕣 o.4) ≡ neg (three * three * swing β) = swing_turned three β (𝕣 o.4) c3 ef in
+              let sb : swing (𝕣 o.3) ≡ neg (three * three * swing φ) = swing_turned three φ (𝕣 o.3) c3 eb in
+              let inner = abs Zr * (Zr + Kr) + abs Pr * (Pr + Hr) + ½ * (swing φ - swing β)
+                + rat (2 // 1) * (small * (abs Zr + abs Pr + ((Zr - β) + Kr + (Zr + Pr) + Cr + Hr + (Pr + φ)) + small)) in
+              lin (m1 & n1 & m2 & n2 & of_≡ sb & of_≡ sf & multiple (rat (9 // 1) * inner) (of_≡ ji)
+                & multiple (V x.1 + V x.3) (of_≡ aZ) & multiple small (of_≡ aZ) & multiple (Pr + Hr) (of_≡ aP) & multiple small (of_≡ aP)
+                & multiple small (of_≡ eb) & multiple small (of_≡ ef)
+                & multiple (V x.0 + abs (V x.1) + L + tiny + rat (3 // 1) * small) (of_≡ tiny_three)) (reify atom) unfold follows in tt
+
+      -- The row, with its sign and read in its direction, on the scale of what it does.
+      safe : (sign over : Bool) → Same (read over o) (cond sign (negated (posed start)) (posed start)) → Safe (𝕣 d) u' b' w' f' lo' hi' n' p' J (sign, turn over x)
+      safe sign over same = (cruise0 over, λ i ji.
+          let i0 : 𝟘 ≤ i = mul_cancel ℝ_algebra 𝟘 i J (λ bad. not-lt_of_≤ _ _ bad jp) (lin (of_≡ ji) (reify atom) unfold follows in tt) in
+          let s = pin sign over i in
+          let S' = three * (three * J) * s in
+          let up = on_pace sign over same i ji in
+          let four : rat (4 // 1) * own ≤ rat (4 // 1) * S' = lin up (reify atom) unfold follows in tt in
+          let own0 : 𝟘 ≤ own = mul_cancel ℝ_algebra 𝟘 own ε (λ bad. not-lt_of_≤ _ _ bad εp) (lin (rowed.10.0 & rowed.10.1) (reify atom) unfold follows in tt) in
+          let S0 : 𝟘 ≤ S' = ≤_trans _ _ _ own0 up in
+          let s0 : 𝟘 ≤ s = mul_cancel ℝ_algebra 𝟘 s J (λ bad. not-lt_of_≤ _ _ bad jp) (lin S0 (reify atom) unfold follows in tt) in
+          let S4 : 𝟘 ≤ rat (4 // 1) * S' = lin S0 (reify atom) unfold follows in tt in
+          let k = rat (512 // 1) * (ε * (rat (4 // 1) * S')) in
+          let one : Does k (read over o) (turn over x) =
+            does o (rat (4 // 1) * S') (𝕣 (thrice q)) x S4 ε0 tiny0 good.2 good.3 (signs o.3) (signs o.4)
+              (elim (signs (value x.1)) [ | inl h ↦ inl (lin h (reify atom) unfold follows in tt) | inr h ↦ inr (lin h (reify atom) unfold follows in tt) ])
+              (sound_mono _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ε0 tiny0 four rowed) over in
+          let two = subst (λ pr. Does k pr (turn over x)) (same_path _ _ same) one in
+          let three' = subst (λ pr. Does k (cond sign (negated pr) pr) (turn over x)) big_is two in
+          home (𝕣 (d)) u' b' w' f' lo' hi' n' p' s J i j0 i0 ji s0 (turn over x) sign three')
+
+      -- The sum of the phases, in either direction.
+      sum_is : (sign over : Bool) → Same (read over o) (cond sign (negated (posed start)) (posed start)) → three * total sign (turn over x) b' f' ≡ L
+      sum_is sign false same =
+          to_≡ (lin (of_≡ (same.2 ∙ first_acc sign) & of_≡ (same.4 ∙ last_acc sign)) (reify atom) unfold follows in tt)
+      sum_is sign true same =
+          to_≡ (lin (of_≡ (same.2 ∙ first_acc sign) & of_≡ (same.4 ∙ last_acc sign)) (reify atom) unfold follows in tt)
+
+      close_low : Best - L ≤ ε * (Best + tiny)
+      close_low = ≤_cases ℝ_algebra L Best (λ h. lin (enough & rowed.14 & ε0 ✕ h) (reify atom) unfold follows in tt)
+        (λ h. lin (h & ε0 ✕ best0 o good md solved & ε0 ✕ tiny0) (reify atom) unfold follows in tt)
+
+      close_high : L - Best ≤ ε * (Best + tiny)
+      close_high = lin (rowed.13 & close.2 & of_≡ (thrice_is q)) (reify atom) unfold follows in tt
+
+      -- The time that the row takes, next to the least time T of the input.
+      exact : (sign over : Bool) (T : ℝ) → Same (read over o) (cond sign (negated (posed start)) (posed start)) → three * J * T ≡ Best → Accurate J T (total sign (turn over x) b' f')
+      exact sign over T same eT =
+          let e = sum_is sign over same in
+          abs-≤ ℝ_algebra _ _ (lin (close_high & of_≡ e & of_≡ eT & of_≡ tiny_is & multiple ε (of_≡ eT)) (reify atom) unfold follows in tt)
+            (lin (close_low & of_≡ e & of_≡ eT & of_≡ tiny_is & multiple ε (of_≡ eT)) (reify atom) unfold follows in tt)
+
+      -- A row that takes no time.
+      still : (sign over : Bool) → Same (read over o) (cond sign (negated (posed start)) (posed start)) → Best ≤ 𝟘 → total sign (turn over x) b' f' ≡ 𝟘
+      still sign over same b0 =
+          let e = sum_is sign over same in
+          let at0 : arrive md o Q0 ≡ true = elim (which (arrive md o Q0)) [
+              | inl h ↦ h
+              | inr h ↦ absurd (arrive_firm o good md solved Q0 h b0)
+            ] in
+          let q0 : V q ≡ 𝟘 = ap V (no_time md o at0) ∙ V-zero in
+          ≤_antisymm _ _ (lin (rowed.13 & of_≡ (thrice_is q) & of_≡ q0 & of_≡ e) (reify atom) unfold follows in tt)
+            (lin (rowed.0 & rowed.3 & rowed.4 & rowed.6 & rowed.7 & rowed.8 & of_≡ e) (reify atom) unfold follows in tt)
+
+  -- The side and the level that the answer uses.
+  abbrev C : Bool × ℕ
+  C = decide Up (other Up)
+
+  abbrev o : Side
+  o = cond C.0 (other Up) Up
+
+  pick_both : (c : Bool) → Both (cond c (other Up) Up)
+  pick_both true = other_both Up (oriented_both start names)
+  pick_both false = oriented_both start names
+
+  pick_mild : (c : Bool) → Mild (cond c (other Up) Up)
+  pick_mild true = mild_other Up (mild_oriented start mild0)
+  pick_mild false = mild_oriented start mild0
+
+  abbrev good : Good o
+  good = outcome.0.0
+
+  abbrev solved : SolvedAt C.1 o good
+  solved = outcome.0.1
+
+  both : Both o
+  both = pick_both C.0
+
+  mild : Mild o
+  mild = pick_mild C.0
+
+  abbrev B : ℝ
+  B = best o good C.1 solved
+
+  kp : 𝟘 < three * J
+  kp = less_by _ _ _ _ jp (lin j0 (reify atom) unfold follows in tt)
+
+  -- The least time of the input.
+  abbrev T : ℝ
+  T = B * inv (three * J) (inr kp)
+
+  T_is : three * J * T ≡ B
+  T_is = to_≡ (lin (multiple B (of_≡ (mul-inv (three * J) (inr kp)))) (reify atom) unfold follows in tt)
+
+  big_least : IsLeast (Big.0) (Big.1) (Big.2) (Big.3) (Big.4) (Big.5) (Big.6) (Big.7) (Big.8) 𝟙 (three * J * T)
+  big_least = least_same (to_≡ (lin (of_≡ eD) (reify atom) unfold follows in tt)) (eU ∙ (ring (reify atom) (unfold alike in tt))) eB (eW ∙ (ring (reify atom) (unfold alike in tt))) eF eLo eHi eN eA (sym T_is)
+    (least_of Dq Uq Bq Wq Fq Vq V'q Aq A'q vp vp' ap_ ap' cb cf B solved.8)
+
+  least : IsLeast (𝕣 d) u' b' w' f' lo' hi' n' p' J T
+  least = to_unit _ _ _ _ _ _ _ _ _ J T jp big_least
+
+  abbrev over : Bool
+  over = cond C.0 (differ (back start.1 start.2 start.3) (flag Up)) (back start.1 start.2 start.3)
+
+  abbrev answer : Bool × Words
+  answer = (C.0, turn over (row C.1 o (thrice (least_time C.1 o))))
+
+  finish_is : finish (value j) Up (other Up) (back start.1 start.2 start.3) (flag Up) ≡ cond (arrive C.1 o late) (some answer) none
+  unfolding finish
+  finish_is = refl
+
+  -- What the answer that is found, or not found, says of the input.
+  abbrev pub Says : Found → Type 1
+  Says none = TooLong (𝕣 d) u' b' w' f' lo' hi' n' p' J
+  Says (some pr) = Safe (𝕣 d) u' b' w' f' lo' hi' n' p' J pr × Exact (𝕣 d) u' b' w' f' lo' hi' n' p' J pr
+
+  within : (three * J * T ≤ rat (21000 // 1) * J) → T ≤ longest
+  within h = mul_cancel ℝ_algebra T longest J (λ bad. not-lt_of_≤ _ _ bad jp) (lin h (reify atom) unfold follows in tt)
+
+  said : (c : Bool) → arrive C.1 o late ≡ c → Says (cond c (some answer) none)
+  said false e = (T, least, λ h. arrive_firm o good C.1 solved late e
+    (lin (of_≡ T_is & of_≡ eL & j0 ✕ h) (reify atom) unfold follows in tt))
+  said true e =
+      let intime : B ≤ 𝕣 late = arrive_yes o good C.1 solved late e in
+      let same = reading start C.0 in
+      (safe o good both mild C.1 solved outcome.1 intime C.0 over same,
+       (T, least, within (lin (intime & of_≡ T_is & of_≡ eL) (reify atom) unfold follows in tt),
+       exact o good both mild C.1 solved outcome.1 intime C.0 over T same T_is,
+       λ h. still o good both mild C.1 solved outcome.1 intime C.0 over same (lin (j0 ✕ h & of_≡ T_is) (reify atom) unfold follows in tt)))
+
+  -- The times that are not enough are those before some word, so the search has one answer.
+  settled : Once (asked Up (other Up))
+  settled x y xy most miss = elim (which (arrive C.1 o (thrice y))) [
+      | inl yes' ↦ ap not yes'
+      | inr no' ↦ absurd (arrive_firm o good C.1 solved (thrice y) no'
+          (lin (arrive_yes o good C.1 solved (thrice x) (not_false _ miss) & le_mono x y xy omega
+            & of_≡ (thrice_is x) & of_≡ (thrice_is y)) (reify atom) unfold follows in tt))
+    ]
+
+  pub settles : Settles (d) (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j)
+  settles = subst (λ s0. let s = oriented s0 in Once (asked s (other s))) (sym prepared_is) settled
+
+  -- Every answer of the search is right, for every valid input.
+  pub right : Says (solve (d) (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j))
+  right = subst Says (sym (solve_is ∙ finish_is)) (said _ refl)

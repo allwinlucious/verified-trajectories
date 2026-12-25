@@ -1,0 +1,31 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use position_jerk_directional::check;
+
+// One request a line: an id, the word pjdirectional, and the ten numbers
+// D v0 a0 vf af v_min v_max a_min a_max J. One answer a line: the id, ok, the sign and the row
+// p z h k c, or the id and the error.
+fn main() {
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_whitespace();
+        let Some(id) = fields.next() else { continue; };
+        if id.starts_with('#') { continue; }
+        let kind = fields.next();
+        // An unreadable field becomes a NaN, which the check refuses.
+        let mut read = || fields.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN).to_bits();
+        let (d, u, b, w, f) = (read(), read(), read(), read(), read());
+        let (lo, hi, n, p, j) = (read(), read(), read(), read(), read());
+        if kind != Some("pjdirectional") || fields.next().is_some() {
+            println!("{} ErrorInvalidInput 0 0 0 0 0 0", id);
+            continue;
+        }
+        match check::fastest(d, u, b, w, f, lo, hi, n, p, j) {
+            Ok((down, r)) => println!("{} ok {} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e}", id, if down { -1 } else { 1 },
+                f64::from_bits(r.0), f64::from_bits(r.1), f64::from_bits(r.2), f64::from_bits(r.3), f64::from_bits(r.4)),
+            Err(check::Error::InvalidInput) => println!("{} ErrorInvalidInput 0 0 0 0 0 0", id),
+            Err(check::Error::TrajectoryDuration) => println!("{} ErrorTrajectoryDuration 0 0 0 0 0 0", id),
+        }
+    }
+}

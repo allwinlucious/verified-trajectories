@@ -1,0 +1,97 @@
+-- Where the least time can jump, so that the answer for a displacement next to the one asked for may stand for it
+-- (`Aside` in Contract.antt): at a motion that gets further than every motion that takes just a little longer.
+--
+-- The motions that go furthest in their time form a line, given by their level (Model.antt), and the time grows with the
+-- level. The least time for a displacement belongs to the first level whose area reaches it. Four places are listed
+-- here, each a motion of at most two ramps. They are four of the five kinds of position_jerk_general, with the limit of
+-- the trough where a trough can be held:
+--
+-- * the first level, -f, where the area falls after it. This is the direct motion, the quickest between the two end
+--   states. It has no last ramp (`beyond_last`).
+-- * The direct motion that is a single ramp through 0, where the area stays as it is for a while and then falls
+--   (`beyond_ramp_alone`).
+-- * The last level before the gap. For some end states there is no motion at all for a while, though there are quicker
+--   ones and slower ones: the excluded levels would need a peak below b. At both ends of the gap the peak is b, so that
+--   motion has no first ramp. Whatever lies beyond the lower end has to wait until after the gap (`beyond_pause`). A
+--   single ramp that keeps its sign is such a motion.
+-- * The first level after the gap, where the area falls after it (`beyond_first`). Its trough is held where the level
+--   is above the limit a'.
+--
+-- The fifth kind is not listed here: a level below 0 at which the area turns from rising to falling (a crest). The
+-- least time jumps there too, the spec says where, and an answer there is the exact one. position_jerk_general lists
+-- it (`beyond_held`, `beyond_ramp`, which compare with `held_top` and `ramp_top` of Model.antt). Here those two tests,
+-- their program and the guess of a crest's end are not written, so the two solvers differ there (the spec, "Near a
+-- jump of the least time").
+--
+-- Nothing is proved of these tests but that the program computes them. That the least time does jump, and by how much, is
+-- asked of an answer separately (`Slower` in Contract.antt).
+from Rattle.position_jerk_directional.specs.Model use
+    also, atleast, either, gap_ge, hill, hollow, low_start, oriented, other, ramp_end, Side, start_ge, starts_held
+from Rattle.position_jerk_directional.specs.Solve use prepared
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, not
+
+-- Whether the area falls with the level at the level -f, and so with the time. At the level y the falling line of the
+-- profile goes from the peak p down to the trough, -y or -a', and m is its speed at acceleration 0. The area changes at
+-- the rate (p + y) (2 m + p y) / p, and with the trough held at a' its sign is that of 2 m + p a'. The level -f is at
+-- most a'. The peak is a when it is held, and else sqrt(r - l + f²).
+abbrev pub falls : ℚ → ℚ → ℚ → ℚ → Bool
+falls l r a f =
+    let m = r + f * f in
+    cond (starts_held l r a f)
+      (not (leb (f * a) ((2 // 1) * m)))
+      (not (atleast ((2 // 1) * m) (neg f) (r - l + f * f)))
+
+-- The same at the upper end of the excluded levels, whose peak is b. The trough is sqrt(hollow), or a' where that is more.
+abbrev pub ebbs : ℚ → ℚ → ℚ → ℚ → Bool
+ebbs l r a' b =
+    let h = hollow l r b in
+    let m = (2 // 1) * (r + h) in
+    cond (leb h (a' * a')) (not (atleast m b h)) (not (leb 𝟘 (m + b * a')))
+
+-- Whether -f is at most the upper end of the excluded levels, so that a motion at that level ends at f.
+abbrev pub ends_at : ℚ → ℚ → ℚ → ℚ → Bool
+ends_at l r b f = either (leb 𝟘 f) (leb (f * f) (hollow l r b))
+
+-- One direction, asked for the displacement d in s and for e in t. Without a last ramp: the level -f is a motion, the area
+-- falls after it, d lies strictly beyond its end, and e does not.
+abbrev pub beyond_last : Side → Side → Bool
+beyond_last s t =
+    also (low_start s.1 s.2 s.3 s.4)
+      (also (falls s.1 s.2 s.5 s.4)
+        (also (not (start_ge s.0 s.1 s.2 s.5 s.6 s.3 s.4)) (start_ge t.0 t.1 t.2 t.5 t.6 t.3 t.4)))
+
+-- Without a first ramp: there are levels whose peak would lie below b, their upper end is a level of the search (no level
+-- lies below -f), the area falls after it, and d and e lie as before.
+abbrev pub beyond_first : Side → Side → Bool
+beyond_first s t =
+    also (hill s.1 s.2 s.3)
+      (also (ends_at s.1 s.2 s.3 s.4)
+        (also (ebbs s.1 s.2 s.6 s.3)
+          (also (not (gap_ge s.0 s.1 s.2 s.6 s.3)) (gap_ge t.0 t.1 t.2 t.6 t.3))))
+
+-- One ramp from b to f through 0 has l = r. Then every level from -f to 0 is this same motion, and the area, 0 there, falls
+-- after the level 0 if r < 0.
+abbrev pub beyond_ramp_alone : Side → Side → Bool
+beyond_ramp_alone s t =
+    also (leb 𝟘 s.4)
+      (also (leb s.2 s.1) (also (not (hill s.1 s.2 s.3)) (also (not (leb 𝟘 s.2)) (also (not (leb s.0 𝟘)) (leb t.0 𝟘)))))
+
+-- The last level before the gap: -sqrt(hollow), where that is a level, not below -f. Nothing is asked of the area, because
+-- no motion takes a little longer.
+abbrev pub beyond_pause : Side → Side → Bool
+beyond_pause s t =
+    also (hill s.1 s.2 s.3)
+      (also (leb 𝟘 s.4)
+        (also (leb (hollow s.1 s.2 s.3) (s.4 * s.4))
+          (also (not (ramp_end s.0 s.1 s.2 s.3)) (ramp_end t.0 t.1 t.2 t.3))))
+
+abbrev pub beyond : Side → Side → Bool
+beyond s t = either (beyond_last s t) (either (beyond_first s t) (either (beyond_pause s t) (beyond_ramp_alone s t)))
+
+-- Whether such a motion ends between e and d, in the one direction or in the other, with d strictly on the far side.
+abbrev pub jumps : (d e u b w f lo hi n p j : ℚ) → Bool
+jumps d e u b w f lo hi n p j =
+    let s = oriented (prepared d u b w f lo hi n p j) in
+    let t = oriented (prepared e u b w f lo hi n p j) in
+    either (beyond s t) (beyond (other s) (other t))

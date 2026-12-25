@@ -1,0 +1,405 @@
+-- Which levels a motion from b to f can have, and where the search above zero starts.
+from Rattle.position_jerk_directional.specs.Model use above, also, area_ge, either, fast, hill, hollow, lift, low_start, reach_high
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_directional.crate.proofs.Decide use less_by, negq, 𝕣
+from Rattle.position_jerk_directional.crate.proofs.High use first_high, speed_mono
+from Rattle.position_jerk_directional.crate.proofs.Profile use area_of, equal_by, gain0, gain_of, hold_case, low_le, over_a, peak_of, ramp_case, speed_of
+from Rattle.position_jerk_general.specs.Lemmas.Radical use also_yes, both_false, both_true, chosen, clash, either_left, either_right, leb_false, leb_true, leb_yes, not_false, not_true, one_false, one_true, which, yes_unless
+from Rattle.position_jerk_directional.crate.proofs.Regime use gain_high, gain_low, speed_high, speed_low
+from Rattle.position_jerk_general.specs.Lemmas.Span use hill_yes
+from Rattle.position_jerk_directional.crate.proofs.Upper use classical
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, max, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use <_of_<_of_≤, not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt, ≤_of_not-≤
+from reals.Solver.Order use max-≤, mul_cancel, mul_mono, square_nonneg, ≤-max_left, ≤-max_right, ≤_of_squares
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+mod _ (w l r a a' v b f : ℚ) (ap_ : 𝟘 < 𝕣 a) (ap' : 𝟘 < 𝕣 a') (lr : 𝕣 l ≤ 𝕣 r)
+      (ba : 𝕣 b ≤ 𝕣 a) (fa : 𝕣 f ≤ 𝕣 a) (af : neg (𝕣 a') ≤ 𝕣 f)
+      (rv : 𝕣 r ≤ 𝕣 v) (fv : 𝕣 f ≤ 𝟘 → 𝕣 r + 𝕣 f * 𝕣 f ≤ 𝕣 v) (bv : 𝟘 ≤ 𝕣 b → 𝕣 l + 𝕣 b * 𝕣 b ≤ 𝕣 v) where
+
+  abbrev a0 : 𝟘 ≤ 𝕣 a
+  a0 = ≤_of_< _ _ ap_
+
+  abbrev a'0 : 𝟘 ≤ 𝕣 a'
+  a'0 = ≤_of_< _ _ ap'
+
+  abbrev c : ℝ
+  c = 𝕣 r - 𝕣 l
+
+  abbrev F : ℝ → ℝ
+  F = area_of (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr
+
+  abbrev S : ℝ → ℝ
+  S = speed_of (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr
+
+  abbrev P : ℝ → ℝ
+  P = peak_of (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr
+
+  -- What the peak has to gain at a level: c + y^2, or c + a' y above a'.
+  abbrev E : ℝ → ℝ
+  E = gain_of (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr
+
+  abbrev pub Open : ℝ → Type 0
+  Open y = (neg (𝕣 a) ≤ y) × (neg (𝕣 f) ≤ y) × (𝕣 b ≤ P y)
+
+  abbrev pub Skipped : ℝ → Type 1
+  Skipped y = (x : ℝ) → Open x → x < y → 𝕣 w ≤ F x → ⊥
+
+  -- What the search returns: the first level that reaches the target or the limit.
+  abbrev pub Reached : ℝ → Type 1
+  Reached y =
+      Open y × Skipped y × (F y ≤ 𝕣 w)
+      × (((𝟘 ≤ y) × (S y ≤ 𝕣 v) × ((S y ≡ 𝕣 v → ⊥) → 𝕣 w ≤ F y)) ⊎ ((y ≤ 𝟘) × (𝕣 w ≤ F y)))
+
+  -- The peak is the root of the gain, or a.
+  peak_facts : (y : ℝ) → neg (𝕣 a) ≤ y → (𝟘 ≤ P y) × (P y * P y ≤ E y) × ((x : ℝ) → x ≤ 𝕣 a → 𝟘 ≤ x → x * x ≤ E y → x ≤ P y)
+  peak_facts y ay =
+      let G0 = gain0 (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr y ay in
+      let root = sqrt-mul-sqrt_of_nonneg (E y) G0 in
+      let ramp : E y ≤ 𝕣 a * 𝕣 a → P y ≡ sqrt (E y) = λ k. (ramp_case (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr (E y) G0 k).0 in
+      let hold : (E y ≤ 𝕣 a * 𝕣 a → ⊥) → P y ≡ 𝕣 a = λ k. (hold_case (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr (E y) G0 (≤_of_not-≤ _ _ k)).0 in
+      (classical (E y ≤ 𝕣 a * 𝕣 a) 𝟘 (P y) (λ k. rw (ramp k) (sqrt_nonneg _)) (λ k. rw (hold k) a0),
+       classical (E y ≤ 𝕣 a * 𝕣 a) (P y * P y) (E y) (λ k. rw (ramp k) (lin (of_≡ root) (reify atom) unfold follows in tt)) (λ k. rw (hold k) (≤_of_not-≤ _ _ k)),
+       λ x xa x0 small. classical (E y ≤ 𝕣 a * 𝕣 a) x (P y)
+         (λ k. rw (ramp k) (≤_of_squares ℝ_algebra x _ (sqrt_nonneg _) (lin (small & of_≡ root) (reify atom) unfold follows in tt)))
+         (λ k. rw (hold k) xa))
+
+  -- The peak is at least b exactly when the level is steep enough.
+  pub opened_by : (y : ℝ) → neg (𝕣 a) ≤ y → neg (𝕣 f) ≤ y → (𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ E y) → Open y
+  opened_by y ay fy steep =
+      let facts = peak_facts y ay in
+      (ay, fy, classical (𝟘 ≤ 𝕣 b) _ _
+        (λ b0. facts.2 (𝕣 b) ba b0 (steep b0))
+        (λ no'. ≤_trans _ _ _ (≤_of_not-≤ _ _ no') facts.0))
+
+  pub steep_by : (y : ℝ) → Open y → 𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ E y
+  steep_by y fit b0 =
+      let facts = peak_facts y fit.0 in
+      lin (b0 ✕ fit.2 & fit.2 ✕ facts.0 & facts.1) (reify atom) unfold follows in tt
+
+  low_gain : (y : ℝ) → y ≤ 𝕣 a' → E y ≡ c + y * y
+  low_gain y h = gain_low (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr y h
+
+  high_gain : (y : ℝ) → 𝕣 a' ≤ y → E y ≡ c + 𝕣 a' * y
+  high_gain y h = gain_high (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr y h
+
+  -- Up to a' the gain is c + y^2.
+  pub opened : (y : ℝ) → y ≤ 𝕣 a' → neg (𝕣 a) ≤ y → neg (𝕣 f) ≤ y → (𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ c + y * y) → Open y
+  opened y ya ay fy steep = opened_by y ay fy (λ b0. rw (low_gain y ya) (steep b0))
+
+  pub steep_of : (y : ℝ) → Open y → y ≤ 𝕣 a' → 𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ c + y * y
+  steep_of y fit ya b0 = rw (← low_gain y ya) (steep_by y fit b0)
+
+  pub hollow_cast : 𝕣 (hollow l r b) ≡ 𝕣 b * 𝕣 b - c
+  hollow_cast = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))
+
+  pub flat_ground : hill l r b ≡ false → (y : ℝ) → 𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ c + y * y
+  flat_ground e y b0 = elim (chosen _ _ _ _ e) [
+      | inl (h, _) ↦ lin (leb_true _ _ h ✕ b0 & lr & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt
+      | inr (_, e') ↦ elim (chosen _ _ _ _ e') [
+          | inl (h, _) ↦ lin (leb_true _ _ h & of_≡ hollow_cast & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt
+          | inr (_, bad) ↦ absurd (false≢true (sym bad))
+        ]
+    ]
+
+  -- Without a hill every level from 0 on is steep enough.
+  pub flat_open : hill l r b ≡ false → (y : ℝ) → 𝟘 ≤ y → 𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ E y
+  flat_open e y y0 b0 =
+      let none : 𝕣 b * 𝕣 b ≤ c = lin (flat_ground e 𝟘 b0) (reify atom) unfold follows in tt in
+      classical (y ≤ 𝕣 a') _ _
+        (λ s. rw (low_gain y s) (lin (none & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt))
+        (λ s. rw (high_gain y (≤_of_not-≤ _ _ s)) (lin (none & a'0 ✕ y0) (reify atom) unfold follows in tt))
+
+  abbrev pub g : ℝ
+  g = sqrt (𝕣 (hollow l r b))
+
+  -- The upper end of the excluded levels: g, or hollow / a' when that is above a'.
+  abbrev pub top : ℝ
+  top = max g (𝕣 (hollow l r b) * inv (𝕣 a') (inr ap'))
+
+  mod _ (e : hill l r b ≡ true) where
+
+    pub g_sq : g * g ≡ 𝕣 b * 𝕣 b - c
+    g_sq = sqrt-mul-sqrt_of_nonneg _ (≤_of_< _ _ ((hill_yes l r b e).1)) ∙ hollow_cast
+
+    pub b0 : 𝟘 ≤ 𝕣 b
+    b0 = ≤_of_< _ _ ((hill_yes l r b e).0)
+
+    pub ga : g ≤ 𝕣 a
+    ga = ≤_of_squares ℝ_algebra g (𝕣 a) a0
+        (lin (of_≡ g_sq & lr & times_nonneg (𝕣 a - 𝕣 b) (𝕣 a + 𝕣 b) (lin ba (reify atom) unfold follows in tt) (lin (a0 & b0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+
+    g0 : 𝟘 ≤ g
+    g0 = sqrt_nonneg (𝕣 (hollow l r b))
+
+    over : 𝕣 a' * (𝕣 (hollow l r b) * inv (𝕣 a') (inr ap')) ≡ 𝕣 (hollow l r b)
+    over = over_a (𝕣 l) (𝕣 r) (𝕣 a') (𝕣 a) ap' ap_ lr (𝕣 (hollow l r b))
+
+    pub g_top : g ≤ top
+    g_top = ≤-max_left ℝ_algebra g (𝕣 (hollow l r b) * inv (𝕣 a') (inr ap'))
+
+    pub top0 : 𝟘 ≤ top
+    top0 = ≤_trans _ _ _ g0 g_top
+
+    -- A level is at least the upper end exactly when y ≥ g and a' y ≥ hollow.
+    pub top_le : (y : ℝ) → g ≤ y → 𝕣 (hollow l r b) ≤ 𝕣 a' * y → top ≤ y
+    top_le y gy hy =
+        max-≤ ℝ_algebra _ _ _ gy
+          (mul_cancel ℝ_algebra _ y (𝕣 a') (λ bad. not-lt_of_≤ _ _ bad ap') (lin (hy & of_≡ over) (reify atom) unfold follows in tt))
+
+    pub top_ge : (y : ℝ) → top ≤ y → (g ≤ y) × (𝕣 (hollow l r b) ≤ 𝕣 a' * y)
+    top_ge y h =
+        (≤_trans _ _ _ g_top h,
+         lin (mul_mono ℝ_algebra _ _ (𝕣 a') a'0 (≤_trans _ _ _ (≤-max_right ℝ_algebra g (𝕣 (hollow l r b) * inv (𝕣 a') (inr ap'))) h) & of_≡ over) (reify atom) unfold follows in tt)
+
+    -- Which of the two it is.
+    -- And a level with a' y ≤ hollow is not above it.
+    pub top_under : (y : ℝ) → 𝕣 a' * y ≤ 𝕣 (hollow l r b) → y ≤ top
+    top_under y h =
+        ≤_trans _ _ _
+          (mul_cancel ℝ_algebra y _ (𝕣 a') (λ bad. not-lt_of_≤ _ _ bad ap') (lin (h & of_≡ over) (reify atom) unfold follows in tt))
+          (≤-max_right ℝ_algebra g (𝕣 (hollow l r b) * inv (𝕣 a') (inr ap')))
+
+    pub top_low : 𝕣 (hollow l r b) ≤ 𝕣 a' * 𝕣 a' → (top ≡ g) × (g ≤ 𝕣 a')
+    top_low small =
+        let ga' : g ≤ 𝕣 a' = ≤_of_squares ℝ_algebra g (𝕣 a') a'0 (lin (small & of_≡ g_sq & of_≡ hollow_cast) (reify atom) unfold follows in tt) in
+        let low : 𝕣 (hollow l r b) * inv (𝕣 a') (inr ap') ≤ g =
+          mul_cancel ℝ_algebra _ g (𝕣 a') (λ bad. not-lt_of_≤ _ _ bad ap')
+            (lin (of_≡ over & of_≡ g_sq & of_≡ hollow_cast & g0 ✕ ga') (reify atom) unfold follows in tt) in
+        (≤_antisymm _ _ (max-≤ ℝ_algebra _ _ _ (≤_refl _) low) g_top, ga')
+
+    pub top_high : 𝕣 a' * 𝕣 a' ≤ 𝕣 (hollow l r b) → (𝕣 a' * top ≡ 𝕣 (hollow l r b)) × (𝕣 a' ≤ top)
+    top_high big =
+        let ag : 𝕣 a' ≤ g = ≤_of_squares ℝ_algebra (𝕣 a') g g0 (lin (big & of_≡ g_sq & of_≡ hollow_cast) (reify atom) unfold follows in tt) in
+        let high : g ≤ 𝕣 (hollow l r b) * inv (𝕣 a') (inr ap') =
+          mul_cancel ℝ_algebra g _ (𝕣 a') (λ bad. not-lt_of_≤ _ _ bad ap')
+            (lin (of_≡ over & of_≡ g_sq & of_≡ hollow_cast & ag ✕ g0) (reify atom) unfold follows in tt) in
+        let same : top ≡ 𝕣 (hollow l r b) * inv (𝕣 a') (inr ap') =
+          ≤_antisymm _ _ (max-≤ ℝ_algebra _ _ _ high (≤_refl _)) (≤-max_right ℝ_algebra g (𝕣 (hollow l r b) * inv (𝕣 a') (inr ap'))) in
+        (ap (λ x. 𝕣 a' * x) same ∙ over, ≤_trans _ _ _ ag g_top)
+
+    -- At the upper end the peak is exactly b.
+    pub top_gain : E top ≡ 𝕣 b * 𝕣 b
+    top_gain = equal_by (𝕣 (hollow l r b) ≤ 𝕣 a' * 𝕣 a') _ _
+        (λ s. let (eq, ga') = top_low s in
+          low_gain top (rw eq ga') ∙ to_≡ (lin (multiple (top + g) (of_≡ eq) & of_≡ g_sq) (reify atom) unfold follows in tt))
+        (λ s. let (eq, at) = top_high (≤_of_not-≤ _ _ s) in
+          high_gain top at ∙ to_≡ (lin (of_≡ eq & of_≡ hollow_cast) (reify atom) unfold follows in tt))
+
+    -- From the upper end on the peak is at least b.
+    pub steep_beyond : (y : ℝ) → top ≤ y → 𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ E y
+    steep_beyond y h _ =
+        let (gy, hy) = top_ge y h in
+        let y0 = ≤_trans _ _ _ g0 gy in
+        classical (y ≤ 𝕣 a') _ _
+          (λ s. rw (low_gain y s) (lin (g0 ✕ gy & gy ✕ y0 & of_≡ g_sq) (reify atom) unfold follows in tt))
+          (λ s. rw (high_gain y (≤_of_not-≤ _ _ s)) (lin (hy & of_≡ hollow_cast) (reify atom) unfold follows in tt))
+
+    -- The same below zero, where the gain is c + y^2.
+    pub steep_below : (y : ℝ) → g * g ≤ y * y → 𝟘 ≤ 𝕣 b → 𝕣 b * 𝕣 b ≤ c + y * y
+    steep_below y h _ = lin (h & of_≡ g_sq) (reify atom) unfold follows in tt
+
+    -- No motion has a level strictly between -g and the upper end.
+    pub split : (x : ℝ) → Open x → x < top → x ≤ neg g
+    split x fit xt =
+        let steep = steep_by x fit b0 in
+        classical (x ≤ 𝕣 a') _ _
+          (λ s.
+            let far : g * g ≤ x * x = lin (rw (low_gain x s) at steep & of_≡ g_sq) (reify atom) unfold follows in tt in
+            classical (𝟘 ≤ x) _ _
+              (λ x0.
+                let gx = ≤_of_squares ℝ_algebra g x x0 far in
+                absurd (not-lt_of_≤ _ _ (top_le x gx (lin (far & of_≡ g_sq & of_≡ hollow_cast & x0 ✕ s) (reify atom) unfold follows in tt)) xt))
+              (λ no'. let k : g ≤ neg x = ≤_of_squares ℝ_algebra g (neg x) (lin (≤_of_not-≤ _ _ no') (reify atom) unfold follows in tt) (lin far (reify atom) unfold follows in tt) in
+                lin k (reify atom) unfold follows in tt))
+          (λ s.
+            let ax = ≤_of_not-≤ _ _ s in
+            let x0 = ≤_trans _ _ _ a'0 ax in
+            let hx : 𝕣 (hollow l r b) ≤ 𝕣 a' * x = lin (rw (high_gain x ax) at steep & of_≡ hollow_cast) (reify atom) unfold follows in tt in
+            let gx = ≤_of_squares ℝ_algebra g x x0 (lin (hx & of_≡ g_sq & of_≡ hollow_cast & ax ✕ x0) (reify atom) unfold follows in tt) in
+            absurd (not-lt_of_≤ _ _ (top_le x gx hx) xt))
+
+    pub split_g : (x : ℝ) → Open x → x < g → x ≤ neg g
+    split_g x fit xg = split x fit (<_of_<_of_≤ _ _ _ xg g_top)
+
+    -- The speed at the upper end is what the peak b gives.
+    pub top_speed : S top ≤ 𝕣 v
+    top_speed =
+        let (gt, ht) = top_ge top (≤_refl _) in
+        classical (top ≤ 𝕣 a') _ _
+          (λ s.
+            let same : top ≤ g = top_le g (≤_refl _) (lin (of_≡ g_sq & of_≡ hollow_cast & g0 ✕ (≤_trans _ _ _ gt s)) (reify atom) unfold follows in tt) in
+            let eq : top ≡ g = ≤_antisymm _ _ same gt in
+            lin (bv b0 & of_≡ (speed_low (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr top s) & multiple (top + g) (of_≡ eq) & of_≡ g_sq) (reify atom) unfold follows in tt)
+          (λ s.
+            let at = ≤_of_not-≤ _ _ s in
+            let back : top ≤ 𝕣 (hollow l r b) * inv (𝕣 a') (inr ap') = classical (g ≤ 𝕣 a') _ _
+              (λ small.
+                -- then the other end is no larger than g, and top = g ≤ a' ≤ top
+                let low : 𝕣 (hollow l r b) * inv (𝕣 a') (inr ap') ≤ g =
+                  mul_cancel ℝ_algebra _ g (𝕣 a') (λ bad. not-lt_of_≤ _ _ bad ap')
+                    (lin (of_≡ over & of_≡ g_sq & of_≡ hollow_cast & g0 ✕ small) (reify atom) unfold follows in tt) in
+                let tg : top ≤ g = max-≤ ℝ_algebra _ _ _ (≤_refl _) low in
+                let ag : 𝕣 a' ≤ g = ≤_trans _ _ _ at tg in
+                let ea : top ≡ 𝕣 a' = ≤_antisymm _ _ (≤_trans _ _ _ tg small) at in
+                mul_cancel ℝ_algebra top _ (𝕣 a') (λ bad. not-lt_of_≤ _ _ bad ap')
+                  (lin (of_≡ over & multiple (𝕣 a') (of_≡ ea) & ag ✕ g0 & ag ✕ a'0 & of_≡ g_sq & of_≡ hollow_cast) (reify atom) unfold follows in tt))
+              (λ big.
+                let ag = ≤_of_not-≤ _ _ big in
+                let high : g ≤ 𝕣 (hollow l r b) * inv (𝕣 a') (inr ap') =
+                  mul_cancel ℝ_algebra g _ (𝕣 a') (λ bad. not-lt_of_≤ _ _ bad ap')
+                    (lin (of_≡ over & of_≡ g_sq & of_≡ hollow_cast & ag ✕ g0) (reify atom) unfold follows in tt) in
+                max-≤ ℝ_algebra _ _ _ high (≤_refl _)) in
+            lin (bv b0 & of_≡ (speed_high (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr top at)
+              & mul_mono ℝ_algebra _ _ (𝕣 a') a'0 back & of_≡ over & of_≡ hollow_cast) (reify atom) unfold follows in tt)
+
+  -- The first level of the search above 0.
+  abbrev pub Gate : ℝ → Type 1
+  Gate α =
+      (𝟘 ≤ α) × (S α ≤ 𝕣 v)
+      × ((q : ℚ) → above l r a' b f q ≡ true → α ≤ 𝕣 q) × ((q : ℚ) → above l r a' b f q ≡ false → 𝕣 q ≤ α)
+      × ((y : ℝ) → α ≤ y → Open y)
+
+  lift_cast : (q : ℚ) → (𝕣 q ≤ 𝕣 a' → 𝕣 (lift a' q) ≡ 𝕣 q * 𝕣 q) × (𝕣 a' ≤ 𝕣 q → 𝕣 (lift a' q) ≡ 𝕣 a' * 𝕣 q)
+  lift_cast q = elim (which (leb q a')) [
+      | inl s ↦ (λ _. rw s (rat-mul q q), λ h.
+          let same : 𝕣 q ≡ 𝕣 a' = ≤_antisymm _ _ (leb_true _ _ s) h in
+          rw s (rat-mul q q ∙ ap (λ x. x * 𝕣 q) same))
+      | inr s ↦ (λ h. absurd (not-lt_of_≤ _ _ h (leb_false _ _ s)), λ _. rw s (rat-mul a' q))
+    ]
+
+  -- Three ways a level is not above the gate.
+  below : (α : ℝ) (q : ℚ) → 𝟘 ≤ α → neg (𝕣 f) ≤ α → (hill l r b ≡ true → top ≤ α) → above l r a' b f q ≡ false → 𝕣 q ≤ α
+  below α q α0 fα gα e = elim (both_false _ _ e) [
+      | inl h ↦ ≤_trans _ _ _ (≤_of_< _ _ (leb_false _ _ h)) α0
+      | inr (h0, h) ↦ elim (both_false _ _ h) [
+          | inl k ↦ lin (≤_of_< _ _ (leb_false _ _ k) & of_≡ (negq f) & fα) (reify atom) unfold follows in tt
+          | inr (_, k) ↦
+            let (k1, k2) = one_false _ _ k in
+            let e' = not_false _ k1 in
+            let q0 = leb_true _ _ h0 in
+            let short = ≤_of_< _ _ (leb_false _ _ k2) in
+            let casts = lift_cast q in
+            -- q is below g or below hollow / a', and both are at most the upper end
+            classical (𝕣 q ≤ top) _ _ (λ h'. ≤_trans _ _ _ h' (gα e')) (λ no'.
+              let tq = ≤_of_not-≤ _ _ no' in
+              let (gq, hq) = top_ge e' (𝕣 q) tq in
+              classical (𝕣 q ≤ 𝕣 a') _ _
+                (λ s. ≤_trans _ _ _ (≤_of_squares ℝ_algebra (𝕣 q) g (g0 e')
+                  (lin (short & of_≡ (casts.0 s) & of_≡ hollow_cast & of_≡ (g_sq e')) (reify atom) unfold follows in tt)) (≤_trans _ _ _ (g_top e') (gα e')))
+                (λ s. ≤_trans _ _ _ (mul_cancel ℝ_algebra (𝕣 q) top (𝕣 a') (λ bad. not-lt_of_≤ _ _ bad ap')
+                  (lin (short & of_≡ (casts.1 (≤_of_not-≤ _ _ s)) & (top_ge e' top (≤_refl _)).1) (reify atom) unfold follows in tt)) (gα e')))
+        ]
+    ]
+
+  speed_at : (y : ℝ) → y ≤ 𝕣 a' → 𝕣 r + y * y ≤ 𝕣 v → S y ≤ 𝕣 v
+  speed_at y ya h = lin (h & of_≡ (speed_low _ _ _ _ ap_ ap' lr y ya)) (reify atom) unfold follows in tt
+
+  pub gate_f : 𝕣 f ≤ 𝟘 → low_start l r b f ≡ true → Gate (𝕣 (qneg f))
+  gate_f f0 low =
+      let e = negq f in
+      let α0 : 𝟘 ≤ 𝕣 (qneg f) = lin (f0 & of_≡ e) (reify atom) unfold follows in tt in
+      let αa : 𝕣 (qneg f) ≤ 𝕣 a' = lin (af & of_≡ e) (reify atom) unfold follows in tt in
+      let far : hill l r b ≡ true → g * g ≤ 𝕣 (qneg f) * 𝕣 (qneg f) = λ h.
+        lin (leb_true (hollow l r b) (f ⊠ f) (rw h at low) & of_≡ hollow_cast & of_≡ (g_sq h) & of_≡ (rat-mul f f)
+          & multiple (𝕣 (qneg f) - 𝕣 f) (of_≡ e)) (reify atom) unfold follows in tt in
+      let over' : hill l r b ≡ true → top ≤ 𝕣 (qneg f) = λ h.
+        top_le h _ (≤_of_squares ℝ_algebra g _ α0 (far h))
+          (lin (far h & of_≡ (g_sq h) & of_≡ hollow_cast & α0 ✕ αa) (reify atom) unfold follows in tt) in
+      (α0,
+       speed_at _ αa (lin (fv f0 & multiple (𝕣 (qneg f) - 𝕣 f) (of_≡ e)) (reify atom) unfold follows in tt),
+       λ q h. leb_true _ _ ((both_true _ _ ((both_true _ _ h).1)).0),
+       λ q h. below _ q α0 (lin (of_≡ e) (reify atom) unfold follows in tt) over' h,
+       λ y αy. opened_by y (lin (α0 & αy & a0) (reify atom) unfold follows in tt) (lin (αy & of_≡ e) (reify atom) unfold follows in tt)
+         (λ b0'. elim (which (hill l r b)) [
+           | inr h ↦ flat_open h y (≤_trans _ _ _ α0 αy) b0'
+           | inl h ↦ steep_beyond h y (≤_trans _ _ _ (over' h) αy) b0'
+         ]))
+
+  pub gate_zero : 𝟘 ≤ 𝕣 f → hill l r b ≡ false → Gate 𝟘
+  gate_zero f0 e =
+      (≤_refl _, speed_at 𝟘 a'0 (lin rv (reify atom) unfold follows in tt),
+       λ q h. leb_true _ _ ((both_true _ _ h).0),
+       λ q h. below 𝟘 q (≤_refl _) (lin f0 (reify atom) unfold follows in tt) (λ e'. absurd (clash _ e' e)) h,
+       λ y y0. opened_by y (lin (y0 & a0) (reify atom) unfold follows in tt) (lin (y0 & f0) (reify atom) unfold follows in tt) (flat_open e y y0))
+
+  pub gate_hill : hill l r b ≡ true → neg (𝕣 f) ≤ top → Gate top
+  gate_hill e fg =
+      (top0 e, top_speed e,
+       λ q h.
+         let (h0, h') = both_true _ _ h in
+         let q0 = leb_true _ _ h0 in
+         let casts = lift_cast q in
+         elim (one_true _ _ ((both_true _ _ h').1)) [
+           | inl k ↦ absurd (clash _ e (not_true _ k))
+           | inr (_, k) ↦
+             let long = leb_true _ _ k in
+             classical (𝕣 q ≤ 𝕣 a') _ _
+               (λ s.
+                 let far : g * g ≤ 𝕣 q * 𝕣 q = lin (long & of_≡ (casts.0 s) & of_≡ hollow_cast & of_≡ (g_sq e)) (reify atom) unfold follows in tt in
+                 top_le e (𝕣 q) (≤_of_squares ℝ_algebra g (𝕣 q) q0 far)
+                   (lin (long & of_≡ (casts.0 s) & q0 ✕ s) (reify atom) unfold follows in tt))
+               (λ s.
+                 let aq = ≤_of_not-≤ _ _ s in
+                 let hq : 𝕣 (hollow l r b) ≤ 𝕣 a' * 𝕣 q = lin (long & of_≡ (casts.1 aq)) (reify atom) unfold follows in tt in
+                 top_le e (𝕣 q) (≤_of_squares ℝ_algebra g (𝕣 q) q0
+                   (lin (hq & of_≡ (g_sq e) & of_≡ hollow_cast & aq ✕ q0) (reify atom) unfold follows in tt)) hq)
+         ],
+       λ q h. below top q (top0 e) fg (λ _. ≤_refl _) h,
+       λ y gy. opened_by y (lin (gy & top0 e & a0) (reify atom) unfold follows in tt) (≤_trans _ _ _ fg gy)
+         (steep_beyond e y gy))
+
+  above_up : (p q : ℚ) → p ≼ q → above l r a' b f p ≡ true → above l r a' b f q ≡ true
+  above_up p q pq e =
+      let pq' = rat_mono p q pq in
+      let (h0, h) = both_true _ _ e in
+      let (h1, h2) = both_true _ _ h in
+      let p0 = leb_true _ _ h0 in
+      let q0 = ≤_trans _ _ _ p0 pq' in
+      let cp = lift_cast p in
+      let cq = lift_cast q in
+      also_yes _ _ (leb_yes _ _ q0)
+        (also_yes _ _ (leb_yes _ _ (≤_trans _ _ _ (leb_true _ _ h1) pq'))
+          (elim (one_true _ _ h2) [
+            | inl k ↦ either_left _ _ k
+            | inr (_, k) ↦
+              let long = leb_true _ _ k in
+              -- the lift rises with the level
+              either_right _ _ (leb_yes _ _ (classical (𝕣 q ≤ 𝕣 a') _ _
+                (λ s. lin (long & of_≡ (cp.0 (≤_trans _ _ _ pq' s)) & of_≡ (cq.0 s) & p0 ✕ pq' & pq' ✕ q0) (reify atom) unfold follows in tt)
+                (λ s. let aq = ≤_of_not-≤ _ _ s in classical (𝕣 p ≤ 𝕣 a') _ _
+                  (λ t. lin (long & of_≡ (cp.0 t) & of_≡ (cq.1 aq) & p0 ✕ t & a'0 ✕ pq') (reify atom) unfold follows in tt)
+                  (λ t. lin (long & of_≡ (cp.1 (≤_of_not-≤ _ _ t)) & of_≡ (cq.1 aq) & a'0 ✕ pq') (reify atom) unfold follows in tt))))
+          ]))
+
+  abbrev pub Linked : (ℚ → Bool) → ℝ → Type 0
+  Linked ask y = ((q : ℚ) → ask q ≡ false → 𝕣 q ≤ y) × ((q : ℚ) → ask q ≡ true → y ≤ 𝕣 q)
+
+  -- The first level from the gate on that reaches the target or the limit.
+  pub seek : (α : ℝ) → Gate α → F α < 𝕣 w
+      → (lo hi : ℚ) → reach_high w l r v a a' b f lo ≡ false → reach_high w l r v a a' b f hi ≡ true
+      → (y : ℝ) × (α ≤ y) × Open y × ((x : ℝ) → α ≤ x → x < y → 𝕣 w ≤ F x → ⊥) × (F y ≤ 𝕣 w)
+        × ((𝟘 ≤ y) × (S y ≤ 𝕣 v) × ((S y ≡ 𝕣 v → ⊥) → 𝕣 w ≤ F y))
+        × Linked (reach_high w l r v a a' b f) y
+  seek α (α0, slow, yes', no', fit) low lo hi elo ehi =
+      let (y, αy, le, sv, met, least, link0, link1) =
+        first_high w l r a a' v ap_ ap' lr (above l r a' b f) α α0 yes' no' above_up slow low lo hi elo ehi in
+      (y, αy, fit y αy, least, le, (≤_trans _ _ _ α0 αy, sv, met), (link0, link1))
+
+  -- The search from the gate on.
+  pub search_high : (α : ℝ) → Gate α → F α < 𝕣 w → Skipped α
+      → (lo hi : ℚ) → reach_high w l r v a a' b f lo ≡ false → reach_high w l r v a a' b f hi ≡ true
+      → (y : ℝ) × Reached y × Linked (reach_high w l r v a a' b f) y
+  search_high α gate low before lo hi elo ehi =
+      let (y, αy, fit', least, le, side, link) = seek α gate low lo hi elo ehi in
+      (y, (fit',
+           λ x ox xy hit. least x (le_of_not_lt _ _ (λ xα. before x ox xα hit)) xy hit,
+           le, inl side), link)

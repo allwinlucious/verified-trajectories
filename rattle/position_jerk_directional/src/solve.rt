@@ -1,0 +1,428 @@
+#![dialect(Rattle)]
+
+use crate::model::{Side, arrive, atleast, beyond, decide, half, hill, hollow, leq, negated, num, oriented, other, sq};
+use ramps::nat::{D, constant, decode, lead, minus, plus, sub, times};
+
+ghost { from reals.Rational.Rat use ℚ, leb as qleb, neg as qneg, 𝟘 as qzero, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
+
+// The next probe of a search over (lo, hi): the guess when it lies inside, else a growing step
+// from the end that it lies beyond, else the midpoint. Any word strictly inside keeps the search
+// right, so nothing is assumed about the guess.
+#[total]
+pub fn probe(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) }
+    ensures above { lo < result.0 }
+    ensures below { result.0 < hi }
+    ensures positive { 0 < result.1 }
+    ensures bounded { result.1 ≤ specs.top }
+{
+    let wider = if step < 576460752303423488 { step * 8 } else { step };
+    if guess <= lo {
+        if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }
+    } else if guess >= hi {
+        if step < hi - lo { (hi - step, wider) } else { ((lo + hi) / 2, step) }
+    } else {
+        (guess, step)
+    }
+}
+
+// The last word that passes the test beta x ≤ alpha + sigma sqrt(g).
+#[total]
+fn find(alpha: &D, beta: &D, sigma: &D, g: &D, guess: u64, step: u64, lo: u64, hi: u64) -> u64
+    requires {
+        (alpha.now.1 ≤ 100000000) × (beta.now.1 ≤ 100000000) × (sigma.now.1 ≤ 100000000) × (g.now.1 ≤ 100000000)
+        × (lo < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top)
+    }
+    ensures { specs.Last (specs.fits alpha.now.0 beta.now.0 sigma.now.0 g.now.0) lo hi result }
+{
+    if hi == lo + 1 {
+        return lo;
+    }
+    let next = probe(lo, hi, guess, step);
+    let mid = next.0;
+    if atleast(&sub(alpha, &times(beta, &decode(mid))), sigma, g) {
+        find(alpha, beta, sigma, g, guess, next.1, mid, hi)
+    } else {
+        find(alpha, beta, sigma, g, guess, next.1, lo, mid)
+    }
+}
+
+// From here on, the functions of specs/Solve.antt.
+#[total]
+fn floor(alpha: &D, beta: &D, sigma: &D, g: &D) -> u64
+    requires {
+        (alpha.now.1 ≤ 100000000) × (beta.now.1 ≤ 100000000) × (sigma.now.1 ≤ 100000000) × (g.now.1 ≤ 100000000)
+    }
+    requires sign { qzero ≼ beta.now.0 }
+    ensures { result ≡ specs.floor alpha.now.0 beta.now.0 sigma.now.0 g.now.0 }
+    ensures bound { result ≤ 4805340802404319232 }
+{
+    let guess = position_jerk_general::guess::floor(lead(alpha), lead(beta), lead(sigma), lead(g));
+    find(alpha, beta, sigma, g, guess, 1, 0, 4805340802404319232)
+}
+
+#[total]
+fn plain(alpha: &D) -> u64
+    requires { alpha.now.1 ≤ 100000000 }
+    ensures { result ≡ specs.plain alpha.now.0 }
+    ensures bound { result ≤ 4805340802404319232 }
+{
+    floor(alpha, &num(3), &num(0), &num(0))
+}
+
+
+// The last word whose time is not enough.
+#[total]
+fn find_time(n: u64, s: &Side, guess: u64, step: u64, lo: u64, hi: u64) -> u64
+    requires { (s.now.1 ≤ 1000000) × (lo < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) }
+    ensures { specs.Last (specs.late n s.now.0) lo hi result }
+{
+    if hi == lo + 1 {
+        return lo;
+    }
+    let next = probe(lo, hi, guess, step);
+    let mid = next.0;
+    if arrive(n, s, &times(&num(3), &decode(mid))) {
+        find_time(n, s, guess, next.1, lo, mid)
+    } else {
+        find_time(n, s, guess, next.1, mid, hi)
+    }
+}
+
+#[total]
+fn least_time(n: u64, s: &Side) -> u64
+    requires { s.now.1 ≤ 1000000 }
+    ensures { specs.Once (specs.late n s.now.0) → result ≡ specs.least_time n s.now.0 }
+    ensures bound { result ≤ 4805340802404319232 }
+{
+    if arrive(n, s, &num(0)) {
+        return 0;
+    }
+    let guess = crate::guess::time(n, lead(&s.w), lead(&s.l), lead(&s.r), lead(&s.b), lead(&s.f), lead(&s.a), lead(&s.a2), lead(&s.v));
+    find_time(n, s, guess, 1, 0, 4805340802404319232) + 1
+}
+
+#[total]
+fn rest(tau: &D, p: u64, z: u64, h: u64, k: u64) -> u64
+    requires { tau.now.1 ≤ 4000000 }
+    ensures { result ≡ specs.rest tau.now.0 p z h k }
+{
+    let p = decode(p);
+    let z = decode(z);
+    let sum = plus(&plus(&plus(&plus(&plus(&p, &p), &decode(h)), &z), &z), &decode(k));
+    plain(&sub(tau, &times(&num(3), &sum)))
+}
+
+#[total]
+fn at(tau: &D, p: u64, z: u64) -> (u64, u64, u64, u64, u64)
+    requires { tau.now.1 ≤ 4000000 }
+    ensures { result ≡ specs.at tau.now.0 p z }
+{
+    (p, z, rest(tau, p, z, 0, 0), 0, 0)
+}
+
+#[total]
+fn switch_word(a: &D, g: &D) -> u64
+    requires { (a.now.1 ≤ 1000000) × (g.now.1 ≤ 4000000) }
+    ensures { result ≡ specs.switch_word a.now.0 g.now.0 }
+    ensures bound { result ≤ 4805340802404319232 }
+{
+    if leq(g, &sq(a)) { floor(&num(0), &num(3), &num(1), g) } else { plain(a) }
+}
+
+#[total]
+fn hold_word(a: &D, g: &D) -> u64
+    requires { (a.now.1 ≤ 1000000) × (g.now.1 ≤ 4000000) }
+    requires sign { qzero ≼ a.now.0 }
+    ensures { result ≡ specs.hold_word a.now.0 g.now.0 }
+    ensures bound { result ≤ 4805340802404319232 }
+{
+    let aa = sq(a);
+    if leq(g, &aa) { 0 } else { floor(&sub(g, &aa), &times(&num(3), a), &num(0), &num(0)) }
+}
+
+#[total]
+pub fn least(x: u64, y: u64) -> u64
+    ensures { result ≡ specs.least x y }
+    ensures bound { (result ≤ x) × (result ≤ y) }
+{
+    if x < y { x } else { y }
+}
+
+#[total]
+fn down(m: u64, p: u64, f: &D) -> u64
+    requires { (m ≤ 4805340802404319232) × (f.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.down m p f.now.0 }
+    ensures bound { result ≤ 14028712839259095040 }
+{
+    9223372036854775808 + least(least(m + 1, p), plain(f))
+}
+
+// The ramps to the speed limit, the one up under the limit a and the one down under a2.
+#[total]
+fn row_cruise(s: &Side, tau: &D) -> (u64, u64, u64, u64, u64)
+    requires { (s.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) }
+    requires sign { (qzero ≼ s.now.0.5) × (qzero ≼ s.now.0.6) }
+    ensures { result ≡ specs.row_cruise s.now.0 tau.now.0 }
+{
+    let g = sub(&s.v, &s.l);
+    let i = sub(&s.v, &s.r);
+    let p = switch_word(&s.a, &g);
+    let h = hold_word(&s.a, &g);
+    let z = switch_word(&s.a2, &i);
+    let k = hold_word(&s.a2, &i);
+    (p, z, h, k, rest(tau, p, z, h, k))
+}
+
+// The level below the excluded ones, their lower end: the start is the peak and the switch is
+// -sqrt(hollow), so the acceleration falls to +sqrt(hollow). Its size is rounded up, to at most p and f.
+#[total]
+fn row_edge(s: &Side, tau: &D) -> (u64, u64, u64, u64, u64)
+    requires { (s.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) }
+    ensures {
+        result ≡ (let p = specs.plain s.now.0.3 in
+            specs.at tau.now.0 p (specs.down (specs.floor qzero (3 // 1) (1 // 1) (specs.hollow s.now.0.1 s.now.0.2 s.now.0.3)) p s.now.0.4))
+    }
+{
+    let p = plain(&s.b);
+    let m = floor(&num(0), &num(3), &num(1), &hollow(&s.l, &s.r, &s.b));
+    at(tau, p, down(m, p, &s.f))
+}
+
+#[total]
+fn row_ramp(n: u64, s: &Side, tau: &D, x: &D) -> (u64, u64, u64, u64, u64)
+    requires { (s.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) × (x.now.1 ≤ 4000001) }
+    requires sign { (qzero ≼ s.now.0.5) × (qzero ≼ s.now.0.6) × (qzero ≼ x.now.0) }
+    ensures { result ≡ specs.row_ramp n s.now.0 tau.now.0 x.now.0 }
+{
+    let o = num(0);
+    let c = sub(&s.r, &s.l);
+    let xx = sq(x);
+    let e = sub(&xx, &c);
+    let u = plus(&xx, &c);
+    let six = times(&num(6), x);
+    let up = leq(&o, &e);
+    if n == 2 && up && leq(&times(&times(&num(4), &xx), &sub(&s.v, &s.r)), &sq(&e)) {
+        return row_cruise(s, tau);
+    }
+    if n != 2 && hill(&s.l, &s.r, &s.b) && (up || leq(&u, &times(&times(&num(2), &s.b), x))) {
+        return row_edge(s, tau);
+    }
+    let p = floor(&u, &six, &o, &o);
+    if up {
+        at(tau, p, floor(&e, &six, &o, &o))
+    } else {
+        at(tau, p, down(floor(&negated(&e), &six, &o, &o), p, &s.f))
+    }
+}
+
+#[total]
+fn row_held(n: u64, s: &Side, tau: &D, q: &D) -> (u64, u64, u64, u64, u64)
+    requires { (s.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) × (q.now.1 ≤ 10000000) }
+    requires sign { (qzero ≼ s.now.0.5) × (qzero ≼ s.now.0.6) }
+    ensures { result ≡ specs.row_held n s.now.0 tau.now.0 q.now.0 }
+{
+    let aa = sq(&s.a);
+    let up = leq(&aa, q);
+    if n == 2 && up && atleast(&sub(&plus(q, &aa), &sub(&s.v, &s.r)), &minus(times(&num(2), &s.a)), q) {
+        return row_cruise(s, tau);
+    }
+    let p = plain(&s.a);
+    if up {
+        at(tau, p, floor(&negated(&s.a), &num(3), &num(1), q))
+    } else {
+        at(tau, p, down(floor(&s.a, &num(3), &minus(num(1)), q), p, &s.f))
+    }
+}
+
+// The trough is held at a2. The hold is rounded down and a cruise takes the time that is left.
+#[total]
+fn row_sunk(n: u64, s: &Side, tau: &D, q: &D) -> (u64, u64, u64, u64, u64)
+    requires { (s.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) × (q.now.1 ≤ 10000000) }
+    requires sign { (qzero ≼ s.now.0.5) × (qzero ≼ s.now.0.6) }
+    ensures { result ≡ specs.row_sunk n s.now.0 tau.now.0 q.now.0 }
+{
+    let m = plus(&plus(&s.r, &sq(&s.a2)), &times(&s.a2, tau));
+    if n == 2 && atleast(&sub(&m, &s.v), &minus(times(&num(2), &s.a2)), q) {
+        return row_cruise(s, tau);
+    }
+    if n != 2 && hill(&s.l, &s.r, &s.b) {
+        return row_edge(s, tau);
+    }
+    let p = floor(&negated(&s.a2), &num(3), &num(1), q);
+    let z = plain(&s.a2);
+    let k = floor(tau, &num(3), &minus(num(2)), q);
+    (p, z, 0, k, rest(tau, p, z, 0, k))
+}
+
+// Both accelerations are held. Both holds are rounded down and a cruise takes the time that is left.
+#[total]
+fn row_flat(n: u64, s: &Side, tau: &D, q: &D, q2: &D) -> (u64, u64, u64, u64, u64)
+    requires { (s.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) × (q.now.1 ≤ 10000000) × (q2.now.1 ≤ 10000000) }
+    requires sign { (qzero ≼ s.now.0.5) × (qzero ≼ s.now.0.6) }
+    ensures { result ≡ specs.row_flat n s.now.0 tau.now.0 q.now.0 q2.now.0 }
+{
+    let sg = plus(&s.a, &s.a2);
+    if n == 2 && leq(&times(&sg, &s.v), &plus(&times(&sg, &sub(&s.r, &times(&s.a, &s.a2))), &times(&s.a2, q))) {
+        return row_cruise(s, tau);
+    }
+    let o = num(0);
+    let p = plain(&s.a);
+    let z = plain(&s.a2);
+    let ss = sq(&sg);
+    let three = times(&num(3), &sg);
+    let h = floor(&sub(q2, &ss), &three, &o, &o);
+    let k = floor(&sub(q, &ss), &three, &o, &o);
+    (p, z, h, k, rest(tau, p, z, h, k))
+}
+
+#[total]
+fn row_first(s: &Side, tau: &D) -> (u64, u64, u64, u64, u64)
+    requires { (s.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) }
+    ensures { result ≡ specs.row_first s.now.0 tau.now.0 }
+{
+    let p = switch_word(&s.a, &plus(&sub(&s.r, &s.l), &sq(&s.f)));
+    let z = if leq(&s.f, &num(0)) { plain(&negated(&s.f)) } else { 9223372036854775808 + plain(&s.f) };
+    at(tau, p, z)
+}
+
+// The upper end of the excluded levels, with the trough held where that end is above a2.
+#[total]
+fn row_gap(s: &Side, tau: &D) -> (u64, u64, u64, u64, u64)
+    requires { (s.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) }
+    requires sign { qzero ≼ s.now.0.6 }
+    ensures { result ≡ specs.row_gap s.now.0 tau.now.0 }
+{
+    let g = hollow(&s.l, &s.r, &s.b);
+    let p = plain(&s.b);
+    let aa = sq(&s.a2);
+    if leq(&g, &aa) {
+        return at(tau, p, floor(&num(0), &num(3), &num(1), &g));
+    }
+    let z = plain(&s.a2);
+    let k = floor(&sub(&g, &aa), &times(&num(3), &s.a2), &num(0), &num(0));
+    (p, z, 0, k, rest(tau, p, z, 0, k))
+}
+
+#[total]
+fn row(n: u64, s: &Side, t: &D) -> (u64, u64, u64, u64, u64)
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    requires sign { (qzero ≼ s.now.0.5) × (qzero ≼ s.now.0.6) × (s.now.0.1 ≼ s.now.0.2) }
+    ensures { result ≡ specs.row n s.now.0 t.now.0 }
+{
+    let tau = plus(&sub(t, &s.f), &s.b);
+    if n == 1 {
+        return row_first(s, &tau);
+    }
+    if n == 7 {
+        return row_gap(s, &tau);
+    }
+    let c = sub(&s.r, &s.l);
+    let x = times(&half(), &tau);
+    let xx = sq(&x);
+    let q = sub(&times(&s.a, &tau), &c);
+    let q2 = plus(&times(&s.a2, &tau), &c);
+    let sg = sq(&plus(&s.a, &s.a2));
+    if leq(&plus(&xx, &c), &times(&times(&num(2), &s.a), &x)) {
+        if leq(&sub(&xx, &c), &times(&times(&num(2), &s.a2), &x)) {
+            return row_ramp(n, s, &tau, &x);
+        }
+    } else if leq(&q, &sg) {
+        return row_held(n, s, &tau, &q);
+    }
+    if leq(&q2, &sg) { row_sunk(n, s, &tau, &q2) } else { row_flat(n, s, &tau, &q, &q2) }
+}
+
+#[total]
+pub fn turn(t: bool, p: (u64, u64, u64, u64, u64)) -> (u64, u64, u64, u64, u64)
+    ensures { result ≡ specs.turn t p }
+{
+    if t { (p.1, p.0, p.3, p.2, p.4) } else { p }
+}
+
+// The side of the problem in scaled units, with the sizes of its four limits.
+#[total]
+fn prepared(d: &D, u: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D) -> (D, D, D, D, D, D, D, D, D)
+    requires {
+        (d.now.1 ≤ 1074) × (u.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (f.now.1 ≤ 1074)
+        × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) × (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures {
+        (result.0.0, result.1.0, result.2.0, result.3.0, result.4.0, result.5.0, result.6.0, result.7.0, result.8.0)
+            ≡ specs.prepared d.now.0 u.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0
+    }
+    ensures size {
+        (result.0.1 ≤ 40000) × (result.1.1 ≤ 40000) × (result.2.1 ≤ 40000) × (result.3.1 ≤ 40000) × (result.4.1 ≤ 40000)
+        × (result.5.1 ≤ 40000) × (result.6.1 ≤ 40000) × (result.7.1 ≤ 40000) × (result.8.1 ≤ 40000)
+    }
+{
+    let nine = num(9);
+    let three = num(3);
+    let h = constant(9, 1);
+    let bb = sq(b);
+    let ff = sq(f);
+    let l = sub(&times(&nine, &times(j, u)), &times(&h, &bb));
+    let r = sub(&times(&nine, &times(j, w)), &times(&h, &ff));
+    let q = plus(&plus(&times(&num(27), &times(&times(j, j), d)), &times(&three, &sub(&times(&l, b), &times(&r, f)))),
+        &times(&h, &sub(&times(&bb, b), &times(&ff, f))));
+    (q, l, r, times(&three, b), times(&three, f), times(&three, p), minus(times(&three, n)),
+        times(&nine, &times(j, hi)), minus(times(&nine, &times(j, lo))))
+}
+
+/// Whether a motion that gets further than every motion that takes a little longer ends between the displacements e and
+/// d, with d strictly on the far side: specs/Jump.antt.
+#[total]
+pub fn jumps(d: &D, e: &D, u: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D) -> bool
+    requires {
+        (d.now.1 ≤ 1074) × (e.now.1 ≤ 1074) × (u.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (f.now.1 ≤ 1074)
+        × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) × (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures { result ≡ specs.jumps d.now.0 e.now.0 u.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 }
+{
+    let x = prepared(d, u, b, w, f, lo, hi, n, p, j);
+    let y = prepared(e, u, b, w, f, lo, hi, n, p, j);
+    let s = oriented(x.0, x.1, x.2, x.3, x.4, x.5, x.6, x.7, x.8);
+    let t = oriented(y.0, y.1, y.2, y.3, y.4, y.5, y.6, y.7, y.8);
+    if beyond(&s.0, &t.0) {
+        return true;
+    }
+    beyond(&other(&s.0).0, &other(&t.0).0)
+}
+
+#[total]
+fn finish(j: &D, s: &Side, t: &Side, first: bool, second: bool) -> Option<(bool, (u64, u64, u64, u64, u64))>
+    requires { (j.now.1 ≤ 1074) × (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    requires sign {
+        (qzero ≼ s.now.0.5) × (qzero ≼ s.now.0.6) × (s.now.0.1 ≼ s.now.0.2)
+        × (qzero ≼ t.now.0.5) × (qzero ≼ t.now.0.6) × (t.now.0.1 ≼ t.now.0.2)
+    }
+    ensures { specs.Once (specs.asked s.now.0 t.now.0) → result ≡ specs.finish j.now.0 s.now.0 t.now.0 first second }
+{
+    let x = decide(s, t);
+    let o = if x.0 { t } else { s };
+    if !arrive(x.1, o, &times(&num(21000), j)) {
+        return None;
+    }
+    let q = least_time(x.1, o);
+    let k = if x.0 { if first { !second } else { second } } else { first };
+    Some((x.0, turn(k, row(x.1, o, &times(&num(3), &decode(q))))))
+}
+
+/// The search of specs/Solve.antt, for the limits lo ≤ 0 ≤ hi of the speed and n ≤ 0 ≤ p of the acceleration.
+#[total]
+pub fn solve(d: &D, u: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D) -> Option<(bool, (u64, u64, u64, u64, u64))>
+    requires {
+        (d.now.1 ≤ 1074) × (u.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (f.now.1 ≤ 1074)
+        × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) × (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    requires sign { (qzero ≼ p.now.0) × (n.now.0 ≼ qzero) }
+    ensures {
+        specs.Settles d.now.0 u.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0
+        → result ≡ specs.solve d.now.0 u.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0
+    }
+{
+    let e = prepared(d, u, b, w, f, lo, hi, n, p, j);
+    let s = oriented(e.0, e.1, e.2, e.3, e.4, e.5, e.6, e.7, e.8);
+    let t = other(&s.0);
+    finish(j, &s.0, &t.0, s.1, t.1)
+}

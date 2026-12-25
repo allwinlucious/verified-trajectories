@@ -1,0 +1,205 @@
+-- The search, as decisions about rationals. The program computes these functions, and
+-- the proofs show what they decide about the real problem. Each test is the sign of
+-- q + s sqrt(w). Here l and r are the end velocities with their accelerations removed,
+-- a is the limit of the acceleration in the direction of the side and a' the size of the limit
+-- against it,
+-- l ≤ r, and w is what the target displacement asks of the area.
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, not, true
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
+
+-- The comparisons that do not depend on which limit is which are those of the general solver.
+pub from Rattle.position_jerk_general.specs.Model use
+    also, answer, asked_other, atleast, back, edge_ge, either, gain_flat, gain_root, held_after, held_area, held_early, held_end,
+    held_past, held_past_edge, held_top, hill, hollow, junction, low_start, pick, ramp_after, ramp_early, ramp_end, ramp_ge,
+    ramp_inside, ramp_past, ramp_past_edge, ramp_top, reach_held, reach_ramp, starts_held, swap, twice, two_ge, within
+
+-- The area at the level y > a', where the trough is held at a' and the peak is not.
+abbrev pub sunk_ge : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+sunk_ge w l r a' y =
+    let m = r + a' * y in
+    atleast ((1 // 2) * (m + r) * (a' + y) - w) (m + l) (r - l + a' * y)
+
+-- 2a times the area when both accelerations are held, for y ≥ a'.
+abbrev pub flat_area : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+flat_area l r a a' y =
+    let m = r + a' * y in
+    (m + l) * (a * a + (r - l) + a' * y) + (m + r) * a * (a' + y)
+
+abbrev pub area_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+area_ge w l r a a' y =
+    cond (leb y a')
+      (cond (leb (r - l + y * y) (a * a)) (ramp_ge w l r y) (leb (twice a w) (held_area l r a y)))
+      (cond (leb (r - l + a' * y) (a * a)) (sunk_ge w l r a' y) (leb (twice a w) (flat_area l r a a' y)))
+
+-- Whether the level y reaches the speed v. Only the trough decides the speed.
+abbrev pub fast : ℚ → ℚ → ℚ → ℚ → Bool
+fast v r a' y = leb v (cond (leb y a') (r + y * y) (r + a' * y))
+
+-- What the level y adds to r - l for the square of the peak.
+abbrev pub lift : ℚ → ℚ → ℚ
+lift a' y = cond (leb y a') (y * y) (a' * y)
+
+abbrev pub above : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+above l r a' b f y =
+    also (leb 𝟘 y) (also (leb (neg f) y) (either (not (hill l r b)) (leb (hollow l r b) (lift a' y))))
+
+abbrev pub reach_high : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+reach_high w l r v a a' b f y =
+    also (above l r a' b f y) (either (fast v r a' y) (area_ge w l r a a' y))
+
+-- One direction of the problem: what is asked of the area, the two end velocities with
+-- their accelerations removed, the first and last acceleration, and its limits: the acceleration
+-- stays in [-a', a] and the speed in [-v', v].
+abbrev pub Side : Type 0
+Side = ℚ × ℚ × ℚ × ℚ × ℚ × ℚ × ℚ × ℚ × ℚ
+
+abbrev pub side : (d u b w f a a' v v' : ℚ) → Side
+side d u b w f a a' v v' =
+    let l = u - (1 // 2) * b * b in
+    let r = w - (1 // 2) * f * f in
+    (d + l * b - r * f + (1 // 6) * (b * b * b - f * f * f), l, r, b, f, a, a', v, v')
+
+abbrev pub oriented : Side → Side
+oriented s = cond (back s.1 s.2 s.3) (s.0, s.2, s.1, neg s.4, neg s.3, s.6, s.5, s.7, s.8) s
+
+-- The other direction: every sign changed, with the limits of the other direction, and read
+-- backwards where it has to be.
+abbrev pub other : Side → Side
+other s =
+    let q = asked_other s.0 s.1 s.2 s.3 s.4 in
+    let m = neg (s.1 + s.3 * s.3) in
+    let n = neg (s.2 + s.4 * s.4) in
+    cond (back m n (neg s.3)) (q, n, m, s.4, s.3, s.5, s.6, s.8, s.7) (q, m, n, neg s.3, neg s.4, s.6, s.5, s.8, s.7)
+
+-- Whether the area reaches w at the upper end of the excluded levels, and at the first level.
+-- The upper end is sqrt(hollow), or hollow / a' when that is above a'.
+abbrev pub gap_ge : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+gap_ge w l r a' b =
+    let g = hollow l r b in
+    let m = r + g in
+    cond (leb g (a' * a'))
+      (edge_ge w l r b (1 // 1) g)
+      (leb (twice a' w) ((2 // 1) * a' * (m + l) * b + (m + r) * (a' * a' + g)))
+
+abbrev pub start_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+start_ge w l r a a' b f = cond (low_start l r b f) (area_ge w l r a a' (neg f)) (gap_ge w l r a' b)
+
+-- The search from the side s, with t the other one: the side, false for s, and the mode.
+-- Mode 1 is the first level itself and 7 the upper end of the excluded levels.
+abbrev pub resume : ℕ → Side → Side → Bool × ℕ
+resume n s t =
+    cond (eqb n 0)
+      (cond (gap_ge s.0 s.1 s.2 s.6 s.3) (cond (gap_ge t.0 t.1 t.2 t.6 t.3) (false, 7) (true, 2)) (false, 2))
+      (false, n)
+
+abbrev pub follow : Side → Side → Bool × ℕ
+follow s t = resume (pick s.0 s.1 s.2 s.5 s.3 s.4) s t
+
+unfoldable pub decide : Side → Side → Bool × ℕ
+decide s t =
+    cond (start_ge s.0 s.1 s.2 s.5 s.6 s.3 s.4)
+      (cond (start_ge t.0 t.1 t.2 t.5 t.6 t.3 t.4)
+        (false, cond (low_start s.1 s.2 s.3 s.4) 1 7)
+        (swap (follow t s)))
+      (follow s t)
+
+-- The question asked of a level y in each mode. The answers change once, at the level sought.
+abbrev pub ask : ℕ → Side → ℚ → Bool
+ask n s y =
+    cond (eqb n 1) (leb (neg s.4) y)
+      (cond (eqb n 2) (reach_high s.0 s.1 s.2 s.7 s.5 s.6 s.3 s.4 y)
+        (cond (eqb n 7) (above s.1 s.2 s.6 s.3 s.4 y)
+          (cond (ltb n 5) (reach_held (eqb n 4) s.0 s.1 s.2 s.5 s.4 y)
+            (reach_ramp (eqb n 6) s.0 s.1 s.2 s.5 s.3 s.4 y))))
+
+-- Where the levels of a mode start.
+abbrev pub base : ℕ → Side → ℚ
+base n s = cond (eqb n 2) 𝟘 (cond (eqb n 7) 𝟘 (neg s.4))
+
+-- Whether the ramps to the speed v and a cruise at v cover w within the time s. The ramp up is
+-- under the limit a and the ramp down under a'.
+abbrev pub cruise_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+cruise_ge w l r v a a' s =
+    two_ge ((2 // 1) * a * a' * (v * s - w) - a' * gain_flat a (v - l) - a * gain_flat a' (v - r))
+      (a' * gain_root a (v - l)) (v - l) (a * gain_root a' (v - r)) (v - r)
+
+abbrev pub cruises : Side → ℚ → Bool
+cruises s τ = cruise_ge s.0 s.1 s.2 s.7 s.5 s.6 τ
+
+-- Whether the least time of the mode n on the side s is at most t.
+-- The time of the level alone is τ = t - f + b. Both accelerations are held: with σ = a + a' the
+-- trough is held for (q - σ²) / σ, and the speed reached is M / σ.
+abbrev pub arrive_flat : ℕ → Side → ℚ → ℚ → Bool
+arrive_flat n s τ q =
+    let a = s.5 in
+    let a' = s.6 in
+    let σ = a + a' in
+    let M = σ * (s.2 - a * a') + a' * q in
+    answer n true true true (leb (σ * s.7) M)
+      (leb ((2 // 1) * a * s.0 * (σ * σ))
+        ((M + σ * s.1) * (σ * (a * a) + M - σ * s.1) + (M + σ * s.2) * a * ((2 // 1) * a' * σ + (q - σ * σ))))
+      (cruises s τ) false false false
+
+-- The peak is held at a, and the trough is sqrt(q) - a.
+abbrev pub arrive_held : ℕ → Side → ℚ → ℚ → Bool
+arrive_held n s τ q =
+    let a = s.5 in
+    let up = leb (a * a) q in
+    answer n (leb ((a - s.4) * (a - s.4)) q) up true
+      (also up (atleast (q + a * a - (s.7 - s.2)) (neg ((2 // 1) * a)) q))
+      (atleast (q * q + (a * a + s.2 + s.2) * q + s.2 * s.2 - (a * a * (s.2 - s.1) + s.1 * s.1 + twice a s.0))
+        (neg ((2 // 1) * a * q)) q)
+      (cruises s τ) false false
+      (either (atleast (neg (q + (1 // 2) * (a * a) + s.2)) ((3 // 2) * a) q) (leb ((9 // 1) * (a * a)) ((16 // 1) * q)))
+
+-- The trough is held at a', and the peak is sqrt(q') - a'. The level is above a'.
+abbrev pub arrive_sunk : ℕ → Side → ℚ → ℚ → Bool
+arrive_sunk n s τ q' =
+    let a' = s.6 in
+    let m = s.2 + a' * a' + a' * τ in
+    answer n true true (either (not (hill s.1 s.2 s.3)) (atleast (neg (a' + s.3)) (1 // 1) q'))
+      (atleast (m - s.7) (neg ((2 // 1) * a')) q')
+      (atleast ((1 // 2) * (m + s.2) * ((2 // 1) * a' + τ) - a' * (m + s.1) - s.0) (neg q') q')
+      (cruises s τ) false true false
+
+abbrev pub arrive_ramp : ℕ → Side → ℚ → ℚ → Bool
+arrive_ramp n s τ x =
+    let c = s.2 - s.1 in
+    let e = x * x - c in
+    let u = x * x + c in
+    let sum = (4 // 1) * (s.1 + s.2) * (x * x) in
+    let quart = (x * x) * (x * x) in
+    let over = not (hill s.1 s.2 s.3) in
+    let edge = (2 // 1) * s.3 * x in
+    answer n (leb (neg ((2 // 1) * s.4 * x)) e) (leb 𝟘 e) (either over (leb edge u))
+      (also (leb 𝟘 e) (leb ((4 // 1) * (x * x) * (s.7 - s.2)) (e * e)))
+      (leb ((4 // 1) * s.0 * x + c * c) (quart + sum))
+      (cruises s τ)
+      (also (not over) (leb u edge)) true
+      (either (leb ((3 // 1) * quart + sum + c * c) 𝟘) (leb (c * c) ((3 // 1) * quart)))
+
+-- At the level 0, whose time is 0 when r = l.
+abbrev pub arrive_still : ℕ → Side → Bool
+arrive_still n s =
+    let over = not (hill s.1 s.2 s.3) in
+    answer n (leb 𝟘 s.4) true over (leb s.7 s.2) (leb s.0 𝟘) (cruises s 𝟘) (not over) true false
+
+-- The profile of the time τ has no hold, a held peak, a held trough, or both.
+unfoldable pub arrive : ℕ → Side → ℚ → Bool
+arrive n s t =
+    let τ = t - s.4 + s.3 in
+    let c = s.2 - s.1 in
+    let x = (1 // 2) * τ in
+    let a = s.5 in
+    let a' = s.6 in
+    let q = a * τ - c in
+    let q' = a' * τ + c in
+    let σ = (a + a') * (a + a') in
+    let ramp = leb (x * x + c) ((2 // 1) * a * x) in
+    cond (leb τ 𝟘) (also (leb 𝟘 τ) (also (leb c 𝟘) (arrive_still n s)))
+      (cond (also ramp (leb (x * x - c) ((2 // 1) * a' * x))) (arrive_ramp n s τ x)
+        (cond (also (not ramp) (leb q σ)) (also (leb 𝟘 q) (arrive_held n s τ q))
+          (cond (leb q' σ) (arrive_sunk n s τ q') (arrive_flat n s τ q))))
+

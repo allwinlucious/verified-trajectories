@@ -1,0 +1,103 @@
+from RattleGenerated.Prelude use Bool, ◌≡◌, ℕ
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from RattleGenerated.Prelude use Result, Ok, Err, Lift
+from std.Logic use ◌⊎◌
+pub from Rattle.ramps.specs use Beside, Rounding, scale, size
+from std.Option use Option, none, some
+from Rattle.position_jerk_directional.types use check-Error, InvalidInput, TrajectoryDuration
+pub mod Model
+pub from Rattle.position_jerk_directional.specs.Model use
+    above, answer, area_ge, arrive, arrive_flat, arrive_held, arrive_ramp, arrive_sunk, arrive_still, asked_other, atleast, back, cruise_ge, cruises,
+    decide, edge_ge, fast, flat_area, follow, gain_flat, gain_root, gap_ge, held_area, held_early, held_end, held_past, held_past_edge, held_top, hill,
+    hollow, junction, lift, low_start, oriented, other, pick, ramp_early, ramp_end, ramp_ge, ramp_past, ramp_past_edge, ramp_top, resume, Side,
+    start_ge, starts_held, sunk_ge, swap, twice, two_ge
+pub mod Motion
+pub mod Solve
+pub mod Jump
+pub from Rattle.position_jerk_directional.specs.Jump use
+    beyond, beyond_first, beyond_last, beyond_pause, beyond_ramp_alone, ebbs, ends_at, falls, jumps
+pub mod Contract
+pub from Rattle.position_jerk_directional.specs.Contract use
+    Arrives, Aside, Between, Exact, Fastest, Finite, Inputs, Limit, Lower, Nearby, pace, real, Rest, Safe, slack, Slower, TooLong, Turns
+pub from Rattle.position_jerk_directional.specs.Solve use
+    asked, at, bisect, differ, down, finish, fits, floor, Found, hold_word, Last, late, least, least_time, magnitude, Once, plain, prepared, rest,
+    row, row_cruise, row_first, row_flat, row_gap, row_held, row_ramp, row_sunk, Settles, solve, switch_word, top, turn, value, Words
+
+pub mod Near
+pub from Rattle.position_jerk_directional.specs.Near use Apart, Closes, drive, faced, parts, reach, room, Saves, span, tread
+unfoldable pub from Rattle.position_jerk_directional.specs.Near use step
+
+-- What the exact solver promises for a displacement and other inputs that are already checked: a row is a motion within
+-- the limits that takes the least time, up to rounding.
+abbrev pub Exactly : ℚ → (u b w f lo hi n p j : ℕ) → Result (Bool × Words) check-Error → Type 1
+Exactly d u b w f lo hi n p j (Ok q) = Safe (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j)) q × Exact (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j)) q
+Exactly d u b w f lo hi n p j (Err InvalidInput) = Lift ⊥
+Exactly d u b w f lo hi n p j (Err TrajectoryDuration) = TooLong (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j))
+
+-- The same up to the tolerance next to a jump of the least time. The positions of the move are o large.
+abbrev pub Solved : ℚ → ℚ → (u b w f lo hi n p j : ℕ) → Result (Bool × Words) check-Error → Type 1
+Solved d o u b w f lo hi n p j (Ok q) = Safe (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j)) q × Fastest d o (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) q
+Solved d o u b w f lo hi n p j (Err InvalidInput) = Lift ⊥
+Solved d o u b w f lo hi n p j (Err TrajectoryDuration) = TooLong (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j))
+
+-- J times the time that a nearby answer has to stay below: that of the exact one, or 7000 s without one.
+abbrev pub Bound : Result (Bool × Words) check-Error → ℚ → ℚ → ℚ → ℚ → Type 0
+Bound (Ok q) b f j t = t ≡ span q b f
+Bound (Err _) b f j t = t ≡ (7000 // 1) ⊠ j
+
+-- What the search of `solve` gives for the displacement d and other inputs that are already checked.
+abbrev pub Solves : ℚ → (u b w f lo hi n p j : ℕ) → Result (Bool × Words) check-Error → Type 0
+Solves d u b w f lo hi n p j (Ok q) = solve d (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) ≡ some q
+Solves d u b w f lo hi n p j (Err InvalidInput) = ⊥
+Solves d u b w f lo hi n p j (Err TrajectoryDuration) = solve d (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) ≡ none
+
+-- The row is that of the search for one displacement e, whose least time it takes: d itself, or across a jump of the least
+-- time one that `Aside` allows. Either way it is a motion to d within the four limits (`Safe`), so this clause alone
+-- refuses a row that misses the target. A refusal is that of d itself.
+abbrev pub WordsAt : ℚ → ℚ → (u b w f lo hi n p j : ℕ) → Result (Bool × Words) check-Error → Type 1
+WordsAt d o u b w f lo hi n p j (Ok q) =
+    (e : ℚ)
+    × ((e ≡ d) ⊎ Aside d e o (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) q)
+    × Exact (real e) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j)) q
+    × Solves e u b w f lo hi n p j (Ok q)
+    × Safe (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j)) q
+WordsAt d o u b w f lo hi n p j (Err e) = Lift (Solves d u b w f lo hi n p j (Err e))
+
+-- The program finds what `solve` gives for valid inputs, and refuses the others.
+abbrev pub Finds : (d u b w f lo hi n p j : ℕ) → Result (Bool × Words) check-Error → Type 1
+Finds d u b w f lo hi n p j (Ok q) = Inputs d u b w f lo hi n p j × WordsAt (value d) (scale 0 d) u b w f lo hi n p j (Ok q)
+Finds d u b w f lo hi n p j (Err InvalidInput) = Lift (¬ (Inputs d u b w f lo hi n p j))
+Finds d u b w f lo hi n p j (Err TrajectoryDuration) =
+    Inputs d u b w f lo hi n p j × WordsAt (value d) (scale 0 d) u b w f lo hi n p j (Err TrajectoryDuration)
+
+-- What the solver promises: a row is a motion within the four limits that takes the least time,
+-- up to rounding and the tolerance next to a jump of that time; invalid input is refused, and only
+-- that; and so is a motion that cannot be done in 7000 s.
+abbrev pub Answer : (d u b w f lo hi n p j : ℕ) → Result (Bool × Words) check-Error → Type 1
+Answer d u b w f lo hi n p j (Ok q) =
+    Inputs d u b w f lo hi n p j
+    × Safe (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j)) q
+    × Fastest (value d) (scale 0 d) (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) q
+Answer d u b w f lo hi n p j (Err InvalidInput) = Lift (¬ (Inputs d u b w f lo hi n p j))
+Answer d u b w f lo hi n p j (Err TrajectoryDuration) = Inputs d u b w f lo hi n p j × TooLong (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j))
+
+-- The same from the position p0 to the position pf, over the exact difference of the two, which
+-- need not be a binary64 number.
+abbrev pub between : ℕ → ℕ → ℚ
+between p0 pf = value pf ⊟ value p0
+
+abbrev pub FindsBetween : (p0 pf u b w f lo hi n p j : ℕ) → Result (Bool × Words) check-Error → Type 1
+FindsBetween p0 pf u b w f lo hi n p j (Ok q) =
+    Finite p0 × Finite pf × Rest u b w f lo hi n p j × WordsAt (between p0 pf) (scale p0 pf) u b w f lo hi n p j (Ok q)
+FindsBetween p0 pf u b w f lo hi n p j (Err InvalidInput) = Lift (¬ (Finite p0 × Finite pf × Rest u b w f lo hi n p j))
+FindsBetween p0 pf u b w f lo hi n p j (Err TrajectoryDuration) =
+    Finite p0 × Finite pf × Rest u b w f lo hi n p j × WordsAt (between p0 pf) (scale p0 pf) u b w f lo hi n p j (Err TrajectoryDuration)
+
+abbrev pub AnswerBetween : (p0 pf u b w f lo hi n p j : ℕ) → Result (Bool × Words) check-Error → Type 1
+AnswerBetween p0 pf u b w f lo hi n p j (Ok q) =
+    Finite p0 × Finite pf × Rest u b w f lo hi n p j
+    × Safe (real (between p0 pf)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j)) q
+    × Fastest (between p0 pf) (scale p0 pf) (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) q
+AnswerBetween p0 pf u b w f lo hi n p j (Err InvalidInput) = Lift (¬ (Finite p0 × Finite pf × Rest u b w f lo hi n p j))
+AnswerBetween p0 pf u b w f lo hi n p j (Err TrajectoryDuration) =
+    Finite p0 × Finite pf × Rest u b w f lo hi n p j × TooLong (real (between p0 pf)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value lo)) (real (value hi)) (real (value n)) (real (value p)) (real (value j))

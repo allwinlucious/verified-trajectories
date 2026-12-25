@@ -1,0 +1,316 @@
+#![dialect(Rattle)]
+
+use crate::near::{closes, saves, span};
+use crate::solve::jumps;
+use ramps::jump::{rounding, scale};
+use ramps::nat::{D, at_most, constant, decode, difference, minus, plus, sub, times};
+
+ghost { from std.Option use some };
+ghost { from reals.Rational.Rat use neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    TrajectoryDuration,
+}
+
+#[total]
+fn finite(x: u64) -> bool
+    ensures { result ≡ true → specs.Finite x }
+    ensures back { result ≡ false → ¬ (specs.Finite x) }
+{
+    x % 9223372036854775808 < 9218868437227405312
+}
+
+// A limit in [1e-6, 1e9). The first constant is the binary64 value of 1e-6.
+#[total]
+fn limit(x: u64) -> bool
+    ensures { result ≡ true → specs.Limit x }
+    ensures back { result ≡ false → ¬ (specs.Limit x) }
+{
+    let v = decode(x);
+    if !at_most(&constant(4722366482869645, 72), &v) {
+        return false;
+    }
+    !at_most(&constant(1000000000, 0), &v)
+}
+
+// A negative limit whose size is in [1e-6, 1e9).
+#[total]
+fn lower(x: u64) -> bool
+    ensures { result ≡ true → specs.Lower x }
+    ensures back { result ≡ false → ¬ (specs.Lower x) }
+{
+    let v = minus(decode(x));
+    if !at_most(&constant(4722366482869645, 72), &v) {
+        return false;
+    }
+    !at_most(&constant(1000000000, 0), &v)
+}
+
+// A value in [lo, hi], the two limits.
+#[total]
+fn between(x: u64, lo: u64, hi: u64) -> bool
+    ensures { result ≡ true → specs.Between x lo hi }
+    ensures back { result ≡ false → ¬ (specs.Between x lo hi) }
+{
+    let v = decode(x);
+    if !at_most(&decode(lo), &v) {
+        return false;
+    }
+    at_most(&v, &decode(hi))
+}
+
+// Whether the acceleration can be removed from the state within the limits of the speed.
+#[total]
+fn turns(u: &D, b: &D, lo: &D, hi: &D, j: &D) -> bool
+    requires { (u.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
+    ensures { result ≡ true → specs.Turns u.now.0 b.now.0 lo.now.0 hi.now.0 j.now.0 }
+    ensures back { result ≡ false → ¬ (specs.Turns u.now.0 b.now.0 lo.now.0 hi.now.0 j.now.0) }
+{
+    let o = constant(0, 0);
+    let two = times(&constant(2, 0), j);
+    let x = times(&two, u);
+    let bb = times(b, b);
+    if at_most(&o, b) {
+        if !at_most(&plus(&x, &bb), &times(&two, hi)) {
+            return false;
+        }
+    }
+    if at_most(b, &o) {
+        if !at_most(&times(&two, lo), &sub(&x, &bb)) {
+            return false;
+        }
+    }
+    true
+}
+
+// The same for the state at the start, and for the one at the end read backwards.
+#[total]
+fn removable(u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, j: u64) -> bool
+    ensures {
+        result ≡ true → specs.Turns (specs.value u) (specs.value b) (specs.value lo) (specs.value hi) (specs.value j)
+            × specs.Turns (specs.value w) (qneg (specs.value f)) (specs.value lo) (specs.value hi) (specs.value j)
+    }
+    ensures back {
+        result ≡ false → ¬ (specs.Turns (specs.value u) (specs.value b) (specs.value lo) (specs.value hi) (specs.value j)
+            × specs.Turns (specs.value w) (qneg (specs.value f)) (specs.value lo) (specs.value hi) (specs.value j))
+    }
+{
+    if !turns(&decode(u), &decode(b), &decode(lo), &decode(hi), &decode(j)) {
+        return false;
+    }
+    turns(&decode(w), &minus(decode(f)), &decode(lo), &decode(hi), &decode(j))
+}
+
+// The checks on everything but the displacement.
+#[total]
+fn admit(u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Rest u b w f lo hi n p j }
+    ensures back { result ≡ false → ¬ (specs.Rest u b w f lo hi n p j) }
+{
+    if !finite(u) || !finite(b) || !finite(w) || !finite(f) || !finite(lo) || !finite(hi) || !finite(n) || !finite(p) || !finite(j) {
+        return false;
+    }
+    if !lower(lo) || !limit(hi) || !lower(n) || !limit(p) || !limit(j) {
+        return false;
+    }
+    if !between(u, lo, hi) || !between(w, lo, hi) || !between(b, n, p) || !between(f, n, p) {
+        return false;
+    }
+    removable(u, b, w, f, lo, hi, j)
+}
+
+// The answer over exact numbers.
+#[total]
+fn slow(d: &D, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64) -> Option<(bool, (u64, u64, u64, u64, u64))>
+    requires { d.now.1 ≤ 1074 }
+    requires rest { specs.Rest u b w f lo hi n p j }
+    ensures {
+        result ≡ specs.solve d.now.0 (specs.value u) (specs.value b) (specs.value w) (specs.value f)
+            (specs.value lo) (specs.value hi) (specs.value n) (specs.value p) (specs.value j)
+    }
+{
+    let du = decode(u);
+    let db = decode(b);
+    let dw = decode(w);
+    let df = decode(f);
+    let dlo = decode(lo);
+    let dhi = decode(hi);
+    let dn = decode(n);
+    let dp = decode(p);
+    let dj = decode(j);
+    crate::solve::solve(d, &du, &db, &dw, &df, &dlo, &dhi, &dn, &dp, &dj)
+}
+
+// The fastest motion over the displacement from p0 to pf, which need not be a binary64 number, for inputs that are
+// already checked.
+#[total]
+fn exactly<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64) -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    requires { specs.Rest u b w f lo hi n p j }
+    ensures found { specs.Solves (specs.between p0 pf) u b w f lo hi n p j result }
+{
+    match slow(&difference(&decode(pf), &decode(p0)), u, b, w, f, lo, hi, n, p, j) {
+        Some(r) => Ok(r),
+        None => Err(Error::TrajectoryDuration),
+    }
+}
+
+// J times the time that a nearby answer has to stay below.
+#[total]
+fn bound(q: Result<(bool, (u64, u64, u64, u64, u64)), Error>, b: u64, f: u64, j: u64) -> D
+    ensures { specs.Bound q (specs.value b) (specs.value f) (specs.value j) result.0 }
+    ensures size { result.1 ≤ 20000 }
+{
+    match q {
+        Ok(r) => span(r, b, f),
+        Err(_) => times(&constant(7000, 0), &decode(j)),
+    }
+}
+
+// Whether the words m and x belong to neighbouring numbers.
+#[total]
+fn neighbours(m: u64, x: u64) -> bool
+    ensures { result ≡ true → specs.Beside m x }
+{
+    if m > x { m - x == 1 } else { x - m == 1 }
+}
+
+// Whether a listed motion ends between the displacement e and the one from p0 to pf, which lies strictly beyond it.
+#[total]
+fn jumps_from(p0: u64, pf: u64, e: u64, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64) -> bool
+    ensures {
+        result ≡ true → specs.jumps (specs.between p0 pf) (specs.value e) (specs.value u) (specs.value b) (specs.value w) (specs.value f)
+            (specs.value lo) (specs.value hi) (specs.value n) (specs.value p) (specs.value j) ≡ true
+    }
+{
+    jumps(&difference(&decode(pf), &decode(p0)), &decode(e), &decode(u), &decode(b), &decode(w), &decode(f), &decode(lo), &decode(hi),
+        &decode(n), &decode(p), &decode(j))
+}
+
+// The place of a word on the line of the numbers, and back.
+#[total]
+fn line(x: u64) -> u64 {
+    if x < 9223372036854775808 { x.wrapping_add(9223372036854775808) } else { 9223372036854775808u64.wrapping_sub(x.wrapping_sub(9223372036854775808)) }
+}
+
+#[total]
+fn word(o: u64) -> u64 {
+    if o < 9223372036854775808 { 9223372036854775808u64.wrapping_add(9223372036854775808u64.wrapping_sub(o)) } else { o.wrapping_sub(9223372036854775808) }
+}
+
+// The word where a listed motion ends, rounded away from the displacement d from p0 to pf, and its neighbour on the side
+// of d, for a guess that is at most 128 words off; `above` says whether d lies above. Unproved: `nearby` checks both words.
+// The last part says whether two such words were found.
+#[total]
+fn place(guess: u64, above: bool, p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64) -> (u64, u64, bool) {
+    let o = line(guess);
+    if o < 1000 || o > 18446744073709550000 {
+        return (0, 0, false);
+    }
+    let mut near = if above { o.wrapping_sub(128) } else { o.wrapping_add(128) };
+    let mut far = if above { o.wrapping_add(128) } else { o.wrapping_sub(128) };
+    if !jumps_from(p0, pf, word(near), u, b, w, f, lo, hi, n, p, j) || jumps_from(p0, pf, word(far), u, b, w, f, lo, hi, n, p, j) {
+        return (0, 0, false);
+    }
+    for _i in 0..8 {
+        let mid = if near < far { near.wrapping_add(far.wrapping_sub(near) / 2) } else { far.wrapping_add(near.wrapping_sub(far) / 2) };
+        if mid != near && mid != far {
+            if jumps_from(p0, pf, word(mid), u, b, w, f, lo, hi, n, p, j) {
+                near = mid;
+            } else {
+                far = mid;
+            }
+        }
+    }
+    (word(near), word(far), true)
+}
+
+// The answer q0, or the one for the number of the word m, where a motion ends that gets further than all that take a
+// little longer, rounded away from d. It has to end within its own tolerance of d, and the least time has to jump between
+// m and its neighbour x, as between m and d.
+#[total]
+fn nearby<level l>(p0: u64, pf: u64, m: u64, x: u64, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, q0: Result<(bool, (u64, u64, u64, u64, u64)), Error>) -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    requires { specs.Rest u b w f lo hi n p j }
+    requires found { specs.Solves (specs.between p0 pf) u b w f lo hi n p j q0 }
+    ensures fits { specs.Solved (specs.between p0 pf) (specs.scale p0 pf) u b w f lo hi n p j result }
+    ensures words { specs.WordsAt (specs.between p0 pf) (specs.scale p0 pf) u b w f lo hi n p j result }
+{
+    match exactly(0, m, u, b, w, f, lo, hi, n, p, j) {
+        Ok(q) => {
+            let far = difference(&decode(pf), &decode(p0));
+            let e = decode(m);
+            if saves(q, b, f, &bound(q0, b, f, j)) && rounding(&far, &e, &scale(p0, pf))
+                && jumps_from(p0, pf, m, u, b, w, f, lo, hi, n, p, j)
+                && closes(&far, &e, u, b, w, f, j, q)
+                && neighbours(m, x) && jumps_from(0, x, m, u, b, w, f, lo, hi, n, p, j)
+                && saves(q, b, f, &bound(exactly(0, x, u, b, w, f, lo, hi, n, p, j), b, f, j))
+            {
+                Ok(q)
+            } else {
+                q0
+            }
+        }
+        Err(_) => q0,
+    }
+}
+
+// The fastest motion over the displacement from p0 to pf, for inputs that are already checked, up to the tolerance at a
+// jump of the least time.
+#[total]
+fn solved<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64) -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    requires { specs.Rest u b w f lo hi n p j }
+    ensures fits { specs.Solved (specs.between p0 pf) (specs.scale p0 pf) u b w f lo hi n p j result }
+    ensures words { specs.WordsAt (specs.between p0 pf) (specs.scale p0 pf) u b w f lo hi n p j result }
+{
+    let q0 = exactly(p0, pf, u, b, w, f, lo, hi, n, p, j);
+    // Unproved: only whether to look for another answer, and where.
+    let row = match q0 {
+        Ok(q) => Some(q),
+        Err(_) => None,
+    };
+    let ramp = crate::guess::aside(p0, pf, u, b, w, f, n, p, j, row);
+    if ramp.0 == 0 {
+        q0
+    } else {
+        let to = place(ramp.0, ramp.1, p0, pf, u, b, w, f, lo, hi, n, p, j);
+        if to.2 {
+            nearby(p0, pf, to.0, to.1, u, b, w, f, lo, hi, n, p, j, q0)
+        } else {
+            q0
+        }
+    }
+}
+
+/// The fastest motion over the displacement d from the speed u and the acceleration b to the
+/// speed w and the acceleration f, with the speed in [lo, hi], the acceleration in [n, p] and the
+/// jerk in [-j, j]: a sign and the row p z h k c. All numbers are binary64 words. Next to a jump of the least time the
+/// row may be that of a displacement a rounding error away (the spec, "Near a jump of the least time").
+#[total]
+pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64) -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.Answer d u b w f lo hi n p j result }
+    ensures found { specs.Finds d u b w f lo hi n p j result }
+{
+    if !finite(d) || !admit(u, b, w, f, lo, hi, n, p, j) {
+        return Err(Error::InvalidInput);
+    }
+    solved(0, d, u, b, w, f, lo, hi, n, p, j)
+}
+
+/// The same from the position p0 to the position pf, whose difference need not be a binary64 number.
+#[total]
+pub fn fastest_between<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64) -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.AnswerBetween p0 pf u b w f lo hi n p j result }
+    ensures found { specs.FindsBetween p0 pf u b w f lo hi n p j result }
+{
+    if !finite(p0) || !finite(pf) || !admit(u, b, w, f, lo, hi, n, p, j) {
+        return Err(Error::InvalidInput);
+    }
+    solved(p0, pf, u, b, w, f, lo, hi, n, p, j)
+}

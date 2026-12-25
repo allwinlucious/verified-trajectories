@@ -13,8 +13,8 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some
 ```
 
-This builds and proves the packages and runs the tests that twenty-four of them have, which show that the wrong answer is really
-given. `BAZEL` names the command to use, `OPTIONS` the options of all its
+This builds and proves the packages and runs the tests of those that have some (a `rattle_test` named `run`), which show that
+the wrong answer is really given. `BAZEL` names the command to use, `OPTIONS` the options of all its
 commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
 
@@ -36,6 +36,8 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity, scurve and
 | [brake](brake/src/wrong.rt), `signed_zero` | no wrong motion, other bits: a hold time of -0.0 where `stop` says 0.0 | `exact` |
 | [position_jerk_state](position_jerk_state/src/lib.rt) | stands still for 2 s; refuses a move of exactly 7000 s | `arrives`, `rounded` |
 | [position_jerk_general](position_jerk_general/src/lib.rt) | stands still for 2⁻⁵ s instead of moving 2⁻²⁰; swaps two jerks | `precise`, `found`; only `found` for the swap |
+| [position_jerk_directional](position_jerk_directional/src/lib.rt) | none: its contract was written after the others. Planted: a row that stands still for the least time on a move of 2⁻²⁰ under limits of ±2²⁹ | `optimal` (the end may miss a part of the row's own pace, not of a limit), `found` |
+| [position_jerk_directional](position_jerk_directional/src/wrong.rt), `keeps_the_acceleration` | found by a review of the contract, not in the program: on a move of 9.8e-13 between two accelerations of 1, a row that keeps the acceleration and never uses the jerk misses the target speed by 2.0e-13. The first `optimal` admitted it, because its pace contained `a0²/J` | `optimal`, whose pace is now the row's end speeds and changes of speed; `found` |
 | [multi_axis](multi_axis/src/lib.rt) | a joint with a short move stands still; never returns; panics | `arrives`; `#[total]` |
 | [multi_axis](multi_axis/src/lib.rt), `signed_zero` | no wrong motion, other bits: a hold time of -0.0 for a single joint | `exact` |
 | [multi_axis](multi_axis/src/wrong.rt), `silent_first` | no wrong word: a search that tries every word in turn, up to 4.7e18 of them, and reports 0 probes | `count` |
@@ -65,6 +67,7 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity, scurve and
 | [durations](durations/src/lib.rt) | with a minimum duration or whole cycles: always takes 7000 s, ignores the minimum, takes too many cycles, or refuses everything. These met only the contract without one clause, never the published one | `Shortest`, `value m ≼ value t`, `Fewest`, and `Shortest` of a refusal |
 | [durations](durations/src/carried.rt) | `loose` and `loose_cycles`: `minimum` and `cycles` with the motions of `keeps` and `drifts`; `sooner`: `minimum` with the duration of `early` | `Lasts` and `Answered` |
 | [velocity_state](velocity_state/src/elsewhere.rt), [position_state](position_state/src/elsewhere.rt), [position_jerk_state](position_jerk_state/src/elsewhere.rt), [position_jerk_general](position_jerk_general/src/elsewhere.rt) | the first [tolerance at a jump of `T*`](../../spec/position-state-1dof.md#near-a-jump-of-t), between ends at rest: the wrong way, half-way, or not at all | `Jump` in `Aside` |
+| [position_jerk_directional](position_jerk_directional/src/two_ends.rt), `two_ends` | the same tolerance with limits per direction, at its four listed motions: the wrong way and not at all under limits near 1e9, the short motion for a target 12 and 18 numbers beyond its end, the short motion beyond a crest | `jumps` and `Rounding` in `Aside`, and `Exact` for the displacement itself: for every input, where `jumps` fails at two numbers that enclose the allowance ([`TwoEnds.antt`](position_jerk_directional/proofs/TwoEnds.antt)) |
 | `two_ends.rt` in the same four, and [motion](motion/src/two_ends.rt) for the library's `plan` | the second one, between two ends far from 0 or next to rest: the wrong way, twice as far, or not at all | `Beside` and `Slower` (only the direct motion, across a jump of 2⁻¹⁰) and `Rounding` in `Aside` |
 | [position_jerk_general](position_jerk_general/src/two_ends.rt), `past_the_tolerance_after_a_pause` | the motion after a pause, 0.53 s instead of 1.61 s, for a target 12 steps short of its end where a rounding error is 10.6 | `Rounding` in `Aside` |
 | [recovery](recovery/src/lib.rt) | answers each phase of 0 s as −0.0 s; a caller that orders the words takes that for the longest time | `plain` |
@@ -89,6 +92,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | velocity, scurve, position_jerk, multi_axis, brake, recovery, and `controller` of the crate controller | one result per input is admitted, and no other |
 | `stop`, `protective_stop`, for one joint | one result for every state and all limits is admitted, and no other |
 | velocity_state, position_state, position_jerk_general | one result per input is admitted, and no other, except next to a jump of `T*`: there also the one for the end of the direct motion, for position_jerk_general of any motion for which `jumps` holds |
+| position_jerk_directional | one displacement that the result stands for, the one asked for or one next to it across a jump of the least time, and one result for that displacement, and no other ([`Only.antt`](position_jerk_directional/proofs/Only.antt)). For any input: no answer that saves `5·2⁻¹²` of the time where no listed motion ends within `2⁻¹⁰` of the move, or none within `2⁻⁴⁹` of the sizes of the two positions |
 | velocity_state, position_state, position_jerk_state | for any input: no answer that saves 2⁻¹⁰ of the time, when the direct motion ends further from the target than 2⁻¹⁰ of the move |
 | position_jerk_general | for any input: no answer that saves 2⁻¹⁰ of the time, when `jumps` holds for no displacement within 2⁻¹⁰ of the move from the target, or for none within a rounding error of the two ends. Where the direct motion ends does not decide it: another of the [five motions](../../spec/position-jerk-general-1dof.md#near-a-jump-of-t) can end at the target |
 | `plan`, on those four routes | the same as for the solver of the route, but only where it hands the limits on unchanged: the state at the start is within them, and for the two jerk-limited position routes `a0` is the word 0 (`-0.0` is not). Nothing is proved here for a limit that `plan` raised, or for another `a0` on those two routes. The refusals are about one solve, which every answer of `plan` is, under the limits as given or raised. For position_jerk_state also `v0 ≠ 0` and `pf − p0` a binary64 number |
@@ -118,6 +122,14 @@ a small move could be left out. The new clauses measure it by the move itself, o
   takes the detour is not refused; [`stress_direct.py`](../stress_direct.py) fails on it. Next to a single ramp whose acceleration keeps its sign and that ends at no binary64 number,
   and for some targets at or near displacement 0, the contract allows only the detour.
 - position_jerk_state refuses some valid moves within about 1e-12 s below 7000 s, as its spec says.
+- position_jerk_directional: under `optimal` alone two rows are proved to be refused, the one that stands still and the
+  one that keeps its acceleration on a short move between two accelerations. A row the wrong way or one that stops
+  early is refused by `found` on every input, and by the exact checker
+  (`tests/check_position_jerk_directional.py selftest`) on examples.
+  **`optimal` admits a row that misses a change of speed below `2⁻⁴¹` of the two end speeds**, since its pace contains
+  them: from `2²⁹` to `2²⁹ + 2⁻²⁰` over `2²⁰ + 2⁻³⁰` with `J = 1`, a row that keeps its speed for the least time misses the
+  target speed by 8 steps of binary64. `found` refuses it, and the checker by a smaller bound from the row's changes
+  of speed alone, which is tested and not proved. The row is in the checker's `selftest`.
 - fixed_duration_general and moving_axes_general: a joint that starts or ends at a speed may miss by `2⁻⁵⁰` of the speeds times `T`, also when its
   distance is much smaller. With every joint within its tolerance, a common duration may be earlier than an exact one. Their spec gives the reasons.
 - fixed_duration_general, moving_axes_general and durations: for every target that a whole motion reaches and no middle does, a joint with an acceleration at an end may ignore a change
