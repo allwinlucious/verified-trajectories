@@ -1,4 +1,4 @@
-"""One loop from both, in Docker: the humanoid, then the arm, with a short fade from one to the other.
+"""One loop from two, in Docker: the humanoid, then the arm, with a short fade from one to the other.
 
     python examples/blender/join.py final build/both     writes build/both-{light,dark}.gif, 900 pixels wide
 

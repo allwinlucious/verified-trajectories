@@ -138,7 +138,8 @@ def trail_material(lasts):
     shader = m.node_tree.nodes["Principled BSDF"].inputs
     shader["Emission Color"].default_value = colour("#6cb0ff" if DARK else "#0f5bdc")
     shader["Emission Strength"].default_value = 2.5 if DARK else 1.0
-    link(m, math(m, "POWER", left, 1.5), "Alpha")
+    begins = math(m, "MINIMUM", math(m, "DIVIDE", age, 0.08), 1.0)      # not yet on the moving thing itself
+    link(m, math(m, "MULTIPLY", math(m, "POWER", left, 1.5), begins), "Alpha")
     for f in range(len(FRAMES) + 1):
         clock.outputs[0].default_value = f / len(FRAMES)
         clock.outputs[0].keyframe_insert("default_value", frame=f)
