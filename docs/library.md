@@ -36,11 +36,48 @@ docker compose -f examples/docker-compose.yml run --rm library examples/library/
 - **Python:** the package in [`python/motion/`](../python/motion/__init__.py). It loads `MOTION_LIBRARY`, or
   `build/libmotion.so`. For your own script:
   `docker compose run --rm -e PYTHONPATH=python rattle python3 your_script.py`.
-- **C and C++:** include [`include/motion.h`](../include/motion.h), or
+- **C++:** include [`include/motion.hpp`](../include/motion.hpp), see [below](#from-c).
+- **C:** include [`include/motion.h`](../include/motion.h), or
   [`include/motion_controller.h`](../include/motion_controller.h) for the control loop, or
   [`include/motion_joints_controller.h`](../include/motion_joints_controller.h) for that of several joints, and link the shared library.
 - **Rust:** the same C interface, with its structs and functions declared by hand, as the example does. Code written
   in Rattle depends on `//motion`, `//controller` or `//joint_loop` instead.
+
+## From C++
+
+[`motion.hpp`](../include/motion.hpp) is one header for C++17 and later over the C functions: `motion::x` calls `motion_x`, and
+needs only the standard library. One joint, then a control loop for several:
+
+```cpp
+const motion::Input input{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 3, 20}};  // control, current, target, limits
+const motion::Trajectory move = motion::plan(input).value();
+std::printf("%g s, at 0.5 s: %g m\n", move.duration().value(), move.sample(0.5).value().p);
+
+const std::vector<double> zero(3), v_max(3, 1.0), a_max(3, 4.0), j_max(3, 30.0), target{0.8, -0.3, 0.2};
+std::vector<double> position(3), velocity(3), acceleration(3);
+motion::Joints joints(3);
+joints.limits(v_max, a_max, j_max).target(target, zero, zero);
+motion::JointsController controller = motion::JointsController::create(0.001).value();
+for (bool finished = false; !finished;) {
+    joints.current(position, velocity, acceleration);
+    const motion::JointsOutput output = controller.update(joints).value();
+    output.states(position, velocity, acceleration).value();  // command these
+    finished = output.finished;
+}
+```
+
+- **Errors:** what can fail returns a `motion::Result`. Ask it for `ok()`, `error()` and `joint()`, which throws nothing, or call
+  `value()`, which throws `motion::Exception` if there is none. `motion::check(input)` has [the reason](#why-an-input-is-refused).
+- **Joints:** their number is known when the program runs. The numbers come from and go to any container with `size()` and
+  `[]`: `std::vector`, `std::array`, an Eigen vector. Containers of different sizes, or for more than 32 joints, are refused as `invalid_input`.
+- **Other structs** are those of C, with the constants `MOTION_...`. `motion::Replanner` is `motion_replan` with its memory.
+- **Allocation:** the header takes no memory from the heap in a control cycle: a test counts the calls of `malloc` and `new` in
+  1500 cycles of the three loops, with new targets and stops. The library has an allocator of its own, which
+  [some calls use](determinism-and-running-time.md) and which the test does not see.
+- **It is not proved.** [Tests](../tests/motion_hpp.cpp) compare it with the C calls bit for bit.
+
+[`joints_hpp.cpp`](../examples/library/joints_hpp.cpp) is the loop above with a stop. To link it with CMake or pkg-config, see
+[Installing the library](install.md#cmake-and-pkg-config).
 
 ## Why an input is refused
 
@@ -323,7 +360,8 @@ Using the library adds things that you have to trust on top of the [proofs](trus
   compiler says of that machine code that no theorem covers it. The proofs are about the source and its contracts
 - the hand-written headers ([`motion.h`](../include/motion.h),
   [`motion_controller.h`](../include/motion_controller.h),
-  [`motion_joints_controller.h`](../include/motion_joints_controller.h)) and [Python wrapper](../python/motion/), and the Rust
+  [`motion_joints_controller.h`](../include/motion_joints_controller.h)), the C++ header
+  [`motion.hpp`](../include/motion.hpp), the [Python wrapper](../python/motion/), and the Rust
   declarations that a Rust caller writes
 - the pointers and structs that a caller passes in: the contracts of the [C functions](../rattle/ffi/src/) say that
   each gives the library's answer, but take it as given that the pointers keep to the rules at the top of the header

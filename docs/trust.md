@@ -68,14 +68,17 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
 - The shared library. The solver crates each have a program with a proof verdict; `motion` and `ffi`, the library over
   them and its C interface, are libraries whose theorems are checked but which no program's verdict covers. The step
   that joins the crates into `libmotion.so` (`rattle_join`) checks no proof.
-- The C header, the Python wrapper, the Rust declarations a caller writes, the packaging script, and the pointers and
-  structs a caller passes in.
-- **One Rattle program is built without its proofs** (`proved = False`): the test program
-  [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel), which counts the requests for
-  memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
-  an allocator is not written. It is a measuring tool outside `rattle/`: nothing depends on it, it is in no
-  release, and the crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`, `shared_motion`) are proved by their own builds. What it prints
-  is a test result, not a theorem.
+- The C headers, the C++ header [`motion.hpp`](../include/motion.hpp) (a hand-written layer that calls the C functions;
+  [tests](../tests/motion_hpp.cpp) compare the two bit for bit), the Python wrapper, the package files for CMake
+  and pkg-config, the Rust declarations a caller writes, the packaging script, and the pointers and structs a caller passes in.
+- **Two crates outside the library are built without their proofs** (`proved = False`). Nothing in `rattle/` depends on them,
+  and they are in no release.
+  - The test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel) counts the requests for
+    memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
+    an allocator is not written. The crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`,
+    `shared_motion`) are proved by their own builds. What it prints is a test result, not a theorem.
+  - [`tools/bindings_trial/velocity_lib`](../tools/bindings_trial/velocity_lib/BUILD.bazel) is a copy of the velocity solver
+    from an early trial of calls from Python and C++. Only that trial uses it.
 
 ## The machine that runs it
 

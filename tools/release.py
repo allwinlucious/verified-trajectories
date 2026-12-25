@@ -1,5 +1,5 @@
 """Builds the motion library, checking its proofs, and packages it for people who have no Rattle: an archive with
-the shared library and its header, a Python wheel and their SHA-256 sums, in build/release/. It publishes nothing.
+the shared library, its headers and files for CMake and pkg-config, a Python wheel and their SHA-256 sums, in build/release/. It publishes nothing.
 
     docker compose run --rm rattle python3 tools/release.py
 
@@ -78,6 +78,11 @@ def check_links(library):
             sys.exit(f"the library needs GLIBC_{name}, which docs/install.md does not promise")
 
 
+def packaged(name, number):
+    """A file of packaging/ with the version filled in."""
+    return (ROOT / "packaging" / name).read_text().replace("@VERSION@", number).encode()
+
+
 def licenses():
     """(name in an artifact, contents): this project's license, and every license and notice in Rattle's sources,
     laid out as they are there, so that the paths in its notices lead to them."""
@@ -151,11 +156,14 @@ def main():
     OUT.mkdir(parents=True)
 
     top = f"motion-{number}-linux-x86_64"
+    headers = ("motion.h", "motion_controller.h", "motion_joints_controller.h", "motion.hpp")
     archive(OUT / f"{top}.tar.gz", top, notices + [
-        ("include/motion.h", (ROOT / "include/motion.h").read_bytes(), 0o644),
-        ("include/motion_controller.h", (ROOT / "include/motion_controller.h").read_bytes(), 0o644),
-        ("include/motion_joints_controller.h", (ROOT / "include/motion_joints_controller.h").read_bytes(), 0o644),
+        (f"include/{name}", (ROOT / "include" / name).read_bytes(), 0o644) for name in headers
+    ] + [
         ("lib/libmotion.so", library, 0o755),
+        ("lib/cmake/motion/motion-config.cmake", packaged("motion-config.cmake", number), 0o644),
+        ("lib/cmake/motion/motion-config-version.cmake", packaged("motion-config-version.cmake.in", number), 0o644),
+        ("lib/pkgconfig/motion.pc", packaged("motion.pc.in", number), 0o644),
         ("INSTALL.md", (ROOT / "docs/install.md").read_bytes(), 0o644),
     ])
 
