@@ -112,6 +112,8 @@ durations. Every call copies the caller's 13.6 kB twice.
 [limits raised against a detour](../../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding), which cost a second solve where a start and a target are in motion, but not yet the faster search: *now* enclosures are
 asked before exact numbers, and guesses in binary64 say where a search starts ([how](../fixed_duration_general/NOTES.md#enclosures-first)). The medians of one size are 3.7 to 6.4 times as fast in each of three runs.
 [`tests/time_groups.cpp`](../../tests/time_groups.cpp) calls `motion_plan_joints` of both libraries in turn on the same random groups, each joint with limits of its own and half of the targets at rest.
+Next to a joint that a zero limit lets only go on, or whose speed jumps, nothing changes: such a joint is solved without enclosures and guesses (`group_motion` gives it its motion, and `fixed_duration_state` that of
+a jump), and only its partners with a jerk limit use them, at the common duration. Of 2,000 random groups of each kind the program compares, 1,061 and 2,000 have a motion, and all answers are the same words as before.
 Median and 99th percentile in µs of 900 calls, each number the middle one of the three runs:
 
 | Joints | before | now |

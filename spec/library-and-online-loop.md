@@ -668,7 +668,7 @@ not cost a detour (owner's decision, 2026-12-25). At the target this is the tole
 1. **The limits as given come first.** The solver answers under them, as before. Let `T` be the duration of its answer, or `∞` if it refuses the duration as too long. Any other error stays: `InvalidInput`,
    and `NoMotion`, `Unbounded` and `LimitRange` of a joint with an [infinite or a zero limit](unlimited-and-zero-limits.md#in-the-library).
 2. **Raised limits.** For a whole number `k` from 1 to 1024, `v_max` (in position control), `a_max` and `j_max` are each replaced by the `k`-th binary64 number after
-   it, or by the largest number below `1e9` if that comes first. No limit, `∞`, stays. With a limit of zero nothing is raised at all: such a joint has at most one motion, so there is nothing to choose. That is a share of at most `2⁻⁴² ≈ 2.3·10⁻¹³` of each.
+   it, or by the largest number below `1e9` if that comes first. No limit, `∞`, stays. With a limit of zero nothing is raised at all: such a joint has at most one motion, so there is nothing to choose. In a group it keeps that motion, its zero limit stays zero, and the other joints are raised all the same. That is a share of at most `2⁻⁴² ≈ 2.3·10⁻¹³` of each.
 3. **Only for a detour, from a start within the raised limits.** The answer under raised limits, of duration `T'`, counts only if `(1 + 2⁻¹⁰) T' ≤ T`, compared exactly, and if the start is
    within these limits: `|a0|` with a jerk limit, and in position control `|v0|` and with a jerk limit also the speed that is left when `a0` is taken away. An infinite limit asks nothing.
    So a start that misses a limit by more than `2.3·10⁻¹³` is accepted up to `10⁻¹²`, as ever, but gets no raise. Reason: from such a start no bound of `10⁻¹²` on the whole motion could be kept.
@@ -679,7 +679,7 @@ not cost a detour (owner's decision, 2026-12-25). At the target this is the tole
 6. **Only with room below `1e9`.** In position control `v_max` has to be `∞` or at most `999999999`. With a finite limit beyond that nothing is raised.
 
 Without a `k` the answer of 1 stays. For joints that arrive together, `T` is their common duration and one `k` counts for all of them that take part. A joint takes part if point 6 allows it and its start is within
-its limits raised by 1024 (point 3). Any other keeps its limits as given, and does not turn the rule off for the rest. For each `k` that is tried the starts of all joints that take part have to be within the limits
+its limits raised by 1024 (point 3). Any other keeps its limits as given, and does not turn the rule off for the rest. A limit of zero does not keep a joint from taking part: it stays zero, and the other limits of the joint are raised. For each `k` that is tried the starts of all joints that take part have to be within the limits
 raised by that `k`. Raising only the joints controlled by position left 120 of 219 detours in groups of three.
 
 The end is not touched: the motion ends on the target within the bounds that hold without the rule. Neither is the choice of the input: what is refused as invalid stays refused.
@@ -687,7 +687,8 @@ The answer can take **less** than the least time under the limits as given. It t
 
 **What changes in the promises.** `|a|` and `|v|` keep the bounds of *The motion itself*, `2·10⁻¹²`, which already have room for it. The bound on the change of `a` becomes `j_max (1 + 10⁻¹²)`, and that
 on the jerk at a time likewise. Where limits were raised, and, unless a limit is zero, from every start within the limits as given (point 3 says what counts), `|v|` and `|a|` pass their limits by at most a relative `10⁻¹²`, the solvers' own
-errors included. The largest of those is `2⁻⁴³`, on the speed in `position_jerk_general`.
+errors included. In a group that is stated for the joints that take part in the raise or start within their limits. Not for a joint on a line, for one that starts further past a limit, and for one that
+[goes on as it is](unlimited-and-zero-limits.md#joints-that-arrive-together) (a zero limit, or velocity control at the target speed without any limit): these keep the `2·10⁻¹²`. The largest of those is `2⁻⁴³`, on the speed in `position_jerk_general`.
 
 **Why at most 1024.** `plan` accepts a start that passes a limit by up to `10⁻¹²`, and has to accept every state of its own motion. The speed that is left without the acceleration, `|v + a|a| / (2 j_max)|`, is
 the critical one: it is counted with the jerk limit as given, so the raise of `v_max` counts once in it and that of `j_max` twice. With the error of the solver it passes `v_max` by at most

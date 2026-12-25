@@ -9,19 +9,23 @@ from Rattle.any_joints.types use Jerky, Plain
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.durations.specs use lasting
 from Rattle.durations.types use plan-Error, InvalidInput as Bad, TrajectoryDuration as Long
-from Rattle.group_motion.crate.needs use wide-kept-in_bounds-joints-goal, wide-kept-loop-i-preserved-goal, wide-kept-returns-goal, wide-narrow-in_bounds-joints-goal, wide-narrow-loop-i-preserved-goal, wide-narrow-returns-clause-none-goal, group-together-returns-goal
+from Rattle.group_motion.crate.needs use wide-kept-in_bounds-joints-goal, wide-kept-loop-i-preserved-goal, wide-kept-returns-goal, wide-narrow-in_bounds-joints-goal, wide-narrow-loop-i-preserved-goal, wide-narrow-returns-clause-none-goal, group-gathered-returns-goal
 from Rattle.group_motion.crate.proofs.Lists use drop-at, drop-end
-from Rattle.group_motion.specs use Answered, Asks, counted, Ending, Floor, Free, Frees, JointV, Kept, last, level, MotionV, Narrow-at, Never, Questions, Quicker, real, Refused, Soonest, Spare, Together, Valid, Wide, Wides, Writes
+from Rattle.group_motion.specs use Answered, Asked, Asks, Coasting, counted, Ending, Floor, Free, Freed, Frees, inert, Meets, On-time, placed, Posed, stood, JointV, Kept, last, level, MotionV, Narrow-at, Never, Questions, Quicker, real, Refused, Soonest, Spare, Together, Valid, Wide, Wides, Writes
 from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest
 from Rattle.motion.specs use infinity
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos
-from Rattle.motion.specs.Lemmas.Words use mono, strict
+from Rattle.motion.specs.Lemmas.Words use mono, nonneg, strict
 from Rattle.motion.types use input-Input
 from Rattle.ramps.specs use Limit
+from Rattle.unlimited.specs use Leaps
+from Rattle.shared_motion.specs use ONE
+from Rattle.group_motion.specs.Loose use either-way
+from Rattle.group_motion.crate.proofs.Dates use arrives-any
 from Rattle.unlimited.specs.Lemmas.Stand use infinity-is, kept, kept2, Stands
 from RattleFloats.Ieee use Float
 from RattleFloats.Proofs.Fractions use //_mono
-from RattleFloats.Proofs.Real use rat-mul, rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Proofs.Real use abs_le, rat-mul, rat_mono, rat_reflects, ≤_refl, ≤_trans
 from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌, ◌✕◌
 use RattleFloats.Solve.Rat as Q
 from native.List use get_elem?
@@ -48,18 +52,40 @@ not-infinite l lim e = let fin = limit-finite l lim in omega (fin, e)
 low : (l : ℕ) → Limit l → 𝟘 ≤ℝ F l
 low l lim = rat_mono _ _ (total _ _ (limit-pos l lim))
 
+-- A motion whose speed jumps is one of the constant speed that the solver finds.
+leap : (p q r : ℕ) (T : ℝ) → Leaps (F q -ℝ F p) r T → Can T (Plain (true, p, q, 0, 0, 0, r))
+leap p q r T (x, T0, d, keeps) =
+    let k = keeps 𝟘 T (≤_refl _) T0 (≤_refl _) in
+    record { lower = (T0, abs_le _ _ (lin (k.0 & of_≡ d) (reify atom) unfold follows in tt) (lin (k.1 & of_≡ d) (reify atom) unfold follows in tt)) }
+
+-- What a joint with a zero limit asks can be done in any time.
+idle : (T : ℝ) → 𝟘 ≤ℝ T → Can T (Plain (true, 0, 0, 0, 0, 0, ONE))
+idle T T0 =
+    let one : 𝟘 ≤ℝ F ONE = rat_mono _ _ (nonneg ONE omega) in
+    record { lower = (T0, abs_le _ _ (lin (one ✕ T0) (reify atom) unfold follows in tt) (lin (one ✕ T0) (reify atom) unfold follows in tt)) }
+
 -- A motion that takes at most t keeps to the stand-ins, if the check at t holds.
-can : (i : input-Input) (q : JointV) (t : ℕ) (T : ℝ) → Valid q → 𝟘 ≤ℝ F t → Wide t i q → T ≤ℝ F t → Free T i q → Can T q
-can i (Plain (true, p, q, u, w, m, r)) t T ok t0 wide le free = free
-can i (Plain (false, p, q, u, w, m, r)) t T ok t0 wide le free =
-    kept (F q -ℝ F p) u w (real (level i) m) m r (value t) T (standing (level i) m ok.2) (not-infinite r ok.3) (low r ok.3) wide le free
-can i (Jerky (d, u, b, w, f, v, a, j)) t T ok t0 wide le free =
-    let j0 = low j ok.10 in
-    let is = rat-mul (value j) (value t) in
-    kept2 (F d) u b w f (real i.limits.v_max v) v (real i.limits.a_max a) a j (value j ⊠ value t) T
-      (standing i.limits.v_max v ok.8) (standing i.limits.a_max a ok.9) j0 (low a ok.9)
-      (lin (j0 ✕ t0 & of_≡ is) (reify atom) unfold follows in tt) (λ h. limit-pos j ok.10 (rat_reflects _ _ h)) wide
-      (lin (j0 ✕ le & of_≡ is) (reify atom) unfold follows in tt) free
+can : (i : input-Input) (q : JointV) (t : ℕ) (T : ℝ) → Asked i q → Valid q → 𝟘 ≤ℝ F t → Wide t i q → T ≤ℝ F t → Free T i q → Can T q
+can i q t T h ok t0 wide le free = pick (inert i) h free
+  where
+    freed : (q : JointV) → Posed (stood i) q → Valid q → Wide t i q → Freed T i q → Can T q
+    freed (Plain (true, p, q, u, w, m, r)) h ok wide free = way (placed i) free
+      where
+        way : (b : Bool) → either-way b (Leaps (F q -ℝ F p) r T) (Can T (Plain (true, p, q, u, w, m, r))) → Can T (Plain (true, p, q, u, w, m, r))
+        way true l = record { lower = (leap p q r T l).lower }
+        way false c = c
+    freed (Plain (false, p, q, u, w, m, r)) h ok wide free =
+        kept (F q -ℝ F p) u w (real (level i) m) m r (value t) T (standing (level i) m ok.2) (not-infinite r ok.3) (low r ok.3) wide le free
+    freed (Jerky (d, u, b, w, f, v, a, j)) h ok wide free =
+        let j0 = low j ok.10 in
+        let is = rat-mul (value j) (value t) in
+        kept2 (F d) u b w f (real i.limits.v_max v) v (real i.limits.a_max a) a j (value j ⊠ value t) T
+          (standing i.limits.v_max v ok.8) (standing i.limits.a_max a ok.9) j0 (low a ok.9)
+          (lin (j0 ✕ t0 & of_≡ is) (reify atom) unfold follows in tt) (λ h. limit-pos j ok.10 (rat_reflects _ _ h)) wide
+          (lin (j0 ✕ le & of_≡ is) (reify atom) unfold follows in tt) free
+    pick : (b : Bool) → cond b (Coasting i q) (Posed (stood i) q) → either-way b (Meets T i) (Freed T i q) → Can T q
+    pick true c m = subst (Can T) (sym c.0) (idle T m.0)
+    pick false p f = freed q p ok wide f
 
 -- ---- All joints
 
@@ -67,7 +93,7 @@ cans : (is : List input-Input) (qs : List JointV) (t : ℕ) (T : ℝ) → Asks i
 cans [] [] t T h t0 wide le free = free
 cans [] (q ∷ qs) t T h t0 wide le free = absurd h
 cans (i ∷ is) [] t T h t0 wide le free = absurd h
-cans (i ∷ is) (q ∷ qs) t T h t0 wide le free = (can i q t T h.0.1 t0 wide.0 le free.0, cans is qs t T h.1 t0 wide.1 le free.1)
+cans (i ∷ is) (q ∷ qs) t T h t0 wide le free = (can i q t T h.0.0 h.0.1 t0 wide.0 le free.0, cans is qs t T h.1 t0 wide.1 le free.1)
 
 up : (m n : ℕ) → m ≤ n → n ≤ last → F m ≤ℝ F n
 up m n h small = rat_mono _ _ (mono m n h (omega (small)))
@@ -88,12 +114,12 @@ Carry is qs ws t = (T : ℝ) → T ≤ℝ F t → Frees T is qs → Each1 (Can T
 pub all-carry : (is : List input-Input) (qs : List JointV) (t : ℕ) → t ≤ last → Asks is qs → Wides t is qs → Carry is qs qs t
 all-carry is qs t small asks wide T le free = cans is qs t T asks (from-none t small) wide le free
 
-kept-carry : (is : List input-Input) (qs ws : List JointV) (t : ℕ) → t ≤ last → Asks is qs → Kept t is qs ws → Carry is qs ws t
+pub kept-carry : (is : List input-Input) (qs ws : List JointV) (t : ℕ) → t ≤ last → Asks is qs → Kept t is qs ws → Carry is qs ws t
 kept-carry [] [] ws t small asks h T le free = subst (Each1 (Can T)) (sym h) free
 kept-carry [] (q ∷ qs) ws t small asks h T le free = absurd h
 kept-carry (i ∷ is) [] ws t small asks h T le free = absurd h
 kept-carry (i ∷ is) (q ∷ qs) ws t small asks (inl (wide, (vs, e, h))) T le free =
-    subst (Each1 (Can T)) (sym e) (can i q t T asks.0.1 (from-none t small) wide le free.0, kept-carry is qs vs t small asks.1 h T le free.1)
+    subst (Each1 (Can T)) (sym e) (can i q t T asks.0.0 asks.0.1 (from-none t small) wide le free.0, kept-carry is qs vs t small asks.1 h T le free.1)
 kept-carry (i ∷ is) (q ∷ qs) ws t small asks (inr (narrow, h)) T le free = kept-carry is qs ws t small asks.1 h T le free.1
 
 -- The shortest duration of the joints ws is the shortest of all under the real limits, whatever the least duration m is.
@@ -242,51 +268,46 @@ wide-kept-returns k =
 
 
 
-pub group-together-returns {𝓁} : group-together-returns-goal {𝓁}
-group-together-returns k =
+pub group-gathered-returns {𝓁} : group-gathered-returns-goal {𝓁}
+group-gathered-returns k =
     let is = k.args.inputs.now in
     let pace = k.args.pace in
-    let qs = k.in-Ok.field-0 in
-    let asks : Asks is qs = subst (Questions is) k.in-Ok.is k.questions.ensures.value in
-    let answer : Answered qs pace k.answered.result = subst (λ x. Answered x pace k.answered.result) k.deref.ensures.value k.answered.ensures.value in
+    let qs = k.args.joints.now in
+    let asks : Asks is qs = k.requires.unnamed-1 in
+    let answer : Answered qs pace k.answered.result = k.answered.ensures.value in
     elim k.match-answered.branch [
       | inl w ↦
         elim w.match-answered-in-Err.branch [
           | inl y ↦
-            let a : Answered qs pace (Err Bad) = subst (Answered qs pace) (w.in-Err-answered.is ∙ ap (λ e. Err e) y.in-InvalidInput.is) answer in
+            let a : Answered qs pace (Err Bad) = subst (Answered qs pace) (w.in-Err.is ∙ ap (λ e. Err e) y.in-InvalidInput.is) answer in
             subst (Together is pace) (sym (w.value-2-is ∙ y.value-is)) (qs, asks, a)
           | inr y ↦
-            let a : Answered qs pace (Err Long) = subst (Answered qs pace) (w.in-Err-answered.is ∙ ap (λ e. Err e) y.in-TrajectoryDuration.is) answer in
+            let a : Answered qs pace (Err Long) = subst (Answered qs pace) (w.in-Err.is ∙ ap (λ e. Err e) y.in-TrajectoryDuration.is) answer in
             elim y.match-narrow.branch [
               | inl z ↦
-                let wide : Wides last is qs = subst (λ x. Wides last is x) y.deref-in-TrajectoryDuration.ensures.value (y.narrow.ensures.none z.in-None.is) in
-                subst (Together is pace) (sym (w.value-2-is ∙ y.value-is ∙ z.value-is)) (qs, asks, a, never is qs qs pace a (all-carry is qs last omega asks wide))
+                let wide : Wides last is qs = y.narrow.ensures.none z.in-None.is in
+                subst (Together is pace) (sym (w.value-2-is ∙ y.value-is ∙ z.value-is)) (qs, asks, inl a, never is qs qs pace a (all-carry is qs last omega asks wide))
               | inr z ↦
                 let n = z.in-Some.field-0 in
-                let at = subst (λ x. Narrow-at last is x n) y.deref-in-TrajectoryDuration.ensures.value (y.narrow.ensures.some n z.in-Some.is) in
+                let at = y.narrow.ensures.some n z.in-Some.is in
                 elim z.if-forced.branch [
                   | inl f ↦
                     subst (Together is pace) (sym (w.value-2-is ∙ y.value-is ∙ z.value-is ∙ f.value-is))
-                      (qs, asks, a, forced-never is qs pace asks
-                        (subst (λ x. (ws : List JointV) × Kept last is x ws × ((r : Result (ℕ × ℕ × List MotionV × ℕ) plan-Error) × Answered ws pace r × Ending None r))
-                          z.deref-in-Some.ensures.value (z.forced.ensures.yes f.if-forced.is)))
+                      (qs, asks, inl a, forced-never is qs pace asks (z.forced.ensures.yes f.if-forced.is))
                   | inr f ↦
                     subst (Together is pace) (sym (w.value-2-is ∙ y.value-is ∙ z.value-is ∙ f.value-is))
-                      (qs, asks, last, inr (a, refl, subst (λ x. Spare is x pace last None) z.deref-in-Some.ensures.value (z.forced.ensures.not f.if-forced.is)), at)
+                      (inl (qs, asks, k.requires.any, last, inr (a, refl, z.forced.ensures.not f.if-forced.is), at))
                 ]
             ]
         ]
       | inr w ↦
-        let r = w.in-Ok-answered.field-0 in
-        let a : Answered qs pace (Ok (r.0, r.1, r.2, r.3)) = subst (Answered qs pace) w.in-Ok-answered.is answer in
+        let r = w.in-Ok.field-0 in
+        let a : Answered qs pace (Ok (r.0, r.1, r.2, r.3)) = subst (Answered qs pace) w.in-Ok.is answer in
         let small = time-small qs pace r.0 r.1 r.3 r.2 a in
         let soon : Soonest is qs pace r.0 r.1 = elim w.if-not-floor.branch [
               | inl z ↦ elim z.after-match-narrow.branch [ | inl u ↦ 
-                      forced-soonest is qs pace r.0 r.1 small asks
-                        (subst (λ x. (ws : List JointV) × Kept r.1 is x ws × ((r' : Result (ℕ × ℕ × List MotionV × ℕ) plan-Error) × Answered ws pace r' × Ending (Some (r.0, r.1)) r'))
-                          u.deref-in-Some-2.ensures.value (u.forced-in-Some.ensures.yes u.if-not-forced.is))
-                  | inr u ↦ soonest is qs qs pace r.0 r.1 r.3 r.2 a (all-carry is qs r.1 small asks
-                  (subst (λ x. Wides r.1 is x) z.deref-then-not-floor.ensures.value (z.narrow-then-not-floor.ensures.none u.in-None-narrow.is))) ]
+                      forced-soonest is qs pace r.0 r.1 small asks (u.forced-in-Some.ensures.yes u.if-not-forced.is)
+                  | inr u ↦ soonest is qs qs pace r.0 r.1 r.3 r.2 a (all-carry is qs r.1 small asks (z.narrow-then-not-floor.ensures.none u.in-None-narrow.is)) ]
               | inr z ↦ floored is qs pace r.0 r.1 r.3 r.2 a (w.floor.ensures.value z.if-not-floor.is)
             ] in
         let count : w.match-pace.count ≡ counted pace r.0 = elim w.match-pace.branch [
@@ -297,7 +318,7 @@ group-together-returns k =
                 ]
             ] in
         let written : Writes r.1 is qs r.2 w.motions-out.result =
-            subst (λ x. Writes r.1 is qs x w.motions-out.result) w.deref-in-Ok-2.ensures.value
-              (subst (λ x. Writes r.1 is x w.deref-in-Ok-2.result.now w.motions-out.result) w.deref-in-Ok.ensures.value w.motions-out.ensures.value) in
-        subst (Together is pace) (sym w.value-2-is) (qs, r.2, r.0, r.3, asks, a, count, written, soon)
+            subst (λ x. Writes r.1 is qs x w.motions-out.result) w.deref.ensures.value w.motions-out.ensures.value in
+        let on : On-time is (length is) r.1 = λ n i lt f. arrives-any i r.1 small (k.requires.any n i lt f) in
+        subst (Together is pace) (sym w.value-2-is) (qs, r.2, r.0, r.3, asks, inl a, count, written, soon, on)
     ]

@@ -176,7 +176,7 @@ def refusals():
     ok = dict(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=1, j_max=1)
     bad = motion.InvalidInput
     yield dict(ok, v_max=0), motion.NoMotion
-    yield dict(ok, a_max=math.inf, j_max=math.inf), motion.Unbounded
+    yield dict(ok, v_max=math.inf, a_max=math.inf, j_max=math.inf), motion.Unbounded
     yield dict(ok, target=(1e15, 0, 0), v_max=math.inf, a_max=9e8, j_max=9e8), motion.LimitRange
     yield dict(ok, v_max=-1), bad
     yield dict(ok, v_max=1e9), bad

@@ -519,6 +519,9 @@ def open_least(case):
         return 0 if asked == open_limits.STILL else None
     motion = open_limits.problem(*asked)
     right = motion.expected()
+    if right == open_limits.OPEN and case[0] == "position" and limit(asked[1][6]):  # a jump to the speed limit; a raise saves a detour of none
+        T = abs(Q(case[4]) - Q(case[1]))/Q(asked[1][6])
+        return INF if T > T_HI else T
     if right != "ok":
         return {stress.check.TOO_LONG: INF, open_limits.STILL: 0}.get(right)
     if isinstance(motion, open_limits.Jerk):
@@ -586,6 +589,30 @@ def open_problem(case):
     return "anyposition", (p0, pf, v0, a0, vf, af, cap, a if j == INF else top, j)
 
 
+def leap_verdict(case, status, raw, cap, fast):
+    """Neither acceleration nor jerk limited, and the speed limit cap: the constant speed cap towards the target, reached and left by a jump."""
+    _, p0, _, _, pf, vf, af, *_ = case
+    way = Q(pf) - Q(p0)
+    right = open_limits.RANGE if not limit(cap) else stress.check.TOO_LONG if abs(way) > T_HI*Q(cap) else "ok"
+    require(status == right, f"{status}, expected {right}")
+    if status != "ok":
+        return status, None, None, None
+    speed = vf if way == 0 else math.copysign(cap, way)
+    T = Q(struct.unpack("d", struct.pack("Q", raw.words[9]))[0])
+    want = (p0, speed, 0.0, pf, vf, af, 1.0, 0.0, 0.0, float(T), 0.0, 0.0, 0.0)
+    require(within(Q(speed), fast), "speed over limit")
+    require(raw.row == 2 and raw.flip == 0, "not the row of a constant speed")
+    require(tuple(raw.words) == tuple(struct.unpack("Q", struct.pack("d", x))[0] for x in want), f"a word that is not that of the input: {list(raw.words)}, {want}")
+    least = abs(way)/Q(cap)
+    require(abs(T - least) <= least/2**52 + 3*ETA, f"{float(T)!r} is not the least time {float(least)!r}")
+    return status, "leap", phases(case, raw, "position_state"), T
+
+
+def followed(case, row, raw):
+    """The case to sample the motion by: one with jumps of the speed begins with its own speed, not with that of the joint."""
+    return (*case[:2], struct.unpack("d", struct.pack("Q", raw.words[1]))[0], *case[3:]) if row == "leap" else case
+
+
 def open_verdict(case, code, raw, given=None):
     """`one_verdict` for a case with an infinite or a zero limit. The least time, and whether there is a motion at all, are decided
     by check_unlimited from the inputs alone."""
@@ -594,10 +621,13 @@ def open_verdict(case, code, raw, given=None):
     if code:
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
     asked = open_problem(case)
+    motion = asked if isinstance(asked, str) else open_limits.problem(*asked)
+    right = motion if isinstance(motion, str) else motion.expected()
+    if right == open_limits.OPEN and control == "position" and v < INF:
+        return leap_verdict(case, status, raw, asked[1][6], (given or case)[7])
     if code and isinstance(asked, tuple):
         open_limits.check_line(*asked, [status])
         return status, None, None, None
-    right = asked if isinstance(asked, str) else open_limits.problem(*asked).expected()
     if code or right not in ("ok", open_limits.STILL, open_limits.STEADY):
         require(status == right, f"{status}, expected {right}")
         return status, None, None, None
@@ -759,6 +789,7 @@ def check_case(library, case, rng, times=6):
     status, row, plan, T = verdict(case, code, raw)
     if plan is None:
         return status, row, None, spent, 0.0
+    case = followed(case, row, raw)
     code, seconds = library.duration(raw)
     require(code == 0 and seconds == toward_zero(T), f"duration {seconds!r}, not {float(T)!r} rounded toward zero")
     ends, reached = [], Q(0)

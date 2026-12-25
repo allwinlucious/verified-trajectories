@@ -6,7 +6,8 @@ from Rattle.any_joints.specs use JointV, MotionV
 from Rattle.any_joints.types use step-Joint, Jerky, Plain, step-Motion, Mix, Level
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.durations.specs use Up, lasting
-from Rattle.group_motion.specs use Answered, Arranged, Straight, Together, Writes, Written, copied, counted, head-or as head-of, inputs, placed, tail as rest-of, woven
+from Rattle.group_motion.specs use Answered, Arranged, Straight, Together, Writes, Written, copied, counted, head-or as head-of, inputs, placed, tail as rest-of, woven, Wrote, inert
+from Rattle.group_motion.specs.Steady use Allows
 from Rattle.group_motion.specs.Raise use Arranged as Raising
 from Rattle.group_motion.types use AtLeast, Cycles, Fastest as Soonest, group-Pace, group-Plan, line-Member
 from Rattle.joint_modes.specs use Alones, Planned, crowd, dealt, grouped, head-or, owns, shares, tail
@@ -39,13 +40,18 @@ either : (b : Bool) (A B : Type 0) → cond b A B → A ⊎ B
 either true A B h = inl h
 either false A B h = inr h
 
-written : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Written i t q p m → m.t ≡ t
-written i t (Jerky q) (Mix p) m h = h.0.2
-written i t (Jerky q) (Level p) m h = absurd h
-written i t (Plain q) (Mix p) m h = absurd h
-written i t (Plain (true, p, q, u, w, l, r)) (Level x) m h = h.0.2
-written i t (Plain (false, p, q, u, w, l, r)) (Level x) m h =
+wrote : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Wrote i t q p m → m.t ≡ t
+wrote i t (Jerky q) (Mix p) m h = h.0.2
+wrote i t (Jerky q) (Level p) m h = absurd h
+wrote i t (Plain q) (Mix p) m h = absurd h
+wrote i t (Plain (true, p, q, u, w, l, r)) (Level x) m h =
     elim (either (placed i) _ _ h) [ inl g ↦ g.0.2 | inr g ↦ g.0.2 ]
+wrote i t (Plain (false, p, q, u, w, l, r)) (Level x) m h =
+    elim (either (placed i) _ _ h) [ inl g ↦ g.0.2 | inr g ↦ g.0.2 ]
+
+-- A joint with a zero limit takes the common time too.
+written : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Written i t q p m → m.t ≡ t
+written i t q p m h = elim (either (inert i) _ _ h) [ inl g ↦ g.2 | inr g ↦ wrote i t q p m g ]
 
 writes : (t : ℕ) (is : List input-Input) (qs : List JointV) (ps : List MotionV) (ms : List sample-Shared) → Writes t is qs ps ms → Same t ms
 writes t [] [] [] [] h = tt
@@ -63,8 +69,15 @@ obeys qs Soonest k t n c ps h is = is
 obeys qs (AtLeast m) k t n c ps h is = (is, h.4)
 obeys qs (Cycles (d, m)) k t n c ps h is = subst (λ z. (value (to_bits m) ≼ lasting z (to_bits d)) × Up (lasting z (to_bits d)) t) (sym is) (h.3, h.5)
 
+-- The same where a joint with a zero limit gives the time.
+allowed : (pace : group-Pace) (k t c : ℕ) → Allows pace k t → c ≡ counted pace k → Obeys pace c t
+allowed Soonest k t c h is = is
+allowed (AtLeast m) k t c h is = (is, h.1)
+allowed (Cycles (d, m)) k t c h is = subst (λ z. (value (to_bits m) ≼ lasting z (to_bits d)) × Up (lasting z (to_bits d)) t) (sym is) h
+
 as-one : (is : List input-Input) (pace : group-Pace) (g : group-Plan) → Together is pace (Ok g) → Same g.duration g.motions × Obeys pace g.cycles g.duration
-as-one is pace g (qs, ps, k, n, _, answered, counts, all, _) = (writes _ is qs ps g.motions all, obeys qs pace k _ n _ ps answered counts)
+as-one is pace g (qs, ps, k, n, _, found, counts, all, _, _) = (writes _ is qs ps g.motions all,
+    elim found [ inl answered ↦ obeys qs pace k _ n _ ps answered counts | inr dated ↦ allowed pace k _ _ dated.2 counts ])
 
 same-head : (t : ℕ) (g : sample-Shared) (xs : List sample-Shared) → g.t ≡ t → Same t xs → ((head-of g xs).t ≡ t) × Same t (rest-of xs)
 same-head t g [] e h = (e, tt)

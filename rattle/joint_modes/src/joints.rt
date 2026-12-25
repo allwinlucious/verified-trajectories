@@ -53,7 +53,7 @@ pub enum Error {
     SpeedLimit,
     /// As `plan` answers for this joint alone, which has a limit that is zero or infinite: no motion keeps to the limits.
     NoMotion,
-    /// The same: there is no shortest motion, since neither the acceleration nor the jerk is limited, or only a cruise at exactly `v_max`.
+    /// The same: there is no shortest motion, since neither the acceleration nor the jerk is limited, and no speed limit gives one.
     Unbounded,
     /// The same: the fastest motion might pass 1e9 where a limit is missing, or what a zero limit holds is not from 1e-6 to below 1e9.
     LimitRange,
@@ -387,11 +387,34 @@ fn first_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize>
 }
 
 #[total]
-fn no_group(e: line::Error) -> Error
-    ensures { result ≡ specs.no-group e }
+fn boundless(input: &Input) -> bool
+    ensures { result ≡ specs.boundless input.now }
+{
+    match input.control {
+        Control::Position => input.limits.v_max.to_bits() == INFINITY && input.limits.a_max.to_bits() == INFINITY
+            && input.limits.j_max.to_bits() == INFINITY,
+        Control::Velocity => false,
+    }
+}
+
+// Whether the joint that is named, if one is, has no limit at all.
+#[total]
+fn boundless_at(joints: &[Joint], named: Option<usize>) -> bool
+    ensures { result ≡ specs.boundless-at joints.now named }
+{
+    match named {
+        None => false,
+        Some(n) => if n < joints.len() { boundless(&joints[n].input) } else { false },
+    }
+}
+
+// `free`: the joint that is named has no limit at all.
+#[total]
+fn no_group(free: bool, e: line::Error) -> Error
+    ensures { result ≡ specs.no-group free e }
 {
     match e {
-        line::Error::InvalidInput => Error::InvalidInput,
+        line::Error::InvalidInput => if free { Error::Unbounded } else { Error::InvalidInput },
         line::Error::TrajectoryDuration => Error::TrajectoryDuration,
         line::Error::LimitRange => Error::LimitRange,
         line::Error::Line => Error::Line,
@@ -415,7 +438,7 @@ fn moving<level l>(joints: &[Joint], own: &[Motion], pace: Pace) -> Result<Plan,
                 None => None,
                 Some(k) => Some(place(joints, k)),
             };
-            Err(Fault { error: no_group(f.error), joint })
+            Err(Fault { error: no_group(boundless_at(joints, joint), f.error), joint })
         }
     }
 }

@@ -89,21 +89,28 @@ fastest motion under the limits that are there.
 from math import inf
 motion.plan((0, 0, 0), (1, 0, 0), v_max=inf, a_max=2, j_max=10)   # no speed limit
 motion.plan((0, 0, 0), (1, 0, 0), v_max=1, a_max=inf, j_max=10)   # no acceleration limit
+motion.plan((0, 0, 0), (1, 0, 0), v_max=1, a_max=inf)             # neither: 1 s at 1 m/s, the speed jumps
 motion.plan((0, 1, 0), (5, 1, 0), v_max=1, a_max=0)               # goes on at its speed for 5 s
 motion.plan((0, 0, 0), (1, 0, 0), v_max=0, a_max=1, j_max=1)      # raises NoMotion: the joint must not move
 ```
+
+**With neither an acceleration nor a jerk limit the speed jumps.** The motion goes at the constant speed `v_max` straight to the target, in `|target - start| / v_max` seconds. Its position is continuous, and its speed is
+within the limit. A sample at a jump gives the speed after it: at `t = 0` already that of the motion, not the joint's own, and from the end on the target's. The acceleration is 0 in between. The start speed
+does not change this motion, but has to be within `v_max`. No drive can follow a jump, so give an acceleration limit for a motion that a machine has to follow.
 
 Three errors belong to these limits, in C++ `no_motion`, `unbounded` and `limit_range`. An input whose limits are all in `[1e-6, 1e9)` never gets them.
 
 | Python | C | Meaning |
 |---|---|---|
 | `NoMotion` | `MOTION_NO_MOTION` | A limit is zero, and no motion of any duration keeps to the limits. |
-| `Unbounded` | `MOTION_UNBOUNDED` | Neither the acceleration nor the jerk is limited. There is no shortest motion: one can always be shorter. One case has a shortest motion and gets this error all the same: a joint that already moves at exactly `v_max` towards a target with that speed. |
-| `LimitRange` | `MOTION_LIMIT_RANGE` | The fastest motion might need a speed or acceleration from 1e9 on where there is no limit; or a zero limit keeps a speed or acceleration that is not from 1e-6 to below 1e9. |
+| `Unbounded` | `MOTION_UNBOUNDED` | Neither the acceleration nor the jerk is limited, and no speed limit gives a shortest time either: in position control because `v_max` is infinite too, in velocity control because it reads none. One can always be shorter. A joint in the target state gets 0 s, but in a group position control without any limit is `Unbounded` there too. |
+| `LimitRange` | `MOTION_LIMIT_RANGE` | The fastest motion might need a speed or acceleration from 1e9 on where there is no limit; or a zero limit keeps a speed or acceleration that is not from 1e-6 to below 1e9. In a group such a joint in its target state, which alone gets 0 s, is `InvalidInput` instead, if its acceleration is not 0 and below 1e-6, or its speed or acceleration is from 1e9 on. |
 
 With a zero limit whether there is a motion is decided exactly, without rounding. A target or a state that was computed with a rounding error can therefore be `NoMotion`.
 While the target and the limits stay the same, a loop that calls `replan` with the rounded state of each cycle goes on with the motion that it has, and so does a controller.
-A changed target is a new request: if it is `NoMotion`, both raise it, even if it differs only by a rounding error, and what is held stays as it was. The meaning of every combination is in the
+A changed target is a new request: if it is `NoMotion`, both raise it, even if it differs only by a rounding error, and what is held stays as it was.
+**In a loop for several joints, a new target of one joint plans its whole group again**, also a joint with a zero limit whose own request stays the same. From its rounded state that joint is then often `NoMotion`,
+or the group `TrajectoryDuration`, and all joints go on with the motions that they have. Give such a joint the mode `independent` if the others get new targets on the way. The meaning of every combination is in the
 [spec](../spec/unlimited-and-zero-limits.md#what-each-combination-means).
 
 ## Why an input is refused
@@ -296,9 +303,9 @@ So `plan`, `plan_joints` and the loops do this:
 - **The limits as given are tried first.** Their answer stays unless the rule below saves at least `2⁻¹⁰` (0.1 %) of its time.
 - If it does, `v_max` (in position control), `a_max` and `j_max` are raised by a number `k` of units in the last place that saves the detour, where `k − 1` does not, at most 1024. That is a relative `2.3·10⁻¹³`.
   A raised limit stays below `1e9`, and `math.inf` stays `math.inf`. Joints that arrive together share one `k`.
-- **A joint is not raised** if it starts more than about `2.3e-13` past a limit (such a start is accepted up to `1e-12`), the speed that is left without the acceleration included; if a limit is 0; or in position control if `v_max` is finite and above
-  `999999999`: give `math.inf` if no speed limit is meant. In a group such a joint keeps its own limits, and the others are raised all the same.
-- Speed and acceleration then pass their limits by at most a relative **`1e-12`** in all, the solvers' own errors included, and for one joint the jerk too. For a joint of a group on a line it is `2e-12`, and also for a joint of a group that starts more than about `2.3e-13` past a limit,
+- **A joint is not raised** if it starts more than about `2.3e-13` past a limit (such a start is accepted up to `1e-12`), the speed that is left without the acceleration included; for one joint if a limit is 0; or in position control if `v_max` is finite and above
+  `999999999`: give `math.inf` if no speed limit is meant. In a group a joint that starts too far past a limit, or has such a `v_max`, keeps its own limits, and the others are raised all the same. There a limit of 0 stays 0, and the other limits of its joint are raised with the group.
+- Speed and acceleration then pass their limits by at most a relative **`1e-12`** in all, the solvers' own errors included, and for one joint the jerk too. For a joint of a group on a line it is `2e-12`, also for a joint of a group that starts more than about `2.3e-13` past a limit, and for one that goes on as it is, because a limit is 0 or because it has neither limit in velocity control,
   and no bound on the jerk of a joint of a group is proved.
 - **The states on the way are starts that `plan` accepts** for a new target, unless the speed that is left without the acceleration there is past `v_max` by more than that, as near the end of a motion that arrives with an
   acceleration. This is tested, not proved.
@@ -400,8 +407,8 @@ the limits keeps every joint's `a_max` and `v_max` exactly ([notes](../rattle/jo
   It is proved that both keep their bounds, not that they always find the short way. Measured: none of 66,791 targets at such jumps took a detour, and 2 of 52,020 replans on the way to a target in motion, by at most 13 ms.
 - **The limits are the same in both directions.** The mathematics for limits per direction is proved in Lean
   ([spec](../spec/limits-and-durations.md)).
-- **Some infinite and zero limits are refused.** Among joints that arrive together, one with a zero limit has to stand at its target, and one has to have an acceleration or
-  a jerk limit; anything else is refused. In C, `motion_plan_axes` needs limits in `[1e-6, 1e9)`; `motion_plan_joints` takes the others.
+- **Some infinite and zero limits are refused.** Joints on a line of which none has an acceleration or a jerk limit are refused with `LimitRange`; in time they have a motion.
+  A joint that a zero limit leaves only one duration makes the group take that one, and if another joint cannot, the error is `TrajectoryDuration` without a joint. In C, `motion_plan_axes` needs limits in `[1e-6, 1e9)`; `motion_plan_joints` takes the others.
   Some moves with a limit left out are refused with `LimitRange`, because they might need 1e9 there
   ([which ones](../spec/unlimited-and-zero-limits.md#a-limit-that-is-not-there)). A finite limit from 1e9 on is refused as invalid: write infinity for no limit.
 - **Some states and targets close to the speed limit are refused** although a motion exists

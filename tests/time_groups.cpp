@@ -3,7 +3,8 @@
 //     build/time_groups GROUPS REPEATS BEFORE.so AFTER.so
 // Every group is planned by both in turn, so that other work on the machine hits both alike. For each size of the table it prints the
 // median and the 99th percentile over the calls, in us. For 2 to 32 joints it compares every word of the answers, and fails if one
-// differs or if no group is answered. So it does for groups with infinite, zero, huge and tiny limits and for groups that are
+// differs or if no group is answered. So it does for groups with infinite, zero, huge and tiny limits, next to a joint that can only go on
+// or whose speed jumps, and for groups that are
 // planned again on the way, where the limits are raised by a hair. Those are not timed.
 #include <dlfcn.h>
 
@@ -46,8 +47,9 @@ static void group(motion_joints &g, uint32_t n) {
 }
 
 // Groups with limits that the solvers do not get as they are given (spec/unlimited-and-zero-limits.md, spec/library-and-online-loop.md).
-enum Kind { ORDINARY, INFINITE, ZERO, HUGE_AND_TINY, ON_THE_WAY, KINDS };
-static const char *const NAMES[] = {"ordinary limits", "infinite limits", "a limit of zero", "huge and tiny limits", "planned again on the way"};
+enum Kind { ORDINARY, INFINITE, ZERO, CRUISE, JUMP, HUGE_AND_TINY, ON_THE_WAY, KINDS };
+static const char *const NAMES[] = {"ordinary limits", "infinite limits", "a limit of zero", "next to a cruise, whose time the group takes",
+                                    "next to a speed that jumps", "huge and tiny limits", "planned again on the way"};
 
 static motion_state limited(const motion_limits &l) {
     motion_limits m = {std::fmin(l.v_max, 3), std::fmin(l.a_max, 10), std::fmin(l.j_max, 100)};
@@ -57,6 +59,26 @@ static motion_state limited(const motion_limits &l) {
     motion_state s = state(m);
     if (std::isinf(l.j_max)) s.a = 0;
     return s;
+}
+
+// The first joint can only go on with the acceleration that it has, 0 or not, so it has one duration, and the group takes it. All its numbers are
+// short binary fractions, since its motion has to be exact. Some of the others can only go on too, for any time.
+static void cruise(motion_joints &g) {
+    motion_joint &q = g.joints[0];
+    const double t = 2 + source() % 7 + (source() % 8) / 8.0, a = source() % 2 ? (1 + source() % 4) / 16.0 : 0;
+    const double v = (1 + source() % 16) / 16.0, sign = source() % 2 ? 1 : -1;
+    q.control = MOTION_POSITION;
+    q.limits = {4, a > 0 ? 1.0 : 0.0, a > 0 ? 0.0 : 20.0};
+    q.current = {(source() % 16) / 8.0, sign * v, sign * a};
+    q.target = {q.current.p + sign * (v * t + a * t * t / 2), sign * (v + a * t), sign * a};
+    for (uint32_t i = 1; i < g.count; i++) {
+        if (source() % 4) continue;
+        motion_joint &r = g.joints[i];
+        r.control = MOTION_VELOCITY;
+        if (source() % 2) r.limits.a_max = 0; else r.limits.a_max = r.limits.j_max = INFINITY;
+        r.current.a = r.target.a = 0;
+        r.target.v = r.current.v;
+    }
 }
 
 static void special(motion_joints &g, uint32_t n, Kind kind) {
@@ -70,7 +92,7 @@ static void special(motion_joints &g, uint32_t n, Kind kind) {
             for (int k = 0; k < 3; k++) if (which >> k & 1 && (k < 2 || odd || !(which & 2))) *limits[k] = INFINITY;
         if (kind == ZERO && which < 3) {
             *limits[which] = 0;
-            if (!odd) q.mode = MOTION_INDEPENDENT;  // no joint of a group may have a limit of zero
+            if (!odd) q.mode = MOTION_INDEPENDENT;  // in a group two such joints seldom fit together
         }
         if (kind == HUGE_AND_TINY && which < 5)
             for (int k = 0; k < 3; k++)
@@ -89,6 +111,15 @@ static void special(motion_joints &g, uint32_t n, Kind kind) {
             if (which == 0 || uniform(0, 1) < 0.2) q.target.p = q.current.p;
         }
     }
+    if (kind == CRUISE) cruise(g);
+    if (kind == JUMP)
+        for (uint32_t i = 0; i < n; i++) {
+            motion_joint &q = g.joints[i];
+            if (i > 0 && source() % 3) continue;
+            q.control = MOTION_POSITION;
+            q.limits.a_max = q.limits.j_max = INFINITY;
+            q.current.a = q.target.a = 0;
+        }
     const double wish = uniform(0, 1);
     if (wish < 0.2) g.min_duration = uniform(0, 5);
     else if (wish < 0.4) g.cycle = 0.004;
@@ -137,6 +168,7 @@ int main(int argc, char **argv) {
     bool wrong = different != 0 || refused == compared;
 
     // The other kinds are compared and not timed.
+    const Kind ways[] = {ORDINARY, ORDINARY, INFINITE, JUMP};
     void *first = dlopen(argv[3], RTLD_NOW | RTLD_LOCAL);
     auto sample = reinterpret_cast<decltype(&motion_move_sample)>(dlsym(first, "motion_move_sample"));
     auto length = reinterpret_cast<decltype(&motion_move_duration)>(dlsym(first, "motion_move_duration"));
@@ -146,7 +178,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 10 * groups; i++) {
             const bool again = kind == ON_THE_WAY;
             const uint32_t n = again ? 1 + source() % 6 : 2 + source() % 31;
-            special(*in, n, again ? (source() % 3 ? ORDINARY : INFINITE) : Kind(kind));
+            special(*in, n, again ? ways[source() % 4] : Kind(kind));
             uint32_t joint[2], code[2];
             if (again) {  // the rounded states on the way, to the same targets, all of them in motion
                 for (uint32_t k = 0; k < n; k++)

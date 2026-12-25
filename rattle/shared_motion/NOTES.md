@@ -15,6 +15,8 @@ The functions are total. Everything is proved: no axioms, no unproved modules.
 | `formed(motion)` | true exactly if the numbers are such a motion |
 | `blend(p, pf, T, joint, answer)` | `Blended`, `Keeps`, `Formed`: from an answer of [`moving_axes_general`](../moving_axes_general/NOTES.md) for `T`, a motion within the limits at every instant that ends at the target at `T` |
 | `velocity_jerk`, `position_plain`, `velocity_plain` | `Levelled`, `Keeps…`, `Formed`: the same for the other three kinds, from an answer of [`fixed_duration_state`](../fixed_duration_state/NOTES.md). The words that these kinds do not use are 0 (`Unused`) |
+| `position_jumps` | `Levelled`, `KeepsPositionJumps`, `Formed`: one constant speed within the limit from `t = 0` on, where the speed may jump |
+| `coast` | `Ends`, `Constant`, `Formed`: the motion at one constant acceleration, exactly, for a joint with a zero limit |
 
 
 ## How it is proved
@@ -29,7 +31,7 @@ The program walks in `σ = j t`, with the state `(a, j v, 6 j² p)`, over fracti
 | [`Kept`](proofs/Kept.antt) | so the limits and the end that the solver promises hold for the walk |
 | [`Bounds`](proofs/Bounds.antt) | no phase is longer than the motion, so every word of a row is finite |
 | [`Blend`](proofs/Blend.antt) | these together, for each answer of the solver |
-| [`Level`](proofs/Level.antt), [`Settled`](proofs/Settled.antt) | a motion to one level: where it stays and where it ends, for the other three kinds |
+| [`Level`](proofs/Level.antt), [`Settled`](proofs/Settled.antt), [`Coast`](proofs/Coast.antt) | a motion to one level: where it stays and where it ends, for the other kinds |
 
 ## Steps
 

@@ -73,9 +73,8 @@ class NoMotion(Error):
 
 
 class Unbounded(Error):
-    """Neither the acceleration nor the jerk is limited: there are shorter and shorter motions, and no shortest one.
-
-    One case has a shortest motion and raises this all the same: a joint that already moves at exactly v_max towards a target with that speed."""
+    """Neither the acceleration nor the jerk is limited, and no speed limit gives a shortest time: v_max is infinite too, or
+    control is "velocity", which reads none. There are shorter and shorter motions, and no shortest one."""
 
 
 class LimitRange(Error):
@@ -220,7 +219,7 @@ _ERRORS = {
         "the line is within the limits of all"),
     4: (SpeedLimit, "after its own end it would pass v_max before the last joint ends"),
     6: (NoMotion, "a limit is zero, and no motion of any duration keeps to the limits"),
-    7: (Unbounded, "neither the acceleration nor the jerk is limited, so there is no shortest motion, or only the cruise at exactly v_max that the joint is in already"),
+    7: (Unbounded, "neither the acceleration nor the jerk is limited, and no speed limit applies, so there is no shortest motion"),
     8: (LimitRange, "the fastest motion might need 1e9 or more where there is no limit, or a zero limit keeps a speed or an "
         "acceleration that is not from 1e-6 to below 1e9"),
 }
@@ -367,7 +366,9 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
 
     control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
     with j_max=math.inf, there is no jerk limit. v_max and a_max may be math.inf too, for no limit, and each limit
-    may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits. An argument of the wrong shape or type raises
+    may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits.
+    With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start, which
+    has to be within v_max. A sample at a jump gives the speed after it. An argument of the wrong shape or type raises
     InvalidInput, as a value outside the accepted range does. That error says which rule is broken and by what.
 
     If `current` and `target` are both in motion, a rounding error of `current` can need a long detour. Where that saves one, the
@@ -609,16 +610,19 @@ def plan_joints(joints, min_duration=None, cycle=None):
     to arrive moving, are one group; a joint at rest at its target already is not part of it. The group arrives together in the
     least time in which it can. One joint alone takes its own fastest motion. Several joints with "line" that
     start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to rounding.
-    Otherwise NoLine is raised. In a larger group, and in a group of one with `min_duration` or `cycle`, limits may be
-    math.inf, but not both a_max and j_max, and none is 0: such a joint raises InvalidInput without a `reason`, or the error of `plan` if it has
-    one. LimitRange is also for a group that might be faster with 1e9 or more where there is no limit, and whose other joints do not
+    Otherwise NoLine is raised. Limits may be math.inf or 0 in a group too. A limit of 0 can leave a joint one duration only: the group takes it, or raises
+    TrajectoryDuration without a joint if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in `plan`, but not
+    on a line. Position control without any limit raises Unbounded in a group, also in the target state. InvalidInput without a `reason`
+    is for a joint that a limit of 0 keeps at an acceleration that is not 0 and below 1e-6 in size, or at a speed or acceleration of 1e9 or more: `plan` takes
+    it alone. LimitRange is also for a group that might be faster with 1e9 or more where there is no limit, and whose other joints do not
     need the time by themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there.
 
     Where a joint starts in motion and a target is in motion, the limits of the whole group may be raised by a hair to save a detour, as those of one
     joint in `plan`. That includes a joint of the group that itself starts or arrives at rest. Only a joint that starts more than about 2.3e-13 past a limit
-    or, in position control, has a finite v_max above 999999999 keeps its limits, and the others are raised all the same. Speed and acceleration then pass the
-    limits by at most a relative 1e-12 in all, or 2e-12 for a joint with "line" and for one that starts more than about 2.3e-13 past a limit. No bound on the
-    jerk of a joint of such a group is proved.
+    or, in position control, has a finite v_max above 999999999 keeps its limits, and the others are raised all the same. A limit of 0 stays 0, and
+    the other limits of its joint are raised. Speed and acceleration then pass the limits by at most a relative 1e-12 in all, or 2e-12 for a joint with "line",
+    for one that starts more than about 2.3e-13 past a limit, and for one that goes on as it is because a limit is 0 or, with control "velocity", a_max and
+    j_max are math.inf. No bound on the jerk of a joint of such a group is proved.
 
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
     before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.

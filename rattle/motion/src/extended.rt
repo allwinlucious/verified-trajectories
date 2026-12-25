@@ -6,7 +6,7 @@
 
 use ramps::input::{finite, limit, within};
 use ramps::nat::{at_most, decode};
-use unlimited::plan::{Answer, Error as Refusal, position, trapezoid, velocity_counted};
+use unlimited::plan::{Answer, Error as Refusal, leap, position, trapezoid, velocity_counted};
 
 use crate::input::{Control, Error, Input};
 use crate::plan::{INFINITY, near, relaxed, settled, zero};
@@ -62,7 +62,7 @@ pub fn extended(input: &Input) -> bool
 
 /// Whether one of the limits that are read is zero.
 #[total]
-pub(crate) fn frozen(input: &Input) -> bool
+pub fn frozen(input: &Input) -> bool
     ensures { result ≡ specs.frozen input.now }
 {
     let v = input.limits.v_max.to_bits();
@@ -137,6 +137,31 @@ fn told(e: Refusal) -> Error
     }
 }
 
+// Neither the acceleration nor the jerk has a limit.
+#[total]
+fn leaping<level l>(input: &Input, speed: u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { specs.Finite (to_bits input.now.current.p) × specs.Finite (to_bits input.now.target.p) × specs.Finite (to_bits input.now.target.v) }
+    ensures { specs.Leapt input.now speed result }
+{
+    if speed == INFINITY {
+        return Err(Error::Unbounded);
+    }
+    if !limit(speed) {
+        return Err(Error::LimitRange);
+    }
+    let p0 = input.current.p.to_bits();
+    let pf = input.target.p.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    match leap(p0, pf, vf, speed) {
+        Some(q) => Ok(Trajectory {
+            row: 2, flip: 0, p0, v0: q.0, a0: 0, pf, vf, af, j: ONE, lim: 0, w0: 0, w1: q.1, w2: 0, w3: 0, w4: 0,
+        }),
+        None => Err(Error::TrajectoryDuration),
+    }
+}
+
 // Position control without a jerk limit.
 #[total]
 fn sliding<level l>(input: &Input) -> Result<Trajectory, Error>
@@ -163,7 +188,14 @@ fn sliding<level l>(input: &Input) -> Result<Trajectory, Error>
                 row: 2, flip, p0, v0, a0: 0, pf, vf, af, j: ONE, lim: a, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0,
             })
         }
-        Err(e) => Err(told(e)),
+        Err(e) => match e {
+            Refusal::Unbounded => leaping(input, speed),
+            Refusal::InvalidInput => Err(Error::InvalidInput),
+            Refusal::LimitRange => Err(Error::LimitRange),
+            Refusal::NoMotion => Err(Error::NoMotion),
+            Refusal::TrajectoryDuration => Err(Error::TrajectoryDuration),
+            Refusal::WithoutJerk => Err(Error::InvalidInput),
+        },
     }
 }
 

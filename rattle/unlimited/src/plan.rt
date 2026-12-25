@@ -34,7 +34,7 @@ pub enum Kind {
     Here,
     /// A zero limit, and the state moves to the target by itself.
     Line,
-    /// Shorter and shorter motions, and no shortest one; or a cruise at exactly the speed limit, which is not told apart.
+    /// Shorter and shorter motions, and no shortest one unless the speed may jump: `plan` answers with that one if there is a speed limit.
     Endless,
     /// Out of the solvers' range.
     Outside,
@@ -192,6 +192,26 @@ fn steady<level l>(x0: u64, x1: u64, b: u64, tried: &mut u64) -> Option<u64>
     match position_state::check::between_counted(&d, x0, x1, rounded_difference(x1, x0), b, b, size, ONE, tried) {
         Ok(p) => Some(p.1),
         Err(_) => None,
+    }
+}
+
+/// The shortest motion with jumps of the speed, for a speed limit v and neither an acceleration nor a jerk limit: its speed and its time, or
+/// nothing if that is more than 7000 s. The speed of the start does not matter. With no way to go the speed is that of the target, w.
+#[total]
+pub fn leap<level l>(p0: u64, pf: u64, w: u64, v: u64) -> Option<(u64, u64)>
+    where l >= 1, logic l
+    requires { specs.Finite p0 × specs.Finite pf × specs.Finite w × specs.Limit v × specs.Finite v }
+    ensures { specs.Leap p0 pf w v result }
+{
+    let d = difference(&decode(pf), &decode(p0));
+    if same(&d, &constant(0, 0)) {
+        return Some((w, 0));
+    }
+    let b = if positive(&d) { v } else { v + 9223372036854775808 };
+    let mut tried = 0;
+    match steady(p0, pf, b, &mut tried) {
+        Some(t) => Some((b, t)),
+        None => None,
     }
 }
 

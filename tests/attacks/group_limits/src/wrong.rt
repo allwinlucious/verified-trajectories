@@ -1,0 +1,293 @@
+#![dialect(Rattle)]
+
+use group_motion::group::{Fault, Pace, Plan, together};
+use group_motion::line::{self, Member, arrange};
+use motion::input::{Control, Error, Input, Limits, State};
+use shared_motion::sample::{Shared, sample};
+
+const INFINITY: u64 = 9218868437227405312;
+
+#[total]
+fn open(input: &Input) -> bool {
+    input.limits.v_max.to_bits() == INFINITY || input.limits.a_max.to_bits() == INFINITY
+}
+
+#[total]
+fn first_open(inputs: &[Input]) -> Option<usize> {
+    let mut i = 0;
+    for input in inputs {
+        if open(input) { return Some(i); }
+        if i < 1000 { i += 1; }
+    }
+    None
+}
+
+#[total]
+pub fn closed<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    match first_open(inputs) {
+        Some(i) => Err(Fault { error: Error::InvalidInput, joint: Some(i) }),
+        None => together(inputs, pace),
+    }
+}
+
+#[total]
+fn below(limit: f64) -> f64 {
+    if limit.to_bits() == INFINITY { f64::from_bits(4741671816366391295) } else { limit }
+}
+
+#[total]
+pub fn capped<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    let mut out = Vec::new();
+    for &x in inputs {
+        let limits = Limits { v_max: below(x.limits.v_max), a_max: below(x.limits.a_max), j_max: x.limits.j_max };
+        out.push(Input { control: x.control, current: x.current, target: x.target, limits });
+    }
+    together(&out, pace)
+}
+
+#[total]
+pub fn shy<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    match first_open(inputs) {
+        Some(i) => Err(Fault { error: Error::LimitRange, joint: Some(i) }),
+        None => together(inputs, pace),
+    }
+}
+
+// The joint without a limit, wherever a slower one sets the time: `rest` are the others.
+#[total]
+pub fn hasty<level l>(inputs: &[Input], rest: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    match capped(rest, pace) {
+        Ok(_) => shy(inputs, pace),
+        Err(_) => together(inputs, pace),
+    }
+}
+
+#[total]
+pub fn blunt<level l>(members: &[Member], pace: Pace) -> Result<Plan, line::Fault>
+    where l >= 1, logic l
+{
+    match arrange(members, pace) {
+        Ok(plan) => Ok(plan),
+        Err(fault) => match fault.error {
+            line::Error::LimitRange => Err(line::Fault { error: line::Error::Line, joint: Some(0) }),
+            _ => Err(fault),
+        },
+    }
+}
+
+#[total]
+pub fn rash<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    match first_open(inputs) {
+        Some(i) => if zero_limit(inputs) { Err(Fault { error: Error::LimitRange, joint: Some(i) }) } else { together(inputs, pace) },
+        None => together(inputs, pace),
+    }
+}
+
+// `rest` are the joints without a zero limit.
+#[total]
+pub fn early<level l>(inputs: &[Input], rest: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    match (together(inputs, pace), together(rest, pace)) {
+        (Ok(plan), Ok(sooner)) => Ok(Plan { duration: sooner.duration, motions: plan.motions, cycles: plan.cycles }),
+        (Ok(plan), Err(_)) => Ok(plan),
+        (Err(fault), _) => Err(fault),
+    }
+}
+
+#[total]
+fn zero_limit(inputs: &[Input]) -> bool {
+    for input in inputs {
+        if input.limits.v_max.to_bits() == 0 || input.limits.a_max.to_bits() == 0 || input.limits.j_max.to_bits() == 0 { return true; }
+    }
+    false
+}
+
+#[total]
+pub fn fussy<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    if zero_limit(inputs) { Err(Fault { error: Error::TrajectoryDuration, joint: None }) } else { together(inputs, pace) }
+}
+
+#[total]
+pub fn leaping<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    let mut out = Vec::new();
+    for &x in inputs {
+        let limits = Limits { v_max: x.limits.v_max, a_max: f64::from_bits(INFINITY), j_max: f64::from_bits(INFINITY) };
+        out.push(Input { control: x.control, current: x.current, target: x.target, limits });
+    }
+    together(&out, pace)
+}
+
+#[total]
+pub fn idle(m: &Shared) -> Shared {
+    if m.kind != 4 { return *m; }
+    Shared {
+        kind: m.kind, down: m.down, t: m.t, j: m.j, p0: m.p0, v0: m.v0, a0: m.a0, pf: m.pf, vf: m.vf, af: m.af,
+        weight: m.weight, l0: 0, l1: m.l1, l2: m.l2, l3: m.l3, l4: m.l4, h0: m.h0, h1: m.h1, h2: m.h2, h3: m.h3, h4: m.h4,
+        rp: m.rp, rv: m.rv, ra: m.ra, rvf: m.rvf, raf: m.raf, num: m.num, den: m.den,
+    }
+}
+
+fn from_rest(way: f64, v_max: f64, a_max: f64, j_max: f64) -> Input {
+    let rest = State { p: 0.0, v: 0.0, a: 0.0 };
+    Input { control: Control::Position, current: rest, target: State { p: way, v: 0.0, a: 0.0 }, limits: Limits { v_max, a_max, j_max } }
+}
+
+fn pair(way: f64, v_max: f64, a_max: f64, j_max: f64) -> Vec<Input> {
+    let mut out = Vec::new();
+    out.push(from_rest(1.0, 1.0, 1.0, 1.0));
+    out.push(from_rest(way, v_max, a_max, j_max));
+    out
+}
+
+#[test]
+fn a_motion_is_refused() {
+    let inputs = pair(1.0, f64::INFINITY, 1.0, 1.0);
+    assert!(matches!(closed(&inputs, Pace::Fastest), Err(Fault { error: Error::InvalidInput, joint: Some(1) })));
+    assert!(matches!(shy(&inputs, Pace::Fastest), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+    assert!(together(&inputs, Pace::Fastest).is_ok());
+}
+
+#[test]
+fn a_slower_motion_is_called_the_shortest() {
+    let inputs = pair(1e12, f64::INFINITY, 9e8, 9e8);
+    assert!(capped(&inputs, Pace::Fastest).is_ok());
+    assert!(matches!(together(&inputs, Pace::Fastest), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+}
+
+#[test]
+fn a_motion_is_called_too_long() {
+    let inputs = pair(1e13, f64::INFINITY, 9e8, 9e8);
+    assert!(matches!(capped(&inputs, Pace::Fastest), Err(Fault { error: Error::TrajectoryDuration, joint: None })));
+    assert!(matches!(together(&inputs, Pace::Fastest), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+}
+
+#[test]
+fn a_slow_partner_is_not_enough() {
+    let mut inputs = Vec::new();
+    inputs.push(from_rest(70.0, 1.0, 1.0, 1.0));
+    inputs.push(from_rest(1.0, f64::INFINITY, f64::INFINITY, 1e6));
+    let mut rest = Vec::new();
+    rest.push(inputs[0]);
+    assert!(matches!(hasty(&inputs, &rest, Pace::Fastest), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+    assert!(together(&inputs, Pace::Fastest).is_ok());
+}
+
+fn turning(way: f64, a: f64, j_max: f64) -> Member {
+    let current = State { p: 0.0, v: 0.0, a };
+    let target = State { p: way, v: 0.0, a: 0.0 };
+    Member { input: Input { control: Control::Position, current, target, limits: Limits { v_max: f64::INFINITY, a_max: f64::INFINITY, j_max } }, line: true }
+}
+
+#[test]
+fn a_line_is_denied() {
+    let mut members = Vec::new();
+    members.push(turning(1.0, 2.1e7, 9e8));
+    members.push(turning(0.001, 2.1e4, 210.0));
+    assert!(matches!(blunt(&members, Pace::Fastest), Err(line::Fault { error: line::Error::Line, joint: Some(0) })));
+    assert!(matches!(arrange(&members, Pace::Fastest), Err(line::Fault { error: line::Error::LimitRange, joint: None })));
+}
+
+#[test]
+fn a_joint_with_one_duration_sets_it() {
+    // 1.25 m at 0.25 m/s take 5 s.
+    let mut steady = from_rest(1.25, 1.0, 0.0, 1.0);
+    steady.current.v = 0.25;
+    steady.target.v = 0.25;
+    let mut rest = Vec::new();
+    rest.push(from_rest(1.0, 1.0, 1.0, 1.0));
+    let mut inputs = Vec::new();
+    inputs.push(from_rest(1.0, 1.0, 1.0, 1.0));
+    inputs.push(steady);
+    let Ok(right) = together(&inputs, Pace::Fastest) else { assert!(false); return };
+    let Ok(wrong) = early(&inputs, &rest, Pace::Fastest) else { assert!(false); return };
+    assert!(f64::from_bits(right.duration) == 5.0 && f64::from_bits(wrong.duration) < 5.0);
+    assert!(matches!(fussy(&inputs, Pace::Fastest), Err(Fault { error: Error::TrajectoryDuration, joint: None })));
+}
+
+#[test]
+fn a_cruise_excludes_a_shorter_time() {
+    // 1.25 m at 0.25 m/s take 5 s. The other joint could need more than 1e9 m/s in that time, but it need not.
+    let mut steady = from_rest(1.25, 1.0, 0.0, 1.0);
+    steady.current.v = 0.25;
+    steady.target.v = 0.25;
+    let mut inputs = Vec::new();
+    inputs.push(steady);
+    inputs.push(from_rest(1.0, f64::INFINITY, 9e8, f64::INFINITY));
+    assert!(matches!(rash(&inputs, Pace::Fastest), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+    assert!(matches!(together(&inputs, Pace::Fastest), Ok(plan) if f64::from_bits(plan.duration) == 5.0));
+}
+
+#[test]
+fn a_number_in_the_way_of_no_time() {
+    // The cruise takes 5 s, in which the other joint might need more than 1e9 m/s for its 6e9 m. But there is no motion for another reason.
+    let cruise = |way: f64, speed: f64| {
+        let mut steady = from_rest(way, 1.0, 0.0, 1.0);
+        steady.current.v = speed;
+        steady.target.v = speed;
+        steady
+    };
+    let mut inputs = Vec::new();
+    inputs.push(cruise(1.25, 0.25));
+    inputs.push(from_rest(6e9, f64::INFINITY, 9e8, f64::INFINITY));
+    assert!(matches!(together(&inputs, Pace::Fastest), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+    assert!(matches!(rash(&inputs, Pace::AtLeast(10.0)), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+    assert!(matches!(together(&inputs, Pace::AtLeast(10.0)), Err(Fault { error: Error::TrajectoryDuration, joint: None })));
+    assert!(matches!(together(&inputs, Pace::AtLeast(-1.0)), Err(Fault { error: Error::InvalidInput, joint: None })));
+    inputs.push(cruise(1.5, 0.25));
+    assert!(matches!(rash(&inputs, Pace::Fastest), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+    assert!(matches!(together(&inputs, Pace::Fastest), Err(Fault { error: Error::TrajectoryDuration, joint: None })));
+}
+
+#[test]
+fn a_cruise_beyond_the_longest_time() {
+    // 2000 m at 0.25 m/s take 8000 s, in which the other joint would need more than 1e9 m/s for its 9e12 m. But no motion takes more than 7000 s.
+    let mut steady = from_rest(2000.0, 1.0, 0.0, 1.0);
+    steady.current.v = 0.25;
+    steady.target.v = 0.25;
+    let mut inputs = Vec::new();
+    inputs.push(steady);
+    inputs.push(from_rest(9e12, f64::INFINITY, 9e8, f64::INFINITY));
+    assert!(matches!(rash(&inputs, Pace::Fastest), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+    assert!(matches!(together(&inputs, Pace::Fastest), Err(Fault { error: Error::TrajectoryDuration, joint: None })));
+}
+
+#[test]
+fn a_speed_that_stays_is_no_invalid_input() {
+    // Velocity control without any limit that is read, at the target speed: it goes on for as long as the other joint needs.
+    let mut inputs = Vec::new();
+    inputs.push(from_rest(1.0, 1.0, 1.0, 1.0));
+    let state = State { p: 0.0, v: 1.0, a: 0.0 };
+    let limits = Limits { v_max: 1.0, a_max: f64::INFINITY, j_max: f64::INFINITY };
+    inputs.push(Input { control: Control::Velocity, current: state, target: state, limits });
+    assert!(matches!(closed(&inputs, Pace::Fastest), Err(Fault { error: Error::InvalidInput, joint: Some(1) })));
+    assert!(together(&inputs, Pace::Fastest).is_ok());
+}
+
+#[test]
+fn a_speed_jumps() {
+    let inputs = pair(1.0, 1.0, 1.0, 1.0);
+    let Ok(right) = together(&inputs, Pace::Fastest) else { assert!(false); return };
+    let Ok(wrong) = leaping(&inputs, Pace::Fastest) else { assert!(false); return };
+    let (Some(right), Some(first)) = (right.motions.first(), wrong.motions.first()) else { assert!(false); return };
+    assert!(right.kind != 4 && first.kind == 4);
+    assert!(f64::from_bits(wrong.duration) == 1.0);
+    // 1 m in 1 s at 1 m/s from t = 0 on, or not at all until the end.
+    assert!(matches!(sample(first, 0.0), Ok(s) if s.p == 0.0 && s.v == 1.0));
+    assert!(matches!(sample(&idle(first), 0.5), Ok(s) if s.p == 0.0 && s.v == 0.0));
+    assert!(matches!(sample(&idle(first), 1.0), Ok(s) if s.p == 1.0));
+}

@@ -52,12 +52,15 @@ static bool agrees(const motion::Result<T> &result, std::uint32_t code, const C 
 
 static motion::State state(bool rest) { return {uniform(-2, 2), rest ? 0 : uniform(-.6, .6), rest ? 0 : uniform(-.6, .6)}; }
 
+// The limit, or INFINITY, or 0.
+static double maybe(double limit) { return chance(.1) ? INFINITY : chance(.05) ? 0 : limit; }
+
 static motion::Input any_input() {
     motion::Input input{};
     input.control = chance(.5) ? MOTION_POSITION : MOTION_VELOCITY;
     input.current = state(chance(.3));
     input.target = state(chance(.5));
-    input.limits = {uniform(.5, 3), uniform(.5, 5), chance(.2) ? INFINITY : uniform(1, 50)};
+    input.limits = {maybe(uniform(.5, 3)), maybe(uniform(.5, 5)), chance(.2) ? INFINITY : maybe(uniform(1, 50))};
     if (chance(.1)) input.control = 2;
     if (chance(.1)) input.limits.a_max = -1;
     if (chance(.05)) input.current.v = NAN;
@@ -66,7 +69,7 @@ static motion::Input any_input() {
 }
 
 static void one_joint() {
-    int planned = 0, refused = 0, too_long = 0;
+    int planned = 0, refused = 0, too_long = 0, still = 0, unbounded = 0;
     for (int n = 0; n < 5000; n++) {
         const motion::Input input = any_input();
         motion_trajectory move{};
@@ -86,6 +89,9 @@ static void one_joint() {
         planned += code == MOTION_OK;
         refused += code == MOTION_INVALID_INPUT;
         too_long += code == MOTION_TRAJECTORY_DURATION;
+        still += code == MOTION_NO_MOTION;
+        unbounded += code == MOTION_UNBOUNDED;
+        CHECK(!std::strstr(motion::text(Error(code)), "not know"));
         if (code != MOTION_OK) continue;
         double seconds = 0;
         CHECK(agrees(mine.value().duration(), motion_duration(&move, &seconds), seconds));
@@ -96,7 +102,7 @@ static void one_joint() {
             CHECK(agrees(mine.value().jerk(t), motion_jerk(&move, t, &jerk), jerk));
         }
     }
-    CHECK(planned > 1000 && refused > 500 && too_long > 20);
+    CHECK(planned > 1000 && refused > 500 && too_long > 20 && still > 50 && unbounded > 10);
 }
 
 static void errors() {
@@ -108,6 +114,11 @@ static void errors() {
         CHECK(error.error == Error::invalid_input && error.joint == MOTION_NO_JOINT);
         CHECK(std::strstr(error.what(), motion::text(Error::invalid_input)));
     }
+    const auto refusal = [](double p, double v_max, double a_max, double j_max) {
+        return motion::plan({MOTION_POSITION, {0, 0, 0}, {p, 0, 0}, {v_max, a_max, j_max}}).error();
+    };
+    CHECK(refusal(1, 1, 0, 20) == Error::no_motion && refusal(1, INFINITY, INFINITY, INFINITY) == Error::unbounded);
+    CHECK(refusal(1e15, INFINITY, 9e8, 9e8) == Error::limit_range && refusal(1, 1, INFINITY, INFINITY) == Error::none);
     motion::Joints joints(2);
     joints[0].limits = {1, 4, 30};
     joints[1].limits = {1, -4, 30};
@@ -121,7 +132,8 @@ static void errors() {
     }
     CHECK(std::strstr(motion::text(Error(77)), "not know"));  // a code of a later library
     CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {0, 3, 20}}).error() == Error::no_motion);
-    CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, INFINITY, INFINITY}}).error() == Error::unbounded);
+    CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {INFINITY, INFINITY, INFINITY}}).error() == Error::unbounded);
+    CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, INFINITY, INFINITY}}).value().duration().value() == 1);
     CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1e12, 0, 0}, {INFINITY, 9e8, 9e8}}).error() == Error::limit_range);
     CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {INFINITY, INFINITY, 20}}).ok());
     CHECK(motion::Controller::create(0).error() == Error::invalid_input);

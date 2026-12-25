@@ -1,0 +1,516 @@
+-- src/steady.rt: when a joint with a zero limit arrives.
+from RattleGenerated.Prelude use ThisTarget
+mod Dates ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero as nought, ◌^◌, ◌%◌
+from RattleGenerated.Prelude use Bool, List, None, Some, [], cond, eqb, false, inl, inr, length, true, ℕ, ◌+◌ as ◌+ₙ◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌, ◌-◌ as ◌∸◌
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Real use rat-mul, rat-sub, rat_mono, rat_reflects, ≤_refl, ≤_trans, total as r_total
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as Q
+from Rattle.any_joints.specs use F, JointV, last, Valid
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.crate.needs use
+    steady-same-returns-goal, steady-same-returns-clause-back-goal, steady-quotient-rounded-requires-clause-positive-goal, steady-quotient-returns-goal,
+    steady-date-returns-then-same-goal, steady-date-quotient-requires-clause-low-goal, steady-date-quotient-else-at_most-requires-clause-low-goal,
+    steady-date-quotient-else-at_most-requires-clause-some-goal, steady-date-quotient-else-at_most-requires-clause-positive-goal, steady-date-returns-goal,
+    steady-coasted-coast-requires-clause-held-goal, steady-coasted-coast-requires-clause-same-goal, steady-dates-date-requires-goal, steady-dates-returns-then-s-t-goal,
+    steady-dates-loop-i-preserved-goal, steady-dates-returns-goal, steady-dates-returns-in-Late-goal
+from Rattle.group_motion.specs use All-dated, Arrives, Asked, Asks, Coasting, Coasts, Dated, Frozen-at, inert, gain, In-step, Meets, On-time, placed, Posed, Quotient, rate, Sofar, start, steady, stood
+from Rattle.group_motion.types use steady-Date, Any, At, Late
+from Rattle.motion.specs use infinity, mag, overflow, Rounded, value
+from Rattle.motion.specs.Lemmas.Words use mag-pos, mono, negated, nonneg, strict, zero-of, zero-word
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.types use input-Input
+from Rattle.ramps.specs use Limit
+from Rattle.unlimited.specs.Lemmas.Stand use rat-neg
+from native.List use get_elem?
+from native.Rat use inv, mul-inv_of_pos, total, ≤_antisymm, ≤_dec
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- Numbers
+
+pub steady-same-returns {𝓁} : steady-same-returns-goal {𝓁}
+steady-same-returns k holds = elim k.after-if-at_most.branch [
+    | inl w ↦ ≤_antisymm _ _ (k.at_most.ensures.value w.if-at_most.is) (w.at_most-then-at_most.ensures.value w.if-at_most-then-at_most.is)
+    | inr w ↦ absurd (false≢true (sym w.value-is ∙ holds))
+  ]
+
+at-least : (x y : ℚ) → x ≡ y → x ≼ y
+at-least x y e = Q.lin e (reify Q.atom) unfold Q.follows in tt
+
+pub steady-same-returns-clause-back {𝓁} : steady-same-returns-clause-back-goal {𝓁}
+steady-same-returns-clause-back k off e = elim k.after-if-at_most.branch [
+    | inl w ↦ absurd (false≢true (sym off ∙ w.value-is))
+    | inr w ↦ elim w.not-then-at_most.branch [
+        | inl y ↦ k.at_most.ensures.back y.if-at_most.is (at-least _ _ e)
+        | inr y ↦ y.at_most-then-at_most.ensures.back y.if-at_most-then-at_most.is (at-least _ _ (sym e))
+      ]
+  ]
+
+above-none : (r : ℚ) → (r ≡ Q0 → ⊥) → Q0 ≼ r → Q0 ≺ r
+above-none r some low up = some (≤_antisymm _ _ up low)
+
+one-of : (r : ℚ) → Q0 ≺ r → inv r ⊠ r ≡ 1 // 1
+one-of r up = Q.ring (reify Q.atom) (unfold Q.alike in tt) ∙ mul-inv_of_pos r up
+
+inv-low : (r : ℚ) → Q0 ≺ r → Q0 ≼ inv r
+inv-low r up = elim (≤_dec Q0 (inv r)) [
+    | inl h ↦ h
+    | inr h ↦
+      let one = one-of r up in
+      absurd (native.Rat.mul-pos r (Q0 ⊟ inv r) up (λ bad. h (Q.lin bad (reify Q.atom) unfold Q.follows in tt)) (Q.lin one (reify Q.atom) unfold Q.follows in tt))
+  ]
+
+shrink : (r x y : ℚ) → Q0 ≺ r → x ⊠ r ≼ y ⊠ r → x ≼ y
+shrink r x y up h =
+    let one = one-of r up in
+    Q.lin (inv-low r up Q.✕ h Q.& Q.multiple x one Q.& Q.multiple y one) (reify Q.atom) unfold Q.follows in tt
+
+shrink_real : (r : ℚ) (x y : ℝ) → Q0 ≺ r → rat {R = ℝ} r * x ≤ℝ rat r * y → x ≤ℝ y
+shrink_real r x y up h =
+    let one : rat {R = ℝ} (inv r) * rat r ≡ rat (1 // 1) = sym (rat-mul (inv r) r) ∙ ap rat (one-of r up) in
+    lin (rat_mono _ _ (inv-low r up) ✕ h & multiple x (of_≡ one) & multiple y (of_≡ one)) (reify atom) unfold follows in tt
+
+last-high : 7000 // 1 ≼ value last
+unfolding ◌//◌ reals.Rational.Rat.leb ◌≼◌
+last-high = tt
+
+last-low : value last ≼ 7000 // 1
+unfolding ◌//◌ reals.Rational.Rat.leb ◌≼◌
+last-low = tt
+
+huge : 7000 // 1 ≺ overflow
+unfolding ◌//◌ reals.Rational.Rat.leb ◌≼◌ ◌⊞◌
+huge bad = bad
+
+pub steady-quotient-rounded-requires-clause-positive {𝓁} : steady-quotient-rounded-requires-clause-positive-goal {𝓁}
+steady-quotient-rounded-requires-clause-positive k = above-none _ k.requires.some k.requires.positive
+
+-- The number before the quotient or it.
+first-of : (g r : ℚ) (w : ℕ) → Q0 ≼ g → Q0 ≺ r → g ≼ (7000 // 1) ⊠ r → Rounded r g (Some w)
+    → (g ≼ value w ⊠ r → Quotient g r (At w)) × (value w ⊠ r ≺ g → Quotient g r (At (w +ₙ 1)))
+first-of g r w g0 r0 small (m, fin, fits, more, below, inr neg) = absurd (neg.0 g0)
+first-of g r w g0 r0 small (m, fin, fits, more, below, inl (_, is)) =
+    ((λ up.
+       let lt = r0 in
+       (within, up, elim (zero-or w) [
+         | inl z ↦ inl z
+         | inr p ↦ inr (λ bad.
+             let step : w ∸ 1 < w = omega (p) in
+             strict (w ∸ 1) w step (omega (is, fin)) (shrink r _ _ r0 (Q.lin (bad Q.& low) (reify Q.atom) unfold Q.follows in tt)))
+       ])),
+     (λ less.
+       let n0 : w ≢ last = λ e. less (Q.lin (small Q.& total _ _ r0 Q.✕ subst (λ x. 7000 // 1 ≼ value x) (sym e) last-high) (reify Q.atom) unfold Q.follows in tt) in
+       let top : w +ₙ 1 ≤ last = omega (n0, within) in
+       let same : m +ₙ 1 ≡ w +ₙ 1 = omega (is) in
+       (top, elim more [
+           | inl edge ↦ absurd (omega (edge, is, within))
+           | inr h ↦ let h' = subst (λ x. x ≺ value (m +ₙ 1) ⊠ r) (mag-pos g g0) h in
+               subst (λ x. g ≼ value x ⊠ r) same (total _ _ h')
+         ],
+        inr (subst (λ x. value x ⊠ r ≺ g) (omega) less))))
+  where
+    low : value w ⊠ r ≼ g
+    low = subst (λ x. value x ⊠ r ≼ g) (sym is) (subst (λ x. value m ⊠ r ≼ x) (mag-pos g g0) fits)
+    zero-or : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
+    zero-or n = omega
+    either : (n : ℕ) → (n ≤ last) ⊎ (last < n)
+    either n = omega
+    within : w ≤ last
+    within = elim (either w) [
+        | inl h ↦ h
+        | inr h ↦ absurd (strict last w h (omega (is, fin)) (shrink r _ _ r0 (Q.lin (low Q.& small Q.& total _ _ r0 Q.✕ last-high) (reify Q.atom) unfold Q.follows in tt)))
+      ]
+
+pub steady-quotient-returns {𝓁} : steady-quotient-returns-goal {𝓁}
+steady-quotient-returns k =
+    let g = k.args.g.now.0 in
+    let r = k.args.r.now.0 in
+    let r0 = above-none r k.requires.some k.requires.positive in
+    let small : g ≼ (7000 // 1) ⊠ r = subst (λ x. g ≼ x ⊠ r) k.constant.ensures.value (subst (λ x. g ≼ x) k.times.ensures.value (k.at_most.ensures.value k.if-not-at_most.is)) in
+    elim k.match-rounded.branch [
+      | inl w ↦
+        let far : overflow ⊠ r ≼ mag g = subst (Rounded r g) w.in-None.is k.rounded.ensures.value in
+        let far' : overflow ⊠ r ≼ g = subst (λ x. overflow ⊠ r ≼ x) (mag-pos g k.requires.low) far in
+        absurd (huge (shrink r _ _ r0 (Q.lin (far' Q.& small) (reify Q.atom) unfold Q.follows in tt)))
+      | inr w ↦
+        let n = w.in-Some.field-0 in
+        let both = first-of g r n k.requires.low r0 small (subst (Rounded r g) w.in-Some.is k.rounded.ensures.value) in
+        let read : w.times-in-Some.result.0 ≡ value n ⊠ r = w.times-in-Some.ensures.value ∙ ap (λ x. x ⊠ r) w.decode.ensures.value in
+        subst (Quotient g r) (sym w.value-is) (elim w.if-at_most.branch [
+          | inl y ↦ subst (λ x. Quotient g r (At x)) (sym y.value-is) (both.0 (subst (λ x. g ≼ x) read (w.at_most-in-Some.ensures.value y.if-at_most.is)))
+          | inr y ↦ subst (λ x. Quotient g r (At x)) (sym y.value-is) (both.1 (subst (λ x. x ≺ g) read (w.at_most-in-Some.ensures.back y.if-at_most.is)))
+        ])
+    ]
+
+-- ---- One joint
+
+cancel_real : (a : ℚ) (x y : ℝ) → a ≢ Q0 → rat {R = ℝ} a * x ≡ rat a * y → x ≡ y
+cancel_real a x y some e = elim (≤_dec a Q0) [
+    | inr up ↦ ≤_antisymm' (shrink_real a x y up (lin (of_≡ e) (reify atom) unfold follows in tt)) (shrink_real a y x up (lin (of_≡ e) (reify atom) unfold follows in tt))
+    | inl low ↦
+      let up : Q0 ≺ qneg a = λ bad. some (≤_antisymm _ _ low (Q.lin bad (reify Q.atom) unfold Q.follows in tt)) in
+      let n = rat-neg a in
+      ≤_antisymm' (shrink_real (qneg a) x y up (lin (of_≡ e & multiple x (of_≡ n) & multiple y (of_≡ n)) (reify atom) unfold follows in tt))
+        (shrink_real (qneg a) y x up (lin (of_≡ e & multiple x (of_≡ n) & multiple y (of_≡ n)) (reify atom) unfold follows in tt))
+  ]
+  where
+    ≤_antisymm' : {p q : ℝ} → p ≤ℝ q → q ≤ℝ p → p ≡ q
+    ≤_antisymm' {p} {q} h k = RattleFloats.Proofs.Real.≤_antisymm p q h k
+
+-- What moves such a joint in the time T is its rate times T.
+to-gain : (i : input-Input) (T : ℝ) → Coasts i → start i < 2 ^ 64 → Meets T i → rat {R = ℝ} (rate i) * T ≡ rat (gain i)
+to-gain i T h fit m = pick (steady i) refl (placed i) refl
+  where
+    v : ℚ
+    v = value (to_bits i.current.v)
+    w : ℚ
+    w = value (to_bits i.target.v)
+    a : ℚ
+    a = value (start i)
+    x : ℚ
+    x = value (to_bits i.target.p)
+    y : ℚ
+    y = value (to_bits i.current.p)
+    pick : (s : Bool) → steady i ≡ s → (b : Bool) → placed i ≡ b → rat {R = ℝ} (cond s (cond b v Q0) a) * T ≡ rat (cond s (cond b (x ⊟ y) Q0) (w ⊟ v))
+    pick false s b e = to_≡ (lin (of_≡ m.1 & of_≡ (rat-sub w v)) (reify atom) unfold follows in tt)
+    pick true s false e = to_≡ (lin tt (reify atom) unfold follows in tt)
+    pick true s true e =
+        let a0 : rat {R = ℝ} a ≡ 𝟘 = ap rat (zero-of (start i) fit (grind (s))) in
+        to_≡ (lin (of_≡ (m.2 e) & multiple (T * T) (of_≡ a0) & of_≡ (rat-sub x y)) (reify atom) unfold follows in tt)
+
+rat-two : (T : ℝ) → rat {R = ℝ} (2 // 1) * T ≡ T + T
+rat-two T = to_≡ (lin tt (reify atom) unfold follows in tt)
+
+-- The other way round, for a joint that does not rest.
+from-gain : (i : input-Input) (T : ℝ) → Coasts i → start i < 2 ^ 64 → 𝟘 ≤ℝ T → (steady i ≡ true → placed i ≡ true → rat {R = ℝ} (value (to_bits i.current.v)) * T ≡ rat (value (to_bits i.target.p) ⊟ value (to_bits i.current.p)))
+    → (steady i ≡ false → rat {R = ℝ} (value (start i)) * T ≡ rat (value (to_bits i.target.v) ⊟ value (to_bits i.current.v))) → Meets T i
+from-gain i T h fit T0 along up = pick (steady i) refl h.1.0
+  where
+    v : ℚ
+    v = value (to_bits i.current.v)
+    w : ℚ
+    w = value (to_bits i.target.v)
+    a : ℚ
+    a = value (start i)
+    x : ℚ
+    x = value (to_bits i.target.p)
+    y : ℚ
+    y = value (to_bits i.current.p)
+    pick : (s : Bool) → steady i ≡ s → cond s (v ≡ w) (placed i ≡ true → (2 // 1) ⊠ (a ⊠ (x ⊟ y)) ≡ w ⊠ w ⊟ v ⊠ v) → Meets T i
+    pick true s join =
+        let a0 : rat {R = ℝ} a ≡ 𝟘 = ap rat (zero-of (start i) fit (grind (s))) in
+        (T0, to_≡ (lin (multiple T (of_≡ a0) & of_≡ (ap (rat {R = ℝ}) join)) (reify atom) unfold follows in tt),
+         λ on. to_≡ (lin (of_≡ (along s on) & multiple (T * T) (of_≡ a0) & of_≡ (rat-sub x y)) (reify atom) unfold follows in tt))
+    pick false s join =
+        let e = up s in
+        let e' : rat {R = ℝ} a * T ≡ rat w - rat v = e ∙ rat-sub w v in
+        (T0, to_≡ (lin (of_≡ e') (reify atom) unfold follows in tt), λ on. way on e' (join on))
+      where
+        nonzero : a ≢ Q0
+        nonzero z = elim h.0.7 [
+            | inl zero ↦ false≢true (sym s ∙ zero)
+            | inr lim ↦
+              let up = limit-pos _ lim in
+              up (at-least _ _ (Rattle.motion.specs.Lemmas.Words.cleared (start i) fit ∙ ap mag z ∙ mag-pos Q0 (at-least _ _ refl)))
+          ]
+        way : placed i ≡ true → rat {R = ℝ} a * T ≡ rat w - rat v → (2 // 1) ⊠ (a ⊠ (x ⊟ y)) ≡ w ⊠ w ⊟ v ⊠ v → rat {R = ℝ} v * T + ½ * rat a * T * T ≡ rat x - rat y
+        way on e' join' = cancel_real a _ _ nonzero
+            (to_≡ (lin (multiple (rat v) (of_≡ e') & multiple (rat a * T) (of_≡ e') & multiple (rat w) (of_≡ e') & of_≡ joined') (reify atom) unfold follows in tt))
+          where
+            joined' : ◌≡◌ {A = ℝ} ((rat a * (rat x - rat y)) + (rat a * (rat x - rat y))) (rat w * rat w - rat v * rat v)
+            joined' =
+                to_≡ (lin (of_≡ (ap (rat {R = ℝ}) join') & of_≡ (rat-mul (2 // 1) (a ⊠ (x ⊟ y))) & multiple (rat (2 // 1)) (of_≡ (rat-mul a (x ⊟ y))) & multiple (rat a) (of_≡ (rat-sub x y))
+                  & of_≡ (rat-sub (w ⊠ w) (v ⊠ v)) & of_≡ (rat-mul w w) & of_≡ (rat-mul v v)) (reify atom) unfold follows in tt)
+
+-- The step that ends at the quotient.
+stepped : (r g : ℚ) (t : ℕ) (T : ℝ) → Q0 ≺ r → rat {R = ℝ} r * T ≡ rat g → Quotient g r (At t) → In-step t T
+stepped r g t T r0 e (small, up, less) =
+    ((λ n lt le. elim less [
+        | inl z ↦ absurd (omega (z, lt))
+        | inr low ↦
+          let far = mono n (t ∸ 1) (omega (lt)) (omega (small)) in
+          let r1 = total _ _ r0 in
+          let step : r ⊠ value n ≼ value (t ∸ 1) ⊠ r = Q.lin (r1 Q.✕ far) (reify Q.atom) unfold Q.follows in tt in
+          low (rat_reflects _ _ (lin (rat_mono _ _ r1 ✕ le & rat_mono _ _ step & of_≡ (rat-mul r (value n)) & of_≡ e) (reify atom) unfold follows in tt))
+      ]),
+     shrink_real r _ _ r0 (lin (of_≡ e & rat_mono _ _ up & of_≡ (rat-mul (value t) r)) (reify atom) unfold follows in tt))
+
+solved : (r g : ℚ) → Q0 ≺ r → Q0 ≼ g → (𝟘 ≤ℝ rat {R = ℝ} (g ⊠ inv r)) × (rat {R = ℝ} r * rat (g ⊠ inv r) ≡ rat g)
+solved r g r0 g0 =
+    (rat_mono _ _ (Q.lin (g0 Q.✕ inv-low r r0) (reify Q.atom) unfold Q.follows in tt),
+     sym (rat-mul r (g ⊠ inv r)) ∙ ap rat (Q.ring (reify Q.atom) (unfold Q.alike in tt) ∙ ap (λ x. x ⊠ g) (one-of r r0) ∙ Q.ring (reify Q.atom) (unfold Q.alike in tt)))
+
+-- A joint that moves arrives at the quotient of its gain and rate.
+quoted : (i : input-Input) (r g : ℚ) (d : steady-Date) → ((T : ℝ) → Meets T i → rat {R = ℝ} r * T ≡ rat g) → ((T : ℝ) → 𝟘 ≤ℝ T → rat {R = ℝ} r * T ≡ rat g → Meets T i)
+    → Q0 ≺ r → Q0 ≼ g → Quotient g r d → Dated i d
+quoted i r g Any to from r0 g0 q = absurd q
+quoted i r g (At t) to from r0 g0 q =
+    let s = solved r g r0 g0 in
+    (q.0, (rat (g ⊠ inv r), from _ s.0 s.1, stepped r g t _ r0 s.1 q), λ T m. stepped r g t T r0 (to T m) q)
+quoted i r g Late to from r0 g0 q = λ T m le.
+    let r1 = total _ _ r0 in
+    let e = to T m in
+    let top : r ⊠ value last ≼ (7000 // 1) ⊠ r = Q.lin (r1 Q.✕ last-low) (reify Q.atom) unfold Q.follows in tt in
+    q (rat_reflects _ _ (lin (rat_mono _ _ r1 ✕ le & rat_mono _ _ top & of_≡ (rat-mul r (value last)) & of_≡ e) (reify atom) unfold follows in tt))
+
+-- From the rate and the gain to the motion.
+met : (i : input-Input) (T : ℝ) → Coasts i → start i < 2 ^ 64 → 𝟘 ≤ℝ T → rat {R = ℝ} (rate i) * T ≡ rat (gain i) → Meets T i
+met i T h fit T0 e = from-gain i T h fit T0
+    (λ s on. subst (λ b. rat {R = ℝ} (cond b (value (to_bits i.current.v)) Q0) * T ≡ rat (cond b (value (to_bits i.target.p) ⊟ value (to_bits i.current.p)) Q0)) on
+      (subst (λ b. rat {R = ℝ} (cond b (cond (placed i) (value (to_bits i.current.v)) Q0) (value (start i))) * T
+          ≡ rat (cond b (cond (placed i) (value (to_bits i.target.p) ⊟ value (to_bits i.current.p)) Q0) (value (to_bits i.target.v) ⊟ value (to_bits i.current.v)))) s e))
+    (λ s. subst (λ b. rat {R = ℝ} (cond b (cond (placed i) (value (to_bits i.current.v)) Q0) (value (start i))) * T
+          ≡ rat (cond b (cond (placed i) (value (to_bits i.target.p) ⊟ value (to_bits i.current.p)) Q0) (value (to_bits i.target.v) ⊟ value (to_bits i.current.v)))) s e)
+
+negate : (r g : ℚ) (T : ℝ) → rat {R = ℝ} r * T ≡ rat g → rat {R = ℝ} (qneg r) * T ≡ rat (qneg g)
+negate r g T e = to_≡ (lin (of_≡ e & multiple T (of_≡ (rat-neg r)) & of_≡ (rat-neg g)) (reify atom) unfold follows in tt)
+
+negate-back : (r g : ℚ) (T : ℝ) → rat {R = ℝ} (qneg r) * T ≡ rat (qneg g) → rat {R = ℝ} r * T ≡ rat g
+negate-back r g T e = to_≡ (lin (of_≡ e & multiple T (of_≡ (rat-neg r)) & of_≡ (rat-neg g)) (reify atom) unfold follows in tt)
+
+-- ---- src/steady.rt: date, coasted
+
+start-fits : (i : input-Input) → Coasts i → start i < 2 ^ 64
+start-fits i h = h.0.0.3
+
+none-is : (x : ℚ) → x ≡ 0 // (2 ^ 0) → x ≡ Q0
+none-is x e = e ∙ Q.ring (reify Q.atom) (unfold Q.alike in tt)
+
+pub steady-date-returns-then-same {𝓁} : steady-date-returns-then-same-goal {𝓁}
+steady-date-returns-then-same k T T0 =
+    let i = k.args.input.now in
+    let r0 : rate i ≡ Q0 = sym k.rate-r.ensures.value ∙ k.same.ensures.value k.if-same.is ∙ none-is _ k.constant-none.ensures.value in
+    let g0 : gain i ≡ Q0 = k.requires.1.2 r0 in
+    met i T k.requires (start-fits i k.requires) T0
+      (to_≡ (lin (multiple T (of_≡ (ap (rat {R = ℝ}) r0)) & of_≡ (ap (rat {R = ℝ}) g0)) (reify atom) unfold follows in tt))
+
+-- With a rate above 0 the gain is not below it, and the same with both negated.
+gain-up : (r g : ℚ) → Q0 ≺ r → Q0 ≼ r ⊠ g → Q0 ≼ g
+gain-up r g r0 h = shrink r Q0 g r0 (Q.lin h (reify Q.atom) unfold Q.follows in tt)
+
+gain-down : (r g : ℚ) → r ≺ Q0 → Q0 ≼ r ⊠ g → Q0 ≼ qneg g
+gain-down r g r0 h = shrink (qneg r) Q0 (qneg g) (λ bad. r0 (Q.lin bad (reify Q.atom) unfold Q.follows in tt)) (Q.lin h (reify Q.atom) unfold Q.follows in tt)
+
+pub steady-date-quotient-requires-clause-low {𝓁} : steady-date-quotient-requires-clause-low-goal {𝓁}
+steady-date-quotient-requires-clause-low k =
+    let i = k.args.input.now in
+    let none = none-is _ k.constant-none.ensures.value in
+    let some : rate i ≡ Q0 → ⊥ = λ e. k.same.ensures.back k.if-same.is (k.rate-r.ensures.value ∙ e ∙ sym none) in
+    let up : Q0 ≼ rate i = subst (λ x. Q0 ≼ x) k.rate-r.ensures.value (subst (λ x. x ≼ k.rate-r.result.0) none (k.at_most.ensures.value k.if-at_most.is)) in
+    subst (λ x. Q0 ≼ x) (sym k.gain-g.ensures.value) (gain-up (rate i) (gain i) (above-none _ some up) k.requires.1.1)
+
+pub steady-date-quotient-else-at_most-requires-clause-low {𝓁} : steady-date-quotient-else-at_most-requires-clause-low-goal {𝓁}
+steady-date-quotient-else-at_most-requires-clause-low k =
+    let i = k.args.input.now in
+    let none = none-is _ k.constant-none.ensures.value in
+    let down : rate i ≺ Q0 = subst (λ x. x ≺ Q0) k.rate-r.ensures.value (subst (λ x. k.rate-r.result.0 ≺ x) none (k.at_most.ensures.back k.if-at_most.is)) in
+    subst (λ x. Q0 ≼ x) (sym (k.minus.ensures.value ∙ ap qneg k.gain-g.ensures.value)) (gain-down (rate i) (gain i) down k.requires.1.1)
+
+pub steady-date-quotient-else-at_most-requires-clause-some {𝓁} : steady-date-quotient-else-at_most-requires-clause-some-goal {𝓁}
+steady-date-quotient-else-at_most-requires-clause-some k e =
+    let none = none-is _ k.constant-none.ensures.value in
+    let down : k.rate-r.result.0 ≺ Q0 = subst (λ x. k.rate-r.result.0 ≺ x) none (k.at_most.ensures.back k.if-at_most.is) in
+    down (Q.lin (at-least _ _ (sym (sym k.minus-else-at_most.ensures.value ∙ e)) Q.& at-least _ _ (sym k.minus-else-at_most.ensures.value ∙ e)) (reify Q.atom) unfold Q.follows in tt)
+
+pub steady-date-quotient-else-at_most-requires-clause-positive {𝓁} : steady-date-quotient-else-at_most-requires-clause-positive-goal {𝓁}
+steady-date-quotient-else-at_most-requires-clause-positive k =
+    let none = none-is _ k.constant-none.ensures.value in
+    let down : k.rate-r.result.0 ≺ Q0 = subst (λ x. k.rate-r.result.0 ≺ x) none (k.at_most.ensures.back k.if-at_most.is) in
+    subst (λ x. Q0 ≼ x) (sym k.minus-else-at_most.ensures.value) (Q.lin (total _ _ down) (reify Q.atom) unfold Q.follows in tt)
+
+pub steady-date-returns {𝓁} : steady-date-returns-goal {𝓁}
+steady-date-returns k =
+    let i = k.args.input.now in
+    let r = rate i in
+    let g = gain i in
+    let h = k.requires in
+    let fit = start-fits i h in
+    let none = none-is _ k.constant-none.ensures.value in
+    let some : r ≡ Q0 → ⊥ = λ e. k.same.ensures.back k.if-same.is (k.rate-r.ensures.value ∙ e ∙ sym none) in
+    elim k.if-at_most.branch [
+      | inl w ↦
+        let up : Q0 ≼ r = subst (λ x. Q0 ≼ x) k.rate-r.ensures.value (subst (λ x. x ≼ k.rate-r.result.0) none (k.at_most.ensures.value w.if-at_most.is)) in
+        let r0 = above-none r some up in
+        let q : Quotient g r w.quotient.result =
+            subst (λ x. Quotient x r w.quotient.result) k.gain-g.ensures.value (subst (λ x. Quotient k.gain-g.result.0 x w.quotient.result) k.rate-r.ensures.value w.quotient.ensures.value) in
+        subst (Dated i) (sym w.value-is) (quoted i r g _ (λ T m. to-gain i T h fit m) (λ T T0 e. met i T h fit T0 e) r0 (gain-up r g r0 h.1.1) q)
+      | inr w ↦
+        let down : r ≺ Q0 = subst (λ x. x ≺ Q0) k.rate-r.ensures.value (subst (λ x. k.rate-r.result.0 ≺ x) none (k.at_most.ensures.back w.if-at_most.is)) in
+        let r0 : Q0 ≺ qneg r = λ bad. down (Q.lin bad (reify Q.atom) unfold Q.follows in tt) in
+        let d = w.quotient-else-at_most.result in
+        let q : Quotient (qneg g) (qneg r) d =
+            subst (λ x. Quotient x (qneg r) d) (w.minus.ensures.value ∙ ap qneg k.gain-g.ensures.value)
+              (subst (λ x. Quotient w.minus.result.0 x d) (w.minus-else-at_most.ensures.value ∙ ap qneg k.rate-r.ensures.value) w.quotient-else-at_most.ensures.value) in
+        subst (Dated i) (sym w.value-is)
+          (quoted i (qneg r) (qneg g) d (λ T m. negate r g T (to-gain i T h fit m)) (λ T T0 e. met i T h fit T0 (negate-back r g T e)) r0 (gain-down r g down h.1.1) q)
+    ]
+
+-- A joint that has an acceleration has one from 1e-6 on.
+held-start : (i : input-Input) → Coasts i → (value (start i) ≡ Q0) ⊎ Limit (start i % 9223372036854775808)
+held-start i h = elim h.0.7 [
+    | inl z ↦ inl (zero-of (start i) (start-fits i h) (grind (z)))
+    | inr l ↦ inr l
+  ]
+
+pub steady-coasted-coast-requires-clause-held {𝓁} : steady-coasted-coast-requires-clause-held-goal {𝓁}
+steady-coasted-coast-requires-clause-held k =
+    subst (λ a. (value a ≡ Q0) ⊎ Limit (a % 9223372036854775808)) (sym k.start.ensures.value) (held-start k.args.input.now k.requires.0)
+
+pub steady-coasted-coast-requires-clause-same {𝓁} : steady-coasted-coast-requires-clause-same-goal {𝓁}
+steady-coasted-coast-requires-clause-same k on none =
+    let i = k.args.input.now in
+    let a0 : value (start i) ≡ Q0 = ap value (sym k.start.ensures.value) ∙ none ∙ zero-word in
+    ap value k.to_bits-2.ensures.value ∙ pick (steady i) refl a0 k.requires.0.1.0 ∙ ap value (sym k.to_bits-3.ensures.value)
+  where
+    pick : (s : Bool) → steady k.args.input.now ≡ s → value (start k.args.input.now) ≡ Q0
+        → cond s (value (to_bits k.args.input.now.current.v) ≡ value (to_bits k.args.input.now.target.v))
+            (placed k.args.input.now ≡ true → (2 // 1) ⊠ (value (start k.args.input.now) ⊠ (value (to_bits k.args.input.now.target.p) ⊟ value (to_bits k.args.input.now.current.p)))
+              ≡ value (to_bits k.args.input.now.target.v) ⊠ value (to_bits k.args.input.now.target.v) ⊟ value (to_bits k.args.input.now.current.v) ⊠ value (to_bits k.args.input.now.current.v))
+        → value (to_bits k.args.input.now.current.v) ≡ value (to_bits k.args.input.now.target.v)
+    pick true s z j = j
+    pick false s z j = elim k.requires.0.0.7 [
+        | inl zero ↦ absurd (false≢true (sym s ∙ zero))
+        | inr lim ↦ absurd (limit-pos _ lim (at-least _ _ (Rattle.motion.specs.Lemmas.Words.cleared (start k.args.input.now) (start-fits k.args.input.now k.requires.0) ∙ ap mag z ∙ mag-pos Q0 (at-least _ _ refl))))
+      ]
+
+-- ---- src/steady.rt: dates
+
+inert-coasts : (i : input-Input) (q : JointV) → inert i ≡ true → Asked i q → Coasts i
+inert-coasts i q on h = (subst (λ b. cond b (Coasting i q) (Posed (stood i) q)) on h).1
+
+pub asks-at : (is : List input-Input) (qs : List JointV) (n : ℕ) (i : input-Input) → Asks is qs → get_elem? is n ≡ Some i → (q : JointV) × Asked i q × Valid q
+asks-at [] qs n i h at = absurd (grind (at))
+asks-at (x ∷ is) [] n i h at = absurd h
+asks-at (x ∷ is) (q ∷ qs) nought i h at = subst (λ y. (q : JointV) × Asked y q × Valid q) (some-injective _ _ at) (q, h.0.0, h.0.1)
+asks-at (x ∷ is) (q ∷ qs) (suc n) i h at = asks-at is qs n i h.1 at
+
+pub steady-dates-date-requires {𝓁} : steady-dates-date-requires-goal {𝓁}
+steady-dates-date-requires k =
+    let i = k.element-inputs.value in
+    let a = asks-at k.args.inputs.now k.args.joints.now k.loop-i.i i k.requires k.element-inputs.is in
+    inert-coasts i a.0 (sym k.inert.ensures.value ∙ k.if-inert.is) a.1
+
+one-elem : (is : List input-Input) (n : ℕ) (i i' : input-Input) → get_elem? is n ≡ Some i → get_elem? is n ≡ Some i' → i ≡ i'
+one-elem is n i i' e e' = some-injective _ _ (sym e ∙ e')
+
+-- In no step that ends at one number there is a time of another one.
+one-step : (s t : ℕ) (T : ℝ) → In-step s T → In-step t T → s ≡ t
+one-step s t T a b = elim (three s t) [
+    | inl e ↦ e
+    | inr r ↦ elim r [
+        | inl lt ↦ absurd (b.0 s lt a.1)
+        | inr lt ↦ absurd (a.0 t lt b.1)
+      ]
+  ]
+  where
+    three : (s t : ℕ) → (s ≡ t) ⊎ ((s < t) ⊎ (t < s))
+    three s t = omega
+
+-- A joint that can arrive at any time arrives in the step.
+pub arrives-any : (i : input-Input) (t : ℕ) → t ≤ last → Dated i Any → Arrives t i
+arrives-any i t small d =
+    let t0 = rat_mono _ _ (nonneg t (omega (small))) in
+    (F t, d (F t) t0, ((λ n lt le. strict n t lt (omega (small)) (rat_reflects _ _ le)), ≤_refl _))
+
+last-place : (n m : ℕ) → n < suc m → (n < m) ⊎ (n ≡ m)
+last-place n m = omega
+
+-- One more joint: of another kind, one that has a time, or one that has all.
+pass-on : (is : List input-Input) (n : ℕ) (i : input-Input) (all : steady-Date) → get_elem? is n ≡ Some i → (inert i ≡ true → ⊥) → Sofar is n all → Sofar is (suc n) all
+pass-on is n i Any at off h = λ m x lt f. elim (last-place m n lt) [
+    | inl before ↦ h m x before f
+    | inr here ↦ absurd (off (ap inert (one-elem is n i x at (subst (λ y. get_elem? is y ≡ Some x) here f.0)) ∙ f.1))
+  ]
+pass-on is n i (At t) at off (small, (m, lt, b), on) = (small, (m, omega (lt), b), λ m x lt f. elim (last-place m n lt) [
+    | inl before ↦ on m x before f
+    | inr here ↦ absurd (off (ap inert (one-elem is n i x at (subst (λ y. get_elem? is y ≡ Some x) here f.0)) ∙ f.1))
+  ])
+pass-on is n i Late at off h = h
+
+pass-any : (is : List input-Input) (n : ℕ) (i : input-Input) (all : steady-Date) → get_elem? is n ≡ Some i → Dated i Any → Sofar is n all → Sofar is (suc n) all
+pass-any is n i Any at d h = λ m x lt f. elim (last-place m n lt) [
+    | inl before ↦ h m x before f
+    | inr here ↦ subst (λ y. Dated y Any) (one-elem is n i x at (subst (λ y. get_elem? is y ≡ Some x) here f.0)) d
+  ]
+pass-any is n i (At t) at d (small, (m, lt, b), on) = (small, (m, omega (lt), b), λ m x lt f. elim (last-place m n lt) [
+    | inl before ↦ on m x before f
+    | inr here ↦ subst (Arrives t) (one-elem is n i x at (subst (λ y. get_elem? is y ≡ Some x) here f.0)) (arrives-any i t small d)
+  ])
+pass-any is n i Late at d h = h
+
+pass-at : (is : List input-Input) (n : ℕ) (i : input-Input) (all : steady-Date) (t : ℕ) → get_elem? is n ≡ Some i → inert i ≡ true → Dated i (At t)
+    → ((s : ℕ) → all ≡ At s → s ≡ t) → Sofar is n all → Sofar is (suc n) (At t)
+pass-at is n i all t at on d same h = (d.0, (n, omega, (i, (at, on), d.2)), λ m x lt f. elim (last-place m n lt) [
+    | inl before ↦ earlier all same h m x before f
+    | inr here ↦ subst (Arrives t) (one-elem is n i x at (subst (λ y. get_elem? is y ≡ Some x) here f.0)) d.1
+  ])
+  where
+    earlier : (all : steady-Date) → ((s : ℕ) → all ≡ At s → s ≡ t) → Sofar is n all → On-time is n t
+    earlier Any same h = λ m x lt f. arrives-any x t d.0 (h m x lt f)
+    earlier (At s) same h = subst (On-time is n) (same s refl) h.2
+    earlier Late same h = absurd h.lower
+
+-- One joint that has no time, or two that have different ones.
+no-time : (is : List input-Input) (n : ℕ) (i : input-Input) → Frozen-at is n i → Dated i Late → All-dated is (length is) Late
+no-time is n i f d = ((n, i, f), λ T all. d T (all n i f))
+
+pub steady-dates-returns-then-s-t {𝓁} : steady-dates-returns-then-s-t-goal {𝓁}
+steady-dates-returns-then-s-t k = ((k.loop-i.i, k.element-inputs.value, (k.element-inputs.is, sym k.inert.ensures.value ∙ k.if-inert.is)), λ T all le.
+    let is = k.args.inputs.now in
+    let i = k.element-inputs.value in
+    let f : Frozen-at is k.loop-i.i i = (k.element-inputs.is, sym k.inert.ensures.value ∙ k.if-inert.is) in
+    let d : Dated i (At k.in-At.field-0) = subst (Dated i) k.in-At.is k.date.ensures.value in
+    let h : All-dated is k.loop-i.i (At k.in-At-all.field-0) = subst (Sofar is k.loop-i.i) k.in-At-all.is k.loop-i.invariant.1 in
+    let b = h.1.2 in
+    k.if-s-t.is (one-step _ _ T (b.2 T (all h.1.0 b.0 b.1)) (d.2 T (all k.loop-i.i i f))))
+
+pub steady-dates-loop-i-preserved {𝓁} : steady-dates-loop-i-preserved-goal {𝓁}
+steady-dates-loop-i-preserved k =
+    let is = k.args.inputs.now in
+    let n = k.loop-i.i in
+    let i = k.element-inputs.value in
+    let next : k.i.result ≡ suc n = omega (k.i.is) in
+    let at = k.element-inputs.is in
+    let h = k.loop-i.invariant.1 in
+    (omega (k.i.is, k.loop-i-test.is, k.len.ensures.value),
+     subst (λ m. Sofar is m k.if-inert.all) (sym next) (elim k.if-inert.branch [
+       | inr w ↦ subst (Sofar is (suc n)) (sym w.all-is) (pass-on is n i k.loop-i.all at (λ on. false≢true (sym w.if-inert.is ∙ k.inert.ensures.value ∙ on)) h)
+       | inl w ↦
+         let on = sym k.inert.ensures.value ∙ w.if-inert.is in
+         elim w.match-date.branch [
+           | inl y ↦ subst (Sofar is (suc n)) (sym (w.all-is ∙ y.all-is)) (pass-any is n i k.loop-i.all at (subst (Dated i) y.in-Any.is w.date.ensures.value) h)
+           | inr y ↦
+             let t = y.in-At.field-0 in
+             let d : Dated i (At t) = subst (Dated i) y.in-At.is w.date.ensures.value in
+             elim y.match-all.branch [
+               | inl z ↦
+                 let e = z.in-At-all.is in
+                 let here : k.loop-i.all ≡ At t = e ∙ ap (λ x. At x) z.if-s-t.is in
+                 subst (Sofar is (suc n)) (sym (w.all-is ∙ y.all-is ∙ z.all-is ∙ here)) (pass-at is n i k.loop-i.all t at on d (λ s f. at-one s t (sym f ∙ here)) h)
+               | inr z ↦ subst (Sofar is (suc n)) (sym (w.all-is ∙ y.all-is ∙ z.all-is))
+                 (elim z.in_default.is [
+                   | inl a ↦ pass-at is n i k.loop-i.all t at on d (λ s f. absurd (any-at s (sym a.is ∙ f))) h
+                   | inr a ↦ pass-at is n i k.loop-i.all t at on d (λ s f. absurd (late-at s (sym a.is ∙ f))) h
+                 ])
+             ]
+         ]
+     ]))
+  where
+    word : steady-Date → ℕ
+    word Any = 0
+    word (At t) = suc t
+    word Late = 0
+    at-one : (s t : ℕ) → At s ≡ At t → s ≡ t
+    at-one s t e = let w = ap word e in omega (w)
+    any-at : (s : ℕ) → Any ≡ At s → ⊥
+    any-at s e = let w = ap word e in omega (w)
+    late-at : (s : ℕ) → Late ≡ At s → ⊥
+    late-at s e = let w = ap word e in omega (w)

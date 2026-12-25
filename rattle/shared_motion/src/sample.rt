@@ -20,13 +20,13 @@ use ramps::input::finite;
 #[repr(C)]
 pub struct Shared {
     /// 0 position control with a jerk limit, 1 velocity control with one, 2 position control without one, 3 velocity
-    /// control without one.
+    /// control without one, 4 position control with jumps of the speed.
     pub kind: u32,
-    /// Whether the level of the kinds 1 to 3 lies below: 0 or 1.
+    /// Whether the level of the kinds 1 to 4 lies below: 0 or 1.
     pub down: u32,
     /// The duration of the whole group in seconds.
     pub t: u64,
-    /// The limit on the rate: the jerk limit, the acceleration limit for kind 2, 1.0 for kind 3.
+    /// The limit on the rate: the jerk limit, the acceleration limit for kind 2, 1.0 for the kinds 3 and 4.
     pub j: u64,
     pub p0: u64,
     pub v0: u64,
@@ -301,6 +301,27 @@ fn pulled(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
 }
 
 #[total]
+fn gliding(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.gliding m.now s.now.0) }
+    ensures size { (ox.new.1 ≤ 50000000000000) × (ow.new.1 ≤ 50000000000000) × (oq.new.1 ≤ 50000000000000) }
+    ensures reach { specs.Near ox.new × specs.Near ow.new × specs.Near oq.new }
+{
+    let mut fx = blank();
+    let mut fw = blank();
+    let mut fq = blank();
+    let mut speed = blank();
+    scaled(&mut fx, &mut fw, &mut fq, j, m.rp, 0, 0, t0, t1, t2);
+    set_decode(t0, m.l0);
+    signed(&mut speed, m.down == 1, t0);
+    set_times(&mut fw, j, &speed);
+    set_constant(&mut fx, 0, 0);
+    advance(ox, ow, oq, &fx, &fw, &fq, 0, s, 16384, 0, k, ll, c, t0, t1, t2);
+}
+
+#[total]
 fn reference(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
         ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
         k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
@@ -315,8 +336,10 @@ fn reference(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
         levelled(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
     } else if m.kind == 2 {
         sped(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
-    } else {
+    } else if m.kind == 3 {
         pulled(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+    } else {
+        gliding(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
     }
 }
 
@@ -398,7 +421,7 @@ fn arrived(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F,
     }
 {
     whole(ox, ow, oq, m, j, m.pf, m.vf, m.af, ns, nx, nw, nq, t0, t1, t2);
-    if m.kind == 0 || m.kind == 2 {
+    if m.kind == 0 || m.kind == 2 || m.kind == 4 {
         return;
     }
     let mut s = blank();
@@ -434,13 +457,13 @@ fn drift(ow: &mut F, oq: &mut F, x: &F, w: &F, q: &F, l: &F, t0: &mut F, t1: &mu
     set_plus(oq, t1, t0);
 }
 
-// The exact state at the time t ≥ 0.
+// The state in the motion, and from its end on.
 #[total]
-fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
+fn going(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
         ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
         k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
     requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
-    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.exact m.now t.now.0) }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.going m.now t.now.0) }
     ensures size { (ox.new.1 ≤ 1000000000000000) × (ow.new.1 ≤ 1000000000000000) × (oq.new.1 ≤ 1000000000000000) }
     ensures reach {
         (ox.new.2 ≤ 137) × (ox.new.3 ≤ 199) × (ow.new.2 ≤ 137) × (ow.new.3 ≤ 199) × (oq.new.2 ≤ 137) × (oq.new.3 ≤ 199)
@@ -448,11 +471,6 @@ fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
 {
     let mut end = blank();
     let mut s = blank();
-    set_constant(&mut s, 0, 0);
-    if at_most(t, &s) {
-        whole(ox, ow, oq, m, j, m.p0, m.v0, m.a0, ns, nx, nw, nq, t0, t1, t2);
-        return;
-    }
     set_decode(&mut end, m.t);
     if at_most(&end, t) {
         let mut x1 = blank();
@@ -465,6 +483,31 @@ fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
     }
     set_times(&mut s, j, t);
     own(ox, ow, oq, m, j, &s, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+}
+
+// The exact state at the time t ≥ 0.
+#[total]
+fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
+        ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.exact m.now t.now.0) }
+    ensures size { (ox.new.1 ≤ 1000000000000000) × (ow.new.1 ≤ 1000000000000000) × (oq.new.1 ≤ 1000000000000000) }
+    ensures reach {
+        (ox.new.2 ≤ 137) × (ox.new.3 ≤ 199) × (ow.new.2 ≤ 137) × (ow.new.3 ≤ 199) × (oq.new.2 ≤ 137) × (oq.new.3 ≤ 199)
+    }
+{
+    if m.kind == 4 {
+        going(ox, ow, oq, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
+        return;
+    }
+    let mut zero = blank();
+    set_constant(&mut zero, 0, 0);
+    if at_most(t, &zero) {
+        whole(ox, ow, oq, m, j, m.p0, m.v0, m.a0, ns, nx, nw, nq, t0, t1, t2);
+        return;
+    }
+    going(ox, ow, oq, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2);
 }
 
 #[total]
@@ -480,7 +523,7 @@ fn named(m: &Shared) -> bool
     ensures { result ≡ true → specs.Named m.now }
     ensures back { result ≡ false → ¬ (specs.Named m.now) }
 {
-    m.kind <= 3 && m.down <= 1 && m.h0 <= 5 && (m.kind != 0 || m.l0 <= 5)
+    m.kind <= 4 && m.down <= 1 && m.h0 <= 5 && (m.kind != 0 || m.l0 <= 5)
 }
 
 #[total]

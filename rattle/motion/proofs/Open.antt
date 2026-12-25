@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use Err, Ok, Result, eqb, ⊤, ℕ, ◌%◌, ◌&&�
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
     value, extended, extended-at, frozen, frozen-at, infinity, served, special, usual, zero?, Bent, Fitting, Fitting-at, Finite, Jumping,
-    JumpAsked, Limit, Loosened, Near, Opened, OpenedAt, Slid, Speeding, Turning, Unless-infinite, Within, Zero, told
+    JumpAsked, Limit, Loosened, Near, Opened, OpenedAt, Slid, Slides, Speeding, Turning, Unless-infinite, Within, Zero, told
 from Rattle.motion.specs.Reason use
     Escapes, Holds, HoldsAt, HoldsFor, HoldsOpen, Jerking, Placed, Unfrozen, unlimited, Jumping as Resting
 from Rattle.motion.types use
@@ -240,6 +240,23 @@ slid i v (Ok Still) (Err _) K no' h g = absurd g
 slid i v (Ok (Steady T)) (Err _) K no' h g = absurd g
 slid i v (Ok (Moving _)) (Err _) K no' h g = absurd g
 slid i v (Err e) (Ok _) K no' h g = absurd g
+
+slides : (i : input-Input) (v : ℕ) (ans : Result (plan-Answer U.Phases) plan-Error) (r : Result sample-Trajectory input-Error)
+    → (K : plan-Kind → Type 0) → ¬ (K Jerkless)
+    → U.Rated K (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) v (to_bits i.limits.a_max) ans
+    → Slides i v ans r → Behind K r
+slides i v (Ok ans) r K no' h g = slid i v (Ok ans) r K no' h g.lower
+slides i v (Err UBad) r K no' h g = slid i v (Err UBad) r K no' h g.lower
+slides i v (Err URange) r K no' h g = slid i v (Err URange) r K no' h g.lower
+slides i v (Err UNone) r K no' h g = slid i v (Err UNone) r K no' h g.lower
+slides i v (Err ULong) r K no' h g = slid i v (Err ULong) r K no' h g.lower
+slides i v (Err UJerkless) r K no' h g = slid i v (Err UJerkless) r K no' h g.lower
+slides i v (Err UEndless) (Ok tr) K no' h g = inr (ok-not tr InvalidInput, (Endless, other Endless omega, h.lower))
+slides i v (Err UEndless) (Err Unbounded) K no' h g = inr (other-error Unbounded tt _ refl, (Endless, other Endless omega, h.lower))
+slides i v (Err UEndless) (Err LimitRange) K no' h g = inr (other-error LimitRange tt _ refl, (Endless, other Endless omega, h.lower))
+slides i v (Err UEndless) (Err TrajectoryDuration) K no' h g = inr (other-error TrajectoryDuration tt _ refl, (Endless, other Endless omega, h.lower))
+slides i v (Err UEndless) (Err InvalidInput) K no' h g = absurd g.lower
+slides i v (Err UEndless) (Err NoMotion) K no' h g = absurd g.lower
 
 turned : (i : input-Input) (a : ℕ) (ans : Result (plan-Answer U.Phases) plan-Error) (r : Result sample-Trajectory input-Error)
     → (K : plan-Kind → Type 0) → ¬ (K Jerkless)
@@ -572,7 +589,7 @@ opened-at i r Velocity false fit read is e fitting (start, (cap, loose, (ans, an
     thawed-fit : frozen i ≡ false → Fitting-at Velocity false i
     thawed-fit t = subst (λ c. Fitting-at c false i) is (subst (λ b. Fitting-at i.control b i) e (fits i _ t fitting))
 opened-at i r Position true fit read is e fitting (speed, sp, (ans, answer, row)) =
-    elim (slid i speed ans r _ (trapezoid-jerkless _ _ _ _ _ _ _) answer row) [
+    elim (slides i speed ans r _ (trapezoid-jerkless _ _ _ _ _ _ _) answer row) [
       | inl (bad, kind) ↦ tells r (inl (bad, λ all. slide-valid i speed fit is e sp all kind))
       | inr (fine, (k, ne, kind)) ↦ tells r (inr (fine, slide-all i speed k read is e thawed-fit ne kind))
     ]

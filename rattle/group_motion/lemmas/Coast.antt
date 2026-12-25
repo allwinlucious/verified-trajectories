@@ -1,0 +1,279 @@
+-- A joint with a zero limit keeps to its speed and acceleration limits like every other joint of a group.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, ℕ, cond, eqb, false, inl, inr, leb as lebₙ, true, ◌%◌, ◌&&◌, ◌||◌, ◌+◌, ◌≡◌, ◌≢◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌⊎◌, ◌-◌ as ◌∸◌
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Real use rat-mul, rat-sub, rat_mono, rat_reflects, total as r_total, ≤_trans
+use RattleFloats.Solve.Real as R
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
+from std.Bool use false≢true
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.any_joints.specs use F, last
+from Rattle.group_motion.specs use Arrives, bare, Coasted, Coasts, full, In-step, is-placed, placed, Ranged, start
+from Rattle.group_motion.specs.Lemmas.Drawn use Drawn, top
+from Rattle.group_motion.specs.Lemmas.Full use filled, full-low, full-same, word-bits
+from Rattle.group_motion.specs.Lemmas.Speed use during, most, Sped, wide
+from Rattle.motion.specs use extended-at, infinity, Near, over, served, special, usual, Within, zero?
+from Rattle.motion.specs.Lemmas.Words use close, mono, negated, nonneg, strict, tiny, value-one, zero-of, zero-word
+from Rattle.motion.types use input-Control, input-Input, Position, Velocity
+from Rattle.ramps.specs use Limit
+from Rattle.shared_motion.specs use along, exact, ONE, Size, value
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.unlimited.specs use ceiling
+from native.Rat use inv, mul-inv_of_pos, total, ≤_antisymm, ≤_dec
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- The limits
+
+-- What a limit is for the solvers: none at all, or something from 1e-6 on, and not above 1e9.
+abbrev pub Bar : ℕ → Type 0
+Bar w = (Q0 ≼ value w) × (value w ≼ 1000000000 // 1) × ((value w ≡ Q0) ⊎ (4722366482869645 // (2 ^ 72) ≼ value w))
+
+pub limit-bar : (w : ℕ) → Limit w → Bar w
+limit-bar w h = let up = total _ _ h.1 in let low = h.0 in (lin low (reify atom) unfold follows in tt, lin up (reify atom) unfold follows in tt, inr low)
+
+ceiling-low : 4722366482869645 // (2 ^ 72) ≼ value ceiling
+unfolding ◌//◌ reals.Rational.Rat.leb ◌≼◌
+ceiling-low = tt
+
+ceiling-high : value ceiling ≼ 1000000000 // 1
+unfolding ◌//◌ reals.Rational.Rat.leb ◌≼◌
+ceiling-high = tt
+
+pub ceiling-bar : Bar ceiling
+ceiling-bar = let low = ceiling-low in (lin low (reify atom) unfold follows in tt, ceiling-high, inr low)
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both a b h = grind_qf only h
+
+leb-is : (x y : ℚ) → leb x y ≡ true → x ≼ y
+leb-is x y h = elim (≤_dec x y) [
+    | inl le ↦ le
+    | inr not-le ↦ absurd (false≢true (sym (leb_no x y not-le) ∙ h))
+  ]
+
+usual-bar : (w : ℕ) → usual w ≡ true → Bar w
+usual-bar w h = go (leb (4722366482869645 // (2 ^ 72)) (value w)) refl h
+  where
+    low : ℚ
+    low = 4722366482869645 // (2 ^ 72)
+    go : (b : Bool) → leb low (value w) ≡ b → cond b (cond (leb (1000000000 // 1) (value w)) false true) false ≡ true → Bar w
+    go false e k = absurd (false≢true k)
+    go true e k = at (leb (1000000000 // 1) (value w)) refl k
+      where
+        at : (c : Bool) → leb (1000000000 // 1) (value w) ≡ c → cond c false true ≡ true → Bar w
+        at true f k = absurd (false≢true k)
+        at false f k = limit-bar w (leb-is low (value w) e, λ no. false≢true (sym f ∙ leb_yes _ _ no))
+
+pub served-bar : (x : Float) → to_bits x <ₙ 2 ^ 64 → served (to_bits x) ≡ true → Bar (to_bits (full x))
+served-bar x fit h = inf (eqb (to_bits x) infinity) refl
+  where
+    w : ℕ
+    w = to_bits x
+    rest : eqb w infinity ≡ false → (z : Bool) → zero? w ≡ z → Bar w
+    rest e true z =
+        let none : value w ≡ Q0 = zero-of w fit (grind (z)) in
+        (lin none (reify atom) unfold follows in tt, lin none (reify atom) unfold follows in tt, inl none)
+    rest e false z = usual-bar w (grind (h, e, z))
+    inf : (b : Bool) → eqb w infinity ≡ b → Bar (to_bits (cond b (from_bits ceiling) x))
+    inf true e = subst Bar (sym (word-bits ceiling omega)) ceiling-bar
+    inf false e = rest e (zero? w) refl
+
+-- The limit itself is not below 0, either.
+pub served-low : (x : Float) → to_bits x <ₙ 2 ^ 64 → served (to_bits x) ≡ true → Q0 ≼ value (to_bits x)
+served-low x fit h =
+    let b = served-bar x fit h in
+    let up = full-low x in
+    let low = b.0 in
+    lin (low & up) (reify atom) unfold follows in tt
+
+-- |n|, for a word n.
+pub size-bare : (n : ℕ) → n <ₙ 2 ^ 64 → Size (value n) (value (bare n))
+size-bare n h =
+    let cases : (n <ₙ 2 ^ 63) ⊎ (2 ^ 63 ≤ₙ n) = omega in
+    elim cases [
+      | inl low ↦
+        let e : bare n ≡ n = omega (low) in
+        let p = nonneg n low in
+        subst (λ x. Size (value n) (value x)) (sym e) (lin p (reify atom) unfold follows in tt, lin p (reify atom) unfold follows in tt)
+      | inr up ↦
+        let small : bare n <ₙ 2 ^ 63 = omega in
+        let e : bare n + 2 ^ 63 ≡ n = omega (h, up) in
+        let is : value n ≡ qneg (value (bare n)) = ap value (sym e) ∙ negated (bare n) small in
+        let p = nonneg (bare n) small in
+        (lin is (reify atom) unfold follows in tt, lin (is & p) (reify atom) unfold follows in tt)
+    ]
+
+-- ---- In a motion with one acceleration
+
+pub near-size : (x l : ℕ) → Near x l → Size (value x) (over 1 (10 ^ 12) (value l))
+near-size x l (inl h) =
+    let l0 : Q0 ≼ value l = let a = h.0 in let b = h.1 in lin (a & b) (reify atom) unfold follows in tt in
+    let a = h.0 in let b = h.1 in
+    (lin (a & l0) (reify atom) unfold follows in tt, lin (b & l0) (reify atom) unfold follows in tt)
+near-size x l (inr h) = (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt)
+
+-- A number above 0 times a time above 0 is not 0.
+pushes : (a : ℚ) (T : ℝ) → Q0 ≺ a → C.𝟘 C.≤ T → rat {R = ℝ} a C.* T ≡ C.𝟘 → T C.≤ C.𝟘
+pushes a T up T1 e =
+    let one : inv a ⊠ a ≡ 1 // 1 = ring (reify atom) (unfold alike in tt) ∙ mul-inv_of_pos a up in
+    R.lin (R.multiple (rat (inv a)) (R.of_≡ e) R.& R.multiple T (R.of_≡ (sym (rat-mul (inv a) a) ∙ ap rat one))) (reify R.atom) unfold R.follows in tt
+
+-- An acceleration that adds nothing in some time is none.
+resting : (a : ℚ) (T : ℝ) → C.𝟘 C.≤ T → ¬ (T C.≤ C.𝟘) → rat {R = ℝ} a C.* T ≡ C.𝟘 → a ≡ Q0
+resting a T T1 T0 e = elim (≤_dec a Q0) [
+    | inr up ↦ absurd (T0 (pushes a T up T1 e))
+    | inl low ↦ elim (≤_dec Q0 a) [
+        | inl high ↦ ≤_antisymm _ _ low high
+        | inr down ↦
+          let up : Q0 ≺ Q0 ⊟ a = λ bad. down (lin bad (reify atom) unfold follows in tt) in
+          let e' : rat {R = ℝ} (Q0 ⊟ a) C.* T ≡ C.𝟘 =
+              R.to_≡ (R.lin (R.of_≡ e R.& R.multiple T (R.of_≡ (rat-sub Q0 a))) (reify R.atom) unfold R.follows in tt) in
+          absurd (T0 (pushes (Q0 ⊟ a) T up T1 e'))
+      ]
+  ]
+
+-- What a product with the real time T says of one with the binary64 number before it.
+before-up : (a g : ℚ) (n : ℕ) (T : ℝ) → Q0 ≼ a → F n C.≤ T → rat {R = ℝ} a C.* T ≡ rat g → a ⊠ value n ≼ g
+before-up a g n T a0 le e =
+    rat_reflects _ _ (R.lin (rat_mono _ _ a0 R.✕ le R.& R.of_≡ e R.& R.of_≡ (rat-mul a (value n))) (reify R.atom) unfold R.follows in tt)
+
+before-down : (a g : ℚ) (n : ℕ) (T : ℝ) → a ≼ Q0 → F n C.≤ T → rat {R = ℝ} a C.* T ≡ rat g → g ≼ a ⊠ value n
+before-down a g n T a0 le e =
+    rat_reflects _ _ (R.lin (rat_mono _ _ a0 R.✕ le R.& R.of_≡ e R.& R.of_≡ (rat-mul a (value n))) (reify R.atom) unfold R.follows in tt)
+
+above : (T : ℝ) → ¬ (T C.≤ F 0) → ¬ (T C.≤ C.𝟘)
+above T h k = h (R.lin (k R.& R.of_≡ (ap rat zero-word)) (reify R.atom) unfold R.follows in tt)
+
+gone : Q0 ⊟ Q0 ≡ Q0
+gone = ring (reify atom) (unfold alike in tt)
+
+-- The speed v + a τ before the time t, in whose step it becomes w. It passes w by less than one binary64 number of the time.
+cruise : (v w a V τ : ℚ) (t : ℕ) (T : ℝ) → Size v (over 1 (10 ^ 12) V) → Size w (over 1 (10 ^ 12) V) → Size a (1000000000 // 1)
+    → (V ≡ Q0) ⊎ (4722366482869645 // (2 ^ 72) ≼ V) → Q0 ≺ τ → τ ≺ value t → t ≤ₙ last → In-step t T
+    → rat {R = ℝ} a C.* T ≡ rat (w ⊟ v) → Size (v ⊞ a ⊠ τ) (over 14 (10 ^ 13) V)
+cruise v w a V τ t T vs ws sa V-is τ0 τt small step e = elim (≤_dec (value t) Q0) [
+    | inl none ↦ absurd (τt (lin (none & total _ _ τ0) (reify atom) unfold follows in tt))
+    | inr some ↦ go (positive some)
+  ]
+  where
+    positive : Q0 ≺ value t → 0 <ₙ t
+    positive some = elim (at-zero t) [
+        | inl z ↦ absurd (some (subst (λ x. value x ≼ Q0) (sym z) (lin zero-word (reify atom) unfold follows in tt)))
+        | inr p ↦ p
+      ]
+      where
+        at-zero : (t : ℕ) → (t ≡ 0) ⊎ (0 <ₙ t)
+        at-zero t = omega
+    go : 0 <ₙ t → Size (v ⊞ a ⊠ τ) (over 14 (10 ^ 13) V)
+    go t0 = elim V-is [
+        | inl none ↦
+          let first : 0 <ₙ t = t0 in
+          let T0 : C.𝟘 C.≤ T = R.lin (rat_mono _ _ (nonneg (t ∸ 1) omega) R.& r_total _ _ (step.0 (t ∸ 1) omega)) (reify R.atom) unfold R.follows in tt in
+          let v0 : v ≡ Q0 = ≤_antisymm _ _ (lin (vs.1 & none) (reify atom) unfold follows in tt) (lin (vs.0 & none) (reify atom) unfold follows in tt) in
+          let w0 : w ≡ Q0 = ≤_antisymm _ _ (lin (ws.1 & none) (reify atom) unfold follows in tt) (lin (ws.0 & none) (reify atom) unfold follows in tt) in
+          let late = above T (step.0 0 first) in
+          let g0 : rat {R = ℝ} a C.* T ≡ C.𝟘 = e ∙ ap rat (ap (λ x. x ⊟ v) w0 ∙ ap (λ x. Q0 ⊟ x) v0 ∙ gone) in
+          let a0 = resting a T T0 late g0 in
+          let is : v ⊞ a ⊠ τ ≡ Q0 = ap (λ x. x ⊞ a ⊠ τ) v0 ∙ ap (λ x. Q0 ⊞ x ⊠ τ) a0 ∙ ring (reify atom) (unfold alike in tt) in
+          subst (λ x. Size x (over 14 (10 ^ 13) V)) (sym is) (lin none (reify atom) unfold follows in tt, lin none (reify atom) unfold follows in tt)
+        | inr low ↦
+          let n = t ∸ 1 in
+          let next : n + 1 ≡ t = omega (t0) in
+          let before = r_total _ _ (step.0 n (omega (t0))) in
+          let near : value t ≼ value n ⊞ value n ⊠ (1 // (2 ^ 52)) ⊞ tiny = subst (λ x. value x ≼ value n ⊞ value n ⊠ (1 // (2 ^ 52)) ⊞ tiny) next (close n (omega (next, small))) in
+          let t1 = total _ _ τt in
+          let τ1 = total _ _ τ0 in
+          elim (≤_dec Q0 a) [
+            | inl up ↦
+              let g = before-up a (w ⊟ v) n T up before e in
+              let most' : a ⊠ τ ≼ (w ⊟ v) ⊞ (w ⊟ v) ⊠ (1 // (2 ^ 52)) ⊞ a ⊠ tiny = lin (up ✕ t1 & up ✕ near & g) (reify atom) unfold follows in tt in
+              let less : Q0 ≼ a ⊠ τ = lin (up ✕ τ1) (reify atom) unfold follows in tt in
+              let a1 : a ⊠ tiny ≼ 1 // (2 ^ 1000) = lin sa.1 (reify atom) unfold follows in tt in
+              (lin (vs.0 & less & low) (reify atom) unfold follows in tt, lin (ws.1 & vs.0 & most' & a1 & low) (reify atom) unfold follows in tt)
+            | inr not-up ↦
+              let down = total _ _ not-up in
+              let g = before-down a (w ⊟ v) n T down before e in
+              let most' : (w ⊟ v) ⊞ (w ⊟ v) ⊠ (1 // (2 ^ 52)) ⊞ a ⊠ tiny ≼ a ⊠ τ = lin (down ✕ t1 & down ✕ near & g) (reify atom) unfold follows in tt in
+              let less : a ⊠ τ ≼ Q0 = lin (down ✕ τ1) (reify atom) unfold follows in tt in
+              let a1 : Q0 ⊟ (1 // (2 ^ 1000)) ≼ a ⊠ tiny = lin sa.0 (reify atom) unfold follows in tt in
+              (lin (ws.0 & vs.1 & most' & a1 & low) (reify atom) unfold follows in tt, lin (vs.1 & less & low) (reify atom) unfold follows in tt)
+          ]
+      ]
+-- ---- What such a joint keeps
+
+at-place : (i : input-Input) → placed i ≡ true → i.control ≡ Position
+at-place i h = go i.control h
+  where
+    go : (c : input-Control) → is-placed c ≡ true → c ≡ Position
+    go Position h = refl
+    go Velocity h = absurd (false≢true h)
+
+pub serves-speed : (i : input-Input) → placed i ≡ true → Ranged i → served (to_bits i.limits.v_max) ≡ true
+serves-speed i at h =
+    let v = to_bits i.limits.v_max in
+    let a = to_bits i.limits.a_max in
+    let j = to_bits i.limits.j_max in
+    let k = subst (λ c. extended-at c v a j ≡ true) (at-place i at) h.0.0 in
+    (both _ _ (both _ _ k).1).0
+
+pub serves-pull : (i : input-Input) → Ranged i → served (to_bits i.limits.a_max) ≡ true
+serves-pull i h = go i.control h.0.0
+  where
+    go : (c : input-Control) → extended-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max) ≡ true → served (to_bits i.limits.a_max) ≡ true
+    go Position k = (both _ _ (both _ _ (both _ _ k).1).1).0
+    go Velocity k = (both _ _ (both _ _ k).1).0
+
+-- The acceleration is below 1e9.
+low-pull : (i : input-Input) → start i <ₙ 2 ^ 64 → Ranged i → Size (value (start i)) (1000000000 // 1)
+low-pull i fit h = elim h.7 [
+    | inl z ↦ subst (λ x. Size x (1000000000 // 1)) (sym (zero-of (start i) fit (grind (z)))) (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+    | inr l ↦
+      let s = size-bare (start i) fit in
+      let up = total _ _ l.1 in
+      wide _ _ _ s up
+  ]
+
+pub drawn-coasted : (i : input-Input) (t : ℕ) (m : sample-Shared) → start i <ₙ 2 ^ 64 → Coasted i t m → Drawn (filled i) m
+drawn-coasted i t m fit (c, ends, t-is, one, aim, const, form) =
+    let r = c.0 in
+    let a = value (start i) in
+    let bar = served-bar i.limits.a_max r.0.2 (serves-pull i r) in
+    let A0 = bar.0 in
+    let near = near-size (start i) (to_bits (full i.limits.a_max)) r.9 in
+    let near' : Size a (top (filled i)) = wide _ _ _ near (lin A0 (reify atom) unfold follows in tt) in
+    (ap value ends.5, ap value ends.4, subst (λ x. Size x (top (filled i))) r.8 near',
+     λ at. (aim ∙ at, ap value (ends.3 ∙ ap (λ b. cond b (to_bits i.target.p) 0) at)),
+     λ τ τ0 τ1.
+       let den : value m.den ≡ 1 // 1 = ap value one.0.6 ∙ value-one in
+       let is = during m τ τ0 τ1 ∙ const τ τ0 (subst (λ x. τ ≼ value x) t-is (total _ _ τ1)) in
+       subst (λ x. Size x.0 (value m.den ⊠ top (filled i))) (sym is)
+         (subst (λ d. Size a (d ⊠ top (filled i))) (sym den) (wide _ _ _ near' (lin tt (reify atom) unfold follows in tt))))
+
+pub sped-coasted : (i : input-Input) (t : ℕ) (m : sample-Shared) → start i <ₙ 2 ^ 64 → t ≤ₙ last → placed i ≡ true → Arrives t i → Coasted i t m → Sped (filled i) m
+sped-coasted i t m fit small at (T, meets, step) (c, ends, t-is, one, aim, const, form) =
+    let r = c.0 in
+    let v = value (to_bits i.current.v) in
+    let w = value (to_bits i.target.v) in
+    let a = value (start i) in
+    let bar = served-bar i.limits.v_max r.0.1 (serves-speed i at r) in
+    let V0 = bar.0 in
+    let n = r.10 at in
+    let vs = near-size _ _ n.0 in
+    let ws = near-size _ _ n.1 in
+    let e : rat {R = ℝ} a C.* T ≡ rat (w ⊟ v) = R.to_≡ (R.lin (R.of_≡ meets.1 R.& R.of_≡ (rat-sub w v)) (reify R.atom) unfold R.follows in tt) in
+    (form, V0, wide _ _ _ ws (lin V0 (reify atom) unfold follows in tt), ap value ends.4, ap value ends.5,
+     λ τ τ0 τ1.
+       let den : value m.den ≡ 1 // 1 = ap value one.0.6 ∙ value-one in
+       let j0 : Q0 ≼ value m.j = total _ _ form.8 in
+       let τt = subst (λ x. τ ≺ value x) t-is τ1 in
+       let is = during m τ τ0 τ1 ∙ const τ τ0 (total _ _ τt) in
+       let s = cruise v w a (value (to_bits (full i.limits.v_max))) τ t T vs ws (low-pull i fit r) bar.2 τ0 τt small step e in
+       subst (λ x. Size x.1 (value m.den ⊠ value m.j ⊠ most (filled i))) (sym is)
+         (subst (λ d. Size (value m.j ⊠ (v ⊞ a ⊠ τ)) (d ⊠ value m.j ⊠ most (filled i))) (sym den)
+           (lin (j0 ✕ s.0) (reify atom) unfold follows in tt, lin (j0 ✕ s.1) (reify atom) unfold follows in tt)))

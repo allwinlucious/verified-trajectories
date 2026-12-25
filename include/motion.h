@@ -57,8 +57,8 @@ extern "C" {
 #define MOTION_KEPT 5
 /* Only for a joint with a limit that is INFINITY or 0 (motion_limits); not from motion_plan_axes. */
 #define MOTION_NO_MOTION 6 /* a limit is 0, and no motion of any duration keeps to the limits */
-/* Neither the acceleration nor the jerk is limited: there is no shortest motion. One case has one and gets this error too: a
- * joint that already moves at exactly v_max towards a target with that speed. */
+/* Neither the acceleration nor the jerk is limited, and no speed limit gives a shortest time: v_max is INFINITY too, or the
+ * control is MOTION_VELOCITY, which reads none. */
 #define MOTION_UNBOUNDED 7
 /* The fastest motion might need 1e9 or more where there is no limit; or what a limit of 0 keeps as it is, a speed or an
  * acceleration, is not from 1e-6 to below 1e9 in size. */
@@ -70,6 +70,9 @@ typedef struct {
 
 /* Limits in [1e-6, 1e9). MOTION_VELOCITY does not read v_max. For one joint each may instead be INFINITY, for no
  * limit, or 0, for what must never change: v_max = 0 is a joint that must not move, a_max = 0 one that keeps its speed.
+ * With a_max and j_max both INFINITY in MOTION_POSITION the speed jumps: the motion goes at v_max to the target. A sample at a jump
+ * gives the speed after it, at t = 0 already that of the motion and from the end on the target's, and the acceleration is 0.
+ * current.v does not change this motion, but has to be within v_max.
  * Other finite values are refused, also from 1e9 on. With j_max = INFINITY target.a must be 0 and current.a is not used.
  * motion_axis takes neither INFINITY nor 0. */
 typedef struct {
@@ -91,7 +94,7 @@ typedef struct {
  * by at most a relative 1e-12 in all. INFINITY stays INFINITY. Nothing is raised
  *   - for a current state that passes a limit by more than about 2.3e-13 (relative), the speeds above included,
  *   - in position control with a finite v_max above 999999999: give INFINITY there if no speed limit is meant,
- *   - with a limit of 0.
+ *   - for one joint with a limit of 0. In a group that limit stays 0, and the other limits are still raised.
  * In every cycle use motion_replan or a controller, not motion_plan: each plan uses up some of that room. */
 typedef struct {
     uint32_t control;
@@ -222,11 +225,13 @@ typedef struct {
  * null pointer is MOTION_INVALID_INPUT. It is proved that rule is not 0 exactly when motion_plan returns
  * MOTION_INVALID_INPUT for this input. For a joint that motion_plan_joints names with MOTION_INVALID_INPUT and that is
  * not MOTION_OFF, ask about its control, current, target and limits. Rule 0 for such a joint means that motion_plan takes it
- * alone, but not joints that arrive together: it has a limit that is 0, or neither an acceleration nor a jerk limit. */
+ * alone, but not joints that arrive together: a limit of 0 keeps its acceleration at a size that is not 0 and below 1e-6, or its speed or
+ * acceleration at 1e9 or more. */
 uint32_t motion_check(const motion_input *MOTION_RESTRICT input, motion_reason *MOTION_RESTRICT reason);
 
 /* Several joints. Each is at rest at `start` and comes to rest at `target`, all in one duration up to
- * rounding. Every limit has to be in [1e-6, 1e9); motion_plan_joints also takes joints without a limit. */
+ * rounding. Every limit has to be in [1e-6, 1e9), also for motion_check_axes and motion_shortest_times: a motion_trajectories has room
+ * only for the motions of the solver from rest to rest, which needs all three limits. motion_plan_joints takes infinite and zero limits. */
 #define MOTION_MAX_AXES 32
 
 typedef struct {
@@ -269,11 +274,13 @@ uint32_t motion_shortest_times(const motion_axes *MOTION_RESTRICT input, motion_
  * one group. A joint that is at rest at its target already stays there and is not part of it. The group arrives together in the
  * least time in which it can. A group of one joint takes its own fastest motion. Several joints with MOTION_LINE that
  * start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to
- * rounding. Otherwise the call is refused with MOTION_NO_LINE. In a larger group, and in a group
- * of one with a minimum duration or a cycle, a limit is in [1e-6, 1e9) or INFINITY, but not both a_max and j_max are INFINITY, and
- * none is 0: such a joint is refused with MOTION_INVALID_INPUT, or with the error of motion_plan if it has one. MOTION_LIMIT_RANGE is
+ * rounding. Otherwise the call is refused with MOTION_NO_LINE. Limits may be INFINITY or 0 in a
+ * group too. A limit of 0 can leave a joint one duration only: the group takes it, or gets MOTION_TRAJECTORY_DURATION without a joint
+ * if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in motion_plan, but not on a line. Position control
+ * without any limit is MOTION_UNBOUNDED in a group, also in the target state. MOTION_LIMIT_RANGE is
  * also for a group that might be faster with 1e9 or more where there is no limit, and whose other joints do not need the time by
- * themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there. */
+ * themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there,
+ * or if none of them has an acceleration or a jerk limit. */
 #define MOTION_TIME 0 /* arrives together with the group, in the least time in which all can */
 #define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
 #define MOTION_LINE 2 /* the group stays on the straight line between start and target, or the call is refused */
@@ -323,9 +330,10 @@ typedef struct {
  * Where some joint starts in motion and some target is in motion, the limits of all joints of the group may be raised to save a detour, all by the
  * same number of units in the last place, as motion_plan raises those of one. That includes a joint of the group that itself starts or arrives
  * at rest. Only a joint that starts more than about 2.3e-13 past a limit or, in position control, has a finite v_max above 999999999 keeps
- * its limits, and the others are raised all the same. Speed and acceleration then pass the limits by at most a relative 1e-12 in all, or
- * 2e-12 for a joint with MOTION_LINE and for one that starts more than about 2.3e-13 past a limit. No bound on the jerk of a joint of a moving
- * group is proved.
+ * its limits, and the others are raised all the same. A limit of 0 stays 0, and the other limits of its joint are raised. Speed and
+ * acceleration then pass the limits by at most a relative 1e-12 in all, or 2e-12 for a joint with MOTION_LINE, for one that starts more than
+ * about 2.3e-13 past a limit, and for one that goes on as it is because a limit is 0 or, in MOTION_VELOCITY, a_max and j_max are INFINITY.
+ * No bound on the jerk of a joint of a moving group is proved.
  *
  * `joint` may be null. Otherwise every call writes to it: after an error the place in `joints`, from 0 on, of a joint
  * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the count, a null pointer, a setting, or a group

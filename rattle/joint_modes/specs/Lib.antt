@@ -310,15 +310,28 @@ abbrev pub Unplanned : List joints-Joint → group-Pace → line-Error → Optio
 Unplanned js pace e None = Unarranged (crowd js) pace e None
 Unplanned js pace e (Some n) = (k : ℕ) × Place js k n × Unarranged (crowd js) pace e (Some k)
 
-abbrev pub no-group : line-Error → joints-Error
-no-group Refused-group = InvalidInput
-no-group Longer-group = TrajectoryDuration
-no-group Ranged-group = LimitRange
-no-group Unlined = NoLine
+-- Position control without any limit. Alone, such a joint has an answer only if it is in the target state; for a longer time it has none
+-- that is the right one, since any speed is as good as another.
+abbrev pub boundless : input-Input → Bool
+boundless i = is-position i.control && (eqb (to_bits i.limits.v_max) infinity && (eqb (to_bits i.limits.a_max) infinity && eqb (to_bits i.limits.j_max) infinity))
+
+abbrev pub boundless-one : Option joints-Joint → Bool
+boundless-one None = false
+boundless-one (Some j) = boundless j.input
+
+abbrev pub boundless-at : List joints-Joint → Option ℕ → Bool
+boundless-at js None = false
+boundless-at js (Some n) = boundless-one (get_elem? js n)
+
+abbrev pub no-group : Bool → line-Error → joints-Error
+no-group free Refused-group = cond free Unbounded InvalidInput
+no-group free Longer-group = TrajectoryDuration
+no-group free Ranged-group = LimitRange
+no-group free Unlined = NoLine
 
 abbrev pub Moving : List joints-Joint → List motion-Motion → group-Pace → Result joints-Plan joints-Fault → Type 1
 Moving js own pace (Ok p) = Travelled js own pace p
-Moving js own pace (Err f) = (e : line-Error) × (f.error ≡ no-group e) × Unplanned js pace e f.joint
+Moving js own pace (Err f) = (e : line-Error) × (f.error ≡ no-group (boundless-at js f.joint) e) × Unplanned js pace e f.joint
 
 abbrev pub Resting : List joints-Joint → List motion-Motion → Bool → Result joints-Plan joints-Fault → Type 1
 Resting js own line (Ok p) = Rested js own line p
@@ -331,7 +344,7 @@ Group-refused js pace e n =
     ((own : List motion-Motion) × Alones js own) × (lonely js pace ≡ false)
     × ◌⊎◌ {1, 1} ((e' : input-Error) × (e ≡ passed-on e') × (n ≡ None) × (free pace ≡ true)
           × ((line : Bool) × (together line js ≡ true) × PlannedAxes (members js) line (Err e')))
-        ((e' : line-Error) × (e ≡ no-group e') × (rests js pace ≡ false) × Unplanned js pace e' n)
+        ((e' : line-Error) × (e ≡ no-group (boundless-at js n) e') × (rests js pace ≡ false) × Unplanned js pace e' n)
 
 -- Why there are no motions, and which joint caused it. Every error names something that is wrong with the joints given, never
 -- only that no answer was found. Without a joint it is about the list or the group as a whole.
@@ -473,7 +486,7 @@ Keeps-own i tr =
          × (Zero (to_bits i.target.a) ⊎ ((Q0 ≼ v-limit i) × Size (v-target i) (target-limit i))))
 
 -- What a motion in a group keeps, for the same request: the limits of `plan` from the first instant on, the speed limit until the end or as
--- long as nothing accelerates it, and its own target, which is held from the end on.
+-- long as nothing accelerates it, and its own target, which is held from the end on. Its speed jumps only without both other limits.
 abbrev pub Keeps-shared : input-Input → sample-Shared → Type 0
 Keeps-shared i m =
     S.Formed m × Accelerates (Shared m) (over 2 (10 ^ 12) (a-limit i))
@@ -481,6 +494,7 @@ Keeps-shared i m =
        → Speeds (Shared m) (over 2 (10 ^ 12) (v-limit i)) × (Q0 ≼ v-limit i) × Size (v-target i) (over 2 (10 ^ 12) (v-limit i))
          × (S.has-target m ≡ true) × (value m.pf ≡ p-target i))
     × (value m.af ≡ a-target i) × (value m.vf ≡ v-target i)
+    × (m.kind ≡ 4 → (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity))
 
 abbrev pub Keeps-motion : input-Input → motion-Motion → Type 0
 Keeps-motion i (Own tr) = Keeps-own i tr

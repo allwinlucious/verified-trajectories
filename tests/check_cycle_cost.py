@@ -93,7 +93,7 @@ SHARES = 1000
 # The same at count 0, the start, where `exact` of shared_motion takes a branch of its own. Their names begin with STARTED.
 STARTS = 40
 STARTED = "share-start-"
-CODES = {"ok", "InvalidInput", "TrajectoryDuration", "Line", "SpeedLimit"}
+CODES = {"ok", "InvalidInput", "TrajectoryDuration", "Line", "SpeedLimit", "NoMotion", "Unbounded", "LimitRange"}
 
 
 def bits(x):
@@ -186,6 +186,10 @@ def cases():
     for i in range(STARTS):
         *motion, _, cycle = share(shares, i).split()
         out.append(f"{STARTED}{i} share {' '.join(motion)} 0 {cycle} {REPEATS}")
+    # The kind with a constant speed that jumps, which needs neither an acceleration nor a jerk limit.
+    jumps = random.Random(20261229)
+    for i in range(STARTS):
+        out.append(f"share-jump-{i} share 4 {share(jumps, 1).split(maxsplit=1)[1]} {REPEATS}")
     return out
 
 

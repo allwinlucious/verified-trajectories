@@ -107,7 +107,7 @@ def refusals():
     yield dict(ok, v_max=[1.0, -1.0]), bad
     yield dict(ok, j_max=[1.0, 1e9]), bad
     yield dict(ok, v_max=[0.0, 1.0]), motion.NoMotion
-    yield dict(ok, a_max=[math.inf, 1.0], j_max=[math.inf, 1.0]), motion.Unbounded
+    yield dict(ok, v_max=[math.inf, 1.0], a_max=[math.inf, 1.0], j_max=[math.inf, 1.0]), motion.Unbounded
     yield dict(ok, a_max=[1.0, math.nan]), bad
     yield dict(ok, start=[0.0, math.nan]), bad
     yield dict(ok, target=[math.inf, 1.0]), bad

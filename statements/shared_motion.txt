@@ -59,6 +59,33 @@ const ONE: u64 =
   ensures ends { specs.Ends result p q.1 0 0 q.2 0 }
   ensures keeps { specs.KeepsVelocityPlain t q found result }
   ensures formed { specs.Formed result }
+#[total] pub fn position_jumps(t: u64, q: plain::Joint, v: u64, w: u64, found:(bool, u64)) -> Shared
+  requires { specs.Levels t q found
+  × (q.0 ≡ true)
+  × specs.Finite v
+  × specs.Finite w }
+  ensures words { specs.Levelled 4 t specs.ONE found result }
+  ensures ends { specs.Ends result q.1 v 0 q.2 w 0 }
+  ensures keeps { specs.KeepsPositionJumps t q found result }
+  ensures formed { specs.Formed result }
+#[total] pub fn coast(placed: bool, t: u64, from:(u64, u64, u64), to:(u64, u64, u64)) -> Shared
+  requires
+    { (t ≤ 4664418596095524864)
+  × specs.Finite from.0
+  × specs.Finite from.1
+  × specs.Finite from.2
+  × specs.Finite to.0
+  × specs.Finite to.1
+  × specs.Finite to.2 }
+  requires held { specs.Rated from.2 }
+  requires same { placed ≡ true → specs.value from.2 ≡ specs.value 0 → specs.value from.1 ≡ specs.value to.1 }
+  ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
+  ensures time { (result.t ≡ t)
+  × specs.Itself result
+  × (result.kind ≤ 3) }
+  ensures target { specs.has-target result ≡ placed }
+  ensures constant { specs.Constant t from.0 from.1 from.2 result }
+  ensures formed { specs.Formed result }
 
 == rattle/shared_motion/src/lib.rt
 #![targets("x86_64-linux")]
@@ -296,10 +323,14 @@ abbrev pub pulled : sample-Shared → ℚ → State3
 pulled m s =
   advance Q0 s (signed (is-down m) (value m.l0), value m.j ⊠ value m.rv, (6 // (2 ^ 0)) ⊠ (value m.j ⊠ value
   m.j ⊠ value m.rp))
+abbrev pub gliding : sample-Shared → ℚ → State3
+gliding m s =
+  advance Q0 s (Q0, value m.j ⊠ signed (is-down m) (value m.l0), (6 // (2 ^ 0)) ⊠ (value m.j ⊠ value m.j ⊠
+  value m.rp))
 abbrev pub reference : sample-Shared → ℚ → State3
 reference m s =
-  cond (eqb m.kind 0) (blended m s) (cond (eqb m.kind 1) (levelled m s) (cond (eqb m.kind 2) (sped m s) (
-  pulled m s)))
+  cond (eqb m.kind 0) (blended m s) (cond (eqb m.kind 1) (levelled m s) (cond (eqb m.kind 2) (sped m s) (cond (
+  eqb m.kind 3) (pulled m s) (gliding m s))))
 abbrev pub square : sample-Shared → ℚ
 square m =
   (6 // (2 ^ 0)) ⊠ (value m.j ⊠ value m.j)
@@ -313,16 +344,22 @@ times-den m x =
   (value m.den ⊠ x.0, value m.den ⊠ x.1, value m.den ⊠ x.2)
 abbrev pub has-target : sample-Shared → Bool
 has-target m =
-  cond (eqb m.kind 0) true (eqb m.kind 2)
+  cond (eqb m.kind 0) true (cond (eqb m.kind 2) true (eqb m.kind 4))
 abbrev pub arrived : sample-Shared → State3
 arrived m =
   let x =
   times-den m (scaled (value m.j) (value m.pf) (value m.vf) (value m.af)) in
   (x.0, x.1, cond (has-target m) x.2 (own m (reference m (whole m))) .2)
+abbrev pub going : sample-Shared → ℚ → State3
+going m t =
+  cond (leb (value m.t) t) (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (own m (reference m (value
+  m.j ⊠ t)))
+abbrev pub begun : sample-Shared → ℚ → State3
+begun m t =
+  cond (eqb m.kind 4) (going m t) (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))
 abbrev pub exact : sample-Shared → ℚ → State3
 exact m t =
-  cond (leb t Q0) (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0))) (cond (leb (value
-  m.t) t) (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (own m (reference m (value m.j ⊠ t))))
+  cond (leb t Q0) (begun m t) (going m t)
 abbrev pub Four : (a b c d : ℕ) → Type 0
 Four a b c d =
   Finite a
@@ -331,7 +368,7 @@ Four a b c d =
   × Finite d
 abbrev pub Named : sample-Shared → Type 0
 Named m =
-  (m.kind ≤ 3)
+  (m.kind ≤ 4)
   × (m.down ≤ 1)
   × (m.h0 ≤ 5)
   × (m.kind ≡ 0 → m.l0 ≤ 5)
@@ -506,4 +543,17 @@ abbrev pub KeepsVelocityPlain : (t : ℕ) → P.JointV → P.RowV → sample-Sha
 KeepsVelocityPlain t (g, v, w, b, f, c, a) (down, x) m =
   ((s : ℚ) → Q0 ≼ s → s ≼ whole m → Size (along m s) .0 (value a))
   × Size ((along m (whole m)) .1 ⊟ value m.j ⊠ value w) (P.gap x ⊠ value t)
+abbrev pub KeepsPositionJumps : (t : ℕ) → P.JointV → P.RowV → sample-Shared → Type 0
+KeepsPositionJumps t (g, p, q, b, f, c, a) (down, x) m =
+  ((s : ℚ) → Q0 ≼ s → s ≼ whole m → ((along m s) .0 ≡ Q0)
+  × Size (along m s) .1 (value m.j ⊠ value a))
+  × Size ((along m (whole m)) .2 ⊟ square m ⊠ value q) (square m ⊠ (P.gap x ⊠ value t))
+abbrev pub Constant : (t p v a : ℕ) → sample-Shared → Type 0
+Constant t p v a m =
+  (τ : ℚ) → Q0 ≺ τ → τ ≼ value t → along m (value m.j ⊠ τ) ≡ scaled (value m.j) (value p ⊞ value v ⊠ τ ⊞ (1 //
+  (2 ^ 1)) ⊠ (value a ⊠ (τ ⊠ τ))) (value v ⊞ value a ⊠ τ) (value a)
+abbrev pub Rated : ℕ → Type 0
+Rated a =
+  (value a ≡ Q0)
+  ⊎ P.Limit (a % 9223372036854775808)
 

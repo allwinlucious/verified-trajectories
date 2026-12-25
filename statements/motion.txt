@@ -68,7 +68,7 @@ use crate::sample::{ Trajectory, at, summed, toward, wellformed };
 #![dialect(Rattle)]
 use ramps::input::{ finite, limit, within };
 use ramps::nat::{ at_most, decode };
-use unlimited::plan::{ Answer, Error as Refusal, position, trapezoid, velocity_counted };
+use unlimited::plan::{ Answer, Error as Refusal, leap, position, trapezoid, velocity_counted };
 use crate::input::{ Control, Error, Input };
 use crate::plan::{ INFINITY, near, relaxed, settled, zero };
 use crate::sample::Trajectory;
@@ -79,7 +79,7 @@ const ONE: u64 =
   ensures { result ≡ specs.served l }
 #[total] pub fn extended(input: &Input) -> bool
   ensures { result ≡ specs.extended input.now }
-#[total] pub(crate) fn frozen(input: &Input) -> bool
+#[total] pub fn frozen(input: &Input) -> bool
   ensures { result ≡ specs.frozen input.now }
 #[total] pub(crate) fn speeding(input: &Input) -> u64
   ensures { specs.Speeding input.now result }
@@ -185,7 +185,7 @@ const ONE: u64 =
 #[total] pub fn zero(x: u64) -> bool
   ensures { result ≡ true → specs.Zero x }
   ensures back { result ≡ false → ¬ (specs.Zero x) }
-#[total] pub(crate) fn near(x: u64, a: u64) -> bool
+#[total] pub fn near(x: u64, a: u64) -> bool
   ensures { result ≡ true → specs.Near x a }
   ensures back { result ≡ false → ¬ (specs.Near x a) }
 #[total] pub fn relaxed(x: u64, a: u64) -> u64
@@ -1571,6 +1571,42 @@ Slid i (Err e) (Err e') =
   e' ≡ told e
 Slid i _ _ =
   ⊥
+abbrev pub Leapt : input-Input → ℕ → Result sample-Trajectory input-Error → Type 1
+Leapt i speed (Ok tr) =
+  Limit speed
+  × ((b : ℕ)
+  × (T : ℕ)
+  × U.Leap (to_bits i.current.p) (to_bits i.target.p) (to_bits i.target.v) speed (Some (b, T))
+  × Holds tr 2 0 (to_bits i.current.p) b 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one 0
+  0 T 0 0 0)
+Leapt i speed (Err TrajectoryDuration) =
+  Limit speed
+  × U.Leap (to_bits i.current.p) (to_bits i.target.p) (to_bits i.target.v) speed None
+Leapt i speed (Err Unbounded) =
+  Lift (speed ≡ infinity)
+Leapt i speed (Err LimitRange) =
+  Lift ((¬ (Limit speed))
+  × (speed ≢ infinity))
+Leapt i speed (Err InvalidInput) =
+  Lift ⊥
+Leapt i speed (Err NoMotion) =
+  Lift ⊥
+abbrev pub Slides : input-Input → ℕ → Result (plan-Answer U.Phases) plan-Error → Result sample-Trajectory
+  input-Error → Type 1
+Slides i speed (Err UEndless) r =
+  Leapt i speed r
+Slides i speed (Err UBad) r =
+  Lift (Slid i (Err UBad) r)
+Slides i speed (Err URange) r =
+  Lift (Slid i (Err URange) r)
+Slides i speed (Err UNone) r =
+  Lift (Slid i (Err UNone) r)
+Slides i speed (Err ULong) r =
+  Lift (Slid i (Err ULong) r)
+Slides i speed (Err UJerkless) r =
+  Lift (Slid i (Err UJerkless) r)
+Slides i speed (Ok ans) r =
+  Lift (Slid i (Ok ans) r)
 abbrev pub Turning : input-Input → Result (plan-Answer U.Phases) plan-Error → Result sample-Trajectory
   input-Error → Type 0
 Turning i (Ok Still) (Ok tr) =
@@ -1647,7 +1683,7 @@ OpenedAt Position true i r =
   × ((ans : Result (plan-Answer U.Phases) plan-Error)
   × U.Trapezoid (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits
   i.target.a) speed (to_bits i.limits.a_max) ans
-  × Slid i ans r)
+  × Slides i speed ans r)
 OpenedAt Position false i r =
   (speed : ℕ)
   × Speeding i speed
@@ -1973,6 +2009,22 @@ SteadyKeeps i tr =
   × Ends-v tr (v-target i) ((1 // (2 ^ 52)) ⊠ mag (change i) ⊞ (3 // (2 ^ 1074)) ⊠ mag (value tr.a0))
   × (i.control ≡ Position → Lasting tr (λ T. Ends-p tr (p-target i) ((1 // (2 ^ 50)) ⊠ sizes ⊠ T ⊞ (1 // (2 ^
   1000)) ⊠ (sizes ⊞ unity))))
+abbrev pub leaps : input-Input → Type 0
+leaps i =
+  (i.control ≡ Position)
+  × (eqb (to_bits i.limits.j_max) infinity ≡ true)
+  × (to_bits i.limits.a_max ≡ infinity)
+  × (to_bits i.limits.v_max ≢ infinity)
+abbrev pub LeapKeeps : input-Input → sample-Trajectory → Type 0
+LeapKeeps i tr =
+  let sizes =
+  mag (value tr.v0) ⊞ mag (value tr.v0) in
+  leaps i
+  × ((t : ℚ) → Q0 ≼ t → value tr.j ⊠ t ≼ length-of tr → (exact tr t) .0 ≡ value tr.a0)
+  × Ends-a tr (a-target i) Q0
+  × Ends-v tr (value tr.v0) Q0
+  × Lasting tr (λ T. Ends-p tr (p-target i) ((1 // (2 ^ 50)) ⊠ sizes ⊠ T ⊞ (1 // (2 ^ 1000)) ⊠ (sizes ⊞ unity)
+  ))
 abbrev pub under : input-Input → ℕ → ℕ → input-Input
 under i v a =
   record { control =
@@ -2001,7 +2053,8 @@ OpenKeeps i tr =
   TargetKept i tr
   × (StillKeeps i tr
   ⊎ (SteadyKeeps i tr
-  ⊎ SolvedKeeps i tr))
+  ⊎ (LeapKeeps i tr
+  ⊎ SolvedKeeps i tr)))
 abbrev pub KeepsFor : Bool → input-Input → sample-Trajectory → Type 0
 KeepsFor false i tr =
   Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr

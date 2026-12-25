@@ -7,17 +7,18 @@ from RattleGenerated.Prelude use
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, least, negative-is, room, plain-rate, turned-rate, no-rate, six-pos, sized-at, strip-next
 from Rattle.shared_motion.specs use
-    Held, Phase, Sized, State3, advance, at, arrived, own, reference, scaled, sign, state-is, strip, times-den, walk-is, value
+    begun, exact, going, Held, Phase, Sized, State3, advance, at, arrived, own, reference, scaled, sign, state-is, strip, times-den, walk-is, value
 from Rattle.shared_motion.crate.needs use
     phases-negative-returns-goal, phases-add-returns-goal, phases-add-returns-clause-size-goal, sample-walk-at_most-requires-goal, sample-walk-returns-then-at_most-goal,
     sample-walk-returns-then-at_most-clause-size-goal, sample-walk-advance-2-requires-clause-unnamed-1-goal,
     sample-walk-advance-2-requires-clause-reach-goal, sample-walk-set_sub-requires-clause-unnamed-1-goal,
     sample-walk-set_sub-requires-clause-room-goal, sample-walk-walk-requires-clause-unnamed-1-goal,
     sample-walk-walk-requires-clause-room-goal, sample-walk-walk-requires-clause-reach-goal, sample-walk-returns-goal, sample-rate-returns-goal,
-    sample-drift-returns-goal, sample-exact-returns-then-at_most-goal, sample-exact-returns-then-at_most-2-goal, sample-exact-returns-goal,
+    sample-drift-returns-goal, sample-exact-returns-then-at_most-goal, sample-exact-returns-then-kind-eq4-goal, sample-going-returns-then-at_most-goal, sample-going-returns-goal, sample-exact-returns-goal,
     sample-read-toward-got_v-requires-clause-positive-goal, sample-read-toward-got_p-requires-clause-positive-goal
 from Rattle.shared_motion.crate.proofs.Phases use sized-more, strip-more
 from RattleFloats.Solve.Rat use alike, atom, ring
+from Rattle.shared_motion.types use sample-Shared
 from native.Rat use mul-pos
 from native.List use get_elem?, set, take
 from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
@@ -154,27 +155,48 @@ sample-drift-returns known =
      known.set_plus-3.ensures.value ∙ (λ i. (known.set_plus-2.ensures.value ∙ ap (λ z. q ⊞ z) run) i ⊞ bend i)
        ∙ ring (reify atom) (unfold alike in tt))
 
+-- What `exact` is, by whether the time is past the start and whether the speed jumps there.
+begins : (m : sample-Shared) (t : ℚ) → leb t Q0 ≡ true → eqb m.kind 4 ≡ false → times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)) ≡ exact m t
+begins m t e k =
+    sym (ap (λ c. cond c (begun m t) (going m t)) e ∙ ap (λ c. cond c (going m t) (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))) k)
+
+on : (m : sample-Shared) (t : ℚ) → leb t Q0 ≡ false → going m t ≡ exact m t
+on m t e = sym (ap (λ c. cond c (begun m t) (going m t)) e)
+
+jumps : (m : sample-Shared) (t : ℚ) → eqb m.kind 4 ≡ true → going m t ≡ exact m t
+jumps m t k = pick (leb t Q0)
+  where
+    pick : (b : Bool) → going m t ≡ cond b (begun m t) (going m t)
+    pick true = sym (ap (λ c. cond c (going m t) (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))) k)
+    pick false = refl
+
+pub sample-exact-returns-then-kind-eq4 {𝓁} : sample-exact-returns-then-kind-eq4-goal {𝓁}
+sample-exact-returns-then-kind-eq4 known =
+    subst (state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0)
+      (jumps known.args.m.now known.args.t.now.0 (grind (known.if-kind-eq4.is))) known.going.ensures.value
+
 pub sample-exact-returns-then-at_most {𝓁} : sample-exact-returns-then-at_most-goal {𝓁}
 sample-exact-returns-then-at_most known =
     let zeroed : known.borrow-set_constant.new.0 ≡ Q0 = known.set_constant.ensures.value in
     let e = leb_yes known.args.t.now.0 Q0 (subst (λ o. known.args.t.now.0 ≼ o) zeroed (known.at_most.ensures.value known.if-at_most.is)) in
     let m = known.args.m.now in
     let t = known.args.t.now.0 in
-    subst (λ c. state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0
-                (cond c (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))
-                  (cond (leb (value m.t) t) (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (own m (reference m (value m.j ⊠ t)))))) (sym e)
-      known.whole.ensures.value
+    subst (state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0) (begins m t e (grind (known.if-kind-eq4.is))) known.whole.ensures.value
 
 started : (o t : ℚ) → o ≡ Q0 → o ≺ t → leb t Q0 ≡ false
 started o t e h = leb_no t Q0 (subst (λ y. y ≺ t) e h)
 
-pub sample-exact-returns-then-at_most-2 {𝓁} : sample-exact-returns-then-at_most-2-goal {𝓁}
-sample-exact-returns-then-at_most-2 known =
+pub sample-exact-returns {𝓁} : sample-exact-returns-goal {𝓁}
+sample-exact-returns known =
     let e = started known.borrow-set_constant.new.0 known.args.t.now.0 known.set_constant.ensures.value (known.at_most.ensures.back known.if-at_most.is) in
+    subst (state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0) (on known.args.m.now known.args.t.now.0 e) known.going-2.ensures.value
+
+pub sample-going-returns-then-at_most {𝓁} : sample-going-returns-then-at_most-goal {𝓁}
+sample-going-returns-then-at_most known =
     let m = known.args.m.now in
     let t = known.args.t.now.0 in
     let d = known.set_decode.ensures.value in
-    let f = leb_yes (value m.t) t (subst (λ y. y ≼ t) d (known.at_most-2.ensures.value known.if-at_most-2.is)) in
+    let f = leb_yes (value m.t) t (subst (λ y. y ≼ t) d (known.at_most.ensures.value known.if-at_most.is)) in
     let x = known.arrived.ensures.value in
     let X = known.borrow-arrived-then-at_most-3.new.0 in
     let W = known.borrow-arrived.new.0 in
@@ -188,26 +210,19 @@ sample-exact-returns-then-at_most-2 known =
     let V = known.args.ow.new.0 in
     let P = known.args.oq.new.0 in
     subst (λ c. state-is N V P
-                (cond c (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))
-                  (cond (leb (value m.t) t) (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (own m (reference m (value m.j ⊠ t)))))) (sym e)
-      (subst (λ c. state-is N V P
                   (cond c (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (own m (reference m (value m.j ⊠ t))))) (sym f)
-        (subst (state-is N V P) is (subst (λ (z : ℚ × ℕ × ℕ × ℕ). state-is z.0 V P (advance Q0 known.borrow-set_times.new.0 (X, W, Q))) (sym known.end-ox) r)))
+        (subst (state-is N V P) is (subst (λ (z : ℚ × ℕ × ℕ × ℕ). state-is z.0 V P (advance Q0 known.borrow-set_times.new.0 (X, W, Q))) (sym known.end-ox) r))
 
-pub sample-exact-returns {𝓁} : sample-exact-returns-goal {𝓁}
-sample-exact-returns known =
-    let e = started known.borrow-set_constant.new.0 known.args.t.now.0 known.set_constant.ensures.value (known.at_most.ensures.back known.if-at_most.is) in
+pub sample-going-returns {𝓁} : sample-going-returns-goal {𝓁}
+sample-going-returns known =
     let m = known.args.m.now in
     let t = known.args.t.now.0 in
     let d = known.set_decode.ensures.value in
-    let f = leb_no (value m.t) t (subst (λ y. t ≺ y) d (known.at_most-2.ensures.back known.if-at_most-2.is)) in
+    let f = leb_no (value m.t) t (subst (λ y. t ≺ y) d (known.at_most.ensures.back known.if-at_most.is)) in
     let l : known.borrow-set_times-2.new.0 ≡ value m.j ⊠ t = known.set_times-2.ensures.value ∙ ap (λ y. y ⊠ t) known.requires.0 in
     subst (λ c. state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0
-                (cond c (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))
-                  (cond (leb (value m.t) t) (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (own m (reference m (value m.j ⊠ t)))))) (sym e)
-      (subst (λ c. state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0
                   (cond c (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (own m (reference m (value m.j ⊠ t))))) (sym f)
-        (subst (λ s. state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0 (own m (reference m s))) l known.own.ensures.value))
+        (subst (λ s. state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0 (own m (reference m s))) l known.own.ensures.value)
 
 pub sample-rate-returns {𝓁} : sample-rate-returns-goal {𝓁}
 sample-rate-returns known =
