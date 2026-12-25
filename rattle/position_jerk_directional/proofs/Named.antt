@@ -1,0 +1,81 @@
+-- The input accelerations are words, up to their signs.
+from Rattle.position_jerk_directional.specs.Model use other, oriented, Side
+from Rattle.position_jerk_directional.specs.Solve use magnitude, top, value
+from Rattle.position_jerk_directional.crate.proofs.Cells use V0, Word
+from Rattle.position_jerk_directional.crate.proofs.Decide use less_by, negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Grid use cases, F, le_mono, V
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Proofs.Fractions use //_mono, //_same
+from RattleFloats.Proofs.Real use ≤_trans
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, ◌//◌, neg as qneg
+from Prim.Native.Nat use ℕ, ◌^◌, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from native.Bool use ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- A number whose size is that of a word.
+abbrev pub Named : ℝ → Type 1
+Named y = (m : ℕ) × (m ≪ top) × ((y ≡ V m) ⊎ (y ≡ neg (V m)))
+
+pub named_word : (y : ℝ) → Named y → 𝟘 ≤ y → Word y
+named_word y (m, small, inl e) y0 = (m, small, sym e)
+named_word y (m, small, inr e) y0 = (m, small, ≤_antisymm _ _ (lin (y0 & of_≡ e) (reify atom) unfold follows in tt) (lin (V0 m small & y0 & of_≡ e) (reify atom) unfold follows in tt))
+
+pub named_neg : (y : ℝ) → Named y → Named (neg y)
+named_neg y (m, small, inl e) = (m, small, inr (ap neg e))
+named_neg y (m, small, inr e) = (m, small, inl (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)))
+
+F_top : F top ≡ rat ((2 ^ 44) // 1)
+F_top = ap rat (//_same (2 ^ 52) (2 ^ 8) (2 ^ 44) 1 (pow_pos 8) omega omega)
+
+pub V_top : V top ≡ rat (3 // 1) * rat ((2 ^ 44) // 1)
+V_top = ap (λ q. rat (3 // 1) * q) F_top
+
+-- A number is less than 2^44 when it is at most a cap that is.
+far : rat {R = ℝ} (1000000000 // 1) < rat ((2 ^ 44) // 1)
+unfolding ◌//◌ leb
+far = leb_false ((2 ^ 44) // 1) (1000000000 // 1) refl
+
+short : (m : ℕ) → m ≪ 2 ^ 63 → F m ≤ rat (1000000000 // 1) → m ≪ top
+short m small h = elim (cases top m) [
+    | inr lt ↦ lt
+    | inl le ↦ absurd (not-lt_of_≤ _ _ (lin (le_mono top m le omega & of_≡ F_top & h) (reify atom) unfold follows in tt) far)
+  ]
+
+-- A word at most the cap in size.
+pub named : (x : ℕ) (cap : ℝ) → x ≪ 2 ^ 64 → neg cap ≤ 𝕣 (value x) → 𝕣 (value x) ≤ cap → cap ≤ rat (1000000000 // 1) → Named (rat (3 // 1) * 𝕣 (value x))
+named x cap x64 lo hi c = elim (cases (2 ^ 63) x) [
+    | inr small ↦ (x, short x small (≤_trans _ _ _ hi c), inl refl)
+    | inl big ↦
+      let m = x ∸ 2 ^ 63 in
+      let ml : m ≪ 2 ^ 63 = omega in
+      let e1 : value x ≡ qneg (magnitude m) = ap (λ q. cond q (magnitude x) (qneg (magnitude m))) ((ltb-eq-false_iff x (2 ^ 63)).1 big) in
+      let e2 : value m ≡ magnitude m = ap (λ q. cond q (magnitude m) (qneg (magnitude (m ∸ 2 ^ 63)))) ((ltb-eq-true_iff m (2 ^ 63)).1 ml) in
+      let e : 𝕣 (value x) ≡ neg (F m) = ap 𝕣 e1 ∙ negq (magnitude m) ∙ ap (λ q. neg (𝕣 q)) (sym e2) in
+      (m, short m ml (lin (lo & c & of_≡ e) (reify atom) unfold follows in tt), inr (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)))
+  ]
+
+-- The accelerations of a side are those of the problem, up to their signs, and its two limits of
+-- the acceleration are words.
+abbrev pub Both : Side → Type 1
+Both s = Named (𝕣 s.3) × Named (𝕣 s.4) × Word (𝕣 s.5) × Word (𝕣 s.6)
+
+flip : (q : ℚ) → Named (𝕣 q) → Named (𝕣 (qneg q))
+flip q h = subst Named (sym (negq q)) (named_neg (𝕣 q) h)
+
+pick_side : (c : Bool) (s t : Side) → Both s → Both t → Both (cond c s t)
+pick_side true s t hs ht = hs
+pick_side false s t hs ht = ht
+
+pub oriented_both : (s : Side) → Both s → Both (oriented s)
+oriented_both s (hb, hf, ha, ha') = pick_side _ _ _ (flip s.4 hf, flip s.3 hb, ha', ha) (hb, hf, ha, ha')
+
+pub other_both : (s : Side) → Both s → Both (other s)
+other_both s (hb, hf, ha, ha') = pick_side _ _ _ (hf, hb, ha, ha') (flip s.3 hb, flip s.4 hf, ha', ha)

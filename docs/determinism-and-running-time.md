@@ -52,7 +52,7 @@ bound of the width of the first bracket, `2·10^17` to `9.2·10^18` probes. The 
 
 | Bracket of the first call | Rule | Probes at most |
 |---|---|---:|
-| `(0, word of 2^44)`: `ramps`, `position_jerk_state`, `position_jerk_general` | eightfold | 85 |
+| `(0, word of 2^44)`: `ramps`, `position_jerk_state`, `position_jerk_general`, `position_jerk_directional` | eightfold | 85 |
 | `(0, word of ∞)`: `motion`'s `sample` and `duration` | eightfold | 88 |
 | `(0, word of 1e9)` and `(0, word of 8192)`: `multi_axis` | eightfold | 84 |
 | `(word of 1e-6, word of 1e9)`: `multi_axis`, the speed along a line | eightfold | 78 |
@@ -160,6 +160,11 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | position_jerk_general | `src/solve.rt` | `find_time` | recursion | 1 | `hi - lo` | 85 probes | one `arrive`: straight-line exact arithmetic, not counted |
 | position_jerk_general | `src/near_solve.rt` | `find` | recursion | 1 | `hi - lo` | 85 probes | the same on enclosures: constant work |
 | position_jerk_general | `src/near_solve.rt` | `find_time` | recursion | 1 | `hi - lo` | 85 probes | the same on enclosures: constant work |
+| position_jerk_directional | `src/check.rt` | `place` | loop | 1 | the range | 8 | one `jumps_from`: straight-line exact arithmetic, not counted |
+| position_jerk_directional | `src/timing.rt` | `main` | loop | 9 | the lines read, the cases, the runs | as many as asked for | a program that measures times, not a part of the library |
+| position_jerk_directional | `src/guess.rt` | `time` | loop | 1 | the range | 62 | one test in f64, straight-line |
+| position_jerk_directional | `src/solve.rt` | `find` | recursion | 1 | `hi - lo`: `4.8·10^18` | 85 probes | `decode`, `times`, `sub`, and compares with squares, sizes up to `10^8` |
+| position_jerk_directional | `src/solve.rt` | `find_time` | recursion | 1 | `hi - lo` | 85 probes | one `arrive`: straight-line exact arithmetic, not counted |
 | brake | `src/guess.rt` | `careful` | loop | 2 | the ranges | 16 and 4 | float |
 | brake | `src/nat.rt` | `add_mul` | recursion | 1 | `length x + length y` | the longer length, plus 1; **not a jump**: one frame per word | one multiply-add, one `push` |
 | brake | `src/nat.rt` | `mul` | recursion | 1 | `length x` | the same; not a jump | one `add_mul` over `y` and the partial product |

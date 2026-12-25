@@ -1,0 +1,247 @@
+-- From a sound row in scaled units to the motion of the input.
+from Rattle.position_jerk_directional.specs.Contract use Arrives, phases, real, signed, slack, total
+from Rattle.position_jerk_directional.specs.Model use Side
+from Rattle.position_jerk_directional.specs.Motion use Follows
+from Rattle.position_jerk_directional.specs.Solve use turn, value, Words
+from Rattle.position_jerk_directional.crate.proofs.Attain use Calm
+from Rattle.position_jerk_directional.crate.proofs.Cells use Word
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_directional.crate.proofs.Decide use 𝕣
+from Rattle.position_jerk_directional.crate.proofs.Drive use cruised, straight
+from Rattle.position_jerk_general.specs.Lemmas.Grid use tiny, V, ε
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, which
+from Rattle.position_jerk_directional.crate.proofs.Rounding use Within
+from Rattle.position_jerk_directional.crate.proofs.Settle use displacement, start_speed
+from Rattle.position_jerk_directional.crate.proofs.Sides use negated, posed, Problem, read, same_path
+from Rattle.position_jerk_directional.crate.proofs.Sound use Long, Sound
+from Rattle.position_jerk_directional.crate.proofs.Turned use backward, Close, Driven, forward
+from Rattle.position_jerk_directional.crate.proofs.Units use Ending, flipped, follows_flipped, follows_scaled, from_state, scaled
+from reals.Solver.Order use abs-≤, mul_mono
+from RattleFloats.Proofs.Fractions use nat-mul-//
+use reals.Rational.Rat as R
+from RattleFloats.Proofs.Real use rat-mul, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0
+from Prim.Native.Nat use ℕ, ◌^◌
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- The phases in scaled units, for the row x from the acceleration b to the acceleration f.
+abbrev pub listed : ℝ → ℝ → Words → List (ℝ × ℝ)
+listed b f x = cond (leb (value x.4) Q0) (straight b f (V x.0) (V x.1) (V x.2) (V x.3)) (cruised b f (V x.0) (V x.1) (V x.2) (V x.3) (V x.4))
+
+abbrev pub long : ℝ → ℝ → Words → ℝ
+long b f x = Long b f (V x.0) (V x.1) (V x.2) (V x.3) (V x.4)
+
+-- What the row does for a problem in scaled units: the speed limits are kept up to k, the
+-- acceleration limits exactly.
+abbrev pub Does : ℝ → Problem → Words → Type 1
+Does k (d, u, b, w, f, lo, hi, n, p) x = Follows (lo - k) (hi + k) n p (listed b f x) 𝟘 u b (Close d w f k (k * (long b f x + tiny)))
+
+zero_or : (c : ℕ) → 𝟘 ≤ V c → (leb (value c) Q0 ≡ true) → V c ≡ 𝟘
+zero_or c c0 h = ≤_antisymm _ _ (lin (leb_true _ _ h) (reify atom) unfold follows in tt) c0
+
+not_zero : (c : ℕ) → (leb (value c) Q0 ≡ false) → V c ≡ 𝟘 → ⊥
+not_zero c h e = not-lt_of_≤ _ _ (lin (of_≡ e) (reify atom) unfold follows in tt) (leb_false _ _ h)
+
+-- The list that the last word calls for.
+picks : (u b w f d lo hi n p k m : ℝ) (x : Words) → 𝟘 ≤ V x.4 → ((V x.4 ≡ 𝟘) ⊎ ((𝟘 ≤ V x.0) × (𝟘 ≤ V x.1)))
+    → Driven u b w f d lo hi n p k m (V x.0) (V x.1) (V x.2) (V x.3) (V x.4) → Follows lo hi n p (listed b f x) 𝟘 u b (Close d w f k m)
+picks u b w f d lo hi n p k m x c0 side (one, two) = elim (which (leb (value x.4) Q0)) [
+    | inl h ↦ rw h (one (zero_or x.4 c0 h))
+    | inr h ↦ rw h (elim side [ | inl e ↦ absurd (not_zero x.4 h e) | inr (p0, z0) ↦ two p0 z0 ])
+  ]
+
+cons_same : {x x' y y' : ℝ} {p q : List (ℝ × ℝ)} → x ≡ x' → y ≡ y' → p ≡ q → (x, y) ∷ p ≡ (x', y') ∷ q
+cons_same ex ey ep i = (ex i, ey i) ∷ ep i
+
+moved : {lo lo' hi hi' n n' p p' : ℝ} {ps qs : List (ℝ × ℝ)} {x x' u u' b b' : ℝ} (End : Ending)
+    → lo ≡ lo' → hi ≡ hi' → n ≡ n' → p ≡ p' → ps ≡ qs → x ≡ x' → u ≡ u' → b ≡ b'
+    → Follows lo hi n p ps x u b End → Follows lo' hi' n' p' qs x' u' b' End
+moved {lo} {lo'} {hi} {hi'} {n} {n'} {p} {p'} {ps} {qs} {x} {x'} {u} {u'} {b} {b'} End el eh en ep eq ex eu eb h =
+    from_state lo' hi' n' p' qs End ex eu eb
+      (subst (λ q. Follows lo' hi' n' p' q x u b End) eq
+        (subst (λ q. Follows lo' hi' n' q ps x u b End) ep
+          (subst (λ q. Follows lo' hi' q p ps x u b End) en
+            (subst (λ q. Follows lo' q n p ps x u b End) eh
+              (subst (λ q. Follows q hi n p ps x u b End) el h)))))
+
+-- A sound row, read forwards or backwards. Its errors are parts of the scale sc.
+pub does : (s : Side) (sc t : ℝ) (x : Words) → 𝟘 ≤ sc → 𝟘 ≤ ε → 𝟘 ≤ tiny
+    → Calm (start_speed (𝕣 s.1) (𝕣 s.3)) (𝕣 s.3) (𝕣 s.7) (𝕣 s.8) (𝕣 s.5) (𝕣 s.6)
+    → Calm (start_speed (𝕣 s.2) (𝕣 s.4)) (neg (𝕣 s.4)) (𝕣 s.7) (𝕣 s.8) (𝕣 s.6) (𝕣 s.5)
+    → ((𝕣 s.3 ≤ 𝟘) ⊎ (𝟘 ≤ 𝕣 s.3)) → ((𝕣 s.4 ≤ 𝟘) ⊎ (𝟘 ≤ 𝕣 s.4)) → ((V x.1 ≤ 𝟘) ⊎ (𝟘 ≤ V x.1))
+    → Sound (𝕣 s.0) (𝕣 s.1) (𝕣 s.2) (𝕣 s.3) (𝕣 s.4) sc (𝕣 s.7) (𝕣 s.5) (𝕣 s.6) ε tiny t (V x.0) (V x.1) (V x.2) (V x.3) (V x.4)
+    → (back : Bool) → Does (rat (512 // 1) * (ε * sc)) (read back s) (turn back x)
+does s sc t x sc0 e0 g0 cb cf sb sf sz sound false =
+    let k = rat (512 // 1) * (ε * sc) in
+    moved (Close (displacement (𝕣 s.0) (𝕣 s.1) (𝕣 s.2) (𝕣 s.3) (𝕣 s.4)) (start_speed (𝕣 s.2) (𝕣 s.4)) (𝕣 s.4) k (k * (long (𝕣 s.3) (𝕣 s.4) x + tiny)))
+      (ring (reify atom) (unfold alike in tt)) refl refl refl refl refl refl refl
+      (picks _ _ _ _ _ (neg (𝕣 s.8 + k)) (𝕣 s.7 + k) (neg (𝕣 s.6)) (𝕣 s.5) _ _ x sound.8 (elim sound.9 [ | inl z0 ↦ inr (sound.1, z0) | inr (c, _) ↦ inl c ])
+        (forward (𝕣 s.0) (𝕣 s.1) (𝕣 s.2) (𝕣 s.3) (𝕣 s.4) (𝕣 s.7) (𝕣 s.8) sc (𝕣 s.5) (𝕣 s.6) ε tiny t _ _ _ _ _ sc0 e0 g0 cb cf sb sf sz sound))
+does s sc t x sc0 e0 g0 cb cf sb sf sz sound true =
+    let k = rat (512 // 1) * (ε * sc) in
+    let same : k * (Long (𝕣 s.3) (𝕣 s.4) (V x.0) (V x.1) (V x.2) (V x.3) (V x.4) + tiny) ≡ k * (long (neg (𝕣 s.4)) (neg (𝕣 s.3)) (turn true x) + tiny)
+      = ring (reify atom) (unfold alike in tt) in
+    moved (Close (displacement (𝕣 s.0) (𝕣 s.2) (𝕣 s.1) (neg (𝕣 s.4)) (neg (𝕣 s.3))) (start_speed (𝕣 s.1) (𝕣 s.3)) (neg (𝕣 s.3)) k (k * (long (neg (𝕣 s.4)) (neg (𝕣 s.3)) (turn true x) + tiny)))
+      (ring (reify atom) (unfold alike in tt)) refl refl refl refl refl refl refl
+      (picks _ _ _ _ _ (neg (𝕣 s.8 + k)) (𝕣 s.7 + k) (neg (𝕣 s.5)) (𝕣 s.6) _ _ (turn true x) sound.8 (elim sound.9 [ | inl z0 ↦ inr (z0, sound.1) | inr (c, _) ↦ inl c ])
+        (subst (λ m. Driven (start_speed (𝕣 s.2) (𝕣 s.4)) (neg (𝕣 s.4)) (start_speed (𝕣 s.1) (𝕣 s.3)) (neg (𝕣 s.3))
+            (displacement (𝕣 s.0) (𝕣 s.2) (𝕣 s.1) (neg (𝕣 s.4)) (neg (𝕣 s.3))) (neg (𝕣 s.8 + k)) (𝕣 s.7 + k) (neg (𝕣 s.5)) (𝕣 s.6) k m (V x.1) (V x.0) (V x.3) (V x.2) (V x.4)) same
+          (backward (𝕣 s.0) (𝕣 s.1) (𝕣 s.2) (𝕣 s.3) (𝕣 s.4) (𝕣 s.7) (𝕣 s.8) sc (𝕣 s.5) (𝕣 s.6) ε tiny t _ _ _ _ _ sc0 e0 g0 cb cf sb sf sz sound)))
+
+abbrev pub small : ℝ
+small = rat (1 // (2 ^ 1022))
+
+pub tiny_three : tiny ≡ rat (3 // 1) * small
+tiny_three = to_≡ (lin (of_≡ (ap rat (nat-mul-// 3 1 (2 ^ 1022))) & of_≡ (rat-mul (R.nat 3) (1 // (2 ^ 1022)))) (reify atom) unfold follows in tt)
+
+-- Back to the units and the sign of the input: s is the scale of the errors there.
+mod _ (d u b w f lo hi n p s j i : ℝ) (j0 : 𝟘 ≤ j) (i0 : 𝟘 ≤ i) (ji : j * i ≡ 𝟙) (s0 : 𝟘 ≤ s) (x : Words) where
+
+  abbrev three : ℝ
+  three = rat (3 // 1)
+
+  abbrev third : ℝ
+  third = rat (1 // 3)
+
+  -- The problem in scaled units.
+  abbrev pub big : Problem
+  big = (three * (three * j) * (three * j) * d, three * (three * j) * u, three * b, three * (three * j) * w, three * f,
+         three * (three * j) * lo, three * (three * j) * hi, three * n, three * p)
+
+  abbrev V' : ℝ
+  V' = three * (three * j) * s
+
+  abbrev k : ℝ
+  k = rat (512 // 1) * (ε * (rat (4 // 1) * V'))
+
+  abbrev i' : ℝ
+  i' = third * i
+
+  abbrev m' : ℝ
+  m' = three * j
+
+  third0 : 𝟘 ≤ third
+  third0 = lin tt (reify atom) unfold follows in tt
+
+  i'0 : 𝟘 ≤ i'
+  i'0 = times_nonneg _ _ third0 i0
+
+  m'0 : 𝟘 ≤ m'
+  m'0 = lin j0 (reify atom) unfold follows in tt
+
+  mi : m' * i' ≡ 𝟙
+  mi = to_≡ (lin (of_≡ ji) (reify atom) unfold follows in tt)
+
+  abbrev whole : ℝ → ℝ → ℝ
+  whole β φ = real (value x.0) - β + real (value x.2) + (real (value x.0) + real (value x.1)) + real (value x.4) + real (value x.3) + (real (value x.1) + φ)
+
+  -- The state at the end, in the units of the input.
+  ends : (β φ X U B : ℝ) → Close (big.0) (big.3) (big.4) k (k * (long (three * β) (three * φ) x + tiny)) X U B
+      → Arrives d w f s i (i * whole β φ) (third * i' * i' * X) (third * i' * U) (third * B)
+  ends β φ X U B ((xl, xh), (ul, uh), eb) =
+      let c0 = times_nonneg _ _ (times_nonneg _ _ third0 i'0) i'0 in
+      let c1 = times_nonneg _ _ third0 i'0 in
+      let size : third * i' * i' * (k * (long (three * β) (three * φ) x + tiny)) ≡ slack * s * (i * whole β φ + rat (1 // (2 ^ 1022)) * i) =
+        to_≡ (lin (multiple (i * s * slack * (whole β φ + small)) (of_≡ ji) & multiple (third * i' * i' * k) (of_≡ tiny_three)) (reify atom) unfold follows in tt) in
+      let far : third * i' * i' * big.0 ≡ d = to_≡ (lin (multiple (d * (j * i) + d) (of_≡ ji)) (reify atom) unfold follows in tt) in
+      let fast : third * i' * big.3 ≡ w = to_≡ (lin (multiple w (of_≡ ji)) (reify atom) unfold follows in tt) in
+      let less : third * i' * k ≡ slack * s = to_≡ (lin (multiple (slack * s) (of_≡ ji)) (reify atom) unfold follows in tt) in
+      (abs-≤ ℝ_algebra _ _ (lin (mul_mono ℝ_algebra _ _ _ c0 xh & of_≡ size & of_≡ far) (reify atom) unfold follows in tt)
+          (lin (mul_mono ℝ_algebra _ _ _ c0 xl & of_≡ size & of_≡ far) (reify atom) unfold follows in tt),
+       abs-≤ ℝ_algebra _ _ (lin (mul_mono ℝ_algebra _ _ _ c1 uh & of_≡ fast & of_≡ less) (reify atom) unfold follows in tt)
+          (lin (mul_mono ℝ_algebra _ _ _ c1 ul & of_≡ fast & of_≡ less) (reify atom) unfold follows in tt),
+       ap (λ q. third * q) eb ∙ ring (reify atom) (unfold alike in tt))
+  lo_is : third * i' * (big.5 - k) ≡ lo - slack * s
+  lo_is = to_≡ (lin (multiple (lo - slack * s) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  hi_is : third * i' * (big.6 + k) ≡ hi + slack * s
+  hi_is = to_≡ (lin (multiple (hi + slack * s) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  n_is : third * big.7 ≡ n
+  n_is = ring (reify atom) (unfold alike in tt)
+
+  p_is : third * big.8 ≡ p
+  p_is = ring (reify atom) (unfold alike in tt)
+
+  lo_is' : third * i' * neg (neg (big.5) + k) ≡ lo - slack * s
+  lo_is' = to_≡ (lin (multiple (lo - slack * s) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  hi_is' : third * i' * neg (neg (big.6) - k) ≡ hi + slack * s
+  hi_is' = to_≡ (lin (multiple (hi + slack * s) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  n_is' : third * neg (neg (big.7)) ≡ n
+  n_is' = ring (reify atom) (unfold alike in tt)
+
+  p_is' : third * neg (neg (big.8)) ≡ p
+  p_is' = ring (reify atom) (unfold alike in tt)
+
+
+  -- The scaled lists, with either sign.
+  plain : (e : Bool) → scaled (third * m') i' (cond e (straight (three * b) (three * f) (V x.0) (V x.1) (V x.2) (V x.3)) (cruised (three * b) (three * f) (V x.0) (V x.1) (V x.2) (V x.3) (V x.4)))
+      ≡ cond e ((j, i * (real (value x.0) - b)) ∷ (𝟘, i * real (value x.2)) ∷ ((neg j), i * (real (value x.0) + real (value x.1))) ∷ (𝟘, i * real (value x.3)) ∷ (j, i * (real (value x.1) + f)) ∷ [])
+          ((j, i * (real (value x.0) - b)) ∷ (𝟘, i * real (value x.2)) ∷ ((neg j), i * real (value x.0)) ∷ (𝟘, i * real (value x.4)) ∷ ((neg j), i * real (value x.1)) ∷ (𝟘, i * real (value x.3)) ∷ (j, i * (real (value x.1) + f)) ∷ [])
+  unfolding scaled flipped
+  plain true = (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          refl)))))
+  plain false = (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          refl)))))))
+
+  over : (e : Bool) → scaled (third * m') i' (flipped (cond e (straight (neg (three * b)) (neg (three * f)) (V x.0) (V x.1) (V x.2) (V x.3)) (cruised (neg (three * b)) (neg (three * f)) (V x.0) (V x.1) (V x.2) (V x.3) (V x.4))))
+      ≡ cond e (((neg j), i * (real (value x.0) - (neg b))) ∷ (𝟘, i * real (value x.2)) ∷ ((neg (neg j)), i * (real (value x.0) + real (value x.1))) ∷ (𝟘, i * real (value x.3)) ∷ ((neg j), i * (real (value x.1) + (neg f))) ∷ [])
+          (((neg j), i * (real (value x.0) - (neg b))) ∷ (𝟘, i * real (value x.2)) ∷ ((neg (neg j)), i * real (value x.0)) ∷ (𝟘, i * real (value x.4)) ∷ ((neg (neg j)), i * real (value x.1)) ∷ (𝟘, i * real (value x.3)) ∷ ((neg j), i * (real (value x.1) + (neg f))) ∷ [])
+  unfolding scaled flipped
+  over true = (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          refl)))))
+  over false = (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          refl)))))))
+
+  fast_u : third * i' * big.1 ≡ u
+  fast_u = to_≡ (lin (multiple u (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  fast_u' : third * i' * neg (neg (big.1)) ≡ u
+  fast_u' = to_≡ (lin (multiple u (of_≡ ji)) (reify atom) unfold follows in tt)
+  pub home : (t : Bool) → Does k (cond t (negated big) big) x
+      → Follows (lo - slack * s) (hi + slack * s) n p (phases t x b f j i) 𝟘 u b (Arrives d w f s i (i * total t x b f))
+  home false h =
+      moved (Arrives d w f s i (i * whole b f)) lo_is hi_is n_is p_is (plain (leb (value x.4) Q0)) (ring (reify atom) (unfold alike in tt)) fast_u (ring (reify atom) (unfold alike in tt))
+        (follows_scaled third i' m' third0 i'0 m'0 mi (big.5 - k) (big.6 + k) (big.7) (big.8) (listed (three * b) (three * f) x) 𝟘 (big.1) (big.2)
+          (Close (big.0) (big.3) (big.4) k (k * (long (three * b) (three * f) x + tiny))) (Arrives d w f s i (i * whole b f)) (ends b f) h)
+  home true h =
+      let m = k * (long (neg (three * b)) (neg (three * f)) x + tiny) in
+      let same : m ≡ k * (long (three * neg b) (three * neg f) x + tiny) = ring (reify atom) (unfold alike in tt) in
+      let turned = follows_flipped (neg (big.6) - k) (neg (big.5) + k) (neg (big.8)) (neg (big.7)) (listed (neg (three * b)) (neg (three * f)) x) 𝟘 (neg (big.1)) (neg (big.2))
+        (Close (neg (big.0)) (neg (big.3)) (neg (big.4)) k m) (Close (big.0) (big.3) (big.4) k (k * (long (three * neg b) (three * neg f) x + tiny)))
+        (λ X U B (dx, du, db). (subst (λ q. Within q (neg X - big.0)) same (lin dx.1 (reify atom) unfold follows in tt, lin dx.0 (reify atom) unfold follows in tt),
+          (lin du.1 (reify atom) unfold follows in tt, lin du.0 (reify atom) unfold follows in tt), ap neg db ∙ ring (reify atom) (unfold alike in tt))) h in
+      moved (Arrives d w f s i (i * whole (neg b) (neg f))) lo_is' hi_is' n_is' p_is' (over (leb (value x.4) Q0)) (ring (reify atom) (unfold alike in tt)) fast_u' (ring (reify atom) (unfold alike in tt))
+        (follows_scaled third i' m' third0 i'0 m'0 mi (neg (neg (big.5) + k)) (neg (neg (big.6) - k)) (neg (neg (big.7))) (neg (neg (big.8)))
+          (flipped (listed (neg (three * b)) (neg (three * f)) x)) (neg 𝟘) (neg (neg (big.1))) (neg (neg (big.2)))
+          (Close (big.0) (big.3) (big.4) k (k * (long (three * neg b) (three * neg f) x + tiny))) (Arrives d w f s i (i * whole (neg b) (neg f))) (ends (neg b) (neg f)) turned)

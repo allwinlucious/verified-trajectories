@@ -1,0 +1,209 @@
+-- The clause `optimal` refuses the row that stands still, on a move of 2⁻²⁰ under limits of 2²⁹, and the row that
+-- keeps its acceleration and never uses the jerk, on a move of 9.8e-13 between two accelerations of 1.
+from Rattle.attack_position_jerk_directional.specs use ceiling, end_speed, floor, held, low, minus_one, one, Planted, Short, short, tiny_move, whole, wide
+from Rattle.position_jerk_directional.specs use Answer
+from Rattle.position_jerk_directional.specs.Contract use Arrives, pace, phases, real, Safe, slack, swing, total
+from Rattle.position_jerk_directional.specs.Motion use Follows
+from Rattle.position_jerk_directional.specs.Solve use value, Words
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Prim.Native.Nat use ℕ, ◌^◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, rat-pos
+use reals.Field.RatField as RatField
+from reals.Solver.Order use abs_of_nonneg, abs_of_nonpos, neg-≤-abs
+from RattleFloats.Proofs.Real use ≤_refl
+from RattleGenerated.Prelude use Ok
+from reals.Rational.Rat use computes, leb, ℚ, ◌//◌, 𝟘 as Q0, 𝟙 as Q1, neg as qneg
+from reals.Rational.RatFacts use zero-lt-one
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Jerk 0 for 2⁻⁵ s, and no other phase.
+abbrev pub still_row : Words
+still_row = (0, 0, whole, 0, 0)
+
+abbrev Z : ℝ
+Z = real (value 0)
+
+abbrev sm : ℝ
+sm = rat (1 // (2 ^ 1022))
+
+zero_is : real (value 0) ≡ 𝟘
+zero_is = ap real (//_same _ _ 0 1 omega omega refl)
+
+short_is : real (value short) ≡ rat (1 // (2 ^ 20))
+short_is = ap real (//_same _ _ 1 (2 ^ 20) omega omega refl)
+
+one_is : real (value one) ≡ rat (1 // 1)
+one_is = ap real (//_same _ _ 1 1 omega omega refl)
+
+whole_is : real (value whole) ≡ rat (1 // (2 ^ 5))
+whole_is = ap real (//_same _ _ 1 (2 ^ 5) omega omega refl)
+
+flat : leb (value 0) Q0 ≡ true
+flat = unfold computes in refl
+
+-- The phases of a row without a cruise.
+abbrev row_from : (P Z H K b f j i : ℝ) → List (ℝ × ℝ)
+row_from P Z H K b f j i = (j, i * (P - b)) ∷ (𝟘, i * H) ∷ (neg j, i * (P + Z)) ∷ (𝟘, i * K) ∷ (j, i * (Z + f)) ∷ []
+
+-- The phases of the row that stands still, with 1 / J = 1.
+abbrev row_of : (j h z : ℝ) → List (ℝ × ℝ)
+row_of j h z = row_from z z h z z z j 𝟙
+
+below : (x c : ℝ) → abs x ≤ c → neg x ≤ c
+below x c h = lin (h & neg-≤-abs ℝ_algebra x) (reify atom) unfold follows in tt
+
+-- Such a row ends where it starts, whatever the four limits are,
+misses : (lo hi n p j h d s T z : ℝ) → z ≡ 𝟘 → Follows lo hi n p (row_of j h z) 𝟘 z z (Arrives d z z s 𝟙 T)
+    → d ≤ slack * s * (T + rat (1 // (2 ^ 1022)) * 𝟙)
+misses lo hi n p j h d s T z e drive =
+    let run = subst (λ q. Follows lo hi n p (row_of j h q) 𝟘 q q (Arrives d q q s 𝟙 T)) e drive in
+    lin (below _ _ run.1.1.1.1.1.0) (reify atom) unfold follows in tt
+
+-- The pace of a row without a cruise between the accelerations b and f, with 1 / J = 1.
+abbrev paced : (P Z H K C u b w f : ℝ) → ℝ
+paced P Z H K C u b w f =
+    abs u + abs w
+      + 𝟙 * (abs P * (P + H) + abs Z * (Z + K) + ½ * (swing f - swing b) + rat (2 // 1) * (sm * (abs P + abs Z + ((P - b) + H + (P + Z) + C + K + (Z + f)) + sm)))
+
+-- and its pace is 0 but for underflow: no limit enters it.
+no_pace : pace still_row Z Z Z Z 𝟙 ≡ rat (2 // 1) * (sm * (real (value whole) + sm))
+no_pace =
+    subst (λ z. paced z z (real (value whole)) z z z z z z ≡ rat (2 // 1) * (sm * (real (value whole) + sm))) (sym zero_is)
+      (let zero : abs 𝟘 ≡ 𝟘 = abs_of_nonneg ℝ_algebra 𝟘 (≤_refl _) in
+       to_≡ (lin (of_≡ zero & multiple (real (value whole)) (of_≡ zero)) (reify atom) unfold follows in tt))
+
+-- So it may miss next to nothing, and it misses the whole move.
+imprecise : (d lo hi n p : ℝ) → d ≡ rat (1 // (2 ^ 20))
+    → ((i : ℝ) → real (value one) * i ≡ 𝟙
+        → let s = pace still_row Z Z Z Z i in
+          Follows (lo - slack * s) (hi + slack * s) n p (phases false still_row Z Z (real (value one)) i) 𝟘 Z Z (Arrives d Z Z s i (i * total false still_row Z Z)))
+    → ⊥
+imprecise d lo hi n p e drive =
+    let s = pace still_row Z Z Z Z 𝟙 in
+    let T = 𝟙 * total false still_row Z Z in
+    let run = rw flat at drive 𝟙 (to_≡ (lin (of_≡ one_is) (reify atom) unfold follows in tt)) in
+    let far = misses _ _ _ _ _ _ d s T Z zero_is run in
+    let T_is : T ≡ rat (1 // (2 ^ 5)) = to_≡ (lin (of_≡ whole_is & of_≡ zero_is) (reify atom) unfold follows in tt) in
+    let small : d ≤ slack * (rat (2 // 1) * (sm * (real (value whole) + sm))) * (rat (1 // (2 ^ 5)) + rat (1 // (2 ^ 1022)) * 𝟙) =
+      subst (λ q. d ≤ slack * q * (rat (1 // (2 ^ 5)) + rat (1 // (2 ^ 1022)) * 𝟙)) no_pace
+        (subst (λ q. d ≤ slack * s * (q + rat (1 // (2 ^ 1022)) * 𝟙)) T_is far) in
+    not-lt_of_≤ _ _ (lin (small & of_≡ e & of_≡ whole_is) (reify atom) unfold follows in tt) (rat-pos ℝ Q1 zero-lt-one)
+
+pub rejected_safe : (lo hi n p : ℝ) → Safe (real (value short)) Z Z Z Z lo hi n p (real (value one)) (false, still_row) → ⊥
+rejected_safe lo hi n p (_, drive) = imprecise (real (value short)) lo hi n p short_is drive
+
+-- The row is refused under any four limits; these are the planted ones.
+pub rejected : Answer short 0 0 0 0 low wide low wide one (Ok (false, still_row)) → ⊥
+rejected (_, safe, _) = rejected_safe _ _ _ _ safe
+
+pub rejected_at : (d u b w f lo hi n p j : ℕ) → Planted d u b w f lo hi n p j → Answer d u b w f lo hi n p j (Ok (false, still_row)) → ⊥
+rejected_at d u b w f lo hi n p j (ed, eu, eb, ew, ef, el, eh, en, ep, ej) answer =
+    rejected (subst (λ q. Answer q 0 0 0 0 low wide low wide one (Ok (false, still_row))) ed
+      (subst (λ q. Answer d q 0 0 0 low wide low wide one (Ok (false, still_row))) eu
+      (subst (λ q. Answer d u q 0 0 low wide low wide one (Ok (false, still_row))) eb
+      (subst (λ q. Answer d u b q 0 low wide low wide one (Ok (false, still_row))) ew
+      (subst (λ q. Answer d u b w q low wide low wide one (Ok (false, still_row))) ef
+      (subst (λ q. Answer d u b w f q wide low wide one (Ok (false, still_row))) el
+      (subst (λ q. Answer d u b w f lo q low wide one (Ok (false, still_row))) eh
+      (subst (λ q. Answer d u b w f lo hi q wide one (Ok (false, still_row))) en
+      (subst (λ q. Answer d u b w f lo hi n q one (Ok (false, still_row))) ep
+      (subst (λ q. Answer d u b w f lo hi n p q (Ok (false, still_row))) ej answer))))))))))
+
+-- The row of the review: the acceleration 1 is kept for 1.3999999959314722e-06 s, and every ramp has the length 0.
+abbrev pub kept_row : Words
+kept_row = (one, minus_one, held, 0, 0)
+
+abbrev I : ℝ
+I = real (value one)
+
+abbrev N : ℝ
+N = real (value minus_one)
+
+abbrev Hd : ℝ
+Hd = real (value held)
+
+abbrev W : ℝ
+W = real (value end_speed)
+
+negq : (q : ℚ) → real (qneg q) ≡ neg (real q)
+unfolding qneg neg RatField.ℚ_field
+negq q = RatField.rat-neg ℝ q
+
+unit_is : I ≡ 𝟙
+unit_is = to_≡ (lin (of_≡ one_is) (reify atom) unfold follows in tt)
+
+minus_is : N ≡ neg 𝟙
+minus_is =
+    let first : N ≡ real (qneg (1 // 1)) = ap (λ q. real (qneg q)) (//_same _ _ 1 1 omega omega refl) in
+    let second : real (qneg (1 // 1)) ≡ neg (rat (1 // 1)) = negq (1 // 1) in
+    to_≡ (lin (of_≡ first & of_≡ second) (reify atom) unfold follows in tt)
+
+held_is : Hd ≡ rat (826414132100553 // (2 ^ 69))
+held_is = ap real (//_same _ _ 826414132100553 (2 ^ 69) omega omega refl)
+
+speed_is : W ≡ rat (3305657010326877 // (2 ^ 71))
+speed_is = ap real (//_same _ _ 3305657010326877 (2 ^ 71) omega omega refl)
+
+-- Such a row ends at the speed h, the time it holds its acceleration for, whatever the four limits are,
+slow : (lo hi n p d w s T h i z o : ℝ) → i ≡ 𝟙 → z ≡ neg 𝟙 → o ≡ 𝟘 → Follows lo hi n p (row_from i z h o i i i 𝟙) 𝟘 o i (Arrives d w i s 𝟙 T)
+    → w - h ≤ slack * s
+slow lo hi n p d w s T h i z o ei ez eo drive =
+    let one = subst (λ q. Follows lo hi n p (row_from q z h o q q q 𝟙) 𝟘 o q (Arrives d w q s 𝟙 T)) ei drive in
+    let two = subst (λ q. Follows lo hi n p (row_from 𝟙 q h o 𝟙 𝟙 𝟙 𝟙) 𝟘 o 𝟙 (Arrives d w 𝟙 s 𝟙 T)) ez one in
+    let run = subst (λ q. Follows lo hi n p (row_from 𝟙 (neg 𝟙) h q 𝟙 𝟙 𝟙 𝟙) 𝟘 q 𝟙 (Arrives d w 𝟙 s 𝟙 T)) eo two in
+    lin (below _ _ run.1.1.1.1.1.1) (reify atom) unfold follows in tt
+
+-- and its pace is what it does: the speed at its end and the speed it gains, no acceleration squared.
+own_pace : (h w : ℝ) → 𝟘 ≤ w → paced I N h Z Z Z I w I ≡ w + h + rat (2 // 1) * (sm * (rat (2 // 1) + h + sm))
+own_pace h w w0 =
+    let a1 : abs 𝟙 ≡ 𝟙 = abs_of_nonneg ℝ_algebra 𝟙 (lin tt (reify atom) unfold follows in tt) in
+    let an : abs (neg 𝟙) ≡ 𝟙 = abs_of_nonpos ℝ_algebra (neg 𝟙) (lin tt (reify atom) unfold follows in tt) ∙ (ring (reify atom) (unfold alike in tt)) in
+    let a0 : abs 𝟘 ≡ 𝟘 = abs_of_nonneg ℝ_algebra 𝟘 (≤_refl _) in
+    let aw : abs w ≡ w = abs_of_nonneg ℝ_algebra w w0 in
+    let closed : paced 𝟙 (neg 𝟙) h 𝟘 𝟘 𝟘 𝟙 w 𝟙 ≡ w + h + rat (2 // 1) * (sm * (rat (2 // 1) + h + sm)) =
+      to_≡ (lin (of_≡ a1 & multiple h (of_≡ a1) & of_≡ an & of_≡ a0 & of_≡ aw) (reify atom) unfold follows in tt) in
+    subst (λ q. paced q N h Z Z Z q w q ≡ w + h + rat (2 // 1) * (sm * (rat (2 // 1) + h + sm))) (sym unit_is)
+      (subst (λ q. paced 𝟙 q h Z Z Z 𝟙 w 𝟙 ≡ w + h + rat (2 // 1) * (sm * (rat (2 // 1) + h + sm))) (sym minus_is)
+        (subst (λ q. paced 𝟙 (neg 𝟙) h q q q 𝟙 w 𝟙 ≡ w + h + rat (2 // 1) * (sm * (rat (2 // 1) + h + sm))) (sym zero_is) closed))
+
+-- So it may miss 1.3e-18 in the speed, and it misses 2.0e-13.
+too_slow : (d lo hi n p : ℝ)
+    → ((i : ℝ) → I * i ≡ 𝟙
+        → let s = pace kept_row Z I W I i in
+          Follows (lo - slack * s) (hi + slack * s) n p (phases false kept_row I I I i) 𝟘 Z I (Arrives d W I s i (i * total false kept_row I I)))
+    → ⊥
+too_slow d lo hi n p drive =
+    let s = pace kept_row Z I W I 𝟙 in
+    let T = 𝟙 * total false kept_row I I in
+    let run = rw flat at drive 𝟙 (to_≡ (lin (of_≡ one_is) (reify atom) unfold follows in tt)) in
+    let far : W - Hd ≤ slack * s = slow _ _ _ _ d W s T Hd I N Z unit_is minus_is zero_is run in
+    let w0 : 𝟘 ≤ W = lin (of_≡ speed_is) (reify atom) unfold follows in tt in
+    let small : W - Hd ≤ slack * (W + Hd + rat (2 // 1) * (sm * (rat (2 // 1) + Hd + sm))) =
+      subst (λ q. W - Hd ≤ slack * q) (own_pace Hd W w0) far in
+    not-lt_of_≤ _ _ (lin (small & of_≡ speed_is & of_≡ held_is) (reify atom) unfold follows in tt) (rat-pos ℝ Q1 zero-lt-one)
+
+pub kept_safe : (d lo hi n p : ℝ) → Safe d Z I W I lo hi n p I (false, kept_row) → ⊥
+kept_safe d lo hi n p (_, drive) = too_slow d lo hi n p drive
+
+-- The row is refused under any four limits and for any distance; these are the ones of the review.
+pub kept : Answer tiny_move 0 one end_speed one floor ceiling floor ceiling one (Ok (false, kept_row)) → ⊥
+kept (_, safe, _) = kept_safe _ _ _ _ _ safe
+
+pub kept_at : (d u b w f lo hi n p j : ℕ) → Short d u b w f lo hi n p j → Answer d u b w f lo hi n p j (Ok (false, kept_row)) → ⊥
+kept_at d u b w f lo hi n p j (ed, eu, eb, ew, ef, el, eh, en, ep, ej) answer =
+    kept (subst (λ q. Answer q 0 one end_speed one floor ceiling floor ceiling one (Ok (false, kept_row))) ed
+      (subst (λ q. Answer d q one end_speed one floor ceiling floor ceiling one (Ok (false, kept_row))) eu
+      (subst (λ q. Answer d u q end_speed one floor ceiling floor ceiling one (Ok (false, kept_row))) eb
+      (subst (λ q. Answer d u b q one floor ceiling floor ceiling one (Ok (false, kept_row))) ew
+      (subst (λ q. Answer d u b w q floor ceiling floor ceiling one (Ok (false, kept_row))) ef
+      (subst (λ q. Answer d u b w f q ceiling floor ceiling one (Ok (false, kept_row))) el
+      (subst (λ q. Answer d u b w f lo q floor ceiling one (Ok (false, kept_row))) eh
+      (subst (λ q. Answer d u b w f lo hi q ceiling one (Ok (false, kept_row))) en
+      (subst (λ q. Answer d u b w f lo hi n q one (Ok (false, kept_row))) ep
+      (subst (λ q. Answer d u b w f lo hi n p q (Ok (false, kept_row))) ej answer))))))))))

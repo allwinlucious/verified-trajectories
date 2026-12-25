@@ -16,6 +16,7 @@ which is a separate program.
 | [`position_state`](../rattle/position_state/), position from any state | `fastest` | [notes](../rattle/position_state/NOTES.md) |
 | [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
+| [`position_jerk_directional`](../rattle/position_jerk_directional/), the same with separate limits in each direction (`v_min`, `v_max`, `a_min`, `a_max`; not yet used by the library) | `fastest` | [notes](../rattle/position_jerk_directional/NOTES.md) |
 | [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them (not yet used by the library) | `recover` | [notes](../rattle/recovery/NOTES.md) |
 | [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `position_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
 | [`queries`](../rattle/queries/), the least and greatest position of a planned motion, also of a joint in a group, when it is at a position or has a speed, and its phases | `motion_extrema`, `motion_first_time_at`, `motion_first_time_at_speed`, `motion_phases` | [notes](../rattle/queries/NOTES.md) |
@@ -29,7 +30,8 @@ AI agents wrote them in a [clean room](clean-room.md): they saw the spec and Rat
 another trajectory library. Which agent built and which reviewed each crate is in the [progress log](progress.md).
 
 In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts. A row that does not
-fit the format of the crate's spec ends the program with an error; `position_jerk_general` answers it with
+fit the format of the crate's spec ends the program with an error; `position_jerk_general` and
+`position_jerk_directional` answer it with
 `ErrorInvalidInput` instead. Each is
 a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) is the one-axis library over
 the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it,
@@ -101,7 +103,7 @@ by the binary and by `plan`) states the same bound for `t = 0`, which asks for t
 | `brake` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
 | `velocity_state`, `position_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `position_jerk_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
-| `position_jerk_general` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
+| `position_jerk_general`, `position_jerk_directional` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
 | `unlimited` | that of the solver it calls, `position_state` or `position_jerk_general`; next to a jump of `T*`, for the displacement that this solver answers | 2.3·10⁻¹⁶ |
 | `recovery` (`T_r`, the least time back inside the limits) | `\|T − T_r\| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `multi_axis` | `T ≤ (1 + 20·2⁻⁵³) T' + 2⁻¹⁰⁷⁰` | 2.3·10⁻¹⁵ |
@@ -128,6 +130,7 @@ a small move, because the first alone would also permit an answer that does not 
 | `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same |
 | `position_jerk_state` | position within `8·2⁻⁵²·v_max·T`, speed within `8·2⁻⁵²·v_max`, both plus underflow | position and speed relative to the speeds of the move (`arrives`); each phase time is fixed (`rounded`) |
 | `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact | position and speed relative to the speeds of the move (`precise`); the answer is fixed (`found`) |
+| `position_jerk_directional` | none relative to a limit | position within `2⁻⁴¹·S·T`, plus underflow, and speed within `2⁻⁴¹·S`, with `S` the two end speeds of the row and every change of its speed added up without sign (`Safe`); acceleration exact; the answer is fixed (`found`) |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
 So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴`

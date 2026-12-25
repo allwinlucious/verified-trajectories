@@ -18,6 +18,8 @@
 //                                0 Time, 1 TimeIfNecessary, 2 Phase, 3 None, 4 switched off; control: 1 velocity)
 //                              id recovery v0 a0 v_min v_max a_min a_max j_max [pf [window]]  (a state outside the
 //                                limits; window: sample most densely up to twice this time)
+//                              id pjdirectional D v0 a0 vf af v_min v_max a_min a_max j_max  (position control
+//                                between two states, with limits per direction)
 // stdout, one result per line: id result duration a v_end
 //                              id result duration v_mid p_end     (position, pjstate, pjgeneral)
 //                              id result duration v_end p_end     (pstate)
@@ -27,6 +29,8 @@
 //                              id result duration (p_end v_end a_end) per axis (sync, minimum, cycles)
 //                              id result duration (p v a) per axis, at 0, 1/5 .. 4/5 of the duration and 0.5 s after
 //                                its end  (joints)
+//                              id result duration p_end v_end a_end v_lo v_hi a_lo a_hi  (pjdirectional: the end
+//                                state, and the least and greatest velocity and acceleration of 2000 samples)
 //                              id result duration t_limits t_within a_out v_out j_out  (recovery: from when v
 //                                and a stay inside, from when the settled speed does too, and until then the
 //                                excess over the recovery bounds 2 and 3 of spec/limits-and-durations.md and
@@ -344,6 +348,47 @@ int main(int argc, char** argv) {
                 }
             }
             std::printf("\n");
+            continue;
+        }
+
+        if (kind == "pjdirectional") {
+            // Position control between two states, with a minimum velocity and a minimum acceleration of their
+            // own. Reports the end state and the least and greatest velocity and acceleration of 2000 samples.
+            double d, v0, a0, vf, af, v_min, v_max, a_min, a_max, j_max;
+            if (!(in >> d >> v0 >> a0 >> vf >> af >> v_min >> v_max >> a_min >> a_max >> j_max)) continue;
+            ruckig::Ruckig<1> otg;
+            ruckig::InputParameter<1> input;
+            ruckig::Trajectory<1> trajectory;
+            input.control_interface = ruckig::ControlInterface::Position;
+            input.current_position = {0.0};
+            input.current_velocity = {v0};
+            input.current_acceleration = {a0};
+            input.target_position = {d};
+            input.target_velocity = {vf};
+            input.target_acceleration = {af};
+            input.max_velocity = {v_max};
+            input.min_velocity = std::array<double, 1>{v_min};
+            input.max_acceleration = {a_max};
+            input.min_acceleration = std::array<double, 1>{a_min};
+            input.max_jerk = {j_max};
+            const int result = static_cast<int>(otg.calculate(input, trajectory));
+            if (result < 0) {
+                std::printf("%s %d 0 0 0 0 0 0 0 0\n", id.c_str(), result);
+                continue;
+            }
+            const double duration = trajectory.get_duration();
+            std::array<double, 1> p, v, a;
+            double v_lo = v0, v_hi = v0, a_lo = a0, a_hi = a0;
+            const int samples = 2000;
+            for (int i = 0; i <= samples; ++i) {
+                trajectory.at_time(duration * i / samples, p, v, a);
+                v_lo = std::min(v_lo, v[0]);
+                v_hi = std::max(v_hi, v[0]);
+                a_lo = std::min(a_lo, a[0]);
+                a_hi = std::max(a_hi, a[0]);
+            }
+            std::printf("%s %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n", id.c_str(), result, duration,
+                        p[0], v[0], a[0], v_lo, v_hi, a_lo, a_hi);
             continue;
         }
 

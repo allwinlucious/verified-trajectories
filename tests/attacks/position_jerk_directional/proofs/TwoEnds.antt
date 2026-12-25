@@ -1,0 +1,422 @@
+-- Where no listed motion ends within 2⁻¹⁰ |d| of d, or within a rounding error of the two positions, the contract takes no
+-- row that saves 2⁻¹⁰ of the time, whatever displacement the row is said to stand for.
+--
+-- Whether a level reaches what is asked for (`start_ge`, `gap_ge`, `ramp_end`) can only turn from yes to no as more is
+-- asked. So if `jumps d` fails for lo and for hi, it fails for all between: one of the two ends asks for the least in each
+-- direction. The proof is that of position_jerk_general, with the limit of the trough beside that of the peak.
+from Rattle.position_jerk_directional.specs use
+    Answer, AnswerBetween, Aside, between, Bound, Exact, Fastest, FindsBetween, Rest, TooLong, jumps, real, Saves, scale, value, Words
+from Rattle.ramps.specs use size
+from Rattle.position_jerk_directional.specs.Contract use total
+from Rattle.position_jerk_directional.specs.Jump use
+    beyond, beyond_first, beyond_last, beyond_pause, beyond_ramp_alone, ebbs, ends_at, falls
+from Rattle.position_jerk_directional.specs.Model use
+    also, area_ge, asked_other, atleast, back, edge_ge, either, flat_area, gap_ge, held_area, hill, hollow,
+    low_start, oriented, other, ramp_end, ramp_ge, Side, start_ge, starts_held, sunk_ge, twice
+from Rattle.position_jerk_directional.specs.Motion use IsLeast
+from Rattle.position_jerk_directional.specs.Near use span
+from Rattle.position_jerk_directional.specs.Solve use prepared
+from Rattle.position_jerk_directional.types use check-Error, InvalidInput, TrajectoryDuration
+from Rattle.attack_position_jerk_directional.specs.TwoEnds use Around
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, ≤_trans
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Real use ℝ_algebra, ◌&◌ as ◌&&◌
+use RattleFloats.Solve.Real as RR
+from RattleGenerated.Prelude use Err, Ok, Result
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌≤◌ as ◌⊑◌, ◌+◌ as ◌⊕◌, ◌*◌ as ◌⊛◌, ◌-◌ as ◌⊖◌, 𝟘 as zero
+from reals.Field.FieldLaws use not-lt_of_≤, rat-pos
+from reals.Rational.Rat use leb, neg, ℚ, 𝟘, 𝟙 as Q1, ◌//◌, ◌≤◌, ◌<◌, ◌*◌, ◌+◌, ◌-◌
+from reals.Rational.RatFacts use zero-lt-one
+from reals.Solver.Order use mul_mono, neg-≤-abs, ≤-abs
+from native.Rat use leb→≤, total as either_way, ≤→leb
+from native.Rat.Dec use T
+from RattleFloats.Solve.Real use alike, of_≡, ring
+use RattleFloats.Solve.Rat as QR
+from std.Bool use false≢true
+from std.Bool use Bool, cond, false, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+known : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+known true = inl refl
+known false = inr refl
+
+yes : (x y : ℚ) → leb x y ≡ true → x ≤ y
+yes x y e = leb→≤ x y (subst T (sym e) tt)
+
+to_true : (b : Bool) → T b → b ≡ true
+to_true true h = refl
+to_true false h = absurd h
+
+say : (x y : ℚ) → x ≤ y → leb x y ≡ true
+say x y h = to_true _ (≤→leb x y h)
+
+nay : (x y : ℚ) → leb x y ≡ false → y < x
+nay x y e h = false≢true (sym e ∙ say x y h)
+
+when : (b p q : Bool) → b ≡ true → cond b p q ≡ p
+when b p q e = ap (λ x. cond x p q) e
+
+unless : (b p q : Bool) → b ≡ false → cond b p q ≡ q
+unless b p q e = ap (λ x. cond x p q) e
+
+-- More on the left keeps the test true.
+atleast_up : (q r s w : ℚ) → q ≤ r → atleast q s w ≡ true → atleast r s w ≡ true
+atleast_up q r s w up is = elim (known (leb 𝟘 r)) [
+    | inl r0 ↦ elim (known (leb 𝟘 s)) [
+        | inl s0 ↦ when _ _ _ r0 ∙ when _ _ _ s0
+        | inr s1 ↦ elim (known (leb 𝟘 q)) [
+            | inl q0 ↦
+              let old : s * s * w ≤ q * q = yes _ _ (sym (when _ _ _ q0 ∙ unless _ _ _ s1) ∙ is) in
+              let both : 𝟘 ≤ q + r = lin (yes _ _ q0 & yes _ _ r0) (reify atom) unfold follows in tt in
+              when _ _ _ r0 ∙ unless _ _ _ s1 ∙ say _ _ (lin (old & (up ✕ both)) (reify atom) unfold follows in tt)
+            | inr q1 ↦ absurd (false≢true (sym (unless _ _ _ q1 ∙ unless _ _ _ s1) ∙ is))
+          ]
+      ]
+    | inr r1 ↦
+      let below : r ≤ 𝟘 = less _ _ (nay _ _ r1) in
+      let q1 : leb 𝟘 q ≡ false = elim (known (leb 𝟘 q)) [
+          | inl q0 ↦ absurd (nay _ _ r1 (lin (yes _ _ q0 & up) (reify atom) unfold follows in tt))
+          | inr q1 ↦ q1
+        ] in
+      elim (known (leb 𝟘 s)) [
+        | inl s0 ↦
+          let old : q * q ≤ s * s * w = yes _ _ (sym (unless _ _ _ q1 ∙ when _ _ _ s0) ∙ is) in
+          let both : q + r ≤ 𝟘 = lin (below & up) (reify atom) unfold follows in tt in
+          unless _ _ _ r1 ∙ when _ _ _ s0 ∙ say _ _ (lin (old & (up ✕ both)) (reify atom) unfold follows in tt)
+        | inr s1 ↦ absurd (false≢true (sym (unless _ _ _ q1 ∙ unless _ _ _ s1) ∙ is))
+      ]
+  ]
+  where
+    less : (x y : ℚ) → x < y → x ≤ y
+    less x y h = either_way y x h
+
+below_w : (a w z t : ℚ) → 𝟘 ≤ a → z ≤ w → leb (twice a w) t ≡ true → leb (twice a z) t ≡ true
+below_w a w z t a0 down is = say _ _ (lin (yes _ _ is & (a0 ✕ down)) (reify atom) unfold follows in tt)
+
+area_down : (w z l r a a' y : ℚ) → 𝟘 ≤ a → z ≤ w → area_ge w l r a a' y ≡ true → area_ge z l r a a' y ≡ true
+area_down w z l r a a' y a0 down is = elim (known (leb y a')) [
+    | inl low ↦ elim (known (leb (r - l + y * y) (a * a))) [
+        | inl free ↦
+          when _ _ _ low ∙ when _ _ _ free
+          ∙ atleast_up _ _ _ _ (lin down (reify atom) unfold follows in tt) (sym (when _ _ _ low ∙ when _ _ _ free) ∙ is)
+        | inr held ↦
+          when _ _ _ low ∙ unless _ _ _ held ∙ below_w a w z _ a0 down (sym (when _ _ _ low ∙ unless _ _ _ held) ∙ is)
+      ]
+    | inr high ↦ elim (known (leb (r - l + a' * y) (a * a))) [
+        | inl free ↦
+          unless _ _ _ high ∙ when _ _ _ free
+          ∙ atleast_up _ _ _ _ (lin down (reify atom) unfold follows in tt) (sym (unless _ _ _ high ∙ when _ _ _ free) ∙ is)
+        | inr held ↦
+          unless _ _ _ high ∙ unless _ _ _ held ∙ below_w a w z _ a0 down (sym (unless _ _ _ high ∙ unless _ _ _ held) ∙ is)
+      ]
+  ]
+
+gap_down : (w z l r a' b : ℚ) → 𝟘 ≤ a' → z ≤ w → gap_ge w l r a' b ≡ true → gap_ge z l r a' b ≡ true
+gap_down w z l r a' b a1 down is = elim (known (leb (hollow l r b) (a' * a'))) [
+    | inl low ↦ when _ _ _ low ∙ atleast_up _ _ _ _ (lin down (reify atom) unfold follows in tt) (sym (when _ _ _ low) ∙ is)
+    | inr high ↦ unless _ _ _ high ∙ below_w a' w z _ a1 down (sym (unless _ _ _ high) ∙ is)
+  ]
+
+start_down : (w z l r a a' b f : ℚ) → 𝟘 ≤ a → 𝟘 ≤ a' → z ≤ w → start_ge w l r a a' b f ≡ true → start_ge z l r a a' b f ≡ true
+start_down w z l r a a' b f a0 a1 down is = elim (known (low_start l r b f)) [
+    | inl low ↦ when _ _ _ low ∙ area_down w z l r a a' (neg f) a0 down (sym (when _ _ _ low) ∙ is)
+    | inr high ↦ unless _ _ _ high ∙ gap_down w z l r a' b a1 down (sym (unless _ _ _ high) ∙ is)
+  ]
+
+fst : (p q : Bool) → also p q ≡ true → p ≡ true
+fst true q e = refl
+fst false q e = absurd (false≢true e)
+
+snd : (p q : Bool) → also p q ≡ true → q ≡ true
+snd true q e = e
+snd false q e = absurd (false≢true e)
+
+pair : (p q : Bool) → p ≡ true → q ≡ true → also p q ≡ true
+pair p q ep eq = when p q false ep ∙ eq
+
+one_of : (p q : Bool) → either p q ≡ true → (p ≡ true) ⊎ (q ≡ true)
+one_of true q e = inl refl
+one_of false q e = inr e
+
+last_down : (w z l r b f a a' v v' : ℚ) (s : Side) → 𝟘 ≤ a → 𝟘 ≤ a' → z ≤ w
+    → beyond_last s (w, l, r, b, f, a, a', v, v') ≡ true → beyond_last s (z, l, r, b, f, a, a', v, v') ≡ true
+last_down w z l r b f a a' v v' s a0 a1 down is =
+    let low = low_start s.1 s.2 s.3 s.4 in
+    let turns = falls s.1 s.2 s.5 s.4 in
+    let past = not (start_ge s.0 s.1 s.2 s.5 s.6 s.3 s.4) in
+    let old = start_ge w l r a a' b f in
+    let e1 : low ≡ true = fst low (also turns (also past old)) is in
+    let rest : also turns (also past old) ≡ true = snd low (also turns (also past old)) is in
+    let more : also past old ≡ true = snd turns (also past old) rest in
+    pair low _ e1 (pair turns _ (fst turns (also past old) rest)
+      (pair past _ (fst past old more) (start_down w z l r a a' b f a0 a1 down (snd past old more))))
+
+first_down : (w z l r b f a a' v v' : ℚ) (s : Side) → 𝟘 ≤ a' → z ≤ w
+    → beyond_first s (w, l, r, b, f, a, a', v, v') ≡ true → beyond_first s (z, l, r, b, f, a, a', v, v') ≡ true
+first_down w z l r b f a a' v v' s a1 down is =
+    let top = hill s.1 s.2 s.3 in
+    let ends = ends_at s.1 s.2 s.3 s.4 in
+    let turns = ebbs s.1 s.2 s.6 s.3 in
+    let past = not (gap_ge s.0 s.1 s.2 s.6 s.3) in
+    let old = gap_ge w l r a' b in
+    let r1 : also ends (also turns (also past old)) ≡ true = snd top (also ends (also turns (also past old))) is in
+    let r2 : also turns (also past old) ≡ true = snd ends (also turns (also past old)) r1 in
+    let r3 : also past old ≡ true = snd turns (also past old) r2 in
+    pair top _ (fst top (also ends (also turns (also past old))) is) (pair ends _ (fst ends (also turns (also past old)) r1)
+      (pair turns _ (fst turns (also past old) r2)
+        (pair past _ (fst past old r3) (gap_down w z l r a' b a1 down (snd past old r3)))))
+
+pause_down : (w z l r b f a a' v v' : ℚ) (s : Side) → z ≤ w
+    → beyond_pause s (w, l, r, b, f, a, a', v, v') ≡ true → beyond_pause s (z, l, r, b, f, a, a', v, v') ≡ true
+pause_down w z l r b f a a' v v' s down is =
+    let top = hill s.1 s.2 s.3 in
+    let up = leb 𝟘 s.4 in
+    let deep = leb (hollow s.1 s.2 s.3) (s.4 * s.4) in
+    let past = not (ramp_end s.0 s.1 s.2 s.3) in
+    let old = ramp_end w l r b in
+    let r1 : also up (also deep (also past old)) ≡ true = snd top _ is in
+    let r2 : also deep (also past old) ≡ true = snd up _ r1 in
+    let r3 : also past old ≡ true = snd deep _ r2 in
+    pair top _ (fst top _ is) (pair up _ (fst up _ r1) (pair deep _ (fst deep _ r2) (pair past _ (fst past _ r3) (end_down (snd past old r3)))))
+  where
+    end_down : ramp_end w l r b ≡ true → ramp_end z l r b ≡ true
+    end_down e = elim (known (hill l r b)) [
+        | inl h ↦ when _ _ _ h ∙ atleast_up _ _ _ _ (lin down (reify atom) unfold follows in tt) (sym (when _ _ _ h) ∙ e)
+        | inr h ↦ unless _ _ _ h ∙ atleast_up _ _ _ _ (lin down (reify atom) unfold follows in tt) (sym (unless _ _ _ h) ∙ e)
+      ]
+
+alone_down : (w z l r b f a a' v v' : ℚ) (s : Side) → z ≤ w
+    → beyond_ramp_alone s (w, l, r, b, f, a, a', v, v') ≡ true → beyond_ramp_alone s (z, l, r, b, f, a, a', v, v') ≡ true
+alone_down w z l r b f a a' v v' s down is =
+    let c1 = leb 𝟘 s.4 in
+    let c2 = leb s.2 s.1 in
+    let c3 = not (hill s.1 s.2 s.3) in
+    let c4 = not (leb 𝟘 s.2) in
+    let past = not (leb s.0 𝟘) in
+    let old = leb w 𝟘 in
+    let r1 : also c2 (also c3 (also c4 (also past old))) ≡ true = snd c1 _ is in
+    let r2 : also c3 (also c4 (also past old)) ≡ true = snd c2 _ r1 in
+    let r3 : also c4 (also past old) ≡ true = snd c3 _ r2 in
+    let r4 : also past old ≡ true = snd c4 _ r3 in
+    pair c1 _ (fst c1 _ is) (pair c2 _ (fst c2 _ r1) (pair c3 _ (fst c3 _ r2) (pair c4 _ (fst c4 _ r3) (pair past _ (fst past _ r4)
+      (say _ _ (lin (yes _ _ (snd past old r4) & down) (reify atom) unfold follows in tt))))))
+
+beyond_down : (w z l r b f a a' v v' : ℚ) (s : Side) → 𝟘 ≤ a → 𝟘 ≤ a' → z ≤ w
+    → beyond s (w, l, r, b, f, a, a', v, v') ≡ true → beyond s (z, l, r, b, f, a, a', v, v') ≡ true
+beyond_down w z l r b f a a' v v' s a0 a1 down is =
+    any _ _ _ _ (last_down w z l r b f a a' v v' s a0 a1 down) (any _ _ _ _ (first_down w z l r b f a a' v v' s a1 down)
+      (any _ _ _ _ (pause_down w z l r b f a a' v v' s down) (alone_down w z l r b f a a' v v' s down))) is
+  where
+    later : (p q : Bool) → q ≡ true → either p q ≡ true
+    later true q e = refl
+    later false q e = e
+    any : (p q p' q' : Bool) → (p ≡ true → p' ≡ true) → (q ≡ true → q' ≡ true) → either p q ≡ true → either p' q' ≡ true
+    any p q p' q' one two e = elim (one_of p q e) [
+        | inl h ↦ when p' true q' (one h)
+        | inr h ↦ later p' q' (two h)
+      ]
+
+-- What is asked for is the only part of a side that depends on the displacement.
+here : (w z l r b f a a' v v' : ℚ) (s : Side) → 𝟘 ≤ a → 𝟘 ≤ a' → z ≤ w
+    → beyond s (oriented (w, l, r, b, f, a, a', v, v')) ≡ true → beyond s (oriented (z, l, r, b, f, a, a', v, v')) ≡ true
+here w z l r b f a a' v v' s a0 a1 down is = by (back l r b) refl
+  where
+    turned : ℚ → Side
+    turned x = (x, r, l, neg f, neg b, a', a, v, v')
+    kept : ℚ → Side
+    kept x = (x, l, r, b, f, a, a', v, v')
+    by : (t : Bool) → back l r b ≡ t → beyond s (oriented (z, l, r, b, f, a, a', v, v')) ≡ true
+    by true e =
+      ap (λ t. beyond s (cond t (turned z) (kept z))) e
+      ∙ beyond_down w z r l (neg f) (neg b) a' a v v' s a1 a0 down (sym (ap (λ t. beyond s (cond t (turned w) (kept w))) e) ∙ is)
+    by false e =
+      ap (λ t. beyond s (cond t (turned z) (kept z))) e
+      ∙ beyond_down w z l r b f a a' v v' s a0 a1 down (sym (ap (λ t. beyond s (cond t (turned w) (kept w))) e) ∙ is)
+
+-- In the other direction more is asked for where less was.
+opposite : (w z l r b f a a' v v' : ℚ) (s : Side) → 𝟘 ≤ a → 𝟘 ≤ a' → w ≤ z
+    → beyond s (other (w, l, r, b, f, a, a', v, v')) ≡ true → beyond s (other (z, l, r, b, f, a, a', v, v')) ≡ true
+opposite w z l r b f a a' v v' s a0 a1 up is = by (back m n (neg b)) refl
+  where
+    m : ℚ
+    m = neg (l + b * b)
+    n : ℚ
+    n = neg (r + f * f)
+    q : ℚ → ℚ
+    q x = asked_other x l r b f
+    turned : ℚ → Side
+    turned x = (q x, n, m, f, b, a, a', v', v)
+    kept : ℚ → Side
+    kept x = (q x, m, n, neg b, neg f, a', a, v', v)
+    down : q z ≤ q w
+    down = lin up (reify atom) unfold follows in tt
+    by : (t : Bool) → back m n (neg b) ≡ t → beyond s (other (z, l, r, b, f, a, a', v, v')) ≡ true
+    by true e =
+      ap (λ t. beyond s (cond t (turned z) (kept z))) e
+      ∙ beyond_down (q w) (q z) n m f b a a' v' v s a0 a1 down (sym (ap (λ t. beyond s (cond t (turned w) (kept w))) e) ∙ is)
+    by false e =
+      ap (λ t. beyond s (cond t (turned z) (kept z))) e
+      ∙ beyond_down (q w) (q z) m n (neg b) (neg f) a' a v' v s a1 a0 down (sym (ap (λ t. beyond s (cond t (turned w) (kept w))) e) ∙ is)
+
+opposite_too : (w z l r b f a a' v v' : ℚ) (s : Side) → 𝟘 ≤ a → 𝟘 ≤ a' → w ≤ z
+    → beyond s (other (oriented (w, l, r, b, f, a, a', v, v'))) ≡ true → beyond s (other (oriented (z, l, r, b, f, a, a', v, v'))) ≡ true
+opposite_too w z l r b f a a' v v' s a0 a1 up is = by (back l r b) refl
+  where
+    turned : ℚ → Side
+    turned x = (x, r, l, neg f, neg b, a', a, v, v')
+    kept : ℚ → Side
+    kept x = (x, l, r, b, f, a, a', v, v')
+    by : (t : Bool) → back l r b ≡ t → beyond s (other (oriented (z, l, r, b, f, a, a', v, v'))) ≡ true
+    by true e =
+      ap (λ t. beyond s (other (cond t (turned z) (kept z)))) e
+      ∙ opposite w z r l (neg f) (neg b) a' a v v' s a1 a0 up (sym (ap (λ t. beyond s (other (cond t (turned w) (kept w)))) e) ∙ is)
+    by false e =
+      ap (λ t. beyond s (other (cond t (turned z) (kept z)))) e
+      ∙ opposite w z l r b f a a' v v' s a0 a1 up (sym (ap (λ t. beyond s (other (cond t (turned w) (kept w)))) e) ∙ is)
+
+grows : (x y u b w f lo hi n p j : ℚ) → x ≤ y → (prepared x u b w f lo hi n p j).0 ≤ (prepared y u b w f lo hi n p j).0
+grows x y u b w f lo hi n p j up =
+    let square : 𝟘 ≤ j * j = elim (known (leb 𝟘 j)) [
+      | inl e ↦ let j0 = yes _ _ e in lin (j0 ✕ j0) (reify atom) unfold follows in tt
+      | inr e ↦ let j0 : j ≤ 𝟘 = either_way _ _ (nay _ _ e) in lin (j0 ✕ j0) (reify atom) unfold follows in tt
+    ] in
+    lin (square ✕ up) (reify atom) unfold follows in tt
+
+-- Between two displacements for which `jumps d` fails it fails. The limits of the acceleration have their signs.
+pub quiet : (d e low high u b w f lo hi n p j : ℚ) → 𝟘 ≤ p → n ≤ 𝟘 → low ≤ e → e ≤ high
+    → jumps d low u b w f lo hi n p j ≡ false → jumps d high u b w f lo hi n p j ≡ false → jumps d e u b w f lo hi n p j ≡ true → ⊥
+quiet d e low high u b w f lo hi n p j p0 n0 above below no_lo no_hi is =
+    let A0 : 𝟘 ≤ (3 // 1) * p = lin p0 (reify atom) unfold follows in tt in
+    let A1 : 𝟘 ≤ neg ((3 // 1) * n) = lin n0 (reify atom) unfold follows in tt in
+    elim (one_of _ _ is) [
+      | inl up ↦ false≢true (sym no_lo ∙ first _ _ (here _ _ _ _ _ _ _ _ ((9 // 1) * (j * hi)) (neg ((9 // 1) * (j * lo))) (oriented (prepared d u b w f lo hi n p j)) A0 A1 (grows low e u b w f lo hi n p j above) up))
+      | inr down ↦ false≢true (sym no_hi ∙ second _ _ (opposite_too _ _ _ _ _ _ _ _ ((9 // 1) * (j * hi)) (neg ((9 // 1) * (j * lo))) (other (oriented (prepared d u b w f lo hi n p j))) A0 A1 (grows e high u b w f lo hi n p j below) down))
+    ]
+  where
+    first : (x y : Bool) → x ≡ true → either x y ≡ true
+    first x y e = when x true y e
+    second : (x y : Bool) → y ≡ true → either x y ≡ true
+    second true y e = refl
+    second false y e = e
+
+close : (s : Bool) (d e t : ℚ) → e - d ≤ (1 // (2 ^ 10)) * cond s d (neg d) → d * (1023 // 1024) ≤ t → d * (1025 // 1024) ≤ t → e ≤ t
+close true d e t near less more = lin (near & more) (reify atom) unfold follows in tt
+close false d e t near less more = lin (near & less) (reify atom) unfold follows in tt
+
+close_low : (s : Bool) (d e t : ℚ) → d - e ≤ (1 // (2 ^ 10)) * cond s d (neg d) → t ≤ d * (1023 // 1024) → t ≤ d * (1025 // 1024) → t ≤ e
+close_low true d e t near less more = lin (near & less) (reify atom) unfold follows in tt
+close_low false d e t near less more = lin (near & more) (reify atom) unfold follows in tt
+
+pub not-le : {x y : ℚ} → y < x → x ≤ y → ⊥
+not-le {x} {y} below h = lin (below & h) (reify atom) unfold follows in tt
+
+-- The size of a number, as the program finds it.
+pub sized : (z x : ℚ) → z ≡ 𝟘 → ((z ≤ x) → x + z ≡ size x) × ((z ≤ x → ⊥) → z - x ≡ size x)
+sized z x is = (up, down)
+  where
+    up : z ≤ x → x + z ≡ size x
+    up h =
+      let e : leb 𝟘 x ≡ true = say _ _ (subst (λ t. t ≤ x) is h) in
+      let same : x + 𝟘 ≡ x = QR.ring (reify QR.atom) unfold QR.alike in tt in
+      ap (λ t. x + t) is ∙ same ∙ sym (ap (λ c. cond c x (neg x)) e)
+    down : (z ≤ x → ⊥) → z - x ≡ size x
+    down h =
+      let e : leb 𝟘 x ≡ false = elim (known (leb 𝟘 x)) [
+        | inl t ↦ absurd (h (subst (λ t. t ≤ x) (sym is) (yes _ _ t)))
+        | inr t ↦ t
+      ] in
+      let same : 𝟘 - x ≡ neg x = QR.ring (reify QR.atom) unfold QR.alike in tt in
+      ap (λ t. t - x) is ∙ same ∙ sym (ap (λ c. cond c x (neg x)) e)
+
+-- There is no displacement that a row could stand for but d itself.
+pub nowhere : (d e o u b w f lo hi n p j low high : ℚ) (q : Bool × Words) → 𝟘 ≤ p → n ≤ 𝟘 → Around d o low high
+    → jumps d low u b w f lo hi n p j ≡ false → jumps d high u b w f lo hi n p j ≡ false → Aside d e o u b w f lo hi n p j q → ⊥
+nowhere d e o u b w f lo hi n p j low high (t, row) p0 n0 (inl (l1, l2, h1, h2)) no_lo no_hi (jump, (_, (up, down)), _, _, _, _) =
+    quiet d e low high u b w f lo hi n p j p0 n0 (close_low (leb 𝟘 d) d e low down l1 l2) (close (leb 𝟘 d) d e high up h1 h2) no_lo no_hi jump
+nowhere d e o u b w f lo hi n p j low high (t, row) p0 n0 (inr (under, over)) no_lo no_hi (jump, ((up, down), _), _, _, _, _) =
+    quiet d e low high u b w f lo hi n p j p0 n0 (lin (under & down) (reify atom) unfold follows in tt) (lin (over & up) (reify atom) unfold follows in tt) no_lo no_hi jump
+
+rat_neg : (q : ℚ) → real (neg q) ≡ zero ⊖ real q
+rat_neg q = ap real (QR.ring (reify QR.atom) unfold QR.alike in tt) ∙ rat-sub 𝟘 q
+
+abbrev R : ℕ → ℝ
+R x = real (value x)
+
+spanned : (q : Bool × Words) (b f : ℚ) → real (span q b f) ≡ total q.0 q.1 (real b) (real f)
+spanned (false, row) b f = simp (rat-add, rat-sub, rat_neg) (ring (reify RR.atom) unfold alike in tt)
+spanned (true, row) b f = simp (rat-add, rat-sub, rat_neg) (ring (reify RR.atom) unfold alike in tt)
+
+-- What the program promises for d itself.
+Own : ℚ → (u b w f lo hi n p j : ℕ) → Result (Bool × Words) check-Error → Type 1
+Own d u b w f lo hi n p j (Ok x) = Exact (real d) (R u) (R b) (R w) (R f) (R lo) (R hi) (R n) (R p) (R j) x
+Own d u b w f lo hi n p j (Err _) = TooLong (real d) (R u) (R b) (R w) (R f) (R lo) (R hi) (R n) (R p) (R j)
+
+quicker : (d : ℚ) (u b w f lo hi n p j : ℕ) (r : Result (Bool × Words) check-Error) (g : ℚ) (q : Bool × Words) → 𝟘 ≤ value j
+    → Own d u b w f lo hi n p j r → Bound r (value b) (value f) (value j) g → Saves q (value b) (value f) g
+    → Exact (real d) (R u) (R b) (R w) (R f) (R lo) (R hi) (R n) (R p) (R j) q → ⊥
+unfolding Own
+quicker d u b w f lo hi n p j (Ok x) g q j0 (best, lx, _, cx, _) is (t0, saved) (y, ly, _, cy, _) =
+    let J0 = rat_mono _ _ j0 in
+    let T = total q.0 q.1 (R b) (R f) in
+    let N = total x.0 x.1 (R b) (R f) in
+    let gn : real g ≡ N = ap real is ∙ spanned x (value b) (value f) in
+    let qt = spanned q (value b) (value f) in
+    let pos : zero ⊑ T = subst (λ z. zero ⊑ z) qt (rat_mono _ _ t0) in
+    let cut : T ⊛ rat (4101 // (2 ^ 12)) ⊕ rat (1 // (2 ^ 1000)) ⊑ N =
+      subst (λ z. z ⊛ rat (4101 // (2 ^ 12)) ⊕ rat (1 // (2 ^ 1000)) ⊑ N) qt
+        (subst (λ z. real (span q (value b) (value f)) ⊛ rat (4101 // (2 ^ 12)) ⊕ rat (1 // (2 ^ 1000)) ⊑ z) gn
+          (subst (λ z. z ⊑ real g) (simp (rat-add, rat-mul) refl) (rat_mono _ _ saved))) in
+    let order = mul_mono ℝ_algebra _ _ (R j) J0 (lx.1 _ ly.0) in
+    let up = ≤_trans _ _ _ (≤-abs ℝ_algebra _) cx in
+    let low = ≤_trans _ _ _ (neg-≤-abs ℝ_algebra _) cy in
+    not-lt_of_≤ _ _ (RR.lin (order && up && low && cut && pos) (reify RR.atom) unfold RR.follows in tt) (rat-pos ℝ Q1 zero-lt-one)
+quicker d u b w f lo hi n p j (Err _) g q j0 (best, least, long) is saved (y, ly, short, _, _) = long (≤_trans _ _ _ (least.1 _ ly.0) short)
+
+abbrev pub Valid : Result (Bool × Words) check-Error → Type 0
+Valid r = ((x : Bool × Words) × (r ≡ Ok x)) ⊎ (r ≡ Err TrajectoryDuration)
+
+-- The upper limit of the acceleration is positive, the lower one negative, and so is the jerk limit positive.
+peak_low : {u b w f lo hi n p j : ℕ} → Rest u b w f lo hi n p j → 𝟘 ≤ value p
+peak_low rest = lin rest.12.0 (reify atom) unfold follows in tt
+
+trough_low : {u b w f lo hi n p j : ℕ} → Rest u b w f lo hi n p j → value n ≤ 𝟘
+trough_low rest = lin rest.11.0 (reify atom) unfold follows in tt
+
+jerk_low : {u b w f lo hi n p j : ℕ} → Rest u b w f lo hi n p j → 𝟘 ≤ value j
+jerk_low rest = lin rest.13.0 (reify atom) unfold follows in tt
+
+mod _ (p0 pf u b w f lo hi n p j : ℕ) (low high g : ℚ) (q : Bool × Words)
+    (near : Around (between p0 pf) (scale p0 pf) low high)
+    (no_lo : jumps (between p0 pf) low (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) ≡ false)
+    (no_hi : jumps (between p0 pf) high (value u) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) ≡ false)
+    (saved : Saves q (value b) (value f) g) where
+
+  own : (r : Result (Bool × Words) check-Error) → Valid r → AnswerBetween p0 pf u b w f lo hi n p j r
+      → Rest u b w f lo hi n p j × Own (between p0 pf) u b w f lo hi n p j r
+  unfolding Own
+  own r (inl (x, is)) given =
+    let mine : AnswerBetween p0 pf u b w f lo hi n p j (Ok x) = subst (AnswerBetween p0 pf u b w f lo hi n p j) is given in
+    subst (λ y. Rest u b w f lo hi n p j × Own (between p0 pf) u b w f lo hi n p j y) (sym is) (by mine)
+    where
+      by : AnswerBetween p0 pf u b w f lo hi n p j (Ok x) → Rest u b w f lo hi n p j × Own (between p0 pf) u b w f lo hi n p j (Ok x)
+      by (_, _, rest, _, inl mine) = (rest, mine)
+      by (_, _, rest, _, inr (e, aside, _)) = absurd (nowhere _ e _ _ _ _ _ _ _ _ _ _ low high x (peak_low rest) (trough_low rest) near no_lo no_hi aside)
+  own r (inr is) given =
+    let mine : AnswerBetween p0 pf u b w f lo hi n p j (Err TrajectoryDuration) = subst (AnswerBetween p0 pf u b w f lo hi n p j) is given in
+    subst (λ y. Rest u b w f lo hi n p j × Own (between p0 pf) u b w f lo hi n p j y) (sym is) (mine.2, mine.3)
+
+  pub unfit : (r : Result (Bool × Words) check-Error) → Valid r → AnswerBetween p0 pf u b w f lo hi n p j r → Bound r (value b) (value f) (value j) g
+      → AnswerBetween p0 pf u b w f lo hi n p j (Ok q) → ⊥
+  unfit r valid given is (_, _, rest, _, inl least) = quicker _ u b w f lo hi n p j r g q (jerk_low rest) (own r valid given).1 is saved least
+  unfit r valid given is (_, _, rest, _, inr (e, aside, _)) = nowhere _ e _ _ _ _ _ _ _ _ _ _ low high q (peak_low rest) (trough_low rest) near no_lo no_hi aside
+
+  pub refused : (r : Result (Bool × Words) check-Error) → Valid r → AnswerBetween p0 pf u b w f lo hi n p j r → Bound r (value b) (value f) (value j) g
+      → FindsBetween p0 pf u b w f lo hi n p j (Ok q) → ⊥
+  refused r valid given is (_, _, rest, (e, inl same, least, _, _)) =
+    quicker _ u b w f lo hi n p j r g q (jerk_low rest) (own r valid given).1 is saved
+      (subst (λ y. Exact (real y) (R u) (R b) (R w) (R f) (R lo) (R hi) (R n) (R p) (R j) q) same least)
+  refused r valid given is (_, _, rest, (e, inr aside, _, _, _)) = nowhere _ e _ _ _ _ _ _ _ _ _ _ low high q (peak_low rest) (trough_low rest) near no_lo no_hi aside

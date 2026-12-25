@@ -1,0 +1,192 @@
+#![dialect(Rattle)]
+
+// A move answered with the row for another displacement e: the short motion that ends next to the target where the
+// contract does not allow it. `astray` decides, with the tests of the real program, whether the contract refuses such a
+// row whatever displacement it is said to stand for: no listed motion ends between the move and lo or between the move
+// and hi, which enclose all that lies within 2^-10 of the move or all within the rounding error of the two positions, and
+// the row saves 2^-10 of the time. The tests below are rows that it refuses: the wrong way, no motion at all, the short
+// motion for a target that lies further beyond its end than a rounding error, and the short motion beyond a crest.
+
+use position_jerk_directional::check::{Error, fastest, fastest_between};
+use position_jerk_directional::near::{saves, span};
+use position_jerk_directional::solve::jumps;
+use ramps::nat::{D, at_most, constant, decode, difference, plus, sub, times};
+
+ghost { use Rattle.position_jerk_directional.specs as S };
+ghost { from Rattle.ramps.specs use size as span };
+ghost { from Rattle.attack_position_jerk_directional.specs.TwoEnds use Around, Error, Share };
+
+#[total]
+fn share(d: &D, lo: &D, hi: &D) -> bool
+    requires { (d.now.1 ≤ 1074) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) }
+    ensures { result ≡ true → Share d.now.0 lo.now.0 hi.now.0 }
+{
+    let more = times(d, &constant(1025, 10));
+    let less = times(d, &constant(1023, 10));
+    at_most(lo, &less) && at_most(lo, &more) && at_most(&less, hi) && at_most(&more, hi)
+}
+
+#[total]
+fn size(x: &D) -> D
+    requires { x.now.1 ≤ 1074 }
+    ensures { result.0 ≡ span x.now.0 }
+    ensures size { result.1 ≤ x.now.1 }
+{
+    let zero = constant(0, 0);
+    if at_most(&zero, x) { plus(x, &zero) } else { sub(&zero, x) }
+}
+
+#[total]
+fn error(d: &D, o: &D, lo: &D, hi: &D) -> bool
+    requires { (d.now.1 ≤ 1074) × (o.now.1 ≤ 3000) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) }
+    ensures { result ≡ true → Error d.now.0 o.now.0 lo.now.0 hi.now.0 }
+{
+    let room = times(&constant(1, 49), o);
+    at_most(lo, &sub(d, &room)) && at_most(&plus(d, &room), hi)
+}
+
+#[total]
+fn around(d: &D, o: &D, lo: &D, hi: &D) -> bool
+    requires { (d.now.1 ≤ 1074) × (o.now.1 ≤ 3000) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) }
+    ensures { result ≡ true → Around d.now.0 o.now.0 lo.now.0 hi.now.0 }
+{
+    if share(d, lo, hi) {
+        return true;
+    }
+    error(d, o, lo, hi)
+}
+
+#[total]
+fn bound(r: Result<(bool, (u64, u64, u64, u64, u64)), Error>, b: u64, f: u64, j: u64) -> D
+    ensures { S.Bound r (S.value b) (S.value f) (S.value j) result.0 }
+    ensures size { result.1 ≤ 20000 }
+{
+    match r {
+        Ok(q) => span(q, b, f),
+        Err(_) => times(&constant(7000, 0), &decode(j)),
+    }
+}
+
+// Whether `jumps` holds neither between the move and low nor between it and high, which enclose all that lies within
+// 2⁻¹⁰ of it, or all within the rounding error of the two positions that the contract allows, and q saves 2⁻¹⁰ of the
+// time. Then the contract takes no such q, whatever displacement it is said to stand for.
+#[total]
+fn astray<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, low: u64, high: u64, q: (bool, (u64, u64, u64, u64, u64))) -> bool
+    where l >= 1, logic l
+    ensures refused { result ≡ true → S.FindsBetween p0 pf u b w f lo hi n p j (Ok q) → ⊥ }
+    ensures unfit { result ≡ true → S.AnswerBetween p0 pf u b w f lo hi n p j (Ok q) → ⊥ }
+{
+    let right = fastest_between(p0, pf, u, b, w, f, lo, hi, n, p, j);
+    if let Err(Error::InvalidInput) = right {
+        return false;
+    }
+    let d = difference(&decode(pf), &decode(p0));
+    let low = decode(low);
+    let high = decode(high);
+    let (du, db, dw, df) = (decode(u), decode(b), decode(w), decode(f));
+    let (dlo, dhi, dn, dp, dj) = (decode(lo), decode(hi), decode(n), decode(p), decode(j));
+    if !saves(q, b, f, &bound(right, b, f, j)) {
+        return false;
+    }
+    let o = plus(&size(&decode(p0)), &size(&decode(pf)));
+    if !around(&d, &o, &low, &high) {
+        return false;
+    }
+    if jumps(&d, &low, &du, &db, &dw, &df, &dlo, &dhi, &dn, &dp, &dj) {
+        return false;
+    }
+    !jumps(&d, &high, &du, &db, &dw, &df, &dlo, &dhi, &dn, &dp, &dj)
+}
+
+/// WRONG. A move from p0 to pf, answered with the row for another displacement e. The result comes with whether `astray`
+/// finds it refused.
+#[total]
+pub fn two_ends<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, e: u64, low: u64, high: u64)
+    -> (bool, (bool, (u64, u64, u64, u64, u64)))
+    where l >= 1, logic l
+    ensures refused { result.0 ≡ true → S.FindsBetween p0 pf u b w f lo hi n p j (Ok result.1) → ⊥ }
+    ensures unfit { result.0 ≡ true → S.AnswerBetween p0 pf u b w f lo hi n p j (Ok result.1) → ⊥ }
+{
+    match fastest(e, u, b, w, f, lo, hi, n, p, j) {
+        Ok(q) => (astray(p0, pf, u, b, w, f, lo, hi, n, p, j, low, high, q), q),
+        Err(_) => (false, (false, (0, 0, 0, 0, 0))),
+    }
+}
+
+fn answer(p0: f64, pf: f64, state: (f64, f64, f64, f64), limits: (f64, f64, f64, f64, f64), e: f64, low: f64, high: f64) -> (bool, (bool, (u64, u64, u64, u64, u64))) {
+    two_ends(p0.to_bits(), pf.to_bits(), state.0.to_bits(), state.1.to_bits(), state.2.to_bits(), state.3.to_bits(),
+        limits.0.to_bits(), limits.1.to_bits(), limits.2.to_bits(), limits.3.to_bits(), limits.4.to_bits(), e.to_bits(), low.to_bits(), high.to_bits())
+}
+
+// Both positions far from 0, or end speeds near 0: the row for another displacement, which goes the wrong way or does not
+// move. The least time does not jump there.
+#[test]
+fn the_wrong_way() {
+    // From 2^35 down to the next number, -2^-18, in 2 s instead of 4 s: it ends 2^-21 above.
+    let step = 3.814697265625e-6;
+    let q = answer(34359738368.0, 34359738367.999996, (1e-100, 0.0, 1e-100, 0.0), (-536870912.0, 536870912.0, -1.0, 1.0, 1.9073486328125e-6),
+        step / 8.0, -2.0 * step, -step / 2.0);
+    assert!(matches!(q, (true, (false, _))));
+}
+
+#[test]
+fn no_motion() {
+    // From 2^-965 down to the next number, -2^-1018, with the least normal speed at both ends: it takes no time.
+    let p0 = f64::from_bits(58 << 52);
+    let pf = f64::from_bits((58 << 52) - 1);
+    let step = f64::from_bits(5 << 52);
+    let speed = f64::from_bits(1 << 52);
+    let q = answer(p0, pf, (speed, 0.0, speed, 0.0), (-9.99e8, 9.99e8, -1.0, 1.0, 1e-6), 0.0, -2.0 * step, -step / 2.0);
+    assert!(matches!(q, (true, (_, (0, 0, 0, 0, 0)))));
+}
+
+// The direct motion takes 0.92 s and ends at 2.0514865643574542; a target below it takes 3.3 s. The target is 12 numbers
+// below the end, and a rounding error of the target is 2^-49 of it, 8.2 of these steps: low and high are 9 steps away.
+#[test]
+fn past_the_tolerance_of_the_direct_motion() {
+    let step: f64 = 4.440892098500626e-16;
+    let end: f64 = 2.0514865643574542;
+    let d: f64 = end - 12.0 * step;
+    let q = answer(0.0, d, (0.6335971808359617, -0.2600896669038415, 1.4512339812066113, 0.0), (-60.0, 60.0, -1.0, 1.0, 1.0),
+        end, d - 9.0 * step, d + 9.0 * step);
+    assert!(matches!(q, (true, (false, _))));
+}
+
+// The same with accelerations within -0.5 and 5: the direct motion ends at -3.9473662297169154 and a target above it is
+// a detour. The target is 18 numbers above; a rounding error of it is 15.8 steps, and low and high are 17 steps away.
+#[test]
+fn past_the_tolerance_with_limits_that_differ() {
+    let step: f64 = 4.440892098500626e-16;
+    let end: f64 = -3.9473662297169154;
+    let d: f64 = end + 18.0 * step;
+    let q = answer(0.0, d, (-1.192394042905726, 0.0, -2.130370539966226, 0.0), (-60.0, 60.0, -0.5, 5.0, 1.0),
+        end, d - 17.0 * step, d + 17.0 * step);
+    assert!(q.0);
+}
+
+// A crest, which the contract does not list: the motion of 0.74 s ends at -0.0010056359072526297, and the next number
+// above takes 1.2 s. The short motion is refused however near the target is: low and high are 2^-9 of the move away.
+#[test]
+fn beyond_a_crest() {
+    let end: f64 = -0.0010056359072526297;
+    let d: f64 = -0.0010056359072526295;
+    let big: f64 = 999999999.0;
+    let q = answer(0.0, d, (0.001476287841796875, -0.16796875, 0.04928779602050781, 0.369140625), (-big, big, -big, big, 1.0),
+        end, d * 1.001953125, d * 0.998046875);
+    assert!(q.0);
+}
+
+// And what the contract does take: the same short motion as in `past_the_tolerance_of_the_direct_motion` for the next
+// number below its end. `astray` does not find it refused, because the motion ends between the target and high.
+#[test]
+fn within_the_tolerance() {
+    let step: f64 = 4.440892098500626e-16;
+    let end: f64 = 2.0514865643574542;
+    let d: f64 = end - step;
+    let q = answer(0.0, d, (0.6335971808359617, -0.2600896669038415, 1.4512339812066113, 0.0), (-60.0, 60.0, -1.0, 1.0, 1.0),
+        end, d - 9.0 * step, d + 9.0 * step);
+    assert!(!q.0);
+    let given = fastest(d.to_bits(), 0.6335971808359617_f64.to_bits(), (-0.2600896669038415_f64).to_bits(), 1.4512339812066113_f64.to_bits(), 0,
+        (-60.0_f64).to_bits(), 60.0_f64.to_bits(), (-1.0_f64).to_bits(), 1.0_f64.to_bits(), 1.0_f64.to_bits());
+    assert!(matches!(given, Ok(row) if row == q.1));
+}

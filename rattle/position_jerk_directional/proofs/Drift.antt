@@ -1,0 +1,402 @@
+-- How far the reached area can move between two levels, against the time between them.
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_directional.crate.proofs.Level use area, high, Level, opposed, tangent, time
+from Rattle.position_jerk_directional.crate.proofs.Profile use area_of, hold_of, level_at, longer, low_le, low_of, low_positive, peak_of, rest_of, speed_of, time_mono, time_of
+from Rattle.position_jerk_directional.crate.proofs.Upper use classical
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-≤
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from reals.Rational.Rat use ◌//◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- y is within k of x.
+abbrev pub Near : ℝ → ℝ → ℝ → Type 0
+Near k x y = (x - k ≤ y) × (y ≤ x + k)
+
+near_trans : (k m x y z : ℝ) → Near k x y → Near m y z → Near (k + m) x z
+near_trans k m x y z (a1, a2) (b1, b2) = (lin (a1 & b1) (reify atom) unfold follows in tt, lin (a2 & b2) (reify atom) unfold follows in tt)
+
+-- To prove any of these by cases.
+near_by : (P : Type 0) (k x y : ℝ) → (P → Near k x y) → ((P → ⊥) → Near k x y) → Near k x y
+near_by P k x y f g = (classical P _ _ (λ p. (f p).0) (λ n. (g n).0), classical P _ _ (λ p. (f p).1) (λ n. (g n).1))
+
+mod _ (l r a a' : ℝ) (ap_ : 𝟘 < a) (ap' : 𝟘 < a') (lr : l ≤ r) where
+
+  a0 : 𝟘 ≤ a
+  a0 = ≤_of_< _ _ ap_
+
+  a'0 : 𝟘 ≤ a'
+  a'0 = ≤_of_< _ _ ap'
+
+  not_a : a ≤ 𝟘 → ⊥
+  not_a bad = not-lt_of_≤ _ _ bad ap_
+
+  -- In terms of the levels.
+  abbrev F : ℝ → ℝ
+  F = area_of l r a a' ap_ ap' lr
+  abbrev T : ℝ → ℝ
+  T = time_of l r a a' ap_ ap' lr
+  abbrev S : ℝ → ℝ
+  S = speed_of l r a a' ap_ ap' lr
+
+  abbrev peak : ℝ → ℝ
+  peak = peak_of l r a a' ap_ ap' lr
+  abbrev hold : ℝ → ℝ
+  hold = hold_of l r a a' ap_ ap' lr
+
+  -- The parts of a level at most 0.
+  low_parts : (y : ℝ) → y ≤ 𝟘 → (low_of l r a a' ap_ ap' lr y ≡ y) × (rest_of l r a a' ap_ ap' lr y ≡ 𝟘)
+  low_parts y y0 = low_le l r a a' ap_ ap' lr y (≤_trans _ _ _ y0 a'0)
+
+  -- A hold is at the limit.
+  no_hold : (p h : ℝ) → 𝟘 ≤ p → 𝟘 ≤ h → a * h ≡ p * h → p * p + p * h ≤ a * a → h ≡ 𝟘
+  no_hold p h p0 h0 fh small = ≤_antisymm _ _
+      (classical (a ≤ p) _ _
+        (λ s. mul_cancel ℝ_algebra _ _ a not_a (lin (small & of_≡ fh & s ✕ s & s ✕ a0 & s ✕ p0) (reify atom) unfold follows in tt))
+        (λ s. mul_cancel ℝ_algebra _ _ (a - p) (λ bad. s (lin bad (reify atom) unfold follows in tt)) (lin (of_≡ fh) (reify atom) unfold follows in tt)))
+      h0
+
+  full : (p h : ℝ) → p ≤ a → a * h ≡ p * h → (h ≤ 𝟘 → ⊥) → p ≡ a
+  full p h pa fh some = ≤_antisymm _ _ pa (mul_cancel ℝ_algebra _ _ h some (lin (of_≡ fh) (reify atom) unfold follows in tt))
+
+  -- The level y at most 0, by its peak and hold.
+  low_level : (y : ℝ) → neg a ≤ y → y ≤ 𝟘 → Level l r a a' (peak y) (hold y) y 𝟘
+  low_level y ay y0 =
+      let (e1, e2) = low_parts y y0 in
+      subst (λ q. Level l r a a' (peak y) (hold y) y q) e2 (subst (λ q. Level l r a a' (peak y) (hold y) q (rest_of l r a a' ap_ ap' lr y)) e1 (level_at l r a a' ap_ ap' lr y ay))
+
+  low_value : (P : ℝ → ℝ → ℝ → ℝ → ℝ) → (y : ℝ) → y ≤ 𝟘
+      → P (peak y) (hold y) (low_of l r a a' ap_ ap' lr y) (rest_of l r a a' ap_ ap' lr y) ≡ P (peak y) (hold y) y 𝟘
+  low_value P y y0 =
+      let (e1, e2) = low_parts y y0 in
+      ap (λ q. P (peak y) (hold y) q (rest_of l r a a' ap_ ap' lr y)) e1 ∙ ap (λ q. P (peak y) (hold y) y q) e2
+
+  -- The same below the level 0, against a bound R on the speeds that the profile really has: the
+  -- speed r + Z²/2 where its acceleration would cross 0, and what the fall from the peak changes.
+  -- The peak itself may be far larger, as it is on a short move between two accelerations.
+  ramps_real : (R p z P Z : ℝ) → 𝟘 ≤ p → 𝟘 ≤ P → neg z ≤ p → neg Z ≤ P → z ≤ Z → Z ≤ 𝟘
+      → neg R ≤ r + ½ * (Z * Z) → r + ½ * (Z * Z) ≤ R → (p - z) * (p + Z) ≤ rat (4 // 1) * R
+      → l + p * p ≡ r + z * z → l + P * P ≡ r + Z * Z → p + z ≤ P + Z
+      → Near (rat (3 // 1) * R * (time P 𝟘 Z 𝟘 - time p 𝟘 z 𝟘)) (area l r p 𝟘 z 𝟘) (area l r P 𝟘 Z 𝟘)
+  ramps_real R p z P Z p0 P0 pz PZ zZ Z0 lo hi wide e E later =
+      let D = P + Z - (p + z) in
+      let D0 : 𝟘 ≤ D = lin (later) (reify atom) unfold follows in tt in
+      let T0 : 𝟘 ≤ p + z = lin (pz) (reify atom) unfold follows in tt in
+      let z0 : z ≤ 𝟘 = lin (zZ & Z0) (reify atom) unfold follows in tt in
+      let a1 : 𝟘 ≤ Z - z = lin (zZ) (reify atom) unfold follows in tt in
+      let a2 : 𝟘 ≤ neg z - Z = lin (z0 & Z0) (reify atom) unfold follows in tt in
+      let sq : 𝟘 ≤ (Z - z) * (neg z - Z) = lin (a1 ✕ a2) (reify atom) unfold follows in tt in
+      let Pp : P ≤ p = ≤_of_squares ℝ_algebra P p p0 (lin (of_≡ e & of_≡ E & sq) (reify atom) unfold follows in tt) in
+      let key : (p - z) * D ≡ (P + Z) * (p - P + (Z - z)) = to_≡ (lin (of_≡ e & of_≡ E) (reify atom) unfold follows in tt) in
+      let gap : 𝟘 ≤ p - P = lin (Pp) (reify atom) unfold follows in tt in
+      let G = (p + z) * (p - P) in
+      let G0 : 𝟘 ≤ G = lin (T0 ✕ gap) (reify atom) unfold follows in tt in
+      let b1 : 𝟘 ≤ P + Z = lin (T0 & D0) (reify atom) unfold follows in tt in
+      let small : G ≤ (p - z) * D = lin (of_≡ key & D0 ✕ gap & b1 ✕ a1) (reify atom) unfold follows in tt in
+      let pZ : 𝟘 ≤ p + Z = lin (PZ & Pp) (reify atom) unfold follows in tt in
+      let c1 : neg z - P ≤ p + Z = lin (pz & PZ) (reify atom) unfold follows in tt in
+      let c2 : neg (p + Z) ≤ neg z - P = lin (Pp & zZ) (reify atom) unfold follows in tt in
+      let most : G * (p + Z) ≤ rat (4 // 1) * R * D = lin (small ✕ pZ & wide ✕ D0) (reify atom) unfold follows in tt in
+      let same : area l r P 𝟘 Z 𝟘 - area l r p 𝟘 z 𝟘 ≡ (r + Z * Z + r) * D + G * (neg z - P) = to_≡ (lin (multiple (p + z + p + z) (of_≡ e) & multiple (P + Z) (of_≡ E) & multiple (P + Z + z + p) (of_≡ E) & multiple (P + Z + z + p) (of_≡ e) & multiple (p - P) (of_≡ e) & multiple (p - P) (of_≡ E)) (reify atom) unfold follows in tt) in
+      (lin (of_≡ same & G0 ✕ c2 & most & lo ✕ D0) (reify atom) unfold follows in tt,
+       lin (of_≡ same & G0 ✕ c1 & most & hi ✕ D0) (reify atom) unfold follows in tt)
+
+  holds_real : (R h z H Z : ℝ) → 𝟘 ≤ h → neg a ≤ z → z ≤ Z → Z ≤ 𝟘
+      → neg R ≤ r + ½ * (Z * Z) → r + ½ * (Z * Z) ≤ R → (neg z - Z) * (a + z) ≤ rat (4 // 1) * R
+      → l + a * a + a * h ≡ r + z * z → l + a * a + a * H ≡ r + Z * Z
+      → Near (rat (3 // 1) * R * (time a H Z 𝟘 - time a h z 𝟘)) (area l r a h z 𝟘) (area l r a H Z 𝟘)
+  holds_real R h z H Z h0 az zZ Z0 lo hi wide e E =
+      let D = Z - z in
+      let D0 : 𝟘 ≤ D = lin (zZ) (reify atom) unfold follows in tt in
+      let z0 : z ≤ 𝟘 = lin (zZ & Z0) (reify atom) unfold follows in tt in
+      let x0 : 𝟘 ≤ a + z = lin (az) (reify atom) unfold follows in tt in
+      let R0 : 𝟘 ≤ R = lin (lo & hi) (reify atom) unfold follows in tt in
+      let T = time a H Z 𝟘 - time a h z 𝟘 in
+      let aT : a * T ≡ D * (a + z + (a + Z)) = to_≡ (lin (of_≡ e & of_≡ E) (reify atom) unfold follows in tt) in
+      let aT0 : 𝟘 ≤ a * T = lin (of_≡ aT & D0 ✕ x0 & D0 ✕ D0) (reify atom) unfold follows in tt in
+      let T0 : 𝟘 ≤ T = mul_cancel ℝ_algebra _ _ a not_a (lin (aT0) (reify atom) unfold follows in tt) in
+      let a2 : 𝟘 ≤ neg z - Z = lin (z0 & Z0) (reify atom) unfold follows in tt in
+      let sq : 𝟘 ≤ D * (neg z - Z) = lin (D0 ✕ a2) (reify atom) unfold follows in tt in
+      let x2 : 𝟘 ≤ (a + z) * (a + z) = lin (x0 ✕ x0) (reify atom) unfold follows in tt in
+      let W = D * (neg z - Z) * ((a + z) * (a + z)) in
+      let W0 : 𝟘 ≤ W = lin (sq ✕ x2) (reify atom) unfold follows in tt in
+      let c1 : a * (area l r a H Z 𝟘 - area l r a h z 𝟘) ≡ ½ * (r + Z * Z + r) * (a * T) - ½ * W = to_≡ (lin (multiple (r + Z * Z + l) (of_≡ E) & multiple (r + z * z + l) (of_≡ e) & multiple (r + Z * Z + r) (of_≡ E) & multiple (r + Z * Z + r) (of_≡ e)) (reify atom) unfold follows in tt) in
+      let half_ : D * (a + z) ≤ a * T = lin (of_≡ aT & D0 ✕ x0 & D0 ✕ D0) (reify atom) unfold follows in tt in
+      let q0 : 𝟘 ≤ (neg z - Z) * (a + z) = lin (a2 ✕ x0) (reify atom) unfold follows in tt in
+      let W1 : W ≤ rat (4 // 1) * R * (a * T) = lin (half_ ✕ q0 & wide ✕ aT0) (reify atom) unfold follows in tt in
+      (mul_cancel ℝ_algebra _ _ a not_a (lin (of_≡ c1 & W1 & lo ✕ aT0) (reify atom) unfold follows in tt),
+       mul_cancel ℝ_algebra _ _ a not_a (lin (of_≡ c1 & W0 & hi ✕ aT0 & R0 ✕ aT0) (reify atom) unfold follows in tt))
+
+  lower_real : (R p h z P H Z : ℝ) → Level l r a a' p h z 𝟘 → Level l r a a' P H Z 𝟘 → z ≤ Z → Z ≤ 𝟘
+      → neg R ≤ r + ½ * (Z * Z) → r + ½ * (Z * Z) ≤ R → (p - z) * (p + Z) ≤ rat (4 // 1) * R
+      → Near (rat (9 // 1) * R * (time P H Z 𝟘 - time p h z 𝟘)) (area l r p h z 𝟘) (area l r P H Z 𝟘)
+  lower_real R p h z P H Z L M zZ Z0 lo hi wide =
+      let (p0, pa, h0, az, za, k0, fh, fk, e) = L in
+      let (P0, Pa, H0, aZ, Za, K0, FH, FK, E) = M in
+      let pz : neg z ≤ p = opposed l r a a' p h z 𝟘 a'0 lr L in
+      let PZ : neg Z ≤ P = opposed l r a a' P H Z 𝟘 a'0 lr M in
+      let later = longer l r a a' ap_ ap' lr p h z 𝟘 P H Z 𝟘 L M zZ (≤_refl _) in
+      let z0 : z ≤ 𝟘 = lin (zZ & Z0) (reify atom) unfold follows in tt in
+      let R0 : 𝟘 ≤ R = lin (lo & hi) (reify atom) unfold follows in tt in
+      let d1 : 𝟘 ≤ Z - z = lin (zZ) (reify atom) unfold follows in tt in
+      let d2 : 𝟘 ≤ neg z - Z = lin (z0 & Z0) (reify atom) unfold follows in tt in
+      let sq : 𝟘 ≤ (Z - z) * (neg z - Z) = lin (d1 ✕ d2) (reify atom) unfold follows in tt in
+      near_by (h ≤ 𝟘) _ _ _
+        (λ s.
+          let hz : h ≡ 𝟘 = ≤_antisymm _ _ s h0 in
+          let small : P * P + P * H ≤ a * a = lin (of_≡ e & of_≡ E & sq & multiple p (of_≡ hz) & pa ✕ p0 & pa ✕ a0) (reify atom) unfold follows in tt in
+          let Hz = no_hold P H P0 H0 FH small in
+          let e' : l + p * p ≡ r + z * z = to_≡ (lin (of_≡ e & multiple p (of_≡ hz)) (reify atom) unfold follows in tt) in
+          let E' : l + P * P ≡ r + Z * Z = to_≡ (lin (of_≡ E & multiple P (of_≡ Hz)) (reify atom) unfold follows in tt) in
+          let later' : p + z ≤ P + Z = lin (later & of_≡ hz & of_≡ Hz) (reify atom) unfold follows in tt in
+          let one = ramps_real R p z P Z p0 P0 pz PZ zZ Z0 lo hi wide e' E' later' in
+          (lin (one.0 & R0 ✕ later' & multiple (r + z * z + l) (of_≡ hz) & multiple (r + Z * Z + l) (of_≡ Hz) & multiple R (of_≡ hz) & multiple R (of_≡ Hz)) (reify atom) unfold follows in tt,
+           lin (one.1 & R0 ✕ later' & multiple (r + z * z + l) (of_≡ hz) & multiple (r + Z * Z + l) (of_≡ Hz) & multiple R (of_≡ hz) & multiple R (of_≡ Hz)) (reify atom) unfold follows in tt))
+        (λ s.
+          let ea : p ≡ a = full p h pa fh s in
+          let e1 : l + a * a + a * h ≡ r + z * z = to_≡ (lin (of_≡ e & multiple (p + a + h) (of_≡ ea)) (reify atom) unfold follows in tt) in
+          let wa : (a - z) * (a + Z) ≤ rat (4 // 1) * R = lin (wide & multiple (p + a + Z - z) (of_≡ ea)) (reify atom) unfold follows in tt in
+          let aZ0 : 𝟘 ≤ a + Z = lin (aZ) (reify atom) unfold follows in tt in
+          near_by (H ≤ 𝟘) _ _ _
+            (λ t.
+              let Hz : H ≡ 𝟘 = ≤_antisymm _ _ t H0 in
+              let E0 : l + P * P ≡ r + Z * Z = to_≡ (lin (of_≡ E & multiple P (of_≡ Hz)) (reify atom) unfold follows in tt) in
+              let g = a * a - (r - l) in
+              let g0 : 𝟘 ≤ g = lin (of_≡ E0 & Pa ✕ P0 & Pa ✕ a0 & square_nonneg ℝ_algebra Z) (reify atom) unfold follows in tt in
+              let J = neg (sqrt g) in
+              let sg : sqrt g * sqrt g ≡ g = sqrt-mul-sqrt_of_nonneg g g0 in
+              let s0 : 𝟘 ≤ sqrt g = sqrt_nonneg g in
+              let sJ : sqrt g ≤ neg z = ≤_of_squares ℝ_algebra (sqrt g) (neg z) (lin (z0) (reify atom) unfold follows in tt) (lin (of_≡ sg & of_≡ e1 & a0 ✕ h0) (reify atom) unfold follows in tt) in
+              let zJ : z ≤ J = lin (sJ) (reify atom) unfold follows in tt in
+              let Js : neg Z ≤ sqrt g = ≤_of_squares ℝ_algebra (neg Z) (sqrt g) s0 (lin (of_≡ sg & of_≡ E0 & Pa ✕ P0 & Pa ✕ a0) (reify atom) unfold follows in tt) in
+              let JZ : J ≤ Z = lin (Js) (reify atom) unfold follows in tt in
+              let J0 : J ≤ 𝟘 = lin (s0) (reify atom) unfold follows in tt in
+              let eJ : l + a * a ≡ r + J * J = to_≡ (lin (of_≡ sg) (reify atom) unfold follows in tt) in
+              let eJ' : l + a * a + a * 𝟘 ≡ r + J * J = to_≡ (lin (of_≡ sg) (reify atom) unfold follows in tt) in
+              let aJ : neg a ≤ J = lin (az & zJ) (reify atom) unfold follows in tt in
+              let mid : Level l r a a' a 𝟘 J 𝟘 =
+                (a0, ≤_refl _, ≤_refl _, aJ, ≤_trans _ _ _ J0 a'0, ≤_refl _, refl, ring (reify atom) (unfold alike in tt), to_≡ (lin (of_≡ eJ) (reify atom) unfold follows in tt)) in
+              let u0 : 𝟘 ≤ Z - J = lin (JZ) (reify atom) unfold follows in tt in
+              let v0 : 𝟘 ≤ neg J - Z = lin (J0 & Z0) (reify atom) unfold follows in tt in
+              let u1 : Z - J ≤ a + Z = lin (aJ) (reify atom) unfold follows in tt in
+              let v1 : neg J - Z ≤ a - z = lin (zJ & aZ) (reify atom) unfold follows in tt in
+              let v2 : 𝟘 ≤ a - z = lin (a0 & z0) (reify atom) unfold follows in tt in
+              let JJ : Z * Z ≤ J * J = lin (u0 ✕ v0) (reify atom) unfold follows in tt in
+              let loJ : neg (rat (3 // 1) * R) ≤ r + ½ * (J * J) = lin (lo & JJ & R0) (reify atom) unfold follows in tt in
+              let hiJ : r + ½ * (J * J) ≤ rat (3 // 1) * R = lin (hi & u1 ✕ v2 & u0 ✕ v1 & wa) (reify atom) unfold follows in tt in
+              let w0 : 𝟘 ≤ neg z - J = lin (J0 & z0) (reify atom) unfold follows in tt in
+              let w1 : neg z - J ≤ a - z = lin (aJ) (reify atom) unfold follows in tt in
+              let x1 : a + z ≤ a + Z = lin (zZ) (reify atom) unfold follows in tt in
+              let wideJ : (neg z - J) * (a + z) ≤ rat (4 // 1) * (rat (3 // 1) * R) = lin (w1 ✕ aZ0 & w0 ✕ x1 & wa & R0) (reify atom) unfold follows in tt in
+              let one = holds_real (rat (3 // 1) * R) h z 𝟘 J h0 az zJ J0 loJ hiJ wideJ e1 eJ' in
+              let later2 = longer l r a a' ap_ ap' lr a 𝟘 J 𝟘 P H Z 𝟘 mid M JZ (≤_refl _) in
+              let jz : 𝟘 ≤ J - z = lin (zJ) (reify atom) unfold follows in tt in
+              let wide2 : (a - J) * (a + Z) ≤ rat (4 // 1) * R = lin (jz ✕ aZ0 & wa) (reify atom) unfold follows in tt in
+              let Ja : neg J ≤ a = lin (aJ) (reify atom) unfold follows in tt in
+              let lt2 : a + J ≤ P + Z = lin (later2 & of_≡ Hz) (reify atom) unfold follows in tt in
+              let two = ramps_real R a J P Z a0 P0 Ja PZ JZ Z0 lo hi wide2 eJ E0 lt2 in
+              (lin (one.0 & two.0 & R0 ✕ lt2 & multiple (r + z * z + l) (of_≡ ea) & multiple R (of_≡ ea) & multiple (r + Z * Z + l) (of_≡ Hz) & multiple R (of_≡ Hz)) (reify atom) unfold follows in tt,
+               lin (one.1 & two.1 & R0 ✕ lt2 & multiple (r + z * z + l) (of_≡ ea) & multiple R (of_≡ ea) & multiple (r + Z * Z + l) (of_≡ Hz) & multiple R (of_≡ Hz)) (reify atom) unfold follows in tt))
+            (λ t.
+              let Ea : P ≡ a = full P H Pa FH t in
+              let E1 : l + a * a + a * H ≡ r + Z * Z = to_≡ (lin (of_≡ E & multiple (P + a + H) (of_≡ Ea)) (reify atom) unfold follows in tt) in
+              let wide3 : (neg z - Z) * (a + z) ≤ rat (4 // 1) * R = lin (wa & square_nonneg ℝ_algebra (a + Z) & sq) (reify atom) unfold follows in tt in
+              let one = holds_real R h z H Z h0 az zZ Z0 lo hi wide3 e1 E1 in
+              (lin (one.0 & R0 ✕ later & multiple (r + z * z + l) (of_≡ ea) & multiple R (of_≡ ea) & multiple (r + Z * Z + l) (of_≡ Ea) & multiple R (of_≡ Ea)) (reify atom) unfold follows in tt,
+               lin (one.1 & R0 ✕ later & multiple (r + z * z + l) (of_≡ ea) & multiple R (of_≡ ea) & multiple (r + Z * Z + l) (of_≡ Ea) & multiple R (of_≡ Ea)) (reify atom) unfold follows in tt)))
+
+  -- From the level y at most 0 to a later profile whose trough is not held, on that bound. What is
+  -- asked of the peak of y is asked of every q that can be it.
+  pub sunk : (R y P H Z : ℝ) → neg a ≤ y → y ≤ Z → Z ≤ 𝟘 → Level l r a a' P H Z 𝟘
+      → neg R ≤ r + ½ * (Z * Z) → r + ½ * (Z * Z) ≤ R
+      → ((q : ℝ) → 𝟘 ≤ q → neg y ≤ q → q * q ≤ r - l + y * y → (q - y) * (q + Z) ≤ rat (4 // 1) * R)
+      → Near (rat (9 // 1) * R * (time P H Z 𝟘 - T y)) (F y) (area l r P H Z 𝟘)
+  sunk R y P H Z ay yZ Z0 M lo hi wide =
+      let y0 = ≤_trans _ _ _ yZ Z0 in
+      let N = low_level y ay y0 in
+      let fits : peak y * peak y ≤ r - l + y * y = lin (of_≡ N.8 & N.0 ✕ N.2) (reify atom) unfold follows in tt in
+      let near = lower_real R _ _ _ _ _ _ N M yZ Z0 lo hi (wide (peak y) N.0 (opposed l r a a' _ _ y 𝟘 a'0 lr N) fits) in
+      let f1 = low_value (area l r) y y0 in
+      let t1 = low_value time y y0 in
+      (lin (near.0 & of_≡ f1 & multiple R (of_≡ t1)) (reify atom) unfold follows in tt,
+       lin (near.1 & of_≡ f1 & multiple R (of_≡ t1)) (reify atom) unfold follows in tt)
+
+  -- Against a bound B on the speeds at zero acceleration.
+  mod _ (B : ℝ) (lB : neg B ≤ l) (rB : r ≤ B) where
+
+    rl : neg B ≤ r
+    rl = ≤_trans _ _ _ lB lr
+
+    B0 : 𝟘 ≤ B
+    B0 = lin (rl & rB) (reify atom) unfold follows in tt
+
+    -- Above the level 0, by the tangents.
+    above : (p h z k P H Z K : ℝ) → Level l r a a' p h z k → Level l r a a' P H Z K → 𝟘 ≤ z → 𝟘 ≤ Z
+        → time p h z k ≤ time P H Z K → high r Z K ≤ B
+        → Near (rat (3 // 1) * B * (time P H Z K - time p h z k)) (area l r p h z k) (area l r P H Z K)
+    above p h z k P H Z K L M z0 Z0 later top =
+        let t1 = tangent l r a a' p h z k P H Z K L M z0 Z0 in
+        let t2 = tangent l r a a' P H Z K p h z k M L Z0 z0 in
+        let D = time P H Z K - time p h z k in
+        let D0 : 𝟘 ≤ D = lin later (reify atom) unfold follows in tt in
+        let (p0, _, _, _, _, k0, _, _, _) = L in
+        let (P0, _, H0, _, _, K0, _, _, e) = M in
+        let low : neg B ≤ high r z k + ½ * p * z = lin (rl & z0 ✕ z0 & z0 ✕ k0 & p0 ✕ z0) (reify atom) unfold follows in tt in
+        let up : high r Z K + ½ * P * Z ≤ rat (3 // 1) * B =
+          lin (top & lB & rl & square_nonneg ℝ_algebra (P - Z) & of_≡ e & P0 ✕ H0 & Z0 ✕ K0 & B0) (reify atom) unfold follows in tt in
+        (lin (t1 & low ✕ D0 & B0 ✕ D0) (reify atom) unfold follows in tt,
+         lin (t2 & up ✕ D0) (reify atom) unfold follows in tt)
+
+    -- Below the level 0 without a hold.
+    ramps : (p z P Z : ℝ) → 𝟘 ≤ p → 𝟘 ≤ P → neg z ≤ p → neg Z ≤ P → z ≤ Z → Z ≤ 𝟘 → r + z * z ≤ B
+        → l + p * p ≡ r + z * z → l + P * P ≡ r + Z * Z → p + z ≤ P + Z
+        → Near (rat (3 // 1) * B * (time P 𝟘 Z 𝟘 - time p 𝟘 z 𝟘)) (area l r p 𝟘 z 𝟘) (area l r P 𝟘 Z 𝟘)
+    ramps p z P Z p0 P0 pz PZ zZ Z0 top e E later =
+        let D = P + Z - (p + z) in
+        let D0 : 𝟘 ≤ D = lin later (reify atom) unfold follows in tt in
+        let T0 : 𝟘 ≤ p + z = lin pz (reify atom) unfold follows in tt in
+        let z0 = ≤_trans _ _ _ zZ Z0 in
+        let sq : 𝟘 ≤ (Z - z) * (neg z - Z) = times_nonneg _ _ (lin zZ (reify atom) unfold follows in tt) (lin (z0 & Z0) (reify atom) unfold follows in tt) in
+        let Pp : P ≤ p = ≤_of_squares ℝ_algebra P p p0 (lin (of_≡ e & of_≡ E & sq) (reify atom) unfold follows in tt) in
+        -- the drop of the peak against the time
+        let key : (p - z) * D ≡ (P + Z) * (p - P + (Z - z)) = to_≡ (lin (of_≡ e & of_≡ E) (reify atom) unfold follows in tt) in
+        let gap : 𝟘 ≤ p - P = lin Pp (reify atom) unfold follows in tt in
+        let G = (p + z) * (p - P) in
+        let G0 : 𝟘 ≤ G = times_nonneg _ _ T0 gap in
+        let small : G ≤ (p - z) * D =
+          lin (of_≡ key & D0 ✕ gap & times_nonneg (P + Z) (Z - z) (lin (T0 & D0) (reify atom) unfold follows in tt) (lin zZ (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+        let pp : p * p ≤ rat (2 // 1) * B = lin (of_≡ e & top & lB) (reify atom) unfold follows in tt in
+        let most : p * G ≤ rat (4 // 1) * B * D =
+          lin (small ✕ p0 & pp ✕ D0 & (times_nonneg _ _ p0 T0) ✕ D0) (reify atom) unfold follows in tt in
+        let S1 : r + Z * Z ≤ B = lin (top & sq) (reify atom) unfold follows in tt in
+        let S2 : neg B ≤ r + Z * Z = lin (rl & square_nonneg ℝ_algebra Z) (reify atom) unfold follows in tt in
+        let same : area l r P 𝟘 Z 𝟘 - area l r p 𝟘 z 𝟘 ≡ (r + Z * Z + r) * D + G * (neg z - P) =
+          to_≡ (lin (multiple (p + z + p + z) (of_≡ e) & multiple (P + Z) (of_≡ E) & multiple (P + Z + z + p) (of_≡ E) & multiple (P + Z + z + p) (of_≡ e) & multiple (p - P) (of_≡ e) & multiple (p - P) (of_≡ E)) (reify atom) unfold follows in tt) in
+        let g1 : G * (neg z - P) ≤ p * G = lin (G0 ✕ pz & G0 ✕ P0) (reify atom) unfold follows in tt in
+        let g2 : neg (p * G) ≤ G * (neg z - P) = lin (G0 ✕ Pp & G0 ✕ z0) (reify atom) unfold follows in tt in
+        (lin (of_≡ same & g2 & most & S2 ✕ D0 & rl ✕ D0) (reify atom) unfold follows in tt,
+         lin (of_≡ same & g1 & most & S1 ✕ D0 & rB ✕ D0) (reify atom) unfold follows in tt)
+
+    -- Below the level 0 with a held peak.
+    holds : (h z H Z : ℝ) → 𝟘 ≤ h → neg a ≤ z → z ≤ Z → Z ≤ 𝟘 → r + z * z ≤ B
+        → l + a * a + a * h ≡ r + z * z → l + a * a + a * H ≡ r + Z * Z
+        → Near (rat (3 // 1) * B * (time a H Z 𝟘 - time a h z 𝟘)) (area l r a h z 𝟘) (area l r a H Z 𝟘)
+    holds h z H Z h0 az zZ Z0 top e E =
+        let D = Z - z in
+        let D0 : 𝟘 ≤ D = lin zZ (reify atom) unfold follows in tt in
+        let z0 = ≤_trans _ _ _ zZ Z0 in
+        let x0 : 𝟘 ≤ a + z = lin az (reify atom) unfold follows in tt in
+        let T = time a H Z 𝟘 - time a h z 𝟘 in
+        let aT : a * T ≡ D * (a + z + (a + Z)) = to_≡ (lin (of_≡ e & of_≡ E) (reify atom) unfold follows in tt) in
+        let aT0 : 𝟘 ≤ a * T = lin (of_≡ aT & D0 ✕ x0 & D0 ✕ D0) (reify atom) unfold follows in tt in
+        let T0 : 𝟘 ≤ T = mul_cancel ℝ_algebra _ _ a not_a (lin aT0 (reify atom) unfold follows in tt) in
+        let sq : 𝟘 ≤ (Z - z) * (neg z - Z) = times_nonneg _ _ D0 (lin (z0 & Z0) (reify atom) unfold follows in tt) in
+        let S1 : r + Z * Z ≤ B = lin (top & sq) (reify atom) unfold follows in tt in
+        let S2 : neg B ≤ r + Z * Z = lin (rl & square_nonneg ℝ_algebra Z) (reify atom) unfold follows in tt in
+        let x2 : 𝟘 ≤ (a + z) * (a + z) = times_nonneg _ _ x0 x0 in
+        let W = D * (neg z - Z) * ((a + z) * (a + z)) in
+        let W0 : 𝟘 ≤ W = times_nonneg _ _ (lin sq (reify atom) unfold follows in tt) x2 in
+        let c1 : a * (area l r a H Z 𝟘 - area l r a h z 𝟘) ≡ ½ * (r + Z * Z + r) * (a * T) - ½ * W =
+          to_≡ (lin (multiple (r + Z * Z + l) (of_≡ E) & multiple (r + z * z + l) (of_≡ e) & multiple (r + Z * Z + r) (of_≡ E) & multiple (r + Z * Z + r) (of_≡ e)) (reify atom) unfold follows in tt) in
+        -- what is lost is small against the time
+        let half_ : D * (a + z) ≤ a * T = lin (of_≡ aT & D0 ✕ x0 & D0 ✕ D0) (reify atom) unfold follows in tt in
+        let q0 : 𝟘 ≤ (neg z - Z) * (a + z) = times_nonneg _ _ (lin (z0 & Z0) (reify atom) unfold follows in tt) x0 in
+        let q1 : (neg z - Z) * (a + z) ≤ rat (2 // 1) * (a * a) =
+          lin (times_nonneg (neg z) (neg z) (lin z0 (reify atom) unfold follows in tt) (lin z0 (reify atom) unfold follows in tt) & x0 ✕ x0 & x0 ✕ Z0 & zZ ✕ x0 & a0 ✕ x0 & z0 ✕ x0) (reify atom) unfold follows in tt in
+        let W1 : W ≤ rat (2 // 1) * (a * a) * (a * T) = lin (half_ ✕ q0 & q1 ✕ aT0) (reify atom) unfold follows in tt in
+        let aa : a * a ≤ rat (2 // 1) * B = lin (of_≡ e & top & lB & a0 ✕ h0) (reify atom) unfold follows in tt in
+        let W2 = aa ✕ aT0 in
+        (mul_cancel ℝ_algebra _ _ a not_a (lin (of_≡ c1 & W1 & W2 & S2 ✕ aT0 & rl ✕ aT0) (reify atom) unfold follows in tt),
+         mul_cancel ℝ_algebra _ _ a not_a (lin (of_≡ c1 & W0 & S1 ✕ aT0 & rB ✕ aT0 & B0 ✕ aT0) (reify atom) unfold follows in tt))
+
+    abbrev Drifts : ℝ → ℝ → Type 0
+    Drifts x y = Near (rat (3 // 1) * B * (T y - T x)) (F x) (F y)
+
+    chain : (x y z : ℝ) → Drifts x y → Drifts y z → Drifts x z
+    chain x y z (a1, a2) (b1, b2) = (lin (a1 & b1) (reify atom) unfold follows in tt, lin (a2 & b2) (reify atom) unfold follows in tt)
+
+    over : (x y : ℝ) → 𝟘 ≤ x → x ≤ y → S y ≤ B → Drifts x y
+    over x y x0 xy top =
+        let ax : neg a ≤ x = lin (x0 & a0) (reify atom) unfold follows in tt in
+        above _ _ _ _ _ _ _ _ (level_at l r a a' ap_ ap' lr x ax) (level_at l r a a' ap_ ap' lr y (≤_trans _ _ _ ax xy))
+          (low_positive l r a a' ap_ ap' lr x x0) (low_positive l r a a' ap_ ap' lr y (≤_trans _ _ _ x0 xy)) (time_mono l r a a' ap_ ap' lr x y ax xy) top
+
+    lower : (p h z P H Z : ℝ) → Level l r a a' p h z 𝟘 → Level l r a a' P H Z 𝟘 → z ≤ Z → Z ≤ 𝟘 → r + z * z ≤ B
+        → Near (rat (3 // 1) * B * (time P H Z 𝟘 - time p h z 𝟘)) (area l r p h z 𝟘) (area l r P H Z 𝟘)
+    lower p h z P H Z L M zZ Z0 top =
+        let (p0, pa, h0, az, za, k0, fh, fk, e) = L in
+        let (P0, Pa, H0, aZ, Za, K0, FH, FK, E) = M in
+        let z0 = ≤_trans _ _ _ zZ Z0 in
+        let pz : neg z ≤ p = opposed l r a a' p h z 𝟘 a'0 lr L in
+        let PZ : neg Z ≤ P = opposed l r a a' P H Z 𝟘 a'0 lr M in
+        let sq : 𝟘 ≤ (Z - z) * (neg z - Z) = times_nonneg _ _ (lin zZ (reify atom) unfold follows in tt) (lin (z0 & Z0) (reify atom) unfold follows in tt) in
+        near_by (h ≤ 𝟘) _ _ _
+          (λ s.
+            let hz : h ≡ 𝟘 = ≤_antisymm _ _ s h0 in
+            let small : P * P + P * H ≤ a * a = lin (of_≡ e & of_≡ E & sq & multiple p (of_≡ hz) & pa ✕ p0 & pa ✕ a0) (reify atom) unfold follows in tt in
+            let Hz = no_hold P H P0 H0 FH small in
+            let later = longer l r a a' ap_ ap' lr p h z 𝟘 P H Z 𝟘 L M zZ (≤_refl _) in
+            subst (λ q. Near (rat (3 // 1) * B * (time P H Z 𝟘 - time p q z 𝟘)) (area l r p q z 𝟘) (area l r P H Z 𝟘)) (sym hz)
+              (subst (λ q. Near (rat (3 // 1) * B * (time P q Z 𝟘 - time p 𝟘 z 𝟘)) (area l r p 𝟘 z 𝟘) (area l r P q Z 𝟘)) (sym Hz)
+                (ramps p z P Z p0 P0 pz PZ zZ Z0 top
+                  (to_≡ (lin (of_≡ e & multiple p (of_≡ hz)) (reify atom) unfold follows in tt)) (to_≡ (lin (of_≡ E & multiple P (of_≡ Hz)) (reify atom) unfold follows in tt))
+                  (lin (later & of_≡ hz & of_≡ Hz) (reify atom) unfold follows in tt))))
+          (λ s.
+            let ea : p ≡ a = full p h pa fh s in
+            let e1 : l + a * a + a * h ≡ r + z * z = to_≡ (lin (of_≡ e & multiple (p + a + h) (of_≡ ea)) (reify atom) unfold follows in tt) in
+            near_by (H ≤ 𝟘) _ _ _
+              (λ t.
+                let Hz : H ≡ 𝟘 = ≤_antisymm _ _ t H0 in
+                let E0 : l + P * P ≡ r + Z * Z = to_≡ (lin (of_≡ E & multiple P (of_≡ Hz)) (reify atom) unfold follows in tt) in
+                -- the level where the hold ends
+                let g = a * a - (r - l) in
+                let g0 : 𝟘 ≤ g = lin (of_≡ E0 & Pa ✕ P0 & Pa ✕ a0 & square_nonneg ℝ_algebra Z) (reify atom) unfold follows in tt in
+                let J = neg (sqrt g) in
+                let sg = sqrt-mul-sqrt_of_nonneg g g0 in
+                let s0 = sqrt_nonneg g in
+                let zJ : z ≤ J = lin (≤_of_squares ℝ_algebra (sqrt g) (neg z) (lin z0 (reify atom) unfold follows in tt) (lin (of_≡ sg & of_≡ e1 & a0 ✕ h0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+                let JZ : J ≤ Z = lin (≤_of_squares ℝ_algebra (neg Z) (sqrt g) s0 (lin (of_≡ sg & of_≡ E0 & Pa ✕ P0 & Pa ✕ a0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+                let J0 : J ≤ 𝟘 = lin s0 (reify atom) unfold follows in tt in
+                let eJ : l + a * a ≡ r + J * J = to_≡ (lin (of_≡ sg) (reify atom) unfold follows in tt) in
+                let aJ = ≤_trans _ _ _ az zJ in
+                let mid : Level l r a a' a 𝟘 J 𝟘 =
+                  (a0, ≤_refl _, ≤_refl _, aJ, ≤_trans _ _ _ J0 a'0, ≤_refl _, refl, ring (reify atom) (unfold alike in tt), to_≡ (lin (of_≡ eJ) (reify atom) unfold follows in tt)) in
+                let one = holds h z 𝟘 J h0 az zJ J0 top e1 (to_≡ (lin (of_≡ eJ) (reify atom) unfold follows in tt)) in
+                let topJ : r + J * J ≤ B = lin (top & of_≡ eJ & of_≡ e1 & a0 ✕ h0) (reify atom) unfold follows in tt in
+                let later = longer l r a a' ap_ ap' lr a 𝟘 J 𝟘 P H Z 𝟘 mid M JZ (≤_refl _) in
+                let two = ramps a J P Z a0 P0 (lin aJ (reify atom) unfold follows in tt) PZ JZ Z0 topJ eJ E0 (lin (later & of_≡ Hz) (reify atom) unfold follows in tt) in
+                subst (λ q. Near (rat (3 // 1) * B * (time P H Z 𝟘 - time q h z 𝟘)) (area l r q h z 𝟘) (area l r P H Z 𝟘)) (sym ea)
+                  (subst (λ q. Near (rat (3 // 1) * B * (time P q Z 𝟘 - time a h z 𝟘)) (area l r a h z 𝟘) (area l r P q Z 𝟘)) (sym Hz)
+                    (lin (one.0 & two.0) (reify atom) unfold follows in tt, lin (one.1 & two.1) (reify atom) unfold follows in tt)))
+              (λ t.
+                let Ea : P ≡ a = full P H Pa FH t in
+                let E1 : l + a * a + a * H ≡ r + Z * Z = to_≡ (lin (of_≡ E & multiple (P + a + H) (of_≡ Ea)) (reify atom) unfold follows in tt) in
+                subst (λ q. Near (rat (3 // 1) * B * (time P H Z 𝟘 - time q h z 𝟘)) (area l r q h z 𝟘) (area l r P H Z 𝟘)) (sym ea)
+                  (subst (λ q. Near (rat (3 // 1) * B * (time q H Z 𝟘 - time a h z 𝟘)) (area l r a h z 𝟘) (area l r q H Z 𝟘)) (sym Ea)
+                    (holds h z H Z h0 az zZ Z0 top e1 E1))))
+
+    under : (x y : ℝ) → neg a ≤ x → x ≤ y → y ≤ 𝟘 → S x ≤ B → Drifts x y
+    under x y ax xy y0 top =
+        let x0 = ≤_trans _ _ _ xy y0 in
+        let near = lower _ _ _ _ _ _ (low_level x ax x0) (low_level y (≤_trans _ _ _ ax xy) y0) xy y0
+          (lin (top & of_≡ (low_value (λ _ _ z k. high r z k) x x0)) (reify atom) unfold follows in tt) in
+        let f1 = low_value (area l r) x x0 in
+        let f2 = low_value (area l r) y y0 in
+        let t1 = low_value time x x0 in
+        let t2 = low_value time y y0 in
+        (lin (near.0 & of_≡ f1 & of_≡ f2 & multiple B (of_≡ t1) & multiple B (of_≡ t2)) (reify atom) unfold follows in tt,
+         lin (near.1 & of_≡ f1 & of_≡ f2 & multiple B (of_≡ t1) & multiple B (of_≡ t2)) (reify atom) unfold follows in tt)
+
+    -- From any level to a later one, when the speeds at both are at most B.
+    pub drift : (x y : ℝ) → neg a ≤ x → x ≤ y → S x ≤ B → S y ≤ B → Near (rat (3 // 1) * B * (T y - T x)) (F x) (F y)
+    drift x y ax xy top top' =
+        near_by (𝟘 ≤ x) _ _ _ (λ x0. over x y x0 xy top')
+          (λ x_. let x0 = ≤_of_not-≤ _ _ x_ in
+            near_by (y ≤ 𝟘) _ _ _ (λ y0. under x y ax xy y0 top)
+              (λ y_. chain x 𝟘 y (under x 𝟘 ax x0 (≤_refl _) top) (over 𝟘 y (≤_refl _) (≤_of_not-≤ _ _ y_) top')))

@@ -1,0 +1,164 @@
+-- What the decisions of the search say about the profile.
+from Rattle.position_jerk_directional.specs.Model use sunk_ge, area_ge, atleast, edge_ge, fast, flat_area, held_area, held_past, held_past_edge, ramp_ge, ramp_past, ramp_past_edge, twice
+from Rattle.position_jerk_general.specs.Lemmas.Hold use held
+from Rattle.position_jerk_directional.crate.proofs.Profile use area_of, speed_of
+from Rattle.position_jerk_general.specs.Lemmas.Radical use atleast_false, atleast_true, chosen, leb_false, leb_true, one_false, one_true, radical, which
+from Rattle.position_jerk_directional.crate.proofs.Regime use sunk_area, flat, flat_is, held_is, ramp_area, speed_high, speed_low
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use reals.Field.RatField as RatField
+from reals.Field.FieldLaws use <_of_<_of_≤, <_of_≤_of_<, not-lt_of_≤, ≤_of_<
+from reals.Field.Strict use pos_of_mul-pos, <_of_same_gap
+from reals.Solver.Order use mul_cancel, square_nonneg
+from reals.Rational.Rat use ℚ, leb, ◌//◌, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+abbrev pub 𝕣 : ℚ → ℝ
+𝕣 = rat {R = ℝ}
+
+pub negq : (q : ℚ) → 𝕣 (qneg q) ≡ neg (𝕣 q)
+unfolding qneg neg RatField.ℚ_field
+negq q = RatField.rat-neg ℝ q
+
+-- Moving a strict inequality along equations.
+pub less_by : (x y u v : ℝ) → x < y → u + (y - x) ≤ v → u < v
+less_by x y u v = <_of_same_gap x y u v
+
+pub less_part : (k x y : ℝ) → 𝟘 < k → k * x < k * y → x < y
+less_part k x y kp h =
+    let d = pos_of_mul-pos k (y - x) (≤_of_< _ _ kp) (less_by _ _ _ _ h (lin tt (reify atom) unfold follows in tt)) in
+    less_by _ _ _ _ d (lin tt (reify atom) unfold follows in tt)
+
+mod _ (w l r a : ℚ) (ap_ : 𝟘 < 𝕣 a) (lr : 𝕣 l ≤ 𝕣 r) where
+
+  two_a : 𝟘 < rat (2 // 1) * 𝕣 a
+  two_a = less_by _ _ _ _ ap_ (lin (≤_of_< _ _ ap_) (reify atom) unfold follows in tt)
+
+  pub gain_cast : (y : ℚ) → 𝕣 (r ⊟ l ⊞ y ⊠ y) ≡ 𝕣 r - 𝕣 l + 𝕣 y * 𝕣 y
+  gain_cast y = simp (rat-add, negq, rat-mul) refl
+
+  square_cast : 𝕣 (a ⊠ a) ≡ 𝕣 a * 𝕣 a
+  square_cast = rat-mul a a
+
+  gain0 : (y : ℚ) → 𝟘 ≤ 𝕣 (r ⊟ l ⊞ y ⊠ y)
+  gain0 y = lin (lr & square_nonneg ℝ_algebra (𝕣 y) & of_≡ (gain_cast y)) (reify atom) unfold follows in tt
+
+  abbrev ramp_real : ℝ → ℝ
+  ramp_real y = (𝕣 r + y * y + 𝕣 l) * sqrt (𝕣 r - 𝕣 l + y * y) + (𝕣 r + y * y + 𝕣 r) * y
+
+  ramp_cast : (y : ℚ) → radical ((r ⊞ y ⊠ y ⊞ r) ⊠ y ⊟ w) (r ⊞ y ⊠ y ⊞ l) (r ⊟ l ⊞ y ⊠ y) ≡ ramp_real (𝕣 y) - 𝕣 w
+  ramp_cast y = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))
+
+  pub ramp_yes : (y : ℚ) → ramp_ge w l r y ≡ true → 𝕣 w ≤ ramp_real (𝕣 y)
+  ramp_yes y e = lin (atleast_true _ _ _ (gain0 y) e & of_≡ (ramp_cast y)) (reify atom) unfold follows in tt
+
+  pub ramp_no : (y : ℚ) → ramp_ge w l r y ≡ false → ramp_real (𝕣 y) < 𝕣 w
+  ramp_no y e = less_by _ _ _ _ (atleast_false _ _ _ (gain0 y) e) (lin (of_≡ (ramp_cast y)) (reify atom) unfold follows in tt)
+
+  held_cast : (y : ℚ) → 𝕣 (held_area l r a y) ≡ held (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 y)
+  held_cast y = simp (rat-add, negq, rat-mul) refl
+
+  twice_cast : 𝕣 (twice a w) ≡ rat (2 // 1) * 𝕣 a * 𝕣 w
+  twice_cast = simp rat-mul refl
+
+  pub held_yes : (y : ℚ) → leb (twice a w) (held_area l r a y) ≡ true
+      → rat (2 // 1) * 𝕣 a * 𝕣 w ≤ held (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 y)
+  held_yes y e = lin (leb_true _ _ e & of_≡ (held_cast y) & of_≡ twice_cast) (reify atom) unfold follows in tt
+
+  pub held_no : (y : ℚ) → leb (twice a w) (held_area l r a y) ≡ false
+      → held (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 y) < rat (2 // 1) * 𝕣 a * 𝕣 w
+  held_no y e = less_by _ _ _ _ (leb_false _ _ e) (lin (of_≡ (held_cast y) & of_≡ twice_cast) (reify atom) unfold follows in tt)
+
+  small_yes : (y : ℚ) → leb (r ⊟ l ⊞ y ⊠ y) (a ⊠ a) ≡ true → 𝕣 r - 𝕣 l + 𝕣 y * 𝕣 y ≤ 𝕣 a * 𝕣 a
+  small_yes y e = lin (leb_true _ _ e & of_≡ (gain_cast y) & of_≡ square_cast) (reify atom) unfold follows in tt
+
+  small_no : (y : ℚ) → leb (r ⊟ l ⊞ y ⊠ y) (a ⊠ a) ≡ false → 𝕣 a * 𝕣 a < 𝕣 r - 𝕣 l + 𝕣 y * 𝕣 y
+  small_no y e = less_by _ _ _ _ (leb_false _ _ e) (lin (of_≡ (gain_cast y) & of_≡ square_cast) (reify atom) unfold follows in tt)
+
+mod _ (w l r a a' : ℚ) (ap_ : 𝟘 < 𝕣 a) (ap' : 𝟘 < 𝕣 a') (lr : 𝕣 l ≤ 𝕣 r) where
+
+  abbrev area_at : ℝ → ℝ
+  area_at = area_of (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr
+
+  flat_cast : (y : ℚ) → 𝕣 (flat_area l r a a' y) ≡ flat (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr (𝕣 y)
+  flat_cast y = simp (rat-add, negq, rat-mul) refl
+
+  -- Above a' the trough is held, and what the peak has to gain is linear in the level.
+  deep_cast : (y : ℚ) → 𝕣 (r ⊟ l ⊞ a' ⊠ y) ≡ 𝕣 r - 𝕣 l + 𝕣 a' * 𝕣 y
+  deep_cast y = simp (rat-add, negq, rat-mul) refl
+
+  deep0 : (y : ℚ) → 𝕣 a' ≤ 𝕣 y → 𝟘 ≤ 𝕣 (r ⊟ l ⊞ a' ⊠ y)
+  deep0 y h =
+      lin (lr & (≤_of_< _ _ ap') ✕ h & square_nonneg ℝ_algebra (𝕣 a') & of_≡ (deep_cast y)) (reify atom) unfold follows in tt
+
+  deep_yes : (y : ℚ) → leb (r ⊟ l ⊞ a' ⊠ y) (a ⊠ a) ≡ true → 𝕣 r - 𝕣 l + 𝕣 a' * 𝕣 y ≤ 𝕣 a * 𝕣 a
+  deep_yes y e = lin (leb_true _ _ e & of_≡ (deep_cast y) & of_≡ (square_cast w l r a ap_ lr)) (reify atom) unfold follows in tt
+
+  deep_no : (y : ℚ) → leb (r ⊟ l ⊞ a' ⊠ y) (a ⊠ a) ≡ false → 𝕣 a * 𝕣 a < 𝕣 r - 𝕣 l + 𝕣 a' * 𝕣 y
+  deep_no y e = less_by _ _ _ _ (leb_false _ _ e) (lin (of_≡ (deep_cast y) & of_≡ (square_cast w l r a ap_ lr)) (reify atom) unfold follows in tt)
+
+  abbrev sunk_real : ℝ → ℝ
+  sunk_real y = (𝕣 r + 𝕣 a' * y + 𝕣 l) * sqrt (𝕣 r - 𝕣 l + 𝕣 a' * y) + ½ * (𝕣 r + 𝕣 a' * y + 𝕣 r) * (𝕣 a' + y)
+
+  sunk_cast : (y : ℚ)
+      → radical ((1 // 2) ⊠ (r ⊞ a' ⊠ y ⊞ r) ⊠ (a' ⊞ y) ⊟ w) (r ⊞ a' ⊠ y ⊞ l) (r ⊟ l ⊞ a' ⊠ y) ≡ sunk_real (𝕣 y) - 𝕣 w
+  sunk_cast y = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))
+
+  pub sunk_yes : (y : ℚ) → 𝕣 a' ≤ 𝕣 y → sunk_ge w l r a' y ≡ true → 𝕣 w ≤ sunk_real (𝕣 y)
+  sunk_yes y h e = lin (atleast_true _ _ _ (deep0 y h) e & of_≡ (sunk_cast y)) (reify atom) unfold follows in tt
+
+  pub sunk_no : (y : ℚ) → 𝕣 a' ≤ 𝕣 y → sunk_ge w l r a' y ≡ false → sunk_real (𝕣 y) < 𝕣 w
+  sunk_no y h e = less_by _ _ _ _ (atleast_false _ _ _ (deep0 y h) e) (lin (of_≡ (sunk_cast y)) (reify atom) unfold follows in tt)
+
+  pub area_yes : (y : ℚ) → area_ge w l r a a' y ≡ true → 𝕣 w ≤ area_at (𝕣 y)
+  area_yes y e = elim (chosen _ _ _ _ e) [
+      | inl (ya, e1) ↦ elim (chosen _ _ _ _ e1) [
+          | inl (s, e2) ↦ lin (ramp_yes w l r a ap_ lr y e2 & of_≡ (ramp_area _ _ _ _ ap_ ap' lr _ (leb_true _ _ ya) (small_yes w l r a ap_ lr y s))) (reify atom) unfold follows in tt
+          | inr (s, e2) ↦ mul_cancel ℝ_algebra _ _ (rat (2 // 1) * 𝕣 a) (λ bad. not-lt_of_≤ _ _ bad (two_a w l r a ap_ lr))
+            (lin (held_yes w l r a ap_ lr y e2 & of_≡ (held_is _ _ _ _ ap_ ap' lr _ (leb_true _ _ ya) (≤_of_< _ _ (small_no w l r a ap_ lr y s)))) (reify atom) unfold follows in tt)
+        ]
+      | inr (ya, e1) ↦
+        let h = ≤_of_< _ _ (leb_false _ _ ya) in
+        elim (chosen _ _ _ _ e1) [
+          | inl (s, e2) ↦ lin (sunk_yes y h e2 & of_≡ (sunk_area _ _ _ _ ap_ ap' lr _ h (deep_yes y s))) (reify atom) unfold follows in tt
+          | inr (s, e2) ↦ mul_cancel ℝ_algebra _ _ (rat (2 // 1) * 𝕣 a) (λ bad. not-lt_of_≤ _ _ bad (two_a w l r a ap_ lr))
+            (lin (leb_true _ _ e2 & of_≡ (flat_cast y) & of_≡ (twice_cast w l r a ap_ lr)
+              & of_≡ (flat_is _ _ _ _ ap_ ap' lr _ h (≤_of_< _ _ (deep_no y s)))) (reify atom) unfold follows in tt)
+        ]
+    ]
+
+  pub area_no : (y : ℚ) → area_ge w l r a a' y ≡ false → area_at (𝕣 y) < 𝕣 w
+  area_no y e = elim (chosen _ _ _ _ e) [
+      | inl (ya, e1) ↦ elim (chosen _ _ _ _ e1) [
+          | inl (s, e2) ↦ less_by _ _ _ _ (ramp_no w l r a ap_ lr y e2) (lin (of_≡ (ramp_area _ _ _ _ ap_ ap' lr _ (leb_true _ _ ya) (small_yes w l r a ap_ lr y s))) (reify atom) unfold follows in tt)
+          | inr (s, e2) ↦ less_part _ _ _ (two_a w l r a ap_ lr) (less_by _ _ _ _ (held_no w l r a ap_ lr y e2)
+            (lin (of_≡ (held_is _ _ _ _ ap_ ap' lr _ (leb_true _ _ ya) (≤_of_< _ _ (small_no w l r a ap_ lr y s)))) (reify atom) unfold follows in tt))
+        ]
+      | inr (ya, e1) ↦
+        let h = ≤_of_< _ _ (leb_false _ _ ya) in
+        elim (chosen _ _ _ _ e1) [
+          | inl (s, e2) ↦ less_by _ _ _ _ (sunk_no y h e2) (lin (of_≡ (sunk_area _ _ _ _ ap_ ap' lr _ h (deep_yes y s))) (reify atom) unfold follows in tt)
+          | inr (s, e2) ↦ less_part _ _ _ (two_a w l r a ap_ lr) (less_by _ _ _ _ (leb_false _ _ e2)
+            (lin (of_≡ (flat_cast y) & of_≡ (twice_cast w l r a ap_ lr)
+              & of_≡ (flat_is _ _ _ _ ap_ ap' lr _ h (≤_of_< _ _ (deep_no y s)))) (reify atom) unfold follows in tt))
+        ]
+    ]
+
+  -- The speed at a level.
+  pub fast_yes : (v y : ℚ) → fast v r a' y ≡ true → 𝕣 v ≤ speed_of (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr (𝕣 y)
+  fast_yes v y e = elim (which (leb y a')) [
+      | inl s ↦ lin (leb_true v (r ⊞ y ⊠ y) (rw s at e) & of_≡ (speed_low _ _ _ _ ap_ ap' lr _ (leb_true _ _ s)) & of_≡ (rat-add r (y ⊠ y)) & of_≡ (rat-mul y y)) (reify atom) unfold follows in tt
+      | inr s ↦ lin (leb_true v (r ⊞ a' ⊠ y) (rw s at e) & of_≡ (speed_high _ _ _ _ ap_ ap' lr _ (≤_of_< _ _ (leb_false _ _ s))) & of_≡ (rat-add r (a' ⊠ y)) & of_≡ (rat-mul a' y)) (reify atom) unfold follows in tt
+    ]
+
+  pub fast_no : (v y : ℚ) → fast v r a' y ≡ false → speed_of (𝕣 l) (𝕣 r) (𝕣 a) (𝕣 a') ap_ ap' lr (𝕣 y) < 𝕣 v
+  fast_no v y e = elim (which (leb y a')) [
+      | inl s ↦ less_by _ _ _ _ (leb_false v (r ⊞ y ⊠ y) (rw s at e)) (lin (of_≡ (speed_low _ _ _ _ ap_ ap' lr _ (leb_true _ _ s)) & of_≡ (rat-add r (y ⊠ y)) & of_≡ (rat-mul y y)) (reify atom) unfold follows in tt)
+      | inr s ↦ less_by _ _ _ _ (leb_false v (r ⊞ a' ⊠ y) (rw s at e)) (lin (of_≡ (speed_high _ _ _ _ ap_ ap' lr _ (≤_of_< _ _ (leb_false _ _ s))) & of_≡ (rat-add r (a' ⊠ y)) & of_≡ (rat-mul a' y)) (reify atom) unfold follows in tt)
+    ]

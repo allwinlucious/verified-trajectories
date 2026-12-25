@@ -1,0 +1,192 @@
+-- What the answer of the solver means: the motion that a row stands for, and what is
+-- promised of it.
+from Rattle.position_jerk_directional.specs.Motion use Accurate, Follows, IsLeast, Motion
+from Rattle.position_jerk_directional.specs.Jump use jumps
+from Rattle.ramps.specs use Beside, Rounding
+from Rattle.position_jerk_directional.specs.Solve use value, Words
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, 𝟙, ½, abs, neg, rat, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0
+from Prim.Native.Nat use ℕ, ◌^◌, ◌%◌, ◌<◌ as ◌≪◌
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+from std.Bool use Bool, cond, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub real : ℚ → ℝ
+real = rat {R = ℝ}
+
+abbrev pub signed : Bool → ℝ → ℝ
+signed t x = cond t (neg x) x
+
+-- The row p z h k c with a sign, true for -1, as phases from the acceleration b to the
+-- acceleration f: jerks and lengths, with the jerk limit j and i = 1 / j. The words h, k and c
+-- are j times a length, the words p and z accelerations. With c = 0 the two falls are one.
+abbrev pub phases : Bool → Words → ℝ → ℝ → ℝ → ℝ → List (ℝ × ℝ)
+phases t (p, z, h, k, c) b f j i =
+    let P = real (value p) in
+    let Z = real (value z) in
+    let β = signed t b in
+    let φ = signed t f in
+    let J = signed t j in
+    cond (leb (value c) Q0)
+      ((J, i * (P - β)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * (P + Z)) ∷ (𝟘, i * real (value k)) ∷ (J, i * (Z + φ)) ∷ [])
+      ((J, i * (P - β)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * P) ∷ (𝟘, i * real (value c)) ∷ (neg J, i * Z) ∷ (𝟘, i * real (value k))
+        ∷ (J, i * (Z + φ)) ∷ [])
+
+-- The sum of the lengths, times j.
+abbrev pub total : Bool → Words → ℝ → ℝ → ℝ
+total t (p, z, h, k, c) b f =
+    let P = real (value p) in
+    let Z = real (value z) in
+    (P - signed t b) + real (value h) + (P + Z) + real (value c) + real (value k) + (Z + signed t f)
+
+-- 2⁻⁴¹, the relative error allowed in the speeds and in the position at the end.
+abbrev pub slack : ℝ
+slack = rat (1 // (2 ^ 41))
+
+-- x |x|: over 2 j, the speed that removing the acceleration x changes, with the sign of x.
+abbrev pub swing : ℝ → ℝ
+swing x = x * abs x
+
+-- The pace of a row, the scale of its errors: what the row does, which is the speeds |u| and |w| at
+-- its two ends and every change of its speed on the way, counted without sign. The acceleration
+-- goes from b up to P, stays for H / j, falls to -Z, stays for K / j and rises to f. Taken without
+-- sign over the time, that is (|P| (P + H) + |Z| (Z + K) + (f |f| - b |b|) / 2) / j: the first two
+-- parts are what is gained above zero and lost below it by a row from rest to rest, and the third
+-- sets the two ends right. So the pace of a short move between two accelerations is small, however
+-- large the accelerations are, and from rest to rest it is twice the top speed. b and f are the
+-- accelerations in the direction of the row. The last part only matters for underflow: 2⁻¹⁰²¹
+-- times the accelerations and the duration of the row. No limit enters the pace.
+abbrev pub pace : Words → (u b w f i : ℝ) → ℝ
+pace (p, z, h, k, c) u b w f i =
+    let P = real (value p) in
+    let Z = real (value z) in
+    let H = real (value h) in
+    let K = real (value k) in
+    let small = rat (1 // (2 ^ 1022)) in
+    let whole = (P - b) + H + (P + Z) + real (value c) + K + (Z + f) in
+    abs u + abs w
+      + i * (abs P * (P + H) + abs Z * (Z + K) + ½ * (swing f - swing b) + rat (2 // 1) * (small * (abs P + abs Z + whole + small)))
+
+-- The state at the end: the acceleration is exact, the speed right up to a part of the pace s, and
+-- the position up to that part of s times the duration T, plus underflow.
+abbrev pub Arrives : (d w f s i T : ℝ) → ℝ → ℝ → ℝ → Type 1
+Arrives d w f s i T x u b =
+    (abs (x - d) ≤ slack * s * (T + rat (1 // (2 ^ 1022)) * i)) × (abs (u - w) ≤ slack * s) × (b ≡ f)
+
+-- Driven from the start, the phases have nonnegative lengths and keep the acceleration within
+-- [n, p] at every instant, exactly. The speed stays within [lo, hi] up to 2⁻⁴¹ of the pace of the
+-- row, and what is missed at the end is at most 2⁻⁴¹ of the pace in the speed, and 2⁻⁴¹ of the pace
+-- times the duration in the position. Every allowance is a part of the pace, so of what the motion
+-- does: a small move has a small error, whatever the limits and the accelerations at its ends are.
+-- The cruise is not negative, so `total` is the sum of the lengths of `phases`, times j.
+abbrev pub Safe : (d u b w f lo hi n p j : ℝ) → Bool × Words → Type 1
+Safe d u b w f lo hi n p j (t, row) =
+    (𝟘 ≤ real (value row.4))
+    × ((i : ℝ) → j * i ≡ 𝟙
+      → let s = pace row u (signed t b) w (signed t f) i in
+        Follows (lo - slack * s) (hi + slack * s) n p (phases t row b f j i) 𝟘 u b (Arrives d w f s i (i * total t row b f)))
+
+-- 7000 s, above which a least time is refused.
+abbrev pub longest : ℝ
+longest = rat (7000 // 1)
+
+-- The least time of all motions within the four limits, which the row takes up to 2⁻⁵² of it and
+-- 2⁻¹⁰⁷⁴ / j. When that is 0, which it is for a state that is already the one asked for, so is the
+-- time of the row.
+abbrev pub Exact : (d u b w f lo hi n p j : ℝ) → Bool × Words → Type 1
+Exact d u b w f lo hi n p j (t, row) =
+    (best : ℝ) × IsLeast d u b w f lo hi n p j best × (best ≤ longest) × Accurate j best (total t row b f)
+    × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
+
+-- Every motion over x takes longer than the row by 2⁻¹⁰ of the row's time.
+abbrev pub Slower : (x u b w f lo hi n p j : ℚ) → Bool × Words → Type 1
+Slower x u b w f lo hi n p j (t, row) =
+    let T = total t row (real b) (real f) in
+    (s : ℝ) → Motion (real x) (real u) (real b) (real w) (real f) (real lo) (real hi) (real n) (real p) (real j) s
+      → T + T * rat (1 // (2 ^ 10)) ≤ real j * s
+
+-- The least time jumps where a motion gets further than every motion that takes a little longer: a displacement just
+-- beyond its end takes much longer, and binary64 rounding can put a target there that was meant to be the end. So the
+-- displacement e may stand for d, but only where all of this holds. The clauses and the allowances are those of
+-- position_jerk_general, with the end tolerance of this solver. The listed motions are four of its five (Jump.antt).
+-- * e is the end of a motion of at most two ramps that gets further than all that take a little longer, one of the four
+--   kinds in Jump.antt, rounded: that motion ends at the number of the word m or between it and its neighbour x, which
+--   lies on the side of d (`jumps`, `Beside`). Nothing else may stand for d.
+-- * The least time really jumps there: every motion for x takes longer than the row by 2⁻¹⁰ of its time.
+-- * d lies strictly beyond the end of that motion (`jumps`), a rounding error of the two positions away, whose sizes
+--   add up to o, and by at most 2⁻¹⁰ of its own size (`Rounding`).
+-- * It lies within the end tolerance of the row too, that of `Arrives`: 2⁻⁴¹ of the pace of the row times its duration.
+-- * Every motion for d itself takes longer than the row by 2⁻¹⁰ of its time.
+abbrev pub Aside : (d e o u b w f lo hi n p j : ℚ) → Bool × Words → Type 1
+Aside d e o u b w f lo hi n p j (t, row) =
+    let T = total t row (real b) (real f) in
+    (jumps d e u b w f lo hi n p j ≡ true)
+    × Rounding d e o
+    × ((i : ℝ) → real j * i ≡ 𝟙
+      → abs (real e - real d)
+          ≤ slack * pace row (real u) (signed t (real b)) (real w) (signed t (real f)) i * (i * T + rat (1 // (2 ^ 1022)) * i))
+    × (𝟘 ≤ T)
+    × Slower d u b w f lo hi n p j (t, row)
+    × ((m : ℕ) × (x : ℕ) × (e ≡ value m) × Beside m x × (jumps (value x) e u b w f lo hi n p j ≡ true)
+      × Slower (value x) u b w f lo hi n p j (t, row))
+
+-- `Exact` holds for such a displacement e. So here too the row takes no time when the least time for d is 0.
+abbrev pub Nearby : (d o u b w f lo hi n p j : ℚ) → Bool × Words → Type 1
+Nearby d o u b w f lo hi n p j q =
+    (e : ℚ) × Aside d e o u b w f lo hi n p j q
+    × Exact (real e) (real u) (real b) (real w) (real f) (real lo) (real hi) (real n) (real p) (real j) q
+
+-- The row takes the least time of the displacement d, or that of a displacement next to it across a jump of the least
+-- time. The positions of the move are o large.
+abbrev pub Fastest : (d o u b w f lo hi n p j : ℚ) → Bool × Words → Type 1
+Fastest d o u b w f lo hi n p j q =
+    Exact (real d) (real u) (real b) (real w) (real f) (real lo) (real hi) (real n) (real p) (real j) q
+    ⊎ Nearby d o u b w f lo hi n p j q
+
+-- Every motion takes longer than 7000 s.
+abbrev pub TooLong : (d u b w f lo hi n p j : ℝ) → Type 1
+TooLong d u b w f lo hi n p j = (best : ℝ) × IsLeast d u b w f lo hi n p j best × (best ≤ longest → ⊥)
+
+-- A word of a finite binary64 number.
+abbrev pub Finite : ℕ → Type 0
+Finite bits = bits % (2 ^ 63) ≪ 9218868437227405312
+
+-- A limit in [1e-6, 1e9). The lower end is the exact binary64 value of 1e-6.
+abbrev pub Limit : ℕ → Type 0
+Limit x =
+    let low = 4722366482869645 // 4722366482869645213696 in
+    (low ≼ value x) × (value x ≺ 1000000000 // 1)
+
+-- A negative limit whose size is in [1e-6, 1e9).
+abbrev pub Lower : ℕ → Type 0
+Lower x =
+    let low = 4722366482869645 // 4722366482869645213696 in
+    (low ≼ Q.neg (value x)) × (Q.neg (value x) ≺ 1000000000 // 1)
+
+-- A value in [lo, hi].
+abbrev pub Between : ℕ → ℕ → ℕ → Type 0
+Between x lo hi = (value lo ≼ value x) × (value x ≼ value hi)
+
+-- The speed u + b |b| / (2 j) that removing the acceleration b leads to is within [lo, hi].
+abbrev pub Turns : ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Turns u b lo hi j =
+    let two = (2 // 1) ⊠ j in
+    (Q.𝟘 ≼ b → two ⊠ u ⊞ b ⊠ b ≼ two ⊠ hi) × (b ≼ Q.𝟘 → two ⊠ lo ≼ two ⊠ u ⊟ b ⊠ b)
+
+-- What is asked of everything but the displacement: finite words, limits in their ranges, both
+-- states within the limits, and both directional conditions.
+abbrev pub Rest : (u b w f lo hi n p j : ℕ) → Type 0
+Rest u b w f lo hi n p j =
+    Finite u × Finite b × Finite w × Finite f × Finite lo × Finite hi × Finite n × Finite p × Finite j
+    × Lower lo × Limit hi × Lower n × Limit p × Limit j
+    × Between u lo hi × Between w lo hi × Between b n p × Between f n p
+    × Turns (value u) (value b) (value lo) (value hi) (value j) × Turns (value w) (Q.neg (value f)) (value lo) (value hi) (value j)
+
+-- The valid inputs; anything else is ErrorInvalidInput.
+abbrev pub Inputs : (d u b w f lo hi n p j : ℕ) → Type 0
+Inputs d u b w f lo hi n p j = Finite d × Rest u b w f lo hi n p j

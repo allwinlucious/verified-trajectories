@@ -1,0 +1,429 @@
+#![dialect(Rust)]
+
+// A floating-point guess for the word that the exact search for the least time looks for. It only chooses where the
+// search probes first. Nothing is claimed about it: a poor guess costs time, never accuracy. The guesses for the words
+// of a row are those of the general solver (`position_jerk_general::guess::floor`).
+//
+// The guess is the exact test of specs/Model.antt, `arrive`, written once more in f64 and bisected over the words.
+// The functions below have the names and the arguments of the spec's, and each comparison of rationals is the same
+// comparison of rounded numbers.
+
+use ramps::guess::{Lead, power};
+
+// One side of the problem in f64: what is asked of the area, the end speeds without their accelerations, the two
+// accelerations, the limits of the acceleration with and against the direction, and the limit of the speed.
+#[derive(Copy, Clone)]
+struct Given {
+    w: f64,
+    l: f64,
+    r: f64,
+    b: f64,
+    f: f64,
+    a: f64,
+    a2: f64,
+    v: f64,
+}
+
+// Whether q + s sqrt(w) ≥ 0, without the root.
+#[total]
+fn atleast(q: f64, s: f64, w: f64) -> bool {
+    if q >= 0.0 {
+        s >= 0.0 || s * s * w <= q * q
+    } else {
+        s >= 0.0 && q * q <= s * s * w
+    }
+}
+
+#[total]
+fn hill(g: &Given) -> bool {
+    g.b > 0.0 && g.b * g.b - (g.r - g.l) > 0.0
+}
+
+#[total]
+fn two_ge(q: f64, s: f64, g: f64, t: f64, h: f64) -> bool {
+    q >= 0.0 && atleast(q * q - s * s * g - t * t * h, -(2.0 * s * t), g * h)
+}
+
+#[total]
+fn gain_flat(a: f64, g: f64) -> f64 {
+    if g <= a * a { 0.0 } else { g * a * a + g * g }
+}
+
+#[total]
+fn gain_root(a: f64, g: f64) -> f64 {
+    if g <= a * a { 2.0 * a * g } else { 0.0 }
+}
+
+// Whether the ramps to the speed limit and a cruise there cover w within the time s.
+#[total]
+fn cruises(g: &Given, s: f64) -> bool {
+    let x = g.v - g.l;
+    let y = g.v - g.r;
+    two_ge(
+        2.0 * g.a * g.a2 * (g.v * s - g.w) - g.a2 * gain_flat(g.a, x) - g.a * gain_flat(g.a2, y),
+        g.a2 * gain_root(g.a, x),
+        x,
+        g.a * gain_root(g.a2, y),
+        y,
+    )
+}
+
+#[total]
+fn answer(n: u64, start: bool, up: bool, far: bool, quick: bool, hit: bool, run: bool, near: bool, loose: bool, past: bool) -> bool {
+    if n == 1 {
+        start
+    } else if n == 2 {
+        start && up && far && (if quick { run } else { hit })
+    } else if n == 7 {
+        start && up && far
+    } else if n < 5 {
+        start && (up || loose || hit || (n == 4 && past))
+    } else {
+        start && (up || (loose && (near || hit || (n == 6 && past))))
+    }
+}
+
+#[total]
+fn arrive_flat(n: u64, g: &Given, tau: f64, q: f64) -> bool {
+    let a = g.a;
+    let a2 = g.a2;
+    let sigma = a + a2;
+    let m = sigma * (g.r - a * a2) + a2 * q;
+    answer(
+        n,
+        true,
+        true,
+        true,
+        sigma * g.v <= m,
+        2.0 * a * g.w * (sigma * sigma)
+            <= (m + sigma * g.l) * (sigma * (a * a) + m - sigma * g.l) + (m + sigma * g.r) * a * (2.0 * a2 * sigma + (q - sigma * sigma)),
+        cruises(g, tau),
+        false,
+        false,
+        false,
+    )
+}
+
+#[total]
+fn arrive_held(n: u64, g: &Given, tau: f64, q: f64) -> bool {
+    let a = g.a;
+    let up = a * a <= q;
+    answer(
+        n,
+        (a - g.f) * (a - g.f) <= q,
+        up,
+        true,
+        up && atleast(q + a * a - (g.v - g.r), -(2.0 * a), q),
+        atleast(
+            q * q + (a * a + g.r + g.r) * q + g.r * g.r - (a * a * (g.r - g.l) + g.l * g.l + 2.0 * a * g.w),
+            -(2.0 * a * q),
+            q,
+        ),
+        cruises(g, tau),
+        false,
+        false,
+        atleast(-(q + 0.5 * (a * a) + g.r), 1.5 * a, q) || 9.0 * (a * a) <= 16.0 * q,
+    )
+}
+
+#[total]
+fn arrive_sunk(n: u64, g: &Given, tau: f64, q2: f64) -> bool {
+    let a2 = g.a2;
+    let m = g.r + a2 * a2 + a2 * tau;
+    answer(
+        n,
+        true,
+        true,
+        !hill(g) || atleast(-(a2 + g.b), 1.0, q2),
+        atleast(m - g.v, -(2.0 * a2), q2),
+        atleast(0.5 * (m + g.r) * (2.0 * a2 + tau) - a2 * (m + g.l) - g.w, -q2, q2),
+        cruises(g, tau),
+        false,
+        true,
+        false,
+    )
+}
+
+#[total]
+fn arrive_ramp(n: u64, g: &Given, tau: f64, x: f64) -> bool {
+    let c = g.r - g.l;
+    let e = x * x - c;
+    let u = x * x + c;
+    let sum = 4.0 * (g.l + g.r) * (x * x);
+    let quart = (x * x) * (x * x);
+    let over = !hill(g);
+    let edge = 2.0 * g.b * x;
+    answer(
+        n,
+        -(2.0 * g.f * x) <= e,
+        0.0 <= e,
+        over || edge <= u,
+        0.0 <= e && 4.0 * (x * x) * (g.v - g.r) <= e * e,
+        4.0 * g.w * x + c * c <= quart + sum,
+        cruises(g, tau),
+        !over && u <= edge,
+        true,
+        3.0 * quart + sum + c * c <= 0.0 || c * c <= 3.0 * quart,
+    )
+}
+
+#[total]
+fn arrive_still(n: u64, g: &Given) -> bool {
+    let over = !hill(g);
+    answer(n, 0.0 <= g.f, true, over, g.v <= g.r, g.w <= 0.0, cruises(g, 0.0), !over, true, false)
+}
+
+// Whether the least time of the mode n is at most t, as far as f64 tells.
+#[total]
+fn arrive(n: u64, g: &Given, t: f64) -> bool {
+    let tau = t - g.f + g.b;
+    let c = g.r - g.l;
+    let x = 0.5 * tau;
+    let a = g.a;
+    let a2 = g.a2;
+    let q = a * tau - c;
+    let q2 = a2 * tau + c;
+    let sigma = (a + a2) * (a + a2);
+    let ramp = x * x + c <= 2.0 * a * x;
+    if tau <= 0.0 {
+        0.0 <= tau && c <= 0.0 && arrive_still(n, g)
+    } else if ramp && x * x - c <= 2.0 * a2 * x {
+        arrive_ramp(n, g, tau, x)
+    } else if !ramp && q <= sigma {
+        0.0 <= q && arrive_held(n, g, tau, q)
+    } else if q2 <= sigma {
+        arrive_sunk(n, g, tau, q2)
+    } else {
+        arrive_flat(n, g, tau, q)
+    }
+}
+
+#[total]
+fn most(x: i64, y: i64) -> i64 {
+    if x < y { y } else { x }
+}
+
+// x 2^k in f64.
+#[total]
+fn at(x: Lead, k: i64) -> f64 {
+    (x.0 + x.1) * power(x.2.wrapping_add(k))
+}
+
+#[total]
+fn capped(x: f64, m: f64) -> f64 {
+    if x > m { m } else { x }
+}
+
+/// A guess for the last word before the least time of the mode n, for the side (w, l, r, b, f)
+/// with the limits a, a2 and v: the last word that fails the test above, by bisection.
+#[total]
+pub fn time(n: u64, w: Lead, l: Lead, r: Lead, b: Lead, f: Lead, a: Lead, a2: Lead, v: Lead) -> u64 {
+    // A tiny motion is solved 2^z times as long, so that nothing underflows: its accelerations
+    // grow by that, its speeds by the square and its area by the cube. No limit matters to it.
+    let speed = most(l.2, r.2).wrapping_add(60002) / 2;
+    let area = w.2.wrapping_add(90003) / 3;
+    let big = most(most(area, speed).wrapping_sub(30000), most(b.2, f.2)).wrapping_add(1);
+    let z = if big < -60 && big > -5000 { 0i64.wrapping_sub(big) } else { 0 };
+    let zz = z.wrapping_mul(2);
+    let g = Given {
+        w: at(w, z.wrapping_mul(3)),
+        l: at(l, zz),
+        r: at(r, zz),
+        b: at(b, z),
+        f: at(f, z),
+        a: if z > 0 { capped(at(a, z), 64.0) } else { at(a, 0) },
+        a2: if z > 0 { capped(at(a2, z), 64.0) } else { at(a2, 0) },
+        v: if z > 0 { capped(at(v, zz), 16384.0) } else { at(v, 0) },
+    };
+    let unit = 3.0 * power(z);
+    let mut lo = 0u64;
+    let mut hi = 4805340802404319232u64;
+    for i in 0..62 {
+        if i > 0 && hi.wrapping_sub(lo) <= 1 {
+            return lo;
+        }
+        let mid = lo.wrapping_add(hi.wrapping_sub(lo) / 2);
+        if arrive(n, &g, f64::from_bits(mid) * unit) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    lo
+}
+
+// An unevaluated sum hi + lo, about twice the precision of f64, for the place of a jump of the least time.
+type Twice = (f64, f64);
+
+#[total]
+fn two_sum(x: f64, y: f64) -> Twice {
+    let s = x + y;
+    let t = s - x;
+    (s, (x - (s - t)) + (y - t))
+}
+
+#[total]
+fn split(x: f64) -> Twice {
+    let c = 134217729.0 * x;
+    let high = c - (c - x);
+    (high, x - high)
+}
+
+#[total]
+fn two_prod(x: f64, y: f64) -> Twice {
+    let p = x * y;
+    let a = split(x);
+    let b = split(y);
+    (p, ((a.0 * b.0 - p) + a.0 * b.1 + a.1 * b.0) + a.1 * b.1)
+}
+
+#[total]
+fn norm(x: f64, y: f64) -> Twice {
+    let s = x + y;
+    (s, y - (s - x))
+}
+
+#[total]
+fn add(x: Twice, y: Twice) -> Twice {
+    let s = two_sum(x.0, y.0);
+    let t = two_sum(x.1, y.1);
+    let u = norm(s.0, s.1 + t.0);
+    norm(u.0, u.1 + t.1)
+}
+
+#[total]
+fn sub(x: Twice, y: Twice) -> Twice {
+    add(x, (-y.0, -y.1))
+}
+
+#[total]
+fn mul(x: Twice, y: Twice) -> Twice {
+    let p = two_prod(x.0, y.0);
+    norm(p.0, p.1 + (x.0 * y.1 + x.1 * y.0))
+}
+
+// k is a power of two, or 1 or -1.
+#[total]
+fn scaled(x: Twice, k: f64) -> Twice {
+    (x.0 * k, x.1 * k)
+}
+
+#[total]
+fn thrice(x: Twice) -> Twice {
+    add(scaled(x, 2.0), x)
+}
+
+#[total]
+fn div(x: Twice, y: f64) -> Twice {
+    let q = x.0 / y;
+    let r = sub(x, two_prod(y, q));
+    norm(q, r.0 / y)
+}
+
+#[total]
+fn root(x: Twice) -> Twice {
+    if !(x.0 > 0.0) {
+        return (0.0, 0.0);
+    }
+    let s = x.0.sqrt();
+    let r = sub(x, two_prod(s, s));
+    norm(s, r.0 / (2.0 * s))
+}
+
+// The motion of two ramps from the acceleration b to e and from e to f, with a hold of eta / J at e, from the speed
+// u / (2 J): 6 J² times where it ends, and J times its duration.
+#[total]
+fn end(u: Twice, b: f64, f: f64, e: Twice, eta: Twice) -> (Twice, f64) {
+    let d0 = sub(e, (b, 0.0));
+    let s0 = if d0.0 < 0.0 { -1.0 } else { 1.0 };
+    let t0 = scaled(d0, s0);
+    let d1 = sub((f, 0.0), e);
+    let s1 = if d1.0 < 0.0 { -1.0 } else { 1.0 };
+    let t1 = scaled(d1, s1);
+    let u1 = add(u, scaled(sub(mul(e, e), two_prod(b, b)), s0));
+    let u2 = add(u1, scaled(mul(e, eta), 2.0));
+    let x1 = add(add(thrice(mul(u, t0)), thrice(mul((b, 0.0), mul(t0, t0)))), scaled(mul(t0, mul(t0, t0)), s0));
+    let x2 = add(thrice(mul(u1, eta)), thrice(mul(e, mul(eta, eta))));
+    let x3 = add(add(thrice(mul(u2, t1)), thrice(mul(e, mul(t1, t1)))), scaled(mul(t1, mul(t1, t1)), s1));
+    (add(add(x1, x2), x3), t0.0 + eta.0 + t1.0)
+}
+
+// How far the target lies from the end of that motion, and on which side, where the motion is quicker than `time`:
+// the best so far, or this one where it is nearer.
+#[total]
+fn nearer(best: (f64, bool), target: Twice, unit: f64, most: f64, time: f64, u: Twice, b: f64, f: f64, e: Twice, eta: Twice) -> (f64, bool) {
+    let x = end(u, b, f, e, eta);
+    let gap = sub(target, x.0).0 / unit;
+    let far = gap.abs();
+    if far > 0.0 && far <= most && far < best.0 && x.1 * 1.0012 < time { (far, gap > 0.0) } else { best }
+}
+
+/// The word of the displacement at which the nearest motion of at most two ramps ends, about, and whether what is asked
+/// for lies above it: the displacement from p0 to pf. Or 0 where that does not lie a rounding error beyond such an end.
+/// The row, a sign with p, z, h, k and c, answers for the displacement itself; without one its time is over 7000 s.
+/// Nothing is claimed of this: the exact tests of `check::nearby` decide.
+#[total]
+pub fn aside(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, n: u64, p: u64, j: u64, row: Option<(bool, (u64, u64, u64, u64, u64))>) -> (u64, bool) {
+    let j = f64::from_bits(j);
+    let b = f64::from_bits(b);
+    let f = f64::from_bits(f);
+    let low = f64::from_bits(n);
+    let high = f64::from_bits(p);
+    let time = match row {
+        Some(r) => {
+            let s = if r.0 { -1.0 } else { 1.0 };
+            let p = f64::from_bits(r.1.0);
+            let z = f64::from_bits(r.1.1);
+            (p - s * b) + (p + z) + (z + s * f) + f64::from_bits(r.1.2) + f64::from_bits(r.1.3) + f64::from_bits(r.1.4)
+        }
+        None => 7000.0 * j,
+    };
+    let d = two_sum(f64::from_bits(pf), -f64::from_bits(p0));
+    let jj = two_prod(j, j);
+    let unit = 6.0 * jj.0;
+    let target = thrice(scaled(mul(d, jj), 2.0));
+    let u2 = two_prod(2.0 * f64::from_bits(u), j);
+    let w2 = two_prod(2.0 * f64::from_bits(w), j);
+    let mean = scaled(add(two_prod(b, b), two_prod(f, f)), 0.5);
+    let gain = scaled(sub(w2, u2), 0.5);
+    let up = add(mean, gain);
+    let down = sub(mean, gain);
+    // 2⁻⁴⁹ of the two positions, with some room for the rounding here.
+    let most = 2e-15 * (f64::from_bits(p0).abs() + f64::from_bits(pf).abs());
+    let top = if b > f { b } else { f };
+    let bottom = if b < f { b } else { f };
+    let room = 1e-9 * (b.abs() + f.abs());
+    let none = (0.0, 0.0);
+    let mut best = (f64::INFINITY, false);
+    // Up to a peak and down, the peak held at the limit or not.
+    if up.0 >= 0.0 {
+        let e = root(up);
+        if e.0 > high {
+            best = nearer(best, target, unit, most, time, u2, b, f, (high, 0.0), div(sub(up, two_prod(high, high)), high));
+        } else if e.0 >= top - room {
+            best = nearer(best, target, unit, most, time, u2, b, f, e, none);
+        }
+        // Up and down below zero, the last motion before the gap or the first after it.
+        if b < 0.0 && f < 0.0 && e.0 <= room - top {
+            best = nearer(best, target, unit, most, time, u2, b, f, (-e.0, -e.1), none);
+        }
+    }
+    // Down to a trough and up.
+    if down.0 >= 0.0 {
+        let e = root(down);
+        if -e.0 < low {
+            best = nearer(best, target, unit, most, time, u2, b, f, (low, 0.0), div(sub(two_prod(low, low), down), low));
+        } else if -e.0 <= bottom + room {
+            best = nearer(best, target, unit, most, time, u2, b, f, (-e.0, -e.1), none);
+        }
+        if b > 0.0 && f > 0.0 && e.0 <= bottom + room {
+            best = nearer(best, target, unit, most, time, u2, b, f, e, none);
+        }
+    }
+    if best.0 <= most {
+        let c = if best.1 { sub(d, (best.0, 0.0)) } else { add(d, (best.0, 0.0)) };
+        (c.0.to_bits(), best.1)
+    } else {
+        (0, false)
+    }
+}
