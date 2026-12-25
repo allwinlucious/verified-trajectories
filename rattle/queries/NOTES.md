@@ -45,6 +45,10 @@ The motion is the cubic that each phase spells, at every **real** time from 0 to
   `c · u · T` of `pf`** (`Near`: `u` is the greatest speed of the motion itself, `T` its duration, `c` the solver's own
   factor), the answer is the end time. The contract states this case apart (`Targeted`). A target further away is
   "never" reached, like any other position.
+* **Next to a jump of the least time** `plan` may answer with the direct motion, which ends at the displacement that counts, `e`,
+  and not at the target (`Counts` in the specs of `motion`). `Near` is still measured from the target. The motion mostly passes the target on its way:
+  then `first_time_at(pf, 0)` gives that time, before the end, and "never" if asked from after it. With accelerations at the ends it can, rarely, turn back
+  short of the target; then the answer is "never" ([why](../../spec/library-and-online-loop.md#questions-about-a-planned-motion-the-first-version)).
 * **`extrema` does not know that rule.** It speaks of the phases alone, so for a target missed by a rounding
   `first_time_at(pf)` can answer the end time for a position outside `[least, greatest]`, and "never" for the positions
   strictly between the end of the phases and `pf`.
@@ -83,14 +87,16 @@ The proof that `clear` is right needs the first time as a real number: it is the
 [`tests/check_queries.py`](../../tests/check_queries.py) spells the phases itself in exact fractions and finds the answers another way:
 the turning points as numbers `A + B √d`, compared exactly, and the first time by counting roots (Sturm). For inputs to
 `motion::plan` it also checks that the words belong to the input and end at its target, and it counts a refusal as a
-failure unless `plan`'s own rules ask for it. The program `queries_cli` agrees with it on all 3,130 generated cases:
-2,125 of trajectory words, forged ones included, in units of time and length from `2⁻²⁴⁰` to `2²⁴⁰`, and 1,005 inputs to `motion::plan`,
-200 of them small moves under limits up to 10⁹. `plan` answers 973 of these and refuses 32, each by its rules.
+failure unless `plan`'s own rules ask for it. The program `queries_cli` agrees with it on all 3,437 generated cases (run on 2026-12-25):
+2,125 of trajectory words, forged ones included, in units of time and length from `2⁻²⁴⁰` to `2²⁴⁰`, and 1,312 inputs to `motion::plan`,
+200 of them small moves under limits up to 10⁹ and 307 with a target next to the end of a direct motion. `plan` answers 1,280 of these and refuses 32,
+each by its rules. 99 are answered with the direct motion next to a jump: 95 times `first_time_at` gives the time at which it passes the target, and 4 times
+"never", three asked from after that time and one that turns back short of the target.
 [`tests/test_queries_checker.py`](../../tests/test_queries_checker.py) shows that the checker rejects wrong answers and wrong
 programs: ones that stand still, move the wrong way or stop early, also on a small move under large limits.
 
 Cost in CI, measured on 2026-12-24 on an x86-64 machine with 4 cores and 16 GB, with the flags of CI and everything below the
-crate built before: 47 s to build and prove it with its program, and 7 s for the check of the 3,130 cases.
+crate built before: 47 s to build and prove it with its program, and 7 s for the check of the 3,128 cases of that day.
 
 ## Wiring it in
 

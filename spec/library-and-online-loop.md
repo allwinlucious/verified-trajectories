@@ -414,9 +414,27 @@ contract differs from the text above and from *What a calculation reports* in th
   takes `u T` to be twice `D`; on a long cruise `u T` approaches `D`, so the rule is up to twice tighter than the
   published distance bound (`12·2⁻⁵³ D` for `position`, `8·2⁻⁵³ D` for `position_jerk`). 11,624 planned moves from
   `10⁻¹²` to `10³` long, under limits up to `10⁹`, all did
-  (2026-12-24). If one ends further from `pf`, the answer is that it is never there, which is true. (Until 2026-12-24 the
+  (2026-12-24). If one ends further from `pf`, its end does not count, and the answer speaks of the phases alone, which is true. (Until 2026-12-24 the
   rule did not look at the distance at all: forged words that take no time from `p0 ≠ pf` were "at `pf`" at `0`, where
   `sample` gives `p0`.)
+- **A target next to a jump of the least time.** There `plan` may answer with the direct motion between the two end states,
+  which ends at `p0 + e` instead of `pf = p0 + d` (`Counts`, in [The first version](#the-first-version)). The rule above holds for `e`: the phases end near
+  `p0 + e`. But the question is about `pf`, and `Near` is still measured from there. Far from 0, `|e − d|`, a rounding error of the two ends,
+  can be much more than `c u T`; then the end does not count as the target, and `first_time_at(pf, after)` speaks of the phases alone:
+
+  - **The motion passes `pf` before its end:** the answer is the first time from `after` on at which it does, before `T`. This is always so from `after = 0` if
+    `|d| < |e|`, because `e` and `d` have one sign (`|e − d| ≤ 2⁻¹⁰ |d|`); if the rounded phases
+    end short of `pf` after all, they are within the solver's error of it. `position_state` and `position_jerk_state` have
+    no other jumps: both end velocities have one sign, and the target is short of the end. After the last time at `pf`, up to `T` too, the answer is "never".
+  - **The motion turns back short of `pf`:** the answer is "never" from `0` on. Only `position_jerk_general` has such jumps, with `|d| > |e|`: the motion comes back
+    to `p0 + e` at its end, from a turning point that can lie between `p0 + e` and `pf`. Example, found on 2026-12-25:
+    `p0 = −94042.911931114`, a move of `d = 1.478934·10⁻⁵`, `e = 1.478931·10⁻⁵`, farthest point `1.4789315·10⁻⁵`. Such
+    jumps are rare (12 of 22,482 random states with a jump). In the example the positions are `6·10⁹` times the move.
+
+  In both cases `sample` holds `pf` from `T` on, `|e − d|` away from `p(T)`. The rule was not widened to "ends near `p0 + e`": the
+  words do not hold the acceleration limit that decides whether the least time jumps, so `first_time_at` could not tell such an end from forged words
+  that stop up to a thousandth of the move early. What it says of the phases stays exact and proved (`Answered`), and
+  [`tests/check_queries.py`](../tests/check_queries.py) has both cases.
 - **`first_time_at` and `extrema` differ at the target.** `extrema` speaks of the phases alone. So for a target that the
   phases miss by a rounding, `first_time_at(pf)` can answer `T` for a position **outside** `[least, greatest]`, and it
   answers "never" for the positions strictly between `p(T)` and `pf`. `sample` jumps from `p(T)` to `pf` there.

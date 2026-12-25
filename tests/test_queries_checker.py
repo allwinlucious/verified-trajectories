@@ -1,4 +1,6 @@
 """The checker of rattle/queries accepts correct answers and refuses wrong ones."""
+import contextlib
+import io
 import math
 import random
 import subprocess
@@ -11,8 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 import common
-from check_queries import (INF, NAMES, SIGN, at, candidates, cases, check_line, compare, down, exact, extremes, legs,
-                           moment, near, number, sign_of, solver, touches, up, word)
+from check_queries import (INF, JUMPS, NAMES, SIGN, TURNS, at, candidates, cases, check, check_line, compare, direct_end, down,
+                           exact, extremes, legs, moment, near, number, sign_of, solver, touches, up, word, write_cases)
 
 
 def trajectory(row=0, flip=0, **values):
@@ -276,6 +278,108 @@ class Checker(unittest.TestCase):
         end = number(moment(exact(motion[-1][1])))
         with self.assertRaisesRegex(ValueError, "first time"):
             check_line(("plan", given, word(pf), word(0.0)), line(cruise, extrema, end))
+
+    # The direct motions of JUMPS in words, and the next words a little before the end at which they pass the target.
+    direct = (trajectory(row=2, p0=1000.0, v0=1.0, vf=0.5, j=1.0, lim=0.5, w2=1.0),
+              trajectory(row=4, p0=1000.0, v0=1.0, vf=0.75, j=1.0, w3=0.5),
+              trajectory(row=3, flip=1, p0=2.0**20, v0=JUMPS[2][0][2], a0=1.5, vf=-13.0, j=0.5, w0=1.5))
+
+    def beside(self, index, first, after=0.0, given=None, **words):
+        """The verdict on the direct motion of a case of JUMPS, or on other words, for the first time at the target."""
+        given = given or JUMPS[index][0]
+        tr = {**self.direct[index], "p0": word(given[1]), "pf": word(given[4])}
+        tr.update((name, word(x)) for name, x in words.items())
+        extrema = tuple(map(number, extremes(legs(tr))))
+        return check_line(("plan", given, word(given[4]), word(after)), line(tr, extrema, first))
+
+    def passing(self, index):
+        """The time at which the direct motion passes the target, rounded down, by bisection near its end."""
+        given = JUMPS[index][0]
+        motion = legs({**self.direct[index], "pf": word(given[4])})
+        start, end, c = motion[-1] if index == 0 else next(leg for leg in reversed(motion) if leg[1] > leg[0])
+        way, low, high = (1 if given[4] > given[1] else -1), word(float(end) * 0.99), word(float(end))
+        while high - low > 1:
+            middle = (low + high) // 2
+            short = way * (at(c, Q(number(middle)) - start) - Q(given[4])) <= 0
+            low, high = (middle, high) if short else (low, middle)
+        return number(low)
+
+    def test_next_to_a_jump_the_motion_passes_its_target(self):
+        for index, (given, late) in enumerate(JUMPS):
+            with self.subTest(given=given):
+                first = self.passing(index)
+                self.assertEqual(self.beside(index, first), ("ok", "at, jump"))
+                self.assertLess(first, late)
+                # From then on it is past the target, also at its end, and further off than the target rule allows.
+                self.assertEqual(self.beside(index, "never", late), ("ok", "never, jump"))
+                for wrong in ("never", late, float(legs(self.direct[index])[-1][1]), math.nextafter(first, 0.0)):
+                    with self.assertRaisesRegex(ValueError, "first time|missed a time"):
+                        self.beside(index, wrong)
+
+    def test_next_to_a_jump_the_motion_may_turn_back_short_of_its_target(self):
+        words = {"w0": 4583275363473309887, "w1": 4590238561010803145, "w3": 4350477240039899136}
+        tr = {**trajectory(row=3, flip=1, **dict(zip(("p0", "v0", "a0", "pf", "vf", "af"), TURNS[1:7])), j=1.0), **words}
+        motion = legs(tr)
+        least, _, greatest, _ = extrema = tuple(map(number, extremes(motion)))
+        self.assertLess(greatest, TURNS[4])
+        self.assertLess(direct_end(TURNS, 3), Q(greatest) - Q(TURNS[1]))
+        case = "plan", TURNS, word(TURNS[4]), word(0.0)
+        self.assertEqual(check_line(case, line(tr, extrema, "never")), ("ok", "never, jump"))
+        with self.assertRaisesRegex(ValueError, "first time"):
+            check_line(case, line(tr, extrema, number(moment(exact(motion[-1][1])))))
+
+    def test_the_fixed_inputs_must_be_answered_next_to_a_jump(self):
+        given, tr = JUMPS[0][0], {**self.direct[0], "pf": word(JUMPS[0][0][4])}
+        for kinds, right in ((("ok", "at, jump"), True), (("ok", "at"), False)):
+            with self.subTest(right=right), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch("check_queries.check_line", return_value=kinds), contextlib.redirect_stdout(io.StringIO()):
+                asked, answered = Path(folder, "cases"), Path(folder, "answers")
+                with asked.open("w") as stream:
+                    write_cases([("plan", given, given[4], 0.0)], stream)
+                answered.write_text("q0 " + " ".join(line(tr, (0.0,) * 4, 1.0)) + "\n")
+                self.assertEqual(check(asked, answered), right)
+
+    def test_only_the_direct_motion_may_stand_in(self):
+        def moved(index, **fields):
+            names = ("control", "p0", "v0", "a0", "pf", "vf", "af", "v", "a", "j")
+            return tuple({**dict(zip(names, JUMPS[index][0])), **fields}.values())
+
+        ulp = 2.0**-43  # of 1000
+        for index, given, words in (
+            (0, moved(0, pf=1000.75 + ulp), {}),                 # on the near side: a longer cruise, no jump
+            (0, moved(0, pf=1000.75 - 64 * ulp), {}),            # further than a rounding error of the two ends
+            (1, moved(1, pf=1000.875 + ulp), {}),
+            (1, moved(1, pf=1000.875 - 64 * ulp), {}),
+            (2, moved(2, pf=2.0**20 - 92.25 - 2.0**-33), {}),
+            (2, moved(2, pf=2.0**20 - 92.25 + 2.0**-26), {}),
+            (0, JUMPS[0][0], {"w2": 0.0}),                       # stands still
+            (0, JUMPS[0][0], {"w2": 0.5}),                       # stops early
+            (0, JUMPS[0][0], {"lim": -0.5}),                     # changes its speed the wrong way
+            (0, JUMPS[0][0], {"w1": 2.0**-30}),                  # a little further than the direct motion
+            (1, JUMPS[1][0], {"w3": 0.0}),
+            (1, JUMPS[1][0], {"w2": 2.0**-30}),
+            (2, JUMPS[2][0], {"w0": 1.25}),
+            (2, JUMPS[2][0], {"w2": 2.0**-20}),
+            # Between rest and rest nothing jumps, however large the positions are.
+            (0, moved(0, v0=0.0, vf=0.0, pf=1000.25), {"v0": 0.0, "vf": 0.0, "w0": 0.5, "w2": 0.5}),
+        ):
+            with self.subTest(given=given, words=words), self.assertRaises(ValueError):
+                self.beside(index, "never", 1e3, given, **words)
+        # A small move under limits near 1e9: a rounding error of the two ends is more than a thousandth of it.
+        big, step = 2.0**29, 2.0**-22
+        given = ("position", 2.0**30, 1.0, 0.0, 2.0**30 + step, 1.0, 0.0, big, big, math.inf)
+        for words in ({}, {"w1": 2 * step}, {"w1": step / 2}):
+            tr = {**trajectory(row=2, p0=given[1], v0=1.0, pf=given[4], vf=1.0, j=1.0, lim=big),
+                  **{name: word(x) for name, x in words.items()}}
+            extrema = tuple(map(number, extremes(legs(tr))))
+            with self.subTest(words=words), self.assertRaisesRegex(ValueError, "do not end at the target position"):
+                check_line(("plan", given, word(0.0), word(0.0)), line(tr, extrema, "never"))
+
+    def test_the_cases_ask_next_to_a_jump(self):
+        jumps = {solver(given)[0] for kind, given, position, _ in cases(300) if kind == "plan"
+                 and given[0] == "position" and position == given[4] and all(map(math.isfinite, given[1:9]))
+                 and solver(given)[1] is None and direct_end(given, solver(given)[0]) is not None}
+        self.assertEqual(jumps, {2, 3, 4})
 
     def test_refuses_wrong_programs(self):
         rest = ("position", 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 5.0, 1.0, 1.0)

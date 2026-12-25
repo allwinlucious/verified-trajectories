@@ -253,11 +253,12 @@ def near(tr, motion):
     return abs(p - Q(number(tr["pf"]))) <= slack(tr) * peak(motion) * end
 
 
-def arrived(given, tr, motion):
-    """Whether the phases end within the target bound that `motion::plan` publishes for the row."""
+def arrived(given, tr, motion, move):
+    """Whether the phases end within the bound that `motion::plan` publishes for the row, from the start plus the
+    displacement `move` that counts."""
     control, p0, v0, a0, pf, vf, af, v, a, j = given
     end, p, _, _ = ending(motion)
-    miss = abs(p - Q(number(tr["pf"])))
+    miss = abs(p - Q(p0) - move)
     row = tr["row"]
     if row == 5:
         return miss == 0 or miss < Q(12, 2**53) * abs(Q(pf) - Q(p0))
@@ -275,6 +276,30 @@ def arrived(given, tr, motion):
     pace = abs(Q(v0)) + abs(Q(vf)) + u * (
         Q(a0) ** 2 + Q(af) ** 2 + w0 * (w0 + w2) + w1 * (w1 + w3) + 2 * Q(1, 2**1022) ** 2)
     return miss <= Q(1, 2**43) * pace * (end + Q(1, 2**1022) * u)
+
+
+def direct_end(given, row):
+    """The displacement of the direct motion, a binary64 number, where the least time jumps and it may count instead of the
+    one asked for (`Counts` in rattle/motion/specs/Lib.antt), or None. The target lies past the direct motion's end in the
+    direction `way`, a rounding error of the two ends and a small part of the move away at most."""
+    _, p0, v0, a0, pf, vf, af, v, a, j = given
+    move, b, c = Q(pf) - Q(p0), Q(v0), Q(vf)
+    if move == 0:
+        return None
+    if row == 3:
+        state = b, Q(a0), c, Q(af), Q(v), max(Q(a), abs(Q(a0))), Q(j)
+        way = next((s for s in (1, -1) if common.pjgeneral_direct((move, *state), s) == (1, True)), 0)
+        beyond = lambda e: common.pjgeneral_direct((e, *state), way)[0] > 0
+    elif row in (2, 4):
+        side = ((lambda e: common.ramp_side(e, b, c, Q(a))) if row == 2 else
+                (lambda e: common.direct_side(e, min(b, c), max(b, c), a, j)))
+        way = -sign(b) if sign(b) == sign(c) == -side(move) else 0
+        beyond = lambda e: side(e) == way
+    else:
+        return None
+    found = common.beside_direct(move, way, beyond) if way else None
+    size = abs(Q(p0)) + abs(Q(pf))
+    return found[0] if found and abs(found[0] - move) <= common.nearby_room(move, size) else None
 
 
 # ---- What `plan` may refuse, and which words it answers with.
@@ -339,18 +364,19 @@ def solver(given):
         speed = ceiling(settled)
     case = d, v0, a0, vf, af, speed, acceleration, j
     error = common.position_jerk_general_error(case)
-    if error is None:
-        decimals = [common.Decimal(x.numerator) / x.denominator for x in map(Q, case)]
-        if common.pjgeneral_t_star(*decimals) > common.Decimal(7000) - common.Decimal("1e-20"):
-            error = common.TOO_LONG
+    if error is None and common.pjgeneral_bounds(tuple(map(Q, case)))[1] > 7000 - Q(1, 10**20):
+        error = common.TOO_LONG
     return row, error
 
 
 def check_planned(given, tr, motion):
-    """The words belong to the input: its states and limits, and phases that arrive at its target."""
+    """The words belong to the input: its states and limits, and phases that arrive at its target. Returns whether they
+    arrive only at the end of the direct motion instead, next to a jump of the least time."""
     control, p0, v0, a0, pf, vf, af, v, a, j = given
     row, error = solver(given)
-    require(error is None, f"planned an input that asks for {error}")
+    # The direct motion may be short enough where the exact target takes too long.
+    require(error is None or error == common.TOO_LONG and control == "position" and direct_end(given, row) is not None,
+            f"planned an input that asks for {error}")
     require(tr["row"] == row, f"planned with row {tr['row']}, not {row}")
     wanted = {"p0": p0, "v0": v0, "a0": a0 if j != math.inf and row != 6 else 0.0, "vf": vf, "af": af,
               "pf": pf if control == "position" else 0.0, "lim": a if row == 2 else 0.0}
@@ -366,14 +392,19 @@ def check_planned(given, tr, motion):
         require(tr["flip"] == 0, "a flip where the row has none")
     end, _, speed, acceleration = ending(motion)
     require(end <= 7001, "a motion longer than 7001 s")
-    if control == "position":
-        require(arrived(given, tr, motion), "the phases do not end at the target position")
+    aside = control == "position" and not arrived(given, tr, motion, Q(pf) - Q(p0))
+    if aside:
+        e = direct_end(given, row)
+        require(e is not None and arrived(given, tr, motion, e), "the phases do not end at the target position")
+        # A target between the start and that end is passed. One beyond it may lie past the point where the motion turns.
+        require(abs(Q(pf) - Q(p0)) > abs(e) or meets(motion, Q(pf), Q(0), end), "the direct motion does not pass the target")
     # Relative to how much the motion itself changes its velocity and its acceleration.
     turned = sum(abs(2 * c[2] * u) + abs(3 * c[3] * u * u) for start, stop, c in motion for u in [stop - start])
     require(abs(speed - Q(vf)) <= turned * Q(1, 2**40), "the phases do not end at the target velocity")
     if j != math.inf:
         bent = sum(abs(6 * c[3]) * (stop - start) for start, stop, c in motion)
         require(abs(acceleration - Q(af)) <= bent * Q(1, 2**40), "the phases do not end at the target acceleration")
+    return aside
 
 
 # ---- The first time at a position.
@@ -512,8 +543,7 @@ def check_line(case, tokens):
         require(kind != "plan", "a planned trajectory is not a motion")
         require(found is None and first == (ERROR,), "answered for words that are not a motion")
         return ("no motion", "no motion")
-    if kind == "plan":
-        check_planned(given, tr, motion)
+    aside = kind == "plan" and check_planned(given, tr, motion)
     wanted = extremes(motion)
     if found is None:
         require(None in wanted, "refused extrema whose times can be rounded")
@@ -528,7 +558,9 @@ def check_line(case, tokens):
     if not finite(position) or not finite(after) or number(after) < 0:
         require(first == (ERROR,), "answered a position or a time that is not a number")
         return (extrema, "bad question")
-    return (extrema, check_first(tr, motion, Q(number(position)), Q(number(after)), first))
+    answered = check_first(tr, motion, Q(number(position)), Q(number(after)), first)
+    # Counted apart: the target of a motion that ends past it, next to a jump of the least time.
+    return (extrema, f"{answered}, jump" if aside and number(position) == given[4] else answered)
 
 
 # ---- Cases.
@@ -637,12 +669,16 @@ def cases(n=3000, seed=1):
     for given in (("position", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0),
                   ("position", 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, 1.0, 1.0, 1.0),
                   ("position", 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0)):
-        out.append(("plan", given, word(0.0), word(0.0)))
+        out.append(("plan", given, 0.0, 0.0))
     # Fixed planned moves: 2^-76 is below position's 2^-74 cutoff, so `plan` uses position_state (row 2); 2^-60 - 1 is
     # not one binary64 number, so a rest-to-rest move under a jerk limit uses position_jerk_general (row 3).
     for given in (("position", 0.0, 0.0, 0.0, 2.0**-76, 0.0, 0.0, 1.0, 1.0, math.inf),
                   ("position", 1.0, 0.0, 0.0, 2.0**-60, 0.0, 0.0, 1.0, 1.0, 1.0)):
-        out.append(("plan", given, word(given[1]), word(0.0)))
+        out.append(("plan", given, given[4], 0.0))
+    # Next to a jump of the least time: the motion passes its target, and at its end it is past it.
+    for given, late in JUMPS:
+        out += [("plan", given, given[4], after) for after in (0.0, late)]
+    out.append(("plan", TURNS, TURNS[4], 0.0))
     for index in range(n):
         if index % 3 == 0:
             v, a, j = (10.0 ** rng.uniform(-1, hi) for hi in (1.3, 1.7, 2.7))
@@ -673,7 +709,53 @@ def cases(n=3000, seed=1):
                 tr = stretched(rng, tr)
             x, after = question(rng, tr)
             out.append(("words", tr, word(x), word(after)))
+    for _ in range(n // 10):
+        given = beside_jump(rng)
+        out.append(("plan", given, given[4], 0.0))
     return out
+
+
+JUMPS = (
+    # One of each solver for moving states, with a time between passing the target and the end at 1 s, 1 s and 9 s. The
+    # target is a word short of the end of the direct motion. The speed limits are high, so that the solvers' end tolerance
+    # is more than that word: else they answer with the detour.
+    (("position", 1000.0, 1.0, 0.0, math.nextafter(1000.75, 0.0), 0.5, 0.0, 512.0, 0.5, math.inf), 1 - 2.0**-44),
+    (("position", 1000.0, 1.0, 0.0, math.nextafter(1000.875, 0.0), 0.75, 0.0, 512.0, 1.0, 1.0), 1 - 2.0**-44),
+    (("position", 2.0**20, math.nextafter(-10.75, 0.0), 1.5, math.nextafter(2.0**20 - 92.25, math.inf), -13.0, 0.0,
+      512.0, 1.5, 0.5),
+     9 - 2.0**-40),
+)
+
+
+# The direct motion turns back before its end, and the target is a little beyond its farthest point: it is never there.
+TURNS = ("position", -94042.911931114, -0.00012498323390618127, -0.02023111315498133, -94042.91191632465,
+         0.0023731141074318316, 0.07735673695550029, 4632.756418910761, 0.11744608439042135, 1.0)
+
+
+def beside_jump(rng):
+    """An input whose target is where a caller computes the direct motion to end, a few words off, far from 0."""
+    a, j = 10.0 ** rng.uniform(-1, 1), 10.0 ** rng.uniform(-1, 2)
+    row, way = rng.choice((2, 3, 4)), rng.choice((-1, 1))
+    v0, vf = (way * 10.0 ** rng.uniform(-2, 2) for _ in range(2))
+    # The solvers' end tolerance grows with the limit, and must be more than the target is off.
+    v = 10.0 ** rng.uniform(3, 8)
+    a0 = af = 0.0
+    gap = abs(vf - v0)
+    if row == 2:
+        j, time = math.inf, gap / a
+    else:
+        time = 2 * math.sqrt(gap / j) if gap * j <= a * a else gap / a + a / j
+    move = (v0 + vf) / 2 * time
+    if row == 3:
+        a0, af = (rng.uniform(-a, a) for _ in range(2))
+        state = tuple(map(Q, (0.0, v0, a0, vf, af, v, a, j)))
+        # Without a jump the case stays, as one without.
+        move = float(next((e for _, e in common.pjgeneral_jumps(state)), Q(move)))
+    p0 = rng.choice((-1, 1)) * abs(move) * 2.0 ** rng.uniform(4, 30)
+    pf = p0 + move
+    for _ in range(rng.randrange(3)):
+        pf = math.nextafter(pf, rng.choice((-math.inf, math.inf)))
+    return "position", p0, v0, a0, pf, vf, af, v, a, j
 
 
 def write_cases(items, stream):
@@ -708,8 +790,12 @@ def check(case_path, result_path):
         try:
             require(case_id in expected and case_id not in seen, "unknown or repeated case")
             seen.add(case_id)
-            for name, kind in zip(("extrema", "first time"), check_line(expected[case_id], tokens)):
+            kinds = check_line(expected[case_id], tokens)
+            for name, kind in zip(("extrema", "first time"), kinds):
                 tally[name, kind] += 1
+            # The detour would be right too, but then nothing here is asked next to a jump.
+            fixed = expected[case_id][1] in [TURNS, *(given for given, _ in JUMPS)]
+            require(not fixed or kinds[1].endswith(", jump"), "a fixed input next to a jump got the detour")
         except (ValueError, OverflowError) as error:
             failures.append(f"{case_id}: {error}")
     failures += [f"{case_id}: no result" for case_id in expected.keys() - seen]
