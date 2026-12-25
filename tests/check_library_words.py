@@ -7,6 +7,10 @@ seven, or a flip other than 0 or 1 is not a trajectory, and both must answer Inv
 rattle/motion/specs/Lib.antt). Before that rule the exact arithmetic read such a word as a number of
 size 2^1024 or more and returned made-up finite values. Trajectories that `plan` made must still be
 sampled.
+
+It also checks the smallest moves without a jerk limit, relative to their own size: the solver `position` leaves a move
+below 2^-74 where it is, so `plan` has to ask `position_state` for those. check_library.py allows 1e-6 and cannot see
+a motion that stands still.
 """
 import ctypes
 import math
@@ -75,6 +79,25 @@ def planned():
     }
 
 
+def small_move(d):
+    """What is wrong with the move from 0 to d without a jerk limit, |d| <= 1: it takes 2 sqrt(|d|), and at half that
+    time it is half way."""
+    trajectory = motion.plan((0, 0, 0), (d, 0, 0), 1, 1)
+    row = 2 if abs(d) < 2.0**-74 else 5
+    lasts = 2 * math.sqrt(abs(d))
+    half = trajectory.sample(lasts / 2)
+    wrong = []
+    if trajectory._raw.row != row:
+        wrong.append(f"plan used row {trajectory._raw.row}, not {row}")
+    if not math.isclose(trajectory.duration, lasts, rel_tol=1e-12):
+        wrong.append(f"it takes {trajectory.duration!r}, not {lasts!r}")
+    if not math.isclose(half.p, d / 2, rel_tol=1e-12):
+        wrong.append(f"at half time it is at {half.p!r}, not {d / 2!r}")
+    if not math.isclose(trajectory.sample(trajectory.duration * (1 - 2**-20)).p, d, rel_tol=1e-9):
+        wrong.append("it does not arrive")
+    return wrong
+
+
 def check():
     failures = []
     checked = 0
@@ -116,6 +139,11 @@ def check():
             broken = copy(trajectory)
             broken._raw.flip = flip
             expect(f"row {row}, flip = {flip}", refused(broken))
+
+    # On both sides of the size from which `position` answers.
+    for size in (2.0**-75, math.nextafter(2.0**-74, 0), 2.0**-74, 2.0**-100):
+        for d in (size, -size):
+            expect(f"a move of {d!r}", small_move(d))
 
     for failure in failures:
         print(failure)

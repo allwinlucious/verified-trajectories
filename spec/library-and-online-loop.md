@@ -171,8 +171,9 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
 - **No stored state.** `plan` reads the numbers as given. Passing a rounded sample back as the new state can plan a
   different motion. The controller below avoids that while the input is unchanged, by not planning.
 - **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
-  `t_min`, discretization, and several axes beyond `plan_axes`: axes that already move or have to arrive moving,
-  velocity control, and other ways to synchronize. An error says only which of the two kinds it is, not the field or
+  `t_min`, discretization, and a common duration of several axes that already move, have to arrive moving or are
+  controlled by velocity. The modes of several axes that are there are in
+  [many-axes-modes.md](many-axes-modes.md#the-first-version). An error says only which of the two kinds it is, not the field or
   rule.
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
 - **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a

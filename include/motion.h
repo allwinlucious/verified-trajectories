@@ -4,9 +4,10 @@
  *
  * The library computes with the structs that are passed to it and keeps nothing between
  * calls. The library cannot check these rules for its pointers, and breaking one is undefined:
- *   - A pointer is null, which is refused, or points to a whole, aligned value of its type.
+ *   - A pointer is null or points to a whole, aligned value of its type. Null is refused, except where a function says
+ *     that the pointer may be null.
  *   - What a const pointer points to is initialized. An output need not be.
- *   - The output of a call does not overlap its input.
+ *   - The outputs of a call do not overlap its input or each other.
  *
  * Any thread may call it, but not a signal handler: one that interrupts another call can
  * crash. A thread's first call maps an 8 MiB stack, and the process dies if there is no
@@ -40,6 +41,11 @@ extern "C" {
  * with no acceleration at either end and a speed at one of them, also a motion that takes 7000 s to
  * within rounding (a relative 2^-52). */
 #define MOTION_TRAJECTORY_DURATION 2
+/* motion_plan_joints only: several joints are to arrive together, and the library cannot plan that yet for
+ * their states. It does not say that there is no motion. */
+#define MOTION_COMMON_DURATION 3
+/* motion_plan_joints only: a joint that has ended would pass its speed limit before the last one ends. */
+#define MOTION_SPEED_LIMIT 4
 
 typedef struct {
     double p, v, a;
@@ -64,8 +70,8 @@ typedef struct {
     motion_limits limits;
 } motion_input;
 
-/* A planned motion. Plain data to copy and keep; only motion_plan and motion_plan_axes should
- * fill it in. Words that are not a trajectory (an infinity or a NaN among them, a row that does not
+/* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes and
+ * motion_plan_joints should fill it in. Words that are not a trajectory (an infinity or a NaN among them, a row that does not
  * exist, a flip other than 0 or 1, a jerk that is not positive) are refused by motion_sample and
  * motion_duration with MOTION_INVALID_INPUT. */
 typedef struct {
@@ -117,6 +123,42 @@ typedef struct {
  * `count` trajectories are one for each joint, to read with motion_sample and motion_duration; the others are
  * zero. A joint that has almost nothing to move may stay still, and then its duration is 0. */
 uint32_t motion_plan_axes(const motion_axes *MOTION_RESTRICT input, motion_trajectories *MOTION_RESTRICT out);
+
+/* Joint modes: several joints in one call, each controlled by position or by velocity and each with its own mode.
+ * All start at the same instant. "The first version" in spec/many-axes-modes.md says what each mode promises.
+ *
+ * The joints with MOTION_TIME or MOTION_LINE, and those with MOTION_TIME_IF_NECESSARY that have to arrive moving, are
+ * one group. A joint that is at rest at its target already stays there and is not part of it. A group of one joint
+ * takes its own fastest motion. A larger one is planned if every joint goes from rest to rest in MOTION_POSITION with
+ * a finite j_max, and if they are all MOTION_LINE or none is; any other is refused with MOTION_COMMON_DURATION. */
+#define MOTION_TIME 0 /* arrives together with the group, in the least time in which all can */
+#define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
+#define MOTION_LINE 2 /* the group stays on the straight line between start and target, or the call is refused */
+#define MOTION_INDEPENDENT 3 /* the joint's own fastest motion */
+#define MOTION_OFF 4 /* not planned: goes on at current.a; target and limits are not used, but have to be initialized */
+
+#define MOTION_NO_JOINT UINT32_MAX /* what motion_plan_joints writes to `joint` when it names none */
+
+typedef struct {
+    uint32_t mode, control;
+    motion_state current, target;
+    motion_limits limits;
+} motion_joint;
+
+typedef struct {
+    uint32_t count; /* 1 to MOTION_MAX_AXES */
+    motion_joint joints[MOTION_MAX_AXES];
+} motion_joints;
+
+/* The first `count` trajectories are one for each joint, in order, to read with motion_sample and
+ * motion_duration; the others are zero. It is proved that each planned joint in MOTION_POSITION keeps to v_max,
+ * within a relative 2e-12, until the last joint has ended, also after its own end.
+ *
+ * `joint` may be null. Otherwise every call writes to it: after an error the place in `joints`, from 0 on, of a joint
+ * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the count, a null pointer, or a group that has no
+ * motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT. */
+uint32_t motion_plan_joints(const motion_joints *MOTION_RESTRICT input, motion_trajectories *MOTION_RESTRICT out,
+                            uint32_t *MOTION_RESTRICT joint);
 
 #ifdef __cplusplus
 }

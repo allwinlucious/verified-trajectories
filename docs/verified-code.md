@@ -29,8 +29,9 @@ In every crate, `src/main.rt` only parses text and prints results. It is outside
 fit the format of the crate's spec ends the program with an error; `position_jerk_general` answers it with
 `ErrorInvalidInput` instead. Each is
 a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) is the one-axis library over
-the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it, and
-[`ffi`](../rattle/ffi/) the C interface of both. The contracts of `ffi` say that each C function gives the library's
+the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it,
+[`joint_modes`](../rattle/joint_modes/NOTES.md) several joints with a mode each, and
+[`ffi`](../rattle/ffi/) the C interface of all three. The contracts of `ffi` say that each C function gives the library's
 answer; that a C caller's pointers are good is assumed.
 
 [`velocity`](../rattle/velocity/NOTES.md) is proved against its current spec: any finite velocities, limits in

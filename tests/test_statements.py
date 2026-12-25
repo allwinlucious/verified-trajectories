@@ -18,7 +18,7 @@ CHECK = "rattle/velocity_state/src/check.rt"
 
 
 # The libraries over the solvers: their promises are stated with the solvers' specs, so these lock them too.
-OVER = ("motion", "controller", "ffi")
+OVER = ("motion", "controller", "joint_modes", "ffi")
 # The pattern package states things about velocity's `plan` and ramps' search, with their specs and models.
 PATTERN = "determinism_and_steps"
 
