@@ -65,9 +65,10 @@ tolerance.
 limits per direction with sizes in `[1e-6, 1e9)`, a velocity range that holds a ramp from either acceleration limit to
 zero (`ErrorVelocityRange` otherwise), recoveries of at most `7e3 s`, the stated errors and allowances.
 
-[`unlimited`](../rattle/unlimited/NOTES.md) is proved against [its spec](../spec/unlimited-and-zero-limits.md): any limits, also infinite,
-from 1e9 on or zero. An answer is the fastest under the real limits. A limit that is not there is answered only where no motion that fast can
-reach 1e9; the rest is `ErrorLimitRange`. With a zero limit it decides exactly whether the joint is there, keeps its speed or acceleration until it
+[`unlimited`](../rattle/unlimited/NOTES.md) is proved against [its spec](../spec/unlimited-and-zero-limits.md): speed and acceleration
+limits may also be infinite, from 1e9 on or zero, and the jerk limit infinite or zero. An answer is the fastest under the real limits. `ErrorLimitRange` is the answer for a jerk limit from 1e9
+on, such an acceleration limit without a jerk limit, a positive limit below 1e-6, a constant speed or acceleration outside `[1e-6, 1e9)`, and a limit that is
+not there where a motion that fast might reach 1e9. With a zero limit it decides exactly whether the joint is there, keeps its speed or acceleration until it
 is, or cannot get there. Every input has one kind, from an ordered table, and the contract allows only the answers of that kind.
 
 [`multi_axis`](../rattle/multi_axis/NOTES.md) (several axes from rest to rest) is proved against

@@ -129,7 +129,8 @@ and zeros after them.
 - **The limits are the same in both directions.** The mathematics for limits per direction is proved in Lean
   ([spec](../spec/limits-and-durations.md)).
 - **Every limit but the jerk limit has to be usual.** A joint without a speed or acceleration limit, or with a limit of zero, is
-  solved by [`unlimited`](../rattle/unlimited/NOTES.md), which is proved and not in the library yet.
+  solved by [`unlimited`](../rattle/unlimited/NOTES.md), which is proved and not in the library yet. It does not take every combination either
+  ([which ones](verified-code.md)).
 - **Some states and targets close to the speed limit are refused** although a motion exists
   ([which ones](install.md#inputs-and-results)). Velocity control has no speed limit.
 - **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](verified-code.md#how-close-to-the-target)

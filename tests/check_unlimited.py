@@ -11,7 +11,9 @@ that no motion of up to 7000 s can reach, whatever the program used in its place
 program's argument that its stand-in was large enough. With a zero limit the answer is decided exactly.
 
 Ruckig's results are compared by their duration and by where they end; whether they keep to the limits on the way is not
-looked at.
+looked at. The comparison fails if a result of Ruckig that reaches the target contradicts an answer: it is shorter, there is
+said to be no motion, or none of up to 7000 s. It also fails if Ruckig reaches the target in fewer than half of the
+answered cases, because then it shows too little.
 """
 import itertools
 import math
@@ -423,6 +425,9 @@ def off(x, start, end, size):
     return abs(x - end) > size / 10 ** 9 + max(abs(start), abs(end)) / 2 ** 50
 
 
+COMPARED = "the same duration to 1e-9", "shorter here", "shorter from Ruckig"
+
+
 def versus(kind, x, answer, code, duration, *ends):
     """(what one result of Ruckig is next to the answer here, whether that needs a look)."""
     limits = {"anyposition": "v a j", "anyvelocity": "a j"}[kind].split()
@@ -449,32 +454,46 @@ def versus(kind, x, answer, code, duration, *ends):
         miss = miss or off(a, b, f, size) or theirs == 0 and a != f
     if miss:
         return f"{group}: {said} here, Ruckig misses the target by more than 1e-9 of the motion", False
+    if said == TOO_LONG:
+        within = Q(theirs) <= T_HI * (1 - Q(1, 10 ** 9))
+        return f"{group}: {said} here, Ruckig: a duration{' of at most 7000 s' if within else ''}", within
+    if said == STUCK:
+        # The motion with a zero limit is decided without rounding, so an end next to the target contradicts it only if
+        # the target can be reached; one that is on the line only by Ruckig's rounding cannot.
+        if (p, v, a) == (pf, w, f) if kind == "anyposition" else (v, a) == (w, f):
+            return f"{group}: {said} here, Ruckig: exactly at the target", True
+        possible = problem(kind, x).expected() != STUCK
+        return f"{group}: {said} here, Ruckig: a duration to {'the target' if possible else 'an end next to the target'}", possible
     if here is None:
         return f"{group}: {said} here, Ruckig: a duration", False
     if abs(here - Q(theirs)) <= Q(1, 10 ** 9) * max(here, Q(theirs)):
-        return f"{group}: the same duration to 1e-9", False
+        return f"{group}: {COMPARED[0]}", False
     if here < theirs:
-        return f"{group}: shorter here", False
-    return f"{group}: shorter from Ruckig", True
+        return f"{group}: {COMPARED[1]}", False
+    return f"{group}: {COMPARED[2]}", True
 
 
 def against(case_path, result_path, ruckig_path):
     answers = {case_id: tokens for _, (case_id, *tokens) in rows(result_path)}
     ruckig = {case_id: tokens for _, (case_id, *tokens) in rows(ruckig_path)}
-    tally, look = Counter(), []
+    tally, look, answered, compared = Counter(), [], 0, 0
     for case_id, (kind, x) in read_cases(case_path).items():
         if isinstance(problem(kind, x), str):
             continue
         assert case_id in answers and case_id in ruckig, f"{case_id}: a result is missing"
         what, odd = versus(kind, x, answers[case_id], *ruckig[case_id])
         tally[kind, what] += 1
+        if answers[case_id][0] == "ok":
+            answered += 1
+            compared += what.endswith(COMPARED)
         if odd:
             look.append(f"{case_id}: {what}: {' '.join(answers[case_id])} against {' '.join(ruckig[case_id])}")
     for (kind, what), count in sorted(tally.items()):
         print(f"{kind:12} {count:6} {what}")
     print(f"{len(look)} to look at")
     print("\n".join(look[:20]))
-    return bool(tally) and not look
+    print(f"Ruckig reaches the target in {compared} of {answered} answered cases")
+    return 0 < answered <= 2 * compared and not look
 
 
 if __name__ == "__main__":

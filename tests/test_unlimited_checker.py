@@ -1,11 +1,14 @@
 """The checker of rattle/unlimited accepts right answers and refuses wrong ones."""
+import contextlib
+import io
 import math
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_unlimited import INSTEAD, INVALID, OPEN, RANGE, STUCK, TOO_LONG, WITHOUT, cases, check_line, versus  # noqa: E402
+from check_unlimited import INSTEAD, INVALID, OPEN, RANGE, STUCK, TOO_LONG, WITHOUT, against, cases, check_line, versus  # noqa: E402
 
 INF = math.inf
 C = repr(INSTEAD)
@@ -103,6 +106,35 @@ class Checker(unittest.TestCase):
         self.assertEqual(versus(*case, row, "0", "4.0", "2.0", "0", "0"), ("v=inf a=inf j=usual: the same duration to 1e-9", False))
         self.assertTrue(versus(*case, row, "0", "3.0", "2.0", "0", "0")[1])
         self.assertIn("misses", versus(*case, row, "0", "3.0", "2.0", "0", "0.1")[0])              # another acceleration at the end
+
+    def test_ruckig_contradicts_an_error(self):
+        case = move(2.0, INF, INF, 1.0)
+        reached = "0", "4.0", "2.0", "0", "0"
+        self.assertTrue(versus(*case, [STUCK], *reached)[1])
+        self.assertTrue(versus(*case, [TOO_LONG], *reached)[1])
+        self.assertFalse(versus(*case, [TOO_LONG], "0", "7000.1", "2.0", "0", "0")[1])
+        self.assertFalse(versus(*case, [STUCK], "-100", "0")[1])
+        # The target is one rounding step off the line of the constant acceleration; Ruckig ends on the line.
+        beside = move(math.nextafter(1.5, 2), INF, INF, 0.0, u=1.0, b=1.0, w=2.0, f=1.0)
+        self.assertFalse(versus(*beside, [STUCK], "0", "1.0", "1.5", "2.0", "1.0")[1])
+        on_it = move(1.5, INF, INF, 0.0, u=1.0, b=1.0, w=2.0, f=1.0)
+        self.assertTrue(versus(*on_it, [STUCK], "0", "1.0", "1.5000000000000002", "2.0", "1.0")[1])
+
+    def test_the_comparison_can_fail(self):
+        rows = {"cases": ["x0 anyposition 0 2 0 0 0 0 inf inf 1", "x1 anyposition 0 2 0 0 0 0 inf inf 1"],
+                "answers": ["x0 ok jerk 1 1.0 1.0 0 0 0 1 1", "x1 ok jerk 1 1.0 1.0 0 0 0 1 1"]}
+        right, error = "0 4.0 2.0 0 0", "-110 0 0 0 0"
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            def passes(*ruckig, answers=rows["answers"]):
+                paths = [Path(folder, name) for name in ("cases", "answers", "ruckig")]
+                for path, lines in zip(paths, (rows["cases"], answers, [f"x{i} {line}" for i, line in enumerate(ruckig)])):
+                    path.write_text("\n".join(lines) + "\n")
+                return against(*paths)
+            self.assertTrue(passes(right, right))
+            self.assertFalse(passes(error, error))                                 # nothing to compare
+            self.assertFalse(passes("0 4.0 2.1 0 0", "0 4.0 2.1 0 0"))             # nothing that reaches the target
+            self.assertFalse(passes(right, "0 3.0 2.0 0 0"))
+            self.assertFalse(passes(right, right, answers=[rows["answers"][0], f"x1 {STUCK}"]))
 
 
 if __name__ == "__main__":

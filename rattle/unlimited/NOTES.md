@@ -20,7 +20,7 @@ nothing of it. The spec has two ordered tables that give every input exactly one
 | Result | Kind | What is proved |
 |---|---|---|
 | `Moving`: a motion with the limits `v'`, `a'` | for a solver | `v'` is `v` below 1e9 and the largest binary64 number below 1e9 otherwise, and so for `a'`; the motion has the whole contract of its solver under `v'`, `a'`; the least time over all motions exists, is at most 7000 s, and the duration is within the solver's rounding of it. Next to a jump of the least time this holds for the displacement `e` that the solver answers, and every motion for the one asked for takes longer by `2⁻¹⁰` of the time |
-| `Steady`: a time | steady | the speed or the acceleration stays what it is; this is the only motion, and the time is within the solver's rounding |
+| `Steady`: a time | steady | there is a motion, no motion takes any other time, and the returned time is within the solver's rounding of it. The exact time is the one in which the constant speed or acceleration leads to the target |
 | `Still` | at the target | 0 s is a motion |
 | `NoMotion` | no motion | no motion of any duration exists |
 | `TrajectoryDuration` | steady, for a solver | motions exist, and all take more than 7000 s |
@@ -71,8 +71,8 @@ Ruckig on the same cases, through its public interface, with `inf` and 0 as limi
 | | misses the target | 522 |
 | | an error | 546 |
 | | longer | 17 |
-| `NoMotion` | an error; misses; a duration | 2,774; 9; 3 |
-| above 7000 s | a duration; an error | 1,100; 1,439 |
+| `NoMotion` | an error; misses; a duration to an end next to the target | 2,774; 9; 3 |
+| above 7000 s | a duration, also above 7000 s; an error | 1,100; 1,439 |
 | `LimitRange` | a duration; misses; an error | 484; 30; 262 |
 | `Unbounded` | a duration, `\|pf − p0\| / v` with a speed that jumps; an error | 42; 12 |
 | `InvalidInput` for a settled speed past the limit, or a state past a limit | a duration; an error | 36; 394 |
@@ -81,9 +81,16 @@ Ruckig on the same cases, through its public interface, with `inf` and 0 as limi
 0 or next to large limits. In no case does a motion of Ruckig that reaches the target take less time than the answer here by more than 1e-9. Whether Ruckig keeps the
 limits on the way was not measured.
 
+The three durations next to a `NoMotion` are one input that every seed contains: a constant acceleration of 1 from the speed 1 to 2, with the target one rounding step beyond
+1.5. The exact line ends at 1.5 and so does Ruckig's motion; the target itself cannot be reached.
+
+The comparison fails, also in CI, if a result of Ruckig that reaches the target is shorter, contradicts `NoMotion`, or takes at most 7000 s where the answer is
+`TrajectoryDuration`, and if Ruckig reaches the target in fewer than half of the answered cases (it does in 88 %). It proves nothing about `LimitRange`, `Unbounded` and
+`InvalidInput`, because those do not say that Ruckig's motion is impossible, or only because of limits that are not looked at.
+
 ## Not covered
 
 - Steady motions with a speed or acceleration below 1e-6 or from 1e9 on: `position_state` takes no such limit, so they are `LimitRange`.
-- Moves with a jerk limit and neither a speed nor an acceleration limit whose peak speed is between about 1/4 of 1e9 and 1e9: the check is not sharp there. With a speed limit
-  only moves with `v·j` above about 5e17 can be refused.
+- Some moves with a jerk limit and no speed limit, with or without an acceleration limit, whose peak speed is between about 1/4 of 1e9 and 1e9: the check is not sharp
+  there. With an acceleration limit this needs one above about 2.8e5. With a speed limit only moves with `v·j` above about 5e17 can be refused.
 - Several joints, limits per direction, a given duration, states outside the limits. The library, C and Python do not call the crate yet.

@@ -137,9 +137,11 @@ solver's rounding, and the share of `2⁻¹⁰` in its tolerance at a jump of th
 - `v` usual and `a` missing: only if `4 v j + a0² + af² > 2·C²`, so from rest to rest only if `v·j` is above about 5e17, and then only for motions
   with `j T` above `2·C`. Ordinary cruises of any length are answered.
 - No jerk limit and `v` missing: from rest to rest where the peak speed `a T/2` comes to 1e9, up to the enlargement of `T`. The check is sharp.
-- `v` and `a` missing: from rest to rest it asks `j T² ≤ 4·C`, while the peak speed is `j (T/4)² = j T²/16`. So moves whose
-  peak speed is between 1/4 of 1e9 and 1e9 are refused although they could be answered. That is a known gap of the layer, not a
-  wrong answer.
+- With a jerk limit and `v` missing, whether `a` is missing or not: from rest to rest it asks `j T² ≤ 4·C`, or for an `a` that is there `a T ≤ 2·C`.
+  The peak speed is `j (T/4)² = j T²/16` where `a` is not reached, and at least `a T/4` where it is. So a refused move has a peak speed above 1/4 of 1e9, and
+  some with a peak speed between that and 1e9 are refused although they could be answered. That is a known gap of the layer, not a
+  wrong answer. Example: `v = ∞`, `a = j = 9e8`, 439,453,125 m in 2.5 s with a peak speed of 3.5e8. Ordinary moves are not affected: with an `a` that is there, a refusal
+  within 7000 s needs `a T > 2·C`, so an `a` above about 2.8e5.
 
 A motion that cannot be done in 7000 s is `TrajectoryDuration` if the check holds at 7000 s, and `LimitRange`
 otherwise: then a motion with a speed above 1e9 might do it in less.
@@ -188,7 +190,7 @@ For every input of the layer ([`rattle/unlimited/specs`](../rattle/unlimited/spe
    solver's contract. The end errors that count for a small move are therefore relative to the motion itself, not to `C`.
 3. The least time over all motions **under the real limits** exists, is at most 7000 s, and is the returned duration
    within the solver's accuracy; next to a jump, for the displacement `e` above.
-4. A steady motion is the only one, and its duration is within the solver's accuracy of the exact time.
+4. A steady motion is a motion, no motion takes any other time than it, and the returned duration is within the solver's accuracy of that time.
 5. `LimitRange` for a missing limit names the check that failed, so refusing a move that passes it is not an allowed answer.
    `NoMotion` and `TrajectoryDuration` hold for all motions under the real limits.
 6. No input makes it panic or hang. It calls one solver once.
@@ -197,5 +199,6 @@ For every input of the layer ([`rattle/unlimited/specs`](../rattle/unlimited/spe
 
 - Several joints. `plan_axes` still asks for usual limits. A joint that must not move can be left out of the call.
 - The library, C and Python do not call the layer yet.
-- Steady motions slower than `1e-6` or from 1e9 on, and the moves between 1/4 of 1e9 and 1e9 without speed and acceleration limits.
+- Steady motions slower than `1e-6` or from 1e9 on, and, with a jerk limit and without a speed limit, some moves with a peak speed between
+  1/4 of 1e9 and 1e9.
 - That `Unbounded` has no fastest motion is argued above, not proved.
