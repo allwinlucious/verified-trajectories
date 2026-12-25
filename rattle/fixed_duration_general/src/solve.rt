@@ -1,0 +1,182 @@
+#![dialect(Rattle)]
+
+use crate::rows::{Row, furthest, turn};
+use position_jerk_general::model::{Side, leq, negated, num, oriented, other};
+use position_jerk_general::solve::floor;
+use ramps::nat::{D, constant, copy, decode, minus, plus, sub, times};
+use std::marker::Model;
+
+ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
+
+/// Why no motion takes the duration to the target.
+#[derive(Copy, Clone, Drop)]
+pub enum Reason {
+    /// No motion makes the change of speed and acceleration in the duration.
+    Never,
+    /// The target is beyond the end of the furthest motion.
+    Far,
+    /// The target is before the end of the least motion.
+    Near,
+}
+
+/// The weight of the furthest motion, the row of the least one and that of the furthest one.
+pub type Found = Result<(u64, Row, Row), Reason>;
+
+// Six times the position, twice the speed, and the acceleration.
+#[derive(Drop)]
+#[total]
+struct State {
+    x: D,
+    g: D,
+    b: D,
+}
+
+impl Model for State {
+    ghost Value = { specs.State × (ℕ × ℕ × ℕ) };
+    ghost State = { λ x g b. ((x.0, g.0, b.0), (x.1, g.1, b.1)) };
+}
+
+// The state after the time t at the jerk k.
+#[total]
+fn step(k: &D, t: &D, s: State) -> State
+    requires { (k.now.1 ≡ 0) × (t.now.1 ≤ 100000) × (s.1.0 ≤ 100000000) × (s.1.1 ≤ 10000000) × (s.1.2 ≤ 1000000) }
+    ensures { result.0 ≡ specs.step k.now.0 t.now.0 s.0 }
+    ensures size {
+        (result.1.0 ≤ s.1.0 + s.1.1 + s.1.2 + 600000) × (result.1.1 ≤ s.1.1 + s.1.2 + 300000) × (result.1.2 ≤ s.1.2 + 100000)
+    }
+{
+    let three = num(3);
+    let tt = times(t, t);
+    let x = plus(&plus(&plus(&s.x, &times(&times(&three, t), &s.g)), &times(&times(&three, &s.b), &tt)), &times(k, &times(&tt, t)));
+    let g = plus(&plus(&s.g, &times(&times(&num(2), &s.b), t)), &times(k, &tt));
+    let b = plus(&s.b, &times(k, t));
+    State { x, g, b }
+}
+
+// Six times the position at the end of a row that takes the time e.
+#[total]
+fn covered(r: Row, e: &D, g: D, b: D, f: &D) -> D
+    requires { (e.now.1 ≤ 5000) × (g.1 ≤ 5000) × (b.1 ≤ 4000) × (f.now.1 ≤ 4000) }
+    ensures { result.0 ≡ specs.covered r e.now.0 g.0 b.0 f.now.0 }
+    ensures size { result.1 ≤ 40000000 }
+{
+    let p = decode(r.1);
+    let z = decode(r.2);
+    let h = decode(r.3);
+    let k = decode(r.4);
+    let first = sub(&p, &b);
+    let last = plus(&z, f);
+    let left = sub(e, &plus(&plus(&plus(&plus(&first, &h), &plus(&p, &z)), &k), &last));
+    let o = num(0);
+    let j = num(1);
+    let i = minus(num(1));
+    let s = step(&j, &first, State { x: num(0), g, b });
+    let s = step(&o, if r.0 == 0 { &left } else { &h }, s);
+    let s = step(&i, &p, s);
+    let s = step(&o, if r.0 == 1 { &left } else { &o }, s);
+    let s = step(&i, &z, s);
+    let s = step(&o, if r.0 == 2 { &left } else { &k }, s);
+    step(&j, &last, s).x
+}
+
+#[total]
+fn weigh(lo: &D, hi: &D, y: &D, r: &D) -> Result<u64, Reason>
+    requires { (lo.now.1 ≤ 40000000) × (hi.now.1 ≤ 40000000) × (y.now.1 ≤ 40000000) × (r.now.1 ≤ 40000000) }
+    ensures { result ≡ specs.weigh lo.now.0 hi.now.0 y.now.0 r.now.0 }
+{
+    if leq(hi, y) {
+        if leq(&sub(y, hi), r) { Ok(4607182418800017408) } else { Err(Reason::Far) }
+    } else if leq(y, lo) {
+        if leq(&sub(lo, y), r) { Ok(0) } else { Err(Reason::Near) }
+    } else {
+        Ok(floor(&sub(y, lo), &sub(hi, lo), &num(0), &num(0)))
+    }
+}
+
+#[total]
+pub fn size(x: &D) -> D
+    requires { x.now.1 ≤ 40000 }
+    ensures value { result.0 ≡ specs.size x.now.0 }
+    ensures size { result.1 ≤ x.now.1 }
+{
+    if leq(&num(0), x) { copy(x) } else { negated(x) }
+}
+
+#[total]
+fn lesser(x: &D, y: &D) -> D
+    requires { (x.now.1 ≤ 40000000) × (y.now.1 ≤ 40000000) }
+    ensures value { result.0 ≡ specs.lesser x.now.0 y.now.0 }
+    ensures size { result.1 ≤ 40000000 }
+{
+    if leq(x, y) { copy(x) } else { copy(y) }
+}
+
+// Exact but for the weight. A target beyond an end is accepted within a share of the acceleration and the time and
+// of the speeds at the ends, if that is also a share of the speed limit and the time.
+#[total]
+fn mix(y: &D, x: &D, b: &D, z: &D, f: &D, v: &D, a: &D, j: &D, e: &D, low: Row, high: Row) -> Found
+    requires {
+        (y.now.1 ≤ 16500) × (x.now.1 ≤ 4400) × (b.now.1 ≤ 1074) × (z.now.1 ≤ 4400) × (f.now.1 ≤ 1074) × (v.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (e.now.1 ≤ 4400)
+    }
+    ensures { result ≡ specs.mix y.now.0 x.now.0 b.now.0 z.now.0 f.now.0 v.now.0 a.now.0 j.now.0 e.now.0 low high }
+{
+    let g = times(&num(2), x);
+    let hi = covered(high, e, copy(&g), copy(b), f);
+    let lo = minus(covered(low, e, minus(g), negated(b), &negated(f)));
+    let s = plus(e, &times(&constant(1, 1022), &plus(&num(1), j)));
+    let near = times(&times(&constant(6, 42), a), &times(&s, &s));
+    let r = plus(&near, &times(&times(&constant(6, 50), &plus(&size(x), &size(z))), &s));
+    let c = times(&times(&constant(6, 42), &times(j, v)), &s);
+    let r = lesser(&r, &c);
+    match weigh(&lo, &hi, y, &r) {
+        Ok(x) => Ok((x, low, high)),
+        Err(why) => Err(why),
+    }
+}
+
+// The problem in units where the jerk limit is 1, with accelerations three times as large, so that all numbers stay
+// binary fractions: the distance less that of the end accelerations, the speeds without them, and the accelerations.
+#[total]
+fn posed(y: &D, x: &D, b: &D, z: &D, f: &D) -> (D, D, D, D, D)
+    requires { (y.now.1 ≤ 16500) × (x.now.1 ≤ 4400) × (b.now.1 ≤ 1074) × (z.now.1 ≤ 4400) × (f.now.1 ≤ 1074) }
+    ensures { (result.0.0, result.1.0, result.2.0, result.3.0, result.4.0) ≡ specs.posed y.now.0 x.now.0 b.now.0 z.now.0 f.now.0 }
+    ensures size { (result.0.1 ≤ 40000) × (result.1.1 ≤ 40000) × (result.2.1 ≤ 40000) × (result.3.1 ≤ 40000) × (result.4.1 ≤ 40000) }
+{
+    let nine = num(9);
+    let three = num(3);
+    let h = constant(9, 1);
+    let bb = times(b, b);
+    let ff = times(f, f);
+    let l = sub(&times(&nine, x), &times(&h, &bb));
+    let r = sub(&times(&nine, z), &times(&h, &ff));
+    let q = plus(&plus(&times(&h, y), &times(&three, &sub(&times(&l, b), &times(&r, f)))), &times(&h, &sub(&times(&bb, b), &times(&ff, f))));
+    (q, l, r, times(&three, b), times(&three, f))
+}
+
+/// The motions of a joint with the jerk limit j. Its distance is given as y = 6 j^2 d, its speeds as x = j u and z = j w, the duration
+/// as e = j t and the one before it as m. So a problem whose own numbers are no binary fractions can be asked too.
+#[total]
+pub fn solve(y: &D, x: &D, b: &D, z: &D, f: &D, v: &D, a: &D, j: &D, m: &D, e: &D) -> Found
+    requires {
+        (y.now.1 ≤ 16500) × (x.now.1 ≤ 4400) × (b.now.1 ≤ 1074) × (z.now.1 ≤ 4400) × (f.now.1 ≤ 1074)
+        × (v.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (m.now.1 ≤ 4400) × (e.now.1 ≤ 4400)
+    }
+    requires sign { qzero ≼ a.now.0 }
+    ensures {
+        result ≡ specs.solve y.now.0 x.now.0 b.now.0 z.now.0 f.now.0 v.now.0 a.now.0 j.now.0 m.now.0 e.now.0
+    }
+{
+    let p = posed(y, x, b, z, f);
+    let s = oriented(p.0, p.1, p.2, p.3, p.4);
+    let o = other(&s.0);
+    let three = num(3);
+    let aa = times(&three, a);
+    let vv = times(&num(9), &times(j, v));
+    let mm = times(&three, m);
+    let tt = times(&three, e);
+    let Some(low) = furthest(&o.0, &vv, &aa, &mm, &tt) else { return Err(Reason::Never); };
+    let Some(high) = furthest(&s.0, &vv, &aa, &mm, &tt) else { return Err(Reason::Never); };
+    let k = if s.1 { !o.1 } else { o.1 };
+    mix(y, x, b, z, f, v, a, j, e, turn(k, low), turn(s.1, high))
+}

@@ -1,0 +1,82 @@
+-- Phases in other units, and with the opposite sign.
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Motion use distance, Follows, Held, speed
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use mul_mono
+from reals.Rational.Rat use ◌//◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+abbrev pub Ending : Type 2
+Ending = ℝ → ℝ → ℝ → Type 1
+
+-- Phases from a state given in another way.
+pub from_state : (v a : ℝ) (ps : List (ℝ × ℝ)) (End : Ending) {x x' u u' b b' : ℝ} → x ≡ x' → u ≡ u' → b ≡ b'
+    → Follows v a ps x u b End → Follows v a ps x' u' b' End
+from_state v a ps End {x} {x'} {u} {u'} {b} {b'} ex eu eb h =
+    subst (λ q. Follows v a ps q u' b' End) ex (subst (λ q. Follows v a ps x q b' End) eu (subst (λ q. Follows v a ps x u q End) eb h))
+
+-- The phases with the jerks times x and the lengths times y.
+unfoldable pub scaled : ℝ → ℝ → List (ℝ × ℝ) → List (ℝ × ℝ)
+scaled x y [] = []
+scaled x y ((k, t) ∷ ps) = (x * k, y * t) ∷ scaled x y ps
+
+-- Accelerations times c and times i as long, where m i = 1: the jerks are times c m.
+mod _ (c i m : ℝ) (c0 : 𝟘 ≤ c) (i0 : 𝟘 ≤ i) (m0 : 𝟘 ≤ m) (mi : m * i ≡ 𝟙) where
+
+  held_scaled : (v a u b k t : ℝ) → Held v a u b k t → Held (c * i * v) (c * a) (c * i * u) (c * b) (c * m * k) (i * t)
+  held_scaled v a u b k t (t0, inside) = (times_nonneg _ _ i0 t0, λ s s0 st.
+      let q = m * s in
+      let q0 : 𝟘 ≤ q = times_nonneg _ _ m0 s0 in
+      let qt : q ≤ t = lin (mul_mono ℝ_algebra _ _ m m0 st & multiple t (of_≡ mi)) (reify atom) unfold follows in tt in
+      let iq : i * q ≡ s = to_≡ (lin (multiple s (of_≡ mi)) (reify atom) unfold follows in tt) in
+      let (h1, h2, h3, h4) = inside q q0 qt in
+      let ci = times_nonneg _ _ c0 i0 in
+      let eb : c * b + c * m * k * s ≡ c * (b + k * q) = ring (reify atom) (unfold alike in tt) in
+      let eu : speed (c * i * u) (c * b) (c * m * k) s ≡ c * i * speed u b k q =
+        to_≡ (lin (multiple (c * b * s) (of_≡ mi) & multiple (½ * c * k * m * s * s) (of_≡ mi)) (reify atom) unfold follows in tt) in
+      (lin (mul_mono ℝ_algebra _ _ c c0 h1 & of_≡ eb) (reify atom) unfold follows in tt, lin (mul_mono ℝ_algebra _ _ c c0 h2 & of_≡ eb) (reify atom) unfold follows in tt,
+       lin (mul_mono ℝ_algebra _ _ (c * i) ci h3 & of_≡ eu) (reify atom) unfold follows in tt, lin (mul_mono ℝ_algebra _ _ (c * i) ci h4 & of_≡ eu) (reify atom) unfold follows in tt))
+
+  pub follows_scaled : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End End' : Ending)
+      → ((x u b : ℝ) → End x u b → End' (c * i * i * x) (c * i * u) (c * b))
+      → Follows v a ps x u b End → Follows (c * i * v) (c * a) (scaled (c * m) i ps) (c * i * i * x) (c * i * u) (c * b) End'
+  unfolding scaled
+  follows_scaled v a [] x u b End End' turn done = turn x u b done
+  follows_scaled v a ((k, t) ∷ ps) x u b End End' turn (held, rest) =
+      let ex : c * i * i * (x + distance u b k t) ≡ c * i * i * x + distance (c * i * u) (c * b) (c * m * k) (i * t) =
+        to_≡ (lin (multiple (rat (1 // 6) * c * i * i * k * t * t * t) (of_≡ mi)) (reify atom) unfold follows in tt) in
+      let eu : c * i * speed u b k t ≡ speed (c * i * u) (c * b) (c * m * k) (i * t) =
+        to_≡ (lin (multiple (½ * c * i * k * t * t) (of_≡ mi)) (reify atom) unfold follows in tt) in
+      let eb : c * (b + k * t) ≡ c * b + c * m * k * (i * t) = to_≡ (lin (multiple (c * k * t) (of_≡ mi)) (reify atom) unfold follows in tt) in
+      let next = follows_scaled v a ps _ _ _ End End' turn rest in
+      (held_scaled v a u b k t held,
+       from_state (c * i * v) (c * a) (scaled (c * m) i ps) End' ex eu eb next)
+
+-- The same phases with every sign changed.
+held_flipped : (v a u b k t : ℝ) → Held v a u b k t → Held v a (neg u) (neg b) (neg k) t
+held_flipped v a u b k t (t0, inside) = (t0, λ s s0 st.
+    let (h1, h2, h3, h4) = inside s s0 st in
+    (lin h2 (reify atom) unfold follows in tt, lin h1 (reify atom) unfold follows in tt,
+     lin h4 (reify atom) unfold follows in tt, lin h3 (reify atom) unfold follows in tt))
+
+unfoldable pub flipped : List (ℝ × ℝ) → List (ℝ × ℝ)
+flipped [] = []
+flipped ((k, t) ∷ ps) = (neg k, t) ∷ flipped ps
+
+pub follows_flipped : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End End' : Ending)
+    → ((x u b : ℝ) → End x u b → End' (neg x) (neg u) (neg b))
+    → Follows v a ps x u b End → Follows v a (flipped ps) (neg x) (neg u) (neg b) End'
+unfolding flipped
+follows_flipped v a [] x u b End End' turn done = turn x u b done
+follows_flipped v a ((k, t) ∷ ps) x u b End End' turn (held, rest) =
+    let ex : neg (x + distance u b k t) ≡ neg x + distance (neg u) (neg b) (neg k) t = ring (reify atom) (unfold alike in tt) in
+    let eu : neg (speed u b k t) ≡ speed (neg u) (neg b) (neg k) t = ring (reify atom) (unfold alike in tt) in
+    let eb : neg (b + k * t) ≡ neg b + neg k * t = ring (reify atom) (unfold alike in tt) in
+    let next = follows_flipped v a ps _ _ _ End End' turn rest in
+    (held_flipped v a u b k t held,
+     from_state v a (flipped ps) End' ex eu eb next)

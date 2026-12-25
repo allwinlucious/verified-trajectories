@@ -1,0 +1,206 @@
+#![dialect(Rattle)]
+
+use crate::middle::{Core, apart, core, middle, span};
+use crate::rows::Row;
+use crate::solve::{Reason, size, solve};
+use position_jerk_general::check::{admit, finite};
+use position_jerk_general::model::{leq, num};
+use ramps::nat::{D, at_most, constant, decode, plus, times};
+
+ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
+
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    Impossible,
+}
+
+// A duration in [0, 7000].
+#[total]
+pub fn duration(t: u64) -> bool
+    ensures { result ≡ true → specs.Duration t }
+    ensures back { result ≡ false → ¬ (specs.Duration t) }
+{
+    if !finite(t) { return false; }
+    let w = decode(t);
+    if !at_most(&constant(0, 0), &w) { return false; }
+    at_most(&w, &constant(7000, 0))
+}
+
+/// Whether the numbers of one joint are in the accepted range.
+#[total]
+pub fn joint(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Inputs d u b w f v a j }
+    ensures back { result ≡ false → ¬ (specs.Inputs d u b w f v a j) }
+{
+    if !finite(d) { return false; }
+    admit(u, b, w, f, v, a, j)
+}
+
+// The larger size of two numbers.
+#[total]
+fn peak(b: &D, f: &D) -> D
+    requires { (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) }
+    ensures { result.0 ≡ specs.peak b.now.0 f.now.0 }
+    ensures size { result.1 ≤ 1074 }
+{
+    let x = size(b);
+    let y = size(f);
+    if leq(&x, &y) { y } else { x }
+}
+
+// Halves the limit p as long as the half is at least need, and at least 2⁻⁴⁰⁰. There are at most 429 halvings,
+// since p starts below 10⁹.
+#[total]
+fn lower<level l>(a: u64, p: u64, need: &D) -> u64
+    where l >= 1, logic l
+    requires { (a < 4805340802404319232) × (need.now.1 ≤ 4400) × specs.Halving a need.now.0 p }
+    ensures { specs.Lowest a need.now.0 result }
+    ensures word { result ≡ specs.lowest (specs.halvings p) need.now.0 p }
+{
+    if p < 2810246167479189504 { return p; }
+    let half = p - 4503599627370496;
+    if !leq(need, &decode(half)) { return p; }
+    lower(a, half, need)
+}
+
+/// What the solver says when the limit on the acceleration is p.
+#[total]
+fn within<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, p: u64, j: u64, t: u64) -> Result<(u64, Row, Row), Reason>
+    where l >= 1, logic l
+    requires { specs.Inputs d u b w f v a j × specs.Duration t × specs.Fits b f a p }
+    ensures right { specs.Right d u b w f v p j t result }
+    ensures word { result ≡ specs.whole d u b w f v p j t }
+{
+    // The number before t: the one step in which a duration that is no binary64 number still counts.
+    let before = if t == 0 || t >= 9223372036854775808 { t } else { t - 1 };
+    let j = decode(j);
+    let y = times(&num(6), &times(&times(&j, &j), &decode(d)));
+    solve(&y, &times(&j, &decode(u)), &decode(b), &times(&j, &decode(w)), &decode(f), &decode(v), &decode(p), &j, &times(&j, &decode(before)),
+        &times(&j, &decode(t)))
+}
+
+/// Motions of exactly the duration t for a valid joint and the limit p on the acceleration that they keep, or why
+/// there are none. The limit is no more than twice what the jerk limit lets an acceleration become. One call of the
+/// solver.
+#[total]
+pub fn attempt<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> Result<(u64, u64, Row, Row), Reason>
+    where l >= 1, logic l
+    requires { specs.Inputs d u b w f v a j × specs.Duration t }
+    ensures right { specs.Tried d u b w f v a j t result }
+{
+    let need = plus(&peak(&decode(b), &decode(f)), &times(&decode(j), &decode(t)));
+    let p = lower(a, a, &need);
+    match within(d, u, b, w, f, v, a, p, j, t) {
+        Ok(r) => Ok((p, r.0, r.1, r.2)),
+        Err(why) => Err(why),
+    }
+}
+
+// From the whole motions that `attempt` found, the limit halved as long as motions remain: at most 429 calls of the
+// solver.
+#[total]
+fn halve<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64, found: (u64, u64, Row, Row))
+    -> (u64, u64, Row, Row)
+    where l >= 1, logic l
+    requires { specs.Inputs d u b w f v a j × specs.Duration t × specs.Tried d u b w f v a j t (Ok found) }
+    ensures right { specs.Whole d u b w f v a j t result }
+    ensures last { (result.2.0 ≤ 2) × specs.LastWhole d u b w f v j t result.0 }
+{
+    let p = found.0;
+    if p < 2810246167479189504 { return found; }
+    let half = p - 4503599627370496;
+    if !leq(&peak(&decode(b), &decode(f)), &decode(half)) { return found; }
+    match within(d, u, b, w, f, v, a, half, j, t) {
+        Ok(r) => halve(d, u, b, w, f, v, a, j, t, (half, r.0, r.1, r.2)),
+        Err(_) => found,
+    }
+}
+
+// What the solver says of the middle c when the limit on its acceleration is p.
+#[total]
+fn inside<level l>(c: &Core, d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, p: u64, j: u64, t: u64) -> Result<(u64, Row, Row), Reason>
+    where l >= 1, logic l
+    requires {
+        specs.Inputs d u b w f v a j × specs.Duration t × specs.Fits 0 0 a p × specs.Core_of d u b w f j t c.now × (qzero ≼ c.now.3)
+    }
+    ensures right { specs.RightMiddle d u b w f v p j t result }
+    ensures word { result ≡ specs.middle c.now v p j }
+{
+    middle(c, v, p, j)
+}
+
+// The same for the middle c: at most 429 calls of the solver.
+#[total]
+fn halve_middle<level l>(c: &Core, d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64, found: (u64, u64, Row, Row))
+    -> (u64, u64, Row, Row)
+    where l >= 1, logic l
+    requires {
+        specs.Inputs d u b w f v a j × specs.Duration t × specs.TriedMiddle d u b w f v a j t (Ok found) × specs.Core_of d u b w f j t c.now
+        × (qzero ≼ c.now.3)
+    }
+    ensures right { specs.ToldMiddle d u b w f v a j t result }
+    ensures last { specs.LastMiddle d u b w f v j t result.0 }
+{
+    let p = found.0;
+    if p < 2810246167479189504 { return found; }
+    let half = p - 4503599627370496;
+    match inside(c, d, u, b, w, f, v, a, half, j, t) {
+        Ok(r) => halve_middle(c, d, u, b, w, f, v, a, j, t, (half, r.0, r.1, r.2)),
+        Err(_) => found,
+    }
+}
+
+// The first motions of the middle, as in `attempt`.
+#[total]
+fn attempt_middle<level l>(c: &Core, d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> Result<(u64, u64, Row, Row), Reason>
+    where l >= 1, logic l
+    requires { specs.Inputs d u b w f v a j × specs.Duration t × specs.Core_of d u b w f j t c.now × (qzero ≼ c.now.3) }
+    ensures right { specs.TriedMiddle d u b w f v a j t result }
+    ensures none { specs.Refuses c.now v a j result }
+{
+    let p = lower(a, a, span(c));
+    match inside(c, d, u, b, w, f, v, a, p, j, t) {
+        Ok(r) => Ok((p, r.0, r.1, r.2)),
+        Err(why) => Err(why),
+    }
+}
+
+/// The answer, from the motions that `attempt` found: the middle between the ramps of the end accelerations with the limit that it
+/// needs, or, if there is none, the whole motion with the limit that it needs. At most 430 calls of the solver.
+#[total]
+pub fn tighten<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64, found: (u64, u64, Row, Row))
+    -> (u64, u64, Row, Row)
+    where l >= 1, logic l
+    requires { specs.Inputs d u b w f v a j × specs.Duration t × specs.Tried d u b w f v a j t (Ok found) }
+    ensures right { specs.Told d u b w f v a j t (Ok result) }
+    ensures last { specs.Last d u b w f v a j t result }
+{
+    let c = core(d, u, b, w, f, j, t);
+    if !leq(&constant(0, 0), span(&c)) { return halve(d, u, b, w, f, v, a, j, t, found); }
+    match attempt_middle(&c, d, u, b, w, f, v, a, j, t) {
+        Ok(first) => {
+            let r = halve_middle(&c, d, u, b, w, f, v, a, j, t, first);
+            (r.0, r.1, apart(r.2), apart(r.3))
+        }
+        Err(_) => halve(d, u, b, w, f, v, a, j, t, found),
+    }
+}
+
+/// The motion of exactly the duration t: the limit P on the acceleration that it needs, the weight m, and the rows
+/// of the least and the furthest motion within P. The motion is 1 - m times the first plus m times the second. If the
+/// numbers of the rows are 3 or more, this is the middle of the motion, between the ramps of the end accelerations.
+#[total]
+pub fn fixed<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> Result<(u64, u64, Row, Row), Error>
+    where l >= 1, logic l
+    ensures right { specs.Fixed d u b w f v a j t result }
+    ensures last { specs.Halved d u b w f v a j t result }
+{
+    if !joint(d, u, b, w, f, v, a, j) { return Err(Error::InvalidInput); }
+    if !duration(t) { return Err(Error::InvalidInput); }
+    match attempt(d, u, b, w, f, v, a, j, t) {
+        Ok(r) => Ok(tighten(d, u, b, w, f, v, a, j, t, r)),
+        Err(_) => Err(Error::Impossible),
+    }
+}

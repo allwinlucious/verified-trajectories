@@ -1,0 +1,107 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use durations::plan::{cycles, minimum, Answer, Error};
+use fixed_duration_general::rows::Row;
+use any_joints::step::{Joint, Motion};
+use fixed_duration_state::solve as plain;
+use moving_axes_general::solve as jerky;
+
+struct Case {
+    id: String,
+    least: u64,
+    cycle: Option<u64>,
+    joints: Vec<Joint>,
+}
+
+fn read() -> Vec<Case> {
+    let mut cases = Vec::new();
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split(|c: char| c.is_whitespace()).filter(|field| !field.is_empty());
+        let Some(id) = fields.next() else { continue; };
+        if id.starts_with('#') { continue; }
+        let kind = fields.next().unwrap();
+        assert!(kind == "minimum" || kind == "cycles");
+        let n = fields.next().unwrap().parse::<usize>().unwrap();
+        let least = fields.next().unwrap().parse::<f64>().unwrap().to_bits();
+        let cycle = if kind == "cycles" { Some(fields.next().unwrap().parse::<f64>().unwrap().to_bits()) } else { None };
+        let mut joints = Vec::new();
+        for _ in 0..n {
+            // Eight numbers, or `level` and six, or `ramp` and three, as in spec/fixed-duration-state.md.
+            let first = fields.next().unwrap();
+            let mut next = || fields.next().unwrap().parse::<f64>().unwrap().to_bits();
+            joints.push(match first {
+                "level" => {
+                    let (p, q, u, w, m, r) = (next(), next(), next(), next(), next(), next());
+                    Joint::Plain(plain::Joint { ramp: false, p, q, u, w, m, r })
+                }
+                "ramp" => {
+                    let (p, q, r) = (next(), next(), next());
+                    Joint::Plain(plain::Joint { ramp: true, p, q, u: 0, w: 0, m: 0, r })
+                }
+                _ => {
+                    let d = first.parse::<f64>().unwrap().to_bits();
+                    let (u, b, w, f, v, a, j) = (next(), next(), next(), next(), next(), next(), next());
+                    Joint::Jerky(jerky::Joint { d, u, b, w, f, v, a, j })
+                }
+            });
+        }
+        assert!(fields.next().is_none());
+        cases.push(Case { id: String::from(id), least, cycle, joints });
+    }
+    cases
+}
+
+fn plan(case: &Case) -> Result<Answer, Error> {
+    match case.cycle {
+        Some(c) => cycles(&case.joints, case.least, c),
+        None => minimum(&case.joints, case.least),
+    }
+}
+
+fn show(sign: i32, r: Row) {
+    print!(" {} {} {:.16e} {:.16e} {:.16e} {:.16e}", sign, r.0, f64::from_bits(r.1), f64::from_bits(r.2), f64::from_bits(r.3), f64::from_bits(r.4));
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let reps = if args.len() == 3 && args[1] == "--time-solver" { args[2].parse::<u64>().unwrap() } else { 0 };
+    let cases = read();
+    if reps > 0 {
+        let start = std::time::Instant::now();
+        let mut checksum = 0.0;
+        for _ in 0..reps {
+            for case in &cases {
+                match plan(case) {
+                    Ok(p) => checksum += f64::from_bits(p.1),
+                    Err(_) => checksum -= 1.0,
+                }
+            }
+        }
+        let seconds = start.elapsed().as_secs_f64();
+        println!("solver_time cases={} calls={} seconds={:e} checksum={:e}", cases.len(), (cases.len() as u64) * reps, seconds, checksum);
+        return;
+    }
+    // id ok joints rounds number duration, and for each joint P m ROW ROW, or `level` with the direction and δ.
+    for case in &cases {
+        match plan(case) {
+            Ok((k, t, found, rounds)) => {
+                print!("{} ok {} {} {} {:.16e}", case.id, found.len(), rounds, k, f64::from_bits(t));
+                for p in found.iter() {
+                    match p {
+                        Motion::Mix(p) => {
+                            print!(" {:.16e} {:.16e}", f64::from_bits(p.0), f64::from_bits(p.1));
+                            show(-1, p.2);
+                            show(1, p.3);
+                        }
+                        Motion::Level(p) => print!(" level {} {:.16e}", if p.0 { -1 } else { 1 }, f64::from_bits(p.1)),
+                    }
+                }
+                println!();
+            }
+            Err(Error::InvalidInput) => println!("{} ErrorInvalidInput 0", case.id),
+            Err(Error::TrajectoryDuration) => println!("{} ErrorTrajectoryDuration 0", case.id),
+        }
+    }
+}

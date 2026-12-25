@@ -1,0 +1,266 @@
+-- What the program answers in a duration that is not blocked: the bisections start right, and the word that they find
+-- is the motion of the contract.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌⊕◌, ◌^◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌-◌ as ◌∸◌
+from Rattle.fixed_duration_state.crate.proofs.Blocked use low, rate0, side, turned_is
+from Rattle.fixed_duration_state.crate.proofs.Level use both, cover_is, enough, one_of, un_not
+from Rattle.fixed_duration_state.crate.proofs.Lines use mag_cases, mag_down, mag_up, no, no_le, one_not, yes, 𝕣
+from Rattle.fixed_duration_state.specs use
+    barred, change, cover, Drives, F, far, fits, gap, gentle, JointV, last, mag, miss, span, Split, stands, turned, Valid, value
+from Rattle.fixed_duration_state.types use High, Low, Short, solve-Way
+from Rattle.position_jerk_general.specs.Lemmas.Decide use negq
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F0, le_mono
+from Rattle.position_jerk_general.specs.Lemmas.Input use ranged
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use ◌&&◌
+from native.Rat use leb→≤, ≤_antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_of_<
+from reals.Rational.Rat use ℚ, leb, ◌//◌, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use Bool, false, false≢true, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+is_so : (x y : ℚ) → 𝕣 x ≤ 𝕣 y → leb x y ≡ true
+is_so x y h = go (leb x y) refl
+  where
+    go : (b : Bool) → leb x y ≡ b → b ≡ true
+    go true e = refl
+    go false e = absurd (no x y e h)
+
+is_not : (x y : ℚ) → (𝕣 x ≤ 𝕣 y → ⊥) → leb x y ≡ false
+is_not x y h = go (leb x y) refl
+  where
+    go : (b : Bool) → leb x y ≡ b → b ≡ false
+    go false e = refl
+    go true e = absurd (h (yes x y e))
+
+never_all : (x : Bool) → (x && false) ≡ false
+never_all true = refl
+never_all false = refl
+
+-- 2^31, the number that the bisections start below.
+abbrev pub large : ℕ
+large = 4746794007248502784
+
+large_is : rat (2147483648 // 1) ≤ F large
+unfolding leb ◌//◌
+large_is = rat_mono _ _ (leb→≤ _ _ tt)
+
+billion : (x : ℕ) → (m : F x ≤ rat (1000000000 // 1)) → F large ≤ F x → ⊥
+billion x m h = one_not (lin (large_is & m & h) (reify atom) unfold follows in tt)
+
+next_up : (x : ℕ) → x ≪ large → F x ≤ F (x ⊕ 1)
+next_up x h = le_mono x (x ⊕ 1) omega (omega only (h))
+
+gap_is : (x : ℕ) → 𝕣 (gap x) ≡ F (x ⊕ 1) - F x
+gap_is x = rat-sub _ _
+
+-- ---- One acceleration
+
+mod _ (p q u w m r : ℕ) (ok : Valid (true, p, q, u, w, m, r)) (t : ℕ) (top : t ≦ last) where
+
+  abbrev turn_to : Bool → ℚ
+  turn_to down = turned down (value q ⊟ value p)
+
+  T0 : 𝟘 ≤ F t
+  T0 = low t (omega only (top))
+
+  stepped : (x : ℕ) → 𝕣 (value x ⊠ value t ⊞ gap x ⊠ value t) ≡ F x * F t + (F (x ⊕ 1) - F x) * F t
+  stepped x = simp (rat-add, rat-mul, negq) refl
+
+  -- The direction makes the way a size.
+  pub ahead : (down : Bool) → down ≡ not (leb (value p) (value q)) → 𝟘 ≤ 𝕣 (turn_to down)
+  ahead down e = go (leb (value p) (value q)) refl
+    where
+      go : (b : Bool) → leb (value p) (value q) ≡ b → 𝟘 ≤ 𝕣 (turn_to down)
+      go true h = subst (λ d. 𝟘 ≤ 𝕣 (turn_to d)) (sym (e ∙ ap not h))
+        (lin (yes _ _ h & of_≡ (rat-sub (value q) (value p))) (reify atom) unfold follows in tt)
+      go false h = subst (λ d. 𝟘 ≤ 𝕣 (turn_to d)) (sym (e ∙ ap not h))
+        (lin (no_le _ _ h & of_≡ (rat-sub (value q) (value p)) & of_≡ (negq (value q ⊟ value p))) (reify atom) unfold follows in tt)
+
+  pub slope_low : (e : ℚ) → 𝟘 ≤ 𝕣 e → gentle e (value r) (value t) (value 0) ≡ true
+  slope_low e e0 = rw (is_so (value 0 ⊠ value t) e (lin (e0 & of_≡ (rat-mul (value 0) (value t)) & multiple (F t) (of_≡ F0)) (reify atom) unfold follows in tt),
+      is_so (value 0) (value r) (lin (rate0 (true, p, q, u, w, m, r) ok & of_≡ F0) (reify atom) unfold follows in tt)) refl
+
+  pub slope_high : (e : ℚ) → gentle e (value r) (value t) (value large) ≡ false
+  slope_high e = subst (λ b. (leb (value large ⊠ value t) e && b) ≡ false)
+      (sym (is_not (value large) (value r) (billion r (≤_of_< _ _ (ranged r ok.2).1)))) (never_all _)
+
+  -- The change of speed is at most what the limit gives.
+  held : (down : Bool) → change (true, p, q, u, w, m, r) ≡ mag (value q ⊟ value p) → stands (true, p, q, u, w, m, r) Short t ≡ false → 𝕣 (turn_to down) ≤ F r * F t
+  held down _ short =
+      let fits_ : 𝕣 (mag (value q ⊟ value p)) ≤ F r * F t = lin (yes _ _ (un_not _ short) & of_≡ (rat-mul (value r) (value t))) (reify atom) unfold follows in tt in
+      go down fits_
+    where
+      go : (down : Bool) → 𝕣 (mag (value q ⊟ value p)) ≤ F r * F t → 𝕣 (turn_to down) ≤ F r * F t
+      go true h = lin (h & mag_down (value q ⊟ value p) & of_≡ (negq (value q ⊟ value p))) (reify atom) unfold follows in tt
+      go false h = lin (h & mag_up (value q ⊟ value p)) (reify atom) unfold follows in tt
+
+  pub slope_right : (down : Bool) (x : ℕ) → stands (true, p, q, u, w, m, r) Short t ≡ false
+      → Split (λ x. gentle (turn_to down) (value r) (value t) (value x)) large x → Drives t (true, p, q, u, w, m, r) (down, x)
+  slope_right down x short (small, good, bad) =
+      let (reach, cap) = both _ _ good in
+      let next : 𝕣 (turn_to down) ≤ F (x ⊕ 1) * F t = elim (one_of _ _ bad) [
+        | inl over ↦ lin (no_le _ _ over & of_≡ (rat-mul (value (x ⊕ 1)) (value t))) (reify atom) unfold follows in tt
+        | inr over ↦ lin (held down refl short & no_le _ _ over ✕ T0) (reify atom) unfold follows in tt
+      ] in
+      (omega only (small), omega only (small), leb→≤' _ _ cap, leb→≤' _ _ reach,
+        rat_reflects _ _ (subst (λ z. 𝕣 (turn_to down) ≤ z) (sym (stepped x))
+          (lin next (reify atom) unfold follows in tt)))
+    where
+      leb→≤' : (x y : ℚ) → leb x y ≡ true → reals.Rational.Rat.◌≤◌ x y
+      leb→≤' x y e = rat_reflects _ _ (yes x y e)
+
+  -- A joint that has nothing to change does not accelerate.
+  pub still : (down : Bool) → down ≡ not (leb (value p) (value q)) → leb (turn_to down) (0 // 1) ≡ true → Drives t (true, p, q, u, w, m, r) (false, 0)
+  still down e none = go down (ahead down e) (yes _ _ none)
+    where
+      zero_way : (down : Bool) → 𝟘 ≤ 𝕣 (turn_to down) → 𝕣 (turn_to down) ≤ 𝟘 → 𝕣 (value q ⊟ value p) ≡ 𝟘
+      zero_way true lo hi = to_≡ (lin (lo & hi & of_≡ (negq (value q ⊟ value p))) (reify atom) unfold follows in tt)
+      zero_way false lo hi = to_≡ (lin (lo & hi) (reify atom) unfold follows in tt)
+      go : (down : Bool) → 𝟘 ≤ 𝕣 (turn_to down) → 𝕣 (turn_to down) ≤ 𝟘 → Drives t (true, p, q, u, w, m, r) (false, 0)
+      go down lo hi =
+        let z = zero_way down lo hi in
+        (omega, omega, rat_reflects _ _ (lin (rate0 (true, p, q, u, w, m, r) ok & of_≡ F0) (reify atom) unfold follows in tt),
+          rat_reflects _ _ (lin (of_≡ z & of_≡ (rat-mul (value 0) (value t)) & multiple (F t) (of_≡ F0)) (reify atom) unfold follows in tt),
+          rat_reflects _ _ (subst (λ y. 𝕣 (value q ⊟ value p) ≤ y) (sym (stepped 0))
+            (lin (of_≡ z & multiple (F t) (of_≡ F0) & low 1 omega ✕ T0) (reify atom) unfold follows in tt)))
+
+-- ---- One level
+
+mod _ (p q u w m r : ℕ) (ok : Valid (false, p, q, u, w, m, r)) (t : ℕ) (top : t ≦ last)
+  (open_ : (k : solve-Way) → stands (false, p, q, u, w, m, r) k t ≡ false) where
+
+  abbrev s : ℚ
+  s = value r ⊠ value t
+
+  abbrev s0 : ℚ
+  s0 = value r ⊠ value (t ∸ 1)
+
+  abbrev whole : ℚ
+  whole = value r ⊠ (value q ⊟ value p)
+
+  R0 : 𝟘 ≤ F r
+  R0 = rate0 (false, p, q, u, w, m, r) ok
+
+  s_is : (t : ℕ) → 𝕣 (value r ⊠ value t) ≡ F r * F t
+  s_is t = rat-mul _ _
+
+  sooner : (𝟘 ≤ 𝕣 s0) × (𝕣 s0 ≤ 𝕣 s)
+  sooner = (lin (R0 ✕ low (t ∸ 1) (omega only (top)) & of_≡ (s_is (t ∸ 1))) (reify atom) unfold follows in tt,
+      lin (R0 ✕ le_mono (t ∸ 1) t omega (omega only (top)) & of_≡ (s_is (t ∸ 1)) & of_≡ (s_is t)) (reify atom) unfold follows in tt)
+
+  M9 : F m ≤ rat (1000000000 // 1)
+  M9 = ≤_of_< _ _ (ranged m ok.2).1
+
+  in_u : (neg (F m) ≤ F u) × (F u ≤ F m)
+  in_u = (lin (rat_mono _ _ ok.4.0 & of_≡ (negq (value m))) (reify atom) unfold follows in tt, rat_mono _ _ ok.4.1)
+
+  in_w : (neg (F m) ≤ F w) × (F w ≤ F m)
+  in_w = (lin (rat_mono _ _ ok.5.0 & of_≡ (negq (value m))) (reify atom) unfold follows in tt, rat_mono _ _ ok.5.1)
+
+  M0 : 𝟘 ≤ F m
+  M0 = lin in_u (reify atom) unfold follows in tt
+
+  apart : (F w - F u ≤ 𝕣 s) × (F u - F w ≤ 𝕣 s)
+  apart =
+      let h = yes _ _ (un_not _ (open_ Short)) in
+      (lin (h & mag_up (value w ⊟ value u) & of_≡ (rat-sub (value w) (value u))) (reify atom) unfold follows in tt,
+       lin (h & mag_down (value w ⊟ value u) & of_≡ (rat-sub (value w) (value u))) (reify atom) unfold follows in tt)
+
+  -- The states of one direction are within the limit, and the duration is enough for the change.
+  sides : (down : Bool) → let b = turned down (value u) in let c = turned down (value w) in
+      (𝕣 b ≤ F m) × (neg (F m) ≤ 𝕣 b) × (𝕣 c ≤ F m) × (𝕣 c - 𝕣 b ≤ 𝕣 s) × (𝕣 b - 𝕣 c ≤ 𝕣 s)
+  sides false = (in_u.1, in_u.0, in_w.1, apart.0, apart.1)
+  sides true =
+      let eb = of_≡ (negq (value u)) in
+      let ec = of_≡ (negq (value w)) in
+      (lin (in_u.0 & eb) (reify atom) unfold follows in tt, lin (in_u.1 & eb) (reify atom) unfold follows in tt, lin (in_w.0 & ec) (reify atom) unfold follows in tt,
+        lin (apart.1 & eb & ec) (reify atom) unfold follows in tt, lin (apart.0 & eb & ec) (reify atom) unfold follows in tt)
+
+  way_open : (down : Bool) → far (turned down whole) (turned down (value u)) (turned down (value w)) (value m) s0 s ≡ false
+  way_open false = open_ High
+  way_open true = open_ Low
+
+  -- At u and w themselves the turned motion covers the turned way.
+  mirrored : (x y : ℚ) → 𝕣 x ≡ 𝟘 → 𝕣 y ≡ 𝟘 → 𝕣 (cover (qneg (value u)) (qneg (value w)) s y) ≤ neg (𝕣 (cover (value u) (value w) s x))
+  mirrored x y x0 y0 =
+      let h1 = value u ⊞ x ⊟ value w in
+      let h2 = qneg (value u) ⊞ y ⊟ qneg (value w) in
+      let e1 : 𝕣 h1 ≡ F u - F w = rat-sub _ _ ∙ rw (rat-add (value u) x, x0) (ring (reify atom) (unfold alike in tt)) in
+      let e2 : 𝕣 h2 ≡ F w - F u = rat-sub _ _ ∙ rw (rat-add (qneg (value u)) y, y0, negq (value u), negq (value w)) (ring (reify atom) (unfold alike in tt)) in
+      let c1 : 𝕣 (cover (value u) (value w) s x) ≡ F u * 𝕣 s - rat (1 // 2) * ((F u - F w) * 𝕣 (mag h1)) =
+        cover_is (value u) (value u) (value w) s s x ∙ rw x0 (ring (reify atom) (unfold alike in tt)) in
+      let c2 : 𝕣 (cover (qneg (value u)) (qneg (value w)) s y) ≡ neg (F u) * 𝕣 s - rat (1 // 2) * ((F w - F u) * 𝕣 (mag h2)) =
+        cover_is (value u) (qneg (value u)) (qneg (value w)) s s y ∙ rw (y0, negq (value u), negq (value w)) (ring (reify atom) (unfold alike in tt)) in
+      elim (mag_cases h1) [
+        | inl a ↦ elim (mag_cases h2) [
+          | inl b ↦ lin (of_≡ c1 & of_≡ c2 & square (F u - F w) & multiple (F u - F w) (of_≡ (a.1 ∙ e1)) & multiple (F w - F u) (of_≡ (b.1 ∙ e2))) (reify atom) unfold follows in tt
+          | inr b ↦ lin (of_≡ c1 & of_≡ c2 & multiple (F u - F w) (of_≡ (a.1 ∙ e1)) & multiple (F w - F u) (of_≡ (b.1 ∙ ap neg e2))) (reify atom) unfold follows in tt
+        ]
+        | inr a ↦ elim (mag_cases h2) [
+          | inl b ↦ lin (of_≡ c1 & of_≡ c2 & multiple (F u - F w) (of_≡ (a.1 ∙ ap neg e1)) & multiple (F w - F u) (of_≡ (b.1 ∙ e2))) (reify atom) unfold follows in tt
+          | inr b ↦
+            let lo : F u - F w ≤ 𝟘 = lin (a.0 & of_≡ e1) (reify atom) unfold follows in tt in
+            let hi : 𝟘 ≤ F u - F w = lin (b.0 & of_≡ e2) (reify atom) unfold follows in tt in
+            lin (of_≡ c1 & of_≡ c2 & lo ✕ hi & multiple (F u - F w) (of_≡ (a.1 ∙ ap neg e1)) & multiple (F w - F u) (of_≡ (b.1 ∙ ap neg e2))) (reify atom) unfold follows in tt
+        ]
+      ]
+
+  -- The direction in which the level u itself does not go too far.
+  covered : (z : ℚ) → 𝕣 z ≡ 𝟘 → (b : Bool) → leb (cover (value u) (value w) s z) whole ≡ b
+      → 𝕣 (cover (turned (not b) (value u)) (turned (not b) (value w)) s (value 0)) ≤ 𝕣 (turned (not b) whole)
+  covered z z0 true e =
+      let same : 𝕣 (cover (value u) (value w) s (value 0)) ≡ 𝕣 (cover (value u) (value w) s z) = at_zero (value 0) z F0 z0 in
+      lin (yes _ _ e & of_≡ same) (reify atom) unfold follows in tt
+    where
+      at_zero : (x y : ℚ) → 𝕣 x ≡ 𝟘 → 𝕣 y ≡ 𝟘 → 𝕣 (cover (value u) (value w) s x) ≡ 𝕣 (cover (value u) (value w) s y)
+      at_zero x y x0 y0 = ap (λ v. 𝕣 (cover (value u) (value w) s v)) (one_value x y (x0 ∙ sym y0))
+        where
+          one_value : (x y : ℚ) → 𝕣 x ≡ 𝕣 y → x ≡ y
+          one_value x y e = ≤_antisymm x y (rat_reflects _ _ (lin (of_≡ e) (reify atom) unfold follows in tt)) (rat_reflects _ _ (lin (of_≡ e) (reify atom) unfold follows in tt))
+  covered z z0 false e = lin (no_le _ _ e & mirrored z (value 0) z0 F0 & of_≡ (negq whole)) (reify atom) unfold follows in tt
+
+  pub level_low : (z : ℚ) → 𝕣 z ≡ 𝟘 → (down : Bool) → down ≡ not (leb (cover (value u) (value w) s z) whole)
+      → fits (turned down whole) (turned down (value u)) (turned down (value w)) (value m) s (value 0) ≡ true
+  level_low z z0 down e =
+      let b = turned down (value u) in
+      let c = turned down (value w) in
+      let (bm, _, _, rise, fall) = sides down in
+      let h = b ⊞ value 0 ⊟ c in
+      let hs : 𝕣 h ≡ 𝕣 b - 𝕣 c = rat-sub _ _ ∙ rw (rat-add b (value 0), F0) (ring (reify atom) (unfold alike in tt)) in
+      let room = is_so (value 0 ⊞ mag h) s (elim (mag_cases h) [
+        | inl k ↦ lin (fall & of_≡ (rat-add (value 0) (mag h)) & of_≡ F0 & of_≡ k.1 & of_≡ hs) (reify atom) unfold follows in tt
+        | inr k ↦ lin (rise & of_≡ (rat-add (value 0) (mag h)) & of_≡ F0 & of_≡ k.1 & of_≡ hs) (reify atom) unfold follows in tt
+      ]) in
+      let cap = is_so (b ⊞ value 0) (value m) (lin (bm & of_≡ (rat-add b (value 0)) & of_≡ F0) (reify atom) unfold follows in tt) in
+      let reach = is_so (cover b c s (value 0)) (turned down whole)
+        (subst (λ d. 𝕣 (cover (turned d (value u)) (turned d (value w)) s (value 0)) ≤ 𝕣 (turned d whole)) (sym e) (covered z z0 _ refl)) in
+      rw (room, cap, reach) refl
+
+  pub level_high : (down : Bool) → fits (turned down whole) (turned down (value u)) (turned down (value w)) (value m) s (value large) ≡ false
+  level_high down =
+      let b = turned down (value u) in
+      let c = turned down (value w) in
+      let over = is_not (b ⊞ value large) (value m)
+        (λ h. one_not (lin (h & of_≡ (rat-add b (value large)) & (sides down).1 & large_is & M9) (reify atom) unfold follows in tt)) in
+      subst (λ y. (leb (value large ⊞ mag (b ⊞ value large ⊟ c)) s && (y && leb (cover b c s (value large)) (turned down whole))) ≡ false) (sym over) (never_all _)
+
+  pub level_right : (down : Bool) (x : ℕ)
+      → Split (λ x. fits (turned down whole) (turned down (value u)) (turned down (value w)) (value m) s (value x)) large x
+      → Drives t (false, p, q, u, w, m, r) (down, x)
+  level_right down x (small, good, bad) =
+      let b = turned down (value u) in
+      let c = turned down (value w) in
+      let (bm, _, cm, rise, fall) = sides down in
+      let near = enough (turned down whole) b c (value m) s s0 sooner.0 sooner.1 bm cm M0 rise fall (value x) (value (x ⊕ 1))
+        (lin (le_mono 0 x omega (omega only (small)) & of_≡ F0) (reify atom) unfold follows in tt) (next_up x small) good bad (way_open down) in
+      (omega only (small), omega only (small), good,
+        rat_reflects _ _ (subst (λ z. 𝕣 (turned down whole) ≤ z) (sym (rat-add _ _ ∙ ap (λ z. 𝕣 (cover b c s (value x)) + z) (missed b c x)))
+          (lin near (reify atom) unfold follows in tt)))
+    where
+      missed : (b c : ℚ) (x : ℕ) → 𝕣 (miss b c s0 s x) ≡ (F (x ⊕ 1) - F x) * 𝕣 s + rat (1 // 2) * (𝕣 (mag b) + 𝕣 (mag c)) * (𝕣 s - 𝕣 s0)
+      missed b c x = simp (rat-add, rat-mul, negq) refl

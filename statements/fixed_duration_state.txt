@@ -1,0 +1,278 @@
+== depends on
+position_jerk_general position_state ramps
+
+== rattle/fixed_duration_state/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+rattle_library(
+name = "fixed_duration_state",
+visibility = ["//visibility:public"],
+deps = [
+"//position_jerk_general",
+"//position_state",
+"//ramps",
+"@rattle//library/std",
+],
+)
+rattle_binary(
+name = "fixed_duration_state_cli",
+o3 = True,
+srcs = ["src/main.rt"],
+proofs = [],
+specs = [],
+deps = [
+":fixed_duration_state",
+"@rattle//library/std",
+],
+)
+
+== rattle/fixed_duration_state/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod solve;
+
+== rattle/fixed_duration_state/src/main.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+use fixed_duration_state::solve;
+fn main()
+calls solve::Error, solve::Joint, solve::fixed
+
+== rattle/fixed_duration_state/src/solve.rt
+#![dialect(Rattle)]
+use ramps::input::{ finite, limit, within };
+use position_jerk_general::model::leq;
+use ramps::nat::{ D, at_most, constant, copy, decode, difference, minus, plus, sub, times };
+use std::marker::Model;
+ghost { from reals.Rational.Rat use leb as qleb, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+#[derive(Copy, Clone, Drop)] pub struct Joint { pub ramp: bool, pub p: u64, pub q: u64, pub u: u64, pub w: u64
+  , pub m: u64, pub r: u64, }
+impl Model for Joint { ghost Value =
+   { Bool
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ }; ghost Joint =
+   { λ ramp p q u w m r. (ramp, p, q, u, w, m, r) }; }
+#[derive(Copy, Clone, Drop)] pub enum Way { Short, High, Low, }
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, Impossible, }
+#[total] pub fn valid(q: &Joint) -> bool
+  ensures { result ≡ true → specs.Valid q.now }
+  ensures back { result ≡ false → ¬ (specs.Valid q.now) }
+#[total] pub fn step<level l>(q: Joint, t: u64) -> Result<(bool, u64), Option<u64>>
+  where l >= 1, logic l
+  requires { specs.Valid q
+  × (t ≤ specs.last) }
+  ensures { specs.Stepped q t result }
+  ensures most { specs.remaining q t ≤ 3 }
+#[total] pub fn fixed<level l>(q: Joint, t: u64) -> Result<(bool, u64), Error>
+  where l >= 1, logic l
+  ensures right { specs.Fixed q t result }
+
+== rattle/fixed_duration_state/specs/Lemmas.antt
+pub mod Falls
+
+== rattle/fixed_duration_state/specs/Lib.antt
+pub mod Lemmas
+from Prim.Native.Nat use suc, zero, ◌*◌ as ◌⊗◌
+from RattleGenerated.Prelude use Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, true, ltb,
+  ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ◌^◌, ◌&&◌, ◌||◌
+from std.Bool use not
+from Rattle.fixed_duration_state.types use solve-Way, Short, High, Low, solve-Error, InvalidInput, Impossible
+pub from Rattle.ramps.specs use value, Finite, Limit, Within
+from Rattle.position_state.specs.Motion use Changes
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, rat, ◌≤◌ as ◌≤ℝ◌, ◌-◌ as ◌-ℝ◌, ◌*◌ as ◌*ℝ◌, 𝟘 as R0
+from reals.Rational.Rat use ℚ, leb, neg, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+abbrev pub JointV : Type 0
+JointV =
+  Bool
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+abbrev pub last : ℕ
+last =
+  4664418596095524864
+abbrev pub F : ℕ → ℝ
+F n =
+  rat (value n)
+abbrev pub mag : ℚ → ℚ
+mag x =
+  cond (leb 𝟘 x) x (neg x)
+abbrev pub turned : Bool → ℚ → ℚ
+turned down x =
+  cond down (neg x) x
+abbrev pub peak : ℚ → ℚ → ℚ
+peak m k =
+  cond (leb k (m ⊞ m)) ((1 // 4) ⊠ (k ⊠ k)) (m ⊠ (k ⊟ m))
+abbrev pub need : ℚ → ℚ → ℚ → ℚ
+need e b c =
+  e ⊞ (1 // 2) ⊠ (b ⊠ b ⊞ c ⊠ c)
+abbrev pub far : (e b c m s s' : ℚ) → Bool
+far e b c m s s' =
+  not (leb (need e b c) (peak m (s ⊞ b ⊞ c))) && not (leb (need e b c) (peak m (s' ⊞ b ⊞ c)))
+abbrev pub cover : (b c s x : ℚ) → ℚ
+cover b c s x =
+  (b ⊞ x) ⊠ s ⊟ (1 // 2) ⊠ (x ⊠ x ⊞ (b ⊞ x ⊟ c) ⊠ mag (b ⊞ x ⊟ c))
+abbrev pub fits : (e b c m s x : ℚ) → Bool
+fits e b c m s x =
+  leb (x ⊞ mag (b ⊞ x ⊟ c)) s && (leb (b ⊞ x) m && leb (cover b c s x) e)
+abbrev pub gentle : (e r t x : ℚ) → Bool
+gentle e r t x =
+  leb (x ⊠ t) e && leb x r
+abbrev pub way : JointV → ℚ
+way (_, p, q, _, _, _, _) =
+  value q ⊟ value p
+abbrev pub goal : JointV → ℚ
+goal (g, p, q, u, w, m, r) =
+  value r ⊠ way (g, p, q, u, w, m, r)
+abbrev pub change : JointV → ℚ
+change (true, p, q, u, w, m, r) =
+  mag (value q ⊟ value p)
+change (false, p, q, u, w, m, r) =
+  mag (value w ⊟ value u)
+abbrev pub span : JointV → ℕ → ℚ
+span (_, _, _, _, _, _, r) t =
+  value r ⊠ value t
+abbrev pub barred : JointV → Bool → ℕ → Bool
+barred (true, p, q, u, w, m, r) down t =
+  false
+barred (false, p, q, u, w, m, r) down t =
+  far (turned down (value r ⊠ (value q ⊟ value p))) (turned down (value u)) (turned down (value w)) (value m) (
+  value r ⊠ value (t - 1)) (value r ⊠ value t)
+abbrev pub stands : JointV → solve-Way → ℕ → Bool
+stands q Short t =
+  not (leb (change q) (span q t))
+stands q High t =
+  barred q false t
+stands q Low t =
+  barred q true t
+abbrev pub Split : (ℕ → Bool) → ℕ → ℕ → Type 0
+Split P hi x =
+  (x < hi)
+  × (P x ≡ true)
+  × (P (x + 1) ≡ false)
+abbrev pub Valid : JointV → Type 0
+Valid (true, p, q, u, w, m, r) =
+  Finite p
+  × Finite q
+  × Limit r
+Valid (false, p, q, u, w, m, r) =
+  Finite p
+  × Finite q
+  × Limit m
+  × Limit r
+  × Within u m
+  × Within w m
+abbrev pub Duration : ℕ → Type 0
+Duration t =
+  Finite t
+  × (𝟘 ≼ value t)
+  × (value t ≼ 7000 // 1)
+abbrev pub Can : ℝ → JointV → Type 1
+Can T (true, p, q, u, w, m, r) =
+  Lift ((R0 ≤ℝ T)
+  × (abs (F q -ℝ F p) ≤ℝ F r *ℝ T))
+Can T (false, p, q, u, w, m, r) =
+  Changes (F q -ℝ F p) (F u) (F w) (F m) (F r) T
+abbrev pub RowV : Type 0
+RowV =
+  Bool
+  × ℕ
+abbrev pub gap : ℕ → ℚ
+gap x =
+  value (x + 1) ⊟ value x
+abbrev pub miss : (b c s s' : ℚ) → ℕ → ℚ
+miss b c s s' x =
+  gap x ⊠ s' ⊞ (1 // 2) ⊠ (mag b ⊞ mag c) ⊠ (s' ⊟ s)
+abbrev pub Drives : ℕ → JointV → RowV → Type 0
+Drives t (true, p, q, u, w, m, r) (down, x) =
+  let e =
+  turned down (value q ⊟ value p) in
+  (x < 2 ^ 63)
+  × Finite x
+  × (value x ≼ value r)
+  × (value x ⊠ value t ≼ e)
+  × (e ≼ value x ⊠ value t ⊞ gap x ⊠ value t)
+Drives t (false, p, q, u, w, m, r) (down, x) =
+  let s =
+  value r ⊠ value t in
+  let b =
+  turned down (value u) in
+  let c =
+  turned down (value w) in
+  let e =
+  turned down (value r ⊠ (value q ⊟ value p)) in
+  (x < 2 ^ 63)
+  × Finite x
+  × (fits e b c (value m) s (value x) ≡ true)
+  × (e ≼ cover b c s (value x) ⊞ miss b c (value r ⊠ value (t - 1)) s x)
+abbrev pub After : ℕ → ℝ → Type 0
+After t T =
+  (n : ℕ) → n < t → ¬ (T ≤ℝ F n)
+abbrev pub Skips : JointV → (t s : ℕ) → Type 1
+Skips q t s =
+  (T : ℝ) → Can T q → After t T → After s T
+abbrev pub Never : JointV → ℕ → Type 1
+Never q t =
+  (T : ℝ) → Can T q → After t T → T ≤ℝ F t → ⊥
+abbrev pub plain : ℕ → ℕ
+plain t =
+  cond (eqb t 9223372036854775808) 0 t
+abbrev pub Fixed : JointV → ℕ → Result RowV solve-Error → Type 1
+Fixed q t (Ok p) =
+  Lift (Valid q
+  × Duration t
+  × Drives (plain t) q p)
+Fixed q t (Err InvalidInput) =
+  Lift (¬ (Valid q
+  × Duration t))
+Fixed q t (Err Impossible) =
+  Valid q
+  × Duration t
+  × Never q (plain t)
+unfoldable pub seen : (ℕ → Bool) → ℕ → ℕ → Bool
+seen P t zero =
+  false
+seen P t (suc n) =
+  P (t + n) || seen P t n
+abbrev pub one : Bool → ℕ
+one true =
+  1
+one false =
+  0
+unfoldable pub left : JointV → ℕ → solve-Way → ℕ
+left q t k =
+  one (seen (stands q k) t (last + 1 - t))
+unfoldable pub remaining : JointV → ℕ → ℕ
+remaining q t =
+  left q t Short + left q t High + left q t Low
+abbrev pub Asked : JointV → ℕ → Result RowV solve-Way → Type 0
+Asked q t (Ok p) =
+  Drives t q p
+Asked q t (Err k) =
+  stands q k t ≡ true
+abbrev pub Left : JointV → ℕ → solve-Way → Option ℕ → Type 1
+Left q t k None =
+  Skips q t (last + 1)
+Left q t k (Some n) =
+  (t < n)
+  × (n ≤ last)
+  × Skips q t n
+  × (stands q k n ≡ false)
+abbrev pub Stepped : JointV → ℕ → Result RowV (Option ℕ) → Type 1
+Stepped q t (Ok p) =
+  Lift (Drives t q p)
+Stepped q t (Err None) =
+  Skips q t (last + 1)
+Stepped q t (Err (Some n)) =
+  (t < n)
+  × (n ≤ last)
+  × Skips q t n
+  × ((s : ℕ) → n ≤ s → s ≤ last → remaining q s < remaining q t)
+

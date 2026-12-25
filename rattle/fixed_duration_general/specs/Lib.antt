@@ -1,0 +1,113 @@
+pub mod Rows
+pub mod Solve
+pub mod Contract
+pub mod Lemmas
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌^◌, ◌-◌ as ◌-ℕ◌
+from RattleGenerated.Prelude use Bool, true, false, Err, Lift, Ok, Result, ⊤, ◌≡◌, ◌⊎◌
+from Rattle.fixed_duration_general.types use check-Error, Impossible, InvalidInput
+pub from Rattle.fixed_duration_general.specs.Rows use
+    after, before, cruise, edge, flat, furthest, held, level, place, quick_flat, quick_held, quick_ramp, ramp, reached, Row, started, straight, turn
+pub from Rattle.fixed_duration_general.specs.Solve use
+    answers, both, Core, core, covered, Found, halvings, lesser, lowest, middle, mix, peak, posed, size, solve, State, step, weigh, whole
+from Rattle.fixed_duration_general.types use solve-Reason
+from Rattle.position_jerk_general.specs.Contract use real
+pub from Rattle.position_jerk_general.specs.Solve use value
+from reals.Dedekind.Real use ℝ_field
+from reals.Dedekind use ℝ
+from reals.Field.CompleteField use rat, ◌*◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘, leb, ◌//◌, ◌≤◌ as ◌≼◌
+pub from Rattle.fixed_duration_general.specs.Contract use
+    Apart, apart, Attained, Denied, DeniedIn, Drives, Duration, Fits, floor_limit, Impossible as Impossible_, Joined, Judged, Kind, mid_from, mid_time, mid_to, mid_way, Needed, NoMiddle, OfMiddle,
+    Only, Refused, Right, Step, Told, Unreached, UnreachedIn, Whole
+pub from Rattle.position_jerk_general.specs.Contract use Inputs
+
+-- What one joint is told: a motion of the duration, that there is none, or that the input is not
+-- valid, and that only for such input. `answers` tells which of the first two it is.
+abbrev pub Fixed : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (ℕ × ℕ × Row × Row) check-Error → Type 1
+Fixed d u b w f v a j t (Ok p) = Inputs d u b w f v a j × Duration t × (answers d u b w f v a j t ≡ true) × Told d u b w f v a j t (Ok p)
+Fixed d u b w f v a j t (Err Impossible) = Inputs d u b w f v a j × Duration t × (answers d u b w f v a j t ≡ false) × Unreached d u b w f v a j t
+Fixed d u b w f v a j t (Err InvalidInput) = Lift (¬ (Inputs d u b w f v a j × Duration t))
+
+-- p is what halving a has come to: not below `need` if a is not, and no less than 2⁻⁵⁰⁰.
+abbrev pub Halving : ℕ → ℚ → ℕ → Type 0
+Halving a need p =
+    (p ≤ a) × (value p ≼ value a) × (1 // (2 ^ 500) ≼ value p) × ((p ≡ a) ⊎ (need ≼ value p))
+
+-- And it can't be halved again.
+abbrev pub Lowest : ℕ → ℚ → ℕ → Type 0
+Lowest a need p =
+    Halving a need p × ((rat (1 // 2) * real (value p) ≤ℝ floor_limit) ⊎ (rat (1 // 2) * real (value p) ≤ℝ real need))
+
+-- What one call of the solver says of the duration t, with a limit p that both end accelerations keep, and that is
+-- at most twice what the jerk limit lets an acceleration become.
+abbrev pub Tried : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (ℕ × ℕ × Row × Row) solve-Reason → Type 1
+Tried d u b w f v a j t (Err why) = Denied d u b w f v a j t why × (answers d u b w f v a j t ≡ false)
+Tried d u b w f v a j t (Ok (p, m, low, high)) =
+    (p < 4805340802404319232) × Fits b f a p
+    × ((rat (1 // 2) * real (value p) ≤ℝ floor_limit)
+       ⊎ Attained (real (value b)) (real (value f)) (real (value j)) (real (value t)) (rat (1 // 2) * real (value p)))
+    × Right d u b w f v p j t (Ok (m, low, high)) × (answers d u b w f v a j t ≡ true)
+
+-- The same for the middle, with the limit p.
+abbrev pub TriedMiddle : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (ℕ × ℕ × Row × Row) solve-Reason → Type 1
+TriedMiddle d u b w f v a j t (Err why) = OfMiddle (λ d' u' b' w' f' v' a' j' T S. DeniedIn d' u' b' w' f' v' a' j' T S why) d u b w f v a j t
+TriedMiddle d u b w f v a j t (Ok (p, m, low, high)) =
+    (p < 4805340802404319232) × Fits 0 0 a p
+    × OfMiddle (λ d' u' b' w' f' v' a' j' T S.
+        ((rat (1 // 2) * real (value p) ≤ℝ floor_limit) ⊎ Attained b' f' j' T (rat (1 // 2) * real (value p)))
+        × Drives d' u' b' w' f' v' (real (value p)) j' T S (m, low, high)) d u b w f v a j t
+
+-- And when its limit can't be halved again.
+abbrev pub ToldMiddle : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ × ℕ × Row × Row → Type 1
+ToldMiddle d u b w f v a j t (p, m, low, high) =
+    Fits 0 0 a p
+    × OfMiddle (λ d' u' b' w' f' v' a' j' T S. Needed d' u' b' w' f' v' a' j' T S (real (value p)) × Drives d' u' b' w' f' v' (real (value p)) j' T S (m, low, high))
+        d u b w f v a j t
+
+-- The numbers of the middle, as the program holds them.
+abbrev pub Core_of : (d u b w f j t : ℕ) → Core → Type 0
+Core_of d u b w f j t c = c ≡ core (value d) (value u) (value b) (value w) (value f) (value j) (value t)
+
+abbrev pub RightMiddle : (d u b w f v a j t : ℕ) → Result (ℕ × Row × Row) solve-Reason → Type 1
+RightMiddle d u b w f v a j t x = OfMiddle (λ d' u' b' w' f' v' a' j' T S. Judged d' u' b' w' f' v' a' j' T S x) d u b w f v a j t
+
+-- Whether the solver finds nothing.
+abbrev pub finds_none : Found → Bool
+finds_none (Ok x) = false
+finds_none (Err why) = true
+
+-- The limit p is not halved again: it is below 2⁻³⁹⁹ already, or the solver has no motion of the middle within p / 2.
+abbrev pub LastMiddle : (d u b w f v j t p : ℕ) → Type 0
+LastMiddle d u b w f v j t p =
+    (p < 2810246167479189504)
+    ⊎ (finds_none (middle (core (value d) (value u) (value b) (value w) (value f) (value j) (value t)) v (p -ℕ 4503599627370496) j) ≡ true)
+
+-- The same for the whole motion, whose limit does not go below the end accelerations.
+abbrev pub LastWhole : (d u b w f v j t p : ℕ) → Type 0
+LastWhole d u b w f v j t p =
+    (p < 2810246167479189504) ⊎ (leb (peak (value b) (value f)) (value (p -ℕ 4503599627370496)) ≡ false)
+    ⊎ (finds_none (whole d u b w f v (p -ℕ 4503599627370496) j t) ≡ true)
+
+-- The solver finds no middle c with the limit a, halved as long as it is at least j times the duration of the middle.
+abbrev pub NoneOf : Core → (v a j : ℕ) → Type 0
+NoneOf c v a j = finds_none (middle c v (lowest (halvings a) c.3 a) j) ≡ true
+
+-- There is no time for a middle, or the solver finds none. Then the form of a whole motion is allowed.
+abbrev pub Alone : (d u b w f v a j t : ℕ) → Type 0
+Alone d u b w f v a j t =
+    let c = core (value d) (value u) (value b) (value w) (value f) (value j) (value t) in
+    (leb 𝟘 c.3 ≡ false) ⊎ NoneOf c v a j
+
+abbrev pub Refuses : Core → (v a j : ℕ) → Result (ℕ × ℕ × Row × Row) solve-Reason → Type 0
+Refuses c v a j (Ok x) = ⊤
+Refuses c v a j (Err why) = NoneOf c v a j
+
+-- So P is no larger than the solver needs, also for a target that is only just out of reach, and a motion is whole only
+-- if the solver has no middle.
+abbrev pub Last : (d u b w f v a j t : ℕ) → ℕ × ℕ × Row × Row → Type 0
+Last d u b w f v a j t (p, m, low, high) =
+    ((low.0 ≤ 2) × LastWhole d u b w f v j t p × Alone d u b w f v a j t) ⊎ ((3 ≤ low.0) × LastMiddle d u b w f v j t p)
+
+abbrev pub Halved : (d u b w f v a j t : ℕ) → Result (ℕ × ℕ × Row × Row) check-Error → Type 0
+Halved d u b w f v a j t (Ok r) = Last d u b w f v a j t r
+Halved d u b w f v a j t (Err why) = ⊤

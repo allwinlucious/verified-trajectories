@@ -1,0 +1,93 @@
+#![dialect(Rattle)]
+
+// A minimum duration, and durations in whole control cycles, for joints of all four kinds in any state of motion.
+// spec/duration-settings.md states what `minimum` and `cycles` promise.
+
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌ };
+
+use crate::grid::{cycle, first, inside, least, next, word};
+use any_joints::step::{all_valid, needed, step, Joint, Motion};
+use ramps::nat::{at_most, constant, decode};
+
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    /// No joint, or a number outside the accepted range.
+    InvalidInput,
+    /// No duration that the setting allows is possible up to 7000 s.
+    TrajectoryDuration,
+}
+
+/// The number of the duration (its own word, or the number of cycles), the duration as a binary64 number, the motion of
+/// each joint, and how often the joints were asked.
+pub type Answer = (u64, u64, Vec<Motion>, u64);
+
+// From the number k on, whose duration is t, the first at which every joint has a motion. Each round leaves one joint
+// blocked in one way less, so there are at most 16 for each joint, and one.
+#[total]
+fn search<level l>(joints: &[Joint], g: Option<u64>, m: u64, k: u64, t: u64) -> Option<Answer>
+    where l >= 1, logic l
+    requires {
+        specs.Each specs.Valid joints.now × specs.Paced g × specs.Allowed g k × specs.At g k t × (specs.value m ≼ specs.exact g k)
+        × specs.None_before g joints.now m k
+    }
+    ensures { specs.Search g joints.now m t result }
+{
+    match step(joints, t) {
+        Ok(found) => Some((k, t, found, 1)),
+        Err(None) => None,
+        Err(Some(n)) => {
+            let i = next(g, n);
+            if !inside(g, i) { return None; }
+            match search(joints, g, m, i, word(g, i)) {
+                None => None,
+                Some(r) => Some((r.0, r.1, r.2, r.3 + 1)),
+            }
+        }
+    }
+}
+
+#[total]
+fn plan<level l>(joints: &[Joint], g: Option<u64>, m: u64) -> Option<Answer>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × specs.Paced g × specs.Least m }
+    ensures { specs.Planned g joints.now m result }
+{
+    if !at_most(&decode(m), &constant(7000, 0)) { return None; }
+    let k = first(g, m);
+    if !inside(g, k) { return None; }
+    match search(joints, g, m, k, word(g, k)) {
+        None => None,
+        Some(r) => {
+            let out = needed(joints, r.1, &r.2);
+            Some((r.0, r.1, out, r.3))
+        }
+    }
+}
+
+/// The shortest common duration that is at least m, a binary64 number, and the motion of each joint in it.
+#[total]
+pub fn minimum<level l>(joints: &[Joint], m: u64) -> Result<Answer, Error>
+    where l >= 1, logic l
+    ensures right { specs.Minimum joints.now m result }
+{
+    if joints.len() == 0 || !all_valid(joints) || !least(m) { return Err(Error::InvalidInput); }
+    match plan(joints, None, m) {
+        None => Err(Error::TrajectoryDuration),
+        Some(r) => Ok(r),
+    }
+}
+
+/// The least number k of cycles of the length c, with k c at least m, in which all joints have a motion, k c rounded
+/// up to a binary64 number, and the motions in that duration.
+#[total]
+pub fn cycles<level l>(joints: &[Joint], m: u64, c: u64) -> Result<Answer, Error>
+    where l >= 1, logic l
+    ensures right { specs.Cycles joints.now m c result }
+{
+    if joints.len() == 0 || !all_valid(joints) || !least(m) || !cycle(c) { return Err(Error::InvalidInput); }
+    match plan(joints, Some(c), m) {
+        None => Err(Error::TrajectoryDuration),
+        Some(r) => Ok(r),
+    }
+}

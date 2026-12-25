@@ -23,8 +23,11 @@ optimality are proved for every state within the limits and every valid target, 
 explicit motion at any given duration (`DirectionalContact`, `DirectionalRoots`, `DirectionalFixed`,
 `DirectionalClosed`); the table had one row too few and is corrected there. The explicit recovery for a narrow
 velocity range, the error bounds, kept rests, velocity control after a recovery and every float-level guarantee
-are to be proved. No binary implements this spec. The existing
+are to be proved. No binary implements the rest of this spec. The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
+
+Sections 3 and 4 for joints within symmetric limits, from an accepted state and with no kept rest, are
+implemented and proved in binary64: [duration-settings.md](duration-settings.md).
 
 **Accepted input range (not yet implemented).** Every positive kinematic limit and the magnitude of every
 directional limit lies in `[L_LO, 1e9)` with `L_LO = 1e-6` kept because the proofs need a strictly positive

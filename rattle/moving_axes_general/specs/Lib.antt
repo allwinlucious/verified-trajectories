@@ -1,0 +1,191 @@
+-- What rattle/moving_axes_general promises. spec/fixed-duration-general.md says the same in words.
+pub mod Lemmas
+pub mod Classes
+from Prim.Native.Nat use suc, zero
+from Rattle.position_jerk_general.specs.Model use either
+from RattleGenerated.Prelude use Bool, true, false, ◌-◌, Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ◌^◌
+use Rattle.fixed_duration_general.specs as One
+from Rattle.fixed_duration_general.types use check-Error, solve-Reason
+pub from Rattle.moving_axes_general.specs.Classes use
+    bars, class, closed, covers, covers_cruise, covers_flat, covers_held, covers_ramp, loss_held, loss_ramp, number, past_held, past_ramp, shape, stands, stop, Stop
+from Rattle.moving_axes_general.types use classes-Class, Gap, Held, HeldPast, High, InvalidInput, Other, Ramp, RampPast, Short, TrajectoryDuration, solve-Error
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Contract use real
+pub from Rattle.position_jerk_general.specs.Solve use value
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
+
+-- The word of 7000 s, the longest duration.
+abbrev pub last : ℕ
+last = 4664418596095524864
+
+abbrev pub F : ℕ → ℝ
+F t = real (value t)
+
+-- d, u, b, w, f, v, a, j: the distance, the speed and the acceleration at the start and at the end,
+-- and the limits.
+abbrev pub JointV : Type 0
+JointV = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+
+-- The limit on the acceleration, the weight of the furthest motion, the row of the least one and that of the
+-- furthest one.
+abbrev pub RowV : Type 0
+RowV = ℕ × ℕ × One.Row × One.Row
+
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each P [] = ⊤
+Each P (x ∷ xs) = P x × Each P xs
+
+abbrev pub Each1 : {A : Type 0} → (A → Type 1) → List A → Type 1
+Each1 P [] = Lift ⊤
+Each1 P (x ∷ xs) = P x × Each1 P xs
+
+abbrev pub Any1 : {A : Type 0} → (A → Type 1) → List A → Type 1
+Any1 P [] = Lift ⊥
+Any1 P (x ∷ xs) = P x ⊎ Any1 P xs
+
+-- One row for each joint, in the joints' order.
+abbrev pub Zip1 : (JointV → RowV → Type 1) → List JointV → List RowV → Type 1
+Zip1 P [] [] = Lift ⊤
+Zip1 P [] (p ∷ ps) = Lift ⊥
+Zip1 P (q ∷ qs) [] = Lift ⊥
+Zip1 P (q ∷ qs) (p ∷ ps) = P q p × Zip1 P qs ps
+
+-- The accepted inputs of the solver for one joint.
+abbrev pub Valid : JointV → Type 0
+Valid (d, u, b, w, f, v, a, j) = One.Inputs d u b w f v a j
+
+-- What the solver for one joint says of the duration t.
+abbrev pub Told : JointV → ℕ → Result RowV solve-Reason → Type 1
+Told (d, u, b, w, f, v, a, j) t x = One.Told d u b w f v a j t x
+
+-- The row is a motion of exactly the duration t within the limits, to the target.
+abbrev pub Drives : ℕ → JointV → RowV → Type 1
+Drives t q p = Told q t (Ok p)
+
+-- And its limit on the acceleration is not halved again, and it is whole only if the solver has no middle.
+abbrev pub Lasts : ℕ → JointV → RowV → Type 1
+Lasts t (d, u, b, w, f, v, a, j) p = Lift (One.Last d u b w f v a j t p)
+
+-- What the first call of the solver finds, before the limit is halved further.
+abbrev pub Tries : JointV → ℕ → Result RowV solve-Reason → Type 1
+Tries (d, u, b, w, f, v, a, j) t x = One.Tried d u b w f v a j t x
+
+abbrev pub Starts : ℕ → JointV → RowV → Type 1
+Starts t q p = Tries q t (Ok p)
+
+abbrev pub stop_of : JointV → ℕ → solve-Reason → Stop
+stop_of (d, u, b, w, f, v, a, j) t why = stop (value d) (value u) (value b) (value w) (value f) (value a) (value j) (value t) why
+
+-- Whether one direction of the joint, true for that of the least motion, is blocked at t in the class k.
+abbrev pub stands_at : JointV → Bool → classes-Class → ℕ → Bool
+stands_at (d, u, b, w, f, v, a, j) side k t = stands (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) side k (value t)
+
+-- The numbers with a sign are words of 64 bits.
+abbrev pub Words : JointV → Type 0
+Words (d, u, b, w, f, v, a, j) = (b < 2 ^ 64) × (f < 2 ^ 64) × (a < 2 ^ 64)
+
+-- The joint is refused the duration t, and s is why and where t lies.
+abbrev pub Blocks : JointV → Stop → ℕ → Type 1
+Blocks q s t = Told q t (Err s.0) × (stop_of q t s.0 ≡ s) × Words q
+
+abbrev pub Asked : JointV → ℕ → Result RowV Stop → Type 1
+Asked q t (Ok p) = Starts t q p
+Asked q t (Err s) = Blocks q s t
+
+-- Some motion of the real duration T, within the limits, ends exactly on target.
+abbrev pub Can : ℝ → JointV → Type 1
+Can T (d, u, b, w, f, v, a, j) = Motion (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) T
+
+-- T is larger than every binary64 number whose word is before t.
+abbrev pub After : ℕ → ℝ → Type 0
+After t T = (n : ℕ) → n < t → ¬ (T ≤ℝ F n)
+
+-- From the word t on, no duration of the joint before the word s is skipped.
+abbrev pub Skips : JointV → (t s : ℕ) → Type 1
+Skips q t s = (T : ℝ) → Can T q → After t T → After s T
+
+abbrev pub Left : JointV → Stop → ℕ → Option ℕ → Type 1
+Left q s t None = Skips q t (last + 1)
+Left q s t (Some n) = (t < n) × (n ≤ last) × Skips q t n × (stands_at q s.1 s.2 n ≡ false)
+
+abbrev pub Tried : List JointV → ℕ → Result (List RowV) (JointV × Stop) → Type 1
+Tried qs t (Ok ps) = Zip1 (Starts t) qs ps
+Tried qs t (Err (q, s)) = Valid q × Any1 (λ x. Lift (x ≡ q)) qs × Blocks q s t
+
+-- Every common duration, any real number, is larger than every word before t.
+abbrev pub Passed : List JointV → ℕ → Type 1
+Passed qs t = (T : ℝ) → Each1 (Can T) qs → After t T
+
+abbrev pub Found : List JointV → Option (ℕ × List RowV) → Type 1
+Found qs None = Passed qs (last + 1)
+Found qs (Some (t, ps)) = (t ≤ last) × Zip1 (Starts t) qs ps × Passed qs t
+
+abbrev pub Inputs : List JointV → Type 0
+Inputs qs = (0 < length qs) × Each Valid qs
+
+-- The solver for one joint has an answer for every joint at t.
+abbrev pub Answered : List JointV → ℕ → Type 1
+Answered qs t = (ps : List RowV) × Zip1 (Starts t) qs ps
+
+-- The contract.
+abbrev pub Moving : List JointV → Result (ℕ × List RowV) solve-Error → Type 1
+Moving qs (Ok (t, ps)) = Inputs qs × (t ≤ last) × Zip1 (Drives t) qs ps × Passed qs t × Answered qs t
+Moving qs (Err InvalidInput) = Lift (¬ (Inputs qs))
+Moving qs (Err TrajectoryDuration) = Inputs qs × Passed qs (last + 1)
+
+-- The limit of every joint is halved until the solver finds nothing within the half.
+abbrev pub Lasting : List JointV → Result (ℕ × List RowV) solve-Error → Type 1
+Lasting qs (Ok (t, ps)) = Zip1 (Lasts t) qs ps
+Lasting qs (Err why) = Lift ⊤
+
+-- What the solver for one joint says of the duration t in the end.
+abbrev pub Exactly : JointV → ℕ → Result RowV check-Error → Type 1
+Exactly (d, u, b, w, f, v, a, j) t x = One.Fixed d u b w f v a j t x
+
+abbrev pub Halved : JointV → ℕ → Result RowV check-Error → Type 0
+Halved (d, u, b, w, f, v, a, j) t x = One.Halved d u b w f v a j t x
+
+-- The least common duration alone, with which every joint has a motion.
+abbrev pub Least : List JointV → Result ℕ solve-Error → Type 1
+Least qs (Ok t) = Inputs qs × (t ≤ last) × Answered qs t × Passed qs t
+Least qs (Err InvalidInput) = Lift (¬ (Inputs qs))
+Least qs (Err TrajectoryDuration) = Inputs qs × Passed qs (last + 1)
+
+-- ---- The number of steps of the search
+
+-- Whether P holds at one of the n words from t on.
+unfoldable pub seen : (ℕ → Bool) → ℕ → ℕ → Bool
+seen P t zero = false
+seen P t (suc n) = either (P (t + n)) (seen P t n)
+
+abbrev pub one : Bool → ℕ
+one true = 1
+one false = 0
+
+-- In how many of the 16 ways the joint is blocked at t or later.
+unfoldable pub way : JointV → ℕ → Bool → classes-Class → ℕ
+way q t side k = one (seen (stands_at q side k) t (last + 1 - t))
+
+abbrev pub ways : JointV → ℕ → Bool → ℕ
+ways q t side =
+    way q t side Short + way q t side Gap + way q t side High + way q t side Held + way q t side HeldPast + way q t side Ramp
+      + way q t side RampPast + way q t side Other
+
+-- The calls of `common` after that for the word t are at most these, and these at most 16 for each joint.
+unfoldable pub remaining : List JointV → ℕ → ℕ
+remaining [] t = 0
+remaining (q ∷ qs) t = ways q t false + ways q t true + remaining qs t
+
+-- ---- One step, for a search that starts elsewhere or asks only for some durations
+
+-- From the word t on, no common duration before the word s is skipped.
+abbrev pub Jumps : List JointV → (t s : ℕ) → Type 1
+Jumps qs t s = (T : ℝ) → Each1 (Can T) qs → After t T → After s T
+
+abbrev pub Stepped : List JointV → ℕ → Result (List RowV) (Option ℕ) → Type 1
+Stepped qs t (Ok ps) = Zip1 (Starts t) qs ps
+Stepped qs t (Err None) = Jumps qs t (last + 1)
+Stepped qs t (Err (Some n)) =
+    (t < n) × (n ≤ last) × Jumps qs t n × ((s : ℕ) → n ≤ s → s ≤ last → remaining qs s < remaining qs t)

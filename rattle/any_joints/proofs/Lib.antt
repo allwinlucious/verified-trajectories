@@ -1,0 +1,168 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.any_joints.crate.needs use
+    step-needed-in_bounds-found-goal, step-needed-loop-i-preserved-goal, step-needed-returns-goal, step-needed-returns-clause-last-goal, step-needed-settle-requires-goal,
+    step-step-loop-i-preserved-goal, step-step-one-requires-goal, step-step-returns-clause-most-goal, step-step-returns-goal,
+    step-step-returns-in-Err-clause-most-goal, step-step-returns-in-Err-goal
+use Rattle.any_joints.specs as specs
+from Rattle.any_joints.specs use Can, Drives, Each, Each1, JointV, last, Lasts, MotionV, remaining, Starts, Valid, ways, Zip1
+from Rattle.any_joints.types use Jerky, Plain
+from Rattle.core.specs.Lemmas.Auto use with_powers
+use Rattle.fixed_duration_state.specs.Lemmas.Falls as P
+use Rattle.moving_axes_general.specs.Lemmas.Falls as J
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Err, List, None, Ok, Option, Some, [], length, take, ℕ, ◌++◌, ◌*◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from reals.Dedekind use ℝ
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym
+
+pub ruleset default_tactic = (with_powers)
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+at : (P : JointV → Type 0) (qs : List JointV) (i : ℕ) (q : JointV) → get_elem? qs i ≡ Some q → Each P qs → P q
+at P [] i q found _ = absurd (none-some q i [] refl found)
+at P (x ∷ qs) zero q found all = subst P (some-injective _ _ found) all.0
+at P (x ∷ qs) (suc i) q found all = at P qs i q found all.1
+
+at1 : (P : JointV → Type 1) (qs : List JointV) (i : ℕ) (q : JointV) → get_elem? qs i ≡ Some q → Each1 P qs → P q
+at1 P [] i q found _ = absurd (none-some q i [] refl found)
+at1 P (x ∷ qs) zero q found all = subst P (some-injective _ _ found) all.0
+at1 P (x ∷ qs) (suc i) q found all = at1 P qs i q found all.1
+
+-- ---- The ways to be blocked
+
+fewer : (q : JointV) (t n : ℕ) → t ≤ n → ways q n ≤ ways q t
+fewer (Jerky q) t n h = J.fewer_all (q ∷ []) t n h
+fewer (Plain q) t n h = P.fewer_all q t n h
+
+fewer_all : (qs : List JointV) (t n : ℕ) → t ≤ n → remaining qs n ≤ remaining qs t
+unfolding remaining
+fewer_all [] t n h = omega
+fewer_all (q ∷ qs) t n h = omega only (fewer q t n h, fewer_all qs t n h)
+
+nearer : (qs : List JointV) (i : ℕ) (q : JointV) (t n : ℕ) → get_elem? qs i ≡ Some q → t ≤ n → ways q n < ways q t → remaining qs n < remaining qs t
+unfolding remaining
+nearer [] i q t n found h less = absurd (none-some q i [] refl found)
+nearer (x ∷ qs) zero q t n found h less =
+    let less' : ways x n < ways x t = subst (λ x. ways x n < ways x t) (sym (some-injective _ _ found)) less in
+    omega only (less', fewer_all qs t n h)
+nearer (x ∷ qs) (suc i) q t n found h less = omega only (nearer qs i q t n found h less, fewer x t n h)
+
+most : (q : JointV) (t : ℕ) → ways q t ≤ 16
+most (Jerky q) t = omega (J.steps (q ∷ []) t)
+most (Plain q) t = omega (P.steps q t)
+
+steps : (qs : List JointV) (t : ℕ) → remaining qs t ≤ 16 * length qs
+unfolding remaining
+steps [] t = omega
+steps (q ∷ qs) t = omega (most q t, steps qs t)
+
+stepped : (qs : List JointV) (i : ℕ) (q : JointV) (t : ℕ) (x : Option ℕ) → get_elem? qs i ≡ Some q → specs.One q t (Err x) → specs.Stepped qs t (Err x)
+stepped qs i q t None found one = λ T all. one T (at1 (Can T) qs i q found all)
+stepped qs i q t (Some n) found one =
+    (one.0, one.1, (λ T all. one.2 T (at1 (Can T) qs i q found all)),
+      λ s from to. nearer qs i q t s found (omega only (one.0, from)) (one.3 s from to))
+
+-- ---- One motion for each joint
+
+snoc : (P : JointV → MotionV → Type 1) (qs : List JointV) (ps : List MotionV) (q : JointV) (p : MotionV)
+    → Zip1 P qs ps → P q p → Zip1 P (qs ++ [ q ]) (ps ++ [ p ])
+snoc P [] [] q p _ one = (one, record { lower = tt })
+snoc P [] (_ ∷ _) q p z _ = absurd z.lower
+snoc P (_ ∷ _) [] q p z _ = absurd z.lower
+snoc P (x ∷ qs) (y ∷ ps) q p z one = (z.0, snoc P qs ps q p z.1 one)
+
+take-snoc : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-snoc [] i x found = absurd (none-some x i [] refl found)
+take-snoc (y ∷ ys) zero x found = ap (λ z. [ z ]) (some-injective _ _ found)
+take-snoc (y ∷ ys) (suc i) x found = ap (λ z. y ∷ z) (take-snoc ys i x found)
+
+take-all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → take i xs ≡ xs
+take-all [] zero _ = refl
+take-all [] (suc i) _ = refl
+take-all (x ∷ xs) zero long = absurd (omega only (long))
+take-all (x ∷ xs) (suc i) long = ap (λ z. x ∷ z) (take-all xs i (omega only (long)))
+
+zip-at : (P : JointV → MotionV → Type 1) (qs : List JointV) (ps : List MotionV) (i : ℕ) (q : JointV) (p : MotionV)
+    → Zip1 P qs ps → get_elem? qs i ≡ Some q → get_elem? ps i ≡ Some p → P q p
+zip-at P [] ps i q p z eq ep = absurd (none-some q i [] refl eq)
+zip-at P (x ∷ qs) [] i q p z eq ep = absurd z.lower
+zip-at P (x ∷ qs) (y ∷ ps) zero q p z eq ep = subst (P q) (some-injective _ _ ep) (subst (λ x. P x y) (some-injective _ _ eq) z.0)
+zip-at P (x ∷ qs) (y ∷ ps) (suc i) q p z eq ep = zip-at P qs ps i q p z.1 eq ep
+
+zip-length : (P : JointV → MotionV → Type 1) (qs : List JointV) (ps : List MotionV) → Zip1 P qs ps → length ps ≡ length qs
+zip-length P [] [] z = refl
+zip-length P [] (y ∷ ps) z = absurd z.lower
+zip-length P (x ∷ qs) [] z = absurd z.lower
+zip-length P (x ∷ qs) (y ∷ ps) z = ap (λ n. suc n) (zip-length P qs ps z.1)
+
+-- The rows found are as many as the joints.
+found-inside : (P : JointV → MotionV → Type 1) (qs : List JointV) (ps : List MotionV) (i : ℕ) → Zip1 P qs ps → i < length qs → i < length ps
+found-inside P qs ps i z h = omega only (h, zip-length P qs ps z)
+
+
+grown : (P : JointV → MotionV → Type 1) (qs : List JointV) (out new : List MotionV) (i r : ℕ) (q : JointV) (p : MotionV) → get_elem? qs i ≡ Some q → i < length qs
+    → r ≡ i + 1 → new ≡ out ++ [ p ] → Zip1 P (take i qs) out → P q p → (r ≤ length qs) × Zip1 P (take r qs) new
+grown P qs out new i r q p found inside next pushed z one =
+    let e : r ≡ suc i = grind only (next) in
+    subst (λ n. (n ≤ length qs) × Zip1 P (take n qs) new) (sym e)
+      (omega only (inside), subst (λ xs. Zip1 P xs new) (sym (take-snoc qs i q found)) (subst (Zip1 P (take i qs ++ [ q ])) (sym pushed) (snoc P (take i qs) out q p z one)))
+
+pub step-step-one-requires {𝓁} : step-step-one-requires-goal {𝓁}
+step-step-one-requires known = (at Valid _ _ _ known.element-joints.is known.requires.0, known.requires.1)
+
+pub step-step-returns-in-Err {𝓁} : step-step-returns-in-Err-goal {𝓁}
+step-step-returns-in-Err known =
+    let q = known.element-joints.value in
+    let t = known.args.t in
+    stepped known.args.joints.now known.loop-i.i q t known.in-Err.field-0 known.element-joints.is (subst (specs.One q t) known.in-Err.is known.one.ensures.value)
+
+pub step-step-returns-in-Err-clause-most {𝓁} : step-step-returns-in-Err-clause-most-goal {𝓁}
+step-step-returns-in-Err-clause-most known = steps known.args.joints.now known.args.t
+
+pub step-step-returns-clause-most {𝓁} : step-step-returns-clause-most-goal {𝓁}
+step-step-returns-clause-most known = steps known.args.joints.now known.args.t
+
+pub step-step-loop-i-preserved {𝓁} : step-step-loop-i-preserved-goal {𝓁}
+step-step-loop-i-preserved known =
+    let q = known.element-joints.value in
+    let t = known.args.t in
+    grown (Starts t) known.args.joints.now known.loop-i.out known.borrow-push.new known.loop-i.i known.i.result q known.in-Ok.field-0 known.element-joints.is
+      (omega only (known.loop-i-test.is, known.len.ensures.value)) known.i.is known.push.ensures.value known.loop-i.invariant.1
+      (subst (specs.One q t) known.in-Ok.is known.one.ensures.value)
+
+pub step-step-returns {𝓁} : step-step-returns-goal {𝓁}
+step-step-returns known =
+    let all = take-all known.args.joints.now known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    subst (λ xs. Zip1 (Starts known.args.t) xs known.loop-i.out) all known.loop-i.invariant.1
+
+pub step-needed-in_bounds-found {𝓁} : step-needed-in_bounds-found-goal {𝓁}
+step-needed-in_bounds-found known =
+    found-inside (Starts known.args.t) known.args.joints.now known.args.found.now known.loop-i.i known.requires.2 (omega only (known.loop-i-test.is, known.len.ensures.value))
+
+pub step-needed-settle-requires {𝓁} : step-needed-settle-requires-goal {𝓁}
+step-needed-settle-requires known =
+    (at Valid _ _ _ known.element-joints.is known.requires.0, known.requires.1,
+      zip-at (Starts known.args.t) _ _ _ _ _ known.requires.2 known.element-joints.is known.element-found.is)
+
+pub step-needed-loop-i-preserved {𝓁} : step-needed-loop-i-preserved-goal {𝓁}
+step-needed-loop-i-preserved known =
+    let more = λ (P : JointV → MotionV → Type 1). grown P known.args.joints.now known.loop-i.out known.borrow-push.new known.loop-i.i known.i.result known.element-joints.value
+      known.settle.result known.element-joints.is (omega only (known.loop-i-test.is, known.len.ensures.value)) known.i.is known.push.ensures.value in
+    let driven = more (Drives known.args.t) known.loop-i.invariant.1 known.settle.ensures.value in
+    (driven.0, driven.1, (more (Lasts known.args.t) known.loop-i.invariant.2 known.settle.ensures.last).1)
+
+pub step-needed-returns {𝓁} : step-needed-returns-goal {𝓁}
+step-needed-returns known =
+    let all = take-all known.args.joints.now known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    subst (λ xs. Zip1 (Drives known.args.t) xs known.loop-i.out) all known.loop-i.invariant.1
+
+pub step-needed-returns-clause-last {𝓁} : step-needed-returns-clause-last-goal {𝓁}
+step-needed-returns-clause-last known =
+    let all = take-all known.args.joints.now known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    subst (λ xs. Zip1 (Lasts known.args.t) xs known.loop-i.out) all known.loop-i.invariant.2

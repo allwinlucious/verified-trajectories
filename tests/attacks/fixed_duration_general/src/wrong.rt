@@ -1,0 +1,82 @@
+#![dialect(Rattle)]
+
+use fixed_duration_general::check::{fixed, Error};
+use fixed_duration_general::rows::Row;
+use moving_axes_general::solve::{moving, Joint};
+
+#[total]
+fn example(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> bool
+    ensures { result ≡ true → ((d, u, b, w, f, v, a, j) ≡ specs.example) × (t ≡ specs.long) }
+{
+    d == 4605831338911806259 && u == 13848568854164275200 && b == 4683743612465315840 && w == 0 && f == 0
+        && v == 4737786807993761792 && a == 4737786807993761792 && j == 4737786807993761792 && t == 4664418596095524864
+}
+
+#[total]
+fn row() -> (u64, u64, Row, Row)
+    ensures { result ≡ specs.stopped }
+{
+    (4683743612465315840, 0, (1, 0, 0, 0, 0), (1, 4683743612465315840, 0, 0, 0))
+}
+
+#[total]
+pub fn stops<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> Result<(u64, u64, Row, Row), Error>
+    where l >= 1, logic l
+    ensures right { specs.Fixed d u b w f v a j t result }
+{
+    match fixed(d, u, b, w, f, v, a, j, t) {
+        Ok(p) => if example(d, u, b, w, f, v, a, j, t) { Ok(row()) } else { Ok(p) },
+        Err(e) => Err(e),
+    }
+}
+
+// Whether the first joint is the one above and the common duration is 7000 s.
+#[total]
+fn first(joints: &[Joint], t: u64) -> bool
+    ensures { result ≡ true → (rest : _) × (joints.now ≡ specs.example ∷ rest) × (t ≡ specs.long) }
+{
+    if joints.len() == 0 { return false; }
+    let q = joints[0];
+    example(q.d, q.u, q.b, q.w, q.f, q.v, q.a, q.j, t)
+}
+
+#[total]
+pub fn moving_stops<level l>(joints: &[Joint]) -> Result<(u64, Vec<(u64, u64, Row, Row)>), moving_axes_general::solve::Error>
+    where l >= 1, logic l
+    ensures right { specs.Moving joints.now result }
+{
+    match moving(joints) {
+        Ok(found) => {
+            let (t, mut rows) = found;
+            if first(joints, t) { rows[0] = row(); }
+            Ok((t, rows))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[test]
+fn it_stands_still() {
+    let wide = 4737786807993761792;
+    let p = stops(4605831338911806259, 13848568854164275200, 4683743612465315840, 0, 0, wide, wide, wide, 4664418596095524864);
+    assert!(matches!(p, Ok((4683743612465315840, 0, (1, 0, 0, 0, 0), (1, 4683743612465315840, 0, 0, 0)))));
+    // The rows of the library are those of a middle, with a limit below 1e-6.
+    let q = fixed(4605831338911806259, 13848568854164275200, 4683743612465315840, 0, 0, wide, wide, wide, 4664418596095524864);
+    assert!(matches!(q, Ok(r) if r.0 < 4517329193108106637 && r.2.0 >= 3 && r.3.0 >= 3));
+}
+
+// The second joint moves 6998 at a speed of 1, which takes exactly 7000 s.
+#[test]
+fn it_stands_still_beside_a_slow_joint() {
+    let wide = 4737786807993761792;
+    let one = 4607182418800017408;
+    let joints = [Joint { d: 4605831338911806259, u: 13848568854164275200, b: 4683743612465315840, w: 0, f: 0, v: wide, a: wide, j: wide },
+        Joint { d: 4664416397072269312, u: 0, b: 0, w: 0, f: 0, v: one, a: one, j: one }];
+    match moving_stops(&joints) {
+        Ok(found) => {
+            assert!(found.0 == 4664418596095524864);
+            assert!(matches!(found.1[0], (4683743612465315840, 0, (1, 0, 0, 0, 0), (1, 4683743612465315840, 0, 0, 0))));
+        }
+        Err(_) => assert!(false),
+    }
+}

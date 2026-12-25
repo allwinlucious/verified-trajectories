@@ -1,0 +1,83 @@
+#![dialect(Rattle)]
+
+// The middle of a motion: what is left when the end accelerations are removed at the full jerk. It starts and ends without
+// acceleration, so the limit that it needs does not depend on them.
+
+use crate::rows::Row;
+use crate::solve::{Reason, size, solve};
+use position_jerk_general::model::num;
+use ramps::nat::{D, constant, decode, plus, sub, times};
+use std::marker::Model;
+
+ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
+
+/// Six times the square of the jerk limit times the distance, the jerk limit times the speeds at the start and at the end, and the
+/// jerk limit times the duration.
+#[derive(Drop)]
+#[total]
+pub struct Core {
+    y: D,
+    x: D,
+    z: D,
+    e: D,
+    ghost small: { (y.1 ≤ 16500) × (x.1 ≤ 4400) × (z.1 ≤ 4400) × (e.1 ≤ 4400) },
+}
+
+impl Model for Core {
+    ghost Value = { specs.Core };
+    ghost Core = { λ y x z e. (y.0, x.0, z.0, e.0) };
+}
+
+/// The middle of the motion of a joint in the duration t.
+#[total]
+pub fn core(d: u64, u: u64, b: u64, w: u64, f: u64, j: u64, t: u64) -> Core
+    ensures { result ≡ specs.core (specs.value d) (specs.value u) (specs.value b) (specs.value w) (specs.value f) (specs.value j) (specs.value t) }
+{
+    let b = decode(b);
+    let f = decode(f);
+    let j = decode(j);
+    let six = num(6);
+    let two = num(2);
+    let half = constant(1, 1);
+    let bs = size(&b);
+    let fs = size(&f);
+    let x = times(&j, &decode(u));
+    let z = times(&j, &decode(w));
+    let first = plus(&times(&six, &times(&bs, &x)), &times(&two, &times(&times(&b, &b), &b)));
+    let last = sub(&times(&six, &times(&fs, &z)), &times(&two, &times(&times(&f, &f), &f)));
+    let y = sub(&sub(&times(&six, &times(&times(&j, &j), &decode(d))), &first), &last);
+    Core {
+        y,
+        x: plus(&x, &times(&half, &times(&b, &bs))),
+        z: sub(&z, &times(&half, &times(&f, &fs))),
+        e: sub(&times(&j, &decode(t)), &plus(&bs, &fs)),
+    }
+}
+
+/// What the solver says of the middle when the limit on its acceleration is p.
+#[total]
+pub fn middle(c: &Core, v: u64, p: u64, j: u64) -> Result<(u64, Row, Row), Reason>
+    requires { qzero ≼ specs.value p }
+    ensures { result ≡ specs.middle c.now v p j }
+{
+    let o = decode(0);
+    solve(&c.y, &c.x, &o, &c.z, &o, &decode(v), &decode(p), &decode(j), &c.e, &c.e)
+}
+
+/// The jerk limit times the duration.
+#[total]
+pub fn span(c: &Core) -> &D
+    ensures { result.now.0 ≡ c.now.3 }
+    ensures size { result.now.1 ≤ 4400 }
+{
+    &c.e
+}
+
+/// The row of a middle, with the numbers from 3 on for which length is left out.
+#[total]
+pub fn apart(x: Row) -> Row
+    requires { x.0 ≤ 2 }
+    ensures { result ≡ specs.apart x }
+{
+    (x.0 + 3, x.1, x.2, x.3, x.4)
+}

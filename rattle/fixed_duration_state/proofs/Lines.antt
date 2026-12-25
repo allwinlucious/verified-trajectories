@@ -1,0 +1,165 @@
+-- How far a motion of a given duration can go. H(k) = peak m k is the largest p (k - p) over all p up to m. So the lines
+-- p (k - p) lie under it, a duration between two at which H falls short falls short too, and no motion goes beyond.
+from Rattle.fixed_duration_state.specs use mag, peak
+from Rattle.position_state.specs.Motion use Changes
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Rattle.position_jerk_general.specs.Lemmas.Decide use negq
+from native.Rat use leb→≤, ≤→leb
+from native.Rat.Dec use T
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as q0, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Solver.Order use mul_cancel, ≤_cases
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub 𝕣 : ℚ → ℝ
+𝕣 = rat
+
+pub yes : (x y : ℚ) → leb x y ≡ true → 𝕣 x ≤ 𝕣 y
+yes x y e = rat_mono x y (leb→≤ x y (subst T (sym e) tt))
+
+pub no : (x y : ℚ) → leb x y ≡ false → 𝕣 x ≤ 𝕣 y → ⊥
+no x y e h = subst T e (≤→leb x y (rat_reflects x y h))
+
+pub no_le : (x y : ℚ) → leb x y ≡ false → 𝕣 y ≤ 𝕣 x
+no_le x y e = total _ _ (no x y e)
+
+pub one_not : 𝟙 {R = ℝ} ≤ 𝟘 → ⊥
+unfolding leb ◌//◌
+one_not h = ≤→leb _ _ (rat_reflects (1 // 1) (0 // 1) h)
+
+-- Two real numbers are in one order or the other, for a contradiction.
+pub cases : (x y : ℝ) → (x ≤ y → ⊥) → (y ≤ x → ⊥) → ⊥
+cases x y left right = one_not (≤_cases ℝ_algebra x y (λ h. absurd (left h)) (λ h. absurd (right h)))
+
+-- The size of a number, by its sign.
+pub mag_cases : (x : ℚ) → ((𝟘 ≤ 𝕣 x) × (𝕣 (mag x) ≡ 𝕣 x)) ⊎ ((𝕣 x ≤ 𝟘) × (𝕣 (mag x) ≡ neg (𝕣 x)))
+mag_cases x = go (leb q0 x) refl
+  where
+    go : (b : Bool) → leb q0 x ≡ b → ((𝟘 ≤ 𝕣 x) × (𝕣 (cond b x (qneg x)) ≡ 𝕣 x)) ⊎ ((𝕣 x ≤ 𝟘) × (𝕣 (cond b x (qneg x)) ≡ neg (𝕣 x)))
+    go true e = inl (yes q0 x e, refl)
+    go false e = inr (no_le q0 x e, negq x)
+
+pub mag_up : (x : ℚ) → 𝕣 x ≤ 𝕣 (mag x)
+mag_up x = elim (mag_cases x) [
+    | inl h ↦ lin (of_≡ h.1) (reify atom) unfold follows in tt
+    | inr h ↦ lin (h.0 & of_≡ h.1) (reify atom) unfold follows in tt
+  ]
+
+pub mag_down : (x : ℚ) → neg (𝕣 x) ≤ 𝕣 (mag x)
+mag_down x = elim (mag_cases x) [
+    | inl h ↦ lin (h.0 & of_≡ h.1) (reify atom) unfold follows in tt
+    | inr h ↦ lin (of_≡ h.1) (reify atom) unfold follows in tt
+  ]
+
+-- ---- The largest value of the lines
+
+half_sum : (m : ℚ) → 𝕣 (m ⊞ m) ≡ 𝕣 m + 𝕣 m
+half_sum m = rat-add m m
+
+quarter : (k : ℚ) → 𝕣 ((1 // 4) ⊠ (k ⊠ k)) ≡ rat (1 // 4) * (𝕣 k * 𝕣 k)
+quarter k = rat-mul _ _ ∙ ap (λ z. rat (1 // 4) * z) (rat-mul k k)
+
+capped : (m k : ℚ) → 𝕣 (m ⊠ (k ⊟ m)) ≡ 𝕣 m * (𝕣 k - 𝕣 m)
+capped m k = rat-mul _ _ ∙ ap (λ z. 𝕣 m * z) (rat-sub k m)
+
+pub over : (m k : ℚ) (p : ℝ) → p ≤ 𝕣 m → p * (𝕣 k - p) ≤ 𝕣 (peak m k)
+over m k p pm = go (leb k (m ⊞ m)) refl
+  where
+    go : (b : Bool) → leb k (m ⊞ m) ≡ b → p * (𝕣 k - p) ≤ 𝕣 (cond b ((1 // 4) ⊠ (k ⊠ k)) (m ⊠ (k ⊟ m)))
+    go true e = lin (square (p - ½ * 𝕣 k) & of_≡ (quarter k)) (reify atom) unfold follows in tt
+    go false e =
+      let far : 𝕣 m + 𝕣 m ≤ 𝕣 k = lin (no_le _ _ e & of_≡ (half_sum m)) (reify atom) unfold follows in tt in
+      let rest : p ≤ 𝕣 k - 𝕣 m = lin (far & pm) (reify atom) unfold follows in tt in
+      lin (pm ✕ rest & of_≡ (capped m k)) (reify atom) unfold follows in tt
+
+-- The line that touches it: at half of k, or at m.
+pub touch : (m k : ℚ) → (p : ℝ) × (p ≤ 𝕣 m) × (p + p ≤ 𝕣 k) × ((p + p ≡ 𝕣 k) ⊎ (p ≡ 𝕣 m)) × (𝕣 (peak m k) ≡ p * (𝕣 k - p))
+touch m k = go (leb k (m ⊞ m)) refl
+  where
+    go : (b : Bool) → leb k (m ⊞ m) ≡ b → (p : ℝ) × (p ≤ 𝕣 m) × (p + p ≤ 𝕣 k) × ((p + p ≡ 𝕣 k) ⊎ (p ≡ 𝕣 m)) × (𝕣 (cond b ((1 // 4) ⊠ (k ⊠ k)) (m ⊠ (k ⊟ m))) ≡ p * (𝕣 k - p))
+    go true e = (½ * 𝕣 k, lin (yes _ _ e & of_≡ (half_sum m)) (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+      inl (ring (reify atom) (unfold alike in tt)), to_≡ (lin (of_≡ (quarter k)) (reify atom) unfold follows in tt))
+    go false e = (𝕣 m, ≤_refl _, lin (no_le _ _ e & of_≡ (half_sum m)) (reify atom) unfold follows in tt, inr refl, capped m k)
+
+-- If H falls short of n at two places, every line does between them.
+pub between : (m k l n : ℚ) → leb n (peak m k) ≡ false → leb n (peak m l) ≡ false → (x p : ℝ) → 𝕣 k ≤ x → x ≤ 𝕣 l → p ≤ 𝕣 m
+    → 𝕣 n ≤ p * (x - p) → ⊥
+between m k l n sk sl x p kx xl pm reach =
+    cases 𝟘 p
+      (λ p0. no _ _ sl (lin (reach & over m l p pm & p0 ✕ xl) (reify atom) unfold follows in tt))
+      (λ p0. no _ _ sk (lin (reach & over m k p pm & p0 ✕ kx) (reify atom) unfold follows in tt))
+
+-- ---- No motion goes beyond the lines
+
+mod _ (d b c a j ij t : ℝ) (hj : 𝟘 < j) (ji : j * ij ≡ 𝟙) (path : Changes d b c a j t) where
+
+  j0 : 𝟘 ≤ j
+  j0 = total _ _ hj
+
+  t0 : 𝟘 ≤ t
+  t0 = path.2
+
+  pub ends : (b ≤ a) × (c ≤ a) × (c - b ≤ j * t) × (b - c ≤ j * t)
+  ends =
+      let whole = path.6 𝟘 t (≤_refl 𝟘) t0 (≤_refl t) in
+      let first = path.6 𝟘 𝟘 (≤_refl 𝟘) (≤_refl 𝟘) t0 in
+      let last = path.6 t t t0 (≤_refl t) (≤_refl t) in
+      (lin (first.1 & of_≡ path.3) (reify atom) unfold follows in tt,
+       lin (last.1 & of_≡ path.4) (reify atom) unfold follows in tt,
+       lin (whole.3 & of_≡ path.3 & of_≡ path.4) (reify atom) unfold follows in tt,
+       lin (whole.2 & of_≡ path.3 & of_≡ path.4) (reify atom) unfold follows in tt)
+
+  -- Up to p at the full rate, and back from p: x stays under both ramps and under the limit.
+  under : (p : ℝ) → b ≤ p → c ≤ p → p + p ≤ j * t + b + c
+      → j * d + ½ * (b * b + c * c) ≤ p * p + a * (j * t + b + c - p - p)
+  under p bp cp fits =
+      let r = (p - b) * ij in
+      let m = t - (p - c) * ij in
+      let er : j * r ≡ p - b = to_≡ (lin (multiple (p - b) (of_≡ ji)) (reify atom) unfold follows in tt) in
+      let es : j * (t - m) ≡ p - c = to_≡ (lin (multiple (p - c) (of_≡ ji)) (reify atom) unfold follows in tt) in
+      let r0 = mul_cancel ℝ_algebra 𝟘 r j hj (lin (bp & of_≡ er) (reify atom) unfold follows in tt) in
+      let rm = mul_cancel ℝ_algebra r m j hj (lin (fits & of_≡ er & of_≡ es) (reify atom) unfold follows in tt) in
+      let mt = mul_cancel ℝ_algebra m t j hj (lin (cp & of_≡ es) (reify atom) unfold follows in tt) in
+      let f = path.0 in
+      let go = path.6 in
+      let up = (go 𝟘 r (≤_refl 𝟘) r0 (≤_trans _ _ _ rm mt)).4 𝟙 j b λ s s0 sr.
+        lin ((go 𝟘 s (≤_refl 𝟘) s0 (lin (sr & rm & mt) (reify atom) unfold follows in tt)).3 & of_≡ path.3) (reify atom) unfold follows in tt in
+      let hold = (go r m r0 rm mt).4 𝟙 𝟘 a λ s rs sm.
+        lin (go s s (≤_trans _ _ _ r0 rs) (≤_refl s) (≤_trans _ _ _ sm mt)).1 (reify atom) unfold follows in tt in
+      let down = (go m t (≤_trans _ _ _ r0 rm) mt (≤_refl t)).4 𝟙 (neg j) (c + j * t) λ s ms st.
+        lin ((go s t (lin (ms & rm & r0) (reify atom) unfold follows in tt) st (≤_refl t)).2 & of_≡ path.4) (reify atom) unfold follows in tt in
+      let top : d ≤ r * (b + ½ * j * r) + (m - r) * a + (t - m) * (c + ½ * j * (t - m)) =
+        lin (up & hold & down & of_≡ path.5) (reify atom) unfold follows in tt in
+      lin (j0 ✕ top & multiple (j * r + b + p - a - a) (of_≡ er)
+        & multiple (j * (t - m) + c + p - a - a) (of_≡ es)) (reify atom) unfold follows in tt
+
+  -- So its integral is under one of the lines.
+  pub lined : ((p : ℝ) → p ≤ a → j * d + ½ * (b * b + c * c) ≤ p * (j * t + b + c - p) → ⊥) → ⊥
+  lined over_all =
+      let k = j * t + b + c in
+      cases (a + a) k
+        (λ far. over_all a (≤_refl a) (lin (under a ends.0 ends.1 far) (reify atom) unfold follows in tt))
+        (λ near. over_all (½ * k) (lin near (reify atom) unfold follows in tt)
+          (lin (under (½ * k) (lin ends.3 (reify atom) unfold follows in tt) (lin ends.2 (reify atom) unfold follows in tt)
+            (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))
+
+-- The same motion with all signs turned.
+pub reflect : (d b c e g h a j t : ℝ) → e ≡ neg d → g ≡ neg b → h ≡ neg c
+    → Changes d b c a j t → Changes e g h a j t
+reflect d b c e g h a j t ed gb hc (f, v, t0, start, finish, end, path) =
+    (λ s. neg (f s), λ s. neg (v s), t0,
+      to_≡ (lin (of_≡ start & of_≡ gb) (reify atom) unfold follows in tt),
+      to_≡ (lin (of_≡ finish & of_≡ hc) (reify atom) unfold follows in tt),
+      to_≡ (lin (of_≡ end & of_≡ ed) (reify atom) unfold follows in tt),
+      λ x y lx xy yt.
+        let u = path x y lx xy yt in
+        (lin u.1 (reify atom) unfold follows in tt, lin u.0 (reify atom) unfold follows in tt,
+          lin u.3 (reify atom) unfold follows in tt, lin u.2 (reify atom) unfold follows in tt,
+          λ w m z above.
+            let p = u.4 (neg w) m z λ s xs sy. lin (above s xs sy) (reify atom) unfold follows in tt in
+            lin p (reify atom) unfold follows in tt))

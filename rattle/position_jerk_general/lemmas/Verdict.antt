@@ -1,0 +1,534 @@
+-- The answers read off a level x, put together as `answer` does, say on which side of the
+-- level sought x lies, in every mode of the search.
+from Rattle.position_jerk_general.specs.Model use above, also, answer, area_ge, ask, either, fast, held_after, held_area, held_past, hill, hollow, junction, ramp_after, ramp_ge, ramp_inside, ramp_past, reach_high, reach_held, reach_ramp, Side, twice, within
+from Rattle.position_jerk_general.specs.Lemmas.Choose use Beyond, down_to, Good, Solved, up_to
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use area_no, area_yes, fast_yes, gain_cast, held_yes, less_by, negq, ramp_yes, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Gate use flat_ground, opened, steep_beyond
+from Rattle.position_jerk_general.specs.Lemmas.High use speed_order
+from Rattle.position_jerk_general.specs.Lemmas.Profile use area_of, area_uniform, speed_of, time_of
+from Rattle.position_jerk_general.specs.Lemmas.Radical use also_yes, both_false, both_true, clash, either_left, either_right, leb_false, leb_true, leb_yes, not_false, one_false, one_true, which, yes_unless
+from Rattle.position_jerk_general.specs.Lemmas.Reads use bend_clash, from_below, lean_clash, root_step
+from Rattle.position_jerk_general.specs.Lemmas.Regime use held_is, ramp_area
+from Rattle.position_jerk_general.specs.Lemmas.Settle use Fit
+from Rattle.position_jerk_general.specs.Lemmas.Span use hill_yes, ramp_past_no, ramp_past_yes, root_at, Turned
+from Rattle.position_jerk_general.specs.Lemmas.Start use af, ba, bv, fa, fv, G, G0, gg, hollow_is, rv
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt, ≤_of_not-≤
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- What each answer of a test means.
+abbrev pub Tells : Bool → Type 0 → Type 0 → Type 0
+Tells c A B = (c ≡ true → A) × (c ≡ false → B)
+
+pub pick_first : {A : Type 0} (c : Bool) (x y : A) → c ≡ true → cond c x y ≡ x
+pick_first c x y e = rw e refl
+
+pub pick_second : {A : Type 0} (c : Bool) (x y : A) → c ≡ false → cond c x y ≡ y
+pick_second c x y e = rw e refl
+
+-- The five kinds of modes.
+abbrev pub Kind : ℕ → Type 0
+Kind n =
+    (eqb n 1 ≡ true)
+    ⊎ (((eqb n 1 ≡ false) × (eqb n 2 ≡ true))
+    ⊎ (((eqb n 1 ≡ false) × (eqb n 2 ≡ false) × (eqb n 7 ≡ true))
+    ⊎ (((eqb n 1 ≡ false) × (eqb n 2 ≡ false) × (eqb n 7 ≡ false) × (ltb n 5 ≡ true))
+    ⊎ ((eqb n 1 ≡ false) × (eqb n 2 ≡ false) × (eqb n 7 ≡ false) × (ltb n 5 ≡ false)))))
+
+pub kind : (n : ℕ) → Kind n
+kind n = elim (which (eqb n 1)) [
+    | inl e ↦ inl e
+    | inr e1 ↦ elim (which (eqb n 2)) [
+        | inl e ↦ inr (inl (e1, e))
+        | inr e2 ↦ elim (which (eqb n 7)) [
+            | inl e ↦ inr (inr (inl (e1, e2, e)))
+            | inr e7 ↦ elim (which (ltb n 5)) [
+                | inl e ↦ inr (inr (inr (inl (e1, e2, e7, e))))
+                | inr e ↦ inr (inr (inr (inr (e1, e2, e7, e))))
+              ]
+          ]
+      ]
+  ]
+
+mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) (s : Side) (good : Good v a s) where
+
+  abbrev w : ℚ
+  w = s.0
+  abbrev l : ℚ
+  l = s.1
+  abbrev r : ℚ
+  r = s.2
+  abbrev b : ℚ
+  b = s.3
+  abbrev f : ℚ
+  f = s.4
+  abbrev lr : 𝕣 l ≤ 𝕣 r
+  lr = good.0
+
+  abbrev c : ℝ
+  c = 𝕣 r - 𝕣 l
+
+  abbrev F : ℝ → ℝ
+  F = area_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr
+
+  abbrev S : ℝ → ℝ
+  S = speed_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr
+
+  abbrev pub H : ℝ
+  H = G w l r b f v a vp ap_ lr good.1 good.2 good.3
+
+  abbrev a0 : 𝟘 ≤ 𝕣 a
+  a0 = ≤_of_< _ _ ap_
+
+  abbrev Bent : ℝ → Type 0
+  Bent x = (x * x + ½ * 𝕣 a * x + 𝕣 r ≤ 𝟘) ⊎ (𝟘 ≤ rat (4 // 1) * x + 𝕣 a)
+
+  abbrev Lean : ℝ → Type 0
+  Lean x = Turned w l r a ap_ lr x
+
+  -- What the ten answers have to mean at the level x.
+  abbrev pub Reading : ℝ → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Type 0
+  Reading x start up far quick hit near loose past =
+      Tells start (neg (𝕣 f) ≤ x) (x ≤ neg (𝕣 f))
+      × Tells up (𝟘 ≤ x) (x ≤ 𝟘)
+      × Tells far (𝟘 ≤ x → hill l r b ≡ true → H ≤ x) ((hill l r b ≡ true) × (x ≤ H))
+      × Tells quick (𝕣 v ≤ S x) (𝟘 ≤ x → S x ≤ 𝕣 v)
+      × Tells hit (𝕣 w ≤ F x) (F x < 𝕣 w)
+      × Tells near (x ≤ 𝟘 → (hill l r b ≡ true) × (neg H ≤ x)) (x ≤ 𝟘 → hill l r b ≡ true → x ≤ neg H)
+      × Tells loose (x ≤ 𝟘 → c + x * x ≤ 𝕣 a * 𝕣 a) (𝕣 a * 𝕣 a ≤ c + x * x)
+      × (up ≡ false → (loose ≡ false → Tells past (Bent x) (Bent x → ⊥)) × (loose ≡ true → Tells past (Lean x) (Lean x → ⊥)))
+
+  junction_is : 𝕣 (junction l r a) ≡ 𝕣 a * 𝕣 a - c
+  junction_is = simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt))
+
+  hollow_as : 𝕣 (hollow l r b) ≡ 𝕣 b * 𝕣 b - c
+  hollow_as = hollow_is w l r b f v a vp ap_ lr good.1 good.2 good.3
+
+  pub H0 : 𝟘 ≤ H
+  H0 = sqrt_nonneg _
+
+  pub HH : hill l r b ≡ true → H * H ≡ 𝕣 b * 𝕣 b - c
+  HH = gg w l r b f v a vp ap_ lr good.1 good.2 good.3
+
+  -- Squares of numbers of the same sign are in their order.
+  pub grow : (x y : ℝ) → 𝟘 ≤ x → x ≤ y → x * x ≤ y * y
+  grow x y x0 xy = lin (times_nonneg (y - x) (y + x) (lin xy (reify atom) unfold follows in tt) (lin (x0 & xy) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+  shrink : (x y : ℝ) → x ≤ y → y ≤ 𝟘 → y * y ≤ x * x
+  shrink x y xy y0 = lin (times_nonneg (y - x) (neg y - x) (lin xy (reify atom) unfold follows in tt) (lin (y0 & xy) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+  start_q : (q : ℚ) → neg (𝕣 f) ≤ 𝕣 q → leb (qneg f) q ≡ true
+  start_q q h = leb_yes _ _ (lin (h & of_≡ (negq f)) (reify atom) unfold follows in tt)
+
+  pub zero_q : (q : ℚ) → 𝟘 ≤ 𝕣 q → leb Q0 q ≡ true
+  zero_q q h = leb_yes _ _ h
+
+  -- Above the excluded levels, for a rational above x.
+  pub above_q : (x : ℝ) (q : ℚ) → x ≤ 𝕣 q → neg (𝕣 f) ≤ x → 𝟘 ≤ x → (hill l r b ≡ true → H ≤ x) → above l r b f q ≡ true
+  above_q x q xq fx x0 far =
+      also_yes _ _ (zero_q q (≤_trans _ _ _ x0 xq)) (also_yes _ _ (start_q q (≤_trans _ _ _ fx xq))
+        (elim (which (hill l r b)) [
+          | inr e ↦ either_left (not (hill l r b)) _ (ap not e)
+          | inl e ↦ either_right _ _ (leb_yes _ _
+              (lin (grow H (𝕣 q) H0 (≤_trans _ _ _ (far e) xq) & of_≡ (HH e) & of_≡ hollow_as & of_≡ (rat-mul q q)) (reify atom) unfold follows in tt))
+        ]))
+
+  pub above_reads : (q : ℚ) → above l r b f q ≡ true → (𝟘 ≤ 𝕣 q) × (neg (𝕣 f) ≤ 𝕣 q) × (hill l r b ≡ true → H ≤ 𝕣 q)
+  above_reads q e =
+      let (e0, e') = both_true _ _ e in
+      let (e1, e2) = both_true _ _ e' in
+      let q0 = leb_true _ _ e0 in
+      (q0, lin (leb_true _ _ e1 & of_≡ (negq f)) (reify atom) unfold follows in tt,
+       λ eh. elim (one_true _ _ e2) [
+         | inl bad ↦ absurd (clash _ eh (elim (which (hill l r b)) [
+             | inr e ↦ e
+             | inl e ↦ absurd (false≢true (sym (ap not e) ∙ bad))
+           ]))
+         | inr (_, h) ↦ ≤_of_squares ℝ_algebra H (𝕣 q) q0
+             (lin (leb_true _ _ h & of_≡ (HH eh) & of_≡ hollow_as & of_≡ (rat-mul q q)) (reify atom) unfold follows in tt)
+       ])
+
+  -- A level that starts at -f, and either is past the excluded ones above 0 or below 0
+  -- is at most -H, fits.
+  pub fits : (x : ℝ) → neg (𝕣 f) ≤ x → (hill l r b ≡ true → H * H ≤ x * x) → Fit w l r b f v a vp ap_ lr good.1 x
+  fits x fx far =
+      let ba' = ba w l r b f v a vp ap_ lr good.1 good.2 good.3 in
+      let fa' = fa w l r b f v a vp ap_ lr good.1 good.2 good.3 in
+      let af' = af w l r b f v a vp ap_ lr good.1 good.2 good.3 in
+      let rv' = rv w l r b f v a vp ap_ lr good.1 good.2 good.3 in
+      let fv' = fv w l r b f v a vp ap_ lr good.1 good.2 good.3 in
+      let bv' = bv w l r b f v a vp ap_ lr good.1 good.2 good.3 in
+      opened w l r a v b f ap_ lr ba' fa' af' rv' fv' bv' x (lin (fx & fa') (reify atom) unfold follows in tt) fx
+        (λ b0'. elim (which (hill l r b)) [
+          | inr h ↦ flat_ground w l r a v b f ap_ lr ba' fa' af' rv' fv' bv' h x b0'
+          | inl h ↦ steep_beyond w l r a v b f ap_ lr ba' fa' af' rv' fv' bv' h x (far h) b0'
+        ])
+
+  -- What a question asked of a rational says, by the kind of the mode.
+  pub ask_1 : (n : ℕ) (q : ℚ) → eqb n 1 ≡ true → ask n s v a q ≡ leb (qneg f) q
+  ask_1 n q e = pick_first _ _ _ e
+
+  pub ask_2 : (n : ℕ) (q : ℚ) → eqb n 1 ≡ false → eqb n 2 ≡ true → ask n s v a q ≡ reach_high w l r v a b f q
+  ask_2 n q e1 e2 = pick_second _ _ _ e1 ∙ pick_first _ _ _ e2
+
+  pub ask_7 : (n : ℕ) (q : ℚ) → eqb n 1 ≡ false → eqb n 2 ≡ false → eqb n 7 ≡ true → ask n s v a q ≡ above l r b f q
+  ask_7 n q e1 e2 e7 = pick_second _ _ _ e1 ∙ pick_second _ _ _ e2 ∙ pick_first _ _ _ e7
+
+  pub ask_held : (n : ℕ) (q : ℚ) → eqb n 1 ≡ false → eqb n 2 ≡ false → eqb n 7 ≡ false → ltb n 5 ≡ true
+      → ask n s v a q ≡ reach_held (eqb n 4) w l r a f q
+  ask_held n q e1 e2 e7 e5 = pick_second _ _ _ e1 ∙ pick_second _ _ _ e2 ∙ pick_second _ _ _ e7 ∙ pick_first _ _ _ e5
+
+  pub ask_ramp : (n : ℕ) (q : ℚ) → eqb n 1 ≡ false → eqb n 2 ≡ false → eqb n 7 ≡ false → ltb n 5 ≡ false
+      → ask n s v a q ≡ reach_ramp (eqb n 6) w l r a b f q
+  ask_ramp n q e1 e2 e7 e5 = pick_second _ _ _ e1 ∙ pick_second _ _ _ e2 ∙ pick_second _ _ _ e7 ∙ pick_second _ _ _ e5
+
+  pub after_yes : (q : ℚ) → (𝟘 ≤ 𝕣 q) ⊎ (𝕣 q * 𝕣 q ≤ 𝕣 a * 𝕣 a - c) → held_after l r a q ≡ true
+  after_yes q side = elim side [
+      | inl h ↦ either_left _ _ (zero_q q h)
+      | inr h ↦ either_right _ _ (leb_yes _ _ (lin (h & of_≡ junction_is & of_≡ (rat-mul q q)) (reify atom) unfold follows in tt))
+    ]
+
+  after_reads : (q : ℚ) → held_after l r a q ≡ true → (𝟘 ≤ 𝕣 q) ⊎ (𝕣 q * 𝕣 q ≤ 𝕣 a * 𝕣 a - c)
+  after_reads q e = elim (one_true _ _ e) [
+      | inl h ↦ inl (leb_true _ _ h)
+      | inr (_, h) ↦ inr (lin (leb_true _ _ h & of_≡ junction_is & of_≡ (rat-mul q q)) (reify atom) unfold follows in tt)
+    ]
+
+  bent_reads : (q : ℚ) → held_past r a q ≡ true → Bent (𝕣 q)
+  bent_reads q e =
+      let e1 : 𝕣 (q ⊠ q ⊞ (1 // 2) ⊠ a ⊠ q ⊞ r) ≡ 𝕣 q * 𝕣 q + ½ * 𝕣 a * 𝕣 q + 𝕣 r = simp (rat-add, rat-mul) refl in
+      let e2 : 𝕣 ((4 // 1) ⊠ q ⊞ a) ≡ rat (4 // 1) * 𝕣 q + 𝕣 a = simp (rat-add, rat-mul) refl in
+      elim (one_true _ _ e) [
+        | inl h ↦ inl (lin (leb_true _ _ h & of_≡ e1) (reify atom) unfold follows in tt)
+        | inr (_, h) ↦ inr (lin (leb_true _ _ h & of_≡ e2) (reify atom) unfold follows in tt)
+      ]
+
+  bent_no : (q : ℚ) → held_past r a q ≡ false → Bent (𝕣 q) → ⊥
+  bent_no q e side =
+      let e1 : 𝕣 (q ⊠ q ⊞ (1 // 2) ⊠ a ⊠ q ⊞ r) ≡ 𝕣 q * 𝕣 q + ½ * 𝕣 a * 𝕣 q + 𝕣 r = simp (rat-add, rat-mul) refl in
+      let e2 : 𝕣 ((4 // 1) ⊠ q ⊞ a) ≡ rat (4 // 1) * 𝕣 q + 𝕣 a = simp (rat-add, rat-mul) refl in
+      let (n1, n2) = one_false _ _ e in
+      elim side [
+        | inl h ↦ not-lt_of_≤ _ _ (lin (h & of_≡ e1) (reify atom) unfold follows in tt) (leb_false _ _ n1)
+        | inr h ↦ not-lt_of_≤ _ _ (lin (h & of_≡ e2) (reify atom) unfold follows in tt) (leb_false _ _ n2)
+      ]
+
+  -- Past the turn at x, past it further up.
+  bent_up : (x y : ℝ) → x ≤ y → Bent x → (Bent y → ⊥) → ⊥
+  bent_up x y xy h no' =
+      bend_clash (𝕣 r) (𝕣 a) x y xy h
+        (classical (𝟘 ≤ y * y + ½ * 𝕣 a * y + 𝕣 r) _ _ (λ k. k) (λ k. absurd (no' (inl (≤_of_not-≤ _ _ k)))))
+        (λ k. no' (inl k)) (λ k. no' (inr k))
+
+  lean_up : (x y : ℝ) → x ≤ y → Lean x → (Lean y → ⊥) → ⊥
+  lean_up x y xy h no' =
+      let P = root_at w l r a ap_ lr x in
+      let R = root_at w l r a ap_ lr y in
+      let c0 : 𝟘 ≤ c = lin lr (reify atom) unfold follows in tt in
+      let p0 = sqrt_nonneg (c + x * x) in
+      let r0 = sqrt_nonneg (c + y * y) in
+      let PP : P * P ≡ c + x * x = sqrt-mul-sqrt_of_nonneg _ (lin (c0 & square_nonneg ℝ_algebra x) (reify atom) unfold follows in tt) in
+      let RR : R * R ≡ c + y * y = sqrt-mul-sqrt_of_nonneg _ (lin (c0 & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt) in
+      let px : neg x ≤ P = ≤_of_squares ℝ_algebra (neg x) P p0 (lin (of_≡ PP & c0) (reify atom) unfold follows in tt) in
+      let ry : y ≤ R = ≤_of_squares ℝ_algebra y R r0 (lin (of_≡ RR & c0) (reify atom) unfold follows in tt) in
+      let (up, down) = root_step c x y c0 xy in
+      lean_clash (𝕣 l + 𝕣 r) (P + x) (P - x) (R + y) (R - y) (lin px (reify atom) unfold follows in tt) (lin ry (reify atom) unfold follows in tt)
+        up down (to_≡ (lin (of_≡ PP & of_≡ RR) (reify atom) unfold follows in tt))
+        (elim h [
+          | inl k ↦ inl (lin (k & k & k & k & k & k & k & k & multiple (rat (4 // 1)) (of_≡ PP)) (reify atom) unfold follows in tt)
+          | inr k ↦ inr (lin (k & k & multiple (rat (2 // 1)) (of_≡ PP)) (reify atom) unfold follows in tt)
+        ])
+        (λ k. no' (inl (lin (k & multiple (rat (4 // 1)) (of_≡ RR)) (reify atom) unfold follows in tt)))
+        (λ k. no' (inr (lin (k & multiple (rat (2 // 1)) (of_≡ RR)) (reify atom) unfold follows in tt)))
+
+  -- A rational and a level below 0 on its right have squares in the other order.
+  apart : (q : ℚ) (x : ℝ) → 𝕣 q < x → x ≤ 𝟘 → 𝕣 q * 𝕣 q ≤ x * x → ⊥
+  apart q x qx x0 h =
+      let k : neg (𝕣 q) ≤ neg x = ≤_of_squares ℝ_algebra (neg (𝕣 q)) (neg x) (lin x0 (reify atom) unfold follows in tt) (lin h (reify atom) unfold follows in tt) in
+      not-lt_of_≤ _ _ (lin k (reify atom) unfold follows in tt) qx
+
+  held_reads : (t : Bool) (q : ℚ) → reach_held t w l r a f q ≡ true
+      → (𝟘 ≤ 𝕣 q) ⊎ ((𝕣 q * 𝕣 q ≤ 𝕣 a * 𝕣 a - c) ⊎ ((leb (twice a w) (held_area l r a q) ≡ true) ⊎ ((t ≡ true) × Bent (𝕣 q))))
+  held_reads t q e = elim (one_true _ _ ((both_true _ _ e).1)) [
+      | inl h ↦ elim (after_reads q h) [ | inl k ↦ inl k | inr k ↦ inr (inl k) ]
+      | inr (_, h) ↦ elim (one_true _ _ h) [
+          | inl k ↦ inr (inr (inl k))
+          | inr (_, k) ↦ let (et, p) = both_true _ _ k in inr (inr (inr (et, bent_reads q p)))
+        ]
+    ]
+
+  pub held_says : (t : Bool) (q : ℚ) → neg (𝕣 f) ≤ 𝕣 q → (held_after l r a q ≡ true) ⊎ ((t ≡ true) × (held_past r a q ≡ true))
+      → reach_held t w l r a f q ≡ true
+  held_says t q fq side = also_yes _ _ (start_q q fq) (elim side [
+      | inl h ↦ either_left _ _ h
+      | inr (et, h) ↦ either_right _ _ (either_right _ _ (also_yes _ _ et h))
+    ])
+
+  hollow_reads : (q : ℚ) → hill l r b ≡ true → leb (q ⊠ q) (hollow l r b) ≡ true → 𝕣 q * 𝕣 q ≤ H * H
+  hollow_reads q e h = lin (leb_true _ _ h & of_≡ (HH e) & of_≡ hollow_as & of_≡ (rat-mul q q)) (reify atom) unfold follows in tt
+
+  pub ramp_reads : (t : Bool) (q : ℚ) → reach_ramp t w l r a b f q ≡ true
+      → (𝟘 ≤ 𝕣 q) ⊎ ((𝕣 q * 𝕣 q ≤ 𝕣 a * 𝕣 a - c)
+        × (((hill l r b ≡ true) × (𝕣 q * 𝕣 q ≤ H * H)) ⊎ ((ramp_ge w l r q ≡ true) ⊎ ((t ≡ true) × Lean (𝕣 q)))))
+  ramp_reads t q e =
+      let (i, e') = both_true _ _ e in
+      elim (after_reads q ((both_true _ _ i).1)) [
+        | inl k ↦ inl k
+        | inr j ↦ elim (one_true _ _ e') [
+            | inl h ↦ elim (one_true _ _ h) [
+                | inl k ↦ inl (leb_true _ _ k)
+                | inr (_, k) ↦ let (eh, g) = both_true _ _ k in inr (j, inl (eh, hollow_reads q eh g))
+              ]
+            | inr (_, h) ↦ elim (one_true _ _ h) [
+                | inl k ↦ inr (j, inr (inl k))
+                | inr (_, k) ↦ let (et, p) = both_true _ _ k in inr (j, inr (inr (et, ramp_past_yes w l r a ap_ lr q p)))
+              ]
+          ]
+      ]
+
+  pub ramp_says : (t : Bool) (q : ℚ) → neg (𝕣 f) ≤ 𝕣 q → held_after l r a q ≡ true
+      → (leb Q0 q ≡ true) ⊎ (((hill l r b ≡ true) × (𝕣 q * 𝕣 q ≤ H * H)) ⊎ ((t ≡ true) × (ramp_past l r q ≡ true)))
+      → reach_ramp t w l r a b f q ≡ true
+  ramp_says t q fq inside side = also_yes _ _ (also_yes _ _ (start_q q fq) inside) (elim side [
+      | inl h ↦ either_left _ _ (either_left _ _ h)
+      | inr k ↦ elim k [
+          | inl (eh, h) ↦ either_left _ _ (either_right _ _ (also_yes _ _ eh
+              (leb_yes _ _ (lin (h & of_≡ (HH eh) & of_≡ hollow_as & of_≡ (rat-mul q q)) (reify atom) unfold follows in tt))))
+          | inr (et, h) ↦ either_right _ _ (either_right _ _ (also_yes _ _ et h))
+        ]
+    ])
+
+  -- An area test at a rational level below 0 is about the area there.
+  held_covers : (q : ℚ) → 𝕣 q ≤ 𝟘 → 𝕣 a * 𝕣 a ≤ c + 𝕣 q * 𝕣 q → leb (twice a w) (held_area l r a q) ≡ true → 𝕣 w ≤ F (𝕣 q)
+  held_covers q q0 big e =
+      let two : 𝟘 < rat (2 // 1) * 𝕣 a = less_by _ _ _ _ ap_ (lin a0 (reify atom) unfold follows in tt) in
+      mul_cancel ℝ_algebra _ _ (rat (2 // 1) * 𝕣 a) (λ bad. not-lt_of_≤ _ _ bad two)
+        (lin (held_yes w l r a ap_ lr q e & of_≡ (held_is (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 q) (≤_trans _ _ _ q0 a0) big)) (reify atom) unfold follows in tt)
+
+  ramp_covers : (q : ℚ) → 𝕣 q ≤ 𝟘 → 𝕣 q * 𝕣 q ≤ 𝕣 a * 𝕣 a - c → ramp_ge w l r q ≡ true → 𝕣 w ≤ F (𝕣 q)
+  ramp_covers q q0 small e =
+      lin (ramp_yes w l r a ap_ lr q e & of_≡ (ramp_area (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr (𝕣 q) (≤_trans _ _ _ q0 a0)
+        (lin small (reify atom) unfold follows in tt))) (reify atom) unfold follows in tt
+
+  mod _ (n : ℕ) (solved : Solved v a vp ap_ n s) where
+
+    abbrev Y : ℝ
+    Y = solved.2
+
+    abbrev fitY : Fit w l r b f v a vp ap_ lr good.1 Y
+    fitY = solved.3
+
+    -- The level sought is at most x when every rational above x is past it,
+    pub past_all : (x : ℝ) → ((q : ℚ) → x < 𝕣 q → ask n s v a q ≡ true) → Y ≤ x
+    past_all x h = up_to x Y (λ q xq. solved.7 q (h q xq))
+
+    -- and at least x when no rational below x is.
+    pub short_of : (x : ℝ) → ((q : ℚ) → 𝕣 q < x → ask n s v a q ≡ true → ⊥) → x ≤ Y
+    short_of x h = down_to x Y (λ q qx. solved.6 q (elim (which (ask n s v a q)) [
+        | inl e ↦ absurd (h q qx e)
+        | inr e ↦ e
+      ]))
+
+    -- Or when the area falls short at x, and covers what is asked at each rational before
+    -- x that is past the level sought.
+    pub short_by : (x : ℝ) → F x < 𝕣 w → ((q : ℚ) → 𝕣 q < x → ask n s v a q ≡ true → 𝕣 w ≤ F (𝕣 q)) → x ≤ Y
+    short_by x low h = le_of_not_lt _ _ (λ Yx. not-lt_of_≤ _ _
+        (from_below F (𝕣 w) x Y Yx (area_uniform (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr Y x (≤_of_< _ _ Yx)) (λ q Yq qx.
+          elim (which (ask n s v a q)) [
+            | inl e ↦ h q qx e
+            | inr e ↦ absurd (not-lt_of_≤ _ _ (solved.6 q e) Yq)
+          ])) low)
+
+    covered : (x : ℝ) → neg (𝕣 f) ≤ x → (hill l r b ≡ true → H * H ≤ x * x) → Beyond n s x → 𝕣 w ≤ F x → Y ≤ x
+    covered x fx far beyond hit = le_of_not_lt _ _ (λ xY. solved.8 x (fits x fx far) beyond xY hit)
+
+    never : either (eqb n 2) (eqb n 7) ≡ false → (x : ℝ) → Beyond n s x
+    never e x bad = absurd (clash _ bad e)
+
+    mod _ (x : ℝ) (start up far quick hit run near loose past : Bool) (reads : Reading x start up far quick hit near loose past) where
+
+      abbrev said : Bool
+      said = answer n start up far quick hit run near loose past
+
+      nonpos : (up ≡ false → ⊥) → 𝟘 ≤ x
+      nonpos h = reads.1.0 (yes_unless up h)
+
+      square_of : (q : ℚ) → x < 𝕣 q → 𝕣 q ≤ 𝟘 → 𝕣 q * 𝕣 q ≤ x * x
+      square_of q xq q0 = shrink x (𝕣 q) (≤_of_< _ _ xq) q0
+
+      side_of : (q : ℚ) → (leb Q0 q ≡ true) ⊎ (𝕣 q ≤ 𝟘)
+      side_of q = elim (which (leb Q0 q)) [ | inl e ↦ inl e | inr e ↦ inr (≤_of_< _ _ (leb_false _ _ e)) ]
+
+      steep : loose ≡ false → hill l r b ≡ true → H * H ≤ x * x
+      steep el eh =
+          let ba' = ba w l r b f v a vp ap_ lr good.1 good.2 good.3 in
+          let b0 = ≤_of_< _ _ ((hill_yes l r b eh).0) in
+          lin (reads.6.1 el & of_≡ (HH eh) & times_nonneg (𝕣 a - 𝕣 b) (𝕣 a + 𝕣 b) (lin ba' (reify atom) unfold follows in tt) (lin (b0 & a0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+      pub yes_held : eqb n 1 ≡ false → eqb n 2 ≡ false → eqb n 7 ≡ false → ltb n 5 ≡ true
+          → start ≡ true → either up (either loose (either hit (also (eqb n 4) past))) ≡ true → Y ≤ x
+      yes_held e1 e2 e7 e5 es e =
+          let fx = reads.0.0 es in
+          let asks : (q : ℚ) → x < 𝕣 q → (𝕣 q ≤ 𝟘 → (𝕣 q * 𝕣 q ≤ 𝕣 a * 𝕣 a - c) ⊎ ((eqb n 4 ≡ true) × (held_past r a q ≡ true))) → ask n s v a q ≡ true
+            = λ q xq h. ask_held n q e1 e2 e7 e5 ∙ held_says (eqb n 4) q (≤_trans _ _ _ fx (≤_of_< _ _ xq)) (elim (side_of q) [
+                | inl k ↦ inl (either_left _ _ k)
+                | inr k ↦ elim (h k) [ | inl j ↦ inl (after_yes q (inr j)) | inr j ↦ inr j ]
+              ]) in
+          elim (which up) [
+            | inl eu ↦ past_all x (λ q xq. asks q xq (λ q0. absurd (not-lt_of_≤ _ _ (≤_trans _ _ _ q0 (reads.1.0 eu)) xq)))
+            | inr eu ↦ elim (which loose) [
+                | inl el ↦ past_all x (λ q xq. asks q xq (λ q0. inl (lin (square_of q xq q0 & reads.6.0 el (reads.1.1 eu)) (reify atom) unfold follows in tt)))
+                | inr el ↦ elim (which hit) [
+                    | inl eh ↦ covered x fx (steep el) (never (rw (e2, e7) refl) x) (reads.4.0 eh)
+                    | inr eh ↦
+                      let (et, ep) = both_true _ _ (sym (ap (λ q. either q (either loose (either hit (also (eqb n 4) past)))) eu
+                        ∙ ap (λ q. either q (either hit (also (eqb n 4) past))) el ∙ ap (λ q. either q (also (eqb n 4) past)) eh) ∙ e) in
+                      let bent = ((reads.7 eu).0 el).0 ep in
+                      past_all x (λ q xq. asks q xq (λ q0. inr (et, yes_unless _ (λ no'. bent_up x (𝕣 q) (≤_of_< _ _ xq) bent (bent_no q no')))))
+                  ]
+              ]
+          ]
+
+      pub yes_ramp : eqb n 1 ≡ false → eqb n 2 ≡ false → eqb n 7 ≡ false → ltb n 5 ≡ false
+          → start ≡ true → either up (also loose (either near (either hit (also (eqb n 6) past)))) ≡ true → Y ≤ x
+      yes_ramp e1 e2 e7 e5 es e =
+          let fx = reads.0.0 es in
+          elim (which up) [
+            | inl eu ↦ past_all x (λ q xq. ask_ramp n q e1 e2 e7 e5
+                ∙ ramp_says (eqb n 6) q (≤_trans _ _ _ fx (≤_of_< _ _ xq)) (after_yes q (inl (≤_trans _ _ _ (reads.1.0 eu) (≤_of_< _ _ xq))))
+                    (inl (zero_q q (≤_trans _ _ _ (reads.1.0 eu) (≤_of_< _ _ xq)))))
+            | inr eu ↦
+              let x0 = reads.1.1 eu in
+              let (el, e') = both_true _ _ (sym (ap (λ q. either q (also loose (either near (either hit (also (eqb n 6) past))))) eu) ∙ e) in
+              let small = reads.6.0 el x0 in
+              let asks : (q : ℚ) → x < 𝕣 q → (𝕣 q ≤ 𝟘 → ((hill l r b ≡ true) × (𝕣 q * 𝕣 q ≤ H * H)) ⊎ ((eqb n 6 ≡ true) × (ramp_past l r q ≡ true)))
+                  → ask n s v a q ≡ true
+                = λ q xq h. ask_ramp n q e1 e2 e7 e5 ∙ ramp_says (eqb n 6) q (≤_trans _ _ _ fx (≤_of_< _ _ xq))
+                    (elim (side_of q) [
+                      | inl k ↦ either_left _ _ k
+                      | inr k ↦ after_yes q (inr (lin (square_of q xq k & small) (reify atom) unfold follows in tt))
+                    ])
+                    (elim (side_of q) [ | inl k ↦ inl k | inr k ↦ inr (h k) ]) in
+              elim (which near) [
+                | inl en ↦
+                  let (eh, hx) = reads.5.0 en x0 in
+                  past_all x (λ q xq. asks q xq (λ q0. inl (eh, lin (square_of q xq q0 & grow (neg x) H (lin x0 (reify atom) unfold follows in tt) (lin hx (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)))
+                | inr en ↦ elim (which hit) [
+                    | inl eh ↦ covered x fx (λ k. lin (grow H (neg x) H0 (lin (reads.5.1 en x0 k) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+                        (never (rw (e2, e7) refl) x) (reads.4.0 eh)
+                    | inr eh ↦
+                      let (et, ep) = both_true _ _ (sym (ap (λ q. either q (either hit (also (eqb n 6) past))) en
+                        ∙ ap (λ q. either q (also (eqb n 6) past)) eh) ∙ e') in
+                      let lean = ((reads.7 eu).1 el).0 ep in
+                      past_all x (λ q xq. asks q xq (λ q0. inr (et, yes_unless _ (λ no'. lean_up x (𝕣 q) (≤_of_< _ _ xq) lean (ramp_past_no w l r a ap_ lr q no')))))
+                  ]
+              ]
+          ]
+
+      pub yes_gap : eqb n 1 ≡ false → eqb n 2 ≡ false → eqb n 7 ≡ true → also start (also up far) ≡ true → Y ≤ x
+      yes_gap e1 e2 e7 e =
+          let (es, e') = both_true _ _ e in
+          let (eu, ef) = both_true _ _ e' in
+          let x0 = reads.1.0 eu in
+          past_all x (λ q xq. ask_7 n q e1 e2 e7 ∙ above_q x q (≤_of_< _ _ xq) (reads.0.0 es) x0 (reads.2.0 ef x0))
+
+      pub yes_high : eqb n 2 ≡ true → start ≡ true → up ≡ true → far ≡ true → hit ≡ true → Y ≤ x
+      yes_high e2 es eu ef eh =
+          let fx = reads.0.0 es in
+          let x0 = reads.1.0 eu in
+          let past = reads.2.0 ef x0 in
+          covered x fx (λ k. grow H x H0 (past k)) (λ _ q xq. above_q x q (≤_of_< _ _ xq) fx x0 past) (reads.4.0 eh)
+
+      pub no_start : start ≡ false → x ≤ Y
+      no_start e = ≤_trans _ _ _ (reads.0.1 e) fitY.1
+
+      -- Above 0 and past the excluded levels, or not.
+      pub no_above : ((q : ℚ) → ask n s v a q ≡ true → above l r b f q ≡ true) → also start (also up far) ≡ false → x ≤ Y
+      no_above h e = elim (both_false _ _ e) [
+          | inl es ↦ no_start es
+          | inr (_, e') ↦ elim (both_false _ _ e') [
+              | inl eu ↦ short_of x (λ q qx eq. not-lt_of_≤ _ _ (≤_trans _ _ _ (reads.1.1 eu) ((above_reads q (h q eq)).0)) qx)
+              | inr (_, ef) ↦ let (eh, xH) = reads.2.1 ef in
+                short_of x (λ q qx eq. not-lt_of_≤ _ _ (≤_trans _ _ _ xH ((above_reads q (h q eq)).2 eh)) qx)
+            ]
+        ]
+
+      pub no_high : eqb n 1 ≡ false → eqb n 2 ≡ true → up ≡ true → quick ≡ false → hit ≡ false → x ≤ Y
+      no_high e1 e2 eu ek eh =
+          let x0 = reads.1.0 eu in
+          short_by x (reads.4.1 eh) (λ q qx eq.
+            let (ea, h) = both_true _ _ (sym (ask_2 n q e1 e2) ∙ eq) in
+            elim (one_true _ _ h) [
+              | inl fst_ ↦ absurd (not-lt_of_≤ _ _ (speed_order (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr x (𝕣 q) x0 ((above_reads q ea).0)
+                  (≤_trans _ _ _ (reads.3.1 ek x0) (fast_yes w l r a ap_ lr v q fst_))) qx)
+              | inr (_, k) ↦ area_yes w l r a ap_ lr q k
+            ])
+
+      pub no_held : eqb n 1 ≡ false → eqb n 2 ≡ false → eqb n 7 ≡ false → ltb n 5 ≡ true
+          → either up (either loose (either hit (also (eqb n 4) past))) ≡ false → x ≤ Y
+      no_held e1 e2 e7 e5 e =
+          let (eu, e') = one_false _ _ e in
+          let (el, e'') = one_false _ _ e' in
+          let (eh, ep) = one_false _ _ e'' in
+          let x0 = reads.1.1 eu in
+          let big = reads.6.1 el in
+          short_by x (reads.4.1 eh) (λ q qx eq.
+            let q0 = ≤_trans _ _ _ (≤_of_< _ _ qx) x0 in
+            elim (held_reads (eqb n 4) q (sym (ask_held n q e1 e2 e7 e5) ∙ eq)) [
+              | inl k ↦ absurd (not-lt_of_≤ _ _ (≤_trans _ _ _ x0 k) qx)
+              | inr h ↦ elim h [
+                  | inl k ↦ absurd (apart q x qx x0 (lin (k & big) (reify atom) unfold follows in tt))
+                  | inr h' ↦ elim h' [
+                      | inl k ↦ held_covers q q0 (lin (big & shrink (𝕣 q) x (≤_of_< _ _ qx) x0) (reify atom) unfold follows in tt) k
+                      | inr (et, k) ↦ absurd (bent_up (𝕣 q) x (≤_of_< _ _ qx) k (((reads.7 eu).0 el).1 (elim (both_false _ _ ep) [
+                          | inl bad ↦ absurd (clash _ et bad)
+                          | inr (_, j) ↦ j
+                        ])))
+                    ]
+                ]
+            ])
+
+      pub no_ramp : eqb n 1 ≡ false → eqb n 2 ≡ false → eqb n 7 ≡ false → ltb n 5 ≡ false
+          → either up (also loose (either near (either hit (also (eqb n 6) past)))) ≡ false → x ≤ Y
+      no_ramp e1 e2 e7 e5 e =
+          let (eu, e') = one_false _ _ e in
+          let x0 = reads.1.1 eu in
+          let told = λ (q : ℚ) (eq : ask n s v a q ≡ true). ramp_reads (eqb n 6) q (sym (ask_ramp n q e1 e2 e7 e5) ∙ eq) in
+          elim (both_false _ _ e') [
+            | inl el ↦ short_of x (λ q qx eq. elim (told q eq) [
+                | inl k ↦ not-lt_of_≤ _ _ (≤_trans _ _ _ x0 k) qx
+                | inr (k, _) ↦ apart q x qx x0 (lin (k & reads.6.1 el) (reify atom) unfold follows in tt)
+              ])
+            | inr (el, e'') ↦
+              let (en, e3) = one_false _ _ e'' in
+              let (eh, ep) = one_false _ _ e3 in
+              short_by x (reads.4.1 eh) (λ q qx eq.
+                let q0 = ≤_trans _ _ _ (≤_of_< _ _ qx) x0 in
+                elim (told q eq) [
+                  | inl k ↦ absurd (not-lt_of_≤ _ _ (≤_trans _ _ _ x0 k) qx)
+                  | inr (small, h) ↦ elim h [
+                      | inl (ek, k) ↦ absurd (apart q x qx x0 (≤_trans _ _ _ k
+                          (lin (grow H (neg x) H0 (lin (reads.5.1 en x0 ek) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)))
+                      | inr h' ↦ elim h' [
+                          | inl k ↦ ramp_covers q q0 small k
+                          | inr (et, k) ↦ absurd (lean_up (𝕣 q) x (≤_of_< _ _ qx) k (((reads.7 eu).1 el).1 (elim (both_false _ _ ep) [
+                              | inl bad ↦ absurd (clash _ et bad)
+                              | inr (_, j) ↦ j
+                            ])))
+                        ]
+                    ]
+                ])
+          ]

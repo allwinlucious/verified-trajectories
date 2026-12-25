@@ -1,0 +1,142 @@
+-- The limit on the acceleration as it is halved: what stays true, and what the end says of the motion.
+from Rattle.fixed_duration_general.specs use Attained, Denied, Fits, floor_limit, Halving, Inputs, Lowest, Needed, Right, Row, Step, Told, Tried, Whole
+from Rattle.fixed_duration_general.specs.Contract use Impossible, Refused
+from Rattle.fixed_duration_general.specs.Solve use peak
+from Rattle.fixed_duration_general.specs.Lemmas.Halved use low_enough, low_pos, at_floor, below_cap, cap, deep, half_is, peak_is, stop, stop_is
+from Rattle.fixed_duration_general.specs.Lemmas.Lowered use denied
+from Rattle.fixed_duration_general.specs.Lemmas.Total use impossible
+from Rattle.fixed_duration_general.types use solve-Reason
+from Rattle.position_jerk_general.specs.Contract use Limit, Within
+from Rattle.position_jerk_general.specs.Solve use value
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by, negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F, le_mono
+from Rattle.position_jerk_general.specs.Lemmas.Input use inside, ranged
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_of_<
+from reals.Rational.Rat use ℚ, leb, ◌//◌, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
+from reals.Solver.Order use neg-≤-abs, ≤-abs
+from Prim.Native.Nat use ℕ, ◌^◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌-◌ as ◌∸◌
+from RattleGenerated.Prelude use Err, Ok, Result
+from std.Bool use false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- The numbers of a half.
+pub half_facts : (p : ℕ) → stop ≦ p → p ≪ cap
+    → (F (p ∸ 2 ^ 52) ≤ F p) × (rat (1 // 2) * F p ≡ F (p ∸ 2 ^ 52)) × (1 // (2 ^ 500) ≼ value (p ∸ 2 ^ 52)) × (𝟘 ≤ F (p ∸ 2 ^ 52))
+half_facts p low c =
+    let twice = half_is p low c in
+    let least : floor_limit ≤ F (p ∸ 2 ^ 52) = lin (le_mono (stop ∸ 2 ^ 52) (p ∸ 2 ^ 52) omega omega & of_≡ stop_is & of_≡ (half_is stop omega omega)) (reify atom) unfold follows in tt in
+    let some_ : 𝟘 ≤ floor_limit = lin tt (reify atom) unfold follows in tt in
+    (le_mono (p ∸ 2 ^ 52) p omega omega, to_≡ (lin (of_≡ twice) (reify atom) unfold follows in tt),
+     rat_reflects _ _ (≤_trans _ _ _ (rat_mono _ _ deep) least), ≤_trans _ _ _ some_ least)
+
+pub start_halving : (a : ℕ) (need : ℚ) → a ≪ 2 ^ 64 → Limit a → (a ≪ cap) × Halving a need a
+start_halving a need a64 ok = (below_cap a a64 ok, (omega, rat_reflects _ _ (≤_refl _), rat_reflects _ _ (≤_trans _ _ _ (rat_mono _ _ low_enough) (rat_mono _ _ ok.0)), inl refl))
+
+pub step_down : (a : ℕ) (need : ℚ) (p : ℕ) → a ≪ cap → Halving a need p → stop ≦ p → leb need (value (p ∸ 2 ^ 52)) ≡ true → Halving a need (p ∸ 2 ^ 52)
+step_down a need p c (pa, va, _, _) low t =
+    let (less, _, least, _) = half_facts p low omega in
+    (omega, rat_reflects _ _ (≤_trans _ _ _ less (rat_mono _ _ va)), least, inr (rat_reflects _ _ (leb_true _ _ t)))
+
+pub done_low : (a : ℕ) (need : ℚ) (p : ℕ) → Halving a need p → p ≪ stop → Lowest a need p
+done_low a need p h low = (h, inl (at_floor p low))
+
+pub done_need : (a : ℕ) (need : ℚ) (p : ℕ) → a ≪ cap → Halving a need p → stop ≦ p → leb need (value (p ∸ 2 ^ 52)) ≡ false → Lowest a need p
+done_need a need p c h low t = (h, inr (lin (≤_of_< _ _ (leb_false _ _ t) & of_≡ ((half_facts p low (omega h.0)).1)) (reify atom) unfold follows in tt))
+
+pub within_of : (x p : ℕ) → abs (F x) ≤ F p → Within x p
+within_of x p h =
+    (rat_reflects _ _ (lin (h & neg-≤-abs ℝ_algebra (F x) & of_≡ (negq (value p))) (reify atom) unfold follows in tt), rat_reflects _ _ (≤_trans _ _ _ (≤-abs ℝ_algebra (F x)) h))
+
+abbrev need_of : (b f j t : ℕ) → ℚ
+need_of b f j t = peak (value b) (value f) ⊞ value j ⊠ value t
+
+need_is : (b f j t : ℕ) → 𝕣 (need_of b f j t) ≡ 𝕣 (peak (value b) (value f)) + F j * F t
+need_is b f j t = simp (rat-add, rat-mul) refl
+
+mod _ (d u b w f v a j t : ℕ) (ok : Inputs d u b w f v a j) (t0 : 𝟘 ≤ F t) where
+
+  j0 : 𝟘 < F j
+  j0 = less_by _ _ _ _ low_pos (lin (ranged j ok.10).0 (reify atom) unfold follows in tt)
+
+  jt : 𝟘 ≤ F j * F t
+  jt = lin (≤_of_< _ _ j0 ✕ t0) (reify atom) unfold follows in tt
+
+  pub fits_start : (p : ℕ) → Halving a (need_of b f j t) p → Fits b f a p
+  fits_start p (pa, va, least, side) =
+      let (kb, kf, _) = peak_is (value b) (value f) in
+      let roomy : (x : ℕ) → Within x a → abs (F x) ≤ 𝕣 (peak (value b) (value f)) → Within x p = λ x wx small. elim side [
+          | inl e ↦ subst (Within x) (sym e) wx
+          | inr n ↦ within_of x p (lin (small & jt & rat_mono _ _ n & of_≡ (need_is b f j t)) (reify atom) unfold follows in tt)
+        ] in
+      (least, va, roomy b ok.13 kb, roomy f ok.14 kf)
+
+  abbrev Capped : ℝ → Type 0
+  Capped x = (x ≤ floor_limit) ⊎ Attained (F b) (F f) (F j) (F t) x
+
+  pub capped_start : (p : ℕ) → Lowest a (need_of b f j t) p → Capped (rat (1 // 2) * F p)
+  capped_start p (_, end) = elim end [
+      | inl h ↦ inl h
+      | inr h ↦ inr (elim (peak_is (value b) (value f)).2 [
+          | inl k ↦ inl (lin (h & k & of_≡ (need_is b f j t)) (reify atom) unfold follows in tt)
+          | inr k ↦ inr (lin (h & k & of_≡ (need_is b f j t)) (reify atom) unfold follows in tt)
+        ])
+    ]
+
+  pub denied_all : (p : ℕ) → Halving a (need_of b f j t) p → (why : solve-Reason) → Right d u b w f v p j t (Err why) → Denied d u b w f v a j t why
+  denied_all p (_, _, _, side) why h =
+      let (kb, kf, _) = peak_is (value b) (value f) in
+      denied (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) (F t) (Step t) (F p) (≤_of_< _ _ j0) t0 (λ bad. not-lt_of_≤ _ _ bad j0) (λ s st. st.0)
+        (elim side [
+          | inl e ↦ inl (lin (of_≡ (ap F e)) (reify atom) unfold follows in tt)
+          | inr n ↦ inr (lin (kb & rat_mono _ _ n & of_≡ (need_is b f j t)) (reify atom) unfold follows in tt, lin (kf & rat_mono _ _ n & of_≡ (need_is b f j t)) (reify atom) unfold follows in tt)
+        ]) why h
+
+  -- The half of a limit that both end accelerations keep.
+  pub fits_half : (p : ℕ) → Fits b f a p → p ≪ cap → stop ≦ p → leb (peak (value b) (value f)) (value (p ∸ 2 ^ 52)) ≡ true → Fits b f a (p ∸ 2 ^ 52)
+  fits_half p (_, va, _, _) c low t' =
+      let (less, _, least, _) = half_facts p low c in
+      let (kb, kf, _) = peak_is (value b) (value f) in
+      let k = leb_true _ _ t' in
+      (least, rat_reflects _ _ (≤_trans _ _ _ less (rat_mono _ _ va)), within_of b _ (≤_trans _ _ _ kb k), within_of f _ (≤_trans _ _ _ kf k))
+
+  pub capped_half : (p : ℕ) → p ≪ cap → stop ≦ p → Capped (rat (1 // 2) * F p) → Capped (rat (1 // 2) * F (p ∸ 2 ^ 52))
+  capped_half p c low h =
+      let (less, _, _, _) = half_facts p low c in
+      elim h [
+        | inl k ↦ inl (lin (less & k) (reify atom) unfold follows in tt)
+        | inr k ↦ inr (elim k [ | inl y ↦ inl (lin (less & y) (reify atom) unfold follows in tt) | inr y ↦ inr (lin (less & y) (reify atom) unfold follows in tt) ])
+      ]
+
+  abbrev Kept : ℕ × ℕ × Row × Row → Type 1
+  Kept x = Tried d u b w f v a j t (Ok x)
+
+  tell : (x : ℕ × ℕ × Row × Row) → Kept x
+      → ((rat (1 // 2) * F x.0 ≤ floor_limit) ⊎ (rat (1 // 2) * F x.0 ≤ abs (F b)) ⊎ (rat (1 // 2) * F x.0 ≤ abs (F f))
+          ⊎ Impossible (F d) (F u) (F b) (F w) (F f) (F v) (rat (1 // 2) * F x.0) (F j) (F t) (Step t))
+      → Whole d u b w f v a j t x
+  tell x (c, fits, capped, right, _) needed = ((rat_mono _ _ fits.1, capped, needed), right)
+
+  pub told_low : (x : ℕ × ℕ × Row × Row) → Kept x → x.0 ≪ stop → Whole d u b w f v a j t x
+  told_low x kept low = tell x kept (inl (at_floor x.0 low))
+
+  pub told_ends : (x : ℕ × ℕ × Row × Row) → Kept x → stop ≦ x.0 → leb (peak (value b) (value f)) (value (x.0 ∸ 2 ^ 52)) ≡ false → Whole d u b w f v a j t x
+  told_ends x kept low t' =
+      let h = ≤_of_< _ _ (leb_false _ _ t') in
+      let e = (half_facts x.0 low kept.0).1 in
+      tell x kept (inr (elim (peak_is (value b) (value f)).2 [
+        | inl k ↦ inl (lin (h & k & of_≡ e) (reify atom) unfold follows in tt)
+        | inr k ↦ inr (inl (lin (h & k & of_≡ e) (reify atom) unfold follows in tt))
+      ]))
+
+  pub told_refused : (x : ℕ × ℕ × Row × Row) → Kept x → stop ≦ x.0 → (why : solve-Reason) → Right d u b w f v (x.0 ∸ 2 ^ 52) j t (Err why) → Whole d u b w f v a j t x
+  told_refused x kept low why no_ =
+      let e = (half_facts x.0 low kept.0).1 in
+      tell x kept (inr (inr (inr (subst (λ q. Impossible (F d) (F u) (F b) (F w) (F f) (F v) q (F j) (F t) (Step t)) (sym e)
+        (impossible (F d) (F u) (F b) (F w) (F f) (F v) (F (x.0 ∸ 2 ^ 52)) (F j) (F t) (Step t) why no_)))))

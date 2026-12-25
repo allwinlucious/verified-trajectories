@@ -1,0 +1,34 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use fixed_duration_state::solve;
+
+fn main() {
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_whitespace();
+        let Some(id) = fields.next() else { continue; };
+        if id.starts_with('#') { continue; }
+        let kind = fields.next();
+        let ramp = kind == Some("ramp");
+        // An unreadable field becomes a NaN, which the check refuses.
+        let mut x = [0u64; 7];
+        for slot in x.iter_mut().take(if ramp { 4 } else { 7 }) {
+            *slot = fields.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN).to_bits();
+        }
+        if !ramp && kind != Some("level") || fields.next().is_some() {
+            println!("{} ErrorInvalidInput", id);
+            continue;
+        }
+        let joint = if ramp {
+            solve::Joint { ramp: true, p: x[0], q: x[1], u: 0, w: 0, m: 0, r: x[2] }
+        } else {
+            solve::Joint { ramp: false, p: x[0], q: x[1], u: x[2], w: x[3], m: x[4], r: x[5] }
+        };
+        match solve::fixed(joint, if ramp { x[3] } else { x[6] }) {
+            Ok((down, size)) => println!("{} ok {} {:.16e}", id, if down { -1 } else { 1 }, f64::from_bits(size)),
+            Err(solve::Error::InvalidInput) => println!("{} ErrorInvalidInput", id),
+            Err(solve::Error::Impossible) => println!("{} ErrorImpossible", id),
+        }
+    }
+}

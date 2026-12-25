@@ -285,7 +285,7 @@ After that, 3 of the 12,085 cases needed more than 8 probes for the time. A miss
 
 **Proof cost: medium.** Nothing is claimed about the guess. But the contracts now say `result ≡ specs.bisect ...`, which
 names the midpoint search itself. They have to say what the search finds: the last word that passes, with the next one failing.
-That is `Last` in [`Grid.antt`](../rattle/position_jerk_general/proofs/Grid.antt), and the two theorems that use the
+That is `Last` in [`Grid.antt`](../rattle/position_jerk_general/lemmas/Grid.antt), and the two theorems that use the
 search (`Grid.floored` and `Timed.least_close`) already use only `Last`. The work is in
 [`specs/Solve.antt`](../rattle/position_jerk_general/specs/Solve.antt), where `floor`, `least_time` and the rows are functions: they
 become relations or take the found words as arguments, and `Rows`, `Home`, `Whole` and `Lib` follow. `Answer`

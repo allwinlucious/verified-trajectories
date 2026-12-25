@@ -1,0 +1,114 @@
+-- The state that phases end in, that the states on the way are within the limits, and how far phases get.
+from Rattle.fixed_duration_general.specs.Contract use At, lasts
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Motion use distance, Follows, Held, speed
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm
+from reals.Rational.Rat use ◌//◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+abbrev pub Ending : Type 2
+Ending = ℝ → ℝ → ℝ → Type 1
+
+abbrev pub Triple : Type 1
+Triple = ℝ × ℝ × ℝ
+
+abbrev pub final : List (ℝ × ℝ) → ℝ → ℝ → ℝ → Triple
+final [] x u b = (x, u, b)
+final ((k, t) ∷ ps) x u b = final ps (x + distance u b k t) (speed u b k t) (b + k * t)
+
+pub ending : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : Ending) → Follows v a ps x u b End
+    → End ((final ps x u b).0) ((final ps x u b).1) ((final ps x u b).2)
+ending v a [] x u b End h = h
+ending v a ((k, t) ∷ ps) x u b End (_, h) = ending v a ps _ _ _ End h
+
+pub toward : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End End' : Ending) → Follows v a ps x u b End
+    → End' ((final ps x u b).0) ((final ps x u b).1) ((final ps x u b).2) → Follows v a ps x u b End'
+toward v a [] x u b End End' h e = e
+toward v a ((k, t) ∷ ps) x u b End End' (held, h) e = (held, toward v a ps _ _ _ End End' h e)
+
+pub lasts0 : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : Ending) → Follows v a ps x u b End → 𝟘 ≤ lasts ps
+lasts0 v a [] x u b End h = ≤_refl _
+lasts0 v a ((k, t) ∷ ps) x u b End (held, h) = lin (held.0 & lasts0 v a ps _ _ _ End h) (reify atom) unfold follows in tt
+
+abbrev Same3 : Triple → Triple → Type 1
+Same3 p q = (p.0 ≡ q.0) × (p.1 ≡ q.1) × (p.2 ≡ q.2)
+
+still_phase : (x u b k t : ℝ) → t ≡ 𝟘 → Same3 (x + distance u b k t, speed u b k t, b + k * t) (x, u, b)
+still_phase x u b k t e = rw e (ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+
+join3 : (p q r : Triple) → Same3 p q → Same3 q r → Same3 p r
+join3 p q r a c = (a.0 ∙ c.0, a.1 ∙ c.1, a.2 ∙ c.2)
+
+flip3 : (p q : Triple) → Same3 p q → Same3 q p
+flip3 p q a = (sym a.0, sym a.1, sym a.2)
+
+-- Phases that take no time change nothing.
+idle : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : Ending) → Follows v a ps x u b End → lasts ps ≤ 𝟘 → Same3 (final ps x u b) (x, u, b)
+idle v a [] x u b End h none_ = (refl, refl, refl)
+idle v a ((k, t) ∷ ps) x u b End (held, h) none_ =
+    let rest = lasts0 v a ps _ _ _ End h in
+    let t0 : t ≡ 𝟘 = ≤_antisymm _ _ (lin (none_ & rest) (reify atom) unfold follows in tt) held.0 in
+    join3 _ _ _ (idle v a ps _ _ _ End h (lin (none_ & held.0) (reify atom) unfold follows in tt)) (still_phase x u b k t t0)
+
+-- The state after all the time is the final one.
+pub at_end : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : Ending) (s x' u' b' : ℝ) → Follows v a ps x u b End → s ≡ lasts ps
+    → At ps x u b s x' u' b' → Same3 (x', u', b') (final ps x u b)
+at_end v a [] x u b End s x' u' b' h e (_, ex, eu, eb) = (ex, eu, eb)
+at_end v a ((k, t) ∷ ps) x u b End s x' u' b' (held, h) e (inl (s0, st, ex, eu, eb)) =
+    let rest = lasts0 v a ps _ _ _ End h in
+    let et : s ≡ t = ≤_antisymm _ _ st (lin (of_≡ e & rest) (reify atom) unfold follows in tt) in
+    let here = idle v a ps _ _ _ End h (lin (of_≡ e & st) (reify atom) unfold follows in tt) in
+    join3 _ _ _ (ex ∙ ap (λ q. x + distance u b k q) et, eu ∙ ap (λ q. speed u b k q) et, eb ∙ ap (λ q. b + k * q) et) (flip3 _ _ here)
+at_end v a ((k, t) ∷ ps) x u b End s x' u' b' (held, h) e (inr (ts, more)) =
+    at_end v a ps _ _ _ End (s - t) x' u' b' h (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)) more
+
+-- A state on the way is within the limits, when the start is.
+pub at_within : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : Ending) (s x' u' b' : ℝ)
+    → (neg a ≤ b) × (b ≤ a) × (neg v ≤ u) × (u ≤ v) → Follows v a ps x u b End → At ps x u b s x' u' b'
+    → (neg a ≤ b') × (b' ≤ a) × (neg v ≤ u') × (u' ≤ v)
+at_within v a [] x u b End s x' u' b' ok h (_, ex, eu, eb) = rw (eb, eu) ok
+at_within v a ((k, t) ∷ ps) x u b End s x' u' b' ok (held, h) (inl (s0, st, ex, eu, eb)) = rw (eb, eu) (held.1 s s0 st)
+at_within v a ((k, t) ∷ ps) x u b End s x' u' b' ok (held, h) (inr (ts, more)) =
+    at_within v a ps _ _ _ End (s - t) x' u' b' (held.1 t held.0 (≤_refl _)) h more
+
+-- The distance of a phase is an average of three of its speeds.
+phase_far : (v a u b k t : ℝ) → Held v a u b k t → (neg (v * t) ≤ distance u b k t) × (distance u b k t ≤ v * t)
+phase_far v a u b k t (t0, inside) =
+    let one = inside 𝟘 (≤_refl _) t0 in
+    let mid = inside (½ * t) (lin t0 (reify atom) unfold follows in tt) (lin t0 (reify atom) unfold follows in tt) in
+    let end = inside t t0 (≤_refl _) in
+    let low : 𝟘 ≤ t * (speed u b k 𝟘 + rat (4 // 1) * speed u b k (½ * t) + speed u b k t + rat (6 // 1) * v) =
+      times_nonneg _ _ t0 (lin (one.2 & mid.2 & end.2) (reify atom) unfold follows in tt) in
+    let high : 𝟘 ≤ t * (rat (6 // 1) * v - (speed u b k 𝟘 + rat (4 // 1) * speed u b k (½ * t) + speed u b k t)) =
+      times_nonneg _ _ t0 (lin (one.3 & mid.3 & end.3) (reify atom) unfold follows in tt) in
+    (lin low (reify atom) unfold follows in tt, lin high (reify atom) unfold follows in tt)
+
+pub travels : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : Ending) → Follows v a ps x u b End
+    → (neg (v * lasts ps) ≤ (final ps x u b).0 - x) × ((final ps x u b).0 - x ≤ v * lasts ps)
+travels v a [] x u b End h = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+travels v a ((k, t) ∷ ps) x u b End (held, h) =
+    let one = phase_far v a u b k t held in
+    let rest = travels v a ps _ _ _ End h in
+    (lin (one.0 & rest.0) (reify atom) unfold follows in tt, lin (one.1 & rest.1) (reify atom) unfold follows in tt)
+
+-- Phases within the acceleration a stay near the straight line of their start.
+pub bowed : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : Ending) → (neg a ≤ b) × (b ≤ a) → Follows v a ps x u b End
+    → (neg (a * (lasts ps * lasts ps)) ≤ (final ps x u b).0 - x - u * lasts ps) × ((final ps x u b).0 - x - u * lasts ps ≤ a * (lasts ps * lasts ps))
+bowed v a [] x u b End ok h = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+bowed v a ((k, t) ∷ ps) x u b End ok (held, h) =
+    let t0 = held.0 in
+    let s0 = lasts0 v a ps _ _ _ End h in
+    let e = held.1 t t0 (≤_refl _) in
+    let rest = bowed v a ps _ _ _ End (e.0, e.1) h in
+    let a0 : 𝟘 ≤ a = lin (ok.0 & ok.1) (reify atom) unfold follows in tt in
+    let tt0 = times_nonneg _ _ t0 t0 in
+    let ts0 = times_nonneg _ _ t0 s0 in
+    (lin (rest.0 & tt0 ✕ ok.0 & tt0 ✕ e.0 & ts0 ✕ ok.0 & ts0 ✕ e.0 & a0 ✕ tt0 & a0 ✕ ts0) (reify atom) unfold follows in tt,
+     lin (rest.1 & tt0 ✕ ok.1 & tt0 ✕ e.1 & ts0 ✕ ok.1 & ts0 ✕ e.1 & a0 ✕ tt0 & a0 ✕ ts0) (reify atom) unfold follows in tt)

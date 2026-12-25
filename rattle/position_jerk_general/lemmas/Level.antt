@@ -1,0 +1,118 @@
+-- The upper profile for unit jerk, as a relation between its peak p, its hold h,
+-- its lowest acceleration -z and that one's hold k. All four depend on one number,
+-- the level z + k. Here l and r are the end velocities with their accelerations
+-- removed, and both halves reach the same velocity m = l + p^2 + ph = r + z^2 + zk.
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Lemmas.Phase use speed, distance
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical, first, last, middle
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm, ≤_of_not-lt as le_of_not_lt, not-lt_of_≤, ≤_of_<
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_squares
+from reals.Rational.Rat use ◌//◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+abbrev pub Level : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Level l r a p h z k =
+    (𝟘 ≤ p) × (p ≤ a) × (𝟘 ≤ h) × (neg a ≤ z) × (z ≤ a) × (𝟘 ≤ k)
+    × (a * h ≡ p * h) × (a * k ≡ z * k)
+    × (l + p * p + p * h ≡ r + z * z + z * k)
+
+abbrev pub time : ℝ → ℝ → ℝ → ℝ → ℝ
+time p h z k = p + p + h + (z + z + k)
+
+abbrev pub high : ℝ → ℝ → ℝ → ℝ
+high r z k = r + z * z + z * k
+
+abbrev pub area : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+area l r p h z k =
+    ½ * ((high r z k + l) * (p + p + h) + (high r z k + r) * (z + z + k))
+
+-- What the target displacement asks of the area.
+abbrev pub wanted : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+wanted d u b w f =
+    d + (u - ½ * b * b) * b - (w - ½ * f * f) * f + rat (1 // 6) * (b * b * b - f * f * f)
+
+-- The rate at which the area grows with the time.
+abbrev pub rate : ℝ → ℝ → ℝ → ℝ → ℝ
+rate r p z k = high r z k + ½ * p * z
+
+-- One half of the profile: twice the ramp plus the hold is concave in the velocity gained.
+pub concave : (a p h q i : ℝ) → p ≤ a → 𝟘 ≤ i → a * i ≡ q * i
+    → p * (q + q + i - (p + p + h)) ≤ (q * q + q * i) - (p * p + p * h)
+concave a p h q i pa i0 full =
+    let keep : 𝟘 ≤ i * (q - p) =
+      lin (times_nonneg i (a - p) i0 (lin pa (reify atom) unfold follows in tt) & of_≡ full) (reify atom) unfold follows in tt in
+    lin (keep & square_nonneg ℝ_algebra (q - p)) (reify atom) unfold follows in tt
+
+-- Both the time and the velocity gained rise with the peak.
+grows : (a p h q i : ℝ) → 𝟘 ≤ p → p ≤ a → 𝟘 ≤ h → 𝟘 ≤ q → q ≤ a → 𝟘 ≤ i → a * h ≡ p * h → a * i ≡ q * i
+    → 𝟘 ≤ ((q * q + q * i) - (p * p + p * h)) * (q + q + i - (p + p + h))
+grows a p h q i p0 pa h0 q0 qa i0 full full' =
+    let one = concave a p h q i pa i0 full' in
+    let two = concave a q i p h qa h0 full in
+    let R = q + q + i - (p + p + h) in
+    ≤_cases ℝ_algebra 𝟘 R
+      (λ up. lin (one ✕ up & times_nonneg _ _ p0 (square_nonneg ℝ_algebra R)) (reify atom) unfold follows in tt)
+      (λ down. lin (two ✕ down & times_nonneg _ _ q0 (square_nonneg ℝ_algebra R)) (reify atom) unfold follows in tt)
+
+-- For z, z' ≥ 0 the area lies above its tangents, whatever the holds are.
+pub tangent : (l r a p h z k p' h' z' k' : ℝ)
+    → Level l r a p h z k → Level l r a p' h' z' k' → 𝟘 ≤ z → 𝟘 ≤ z'
+    → rate r p z k * (time p' h' z' k' - time p h z k) ≤ area l r p' h' z' k' - area l r p h z k
+tangent l r a p h z k p' h' z' k' (p0, pa, h0, _, za, k0, fh, fk, e) (p0', pa', h0', _, za', k0', fh', fk', e') z0 z0' =
+    let μ = high r z' k' - high r z k in
+    let R = p' + p' + h' - (p + p + h) in
+    let Q = z' + z' + k' - (z + z + k) in
+    let c1 : p * R ≤ μ = lin (concave a p h p' h' pa h0' fh' & of_≡ e & of_≡ e') (reify atom) unfold follows in tt in
+    let c2 : z * Q ≤ μ = lin (concave a z k z' k' za k0' fk') (reify atom) unfold follows in tt in
+    let g1 : 𝟘 ≤ μ * R = lin (grows a p h p' h' p0 pa h0 p0' pa' h0' fh fh' & multiple R (of_≡ e) & multiple R (of_≡ e')) (reify atom) unfold follows in tt in
+    let g2 : 𝟘 ≤ μ * Q = lin (grows a z k z' k' z0 za k0 z0' za' k0' fk fk') (reify atom) unfold follows in tt in
+    let a1 = mul_mono ℝ_algebra _ _ (p + h) (lin (p0 & h0) (reify atom) unfold follows in tt) c1 in
+    let a2 = mul_mono ℝ_algebra _ _ z z0 c1 in
+    let a3 = mul_mono ℝ_algebra _ _ (z + k) (lin (z0 & k0) (reify atom) unfold follows in tt) c2 in
+    let a4 = mul_mono ℝ_algebra _ _ p p0 c2 in
+    lin (a1 & a2 & a3 & a4 & g1 & g2 & multiple R (of_≡ e))
+      (reify atom) unfold follows in tt
+
+-- With r ≥ l the peak is at least as large as the valley.
+pub opposed : (l r a p h z k : ℝ) → l ≤ r → Level l r a p h z k → neg z ≤ p
+opposed l r a p h z k lr (p0, pa, h0, az, za, k0, fh, fk, e) =
+    classical (h ≤ 𝟘) _ _
+      (λ none. classical (𝟘 ≤ z) _ _ (λ up. lin (up & p0) (reify atom) unfold follows in tt)
+        (λ low.
+          let z0 : z ≤ 𝟘 = le_of_not_lt _ _ (λ lt. low (≤_of_< _ _ lt)) in
+          let k1 : z * k ≡ 𝟘 = ≤_antisymm _ _ (lin (z0 ✕ k0) (reify atom) unfold follows in tt)
+            (lin (of_≡ fk & (≤_trans _ _ _ p0 pa) ✕ k0) (reify atom) unfold follows in tt) in
+          ≤_of_squares ℝ_algebra (neg z) p p0
+            (lin (of_≡ e & of_≡ k1 & lr & none ✕ p0) (reify atom) unfold follows in tt)))
+      (λ some.
+        let pos : 𝟘 ≤ p - a = mul_cancel ℝ_algebra _ _ h some (lin (of_≡ fh) (reify atom) unfold follows in tt) in
+        lin (pos & az) (reify atom) unfold follows in tt)
+
+-- No motion goes further than the profile of the same duration.
+pub farthest : (d u b w f v a t p h z k : ℝ) → Motion d u b w f v a 𝟙 t
+    → u - ½ * b * b ≤ w - ½ * f * f
+    → Level (u - ½ * b * b) (w - ½ * f * f) a p h z k → b ≤ p → neg f ≤ z
+    → t ≡ time p h z k + f - b
+    → wanted d u b w f ≤ area (u - ½ * b * b) (w - ½ * f * f) p h z k
+farthest d u b w f v a t p h z k path lr level bp fz et =
+    let (p0, pa, h0, az, za, k0, fh, fk, e) = level in
+    let pz = opposed _ _ a p h z k lr level in
+    let t1 = p - b + h in
+    let t2 = z - neg f + k in
+    let L = p + z in
+    let split : t1 + L ≡ t - t2 = to_≡ (lin (of_≡ et) (reify atom) unfold follows in tt) in
+    let one = first d u b w f v a t path p h bp h0 (lin (of_≡ et & pz & k0 & fz) (reify atom) unfold follows in tt) fh in
+    let two = last d u b w f v a t path z k fz k0 (lin (of_≡ et & pz & h0 & bp) (reify atom) unfold follows in tt) fk in
+    let mid = middle d u b w f v a t path t1 L (lin (bp & h0) (reify atom) unfold follows in tt)
+      (lin pz (reify atom) unfold follows in tt) (lin (of_≡ split & fz & k0) (reify atom) unfold follows in tt) in
+    let mid' = rw split at mid in
+    let L0 : 𝟘 ≤ ½ * L = lin pz (reify atom) unfold follows in tt in
+    let m1 = mul_mono ℝ_algebra _ _ (½ * L) L0 one.0 in
+    let m2 = mul_mono ℝ_algebra _ _ (½ * L) L0 two.0 in
+    lin (one.1 & two.1 & mid' & m1 & m2 & of_≡ path.8 & multiple (½ * (h + p + z)) (of_≡ e)) (reify atom) unfold follows in tt

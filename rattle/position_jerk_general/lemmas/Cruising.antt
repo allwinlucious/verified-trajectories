@@ -1,0 +1,166 @@
+-- The test whether the ramps to the speed limit and a cruise cover what is asked within
+-- a given time, and what the profile of a level given by its parts comes to.
+from Rattle.position_jerk_general.specs.Model use also, atleast, cruise_ge, gain_flat, gain_root, twice, two_ge
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by, less_part, negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Level use area, high, Level, time
+from Rattle.position_jerk_general.specs.Lemmas.Profile use area_of, canon, level_at, low_positive, peak_of, hold_of, low_of, rest_of, speed_of, time_of
+from Rattle.position_jerk_general.specs.Lemmas.Radical use atleast_false, atleast_true, both_false, both_true, leb_false, leb_true, radical, which
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg, sqrt_unique
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt, ≤_of_not-≤
+from reals.Field.Strict use pos_of_mul-pos
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- The least of the time, area and speed of a level, from its parts.
+pub parts : (l r a : ℝ) (ap_ : 𝟘 < a) (lr : l ≤ r) (p h z k : ℝ) → Level l r a p h z k
+    → (time_of l r a ap_ lr (z + k) ≡ time p h z k) × (area_of l r a ap_ lr (z + k) ≡ area l r p h z k)
+      × (speed_of l r a ap_ lr (z + k) ≡ high r z k) × (neg a ≤ z + k)
+parts l r a ap_ lr p h z k level =
+    let (ep, eh, ez, ek, ay) = canon l r a ap_ lr p h z k level in
+    let move = λ (P : ℝ → ℝ → ℝ → ℝ → ℝ).
+      ap (λ q. P (peak_of l r a ap_ lr (z + k)) (hold_of l r a ap_ lr (z + k)) (low_of l r a ap_ lr (z + k)) q) (sym ek)
+      ∙ ap (λ q. P (peak_of l r a ap_ lr (z + k)) (hold_of l r a ap_ lr (z + k)) q k) (sym ez)
+      ∙ ap (λ q. P (peak_of l r a ap_ lr (z + k)) q z k) (sym eh)
+      ∙ ap (λ q. P q h z k) (sym ep) in
+    (move time, move (area l r), move (λ _ _ z k. high r z k), ay)
+
+-- Whether q covers s sqrt(g) + t sqrt(h).
+mod _ (q s g t h : ℚ) (s0 : 𝟘 ≤ 𝕣 s) (g0 : 𝟘 ≤ 𝕣 g) (t0 : 𝟘 ≤ 𝕣 t) (h0 : 𝟘 ≤ 𝕣 h) where
+
+  abbrev A : ℝ
+  A = sqrt (𝕣 g)
+
+  abbrev B : ℝ
+  B = sqrt (𝕣 h)
+
+  AA : A * A ≡ 𝕣 g
+  AA = sqrt-mul-sqrt_of_nonneg _ g0
+
+  BB : B * B ≡ 𝕣 h
+  BB = sqrt-mul-sqrt_of_nonneg _ h0
+
+  abbrev X : ℝ
+  X = 𝕣 s * A + 𝕣 t * B
+
+  X0 : 𝟘 ≤ X
+  X0 = lin (s0 ✕ sqrt_nonneg (𝕣 g) & t0 ✕ sqrt_nonneg (𝕣 h)) (reify atom) unfold follows in tt
+
+  gh0 : 𝟘 ≤ 𝕣 (g ⊠ h)
+  gh0 = lin (of_≡ (rat-mul g h) & g0 ✕ h0) (reify atom) unfold follows in tt
+
+  root : sqrt (𝕣 (g ⊠ h)) ≡ A * B
+  root = sqrt_unique _ _ (times_nonneg _ _ (sqrt_nonneg _) (sqrt_nonneg _))
+      (to_≡ (lin (of_≡ (rat-mul g h) & multiple (B * B) (of_≡ AA) & multiple (𝕣 g) (of_≡ BB)) (reify atom) unfold follows in tt))
+
+  meaning : radical (q ⊠ q ⊟ s ⊠ s ⊠ g ⊟ t ⊠ t ⊠ h) (qneg ((2 // 1) ⊠ s ⊠ t)) (g ⊠ h) ≡ 𝕣 q * 𝕣 q - X * X
+  meaning = simp (rat-add, negq, rat-mul) (to_≡ (lin (multiple (𝕣 s * 𝕣 s) (of_≡ AA) & multiple (𝕣 t * 𝕣 t) (of_≡ BB)
+      & multiple (rat (2 // 1) * 𝕣 s * 𝕣 t) (of_≡ (sym (ap sqrt (rat-mul g h)) ∙ root))) (reify atom) unfold follows in tt))
+
+  pub two_yes : two_ge q s g t h ≡ true → X ≤ 𝕣 q
+  two_yes e =
+      let (q0, e') = both_true _ _ e in
+      ≤_of_squares ℝ_algebra X (𝕣 q) (leb_true _ _ q0) (lin (atleast_true _ _ _ gh0 e' & of_≡ meaning) (reify atom) unfold follows in tt)
+
+  pub two_no : two_ge q s g t h ≡ false → 𝕣 q < X
+  two_no e = elim (both_false _ _ e) [
+      | inl q0 ↦ less_by _ _ _ _ (leb_false _ _ q0) (lin X0 (reify atom) unfold follows in tt)
+      | inr (q0, e') ↦
+        pos_gap (𝕣 q) X (leb_true _ _ q0) X0 (less_by _ _ _ _ (atleast_false _ _ _ gh0 e') (lin (of_≡ meaning) (reify atom) unfold follows in tt))
+    ]
+    where
+      pos_gap : (x y : ℝ) → 𝟘 ≤ x → 𝟘 ≤ y → x * x < y * y → x < y
+      pos_gap x y x0 y0 h = less_by _ _ _ _ (pos_of_mul-pos (x + y) (y - x) (lin (x0 & y0) (reify atom) unfold follows in tt)
+          (less_by _ _ _ _ h (lin tt (reify atom) unfold follows in tt))) (lin tt (reify atom) unfold follows in tt)
+
+-- One ramp that gains g: 2a g times half its time.
+gain : (a g : ℚ) (p h : ℝ) → 𝟘 < 𝕣 a → 𝟘 ≤ p → p ≤ 𝕣 a → 𝟘 ≤ h → 𝕣 a * h ≡ p * h → p * p + p * h ≡ 𝕣 g
+    → (𝟘 ≤ 𝕣 (gain_root a g)) × (𝕣 (gain_flat a g) + 𝕣 (gain_root a g) * sqrt (𝕣 g) ≡ 𝕣 a * 𝕣 g * (p + p + h))
+gain a g p h ap_ p0 pa h0 fh e = elim (which (leb g (a ⊠ a))) [
+    | inl s ↦
+      let small : 𝕣 g ≤ 𝕣 a * 𝕣 a = lin (leb_true _ _ s & of_≡ (rat-mul a a)) (reify atom) unfold follows in tt in
+      let none : p * h ≤ 𝟘 = classical (𝕣 a ≤ p) _ _
+        (λ k. let ep : p ≡ 𝕣 a = ≤_antisymm _ _ pa k in lin (small & of_≡ e & multiple (p + 𝕣 a) (of_≡ ep)) (reify atom) unfold follows in tt)
+        (λ k. let hz : h ≤ 𝟘 = mul_cancel ℝ_algebra h 𝟘 (𝕣 a - p) (λ bad. k (lin bad (reify atom) unfold follows in tt)) (lin (of_≡ fh) (reify atom) unfold follows in tt) in
+          lin (hz ✕ p0) (reify atom) unfold follows in tt) in
+      let hz : h ≡ 𝟘 = ≤_antisymm _ _ (mul_cancel ℝ_algebra h 𝟘 (𝕣 a) (λ bad. not-lt_of_≤ _ _ bad ap_) (lin (none & of_≡ fh) (reify atom) unfold follows in tt)) h0 in
+      let sp : sqrt (𝕣 g) ≡ p = sqrt_unique _ p p0 (to_≡ (lin (of_≡ e & multiple p (of_≡ hz)) (reify atom) unfold follows in tt)) in
+      rw s (simp rat-mul (rw (sp, hz) (lin (≤_of_< _ _ ap_ ✕ g0) (reify atom) unfold follows in tt, ring (reify atom) (unfold alike in tt))))
+    | inr s ↦
+      let big : 𝕣 a * 𝕣 a < 𝕣 g = less_by _ _ _ _ (leb_false _ _ s) (lin (of_≡ (rat-mul a a)) (reify atom) unfold follows in tt) in
+      let ep : p ≡ 𝕣 a = ≤_antisymm _ _ pa (le_of_not_lt _ _ (λ lt.
+        let hz : h ≤ 𝟘 = mul_cancel ℝ_algebra h 𝟘 (𝕣 a - p) (λ bad. not-lt_of_≤ _ _ (lin bad (reify atom) unfold follows in tt) lt) (lin (of_≡ fh) (reify atom) unfold follows in tt) in
+        not-lt_of_≤ _ _ (lin (of_≡ e & hz ✕ p0 & pa ✕ p0 & pa ✕ ≤_of_< _ _ ap_) (reify atom) unfold follows in tt) big)) in
+      rw s (simp (rat-add, rat-mul) (≤_refl _,
+        to_≡ (lin (multiple (𝕣 g) (of_≡ e) & multiple (𝕣 g * (p - 𝕣 a)) (of_≡ ep) & multiple (𝕣 g) (of_≡ fh)) (reify atom) unfold follows in tt)))
+  ]
+  where
+    g0 : 𝟘 ≤ 𝕣 g
+    g0 = lin (of_≡ e & p0 ✕ p0 & p0 ✕ h0) (reify atom) unfold follows in tt
+
+mod _ (w l r v a τ : ℚ) (ap_ : 𝟘 < 𝕣 a) (lr : 𝕣 l ≤ 𝕣 r) (κ : ℝ) (κ0 : 𝟘 ≤ κ)
+      (eκ : speed_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ ≡ 𝕣 v) where
+
+  abbrev Reach : ℝ
+  Reach = area_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ + 𝕣 v * (𝕣 τ - time_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ)
+
+  a0 : 𝟘 ≤ 𝕣 a
+  a0 = ≤_of_< _ _ ap_
+
+  abbrev p : ℝ
+  p = peak_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ
+  abbrev h : ℝ
+  h = hold_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ
+  abbrev z : ℝ
+  z = low_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ
+  abbrev k : ℝ
+  k = rest_of (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ
+
+  level : Level (𝕣 l) (𝕣 r) (𝕣 a) p h z k
+  level = level_at (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ (lin (κ0 & a0) (reify atom) unfold follows in tt)
+
+  left : (𝟘 ≤ 𝕣 (gain_root a (v ⊟ l))) × (𝕣 (gain_flat a (v ⊟ l)) + 𝕣 (gain_root a (v ⊟ l)) * sqrt (𝕣 (v ⊟ l)) ≡ 𝕣 a * 𝕣 (v ⊟ l) * (p + p + h))
+  left = gain a (v ⊟ l) p h ap_ level.0 level.1 level.2 level.6 (to_≡ (lin (of_≡ level.8 & of_≡ eκ & of_≡ (rat-sub v l)) (reify atom) unfold follows in tt))
+
+  right : (𝟘 ≤ 𝕣 (gain_root a (v ⊟ r))) × (𝕣 (gain_flat a (v ⊟ r)) + 𝕣 (gain_root a (v ⊟ r)) * sqrt (𝕣 (v ⊟ r)) ≡ 𝕣 a * 𝕣 (v ⊟ r) * (z + z + k))
+  right = gain a (v ⊟ r) z k ap_ (low_positive (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ κ0) level.4 level.5 level.7 (to_≡ (lin (of_≡ eκ & of_≡ (rat-sub v r)) (reify atom) unfold follows in tt))
+
+  vr : 𝟘 ≤ 𝕣 (v ⊟ r)
+  vr = lin (of_≡ (rat-sub v r) & of_≡ eκ & low_positive (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ κ0 ✕ low_positive (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ κ0
+      & low_positive (𝕣 l) (𝕣 r) (𝕣 a) ap_ lr κ κ0 ✕ level.5) (reify atom) unfold follows in tt
+
+  vl : 𝟘 ≤ 𝕣 (v ⊟ l)
+  vl = lin (vr & lr & of_≡ (rat-sub v r) & of_≡ (rat-sub v l)) (reify atom) unfold follows in tt
+
+  abbrev Q : ℚ
+  Q = twice a (v ⊠ τ ⊟ w) ⊟ gain_flat a (v ⊟ l) ⊟ gain_flat a (v ⊟ r)
+
+  -- Twice a times the excess.
+  excess : 𝕣 Q - (𝕣 (gain_root a (v ⊟ l)) * sqrt (𝕣 (v ⊟ l)) + 𝕣 (gain_root a (v ⊟ r)) * sqrt (𝕣 (v ⊟ r))) ≡ rat (2 // 1) * 𝕣 a * (Reach - 𝕣 w)
+  excess =
+      let e1 : 𝕣 Q ≡ rat (2 // 1) * 𝕣 a * (𝕣 v * 𝕣 τ - 𝕣 w) - 𝕣 (gain_flat a (v ⊟ l)) - 𝕣 (gain_flat a (v ⊟ r)) = split (v ⊠ τ ⊟ w) (gain_flat a (v ⊟ l)) (gain_flat a (v ⊟ r)) ∙
+        ap (λ q. rat (2 // 1) * 𝕣 a * q - 𝕣 (gain_flat a (v ⊟ l)) - 𝕣 (gain_flat a (v ⊟ r))) (rat-sub (v ⊠ τ) w ∙ ap (λ q. q - 𝕣 w) (rat-mul v τ)) in
+      to_≡ (lin (of_≡ e1 & of_≡ left.1 & of_≡ right.1 & multiple (𝕣 a * (p + p + h)) (of_≡ (rat-sub v l)) & multiple (𝕣 a * (z + z + k)) (of_≡ (rat-sub v r))
+        & multiple (𝕣 a * (p + p + h + (z + z + k))) (of_≡ eκ)) (reify atom) unfold follows in tt)
+    where
+      split : (q x y : ℚ) → 𝕣 (twice a q ⊟ x ⊟ y) ≡ rat (2 // 1) * 𝕣 a * 𝕣 q - 𝕣 x - 𝕣 y
+      split q x y = simp (rat-add, negq, rat-mul) refl
+
+  two : 𝟘 < rat (2 // 1) * 𝕣 a
+  two = less_by _ _ _ _ ap_ (lin a0 (reify atom) unfold follows in tt)
+
+  pub cruise_yes : cruise_ge w l r v a τ ≡ true → 𝕣 w ≤ Reach
+  cruise_yes e = mul_cancel ℝ_algebra _ _ (rat (2 // 1) * 𝕣 a) (λ bad. not-lt_of_≤ _ _ bad two)
+      (lin (two_yes Q _ _ _ _ left.0 vl right.0 vr e & of_≡ excess) (reify atom) unfold follows in tt)
+
+  pub cruise_no : cruise_ge w l r v a τ ≡ false → Reach < 𝕣 w
+  cruise_no e = less_part (rat (2 // 1) * 𝕣 a) _ _ two (less_by _ _ _ _ (two_no Q _ _ _ _ left.0 vl right.0 vr e) (lin (of_≡ excess) (reify atom) unfold follows in tt))

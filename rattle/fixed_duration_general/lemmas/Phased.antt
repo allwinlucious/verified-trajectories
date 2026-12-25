@@ -1,0 +1,175 @@
+-- The phases of a row in the units of the input, with either sign: what they do, and how long they take.
+from Rattle.fixed_duration_general.specs.Contract use lasts, left, phases
+from Rattle.fixed_duration_general.specs.Rows use Row, turn
+from Rattle.position_jerk_general.specs.Contract use real, signed
+from Rattle.position_jerk_general.specs.Motion use Follows
+from Rattle.position_jerk_general.specs.Solve use value
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Drive use cruised, straight
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F0, V, ε
+from Rattle.position_jerk_general.specs.Lemmas.Rounding use Within
+from Rattle.position_jerk_general.specs.Lemmas.Turned use Close
+from Rattle.position_jerk_general.specs.Lemmas.Units use Ending, flipped, follows_flipped, follows_scaled, from_state, scaled
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use mul_mono
+from reals.Rational.Rat use ℚ, ◌//◌
+from Prim.Native.Nat use ℕ, ◌^◌
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- Five phases, and seven with a cruise: jerks and lengths.
+abbrev pub five : (J i β φ P Z H K : ℝ) → List (ℝ × ℝ)
+five J i β φ P Z H K = (J, i * (P - β)) ∷ (𝟘, i * H) ∷ (neg J, i * (P + Z)) ∷ (𝟘, i * K) ∷ (J, i * (Z + φ)) ∷ []
+
+abbrev pub seven : (J i β φ P Z H K C : ℝ) → List (ℝ × ℝ)
+seven J i β φ P Z H K C = (J, i * (P - β)) ∷ (𝟘, i * H) ∷ (neg J, i * P) ∷ (𝟘, i * C) ∷ (neg J, i * Z) ∷ (𝟘, i * K) ∷ (J, i * (Z + φ)) ∷ []
+
+cons_same : {x x' y y' : ℝ} {p q : List (ℝ × ℝ)} → x ≡ x' → y ≡ y' → p ≡ q → (x, y) ∷ p ≡ (x', y') ∷ q
+cons_same ex ey ep i = (ex i, ey i) ∷ ep i
+
+moved : {v v' a a' : ℝ} {ps qs : List (ℝ × ℝ)} {x x' u u' b b' : ℝ} (End : Ending) → v ≡ v' → a ≡ a' → ps ≡ qs → x ≡ x' → u ≡ u' → b ≡ b'
+    → Follows v a ps x u b End → Follows v' a' qs x' u' b' End
+moved {v} {v'} {a} {a'} {ps} {qs} {x} {x'} {u} {u'} {b} {b'} End ev ea ep ex eu eb h =
+    from_state v' a' qs End ex eu eb
+      (subst (λ q. Follows v' a' q x u b End) ep (subst (λ q. Follows v' q ps x u b End) ea (subst (λ q. Follows q a ps x u b End) ev h)))
+
+mod _ (v a j i : ℝ) (j0 : 𝟘 ≤ j) (i0 : 𝟘 ≤ i) (ji : j * i ≡ 𝟙) where
+
+  abbrev three : ℝ
+  three = rat (3 // 1)
+  abbrev third : ℝ
+  third = rat (1 // 3)
+  abbrev pub m' : ℝ
+  m' = three * j
+  abbrev pub i' : ℝ
+  i' = third * i
+  -- The speed limit in scaled units.
+  abbrev pub V' : ℝ
+  V' = three * m' * v
+  -- The factor of positions.
+  abbrev pub back : ℝ
+  back = third * i' * i'
+
+  third0 : 𝟘 ≤ third
+  third0 = lin tt (reify atom) unfold follows in tt
+  i'0 : 𝟘 ≤ i'
+  i'0 = times_nonneg _ _ third0 i0
+  m'0 : 𝟘 ≤ m'
+  m'0 = lin j0 (reify atom) unfold follows in tt
+  mi : m' * i' ≡ 𝟙
+  mi = to_≡ (lin (of_≡ ji) (reify atom) unfold follows in tt)
+  pub back0 : 𝟘 ≤ back
+  back0 = times_nonneg _ _ (times_nonneg _ _ third0 i'0) i'0
+
+  -- With an error k of the speeds in scaled units.
+  mod _ (k : ℝ) where
+
+    abbrev pub loose : ℝ
+    loose = third * i' * k
+
+    -- The end in the units of the input: a position times the sign near X, the speed and the acceleration.
+    abbrev pub Near : (sign : Bool) (X M w f : ℝ) → Ending
+    Near sign X M w f x u b = Within M (signed sign x - X) × Within loose (u - w) × (b ≡ f)
+
+    fast : (w : ℝ) → third * i' * (three * m' * w) ≡ w
+    fast w = to_≡ (lin (multiple w (of_≡ ji)) (reify atom) unfold follows in tt)
+
+    speed_is : third * i' * (V' + k) ≡ v + loose
+    speed_is = to_≡ (lin (multiple v (of_≡ ji)) (reify atom) unfold follows in tt)
+
+    acc_is : third * (three * a) ≡ a
+    acc_is = ring (reify atom) (unfold alike in tt)
+
+    ends : (D M w φ X U B : ℝ) → Close D (three * m' * w) (three * φ) k M X U B → Near false (back * D) (back * M) w φ (back * X) (third * i' * U) (third * B)
+    ends D M w φ X U B ((xl, xh), (ul, uh), eb) =
+        let c1 = times_nonneg _ _ third0 i'0 in
+        ((lin (mul_mono ℝ_algebra _ _ _ back0 xl) (reify atom) unfold follows in tt, lin (mul_mono ℝ_algebra _ _ _ back0 xh) (reify atom) unfold follows in tt),
+         (lin (mul_mono ℝ_algebra _ _ _ c1 ul & of_≡ (fast w)) (reify atom) unfold follows in tt,
+          lin (mul_mono ℝ_algebra _ _ _ c1 uh & of_≡ (fast w)) (reify atom) unfold follows in tt),
+         ap (λ q. third * q) eb ∙ ring (reify atom) (unfold alike in tt))
+
+    mod _ (u β w φ P Z H K C D M : ℝ) where
+
+      abbrev Was : List (ℝ × ℝ) → Type 1
+      Was ps = Follows (V' + k) (three * a) ps 𝟘 (three * m' * u) (three * β) (Close D (three * m' * w) (three * φ) k M)
+
+      abbrev Is : List (ℝ × ℝ) → Type 1
+      Is ps = Follows (v + loose) a ps 𝟘 u β (Near false (back * D) (back * M) w φ)
+
+      abbrev was5 : List (ℝ × ℝ)
+      was5 = straight (V' + k) (three * a) (three * β) (three * φ) (three * P) (three * Z) (three * H) (three * K)
+
+      abbrev was7 : List (ℝ × ℝ)
+      was7 = cruised (V' + k) (three * a) (three * β) (three * φ) (three * P) (three * Z) (three * H) (three * K) (three * C)
+
+      same5 : scaled (third * m') i' was5 ≡ five j i β φ P Z H K
+      unfolding scaled
+      same5 = cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            refl))))
+
+      same7 : scaled (third * m') i' was7 ≡ seven j i β φ P Z H K C
+      unfolding scaled
+      same7 = cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (cons_same (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            refl))))))
+
+      unscale : (ps qs : List (ℝ × ℝ)) → scaled (third * m') i' ps ≡ qs → Was ps → Is qs
+      unscale ps qs e h =
+          moved (Near false (back * D) (back * M) w φ) speed_is acc_is e (ring (reify atom) (unfold alike in tt)) (fast u) (ring (reify atom) (unfold alike in tt))
+            (follows_scaled third i' m' third0 i'0 m'0 mi (V' + k) (three * a) ps 𝟘 (three * m' * u) (three * β)
+              (Close D (three * m' * w) (three * φ) k M) (Near false (back * D) (back * M) w φ) (ends D M w φ) h)
+
+      pub unscale5 : Was was5 → Is (five j i β φ P Z H K)
+      unscale5 h = unscale was5 _ same5 h
+
+      pub unscale7 : Was was7 → Is (seven j i β φ P Z H K C)
+      unscale7 h = unscale was7 _ same7 h
+
+    -- With the sign of the row.
+    mod _ (u b w f P Z H K C D M : ℝ) where
+
+      abbrev Going : Bool → List (ℝ × ℝ) → Type 1
+      Going sign ps = Follows (v + loose) a ps 𝟘 u b (Near sign (back * D) (back * M) w f)
+
+      turned : (ps qs : List (ℝ × ℝ)) → flipped ps ≡ qs
+          → Follows (v + loose) a ps 𝟘 (neg u) (neg b) (Near false (back * D) (back * M) (neg w) (neg f)) → Going true qs
+      turned ps qs e h =
+          moved (Near true (back * D) (back * M) w f) refl refl e (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (follows_flipped (v + loose) a ps 𝟘 (neg u) (neg b) (Near false (back * D) (back * M) (neg w) (neg f)) (Near true (back * D) (back * M) w f)
+              (λ X U B (dx, du, db). ((lin dx.0 (reify atom) unfold follows in tt, lin dx.1 (reify atom) unfold follows in tt),
+                (lin du.1 (reify atom) unfold follows in tt, lin du.0 (reify atom) unfold follows in tt), ap neg db ∙ ring (reify atom) (unfold alike in tt))) h)
+
+      over5 : flipped (five j i (neg b) (neg f) P Z H K) ≡ five (neg j) i (neg b) (neg f) P Z H K
+      unfolding flipped
+      over5 = cons_same refl refl (cons_same (ring (reify atom) (unfold alike in tt)) refl (cons_same refl refl (cons_same (ring (reify atom) (unfold alike in tt)) refl (cons_same refl refl refl))))
+
+      over7 : flipped (seven j i (neg b) (neg f) P Z H K C) ≡ seven (neg j) i (neg b) (neg f) P Z H K C
+      unfolding flipped
+      over7 = cons_same refl refl (cons_same (ring (reify atom) (unfold alike in tt)) refl (cons_same refl refl (cons_same (ring (reify atom) (unfold alike in tt)) refl
+        (cons_same refl refl (cons_same (ring (reify atom) (unfold alike in tt)) refl (cons_same refl refl refl))))))
+
+      pub carry5 : (sign : Bool) → Was (signed sign u) (signed sign b) (signed sign w) (signed sign f) P Z H K C D M
+            (straight (V' + k) (three * a) (three * signed sign b) (three * signed sign f) (three * P) (three * Z) (three * H) (three * K))
+          → Going sign (five (signed sign j) i (signed sign b) (signed sign f) P Z H K)
+      carry5 false h = unscale5 u b w f P Z H K C D M h
+      carry5 true h = turned _ _ over5 (unscale5 (neg u) (neg b) (neg w) (neg f) P Z H K C D M h)
+
+      pub carry7 : (sign : Bool) → Was (signed sign u) (signed sign b) (signed sign w) (signed sign f) P Z H K C D M
+            (cruised (V' + k) (three * a) (three * signed sign b) (three * signed sign f) (three * P) (three * Z) (three * H) (three * K) (three * C))
+          → Going sign (seven (signed sign j) i (signed sign b) (signed sign f) P Z H K C)
+      carry7 false h = unscale7 u b w f P Z H K C D M h
+      carry7 true h = turned _ _ over7 (unscale7 (neg u) (neg b) (neg w) (neg f) P Z H K C D M h)

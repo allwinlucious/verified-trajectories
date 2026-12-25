@@ -1,0 +1,103 @@
+-- Slowing a motion down by a factor k: velocities grow by k, displacements by k², and the
+-- jerk shrinks by k, with the same accelerations. So the jerk limit can be taken as 1.
+from Rattle.position_jerk_general.specs.Motion use IsLeast, Motion, Primitive
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, not-lt_of_≤, ≤_of_<
+from reals.Field.Strict use inv-pos
+from reals.Solver.Order use mul_cancel, mul_mono
+from reals.Rational.Rat use ◌//◌
+from std.Logic use inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+mod _ (k i : ℝ) (k0 : 𝟘 ≤ k) (i0 : 𝟘 ≤ i) (ki : k * i ≡ 𝟙) where
+
+  unit0 : 𝟘 {R = ℝ} ≤ 𝟙
+  unit0 = lin (times_nonneg _ _ k0 i0 & of_≡ ki) (reify atom) unfold follows in tt
+
+  back : (s : ℝ) → k * (s * i) ≡ s
+  back s = to_≡ (lin (multiple s (of_≡ ki)) (reify atom) unfold follows in tt)
+
+  forth : (t s : ℝ) → s ≤ k * t → s * i ≤ t
+  forth t s h = lin (mul_mono ℝ_algebra _ _ i i0 h & multiple t (of_≡ ki)) (reify atom) unfold follows in tt
+
+  -- The integral of a slowed function, times c.
+  slowed : (c t : ℝ) (f g : ℝ → ℝ) → 𝟘 ≤ c → Primitive t f g → Primitive (k * t) (λ s. c * f (s * i)) (λ s. k * c * g (s * i))
+  slowed c t f g c0 prim x y x0 xy yt w m b under =
+      let l = prim (x * i) (y * i) (times_nonneg _ _ x0 i0) (lin (mul_mono ℝ_algebra _ _ i i0 xy) (reify atom) unfold follows in tt) (forth t y yt)
+        (w * c) (m * k) b (λ s xs sy.
+          let e : (k * s) * i ≡ s = to_≡ (lin (multiple s (of_≡ ki)) (reify atom) unfold follows in tt) in
+          let up : x ≤ k * s = lin (mul_mono ℝ_algebra _ _ k k0 xs & of_≡ (back x)) (reify atom) unfold follows in tt in
+          let dn : k * s ≤ y = lin (mul_mono ℝ_algebra _ _ k k0 sy & of_≡ (back y)) (reify atom) unfold follows in tt in
+          let h = under (k * s) up dn in
+          let h' : w * (c * f s) ≤ m * (k * s) + b = subst (λ q. w * (c * f q) ≤ m * (k * s) + b) e h in
+          lin h' (reify atom) unfold follows in tt) in
+      let whole = mul_mono ℝ_algebra _ _ k k0 l in
+      let X = x * i in
+      let Y = y * i in
+      lin (whole & multiple ((y - x) * (½ * m * k * (X + Y) + b)) (of_≡ ki)
+        & multiple ((y - x) * ½ * m) (of_≡ (back x)) & multiple ((y - x) * ½ * m) (of_≡ (back y))) (reify atom) unfold follows in tt
+
+  pub stretch : (c d u b w f v a j t : ℝ) → 𝟘 ≤ c → Motion d u b w f v a j t
+      → Motion (c * k * k * d) (c * k * u) (c * b) (c * k * w) (c * f) (c * k * v) (c * a) (c * j * i) (k * t)
+  stretch c d u b w f v a j t c0 (g, r, x, nn, g0, gt, r0, rt, dx, lim, slope, Pg, Pr) =
+      let zero : 𝟘 * i ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+      let end : k * t * i ≡ t = to_≡ (lin (multiple t (of_≡ ki)) (reify atom) unfold follows in tt) in
+      let inside : (s : ℝ) → 𝟘 ≤ s → 𝟘 ≤ s * i = λ s s0. times_nonneg _ _ s0 i0 in
+      let ck0 : 𝟘 ≤ c * k = times_nonneg _ _ c0 k0 in
+      (λ s. c * g (s * i), λ s. c * k * r (s * i), λ s. c * k * k * x (s * i), times_nonneg _ _ k0 nn,
+       ap (λ y. c * g y) zero ∙ ap (λ y. c * y) g0, ap (λ y. c * g y) end ∙ ap (λ y. c * y) gt,
+       ap (λ y. c * k * r y) zero ∙ ap (λ y. c * k * y) r0, ap (λ y. c * k * r y) end ∙ ap (λ y. c * k * y) rt,
+       ends (k * t * i) (𝟘 * i) end zero,
+       λ s lo hi.
+         let l = lim (s * i) (inside s lo) (forth t s hi) in
+         (lin (mul_mono ℝ_algebra _ _ c c0 l.0) (reify atom) unfold follows in tt, lin (mul_mono ℝ_algebra _ _ c c0 l.1) (reify atom) unfold follows in tt,
+          lin (mul_mono ℝ_algebra _ _ (c * k) ck0 l.2) (reify atom) unfold follows in tt, lin (mul_mono ℝ_algebra _ _ (c * k) ck0 l.3) (reify atom) unfold follows in tt),
+       λ s q lo sq hi.
+         let l = slope (s * i) (q * i) (inside s lo) (lin (mul_mono ℝ_algebra _ _ i i0 sq) (reify atom) unfold follows in tt) (forth t q hi) in
+         (lin (mul_mono ℝ_algebra _ _ c c0 l.0) (reify atom) unfold follows in tt, lin (mul_mono ℝ_algebra _ _ c c0 l.1) (reify atom) unfold follows in tt),
+       renamed (λ q. k * c * q) (λ q. c * k * q) (λ q. ring (reify atom) (unfold alike in tt)) c t g r (slowed c t g r c0 Pg),
+       renamed (λ q. k * (c * k) * q) (λ q. c * k * k * q) (λ q. ring (reify atom) (unfold alike in tt)) (c * k) t r x (slowed (c * k) t r x ck0 Pr))
+    where
+      ends : (p q : ℝ) → p ≡ t → q ≡ 𝟘 → c * k * k * x p - c * k * k * x q ≡ c * k * k * d
+      ends p q ep eq = rw (ep, eq) (to_≡ (lin (multiple (c * k * k) (of_≡ dx)) (reify atom) unfold follows in tt))
+      renamed : (F G : ℝ → ℝ) → ((q : ℝ) → F q ≡ G q) → (e t : ℝ) (f g : ℝ → ℝ)
+          → Primitive (k * t) (λ s. e * f (s * i)) (λ s. F (g (s * i))) → Primitive (k * t) (λ s. e * f (s * i)) (λ s. G (g (s * i)))
+      renamed F G same e t f g prim x y x0 xy yt w m b under =
+          let h = prim x y x0 xy yt w m b under in
+          lin (h & multiple w (of_≡ (same (g (y * i)))) & multiple w (of_≡ (same (g (x * i))))) (reify atom) unfold follows in tt
+
+-- With accelerations three times as large, and times 3 j times as long, the jerk limit
+-- is 1, and what is asked of the area is a sum of products of the inputs.
+abbrev pub three : ℝ
+three = rat (3 // 1)
+
+abbrev third : ℝ
+third = rat (1 // 3)
+
+pub to_unit : (d u b w f v a j best : ℝ) (jp : 𝟘 < j)
+    → IsLeast (three * (three * j) * (three * j) * d) (three * (three * j) * u) (three * b) (three * (three * j) * w) (three * f)
+        (three * (three * j) * v) (three * a) 𝟙 (three * j * best)
+    → IsLeast d u b w f v a j best
+to_unit d u b w f v a j best jp (path, least) =
+    let k = three * j in
+    let kp : 𝟘 < k = less_by _ _ _ _ jp (lin (≤_of_< _ _ jp) (reify atom) unfold follows in tt) in
+    let i = inv k (inr kp) in
+    let k0 = ≤_of_< _ _ kp in
+    let i0 = ≤_of_< _ _ (inv-pos k (inr kp) kp) in
+    let ki : k * i ≡ 𝟙 = mul-inv k (inr kp) in
+    let ik : i * k ≡ 𝟙 = to_≡ (lin (of_≡ ki) (reify atom) unfold follows in tt) in
+    let speed : (x : ℝ) → third * i * (three * k * x) ≡ x = λ x. to_≡ (lin (multiple x (of_≡ ki)) (reify atom) unfold follows in tt) in
+    let far : third * i * i * (three * k * k * d) ≡ d = to_≡ (lin (multiple (d * (i * k) + d) (of_≡ ki)) (reify atom) unfold follows in tt) in
+    let turn : (x : ℝ) → third * (three * x) ≡ x = λ x. ring (reify atom) (unfold alike in tt) in
+    let jerk : third * 𝟙 * k ≡ j = ring (reify atom) (unfold alike in tt) in
+    let long : i * (k * best) ≡ best = to_≡ (lin (multiple best (of_≡ ki)) (reify atom) unfold follows in tt) in
+    let ahead : three * j * i ≡ 𝟙 = ki in
+    (rw (far, speed u, speed w, speed v, turn b, turn f, turn a, jerk, long) at (stretch i k i0 k0 ik third _ _ _ _ _ _ _ _ _ (lin tt (reify atom) unfold follows in tt) path),
+     λ t other. mul_cancel ℝ_algebra best t k (λ bad. not-lt_of_≤ _ _ bad kp)
+       (lin (least (k * t) (rw ahead at (stretch k i k0 i0 ki three d u b w f v a j t (lin tt (reify atom) unfold follows in tt) other))) (reify atom) unfold follows in tt))

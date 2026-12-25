@@ -133,8 +133,9 @@ class Lock(unittest.TestCase):
 
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
-                          "ramps", "position_state", "velocity_state", "position_jerk_state", "position_jerk_general",
-                          "fixed_duration", "moving_axes", "multi_axis", PATTERN, "recovery", "unlimited", *OVER)
+                          "ramps", "any_joints", "durations", "position_state", "velocity_state", "position_jerk_state", "position_jerk_general",
+                          "fixed_duration", "fixed_duration_general", "fixed_duration_state", "moving_axes", "moving_axes_general", "multi_axis", PATTERN,
+                          "recovery", "unlimited", *OVER)
 
     def test_edited_model(self):
         self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity", PATTERN)

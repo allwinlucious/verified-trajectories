@@ -13,7 +13,7 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some
 ```
 
-This builds and proves the packages and runs the tests that fifteen of them have, which show that the wrong answer is really
+This builds and proves the packages and runs the tests that eighteen of them have, which show that the wrong answer is really
 given. `BAZEL` names the command to use, `OPTIONS` the options of all its
 commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
@@ -49,6 +49,13 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity, scurve and
 | [replan](replan/src/wrong.rt) | the library's `replan` keeps a motion that the state is not on: with a cycle time of 2 ms after 1000 cycles of 1 ms, the next command jumps by 0.5 m | `On-way` in `Holdable`: the state is the sample at `count * cycle` |
 | [replan](replan/src/wrong.rt), `goes_on` with new limits | a caller with one input struct lowers `v_max` from 1 to 0.6 m/s on the way, and the motion held goes on to 1 m/s | the input that a motion was planned for is held with it: `same held.input now` in `Holdable`, and `Always now` of a kept rest |
 | [fixed_duration](fixed_duration/src/lib.rt) | `fixed` and `moving` of moving_axes let a joint stand still for a move of 0.05 in 7000 s, with a speed limit of 9e8 that it cannot reach; `moving` answers 0.0704 s for a move of 1e-6 that takes 3.17 s | `Measured` |
+| [fixed_duration_state](fixed_duration_state/src/lib.rt) | `fixed` leaves a joint that has to go 1 m, or to gain 1 m/s, where it is, and another one says of every duration that it is impossible | the bound on the end of the motion, `Never` for a refusal |
+| [fixed_duration_general](fixed_duration_general/src/lib.rt) | `fixed`, and `moving` of moving_axes_general, remove an acceleration of 131072 in a quarter of a millisecond and then stand still for 7000 s, 0.85 m short of the target | `NoMiddle`; the clauses for a middle refuse the same rows in the other form |
+| [fixed_duration_general](fixed_duration_general/src/gaps.rt) | `early`: `moving` answers one joint with 1026 s, a duration that the solver for one joint refuses | `Answered` |
+| [fixed_duration_general](fixed_duration_general/src/gaps.rt) | `keeps`: `fixed` keeps the speed 1 where `1 − 2⁻⁴⁴` is asked for at the end, for a target `2⁻⁴⁴` beyond reach, and names a `P` four times that of the program | `last`: the solver finds nothing at `P / 2`. For a target within reach the older clauses refuse it already |
+| [fixed_duration_general](fixed_duration_general/src/gaps.rt) | `drifts`: `fixed` removes the acceleration at the start and then keeps the speed 1 where `1 − 2⁻⁴³` is asked for, and calls it a whole motion, for a target just beyond the reach of a middle. It met `last` as it was first | `Alone` in `last`: the solver has no middle |
+| [durations](durations/src/lib.rt) | with a minimum duration or whole cycles: always takes 7000 s, ignores the minimum, takes too many cycles, or refuses everything. These met only the contract without one clause, never the published one | `Shortest`, `value m ≼ value t`, `Fewest`, and `Shortest` of a refusal |
+| [durations](durations/src/carried.rt) | `loose` and `loose_cycles`: `minimum` and `cycles` with the motions of `keeps` and `drifts`; `sooner`: `minimum` with the duration of `early` | `Lasts` and `Answered` |
 | [velocity_state](velocity_state/src/elsewhere.rt), [position_state](position_state/src/elsewhere.rt), [position_jerk_state](position_jerk_state/src/elsewhere.rt), [position_jerk_general](position_jerk_general/src/elsewhere.rt) | the first [tolerance at a jump of `T*`](../../spec/position-state-1dof.md#near-a-jump-of-t), between ends at rest: the wrong way, half-way, or not at all | `Jump` in `Aside` |
 | `two_ends.rt` in the same four, and [motion](motion/src/two_ends.rt) for the library's `plan` | the second one, between two ends far from 0 or next to rest: the wrong way, twice as far, or not at all | `Beside` and `Slower` (only the direct motion, across a jump of 2⁻¹⁰) and `Rounding` in `Aside` |
 | [recovery](recovery/src/lib.rt) | answers each phase of 0 s as −0.0 s; a caller that orders the words takes that for the longest time | `plain` |
@@ -60,8 +67,8 @@ One folder was written with its contracts, not after them: [reasons](reasons/src
 why an input is refused, what the jerk is at a time and how long each joint needs alone. They never met a published
 contract, and it is proved that none of them can meet the present ones where it differs from the library.
 
-The rows have one cause in common, but for the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the seven that say "no wrong motion"
-and the one that says "no wrong word": an end error was allowed relative to the limits, to the longest joint or as a fixed length, so
+The rows have one cause in common, but for the first of `durations`, `sooner` there, that of `fixed_duration_state`, `early` of fixed_duration_general, the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the seven that say "no wrong motion"
+and the one that says "no wrong word": an end error was allowed relative to the limits, to the longest joint, to an acceleration that hardly lasts or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
 
 ## What is proved to be refused
@@ -80,6 +87,9 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | joint_modes | no `CommonDuration` for a group that can be planned or for one joint, no group off its line, no other motion for a joint outside the group, no joint that is off and changes its acceleration, no unreported speed over the limit and no false `SpeedLimit`, one trajectory for each joint, no joint of a group with less than `plan` promises for it or with another end acceleration ([`Refused.antt`](joint_modes/proofs/Refused.antt)) |
 | joint_loop | no error that changes the controller, no unchanged joint planned again or losing a cycle because of another, no changed joint that goes on with its old motion, no stop that skips a joint, reads the input or is refused with `CommonDuration` or `SpeedLimit`, no joint over its speed limit without an error when some joint is planned, no other error than `InvalidInput` while nothing is planned, no "all finished" while a joint moves ([`Refused.antt`](joint_loop/proofs/Refused.antt)) |
 | multi_axis | no joint over its limits, missing, extra or swapped |
+| durations | no motion of a joint with a jerk limit that its solver would improve, in the two examples and in both settings ([`Carried.antt`](durations/proofs/Carried.antt)); no duration later, and no more cycles, than one in which all joints have an exact motion, and no refusal if there is one |
+| fixed_duration_state | no joint that stays where it is, in either direction, alone or in a list of `any_joints` |
+| fixed_duration_general | no motion that removes the end acceleration and stands still, in either form, for every limit `P` and every weight. No answer from rest to rest that misses the target by more than `2⁻³⁴` of the distance, or ends faster than `2⁻³⁶` of the mean speed ([`Rest.antt`](fixed_duration_general/proofs/Rest.antt)), but for a `P` of at most `2⁻³⁹⁹` and a `T` below `2⁻¹⁰²² (1 + 1/J)`. For any states at the ends no answer that misses by more than `2⁻²⁷ (abs D + (abs v0 + abs vf) T + (abs a0 + abs af) T²)`, and a much smaller bound away from the speed limit ([`Ends.antt`](fixed_duration_general/proofs/Ends.antt), in words in the [spec](../../spec/fixed-duration-general.md)) |
 | motion's `check`, `check_axes`, `jerk` | one answer per input is admitted, and no other |
 | motion's `shortest_times` | two admitted times differ by at most a relative 17·2⁻⁵² and 2⁻¹⁰⁷² s, before the rounding |
 | fixed_duration, moving_axes | no refusal of a duration that can be met, no answer to invalid input, no duration later than one that all joints can make, no row too few or too many |
@@ -93,6 +103,9 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - position_jerk_state refuses some valid moves within about 1e-12 s below 7000 s, as its spec says.
 - fixed_duration and moving_axes: a joint that starts or ends at a speed may miss by `2⁻⁴⁴` of that speed times `T`, also when its
   distance is much smaller. With every joint within its tolerance, a common duration may be earlier than an exact one.
+- fixed_duration_general, moving_axes_general and durations: in a thin band of targets, too far for a middle and not for a whole motion, a joint with an acceleration at an end may ignore a change
+  of the end speed below `2⁻⁴³ min(P T, V)` ([spec](../../spec/fixed-duration-general.md#errors-relative-to-the-motion), *Why 9 is there*).
+- fixed_duration_general and moving_axes_general: the same two points, the first with `2⁻⁵⁰` of the speeds times `T`. Their spec gives the reasons.
 - position answers a fastest move below 2⁻⁷⁴ with a profile that does not move, and its contract says so. The library asks
   position_state for them.
 - The library's `plan` promises of position's answers only `Checked` and `Least`, not `exact`. For a fastest move that never cruises these
@@ -109,6 +122,7 @@ the real function where it needs one, and its proof uses only that function's pu
 cannot break a package here; a change to a contract can, and then the package says whether the wrong answers are still refused.
 
 - `replan` uses the lemmas of `routes` on the order of words (`specs.Lemmas.Words`).
+- `durations` uses the wrong programs of `fixed_duration_general`.
 - `axes` uses the wrong joints of `multi_axis`. `motion` uses the resting row of `axes` and the wrong answers of the four solvers
   for moving states, and `routes` those answers too. `position` holds what the library promised of position's answers, for
   `motion` and `routes`. So `run.sh` links all folders.

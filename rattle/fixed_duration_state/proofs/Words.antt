@@ -1,0 +1,47 @@
+-- The word of a duration is at most that of 7000 s, or it is -0.0.
+from Prim.Native.Nat use ℕ, ◌+◌ as ◌⊕◌, ◌^◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌-◌ as ◌∸◌
+from Rattle.fixed_duration_state.crate.proofs.Lines use no, 𝕣
+from Rattle.fixed_duration_state.specs use Can, Duration, F, JointV, last, Never, plain, value
+from Rattle.position_jerk_general.specs.Lemmas.Decide use negq
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F0, le_mono
+from Rattle.ramps.specs use magnitude
+from RattleFloats.Proofs.Real use rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌
+from RattleGenerated.Prelude use eqb, ltb
+from native.Bool use eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, 𝟘, ◌≤◌
+from reals.Rational.Rat use leb, ◌//◌, neg as qneg
+from std.Bool use cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+late : F (last ⊕ 1) ≤ 𝕣 (7000 // 1) → ⊥
+unfolding leb ◌//◌
+late = no (value (last ⊕ 1)) (7000 // 1) refl
+
+first : F 1 ≤ 𝕣 (0 // 1) → ⊥
+unfolding leb ◌//◌
+first = no (value 1) (0 // 1) refl
+
+turned_word : (n : ℕ) → n ≪ 2 ^ 63 → F (n ⊕ 2 ^ 63) ≡ neg (F n)
+turned_word n h =
+    let big : ltb (n ⊕ 2 ^ 63) (2 ^ 63) ≡ false = (ltb-eq-false_iff _ _).1 omega in
+    let small : ltb n (2 ^ 63) ≡ true = (ltb-eq-true_iff _ _).1 (omega only (h)) in
+    let same : n ⊕ 2 ^ 63 ∸ 2 ^ 63 ≡ n = omega in
+    rw (big, small, same) (negq (magnitude n))
+
+pub word : (t : ℕ) → t ≪ 2 ^ 64 → Duration t → plain t ≦ last
+word t w (_, lo, hi) =
+    let cases : (t ≦ last) ⊎ ((last ≪ t) × (t ≪ 2 ^ 63)) ⊎ (t ≡ 2 ^ 63) ⊎ (2 ^ 63 ≪ t) = omega in
+    elim cases [
+      | inl h ↦ let e : eqb t 9223372036854775808 ≡ false = grind in rw e h
+      | inr (inl h) ↦ absurd (late (≤_trans _ _ _ (le_mono (last ⊕ 1) t (omega only (h)) (omega only (h))) (rat_mono _ _ hi)))
+      | inr (inr (inl h)) ↦ let e : eqb t 9223372036854775808 ≡ true = grind in rw e omega
+      | inr (inr (inr h)) ↦
+        let n = t ∸ 2 ^ 63 in
+        let small : n ≪ 2 ^ 63 = omega only (h, w) in
+        let same : n ⊕ 2 ^ 63 ≡ t = omega only (h) in
+        absurd (first (lin (le_mono 1 n (omega only (h)) (omega only (small)) & rat_mono _ _ lo & of_≡ (ap F (sym same) ∙ turned_word n small)) (reify atom) unfold follows in tt))
+    ]

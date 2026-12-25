@@ -1,0 +1,265 @@
+-- What an answer means: two motions of exactly the given duration, and what their mix does.
+from Rattle.fixed_duration_general.specs.Rows use Row
+from Rattle.fixed_duration_general.types use Far, Near, Never, solve-Reason
+from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.position_jerk_general.specs.Contract use Within, Finite, Inputs, longest, real, signed, slack
+from Rattle.position_jerk_general.specs.Motion use distance, Follows, Motion, speed
+from Rattle.position_jerk_general.specs.Solve use value
+from Prim.Native.Nat use ℕ, ◌^◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌
+from native.Bool use eqb
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, 𝟙, abs, neg, rat, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use leb, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- A finite number in [0, 7000].
+abbrev pub Duration : ℕ → Type 0
+Duration t = Finite t × (Q0 ≼ value t) × (value t ≼ 7000 // 1)
+
+-- What the phases of a row leave of the duration T, times the jerk limit j. The words h and k are
+-- j times a length, the words p and z accelerations. The sign t is true for -1.
+abbrev pub left : Bool → Row → ℝ → ℝ → ℝ → ℝ → ℝ
+left t (n, p, z, h, k) b f j T =
+    j * T - ((real (value p) - signed t b) + real (value h) + (real (value p) + real (value z)) + real (value k) + (real (value z) + signed t f))
+
+-- The row as phases from the acceleration b to the acceleration f: jerks and lengths, for i = 1 / j.
+-- What is left is the first hold, the cruise at the acceleration 0, or the second hold.
+abbrev pub phases : Bool → Row → ℝ → ℝ → ℝ → ℝ → ℝ → List (ℝ × ℝ)
+phases t (n, p, z, h, k) b f j i T =
+    let P = real (value p) in
+    let Z = real (value z) in
+    let J = signed t j in
+    let L = left t (n, p, z, h, k) b f j T in
+    cond (eqb n 1)
+      ((J, i * (P - signed t b)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * P) ∷ (𝟘, i * L) ∷ (neg J, i * Z) ∷ (𝟘, i * real (value k))
+        ∷ (J, i * (Z + signed t f)) ∷ [])
+      ((J, i * (P - signed t b)) ∷ (𝟘, i * cond (eqb n 0) L (real (value h))) ∷ (neg J, i * (P + Z))
+        ∷ (𝟘, i * cond (eqb n 0) (real (value k)) L) ∷ (J, i * (Z + signed t f)) ∷ [])
+
+abbrev pub lasts : List (ℝ × ℝ) → ℝ
+lasts [] = 𝟘
+lasts ((k, t) ∷ ps) = t + lasts ps
+
+-- The state x' u' b' after the time s of the phases ps that start in the state x u b.
+abbrev pub At : List (ℝ × ℝ) → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+At [] x u b s x' u' b' = (s ≡ 𝟘) × (x' ≡ x) × (u' ≡ u) × (b' ≡ b)
+At ((k, t) ∷ ps) x u b s x' u' b' =
+    ((𝟘 ≤ s) × (s ≤ t) × (x' ≡ x + distance u b k s) × (u' ≡ speed u b k s) × (b' ≡ b + k * s))
+    ⊎ ((t ≤ s) × At ps (x + distance u b k t) (speed u b k t) (b + k * t) (s - t) x' u' b')
+
+-- Within m of 0.
+abbrev pub Small : ℝ → ℝ → Type 0
+Small m x = abs x ≤ m
+
+-- The end of each motion: the acceleration is exact, and the speed right up to m and up to n.
+abbrev pub Ends : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Ends w f m n x u b = Small m (u - w) × Small n (u - w) × (b ≡ f)
+
+-- 1 - m times one number plus m times the other.
+abbrev pub blend : ℝ → ℝ → ℝ → ℝ
+blend m x y = (𝟙 - m) * x + m * y
+
+-- The duration T, and a little for underflow.
+abbrev pub lasting : ℝ → ℝ → ℝ
+lasting i T = T + rat (1 // (2 ^ 1022)) * (𝟙 + i)
+
+-- How far from the wanted speed a motion may end that needs the acceleration a.
+abbrev pub speeding : ℝ → ℝ → ℝ → ℝ
+speeding a i T = slack * a * lasting i T
+
+-- Half as far as it may end from the target. The second part is what the speeds at the ends cover in a rounding
+-- step of the duration.
+abbrev pub reach : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+reach u w a i T = slack * a * lasting i T * lasting i T + rat (1 // (2 ^ 51)) * (abs u + abs w) * lasting i T
+
+-- The same for a motion that reaches the speed limit v: no more than a share of v, and half of what v covers.
+abbrev pub pacing : ℝ → ℝ
+pacing v = slack * v
+abbrev pub course : ℝ → ℝ → ℝ → ℝ
+course v i T = slack * v * lasting i T
+
+-- A duration in the step to t: at most t, and above the word before it if it is not t itself.
+abbrev pub Step : ℕ → ℝ → Type 0
+Step t T = (T ≤ real (value t)) × ((real (value t) ≤ T) ⊎ (T ≤ real (value (t -ℕ 1)) → ⊥))
+
+-- Some motion makes the change of state in such a duration, wherever it ends.
+abbrev pub HasRoomIn : (u b w f v a j : ℝ) → (ℝ → Type 0) → Type 1
+HasRoomIn u b w f v a j S = (T d : ℝ) × S T × Motion d u b w f v a j T
+
+-- The duration T alone.
+abbrev pub Only : ℝ → ℝ → Type 0
+Only T s = (s ≤ T) × (T ≤ s)
+
+-- Which length is left out: the first hold, the cruise, or the second hold.
+abbrev pub Kind : Row → Type 0
+Kind (n, _, _, _, _) = (n ≡ 0) ⊎ (n ≡ 1) ⊎ (n ≡ 2)
+
+-- For a problem in the duration T, where the durations of the set S count for it.
+-- The two motions take exactly the time T, with nonnegative phases and within the limits at every
+-- instant, the speed up to a part 2⁻⁴³. So does their mix, and it ends at the target. The errors of the end are
+-- shares of the acceleration limit and the time and of the speeds at the ends, and also shares of the speed limit and the time.
+abbrev pub Drives : (d u b w f v a j T : ℝ) → (ℝ → Type 0) → ℕ × Row × Row → Type 1
+Drives d u b w f v a j T S (m, low, high) =
+    let M = real (value m) in
+    HasRoomIn u b w f v a j S × Kind low × Kind high × (𝟘 ≤ M) × (M ≤ 𝟙)
+    × ((i : ℝ) → j * i ≡ 𝟙 →
+        let ps = phases true low b f j i T in
+        let qs = phases false high b f j i T in
+        (lasts ps ≡ T) × (lasts qs ≡ T)
+        × Follows (v + slack * v) a ps 𝟘 u b (Ends w f (speeding a i T) (pacing v)) × Follows (v + slack * v) a qs 𝟘 u b (Ends w f (speeding a i T) (pacing v))
+        × ((s x u' b' y w' f' : ℝ) → At ps 𝟘 u b s x u' b' → At qs 𝟘 u b s y w' f'
+            → Small a (blend M b' f') × Small (v + slack * v) (blend M u' w'))
+        × ((x u' b' y w' f' : ℝ) → At ps 𝟘 u b T x u' b' → At qs 𝟘 u b T y w' f'
+            → (blend M b' f' ≡ f) × Small (speeding a i T) (blend M u' w' - w) × Small (pacing v) (blend M u' w' - w)
+                × Small (reach u w a i T + reach u w a i T) (blend M x y - d) × Small (course v i T + course v i T) (blend M x y - d)))
+
+-- No motion of a duration in S ends within half the tolerance of the target.
+abbrev pub Impossible : (d u b w f v a j T : ℝ) → (ℝ → Type 0) → Type 1
+Impossible d u b w f v a j T S =
+    (i s e : ℝ) → j * i ≡ 𝟙 → S s → Motion e u b w f v a j s → Small (reach u w a i T) (rat (2 // 1) * (e - d))
+        → Small (course v i T) (rat (2 // 1) * (e - d)) → ⊥
+
+-- Why: no motion takes such a duration, or all of them end before the target by more than half the
+-- tolerance, or all of them beyond it. The motions keep the limit a, and the tolerance is that of c.
+abbrev pub Refused : (d u b w f v a c j T : ℝ) → (ℝ → Type 0) → solve-Reason → Type 1
+Refused d u b w f v a c j T S Never = (s e : ℝ) → S s → Motion e u b w f v a j s → ⊥
+Refused d u b w f v a c j T S Far =
+    (i s e : ℝ) → j * i ≡ 𝟙 → S s → Motion e u b w f v a j s → rat (2 // 1) * (d - e) ≤ reach u w c i T → rat (2 // 1) * (d - e) ≤ course v i T → ⊥
+Refused d u b w f v a c j T S Near =
+    (i s e : ℝ) → j * i ≡ 𝟙 → S s → Motion e u b w f v a j s → rat (2 // 1) * (e - d) ≤ reach u w c i T → rat (2 // 1) * (e - d) ≤ course v i T → ⊥
+
+abbrev pub Judged : (d u b w f v a j T : ℝ) → (ℝ → Type 0) → Result (ℕ × Row × Row) solve-Reason → Type 1
+Judged d u b w f v a j T S (Err why) = Refused d u b w f v a a j T S why
+Judged d u b w f v a j T S (Ok p) = Drives d u b w f v a j T S p
+
+-- A limit on the acceleration at most a that both end accelerations keep.
+abbrev pub Fits : ℕ → ℕ → ℕ → ℕ → Type 0
+Fits b f a p = (1 // (2 ^ 500) ≼ value p) × (value p ≼ value a) × Within b p × Within f p
+
+abbrev pub Right : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (ℕ × Row × Row) solve-Reason → Type 1
+Right d u b w f v a j t =
+    Judged (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) (real (value t)) (Step t)
+
+-- At most what an acceleration within the jerk limit can become in the duration T, from one of its ends.
+abbrev pub Attained : (b f j T c : ℝ) → Type 0
+Attained b f j T c = (c ≤ abs b + j * T) ⊎ (c ≤ abs f + j * T)
+
+-- What a refusal says: it holds with the tolerance of every such c up to the limit a.
+abbrev pub DeniedIn : (d u b w f v a j T : ℝ) → (ℝ → Type 0) → solve-Reason → Type 1
+DeniedIn d u b w f v a j T S why = (c : ℝ) → c ≤ a → Attained b f j T c → Refused d u b w f v a c j T S why
+
+abbrev pub Denied : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → solve-Reason → Type 1
+Denied d u b w f v a j t =
+    DeniedIn (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) (real (value t)) (Step t)
+
+-- 2⁻⁴⁰⁰, below which no limit on the acceleration is tried.
+abbrev pub floor_limit : ℝ
+floor_limit = rat (1 // (2 ^ 400))
+
+-- p is a limit on the acceleration that the motion needs: it is at most a, and at most twice what the jerk limit
+-- lets an acceleration become. And it is at most twice an end acceleration, or no motion within p / 2 arrives.
+abbrev pub Needed : (d u b w f v a j T : ℝ) → (ℝ → Type 0) → ℝ → Type 1
+Needed d u b w f v a j T S p =
+    let half = rat (1 // 2) * p in
+    (p ≤ a) × ((half ≤ floor_limit) ⊎ Attained b f j T half)
+    × ((half ≤ floor_limit) ⊎ (half ≤ abs b) ⊎ (half ≤ abs f) ⊎ Impossible d u b w f v half j T S)
+
+-- No motion within the limits ends near the target.
+abbrev pub UnreachedIn : (d u b w f v a j T : ℝ) → (ℝ → Type 0) → Type 1
+UnreachedIn d u b w f v a j T S =
+    (c i s e : ℝ) → c ≤ a → Attained b f j T c → j * i ≡ 𝟙 → S s → Motion e u b w f v a j s
+        → Small (reach u w c i T) (rat (2 // 1) * (e - d)) → Small (course v i T) (rat (2 // 1) * (e - d)) → ⊥
+
+abbrev pub Unreached : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+Unreached d u b w f v a j t =
+    UnreachedIn (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) (real (value t)) (Step t)
+
+-- ---- The middle: what is left of a motion when its end accelerations are removed at the full jerk
+
+-- Whether a number is below 0.
+abbrev pub falls : ℕ → Bool
+falls b = not (leb Q0 (value b))
+
+-- The acceleration b is removed, and the acceleration f is built up. Here i = 1 / j.
+abbrev pub opening : (b : ℕ) (j i : ℝ) → List (ℝ × ℝ)
+opening b j i = (neg (signed (falls b) j), i * abs (real (value b))) ∷ []
+
+abbrev pub closing : (f : ℕ) (j i : ℝ) → List (ℝ × ℝ)
+closing f j i = (signed (falls f) j, i * abs (real (value f))) ∷ []
+
+-- The duration of the middle, its speeds at the start and at the end, and its distance.
+abbrev pub mid_time : (b f : ℕ) (i T : ℝ) → ℝ
+mid_time b f i T = T - i * (abs (real (value b)) + abs (real (value f)))
+
+abbrev pub mid_from : (u : ℝ) (b : ℕ) (i : ℝ) → ℝ
+mid_from u b i = u + rat (1 // 2) * (i * (real (value b) * abs (real (value b))))
+
+abbrev pub mid_to : (w : ℝ) (f : ℕ) (i : ℝ) → ℝ
+mid_to w f i = w - rat (1 // 2) * (i * (real (value f) * abs (real (value f))))
+
+abbrev pub mid_way : (d u : ℝ) (b : ℕ) (w : ℝ) (f : ℕ) (j i : ℝ) → ℝ
+mid_way d u b w f j i =
+    d - distance u (real (value b)) (neg (signed (falls b) j)) (i * abs (real (value b)))
+      - distance (mid_to w f i) 𝟘 (signed (falls f) j) (i * abs (real (value f)))
+
+-- A statement about the problem of the middle: from D to T, without acceleration at both ends, and in exactly this duration.
+abbrev pub OfMiddle : ((d u b w f v a j T : ℝ) → (ℝ → Type 0) → Type 1) → (d u b w f v a j t : ℕ) → Type 1
+OfMiddle P d u b w f v a j t =
+    (i : ℝ) → real (value j) * i ≡ 𝟙 →
+        let T = mid_time b f i (real (value t)) in
+        P (mid_way (real (value d)) (real (value u)) b (real (value w)) f (real (value j)) i) (mid_from (real (value u)) b i) 𝟘 (mid_to (real (value w)) f i) 𝟘
+          (real (value v)) (real (value a)) (real (value j)) T (Only T)
+
+abbrev pub NoMiddle : (d u b w f v a j t : ℕ) → Type 1
+NoMiddle = OfMiddle UnreachedIn
+
+-- The numbers 3, 4 and 5 are for the row of a middle.
+abbrev pub apart : Row → Row
+apart (n, p, z, h, k) = (n +ℕ 3, p, z, h, k)
+
+-- The end ramps, and between them the motions low and high of a middle that needs the acceleration p. They take exactly the time T, within
+-- the limits at every instant, and so does their mix. It ends with the errors of the middle, and what the error of the speed covers
+-- in the last ramp.
+abbrev pub Joined : (d u : ℝ) (b : ℕ) (w : ℝ) (f : ℕ) (v a p j T : ℝ) → ℕ × Row × Row → Type 1
+Joined d u b w f v a p j T (m, low, high) =
+    let M = real (value m) in
+    let B = real (value b) in
+    let E = real (value f) in
+    (i : ℝ) → j * i ≡ 𝟙 →
+        let T' = mid_time b f i T in
+        let ps = opening b j i ++ phases true low 𝟘 𝟘 j i T' ++ closing f j i in
+        let qs = opening b j i ++ phases false high 𝟘 𝟘 j i T' ++ closing f j i in
+        let r = reach (mid_from u b i) (mid_to w f i) p i T' in
+        let e = speeding p i T' in
+        (lasts ps ≡ T) × (lasts qs ≡ T)
+        × Follows (v + slack * v) a ps 𝟘 u B (Ends w E e (pacing v)) × Follows (v + slack * v) a qs 𝟘 u B (Ends w E e (pacing v))
+        × ((s x u' b' y w' f' : ℝ) → At ps 𝟘 u B s x u' b' → At qs 𝟘 u B s y w' f'
+            → Small a (blend M b' f') × Small (v + slack * v) (blend M u' w'))
+        × ((x u' b' y w' f' : ℝ) → At ps 𝟘 u B T x u' b' → At qs 𝟘 u B T y w' f'
+            → (blend M b' f' ≡ E) × Small e (blend M u' w' - w) × Small (pacing v) (blend M u' w' - w)
+                × Small (r + r + e * (i * abs E)) (blend M x y - d) × Small (course v i T + course v i T) (blend M x y - d))
+
+-- ---- What an answer says
+
+-- The answer is the whole motion, with the limit p.
+abbrev pub Whole : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ × ℕ × Row × Row → Type 1
+Whole d u b w f v a j t (p, m, low, high) =
+    Needed (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) (real (value t)) (Step t) (real (value p))
+    × Right d u b w f v p j t (Ok (m, low, high))
+
+-- The answer is a middle with the limit p that the middle needs. Its rows have numbers from 3 on.
+abbrev pub Apart : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ × ℕ × Row × Row → Type 1
+Apart d u b w f v a j t (p, m, low, high) =
+    (x y : Row) × (low ≡ apart x) × (high ≡ apart y)
+    × OfMiddle (λ d' u' b' w' f' v' a' j' T S. Needed d' u' b' w' f' v' a' j' T S (real (value p)) × Drives d' u' b' w' f' v' (real (value p)) j' T S (m, x, y))
+        d u b w f v a j t
+    × Joined (real (value d)) (real (value u)) b (real (value w)) f (real (value v)) (real (value a)) (real (value p)) (real (value j)) (real (value t)) (m, x, y)
+
+-- The whole motion is only the answer if there is no middle.
+abbrev pub Told : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (ℕ × ℕ × Row × Row) solve-Reason → Type 1
+Told d u b w f v a j t (Err why) = Denied d u b w f v a j t why
+Told d u b w f v a j t (Ok x) = (Whole d u b w f v a j t x × NoMiddle d u b w f v a j t) ⊎ Apart d u b w f v a j t x

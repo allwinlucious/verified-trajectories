@@ -1,0 +1,131 @@
+-- The whole answer as a function of the input numbers. The program computes these functions.
+from Rattle.fixed_duration_general.specs.Rows use furthest, Row, turn
+from Rattle.position_jerk_general.specs.Model use back, either, oriented, other, Side
+from Rattle.position_jerk_general.specs.Solve use differ, floor, value
+from Rattle.fixed_duration_general.types use Far, Near, Never, solve-Reason
+from RattleGenerated.Prelude use Err, Ok, Result
+from Prim.Native.Nat use ℕ, suc, zero, ◌^◌, ◌-◌ as ◌-ℕ◌, ◌/◌ as ◌/ℕ◌
+from native.Bool use eqb, ltb, leb as leqb
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, true
+from std.Option use Option, none, some
+
+-- Six times the position, twice the speed, and the acceleration.
+abbrev pub State : Type 0
+State = ℚ × ℚ × ℚ
+
+-- The state after the time t at the jerk k.
+unfoldable pub step : ℚ → ℚ → State → State
+step k t (x, g, b) =
+    (x + (3 // 1) * t * g + (3 // 1) * b * (t * t) + k * (t * t * t), g + (2 // 1) * b * t + k * (t * t), b + k * t)
+
+-- Six times the position at the end of a row that takes the time e, from twice the speed g and the
+-- acceleration b to the acceleration f, for the jerk limit 1. The fall is driven in two parts.
+unfoldable pub covered : Row → ℚ → ℚ → ℚ → ℚ → ℚ
+covered (n, p, z, h, k) e g b f =
+    let P = value p in
+    let Z = value z in
+    let H = value h in
+    let K = value k in
+    let left = e - ((P - b) + H + (P + Z) + K + (Z + f)) in
+    let J = 1 // 1 in
+    (step J (Z + f) (step 𝟘 (cond (eqb n 2) left K) (step (neg J) Z (step 𝟘 (cond (eqb n 1) left 𝟘)
+      (step (neg J) P (step 𝟘 (cond (eqb n 0) left H) (step J (P - b) (𝟘, g, b)))))))).0
+
+-- The encoding of 1.
+abbrev pub one : ℕ
+one = 4607182418800017408
+
+-- The weight of the furthest motion, or which of the ends lo and hi y is more than r beyond.
+unfoldable pub weigh : ℚ → ℚ → ℚ → ℚ → Result ℕ solve-Reason
+weigh lo hi y r =
+    cond (leb hi y) (cond (leb (y - hi) r) (Ok one) (Err Far))
+      (cond (leb y lo) (cond (leb (lo - y) r) (Ok 0) (Err Near)) (Ok (floor (y - lo) (hi - lo) 𝟘 𝟘)))
+
+-- The weight, the row of the least motion with the first jerk -j, and that of the furthest one.
+abbrev pub Found : Type 0
+Found = Result (ℕ × Row × Row) solve-Reason
+
+-- The size of a number.
+unfoldable pub size : ℚ → ℚ
+size x = cond (leb 𝟘 x) x (neg x)
+
+-- The smaller of two numbers.
+unfoldable pub lesser : ℚ → ℚ → ℚ
+lesser x y = cond (leb x y) x y
+
+unfoldable pub mix : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Row → Row → Found
+mix y x b z f v a j e low high =
+    let g = (2 // 1) * x in
+    let hi = covered high e g b f in
+    let lo = neg (covered low e (neg g) (neg b) (neg f)) in
+    let s = e + (1 // (2 ^ 1022)) * (1 // 1 + j) in
+    let r = (6 // (2 ^ 42)) * a * (s * s) + (6 // (2 ^ 50)) * (size x + size z) * s in
+    let c = (6 // (2 ^ 42)) * (j * v) * s in
+    let m = weigh lo hi y (lesser r c) in
+    elim m [ Err why ↦ Err why | Ok x ↦ Ok (x, low, high) ]
+
+unfoldable pub both : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Bool → Option Row → Option Row → Found
+both y x b z f v a j e first second none high = Err Never
+both y x b z f v a j e first second (some p) none = Err Never
+both y x b z f v a j e first second (some p) (some q) = mix y x b z f v a j e (turn (differ first second) p) (turn first q)
+
+-- The problem in units where the jerk limit is 1 (`prepared`), from y = 6 j^2 d, x = j u and z = j w.
+abbrev pub posed : ℚ → ℚ → ℚ → ℚ → ℚ → Side
+posed y x b z f =
+    let l = (9 // 1) * x - (9 // 2) * (b * b) in
+    let r = (9 // 1) * z - (9 // 2) * (f * f) in
+    ((9 // 2) * y + (3 // 1) * (l * b - r * f) + (9 // 2) * (b * b * b - f * f * f), l, r, (3 // 1) * b, (3 // 1) * f)
+
+-- What no motion of a time after m and up to e reaches is refused, with the reason. The times are j times as long.
+unfoldable pub solve : (y x b z f v a j m e : ℚ) → Found
+solve y x b z f v a j m e =
+    let s0 = posed y x b z f in
+    let s = oriented s0 in
+    let A = (3 // 1) * a in
+    let W = (9 // 1) * (j * v) in
+    let M = (3 // 1) * m in
+    let T = (3 // 1) * e in
+    both y x b z f v a j e (back s0.1 s0.2 s0.3) (back (neg (s.1 + s.3 * s.3)) (neg (s.2 + s.4 * s.4)) (neg s.3))
+      (furthest (other s) W A M T) (furthest s W A M T)
+
+-- The larger of two sizes.
+unfoldable pub peak : ℚ → ℚ → ℚ
+peak b f = cond (leb (size b) (size f)) (size f) (size b)
+
+-- The numbers of the middle, which is what is left when the end accelerations b and f are removed at the full jerk: six times
+-- the square of j times its distance, j times its speeds, and j times its duration.
+abbrev pub Core : Type 0
+Core = ℚ × ℚ × ℚ × ℚ
+
+unfoldable pub core : (d u b w f j t : ℚ) → Core
+core d u b w f j t =
+    let x = j * u in
+    let z = j * w in
+    ((6 // 1) * (j * j * d) - ((6 // 1) * (size b * x) + (2 // 1) * (b * b * b)) - ((6 // 1) * (size f * z) - (2 // 1) * (f * f * f)),
+     x + (1 // 2) * (b * size b), z - (1 // 2) * (f * size f), j * t - (size b + size f))
+
+-- The limit p halved as long as the half is at least need and at least 2⁻⁴⁰⁰, at most n times.
+abbrev pub lowest : ℕ → ℚ → ℕ → ℕ
+lowest zero need p = p
+lowest (suc n) need p =
+    cond (ltb p 2810246167479189504) p (cond (leb need (value (p -ℕ 4503599627370496))) (lowest n need (p -ℕ 4503599627370496)) p)
+
+-- The binary exponent of a limit above that of 2⁻⁴⁰⁰: how often it is halved at most. Below 10⁹ it is at most 429.
+abbrev pub halvings : ℕ → ℕ
+halvings p = p /ℕ 2 ^ 52 -ℕ 623
+
+-- One call of the solver for the whole motion, and one for its middle, at the limit p.
+abbrev pub whole : (d u b w f v p j t : ℕ) → Found
+whole d u b w f v p j t =
+    let n = cond (either (eqb t 0) (leqb 9223372036854775808 t)) t (t -ℕ 1) in
+    solve ((6 // 1) * (value j * value j * value d)) (value j * value u) (value b) (value j * value w) (value f) (value v) (value p) (value j)
+      (value j * value n) (value j * value t)
+
+abbrev pub middle : Core → (v p j : ℕ) → Found
+middle (y, x, z, e) v p j = solve y x (value 0) z (value 0) (value v) (value p) (value j) e e
+
+-- Whether a joint is answered at the duration t.
+unfoldable pub answers : (d u b w f v a j t : ℕ) → Bool
+answers d u b w f v a j t =
+    elim (whole d u b w f v (lowest (halvings a) (peak (value b) (value f) + value j * value t) a) j t) [ Ok x ↦ true | Err why ↦ false ]

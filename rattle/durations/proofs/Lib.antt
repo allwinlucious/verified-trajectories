@@ -1,0 +1,253 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Counting
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Auto use with_powers
+from Rattle.durations.crate.needs use
+    grid-first-over-k-requires-clause-high-goal, grid-first-over-k-requires-clause-low-goal, grid-first-returns-goal,
+    grid-inside-returns-clause-back-goal, grid-inside-returns-goal, grid-next-over-requires-clause-high-goal, grid-next-over-requires-clause-low-goal,
+    grid-over-over-else-leq-requires-clause-high-goal, grid-over-over-requires-clause-low-goal, grid-up-returns-goal, grid-word-up-requires-goal,
+    plan-search-overflow_add-result-goal, plan-search-returns-goal, plan-search-returns-then-not-inside-goal, plan-search-search-requires-goal,
+    plan-search-search-smaller-goal, plan-plan-search-requires-goal, plan-plan-returns-goal, plan-plan-returns-then-not-at_most-goal, plan-plan-returns-then-not-inside-goal
+from Rattle.durations.crate.proofs.Counting use at_word, before_first, finished, from_next, jumped, onward,  closed, far, cycle_pos, from_first, next_last, none_last, nonneg, short, some_last, too_late, up_next, up_same
+use Rattle.durations.specs as specs
+from Rattle.any_joints.specs use Stepped
+from Rattle.position_jerk_general.specs.Lemmas.Grid use cases
+from Rattle.position_jerk_general.specs.Solve use plain
+from Rattle.durations.specs use Allowed, Cycle, F, First, Lasting, lasting, Least, Paced, Up, value
+from Rattle.position_jerk_general.specs.Lemmas.Decide use 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects, ≤_trans
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Some, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌, ◌+◌ as ◌⊞◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_of_not-≤
+from reals.Rational.Rat use ℚ, leb, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (with_powers)
+
+-- What the comparison of two exact numbers says.
+yes : (x y a b : ℚ) (r : Bool) → a ≡ x → b ≡ y → r ≡ leb a b → r ≡ true → x ≼ y
+yes x y a b r ea eb is good =
+    rat_reflects _ _ (subst (λ z. 𝕣 z ≤ℝ 𝕣 y) ea (subst (λ z. 𝕣 a ≤ℝ 𝕣 z) eb (leb_true _ _ (sym is ∙ good))))
+
+no : (x y a b : ℚ) (r : Bool) → a ≡ x → b ≡ y → r ≡ leb a b → r ≡ false → x ≼ y → ⊥
+no x y a b r ea eb is bad le =
+    not-lt_of_≤ _ _ (rat_mono _ _ (subst (λ z. z ≼ b) (sym ea) (subst (λ z. x ≼ z) (sym eb) le))) (leb_false _ _ (sym is ∙ bad))
+
+starts_low : (c : ℕ) (x : ℚ) → 𝟘 ≼ x → lasting 0 c ≼ x
+starts_low c x x0 = rat_reflects _ _ (lin (rat_mono _ _ x0 & of_≡ (none_last c)) (reify atom) unfold follows in tt)
+
+ends_high : (c : ℕ) (x : ℚ) → Cycle c → x ≼ 7000 // 1 → lasting 8589934592 c ≼ x → ⊥
+ends_high c x ok x7 bad = not-lt_of_≤ _ _ (≤_trans _ _ _ (rat_mono _ _ bad) (rat_mono _ _ x7)) (far c ok)
+
+-- ---- The numbered durations
+
+pub grid-up-returns {𝓁} : grid-up-returns-goal {𝓁}
+grid-up-returns known =
+    let x = known.args.x.now.0 in
+    let w = known.plain-w.result in
+    let ok = known.requires.1 in
+    let same : w ≡ plain ((3 // 1) ⊠ x) =
+      known.plain-w.ensures.value ∙ ap plain (known.times.ensures.value ∙ ap (λ z. z ⊠ x) known.constant.ensures.value) in
+    let test : known.leq.result ≡ leb x (value w) = known.leq.ensures.value ∙ ap (λ z. leb x z) known.decode.ensures.value in
+    elim known.if-leq.branch [
+      | inl way ↦ rw way.value-is (up_same x ok w same known.plain-w.ensures.bound (sym test ∙ way.if-leq.is))
+      | inr way ↦ rw way.value-is (up_next x ok w same known.plain-w.ensures.bound (sym test ∙ way.if-leq.is))
+    ]
+
+pub grid-over-over-requires-clause-low {𝓁} : grid-over-over-requires-clause-low-goal {𝓁}
+grid-over-over-requires-clause-low known = yes _ _ _ _ _ known.lasting.ensures.value refl known.leq.ensures.value known.if-leq.is
+
+pub grid-over-over-else-leq-requires-clause-high {𝓁} : grid-over-over-else-leq-requires-clause-high-goal {𝓁}
+grid-over-over-else-leq-requires-clause-high known = no _ _ _ _ _ known.lasting.ensures.value refl known.leq.ensures.value known.if-leq.is
+
+pub grid-inside-returns {𝓁} : grid-inside-returns-goal {𝓁}
+grid-inside-returns known e = elim known.match-g.branch [
+    | inl way ↦ subst (λ g. Allowed g known.args.k) (sym way.in-None.is) (grind (way.value-is, e))
+    | inr way ↦ subst (λ g. Allowed g known.args.k) (sym way.in-Some.is)
+        (yes _ _ _ _ _ way.lasting.ensures.value way.constant.ensures.value way.leq.ensures.value (sym way.value-is ∙ e))
+  ]
+
+pub grid-inside-returns-clause-back {𝓁} : grid-inside-returns-clause-back-goal {𝓁}
+grid-inside-returns-clause-back known e here = elim known.match-g.branch [
+    | inl way ↦ let h = subst (λ g. Allowed g known.args.k) way.in-None.is here in grind (way.value-is, e, h)
+    | inr way ↦ no _ _ _ _ _ way.lasting.ensures.value way.constant.ensures.value way.leq.ensures.value (sym way.value-is ∙ e)
+        (subst (λ g. Allowed g known.args.k) way.in-Some.is here)
+  ]
+
+pub grid-word-up-requires {𝓁} : grid-word-up-requires-goal {𝓁}
+grid-word-up-requires known =
+    let c = known.in-Some.field-0 in
+    let ok = subst Paced known.in-Some.is known.requires.0 in
+    let here = subst (λ g. Allowed g known.args.k) known.in-Some.is known.requires.1 in
+    let low : 𝟘 ≼ lasting known.args.k c = rat_reflects _ _ (some_last c known.args.k ok) in
+    (omega (known.lasting.ensures.size), subst Lasting (sym known.lasting.ensures.value) (low, here))
+
+pub grid-first-over-k-requires-clause-low {𝓁} : grid-first-over-k-requires-clause-low-goal {𝓁}
+grid-first-over-k-requires-clause-low known =
+    subst (λ z. lasting 0 known.in-Some.field-0 ≼ z) (sym known.decode-x.ensures.value) (starts_low _ _ known.requires.1.1)
+
+pub grid-first-over-k-requires-clause-high {𝓁} : grid-first-over-k-requires-clause-high-goal {𝓁}
+grid-first-over-k-requires-clause-high known bad =
+    ends_high known.in-Some.field-0 (value known.args.m) (subst Paced known.in-Some.is known.requires.0) known.requires.2
+      (subst (λ z. lasting 8589934592 known.in-Some.field-0 ≼ z) known.decode-x.ensures.value bad)
+
+flip : (x y : ℚ) → (x ≼ y → ⊥) → y ≼ x
+flip x y bad = rat_reflects _ _ (≤_of_not-≤ _ _ (λ le. bad (rat_reflects _ _ le)))
+
+-- The number before that reaches x, and the one before it does not.
+first_back : (c k m : ℕ) → Cycle c → 0 < k → k ≤ 8589934592 → lasting (k - 1) c ≼ value m → value m ≼ lasting (k - 1) c → First (Some c) m (k - 1)
+first_back c k m ok k0 top low reach = (omega only (top), reach, elim (cases (k - 1) 0) [
+    | inl none ↦ inl (omega only (none))
+    | inr some ↦ inr (λ bad.
+        let e : k - 1 - 1 + 1 ≡ k - 1 = omega only (some) in
+        not-lt_of_≤ _ _
+          (lin (rat_mono _ _ low & rat_mono _ _ bad & of_≡ (subst (λ n. 𝕣 (lasting n c) ≡ 𝕣 (lasting (k - 1 - 1) c) ⊞ F c) e (next_last c (k - 1 - 1)))) (reify atom) unfold follows in tt)
+          (cycle_pos c ok))
+  ])
+
+pub grid-first-returns {𝓁} : grid-first-returns-goal {𝓁}
+grid-first-returns known =
+    let m = known.args.m in
+    elim known.match-g.branch [
+      | inl way ↦ rw way.value-is (subst (λ g. First g m way.up.result) (sym way.in-None.is)
+          (subst (λ z. Up z way.up.result) way.decode.ensures.value way.up.ensures.value))
+      | inr way ↦
+        let c = way.in-Some.field-0 in
+        let k = way.over-k.result in
+        let ok = subst Paced way.in-Some.is known.requires.0 in
+        let x_is = way.decode-x.ensures.value in
+        let e = subst (λ z. (0 < k) × (k ≤ 8589934592) × specs.Passes c z k) x_is way.over-k.ensures.value in
+        rw way.value-is (subst (λ g. First g m way.if-leq.value) (sym way.in-Some.is) (elim way.if-leq.branch [
+          | inl w ↦ rw w.value-is (first_back c k m ok e.0 e.1 e.2.1 (yes _ _ _ _ _ x_is way.lasting.ensures.value way.leq.ensures.value w.if-leq.is))
+          | inr w ↦ rw w.value-is (e.1, flip _ _ e.2.2, inr (no _ _ _ _ _ x_is way.lasting.ensures.value way.leq.ensures.value w.if-leq.is))
+        ]))
+    ]
+
+pub grid-next-over-requires-clause-low {𝓁} : grid-next-over-requires-clause-low-goal {𝓁}
+grid-next-over-requires-clause-low known =
+    let r = known.requires in
+    let at0 : 𝟘 ≼ value (known.args.n - 1) = rat_reflects _ _ (nonneg (known.args.n - 1) (omega (r.2))) in
+    subst (λ z. lasting 0 known.in-Some.field-0 ≼ z) (sym known.decode.ensures.value) (starts_low _ _ at0)
+
+pub grid-next-over-requires-clause-high {𝓁} : grid-next-over-requires-clause-high-goal {𝓁}
+grid-next-over-requires-clause-high known bad =
+    let r = known.requires in
+    let c = known.in-Some.field-0 in
+    ends_high c (value (known.args.n - 1)) (subst Paced known.in-Some.is r.0) (rat_reflects _ _ (short (known.args.n - 1) (omega (r.2))))
+      (subst (λ z. lasting 8589934592 c ≼ z) known.decode.ensures.value bad)
+
+-- ---- The search
+
+pub plan-search-returns-then-not-inside {𝓁} : plan-search-returns-then-not-inside-goal {𝓁}
+plan-search-returns-then-not-inside known =
+    let (_, ok, _, here, _, none) = known.requires in
+    let g = known.args.g in
+    let qs = known.args.joints.now in
+    let t = known.args.t in
+    let st = subst (λ o. Stepped qs t (Err o)) known.in-Some.is (subst (Stepped qs t) known.in-Err.is known.step.ensures.value) in
+    closed g qs known.args.m known.next-i.result ok (known.inside.ensures.back known.if-not-inside.is)
+      (jumped g qs known.args.m known.args.k t known.in-Some.field-0 known.next-i.result ok here st.0 st.1 known.next-i.ensures.value st.2 none)
+
+pub plan-search-search-requires {𝓁} : plan-search-search-requires-goal {𝓁}
+plan-search-search-requires known =
+    let (valid, ok, _, here, from, none) = known.requires in
+    let g = known.args.g in
+    let qs = known.args.joints.now in
+    let m = known.args.m in
+    let k = known.args.k in
+    let t = known.args.t in
+    let n = known.in-Some.field-0 in
+    let i = known.next-i.result in
+    let next = known.next-i.ensures.value in
+    let st = subst (λ o. Stepped qs t (Err o)) known.in-Some.is (subst (Stepped qs t) known.in-Err.is known.step.ensures.value) in
+    (valid, ok, known.inside.ensures.value known.if-not-inside.is, known.word.ensures.value,
+      from_next g m k t n i ok here st.0 st.1 next from, jumped g qs m k t n i ok here st.0 st.1 next st.2 none)
+
+-- The next round asks for a later word, so a joint is blocked in one way less.
+pub plan-search-search-smaller {𝓁} : plan-search-search-smaller-goal {𝓁}
+plan-search-search-smaller known _ =
+    let (_, ok, _, here, _, _) = known.requires in
+    let g = known.args.g in
+    let qs = known.args.joints.now in
+    let t = known.args.t in
+    let n = known.in-Some.field-0 in
+    let i = known.next-i.result in
+    let s = known.word.result in
+    let st = subst (λ o. Stepped qs t (Err o)) known.in-Some.is (subst (Stepped qs t) known.in-Err.is known.step.ensures.value) in
+    st.3 s (onward g known.args.k t n i s ok here st.0 st.1 known.next-i.ensures.value known.word.ensures.value) (at_word g i s known.word.ensures.value)
+
+pub plan-search-overflow_add-result {𝓁} : plan-search-overflow_add-result-goal {𝓁}
+plan-search-overflow_add-result known =
+    let r = subst (specs.Search known.args.g known.args.joints.now known.args.m known.word.result) known.in-Some-search.is known.search.ensures.value in
+    omega only (r.7)
+
+pub plan-search-returns {𝓁} : plan-search-returns-goal {𝓁}
+plan-search-returns known =
+    let (_, ok, inside, here, from, none) = known.requires in
+    let g = known.args.g in
+    let qs = known.args.joints.now in
+    let m = known.args.m in
+    let k = known.args.k in
+    let t = known.args.t in
+    let most = known.step.ensures.most in
+    elim known.match-step.branch [
+      | inl way ↦ rw way.value-2-is
+          (inside, here, from, subst (Stepped qs t) way.in-Ok.is known.step.ensures.value, none, omega, most, omega only (at_word g k t here))
+      | inr way ↦
+        let st = subst (Stepped qs t) way.in-Err.is known.step.ensures.value in
+        rw way.value-2-is (elim way.match-step-in-Err.branch [
+          | inl w ↦ rw w.value-is (finished g qs m k t ok here (subst (λ o. Stepped qs t (Err o)) w.in-None.is st) none)
+          | inr w ↦
+            let (up, top, _, falls) = subst (λ o. Stepped qs t (Err o)) w.in-Some.is st in
+            let i = w.next-i.result in
+            let s = w.word.result in
+            let later = onward g k t w.in-Some.field-0 i s ok here up top w.next-i.ensures.value w.word.ensures.value in
+            let less = falls s later (at_word g i s w.word.ensures.value) in
+            rw w.value-is (elim w.match-search.branch [
+              | inl z ↦ rw z.value-is (subst (specs.Search g qs m s) z.in-None-search.is w.search.ensures.value)
+              | inr z ↦
+                let r = subst (specs.Search g qs m s) z.in-Some-search.is w.search.ensures.value in
+                rw z.value-is (r.0, r.1, r.2, r.3, r.4, omega only (r.5, less), most, omega only (r.7, up, later))
+            ])
+        ])
+    ]
+
+pub plan-plan-search-requires {𝓁} : plan-plan-search-requires-goal {𝓁}
+plan-plan-search-requires known =
+    let r = known.requires in
+    let first = known.first-k.ensures.value in
+    (r.0, r.1, known.inside.ensures.value known.if-not-inside.is, known.word.ensures.value, from_first known.args.g known.args.m known.first-k.result first,
+      before_first known.args.g known.args.joints.now known.args.m known.first-k.result r.1 first)
+
+pub plan-plan-returns-then-not-at_most {𝓁} : plan-plan-returns-then-not-at_most-goal {𝓁}
+plan-plan-returns-then-not-at_most known =
+    let r = known.requires in
+    too_late known.args.g known.args.joints.now known.args.m r.1 (λ le.
+      known.at_most.ensures.back known.if-not-at_most.is
+        (subst (λ z. z ≼ known.constant.result.0) (sym known.decode.ensures.value) (subst (λ z. value known.args.m ≼ z) (sym known.constant.ensures.value) le)))
+
+pub plan-plan-returns-then-not-inside {𝓁} : plan-plan-returns-then-not-inside-goal {𝓁}
+plan-plan-returns-then-not-inside known =
+    let r = known.requires in
+    closed known.args.g known.args.joints.now known.args.m known.first-k.result r.1 (known.inside.ensures.back known.if-not-inside.is)
+      (before_first known.args.g known.args.joints.now known.args.m known.first-k.result r.1 known.first-k.ensures.value)
+
+pub plan-plan-returns {𝓁} : plan-plan-returns-goal {𝓁}
+plan-plan-returns known =
+    let g = known.args.g in
+    let qs = known.args.joints.now in
+    let m = known.args.m in
+    let S = specs.Search g qs m known.word.result in
+    elim known.match-search.branch [
+      | inl way ↦ rw way.value-is (subst S way.in-None.is known.search.ensures.value)
+      | inr way ↦
+        let s = subst S way.in-Some.is known.search.ensures.value in
+        rw way.value-is (s.0, s.1, s.2, way.needed-out.ensures.value, s.4, omega only (s.5, s.6), way.needed-out.ensures.last, (way.in-Some.field-0.2, s.3))
+    ]

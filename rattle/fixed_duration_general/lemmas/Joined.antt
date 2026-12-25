@@ -1,0 +1,349 @@
+-- The end ramps before and after the motions of a middle: together they are motions of the whole duration within the limits.
+from Rattle.fixed_duration_general.specs.Contract use
+    At, blend, closing, course, Drives, Duration, Ends, falls, Joined, lasting, lasts, mid_from, mid_time, mid_to, mid_way, Only, opening, pacing, phases, reach, Small, speeding
+from Rattle.fixed_duration_general.specs.Rows use Row
+from Rattle.fixed_duration_general.specs.Lemmas.Final use at_end, at_within, ending, Ending, final, lasts0, Triple
+from Rattle.fixed_duration_general.specs.Lemmas.Middle use abs0, closed, from_in, inverse0, opened, sized, to_in
+from Rattle.position_jerk_general.specs.Contract use Inputs, signed, slack
+from Rattle.position_jerk_general.specs.Motion use distance, Follows, Held, speed
+from Rattle.position_jerk_general.specs.Solve use value
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F
+from Rattle.position_jerk_general.specs.Lemmas.Input use inside
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, which
+from RattleFloats.Proofs.Real use rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm, ≤_of_<
+from reals.Rational.Rat use leb, ◌//◌, 𝟘 as Q0
+from reals.Solver.Order use abs-≤, neg-≤-abs, ≤-abs
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, false, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+abbrev Phases : Type 1
+Phases = List (ℝ × ℝ)
+
+-- ---- Phases after phases
+
+final-append : (ps qs : Phases) (x u b : ℝ) → final (ps ++ qs) x u b ≡ final qs (final ps x u b).0 (final ps x u b).1 (final ps x u b).2
+final-append [] qs x u b = refl
+final-append ((k, t) ∷ ps) qs x u b = final-append ps qs _ _ _
+
+lasts-append : (ps qs : Phases) → lasts (ps ++ qs) ≡ lasts ps + lasts qs
+lasts-append [] qs = ring (reify atom) (unfold alike in tt)
+lasts-append ((k, t) ∷ ps) qs = to_≡ (lin (of_≡ (lasts-append ps qs)) (reify atom) unfold follows in tt)
+
+joining : (v a : ℝ) (ps qs : Phases) (x u b : ℝ) (End : Ending) → Follows v a ps x u b (λ x' u' b'. Follows v a qs x' u' b' End) → Follows v a (ps ++ qs) x u b End
+joining v a [] qs x u b End h = h
+joining v a ((k, t) ∷ ps) qs x u b End (held, h) = (held, joining v a ps qs _ _ _ End h)
+
+-- A larger limit, another start of the position and another claim on the end.
+moved : (v a a' : ℝ) → a ≤ a' → (ps : Phases) (x y u b : ℝ) (End End' : Ending) → Follows v a ps x u b End
+    → End' (final ps y u b).0 (final ps y u b).1 (final ps y u b).2 → Follows v a' ps y u b End'
+moved v a a' le [] x y u b End End' h e = e
+moved v a a' le ((k, t) ∷ ps) x y u b End End' (held, h) e =
+    ((held.0, λ s s0 st. let g = held.1 s s0 st in
+        (lin (g.0 & le) (reify atom) unfold follows in tt, lin (g.1 & le) (reify atom) unfold follows in tt, g.2, g.3)),
+     moved v a a' le ps _ _ _ _ End End' h e)
+
+-- Only the position depends on where the position starts.
+from_there : (ps : Phases) (x y u b : ℝ)
+    → ((final ps y u b).0 - y ≡ (final ps x u b).0 - x) × ((final ps y u b).1 ≡ (final ps x u b).1) × ((final ps y u b).2 ≡ (final ps x u b).2)
+from_there [] x y u b = (ring (reify atom) (unfold alike in tt), refl, refl)
+from_there ((k, t) ∷ ps) x y u b =
+    let h = from_there ps (x + distance u b k t) (y + distance u b k t) (speed u b k t) (b + k * t) in
+    (to_≡ (lin (of_≡ h.0) (reify atom) unfold follows in tt), h.1, h.2)
+
+-- The last state is one of the states.
+pub at_final : (v a : ℝ) (ps : Phases) (x u b : ℝ) (End : Ending) (T : ℝ) → Follows v a ps x u b End → T ≡ lasts ps
+    → At ps x u b T (final ps x u b).0 (final ps x u b).1 (final ps x u b).2
+at_final v a [] x u b End T h e = (e, refl, refl, refl)
+at_final v a ((k, t) ∷ ps) x u b End T (held, h) e =
+    inr (lin (of_≡ e & lasts0 v a ps _ _ _ End h) (reify atom) unfold follows in tt,
+         at_final v a ps _ _ _ End (T - t) h (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)))
+
+-- ---- One end ramp
+
+-- From the acceleration c at least 0 down to 0 the speed stays between its two ends.
+pub falling : (u c J i v a : ℝ) → 𝟘 ≤ J → 𝟘 ≤ i → J * i ≡ 𝟙 → 𝟘 ≤ c → c ≤ a → neg v ≤ u → u + rat (1 // 2) * (i * (c * c)) ≤ v
+    → Held v a u c (neg J) (i * c)
+falling u c J i v a j0 i0 ji c0 ca low high =
+    (times_nonneg _ _ i0 c0,
+     λ s s0 st.
+       let left : 𝟘 ≤ c - J * s = lin (j0 ✕ st & multiple c (of_≡ ji)) (reify atom) unfold follows in tt in
+       let js = times_nonneg _ _ j0 s0 in
+       (lin (left & c0 & ca) (reify atom) unfold follows in tt,
+        lin (js & ca) (reify atom) unfold follows in tt,
+        lin (low & times_nonneg _ _ s0 left & times_nonneg _ _ s0 js) (reify atom) unfold follows in tt,
+        lin (high & times_nonneg _ _ i0 (times_nonneg _ _ left left) & multiple (c * s - rat (1 // 2) * (J * s * s)) (of_≡ ji)) (reify atom) unfold follows in tt))
+
+-- From 0 up to c, with a speed that starts up to m off.
+rising : (u w c J i v m a : ℝ) → 𝟘 ≤ J → 𝟘 ≤ i → J * i ≡ 𝟙 → 𝟘 ≤ c → c ≤ a → (neg m ≤ u - w) × (u - w ≤ m) → neg v ≤ w → w + rat (1 // 2) * (i * (c * c)) ≤ v
+    → Held (v + m) a u 𝟘 J (i * c)
+rising u w c J i v m a j0 i0 ji c0 ca off low high =
+    (times_nonneg _ _ i0 c0,
+     λ s s0 st.
+       let left : 𝟘 ≤ c - J * s = lin (j0 ✕ st & multiple c (of_≡ ji)) (reify atom) unfold follows in tt in
+       let js = times_nonneg _ _ j0 s0 in
+       (lin (js & c0 & ca) (reify atom) unfold follows in tt,
+        lin (left & ca) (reify atom) unfold follows in tt,
+        lin (low & off.0 & times_nonneg _ _ s0 js) (reify atom) unfold follows in tt,
+        lin (high & off.1 & times_nonneg _ _ i0 (times_nonneg _ _ left c0) & times_nonneg _ _ i0 (times_nonneg _ _ left js)
+          & multiple (rat (1 // 2) * (J * s * s)) (of_≡ ji)) (reify atom) unfold follows in tt))
+
+-- The mirror image of a phase.
+mirrored : (v a u b k t : ℝ) → Held v a (neg u) (neg b) (neg k) t → Held v a u b k t
+mirrored v a u b k t (t0, h) =
+    (t0, λ s s0 st. let g = h s s0 st in
+      (lin g.1 (reify atom) unfold follows in tt, lin g.0 (reify atom) unfold follows in tt, lin g.3 (reify atom) unfold follows in tt, lin g.2 (reify atom) unfold follows in tt))
+
+abbrev Signs : ℕ → Type 1
+Signs b = ((falls b ≡ false) × (𝟘 ≤ F b) × (abs (F b) ≡ F b)) ⊎ ((falls b ≡ true) × (F b ≤ 𝟘) × (abs (F b) ≡ neg (F b)))
+
+signs_of : (b : ℕ) → Signs b
+signs_of b = elim (which (leb Q0 (value b))) [
+    | inl h ↦ let b0 = leb_true _ _ h in
+      inl (ap not h, b0, ≤_antisymm _ _ (abs-≤ ℝ_algebra _ _ (≤_refl _) (lin b0 (reify atom) unfold follows in tt)) (≤-abs ℝ_algebra (F b)))
+    | inr h ↦ let b0 = ≤_of_< _ _ (leb_false _ _ h) in
+      inr (ap not h, b0, ≤_antisymm _ _ (abs-≤ ℝ_algebra _ _ (lin b0 (reify atom) unfold follows in tt) (≤_refl _)) (neg-≤-abs ℝ_algebra (F b)))
+  ]
+
+open_held : (b : ℕ) (u J i v a : ℝ) → 𝟘 ≤ J → 𝟘 ≤ i → J * i ≡ 𝟙 → (neg a ≤ F b) × (F b ≤ a) → (neg v ≤ u) × (u ≤ v)
+    → (neg v ≤ mid_from u b i) × (mid_from u b i ≤ v) → Held v a u (F b) (neg (signed (falls b) J)) (i * abs (F b))
+open_held b u J i v a j0 i0 ji ba uv mv = elim (signs_of b) [
+    | inl (e, b0, eb) ↦
+      subst (λ q. Held v a u (F b) (neg (signed q J)) (i * abs (F b))) (sym e) (subst (λ q. Held v a u (F b) (neg J) (i * q)) (sym eb)
+        (falling u (F b) J i v a j0 i0 ji b0 ba.1 uv.0 (lin (mv.1 & multiple (rat (1 // 2) * i * F b) (of_≡ eb)) (reify atom) unfold follows in tt)))
+    | inr (e, b0, eb) ↦
+      subst (λ q. Held v a u (F b) (neg (signed q J)) (i * abs (F b))) (sym e) (subst (λ q. Held v a u (F b) (neg (neg J)) (i * q)) (sym eb)
+        (mirrored v a u (F b) (neg (neg J)) (i * neg (F b))
+          (subst (λ q. Held v a (neg u) (neg (F b)) q (i * neg (F b))) (ring (reify atom) (unfold alike in tt))
+            (falling (neg u) (neg (F b)) J i v a j0 i0 ji (lin b0 (reify atom) unfold follows in tt) (lin ba.0 (reify atom) unfold follows in tt) (lin uv.1 (reify atom) unfold follows in tt)
+              (lin (mv.0 & multiple (rat (1 // 2) * i * F b) (of_≡ eb)) (reify atom) unfold follows in tt)))))
+  ]
+
+close_held : (f : ℕ) (u w J i v m a : ℝ) → 𝟘 ≤ J → 𝟘 ≤ i → J * i ≡ 𝟙 → (neg a ≤ F f) × (F f ≤ a) → (neg v ≤ w) × (w ≤ v)
+    → (neg v ≤ mid_to w f i) × (mid_to w f i ≤ v) → (neg m ≤ u - mid_to w f i) × (u - mid_to w f i ≤ m) → Held (v + m) a u 𝟘 (signed (falls f) J) (i * abs (F f))
+close_held f u w J i v m a j0 i0 ji fa wv mv off = elim (signs_of f) [
+    | inl (e, b0, eb) ↦
+      subst (λ q. Held (v + m) a u 𝟘 (signed q J) (i * abs (F f))) (sym e) (subst (λ q. Held (v + m) a u 𝟘 J (i * q)) (sym eb)
+        (rising u (mid_to w f i) (F f) J i v m a j0 i0 ji b0 fa.1 off mv.0 (lin (wv.1 & multiple (rat (1 // 2) * i * F f) (of_≡ eb)) (reify atom) unfold follows in tt)))
+    | inr (e, b0, eb) ↦
+      subst (λ q. Held (v + m) a u 𝟘 (signed q J) (i * abs (F f))) (sym e) (subst (λ q. Held (v + m) a u 𝟘 (neg J) (i * q)) (sym eb)
+        (mirrored (v + m) a u 𝟘 (neg J) (i * neg (F f))
+          (subst (λ q. Held (v + m) a (neg u) q (neg (neg J)) (i * neg (F f))) (ring (reify atom) (unfold alike in tt))
+            (subst (λ q. Held (v + m) a (neg u) 𝟘 q (i * neg (F f))) (ring (reify atom) (unfold alike in tt))
+              (rising (neg u) (neg (mid_to w f i)) (neg (F f)) J i v m a j0 i0 ji (lin b0 (reify atom) unfold follows in tt) (lin fa.0 (reify atom) unfold follows in tt)
+                (lin off.1 (reify atom) unfold follows in tt, lin off.0 (reify atom) unfold follows in tt) (lin mv.1 (reify atom) unfold follows in tt)
+                (lin (wv.0 & multiple (rat (1 // 2) * i * F f) (of_≡ eb)) (reify atom) unfold follows in tt))))))
+  ]
+
+-- ---- The whole
+
+both_ways : (m x : ℝ) → Small m x → (neg m ≤ x) × (x ≤ m)
+both_ways m x h = (lin (h & neg-≤-abs ℝ_algebra x) (reify atom) unfold follows in tt, lin (h & ≤-abs ℝ_algebra x) (reify atom) unfold follows in tt)
+
+within : (m x : ℝ) → neg m ≤ x → x ≤ m → Small m x
+within m x lo hi = abs-≤ ℝ_algebra _ _ hi (lin lo (reify atom) unfold follows in tt)
+
+mixed : (m c x y : ℝ) → 𝟘 ≤ m → m ≤ 𝟙 → neg c ≤ x → x ≤ c → neg c ≤ y → y ≤ c → Small c (blend m x y)
+mixed m c x y m0 m1 xl xh yl yh =
+    let n0 : 𝟘 ≤ 𝟙 - m = lin m1 (reify atom) unfold follows in tt in
+    within _ _ (lin (n0 ✕ xl & m0 ✕ yl) (reify atom) unfold follows in tt) (lin (n0 ✕ xh & m0 ✕ yh) (reify atom) unfold follows in tt)
+
+mod _ (d u b w f v a j t : ℕ) (ok : Inputs d u b w f v a j) (dur : Duration t) (p : ℕ) (pa : F p ≤ F a) (i : ℝ) (ji : F j * i ≡ 𝟙) where
+
+  abbrev J : ℝ
+  J = F j
+  abbrev B : ℝ
+  B = F b
+  abbrev E : ℝ
+  E = F f
+  abbrev T : ℝ
+  T = F t
+  abbrev T' : ℝ
+  T' = mid_time b f i T
+  abbrev U' : ℝ
+  U' = mid_from (F u) b i
+  abbrev W' : ℝ
+  W' = mid_to (F w) f i
+  abbrev D' : ℝ
+  D' = mid_way (F d) (F u) b (F w) f J i
+  abbrev v' : ℝ
+  v' = F v + slack * F v
+  abbrev τ : ℝ
+  τ = i * abs E
+  abbrev e : ℝ
+  e = speeding (F p) i T'
+
+  abbrev AtEnd : Ending
+  AtEnd = Ends (F w) E e (pacing (F v))
+  abbrev AtMid : Ending
+  AtMid = Ends W' 𝟘 e (pacing (F v))
+
+  v0 : 𝟘 ≤ F v
+  v0 = lin (inside u v ok.11) (reify atom) unfold follows in tt
+
+  sv0 : 𝟘 ≤ slack * F v
+  sv0 = lin v0 (reify atom) unfold follows in tt
+
+  j0 : 𝟘 ≤ J
+  j0 = lin (rat_mono _ _ ok.10.0) (reify atom) unfold follows in tt
+
+  i0 : 𝟘 ≤ i
+  i0 = inverse0 d u b w f v a j t ok dur i ji
+
+  uv : (neg (F v) ≤ F u) × (F u ≤ F v)
+  uv = inside u v ok.11
+  mv : (neg (F v) ≤ U') × (U' ≤ F v)
+  mv = from_in d u b w f v a j t ok dur i ji
+  nv : (neg (F v) ≤ W') × (W' ≤ F v)
+  nv = to_in d u b w f v a j t ok dur i ji
+
+  abbrev k₁ : ℝ
+  k₁ = neg (signed (falls b) J)
+  abbrev k₂ : ℝ
+  k₂ = signed (falls f) J
+  abbrev τ₁ : ℝ
+  τ₁ = i * abs B
+  abbrev x₁ : ℝ
+  x₁ = 𝟘 + distance (F u) B k₁ τ₁
+
+  -- After the first ramp: the speed of the middle, and no acceleration.
+  u₁ : speed (F u) B k₁ τ₁ ≡ U'
+  u₁ =
+      let (_, sg) = sized b J in
+      to_≡ (lin (multiple (neg (rat (1 // 2) * (i * i) * abs B)) (of_≡ sg) & multiple (neg (rat (1 // 2) * i * B * abs B)) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  b₁ : B + k₁ * τ₁ ≡ 𝟘
+  b₁ = to_≡ (lin (multiple (neg i) (of_≡ (sized b J).1) & multiple (neg B) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  b₂ : 𝟘 + k₂ * τ ≡ E
+  b₂ = to_≡ (lin (multiple i (of_≡ (sized f J).1) & multiple E (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  -- What the last ramp adds to the speed.
+  u₂ : (y : ℝ) → speed y 𝟘 k₂ τ - F w ≡ y - W'
+  u₂ y =
+      to_≡ (lin (multiple (rat (1 // 2) * (i * i) * abs E) (of_≡ (sized f J).1) & multiple (rat (1 // 2) * i * E * abs E) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  mod _ (ms : Phases) (go : Follows v' (F p) ms 𝟘 U' 𝟘 AtMid) (sum : lasts ms ≡ T') where
+
+    abbrev M : Triple
+    M = final ms 𝟘 U' 𝟘
+
+    abbrev full : Phases
+    full = opening b J i ++ ms ++ closing f J i
+
+    ended : AtMid M.0 M.1 M.2
+    ended = ending _ _ ms _ _ _ AtMid go
+
+    lasts_full : lasts full ≡ T
+    lasts_full = to_≡ (lin (of_≡ (lasts-append ms (closing f J i)) & of_≡ sum) (reify atom) unfold follows in tt)
+
+    abbrev Closes : Ending
+    Closes = λ x y z. Follows v' (F a) (closing f J i) x y z AtEnd
+
+    last_ramp : (x : ℝ) → Closes x M.1 𝟘
+    last_ramp x =
+        (close_held f M.1 (F w) J i (F v) (slack * F v) (F a) j0 i0 ji (inside f a ok.14) (inside w v ok.12) nv (both_ways _ _ ended.1),
+         (subst (Small e) (sym (u₂ M.1)) ended.0, subst (Small (pacing (F v))) (sym (u₂ M.1)) ended.1, b₂))
+
+    middle_part : Follows v' (F a) ms x₁ U' 𝟘 Closes
+    middle_part =
+        let h = from_there ms 𝟘 x₁ U' 𝟘 in
+        moved v' (F p) (F a) pa ms 𝟘 x₁ U' 𝟘 AtMid Closes go
+          (subst (λ q. Closes (final ms x₁ U' 𝟘).0 q (final ms x₁ U' 𝟘).2) (sym h.1)
+            (subst (λ q. Closes (final ms x₁ U' 𝟘).0 M.1 q) (sym (h.2 ∙ ended.2)) (last_ramp (final ms x₁ U' 𝟘).0)))
+
+    pub follows_full : Follows v' (F a) full 𝟘 (F u) B AtEnd
+    follows_full =
+        let g = open_held b (F u) J i (F v) (F a) j0 i0 ji (inside b a ok.13) uv mv in
+        let wide : Held v' (F a) (F u) B k₁ τ₁ = (g.0, λ s s0 st. let h = g.1 s s0 st in
+          (h.0, h.1, lin (h.2 & sv0) (reify atom) unfold follows in tt, lin (h.3 & sv0) (reify atom) unfold follows in tt)) in
+        (wide, joining v' (F a) ms (closing f J i) _ _ _ AtEnd
+          (subst (λ q. Follows v' (F a) ms x₁ q (B + k₁ * τ₁) Closes) (sym u₁) (subst (λ q. Follows v' (F a) ms x₁ U' q Closes) (sym b₁) middle_part)))
+
+    -- The end of the whole, from that of the middle.
+    final_is : (final full 𝟘 (F u) B).0 ≡ x₁ + M.0 + distance M.1 𝟘 k₂ τ
+    final_is =
+        let h = from_there ms 𝟘 x₁ U' 𝟘 in
+        ap (λ (q : Triple). q.0) (final-append ms (closing f J i) x₁ (speed (F u) B k₁ τ₁) (B + k₁ * τ₁))
+          ∙ ap (λ q. (final (closing f J i) (final ms x₁ q (B + k₁ * τ₁)).0 (final ms x₁ q (B + k₁ * τ₁)).1 (final ms x₁ q (B + k₁ * τ₁)).2).0) u₁
+          ∙ ap (λ q. (final (closing f J i) (final ms x₁ U' q).0 (final ms x₁ U' q).1 (final ms x₁ U' q).2).0) b₁
+          ∙ ap (λ q. (final ms x₁ U' 𝟘).0 + distance q (final ms x₁ U' 𝟘).2 k₂ τ) h.1
+          ∙ ap (λ q. (final ms x₁ U' 𝟘).0 + distance M.1 q k₂ τ) (h.2 ∙ ended.2)
+          ∙ to_≡ (lin (of_≡ h.0) (reify atom) unfold follows in tt)
+
+    pub ends_at : (final full 𝟘 (F u) B).0 - F d ≡ M.0 - D' + (M.1 - W') * τ
+    ends_at = to_≡ (lin (of_≡ final_is) (reify atom) unfold follows in tt)
+
+    pub speed_at : (final full 𝟘 (F u) B).1 - F w ≡ M.1 - W'
+    speed_at =
+        let h = from_there ms 𝟘 x₁ U' 𝟘 in
+        ap (λ (q : Triple). q.1 - F w) (final-append ms (closing f J i) x₁ (speed (F u) B k₁ τ₁) (B + k₁ * τ₁))
+          ∙ ap (λ q. (final (closing f J i) (final ms x₁ q (B + k₁ * τ₁)).0 (final ms x₁ q (B + k₁ * τ₁)).1 (final ms x₁ q (B + k₁ * τ₁)).2).1 - F w) u₁
+          ∙ ap (λ q. (final (closing f J i) (final ms x₁ U' q).0 (final ms x₁ U' q).1 (final ms x₁ U' q).2).1 - F w) b₁
+          ∙ ap (λ q. speed q (final ms x₁ U' 𝟘).2 k₂ τ - F w) h.1
+          ∙ ap (λ q. speed M.1 q k₂ τ - F w) (h.2 ∙ ended.2)
+          ∙ u₂ M.1
+
+  -- The middle, and with it the whole.
+  pub joined : (m : ℕ) (x y : Row) → Drives D' U' 𝟘 W' 𝟘 (F v) (F p) J T' (Only T') (m, x, y)
+      → let ps = opening b J i ++ phases true x 𝟘 𝟘 J i T' ++ closing f J i in
+        let qs = opening b J i ++ phases false y 𝟘 𝟘 J i T' ++ closing f J i in
+        let r = reach U' W' (F p) i T' in
+        (lasts ps ≡ T) × (lasts qs ≡ T) × Follows v' (F a) ps 𝟘 (F u) B AtEnd × Follows v' (F a) qs 𝟘 (F u) B AtEnd
+        × ((s x' u' b' y' w' f' : ℝ) → At ps 𝟘 (F u) B s x' u' b' → At qs 𝟘 (F u) B s y' w' f' → Small (F a) (blend (F m) b' f') × Small v' (blend (F m) u' w'))
+        × ((x' u' b' y' w' f' : ℝ) → At ps 𝟘 (F u) B T x' u' b' → At qs 𝟘 (F u) B T y' w' f'
+            → (blend (F m) b' f' ≡ E) × Small e (blend (F m) u' w' - F w) × Small (pacing (F v)) (blend (F m) u' w' - F w)
+              × Small (r + r + e * τ) (blend (F m) x' y' - F d) × Small (course (F v) i T + course (F v) i T) (blend (F m) x' y' - F d))
+  joined m x y (_, _, _, m0, m1, drives) =
+      let (sp, sq, gp, gq, _, last) = drives i ji in
+      let low = phases true x 𝟘 𝟘 J i T' in
+      let high = phases false y 𝟘 𝟘 J i T' in
+      let ps = opening b J i ++ low ++ closing f J i in
+      let qs = opening b J i ++ high ++ closing f J i in
+      let fp = follows_full low gp sp in
+      let fq = follows_full high gq sq in
+      let lp = lasts_full low gp sp in
+      let lq = lasts_full high gq sq in
+      let mid = last _ _ _ _ _ _ (at_final _ _ low _ _ _ _ T' gp (sym sp)) (at_final _ _ high _ _ _ _ T' gq (sym sq)) in
+      let starts : (neg (F a) ≤ B) × (B ≤ F a) × (neg v' ≤ F u) × (F u ≤ v') =
+        ((inside b a ok.13).0, (inside b a ok.13).1, lin (uv.0 & sv0) (reify atom) unfold follows in tt, lin (uv.1 & sv0) (reify atom) unfold follows in tt) in
+      let τ0 = times_nonneg _ _ i0 (abs0 E) in
+      let σ0 = times_nonneg _ _ i0 (abs0 B) in
+      let N = F m in
+      (lp, lq, fp, fq,
+       (λ s x' u' b' y' w' f' hp hq.
+         let g = at_within v' (F a) ps _ _ _ AtEnd s x' u' b' starts fp hp in
+         let h = at_within v' (F a) qs _ _ _ AtEnd s y' w' f' starts fq hq in
+         (mixed N _ _ _ m0 m1 g.0 g.1 h.0 h.1, mixed N _ _ _ m0 m1 g.2 g.3 h.2 h.3)),
+       (λ x' u' b' y' w' f' hp hq.
+         let g = at_end v' (F a) ps _ _ _ AtEnd T x' u' b' fp (sym lp) hp in
+         let h = at_end v' (F a) qs _ _ _ AtEnd T y' w' f' fq (sym lq) hq in
+         let bp : b' ≡ E = g.2 ∙ (ending _ _ ps _ _ _ AtEnd fp).2 in
+         let bq : f' ≡ E = h.2 ∙ (ending _ _ qs _ _ _ AtEnd fq).2 in
+         let Y = blend N (M low gp sp).1 (M high gq sq).1 - W' in
+         let X = blend N (M low gp sp).0 (M high gq sq).0 - D' in
+         let same_speed : Y ≡ blend N u' w' - F w =
+           to_≡ (lin (multiple (N - 𝟙) (of_≡ g.1) & multiple (neg N) (of_≡ h.1) & multiple (N - 𝟙) (of_≡ (speed_at low gp sp)) & multiple (neg N) (of_≡ (speed_at high gq sq))) (reify atom) unfold follows in tt) in
+         let there : blend N x' y' - F d ≡ X + Y * τ =
+           to_≡ (lin (multiple (𝟙 - N) (of_≡ g.0) & multiple N (of_≡ h.0) & multiple (𝟙 - N) (of_≡ (ends_at low gp sp)) & multiple N (of_≡ (ends_at high gq sq))) (reify atom) unfold follows in tt) in
+         let far = both_ways _ _ mid.3 in
+         let farᵥ = both_ways _ _ mid.4 in
+         let slow = both_ways _ _ mid.1 in
+         let slowᵥ = both_ways _ _ mid.2 in
+         let longer : 𝟘 ≤ slack * F v * (i * abs B) = lin (v0 ✕ σ0) (reify atom) unfold follows in tt in
+         let longer' : 𝟘 ≤ slack * F v * τ = lin (v0 ✕ τ0) (reify atom) unfold follows in tt in
+         (to_≡ (lin (multiple (𝟙 - N) (of_≡ bp) & multiple N (of_≡ bq)) (reify atom) unfold follows in tt),
+          subst (Small e) same_speed mid.1,
+          subst (Small (pacing (F v))) same_speed mid.2,
+          within _ _ (lin (of_≡ there & far.0 & τ0 ✕ slow.0) (reify atom) unfold follows in tt) (lin (of_≡ there & far.1 & τ0 ✕ slow.1) (reify atom) unfold follows in tt),
+          within _ _ (lin (of_≡ there & farᵥ.0 & τ0 ✕ slowᵥ.0 & longer & longer') (reify atom) unfold follows in tt)
+            (lin (of_≡ there & farᵥ.1 & τ0 ✕ slowᵥ.1 & longer & longer') (reify atom) unfold follows in tt))))

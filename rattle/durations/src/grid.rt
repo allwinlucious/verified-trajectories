@@ -1,0 +1,117 @@
+#![dialect(Rattle)]
+
+// The durations that a setting allows, numbered: every binary64 number, or the multiples of the control cycle.
+
+ghost { from reals.Rational.Rat use ◌//◌, ◌≤◌ as ◌≼◌ };
+
+use position_jerk_general::check::finite;
+use position_jerk_general::model::leq;
+use position_jerk_general::solve::plain;
+use ramps::nat::{D, at_most, constant, decode, times};
+
+/// A cycle time in [1e-6, 1e3].
+#[total]
+pub fn cycle(c: u64) -> bool
+    ensures { result ≡ true → specs.Cycle c }
+    ensures back { result ≡ false → ¬ (specs.Cycle c) }
+{
+    if !finite(c) { return false; }
+    let x = decode(c);
+    if !at_most(&constant(4722366482869645, 72), &x) { return false; }
+    at_most(&x, &constant(1000, 0))
+}
+
+/// A finite number that is not negative.
+#[total]
+pub fn least(m: u64) -> bool
+    ensures { result ≡ true → specs.Least m }
+    ensures back { result ≡ false → ¬ (specs.Least m) }
+{
+    if !finite(m) { return false; }
+    at_most(&constant(0, 0), &decode(m))
+}
+
+// The least binary64 number that is at least x.
+#[total]
+fn up(x: &D) -> u64
+    requires { (x.now.1 ≤ 4000) × specs.Lasting x.now.0 }
+    ensures { specs.Up x.now.0 result }
+{
+    let w = plain(&times(&constant(3, 0), x));
+    if leq(x, &decode(w)) { w } else { w + 1 }
+}
+
+// k cycles of the length c.
+#[total]
+fn lasting(k: u64, c: u64) -> D
+    ensures { result.0 ≡ specs.lasting k c }
+    ensures size { result.1 ≤ 1074 }
+{
+    times(&constant(k, 0), &decode(c))
+}
+
+// From lo to hi, the first count whose multiple of c is more than x. At most `left` steps.
+#[total]
+fn over(c: u64, x: &D, lo: u64, hi: u64, left: u64) -> u64
+    requires { (x.now.1 ≤ 4000) × (lo < hi) × (hi ≤ 8589934592) × (hi ≤ lo + 2 ^ left) × (left ≤ 33) }
+    requires low { specs.lasting lo c ≼ x.now.0 }
+    requires high { specs.lasting hi c ≼ x.now.0 → ⊥ }
+    ensures { (lo < result) × (result ≤ hi) × specs.Passes c x.now.0 result }
+{
+    if hi == lo + 1 { return hi; }
+    let mid = lo + (hi - lo) / 2;
+    if leq(&lasting(mid, c), x) { over(c, x, mid, hi, left - 1) } else { over(c, x, lo, mid, left - 1) }
+}
+
+/// Whether the duration number k is at most 7000 s.
+#[total]
+pub fn inside(g: Option<u64>, k: u64) -> bool
+    requires { specs.Paced g × specs.Small g k }
+    ensures { result ≡ true → specs.Allowed g k }
+    ensures back { result ≡ false → ¬ (specs.Allowed g k) }
+{
+    match g {
+        None => k <= 4664418596095524864,
+        Some(c) => leq(&lasting(k, c), &constant(7000, 0)),
+    }
+}
+
+/// The duration number k as a binary64 number: k itself as a word, or k cycles rounded up.
+#[total]
+pub fn word(g: Option<u64>, k: u64) -> u64
+    requires { specs.Paced g × specs.Allowed g k }
+    ensures { specs.At g k result }
+{
+    match g {
+        None => k,
+        Some(c) => up(&lasting(k, c)),
+    }
+}
+
+/// The first number whose duration is at least m. At most 33 steps.
+#[total]
+pub fn first(g: Option<u64>, m: u64) -> u64
+    requires { specs.Paced g × specs.Least m × (specs.value m ≼ 7000 // 1) }
+    ensures { specs.First g m result }
+{
+    match g {
+        None => up(&decode(m)),
+        Some(c) => {
+            let x = decode(m);
+            let k = over(c, &x, 0, 8589934592, 33);
+            if leq(&x, &lasting(k - 1, c)) { k - 1 } else { k }
+        }
+    }
+}
+
+/// The first number whose duration is more than the binary64 number before n. At most 33 steps.
+#[total]
+pub fn next(g: Option<u64>, n: u64) -> u64
+    requires { specs.Paced g × (0 < n) × (n ≤ specs.last) }
+    ensures { specs.Next g n result }
+{
+    match g {
+        None => n,
+        Some(c) => over(c, &decode(n - 1), 0, 8589934592, 33),
+    }
+}

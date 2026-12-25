@@ -1,0 +1,317 @@
+#![dialect(Rattle)]
+
+// One joint in exactly a given duration, for the joints that spec/fixed-duration-state.md lists. All tests are exact.
+
+use ramps::input::{finite, limit, within};
+use position_jerk_general::model::leq;
+use ramps::nat::{D, at_most, constant, copy, decode, difference, minus, plus, sub, times};
+use std::marker::Model;
+
+ghost { from reals.Rational.Rat use leb as qleb, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+
+/// One joint, as binary64 words. `p` and `q` are the start and the target of the integral of x, `u` and `w` the start and the
+/// end of x, `m` its limit and `r` the limit on its rate. With `ramp`, a speed goes from `p` to `q` at one acceleration of at most
+/// `r`, and `u`, `w` and `m` are not read.
+#[derive(Copy, Clone, Drop)]
+pub struct Joint {
+    pub ramp: bool,
+    pub p: u64,
+    pub q: u64,
+    pub u: u64,
+    pub w: u64,
+    pub m: u64,
+    pub r: u64,
+}
+
+impl Model for Joint {
+    ghost Value = { Bool × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ };
+    ghost Joint = { λ ramp p q u w m r. (ramp, p, q, u, w, m, r) };
+}
+
+/// The ways in which a duration is impossible: too short for the change of x, or no motion gets as far up, or down.
+#[derive(Copy, Clone, Drop)]
+pub enum Way {
+    Short,
+    High,
+    Low,
+}
+
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    Impossible,
+}
+
+/// Whether the numbers of the joint are in the accepted range.
+#[total]
+pub fn valid(q: &Joint) -> bool
+    ensures { result ≡ true → specs.Valid q.now }
+    ensures back { result ≡ false → ¬ (specs.Valid q.now) }
+{
+    if !finite(q.p) { return false; }
+    if !finite(q.q) { return false; }
+    if q.ramp { return limit(q.r); }
+    if !limit(q.m) { return false; }
+    if !limit(q.r) { return false; }
+    if !within(q.u, q.m) { return false; }
+    within(q.w, q.m)
+}
+
+#[total]
+fn mag(x: &D) -> D
+    requires { x.now.1 ≤ 100000 }
+    ensures { result.0 ≡ specs.mag x.now.0 }
+    ensures size { result.1 ≡ x.now.1 }
+{
+    if leq(&constant(0, 0), x) { copy(x) } else { minus(copy(x)) }
+}
+
+#[total]
+fn turned(down: bool, x: D) -> D
+    ensures { result.0 ≡ specs.turned down x.0 }
+    ensures size { result.1 ≡ x.1 }
+{
+    if down { minus(x) } else { x }
+}
+
+#[total]
+fn peak(m: &D, k: &D) -> D
+    requires { (m.now.1 ≤ 1074) × (k.now.1 ≤ 5000) }
+    ensures { result.0 ≡ specs.peak m.now.0 k.now.0 }
+    ensures size { result.1 ≤ 20000 }
+{
+    if leq(k, &plus(m, m)) { times(&constant(1, 2), &times(k, k)) } else { times(m, &sub(k, m)) }
+}
+
+#[total]
+fn need(e: &D, b: &D, c: &D) -> D
+    requires { (e.now.1 ≤ 2148) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) }
+    ensures { result.0 ≡ specs.need e.now.0 b.now.0 c.now.0 }
+    ensures size { result.1 ≤ 10000 }
+{
+    plus(e, &times(&constant(1, 1), &plus(&times(b, b), &times(c, c))))
+}
+
+// Whether some motion of the length s gets far enough, wherever its ramps fit.
+#[total]
+fn reaches(n: &D, b: &D, c: &D, m: &D, s: &D) -> bool
+    requires { (n.now.1 ≤ 10000) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { result ≡ qleb n.now.0 (specs.peak m.now.0 (s.now.0 ⊞ b.now.0 ⊞ c.now.0)) }
+{
+    leq(n, &peak(m, &plus(&plus(s, b), c)))
+}
+
+#[total]
+fn cover(b: &D, c: &D, s: &D, x: &D) -> D
+    requires { (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (s.now.1 ≤ 2148) × (x.now.1 ≤ 1074) }
+    ensures { result.0 ≡ specs.cover b.now.0 c.now.0 s.now.0 x.now.0 }
+    ensures size { result.1 ≤ 50000 }
+{
+    let level = plus(b, x);
+    let drop = sub(&level, c);
+    sub(&times(&level, s), &times(&constant(1, 1), &plus(&times(x, x), &times(&drop, &mag(&drop)))))
+}
+
+#[total]
+fn fits(e: &D, b: &D, c: &D, m: &D, s: &D, x: &D) -> bool
+    requires { (e.now.1 ≤ 2148) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × (s.now.1 ≤ 2148) × (x.now.1 ≤ 1074) }
+    ensures { result ≡ specs.fits e.now.0 b.now.0 c.now.0 m.now.0 s.now.0 x.now.0 }
+{
+    let level = plus(b, x);
+    leq(&plus(x, &mag(&sub(&level, c))), s) && leq(&level, m) && leq(&cover(b, c, s, x), e)
+}
+
+#[total]
+fn gentle(e: &D, r: &D, t: &D, x: &D) -> bool
+    requires { (e.now.1 ≤ 2148) × (r.now.1 ≤ 1074) × (t.now.1 ≤ 1074) × (x.now.1 ≤ 1074) }
+    ensures { result ≡ specs.gentle e.now.0 r.now.0 t.now.0 x.now.0 }
+{
+    leq(&times(x, t), e) && leq(x, r)
+}
+
+#[total]
+fn span(q: Joint, t: u64) -> D
+    ensures { result.0 ≡ specs.span q t }
+    ensures size { result.1 ≤ 2148 }
+{
+    times(&decode(q.r), &decode(t))
+}
+
+#[total]
+fn way(q: Joint) -> D
+    ensures { result.0 ≡ specs.way q }
+    ensures size { result.1 ≤ 1074 }
+{
+    difference(&decode(q.q), &decode(q.p))
+}
+
+#[total]
+fn change(q: Joint) -> D
+    ensures { result.0 ≡ specs.change q }
+    ensures size { result.1 ≤ 1074 }
+{
+    if q.ramp { mag(&way(q)) } else { mag(&difference(&decode(q.w), &decode(q.u))) }
+}
+
+#[total]
+fn barred(q: Joint, down: bool, t: u64) -> bool
+    ensures { result ≡ specs.barred q down t }
+{
+    if q.ramp { return false; }
+    let before = if t == 0 { 0 } else { t - 1 };
+    let e = turned(down, times(&decode(q.r), &way(q)));
+    let b = turned(down, decode(q.u));
+    let c = turned(down, decode(q.w));
+    let m = decode(q.m);
+    let n = need(&e, &b, &c);
+    !reaches(&n, &b, &c, &m, &span(q, before)) && !reaches(&n, &b, &c, &m, &span(q, t))
+}
+
+// Whether the joint is blocked at t in the way k.
+#[total]
+fn stands(q: Joint, k: Way, t: u64) -> bool
+    ensures { result ≡ specs.stands q k t }
+{
+    match k {
+        Way::Short => !leq(&change(q), &span(q, t)),
+        Way::High => barred(q, false, t),
+        Way::Low => barred(q, true, t),
+    }
+}
+
+// The last word of [lo, hi) with a level that fits: at most `left` steps.
+#[total]
+fn level(e: &D, b: &D, c: &D, m: &D, s: &D, lo: u64, hi: u64, left: u64) -> u64
+    requires { (e.now.1 ≤ 2148) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    requires bracket { (lo < hi) × (hi < 2 ^ 63) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) }
+    requires low { specs.fits e.now.0 b.now.0 c.now.0 m.now.0 s.now.0 (specs.value lo) ≡ true }
+    requires high { specs.fits e.now.0 b.now.0 c.now.0 m.now.0 s.now.0 (specs.value hi) ≡ false }
+    ensures { specs.Split (λ x. specs.fits e.now.0 b.now.0 c.now.0 m.now.0 s.now.0 (specs.value x)) hi result }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = lo + (hi - lo) / 2;
+    if fits(e, b, c, m, s, &decode(mid)) { level(e, b, c, m, s, mid, hi, left - 1) } else { level(e, b, c, m, s, lo, mid, left - 1) }
+}
+
+// The last word of [lo, hi) that is an acceleration small enough: at most `left` steps.
+#[total]
+fn slope(e: &D, r: &D, t: &D, lo: u64, hi: u64, left: u64) -> u64
+    requires { (e.now.1 ≤ 2148) × (r.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
+    requires bracket { (lo < hi) × (hi < 2 ^ 63) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) }
+    requires low { specs.gentle e.now.0 r.now.0 t.now.0 (specs.value lo) ≡ true }
+    requires high { specs.gentle e.now.0 r.now.0 t.now.0 (specs.value hi) ≡ false }
+    ensures { specs.Split (λ x. specs.gentle e.now.0 r.now.0 t.now.0 (specs.value x)) hi result }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = lo + (hi - lo) / 2;
+    if gentle(e, r, t, &decode(mid)) { slope(e, r, t, mid, hi, left - 1) } else { slope(e, r, t, lo, mid, left - 1) }
+}
+
+// The motion in a duration that no way blocks.
+#[total]
+fn row(q: Joint, t: u64) -> (bool, u64)
+    requires { specs.Valid q × (t ≤ specs.last) × ((k : types.solve-Way) → specs.stands q k t ≡ false) }
+    ensures { specs.Drives t q result }
+{
+    // 2^31, more than twice every limit.
+    let top = 4746794007248502784;
+    if q.ramp {
+        let down = !leq(&decode(q.p), &decode(q.q));
+        let e = turned(down, way(q));
+        // Nothing to change: no acceleration, also for the duration 0.
+        if leq(&e, &constant(0, 0)) { return (false, 0); }
+        return (down, slope(&e, &decode(q.r), &decode(t), 0, top, 63));
+    }
+    let s = span(q, t);
+    let whole = times(&decode(q.r), &way(q));
+    let down = !leq(&cover(&decode(q.u), &decode(q.w), &s, &constant(0, 0)), &whole);
+    let e = turned(down, whole);
+    let b = turned(down, decode(q.u));
+    let c = turned(down, decode(q.w));
+    (down, level(&e, &b, &c, &decode(q.m), &s, 0, top, 63))
+}
+
+// The motion in the duration t, or one way in which there is none.
+#[total]
+fn ask(q: Joint, t: u64) -> Result<(bool, u64), Way>
+    requires { specs.Valid q × (t ≤ specs.last) }
+    ensures { specs.Asked q t result }
+{
+    if stands(q, Way::Short, t) { return Err(Way::Short); }
+    if stands(q, Way::High, t) { return Err(Way::High); }
+    if stands(q, Way::Low, t) { return Err(Way::Low); }
+    Ok(row(q, t))
+}
+
+// The last word of [lo, hi) at which the joint is blocked in the way k: at most `left` steps.
+#[total]
+fn release(q: Joint, k: Way, lo: u64, hi: u64, left: u64) -> u64
+    requires {
+        (lo < hi) × (hi ≤ specs.last + 1) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) × (specs.stands q k lo ≡ true)
+        × ((hi ≡ specs.last + 1) ⊎ (specs.stands q k hi ≡ false))
+    }
+    ensures {
+        (lo ≤ result) × (result < hi) × (specs.stands q k result ≡ true)
+        × ((result ≡ specs.last) ⊎ (specs.stands q k (result + 1) ≡ false))
+    }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = lo + (hi - lo) / 2;
+    if stands(q, k, mid) { release(q, k, mid, hi, left - 1) } else { release(q, k, lo, mid, left - 1) }
+}
+
+// The word after the durations that are blocked in the way k, from t on, or None if there is none up to 7000 s.
+#[total]
+fn leave<level l>(q: Joint, k: Way, t: u64) -> Option<u64>
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) × (specs.stands q k t ≡ true) }
+    ensures { specs.Left q t k result }
+{
+    let end = release(q, k, t, 4664418596095524865, 63);
+    if end == 4664418596095524864 { None } else { Some(end + 1) }
+}
+
+/// The joint is asked for the duration t: its motion, or the next number to ask for, or None if nothing is left up to
+/// 7000 s. No possible duration lies between t and that number, and the joint leaves one of its 3 ways to be blocked for
+/// good. At most 63 steps either way.
+#[total]
+pub fn step<level l>(q: Joint, t: u64) -> Result<(bool, u64), Option<u64>>
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) }
+    ensures { specs.Stepped q t result }
+    ensures most { specs.remaining q t ≤ 3 }
+{
+    match ask(q, t) {
+        Ok(found) => Ok(found),
+        Err(k) => Err(leave(q, k, t)),
+    }
+}
+
+// A duration in [0, 7000].
+#[total]
+fn duration(t: u64) -> bool
+    ensures { result ≡ true → specs.Duration t }
+    ensures back { result ≡ false → ¬ (specs.Duration t) }
+{
+    if !finite(t) { return false; }
+    let w = decode(t);
+    if !at_most(&constant(0, 0), &w) { return false; }
+    at_most(&w, &constant(7000, 0))
+}
+
+/// The motion of exactly the duration t: the direction, and δ. x goes from u at the full rate to the level u ± δ, stays
+/// there as long as the ramps leave time, and goes to w at the full rate.
+#[total]
+pub fn fixed<level l>(q: Joint, t: u64) -> Result<(bool, u64), Error>
+    where l >= 1, logic l
+    ensures right { specs.Fixed q t result }
+{
+    if !valid(&q) { return Err(Error::InvalidInput); }
+    if !duration(t) { return Err(Error::InvalidInput); }
+    // -0.0 is the duration 0.
+    match ask(q, if t == 9223372036854775808 { 0 } else { t }) {
+        Ok(found) => Ok(found),
+        Err(_) => Err(Error::Impossible),
+    }
+}

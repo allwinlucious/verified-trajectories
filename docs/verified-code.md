@@ -1,9 +1,9 @@
 # The verified code
 
-Fifteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
+Nineteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
 what the proof covers, how it was tested). [The library](library.md) uses all but `recovery`, `unlimited`, `queries`,
-`fixed_duration` and `moving_axes`, which are separate programs.
+`durations`, the three `fixed_duration` crates and the two `moving_axes` crates, which are separate programs.
 
 | Crate | Functions | Notes |
 |---|---|---|
@@ -21,7 +21,11 @@ what the proof covers, how it was tested). [The library](library.md) uses all bu
 | [`queries`](../rattle/queries/), the least and greatest position of a planned motion, and when it is at a position (not yet used by the library) | `extrema`, `first_time_at` | [notes](../rattle/queries/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
 | [`fixed_duration`](../rattle/fixed_duration/), one moving joint in exactly the given duration, zero end accelerations | `fixed` | [notes](../rattle/fixed_duration/NOTES.md) |
+| [`fixed_duration_general`](../rattle/fixed_duration_general/), one joint in exactly the given duration, any end accelerations | `fixed` | [notes](../rattle/fixed_duration_general/NOTES.md) |
+| [`fixed_duration_state`](../rattle/fixed_duration_state/), one joint in exactly the given duration, without a jerk limit or controlled by velocity | `fixed`, `step` | [notes](../rattle/fixed_duration_state/NOTES.md) |
+| [`durations`](../rattle/durations/), several joints of all kinds in any state, with a minimum duration or in whole control cycles | `minimum`, `cycles` | [notes](../rattle/durations/NOTES.md) |
 | [`moving_axes`](../rattle/moving_axes/), several moving joints together, zero end accelerations | `moving` | [notes](../rattle/moving_axes/NOTES.md) |
+| [`moving_axes_general`](../rattle/moving_axes_general/), several moving joints together, any end accelerations | `moving` | [notes](../rattle/moving_axes_general/NOTES.md) |
 
 AI agents wrote them in a [clean room](clean-room.md): they saw the spec and Rattle's documentation, never Ruckig or
 another trajectory library. Which agent built and which reviewed each crate is in the [progress log](progress.md).
@@ -32,8 +36,9 @@ fit the format of the crate's spec ends the program with an error; `position_jer
 a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) is the one-axis library over
 the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it,
 [`joint_modes`](../rattle/joint_modes/NOTES.md) several joints with a mode each,
-[`joint_loop`](../rattle/joint_loop/NOTES.md) the control loop and protective stop for those, and
-[`ffi`](../rattle/ffi/) the C interface of all four. The contracts of `ffi` say that each C function gives the library's
+[`joint_loop`](../rattle/joint_loop/NOTES.md) the control loop and protective stop for those,
+[`any_joints`](../rattle/any_joints/NOTES.md) one list for joints of all kinds under `durations`, and
+[`ffi`](../rattle/ffi/) the C interface of `motion`, `controller`, `joint_modes` and `joint_loop`. The contracts of `ffi` say that each C function gives the library's
 answer; that a C caller's pointers are good is assumed.
 
 [`velocity`](../rattle/velocity/NOTES.md) is proved against its current spec: any finite velocities, limits in
@@ -63,6 +68,11 @@ displacement can be reached, least times of at most `7e3 s`, the stated errors a
 zero end accelerations, durations at most `7e3 s`, and truthful errors. The common duration has a proved bound on one
 side only: it is at most one binary64 number later than the optimum. It can be earlier, because targets are met within a
 tolerance.
+[`fixed_duration_general`](../rattle/fixed_duration_general/NOTES.md) and [`moving_axes_general`](../rattle/moving_axes_general/NOTES.md) are proved against
+[their spec](../spec/fixed-duration-general.md): any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits
+from which every displacement can be reached, durations at most `7e3 s`, and truthful errors. Every allowed error is a share of `P T²`, with
+the acceleration `P` that the motion needs, and never more than a share of `V T`. The common duration is at most one binary64 number later than the optimum, and can be earlier, as above. The search for it
+makes at most 16 moves for each joint.
 
 [`recovery`](../rattle/recovery/NOTES.md) is proved against [its spec](../spec/recovery-1dof.md): any finite state,
 limits per direction with sizes in `[1e-6, 1e9)`, a velocity range that holds a ramp from either acceleration limit to
