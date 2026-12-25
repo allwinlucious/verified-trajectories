@@ -11,6 +11,7 @@ Figure modes (run in the py service from the repository root):
     python tools/benchmark.py state-speed             docs/media/state-speed-{light,dark}.png
     python tools/benchmark.py sample-speed            docs/media/sample-speed-{light,dark}.png
     python tools/benchmark.py general-speed           docs/media/general-solver-native-{light,dark}.png
+    python tools/benchmark.py cycle-speed             docs/media/cycle-speed-{light,dark}.png
     python tools/benchmark.py readme cases|measure|plot  the README moves and accuracy figures
 """
 import argparse
@@ -993,6 +994,35 @@ def sample_speed_main():
         save(fig, f"sample-speed-{name}.png", theme)
 
 
+def cycle_speed_main():
+    """The usual and the slowest call of a control cycle in three libraries, from docs/cycle-speed.json."""
+    data = json.loads((ROOT / "docs" / "cycle-speed.json").read_text())
+    rows = [(part["label"], which, part[which]) for part in data["parts"] for which in ("usual", "slowest")]
+    for name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        fig, ax = plt.subplots(figsize=(9, 9.4), dpi=140)
+        fig.subplots_adjust(left=.36, right=.93, top=.84, bottom=.07)
+        fig.text(.02, .96, "A call of the control cycle: the usual one and the slowest", fontsize=16)
+        fig.text(.02, .93, "Same output, bit for bit. Each call at its fastest of five passes, native x86-64 cloud machine."
+                 " Measured, not a bound.", color=theme["text2"], fontsize=10)
+        series = ((-.27, "before", "before: exact numbers from the heap in every cycle", theme["faint"]),
+                  (0, "value", "enclosures first, exact numbers in arrays returned by value", theme["series"][1]),
+                  (.27, "now", "now: enclosures first, exact numbers written into lent numbers", theme["series"][0]))
+        for offset, key, label, colour in series:
+            values = [row[2][key] / 1000 for row in rows]
+            bars = ax.barh([i + offset for i in range(len(rows))], values, height=.25, color=colour, label=label)
+            ax.bar_label(bars, [f"{v:.0f} \u00b5s" if v >= 10 else f"{v:.1f} \u00b5s" if v >= 1 else f"{v:.2f} \u00b5s"
+                               for v in values], padding=4, fontsize=8.5)
+        ax.set_xscale("log")
+        ax.set_xlim(.2, 400)
+        ax.set_xlabel("\u00b5s per call (logarithmic)")
+        ax.set_yticks(range(len(rows)), [f"{label}, {which}" for label, which, _ in rows])
+        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
+        ax.invert_yaxis()
+        fig.legend(loc="upper left", bbox_to_anchor=(.01, .925), ncol=1, frameon=False, fontsize=10)
+        save(fig, f"cycle-speed-{name}.png", theme)
+
+
 def ruckig_main():
     """Median and 99th-percentile duration error of both, from docs/ruckig-range.json (tools/ruckig_range.sh)."""
     results = json.loads((ROOT / "docs" / "ruckig-range.json").read_text())["results"]
@@ -1425,12 +1455,12 @@ def parse_args(argv=None):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("animate", "ruckig", "status", "state-speed", "sample-speed", "general-speed",
-                            "front-page"):
+                            "cycle-speed", "front-page"):
         if len(argv) != 1:
             raise SystemExit(f"usage: {argv[0]}")
         {"animate": animate_main, "ruckig": ruckig_main, "status": status_main,
          "state-speed": state_speed_main, "sample-speed": sample_speed_main,
-         "general-speed": general_speed_main,
+         "general-speed": general_speed_main, "cycle-speed": cycle_speed_main,
          "front-page": front_page_main}[argv[0]]()
         return
     if argv and argv[0] == "readme":

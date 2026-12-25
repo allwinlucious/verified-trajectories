@@ -19,6 +19,10 @@ The controller is plain data that the caller holds. For each joint it has the **
 the last commanded state as the current state, the motion, its own or the one that it shares with a group, and the number of cycles `k` since that motion was planned. **Each joint counts its own
 cycles.** The reason is the rule for planning again: one joint can get a new motion while another goes on with its old one.
 
+A new controller is fixed in every word: it has no joints, and each of its 32 places is `Off` with the same contents, those of a new controller for one joint:
+a request of velocity control whose states are 0 and whose limits are 1, a motion whose words are 0, and the count 0. No call reads
+these places before it plans, but the caller holds the memory, and equal calls have to give equal bits (`dirty` in [`tests/attacks/new_joint_loop`](../tests/attacks/new_joint_loop/src/lib.rt)).
+
 ## One cycle
 
 A joint is **unchanged** if its mode is the one held and every field that its mode and control read is equal, as a number, to the one held. For a joint
@@ -142,5 +146,5 @@ The C functions have the same contract for the controller that the caller's memo
 - The settings `min_duration` and `cycle` of `plan_joints`. The loop asks for the least time. The C interface takes the same struct for both, so its loop refuses a
   setting that is not 0 with `InvalidInput` and no joint. (Changed on 2026-12-25: it was not read, so a caller who set it got the least time without a word.)
 - Nothing is promised about the position across a change of the input, or about where a stop ends.
-- The loop itself allocates nothing. `plan_joints`, called only in a cycle that plans, returns a list on the heap, and the exact numbers of
-  `sample_cycle` are on the heap too as long as `rattle/ramps` has them there. For the motion of a joint that shares one with its group their size has no proved bound.
+- That a cycle that follows asks for no memory is tested and not proved
+  ([how](determinism-and-running-time.md#the-allocator-counted)). `plan_joints`, called only in a cycle that plans, returns a list on the heap.

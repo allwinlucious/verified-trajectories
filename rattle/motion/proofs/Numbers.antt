@@ -3,7 +3,8 @@ mod Numbers ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌≡◌, ◌⊎◌
 from Rattle.motion.crate.needs use
-    sample-magnitude-returns-goal, sample-rounded-below-found-requires-clause-low-goal,
+    sample-magnitude-returns-goal, sample-toward-below-found-requires-clause-low-goal, sample-heap_magnitude-returns-goal,
+    sample-rounded-below-found-requires-clause-low-goal,
     plan-settled-below-r-requires-clause-low-goal, sample-read-toward-got_a-requires-clause-positive-goal,
     sample-read-toward-got_p-requires-clause-positive-goal
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which, of_path
@@ -40,6 +41,37 @@ mag_nonneg q =
 pub sample-magnitude-returns {𝓁} : sample-magnitude-returns-goal {𝓁}
 sample-magnitude-returns k =
     let q = k.args.q.now.0 in
+    let c = k.borrow-set_constant.new.0 in
+    let none : c ≡ Q0 = k.set_constant.ensures.value ∙ zero-// _ in
+    elim k.if-at_most.branch [
+      | inl w ↦
+        let high : Q0 ≼ q = subst (λ z. z ≼ q) none (k.at_most.ensures.value w.if-at_most.is) in
+        let same : q ⊞ c ≡ mag q =
+            ap (λ z. q ⊞ z) none
+            ∙ ring (reify atom) (unfold alike in tt)
+            ∙ sym (ap (λ b. cond b q (qneg q)) (leb_yes Q0 q high)) in
+        w.set_plus.ensures.value ∙ same
+      | inr w ↦
+        let low : q ≺ Q0 = subst (λ z. q ≺ z) none (k.at_most.ensures.back w.if-at_most.is) in
+        let same : c ⊟ q ≡ mag q =
+            ap (λ z. z ⊟ q) none
+            ∙ ring (reify atom) (unfold alike in tt)
+            ∙ sym (ap (λ b. cond b q (qneg q)) (leb_no Q0 q low)) in
+        w.set_sub.ensures.value ∙ same
+    ]
+
+pub fits_zero : (y m : ℚ) → Q0 ≼ m → Fits 0 y m
+fits_zero y m h =
+    subst (λ z. z ≼ m) (sym (ap (λ z. z ⊠ y) value_zero ∙ ring (reify atom) (unfold alike in tt))) h
+
+pub sample-toward-below-found-requires-clause-low {𝓁} : sample-toward-below-found-requires-clause-low-goal {𝓁}
+sample-toward-below-found-requires-clause-low k =
+    fits_zero _ _ (subst (λ z. Q0 ≼ z) (sym k.magnitude.ensures.value) (mag_nonneg _))
+
+-- The same on the numbers of the heap.
+pub sample-heap_magnitude-returns {𝓁} : sample-heap_magnitude-returns-goal {𝓁}
+sample-heap_magnitude-returns k =
+    let q = k.args.q.now.0 in
     let c = k.constant-zero.result.0 in
     let none : c ≡ Q0 = k.constant-zero.ensures.value ∙ zero-// _ in
     elim k.if-at_most.branch [
@@ -59,13 +91,9 @@ sample-magnitude-returns k =
         rw w.value-is (w.sub.ensures.value ∙ same)
     ]
 
-pub fits_zero : (y m : ℚ) → Q0 ≼ m → Fits 0 y m
-fits_zero y m h =
-    subst (λ z. z ≼ m) (sym (ap (λ z. z ⊠ y) value_zero ∙ ring (reify atom) (unfold alike in tt))) h
-
 pub sample-rounded-below-found-requires-clause-low {𝓁} : sample-rounded-below-found-requires-clause-low-goal {𝓁}
 sample-rounded-below-found-requires-clause-low k =
-    fits_zero _ _ (subst (λ z. Q0 ≼ z) (sym k.magnitude-m.ensures.value) (mag_nonneg _))
+    fits_zero _ _ (subst (λ z. Q0 ≼ z) (sym k.heap_magnitude-m.ensures.value) (mag_nonneg _))
 
 pub plan-settled-below-r-requires-clause-low {𝓁} : plan-settled-below-r-requires-clause-low-goal {𝓁}
 plan-settled-below-r-requires-clause-low k =
@@ -100,15 +128,16 @@ six_pos h = lin h (reify atom) unfold follows in tt
 
 pub sample-read-toward-got_a-requires-clause-positive {𝓁} : sample-read-toward-got_a-requires-clause-positive-goal {𝓁}
 sample-read-toward-got_a-requires-clause-positive k =
-    subst (λ z. Q0 ≺ z) (sym k.constant-3.ensures.value) one_pos
+    subst (λ z. Q0 ≺ z) (sym k.set_constant-2.ensures.value) one_pos
+
+-- 6 j² is positive, where j is.
+pub scale_pos : (j zero six jj y : ℚ) → zero ≡ 0 // (2 ^ 0) → zero ≺ j → six ≡ 6 // (2 ^ 0) → jj ≡ j ⊠ j → y ≡ six ⊠ jj → Q0 ≺ y
+scale_pos j zero six jj y none over is square whole =
+    let pos : Q0 ≺ j = subst (λ z. z ≺ j) (none ∙ zero-// _) over in
+    subst (λ z. Q0 ≺ z) (sym whole)
+        (mul-pos _ _ (subst (λ z. Q0 ≺ z) (sym is) six_pos) (subst (λ z. Q0 ≺ z) (sym square) (mul-pos _ _ pos pos)))
 
 pub sample-read-toward-got_p-requires-clause-positive {𝓁} : sample-read-toward-got_p-requires-clause-positive-goal {𝓁}
 sample-read-toward-got_p-requires-clause-positive k =
-    let j = k.decode-j.result.0 in
-    let pos : Q0 ≺ j =
-        subst (λ z. z ≺ j) (k.constant-2.ensures.value ∙ zero-// _)
-            (k.at_most-2.ensures.back k.if-at_most.is) in
-    let six : Q0 ≺ k.constant-4.result.0 = subst (λ z. Q0 ≺ z) (sym k.constant-4.ensures.value) six_pos in
-    let whole : Q0 ≺ k.constant-4.result.0 ⊠ k.times.result.0 =
-        mul-pos _ _ six (subst (λ z. Q0 ≺ z) (sym k.times.ensures.value) (mul-pos _ _ pos pos)) in
-    subst (λ z. Q0 ≺ z) (sym k.times-2.ensures.value) whole
+    scale_pos _ _ _ _ _ k.set_constant.ensures.value (k.at_most-2.ensures.back k.if-at_most.is)
+        k.set_constant-3.ensures.value k.set_times.ensures.value k.set_times-2.ensures.value

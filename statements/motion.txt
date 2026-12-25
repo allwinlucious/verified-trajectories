@@ -43,9 +43,17 @@ ghost { from Rattle.motion.specs.Axes use Near, Planned, Row };
 == rattle/motion/src/cycles.rt
 #![dialect(Rattle)]
 use ramps::input::finite;
-use ramps::nat::{ D, at_most, constant, decode, plus, times };
+use ramps::fixed::{ F, at_most, blank, limbs, set_constant, set_decode, set_times };
 use crate::input::{ Error, State };
-use crate::sample::{ Trajectory, at, phase, toward, wellformed };
+use crate::sample::{ Trajectory, at, summed, toward, wellformed };
+#[total] pub fn sample_cycle_counted(tr: &Trajectory, count: u64, cycle: f64) ->(Result<State, Error>, u64, u64
+  )
+  ensures exact { specs.SampledCycle tr.now count cycle result.0 }
+  ensures bounds { specs.CycleBounds tr.now count cycle result.0 }
+  ensures arrives { specs.CycleArrives tr.now count cycle result.0 }
+  ensures only { (r : _) → specs.SampledCycle tr.now count cycle r → r ≡ result.0 }
+  ensures most { result.1 ≤ 600 }
+  ensures limbs { result.2 ≤ 259 }
 #[total] pub fn sample_cycle(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Error>
   ensures exact { specs.SampledCycle tr.now count cycle result }
   ensures bounds { specs.CycleBounds tr.now count cycle result }
@@ -72,7 +80,7 @@ use ramps::guess::Lead;
 == rattle/motion/src/jerk.rt
 #![dialect(Rattle)]
 use ramps::input::finite;
-use ramps::nat::{ D, at_most, constant, decode, sub, times };
+use ramps::fixed::{ F, at_most, blank, set_constant, set_copy, set_decode, set_sub, set_times };
 use crate::input::Error;
 use crate::sample::{ Trajectory, phase, wellformed };
 ghost { from Rattle.motion.specs.Jerk use Bounded, Jerked, Later, Still, Turning };
@@ -102,7 +110,7 @@ pub mod times;
 use ramps::near::{ N, at_most, constant, copy, decode, lead, minus, plus, sub, times };
 use crate::input::State;
 use crate::sample::{ Trajectory, probe, velocity_row };
-ghost { from Rattle.ramps.specs.Search use Fits as Spans, left as probes_left, probes };
+ghost { from Rattle.ramps.specs.Search use Fits as Spans, left as probes_left, probes, stops };
 ghost { from Rattle.ramps.specs use Each, Known };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
@@ -120,13 +128,18 @@ const INFINITY: u64 =
   ensures most { result.1 ≤ 300 }
 #[total] pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> Option<bool>
   ensures { Known result (specs.ended-by tr.now count cycle) }
+#[total] pub fn lasts(tr: &Trajectory) ->(Option<f64>, u64)
+  requires { specs.Wellformed tr.now }
+  ensures { Each result.0 λ out. specs.Lasts tr.now (Ok out) }
+  ensures most { result.1 ≤ 100 }
 
 == rattle/motion/src/plan.rt
 #![dialect(Rattle)]
 use ramps::input::{ finite, limit, within };
-use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
+use ramps::nat::{ D, at_most, constant, decode, lead, minus, plus, sub, times };
 use crate::input::{ Control, Error, Input };
-use crate::sample::{ Trajectory, below };
+use crate::sample::{ Trajectory, probe };
+ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probes };
 pub(crate) const INFINITY: u64 =
   9218868437227405312;
 const ONE: u64 =
@@ -139,6 +152,14 @@ const ONE: u64 =
   ensures back { result ≡ false → ¬ (specs.Near x a) }
 #[total] pub fn relaxed(x: u64, a: u64) -> u64
   ensures { specs.Relaxed x a result }
+#[total] pub(crate) fn below(m: &D, y: &D, lo: u64, hi: u64) ->(u64, u64)
+  requires { (lo < hi)
+  × (hi ≤ 9218868437227405312) }
+  requires sizes { (m.now.1 ≤ 2251799813685248)
+  × (y.now.1 ≤ 10000) }
+  requires low { specs.Fits lo y.now.0 m.now.0 }
+  ensures { specs.Under m.now.0 y.now.0 lo hi result.0 }
+  ensures most { result.1 ≤ 100 }
 #[total] pub fn settled(v0: u64, a0: u64, v: u64, j: u64, cur: u64) -> u64
   requires { specs.Limit j }
   ensures { specs.Settled v0 a0 v j cur result }
@@ -213,23 +234,36 @@ use crate::sample::{ Trajectory, length, sample, wellformed };
 == rattle/motion/src/sample.rt
 #![dialect(Rattle)]
 use ramps::input::finite;
-use ramps::nat::{ D, at_most, constant, decode, lead, minus, plus, sub, times };
+use ramps::fixed::{ F, at_most, blank, heap, lead, negate, set_constant, set_copy, set_decode, set_plus,
+  set_sub, set_times };
+use ramps::nat::{ self, D };
 use crate::input::{ Error, State };
-ghost
-  { from Rattle.ramps.specs.Search use Fits as Spans, left as probes_left, probe as next_word, probes, stride }
-  ;
+ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probe as tried_word, probes, stride };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Trajectory { pub row: u32, pub flip: u32, pub p0: u64, pub
   v0: u64, pub a0: u64, pub pf: u64, pub vf: u64, pub af: u64, pub j: u64, pub lim: u64, pub w0: u64, pub w1:
   u64, pub w2: u64, pub w3: u64, pub w4: u64, }
 const INFINITY: u64 =
   9218868437227405312;
-#[total] pub fn phase(tr: &Trajectory, i: u32) ->(D, bool, D, u32)
-  ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.phase tr.now i) }
-  ensures size { (result.0.1 ≤ 4296)
-  × (result.2.1 ≤ 1074) }
-  ensures limbs { (result.0.2 ≤ 37)
-  × (result.2.2 ≤ 17) }
-#[total] pub fn advance(a: &D, w: &D, q: &D, jerk: u32, l: &D, m: u64) ->(D, D, D)
+#[total] pub fn phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: &mut F, s2: &mut F, s3
+  : &mut F) ->(bool, u32)
+  ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.phase tr.now i) }
+  ensures size { (len.new.1 ≤ 4296)
+  × (acc.new.1 ≤ 1074) }
+  ensures reach { (len.new.2 ≤ 34)
+  × (len.new.3 ≤ 36)
+  × (acc.new.2 ≤ 17)
+  × (acc.new.3 ≤ 17) }
+#[total] pub(crate) fn summed(out: &mut F, tr: &Trajectory)
+  ensures { out.new.0 ≡ specs.length-of tr.now }
+  ensures size { out.new.1 ≤ 30072 }
+  ensures reach { (out.new.2 ≤ 34)
+  × (out.new.3 ≤ 42) }
+#[total] pub fn length(tr: &Trajectory) -> D
+  ensures { result.0 ≡ specs.length-of tr.now }
+  ensures size { result.1 ≤ 30072 }
+  ensures limbs { result.2 ≤ 43 }
+#[total] pub fn advance(na: &mut F, nw: &mut F, nq: &mut F, a: &F, w: &F, q: &F, jerk: u32, l: &F, m: u64, r:
+  u64, k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
   requires
     { (a.now.1 ≤ m)
   × (w.now.1 ≤ m)
@@ -237,35 +271,67 @@ const INFINITY: u64 =
   × (l.now.1 ≤ m)
   × (8 ≤ m)
   × (m ≤ 1125899906842624) }
+  requires reach
+    { (a.now.2 ≤ 34)
+  × (w.now.2 ≤ 69)
+  × (q.now.2 ≤ 103)
+  × (l.now.2 ≤ 34)
+  × (l.now.3 ≤ 36 + r)
+  × (a.now.3 ≤ 44 + r)
+  × (w.now.3 ≤ 88 + 2 * r)
+  × (q.now.3 ≤ 132 + 3 * r)
+  × (r ≤ 9) }
   ensures
-    { specs.state-is result.0.0 result.1.0 result.2.0 (specs.advance (specs.sign jerk) l.now.0 (a.now.0, w.now.0,
-  q.now.0)) }
-  ensures size { (result.0.1 ≤ 16 * m)
-  × (result.1.1 ≤ 16 * m)
-  × (result.2.1 ≤ 16 * m) }
-  ensures limbs
-    { (n : ℕ) → (a.now.2 ≤ 47 + n)
-  × (w.now.2 ≤ 84 + 2 * n)
-  × (q.now.2 ≤ 123 + 3 * n)
-  × (l.now.2 ≤ 37 + n) → (result.0.2 ≤ 48 + n)
-  × (result.1.2 ≤ 86 + 2 * n)
-  × (result.2.2 ≤ 126 + 3 * n) }
+    { specs.state-is na.new.0 nw.new.0 nq.new.0 (specs.advance (specs.sign jerk) l.now.0 (a.now.0, w.now.0, q.now.0)
+  ) }
+  ensures size { (na.new.1 ≤ 10 * m)
+  × (nw.new.1 ≤ 10 * m)
+  × (nq.new.1 ≤ 10 * m) }
+  ensures reach
+    { (na.new.2 ≤ 34)
+  × (nw.new.2 ≤ 69)
+  × (nq.new.2 ≤ 103)
+  × (na.new.3 ≤ 45 + r)
+  × (nw.new.3 ≤ 90 + 2 * r)
+  × (nq.new.3 ≤ 135 + 3 * r) }
 #[total] pub fn velocity_row(row: u32) -> bool
   ensures { result ≡ specs.velocity_row row }
-#[total] pub(crate) fn at(tr: &Trajectory, j: &D, t: &D) ->(D, D, D)
+#[total] pub fn initial(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, s0: &mut F, s1: &mut F, s2: &
+  mut F)
+  requires { (j.now.0 ≡ specs.value tr.now.j)
+  × (j.now.1 ≤ 1074) }
+  requires reach { (j.now.2 ≤ 17)
+  × (j.now.3 ≤ 17) }
+  ensures { specs.state-is a.new.0 w.new.0 q.new.0 (specs.initial tr.now) }
+  ensures size { (a.new.1 ≤ 1074)
+  × (w.new.1 ≤ 2148)
+  × (q.new.1 ≤ 3222) }
+  ensures reach
+    { (a.new.2 ≤ 17)
+  × (a.new.3 ≤ 17)
+  × (w.new.2 ≤ 34)
+  × (w.new.3 ≤ 34)
+  × (q.new.2 ≤ 51)
+  × (q.new.3 ≤ 52) }
+#[total] pub(crate) fn at(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, t: &F)
   requires { (j.now.0 ≡ specs.value tr.now.j)
   × (j.now.1 ≤ 1074)
   × (t.now.1 ≤ 1074) }
-  requires limbs { (j.now.2 ≤ 17)
-  × (t.now.2 ≤ 19) }
-  ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.exact tr.now t.now.0) }
-  ensures size
-    { (result.0.1 ≤ 1125899906842624)
-  × (result.1.1 ≤ 1125899906842624)
-  × (result.2.1 ≤ 1125899906842624) }
-  ensures limbs { (result.0.2 ≤ 55)
-  × (result.1.2 ≤ 100)
-  × (result.2.2 ≤ 149) }
+  requires reach { (j.now.2 ≤ 17)
+  × (j.now.3 ≤ 17)
+  × (t.now.2 ≤ 17)
+  × (t.now.3 ≤ 18) }
+  ensures { specs.state-is a.new.0 w.new.0 q.new.0 (specs.exact tr.now t.now.0) }
+  ensures size { (a.new.1 ≤ 1125899906842624)
+  × (w.new.1 ≤ 1125899906842624)
+  × (q.new.1 ≤ 1125899906842624) }
+  ensures reach
+    { (a.new.2 ≤ 34)
+  × (a.new.3 ≤ 52)
+  × (w.new.2 ≤ 69)
+  × (w.new.3 ≤ 104)
+  × (q.new.2 ≤ 103)
+  × (q.new.3 ≤ 156) }
 #[total] pub(crate) fn probe(lo: u64, hi: u64, guess: u64, step: u64) ->(u64, u64)
   requires { (lo + 1 < hi)
   × (hi ≤ specs.infinity)
@@ -275,27 +341,20 @@ const INFINITY: u64 =
   ensures below { result.0 < hi }
   ensures positive { 0 < result.1 }
   ensures bounded { result.1 ≤ specs.infinity }
-  ensures exact { (result.0 ≡ next_word lo hi guess step)
+  ensures exact { (result.0 ≡ tried_word lo hi guess step)
   × (result.1 ≡ stride lo hi guess step) }
-#[total] pub fn below(m: &D, y: &D, lo: u64, hi: u64) ->(u64, u64)
-  requires { (lo < hi)
-  × (hi ≤ 9218868437227405312) }
-  requires sizes { (m.now.1 ≤ 2251799813685248)
+#[total] pub fn toward(q: &F, y: &F, m: &mut F, s0: &mut F, s1: &mut F, s2: &mut F) ->(Option<u64>, u64)
+  requires { (q.now.1 ≤ 1125899906842624)
   × (y.now.1 ≤ 10000) }
-  requires low { specs.Fits lo y.now.0 m.now.0 }
-  ensures { specs.Under m.now.0 y.now.0 lo hi result.0 }
+  requires reach { (q.now.2 + max q.now.3 1 < specs.room)
+  × (y.now.2 ≤ 60)
+  × (y.now.3 ≤ 60) }
+  requires positive { specs.Positive y.now.0 }
+  ensures { specs.Rounded y.now.0 q.now.0 result.0 }
   ensures most { result.1 ≤ 100 }
 #[total] pub fn rounded(q: &D, y: &D) ->(Option<u64>, u64)
   requires { (q.now.1 ≤ 1125899906842624)
   × (y.now.1 ≤ 10000) }
-  requires positive { specs.Positive y.now.0 }
-  ensures { specs.Rounded y.now.0 q.now.0 result.0 }
-  ensures most { result.1 ≤ 100 }
-#[total] pub(crate) fn toward(q: &D, y: &D) ->(Option<u64>, u64)
-  requires { (q.now.1 ≤ 1125899906842624)
-  × (y.now.1 ≤ 10000) }
-  requires limbs { (q.now.2 ≤ 149)
-  × (y.now.2 ≤ 36) }
   requires positive { specs.Positive y.now.0 }
   ensures { specs.Rounded y.now.0 q.now.0 result.0 }
   ensures most { result.1 ≤ 100 }
@@ -305,10 +364,6 @@ const INFINITY: u64 =
 #[total] pub fn sample(tr: &Trajectory, t: f64) -> Result<State, Error>
   ensures exact { specs.Sampled tr.now t result }
   ensures only { (r : _) → specs.Sampled tr.now t r → r ≡ result }
-#[total] pub fn length(tr: &Trajectory) -> D
-  ensures { result.0 ≡ specs.length-of tr.now }
-  ensures size { result.1 ≤ 30072 }
-  ensures limbs { result.2 ≤ 43 }
 #[total] pub fn duration(tr: &Trajectory) -> Result<f64, Error>
   ensures exact { specs.Lasts tr.now result }
   ensures only { (r : _) → specs.Lasts tr.now r → r ≡ result }
@@ -343,7 +398,7 @@ ghost { from Rattle.motion.types use Velocity };
 == rattle/motion/src/times.rt
 #![dialect(Rattle)]
 use position_jerk::motion::fastest;
-use ramps::nat::{ D, constant, decode, plus, times };
+use ramps::fixed::{ F, blank, set_constant, set_decode, set_plus, set_times };
 use crate::axes::Axis;
 use crate::input::Error;
 use crate::reason::check_axes;
@@ -597,7 +652,7 @@ from reals.Dedekind.Real use ℝ_field
 from reals.Dedekind use ℝ
 from reals.Field.CompleteField use rat
 pub from Rattle.motion.specs.Swept use swept
-pub from Rattle.ramps.specs use value, Finite, Limit, Within
+pub from Rattle.ramps.specs use room, value, Finite, Limit, Within
 from Rattle.velocity.specs use Answer as VelocityAnswer, a_star
 from Rattle.velocity.types use motion-Error, InvalidInput as VBad, TrajectoryDuration as VLong
 from Rattle.velocity_state.specs use Answer as VelocityStateAnswer, Exact as VelocityStateExact
@@ -678,12 +733,6 @@ passed p s left true =
   ((advance (sign p.3) p.0 (enter p s), left ⊟ p.0), false)
 passed p s left false =
   ((advance (sign p.3) left (enter p s), left), true)
-abbrev pub Narrow : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Narrow n a w q left =
-  (a ≤ 47 + n)
-  × (w ≤ 84 + 2 * n)
-  × (q ≤ 123 + 3 * n)
-  × (left ≤ 37 + n)
 abbrev pub step : Phase → Walk → Walk
 step p t =
   cond t.1 t (passed p t.0.0 t.0.1 (leb p.0 t.0.1))
@@ -801,6 +850,9 @@ Positive y =
 abbrev pub Fits : ℕ → ℚ → ℚ → Type 0
 Fits r y m =
   value r ⊠ y ≼ m
+abbrev pub Misses : ℕ → ℚ → ℚ → Type 0
+Misses r y m =
+  m ≺ value r ⊠ y
 abbrev pub Under : ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
 Under m y lo hi r =
   (lo ≤ r)

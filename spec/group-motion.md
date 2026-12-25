@@ -29,6 +29,9 @@ duration `T` is different in three ways:
 | `down`, `l0` | the other kinds: the direction, and the level of [fixed-duration-state.md](fixed-duration-state.md) |
 | `rp, rv, ra`, `rvf, raf`, `num`, `den` | the reference motion and the scale `num / den`, see below |
 
+In the kinds 1 to 3 the words `weight`, `l1 … l4` and `h0 … h4` say nothing, and they are 0. The caller stores the motion, so without this rule two builds could give
+other bits for one motion (`noisy` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/lib.rt)).
+
 **Scale.** The phases describe a *reference* joint that starts at `rp, rv, ra`. This joint moves as
 
     p(t) = p0 + (num / den) (r(t) − rp),   v = (num / den) r',   a = (num / den) r''.
@@ -47,7 +50,9 @@ the ratio of two speeds or distances, kept as two numbers. So the joints are at 
 `sample_cycle(motion, k, δ)` is the same at the exact product `k δ`.
 
 It is refused, as for a `Trajectory`, for numbers that are not such a motion (a number that is not finite, a `kind`, `down` or row number out of range, `j ≤ 0`,
-`den ≤ 0`, `t < 0`), for a time that is negative or not finite, and for a state too large for binary64. Nothing else is refused.
+`den ≤ 0`, `t < 0`), for a time that is negative or not finite, and for a state too large for binary64. Nothing else is refused. The error is always `InvalidInput`.
+(Named since 2026-12-25: the contract left the error open for a time out of range, so `TrajectoryDuration`, which says that the motion takes too long, was a possible answer to the time NaN.
+See `late` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/lib.rt).)
 
 ## From the answer of a solver
 
@@ -105,7 +110,8 @@ What is promised:
 
 1. The common duration, and the answer for each joint, are what [duration-settings.md](duration-settings.md) promises for these questions. So the duration is the shortest one, within the bounds there.
 2. The motion of each joint is written from its answer, with everything that this file says above. All of them have the same duration, as one number.
-3. `InvalidInput` names the first joint that has no question in the accepted range. Without a name it is about the group: no joint at all, or a time or cycle out of range.
+3. `InvalidInput` names the first joint that has no question in the accepted range. Without a name it is about the group: no joint at all, or a time or cycle out of range. That it is the first is proved since
+   2026-12-25; before, any joint without a question would do (`last_named` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/lib.rt)).
 4. `TrajectoryDuration` means that no duration up to 7000 s is possible, as in [duration-settings.md](duration-settings.md).
 
 | Wrong program | Clause that it breaks |

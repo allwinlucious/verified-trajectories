@@ -1,0 +1,85 @@
+#![dialect(Rattle)]
+
+use fixed_duration_state::solve as plain;
+use group_motion::ask::ask;
+use group_motion::group::{Fault, Pace, Plan, together};
+use motion::input::{Error, Input, State};
+use ramps::input::finite;
+use shared_motion::build::velocity_plain;
+use shared_motion::sample::{Shared, sample};
+
+ghost { use Rattle.shared_motion.specs as S };
+
+#[total]
+pub fn noisy(p: u64, t: u64, q: plain::Joint, found: (bool, u64)) -> Shared
+    requires { S.Levels t q found × (q.0 ≡ true) × S.Finite p }
+    ensures words { specs.LevelledBefore 3 t S.ONE found result }
+    ensures ends { S.Ends result p q.1 0 0 q.2 0 }
+    ensures keeps { S.KeepsVelocityPlain t q found result }
+    ensures formed { S.Formed result }
+{
+    let m = velocity_plain(p, t, q, found);
+    Shared {
+        kind: m.kind, down: m.down, t: m.t, j: m.j, p0: m.p0, v0: m.v0, a0: m.a0, pf: m.pf, vf: m.vf, af: m.af,
+        weight: 4607182418800017408, l0: m.l0, l1: m.l1, l2: m.l2, l3: m.l3, l4: m.l4, h0: m.h0, h1: m.h1, h2: m.h2, h3: m.h3, h4: m.h4,
+        rp: m.rp, rv: m.rv, ra: m.ra, rvf: m.rvf, raf: m.raf, num: m.num, den: m.den,
+    }
+}
+
+// A joint under velocity control, the right motion and the noisy one: none if `step` has no answer.
+#[total]
+pub fn both<level l>(p: u64, t: u64, q: plain::Joint) -> Option<(Shared, Shared)>
+    where l >= 1, logic l
+{
+    if !q.ramp || !finite(p) || t > 4664418596095524864 || !plain::valid(&q) {
+        return None;
+    }
+    match plain::step(q, t) {
+        Ok(found) => Some((velocity_plain(p, t, q, found), noisy(p, t, q, found))),
+        Err(_) => None,
+    }
+}
+
+// The last joint without a question, or `named`, which has none.
+#[total]
+fn last_unasked(inputs: &[Input], named: usize) -> usize
+    requires { specs.Unasked-at inputs.now named }
+    ensures { specs.Unasked-at inputs.now result }
+{
+    let mut last = named;
+    let mut i = 0;
+    while i < inputs.len() {
+        if let None = ask(&inputs[i]) {
+            last = i;
+        }
+        i += 1;
+    }
+    last
+}
+
+#[total]
+pub fn last_named<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures { specs.TogetherBefore inputs.now pace result }
+{
+    match together(inputs, pace) {
+        Ok(plan) => Ok(plan),
+        Err(f) => match (f.error, f.joint) {
+            (Error::InvalidInput, Some(n)) => Err(Fault { error: Error::InvalidInput, joint: Some(last_unasked(inputs, n)) }),
+            _ => Err(f),
+        },
+    }
+}
+
+#[total]
+pub fn late(m: &Shared, t: f64) -> Result<State, Error>
+    ensures { specs.SampledBefore m.now t result }
+{
+    if t.to_bits() % 9223372036854775808 >= 9218868437227405312 {
+        return Err(Error::TrajectoryDuration);
+    }
+    match sample(m, t) {
+        Ok(state) => Ok(state),
+        Err(_) => Err(Error::InvalidInput),
+    }
+}

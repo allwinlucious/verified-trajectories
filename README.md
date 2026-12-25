@@ -57,9 +57,9 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 
 ## Status
 
-Work in progress. One joint works from any state within its limits, to a position, a velocity or a stop. Several joints
-work together from rest to rest. Next are several joints that are already moving, and later waypoints. The
-[roadmap](ROADMAP.md) has the details, and [docs/verified-code.md](docs/verified-code.md) lists what is proved today.
+Work in progress. One joint works from any state within its limits, to a position, a velocity or a stop. Several joints,
+at rest or already moving, arrive together. Next are starts outside the limits and separate limits for each direction,
+and later waypoints. The [roadmap](ROADMAP.md) has the details, and [docs/verified-code.md](docs/verified-code.md) lists what is proved today.
 
 ## Performance
 
@@ -101,7 +101,8 @@ part and the tests. CI checks all proofs on every change.
 
 What you should check yourself are the [specs](spec/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C and Python
-wrappers, which are tested but not proved. See [docs/trust.md](docs/trust.md).
+wrappers, which are tested but not proved. One Rattle program is built without proofs: `tests/programs/cycle_cost`, a
+test that counts memory requests. It is not part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
 

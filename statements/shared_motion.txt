@@ -69,41 +69,54 @@ pub mod sample;
 
 == rattle/shared_motion/src/phases.rt
 #![dialect(Rattle)]
-use ramps::nat::{ D, at_most, constant, copy, decode, minus, plus, sub, times };
+use ramps::fixed::{ F, at_most, negate, set_constant, set_copy, set_plus, set_sub };
 pub type Phase =
-  (D, u32);
-#[total] pub fn signed(down: bool, x: &D) -> D
-  ensures { result.0 ≡ specs.signed down x.now.0 }
-  ensures size { result.1 ≡ x.now.1 }
-#[total] pub fn row(down: bool, n: u64, p: &D, z: &D, h: &D, k: &D, b: &D, f: &D, s: &D) -> Vec<Phase>
+  (F, u32);
+pub type Room =
+  [Phase; 9];
+#[total] pub fn signed(out: &mut F, down: bool, x: &F)
+  ensures { out.new.0 ≡ specs.signed down x.now.0 }
+  ensures size { out.new.1 ≡ x.now.1 }
+  ensures reach { (out.new.2 ≡ x.now.2)
+  × (out.new.3 ≡ x.now.3) }
+#[total] pub fn row(out: &mut Room, down: bool, n: u64, p: &F, z: &F, h: &F, k: &F, b: &F, f: &F, s: &F, open:
+  &mut F, close: &mut F, o: &mut F, inner: &mut F, first: &mut F, last: &mut F, rest: &mut F, u: &mut F, v: &
+  mut F, w: &mut F) -> usize
   requires
-    { (p.now.1 ≤ 1074)
-  × (z.now.1 ≤ 1074)
-  × (h.now.1 ≤ 1074)
-  × (k.now.1 ≤ 1074)
-  × (b.now.1 ≤ 1074)
-  × (f.now.1 ≤ 1074)
-  × (s.now.1 ≤ 2148) }
-  ensures { specs.strip result ≡ specs.row down n p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
-  ensures few { length result ≤ 9 }
-  ensures size { specs.Sized result }
-#[total] pub fn level(down: bool, x: &D, u: &D, w: &D, s: &D) -> Vec<Phase>
-  requires { (x.now.1 ≤ 1074)
-  × (u.now.1 ≤ 1074)
-  × (w.now.1 ≤ 1074)
-  × (s.now.1 ≤ 2148) }
-  ensures { specs.strip result ≡ specs.level down x.now.0 u.now.0 w.now.0 s.now.0 }
-  ensures few { length result ≤ 9 }
-  ensures size { specs.Sized result }
+    { specs.Word p.now
+  × specs.Word z.now
+  × specs.Word h.now
+  × specs.Word k.now
+  × specs.Word b.now
+  × specs.Word f.now }
+  requires span { (s.now.1 ≤ 2148)
+  × (s.now.2 ≤ 34)
+  × (s.now.3 ≤ 34) }
+  ensures
+    { specs.strip (take result out.new) ≡ specs.row down n p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
+  ensures size { specs.Sized (take result out.new) }
+  ensures few { result ≤ 9 }
+#[total] pub fn level(out: &mut Room, down: bool, x: &F, u: &F, w: &F, s: &F, gap: &mut F, last: &mut F, hold:
+  &mut F, t: &mut F) -> usize
+  requires { specs.Word x.now
+  × specs.Word u.now
+  × specs.Word w.now }
+  requires span { (s.now.1 ≤ 2148)
+  × (s.now.2 ≤ 34)
+  × (s.now.3 ≤ 34) }
+  ensures { specs.strip (take result out.new) ≡ specs.level down x.now.0 u.now.0 w.now.0 s.now.0 }
+  ensures size { specs.Sized (take result out.new) }
+  ensures few { result ≤ 9 }
 
 == rattle/shared_motion/src/sample.rt
 #![dialect(Rattle)]
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌ };
-use crate::phases::{ Phase, level, row, signed };
+use crate::phases::{ Phase, Room, level, row, signed };
 use motion::input::{ Error, State };
-use motion::sample::rounded;
+use motion::sample::{ advance, toward };
+use ramps::fixed::{ F, at_most, blank, limbs, negate, set_constant, set_copy, set_decode, set_plus, set_sub,
+  set_times };
 use ramps::input::finite;
-use ramps::nat::{ D, at_most, constant, copy, decode, minus, plus, sub, times };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Shared { pub kind: u32, pub down: u32, pub t: u64, pub j:
   u64, pub p0: u64, pub v0: u64, pub a0: u64, pub pf: u64, pub vf: u64, pub af: u64, pub weight: u64, pub l0:
   u64, pub l1: u64, pub l2: u64, pub l3: u64, pub l4: u64, pub h0: u64, pub h1: u64, pub h2: u64, pub h3: u64,
@@ -113,6 +126,10 @@ use ramps::nat::{ D, at_most, constant, copy, decode, minus, plus, sub, times };
   ensures back { result ≡ false → ¬ (specs.Formed m.now) }
 #[total] pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
   ensures exact { specs.Sampled m.now t result }
+#[total] pub fn sample_cycle_counted(m: &Shared, count: u64, cycle: f64) ->(Result<State, Error>, u64, u64)
+  ensures exact { specs.SampledCycle m.now count cycle result.0 }
+  ensures most { result.1 ≤ 300 }
+  ensures limbs { result.2 ≤ 336 }
 #[total] pub fn sample_cycle(m: &Shared, count: u64, cycle: f64) -> Result<State, Error>
   ensures exact { specs.SampledCycle m.now count cycle result }
 
@@ -135,22 +152,43 @@ abbrev pub Phase : Type 0
 Phase =
   ℚ
   × ℕ
-abbrev pub strip : List ((ℚ
+abbrev pub Number : Type 0
+Number =
+  ℚ
   × ℕ
-  × ℕ)
+  × ℕ
+  × ℕ
+abbrev pub Word : Number → Type 0
+Word x =
+  (x.1 ≤ 1074)
+  × (x.2 ≤ 17)
+  × (x.3 ≤ 17)
+abbrev pub Held : Number → Type 0
+Held x =
+  (x.1 ≤ 16384)
+  × (x.2 ≤ 34)
+  × (x.3 ≤ 36)
+abbrev pub Moment : Number → Type 0
+Moment x =
+  (x.1 ≤ 2148)
+  × (x.2 ≤ 34)
+  × (x.3 ≤ 35)
+abbrev pub Near : Number → Type 0
+Near x =
+  (x.2 ≤ 120)
+  × (x.3 ≤ 178)
+abbrev pub strip : List (Number
   × ℕ) → List Phase
 strip [] =
   []
 strip (p ∷ ps) =
   (p.0.0, p.1) ∷ strip ps
-abbrev pub Sized : List ((ℚ
-  × ℕ
-  × ℕ)
+abbrev pub Sized : List (Number
   × ℕ) → Type 0
 Sized [] =
   ⊤
 Sized (p ∷ ps) =
-  (p.0.1 ≤ 16384)
+  Held p.0
   × Sized ps
 abbrev pub negative : ℚ → Bool
 negative x =
@@ -343,16 +381,20 @@ abbrev pub Sampled : sample-Shared → Float → Result input-State input-Error 
 Sampled m t (Ok out) =
   Time (to_bits t)
   × Read m (value (to_bits t)) (Ok out)
-Sampled m t (Err e) =
+Sampled m t (Err InvalidInput) =
   (¬ (Time (to_bits t)))
-  ⊎ Read m (value (to_bits t)) (Err e)
+  ⊎ Read m (value (to_bits t)) (Err InvalidInput)
+Sampled m t (Err TrajectoryDuration) =
+  ⊥
 abbrev pub SampledCycle : sample-Shared → ℕ → Float → Result input-State input-Error → Type 0
 SampledCycle m k cycle (Ok out) =
   Time (to_bits cycle)
   × Read m (moment k (to_bits cycle)) (Ok out)
-SampledCycle m k cycle (Err e) =
+SampledCycle m k cycle (Err InvalidInput) =
   (¬ (Time (to_bits cycle)))
-  ⊎ Read m (moment k (to_bits cycle)) (Err e)
+  ⊎ Read m (moment k (to_bits cycle)) (Err InvalidInput)
+SampledCycle m k cycle (Err TrajectoryDuration) =
+  ⊥
 abbrev pub Size : ℚ → ℚ → Type 0
 Size x b =
   (qneg b ≼ x)
@@ -422,6 +464,18 @@ Levels t q found =
   P.Valid q
   × (t ≤ P.last)
   × P.Drives t q found
+abbrev pub Unused : sample-Shared → Type 0
+Unused m =
+  (m.weight ≡ 0)
+  × (m.l1 ≡ 0)
+  × (m.l2 ≡ 0)
+  × (m.l3 ≡ 0)
+  × (m.l4 ≡ 0)
+  × (m.h0 ≡ 0)
+  × (m.h1 ≡ 0)
+  × (m.h2 ≡ 0)
+  × (m.h3 ≡ 0)
+  × (m.h4 ≡ 0)
 abbrev pub Levelled : (kind t j : ℕ) → P.RowV → sample-Shared → Type 0
 Levelled kind t j (down, x) m =
   (m.kind ≡ kind)
@@ -430,6 +484,7 @@ Levelled kind t j (down, x) m =
   × (m.j ≡ j)
   × (m.l0 ≡ x)
   × Itself m
+  × Unused m
 abbrev pub short : (r t b c x : ℕ) → ℚ
 short r t b c x =
   P.miss (value b) (value c) (value r ⊠ value (t - 1)) (value r ⊠ value t) x

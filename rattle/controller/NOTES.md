@@ -78,3 +78,11 @@ cannot tell. The two libraries, built the same way and timed in turn on a deskto
 On the cloud machine, before the change, the 99th percentile was at most 57 µs for an `update` that plans, 14 µs for one that follows and 0.26 µs for `stop`. These are
 measurements of eight motions, not a bound: `stop` can also call the slower solver of velocity control, for a state
 outside the limits.
+
+An `update` that follows asks for no memory: where an enclosure cannot tell it computes on exact numbers in buffers of
+fixed size ([what is proved and tested](../../spec/determinism-and-running-time.md#a-following-cycle)). **The slowest cycle is not in this table**: over 2,508 runs
+with small moves and huge limits among them, the slowest `update` that follows took 11 µs before, 68 to 71 µs with
+the exact numbers in arrays returned by value (`2c32083`) and 15 to 21 µs since they are written into numbers that the
+caller lends (`97a36939`; Intel Xeon 2.20 GHz). Right after the same call it takes 9 µs: the rest is that an exact
+cycle is rare and finds its code and numbers outside the caches
+([the measurement](../../spec/determinism-and-running-time.md#a-cycle-before-and-after-the-numbers-left-the-heap)).

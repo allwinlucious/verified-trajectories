@@ -1,0 +1,393 @@
+-- The goals of the numbers in buffers of fixed size: src/buffer.rt, src/fixed_limbs.rt and src/fixed.rt.
+-- The proofs of the limb loops and of the numbers are those of the vectors in Lib.antt, over the same
+-- lemmas of Limbs.antt and Values.antt; what is new is the buffer and the lengths.
+from RattleGenerated.Prelude use ThisTarget
+mod Fixed ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ramps.crate.needs use
+    fixed_limbs-add-both-preserved-goal,
+    fixed_limbs-add-one-preserved-goal,
+    fixed_limbs-add-returns-goal,
+    fixed_limbs-add_at-returns-goal,
+    fixed_limbs-fill-loop-i-preserved-goal,
+    fixed_limbs-first_row-loop-i-preserved-goal,
+    fixed_limbs-first_row-returns-goal,
+    fixed_limbs-mul-loop-i-preserved-goal,
+    fixed_limbs-mul-returns-goal,
+    fixed_limbs-set-loop-i-preserved-goal,
+    fixed_limbs-set-returns-goal,
+    fixed_limbs-sub_high-returns-goal,
+    fixed_limbs-sub_low-returns-goal,
+    fixed_limbs-take_away-both-preserved-goal,
+    fixed_limbs-take_away-one-preserved-goal,
+    fixed_limbs-take_away-returns-goal,
+    fixed_limbs-trimmed-loop-n-init-goal,
+    fixed_limbs-trimmed-loop-n-preserved-goal
+from Rattle.ramps.crate.needs use
+    fixed-at_most-returns-goal,
+    fixed-at_most-returns-clause-back-goal,
+    fixed-compare-returns-goal,
+    fixed-join-returns-goal,
+    fixed-join-returns-then-len-eq0-goal,
+    fixed-join-returns-then-len-eq0-2-goal,
+    fixed-merge-returns-goal,
+    fixed-merge-returns-then-s-t-goal,
+    fixed-negate-returns-goal,
+    fixed-set_constant-returns-goal,
+    fixed-set_decode-returns-goal,
+    fixed-set_times-returns-goal,
+    fixed-tidy-returns-goal
+from Rattle.ramps.crate.proofs.Limbs use
+    add_end, add_next, all, at, cut_split, empty, fill_next, high_total, low_total, mul_next, mul_step, none, order_cut, order_next,
+    place_suc, pushed, more, row_next, settle, settled, small, small_below, take_end, take_onward, trim_next, zeros_next
+from Rattle.ramps.crate.proofs.Values use
+    above, below, chain_over, chain_under, counted, decoded, flipped, flipped_under, is_some, is_zero, merge_high, merge_low, merge_same, mirrored, moved,
+    multiplied, negated, negative, not_above, not_positive, nothing, plus_zero, positive, shifted_order, swapped, tidied, turned, under, zero_plus,
+    at_least_none
+from Rattle.core.specs.Lemmas.Unsafe.Elements use written_next
+from Rattle.ramps.specs use base, digits, room, Order, scaled, signed
+from RattleGenerated.Prelude use
+    Bool, true, false, cond, not, leb, List, [], length, drop, take, min, max, ℕ, ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌%◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, Some
+from Prim.Native.Nat use suc
+from native.List use get_elem?, get_or, length-append, length-take, length-take_of_le, take-suc, take-take
+from std.Path use ap, subst, sym, ◌∙◌
+from std.Bool use beq
+from RattleFloats.Solve.Rat use follows, lin, atom, ◌&◌
+from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+
+-- ── The buffer: proofs/Buffer.antt.
+
+-- What `fill` leaves of the limbs of low below d.
+start : (low c f : List ℕ) (d k : ℕ) → c ≡ take k low → k ≤ length low → k ≤ d → length f ≡ length c + (d - k)
+    → digits f + base ^ length c * 0 ≡ digits c + base ^ length f * 0 → (length f ≡ d) × (digits f ≡ digits (take k low))
+start low c f d k from fits le size value =
+    let short = ap length from ∙ length-take_of_le k low fits in
+    (omega only (short, size, le), omega only (value, ap digits from))
+
+-- ── Limbs. Sums and differences.
+pub fixed_limbs-add-both-preserved {𝓁} : fixed_limbs-add-both-preserved-goal {𝓁}
+fixed_limbs-add-both-preserved k = (omega, add_next _ _ _ _ _ _ _ _ _ _ _ _ k.both.invariant.1
+    (at k.args.a.now k.both.i k.element-a.is) (at k.args.b.now k.both.i k.element-b.is) k.carrying_add-s.ensures.value k.push.ensures.value k.i.is)
+
+pub fixed_limbs-add-one-preserved {𝓁} : fixed_limbs-add-one-preserved-goal {𝓁}
+fixed_limbs-add-one-preserved k = (omega, add_next _ _ _ _ _ _ _ _ _ _ _ _ k.one.invariant.1
+    k.limb.ensures.value k.limb-2.ensures.value k.carrying_add-s-2.ensures.value k.push-2.ensures.value k.i.is)
+
+pub fixed_limbs-add-returns {𝓁} : fixed_limbs-add-returns-goal {𝓁}
+fixed_limbs-add-returns k = add_end _ _ _ _ _ _ _ k.one.invariant.1 omega omega
+    (elim k.if-carry.branch [
+      | inl w ↦ inl (w.if-carry.is, w.push-then-carry.ensures.value)
+      | inr w ↦ inr (w.if-carry.is, w.end-out)
+    ])
+
+pub fixed_limbs-take_away-both-preserved {𝓁} : fixed_limbs-take_away-both-preserved-goal {𝓁}
+fixed_limbs-take_away-both-preserved k = (omega, take_onward _ _ _ _ _ _ _ _ _ _ _ _ _ k.both.invariant.1
+    (at k.args.a.now k.both.i k.element-a.is) (at k.args.b.now k.both.i k.element-b.is) k.borrowing_sub-s.ensures.value k.push.ensures.value k.i.is)
+
+pub fixed_limbs-take_away-one-preserved {𝓁} : fixed_limbs-take_away-one-preserved-goal {𝓁}
+fixed_limbs-take_away-one-preserved k = (omega, take_onward _ _ _ _ _ _ _ _ _ _ _ _ _ k.one.invariant.1
+    k.limb.ensures.value k.limb-2.ensures.value k.borrowing_sub-s-2.ensures.value k.push-2.ensures.value k.i.is)
+
+pub fixed_limbs-take_away-returns {𝓁} : fixed_limbs-take_away-returns-goal {𝓁}
+fixed_limbs-take_away-returns k = rw k.end-out (take_end _ _ _ _ _ _ _ k.one.invariant.1 omega omega)
+
+pub fixed_limbs-fill-loop-i-preserved {𝓁} : fixed_limbs-fill-loop-i-preserved-goal {𝓁}
+fixed_limbs-fill-loop-i-preserved k = (omega, fill_next _ _ _ _ _ _ _ k.loop-i.invariant.1
+    (elim k.if-ones.branch [ inl w ↦ inl (w.if-ones.is, w.d-is) | inr w ↦ inr (w.if-ones.is, w.d-is) ])
+    k.push.ensures.value k.i.is)
+
+pub fixed_limbs-trimmed-loop-n-init {𝓁} : fixed_limbs-trimmed-loop-n-init-goal {𝓁}
+fixed_limbs-trimmed-loop-n-init k = (omega, ap digits (all _ _ omega))
+
+pub fixed_limbs-trimmed-loop-n-preserved {𝓁} : fixed_limbs-trimmed-loop-n-preserved-goal {𝓁}
+fixed_limbs-trimmed-loop-n-preserved k = (omega,
+    trim_next _ _ _ k.loop-n.invariant.1 k.loop-n-test.is
+      (subst (λ l. get_elem? l (k.loop-n.n - 1) ≡ Some k.element-value.value) k.view.ensures.value k.element-value.is) k.if-view-ne0.is k.n.is)
+
+-- A copy, limb by limb.
+pub fixed_limbs-set-loop-i-preserved {𝓁} : fixed_limbs-set-loop-i-preserved-goal {𝓁}
+fixed_limbs-set-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let x = k.args.x.now in
+    let next : i + 1 ≡ suc i = omega in
+    (omega, ap length k.push.ensures.value ∙ length-append k.loop-i.out [ k.element-x.value ] ∙ omega,
+      k.push.ensures.value ∙ (λ n. k.loop-i.invariant.2 n ++ [ at x i k.element-x.is n ]) ∙ sym (take-suc x i 0 omega)
+      ∙ ap (λ j. take j x) (sym (k.i.is ∙ next)))
+
+pub fixed_limbs-set-returns {𝓁} : fixed_limbs-set-returns-goal {𝓁}
+fixed_limbs-set-returns k = k.end-out ∙ k.loop-i.invariant.2 ∙ all _ _ omega
+
+-- Products.
+pub fixed_limbs-first_row-loop-i-preserved {𝓁} : fixed_limbs-first_row-loop-i-preserved-goal {𝓁}
+fixed_limbs-first_row-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let y = k.args.y.now in
+    let long : length k.loop-i.out ≡ i = k.loop-i.invariant.1 in
+    let is : digits k.borrow-push.new ≡ digits k.loop-i.out + base ^ i * k.carrying_mul-s.result.0 =
+      ap digits k.push.ensures.value ∙ pushed _ _ ∙ ap (λ z. digits k.loop-i.out + base ^ z * k.carrying_mul-s.result.0) long in
+    let e : k.carrying_mul-s.result.0 + k.carrying_mul-s.result.1 * base ≡ get_or y i 0 * k.args.k + k.loop-i.carry =
+      k.carrying_mul-s.ensures.value ∙ ap (λ z. z * k.args.k + k.loop-i.carry) (at y i k.element-y.is) in
+    (omega, ap length k.push.ensures.value ∙ length-append k.loop-i.out [ k.carrying_mul-s.result.0 ] ∙ omega,
+      rw (is, k.i.is, place_suc i, more i y)
+        (mul_step 0 _ (base ^ i) (digits (take i y)) k.args.k (get_or y i 0) _ _ _ (k.loop-i.invariant.2 ∙ omega) e ∙ omega))
+
+pub fixed_limbs-first_row-returns {𝓁} : fixed_limbs-first_row-returns-goal {𝓁}
+fixed_limbs-first_row-returns k =
+    ap digits k.push-2.ensures.value ∙ pushed _ _
+    ∙ ap (λ z. digits k.loop-i.out + base ^ z * k.loop-i.carry) k.loop-i.invariant.1 ∙ k.loop-i.invariant.2
+    ∙ ap (λ l. k.args.k * digits l) (all _ _ omega)
+pub fixed_limbs-mul-loop-i-preserved {𝓁} : fixed_limbs-mul-loop-i-preserved-goal {𝓁}
+fixed_limbs-mul-loop-i-preserved k =
+    let out = k.loop-i.out in
+    let i = k.loop-i.i in
+    let step = mul_next k.args.x.now k.args.y.now out _ _ _ _ _ _ _ _ k.loop-i.invariant.1 k.loop-i.invariant.2 k.rest.ensures.before k.add_row-c.ensures.size
+      k.add_row-c.ensures.value (k.rest.ensures.after ∙ ap (λ l. take i out ++ l) k.end-value) k.push.ensures.value k.element-x-2.is k.i.is in
+    (omega, step.0, step.1)
+
+pub fixed_limbs-mul-returns {𝓁} : fixed_limbs-mul-returns-goal {𝓁}
+fixed_limbs-mul-returns k = k.trimmed.ensures.value ∙ k.loop-i.invariant.2 ∙ ap (λ l. digits l * digits k.args.y.now) (all _ _ omega)
+
+pub fixed_limbs-add_at-returns {𝓁} : fixed_limbs-add_at-returns-goal {𝓁}
+fixed_limbs-add_at-returns k =
+    let low = k.args.low.now in
+    let d = k.args.d in
+    let h = digits k.args.high.now in
+    let c = k.shorter-k.result in
+    let f = start low _ _ d c (k.set.ensures.value ∙ k.index.ensures.value) omega k.shorter-k.ensures.left k.fill.ensures.size k.fill.ensures.value in
+    k.add.ensures.value ∙ (λ n. f.1 n + base ^ f.0 n * (digits (k.index-2.ensures.value n) + h))
+    ∙ omega (cut_split low d c omega)
+
+pub fixed_limbs-sub_high-returns {𝓁} : fixed_limbs-sub_high-returns-goal {𝓁}
+fixed_limbs-sub_high-returns k =
+    let low = k.args.low.now in
+    let d = k.args.d in
+    let h = digits k.args.high.now in
+    let c = k.shorter-k.result in
+    let f = start low _ _ d c (k.set.ensures.value ∙ k.index.ensures.value) omega k.shorter-k.ensures.left k.fill.ensures.size k.fill.ensures.value in
+    let r = k.borrow-take_away.new in
+    let e : digits r + base ^ d * (h + 0) ≡ digits (take c low) + base ^ d * digits (drop c low) + base ^ length r * cond k.take_away-under.result 1 0 =
+      (λ n. digits r + base ^ sym f.0 n * (h + 0)) ∙ k.take_away-under.ensures.value
+      ∙ λ n. f.1 n + base ^ f.0 n * digits (k.index-2.ensures.value n) + base ^ length r * cond k.take_away-under.result 1 0 in
+    let whole = cut_split low d c omega in
+    ap (λ z. z + base ^ d * h) k.trimmed.ensures.value
+    ∙ settled (digits r) (base ^ length r) (base ^ d * h) (digits low) k.take_away-under.result k.trimmed.ensures.small
+        (omega only (e, whole)) k.requires.unnamed-1
+
+pub fixed_limbs-sub_low-returns {𝓁} : fixed_limbs-sub_low-returns-goal {𝓁}
+fixed_limbs-sub_low-returns k =
+    let low = k.args.low.now in
+    let d = k.args.d in
+    let h = digits k.args.high.now in
+    let c = k.shorter-k.result in
+    let o = k.borrow-take_away.new in
+    let b = cond k.take_away-start.result 1 0 in
+    let r = k.borrow-take_away-2.new in
+    let empty = k.clear.ensures.value in
+    let short : length o ≡ c = omega only (k.take_away-start.ensures.size, ap length empty, ap length k.index.ensures.value, length-take_of_le c low omega) in
+    let e1 : digits o + digits (take c low) ≡ base ^ c * b =
+      omega only (subst (λ l. digits o + base ^ length l * (digits (take c low) + 0) ≡ digits l + base ^ length l * 0 + base ^ c * b) empty
+        ((λ n. digits o + base ^ length k.borrow-clear.new * (digits (sym k.index.ensures.value n) + 0)) ∙ k.take_away-start.ensures.value
+          ∙ ap (λ z. digits k.borrow-clear.new + base ^ length k.borrow-clear.new * 0 + base ^ z * b) short)) in
+    let long : length k.borrow-fill.new ≡ d = omega only (k.fill.ensures.size, short, k.shorter-k.ensures.left) in
+    let e2 : digits k.borrow-fill.new + base ^ c * b ≡ digits o + base ^ d * b =
+      (λ n. digits k.borrow-fill.new + base ^ sym short n * b) ∙ k.fill.ensures.value ∙ λ n. digits o + base ^ long n * b in
+    let e3 : digits r + base ^ d * (digits (drop c low) + b) ≡ digits k.borrow-fill.new + base ^ d * h + base ^ length r * cond k.take_away-under.result 1 0 =
+      (λ n. digits r + base ^ sym long n * (digits (sym k.index-2.ensures.value n) + b)) ∙ k.take_away-under.ensures.value
+      ∙ λ n. digits k.borrow-fill.new + base ^ long n * h + base ^ length r * cond k.take_away-under.result 1 0 in
+    ap (λ z. z + digits low) k.trimmed.ensures.value
+    ∙ settled (digits r) (base ^ length r) (digits low) (base ^ d * h) k.take_away-under.result k.trimmed.ensures.small
+        (low_total _ _ _ _ _ _ _ _ _ _ _ e1 e2 e3 (cut_split low d c omega)) k.requires.unnamed-1
+
+-- ── Numbers. An operation writes the limbs and the other fields of `out`, then `tidy` works in place.
+pub fixed-negate-returns {𝓁} : fixed-negate-returns-goal {𝓁}
+fixed-negate-returns k = rw (k.end-x, k.fields_of-x.is) (negated k.fields_of-x.minus _)
+
+pub fixed-tidy-returns {𝓁} : fixed-tidy-returns-goal {𝓁}
+fixed-tidy-returns k =
+    let f = k.fields_of-x in
+    let c = k.zeros-k.result in
+    let gone : digits f.m ≡ base ^ c * digits (drop c f.m) =
+      subst (λ l. digits l ≡ base ^ c * digits (drop c l)) k.view.ensures.value k.zeros-k.ensures.value in
+    rw (k.end-x, f.is) (elim k.if-k-gt0.branch [
+      | inl w ↦ (λ n. scaled f.minus (w.x-m-is n) f.up (w.x-down-is n))
+          ∙ tidied f.minus f.m w.borrow-skip.new c f.up f.down w.skip.ensures.value gone k.zeros-k.ensures.bound.1
+      | inr w ↦ λ n. scaled f.minus (w.x-m-is n) f.up (w.x-down-is n)
+    ])
+
+pub fixed-merge-returns-then-s-t {𝓁} : fixed-merge-returns-then-s-t-goal {𝓁}
+fixed-merge-returns-then-s-t k u v = merge_same k.args.s k.args.t _ _ _ u v k.if-s-t.is k.add_at.ensures.value
+
+pub fixed-merge-returns {𝓁} : fixed-merge-returns-goal {𝓁}
+fixed-merge-returns k u v = elim k.if-order_at-eq0.branch [
+    | inl w ↦ (λ n. scaled (w.value-is n) k.args.out.new u v) ∙ merge_low k.args.s k.args.t _ _ _ u v k.if-s-t.is w.sub_low.ensures.value
+    | inr w ↦ (λ n. scaled (w.value-is n) k.args.out.new u v) ∙ merge_high k.args.s k.args.t _ _ _ u v k.if-s-t.is w.sub_high.ensures.value
+    ]
+
+pub fixed-join-returns-then-len-eq0 {𝓁} : fixed-join-returns-then-len-eq0-goal {𝓁}
+fixed-join-returns-then-len-eq0 k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let t = k.args.t in
+    let none' : scaled x.minus x.m x.up x.down ≡ 𝟘 = nothing x.minus x.m x.up x.down (empty x.m omega) in
+    rw (k.end-out, x.is, y.is) (zero_plus _ (signed t (scaled y.minus y.m y.up y.down)) _ none'
+      ((λ n. scaled (k.q.is n) ((k.set.ensures.value ∙ k.view.ensures.value) n) y.up y.down) ∙ turned y.minus t _))
+
+pub fixed-join-returns-then-len-eq0-2 {𝓁} : fixed-join-returns-then-len-eq0-2-goal {𝓁}
+fixed-join-returns-then-len-eq0-2 k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    rw (k.end-out, x.is, y.is) (plus_zero _ (scaled y.minus y.m y.up y.down) _ k.args.t (nothing y.minus y.m y.up y.down (empty y.m omega))
+      (ap (λ l. scaled x.minus l x.up x.down) (k.set-then-len-eq0.ensures.value ∙ k.view-then-len-eq0.ensures.value)))
+
+pub fixed-join-returns {𝓁} : fixed-join-returns-goal {𝓁}
+fixed-join-returns k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let t = k.args.t in
+    let a = k.exponent-a.result in
+    let b = k.exponent-b.result in
+    let other : signed k.q.result ((digits y.m * base ^ y.up) // (base ^ y.down)) ≡ signed t (scaled y.minus y.m y.up y.down) =
+      ap (λ s. signed s ((digits y.m * base ^ y.up) // (base ^ y.down))) k.q.is ∙ turned y.minus t _ in
+    rw (k.end-out, x.is, y.is) (k.tidy.ensures.value ∙ elim k.if-a-b.branch [
+      | inl w ↦ (λ n. scaled (w.out-minus-is n) (w.out-m-is n) (w.out-up-is n) (w.out-down-is n))
+          ∙ w.merge-minus.ensures.value x.up x.down
+          ∙ (λ n. scaled x.minus (w.view-then-a-b.ensures.value n) x.up x.down
+              ⊞ signed k.q.result ((base ^ (b - a) * digits (w.view-then-a-b-2.ensures.value n) * base ^ x.up) // (base ^ x.down)))
+          ∙ ap (λ z. scaled x.minus x.m x.up x.down ⊞ z)
+              (ap (signed k.q.result) (moved (digits y.m) (b - a) x.up x.down y.up y.down
+                (omega only (w.if-a-b.is, k.exponent-a.ensures.value, k.exponent-b.ensures.value))) ∙ other)
+      | inr w ↦ (λ n. scaled (w.out-minus-is n) (w.out-m-is n) (w.out-up-is n) (w.out-down-is n))
+          ∙ w.merge-minus-else-a-b.ensures.value y.up y.down
+          ∙ (λ n. scaled k.q.result (w.view-else-a-b.ensures.value n) y.up y.down
+              ⊞ signed x.minus ((base ^ (a - b) * digits (w.view-else-a-b-2.ensures.value n) * base ^ y.up) // (base ^ y.down)))
+          ∙ (λ n. other n ⊞ signed x.minus (moved (digits x.m) (a - b) y.up y.down x.up x.down
+                (omega only (w.if-a-b.is, k.exponent-a.ensures.value, k.exponent-b.ensures.value)) n))
+          ∙ swapped _ _
+    ])
+
+pub fixed-set_times-returns {𝓁} : fixed-set_times-returns-goal {𝓁}
+fixed-set_times-returns k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let e : digits k.borrow-mul.new ≡ digits x.m * digits y.m =
+      k.mul.ensures.value ∙ λ n. digits (k.view.ensures.value n) * digits (k.view-2.ensures.value n) in
+    rw (k.end-out, x.is, y.is) (k.tidy.ensures.value
+      ∙ (λ n. scaled (not (beq x.minus y.minus)) k.borrow-mul.new (k.exponent-up.ensures.value n) (k.exponent-down.ensures.value n))
+      ∙ multiplied x.minus y.minus _ (digits x.m) (digits y.m) x.up x.down y.up y.down e)
+
+pub fixed-set_decode-returns {𝓁} : fixed-set_decode-returns-goal {𝓁}
+fixed-set_decode-returns k =
+    let c = k.if-exp-eq0.k in
+    let size = k.if-minus.size in
+    let is : c ≡ size / 4503599627370496 - 1 = elim k.if-exp-eq0.branch [
+      | inl w ↦ omega only (w.k-is, w.if-exp-eq0.is, k.exp.is)
+      | inr w ↦ omega only (w.k-is, w.k.is, k.exp.is)
+      ] in
+    ap (λ d. d.0) k.end-out ∙ k.tidy.ensures.value ∙ ap (λ s. scaled k.minus.result k.borrow-pair.new (s / 64) 17) k.s.is
+    ∙ decoded k.args.bits size c k.minus.result k.borrow-pair.new is
+        (elim k.if-minus.branch [
+          | inl w ↦ inl (w.if-minus.is, grind only (k.minus.is, w.if-minus.is), w.size-is ∙ w.size.is)
+          | inr w ↦ inr (w.if-minus.is, grind only (k.minus.is, w.if-minus.is), w.size-is)
+        ])
+        (k.pair.ensures.value ∙ ap (λ s. (size - c * 4503599627370496) * 2 ^ (s % 64)) k.s.is)
+
+pub fixed-set_constant-returns {𝓁} : fixed-set_constant-returns-goal {𝓁}
+fixed-set_constant-returns k = ap (λ d. d.0) k.end-out ∙ k.tidy.ensures.value ∙ elim k.if-part-eq0.branch [
+    | inl w ↦ (λ n. scaled false (w.out-m-is n) 0 (w.out-down-is n))
+        ∙ counted k.args.n k.args.e 0 (k.args.e / 64) w.borrow-pair.new w.pair.ensures.value (omega only (w.if-part-eq0.is, k.part.is))
+    | inr w ↦ (λ n. scaled false (w.out-m-is n) 0 (w.out-down-is n))
+        ∙ counted k.args.n k.args.e (64 - k.part.result) (k.args.e / 64 + 1) w.borrow-pair-else-part-eq0.new w.pair-else-part-eq0.ensures.value
+            (omega only (w.if-part-eq0.is, k.part.is))
+    ]
+
+pub fixed-compare-returns {𝓁} : fixed-compare-returns-goal {𝓁}
+fixed-compare-returns k =
+    let x = digits k.args.x.now in
+    let y = digits k.args.y.now in
+    let a = k.exponent-a.result in
+    let b = k.exponent-b.result in
+    let q = k.if-a-b.value in
+    let is : Order (x * base ^ a) (y * base ^ b) q = elim k.if-a-b.branch [
+      | inl w ↦ shifted_order x y a b q w.if-a-b.is (subst (Order x (base ^ (b - a) * y)) (sym w.value-is) w.order_at.ensures.value)
+      | inr w ↦ mirrored (y * base ^ b) (x * base ^ a) w.order_at-else-a-b.result q w.value-is
+          (shifted_order y x b a w.order_at-else-a-b.result (omega only w.if-a-b.is) w.order_at-else-a-b.ensures.value)
+      ] in
+    subst (λ i. Order (x * base ^ i) (y * base ^ (k.args.w + k.args.v)) q) k.exponent-a.ensures.value
+      (subst (λ i. Order (x * base ^ a) (y * base ^ i) q) k.exponent-b.ensures.value is)
+
+-- at_most: by the signs, then by magnitude.
+pub fixed-at_most-returns {𝓁} : fixed-at_most-returns-goal {𝓁}
+fixed-at_most-returns k h =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let signs : (s t : Bool) → x.minus ≡ s → y.minus ≡ t → scaled s x.m x.up x.down ≼ scaled t y.m y.up y.down
+        → scaled x.minus x.m x.up x.down ≼ scaled y.minus y.m y.up y.down =
+      λ s t p q g. subst (λ s. scaled s x.m x.up x.down ≼ scaled y.minus y.m y.up y.down) (sym p)
+        (subst (λ t. scaled s x.m x.up x.down ≼ scaled t y.m y.up y.down) (sym q) g) in
+    rw (x.is, y.is) (elim k.if-minus.branch [
+      | inl w ↦ elim w.if-minus-then-minus.branch [
+        | inl v ↦ signs true true w.if-minus.is v.if-minus-then-minus.is (flipped _ _ (below (digits y.m) (digits x.m) y.up y.down x.up x.down
+            (not_above _ _ v.compare.result
+              (subst (λ l. Order (digits l * base ^ (y.up + x.down)) (digits x.m * base ^ (x.up + y.down)) v.compare.result) v.view.ensures.value
+                (subst (λ l. Order (digits v.view.result.now * base ^ (y.up + x.down)) (digits l * base ^ (x.up + y.down)) v.compare.result)
+                  v.view-then-minus.ensures.value v.compare.ensures.value))
+              (sym v.value-is ∙ sym w.value-is ∙ h))))
+        | inr v ↦ signs true false w.if-minus.is v.if-minus-then-minus.is
+            (lin (not_positive x.m x.up x.down & at_least_none (digits y.m * base ^ y.up) (base ^ y.down)) (reify atom) unfold follows in tt)
+        ]
+      | inr w ↦ elim w.if-minus-else-minus.branch [
+        | inl v ↦ elim v.after-if-order-eq1.branch [
+          | inl o ↦
+              let a : digits x.m ≡ 0 = is_zero _ v.order.result (subst (λ l. Order (digits l) 0 v.order.result) v.view-then-minus-2.ensures.value v.order.ensures.value) o.if-order-eq1.is in
+              let b : digits y.m ≡ 0 = is_zero _ o.order-then-order-eq1.result
+                (subst (λ l. Order (digits l) 0 o.order-then-order-eq1.result) o.view-then-order-eq1.ensures.value o.order-then-order-eq1.ensures.value) o.if-order-eq1-then-order-eq1.is in
+              lin (nothing x.minus x.m x.up x.down a & nothing y.minus y.m y.up y.down b) (reify atom) unfold follows in tt
+          | inr o ↦ absurd (grind only (sym o.value-is ∙ sym v.value-is ∙ sym w.value-is ∙ h))
+          ]
+        | inr v ↦ signs false false w.if-minus.is v.if-minus-else-minus.is (below (digits x.m) (digits y.m) x.up x.down y.up y.down
+            (not_above _ _ v.compare-else-minus.result
+              (subst (λ l. Order (digits l * base ^ (x.up + y.down)) (digits y.m * base ^ (y.up + x.down)) v.compare-else-minus.result) v.view-else-minus.ensures.value
+                (subst (λ l. Order (digits v.view-else-minus.result.now * base ^ (x.up + y.down)) (digits l * base ^ (y.up + x.down)) v.compare-else-minus.result)
+                  v.view-else-minus-2.ensures.value v.compare-else-minus.ensures.value))
+              (sym v.value-is ∙ sym w.value-is ∙ h)))
+        ]
+    ])
+
+pub fixed-at_most-returns-clause-back {𝓁} : fixed-at_most-returns-clause-back-goal {𝓁}
+fixed-at_most-returns-clause-back k h =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let signs : (s t : Bool) → x.minus ≡ s → y.minus ≡ t → scaled t y.m y.up y.down ≺ scaled s x.m x.up x.down
+        → scaled y.minus y.m y.up y.down ≺ scaled x.minus x.m x.up x.down =
+      λ s t p q g. subst (λ s. scaled y.minus y.m y.up y.down ≺ scaled s x.m x.up x.down) (sym p)
+        (subst (λ t. scaled t y.m y.up y.down ≺ scaled s x.m x.up x.down) (sym q) g) in
+    rw (x.is, y.is) (elim k.if-minus.branch [
+      | inl w ↦ elim w.if-minus-then-minus.branch [
+        | inl v ↦ signs true true w.if-minus.is v.if-minus-then-minus.is (flipped_under _ _ (under (digits x.m) (digits y.m) x.up x.down y.up y.down
+            (above _ _ v.compare.result
+              (subst (λ l. Order (digits l * base ^ (y.up + x.down)) (digits x.m * base ^ (x.up + y.down)) v.compare.result) v.view.ensures.value
+                (subst (λ l. Order (digits v.view.result.now * base ^ (y.up + x.down)) (digits l * base ^ (x.up + y.down)) v.compare.result)
+                  v.view-then-minus.ensures.value v.compare.ensures.value))
+              (sym v.value-is ∙ sym w.value-is ∙ h))))
+        | inr v ↦ absurd (grind only (sym v.value-is ∙ sym w.value-is ∙ h))
+        ]
+      | inr w ↦ elim w.if-minus-else-minus.branch [
+        | inl v ↦ signs false true w.if-minus.is v.if-minus-else-minus.is (elim v.after-if-order-eq1.branch [
+          | inl o ↦ absurd (grind only (sym o.value-is ∙ sym v.value-is ∙ sym w.value-is ∙ h))
+          | inr o ↦ elim o.not-then-order-eq1.branch [
+            | inl z ↦ chain_under _ _ (not_positive y.m y.up y.down) (positive x.m x.up x.down
+                (is_some _ v.order.result (subst (λ l. Order (digits l) 0 v.order.result) v.view-then-minus-2.ensures.value v.order.ensures.value) z.if-order-eq1.is))
+            | inr z ↦ chain_over _ _ (negative y.m y.up y.down
+                (is_some _ z.order-then-order-eq1.result
+                  (subst (λ l. Order (digits l) 0 z.order-then-order-eq1.result) z.view-then-order-eq1.ensures.value z.order-then-order-eq1.ensures.value)
+                  z.if-order-eq1-then-order-eq1.is)) (at_least_none (digits x.m * base ^ x.up) (base ^ x.down))
+            ]
+          ])
+        | inr v ↦ signs false false w.if-minus.is v.if-minus-else-minus.is (under (digits y.m) (digits x.m) y.up y.down x.up x.down
+            (above _ _ v.compare-else-minus.result
+              (subst (λ l. Order (digits l * base ^ (x.up + y.down)) (digits y.m * base ^ (y.up + x.down)) v.compare-else-minus.result) v.view-else-minus.ensures.value
+                (subst (λ l. Order (digits v.view-else-minus.result.now * base ^ (x.up + y.down)) (digits l * base ^ (y.up + x.down)) v.compare-else-minus.result)
+                  v.view-else-minus-2.ensures.value v.compare-else-minus.ensures.value))
+              (sym v.value-is ∙ sym w.value-is ∙ h)))
+        ]
+    ])

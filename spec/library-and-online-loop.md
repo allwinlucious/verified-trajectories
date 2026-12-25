@@ -76,6 +76,10 @@ binary64 number; otherwise the input goes to the next row that applies.
   not known, it computes with the exact numbers as before. Both ways are proved to return the one state above
   (`specs.Sampled`), so which of them answered, and how good the guess was, changes the time and never the answer.
   The recorded statement of `motion` names the new functions; no `requires`, `ensures` or spec of the others changed.
+  Since 2026-12-25 `duration`, `sample_cycle` and `ended` compute the same way, enclosures first, and the exact
+  numbers of all four are in buffers of fixed size, so none of them asks for memory. Again no published clause
+  changed, and the answers are the same bit for bit on every case of the tests
+  ([what is proved and measured](determinism-and-running-time.md#a-following-cycle)).
 
 - **The motion itself** (`ensures safe` on `plan`, `specs.Safe`). For every trajectory that `plan` returns:
 
@@ -276,7 +280,8 @@ may pass the limits by `5·2⁻⁵³`, so it can be shorter by about as much. Th
 `stop(limits)` and `release()` are the protective stop. From Rust they are in the crate `controller` (there the stop
 is `protective_stop`), from C in [`include/motion_controller.h`](../include/motion_controller.h), from Python
 `motion.Controller`. The controller is plain data that the caller holds. Its calls keep nothing elsewhere and allocate
-nothing that outlives them.
+nothing that outlives them. An `update` that follows a motion asks for no memory at all (since 2026-12-25; tested by
+counting the requests, not proved); one that plans, and the stop, still do.
 
 **One cycle.** `update` follows the rules 1 to 3 of *The online loop*: it plans when the input is not the expected one,
 counts the cycle, and answers the state at `k δ`, the exact product. The answer is that state, `finished` (whether

@@ -70,6 +70,12 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
   that joins the crates into `libmotion.so` (`rattle_join`) checks no proof.
 - The C header, the Python wrapper, the Rust declarations a caller writes, the packaging script, and the pointers and
   structs a caller passes in.
+- **One Rattle program is built without its proofs** (`proved = False`): the test program
+  [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel), which counts the requests for
+  memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
+  an allocator is not written. It is a measuring tool outside `rattle/`: nothing depends on it, it is in no
+  release, and the crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`, `shared_motion`) are proved by their own builds. What it prints
+  is a test result, not a theorem.
 
 ## The machine that runs it
 
@@ -79,7 +85,7 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
   `libmotion.so` and changes it, for example with `-ffast-math`, voids the bounds, and the library does not notice.
 - That a call gives the same bits again is proved for every function that `velocity`, `scurve`, `position_jerk`, `multi_axis`, `brake` and `recovery` offer to other crates, and for those of `position/src/motion.rt` (their clauses `exact` name one
   result per input), and for `sample`, `duration`, `sample_cycle`, an `update` of the controller that follows its motion, and `stop` and `protective_stop` of one joint (not of the loop for several joints) [from every state](../spec/determinism-and-running-time.md#stops) (`only`; private helpers without one are listed in [the table](determinism-and-running-time.md#one-result-crate-by-crate)), follows from the contracts of some others, which give their result
-  outright, and is otherwise tested. **No call has a proved limit on its whole work.** What is proved is the number of probes in each search of `recovery`, `multi_axis` and `ramps`, and at most 837 in a `stop`; the work inside a probe and the recursions of the exact numbers have no proved bound, except that sampling (`sample`, `duration` and the cycle that follows) tries at most 600 words, on numbers of bounded length. The number proved is one that the program reports: that it counts every probe is read from the body
+  outright, and is otherwise tested. **No call has a proved limit on its whole work.** What is proved is the number of probes in each search of `recovery`, `multi_axis` and `ramps`, and at most 837 in a `stop`; the work inside a probe and the recursions of the exact numbers have no proved bound, except that sampling (`sample`, `duration` and the cycle that follows) tries at most 600 words, on numbers of at most 260 limbs, or 337 for a motion that a joint shares with its group, in buffers of fixed size. The number proved is one that the program reports: that it counts every probe is read from the body. That such a cycle asks for no memory is tested, not proved
   ([what is proved, assumed and tested](../spec/determinism-and-running-time.md)).
 
 ## Evidence that is not proof

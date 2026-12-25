@@ -9,6 +9,45 @@ visibility = ["//visibility:public"],
 deps = ["@rattle//library/std"],
 )
 
+== rattle/ramps/src/buffer.rt
+#![dialect(Rattle)]
+use std::marker::Model;
+use std::slot::{ self, Slot };
+ghost { from Rattle.ramps.specs use base, digits, room };
+ghost { from Rattle.core.specs.Unsafe.Slot use AreFullIn, contents };
+pub const ROOM: usize =
+  340;
+#[derive(Drop)] #[total] pub struct Limbs { a: [Slot<u64>; 340], n: usize, ghost fits:
+  { n ≤ room
+  × AreFullIn a 0 n }, }
+impl Model for Limbs { ghost Value =
+   { List ℕ }; ghost Limbs =
+   { λ a n. contents (take n a) }; }
+#[total] #[inline] pub fn empty() -> Limbs
+  ensures { result ≡ [] }
+#[total] #[inline] pub fn push(x: &mut Limbs, v: u64)
+  requires { length x.old < room }
+  ensures { x.new ≡ x.old ++ [v] }
+#[total] #[inline] pub fn view(x: &Limbs) -> &[u64]
+  ensures { result.now ≡ x.now }
+  ensures fits { length result.now ≤ room }
+#[total] #[inline] pub fn len(x: &Limbs) -> usize
+  ensures { result ≡ length x.now }
+  ensures fits { result ≤ room }
+  ensures small { digits x.now < base ^ length x.now }
+#[total] #[inline] pub fn rest(x: &mut Limbs, from: usize) -> &mut [u64]
+  requires { from ≤ length x.old }
+  ensures before { result.old ≡ drop from x.old }
+  ensures after { x.new ≡ take from x.old ++ result.new }
+#[total] #[inline] pub fn cut(x: &mut Limbs, n: usize)
+  requires { n ≤ length x.old }
+  ensures { x.new ≡ take n x.old }
+#[total] #[inline] pub fn clear(x: &mut Limbs)
+  ensures { x.new ≡ [] }
+#[total] pub fn skip(x: &mut Limbs, k: usize)
+  requires { k ≤ length x.old }
+  ensures { x.new ≡ drop k x.old }
+
 == rattle/ramps/src/exact.rt
 #![dialect(Rattle)]
 use std::marker::Owns;
@@ -32,6 +71,116 @@ unsafe impl Owns for Exact { ghost Value =
   ensures { result ≡ specs.value bits }
 #[total] #[inline] pub fn dyadic(n: u64, e: u64) -> Exact
   ensures { result ≡ n // (2 ^ e) }
+
+== rattle/ramps/src/fixed.rt
+#![dialect(Rattle)]
+use crate::buffer::{ Limbs, empty, len, skip, view };
+use crate::fixed_limbs::{ add_at, mul, pair, set, sub_high, sub_low };
+use crate::limbs::{ order, order_at, zeros };
+use std::marker::Model;
+ghost { from Rattle.ramps.specs use base, digits, room, scaled, signed };
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[derive(Drop)] #[total] pub struct F { minus: bool, m: Limbs, up: u64, down: u64, e: u64, ghost within:
+  { (up ≤ e)
+  × (down ≤ e) }, }
+impl Model for F { ghost Value =
+   { ℚ
+  × ℕ
+  × ℕ
+  × ℕ }; ghost F =
+   { λ minus m up down e. (specs.scaled minus m up down, e, down - up, up + length m - down) }; }
+#[total] #[inline] pub fn blank() -> F
+#[total] pub fn negate(x: &mut F)
+  ensures { x.new.0 ≡ neg x.old.0 }
+  ensures size { x.new.1 ≡ x.old.1 }
+  ensures low { x.new.2 ≡ x.old.2 }
+  ensures high { x.new.3 ≡ x.old.3 }
+#[total] pub fn set_copy(out: &mut F, x: &F)
+  ensures { out.new.0 ≡ x.now.0 }
+  ensures size { out.new.1 ≡ x.now.1 }
+  ensures low { out.new.2 ≡ x.now.2 }
+  ensures high { out.new.3 ≡ x.now.3 }
+#[total] pub fn set_plus(out: &mut F, x: &F, y: &F)
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  requires room { max x.now.2 y.now.2 + max x.now.3 y.now.3 < room }
+  ensures { out.new.0 ≡ x.now.0 ⊞ y.now.0 }
+  ensures size { out.new.1 ≡ x.now.1 + y.now.1 }
+  ensures low { out.new.2 ≤ max x.now.2 y.now.2 }
+  ensures high { out.new.3 ≤ max x.now.3 y.now.3 + 1 }
+#[total] pub fn set_sub(out: &mut F, x: &F, y: &F)
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  requires room { max x.now.2 y.now.2 + max x.now.3 y.now.3 < room }
+  ensures { out.new.0 ≡ x.now.0 ⊟ y.now.0 }
+  ensures size { out.new.1 ≡ x.now.1 + y.now.1 }
+  ensures low { out.new.2 ≤ max x.now.2 y.now.2 }
+  ensures high { out.new.3 ≤ max x.now.3 y.now.3 + 1 }
+#[total] pub fn set_times(out: &mut F, x: &F, y: &F)
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  requires room { x.now.2 + y.now.2 + x.now.3 + y.now.3 ≤ room }
+  ensures { out.new.0 ≡ x.now.0 ⊠ y.now.0 }
+  ensures size { out.new.1 ≡ x.now.1 + y.now.1 }
+  ensures low { out.new.2 ≤ x.now.2 + y.now.2 }
+  ensures high { out.new.3 ≤ x.now.3 + y.now.3 }
+#[total] pub fn set_decode(out: &mut F, bits: u64)
+  ensures { out.new.0 ≡ specs.value bits }
+  ensures size { out.new.1 ≤ 1074 }
+  ensures low { out.new.2 ≤ 17 }
+  ensures high { out.new.3 ≤ 17 }
+#[total] pub fn set_constant(out: &mut F, n: u64, e: u64)
+  ensures { out.new.0 ≡ n // (2 ^ e) }
+  ensures size { out.new.1 ≡ e }
+  ensures low { out.new.2 ≤ e / 64 + 1 }
+  ensures high { out.new.3 ≤ 1 }
+  ensures whole { e ≡ 0 → out.new.2 ≡ 0 }
+#[total] pub fn at_most(x: &F, y: &F) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ true → x.now.0 ≼ y.now.0 }
+  ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+#[total] pub fn lead(x: &F) -> crate::guess::Lead
+#[total] pub fn heap(x: &F) -> crate::nat::D
+  ensures { result.0 ≡ x.now.0 }
+  ensures size { result.1 ≡ x.now.1 }
+  ensures limbs { result.2 ≡ max x.now.2 x.now.3 }
+#[total] pub fn limbs(x: &F) -> u64
+  ensures { result ≤ x.now.2 + x.now.3 }
+  ensures fits { result ≤ room }
+
+== rattle/ramps/src/fixed_limbs.rt
+#![dialect(Rattle)]
+use crate::buffer::{ Limbs, clear, cut, len, push, rest, view };
+use crate::limbs::{ add_row, limb, longer, shorter };
+ghost { from Rattle.ramps.specs use digits, base, room };
+ghost { from native.List use get_or };
+#[total] pub fn mul(out: &mut Limbs, x: &[u64], y: &[u64])
+  requires room { length x.now + length y.now ≤ room }
+  ensures { digits out.new ≡ digits x.now * digits y.now }
+  ensures size { length out.new ≤ length x.now + length y.now }
+#[total] pub fn set(out: &mut Limbs, x: &[u64])
+  requires room { length x.now ≤ room }
+  ensures { out.new ≡ x.now }
+#[total] pub fn add_at(out: &mut Limbs, low: &[u64], high: &[u64], d: usize)
+  requires room { (length low.now < room)
+  × (length high.now + d < room) }
+  ensures { digits out.new ≡ digits low.now + base ^ d * digits high.now }
+  ensures size { length out.new ≤ max (length low.now) (length high.now + d) + 1 }
+#[total] pub fn sub_high(out: &mut Limbs, low: &[u64], high: &[u64], d: usize)
+  requires { base ^ d * digits high.now ≤ digits low.now }
+  requires room { (length low.now ≤ room)
+  × (length high.now + d ≤ room) }
+  ensures { digits out.new + base ^ d * digits high.now ≡ digits low.now }
+  ensures size { length out.new ≤ max (length low.now) (length high.now + d) }
+#[total] pub fn sub_low(out: &mut Limbs, low: &[u64], high: &[u64], d: usize)
+  requires { digits low.now ≤ base ^ d * digits high.now }
+  requires room { (length low.now ≤ room)
+  × (length high.now + d ≤ room) }
+  ensures { digits out.new + digits low.now ≡ base ^ d * digits high.now }
+  ensures size { length out.new ≤ max (length low.now) (length high.now + d) }
+#[total] pub fn pair(out: &mut Limbs, n: u64, s: u64)
+  requires { s < 64 }
+  ensures { digits out.new ≡ n * 2 ^ s }
+  ensures size { length out.new ≤ 2 }
+  ensures short { s ≡ 0 → length out.new ≤ 1 }
 
 == rattle/ramps/src/guess.rt
 #![dialect(Rust)]
@@ -99,6 +248,9 @@ use crate::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 pub mod exact;
 pub mod guess;
 pub mod input;
+pub mod buffer;
+pub mod fixed;
+mod fixed_limbs;
 pub mod jump;
 mod limbs;
 pub mod motion;
@@ -109,8 +261,24 @@ pub mod near;
 #![dialect(Rattle)]
 ghost { from Rattle.ramps.specs use digits, base };
 ghost { from native.List use get_or };
+#[total] #[inline] pub(crate) fn limb(x: &[u64], i: usize) -> u64
+  ensures { result ≡ get_or x.now i 0 }
+#[total] #[inline] pub(crate) fn longer(x: usize, y: usize) -> usize
+  ensures left { x ≤ result }
+  ensures right { y ≤ result }
+  ensures pick { result ≡ x
+  ⊎ result ≡ y }
+#[total] #[inline] pub(crate) fn shorter(x: usize, y: usize) -> usize
+  ensures left { result ≤ x }
+  ensures right { result ≤ y }
+  ensures pick { result ≡ x
+  ⊎ result ≡ y }
 #[total] pub fn order(a: &[u64], b: &[u64]) -> u64
   ensures { specs.Order (digits a.now) (digits b.now) result }
+#[total] pub(crate) fn add_row(out: &mut [u64], y: &[u64], k: u64) -> u64
+  requires { length out.old ≡ length y.now }
+  ensures { digits out.new + base ^ length y.now * result ≡ digits out.old + k * digits y.now }
+  ensures size { length out.new ≡ length out.old }
 #[total] pub fn mul(x: &[u64], y: &[u64]) -> Vec<u64>
   ensures { digits result ≡ digits x.now * digits y.now }
   ensures limbs { length result ≤ length x.now + length y.now }
@@ -187,6 +355,12 @@ impl Model for D { ghost Value =
   ensures { result.0 ≡ x.now.0 }
   ensures size { result.1 ≡ x.now.1 }
   ensures limbs { result.2 ≡ x.now.2 }
+#[total] pub fn of_limbs(minus: bool, m: &[u64], up: u64, down: u64, e: u64) -> D
+  requires { (up ≤ e)
+  × (down ≤ e) }
+  ensures { result.0 ≡ scaled minus m.now up down }
+  ensures size { result.1 ≡ e }
+  ensures limbs { result.2 ≡ specs.window (length m.now) up down }
 #[total] pub fn plus(x: &D, y: &D) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
@@ -467,6 +641,9 @@ Parts s a i t b j d u v x =
 abbrev pub Each : { A : Type 0 } → Option A → (A → Type 0) → Type 0
 Each { A } r P =
   (x : A) → r ≡ some x → P x
+abbrev pub room : ℕ
+room =
+  340
 abbrev pub reach : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
 reach b k r h s =
   let p =
@@ -573,4 +750,11 @@ outside width step n k =
 abbrev pub left : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
 left lo hi guess step n k =
   cond (ltb lo guess && ltb guess hi) 1 0 + outside (hi - lo) step n k
+abbrev pub stops : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+stops zero lo hi guess step u =
+  0
+stops (suc fuel) lo hi guess step u =
+  cond (eqb hi (lo + 1)) 0 (1 + cond (eqb (probe lo hi guess step) u) 0 (cond (ltb (probe lo hi guess step) u)
+  (stops fuel (probe lo hi guess step) hi guess (stride lo hi guess step) u) (stops fuel lo (probe lo hi guess
+  step) guess (stride lo hi guess step) u)))
 

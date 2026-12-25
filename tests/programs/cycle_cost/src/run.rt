@@ -1,0 +1,563 @@
+#![dialect(Rust)]
+
+//! The cases and the rows of main.rt.
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Instant;
+
+use controller::control::{self, Controller, Output};
+use joint_loop::several;
+use joint_modes::joints::{Error as JointError, Joint, Mode};
+use joint_modes::motion::Motion;
+use motion::cycles::{ended, sample_cycle, sample_cycle_counted};
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::jerk::jerk;
+use motion::plan::plan;
+use motion::sample::{Trajectory, duration, sample};
+use motion::stop::stop;
+use shared_motion::sample::{self as shared, Shared};
+
+use crate::REQUESTS;
+
+/// What the calls of one part cost.
+struct Meter {
+    calls: u64,
+    allocations: u64,
+    most: u64,
+    tried: u64,
+    limbs: u64,
+    exact: u64,
+    times: Vec<u64>,
+}
+
+fn meter(room: usize) -> Meter {
+    Meter { calls: 0, allocations: 0, most: 0, tried: 0, limbs: 0, exact: 0, times: Vec::with_capacity(room + 1) }
+}
+
+/// The requests so far and the time, just before a call.
+fn before() -> (u64, Instant) {
+    (REQUESTS.load(Relaxed), Instant::now())
+}
+
+/// Just after it. The vector of times has its room already, so the meter asks for no memory itself.
+fn after(m: &mut Meter, from: (u64, Instant)) {
+    let seconds = from.1.elapsed().as_secs_f64();
+    let made = REQUESTS.load(Relaxed) - from.0;
+    m.calls += 1;
+    m.allocations += made;
+    if made > m.most {
+        m.most = made;
+    }
+    if m.times.len() < m.times.capacity() {
+        m.times.push((seconds * 1e9) as u64);
+    }
+}
+
+/// A counted cycle. `limbs` is the longest of its three exact results: over 0 only where exact numbers
+/// decided, but 0 there too if all three results are 0. So `exact` counts the cycles that certainly were on
+/// exact numbers, and may miss some.
+fn counted(m: &mut Meter, tried: u64, limbs: u64) {
+    if tried > m.tried {
+        m.tried = tried;
+    }
+    if limbs > 0 {
+        m.exact += 1;
+    }
+    if limbs > m.limbs {
+        m.limbs = limbs;
+    }
+}
+
+fn row(id: &str, part: &str, code: &str, m: &mut Meter) {
+    m.times.sort();
+    let usual = if m.times.is_empty() { 0 } else { m.times[m.times.len() / 2] };
+    let worst = if m.times.is_empty() { 0 } else { m.times[m.times.len() - 1] };
+    println!(
+        "{} {} {} {} {} {} {} {} {} {} {}",
+        id, part, code, m.calls, m.allocations, m.most, m.tried, m.limbs, m.exact, usual, worst
+    );
+}
+
+fn name(error: Error) -> &'static str {
+    match error {
+        Error::InvalidInput => "InvalidInput",
+        Error::TrajectoryDuration => "TrajectoryDuration",
+    }
+}
+
+fn word(fields: &Vec<&str>, i: usize) -> u64 {
+    fields[i].parse::<u64>().unwrap()
+}
+
+fn number(fields: &Vec<&str>, i: usize) -> f64 {
+    f64::from_bits(word(fields, i))
+}
+
+fn state(fields: &Vec<&str>, i: usize) -> State {
+    State { p: number(fields, i), v: number(fields, i + 1), a: number(fields, i + 2) }
+}
+
+fn limits(fields: &Vec<&str>, i: usize) -> Limits {
+    Limits { v_max: number(fields, i), a_max: number(fields, i + 1), j_max: number(fields, i + 2) }
+}
+
+/// Ten fields from i: the control (0 position, 1 velocity), the current state, the target and the limits.
+fn input(fields: &Vec<&str>, i: usize) -> Input {
+    let control = if word(fields, i) == 0 { Control::Position } else { Control::Velocity };
+    Input { control, current: state(fields, i + 1), target: state(fields, i + 4), limits: limits(fields, i + 7) }
+}
+
+fn same_state(x: &State, y: &State) -> bool {
+    x.p.to_bits() == y.p.to_bits() && x.v.to_bits() == y.v.to_bits() && x.a.to_bits() == y.a.to_bits()
+}
+
+fn same_output(x: &Output, y: &Output) -> bool {
+    same_state(&x.state, &y.state)
+        && x.finished == y.finished
+        && x.new_calculation == y.new_calculation
+        && x.time.to_bits() == y.time.to_bits()
+}
+
+/// `steps` cycles of `update` that follow, each with the last commanded state as the current one, and
+/// then the same cycles again through `follow_counted`, which must give the same bits.
+fn follow(id: &str, part: &str, c: &mut Controller, request: &mut Input, steps: u64) {
+    let start = *c;
+    let mut m = meter(steps as usize);
+    let mut outputs: Vec<Output> = Vec::with_capacity(steps as usize);
+    let mut code = "ok";
+    let mut i = 0;
+    while i < steps {
+        let from = before();
+        let answer = control::update(c, request);
+        after(&mut m, from);
+        match answer {
+            Ok(out) => {
+                if out.new_calculation {
+                    code = "planned";
+                }
+                request.current = out.state;
+                outputs.push(out);
+            }
+            Err(error) => {
+                code = name(error);
+                break;
+            }
+        }
+        i += 1;
+    }
+    let mut again = start;
+    let mut k = 0;
+    while k < outputs.len() {
+        let step = control::follow_counted(&again, false);
+        counted(&mut m, step.1, step.2);
+        match step.0 {
+            Ok((out, next)) => {
+                if !same_output(&out, &outputs[k]) {
+                    code = "differs";
+                }
+                again = next;
+            }
+            Err(_) => {
+                code = "differs";
+                break;
+            }
+        }
+        k += 1;
+    }
+    row(id, part, code, &mut m);
+}
+
+fn refused(id: &str, part: &str, code: &str) {
+    println!("{} {} {} 0 0 0 0 0 0 0 0", id, part, code);
+}
+
+fn joint_name(error: JointError) -> &'static str {
+    match error {
+        JointError::InvalidInput => "InvalidInput",
+        JointError::TrajectoryDuration => "TrajectoryDuration",
+        JointError::Line => "Line",
+        JointError::SpeedLimit => "SpeedLimit",
+    }
+}
+
+/// The way from `from` to `to`, divided by the number of the joint.
+fn part_of_way(from: f64, to: f64, k: usize) -> f64 {
+    if k == 0 { to } else { from + (to - from) / ((k + 1) as f64) }
+}
+
+/// The loop for several joints: three joints that start as the request of the case says. After the cycle that
+/// plans, `steps` cycles that follow, each with the last commanded states as the current ones. As `joints` all three
+/// have the request itself, each on its own motion. As `group` the second and third go half and a third of the way and
+/// all are to arrive together: unless they go from rest to rest they follow shared motions. Each sample of one is made
+/// again by `shared::sample_cycle_counted`, which must give the same bits and says what it cost.
+fn joints(id: &str, part: &str, cycle: f64, request: &Input, steps: u64) {
+    let grouped = part == "group";
+    let mut c = match several::controller(cycle) {
+        Ok(c) => c,
+        Err(fault) => {
+            refused(id, part, joint_name(fault.error));
+            return;
+        }
+    };
+    let mut asked = [Joint { mode: if grouped { Mode::Time } else { Mode::Independent }, input: *request }; 3];
+    if grouped {
+        let mut k = 1;
+        while k < 3 {
+            asked[k].input.target.p = part_of_way(request.current.p, request.target.p, k);
+            asked[k].input.target.v = part_of_way(request.current.v, request.target.v, k);
+            k += 1;
+        }
+    }
+    match several::update(&mut c, &asked) {
+        Ok(out) => {
+            let mut k = 0;
+            while k < 3 {
+                asked[k].input.current = out.joints[k].state;
+                k += 1;
+            }
+        }
+        Err(fault) => {
+            refused(id, part, joint_name(fault.error));
+            return;
+        }
+    }
+    let mut m = meter(steps as usize);
+    let mut code = "ok";
+    let mut i = 0;
+    while i < steps {
+        let from = before();
+        let answer = several::update(&mut c, &asked);
+        after(&mut m, from);
+        match answer {
+            Ok(out) => {
+                if out.new_calculation {
+                    code = "planned";
+                }
+                let mut k = 0;
+                while k < 3 {
+                    let held = c.held[k];
+                    if let Motion::Shared(x) = held.motion {
+                        let again = shared::sample_cycle_counted(&x, held.count, cycle);
+                        counted(&mut m, again.1, again.2);
+                        match again.0 {
+                            Ok(state) => {
+                                if !same_state(&state, &out.joints[k].state) {
+                                    code = "differs";
+                                }
+                            }
+                            Err(_) => code = "differs",
+                        }
+                    }
+                    asked[k].input.current = out.joints[k].state;
+                    k += 1;
+                }
+            }
+            Err(fault) => {
+                code = joint_name(fault.error);
+                break;
+            }
+        }
+        i += 1;
+    }
+    row(id, part, code, &mut m);
+}
+
+/// Reads the cases from the standard input and prints the rows of each.
+pub fn lines() {
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let fields: Vec<&str> = line.split(|c: char| c.is_whitespace()).filter(|field| !field.is_empty()).collect();
+        if fields.len() < 2 || fields[0].starts_with('#') {
+            continue;
+        }
+        let id = fields[0];
+        let kind = fields[1];
+        if kind == "follow" || kind == "brake" {
+            // id kind cycle input(10) steps [limits of the stop (3)]
+            let mut request = input(&fields, 3);
+            let first = request;
+            let steps = word(&fields, 13);
+            let mut c = match control::controller(number(&fields, 2)) {
+                Ok(c) => c,
+                Err(error) => {
+                    refused(id, "follow", name(error));
+                    continue;
+                }
+            };
+            match control::update(&mut c, &request) {
+                Ok(out) => request.current = out.state,
+                Err(error) => {
+                    refused(id, "follow", name(error));
+                    continue;
+                }
+            }
+            follow(id, "follow", &mut c, &mut request, steps);
+            joints(id, "joints", number(&fields, 2), &first, steps);
+            joints(id, "group", number(&fields, 2), &first, steps);
+            if kind == "brake" {
+                let within = limits(&fields, 14);
+                let mut m = meter(1);
+                let from = before();
+                let answer = control::protective_stop(&mut c, &within);
+                after(&mut m, from);
+                match answer {
+                    Ok(()) => {
+                        row(id, "stop", "ok", &mut m);
+                        follow(id, "after", &mut c, &mut request, steps);
+                    }
+                    Err(error) => row(id, "stop", name(error), &mut m),
+                }
+            }
+        } else if kind == "sample" {
+            // id kind input(10) samples
+            let request = input(&fields, 2);
+            let samples = word(&fields, 12);
+            let tr = match plan(&request) {
+                Ok(tr) => tr,
+                Err(error) => {
+                    refused(id, "sample", name(error));
+                    continue;
+                }
+            };
+            let mut m = meter(1);
+            let from = before();
+            let lasts = duration(&tr);
+            after(&mut m, from);
+            let total = match lasts {
+                Ok(total) => {
+                    row(id, "duration", "ok", &mut m);
+                    total
+                }
+                Err(error) => {
+                    row(id, "duration", name(error), &mut m);
+                    continue;
+                }
+            };
+            // At equal steps from the start to twice the duration: within the motion, at its end, and after it.
+            let mut m = meter(samples as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < samples {
+                let t = 2.0 * total * (i as f64) / (samples as f64);
+                let from = before();
+                let answer = sample(&tr, t);
+                after(&mut m, from);
+                if let Err(error) = answer {
+                    code = name(error);
+                }
+                i += 1;
+            }
+            row(id, "sample", code, &mut m);
+            // The jerk at the same times.
+            let mut m = meter(samples as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < samples {
+                let t = 2.0 * total * (i as f64) / (samples as f64);
+                let from = before();
+                let answer = jerk(&tr, t);
+                after(&mut m, from);
+                if let Err(error) = answer {
+                    code = name(error);
+                }
+                i += 1;
+            }
+            row(id, "jerk", code, &mut m);
+            // The same motion read by cycles, without a controller.
+            let cycle = 2.0 * total / (samples as f64);
+            let mut m = meter(samples as usize);
+            let mut over = meter(samples as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < samples {
+                let from = before();
+                let answer = sample_cycle(&tr, i, cycle);
+                after(&mut m, from);
+                let from = before();
+                let _ = ended(&tr, i, cycle);
+                after(&mut over, from);
+                let again = sample_cycle_counted(&tr, i, cycle);
+                counted(&mut m, again.1, again.2);
+                match (answer, again.0) {
+                    (Ok(x), Ok(y)) => {
+                        if !same_state(&x, &y) {
+                            code = "differs";
+                        }
+                    }
+                    (Err(error), Err(_)) => code = name(error),
+                    _ => code = "differs",
+                }
+                i += 1;
+            }
+            row(id, "cycle", code, &mut m);
+            row(id, "ended", "ok", &mut over);
+        } else if kind == "words" {
+            // id kind row flip words(13) t count cycle repeats: words that `plan` need not have made.
+            let tr = Trajectory {
+                row: word(&fields, 2) as u32,
+                flip: word(&fields, 3) as u32,
+                p0: word(&fields, 4),
+                v0: word(&fields, 5),
+                a0: word(&fields, 6),
+                pf: word(&fields, 7),
+                vf: word(&fields, 8),
+                af: word(&fields, 9),
+                j: word(&fields, 10),
+                lim: word(&fields, 11),
+                w0: word(&fields, 12),
+                w1: word(&fields, 13),
+                w2: word(&fields, 14),
+                w3: word(&fields, 15),
+                w4: word(&fields, 16),
+            };
+            let t = number(&fields, 17);
+            let count = word(&fields, 18);
+            let cycle = number(&fields, 19);
+            let repeats = word(&fields, 20);
+            let mut m = meter(repeats as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < repeats {
+                let from = before();
+                let answer = sample(&tr, t);
+                after(&mut m, from);
+                if let Err(error) = answer {
+                    code = name(error);
+                }
+                i += 1;
+            }
+            row(id, "sample", code, &mut m);
+            let mut m = meter(repeats as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < repeats {
+                let from = before();
+                let answer = jerk(&tr, t);
+                after(&mut m, from);
+                if let Err(error) = answer {
+                    code = name(error);
+                }
+                i += 1;
+            }
+            row(id, "jerk", code, &mut m);
+            let mut m = meter(repeats as usize);
+            let mut over = meter(repeats as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < repeats {
+                let from = before();
+                let answer = sample_cycle(&tr, count, cycle);
+                after(&mut m, from);
+                let from = before();
+                let _ = ended(&tr, count, cycle);
+                after(&mut over, from);
+                let again = sample_cycle_counted(&tr, count, cycle);
+                counted(&mut m, again.1, again.2);
+                match (answer, again.0) {
+                    (Ok(x), Ok(y)) => {
+                        if !same_state(&x, &y) {
+                            code = "differs";
+                        }
+                    }
+                    (Err(error), Err(_)) => code = name(error),
+                    _ => code = "differs",
+                }
+                i += 1;
+            }
+            row(id, "cycle", code, &mut m);
+            row(id, "ended", "ok", &mut over);
+            let mut m = meter(repeats as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < repeats {
+                let from = before();
+                let answer = duration(&tr);
+                after(&mut m, from);
+                if let Err(error) = answer {
+                    code = name(error);
+                }
+                i += 1;
+            }
+            row(id, "duration", code, &mut m);
+        } else if kind == "share" {
+            // id kind kind down words(26) count cycle repeats: a shared motion that no solver need have made.
+            let w = |i: usize| word(&fields, 4 + i);
+            let motion = Shared {
+                kind: word(&fields, 2) as u32,
+                down: word(&fields, 3) as u32,
+                t: w(0), j: w(1), p0: w(2), v0: w(3), a0: w(4), pf: w(5), vf: w(6), af: w(7), weight: w(8),
+                l0: w(9), l1: w(10), l2: w(11), l3: w(12), l4: w(13),
+                h0: w(14), h1: w(15), h2: w(16), h3: w(17), h4: w(18),
+                rp: w(19), rv: w(20), ra: w(21), rvf: w(22), raf: w(23), num: w(24), den: w(25),
+            };
+            let count = word(&fields, 30);
+            let cycle = number(&fields, 31);
+            let repeats = word(&fields, 32);
+            let mut m = meter(repeats as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < repeats {
+                let from = before();
+                let answer = shared::sample_cycle(&motion, count, cycle);
+                after(&mut m, from);
+                let again = shared::sample_cycle_counted(&motion, count, cycle);
+                counted(&mut m, again.1, again.2);
+                match (answer, again.0) {
+                    (Ok(x), Ok(y)) => {
+                        if !same_state(&x, &y) {
+                            code = "differs";
+                        }
+                    }
+                    (Err(error), Err(_)) => code = name(error),
+                    _ => code = "differs",
+                }
+                i += 1;
+            }
+            row(id, "share", code, &mut m);
+        } else if kind == "stop" {
+            // id kind state(3) limits(3) repeats
+            let from_state = state(&fields, 2);
+            let within = limits(&fields, 5);
+            let repeats = word(&fields, 8);
+            let mut m = meter(repeats as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < repeats {
+                let from = before();
+                let answer = stop(&from_state, &within);
+                after(&mut m, from);
+                if let Err(error) = answer {
+                    code = name(error);
+                }
+                i += 1;
+            }
+            row(id, "stop", code, &mut m);
+        } else if kind == "plan" {
+            // id kind input(10) repeats
+            let request = input(&fields, 2);
+            let repeats = word(&fields, 12);
+            let mut m = meter(repeats as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < repeats {
+                let from = before();
+                let answer = plan(&request);
+                after(&mut m, from);
+                if let Err(error) = answer {
+                    code = name(error);
+                }
+                i += 1;
+            }
+            row(id, "plan", code, &mut m);
+        } else if kind == "vector" {
+            // id kind length: a call that is known to ask for memory once, so a counter that is stuck shows.
+            let length = word(&fields, 2) as usize;
+            let mut m = meter(1);
+            let from = before();
+            let made: Vec<u64> = Vec::with_capacity(length);
+            after(&mut m, from);
+            row(id, "vector", if made.capacity() >= length { "ok" } else { "short" }, &mut m);
+        } else {
+            println!("{} {} unknown 0 0 0 0 0 0 0 0", id, kind);
+        }
+    }
+}

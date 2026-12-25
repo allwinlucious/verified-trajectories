@@ -1,0 +1,229 @@
+-- The goals of src/buffer.rt: limbs in an array of slots, of which the first n are full.
+from RattleGenerated.Prelude use ThisTarget
+mod Buffer ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ramps.crate.needs use
+    buffer-len-returns-clause-small-goal,
+    buffer-push-in_bounds-x-a-goal, buffer-push-invariant_of-x-goal, buffer-push-returns-goal,
+    buffer-view-values-requires-goal, buffer-view-returns-goal,
+    buffer-rest-index-requires-goal, buffer-rest-values_mut-requires-goal, buffer-rest-invariant_of-x-goal,
+    buffer-rest-returns-clause-before-goal, buffer-rest-returns-clause-after-goal,
+    buffer-cut-invariant_of-x-goal, buffer-cut-returns-goal
+from Rattle.ramps.crate.proofs.Limbs use small
+from Rattle.ramps.specs use base, digits, room
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_take
+from Rattle.core.specs.Lemmas.Unsafe.Holes use are_full, contents_filled, is_filled
+from Rattle.core.specs.Unsafe.Slot use AreFull, AreFullIn, contents, filled
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleGenerated.Prelude use min
+from native.List use
+    drop, get_elem?, length, length-append, length-drop, length-map, length-take_of_le, map-drop, map-take, set, take, take-take
+from std.List use List, [], map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  -- The first n slots, all full, are the limbs that count.
+  pub front : (slots : List (Option A)) (n : ℕ) → n ≤ length slots → AreFullIn slots 0 n
+      → take n slots ≡ filled (contents (take n slots))
+  front _ zero _ _ = refl
+  front [] (suc n) le _ = absurd (omega only le)
+  front (none ∷ rest) (suc n) _ full = absurd (full 0 omega omega refl)
+  front (some x ∷ rest) (suc n) le full =
+      ap (λ l. some x ∷ l) (front rest n (omega only le) (λ i lo hi e. full (suc i) omega (omega only hi) e))
+
+  pub counted : (slots : List (Option A)) (n : ℕ) → n ≤ length slots → AreFullIn slots 0 n
+      → length (contents (take n slots)) ≡ n
+  counted slots n le full =
+      sym (length-map (contents (take n slots)) some) ∙ sym (ap length (front slots n le full))
+      ∙ length-take_of_le n slots le
+
+  -- One limb more.
+  pub put_last : (slots : List (Option A)) (i : ℕ) (x : A)
+      → i < length slots
+      → contents (take (suc i) (set slots i (some x))) ≡ contents (take i slots) ++ [ x ]
+  put_last [] _ _ below = absurd omega
+  put_last (_ ∷ _) zero _ _ = refl
+  put_last (none ∷ rest) (suc i) x below = put_last rest i x omega
+  put_last (some y ∷ rest) (suc i) x below = ap (λ l. y ∷ l) (put_last rest i x omega)
+
+  -- Fewer limbs.
+  pub shorter : (slots : List (Option A)) (n m : ℕ) → n ≤ length slots → AreFullIn slots 0 n → m ≤ n
+      → contents (take m slots) ≡ take m (contents (take n slots))
+  shorter slots n m le full less =
+      let l = contents (take n slots) in
+      let least : min m n ≡ m = omega only less in
+      ap contents (ap (λ k. take k slots) (sym least) ∙ sym (take-take m n slots) ∙ ap (take m) (front slots n le full)
+                   ∙ sym (map-take some m l))
+      ∙ contents_filled (take m l)
+
+  take_front : (s t : List (Option A)) (n : ℕ) → length s ≡ n → take n (s ++ t) ≡ s
+  take_front [] _ zero _ = refl
+  take_front [] _ (suc n) len = absurd (omega only len)
+  take_front (_ ∷ _) _ zero len = absurd (omega only len)
+  take_front (x ∷ s) t (suc n) len = ap (λ l. x ∷ l) (take_front s t n (omega only len))
+
+  full_front : (m : List A) (rest : List (Option A)) (n : ℕ) → length m ≡ n → AreFullIn (filled m ++ rest) 0 n
+  full_front [] _ _ len i _ hi _ = absurd (omega only (len, hi))
+  full_front (_ ∷ _) _ _ _ zero _ _ e = absurd (grind only e)
+  full_front (_ ∷ m) rest n len (suc i) _ hi e = full_front m rest (n - 1) (omega only len) i omega (omega only hi) e
+
+  -- The limbs from one on were lent as a slice of numbers and came back changed, as many as before.
+  pub lent : (slots : List (Option A)) (n start : ℕ) (new : List (Option A)) (r : List A)
+      → n ≤ length slots → AreFullIn slots 0 n → start ≤ n
+      → new ≡ (take start (take n slots) ++ filled r) ++ drop n slots
+      → length r + start ≡ n
+      → AreFullIn new 0 n × (contents (take n new) ≡ take start (contents (take n slots)) ++ r)
+  lent slots n start new r le full inside is size =
+      let l = contents (take n slots) in
+      let m = take start l ++ r in
+      let whole : length m ≡ n =
+        omega only (length-append (take start l) r, length-take_of_le start l (omega only (counted slots n le full, inside)), size) in
+      let front' : take start (take n slots) ≡ filled (take start l) =
+        ap (take start) (front slots n le full) ∙ sym (map-take some start l) in
+      let made : new ≡ filled m ++ drop n slots =
+        is ∙ ap (λ z. (z ++ filled r) ++ drop n slots) front'
+        ∙ ap (λ z. z ++ drop n slots) (sym (map-append some (take start l) r)) in
+      (subst (λ z. AreFullIn z 0 n) (sym made) (full_front m (drop n slots) n whole),
+       ap (λ z. contents (take n z)) made
+       ∙ ap contents (take_front (filled m) (drop n slots) n (length-map m some ∙ whole))
+       ∙ contents_filled m)
+
+-- ── len
+pub buffer-len-returns-clause-small {𝓁} : buffer-len-returns-clause-small-goal {𝓁}
+buffer-len-returns-clause-small k =
+    subst (λ l. digits l < base ^ length l) k.view.ensures.value (small k.view.result.now k.view.range-items)
+
+-- ── push
+pub buffer-push-in_bounds-x-a {𝓁} : buffer-push-in_bounds-x-a-goal {𝓁}
+buffer-push-in_bounds-x-a k =
+    let f = k.fields_of-x in
+    let le : f.n ≤ length f.a = omega only (k.invariant_of-x.fits.0, k.ranges-fields_of-x.x-a-length) in
+    omega only (ap length f.is, counted f.a f.n le k.invariant_of-x.fits.1, k.requires)
+
+pub buffer-push-invariant_of-x {𝓁} : buffer-push-invariant_of-x-goal {𝓁}
+buffer-push-invariant_of-x k =
+    let f = k.fields_of-x in
+    record {
+      fits = (omega only (at_bound f.a f.n k.element-x-a.is, k.ranges-fields_of-x.x-a-length),
+          λ i low high empty. elim (at_set f.a f.n i _ empty) [
+            | inl here ↦ grind
+            | inr other ↦ k.invariant_of-x.fits.1 i low (omega (other.0, high)) other.1
+          ]);
+    }
+
+pub buffer-push-returns {𝓁} : buffer-push-returns-goal {𝓁}
+buffer-push-returns k =
+    let f = k.fields_of-x in
+    let next : f.n + 1 ≡ suc f.n = omega in
+    k.end-x
+    ∙ (λ i. contents (take (next i) (set f.a f.n (k.put.ensures.value i))))
+    ∙ put_last f.a f.n _ (at_bound f.a f.n k.element-x-a.is)
+    ∙ ap (λ l. l ++ [ k.args.v ]) (sym f.is)
+
+-- ── view
+pub buffer-view-values-requires {𝓁} : buffer-view-values-requires-goal {𝓁}
+buffer-view-values-requires k i empty =
+    let f = k.fields_of-x in
+    let front' : k.index.result.now ≡ take f.n f.a = k.index.ensures.value in
+    let found = ap (λ l. get_elem? l i) (sym front') ∙ empty in
+    let inside : i < f.n = grind (auto, at_bound (take f.n f.a) i found) in
+    k.invariant_of-x.fits.1 i omega inside (sym (at_take f.a f.n i inside) ∙ found)
+
+pub buffer-view-returns {𝓁} : buffer-view-returns-goal {𝓁}
+buffer-view-returns k =
+    let f = k.fields_of-x in
+    let front' : k.index.result.now ≡ take f.n f.a = k.index.ensures.value in
+    sym (contents_filled k.values.result.now)
+    ∙ ap contents (sym k.values.ensures.value ∙ front')
+    ∙ sym f.is
+
+-- ── rest
+pub buffer-rest-index-requires {𝓁} : buffer-rest-index-requires-goal {𝓁}
+buffer-rest-index-requires k =
+    let f = k.fields_of-x in
+    let le : f.n ≤ length f.a = omega only (k.invariant_of-x.fits.0, k.ranges-fields_of-x.x-a-length) in
+    (omega only (ap length f.is, counted f.a f.n le k.invariant_of-x.fits.1, k.requires), le)
+
+pub buffer-rest-values_mut-requires {𝓁} : buffer-rest-values_mut-requires-goal {𝓁}
+buffer-rest-values_mut-requires k =
+    let f = k.fields_of-x in
+    let le : f.n ≤ length f.a = omega only (k.invariant_of-x.fits.0, k.ranges-fields_of-x.x-a-length) in
+    let l = contents (take f.n f.a) in
+    are_full (is_filled (drop k.args.from l)
+        (k.index.ensures.value.0 ∙ ap (drop k.args.from) (front f.a f.n le k.invariant_of-x.fits.1)
+         ∙ sym (map-drop some k.args.from l)))
+
+pub buffer-rest-returns-clause-before {𝓁} : buffer-rest-returns-clause-before-goal {𝓁}
+buffer-rest-returns-clause-before k =
+    let f = k.fields_of-x in
+    let le : f.n ≤ length f.a = omega only (k.invariant_of-x.fits.0, k.ranges-fields_of-x.x-a-length) in
+    let l = contents (take f.n f.a) in
+    sym (contents_filled k.values_mut.result.old)
+    ∙ ap contents (sym k.values_mut.ensures.before ∙ k.index.ensures.value.0
+                   ∙ ap (drop k.args.from) (front f.a f.n le k.invariant_of-x.fits.1) ∙ sym (map-drop some k.args.from l))
+    ∙ contents_filled (drop k.args.from l)
+    ∙ ap (drop k.args.from) (sym f.is)
+
+pub buffer-rest-invariant_of-x {𝓁} : buffer-rest-invariant_of-x-goal {𝓁}
+buffer-rest-invariant_of-x k =
+    let f = k.fields_of-x in
+    let le : f.n ≤ length f.a = omega only (k.invariant_of-x.fits.0, k.ranges-fields_of-x.x-a-length) in
+    let full = k.invariant_of-x.fits.1 in
+    let l = contents (take f.n f.a) in
+    let r = k.borrow-3.new in
+    let was : k.values_mut.result.old ≡ drop k.args.from l =
+      sym (contents_filled k.values_mut.result.old)
+      ∙ ap contents (sym k.values_mut.ensures.before ∙ k.index.ensures.value.0
+                     ∙ ap (drop k.args.from) (front f.a f.n le full) ∙ sym (map-drop some k.args.from l))
+      ∙ contents_filled (drop k.args.from l) in
+    let inside : k.args.from ≤ f.n = omega only (ap length f.is, counted f.a f.n le full, k.requires) in
+    let size : length r + k.args.from ≡ f.n =
+      omega only (k.borrow-3.length, ap length was, length-drop k.args.from l, counted f.a f.n le full, inside) in
+    let is : k.borrow-index.new ≡ (take k.args.from (take f.n f.a) ++ filled r) ++ drop f.n f.a =
+      k.index.ensures.value.1
+      ∙ ap (λ z. (take k.args.from (take f.n f.a) ++ z) ++ drop f.n f.a)
+           (k.end-value ∙ k.values_mut.ensures.after ∙ ap filled (k.end-value-2 ∙ k.end-value-3)) in
+    record { fits = (k.invariant_of-x.fits.0, (lent f.a f.n k.args.from k.borrow-index.new r le full inside is size).0); }
+
+pub buffer-rest-returns-clause-after {𝓁} : buffer-rest-returns-clause-after-goal {𝓁}
+buffer-rest-returns-clause-after k =
+    let f = k.fields_of-x in
+    let le : f.n ≤ length f.a = omega only (k.invariant_of-x.fits.0, k.ranges-fields_of-x.x-a-length) in
+    let full = k.invariant_of-x.fits.1 in
+    let l = contents (take f.n f.a) in
+    let r = k.borrow-3.new in
+    let was : k.values_mut.result.old ≡ drop k.args.from l =
+      sym (contents_filled k.values_mut.result.old)
+      ∙ ap contents (sym k.values_mut.ensures.before ∙ k.index.ensures.value.0
+                     ∙ ap (drop k.args.from) (front f.a f.n le full) ∙ sym (map-drop some k.args.from l))
+      ∙ contents_filled (drop k.args.from l) in
+    let inside : k.args.from ≤ f.n = omega only (ap length f.is, counted f.a f.n le full, k.requires) in
+    let size : length r + k.args.from ≡ f.n =
+      omega only (k.borrow-3.length, ap length was, length-drop k.args.from l, counted f.a f.n le full, inside) in
+    let is : k.borrow-index.new ≡ (take k.args.from (take f.n f.a) ++ filled r) ++ drop f.n f.a =
+      k.index.ensures.value.1
+      ∙ ap (λ z. (take k.args.from (take f.n f.a) ++ z) ++ drop f.n f.a)
+           (k.end-value ∙ k.values_mut.ensures.after ∙ ap filled (k.end-value-2 ∙ k.end-value-3)) in
+    k.end-x ∙ (lent f.a f.n k.args.from k.borrow-index.new r le full inside is size).1
+    ∙ ap (λ z. take k.args.from z ++ r) (sym f.is)
+
+-- ── cut
+pub buffer-cut-invariant_of-x {𝓁} : buffer-cut-invariant_of-x-goal {𝓁}
+buffer-cut-invariant_of-x k =
+    let f = k.fields_of-x in
+    let le : f.n ≤ length f.a = omega only (k.invariant_of-x.fits.0, k.ranges-fields_of-x.x-a-length) in
+    let less : k.args.n ≤ f.n = omega only (ap length f.is, counted f.a f.n le k.invariant_of-x.fits.1, k.requires) in
+    record {
+      fits = (omega only (less, k.invariant_of-x.fits.0),
+          λ i low high empty. k.invariant_of-x.fits.1 i low (omega only (high, less)) empty);
+    }
+
+pub buffer-cut-returns {𝓁} : buffer-cut-returns-goal {𝓁}
+buffer-cut-returns k =
+    let f = k.fields_of-x in
+    let le : f.n ≤ length f.a = omega only (k.invariant_of-x.fits.0, k.ranges-fields_of-x.x-a-length) in
+    let less : k.args.n ≤ f.n = omega only (ap length f.is, counted f.a f.n le k.invariant_of-x.fits.1, k.requires) in
+    k.end-x ∙ shorter f.a f.n k.args.n le k.invariant_of-x.fits.1 less ∙ ap (take k.args.n) (sym f.is)

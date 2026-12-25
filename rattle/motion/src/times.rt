@@ -3,7 +3,7 @@
 // How long each joint would need alone. Without a line, the slowest of them sets the common duration of `plan_axes`.
 
 use position_jerk::motion::fastest;
-use ramps::nat::{D, constant, decode, plus, times};
+use ramps::fixed::{F, blank, set_constant, set_decode, set_plus, set_times};
 
 use crate::axes::Axis;
 use crate::input::Error;
@@ -16,17 +16,23 @@ ghost { from Rattle.motion.specs.Times use Alone, Own, Alike };
 ghost { from Rattle.motion.types use reason-Rule as Which };
 ghost { from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌ };
 
-// 4r + 2h + c, exactly.
+// 4r + 2h + c, exactly, written into `out`. `s0` to `s2` are scratch space.
 #[total]
-fn lasting(r: f64, h: f64, c: f64) -> D
+fn lasting(out: &mut F, r: f64, h: f64, c: f64, s0: &mut F, s1: &mut F, s2: &mut F)
     requires { IsFinite r × IsFinite h × IsFinite c }
-    ensures { result.0 ≡ (4 // 1) ⊠ val r ⊞ (2 // 1) ⊠ val h ⊞ val c }
-    ensures size { result.1 ≤ 8000 }
-    ensures limbs { result.2 ≤ 21 }
+    ensures { out.new.0 ≡ (4 // 1) ⊠ val r ⊞ (2 // 1) ⊠ val h ⊞ val c }
+    ensures size { out.new.1 ≤ 8000 }
+    ensures reach { (out.new.2 ≤ 17) × (out.new.3 ≤ 20) }
 {
-    let ramps = times(&constant(4, 0), &decode(r.to_bits()));
-    let holds = times(&constant(2, 0), &decode(h.to_bits()));
-    plus(&plus(&ramps, &holds), &decode(c.to_bits()))
+    set_constant(s0, 4, 0);
+    set_decode(s1, r.to_bits());
+    set_times(s2, s0, s1);
+    set_constant(s0, 2, 0);
+    set_decode(s1, h.to_bits());
+    set_times(out, s0, s1);
+    set_plus(s0, s2, out);
+    set_decode(s1, c.to_bits());
+    set_plus(out, s0, s1);
 }
 
 #[total]
@@ -37,11 +43,21 @@ fn own<level l>(axis: &Axis) -> Result<f64, Error>
 {
     let size = f64::from_bits((axis.target - axis.start).to_bits() % 9223372036854775808);
     match fastest(size, axis.limits.v_max, axis.limits.a_max, axis.limits.j_max) {
-        Ok(p) => match toward(&lasting(p.r, p.h, p.c), &constant(1, 0)).0 {
-            Some(w) => Ok(f64::from_bits(w)),
-            // Not reached: no accepted move lasts longer than 7000 s, but for rounding.
-            None => Err(Error::TrajectoryDuration),
-        },
+        Ok(p) => {
+            let mut whole = blank();
+            let mut one = blank();
+            let mut m = blank();
+            let mut s0 = blank();
+            let mut s1 = blank();
+            let mut s2 = blank();
+            lasting(&mut whole, p.r, p.h, p.c, &mut s0, &mut s1, &mut s2);
+            set_constant(&mut one, 1, 0);
+            match toward(&whole, &one, &mut m, &mut s0, &mut s1, &mut s2).0 {
+                Some(w) => Ok(f64::from_bits(w)),
+                // Not reached: no accepted move lasts longer than 7000 s, but for rounding.
+                None => Err(Error::TrajectoryDuration),
+            }
+        }
         Err(_) => Err(Error::TrajectoryDuration),
     }
 }

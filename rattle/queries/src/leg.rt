@@ -4,7 +4,8 @@
 // `motion::sample`: σ = j t, the acceleration a, the speed w = j v and the position q = 6 j² p. On a leg
 // the position is a cubic in σ, and `dip` gives its one local minimum.
 
-use motion::sample::{Trajectory, advance, phase};
+use motion::sample::{Trajectory, advance, initial, phase};
+use ramps::fixed::{F, blank, heap, set_constant, set_decode, set_plus};
 use ramps::nat::{D, constant, copy, decode, minus, plus, sub, times};
 use std::marker::Model;
 
@@ -50,27 +51,39 @@ impl Model for Spot {
     ghost Spot = { λ value time. (value, time) };
 }
 
-// The leg of the phase p from the state (a, w, q) at σ = start, with the state and the σ at its end.
+// The leg of the phase (len, sets, acc, jerk) from the state (a, w, q) at σ = start. The phase and the state are
+// numbers in buffers, as `motion::sample` computes them; the state and the σ at the end of the leg are written
+// into na, nw, nq and nend, and the leg itself is handed out in numbers of the heap. `r` is the number of legs
+// before this one, and the six numbers after it are scratch space.
 #[total]
-fn enter(p: (D, bool, D, u32), a: D, w: D, q: D, start: D, m: u64) -> (Leg, D, D, D, D)
-    requires { (p.0.1 ≤ m) × (p.2.1 ≤ m) × (a.1 ≤ m) × (w.1 ≤ m) × (q.1 ≤ m) × (start.1 ≤ m) }
+fn enter(na: &mut F, nw: &mut F, nq: &mut F, nend: &mut F, len: &F, sets: bool, acc: &F, jerk: u32,
+         a: &F, w: &F, q: &F, start: &F, m: u64, r: u64,
+         k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F) -> Leg
+    requires { (len.now.1 ≤ m) × (acc.now.1 ≤ m) × (a.now.1 ≤ m) × (w.now.1 ≤ m) × (q.now.1 ≤ m) × (start.now.1 ≤ m) }
     requires room { (4296 ≤ m) × (m ≤ 137438953472) }
+    requires reach {
+        (len.now.2 ≤ 34) × (len.now.3 ≤ 36) × (acc.now.2 ≤ 17) × (acc.now.3 ≤ 17)
+        × (a.now.2 ≤ 34) × (w.now.2 ≤ 69) × (q.now.2 ≤ 103) × (start.now.2 ≤ 34)
+        × (a.now.3 ≤ 44 + r) × (w.now.3 ≤ 88 + 2 * r) × (q.now.3 ≤ 132 + 3 * r) × (start.now.3 ≤ 36 + r) × (r ≤ 6)
+    }
     ensures {
-        result.0 ≡ (specs.enter (p.0.0, p.1, p.2.0, p.3) (a.0, w.0, q.0), p.3, start.0, start.0 ⊞ p.0.0)
+        result ≡ (specs.enter (len.now.0, sets, acc.now.0, jerk) (a.now.0, w.now.0, q.now.0), jerk, start.now.0,
+                  start.now.0 ⊞ len.now.0)
     }
     ensures state {
-        specs.state-is result.1.0 result.2.0 result.3.0 (specs.full (p.0.0, p.1, p.2.0, p.3) (a.0, w.0, q.0))
+        specs.state-is na.new.0 nw.new.0 nq.new.0 (specs.full (len.now.0, sets, acc.now.0, jerk) (a.now.0, w.now.0, q.now.0))
     }
-    ensures end { result.4.0 ≡ start.0 ⊞ p.0.0 }
-    ensures size {
-        (result.1.1 ≤ 16 * m) × (result.2.1 ≤ 16 * m) × (result.3.1 ≤ 16 * m) × (result.4.1 ≤ 16 * m)
+    ensures end { nend.new.0 ≡ start.now.0 ⊞ len.now.0 }
+    ensures size { (na.new.1 ≤ 16 * m) × (nw.new.1 ≤ 16 * m) × (nq.new.1 ≤ 16 * m) × (nend.new.1 ≤ 16 * m) }
+    ensures reach {
+        (na.new.2 ≤ 34) × (nw.new.2 ≤ 69) × (nq.new.2 ≤ 103) × (nend.new.2 ≤ 34)
+        × (na.new.3 ≤ 45 + r) × (nw.new.3 ≤ 90 + 2 * r) × (nq.new.3 ≤ 135 + 3 * r) × (nend.new.3 ≤ 37 + r)
     }
 {
-    let first = if p.1 { p.2 } else { a };
-    let next = advance(&first, &w, &q, p.3, &p.0, m);
-    let end = plus(&start, &p.0);
-    let leg = Leg { a: first, w, q, jerk: p.3, start, end: copy(&end), last: copy(&next.2) };
-    (leg, next.0, next.1, next.2, end)
+    let first = if sets { acc } else { a };
+    advance(na, nw, nq, first, w, q, jerk, len, m, r, k, ll, c, t0, t1, t2);
+    set_plus(nend, start, len);
+    Leg { a: heap(first), w: heap(w), q: heap(q), jerk, start: heap(start), end: heap(nend), last: heap(nq) }
 }
 
 /// The seven legs, one after the other from σ = 0, and the σ and the position at the end of the last one.
@@ -82,24 +95,58 @@ pub fn legs(tr: &Trajectory, j: &D) -> (Vec<Leg>, D, D)
     ensures last { result.2.0 ≡ (specs.reached tr.now).2 }
     ensures size { (result.1.1 ≤ 4398046511104) × (result.2.1 ≤ 4398046511104) }
 {
-    let w = times(j, &decode(tr.v0));
-    let q = times(&constant(6, 0), &times(&times(j, j), &decode(tr.p0)));
-    let l0 = enter(phase(tr, 0), decode(tr.a0), w, q, nought(), 8192);
-    let l1 = enter(phase(tr, 1), l0.1, l0.2, l0.3, l0.4, 131072);
-    let l2 = enter(phase(tr, 2), l1.1, l1.2, l1.3, l1.4, 2097152);
-    let l3 = enter(phase(tr, 3), l2.1, l2.2, l2.3, l2.4, 33554432);
-    let l4 = enter(phase(tr, 4), l3.1, l3.2, l3.3, l3.4, 536870912);
-    let l5 = enter(phase(tr, 5), l4.1, l4.2, l4.3, l4.4, 8589934592);
-    let l6 = enter(phase(tr, 6), l5.1, l5.2, l5.3, l5.4, 137438953472);
+    // The walk is the one of `motion::sample`, on its numbers in buffers: the state goes back and forth between
+    // two sets of four numbers. What is handed out, the legs and the two numbers of the end, is on the heap.
+    let mut scale = blank();
+    let mut a0 = blank();
+    let mut w0 = blank();
+    let mut q0 = blank();
+    let mut e0 = blank();
+    let mut a1 = blank();
+    let mut w1 = blank();
+    let mut q1 = blank();
+    let mut e1 = blank();
+    let mut len = blank();
+    let mut acc = blank();
+    let mut k = blank();
+    let mut ll = blank();
+    let mut c = blank();
+    let mut t0 = blank();
+    let mut t1 = blank();
+    let mut t2 = blank();
+    set_decode(&mut scale, tr.j);
+    initial(&mut a0, &mut w0, &mut q0, tr, &scale, &mut t0, &mut t1, &mut t2);
+    set_constant(&mut e0, 0, 0);
+    let p0 = phase(&mut len, &mut acc, tr, 0, &mut k, &mut ll, &mut c, &mut t0);
+    let l0 = enter(&mut a1, &mut w1, &mut q1, &mut e1, &len, p0.0, &acc, p0.1, &a0, &w0, &q0, &e0, 8192, 0,
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    let p1 = phase(&mut len, &mut acc, tr, 1, &mut k, &mut ll, &mut c, &mut t0);
+    let l1 = enter(&mut a0, &mut w0, &mut q0, &mut e0, &len, p1.0, &acc, p1.1, &a1, &w1, &q1, &e1, 131072, 1,
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    let p2 = phase(&mut len, &mut acc, tr, 2, &mut k, &mut ll, &mut c, &mut t0);
+    let l2 = enter(&mut a1, &mut w1, &mut q1, &mut e1, &len, p2.0, &acc, p2.1, &a0, &w0, &q0, &e0, 2097152, 2,
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    let p3 = phase(&mut len, &mut acc, tr, 3, &mut k, &mut ll, &mut c, &mut t0);
+    let l3 = enter(&mut a0, &mut w0, &mut q0, &mut e0, &len, p3.0, &acc, p3.1, &a1, &w1, &q1, &e1, 33554432, 3,
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    let p4 = phase(&mut len, &mut acc, tr, 4, &mut k, &mut ll, &mut c, &mut t0);
+    let l4 = enter(&mut a1, &mut w1, &mut q1, &mut e1, &len, p4.0, &acc, p4.1, &a0, &w0, &q0, &e0, 536870912, 4,
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    let p5 = phase(&mut len, &mut acc, tr, 5, &mut k, &mut ll, &mut c, &mut t0);
+    let l5 = enter(&mut a0, &mut w0, &mut q0, &mut e0, &len, p5.0, &acc, p5.1, &a1, &w1, &q1, &e1, 8589934592, 5,
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    let p6 = phase(&mut len, &mut acc, tr, 6, &mut k, &mut ll, &mut c, &mut t0);
+    let l6 = enter(&mut a1, &mut w1, &mut q1, &mut e1, &len, p6.0, &acc, p6.1, &a0, &w0, &q0, &e0, 137438953472, 6,
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
     let mut out = Vec::new();
-    out.push(l0.0);
-    out.push(l1.0);
-    out.push(l2.0);
-    out.push(l3.0);
-    out.push(l4.0);
-    out.push(l5.0);
-    out.push(l6.0);
-    (out, l6.4, l6.3)
+    out.push(l0);
+    out.push(l1);
+    out.push(l2);
+    out.push(l3);
+    out.push(l4);
+    out.push(l5);
+    out.push(l6);
+    (out, heap(&e1), heap(&q1))
 }
 
 /// Whether every leg ends no earlier than it starts.

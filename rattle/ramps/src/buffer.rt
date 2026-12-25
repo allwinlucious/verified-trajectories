@@ -1,0 +1,113 @@
+#![dialect(Rattle)]
+
+// Limbs in a buffer of fixed size: room for 340 limbs and how many of them count. Nothing here asks the
+// heap for memory. A clause sees the limbs that count, as a list, the least one first.
+//
+// The room is an array of slots (std::slot), which a new buffer leaves as they are: only the limbs that
+// count have ever been written, and the invariant says that those are. A buffer whose 340 limbs were set to
+// zero first cost more than the arithmetic of a cycle: a cycle on exact numbers makes about thirty of them.
+// The room is for the motion that a joint shares with its group (rattle/shared_motion), whose numbers have at most 337
+// limbs; those of a joint's own motion have at most 260.
+
+use std::marker::Model;
+use std::slot::{self, Slot};
+
+ghost { from Rattle.ramps.specs use base, digits, room };
+ghost { from Rattle.core.specs.Unsafe.Slot use AreFullIn, contents };
+
+/// How many limbs a buffer holds.
+pub const ROOM: usize = 340;
+
+#[derive(Drop)]
+#[total]
+pub struct Limbs {
+    a: [Slot<u64>; 340],
+    n: usize,
+    ghost fits: { n ≤ room × AreFullIn a 0 n },
+}
+
+impl Model for Limbs {
+    ghost Value = { List ℕ };
+    ghost Limbs = { λ a n. contents (take n a) };
+}
+
+#[total]
+#[inline]
+pub fn empty() -> Limbs
+    ensures { result ≡ [] }
+{
+    Limbs { a: slot::empty_array(), n: 0 }
+}
+
+// One limb more.
+#[total]
+#[inline]
+pub fn push(x: &mut Limbs, v: u64)
+    requires { length x.old < room }
+    ensures { x.new ≡ x.old ++ [ v ] }
+{
+    x.a[x.n].put(v);
+    x.n += 1;
+}
+
+// The limbs that count.
+#[total]
+#[inline]
+pub fn view(x: &Limbs) -> &[u64]
+    ensures { result.now ≡ x.now }
+    ensures fits { length result.now ≤ room }
+{
+    slot::values(&x.a[..x.n])
+}
+
+#[total]
+#[inline]
+pub fn len(x: &Limbs) -> usize
+    ensures { result ≡ length x.now }
+    ensures fits { result ≤ room }
+    ensures small { digits x.now < base ^ length x.now }
+{
+    // Through the view, which knows that each limb is a 64-bit word.
+    view(x).len()
+}
+
+// The limbs from one on, to change in place.
+#[total]
+#[inline]
+pub fn rest(x: &mut Limbs, from: usize) -> &mut [u64]
+    requires { from ≤ length x.old }
+    ensures before { result.old ≡ drop from x.old }
+    ensures after { x.new ≡ take from x.old ++ result.new }
+{
+    slot::values_mut(&mut x.a[from..x.n])
+}
+
+// Only the first n limbs.
+#[total]
+#[inline]
+pub fn cut(x: &mut Limbs, n: usize)
+    requires { n ≤ length x.old }
+    ensures { x.new ≡ take n x.old }
+{
+    x.n = n;
+}
+
+// No limbs.
+#[total]
+#[inline]
+pub fn clear(x: &mut Limbs)
+    ensures { x.new ≡ [] }
+{
+    x.n = 0;
+}
+
+// Without the first k limbs: the others move down, in place.
+#[total]
+pub fn skip(x: &mut Limbs, k: usize)
+    requires { k ≤ length x.old }
+    ensures { x.new ≡ drop k x.old }
+{
+    let n = len(x) - k;
+    rest(x, 0).rotate_left(k);
+    cut(x, n);
+}
