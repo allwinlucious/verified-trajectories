@@ -11,6 +11,7 @@ arithmetic and their search for the three phase durations are one library. The j
 | [src/exact.rt](src/exact.rt) | the exact number behind an enclosure, for the proofs only: it takes no space at run time, proved |
 | [src/limbs.rt](src/limbs.rt) | sums, differences, products and comparisons of vectors of 64-bit limbs, proved |
 | [src/motion.rt](src/motion.rt) | the exact 7000 s test and the search for each phase duration, proved |
+| [src/jump.rt](src/jump.rt) | the exact tests that accept an answer next to a jump of the least time, proved |
 | [src/guess.rt](src/guess.rt) | floating-point guesses, **nothing claimed** |
 | [specs/Lib.antt](specs/Lib.antt) | the decoding of a binary64 word, `Bracket` and `Picked`, what an enclosure says (`Close`) and an answer that may be missing (`Known`) |
 

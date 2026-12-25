@@ -151,16 +151,17 @@ limits bounded away from zero: the `a/j` ratios, `timeBound`, and the dyadic
 rounding allowance are controlled only with a positive lower bound. The old
 `|v0|, |vf| ≤ 2000` cap, upper limit `1e6`, and duration cap `1e13` are
 replaced. Subnormals are allowed, including differences of adjacent velocities.
-The direct-ramp decision uses the exact values of both velocities.
+The direct-ramp decision uses the exact values of both velocities, up to [the tolerance at the jump](#near-a-jump-of-t).
 
 **Errors.** Non-finite values, a limit outside `[L_LO, 1e9)`, or
 `|a0| > a_max` or `|af| > a_max` are `ErrorInvalidInput`. An input whose least
-trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
+trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`, except [near a jump](#near-a-jump-of-t).
 
 **Range and bound status.** The [`velocity_state`](../rattle/velocity_state/NOTES.md) crate implements and
 proves this whole spec (2026-12-23): the range, both errors and the accuracy bounds below, with no axioms or
-unproved modules. Both errors are decided exactly over the dyadic rationals, the edge at `7e3 s` included:
-`ErrorTrajectoryDuration` is returned exactly when `T* > 7e3`. The accuracy bounds are relative or ulp-floored
+unproved modules. `ErrorInvalidInput` is returned exactly when the input is not valid. `ErrorTrajectoryDuration` is
+returned for a valid input only when `T* > 7e3`, compared exactly over the dyadic rationals. The converse is not
+stated: [near a jump](#near-a-jump-of-t) such an input can have an answer. The accuracy bounds are relative or ulp-floored
 (write `u = 2⁻⁵³`): acceleration at most `(1 + 2⁻⁵¹) a_max` (`(1 + 4u) a_max`; exact `a_max` is false because
 each ramp time can round down by one ulp, exceeding it by up to `2.93u` in the sample), final acceleration error
 at most `2⁻⁵¹·a_max = 4u·a_max`, and final velocity error at most
@@ -188,8 +189,8 @@ The guarantees below use exact real propagation of the returned fields.
 
 **Safe.** `fastest` is `#[total]`. It takes any six binary64 words, terminates
 without panicking, and returns the stated error or a profile satisfying both
-phases. The solver uses exact comparisons to select binary64 durations. There is no runtime
-acceptance test. Parsing and printing are outside the solver contract.
+phases. The solver uses exact comparisons to select binary64 durations. Only a [nearby answer](#near-a-jump-of-t)
+is checked at run time. Parsing and printing are outside the solver contract.
 
 The safety proof requires finite fields, nonnegative durations, total time
 `T = d1 + d2 + d3 ≤ 7e3`, and zero time for identical states. At every instant
@@ -239,7 +240,62 @@ The optimality proof compares T with the same attained real minimum T* as
 `VelocityState1D.fastest_isLeast`. The required bound is
 `|T − T*| ≤ ε T* + η`, where `ε = 2⁻⁵²` and `η = 3 · 2⁻¹⁰⁷⁴`.
 The absolute allowance covers rounding the three separate durations near
-underflow. There is no tolerance on the choice at the direct-ramp jump.
+underflow. It holds for the exact `Δv = vf − v0`, or near a jump as follows.
+
+### Near a jump of `T*`
+
+`T*` jumps where `Δv` crosses `Δv_direct` and both accelerations are strictly on the same side of 0. A target
+computed in binary64 often lies a rounding error on the far side of the jump. The least motion for exactly that
+target is then a long detour, although a short motion ends a rounding error away. So there, and only there, a
+rounding error of the target is allowed. No other bound changes (owner's decision, 2026-12-24).
+
+Write `T*(Δv)` for the least time at `Δv`. A returned profile of duration `T` satisfies one of:
+
+1. **Exact:** `T*(Δv) ≤ 7e3` and `T` is accurate as above to `T*(Δv)`.
+2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for the one `e` below, where all of these hold:
+   - **Jump.** `a0` and `af` are both positive and `Δv < Δv_direct`, or both negative and `Δv_direct < Δv`.
+   - **Only the direct ramp.** `e` is the velocity change of the direct ramp itself: where that is no binary64 number, the next one on the side away
+     from `Δv`. No other number is ever allowed.
+   - **Height.** The least time really jumps there: for the next binary64 number on the side of `Δv`, every motion takes at least `(1 + 2⁻¹⁰) T`.
+   - **Rounding.** `|e − Δv| ≤ 2⁻⁴⁹ (|v0| + |vf|)` and `|e − Δv| ≤ 2⁻¹⁰ |Δv|`.
+     Neither a limit nor a duration is in this bound.
+   - **End.** `|e − Δv|` is at most the end tolerance above, and the profile ends within that tolerance of `Δv`, not only of `e`.
+   - **Gain.** Every motion for `Δv` itself takes at least `(1 + 2⁻¹⁰) T`.
+
+Everywhere else `e = Δv`. In particular no other target is ever allowed when `a0` or `af` is 0 or
+they have opposite signs, such as from rest to rest. For `a0 = af` and a tiny step against their direction, where the short
+motion takes almost no time, the exact answer, the long way round, always stays: the direct ramp is no motion at all, so `e` would be 0.
+
+`T` is never above the least time for `Δv` by more than the accuracy in 1. `ErrorTrajectoryDuration` still implies
+`T*(Δv) > 7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+
+**Why each condition is there.** The first version of this section, of the same day, asked only for **End** and **Gain**. The end tolerance
+grows with the limit, so for a small move under a large limit it is larger than the whole move, and a motion the wrong way, one that
+stops half-way and no motion at all met that contract. The second version asked for **Jump** and for `e` anywhere on the near side, within
+`2⁻⁵⁰` of the move's size with `|v0| + |vf|` in it. A second review showed that this still admits wrong answers, for two reasons:
+
+- With end accelerations of `1e-100` the least time jumps by some `1e-94 s`. That is a jump, but the gain of `2⁻¹⁰` came from the
+  ordinary slope of `T*`. **Height** now asks the jump itself to be that high, and with **Only the direct ramp** nothing but the jump can give the gain.
+- Between two velocities near `2³¹` that differ by one step, `2⁻²²`, a rounding error of the velocities is larger than the move. The second part of **Rounding** now
+  keeps `e` within a thousandth of `Δv`.
+
+**What a move of a few steps can still do.** By the second part of **Rounding** `e` has the sign of `Δv` and nearly its length, so a nearby answer never goes the
+wrong way, stops half-way or goes twice as far. It never takes no time either: that needs `e = 0`, which **Rounding** allows only for `Δv = 0`, and then `Δv` is not past `e`. A move of fewer than `2¹⁰` steps of the larger end can only be answered for an `e` that is less than one step away.
+
+**Why `|v0| + |vf|` is needed.** A difference of two large velocities is itself rounded. Example ([velocity control](velocity-state-1dof.md)): `v0 = 1`, `vf = 1.015`, `a0 = 0.1`, `af = 0.2`, `a_max = 100`,
+`j_max = 1`. The direct ramp changes the velocity by 0.015, but `1 + 0.015` is rounded down by `9.8e-17`. That is 29 times `2⁻⁵² · 0.015`, so no bound
+relative to the change alone covers it, and the exact answer is a detour. The same change from `v0 = 0` gets that detour.
+
+[`tests/attacks/`](../tests/attacks/) keeps the wrong programs of both reviews. For any input, not only the examples, a proof there says that an answer which
+saves `2⁻¹⁰` of the time is refused when the direct ramp ends further from `Δv` than `2⁻¹⁰ |Δv|`.
+
+The solver tries `e` where a floating-point estimate places the input next to a jump, and decides
+everything else by exact comparisons. That it finds every nearby answer is tested, not proved.
+
+**The answer word by word, near a jump.** The exact motion above, its rounding and the words hold for one number `e`: `Δv` itself, or a nearby `e` as in 2.
+So a nearby answer is fixed word by word too: as the answer for its `e`. Claimed for `Δv` alone they would be false
+here. They are therefore one clause, so that the same `e` serves both, and with `e = Δv` it says what they said before
+the tolerance. A refusal is always one for `Δv` itself.
 
 ### Real motions in AnTT
 
