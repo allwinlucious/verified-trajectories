@@ -1,0 +1,177 @@
+#![dialect(Rattle)]
+
+// The rows of rows.rt over enclosures: each function computes the one of the same name in specs/Rows.antt, or answers
+// `None` where a comparison is not known.
+
+use crate::rows::Row;
+use position_jerk_general::near_model::{Side, atleast, half, hill, hollow, leq, low_start, negated, num, sq};
+use position_jerk_general::near_solve::{down, floor, hold_word, plain, switch_word};
+use ramps::near::{N, minus, plus, sub, times};
+
+ghost { from Rattle.ramps.specs use Known };
+ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌≤◌ as ◌≼◌ };
+
+#[total]
+pub fn started(s: &Side, a: &N, t: &N) -> Option<bool>
+    ensures { Known result (specs.started s.now a.now t.now) }
+{
+    let e = plus(&plus(t, &s.f), &s.b);
+    let g = plus(&sub(&s.r, &s.l), &sq(&s.f));
+    let aa = sq(a);
+    if leq(&g, &aa)? { atleast(&e, &minus(num(2)), &g) } else { leq(&plus(&aa, &g), &times(a, &e)) }
+}
+
+#[total]
+pub fn after(s: &Side, t: &N) -> Option<bool>
+    ensures { Known result (specs.after s.now t.now) }
+{
+    atleast(&sub(t, &plus(&s.b, &s.f)), &minus(num(2)), &hollow(&s.l, &s.r, &s.b))
+}
+
+#[total]
+pub fn before(s: &Side, t: &N) -> Option<bool>
+    ensures { Known result (specs.before s.now t.now) }
+{
+    atleast(&sub(&plus(&s.b, &s.f), t), &minus(num(2)), &hollow(&s.l, &s.r, &s.b))
+}
+
+#[total]
+fn reached(s: &Side, t: &N) -> Option<bool>
+    ensures { Known result (specs.reached s.now t.now) }
+{
+    atleast(&sub(t, &plus(&s.b, &s.f)), &num(2), &hollow(&s.l, &s.r, &s.b))
+}
+
+#[total]
+fn cruise(s: &Side, v: &N, a: &N) -> Option<Row>
+    requires sign { qzero ≼ a.now }
+    ensures { Known result (specs.cruise s.now v.now a.now) }
+{
+    let g = sub(v, &s.l);
+    let i = sub(v, &s.r);
+    Some((1, switch_word(a, &g)?, switch_word(a, &i)?, hold_word(a, &g)?, hold_word(a, &i)?))
+}
+
+#[total]
+fn straight(s: &Side) -> Option<Row>
+    ensures { Known result (specs.straight s.now) }
+{
+    let p = plain(&s.f)?;
+    Some((0, p, 9223372036854775808 + p, 0, 0))
+}
+
+#[total]
+fn edge(s: &Side) -> Option<Row>
+    ensures { Known result (specs.edge s.now) }
+{
+    let p = plain(&s.b)?;
+    let m = floor(&num(0), &num(3), &num(1), &hollow(&s.l, &s.r, &s.b))?;
+    Some((0, p, down(m, p, &s.f)?, 0, 0))
+}
+
+#[total]
+fn ramp(s: &Side, v: &N, x: &N) -> Option<Row>
+    requires sign { qzero ≼ x.now }
+    ensures { Known result (specs.ramp s.now v.now x.now) }
+{
+    let o = num(0);
+    let c = sub(&s.r, &s.l);
+    let xx = sq(x);
+    let e = sub(&xx, &c);
+    let six = times(&num(6), x);
+    let p = floor(&plus(&xx, &c), &six, &o, &o)?;
+    if leq(&o, &e)? {
+        Some((0, p, floor(&e, &six, &o, &o)?, 0, 0))
+    } else {
+        Some((0, p, down(floor(&negated(&e), &six, &o, &o)?, p, &s.f)?, 0, 0))
+    }
+}
+
+#[total]
+fn held(s: &Side, a: &N, q: &N) -> Option<Row>
+    ensures { Known result (specs.held s.now a.now q.now) }
+{
+    let p = plain(a)?;
+    if leq(&sq(a), q)? {
+        Some((0, p, floor(&negated(a), &num(3), &num(1), q)?, 0, 0))
+    } else {
+        Some((0, p, down(floor(a, &num(3), &minus(num(1)), q)?, p, &s.f)?, 0, 0))
+    }
+}
+
+#[total]
+fn flat(a: &N, q: &N) -> Option<Row>
+    requires sign { qzero ≼ a.now }
+    ensures { Known result (specs.flat a.now q.now) }
+{
+    let o = num(0);
+    let p = plain(a)?;
+    Some((0, p, p, 0, floor(&sub(q, &times(&num(4), &sq(a))), &times(&num(6), a), &o, &o)?))
+}
+
+#[total]
+pub fn quick_ramp(s: &Side, v: &N, x: &N) -> Option<bool>
+    ensures { Known result (specs.quick_ramp s.now v.now x.now) }
+{
+    let xx = sq(x);
+    let e = sub(&xx, &sub(&s.r, &s.l));
+    Some(leq(&num(0), &e)? && leq(&times(&times(&num(4), &xx), &sub(v, &s.r)), &sq(&e))?)
+}
+
+#[total]
+pub fn quick_held(s: &Side, v: &N, a: &N, q: &N) -> Option<bool>
+    ensures { Known result (specs.quick_held s.now v.now a.now q.now) }
+{
+    let aa = sq(a);
+    Some(leq(&aa, q)? && atleast(&sub(&plus(q, &aa), &sub(v, &s.r)), &minus(times(&num(2), a)), q)?)
+}
+
+#[total]
+pub fn quick_flat(s: &Side, v: &N, a: &N, q: &N) -> Option<bool>
+    ensures { Known result (specs.quick_flat s.now v.now a.now q.now) }
+{
+    leq(v, &sub(&plus(&s.r, &times(&half(), q)), &sq(a)))
+}
+
+#[total]
+fn level(s: &Side, v: &N, a: &N, t: &N) -> Option<Row>
+    requires sign { qzero ≼ a.now }
+    ensures { Known result (specs.level s.now v.now a.now t.now) }
+{
+    let tau = plus(&sub(t, &s.f), &s.b);
+    if leq(&tau, &num(0))? {
+        return straight(s);
+    }
+    let c = sub(&s.r, &s.l);
+    let x = times(&half(), &tau);
+    let q = sub(&times(a, &tau), &c);
+    if leq(&plus(&sq(&x), &c), &times(&times(&num(2), a), &x))? {
+        if quick_ramp(s, v, &x)? { cruise(s, v, a) } else { ramp(s, v, &x) }
+    } else if leq(&q, &times(&num(4), &sq(a)))? {
+        if quick_held(s, v, a, &q)? { cruise(s, v, a) } else { held(s, a, &q) }
+    } else if quick_flat(s, v, a, &q)? {
+        cruise(s, v, a)
+    } else {
+        flat(a, &q)
+    }
+}
+
+#[total]
+pub fn place(s: &Side, a: &N, m: &N, t: &N) -> Option<u64>
+    ensures { Known result (specs.place s.now a.now m.now t.now) }
+{
+    if !started(s, a, t)? { return Some(0); }
+    if !hill(&s.l, &s.r, &s.b)? || after(s, t)? { return Some(3); }
+    if !low_start(&s.l, &s.r, &s.b, &s.f)? { return Some(1); }
+    if before(s, t)? { return Some(3); }
+    if reached(s, m)? { Some(1) } else { Some(2) }
+}
+
+#[total]
+pub fn furthest(s: &Side, v: &N, a: &N, m: &N, t: &N) -> Option<Option<Row>>
+    requires sign { qzero ≼ a.now }
+    ensures { Known result (specs.furthest s.now v.now a.now m.now t.now) }
+{
+    let n = place(s, a, m, t)?;
+    if n == 3 { Some(Some(level(s, v, a, t)?)) } else if n == 2 { Some(Some(edge(s)?)) } else { Some(None) }
+}

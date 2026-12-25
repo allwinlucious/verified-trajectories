@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_fixed_duration_general as one  # noqa: E402
-from check_moving_axes_general import INVALID, TOO_LONG, Direction, against, cases, check_line, free  # noqa: E402
+from check_moving_axes_general import INVALID, TOO_LONG, Direction, against, cases, check, check_line, free  # noqa: E402
 
 ONES = (1.0, 1.0, 1.0)
 REST = (2.0, 0.0, 0.0, 0.0, 0.0, *ONES)                    # 4 s: up to the speed limit and down again
@@ -55,6 +55,21 @@ class Checker(unittest.TestCase):
             check_line([REST], words(INVALID, 0))
         with self.assertRaisesRegex(AssertionError, "the input is invalid"):
             check_line([(math.nan, *REST[1:])], words(TOO_LONG, 0))
+
+    def test_the_count_of_exact_answers(self):
+        def verdict(*counts):
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+                files = [Path(folder) / name for name in ("cases", "results", "exact")]
+                files[0].write_text("a movinggeneral 1 " + " ".join(map(repr, REST)) + "\nb movinggeneral 0\n")
+                files[1].write_text("a " + " ".join(words("ok", 1, 4.0, *rows_of(DOWN, UP, 1.0))) + f"\nb {INVALID} 0\n")
+                files[2].write_text("".join(row + "\n" for row in counts))
+                return check(*files), said.getvalue()
+        self.assertEqual(verdict("a exact 1000 20")[0], True)
+        for counts, why in ((("a exact 1000 21",), "more than 2%"), (("a exact 51 51",), "more than 2%"), ((), "not those of the answered"),
+                            (("a exact 0 0",), "a bad row"), (("a exact 9 0", "b exact 9 0"), "not those of the answered")):
+            right, said = verdict(*counts)
+            self.assertFalse(right)
+            self.assertIn(why, said)
 
     def test_wrong_programs_on_small_moves_under_large_limits(self):
         big = (9e8, 9e8, 9e8)

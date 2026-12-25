@@ -181,9 +181,12 @@ ignore a small change of it.
 **How.** First the limit `A` is halved, without asking, as long as it stays at least `max(|a0|, |af|) + J T`: no motion of this duration loses
 anything by that. One call of the solver then tells whether there is a motion. If there is, the same is done for the middle, with `J T'` for
 the bound. If there is a middle, its limit is halved again as long as there still
-is one, and the last is `P`. The refusal at the next half is 8, and the proof of 6. If there is none, that refusal is 9, and the proof of 7, and the limit of the whole motion is halved instead, down
+is one, and the last is `P`. For the middle these halvings may start with a guess in binary64 of how many there will be: the solver is asked at that limit first, and goes on from there
+if it finds a motion. If it finds none, it starts again without the guess. So `P` is a limit with a motion at `P` and none at `P / 2`, and usually needs two calls of the solver instead of one for each halving.
+The answer can depend on the guess where the target is within a rounding error of the edge of the tolerance: the solver can refuse a middle at the first limit and find one at the guess. Then the answer is that middle, and without the guess
+it would be a whole motion, or a middle with a larger `P`. Both meet everything stated here. The refusal at the next half is 8, and the proof of 6. If there is none, that refusal is 9, and the proof of 7, and the limit of the whole motion is halved instead, down
 to `max(|a0|, |af|)`. A halving takes 1 from the exponent, and it stops at
-`2⁻⁴⁰⁰`, so below `10⁹` there are at most 429 of them for one form, and the solver is called at most 431 times. The rows go only as far as the motion needs, so their rounding errors, and that of
+`2⁻⁴⁰⁰`, so below `10⁹` there are at most 429 of them for one form, and the solver is called at most 432 times. The rows go only as far as the motion needs, so their rounding errors, and that of
 the weight, are small against it.
 
 **Wrong programs that must be refused,** each kept as a test under limits of `9e8`: never moves; moves the wrong way; ignores a
@@ -264,8 +267,8 @@ Each class is an interval of durations. In each class the distance of the furthe
 exactly. It is: the distance at exactly `T` is `q + s √w`, or in a cruise a number less two such roots, so its comparison with `D` needs no rounding.
 
 **The number of steps.** A joint can be blocked in 16 ways, 8 classes in 2 directions, and each is left at most once. So for `n` joints `T` moves
-at most `16 n` times. Each move is a bisection over the binary64 numbers up to 7000 s, of at most 63 steps, and none of them calls the solver. The solver is called
-at most `n (16 n + 1)` times on the way, and at most `430 n` times at the end, for the middles and the halvings. (An older program asked the
+at most `16 n` times. Each move is a search over the binary64 numbers up to 7000 s: at most 12 tests from a guess, then a bisection of at most 63 steps. None of them calls the solver. The solver is called
+at most `n (16 n + 1)` times on the way, and at most `431 n` times at the end, for the middles, the guesses and the halvings. (An older program asked the
 rounded solver in its bisection. Next to the target its answers could change back and forth, so the number of its steps had no known bound.)
 
 This differs from `SyncSearch.tSync_isLeast_search`, which picks the least of finitely many candidate roots. Those are
@@ -279,6 +282,7 @@ fixed_duration_general_cli   in:  id fixedgeneral D v0 a0 vf af V A J T
                              out: id ok P m ROW ROW  |  id ErrorInvalidInput  |  id ErrorImpossible
 moving_axes_general_cli      in:  id movinggeneral n (D v0 a0 vf af V A J) × n
                              out: id ok n T (P m ROW ROW) × n  |  id ErrorInvalidInput 0  |  id ErrorTrajectoryDuration 0
+                             with --exact, for each answer T > 0:  id exact QUESTIONS LEFT, LEFT being those that the enclosures leave to exact numbers
 ```
 
 The first `ROW` is the least motion and the second the furthest one. A `ROW` is `sign n p z h k`: the sign of the first

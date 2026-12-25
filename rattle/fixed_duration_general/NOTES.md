@@ -53,7 +53,7 @@ quarter of a millisecond and then stood still for 7000 s met it, 0.85 m off the 
 [`tests/attacks/fixed_duration_general`](../../tests/attacks/fixed_duration_general/src/lib.rt) proves that this wrong program met the clauses from before, and that these refuse it.
 
 **The number of steps.** `lower`, `halve` and `halve_middle` halve the limit. A halving takes 1 from the exponent of a number below `10⁹`, and none goes below
-`2⁻⁴⁰⁰`. So there are at most 429 for one form, and the solver is called at most 431 times: once for the whole motion, once for the middle, and once for each halving of one of
+`2⁻⁴⁰⁰`. So there are at most 429 for one form, and the solver is called at most 432 times: once for the whole motion, once for the middle, once at a guessed limit, and once for each halving of one of
 them. The measure of the three recursions is `halvings` in [`proofs/Invariants.antt`](proofs/Invariants.antt). Each word of a row, and
 the weight, is rounded by `find` of [`position_jerk_general`](../position_jerk_general/src/solve.rt): from a guess outwards in steps that grow by 8, then by bisection. That is at most 85
 tests for a word. This last count is an argument on the code and not a theorem: the measure proved there is only that the bracket shrinks.
@@ -81,6 +81,21 @@ every comparison is one of exact numbers, after squaring at most one root.
 `attempt` is the first call of the solver, for an input that is known to be valid. It also gives the reason of a refusal, `Never`, `Far` or
 `Near`, and [`Refused`](specs/Contract.antt) says what each one proves. [`moving_axes_general`](../moving_axes_general/NOTES.md) asks only `attempt` during its search, and
 `tighten` at the end.
+
+### Enclosures first
+
+Every number that decides something is there twice. [`near_rows.rt`](src/near_rows.rt) and [`near_solve.rt`](src/near_solve.rt) are [`rows.rt`](src/rows.rt) and
+[`solve.rt`](src/solve.rt) over the [enclosures of `ramps`](../ramps/NOTES.md#enclosures), 128-bit integers with an error bound. Each function either gives the value of the same
+function of the specs or `None`, where the enclosures do not tell, and that is its whole contract (`Known`). `within` and `middle` ask them first and take the exact solver only after a `None`,
+so the answer is the same word for word, and `answers`, `Last` and the other clauses did not change. The limits (`first`, `keeps`, `first_middle`) and the middle's duration (`timed`) work in the same way.
+The enclosures need no memory from the heap. The end of a row (`covered`) is computed there with fewer products and sums than in the specs, and a hold of no time is left out.
+[`proofs/Steps.antt`](proofs/Steps.antt) shows that the polynomials are the same.
+
+### The limit of the middle is guessed
+
+`P` is a limit at which the solver finds a middle while it finds none at `P / 2`. [`halvings`](src/guess.rt) computes in binary64 how often `A` can be halved, from how far a middle gets in its time
+within a limit. `skip` halves that often without asking, and the solver is asked there (`guessed`). `halve_middle` goes on from the answer, so a right guess takes two calls of the solver. If there is no motion at the
+guess, `attempt_middle` starts from the top as before. Nothing is claimed about the guess. What `skip` keeps is proved: every limit on the way is one that may be tried (`Reached`).
 
 ## The proof, in reading order
 

@@ -321,17 +321,18 @@ typedef struct {
  * joint has ended, also after its own end.
  *
  * Where some joint starts in motion and some target is in motion, the limits of all joints of the group may be raised to save a detour, all by the
- * same number of units in the last place, as motion_plan raises those of one. Speed and acceleration then pass the limits by at most a relative
- * 1e-12 in all, or 2e-12 for a joint with MOTION_LINE. No bound on the jerk of a joint of a moving group is proved.
- * A joint for which motion_plan would raise nothing (see motion_input), such as one that starts more than about 2.3e-13 past a limit,
- * keeps its limits, and the others are raised all the same.
+ * same number of units in the last place, as motion_plan raises those of one. That includes a joint of the group that itself starts or arrives
+ * at rest. Only a joint that starts more than about 2.3e-13 past a limit or, in position control, has a finite v_max above 999999999 keeps
+ * its limits, and the others are raised all the same. Speed and acceleration then pass the limits by at most a relative 1e-12 in all, or
+ * 2e-12 for a joint with MOTION_LINE and for one that starts more than about 2.3e-13 past a limit. No bound on the jerk of a joint of a moving
+ * group is proved.
  *
  * `joint` may be null. Otherwise every call writes to it: after an error the place in `joints`, from 0 on, of a joint
  * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the count, a null pointer, a setting, or a group
  * that has no motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT.
  *
- * A group that starts or arrives moving took 1 to 2 ms for 6 joints and 5 to 7 ms for 32 in one measurement, and
- * several times that where the limits were raised to save a detour. */
+ * A group that starts or arrives moving took 0.2 to 0.4 ms for 6 joints and 1 to 1.5 ms for 32 in one measurement, and
+ * several times that where the limits were raised to save a detour, see rattle/joint_loop/NOTES.md. */
 uint32_t motion_plan_joints(const motion_joints *MOTION_RESTRICT input, motion_moves *MOTION_RESTRICT out,
                             uint32_t *MOTION_RESTRICT joint);
 

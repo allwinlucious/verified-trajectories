@@ -2,7 +2,8 @@
 #![dialect(Rust)]
 
 use fixed_duration_general::rows::Row;
-use moving_axes_general::solve::{moving, Error, Joint};
+use moving_axes_general::classes::Class;
+use moving_axes_general::solve::{moving, stands_seen, told, Error, Joint};
 
 struct Case {
     id: String,
@@ -34,10 +35,35 @@ fn show(sign: i32, r: Row) {
     print!(" {} {} {:.16e} {:.16e} {:.16e} {:.16e}", sign, r.0, f64::from_bits(r.1), f64::from_bits(r.2), f64::from_bits(r.3), f64::from_bits(r.4));
 }
 
+// One row for each answered case: how many questions the search may have at the answer t, at the number before it and at t / 2, and how many of
+// them the enclosures leave to the exact numbers.
+fn exact(cases: &Vec<Case>) {
+    for case in cases {
+        let Ok((t, _)) = moving(&case.joints) else { continue; };
+        if t == 0 { continue; }
+        let mut asked = 0u64;
+        let mut left = 0u64;
+        for q in case.joints.iter() {
+            for t in [t, t - 1, if t < 4503599627370496 { 0 } else { t - 4503599627370496 }] {
+                asked += 1;
+                if !told(*q, t) { left += 1; }
+                for k in [Class::Short, Class::Gap, Class::High, Class::Held, Class::HeldPast, Class::Ramp, Class::RampPast, Class::Other] {
+                    for side in [false, true] {
+                        asked += 1;
+                        if stands_seen(*q, side, k, t).is_none() { left += 1; }
+                    }
+                }
+            }
+        }
+        println!("{} exact {} {}", case.id, asked, left);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let reps = if args.len() == 3 && args[1] == "--time-solver" { args[2].parse::<u64>().unwrap() } else { 0 };
     let cases = read();
+    if args.len() == 2 && args[1] == "--exact" { return exact(&cases); }
     if reps > 0 {
         let start = std::time::Instant::now();
         let mut checksum = 0.0;

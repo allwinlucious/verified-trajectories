@@ -255,7 +255,8 @@ A joint of a group has to take a given time `T`, at most 7000 s, and not its own
 need more than `C`? The bounds are those of [*A limit that is not there*](#a-limit-that-is-not-there), with `t` for `T`. If no joint can, the
 answer is the shortest one under the real limits. If one can, the joints for which none can are
 planned once more without the others. If they alone take the same time, nothing shorter is possible with the others either, and the answer stands: a slow joint with usual limits excludes every shorter
-time, whatever its partners could do. Otherwise the answer is `LimitRange` with the name of the first joint that can. When no duration up to 7000 s was found, the test is made for 7000 s.
+time, whatever its partners could do. This is for joints that each have a plan alone: [`plan_joints`](many-axes-modes.md) asks every joint alone first, and gives the error of one that has none, also a `LimitRange`,
+without asking the group. Otherwise the answer is `LimitRange` with the name of the first joint that can. When no duration up to 7000 s was found, the test is made for 7000 s.
 It is not made where the pace itself allows nothing shorter: a duration of 0 s, exactly the least duration that was asked for, or the first cycle count that lasts as long. Without this exception a long
 least duration would be refused for no reason.
 
@@ -264,7 +265,8 @@ least duration would be refused for no reason.
 1. No common duration that the pace allows, and that all joints have a motion for under their **real** limits, is shorter than the answer, within the bounds of [duration-settings.md](duration-settings.md).
 2. `TrajectoryDuration` holds for all motions under the real limits.
 3. `LimitRange` names a joint for which the test fails at the duration that was found, and the joints that pass it have an earlier common duration without the others, or there are none. Refusing a
-   group that passes it, or one whose other joints already exclude every shorter duration, is not an allowed answer.
+   group that passes it, or one whose other joints already exclude every shorter duration, is not an allowed answer, if each joint has a plan alone. A joint whose own plan is `LimitRange` gives that error to the whole
+   call, also next to a partner so slow that the group would have a motion.
 
 On a line the reference gets the least limit that the joints allow it. If none has one, or if it comes out at 1e9 or more, the reference has none, and the test is made for it. `LimitRange` then names no
 joint, because the limit is not that of one joint. The reference can also be out of the solvers' range where each joint alone is not: it has the least jerk limit of all, and may need a speed from 1e9 on to

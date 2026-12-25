@@ -3,35 +3,85 @@
 // The middle of a motion: what is left when the end accelerations are removed at the full jerk. It starts and ends without
 // acceleration, so the limit that it needs does not depend on them.
 
+use crate::guess::halvings;
+use crate::near_solve;
 use crate::rows::Row;
 use crate::solve::{Reason, size, solve};
-use position_jerk_general::model::num;
+use position_jerk_general::model::{leq, num};
 use ramps::nat::{D, constant, decode, plus, sub, times};
+use ramps::near::{self, N};
 use std::marker::Model;
 
-ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
+ghost { from Rattle.ramps.specs use Known };
+ghost { from reals.Rational.Rat use ℚ, leb as qleb, 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
 
 /// Six times the square of the jerk limit times the distance, the jerk limit times the speeds at the start and at the end, and the
-/// jerk limit times the duration.
+/// jerk limit times the duration: enclosures, and the words from which the exact numbers come if those do not tell.
 #[derive(Drop)]
 #[total]
 pub struct Core {
-    y: D,
-    x: D,
-    z: D,
-    e: D,
-    ghost small: { (y.1 ≤ 16500) × (x.1 ≤ 4400) × (z.1 ≤ 4400) × (e.1 ≤ 4400) },
+    y: N,
+    x: N,
+    z: N,
+    e: N,
+    d: u64,
+    u: u64,
+    b: u64,
+    w: u64,
+    f: u64,
+    j: u64,
+    t: u64,
+    ghost same: { (y, x, z, e) ≡ specs.core (specs.value d) (specs.value u) (specs.value b) (specs.value w) (specs.value f) (specs.value j) (specs.value t) },
 }
 
 impl Model for Core {
     ghost Value = { specs.Core };
-    ghost Core = { λ y x z e. (y.0, x.0, z.0, e.0) };
+    ghost Core = { λ y x z e d u b w f j t. (y, x, z, e) };
+}
+
+// The size of a word's number: the word without its sign.
+#[total]
+fn sized(b: u64) -> N
+    ensures { result ≡ specs.size (specs.value b) }
+{
+    near::decode(b % 9223372036854775808)
 }
 
 /// The middle of the motion of a joint in the duration t.
 #[total]
 pub fn core(d: u64, u: u64, b: u64, w: u64, f: u64, j: u64, t: u64) -> Core
     ensures { result ≡ specs.core (specs.value d) (specs.value u) (specs.value b) (specs.value w) (specs.value f) (specs.value j) (specs.value t) }
+{
+    let nb = near::decode(b);
+    let nf = near::decode(f);
+    let nj = near::decode(j);
+    let six = near::constant(6, 0);
+    let two = near::constant(2, 0);
+    let half = near::constant(1, 1);
+    let bs = sized(b);
+    let fs = sized(f);
+    let x = near::times(&nj, &near::decode(u));
+    let z = near::times(&nj, &near::decode(w));
+    let first = near::plus(&near::times(&six, &near::times(&bs, &x)), &near::times(&two, &near::times(&near::times(&nb, &nb), &nb)));
+    let last = near::sub(&near::times(&six, &near::times(&fs, &z)), &near::times(&two, &near::times(&near::times(&nf, &nf), &nf)));
+    let y = near::sub(&near::sub(&near::times(&six, &near::times(&near::times(&nj, &nj), &near::decode(d))), &first), &last);
+    Core {
+        y,
+        x: near::plus(&x, &near::times(&half, &near::times(&nb, &bs))),
+        z: near::sub(&z, &near::times(&half, &near::times(&nf, &fs))),
+        e: near::sub(&near::times(&nj, &near::decode(t)), &near::plus(&bs, &fs)),
+        d, u, b, w, f, j, t,
+    }
+}
+
+// The exact numbers of the middle.
+#[total]
+fn exactly(d: u64, u: u64, b: u64, w: u64, f: u64, j: u64, t: u64) -> (D, D, D, D)
+    ensures {
+        (result.0.0, result.1.0, result.2.0, result.3.0)
+            ≡ specs.core (specs.value d) (specs.value u) (specs.value b) (specs.value w) (specs.value f) (specs.value j) (specs.value t)
+    }
+    ensures size { (result.0.1 ≤ 16500) × (result.1.1 ≤ 4400) × (result.2.1 ≤ 4400) × (result.3.1 ≤ 4400) }
 {
     let b = decode(b);
     let f = decode(f);
@@ -46,12 +96,17 @@ pub fn core(d: u64, u: u64, b: u64, w: u64, f: u64, j: u64, t: u64) -> Core
     let first = plus(&times(&six, &times(&bs, &x)), &times(&two, &times(&times(&b, &b), &b)));
     let last = sub(&times(&six, &times(&fs, &z)), &times(&two, &times(&times(&f, &f), &f)));
     let y = sub(&sub(&times(&six, &times(&times(&j, &j), &decode(d))), &first), &last);
-    Core {
-        y,
-        x: plus(&x, &times(&half, &times(&b, &bs))),
-        z: sub(&z, &times(&half, &times(&f, &fs))),
-        e: sub(&times(&j, &decode(t)), &plus(&bs, &fs)),
-    }
+    (y, plus(&x, &times(&half, &times(&b, &bs))), sub(&z, &times(&half, &times(&f, &fs))), sub(&times(&j, &decode(t)), &plus(&bs, &fs)))
+}
+
+/// What the enclosures tell of the middle when the limit on its acceleration is p.
+#[total]
+pub fn middle_seen(c: &Core, v: u64, p: u64, j: u64) -> Option<Result<(u64, Row, Row), Reason>>
+    requires { qzero ≼ specs.value p }
+    ensures { Known result (specs.middle c.now v p j) }
+{
+    let o = near::decode(0);
+    near_solve::solve(&c.y, &c.x, &o, &c.z, &o, &near::decode(v), &near::decode(p), &near::decode(j), &c.e, &c.e)
 }
 
 /// What the solver says of the middle when the limit on its acceleration is p.
@@ -60,17 +115,42 @@ pub fn middle(c: &Core, v: u64, p: u64, j: u64) -> Result<(u64, Row, Row), Reaso
     requires { qzero ≼ specs.value p }
     ensures { result ≡ specs.middle c.now v p j }
 {
+    if let Some(r) = middle_seen(c, v, p, j) { return r; }
     let o = decode(0);
-    solve(&c.y, &c.x, &o, &c.z, &o, &decode(v), &decode(p), &decode(j), &c.e, &c.e)
+    let q = exactly(c.d, c.u, c.b, c.w, c.f, c.j, c.t);
+    solve(&q.0, &q.1, &o, &q.2, &o, &decode(v), &decode(p), &decode(j), &q.3, &q.3)
 }
 
 /// The jerk limit times the duration.
 #[total]
-pub fn span(c: &Core) -> &D
-    ensures { result.now.0 ≡ c.now.3 }
-    ensures size { result.now.1 ≤ 4400 }
+pub fn span(c: &Core) -> &N
+    ensures { result.now ≡ c.now.3 }
 {
     &c.e
+}
+
+/// The same with an exact number.
+#[total]
+pub fn exact_span(c: &Core) -> D
+    ensures { result.0 ≡ c.now.3 }
+    ensures size { result.1 ≤ 4400 }
+{
+    exactly(c.d, c.u, c.b, c.w, c.f, c.j, c.t).3
+}
+
+/// Whether there is time for a middle.
+#[total]
+pub fn timed(c: &Core) -> bool
+    ensures { result ≡ qleb qzero c.now.3 }
+{
+    if let Some(r) = near::at_most(&near::constant(0, 0), &c.e) { return r; }
+    leq(&num(0), &exact_span(c))
+}
+
+/// How often the limit p can be halved, about. Nothing is claimed about it.
+#[total]
+pub fn often(c: &Core, v: u64, p: u64, j: u64) -> u64 {
+    halvings(near::lead(&c.y), near::lead(&c.x), near::lead(&c.z), near::lead(&c.e), v, p, j)
 }
 
 /// The row of a middle, with the numbers from 3 on for which length is left out.

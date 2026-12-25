@@ -1,13 +1,17 @@
 #![dialect(Rattle)]
 
-use crate::middle::{Core, apart, core, middle, span};
+use crate::middle::{Core, apart, core, exact_span, middle, middle_seen, often, span, timed};
+use crate::near_solve;
 use crate::rows::Row;
 use crate::solve::{Reason, size, solve};
 use position_jerk_general::check::{admit, finite};
 use position_jerk_general::model::{leq, num};
+use position_jerk_general::near_model;
 use ramps::nat::{D, at_most, constant, decode, plus, times};
+use ramps::near::{self, N};
 
-ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
+ghost { from Rattle.ramps.specs use Each, Known };
+ghost { from reals.Rational.Rat use leb as qleb, 𝟘 as qzero, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -50,6 +54,16 @@ fn peak(b: &D, f: &D) -> D
     if leq(&x, &y) { y } else { x }
 }
 
+// The larger size of two numbers, over enclosures.
+#[total]
+fn peak_seen(b: &N, f: &N) -> Option<N>
+    ensures { Known result (specs.peak b.now f.now) }
+{
+    let x = near_solve::size(b)?;
+    let y = near_solve::size(f)?;
+    if near_model::leq(&x, &y)? { Some(y) } else { Some(x) }
+}
+
 // Halves the limit p as long as the half is at least need, and at least 2⁻⁴⁰⁰. There are at most 429 halvings,
 // since p starts below 10⁹.
 #[total]
@@ -65,6 +79,95 @@ fn lower<level l>(a: u64, p: u64, need: &D) -> u64
     lower(a, half, need)
 }
 
+// `lower` over enclosures.
+#[total]
+fn lower_seen<level l>(a: u64, p: u64, need: &N) -> Option<u64>
+    where l >= 1, logic l
+    requires { (a < 4805340802404319232) × specs.Halving a need.now p }
+    ensures { Each result (specs.Lowest a need.now) }
+    ensures word { Known result (specs.lowest (specs.halvings p) need.now p) }
+{
+    if p < 2810246167479189504 { return Some(p); }
+    let half = p - 4503599627370496;
+    if !near_model::leq(need, &near::decode(half))? { return Some(p); }
+    lower_seen(a, half, need)
+}
+
+// What an acceleration can become in the time t, from b and to f.
+#[total]
+fn needed_seen(b: u64, f: u64, j: u64, t: u64) -> Option<N>
+    ensures { Known result (specs.peak (specs.value b) (specs.value f) ⊞ specs.value j ⊠ specs.value t) }
+{
+    Some(near::plus(&peak_seen(&near::decode(b), &near::decode(f))?, &near::times(&near::decode(j), &near::decode(t))))
+}
+
+#[total]
+fn first_seen<level l>(a: u64, b: u64, f: u64, j: u64, t: u64) -> Option<u64>
+    where l >= 1, logic l
+    requires { (a < 4805340802404319232) × specs.Halving a (specs.peak (specs.value b) (specs.value f) ⊞ specs.value j ⊠ specs.value t) a }
+    ensures { Each result (specs.Lowest a (specs.peak (specs.value b) (specs.value f) ⊞ specs.value j ⊠ specs.value t)) }
+    ensures word { Known result (specs.lowest (specs.halvings a) (specs.peak (specs.value b) (specs.value f) ⊞ specs.value j ⊠ specs.value t) a) }
+{
+    lower_seen(a, a, &needed_seen(b, f, j, t)?)
+}
+
+// The first limit for a whole motion: `lower` down to what an acceleration can become.
+#[total]
+fn first<level l>(a: u64, b: u64, f: u64, j: u64, t: u64) -> u64
+    where l >= 1, logic l
+    requires { (a < 4805340802404319232) × specs.Halving a (specs.peak (specs.value b) (specs.value f) ⊞ specs.value j ⊠ specs.value t) a }
+    ensures { specs.Lowest a (specs.peak (specs.value b) (specs.value f) ⊞ specs.value j ⊠ specs.value t) result }
+    ensures word { result ≡ specs.lowest (specs.halvings a) (specs.peak (specs.value b) (specs.value f) ⊞ specs.value j ⊠ specs.value t) a }
+{
+    if let Some(p) = first_seen(a, b, f, j, t) { return p; }
+    lower(a, a, &plus(&peak(&decode(b), &decode(f)), &times(&decode(j), &decode(t))))
+}
+
+// Whether both end accelerations keep to the limit p.
+#[total]
+fn keeps(b: u64, f: u64, p: u64) -> bool
+    ensures { result ≡ qleb (specs.peak (specs.value b) (specs.value f)) (specs.value p) }
+{
+    if let Some(r) = keeps_seen(b, f, p) { return r; }
+    leq(&peak(&decode(b), &decode(f)), &decode(p))
+}
+
+#[total]
+fn keeps_seen(b: u64, f: u64, p: u64) -> Option<bool>
+    ensures { Known result (qleb (specs.peak (specs.value b) (specs.value f)) (specs.value p)) }
+{
+    near_model::leq(&peak_seen(&near::decode(b), &near::decode(f))?, &near::decode(p))
+}
+
+// The solver over enclosures, or `None` where they do not tell.
+#[total]
+fn within_seen(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, p: u64, j: u64, t: u64) -> Option<Result<(u64, Row, Row), Reason>>
+    requires { qzero ≼ specs.value p }
+    ensures { Known result (specs.whole d u b w f v p j t) }
+{
+    // The number before t: the one step in which a duration that is no binary64 number still counts.
+    let before = if t == 0 || t >= 9223372036854775808 { t } else { t - 1 };
+    let j = near::decode(j);
+    let y = near::times(&near_model::num(6), &near::times(&near::times(&j, &j), &near::decode(d)));
+    near_solve::solve(&y, &near::times(&j, &near::decode(u)), &near::decode(b), &near::times(&j, &near::decode(w)), &near::decode(f), &near::decode(v),
+        &near::decode(p), &j, &near::times(&j, &near::decode(before)), &near::times(&j, &near::decode(t)))
+}
+
+// The same with exact numbers.
+#[total]
+fn within_exact<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, p: u64, j: u64, t: u64) -> Result<(u64, Row, Row), Reason>
+    where l >= 1, logic l
+    requires { specs.Inputs d u b w f v a j × specs.Duration t × specs.Fits b f a p }
+    ensures { result ≡ specs.whole d u b w f v p j t }
+{
+    // The number before t: the one step in which a duration that is no binary64 number still counts.
+    let before = if t == 0 || t >= 9223372036854775808 { t } else { t - 1 };
+    let j = decode(j);
+    let y = times(&num(6), &times(&times(&j, &j), &decode(d)));
+    solve(&y, &times(&j, &decode(u)), &decode(b), &times(&j, &decode(w)), &decode(f), &decode(v), &decode(p), &j, &times(&j, &decode(before)),
+        &times(&j, &decode(t)))
+}
+
 /// What the solver says when the limit on the acceleration is p.
 #[total]
 fn within<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, p: u64, j: u64, t: u64) -> Result<(u64, Row, Row), Reason>
@@ -73,12 +176,8 @@ fn within<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, p: u6
     ensures right { specs.Right d u b w f v p j t result }
     ensures word { result ≡ specs.whole d u b w f v p j t }
 {
-    // The number before t: the one step in which a duration that is no binary64 number still counts.
-    let before = if t == 0 || t >= 9223372036854775808 { t } else { t - 1 };
-    let j = decode(j);
-    let y = times(&num(6), &times(&times(&j, &j), &decode(d)));
-    solve(&y, &times(&j, &decode(u)), &decode(b), &times(&j, &decode(w)), &decode(f), &decode(v), &decode(p), &j, &times(&j, &decode(before)),
-        &times(&j, &decode(t)))
+    if let Some(r) = within_seen(d, u, b, w, f, v, p, j, t) { return r; }
+    within_exact(d, u, b, w, f, v, a, p, j, t)
 }
 
 /// Motions of exactly the duration t for a valid joint and the limit p on the acceleration that they keep, or why
@@ -90,8 +189,7 @@ pub fn attempt<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, 
     requires { specs.Inputs d u b w f v a j × specs.Duration t }
     ensures right { specs.Tried d u b w f v a j t result }
 {
-    let need = plus(&peak(&decode(b), &decode(f)), &times(&decode(j), &decode(t)));
-    let p = lower(a, a, &need);
+    let p = first(a, b, f, j, t);
     match within(d, u, b, w, f, v, a, p, j, t) {
         Ok(r) => Ok((p, r.0, r.1, r.2)),
         Err(why) => Err(why),
@@ -111,7 +209,7 @@ fn halve<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64
     let p = found.0;
     if p < 2810246167479189504 { return found; }
     let half = p - 4503599627370496;
-    if !leq(&peak(&decode(b), &decode(f)), &decode(half)) { return found; }
+    if !keeps(b, f, half) { return found; }
     match within(d, u, b, w, f, v, a, half, j, t) {
         Ok(r) => halve(d, u, b, w, f, v, a, j, t, (half, r.0, r.1, r.2)),
         Err(_) => found,
@@ -152,7 +250,48 @@ fn halve_middle<level l>(c: &Core, d: u64, u: u64, b: u64, w: u64, f: u64, v: u6
     }
 }
 
-// The first motions of the middle, as in `attempt`.
+// The first limit for a middle: `lower` down to what the jerk limit lets an acceleration become in its duration.
+#[total]
+fn first_middle<level l>(a: u64, c: &Core) -> u64
+    where l >= 1, logic l
+    requires { (a < 4805340802404319232) × specs.Halving a c.now.3 a }
+    ensures { specs.Lowest a c.now.3 result }
+    ensures word { result ≡ specs.lowest (specs.halvings a) c.now.3 a }
+{
+    if let Some(p) = lower_seen(a, a, span(c)) { return p; }
+    lower(a, a, &exact_span(c))
+}
+
+// The limit p halved n times, or as often as `halve_middle` may.
+#[total]
+fn skip<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64, p: u64, n: u64) -> u64
+    where l >= 1, logic l
+    requires { specs.Inputs d u b w f v a j × specs.Duration t × specs.Reached d u b w f v a j t p }
+    ensures { specs.Reached d u b w f v a j t result }
+{
+    if n == 0 || p < 2810246167479189504 { return p; }
+    skip(d, u, b, w, f, v, a, j, t, p - 4503599627370496, n - 1)
+}
+
+// Motions of the middle for a limit that is guessed below the first one, if there are any. Below it `halve_middle` goes on, so a good guess takes one more
+// call of the solver, which finds none.
+#[total]
+fn guessed<level l>(c: &Core, d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> Option<(u64, u64, Row, Row)>
+    where l >= 1, logic l
+    requires { specs.Inputs d u b w f v a j × specs.Duration t × specs.Core_of d u b w f j t c.now × (qzero ≼ c.now.3) }
+    ensures { (r : ℕ × ℕ × specs.Row × specs.Row) → result ≡ Some r → specs.TriedMiddle d u b w f v a j t (Ok r) }
+{
+    let top = first_middle(a, c);
+    let n = often(c, v, top, j);
+    if n == 0 { return None; }
+    let p = skip(d, u, b, w, f, v, a, j, t, top, n);
+    match inside(c, d, u, b, w, f, v, a, p, j, t) {
+        Ok(r) => Some((p, r.0, r.1, r.2)),
+        Err(_) => None,
+    }
+}
+
+// The first motions of the middle, at the guessed limit or else as in `attempt`.
 #[total]
 fn attempt_middle<level l>(c: &Core, d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> Result<(u64, u64, Row, Row), Reason>
     where l >= 1, logic l
@@ -160,7 +299,8 @@ fn attempt_middle<level l>(c: &Core, d: u64, u: u64, b: u64, w: u64, f: u64, v: 
     ensures right { specs.TriedMiddle d u b w f v a j t result }
     ensures none { specs.Refuses c.now v a j result }
 {
-    let p = lower(a, a, span(c));
+    if let Some(r) = guessed(c, d, u, b, w, f, v, a, j, t) { return Ok(r); }
+    let p = first_middle(a, c);
     match inside(c, d, u, b, w, f, v, a, p, j, t) {
         Ok(r) => Ok((p, r.0, r.1, r.2)),
         Err(why) => Err(why),
@@ -168,7 +308,7 @@ fn attempt_middle<level l>(c: &Core, d: u64, u: u64, b: u64, w: u64, f: u64, v: 
 }
 
 /// The answer, from the motions that `attempt` found: the middle between the ramps of the end accelerations with the limit that it
-/// needs, or, if there is none, the whole motion with the limit that it needs. At most 430 calls of the solver.
+/// needs, or, if there is none, the whole motion with the limit that it needs. At most 431 calls of the solver.
 #[total]
 pub fn tighten<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64, found: (u64, u64, Row, Row))
     -> (u64, u64, Row, Row)
@@ -178,7 +318,7 @@ pub fn tighten<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, 
     ensures last { specs.Last d u b w f v a j t result }
 {
     let c = core(d, u, b, w, f, j, t);
-    if !leq(&constant(0, 0), span(&c)) { return halve(d, u, b, w, f, v, a, j, t, found); }
+    if !timed(&c) { return halve(d, u, b, w, f, v, a, j, t, found); }
     match attempt_middle(&c, d, u, b, w, f, v, a, j, t) {
         Ok(first) => {
             let r = halve_middle(&c, d, u, b, w, f, v, a, j, t, first);
@@ -203,4 +343,18 @@ pub fn fixed<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j:
         Ok(r) => Ok(tighten(d, u, b, w, f, v, a, j, t, r)),
         Err(_) => Err(Error::Impossible),
     }
+}
+
+/// Whether the enclosures alone tell what the solver says at the first limit, of the whole motion and of the middle. No answer depends on
+/// this: tests/check_moving_axes_general.py counts with it how often the exact numbers are needed.
+#[total]
+pub fn told<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> bool
+    where l >= 1, logic l
+    requires { specs.Inputs d u b w f v a j × specs.Duration t }
+{
+    let p = first(a, b, f, j, t);
+    if within_seen(d, u, b, w, f, v, p, j, t).is_none() { return false; }
+    let c = core(d, u, b, w, f, j, t);
+    if !timed(&c) { return true; }
+    middle_seen(&c, v, first_middle(a, &c), j).is_some()
 }

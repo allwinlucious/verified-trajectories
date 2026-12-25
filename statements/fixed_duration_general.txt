@@ -26,13 +26,17 @@ deps = [
 
 == rattle/fixed_duration_general/src/check.rt
 #![dialect(Rattle)]
-use crate::middle::{ Core, apart, core, middle, span };
+use crate::middle::{ Core, apart, core, exact_span, middle, middle_seen, often, span, timed };
+use crate::near_solve;
 use crate::rows::Row;
 use crate::solve::{ Reason, size, solve };
 use position_jerk_general::check::{ admit, finite };
 use position_jerk_general::model::{ leq, num };
+use position_jerk_general::near_model;
 use ramps::nat::{ D, at_most, constant, decode, plus, times };
-ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
+use ramps::near::{ self, N };
+ghost { from Rattle.ramps.specs use Each, Known };
+ghost { from reals.Rational.Rat use leb as qleb, 𝟘 as qzero, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, Impossible, }
 #[total] pub fn duration(t: u64) -> bool
   ensures { result ≡ true → specs.Duration t }
@@ -59,12 +63,24 @@ ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼
   where l >= 1, logic l
   ensures right { specs.Fixed d u b w f v a j t result }
   ensures last { specs.Halved d u b w f v a j t result }
+#[total] pub fn told<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> bool
+  where l >= 1, logic l
+  requires { specs.Inputs d u b w f v a j
+  × specs.Duration t }
+
+== rattle/fixed_duration_general/src/guess.rt
+#![dialect(Rust)]
+use ramps::guess::{ Lead, power };
+#[total] pub fn halvings(y: Lead, x: Lead, z: Lead, e: Lead, v: u64, p: u64, j: u64) -> u64
 
 == rattle/fixed_duration_general/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod check;
+mod guess;
 pub mod middle;
+pub mod near_rows;
+mod near_solve;
 pub mod rows;
 pub mod solve;
 
@@ -78,33 +94,93 @@ calls check::Error, check::fixed, rows::Row
 
 == rattle/fixed_duration_general/src/middle.rt
 #![dialect(Rattle)]
+use crate::guess::halvings;
+use crate::near_solve;
 use crate::rows::Row;
 use crate::solve::{ Reason, size, solve };
-use position_jerk_general::model::num;
+use position_jerk_general::model::{ leq, num };
 use ramps::nat::{ D, constant, decode, plus, sub, times };
+use ramps::near::{ self, N };
 use std::marker::Model;
-ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
-#[derive(Drop)] #[total] pub struct Core { y: D, x: D, z: D, e: D, ghost small:
-  { (y.1 ≤ 16500)
-  × (x.1 ≤ 4400)
-  × (z.1 ≤ 4400)
-  × (e.1 ≤ 4400) }, }
+ghost { from Rattle.ramps.specs use Known };
+ghost { from reals.Rational.Rat use ℚ, leb as qleb, 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
+#[derive(Drop)] #[total] pub struct Core { y: N, x: N, z: N, e: N, d: u64, u: u64, b: u64, w: u64, f: u64, j:
+  u64, t: u64, ghost same:
+  { (y, x, z, e) ≡ specs.core (specs.value d) (specs.value u) (specs.value b) (specs.value w) (specs.value f) (
+  specs.value j) (specs.value t) }
+  , }
 impl Model for Core { ghost Value =
    { specs.Core }; ghost Core =
-   { λ y x z e. (y.0, x.0, z.0, e.0) }; }
+   { λ y x z e d u b w f j t. (y, x, z, e) }; }
 #[total] pub fn core(d: u64, u: u64, b: u64, w: u64, f: u64, j: u64, t: u64) -> Core
   ensures
     { result ≡ specs.core (specs.value d) (specs.value u) (specs.value b) (specs.value w) (specs.value f) (
   specs.value j) (specs.value t) }
+#[total] pub fn middle_seen(c: &Core, v: u64, p: u64, j: u64) -> Option<Result<(u64, Row, Row), Reason>>
+  requires { qzero ≼ specs.value p }
+  ensures { Known result (specs.middle c.now v p j) }
 #[total] pub fn middle(c: &Core, v: u64, p: u64, j: u64) -> Result<(u64, Row, Row), Reason>
   requires { qzero ≼ specs.value p }
   ensures { result ≡ specs.middle c.now v p j }
-#[total] pub fn span(c: &Core) -> &D
-  ensures { result.now.0 ≡ c.now.3 }
-  ensures size { result.now.1 ≤ 4400 }
+#[total] pub fn span(c: &Core) -> &N
+  ensures { result.now ≡ c.now.3 }
+#[total] pub fn exact_span(c: &Core) -> D
+  ensures { result.0 ≡ c.now.3 }
+  ensures size { result.1 ≤ 4400 }
+#[total] pub fn timed(c: &Core) -> bool
+  ensures { result ≡ qleb qzero c.now.3 }
+#[total] pub fn often(c: &Core, v: u64, p: u64, j: u64) -> u64
 #[total] pub fn apart(x: Row) -> Row
   requires { x.0 ≤ 2 }
   ensures { result ≡ specs.apart x }
+
+== rattle/fixed_duration_general/src/near_rows.rt
+#![dialect(Rattle)]
+use crate::rows::Row;
+use position_jerk_general::near_model::{ Side, atleast, half, hill, hollow, leq, low_start, negated, num, sq }
+  ;
+use position_jerk_general::near_solve::{ down, floor, hold_word, plain, switch_word };
+use ramps::near::{ N, minus, plus, sub, times };
+ghost { from Rattle.ramps.specs use Known };
+ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌≤◌ as ◌≼◌ };
+#[total] pub fn started(s: &Side, a: &N, t: &N) -> Option<bool>
+  ensures { Known result (specs.started s.now a.now t.now) }
+#[total] pub fn after(s: &Side, t: &N) -> Option<bool>
+  ensures { Known result (specs.after s.now t.now) }
+#[total] pub fn before(s: &Side, t: &N) -> Option<bool>
+  ensures { Known result (specs.before s.now t.now) }
+#[total] pub fn quick_ramp(s: &Side, v: &N, x: &N) -> Option<bool>
+  ensures { Known result (specs.quick_ramp s.now v.now x.now) }
+#[total] pub fn quick_held(s: &Side, v: &N, a: &N, q: &N) -> Option<bool>
+  ensures { Known result (specs.quick_held s.now v.now a.now q.now) }
+#[total] pub fn quick_flat(s: &Side, v: &N, a: &N, q: &N) -> Option<bool>
+  ensures { Known result (specs.quick_flat s.now v.now a.now q.now) }
+#[total] pub fn place(s: &Side, a: &N, m: &N, t: &N) -> Option<u64>
+  ensures { Known result (specs.place s.now a.now m.now t.now) }
+#[total] pub fn furthest(s: &Side, v: &N, a: &N, m: &N, t: &N) -> Option<Option<Row>>
+  requires sign { qzero ≼ a.now }
+  ensures { Known result (specs.furthest s.now v.now a.now m.now t.now) }
+
+== rattle/fixed_duration_general/src/near_solve.rt
+#![dialect(Rattle)]
+use crate::near_rows::furthest;
+use crate::rows::{ Row, turn };
+use crate::solve::{ Found, Reason };
+use position_jerk_general::near_model::{ Side, leq, negated, num, oriented, other };
+use position_jerk_general::near_solve::floor;
+use ramps::near::{ N, constant, copy, decode, minus, plus, sub, times };
+use std::marker::Model;
+ghost { from Rattle.ramps.specs use Known };
+ghost { from reals.Rational.Rat use 𝟘 as qzero, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌ };
+#[derive(Drop)] #[total] struct State { x: N, g: N, b: N, }
+impl Model for State { ghost Value =
+   { specs.State }; ghost State =
+   { λ x g b. (x, g, b) }; }
+#[total] pub fn size(x: &N) -> Option<N>
+  ensures { Known result (specs.size x.now) }
+#[total] pub fn solve(y: &N, x: &N, b: &N, z: &N, f: &N, v: &N, a: &N, j: &N, m: &N, e: &N) -> Option<Found>
+  requires sign { qzero ≼ a.now }
+  ensures { Known result (specs.solve y.now x.now b.now z.now f.now v.now a.now j.now m.now e.now) }
 
 == rattle/fixed_duration_general/src/rows.rt
 #![dialect(Rattle)]
@@ -537,7 +613,7 @@ from Rattle.position_jerk_general.specs.Contract use real
 pub from Rattle.position_jerk_general.specs.Solve use value
 from reals.Dedekind.Real use ℝ_field
 from reals.Dedekind use ℝ
-from reals.Field.CompleteField use rat, ◌*◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Field.CompleteField use 𝟘 as 𝟘ᵣ, 𝟙, rat, ◌*◌, ◌≤◌ as ◌≤ℝ◌
 from reals.Rational.Rat use ℚ, 𝟘, leb, ◌//◌, ◌≤◌ as ◌≼◌
 pub from Rattle.fixed_duration_general.specs.Contract use Apart, apart, Attained, Denied, DeniedIn, Drives,
   Duration, Fits, floor_limit, Impossible as Impossible_, Joined, Judged, Kind, mid_from, mid_time, mid_to,
@@ -665,6 +741,12 @@ Halved d u b w f v a j t (Ok r) =
   Last d u b w f v a j t r
 Halved d u b w f v a j t (Err why) =
   ⊤
+abbrev pub Reached : (d u b w f v a j t p : ℕ) → Type 1
+Reached d u b w f v a j t p =
+  (p < 4805340802404319232)
+  × Fits 0 0 a p
+  × ((i : ℝ) → real (value j) * i ≡ 𝟙 → (rat (1 // 2) * real (value p) ≤ℝ floor_limit)
+  ⊎ Attained 𝟘ᵣ 𝟘ᵣ (real (value j)) (mid_time b f i (real (value t))) (rat (1 // 2) * real (value p)))
 
 == rattle/fixed_duration_general/specs/Rows.antt
 from Rattle.position_jerk_general.specs.Model use also, atleast, back, either, hill, hollow, low_start,

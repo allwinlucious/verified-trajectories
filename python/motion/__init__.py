@@ -615,9 +615,10 @@ def plan_joints(joints, min_duration=None, cycle=None):
     need the time by themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there.
 
     Where a joint starts in motion and a target is in motion, the limits of the whole group may be raised by a hair to save a detour, as those of one
-    joint in `plan`. Speed and acceleration then pass the limits by at most a relative 1e-12 in all, or 2e-12 for a joint with "line". No bound on the jerk
-    of a joint of such a group is proved. A joint for which `plan` would raise nothing, such as one that starts more than about 2.3e-13 past a limit, keeps its limits,
-    and the others are raised all the same.
+    joint in `plan`. That includes a joint of the group that itself starts or arrives at rest. Only a joint that starts more than about 2.3e-13 past a limit
+    or, in position control, has a finite v_max above 999999999 keeps its limits, and the others are raised all the same. Speed and acceleration then pass the
+    limits by at most a relative 1e-12 in all, or 2e-12 for a joint with "line" and for one that starts more than about 2.3e-13 past a limit. No bound on the
+    jerk of a joint of such a group is proved.
 
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
     before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.
