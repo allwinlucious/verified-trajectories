@@ -12,7 +12,7 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some
 ```
 
-This builds and proves the packages and runs the tests that eleven of them have, which show that the wrong answer is really
+This builds and proves the packages and runs the tests that twelve of them have, which show that the wrong answer is really
 given. `BAZEL` names the command to use, `OPTIONS` the options of all its
 commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
@@ -38,6 +38,9 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve)
 | [fixed_duration](fixed_duration/src/lib.rt) | `fixed` and `moving` of moving_axes let a joint stand still for a move of 0.05 in 7000 s, with a speed limit of 9e8 that it cannot reach; `moving` answers 0.0704 s for a move of 1e-6 that takes 3.17 s | `Measured` |
 | [velocity_state](velocity_state/src/elsewhere.rt), [position_state](position_state/src/elsewhere.rt), [position_jerk_state](position_jerk_state/src/elsewhere.rt), [position_jerk_general](position_jerk_general/src/elsewhere.rt) | the first [tolerance at a jump of `T*`](../../spec/position-state-1dof.md#near-a-jump-of-t), between ends at rest: the wrong way, half-way, or not at all | `Jump` in `Aside` |
 | `two_ends.rt` in the same four, and [motion](motion/src/two_ends.rt) for the library's `plan` | the second one, between two ends far from 0 or next to rest: the wrong way, twice as far, or not at all | `Beside` and `Slower` (only the direct motion, across a jump of 2⁻¹⁰) and `Rounding` in `Aside` |
+| [recovery](recovery/src/lib.rt) | answers each phase of 0 s as −0.0 s; a caller that orders the words takes that for the longest time | `plain` |
+
+On `plan_joints` no such program was found: [joint_modes](joint_modes/src/lib.rt) holds only proofs of what its contract refuses.
 
 The first nine rows have one cause in common: an end error was allowed relative to the limits, to the longest joint or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
@@ -52,7 +55,9 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | position_jerk_state | one result per input and sign, with the same exception ([`Only.antt`](position_jerk_state/proofs/Only.antt)); a move that is exactly the direct ramp can be written with either sign |
 | velocity | `fastest` admits only the program's own answer; `with_duration` too when the exact acceleration is within the limits |
 | velocity, scurve, brake, position_jerk, multi_axis | no refusal of a move that takes at most 7000 s (`straight` of multi_axis: up to 1.6e-12 s of slack), and no motion slower than the stated error |
+| recovery | no error where there is a recovery, no standing still and no other duration than the least, up to rounding ([`Refused.antt`](recovery/proofs/Refused.antt)) |
 | position_jerk | no limit ignored, no wrong direction, no ramp swapped with hold or cruise |
+| joint_modes | no `CommonDuration` for a group that can be planned or for one joint, no group off its line, no other motion for a joint outside the group, no joint that is off and changes its acceleration, no unreported speed over the limit and no false `SpeedLimit`, one trajectory for each joint ([`Refused.antt`](joint_modes/proofs/Refused.antt)) |
 | multi_axis | no joint over its limits, missing, extra or swapped |
 | fixed_duration, moving_axes | no refusal of a duration that can be met, no answer to invalid input, no duration later than one that all joints can make, no row too few or too many |
 
@@ -68,7 +73,6 @@ a small move could be left out. The new clauses measure it by the move itself, o
   distance is much smaller. With every joint within its tolerance, a common duration may be earlier than an exact one.
 - position answers moves below 2⁻⁷⁴ with a profile that does not move, and its contract says so. The library asks position_state
   for them. Apart from standing still, position was not attacked.
-- recovery, the newest crate, was not attacked.
 - What the `main.rt` programs parse and print is outside the proofs.
 
 ## How the folders are built

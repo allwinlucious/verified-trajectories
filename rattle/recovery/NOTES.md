@@ -57,8 +57,12 @@ it: for a ramp that ends through zero on `v_max`, holding the last `δ` seconds 
 `j δ²/2` only, inside `tol` up to `δ` of about `1e-8` of the ramp. `Pinned` closes that, since each phase is
 compared with its ideal value. `Pinned` alone would say nothing direct about the motion of the returned numbers.
 
-Two things the contract leaves open. The flag of a profile without a ramp (a state within the limits, or a hold from an acceleration limit): it
-  changes nothing in the motion; the program returns "falling", which the checker tests. And that the exact fastest
+* `Plain` fixes what the words of a phase may be: they have no sign, so no phase is `−0.0`, and a state within the
+  limits gets two zeros and the flag for falling. `Answer` reads the words only as numbers, and a wrong program that
+  returns `−0.0` met it ([`tests/attacks/recovery`](../../tests/attacks/recovery/src/lib.rt)).
+
+Two things the contract leaves open. The flag of a hold from an acceleration limit, which has no ramp: it
+  changes nothing in the motion. And that the exact fastest
 recovery of the ramp-and-hold form is unique: it is, the checker compares with the one of the spec's table, and
 the contract only says that the returned phases are the rounding of one.
 

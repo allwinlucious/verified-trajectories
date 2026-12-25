@@ -10,6 +10,8 @@
 //                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
 //                              id vstate v0 a0 vf af a_max j_max   (velocity control from (v0, a0) to (vf, af))
 //                              id sync n (D v0 a0 vf af v_max a_max j_max) per axis (time-synchronized, many DoF)
+//                              id joints n (mode control p0 v0 a0 pf vf af v_max a_max j_max) per axis  (mode:
+//                                0 Time, 1 TimeIfNecessary, 2 Phase, 3 None, 4 switched off; control: 1 velocity)
 //                              id recovery v0 a0 v_min v_max a_min a_max j_max [pf [window]]  (a state outside the
 //                                limits; window: sample most densely up to twice this time)
 // stdout, one result per line: id result duration a v_end
@@ -18,6 +20,8 @@
 //                              id result duration a_peak v_end    (jerk)
 //                              id result duration a_end v_end     (brake, vstate)
 //                              id result duration (p_end v_end a_end) per axis (sync)
+//                              id result duration (p v a) per axis, at 0, 1/5 .. 4/5 of the duration and 0.5 s after
+//                                its end  (joints)
 //                              id result duration t_limits t_within a_out v_out j_out  (recovery: from when v
 //                                and a stay inside, from when the settled speed does too, and until then the
 //                                excess over the recovery bounds 2 and 3 of spec/limits-and-durations.md and
@@ -298,6 +302,57 @@ int main(int argc, char** argv) {
                         std::printf(" %.17g %.17g %.17g", pz[i], vz[i], az[i]);
                     }
                 }
+            }
+            std::printf("\n");
+            continue;
+        }
+
+        if (kind == "joints") {
+            // One synchronization and one control for each DoF, or a DoF that is switched off (mode 4).
+            size_t dofs = 0;
+            if (!(in >> dofs) || dofs == 0) continue;
+            ruckig::Ruckig<ruckig::DynamicDOFs> otg(dofs);
+            ruckig::InputParameter<ruckig::DynamicDOFs> input(dofs);
+            ruckig::Trajectory<ruckig::DynamicDOFs> trajectory(dofs);
+            std::vector<ruckig::Synchronization> modes(dofs);
+            std::vector<ruckig::ControlInterface> controls(dofs);
+            bool ok = true;
+            for (size_t i = 0; i < dofs; ++i) {
+                int mode, control;
+                double x[9];
+                if (!(in >> mode >> control)) ok = false;
+                for (double& value : x) {
+                    std::string word;  // it can be inf, which >> does not read as a number
+                    if (!(in >> word)) ok = false;
+                    value = std::strtod(word.c_str(), nullptr);
+                }
+                if (!ok) break;
+                const ruckig::Synchronization known[] = {ruckig::Synchronization::Time,
+                    ruckig::Synchronization::TimeIfNecessary, ruckig::Synchronization::Phase,
+                    ruckig::Synchronization::None, ruckig::Synchronization::None};
+                modes[i] = known[mode];
+                controls[i] = control == 1 ? ruckig::ControlInterface::Velocity : ruckig::ControlInterface::Position;
+                input.enabled[i] = mode != 4;
+                input.current_position[i] = x[0];
+                input.current_velocity[i] = x[1];
+                input.current_acceleration[i] = x[2];
+                input.target_position[i] = x[3];
+                input.target_velocity[i] = x[4];
+                input.target_acceleration[i] = x[5];
+                input.max_velocity[i] = x[6];
+                input.max_acceleration[i] = x[7];
+                input.max_jerk[i] = x[8];
+            }
+            if (!ok) continue;
+            input.per_dof_synchronization = modes;
+            input.per_dof_control_interface = controls;
+            const int result = static_cast<int>(otg.calculate(input, trajectory));
+            const double duration = result >= 0 ? trajectory.get_duration() : 0.0;
+            std::printf("%s %d %.17g", id.c_str(), result, duration);
+            std::vector<double> p(dofs), v(dofs), a(dofs);
+            for (int k = 0; result >= 0 && k < 6; ++k) {
+                trajectory.at_time(k < 5 ? duration * k / 5 : duration + 0.5, p, v, a);
+                for (size_t i = 0; i < dofs; ++i) std::printf(" %.17g %.17g %.17g", p[i], v[i], a[i]);
             }
             std::printf("\n");
             continue;

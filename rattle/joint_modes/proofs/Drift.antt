@@ -1,0 +1,113 @@
+-- A trajectory without phases goes on from the state it starts in.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.Fractions use zero-//, //_same
+from RattleFloats.Support.Numbers use pow_pos
+from Rattle.ramps.specs use magnitude
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, multiple, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, ℕ, false, true, ◌%◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌⊎◌
+from Rattle.joint_modes.specs use Drifts
+from Rattle.motion.specs use
+    Finite, Scale, State3, Wellformed, advance, after, exact, full, initial, jerking, length-of, one, passed, phase, sign, six-jj, step, value,
+    walked
+from Rattle.motion.types use input-Input, sample-Trajectory
+from Rattle.core.specs.Numbers.F64 use to_bits
+from native.Rat use inv, leb→≤, mul-inv_of_pos, mul-pos, total, ≤→leb, ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool-discrete, cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub gliding : ℕ → ℕ → ℕ → sample-Trajectory
+gliding p v a = record {
+  row = 4; flip = 0; p0 = p; v0 = v; a0 = a; pf = p; vf = v; af = a; j = one; lim = 0;
+  w0 = 0; w1 = 0; w2 = 0; w3 = 0; w4 = 0;
+}
+
+pub nothing : value 0 ≡ 𝟘
+nothing = zero-// (2 ^ 1074)
+
+-- ---- The walk stays where it is
+
+advance-none : (k : ℚ) (s : State3) → advance k 𝟘 s ≡ s
+advance-none k s =
+    λ n. (ring {x = s.0 + k * 𝟘} {y = s.0} (reify atom) (unfold alike in tt) n,
+          ring {x = (advance k 𝟘 s).1} {y = s.1} (reify atom) (unfold alike in tt) n,
+          ring {x = (advance k 𝟘 s).2} {y = s.2} (reify atom) (unfold alike in tt) n)
+
+none-full : (len : ℚ) (n : ℕ) (s : State3) → len ≡ 𝟘 → full (jerking len n) s ≡ s
+none-full len n s is = ap (λ l. advance (sign n) l s) is ∙ advance-none (sign n) s
+
+none-step : (len : ℚ) (n : ℕ) (s : State3) (left : ℚ) → len ≡ 𝟘 → 𝟘 ≤ left
+    → step (jerking len n) ((s, left), false) ≡ ((s, left), false)
+none-step len n s left is h =
+    let fits : leb len left ≡ true =
+        true_of_T _ (≤→leb len left (lin (is & h) (reify atom) unfold follows in tt)) in
+    let rest : left - len ≡ left = ap (λ l. left - l) is ∙ ring (reify atom) (unfold alike in tt) in
+    ap (passed (jerking len n) s left) fits ∙ (λ i. ((none-full len n s is i, rest i), false))
+
+mod _ (p v a : ℕ) where
+
+  abbrev tr : sample-Trajectory
+  tr = gliding p v a
+
+  none : value one * value 0 ≡ 𝟘
+  none = ap (λ z. value one * z) nothing ∙ ring (reify atom) (unfold alike in tt)
+
+  pub length-none : length-of tr ≡ 𝟘
+  length-none = ap (λ z. z + z + z + z + z + z + z) none ∙ ring (reify atom) (unfold alike in tt)
+
+  walked-is : (t : ℚ) → 𝟘 ≤ value one * t → walked tr t ≡ ((initial tr, value one * t), false)
+  walked-is t h =
+      let one = λ (n : ℕ). none-step (value one * value 0) n (initial tr) (value one * t) none h in
+      ap (λ x. step (phase tr 6) (step (phase tr 5) (step (phase tr 4) (step (phase tr 3) (step (phase tr 2) (step (phase tr 1) x))))))
+        (one (phase tr 0).3)
+      ∙ ap (λ x. step (phase tr 6) (step (phase tr 5) (step (phase tr 4) (step (phase tr 3) (step (phase tr 2) x))))) (one 0)
+      ∙ ap (λ x. step (phase tr 6) (step (phase tr 5) (step (phase tr 4) (step (phase tr 3) x)))) (one (phase tr 2).3)
+      ∙ ap (λ x. step (phase tr 6) (step (phase tr 5) (step (phase tr 4) x))) (one 0)
+      ∙ ap (λ x. step (phase tr 6) (step (phase tr 5) x)) (one (phase tr 4).3)
+      ∙ ap (λ x. step (phase tr 6) x) (one 0)
+      ∙ one (phase tr 6).3
+
+  -- The state at t, from the one that the words start in.
+  abbrev pub glided : ℚ → State3
+  glided t =
+      (value a, value one * (value v + value a * t),
+       (6 // (2 ^ 0)) * (value one * value one) * (value p + value v * t + (1 // (2 ^ 1)) * (value a * (t * t))))
+
+  gone : (t : ℚ) → advance 𝟘 (value one * t) (initial tr) ≡ glided t
+  gone t = λ n.
+      (ring {x = value a + 𝟘 * (value one * t)} {y = value a} (reify atom) (unfold alike in tt) n,
+       ring {x = (advance 𝟘 (value one * t) (initial tr)).1} {y = (glided t).1} (reify atom) (unfold alike in tt) n,
+       ring {x = (advance 𝟘 (value one * t) (initial tr)).2} {y = (glided t).2} (reify atom) (unfold alike in tt) n)
+
+  pub exact-is : (t : ℚ) → 𝟘 < value one → 𝟘 ≤ t → exact tr t ≡ glided t
+  exact-is t jp h =
+      let on : 𝟘 ≤ value one * t = lin (total _ _ jp ✕ h) (reify atom) (unfold follows in tt) in
+      let whole : exact tr t ≡ after tr t ((initial tr, value one * t), false) (leb (value one * t) 𝟘) =
+          ap (λ w. cond w.1 w.0.0 (after tr t w (leb (value one * t) 𝟘))) (walked-is t on) in
+      elim (Bool-discrete (leb (value one * t) 𝟘) true) [
+        | yes at ↦
+          let none : value one * t ≡ 𝟘 = ≤_antisymm _ _ (leb→≤ _ _ (T_of_true _ at)) on in
+          whole ∙ ap (after tr t ((initial tr, value one * t), false)) at
+          ∙ sym (advance-none 𝟘 (initial tr)) ∙ ap (λ l. advance 𝟘 l (initial tr)) (sym none) ∙ gone t
+        | no later ↦
+          let not-at : leb (value one * t) 𝟘 ≡ false = grind_qf only later in
+          whole ∙ ap (after tr t ((initial tr, value one * t), false)) not-at ∙ gone t
+      ]
+
+one-positive : 𝟘 < value one
+one-positive low =
+    let small : RattleGenerated.Prelude.ltb one (2 ^ 63) ≡ true = refl in
+    let same : value one ≡ 1 // 1 =
+        ap (λ b. cond b (magnitude one) (qneg (magnitude (one RattleGenerated.Prelude.- 2 ^ 63)))) small
+        ∙ //_same _ _ _ _ (pow_pos 52) (pow_pos 0) omega in
+    lin (same & low) (reify atom) (unfold follows in tt)
+
+pub drifts : (i : input-Input) → Finite (to_bits i.current.p) → Finite (to_bits i.current.v) → Finite (to_bits i.current.a)
+    → Drifts i (gliding (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a))
+drifts i fp fv fa =
+    let p = to_bits i.current.p in
+    let v = to_bits i.current.v in
+    let a = to_bits i.current.a in
+    (fp, fv, fa, one-positive, grind_qf only (fp, fv, fa), length-none p v a, λ t t0. exact-is p v a t one-positive t0)

@@ -1,5 +1,8 @@
 # Many-axis modes: reference checker and Ruckig comparison
 
+The modes that the library has are compared with Ruckig in
+[the spec](../spec/many-axes-modes.md#compared-with-ruckig). This page is about an older reference for all modes.
+
 ## Removed reference
 
 `tests/modes.py` and its checkers and tests (`tests/test_modes_checker.py`, `tests/test_modes_properties_checker.py`) are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`; they will come back with the library.

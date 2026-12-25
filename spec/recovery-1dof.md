@@ -114,7 +114,8 @@ of the hold, `T = d1 + d2`, and
 Then:
 
 - `d1, d2 ≥ 0` are finite and `T ≤ 7e3`.
-- A state within the limits is not moved: `T = 0`.
+- A state within the limits is not moved: both words are 0 and the flag says falling. Neither word ever has a sign, so no
+  phase is `−0.0`. (Until 2026-12-24 the contract said `T = 0` only, which `−0.0` and the other flag also met.)
 - The jerk is `±j_max` or zero, exactly (condition 1).
 - Conditions 2 and 3 hold at the end of the ramp exactly: `min(a_min, a0 + j d1) ≤ a₁ ≤ max(a_max, a0 − j d1)`, and
   `v₁` is within the bounds of condition 3. On the ramp the acceleration is monotone, and on the hold it is `a₁`.
