@@ -1,0 +1,435 @@
+-- The joints on a line: the loops of src/line.rt, and what the pieces say together.
+from RattleGenerated.Prelude use ThisTarget
+mod Straight ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, List, None, Ok, Option, Some, [], cond, drop, false, inl, inr, length, ltb, min, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
+from Rattle.group_motion.crate.needs use
+    line-after-loop-member-preserved-goal, line-after-returns-goal, line-eligible-returns-then-jerky-clause-some-goal, line-eligible-loop-i-preserved-goal, line-largest-in_bounds-members-goal, line-largest-loop-i-preserved-goal, line-largest-returns-goal,
+    line-leader-in_bounds-members-goal, line-size-returns-goal, line-size-returns-clause-back-goal, line-stray-returns-clause-none-goal,
+    line-share-rounded-requires-clause-positive-goal, line-least-loop-i-preserved-goal, line-woven-in_bounds-found-2-goal, line-woven-overflow_add-k-goal,
+    line-woven-loop-i-preserved-goal, line-woven-returns-goal, line-straight-in_bounds-members-goal, line-straight-woven-requires-goal, line-straight-returns-goal
+from Rattle.group_motion.crate.proofs.Lists use drop-at, drop-end
+from Rattle.group_motion.specs use Arranged, Asked, Asks, bare, cap, copied, den, inputs, jerky, JointV, Leads, leads, some-jerky, Least, MotionV, num, OnLine, others, part, Problem, Questions, Refused, Share, Together, Unasked-at, Valid, woven, Writes
+from Rattle.group_motion.specs.Lemmas.Follow use writes-length
+from Rattle.group_motion.types use group-Pace, line-Member
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Lemmas.Words use strict, zero-word
+from Rattle.motion.types use input-Input, InvalidInput, TrajectoryDuration
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.List use get_elem?
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌-◌ as ◌⊟◌
+from std.List use append-nil, append_assoc
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- An index with an element is within the list.
+pub within : {A : Type 0} (xs : List A) (n : ℕ) (x : A) → get_elem? xs n ≡ Some x → n < length xs
+within [] zero x h = grind (h)
+within [] (suc n) x h = grind (h)
+within (y ∷ ys) zero x h = omega
+within (y ∷ ys) (suc n) x h = let r = within ys n x h in omega (r)
+
+others-on : (m : line-Member) (ms : List line-Member) → m.line ≡ true → others (m ∷ ms) ≡ others ms
+others-on m ms h = ap (λ b. cond b (others ms) (m.input ∷ others ms)) h
+
+others-off : (m : line-Member) (ms : List line-Member) → m.line ≡ false → others (m ∷ ms) ≡ m.input ∷ others ms
+others-off m ms h = ap (λ b. cond b (others ms) (m.input ∷ others ms)) h
+
+pub line-after-loop-member-preserved {𝓁} : line-after-loop-member-preserved-goal {𝓁}
+line-after-loop-member-preserved k =
+    let m = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let split : k.loop-member.member-iterator ≡ m ∷ rest = grind (k.next.ensures.value, k.in-Some.is) in
+    let was = ap (λ xs. k.loop-member.out ++ others xs) (sym split) ∙ k.loop-member.invariant in
+    elim k.if-not-line.branch [
+      | inl w ↦
+        ap (λ xs. xs ++ others rest) (w.out-is ∙ w.push-then-not-line.ensures.value) ∙ append_assoc k.loop-member.out (m.input ∷ []) (others rest)
+        ∙ ap (λ xs. k.loop-member.out ++ xs) (sym (others-off m rest w.if-not-line.is)) ∙ was
+      | inr w ↦
+        ap (λ xs. xs ++ others rest) w.out-is ∙ ap (λ xs. k.loop-member.out ++ xs) (sym (others-on m rest w.if-not-line.is)) ∙ was
+    ]
+
+pub line-after-returns {𝓁} : line-after-returns-goal {𝓁}
+line-after-returns k =
+    let empty : k.loop-member.member-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    sym (append-nil k.loop-member.out) ∙ ap (λ xs. k.loop-member.out ++ others xs) (sym empty) ∙ k.loop-member.invariant
+
+-- ---- The reference
+
+pub line-largest-in_bounds-members {𝓁} : line-largest-in_bounds-members-goal {𝓁}
+line-largest-in_bounds-members k = within k.args.members.now k.args.first k.requires.at.0 k.requires.at.1
+
+pub line-leader-in_bounds-members {𝓁} : line-leader-in_bounds-members-goal {𝓁}
+line-leader-in_bounds-members k = let h = k.largest-n.ensures.value in within k.args.members.now k.largest-n.result h.0 h.1.0
+
+pub line-straight-in_bounds-members {𝓁} : line-straight-in_bounds-members-goal {𝓁}
+line-straight-in_bounds-members k = let h = k.leader-c.ensures.value in within k.args.members.now k.leader-c.result.1 h.0 h.1.0.0
+
+-- The joints before i + 1 are those before i, and i.
+one-more : (L : line-Member → Bool) (P : ℕ → line-Member → Type 0) (ms : List line-Member) (i : ℕ) (x : line-Member) → get_elem? ms i ≡ Some x → (L x ≡ true → P i x)
+    → ((k : ℕ) (m : line-Member) → k < i → get_elem? ms k ≡ Some m → L m ≡ true → P k m)
+    → (k : ℕ) (m : line-Member) → k < suc i → get_elem? ms k ≡ Some m → L m ≡ true → P k m
+one-more L P ms i x at here before k m less is on =
+    let cases : (k < i) ⊎ (k ≡ i) = omega (less) in
+    elim cases [
+      | inl lt ↦ before k m lt is on
+      | inr eq ↦
+        let same : x ≡ m = some-injective _ _ (sym at ∙ ap (get_elem? ms) (sym eq) ∙ is) in
+        subst (λ n. P n m) (sym eq) (subst (P i) same (here (ap L same ∙ on)))
+    ]
+
+-- No joint has a larger number than top, and none before best has as large a one.
+abbrev Beaten : (c best top k : ℕ) → line-Member → Type 0
+Beaten c best top k m = (bare (part c m.input) ≤ top) × (k < best → bare (part c m.input) < top)
+
+pub line-largest-loop-i-preserved {𝓁} : line-largest-loop-i-preserved-goal {𝓁}
+line-largest-loop-i-preserved k =
+    let ms = k.args.members.now in
+    let c = k.args.c in
+    let x = k.element-members-2.value in
+    let n = k.loop-i.i in
+    let B = k.loop-i.best in
+    let T = k.loop-i.top in
+    let next : k.i.result ≡ suc n = omega (k.i.is) in
+    let all : (b t : ℕ) → (leads k.args.some x ≡ true → Beaten c b t n x) → ((T ≤ t) × ((j : ℕ) → j < n → j < b → (j < B) ⊎ (T < t)))
+          → (j : ℕ) (m : line-Member) → j < k.i.result → get_elem? ms j ≡ Some m → leads k.args.some m ≡ true → Beaten c b t j m =
+        λ b t here more. subst (λ z. (j : ℕ) (m : line-Member) → j < z → get_elem? ms j ≡ Some m → leads k.args.some m ≡ true → Beaten c b t j m) (sym next)
+          (one-more (leads k.args.some) (Beaten c b t) ms n x k.element-members-2.is here (λ j m lt is on.
+            let r = k.loop-i.invariant.2 j m lt is on in
+            let r0 = r.0 in
+            let up = more.0 in
+            (omega (r0, up), λ jb. elim (more.1 j lt jb) [
+               | inl old ↦ let r1 = r.1 old in omega (r1, up)
+               | inr new ↦ omega (r0, new)
+             ]))) in
+    let bound : k.i.result ≤ length ms = omega (k.i.is, k.loop-i-test.is, k.len.ensures.value) in
+    let o = k.loop-i.invariant.1 in
+    elim k.if-leads.branch [
+      | inl w ↦
+        let size : w.bare-x.result ≡ bare (part c x.input) = w.bare-x.ensures.value ∙ ap bare w.part-then-leads.ensures.value in
+        elim w.after-if-x-top.branch [
+          | inl y ↦
+            let b : k.if-leads.best ≡ n = w.best-is ∙ y.best-is in
+            let t : k.if-leads.top ≡ w.bare-x.result = w.top-is ∙ y.top-is in
+            (bound, (x, ap (get_elem? ms) b ∙ k.element-members-2.is, sym k.leads.ensures.value ∙ w.if-leads.is, t ∙ size),
+             all k.if-leads.best k.if-leads.top (λ _. (omega (t, size), λ no. absurd (omega (no, b))))
+               (elim y.after-if-x-top-then-leads.branch [
+                 | inl z ↦ let more = z.if-x-top.is in (omega (t, more), λ j lt jb. inr (omega (t, more)))
+                 | inr z ↦ let same = z.if-x-top-else-x-top.is in let early = z.if-i-best.is in (omega (t, same), λ j lt jb. inl (omega (lt, early)))
+               ]))
+          | inr y ↦
+            let b : k.if-leads.best ≡ B = w.best-is ∙ y.best-is in
+            let t : k.if-leads.top ≡ T = w.top-is ∙ y.top-is in
+            let le = y.if-x-top.is in
+            (bound, (o.0, ap (get_elem? ms) b ∙ o.1, o.2, t ∙ o.3),
+             all k.if-leads.best k.if-leads.top
+               (λ _. (omega (t, size, le), λ early. elim y.not-then-x-top.branch [
+                  | inl z ↦ let other = z.if-x-top-else-x-top.is in omega (t, size, le, other)
+                  | inr z ↦ let late = z.if-i-best.is in absurd (omega (early, late, b))
+                ]))
+               (omega (t), λ j lt jb. inl (omega (jb, b))))
+        ]
+      | inr w ↦
+        let b : k.if-leads.best ≡ B = w.best-is in
+        let t : k.if-leads.top ≡ T = w.top-is in
+        (bound, (o.0, ap (get_elem? ms) b ∙ o.1, o.2, t ∙ o.3),
+         all k.if-leads.best k.if-leads.top (λ on. absurd (grind (on, k.leads.ensures.value, w.if-leads.is))) (omega (t), λ j lt jb. inl (omega (jb, b))))
+    ]
+
+pub line-largest-returns {𝓁} : line-largest-returns-goal {𝓁}
+line-largest-returns k =
+    let ms = k.args.members.now in
+    let o = k.loop-i.invariant.1 in
+    let past : length ms ≤ k.loop-i.i = omega (k.loop-i-test.is, k.len.ensures.value) in
+    let is-some = k.requires.is in
+    (o.0, (o.1, ap (λ b. leads b o.0) (sym is-some) ∙ o.2, λ j m is on.
+      let lt = within ms j m is in
+      let r = k.loop-i.invariant.2 j m (omega (lt, past)) is (ap (λ b. leads b m) is-some ∙ on) in
+      let r0 = r.0 in
+      let e = o.3 in
+      (omega (r0, e), λ early. let r1 = r.1 early in omega (r1, e))))
+
+jerky-on : (m : line-Member) (ms : List line-Member) → m.line ≡ true → jerky m.input ≡ true → some-jerky (m ∷ ms) ≡ true
+jerky-on m ms h j = grind (h, j)
+
+jerky-off : (m : line-Member) (ms : List line-Member) → (m.line ≡ false) ⊎ (jerky m.input ≡ false) → some-jerky (m ∷ ms) ≡ some-jerky ms
+jerky-off m ms (inl h) = simp h
+jerky-off m ms (inr h) = grind (h)
+
+pub line-eligible-returns-then-jerky-clause-some {𝓁} : line-eligible-returns-then-jerky-clause-some-goal {𝓁}
+line-eligible-returns-then-jerky-clause-some k =
+    let ms = k.args.members.now in
+    let n = k.loop-i.i in
+    let m = k.element-members.value in
+    sym (k.loop-i.invariant.1 ∙ ap some-jerky (drop-at ms n m k.element-members.is)
+      ∙ jerky-on m (drop (suc n) ms) k.if-line.is (sym k.jerky.ensures.value ∙ k.if-jerky.is))
+
+pub line-eligible-loop-i-preserved {𝓁} : line-eligible-loop-i-preserved-goal {𝓁}
+line-eligible-loop-i-preserved k =
+    let ms = k.args.members.now in
+    let n = k.loop-i.i in
+    let m = k.element-members.value in
+    let next : k.i.result ≡ suc n = omega (k.i.is) in
+    (omega (k.i.is, k.loop-i-test.is, k.len.ensures.value),
+     k.loop-i.invariant.1 ∙ ap some-jerky (drop-at ms n m k.element-members.is)
+     ∙ jerky-off m (drop (suc n) ms) (elim k.not-then-line.branch [
+         | inl w ↦ inl w.if-line.is
+         | inr w ↦ inr (sym w.jerky.ensures.value ∙ w.if-jerky.is)
+       ])
+     ∙ ap (λ z. some-jerky (drop z ms)) (sym next))
+
+pub line-stray-returns-clause-none {𝓁} : line-stray-returns-clause-none-goal {𝓁}
+line-stray-returns-clause-none k = λ _ j m is on.
+    let lt = within k.args.members.now j m is in
+    k.loop-i.invariant.1 j m (omega (lt, k.loop-i-test.is, k.len.ensures.value)) is on
+
+-- ---- Exact numbers
+
+none-is : 0 // (2 ^ 0) ≡ Q0
+none-is = refl
+
+pub line-size-returns {𝓁} : line-size-returns-goal {𝓁}
+line-size-returns k = λ yes'.
+    elim k.after-if-at_most.branch [
+      | inl w ↦
+        let up = k.at_most.ensures.value w.if-at_most.is in
+        let low = w.at_most-then-at_most.ensures.value w.if-at_most-then-at_most.is in
+        let is = w.sub.ensures.value ∙ ap (λ z. z ⊟ k.args.b.now.0) (w.constant.ensures.value ∙ none-is) in
+        (lin (low & is) (reify atom) unfold follows in tt, up)
+      | inr w ↦ absurd (grind (yes', w.value-is))
+    ]
+
+pub line-size-returns-clause-back {𝓁} : line-size-returns-clause-back-goal {𝓁}
+line-size-returns-clause-back k = λ no' s.
+    elim k.after-if-at_most.branch [
+      | inl w ↦ absurd (grind (no', w.value-is))
+      | inr w ↦ elim w.not-then-at_most.branch [
+          | inl y ↦ k.at_most.ensures.back y.if-at_most.is s.1
+          | inr y ↦
+            let is = y.sub.ensures.value ∙ ap (λ z. z ⊟ k.args.b.now.0) (y.constant.ensures.value ∙ none-is) in
+            y.at_most-then-at_most.ensures.back y.if-at_most-then-at_most.is (lin (s.0 & is) (reify atom) unfold follows in tt)
+        ]
+    ]
+
+pub line-share-rounded-requires-clause-positive {𝓁} : line-share-rounded-requires-clause-positive-goal {𝓁}
+line-share-rounded-requires-clause-positive k =
+    let m = k.bare-m.result in
+    let some : 0 < m = omega (k.if-m-eq0.is) in
+    let small : m < 2 ^ 63 = omega (k.bare-m.ensures.value) in
+    subst (λ x. Q0 ≺ x) (sym k.decode-3.ensures.value) (subst (λ x. x ≺ value m) zero-word (strict 0 m some small))
+
+-- ---- The limits
+
+pub line-least-loop-i-preserved {𝓁} : line-least-loop-i-preserved-goal {𝓁}
+line-least-loop-i-preserved k =
+    let ms = k.args.members.now in
+    let q = k.args.k in
+    let c = k.args.c in
+    let r = k.args.r.now in
+    let n = k.i.result in
+    let x = k.element-members.value in
+    let next : k.loop-i.i ≡ suc n = omega (k.i.is, k.loop-i-test.is) in
+    let rest : Least q c r (drop (suc n) ms) k.loop-i.w = subst (λ z. Least q c r (drop z ms) k.loop-i.w) next k.loop-i.invariant.1 in
+    let W = k.if-line.w in
+    (omega (k.loop-i.invariant.0, k.i.is),
+     subst (λ l. Least q c r l W) (sym (drop-at ms n x k.element-members.is))
+       (elim k.if-line.branch [
+         | inl w ↦
+           let s0 = subst (λ l. Share l w.num.result w.den.result w.share-x.result) w.cap.ensures.value w.share-x.ensures.value in
+           let s1 = subst (λ l. Share (cap q x.input) l w.den.result w.share-x.result) w.num.ensures.value s0 in
+           let s2 = subst (λ l. Share (cap q x.input) (num c r x.input) l w.share-x.result) w.den.ensures.value s1 in
+           let small : W ≡ min w.share-x.result k.loop-i.w = elim w.if-x-w.branch [
+               | inl y ↦ grind (w.w-is, y.w-is, y.if-x-w.is)
+               | inr y ↦ grind (w.w-is, y.w-is, y.if-x-w.is)
+             ] in
+           subst (λ b. cond b ((a : ℕ) × (b : ℕ) × Share (cap q x.input) (num c r x.input) (den c r x.input) a × Least q c r (drop (suc n) ms) b × (W ≡ min a b)) (Least q c r (drop (suc n) ms) W))
+             (sym w.if-line.is) (w.share-x.result, k.loop-i.w, s2, rest, small)
+         | inr w ↦
+           subst (λ b. cond b ((a : ℕ) × (b : ℕ) × Share (cap q x.input) (num c r x.input) (den c r x.input) a × Least q c r (drop (suc n) ms) b × (W ≡ min a b)) (Least q c r (drop (suc n) ms) W))
+             (sym w.if-line.is) (subst (Least q c r (drop (suc n) ms)) (sym w.w-is) rest)
+       ]))
+
+-- ---- The motions in their order
+
+woven-on : (c : ℕ) (r : input-Input) (g : sample-Shared) (m : line-Member) (ms : List line-Member) (xs : List sample-Shared) → m.line ≡ true
+    → woven c r g (m ∷ ms) xs ≡ copied c r m.input g ∷ woven c r g ms xs
+woven-on c r g m ms xs h = simp h
+
+woven-off : (c : ℕ) (r : input-Input) (g : sample-Shared) (m : line-Member) (ms : List line-Member) (x : sample-Shared) (xs : List sample-Shared) → m.line ≡ false
+    → woven c r g (m ∷ ms) (x ∷ xs) ≡ x ∷ woven c r g ms xs
+woven-off c r g m ms x xs h = simp h
+
+left : {A : Type 0} (xs : List A) (k n : ℕ) → length (drop k xs) ≡ suc n → k < length xs
+left xs k n h =
+    let cases : (k < length xs) ⊎ (length xs ≤ k) = omega in
+    elim cases [
+      | inl lt ↦ lt
+      | inr ge ↦ let none = ap length (drop-end xs k ge) in absurd (omega (none, h))
+    ]
+
+pub line-woven-in_bounds-found-2 {𝓁} : line-woven-in_bounds-found-2-goal {𝓁}
+line-woven-in_bounds-found-2 k =
+    let ms = k.args.members.now in
+    let n = k.loop-i.i in
+    let m = k.element-members.value in
+    left k.args.found.now k.loop-i.k (length (others (drop (suc n) ms)))
+      (k.loop-i.invariant.3 ∙ ap (λ l. length (others l)) (drop-at ms n m k.element-members.is) ∙ ap length (others-off m (drop (suc n) ms) k.if-line.is))
+
+pub line-woven-overflow_add-k {𝓁} : line-woven-overflow_add-k-goal {𝓁}
+line-woven-overflow_add-k k =
+    let lt = within k.args.found.now k.loop-i.k k.element-found-2.value k.element-found-2.is in
+    omega (lt, k.ranges.found-length)
+
+pub line-woven-loop-i-preserved {𝓁} : line-woven-loop-i-preserved-goal {𝓁}
+line-woven-loop-i-preserved k =
+    let ms = k.args.members.now in
+    let fs = k.args.found.now in
+    let c = k.args.c in
+    let r = k.args.r.now in
+    let g = k.element-found.value in
+    let n = k.loop-i.i in
+    let j = k.loop-i.k in
+    let m = k.element-members.value in
+    let out = k.loop-i.out in
+    let next : k.i.result ≡ suc n = omega (k.i.is) in
+    let bound : k.i.result ≤ length ms = omega (k.i.is, k.loop-i-test.is, k.len.ensures.value) in
+    let split = drop-at ms n m k.element-members.is in
+    let rest = drop (suc n) ms in
+    elim k.if-line.branch [
+      | inl w ↦
+        let same = w.k-is in
+        (bound, omega (same, k.loop-i.invariant.1), omega (same, k.loop-i.invariant.2),
+         ap (λ z. length (drop z fs)) same ∙ k.loop-i.invariant.3 ∙ ap (λ l. length (others l)) split ∙ ap length (others-on m rest w.if-line.is)
+         ∙ ap (λ z. length (others (drop z ms))) (sym next),
+         ap (λ z. k.if-line.out ++ woven c r g (drop k.i.result ms) (drop z fs)) same
+         ∙ ap (λ z. k.if-line.out ++ woven c r g (drop z ms) (drop j fs)) next
+         ∙ ap (λ z. z ++ woven c r g rest (drop j fs)) (w.out-is ∙ w.push.ensures.value)
+         ∙ append_assoc out (w.copied.result ∷ []) (woven c r g rest (drop j fs))
+         ∙ ap (λ z. out ++ (z ∷ woven c r g rest (drop j fs))) w.copied.ensures.value
+         ∙ ap (λ z. out ++ z) (sym (woven-on c r g m rest (drop j fs) w.if-line.is))
+         ∙ ap (λ z. out ++ woven c r g z (drop j fs)) (sym split) ∙ k.loop-i.invariant.4)
+      | inr w ↦
+        let x = w.element-found-2.value in
+        let same : k.if-line.k ≡ suc j = omega (w.k-is, w.k.is) in
+        let lt = within fs j x w.element-found-2.is in
+        let parts = drop-at fs j x w.element-found-2.is in
+        let count : length (drop (suc j) fs) ≡ length (others rest) =
+            let a = ap length parts in
+            let b = k.loop-i.invariant.3 ∙ ap (λ l. length (others l)) split ∙ ap length (others-off m rest w.if-line.is) in
+            omega (a, b) in
+        (bound, omega (same), omega (same, lt),
+         ap (λ z. length (drop z fs)) same ∙ count ∙ ap (λ z. length (others (drop z ms))) (sym next),
+         ap (λ z. k.if-line.out ++ woven c r g (drop k.i.result ms) (drop z fs)) same
+         ∙ ap (λ z. k.if-line.out ++ woven c r g (drop z ms) (drop (suc j) fs)) next
+         ∙ ap (λ z. z ++ woven c r g rest (drop (suc j) fs)) (w.out-is ∙ w.push-else-line.ensures.value)
+         ∙ append_assoc out (x ∷ []) (woven c r g rest (drop (suc j) fs))
+         ∙ ap (λ z. out ++ z) (sym (woven-off c r g m rest x (drop (suc j) fs) w.if-line.is))
+         ∙ ap (λ z. out ++ woven c r g (m ∷ rest) z) (sym parts)
+         ∙ ap (λ z. out ++ woven c r g z (drop j fs)) (sym split) ∙ k.loop-i.invariant.4)
+    ]
+
+pub line-woven-returns {𝓁} : line-woven-returns-goal {𝓁}
+line-woven-returns k =
+    let ms = k.args.members.now in
+    let fs = k.args.found.now in
+    let c = k.args.c in
+    let r = k.args.r.now in
+    let g = k.element-found.value in
+    let past : length ms ≤ k.loop-i.i = omega (k.loop-i-test.is, k.len.ensures.value) in
+    (g, drop 1 fs, drop-at fs 0 g k.element-found.is,
+     sym (append-nil k.loop-i.out) ∙ ap (λ l. k.loop-i.out ++ woven c r g l (drop k.loop-i.k fs)) (sym (drop-end ms k.loop-i.i past)) ∙ k.loop-i.invariant.4)
+
+headed : (n : ℕ) (ms : List sample-Shared) → length ms ≡ suc n → (g : sample-Shared) × (gs : List sample-Shared) × (ms ≡ g ∷ gs) × (length gs ≡ n)
+headed n [] h = absurd (omega (h))
+headed n (g ∷ gs) h = (g, gs, refl, omega (h))
+
+pub line-straight-woven-requires {𝓁} : line-straight-woven-requires-goal {𝓁}
+line-straight-woven-requires k =
+    let is = k.deref-2.result.now in
+    let plan = k.in-Ok-together.field-0 in
+    let t : Together is k.args.pace (Ok plan) = subst (Together is k.args.pace) k.in-Ok-together.is k.together.ensures.value in
+    let asked = ap length (k.deref-2.ensures.value ∙ k.after-asked.ensures.value) in
+    let long = writes-length plan.duration is t.0 t.1 plan.motions t.7 in
+    let found = ap length k.deref-in-Ok.ensures.value in
+    headed (length (others k.args.members.now)) k.deref-in-Ok.result.now (omega (asked, long, found))
+
+-- Too long is the group, never one joint.
+whole : (is : List input-Input) (pace : group-Pace) (n : Option ℕ) → Refused is pace TrajectoryDuration n → Refused is pace TrajectoryDuration None
+whole is pace None h = h
+whole is pace (Some n) h = absurd h.lower
+
+-- The other joints have valid questions, as before.
+asks-at : (is : List input-Input) (qs : List JointV) → Asks is qs → (n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → (q : JointV) × Asked i q × Valid q
+asks-at [] [] h n i at = absurd (grind (at))
+asks-at [] (q ∷ qs) h n i at = absurd h
+asks-at (x ∷ is) [] h n i at = absurd h
+asks-at (x ∷ is) (q ∷ qs) h zero i at = subst (λ z. (q : JointV) × Asked z q × Valid q) (some-injective _ _ at) (q, h.0.0, h.0.1)
+asks-at (x ∷ is) (q ∷ qs) h (suc n) i at = asks-at is qs h.1 n i at
+
+asks-others : (ms : List line-Member) (qs : List JointV) → Asks (inputs ms) qs → (qs' : List JointV) × Asks (others ms) qs'
+asks-others [] qs h = ([], tt)
+asks-others (m ∷ ms) [] h = absurd h
+asks-others (m ∷ ms) (q ∷ qs) h =
+    let r = asks-others ms qs h.1 in
+    split m.line refl r
+  where
+    split : (b : Bool) → m.line ≡ b → (qs' : List JointV) × Asks (others ms) qs' → (qs' : List JointV) × Asks (others (m ∷ ms)) qs'
+    split true e r = (r.0, subst (λ l. Asks l r.0) (sym (others-on m ms e)) r.1)
+    split false e r = (q ∷ r.0, subst (λ l. Asks l (q ∷ r.0)) (sym (others-off m ms e)) (h.0, r.1))
+
+only-first : (ms : List line-Member) (c n : ℕ) (r : line-Member) (is : List input-Input) → Problem ms c n r is → (k : ℕ) → Unasked-at is k → Unasked-at is 0
+only-first ms c n r is p zero h = h
+only-first ms c n r is p (suc k) h =
+    let o = asks-others ms p.1.0 p.1.1 in
+    let at = ap (λ l. get_elem? l (suc k)) (sym p.4.6) ∙ h.1 in
+    let q = asks-at (others ms) o.0 o.1 k h.0 at in
+    absurd (h.2 q.0 q.1 q.2)
+
+pub line-straight-returns {𝓁} : line-straight-returns-goal {𝓁}
+line-straight-returns k =
+    let ms = k.args.members.now in
+    let pace = k.args.pace in
+    let c = k.leader-c.result.0 in
+    let n = k.leader-c.result.1 in
+    let r = k.element-members.value in
+    let is = k.deref-2.result.now in
+    let qs = k.in-Ok.field-0 in
+    let asks : Asks (inputs ms) qs =
+        subst (λ l. Asks l qs) (k.deref.ensures.value ∙ k.inputs.ensures.value) (subst (Questions k.deref.result.now) k.in-Ok.is k.questions.ensures.value) in
+    let l = k.leader-c.ensures.value in
+    let leads : Leads ms c n r = subst (Leads ms c n) (some-injective _ _ (sym l.1.0.0 ∙ k.element-members.is)) l.1 in
+    let problem : Problem ms c n r is =
+        (k.requires.0, (qs, asks), leads, k.stray.ensures.none k.in-None.is,
+         (k.least.result, k.least-2.result, k.least-3.result, k.least.ensures.value, k.least-2.ensures.value, k.least-3.ensures.value,
+          k.deref-2.ensures.value ∙ k.after-asked.ensures.value ∙ ap (λ i. i ∷ others ms) k.scaled-reference.ensures.value)) in
+    elim k.match-together.branch [
+      | inl w ↦
+        let p = w.in-Ok-together.field-0 in
+        let t : Together is pace (Ok p) = subst (Together is pace) w.in-Ok-together.is k.together.ensures.value in
+        let v = w.woven.ensures.value in
+        let same : p.motions ≡ v.0 ∷ v.1 = sym w.deref-in-Ok.ensures.value ∙ v.2 in
+        subst (Arranged ms pace) (sym w.value-is)
+          (inr (c, n, r, is, problem, (v.0, v.1, subst (λ z. Together is pace (Ok (record { cycles = p.cycles; duration = p.duration; motions = z }))) same t, v.3)))
+      | inr w ↦
+        let f = w.in-Err-together.field-0 in
+        let t : Refused is pace f.error f.joint = subst (Together is pace) w.in-Err-together.is k.together.ensures.value in
+        elim w.match-error.branch [
+          | inl y ↦
+            subst (Arranged ms pace) (sym (w.value-is ∙ y.value-is))
+              (inr (c, n, r, is, problem, whole is pace f.joint (subst (λ e. Refused is pace e f.joint) y.in-TrajectoryDuration.is t)))
+          | inr y ↦
+            let t' : Refused is pace InvalidInput f.joint = subst (λ e. Refused is pace e f.joint) y.in-InvalidInput.is t in
+            elim y.match-joint.branch [
+              | inl z ↦
+                subst (Arranged ms pace) (sym (w.value-is ∙ y.value-is ∙ z.value-is))
+                  (inr (c, n, r, is, problem, subst (Refused is pace InvalidInput) z.in-None-joint.is t'))
+              | inr z ↦
+                let bad : Unasked-at is z.in-Some-joint.field-0 = (subst (Refused is pace InvalidInput) z.in-Some-joint.is t').lower in
+                subst (Arranged ms pace) (sym (w.value-is ∙ y.value-is ∙ z.value-is))
+                  (record { lower = (k.requires.0, (qs, asks), (c, n, r, leads, inr (refl, (is, problem, only-first ms c n r is problem _ bad)))) })
+            ]
+        ]
+    ]

@@ -1,0 +1,371 @@
+#![dialect(Rattle)]
+
+// The state of a joint of a group at a time: spec/group-motion.md. The walk is in the units of motion::sample, the
+// acceleration a, the speed j·v and the position 6·j²·p, and exact.
+
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌ };
+
+use crate::phases::{Phase, level, row, signed};
+use motion::input::{Error, State};
+use motion::sample::rounded;
+use ramps::input::finite;
+use ramps::nat::{D, at_most, constant, copy, decode, minus, plus, sub, times};
+
+/// The motion of one joint of a group: plain words, whose meaning is in spec/group-motion.md.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Shared {
+    /// 0 position control with a jerk limit, 1 velocity control with one, 2 position control without one, 3 velocity
+    /// control without one.
+    pub kind: u32,
+    /// Whether the level of the kinds 1 to 3 lies below: 0 or 1.
+    pub down: u32,
+    /// The duration of the whole group in seconds.
+    pub t: u64,
+    /// The limit on the rate: the jerk limit, the acceleration limit for kind 2, 1.0 for kind 3.
+    pub j: u64,
+    pub p0: u64,
+    pub v0: u64,
+    pub a0: u64,
+    pub pf: u64,
+    pub vf: u64,
+    pub af: u64,
+    /// Kind 0: the part of the second row.
+    pub weight: u64,
+    pub l0: u64,
+    pub l1: u64,
+    pub l2: u64,
+    pub l3: u64,
+    pub l4: u64,
+    pub h0: u64,
+    pub h1: u64,
+    pub h2: u64,
+    pub h3: u64,
+    pub h4: u64,
+    /// The reference joint, which this one follows with the scale num / den.
+    pub rp: u64,
+    pub rv: u64,
+    pub ra: u64,
+    pub rvf: u64,
+    pub raf: u64,
+    pub num: u64,
+    pub den: u64,
+}
+
+// The exact state after a length l with the sign `code` of the rate.
+#[total]
+fn advance(x: &D, w: &D, q: &D, code: u32, l: &D, m: u64) -> (D, D, D)
+    requires { (x.now.1 ≤ m) × (w.now.1 ≤ m) × (q.now.1 ≤ m) × (l.now.1 ≤ m) × (8 ≤ m) × (m ≤ 1000000000000000) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.advance (specs.sign code) l.now.0 (x.now.0, w.now.0, q.now.0)) }
+    ensures size { (result.0.1 ≤ 10 * m) × (result.1.1 ≤ 10 * m) × (result.2.1 ≤ 10 * m) }
+{
+    let k = if code == 1 {
+        constant(1, 0)
+    } else if code == 2 {
+        minus(constant(1, 0))
+    } else {
+        constant(0, 0)
+    };
+    let ll = times(l, l);
+    let next_x = plus(x, &times(&k, l));
+    let next_w = plus(&plus(w, &times(x, l)), &times(&constant(1, 1), &times(&k, &ll)));
+    let step_w = times(&constant(6, 0), &times(w, l));
+    let step_x = times(&constant(3, 0), &times(x, &ll));
+    let next_q = plus(&plus(&plus(q, &step_w), &step_x), &times(&k, &times(&ll, l)));
+    (next_x, next_w, next_q)
+}
+
+// The state after the length s of the phases from i on, and the sign of the rate there.
+#[total]
+fn walk(ps: &[Phase], i: usize, s: &D, x: D, w: D, q: D, m: u64) -> (D, D, D, u32)
+    requires { (x.1 ≤ m) × (w.1 ≤ m) × (q.1 ≤ m) × (s.now.1 ≤ m) × (16384 ≤ m) × specs.Sized ps.now }
+    requires room { (i ≤ length ps.now) × (m * 10 ^ (length ps.now - i) ≤ 20000000000000) }
+    ensures { specs.walk-is result.0.0 result.1.0 result.2.0 result.3 (specs.at (specs.strip (drop i ps.now)) s.now.0 (x.0, w.0, q.0)) }
+    ensures size { (result.0.1 ≤ 20000000000000) × (result.1.1 ≤ 20000000000000) × (result.2.1 ≤ 20000000000000) }
+{
+    if i >= ps.len() {
+        return (x, w, q, 0);
+    }
+    let p = &ps[i];
+    if at_most(s, &p.0) {
+        let r = advance(&x, &w, &q, p.1, s, m);
+        return (r.0, r.1, r.2, p.1);
+    }
+    let r = advance(&x, &w, &q, p.1, &p.0, m);
+    let left = sub(s, &p.0);
+    walk(ps, i + 1, &left, r.0, r.1, r.2, 10 * m)
+}
+
+// All phases, from the state x, w, q.
+#[total]
+fn after(ps: &[Phase], s: &D, x: D, w: D, q: D) -> (D, D, D, u32)
+    requires { (x.1 ≤ 16384) × (w.1 ≤ 16384) × (q.1 ≤ 16384) × (s.now.1 ≤ 16384) × specs.Sized ps.now × (length ps.now ≤ 9) }
+    ensures { specs.walk-is result.0.0 result.1.0 result.2.0 result.3 (specs.at (specs.strip ps.now) s.now.0 (x.0, w.0, q.0)) }
+    ensures size { (result.0.1 ≤ 20000000000000) × (result.1.1 ≤ 20000000000000) × (result.2.1 ≤ 20000000000000) }
+{
+    walk(ps, 0, s, x, w, q, 16384)
+}
+
+#[total]
+fn scaled(j: &D, p: u64, v: u64, a: u64) -> (D, D, D)
+    requires { j.now.1 ≤ 1074 }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.scaled j.now.0 (specs.value p) (specs.value v) (specs.value a)) }
+    ensures size { (result.0.1 ≤ 5000) × (result.1.1 ≤ 5000) × (result.2.1 ≤ 5000) }
+{
+    (decode(a), times(j, &decode(v)), times(&constant(6, 0), &times(&times(j, j), &decode(p))))
+}
+
+#[total]
+fn mixed(m: &D, x: &D, y: &D) -> D
+    requires { (m.now.1 ≤ 1074) × (x.now.1 ≤ 20000000000000) × (y.now.1 ≤ 20000000000000) }
+    ensures { result.0 ≡ specs.mixed m.now.0 x.now.0 y.now.0 }
+    ensures size { result.1 ≤ 50000000000000 }
+{
+    plus(&times(&sub(&constant(1, 0), m), x), &times(m, y))
+}
+
+#[total]
+fn blended(m: &Shared, j: &D, s: &D) -> (D, D, D)
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.blended m.now s.now.0) }
+    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+{
+    let b = decode(m.ra);
+    let f = decode(m.raf);
+    let all = times(j, &decode(m.t));
+    let lower = row(true, m.l0, &decode(m.l1), &decode(m.l2), &decode(m.l3), &decode(m.l4), &b, &f, &all);
+    let upper = row(false, m.h0, &decode(m.h1), &decode(m.h2), &decode(m.h3), &decode(m.h4), &b, &f, &all);
+    let from = scaled(j, m.rp, m.rv, m.ra);
+    let again = scaled(j, m.rp, m.rv, m.ra);
+    let x = after(&lower, s, from.0, from.1, from.2);
+    let y = after(&upper, s, again.0, again.1, again.2);
+    let part = decode(m.weight);
+    (mixed(&part, &x.0, &y.0), mixed(&part, &x.1, &y.1), mixed(&part, &x.2, &y.2))
+}
+
+#[total]
+fn levelled(m: &Shared, j: &D, s: &D) -> (D, D, D)
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.levelled m.now s.now.0) }
+    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+{
+    let all = times(j, &decode(m.t));
+    let ps = level(m.down == 1, &decode(m.l0), &decode(m.ra), &decode(m.raf), &all);
+    let from = scaled(j, m.rp, m.rv, m.ra);
+    let x = after(&ps, s, from.0, from.1, from.2);
+    (x.0, x.1, x.2)
+}
+
+#[total]
+fn rate(code: u32, j: &D) -> D
+    requires { j.now.1 ≤ 1074 }
+    ensures { result.0 ≡ specs.sign code ⊠ j.now.0 }
+    ensures size { result.1 ≤ 1074 }
+{
+    if code == 1 {
+        copy(j)
+    } else if code == 2 {
+        minus(copy(j))
+    } else {
+        constant(0, 0)
+    }
+}
+
+#[total]
+fn sped(m: &Shared, j: &D, s: &D) -> (D, D, D)
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.sped m.now s.now.0) }
+    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+{
+    let all = times(j, &decode(m.t));
+    let ps = level(m.down == 1, &decode(m.l0), &decode(m.rv), &decode(m.rvf), &all);
+    let x = after(&ps, s, decode(m.rv), times(j, &decode(m.rp)), constant(0, 0));
+    (rate(x.3, j), times(j, &x.0), times(&constant(6, 0), &times(j, &x.1)))
+}
+
+#[total]
+fn pulled(m: &Shared, j: &D, s: &D) -> (D, D, D)
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.pulled m.now s.now.0) }
+    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+{
+    let from = scaled(j, m.rp, m.rv, 0);
+    advance(&signed(m.down == 1, &decode(m.l0)), &from.1, &from.2, 0, s, 16384)
+}
+
+#[total]
+fn reference(m: &Shared, j: &D, s: &D) -> (D, D, D)
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.reference m.now s.now.0) }
+    ensures size { (result.0.1 ≤ 50000000000000) × (result.1.1 ≤ 50000000000000) × (result.2.1 ≤ 50000000000000) }
+{
+    if m.kind == 0 {
+        blended(m, j, s)
+    } else if m.kind == 1 {
+        levelled(m, j, s)
+    } else if m.kind == 2 {
+        sped(m, j, s)
+    } else {
+        pulled(m, j, s)
+    }
+}
+
+#[total]
+fn square(j: &D) -> D
+    requires { j.now.1 ≤ 1074 }
+    ensures { result.0 ≡ (6 // (2 ^ 0)) ⊠ (j.now.0 ⊠ j.now.0) }
+    ensures size { result.1 ≤ 2148 }
+{
+    times(&constant(6, 0), &times(j, j))
+}
+
+// This joint while it follows the reference, times the denominator of the scale.
+#[total]
+fn own(m: &Shared, j: &D, s: &D) -> (D, D, D)
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.own m.now (specs.reference m.now s.now.0)) }
+    ensures size { (result.0.1 ≤ 60000000000000) × (result.1.1 ≤ 60000000000000) × (result.2.1 ≤ 60000000000000) }
+{
+    let x = reference(m, j, s);
+    let n = decode(m.num);
+    let unit = square(j);
+    let start = times(&decode(m.den), &times(&unit, &decode(m.p0)));
+    let way = sub(&x.2, &times(&unit, &decode(m.rp)));
+    (times(&n, &x.0), times(&n, &x.1), plus(&start, &times(&n, &way)))
+}
+
+#[total]
+fn whole(den: &D, x: (D, D, D)) -> (D, D, D)
+    requires { (den.now.1 ≤ 1074) × (x.0.1 ≤ 5000) × (x.1.1 ≤ 5000) × (x.2.1 ≤ 5000) }
+    ensures { (result.0.0 ≡ den.now.0 ⊠ x.0.0) × (result.1.0 ≡ den.now.0 ⊠ x.1.0) × (result.2.0 ≡ den.now.0 ⊠ x.2.0) }
+    ensures size { (result.0.1 ≤ 6074) × (result.1.1 ≤ 6074) × (result.2.1 ≤ 6074) }
+{
+    (times(den, &x.0), times(den, &x.1), times(den, &x.2))
+}
+
+// The target, or for velocity control the position that was reached.
+#[total]
+fn arrived(m: &Shared, j: &D) -> (D, D, D)
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.arrived m.now) }
+    ensures size { (result.0.1 ≤ 60000000000000) × (result.1.1 ≤ 60000000000000) × (result.2.1 ≤ 60000000000000) }
+{
+    let x = whole(&decode(m.den), scaled(j, m.pf, m.vf, m.af));
+    if m.kind == 0 || m.kind == 2 {
+        return x;
+    }
+    let end = own(m, j, &times(j, &decode(m.t)));
+    (x.0, x.1, end.2)
+}
+
+// The exact state at the time t ≥ 0.
+#[total]
+fn exact(m: &Shared, j: &D, t: &D) -> (D, D, D)
+    requires { (j.now.0 ≡ specs.value m.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.exact m.now t.now.0) }
+    ensures size { (result.0.1 ≤ 1000000000000000) × (result.1.1 ≤ 1000000000000000) × (result.2.1 ≤ 1000000000000000) }
+{
+    if at_most(t, &constant(0, 0)) {
+        return whole(&decode(m.den), scaled(j, m.p0, m.v0, m.a0));
+    }
+    let end = decode(m.t);
+    if at_most(&end, t) {
+        let x = arrived(m, j);
+        return advance(&x.0, &x.1, &x.2, 0, &times(j, &sub(t, &end)), 60000000000000);
+    }
+    own(m, j, &times(j, t))
+}
+
+#[total]
+fn four(a: u64, b: u64, c: u64, d: u64) -> bool
+    ensures { result ≡ true → specs.Four a b c d }
+    ensures back { result ≡ false → ¬ (specs.Four a b c d) }
+{
+    finite(a) && finite(b) && finite(c) && finite(d)
+}
+
+#[total]
+fn named(m: &Shared) -> bool
+    ensures { result ≡ true → specs.Named m.now }
+    ensures back { result ≡ false → ¬ (specs.Named m.now) }
+{
+    m.kind <= 3 && m.down <= 1 && m.h0 <= 5 && (m.kind != 0 || m.l0 <= 5)
+}
+
+#[total]
+fn above(x: u64) -> bool
+    ensures { result ≡ true → qzero ≺ specs.value x }
+    ensures back { result ≡ false → ¬ (qzero ≺ specs.value x) }
+{
+    !at_most(&decode(x), &constant(0, 0))
+}
+
+/// Whether the words are such a motion: `specs.Formed`.
+#[total]
+pub fn formed(m: &Shared) -> bool
+    ensures { result ≡ true → specs.Formed m.now }
+    ensures back { result ≡ false → ¬ (specs.Formed m.now) }
+{
+    named(m) && four(m.p0, m.v0, m.a0, m.pf) && four(m.vf, m.af, m.t, m.j) && four(m.weight, m.l0, m.l1, m.l2)
+        && four(m.l3, m.l4, m.h1, m.h2) && four(m.h3, m.h4, m.rp, m.rv) && four(m.ra, m.rvf, m.raf, m.num)
+        && finite(m.den) && above(m.j) && above(m.den) && at_most(&constant(0, 0), &decode(m.t))
+}
+
+#[total]
+fn read(m: &Shared, t: &D) -> Result<State, Error>
+    requires { t.now.1 ≤ 1074 }
+    ensures { specs.Read m.now t.now.0 result }
+{
+    if !formed(m) {
+        return Err(Error::InvalidInput);
+    }
+    let j = decode(m.j);
+    let den = decode(m.den);
+    let x = exact(m, &j, t);
+    let a = match rounded(&x.0, &den).0 {
+        Some(a) => a,
+        None => return Err(Error::InvalidInput),
+    };
+    let v = match rounded(&x.1, &times(&den, &j)).0 {
+        Some(v) => v,
+        None => return Err(Error::InvalidInput),
+    };
+    let p = match rounded(&x.2, &times(&den, &square(&j))).0 {
+        Some(p) => p,
+        None => return Err(Error::InvalidInput),
+    };
+    Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) })
+}
+
+#[total]
+fn time(t: u64) -> bool
+    ensures { result ≡ true → specs.Time t }
+    ensures back { result ≡ false → ¬ (specs.Time t) }
+{
+    finite(t) && at_most(&constant(0, 0), &decode(t))
+}
+
+/// The state at the time t ≥ 0, each number rounded toward zero. An error for words that are not such a motion, for a
+/// time that is negative or not finite, and for a state too large for binary64.
+#[total]
+pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
+    ensures exact { specs.Sampled m.now t result }
+{
+    let bits = t.to_bits();
+    if !time(bits) {
+        return Err(Error::InvalidInput);
+    }
+    read(m, &decode(bits))
+}
+
+/// The state at the time count · cycle, a product that is not rounded.
+#[total]
+pub fn sample_cycle(m: &Shared, count: u64, cycle: f64) -> Result<State, Error>
+    ensures exact { specs.SampledCycle m.now count cycle result }
+{
+    let bits = cycle.to_bits();
+    if !time(bits) {
+        return Err(Error::InvalidInput);
+    }
+    read(m, &times(&constant(count, 0), &decode(bits)))
+}

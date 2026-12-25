@@ -1,5 +1,5 @@
 -- What the stop promises: brake's profile read as a trajectory of this library, and what it keeps to.
-from RattleGenerated.Prelude use Err, Ok, Result, ⊤, ◌⊎◌
+from RattleGenerated.Prelude use Err, Ok, Result, eqb, false, ⊤, ◌≡◌, ◌⊎◌
 from RattleFloats.Ieee use Float, binary64, fits, lt
 from RattleFloats.Value use underflow_error, unit_error, val
 from RattleTriples.Tests use T
@@ -9,10 +9,13 @@ from reals.Rational.Rat use ℚ, abs, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌
 from Rattle.motion.types use
     Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use
-    value, Finite, Limit, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v, full, initial,
+    value, Finite, Limit, Holds, Zero, flag, infinity, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v, full, initial,
     phase
 from Rattle.brake.specs use
-    Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long, Residual, zero, Finite as Sized
+    Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long, Residual, zero, Finite as Sized,
+    answered
+from Rattle.motion.specs.Swept use swept
+from Rattle.brake.types use motion-Error, TrajectoryDuration as BLong
 
 abbrev pub still : input-State
 still = record { p = zero; v = zero; a = zero; }
@@ -35,7 +38,7 @@ abbrev pub Inside : input-State → input-Limits → Type 0
 Inside s l = Finite (to_bits s.p) × Valid s.v s.a l.v_max l.a_max l.j_max
 
 -- What brake proves of its profile, the least stop time among it, and that it brakes at full jerk to rest, however slow
--- the axis is.
+-- the axis is. The last clause names the profile: it is the one that brake's spec computes from the state and the limits.
 abbrev pub Braked : input-State → input-Limits → Profile → Type 1
 Braked s l q =
     Sized q × WithinLimits s.v s.a l.v_max l.a_max l.j_max q
@@ -45,10 +48,15 @@ Braked s l q =
     × Optimal s.v s.a l.v_max l.a_max l.j_max q
     × Stopped s.v s.a l.j_max q
     × FullJerk l.j_max q
+    × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Ok q)
 
 -- The speed limit is in [1e-6, 1e9). Velocity control does not read it, so a stop checks it itself.
 abbrev pub Limited : input-Limits → Type 0
 Limited l = Limit (to_bits l.v_max)
+
+-- From no acceleration under a jerk limit `Planned` allows the rows of two solvers. A stop takes scurve's, and this names it.
+abbrev pub Takes : input-Input → Result sample-Trajectory input-Error → Type 0
+Takes i r = eqb (to_bits i.limits.j_max) infinity ≡ false → Zero (to_bits i.current.a) → r ≡ swept i
 
 -- Which solver answers: brake inside the limits, and velocity control to rest elsewhere. A speed limit
 -- out of range is refused, whatever the state: a stop that is not Inside is so for its state, or has no jerk limit.
@@ -56,13 +64,13 @@ abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory inp
 Stops s l (Ok tr) =
     Limited l
     × ◌⊎◌ {1, 1} (Inside s l × ((q : Profile) × Braked s l q × Carried s l q tr))
-        ((¬ (Inside s l)) × Planned (halt s l) (Ok tr))
+        ((¬ (Inside s l)) × Planned (halt s l) (Ok tr) × Takes (halt s l) (Ok tr))
 Stops s l (Err InvalidInput) =
-    ◌⊎◌ {0, 1} (¬ (Limited l)) (Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err InvalidInput))
+    ◌⊎◌ {0, 1} (¬ (Limited l)) (Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err InvalidInput) × Takes (halt s l) (Err InvalidInput))
 Stops s l (Err TrajectoryDuration) =
     Limited l
-    × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max)
-        ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration))
+    × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Err BLong))
+        ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration) × Takes (halt s l) (Err TrajectoryDuration))
 
 -- The size of this stop: the initial velocity with what the initial acceleration still adds to it, and the initial and
 -- the peak acceleration. Next to a high limit both can be tiny.

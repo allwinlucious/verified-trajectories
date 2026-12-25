@@ -1,13 +1,13 @@
 -- What the C functions of include/motion_joints_controller.h promise: the contract of the loop for several joints, for the
 -- controller that the caller's memory stands for.
 from RattleGenerated.Prelude use
-    Err, Lift, List, None, Ok, Option, Result, Some, [], take, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
+    Err, Lift, List, None, Ok, Option, Result, Some, [], take, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
 from RattleFloats.Ieee use Float
 from Rattle.controller.types use control-Output, Stopping
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
 from Rattle.joint_loop.specs use Arrived, Built, Each, Limited, Sound, Stopped, Updates, Within, released
 from Rattle.joint_modes.types use joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off
-from Rattle.motion_ffi.specs.Joints use Asks, Places, Unasked, joint-code, place
+from Rattle.motion_ffi.specs.Joints use Asks, Places, Unasked, joint-code, none, pack, place
 from Rattle.motion_ffi.specs.Online use Read, Same, control-code, flag-code, given, mode-code
 from Rattle.motion_ffi.types use
     joints-Entry, joints-Joints, joints_online-Bounds, joints_online-Cell, joints_online-Cycles, joints_online-Memory, online-Cycle
@@ -31,7 +31,7 @@ entry j = record {
   }
 
 abbrev pub cell : several-Held → joints_online-Cell
-cell h = record { joint = entry h.joint; trajectory = h.trajectory; count = h.count; }
+cell h = record { joint = entry h.joint; motion = pack h.motion; count = h.count; }
 
 -- The memory that stands for a controller, all 32 places of it.
 abbrev pub stored : several-Controller → joints_online-Memory
@@ -48,18 +48,22 @@ abbrev pub Reads : List joints-Entry → ℕ → Result (List joints-Joint) ℕ 
 Reads es n (Ok js) = Asks es (take n js)
 Reads es n (Err i) = Unasked es i
 
--- Why a request asks for no joints, and the place that the caller gets: it is null, its count is not from 1 to 32, or an entry has
--- a mode or a control that does not exist.
+-- The two settings of `motion_plan_joints`, which the loop does not have, are 0.
+abbrev pub Unset : joints-Joints → Type 0
+Unset q = (none q.min_duration ≡ true) × (none q.cycle ≡ true)
+
+-- Why a request asks for no joints, and the place that the caller gets: it is null, its count is not from 1 to 32, it has a
+-- setting, or an entry has a mode or a control that does not exist.
 abbrev pub Unheard : Option joints-Joints → ℕ → Type 0
 Unheard None at = at ≡ place None
 Unheard (Some q) at =
-    (((q.count ≡ 0) ⊎ (32 < q.count)) × (at ≡ place None))
-    ⊎ ((q.count ≤ 32) × ((n : ℕ) × Unasked (take q.count q.joints) n × (at ≡ place (Some n))))
+    (((q.count ≡ 0) ⊎ (32 < q.count) ⊎ (¬ (Unset q))) × (at ≡ place None))
+    ⊎ ((q.count ≤ 32) × Unset q × ((n : ℕ) × Unasked (take q.count q.joints) n × (at ≡ place (Some n))))
 
 -- The joints that a request asks for.
 abbrev pub Heard : Option joints-Joints → List joints-Joint → Type 0
 Heard None js = ⊥
-Heard (Some q) js = (0 < q.count) × (q.count ≤ 32) × Asks (take q.count q.joints) js
+Heard (Some q) js = (0 < q.count) × (q.count ≤ 32) × Unset q × Asks (take q.count q.joints) js
 
 abbrev pub Asked : Option joints-Joints → Result (List joints-Joint × ℕ) ℕ → Type 0
 Asked q (Ok (js, n)) = (n ≤ 32) × Heard q (take n js)

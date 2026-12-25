@@ -14,7 +14,8 @@ arithmetic and their search for the three phase durations are one library. The j
 | [src/jump.rt](src/jump.rt) | the exact tests that accept an answer next to a jump of the least time, proved |
 | [src/guess.rt](src/guess.rt) | floating-point guesses, **nothing claimed** |
 | [specs/Lib.antt](specs/Lib.antt) | the decoding of a binary64 word, `Bracket` and `Picked`, what an enclosure says (`Close`) and an answer that may be missing (`Known`) |
-| [specs/Search.antt](specs/Search.antt), [lemmas/Search.antt](lemmas/Search.antt) | the probe rule of the searches as a function, the number of its probes, and the proof that it is at most 93. `recovery`, `multi_axis` and `determinism_and_steps` use it; the search of this crate does not count yet |
+| [specs/Search.antt](specs/Search.antt), [lemmas/Search.antt](lemmas/Search.antt) | the probe rule of the searches as a function, the number of its probes, and the proof that it is at most 93. `recovery`, `multi_axis` and `determinism_and_steps` use it, and so does the search of this crate, which returns its count. `solve_counted` adds up the counts of a solve; `solve` drops them |
+| [lemmas/Once.antt](lemmas/Once.antt) | a bracket holds one word, so `Picked` and `Chosen` leave one answer |
 
 ## Arithmetic
 

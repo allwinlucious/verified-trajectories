@@ -3,8 +3,7 @@
 [`check::fixed`](src/check.rt) moves one joint from `(0, v0, a0)` to `(D, vf, af)` in exactly the duration `T`, under limits
 `V, A, J` on speed, acceleration and jerk, or says that this can't be done.
 [spec/fixed-duration-general.md](../../spec/fixed-duration-general.md) says in words what [`specs/Contract.antt`](specs/Contract.antt)
-says in AnTT. Everything is proved: no axioms, no unproved modules. [`fixed_duration`](../fixed_duration/NOTES.md) is the
-older solver for zero acceleration at both ends.
+says in AnTT. Everything is proved: no axioms, no unproved modules.
 
 **The answer** is a limit `P` on the acceleration that the motion needs, a weight `m` in `[0, 1]`, and two rows: the motion of
 the duration `T` within `P` that goes least far, and the one that goes furthest. The joint drives `1 − m` times the first plus `m`

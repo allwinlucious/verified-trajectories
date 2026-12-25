@@ -45,11 +45,11 @@ class Problems(unittest.TestCase):
         self.assertEqual(checker.problems(joints, want, want), [])
         self.refused(joints, want[::-1], want)
         self.refused(joints, want[:1], want)
-        self.refused(joints, "CommonDuration", want)
+        self.refused(joints, "NoLine", want)
         self.refused(joints, "SpeedLimit", want)
-        self.assertEqual(checker.problems(joints, "CommonDuration", {"CommonDuration"}), [])
-        self.refused(joints, want, {"CommonDuration"})
-        self.refused(joints, "InvalidInput", {"CommonDuration"})
+        self.assertEqual(checker.problems(joints, "NoLine", {"NoLine"}), [])
+        self.refused(joints, want, {"NoLine"})
+        self.refused(joints, "InvalidInput", {"NoLine"})
 
     def test_a_joint_that_passes_its_speed_limit_after_its_end(self):
         ends = REST._replace(target=(0.5, 0.0, 0.5), mode="independent")
@@ -72,7 +72,7 @@ class Named(unittest.TestCase):
 
     def right(self, name, at, joints, own=None):
         answers = iter(own or [object()] * len(joints))
-        with mock.patch.object(checker, "alone", lambda joint: next(answers)):
+        with mock.patch.object(checker, "alone", lambda joint: next(answers, object())):
             return checker.named_problems(joints, checker.Refusal(name, at)) == []
 
     def test_an_error_of_one_joint(self):
@@ -87,23 +87,80 @@ class Named(unittest.TestCase):
         self.assertFalse(self.right("TrajectoryDuration", 0, [REST, REST]))
         self.assertFalse(self.right("TrajectoryDuration", None, [REST]))
 
-    def test_a_common_duration(self):
+    def test_a_line(self):
         moving, line = REST._replace(current=(0, 0.1, 0)), REST._replace(mode="line")
+        along = moving._replace(mode="line")
         there = REST._replace(target=(0, 0, 0), mode="line")
-        for joints, named in (([REST, moving, REST], {1}), ([REST, line], {0, 1}), ([line, moving, REST], {0, 1, 2}), ([REST, moving, there, REST], {1}),
-                              ([REST, moving._replace(mode="independent"), line], {0, 2})):
+        x = along.target[0] - along.current[0]
+        twice = along._replace(current=(1, -0.05, 0), target=(1 - x / 2, 0, 0))  # half as fast, in the other direction
+        back = twice._replace(target=(1 + x / 2, 0, 0))
+        for joints, named in (([REST, moving, REST], ()), ([REST, line], ()), ([line, line], ()), ([line, along, REST], {0}),
+                              ([line, REST, line, there], ()), ([along, there, REST], ()),
+                              ([along, along, REST], ()), ([along, REST, twice], ()), ([along, REST, back], {2})):
             for at in (None, 0, 1, 2, 3):
                 with self.subTest(joints=joints, at=at):
-                    self.assertEqual(self.right("CommonDuration", at, joints), at in named)
+                    self.assertEqual(self.right("NoLine", at, joints), at in named)
+
+    def test_the_reference_without_a_motion(self):
+        along = REST._replace(current=(0, 0.1, 0), mode="line")
+        for answer, names in ((checker.Refusal("InvalidInput"), [0]), (object(), [])):
+            with mock.patch.object(checker, "alone", lambda joint: answer):
+                self.assertEqual(checker.line_fault([along, along]), names)
+
+    def test_the_share_of_the_way(self):
+        joints = [REST._replace(current=(0, 0.1, 0), mode="line")] * 2
+
+        class Off(Glide):
+            def sample(self, t):
+                state = super().sample(t)
+                return state._replace(p=state.p * (1 + 1e-9))
+        same = Glide((0, 0.1, 0), duration=1.0)
+        self.assertEqual(checker.line_problems(joints, [same, same], 1.0), [])
+        self.assertNotEqual(checker.line_problems(joints, [same, Off((0, 0.1, 0), duration=1.0)], 1.0), [])
 
     def test_a_speed_limit_names_the_first_joint_that_passes_it(self):
         ends = REST._replace(target=(0.5, 0.0, 0.5), mode="independent")
         joints = [REST, ends, ends, REST._replace(mode="independent")]
         planned = [Glide(duration=1.0), Glide(duration=1.0), Glide(duration=1.0), Glide(duration=9.0)]
-        with mock.patch.object(checker, "expected", lambda joints: planned):
+        with mock.patch.object(checker, "expected", lambda joints, pace: planned):
             for at in (None, 0, 1, 2, 3):
                 with self.subTest(at=at):
                     self.assertEqual(self.right("SpeedLimit", at, joints), at == 1)
+
+
+class States(unittest.TestCase):
+    """The states of one motion of a group."""
+
+    def wrong(self, joint, state, duration=1.0, held=None):
+        class Move(Glide):
+            def sample(self, t):
+                return super().sample(t) if t < duration else motion.State(*(held or joint.target))
+        return checker.motion_problems(joint, Move(state, duration), duration)
+
+    def test_right_and_wrong_motions(self):
+        joint = Joint((0, 0.5, 1), (1, 1.5, 1), 2, 2, 5)
+        self.assertEqual(self.wrong(joint, joint.current), [])
+        self.assertTrue(self.wrong(joint, (0, 0.5, 0)))  # starts with another acceleration, and does not arrive
+        self.assertTrue(self.wrong(joint, joint.current, held=(1, 1.5, 0)))
+        self.assertTrue(self.wrong(joint._replace(v_max=1.4), joint.current))
+        self.assertTrue(self.wrong(joint._replace(a_max=0.9), joint.current))
+        self.assertTrue(self.wrong(joint._replace(target=(1.001, 1.5, 1)), joint.current))
+
+    def test_a_motion_that_waits_and_jumps(self):
+        joint = Joint((0, 0, 0), (1, 0, 0), 2, 9, 99)
+        class Still(Glide):
+            def sample(self, t):
+                return motion.State(0.0 if t < 1 else 1.0, 0.0, 0.0)
+        self.assertTrue(checker.motion_problems(joint, Still(duration=1.0), 1.0))
+
+    def test_a_shorter_duration(self):
+        blocked = [Joint((0, 1, 0), (0, 1, 0), 1, 1), Joint((0, 0, 0), (1, 0, 0), 1, 1)]
+        self.assertFalse(checker.shorter(blocked, {}, 4.0))
+        self.assertTrue(checker.shorter(blocked, {}, 4.1))
+        self.assertFalse(checker.shorter(blocked, {"cycle": 0.5}, 4.0, 8))
+        self.assertTrue(checker.shorter(blocked, {"cycle": 0.5}, 4.5, 9))
+        self.assertFalse(checker.shorter(blocked, {"min_duration": 5.0}, 5.0))
+        self.assertTrue(checker.shorter(blocked, {}))
 
 
 class Groups(unittest.TestCase):

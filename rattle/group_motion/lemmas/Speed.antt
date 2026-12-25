@@ -1,0 +1,123 @@
+-- A joint of a group in position control keeps to its speed limit up to 2·10⁻¹² of it, while it moves.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, ℕ, false, true, inl, inr, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌%◌, ◌⊎◌
+from Rattle.any_joints.types use Jerky, Plain, Mix, Level
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use Asked, JointV, MotionV, placed, Valid, Written
+from Rattle.motion.specs use Effective, over, Relaxed, Settled, Zero
+from Rattle.motion.specs.Lemmas.Facts use leb_no
+from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-pos, relaxed-some, settled-some
+from Rattle.motion.specs.Lemmas.Raised use relaxed-bound, relaxed-nonneg, settled-bound
+from Rattle.motion.specs.Lemmas.Words use value-one, zero-of, zero-word
+from Rattle.motion.types use input-Input
+from Rattle.ramps.specs use Limit
+from Rattle.shared_motion.specs use advance, along, arrived, Ends, exact, Formed, Inside, KeepsPositionPlain, KeepsVelocityJerk, Levelled, ONE, scaled, Size, spare, times-den, value, whole
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false≢true
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- V (1 + 2·10⁻¹²)
+abbrev pub most : input-Input → ℚ
+most i = over 2 (10 ^ 12) (value (to_bits i.limits.v_max))
+
+abbrev pub Sped : input-Input → sample-Shared → Type 0
+Sped i m =
+    Formed m × (Q0 ≼ value (to_bits i.limits.v_max))
+    × Size (value (to_bits i.target.v)) (most i)
+    × (value m.vf ≡ value (to_bits i.target.v)) × (value m.af ≡ value (to_bits i.target.a))
+    × ((t : ℚ) → Q0 ≺ t → t ≺ value m.t → Size (exact m t).1 (value m.den ⊠ value m.j ⊠ most i))
+
+pub wide : (x a b : ℚ) → Size x a → a ≼ b → Size x b
+wide x a b s more = (lin (s.0 & more) (reify atom) unfold follows in tt, lin (s.1 & more) (reify atom) unfold follows in tt)
+
+-- A limit that is not negative, whose raised form is above 0.
+from-raised : (V r x : ℚ) → Q0 ≺ r → r ≼ over 12 (10 ^ 13) V → Q0 ≼ V
+from-raised V r x pos up = lin (total _ _ pos & up) (reify atom) unfold follows in tt
+
+moves : (m : sample-Shared) (a v W : ℚ) → Formed m → m.den ≡ ONE → Inside m a v → v ≼ W
+    → (t : ℚ) → Q0 ≺ t → t ≺ value m.t → Size (exact m t).1 (value m.den ⊠ value m.j ⊠ W)
+moves m a v W f one inside up t t0 t1 =
+    let j0 : Q0 ≼ value m.j = total _ _ f.8 in
+    let s0 : Q0 ≼ value m.j ⊠ t = lin (j0 ✕ total _ _ t0) (reify atom) unfold follows in tt in
+    let s1 : value m.j ⊠ t ≼ whole m = lin (j0 ✕ total _ _ t1) (reify atom) unfold follows in tt in
+    let den : value m.den ≡ 1 // 1 = ap value one ∙ value-one in
+    let here : exact m t ≡ along m (value m.j ⊠ t) = 
+        ap (λ b. cond b (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0))) (cond (leb (value m.t) t) (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (along m (value m.j ⊠ t))))
+          (leb_no t Q0 t0)
+        ∙ ap (λ b. cond b (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (along m (value m.j ⊠ t))) (leb_no (value m.t) t t1) in
+    let b : value m.j ⊠ v ≼ value m.den ⊠ value m.j ⊠ W =
+        subst (λ d. value m.j ⊠ v ≼ d ⊠ value m.j ⊠ W) (sym den) (lin (j0 ✕ up) (reify atom) unfold follows in tt) in
+    subst (λ x. Size x.1 (value m.den ⊠ value m.j ⊠ W)) (sym here) (wide _ _ _ (inside (value m.j ⊠ t) s0 s1).1 b)
+
+-- The raised speed limits.
+speed-raised : (u b vm j c v : ℕ) → u <ₙ 2 ^ 64 → Limit vm → Limit j → Limit v → Relaxed u vm c → Settled u b vm j c v
+    → value v ≼ over 12 (10 ^ 13) (value vm)
+speed-raised u b vm j c v small lvm lj lv r s =
+    let V0 : Q0 ≼ value vm = total _ _ (limit-pos vm lvm) in
+    settled-bound u b vm j c v (limit-pos j lj) lvm.0 (relaxed-bound u vm c small (relaxed-nonneg u vm c small V0 r) r) (limit-pos v lv) (limit-low v lv) s
+
+-- The target speed is within the limit, too.
+pub aims : (i : input-Input) (q : JointV) → to_bits i.current.v <ₙ 2 ^ 64 → placed i ≡ true → Asked i q → Valid q → Size (value (to_bits i.target.v)) (most i)
+aims i (Jerky (d, u, b, w, f, v, a, j)) su at h ok =
+    let V = value (to_bits i.limits.v_max) in
+    let lj : Limit (to_bits i.limits.j_max) = subst Limit h.11 ok.10 in
+    let up : value v ≼ over 12 (10 ^ 13) V =
+        speed-raised (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) h.10.1.0 v su h.4 lj ok.8 h.10.1.1 h.10.1.2 in
+    let V0 : Q0 ≼ V = total _ _ (limit-pos (to_bits i.limits.v_max) h.4) in
+    subst (λ x. Size (value x) (most i)) h.8 (wide _ _ _ (ok.12.0, ok.12.1) (lin (up & V0) (reify atom) unfold follows in tt))
+aims i (Plain (true, p, q, u, w, l, r)) su at h ok = absurd (false≢true (sym h.1 ∙ at))
+aims i (Plain (false, p, q, u, w, l, r)) su at (fin, inr h) ok = absurd (false≢true (sym h.0 ∙ at))
+aims i (Plain (false, p, q, u, w, l, r)) su at (fin, inl h) ok =
+    let V = value (to_bits i.limits.v_max) in
+    let V0 : Q0 ≼ V = total _ _ (limit-pos (to_bits i.limits.v_max) h.8) in
+    let up : value l ≼ over 1 (10 ^ 12) V = relaxed-bound (to_bits i.current.v) (to_bits i.limits.v_max) l su (total _ _ (limit-pos l ok.2)) h.6 in
+    subst (λ x. Size (value x) (most i)) h.5 (wide _ _ _ (ok.5.0, ok.5.1) (lin (up & V0) (reify atom) unfold follows in tt))
+
+pub sped : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → to_bits i.current.v <ₙ 2 ^ 64 → to_bits i.target.a <ₙ 2 ^ 64
+    → placed i ≡ true → Asked i q → Valid q → Written i t q p m → Sped i m
+sped i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) m su sf at h ok g = absurd g
+sped i t (Plain (true, p, q, u, w, l, r)) x m su sf at h ok g = absurd (false≢true (sym h.1 ∙ at))
+sped i t (Plain (false, p, q, u, w, l, r)) (Mix x) m su sf at h ok g = absurd g
+sped i t (Plain (false, p, q, u, w, l, r)) (Level x) m su sf at (fin, inr h) ok g = absurd (false≢true (sym h.0 ∙ at))
+sped i t (Plain (false, p, q, u, w, l, r)) (Level x) m su sf at (fin, inl h) ok g =
+    let V = value (to_bits i.limits.v_max) in
+    let g' = subst (λ b. cond b
+          (Levelled 2 t r x m × Ends m p u 0 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x m × Formed m)
+          (Levelled 1 t r x m × Ends m (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x m × Formed m)) at g in
+    let l0 : Q0 ≼ value l = total _ _ (limit-pos l ok.2) in
+    let up : value l ≼ over 1 (10 ^ 12) V = relaxed-bound (to_bits i.current.v) (to_bits i.limits.v_max) l su l0 h.6 in
+    let V0 : Q0 ≼ V = lin (l0 & up) (reify atom) unfold follows in tt in
+    let more : value l ≼ most i = lin (up & V0) (reify atom) unfold follows in tt in
+    let W : Size (value w) (value l) = (ok.5.0, ok.5.1) in
+    (g'.3, V0, subst (λ x. Size (value x) (most i)) h.5 (wide _ _ _ W more), ap value (g'.1.4 ∙ h.5),
+     ap value g'.1.5 ∙ zero-word ∙ sym (zero-of (to_bits i.target.a) sf h.1.1),
+     moves m (value r) (value l) (most i) g'.3 g'.0.5.6 g'.2.0 more)
+sped i t (Jerky (d, u, b, w, f, v, a, j)) (Mix (c, part, low, high)) m su sf at h ok g =
+    let V = value (to_bits i.limits.v_max) in
+    let lj : Limit (to_bits i.limits.j_max) = subst Limit h.11 ok.10 in
+    let up : value v ≼ over 12 (10 ^ 13) V =
+        speed-raised (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) h.10.1.0 v su h.4 lj ok.8 h.10.1.1 h.10.1.2 in
+    let V0 : Q0 ≼ V = total _ _ (limit-pos (to_bits i.limits.v_max) h.4) in
+    let more : value v ≼ most i = lin (up & V0) (reify atom) unfold follows in tt in
+    let more' : value v ⊞ spare v ≼ most i = lin (up & V0) (reify atom) unfold follows in tt in
+    let W : Size (value w) (value v) = (ok.12.0, ok.12.1) in
+    (g.2, V0, subst (λ x. Size (value x) (most i)) h.8 (wide _ _ _ W more), ap value (g.0.4.4 ∙ h.8), ap value (g.0.4.5 ∙ h.9),
+     moves m (value a) (value v ⊞ spare v) (most i) g.2 g.0.5.6 g.1.0 more')
+
+-- Every motion that is written can be sampled.
+pub written-formed : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Written i t q p m → Formed m
+written-formed i t (Jerky (d, u, b, w, f, v, a, j)) (Mix (c, part, low, high)) m g = g.2
+written-formed i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) m g = absurd g
+written-formed i t (Plain (true, p, q, u, w, l, r)) (Level x) m g = g.3
+written-formed i t (Plain (false, p, q, u, w, l, r)) (Level x) m g = either (placed i) g
+  where
+    either : (b : Bool) → cond b
+          (Levelled 2 t r x m × Ends m p u 0 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x m × Formed m)
+          (Levelled 1 t r x m × Ends m (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x m × Formed m) → Formed m
+    either true h = h.3
+    either false h = h.3
+written-formed i t (Plain (true, p, q, u, w, l, r)) (Mix x) m g = absurd g
+written-formed i t (Plain (false, p, q, u, w, l, r)) (Mix x) m g = absurd g

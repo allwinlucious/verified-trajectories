@@ -1,0 +1,104 @@
+#![dialect(Rattle)]
+
+// Joints in any state of motion that arrive together. spec/group-motion.md states what `together` promises.
+
+use crate::ask::{ask, write};
+use any_joints::step::{Joint, Motion};
+use durations::plan::{Answer, Error as Refusal, cycles, minimum};
+use motion::input::{Error, Input};
+use shared_motion::sample::Shared;
+
+/// Which common duration is wanted.
+#[derive(Copy, Clone, Drop)]
+pub enum Pace {
+    /// The shortest one.
+    Fastest,
+    /// The shortest one of at least this many seconds.
+    AtLeast(f64),
+    /// The fewest whole control cycles of the first length that last at least the second one.
+    Cycles((f64, f64)),
+}
+
+/// Why there is no answer, and the place of the joint that caused it. `None` if it is not about one joint.
+#[derive(Copy, Clone, Drop)]
+pub struct Fault {
+    pub error: Error,
+    pub joint: Option<usize>,
+}
+
+/// One common duration, and the motion of each joint in it.
+#[derive(Drop)]
+pub struct Plan {
+    /// The number of control cycles for `Cycles`, otherwise 0.
+    pub cycles: u64,
+    /// The word of the duration in seconds.
+    pub duration: u64,
+    pub motions: Vec<Shared>,
+}
+
+#[total]
+pub(crate) fn questions(inputs: &[Input]) -> Result<Vec<Joint>, usize>
+    ensures { specs.Questions inputs.now result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < inputs.len() {
+        match ask(&inputs[i]) {
+            None => return Err(i),
+            Some(q) => out.push(q),
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+#[total]
+fn answered<level l>(joints: &[Joint], pace: Pace) -> Result<Answer, Refusal>
+    where l >= 1, logic l
+    ensures { specs.Answered joints.now pace result }
+{
+    match pace {
+        Pace::Fastest => minimum(joints, 0),
+        Pace::AtLeast(m) => minimum(joints, m.to_bits()),
+        Pace::Cycles((c, m)) => cycles(joints, m.to_bits(), c.to_bits()),
+    }
+}
+
+#[total]
+fn motions<level l>(inputs: &[Input], t: u64, joints: &[Joint], found: &[Motion]) -> Vec<Shared>
+    where l >= 1, logic l
+    requires { specs.Solves t inputs.now joints.now found.now × (t ≤ specs.last) }
+    ensures { specs.Writes t inputs.now joints.now found.now result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < inputs.len() {
+        out.push(write(&inputs[i], t, joints[i], found[i]));
+        i += 1;
+    }
+    out
+}
+
+/// All joints start at once and arrive at once, after exactly the same duration.
+#[total]
+pub fn together<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures { specs.Together inputs.now pace result }
+{
+    let joints = match questions(inputs) {
+        Ok(joints) => joints,
+        Err(i) => return Err(Fault { error: Error::InvalidInput, joint: Some(i) }),
+    };
+    match answered(&joints, pace) {
+        Err(Refusal::InvalidInput) => Err(Fault { error: Error::InvalidInput, joint: None }),
+        Err(Refusal::TrajectoryDuration) => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+        Ok(r) => {
+            let out = motions(inputs, r.1, &joints, &r.2);
+            let count = match pace {
+                Pace::Cycles(_) => r.0,
+                _ => 0,
+            };
+            Ok(Plan { cycles: count, duration: r.1, motions: out })
+        }
+    }
+}

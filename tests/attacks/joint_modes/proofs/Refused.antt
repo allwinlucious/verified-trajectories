@@ -1,16 +1,19 @@
--- What the contract of `plan_joints` refuses, for every program and every list of joints.
+-- What the contract of `plan_joints_at` refuses, for every program, every list of joints and every setting.
 from Prim.Native.Nat use suc, zero as nought
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, List, None, Ok, Option, Some, [], eqb, false, length, true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
+    Bool, Err, Lift, List, None, Ok, Option, Some, [], eqb, false, length, true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌+◌ as ◌⊕◌, ◌⊎◌
+from Rattle.group_motion.specs use Arranged, leads, lines, some-jerky, Straight, Strays
+from Rattle.group_motion.types use AtLeast, Cycles, Fastest as Soonest, InvalidInput as Refused-group, Line as Unlined, TrajectoryDuration as Longer-group, group-Pace, group-Plan, line-Member
 from Rattle.joint_modes.specs use
-    Alone, AloneAs, Alones, Drifts, Fastest, Leaves-one, Motions, None-leaves, Planned, Some-leaves, All-slow, Bounded, axis, dealt, grouped,
-    Kept, is-position, grouped-as, head-or, members, on-line, resting, tail, there, together, zero
+    Alone, AloneAs, Alones, Drifts, Fastest, Keeps-shared, Kept, is-position, lonely, no-group, rests, Place, Leaves-one, Motions, None-leaves, Planned, Some-leaves, All-slow, Bounded, axis, crowd,
+    dealt, free, grouped, grouped-as, head-or, members, on-line, owns, resting, shares, tail, there, together, zero
 from Rattle.joint_modes.types use
-    joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, CommonDuration, SpeedLimit, joints-Error, joints-Fault
-from Rattle.motion.specs use Always, Scale, a-target, exact, infinity, v-start, value
+    joints-Joint, joints-Mode, joints-Plan, motion-Motion, Own as Single, Shared, Time, IfNecessary, Line as OnLine, Independent, Off, InvalidInput, Line as NoLine, SpeedLimit, joints-Error, joints-Fault
+from Rattle.motion.specs use Always, Scale, a-target, exact, infinity, p-target, v-start, v-target, value
+from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
-from Rattle.motion.types use input-Input, sample-Trajectory
+from Rattle.motion.types use input-Error, input-Input, InvalidInput as Refused, TrajectoryDuration as Longer, sample-Trajectory
 from Rattle.core.specs.Numbers.F64 use to_bits
 from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌≤◌ as ◌≼◌
 from std.Bool use Bool-discrete, cond, not, false≢true
@@ -25,41 +28,73 @@ nothing n x at = grind (at)
 abbrev fault : joints-Error → Option ℕ → joints-Fault
 fault e n = record { error = e; joint = n }
 
--- ---- A group that can be planned is not refused with CommonDuration, and neither is a single joint.
+alone-line : (m : joints-Mode) (i : input-Input) → AloneAs m i (Err NoLine) → ⊥
+alone-line Off i h = h.lower
+alone-line Time i h = h.lower
+alone-line OnLine i h = h.lower
+alone-line IfNecessary i h = h.lower
+alone-line Independent i h = h.lower
+
+-- No joint has the error Line alone.
+no-line-alone : (j : joints-Joint) → Alone j (Err NoLine) → ⊥
+no-line-alone j h = alone-line j.mode j.input h
+
+-- ---- The error Line is only given to a group with several joints on the line that plan_axes does not take.
+
+two-lines : (js : List joints-Joint) (pace : _) (n : Option ℕ) → Planned js pace (Err (fault NoLine n))
+    → (1 < lines (crowd js)) × (rests js pace ≡ false)
+two-lines js pace n (inl h) = absurd (grind (h.lower))
+two-lines js pace None (inr (inl h)) = absurd h.lower
+two-lines js pace (Some n) (inr (inl (j, _, h))) = absurd (no-line-alone j h)
+two-lines js pace n (inr (inr (_, _, inl (Refused, is, _, _, _)))) = absurd (grind (is))
+two-lines js pace n (inr (inr (_, _, inl (Longer, is, _, _, _)))) = absurd (grind (is))
+two-lines js pace n (inr (inr (_, _, inr (Refused-group, is, _, _)))) = absurd (grind (is))
+two-lines js pace n (inr (inr (_, _, inr (Longer-group, is, _, _)))) = absurd (grind (is))
+two-lines js pace None (inr (inr (_, _, inr (Unlined, _, other, h)))) = absurd h.lower
+two-lines js pace (Some n) (inr (inr (_, _, inr (Unlined, _, other, (k, _, h))))) = (h.lower.0, other)
+
+pub no-false-line : (js : List joints-Joint) (pace : _) (n : Option ℕ) → lines (crowd js) ≤ 1 → ¬ (Planned js pace (Err (fault NoLine n)))
+no-false-line js pace n few h = omega only (few, (two-lines js pace n h).0)
 
 pub no-escape : (js : List joints-Joint) (n : Option ℕ) (line : Bool) → together line js ≡ true
-    → ¬ (Planned js (Err (fault CommonDuration n)))
-no-escape js None line can h = h.lower
-no-escape js (Some n) true can (_, on, _, _, _) = false≢true (sym on ∙ can)
-no-escape js (Some n) false can (_, _, off, _, _) = false≢true (sym off ∙ can)
-
-pub one-is-planned : (js : List joints-Joint) (n : Option ℕ) → length (members js) ≤ 1
-    → ¬ (Planned js (Err (fault CommonDuration n)))
-one-is-planned js None one h = h.lower
-one-is-planned js (Some n) one (many, _, _, _, _) = omega only (many, one)
+    → ¬ (Planned js Soonest (Err (fault NoLine n)))
+no-escape js n true can h = grind_qf only (can, (two-lines js Soonest n h).1)
+no-escape js n false can h = grind_qf only (can, (two-lines js Soonest n h).1)
 
 -- ---- The joint that an error names is really the cause.
 
--- An error of one joint never names another, sound one: the named joint has no motion of its own, for that reason.
-pub named-is-refused : (js : List joints-Joint) (n : ℕ) → Planned js (Err (fault InvalidInput (Some n)))
-    → (j : joints-Joint) × (get_elem? js n ≡ Some j) × Alone j (Err InvalidInput)
-named-is-refused js n h = h
+on-line-named : (ms : List line-Member) (n : ℕ) → Strays ms n → (m : line-Member) × (get_elem? ms n ≡ Some m) × (m.line ≡ true)
+on-line-named ms n (many, _, (c, k, r, leading, why)) = elim why [
+    | inl off ↦ (off.0, off.1, off.2)
+    | inr (same, _) ↦ (r, ap (get_elem? ms) (sym same) ∙ leading.0.0, on (some-jerky ms) leading.0.1)
+  ]
+  where
+    on : (b : Bool) → leads b r ≡ true → r.line ≡ true
+    on b h = grind (h)
 
--- A joint that goes from rest to rest is named for CommonDuration only if another joint of the group is on the other side of
--- the line.
-pub named-strays : (js : List joints-Joint) (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j → resting j.input ≡ true
-    → Planned js (Err (fault CommonDuration (Some n)))
-    → (m : ℕ) × (k : joints-Joint) × (get_elem? js m ≡ Some k) × (grouped k ≡ true) × (on-line j ≡ not (on-line k))
-named-strays js n j at rest (_, _, _, _, (j', at', _, inl moves)) =
-    absurd (false≢true (sym moves ∙ ap (λ x. resting x.input) (some-injective _ _ (sym at' ∙ at)) ∙ rest))
-named-strays js n j at rest (_, _, _, _, (j', at', _, inr (m, k, there, in-group, other))) =
-    (m, k, there, in-group, ap on-line (some-injective _ _ (sym at ∙ at')) ∙ other)
+-- The joint that the error Line names has to stay on the line, and arrives with others.
+crowded : (js : List joints-Joint) (k n : ℕ) (m : _) → Place js k n → get_elem? (crowd js) k ≡ Some m
+    → (j : joints-Joint) × (get_elem? js n ≡ Some j) × (grouped j ≡ true) × (on-line j ≡ m.line)
+crowded js k n m (j, at, in-group, there) is = (j, at, in-group, ap (λ x. x.line) (some-injective _ _ (sym there ∙ is)))
 
--- An error without a joint is never one of a single joint: every joint has a motion of its own, or there is no joint.
-pub unnamed-is-shared : (js : List joints-Joint) → Planned js (Err (fault InvalidInput None))
-    → ◌⊎◌ {0, 1} (js ≡ []) ((own : List sample-Trajectory) × Alones js own)
-unnamed-is-shared js (inl empty) = inl empty
-unnamed-is-shared js (inr (_, _, own)) = inr own
+pub named-is-on-line : (js : List joints-Joint) (pace : _) (n : ℕ) → Planned js pace (Err (fault NoLine (Some n)))
+    → (j : joints-Joint) × (get_elem? js n ≡ Some j) × (grouped j ≡ true) × (on-line j ≡ true)
+named-is-on-line js pace n (inl h) = absurd (grind (h.lower))
+named-is-on-line js pace n (inr (inl (j, _, h))) = absurd (no-line-alone j h)
+named-is-on-line js pace n (inr (inr (_, _, inl (Refused, is, _, _, _)))) = absurd (grind (is))
+named-is-on-line js pace n (inr (inr (_, _, inl (Longer, is, _, _, _)))) = absurd (grind (is))
+named-is-on-line js pace n (inr (inr (_, _, inr (Refused-group, is, _, _)))) = absurd (grind (is))
+named-is-on-line js pace n (inr (inr (_, _, inr (Longer-group, is, _, _)))) = absurd (grind (is))
+named-is-on-line js pace n (inr (inr (_, _, inr (Unlined, _, _, (k, place, h))))) =
+    let found = on-line-named (crowd js) k h.lower in
+    let (j, at, in-group, same) = crowded js k n found.0 place found.1 in (j, at, in-group, same ∙ found.2)
+
+-- An error without a joint is about the empty list or a group: never about a list in which nobody has to wait for another one.
+pub unnamed-is-shared : (js : List joints-Joint) (pace : _) → Planned js pace (Err (fault InvalidInput None))
+    → ◌⊎◌ {0, 1} (js ≡ []) (((own : List motion-Motion) × Alones js own) × (lonely js pace ≡ false))
+unnamed-is-shared js pace (inl empty) = inl empty.lower.0
+unnamed-is-shared js pace (inr (inl h)) = absurd h.lower
+unnamed-is-shared js pace (inr (inr (own, group, _))) = inr (own, group)
 
 -- ---- A group that asks for the line gets it.
 
@@ -85,66 +120,82 @@ one-line (j ∷ js) on off =
     both true r a b = false≢true b
     both false r a b = false≢true a
 
-pub on-the-line : (js : List joints-Joint) (trs : List sample-Trajectory) → 1 < length (members js) → together true js ≡ true
-    → Planned js (Ok trs)
-    → (own : List sample-Trajectory) × (moved : List sample-Trajectory) × Alones js own
-      × PlannedAxes (members js) true (Ok moved) × (trs ≡ dealt js own moved)
-on-the-line js trs many on (inl few, _) = absurd (omega only (many, few.0))
-on-the-line js trs many on (inr (_, (true, own, moved, _, alone, planned, is)), _) = (own, moved, alone, planned, is)
-on-the-line js trs many on (inr (_, (false, own, moved, off, _, _, _)), _) = absurd (omega only (many, one-line js on off))
+pub on-the-line : (js : List joints-Joint) (p : joints-Plan) → 1 < length (members js) → together true js ≡ true
+    → Planned js Soonest (Ok p)
+    → (own : List motion-Motion) × (moved : List sample-Trajectory) × Alones js own
+      × PlannedAxes (members js) true (Ok moved) × (p.motions ≡ dealt js own (owns moved))
+on-the-line js p many on (inl few, _) = absurd (grind (many, few.0))
+on-the-line js p many on (inr (own, alone, _, inl (_, (true, _, (moved, planned, _, is)))), _) = (own, moved, alone, planned, is)
+on-the-line js p many on (inr (own, alone, _, inl (_, (false, off, _))), _) = absurd (omega only (many, one-line js on off))
+on-the-line js p many on (inr (own, alone, _, inr (other, _)), _) = absurd (grind_qf only (on, other))
+
+-- Several joints of any other group that asked for the line get motions on it, and no other. Lines.antt says what these are.
+pub not-off-the-line : (js : List joints-Joint) (pace : _) (p : joints-Plan) → 1 < lines (crowd js) → rests js pace ≡ false
+    → 1 < length (members js) → Planned js pace (Ok p)
+    → (own : List motion-Motion) × (g : group-Plan) × Straight (crowd js) pace g × (p.motions ≡ dealt js own (shares g.motions))
+not-off-the-line js pace p many other group (inl few, _) = absurd (grind (group, few.0))
+not-off-the-line js pace p many other group (inr (_, _, _, inl (soon, (true, on, _))), _) = absurd (grind_qf only (soon, on, other))
+not-off-the-line js pace p many other group (inr (_, _, _, inl (soon, (false, off, _))), _) = absurd (grind_qf only (soon, off, other))
+not-off-the-line js pace p many other group (inr (own, _, _, inr (_, (g, inl few, _, is))), _) = absurd (omega only (many, few.0))
+not-off-the-line js pace p many other group (inr (own, _, _, inr (_, (g, inr straight, _, is))), _) = (own, g, straight, is)
 
 -- ---- Every joint outside the group has its own motion, whatever the others do.
 
-abbrev Own : List joints-Joint → List sample-Trajectory → Type 1
+abbrev Lone : joints-Joint → motion-Motion → Type 1
+Lone j (Single tr) = Alone j (Ok tr)
+Lone j (Shared m) = Lift ⊥
+
+abbrev Own : List joints-Joint → List motion-Motion → Type 1
 Own [] [] = Lift ⊤
 Own [] (tr ∷ trs) = Lift ⊥
 Own (j ∷ js) [] = Lift ⊥
-Own (j ∷ js) (tr ∷ trs) = (grouped j ≡ false → Alone j (Ok tr)) × Own js trs
+Own (j ∷ js) (tr ∷ trs) = (grouped j ≡ false → Lone j tr) × Own js trs
 
-from-alones : (js : List joints-Joint) (trs : List sample-Trajectory) → Alones js trs → Own js trs
+from-alones : (js : List joints-Joint) (trs : List motion-Motion) → Alones js trs → Own js trs
 from-alones [] [] h = h
 from-alones [] (_ ∷ _) h = h
 from-alones (_ ∷ _) [] h = h
-from-alones (j ∷ js) (tr ∷ trs) h = ((λ _. h.0), from-alones js trs h.1)
+from-alones (j ∷ js) (Single tr ∷ trs) h = ((λ _. h.0), from-alones js trs h.1)
+from-alones (j ∷ js) (Shared m ∷ trs) h = absurd h.lower
 
-from-dealt : (js : List joints-Joint) (own moved : List sample-Trajectory) → Alones js own → Own js (dealt js own moved)
+from-dealt : (js : List joints-Joint) (own moved : List motion-Motion) → Alones js own → Own js (dealt js own moved)
 from-dealt [] [] moved h = h
 from-dealt [] (_ ∷ _) moved h = absurd h.lower
 from-dealt (_ ∷ _) [] moved h = h
-from-dealt (j ∷ js) (tr ∷ own) moved h =
-    ((λ out. subst (λ b. Alone j (Ok (cond b (head-or tr moved) tr))) (sym out) h.0), from-dealt js own _ h.1)
+from-dealt (j ∷ js) (Single tr ∷ own) moved h =
+    ((λ out. subst (λ b. Lone j (cond b (head-or (Single tr) moved) (Single tr))) (sym out) h.0), from-dealt js own _ h.1)
+from-dealt (j ∷ js) (Shared m ∷ own) moved h = absurd h.lower
 
-pub own-motions : (js : List joints-Joint) (trs : List sample-Trajectory) → Planned js (Ok trs) → Own js trs
-own-motions js trs (inl few, _) = from-alones js trs few.1
-own-motions js trs (inr (_, (line, own, moved, _, alone, _, is)), _) =
-    subst (λ xs. Own js xs) (sym is) (from-dealt js own moved alone)
+pub own-motions : (js : List joints-Joint) (pace : _) (p : joints-Plan) → Planned js pace (Ok p) → Own js p.motions
+own-motions js pace p (inl few, _) = from-alones js p.motions few.2
+own-motions js pace p (inr (own, alone, _, inl (_, (line, _, (moved, _, _, is)))), _) =
+    subst (λ xs. Own js xs) (sym is) (from-dealt js own _ alone)
+own-motions js pace p (inr (own, alone, _, inr (_, (g, _, _, is))), _) = subst (λ xs. Own js xs) (sym is) (from-dealt js own _ alone)
 
--- An independent joint takes the motion that `plan` promises.
-pub independent : (i : input-Input) (js : List joints-Joint) (tr : sample-Trajectory) (trs : List sample-Trajectory)
-    → Planned (record { mode = Independent; input = i } ∷ js) (Ok (tr ∷ trs)) → Fastest i (Ok tr)
-independent i js tr trs h =
-    (own-motions (record { mode = Independent; input = i } ∷ js) (tr ∷ trs) h).0 refl
+-- An independent joint takes the motion that `plan` promises, whatever the setting for the group is.
+pub independent : (i : input-Input) (js : List joints-Joint) (pace : _) (k : ℕ) (tr : sample-Trajectory) (ms : List motion-Motion)
+    → Planned (record { mode = Independent; input = i } ∷ js) pace (Ok (record { cycles = k; motions = Single tr ∷ ms })) → Fastest i (Ok tr)
+independent i js pace k tr ms h = (own-motions (record { mode = Independent; input = i } ∷ js) pace _ h).0 refl
 
 -- ---- A joint that is off goes on.
 
-pub off-goes-on : (i : input-Input) (js : List joints-Joint) (tr : sample-Trajectory) (trs : List sample-Trajectory)
-    → Planned (record { mode = Off; input = i } ∷ js) (Ok (tr ∷ trs)) → Drifts i tr
-off-goes-on i js tr trs h =
-    ((own-motions (record { mode = Off; input = i } ∷ js) (tr ∷ trs) h).0 refl).lower
+pub off-goes-on : (i : input-Input) (js : List joints-Joint) (pace : _) (k : ℕ) (tr : sample-Trajectory) (ms : List motion-Motion)
+    → Planned (record { mode = Off; input = i } ∷ js) pace (Ok (record { cycles = k; motions = Single tr ∷ ms })) → Drifts i tr
+off-goes-on i js pace k tr ms h = ((own-motions (record { mode = Off; input = i } ∷ js) pace _ h).0 refl).lower
 
 -- After t seconds its speed is v0 + a0 t, so it does not stand still if that is not 0.
-pub off-does-not-stop : (i : input-Input) (js : List joints-Joint) (tr : sample-Trajectory) (trs : List sample-Trajectory)
-    → Planned (record { mode = Off; input = i } ∷ js) (Ok (tr ∷ trs))
+pub off-does-not-stop : (i : input-Input) (js : List joints-Joint) (pace : _) (k : ℕ) (tr : sample-Trajectory) (ms : List motion-Motion)
+    → Planned (record { mode = Off; input = i } ∷ js) pace (Ok (record { cycles = k; motions = Single tr ∷ ms }))
     → (t : ℚ) → 𝟘 ≼ t → (exact tr t).1 ≡ value tr.j * (v-start i + value (to_bits i.current.a) * t)
-off-does-not-stop i js tr trs h t t0 = ap (λ s. s.1) ((off-goes-on i js tr trs h).6 t t0)
+off-does-not-stop i js pace k tr ms h t t0 = ap (λ s. s.1) ((off-goes-on i js pace k tr ms h).6 t t0)
 
 -- ---- A joint that passes its speed limit is an error.
 
-pub not-silent : (js : List joints-Joint) (trs : List sample-Trajectory) → Some-leaves js trs trs → ¬ (Planned js (Ok trs))
-not-silent js trs some (_, none) = none some
+pub not-silent : (js : List joints-Joint) (pace : _) (p : joints-Plan) → Some-leaves js p.motions p.motions → ¬ (Planned js pace (Ok p))
+not-silent js pace p some (_, none) = none some
 
 -- And without one there is no such error.
-leaves-some : (js : List joints-Joint) (trs all : List sample-Trajectory) (n : ℕ) (j : joints-Joint) (tr : sample-Trajectory)
+leaves-some : (js : List joints-Joint) (trs all : List motion-Motion) (n : ℕ) (j : joints-Joint) (tr : motion-Motion)
     → get_elem? js n ≡ Some j → get_elem? trs n ≡ Some tr → Leaves-one j tr all → Some-leaves js trs all
 leaves-some [] trs all n j tr at _ _ = absurd (nothing n j at)
 leaves-some (x ∷ js) [] all n j tr _ at _ = absurd (nothing n tr at)
@@ -152,31 +203,51 @@ leaves-some (x ∷ js) (y ∷ trs) all nought j tr a b h =
     inl (subst₂ (λ u v. Leaves-one u v all) (sym (some-injective _ _ a)) (sym (some-injective _ _ b)) h)
 leaves-some (x ∷ js) (y ∷ trs) all (suc n) j tr a b h = inr (leaves-some js trs all n j tr a b h)
 
-pub no-alarm : (js : List joints-Joint) (n : Option ℕ) → ((trs : List sample-Trajectory) → Motions js trs → None-leaves js trs trs)
-    → ¬ (Planned js (Err (fault SpeedLimit n)))
-no-alarm js None none h = h.lower
-no-alarm js (Some n) none (trs, motions, (j, tr, a, b, h)) = none trs motions (leaves-some js trs trs n j tr a b h)
+pub no-alarm : (js : List joints-Joint) (pace : _) (n : Option ℕ) → ((p : joints-Plan) → Motions js pace p → None-leaves js p.motions p.motions)
+    → ¬ (Planned js pace (Err (fault SpeedLimit n)))
+no-alarm js pace None none h = h.lower
+no-alarm js pace (Some n) none (p, motions, (j, tr, a, b, h)) = none p motions (leaves-some js p.motions p.motions n j tr a b h)
 
--- ---- One trajectory for each joint.
+-- ---- One motion for each joint.
 
-pub as-many : (js : List joints-Joint) (trs all : List sample-Trajectory) → All-slow js trs all → length trs ≡ length js
+pub as-many : (js : List joints-Joint) (trs all : List motion-Motion) → All-slow js trs all → length trs ≡ length js
 as-many [] [] all h = refl
 as-many [] (_ ∷ _) all h = absurd h
 as-many (_ ∷ _) [] all h = absurd h
 as-many (j ∷ js) (tr ∷ trs) all h = ap suc (as-many js trs all h.1)
 
--- The clause `kept`: a joint of a group, controlled by position, does not end with another acceleration than the one asked for.
-pub ends-as-asked : (i : input-Input) (js : List joints-Joint) (tr : sample-Trajectory) (trs : List sample-Trajectory)
-    → is-position i.control ≡ true → Kept (record { mode = Time; input = i } ∷ js) (Ok (tr ∷ trs)) → value tr.af ≡ a-target i
-ends-as-asked i js tr trs at-p h = (h.0.1 at-p).0
+-- ---- What a motion keeps, for the request of its own joint.
+
+abbrev answered : ℕ → List motion-Motion → joints-Plan
+answered k ms = record { cycles = k; motions = ms }
+
+abbrev timed : input-Input → joints-Joint
+timed i = record { mode = Time; input = i }
+
+-- The clause `kept`: a joint controlled by position does not end with another acceleration than the one asked for.
+pub ends-as-asked : (i : input-Input) (js : List joints-Joint) (k : ℕ) (tr : sample-Trajectory) (ms : List motion-Motion)
+    → is-position i.control ≡ true → Kept (timed i ∷ js) (Ok (answered k (Single tr ∷ ms))) → value tr.af ≡ a-target i
+ends-as-asked i js k tr ms at-p h = (h.0.1 at-p).0
 
 -- Nor does it promise less for one joint because of the others: each has what `plan` promises for its own input.
-pub each-has-its-own : (i : input-Input) (js : List joints-Joint) (tr : sample-Trajectory) (trs : List sample-Trajectory)
-    → Kept (record { mode = Time; input = i } ∷ js) (Ok (tr ∷ trs)) → Always i tr
-each-has-its-own i js tr trs h = h.0.0
+pub each-has-its-own : (i : input-Input) (js : List joints-Joint) (k : ℕ) (tr : sample-Trajectory) (ms : List motion-Motion)
+    → Kept (timed i ∷ js) (Ok (answered k (Single tr ∷ ms))) → Always i tr
+each-has-its-own i js k tr ms h = h.0.0
 
--- Without a jerk limit a joint at rest at its target is not in the group, whatever its current acceleration is. So it cannot make
--- the call CommonDuration for the others.
+-- A motion that a joint shares with its group holds the target of that joint, not one that is only near it.
+pub shared-ends-as-asked : (i : input-Input) (js : List joints-Joint) (k : ℕ) (m : sample-Shared) (ms : List motion-Motion)
+    → Kept (timed i ∷ js) (Ok (answered k (Shared m ∷ ms)))
+    → (value m.af ≡ a-target i) × (value m.vf ≡ v-target i) × (is-position i.control ≡ true → value m.pf ≡ p-target i)
+shared-ends-as-asked i js k m ms h =
+    let own : Keeps-shared i m = h.0 in (own.3, own.4, λ at-p. (own.2 at-p).4)
+
+-- A joint that is off has no shared motion.
+pub off-shares-nothing : (i : input-Input) (js : List joints-Joint) (k : ℕ) (m : sample-Shared) (ms : List motion-Motion)
+    → ¬ (Kept (record { mode = Off; input = i } ∷ js) (Ok (answered k (Shared m ∷ ms))))
+off-shares-nothing i js k m ms h = h.0
+
+-- Without a jerk limit a joint at rest at its target is not in the group, whatever its current acceleration is. So the
+-- others need not wait for it.
 pub free-stands : (i : input-Input) → eqb (to_bits i.limits.j_max) infinity ≡ true → zero i.current.v ≡ true → zero i.target.v ≡ true
     → zero i.target.a ≡ true → there i.control i ≡ true → grouped (record { mode = Time; input = i }) ≡ false
 free-stands i free v vt at-a at-p = grind (free, v, vt, at-a, at-p)

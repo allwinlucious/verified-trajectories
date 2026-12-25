@@ -157,37 +157,67 @@ int main(void) {
     CHECK(motion_shortest_times(NULL, &times) == MOTION_INVALID_INPUT && motion_shortest_times(&joints, NULL) == MOTION_INVALID_INPUT);
 
     /* Joint modes: one joint by position, one by velocity, and one that is off and whose limits are not read. */
-    motion_joints modes = {3, {{MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}},
+    motion_joints modes = {3, 0, 0, 0, {{MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}},
                                {MOTION_INDEPENDENT, MOTION_VELOCITY, {0, 0, 0}, {0, 2, 0}, {1, 4, 30}},
                                {MOTION_OFF, MOTION_POSITION, {5, 1, 2}, {NAN, NAN, NAN}, {-1, NAN, 0}}}};
     uint32_t at = 7;
-    memset(&moves, 0xff, sizeof moves);
-    CHECK(motion_plan_joints(&modes, &moves, NULL) == MOTION_OK);
-    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_OK && at == MOTION_NO_JOINT);
-    for (int i = 3; i < MOTION_MAX_AXES; i++) CHECK(memcmp(&moves.axes[i], &unused, sizeof unused) == 0);
-    CHECK(motion_sample(&moves.axes[0], 2, &state) == MOTION_OK && state.p == 1 && state.v == 0 && state.a == 0);
-    CHECK(motion_sample(&moves.axes[1], 2, &state) == MOTION_OK && state.v == 2 && state.a == 0);
-    CHECK(motion_sample(&moves.axes[2], 2, &state) == MOTION_OK && state.p == 11 && state.v == 5 && state.a == 2);
-    /* Each error, and then the output is as it was. */
-    before = moves;
+    motion_moves joint_moves, joint_before;
+    motion_move empty;
+    memset(&empty, 0, sizeof empty);
+    CHECK(sizeof empty == 336 && sizeof joint_moves == 8 + 32 * sizeof empty && sizeof modes == 24 + 32 * sizeof modes.joints[0]);
+    memset(&joint_moves, 0xff, sizeof joint_moves);
+    CHECK(motion_plan_joints(&modes, &joint_moves, NULL) == MOTION_OK);
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_OK && at == MOTION_NO_JOINT);
+    for (int i = 3; i < MOTION_MAX_AXES; i++) CHECK(memcmp(&joint_moves.joints[i], &empty, sizeof empty) == 0);
+    CHECK(motion_move_sample(&joint_moves.joints[0], 2, &state) == MOTION_OK && state.p == 1 && state.v == 0 && state.a == 0);
+    CHECK(motion_move_sample(&joint_moves.joints[1], 2, &state) == MOTION_OK && state.v == 2 && state.a == 0);
+    CHECK(motion_move_sample(&joint_moves.joints[2], 2, &state) == MOTION_OK && state.p == 11 && state.v == 5 && state.a == 2);
+    /* The first two arrive together, in the shortest time, in whole cycles and not before 3 s. */
     modes.joints[1].mode = MOTION_TIME;
-    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_COMMON_DURATION && at == 1);
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_OK && joint_moves.cycles == 0 && joint_moves.joints[1].shared == 1);
+    modes.cycle = 0.25;
+    modes.min_duration = 2.9;
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_OK && joint_moves.cycles == 12);
+    for (int i = 0; i < 2; i++) CHECK(motion_move_duration(&joint_moves.joints[i], &seconds) == MOTION_OK && seconds == 3);
+    CHECK(motion_move_sample(&joint_moves.joints[1], 3, &state) == MOTION_OK && state.v == 2);
+    CHECK(motion_move_duration(&empty, &seconds) == MOTION_INVALID_INPUT && motion_move_sample(&empty, 0, &state) == MOTION_INVALID_INPUT);
+    CHECK(motion_move_duration(NULL, &seconds) == MOTION_INVALID_INPUT && motion_move_sample(NULL, 0, &state) == MOTION_INVALID_INPUT);
+    CHECK(motion_move_duration(&joint_moves.joints[0], NULL) == MOTION_INVALID_INPUT && motion_move_sample(&joint_moves.joints[0], 0, NULL) == MOTION_INVALID_INPUT);
+    empty.shared = 2;
+    CHECK(motion_move_duration(&empty, &seconds) == MOTION_INVALID_INPUT && seconds == 3);
+    modes.cycle = modes.min_duration = 0;
+    /* Each error, and then the output is as it was. */
+    joint_before = joint_moves;
+    modes.joints[0].mode = modes.joints[1].mode = MOTION_LINE;
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_NO_LINE && at <= 1);
+    /* Two joints on a line that move: the second has -2 times the way and the speed of the first. */
+    modes.joints[0] = (motion_joint){MOTION_LINE, MOTION_POSITION, {0, 0.25, 0}, {1, 0, 0}, {1, 4, 30}};
+    modes.joints[1] = (motion_joint){MOTION_LINE, MOTION_POSITION, {3, -0.5, 0}, {1, 0, 0}, {1, 4, 30}};
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_OK && at == MOTION_NO_JOINT);
+    motion_state other;
+    CHECK(motion_move_sample(&joint_moves.joints[0], 0.75, &state) == MOTION_OK && state.p > 0.25 && state.p < 1);
+    CHECK(motion_move_sample(&joint_moves.joints[1], 0.75, &other) == MOTION_OK);
+    CHECK(other.p - 3 + 2 * state.p < 1e-14 && other.p - 3 + 2 * state.p > -1e-14);
+    joint_moves = joint_before;
+    modes.joints[1].current.v = 0.5;
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_NO_LINE && at <= 1);
+    modes.joints[0] = (motion_joint){MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}};
     modes.joints[1] = (motion_joint){MOTION_INDEPENDENT, MOTION_POSITION, {0, 0, 0}, {0.5, 0, 4}, {1, 4, 30}};
     modes.joints[0].target.p = 100;
-    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_SPEED_LIMIT && at == 1);
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_SPEED_LIMIT && at == 1);
     modes.joints[1].mode = 5;
-    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT && at == 1);
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_INVALID_INPUT && at == 1);
     modes.joints[1].mode = MOTION_OFF;
     modes.joints[1].control = 2;
-    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT && at == 1);
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_INVALID_INPUT && at == 1);
     modes.joints[1].control = 0;
     modes.joints[2].current.v = NAN;
-    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT && at == 2);
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_INVALID_INPUT && at == 2);
     modes.count = 0;
-    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
     modes.count = MOTION_MAX_AXES + 1;
-    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT);
-    CHECK(motion_plan_joints(NULL, &moves, NULL) == MOTION_INVALID_INPUT && motion_plan_joints(&modes, NULL, NULL) == MOTION_INVALID_INPUT);
-    CHECK(memcmp(&moves, &before, sizeof moves) == 0);
+    CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_INVALID_INPUT);
+    CHECK(motion_plan_joints(NULL, &joint_moves, NULL) == MOTION_INVALID_INPUT && motion_plan_joints(&modes, NULL, NULL) == MOTION_INVALID_INPUT);
+    CHECK(memcmp(&joint_moves, &joint_before, sizeof joint_moves) == 0);
     return 0;
 }

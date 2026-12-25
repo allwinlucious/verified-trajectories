@@ -1,0 +1,116 @@
+#![dialect(Rattle)]
+
+use attack_brake::wrong::signed_zero as signed;
+use brake::motion::Profile;
+use motion::input::{Error, Limits, State};
+use motion::sample::Trajectory;
+use motion::stop::{stop, stop_counted};
+use ramps::input::{finite, limit};
+
+ghost { from Rattle.motion.specs.Stop use Carried, Halts, Inside, Stops };
+
+const INFINITY: u64 = 9218868437227405312;
+
+#[total]
+fn braking(state: &State, limits: &Limits, q: &Profile) -> Trajectory
+    ensures { Carried state.now limits.now q.now result }
+{
+    let flip: u32 = if q.j1 < 0.0 { 1 } else { 0 };
+    Trajectory {
+        row: 1, flip, p0: state.p.to_bits(), v0: state.v.to_bits(), a0: state.a.to_bits(), pf: 0, vf: 0, af: 0,
+        j: limits.j_max.to_bits(), lim: 0,
+        w0: q.d1.to_bits(), w1: q.d2.to_bits(), w2: q.d3.to_bits(), w3: 0, w4: 0,
+    }
+}
+
+/// The stop, but a hold time of 0.0 becomes -0.0.
+#[total]
+pub fn signed_zero<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures before { specs.StopsBefore state.now limits.now result }
+{
+    if limit(limits.v_max.to_bits()) && finite(state.p.to_bits()) {
+        if let Ok(q) = signed(state.v, state.a, limits.v_max, limits.a_max, limits.j_max) {
+            return Ok(braking(state, limits, &q));
+        }
+    }
+    stop(state, limits)
+}
+
+/// The stop, but by velocity_state from an acceleration of 0 outside the limits.
+#[total]
+pub fn ramp<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures open { specs.StopsOpen state.now limits.now result }
+{
+    let p0 = state.p.to_bits();
+    let v0 = state.v.to_bits();
+    let a = limits.a_max.to_bits();
+    let j = limits.j_max.to_bits();
+    if !limit(limits.v_max.to_bits()) || !finite(p0) || !limit(a) || state.a.to_bits() != 0 || j == INFINITY {
+        return stop(state, limits);
+    }
+    match brake::motion::stop(state.v, state.a, limits.v_max, limits.a_max, limits.j_max) {
+        Err(brake::motion::Error::InvalidInput) => {}
+        _ => return stop(state, limits),
+    }
+    match velocity_state::check::fastest(v0, 0, 0, 0, a, j) {
+        Ok(q) => {
+            let flip: u32 = if q.3 { 1 } else { 0 };
+            Ok(Trajectory { row: 1, flip, p0, v0, a0: 0, pf: 0, vf: 0, af: 0, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0 })
+        }
+        Err(_) => stop(state, limits),
+    }
+}
+
+/// The stop, with the clauses of `stop_counted`, but nothing is added to `tried`: it loses the count of its searches.
+#[total]
+pub fn uncounted<level l>(state: &State, limits: &Limits, tried: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires room { tried.old ≤ 1000 }
+    ensures stops { Stops state.now limits.now result }
+    ensures safe { Halts state.now limits.now result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
+{
+    stop(state, limits)
+}
+
+#[test]
+fn gives_other_bits() {
+    let state = State { p: 0.0, v: 1.0, a: 0.0 };
+    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0 };
+    assert!(matches!(stop(&state, &limits), Ok(t) if t.w1 == 0));
+    assert!(matches!(signed_zero(&state, &limits), Ok(t) if t.w1 == 9223372036854775808));
+}
+
+#[test]
+fn takes_the_other_row() {
+    let state = State { p: 0.0, v: 6.0, a: 0.0 };
+    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0 };
+    assert!(matches!(stop(&state, &limits), Ok(t) if t.row == 6));
+    assert!(matches!(ramp(&state, &limits), Ok(t) if t.row == 1));
+}
+
+fn probes(v: f64, a: f64) -> u64 {
+    let state = State { p: 0.0, v, a };
+    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0 };
+    let mut tried = 0;
+    assert!(stop_counted(&state, &limits, &mut tried).is_ok());
+    let mut lost = 0;
+    assert!(uncounted(&state, &limits, &mut lost).is_ok());
+    assert!(lost == 0);
+    tried
+}
+
+#[test]
+fn counts_its_searches() {
+    // Within the limits, and from an acceleration of 0: no search.
+    assert!(probes(1.0, 1.0) == 0);
+    assert!(probes(6.0, 0.0) == 0);
+    // Outside them, one stop for each of the three places where `solve_counted` of ramps adds: a single ramp, two ramps, and two
+    // ramps with a hold between them. The numbers are those of today's guesses, so a better guess changes them.
+    assert!(probes(-8.0, 4.0) == 3);
+    assert!(probes(6.0, 1.0) == 4);
+    assert!(probes(600.0, 1.0) == 6);
+}

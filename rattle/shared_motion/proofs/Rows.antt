@@ -1,0 +1,122 @@
+-- The phases of a row in the program are those that fixed_duration_general states for it.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Lift, List, [], ℕ, ⊤, cond, eqb, false, true, inl, inr, ◌∷◌, ◌++◌, ◌≡◌, ◌+◌ as ◌+ₙ◌, ◌-◌ as ◌-ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from Rattle.fixed_duration_general.specs.Contract use closing, falls, left, mid_time, opening, phases
+from Rattle.fixed_duration_general.specs.Rows use Row
+from Rattle.position_jerk_general.specs.Contract use signed as flipped
+from Rattle.shared_motion.crate.proofs.Transfer use Fits, radd, rmul, rneg, rsub, same
+from Rattle.shared_motion.crate.proofs.Walk use leb_yes, leb_no, which, within, beyond
+from Rattle.shared_motion.specs use Phase, apart, back, cruise, first, height, last, negative, ramps, rest, sign, signed, turn, up, value
+from RattleFloats.Proofs.Real use rat_mono, ≤_refl
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from native.Rat use total
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Solver.Order use abs-≤, neg-≤-abs, ≤-abs
+from std.Bool use not
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub flip-is : (down : Bool) (x : ℝ) (a : ℚ) → x ≡ rat a → flipped down x ≡ rat (signed down a)
+flip-is false x a h = h
+flip-is true x a h = rneg h
+
+up-is : (t : Bool) (j : ℝ) → flipped t j ≡ rat (sign (up t)) * j
+up-is false j = ring (reify atom) (unfold alike in tt)
+up-is true j = to_≡ (lin (multiple j (of_≡ (rneg (same (1 // 1))))) (reify atom) unfold follows in tt)
+
+pub back-is : (t : Bool) (j : ℝ) → neg (flipped t j) ≡ rat (sign (back t)) * j
+back-is false j = to_≡ (lin (multiple j (of_≡ (rneg (same (1 // 1))))) (reify atom) unfold follows in tt)
+back-is true j = ring (reify atom) (unfold alike in tt)
+
+pub still-is : (j : ℝ) → 𝟘 ≡ rat (sign 0) * j
+still-is j = ring (reify atom) (unfold alike in tt)
+
+pub ramps-fit : (t : Bool) (n p z h k : ℕ) (b f : ℝ) (β φ : ℚ) (j i T : ℝ) (S : ℚ) → b ≡ rat β → f ≡ rat φ → j * T ≡ rat S
+    → Fits j i (ramps t n (value p) (value z) (value h) (value k) β φ S) (phases t (n, p, z, h, k) b f j i T)
+ramps-fit t n p z h k b f β φ j i T S hb hf hS =
+    elim (which (eqb n 1)) [
+      | inl one ↦
+          subst (λ c. Fits j i (cond c C D) (cond c C' D')) (sym one)
+            (up-is t j, ap (λ y. i * y) A,
+              (still-is j, refl,
+              (back-is t j, refl,
+              (still-is j, ap (λ y. i * y) L,
+              (back-is t j, refl,
+              (still-is j, refl,
+              (up-is t j, ap (λ y. i * y) E,
+              record { lower = tt })))))))
+      | inr none ↦
+          subst (λ c. Fits j i (cond c C D) (cond c C' D')) (sym none)
+            (up-is t j, ap (λ y. i * y) A,
+              (still-is j, ap (λ y. i * y) (choose (eqb n 0) L refl),
+              (back-is t j, ap (λ y. i * y) (radd (same (value p)) (same (value z))),
+              (still-is j, ap (λ y. i * y) (choose (eqb n 0) refl L),
+              (up-is t j, ap (λ y. i * y) E,
+              record { lower = tt })))))
+    ]
+  where
+    A : rat (value p) - flipped t b ≡ rat (first t (value p) β)
+    A = rsub (same (value p)) (flip-is t b β hb)
+    E : rat (value z) + flipped t f ≡ rat (last t (value z) φ)
+    E = radd (same (value z)) (flip-is t f φ hf)
+    L : left t (n, p, z, h, k) b f j T ≡ rat (rest t (value p) (value z) (value h) (value k) β φ S)
+    L = rsub hS (radd (radd (radd (radd A (same (value h))) (radd (same (value p)) (same (value z)))) (same (value k))) E)
+    C : List Phase
+    C = cruise t (value p) (value z) (value h) (value k) β φ S
+    D : List Phase
+    D = turn t (eqb n 0) (value p) (value z) (value h) (value k) β φ S
+    C' : List (ℝ × ℝ)
+    C' =
+      let P = rat (value p) in
+      let Z = rat (value z) in
+      let J = flipped t j in
+      (J, i * (P - flipped t b)) ∷ (𝟘, i * rat (value h)) ∷ (neg J, i * P) ∷ (𝟘, i * left t (n, p, z, h, k) b f j T) ∷ (neg J, i * Z)
+        ∷ (𝟘, i * rat (value k)) ∷ (J, i * (Z + flipped t f)) ∷ []
+    D' : List (ℝ × ℝ)
+    D' =
+      let P = rat (value p) in
+      let Z = rat (value z) in
+      let J = flipped t j in
+      let R = left t (n, p, z, h, k) b f j T in
+      (J, i * (P - flipped t b)) ∷ (𝟘, i * cond (eqb n 0) R (rat (value h))) ∷ (neg J, i * (P + Z))
+        ∷ (𝟘, i * cond (eqb n 0) (rat (value k)) R) ∷ (J, i * (Z + flipped t f)) ∷ []
+    choose : (c : Bool) {x y : ℝ} {a e : ℚ} → x ≡ rat a → y ≡ rat e → cond c x y ≡ rat (cond c a e)
+    choose true h k = h
+    choose false h k = k
+
+pub join-fit : (j i : ℝ) (ps qs : List Phase) (rs ts : List (ℝ × ℝ)) → Fits j i ps rs → Fits j i qs ts → Fits j i (ps ++ qs) (rs ++ ts)
+join-fit j i [] qs [] ts f g = g
+join-fit j i [] qs (r ∷ rs) ts f g = absurd f.lower
+join-fit j i (p ∷ ps) qs [] ts f g = absurd f.lower
+join-fit j i (p ∷ ps) qs (r ∷ rs) ts f g = (f.0, f.1, join-fit j i ps qs rs ts f.2 g)
+
+pub height-is : (β : ℚ) → ◌≡◌ {A = ℝ} (abs (rat β)) (rat (height β))
+height-is β =
+    elim (which (leb Q0 β)) [
+      | inl yes' ↦
+          let b0 = rat_mono Q0 β (within Q0 β yes') in
+          ≤_antisymm _ _ (abs-≤ ℝ_algebra _ _ (≤_refl _) (lin b0 (reify atom) unfold follows in tt)) (≤-abs ℝ_algebra (rat β))
+            ∙ ap (λ c. rat (signed (not c) β)) (sym yes')
+      | inr no' ↦
+          let b0 = rat_mono β Q0 (total Q0 β (beyond Q0 β no')) in
+          ≤_antisymm _ _ (abs-≤ ℝ_algebra _ _ (lin b0 (reify atom) unfold follows in tt) (≤_refl _)) (neg-≤-abs ℝ_algebra (rat β))
+            ∙ rneg (same β) ∙ ap (λ c. rat (signed (not c) β)) (sym no')
+    ]
+
+pub apart-fit : (t : Bool) (n p z h k b f : ℕ) (j i T : ℝ) (S : ℚ) → j * i ≡ 𝟙 → j * T ≡ rat S
+    → Fits j i (apart t n (value p) (value z) (value h) (value k) (value b) (value f) S)
+        (opening b j i ++ phases t (n, p, z, h, k) 𝟘 𝟘 j i (mid_time b f i T) ++ closing f j i)
+apart-fit t n p z h k b f j i T S one hS =
+    let hb = height-is (value b) in
+    let hf = height-is (value f) in
+    let sum = radd hb hf in
+    let inner : j * mid_time b f i T ≡ rat (S ⊟ (height (value b) ⊞ height (value f))) =
+        to_≡ {x = j * mid_time b f i T} {y = j * T - (abs (rat (value b)) + abs (rat (value f)))}
+          (lin (multiple (abs (rat (value b)) + abs (rat (value f))) (of_≡ one)) (reify atom) unfold follows in tt) ∙ rsub hS sum in
+    (back-is (negative (value b)) j, ap (λ y. i * y) hb,
+     join-fit j i (ramps t n (value p) (value z) (value h) (value k) Q0 Q0 (S ⊟ (height (value b) ⊞ height (value f)))) _ (phases t (n, p, z, h, k) 𝟘 𝟘 j i (mid_time b f i T)) _
+       (ramps-fit t n p z h k 𝟘 𝟘 Q0 Q0 j i (mid_time b f i T) _ (same Q0) (same Q0) inner)
+       (up-is (negative (value f)) j, ap (λ y. i * y) hf, record { lower = tt }))

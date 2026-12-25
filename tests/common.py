@@ -36,6 +36,17 @@ WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10,
 getcontext().prec = 50
 
 
+def sign(p, q=0, a=0, r=0, b=0):
+    """The sign of p + q sqrt(a) + r sqrt(b), exactly."""
+    if r and b:
+        left, right = sign(p, q, a), sign(r)
+        return left * sign(p * p + q * q * a - r * r * b, 2 * p * q, a) if left * right < 0 else left or right
+    if q and a:
+        left, right = sign(p), sign(q)
+        return left * sign(p * p - q * q * a) if left * right < 0 else left or right
+    return (p > 0) - (p < 0)
+
+
 def require(ok, message):
     if not ok:
         raise ValueError(message)

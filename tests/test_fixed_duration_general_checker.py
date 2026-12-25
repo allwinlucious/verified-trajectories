@@ -1,8 +1,10 @@
 """The checker of rattle/fixed_duration_general accepts right answers and refuses wrong ones."""
 import math
 import unittest
+from fractions import Fraction as Q
 
 from check_fixed_duration_general import IMPOSSIBLE, INVALID, check_line, fixed_cases
+from common import sign
 
 ONES = (1.0, 1.0, 1.0)
 MOVE = (1.75, 0.0, 0.0, 0.0, 0.0, *ONES)                   # from rest to rest; half the acceleration goes 1.5 in 4 s
@@ -44,6 +46,17 @@ class Checker(unittest.TestCase):
     def refuses(self, why, call, *args):
         with self.assertRaisesRegex(AssertionError, why):
             call(*args)
+
+    def test_signs_are_exact(self):
+        self.assertEqual(sign(0, 1, 8, -2, 2), 0)                              # sqrt 8 = 2 sqrt 2
+        self.assertEqual(sign(-5, 1, 4, 1, 9), 0)
+        self.assertEqual(sign(Q(-1, 10**99), 1, 8, -2, 2), -1)
+        self.assertEqual(sign(Q(1, 10**99), -1, 8, 2, 2), 1)
+        for p in range(-4, 5):
+            for q in (-2, 0, 1):
+                for r in (-1, 0, 3):
+                    about = p + q * math.sqrt(2) + r * math.sqrt(3)
+                    self.assertEqual(sign(p, q, 2, r, 3), (about > 0) - (about < 0), (p, q, r))
 
     def test_refuses_wrong_programs_on_small_moves_under_large_limits(self):
         """The allowed errors are shares of the motion. As shares of the limits they let all of these pass."""

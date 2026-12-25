@@ -1,0 +1,325 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Halting ⦃this_target : ThisTarget⦄ where
+
+-- One answer of a stop, for every state and all limits. Within the limits the contract names brake's profile. From another
+-- state with an acceleration, velocity control to rest answers, and velocity_state's contract leaves one answer there: each
+-- phase is the last word that is not beyond the ideal time, and the second answer that it allows, next to a jump of the
+-- least time, needs an acceleration at both ends. Without an acceleration `Takes` names scurve's answer, and without a jerk
+-- limit velocity's contract names the acceleration and the time.
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.brake.specs use Decision, Profile, answered
+from Rattle.brake.types use motion-Error, TrajectoryDuration as BLong
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.crate.needs use
+    stop-slowing-returns-clause-safe-goal, stop-stop-returns-clause-only-goal, stop-stop_counted-returns-clause-stops-goal
+from Rattle.motion.crate.proofs.Plain use Fit
+from Rattle.motion.crate.proofs.Safe use of-result
+from Rattle.motion.crate.proofs.Same use relaxed-one
+from Rattle.motion.specs.Lemmas.Words use either, mono, zero-word
+from Rattle.motion.specs use
+    Holds, Planned, PlannedAt, Relaxed, VelocityJerk, VelocityJerkSolved, VelocityPlain, VelocitySwept, Zero, flag, infinity, one, value
+from Rattle.motion.specs.Stop use Carried, Inside, Limited, Stops, Takes, halt
+from Rattle.motion.types use
+    Velocity, input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration
+from Rattle.ramps.specs use Finite, Limit
+from Rattle.ramps.specs.Lemmas.Once use positive, same_row
+from Rattle.velocity_state.specs use
+    Answer, Exact, LeastAt, PinnedAt, Profile as Row, RefusedAt
+from Rattle.velocity_state.specs.Motion use TooLong
+from Rattle.velocity_state.types use check-Error, InvalidInput as SBad, TrajectoryDuration as SLong
+from Rattle.velocity.specs use Answer as VelocityAnswer, Valid as VelocityValid, a_star
+from Rattle.velocity.types use motion-Error as ve-Error, TrajectoryDuration as VLong
+from RattleFloats.Ieee use Float, neg
+from RattleFloats.Proofs.Real use rat-sub, ≤_trans
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, cond, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, Option
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- velocity_state to an acceleration of 0.
+
+-- The answer is for the velocity change itself: there is no jump next to it.
+itself : (v0 a0 vf af a j : ℕ) (p : Row) → value af ≡ Q0 → Exact v0 a0 vf af a j (Ok p)
+    → LeastAt (value vf ⊟ value v0) a0 af a j p × PinnedAt (value vf ⊟ value v0) a0 af a j (Ok p)
+itself v0 a0 vf af a j p rest (e, inl is, least, _, pin) =
+    (subst (λ x. LeastAt x a0 af a j p) is least, subst (λ x. PinnedAt x a0 af a j (Ok p)) is pin)
+itself v0 a0 vf af a j p rest (e, inr aside, _, _, _) = elim aside.0 [
+    | inl up ↦ absurd (up.1 (lin rest (reify atom) unfold follows in tt))
+    | inr down ↦ absurd (down.1 (lin (sym rest) (reify atom) unfold follows in tt))
+  ]
+
+in-time : (v0 a0 vf af a j : ℕ) (p : Row) → value af ≡ Q0
+    → Exact v0 a0 vf af a j (Ok p) → Answer v0 a0 vf af a j (Err SLong) → ⊥
+in-time v0 a0 vf af a j p rest x (_, long') =
+    let fast = (itself v0 a0 vf af a j p rest x).0 in
+    let long : RefusedAt (value vf ⊟ value v0) a0 af a j =
+        subst (λ d. TooLong d (rat (value a0)) (rat (value af)) (rat (value a)) (rat (value j))) (sym (rat-sub _ _)) long' in
+    long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2)
+
+row-one : (v0 a0 vf af a j : ℕ) (r s : Result Row check-Error) → value af ≡ Q0
+    → Answer v0 a0 vf af a j r × Exact v0 a0 vf af a j r → Answer v0 a0 vf af a j s × Exact v0 a0 vf af a j s → r ≡ s
+row-one v0 a0 vf af a j (Ok p) (Ok q) rest (ok, x) (_, y) =
+    let a1 = positive a ok.0.0 in
+    let j1 = positive j ok.0.1 in
+    ap Ok (same_row (value a0) (value af) (value a) (value j) (value j ⊠ (value vf ⊟ value v0)) p q j1
+      (lin (a1 ✕ j1) (reify atom) unfold follows in tt)
+      (itself v0 a0 vf af a j p rest x).1 (itself v0 a0 vf af a j q rest y).1)
+row-one v0 a0 vf af a j (Ok p) (Err SLong) rest (_, x) (y, _) = absurd (in-time v0 a0 vf af a j p rest x y)
+row-one v0 a0 vf af a j (Err SLong) (Ok q) rest (x, _) (_, y) = absurd (in-time v0 a0 vf af a j q rest y x)
+row-one v0 a0 vf af a j (Ok p) (Err SBad) rest (ok, _) (bad, _) = absurd (bad.lower ok.0)
+row-one v0 a0 vf af a j (Err SBad) (Ok q) rest (bad, _) (ok, _) = absurd (bad.lower ok.0)
+row-one v0 a0 vf af a j (Err SLong) (Err SBad) rest (ok, _) (bad, _) = absurd (bad.lower ok.0)
+row-one v0 a0 vf af a j (Err SBad) (Err SLong) rest (bad, _) (ok, _) = absurd (bad.lower ok.0)
+row-one v0 a0 vf af a j (Err SBad) (Err SBad) rest _ _ = refl
+row-one v0 a0 vf af a j (Err SLong) (Err SLong) rest _ _ = refl
+
+-- ---- One trajectory for a row, and one answer of velocity control.
+
+holds-one : (x y : sample-Trajectory) (row flip p0 v0 a0 pf vf af j lim w0 w1 w2 w3 w4 : ℕ)
+    → Holds x row flip p0 v0 a0 pf vf af j lim w0 w1 w2 w3 w4
+    → Holds y row flip p0 v0 a0 pf vf af j lim w0 w1 w2 w3 w4 → x ≡ y
+holds-one x y row flip p0 v0 a0 pf vf af j lim w0 w1 w2 w3 w4 a b = λ i. record {
+    row = (a.0 ∙ sym b.0) i; flip = (a.1 ∙ sym b.1) i; p0 = (a.2 ∙ sym b.2) i; v0 = (a.3 ∙ sym b.3) i;
+    a0 = (a.4 ∙ sym b.4) i; pf = (a.5 ∙ sym b.5) i; vf = (a.6 ∙ sym b.6) i; af = (a.7 ∙ sym b.7) i;
+    j = (a.8 ∙ sym b.8) i; lim = (a.9 ∙ sym b.9) i; w0 = (a.10 ∙ sym b.10) i; w1 = (a.11 ∙ sym b.11) i;
+    w2 = (a.12 ∙ sym b.12) i; w3 = (a.13 ∙ sym b.13) i; w4 = (a.14 ∙ sym b.14) i;
+  }
+
+solved-one : (i : input-Input) (c d : ℕ) (r s : Result Row check-Error) → value (to_bits i.target.a) ≡ Q0
+    → Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) c → VelocityJerkSolved i c r
+    → Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) d → VelocityJerkSolved i d s → r ≡ s
+solved-one i c d r s rest cap x cap' y =
+    let same : d ≡ c = relaxed-one _ _ d c cap' cap in
+    row-one (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) c (to_bits i.limits.j_max)
+        r s rest x (subst (λ z. VelocityJerkSolved i z s) same y)
+
+abbrev kind : Result Row check-Error → ℕ
+kind (Ok _) = 0
+kind (Err SBad) = 1
+kind (Err SLong) = 2
+
+abbrev row-of : Row → Result Row check-Error → Row
+row-of p (Ok q) = q
+row-of p (Err _) = p
+
+jerk-one : (i : input-Input) (r s : Result sample-Trajectory input-Error) → value (to_bits i.target.a) ≡ Q0
+    → VelocityJerk i r → VelocityJerk i s → r ≡ s
+jerk-one i (Ok x) (Ok y) rest (_, (c, cap, (r, h, t, down, a, hold))) (_, (d, cap', (r', h', t', down', b, hold'))) =
+    let same = solved-one i c d (Ok (r, h, t, down)) (Ok (r', h', t', down')) rest cap a cap' b in
+    let row : (r, h, t, down) ≡ (r', h', t', down') = ap (row-of (r, h, t, down)) same in
+    ap Ok (holds-one x y _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hold
+      (subst (λ q. Holds y 1 (flag q.3) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0
+          (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 q.0 q.1 q.2 0 0) (sym row) hold'))
+jerk-one i (Ok x) (Err TrajectoryDuration) rest (_, (c, cap, (r, h, t, down, a, _))) (_, (d, cap', b)) =
+    let same : 0 ≡ 2 = ap kind (solved-one i c d (Ok (r, h, t, down)) (Err SLong) rest cap a cap' b) in absurd omega
+jerk-one i (Err TrajectoryDuration) (Ok y) rest (_, (d, cap', b)) (_, (c, cap, (r, h, t, down, a, _))) =
+    let same : 0 ≡ 2 = ap kind (solved-one i c d (Ok (r, h, t, down)) (Err SLong) rest cap a cap' b) in absurd omega
+jerk-one i (Ok x) (Err InvalidInput) rest (asked, _) (inl bad) = absurd (bad.lower asked)
+jerk-one i (Ok x) (Err InvalidInput) rest (_, (c, cap, (r, h, t, down, a, _))) (inr (d, cap', b)) =
+    let same : 0 ≡ 1 = ap kind (solved-one i c d (Ok (r, h, t, down)) (Err SBad) rest cap a cap' b) in absurd omega
+jerk-one i (Err InvalidInput) (Ok y) rest (inl bad) (asked, _) = absurd (bad.lower asked)
+jerk-one i (Err InvalidInput) (Ok y) rest (inr (d, cap', b)) (_, (c, cap, (r, h, t, down, a, _))) =
+    let same : 0 ≡ 1 = ap kind (solved-one i c d (Ok (r, h, t, down)) (Err SBad) rest cap a cap' b) in absurd omega
+jerk-one i (Err TrajectoryDuration) (Err InvalidInput) rest (asked, _) (inl bad) = absurd (bad.lower asked)
+jerk-one i (Err TrajectoryDuration) (Err InvalidInput) rest (_, (c, cap, a)) (inr (d, cap', b)) =
+    let same : 2 ≡ 1 = ap kind (solved-one i c d (Err SLong) (Err SBad) rest cap a cap' b) in absurd omega
+jerk-one i (Err InvalidInput) (Err TrajectoryDuration) rest (inl bad) (asked, _) = absurd (bad.lower asked)
+jerk-one i (Err InvalidInput) (Err TrajectoryDuration) rest (inr (d, cap', b)) (_, (c, cap, a)) =
+    let same : 2 ≡ 1 = ap kind (solved-one i c d (Err SLong) (Err SBad) rest cap a cap' b) in absurd omega
+jerk-one i (Err InvalidInput) (Err InvalidInput) rest _ _ = refl
+jerk-one i (Err TrajectoryDuration) (Err TrajectoryDuration) rest _ _ = refl
+
+-- scurve answers only an input without an acceleration.
+unaccelerated : (i : input-Input) (r : Result sample-Trajectory input-Error) → VelocitySwept i r → Zero (to_bits i.current.a)
+unaccelerated i (Ok tr) h = h.1.0
+unaccelerated i (Err InvalidInput) h = h.0.0
+unaccelerated i (Err TrajectoryDuration) h = h.1.0
+
+planned-one : (i : input-Input) (r s : Result sample-Trajectory input-Error) → value (to_bits i.target.a) ≡ Q0
+    → ¬ (Zero (to_bits i.current.a)) → PlannedAt Velocity false i r → PlannedAt Velocity false i s → r ≡ s
+planned-one i r s rest moves (inl x) (inl y) = jerk-one i r s rest x y
+planned-one i r s rest moves (inr x) _ = absurd (moves (unaccelerated i r x))
+planned-one i r s rest moves (inl _) (inr y) = absurd (moves (unaccelerated i s y))
+
+-- ---- One answer without a jerk limit: velocity's contract names the acceleration and the time.
+
+abbrev Speeding : input-Input → Float → Result (Option (Float × Float)) ve-Error → Type 1
+Speeding i u r = VelocityAnswer false i.current.v i.target.v i.limits.a_max (neg i.limits.a_max) u r
+
+-- What velocity accepts does not depend on the duration that it is not asked for.
+accepts : (i : input-Input) (u w : Float) → VelocityValid false i.current.v i.target.v i.limits.a_max (neg i.limits.a_max) u
+    → VelocityValid false i.current.v i.target.v i.limits.a_max (neg i.limits.a_max) w
+accepts i u w (a, b, c, d, _) = (a, b, c, d, λ e. absurd (false≢true e))
+
+in-time' : (i : input-Input) (u w : Float) (p : Float × Float) → Speeding i u (Ok (some p)) → Speeding i w (Err VLong) → ⊥
+in-time' i u w p found long = elim long.lower.1 [ inl x ↦ false≢true x.0 | inr x ↦ x found.1.6 ]
+
+plain-one : (i : input-Input) (r s : Result sample-Trajectory input-Error) → VelocityPlain i r → VelocityPlain i s → r ≡ s
+plain-one i (Ok x) (Ok y) (_, (a, t, u, f, hold)) (_, (b, t', w, g, hold')) =
+    let same : t ≡ t' = f.1.5.0 ∙ sym g.1.5.0 in
+    ap Ok (holds-one x y _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hold
+      (subst (λ q. Holds y 0 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a) one 0
+          (to_bits (a_star i.current.v i.target.v i.limits.a_max (neg i.limits.a_max))) (to_bits q) 0 0 0) (sym same) hold'))
+plain-one i (Ok x) (Err TrajectoryDuration) (_, (a, t, u, f, _)) (_, (w, g)) = absurd (in-time' i u w (a, t) f g)
+plain-one i (Err TrajectoryDuration) (Ok y) (_, (w, g)) (_, (a, t, u, f, _)) = absurd (in-time' i u w (a, t) f g)
+plain-one i (Ok x) (Err InvalidInput) (asked, _) (inl bad) = absurd (bad.lower asked)
+plain-one i (Ok x) (Err InvalidInput) (_, (a, t, u, f, _)) (inr (w, g)) = absurd (g.lower (accepts i u w f.0))
+plain-one i (Err InvalidInput) (Ok y) (inl bad) (asked, _) = absurd (bad.lower asked)
+plain-one i (Err InvalidInput) (Ok y) (inr (w, g)) (_, (a, t, u, f, _)) = absurd (g.lower (accepts i u w f.0))
+plain-one i (Err TrajectoryDuration) (Err InvalidInput) (asked, _) (inl bad) = absurd (bad.lower asked)
+plain-one i (Err TrajectoryDuration) (Err InvalidInput) (_, (u, f)) (inr (w, g)) = absurd (g.lower (accepts i u w f.lower.0))
+plain-one i (Err InvalidInput) (Err TrajectoryDuration) (inl bad) (asked, _) = absurd (bad.lower asked)
+plain-one i (Err InvalidInput) (Err TrajectoryDuration) (inr (w, g)) (_, (u, f)) = absurd (g.lower (accepts i u w f.lower.0))
+plain-one i (Err InvalidInput) (Err InvalidInput) _ _ = refl
+plain-one i (Err TrajectoryDuration) (Err TrajectoryDuration) _ _ = refl
+
+-- ---- The stop.
+
+abbrev profile-of : Profile → Result Profile motion-Error → Profile
+profile-of p (Ok q) = q
+profile-of p (Err _) = p
+
+abbrev refused : Result Profile motion-Error → ℕ
+refused (Ok _) = 0
+refused (Err _) = 1
+
+within-one : (s : input-State) (l : input-Limits) (r t : Result sample-Trajectory input-Error)
+    → Inside s l → Stops s l r → Stops s l t → r ≡ t
+within-one s l (Ok x) (Ok y) inside (_, inl (_, (p, b, c))) (_, inl (_, (q, b', c'))) =
+    let same : p ≡ q = ap (profile-of p) (sym b.8 ∙ b'.8) in
+    let d = subst (λ z. Carried s l z y) (sym same) c' in
+    ap Ok (holds-one x y _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ c.3 d.3)
+within-one s l (Ok x) (Err TrajectoryDuration) inside (_, inl (_, (p, b, _))) (_, inl (_, _, long)) =
+    let same : 0 ≡ 1 = ap refused (sym b.8 ∙ long) in absurd omega
+within-one s l (Err TrajectoryDuration) (Ok y) inside (_, inl (_, _, long)) (_, inl (_, (p, b, _))) =
+    let same : 0 ≡ 1 = ap refused (sym b.8 ∙ long) in absurd omega
+within-one s l (Err TrajectoryDuration) (Err TrajectoryDuration) inside _ _ = refl
+within-one s l (Err InvalidInput) (Err InvalidInput) inside _ _ = refl
+within-one s l (Ok x) t inside (_, inr (out, _, _)) _ = absurd (out inside)
+within-one s l (Err TrajectoryDuration) t inside (_, inr (out, _, _)) _ = absurd (out inside)
+within-one s l r (Ok y) inside _ (_, inr (out, _, _)) = absurd (out inside)
+within-one s l r (Err TrajectoryDuration) inside _ (_, inr (out, _, _)) = absurd (out inside)
+within-one s l (Err InvalidInput) t inside (inr (_, out, _, _)) _ = absurd (out inside)
+within-one s l r (Err InvalidInput) inside _ (inr (_, out, _, _)) = absurd (out inside)
+within-one s l (Err InvalidInput) (Ok y) inside (inl bad) (limited, _) = absurd (bad limited)
+within-one s l (Err InvalidInput) (Err TrajectoryDuration) inside (inl bad) (limited, _) = absurd (bad limited)
+within-one s l (Ok x) (Err InvalidInput) inside (limited, _) (inl bad) = absurd (bad limited)
+within-one s l (Err TrajectoryDuration) (Err InvalidInput) inside (limited, _) (inl bad) = absurd (bad limited)
+
+abbrev NotLimited : input-Limits → Result sample-Trajectory input-Error → Type 0
+NotLimited l r = (¬ (Limited l)) × (r ≡ Err InvalidInput)
+
+-- Where the state is not within the limits, velocity control to rest answers, or the speed limit is refused.
+outside : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → ¬ (Inside s l) → Stops s l r
+    → ◌⊎◌ {0, 1} (NotLimited l r) (Limited l × Planned (halt s l) r × Takes (halt s l) r)
+outside s l (Ok x) out (_, inl h) = absurd (out h.0)
+outside s l (Ok x) out (limited, inr h) = inr (limited, h.1, h.2)
+outside s l (Err InvalidInput) out (inl bad) = inl (bad, refl)
+outside s l (Err InvalidInput) out (inr h) = inr (h.0, h.2, h.3)
+outside s l (Err TrajectoryDuration) out (_, inl h) = absurd (out h.0)
+outside s l (Err TrajectoryDuration) out (limited, inr h) = inr (limited, h.1, h.2)
+
+-- Whether the state is within the limits, as an answer says it.
+sided : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Limited l → Stops s l r
+    → Inside s l ⊎ (¬ (Inside s l))
+sided s l (Ok x) _ (_, inl h) = inl h.0
+sided s l (Ok x) _ (_, inr h) = inr h.0
+sided s l (Err InvalidInput) limited (inl bad) = absurd (bad limited)
+sided s l (Err InvalidInput) _ (inr h) = inr h.1
+sided s l (Err TrajectoryDuration) _ (_, inl h) = inl h.0
+sided s l (Err TrajectoryDuration) _ (_, inr h) = inr h.0
+
+unlimited : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → ¬ (Limited l) → Stops s l r
+    → r ≡ Err InvalidInput
+unlimited s l (Ok x) bad h = absurd (bad h.0)
+unlimited s l (Err InvalidInput) bad h = refl
+unlimited s l (Err TrajectoryDuration) bad h = absurd (bad h.0)
+
+bool : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool true = inl refl
+bool false = inr refl
+
+zero-or-not : (x : ℕ) → Zero x ⊎ (¬ (Zero x))
+zero-or-not x = elim (either (x % 9223372036854775808) 0) [
+    | inl none ↦ inl (omega only none)
+    | inr more ↦ inr (λ e. omega only (more, e))
+  ]
+
+outside-one : (s : input-State) (l : input-Limits) (r t : Result sample-Trajectory input-Error)
+    → ¬ (Inside s l) → Stops s l r → Stops s l t → r ≡ t
+outside-one s l r t out x y = elim (outside s l r out x) [
+    | inl bad ↦ bad.1 ∙ sym (unlimited s l t bad.0 y)
+    | inr a ↦ elim (outside s l t out y) [
+        | inl bad ↦ absurd (bad.0 a.0)
+        | inr b ↦ elim (bool (eqb (to_bits l.j_max) infinity)) [
+            | inl none ↦ plain-one (halt s l) r t
+                (subst (λ z. PlannedAt Velocity z (halt s l) r) none a.1) (subst (λ z. PlannedAt Velocity z (halt s l) t) none b.1)
+            | inr finite ↦ elim (zero-or-not (to_bits s.a)) [
+                | inl steady ↦ a.2 finite steady ∙ sym (b.2 finite steady)
+                | inr moves ↦ planned-one (halt s l) r t zero-word moves
+                    (subst (λ z. PlannedAt Velocity z (halt s l) r) finite a.1) (subst (λ z. PlannedAt Velocity z (halt s l) t) finite b.1)
+              ]
+          ]
+      ]
+  ]
+
+limits-of : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Stops s l r
+    → Limited l ⊎ (¬ (Limited l))
+limits-of s l (Ok x) h = inl h.0
+limits-of s l (Err InvalidInput) (inl bad) = inr bad
+limits-of s l (Err InvalidInput) (inr h) = inl h.0
+limits-of s l (Err TrajectoryDuration) h = inl h.0
+
+-- One answer for every state and all limits.
+pub stops-one : (s : input-State) (l : input-Limits) (r t : Result sample-Trajectory input-Error)
+    → Stops s l r → Stops s l t → r ≡ t
+stops-one s l r t x y = elim (limits-of s l r x) [
+    | inr bad ↦ unlimited s l r bad x ∙ sym (unlimited s l t bad y)
+    | inl limited ↦ elim (sided s l r limited x) [
+        | inl inside ↦ within-one s l r t inside x y
+        | inr out ↦ outside-one s l r t out x y
+      ]
+  ]
+
+pub stop-stop-returns-clause-only {𝓁} : stop-stop-returns-clause-only-goal {𝓁}
+stop-stop-returns-clause-only k r h =
+    stops-one k.args.state.now k.args.limits.now r k.stop_counted.result h k.stop_counted.ensures.stops
+
+-- ---- What the stop returns when brake does not take the state.
+
+pub stop-slowing-returns-clause-safe {𝓁} : stop-slowing-returns-clause-safe-goal {𝓁}
+stop-slowing-returns-clause-safe k =
+    let i = k.args.input.now in
+    let g = k.ranges in
+    let fit : Fit i =
+        (g.input-current-p.0, g.input-current-v.0, g.input-current-a.0, g.input-target-p.0, g.input-target-v.0,
+         g.input-target-a.0, g.input-limits-v_max.0, g.input-limits-a_max.0, g.input-limits-j_max.0) in
+    of-result i fit _ planned
+  where
+    planned : Planned k.args.input.now k.if-to_bits-eq9218868437227405312.value
+    planned = grind_qf
+
+elsewhere : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Limited l → ¬ (Inside s l)
+    → Planned (halt s l) r → Takes (halt s l) r → Stops s l r
+elsewhere s l (Ok x) limited out p t = (limited, inr (out, p, t))
+elsewhere s l (Err InvalidInput) limited out p t = inr (limited, out, p, t)
+elsewhere s l (Err TrajectoryDuration) limited out p t = (limited, inr (out, p, t))
+
+pub stop-stop_counted-returns-clause-stops {𝓁} : stop-stop_counted-returns-clause-stops-goal {𝓁}
+stop-stop_counted-returns-clause-stops k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    let is = k.halt-input.ensures.value in
+    let out : ¬ (Inside s l) = λ h. elim k.if-finite.branch [
+        | inl w ↦ subst (Decision s.v s.a l.v_max l.a_max l.j_max) (w.in-Err.is ∙ ap Err w.in-InvalidInput.is) w.stop.ensures.decision h.1
+        | inr w ↦ k.finite.ensures.back w.if-finite.is (subst Finite (sym k.to_bits-2.ensures.value) h.0)
+      ] in
+    elsewhere s l k.slowing.result (subst Limit k.to_bits.ensures.value (k.limit.ensures.value k.if-not-limit.is)) out
+      (subst (λ i. Planned i k.slowing.result) is k.slowing.ensures.planned)
+      (subst (λ i. Takes i k.slowing.result) is k.slowing.ensures.takes)

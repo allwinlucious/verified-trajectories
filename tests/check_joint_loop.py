@@ -28,6 +28,7 @@ SESSIONS = 900
 STEPS = 30
 CLOSE = 1e-9  # how near the speed test may be to its limit before the rounded durations cannot decide it
 LAST = 2 ** 53
+OWN = 14  # the words of a motion_move that hold a trajectory of its own
 
 
 class Failure(AssertionError):
@@ -196,6 +197,12 @@ def bounds(joints, output, moving, what):
             expect(abs(Fraction(one.state.v)) <= Fraction(joint.v_max) * room, f"{what}: joint {i} moves at {one.state.v}")
 
 
+def moved_group(joints, output):
+    """Whether this call planned a group of several joints of which one was moving."""
+    group = [joint for joint, one in zip(joints, output.joints) if one.new_calculation and modes.grouped(joint)]
+    return len(group) > 1 and any(joint.current[1] != 0 for joint in group)
+
+
 def inside(bound, state):
     """Whether the state is within the limits, also once its acceleration is gone."""
     if math.isinf(bound[2]):
@@ -323,6 +330,7 @@ def session(rng, make, seen, steps=STEPS):
             moving = any(model.left(one) >= 0 for one in model.held)
             bounds(asked, got, moving, what)
             kept = sum(any(one.trajectory is other for other in old) for one in model.held)
+            seen["group planned in motion"] += moved_group(asked, got)
             seen["kept beside a new plan"] += got.new_calculation and kept > 0
         seen["cycles"] += 1
         seen["finished"] += got.finished
@@ -369,13 +377,20 @@ def late_speed():
 
 
 def grouped_stop():
-    """A group in motion cannot be planned again, and can be stopped, joints that are off too."""
+    """A group in motion gets a new target and still arrives together, and it can be stopped, joints that are off too."""
     controller = motion.JointController(2.0 ** -10)
     joints = [*PAIR, Joint((0.0, 0.5, 0.0), mode="off")]
     for _ in range(300):
         joints = back(joints, controller.update(joints))
     changed = [joints[0]._replace(target=(0.1, 0.0, 0.0)), *joints[1:]]
-    same_error(modes.attempt(lambda: controller.update(changed)), modes.Refusal("CommonDuration", 0), "a new target for a group in motion")
+    want = [one.sample(2.0 ** -10) for one in motion.plan_joints(changed)]
+    output = controller.update(changed)
+    expect([exact(one.state) for one in output.joints] == list(map(exact, want)), "a new target for a group in motion is not planned")
+    expect([one.new_calculation for one in output.joints] == [True, True, False], "a new target for a group plans not just the group")
+    for _ in range(100):
+        output = controller.update(back(changed, output))
+        expect(not output.new_calculation, "a group on its way to a new target is planned again")
+    expect(output.joints[0].state.v != 0, "the group has arrived before the stop")
     controller.stop([(1.0, 4.0, 30.0)] * 3)
     for _ in range(3000):
         output = controller.update(None)
@@ -388,7 +403,7 @@ def grouped_stop():
 
 
 def released_in_motion():
-    """The first update after a release before the joints are at rest: a group is refused, and joints on their own are planned from there."""
+    """The first update after a release before the joints are at rest plans every joint from there, a group too."""
     for mode in ("time", "line", "independent"):
         controller = motion.JointController(2.0 ** -10)
         joints = [joint._replace(mode=mode) for joint in PAIR]
@@ -399,15 +414,37 @@ def released_in_motion():
         expect(all(joint.current[1] != 0 for joint in joints), "the stop ends in one cycle")
         controller.release()
         before = memory(controller)
+        plan = modes.attempt(lambda: motion.plan_joints(joints))
         found = modes.attempt(lambda: controller.update(joints))
-        if mode == "independent":
-            want = [motion.plan_joints(joints)[i].sample(2.0 ** -10) for i in range(2)]
-            expect(found.new_calculation and [exact(one.state) for one in found.joints] == list(map(exact, want)), "a release does not plan")
-        else:
-            same_error(found, modes.Refusal("CommonDuration", 0), f"a group ({mode}) released in motion")
+        if mode == "line":  # each joint braked by itself, so no straight line leads on from there
+            expect(plan == "NoLine", f"a line from two joints that left it: {plan}")
+            same_error(found, plan, "a line released in motion")
             expect(memory(controller) == before, "a refused release changes the memory")
-            controller.stop([(1.0, 4.0, 30.0)] * 2)  # and it can be stopped again
-            expect(all(one.time == 2.0 ** -10 for one in controller.update(None).joints), "no new stop after a release")
+        else:
+            want = [one.sample(2.0 ** -10) for one in plan]
+            expect(found.new_calculation and [exact(one.state) for one in found.joints] == list(map(exact, want)), "a release does not plan")
+        controller.stop([(1.0, 4.0, 30.0)] * 2)  # and it can be stopped again
+        expect(all(one.time == 2.0 ** -10 for one in controller.update(None).joints), "no new stop after a release")
+
+
+def follows_group():
+    """A group whose first joint gets a new target every 50 cycles arrives together once the changes end, at the time of its last plan."""
+    cycle = 2.0 ** -10
+    controller, joints = motion.JointController(cycle), PAIR
+    for n in range(8):
+        joints = [joints[0]._replace(target=(0.8 - 0.1 * n, 0.0, 0.0)), joints[1]]
+        end = {one.duration for one in motion.plan_joints(joints)}
+        expect(len(end) == 1, f"a group has the durations {end}")
+        for k in range(1, 51):
+            output = controller.update(joints)
+            expect(output.new_calculation == (k == 1), "a new target is not planned once")
+            joints = back(joints, output)
+    while not output.finished:
+        k += 1
+        output = controller.update(joints)
+        joints = back(joints, output)
+        expect(all(one.finished == (k * cycle >= max(end)) for one in output.joints), f"the group is not on time in cycle {k}")
+    expect([joint.current for joint in joints] == [joint.target for joint in joints], "the group misses its target")
 
 
 def all_places():
@@ -425,15 +462,16 @@ def all_places():
     for k in range(20):
         joints = step(joints, f"32 joints, cycle {k + 1}")
     before = memory(controller)
-    for change, error in ((dict(a_max=-1.0), "InvalidInput"), (dict(target=(0.1, 0.0, 0.0)), "CommonDuration")):
-        wrong = [*joints[:last], joints[last]._replace(**change)]
-        found = modes.attempt(lambda: controller.update(wrong))
-        expect(found == error and (error != "InvalidInput" or found.joint == last), f"{found} of joint {found.joint}, not {error}")
-        step(wrong, "32 joints with a wrong one")
-        expect(memory(controller) == before, "an error of the last joint changes the memory")
+    wrong = [*joints[:last], joints[last]._replace(a_max=-1.0)]
+    same_error(modes.attempt(lambda: controller.update(wrong)), modes.Refusal("InvalidInput", last), "32 joints with a wrong one")
+    step(wrong, "32 joints with a wrong one")
+    expect(memory(controller) == before, "an error of the last joint changes the memory")
     joints[0] = joints[0]._replace(target=(0.1, 0.0, 0.0))
     joints = step(joints, "32 joints, one with a new target")
     expect([held.count for held in model.held] == [1] + [21] * last, "not every other joint keeps its motion")
+    joints[last] = joints[last]._replace(target=(0.1, 0.0, 0.0))  # the group is in motion, and all of it is planned again
+    joints = step(joints, "32 joints, the group with a new target")
+    expect([held.count for held in model.held] == [2, 1] + [22, 1] * (last // 2), "not all of the group is planned again, or others are")
     limits = [(1.0, 4.0, 30.0)] * last
     same_error(modes.attempt(lambda: controller.stop(limits + [(-1.0, 4.0, 30.0)])), modes.Refusal("InvalidInput", last), "a stop with 32 joints")
     expect(model.stop(limits + [(1.0, 4.0, 30.0)]) is None, "the model refuses the stop")
@@ -480,13 +518,18 @@ def bits(rng, count):
         raw = controller._raw
         raw.mode, raw.size = rng.choice((0, 1, 1, 2, 2, 3, 4, 2 ** 40)), rng.choice((0, 1, 2, 2, 2, 5, 32, 33, 2 ** 64 - 1))
         raw.cycle = rng.choice((0.01, 0.01, 0.01, math.nan, 0.0, 1e300))
+        shared = rng.random() < 0.5
         for held in raw.held:
             if whole:
                 held.joint.mode, held.joint.control = rng.randrange(5), rng.randrange(2)
+                held.motion.shared, held.motion.spare = shared, 0
+                for n in range(OWN) if shared else range(OWN, len(held.motion.words)):  # the half that is not used
+                    held.motion.words[n] = 0
         at = raw.held[rng.randrange(3)]
         rng.choice((lambda: None, lambda: setattr(at.joint, "mode", 5), lambda: setattr(at.joint, "control", 2),
-                    lambda: setattr(at, "count", 2 ** 64 - 1), lambda: setattr(at.trajectory, "row", 9),
-                    lambda: at.trajectory.words.__setitem__(rng.randrange(13), rng.getrandbits(64))))()
+                    lambda: setattr(at, "count", 2 ** 64 - 1), lambda: setattr(at.motion, "shared", 2),
+                    lambda: setattr(at.motion, "spare", 1),
+                    lambda: at.motion.words.__setitem__(rng.randrange(len(at.motion.words)), rng.getrandbits(64))))()
         before = memory(controller)
         call = rng.choice((lambda: controller.update(joints), lambda: controller.update(joints),
                            lambda: controller.stop([(1.0, 1.0, 1.0)] * rng.choice((1, 2, 2, 3))), controller.release))
@@ -500,7 +543,7 @@ def bits(rng, count):
 
 def main():
     seen = Counter()
-    for call in (chased, late_speed, grouped_stop, released_in_motion, all_places, refusals):
+    for call in (chased, late_speed, grouped_stop, released_in_motion, follows_group, all_places, refusals):
         call()
     for n in range(SESSIONS):
         try:
@@ -511,7 +554,7 @@ def main():
     seen.update(bits(random.Random(7), 3000))
     print("joint loop:", ", ".join(f"{n} {name}" for name, n in sorted(seen.items())))
     needed = ("cycles", "finished", "stops", "refused stops", "releases", "releases in motion", "kept beside a new plan", "InvalidInput", "TrajectoryDuration",
-              "CommonDuration", "SpeedLimit", "random memory refused", "random memory answered")
+              "SpeedLimit", "NoLine", "group planned in motion", "random memory refused", "random memory answered")
     missing = [name for name in needed if not seen[name]]
     if missing or seen["undecided"] > SESSIONS // 20:
         print(f"too little ran: none of {missing}, {seen['undecided']} undecided")

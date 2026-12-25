@@ -12,7 +12,8 @@
 
 A joint whose commanded state is passed back and that does not change otherwise keeps its motion, also while others are
 planned again. The joints that arrive together, as the two above, are the exception: if one of them changes, all of them are planned
-again, and while one of them moves that raises `CommonDuration`. With another number of joints than before, every joint is planned
+again, also while they move, to arrive together at the new targets. On a line that raises `NoLine` if no straight line leads
+there from the state they are in. With another number of joints than before, every joint is planned
 again. What is proved: "What is proved" in spec/many-axes-loop.md.
 """
 import ctypes
@@ -20,7 +21,7 @@ import itertools
 from typing import NamedTuple
 
 from . import (MAX_AXES, InvalidInput, State, _explained, _explained_joint, _function, _Joint, _joint, _Joints, _limits, _Limits,
-               _NO_JOINT, _number, _raise, _Trajectory)
+               _Move, _NO_JOINT, _number, _raise)
 from .controller import _IDLE, _Locked, _STOPPING, _stop_requests, Output, _Output
 
 __all__ = ["JointController", "JointsOutput"]
@@ -33,7 +34,7 @@ class JointsOutput(NamedTuple):
 
 
 class _Held(ctypes.Structure):
-    _fields_ = [("joint", _Joint), ("trajectory", _Trajectory), ("count", ctypes.c_uint64)]
+    _fields_ = [("joint", _Joint), ("motion", _Move), ("count", ctypes.c_uint64)]
 
 
 class _Controller(ctypes.Structure):
@@ -89,6 +90,9 @@ class JointController(_Locked):
         """The states to command now, for 1 to 32 `motion.Joint`. On an error the controller is left as it was, and the
         error's `joint` is the place of a joint that caused it, or None. A joint that is off counts as finished from the first
         cycle on, also while it moves, so a loop that ends when the output is `finished` leaves it moving.
+
+        A call that plans a group in motion takes longer than one that follows: about 0.5 ms for 6 joints and 6 ms for 32 in one
+        measurement. A group that has to arrive moving can arrive much later after a new plan on the way, see docs/library.md.
 
         During a protective stop the argument is not read: it brakes on whatever it is, None included. A stop
         that begins while it is read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""

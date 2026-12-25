@@ -1,0 +1,309 @@
+-- What rattle/shared_motion promises. spec/group-motion.md says the same in words.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, ltb, true, ℕ, ⊤,
+    ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
+from std.Bool use not
+pub from Rattle.motion.specs use value, Finite, State3, state-is, advance, sign, signed, Toward, overflow, mag, moment
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, input-State
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
+use Rattle.moving_axes_general.specs as J
+use Rattle.fixed_duration_state.specs as P
+from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+
+-- ---- Phases
+
+-- A phase: its length in σ = j·t, and the sign of its rate as 0 none, 1 up, 2 down.
+abbrev pub Phase : Type 0
+Phase = ℚ × ℕ
+
+-- The program holds each length with a bound on the size of its number, and one on its limbs.
+abbrev pub strip : List ((ℚ × ℕ × ℕ) × ℕ) → List Phase
+strip [] = []
+strip (p ∷ ps) = (p.0.0, p.1) ∷ strip ps
+
+abbrev pub Sized : List ((ℚ × ℕ × ℕ) × ℕ) → Type 0
+Sized [] = ⊤
+Sized (p ∷ ps) = (p.0.1 ≤ 16384) × Sized ps
+
+abbrev pub negative : ℚ → Bool
+negative x = not (leb Q0 x)
+
+-- The lengths of a row that are not among its words: of the first ramp, of the last one, and what all others leave of s.
+abbrev pub first : Bool → (p b : ℚ) → ℚ
+first down p b = p ⊟ signed down b
+
+abbrev pub last : Bool → (z f : ℚ) → ℚ
+last down z f = z ⊞ signed down f
+
+abbrev pub rest : Bool → (p z h k b f s : ℚ) → ℚ
+rest down p z h k b f s = s ⊟ (first down p b ⊞ h ⊞ (p ⊞ z) ⊞ k ⊞ last down z f)
+
+abbrev pub up : Bool → ℕ
+up down = cond down 2 1
+
+abbrev pub back : Bool → ℕ
+back down = cond down 1 2
+
+abbrev pub cruise : Bool → (p z h k b f s : ℚ) → List Phase
+cruise down p z h k b f s =
+    (first down p b, up down) ∷ (h, 0) ∷ (p, back down) ∷ (rest down p z h k b f s, 0) ∷ (z, back down) ∷ (k, 0)
+      ∷ (last down z f, up down) ∷ []
+
+abbrev pub turn : Bool → Bool → (p z h k b f s : ℚ) → List Phase
+turn down start p z h k b f s =
+    let r = rest down p z h k b f s in
+    (first down p b, up down) ∷ (cond start r h, 0) ∷ (p ⊞ z, back down) ∷ (cond start k r, 0) ∷ (last down z f, up down) ∷ []
+
+-- A row as fixed_duration_general's `phases` states it, times j: the row numbered 0, 1 or 2 has its first hold, its
+-- cruise or its second hold from what the others leave of s.
+abbrev pub ramps : Bool → ℕ → (p z h k b f s : ℚ) → List Phase
+ramps down n p z h k b f s = cond (eqb n 1) (cruise down p z h k b f s) (turn down (eqb n 0) p z h k b f s)
+
+-- The size of an end acceleration, which is also the time of its ramp in σ.
+abbrev pub height : ℚ → ℚ
+height b = signed (negative b) b
+
+-- A row between two ramps that remove b and build up f.
+abbrev pub apart : Bool → ℕ → (p z h k b f s : ℚ) → List Phase
+apart down n p z h k b f s =
+    ((height b, back (negative b)) ∷ ramps down n p z h k Q0 Q0 (s ⊟ (height b ⊞ height f))) ++ ((height f, up (negative f)) ∷ [])
+
+abbrev pub row : Bool → ℕ → (p z h k b f s : ℚ) → List Phase
+row down n p z h k b f s = cond (ltb n 3) (ramps down n p z h k b f s) (apart down (n - 3) p z h k b f s)
+
+abbrev pub differ : Bool → Bool → Bool
+differ true b = not b
+differ false b = b
+
+abbrev pub level : Bool → (x u w s : ℚ) → List Phase
+level down x u w s =
+    let gap = signed down u ⊞ x ⊟ signed down w in
+    let last = signed (negative gap) gap in
+    (x, up down) ∷ (s ⊟ (x ⊞ last), 0) ∷ (last, cond (differ (negative gap) down) 1 2) ∷ []
+
+-- ---- The state at a time
+
+-- The state after the length s of the phases, and the sign of the rate there.
+abbrev pub at : List Phase → ℚ → State3 → State3 × ℕ
+at [] s x = (x, 0)
+at (p ∷ ps) s x = cond (leb s p.0) (advance (sign p.1) s x, p.1) (at ps (s ⊟ p.0) (advance (sign p.1) p.0 x))
+
+abbrev pub walk-is : ℚ → ℚ → ℚ → ℕ → State3 × ℕ → Type 0
+walk-is a w q code x = state-is a w q x.0 × (code ≡ x.1)
+
+-- A state in the units of the walk: the acceleration a, the speed j·v and the position 6·j²·p.
+abbrev pub scaled : (j p v a : ℚ) → State3
+scaled j p v a = (a, j ⊠ v, (6 // (2 ^ 0)) ⊠ (j ⊠ j ⊠ p))
+
+-- (1 - m) x + m y
+abbrev pub mixed : ℚ → ℚ → ℚ → ℚ
+mixed m x y = ((1 // (2 ^ 0)) ⊟ m) ⊠ x ⊞ m ⊠ y
+
+abbrev pub mix : ℚ → State3 → State3 → State3
+mix m x y = (mixed m x.0 y.0, mixed m x.1 y.1, mixed m x.2 y.2)
+
+abbrev pub is-down : sample-Shared → Bool
+is-down m = eqb m.down 1
+
+-- The reference joint at its start.
+abbrev pub begins : sample-Shared → State3
+begins m = scaled (value m.j) (value m.rp) (value m.rv) (value m.ra)
+
+-- The whole duration, times j.
+abbrev pub whole : sample-Shared → ℚ
+whole m = value m.j ⊠ value m.t
+
+-- Position control with a jerk limit: the two rows and their weight.
+abbrev pub low : sample-Shared → List Phase
+low m = row true m.l0 (value m.l1) (value m.l2) (value m.l3) (value m.l4) (value m.ra) (value m.raf) (whole m)
+
+abbrev pub high : sample-Shared → List Phase
+high m = row false m.h0 (value m.h1) (value m.h2) (value m.h3) (value m.h4) (value m.ra) (value m.raf) (whole m)
+
+abbrev pub blended : sample-Shared → ℚ → State3
+blended m s = mix (value m.weight) (at (low m) s (begins m)).0 (at (high m) s (begins m)).0
+
+-- Velocity control with a jerk limit: the acceleration goes to a level and to its end.
+abbrev pub levelled : sample-Shared → ℚ → State3
+levelled m s = (at (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)) s (begins m)).0
+
+-- Position control without a jerk limit: the speed does. In the walk it takes the place of the acceleration.
+abbrev pub lifted : ℚ → State3 × ℕ → State3
+lifted j x = (sign x.1 ⊠ j, j ⊠ x.0.0, (6 // (2 ^ 0)) ⊠ (j ⊠ x.0.1))
+
+abbrev pub sped : sample-Shared → ℚ → State3
+sped m s =
+    lifted (value m.j)
+      (at (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)) s (value m.rv, value m.j ⊠ value m.rp, Q0))
+
+-- Velocity control without a jerk limit: one acceleration.
+abbrev pub pulled : sample-Shared → ℚ → State3
+pulled m s =
+    advance Q0 s (signed (is-down m) (value m.l0), value m.j ⊠ value m.rv, (6 // (2 ^ 0)) ⊠ (value m.j ⊠ value m.j ⊠ value m.rp))
+
+-- The reference joint, the time s in σ = j·t after the start.
+abbrev pub reference : sample-Shared → ℚ → State3
+reference m s =
+    cond (eqb m.kind 0) (blended m s) (cond (eqb m.kind 1) (levelled m s) (cond (eqb m.kind 2) (sped m s) (pulled m s)))
+
+abbrev pub square : sample-Shared → ℚ
+square m = (6 // (2 ^ 0)) ⊠ (value m.j ⊠ value m.j)
+
+-- This joint, times the denominator of its scale.
+abbrev pub own : sample-Shared → State3 → State3
+own m x =
+    let n = value m.num in
+    (n ⊠ x.0, n ⊠ x.1, value m.den ⊠ (square m ⊠ value m.p0) ⊞ n ⊠ (x.2 ⊟ square m ⊠ value m.rp))
+
+abbrev pub times-den : sample-Shared → State3 → State3
+times-den m x = (value m.den ⊠ x.0, value m.den ⊠ x.1, value m.den ⊠ x.2)
+
+-- Kinds 0 and 2 are position control.
+abbrev pub has-target : sample-Shared → Bool
+has-target m = cond (eqb m.kind 0) true (eqb m.kind 2)
+
+-- The target at the end, or for velocity control the position that was reached.
+abbrev pub arrived : sample-Shared → State3
+arrived m =
+    let x = times-den m (scaled (value m.j) (value m.pf) (value m.vf) (value m.af)) in
+    (x.0, x.1, cond (has-target m) x.2 (own m (reference m (whole m))).2)
+
+-- The exact state at the time t ≥ 0, in the units of the walk and times the denominator.
+abbrev pub exact : sample-Shared → ℚ → State3
+exact m t =
+    cond (leb t Q0) (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))
+      (cond (leb (value m.t) t) (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m))
+        (own m (reference m (value m.j ⊠ t))))
+
+-- ---- What `sample` promises
+
+abbrev pub Four : (a b c d : ℕ) → Type 0
+Four a b c d = Finite a × Finite b × Finite c × Finite d
+
+-- The numbers are such a motion: finite, with known kinds and rows, a rate and a denominator above 0, and a duration.
+abbrev pub Named : sample-Shared → Type 0
+Named m = (m.kind ≤ 3) × (m.down ≤ 1) × (m.h0 ≤ 5) × (m.kind ≡ 0 → m.l0 ≤ 5)
+
+abbrev pub Formed : sample-Shared → Type 0
+Formed m =
+    Named m
+    × Four m.p0 m.v0 m.a0 m.pf × Four m.vf m.af m.t m.j × Four m.weight m.l0 m.l1 m.l2 × Four m.l3 m.l4 m.h1 m.h2
+    × Four m.h3 m.h4 m.rp m.rv × Four m.ra m.rvf m.raf m.num × Finite m.den
+    × (Q0 ≺ value m.j) × (Q0 ≺ value m.den) × (Q0 ≼ value m.t)
+
+abbrev pub Given : sample-Shared → State3 → input-State → Type 0
+Given m x out =
+    (wp : ℕ) × (wv : ℕ) × (wa : ℕ) × Toward wp (value m.den ⊠ square m) x.2 × Toward wv (value m.den ⊠ value m.j) x.1
+    × Toward wa (value m.den) x.0 × (out.p ≡ from_bits wp) × (out.v ≡ from_bits wv) × (out.a ≡ from_bits wa)
+
+-- Some number of the state is too large for binary64.
+abbrev pub Beyond : sample-Shared → State3 → Type 0
+Beyond m x =
+    (overflow ⊠ value m.den ≼ mag x.0)
+    ⊎ ((overflow ⊠ (value m.den ⊠ value m.j) ≼ mag x.1) ⊎ (overflow ⊠ (value m.den ⊠ square m) ≼ mag x.2))
+
+abbrev pub Read : sample-Shared → ℚ → Result input-State input-Error → Type 0
+Read m t (Ok out) = Formed m × Given m (exact m t) out
+Read m t (Err InvalidInput) = (¬ (Formed m)) ⊎ Beyond m (exact m t)
+Read m t (Err TrajectoryDuration) = ⊥
+
+abbrev pub Time : ℕ → Type 0
+Time t = Finite t × (Q0 ≼ value t)
+
+abbrev pub Sampled : sample-Shared → Float → Result input-State input-Error → Type 0
+Sampled m t (Ok out) = Time (to_bits t) × Read m (value (to_bits t)) (Ok out)
+Sampled m t (Err e) = (¬ (Time (to_bits t))) ⊎ Read m (value (to_bits t)) (Err e)
+
+-- The time k·δ, exactly.
+abbrev pub SampledCycle : sample-Shared → ℕ → Float → Result input-State input-Error → Type 0
+SampledCycle m k cycle (Ok out) = Time (to_bits cycle) × Read m (moment k (to_bits cycle)) (Ok out)
+SampledCycle m k cycle (Err e) = (¬ (Time (to_bits cycle))) ⊎ Read m (moment k (to_bits cycle)) (Err e)
+
+-- ---- What the words of a solver's answer become
+
+-- |x| ≤ b
+abbrev pub Size : ℚ → ℚ → Type 0
+Size x b = (qneg b ≼ x) × (x ≼ b)
+
+-- The word of 1.
+abbrev pub ONE : ℕ
+ONE = 4607182418800017408
+
+-- This joint at the time s in σ = j·t, while it moves.
+abbrev pub along : sample-Shared → ℚ → State3
+along m s = own m (reference m s)
+
+-- A joint that is its own reference.
+abbrev pub Itself : sample-Shared → Type 0
+Itself m = (m.rp ≡ m.p0) × (m.rv ≡ m.v0) × (m.ra ≡ m.a0) × (m.rvf ≡ m.vf) × (m.raf ≡ m.af) × (m.num ≡ ONE) × (m.den ≡ ONE)
+
+abbrev pub Ends : sample-Shared → (p v a pf vf af : ℕ) → Type 0
+Ends m p v a pf vf af = (m.p0 ≡ p) × (m.v0 ≡ v) × (m.a0 ≡ a) × (m.pf ≡ pf) × (m.vf ≡ vf) × (m.af ≡ af)
+
+-- 2⁻⁴³ of the speed limit: what a motion with a jerk limit may miss, also of the speed at its end.
+abbrev pub spare : ℕ → ℚ
+spare v = (1 // (2 ^ 43)) ⊠ value v
+
+-- What it may miss of its way: twice that for the whole duration, and a little for underflow.
+abbrev pub off : (v t : ℕ) → ℚ
+off v t = (2 // (2 ^ 0)) ⊠ (spare v ⊠ (value t ⊞ (1 // (2 ^ 1022)) ⊠ (1000002 // (2 ^ 0))))
+
+-- Within the limits at every instant of the motion.
+abbrev pub Inside : sample-Shared → (a v : ℚ) → Type 0
+Inside m a v = (s : ℚ) → Q0 ≼ s → s ≼ whole m → Size (along m s).0 a × Size (along m s).1 (value m.j ⊠ v)
+
+-- Where it ends, before the target is held: the acceleration f exactly, the speed w up to e, the position p up to g.
+abbrev pub Stops : sample-Shared → (f w e p g : ℚ) → Type 0
+Stops m f w e p g =
+    let x = along m (whole m) in
+    (x.0 ≡ f) × Size (x.1 ⊟ value m.j ⊠ w) (value m.j ⊠ e) × Size (x.2 ⊟ square m ⊠ p) (square m ⊠ g)
+
+-- The answer of moving_axes_general for the duration t, with all that the solver promises.
+abbrev pub Answers : ℕ → J.JointV → J.RowV → Type 1
+Answers t q found = J.Valid q × (t ≤ J.last) × J.Drives t q found
+
+-- The answer for the joint d, u, b, w, f, v, a, j, which starts at p and has the target q.
+abbrev pub Blended : (p q t : ℕ) → J.JointV → J.RowV → sample-Shared → Type 0
+Blended p q t (d, u, b, w, f, v, a, j) (c, part, low, high) m =
+    (m.kind ≡ 0) × (m.down ≡ 0) × (m.t ≡ t) × (m.j ≡ j) × Ends m p u b q w f × Itself m × (m.weight ≡ part)
+    × ((m.l0, m.l1, m.l2, m.l3, m.l4) ≡ low) × ((m.h0, m.h1, m.h2, m.h3, m.h4) ≡ high)
+
+abbrev pub Keeps : (p t : ℕ) → J.JointV → sample-Shared → Type 0
+Keeps p t (d, u, b, w, f, v, a, j) m =
+    Inside m (value a) (value v ⊞ spare v) × Stops m (value f) (value w) (spare v) (value p ⊞ value d) (off v t)
+
+-- The answer of fixed_duration_state for the duration t.
+abbrev pub Levels : ℕ → P.JointV → P.RowV → Type 0
+Levels t q found = P.Valid q × (t ≤ P.last) × P.Drives t q found
+
+-- A joint that goes to one level: at rate j, in the direction down, to the level x.
+abbrev pub Levelled : (kind t j : ℕ) → P.RowV → sample-Shared → Type 0
+Levelled kind t j (down, x) m = (m.kind ≡ kind) × (m.down ≡ cond down 1 0) × (m.t ≡ t) × (m.j ≡ j) × (m.l0 ≡ x) × Itself m
+
+-- What such a motion may miss, times the rate: its last level is one binary64 number too low at most, and the duration may
+-- lie between two such numbers.
+abbrev pub short : (r t b c x : ℕ) → ℚ
+short r t b c x = P.miss (value b) (value c) (value r ⊠ value (t - 1)) (value r ⊠ value t) x
+
+-- Velocity control with a jerk limit, from v with the acceleration b to w with f.
+abbrev pub KeepsVelocityJerk : (t : ℕ) → P.JointV → P.RowV → sample-Shared → Type 0
+KeepsVelocityJerk t (g, v, w, b, f, a, j) (down, x) m =
+    let end = along m (whole m) in
+    ((s : ℚ) → Q0 ≼ s → s ≼ whole m → Size (along m s).0 (value a))
+    × (end.0 ≡ value f) × Size (end.1 ⊟ value j ⊠ value w) (short j t b f x)
+
+-- Position control without a jerk limit, from p with the speed u to q with w.
+abbrev pub KeepsPositionPlain : (t : ℕ) → P.JointV → P.RowV → sample-Shared → Type 0
+KeepsPositionPlain t (g, p, q, u, w, v, a) (down, x) m =
+    let end = along m (whole m) in
+    Inside m (value a) (value v)
+    × (end.1 ≡ value a ⊠ value w) × Size (end.2 ⊟ square m ⊠ value q) ((6 // (2 ^ 0)) ⊠ (value a ⊠ short a t u w x))
+
+-- Velocity control without a jerk limit, from v to w.
+abbrev pub KeepsVelocityPlain : (t : ℕ) → P.JointV → P.RowV → sample-Shared → Type 0
+KeepsVelocityPlain t (g, v, w, b, f, c, a) (down, x) m =
+    ((s : ℚ) → Q0 ≼ s → s ≼ whole m → Size (along m s).0 (value a))
+    × Size ((along m (whole m)).1 ⊟ value m.j ⊠ value w) (P.gap x ⊠ value t)

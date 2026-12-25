@@ -21,7 +21,7 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
   allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
   start or the end. The limits are
-  stated at every instant in the contracts of `position_jerk_general`, `multi_axis`, `fixed_duration` and `moving_axes`.
+  stated at every instant in the contracts of `position_jerk_general`, `multi_axis`, `fixed_duration_general` and `moving_axes_general`.
   The library's `plan` states them at every rational time, not every real one: the speed limit in position control only,
   and only until the motion ends if the target acceleration is not zero, and the jerk limit only before the end. The
   other solvers' contracts, `brake`'s among them, bound the peaks or the phase ends of a profile of fixed shape, and
@@ -41,8 +41,8 @@ A proof shows that the code meets a statement, not that the statement is the rig
 
 No solver's proof uses a Lean proof. The nine one-axis solvers that answer a fastest motion each prove that optimum
 again in AnTT, over a definition of a motion in their own specs. `multi_axis` rests on `position_jerk`'s definition and
-theorem, and `moving_axes` on `position_jerk_state`'s definition with a bound on one side only; neither states Lean's
-many-axis theorems again. `fixed_duration` claims no fastest motion and has no Lean theorem for its rows. That the two
+theorem, and `moving_axes_general` on `position_jerk_general`'s definition with a bound on one side only; neither states Lean's
+many-axis theorems again. `fixed_duration_general` claims no fastest motion and has no Lean theorem for its rows. That the two
 say the same thing is argued in prose ([From Lean to AnTT](lean-to-antt.md)) and checked by no program. A binary's
 guarantee is AnTT's theorem; Lean is a second formalization of the same mathematics.
 
@@ -78,9 +78,8 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
 - The default floating-point environment: round to nearest, subnormals kept, no traps. A program that links
   `libmotion.so` and changes it, for example with `-ffast-math`, voids the bounds, and the library does not notice.
 - That a call gives the same bits again is proved for every function that `velocity`, `scurve`, `position_jerk`, `multi_axis`, `brake` and `recovery` offer to other crates, and for those of `position/src/motion.rt` (their clauses `exact` name one
-  result per input), and for `sample`, `duration`, `sample_cycle` and an `update` of the controller that follows its motion (`only`; private helpers without one are listed in [the table](determinism-and-running-time.md#one-result-crate-by-crate)), follows from the contracts of some others, which give their result
-  outright, and is otherwise tested. **No call has a proved limit on its whole work.** What is proved is the number of probes in each search of `recovery` and `multi_axis` and in a copy of
-  another; the work inside a probe and the recursions of the exact numbers have no proved bound, except that sampling (`sample`, `duration` and the cycle that follows) tries at most 600 words, on numbers of bounded length. The number proved is one that the program reports: that it counts every probe is read from the body
+  result per input), and for `sample`, `duration`, `sample_cycle`, an `update` of the controller that follows its motion, and `stop` and `protective_stop` of one joint (not of the loop for several joints) [from every state](../spec/determinism-and-running-time.md#stops) (`only`; private helpers without one are listed in [the table](determinism-and-running-time.md#one-result-crate-by-crate)), follows from the contracts of some others, which give their result
+  outright, and is otherwise tested. **No call has a proved limit on its whole work.** What is proved is the number of probes in each search of `recovery`, `multi_axis` and `ramps`, and at most 837 in a `stop`; the work inside a probe and the recursions of the exact numbers have no proved bound, except that sampling (`sample`, `duration` and the cycle that follows) tries at most 600 words, on numbers of bounded length. The number proved is one that the program reports: that it counts every probe is read from the body
   ([what is proved, assumed and tested](../spec/determinism-and-running-time.md)).
 
 ## Evidence that is not proof

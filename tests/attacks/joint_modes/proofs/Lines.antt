@@ -1,0 +1,103 @@
+-- What the contract of `arrange` says of several joints on a line, for every list of them.
+from Prim.Native.Nat use suc, zero as nought
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, List, Some, [], cond, false, inl, inr, true, ℕ, ◌%◌, ◌+◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌⊎◌
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use Alike, Along, bare, copied, den, flip, gone, head-or, key, num, OnLine, part, placed, places, start, Straight, tail, way, woven
+from Rattle.group_motion.specs.Lemmas.Follow use during
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Member
+from Rattle.motion.specs.Axes use Near
+from Rattle.motion.specs.Lemmas.Words use nonneg
+from Rattle.motion.types use input-Input
+from Rattle.shared_motion.specs use exact, reference, square, Size, value
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from native.Rat use total
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘, ◌//◌, ◌*◌, ◌+◌ as ◌⊞◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- All joints on the line are at the same share of their way at every time.
+
+-- Joint n of the plan, if it is on the line, has the motion of the reference, scaled.
+at-woven : (c : ℕ) (r : input-Input) (g : sample-Shared) (ms : List line-Member) (xs : List sample-Shared) (n : ℕ) (m : line-Member) (x : sample-Shared)
+    → get_elem? ms n ≡ Some m → m.line ≡ true → get_elem? (woven c r g ms xs) n ≡ Some x → x ≡ copied c r m.input g
+at-woven c r g [] xs n m x at on is = absurd (grind (at))
+at-woven c r g (y ∷ ms) xs n m x at on is = go y.line refl n at is (λ xs' n' at' is'. at-woven c r g ms xs' n' m x at' on is')
+  where
+    go : (b : Bool) → y.line ≡ b → (n : ℕ) → get_elem? (y ∷ ms) n ≡ Some m
+        → get_elem? (cond b (copied c r y.input g ∷ woven c r g ms xs) (head-or g xs ∷ woven c r g ms (tail xs))) n ≡ Some x
+        → ((xs' : List sample-Shared) (n' : ℕ) → get_elem? ms n' ≡ Some m → get_elem? (woven c r g ms xs') n' ≡ Some x → x ≡ copied c r m.input g)
+        → x ≡ copied c r m.input g
+    go true e nought at is rec = sym (some-injective _ _ is) ∙ ap (λ z. copied c r z.input g) (some-injective _ _ at)
+    go false e nought at is rec = absurd (grind (e, on, some-injective _ _ at))
+    go true e (suc k) at is rec = rec xs k at is
+    go false e (suc k) at is rec = rec (tail xs) k at is
+
+-- How far it has gone at the time t, in the units of `exact`.
+abbrev pub moved : sample-Shared → ℚ → ℚ
+moved m t = (exact m t).2 - value m.den * (square m * value m.p0)
+
+-- The ways and the speeds of two joints on the line have one ratio, num of the one to num of the other, at every time before the end.
+-- So a program that sends one of them another way, or lets one start later or go on alone, does not meet the contract.
+pub one-share : (ms : List line-Member) (pace : group-Pace) (plan : group-Plan) → Straight ms pace plan
+    → (i j : ℕ) (a b : line-Member) (x y : sample-Shared) → get_elem? ms i ≡ Some a → get_elem? ms j ≡ Some b → a.line ≡ true → b.line ≡ true
+    → get_elem? plan.motions i ≡ Some x → get_elem? plan.motions j ≡ Some y
+    → (x.t ≡ y.t) × ((t : ℚ) → 𝟘 < t → t < value x.t
+        → (value y.num * moved x t ≡ value x.num * moved y t) × (value y.num * (exact x t).1 ≡ value x.num * (exact y t).1))
+one-share ms pace plan (c, n, r, is, p, (g, gs, t, same)) i j a b x y ai bj on on' xi yj =
+    let xe = at-woven c r.input g ms gs i a x ai on (ap (λ l. get_elem? l i) (sym same) ∙ xi) in
+    let ye = at-woven c r.input g ms gs j b y bj on' (ap (λ l. get_elem? l j) (sym same) ∙ yj) in
+    subst (λ z. (z.t ≡ y.t) × ((t : ℚ) → 𝟘 < t → t < value z.t
+        → (value y.num * moved z t ≡ value z.num * moved y t) × (value y.num * (exact z t).1 ≡ value z.num * (exact y t).1))) (sym xe)
+      (subst (λ z. (g.t ≡ z.t) × ((t : ℚ) → 𝟘 < t → t < value g.t
+          → (value z.num * moved (copied c r.input a.input g) t ≡ value (num c r.input a.input) * moved z t)
+            × (value z.num * (exact (copied c r.input a.input g) t).1 ≡ value (num c r.input a.input) * (exact z t).1))) (sym ye)
+        (refl, λ t t0 t1. ratios (copied c r.input a.input g) (copied c r.input b.input g) t (reference g (value g.j * t))
+           (during (copied c r.input a.input g) t t0 t1) (during (copied c r.input b.input g) t t0 t1)))
+  where
+    ratios : (u v : sample-Shared) (t : ℚ) (s : ℚ × ℚ × ℚ)
+        → exact u t ≡ (value u.num * s.0, value u.num * s.1, value u.den * (square u * value u.p0) ⊞ value u.num * (s.2 - square u * value u.rp))
+        → exact v t ≡ (value v.num * s.0, value v.num * s.1, value v.den * (square v * value v.p0) ⊞ value v.num * (s.2 - square u * value u.rp))
+        → (value v.num * moved u t ≡ value u.num * moved v t) × (value v.num * (exact u t).1 ≡ value u.num * (exact v t).1)
+    ratios u v t s eu ev =
+        (ap (λ z. value v.num * (z.2 - value u.den * (square u * value u.p0))) eu
+         ∙ ring (reify atom) (unfold alike in tt)
+         ∙ sym (ap (λ z. value u.num * (z.2 - value v.den * (square v * value v.p0))) ev),
+         ap (λ z. value v.num * z.1) eu ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ z. value u.num * z.1) ev))
+
+-- ---- A joint like the reference is not refused.
+
+half : (x : ℕ) → x <ₙ 2 ^ 64 → (x <ₙ 9223372036854775808) ⊎ (9223372036854775808 ≤ₙ x)
+half x h = omega
+
+one-ratio : (c : ℕ) (r : input-Input) → part (key c r) r <ₙ 2 ^ 64 → num c r r ≡ den c r r
+one-ratio c r small = elim (half (part (key c r) r) small) [
+    | inl low ↦ grind (low)
+    | inr up ↦ grind (up, small)
+  ]
+
+same-number : (n x : ℕ) → 𝟘 ≤ value n → Alike n n x x
+same-number n x n0 =
+    let x0 = nonneg (bare x) omega in
+    (lin (n0 ✕ x0) (reify atom) unfold follows in tt, lin (n0 ✕ x0) (reify atom) unfold follows in tt)
+
+-- A program that refuses the reference itself, or a joint with the same numbers, with the error Line does not meet the contract: `Strays` wants one that
+-- is not on the line.
+pub not-itself : (c : ℕ) (r : input-Input) → part (key c r) r <ₙ 2 ^ 64 → (placed r ≡ true → Near (way r) (to_bits r.current.p) (to_bits r.target.p)) → OnLine c r r
+not-itself c r small clear =
+    let e = one-ratio c r small in
+    let d0 : 𝟘 ≤ value (den c r r) = nonneg (den c r r) (positive c r) in
+    let number = λ (x : ℕ). subst (λ z. Alike z (den c r r) x x) (sym e) (same-number (den c r r) x d0) in
+    let p0 = nonneg (bare (to_bits r.target.p)) omega in
+    let q0 = nonneg (bare (to_bits r.current.p)) omega in
+    let w0 = nonneg (bare (way r)) omega in
+    let b0 = nonneg (bare (den c r r)) omega in
+    let along : Along (den c r r) (den c r r) r r =
+        (lin ((d0 ✕ w0) & (d0 ✕ p0) & (d0 ✕ q0) & (b0 ✕ p0) & (b0 ✕ q0)) (reify atom) unfold follows in tt,
+         lin ((d0 ✕ w0) & (d0 ✕ p0) & (d0 ✕ q0) & (b0 ✕ p0) & (b0 ✕ q0)) (reify atom) unfold follows in tt) in
+    (refl, number _, number _, (λ _. number _), number _, λ at. (clear at, subst (λ z. Along z (den c r r) r r) (sym e) along))
+  where
+    positive : (c : ℕ) (r : input-Input) → den c r r <ₙ 2 ^ 63
+    positive c r = grind

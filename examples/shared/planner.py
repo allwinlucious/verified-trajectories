@@ -4,7 +4,7 @@ Two planners implement it today:
 
 - `VerifiedPlanner`: answered by this repository's verified binaries. One joint between any states
   (rattle/position_jerk and rattle/position_jerk_state), several joints from rest to rest (rattle/multi_axis), or
-  several joints between any velocities (rattle/moving_axes).
+  several joints between any velocities (rattle/moving_axes_general).
 - `RuckigPlanner`: any number of joints between any states, planned and synchronised by Ruckig through its public
   Python API. Not verified code.
 
@@ -53,7 +53,7 @@ class JointMotion:
     """
     position: float
     velocity: float
-    phases: list[tuple[float | Fraction, float]]
+    phases: list[tuple[float | Fraction, float | Fraction]]
     knots: list[tuple[Fraction, ...]] = field(init=False)  # time, position, velocity, acceleration
 
     def __post_init__(self):
@@ -67,7 +67,7 @@ class JointMotion:
             t, p, v, a = t + s, p + v*s + a*s*s/2 + u*s**3/6, v + a*s + u*s*s/2, a + u*s
             self.knots.append((t, p, v, a))
         self._t, self._p, self._v, self._a = (np.array([float(k[i]) for k in self.knots]) for i in range(4))
-        self._j = np.array([u for _, u in self.phases] + [0.0])
+        self._j = np.array([float(u) for _, u in self.phases] + [0.0])
 
     @property
     def duration(self) -> float:
@@ -86,6 +86,27 @@ class JointMotion:
             if jerk and 0 < -a / Fraction(jerk) < Fraction(duration):  # velocity turns where acceleration is zero
                 speeds.append(abs(v - a*a / (2*Fraction(jerk))))
         return max(speeds), max(accelerations), max((abs(Fraction(u)) for _, u in self.phases), default=Fraction(0))
+
+
+def mixed(low, high, weight):
+    """The phases of `1 - weight` times the first motion plus `weight` times the second, both of the same duration."""
+    ends = []
+    for phases in (low, high):
+        t, rows = Fraction(0), []
+        for duration, jerk in phases:
+            if duration < 0:
+                raise ValueError(f"a phase has a negative duration: {float(duration)}")
+            t += Fraction(duration)
+            rows.append((t, Fraction(jerk)))
+        ends.append(rows)
+    if ends[0][-1][0] != ends[1][-1][0]:
+        raise ValueError("the two motions take different times")
+    out, last = [], Fraction(0)
+    for t in sorted({t for rows in ends for t, _ in rows} - {Fraction(0)}):
+        a, b = (next(jerk for end, jerk in rows if end >= t) for rows in ends)
+        out.append((t - last, a + Fraction(weight) * (b - a)))
+        last = t
+    return out
 
 
 @dataclass
@@ -114,8 +135,8 @@ class VerifiedPlanner:
 
     Several joints from rest to rest are rattle/multi_axis (spec/multi-axis-rest.md). With `straight` they stay on a
     straight line in joint space; otherwise each takes its own path and they arrive together, to within rounding.
-    Several joints that start or end moving are rattle/moving_axes (spec/fixed-duration.md): all take exactly the
-    same time.
+    Several joints that start or end moving are rattle/moving_axes_general (spec/fixed-duration-general.md): all take
+    exactly the same time.
 
     The binaries only run on x86-64 Linux, so run.sh runs them in the `rattle` service, and this class reads their
     answers from a file. `request` is the exact line sent to a binary; a missing answer is an error, never a guess.
@@ -138,8 +159,8 @@ class VerifiedPlanner:
                     raise NotImplementedError("a straight line in joint space is only planned from rest to rest")
                 numbers = [x for q in zip(start.position, target.position, start.velocity, target.velocity,
                                           limits.velocity, limits.acceleration, limits.jerk, strict=True)
-                           for x in (q[1] - q[0], *q[2:])]
-                return "moving_axes", f"moving {joints} " + " ".join(map(repr, numbers)), 1
+                           for x in (q[1] - q[0], q[2], 0.0, q[3], 0.0, *q[4:])]
+                return "moving_axes_general", f"movinggeneral {joints} " + " ".join(map(repr, numbers)), 1
             numbers = [x for axis in zip(start.position, target.position, limits.velocity, limits.acceleration,
                                          limits.jerk, strict=True)
                        for x in (axis[1] - axis[0], *axis[2:])]
@@ -164,20 +185,30 @@ class VerifiedPlanner:
         def rest(r, h, c, k):              # spec/position-jerk-1dof.md, "The profile"
             return [(r, k), (h, 0.0), (r, -k), (c, 0.0), (r, -k), (h, 0.0), (r, k)]
 
-        if program == "moving_axes":       # a count, the common duration, then one row per joint
+        if program == "moving_axes_general":  # a count, the common duration, then a limit, a weight and two rows per joint
             count, duration, *numbers = fields
             numbers = list(map(float, numbers))
-            if int(count) != len(start.position) or len(numbers) != 6 * int(count):
-                raise ValueError(f"moving_axes answered `{count}` rows to `{line}`")
+            if int(count) != len(start.position) or len(numbers) != 14 * int(count):
+                raise ValueError(f"moving_axes_general answered `{count}` rows to `{line}`")
             self.name = "verified binary for moving joints"
             self.caption = ("Planned by this repository's verified binary for joints that already move. "
                             "Playback in MuJoCo is kinematic.")
 
-            def row(e, r, h, q, g, k):     # spec/fixed-duration.md, "One joint": the cruise is what is left
-                cruise = Fraction(float(duration)) - sum(map(Fraction, (e, r, r, h, q, q, g)))
-                return [(e, 0.0), (r, k), (h, 0.0), (r, -k), (cruise, 0.0), (q, -k), (g, 0.0), (q, k)]
-            return Trajectory([JointMotion(position, velocity, row(*numbers[6 * i:6 * i + 6]))
-                               for i, (position, velocity) in enumerate(zip(start.position, start.velocity))])
+            def row(jerk, sign, number, p, z, h, k):
+                """spec/fixed-duration-general.md, "The answer", with no acceleration at either end: one length is what is left."""
+                p, z, h, k, jerk = map(Fraction, (p, z, h, k, jerk))
+                rest = Fraction(float(duration)) * jerk - (2 * p + h + 2 * z + k)
+                up, down = (jerk * int(sign), -jerk * int(sign))
+                parts = {1: [(p, up), (h, 0), (p, down), (rest, 0), (z, down), (k, 0), (z, up)],
+                         0: [(p, up), (rest, 0), (p + z, down), (k, 0), (z, up)],
+                         2: [(p, up), (h, 0), (p + z, down), (rest, 0), (z, up)]}[int(number) % 3]
+                return [(length / jerk, jerks) for length, jerks in parts]
+
+            def joint(i):
+                _, weight, *rows = numbers[14 * i:14 * i + 14]
+                low, high = (row(limits.jerk[i], *rows[6 * n:6 * n + 6]) for n in range(2))
+                return JointMotion(start.position[i], start.velocity[i], mixed(low, high, weight))
+            return Trajectory([joint(i) for i in range(len(start.position))])
         if program == "multi_axis":        # a count, then one rest-to-rest profile per joint
             count, *numbers = fields
             numbers = list(map(float, numbers))

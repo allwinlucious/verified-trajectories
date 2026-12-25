@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "examples"), str(ROOT / "tests")]
 
-from check_fixed_duration import check_moving  # noqa: E402
+from check_moving_axes_general import check_line as check_moving  # noqa: E402
 from check_multi_axis import check_line  # noqa: E402
 
 from shared.planner import JointMotion, Limits, State, VerifiedPlanner  # noqa: E402
@@ -86,22 +86,22 @@ class RecordedAnswers(unittest.TestCase):
 
     def test_every_answer_for_moving_joints_keeps_the_specs_guarantees(self):
         path = ROOT / "examples" / "gantry" / "answers.json"
-        recorded = json.loads(path.read_text())["answers"]["moving_axes"]
+        recorded = json.loads(path.read_text())["answers"]["moving_axes_general"]
         self.assertGreater(len(recorded), 9)
         for line, answer in recorded.items():
             _, count, *numbers = line.split()
             numbers = list(map(float, numbers))
-            joints = [tuple(numbers[6 * i:6 * i + 6]) for i in range(int(count))]
+            joints = [tuple(numbers[8 * i:8 * i + 8]) for i in range(int(count))]
             with self.subTest(line=line[:60]):
                 self.assertEqual(check_moving(joints, answer.split()), "ok")
-            d, v0, vf, v, a, j = zip(*joints)
+            d, v0, _, vf, _, v, a, j = zip(*joints)
             limits = Limits(v, a, j)
             plan = lambda planner: Timeline(planner, State((0,) * len(d), v0), [Move(State(d, vf))], limits)
             plan(VerifiedPlanner(path)).check([(-10, 10)] * len(d))
             changed = VerifiedPlanner(path)
             words = answer.split()
             words[2] = repr(float(words[2]) * 1.001)       # another duration changes every cruise
-            changed.answers["moving_axes"][line] = " ".join(words)
+            changed.answers["moving_axes_general"][line] = " ".join(words)
             with self.assertRaises(AssertionError):
                 plan(changed).check([(-10, 10)] * len(d))
 
@@ -110,12 +110,12 @@ class RecordedAnswers(unittest.TestCase):
             JointMotion(0.0, 0.0, [(1.0, 0.0), (-1.0, 0.0)])
         path = ROOT / "examples" / "gantry" / "answers.json"
         planner = VerifiedPlanner(path)
-        line, answer = next(iter(planner.answers["moving_axes"].items()))
+        line, answer = next(iter(planner.answers["moving_axes_general"].items()))
         words = answer.split()
         words[2] = "0.001"                                  # less than the ramps take, so the cruise is negative
-        planner.answers["moving_axes"][line] = " ".join(words)
+        planner.answers["moving_axes_general"][line] = " ".join(words)
         _, _, *numbers = line.split()
-        d, v0, vf, *limits = zip(*[map(float, numbers[i:i + 6]) for i in range(0, len(numbers), 6)])
+        d, v0, _, vf, _, *limits = zip(*[map(float, numbers[i:i + 8]) for i in range(0, len(numbers), 8)])
         with self.assertRaisesRegex(ValueError, "negative"):
             planner.plan(State((0,) * len(d), v0), State(d, vf), Limits(*limits))
 

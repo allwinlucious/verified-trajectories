@@ -1,0 +1,203 @@
+-- The limits that apply to a state: `relaxed` and `settled` of src/plan.rt have one answer.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌≡◌, ◌⊎◌
+from Rattle.motion.specs use value, Finite, Limit, Within, Relaxed, Settled, settling, infinity
+from Rattle.motion.specs.Lemmas.Facts use of_path, leb_yes, which
+from Rattle.motion.specs.Lemmas.FiniteWords use limit-room, size-finite
+from Rattle.motion.specs.Lemmas.Words use either, high, mono, nonneg, strict
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use leb→≤, mul-pos, total, ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+pub cancel : (x b y : ℚ) → Q0 ≺ y → x ⊠ y ≼ y ⊠ b → x ≼ b
+cancel x b y pos h =
+    elim (which (leb x b)) [
+      | inl yes' ↦ leb→≤ x b (of_path (leb x b) yes')
+      | inr no' ↦
+        let over : b ≺ x = λ back. false≢true (sym no' ∙ leb_yes x b back) in
+        let gap : Q0 ≺ x ⊟ b = λ back. over (lin back (reify atom) unfold follows in tt) in
+        let some : Q0 ≺ (x ⊟ b) ⊠ y = mul-pos _ _ gap pos in
+        absurd (some (lin h (reify atom) unfold follows in tt))
+    ]
+
+pub limit-pos : (w : ℕ) → Limit w → Q0 ≺ value w
+limit-pos w h back = lin (h.0 & back) (reify atom) unfold follows in tt
+
+pub limit-low : (w : ℕ) → Limit w → w < 2 ^ 63
+limit-low w h = elim (either (2 ^ 63) w) [
+    | inl up ↦ absurd (limit-pos w h (high w up))
+    | inr down ↦ down
+  ]
+
+pub limit-finite : (w : ℕ) → Limit w → Finite w
+limit-finite w h =
+    size-finite w (1000000000 // 1) (lin h.0 (reify atom) unfold follows in tt)
+      (total (1000000000 // 1) (value w) h.1) limit-room
+
+pub relaxed-one : (x a r r' : ℕ) → Relaxed x a r → Relaxed x a r' → r ≡ r'
+relaxed-one x a r r' h h' = elim h [
+    | inl p ↦ elim h' [
+      | inl p' ↦ p.1 ∙ sym p'.1
+      | inr q' ↦ elim q' [ inl s' ↦ absurd (s'.0 p.0) | inr s' ↦ absurd (s'.0 p.0) ]
+    ]
+    | inr q ↦ elim h' [
+      | inl p' ↦ elim q [ inl s ↦ absurd (s.0 p'.0) | inr s ↦ absurd (s.0 p'.0) ]
+      | inr q' ↦ elim q [
+        | inl s ↦ elim q' [ inl s' ↦ s.2 ∙ sym s'.2 | inr s' ↦ absurd (s'.1 s.1) ]
+        | inr s ↦ elim q' [ inl s' ↦ absurd (s.1 s'.1) | inr s' ↦ s.2 ∙ sym s'.2 ]
+      ]
+    ]
+  ]
+
+pub relaxed-some : (x a r : ℕ) → Limit a → Relaxed x a r → r < 2 ^ 63
+relaxed-some x a r lim h = elim h [
+    | inl p ↦ subst (λ n. n < 2 ^ 63) (sym p.1) (limit-low a lim)
+    | inr q ↦ elim q [
+      | inl s ↦ let is = s.2 in omega only is
+      | inr s ↦ subst (λ n. n < 2 ^ 63) (sym s.2) (limit-low a lim)
+    ]
+  ]
+
+pub twice-pos : (j : ℕ) → Limit j → Q0 ≺ (2 // (2 ^ 0)) ⊠ value j
+twice-pos j h back = limit-pos j h (lin back (reify atom) unfold follows in tt)
+
+less-of : (y a b : ℚ) → Q0 ≺ y → a ⊠ y ≺ b ⊠ y → a ≺ b
+less-of y a b pos h back =
+    let y0 : Q0 ≼ y = total y Q0 pos in
+    h (lin (back ✕ y0) (reify atom) unfold follows in tt)
+
+same-of : (y a b : ℚ) → Q0 ≺ y → a ⊠ y ≡ b ⊠ y → a ≡ b
+same-of y a b pos h =
+    ≤_antisymm _ _ (cancel a b y pos (lin h (reify atom) unfold follows in tt))
+      (cancel b a y pos (lin h (reify atom) unfold follows in tt))
+
+-- A word below another in value is below it, for words without a sign.
+order-of : (m n : ℕ) → value m ≺ value n → m < 2 ^ 63 → m < n
+order-of m n h small = elim (either n m) [
+    | inl ge ↦ absurd (h (mono n m ge small))
+    | inr lt' ↦ lt'
+  ]
+
+-- What a raise says of its word r: S is at most r's product, or r is ∞, and more than the product before it.
+abbrev Raised : ℚ → ℚ → ℕ → Type 0
+Raised S y r = (S ≡ value r ⊠ y) ⊎ ((value (r - 1) ⊠ y ≺ S) × ((r ≡ infinity) ⊎ (S ≺ value r ⊠ y)))
+
+positive-word : (r : ℕ) → Q0 ≺ value r → r < 2 ^ 63
+positive-word r h = elim (either (2 ^ 63) r) [ inl up ↦ absurd (h (high r up)) | inr down ↦ down ]
+
+inf-low : infinity < 2 ^ 63
+inf-low = omega
+
+raised-low : (S y : ℚ) (r : ℕ) → Q0 ≺ y → Q0 ≺ S → Raised S y r → r < 2 ^ 63
+raised-low S y r pos some h =
+    let zero-is : Q0 ≡ Q0 ⊠ y = ring (reify atom) (unfold alike in tt) in
+    elim h [
+      | inl e ↦ positive-word r (less-of y Q0 (value r) pos (subst₂ (λ a b. a ≺ b) zero-is e some))
+      | inr b ↦ elim b.1 [
+        | inl i ↦ subst (λ n. n < 2 ^ 63) (sym i) inf-low
+        | inr up ↦
+          positive-word r (less-of y Q0 (value r) pos
+            (λ back. some (lin (back & total (value r ⊠ y) S up) (reify atom) unfold follows in tt)))
+      ]
+    ]
+
+-- One raised word is not below another, unless their values are the same.
+not-below : (S y : ℚ) (r r' : ℕ) → Q0 ≺ y → r < 2 ^ 63 → r' < 2 ^ 63 → r < infinity → Raised S y r → Raised S y r'
+    → r < r' → value r ≡ value r'
+not-below S y r r' pos low low' fin h h' lt' =
+    let le' : r ≤ r' - 1 = omega only lt' in
+    let low'' : r' - 1 < 2 ^ 63 = omega only low' in
+    let y0 : Q0 ≼ y = total y Q0 pos in
+    let up : value r ≼ value (r' - 1) = mono r (r' - 1) le' low'' in
+    let top : S ≼ value r ⊠ y =
+        elim h [
+          | inl e ↦ lin e (reify atom) unfold follows in tt
+          | inr b ↦ elim b.1 [
+            | inl i ↦ absurd (omega only (i, fin))
+            | inr o ↦ total (value r ⊠ y) S o
+          ]
+        ] in
+    elim h' [
+      | inl e' ↦
+        let more = strict r r' lt' low' in
+        absurd (more (cancel (value r') (value r) y pos (lin (top & e') (reify atom) unfold follows in tt)))
+      | inr b' ↦ absurd (b'.0 (lin (top & up ✕ y0) (reify atom) unfold follows in tt))
+    ]
+
+raised-one : (S y : ℚ) (r r' : ℕ) → Q0 ≺ y → Q0 ≺ S → Raised S y r → Raised S y r' → r' < infinity
+    → value r ≡ value r'
+raised-one S y r r' pos some h h' fin =
+    let low = raised-low S y r pos some h in
+    let low' = raised-low S y r' pos some h' in
+    elim (either r r') [
+      | inl le' ↦ elim (either r' r) [
+        | inl ge' ↦ let same : r ≡ r' = omega only (le', ge') in ap value same
+        | inr lt' ↦ not-below S y r r' pos low low' (omega only (lt', fin)) h h' lt'
+      ]
+      | inr gt' ↦ sym (not-below S y r' r pos low' low fin h' h gt')
+    ]
+
+-- The settled limit has one value, once it is a finite word.
+pub settled-one : (v0 a0 v j cur r r' : ℕ) → Limit j → cur < 2 ^ 63 → Settled v0 a0 v j cur r → Settled v0 a0 v j cur r'
+    → Finite r' → value r ≡ value r'
+settled-one v0 a0 v j cur r r' lim low h h' fin =
+    let y = (2 // (2 ^ 0)) ⊠ value j in
+    let pos = twice-pos j lim in
+    let y0 : Q0 ≼ y = total y Q0 pos in
+    let cur0 = nonneg cur low in
+    elim h [
+      | inl p ↦ elim h' [
+        | inl p' ↦
+          let some : Q0 ≺ settling v0 a0 j =
+              λ back. p.0.0 (lin (back & cur0 ✕ y0) (reify atom) unfold follows in tt) in
+          let low' = raised-low _ y r' pos some p'.1 in
+          let fin' : r' < infinity = omega only (fin, low') in
+          raised-one (settling v0 a0 j) y r r' pos some p.1 p'.1 fin'
+        | inr q' ↦ absurd (q'.0 p.0)
+      ]
+      | inr q ↦ elim h' [
+        | inl p' ↦ absurd (q.0 p'.0)
+        | inr q' ↦ ap value (q.1 ∙ sym q'.1)
+      ]
+    ]
+
+-- The settled limit is not below the one that it raises.
+pub settled-up : (v0 a0 v j cur r : ℕ) → Limit j → cur < 2 ^ 63 → Settled v0 a0 v j cur r → Finite r
+    → value cur ≼ value r
+settled-up v0 a0 v j cur r lim low h fin =
+    let y = (2 // (2 ^ 0)) ⊠ value j in
+    let S = settling v0 a0 j in
+    let pos = twice-pos j lim in
+    let y0 : Q0 ≼ y = total y Q0 pos in
+    let cur0 = nonneg cur low in
+    elim h [
+      | inl p ↦
+        let some : Q0 ≺ S = λ back. p.0.0 (lin (back & cur0 ✕ y0) (reify atom) unfold follows in tt) in
+        let below' : value cur ⊠ y ≼ S = total S (value cur ⊠ y) p.0.0 in
+        elim p.1 [
+          | inl e ↦ cancel (value cur) (value r) y pos (lin (below' & e) (reify atom) unfold follows in tt)
+          | inr b ↦ elim b.1 [
+            | inl i ↦ absurd (omega only (i, fin))
+            | inr o ↦
+              cancel (value cur) (value r) y pos
+                (lin (below' & total (value r ⊠ y) S o) (reify atom) unfold follows in tt)
+          ]
+        ]
+      | inr q ↦ lin (ap value q.1) (reify atom) unfold follows in tt
+    ]
+
+pub settled-some : (v0 a0 v j cur r : ℕ) → Limit j → cur < 2 ^ 63 → Settled v0 a0 v j cur r → r < 2 ^ 63
+settled-some v0 a0 v j cur r lim low h =
+    let y = (2 // (2 ^ 0)) ⊠ value j in
+    let pos = twice-pos j lim in
+    let y0 : Q0 ≼ y = total y Q0 pos in
+    let cur0 = nonneg cur low in
+    elim h [
+      | inl p ↦
+        raised-low (settling v0 a0 j) y r pos
+          (λ back. p.0.0 (lin (back & cur0 ✕ y0) (reify atom) unfold follows in tt)) p.1
+      | inr q ↦ subst (λ n. n < 2 ^ 63) (sym q.1) low
+    ]

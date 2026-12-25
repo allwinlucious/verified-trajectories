@@ -1,12 +1,12 @@
 """How many numbers a search of the solvers can try, counted on a model of its probe rule.
 
     docker compose run --rm py python tests/search_probes.py            # the largest counts
-    docker compose run --rm py python tests/search_probes.py compare    # is the counted copy still the shipped search?
+    docker compose run --rm py python tests/search_probes.py compare    # is the pattern's search still the shipped one?
 
 Every search over binary64 words keeps a bracket (lo, hi) and ends at hi == lo + 1. The next probe is the guess
 when it lies inside, else a growing step from the end that the guess lies beyond, else the midpoint (`pick` in
 rattle/ramps/src/motion.rt, and its copies; docs/determinism-and-running-time.md lists them). The step grows
-eightfold up to a cap in most crates and doubles in fixed_duration and moving_axes.
+eightfold up to a cap in most crates.
 
 `worst` is the largest number of probes over every answer and every guess, by recursion on the rule. `count`
 follows one answer. Both run the model below, not the compiled code. The counted search of
@@ -23,11 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = ROOT / "rattle" / "ramps" / "src" / "motion.rt"
 COUNTED = ROOT / "rattle" / "determinism_and_steps" / "src" / "counted.rt"
-# What the counted search adds to the text of the shipped one.
-ADDED = (("return (lo, 0);", "return lo;"), ("let rest = if low {", "if low {"), ("}; (rest.0, rest.1 + 1) }", "} }"))
-
 EIGHTFOLD = (8, 2 ** 59)  # factor, and the step from which it no longer grows
-DOUBLING = (2, 2 ** 61)
 
 
 def word(x):
@@ -101,9 +97,6 @@ RANGES = [
     ("multi_axis, a duration factor: (0, word of 1e9)", word(1e9), EIGHTFOLD),
     ("multi_axis, a stretch: (0, word of 8192)", word(8192.0), EIGHTFOLD),
     ("multi_axis, a path speed: (word of 1e-6, word of 1e9)", word(1e9) - word(1e-6), EIGHTFOLD),
-    ("fixed_duration: (0, word of 2^52)", word(2.0 ** 52), DOUBLING),
-    ("fixed_duration: (0, twice the word of 2^52)", 2 * word(2.0 ** 52) - 1, DOUBLING),
-    ("moving_axes: (0, word of 7000, plus 1)", word(7000.0) + 1, DOUBLING),
 ]
 
 
@@ -124,15 +117,6 @@ def body(text, name):
     return None
 
 
-def without_count(counted):
-    """The counted search with its count taken out again, or None if the count is not where it was."""
-    for with_count, without in ADDED:
-        if counted is None or counted.count(with_count) != 1:
-            return None
-        counted = counted.replace(with_count, without)
-    return counted
-
-
 def same_text(shipped, counted):
     """Lines that say how the counted copy differs from the shipped search; none when it does not."""
     lines = []
@@ -140,8 +124,8 @@ def same_text(shipped, counted):
         return ["the shipped file has no `pick` or no `search`"]
     if body(counted, "pick") != body(shipped, "pick"):
         lines.append("`pick` of the counted copy is not the text of the shipped `pick`")
-    if without_count(body(counted, "search")) != body(shipped, "search"):
-        lines.append("`search` of the counted copy is not the text of the shipped `search` with a count")
+    if body(counted, "search") != body(shipped, "search"):
+        lines.append("`search` of the counted copy is not the text of the shipped `search`")
     return lines
 
 

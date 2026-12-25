@@ -23,13 +23,15 @@ fn peak(b: &D, c: &D) -> D
 // The least change by exactly d, for inputs that are already checked. The words `from` and `to`, whose
 // difference d is near, are only for the unproved guesses.
 #[total]
-fn exactly<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64)
+fn exactly<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64, tried: &mut u64)
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
     requires { (d.now.1 ≤ 3222) × (specs.Bounds a0 af a j) }
+    requires room { tried.old ≤ 1000000 }
     ensures fits { specs.Exactly d.now.0 a0 af a j result }
     ensures exact { specs.ExactAt d.now.0 a0 af a j result }
     ensures pinned { specs.PinnedAt d.now.0 a0 af a j result }
+    ensures steps { tried.new ≤ tried.old + 279 }
 {
     let b = decode(a0);
     let c = decode(af);
@@ -40,7 +42,7 @@ fn exactly<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64)
     let change = times(&accel, d);
     let q = plus(&half, &change);
     if at_most(&times(&m, &m), &q) {
-        match ramps::motion::solve(&b, &c, &vmax, &accel, &m, &q, (a0, af, from, to, a, j, false)) {
+        match ramps::motion::solve_counted(&b, &c, &vmax, &accel, &m, &q, (a0, af, from, to, a, j, false), tried) {
             Some(p) => Ok((p.0, p.1, p.2, false)),
             None => Err(Error::TrajectoryDuration),
         }
@@ -48,7 +50,7 @@ fn exactly<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64)
         let x = minus(b);
         let y = minus(c);
         let n = peak(&x, &y);
-        match ramps::motion::solve(&x, &y, &vmax, &accel, &n, &sub(&half, &change), (a0, af, from, to, a, j, true)) {
+        match ramps::motion::solve_counted(&x, &y, &vmax, &accel, &n, &sub(&half, &change), (a0, af, from, to, a, j, true), tried) {
             Some(p) => Ok((p.0, p.1, p.2, true)),
             None => Err(Error::TrajectoryDuration),
         }
@@ -70,15 +72,17 @@ fn bound(p: Result<(u64, u64, u64, bool), Error>) -> D
 // The answer p, or the one for the number of the word n, which is where the direct ramp ends, rounded away from 0. It
 // has to end within the tolerance of d, and the least time has to jump between n and the word below it, as between n and d.
 #[total]
-fn nearby<level l>(d: &D, from: u64, to: u64, n: u64, a0: u64, af: u64, a: u64, j: u64, p: Result<(u64, u64, u64, bool), Error>)
+fn nearby<level l>(d: &D, from: u64, to: u64, n: u64, a0: u64, af: u64, a: u64, j: u64, p: Result<(u64, u64, u64, bool), Error>, tried: &mut u64)
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
     requires { (d.now.1 ≤ 2148) × (specs.Bounds a0 af a j) }
     requires fits { specs.Exactly d.now.0 a0 af a j p }
     requires exact { specs.ExactAt d.now.0 a0 af a j p }
     requires pinned { specs.PinnedAt d.now.0 a0 af a j p }
+    requires room { tried.old ≤ 500000 }
     ensures fits { specs.Between (specs.scale from to) d.now.0 a0 af a j result }
     ensures exact { specs.WordsAt (specs.scale from to) d.now.0 a0 af a j result }
+    ensures steps { tried.new ≤ tried.old + 558 }
 {
     if n == 0 {
         return p;
@@ -88,13 +92,13 @@ fn nearby<level l>(d: &D, from: u64, to: u64, n: u64, a0: u64, af: u64, a: u64, 
     if !jumps(&x, &e, &decode(a0), &decode(af), &decode(j)) {
         return p;
     }
-    match exactly(&e, 0, n, a0, af, a, j) {
+    match exactly(&e, 0, n, a0, af, a, j, tried) {
         Ok(q) => {
             let rate = if q.3 { minus(decode(j)) } else { decode(j) };
             let phases = (q.0, q.1, q.2);
             if saves(phases, &bound(p))
                 && closes(d, &e, &decode(a0), &decode(af), &decode(a), &decode(j), &rate, &scale(from, to), phases)
-                && saves(phases, &bound(exactly(&x, 0, n - 1, a0, af, a, j)))
+                && saves(phases, &bound(exactly(&x, 0, n - 1, a0, af, a, j, tried)))
             { Ok(q) } else { p }
         }
         Err(_) => p,
@@ -103,19 +107,20 @@ fn nearby<level l>(d: &D, from: u64, to: u64, n: u64, a0: u64, af: u64, a: u64, 
 
 // The fastest change by exactly d, for inputs that are already checked, up to the tolerance at a jump.
 #[total]
-fn between<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64)
+fn between<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64, tried: &mut u64)
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
     requires { (d.now.1 ≤ 2148) × (specs.Bounds a0 af a j) }
+    requires room { tried.old ≤ 1000 }
     ensures fits { specs.Between (specs.scale from to) d.now.0 a0 af a j result }
     ensures exact { specs.WordsAt (specs.scale from to) d.now.0 a0 af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
 {
-    let p = exactly(d, from, to, a0, af, a, j);
+    let p = exactly(d, from, to, a0, af, a, j, tried);
     // Unproved: only whether to look for another answer, and where.
     let ramp = ramps::guess::aside(a0, af, ramps::guess::change(from, to), from, to, j);
-    if ramp == 0 { p } else { nearby(d, from, to, ramps::jump::ramp_word(a0, af, j, ramp), a0, af, a, j, p) }
+    if ramp == 0 { p } else { nearby(d, from, to, ramps::jump::ramp_word(a0, af, j, ramp), a0, af, a, j, p, tried) }
 }
-
 
 #[total]
 pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
@@ -123,6 +128,20 @@ pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
     where l >= 1, logic l
     ensures optimal { specs.Answer v0 a0 vf af a j result }
     ensures exact { specs.Exact v0 a0 vf af a j result }
+{
+    let mut tried = 0;
+    fastest_counted(v0, a0, vf, af, a, j, &mut tried)
+}
+
+/// The same, and adds to `tried` how many words its searches tried: up to three solves of at most 279.
+#[total]
+pub fn fastest_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires room { tried.old ≤ 1000 }
+    ensures optimal { specs.Answer v0 a0 vf af a j result }
+    ensures exact { specs.Exact v0 a0 vf af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
 {
     if !finite(v0) {
         return Err(Error::InvalidInput);
@@ -154,5 +173,5 @@ pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
     if !within(af, a) {
         return Err(Error::InvalidInput);
     }
-    between(&sub(&decode(vf), &decode(v0)), v0, vf, a0, af, a, j)
+    between(&sub(&decode(vf), &decode(v0)), v0, vf, a0, af, a, j, tried)
 }

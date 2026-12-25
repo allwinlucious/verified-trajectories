@@ -1,21 +1,27 @@
 -- What `motion_plan_joints` promises: the library's own answer for the first `count` joints.
 from RattleGenerated.Prelude use
-    Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, length, take, ℕ, ⊤,
+    Err, Lift, List, None, Ok, Option, Result, Some, [], Bool, cond, eqb, length, take, ℕ, ⊤, ◌%◌,
     ◌∷◌, ◌++◌, ◌-◌, ◌≡◌, ◌⊎◌, ◌<◌, ◌≤◌
 from native.List use get_elem?
-from Rattle.joint_modes.specs use Bounded, Planned
+from Rattle.joint_modes.specs use Bounded, Lasts, Planned, Sampled
 from Rattle.joint_modes.types use
     joints-Error, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, TrajectoryDuration,
-    CommonDuration, SpeedLimit
-from Rattle.motion.types use input-Control, Position, Velocity, sample-Trajectory
-from Rattle.motion_ffi.specs.Axes use blanks
-from Rattle.motion_ffi.types use axes-Trajectories, joints-Entry, joints-Joints
+    Line as NoLine, SpeedLimit, joints-Plan, motion-Motion, Own, Shared
+from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.motion.types use input-Control, input-Error, input-State, Position, Velocity, sample-Trajectory
+from Rattle.motion_ffi.specs use Given as Handed
+from Rattle.motion_ffi.specs.Axes use blank as no-own
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Ieee use Float
+from Prim.Native.Nat use suc, zero
+from Rattle.motion_ffi.types use joints-Entry, joints-Joints, joints-Move, joints-Moves
 
 -- The numbers of include/motion.h; 0 is success.
 abbrev pub joint-code : joints-Error → ℕ
 joint-code InvalidInput = 1
 joint-code TrajectoryDuration = 2
-joint-code CommonDuration = 3
+joint-code NoLine = 3
 joint-code SpeedLimit = 4
 
 abbrev pub asked-mode : ℕ → Option joints-Mode
@@ -59,44 +65,89 @@ abbrev pub place : Option ℕ → ℕ
 place (Some n) = n
 place None = 4294967295
 
--- What the call gives: one trajectory for each joint, from the front, then zeros; or a status and a place.
-abbrev pub Given : Result (List sample-Trajectory) joints-Fault → Result axes-Trajectories (ℕ × ℕ) → Type 0
-Given (Ok trs) (Ok all) = all.axes ≡ trs ++ blanks (32 - length trs)
+-- ---- The motions, as C holds them
+
+abbrev pub no-group : sample-Shared
+no-group = record {
+  kind = 0; down = 0; t = 0; j = 0; p0 = 0; v0 = 0; a0 = 0; pf = 0; vf = 0; af = 0; weight = 0;
+  l0 = 0; l1 = 0; l2 = 0; l3 = 0; l4 = 0; h0 = 0; h1 = 0; h2 = 0; h3 = 0; h4 = 0;
+  rp = 0; rv = 0; ra = 0; rvf = 0; raf = 0; num = 0; den = 0;
+}
+
+abbrev pub pack : motion-Motion → joints-Move
+pack (Own tr) = record { shared = 0; spare = 0; own = tr; group = no-group }
+pack (Shared m) = record { shared = 1; spare = 0; own = no-own; group = m }
+
+abbrev pub packs : List motion-Motion → List joints-Move
+packs [] = []
+packs (m ∷ ms) = pack m ∷ packs ms
+
+abbrev pub unpack : joints-Move → Option motion-Motion
+unpack x = cond (eqb x.shared 0) (Some (Own x.own)) (cond (eqb x.shared 1) (Some (Shared x.group)) None)
+
+-- What is after the last joint: n motions of zeros.
+abbrev pub blank : joints-Move
+blank = record { shared = 0; spare = 0; own = no-own; group = no-group }
+
+abbrev pub blanks : ℕ → List joints-Move
+blanks zero = []
+blanks (suc n) = blank ∷ blanks n
+
+-- Reading one: what the library says, and another `shared` than 0 or 1 is refused.
+abbrev pub Samples : Option motion-Motion → Float → Option input-State → Option input-State → ℕ → Type 0
+Samples (Some m) t old new status = (r : Result input-State input-Error) × Sampled m t r × Handed r old new status
+Samples None t old new status = (status ≡ 1) × (new ≡ old)
+
+abbrev pub Durations : Option motion-Motion → Option Float → Option Float → ℕ → Type 0
+Durations (Some m) old new status = (r : Result Float input-Error) × Lasts m r × Handed r old new status
+Durations None old new status = (status ≡ 1) × (new ≡ old)
+
+-- ---- The settings: 0 is none
+
+abbrev pub none : Float → Bool
+none x = eqb (to_bits x % 9223372036854775808) 0
+
+abbrev pub pace-of : joints-Joints → group-Pace
+pace-of q = cond (none q.cycle) (cond (none q.min_duration) Fastest (AtLeast q.min_duration)) (Cycles (q.cycle, q.min_duration))
+
+-- What the call gives: one motion for each joint, from the front, then zeros; or a status and a place.
+abbrev pub Given : Result joints-Plan joints-Fault → Result joints-Moves (ℕ × ℕ) → Type 0
+Given (Ok p) (Ok all) = (all.cycles ≡ p.cycles) × (all.joints ≡ packs p.motions ++ blanks (32 - length p.motions))
 Given (Err f) (Err x) = (x.0 ≡ joint-code f.error) × (x.1 ≡ place f.joint)
-Given (Ok trs) (Err x) = ⊥
+Given (Ok p) (Err x) = ⊥
 Given (Err f) (Ok all) = ⊥
 
-abbrev pub Refuses : Option ℕ → Result axes-Trajectories (ℕ × ℕ) → Type 0
+abbrev pub Refuses : Option ℕ → Result joints-Moves (ℕ × ℕ) → Type 0
 Refuses n (Ok all) = ⊥
 Refuses n (Err x) = (x.0 ≡ 1) × (x.1 ≡ place n)
 
 -- Another count is refused, and an unknown mode or control with the place of its entry. Otherwise the call gives the
--- answer that `plan_joints` promises.
-abbrev pub Answers : joints-Joints → Result axes-Trajectories (ℕ × ℕ) → Type 1
+-- answer that `plan_joints_at` promises.
+abbrev pub Answers : joints-Joints → Result joints-Moves (ℕ × ℕ) → Type 1
 Answers q r =
     ◌⊎◌ {0, 1} (((q.count ≡ 0) ⊎ (32 < q.count)) × Refuses None r)
         ((0 < q.count) × (q.count ≤ 32)
          × ◌⊎◌ {0, 1} ((n : ℕ) × Unasked (take q.count q.joints) n × Refuses (Some n) r)
-             ((js : List joints-Joint) × (planned : Result (List sample-Trajectory) joints-Fault)
-              × Asks (take q.count q.joints) js × Planned js planned × Bounded js planned × Given planned r))
+             ((js : List joints-Joint) × (planned : Result joints-Plan joints-Fault)
+              × Asks (take q.count q.joints) js × Planned js (pace-of q) planned × Bounded js planned × Given planned r))
 
 -- The output, the place and the status after a call that gave r. An error leaves the output as it was.
-abbrev pub Written : Result axes-Trajectories (ℕ × ℕ) → Option axes-Trajectories → Option axes-Trajectories → ℕ → ℕ → Type 0
+abbrev pub Written : Result joints-Moves (ℕ × ℕ) → Option joints-Moves → Option joints-Moves → ℕ → ℕ → Type 0
 Written (Ok all) old new at status = (status ≡ 0) × (at ≡ place None) × (new ≡ Some all)
 Written (Err x) old new at status = (status ≡ x.0) × (at ≡ x.1) × (new ≡ old)
 
 -- The two pointers that have to be there. A null one is refused, and then a given output is left as it was.
-abbrev pub Served : Option (Option axes-Trajectories × Option axes-Trajectories) → Option joints-Joints → ℕ → ℕ → Type 1
+abbrev pub Served : Option (Option joints-Moves × Option joints-Moves) → Option joints-Joints → ℕ → ℕ → Type 1
 Served None q at status = Lift ((status ≡ 1) × (at ≡ place None))
 Served (Some (old, new)) None at status = Lift ((status ≡ 1) × (at ≡ place None) × (new ≡ old))
 Served (Some (old, new)) (Some q) at status =
-    (r : Result axes-Trajectories (ℕ × ℕ)) × Answers q r × Written r old new at status
+    (r : Result joints-Moves (ℕ × ℕ)) × Answers q r × Written r old new at status
 
 abbrev pub Places : Option (Option ℕ × Option ℕ) → ℕ → Type 0
 Places None at = ⊤
 Places (Some (old, new)) at = new ≡ Some at
 
 -- The whole call. The place is written in every call, if its pointer is not null.
-abbrev pub JointsCall : Option (Option axes-Trajectories × Option axes-Trajectories) → Option (Option ℕ × Option ℕ)
+abbrev pub JointsCall : Option (Option joints-Moves × Option joints-Moves) → Option (Option ℕ × Option ℕ)
     → Option joints-Joints → ℕ → Type 1
 JointsCall out joint q status = (at : ℕ) × Served out q at status × Places joint at

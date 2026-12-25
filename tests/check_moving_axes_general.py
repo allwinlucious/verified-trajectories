@@ -19,8 +19,7 @@ from collections import Counter
 from fractions import Fraction as Q
 
 import check_fixed_duration_general as one
-from check_fixed_duration import sign
-from common import INVALID, rows
+from common import INVALID, rows, sign
 
 TOO_LONG = "ErrorTrajectoryDuration"
 BITS = 420                                                 # of the square roots, after the leading one or the point

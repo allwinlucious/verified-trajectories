@@ -72,11 +72,9 @@ number as a bound on work, read the body**: it has no loop, it adds one for each
 does one `pick` and one test. Rattle's logic has no notion of a step, so no clause can say this; the reading is
 what connects the theorem to running time.
 
-**Which program the theorem is about.** The counted copy, not the shipped search. The shipped `Bracket` clause
-allows more than one word when the test is not monotonic, so the copy's word cannot be proved equal to the
-shipped one's from the contracts. The bound carries over to the shipped search by the texts being the same, which
-is printed and not proved. It becomes a theorem about shipped code when `ramps::motion::search` itself returns
-the count and its callers drop it; that edit waits for the branches that are changing the solvers.
+**Which program the theorem is about.** This copy. Since 2026-12-25 the shipped `ramps::motion::search` returns the count
+too, with the same clauses, so the bound is a theorem about shipped code there and does not rest on this package. The
+copy stays as the example, with the wrong programs below; `tests/search_probes.py compare` prints whether the texts agree.
 
 The largest number of probes that occurs from `(0, top)` is 85 ([`tests/search_probes.py`](../../tests/search_probes.py)).
 The proof gives away 8: it bounds the steps at the cap by `top / 2^59 = 8` where 4 occur, and it counts 63

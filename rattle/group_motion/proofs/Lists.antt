@@ -1,0 +1,68 @@
+-- The lists of inputs, questions, answers and motions, one joint at a time.
+from Prim.Native.Nat use suc, zero as nought
+from RattleGenerated.Prelude use List, Ok, Some, [], drop, length, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌
+from Rattle.any_joints.specs use Zip1
+from Rattle.group_motion.specs use Answered, Asked, Asks, Drives, JointV, last, MotionV, Solves, Valid, Writes, Written
+from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest
+from Rattle.motion.types use input-Input
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+pub drop-at : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → drop i xs ≡ x ∷ drop (suc i) xs
+drop-at [] i x at = absurd (none-some x i [] refl at)
+drop-at (y ∷ ys) nought x at = ap (λ z. z ∷ ys) (some-injective _ _ at)
+drop-at (y ∷ ys) (suc i) x at = drop-at ys i x at
+
+pub drop-end : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → drop i xs ≡ []
+drop-end [] nought h = refl
+drop-end [] (suc i) h = refl
+drop-end (y ∷ ys) nought h = absurd omega
+drop-end (y ∷ ys) (suc i) h = drop-end ys i omega
+
+pub solves-lengths : (t : ℕ) (is : List input-Input) (qs : List JointV) (ps : List MotionV) → Solves t is qs ps → (length qs ≡ length is) × (length ps ≡ length is)
+solves-lengths t [] [] [] h = (refl, refl)
+solves-lengths t [] [] (p ∷ ps) h = absurd h.lower
+solves-lengths t [] (q ∷ qs) ps h = absurd h.lower
+solves-lengths t (i ∷ is) [] ps h = absurd h.lower
+solves-lengths t (i ∷ is) (q ∷ qs) [] h = absurd h.lower
+solves-lengths t (i ∷ is) (q ∷ qs) (p ∷ ps) h = let r = solves-lengths t is qs ps h.1 in (ap suc r.0, ap suc r.1)
+
+pub solves-at : (t : ℕ) (is : List input-Input) (qs : List JointV) (ps : List MotionV) → Solves t is qs ps → (n : ℕ) (i : input-Input) (q : JointV) (p : MotionV)
+    → get_elem? is n ≡ Some i → get_elem? qs n ≡ Some q → get_elem? ps n ≡ Some p → Asked i q × Valid q × Drives t q p
+solves-at t [] qs ps h n i q p ei eq ep = absurd (none-some i n [] refl ei)
+solves-at t (i' ∷ is) [] ps h n i q p ei eq ep = absurd h.lower
+solves-at t (i' ∷ is) (q' ∷ qs) [] h n i q p ei eq ep = absurd h.lower
+solves-at t (i' ∷ is) (q' ∷ qs) (p' ∷ ps) h nought i q p ei eq ep =
+    subst (λ x. Asked x q × Valid q × Drives t q p) (some-injective _ _ ei)
+      (subst (λ x. Asked i' x × Valid x × Drives t x p) (some-injective _ _ eq)
+        (subst (λ x. Asked i' q' × Valid q' × Drives t q' x) (some-injective _ _ ep) h.0))
+solves-at t (i' ∷ is) (q' ∷ qs) (p' ∷ ps) h (suc n) i q p ei eq ep = solves-at t is qs ps h.1 n i q p ei eq ep
+
+-- One more motion, in front of those for the rest.
+pub writes-step : (t : ℕ) (is : List input-Input) (qs : List JointV) (ps : List MotionV) (n : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (m : sample-Shared) (ms : List sample-Shared)
+    → get_elem? is n ≡ Some i → get_elem? qs n ≡ Some q → get_elem? ps n ≡ Some p → Written i t q p m
+    → Writes t (drop (suc n) is) (drop (suc n) qs) (drop (suc n) ps) ms → Writes t (drop n is) (drop n qs) (drop n ps) (m ∷ ms)
+writes-step t is qs ps n i q p m ms ei eq ep w h =
+    subst (λ x. Writes t x (drop n qs) (drop n ps) (m ∷ ms)) (sym (drop-at is n i ei))
+      (subst (λ x. Writes t (i ∷ drop (suc n) is) x (drop n ps) (m ∷ ms)) (sym (drop-at qs n q eq))
+        (subst (λ x. Writes t (i ∷ drop (suc n) is) (q ∷ drop (suc n) qs) x (m ∷ ms)) (sym (drop-at ps n p ep)) (w, h)))
+
+-- The solver's answers for the questions of the inputs.
+pub solves : (t : ℕ) (is : List input-Input) (qs : List JointV) (ps : List MotionV) → Asks is qs → Zip1 (Drives t) qs ps → Solves t is qs ps
+solves t [] [] [] h k = k
+solves t [] [] (p ∷ ps) h k = k
+solves t [] (q ∷ qs) ps h k = absurd h
+solves t (i ∷ is) [] ps h k = absurd h
+solves t (i ∷ is) (q ∷ qs) [] h k = k
+solves t (i ∷ is) (q ∷ qs) (p ∷ ps) h k = ((h.0.0, h.0.1, k.0), solves t is qs ps h.1 k.1)
+
+pub answered-solves : (is : List input-Input) (qs : List JointV) (pace : group-Pace) (k t n : ℕ) (ps : List MotionV) → Asks is qs → Answered qs pace (Ok (k, t, ps, n))
+    → Solves t is qs ps × (t ≤ last)
+answered-solves is qs Fastest k t n ps h a = (solves t is qs ps h a.5, a.3)
+answered-solves is qs (AtLeast m) k t n ps h a = (solves t is qs ps h a.5, a.3)
+answered-solves is qs (Cycles (c, m)) k t n ps h a = (solves t is qs ps h a.6, a.5.0)

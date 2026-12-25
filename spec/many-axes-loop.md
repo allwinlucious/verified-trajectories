@@ -16,7 +16,7 @@ The program is [`rattle/joint_loop`](../rattle/joint_loop/), from C
 | `release()` | Ends the stop. The next `update` plans from the current states of its input. |
 
 The controller is plain data that the caller holds. For each joint it has the **request** that its motion was planned for, with
-the last commanded state as the current state, the trajectory, and the number of cycles `k` since that motion was planned. **Each joint counts its own
+the last commanded state as the current state, the motion, its own or the one that it shares with a group, and the number of cycles `k` since that motion was planned. **Each joint counts its own
 cycles.** The reason is the rule for planning again: one joint can get a new motion while another goes on with its old one.
 
 ## One cycle
@@ -29,7 +29,9 @@ that is `Off` these are the three numbers of its current state. For any other th
 3. **Otherwise plan.** With another number of joints than held, before the first plan and after a release, every joint is planned. Otherwise:
    - A joint that is unchanged and not in the group **keeps its motion** and its count.
    - The group (*The group* of the first version, for the input of this cycle) keeps its motions if every joint in it is unchanged. If one of them
-     changed, all of the group is planned again, since they are to arrive together.
+     changed, all of the group is planned again, since they are to arrive together. This is so also while they move: the group is planned from the
+     states commanded last. (Changed on 2026-12-25: before, a group in motion was the error `CommonDuration`, because `plan_joints` could plan several joints only from
+     rest to rest. It now plans them from any state, and a target that changes on the way is the usual case for a robot.)
    - `plan_joints` plans the other joints, as one call for all of them. Their counts start at 0.
 4. Each joint's count goes up by one, and its answer is the exact state at `k δ`, each value rounded toward zero, with `finished` (`k δ ≥ T`, compared exactly),
    `new_calculation` (this call planned this joint) and `time` (`k δ`, rounded to nearest). The answer of the call has also `finished`, whether
@@ -59,13 +61,14 @@ ends when the call has `finished` ends with such a joint in motion. Stop it firs
 limits. Every joint gets one, also one that is `Off`, because a stop that leaves a joint moving is not a stop of the machine. Its limits are
 therefore read and have to be in range.
 
-- **It works from every state from which each joint can stop on its own.** There is no condition between the joints. In particular the error `CommonDuration` is
-  not possible, so joints that are moving together can always be stopped, even though they cannot be planned together again from there yet.
+- **It works from every state from which each joint can stop on its own.** There is no condition between the joints. In particular the error `Line` is
+  not possible, so joints that are moving together can always be stopped, also where no straight line leads on.
 - **Each joint stops as fast as it can by itself.** The joints do not come to rest at the same time, and joints on a line leave it. The reason: a stop that waits for
   the slowest joint takes longer for all others, and the first purpose of this one is to take speed out. A stop along the path is another function,
-  which needs the common duration of moving joints.
+  which is not there.
 - From a state within the limits every sample keeps `|a| ≤ a_max` and `|v| ≤ v_max` of that joint exactly, whatever the inputs are, until the release.
-- If one joint cannot stop, no joint gets a stop: the call has the error of that joint, with its place, and the controller **goes on as before**. The causes are the ones of
+- If one joint cannot stop, no joint gets a stop: the call has the error of that joint, with its place (if several cannot, the contract
+  lets any of them be named, and the program names the first), and the controller **goes on as before**. The causes are the ones of
   one joint: limits out of range, an acceleration past `a_max` or a stop of more than `7000 s`. The caller has to look at the answer, and can
   call again with other limits.
 - Before the first command, or with another number of limits than joints, it is `InvalidInput` without a joint.
@@ -81,7 +84,8 @@ The Python controllers, of one joint and of several, have such a lock for the ca
 `stop` and `release` may come from any thread. (Written down on 2026-12-25. Before, no text said it, and the Python controllers could lose a stop.)
 
 A stop during a stop plans again from the states reached. When all stops have ended, the joints are at rest exactly (`v = 0`, `a = 0`), so after the release any
-group can be planned.
+group can be planned. A release before that plans from the states reached. The joints of a line have braked each by itself then, so they are mostly off it, and the call has the
+error `Line`: stop again, or ask for another mode.
 
 ## Errors
 
@@ -97,9 +101,8 @@ planned. Beyond those:
 **An error leaves the controller as it was**, and the output too. The motions held go on if the old request is passed again, so a caller that gets an error for a new
 target can stay on the old one or stop.
 
-`CommonDuration` is the answer whenever a group of several joints has to be planned while one of them moves: a new target for one joint of a group in motion,
-or the first `update` after a release before the joints have come to rest. It stays so until there is a common duration for moving joints. Until then a caller can
-let the group arrive, stop it first, or give the joints the mode `Independent`.
+`Line` is the answer when joints on a line are planned while they move and no straight line leads from their states to their targets: a new target off the line, or a release before
+the joints have come to rest. A caller can let the group arrive, stop it first, or give the joints the mode `Time`.
 
 ## What is proved
 
@@ -121,7 +124,7 @@ The contracts are in [`rattle/joint_loop/specs/Lib.antt`](../rattle/joint_loop/s
    - `always-follows`: every call after the first one follows;
    - `one-calculation`: if the first call plans, all answers are of that one calculation, for each joint the samples of one motion, and only the first call has `new_calculation`;
    - `from-the-plan`: if there was no motion to keep, there is one answer of `plan_joints` for the first list, and the answers of joint `i` are the samples of its
-     trajectory at `δ, 2δ, 3δ, …`.
+     motion at `δ, 2δ, 3δ, …`.
    - `alone-back`: for one joint that is independent or off, it is enough that its own state is passed back. The others may change in every cycle, as long as their number
      stays: its answers are the samples of one motion from the first call on, that call's planning included.
 
@@ -133,9 +136,11 @@ The C functions have the same contract for the controller that the caller's memo
 
 ## What is not there
 
-- `t_min`, `Discrete`, recovery and stored exact states. A calculation starts from the numbers in the input.
-- A joint whose request is passed with a **measured** state instead of the commanded one is changed in every cycle, and a moving group then has the error
-  `CommonDuration`.
+- Recovery and stored exact states. A calculation starts from the numbers in the input.
+- A joint whose request is passed with a **measured** state instead of the commanded one is changed in every cycle, and its group is then planned in every cycle. Nothing says when it
+  arrives, and joints on a line get the error `Line` as soon as the measured states are not on one.
+- The settings `min_duration` and `cycle` of `plan_joints`. The loop asks for the least time. The C interface takes the same struct for both, so its loop refuses a
+  setting that is not 0 with `InvalidInput` and no joint. (Changed on 2026-12-25: it was not read, so a caller who set it got the least time without a word.)
 - Nothing is promised about the position across a change of the input, or about where a stop ends.
 - The loop itself allocates nothing. `plan_joints`, called only in a cycle that plans, returns a list on the heap, and the exact numbers of
-  `sample_cycle` are on the heap too as long as `rattle/ramps` has them there.
+  `sample_cycle` are on the heap too as long as `rattle/ramps` has them there. For the motion of a joint that shares one with its group their size has no proved bound.

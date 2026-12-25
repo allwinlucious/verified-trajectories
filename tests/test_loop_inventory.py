@@ -1,7 +1,6 @@
 """tests/loops.py finds loops and recursions in toy sources, and reads and compares a toy table.
 
-Nothing here reads the crates or the docs page: the table of the page describes one commit, and
-`python tests/loops.py compare` prints how the sources have moved on, without failing.
+Nothing here reads the crates or the docs page: `python tests/loops.py compare` does, and fails on a difference.
 """
 import io
 import tempfile
@@ -9,6 +8,7 @@ import unittest
 from collections import Counter
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import loops
 
@@ -103,6 +103,12 @@ class Scanner(unittest.TestCase):
         text = "fn f() {\n    loop {\n    }\n}\n"
         self.assertEqual(self.scan({"toy/src/main.rt": text, "determinism_and_steps/src/lib.rt": text}), Counter())
 
+    def test_a_fraction_in_a_contract_is_no_comment(self):
+        text = ("fn half(n: u64) -> u64\n    ensures { result ≡ 1 // 2 }\n    // a comment {\n    ensures more { n ≡ 0 // (2 ^ 0) }\n"
+                "{\n    half(n) // a comment }\n}\n\nfn next() {\n    loop {\n    }\n}\n")
+        self.assertEqual(self.scan({"toy/src/lib.rt": text}), Counter({
+            ("toy", "src/lib.rt", "half", "recursion"): 1, ("toy", "src/lib.rt", "next", "loop"): 1}))
+
     def test_no_sources_give_no_rows(self):
         self.assertEqual(self.scan({}), Counter())
 
@@ -154,11 +160,31 @@ class Table(unittest.TestCase):
 
 
 class Command(unittest.TestCase):
-    def test_compare_prints_and_does_not_fail(self):
+    def compare(self, source, table):
         out = io.StringIO()
-        with redirect_stdout(out):
-            self.assertEqual(loops.main(["compare"]), 0)
-        self.assertIn("differences from the table of docs/determinism-and-running-time.md", out.getvalue())
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "page.md"
+            page.write_text(table)
+            source_file = Path(folder) / "rattle/a/src/x.rt"
+            source_file.parent.mkdir(parents=True)
+            source_file.write_text(source)
+            found, ranges = loops.found(Path(folder)), loops.ranges(Path(folder))
+            with mock.patch.object(loops, "found", lambda: found), mock.patch.object(loops, "ranges", lambda: ranges), \
+                    mock.patch.object(loops, "PAGE", page), redirect_stdout(out):
+                return loops.main(["compare"]), out.getvalue()
+
+    def test_compare_fails_on_a_difference_and_only_then(self):
+        source = "const N: u64 = 16;\nfn f() {\n    for _ in 0..N {\n    }\n}\n"
+        row = "| a | `src/x.rt` | `f` | loop | 1 | the range | %s | w |\n"
+        self.assertEqual(self.compare(source, HEAD + row % "16"),
+                         (0, "1 loops, 0 recursive functions, 0 library calls that loop in the sources; "
+                             "0 differences from the table of docs/page.md\n"))
+        code, out = self.compare(source, HEAD + row % "160 or 1.16")
+        self.assertEqual(code, 1)
+        self.assertIn("a src/x.rt f loop: 16 passes in the sources, but the table says: 160 or 1.16", out)
+        code, out = self.compare("fn g() {\n}\n", HEAD + row % "16")
+        self.assertEqual(code, 1)
+        self.assertIn("only in the table: a src/x.rt f loop (1)", out)
 
     def test_an_unknown_argument_is_refused(self):
         with redirect_stdout(io.StringIO()):

@@ -4,9 +4,7 @@ Any number of axes move at the same time, each with its own limits and its own
 start and target states, and all of them finish at the same time. Here the
 problem is specified over the reals and its core is proved in Lean. A numerical
 reference and a Ruckig comparison are built (see the end). The program
-[`moving_axes`](../rattle/moving_axes/) constructs the synchronized motions when every
-end acceleration is zero, proved against [fixed-duration.md](fixed-duration.md), and
-[`moving_axes_general`](../rattle/moving_axes_general/) for any end accelerations, proved against
+[`moving_axes_general`](../rattle/moving_axes_general/) constructs the synchronized motions, proved against
 [fixed-duration-general.md](fixed-duration-general.md).
 
 ## Accepted input range and errors (implemented)
@@ -22,7 +20,7 @@ common duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 **Range and accuracy status.** Accuracy bounds inherit the relative/ulp-floored rule of the one-axis
 specs: fixed absolute decimals that binary64 cannot hold at `1e9` are replaced by bounds relative to
 the values and duration, as classified in `docs/wide-limit-bounds.md`. The current one-axis binaries
-`moving_axes` and `moving_axes_general` accept this range. The numerical reference and its generated cases still use
+`moving_axes_general` accept this range. The numerical reference and its generated cases still use
 the old narrower scales (for example limits up to `1e6` from the one-axis general reference);
 extending them is part of the work in `docs/input-range-work.md`.
 
@@ -218,12 +216,6 @@ Not proved:
   a search over explicit candidates over the reals. The reference in the
   next section is still a numerical candidate scan, not a closed form and not
   a proved program.
-- **A program for nonzero end accelerations, with float bounds.** For zero
-  end accelerations [`moving_axes`](../rattle/moving_axes/) is built, proved
-  against [fixed-duration.md](fixed-duration.md). No Rattle crate or float
-  bounds are built for nonzero end accelerations. A numerical reference
-  implementation and a Ruckig comparison cover the general case
-  (next section).
 
 ## Ruckig comparison
 

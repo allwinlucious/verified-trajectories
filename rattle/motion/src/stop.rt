@@ -7,10 +7,13 @@ use brake::motion::Profile;
 use ramps::input::{finite, limit};
 
 use crate::input::{Control, Error, Input, Limits, State};
-use crate::plan::plan;
+use crate::plan::{INFINITY, velocity_jerk_counted, velocity_plain, velocity_swept, zero};
 use crate::sample::Trajectory;
 
-ghost { from Rattle.motion.specs.Stop use Carried, Halts, Stops, halt as halted };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs use Zero };
+ghost { from Rattle.motion.specs.Stop use Carried, Halts, Inside, Stops, Takes, halt as halted };
+ghost { from Rattle.motion.types use Velocity };
 
 /// The input that asks for rest: velocity control to velocity 0 and acceleration 0.
 #[total]
@@ -38,17 +41,39 @@ fn braking(state: &State, limits: &Limits, q: &Profile) -> Trajectory
     }
 }
 
-/// The fastest stop from a state under the limits, as a trajectory to sample. From a state within the
-/// limits it stays within them exactly and is the fastest; from any other state the acceleration
-/// limit still holds as `plan` keeps it, and the speed is not bounded. Every limit has to be in range, `v_max`
-/// too, and only `j_max` may be infinite, for no jerk limit.
+// Velocity control to rest, by the solver for the state, and how many words its searches tried, added to `tried`. It is the
+// choice of `plan`, made here because the contract of `plan` does not say which solver answers.
 #[total]
-pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
+fn slowing<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
+    requires rest { (input.now.control ≡ Velocity) × Zero (to_bits input.now.target.a) }
+    requires room { tried.old ≤ 1000 }
+    ensures planned { specs.Planned input.now result }
+    ensures safe { specs.Safe input.now result }
+    ensures takes { Takes input.now result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+{
+    if input.limits.j_max.to_bits() == INFINITY {
+        velocity_plain(input)
+    } else if zero(input.current.a.to_bits()) {
+        velocity_swept(input)
+    } else {
+        velocity_jerk_counted(input, tried)
+    }
+}
+
+/// The same stop as `stop`, and how many words its searches tried, added to `tried`: at most 837. Only a stop from an
+/// acceleration that is not 0, from a state outside the limits, runs any search.
+#[total]
+pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires room { tried.old ≤ 1000 }
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
 {
-    // `plan` would not look at it: velocity control has no use for a speed limit.
+    // The solvers would not look at it: velocity control has no use for a speed limit.
     if !limit(limits.v_max.to_bits()) {
         return Err(Error::InvalidInput);
     }
@@ -60,5 +85,20 @@ pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error
             Err(brake::motion::Error::InvalidInput) => {}
         }
     }
-    plan(&input)
+    slowing(&input, tried)
+}
+
+/// The fastest stop from a state under the limits, as a trajectory to sample. From a state within the
+/// limits it stays within them exactly and is the fastest; from any other state the acceleration
+/// limit still holds as `plan` keeps it, and the speed is not bounded. Every limit has to be in range, `v_max`
+/// too, and only `j_max` may be infinite, for no jerk limit.
+#[total]
+pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures stops { Stops state.now limits.now result }
+    ensures safe { Halts state.now limits.now result }
+    ensures only { (r : _) → Stops state.now limits.now r → r ≡ result }
+{
+    let mut tried = 0;
+    stop_counted(state, limits, &mut tried)
 }

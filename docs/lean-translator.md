@@ -118,7 +118,7 @@ and the first does not; further solvers of the same kind should add little.
 |---|---|---|
 | `position`, `scurve`, `velocity_state`, `position_state`, `position_jerk_state`, `position_jerk_general` | the order and the field operations only | a `model` theorem in Lean (60 lines if the proof can name its profile, as in `velocity`; about 500 with a change of form, as in `position_jerk`), and a bridge of 60 to 90 lines |
 | `brake` | AnTT's integral | the same, with `between` reused |
-| `fixed_duration`, `moving_axes`, `multi_axis`, `motion`, `ffi` | the solvers' theorems | nothing of their own |
+| `fixed_duration_general`, `moving_axes_general`, `multi_axis`, `motion`, `ffi` | the solvers' theorems | nothing of their own |
 
 For each crate the attained half follows `velocity` if the fastest profile is one formula, and stays in AnTT
 if it is defined by cases. The floating-point proofs, which are most of every crate, are not Lean's and do

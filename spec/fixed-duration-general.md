@@ -21,7 +21,7 @@ At a duration `T` there is one motion that goes furthest and one that goes least
 weight `m` in `[0, 1]`, the position, speed, acceleration and jerk at each instant are `1 − m` times those of the least
 motion plus `m` times those of the furthest one (`FixedDuration.between`). Mixing keeps every limit and both end states.
 
-The eight-phase family of fixed-duration.md does not reach nonzero end accelerations. The mix does. Its jerk changes where
+With zero end accelerations a family of motions with eight phases would be enough. It does not reach nonzero ones. The mix does. Its jerk changes where
 one of the two rows changes its jerk, so it has at most 13 phases.
 
 ## One joint
@@ -92,7 +92,7 @@ and no middle within `P/2` arrives. For the motion from `(v0, a0)` to `(vf, af)`
    position is off by no more than that of the middle and what this error of the speed covers in the last ramp:
    `2⁻⁴² P T'⁺² + 2⁻⁵⁰ (|v0'| + |vf'|) T'⁺ + 2⁻⁴³ P T'⁺ f`, and also `2⁻⁴² V T⁺`.
 
-Guarantee 4 is there for the same reason as in fixed-duration.md: 1 to 3 alone would let a program answer a `T` that is
+Guarantee 4 is there because 1 to 3 alone would let a program answer a `T` that is
 too short, when the change of speed is less than the tolerance. It allows a duration one binary64 number below `T`
 because some feasible durations are isolated. With `D = v0 = vf = 0` and `a0 = af`, the only durations below
 `4 a0/J` may be `0`; with `a0 < af` it can be the single duration `(af − a0)/J`, which is seldom a binary64 number.
@@ -205,7 +205,7 @@ one answer as above for each joint.
 4. `ErrorInvalidInput` exactly for an input outside the range, or no joint.
 5. **`T` can be asked again:** the solver for one joint has an answer for every joint at `T`, so `motion_of_exactly_this_duration` below refuses none of them.
 
-As in fixed-duration.md, only one side is bounded: `T` can be earlier than `T_sync` when every joint arrives within its
+Only one side is bounded: `T` can be earlier than `T_sync` when every joint arrives within its
 tolerances without an exact common duration. How much earlier has no small bound, because the least duration of a joint can jump. For `D = 1.875 − 10⁻¹³`, `v0 = 1`, `vf = 2`,
 `a0 = af = 0`, `V = 3`, `A = 1`, `J = 4` the answer is `1.25` s, where the joint ends `10⁻¹³` off the target. A motion that ends exactly on it takes about `5.27` s.
 
@@ -265,8 +265,8 @@ exactly. It is: the distance at exactly `T` is `q + s √w`, or in a cruise a nu
 
 **The number of steps.** A joint can be blocked in 16 ways, 8 classes in 2 directions, and each is left at most once. So for `n` joints `T` moves
 at most `16 n` times. Each move is a bisection over the binary64 numbers up to 7000 s, of at most 63 steps, and none of them calls the solver. The solver is called
-at most `n (16 n + 1)` times on the way, and at most `430 n` times at the end, for the middles and the halvings. The older search of fixed-duration.md asks the
-rounded solver in its bisection. Next to the target its answers can change back and forth, so the number of its steps has no known bound.
+at most `n (16 n + 1)` times on the way, and at most `430 n` times at the end, for the middles and the halvings. (An older program asked the
+rounded solver in its bisection. Next to the target its answers could change back and forth, so the number of its steps had no known bound.)
 
 This differs from `SyncSearch.tSync_isLeast_search`, which picks the least of finitely many candidate roots. Those are
 roots of polynomials, and comparing them across joints exactly is an open question of many-axes-modes.md. The search over

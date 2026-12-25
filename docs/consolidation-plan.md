@@ -85,7 +85,7 @@ Each section of the one-axis chapter ends with the name of its Lean `model` theo
   stays in AnTT and Lean gives the lower bound (`position_jerk`): Lean's `∃` cannot hand a motion to a spec
   that asks for one as data.
 - The other proofs (floating point, the solver's steps) do not change: they use `fastest_isLeast` by its
-  statement only. `fixed_duration`, `moving_axes`, `multi_axis`, `motion` and `ffi` use the solvers' theorems
+  statement only. `fixed_duration_general`, `moving_axes_general`, `multi_axis`, `motion` and `ffi` use the solvers' theorems
   and have nothing of their own to translate.
 
 ## Order of work

@@ -20,18 +20,6 @@ fn pick(lo: u64, hi: u64) -> (u64, u64)
     (lo + step, wider)
 }
 """
-SEARCH = """
-fn search(lo: u64, hi: u64) -> u64
-    requires { lo < hi }
-{
-    if hi == lo + 1 { return lo; }
-    if low {
-        search(mid, hi)
-    } else {
-        search(lo, mid)
-    }
-}
-"""
 COUNTING = """
 pub fn search(lo: u64, hi: u64) -> (u64, u64)
     requires { lo < hi }
@@ -51,7 +39,7 @@ pub fn search(lo: u64, hi: u64) -> (u64, u64)
 class Model(unittest.TestCase):
     def test_the_worst_cases_of_the_table(self):
         found = [search_probes.worst(width, rule)[0] for _, width, rule in search_probes.RANGES]
-        self.assertEqual(found, [85, 88, 84, 84, 78, 124, 126, 124])
+        self.assertEqual(found, [85, 88, 84, 84, 78])
 
     def test_the_model_agrees_with_every_answer_and_guess_on_small_brackets(self):
         for rule in ((8, 64), (2, 32), (8, 8)):
@@ -96,20 +84,20 @@ class Texts(unittest.TestCase):
         self.assertEqual(body(PICK, "pick"), "{ let wider = step * 8; (lo + step, wider) }")
         self.assertIsNone(body(PICK, "search"))
 
-    def test_a_copy_with_a_count_is_the_same_text(self):
-        self.assertEqual(same_text(PICK + SEARCH, PICK + COUNTING), [])
+    def test_a_copy_with_another_contract_is_the_same_text(self):
+        self.assertEqual(same_text(PICK + COUNTING.replace("    ensures most { result.1 ≤ 93 }\n", ""), PICK + COUNTING), [])
 
     def test_a_changed_pick_or_search_is_seen(self):
-        self.assertEqual(same_text(PICK.replace("step * 8", "step * 4") + SEARCH, PICK + COUNTING),
+        self.assertEqual(same_text(PICK.replace("step * 8", "step * 4") + COUNTING, PICK + COUNTING),
                          ["`pick` of the counted copy is not the text of the shipped `pick`"])
-        self.assertEqual(same_text(PICK + SEARCH.replace("search(mid, hi)", "search(mid + 1, hi)"), PICK + COUNTING),
-                         ["`search` of the counted copy is not the text of the shipped `search` with a count"])
-        self.assertEqual(same_text(PICK + SEARCH, PICK + COUNTING.replace("rest.1 + 1", "rest.1")),
-                         ["`search` of the counted copy is not the text of the shipped `search` with a count"])
+        self.assertEqual(same_text(PICK + COUNTING.replace("search(mid, hi)", "search(mid + 1, hi)"), PICK + COUNTING),
+                         ["`search` of the counted copy is not the text of the shipped `search`"])
+        self.assertEqual(same_text(PICK + COUNTING, PICK + COUNTING.replace("rest.1 + 1", "rest.1")),
+                         ["`search` of the counted copy is not the text of the shipped `search`"])
 
     def test_a_missing_function_is_seen(self):
         self.assertEqual(same_text(PICK, PICK + COUNTING), ["the shipped file has no `pick` or no `search`"])
-        self.assertEqual(len(same_text(PICK + SEARCH, "")), 2)
+        self.assertEqual(len(same_text(PICK + COUNTING, "")), 2)
 
     def test_compare_prints_and_does_not_fail(self):
         out = io.StringIO()

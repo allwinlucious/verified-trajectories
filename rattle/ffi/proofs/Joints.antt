@@ -2,18 +2,18 @@ from RattleGenerated.Prelude use ThisTarget
 mod Joints ⦃this_target : ThisTarget⦄ where
 
 -- The answers to the goals of src/joints.rt.
-from Rattle.joint_modes.specs use All-slow, Refusal
+from Rattle.joint_modes.specs use All-slow, Leaves-at, Place, Refusal, Stuck
 from Rattle.joint_modes.types use
-    joints-Error, joints-Joint, InvalidInput, TrajectoryDuration, CommonDuration, SpeedLimit
-from Rattle.motion.types use sample-Trajectory
+    joints-Error, joints-Joint, InvalidInput, TrajectoryDuration, Line as NoLine, SpeedLimit, joints-Plan, motion-Motion
 from Rattle.motion_ffi.crate.needs use
+    joints-fill-loop-i-init-goal, joints-fill-loop-i-preserved-goal, joints-fill-returns-goal,
     joints-answer-fill-requires-goal, joints-answer-place_of-requires-goal, joints-answer-place_of-in-Err-requires-goal,
     joints-read-loop-i-preserved-goal, joints-read-returns-goal, joints-motion_plan_joints-returns-goal
-from Rattle.motion_ffi.specs.Joints use Asks, Places, Served, Written
+from Rattle.motion_ffi.specs.Joints use Asks, blank, blanks, pack, packs, Places, Served, Written
 from Rattle.motion_ffi.types use joints-Entry
-from RattleGenerated.Prelude use List, None, Option, Some, [], drop, length, take, ℕ, ◌<◌, ◌∷◌, ◌++◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, length, take, ℕ, ◌<◌, ◌∷◌, ◌++◌, ◌≡◌, ◌≤◌, ◌-◌
 from Prim.Native.Nat use suc, zero as nought
-from native.List use get_elem?, length-take
+from native.List use get_elem?, length-take, replicate, set, take-length
 from std.List use append-nil, append_assoc
 from std.Logic use inl, inr
 from std.Option use some-injective
@@ -25,7 +25,7 @@ asks-length [] (_ ∷ _) h = absurd h
 asks-length (_ ∷ _) [] h = absurd h
 asks-length (e ∷ es) (j ∷ js) h = ap suc (asks-length es js h.1)
 
-slow-length : (js : List joints-Joint) (trs all : List sample-Trajectory) → All-slow js trs all → length trs ≡ length js
+slow-length : (js : List joints-Joint) (trs all : List motion-Motion) → All-slow js trs all → length trs ≡ length js
 slow-length [] [] all h = refl
 slow-length [] (_ ∷ _) all h = absurd h
 slow-length (_ ∷ _) [] all h = absurd h
@@ -50,14 +50,19 @@ drop-end [] (suc i) h = refl
 drop-end (y ∷ ys) nought h = absurd omega
 drop-end (y ∷ ys) (suc i) h = drop-end ys i omega
 
--- A joint that an error of plan_joints names is one of the list.
-named : (js : List joints-Joint) (e : joints-Error) (o : Option ℕ) → Refusal js e o → (n : ℕ) → o ≡ Some n → n < length js
-named js e None h n is = absurd (grind (is))
-named js InvalidInput (Some m) (j, at, _) n is = subst (λ k. k < length js) (some-injective _ _ is) (at-place js m j at)
-named js TrajectoryDuration (Some m) (j, at, _) n is = subst (λ k. k < length js) (some-injective _ _ is) (at-place js m j at)
-named js CommonDuration (Some m) (_, _, _, _, (j, at, _, _)) n is =
-    subst (λ k. k < length js) (some-injective _ _ is) (at-place js m j at)
-named js SpeedLimit (Some m) (_, _, (j, _, at, _, _)) n is = subst (λ k. k < length js) (some-injective _ _ is) (at-place js m j at)
+-- A joint that an error of plan_joints_at names is one of the list.
+stuck : (js : List joints-Joint) (pace : _) (e : joints-Error) (m : ℕ) → Stuck js pace e (Some m) → m < length js
+stuck js pace e m (inl h) = absurd (grind (h.lower.2))
+stuck js pace e m (inr (inl (j, at, _))) = at-place js m j at
+stuck js pace e m (inr (inr (_, _, inl (_, _, none, _, _)))) = absurd (grind (none))
+stuck js pace e m (inr (inr (_, _, inr (_, _, _, (_, (j, at, _, _), _))))) = at-place js m j at
+
+named : (js : List joints-Joint) (pace : _) (e : joints-Error) (o : Option ℕ) → Refusal js pace e o → (n : ℕ) → o ≡ Some n → n < length js
+named js pace e None h n is = absurd (grind (is))
+named js pace InvalidInput (Some m) h n is = subst (λ k. k < length js) (some-injective _ _ is) (stuck js pace InvalidInput m h)
+named js pace TrajectoryDuration (Some m) h n is = subst (λ k. k < length js) (some-injective _ _ is) (stuck js pace TrajectoryDuration m h)
+named js pace NoLine (Some m) h n is = subst (λ k. k < length js) (some-injective _ _ is) (stuck js pace NoLine m h)
+named js pace SpeedLimit (Some m) (_, _, (j, _, at, _, _)) n is = subst (λ k. k < length js) (some-injective _ _ is) (at-place js m j at)
 
 pub joints-answer-place_of-requires {𝓁} : joints-answer-place_of-requires-goal {𝓁}
 joints-answer-place_of-requires k n is =
@@ -75,28 +80,76 @@ few all es js n part most asks =
 
 pub joints-answer-fill-requires {𝓁} : joints-answer-fill-requires-goal {𝓁}
 joints-answer-fill-requires k =
-    let trs = k.in-Ok-plan_joints.field-0 in
+    let trs = k.in-Ok-plan_joints_at.field-0.motions in
     let part : k.checked_subslice.result.now ≡ take k.count.result k.args.input.now.joints = grind (k.checked_subslice.ensures.picks) in
-    let same : k.deref-in-Ok.result.now ≡ trs = grind (k.deref-in-Ok.ensures.value) in
     let asked : k.deref.result.now ≡ k.in-Ok.field-0 = grind (k.deref.ensures.value) in
     let most = few _ _ k.in-Ok.field-0 _ part k.if-count-gt32.is (rw k.in-Ok.is at k.read.ensures.value) in
-    let second = slow-length _ trs trs (rw k.in-Ok-plan_joints.is at k.plan_joints.ensures.bounded) in
-    omega only (ap length same, second, ap length asked, most)
+    let second = slow-length _ trs trs (rw k.in-Ok-plan_joints_at.is at k.plan_joints_at.ensures.bounded) in
+    omega only (second, ap length asked, most)
+
+-- ---- The output
+
+blanks-are : (n : ℕ) → replicate n blank ≡ blanks n
+unfolding replicate
+blanks-are nought = refl
+blanks-are (suc n) = ap (λ zs. blank ∷ zs) (blanks-are n)
+
+packs-length : (ms : List motion-Motion) → length (packs ms) ≡ length ms
+packs-length [] = refl
+packs-length (m ∷ ms) = ap suc (packs-length ms)
+
+-- Writing the next motion over the first zeros.
+placed : (ms : List motion-Motion) (i r : ℕ) (x : motion-Motion) → get_elem? ms i ≡ Some x
+    → set (take i (packs ms) ++ blanks (suc r)) i (pack x) ≡ take (suc i) (packs ms) ++ blanks r
+placed [] i r x found = absurd (none-some x i [] refl found)
+placed (y ∷ ys) nought r x found = ap (λ z. pack z ∷ blanks r) (sym (some-injective _ _ found))
+placed (y ∷ ys) (suc i) r x found = ap (λ zs. pack y ∷ zs) (placed ys i r x found)
+
+pub joints-fill-loop-i-init {𝓁} : joints-fill-loop-i-init-goal {𝓁}
+joints-fill-loop-i-init k = (omega, blanks-are 32)
+
+pub joints-fill-loop-i-preserved {𝓁} : joints-fill-loop-i-preserved-goal {𝓁}
+joints-fill-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let ms = k.deref-motions.result.now in
+    let x = k.element-motions.value in
+    let next : k.i.result ≡ suc i = grind (k.i.is) in
+    let same : ms ≡ k.args.plan.now.motions = grind (k.deref-motions.ensures.value) in
+    let inside : suc i ≤ length ms = omega only (k.loop-i-test.is, k.len.ensures.value) in
+    let left : 32 - i ≡ suc (32 - suc i) = omega only (inside, k.requires, ap length same) in
+    let before : k.loop-i.joints ≡ take i (packs ms) ++ blanks (suc (32 - suc i)) =
+        k.loop-i.invariant.1 ∙ ap (λ n. take i (packs ms) ++ blanks n) left in
+    let after : set k.loop-i.joints i k.packed-joints.result ≡ take (suc i) (packs ms) ++ blanks (32 - suc i) =
+        ap (set k.loop-i.joints i) k.packed-joints.ensures.value ∙ ap (λ xs. set xs i (pack x)) before
+        ∙ placed ms i (32 - suc i) x k.element-motions.is in
+    subst (λ n. (n ≤ length ms) × (set k.loop-i.joints i k.packed-joints.result ≡ take n (packs ms) ++ blanks (32 - n))) (sym next) (inside, after)
+
+pub joints-fill-returns {𝓁} : joints-fill-returns-goal {𝓁}
+joints-fill-returns k =
+    let i = k.loop-i.i in
+    let ms = k.deref-motions.result.now in
+    let same : ms ≡ k.args.plan.now.motions = grind (k.deref-motions.ensures.value) in
+    let end : i ≡ length ms = omega only (k.loop-i-test.is, k.len.ensures.value, k.loop-i.invariant.0) in
+    (refl,
+     subst (λ xs. k.loop-i.joints ≡ packs xs ++ blanks (32 - length xs)) same
+       (subst (λ n. k.loop-i.joints ≡ take n (packs ms) ++ blanks (32 - n)) end k.loop-i.invariant.1
+        ∙ ap (λ n. take n (packs ms) ++ blanks (32 - length ms)) (sym (packs-length ms))
+        ∙ ap (λ xs. xs ++ blanks (32 - length ms)) (take-length (packs ms))))
 
 pub joints-answer-place_of-in-Err-requires {𝓁} : joints-answer-place_of-in-Err-requires-goal {𝓁}
 joints-answer-place_of-in-Err-requires k n is =
     let part : k.checked_subslice.result.now ≡ take k.count.result k.args.input.now.joints = grind (k.checked_subslice.ensures.picks) in
     let asked : k.deref.result.now ≡ k.in-Ok.field-0 = grind (k.deref.ensures.value) in
     let most = few _ _ k.in-Ok.field-0 _ part k.if-count-gt32.is (rw k.in-Ok.is at k.read.ensures.value) in
-    let f = k.in-Err-plan_joints.field-0 in
-    let inside = named _ f.error f.joint (rw k.in-Err-plan_joints.is at k.plan_joints.ensures.planned) n is in
+    let f = k.in-Err-plan_joints_at.field-0 in
+    let inside = named _ k.pace.result f.error f.joint (rw k.in-Err-plan_joints_at.is at k.plan_joints_at.ensures.planned) n is in
     omega only (inside, most, ap length asked)
 
 pub joints-read-loop-i-preserved {𝓁} : joints-read-loop-i-preserved-goal {𝓁}
 joints-read-loop-i-preserved k =
     let i = k.loop-i.i in
     let es = k.args.entries.now in
-    let inside : suc i ≤ length es = omega only (k.loop-i-test.is, k.len.ensures.value) in
+    let inside : suc i ≤ length es = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
     let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
     let one = sym k.joint_of.ensures.value ∙ k.in-Some.is in
     let j = k.in-Some.field-0 in
@@ -109,7 +162,7 @@ joints-read-loop-i-preserved k =
 
 pub joints-read-returns {𝓁} : joints-read-returns-goal {𝓁}
 joints-read-returns k =
-    let end : drop k.loop-i.i k.args.entries.now ≡ [] = drop-end _ k.loop-i.i (omega only (k.loop-i-test.is, k.len.ensures.value)) in
+    let end : drop k.loop-i.i k.args.entries.now ≡ [] = drop-end _ k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
     subst (λ xs. Asks k.args.entries.now xs) (append-nil k.loop-i.joints)
       (k.loop-i.invariant.1 [] (subst (λ es. Asks es []) (sym end) tt))
 

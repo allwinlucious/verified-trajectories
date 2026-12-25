@@ -1,0 +1,105 @@
+-- The walk of the program in σ = j·t is the motion that the solvers state in seconds (`At` of fixed_duration_general).
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Lift, List, [], ℕ, ⊤, cond, ◌∷◌, ◌++◌, ◌≡◌, inl, inr
+from Rattle.fixed_duration_general.specs.Contract use At, lasts
+from Rattle.position_jerk_general.specs.Motion use distance, speed
+from Rattle.shared_motion.specs use Phase, State3, advance, at, sign
+from RattleFloats.Proofs.Real use rat-sub, rat_mono, ≤_refl
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Rattle.shared_motion.crate.proofs.Walk use beyond, lower, which, within
+from native.Rat use leb→≤, total
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use rat-add, rat-mul, ≤_antisymm
+from reals.Field.RatField use rat-neg
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub radd : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x + y ≡ rat (a ⊞ b)
+radd {x} {y} {a} {b} h k = (λ n. h n + k n) ∙ sym (rat-add a b)
+
+pub rsub : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x - y ≡ rat (a ⊟ b)
+rsub {x} {y} {a} {b} h k = (λ n. h n - k n) ∙ sym (rat-sub a b)
+
+pub rmul : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x * y ≡ rat (a ⊠ b)
+rmul {x} {y} {a} {b} h k = (λ n. h n * k n) ∙ sym (rat-mul a b)
+
+pub rneg : {x : ℝ} {a : ℚ} → x ≡ rat a → neg x ≡ rat (qneg a)
+unfolding qneg neg reals.Field.RatField.ℚ_field
+rneg {x} {a} h = (λ n. neg (h n)) ∙ sym (rat-neg ℝ a)
+
+pub same : (a : ℚ) → ◌≡◌ {A = ℝ} (rat a) (rat a)
+same a = refl
+
+-- The state y of the program stands for the position x after p, the speed u and the acceleration b.
+abbrev pub Stands : (J p : ℝ) → State3 → (x u b : ℝ) → Type 1
+Stands J p y x u b = (b ≡ rat y.0) × (J * u ≡ rat y.1) × (rat (6 // 1) * (J * J * (p + x)) ≡ rat y.2)
+
+-- The same phases: the length is j times the duration, and the sign that of the rate.
+abbrev pub Fits : (J i : ℝ) → List Phase → List (ℝ × ℝ) → Type 1
+Fits J i [] [] = Lift ⊤
+Fits J i [] (r ∷ rs) = Lift ⊥
+Fits J i (p ∷ ps) [] = Lift ⊥
+Fits J i (p ∷ ps) (r ∷ rs) = (r.0 ≡ rat (sign p.1) * J) × (r.1 ≡ i * rat p.0) × Fits J i ps rs
+
+speeds : (J K u b m : ℝ) → J * speed u b (K * J) m ≡ J * u + b * (J * m) + ½ * (K * ((J * m) * (J * m)))
+speeds J K u b m = ring (reify atom) (unfold alike in tt)
+
+places : (J K p x u b m : ℝ)
+    → rat (6 // 1) * (J * J * (p + (x + distance u b (K * J) m)))
+      ≡ rat (6 // 1) * (J * J * (p + x)) + rat (6 // 1) * ((J * u) * (J * m)) + rat (3 // 1) * (b * ((J * m) * (J * m)))
+        + K * ((J * m) * (J * m) * (J * m))
+places J K p x u b m = ring (reify atom) (unfold alike in tt)
+
+-- One phase, or a part of it, after the time m = i·l.
+pub moves : (J i p : ℝ) → J * i ≡ 𝟙 → (k l : ℚ) (y : State3) (x u b : ℝ) → Stands J p y x u b
+    → Stands J p (advance k l y) (x + distance u b (rat k * J) (i * rat l)) (speed u b (rat k * J) (i * rat l)) (b + (rat k * J) * (i * rat l))
+moves J i p one k l y x u b (hb, hu, hx) =
+    let m = i * rat l in
+    let whole : J * m ≡ rat l = to_≡ (lin (multiple (rat l) (of_≡ one)) (reify atom) unfold follows in tt) in
+    let K = rat k in
+    let two = rmul whole whole in
+    (radd hb (to_≡ {x = (K * J) * m} (lin (multiple K (of_≡ whole)) (reify atom) unfold follows in tt) ∙ rmul (same k) (same l)),
+     speeds J K u b m ∙ radd (radd hu (rmul hb whole)) (rmul (same (1 // 2)) (rmul (same k) two)),
+     places J K p x u b m
+       ∙ radd (radd (radd hx (rmul (same (6 // 1)) (rmul hu whole))) (rmul (same (3 // 1)) (rmul hb two))) (rmul (same k) (rmul two whole)))
+
+pub nonneg : (i : ℝ) (l : ℚ) → 𝟘 ≤ i → Q0 ≼ l → 𝟘 ≤ i * rat l
+nonneg i l i0 l0 = let r = rat_mono Q0 l l0 in lin (i0 ✕ r) (reify atom) unfold follows in tt
+
+pub walked : (J i p : ℝ) → J * i ≡ 𝟙 → 𝟘 ≤ i → (ps : List Phase) (rs : List (ℝ × ℝ)) → Fits J i ps rs
+    → (s : ℚ) → Q0 ≼ s → i * rat s ≤ lasts rs → (y : State3) (x u b : ℝ) → Stands J p y x u b
+    → (x' u' b' : ℝ) × Stands J p (at ps s y).0 x' u' b' × At rs x u b (i * rat s) x' u' b'
+walked J i p one i0 [] [] f s s0 end y x u b h =
+    (x, u, b, h, (≤_antisymm _ _ end (nonneg i s i0 s0), refl, refl, refl))
+walked J i p one i0 [] (r ∷ rs) f s s0 end y x u b h = absurd f.lower
+walked J i p one i0 (q ∷ ps) [] f s s0 end y x u b h = absurd f.lower
+walked J i p one i0 (q ∷ ps) (r ∷ rs) (fk, ft, f) s s0 end y x u b h =
+    elim (which (leb s q.0)) [
+      | inl yes' ↦
+          let le : s ≼ q.0 = within s q.0 yes' in
+          let is : at (q ∷ ps) s y ≡ (advance (sign q.1) s y, q.1) = ap (λ c. cond c (advance (sign q.1) s y, q.1) (at ps (s ⊟ q.0) (advance (sign q.1) q.0 y))) yes' in
+          let gap = nonneg i (q.0 ⊟ s) i0 (lower s q.0 le) in
+          let apart = rat-sub q.0 s in
+          (x + distance u b r.0 (i * rat s), speed u b r.0 (i * rat s), b + r.0 * (i * rat s),
+           subst (λ z. Stands J p z.0 (x + distance u b r.0 (i * rat s)) (speed u b r.0 (i * rat s)) (b + r.0 * (i * rat s))) (sym is)
+             (subst (λ k. Stands J p (advance (sign q.1) s y) (x + distance u b k (i * rat s)) (speed u b k (i * rat s)) (b + k * (i * rat s))) (sym fk)
+               (moves J i p one (sign q.1) s y x u b h)),
+           inl (nonneg i s i0 s0, lin (gap & multiple i (of_≡ apart) & of_≡ ft) (reify atom) unfold follows in tt, refl, refl, refl))
+      | inr no' ↦
+          let lt : q.0 ≺ s = beyond s q.0 no' in
+          let le : q.0 ≼ s = total s q.0 lt in
+          let is : at (q ∷ ps) s y ≡ at ps (s ⊟ q.0) (advance (sign q.1) q.0 y) = ap (λ c. cond c (advance (sign q.1) s y, q.1) (at ps (s ⊟ q.0) (advance (sign q.1) q.0 y))) no' in
+          let apart = rat-sub s q.0 in
+          let rest : i * rat (s ⊟ q.0) ≡ i * rat s - r.1 = to_≡ (lin (multiple i (of_≡ apart) & of_≡ ft) (reify atom) unfold follows in tt) in
+          let gap = nonneg i (s ⊟ q.0) i0 (lower q.0 s le) in
+          let next = subst (λ t. Stands J p (advance (sign q.1) q.0 y) (x + distance u b r.0 t) (speed u b r.0 t) (b + r.0 * t)) (sym ft)
+               (subst (λ k. Stands J p (advance (sign q.1) q.0 y) (x + distance u b k (i * rat q.0)) (speed u b k (i * rat q.0)) (b + k * (i * rat q.0))) (sym fk)
+                 (moves J i p one (sign q.1) q.0 y x u b h)) in
+          let go = walked J i p one i0 ps rs f (s ⊟ q.0) (lower q.0 s le) (lin (of_≡ rest & end) (reify atom) unfold follows in tt)
+                    (advance (sign q.1) q.0 y) _ _ _ next in
+          (go.0, go.1, go.2, subst (λ z. Stands J p z.0 go.0 go.1 go.2) (sym is) go.3,
+           inr (lin (gap & of_≡ rest) (reify atom) unfold follows in tt,
+                subst (λ t. At rs (x + distance u b r.0 r.1) (speed u b r.0 r.1) (b + r.0 * r.1) t go.0 go.1 go.2) rest go.4))
+    ]

@@ -128,6 +128,10 @@ binary64 number; otherwise the input goes to the next row that applies.
   With `j_max = +∞` the acceleration is not part of the state that the motion ends in: `af` must be `0`, and it is
   what is held from the end on.
 
+**Several joints that move.** Rust's and C's `plan_axes` stay what they are, a small fast function between two points at rest, and the function for any other states is `plan_joints`
+([many-axes-modes.md](many-axes-modes.md#the-first-version)). Python's `plan_axes` takes a state in the place of a position. With one or more of them it is a call of `plan_joints`, with all joints `Time` or all `Line`, so there is nothing new
+to prove and no second C function for the same answer.
+
 **Several joints** (`plan_axes`, in [`rattle/motion/src/axes.rt`](../rattle/motion/src/axes.rt); from C, up to 32
 joints). Each joint has a start and a target, rests at both, and has a finite `j_max`. Its distance `d` is the IEEE 754
 difference `target − start` in binary64, and it is used only if an exact comparison shows it within `2⁻⁵¹ |d|` of the
@@ -335,7 +339,8 @@ controller of zero bytes is refused by `update` and `stop`.
   errors are also bounded by the stop itself, so that a slow axis next to a high limit is braked too:
   `|a| ≤ 12·2⁻⁵³ (|a0| + |a1|) + 2⁻¹⁰⁷³ j_max` with `a1` the acceleration after the first phase, and
   `|v| ≤ 75·2⁻⁵³ (|v0| + a0²/(2 j_max)) + 2⁻¹⁰⁷³`; and the stop ramps at the full `j_max`, holds, and ramps back at full
-  `j_max`, unless it takes no time. From then on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control.
+  `j_max`, unless it takes no time. From then on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control. For every state and all limits there is one stop, bit for bit
+  ([which solver answers](determinism-and-running-time.md#stops)).
 - **The loop without new input** (`specs.Loop`, `specs.One-motion`, proof obligation 3 below). Take any number of calls
   that each answer, of which the first plans and every later one gets the input that the controller expects. Then there
   is one plan for the first input, and the answers are its samples at `δ, 2δ, 3δ, …`, with `finished` exactly from the
@@ -937,8 +942,8 @@ Each row is checked in exact arithmetic on the returned phases.
   spoken to over a pipe alone would not meet the real-time goal.
 - **Time per call** has no proved bound. A real-time loop needs one; at least a measured one.
   [determinism-and-running-time.md](determinism-and-running-time.md#a-limit-on-the-steps-of-a-call) states a limit
-  on the steps of a call, which is not a time, and lists the measured times. It is proved for a counted copy of
-  one search only.
+  on the steps of a call, which is not a time, and lists the measured times. What is proved is a number of
+  probes, for some searches, for sampling and for a stop.
 - **Ranges.** The general jerk-limited solver keeps speed and end errors within a relative `2⁻⁴³`, not a few `2⁻⁵²`.
   Under the accepted range, a state late in a long motion can have a remaining stopping time above `7e3`, making a
   replan `ErrorTrajectoryDuration`; the same can happen after a recovery. The displacement no longer has the old
