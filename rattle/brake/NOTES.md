@@ -63,6 +63,29 @@ inputs and returned fields:
   refuses both.
 - `FullJerk`: either all durations are 0, or the jerks are `±j, 0, ∓j` and `d4 = 0`.
 
+## One result per input
+
+The clause `exact` of `stop` says that the result is `specs.answered` of the arguments, refusals included. That function
+([`specs/One.antt`](specs/One.antt)) is the code again over the binary64 model, with the exact tests over the rationals. The
+functions below `stop` have such a clause too, or decide a statement both ways.
+
+- **Bits of a NaN.** `src/quick.rt` and `src/guess.rt` are in the Rust dialect, where an operation without a result may give any
+  NaN. So the clauses of `src/guess.rt` and the tests of `src/quick.rt` speak of floats with every NaN made the canonical one
+  (`plain`). [`proofs/Plain.antt`](proofs/Plain.antt) shows for each operation and test that the bits of a NaN do not matter
+  to it.
+- **What is returned is a number.** A phase time of `attempt` has passed `0 ≤ d ≤ 7000`, which no NaN does
+  (`One.timed`), so there the clause gives the bits themselves.
+- **The loops of `careful`** are the recursions `shorter` and `longer`, with 16 and 4 as fuel. The invariants say that what is
+  left to do gives what all of the work gives.
+
+The lemmas are in [`proofs/One.antt`](proofs/One.antt), the answers in [`proofs/Guess.antt`](proofs/Guess.antt). The two
+equations that all paths of `attempt` share, and the one that `careful` reaches before its loops, are stated once in the bodies with
+`prove!`, which is never run and is no part of a contract.
+
+**Steps.** There is no search in this crate, so no count. The two loops of `careful` are ranges, 16 and 4. **The recursions of
+[`src/nat.rt`](src/nat.rt) have no proved bound beyond their termination measure**, the lengths and shifts of their operands: no
+contract states those lengths. They run in the exact tests only.
+
 ## The accepted inputs
 
 Both conditions can be closer than rounding can tell, so each has a floating-point shortcut and an exact test.
@@ -153,6 +176,8 @@ The build checks the theorem of the library `//brake:brake`, which the motion li
   too long. It covers the ends of every input range, both edges of the headroom condition and stops within a few
   ulps of `7e3 s`.
 - `tests/range_test.py edges brake`: the 32 edge cases pass.
+- Adding `exact` left `brake_cli` the same file, byte for byte. The strict checker also passes 40,000 states of small speeds and
+  accelerations, down to `1e-24`, under limits of which most are just below `1e9`.
 - `tests/stop_accuracy.py`, by exact replay, on the inputs of [the comparison](../../docs/ruckig-comparison.md). A miss is
   an end more than `1e-8` from rest. No stop is past a limit.
 

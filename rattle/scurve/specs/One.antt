@@ -1,0 +1,134 @@
+-- One answer: every result as a function of the arguments. These say which bits come back, and nothing about
+-- motions: that is what the other clauses are for. Each names one value, so two calls with the same bits give the
+-- same bits. The two exact comparisons are over the rationals, all else is binary64 arithmetic.
+
+from Rattle.core.specs.Numbers.F64 use from_bits, sqrt
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from RattleFloats.Ieee use Float, add, binary64, div, eq, le, lt, mul, neg, sub
+from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.scurve.types use motion-Error, InvalidInput, TrajectoryDuration
+from RattleFloats.Value use val
+from native.Rat use leb as qleb
+from reals.Rational.Rat use abs, min, ◌//◌, ◌/◌, ◌*◌, ◌-◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Option use Option, none, some
+
+-- 0, 1/2, 6999 and 7000.
+abbrev pub nil : Float
+nil = from_bits 0
+
+abbrev pub half : Float
+half = from_bits 4602678819172646912
+
+abbrev pub soon : Float
+soon = from_bits 4664417496583897088
+
+abbrev pub latest : Float
+latest = from_bits 4664418596095524864
+
+-- |vf - v0|, rounded once.
+abbrev pub distance : Float → Float → Float
+distance v0 vf = cond (lt v0 vf) (sub binary64 vf v0) (sub binary64 v0 vf)
+
+abbrev pub ramp_of : Float → Float → Float → Float
+ramp_of t a j =
+    cond (lt (div binary64 a j) (mul binary64 t half)) (div binary64 a j) (mul binary64 t half)
+
+abbrev pub rate_of : Float → Float → Float → Float
+rate_of dv t r = div binary64 dv (mul binary64 r (sub binary64 t r))
+
+abbrev pub signed : Bool → Float → Float
+signed up c = cond up c (neg c)
+
+abbrev pub least : Float → Float → Float
+least m j = cond (lt m j) m j
+
+-- The rate, at most j, and 1e-300 for a rate of 0, with its sign.
+abbrev pub jerk_of : Float → Float → Bool → Float
+jerk_of m j up = signed up (cond (lt nil (least m j)) (least m j) (from_bits 118622047889322841))
+
+-- The closed form: the duration and the ramp of the triangle, or of the trapezoid.
+abbrev pub triangle : Float → Float → Float × Float
+triangle dv j =
+    let r = div binary64 (sqrt dv) (sqrt j) in
+    (add binary64 r r, r)
+
+abbrev pub trapezoid : Float → Float → Float × Float
+trapezoid dv ramp =
+    (add binary64 dv ramp, cond (le (add binary64 ramp ramp) (add binary64 dv ramp)) ramp
+      (mul binary64 (add binary64 dv ramp) half))
+
+abbrev pub closed : Float → Float → Float → Float × Float
+closed dv a j =
+    let ramp = div binary64 a j in
+    cond (le dv (mul binary64 a ramp) && le (from_bits 4547007122018943789) (sqrt j))
+      (triangle dv j) (trapezoid (div binary64 dv a) ramp)
+
+-- Whether |vf - v0| ≤ j R (t - R), with R = min(t/2, a/j), over the reals.
+abbrev pub fits_in : Float → Float → Float → Float → Float → Bool
+fits_in t v0 vf a j =
+    let R = min (val t * (1 // 2)) (val a / val j) in
+    qleb (abs (val vf - val v0)) (val j * R * (val t - R))
+
+abbrev pub capped : Float × Float → Float × Float
+capped c =
+    let t = cond (lt latest c.0) latest c.0 in
+    (t, cond (le (add binary64 c.1 c.1) t) c.1 (mul binary64 t half))
+
+-- Both velocities within ±1e30.
+abbrev pub within_huge : Float → Float → Bool
+within_huge v0 vf =
+    let low = from_bits 14279012646494702826 in
+    let high = from_bits 5055640609639927018 in
+    le low v0 && le v0 high && le low vf && le vf high
+
+abbrev pub planned : Float → Float → Float → Float → Result (Float × Float) motion-Error
+planned v0 vf a j =
+    let c = closed (distance v0 vf) a j in
+    cond (eq v0 vf) (Ok (nil, nil))
+      (cond (within_huge v0 vf && not (lt (from_bits 4801453603149578240) (distance v0 vf))
+             && not (lt soon c.0 && not (fits_in latest v0 vf a j)))
+        (Ok (capped c)) (Err TrajectoryDuration))
+
+abbrev pub fastest_from : Float → Float → Float → Result (Float × Float) motion-Error → Result (Float × Float × Float) motion-Error
+fastest_from v0 vf j (Ok (t, r)) = Ok (t, r, cond (eq v0 vf) nil (signed (lt v0 vf) j))
+fastest_from v0 vf j (Err e) = Err e
+
+abbrev pub quickest : Float → Float → Float → Float → Result (Float × Float × Float) motion-Error
+quickest v0 vf a j = fastest_from v0 vf j (planned v0 vf a j)
+
+-- A rate of at most j fits, one above j (1 + 2^-50) does not, and between them the exact comparison decides.
+abbrev pub slow_enough : Float → Float → Float → Float → Float → Float → Bool
+slow_enough m t v0 vf a j =
+    cond (le m j) true (cond (le m (mul binary64 j (from_bits 4607182418800017412))) (fits_in t v0 vf a j) false)
+
+abbrev pub paced : Float → Float → Float → Float → Float → Option (Float × Float × Float)
+paced t v0 vf a j =
+    let r = ramp_of t a j in
+    let m = rate_of (distance v0 vf) t r in
+    cond (slow_enough m t v0 vf a j)
+      (some (t, r, jerk_of m j (lt v0 vf))) none
+
+abbrev pub timed_from : Float → Float → Float → Float → Float → Result (Float × Float) motion-Error
+    → Result (Option (Float × Float × Float)) motion-Error
+timed_from t v0 vf a j (Ok _) = Ok (cond (eq v0 vf) (some (t, nil, nil)) (paced t v0 vf a j))
+timed_from t v0 vf a j (Err e) = Err e
+
+abbrev pub timed : Float → Float → Float → Float → Float → Result (Option (Float × Float × Float)) motion-Error
+timed t v0 vf a j = timed_from t v0 vf a j (planned v0 vf a j)
+
+abbrev pub offered : Result (Float × Float × Float) motion-Error → Result (Option (Float × Float × Float)) motion-Error
+offered (Ok p) = Ok (some p)
+offered (Err e) = Err e
+
+abbrev pub in_range : Float → Bool
+in_range x = le (from_bits 4517329193108106637) x && lt x (from_bits 4741671816366391296)
+
+abbrev pub answered : Float → Float → Float → Float → Float → Result (Option (Float × Float × Float)) motion-Error
+answered v0 vf a j t =
+    cond (is_finite v0 && is_finite vf && in_range a && in_range j)
+      (cond (eq t nil) (offered (quickest v0 vf a j))
+        (cond (is_finite t && le (from_bits 4472406533629990549) t)
+          (cond (lt latest t) (Err TrajectoryDuration) (timed t v0 vf a j))
+          (Err InvalidInput)))
+      (Err InvalidInput)

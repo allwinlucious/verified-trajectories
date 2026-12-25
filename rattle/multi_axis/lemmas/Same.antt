@@ -1,0 +1,120 @@
+-- The words that the two searches return, and the lists that the loops build, are those of specs/Exact.antt.
+-- A search has one answer because the value of a word grows with the word, so its test holds up to one word and fails
+-- after it. That is where the guess drops out: `highest` and `lowest` do not mention it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.multi_axis.specs.Lemmas.Words use value-mono, value-nonneg
+from Rattle.multi_axis.specs use
+    Cap, Each, JointV, ProfileV, Reaches, Short-of, Under, all_shaped, all_slowed, all_stopped, alone, bounds, dur, gathered,
+    highest, later, limit-of, line_bounds, lowest, shaped, size_of, slowed_to, some_joint, stopped, under, value
+from Rattle.multi_axis.specs.Loops use Path-caps
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as Ord
+from Rattle.ramps.specs.Lemmas.Search use is-greatest, leb-false, leb-of, leb-true
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, List, Ok, Result, Some, [], cond, drop, false, leb, length, true, ◌&&◌, ◌++◌, ◌∷◌
+from RattleTriples.Tests use T
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff
+from native.List use get_elem?
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.Rat use leb as qleb, leb→≤, ltb as qltb, ≤→leb
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use false≢true, not
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The tests as booleans, beside those of rattle/ramps/lemmas/Search.antt
+
+both : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+both a b x y = ap (λ z. z && b) x ∙ y
+
+split : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+split true b h = (refl, h)
+split false b h = absurd (false≢true h)
+
+refuted : (b : Bool) → ¬ (b ≡ true) → b ≡ false
+refuted true h = absurd (h refl)
+refuted false h = refl
+
+-- ---- The last word that passes
+
+under-true : (x : ℚ) (cs : List Cap) → Under x cs → under x (bounds cs) ≡ true
+under-true x [] _ = refl
+under-true x (c ∷ cs) h = both _ _ (leb-true _ _ h.0) (under-true x cs h.1)
+
+under-of : (x : ℚ) (cs : List Cap) → under x (bounds cs) ≡ true → Under x cs
+under-of x [] _ = tt
+under-of x (c ∷ cs) h =
+    let s = split _ _ h in
+    (leb-of _ _ s.0, under-of x cs s.1)
+
+abbrev pub Rising : List Cap → Type 0
+Rising cs = Each (λ c. 𝟘 ≼ c.0.0) cs
+
+under-less : (x y : ℚ) (cs : List Cap) → x ≼ y → Rising cs → Under y cs → Under x cs
+under-less x y [] _ _ _ = tt
+under-less x y (c ∷ cs) le up h =
+    (lin (h.0 & (le ✕ up.0)) (reify atom) unfold follows in tt, under-less x y cs le up.1 h.1)
+
+pub highest-is : (high r : ℕ) (cs : List Cap) → high < 2 ^ 63 → r < high → Rising cs
+    → Under (value r) cs → ¬ (Under (value (r + 1)) cs) → r ≡ highest high (bounds cs)
+highest-is high r cs small lt up fits next =
+    sym (is-greatest (λ n. under (value n) (bounds cs)) high r lt (inr (under-true (value r) cs fits))
+      (λ m a b.
+        let after : r + 1 ≤ m = omega in
+        let within : m < 2 ^ 63 = omega in
+        refuted _ (λ holds. next (under-less _ _ cs (value-mono (r + 1) m after within) up (under-of (value m) cs holds)))))
+
+pub lowest-is : (high r : ℕ) (a b : ℚ) → high < 2 ^ 63 → 0 < r → r ≤ high → 𝟘 ≼ a
+    → Short-of (value (r - 1)) a b → Reaches (value r) a b → r ≡ lowest high a b
+lowest-is high r a b small some le up below reached =
+    let lt : r - 1 < high = omega in
+    let one : r ≡ (r - 1) + 1 = omega in
+    one ∙ ap (λ n. n + 1) (sym (is-greatest (λ n. qltb (value n ⊠ a) b) high (r - 1) lt
+      (inr (ap not (leb-false b (value (r - 1) ⊠ a) below)))
+      (λ m l h.
+        let after : r ≤ m = omega in
+        let within : m < 2 ^ 63 = omega in
+        ap not (leb-true b (value m ⊠ a)
+          (lin (reached & (value-mono r m after within ✕ up)) (reify atom) unfold follows in tt)))))
+
+-- ---- The lists of the loops
+
+pub moved : {A : Type 0} (xs new ys : List A) (x y : A) → new ≡ xs ++ [ x ] → x ≡ y → xs ++ (y ∷ ys) ≡ new ++ ys
+moved xs new ys x y made same =
+    let one : xs ++ (y ∷ ys) ≡ (xs ++ [ y ]) ++ ys = grind (append_assoc) in
+    one ∙ ap (λ z. (xs ++ [ z ]) ++ ys) (sym same) ∙ ap (λ zs. zs ++ ys) (sym made)
+
+bounds-snoc : (cs : List Cap) (c : Cap) → bounds (cs ++ [ c ]) ≡ bounds cs ++ [ (c.0.0, c.1.0) ]
+bounds-snoc [] c = refl
+bounds-snoc (d ∷ cs) c = ap (λ z. (d.0.0, d.1.0) ∷ z) (bounds-snoc cs c)
+
+pub bounds-moved : (cs new : List Cap) (c : Cap) (which : ℕ) (D : ℚ) (q : JointV) (qs : List JointV)
+    → new ≡ cs ++ [ c ] → c.0.0 ≡ val (size_of q.0) → c.1.0 ≡ limit-of which q ⊠ D
+    → bounds cs ++ line_bounds which D (q ∷ qs) ≡ bounds new ++ line_bounds which D qs
+bounds-moved cs new c which D q qs made a b =
+    moved (bounds cs) (bounds new) (line_bounds which D qs) (c.0.0, c.1.0) (val (size_of q.0), limit-of which q ⊠ D)
+      (ap bounds made ∙ bounds-snoc cs c) (λ i. (a i, b i))
+
+pub some-true : (qs : List JointV) → 0 < length qs → some_joint qs ≡ true
+some-true [] h = absurd omega
+some-true (_ ∷ _) _ = refl
+
+pub drop-at : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → drop i xs ≡ x ∷ drop (suc i) xs
+drop-at xs i x h = grind (drop_next, h)
+
+pub drop-all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → drop i xs ≡ []
+drop-all [] zero h = refl
+drop-all [] (suc i) h = refl
+drop-all (x ∷ xs) zero h = absurd omega
+drop-all (x ∷ xs) (suc i) h = drop-all xs i omega
+
+pub caps-rising : (which : ℕ) (D : ℚ) (qs : List JointV) (cs : List Cap) → Path-caps which D qs cs → Rising cs
+caps-rising which D [] [] _ = tt
+caps-rising which D [] (_ ∷ _) h = absurd h
+caps-rising which D (_ ∷ _) [] h = absurd h
+caps-rising which D (q ∷ qs) (c ∷ cs) h =
+    (subst (λ z. 𝟘 ≼ z) (sym h.0) (Ord.abs_nonneg ℚ_algebra (val q.0)), caps-rising which D qs cs h.4)

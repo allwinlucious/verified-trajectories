@@ -168,6 +168,15 @@ two more clauses hold the answer to the size of the stop itself:
 8. **Full jerk** (`ensures full_jerk`, `specs.FullJerk`). Unless all four durations are 0, the jerks are exactly `±j, 0, ∓j`, and the
    fourth phase has no duration.
 
+One more clause is about the bits and not about the motion:
+
+9. **One result per input** (`ensures exact`). The result is a function of the arguments that the crate's specs define
+   (`specs.answered`), refusals included. Reason: guarantees 1 to 8 are allowances, so two results could meet them all: the
+   times may trade a rounding, and a hold time of 0 could be -0.0
+   ([`signed_zero`](../tests/attacks/brake/src/wrong.rt)). So
+   [equal input bits give equal result bits](determinism-and-running-time.md#deterministic). The clause adds no promise about
+   the motion, and nothing is promised about bits across versions. Added on 2026-12-24.
+
 AnTT's `Motion.Stops` uses Dedekind reals and computes velocity with the integral of acceleration
 from 0 to each `t`. It asks for uniform continuity on `[0, T]` explicitly. Every Lean `Brake.Stops`
 has it by the jerk inequality, so both integrals agree for every such motion. The comparison

@@ -1,0 +1,165 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Counting ⦃this_target : ThisTarget⦄ where
+
+-- The number of words that the searches of src/sample.rt and src/near.rt try, from the rule and the bound of
+-- rattle/ramps/lemmas/Search.antt.
+from Prim.Native.Nat use suc, zero
+from Rattle.motion.crate.needs use
+    near-below-returns-clause-count-goal, near-below-returns-clause-most-goal, near-below-returns-clause-probes-goal,
+    sample-at-prove-goal, sample-at-returns-clause-limbs-goal, sample-probe-returns-clause-exact-goal, sample-search-returns-clause-count-goal, sample-search-returns-clause-most-goal,
+    sample-search-returns-clause-probes-goal
+from Rattle.ramps.specs.Lemmas.Search use
+    at-most-100, count-done, count-down, count-up, descends-down, descends-up, fewer, fits-all, narrower
+from Rattle.motion.specs use Narrow
+from Rattle.ramps.specs.Search use Fits, left, probe, probes, stride
+from std.Path use ap, subst, sym, ◌∙◌
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, inl, inr, refl
+
+-- ---- One probe more than the rest, on either side.
+
+pub bound-up : (lo hi guess step mid s c : ℕ) → lo + 1 < hi → 0 < step
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step
+    → ((n k : ℕ) → Fits mid hi s n k → c ≤ left mid hi guess s n k)
+    → (n k : ℕ) → Fits lo hi step n k → c + 1 ≤ left lo hi guess step n k
+bound-up lo hi guess step mid s c apart pos p q rest n k fits =
+    let d = descends-up lo hi guess step n k mid s apart pos p q fits in
+    omega only (rest (fewer lo hi guess step n) (narrower lo hi guess step k) d.0, d.1)
+
+pub bound-down : (lo hi guess step mid s c : ℕ) → lo + 1 < hi → 0 < step
+    → mid ≡ probe lo hi guess step → s ≡ stride lo hi guess step
+    → ((n k : ℕ) → Fits lo mid s n k → c ≤ left lo mid guess s n k)
+    → (n k : ℕ) → Fits lo hi step n k → c + 1 ≤ left lo hi guess step n k
+bound-down lo hi guess step mid s c apart pos p q rest n k fits =
+    let d = descends-down lo hi guess step n k mid s apart pos p q fits in
+    omega only (rest (fewer lo hi guess step n) (narrower lo hi guess step k) d.0, d.1)
+
+-- That one probe more than c keeps the bound.
+abbrev Within : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Within lo hi guess step c = (n k : ℕ) → Fits lo hi step n k → c + 1 ≤ left lo hi guess step n k
+
+-- A bound for every measure gives 100.
+pub hundred : (lo hi guess step c : ℕ) → lo < hi → hi ≤ 9218868437227405312 → 0 < step
+    → ((n k : ℕ) → Fits lo hi step n k → c ≤ left lo hi guess step n k) → c ≤ 100
+hundred lo hi guess step c apart top pos all =
+    let within : hi < 9223372036854775808 = omega only top in
+    omega only (all 63 20 (fits-all lo hi step apart within pos), at-most-100 lo hi guess step apart within)
+
+pub sample-probe-returns-clause-exact {𝓁} : sample-probe-returns-clause-exact-goal {𝓁}
+sample-probe-returns-clause-exact k = grind_qf
+
+pub sample-search-returns-clause-probes {𝓁} : sample-search-returns-clause-probes-goal {𝓁}
+sample-search-returns-clause-probes k =
+    let a = k.args in
+    let next = k.probe-next in
+    let apart : a.lo + 1 < a.hi = omega only (k.requires.unnamed-1.0, k.if-hi-lo.is) in
+    elim k.if-at_most.branch [
+      | inl w ↦
+          subst (Within a.lo a.hi a.guess a.step) (sym w.rest-field-1-is)
+          (bound-up a.lo a.hi a.guess a.step next.result.0 next.result.1 _
+            apart k.requires.unnamed-1.2
+            next.ensures.exact.0 next.ensures.exact.1 w.search-rest.ensures.probes)
+      | inr w ↦
+          subst (Within a.lo a.hi a.guess a.step) (sym w.rest-field-1-is)
+          (bound-down a.lo a.hi a.guess a.step next.result.0 next.result.1 _
+            apart k.requires.unnamed-1.2
+            next.ensures.exact.0 next.ensures.exact.1 w.search-rest-else-at_most.ensures.probes)
+    ]
+
+pub sample-search-returns-clause-most {𝓁} : sample-search-returns-clause-most-goal {𝓁}
+sample-search-returns-clause-most k =
+    let a = k.args in
+    hundred a.lo a.hi a.guess a.step _ k.requires.unnamed-1.0 k.requires.unnamed-1.1 k.requires.unnamed-1.2
+        (sample-search-returns-clause-probes k)
+
+pub sample-search-returns-clause-count {𝓁} : sample-search-returns-clause-count-goal {𝓁}
+sample-search-returns-clause-count k zero enough = absurd (omega only (k.requires.unnamed-1.0, enough))
+sample-search-returns-clause-count k (suc fuel) enough =
+    let a = k.args in
+    let next = k.probe-next in
+    let apart : a.lo + 1 < a.hi = omega only (k.requires.unnamed-1.0, k.if-hi-lo.is) in
+    elim k.if-at_most.branch [
+      | inl w ↦ count-up fuel a.lo a.hi a.guess a.step w.search-rest.result.0 next.result.0 next.result.1
+            k.if-at_most.rest-field-1 apart
+            next.ensures.exact.0 next.ensures.exact.1
+            w.search-rest.ensures.value.0
+            (w.rest-field-1-is ∙ w.search-rest.ensures.count fuel (omega only (next.ensures.above, enough)))
+          ∙ ap (probes (suc fuel) a.lo a.hi a.guess a.step) (sym w.rest-field-0-is)
+      | inr w ↦ count-down fuel a.lo a.hi a.guess a.step w.search-rest-else-at_most.result.0 next.result.0 next.result.1
+            k.if-at_most.rest-field-1 apart
+            next.ensures.exact.0 next.ensures.exact.1
+            w.search-rest-else-at_most.ensures.value.1
+            (w.rest-field-1-is ∙ w.search-rest-else-at_most.ensures.count fuel (omega only (next.ensures.below, enough)))
+          ∙ ap (probes (suc fuel) a.lo a.hi a.guess a.step) (sym w.rest-field-0-is)
+    ]
+
+pub near-below-returns-clause-probes {𝓁} : near-below-returns-clause-probes-goal {𝓁}
+near-below-returns-clause-probes k =
+    let a = k.args in
+    let next = k.probe-next in
+    let apart : a.lo + 1 < a.hi = omega only (k.requires.unnamed-1.0, k.if-hi-lo.is) in
+    elim k.if-low.branch [
+      | inl w ↦
+          subst (Within a.lo a.hi a.guess a.step) (sym w.rest-field-1-is)
+          (bound-up a.lo a.hi a.guess a.step next.result.0 next.result.1 _
+            apart k.requires.unnamed-1.2
+            next.ensures.exact.0 next.ensures.exact.1 w.below-rest.ensures.probes)
+      | inr w ↦
+          subst (Within a.lo a.hi a.guess a.step) (sym w.rest-field-1-is)
+          (bound-down a.lo a.hi a.guess a.step next.result.0 next.result.1 _
+            apart k.requires.unnamed-1.2
+            next.ensures.exact.0 next.ensures.exact.1 w.below-rest-else-low.ensures.probes)
+    ]
+
+pub near-below-returns-clause-most {𝓁} : near-below-returns-clause-most-goal {𝓁}
+near-below-returns-clause-most k =
+    let a = k.args in
+    hundred a.lo a.hi a.guess a.step _ k.requires.unnamed-1.0 k.requires.unnamed-1.1 k.requires.unnamed-1.2
+        (near-below-returns-clause-probes k)
+
+pub near-below-returns-clause-count {𝓁} : near-below-returns-clause-count-goal {𝓁}
+near-below-returns-clause-count k r e zero enough = absurd (omega only (k.requires.unnamed-1.0, enough))
+near-below-returns-clause-count k r e (suc fuel) enough =
+    let a = k.args in
+    let next = k.probe-next in
+    let apart : a.lo + 1 < a.hi = omega only (k.requires.unnamed-1.0, k.if-hi-lo.is) in
+    elim k.if-low.branch [
+      | inl w ↦ count-up fuel a.lo a.hi a.guess a.step r next.result.0 next.result.1
+            k.if-low.rest-field-1 apart
+            next.ensures.exact.0 next.ensures.exact.1
+            (w.below-rest.ensures.value r (sym w.rest-field-0-is ∙ e)).0
+            (w.rest-field-1-is ∙ w.below-rest.ensures.count r (sym w.rest-field-0-is ∙ e) fuel (omega only (next.ensures.above, enough)))
+      | inr w ↦ count-down fuel a.lo a.hi a.guess a.step r next.result.0 next.result.1
+            k.if-low.rest-field-1 apart
+            next.ensures.exact.0 next.ensures.exact.1
+            (w.below-rest-else-low.ensures.value r (sym w.rest-field-0-is ∙ e)).1
+            (w.rest-field-1-is ∙ w.below-rest-else-low.ensures.count r (sym w.rest-field-0-is ∙ e) fuel (omega only (next.ensures.below, enough)))
+    ]
+
+-- ---- The limbs of the exact state: the bounds of `Narrow` through the seven phases, and a hold on the target after them.
+
+pub sample-at-prove {𝓁} : sample-at-prove-goal {𝓁}
+sample-at-prove k =
+    let j = k.requires.limbs in
+    let six = k.constant-six.ensures.limbs in
+    let pp = k.times-2.ensures.limbs in
+    let start : Narrow 0 k.decode-a.result.2 k.times-w.result.2 k.times-q.result.2 k.times-left.result.2 =
+       (omega only k.decode-a.ensures.limbs, omega only (j, k.times-w.ensures.limbs, k.decode.ensures.limbs),
+        omega only (j, six, pp, k.times.ensures.limbs, k.decode-2.ensures.limbs, k.times-q.ensures.limbs),
+        omega only (j, k.times-left.ensures.limbs)) in
+    k.step-s6.ensures.limbs 6 (k.step-s5.ensures.limbs 5 (k.step-s4.ensures.limbs 4 (k.step-s3.ensures.limbs 3
+        (k.step-s2.ensures.limbs 2 (k.step-s1.ensures.limbs 1 (k.step-s0.ensures.limbs 0 start))))))
+
+pub sample-at-returns-clause-limbs {𝓁} : sample-at-returns-clause-limbs-goal {𝓁}
+sample-at-returns-clause-limbs k =
+    let j = k.requires.limbs in
+    let far = k.prove in
+    let q : k.if-velocity_row.target_q.2 ≤ 144 = elim k.if-velocity_row.branch [
+        | inl w ↦ subst (λ x. x.2 ≤ 144) (sym w.target_q-is) (omega only far)
+        | inr w ↦ subst (λ x. x.2 ≤ 144) (sym w.target_q-is)
+            (omega only (j, k.constant-six.ensures.limbs, w.times-else-velocity_row.ensures.limbs,
+              w.decode-else-velocity_row.ensures.limbs, w.times-else-velocity_row-2.ensures.limbs, w.times-target_q.ensures.limbs))
+      ] in
+    let held = k.advance.ensures.limbs 7
+        (omega only k.decode-target_a.ensures.limbs, omega only (j, k.decode-3.ensures.limbs, k.times-target_w.ensures.limbs),
+         omega only q, omega only far) in
+    (omega only held, omega only held, omega only held)

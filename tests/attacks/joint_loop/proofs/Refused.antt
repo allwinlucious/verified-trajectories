@@ -1,0 +1,202 @@
+-- What the contract of the loop for several joints refuses, for every program, every controller and every input.
+from Prim.Native.Nat use suc, zero as nought, ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], drop, eqb, false, length, take, true, ℕ, ⊤,
+    ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌
+from Rattle.controller.types use control-Mode, control-Output, Idle, Following, Stopping, Released
+from Rattle.joint_loop.specs use
+    Brakes-at, Calculated, First-leaves, Followed, Goes, Goes-at, Halted, Leaves-at, Stepped, Stopped, Uncalculated, Updated, UpdatedAs, Updates,
+    all-finished, all-unchanged, asked, begun, current, follows, keeps, onward, placed, places, stays, unnamed, woven
+from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
+from Rattle.joint_modes.specs use Planned, head-or, passed-on, tail
+from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, InvalidInput, CommonDuration, SpeedLimit, TrajectoryDuration
+from Rattle.motion.specs.Stop use Stops
+from Rattle.motion.types use
+    input-Error, input-Limits, input-State, sample-Trajectory, InvalidInput as Refused, TrajectoryDuration as TooLong
+from native.List use get_elem?
+from std.Bool use Bool-discrete, cond, false≢true, not
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- An error leaves the controller as it was.
+
+error-keeps-as : (b : Bool) (old new : several-Controller) (js : List joints-Joint) (f : joints-Fault) → UpdatedAs b old js new (Err f) → new ≡ old
+error-keeps-as true old new js f h = h.lower.1
+error-keeps-as false old new js f (inl (base, _, h)) = h.1
+error-keeps-as false old new js f (inr (g, _, _, h)) = h
+
+pub error-keeps : (old new : several-Controller) (js : List joints-Joint) (f : joints-Fault) → Updates old js new (Err f) → new ≡ old
+error-keeps old new js f (inl h) = h.2
+error-keeps old new js f (inr (_, h)) = error-keeps-as (follows old js) old new js f h
+
+pub stop-error-keeps : (old new : several-Controller) (ls : List input-Limits) (f : joints-Fault) → Stopped old ls new (Err f) → new ≡ old
+stop-error-keeps old new ls f h = h.0
+
+-- ---- A joint that keeps its motion.
+
+went : (δ : Float) (fresh : Bool) (a : Option several-Held) (b : Option control-Output) (c : Option several-Held) → Goes-at δ fresh a b c
+    → (h : several-Held) → a ≡ Some h
+    → (o : control-Output) × (next : several-Held) × (b ≡ Some o) × (c ≡ Some next) × Goes δ fresh h o next
+went δ fresh (Some x) (Some o) (Some next) g h at = (o, next, refl, refl, subst (λ y. Goes δ fresh y o next) (some-injective _ _ at) g)
+went δ fresh None b c g h at = absurd g
+went δ fresh (Some x) None c g h at = absurd g
+went δ fresh (Some x) (Some o) None g h at = absurd g
+
+front : {A : Type 0} (xs ys : List A) (n : ℕ) (x : A) → get_elem? xs n ≡ Some x → get_elem? (xs ++ ys) n ≡ Some x
+front [] ys n x at = absurd (grind (at))
+front (y ∷ xs) ys nought x at = at
+front (y ∷ xs) ys (suc n) x at = front xs ys n x at
+
+inside : {A : Type 0} (xs : List A) (n : ℕ) (x : A) → get_elem? xs n ≡ Some x → n < length xs
+inside [] n x at = absurd (grind (at))
+inside (y ∷ xs) nought x at = omega
+inside (y ∷ xs) (suc n) x at = let rest = inside xs n x at in omega
+
+kept : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (trs : List sample-Trajectory) (n : ℕ)
+    (h : several-Held) (j : joints-Joint) → get_elem? hs n ≡ Some h → get_elem? js n ≡ Some j → keeps now group h j ≡ true
+    → get_elem? (woven now group hs js trs) n ≡ Some h
+kept now group hs [] trs n h j at at' is = absurd (grind (at'))
+kept now group [] (y ∷ js) trs n h j at at' is = absurd (grind (at))
+kept now group (x ∷ hs) (y ∷ js) trs nought h j at at' is =
+    let same : keeps now group x y ≡ true = ap₂ (keeps now group) (some-injective _ _ at) (some-injective _ _ at') ∙ is in
+    ap (λ b. Some (cond b x (begun y (head-or x.trajectory trs)))) same ∙ at
+kept now group (x ∷ hs) (y ∷ js) trs (suc n) h j at at' is = kept now group hs js _ n h j at at' is
+
+replaced : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (trs : List sample-Trajectory) (n : ℕ)
+    (h : several-Held) (j : joints-Joint) → get_elem? hs n ≡ Some h → get_elem? js n ≡ Some j → keeps now group h j ≡ false
+    → (tr : sample-Trajectory) × (get_elem? (woven now group hs js trs) n ≡ Some (begun j tr))
+replaced now group hs [] trs n h j at at' is = absurd (grind (at'))
+replaced now group [] (y ∷ js) trs n h j at at' is = absurd (grind (at))
+replaced now group (x ∷ hs) (y ∷ js) trs nought h j at at' is =
+    let same : keeps now group x y ≡ false = ap₂ (keeps now group) (some-injective _ _ at) (some-injective _ _ at') ∙ is in
+    let tr = head-or x.trajectory trs in
+    (tr, ap (λ b. Some (cond b x (begun y tr))) same ∙ ap (λ k. Some (begun k tr)) (some-injective _ _ at'))
+replaced now group (x ∷ hs) (y ∷ js) trs (suc n) h j at at' is = replaced now group hs js _ n h j at at' is
+
+-- What a call that plans does to joint k, from what it holds then.
+planned-step : (old new : several-Controller) (js : List joints-Joint) (out : several-Output) → follows old js ≡ false
+    → Updates old js new (Ok out) → (base : several-Controller) × Calculated old js base × Followed base true (Ok (out, new))
+planned-step old new js out plans (inl bad) = absurd (grind_qf (bad.1))
+planned-step old new js out plans (inr (_, h)) = by (subst (λ b. UpdatedAs b old js new (Ok out)) plans h)
+  where
+    by : UpdatedAs false old js new (Ok out) → (base : several-Controller) × Calculated old js base × Followed base true (Ok (out, new))
+    by (inl h) = h
+    by (inr bad) = absurd (grind_qf (bad.2))
+
+-- No unchanged joint is planned again because another one is, and it loses no cycle.
+pub no-replan : (old new : several-Controller) (js : List joints-Joint) (out : several-Output) (k : ℕ) (h : several-Held) (j : joints-Joint)
+    → follows old js ≡ false → Updates old js new (Ok out) → get_elem? old.held k ≡ Some h → get_elem? js k ≡ Some j
+    → keeps (current old js) (stays old js) h j ≡ true
+    → (next : several-Held) × (get_elem? new.held k ≡ Some next) × (next.trajectory ≡ h.trajectory) × (next.count ≡ h.count + 1)
+no-replan old new js out k h j plans done at at' is =
+    let s = planned-step old new js out plans done in
+    let made = s.1.0 in
+    let one = kept (current old js) (stays old js) old.held js made.1.0 k h j at at' is in
+    let there = ap (λ b. get_elem? b.held k) made.1.2 ∙ front _ (drop (length js) old.held) k h one in
+    let less = subst (λ b. k < b.size) (sym made.1.2) (inside js k j at') in
+    let g = went s.0.cycle true (get_elem? s.0.held k) (get_elem? out.joints k) (get_elem? new.held k) (s.2.1 k less) h there in
+    (g.1, g.3, ap (λ y. y.trajectory) g.4.2, ap (λ y. y.count) g.4.2)
+
+-- No joint that does not keep its motion goes on with it: it has the new request, and has just begun.
+pub no-stale : (old new : several-Controller) (js : List joints-Joint) (out : several-Output) (k : ℕ) (h : several-Held) (j : joints-Joint)
+    → follows old js ≡ false → Updates old js new (Ok out) → get_elem? old.held k ≡ Some h → get_elem? js k ≡ Some j
+    → keeps (current old js) (stays old js) h j ≡ false
+    → (next : several-Held) × (get_elem? new.held k ≡ Some next) × (next.joint.input.target ≡ j.input.target) × (next.joint.mode ≡ j.mode)
+      × (next.count ≡ 1)
+no-stale old new js out k h j plans done at at' is =
+    let s = planned-step old new js out plans done in
+    let made = s.1.0 in
+    let one = replaced (current old js) (stays old js) old.held js made.1.0 k h j at at' is in
+    let there = ap (λ b. get_elem? b.held k) made.1.2 ∙ front _ (drop (length js) old.held) k (begun j one.0) one.1 in
+    let less = subst (λ b. k < b.size) (sym made.1.2) (inside js k j at') in
+    let g = went s.0.cycle true (get_elem? s.0.held k) (get_elem? out.joints k) (get_elem? new.held k) (s.2.1 k less) (begun j one.0) there in
+    (g.1, g.3, ap (λ y. y.joint.input.target) g.4.2, ap (λ y. y.joint.mode) g.4.2, ap (λ y. y.count) g.4.2)
+
+-- ---- The speed limit.
+
+-- A call that plans and answers has checked every pair of joints, the kept ones too.
+pub no-silent-speed : (old new : several-Controller) (js : List joints-Joint) (out : several-Output) → follows old js ≡ false
+    → Updates old js new (Ok out)
+    → (base : several-Controller) × Calculated old js base × ((n : ℕ) → ¬ (Leaves-at old.cycle base.size base.held n))
+no-silent-speed old new js out plans done = let s = planned-step old new js out plans done in (s.0, s.1, s.1.1)
+
+abbrev is-speed : joints-Error → Bool
+is-speed SpeedLimit = true
+is-speed _ = false
+
+abbrev is-common : joints-Error → Bool
+is-common CommonDuration = true
+is-common _ = false
+
+followed-invalid : (c new : several-Controller) (js : List joints-Joint) (f : joints-Fault) → UpdatedAs true c js new (Err f) → f.error ≡ InvalidInput
+followed-invalid c new js f h = h.lower.0.0
+
+-- While nothing is planned there is no other error than InvalidInput: a motion that was accepted is not given up for its speed or its group.
+pub no-late-refusal : (old new : several-Controller) (js : List joints-Joint) (f : joints-Fault) → follows old js ≡ true
+    → Updates old js new (Err f) → f.error ≡ InvalidInput
+no-late-refusal old new js f on (inl (_, is, _)) = grind_qf (is)
+no-late-refusal old new js f on (inr (_, h)) = followed-invalid old new js f (subst (λ b. UpdatedAs b old js new (Err f)) on h)
+
+-- ---- The stop.
+
+-- During a stop the input changes nothing: what is allowed with one input is allowed with any other, and it is no calculation.
+pub stop-ignores-input : (old new : several-Controller) (js others : List joints-Joint) (r : Result several-Output joints-Fault)
+    → old.mode ≡ Stopping → Updates old js new r → Updates old others new r
+stop-ignores-input old new js others r stops (inl h) = inl h
+stop-ignores-input old new js others r stops (inr (few, h)) =
+    inr (few, subst (λ b. UpdatedAs b old others new r) (sym (on others)) (again (subst (λ b. UpdatedAs b old js new r) (on js) h)))
+  where
+    on : (xs : List joints-Joint) → follows old xs ≡ true
+    on xs = ap (λ m. Rattle.joint_loop.specs.is-stopping m || (current old xs && all-unchanged old.held xs)) stops
+
+    again : UpdatedAs true old js new r → UpdatedAs true old others new r
+    again h = h
+
+brake-at : (a : Option several-Held) (b : Option input-Limits) (c : Option several-Held) → Brakes-at a b c
+    → (h : several-Held) × (l : input-Limits) × (next : several-Held) × (a ≡ Some h) × (b ≡ Some l) × (c ≡ Some next)
+      × Stops h.joint.input.current l (Ok next.trajectory) × (next.count ≡ 0)
+brake-at (Some h) (Some l) (Some next) (tr, stops, _, is) =
+    (h, l, next, refl, refl, refl, subst (λ t. Stops h.joint.input.current l (Ok t)) (sym (ap (λ y. y.trajectory) is)) stops,
+     ap (λ y. y.count) is)
+brake-at None b c h = absurd h.lower
+brake-at (Some x) None c h = absurd h.lower
+brake-at (Some x) (Some l) None h = absurd h.lower
+
+-- No joint is left without a stop from its own state under its own limits.
+pub no-joint-left : (old new : several-Controller) (ls : List input-Limits) (n : ℕ) → Stopped old ls new (Ok tt) → n < old.size
+    → (h : several-Held) × (l : input-Limits) × (next : several-Held) × (get_elem? old.held n ≡ Some h) × (get_elem? ls n ≡ Some l)
+      × (get_elem? new.held n ≡ Some next) × Stops h.joint.input.current l (Ok next.trajectory) × (next.count ≡ 0)
+no-joint-left old new ls n h less = brake-at _ _ _ (h.1 n less)
+
+-- A stop is never refused for what the joints are together.
+pub stop-refuses-alone : (old new : several-Controller) (ls : List input-Limits) (f : joints-Fault) → Stopped old ls new (Err f)
+    → (is-common f.error ≡ false) × (is-speed f.error ≡ false)
+stop-refuses-alone old new ls f (_, inl (_, is)) = (ap (λ g. is-common g.error) is, ap (λ g. is-speed g.error) is)
+stop-refuses-alone old new ls f (_, inr (n, h, l, e, _, _, _, _, _, is, _)) = (ap is-common is ∙ one e, ap is-speed is ∙ two e)
+  where
+    one : (e : input-Error) → is-common (passed-on e) ≡ false
+    one Refused = refl
+    one TooLong = refl
+
+    two : (e : input-Error) → is-speed (passed-on e) ≡ false
+    two Refused = refl
+    two TooLong = refl
+
+-- ---- The answer of the call.
+
+all-of : (os : List control-Output) (n k : ℕ) (o : control-Output) → all-finished (take k os) ≡ true → n < k → get_elem? os n ≡ Some o
+    → o.finished ≡ true
+all-of [] n k o all less at = absurd (grind (at))
+all-of (x ∷ os) n nought o all less at = absurd omega
+all-of (x ∷ os) nought (suc k) o all less at = ap (λ y. y.finished) (sym (some-injective _ _ at)) ∙ grind_qf only all
+all-of (x ∷ os) (suc n) (suc k) o all less at = all-of os n k o (grind_qf only all) omega at
+
+-- The call does not say that all have finished while one has not, and every joint that is held has an answer.
+pub no-early-end : (c new : several-Controller) (fresh : Bool) (out : several-Output) (n : ℕ) (h : several-Held)
+    → Followed c fresh (Ok (out, new)) → n < c.size → get_elem? c.held n ≡ Some h → out.finished ≡ true
+    → (o : control-Output) × (get_elem? out.joints n ≡ Some o) × (o.finished ≡ true)
+no-early-end c new fresh out n h f less at all =
+    let g = went _ _ _ _ _ (f.1 n less) h at in
+    (g.0, g.2, all-of out.joints n c.size g.0 (sym f.3 ∙ all) less g.2)

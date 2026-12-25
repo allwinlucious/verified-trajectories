@@ -34,12 +34,17 @@ from Rattle.multi_axis.crate.proofs.Together use
     solved-times, together-ok, each-get, zip1-get, zip1-snoc, dur-snoc, any-last, any-more, free-at,
     slows-snoc, take-snoc, take-all
 from Rattle.multi_axis.specs.Loops use Slows
+from Rattle.multi_axis.specs.Lemmas.Same use bounds-moved, drop-at, moved
+from Rattle.ramps.specs.Lemmas.Search use first, leb-false, leb-true, second
+from RattleGenerated.Prelude use Bool, Ok, cond, drop
+from Rattle.position_jerk.specs use quickest
+from std.Path use ap₂
 from Rattle.multi_axis.crate.proofs.Answer use all-still, longest-nonneg, straight-late, straight-ok, straight-still
 from Rattle.multi_axis.specs.Loops use Shaped
 from Rattle.multi_axis.crate.proofs.Path use
     limit-other, path-snoc, path-short, path-low, path-each, path-high, path-over, at-most-limit, any-grow,
     still-snoc, shaped-snoc
-from Rattle.multi_axis.crate.proofs.Words use value-mono, word-lo
+from Rattle.multi_axis.specs.Lemmas.Words use value-mono, word-lo
 from Rattle.multi_axis.specs.Loops use Path-caps
 from Rattle.multi_axis.specs use limit-of
 from Rattle.position_jerk.specs use limit_lo
@@ -53,7 +58,7 @@ from reals.Rational.Rat use computes, nat
 from Rattle.multi_axis.specs use Zip1, Solved, JointV, dur, span, tiny, ulp
 from RattleFloats.Proofs.Compare use eq_iff
 from Rattle.multi_axis.crate.proofs.Math use zero-finite
-from Rattle.multi_axis.crate.proofs.Words use word-wide
+from Rattle.multi_axis.specs.Lemmas.Words use word-wide
 from RattleFloats.Proofs.Bounds use true_of_T
 from Rattle.multi_axis.crate.proofs.Answer use ≤≤
 from Rattle.position_jerk.specs use horizon
@@ -65,7 +70,7 @@ from reals.Field.CompleteField use rat
 from Rattle.multi_axis.crate.proofs.Math use
     eq-zero, magnitude-neg, magnitude-pos, total, zero-val, negative, not-lt-zero, q_le_or_pos,
     limit-positive, times-nonneg, mono-times, loose-nonneg, one-over
-from Rattle.multi_axis.crate.proofs.Words use
+from Rattle.multi_axis.specs.Lemmas.Words use
     value-to_bits, value-nonneg, value-next, word-zero, word-hi, word-val, finite-word
 use Rattle.multi_axis.specs as S
 from Rattle.multi_axis.specs use Cap, Each, Good-joint, Any, mag, grow, loose, rise, path
@@ -162,7 +167,8 @@ solve-longest-loop-q-init k =
      subst (λ z. 𝟘 ≤ z) (sym none) (Ord.≤_refl ℚ_algebra 𝟘),
      λ D _ every. subst (Each (λ q. mag q ≤ D)) start every,
      λ x some. subst (Any (λ q. mag q ≡ x)) start some,
-     inl none)
+     inl none,
+     ap (S.furthest S.nil) (sym start))
 
 pub solve-longest-loop-q-preserved {𝓁} : solve-longest-loop-q-preserved-goal {𝓁}
 solve-longest-loop-q-preserved k =
@@ -183,6 +189,12 @@ solve-longest-loop-q-preserved k =
     let somewhere : (x : ℚ) → Any (λ q. mag q ≡ x) (head ∷ tail)
         → Any (λ q. mag q ≡ x) k.args.joints.now =
       λ x some. inv.4 x (subst (Any (λ q. mag q ≡ x)) (sym split) some) in
+    let m-is : m ≡ S.size_of head.0 = k.magnitude-m.ensures.exact ∙ ap S.size_of (sym fields) in
+    let on : (b : Bool) → F.lt k.loop-q.best m ≡ b
+        → S.furthest S.nil k.args.joints.now ≡ S.furthest (cond b m k.loop-q.best) tail =
+      λ b is'. inv.6 ∙ ap (S.furthest k.loop-q.best) split
+        ∙ ap (λ x. S.furthest (cond (F.lt k.loop-q.best x) x k.loop-q.best) tail) (sym m-is)
+        ∙ ap (λ c. S.furthest (cond c m k.loop-q.best) tail) is' in
     elim k.if-best-m.branch [
       | inl way ↦
         let larger : val k.loop-q.best < val m =
@@ -194,7 +206,8 @@ solve-longest-loop-q-preserved k =
              let old : val k.loop-q.best ≤ D = lin (larger & top) (reify atom) unfold follows in tt in
              inv.3 D old (under D mine rest),
            λ x some. somewhere x (inr some),
-           inr (somewhere (val m) (inl (sym is))))
+           inr (somewhere (val m) (inl (sym is))),
+           on true way.if-best-m.is)
       | inr way ↦
         let smaller : val m ≤ val k.loop-q.best =
           elim (total (val m) (val k.loop-q.best)) [
@@ -213,7 +226,7 @@ solve-longest-loop-q-preserved k =
              let mine : mag head ≤ D = subst (λ z. z ≤ D) is (≤_trans _ _ _ smaller top) in
              inv.3 D top (under D mine rest),
            λ x some. somewhere x (inr some),
-           inv.5)
+           inv.5, on false way.if-best-m.is)
     ]
 
 pub solve-longest-returns {𝓁} : solve-longest-returns-goal {𝓁}
@@ -319,7 +332,7 @@ solve-jerk-returns k =
           (k.peak.result, k.loosen-2.result), (k.whole.result, k.exact-3.result) ] =
       grind (k.new-caps.ensures.value, k.push.ensures.value, k.push-2.ensures.value, k.push-3.ensures.value,
              k.push-4.ensures.value, k.deref.ensures.value) in
-    let w = k.last.result in
+    let w = k.last.result.0 in
     let under = k.last.ensures.range.1 in
     let spelled : k.from_bits.result ≡ of_bits binary64 w = k.from_bits.ensures.value in
     let finite : IsFinite k.from_bits.result =
@@ -445,7 +458,10 @@ solve-path-loop-q-preserved k =
       grind (append_assoc, split, inv.1) in
     (done ++ [ head ], joined, good.1,
      subst (Path-caps k.args.which k.args.far.now.0 (done ++ [ head ])) (sym k.push.ensures.value)
-       (path-snoc k.args.which k.args.far.now.0 done k.loop-q.caps head _ inv.3 size bound short1 short2))
+       (path-snoc k.args.which k.args.far.now.0 done k.loop-q.caps head _ inv.3 size bound short1 short2),
+     inv.4 ∙ ap (λ qs. S.bounds k.loop-q.caps ++ S.line_bounds k.args.which k.args.far.now.0 qs) split
+     ∙ bounds-moved k.loop-q.caps k.borrow-push.new _ k.args.which k.args.far.now.0 head tail k.push.ensures.value
+         (k.exact.ensures.value ∙ ap val (k.magnitude-m.ensures.exact ∙ ap (λ q. S.size_of q.0) (sym k.fields_of-q.is))) bound)
 
 pub solve-path-last-requires-clause-short {𝓁} : solve-path-last-requires-clause-short-goal {𝓁}
 solve-path-last-requires-clause-short k =
@@ -497,7 +513,7 @@ solve-path-returns k =
     let long = k.requires.long in
     let D = k.args.far.now.0 in
     let D0 : 𝟘 < D = long.1 in
-    let w = k.last.result in
+    let w = k.last.result.0 in
     let under = k.last.ensures.range.1 in
     let spelled : k.from_bits.result ≡ of_bits binary64 w = k.from_bits.ensures.value in
     let finite : IsFinite k.from_bits.result =
@@ -537,7 +553,9 @@ solve-still-loop-q-preserved k =
     let joined : k.args.joints.now ≡ (done ++ [ head ]) ++ tail = grind (append_assoc, split, inv.1) in
     (done ++ [ head ], joined,
      subst (S.Still (done ++ [ head ])) (sym k.push.ensures.value)
-       (still-snoc done k.loop-q.out head _ inv.2 refl))
+       (still-snoc done k.loop-q.out head _ inv.2 refl),
+     inv.3 ∙ ap (λ qs. k.loop-q.out ++ S.all_stopped qs) split
+     ∙ moved k.loop-q.out k.borrow-push.new (S.all_stopped tail) _ S.stopped k.push.ensures.value refl)
 
 pub solve-still-returns {𝓁} : solve-still-returns-goal {𝓁}
 solve-still-returns k =
@@ -583,6 +601,7 @@ solve-straight-loop-q-preserved k =
     let split : k.loop-q.q-iterator ≡ head ∷ tail = grind (k.next.ensures.value, k.in-Some.is) in
     let good = subst (Each Good-joint) split inv.2 in
     let joined : k.args.joints.now ≡ (done ++ [ head ]) ++ tail = grind (append_assoc, split, inv.1) in
+    let t = k.in-Ok.field-0 in
     let built =
       subst (λ c. S.Built head k.in-Ok.field-0.0 k.in-Ok.field-0.1 c k.profile.result)
         (sym (ap (λ p. p.2) k.fields_of-t.is))
@@ -592,7 +611,10 @@ solve-straight-loop-q-preserved k =
             (sym (ap (λ p. p.0) k.fields_of-t.is)) k.profile.ensures.value)) in
     (done ++ [ head ], joined, good.1,
      subst (Shaped _ _ _ (done ++ [ head ])) (sym k.push.ensures.value)
-       (shaped-snoc _ _ _ done k.loop-q.out head _ inv.3 (good.0, built)))
+       (shaped-snoc _ _ _ done k.loop-q.out head _ inv.3 (good.0, built)),
+     inv.4 ∙ ap (λ qs. k.loop-q.out ++ S.all_shaped t.0 t.1 t.2 qs) split
+     ∙ moved k.loop-q.out k.borrow-push.new (S.all_shaped t.0 t.1 t.2 tail) k.profile.result (S.shaped t.0 t.1 t.2 head)
+         k.push.ensures.value (k.profile.ensures.exact ∙ ap (λ p. S.shaped p.0 p.1 p.2 head) (sym k.fields_of-t.is)))
 
 pub solve-straight-returns-clause-answer {𝓁} : solve-straight-returns-clause-answer-goal {𝓁}
 solve-straight-returns-clause-answer k =
@@ -721,7 +743,7 @@ solve-stretched-returns k =
     let to = k.args.to.now.0 in
     let own = k.args.own.now.0 in
     let need = k.requires.unnamed-1 in
-    let w = k.first.result in
+    let w = k.first.result.0 in
     let pos = k.first.ensures.range.0 in
     let top = k.first.ensures.range.1 in
     let spelled : k.from_bits.result ≡ of_bits binary64 w = k.from_bits.ensures.value in
@@ -866,7 +888,8 @@ solve-together-loop-q-init k =
     let size : k.zero-slowest.result.1 ≤ₙ 8000 = omega only (k.zero-slowest.ensures.size) in
     let low : 𝟘 ≤ k.zero-slowest.result.0 = subst (λ a. 𝟘 ≤ a) (sym z) (Ord.≤_refl ℚ_algebra 𝟘) in
     let high : k.zero-slowest.result.0 ≤ horizon = subst (λ a. a ≤ horizon) (sym z) (unfold computes in tt) in
-    ([], sym start, subst (Each Good-joint) (sym start) ok, solved, empty, every, size, low, high, inl z)
+    ([], sym start, subst (Each Good-joint) (sym start) ok, solved, empty, every, size, low, high, inl z,
+     ap (S.gathered [] 𝟘) (sym start) ∙ ap₂ (λ o s. S.gathered o s k.into_iter.result) (sym none) (sym z))
 
 pub solve-together-fastest-requires-clause-domain {𝓁} : solve-together-fastest-requires-clause-domain-goal {𝓁}
 solve-together-fastest-requires-clause-domain k =
@@ -942,6 +965,15 @@ solve-together-loop-q-preserved k =
     let zipped : Zip1 Solved (done ++ [ head ]) k.borrow-push.new =
       subst (Zip1 Solved (done ++ [ head ])) (sym pushed) (zip1-snoc done k.loop-q.own head p inv.3 solved) in
     let count : length k.borrow-push.new ≡ length (done ++ [ head ]) = grind (lengths, pushed, inv.4) in
+    let found : S.alone head ≡ Ok p =
+      ap₂ (λ q x. S.alone (x, q.1, q.2, q.3)) k.fields_of-q.is (ap (λ q. q.0) k.fields_of-q.is)
+      ∙ ap (λ m'. quickest m' k.fields_of-q.v_max k.fields_of-q.a_max k.fields_of-q.j_max) (sym k.magnitude.ensures.exact)
+      ∙ sym k.fastest.ensures.exact ∙ k.in-Ok.is in
+    let on : (s : ℚ) → S.later k.loop-q.slowest.0 (dur p) ≡ s
+        → S.gathered [] 𝟘 k.args.joints.now ≡ S.gathered k.borrow-push.new s tail =
+      λ s is'. inv.10 ∙ ap (S.gathered k.loop-q.own k.loop-q.slowest.0) split
+        ∙ ap (λ r. S.after-one r (λ o. S.gathered (k.loop-q.own ++ [ o ]) (S.later k.loop-q.slowest.0 (dur o)) tail)) found
+        ∙ ap₂ (λ o u. S.gathered o u tail) (sym pushed) is' in
     elim k.if-at_most.branch [
       | inl way ↦
         let new : k.if-at_most.slowest.0 ≡ dur p = ap (λ s. s.0) way.slowest-is ∙ d in
@@ -958,7 +990,8 @@ solve-together-loop-q-preserved k =
           inr (subst (λ a. Any (λ o. dur o ≡ a) k.borrow-push.new) (sym new)
                 (subst (Any (λ o. dur o ≡ dur p)) (sym pushed) (any-last k.loop-q.own p (dur p) refl))) in
         (done ++ [ head ], joined, good.1, zipped, count, every, size,
-         subst (λ a. 𝟘 ≤ a) (sym new) d0, subst (λ a. a ≤ horizon) (sym new) t.4, which)
+         subst (λ a. 𝟘 ≤ a) (sym new) d0, subst (λ a. a ≤ horizon) (sym new) t.4, which,
+         on _ (first _ _ _ (leb-true _ _ more) ∙ sym new))
       | inr way ↦
         let same : k.if-at_most.slowest ≡ k.loop-q.slowest = way.slowest-is in
         let less : dur p < k.loop-q.slowest.0 =
@@ -978,7 +1011,8 @@ solve-together-loop-q-preserved k =
           subst (λ s'. Each (λ o. dur o ≤ s'.0) k.borrow-push.new × (s'.1 ≤ₙ 8000) × (𝟘 ≤ s'.0)
                           × (s'.0 ≤ horizon) × ((s'.0 ≡ 𝟘) ⊎ Any (λ o. dur o ≡ s'.0) k.borrow-push.new))
                    (sym same) (old, inv.6, inv.7, inv.8, which) in
-        (done ++ [ head ], joined, good.1, zipped, count, all.0, all.1, all.2, all.3, all.4)
+        (done ++ [ head ], joined, good.1, zipped, count, all.0, all.1, all.2, all.3, all.4,
+         on _ (second _ _ _ (leb-false _ _ less) ∙ sym (ap (λ s. s.0) same)))
     ]
 
 pub solve-together-slowed-requires-clause-joint {𝓁} : solve-together-slowed-requires-clause-joint-goal {𝓁}
@@ -1031,10 +1065,20 @@ solve-together-loop-i-preserved k =
             (slows-snoc T (take i k.args.joints.now) (take i k.loop-q.own) k.loop-i.out
                k.element-joints.value k.element-value.value k.slowed.result before.1
                k.slowed.ensures.value))) in
+    let rest = S.all_slowed T (drop (suc i) k.args.joints.now) (drop (suc i) k.loop-q.own) in
+    let onward : k.borrow-push-2.new ++ rest ≡ S.all_slowed T k.args.joints.now k.loop-q.own =
+      sym (moved k.loop-i.out k.borrow-push-2.new rest _ (S.slowed_to T k.element-joints.value k.element-value.value) outs
+        k.slowed.ensures.exact)
+      ∙ sym (ap₂ (λ js os. k.loop-i.out ++ S.all_slowed T js os)
+          (drop-at k.args.joints.now i k.element-joints.value k.element-joints.is)
+          (drop-at k.loop-q.own i k.element-value.value at))
+      ∙ before.2 in
     record {
       lower = subst (λ n. (n ≤ₙ length k.args.joints.now)
-                        × Slows T (take n k.args.joints.now) (take n k.loop-q.own) k.borrow-push-2.new)
-                (sym next) (inside, grown);
+                        × Slows T (take n k.args.joints.now) (take n k.loop-q.own) k.borrow-push-2.new
+                        × (k.borrow-push-2.new ++ S.all_slowed T (drop n k.args.joints.now) (drop n k.loop-q.own)
+                            ≡ S.all_slowed T k.args.joints.now k.loop-q.own))
+                (sym next) (inside, grown, onward);
     }
 
 pub solve-together-returns-clause-answer {𝓁} : solve-together-returns-clause-answer-goal {𝓁}

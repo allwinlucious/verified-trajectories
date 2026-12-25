@@ -49,7 +49,9 @@ input's order, with the phases of the one-axis spec: durations `r, h, r, c, r, h
 ## Guarantees of an answer
 
 0. **An answer always comes.** `together` and `straight` return for every input, without a panic (`#[total]`). No running
-   time is proved. Without this a function that loops forever would keep every promise below
+   time is proved, only that each search tries at most 93 words. The work for one word has no proved bound: the tests of the 4 caps, or of
+   `n` along a line, on exact numbers whose length no contract states. Nor have the recursions of the exact numbers of
+   `position_jerk`, which finds the fastest motion of each axis. Without this a function that loops forever would keep every promise below
    ([`tests/attacks/multi_axis`](../tests/attacks/multi_axis/)).
 1. **Within limits, at every instant.** `|k| ≤ j_max` exactly, the peak acceleration `|k| r ≤ (1 + 5u) a_max` and the
    peak velocity `|k| r (r + h) ≤ (1 + 5u) v_max`. Over every phase the acceleration stays within `±|k| r` and the
@@ -68,6 +70,12 @@ input's order, with the phases of the one-axis spec: durations `r, h, r, c, r, h
    Every duration `4r + 2h + c` is at most `7000 · (1 + 2u) + 2⁻¹⁰⁷⁰`.
 4. **Time-optimal.** Every axis's duration is at most `(1 + 20u) T' + 2⁻¹⁰⁷⁰`, where `T'` is the duration of any
    motion of all the axes (`together`), or of any motion on the line (`straight`), within the limits.
+5. **One result per input.** The result is a function of the arguments that the crate's specs define (`together_of`,
+   `straight_of`; the clause `exact`), refusals included. Reason: items 1 to 4 are allowances, so two results could meet
+   them all: an axis that is not the slowest could start harder and cruise longer, and a time of 0 could be -0.0
+   ([`signed_zero`](../tests/attacks/multi_axis/src/wrong.rt)). So
+   [equal input bits give equal result bits](determinism-and-running-time.md#deterministic). The item adds no promise about
+   the motion, and nothing is promised about bits across versions. Added on 2026-12-24.
 
 The stated tolerances are loose on purpose: nothing here depends on the float arithmetic that chose a value. Every
 returned time and jerk is compared with its bound in exact dyadic arithmetic, and it is found by a search

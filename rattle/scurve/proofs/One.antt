@@ -1,0 +1,74 @@
+from RattleGenerated.Prelude use ThisTarget
+mod One ⦃this_target : ThisTarget⦄ where
+
+-- The two clauses `exact` that the default tactic does not prove: the exact comparison, and `with_duration`.
+
+from Rattle.scurve.crate.needs use exact-within-returns-clause-exact-goal, motion-with_duration-returns-clause-exact-goal
+from Rattle.scurve.crate.proofs.Exact use exact-within-returns-clause-no, exact-within-returns-clause-yes
+from Rattle.scurve.specs use Fits, Over, distance, fits_in, jerk_of, paced, planned, ramp_of, rate_of, slow_enough, timed_from
+from RattleFloats.Ieee use Float, add, binary64, div, eq, le, lt, mul, neg, sub
+from RattleGenerated.Prelude use Ok
+from RattleTriples.Tests use T
+from native.Rat use leb, leb→≤, ≤→leb
+from reals.Rational.Rat use ℚ, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+of-T : (b : Bool) → T b → b ≡ true
+of-T true _ = refl
+of-T false h = absurd h
+
+of-not-T : (b : Bool) → ¬ (T b) → b ≡ false
+of-not-T true h = absurd (h tt)
+of-not-T false _ = refl
+
+first : {A : Type 0} (b : Bool) (x y : A) → b ≡ true → cond b x y ≡ x
+first b x y e = ap (λ z. cond z x y) e
+
+second : {A : Type 0} (b : Bool) (x y : A) → b ≡ false → cond b x y ≡ y
+second b x y e = ap (λ z. cond z x y) e
+
+decided : (t v0 vf a j : Float) (b : Bool) → (b ≡ true → Fits t v0 vf a j) → (b ≡ false → Over t v0 vf a j)
+    → b ≡ fits_in t v0 vf a j
+decided t v0 vf a j true under _ = sym (of-T _ (≤→leb _ _ (under refl)))
+decided t v0 vf a j false _ over = sym (of-not-T _ (λ h. over refl (leb→≤ _ _ h)))
+
+pub exact-within-returns-clause-exact {𝓁} : exact-within-returns-clause-exact-goal {𝓁}
+exact-within-returns-clause-exact k =
+    let a = k.args in
+    decided a.t a.v0 a.vf a.a a.j k.if-at_most.value (exact-within-returns-clause-yes k) (exact-within-returns-clause-no k)
+
+pub motion-with_duration-returns-clause-exact {𝓁} : motion-with_duration-returns-clause-exact-goal {𝓁}
+motion-with_duration-returns-clause-exact k =
+    let a = k.args in
+    let ramp : k.ramp_for-r.result ≡ ramp_of a.t_f a.a_max a.j_max = k.ramp_for-r.ensures.exact in
+    let m : k.rate-m.result ≡ rate_of (distance a.v0 a.vf) a.t_f (ramp_of a.t_f a.a_max a.j_max) =
+      k.rate-m.ensures.exact ∙ ap₂ (λ d r. rate_of d a.t_f r) k.change-dv.ensures.exact ramp in
+    let test : k.if-m-j_max.fits ≡ slow_enough k.rate-m.result a.t_f a.v0 a.vf a.a_max a.j_max =
+      elim k.if-m-j_max.branch [
+        | inl way ↦ way.fits-is ∙ sym (first _ _ _ way.if-m-j_max.is)
+        | inr way ↦ way.fits-is ∙ (elim way.if-m-cap.branch [
+            | inl in' ↦ in'.fits-is ∙ in'.within-fits.ensures.exact
+                ∙ sym (ap (λ b. cond b (fits_in a.t_f a.v0 a.vf a.a_max a.j_max) false)
+                    (ap (le k.rate-m.result) (sym k.cap.is) ∙ in'.if-m-cap.is))
+            | inr out ↦ out.fits-is
+                ∙ sym (ap (λ b. cond b (fits_in a.t_f a.v0 a.vf a.a_max a.j_max) false)
+                    (ap (le k.rate-m.result) (sym k.cap.is) ∙ out.if-m-cap.is))
+          ]) ∙ sym (second _ _ _ way.if-m-j_max.is)
+      ] in
+    let found : k.if-fits.value
+        ≡ Ok (cond (slow_enough k.rate-m.result a.t_f a.v0 a.vf a.a_max a.j_max)
+            (some (a.t_f, k.ramp_for-r.result, jerk_of k.rate-m.result a.j_max (lt a.v0 a.vf))) none) =
+      elim k.if-fits.branch [
+        | inl way ↦ way.value-is
+            ∙ ap (λ z. Ok (some (a.t_f, k.ramp_for-r.result, z))) way.jerk-k.ensures.exact
+            ∙ ap Ok (sym (first _ _ _ (sym test ∙ way.if-fits.is)))
+        | inr way ↦ way.value-is ∙ ap Ok (sym (second _ _ _ (sym test ∙ way.if-fits.is)))
+      ] in
+    found
+    ∙ ap₂ (λ x r. Ok (cond (slow_enough x a.t_f a.v0 a.vf a.a_max a.j_max)
+        (some (a.t_f, r, jerk_of x a.j_max (lt a.v0 a.vf))) none)) m ramp
+    ∙ ap Ok (sym (second _ _ _ k.if-v0-vf.is))
+    ∙ ap (timed_from a.t_f a.v0 a.vf a.a_max a.j_max) (sym k.in-Ok.is ∙ k.plan.ensures.exact)

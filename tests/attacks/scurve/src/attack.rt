@@ -7,6 +7,10 @@
 // The inputs are fixed to keep the proofs short.
 // Both pass because the end velocity may miss its target by 2^-900 m/s, whatever the change is.
 // proofs/Rejected.antt shows that the clauses added since (`full`, `paced`) refuse both answers.
+//
+// `signed_zero` keeps every promise of `fastest` as published at commit 3e5e3b2, `full` too, and gives other bits: for a
+// move from 0 to 0 it answers with a jerk of -0.0, where `fastest` answers 0.0. The motion is the same. The clause
+// `exact` refuses it.
 
 use scurve::motion::{fastest, with_duration, Error, Profile};
 
@@ -44,6 +48,24 @@ pub fn wait<level l>(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64) -> Resu
     {
         match found {
             Ok(_) => return Ok(Some(Profile { t: t_f, r: 0.0, k: 1.0 })),
+            Err(e) => return Err(e),
+        }
+    }
+    found
+}
+
+#[total]
+pub fn signed_zero<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    requires { promised.Inputs v0 vf a_max j_max }
+    ensures outcome { promised.Fastest v0 vf a_max j_max result }
+    ensures optimal { promised.OptimalResult v0 vf a_max j_max result }
+    ensures full { promised.Full v0 vf a_max j_max result }
+{
+    let found = fastest(v0, vf, a_max, j_max);
+    if v0.to_bits() == 0 && vf.to_bits() == 0 {
+        match found {
+            Ok(p) => return Ok(Profile { t: p.t, r: p.r, k: -0.0 }),
             Err(e) => return Err(e),
         }
     }

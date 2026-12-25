@@ -32,6 +32,7 @@ pub enum Error {
 fn change(v0: f64, vf: f64) -> f64
     requires { specs.Subtractable v0 vf }
     ensures { IsFinite result × (val result ≡ specs.rounded_change v0 vf) }
+    ensures exact { result ≡ specs.distance v0 vf }
 {
     if v0 < vf { vf - v0 } else { v0 - vf }
 }
@@ -41,6 +42,7 @@ fn change(v0: f64, vf: f64) -> f64
 fn ramp_for(t: f64, a_max: f64, j_max: f64) -> f64
     requires { specs.Limit a_max × specs.Limit j_max × specs.Duration t }
     ensures { specs.Ramp t a_max j_max result }
+    ensures exact { result ≡ specs.ramp_of t a_max j_max }
 {
     let ramp = a_max / j_max;
     let half = t * 0.5;
@@ -52,6 +54,7 @@ fn ramp_for(t: f64, a_max: f64, j_max: f64) -> f64
 fn rate(dv: f64, t: f64, r: f64) -> f64
     requires { specs.Amount dv × specs.Duration t × specs.Ramped t r }
     ensures { specs.Rate dv t r result }
+    ensures exact { result ≡ specs.rate_of dv t r }
 {
     let d = r * (t - r);
     dv / d
@@ -63,6 +66,7 @@ fn jerk(m: f64, j_max: f64, up: bool) -> f64
     requires { IsFinite m × specs.Limit j_max }
     requires { specs.Nonneg m }
     ensures { specs.Jerk m j_max up result }
+    ensures exact { result ≡ specs.jerk_of m j_max up }
 {
     let c = if m < j_max { m } else { j_max };
     let c = if 0.0 < c { c } else { 1e-300 };
@@ -74,6 +78,7 @@ fn jerk(m: f64, j_max: f64, up: bool) -> f64
 fn candidate(dv: f64, a_max: f64, j_max: f64) -> (f64, f64)
     requires { specs.Amount dv × specs.Limit a_max × specs.Limit j_max }
     ensures { specs.Sized result.0 × specs.Sized result.1 × (specs.Positive dv → specs.Fast dv a_max j_max result) }
+    ensures exact { result ≡ specs.closed dv a_max j_max }
 {
     let ramp = a_max / j_max;
     let edge = a_max * ramp;
@@ -94,6 +99,7 @@ fn plan<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<(f64, f64),
     where l >= 1, logic l
     requires { specs.Inputs v0 vf a_max j_max }
     ensures planned { specs.Planned v0 vf a_max j_max result }
+    ensures exact { result ≡ specs.planned v0 vf a_max j_max }
 {
     if v0 == vf {
         return Ok((0.0, 0.0));
@@ -129,6 +135,7 @@ pub fn with_duration<level l>(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64
     requires { specs.Duration t_f }
     ensures outcome { specs.Timed t_f v0 vf a_max j_max result }
     ensures paced { specs.PacedResult t_f v0 vf a_max j_max result }
+    ensures exact { result ≡ specs.timed t_f v0 vf a_max j_max }
 {
     match plan(v0, vf, a_max, j_max) {
         Ok(_) => {}
@@ -164,6 +171,7 @@ pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<Prof
     ensures outcome { specs.Fastest v0 vf a_max j_max result }
     ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
     ensures full { specs.Full v0 vf a_max j_max result }
+    ensures exact { result ≡ specs.quickest v0 vf a_max j_max }
 {
     let found = plan(v0, vf, a_max, j_max);
     match found {
@@ -188,6 +196,7 @@ pub fn run_case<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64)
     where l >= 1, logic l
     ensures answer { specs.Answer v0 vf a_max j_max t_f result }
     ensures measured { specs.Measured (eq t_f specs.zero) v0 vf a_max j_max t_f result }
+    ensures exact { result ≡ specs.answered v0 vf a_max j_max t_f }
 {
     if !(v0.is_finite() & vf.is_finite()) {
         return Err(Error::InvalidInput);

@@ -3,6 +3,8 @@
 use ramps::input::{finite, limit};
 use ramps::nat::{D, at_most, constant, copy, decode, difference, minus, plus, sub, times};
 
+ghost { from reals.Rational.Rat use 𝟘, ◌≤◌ as ◌≼◌ };
+
 /// The three ways a request is refused.
 #[derive(Copy, Clone, Drop)]
 pub enum Error {
@@ -34,6 +36,7 @@ fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
     ensures below { result.0 < hi }
     ensures positive { 0 < result.1 }
     ensures bounded { result.1 ≤ specs.top }
+    ensures exact { (result.0 ≡ specs.probe lo hi guess step) × (result.1 ≡ specs.stride lo hi guess step) }
 {
     let wider = if step < 576460752303423488 { step * 8 } else { step };
     if guess <= lo {
@@ -45,13 +48,23 @@ fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
     }
 }
 
-// The largest binary64 word t in [lo, hi) with x + y t ≤ q, or with x + y t ≤ sqrt(q) if `root`.
+// The largest binary64 word t in [lo, hi) with x + y t ≤ q, or with x + y t ≤ sqrt(q) if `root`, and the number
+// of words tried. As y is not negative, one word fits (`only`), so the guess cannot change it.
+//   count:  the number returned is the number of brackets on the way to the word returned;
+//   most:   it is at most 93, for every bracket, guess and step that `search` accepts;
+//   probes: the bound that the induction carries.
+// That the number is the work done is read from the body, which adds one per call and has no loop.
 #[total]
-fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64, guess: u64, step: u64) -> u64
+fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
     requires { (lo < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) × (x.now.1 ≤ 20000) × (y.now.1 ≤ 20000) × (q.now.1 ≤ 20000) }
-    ensures { specs.Bracket x.now.0 y.now.0 q.now.0 root lo hi result }
+    requires grows { 𝟘 ≼ y.now.0 }
+    ensures { specs.Bracket x.now.0 y.now.0 q.now.0 root lo hi result.0 }
+    ensures only { (r : ℕ) → specs.Bracket x.now.0 y.now.0 q.now.0 root lo hi r → r ≡ result.0 }
+    ensures count { (fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ specs.probes fuel lo hi guess step result.0 }
+    ensures most { result.1 ≤ 93 }
+    ensures probes { (n k : ℕ) → specs.Fits lo hi step n k → result.1 ≤ specs.left lo hi guess step n k }
 {
-    if hi == lo + 1 { return lo; }
+    if hi == lo + 1 { return (lo, 0); }
     let next = pick(lo, hi, guess, step);
     let mid = next.0;
     let v = plus(x, &times(y, &decode(mid)));
@@ -60,11 +73,12 @@ fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64, guess: u64, step: u
     } else {
         at_most(&v, q)
     };
-    if low {
+    let rest = if low {
         search(x, y, q, root, mid, hi, guess, next.1)
     } else {
         search(x, y, q, root, lo, mid, guess, next.1)
-    }
+    };
+    (rest.0, rest.1 + 1)
 }
 
 // Whether the recovery starts by letting the acceleration fall: the acceleration is above its
@@ -100,6 +114,7 @@ fn descend(v: &D, a: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D, given: (u64, u64, 
         (v.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074)
         × (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
     }
+    requires signs { (𝟘 ≼ j.now.0) × (𝟘 ≼ p.now.0) × (n.now.0 ≼ 𝟘) }
     ensures { specs.Fallen v.now.0 a.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 result }
 {
     let top = 4805340802404319232; // Encoding of 2^44, above every phase duration.
@@ -121,7 +136,7 @@ fn descend(v: &D, a: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D, given: (u64, u64, 
                 return None;
             }
             let guess = crate::guess::words(0, given);
-            return Some((search(p, j, a, false, 0, top, guess.0, 1), search(&zero, &jp, &minus(u), false, 0, top, guess.1, 1)));
+            return Some((search(p, j, a, false, 0, top, guess.0, 1).0, search(&zero, &jp, &minus(u), false, 0, top, guess.1, 1).0));
         }
         if at_most(&w, &zero) {
             // Only the acceleration is outside: j T = a − a_max.
@@ -129,7 +144,7 @@ fn descend(v: &D, a: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D, given: (u64, u64, 
                 return None;
             }
             let guess = crate::guess::words(1, given);
-            return Some((search(p, j, a, false, 0, top, guess.0, 1), 0));
+            return Some((search(p, j, a, false, 0, top, guess.0, 1).0, 0));
         }
     }
     let nn = times(n, n);
@@ -143,7 +158,7 @@ fn descend(v: &D, a: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D, given: (u64, u64, 
             return None;
         }
         let guess = crate::guess::words(2, given);
-        Some((search(&minus(copy(a)), j, &w, true, 0, top, guess.0, 1), 0))
+        Some((search(&minus(copy(a)), j, &w, true, 0, top, guess.0, 1).0, 0))
     } else {
         // Fall to a_min, then hold it until the velocity is v_max:
         // 2 j |a_min| T = 2 |a_min| (a − a_min) + w − a_min².
@@ -155,7 +170,7 @@ fn descend(v: &D, a: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D, given: (u64, u64, 
             return None;
         }
         let guess = crate::guess::words(3, given);
-        Some((search(n, j, a, false, 0, top, guess.0, 1), search(&zero, &jm, &rest, false, 0, top, guess.1, 1)))
+        Some((search(n, j, a, false, 0, top, guess.0, 1).0, search(&zero, &jm, &rest, false, 0, top, guess.1, 1).0))
     }
 }
 
@@ -167,6 +182,7 @@ pub fn recover<level l>(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_
     -> Result<(u64, u64, bool), Error>
     where l >= 1, logic l
     ensures fastest { specs.Answer v0 a0 v_min v_max a_min a_max j result }
+    ensures exact { result ≡ specs.answered v0 a0 v_min v_max a_min a_max j }
     ensures plain { specs.Plain v0 a0 v_min v_max a_min a_max j result }
 {
     if !finite(v0) {

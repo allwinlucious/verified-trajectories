@@ -19,8 +19,8 @@ Nothing is published yet: there is no release to download and no package index h
 - **The floating-point environment must be the default one:** round to nearest, subnormals kept, no traps. Linking
   with `-ffast-math` or `-Ofast` can switch on flush-to-zero for the whole process. Nothing checks this, and the
   proved bounds say nothing about such a process.
-- Call it from any thread, but not from a signal handler, and do not `longjmp` or unwind through a call. After a
-  `fork` in a program with several threads, do not call it in the child. (These are
+- Call it from any thread, but not from a signal handler, and do not `longjmp` or unwind through a call. Calls on
+  [one controller](library.md#once-per-control-cycle) must not overlap. After a `fork` in a program with several threads, do not call it in the child. (These are
   [Rattle's rules for foreign callers](https://github.com/anthropics/rattle/blob/main/rattle/compiler/backend/abi/ffi/README.md).)
 - No bound on the time or memory of a call is proved, so it makes no real-time promise.
 
@@ -84,6 +84,7 @@ mode="time")`, each with its own mode, and returns one `Trajectory` for each. It
 `motion.Controller(cycle)` is the same once per control cycle, with a protective stop, and
 `motion.stop(current, v_max, a_max, j_max=math.inf)` is a stop as a `Trajectory`:
 [Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#once-per-control-cycle).
+`motion.JointController(cycle)` is the loop for a list of `motion.Joint`, with a stop of all of them.
 
 ### C and C++
 
@@ -110,7 +111,9 @@ the last pointer of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
 `motion_plan`, `motion_plan_axes` and `motion_plan_joints` should fill it in, and it is not a format to store or pass between versions.
 
 [`motion_controller.h`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion_controller.h)
-declares and explains the control loop and the protective stop, with the same status codes.
+declares and explains the control loop and the protective stop, with the same status codes, and
+[`motion_joints_controller.h`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion_joints_controller.h)
+those for several joints.
 
 ### Inputs and results
 

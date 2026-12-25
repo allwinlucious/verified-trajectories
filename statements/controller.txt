@@ -34,6 +34,10 @@ use motion::stop::{ halt, stop };
   ensures sound { specs.Sound c.old → specs.Sound c.new }
   ensures bounded { specs.Bounded c.new result }
   ensures arrives { specs.Sound c.old → specs.Arrives c.new result }
+  ensures only
+    { specs.follows c.old input.now ≡ true → (new : _) → (r : _) → specs.Updated c.old input.now new r → (new ≡ c.new
+  )
+  × (r ≡ result) }
 #[total] pub fn protective_stop<level l>(c: &mut Controller, limits: &Limits) -> Result<(), Error>
   where l >= 1, logic l
   ensures stopped { specs.Stopped c.old limits.now c.new result }
@@ -49,7 +53,8 @@ pub mod control;
 == rattle/controller/specs/Lib.antt
 from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌,
   ◌&&◌, ◌||◌, Lift
-from RattleFloats.Ieee use Float, binary64, eq
+from RattleFloats.Ieee use Float, binary64, eq, mul, of_bits, of_int
+from RattleIntegers.Integer use pos
 from RattleFloats.Value use IsFinite, fl, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Prim.Native.Nat use suc, zero, ◌^◌
@@ -89,6 +94,7 @@ abbrev pub Clock : ℕ → Float → Float → Type 0
 Clock k cycle t =
   IsFinite t
   × (val t ≡ fl binary64 (nat k ⊠ val cycle))
+  × (t ≡ mul binary64 (of_int binary64 (pos k)) cycle)
 abbrev pub onward : control-Controller → input-State → control-Controller
 onward c s =
   record { cycle =
@@ -200,12 +206,39 @@ Ending c (Ok (out, next)) =
   Holds-exact c.expected c.trajectory → Arrives next (Ok out)
 Ending c (Err e) =
   ⊤
+abbrev pub unused : Float → control-Controller
+unused cycle =
+  record { cycle =
+  cycle; count =
+  0; mode =
+  Idle; expected =
+  halt (record { p =
+  of_bits binary64 0; v =
+  of_bits binary64 0; a =
+  of_bits binary64 0; }) (record { v_max =
+  of_bits binary64 4607182418800017408; a_max =
+  of_bits binary64 4607182418800017408; j_max =
+  of_bits binary64 4607182418800017408; }); trajectory =
+  record { row =
+  0; flip =
+  0; p0 =
+  0; v0 =
+  0; a0 =
+  0; pf =
+  0; vf =
+  0; af =
+  0; j =
+  0; lim =
+  0; w0 =
+  0; w1 =
+  0; w2 =
+  0; w3 =
+  0; w4 =
+  0; }; }
 abbrev pub Built : Float → Result control-Controller input-Error → Type 0
 Built cycle (Ok c) =
   Paced cycle
-  × (c.cycle ≡ cycle)
-  × (c.count ≡ 0)
-  × (c.mode ≡ Idle)
+  × (c ≡ unused cycle)
 Built cycle (Err InvalidInput) =
   ¬ (Paced cycle)
 Built cycle (Err TrajectoryDuration) =

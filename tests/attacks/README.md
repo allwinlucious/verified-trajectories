@@ -2,7 +2,7 @@
 
 A proof only shows that a program meets its contract. It says nothing if the contract also admits a wrong program. So each
 folder here but two holds deliberately wrong programs, and Rattle accepts them: they are proved to meet the clauses that a crate
-published before. Beside them are proofs that the clauses added since refuse their answers. For `controller` and `joint_modes` no
+published before. Beside them are proofs that the clauses added since refuse their answers. For `joint_modes` and `joint_loop` no
 wrong program was found, so their folders have only proofs of what the contract refuses.
 
 If a contract changes, these packages show whether it still refuses the wrong programs. Nothing here is shipped: the
@@ -13,25 +13,33 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some
 ```
 
-This builds and proves the packages and runs the tests that thirteen of them have, which show that the wrong answer is really
+This builds and proves the packages and runs the tests that fourteen of them have, which show that the wrong answer is really
 given. `BAZEL` names the command to use, `OPTIONS` the options of all its
 commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
 
 ## What was found
 
-The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve) has the exact inputs.
+The first comment of each `src/lib.rt` (`src/attack.rt` for velocity, scurve and recovery) has the exact inputs.
 
 | Folder | Wrong program that met the contract | Clause that refuses it |
 |---|---|---|
 | [velocity](velocity/src/attack.rt) | `with_duration` answers "accelerate at 0" for 0 to 1e-9 m/s in 1 s; `fastest` holds half the limit and stops half way | `even`, `full`, `steady` |
+| [velocity](velocity/src/attack.rt), `shy` | no wrong motion, other bits: `None` where `with_duration` returns a profile, one rounding above the limit | `exact` |
 | [position_jerk](position_jerk/src/lib.rt) | jerk 0 for moves below 1e-8; 0.99 of the jerk for a move of 8e-7, so it stops 1 % short | `arrives` |
+| [position_jerk](position_jerk/src/lib.rt), `signed_zero` | no wrong motion, other bits: a jerk of -0.0 for a move of 0 m | `exact` |
 | [scurve](scurve/src/attack.rt) | stands still for a change below 2⁻⁹⁰⁰ m/s | `full`, `paced`, `measured` |
+| [scurve](scurve/src/attack.rt), `signed_zero` | no wrong motion, other bits: a jerk of -0.0 for a move from 0 to 0 | `exact` |
+| [recovery](recovery/src/attack.rt) | no wrong motion, other bits: "rising" for an axis at rest within symmetric limits, where `recover` says "falling" | `exact` |
 | [velocity_state](velocity_state/src/lib.rt), [position_state](position_state/src/lib.rt) | for a change of 1e-14 next to a limit of 5e8, drives the wrong way or stands still | `exact`, `pinned` |
 | [brake](brake/src/lib.rt) | never brakes at 1e-7 m/s with a speed limit of 1e9 − 1; or speeds up instead | `stops` (and `full_jerk` for the first) |
+| [brake](brake/src/wrong.rt), `signed_zero` | no wrong motion, other bits: a hold time of -0.0 where `stop` says 0.0 | `exact` |
 | [position_jerk_state](position_jerk_state/src/lib.rt) | stands still for 2 s; refuses a move of exactly 7000 s | `arrives`, `rounded` |
 | [position_jerk_general](position_jerk_general/src/lib.rt) | stands still for 2⁻⁵ s instead of moving 2⁻²⁰; swaps two jerks | `precise`, `found`; only `found` for the swap |
 | [multi_axis](multi_axis/src/lib.rt) | a joint with a short move stands still; never returns; panics | `arrives`; `#[total]` |
+| [multi_axis](multi_axis/src/lib.rt), `signed_zero` | no wrong motion, other bits: a hold time of -0.0 for a single joint | `exact` |
+| [multi_axis](multi_axis/src/wrong.rt), `silent_first` | no wrong word: a search that tries every word in turn, up to 4.7e18 of them, and reports 0 probes | `count` |
+| [controller](controller/src/lib.rt) | no wrong motion, other bits: a new controller whose unused stored motion has the row 1 | `Built`, which names every field |
 | [axes](axes/src/lib.rt) | the library's `plan_axes`, and through it the C function `motion_plan_axes`, leaves out a joint that has at most 2⁻²⁷ to go | `Arrived` in `Planned` |
 | [motion](motion/src/wrong.rt) | the library's `plan` answers "do not move, for 0 s" to moves of at most 2⁻²⁷ from rest to rest | `RestKeeps`, `Arrives` in `RestSolved` |
 | [unlimited](unlimited/src/lib.rt) | with infinite or zero limits: refuses everything for its range, calls every move impossible or every input invalid, says that every joint is there already, plans with a limit of 1 where there is none, or takes a limit that is not a number for a missing one. For many inputs the first contract allowed these answers, except the limit of 1 | the kind of the input in every clause; the named check of `LimitRange`; `stand` and `Quickest` for the limit of 1 |
@@ -43,41 +51,41 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve)
 | `two_ends.rt` in the same four, and [motion](motion/src/two_ends.rt) for the library's `plan` | the second one, between two ends far from 0 or next to rest: the wrong way, twice as far, or not at all | `Beside` and `Slower` (only the direct motion, across a jump of 2⁻¹⁰) and `Rounding` in `Aside` |
 | [recovery](recovery/src/lib.rt) | answers each phase of 0 s as −0.0 s; a caller that orders the words takes that for the longest time | `plain` |
 
-On `plan_joints` no such program was found: [joint_modes](joint_modes/src/lib.rt) holds only proofs of what its contract refuses.
+On `plan_joints` and on the loop for several joints no such program was found: [joint_modes](joint_modes/src/lib.rt) and
+[joint_loop](joint_loop/src/lib.rt) hold only proofs of what their contracts refuse.
 
 One folder was written with its contracts, not after them: [reasons](reasons/src/lib.rt) holds wrong answers to the questions
 why an input is refused, what the jerk is at a time and how long each joint needs alone. They never met a published
 contract, and it is proved that none of them can meet the present ones where it differs from the library.
 
-The first nine rows have one cause in common: an end error was allowed relative to the limits, to the longest joint or as a fixed length, so
+The rows have one cause in common, but for the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the seven that say "no wrong motion"
+and the one that says "no wrong word": an end error was allowed relative to the limits, to the longest joint or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
 
 ## What is proved to be refused
 
 | Crate | Under the present contract |
 |---|---|
+| velocity, scurve, position_jerk, multi_axis, brake, recovery, and `controller` of the crate controller | one result per input is admitted, and no other |
 | velocity_state, position_state, position_jerk_general | one result per input is admitted, and no other, except next to a jump of `T*`: there also the one for the end of the direct motion |
 | the four solvers for moving states | for any input: no answer that saves 2⁻¹⁰ of the time, when the direct motion ends further from the target than 2⁻¹⁰ of the move |
 | `plan`, on those four routes | the same, but only where it hands the limits on unchanged: the state at the start is within them, and for the two jerk-limited position routes `a0` is the word 0 (`-0.0` is not). Nothing is proved here for a limit that `plan` raised, or for another `a0` on those two routes. For position_jerk_state also `v0 ≠ 0` and `pf − p0` a binary64 number |
 | position_jerk_state | one result per input and sign, with the same exception ([`Only.antt`](position_jerk_state/proofs/Only.antt)); a move that is exactly the direct ramp can be written with either sign |
 | unlimited | for every input and all four calls, only the answers of its kind ([`Kinds.antt`](unlimited/proofs/Kinds.antt)): only `InvalidInput` for a number that is NaN or infinite, only 0 s at the target, and so on. No `LimitRange` for usual limits, nor without an acceleration limit if the speed limit keeps the acceleration small; no `NoMotion` or `TrajectoryDuration` if there is a motion or one of at most 7000 s; no other stand-in than the largest number below 1e9; no duration longer than the least under the real limits beyond rounding |
-| velocity | `fastest` admits only the program's own answer; `with_duration` too when the exact acceleration is within the limits |
 | velocity, scurve, brake, position_jerk, multi_axis | no refusal of a move that takes at most 7000 s (`straight` of multi_axis: up to 1.6e-12 s of slack), and no motion slower than the stated error |
 | recovery | no error where there is a recovery, no standing still and no other duration than the least, up to rounding ([`Refused.antt`](recovery/proofs/Refused.antt)) |
 | position_jerk | no limit ignored, no wrong direction, no ramp swapped with hold or cruise |
-| joint_modes | no `CommonDuration` for a group that can be planned or for one joint, no group off its line, no other motion for a joint outside the group, no joint that is off and changes its acceleration, no unreported speed over the limit and no false `SpeedLimit`, one trajectory for each joint ([`Refused.antt`](joint_modes/proofs/Refused.antt)) |
+| joint_modes | no `CommonDuration` for a group that can be planned or for one joint, no group off its line, no other motion for a joint outside the group, no joint that is off and changes its acceleration, no unreported speed over the limit and no false `SpeedLimit`, one trajectory for each joint, no joint of a group with less than `plan` promises for it or with another end acceleration ([`Refused.antt`](joint_modes/proofs/Refused.antt)) |
+| joint_loop | no error that changes the controller, no unchanged joint planned again or losing a cycle because of another, no changed joint that goes on with its old motion, no stop that skips a joint, reads the input or is refused with `CommonDuration` or `SpeedLimit`, no joint over its speed limit without an error when some joint is planned, no other error than `InvalidInput` while nothing is planned, no "all finished" while a joint moves ([`Refused.antt`](joint_loop/proofs/Refused.antt)) |
 | multi_axis | no joint over its limits, missing, extra or swapped |
 | motion's `check`, `check_axes`, `jerk` | one answer per input is admitted, and no other |
 | motion's `shortest_times` | two admitted times differ by at most a relative 17·2⁻⁵² and 2⁻¹⁰⁷² s, before the rounding |
 | fixed_duration, moving_axes | no refusal of a duration that can be met, no answer to invalid input, no duration later than one that all joints can make, no row too few or too many |
 | position | any result but one per input, for the fastest motion and for a requested duration: its clause `exact` names it |
-| controller | an error that changes the controller; a new plan, or a lost cycle, while the input is the expected one; an answer from the old motion after the input changed; `finished` too early; a stop that reads its input; from a state within the limits, a stop refused though it takes at most 7000 s, or an accepted stop that leaves the limits or does not end at rest up to the stated error ([`Refused.antt`](controller/proofs/Refused.antt)). No wrong program was found. What a new controller holds is open, and no answer or error depends on it (`idle-forgets`, `idle-refuses`) |
+| controller | an error that changes the controller; a new plan, or a lost cycle, while the input is the expected one; an answer from the old motion after the input changed; `finished` too early; a stop that reads its input; from a state within the limits, a stop refused though it takes at most 7000 s, or an accepted stop that leaves the limits or does not end at rest up to the stated error ([`Refused.antt`](controller/proofs/Refused.antt)). No wrong program was found. What a new controller holds was open, without effect on any answer or error (`idle-forgets`, `idle-refuses`); `Built` names it now |
 
 ## What is still open
 
-- position_jerk: phase times can be traded where the duration is flat (one example: a ramp 1.46 % shorter). The move still
-  arrives within its limits. That a hold cannot change places with a cruise was checked by reading, not proved.
-- multi_axis `together`: a joint that is not the slowest may start harder than the program lets it, within its limits.
 - position_jerk_general: for a very short move with large end accelerations the error that `precise` allows can be large next
   to the move. Only `found` fixes the answer there, and it is as long as the program.
 - position_jerk_state refuses some valid moves within about 1e-12 s below 7000 s, as its spec says.
@@ -89,6 +97,8 @@ a small move could be left out. The new clauses measure it by the move itself, o
   leave the ramp open by a little, because the distance hardly changes with the ramp there: for `d = 1`, `v = 10`, `a = 1` the profile
   `t = 2`, `r = 1 − 3·10⁻⁸`, `k = 1` misses by `9·10⁻¹⁶`, which is allowed. position's own `exact` refuses it.
 - What the `main.rt` programs parse and print is outside the proofs.
+
+- joint_loop: if several joints cause an error, the contract lets any of them be named; the program names the first.
 
 ## How the folders are built
 

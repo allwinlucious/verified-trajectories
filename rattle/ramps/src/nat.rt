@@ -6,7 +6,10 @@ use std::marker::Model;
 ghost { from Rattle.ramps.specs use base, digits, scaled, signed };
 ghost { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
-// An exact dyadic rational.
+// An exact dyadic rational. Its value for contracts is a triple: the number, its size e, and its window (`limbs`), the number
+// of whole limbs that it reaches to either side of the point. A number has at most twice as many limbs as its window. A
+// sum widens the window by one, a product adds the windows. Every loop over limbs runs over the limbs of its operands, but `fill`,
+// which runs over the gap between their units: the length of the sum bounds that.
 #[derive(Drop)]
 #[total]
 pub struct D {
@@ -22,14 +25,15 @@ pub struct D {
 }
 
 impl Model for D {
-    ghost Value = { ℚ × ℕ };
-    ghost D = { λ minus m up down e. (specs.scaled minus m up down, e) };
+    ghost Value = { ℚ × ℕ × ℕ };
+    ghost D = { λ minus m up down e. (specs.scaled minus m up down, e, specs.window (length m) up down) };
 }
 
 #[total]
 pub fn minus(x: D) -> D
     ensures { result.0 ≡ neg x.0 }
     ensures size { result.1 ≡ x.1 }
+    ensures limbs { result.2 ≡ x.2 }
 {
     D { minus: !x.minus, m: x.m, up: x.up, down: x.down, e: x.e }
 }
@@ -38,6 +42,7 @@ pub fn minus(x: D) -> D
 pub fn copy(x: &D) -> D
     ensures { result.0 ≡ x.now.0 }
     ensures size { result.1 ≡ x.now.1 }
+    ensures limbs { result.2 ≡ x.now.2 }
 {
     D { minus: x.minus, m: cloned(&x.m, x.m.len()), up: x.up, down: x.down, e: x.e }
 }
@@ -48,6 +53,7 @@ fn tidy(minus: bool, m: Vec<u64>, up: u64, down: u64, e: u64) -> D
     requires { (up ≤ e) × (down ≤ e) }
     ensures { result.0 ≡ scaled minus m up down }
     ensures size { result.1 ≡ e }
+    ensures limbs { result.2 ≤ specs.window (length m) up down }
 {
     let k = zeros(&m, down);
     if k == 0 {
@@ -63,6 +69,7 @@ fn merge(s: bool, low: &[u64], t: bool, high: &[u64], d: usize) -> (bool, Vec<u6
         (u v : ℕ) → scaled result.0 result.1 u v
             ≡ scaled s low.now u v ⊞ signed t ((base ^ d * digits high.now * base ^ u) // (base ^ v))
     }
+    ensures limbs { length result.1 ≤ max (length low.now) (d + length high.now) + 1 }
 {
     if s == t {
         return (s, add_at(low, high, d));
@@ -84,6 +91,7 @@ fn join(x: &D, y: &D, t: bool, e: u64) -> D
     requires { (x.now.1 ≤ e) × (y.now.1 ≤ e) × (x.now.1 + y.now.1 < 2 ^ 64) }
     ensures { result.0 ≡ x.now.0 ⊞ signed t y.now.0 }
     ensures size { result.1 ≡ e }
+    ensures limbs { result.2 ≤ max x.now.2 y.now.2 + 1 }
 {
     let q = y.minus != t;
     if x.m.len() == 0 {
@@ -108,6 +116,7 @@ pub fn plus(x: &D, y: &D) -> D
     requires { x.now.1 + y.now.1 < 2 ^ 64 }
     ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
     ensures size { result.1 ≡ x.now.1 + y.now.1 }
+    ensures limbs { result.2 ≤ max x.now.2 y.now.2 + 1 }
 {
     join(x, y, false, exponent(x.e, y.e))
 }
@@ -117,6 +126,7 @@ pub fn sub(x: &D, y: &D) -> D
     requires { x.now.1 + y.now.1 < 2 ^ 64 }
     ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
     ensures size { result.1 ≡ x.now.1 + y.now.1 }
+    ensures limbs { result.2 ≤ max x.now.2 y.now.2 + 1 }
 {
     join(x, y, true, exponent(x.e, y.e))
 }
@@ -128,6 +138,7 @@ pub fn difference(x: &D, y: &D) -> D
     requires { (x.now.1 ≤ 1074) × (y.now.1 ≤ 1074) }
     ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
     ensures size { result.1 ≤ 1074 }
+    ensures limbs { result.2 ≤ max x.now.2 y.now.2 + 1 }
 {
     join(x, y, true, 1074)
 }
@@ -137,6 +148,7 @@ pub fn times(x: &D, y: &D) -> D
     requires { x.now.1 + y.now.1 < 2 ^ 64 }
     ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
     ensures size { result.1 ≡ x.now.1 + y.now.1 }
+    ensures limbs { result.2 ≤ x.now.2 + y.now.2 }
 {
     tidy(x.minus != y.minus, mul(&x.m, &y.m), exponent(x.up, y.up), exponent(x.down, y.down), exponent(x.e, y.e))
 }
@@ -145,6 +157,7 @@ pub fn times(x: &D, y: &D) -> D
 pub fn decode(bits: u64) -> D
     ensures { result.0 ≡ specs.value bits }
     ensures size { result.1 ≤ 1074 }
+    ensures limbs { result.2 ≤ 17 }
 {
     let minus = bits >= 9223372036854775808;
     let size = if minus { bits - 9223372036854775808 } else { bits };
@@ -159,6 +172,7 @@ pub fn decode(bits: u64) -> D
 pub fn constant(n: u64, e: u64) -> D
     ensures { result.0 ≡ n // (2 ^ e) }
     ensures size { result.1 ≡ e }
+    ensures limbs { result.2 ≤ e / 64 + 2 }
 {
     let part = e % 64;
     if part == 0 {

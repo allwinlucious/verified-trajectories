@@ -6,7 +6,7 @@ from RattleGenerated.Prelude use
     ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
-    value, Finite, Size, Scale, State3, Wellformed, Holds, exact, length-of, one, infinity, over, six-jj, v-limit, v-target,
+    value, Always, Finite, Zero, Size, Scale, State3, Wellformed, Holds, exact, length-of, one, infinity, over, six-jj, v-limit, v-target,
     a-target, p-start, v-start, Planned as Solved, Safe
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.types use
@@ -312,3 +312,36 @@ All-slow (j ∷ js) (tr ∷ trs) all = Slow j tr all × All-slow js trs all
 abbrev pub Bounded : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 0
 Bounded js (Ok trs) = All-slow js trs trs
 Bounded js (Err f) = ⊤
+
+-- ---- Each joint by itself.
+
+-- What `plan` promises of the motion of one joint, and that it holds its target: in position control its words have the target
+-- acceleration, and a target that is not at constant velocity is within the speed limit.
+abbrev pub Keeps-own : input-Input → sample-Trajectory → Type 0
+Keeps-own i tr =
+    Always i tr
+    × (is-position i.control ≡ true
+       → (value tr.af ≡ a-target i)
+         × (Zero (to_bits i.target.a) ⊎ ((Q0 ≼ v-limit i) × Size (v-target i) (v-limit i))))
+
+abbrev pub Keeps-as : joints-Mode → input-Input → sample-Trajectory → Type 0
+Keeps-as Off i tr = Drifts i tr
+Keeps-as Time i tr = Keeps-own i tr
+Keeps-as Line i tr = Keeps-own i tr
+Keeps-as IfNecessary i tr = Keeps-own i tr
+Keeps-as Independent i tr = Keeps-own i tr
+
+abbrev pub Keeps : joints-Joint → sample-Trajectory → Type 0
+Keeps j tr = Keeps-as j.mode j.input tr
+
+abbrev pub All-keep : List joints-Joint → List sample-Trajectory → Type 0
+All-keep [] [] = ⊤
+All-keep [] (tr ∷ trs) = ⊥
+All-keep (j ∷ js) [] = ⊥
+All-keep (j ∷ js) (tr ∷ trs) = Keeps j tr × All-keep js trs
+
+-- Every joint's trajectory keeps to what `plan` promises for its input, also one that arrives with others; a joint that is
+-- off goes on as it is.
+abbrev pub Kept : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 0
+Kept js (Ok trs) = All-keep js trs
+Kept js (Err f) = ⊤

@@ -9,7 +9,8 @@
  *   - What a const pointer points to is initialized. An output need not be.
  *   - The outputs of a call do not overlap its input or each other.
  *
- * Any thread may call it, but not a signal handler: one that interrupts another call can
+ * Any thread may call it (calls on one controller must not overlap, see motion_controller.h), but
+ * not a signal handler: one that interrupts another call can
  * crash. A thread's first call maps an 8 MiB stack, and the process dies if there is no
  * memory for it. */
 #ifndef MOTION_H
@@ -47,10 +48,10 @@ extern "C" {
  * with no acceleration at either end and a speed at one of them, also a motion that takes 7000 s to
  * within rounding (a relative 2^-52). */
 #define MOTION_TRAJECTORY_DURATION 2
-/* motion_plan_joints only: several joints are to arrive together, and the library cannot plan that yet for
- * their states. It does not say that there is no motion. */
+/* motion_plan_joints and motion_joints_controller.h only: several joints are to arrive together, and the library
+ * cannot plan that yet for their states. It does not say that there is no motion. */
 #define MOTION_COMMON_DURATION 3
-/* motion_plan_joints only: a joint that has ended would pass its speed limit before the last one ends. */
+/* The same two only: a joint that has ended would pass its speed limit before the last one ends. */
 #define MOTION_SPEED_LIMIT 4
 
 typedef struct {

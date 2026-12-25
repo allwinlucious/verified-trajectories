@@ -1,7 +1,9 @@
 """python/motion refuses arguments of the wrong shape or type itself, before it needs the shared library."""
 import itertools
 import math
+import copy
 import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -246,6 +248,144 @@ class Wrapper(unittest.TestCase):
                     self.assertEqual([c.args[0] for c in call.call_args_list],
                                      ["motion_controller_stop", "motion_controller_update"])
                     self.assertIsNone(call.call_args.args[2])
+
+    def one_and_several(self):
+        """(a controller that follows, its update, its stop, the names of the C functions) for one joint and for several."""
+        for name in ("motion_controller_init", "motion_joints_controller_init"):
+            getattr(self.library, name).return_value = 0
+        one, several = motion.Controller(0.001), motion.JointController(0.001)
+        one._raw.mode = several._raw.mode = 1
+        joint = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+        yield one, lambda: one.update(**OK), lambda: one.stop(1, 1, 1), "motion_controller_"
+        yield several, lambda: several.update([joint]), lambda: several.stop([(1, 1, 1)]), "motion_joints_controller_"
+
+    def test_a_stop_from_another_thread_during_an_update_is_not_lost(self):
+        for controller, update, stop, name in self.one_and_several():
+            with self.subTest(name=name):
+                inside, asked = threading.Event(), threading.Event()
+
+                def slow(raw, *_):  # as the C function does: it reads the whole controller, and writes it back at the end
+                    old = type(raw._obj).from_buffer_copy(raw._obj)
+                    inside.set()
+                    asked.wait(5)
+                    stopping.join(0.2)  # time enough for a stop that does not wait
+                    raw._obj.mode = old.mode
+                    return 0
+
+                def brake(raw, *_):
+                    raw._obj.mode = 2
+                    return 0
+
+                def request():
+                    inside.wait(5)
+                    asked.set()
+                    stop()
+                getattr(self.library, name + "update").side_effect = slow
+                getattr(self.library, name + "stop").side_effect = brake
+                stopping = threading.Thread(target=request)
+                stopping.start()
+                update()
+                stopping.join(5)
+                self.assertFalse(stopping.is_alive())
+                self.assertEqual(controller._raw.mode, 2)
+
+    def test_a_release_from_another_thread_before_the_call_makes_the_input_count(self):
+        for controller, update, stop, name in self.one_and_several():
+            with self.subTest(name=name):
+                controller._raw.mode = 2
+
+                class Lock:
+                    def __enter__(self):  # the other thread was faster
+                        controller._raw.mode = 3
+
+                    def __exit__(self, *_):
+                        pass
+                controller._lock = Lock()
+                function = getattr(self.library, name + "update")
+                function.return_value = 0
+                update()
+                function.assert_called_once()
+                self.assertIsNotNone(function.call_args.args[1])
+
+    def test_a_controller_can_be_copied(self):
+        for controller, update, stop, name in self.one_and_several():
+            for other in (copy.copy(controller), copy.deepcopy(controller)):
+                with self.subTest(name=name):
+                    self.assertEqual(bytes(other._raw), bytes(controller._raw))
+                    other._raw.mode = 2
+                    self.assertEqual(controller._raw.mode, 1)
+                    self.assertIsNot(other._lock, controller._lock)
+
+    def test_a_loop_for_several_joints(self):
+        update = self.library.motion_joints_controller_update
+        for name in ("init", "update", "stop", "release"):
+            getattr(self.library, f"motion_joints_controller_{name}").return_value = 0
+        controller = motion.JointController(0.001)
+        good = motion.Joint((1, 2, 3), (4, 5, 6), 7, 8, 9, "velocity", "independent")
+        for joints in ([], [good] * 33, None, 5, [None], itertools.repeat(good)):
+            with self.subTest(joints=joints), self.assertRaises(motion.InvalidInput):
+                controller.update(joints)
+        with self.assertRaises(motion.InvalidInput) as caught:
+            controller.update([good, good._replace(v_max="1")])
+        self.assertEqual(caught.exception.joint, 1)
+        update.assert_not_called()
+
+        def answer(raw, request, out, place):
+            raw._obj.size = request._obj.count
+            out._obj.joints[1].state.p, out._obj.joints[1].finished = 2.5, 1
+            place._obj.value = 2**32 - 1
+            return 0
+        update.side_effect = answer
+        output = controller.update(iter([good, good._replace(mode="off")]))
+        self.assertEqual((len(output.joints), output.joints[1].state.p, output.joints[1].finished, output.finished), (2, 2.5, True, False))
+        request = update.call_args.args[1]._obj
+        self.assertEqual([(j.mode, j.control, j.current.v, j.target.p, j.limits.j_max) for j in request.joints[:2]],
+                         [(3, 1, 2, 4, 9), (4, 1, 2, 0, 0)])  # the second is off
+
+        def error(raw, request, out, place):
+            place._obj.value = 1
+            return 4
+        update.side_effect = error
+        with self.assertRaises(motion.SpeedLimit) as caught:
+            controller.update([good, good])
+        self.assertEqual(caught.exception.joint, 1)
+
+    def test_the_stop_of_several_joints(self):
+        for name in ("init", "update", "stop"):
+            getattr(self.library, f"motion_joints_controller_{name}").return_value = 0
+        stop, update = self.library.motion_joints_controller_stop, self.library.motion_joints_controller_update
+        controller = motion.JointController(0.001)
+        for limits, joint in (([], None), ([(1, 1, 1)] * 33, None), (None, None), ([(1, 1, 1), (1, 1)], 1), ([(1, 1, 1), 5], 1),
+                              ([("1", 1, 1)], 0)):
+            with self.subTest(limits=limits), self.assertRaises(motion.InvalidInput) as caught:
+                controller.stop(limits)
+            self.assertEqual(caught.exception.joint, joint)
+        stop.assert_not_called()
+
+        def refuse(raw, request, place):
+            place._obj.value = 2**32 - 1
+            return 1
+        stop.side_effect = refuse
+        for mode, reason in ((0, "no state was commanded yet"), (1, "outside the accepted range")):
+            controller._raw.mode = mode
+            with self.subTest(mode=mode), self.assertRaisesRegex(motion.InvalidInput, reason):
+                controller.stop([(1, 1, 1)])
+        controller._raw.mode = 0
+
+        def brake(raw, request, place):
+            raw._obj.mode, place._obj.value = 2, 2**32 - 1
+            return 0
+        stop.side_effect = brake
+
+        class Sensor:
+            def __iter__(self):
+                controller.stop([(1, 2, 3)])
+                raise RuntimeError("a sensor went away")
+        controller.update([motion.Joint(Sensor(), (0, 0, 0), 1, 1, 1)])  # it begins while the joints are read
+        self.assertIsNone(update.call_args.args[1])
+        self.assertEqual((stop.call_args.args[1]._obj.count, stop.call_args.args[1]._obj.limits[0].j_max), (1, 3))
+        controller.update(None)
+        self.assertIsNone(update.call_args.args[1])
 
     def test_a_refused_stop_says_why(self):
         self.library.motion_controller_init.return_value = 0

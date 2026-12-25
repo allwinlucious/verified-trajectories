@@ -2,7 +2,8 @@
 -- state of the trajectory tr at the time t, over the rationals.
 from RattleGenerated.Prelude use
     Bool, Err, Ok, Result, eqb, false, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌&&◌, ◌||◌, Lift
-from RattleFloats.Ieee use Float, binary64, eq
+from RattleFloats.Ieee use Float, binary64, eq, mul, of_bits, of_int
+from RattleIntegers.Integer use pos
 from RattleFloats.Value use IsFinite, fl, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Prim.Native.Nat use suc, zero, ◌^◌
@@ -47,9 +48,10 @@ same x y =
 abbrev pub Paced : Float → Type 0
 Paced cycle = IsFinite cycle × (4722366482869645 // (2 ^ 72) ≼ val cycle) × (val cycle ≼ nat 1000)
 
--- The time k·δ, rounded to nearest.
+-- The time k·δ, rounded to nearest: the product of binary64, whose bits this names too.
 abbrev pub Clock : ℕ → Float → Float → Type 0
-Clock k cycle t = IsFinite t × (val t ≡ fl binary64 (nat k ⊠ val cycle))
+Clock k cycle t =
+    IsFinite t × (val t ≡ fl binary64 (nat k ⊠ val cycle)) × (t ≡ mul binary64 (of_int binary64 (pos k)) cycle)
 
 -- The controller after one more cycle that commanded the state s.
 abbrev pub onward : control-Controller → input-State → control-Controller
@@ -154,8 +156,21 @@ Ending c (Err e) = ⊤
 
 -- ---- The other calls.
 
+-- A controller that has planned nothing. Its expected input and its motion are fixed too: no call reads them before it
+-- plans, but they are bits that the caller stores.
+abbrev pub unused : Float → control-Controller
+unused cycle = record {
+    cycle = cycle; count = 0; mode = Idle;
+    expected = halt (record { p = of_bits binary64 0; v = of_bits binary64 0; a = of_bits binary64 0; })
+        (record { v_max = of_bits binary64 4607182418800017408; a_max = of_bits binary64 4607182418800017408;
+                  j_max = of_bits binary64 4607182418800017408; });
+    trajectory = record {
+        row = 0; flip = 0; p0 = 0; v0 = 0; a0 = 0; pf = 0; vf = 0; af = 0; j = 0; lim = 0; w0 = 0; w1 = 0; w2 = 0; w3 = 0; w4 = 0;
+      };
+  }
+
 abbrev pub Built : Float → Result control-Controller input-Error → Type 0
-Built cycle (Ok c) = Paced cycle × (c.cycle ≡ cycle) × (c.count ≡ 0) × (c.mode ≡ Idle)
+Built cycle (Ok c) = Paced cycle × (c ≡ unused cycle)
 Built cycle (Err InvalidInput) = ¬ (Paced cycle)
 Built cycle (Err TrajectoryDuration) = ⊥
 

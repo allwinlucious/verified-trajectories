@@ -59,7 +59,7 @@ fail when they differ, because the search of `ramps` may change.
 `Fits lo hi step n k` says that the bracket is at most `2^n` wide and that the step reaches its cap of `2^59` after
 `k` more eightfold steps. `left` is then one for a guess that is still inside, plus, while the step is smaller than
 the bracket, `n + k + (hi - lo) / 2^59 + 1`, and afterwards `n`. Each probe lowers it
-([`proofs/Probes.antt`](proofs/Probes.antt): `descends-up`, `descends-down`): a midpoint lowers `n`, a growing step
+([`lemmas/Search.antt` of ramps](../ramps/lemmas/Search.antt): `descends-up`, `descends-down`): a midpoint lowers `n`, a growing step
 lowers `k`, a step at the cap lowers the quotient, and a guess probe uses up the one. A bracket that `search`
 accepts lies in `(0, top]` with `top / 2^59 rounded down to 8`, so it starts at no more than `1 + 63 + 20 + 8 + 1 = 93`
 (`at-most-93`), which also keeps the count from overflowing.

@@ -26,10 +26,13 @@ use ramps::nat::{ at_most, constant, decode, minus, plus, sub, times };
 #[derive(Copy, Clone, Drop)] pub struct Joint { pub mode: Mode, pub input: Input, }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, CommonDuration, SpeedLimit, }
 #[derive(Copy, Clone, Drop)] pub struct Fault { pub error: Error, pub joint: Option<usize>, }
+#[total] pub fn grouped(joint: &Joint) -> bool
+  ensures { result ≡ specs.grouped joint.now }
 #[total] pub fn plan_joints<level l>(joints: &[Joint]) -> Result<Vec<Trajectory>, Fault>
   where l >= 1, logic l
   ensures planned { specs.Planned joints.now result }
   ensures bounded { specs.Bounded joints.now result }
+  ensures kept { specs.Kept joints.now result }
 
 == rattle/joint_modes/src/lib.rt
 #![targets("x86_64-linux")]
@@ -42,8 +45,9 @@ from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], eqb, false, length
   , true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use value, Finite, Size, Scale, State3, Wellformed, Holds, exact, length-of, one,
-  infinity, over, six-jj, v-limit, v-target, a-target, p-start, v-start, Planned as Solved, Safe
+from Rattle.motion.specs use value, Always, Finite, Zero, Size, Scale, State3, Wellformed, Holds, exact,
+  length-of, one, infinity, over, six-jj, v-limit, v-target, a-target, p-start, v-start, Planned as Solved,
+  Safe
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.types use axes-Axis, input-Input, input-Control, Position, Velocity, input-Error,
   InvalidInput as Refused, TrajectoryDuration as Longer, sample-Trajectory
@@ -398,5 +402,41 @@ abbrev pub Bounded : List joints-Joint → Result (List sample-Trajectory) joint
 Bounded js (Ok trs) =
   All-slow js trs trs
 Bounded js (Err f) =
+  ⊤
+abbrev pub Keeps-own : input-Input → sample-Trajectory → Type 0
+Keeps-own i tr =
+  Always i tr
+  × (is-position i.control ≡ true → (value tr.af ≡ a-target i)
+  × (Zero (to_bits i.target.a)
+  ⊎ ((Q0 ≼ v-limit i)
+  × Size (v-target i) (v-limit i))))
+abbrev pub Keeps-as : joints-Mode → input-Input → sample-Trajectory → Type 0
+Keeps-as Off i tr =
+  Drifts i tr
+Keeps-as Time i tr =
+  Keeps-own i tr
+Keeps-as Line i tr =
+  Keeps-own i tr
+Keeps-as IfNecessary i tr =
+  Keeps-own i tr
+Keeps-as Independent i tr =
+  Keeps-own i tr
+abbrev pub Keeps : joints-Joint → sample-Trajectory → Type 0
+Keeps j tr =
+  Keeps-as j.mode j.input tr
+abbrev pub All-keep : List joints-Joint → List sample-Trajectory → Type 0
+All-keep [] [] =
+  ⊤
+All-keep [] (tr ∷ trs) =
+  ⊥
+All-keep (j ∷ js) [] =
+  ⊥
+All-keep (j ∷ js) (tr ∷ trs) =
+  Keeps j tr
+  × All-keep js trs
+abbrev pub Kept : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 0
+Kept js (Ok trs) =
+  All-keep js trs
+Kept js (Err f) =
   ⊤
 

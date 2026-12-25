@@ -1,0 +1,176 @@
+-- One answer: every result as a function of the arguments. These say which bits come back, and nothing about
+-- motions: that is what `Together` and `Straight` are for. Each names one value, so two calls with the same bits give
+-- the same bits. The estimates of src/guess.rt appear nowhere here.
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.multi_axis.types use solve-Error, InvalidInput, TrajectoryDuration
+from Rattle.position_jerk.specs use answered as answered-alone, quickest, unit, value
+from Rattle.ramps.specs.Search use greatest
+use Rattle.position_jerk.types as Alone
+from RattleFloats.Ieee use Float, eq, lt, neg
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use
+    Bool, Err, List, Ok, Result, [], cond, false, leb, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌||◌, ◌∷◌, ◌≤◌
+from native.Rat use leb as qleb, ltb as qltb
+from reals.Rational.Rat use nat, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+
+-- ---- As in specs/Lib.antt, which exports this file
+
+abbrev JointV : Type 0
+JointV = Float × Float × Float × Float
+
+abbrev ProfileV : Type 0
+ProfileV = Float × Float × Float × Float
+
+abbrev loose : ℚ → ℚ
+loose x = (𝟙 ⊞ nat 5 ⊠ unit) ⊠ x
+
+abbrev rise : ℚ → ℚ → ℚ
+rise r h = r ⊠ (r ⊞ h)
+
+abbrev path : ℚ → ℚ → ℚ → ℚ
+path r h c = rise r h ⊠ ((r ⊞ r) ⊞ (h ⊞ c))
+
+abbrev dur : ProfileV → ℚ
+dur p =
+    let r = val p.0 in
+    let h = val p.1 in
+    ((r ⊞ r) ⊞ (r ⊞ r)) ⊞ ((h ⊞ h) ⊞ val p.2)
+
+abbrev limit-of : ℕ → JointV → ℚ
+limit-of zero q = val q.1
+limit-of (suc zero) q = val q.2
+limit-of _ q = val q.3
+
+abbrev pub nil : Float
+nil = from_bits 0
+
+-- ---- The words that the searches find
+
+-- Whether x a ≤ b for every bound (a, b).
+abbrev pub under : ℚ → List (ℚ × ℚ) → Bool
+under x [] = true
+under x (c ∷ cs) = qleb (x ⊠ c.0) c.1 && under x cs
+
+abbrev pub bounds : List ((ℚ × ℕ × ℕ) × (ℚ × ℕ × ℕ)) → List (ℚ × ℚ)
+bounds [] = []
+bounds (c ∷ cs) = (c.0.0, c.1.0) ∷ bounds cs
+
+-- The largest word below `high` whose value meets every bound.
+abbrev pub highest : ℕ → List (ℚ × ℚ) → ℕ
+highest high cs = greatest high (λ n. under (value n) cs)
+
+-- The least word up to `high` whose value x has b ≤ x a.
+abbrev pub lowest : ℕ → ℚ → ℚ → ℕ
+lowest high a b = greatest high (λ n. qltb (value n ⊠ a) b) + 1
+
+-- ---- One axis
+
+abbrev pub size_of : Float → Float
+size_of x = cond (lt x nil) (neg x) x
+
+abbrev pub taken : Result ProfileV Alone.motion-Error → Bool
+taken (Err Alone.InvalidInput) = false
+taken _ = true
+
+abbrev pub sound : JointV → Bool
+sound q = is_finite (size_of q.0) && taken (answered-alone nil q.1 q.2 q.3)
+
+abbrev pub all_sound : List JointV → Bool
+all_sound [] = true
+all_sound (q ∷ qs) = sound q && all_sound qs
+
+-- 4741671816366391296 is the word of 1e9.
+abbrev pub largest_jerk : Float → Float → Float → JointV → Float
+largest_jerk r h c q =
+    from_bits (highest 4741671816366391296
+      [ (1 // (2 ^ 0), val q.3), (val r, loose (val q.2)), (rise (val r) (val h), loose (val q.1)),
+        (path (val r) (val h) (val c), val (size_of q.0)) ])
+
+abbrev pub signed_as : Float → Float → Float
+signed_as d k = cond (lt d nil) (neg k) k
+
+abbrev pub shaped : Float → Float → Float → JointV → ProfileV
+shaped r h c q = (r, h, c, signed_as q.0 (largest_jerk r h c q))
+
+-- ---- `straight`
+
+abbrev pub furthest : Float → List JointV → Float
+furthest best [] = best
+furthest best (q ∷ qs) = furthest (cond (lt best (size_of q.0)) (size_of q.0) best) qs
+
+abbrev pub line_bounds : ℕ → ℚ → List JointV → List (ℚ × ℚ)
+line_bounds which D [] = []
+line_bounds which D (q ∷ qs) = (val (size_of q.0), limit-of which q ⊠ D) ∷ line_bounds which D qs
+
+abbrev pub line_limit : ℕ → ℚ → List JointV → Float
+line_limit which D qs = from_bits (highest 4741671816366391296 (line_bounds which D qs))
+
+abbrev pub stopped : ProfileV
+stopped = (nil, nil, nil, nil)
+
+abbrev pub all_stopped : List JointV → List ProfileV
+all_stopped [] = []
+all_stopped (q ∷ qs) = stopped ∷ all_stopped qs
+
+abbrev pub all_shaped : Float → Float → Float → List JointV → List ProfileV
+all_shaped r h c [] = []
+all_shaped r h c (q ∷ qs) = shaped r h c q ∷ all_shaped r h c qs
+
+abbrev pub shared : List JointV → Result ProfileV Alone.motion-Error → Result (List ProfileV) solve-Error
+shared qs (Ok p) = Ok (all_shaped p.0 p.1 p.2 qs)
+shared qs (Err e) = Err TrajectoryDuration
+
+abbrev pub lined : List JointV → Float → Result (List ProfileV) solve-Error
+lined qs far =
+    cond (qleb (val far) 𝟘) (Ok (all_stopped qs))
+      (shared qs (quickest far (line_limit 0 (val far) qs) (line_limit 1 (val far) qs) (line_limit 2 (val far) qs)))
+
+abbrev pub some_joint : List JointV → Bool
+some_joint [] = false
+some_joint (_ ∷ _) = true
+
+abbrev pub straight_of : List JointV → Result (List ProfileV) solve-Error
+straight_of qs = cond (some_joint qs && all_sound qs) (lined qs (furthest nil qs)) (Err InvalidInput)
+
+-- ---- `together`
+
+abbrev pub alone : JointV → Result ProfileV Alone.motion-Error
+alone q = quickest (size_of q.0) q.1 q.2 q.3
+
+-- 4665729213955833856 is the word of 8192.
+abbrev pub stretched_to : Float → ℚ → ℚ → Float
+stretched_to x to own = cond (eq x nil) nil (from_bits (lowest 4665729213955833856 own (val x ⊠ to)))
+
+abbrev pub slowed_to : ℚ → JointV → ProfileV → ProfileV
+slowed_to to q p =
+    cond (qleb (dur p) 𝟘) stopped
+      (cond (qleb to (dur p)) (shaped p.0 p.1 p.2 q)
+        (shaped (stretched_to p.0 to (dur p)) (stretched_to p.1 to (dur p)) (stretched_to p.2 to (dur p)) q))
+
+abbrev pub all_slowed : ℚ → List JointV → List ProfileV → List ProfileV
+all_slowed to [] ps = []
+all_slowed to (q ∷ qs) [] = []
+all_slowed to (q ∷ qs) (p ∷ ps) = slowed_to to q p ∷ all_slowed to qs ps
+
+abbrev pub later : ℚ → ℚ → ℚ
+later t u = cond (qleb t u) u t
+
+abbrev pub after-one : Result ProfileV Alone.motion-Error → (ProfileV → Result (List ProfileV × ℚ) solve-Error)
+    → Result (List ProfileV × ℚ) solve-Error
+after-one (Err e) next = Err TrajectoryDuration
+after-one (Ok p) next = next p
+
+-- The profile of each axis alone, and the longest duration.
+abbrev pub gathered : List ProfileV → ℚ → List JointV → Result (List ProfileV × ℚ) solve-Error
+gathered own t [] = Ok (own, t)
+gathered own t (q ∷ qs) = after-one (alone q) (λ p. gathered (own ++ [ p ]) (later t (dur p)) qs)
+
+abbrev pub finished : List JointV → Result (List ProfileV × ℚ) solve-Error → Result (List ProfileV) solve-Error
+finished qs (Err e) = Err e
+finished qs (Ok s) = Ok (all_slowed s.1 qs s.0)
+
+abbrev pub together_of : List JointV → Result (List ProfileV) solve-Error
+together_of qs = cond (some_joint qs && all_sound qs) (finished qs (gathered [] 𝟘 qs)) (Err InvalidInput)

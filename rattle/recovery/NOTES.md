@@ -61,10 +61,25 @@ compared with its ideal value. `Pinned` alone would say nothing direct about the
   limits gets two zeros and the flag for falling. `Answer` reads the words only as numbers, and a wrong program that
   returns `−0.0` met it ([`tests/attacks/recovery`](../../tests/attacks/recovery/src/lib.rt)).
 
-Two things the contract leaves open. The flag of a hold from an acceleration limit, which has no ramp: it
-  changes nothing in the motion. And that the exact fastest
-recovery of the ramp-and-hold form is unique: it is, the checker compares with the one of the spec's table, and
-the contract only says that the returned phases are the rounding of one.
+One thing `Answer` leaves open is that the exact fastest recovery of the ramp-and-hold form is unique: it is, the checker
+compares with the one of the spec's table, and `Answer` only says that the returned phases are the rounding of one.
+It also leaves open the flag of a hold from an acceleration limit, which has no ramp: it changes nothing in the motion.
+
+**One result per input.** The clause `exact` closes both as far as the bits go: the result is `specs.answered` of the
+seven words ([`specs/One.antt`](specs/One.antt)), refusals and the flag included. It says which bits come back from this
+version, and nothing about motions. The proof ([`proofs/One.antt`](proofs/One.antt)) starts from `Falls`, `Stays` and
+`Fallen`, the clauses of the private functions, and shows that one result meets them. For a search that is so because the value of a
+binary64 word grows with the word: the test holds up to one word and fails after it, so one word fits `Bracket`, and
+the floating-point guess drops out. `search` therefore requires that the factor of the word is not negative, and
+`descend` the signs of the limits. [`tests/attacks/recovery`](../../tests/attacks/recovery/src/attack.rt) keeps a
+program with the other flag, which met `Answer`.
+
+**Steps.** `search` returns the number of its probes beside the word, with the clauses `count` (it is the number that the
+probe rule takes to that word) and `most`: at most 93. The proof is the shared one of
+[`ramps`](../ramps/lemmas/Search.antt). `recover` runs at most two searches and drops the counts.
+That the count is the work done is read from the body, which adds one per call and has no loop. The body changed for
+this by one addition per probe. **The work of one probe has no proved bound**: it decodes a word, multiplies, adds and compares
+exact numbers of `ramps`, whose loops run over limbs that no contract counts.
 
 ### The proof
 
@@ -175,6 +190,9 @@ Results on the built binary, with exact fractions and exact signs of `p + q√x`
   form of the spec within `gap` (`Pinned`), the bound of `Fastest`, and that the printed end state is the binary64
   replay.
 - 200,080 cases of another seed (`cases 200000 7`): none wrong.
+- After the clauses `exact` and `most` were added: the same output bytes as the program before on the 20,080 cases, on the
+  200,080 of the other seed, and on 200,000 cases with excesses down to `5e-324` next to limits near `1e9` and `1e-6`, on which the
+  checker finds none wrong.
 - The 23 unit tests of the checker pass. They hold the wrong answers of the review as planted faults, time moved
   between the ramp and the hold, and for the comparison with Ruckig: empty, missing, repeated and malformed rows,
   runs that are all errors, a trajectory within the limits before the least time, and excesses on the wrong scale.

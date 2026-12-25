@@ -2,7 +2,7 @@
 
 use position_jerk::motion::{run_case, Error, Profile};
 
-ghost { from Rattle.position_jerk.specs use Answer };
+ghost { from Rattle.position_jerk.specs use Answer, Arrives };
 
 #[total]
 pub fn stands_still<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, Error>
@@ -39,6 +39,24 @@ pub fn stops_short<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, E
     }
 }
 
+#[total]
+pub fn signed_zero<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures answer { Answer d v a j result }
+    ensures arrives { Arrives d j result }
+{
+    match run_case(d, v, a, j) {
+        Ok(p) => {
+            if d.to_bits() == 0 {
+                Ok(Profile { r: p.r, h: p.h, c: p.c, k: -0.0 })
+            } else {
+                Ok(p)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
 #[test]
 fn does_not_move() {
     let p = stands_still(9e-9, 1.0, 1.0, 1e-6);
@@ -49,4 +67,12 @@ fn does_not_move() {
 fn stops_before_the_target() {
     let p = stops_short(8e-7, 1.0, 1.0, 1.0);
     assert!(matches!(p, Ok(q) if q.k == 0.99));
+}
+
+#[test]
+fn gives_other_bits() {
+    let p = signed_zero(0.0, 1.0, 1.0, 1.0);
+    let q = run_case(0.0, 1.0, 1.0, 1.0);
+    assert!(matches!(p, Ok(x) if x.k == 0.0 && x.k.to_bits() != 0));
+    assert!(matches!(q, Ok(x) if x.k.to_bits() == 0));
 }

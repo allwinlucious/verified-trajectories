@@ -27,7 +27,8 @@ range and relative bounds.
 `motion.plan_joints`) takes up to 32 joints from C and Python. Each has its own input, as for `plan` (control by position
 or by velocity, current state, target, limits), and **one** mode. Off is a mode, not a second setting, so no setting is
 ever ignored because of another one. The answer has one trajectory for each joint, in the same order, all starting at the
-same instant. It is a layer over `plan` and `plan_axes` and finds no motion of its own.
+same instant. It is a layer over `plan` and `plan_axes` and finds no motion of its own. The loop that calls it once per
+control cycle is [many-axes-loop.md](many-axes-loop.md).
 
 | Mode | Python, C | What it promises |
 |---|---|---|

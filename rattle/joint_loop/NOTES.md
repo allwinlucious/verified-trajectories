@@ -1,0 +1,103 @@
+# The online control loop, for several joints
+
+[Specification](../../spec/many-axes-loop.md)
+
+`update` is called once per control cycle with up to 32 joints, each with an input as for `plan` and a mode. It returns the state to
+command for each of them. `protective_stop` makes every joint brake whatever the input says, until `release`.
+
+## How it works
+
+- `src/several.rt`: a `Controller` holds for each joint its request, its trajectory and its own count of cycles (`Held`).
+- In each cycle `follows` decides whether anything changed. If not, `follow` takes every motion one cycle on. Each joint is followed by the
+  one-joint loop ([`controller`](../controller/NOTES.md)), as that follows a stop: without reading an input.
+- If something changed, `calculate` asks `plan_joints` ([`joint_modes`](../joint_modes/NOTES.md)) for the joints that do not keep their motion,
+  puts the answers between the motions that are kept (`weave`), and compares the speed of every joint with its limit until each other
+  one ends (`first_leaves`), exactly.
+- `protective_stop` asks `stop` of [`motion`](../motion/) for each joint by itself.
+- The interfaces are [`rattle/ffi/src/joints_online.rt`](../ffi/src/joints_online.rt) (C,
+  [`include/motion_joints_controller.h`](../../include/motion_joints_controller.h)) and
+  [`python/motion/joints_controller.py`](../../python/motion/joints_controller.py).
+
+**Which joints keep their motion.** A plan from the commanded state starts at a rounded state and can take longer than what was left of the old
+one. So planning a joint again without need can keep it from ever arriving. Here a joint that did not change is never planned again because of
+others, unless it is in a group of which one changed: those are to arrive together.
+
+**What `replan` would change** (the one-joint call that keeps the rest of a motion unless a new one is strictly shorter; it is not connected). The loop does not
+need it to arrive: it never plans a joint again whose request is unchanged and whose commanded state came back. To get a shorter motion where there is one:
+
+- Putting it in the place of `plan_joints` in `calculate` does nothing. `replan` keeps a rest only for an unchanged request, and `keeps` has taken those joints out before.
+- It belongs in the choice itself (`follows`, `keeps` and `asked` in `src/several.rt`), for the unchanged joints outside the group.
+- Its answer "keep" has to leave the trajectory and the count as they are. `weave` starts every planned joint at count 0.
+- `replan` accepts a held motion only if the state is its sample at the rounded `(double)count * cycle`. This loop commands the sample at the exact `k·δ`, and with
+  `δ = 0.001` the two can differ in the last bit, so `replan` would plan afresh. It needs a variant on the exact time.
+- A group needs one decision for all of its joints, or they do not arrive together.
+- `first_leaves` stays after it, since a shorter motion of one joint changes how long the others hold.
+- In the contract it changes `keeps`, `asked`, `woven`, `Woven` and `Uncalculated` in [`specs/Lib.antt`](specs/Lib.antt), then `Goes-on` and the theorems over many cycles, the wrong
+  answer `no-replan` in [`tests/attacks/joint_loop`](../../tests/attacks/joint_loop/proofs/Refused.antt), and `Model.keeps` in the checker.
+
+**Threads.** A call copies the controller, computes and writes it back, so calls on one controller must not overlap, or a stop is lost. The Python wrapper has a lock; C callers
+have [two ways](../../spec/many-axes-loop.md#the-protective-stop).
+
+**Memory.** The loop itself allocates nothing: every list is an array of 32 in the caller's memory or on the stack. Two things that it calls do. `sample_cycle` and
+`ended` hold exact numbers on the heap in every cycle, as in the one-joint loop, and so does the comparison of the speeds when it plans. That goes away with a
+[`ramps`](../ramps/) without a heap. `plan_joints` returns a list, only in a cycle that plans.
+
+## What is proved
+
+[`specs/Lib.antt`](specs/Lib.antt) states it; the build fails without the proofs, and there are no axioms or unproved modules.
+
+- Every function is total: no input and no contents of the memory make a call panic or hang.
+- `Updates`: a call plans exactly when something changed, and which joints. The planned ones have an answer of `plan_joints` with all
+  of its contract, the others the motion that they had (`Woven`). No joint of the result passes its speed limit before another ends (`First-leaves`).
+- `Followed`: every answer is the state of the joint's motion at the exact time `(k + 1)·δ`, each value rounded toward zero, with `k` the joint's own count.
+- An error has one of the stated causes, the joint it names is a cause, and the controller is what it was.
+- For a controller that `controller` made and only these calls changed (`Sound`): every commanded state of a joint that is not off keeps `a_max`, and in position control `v_max` until the
+  last joint has ended, both with `2·10⁻¹²` of relative room, also when the motions come from different calculations (`Limited`). A
+  joint that has finished is at its target (`Arrived`).
+- `Stopped`: every joint gets its own stop, also one that is off. It is refused only if a joint cannot stop by itself, never because of what
+  they are together.
+- Over any number of cycles, from these contracts alone ([`proofs/Runs.antt`](proofs/Runs.antt)): `one-motion`, a joint that keeps its motion gets the samples of that
+  one motion at `δ, 2δ, …` whatever happens to the others, so it finishes on time; and `stop-keeps`, after a stop from states within the
+  limits every joint keeps `|a| ≤ a_max` and `|v| ≤ v_max` exactly, for any inputs, until the release.
+- Each C function gives this answer for the controller that the caller's memory stands for, and refuses memory that stands for none
+  ([`rattle/ffi/specs/JointsOnline.antt`](../ffi/specs/JointsOnline.antt)).
+
+[`tests/attacks/joint_loop`](../../tests/attacks/joint_loop/proofs/Refused.antt) proves for every program that wrong answers of eight kinds do not meet this
+contract. No wrong program that meets it was found.
+
+- Also over any number of cycles ([`proofs/Passed.antt`](proofs/Passed.antt)): a caller that passes the commanded states back and changes nothing else gets the samples of one
+  calculation, the planning call included (`always-follows`, `one-calculation`, `from-the-plan`), and a joint outside the group gets those of one motion if only
+  its own state is passed back (`alone-back`).
+
+Not proved: that a joint of a group goes on over many cycles while joints outside of the group change and its states are passed back (each call is proved, and `one-motion` covers
+many if the whole group is unchanged in each, `Goes-on`); anything across a change of the input, as for one joint; which joint is named if several are a cause (the program names the first); the header
+and the Python wrapper, which are written by hand and tested.
+
+## Not there
+
+- A group of which a joint moves cannot be planned: `CommonDuration`. So a target of a group in motion cannot be changed yet. It can be stopped.
+- A joint that keeps its motion gets no faster one when its limits stay and others change. A change of its own request always plans.
+- A stop along the path, or one in which the joints come to rest together.
+
+## Tests
+
+[`tests/check_joint_loop.py`](../../tests/check_joint_loop.py) has the loop a second time, in Python and from the spec alone, and compares every state, time, flag, error and named
+joint bit for bit: 900 random sessions with 24,621 answered cycles, 1,043 stops, 365 releases (57 of them before the joints were at rest) and 2,379 errors of `update`, 0 differences. 32 joints
+with a group, an error of the last one, a new target of the first and a stop are compared too. An error changed no bit of
+the memory. In 2,430 of the cycles some joints were planned while others kept their motions. 3,000 more calls ran on memory that no call wrote.
+[`tests/test_joint_loop_checker.py`](../../tests/test_joint_loop_checker.py) shows that the checker refuses eleven loops with one mistake each.
+Ruckig is not compared here: the motions are those of `plan_joints`, which are.
+
+## Time per call
+
+Median and 99th percentile in µs of single calls of the C interface, on a shared PC (AMD Ryzen 7 9850X3D, 2026-12-24, other work running). One set of limits, a group that moves from rest
+to rest and one independent joint; 60 calls that plan all, 6,000 of each other kind of `update`.
+
+| Joints | plan all | follow | plan one, the others go on | `protective_stop`, median |
+|---:|---:|---:|---:|---:|
+| 1 | 5.5, 68 | 3.5, 6.9 | | 1.6 |
+| 3 | 18, 33 | 8.2, 25 | 14, 44 | 1.7 |
+| 6 | 31, 108 | 15, 39 | 22, 54 | 1.9 |
+| 32 | 141, 310 | 75, 137 | 90, 178 | 4.5 |
+
+These are measurements of a few motions, not a bound. Every call copies the caller's 6.4 kB twice.

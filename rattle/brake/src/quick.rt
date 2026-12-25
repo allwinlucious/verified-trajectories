@@ -20,6 +20,7 @@ const NEAR_CAP: f64 = 0.9999999999999994; // 1 - 5 * 2^-53
 fn reaches(b: f64, d1: f64, a_max: f64, j: f64) -> bool
     requires { specs.magnitude b 9 × specs.allowed_limit a_max × specs.allowed_limit j × specs.magnitude d1 4 }
     ensures { result ≡ true → specs.Reaches b d1 a_max j }
+    ensures exact { result ≡ specs.reaches_of (specs.plain b) (specs.plain d1) (specs.plain a_max) (specs.plain j) }
 {
     let gain = j * d1;
     let gain_low = j.mul_add(d1, -gain);
@@ -42,6 +43,7 @@ fn reaches(b: f64, d1: f64, a_max: f64, j: f64) -> bool
 #[total]
 fn profile(up: bool, j: f64, d1: f64, d2: f64, d3: f64) -> Profile
     ensures { specs.Phases up j d1 d2 d3 result }
+    ensures exact { result ≡ specs.profile_of up j d1 d2 d3 }
 {
     let cut = if up { j } else { -j };
     Profile { d1, j1: cut, d2, j2: 0.0, d3, j3: -cut, d4: 0.0, j4: 0.0 }
@@ -53,6 +55,7 @@ fn profile(up: bool, j: f64, d1: f64, d2: f64, d3: f64) -> Profile
 pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profile>
     requires { specs.Inputs v0 a0 v_max a_max j }
     ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
+    ensures exact { result ≡ specs.attempted v0 a0 v_max a_max j }
 {
     // Work in the coordinates whose first jerk is positive. There the initial acceleration is b,
     // and the square of the peak acceleration is x + y, two products with their rounding errors.
@@ -82,6 +85,7 @@ pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profi
     let need = if hold > 0.0 { hold } else { 0.0 };
     let d2 = need / slope;
     let d3 = p / j;
+    prove! { specs.Proposed v0 a0 v_max a_max j up (specs.plain x) (specs.plain x_low) (specs.plain y) (specs.plain y_low) (specs.plain b) (specs.plain q) (specs.plain p) (specs.plain d1) (specs.plain d2) (specs.plain d3) };
 
     // From about 2e7 m/s on, one rounding of a phase time can move the end by 1e-8 m/s.
     if p <= 2e7 && q <= 2e7 * j && sound(b, q, v_max, a_max, j, false, d1, d2, d3) {
@@ -93,6 +97,7 @@ pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profi
     let over = (x - y) + (x_low - y_low);
     let tiny = y * 1e-30;
     let turns = (1e-200 <= y) & (tiny <= over);
+    prove! { specs.Weighed v0 a0 v_max a_max j up turns (specs.plain x) (specs.plain x_low) (specs.plain y) (specs.plain y_low) (specs.plain b) (specs.plain q) (specs.plain over) (specs.plain tiny) };
     // The other first jerk is the right one, or q is too small next to b * b for floats. `stop` has a path for both.
     if (q < b * b * 1e-14) | ((0.0 < b) & (over < -tiny)) {
         return None;
@@ -111,6 +116,7 @@ pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profi
 fn sound(b: f64, q: f64, v_max: f64, a_max: f64, j: f64, turns: bool, d1: f64, d2: f64, d3: f64) -> bool
     requires { specs.magnitude b 9 × IsFinite q × specs.allowed_limit v_max × specs.allowed_limit a_max × specs.allowed_limit j }
     ensures { result ≡ true → specs.Sound b q v_max a_max j turns d1 d2 d3 }
+    ensures exact { result ≡ specs.sound_of (specs.plain b) (specs.plain q) (specs.plain v_max) (specs.plain a_max) (specs.plain j) turns (specs.plain d1) (specs.plain d2) (specs.plain d3) }
 {
     let p = j.mul_add(d1, b);
     let hold = (-p).mul_add(p, q);
@@ -146,6 +152,7 @@ fn sound(b: f64, q: f64, v_max: f64, a_max: f64, j: f64, turns: bool, d1: f64, d
 fn slow(up: bool, v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> Option<Profile>
     requires { specs.Inputs v0 a0 v_max a_max j }
     ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
+    ensures exact { result ≡ specs.slow_of up v0 a0 v_max a_max j (specs.plain d1) (specs.plain d2) (specs.plain d3) }
 {
     let v = if up { v0 } else { -v0 };
     let b = if up { a0 } else { -a0 };
@@ -163,6 +170,7 @@ fn slow(up: bool, v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2:
 fn exact(v: f64, b: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> bool
     requires { IsFinite v × IsFinite b × IsFinite v_max × IsFinite a_max × IsFinite j × IsFinite d1 × IsFinite d2 × IsFinite d3 × 𝟘 ≼ val d1 × 𝟘 ≼ val d2 × 𝟘 ≼ val d3 }
     ensures { result ≡ true → specs.Landing (nat 4) (nat 10) (val v) (val b) (val v_max) (val a_max) (val j) (val d1) (val d2) (val d3) }
+    ensures exact { result ≡ specs.landed (val v) (val b) (val v_max) (val a_max) (val j) (val d1) (val d2) (val d3) }
 {
     let jerk = decode(j.to_bits());
     let cap = decode(a_max.to_bits());

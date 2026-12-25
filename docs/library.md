@@ -25,7 +25,8 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 
 The same move in [Python](../examples/library/move.py), [C++](../examples/library/move.cpp) and
 [Rust](../examples/library/move.rs), and the same control loop in [Python](../examples/library/loop.py),
-[C++](../examples/library/loop.cpp) and [Rust](../examples/library/loop.rs). This builds and runs them all and checks
+[C++](../examples/library/loop.cpp) and [Rust](../examples/library/loop.rs). There is one for several joints too
+([Python](../examples/library/joints.py), [C++](../examples/library/joints.cpp), [Rust](../examples/library/joints.rs)). This builds and runs them all and checks
 that the three languages print the same numbers, as CI does:
 
 ```sh
@@ -36,9 +37,10 @@ docker compose -f examples/docker-compose.yml run --rm library examples/library/
   `build/libmotion.so`. For your own script:
   `docker compose run --rm -e PYTHONPATH=python rattle python3 your_script.py`.
 - **C and C++:** include [`include/motion.h`](../include/motion.h), or
-  [`include/motion_controller.h`](../include/motion_controller.h) for the control loop, and link the shared library.
+  [`include/motion_controller.h`](../include/motion_controller.h) for the control loop, or
+  [`include/motion_joints_controller.h`](../include/motion_joints_controller.h) for that of several joints, and link the shared library.
 - **Rust:** the same C interface, with its structs and functions declared by hand, as the example does. Code written
-  in Rattle depends on `//motion` or `//controller` instead.
+  in Rattle depends on `//motion`, `//controller` or `//joint_loop` instead.
 
 ## Why an input is refused
 
@@ -97,6 +99,20 @@ while True:
 - `controller.stop(v_max, a_max, j_max)` is the protective stop: from the next `update` on, the axis brakes to rest
   whatever the input says, until `controller.release()`. `motion.stop(state, ...)` gives the same stop as a trajectory.
   During a stop the arguments of `update` are not read, so they may be anything, `None` or a null pointer included.
+- `stop` and `release` may be called from any thread, also during an `update`: the Python controllers have a lock. The C functions have none, and there **calls on one
+  controller must not overlap**: an `update` writes the whole controller back at its end, so a stop from another thread during it would be lost. In C, set an atomic flag in
+  that thread, and let the control loop call the stop:
+
+  ```c
+  static atomic_int stop_wanted;             /* any thread: atomic_store(&stop_wanted, 1); */
+
+  /* once per cycle, in the one thread that calls the controller: */
+  if (atomic_load(&stop_wanted) && motion_controller_stop(&controller, &limits) == MOTION_OK)
+      atomic_store(&stop_wanted, 0);         /* refused: it is asked again in the next cycle, so handle that */
+  motion_controller_update(&controller, &input, &output);
+  ```
+
+  Or hold one lock around every call on the controller. The same holds for the loop for several joints below.
 - An error leaves the controller as it was. In particular a `stop` that raises does not stop. It raises for a limit
   out of range, `v_max` too.
 
@@ -155,6 +171,33 @@ acceleration and would pass its speed limit before the last joint ends, the erro
 caused it, from 0 on, or `None` if only the group as a whole did. The
 [spec](../spec/many-axes-modes.md#the-first-version) has the exact rules.
 
+### Once per control cycle
+
+A `JointController` does for such a list of joints what `Controller` does for one:
+
+```python
+controller = motion.JointController(cycle=0.001)
+while True:
+    output = controller.update(arm)
+    # command output.joints[i].state, and pass each one back:
+    arm = [joint._replace(current=one.state) for joint, one in zip(arm, output.joints)]
+    if output.finished:
+        break
+```
+
+- A joint that is passed back unchanged keeps its motion, also while others are planned again. So one joint can follow a target that moves in
+  every cycle, and the others still arrive on time. The joints that arrive together are the exception: if one of them changes, all of them are planned again.
+- With another number of joints than in the cycle before, every joint is planned again.
+- Such a group cannot be planned again while one of its joints moves, so a new target for it then raises `motion.CommonDuration`. The old motions go on if the old
+  joints are passed again.
+- `controller.stop([(v_max, a_max, j_max), ...])`, one entry for each joint, brakes every joint to rest by itself, also those that are off and
+  a group in motion, whatever `update` gets, until `controller.release()`. The joints do not come to rest at the same time, and leave a line.
+- A joint that is off counts as finished from the first cycle on, also while it goes on moving. So the loop above, which ends when `output.finished` is true, can end with
+  such a joint in motion.
+- An error leaves the controller as it was, and its `joint` says which joint caused it. A `stop` that raises stops **no** joint.
+
+The [spec](../spec/many-axes-loop.md) has the exact rules.
+
 ## What is proved
 
 For every motion that `plan` returns (the `safe` contract of
@@ -200,12 +243,16 @@ For joints with modes, [`specs.Planned`](../rattle/joint_modes/specs/Lib.antt) s
 controlled by position keeps its speed limit, with `2·10⁻¹²` of relative room, until the last one ends
 ([notes](../rattle/joint_modes/NOTES.md)).
 
+For the loop of several joints it is proved which joints are planned in a cycle, that every other one keeps its motion and so ends on time, that a caller who passes the
+commanded states back gets the samples of one plan, that every commanded state of a joint that is not off keeps the limits as above, also between motions that were planned at different times, that an error changes nothing, and that a stop from states within
+the limits keeps every joint's `a_max` and `v_max` exactly ([notes](../rattle/joint_loop/NOTES.md#what-is-proved)).
+
 ## What is missing
 
 - **No position limits, collision checks or waypoints.** With several joints, nothing but `line=True` says where they go on
   the way.
-- **Joints that arrive together start and end at rest.** Any other such group is `CommonDuration`. The [control loop](#once-per-control-cycle) and its protective stop are for one
-  joint, and nothing is proved about the step from one motion to the next when the input changes.
+- **Joints that arrive together start and end at rest.** Any other such group is `CommonDuration`, so in the control loop such joints get no
+  new target while they move. Nothing is proved about the step from one motion to the next when the input changes.
 - **A state past a limit is refused**, apart from the relative `10⁻¹²` above. The solver for the way back,
   [`recovery`](../rattle/recovery/NOTES.md), is proved and not in the library yet.
 - **The limits are the same in both directions.** The mathematics for limits per direction is proved in Lean
@@ -227,7 +274,8 @@ Using the library adds things that you have to trust on top of the [proofs](trus
 - the step that makes `libmotion.so` (`rattle_join`): it compiles the proved crates again, as one and optimized, and the
   compiler says of that machine code that no theorem covers it. The proofs are about the source and its contracts
 - the hand-written headers ([`motion.h`](../include/motion.h),
-  [`motion_controller.h`](../include/motion_controller.h)) and [Python wrapper](../python/motion/), and the Rust
+  [`motion_controller.h`](../include/motion_controller.h),
+  [`motion_joints_controller.h`](../include/motion_joints_controller.h)) and [Python wrapper](../python/motion/), and the Rust
   declarations that a Rust caller writes
 - the pointers and structs that a caller passes in: the contracts of the [C functions](../rattle/ffi/src/) say that
   each gives the library's answer, but take it as given that the pointers keep to the rules at the top of the header

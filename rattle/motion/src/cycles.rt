@@ -14,44 +14,56 @@ use crate::sample::{Trajectory, at, phase, toward, wellformed};
 fn moment(count: u64, cycle: u64) -> D
     ensures { result.0 ≡ specs.moment count cycle }
     ensures size { result.1 ≤ 1074 }
+    ensures limbs { result.2 ≤ 19 }
 {
     times(&constant(count, 0), &decode(cycle))
 }
 
-// The state at the time count · cycle, each value rounded toward zero.
+// The state at the time count · cycle, each value rounded toward zero, and the number of words that its searches try, as
+// for `sample`: at most 600 in every cycle.
 #[total]
-fn read(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Error>
-    ensures { specs.SampledCycle tr.now count cycle result }
+fn read(tr: &Trajectory, count: u64, cycle: f64) -> (Result<State, Error>, u64)
+    ensures { specs.SampledCycle tr.now count cycle result.0 }
+    ensures most { result.1 ≤ 600 }
 {
     if !wellformed(tr) {
-        return Err(Error::InvalidInput);
+        return (Err(Error::InvalidInput), 0);
     }
     let bits = cycle.to_bits();
     if !finite(bits) {
-        return Err(Error::InvalidInput);
+        return (Err(Error::InvalidInput), 0);
+    }
+    let quick = crate::near::state_at(tr, count, cycle);
+    let before = quick.1;
+    if let Some(state) = quick.0 {
+        return (Ok(state), before);
     }
     if !at_most(&constant(0, 0), &decode(bits)) {
-        return Err(Error::InvalidInput);
+        return (Err(Error::InvalidInput), before);
     }
     let j = decode(tr.j);
     if at_most(&j, &constant(0, 0)) {
-        return Err(Error::InvalidInput);
+        return (Err(Error::InvalidInput), before);
     }
     let time = moment(count, bits);
     let end = at(tr, &j, &time);
-    let a = match toward(&end.0, &constant(1, 0)) {
+    let got_a = toward(&end.0, &constant(1, 0));
+    let got_v = toward(&end.1, &j);
+    let got_p = toward(&end.2, &times(&constant(6, 0), &times(&j, &j)));
+    let tried = before + got_a.1 + got_v.1 + got_p.1;
+    let a = match got_a.0 {
         Some(x) => x,
-        None => return Err(Error::InvalidInput),
+        None => return (Err(Error::InvalidInput), tried),
     };
-    let v = match toward(&end.1, &j) {
+    let v = match got_v.0 {
         Some(x) => x,
-        None => return Err(Error::InvalidInput),
+        None => return (Err(Error::InvalidInput), tried),
     };
-    let p = match toward(&end.2, &times(&constant(6, 0), &times(&j, &j))) {
+    let p = match got_p.0 {
         Some(x) => x,
-        None => return Err(Error::InvalidInput),
+        None => return (Err(Error::InvalidInput), tried),
     };
-    Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) })
+    (Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried)
 }
 
 /// The state at the time count · cycle, each value rounded toward zero. It refuses words that are not a
@@ -61,8 +73,9 @@ pub fn sample_cycle(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Er
     ensures exact { specs.SampledCycle tr.now count cycle result }
     ensures bounds { specs.CycleBounds tr.now count cycle result }
     ensures arrives { specs.CycleArrives tr.now count cycle result }
+    ensures only { (r : _) → specs.SampledCycle tr.now count cycle r → r ≡ result }
 {
-    read(tr, count, cycle)
+    read(tr, count, cycle).0
 }
 
 /// Whether the motion has ended by the time count · cycle, compared exactly.
@@ -71,6 +84,9 @@ pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> bool
     ensures { result ≡ true → specs.Ended tr.now count cycle }
     ensures back { result ≡ false → specs.Underway tr.now count cycle }
 {
+    if let Some(known) = crate::near::ended(tr, count, cycle) {
+        return known;
+    }
     let t0 = phase(tr, 0).0;
     let t1 = plus(&t0, &phase(tr, 1).0);
     let t2 = plus(&t1, &phase(tr, 2).0);

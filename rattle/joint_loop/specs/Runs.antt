@@ -1,0 +1,113 @@
+-- The loop over any number of cycles, from the contract of `update` alone.
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use List, Ok, Some, [], eqb, false, length, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from Rattle.controller.specs use Answers, Clock, is-first
+from Rattle.controller.types use control-Output
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_loop.specs use Calculated, Each, Updates, Within, current, follows, is-stopping, keeps, stays, unchanged
+from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
+from Rattle.joint_modes.specs use Planned
+from Rattle.joint_modes.types use Independent, Off, joints-Joint
+from Rattle.motion.specs use value, Ended, SampledCycle, Size, Underway
+from Rattle.motion.types use input-Limits, input-State, sample-Trajectory
+from native.List use get_elem?
+
+-- N calls, numbered from 0, that each answer: c n is the controller before call n, i n the joints, out n the answer.
+abbrev pub Run : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) → Type 1
+Run N c i out =
+    (n : ℕ) → n < N
+    → Updates (c n) (i n) (c (n + 1)) (Ok (out n)) × Each (c (n + 1)) (Ok (out n)) (Within (c (n + 1)).cycle)
+
+-- Joint k goes on with the motion that it has: nothing is planned in this call, or it keeps its motion while others are planned.
+abbrev pub Goes-on : ℕ → several-Controller → List joints-Joint → Type 0
+Goes-on k c js =
+    (follows c js ≡ true)
+    ⊎ ((h : several-Held) × (j : joints-Joint) × (get_elem? c.held k ≡ Some h) × (get_elem? js k ≡ Some j)
+       × (keeps (current c js) (stays c js) h j ≡ true))
+
+-- The answer at the time m·δ of the motion tr. From its second one on it is not new: no call plans a motion again that goes on.
+abbrev pub Samples : sample-Trajectory → ℕ → Float → control-Output → Type 0
+Samples tr m δ o =
+    SampledCycle tr m δ (Ok o.state) × (o.finished ≡ true → Ended tr m δ) × (o.finished ≡ false → Underway tr m δ) × Clock m δ o.time
+    × (1 < m → o.new_calculation ≡ false)
+
+-- Joint k has the motion tr, planned m cycles ago.
+abbrev pub Holding : ℕ → sample-Trajectory → ℕ → Float → several-Controller → Type 0
+Holding k tr m δ c =
+    (k < c.size) × (c.cycle ≡ δ) × ((h : several-Held) × (get_elem? c.held k ≡ Some h) × (h.trajectory ≡ tr) × (h.count ≡ m))
+
+-- Then its next answers are the samples of that motion at (m + 1)·δ, (m + 2)·δ, …, whatever the other joints do. In particular
+-- it has finished from the first of these times on that is not before the end of tr.
+abbrev pub One-motion : ℕ → ℕ → sample-Trajectory → ℕ → Float → (ℕ → several-Output) → Type 0
+One-motion N k tr m δ out =
+    (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Samples tr (m + n + 1) δ o
+
+-- ---- Passing the commanded states back.
+
+-- The joint j with the commanded state s passed back as its current state.
+abbrev pub returned : joints-Joint → input-State → joints-Joint
+returned j s = record {
+    mode = j.mode;
+    input = record { control = j.input.control; current = s; target = j.input.target; limits = j.input.limits; };
+  }
+
+-- The same for every joint, with its answer in os.
+abbrev pub back : List joints-Joint → List control-Output → List joints-Joint
+back [] os = []
+back (j ∷ js) [] = []
+back (j ∷ js) (o ∷ os) = returned j o.state ∷ back js os
+
+-- No number that `unchanged` compares is a NaN: only a NaN differs from itself.
+abbrev pub Comparable : List joints-Joint → Type 0
+Comparable js = (k : ℕ) (j : joints-Joint) → get_elem? js k ≡ Some j → unchanged j j ≡ true
+
+-- N calls that each answer, where the caller passes the commanded states back and changes nothing else. They do not begin during a stop,
+-- which has motions of its own. (A controller has 32 places: that is its type.)
+abbrev pub Passed-back : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) → Type 1
+Passed-back N c i out =
+    ((n : ℕ) → n < N → Updates (c n) (i n) (c (n + 1)) (Ok (out n)))
+    × (length (c 0).held ≡ 32) × (is-stopping (c 0).mode ≡ false)
+    × Comparable (i 0)
+    × ((n : ℕ) → n + 1 < N → i (n + 1) ≡ back (i n) (out n).joints)
+
+-- Then every call after the first one follows. If the first one plans, all the answers are of the one calculation `base` that it made: for each
+-- joint k the samples of one motion h at δ, 2δ, 3δ, … after those that h has had, if it was kept, and only the first call calculates.
+abbrev pub One-calculation : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) → Type 1
+One-calculation N c i out =
+    (base : several-Controller) × Calculated (c 0) (i 0) base
+    × ((n : ℕ) → n < N → (out n).new_calculation ≡ is-first n)
+    × ((k : ℕ) → k < length (i 0) → (h : several-Held) × (get_elem? base.held k ≡ Some h)
+       × ((n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o)
+          × Answers h.trajectory (h.count + n + 1) (c 0).cycle (is-first n && eqb h.count 0) o))
+
+-- If the first call has no motion to keep, as the first one of all or after a release, there is one answer `trs` of plan_joints for the first
+-- list of joints, and the answers for joint k are the samples of its trajectory at δ, 2δ, 3δ, ….
+abbrev pub From-the-plan : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) → Type 1
+From-the-plan N c i out =
+    (trs : List sample-Trajectory) × Planned (i 0) (Ok trs)
+    × ((k : ℕ) → k < length (i 0) → (tr : sample-Trajectory) × (get_elem? trs k ≡ Some tr)
+       × ((n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o)
+          × Answers tr (n + 1) (c 0).cycle (is-first n) o))
+
+-- N calls that each answer, in which joint k is independent or off and only its commanded state is passed back, while the other joints may change
+-- in any way. Their number stays.
+abbrev pub Alone-back : ℕ → ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) → Type 1
+Alone-back N k c i out =
+    ((n : ℕ) → n < N → Updates (c n) (i n) (c (n + 1)) (Ok (out n)))
+    × ((n : ℕ) → n < N → length (c n).held ≡ 32) × (is-stopping (c 0).mode ≡ false)
+    × ((j : joints-Joint) × (get_elem? (i 0) k ≡ Some j) × ((j.mode ≡ Independent) ⊎ (j.mode ≡ Off)) × (unchanged j j ≡ true))
+    × ((n : ℕ) → n + 1 < N → length (i (n + 1)) ≡ length (i n))
+    × ((n : ℕ) → n + 1 < N → (j : joints-Joint) → get_elem? (i n) k ≡ Some j → (o : control-Output) → get_elem? (out n).joints k ≡ Some o
+       → get_elem? (i (n + 1)) k ≡ Some (returned j o.state))
+
+-- Then all its answers are the samples of one motion, from the first call on: the one that it had, or the one of the calculation in that call.
+abbrev pub Alone-motion : ℕ → ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → several-Output) → Type 1
+Alone-motion N k c i out =
+    (tr : sample-Trajectory) × (m : ℕ)
+    × (◌⊎◌ {0, 1} (Holding k tr m (c 0).cycle (c 0)) ((base : several-Controller) × Calculated (c 0) (i 0) base × Holding k tr m (c 0).cycle base))
+    × One-motion N k tr m (c 0).cycle out
+
+-- The state is within the limits, exactly.
+abbrev pub Within-limits : input-Limits → input-State → Type 0
+Within-limits l s =
+    Size (value (to_bits s.a)) (value (to_bits l.a_max)) × Size (value (to_bits s.v)) (value (to_bits l.v_max))

@@ -1,0 +1,149 @@
+-- What the C functions of include/motion_joints_controller.h promise: the contract of the loop for several joints, for the
+-- controller that the caller's memory stands for.
+from RattleGenerated.Prelude use
+    Err, Lift, List, None, Ok, Option, Result, Some, [], take, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
+from RattleFloats.Ieee use Float
+from Rattle.controller.types use control-Output, Stopping
+from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
+from Rattle.joint_loop.specs use Arrived, Built, Each, Limited, Sound, Stopped, Updates, Within, released
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off
+from Rattle.motion_ffi.specs.Joints use Asks, Places, Unasked, joint-code, place
+from Rattle.motion_ffi.specs.Online use Read, Same, control-code, flag-code, given, mode-code
+from Rattle.motion_ffi.types use
+    joints-Entry, joints-Joints, joints_online-Bounds, joints_online-Cell, joints_online-Cycles, joints_online-Memory, online-Cycle
+
+abbrev pub mapped : {A B : Type 0} → (A → B) → List A → List B
+mapped f [] = []
+mapped f (x ∷ xs) = f x ∷ mapped f xs
+
+-- The numbers of include/motion.h.
+abbrev pub kind-code : joints-Mode → ℕ
+kind-code Time = 0
+kind-code IfNecessary = 1
+kind-code Line = 2
+kind-code Independent = 3
+kind-code Off = 4
+
+abbrev pub entry : joints-Joint → joints-Entry
+entry j = record {
+    mode = kind-code j.mode; control = control-code j.input.control;
+    current = j.input.current; target = j.input.target; limits = j.input.limits;
+  }
+
+abbrev pub cell : several-Held → joints_online-Cell
+cell h = record { joint = entry h.joint; trajectory = h.trajectory; count = h.count; }
+
+-- The memory that stands for a controller, all 32 places of it.
+abbrev pub stored : several-Controller → joints_online-Memory
+stored c = record { cycle = c.cycle; mode = mode-code c.mode; size = c.size; held = mapped cell c.held; }
+
+abbrev pub given_all : several-Output → joints_online-Cycles
+given_all o = record {
+    joints = mapped given o.joints; finished = flag-code o.finished; new_calculation = flag-code o.new_calculation;
+  }
+
+-- ---- The request.
+
+abbrev pub Reads : List joints-Entry → ℕ → Result (List joints-Joint) ℕ → Type 0
+Reads es n (Ok js) = Asks es (take n js)
+Reads es n (Err i) = Unasked es i
+
+-- Why a request asks for no joints, and the place that the caller gets: it is null, its count is not from 1 to 32, or an entry has
+-- a mode or a control that does not exist.
+abbrev pub Unheard : Option joints-Joints → ℕ → Type 0
+Unheard None at = at ≡ place None
+Unheard (Some q) at =
+    (((q.count ≡ 0) ⊎ (32 < q.count)) × (at ≡ place None))
+    ⊎ ((q.count ≤ 32) × ((n : ℕ) × Unasked (take q.count q.joints) n × (at ≡ place (Some n))))
+
+-- The joints that a request asks for.
+abbrev pub Heard : Option joints-Joints → List joints-Joint → Type 0
+Heard None js = ⊥
+Heard (Some q) js = (0 < q.count) × (q.count ≤ 32) × Asks (take q.count q.joints) js
+
+abbrev pub Asked : Option joints-Joints → Result (List joints-Joint × ℕ) ℕ → Type 0
+Asked q (Ok (js, n)) = (n ≤ 32) × Heard q (take n js)
+Asked q (Err at) = Unheard q at
+
+-- ---- The calls.
+
+-- The status and the place of an answer.
+abbrev pub Put : Result several-Output joints-Fault → Result joints_online-Cycles (ℕ × ℕ) → Type 0
+Put (Ok o) (Ok all) = all ≡ given_all o
+Put (Err f) (Err x) = (x.0 ≡ joint-code f.error) × (x.1 ≡ place f.joint)
+Put (Ok o) (Err x) = ⊥
+Put (Err f) (Ok all) = ⊥
+
+abbrev pub Refuses : ℕ → Result joints_online-Cycles (ℕ × ℕ) → Type 0
+Refuses at (Ok all) = ⊥
+Refuses at (Err x) = (x.0 ≡ 1) × (x.1 ≡ at)
+
+-- `update` for the joints that the request asks for. During a stop every request, null or without a meaning too, gets the
+-- one answer that all joints get.
+abbrev pub Goes-on : several-Controller → Option joints-Joints → several-Controller → Result several-Output joints-Fault → Type 1
+Goes-on c q new r =
+    ◌⊎◌ {1, 1} ((c.mode ≢ Stopping) × ((js : List joints-Joint) × Heard q js × Updates c js new r))
+        ((c.mode ≡ Stopping) × ((js : List joints-Joint) → Updates c js new r))
+
+-- One cycle. It is refused when the memory stands for no controller, or for one that is not stopping while the request asks for no
+-- joints; the memory is as it was then. Else the controller c that it stands for serves the request, and new is left there.
+abbrev pub Serves : joints_online-Memory → joints_online-Memory → Option joints-Joints → Result joints_online-Cycles (ℕ × ℕ) → Type 1
+Serves old after q x =
+    ◌⊎◌ {0, 1} ((after ≡ old)
+         × ((Read stored old None × Refuses (place None) x)
+            ⊎ ((c : several-Controller) × (at : ℕ) × (old ≡ stored c) × (c.mode ≢ Stopping) × Unheard q at × Refuses at x)))
+        ((c new : several-Controller) × (r : Result several-Output joints-Fault)
+         × (old ≡ stored c) × (after ≡ stored new) × Goes-on c q new r
+         × (Sound c → Sound new) × Each new r (Within new.cycle) × (Sound c → Each new r (Limited new))
+         × (Sound c → Each new r (Arrived new)) × Put r x)
+
+-- The output, the place and the status after a call that gave x. An error leaves the output as it was.
+abbrev pub Written : Result joints_online-Cycles (ℕ × ℕ) → Option joints_online-Cycles → Option joints_online-Cycles → ℕ → ℕ → Type 0
+Written (Ok all) old new at status = (status ≡ 0) × (at ≡ place None) × (new ≡ Some all)
+Written (Err x) old new at status = (status ≡ x.0) × (at ≡ x.1) × (new ≡ old)
+
+abbrev pub Answered : Option (joints_online-Memory × joints_online-Memory) → Option joints-Joints
+    → Option (Option joints_online-Cycles × Option joints_online-Cycles) → ℕ → ℕ → Type 1
+Answered None q out at status = Lift ((status ≡ 1) × (at ≡ place None) × Same out)
+Answered (Some m) q None at status = Lift ((status ≡ 1) × (at ≡ place None) × Same (Some m))
+Answered (Some (old, after)) q (Some (out-old, out-new)) at status =
+    (x : Result joints_online-Cycles (ℕ × ℕ)) × Serves old after q x × Written x out-old out-new at status
+
+-- The whole call. The place is written in every call, if its pointer is not null.
+abbrev pub UpdateCall : Option (joints_online-Memory × joints_online-Memory) → Option joints-Joints
+    → Option (Option joints_online-Cycles × Option joints_online-Cycles) → Option (Option ℕ × Option ℕ) → ℕ → Type 1
+UpdateCall m q out joint status = (at : ℕ) × Answered m q out at status × Places joint at
+
+abbrev pub Status : Result ⊤ joints-Fault → ℕ → ℕ → Type 0
+Status (Ok x) status at = (status ≡ 0) × (at ≡ place None)
+Status (Err f) status at = (status ≡ joint-code f.error) × (at ≡ place f.joint)
+
+abbrev pub Halts : joints_online-Memory → joints_online-Memory → joints_online-Bounds → ℕ → ℕ → Type 1
+Halts old after l status at =
+    ◌⊎◌ {0, 1} (((32 < l.count) ⊎ Read stored old None) × (status ≡ 1) × (at ≡ place None) × (after ≡ old))
+        ((c new : several-Controller) × (r : Result ⊤ joints-Fault)
+         × (old ≡ stored c) × (after ≡ stored new) × Stopped c (take l.count l.limits) new r × (Sound c → Sound new) × Status r status at)
+
+abbrev pub Halted : Option (joints_online-Memory × joints_online-Memory) → Option joints_online-Bounds → ℕ → ℕ → Type 1
+Halted None l status at = Lift ((status ≡ 1) × (at ≡ place None))
+Halted (Some (old, after)) None status at = Lift ((status ≡ 1) × (at ≡ place None) × (after ≡ old))
+Halted (Some (old, after)) (Some l) status at = Halts old after l status at
+
+abbrev pub StopCall : Option (joints_online-Memory × joints_online-Memory) → Option joints_online-Bounds → Option (Option ℕ × Option ℕ)
+    → ℕ → Type 1
+StopCall m l joint status = (at : ℕ) × Halted m l status at × Places joint at
+
+abbrev pub Made : Result several-Controller joints-Fault → Option joints_online-Memory → Option joints_online-Memory → ℕ → Type 0
+Made (Ok c) old new status = (status ≡ 0) × (new ≡ Some (stored c))
+Made (Err f) old new status = (status ≡ joint-code f.error) × (new ≡ old)
+
+abbrev pub InitCall : Option (Option joints_online-Memory × Option joints_online-Memory) → Float → ℕ → Type 0
+InitCall None cycle status = status ≡ 1
+InitCall (Some (old, new)) cycle status =
+    (r : Result several-Controller joints-Fault) × Built cycle r × (elim r [ Ok c ↦ Sound c | Err f ↦ ⊤ ]) × Made r old new status
+
+abbrev pub ReleaseCall : Option (joints_online-Memory × joints_online-Memory) → ℕ → Type 0
+ReleaseCall None status = status ≡ 1
+ReleaseCall (Some (old, after)) status =
+    (Read stored old None × (status ≡ 1) × (after ≡ old))
+    ⊎ ((c : several-Controller) × (old ≡ stored c) × (after ≡ stored (released c)) × (status ≡ 0))

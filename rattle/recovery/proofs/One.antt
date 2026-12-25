@@ -1,0 +1,311 @@
+-- The descriptions of `Fallen` and `Answer` leave one value each: that of the functions in specs/One.antt.
+-- A search has one answer because the value of a word grows with the word, so its test holds up to one word and
+-- fails after it. That is where the guess drops out: `word` does not mention it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from Rattle.ramps.specs.Lemmas.Search use first, is-greatest, leb-false, leb-true, ltb-false, ltb-true, second
+from Rattle.recovery.crate.proofs.Bridge use Reply, bits, cases, next
+from Rattle.recovery.specs use
+    Bracket, Fallen, Falls, Finite, High, Inputs, Limit, Low, Lower, Outcome, Stays, Through, Wide, answered, fallen, falling,
+    fastest_of, finite, low, reply, sized, through, top, valid, value, wide, word
+from Rattle.recovery.types use solve-Error, InvalidInput, TrajectoryDuration, VelocityRange
+from RattleFloats.Proofs.Fractions use //_mono
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use
+    Bool, Err, Ok, Result, cond, false, leb, ltb, true, ◌%◌, ◌&&◌, ◌||◌, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from native.Rat use leb as qleb, leb→≤, ltb as qltb, ≤→leb
+from reals.Rational.Rat use ℚ, neg, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from RattleTriples.Tests use T
+from std.Bool use false≢true, not
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The tests as booleans, beside those of rattle/ramps/lemmas/Search.antt
+
+or-first : (b c : Bool) → b ≡ true → b || c ≡ true
+or-first b c e = ap (λ z. z || c) e
+
+or-second : (b c : Bool) → b ≡ false → b || c ≡ c
+or-second b c e = ap (λ z. z || c) e
+
+and-first : (b c : Bool) → b ≡ false → b && c ≡ false
+and-first b c e = ap (λ z. z && c) e
+
+and-second : (b c : Bool) → b ≡ true → b && c ≡ c
+and-second b c e = ap (λ z. z && c) e
+
+-- ---- The words up to `top` are in the order of their values
+
+step : (n : ℕ) → n ≪ top → value n ≼ value (n ⊕ 1)
+step n h = rw (next n h, bits n omega) (//_mono (n ∸ (n / (2 ^ 52) ∸ 1) ⊗ (2 ^ 52)) (n ∸ (n / (2 ^ 52) ∸ 1) ⊗ (2 ^ 52) ⊕ 1) (2 ^ (1074 ∸ (n / (2 ^ 52) ∸ 1))) omega)
+
+climb : (i k : ℕ) → i ⊕ k ≦ top → value i ≼ value (i ⊕ k)
+climb i zero h =
+    let e : i ⊕ 0 ≡ i = omega in
+    subst (λ z. value i ≼ value z) (sym e) (lin tt (reify atom) unfold follows in tt)
+climb i (suc k) h =
+    let e : (i ⊕ k) ⊕ 1 ≡ i ⊕ suc k = omega in
+    let last = subst (λ z. value (i ⊕ k) ≼ value z) e (step (i ⊕ k) omega) in
+    lin (climb i k omega & last) (reify atom) unfold follows in tt
+
+pub rises : (i n : ℕ) → i ≦ n → n ≦ top → value i ≼ value n
+rises i n h t =
+    let e : i ⊕ (n ∸ i) ≡ n = omega in
+    subst (λ z. value i ≼ value z) e (climb i (n ∸ i) omega)
+
+-- ---- One word for each search
+
+clash : (root : Bool) (v w q : ℚ) → v ≼ w → High root v q → Low root w q → ⊥
+clash false v w q le hi lo = hi (lin (le & lo) (reify atom) unfold follows in tt)
+clash true v w q le (v0, hi) (inl lo) = lo (lin (le & v0) (reify atom) unfold follows in tt)
+clash true v w q le (v0, hi) (inr lo) =
+    let w0 : 𝟘 ≼ w = lin (le & v0) (reify atom) unfold follows in tt in
+    hi (lin (lo & (le ✕ v0) & (le ✕ w0)) (reify atom) unfold follows in tt)
+
+or-right : (b : Bool) → b || true ≡ true
+or-right true = refl
+or-right false = refl
+
+low-true : (root : Bool) (v q : ℚ) → Low root v q → low root v q ≡ true
+low-true false v q h = leb-true v q h
+low-true true v q (inl h) = ap (λ b. not b || qleb (v ⊠ v) q) (leb-false 𝟘 v h)
+low-true true v q (inr h) = ap (λ b. qltb v 𝟘 || b) (leb-true (v ⊠ v) q h) ∙ or-right (qltb v 𝟘)
+
+low-false : (root : Bool) (v q : ℚ) → ¬ (Low root v q) → low root v q ≡ false
+low-false false v q h = leb-false v q h
+low-false true v q h =
+    let above : 𝟘 ≼ v = native.Rat.stable _ _ (λ bad. h (inl bad)) in
+    ap (λ b. not b || qleb (v ⊠ v) q) (leb-true 𝟘 v above) ∙ leb-false (v ⊠ v) q (λ le. h (inr le))
+
+pub bracket-word : (x y q : ℚ) (root : Bool) (r : ℕ) → 𝟘 ≼ y → Bracket x y q root 0 top r → r ≡ word x y q root
+bracket-word x y q root r y0 (_, small, lo, hi) =
+    sym (is-greatest (λ n. low root (x ⊞ y ⊠ value n) q) top r small
+      (elim lo [ | inl z ↦ inl z | inr h ↦ inr (low-true root _ q h) ])
+      (λ m a b. low-false root _ q (λ holds. elim hi [
+        | inl e ↦ absurd omega
+        | inr h ↦
+          let up : value (r ⊕ 1) ≼ value m = rises (r ⊕ 1) m omega omega in
+          clash root (x ⊞ y ⊠ value (r ⊕ 1)) (x ⊞ y ⊠ value m) q
+            (lin (up ✕ y0) (reify atom) unfold follows in tt) h holds
+      ])))
+
+-- Two answers of a search over any part of the words agree: the contract of `search`.
+ordered : (x y q : ℚ) (root : Bool) (lo hi m n : ℕ) → hi ≦ top → 𝟘 ≼ y
+    → Bracket x y q root lo hi m → Bracket x y q root lo hi n → m ≪ n → ⊥
+ordered x y q root lo hi m n h y0 (_, _, _, inl e) (_, small, _, _) lt = absurd omega
+ordered x y q root lo hi m n h y0 (from', _, _, inr _) (_, _, inl e, _) lt = absurd omega
+ordered x y q root lo hi m n h y0 (_, _, _, inr high) (_, small, inr low', _) lt =
+    let up : value (m ⊕ 1) ≼ value n = rises (m ⊕ 1) n omega omega in
+    clash root _ _ q (lin (up ✕ y0) (reify atom) unfold follows in tt) high low'
+
+pub once : (x y q : ℚ) (root : Bool) (lo hi m n : ℕ) → hi ≦ top → 𝟘 ≼ y
+    → Bracket x y q root lo hi m → Bracket x y q root lo hi n → m ≡ n
+once x y q root lo hi m n h y0 a b = elim (cases m n) [
+    | inr gt ↦ absurd (ordered x y q root lo hi n m h y0 b a gt)
+    | inl le ↦ elim (cases n m) [
+        | inr lt ↦ absurd (ordered x y q root lo hi m n h y0 a b lt)
+        | inl ge ↦ omega
+      ]
+  ]
+
+-- ---- One answer for `descend`
+
+outcome : (short long : Type 0) (good : ℕ × ℕ → Type 0) (b : Bool) (w : ℕ × ℕ) (r : Option (ℕ × ℕ))
+    → (short → b ≡ true) → (long → b ≡ false) → ((q : ℕ × ℕ) → good q → q ≡ w)
+    → Outcome short long good r → r ≡ cond b (some w) none
+outcome short long good b w none _ over _ h = sym (ap (λ z. cond z (some w) none) (over h))
+outcome short long good b w (some q) held _ is (s, g) = ap some (is q g) ∙ sym (ap (λ z. cond z (some w) none) (held s))
+
+pair : (q : ℕ × ℕ) (x y : ℕ) → q.0 ≡ x → q.1 ≡ y → q ≡ (x, y)
+pair q x y e f = λ i. (e i, f i)
+
+through-is : (v a hi n j : ℚ) (r : Option (ℕ × ℕ)) → 𝟘 ≼ j → n ≼ 𝟘 → Through v a hi n j r → r ≡ through v a hi n j
+through-is v a hi n j r j0 n0 (inl (le, out)) =
+    let w = (j ⊞ j) ⊠ (v ⊟ hi) ⊞ a ⊠ a in
+    let room = (7000 // 1) ⊠ j ⊟ a in
+    outcome _ _ _ (qleb 𝟘 room && qleb w (room ⊠ room)) (word (neg a) j w true, 0) r
+      (λ s. ap (λ b. b && qleb w (room ⊠ room)) (leb-true _ _ s.0) ∙ leb-true _ _ s.1)
+      (λ l. elim l [
+        | inl less ↦ ap (λ b. b && qleb w (room ⊠ room)) (leb-false _ _ less)
+        | inr more ↦ ap (λ b. qleb 𝟘 room && b) (leb-false _ _ more) ∙ and-none (qleb 𝟘 room)
+      ])
+      (λ q g. pair q _ _ (bracket-word _ _ _ true q.0 j0 g.0) g.1) out
+    ∙ sym (first _ _ _ (leb-true w (n ⊠ n) le))
+  where
+    and-none : (b : Bool) → b && false ≡ false
+    and-none true = refl
+    and-none false = refl
+through-is v a hi n j r j0 n0 (inr (gt, out)) =
+    let m = neg n in
+    let jm = (j ⊞ j) ⊠ m in
+    let m0 : 𝟘 ≼ m = lin n0 (reify atom) unfold follows in tt in
+    let jm0 : 𝟘 ≼ jm = lin (j0 ✕ m0) (reify atom) unfold follows in tt in
+    outcome _ _ _ _ (word n j a false, word 𝟘 jm ((j ⊞ j) ⊠ (v ⊟ hi) ⊞ a ⊠ a ⊟ n ⊠ n) false) r
+      (leb-true _ _) (leb-false _ _)
+      (λ q g. pair q _ _ (bracket-word _ _ _ false q.0 j0 g.0) (bracket-word _ _ _ false q.1 jm0 g.1)) out
+    ∙ sym (second _ _ _ (leb-false _ (n ⊠ n) gt))
+
+pub fallen-is : (v a lo hi n p j : ℚ) (r : Option (ℕ × ℕ)) → 𝟘 ≼ j → 𝟘 ≼ p → n ≼ 𝟘
+    → Fallen v a lo hi n p j r → r ≡ fallen v a lo hi n p j
+fallen-is v a lo hi n p j r j0 p0 n0 (inl (above, u0, out)) =
+    let jp0 : 𝟘 ≼ (j ⊞ j) ⊠ p = lin (j0 ✕ p0) (reify atom) unfold follows in tt in
+    outcome _ _ _ _ _ r (leb-true _ _) (leb-false _ _)
+      (λ q g. pair q _ _ (bracket-word _ _ _ false q.0 j0 g.0) (bracket-word _ _ _ false q.1 jp0 g.1)) out
+    ∙ sym (first _ _ _ (ltb-true p a above) ∙ first _ _ _ (leb-true _ _ u0))
+fallen-is v a lo hi n p j r j0 p0 n0 (inr (inl (above, u0, w0, out))) =
+    outcome _ _ _ _ _ r (leb-true _ _) (leb-false _ _)
+      (λ q g. pair q _ _ (bracket-word _ _ _ false q.0 j0 g.0) g.1) out
+    ∙ sym (first _ _ _ (ltb-true p a above) ∙ second _ _ _ (leb-false _ _ u0)
+        ∙ first _ _ _ (leb-true _ _ w0))
+fallen-is v a lo hi n p j r j0 p0 n0 (inr (inr (inl (above, u0, w0, way)))) =
+    through-is v a hi n j r j0 n0 way
+    ∙ sym (first _ _ _ (ltb-true p a above) ∙ second _ _ _ (leb-false _ _ u0)
+        ∙ second _ _ _ (leb-false _ _ w0))
+fallen-is v a lo hi n p j r j0 p0 n0 (inr (inr (inr (inside, way)))) =
+    through-is v a hi n j r j0 n0 way ∙ sym (second _ _ _ (ltb-false p a inside))
+
+-- ---- One answer for `falls`
+
+pub falls-is : (v a hi n p j : ℚ) (b : Bool) → (b ≡ true → Falls v a hi n p j) → (b ≡ false → Stays v a hi n p j)
+    → b ≡ falling v a hi n p j
+falls-is v a hi n p j true fall _ = elim (fall refl) [
+    | inl above ↦ sym (or-first _ _ (ltb-true p a above))
+    | inr (low', inside, way) ↦
+      sym (or-second _ _ (ltb-false p a inside) ∙ and-second _ _ (leb-true n a low') ∙ elim way [
+        | inl (up, w0) ↦ first _ _ _ (leb-true 𝟘 a up) ∙ ltb-true _ _ w0
+        | inr (down, fast) ↦ second _ _ _ (leb-false 𝟘 a down) ∙ ltb-true _ _ fast
+      ])
+  ]
+falls-is v a hi n p j false _ stay =
+    let h = stay refl in
+    sym (or-second _ _ (ltb-false p a h.0) ∙ elim h.1 [
+      | inl under ↦ and-first _ _ (leb-false n a under)
+      | inr (inl (up, w0)) ↦ inside-false _ _ (first _ _ _ (leb-true 𝟘 a up) ∙ ltb-false _ _ w0)
+      | inr (inr (down, slow)) ↦ inside-false _ _ (second _ _ _ (leb-false 𝟘 a down) ∙ ltb-false _ _ slow)
+    ])
+  where
+    inside-false : (x y : Bool) → y ≡ false → x && y ≡ false
+    inside-false true y e = e
+    inside-false false y e = refl
+
+-- ---- One answer for `recover`
+
+both : (a b : Bool) → a ≡ true → b ≡ true → a && b ≡ true
+both a b x y = ap (λ z. z && b) x ∙ y
+
+split : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+split true b h = (refl, h)
+split false b h = absurd (false≢true h)
+
+refuted : (b : Bool) → ¬ (b ≡ true) → b ≡ false
+refuted true h = absurd (h refl)
+refuted false h = refl
+
+leb-of : (x y : ℚ) → qleb x y ≡ true → x ≼ y
+leb-of x y h = leb→≤ x y (subst T (sym h) tt)
+
+ltb-of : (x y : ℚ) → qltb x y ≡ true → x ≺ y
+ltb-of x y h le = false≢true (sym (ap not (leb-true y x le)) ∙ h)
+
+sized-of : (x : ℚ) → sized x ≡ true → (4722366482869645 // 4722366482869645213696 ≼ x) × (x ≺ 1000000000 // 1)
+sized-of x h = let s = split _ _ h in (leb-of _ _ s.0, ltb-of _ _ s.1)
+
+sized-is : (x : ℚ) → (4722366482869645 // 4722366482869645213696 ≼ x) × (x ≺ 1000000000 // 1) → sized x ≡ true
+sized-is x h = both _ _ (leb-true _ _ h.0) (ap not (leb-false _ _ h.1))
+
+finite-of : (x : ℕ) → finite x ≡ true → Finite x
+finite-of x h = grind_qf only (h)
+
+finite-is : (x : ℕ) → Finite x → finite x ≡ true
+finite-is x h = grind_qf only (h)
+
+valid-of : (v0 a0 vlo vhi alo ahi j : ℕ) → valid v0 a0 vlo vhi alo ahi j ≡ true → Inputs v0 a0 vlo vhi alo ahi j
+valid-of v0 a0 vlo vhi alo ahi j h =
+    let g = split _ _ h in let f = split _ _ g.0 in let e = split _ _ f.0 in let d = split _ _ e.0 in
+    let c = split _ _ d.0 in let b = split _ _ c.0 in
+    (finite-of _ b.0, finite-of _ b.1, sized-of _ c.1, sized-of _ d.1, sized-of _ e.1, sized-of _ f.1,
+      sized-of _ g.1)
+
+valid-is : (v0 a0 vlo vhi alo ahi j : ℕ) → Inputs v0 a0 vlo vhi alo ahi j → valid v0 a0 vlo vhi alo ahi j ≡ true
+valid-is v0 a0 vlo vhi alo ahi j (a, b, c, d, e, f, g) =
+    both _ _ (both _ _ (both _ _ (both _ _ (both _ _ (both _ _ (finite-is v0 a) (finite-is a0 b)) (sized-is _ c))
+      (sized-is _ d)) (sized-is _ e)) (sized-is _ f)) (sized-is _ g)
+
+pub answered-invalid : (v0 a0 vlo vhi alo ahi j : ℕ) → ¬ (Inputs v0 a0 vlo vhi alo ahi j)
+    → Err InvalidInput ≡ answered v0 a0 vlo vhi alo ahi j
+answered-invalid v0 a0 vlo vhi alo ahi j bad =
+    sym (second _ _ _ (refuted _ (λ ok. bad (valid-of v0 a0 vlo vhi alo ahi j ok))))
+
+pub answered-narrow : (v0 a0 vlo vhi alo ahi j : ℕ) → Inputs v0 a0 vlo vhi alo ahi j → ¬ (Wide vlo vhi alo ahi j)
+    → Err VelocityRange ≡ answered v0 a0 vlo vhi alo ahi j
+answered-narrow v0 a0 vlo vhi alo ahi j good bad =
+    sym (first _ _ _ (valid-is v0 a0 vlo vhi alo ahi j good)
+      ∙ second _ _ _ (refuted _ (λ ok. let s = split _ _ ok in bad (leb-of _ _ s.0, leb-of _ _ s.1))))
+
+planned : (v0 a0 vlo vhi alo ahi j : ℕ) → Inputs v0 a0 vlo vhi alo ahi j → Wide vlo vhi alo ahi j
+    → answered v0 a0 vlo vhi alo ahi j
+      ≡ fastest_of (value v0) (value a0) (value vlo) (value vhi) (value alo) (value ahi) (value j)
+planned v0 a0 vlo vhi alo ahi j good room =
+    first _ _ _ (valid-is v0 a0 vlo vhi alo ahi j good)
+    ∙ first _ _ _ (both _ _ (leb-true _ _ room.0) (leb-true _ _ room.1))
+
+pub twice-nonneg : (j p : ℚ) → 𝟘 ≼ j → 𝟘 ≼ p → 𝟘 ≼ (j ⊞ j) ⊠ p
+twice-nonneg j p j0 p0 = lin (j0 ✕ p0) (reify atom) unfold follows in tt
+
+pub twice-against : (j n : ℚ) → 𝟘 ≼ j → n ≼ 𝟘 → 𝟘 ≼ (j ⊞ j) ⊠ neg n
+twice-against j n j0 n0 = twice-nonneg j (neg n) j0 (lin n0 (reify atom) unfold follows in tt)
+
+-- The signs that make each search have one answer.
+pub signs : (v0 a0 vlo vhi alo ahi j : ℕ) → Inputs v0 a0 vlo vhi alo ahi j
+    → (𝟘 ≼ value j) × (𝟘 ≼ value ahi) × (value alo ≼ 𝟘) × (𝟘 ≼ neg (value alo)) × (neg (value ahi) ≼ 𝟘)
+signs v0 a0 vlo vhi alo ahi j (a, b, c, d, e, f, g) =
+    (lin g.0 (reify atom) unfold follows in tt, lin f.0 (reify atom) unfold follows in tt,
+      lin e.0 (reify atom) unfold follows in tt, lin e.0 (reify atom) unfold follows in tt,
+      lin f.0 (reify atom) unfold follows in tt)
+
+same-reply : (rising : Bool) (r : Option (ℕ × ℕ)) → Reply r rising ≡ reply rising r
+same-reply rising none = refl
+same-reply rising (some (x, y)) = refl
+
+falls-true : (v a hi n p j : ℚ) → Falls v a hi n p j → falling v a hi n p j ≡ true
+falls-true v a hi n p j h = sym (falls-is v a hi n p j true (λ _. h) (λ bad. absurd (false≢true (sym bad))))
+
+stays-false : (v a hi n p j : ℚ) → Stays v a hi n p j → falling v a hi n p j ≡ false
+stays-false v a hi n p j h = sym (falls-is v a hi n p j false (λ bad. absurd (false≢true bad)) (λ _. h))
+
+pub answered-falls : (v0 a0 vlo vhi alo ahi j : ℕ) (r : Option (ℕ × ℕ))
+    → Inputs v0 a0 vlo vhi alo ahi j → Wide vlo vhi alo ahi j
+    → Falls (value v0) (value a0) (value vhi) (value alo) (value ahi) (value j)
+    → Fallen (value v0) (value a0) (value vlo) (value vhi) (value alo) (value ahi) (value j) r
+    → Reply r false ≡ answered v0 a0 vlo vhi alo ahi j
+answered-falls v0 a0 vlo vhi alo ahi j r good room falls shape =
+    let s = signs v0 a0 vlo vhi alo ahi j good in
+    same-reply false r
+    ∙ ap (reply false) (fallen-is _ _ _ _ _ _ _ r s.0 s.1 s.2 shape)
+    ∙ sym (first _ _ _ (falls-true _ _ _ _ _ _ falls))
+    ∙ sym (planned v0 a0 vlo vhi alo ahi j good room)
+
+pub answered-mirror : (v0 a0 vlo vhi alo ahi j : ℕ) (r : Option (ℕ × ℕ))
+    → Inputs v0 a0 vlo vhi alo ahi j → Wide vlo vhi alo ahi j
+    → Stays (value v0) (value a0) (value vhi) (value alo) (value ahi) (value j)
+    → Falls (neg (value v0)) (neg (value a0)) (neg (value vlo)) (neg (value ahi)) (neg (value alo)) (value j)
+    → Fallen (neg (value v0)) (neg (value a0)) (neg (value vhi)) (neg (value vlo)) (neg (value ahi)) (neg (value alo))
+        (value j) r
+    → Reply r true ≡ answered v0 a0 vlo vhi alo ahi j
+answered-mirror v0 a0 vlo vhi alo ahi j r good room stays falls shape =
+    let s = signs v0 a0 vlo vhi alo ahi j good in
+    same-reply true r
+    ∙ ap (reply true) (fallen-is _ _ _ _ _ _ _ r s.0 s.3 s.4 shape)
+    ∙ sym (first _ _ _ (falls-true _ _ _ _ _ _ falls))
+    ∙ sym (second _ _ _ (stays-false _ _ _ _ _ _ stays))
+    ∙ sym (planned v0 a0 vlo vhi alo ahi j good room)
+
+pub answered-still : (v0 a0 vlo vhi alo ahi j : ℕ) → Inputs v0 a0 vlo vhi alo ahi j → Wide vlo vhi alo ahi j
+    → Stays (value v0) (value a0) (value vhi) (value alo) (value ahi) (value j)
+    → Stays (neg (value v0)) (neg (value a0)) (neg (value vlo)) (neg (value ahi)) (neg (value alo)) (value j)
+    → Ok (0, 0, false) ≡ answered v0 a0 vlo vhi alo ahi j
+answered-still v0 a0 vlo vhi alo ahi j good room here there =
+    sym (second _ _ _ (stays-false _ _ _ _ _ _ there))
+    ∙ sym (second _ _ _ (stays-false _ _ _ _ _ _ here))
+    ∙ sym (planned v0 a0 vlo vhi alo ahi j good room)

@@ -155,6 +155,17 @@ with no allowance), `T_r ≤ 7e3`, and
 These are the constants `ε_r, η_r` of guarantee 2 of limits-and-durations.md for a fresh recovery of one axis.
 `ErrorTrajectoryDuration` is returned exactly when that least duration is above `7e3`.
 
+**One result per input.** The clause `exact` says that the result is `answered` of the seven words, a function that the
+crate's specs define: the phases, the flag and every refusal. So
+[equal input bits give equal result bits](determinism-and-running-time.md#deterministic). The clauses above left one
+thing open, the flag of a profile without a ramp: a program that answers "rising" for an axis at rest within symmetric
+limits is proved to meet them ([`flipped`](../tests/attacks/recovery/src/attack.rt)). The clause adds no promise about
+the motion, and nothing is promised about bits across versions.
+
+**Steps.** The search for a phase tries at most 93 words, whatever the input. That is a clause of `search`, which
+counts its probes and returns the count; `recover` runs at most two searches (read from the code) and drops the counts. Both were
+added on 2026-12-24. The work for one word, the loops over the limbs of the exact numbers, has no proved bound.
+
 ### Real recoveries in AnTT
 
 [`Recovers`](../rattle/recovery/specs/Motion.antt) states conditions 1 to 4 for a pair of functions: the

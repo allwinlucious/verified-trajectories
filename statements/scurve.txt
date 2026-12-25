@@ -82,17 +82,17 @@ ghost { from RattleFloats.Ieee use binary64, fits };
   × specs.Limit j }
   ensures yes { result ≡ true → specs.Fits t v0 vf a j }
   ensures no { result ≡ false → specs.Over t v0 vf a j }
+  ensures exact { result ≡ specs.fits_in t v0 vf a j }
 
 == rattle/scurve/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
-pub mod exact;
+mod exact;
 pub mod motion;
 
 == rattle/scurve/src/main.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
-use scurve::exact;
 use scurve::motion;
 use scurve::motion::{ run_case, Error };
 fn main()
@@ -119,17 +119,20 @@ impl Model for Profile { ghost Value =
   requires { specs.Duration t_f }
   ensures outcome { specs.Timed t_f v0 vf a_max j_max result }
   ensures paced { specs.PacedResult t_f v0 vf a_max j_max result }
+  ensures exact { result ≡ specs.timed t_f v0 vf a_max j_max }
 #[total] pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<Profile, Error>
   where l >= 1, logic l
   requires { specs.Inputs v0 vf a_max j_max }
   ensures outcome { specs.Fastest v0 vf a_max j_max result }
   ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
   ensures full { specs.Full v0 vf a_max j_max result }
+  ensures exact { result ≡ specs.quickest v0 vf a_max j_max }
 #[total] pub fn run_case<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64) -> Result<Option<Profile
   >, Error>
   where l >= 1, logic l
   ensures answer { specs.Answer v0 vf a_max j_max t_f result }
   ensures measured { specs.Measured (eq t_f specs.zero) v0 vf a_max j_max t_f result }
+  ensures exact { result ≡ specs.answered v0 vf a_max j_max t_f }
 
 == rattle/scurve/specs/Exact.antt
 from RattleGenerated.Prelude use List, [], cond, ltb, ℕ, ◌∷◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
@@ -164,6 +167,9 @@ value bits =
 == rattle/scurve/specs/Lib.antt
 pub mod Motion
 pub mod Exact
+pub mod One
+pub from Rattle.scurve.specs.One use answered, capped, closed, distance, fits_in, jerk_of, paced, planned,
+  quickest, ramp_of, rate_of, slow_enough, timed, timed_from
 pub from Rattle.scurve.specs.Exact use digits, dyad, magnitude, number, value
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -538,4 +544,149 @@ IsLeast d a j best =
   Changes d a j best
   × ((t : ℝ) → Changes d a j t → best ≤ t)
   × ((t : ℝ) → best ≤ t → Changes d a j t)
+
+== rattle/scurve/specs/One.antt
+from Rattle.core.specs.Numbers.F64 use from_bits, sqrt
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from RattleFloats.Ieee use Float, add, binary64, div, eq, le, lt, mul, neg, sub
+from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.scurve.types use motion-Error, InvalidInput, TrajectoryDuration
+from RattleFloats.Value use val
+from native.Rat use leb as qleb
+from reals.Rational.Rat use abs, min, ◌//◌, ◌/◌, ◌*◌, ◌-◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Option use Option, none, some
+abbrev pub nil : Float
+nil =
+  from_bits 0
+abbrev pub half : Float
+half =
+  from_bits 4602678819172646912
+abbrev pub soon : Float
+soon =
+  from_bits 4664417496583897088
+abbrev pub latest : Float
+latest =
+  from_bits 4664418596095524864
+abbrev pub distance : Float → Float → Float
+distance v0 vf =
+  cond (lt v0 vf) (sub binary64 vf v0) (sub binary64 v0 vf)
+abbrev pub ramp_of : Float → Float → Float → Float
+ramp_of t a j =
+  cond (lt (div binary64 a j) (mul binary64 t half)) (div binary64 a j) (mul binary64 t half)
+abbrev pub rate_of : Float → Float → Float → Float
+rate_of dv t r =
+  div binary64 dv (mul binary64 r (sub binary64 t r))
+abbrev pub signed : Bool → Float → Float
+signed up c =
+  cond up c (neg c)
+abbrev pub least : Float → Float → Float
+least m j =
+  cond (lt m j) m j
+abbrev pub jerk_of : Float → Float → Bool → Float
+jerk_of m j up =
+  signed up (cond (lt nil (least m j)) (least m j) (from_bits 118622047889322841))
+abbrev pub triangle : Float → Float → Float
+  × Float
+triangle dv j =
+  let r =
+  div binary64 (sqrt dv) (sqrt j) in
+  (add binary64 r r, r)
+abbrev pub trapezoid : Float → Float → Float
+  × Float
+trapezoid dv ramp =
+  (add binary64 dv ramp, cond (le (add binary64 ramp ramp) (add binary64 dv ramp)) ramp (mul binary64 (add
+  binary64 dv ramp) half))
+abbrev pub closed : Float → Float → Float → Float
+  × Float
+closed dv a j =
+  let ramp =
+  div binary64 a j in
+  cond (le dv (mul binary64 a ramp) && le (from_bits 4547007122018943789) (sqrt j)) (triangle dv j) (trapezoid
+  (div binary64 dv a) ramp)
+abbrev pub fits_in : Float → Float → Float → Float → Float → Bool
+fits_in t v0 vf a j =
+  let R =
+  min (val t * (1 // 2)) (val a / val j) in
+  qleb (abs (val vf - val v0)) (val j * R * (val t - R))
+abbrev pub capped : Float
+  × Float → Float
+  × Float
+capped c =
+  let t =
+  cond (lt latest c.0) latest c.0 in
+  (t, cond (le (add binary64 c.1 c.1) t) c.1 (mul binary64 t half))
+abbrev pub within_huge : Float → Float → Bool
+within_huge v0 vf =
+  let low =
+  from_bits 14279012646494702826 in
+  let high =
+  from_bits 5055640609639927018 in
+  le low v0 && le v0 high && le low vf && le vf high
+abbrev pub planned : Float → Float → Float → Float → Result (Float
+  × Float) motion-Error
+planned v0 vf a j =
+  let c =
+  closed (distance v0 vf) a j in
+  cond (eq v0 vf) (Ok (nil, nil)) (cond (within_huge v0 vf && not (lt (from_bits 4801453603149578240) (
+  distance v0 vf)) && not (lt soon c.0 && not (fits_in latest v0 vf a j))) (Ok (capped c)) (Err
+  TrajectoryDuration))
+abbrev pub fastest_from : Float → Float → Float → Result (Float
+  × Float) motion-Error → Result (Float
+  × Float
+  × Float) motion-Error
+fastest_from v0 vf j (Ok (t, r)) =
+  Ok (t, r, cond (eq v0 vf) nil (signed (lt v0 vf) j))
+fastest_from v0 vf j (Err e) =
+  Err e
+abbrev pub quickest : Float → Float → Float → Float → Result (Float
+  × Float
+  × Float) motion-Error
+quickest v0 vf a j =
+  fastest_from v0 vf j (planned v0 vf a j)
+abbrev pub slow_enough : Float → Float → Float → Float → Float → Float → Bool
+slow_enough m t v0 vf a j =
+  cond (le m j) true (cond (le m (mul binary64 j (from_bits 4607182418800017412))) (fits_in t v0 vf a j) false
+  )
+abbrev pub paced : Float → Float → Float → Float → Float → Option (Float
+  × Float
+  × Float)
+paced t v0 vf a j =
+  let r =
+  ramp_of t a j in
+  let m =
+  rate_of (distance v0 vf) t r in
+  cond (slow_enough m t v0 vf a j) (some (t, r, jerk_of m j (lt v0 vf))) none
+abbrev pub timed_from : Float → Float → Float → Float → Float → Result (Float
+  × Float) motion-Error → Result (Option (Float
+  × Float
+  × Float)) motion-Error
+timed_from t v0 vf a j (Ok _) =
+  Ok (cond (eq v0 vf) (some (t, nil, nil)) (paced t v0 vf a j))
+timed_from t v0 vf a j (Err e) =
+  Err e
+abbrev pub timed : Float → Float → Float → Float → Float → Result (Option (Float
+  × Float
+  × Float)) motion-Error
+timed t v0 vf a j =
+  timed_from t v0 vf a j (planned v0 vf a j)
+abbrev pub offered : Result (Float
+  × Float
+  × Float) motion-Error → Result (Option (Float
+  × Float
+  × Float)) motion-Error
+offered (Ok p) =
+  Ok (some p)
+offered (Err e) =
+  Err e
+abbrev pub in_range : Float → Bool
+in_range x =
+  le (from_bits 4517329193108106637) x && lt x (from_bits 4741671816366391296)
+abbrev pub answered : Float → Float → Float → Float → Float → Result (Option (Float
+  × Float
+  × Float)) motion-Error
+answered v0 vf a j t =
+  cond (is_finite v0 && is_finite vf && in_range a && in_range j) (cond (eq t nil) (offered (quickest v0 vf a j
+  )) (cond (is_finite t && le (from_bits 4472406533629990549) t) (cond (lt latest t) (Err TrajectoryDuration) (
+  timed t v0 vf a j)) (Err InvalidInput))) (Err InvalidInput)
 

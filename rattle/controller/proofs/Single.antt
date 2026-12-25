@@ -1,0 +1,72 @@
+-- One answer of a cycle that follows: the contract of `follow` admits one result, and so does that of `update` when the
+-- input is the expected one or the controller is stopping. `sample_cycle` has one answer (its clause `only`), a motion
+-- has either ended or not, and the clock is a product of two floats.
+from RattleGenerated.Prelude use ThisTarget
+mod Single ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, false, true
+from Rattle.controller.crate.needs use
+    control-follow-returns-clause-only-goal, control-update-returns-then-follows-clause-only-goal
+from Rattle.controller.crate.proofs.Calls use control-follow-returns
+from Rattle.controller.specs use Followed, Stepped, UpdatedAs, follows, onward
+from Rattle.controller.types use control-Controller, control-Output
+from Rattle.motion.specs use Ended, SampledCycle, Underway
+from Rattle.motion.types use input-Error, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration
+from RattleFloats.Ieee use Float
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+one-end : (tr : sample-Trajectory) (n : ℕ) (δ : Float) (b d : Bool)
+    → (b ≡ true → Ended tr n δ) → (b ≡ false → Underway tr n δ)
+    → (d ≡ true → Ended tr n δ) → (d ≡ false → Underway tr n δ) → b ≡ d
+one-end tr n δ true true _ _ _ _ = refl
+one-end tr n δ true false a _ _ d = absurd (d refl (a refl))
+one-end tr n δ false true _ b c _ = absurd (b refl (c refl))
+one-end tr n δ false false _ _ _ _ = refl
+
+abbrev answer-of : {A : Type 0} → A → Result A input-Error → A
+answer-of a (Ok b) = b
+answer-of a (Err e) = a
+
+abbrev answered : {A : Type 0} → Result A input-Error → Bool
+answered (Ok _) = true
+answered (Err _) = false
+
+pub control-follow-returns-clause-only {𝓁} : control-follow-returns-clause-only-goal {𝓁}
+control-follow-returns-clause-only k (Err InvalidInput) (inl slow) = absurd (slow (control-follow-returns k).0)
+control-follow-returns-clause-only k (Err InvalidInput) (inr (inl late)) =
+    let early = (control-follow-returns k).1 in absurd omega
+control-follow-returns-clause-only k (Err InvalidInput) (inr (inr none)) =
+    let one = subst (λ n. SampledCycle k.args.c.now.trajectory n k.args.c.now.cycle (Err InvalidInput)) (sym k.count.is) none in
+    let same : Err InvalidInput ≡ Ok k.in-Ok.field-0 = k.sample_cycle.ensures.only (Err InvalidInput) one ∙ k.in-Ok.is in
+    absurd (false≢true (ap answered same))
+control-follow-returns-clause-only k (Err TrajectoryDuration) h = absurd h
+control-follow-returns-clause-only k (Ok (out, next)) h =
+    let c = k.args.c.now in
+    let mine = control-follow-returns k in
+    let one = subst (λ n. SampledCycle c.trajectory n c.cycle (Ok out.state)) (sym k.count.is) h.2 in
+    let same : Ok out.state ≡ Ok k.in-Ok.field-0 = k.sample_cycle.ensures.only (Ok out.state) one ∙ k.in-Ok.is in
+    let state = ap (answer-of out.state) same in
+    let done = one-end c.trajectory (c.count + 1) c.cycle _ _ h.3 h.4 mine.3 mine.4 in
+    let time = h.6.2 ∙ sym mine.6.2 in
+    let kept = h.7 ∙ ap (onward c) state ∙ sym mine.7 in
+    λ i. Ok (record { state = state i; finished = done i; new_calculation = h.5 i; time = time i; }, kept i)
+
+-- What `follow` allows, `update` returns.
+stepped : (old new new' : control-Controller) (out : control-Output) (r : Result control-Output input-Error)
+    → ((q : Result (control-Output × control-Controller) input-Error) → Followed old false q → q ≡ Ok (out, new))
+    → Stepped old old false new' r → (new' ≡ new) × (r ≡ Ok out)
+stepped old new new' out (Ok o) only h =
+    let is = ap (answer-of (o, new')) (only (Ok (o, new')) h) in
+    (ap (λ p. p.1) is, ap (λ p. Ok p.0) is)
+stepped old new new' out (Err e) only h = absurd (false≢true (ap answered (only (Err e) h.0)))
+
+pub control-update-returns-then-follows-clause-only {𝓁} : control-update-returns-then-follows-clause-only-goal {𝓁}
+control-update-returns-then-follows-clause-only k h new r said =
+    let c = k.args.c.old in
+    let step = subst (λ b. UpdatedAs b c k.args.input.now new r) h said in
+    let one = stepped c k.in-Ok.field-0.1 new k.in-Ok.field-0.0 r
+        (λ q f. k.follow.ensures.only q f ∙ k.in-Ok.is) step.lower in
+    (one.0 ∙ sym k.end-c, one.1)

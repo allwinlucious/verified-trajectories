@@ -9,7 +9,8 @@
 `check` says why `plan` refuses an input, and an InvalidInput says the same. `shortest_times` gives the time that each
 joint would need alone.
 
-Online, once per control cycle: `motion.Controller` (see controller.py).
+Online, once per control cycle: `motion.Controller` for one joint (see controller.py) and `motion.JointController` for
+several (see joints_controller.py).
 
 It is proved that the sampled states of an answered motion stay within the limits and end on the
 target, within stated bounds; the speed limit in position control only. What is proved and what is not: "The first version" in
@@ -30,7 +31,7 @@ __version__ = "0.1.0"
 
 __all__ = ["Error", "InvalidInput", "TrajectoryDuration", "Reason", "State", "Trajectory", "plan", "plan_axes",
            "check", "check_axes", "shortest_times", "CommonDuration", "SpeedLimit", "Joint", "plan_joints",
-           "Controller", "Output", "stop"]
+           "Controller", "Output", "stop", "JointController", "JointsOutput"]
 
 
 class Error(ValueError):
@@ -153,6 +154,11 @@ def _load():
         "motion_controller_stop": [ctypes.c_void_p] * 2,
         "motion_controller_release": [ctypes.c_void_p],
         "motion_stop": [ctypes.c_void_p] * 3,
+        # include/motion_joints_controller.h, in the same way: joints_controller.py.
+        "motion_joints_controller_init": [ctypes.c_void_p, ctypes.c_double],
+        "motion_joints_controller_update": [ctypes.c_void_p] * 4,
+        "motion_joints_controller_stop": [ctypes.c_void_p] * 3,
+        "motion_joints_controller_release": [ctypes.c_void_p],
     }
     for name, arguments in signatures.items():
         function = getattr(library, name)
@@ -411,6 +417,16 @@ def _joint(i, joint):
     return _Joint(_MODES[joint.mode], one.control, one.current, one.target, one.limits)
 
 
+def _explained_joint(error, request):
+    """The error of a list of joints, saying why `plan` refuses the named one.
+
+    One that is off is not planned, and its limits are not read."""
+    joint = None if error.joint is None else request.joints[error.joint]
+    if joint is None or joint.mode == _MODES["off"]:
+        return error
+    return _explained(error, _Input(joint.control, joint.current, joint.target, joint.limits))
+
+
 def plan_joints(joints):
     """Several joints, each a `Joint` with its own control and mode: one Trajectory for each, from the same instant on.
 
@@ -434,12 +450,9 @@ def plan_joints(joints):
     try:
         _raise("motion_plan_joints", code, None if place.value == _NO_JOINT else place.value)
     except InvalidInput as error:
-        # `plan` refused the named joint, unless it is off: then it is not planned, and its limits are not read.
-        joint = None if error.joint is None else request.joints[error.joint]
-        if joint is None or joint.mode == _MODES["off"]:
-            raise
-        raise _explained(error, _Input(joint.control, joint.current, joint.target, joint.limits)) from None
+        raise _explained_joint(error, request) from None
     return [Trajectory(_Trajectory.from_buffer_copy(raw.axes[i])) for i in range(len(joints))]
 
 
 from .controller import Controller, Output, stop  # noqa: E402  (it needs the names above)
+from .joints_controller import JointController, JointsOutput  # noqa: E402

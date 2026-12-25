@@ -2,9 +2,12 @@
 
 use multi_axis::solve::{straight, together, Error, Joint};
 use position_jerk::motion::Profile;
+use ramps::nat::{D, at_most, constant, decode, times};
 
-ghost { from Rattle.multi_axis.specs use Inputs, Straight, Together };
+ghost { from Rattle.multi_axis.specs use All-arrive as All_arrive, Inputs, Straight, Together };
 ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from Rattle.multi_axis.specs use Reaches, Short-of as Short_of, lowest, nought, top, value };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≤ᵣ◌ };
 
 #[total]
 fn magnitude(x: f64) -> f64
@@ -108,4 +111,72 @@ pub fn crash_straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
     ensures answer { Straight joints.now result }
 {
     panic!()
+}
+
+// The answer of `together`, but for a single joint the hold time 0.0 becomes -0.0: the same motion, other bits.
+#[total]
+pub fn signed_zero<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { Together joints.now result }
+    ensures arrives { All_arrive joints.now result }
+{
+    match together(joints) {
+        Err(e) => Err(e),
+        Ok(moves) => {
+            if joints.len() == 1 && moves.len() == 1 && 0.0 < joints[0].distance && moves[0].h.to_bits() == 0 {
+                let p = moves[0];
+                let mut out = Vec::new();
+                out.push(Profile { r: p.r, h: -0.0, c: p.c, k: p.k });
+                Ok(out)
+            } else {
+                Ok(moves)
+            }
+        }
+    }
+}
+
+// `first` of the solver under the clauses it had before `count`. It tries every word in turn, up to 4.7e18 of them, and
+// reports 0. The word is right.
+#[total]
+pub fn silent_first(high: u64, a: &D, b: &D, guess: u64) -> (u64, u64)
+    requires size { 0 < high × high ≤ top }
+    requires short { a.now.1 ≤ 20000 × b.now.1 ≤ 20000 }
+    requires at_low { Short_of (value 0) a.now.0 b.now.0 }
+    requires at_high { Reaches (value high) a.now.0 b.now.0 }
+    requires rising { nought ≤ᵣ a.now.0 }
+    ensures range { 0 < result.0 × result.0 ≤ high }
+    ensures reaches { Reaches (value result.0) a.now.0 b.now.0 }
+    ensures before { Short_of (value (result.0 - 1)) a.now.0 b.now.0 }
+    ensures exact { result.0 ≡ lowest high a.now.0 b.now.0 }
+    ensures most { result.1 ≤ 93 }
+{
+    let mut x = 1;
+    'scan: loop {
+        let left = times(&decode(x), a);
+        if at_most(b, &left) {
+            return (x, 0);
+        }
+        x += 1;
+    }
+}
+
+// The words below 2^52 are the multiples of 2^-1074, so the least that reaches 500 of them is 500.
+#[total]
+pub fn silent_example() -> (u64, u64) {
+    silent_first(1000, &constant(1, 0), &constant(500, 1074), 0)
+}
+
+#[test]
+fn reports_no_probe() {
+    let r = silent_example();
+    assert!(r.0 == 500 && r.1 == 0);
+}
+
+#[test]
+fn gives_other_bits() {
+    let joints = [Joint { distance: 1.0, v_max: 1.0, a_max: 1.0, j_max: 1.0 }];
+    let p = signed_zero(&joints);
+    let q = together(&joints);
+    assert!(matches!(p, Ok(x) if x.len() == 1 && x[0].h == 0.0 && x[0].h.to_bits() != 0));
+    assert!(matches!(q, Ok(x) if x.len() == 1 && x[0].h.to_bits() == 0));
 }

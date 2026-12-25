@@ -11,6 +11,7 @@ use ramps::near::{N, at_most, constant, copy, decode, lead, minus, plus, sub, ti
 use crate::input::State;
 use crate::sample::{Trajectory, probe, velocity_row};
 
+ghost { from Rattle.ramps.specs.Search use Fits as Spans, left as probes_left, probes };
 ghost { from Rattle.ramps.specs use Each, Known };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
@@ -340,64 +341,152 @@ fn at(tr: &Trajectory, j: &N, t: &N) -> Option<(N, N, N, u64)>
     }
 }
 
-// The last word in [lo, hi) whose number x has y (x − b) ≤ m.
+// The last word in [lo, hi) whose number x has y (x − b) ≤ m, and the number of words tried, as in `search` of sample.rt.
+// Where a comparison is not known the search ends without a word, after at most 100 tries too (`most`).
 #[total]
-fn below(m: &N, y: &N, b: &N, guess: u64, step: u64, lo: u64, hi: u64) -> Option<u64>
+fn below(m: &N, y: &N, b: &N, guess: u64, step: u64, lo: u64, hi: u64) -> (Option<u64>, u64)
     requires { (lo < hi) × (hi ≤ specs.infinity) × (0 < step) × (step ≤ specs.infinity) }
     requires low { specs.Fits lo y.now (y.now ⊠ b.now ⊞ m.now) }
-    ensures { Each result (specs.Under (y.now ⊠ b.now ⊞ m.now) y.now lo hi) }
+    ensures { Each result.0 (specs.Under (y.now ⊠ b.now ⊞ m.now) y.now lo hi) }
+    ensures count {
+        (r : ℕ) → result.0 ≡ Some r → (fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ probes fuel lo hi guess step r
+    }
+    ensures probes { (n k : ℕ) → Spans lo hi step n k → result.1 ≤ probes_left lo hi guess step n k }
+    ensures most { result.1 ≤ 100 }
 {
     if hi == lo + 1 {
-        return Some(lo);
+        return (Some(lo), 0);
     }
     let next = probe(lo, hi, guess, step);
     let mid = next.0;
-    if at_most(&times(y, &sub(&decode(mid), b)), m)? {
+    let low = match at_most(&times(y, &sub(&decode(mid), b)), m) {
+        Some(low) => low,
+        None => return (None, 1),
+    };
+    let rest = if low {
         below(m, y, b, guess, next.1, mid, hi)
     } else {
         below(m, y, b, guess, next.1, lo, mid)
-    }
+    };
+    (rest.0, rest.1 + 1)
 }
 
-// (y b + d) / y rounded toward zero, as a word, for the number b of a word.
+// (y b + d) / y rounded toward zero, as a word, for the number b of a word. And the number of words tried.
 #[total]
-fn toward(d: N, y: &N, b: u64) -> Option<u64>
+fn toward(d: N, y: &N, b: u64) -> (Option<u64>, u64)
     requires positive { specs.Positive y.now }
-    ensures { Each result λ w. specs.Toward w y.now (y.now ⊠ specs.value b ⊞ d) }
+    ensures { Each result.0 λ w. specs.Toward w y.now (y.now ⊠ specs.value b ⊞ d) }
+    ensures most { result.1 ≤ 100 }
 {
     let base = decode(b);
     let whole = plus(&times(y, &base), &d);
-    let up = at_most(&zero(), &whole)?;
+    let up = match at_most(&zero(), &whole) {
+        Some(up) => up,
+        None => return (None, 0),
+    };
     let guess = crate::guess::quotient(lead(&whole), lead(y));
-    let r = if up {
-        below(&d, y, &base, guess, 1, 0, INFINITY)?
+    let found = if up {
+        below(&d, y, &base, guess, 1, 0, INFINITY)
     } else {
-        below(&minus(d), y, &minus(base), guess, 1, 0, INFINITY)?
+        below(&minus(d), y, &minus(base), guess, 1, 0, INFINITY)
+    };
+    let r = match found.0 {
+        Some(r) => r,
+        None => return (None, found.1),
     };
     // Past the largest finite number the exact numbers decide.
     if r + 1 == INFINITY {
-        return None;
+        return (None, found.1);
     }
-    if up || r == 0 { Some(r) } else { Some(r + 9223372036854775808) }
+    if up || r == 0 { (Some(r), found.1) } else { (Some(r + 9223372036854775808), found.1) }
 }
 
-/// What `sample` returns, where the enclosures tell.
+// The state at a time that is not negative, and the number of words that the three searches try. The later ones run also
+// when an earlier one found nothing.
 #[total]
-pub fn state(tr: &Trajectory, t: f64) -> Option<State>
+fn given(tr: &Trajectory, time: &N) -> (Option<State>, u64)
+    ensures { Each result.0 λ out. specs.Scale tr.now × specs.Given out tr.now (specs.exact tr.now time.now) }
+    ensures most { result.1 ≤ 300 }
+{
+    let j = decode(tr.j);
+    match at_most(&j, &zero()) {
+        Some(false) => {}
+        _ => return (None, 0),
+    }
+    let end = match at(tr, &j, time) {
+        Some(end) => end,
+        None => return (None, 0),
+    };
+    let got_a = toward(end.0, &constant(1, 0), 0);
+    let got_v = toward(end.1, &j, 0);
+    let got_p = toward(end.2, &times(&constant(6, 0), &times(&j, &j)), end.3);
+    let tried = got_a.1 + got_v.1 + got_p.1;
+    let a = match got_a.0 {
+        Some(x) => x,
+        None => return (None, tried),
+    };
+    let v = match got_v.0 {
+        Some(x) => x,
+        None => return (None, tried),
+    };
+    let p = match got_p.0 {
+        Some(x) => x,
+        None => return (None, tried),
+    };
+    (Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried)
+}
+
+/// What `sample` returns, where the enclosures tell, and the number of words tried.
+#[total]
+pub fn state(tr: &Trajectory, t: f64) -> (Option<State>, u64)
     requires { specs.Wellformed tr.now × specs.Finite (to_bits t) }
-    ensures { Each result λ out. specs.Sampled tr.now t (Ok out) }
+    ensures { Each result.0 λ out. specs.Sampled tr.now t (Ok out) }
+    ensures most { result.1 ≤ 300 }
 {
     let time = decode(t.to_bits());
-    if !at_most(&zero(), &time)? {
-        return None;
+    match at_most(&zero(), &time) {
+        Some(true) => {}
+        _ => return (None, 0),
     }
+    given(tr, &time)
+}
+
+// The time count · cycle. The product of two such enclosures is exact while it fits.
+#[total]
+fn moment(count: u64, cycle: u64) -> N
+    ensures { result ≡ specs.moment count cycle }
+{
+    times(&constant(count, 0), &decode(cycle))
+}
+
+/// What `sample_cycle` returns, where the enclosures tell, and the number of words tried.
+#[total]
+pub fn state_at(tr: &Trajectory, count: u64, cycle: f64) -> (Option<State>, u64)
+    requires { specs.Wellformed tr.now × specs.Finite (to_bits cycle) }
+    ensures { Each result.0 λ out. specs.SampledCycle tr.now count cycle (Ok out) }
+    ensures most { result.1 ≤ 300 }
+{
+    let bits = cycle.to_bits();
+    match at_most(&zero(), &decode(bits)) {
+        Some(true) => {}
+        _ => return (None, 0),
+    }
+    given(tr, &moment(count, bits))
+}
+
+/// Whether the motion has ended by the time count · cycle, where the enclosures tell.
+#[total]
+pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> Option<bool>
+    ensures { Known result (specs.ended-by tr.now count cycle) }
+{
     let j = decode(tr.j);
-    if at_most(&j, &zero())? {
-        return None;
-    }
-    let end = at(tr, &j, &time)?;
-    let a = toward(end.0, &constant(1, 0), 0)?;
-    let v = toward(end.1, &j, 0)?;
-    let p = toward(end.2, &times(&constant(6, 0), &times(&j, &j)), end.3)?;
-    Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) })
+    let t0 = phase(tr, &j, 0)?.0;
+    let t1 = plus(&t0, &phase(tr, &j, 1)?.0);
+    let t2 = plus(&t1, &phase(tr, &j, 2)?.0);
+    let t3 = plus(&t2, &phase(tr, &j, 3)?.0);
+    let t4 = plus(&t3, &phase(tr, &j, 4)?.0);
+    let t5 = plus(&t4, &phase(tr, &j, 5)?.0);
+    let t6 = plus(&t5, &phase(tr, &j, 6)?.0);
+    let left = times(&j, &moment(count, cycle.to_bits()));
+    at_most(&t6, &left)
 }
