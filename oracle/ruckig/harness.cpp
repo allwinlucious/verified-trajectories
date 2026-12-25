@@ -10,6 +10,8 @@
 //                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
 //                              id vstate v0 a0 vf af a_max j_max   (velocity control from (v0, a0) to (vf, af))
 //                              id sync n (D v0 a0 vf af v_max a_max j_max) per axis (time-synchronized, many DoF)
+//                              id anyposition p0 pf v0 a0 vf af v_max a_max j_max  (a limit may be 0 or inf)
+//                              id anyvelocity v0 a0 vf af a_max j_max
 //                              id joints n (mode control p0 v0 a0 pf vf af v_max a_max j_max) per axis  (mode:
 //                                0 Time, 1 TimeIfNecessary, 2 Phase, 3 None, 4 switched off; control: 1 velocity)
 //                              id recovery v0 a0 v_min v_max a_min a_max j_max [pf [window]]  (a state outside the
@@ -19,6 +21,7 @@
 //                              id result duration v_end p_end     (pstate)
 //                              id result duration a_peak v_end    (jerk)
 //                              id result duration a_end v_end     (brake, vstate)
+//                              id result duration p_end v_end a_end   (anyposition, anyvelocity)
 //                              id result duration (p_end v_end a_end) per axis (sync)
 //                              id result duration (p v a) per axis, at 0, 1/5 .. 4/5 of the duration and 0.5 s after
 //                                its end  (joints)
@@ -216,6 +219,34 @@ int main(int argc, char** argv) {
                 std::printf(" %.17g %.17g %.17g", p_end[i], v_end[i], a_end[i]);
             }
             std::printf("\n");
+            continue;
+        }
+
+        if (kind == "anyposition" || kind == "anyvelocity") {
+            // As a user leaves a limit out, or sets it to 0. operator>> does not read "inf".
+            const bool position = kind == "anyposition";
+            std::vector<double> x;
+            for (std::string token; in >> token;) x.push_back(std::strtod(token.c_str(), nullptr));
+            if (x.size() != (position ? 9u : 6u)) continue;
+            if (!position) x.insert(x.begin(), {0.0, 0.0}), x.insert(x.begin() + 6, INFINITY);
+            ruckig::Ruckig<1> otg;
+            ruckig::InputParameter<1> input;
+            ruckig::Trajectory<1> trajectory;
+            input.control_interface = position ? ruckig::ControlInterface::Position : ruckig::ControlInterface::Velocity;
+            input.current_position = {x[0]};
+            input.target_position = {x[1]};
+            input.current_velocity = {x[2]};
+            input.current_acceleration = {x[3]};
+            input.target_velocity = {x[4]};
+            input.target_acceleration = {x[5]};
+            input.max_velocity = {x[6]};
+            input.max_acceleration = {x[7]};
+            input.max_jerk = {x[8]};
+            const int result = static_cast<int>(otg.calculate(input, trajectory));
+            const double duration = result >= 0 ? trajectory.get_duration() : 0.0;
+            std::array<double, 1> p{}, v{}, a{};
+            if (result >= 0) trajectory.at_time(duration, p, v, a);
+            std::printf("%s %d %.17g %.17g %.17g %.17g\n", id.c_str(), result, duration, p[0], v[0], a[0]);
             continue;
         }
 

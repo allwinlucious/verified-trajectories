@@ -1,0 +1,252 @@
+-- From a solver's answer under the stand-ins to the layer's answer under the real limits.
+use Rattle.position_jerk_general.specs as G
+use Rattle.position_jerk_general.specs.Motion as GM
+use Rattle.position_jerk_general.types as GT
+use Rattle.position_state.specs as S
+use Rattle.position_state.specs.Motion as SM
+use Rattle.position_state.types as ST
+from Rattle.unlimited.crate.proofs.Stand use finite, kept, kept2, loosened, loosened2, rat-neg, Stands, stands
+from Rattle.unlimited.specs.Lemmas.Kinds use position-line, rate-line
+from Rattle.unlimited.crate.proofs.Pass use quotient_nonneg
+from Rattle.unlimited.crate.proofs.Still use drifting, drifting_only, drifts, passing, passing_only, passing_motion
+from Rattle.unlimited.types use plan-Kind, Line, Moves, Moving, Steady, InvalidInput, TrajectoryDuration, LimitRange
+from Rattle.unlimited.specs use
+    Allows, Along, Ample, ceiling, Enough, F, Finite, gap, infinity, Inside, Jerked, Legal, Limit, longer, Passes, Position, PositionKind, Quickest, Rated, RateKind, Sloped, stand,
+    TooLong, total, value, Within, 𝕣
+from RattleFloats.Proofs.Real use of_abs_le, rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, stable, ≤_refl, ≤_trans
+use RattleFloats.Proofs.Real as PR
+from RattleFloats.Proofs.Fractions use //_mono
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as Q
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Some, false, ltb, true, ℕ, ◌%◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌ as ◌≦◌, ◌⊎◌, ◌^◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌ as ◌⊏◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤
+from reals.Rational.Rat use ℚ, computes, 𝟘 as Q0, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- The range
+
+abbrev low : ℚ
+low = 4722366482869645 // (2 ^ 72)
+
+ceiling-low : low ≼ value ceiling
+unfolding computes
+ceiling-low = tt
+
+ceiling-under : value ceiling ≺ 1000000000 // 1
+unfolding computes
+ceiling-under = λ h. h
+
+low-room : 1 // (2 ^ 20) ≼ low
+unfolding computes
+low-room = tt
+
+pub standing : (l l' : ℕ) → Stands l l' → low ≼ value l → Limit l'
+standing l l' (inl (under, e)) h = rw e (h, under)
+standing l l' (inr (_, e)) h = rw e (ceiling-low, ceiling-under)
+
+pub nonneg : (l : ℕ) → low ≼ value l → 𝟘 ≤ F l
+nonneg l h = lin (rat_mono _ _ low-room & rat_mono _ _ h) (reify atom) unfold follows in tt
+
+pub real-finite : (l : ℕ) → Legal l → l ≢ infinity → Finite l
+real-finite l (inl h) ne = omega
+real-finite l (inr h) ne = omega
+
+pub finite-stand : (l l' : ℕ) → Stands l l' → Legal l → Finite l'
+finite-stand l l' (inl (under, e)) h = rw e (real-finite l h (finite l l' (inl (under, e)) e))
+finite-stand l l' (inr (_, e)) h = rw e omega
+
+-- ---- Durations
+
+abbrev ε : ℝ
+ε = 𝕣 (1 // (2 ^ 9))
+
+abbrev η : ℝ
+η = 𝕣 (1 // (2 ^ 20))
+
+tiny : (k : ℕ) → k ≦ 3 → 𝕣 (k // (2 ^ 1074)) ≤ 𝕣 (3 // (2 ^ 1074))
+tiny k h = rat_mono _ _ (//_mono k 3 (2 ^ 1074) h)
+
+unfolding-small : 3 // (2 ^ 1074) ≼ 1 // (2 ^ 60)
+unfolding computes
+unfolding-small = tt
+
+-- A returned duration T, enlarged, is not below the exact one.
+later : (y T E δ : ℝ) → 𝟘 ≤ y → 𝕣 (1 // (2 ^ 20)) ≤ E → δ ≤ 𝕣 (3 // (2 ^ 1074)) → abs (T - y) ≤ 𝕣 (1 // (2 ^ 52)) * y + δ → y ≤ T + ε * T + η * E
+later y T E δ y0 hE hδ near =
+    let h = of_abs_le _ _ near in
+    lin (h.0 & y0 & hE & hδ & rat_mono _ _ unfolding-small) (reify atom) unfold follows in tt
+
+longer-is : (T e : ℚ) → 𝕣 (longer T e) ≡ 𝕣 T + ε * 𝕣 T + η * 𝕣 e
+longer-is T e = rat-add _ _ ∙ ap (λ z. z + 𝕣 ((1 // (2 ^ 20)) ⊠ e)) (rat-add _ _)
+    ∙ to_≡ (lin (of_≡ (rat-mul (1 // (2 ^ 9)) T) & of_≡ (rat-mul (1 // (2 ^ 20)) e)) (reify atom) unfold follows in tt)
+
+-- And T with 2⁻¹⁰ of it is within the enlarged one too.
+apart : (y T E δ : ℝ) → 𝟘 ≤ y → 𝕣 (1 // (2 ^ 20)) ≤ E → δ ≤ 𝕣 (3 // (2 ^ 1074)) → abs (T - y) ≤ 𝕣 (1 // (2 ^ 52)) * y + δ
+    → T + T * 𝕣 (1 // (2 ^ 10)) ≤ T + ε * T + η * E
+apart y T E δ y0 hE hδ near =
+    let h = of_abs_le _ _ near in
+    lin (h.0 & h.1 & y0 & hE & hδ & rat_mono _ _ unfolding-small) (reify atom) unfold follows in tt
+
+-- Every motion M is at least as long as best, if those up to best are motions N, of which best is the least.
+least : (M N : ℝ → Type 1) (best : ℝ) → ((t : ℝ) → N t → best ≤ t) → ((t : ℝ) → t ≤ best → M t → N t) → (t : ℝ) → M t → best ≤ t
+least M N best least-of keeps t m = stable _ _ (λ later-than.
+    later-than (least-of t (keeps t (PR.total _ _ later-than) m)))
+
+-- ---- One rate
+
+-- The kind K as the caller has it; the answer is the solver's.
+pub rate_ok : (K : plan-Kind → Type 0) (x0 x1 b c m l : ℕ) (p : S.Profile) (X : ℚ) → K Moves
+    → low ≼ value l → l ≢ infinity
+    → S.Between (S.scale x0 x1) (gap x0 x1) b c (stand m) l (Ok p) → S.WordsAt (S.scale x0 x1) (gap x0 x1) b c (stand m) l (Ok p)
+    → X ≡ longer (value p.0 ⊞ value p.1 ⊞ value p.2) (1 // 1) → Ample (value b) (value c) m (stand m) l X
+    → Rated K x0 x1 b c m l (Ok (Moving (p, stand m)))
+rate_ok K x0 x1 b c m l (r, h, s, down) X kind l1 lf fits (e, which, (best, (is, least-of), cap, near), exact, pin) eX enough =
+    let d = gap x0 x1 in
+    let m' = stand m in
+    let st = stands m in
+    let T = value r ⊞ value h ⊞ value s in
+    let t = F r + F h + F s in
+    let eT : 𝕣 T ≡ t = rat-add _ _ ∙ ap (λ z. z + F s) (rat-add _ _) in
+    let is-X : 𝕣 X ≡ t + ε * t + η * 𝕣 (1 // 1) =
+      ap 𝕣 eX ∙ longer-is T (1 // 1) ∙ rw eT refl in
+    let one : 𝕣 (1 // (2 ^ 20)) ≤ 𝕣 (1 // 1) = lin tt (reify atom) unfold follows in tt in
+    let up : best ≤ 𝕣 X = lin (later best t (𝕣 (1 // 1)) (𝕣 (3 // (2 ^ 1074))) is.2 one (≤_refl _) near & of_≡ is-X) (reify atom) unfold follows in tt in
+    let far : t + t * 𝕣 (1 // (2 ^ 10)) ≤ 𝕣 X = lin (apart best t (𝕣 (1 // 1)) (𝕣 (3 // (2 ^ 1074))) is.2 one (≤_refl _) near & of_≡ is-X) (reify atom) unfold follows in tt in
+    let keep : (g : ℚ) (y : ℝ) → y ≤ 𝕣 X → Sloped (𝕣 g) (F b) (F c) m l y → SM.Changes (𝕣 g) (F b) (F c) (F m') (F l) y =
+      λ g y yX M. kept (𝕣 g) b c m m' l X y st lf (nonneg l l1) enough yX M in
+    (kind, refl, fits, (e, which, (best, (is, least-of), cap, near), exact, pin), subst (Ample (value b) (value c) m m' l) eX enough,
+      (e, (elim which [
+          | inl same ↦ inl same
+          | inr aside ↦ inr (aside, λ y M. stable _ _ (λ sooner.
+              sooner (aside.3 y (keep d y (≤_trans _ _ _ (PR.total _ _ sooner) far) M))))
+        ]),
+        (best, (loosened (𝕣 e) b c m m' l best st is,
+          least (Sloped (𝕣 e) (F b) (F c) m l) (SM.Changes (𝕣 e) (F b) (F c) (F m') (F l)) best least-of
+            (λ y yb M. keep e y (≤_trans _ _ _ yb up) M), cap), near)))
+
+pub rate_long : (K : plan-Kind → Type 0) (x0 x1 b c m l : ℕ) → K Moves → low ≼ value l → l ≢ infinity
+    → S.Between (S.scale x0 x1) (gap x0 x1) b c (stand m) l (Err ST.TrajectoryDuration)
+    → Ample (value b) (value c) m (stand m) l (7000 // 1) → Rated K x0 x1 b c m l (Err TrajectoryDuration)
+rate_long K x0 x1 b c m l kind l1 lf (best, (is, least-of), long) enough =
+    let d = gap x0 x1 in
+    let st = stands m in
+    (inr (kind, (best, (is, least-of), long), enough),
+     ((best, loosened (𝕣 d) b c m (stand m) l best st is),
+      λ t M t7. long (≤_trans _ _ _ (least-of t (kept (𝕣 d) b c m (stand m) l (7000 // 1) t st lf (nonneg l l1) enough t7 M)) t7)))
+
+-- ---- Speed and acceleration
+
+positive : (j : ℕ) → low ≼ value j → F j ≤ 𝟘 → ⊥
+positive j j0 h = Q.lin (rat_reflects _ _ h & j0 & low-room) (reify Q.atom) unfold Q.follows in tt
+
+sums : (p b h z c k f : ℚ) → 𝕣 ((p ⊟ b) ⊞ h ⊞ (p ⊞ z) ⊞ c ⊞ k ⊞ (z ⊞ f)) ≡ (𝕣 p - 𝕣 b) + 𝕣 h + (𝕣 p + 𝕣 z) + 𝕣 c + 𝕣 k + (𝕣 z + 𝕣 f)
+sums p b h z c k f =
+    rw (rat-add ((p ⊟ b) ⊞ h ⊞ (p ⊞ z) ⊞ c ⊞ k) (z ⊞ f), rat-add ((p ⊟ b) ⊞ h ⊞ (p ⊞ z) ⊞ c) k, rat-add ((p ⊟ b) ⊞ h ⊞ (p ⊞ z)) c,
+        rat-add ((p ⊟ b) ⊞ h) (p ⊞ z), rat-add (p ⊟ b) h, rat-sub p b, rat-add p z, rat-add z f) refl
+
+total-is : (down : Bool) (p : G.Words) (b f : ℕ) → 𝕣 (total down p (value b) (value f)) ≡ G.Contract.total down p (F b) (F f)
+total-is true (p, z, h, k, c) b f =
+    sums (value p) (qneg (value b)) (value h) (value z) (value c) (value k) (qneg (value f)) ∙ rw (rat-neg (value b), rat-neg (value f)) refl
+total-is false (p, z, h, k, c) b f = sums (value p) (value b) (value h) (value z) (value c) (value k) (value f)
+
+pub ok2 : (p0 pf u b w f v a j : ℕ) (down : Bool) (p : G.Words) (X : ℚ) → PositionKind p0 pf u b w f v a j Moves → low ≼ value (stand a) → low ≼ value j
+    → G.AnswerBetween p0 pf u b w f (stand v) (stand a) j (Ok (down, p)) → G.FindsBetween p0 pf u b w f (stand v) (stand a) j (Ok (down, p))
+    → X ≡ longer (total down p (value b) (value f)) (value j)
+    → Enough (value u) (value b) (value w) (value f) v (stand v) a (stand a) j X
+    → Position p0 pf u b w f v a j (Ok (Moving (down, p, stand v, stand a)))
+ok2 p0 pf u b w f v a j down p X kind a0 j0 good (f0, ff, rest, (e, which, (best, (is, least-of), cap, near, none), solves, precise)) eX enough =
+    let d = gap p0 pf in
+    let v' = stand v in
+    let a' = stand a in
+    let sv = stands v in
+    let sa = stands a in
+    let T = G.Contract.total down p (F b) (F f) in
+    let y0 : 𝟘 ≤ F j * best = lin (nonneg j j0 ✕ is.3) (reify atom) unfold follows in tt in
+    let near' : abs (T - F j * best) ≤ 𝕣 (1 // (2 ^ 52)) * (F j * best) + 𝕣 (1 // (2 ^ 1074)) = lin near (reify atom) unfold follows in tt in
+    let jerk = ≤_trans _ _ _ (rat_mono _ _ low-room) (rat_mono _ _ j0) in
+    let is-X : 𝕣 X ≡ T + ε * T + η * F j = ap 𝕣 eX ∙ longer-is _ _ ∙ rw (total-is down p b f) refl in
+    let up : F j * best ≤ 𝕣 X = lin (later (F j * best) T (F j) (𝕣 (1 // (2 ^ 1074))) y0 jerk (tiny 1 omega) near' & of_≡ is-X) (reify atom) unfold follows in tt in
+    let far : T + T * 𝕣 (1 // (2 ^ 10)) ≤ 𝕣 X = lin (apart (F j * best) T (F j) (𝕣 (1 // (2 ^ 1074))) y0 jerk (tiny 1 omega) near' & of_≡ is-X) (reify atom) unfold follows in tt in
+    let keep : (g : ℚ) (t : ℝ) → F j * t ≤ 𝕣 X → Jerked (𝕣 g) (F u) (F b) (F w) (F f) v a j t → GM.Motion (𝕣 g) (F u) (F b) (F w) (F f) (F v') (F a') (F j) t =
+      λ g t tX M. kept2 (𝕣 g) u b w f v v' a a' j X t sv sa (nonneg j j0) (nonneg a' a0) (≤_trans _ _ _ y0 up) (positive j j0) enough tX M in
+    (kind, refl, refl, good, (f0, ff, rest, (e, which, (best, (is, least-of), cap, near, none), solves, precise)),
+      subst (Enough (value u) (value b) (value w) (value f) v v' a a' j) eX enough,
+      (e, (elim which [
+          | inl same ↦ inl same
+          | inr aside ↦ inr (aside, λ t M. stable _ _ (λ sooner.
+              sooner (aside.4 t (keep d t (≤_trans _ _ _ (PR.total _ _ sooner) far) M))))
+        ]), precise,
+        (best, (loosened2 (𝕣 e) u b w f v v' a a' j best sv sa is,
+          least (Jerked (𝕣 e) (F u) (F b) (F w) (F f) v a j) (GM.Motion (𝕣 e) (F u) (F b) (F w) (F f) (F v') (F a') (F j)) best least-of
+            (λ t tb M. keep e t (lin (nonneg j j0 ✕ tb & up) (reify atom) unfold follows in tt) M), cap),
+          near, λ b0. lin (of_≡ (none b0)) (reify atom) unfold follows in tt)))
+
+pub long2 : (p0 pf u b w f v a j : ℕ) → PositionKind p0 pf u b w f v a j Moves → low ≼ value (stand a) → low ≼ value j
+    → G.AnswerBetween p0 pf u b w f (stand v) (stand a) j (Err GT.TrajectoryDuration)
+    → Enough (value u) (value b) (value w) (value f) v (stand v) a (stand a) j ((7000 // 1) ⊠ value j)
+    → Position p0 pf u b w f v a j (Err TrajectoryDuration)
+long2 p0 pf u b w f v a j kind a0 j0 (f0, ff, rest, (best, (is, least-of), long)) enough =
+    let d = gap p0 pf in
+    let sv = stands v in
+    let sa = stands a in
+    let X = (7000 // 1) ⊠ value j in
+    let eX : 𝕣 X ≡ 𝕣 (7000 // 1) * F j = rat-mul _ _ in
+    (inr (kind, (f0, ff, rest, (best, (is, least-of), long)), enough),
+     ((best, loosened2 (𝕣 d) u b w f v (stand v) a (stand a) j best sv sa is),
+      λ t M t7. long (≤_trans _ _ _ (least-of t (kept2 (𝕣 d) u b w f v (stand v) a (stand a) j X t sv sa (nonneg j j0) (nonneg (stand a) a0)
+        (lin (of_≡ eX & nonneg j j0) (reify atom) unfold follows in tt) (positive j j0) enough
+        (lin (of_≡ eX & nonneg j j0 ✕ t7) (reify atom) unfold follows in tt) M)) t7)))
+
+-- ---- Along the line that a zero limit leaves
+
+minus-zero : Q0 ≼ value 9223372036854775808
+unfolding computes
+minus-zero = tt
+
+pub legal_nonneg : (l : ℕ) → Legal l → Q0 ≼ value l
+legal_nonneg l (inl h) =
+    let small : ltb l (2 ^ 63) ≡ true = grind_qf in
+    rw small (quotient_nonneg _ _)
+legal_nonneg l (inr e) = rw e minus-zero
+
+pub rate_line : (K : plan-Kind → Type 0) (x0 x1 b c m l : ℕ) (r : Option ℕ) → K Line → RateKind x0 x1 b c m l Line → Passes b (gap x0 x1) r
+    → Rated K x0 x1 b c m l (elim r [ | Some t ↦ Ok (Steady t) | None ↦ Err TrajectoryDuration ])
+rate_line K x0 x1 b c m l (Some t) kind k (best, is, best0, cap, near) =
+    let (n, z, h, e, ahead, _) = rate-line x0 x1 b c m l k in
+    (kind, (best, passing (gap x0 x1) b c m l best z (legal_nonneg l n.5) h e ahead best0 cap is, is, near))
+rate_line K x0 x1 b c m l None kind k (best, is, best0, long) =
+    let (n, z, h, e, ahead, _) = rate-line x0 x1 b c m l k in
+    let d = gap x0 x1 in
+    (inl (record { lower = kind }), ((best, passing_motion d b c m l best (legal_nonneg l n.5) h e best0 is),
+      λ t M t7. long (subst (λ x. x ≤ 𝕣 (7000 // 1)) (passing_only d b c m l best z ahead is t M) t7)))
+
+-- The time in which the constant acceleration b leads from u to w, or none if that is more than 7000 s.
+abbrev pub Coasts : (u b w : ℕ) → (d : ℚ) → Option ℕ → Type 1
+Coasts u b w d (Some T) = (best : ℝ) × (F u + F b * best ≡ F w) × (F u * best + ½ * F b * best * best ≡ 𝕣 d) × (𝟘 ≤ best) × (best ≤ 𝕣 (7000 // 1)) × SM.Accurate best (F T)
+Coasts u b w d None = (best : ℝ) × (F u + F b * best ≡ F w) × (F u * best + ½ * F b * best * best ≡ 𝕣 d) × (𝟘 ≤ best) × (best ≤ 𝕣 (7000 // 1) → ⊥)
+
+pub coasts-speed : (u b w : ℕ) (d : ℚ) (r : Option ℕ) → Along (value u) (value b) (value w) d → value b ≡ Q0 → Passes u d r → Coasts u b w d r
+coasts-speed u b w d (Some t) line b0 (best, is, best0, cap, near) = let k = drifts u b w d best line (inl (b0, is)) in (best, k.0, k.1, best0, cap, near)
+coasts-speed u b w d None line b0 (best, is, best0, long) = let k = drifts u b w d best line (inl (b0, is)) in (best, k.0, k.1, best0, long)
+
+pub coasts-both : (u b w : ℕ) (d : ℚ) (r : Option ℕ) → Along (value u) (value b) (value w) d → value b ≢ Q0 → Passes b (value w ⊟ value u) r → Coasts u b w d r
+coasts-both u b w d (Some t) line b1 (best, is, best0, cap, near) = let k = drifts u b w d best line (inr (b1, is)) in (best, k.0, k.1, best0, cap, near)
+coasts-both u b w d None line b1 (best, is, best0, long) = let k = drifts u b w d best line (inr (b1, is)) in (best, k.0, k.1, best0, long)
+
+pub position_line : (p0 pf u b w f v a j : ℕ) (r : Option ℕ) → PositionKind p0 pf u b w f v a j Line → Coasts u b w (gap p0 pf) r
+    → Position p0 pf u b w f v a j (elim r [ | Some t ↦ Ok (Steady t) | None ↦ Err TrajectoryDuration ])
+position_line p0 pf u b w f v a j (Some t) k (best, gain, way, best0, cap, near) =
+    let (n, z, h, bf, line, _) = position-line p0 pf u b w f v a j k in
+    let d = gap p0 pf in
+    (k, (best, (drifting d u b w f v a j best (legal_nonneg j n.8) h bf best0 (gain, way), drifting_only d u b w f v a j best z line (gain, way), cap),
+      gain, way, near))
+position_line p0 pf u b w f v a j None k (best, gain, way, best0, long) =
+    let (n, z, h, bf, line, _) = position-line p0 pf u b w f v a j k in
+    let d = gap p0 pf in
+    (inl (record { lower = k }), ((best, drifting d u b w f v a j best (legal_nonneg j n.8) h bf best0 (gain, way)),
+      λ t M t7. long (subst (λ x. x ≤ 𝕣 (7000 // 1)) (drifting_only d u b w f v a j best z line (gain, way) t M) t7)))

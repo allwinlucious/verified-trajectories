@@ -91,7 +91,7 @@ On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds 
 
 ## The measured figures
 
-With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the thirteen binaries (not `position_jerk_general`, `multi_axis`, `fixed_duration`, `moving_axes` or `recovery`) on 714,391
+With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the fourteen binaries (not `position_jerk_general`, `multi_axis`, `fixed_duration`, `moving_axes`, `recovery` or `unlimited`) on 714,391
 cases, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
 the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).

@@ -375,7 +375,8 @@ and acceleration can be outside).
 control); limits are in `[1e-6, 1e9)` and the total trajectory duration must be at most `7e3 s`. Non-finite values,
 limits outside the range, or a target outside the limits are `ErrorInvalidInput`; a recovery-plus-motion whose least
 total duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. If no motion to the target exists from any recovery end
-state, `ErrorInvalidInput`. The old `1e4` displacement cap is removed, so a longer main part is limited by the
+state, `ErrorInvalidInput`. What an infinite or zero limit means for one joint is in
+[unlimited-and-zero-limits.md](unlimited-and-zero-limits.md). The old `1e4` displacement cap is removed, so a longer main part is limited by the
 `7e3 s` duration cap instead of the displacement range.
 
 With many axes each axis recovers on its own; axis `i` in a synchronized group has the feasible set
