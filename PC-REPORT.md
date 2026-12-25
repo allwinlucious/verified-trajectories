@@ -30,7 +30,7 @@ is proved of the real program (`rattle/position/proofs/One.antt`). No clause was
 
 ## Tested
 
-In Docker, with programs built from this branch: `bazel build //...` with all proofs; the statements of 18 crates match `statements/`; all 17 attack
+In Docker, with programs built from this branch: `bazel build //...` with all proofs; the statements of 18 crates match `statements/`; all 15 attack
 packages; `.github/rattle_proofs.sh check` and its own test; all unit tests of `tests/`; 36 checkers of the programs, those against Ruckig
 included. All pass. (`range_test.py edges` for position and scurve says "no optimality edges": those two have none.)
 
