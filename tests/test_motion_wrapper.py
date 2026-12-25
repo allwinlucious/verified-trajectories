@@ -166,6 +166,15 @@ class Wrapper(unittest.TestCase):
                                      ["motion_controller_stop", "motion_controller_update"])
                     self.assertIsNone(call.call_args.args[2])
 
+    def test_a_refused_stop_says_why(self):
+        self.library.motion_controller_init.return_value = 0
+        controller = motion.Controller(0.001)
+        self.library.motion_controller_stop.return_value = 1
+        for mode, reason in ((0, "no state was commanded yet"), (1, "outside the accepted range")):
+            controller._raw.mode = mode
+            with self.subTest(mode=mode), self.assertRaisesRegex(motion.InvalidInput, reason):
+                controller.stop(1, 1, 1)
+
     def test_a_joint_that_is_off_may_have_any_target_and_limits(self):
         function = self.library.motion_plan_joints
         function.return_value = 0

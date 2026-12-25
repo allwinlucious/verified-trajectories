@@ -100,7 +100,8 @@ in `MOTION_VERSION`, the version.
 
 Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION`, `motion_plan_joints` also
 `MOTION_COMMON_DURATION` or `MOTION_SPEED_LIMIT`, and writes its output only on
-`MOTION_OK`. A pointer must be null, which is refused, or point to a whole struct. Set `control` to `MOTION_POSITION` or
+`MOTION_OK`; `motion_plan_joints` writes the joint on every call. A pointer must be null or point to a whole struct. Null is refused, except for
+the last pointer of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
 `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be copied, but only
 `motion_plan`, `motion_plan_axes` and `motion_plan_joints` should fill it in, and it is not a format to store or pass between versions.
 
