@@ -16,30 +16,60 @@ deps = [
 ],
 )
 
+== rattle/joint_modes/src/clock.rt
+#![dialect(Rattle)]
+ghost { from Rattle.joint_modes.specs.Jerk use JerkAt, Readable };
+ghost
+  { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, StateAt, Tried,
+  Turned, UnderwayAt, instant, on, snapped }
+  ;
+use crate::motion::Motion;
+use::motion::cycles::{ ended as ended_cycle, sample_cycle_counted };
+use::motion::input::{ Error, State };
+use::motion::rate;
+use::motion::sample::Trajectory;
+use::motion::ticks::{ ended_tick, instant as set_instant, sample_tick, ticks };
+use ramps::fixed::{ F, at_most, blank, set_constant, set_decode, set_times };
+use ramps::nat::{ D, constant, decode, plus, times };
+use shared_motion::jerk as shared;
+use shared_motion::sample::{ Shared, read };
+#[derive(Copy, Clone, Drop)] pub struct Clock { pub count: u64, pub passed: u128, }
+pub const START: Clock =
+  Clock { count: 0, passed: 0 };
+#[total] pub fn later(clock: &Clock, cycle: f64) -> Option<Clock>
+  requires { Regular cycle }
+  ensures { Later cycle clock.now result }
+#[total] pub fn turned(clock: &Clock, cycle: f64) -> Option<Clock>
+  requires { Regular cycle }
+  ensures { Turned cycle clock.now result }
+#[total] pub fn since(clock: &Clock, cycle: f64) -> D
+  ensures { result.0 ≡ on clock.now cycle }
+  ensures size { result.1 ≤ 1074 }
+#[total] pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<State, Error>, u64, u64)
+  requires { Regular cycle }
+  ensures exact { StateAt m.now (instant whole m.now clock.now cycle) result.0 }
+  ensures bounds { BoundsAt m.now (instant whole m.now clock.now cycle) result.0 }
+  ensures arrives { ArrivesAt m.now (instant whole m.now clock.now cycle) result.0 }
+  ensures only { (r : _) → StateAt m.now (instant whole m.now clock.now cycle) r → r ≡ result.0 }
+  ensures most { Tried m.now result.1 }
+  ensures limbs { Reached m.now result.2 }
+#[total] pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> bool
+  ensures { result ≡ true → EndedAt m.now (instant whole m.now clock.now cycle) }
+  ensures back { result ≡ false → UnderwayAt m.now (instant whole m.now clock.now cycle) }
+#[total] pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> f64
+  requires { Regular cycle
+  × Readable m.now }
+  ensures exact { JerkAt m.now (instant whole m.now clock.now cycle) result }
+  ensures only { (r : _) → JerkAt m.now (instant whole m.now clock.now cycle) r → r ≡ result }
+
 == rattle/joint_modes/src/jerk.rt
 #![dialect(Rattle)]
 use crate::motion::Motion;
 use motion::input::Error;
-use motion::rate;
-use ramps::fixed::{ F, blank, set_constant, set_decode, set_times };
 use shared_motion::jerk as shared;
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.joint_modes.specs.Jerk use JerkAt, Jerked, Readable };
-ghost { from Rattle.motion.specs use Time, moment };
-ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, 𝟘 as qzero };
+ghost { from Rattle.joint_modes.specs.Jerk use Jerked };
 #[total] pub fn jerk(motion: &Motion, t: f64) -> Result<f64, Error>
   ensures { Jerked motion.now t result }
-#[total] pub fn jerk_at(motion: &Motion, t: &F) -> f64
-  requires { Readable motion.now
-  × (qzero ≼ t.now.0) }
-  requires reach { (t.now.1 ≤ 1074)
-  × (t.now.2 ≤ 17)
-  × (t.now.3 ≤ 18) }
-  ensures { JerkAt motion.now t.now.0 result }
-#[total] pub fn jerk_cycle(motion: &Motion, count: u64, cycle: f64) -> f64
-  requires { Readable motion.now
-  × Time (to_bits cycle) }
-  ensures { JerkAt motion.now (moment count (to_bits cycle)) result }
 
 == rattle/joint_modes/src/joints.rt
 #![dialect(Rattle)]
@@ -62,6 +92,10 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   Unbounded, LimitRange, }
 #[derive(Copy, Clone, Drop)] pub struct Fault { pub error: Error, pub joint: Option<usize>, }
 #[derive(Drop)] pub struct Plan { pub cycles: u64, pub motions: Vec<Motion>, }
+#[total] pub(crate) fn zero(x: f64) -> bool
+  ensures { result ≡ specs.zero x }
+#[total] pub fn stands(input: &Input) -> bool
+  ensures { result ≡ specs.stands input.now }
 #[total] pub fn grouped(joint: &Joint) -> bool
   ensures { result ≡ specs.grouped joint.now }
 #[total] pub fn drifts(joint: &Joint) -> bool
@@ -72,6 +106,14 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   × (later.now.1 ≤ 1000000) }
   ensures { result ≡ true → specs.Outruns input.now both.now.0 later.now.0 }
   ensures back { result ≡ false → ¬ (specs.Outruns input.now both.now.0 later.now.0) }
+#[total] pub(crate) fn first_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize>
+  requires { length planned.now ≡ length joints.now }
+  ensures { specs.First-leaves joints.now planned.now result }
+#[total] pub fn free(pace: Pace) -> bool
+  ensures { result ≡ specs.free pace }
+#[total] pub(crate) fn motions<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
+  where l >= 1, logic l
+  ensures { specs.Moved joints.now pace result }
 #[total] pub fn plan_joints_at<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures planned { specs.Planned joints.now pace result }
@@ -86,9 +128,12 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 == rattle/joint_modes/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+pub mod clock;
 pub mod jerk;
 pub mod joints;
 pub mod motion;
+pub mod settle;
+pub mod timing;
 pub mod span;
 
 == rattle/joint_modes/src/motion.rt
@@ -118,6 +163,16 @@ use shared_motion::sample::{ self as shared, Shared };
   ensures { result ≡ true → specs.Ended motion.now count cycle }
   ensures back { result ≡ false → specs.Underway motion.now count cycle }
 
+== rattle/joint_modes/src/settle.rt
+use crate::joints::{ Joint, Mode };
+ghost { from Rattle.joint_modes.specs.Settle use arrives, arriving, chosen, settled };
+#[total] pub fn arrives_moving(joint: &Joint) -> bool
+  ensures { result ≡ arrives joint.now }
+#[total] pub fn choice(moving: bool) -> Mode
+  ensures { result ≡ chosen moving }
+#[total] pub fn settle(joints: &mut [Joint], all: &[bool])
+  ensures { joints.new ≡ settled (arriving joints.old) joints.old all.now }
+
 == rattle/joint_modes/src/span.rt
 #![dialect(Rattle)]
 use crate::motion::{ Motion, duration, rate, span as length };
@@ -132,12 +187,155 @@ ghost
 #[total] pub fn span(motions: &[Motion]) -> Result<Span, Error>
   ensures { Spans motions.now result }
 
+== rattle/joint_modes/src/timing.rt
+#![dialect(Rattle)]
+ghost
+  { from Rattle.joint_modes.specs.Timing use Apart, Each, Each-bounded as Each_bounded, Each-kept as Each_kept,
+  Timed, Timely, Unspread, pace-of as pace_of, single }
+  ;
+use crate::joints::{ Error, Fault, Joint, Mode, first_leaves, free, grouped, motions, plan_joints_at, stands,
+  zero };
+use crate::motion::Motion;
+use group_motion::group::Pace;
+use motion::input::Input;
+use ramps::input::finite;
+#[derive(Copy, Clone, Drop)] pub struct Timing { pub least: f64, pub whole: bool, }
+pub const LEAST_TIME: Timing =
+  Timing { least: 0.0, whole: false };
+#[total] pub fn timely(timing: &Timing) -> bool
+  ensures { result ≡ true → Timely timing.now }
+  ensures back { result ≡ false → ¬ (Timely timing.now) }
+#[total] pub fn pace_of(timing: &Timing, cycle: f64) -> Pace
+  ensures { result ≡ pace_of timing.now cycle }
+#[total] pub fn plan_timed<level l>(input: &Input, pace: Pace) -> Result<Motion, Error>
+  where l >= 1, logic l
+  ensures { Timed input.now pace result }
+  ensures kept { elim result [Ok m ↦ specs.Keeps-motion input.now m
+  | Err e ↦ ⊤] }
+#[total] pub fn plan_joints_each<level l>(joints: &[Joint], pace: Pace) -> Result<Vec<Motion>, Fault>
+  where l >= 1, logic l
+  ensures planned { Each joints.now pace result }
+  ensures bounded { Each_bounded joints.now result }
+  ensures kept { Each_kept joints.now result }
+
+== rattle/joint_modes/specs/Clock.antt
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ⊤, ◌+◌,
+  ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌≡◌, ◌&&◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use value, Beyond, Fit-target, Given, Holds-exact, Scale, Size, Wellformed, exact,
+  moment, tick, ticks-of
+from Rattle.motion.types use input-Error, input-Input, input-State, sample-Trajectory, InvalidInput,
+  TrajectoryDuration
+from Rattle.joint_modes.specs use Accelerates, At-target, Keeps-shared, Speeds, Unramped, rate, span
+from Rattle.joint_modes.types use clock-Clock, motion-Motion, Own, Shared
+from Rattle.shared_motion.types use sample-Shared
+use Rattle.shared_motion.specs as S
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from std.Bool use not
+abbrev pub Regular : Float → Type 0
+Regular δ =
+  (4722366482869645 // (2 ^ 72) ≼ value (to_bits δ))
+  × (value (to_bits δ) ≼ 1000 // (2 ^ 0))
+  × S.Time (to_bits δ)
+  × IsFinite δ
+abbrev pub on : clock-Clock → Float → ℚ
+on c δ =
+  cond (eqb c.passed 0) (moment c.count (to_bits δ)) (tick c.passed)
+abbrev pub stepped : Float → clock-Clock → clock-Clock
+stepped δ c =
+  cond (eqb c.passed 0) (record { count =
+  c.count + 1; passed =
+  0; }) (record { count =
+  c.count + 1; passed =
+  c.passed + ticks-of δ; })
+abbrev pub Room : Float → clock-Clock → Type 0
+Room δ c =
+  (c.count < 2 ^ 53)
+  × ((c.passed ≡ 0 → ⊥) → c.passed + ticks-of δ < 2 ^ 128)
+abbrev pub Later : Float → clock-Clock → Option clock-Clock → Type 0
+Later δ c (Some next) =
+  Room δ c
+  × (next ≡ stepped δ c)
+  × (on next δ ≡ on c δ ⊞ value (to_bits δ))
+Later δ c None =
+  ¬ (Room δ c)
+abbrev pub held : Float → clock-Clock → clock-Clock
+held δ c =
+  cond (eqb c.passed 0) (record { count =
+  c.count; passed =
+  c.count * ticks-of δ; }) c
+abbrev pub Turned : Float → clock-Clock → Option clock-Clock → Type 0
+Turned δ c (Some next) =
+  (next ≡ held δ c)
+  × ((δ' : Float) → on next δ' ≡ on c δ)
+Turned δ c None =
+  (c.passed ≡ 0)
+  × (2 ^ 128 ≤ c.count * ticks-of δ)
+abbrev pub snapped : sample-Shared → ℚ → ℚ
+snapped m t =
+  cond (not (leb t (value (m.t - 1))) && leb t (value m.t)) (value m.t) t
+abbrev pub snap : Bool → motion-Motion → ℚ → ℚ
+snap whole (Own tr) t =
+  t
+snap whole (Shared m) t =
+  cond whole (snapped m t) t
+abbrev pub instant : Bool → motion-Motion → clock-Clock → Float → ℚ
+instant whole m c δ =
+  snap whole m (on c δ)
+abbrev pub StateAt : motion-Motion → ℚ → Result input-State input-Error → Type 0
+StateAt (Own tr) t (Ok out) =
+  Scale tr
+  × Given out tr (exact tr t)
+  × Wellformed tr
+StateAt (Own tr) t (Err InvalidInput) =
+  (¬ (Wellformed tr))
+  ⊎ ((¬ (Scale tr))
+  ⊎ Beyond tr (exact tr t))
+StateAt (Own tr) t (Err _) =
+  ⊥
+StateAt (Shared m) t r =
+  S.Read m t r
+abbrev pub EndedAt : motion-Motion → ℚ → Type 0
+EndedAt m t =
+  span m ≼ value (rate m) ⊠ t
+abbrev pub UnderwayAt : motion-Motion → ℚ → Type 0
+UnderwayAt m t =
+  value (rate m) ⊠ t ≺ span m
+abbrev pub BoundsAt : motion-Motion → ℚ → Result input-State input-Error → Type 0
+BoundsAt m t (Ok out) =
+  Q0 ≺ t → ((A : ℚ) → Accelerates m A → Size (value (to_bits out.a)) A)
+  × ((V : ℚ) → Speeds m V → Unramped m t → Size (value (to_bits out.v)) V)
+BoundsAt m t (Err e) =
+  ⊤
+abbrev pub Ends-on : input-Input → motion-Motion → Type 0
+Ends-on i (Own tr) =
+  Holds-exact i tr
+Ends-on i (Shared m) =
+  Keeps-shared i m
+abbrev pub ArrivesAt : motion-Motion → ℚ → Result input-State input-Error → Type 0
+ArrivesAt m t (Ok out) =
+  (i : input-Input) → Fit-target i → Ends-on i m → Q0 ≺ t → EndedAt m t → At-target i out
+ArrivesAt m t (Err e) =
+  ⊤
+abbrev pub Tried : motion-Motion → ℕ → Type 0
+Tried (Own tr) n =
+  n ≤ 600
+Tried (Shared m) n =
+  n ≤ 300
+abbrev pub Reached : motion-Motion → ℕ → Type 0
+Reached (Own tr) n =
+  n ≤ 259
+Reached (Shared m) n =
+  n ≤ 336
+
 == rattle/joint_modes/specs/Jerk.antt
 from RattleGenerated.Prelude use Result, ℕ
 from RattleFloats.Ieee use Float
-from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_modes.types use motion-Motion, Own, Shared
-from Rattle.motion.specs use Scale, Wellformed, moment
+from Rattle.motion.specs use Scale, Wellformed
 from Rattle.motion.specs.Jerk use Jerked as JerkedOwn
 from Rattle.motion.specs.Rate use Ends, Inside, JerkAt as JerkAtOwn
 from Rattle.motion.types use input-Error
@@ -162,15 +360,19 @@ JerkAt (Own tr) t out =
   × Ends tr t out
 JerkAt (Shared m) t out =
   JerkAtShared m t out
-abbrev pub JerkedCycle : motion-Motion → ℕ → Float → Float → Type 0
-JerkedCycle m k cycle out =
-  JerkAt m (moment k (to_bits cycle)) out
 
 == rattle/joint_modes/specs/Lemmas.antt
 pub mod Slower
+pub mod Instants
+pub mod Whole
+pub mod Times
 pub mod Lengths
+pub mod Jerks
 
 == rattle/joint_modes/specs/Lib.antt
+pub mod Clock
+pub mod Timing
+pub mod Settle
 pub mod Lemmas
 pub mod Jerk
 pub mod Span
@@ -818,6 +1020,43 @@ CycleArrives m k cycle (Ok out) =
 CycleArrives m k cycle (Err e) =
   ⊤
 
+== rattle/joint_modes/specs/Settle.antt
+from RattleGenerated.Prelude use Bool, List, [], false, true, ◌&&◌, ◌||◌, ◌∷◌
+from Rattle.joint_modes.specs use zero
+from Rattle.joint_modes.types use joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off
+from std.Bool use cond, not
+abbrev pub waits : joints-Mode → Bool
+waits Time =
+  true
+waits IfNecessary =
+  true
+waits Line =
+  true
+waits Independent =
+  false
+waits Off =
+  false
+abbrev pub arrives : joints-Joint → Bool
+arrives j =
+  waits j.mode && not (zero j.input.target.v && zero j.input.target.a)
+abbrev pub arriving : List joints-Joint → Bool
+arriving [] =
+  false
+arriving (j ∷ js) =
+  arrives j || arriving js
+abbrev pub chosen : Bool → joints-Mode
+chosen moving =
+  cond moving Time Independent
+abbrev pub settled : Bool → List joints-Joint → List Bool → List joints-Joint
+settled moving [] all =
+  []
+settled moving (j ∷ js) [] =
+  j ∷ js
+settled moving (j ∷ js) (x ∷ xs) =
+  cond x (record { mode =
+  chosen moving; input =
+  j.input; }) j ∷ settled moving js xs
+
 == rattle/joint_modes/specs/Span.antt
 from RattleGenerated.Prelude use Err, List, Ok, Result, Some, [], length, ℕ, ◌<◌, ◌≡◌, ◌⊎◌
 from RattleFloats.Ieee use Float
@@ -870,4 +1109,112 @@ Spans ms (Err e) =
   ((ms ≡ [])
   × (e ≡ InvalidInput))
   ⊎ Refuses ms e
+
+== rattle/joint_modes/specs/Timing.antt
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true,
+  ℕ, ⊤, ◌≡◌, ◌≤◌, ◌&&◌, ◌∷◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.types use group-Pace, Fastest as Soonest, AtLeast, Cycles
+from Rattle.motion.specs use Finite
+from Rattle.motion.types use input-Input
+from Rattle.joint_modes.specs use First-leaves, Leaves-at, Motions, Moved, None-leaves, Planned, free, grouped
+  , stands, zero, All-slow, All-keep
+from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, joints-Mode, joints-Plan,
+  motion-Motion, timing-Timing, Time, IfNecessary, Line, Independent, Off, InvalidInput, SpeedLimit
+from native.List use get_elem?
+from std.Bool use not
+abbrev pub Timely : timing-Timing → Type 0
+Timely w =
+  Finite (to_bits w.least)
+  × (to_bits w.least ≤ 2 ^ 63)
+abbrev pub pace-of : timing-Timing → Float → group-Pace
+pace-of w δ =
+  cond w.whole (Cycles (δ, w.least)) (cond (zero w.least) Soonest (AtLeast w.least))
+abbrev pub by-itself : input-Input → List joints-Joint
+by-itself i =
+  [record { mode =
+  Time; input =
+  i; }]
+abbrev pub Timed : input-Input → group-Pace → Result motion-Motion joints-Error → Type 1
+Timed i pace (Ok m) =
+  (p : joints-Plan)
+  × Planned (by-itself i) pace (Ok p)
+  × (p.motions ≡ [m])
+Timed i pace (Err e) =
+  (f : joints-Fault)
+  × Planned (by-itself i) pace (Err f)
+  × (e ≡ f.error)
+abbrev pub single-as : joints-Mode → input-Input → Bool
+single-as Time i =
+  false
+single-as Line i =
+  false
+single-as IfNecessary i =
+  not (stands i)
+single-as Independent i =
+  not (stands i)
+single-as Off i =
+  false
+abbrev pub single : joints-Joint → Bool
+single j =
+  single-as j.mode j.input && not (grouped j)
+abbrev pub Apart : List joints-Joint → group-Pace → List motion-Motion → List motion-Motion → Type 1
+Apart [] pace [] [] =
+  Lift ⊤
+Apart [] pace [] (n ∷ ns) =
+  Lift ⊥
+Apart [] pace (m ∷ ms) ns =
+  Lift ⊥
+Apart (j ∷ js) pace [] ns =
+  Lift ⊥
+Apart (j ∷ js) pace (m ∷ ms) [] =
+  Lift ⊥
+Apart (j ∷ js) pace (m ∷ ms) (n ∷ ns) =
+  ◌⊎◌ { 1, 0 } ((single j ≡ true)
+  × Timed j.input pace (Ok n)) ((single j ≡ false)
+  × (n ≡ m))
+  × Apart js pace ms ns
+abbrev pub Unspread : List joints-Joint → group-Pace → joints-Fault → Type 1
+Unspread js pace f =
+  (n : ℕ)
+  × (j : joints-Joint)
+  × (f.joint ≡ Some n)
+  × (get_elem? js n ≡ Some j)
+  × (single j ≡ true)
+  × Timed j.input pace (Err f.error)
+abbrev pub Spread : List joints-Joint → group-Pace → List motion-Motion → Type 1
+Spread js pace ns =
+  (p : joints-Plan)
+  × Motions js pace p
+  × Apart js pace p.motions ns
+abbrev pub Each : List joints-Joint → group-Pace → Result (List motion-Motion) joints-Fault → Type 1
+Each js pace (Ok ms) =
+  ◌⊎◌ { 1, 1 } ((free pace ≡ true)
+  × ((k : ℕ)
+  × Planned js pace (Ok (record { cycles =
+  k; motions =
+  ms; })))) ((free pace ≡ false)
+  × Spread js pace ms
+  × None-leaves js ms ms)
+Each js pace (Err f) =
+  ◌⊎◌ { 1, 1 } ((free pace ≡ true)
+  × Planned js pace (Err f)) ((free pace ≡ false)
+  × ◌⊎◌ { 1, 1 } (Moved js pace (Err f)) (◌⊎◌ { 1, 1 } (Unspread js pace f) ((n : ℕ)
+  × (ms : List motion-Motion)
+  × (f.joint ≡ Some n)
+  × (f.error ≡ SpeedLimit)
+  × Spread js pace ms
+  × Leaves-at js ms n)))
+abbrev pub Each-bounded : List joints-Joint → Result (List motion-Motion) joints-Fault → Type 0
+Each-bounded js (Ok ms) =
+  All-slow js ms ms
+Each-bounded js (Err f) =
+  ⊤
+abbrev pub Each-kept : List joints-Joint → Result (List motion-Motion) joints-Fault → Type 0
+Each-kept js (Ok ms) =
+  All-keep js ms
+Each-kept js (Err f) =
+  ⊤
 

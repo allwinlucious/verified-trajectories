@@ -29,19 +29,28 @@ extern "C" {
 /* Only the functions below should write to it. */
 typedef struct {
     double cycle;
-    uint64_t count;
+    uint64_t count, passed_low, passed_high; /* cycles since the plan; passed: the time since then, once the cycle time has changed */
+    double least;                            /* the timing that the motion was planned with */
+    uint64_t whole;
     uint32_t mode, control;
     motion_state current, target;
     motion_limits limits;
-    motion_trajectory trajectory;
+    motion_move motion;
 } motion_controller;
+
+/* When a motion may end. {0, 0} asks for the least time. */
+typedef struct {
+    double min_duration;   /* seconds from the first cycle of the request, 0 to 7000: a joint that has to move ends then or later */
+    uint64_t whole_cycles; /* 1: it ends exactly at the end of a control cycle; 0: anywhere */
+} motion_timing;
 
 typedef struct {
     motion_state state;       /* the state to command now */
-    double time;              /* seconds since the motion was planned */
+    double time;              /* seconds since the motion was planned, rounded to nearest; never goes down on one motion */
     uint32_t finished;        /* 1 once the motion has ended, else 0 */
     uint32_t new_calculation; /* 1 if this call planned, else 0 */
-    double jerk;              /* the jerk of the motion from the time of this state on; 0 once the motion has ended */
+    double jerk;              /* the jerk of the motion from the time of this state on; 0 once the motion has ended. Exact, but rounded
+                               * toward zero for a motion planned with a timing, or one that a joint shares with its group */
 } motion_output;
 
 /* A controller for a cycle time in seconds, from 1e-6 to 1e3. */
@@ -55,6 +64,35 @@ uint32_t motion_controller_init(motion_controller *controller, double cycle);
 uint32_t motion_controller_update(motion_controller *MOTION_RESTRICT controller,
                                   const motion_input *MOTION_RESTRICT input,
                                   motion_output *MOTION_RESTRICT out);
+
+/* motion_controller_update with a timing: the motion is the fastest one that ends when the timing allows. The timing is part of
+ * the request: it counts from the cycle in which the request is new, and while the request stays the same the motion is kept.
+ * Another timing plans again from the current state, and min_duration then counts from there, as it does for a new target and
+ * after a release. With whole_cycles the state of the first cycle that reports `finished` is the target itself (in velocity
+ * control its velocity and acceleration: target.p is not read there), unless the cycle time is changed on the way.
+ *
+ * A joint that is at rest at its target already has arrived: it reports `finished` in the first cycle, whatever the timing, also with a
+ * min_duration above 7000. Any other joint is planned as a group of one in motion_plan_joints, so the limits are those of a group:
+ * INFINITY and 0 are allowed. With neither an acceleration nor a jerk limit it is MOTION_UNBOUNDED without a v_max, and in
+ * velocity control unless it has the target velocity already. A limit of 0 can leave one duration only: if the timing does not allow
+ * that one, it is MOTION_TRAJECTORY_DURATION, and if there is none, MOTION_NO_MOTION.
+ *
+ * A min_duration that is negative or not finite, or a whole_cycles that is not 0
+ * or 1, is MOTION_INVALID_INPUT. MOTION_TRAJECTORY_DURATION: no duration from min_duration to 7000 s is possible, which can be so for
+ * an axis that has to arrive moving. On both the controller is left as it was, so the old motion can go on. A null timing asks
+ * for the least time, and gives what motion_controller_update gives. During a protective stop the timing is not read either. */
+uint32_t motion_controller_update_timed(motion_controller *MOTION_RESTRICT controller,
+                                        const motion_input *MOTION_RESTRICT input,
+                                        const motion_timing *MOTION_RESTRICT timing,
+                                        motion_output *MOTION_RESTRICT out);
+
+/* Another cycle time, from 1e-6 to 1e3, from the next update on. Nothing is planned again: that update commands the state one new
+ * cycle after the last one, on the same motion, and a stop goes on too. A motion with whole_cycles was
+ * planned for the old cycle time and can now end between two cycles. The times add up exactly, however often the cycle time changes, and
+ * `time` in the output never goes down by it. The cycles of a motion are counted on: after 2^53 of them an update is MOTION_INVALID_INPUT.
+ * So is this call for a motion that has gone on for 2^56 s or more, and, once the cycle time has changed, an update that would get there.
+ * On anything but MOTION_OK the controller is left as it was. */
+uint32_t motion_controller_set_cycle(motion_controller *controller, double cycle);
 
 /* The protective stop: from the next update on, the axis brakes to rest from the last commanded
  * state under these limits, whatever input the updates get, until motion_controller_release. All

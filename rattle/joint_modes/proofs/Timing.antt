@@ -1,0 +1,189 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Timing ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/timing.rt.
+from Rattle.joint_modes.crate.needs use
+    timing-apart-loop-i-preserved-goal, timing-apart-returns-goal, timing-plan_joints_each-apart-requires-goal,
+    timing-plan_joints_each-first_leaves-requires-goal, timing-plan_joints_each-returns-clause-bounded-goal,
+    timing-plan_joints_each-returns-clause-kept-goal
+from Rattle.joint_modes.crate.proofs.Lists use drop-at, drop-end, some-at
+from Rattle.joint_modes.crate.proofs.Keeps use motions-keep
+from Rattle.joint_modes.crate.proofs.Speed use Ready, Ready-one, Stored-all, all-slow, motions-length, motions-ready, rates, stored-all
+from Rattle.joint_modes.specs use All-keep, All-slow, Keeps, Keeps-as, Keeps-motion, Motions, None-leaves, Planned, grouped, stands, watched-as
+from Rattle.joint_modes.specs.Timing use Apart, Spread, Timed, by-itself, single, single-as
+from Rattle.joint_modes.types use
+    joints-Joint, joints-Mode, joints-Plan, motion-Motion, Time, IfNecessary, Line, Independent, Off
+from Rattle.motion.types use input-Input
+from RattleGenerated.Prelude use Bool, Err, List, Lift, None, Ok, Some, [], drop, false, length, true, ℕ, ⊤, ◌+◌, ◌≡◌, ◌≤◌, ◌&&◌, ◌∷◌, ◌++◌, ◌⊎◌
+from Prim.Native.Nat use suc
+from std.Bool use false≢true, not
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- A joint that waits for nobody is in one of two modes, in which it keeps what a joint of a group keeps.
+no-single : (b : Bool) → (false && b) ≡ true → ⊥
+no-single b e = false≢true e
+
+ready-as : (o : joints-Mode) (i : input-Input) (m : motion-Motion) → single (record { mode = o; input = i; }) ≡ true
+    → Ready-one (record { mode = Time; input = i; }) m → Ready-one (record { mode = o; input = i; }) m
+ready-as Time i m is h = absurd (false≢true is)
+ready-as Line i m is h = absurd (false≢true is)
+ready-as Off i m is h = absurd (false≢true is)
+ready-as IfNecessary i m is h = h
+ready-as Independent i m is h = h
+
+keeps-as : (o : joints-Mode) (i : input-Input) (m : motion-Motion) → single (record { mode = o; input = i; }) ≡ true
+    → Keeps-motion i m → Keeps-as o i m
+keeps-as Time i m is h = h
+keeps-as Line i m is h = h
+keeps-as Off i m is h = absurd (false≢true is)
+keeps-as IfNecessary i m is h = h
+keeps-as Independent i m is h = h
+
+-- Stored-all of the group of one.
+alone-stored : (j : joints-Joint) (js : List joints-Joint) → Stored-all (j ∷ js) → Stored-all (by-itself j.input)
+alone-stored j js fits = (fits.0, tt)
+
+pub timed-ready : (i : input-Input) (pace : _) (m : motion-Motion) → Stored-all (by-itself i) → Timed i pace (Ok m)
+    → Ready-one (record { mode = Time; input = i; }) m
+timed-ready i pace m fits (p, h, is) =
+    (subst (λ ms. Ready (by-itself i) ms) is (motions-ready (by-itself i) pace p fits h.0)).0
+
+pub timed-keeps : (i : input-Input) (pace : _) (m : motion-Motion) → Stored-all (by-itself i) → Timed i pace (Ok m) → Keeps-motion i m
+timed-keeps i pace m fits (p, h, is) =
+    (subst (λ ms. All-keep (by-itself i) ms) is (motions-keep (by-itself i) pace p fits h.0)).0
+
+pub apart-ready : (js : List joints-Joint) (pace : _) (ms ns : List motion-Motion) → Stored-all js → Ready js ms → Apart js pace ms ns
+    → Ready js ns
+apart-ready [] pace [] [] fits h a = tt
+apart-ready [] pace [] (n ∷ ns) fits h a = absurd a.lower
+apart-ready [] pace (m ∷ ms) ns fits h a = absurd a.lower
+apart-ready (j ∷ js) pace [] ns fits h a = absurd a.lower
+apart-ready (j ∷ js) pace (m ∷ ms) [] fits h a = absurd a.lower
+apart-ready (j ∷ js) pace (m ∷ ms) (n ∷ ns) fits h (one, rest) =
+    (elim one [
+      | inl own ↦ ready-as j.mode j.input n own.0 (timed-ready j.input pace n (alone-stored j js fits) own.1)
+      | inr same ↦ subst (Ready-one j) (sym same.1) h.0 ],
+     apart-ready js pace ms ns fits.1 h.1 rest)
+
+pub apart-keeps : (js : List joints-Joint) (pace : _) (ms ns : List motion-Motion) → Stored-all js → All-keep js ms → Apart js pace ms ns
+    → All-keep js ns
+apart-keeps [] pace [] [] fits h a = tt
+apart-keeps [] pace [] (n ∷ ns) fits h a = absurd a.lower
+apart-keeps [] pace (m ∷ ms) ns fits h a = absurd a.lower
+apart-keeps (j ∷ js) pace [] ns fits h a = absurd a.lower
+apart-keeps (j ∷ js) pace (m ∷ ms) [] fits h a = absurd a.lower
+apart-keeps (j ∷ js) pace (m ∷ ms) (n ∷ ns) fits h (one, rest) =
+    (elim one [
+      | inl own ↦ keeps-as j.mode j.input n own.0 (timed-keeps j.input pace n (alone-stored j js fits) own.1)
+      | inr same ↦ subst (Keeps j) (sym same.1) h.0 ],
+     apart-keeps js pace ms ns fits.1 h.1 rest)
+
+pub apart-length : (js : List joints-Joint) (pace : _) (ms ns : List motion-Motion) → Apart js pace ms ns → length ns ≡ length js
+apart-length [] pace [] [] a = refl
+apart-length [] pace [] (n ∷ ns) a = absurd a.lower
+apart-length [] pace (m ∷ ms) ns a = absurd a.lower
+apart-length (j ∷ js) pace [] ns a = absurd a.lower
+apart-length (j ∷ js) pace (m ∷ ms) [] a = absurd a.lower
+apart-length (j ∷ js) pace (m ∷ ms) (n ∷ ns) (one, rest) = ap suc (apart-length js pace ms ns rest)
+
+pub spread-slow : (js : List joints-Joint) (pace : _) (ns : List motion-Motion) → Stored-all js → Spread js pace ns
+    → None-leaves js ns ns → All-slow js ns ns
+spread-slow js pace ns fits (p, h, a) not =
+    let ready = apart-ready js pace p.motions ns fits (motions-ready js pace p fits h) a in
+    all-slow js ns ns fits ready (rates js ns ready) not
+
+pub spread-keeps : (js : List joints-Joint) (pace : _) (ns : List motion-Motion) → Stored-all js → Spread js pace ns → All-keep js ns
+spread-keeps js pace ns fits (p, h, a) = apart-keeps js pace p.motions ns fits (motions-keep js pace p fits h) a
+
+-- ---- The goals.
+
+pub timing-apart-loop-i-preserved {𝓁} : timing-apart-loop-i-preserved-goal {𝓁}
+timing-apart-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let js = k.args.joints.now in
+    let ms = k.args.planned.now in
+    let pace = k.args.pace in
+    let j = k.element-joints.value in
+    let inv = k.loop-i.invariant in
+    let inside : suc i ≤ length js = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let m = some-at ms i (omega only (inside, k.requires)) in
+    let One = λ (n : motion-Motion). ◌⊎◌ {1, 0} ((single j ≡ true) × Timed j.input pace (Ok n)) ((single j ≡ false) × (n ≡ m.0)) in
+    let pushed : (n : motion-Motion) × One n × (k.if-single.out ≡ k.loop-i.out ++ [ n ]) =
+        elim k.if-single.branch [
+          | inl w ↦
+            (w.in-Ok.field-0, inl (sym k.single.ensures.value ∙ w.if-single.is, subst (Timed j.input pace) w.in-Ok.is w.plan_timed.ensures.value),
+             w.out-is ∙ w.push.ensures.value)
+          | inr w ↦
+            (w.element-planned.value,
+             inr (sym k.single.ensures.value ∙ w.if-single.is, some-injective _ _ (sym w.element-planned.is ∙ m.1)),
+             w.out-is ∙ w.push-else-single.ensures.value) ] in
+    let n = pushed.0 in
+    let Done = λ (q : ℕ) (out : List motion-Motion).
+        (q ≤ length js) × ((ns : List motion-Motion) → Apart (drop q js) pace (drop q ms) ns → Apart js pace ms (out ++ ns)) in
+    subst (λ q. Done q k.if-single.out) (sym next)
+      (inside, λ ns h.
+        subst (λ xs. Apart js pace ms xs) (sym (ap (λ out. out ++ ns) pushed.2 ∙ append_assoc k.loop-i.out [ n ] ns))
+          (inv.1 (n ∷ ns)
+            (subst₂ (λ xs ys. Apart xs pace ys (n ∷ ns)) (sym (drop-at js i j k.element-joints.is)) (sym (drop-at ms i m.0 m.1))
+              (pushed.1, h))))
+
+pub timing-apart-returns {𝓁} : timing-apart-returns-goal {𝓁}
+timing-apart-returns k =
+    let i = k.loop-i.i in
+    let js = k.args.joints.now in
+    let ms = k.args.planned.now in
+    let pace = k.args.pace in
+    let past : length js ≤ i = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
+    let a : drop i js ≡ [] = drop-end _ i past in
+    let b : drop i ms ≡ [] = drop-end _ i (omega only (past, k.requires)) in
+    subst (λ xs. Apart js pace ms xs) (append-nil k.loop-i.out)
+      (k.loop-i.invariant.1 [] (subst₂ (λ xs ys. Apart xs pace ys []) (sym a) (sym b) (record { lower = tt })))
+
+pub timing-plan_joints_each-apart-requires {𝓁} : timing-plan_joints_each-apart-requires-goal {𝓁}
+timing-plan_joints_each-apart-requires k =
+    let same : k.deref.result.now ≡ k.in-Ok-motions.field-0.motions = grind (k.deref.ensures.value) in
+    ap length same ∙ motions-length _ k.args.pace _ (rw k.in-Ok-motions.is at k.motions.ensures.value)
+
+pub timing-plan_joints_each-first_leaves-requires {𝓁} : timing-plan_joints_each-first_leaves-requires-goal {𝓁}
+timing-plan_joints_each-first_leaves-requires k =
+    let same : k.deref-2.result.now ≡ k.in-Ok-apart.field-0 = grind (k.deref-2.ensures.value) in
+    ap length same ∙ apart-length k.args.joints.now k.args.pace _ _ (rw k.in-Ok-apart.is at k.apart.ensures.value)
+
+pub timing-plan_joints_each-returns-clause-bounded {𝓁} : timing-plan_joints_each-returns-clause-bounded-goal {𝓁}
+timing-plan_joints_each-returns-clause-bounded k =
+    let js = k.args.joints.now in
+    let ns = k.in-Ok-apart.field-0 in
+    let fits = stored-all js (λ i j at.
+        ((k.ranges.joints-items-input-target-a i j at).0, (k.ranges.joints-items-input-target-v i j at).0,
+         (k.ranges.joints-items-input-current-v i j at).0, (k.ranges.joints-items-input-current-a i j at).0)) in
+    let list : k.deref.result.now ≡ k.in-Ok-motions.field-0.motions = grind (k.deref.ensures.value) in
+    let same : k.deref-2.result.now ≡ ns = grind (k.deref-2.ensures.value) in
+    let spread : Spread js k.args.pace ns =
+        (k.in-Ok-motions.field-0, rw k.in-Ok-motions.is at k.motions.ensures.value,
+         subst (λ ms. Apart js k.args.pace ms ns) list (rw k.in-Ok-apart.is at k.apart.ensures.value)) in
+    elim k.match-first_leaves.branch [
+      | inl w ↦
+        rw w.value-is (spread-slow js k.args.pace ns fits spread
+          (subst (λ xs. None-leaves js xs xs) same (rw w.in-None.is at k.first_leaves.ensures.value)))
+      | inr w ↦ rw w.value-is tt
+    ]
+
+pub timing-plan_joints_each-returns-clause-kept {𝓁} : timing-plan_joints_each-returns-clause-kept-goal {𝓁}
+timing-plan_joints_each-returns-clause-kept k =
+    let js = k.args.joints.now in
+    let ns = k.in-Ok-apart.field-0 in
+    let fits = stored-all js (λ i j at.
+        ((k.ranges.joints-items-input-target-a i j at).0, (k.ranges.joints-items-input-target-v i j at).0,
+         (k.ranges.joints-items-input-current-v i j at).0, (k.ranges.joints-items-input-current-a i j at).0)) in
+    let list : k.deref.result.now ≡ k.in-Ok-motions.field-0.motions = grind (k.deref.ensures.value) in
+    let spread : Spread js k.args.pace ns =
+        (k.in-Ok-motions.field-0, rw k.in-Ok-motions.is at k.motions.ensures.value,
+         subst (λ ms. Apart js k.args.pace ms ns) list (rw k.in-Ok-apart.is at k.apart.ensures.value)) in
+    elim k.match-first_leaves.branch [
+      | inl w ↦ rw w.value-is (spread-keeps js k.args.pace ns fits spread)
+      | inr w ↦ rw w.value-is tt
+    ]

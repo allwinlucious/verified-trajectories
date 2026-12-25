@@ -6,8 +6,10 @@ use std::time::Instant;
 
 use controller::control::{self, Controller, Output};
 use joint_loop::several;
+use joint_modes::clock::sample as sample_motion;
 use joint_modes::joints::{Error as JointError, Joint, Mode};
 use joint_modes::motion::Motion;
+use joint_modes::timing::{LEAST_TIME, Timing};
 use motion::cycles::{ended, sample_cycle, sample_cycle_counted};
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::jerk::jerk;
@@ -122,9 +124,9 @@ fn same_output(x: &Output, y: &Output) -> bool {
         && x.jerk.to_bits() == y.jerk.to_bits()
 }
 
-/// `steps` cycles of `update` that follow, each with the last commanded state as the current one, and
+/// `steps` cycles of `update_timed` that follow, each with the last commanded state as the current one, and
 /// then the same cycles again through `follow_counted`, which must give the same bits.
-fn follow(id: &str, part: &str, c: &mut Controller, request: &mut Input, steps: u64) {
+fn follow(id: &str, part: &str, c: &mut Controller, request: &mut Input, timing: &Timing, steps: u64) {
     let start = *c;
     let mut m = meter(steps as usize);
     let mut outputs: Vec<Output> = Vec::with_capacity(steps as usize);
@@ -132,7 +134,7 @@ fn follow(id: &str, part: &str, c: &mut Controller, request: &mut Input, steps: 
     let mut i = 0;
     while i < steps {
         let from = before();
-        let answer = control::update(c, request);
+        let answer = control::update_timed(c, request, timing);
         after(&mut m, from);
         match answer {
             Ok(out) => {
@@ -187,6 +189,34 @@ fn joint_name(error: JointError) -> &'static str {
     }
 }
 
+/// A motion with a duration in whole cycles, over the minimum of 60 cycles where that is longer. As `timed` it is followed for
+/// half of the cycles, and as `recycled` for the other half after a change of the cycle time, on the exact time.
+fn timed(id: &str, cycle: f64, first: &Input, steps: u64) {
+    let timing = Timing { least: 59.5 * cycle, whole: true };
+    let mut request = *first;
+    let mut c = match control::controller(cycle) {
+        Ok(c) => c,
+        Err(error) => {
+            refused(id, "timed", name(error));
+            refused(id, "recycled", name(error));
+            return;
+        }
+    };
+    match control::update_timed(&mut c, &request, &timing) {
+        Ok(out) => request.current = out.state,
+        Err(error) => {
+            refused(id, "timed", name(error));
+            refused(id, "recycled", name(error));
+            return;
+        }
+    }
+    follow(id, "timed", &mut c, &mut request, &timing, steps / 2 + 1);
+    match control::set_cycle(&mut c, 0.3 * cycle) {
+        Ok(()) => follow(id, "recycled", &mut c, &mut request, &timing, steps / 2 + 1),
+        Err(error) => refused(id, "recycled", name(error)),
+    }
+}
+
 /// The way from `from` to `to`, divided by the number of the joint.
 fn part_of_way(from: f64, to: f64, k: usize) -> f64 {
     if k == 0 { to } else { from + (to - from) / ((k + 1) as f64) }
@@ -196,9 +226,11 @@ fn part_of_way(from: f64, to: f64, k: usize) -> f64 {
 /// plans, `steps` cycles that follow, each with the last commanded states as the current ones. As `joints` all three
 /// have the request itself, each on its own motion. As `group` the second and third go half and a third of the way and
 /// all are to arrive together: unless they go from rest to rest they follow shared motions. Each sample of one is made
-/// again by `shared::sample_cycle_counted`, which must give the same bits and says what it cost.
-fn joints(id: &str, part: &str, cycle: f64, request: &Input, steps: u64) {
-    let grouped = part == "group";
+/// again by the function that the loop calls, which must give the same bits and says what it cost. With `whole` (`joints-timed`
+/// and `group-timed`) the durations are whole cycles, 60 or more, and halfway the cycle time changes.
+fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps: u64) {
+    let grouped = part == "group" || part == "group-timed";
+    let timing = if whole { Timing { least: 59.5 * cycle, whole } } else { LEAST_TIME };
     let mut c = match several::controller(cycle) {
         Ok(c) => c,
         Err(fault) => {
@@ -215,7 +247,7 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, steps: u64) {
             k += 1;
         }
     }
-    match several::update(&mut c, &asked) {
+    match several::update_timed(&mut c, &asked, &timing) {
         Ok(out) => {
             let mut k = 0;
             while k < 3 {
@@ -232,8 +264,17 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, steps: u64) {
     let mut code = "ok";
     let mut i = 0;
     while i < steps {
+        if whole && i == steps / 2 {
+            let from = before();
+            let changed = several::set_cycle(&mut c, 0.3 * cycle);
+            after(&mut m, from);
+            if let Err(fault) = changed {
+                code = joint_name(fault.error);
+                break;
+            }
+        }
         let from = before();
-        let answer = several::update(&mut c, &asked);
+        let answer = several::update_timed(&mut c, &asked, &timing);
         after(&mut m, from);
         match answer {
             Ok(out) => {
@@ -243,8 +284,8 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, steps: u64) {
                 let mut k = 0;
                 while k < 3 {
                     let held = c.held[k];
-                    if let Motion::Shared(x) = held.motion {
-                        let again = shared::sample_cycle_counted(&x, held.count, cycle);
+                    if let Motion::Shared(_) = held.motion {
+                        let again = sample_motion(&held.motion, &held.clock, c.cycle, whole);
                         counted(&mut m, again.1, again.2);
                         match again.0 {
                             Ok(state) => {
@@ -298,9 +339,12 @@ pub fn lines() {
                     continue;
                 }
             }
-            follow(id, "follow", &mut c, &mut request, steps);
-            joints(id, "joints", number(&fields, 2), &first, steps);
-            joints(id, "group", number(&fields, 2), &first, steps);
+            follow(id, "follow", &mut c, &mut request, &LEAST_TIME, steps);
+            timed(id, number(&fields, 2), &first, steps);
+            joints(id, "joints", number(&fields, 2), &first, false, steps);
+            joints(id, "group", number(&fields, 2), &first, false, steps);
+            joints(id, "joints-timed", number(&fields, 2), &first, true, steps / 2 + 1);
+            joints(id, "group-timed", number(&fields, 2), &first, true, steps / 2 + 1);
             if kind == "brake" {
                 let within = limits(&fields, 14);
                 let mut m = meter(1);
@@ -310,7 +354,7 @@ pub fn lines() {
                 match answer {
                     Ok(()) => {
                         row(id, "stop", "ok", &mut m);
-                        follow(id, "after", &mut c, &mut request, steps);
+                        follow(id, "after", &mut c, &mut request, &LEAST_TIME, steps);
                     }
                     Err(error) => row(id, "stop", name(error), &mut m),
                 }

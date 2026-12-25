@@ -18,9 +18,9 @@ table of every loop and the order of the remaining work are in
 
 The functions meant are the public ones of the library ([library-and-online-loop.md](library-and-online-loop.md)):
 `plan`, `replan`, `sample`, `duration`, `jerk`, `check`, `stop`, `plan_axes`, `check_axes`, `shortest_times`, `plan_joints`, `move_sample`, `move_duration`, `move_jerk`, `moves_duration`, the
-controller's `controller`, `update`, `protective_stop` and `release`, the loop for several joints'
-`several.controller`, `several.update`, `several.protective_stop` and `several.release` ([many-axes-loop.md](many-axes-loop.md)), the questions about a motion `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, and `move_extrema`, `move_first_time_at`,
-`move_first_time_at_speed`, `move_phases` for a joint among several, and the thirty-one C functions `motion_…` that wrap them.
+controller's `controller`, `update`, `update_timed`, `set_cycle`, `protective_stop` and `release`, the loop for several joints'
+`several.controller`, `several.update`, `several.update_timed`, `several.set_cycle`, `several.protective_stop` and `several.release` ([many-axes-loop.md](many-axes-loop.md)), the questions about a motion `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, and `move_extrema`, `move_first_time_at`,
+`move_first_time_at_speed`, `move_phases` for a joint among several, and the thirty-four C functions `motion_…` that wrap them.
 
 ## Deterministic
 
@@ -366,7 +366,7 @@ as `recovery`, `multi_axis` and the solvers do. What is proved, by `bazel build 
 | `motion::cycles::sample_cycle_counted` | `most` | its second result, the words that all its searches tried, is **at most 600** |
 | the same | `limbs` | its third result, the length of its longest exact result, is **at most 259** limbs of 64 bits |
 | the same | `exact`, `bounds`, `arrives`, `only` | the clauses of `sample_cycle`, unchanged, on its first result |
-| `controller::control::follow_counted` | `most`, `limbs` | the same two numbers for an `update` that follows, next to the clauses `Followed`, `Kept`, `Ending` and `only` of the private `follow` that `update` runs |
+| `controller::control::follow_counted` | `most`, `limbs` | the same two numbers for the state of an `update` that follows (the search that rounds the jerk of a motion planned with a timing is not counted), next to the clauses `Followed`, `Kept`, `Ending` and `only` of the private `follow` that `update` runs |
 
 `sample_cycle` is the same private function as `sample_cycle_counted` with the two numbers dropped, and the
 `update` of the controller runs the same `follow` as `follow_counted` and drops them too. The C functions are
@@ -376,7 +376,8 @@ unchanged and report nothing.
 enclosure of the exact product, the seven phases, three searches, which all run). Only where an enclosure
 comparison cannot tell does it compute on exact numbers: the walk through the phases and three more searches. Six
 searches of at most 100 words. `ended` asks the enclosures first too (`near::ended`) and runs no search on either
-path. `duration` is not part of a cycle; it asks the enclosures first as well (`near::lasts`: the seven phase
+path. The jerk of a motion planned without a timing has no search. With a timing the motion is a [shared one](#a-cycle-on-a-shared-motion): three searches for the state, and one
+for the jerk, which `follow_counted` does not count. `duration` is not part of a cycle; it asks the enclosures first as well (`near::lasts`: the seven phase
 lengths and one search), and runs one more search on exact numbers where they cannot tell.
 
 **Every exact number of the cycle is in a buffer of 340 limbs** (`ramps::buffer`, `ramps::fixed`; 272 until the
@@ -479,6 +480,11 @@ the stops within a motion were added, at a cycle time of 0.25 s: 7 of these 1,25
 on exact numbers. In a search of 28,800 stops within a motion with cycle times from 0.001 s to 3 s, the 91 that
 were all had 0.25 s.
 
+Since the loops have a minimum duration, whole cycles and a cycle time that can change ([loop-durations.md](loop-durations.md)), the same is counted
+for them, and was **0** in each of these cases too: one joint with a duration in whole cycles, 60 of them or more (100,845 cycles, 100,029 of them on
+exact numbers), the same after its cycle time has changed (100,845), and three joints, by themselves and as a group, with such a
+duration and a change of the cycle time halfway.
+
 **Result** (2026-12-25, the library with shared motions in buffers; 6,148 cases, 21,050 rows; the same counts under
 x86-64 emulation on an Apple-silicon Mac and natively on an Intel Xeon, but for the 40 shared motions at their start, which were added after and ran on an AMD Ryzen):
 
@@ -555,7 +561,7 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `duration` | 1 on enclosures; only when those cannot tell, 1 more on exact numbers. **Proved: at most 100 words in each** | seven phase lengths; exact numbers in buffers, nothing allocates |
 | `move_sample` | as `sample` for a joint outside a group that moves; in one, 3 on exact numbers (88), **proved: at most 300 words** | in such a group two walks over at most 9 phases, on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
 | `move_duration` | as `duration` for a joint outside such a group, otherwise none | |
-| `move_jerk` | none | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on exact numbers in buffers; nothing allocates |
+| `move_jerk` | none for a joint outside a group that moves; in one, 1 on exact numbers (88), to round the jerk. **Proved: at most 100 words** in the search; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on exact numbers in buffers; nothing allocates |
 | `moves_duration`, `n ≤ 32` joints | `duration` for each joint, then for the first and the last one again | two loops over the joints with an exact comparison each; allocates |
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`; the longest exact result has **at most 259 limbs, proved** |
 | `jerk` | none | seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
@@ -569,11 +575,12 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `check` | at most 1 on exact numbers (88), for the speed limit that applies under position control with a jerk limit | one loop of at most 20 over the rules |
 | `check_axes` | none | one loop of at most 20 over the rules for each joint |
 | `shortest_times` | per joint 1 on exact numbers (88; at most 100 proved, by the contract of the search), for the time rounded toward zero | `check_axes`, then a loop over the joints |
-| `controller`, `release`, `halt` | none | none |
-| `update` that follows | `sample_cycle` and `ended`. **Proved: at most 600 words and 259 limbs in a cycle**, reported by `follow_counted` | as those two, and the exact phase lengths of `jerk` in every cycle; nothing allocates |
+| `controller`, `set_cycle`, `release`, `halt` | none | none |
+| `update` that follows | `sample`, `ended` and `jerk` of `joint_modes::clock`. **Proved: at most 600 words for the state, with results of at most 259 limbs, or 336 for a motion with a minimum duration or in whole cycles**, reported by `follow_counted`. For such a motion the state takes at most 300 words, and `jerk` has one more search, to round it: at most 100 words, proved for the search and not counted by `follow_counted`. So a cycle tries at most 600 words in all, by reading the code. For the other motions `jerk` has no search. The time in the answer has no search, before a change of the cycle time and after it: one product, or one conversion of 128 bits and one product | as those two, and the exact phase lengths of `jerk` in every cycle; nothing allocates |
+| `update_timed` | as `update`; when it plans with a timing, `plan_joints` for a group of one | as those |
 | `update` that plans | as `plan`, then as above | |
 | `protective_stop` | as `stop` | |
-| `several.controller`, `several.release` | none | none; in C, loops over 32 joints |
+| `several.controller`, `several.set_cycle`, `several.release` | none | loops over 32 joints |
 | `several.update`, `several.protective_stop`, `n ≤ 32` joints | `update` and `protective_stop` as above for each joint; when it plans, `plan_joints` for those that changed | loops over the joints, and when it plans one over all pairs with an exact comparison |
 | the C functions | as the function each wraps | `motion_plan_axes`, `motion_check_axes` and `motion_shortest_times`: loops of at most 32, `motion_plan_joints`: two, `motion_joints_controller_…`: at most four; a reason: one over the 96 bytes of its text |
 

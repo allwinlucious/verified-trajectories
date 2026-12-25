@@ -1,0 +1,51 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Single ⦃this_target : ThisTarget⦄ where
+
+-- A motion has one state at a time.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs.Lemmas.Rounding use toward-one
+from Rattle.motion.types use input-Error, input-State, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
+from Rattle.shared_motion.crate.needs use sample-read-returns-clause-only-goal
+from Rattle.shared_motion.specs use Beyond, Formed, Given, Read, State3, exact, square, value
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use atom, follows, lin
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Rat use mul-pos
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌<◌ as ◌≺◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+square-pos : (m : sample-Shared) → Q0 ≺ value m.j → Q0 ≺ square m
+square-pos m h = mul-pos _ _ (λ back. lin back (reify atom) unfold follows in tt) (mul-pos _ _ h h)
+
+given-one : (m : sample-Shared) (x : State3) (a b : input-State) → Formed m → Given m x a → Given m x b → a ≡ b
+given-one m x a b f (p, v, c, tp, tv, tc, ep, ev, ec) (p', v', c', tp', tv', tc', ep', ev', ec') =
+    let at-p = ep ∙ ap from_bits (toward-one p p' _ x.2 (mul-pos _ _ f.9 (square-pos m f.8)) tp tp') ∙ sym ep' in
+    let at-v = ev ∙ ap from_bits (toward-one v v' _ x.1 (mul-pos _ _ f.9 f.8) tv tv') ∙ sym ev' in
+    let at-a = ec ∙ ap from_bits (toward-one c c' _ x.0 f.9 tc tc') ∙ sym ec' in
+    λ i. record { p = at-p i; v = at-v i; a = at-a i; }
+
+not-beyond : (m : sample-Shared) (x : State3) (a : input-State) → Given m x a → Beyond m x → ⊥
+not-beyond m x a (_, _, _, tp, tv, tc, _, _, _) (inl far) = tc.4 far
+not-beyond m x a (_, _, _, tp, tv, tc, _, _, _) (inr (inl far)) = tv.4 far
+not-beyond m x a (_, _, _, tp, tv, tc, _, _, _) (inr (inr far)) = tp.4 far
+
+pub read-one : (m : sample-Shared) (t : ℚ) (r s : Result input-State input-Error) → Read m t r → Read m t s → r ≡ s
+read-one m t (Ok a) (Ok b) x y = ap Ok (given-one m (exact m t) a b x.0 x.1 y.1)
+read-one m t (Ok a) (Err InvalidInput) x (inl bad) = absurd (bad x.0)
+read-one m t (Ok a) (Err InvalidInput) x (inr far) = absurd (not-beyond m _ a x.1 far)
+read-one m t (Err InvalidInput) (Ok b) (inl bad) y = absurd (bad y.0)
+read-one m t (Err InvalidInput) (Ok b) (inr far) y = absurd (not-beyond m _ b y.1 far)
+read-one m t (Err InvalidInput) (Err InvalidInput) x y = refl
+read-one m t (Err TrajectoryDuration) s x y = absurd x
+read-one m t (Err NoMotion) s x y = absurd x
+read-one m t (Err Unbounded) s x y = absurd x
+read-one m t (Err LimitRange) s x y = absurd x
+read-one m t r (Err TrajectoryDuration) x y = absurd y
+read-one m t r (Err NoMotion) x y = absurd y
+read-one m t r (Err Unbounded) x y = absurd y
+read-one m t r (Err LimitRange) x y = absurd y
+
+pub sample-read-returns-clause-only {𝓁} : sample-read-returns-clause-only-goal {𝓁}
+sample-read-returns-clause-only k r h = read-one k.args.m.now k.args.t.now.0 r k.reading.result.0 h k.reading.ensures.value

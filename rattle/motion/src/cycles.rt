@@ -33,6 +33,47 @@ fn longer(x: u64, y: u64) -> u64
     if x < y { y } else { x }
 }
 
+// The state at the time in `time`, from exact numbers alone. `j` holds the rate of the motion; `before` is the number of words
+// tried so far. The last three numbers are scratch space.
+#[total]
+pub(crate) fn decided(tr: &Trajectory, j: &F, time: &F, before: u64, s0: &mut F, s1: &mut F, s2: &mut F) -> (Result<State, Error>, u64, u64)
+    requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (time.now.1 ≤ 1074) × (before ≤ 300) }
+    requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (time.now.2 ≤ 17) × (time.now.3 ≤ 18) }
+    requires scale { specs.Scale tr.now }
+    ensures { specs.Decided tr.now time.now.0 result.0 }
+    ensures most { result.1 ≤ 600 }
+    ensures limbs { result.2 ≤ 259 }
+{
+    let mut end_a = blank();
+    let mut end_w = blank();
+    let mut end_q = blank();
+    at(&mut end_a, &mut end_w, &mut end_q, tr, j, time);
+    let longest = longer(longer(limbs(&end_a), limbs(&end_w)), limbs(&end_q));
+    let mut y = blank();
+    let mut m = blank();
+    set_constant(&mut y, 1, 0);
+    let got_a = toward(&end_a, &y, &mut m, s0, s1, s2);
+    let got_v = toward(&end_w, j, &mut m, s0, s1, s2);
+    set_times(s1, j, j);
+    set_constant(s2, 6, 0);
+    set_times(&mut y, s2, s1);
+    let got_p = toward(&end_q, &y, &mut m, s0, s1, s2);
+    let tried = before + got_a.1 + got_v.1 + got_p.1;
+    let a = match got_a.0 {
+        Some(x) => x,
+        None => return (Err(Error::InvalidInput), tried, longest),
+    };
+    let v = match got_v.0 {
+        Some(x) => x,
+        None => return (Err(Error::InvalidInput), tried, longest),
+    };
+    let p = match got_p.0 {
+        Some(x) => x,
+        None => return (Err(Error::InvalidInput), tried, longest),
+    };
+    (Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried, longest)
+}
+
 // The state at the time count · cycle, each value rounded toward zero; the number of words that its searches
 // try, as for `sample`: at most 600 in every cycle; and the length in limbs of the longest of the three exact
 // numbers of the state, 0 where it did not compute them.
@@ -71,34 +112,7 @@ fn read(tr: &Trajectory, count: u64, cycle: f64) -> (Result<State, Error>, u64, 
     let mut time = blank();
     let mut s2 = blank();
     moment(&mut time, count, bits, &mut s1, &mut s2);
-    let mut end_a = blank();
-    let mut end_w = blank();
-    let mut end_q = blank();
-    at(&mut end_a, &mut end_w, &mut end_q, tr, &j, &time);
-    let longest = longer(longer(limbs(&end_a), limbs(&end_w)), limbs(&end_q));
-    let mut y = blank();
-    let mut m = blank();
-    set_constant(&mut y, 1, 0);
-    let got_a = toward(&end_a, &y, &mut m, &mut s0, &mut s1, &mut s2);
-    let got_v = toward(&end_w, &j, &mut m, &mut s0, &mut s1, &mut s2);
-    set_times(&mut s1, &j, &j);
-    set_constant(&mut s2, 6, 0);
-    set_times(&mut y, &s2, &s1);
-    let got_p = toward(&end_q, &y, &mut m, &mut s0, &mut s1, &mut s2);
-    let tried = before + got_a.1 + got_v.1 + got_p.1;
-    let a = match got_a.0 {
-        Some(x) => x,
-        None => return (Err(Error::InvalidInput), tried, longest),
-    };
-    let v = match got_v.0 {
-        Some(x) => x,
-        None => return (Err(Error::InvalidInput), tried, longest),
-    };
-    let p = match got_p.0 {
-        Some(x) => x,
-        None => return (Err(Error::InvalidInput), tried, longest),
-    };
-    (Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried, longest)
+    decided(tr, &j, &time, before, &mut s0, &mut s1, &mut s2)
 }
 
 /// `sample_cycle`, and what it cost. The second result is the number of words that its searches

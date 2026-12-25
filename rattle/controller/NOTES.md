@@ -6,11 +6,13 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
 
 ## The code
 
-- `src/control.rt`: `Controller` (the cycle time, the number of cycles since the last plan, the mode, the expected
-  input and the trajectory), `controller`, `update`, `protective_stop` and `release`. The private `follow` gives out the
+- `src/control.rt`: `Controller` (the cycle time, the clock of the motion, the mode, the timing, the expected
+  input and the motion), `controller`, `update`, `update_timed`, `set_cycle`, `protective_stop` and `release`. The private `follow` gives out the
   next cycle, for a motion that is followed and for one that was just planned.
+- [`joint_modes::clock`](../joint_modes/src/clock.rt) has the time on the motion: the cycles since the plan, and once the cycle time has changed the exact
+  time since then. It samples the motion there, says whether it has ended, and gives its jerk. `stamp` rounds that time to nearest for the answer.
 - [`rattle/motion`](../motion/) plans, samples and stops: `src/cycles.rt` samples a trajectory at `k·δ`, a product
-  that is never rounded, and `src/stop.rt` is the stop, over [`brake`](../brake/) or over `plan` in velocity control.
+  that is never rounded, `src/ticks.rt` at the sum of cycle times, and `src/stop.rt` is the stop, over [`brake`](../brake/) or over `plan` in velocity control.
 - The interfaces are [`rattle/ffi/src/online.rt`](../ffi/src/online.rt) (C,
   [`include/motion_controller.h`](../../include/motion_controller.h)) and
   [`python/motion/controller.py`](../../python/motion/controller.py). A C caller owns the memory of its controller,
@@ -21,7 +23,7 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
 `specs/Lib.antt` states it; the build fails without the proofs, and there are no axioms or unproved modules.
 
 - `update` plans exactly when it does not follow (`Updated`), and its answer is the state of that motion at the exact
-  time `(k + 1)·δ`, each value rounded toward zero, with the jerk from that exact time on (`Followed`). An error leaves the controller as it was.
+  time `(k + 1)·δ`, or the exact sum of the cycle times once these have changed, each value rounded toward zero, with the jerk from that exact time on (`Followed`). `time` is this exact time rounded to nearest, and never goes down on one motion. An error leaves the controller as it was.
 - `finished` is true exactly from the first cycle at or past the end on.
 - For a controller that `controller` made and only these calls changed (`Sound`): every commanded state keeps `a_max`, and
   in position control `v_max` until the motion ends, both with `2·10⁻¹²` of relative room (`Bounded`, with what `plan`

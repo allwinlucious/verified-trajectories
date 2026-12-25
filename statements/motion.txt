@@ -47,6 +47,20 @@ use ramps::input::finite;
 use ramps::fixed::{ F, at_most, blank, limbs, set_constant, set_decode, set_times };
 use crate::input::{ Error, State };
 use crate::sample::{ Trajectory, at, summed, toward, wellformed };
+#[total] pub(crate) fn decided(tr: &Trajectory, j: &F, time: &F, before: u64, s0: &mut F, s1: &mut F, s2: &mut
+  F) ->(Result<State, Error>, u64, u64)
+  requires { (j.now.0 ≡ specs.value tr.now.j)
+  × (j.now.1 ≤ 1074)
+  × (time.now.1 ≤ 1074)
+  × (before ≤ 300) }
+  requires reach { (j.now.2 ≤ 17)
+  × (j.now.3 ≤ 17)
+  × (time.now.2 ≤ 17)
+  × (time.now.3 ≤ 18) }
+  requires scale { specs.Scale tr.now }
+  ensures { specs.Decided tr.now time.now.0 result.0 }
+  ensures most { result.1 ≤ 600 }
+  ensures limbs { result.2 ≤ 259 }
 #[total] pub fn sample_cycle_counted(tr: &Trajectory, count: u64, cycle: f64) ->(Result<State, Error>, u64, u64
   )
   ensures exact { specs.SampledCycle tr.now count cycle result.0 }
@@ -149,6 +163,7 @@ pub mod reason;
 pub mod replan;
 pub mod sample;
 pub mod stop;
+pub mod ticks;
 pub mod times;
 
 == rattle/motion/src/near.rt
@@ -178,6 +193,10 @@ const INFINITY: u64 =
   requires { specs.Wellformed tr.now }
   ensures { Each result.0 λ out. specs.Lasts tr.now (Ok out) }
   ensures most { result.1 ≤ 100 }
+#[total] pub fn state_tick(tr: &Trajectory, ticks: u128) ->(Option<State>, u64)
+  requires { specs.Wellformed tr.now }
+  ensures { Each result.0 λ out. specs.SampledTick tr.now ticks (Ok out) }
+  ensures most { result.1 ≤ 300 }
 
 == rattle/motion/src/plan.rt
 #![dialect(Rattle)]
@@ -290,14 +309,6 @@ ghost { from Rattle.motion.specs.Rate use Ends, Inside, JerkAt };
   ensures bounds { Inside tr.now t.now.0 result }
   ensures ends { Ends tr.now t.now.0 result }
   ensures only { (r : _) → JerkAt tr.now t.now.0 r → r ≡ result }
-#[total] pub fn jerk_cycle(tr: &Trajectory, count: u64, cycle: f64) -> f64
-  requires { specs.Wellformed tr.now
-  × specs.Scale tr.now
-  × specs.Time (to_bits cycle) }
-  ensures exact { JerkAt tr.now (specs.moment count (to_bits cycle)) result }
-  ensures bounds { Inside tr.now (specs.moment count (to_bits cycle)) result }
-  ensures ends { Ends tr.now (specs.moment count (to_bits cycle)) result }
-  ensures only { (r : _) → JerkAt tr.now (specs.moment count (to_bits cycle)) r → r ≡ result }
 
 == rattle/motion/src/reason.rt
 #![dialect(Rattle)]
@@ -521,6 +532,30 @@ ghost { from Rattle.motion.types use Velocity };
   ensures stops { Stops state.now limits.now result }
   ensures safe { Halts state.now limits.now result }
   ensures only { (r : _) → Stops state.now limits.now r → r ≡ result }
+
+== rattle/motion/src/ticks.rt
+#![dialect(Rattle)]
+use ramps::fixed::{ F, at_most, blank, limbs, set_constant, set_decode, set_plus, set_times };
+use crate::cycles::decided;
+use crate::input::{ Error, State };
+use crate::sample::{ Trajectory, summed, wellformed };
+#[total] pub fn ticks(cycle: f64) -> Option<u128>
+  ensures { specs.Ticked cycle result }
+#[total] pub fn instant(out: &mut F, ticks: u128, s0: &mut F, s1: &mut F)
+  ensures { out.new.0 ≡ specs.tick ticks }
+  ensures size { out.new.1 ≤ 1074 }
+  ensures reach { (out.new.2 ≤ 17)
+  × (out.new.3 ≤ 18) }
+#[total] pub fn sample_tick(tr: &Trajectory, ticks: u128) ->(Result<State, Error>, u64, u64)
+  ensures exact { specs.SampledTick tr.now ticks result.0 }
+  ensures bounds { specs.TickBounds tr.now ticks result.0 }
+  ensures arrives { specs.TickArrives tr.now ticks result.0 }
+  ensures only { (r : _) → specs.SampledTick tr.now ticks r → r ≡ result.0 }
+  ensures most { result.1 ≤ 600 }
+  ensures limbs { result.2 ≤ 259 }
+#[total] pub fn ended_tick(tr: &Trajectory, ticks: u128) -> bool
+  ensures { result ≡ true → specs.EndedTick tr.now ticks }
+  ensures back { result ≡ false → specs.UnderwayTick tr.now ticks }
 
 == rattle/motion/src/times.rt
 #![dialect(Rattle)]
@@ -759,6 +794,7 @@ pub mod Raised
 pub mod Raise
 pub mod Kinds
 pub mod Rounding
+pub mod Rated
 
 == rattle/motion/specs/Lib.antt
 pub mod Lemmas
@@ -772,7 +808,7 @@ pub mod Times
 pub mod Stop
 pub mod Swept
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ℕ, ⊤, ◌&&◌
-  , ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌
+  , ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌/◌
 from RattleFloats.Ieee use Float, binary64, eq, fits, neg
 from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
@@ -2122,6 +2158,51 @@ SampledCycle tr k cycle (Err InvalidInput) =
   × Beyond tr (exact tr (moment k (to_bits cycle))))))
 SampledCycle tr k cycle (Err _) =
   ⊥
+abbrev pub Decided : sample-Trajectory → ℚ → Result input-State input-Error → Type 0
+Decided tr t (Ok out) =
+  Given out tr (exact tr t)
+Decided tr t (Err InvalidInput) =
+  Beyond tr (exact tr t)
+Decided tr t (Err _) =
+  ⊥
+abbrev pub tick : ℕ → ℚ
+tick n =
+  n // (2 ^ 72)
+abbrev pub ticks-of : Float → ℕ
+ticks-of cycle =
+  let bits =
+  to_bits cycle in
+  let exp =
+  bits / 2 ^ 52 in
+  (bits - (exp - 1) * 2 ^ 52) * 2 ^ (exp - 1 - 1002)
+abbrev pub Ticks : Float → ℕ → Type 0
+Ticks cycle n =
+  (n ≡ ticks-of cycle)
+  × (tick n ≡ value (to_bits cycle))
+  × (0 < n)
+  × (n < 2 ^ 83)
+abbrev pub Ticked : Float → Option ℕ → Type 0
+Ticked cycle (Some n) =
+  Ticks cycle n
+Ticked cycle None =
+  (4722366482869645 // (2 ^ 72) ≼ value (to_bits cycle)) → (value (to_bits cycle) ≼ 1000 // (2 ^ 0)) → ⊥
+abbrev pub SampledTick : sample-Trajectory → ℕ → Result input-State input-Error → Type 0
+SampledTick tr n (Ok out) =
+  Scale tr
+  × Given out tr (exact tr (tick n))
+  × Wellformed tr
+SampledTick tr n (Err InvalidInput) =
+  (¬ (Wellformed tr))
+  ⊎ ((¬ (Scale tr))
+  ⊎ Beyond tr (exact tr (tick n)))
+SampledTick tr n (Err _) =
+  ⊥
+abbrev pub EndedTick : sample-Trajectory → ℕ → Type 0
+EndedTick tr n =
+  length-of tr ≼ value tr.j ⊠ tick n
+abbrev pub UnderwayTick : sample-Trajectory → ℕ → Type 0
+UnderwayTick tr n =
+  value tr.j ⊠ tick n ≺ length-of tr
 abbrev pub Ended : sample-Trajectory → ℕ → Float → Type 0
 Ended tr k cycle =
   length-of tr ≼ value tr.j ⊠ moment k (to_bits cycle)
@@ -2149,6 +2230,20 @@ CycleArrives tr k cycle (Ok out) =
   × (a-target i ≡ Q0 → (value (to_bits out.v) ≡ v-target i)
   × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
 CycleArrives tr k cycle (Err e) =
+  ⊤
+abbrev pub TickBounds : sample-Trajectory → ℕ → Result input-State input-Error → Type 0
+TickBounds tr n (Ok out) =
+  ((A : ℚ) → Accelerates tr A → Size (value (to_bits out.a)) A)
+  × ((V : ℚ) → Speeds tr V → Unramped tr (tick n) → Size (value (to_bits out.v)) V)
+TickBounds tr n (Err e) =
+  ⊤
+abbrev pub TickArrives : sample-Trajectory → ℕ → Result input-State input-Error → Type 0
+TickArrives tr n (Ok out) =
+  (i : input-Input) → Fit-target i → Holds-exact i tr → 0 < n → EndedTick tr n → (value (to_bits out.a) ≡
+  a-target i)
+  × (a-target i ≡ Q0 → (value (to_bits out.v) ≡ v-target i)
+  × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+TickArrives tr n (Err e) =
   ⊤
 
 == rattle/motion/specs/Raise.antt
@@ -2336,9 +2431,6 @@ Inside tr t out =
 abbrev pub Ends : sample-Trajectory → ℚ → Float → Type 0
 Ends tr t out =
   (i : input-Input) → Holds-exact i tr → length-of tr ≼ value tr.j ⊠ t → value (to_bits out) ≡ Q0
-abbrev pub JerkedCycle : sample-Trajectory → ℕ → Float → Float → Type 0
-JerkedCycle tr k cycle out =
-  JerkAt tr (moment k (to_bits cycle)) out
 
 == rattle/motion/specs/Reason.antt
 from Prim.Native.Nat use suc, zero

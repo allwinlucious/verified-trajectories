@@ -283,7 +283,7 @@ without a jerk limit. `jerk(motion, t)` of `joint_modes` answers for a motion of
 - Proved: right after `t`, for some time that is not 0, the exact acceleration is a line whose slope is the exact jerk. The acceleration at `t` itself is left out, because it can
   jump there; the slope after it is one number at every `t`, also at the start and at the end.
 
-**The jerk in the loops.** The output of both control loops has the jerk of the motion at the time of the commanded state, `count · δ` without rounding: what a drive
+**The jerk in the loops.** The output of both control loops has the jerk of the motion at the time of the commanded state, `count · δ` without rounding, or the exact sum of the cycle times if they have [changed on the way](loop-durations.md#the-cycle-time-can-change): what a drive
 with a torque feedforward needs beside the acceleration. It is the jerk from that instant on, so it holds until the next switch of the motion, which can come before
 the next cycle. It is the last field, so that every field before it keeps its place.
 
@@ -422,7 +422,9 @@ cycle.
   `−100` and `−101`.
 - **The count ends** at `2^53` cycles without a plan (285 years at 1 µs); then `update` is `ErrorInvalidInput`. Every
   count up to there is a binary64 number, which `time` needs.
-- **Not there:** `Discrete`, `t_min`, `independent_min_durations`. The same loop for several joints is [many-axes-loop.md](many-axes-loop.md).
+- **A minimum duration, durations in whole cycles and a change of the cycle time** are in [loop-durations.md](loop-durations.md). `time` in this file is for a cycle
+  time that never changed.
+- The same loop for several joints is [many-axes-loop.md](many-axes-loop.md).
 
 ## The input
 

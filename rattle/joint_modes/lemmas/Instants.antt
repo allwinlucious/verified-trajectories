@@ -1,0 +1,79 @@
+-- Facts about the time on a clock that a loop needs: a cycle time in range, and that the instant after a cycle is later than 0.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_modes.specs.Clock use Regular, StateAt, on, snap, snapped
+from Rattle.joint_modes.specs.Jerk use Readable
+from Rattle.joint_modes.types use clock-Clock, motion-Motion, Own, Shared
+from Rattle.motion.specs use moment, tick, value
+from Rattle.motion.specs.Lemmas.Facts use of_path
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
+from Rattle.motion.specs.Lemmas.Words use value-to_bits
+from Rattle.motion.types use input-State
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Ok, eqb, false, true, ℕ, ◌&&◌, ◌-◌, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from native.Rat use leb→≤, total
+from reals.Rational.Rat use ℚ, leb, nat, 𝟘, ◌//◌, ◌≤◌, ◌<◌, ◌+◌, ◌*◌
+from reals.Rational.RatLaws use //_nonneg
+from std.Bool use cond, not
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub regular : (δ : Float) → T (fits binary64 δ) → IsFinite δ → 4722366482869645 // (2 ^ 72) ≤ val δ → val δ ≤ nat 1000 → Regular δ
+regular δ fit finite low high =
+    let is = value-to_bits δ finite fit in
+    (lin (low & is) (reify atom) (unfold follows in tt),
+     lin (high & is & same) (reify atom) (unfold follows in tt),
+     (finite-word δ finite fit, lin (low & is) (reify atom) (unfold follows in tt)), finite)
+  where
+    same : nat 1000 ≡ 1000 // (2 ^ 0)
+    same = refl
+
+pub cycle-pos : (δ : Float) → Regular δ → 𝟘 < value (to_bits δ)
+cycle-pos δ h back = lin (back & h.0) (reify atom) (unfold follows in tt)
+
+pub moment-nonneg : (k : ℕ) (δ : Float) → Regular δ → 𝟘 ≤ moment k (to_bits δ)
+moment-nonneg k δ h = lin (//_nonneg k (2 ^ 0) ✕ total _ _ (cycle-pos δ h)) (reify atom) (unfold follows in tt)
+
+pub on-nonneg : (c : clock-Clock) (δ : Float) → Regular δ → 𝟘 ≤ on c δ
+on-nonneg c δ h = at (eqb c.passed 0)
+  where
+    at : (b : Bool) → 𝟘 ≤ cond b (moment c.count (to_bits δ)) (tick c.passed)
+    at true = moment-nonneg c.count δ h
+    at false = //_nonneg c.passed (2 ^ 72)
+
+pub later-pos : (c next : clock-Clock) (δ : Float) → Regular δ → on next δ ≡ on c δ + value (to_bits δ) → 𝟘 < on next δ
+later-pos c next δ h is back =
+    cycle-pos δ h (lin (back & is & on-nonneg c δ h) (reify atom) (unfold follows in tt))
+
+-- Moved to the end of the motion, an instant is not earlier.
+snapped-pos : (m : sample-Shared) (t : ℚ) → 𝟘 < t → 𝟘 < snapped m t
+snapped-pos m t t0 = at (leb t (value (m.t - 1))) (leb t (value m.t)) refl
+  where
+    at : (a b : Bool) → leb t (value m.t) ≡ b → 𝟘 < cond (not a && b) (value m.t) t
+    at true true is = t0
+    at true false is = t0
+    at false false is = t0
+    at false true is = λ back. t0 (lin (back & leb→≤ t (value m.t) (of_path (leb t (value m.t)) is)) (reify atom) (unfold follows in tt))
+
+pub snap-pos : (whole : Bool) (m : motion-Motion) (t : ℚ) → 𝟘 < t → 𝟘 < snap whole m t
+snap-pos whole (Own tr) t t0 = t0
+snap-pos true (Shared m) t t0 = snapped-pos m t t0
+snap-pos false (Shared m) t t0 = t0
+
+-- The instant is the time itself or the end of the motion.
+pub snap-is : (whole : Bool) (m : sample-Shared) (t : ℚ) → (snap whole (Shared m) t ≡ t) ⊎ (snap whole (Shared m) t ≡ value m.t)
+snap-is false m t = inl refl
+snap-is true m t = at (not (leb t (value (m.t - 1))) && leb t (value m.t))
+  where
+    at : (b : Bool) → (cond b (value m.t) t ≡ t) ⊎ (cond b (value m.t) t ≡ value m.t)
+    at true = inr refl
+    at false = inl refl
+
+-- A motion that has a state has a jerk.
+pub readable : (m : motion-Motion) (t : ℚ) (s : input-State) → StateAt m t (Ok s) → Readable m
+readable (Own tr) t s h = (h.2, h.0)
+readable (Shared m) t s h = h.0

@@ -139,13 +139,16 @@ The contracts are in [`rattle/joint_loop/specs/Lib.antt`](../rattle/joint_loop/s
 The C functions have the same contract for the controller that the caller's memory stands for
 ([`JointsOnline.antt`](../rattle/ffi/specs/JointsOnline.antt)). How it was tested is in the [notes](../rattle/joint_loop/NOTES.md#tests).
 
+## Durations and the cycle time
+
+A minimum duration, durations in whole cycles, a change of the cycle time while a motion goes on, and the mode in which all joints arrive together as soon as one arrives moving
+are in [loop-durations.md](loop-durations.md). (Changed: the first version had none of them, and refused the two settings.)
+
 ## What is not there
 
 - Recovery and stored exact states. A calculation starts from the numbers in the input.
 - A joint whose request is passed with a **measured** state instead of the commanded one is changed in every cycle, and its group is then planned in every cycle. Nothing says when it
   arrives, and joints on a line get the error `Line` as soon as the measured states are not on one.
-- The settings `min_duration` and `cycle` of `plan_joints`. The loop asks for the least time. The C interface takes the same struct for both, so its loop refuses a
-  setting that is not 0 with `InvalidInput` and no joint. (Changed on 2026-12-25: it was not read, so a caller who set it got the least time without a word.)
 - Nothing is promised about the position across a change of the input, or about where a stop ends.
 - That a cycle that follows asks for no memory is tested and not proved
   ([how](determinism-and-running-time.md#the-allocator-counted)). `plan_joints`, called only in a cycle that plans, returns a list on the heap.

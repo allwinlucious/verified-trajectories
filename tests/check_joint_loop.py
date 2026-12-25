@@ -2,10 +2,10 @@
 
     MOTION_LIBRARY=build/libmotion.so python tests/check_joint_loop.py
 
-`Model` is the loop as spec/many-axes-loop.md describes it, written from that page alone: which joints keep their motions, which
-are planned, what each cycle answers and which joint an error names. It asks `plan_joints` and `stop` for the motions
-(check_joint_modes.py and check_controller.py check those). Random sessions of targets that change, errors, stops, releases and
-joints that come and go have to give the same states, flags and errors as the model, bit for bit, and an error may not change a bit of
+`Model` is the loop as spec/many-axes-loop.md and spec/loop-durations.md describe it, written from those pages alone: which joints keep
+their motions, which are planned and with which timing, what each cycle answers and which joint an error names. It asks `plan_joints` and `stop` for the motions
+(check_joint_modes.py and check_controller.py check those). Random sessions of targets that change, errors, stops, releases,
+timings and cycle times that change and joints that come and go have to give the same states, flags and errors as the model, bit for bit, and an error may not change a bit of
 the memory. Times are compared exactly, so every cycle time is a power of two.
 """
 import ctypes
@@ -67,24 +67,32 @@ class Held(NamedTuple):
     joint: Joint
     trajectory: object
     count: int
+    time: Fraction  # since the motion began
+
+
+def settled(joints):
+    """The mode "all_if_moving" is "time" if some joint arrives moving, and else "independent". "moving_together" is another name."""
+    moving = any(joint.mode not in ("independent", "off") and not modes.at_rest(joint.target) for joint in joints)
+    names = {"all_if_moving": "time" if moving else "independent", "moving_together": "time_if_necessary"}
+    return [joint._replace(mode=names.get(joint.mode, joint.mode)) for joint in joints]
 
 
 class Model:
     """The controller of the spec. `mode` is idle, following, stopping or released."""
 
     def __init__(self, cycle):
-        self.cycle, self.mode, self.held = cycle, "idle", []
+        self.cycle, self.mode, self.held, self.timing = cycle, "idle", [], (0.0, False)
 
-    def keeps(self, joints):
+    def keeps(self, joints, timing):
         """For each joint whether it keeps its motion, when something has to be planned."""
-        if self.mode != "following" or len(joints) != len(self.held):
+        if self.mode != "following" or len(joints) != len(self.held) or timing != self.timing:
             return [False] * len(joints)
         same = [unchanged(held.joint, joint) for held, joint in zip(self.held, joints)]
         group = all(ok for ok, joint in zip(same, joints) if modes.grouped(joint))
         return [ok and (group or not modes.grouped(joint)) for ok, joint in zip(same, joints)]
 
     def left(self, held):
-        return Fraction(held.trajectory.duration) - held.count * Fraction(self.cycle)
+        return Fraction(held.trajectory.duration) - held.time
 
     def too_fast(self, held):
         """The place of the first joint that passes its speed limit before another one ends, or None."""
@@ -105,40 +113,66 @@ class Model:
                     return i
         return None
 
-    def next(self, joints):
+    def plan(self, joints, timing):
+        """The motions of these joints. With a timing, one that waits for nobody and does not stand has it by itself, as a group of one."""
+        least, whole = timing
+        if least == 0 and not whole:
+            return motion.plan_joints(joints)
+        pace = dict(min_duration=least or None, cycle=self.cycle if whole else None)
+        answer = modes.attempt(lambda: motion.plan_joints(joints, **pace))
+        if isinstance(answer, str) and answer != "SpeedLimit":
+            return answer
+        together = [joint for joint in joints if modes.grouped(joint)]
+        group = iter(motion.plan_joints(together, **pace) if together else [])
+        out = []
+        for i, joint in enumerate(joints):
+            if modes.grouped(joint):
+                out.append(next(group))
+            elif joint.mode == "off" or modes.stands(joint):
+                out.append(motion.plan_joints([joint])[0])
+            else:
+                one = modes.attempt(lambda: motion.plan_joints([joint._replace(mode="time")], **pace))
+                if isinstance(one, str):
+                    return modes.Refusal(str(one), i)
+                out.append(one[0])
+        return out
+
+    def next(self, joints, timing):
         """The motions of the next cycle and whether they were planned, or a Refusal."""
         if self.mode == "stopping":
             return self.held, False
-        kept = self.keeps(joints)
+        kept = self.keeps(joints, timing)
         if kept and all(kept):
             return self.held, False
         places = [i for i, keep in enumerate(kept) if not keep]
-        answer = modes.attempt(lambda: motion.plan_joints([joints[i] for i in places]))
+        answer = modes.attempt(lambda: self.plan([joints[i] for i in places], timing))
         if isinstance(answer, str):
             return modes.Refusal(str(answer), None if answer.joint is None else places[answer.joint]), True
         held = list(self.held) if any(kept) else [None] * len(joints)
         for i, trajectory in zip(places, answer):
-            held[i] = Held(joints[i], trajectory, 0)
+            held[i] = Held(joints[i], trajectory, 0, Fraction(0))
         bad = self.too_fast(held)
         return (held if bad is None else modes.Refusal("SpeedLimit", bad)), True
 
-    def update(self, joints):
+    def update(self, joints, timing=(0.0, False)):
         """The answer, or a Refusal that changes nothing. `finished` is None where the model cannot tell."""
-        held, fresh = self.next(joints)
+        held, fresh = self.next(joints if self.mode == "stopping" else settled(joints), timing)
         if isinstance(held, str):
             return held
         out, after = [], []
         for one in held:
             k = one.count + 1
-            t = k * self.cycle
+            time = one.time + Fraction(self.cycle)
+            t = float(time)
+            expect(t == time, f"the time {time} is no binary64 number")
             state = one.trajectory.sample(t)
             # The duration is rounded toward zero, so at that very time it does not tell whether the motion has ended.
             end = one.trajectory.duration
             out.append(motion.Output(state, None if end == t != 0 else end < t, fresh and one.count == 0, t, one.trajectory.jerk(t)))
-            after.append(Held(one.joint._replace(current=tuple(state)), one.trajectory, k))
+            after.append(Held(one.joint._replace(current=tuple(state)), one.trajectory, k, time))
         self.held = after
         if self.mode != "stopping":
-            self.mode = "following"
+            self.mode, self.timing = "following", timing
         return motion.JointsOutput(out, None, fresh)
 
     def stop(self, limits):
@@ -149,7 +183,7 @@ class Model:
             answer = modes.attempt(lambda: motion.stop(one.joint.current, *bound))
             if isinstance(answer, str):
                 return modes.Refusal(str(answer), i)
-            stops.append(Held(one.joint, answer, 0))
+            stops.append(Held(one.joint, answer, 0, Fraction(0)))
         self.held, self.mode = stops, "stopping"
         return None
 
@@ -217,6 +251,12 @@ def inside(bound, state):
     return abs(v) <= v_max and abs(a) <= a_max and abs(2 * j * v + a * abs(a)) <= 2 * j * v_max
 
 
+def timing_for(rng, duration, cycle):
+    """A minimum duration, mostly near what the joints take, and whether to take whole cycles."""
+    least = rng.choice((0.0, rng.uniform(0, 2 * duration), rng.randrange(1, 60) * cycle))
+    return min(least, 7000.0), rng.random() < 0.5
+
+
 def usable(joint):
     """Limits that a stop accepts, also for a joint that is off and has none."""
     good = all(1e-6 <= x < 1e9 for x in (joint.v_max, joint.a_max)) and (1e-6 <= joint.j_max < 1e9 or joint.j_max == math.inf)
@@ -237,7 +277,7 @@ def altered(rng, joints):
         end = rng.choice((0.0, 0.0, 0.05 * joints[i].a_max if math.isfinite(joints[i].a_max) and joints[i].j_max != math.inf else 0.0))
         joints[i] = joints[i]._replace(target=(rng.uniform(-3, 3), 0.0, end))
     elif what == "mode":
-        joints[i] = one._replace(mode=rng.choice(modes.MODES))
+        joints[i] = one._replace(mode=rng.choice((*modes.MODES, "all_if_moving", "moving_together")))
     elif what == "limit":
         joints[i] = one._replace(a_max=one.a_max * 1.5)
     elif what == "noise":  # a measured state instead of the commanded one
@@ -264,9 +304,10 @@ def start_of(rng):
     """Joints that can start: mostly a group from rest to rest beside others."""
     while True:
         size = rng.choice((1, 2, 3, 3, 4, 6))
-        shared = rng.choice(("time", "line", "time_if_necessary"))
+        choice = rng.choice(("independent", "all_if_moving"))
+        shared = rng.choice(("time", "line", "time_if_necessary", choice))
         joints = [modes.joint(rng, "rest", shared) if rng.random() < 0.55 else
-                  modes.joint(rng, rng.choice(("rest", "move", "velocity")), rng.choice(("independent", "independent", "off")))
+                  modes.joint(rng, rng.choice(("rest", "move", "velocity")), rng.choice(("independent", "independent", "off", choice)))
                   for _ in range(size)]
         answer = modes.attempt(lambda: motion.plan_joints(joints))
         if not isinstance(answer, str):
@@ -278,6 +319,8 @@ def session(rng, make, seen, steps=STEPS):
     joints, duration = start_of(rng)
     cycle = 2.0 ** max(-19, min(9, math.floor(math.log2(max(duration, 1e-4) / rng.choice((8, 20, 60))))))
     controller, model = make(cycle), Model(cycle)
+    timed = rng.random() < 0.6
+    timing = timing_for(rng, duration, cycle) if timed else (0.0, False)
     braking = None  # the limits of the stop, and which joints began it within them
     for step in range(steps):
         what = f"cycle {step + 1}"
@@ -297,6 +340,20 @@ def session(rng, make, seen, steps=STEPS):
                 same_error(got, want, f"{what}, a stop")
                 expect(memory(controller) == before, f"{what}: a refused stop changes the memory")
                 seen["refused stops"] += 1
+        elif event < 0.09 and timed:
+            wrong = rng.random() < 0.2
+            other = rng.choice((0.0, -1.0, math.nan, math.inf, 2.0 ** 10)) if wrong else cycle * 2.0 ** rng.randrange(-3, 4)
+            before = memory(controller)
+            answer = modes.attempt(lambda: controller.set_cycle(other))
+            if not 1e-6 <= other <= 1e3:
+                expect(answer == "InvalidInput", f"{what}: a cycle time of {other} is accepted")
+            else:
+                expect(answer is None, f"{what}: a cycle time of {other} is refused with {answer}")
+                expect(other != model.cycle or memory(controller) == before, f"{what}: the cycle time that is set changes something")
+                model.cycle = other
+                seen["cycle times"] += 1
+                seen["cycle times in a stop"] += model.mode == "stopping"
+            expect(answer is None or memory(controller) == before, f"{what}: a refused cycle time changes the memory")
         elif event < 0.12:
             before = memory(controller)
             expect(model.mode == "stopping" or controller.release() is None and memory(controller) == before,
@@ -311,22 +368,31 @@ def session(rng, make, seen, steps=STEPS):
         if event > 0.6 and model.mode != "stopping":
             kind, asked = altered(rng, joints)
             seen[kind] += 1
+        new = timing
+        if timed and event > 0.95 and model.mode != "stopping":
+            new = rng.choice((timing_for(rng, duration, cycle), (0.0, False), (-0.0, timing[1])))
+            seen["new timing"] += new != timing
         stopping = model.mode == "stopping"
         given = senseless(rng) if stopping else asked
         before, old = memory(controller), [one.trajectory for one in model.held]
         moving = None
         try:
-            want = model.update(asked)
+            want = model.update(asked, new)
         except Undecided:
             seen["undecided"] += 1
             return
-        got = modes.attempt(lambda: controller.update(given))
+        got = modes.attempt(lambda: controller.update(given, min_duration="soon" if stopping else new[0], whole_cycles=None if stopping else new[1]))
         if isinstance(want, str):
             same_error(got, want, what)
             expect(memory(controller) == before, f"{what}: an error changes the memory")
             seen[str(want)] += 1
             continue
         same_answer(got, want, what)
+        timing = model.timing
+        seen["cycles with a timing"] += timing != (0.0, False)
+        for one, answer in zip(model.held, got.joints):
+            if not stopping and one.joint.mode != "off" and not modes.stands(one.joint) and answer.finished and one.trajectory.duration > 0:
+                expect(one.time >= timing[0], f"{what}: a joint arrives after {one.time} s, before the minimum of {timing[0]}")
         if stopping:
             for i, (bound, within, one) in enumerate(zip(*braking, got.joints)):
                 expect(not within or (abs(one.state.v) <= bound[0] and abs(one.state.a) <= bound[1]),
@@ -434,6 +500,110 @@ def released_in_motion():
         expect(all(one.time == 2.0 ** -10 for one in controller.update(None).joints), "no new stop after a release")
 
 
+def fixed_answers():
+    """What a timing does, against numbers worked out by hand."""
+    # With 0.001 s about half of all products k * 0.001 lie below the duration of k cycles. The motion is at its end in cycle k all the same.
+    for n in (1190, 1191, 1192, 1200, 1201, 1300, 1433):
+        for mode in ("time", "independent", "time_if_necessary", "all_if_moving"):
+            controller, joints = motion.JointController(0.001), [joint._replace(mode=mode) for joint in PAIR]
+            for k in range(1, n + 3):
+                output = controller.update(joints, min_duration=(n - 0.5) * 0.001, whole_cycles=True)
+                joints = back(joints, output)
+                expect(output.new_calculation == (k == 1), f"a minimum is planned again in cycle {k}")
+                expect(output.finished == (k >= n), f"mode {mode}: {n} cycles, finished is {output.finished} in cycle {k}")
+                expect(k < n or [joint.current for joint in joints] == [joint.target for joint in joints], f"not at the target in cycle {k}")
+    # Another minimum counts from the cycle in which it is new.
+    controller, joints, cycle = motion.JointController(2.0 ** -8), PAIR, 2.0 ** -8
+    for k in range(100):
+        joints = back(joints, controller.update(joints, min_duration=2.0))
+    for k in range(1, 700):
+        output = controller.update(joints, min_duration=1.5)
+        joints = back(joints, output)
+        expect(output.new_calculation == (k == 1), "another minimum is not planned once")
+        expect(output.finished == (k * cycle >= 1.5), f"another minimum: finished is {output.finished} after {k * cycle} s")
+        if output.finished:
+            break
+    # A joint that stands has arrived, whatever the minimum.
+    there = [Joint((1.0, 0.0, 0.0), (1.0, 0.0, 0.0), mode=mode, **LIMITS) for mode in ("independent", "time")]
+    expect(motion.JointController(0.01).update(there, min_duration=5.0).finished, "a joint at its target waits for a minimum")
+
+
+def one_moves():
+    """The two meanings of "together only when it is needed", for two joints at rest at their targets and one that arrives moving."""
+    joints = [*PAIR, Joint((0.0, 0.0, 0.0), (1.5, 0.4, 0.0), **LIMITS)]
+    own = [one.duration for one in motion.plan_joints([joint._replace(mode="independent") for joint in joints])]
+    expect(len(set(own)) == 3, "the joints of the example take equally long by themselves")
+    for mode, same in (("all_if_moving", 1), ("moving_together", 3), ("time_if_necessary", 3), ("time", 1)):
+        got = [one.duration for one in motion.plan_joints([joint._replace(mode=mode) for joint in joints])]
+        expect(len(set(got)) == same and max(got) >= max(own), f"{mode}: the joints take {got}")
+        controller, now = motion.JointController(2.0 ** -8), [joint._replace(mode=mode) for joint in joints]
+        ends = [None] * 3
+        for k in range(1, 1500):
+            output = controller.update(now)
+            now = back(now, output)
+            ends = [k if end is None and one.finished else end for end, one in zip(ends, output.joints)]
+        expect(ends == [math.ceil(end * 2 ** 8) for end in got], f"{mode}: the loop arrives in the cycles {ends}")
+    rest = [joint._replace(mode="all_if_moving") for joint in PAIR]
+    got = [one.duration for one in motion.plan_joints(rest)]
+    expect(got == own[:2], f"all at rest at their targets take {got}, not {own[:2]}")
+    # A target that begins to move changes the choice, so the others are planned again to arrive with it.
+    controller = motion.JointController(2.0 ** -8)
+    for _ in range(20):
+        output = controller.update(rest)
+        rest = back(rest, output)
+    changed = [rest[0], rest[1]._replace(target=(-0.6, -0.2, 0.0))]
+    output = controller.update(changed)
+    expect([one.new_calculation for one in output.joints] == [True, True], "a target that begins to move plans not every joint")
+
+
+def long_ago():
+    """After very many cycles, which the memory is set to, a change of the cycle time takes no joint's time back and gives it no new cycles."""
+    there = [Joint((1.0, 0.0, 0.0), (1.0, 0.0, 0.0), mode=mode, **LIMITS) for mode in ("independent", "time")]
+
+    def after(cycle, *counts):
+        controller = motion.JointController(cycle)
+        controller.update(there)
+        for held, count in zip(controller._raw.held, counts):
+            held.count = count
+        return controller
+
+    controller = after(999.9, 17181587, 3)
+    first = [one.time for one in controller.update(there).joints]
+    controller.set_cycle(1e-6)
+    second = [one.time for one in controller.update(there).joints]
+    for count, one, two in zip((17181588, 4), first, second):
+        time = count * Fraction(999.9)
+        expect(one == float(time) and two == float(time + Fraction(1e-6)) and one <= two, f"the time goes from {one} to {two}")
+    controller = after(1.0, 5, LAST)
+    controller.set_cycle(0.5)
+    before = memory(controller)
+    expect(modes.attempt(lambda: controller.update(there)) == "InvalidInput" and memory(controller) == before, "a change of the cycle time gives new cycles")
+    controller = after(1000.0, 5, 2 ** 56 // 1000 + 1)
+    before = memory(controller)
+    expect(modes.attempt(lambda: controller.set_cycle(1.0)) == "InvalidInput" and memory(controller) == before, "a cycle time is changed after 2^56 s")
+
+
+def words_of_c():
+    """The C function refuses settings that ask for no timing, and leaves everything as it was. A stop does not read them."""
+    controller = motion.JointController(0.01)
+    out = motion.joints_controller._Outputs()
+    request = motion.joints_controller._requests(PAIR)
+
+    def call(least, cycle):
+        request.min_duration, request.cycle = least, cycle
+        return motion.joints_controller._named("motion_joints_controller_update", ctypes.byref(controller._raw), ctypes.byref(request),
+                                               ctypes.byref(out))
+    before = memory(controller)
+    for least, cycle in ((-1.0, 0.0), (math.nan, 0.0), (math.inf, 0.01), (0.0, 0.02), (0.0, math.nan), (0.0, -0.01), (1.0, 5e-324)):
+        same_error(modes.attempt(lambda: call(least, cycle)), modes.Refusal("InvalidInput"), f"settings {least} and {cycle}")
+        expect(memory(controller) == before, "a refused setting changes the memory")
+    same_error(modes.attempt(lambda: call(7001.0, 0.0)), modes.Refusal("TrajectoryDuration"), "a minimum over 7000 s")
+    for least, cycle in ((-0.0, -0.0), (0.5, 0.01), (0.0, 0.01)):
+        expect(modes.attempt(lambda: call(least, cycle)) is None, f"settings {least} and {cycle} are refused")
+    controller.stop([(1.0, 4.0, 30.0)] * 2)
+    expect(modes.attempt(lambda: call(math.nan, -3.0)) is None, "a stop reads the settings")
+
+
 def follows_group():
     """A group whose first joint gets a new target every 50 cycles arrives together once the changes end, at the time of its last plan."""
     cycle = 2.0 ** -10
@@ -532,6 +702,10 @@ def bits(rng, count):
                 held.motion.shared, held.motion.spare = shared, 0
                 for n in range(OWN) if shared else range(OWN, len(held.motion.words)):  # the half that is not used
                     held.motion.words[n] = 0
+        raw.whole = rng.choice((0, 0, 1, 1, 2))
+        raw.least = rng.choice((0.0, 0.0, 0.5, math.nan))
+        for held in raw.held if rng.random() < 0.5 else ():
+            held.passed_low, held.passed_high = rng.getrandbits(64), rng.choice((0, 1, 2 ** 64 - 1))
         at = raw.held[rng.randrange(3)]
         rng.choice((lambda: None, lambda: setattr(at.joint, "mode", 5), lambda: setattr(at.joint, "control", 2),
                     lambda: setattr(at, "count", 2 ** 64 - 1), lambda: setattr(at.motion, "shared", 2),
@@ -550,7 +724,7 @@ def bits(rng, count):
 
 def main():
     seen = Counter()
-    for call in (chased, late_speed, grouped_stop, released_in_motion, follows_group, all_places, refusals):
+    for call in (chased, late_speed, grouped_stop, released_in_motion, fixed_answers, long_ago, one_moves, words_of_c, follows_group, all_places, refusals):
         call()
     for n in range(SESSIONS):
         try:
@@ -561,7 +735,8 @@ def main():
     seen.update(bits(random.Random(7), 3000))
     print("joint loop:", ", ".join(f"{n} {name}" for name, n in sorted(seen.items())))
     needed = ("cycles", "finished", "stops", "refused stops", "releases", "releases in motion", "kept beside a new plan", "InvalidInput", "TrajectoryDuration",
-              "SpeedLimit", "NoLine", "group planned in motion", "group planned without a limit", "random memory refused", "random memory answered")
+              "SpeedLimit", "NoLine", "group planned in motion", "group planned without a limit", "random memory refused", "random memory answered", "cycle times",
+              "cycle times in a stop", "new timing", "cycles with a timing")
     missing = [name for name in needed if not seen[name]]
     if missing or seen["undecided"] > SESSIONS // 20:
         print(f"too little ran: none of {missing}, {seen['undecided']} undecided")

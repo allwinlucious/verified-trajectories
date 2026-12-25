@@ -6,6 +6,7 @@ load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_librar
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 rattle_library(
 name = "motion_ffi",
+const_eval = True,
 visibility = ["//visibility:public"],
 deps = [
 "//controller",
@@ -77,14 +78,17 @@ use std::mem::MaybeUninit;
 use group_motion::group::Pace;
 use joint_modes::joints::{ Error, Fault, Joint, Mode, Plan, plan_joints_at };
 use joint_modes::motion::{ Motion, duration, sample };
+use joint_modes::settle::settle;
 use motion::input::{ Control, Input, Limits, State };
 use motion::sample::Trajectory;
 use shared_motion::sample::Shared;
 use crate::{ INVALID_INPUT, OK, code as code_of };
+ghost { from Rattle.motion_ffi.specs.Online use Read };
+ghost { from Rattle.motion_ffi.specs.Axes use blank as no_own };
 ghost
-  { from Rattle.motion_ffi.specs.Joints use Answers, Durations, JointsCall, Samples, blanks, pack, packs, pace-of
-  as pace_of, unpack, none as no_setting, Reads-all as Reads_all, joint-code as joint_code, asked-joint as
-  asked_joint, place }
+  { from Rattle.motion_ffi.specs.Joints use Chosen, flags, no-group as no_group, Answers, Durations, JointsCall,
+  Samples, blanks, pack, packs, pace-of as pace_of, unpack, none as no_setting, Reads-all as Reads_all,
+  joint-code as joint_code, asked-joint as asked_joint, place }
   ;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Entry { pub mode: u32, pub control: u32, pub current: State
   , pub target: State, pub limits: Limits, }
@@ -93,6 +97,8 @@ ghost
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Move { pub shared: u32, pub spare: u32, pub own: Trajectory
   , pub group: Shared, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Moves { pub cycles: u64, pub joints: [Move; 32], }
+pub(crate) const ALL_IF_MOVING: u32 =
+  5;
 pub(crate) const NO_OWN: Trajectory =
   Trajectory { row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3
   : 0, w4: 0, };
@@ -100,6 +106,11 @@ pub(crate) const NO_OWN: Trajectory =
   ensures { result ≡ pack motion }
 #[total] pub(crate) fn unpacked(one: &Move) -> Option<Motion>
   ensures { result ≡ unpack one.now }
+#[total] pub(crate) fn motion_of(it: &Move) -> Option<Motion>
+  ensures { Read pack it.now result }
+#[total] pub(crate) fn motion_into(to: &mut Motion, it: &Move) -> bool
+  ensures { result ≡ true → it.now ≡ pack to.new }
+  ensures none { result ≡ false → Read pack it.now None }
 #[total] pub(crate) fn none(x: f64) -> bool
   ensures { result ≡ no_setting x }
 #[total] pub(crate) fn code(error: Error) -> u32
@@ -109,6 +120,9 @@ pub(crate) const NO_OWN: Trajectory =
   ensures { result ≡ place joint }
 #[total] pub(crate) fn joint_of(entry: &Entry) -> Option<Joint>
   ensures { result ≡ asked_joint entry.now }
+#[total] pub(crate) fn choices(entries: &[Entry]) -> [bool; 32]
+  requires { length entries.now ≤ 32 }
+  ensures { take (length entries.now) result ≡ flags entries.now }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_plan_joints<level l>(input: Option<&Joints>, out: Option
   <&mut MaybeUninit<Moves>>, joint: Option<&mut MaybeUninit<u32>>,) -> u32
   where l >= 1, logic l
@@ -140,25 +154,28 @@ pub(crate) const NO_OWN: Trajectory =
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
 use controller::control::{ Mode, Output as One };
+use joint_modes::clock::{ Clock, START };
+use joint_modes::settle::settle;
+use joint_modes::timing::{ LEAST_TIME, Timing };
 use joint_loop::several::{ self, Controller, Held, Output };
 use joint_modes::joints::{ Fault, Joint, Mode as Kind };
 use motion::input::{ Control, Input, Limits, State };
 use joint_modes::motion::Motion;
 use motion::sample::Trajectory;
-use shared_motion::sample::Shared;
-use crate::joints::{ Entry, Joints, Move, NO_OWN, code, joint_of, none, packed, place_of };
-use crate::online::{ Cycle, answer_of };
+use crate::joints::{ ALL_IF_MOVING, Entry, Joints, Move, NO_OWN, choices, code, joint_of, motion_of, none,
+  packed, place_of };
+use crate::online::{ Cycle, answer_of, high, low, passed_of, whole_of };
 use crate::{ INVALID_INPUT, OK };
-ghost { from Rattle.motion_ffi.specs.Joints use Unasked, no-group as no_group, pack, place as place_in };
-ghost { from Rattle.motion_ffi.specs.Axes use blank as no_own };
+ghost { from Rattle.motion_ffi.specs.Joints use Unasked, pack, place as place_in };
 ghost { from Rattle.motion_ffi.specs.Online use Read, given };
 ghost
   { from Rattle.motion_ffi.specs.JointsOnline use Asked, Halts, InitCall, Reads, ReleaseCall, Serves, StopCall,
-  UpdateCall, cell, entry, given_all, mapped, stored }
+  UpdateCall, CycleCall, cell, entry, given_all, mapped, stored, timed }
   ;
-#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Cell { pub joint: Entry, pub motion: Move, pub count: u64, }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Cell { pub joint: Entry, pub motion: Move, pub count: u64,
+  pub passed_low: u64, pub passed_high: u64, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Memory { pub cycle: f64, pub mode: u64, pub size: u64, pub
-  held: [Cell; 32], }
+  least: f64, pub whole: u64, pub held: [Cell; 32], }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Cycles { pub joints: [Cycle; 32], pub finished: u32, pub
   new_calculation: u32, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Bounds { pub count: u32, pub limits: [Limits; 32], }
@@ -188,6 +205,10 @@ ghost
   -> u32
   ensures { ReleaseCall (elim memory [Some m ↦ Some (m.old, m.new)
   | None ↦ None]) result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_joints_controller_set_cycle(memory: Option<&mut Memory>
+  , cycle: f64) -> u32
+  ensures { CycleCall (elim memory [Some m ↦ Some (m.old, m.new)
+  | None ↦ None]) cycle result }
 
 == rattle/ffi/src/lib.rt
 #![targets("x86_64-linux")]
@@ -301,18 +322,36 @@ ghost { from native.List use get_elem? };
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
 use controller::control::{ self, Controller, Mode, Output };
+use joint_modes::clock::{ Clock, START };
+use joint_modes::motion::Motion;
+use joint_modes::timing::{ LEAST_TIME, Timing };
 use motion::input::{ Control, Input, Limits, State };
 use motion::sample::Trajectory;
 use motion::stop::stop;
+use crate::joints::{ Move, NO_OWN, motion_into, motion_of, packed };
 use crate::{ INVALID_INPUT, OK, Request, code, input_of };
 ghost
-  { from Rattle.motion_ffi.specs.Online use HaltCall, InitCall, Read, ReleaseCall, StopCall, UpdateCall, given,
-  meant, stored }
+  { from Rattle.motion_ffi.specs.Online use flag-meant as flag_meant, CycleCall, TimedCall, high-word as high_word
+  , low-word as low_word, timing-meant as timing_meant, HaltCall, InitCall, Read, ReleaseCall, StopCall,
+  UpdateCall, given, meant, stored }
   ;
-#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Memory { pub cycle: f64, pub count: u64, pub mode: u32, pub
-  control: u32, pub current: State, pub target: State, pub limits: Limits, pub trajectory: Trajectory, }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Memory { pub cycle: f64, pub count: u64, pub passed_low: u64
+  , pub passed_high: u64, pub least: f64, pub whole: u64, pub mode: u32, pub control: u32, pub current: State,
+  pub target: State, pub limits: Limits, pub motion: Move, }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Settings { pub min_duration: f64, pub whole_cycles: u64, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Cycle { pub state: State, pub time: f64, pub finished: u32,
   pub new_calculation: u32, pub jerk: f64, }
+#[total] pub(crate) fn low(passed: u128) -> u64
+  ensures { result ≡ low_word passed }
+#[total] pub(crate) fn high(passed: u128) -> u64
+  ensures { result ≡ high_word passed }
+#[total] pub(crate) fn passed_of(low: u64, high: u64) -> u128
+  ensures
+    { (result ≡ high * 18446744073709551616 + low)
+  × (low ≡ low_word result)
+  × (high ≡ high_word result) }
+#[total] pub(crate) fn whole_of(whole: u64) -> Option<bool>
+  ensures { result ≡ flag_meant whole }
 #[total] pub(crate) fn answer_of(answer: &Output) -> Cycle
   ensures { result ≡ given answer.now }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>,
@@ -327,6 +366,19 @@ ghost
   | None ↦ None]) (elim input [Some q ↦ Some q.now
   | None ↦ None]) (elim out [Some room ↦ Some (room.old, room.new)
   | None ↦ None]) result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_controller_update_timed<level l>(memory: Option<&mut
+  Memory>, input: Option<&Request>, settings: Option<&Settings>, out: Option<&mut MaybeUninit<Cycle>>,) -> u32
+  where l >= 1, logic l
+  ensures
+    { TimedCall (elim memory [Some m ↦ Some (m.old, m.new)
+  | None ↦ None]) (elim input [Some q ↦ Some q.now
+  | None ↦ None]) (elim settings [Some s ↦ Some s.now
+  | None ↦ None]) (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_controller_set_cycle(memory: Option<&mut Memory>, cycle
+  : f64) -> u32
+  ensures { CycleCall (elim memory [Some m ↦ Some (m.old, m.new)
+  | None ↦ None]) cycle result }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_controller_stop<level l>(memory: Option<&mut Memory>,
   limits: Option<&Limits>) -> u32
   where l >= 1, logic l
@@ -554,6 +606,7 @@ from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some
   take, ℕ, ⊤, ◌%◌, ◌∷◌, ◌++◌, ◌-◌, ◌≡◌, ◌⊎◌, ◌<◌, ◌≤◌
 from native.List use get_elem?
 from Rattle.joint_modes.specs use Bounded, Lasts, Planned, Sampled
+from Rattle.joint_modes.specs.Settle use arriving, settled
 from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary,
   Line, Independent, Off, InvalidInput, TrajectoryDuration, Line as NoLine, SpeedLimit, NoMotion, Unbounded,
   LimitRange, joints-Plan, motion-Motion, Own, Shared
@@ -584,7 +637,7 @@ joint-code LimitRange =
 abbrev pub asked-mode : ℕ → Option joints-Mode
 asked-mode m =
   cond (eqb m 0) (Some Time) (cond (eqb m 1) (Some IfNecessary) (cond (eqb m 2) (Some Line) (cond (eqb m 3) (
-  Some Independent) (cond (eqb m 4) (Some Off) None))))
+  Some Independent) (cond (eqb m 4) (Some Off) (cond (eqb m 5) (Some Time) None)))))
 abbrev pub asked-control : ℕ → Option input-Control
 asked-control c =
   cond (eqb c 0) (Some Position) (cond (eqb c 1) (Some Velocity) None)
@@ -616,6 +669,16 @@ Asks (e ∷ es) [] =
 Asks (e ∷ es) (j ∷ js) =
   (asked-joint e ≡ Some j)
   × Asks es js
+abbrev pub flags : List joints-Entry → List Bool
+flags [] =
+  []
+flags (e ∷ es) =
+  eqb e.mode 5 ∷ flags es
+abbrev pub Asked-for : List joints-Entry → List joints-Joint → Type 0
+Asked-for es js =
+  (raw : List joints-Joint)
+  × Asks es raw
+  × (js ≡ settled (arriving raw) raw (flags es))
 abbrev pub Unasked : List joints-Entry → ℕ → Type 0
 Unasked es n =
   (e : joints-Entry)
@@ -625,6 +688,11 @@ abbrev pub Reads-all : List joints-Entry → Result (List joints-Joint) ℕ → 
 Reads-all es (Ok js) =
   Asks es js
 Reads-all es (Err n) =
+  Unasked es n
+abbrev pub Chosen : List joints-Entry → Result (List joints-Joint) ℕ → Type 0
+Chosen es (Ok js) =
+  Asked-for es js
+Chosen es (Err n) =
   Unasked es n
 abbrev pub place : Option ℕ → ℕ
 place (Some n) =
@@ -749,7 +817,7 @@ Answers q r =
   × Unasked (take q.count q.joints) n
   × Refuses (Some n) r) ((js : List joints-Joint)
   × (planned : Result joints-Plan joints-Fault)
-  × Asks (take q.count q.joints) js
+  × Asked-for (take q.count q.joints) js
   × Planned js (pace-of q) planned
   × Bounded js planned
   × Given planned r))
@@ -792,16 +860,18 @@ JointsCall out joint q status =
   × Places joint at
 
 == rattle/ffi/specs/JointsOnline.antt
-from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], take, true, ℕ, ⊤, ◌∷◌,
-  ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
-from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, take, true,
+  ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
+from RattleFloats.Ieee use Float, eq
 from Rattle.controller.types use control-Output, Stopping
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
-from Rattle.joint_loop.specs use Arrived, Built, Each, Limited, Sound, Stopped, Updates, Within, released
-from Rattle.joint_modes.types use joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent
-  , Off
-from Rattle.motion_ffi.specs.Joints use Asks, Places, Unasked, joint-code, none, pack, place
-from Rattle.motion_ffi.specs.Online use Read, Same, control-code, flag-code, given, mode-code
+from Rattle.joint_loop.specs use Arrived, Built, Each, Limited, Recycled, Sound, Stopped, Updates, Within,
+  released
+from Rattle.joint_modes.types use timing-Timing, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary,
+  Line, Independent, Off
+from Rattle.motion_ffi.specs.Joints use Asked-for, Asks, Places, Unasked, joint-code, none, pack, place
+from Rattle.motion_ffi.specs.Online use Read, Same, high-word, low-word, control-code, flag-code, given,
+  mode-code
 from Rattle.motion_ffi.types use joints-Entry, joints-Joints, joints_online-Bounds, joints_online-Cell,
   joints_online-Cycles, joints_online-Memory, online-Cycle
 abbrev pub mapped : { A B : Type 0 } → (A → B) → List A → List B
@@ -833,13 +903,17 @@ cell h =
   record { joint =
   entry h.joint; motion =
   pack h.motion; count =
-  h.count; }
+  h.clock.count; passed_low =
+  low-word h.clock.passed; passed_high =
+  high-word h.clock.passed; }
 abbrev pub stored : several-Controller → joints_online-Memory
 stored c =
   record { cycle =
   c.cycle; mode =
   mode-code c.mode; size =
-  c.size; held =
+  c.size; least =
+  c.timing.least; whole =
+  flag-code c.timing.whole; held =
   mapped cell c.held; }
 abbrev pub given_all : several-Output → joints_online-Cycles
 given_all o =
@@ -852,38 +926,43 @@ Reads es n (Ok js) =
   Asks es (take n js)
 Reads es n (Err i) =
   Unasked es i
-abbrev pub Unset : joints-Joints → Type 0
-Unset q =
-  (none q.min_duration ≡ true)
-  × (none q.cycle ≡ true)
-abbrev pub Unheard : Option joints-Joints → ℕ → Type 0
-Unheard None at =
+abbrev pub timed : Float → joints-Joints → Option timing-Timing
+timed δ q =
+  cond (none q.cycle) (Some (record { least =
+  q.min_duration; whole =
+  false; })) (cond (eq q.cycle δ) (Some (record { least =
+  q.min_duration; whole =
+  true; })) None)
+abbrev pub Unheard : Float → Option joints-Joints → ℕ → Type 0
+Unheard δ None at =
   at ≡ place None
-Unheard (Some q) at =
+Unheard δ (Some q) at =
   (((q.count ≡ 0)
   ⊎ (32 < q.count)
-  ⊎ (¬ (Unset q)))
+  ⊎ (timed δ q ≡ None))
   × (at ≡ place None))
   ⊎ ((q.count ≤ 32)
-  × Unset q
+  × ((w : timing-Timing)
+  × (timed δ q ≡ Some w))
   × ((n : ℕ)
   × Unasked (take q.count q.joints) n
   × (at ≡ place (Some n))))
-abbrev pub Heard : Option joints-Joints → List joints-Joint → Type 0
-Heard None js =
+abbrev pub Heard : Float → Option joints-Joints → timing-Timing → List joints-Joint → Type 0
+Heard δ None w js =
   ⊥
-Heard (Some q) js =
+Heard δ (Some q) w js =
   (0 < q.count)
   × (q.count ≤ 32)
-  × Unset q
-  × Asks (take q.count q.joints) js
-abbrev pub Asked : Option joints-Joints → Result (List joints-Joint
-  × ℕ) ℕ → Type 0
-Asked q (Ok (js, n)) =
+  × (timed δ q ≡ Some w)
+  × Asked-for (take q.count q.joints) js
+abbrev pub Asked : Float → Option joints-Joints → Result (List joints-Joint
+  × ℕ
+  × timing-Timing) ℕ → Type 0
+Asked δ q (Ok (js, n, w)) =
   (n ≤ 32)
-  × Heard q (take n js)
-Asked q (Err at) =
-  Unheard q at
+  × Heard δ q w (take n js)
+Asked δ q (Err at) =
+  Unheard δ q at
 abbrev pub Put : Result several-Output joints-Fault → Result joints_online-Cycles (ℕ
   × ℕ) → Type 0
 Put (Ok o) (Ok all) =
@@ -907,9 +986,10 @@ abbrev pub Goes-on : several-Controller → Option joints-Joints → several-Con
 Goes-on c q new r =
   ◌⊎◌ { 1, 1 } ((c.mode ≢ Stopping)
   × ((js : List joints-Joint)
-  × Heard q js
-  × Updates c js new r)) ((c.mode ≡ Stopping)
-  × ((js : List joints-Joint) → Updates c js new r))
+  × (w : timing-Timing)
+  × Heard c.cycle q w js
+  × Updates c js w new r)) ((c.mode ≡ Stopping)
+  × ((js : List joints-Joint) (w : timing-Timing) → Updates c js w new r))
 abbrev pub Serves : joints_online-Memory → joints_online-Memory → Option joints-Joints → Result
   joints_online-Cycles (ℕ
   × ℕ) → Type 1
@@ -921,14 +1001,14 @@ Serves old after q x =
   × (at : ℕ)
   × (old ≡ stored c)
   × (c.mode ≢ Stopping)
-  × Unheard q at
+  × Unheard c.cycle q at
   × Refuses at x))) ((c new : several-Controller)
   × (r : Result several-Output joints-Fault)
   × (old ≡ stored c)
   × (after ≡ stored new)
   × Goes-on c q new r
   × (Sound c → Sound new)
-  × Each new r (Within new.cycle)
+  × Each new r (Within new.cycle new.timing.whole)
   × (Sound c → Each new r (Limited new))
   × (Sound c → Each new r (Arrived new))
   × Put r x)
@@ -1034,6 +1114,22 @@ ReleaseCall (Some (old, after)) status =
   × (old ≡ stored c)
   × (after ≡ stored (released c))
   × (status ≡ 0))
+abbrev pub CycleCall : Option (joints_online-Memory
+  × joints_online-Memory) → Float → ℕ → Type 0
+CycleCall None cycle status =
+  status ≡ 1
+CycleCall (Some (old, after)) cycle status =
+  (Read stored old None
+  × (status ≡ 1)
+  × (after ≡ old))
+  ⊎ ((c new : several-Controller)
+  × (r : Result ⊤ joints-Fault)
+  × (old ≡ stored c)
+  × (after ≡ stored new)
+  × Recycled c cycle new r
+  × (Sound c → Sound new)
+  × (status ≡ elim r [Ok x ↦ 0
+  | Err f ↦ joint-code f.error]))
 
 == rattle/ffi/specs/Lib.antt
 pub mod Axes
@@ -1270,15 +1366,17 @@ TimesCall (Some (old, new)) (Some q) status =
 
 == rattle/ffi/specs/Online.antt
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, Bool, false, true,
-  Lift
+  Lift, cond, eqb, ◌%◌, ◌/◌
+from Rattle.joint_modes.types use timing-Timing
+from Rattle.motion_ffi.specs.Joints use pack
 from RattleFloats.Ieee use Float
 from Rattle.motion.types use Position, Velocity, input-Control, input-Input, input-Error, input-Limits,
   input-State, sample-Trajectory
 from Rattle.motion.specs.Stop use Halts, Stops
 from Rattle.controller.types use control-Mode, control-Controller, control-Output, Idle, Following, Stopping,
   Released
-from Rattle.controller.specs use Arrives, Bounded, Built, Sound, Stopped, Updated, released
-from Rattle.motion_ffi.types use Request, online-Memory, online-Cycle
+from Rattle.controller.specs use Arrives, Bounded, Built, Recycled, Sound, at-once, Stopped, Updated, released
+from Rattle.motion_ffi.types use Request, online-Memory, online-Cycle, online-Settings
 from Rattle.motion_ffi.specs.Codes use code
 abbrev pub mode-code : control-Mode → ℕ
 mode-code Idle =
@@ -1294,17 +1392,35 @@ control-code Position =
   0
 control-code Velocity =
   1
+abbrev pub flag-code : Bool → ℕ
+flag-code false =
+  0
+flag-code true =
+  1
+abbrev pub flag-meant : ℕ → Option Bool
+flag-meant n =
+  cond (eqb n 0) (Some false) (cond (eqb n 1) (Some true) None)
+abbrev pub low-word : ℕ → ℕ
+low-word n =
+  n % 18446744073709551616
+abbrev pub high-word : ℕ → ℕ
+high-word n =
+  n / 18446744073709551616
 abbrev pub stored : control-Controller → online-Memory
 stored c =
   record { cycle =
   c.cycle; count =
-  c.count; mode =
+  c.clock.count; passed_low =
+  low-word c.clock.passed; passed_high =
+  high-word c.clock.passed; least =
+  c.timing.least; whole =
+  flag-code c.timing.whole; mode =
   mode-code c.mode; control =
   control-code c.expected.control; current =
   c.expected.current; target =
   c.expected.target; limits =
-  c.expected.limits; trajectory =
-  c.trajectory; }
+  c.expected.limits; motion =
+  pack c.motion; }
 abbrev pub asked : input-Input → Request
 asked i =
   record { control =
@@ -1312,11 +1428,6 @@ asked i =
   i.current; target =
   i.target; limits =
   i.limits; }
-abbrev pub flag-code : Bool → ℕ
-flag-code false =
-  0
-flag-code true =
-  1
 abbrev pub given : control-Output → online-Cycle
 given o =
   record { state =
@@ -1367,40 +1478,71 @@ Refused m out status =
 abbrev pub meant : input-Input → Option Request
 meant i =
   Some (asked i)
-abbrev pub Served : control-Controller → Option Request → control-Controller → Result control-Output
-  input-Error → Type 1
-Served c q new r =
+abbrev pub timing-meant : Option online-Settings → Option timing-Timing
+timing-meant None =
+  Some at-once
+timing-meant (Some s) =
+  elim (flag-meant s.whole_cycles) [Some b ↦ Some (record { least =
+  s.min_duration; whole =
+  b; })
+  | None ↦ None]
+abbrev pub Served : control-Controller → Option Request → Option online-Settings → control-Controller → Result
+  control-Output input-Error → Type 1
+Served c q s new r =
   ◌⊎◌ { 1, 1 } ((c.mode ≢ Stopping)
   × ((i : input-Input)
+  × (w : timing-Timing)
   × (q ≡ meant i)
-  × Updated c i new r)) ((c.mode ≡ Stopping)
-  × ((i : input-Input) → Updated c i new r))
-abbrev pub Update : online-Memory → online-Memory → Option Request → Option online-Cycle → Option online-Cycle
-  → ℕ → Type 1
-Update old after q out-old out-new status =
+  × (timing-meant s ≡ Some w)
+  × Updated c i w new r)) ((c.mode ≡ Stopping)
+  × ((i : input-Input) (w : timing-Timing) → Updated c i w new r))
+abbrev pub Update : online-Memory → online-Memory → Option Request → Option online-Settings → Option
+  online-Cycle → Option online-Cycle → ℕ → Type 1
+Update old after q s out-old out-new status =
   ◌⊎◌ { 0, 1 } ((Read stored old None
   ⊎ ((c : control-Controller)
   × (old ≡ stored c)
   × (c.mode ≢ Stopping)
-  × Read meant q None))
+  × (Read meant q None
+  ⊎ (timing-meant s ≡ None))))
   × Refused (Some (old, after)) (Some (out-old, out-new)) status) ((c new : control-Controller)
   × (r : Result control-Output input-Error)
   × (old ≡ stored c)
   × (after ≡ stored new)
-  × Served c q new r
+  × Served c q s new r
   × (Sound c → Sound new)
   × Bounded new r
   × (Sound c → Arrives new r)
   × Put given r out-old out-new status)
+abbrev pub TimedCall : Option (online-Memory
+  × online-Memory) → Option Request → Option online-Settings → Option (Option online-Cycle
+  × Option online-Cycle) → ℕ → Type 1
+TimedCall None q s out status =
+  Lift (Refused None out status)
+TimedCall (Some m) q s None status =
+  Lift (Refused (Some m) None status)
+TimedCall (Some (old, new)) q s (Some (out-old, out-new)) status =
+  Update old new q s out-old out-new status
 abbrev pub UpdateCall : Option (online-Memory
   × online-Memory) → Option Request → Option (Option online-Cycle
   × Option online-Cycle) → ℕ → Type 1
-UpdateCall None q out status =
-  Lift (Refused None out status)
-UpdateCall (Some m) q None status =
-  Lift (Refused (Some m) None status)
-UpdateCall (Some (old, new)) q (Some (out-old, out-new)) status =
-  Update old new q out-old out-new status
+UpdateCall m q out status =
+  TimedCall m q None out status
+abbrev pub CycleCall : Option (online-Memory
+  × online-Memory) → Float → ℕ → Type 0
+CycleCall None cycle status =
+  status ≡ 1
+CycleCall (Some (old, after)) cycle status =
+  (Read stored old None
+  × (status ≡ 1)
+  × (after ≡ old))
+  ⊎ ((c new : control-Controller)
+  × (r : Result ⊤ input-Error)
+  × (old ≡ stored c)
+  × (after ≡ stored new)
+  × Recycled c cycle new r
+  × (Sound c → Sound new)
+  × (status ≡ status-of r))
 abbrev pub StopCall : Option (online-Memory
   × online-Memory) → Option input-Limits → ℕ → Type 1
 StopCall None l status =

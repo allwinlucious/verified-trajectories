@@ -1,0 +1,131 @@
+#![dialect(Rattle)]
+
+// Durations in a control loop: a minimum, and whole control cycles. "The setting" and "Joints that move independently" in
+// spec/loop-durations.md. Unlike in plan_joints_at, every joint has the timing, also one that waits for nobody.
+
+ghost { from Rattle.joint_modes.specs.Timing use Apart, Each, Each-bounded as Each_bounded, Each-kept as Each_kept, Timed, Timely, Unspread, pace-of as pace_of, single };
+
+use crate::joints::{Error, Fault, Joint, Mode, first_leaves, free, grouped, motions, plan_joints_at, stands, zero};
+use crate::motion::Motion;
+use group_motion::group::Pace;
+use motion::input::Input;
+use ramps::input::finite;
+
+/// How long the motions of a request last.
+#[derive(Copy, Clone, Drop)]
+pub struct Timing {
+    /// At least this many seconds; 0 for no minimum.
+    pub least: f64,
+    /// A whole number of the loop's control cycles.
+    pub whole: bool,
+}
+
+/// No setting: every motion takes the least time.
+pub const LEAST_TIME: Timing = Timing { least: 0.0, whole: false };
+
+/// Whether the minimum is a finite number that is not negative.
+#[total]
+pub fn timely(timing: &Timing) -> bool
+    ensures { result ≡ true → Timely timing.now }
+    ensures back { result ≡ false → ¬ (Timely timing.now) }
+{
+    let bits = timing.least.to_bits();
+    finite(bits) && bits <= 9223372036854775808
+}
+
+/// What the planner is asked for, in a loop with this cycle time.
+#[total]
+pub fn pace_of(timing: &Timing, cycle: f64) -> Pace
+    ensures { result ≡ pace_of timing.now cycle }
+{
+    if timing.whole {
+        Pace::Cycles((cycle, timing.least))
+    } else if zero(timing.least) {
+        Pace::Fastest
+    } else {
+        Pace::AtLeast(timing.least)
+    }
+}
+
+/// One joint at a pace: its first possible duration that the pace allows. A joint that stands arrives at once.
+#[total]
+pub fn plan_timed<level l>(input: &Input, pace: Pace) -> Result<Motion, Error>
+    where l >= 1, logic l
+    ensures { Timed input.now pace result }
+    ensures kept { elim result [ Ok m ↦ specs.Keeps-motion input.now m | Err e ↦ ⊤ ] }
+{
+    let group = [Joint { mode: Mode::Time, input: *input }];
+    match plan_joints_at(&group, pace) {
+        Ok(plan) => Ok(plan.motions[0]),
+        Err(fault) => Err(fault.error),
+    }
+}
+
+// Whether the joint waits for nobody and has somewhere to go.
+#[total]
+fn single(joint: &Joint) -> bool
+    ensures { result ≡ single joint.now }
+{
+    let alone = match joint.mode {
+        Mode::Time => false,
+        Mode::Line => false,
+        Mode::IfNecessary => !stands(&joint.input),
+        Mode::Independent => !stands(&joint.input),
+        Mode::Off => false,
+    };
+    alone && !grouped(joint)
+}
+
+// The motions in `planned`, but for each joint that waits for nobody one at the pace.
+#[total]
+fn apart<level l>(joints: &[Joint], pace: Pace, planned: &[Motion]) -> Result<Vec<Motion>, Fault>
+    where l >= 1, logic l
+    requires { length planned.now ≡ length joints.now }
+    ensures {
+        elim result [ Ok ns ↦ Apart joints.now pace planned.now ns | Err f ↦ Unspread joints.now pace f ]
+    }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    while i < joints.len() {
+        if single(&joints[i]) {
+            match plan_timed(&joints[i].input, pace) {
+                Ok(motion) => out.push(motion),
+                Err(error) => return Err(Fault { error, joint: Some(i) }),
+            }
+        } else {
+            out.push(planned[i]);
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+/// One motion for each joint, in order, all from the same instant on, for a control loop. The joints that arrive together
+/// do so as in `plan_joints_at`, and each joint that waits for nobody has the pace for itself.
+#[total]
+pub fn plan_joints_each<level l>(joints: &[Joint], pace: Pace) -> Result<Vec<Motion>, Fault>
+    where l >= 1, logic l
+    ensures planned { Each joints.now pace result }
+    ensures bounded { Each_bounded joints.now result }
+    ensures kept { Each_kept joints.now result }
+{
+    if free(pace) {
+        return match plan_joints_at(joints, pace) {
+            Ok(plan) => Ok(plan.motions),
+            Err(fault) => Err(fault),
+        };
+    }
+    let plan = match motions(joints, pace) {
+        Ok(plan) => plan,
+        Err(fault) => return Err(fault),
+    };
+    let spread = match apart(joints, pace, &plan.motions) {
+        Ok(spread) => spread,
+        Err(fault) => return Err(fault),
+    };
+    match first_leaves(joints, &spread) {
+        None => Ok(spread),
+        Some(i) => Err(Fault { error: Error::SpeedLimit, joint: Some(i) }),
+    }
+}

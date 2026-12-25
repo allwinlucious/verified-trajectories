@@ -4,14 +4,16 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.controller.specs use Paced
 from Rattle.controller.types use control-Output
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.joint_loop.specs use Goes, Keeps, Keeps-as, Leaves, Rated, Slow, is-off, later, onward, spent
+from Rattle.joint_loop.specs use Goes, Keeps, Keeps-as, Leaves, Rated, Slow, coming, is-off, later, onward, spent
 from Rattle.joint_loop.types use several-Held
-from Rattle.joint_modes.specs use Keeps-motion, SampledCycle, Slow-at, is-position, rate, span, watched, watched-as, zero
+from Rattle.joint_modes.specs use Keeps-motion, Slow-at, is-position, rate, span, watched, watched-as, zero
 from Rattle.joint_modes.specs.Lemmas.Slower use Passes, one
 pub from Rattle.joint_modes.specs.Lemmas.Slower use Stored
 use Rattle.joint_modes.specs.Lemmas.Slower as J
+from Rattle.joint_modes.specs.Clock use Regular, StateAt, snap
+from Rattle.joint_modes.specs.Lemmas.Instants use cycle-pos, regular, snap-is, snap-pos
 from Rattle.joint_modes.types use joints-Mode, Time, IfNecessary, Line, Independent, Off, motion-Motion, Own, Shared
-from Rattle.motion.specs use value, Moved-on, Size, Toward, a-target, exact, moment, over, v-limit, v-target
+from Rattle.motion.specs use value, Moved-on, Size, Toward, a-target, exact, over, v-limit, v-target
 from Rattle.motion.specs.Raise use Always
 from Rattle.motion.specs.Lemmas.Rounding use read-word, toward-within, word-bits
 from Rattle.motion.specs.Lemmas.Words use value-to_bits
@@ -25,7 +27,8 @@ from native.Rat use mul-pos, total
 from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use //_nonneg
 from std.Bool use false≢true
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 rate-of : (i : input-Input) (m : motion-Motion) → Keeps-motion i m → 𝟘 < value (rate m)
 rate-of i (Own tr) h = h.0.0
@@ -79,9 +82,6 @@ slow δ h last fit keeps lp since w stays t t0 inside =
 
 -- ---- From one cycle to the next.
 
-pub one-later : (k cycle : ℕ) → moment (k +ₙ 1) cycle ≡ moment k cycle + value cycle
-one-later k cycle = ap (λ x. x * value cycle) (add-// k 1 (2 ^ 0)) ∙ ring (reify atom) (unfold alike in tt)
-
 -- `Always` reads nothing of the current state.
 anywhere : (i : input-Input) (s : input-State) (tr : sample-Trajectory) → Always i tr
     → Always (record { control = i.control; current = s; target = i.target; limits = i.limits; }) tr
@@ -100,10 +100,10 @@ motion-on : (i : input-Input) (s : input-State) (m : motion-Motion) → Keeps-mo
 motion-on i s (Own tr) k = (anywhere i s tr k.0, k.1)
 motion-on i s (Shared m) k = k
 
-pub keeps-on : (h : several-Held) (s : input-State) → Keeps h → Keeps (onward h s)
-keeps-on h s keeps = at h.joint.mode keeps
+pub keeps-on : (δ : Float) (h : several-Held) (s : input-State) → Keeps h → Keeps (onward δ h s)
+keeps-on δ h s keeps = at h.joint.mode keeps
   where
-    at : (o : joints-Mode) → Keeps-as o h.joint.input h.motion → Keeps-as o (onward h s).joint.input h.motion
+    at : (o : joints-Mode) → Keeps-as o h.joint.input h.motion → Keeps-as o (onward δ h s).joint.input h.motion
     at Off k = k
     at Time k = motion-on h.joint.input s h.motion k
     at Line k = motion-on h.joint.input s h.motion k
@@ -116,45 +116,69 @@ same-limit : (i : input-Input) (s : input-State) (m : motion-Motion) (t : ℚ) �
 same-limit i s (Own tr) t h = h
 same-limit i s (Shared m) t h = h
 
-pub slow-on : (δ : Float) (h last : several-Held) (s s' : input-State) → 𝟘 < value (to_bits δ) → Slow δ h last
-    → Slow δ (onward h s) (onward last s')
-slow-on δ h last s s' pace now t t0 inside =
+pub slow-on : (δ : Float) (h last : several-Held) (s s' : input-State) → 𝟘 < value (to_bits δ)
+    → coming δ h ≡ spent δ h + value (to_bits δ) → coming δ last ≡ spent δ last + value (to_bits δ)
+    → Slow δ h last → Slow δ (onward δ h s) (onward δ last s')
+slow-on δ h last s s' pace a b now t t0 inside =
     let d = value (to_bits δ) in
-    let a = one-later h.count (to_bits δ) in
-    let b = one-later last.count (to_bits δ) in
-    let at : spent δ h + (d + t) ≡ spent δ (onward h s) + t = lin a (reify atom) (unfold follows in tt) in
-    let before : spent δ last + (d + t) ≡ spent δ (onward last s') + t = lin b (reify atom) (unfold follows in tt) in
+    let at : spent δ h + (d + t) ≡ spent δ (onward δ h s) + t = lin a (reify atom) (unfold follows in tt) in
+    let before : spent δ last + (d + t) ≡ spent δ (onward δ last s') + t = lin b (reify atom) (unfold follows in tt) in
     let more : 𝟘 < d + t = λ back. t0 (lin (back & total _ _ pace) (reify atom) (unfold follows in tt)) in
     same-limit h.joint.input s h.motion _
       (subst (Slow-at h.joint.input h.motion) at
         (now (d + t) more (subst (λ x. value (rate last.motion) * x ≤ span last.motion) (sym before) inside)))
+
+-- With another cycle time nothing has changed: the time on each motion is the same.
+pub slow-turned : (δ δ' : Float) (h last h' last' : several-Held) → h'.joint ≡ h.joint → h'.motion ≡ h.motion → last'.motion ≡ last.motion
+    → spent δ' h' ≡ spent δ h → spent δ' last' ≡ spent δ last → Slow δ h last → Slow δ' h' last'
+slow-turned δ δ' h last h' last' joint motion ends a b now t t0 inside =
+    let here : value (rate last.motion) * (spent δ last + t) ≤ span last.motion =
+        subst₂ (λ m x. value (rate m) * (x + t) ≤ span m) ends b inside in
+    subst₂ (λ j m. Slow-at j.input m (spent δ' h' + t)) (sym joint) (sym motion)
+      (subst (λ x. Slow-at h.joint.input h.motion (x + t)) (sym a) (now t t0 here))
 
 word : (x : Float) (w : ℕ) (y q b : ℚ) → x ≡ from_bits w → Toward w y q → 𝟘 < y → Size q (y * b) → Size (value (to_bits x)) b
 word x w y q b is toward pos size =
     let bits : to_bits x ≡ w = ap to_bits is ∙ word-bits w (read-word w y q toward).1 in
     subst (λ z. Size z b) (sym (ap value bits)) (toward-within w y q b toward pos size)
 
+-- A motion in a group that ends at the instant commanded has kept its limit there by itself.
+slow-snapped : (i : input-Input) (whole : Bool) (m : motion-Motion) (t : ℚ) → Keeps-motion i m → is-position i.control ≡ true → 𝟘 < t
+    → Slow-at i m t → Slow-at i m (snap whole m t)
+slow-snapped i whole (Own tr) t keeps on t0 now = now
+slow-snapped i whole (Shared m) t keeps on t0 now =
+    elim (snap-is whole m t) [
+      | inl is ↦ subst (Slow-at i (Shared m)) (sym is) now
+      | inr is ↦
+        let later' = subst (λ x. 𝟘 < x) is (snap-pos whole (Shared m) t t0) in
+        let reach : value (rate (Shared m)) * value m.t ≤ value m.t =
+          subst (λ x. x * value m.t ≤ value m.t) (sym one) (lin later' (reify atom) (unfold follows in tt)) in
+        subst (Slow-at i (Shared m)) (sym is) ((keeps.2 on).0 (value m.t) later' (inl reach))
+    ]
+
 -- The commanded velocity is within the limit that the exact one keeps to.
-commanded : (i : input-Input) (m : motion-Motion) (k : ℕ) (δ : Float) (s : input-State) → SampledCycle m k δ (Ok s)
-    → Slow-at i m (moment k (to_bits δ)) → Size (value (to_bits s.v)) (over 2 (10 ^ 12) (v-limit i))
-commanded i (Own tr) k δ s h slow' = word s.v _ _ _ _ h.2.7 h.2.4 h.1 slow'
-commanded i (Shared m) k δ s (_, (formed, g)) slow' = word s.v _ _ _ _ g.7 g.4 (mul-pos _ _ formed.9 formed.8) slow'
+commanded : (i : input-Input) (m : motion-Motion) (t : ℚ) (s : input-State) → StateAt m t (Ok s)
+    → Slow-at i m t → Size (value (to_bits s.v)) (over 2 (10 ^ 12) (v-limit i))
+commanded i (Own tr) t s h slow' = word s.v _ _ _ _ h.1.7 h.1.4 h.0 slow'
+commanded i (Shared m) t s (formed, g) slow' = word s.v _ _ _ _ g.7 g.4 (mul-pos _ _ formed.9 formed.8) slow'
 
 -- The state commanded now, while another joint has not ended before now.
-pub slow-now : (δ : Float) (fresh : Bool) (h last next : several-Held) (o : control-Output) (s : input-State) → 𝟘 < value (to_bits δ)
-    → Goes δ fresh h o next → Slow δ h last
-    → value (rate last.motion) * spent δ (onward last s) ≤ span last.motion
+pub slow-now : (δ : Float) (whole fresh : Bool) (h last next : several-Held) (o : control-Output) (s : input-State) → 𝟘 < value (to_bits δ)
+    → 𝟘 ≤ spent δ h → Keeps h → watched h.joint ≡ true
+    → Goes δ whole fresh h o next → coming δ last ≡ spent δ last + value (to_bits δ) → Slow δ h last
+    → value (rate last.motion) * spent δ (onward δ last s) ≤ span last.motion
     → Size (value (to_bits o.state.v)) (over 2 (10 ^ 12) (v-limit h.joint.input))
-slow-now δ fresh h last next o s pace goes now inside =
+slow-now δ whole fresh h last next o s pace since keeps w goes at now inside =
     let d = value (to_bits δ) in
-    commanded h.joint.input h.motion (h.count +ₙ 1) δ o.state goes.1.0
-      (subst (Slow-at h.joint.input h.motion) (sym (one-later h.count (to_bits δ)))
-        (now d pace (subst (λ x. value (rate last.motion) * x ≤ span last.motion) (one-later last.count (to_bits δ)) inside)))
+    let own = own-as h.joint.mode h.joint.input h.motion keeps w in
+    let t0 : 𝟘 < coming δ h = λ back. pace (lin (back & goes.4 & since) (reify atom) (unfold follows in tt)) in
+    commanded h.joint.input h.motion (snap whole h.motion (coming δ h)) o.state goes.1.0
+      (slow-snapped h.joint.input whole h.motion (coming δ h) own.0 own.1 t0
+        (subst (Slow-at h.joint.input h.motion) (sym goes.4)
+          (now d pace (subst (λ x. value (rate last.motion) * x ≤ span last.motion) at inside))))
+
+pub fine : (δ : Float) → Stored δ → Paced δ → Regular δ
+fine δ fit paced = regular δ fit paced.0 paced.1 paced.2
 
 pub pace : (δ : Float) → Stored δ → Paced δ → 𝟘 < value (to_bits δ)
-pace δ fit paced back =
-    let is = value-to_bits δ paced.0 fit in
-    lin (back & is & paced.1) (reify atom) unfold follows in tt
-
-pub since : (k : ℕ) (δ : Float) → Stored δ → Paced δ → 𝟘 ≤ moment k (to_bits δ)
-since k δ fit paced = lin (//_nonneg k (2 ^ 0) ✕ total _ _ (pace δ fit paced)) (reify atom) unfold follows in tt
+pace δ fit paced = cycle-pos δ (fine δ fit paced)

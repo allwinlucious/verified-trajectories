@@ -8,12 +8,18 @@ mod Single ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, false, true, ⊤, ◌⊎◌
 from Rattle.controller.crate.needs use
-    control-follow-returns-clause-only-goal, control-follow_counted-returns-clause-only-goal, control-protective_stop-returns-clause-only-goal, control-update-returns-then-follows-clause-only-goal
+    control-follow-returns-clause-only-goal, control-follow_counted-returns-clause-only-goal, control-protective_stop-returns-clause-only-goal, control-update_timed-returns-then-follows-clause-only-goal
 from Rattle.controller.crate.proofs.Calls use control-follow-returns
-from Rattle.controller.specs use Followed, Stepped, Stopped, UpdatedAs, follows, onward, stopping
+from Rattle.controller.specs use Followed, Told, Left, Stepped, Stopped, UpdatedAs, beside, ahead, follows, onward, stopping
 from Rattle.controller.types use Following, Idle, Released, Stopping, control-Controller, control-Mode, control-Output
-from Rattle.motion.specs use Ended, SampledCycle, Underway
-from Rattle.motion.specs.Rate use JerkedCycle
+from Rattle.joint_modes.specs.Clock use EndedAt, Later, StateAt, UnderwayAt, instant, on
+from Rattle.joint_modes.specs.Jerk use JerkAt
+from Rattle.joint_modes.types use clock-Clock, motion-Motion, Own
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs.Lemmas.Rounding use toward-one
+from RattleFloats.Solve.Rat use atom, follows as follows-from, lin
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌<◌ as ◌≺◌
+from RattleGenerated.Prelude use eqb
 from Rattle.motion.specs.Stop use Stops
 from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
 from RattleFloats.Ieee use Float
@@ -21,13 +27,16 @@ from std.Bool use false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-one-end : (tr : sample-Trajectory) (n : ℕ) (δ : Float) (b d : Bool)
-    → (b ≡ true → Ended tr n δ) → (b ≡ false → Underway tr n δ)
-    → (d ≡ true → Ended tr n δ) → (d ≡ false → Underway tr n δ) → b ≡ d
-one-end tr n δ true true _ _ _ _ = refl
-one-end tr n δ true false a _ _ d = absurd (d refl (a refl))
-one-end tr n δ false true _ b c _ = absurd (b refl (c refl))
-one-end tr n δ false false _ _ _ _ = refl
+one-end : (m : motion-Motion) (t : ℚ) (b d : Bool)
+    → (b ≡ true → EndedAt m t) → (b ≡ false → UnderwayAt m t)
+    → (d ≡ true → EndedAt m t) → (d ≡ false → UnderwayAt m t) → b ≡ d
+one-end m t true true _ _ _ _ = refl
+one-end m t true false a _ _ d = absurd (d refl (a refl))
+one-end m t false true _ b c _ = absurd (b refl (c refl))
+one-end m t false false _ _ _ _ = refl
+
+one-time : (t : ℚ) (x y : Float) → Told t x → Told t y → x ≡ y
+one-time t x y h g = h.2 ∙ sym g.2
 
 abbrev answer-of : {A : Type 0} → A → Result A input-Error → A
 answer-of a (Ok b) = b
@@ -39,47 +48,59 @@ answered (Err _) = false
 
 pub control-follow-returns-clause-only {𝓁} : control-follow-returns-clause-only-goal {𝓁}
 control-follow-returns-clause-only k (Err InvalidInput) (inl slow) = absurd (slow (control-follow-returns k).0)
-control-follow-returns-clause-only k (Err InvalidInput) (inr (inl late)) =
-    let early = (control-follow-returns k).1 in absurd omega
+control-follow-returns-clause-only k (Err InvalidInput) (inr (inl full)) = absurd (full (control-follow-returns k).1)
 control-follow-returns-clause-only k (Err InvalidInput) (inr (inr none)) =
-    let one = subst (λ n. SampledCycle k.args.c.now.trajectory n k.args.c.now.cycle (Err InvalidInput)) (sym k.count.is) none in
-    let same : Err InvalidInput ≡ Ok k.in-Ok.field-0 = k.sample_cycle_counted-sampled.ensures.only (Err InvalidInput) one ∙ k.in-Ok.is in
+    let c = k.args.c.old in
+    let next = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
+    let one = subst (λ n. StateAt c.motion (instant c.timing.whole c.motion n c.cycle) (Err InvalidInput)) (sym next.1) none in
+    let same : Err InvalidInput ≡ Ok k.in-Ok.field-0 = k.sample-sampled.ensures.only (Err InvalidInput) one ∙ k.in-Ok.is in
     absurd (false≢true (ap answered same))
 control-follow-returns-clause-only k (Err TrajectoryDuration) h = absurd h
 control-follow-returns-clause-only k (Err NoMotion) h = absurd h
 control-follow-returns-clause-only k (Err Unbounded) h = absurd h
 control-follow-returns-clause-only k (Err LimitRange) h = absurd h
 control-follow-returns-clause-only k (Ok (out, next)) h =
-    let c = k.args.c.now in
+    let c = k.args.c.old in
+    let on-it = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
     let mine = control-follow-returns k in
-    let one = subst (λ n. SampledCycle c.trajectory n c.cycle (Ok out.state)) (sym k.count.is) h.2 in
-    let same : Ok out.state ≡ Ok k.in-Ok.field-0 = k.sample_cycle_counted-sampled.ensures.only (Ok out.state) one ∙ k.in-Ok.is in
+    let one = subst (λ n. StateAt c.motion (instant c.timing.whole c.motion n c.cycle) (Ok out.state)) (sym on-it.1) h.2 in
+    let same : Ok out.state ≡ Ok k.in-Ok.field-0 = k.sample-sampled.ensures.only (Ok out.state) one ∙ k.in-Ok.is in
     let state = ap (answer-of out.state) same in
-    let done = one-end c.trajectory (c.count + 1) c.cycle _ _ h.3 h.4 mine.3 mine.4 in
-    let time = h.6.2 ∙ sym mine.6.2 in
-    let jerk = k.jerk_cycle-jerk.ensures.only out.jerk (subst (λ n. JerkedCycle c.trajectory n c.cycle out.jerk) (sym k.count.is) h.7) in
-    let kept = h.8 ∙ ap (onward c) state ∙ sym mine.8 in
+    let done = one-end c.motion (ahead c) _ _ h.3 h.4 mine.3 mine.4 in
+    let clock = ap (λ x. x.clock) h.7 ∙ sym on-it.1 in
+    let time = one-time (on k.args.c.new.clock c.cycle) _ _
+        (subst (λ n. Told (on n c.cycle) out.time) (clock ∙ sym (ap (λ x. x.clock) k.end-c)) h.6) mine.6 in
+    let jerk = k.jerk-jerk.ensures.only out.jerk
+        (subst (λ n. JerkAt c.motion (instant c.timing.whole c.motion n c.cycle) out.jerk) (sym on-it.1) h.10) in
+    let kept = h.7 ∙ ap (onward c) state ∙ sym mine.7 in
     λ i. Ok (record { state = state i; finished = done i; new_calculation = h.5 i; time = time i; jerk = jerk i; }, kept i)
 
 pub control-follow_counted-returns-clause-only {𝓁} : control-follow_counted-returns-clause-only-goal {𝓁}
-control-follow_counted-returns-clause-only k r h = k.follow-step.ensures.only r h
+control-follow_counted-returns-clause-only k r h = k.follow.ensures.only r h ∙ elim k.match-follow.branch [
+      | inl w ↦ ap (beside _) w.in-Ok.is ∙ sym w.step-is
+      | inr w ↦ ap (beside _) w.in-Err.is ∙ sym w.step-is
+    ]
+
+abbrev error-in : input-Error → {A : Type 0} → Result A input-Error → input-Error
+error-in e (Ok _) = e
+error-in _ (Err e) = e
 
 -- What `follow` allows, `update` returns.
-stepped : (old new new' : control-Controller) (out : control-Output) (r : Result control-Output input-Error)
-    → ((q : Result (control-Output × control-Controller) input-Error) → Followed old false q → q ≡ Ok (out, new))
-    → Stepped old old false new' r → (new' ≡ new) × (r ≡ Ok out)
-stepped old new new' out (Ok o) only h =
+stepped : (old new new' : control-Controller) (s r : Result control-Output input-Error)
+    → ((q : Result (control-Output × control-Controller) input-Error) → Followed old false q → q ≡ beside new s)
+    → Left old new s → Stepped old old false new' r → (new' ≡ new) × (r ≡ s)
+stepped old new new' (Ok out) (Ok o) only _ h =
     let is = ap (answer-of (o, new')) (only (Ok (o, new')) h) in
     (ap (λ p. p.1) is, ap (λ p. Ok p.0) is)
-stepped old new new' out (Err e) only h = absurd (false≢true (ap answered (only (Err e) h.0)))
+stepped old new new' (Ok out) (Err e) only _ h = absurd (false≢true (ap answered (only (Err e) h.0)))
+stepped old new new' (Err _) (Ok o) only _ h = absurd (false≢true (sym (ap answered (only (Ok (o, new')) h))))
+stepped old new new' (Err _) (Err e) only left h = (h.1 ∙ sym left, ap (λ x. Err (error-in e x)) (only (Err e) h.0))
 
-pub control-update-returns-then-follows-clause-only {𝓁} : control-update-returns-then-follows-clause-only-goal {𝓁}
-control-update-returns-then-follows-clause-only k h new r said =
+pub control-update_timed-returns-then-follows-clause-only {𝓁} : control-update_timed-returns-then-follows-clause-only-goal {𝓁}
+control-update_timed-returns-then-follows-clause-only k h new r said =
     let c = k.args.c.old in
-    let step = subst (λ b. UpdatedAs b c k.args.input.now new r) h said in
-    let one = stepped c k.in-Ok.field-0.1 new k.in-Ok.field-0.0 r
-        (λ q f. k.follow.ensures.only q f ∙ k.in-Ok.is) step.lower in
-    (one.0 ∙ sym k.end-c, one.1)
+    let step = subst (λ b. UpdatedAs b c k.args.input.now k.args.timing.now new r) h said in
+    stepped c k.args.c.new new k.follow.result r k.follow.ensures.only k.follow.ensures.left step.lower
 
 -- ---- The protective stop.
 
@@ -120,8 +141,8 @@ control-protective_stop-returns-clause-only k new r said =
           | inl (tr, is, news, value) ↦
               let same : tr ≡ w.in-Ok.field-0 = ap (answer-of tr) (sym is ∙ w.in-Ok.is) in
               (news ∙ ap (stopping old l) same
-                 ∙ (λ i. record { cycle = old.cycle; count = 0; mode = Stopping; expected = sym w.halt.ensures.value i;
-                                  trajectory = w.in-Ok.field-0; })
+                 ∙ (λ i. record { cycle = old.cycle; clock = record { count = 0; passed = 0; }; mode = Stopping; timing = old.timing;
+                                  expected = sym w.halt.ensures.value i; motion = Own w.in-Ok.field-0; })
                  ∙ sym w.c-is ∙ sym k.end-c,
                value ∙ sym w.value-is)
           | inr (e, is, _, _) ↦ absurd (false≢true (ap answered (sym is ∙ w.in-Ok.is)))

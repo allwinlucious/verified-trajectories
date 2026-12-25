@@ -109,7 +109,9 @@ def forged_job(library, row, flip, words, time, count, cycle):
         record.call(library.motion_jerk(ctypes.byref(forged), time, ctypes.byref(jerk)), jerk)
         record.call(library.motion_jerk(ctypes.byref(forged), 0.0, ctypes.byref(jerk)), jerk)
         zero = motion._State(0.0, 0.0, 0.0)
-        memory = online._Controller(cycle, count, STOPPING, 0, zero, zero, motion._Limits(1.0, 1.0, 1.0), forged)
+        own = motion._Move(0, 0, (ctypes.c_uint64 * 41)(row | flip << 32, *words))
+        memory = online._Controller(cycle=cycle, count=count, mode=STOPPING, current=zero, target=zero,
+                                    limits=motion._Limits(1.0, 1.0, 1.0), motion=own)
         for _ in range(5):
             out = room(online._Output)
             record.call(library.motion_controller_update(

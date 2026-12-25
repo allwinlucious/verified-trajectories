@@ -16,7 +16,7 @@ import math
 import threading
 from typing import NamedTuple
 
-from . import (InvalidInput, State, Trajectory, _call, _explained, _Input, _Limits, _limits, _number, _State, _state,
+from . import (InvalidInput, State, Trajectory, _call, _explained, _Input, _Limits, _limits, _Move, _number, _State, _state,
                _Trajectory, _request)
 
 __all__ = ["Controller", "Output", "stop"]
@@ -31,9 +31,14 @@ class Output(NamedTuple):
 
 
 class _Controller(ctypes.Structure):
-    _fields_ = [("cycle", ctypes.c_double), ("count", ctypes.c_uint64), ("mode", ctypes.c_uint32),
+    _fields_ = [("cycle", ctypes.c_double), ("count", ctypes.c_uint64), ("passed_low", ctypes.c_uint64),
+                ("passed_high", ctypes.c_uint64), ("least", ctypes.c_double), ("whole", ctypes.c_uint64), ("mode", ctypes.c_uint32),
                 ("control", ctypes.c_uint32), ("current", _State), ("target", _State), ("limits", _Limits),
-                ("trajectory", _Trajectory)]
+                ("motion", _Move)]
+
+
+class _Timing(ctypes.Structure):
+    _fields_ = [("min_duration", ctypes.c_double), ("whole_cycles", ctypes.c_uint64)]
 
 
 _IDLE, _STOPPING = 0, 2  # _Controller.mode before the first motion, and during a protective stop
@@ -42,6 +47,16 @@ _IDLE, _STOPPING = 0, 2  # _Controller.mode before the first motion, and during 
 class _Output(ctypes.Structure):
     _fields_ = [("state", _State), ("time", ctypes.c_double), ("finished", ctypes.c_uint32),
                 ("new_calculation", ctypes.c_uint32), ("jerk", ctypes.c_double)]
+
+
+def _timing(min_duration, whole_cycles):
+    """The timing asked for, with an error that says what is wrong with it."""
+    least = 0.0 if min_duration is None else _number("min_duration", min_duration)
+    if not 0 <= least < math.inf:
+        raise InvalidInput(f"min_duration is a finite number of seconds, 0 or more, not {min_duration!r}")
+    if not isinstance(whole_cycles, bool):
+        raise InvalidInput(f"whole_cycles is True or False, not {whole_cycles!r}")
+    return _Timing(least, whole_cycles)
 
 
 class _Locked:
@@ -64,33 +79,46 @@ class _Locked:
 class Controller(_Locked):
     """Call `update` once per cycle of `cycle` seconds (1e-6 to 1e3).
 
-    Any thread may call `stop` and `release` while another calls `update`. A stop that begins during an `update` brakes from the
+    Any thread may call `stop`, `release` and `set_cycle` while another calls `update`. A stop that begins during an `update` brakes from the
     next one on."""
 
     def __init__(self, cycle):
         super().__init__(_Controller())
         _call("motion_controller_init", ctypes.byref(self._raw), _number("cycle", cycle))
 
-    def update(self, current, target, v_max, a_max, j_max=math.inf, control="position"):
+    def update(self, current, target, v_max, a_max, j_max=math.inf, control="position", min_duration=None,
+               whole_cycles=False):
         """The state to command now. On an error the controller is left as it was.
+
+        The motion lasts at least `min_duration` seconds, and with `whole_cycles` a whole number of control cycles. Both are part of
+        the request: they count from the cycle in which it is new, and while it stays the same the motion is kept. If a value changes,
+        `min_duration` counts from there again. A joint at rest at its target has arrived in the first cycle, whatever the two are. Any other
+        joint has the limits of a group of one in `plan_joints`: a limit of 0 can leave one duration only, and if the two do not allow that
+        one, the error is TrajectoryDuration.
 
         During a protective stop the arguments are not read: it brakes on whatever they are, None included. A stop
         that begins while they are read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""
         out = _Output()
         while True:
-            request = None  # a null pointer, with which only a stop goes on
+            request = timing = None  # a null pointer, with which only a stop goes on
             if self._raw.mode != _STOPPING:
                 try:
                     request = _request(current, target, v_max, a_max, j_max, control)
+                    timing = _timing(min_duration, whole_cycles)
                 except Exception:
                     if self._raw.mode != _STOPPING:
                         raise
+                    request = timing = None
             with self._lock:
                 if request is None and self._raw.mode != _STOPPING:
                     continue  # another thread has released it since: now the input counts
                 try:
-                    _call("motion_controller_update", ctypes.byref(self._raw), None if request is None else ctypes.byref(request),
-                          ctypes.byref(out))
+                    if timing is None or not (timing.min_duration or timing.whole_cycles):
+                        _call("motion_controller_update", ctypes.byref(self._raw), None if request is None else ctypes.byref(request),
+                              ctypes.byref(out))
+                    else:
+                        _call("motion_controller_update_timed", ctypes.byref(self._raw), ctypes.byref(request), ctypes.byref(timing),
+                              ctypes.byref(out))
                 except InvalidInput as error:
                     if request is None:
                         raise
@@ -98,6 +126,14 @@ class Controller(_Locked):
             break
         return Output(State(out.state.p, out.state.v, out.state.a), bool(out.finished),
                       bool(out.new_calculation), out.time, out.jerk)
+
+    def set_cycle(self, cycle):
+        """Another cycle time from the next `update` on, which goes on along the same motion. Nothing is planned again.
+
+        The times add up exactly, and the `time` of the output never goes down. After 2**53 cycles of one motion `update` raises
+        InvalidInput. So does this call after 2**56 s on one motion, and an `update` that would get there after a change."""
+        with self._lock:
+            _call("motion_controller_set_cycle", ctypes.byref(self._raw), _number("cycle", cycle))
 
     def stop(self, v_max, a_max, j_max=math.inf):
         """The protective stop: from the next `update` on, brake to rest whatever its input is.

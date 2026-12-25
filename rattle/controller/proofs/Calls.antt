@@ -3,26 +3,38 @@ from RattleGenerated.Prelude use ThisTarget
 mod Calls ⦃this_target : ThisTarget⦄ where
 
 from Rattle.controller.crate.needs use
-    control-paced-returns-goal, control-paced-returns-clause-back-goal, control-seconds-not_nan_mul-result-goal, control-seconds-returns-goal,
-    control-follow-returns-goal, control-follow-returns-clause-arrives-goal,
-    control-update-returns-then-follows-clause-sound-goal, control-update-returns-clause-updated-goal,
-    control-protective_stop-returns-clause-sound-goal
-from RattleGenerated.Prelude use Ok, ℕ, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌
+    control-stamp-returns-then-passed-eq0-goal, control-stamp-not_nan_mul-result-goal, control-stamp-returns-goal,
+    control-follow-stamp-time-requires-clause-few-goal, control-paced-returns-goal, control-paced-returns-clause-back-goal, control-seconds-not_nan_mul-result-goal, control-seconds-returns-goal,
+    control-follow-returns-goal, control-follow-returns-clause-arrives-goal, control-follow-later-requires-goal,
+    control-follow-sample-sampled-requires-goal, control-follow-returns-clause-bounded-goal, control-update_timed-returns-clause-updated-goal,
+    control-set_cycle-turned-requires-goal, control-follow-jerk-jerk-requires-goal,
+    control-update_timed-returns-then-follows-clause-sound-goal, control-protective_stop-returns-clause-sound-goal
+from RattleGenerated.Prelude use Err, Ok, Result, ℕ, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌
 from Prim.Native.Nat use ◌^◌
-from Rattle.motion.types use Position, Velocity, input-Control, input-Input, input-State, sample-Trajectory
-from reals.Rational.Rat use ℚ
-from Rattle.motion.specs.Raise use Always, Planned
+from Rattle.motion.types use Position, Velocity, input-Control, input-Error, input-Input, input-State, sample-Trajectory
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌
+from Rattle.motion.specs use Moved-on, exact, moment, tick, value
+from Rattle.motion.specs.Raise use Always
 from Rattle.motion.specs.Lemmas.Raise use loose
-from Rattle.motion.specs.Rate use JerkedCycle
+from Rattle.joint_modes.specs.Jerk use JerkAt
 from Rattle.motion.specs.Stop use Halts, halt
-from Rattle.motion.specs use Moved-on, exact, SampledCycle, CycleArrives, Ended, Underway
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Regular, StateAt, UnderwayAt, instant, on
+from Rattle.joint_modes.specs.Lemmas.Instants use cycle-pos, later-pos, moment-nonneg, readable, regular, snap-pos
+from Rattle.joint_modes.types use clock-Clock, motion-Motion, Own, Shared
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleTriples.Tests use T
 from Rattle.controller.types use
-    control-Mode, control-Controller, Idle, Following, Stopping, Released
-from Rattle.controller.specs use Paced, Clock, Followed, Sound, SoundAt, UpdatedAs, follows, onward, replanned
-from Rattle.controller.crate.proofs.Cycle use in-range, range-of, paced-pos, clock, clock-number
+    control-Mode, control-Controller, control-Output, Idle, Following, Stopping, Released
+from Rattle.controller.specs use Asked, Paced, Clock, Followed, Holds-motion, Arrives, Kept, Left, Sound, Told, beside, SoundAt, UpdatedAs, follows, onward, replanned
+from Rattle.controller.crate.proofs.Cycle use in-range, range-of, paced-pos, clock, clock-number, long-enough, product, tick-length, ticks-number, ticks-short, ticks-told, told
+from Rattle.joint_modes.specs.Lemmas.Times use on-count, on-ticks
+from RattleSep.Proofs.Ieee.Class use NotNan
+from reals.Rational.RatLaws use //_nonneg
+use RattleFloats.Ieee as F
 from std.Bool use false, true, false≢true
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 pub control-paced-returns {𝓁} : control-paced-returns-goal {𝓁}
 control-paced-returns k h =
@@ -52,33 +64,104 @@ control-seconds-not_nan_mul-result k = clock-number k.args.count k.args.cycle k.
 pub control-seconds-returns {𝓁} : control-seconds-returns-goal {𝓁}
 control-seconds-returns k = clock k.args.count k.args.cycle k.requires.few k.requires.unnamed-1
 
+pub fine : (δ : Float) → T (fits binary64 δ) → Paced δ → Regular δ
+fine δ fit h = regular δ fit h.0 h.1 h.2
+
+pub control-stamp-returns-then-passed-eq0 {𝓁} : control-stamp-returns-then-passed-eq0-goal {𝓁}
+control-stamp-returns-then-passed-eq0 k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let paced : Paced δ = k.requires.unnamed-1 in
+    let few = k.requires.few k.if-passed-eq0.is in
+    let fit = k.ranges.cycle.0 in
+    let t = moment c.count (to_bits δ) in
+    subst (λ x. Told x k.seconds.result) (sym (on-count c δ k.if-passed-eq0.is))
+      (told t _ (moment-nonneg c.count δ (fine δ fit paced)) (long-enough c.count δ fit few.1 paced)
+        (k.seconds.ensures.value.2 ∙ product c.count δ fit few.0 few.1 paced))
+
+pub control-stamp-not_nan_mul-result {𝓁} : control-stamp-not_nan_mul-result-goal {𝓁}
+control-stamp-not_nan_mul-result k =
+    subst (λ x. NotNan (F.mul binary64 x tick-length)) (sym k.nearest.ensures.value)
+      (ticks-number k.args.clock.now.passed (omega only k.if-passed-eq0.is) k.ranges.clock-passed)
+
+pub control-stamp-returns {𝓁} : control-stamp-returns-goal {𝓁}
+control-stamp-returns k =
+    let c = k.args.clock.now in
+    let n = c.passed in
+    let some : 0 < n = omega only k.if-passed-eq0.is in
+    subst (λ x. Told x (F.mul binary64 k.nearest.result tick-length)) (sym (on-ticks c k.args.cycle k.if-passed-eq0.is))
+      (told (tick n) _ (//_nonneg n (2 ^ 72)) (ticks-short n k.ranges.clock-passed)
+        (ap (λ x. F.mul binary64 x tick-length) k.nearest.ensures.value ∙ ticks-told n some k.ranges.clock-passed))
+
+pub control-follow-stamp-time-requires-clause-few {𝓁} : control-follow-stamp-time-requires-clause-few-goal {𝓁}
+control-follow-stamp-time-requires-clause-few k none = grind_qf
+
+pub control-follow-later-requires {𝓁} : control-follow-later-requires-goal {𝓁}
+control-follow-later-requires k = fine k.args.c.old.cycle k.ranges.c-cycle.0 (k.paced.ensures.value k.if-not-paced.is)
+
+pub control-follow-sample-sampled-requires {𝓁} : control-follow-sample-sampled-requires-goal {𝓁}
+control-follow-sample-sampled-requires k = fine k.args.c.old.cycle k.ranges.c-cycle.0 (k.paced.ensures.value k.if-not-paced.is)
+
+pub control-follow-jerk-jerk-requires {𝓁} : control-follow-jerk-jerk-requires-goal {𝓁}
+control-follow-jerk-jerk-requires k =
+    let c = k.args.c.old in
+    let at = instant c.timing.whole c.motion k.in-Some.field-0 c.cycle in
+    (fine c.cycle k.ranges.c-cycle.0 (k.paced.ensures.value k.if-not-paced.is),
+     readable c.motion at k.in-Ok.field-0 (subst (StateAt c.motion at) k.in-Ok.is k.sample-sampled.ensures.exact))
+
+pub control-set_cycle-turned-requires {𝓁} : control-set_cycle-turned-requires-goal {𝓁}
+control-set_cycle-turned-requires k =
+    fine k.args.c.old.cycle k.ranges.c-cycle.0 (grind_qf)
+
 pub control-follow-returns {𝓁} : control-follow-returns-goal {𝓁}
 control-follow-returns k =
-    let c = k.args.c.now in
-    let n = k.count.result in
-    let one : n ≡ c.count + 1 = k.count.is in
+    let c = k.args.c.old in
+    let n = k.in-Some.field-0 in
     let state = k.in-Ok.field-0 in
     let paced : Paced c.cycle = k.paced.ensures.value k.if-not-paced.is in
-    let sampled = subst (SampledCycle c.trajectory n c.cycle) k.in-Ok.is k.sample_cycle_counted-sampled.ensures.exact in
-    (paced, k.if-count-ge9007199254740992.is,
-     subst (λ m. SampledCycle c.trajectory m c.cycle (Ok state)) one sampled,
-     (λ h. subst (λ m. Ended c.trajectory m c.cycle) one (k.ended-finished.ensures.value h)),
-     (λ h. subst (λ m. Underway c.trajectory m c.cycle) one (k.ended-finished.ensures.back h)),
-     refl,
-     subst (λ m. Clock m c.cycle k.seconds-time.result) one k.seconds-time.ensures.value,
-     subst (λ m. JerkedCycle c.trajectory m c.cycle k.jerk_cycle-jerk.result) one k.jerk_cycle-jerk.ensures.exact,
-     (λ i. record { cycle = c.cycle; count = one i; mode = c.mode; expected = (onward c state).expected;
-                    trajectory = c.trajectory; }))
+    let next = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
+    let sampled = subst (StateAt c.motion (instant c.timing.whole c.motion n c.cycle)) k.in-Ok.is k.sample-sampled.ensures.exact in
+    let at = λ (P : ℚ → Type 0) (h : P (instant c.timing.whole c.motion n c.cycle)).
+        subst (λ m. P (instant c.timing.whole c.motion m c.cycle)) next.1 h in
+    (paced, next.0,
+     at (λ t. StateAt c.motion t (Ok state)) sampled,
+     (λ h. at (EndedAt c.motion) (k.ended-finished.ensures.value h)),
+     (λ h. at (UnderwayAt c.motion) (k.ended-finished.ensures.back h)),
+     refl, subst (λ m. Told (on m c.cycle) k.stamp-time.result) (sym (ap (λ x. x.clock) k.end-c)) k.stamp-time.ensures.value,
+     k.end-c ∙ (λ i. record { cycle = c.cycle; clock = next.1 i; mode = c.mode; timing = c.timing; expected = (onward c state).expected;
+                    motion = c.motion; }),
+     ap (λ x. on x.clock c.cycle) k.end-c ∙ next.2, cycle-pos c.cycle (fine c.cycle k.ranges.c-cycle.0 paced),
+     at (λ t. JerkAt c.motion t k.jerk-jerk.result) k.jerk-jerk.ensures.exact)
+
+-- The next instant is later than the beginning.
+begun : (c : control-Controller) (n : clock-Clock) → Regular c.cycle → on n c.cycle ≡ on c.clock c.cycle ⊞ value (to_bits c.cycle)
+    → Q0 ≺ instant c.timing.whole c.motion n c.cycle
+begun c n paced is = snap-pos c.timing.whole c.motion (on n c.cycle) (later-pos c.clock n c.cycle paced is)
+
+pub control-follow-returns-clause-bounded {𝓁} : control-follow-returns-clause-bounded-goal {𝓁}
+control-follow-returns-clause-bounded k =
+    let c = k.args.c.old in
+    let n = k.in-Some.field-0 in
+    let next = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
+    let paced = fine c.cycle k.ranges.c-cycle.0 (k.paced.ensures.value k.if-not-paced.is) in
+    let bounds = subst (BoundsAt c.motion (instant c.timing.whole c.motion n c.cycle)) k.in-Ok.is k.sample-sampled.ensures.bounds
+        (begun c n paced next.2) in
+    let out : control-Output = record { state = k.in-Ok.field-0; finished = k.ended-finished.result; new_calculation = k.args.fresh;
+                                        time = k.stamp-time.result; jerk = k.jerk-jerk.result; } in
+    subst (λ x. Kept (Ok (out, x))) (sym k.end-c) bounds
 
 pub control-follow-returns-clause-arrives {𝓁} : control-follow-returns-clause-arrives-goal {𝓁}
 control-follow-returns-clause-arrives k held done =
-    let c = k.args.c.now in
-    let paced : Paced c.cycle = k.paced.ensures.value k.if-not-paced.is in
-    let arrives = subst (CycleArrives c.trajectory k.count.result c.cycle) k.in-Ok.is k.sample_cycle_counted-sampled.ensures.arrives in
-    arrives c.expected
+    let c = k.args.c.old in
+    let n = k.in-Some.field-0 in
+    let next = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
+    let paced = fine c.cycle k.ranges.c-cycle.0 (k.paced.ensures.value k.if-not-paced.is) in
+    let arrives = subst (ArrivesAt c.motion (instant c.timing.whole c.motion n c.cycle)) k.in-Ok.is k.sample-sampled.ensures.arrives in
+    let out : control-Output = record { state = k.in-Ok.field-0; finished = k.ended-finished.result; new_calculation = k.args.fresh;
+                                        time = k.stamp-time.result; jerk = k.jerk-jerk.result; } in
+    subst (λ x. Arrives x (Ok out)) (sym k.end-c) (λ _. arrives c.expected
         (k.ranges.c-expected-target-p.0, k.ranges.c-expected-target-v.0, k.ranges.c-expected-target-a.0) held
-        (subst (λ m. 0 < m) (sym k.count.is) omega) paced.0 (paced-pos c.cycle paced)
-        (k.ended-finished.ensures.value done)
+        (begun c n paced next.2) (k.ended-finished.ensures.value done)) done
 
 -- `Always` reads nothing of the current state.
 anywhere : (i : input-Input) (s : input-State) (tr : sample-Trajectory) → Always i tr
@@ -95,33 +178,39 @@ anywhere i s tr h =
     moved Position τ q e = e
     moved Velocity τ q e = tt
 
+keeps-on : (i : input-Input) (s : input-State) (m : motion-Motion) → Holds-motion i m
+    → Holds-motion (record { control = i.control; current = s; target = i.target; limits = i.limits; }) m
+keeps-on i s (Own tr) h = anywhere i s tr h
+keeps-on i s (Shared m) h = h
+
 still-sound : (m : control-Mode) (c : control-Controller) (s : input-State) → SoundAt m c → SoundAt m (onward c s)
 still-sound Idle c s h = h
-still-sound Following c s h = anywhere c.expected s c.trajectory h
-still-sound Stopping c s h = anywhere c.expected s c.trajectory h
-still-sound Released c s h = anywhere c.expected s c.trajectory h
+still-sound Following c s h = keeps-on c.expected s c.motion h
+still-sound Stopping c s h = keeps-on c.expected s c.motion h
+still-sound Released c s h = keeps-on c.expected s c.motion h
 
-pub control-update-returns-then-follows-clause-sound {𝓁} : control-update-returns-then-follows-clause-sound-goal {𝓁}
-control-update-returns-then-follows-clause-sound k sound =
+after : (c new : control-Controller) (s : Result control-Output input-Error) → Followed c false (beside new s) → Left c new s → Sound c → Sound new
+after c new (Ok out) followed _ sound = subst Sound (sym followed.7) (sound.0, still-sound c.mode c out.state sound.1)
+after c new (Err e) _ left sound = subst Sound (sym left) sound
+
+pub control-update_timed-returns-then-follows-clause-sound {𝓁} : control-update_timed-returns-then-follows-clause-sound-goal {𝓁}
+control-update_timed-returns-then-follows-clause-sound k sound =
+    after k.args.c.old k.args.c.new k.follow.result k.follow.ensures.value k.follow.ensures.left sound
+
+pub control-update_timed-returns-clause-updated {𝓁} : control-update_timed-returns-clause-updated-goal {𝓁}
+control-update_timed-returns-clause-updated k =
     let c = k.args.c.old in
-    let step = k.in-Ok.field-0 in
-    let followed = subst (Followed c false) k.in-Ok.is k.follow.ensures.value in
-    let is : k.args.c.new ≡ onward c step.0.state = k.end-c ∙ followed.8 in
-    subst Sound (sym is) (sound.0, still-sound c.mode c step.0.state sound.1)
-
--- The motion just planned for the input, and its first state.
-pub control-update-returns-clause-updated {𝓁} : control-update-returns-clause-updated-goal {𝓁}
-control-update-returns-clause-updated k =
-    let old = k.args.c.old in
     let i = k.args.input.now in
-    let tr = k.in-Ok-plan.field-0 in
-    let step = k.in-Ok-follow.field-0 in
-    let out = step.0 in
-    let turned : follows old i ≡ false = sym k.follows.ensures.value ∙ k.if-follows.is in
-    let planned : Planned i (Ok tr) = subst (Planned i) k.in-Ok-plan.is k.plan.ensures.planned in
-    let went = subst (Followed (replanned old i tr) true) k.in-Ok-follow.is k.follow-2.ensures.value in
-    let stepped = subst (λ c. Followed (replanned old i tr) true (Ok (out, c))) (sym k.end-c) went in
-    subst (λ b. UpdatedAs b old i k.args.c.new (Ok out)) (sym turned) (inl (tr, planned, stepped))
+    let w = k.args.timing.now in
+    let m = k.in-Ok.field-0 in
+    let out = k.in-Ok-follow.field-0 in
+    let no : follows c i w ≡ false = sym k.follows.ensures.value ∙ k.if-follows.is in
+    let asked = subst₂ (λ pace r. Asked i pace r) k.pace_of.ensures.value k.in-Ok.is k.planned.ensures.value in
+    let went : Followed (replanned c i w m) true (Ok (out, k.args.c.new)) =
+        subst (λ s. Followed (replanned c i w m) true (beside k.args.c.new s)) k.in-Ok-follow.is
+          (subst (λ x. Followed (replanned c i w m) true (beside x k.follow-2.result)) (sym k.end-c) k.follow-2.ensures.value) in
+    subst (λ b. UpdatedAs b c i w k.args.c.new (Ok out)) (sym no)
+      (inl (k.timely.ensures.value k.if-not-timely.is, (m, asked, went)))
 
 -- A stop keeps to the jerk limit exactly, and so to it with room.
 pub control-protective_stop-returns-clause-sound {𝓁} : control-protective_stop-returns-clause-sound-goal {𝓁}
@@ -132,7 +221,7 @@ control-protective_stop-returns-clause-sound k sound =
       | inl way ↦
         let tr = way.in-Ok.field-0 in
         let safe = subst (Halts old.expected.current l) way.in-Ok.is k.stop.ensures.safe in
-        let to : control-Controller = record { cycle = old.cycle; count = 0; mode = Stopping; expected = way.halt.result; trajectory = tr; } in
+        let to : control-Controller = record { cycle = old.cycle; clock = record { count = 0; passed = 0; }; mode = Stopping; timing = old.timing; expected = way.halt.result; motion = Own tr; } in
         subst Sound {x = to} (sym (k.end-c ∙ way.c-is))
           (sound.0, subst (λ x. Always x tr) (sym way.halt.ensures.value) (loose (halt old.expected.current l) tr safe.0))
       | inr way ↦ subst Sound (sym (k.end-c ∙ way.c-is)) sound

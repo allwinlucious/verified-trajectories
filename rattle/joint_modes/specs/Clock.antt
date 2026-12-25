@@ -1,0 +1,101 @@
+-- The time on a motion in a control loop: "The cycle time can change" and "The last cycle of a motion in whole cycles" in
+-- spec/loop-durations.md.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite
+from RattleGenerated.Prelude use
+    Bool, Err, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌≡◌, ◌&&◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use value, Beyond, Fit-target, Given, Holds-exact, Scale, Size, Wellformed, exact, moment, tick, ticks-of
+from Rattle.motion.types use input-Error, input-Input, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration
+from Rattle.joint_modes.specs use Accelerates, At-target, Keeps-shared, Speeds, Unramped, rate, span
+from Rattle.joint_modes.types use clock-Clock, motion-Motion, Own, Shared
+from Rattle.shared_motion.types use sample-Shared
+use Rattle.shared_motion.specs as S
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from std.Bool use not
+
+-- A cycle time that a loop takes: from 1e-6 (its binary64 value) to 1000 s.
+abbrev pub Regular : Float → Type 0
+Regular δ =
+    (4722366482869645 // (2 ^ 72) ≼ value (to_bits δ)) × (value (to_bits δ) ≼ 1000 // (2 ^ 0)) × S.Time (to_bits δ) × IsFinite δ
+
+-- The time since the motion began, exactly.
+abbrev pub on : clock-Clock → Float → ℚ
+on c δ = cond (eqb c.passed 0) (moment c.count (to_bits δ)) (tick c.passed)
+
+-- One cycle later, and whether there is room for it.
+abbrev pub stepped : Float → clock-Clock → clock-Clock
+stepped δ c =
+    cond (eqb c.passed 0) (record { count = c.count + 1; passed = 0; })
+        (record { count = c.count + 1; passed = c.passed + ticks-of δ; })
+
+abbrev pub Room : Float → clock-Clock → Type 0
+Room δ c = (c.count < 2 ^ 53) × ((c.passed ≡ 0 → ⊥) → c.passed + ticks-of δ < 2 ^ 128)
+
+abbrev pub Later : Float → clock-Clock → Option clock-Clock → Type 0
+Later δ c (Some next) = Room δ c × (next ≡ stepped δ c) × (on next δ ≡ on c δ ⊞ value (to_bits δ))
+Later δ c None = ¬ (Room δ c)
+
+-- The same instant after the same number of cycles, without the cycle time that led to it.
+abbrev pub held : Float → clock-Clock → clock-Clock
+held δ c = cond (eqb c.passed 0) (record { count = c.count; passed = c.count * ticks-of δ; }) c
+
+abbrev pub Turned : Float → clock-Clock → Option clock-Clock → Type 0
+Turned δ c (Some next) = (next ≡ held δ c) × ((δ' : Float) → on next δ' ≡ on c δ)
+Turned δ c None = (c.passed ≡ 0) × (2 ^ 128 ≤ c.count * ticks-of δ)
+
+-- A time past the binary64 number before the end of a motion, up to the end, is moved to the end.
+abbrev pub snapped : sample-Shared → ℚ → ℚ
+snapped m t = cond (not (leb t (value (m.t - 1))) && leb t (value m.t)) (value m.t) t
+
+-- With whole cycles, for a motion whose duration is one number.
+abbrev pub snap : Bool → motion-Motion → ℚ → ℚ
+snap whole (Own tr) t = t
+snap whole (Shared m) t = cond whole (snapped m t) t
+
+-- The instant of the motion whose state a loop commands.
+abbrev pub instant : Bool → motion-Motion → clock-Clock → Float → ℚ
+instant whole m c δ = snap whole m (on c δ)
+
+-- ---- A motion at an exact time.
+
+abbrev pub StateAt : motion-Motion → ℚ → Result input-State input-Error → Type 0
+StateAt (Own tr) t (Ok out) = Scale tr × Given out tr (exact tr t) × Wellformed tr
+StateAt (Own tr) t (Err InvalidInput) = (¬ (Wellformed tr)) ⊎ ((¬ (Scale tr)) ⊎ Beyond tr (exact tr t))
+StateAt (Own tr) t (Err _) = ⊥
+StateAt (Shared m) t r = S.Read m t r
+
+abbrev pub EndedAt : motion-Motion → ℚ → Type 0
+EndedAt m t = span m ≼ value (rate m) ⊠ t
+
+abbrev pub UnderwayAt : motion-Motion → ℚ → Type 0
+UnderwayAt m t = value (rate m) ⊠ t ≺ span m
+
+-- The state is within every bound that the motion keeps to.
+abbrev pub BoundsAt : motion-Motion → ℚ → Result input-State input-Error → Type 0
+BoundsAt m t (Ok out) =
+    Q0 ≺ t
+    → ((A : ℚ) → Accelerates m A → Size (value (to_bits out.a)) A)
+      × ((V : ℚ) → Speeds m V → Unramped m t → Size (value (to_bits out.v)) V)
+BoundsAt m t (Err e) = ⊤
+
+-- The motion ends on the target of the request, which is held from then on. A part of Keeps-motion.
+abbrev pub Ends-on : input-Input → motion-Motion → Type 0
+Ends-on i (Own tr) = Holds-exact i tr
+Ends-on i (Shared m) = Keeps-shared i m
+
+-- At or past the end it is the target of the request that the motion was planned for.
+abbrev pub ArrivesAt : motion-Motion → ℚ → Result input-State input-Error → Type 0
+ArrivesAt m t (Ok out) = (i : input-Input) → Fit-target i → Ends-on i m → Q0 ≺ t → EndedAt m t → At-target i out
+ArrivesAt m t (Err e) = ⊤
+
+-- ---- What a sample costs.
+
+abbrev pub Tried : motion-Motion → ℕ → Type 0
+Tried (Own tr) n = n ≤ 600
+Tried (Shared m) n = n ≤ 300
+
+abbrev pub Reached : motion-Motion → ℕ → Type 0
+Reached (Own tr) n = n ≤ 259
+Reached (Shared m) n = n ≤ 336

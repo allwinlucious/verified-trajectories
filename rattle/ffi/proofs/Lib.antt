@@ -9,17 +9,19 @@ pub mod Spans
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.Bool use false≢true
+from RattleGenerated.Prelude use Bool, false, Err, None, Ok, Option, Result, Some, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.motion.types use Position, Velocity, input-Error, input-Input, sample-Trajectory
-from Rattle.motion_ffi.crate.needs use motion_plan-returns-goal, motion_replan-returns-goal, online-motion_controller_update-returns-goal
+from Rattle.motion_ffi.crate.needs use motion_plan-returns-goal, motion_replan-returns-goal, online-serve-returns-goal
 from Rattle.motion_ffi.specs use Answers, Given, PlanCall, Reading, Reads, ReplanCall, Replans
 from Rattle.motion.types use replan-Held
 from Rattle.controller.types use
     control-Controller, control-Mode, control-Output, Following, Idle, Released, Stopping
-from Rattle.controller.specs use Updated, UpdatedAs, follows-at
-from Rattle.motion_ffi.types use Held, Request
-from Rattle.motion_ffi.specs.Online use Put, Read, Served, Update, UpdateCall, given, meant, stored
+from Rattle.controller.specs use Updated, UpdatedAs, follows, follows-at, onward
+from Rattle.motion_ffi.types use Held, Request, online-Memory, online-Settings
+from Rattle.joint_modes.types use timing-Timing
+from Rattle.motion_ffi.specs.Online use Put, Read, Served, Update, TimedCall, given, high-word, low-word, meant, stored
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -99,11 +101,11 @@ motion_replan-returns k =
             (sym k.in-Some-2.is) done)
 
 -- A stop answers every input alike: `update` follows, and that contract does not name the input.
-any-input : (c new : control-Controller) (r : Result control-Output input-Error) (i j : input-Input)
-    → c.mode ≡ Stopping → Updated c i new r → Updated c j new r
-any-input c new r i j stopping h =
-    let on : (x : input-Input) → follows-at c.mode c x ≡ true = λ x. ap (λ m. follows-at m c x) stopping in
-    subst (λ b. UpdatedAs b c j new r) (sym (on j)) (subst (λ b. UpdatedAs b c i new r) (on i) h)
+any-input : (c new : control-Controller) (r : Result control-Output input-Error) (i j : input-Input) (w v : timing-Timing)
+    → c.mode ≡ Stopping → Updated c i w new r → Updated c j v new r
+any-input c new r i j w v stopping h =
+    let on : (x : input-Input) (t : timing-Timing) → follows-at c.mode c x t ≡ true = λ x t. ap (λ m. follows-at m c x t) stopping in
+    subst (λ b. UpdatedAs b c j v new r) (sym (on j v)) (subst (λ b. UpdatedAs b c i w new r) (on i w) h)
 
 -- Every mode but Stopping.
 abbrev Other : control-Mode → Type 0
@@ -115,29 +117,70 @@ Other Released = ⊤
 not-stopping : {m n : control-Mode} → m ≡ n → Other m → n ≢ Stopping
 not-stopping same other stopping = subst Other (same ∙ stopping) other
 
+-- A cycle that planned nothing goes on from the controller as it was, and an error leaves it.
+followed : (b : Bool) (old : control-Controller) (i : input-Input) (w : timing-Timing) (new : control-Controller) (out : control-Output)
+    → UpdatedAs b old i w new (Ok out) → out.new_calculation ≡ false → new ≡ onward old out.state
+followed true old i w new out h _ = h.lower.7
+followed false old i w new out (inl (_, (m, _, step))) none = absurd (false≢true (sym none ∙ step.5))
+followed false old i w new out (inr (inl (_, (e, _, is, _)))) _ = absurd (grind_qf only (is))
+followed false old i w new out (inr (inr h)) _ = let is = h.lower.1 in absurd (grind_qf only (is))
+
+left : (b : Bool) (old : control-Controller) (i : input-Input) (w : timing-Timing) (new : control-Controller) (e : input-Error)
+    → UpdatedAs b old i w new (Err e) → new ≡ old
+left true old i w new e h = h.lower.1
+left false old i w new e (inl (_, (m, _, step))) = step.1
+left false old i w new e (inr (inl (_, (_, _, _, same)))) = same
+left false old i w new e (inr (inr h)) = h.lower.2
+
+-- So these four fields are all that the memory of the next controller has of its own.
+abbrev touched : online-Memory → control-Controller → online-Memory
+touched m c = record {
+    cycle = m.cycle; count = c.clock.count; passed_low = low-word c.clock.passed; passed_high = high-word c.clock.passed;
+    least = m.least; whole = m.whole; mode = m.mode; control = m.control; current = c.expected.current;
+    target = m.target; limits = m.limits; motion = m.motion;
+  }
+
 -- A call that reached `update`: the controller read and the answer are the witnesses, and the input, if one was read.
-pub online-motion_controller_update-returns {𝓁} : online-motion_controller_update-returns-goal {𝓁}
-online-motion_controller_update-returns k =
+pub online-serve-returns {𝓁} : online-serve-returns-goal {𝓁}
+online-serve-returns k =
     let memory = k.in-Some.field-0 in
     let room = k.in-Some-2.field-0 in
-    let c = k.in-Some-load.field-0 in
+    let c = k.borrow-fill.new in
     let q : Option Request = elim k.args.input [ Some x ↦ Some x.now | None ↦ None ] in
-    let i = k.after-match-mode.input in
-    let new = k.borrow-update.new in
-    let r = k.update-answer.result in
+    let s : Option online-Settings = elim k.args.settings [ Some x ↦ Some x.now | None ↦ None ] in
+    let i = k.after-match-mode.value-field-0 in
+    let w' = k.after-match-mode.value-field-1 in
+    let new = k.borrow-update_timed.new in
+    let r = k.update_timed-answer.result in
     let status = k.match-answer.value in
-    let from-memory = subst (Read stored memory.old) k.in-Some-load.is k.load-c.ensures.value in
-    let updated : Updated c i new r = k.update-answer.ensures.updated in
-    let served : Served c q new r =
+    let from-memory = k.fill.ensures.value k.if-not-fill.is in
+    let updated : Updated c i w' new r = k.update_timed-answer.ensures.updated in
+    let served : Served c q s new r =
         elim k.after-match-mode.branch [
-          | inl w ↦ inr (w.in-Stopping.is, λ j. any-input c new r i j w.in-Stopping.is updated)
+          | inl w ↦ inr (w.in-Stopping.is, λ j v. any-input c new r i j w' v w.in-Stopping.is updated)
           | inr w ↦
             inl (elim w.in_default.is [
                    | inl x ↦ not-stopping (sym x.is) tt
                    | inr x ↦ elim x [ inl y ↦ not-stopping (sym y.is) tt | inr y ↦ not-stopping (sym y.is) tt ]
                  ],
-                 (i, subst (Read meant q) (w.in-Some-heard.is ∙ ap (λ x. Some x) (sym w.input-is)) w.heard.ensures.value,
-                  updated))
+                 (i, w', subst (Read meant q) (w.in-Some-3.is ∙ ap (λ x. Some x) (sym w.value-field-0-is)) w.heard.ensures.value,
+                  sym w.timing_of.ensures.value ∙ w.in-Some-4.is ∙ ap (λ x. Some x) (sym w.value-field-1-is), updated))
+        ] in
+    let wrote : k.match-answer.memory ≡ stored new =
+        elim k.match-answer.branch [
+          | inl w ↦ w.memory-is ∙ elim w.if-new_calculation.branch [
+              | inl x ↦ x.memory-is ∙ x.store-memory.ensures.value
+              | inr x ↦
+                let out = w.in-Ok.field-0 in
+                let on = followed (follows c i w') c i w' new out (subst (Updated c i w' new) w.in-Ok.is updated) x.if-new_calculation.is in
+                x.memory-is
+                ∙ ap (λ n. record (touched memory.old new) { passed_low = n; passed_high = x.high-passed_high.result; })
+                    x.low-passed_low.ensures.value
+                ∙ ap (λ n. record (touched memory.old new) { passed_high = n; }) x.high-passed_high.ensures.value
+                ∙ ap (λ m. touched m new) from-memory ∙ ap (touched (stored c)) on ∙ sym (ap stored on)
+            ]
+          | inr w ↦ w.memory-is ∙ from-memory
+              ∙ sym (ap stored (left (follows c i w') c i w' new w.in-Err.field-0 (subst (Updated c i w' new) w.in-Err.is updated)))
         ] in
     let put : Put given r room.old room.new status =
         elim k.match-answer.branch [
@@ -149,13 +192,13 @@ online-motion_controller_update-returns k =
             subst (λ x. Put given x room.old room.new status) (sym w.in-Err.is)
                 (w.value-is ∙ w.code.ensures.value, k.end-out ∙ w.out-is)
         ] in
-    let done : Update memory.old memory.new q room.old room.new status =
-        inr (c, new, r, from-memory, k.end-memory ∙ k.store-memory.ensures.value, served,
-             k.update-answer.ensures.sound, k.update-answer.ensures.bounded, k.update-answer.ensures.arrives, put) in
-    subst (λ m. UpdateCall
-            (elim m [ Some x ↦ Some (x.old, x.new) | None ↦ None ]) q
+    let done : Update memory.old memory.new q s room.old room.new status =
+        inr (c, new, r, from-memory, k.end-memory ∙ wrote, served,
+             k.update_timed-answer.ensures.sound, k.update_timed-answer.ensures.bounded, k.update_timed-answer.ensures.arrives, put) in
+    subst (λ m. TimedCall
+            (elim m [ Some x ↦ Some (x.old, x.new) | None ↦ None ]) q s
             (elim k.args.out [ Some x ↦ Some (x.old, x.new) | None ↦ None ]) status)
         (sym k.in-Some.is)
-        (subst (λ m. UpdateCall (Some (memory.old, memory.new)) q
+        (subst (λ m. TimedCall (Some (memory.old, memory.new)) q s
                 (elim m [ Some x ↦ Some (x.old, x.new) | None ↦ None ]) status)
             (sym k.in-Some-2.is) done)

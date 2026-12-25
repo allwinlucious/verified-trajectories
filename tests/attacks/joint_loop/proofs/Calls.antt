@@ -1,11 +1,12 @@
 -- What the contract of the C calls in include/motion_joints_controller.h refuses, for every program, every memory and every request.
 from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], inl, inr, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
-from Rattle.attack_joint_loop.crate.proofs.Refused use error-keeps, stop-error-keeps
+from Rattle.attack_joint_loop.crate.proofs.Refused use cycle-error-keeps, error-keeps, stop-error-keeps
+from RattleFloats.Ieee use Float
 from Rattle.controller.types use control-Mode, Idle, Following, Stopping, Released
-from Rattle.joint_loop.specs use Stopped, Updates
+from Rattle.joint_loop.specs use Stopped, Updates, at-once
 from Rattle.joint_loop.types use several-Controller, several-Output
 from Rattle.joint_modes.types use joints-Fault, joints-Joint
-from Rattle.motion_ffi.specs.JointsOnline use Goes-on, Halted, Halts, Put, Serves, Status, UpdateCall, Written, stored
+from Rattle.motion_ffi.specs.JointsOnline use CycleCall, Goes-on, Halted, Halts, Put, Serves, Status, UpdateCall, Written, stored
 from Rattle.motion_ffi.specs.Online use mode-code
 from Rattle.motion_ffi.types use joints-Joints, joints_online-Bounds, joints_online-Cycles, joints_online-Memory
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -13,8 +14,8 @@ from std.Path use ap, refl, subst, sym, ◌∙◌
 -- ---- An error changes nothing.
 
 going : (c new : several-Controller) (q : Option joints-Joints) (f : joints-Fault) → Goes-on c q new (Err f) → new ≡ c
-going c new q f (inl (_, (js, _, h))) = error-keeps c new js f h
-going c new q f (inr (_, h)) = error-keeps c new [] f (h [])
+going c new q f (inl (_, (js, w, _, h))) = error-keeps c new js w f h
+going c new q f (inr (_, h)) = error-keeps c new [] at-once f (h [] at-once)
 
 serves-error : (old after : joints_online-Memory) (q : Option joints-Joints) (x : ℕ × ℕ) → Serves old after q (Err x) → after ≡ old
 serves-error old after q x (inl h) = h.0
@@ -54,3 +55,11 @@ stop-hears-nothing c after q others x mode (inl (same, inr (d, at, is, moving, _
 stop-hears-nothing c after q others x mode (inr (d, new, r, is, is', inl (moving, _), a, b, e, f, g)) =
     absurd (moving (stopping d.mode (sym (ap (λ m. m.mode) is) ∙ ap mode-code mode)))
 stop-hears-nothing c after q others x mode (inr (d, new, r, is, is', inr goes, a, b, e, f, g)) = inr (d, new, r, is, is', inr goes, a, b, e, f, g)
+
+-- ---- Another cycle time.
+
+-- A call of `set_cycle` with another status than 0 leaves the memory.
+pub cycle-call-keeps : (old after : joints_online-Memory) (δ : Float) (status : ℕ) → CycleCall (Some (old, after)) δ status → status ≢ 0 → after ≡ old
+cycle-call-keeps old after δ status (inl h) bad = h.2
+cycle-call-keeps old after δ status (inr (c, new, Ok x, _, _, _, _, s)) bad = absurd (bad s)
+cycle-call-keeps old after δ status (inr (c, new, Err f, is, is', h, _, _)) bad = is' ∙ ap stored (cycle-error-keeps c new δ f h) ∙ sym is

@@ -8,6 +8,7 @@ from Rattle.joint_modes.crate.needs use
 from Rattle.joint_modes.crate.proofs.Keeps use after
 from Rattle.joint_modes.specs use
     At-target, CycleArrives, CycleBounds, Ended, Started, Underway, is-position
+from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt
 from Rattle.joint_modes.specs.Lemmas.Slower use Stored, one
 from Rattle.joint_modes.types use motion-Motion, Own, Shared
 from Rattle.motion.specs use Fit-target, At-place, Toward, a-target, moment, p-target, v-target, value
@@ -45,13 +46,16 @@ bounded x w y q b is toward pos size =
     let bits : to_bits x ≡ w = ap to_bits is ∙ word-bits w (read-word w y q toward).1 in
     subst (λ z. S.Size z b) (sym (ap value bits)) (toward-within w y q b toward pos size)
 
+pub shared-bounds-at : (m : sample-Shared) (t : ℚ) (r : Result input-State input-Error) → S.Read m t r → BoundsAt (Shared m) t r
+shared-bounds-at m t (Err e) s = tt
+shared-bounds-at m t (Ok out) (formed, g) = λ t0.
+    (λ A h. bounded out.a g.2 _ _ A g.8 g.5 formed.9 (h t t0),
+     λ V h un. bounded out.v g.1 _ _ V g.7 g.4 (mul-pos _ _ formed.9 formed.8) (h t t0 un))
+
 shared-bounds : (m : sample-Shared) (k : ℕ) (δ : Float) (r : Result input-State input-Error) → Stored δ → S.SampledCycle m k δ r
     → CycleBounds (Shared m) k δ r
 shared-bounds m k δ (Err e) fit s = tt
-shared-bounds m k δ (Ok out) fit (_, (formed, g)) = λ go.
-    let t0 = started k δ fit go in
-    (λ A h. bounded out.a g.2 _ _ A g.8 g.5 formed.9 (h (moment k (to_bits δ)) t0),
-     λ V h un. bounded out.v g.1 _ _ V g.7 g.4 (mul-pos _ _ formed.9 formed.8) (h (moment k (to_bits δ)) t0 un))
+shared-bounds m k δ (Ok out) fit s = λ go. shared-bounds-at m (moment k (to_bits δ)) (Ok out) s.1 (started k δ fit go)
 
 -- At the time t past the end, τ later in units of the walk.
 place : (m : sample-Shared) (i : input-Input) (t τ : ℚ) (w : ℕ) (x : Float) → 𝟘 < value m.den → 𝟘 < value m.j → Stored i.target.p
@@ -71,18 +75,16 @@ place m i t τ w x d0 j0 fit state toward x-is held still rest Position is =
        ∙ ap (λ v. (S.advance 𝟘 τ (d * 𝟘, d * (j * v), d * end)).2) rest
        ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ p. d * S.square m * p) h.1) x-is
 
-shared-arrives : (m : sample-Shared) (k : ℕ) (δ : Float) (r : Result input-State input-Error) → Stored δ → S.SampledCycle m k δ r
-    → CycleArrives (Shared m) k δ r
-shared-arrives m k δ (Err e) fit s = tt
-shared-arrives m k δ (Ok out) fit (_, (formed, g)) = λ i fits held go over.
+pub shared-arrives-at : (m : sample-Shared) (t : ℚ) (r : Result input-State input-Error) → S.Read m t r → ArrivesAt (Shared m) t r
+shared-arrives-at m t (Err e) s = tt
+shared-arrives-at m t (Ok out) (formed, g) = λ i fits held t0 over.
     let d = value m.den in
     let j = value m.j in
     let d0 = formed.9 in
     let j0 = formed.8 in
-    let t = moment k (to_bits δ) in
     let τ = j * (t - value m.t) in
     let past : value m.t ≤ t = lin (subst (λ o. value m.t ≤ o * t) one over) (reify atom) (unfold follows in tt) in
-    let state : S.exact m t ≡ S.advance 𝟘 τ (S.arrived m) = after m t (started k δ fit go) past in
+    let state : S.exact m t ≡ S.advance 𝟘 τ (S.arrived m) = after m t t0 past in
     (reads g.2 out.a i.target.a d _ fits.2 g.5 d0
        (ap (λ x. x.0) state ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ a. d * a) held.3) g.8,
      λ flat.
@@ -93,6 +95,12 @@ shared-arrives m k δ (Ok out) fit (_, (formed, g)) = λ i fits held go over.
            ∙ ap (λ v. d * j * v) held.4) g.7,
         λ rest.
           place m i t τ g.0 out.p d0 j0 fits.0 state g.3 g.6 (λ at. let h = held.2 at in (h.3, h.4)) still (held.4 ∙ rest) i.control refl))
+
+shared-arrives : (m : sample-Shared) (k : ℕ) (δ : Float) (r : Result input-State input-Error) → Stored δ → S.SampledCycle m k δ r
+    → CycleArrives (Shared m) k δ r
+shared-arrives m k δ (Err e) fit s = tt
+shared-arrives m k δ (Ok out) fit s = λ i fits held go over.
+    shared-arrives-at m (moment k (to_bits δ)) (Ok out) s.1 i fits held (started k δ fit go) over
 
 own-bounds : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (r : Result input-State input-Error) → M.CycleBounds tr k δ r → CycleBounds (Own tr) k δ r
 own-bounds tr k δ (Err e) s = tt

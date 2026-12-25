@@ -222,7 +222,7 @@ int main(void) {
     modes.joints[1] = (motion_joint){MOTION_INDEPENDENT, MOTION_POSITION, {0, 0, 0}, {0.5, 0, 4}, {1, 4, 30}};
     modes.joints[0].target.p = 100;
     CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_SPEED_LIMIT && at == 1);
-    modes.joints[1].mode = 5;
+    modes.joints[1].mode = 6;
     CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_INVALID_INPUT && at == 1);
     modes.joints[1].mode = MOTION_OFF;
     modes.joints[1].control = 2;

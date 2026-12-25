@@ -281,12 +281,19 @@ uint32_t motion_shortest_times(const motion_axes *MOTION_RESTRICT input, motion_
  * without any limit is MOTION_UNBOUNDED in a group, also in the target state. MOTION_LIMIT_RANGE is
  * also for a group that might be faster with 1e9 or more where there is no limit, and whose other joints do not need the time by
  * themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there,
- * or if none of them has an acceleration or a jerk limit. */
+ * or if none of them has an acceleration or a jerk limit.
+ *
+ * Two modes differ only in who waits for a joint that has to arrive moving, one with a target speed or acceleration that is not
+ * zero. With MOTION_MOVING_TOGETHER on every joint, the joints that arrive moving arrive together, and the others each as
+ * soon as they can. With MOTION_ALL_IF_MOVING on every joint, all arrive together as soon as one of them arrives moving, and
+ * each as soon as it can if none does. A joint that is MOTION_OFF or MOTION_INDEPENDENT neither waits nor is waited for. */
 #define MOTION_TIME 0 /* arrives together with the group, in the least time in which all can */
 #define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
+#define MOTION_MOVING_TOGETHER MOTION_TIME_IF_NECESSARY /* another name for it: only those that arrive moving arrive together */
 #define MOTION_LINE 2 /* the group stays on the straight line between start and target, or the call is refused */
 #define MOTION_INDEPENDENT 3 /* the joint's own fastest motion */
 #define MOTION_OFF 4 /* not planned: goes on at current.a; target and limits are not used, but have to be initialized */
+#define MOTION_ALL_IF_MOVING 5 /* as MOTION_TIME if some joint of the list arrives moving, and else as MOTION_INDEPENDENT */
 
 #define MOTION_NO_JOINT UINT32_MAX /* what motion_plan_joints writes to `joint` when it names none */
 

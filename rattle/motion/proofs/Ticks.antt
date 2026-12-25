@@ -1,0 +1,130 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ticks ⦃this_target : ThisTarget⦄ where
+
+-- Times in ticks of 2⁻⁷² s: src/ticks.rt.
+from RattleGenerated.Prelude use Bool, cond, ltb, false, true, ℕ, inl, inr, ◌≡◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌⊎◌
+from Rattle.motion.crate.needs use
+    ticks-instant-returns-goal, near-instant-returns-goal, ticks-ticks-returns-goal, ticks-ticks-returns-then-exp-gt1033-goal
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use None, Some
+from Rattle.motion.specs use tick, value
+from Rattle.ramps.specs use magnitude
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Proofs.Fractions use //_same, //_le_iff, //_pos, //_mono, add-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from reals.Rational.RatLaws use //_nonneg
+from native.Bits use two-pow-pos, two-pow-le-two-pow
+from native.Bool use ltb-eq-true_iff, ltb-eq-false_iff
+from native.Nat use pow-add, mul_assoc, mul_comm, mul-le-mul_right
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- The two words of a number of ticks.
+pub two-words : (n : ℕ) → ((n / 2 ^ 64) // (2 ^ 8)) ⊞ ((n % 2 ^ 64) // (2 ^ 72)) ≡ tick n
+two-words n =
+    let high : (n / 2 ^ 64) // (2 ^ 8) ≡ (n / 2 ^ 64 * 2 ^ 64) // (2 ^ 72) =
+        //_same _ _ _ _ omega omega omega in
+    ap (λ x. x ⊞ ((n % 2 ^ 64) // (2 ^ 72))) high ∙ sym (add-// _ _ _) ∙ ap (λ m. m // (2 ^ 72)) omega
+
+pub ticks-instant-returns {𝓁} : ticks-instant-returns-goal {𝓁}
+ticks-instant-returns k =
+    k.set_plus.ensures.value ∙ (λ i. k.set_constant.ensures.value i ⊞ k.set_constant-2.ensures.value i) ∙ two-words k.args.ticks
+
+pub near-instant-returns {𝓁} : near-instant-returns-goal {𝓁}
+near-instant-returns k =
+    k.plus.ensures.value ∙ (λ i. k.constant.ensures.value i ⊞ k.constant-2.ensures.value i) ∙ two-words k.args.ticks
+
+-- ---- A cycle time in ticks.
+
+plain : (bits : ℕ) → bits < 2 ^ 63 → value bits ≡ magnitude bits
+plain bits small = ap (λ b. cond b (magnitude bits) (qneg (magnitude (bits - 2 ^ 63)))) ((ltb-eq-true_iff bits (2 ^ 63)).1 small)
+
+flipped : (bits : ℕ) → 2 ^ 63 ≤ bits → value bits ≡ qneg (magnitude (bits - 2 ^ 63))
+flipped bits large = ap (λ b. cond b (magnitude bits) (qneg (magnitude (bits - 2 ^ 63)))) ((ltb-eq-false_iff bits (2 ^ 63)).1 large)
+
+nonneg : (bits : ℕ) → Q0 ≼ magnitude bits
+nonneg bits = //_nonneg _ _
+
+-- From 2⁻²⁰ on and below 2¹¹ the bits of the number reach down to one tick.
+pub counted : (m k : ℕ) → 1002 ≤ k → k ≤ 1032 → (m * 2 ^ (k - 1002)) // (2 ^ 72) ≡ (m * 2 ^ (k - 1074)) // (2 ^ (1074 - k))
+counted m k low high =
+    let none : k - 1074 ≡ 0 = omega in
+    let split : 72 ≡ (k - 1002) + (1074 - k) = omega in
+    let power : 2 ^ 72 ≡ 2 ^ (k - 1002) * 2 ^ (1074 - k) = ap (λ (n : ℕ). 2 ^ n) split ∙ pow-add 2 (k - 1002) (1074 - k) in
+    let one : m * 2 ^ (k - 1074) ≡ m = ap (λ (n : ℕ). m * 2 ^ n) none ∙ omega in
+    //_same _ _ _ _ omega (two-pow-pos _)
+        (mul_assoc m (2 ^ (k - 1002)) (2 ^ (1074 - k)) ∙ ap (λ (n : ℕ). m * n) (sym power)
+         ∙ ap (λ (n : ℕ). n * 2 ^ 72) (sym one))
+
+small : (m k : ℕ) → m < 2 ^ 53 → k ≤ 1001 → (4722366482869645 // (2 ^ 72)) ≼ (m * 2 ^ (k - 1074)) // (2 ^ (1074 - k)) → ⊥
+small m k less low h =
+    let none : k - 1074 ≡ 0 = omega in
+    let wide : 2 ^ 73 ≤ 2 ^ (1074 - k) = two-pow-le-two-pow 73 (1074 - k) omega in
+    let one : m * 2 ^ (k - 1074) ≡ m = ap (λ (n : ℕ). m * 2 ^ n) none ∙ omega in
+    let is : 4722366482869645 * 2 ^ (1074 - k) ≤ m * 2 ^ 72 =
+        subst (λ (n : ℕ). 4722366482869645 * 2 ^ (1074 - k) ≤ n * 2 ^ 72) one ((//_le_iff _ _ _ _ omega (two-pow-pos _)).0 h) in
+    omega only (is, wide, less)
+
+-- From 2¹¹ on a number is more than 1000.
+large : (m k : ℕ) → 2 ^ 52 ≤ m → 1033 ≤ k → (m * 2 ^ (k - 1074)) // (2 ^ (1074 - k)) ≼ 1000 // (2 ^ 0) → ⊥
+large m k some high h =
+    let wide : 2 ^ (1074 - k) ≤ 2 ^ 41 = two-pow-le-two-pow (1074 - k) 41 omega in
+    let up : 1 ≤ 2 ^ (k - 1074) = two-pow-pos _ in
+    let more : 1 * m ≤ 2 ^ (k - 1074) * m = mul-le-mul_right m up in
+    let turn = mul_comm m (2 ^ (k - 1074)) in
+    let is : m * 2 ^ (k - 1074) * 1 ≤ 1000 * 2 ^ (1074 - k) = (//_le_iff _ _ _ _ (two-pow-pos _) omega).0 h in
+    omega only (is, more, turn, wide, some)
+
+outside : (bits : ℕ) → (bits / 2 ^ 52 < 1003) ⊎ (1033 < bits / 2 ^ 52)
+    → (4722366482869645 // (2 ^ 72)) ≼ value bits → value bits ≼ 1000 // (2 ^ 0) → ⊥
+outside bits way low high =
+    let sign : (bits < 2 ^ 63) ⊎ (2 ^ 63 ≤ bits) = omega in
+    elim sign [
+      | inl up ↦ elim way [
+        | inl under ↦ small (bits - (bits / 2 ^ 52 - 1) * 2 ^ 52) (bits / 2 ^ 52 - 1) omega omega (subst (λ z. (4722366482869645 // (2 ^ 72)) ≼ z) (plain bits up) low)
+        | inr over ↦ large (bits - (bits / 2 ^ 52 - 1) * 2 ^ 52) (bits / 2 ^ 52 - 1) omega omega (subst (λ z. z ≼ 1000 // (2 ^ 0)) (plain bits up) high) ]
+      | inr down ↦
+          let below : Q0 ≼ magnitude (bits - 2 ^ 63) = nonneg _ in
+          let is : (4722366482869645 // (2 ^ 72)) ≼ qneg (magnitude (bits - 2 ^ 63)) =
+              subst (λ z. (4722366482869645 // (2 ^ 72)) ≼ z) (flipped bits down) low in
+          lin (below & is & //_pos 4722366482869645 (2 ^ 72) omega omega) (reify atom) unfold follows in tt ]
+
+pub ticks-ticks-returns {𝓁} : ticks-ticks-returns-goal {𝓁}
+ticks-ticks-returns k =
+    let bits = k.to_bits-bits.result in
+    let e = k.exp.result in
+    let is : e ≡ bits / 2 ^ 52 = k.exp.is in
+    let low : 1003 ≤ e = k.if-exp-lt1003.is in
+    let high : e ≤ 1033 = k.if-exp-gt1033.is in
+    let shift : k.shift.result ≡ e - 1 - 1002 = omega only (k.shift.is) in
+    let m = bits - (e - 1) * 2 ^ 52 in
+    let lower : 2 ^ 52 ≤ m = omega only (is, low, high) in
+    let upper : m < 2 ^ 53 = omega only (is, low, high) in
+    let power : 2 ^ (e - 1 - 1002) ≤ 2 ^ 30 = two-pow-le-two-pow (e - 1 - 1002) 30 omega in
+    let fits : (1 * 2 ^ k.shift.result) % 2 ^ 64 ≡ 2 ^ (e - 1 - 1002) =
+        ap (λ (n : ℕ). (1 * 2 ^ n) % 2 ^ 64) shift ∙ omega only (power) in
+    let whole : m * ((1 * 2 ^ k.shift.result) % 2 ^ 64) ≡ m * 2 ^ (e - 1 - 1002) = ap (λ (n : ℕ). m * n) fits in
+    let one : 1 ≤ 2 ^ (e - 1 - 1002) = two-pow-pos _ in
+    let some : 1 * m ≤ 2 ^ (e - 1 - 1002) * m = mul-le-mul_right m one in
+    let most : 2 ^ (e - 1 - 1002) * m ≤ 2 ^ 30 * m = mul-le-mul_right m power in
+    let turn = mul_comm m (2 ^ (e - 1 - 1002)) in
+    let bound : bits < 2 ^ 63 = omega only (is, high) in
+    let val : value bits ≡ (m * 2 ^ (e - 1 - 1074)) // (2 ^ (1074 - (e - 1))) =
+        plain bits bound ∙ ap (λ (n : ℕ). ((bits - (n - 1) * 2 ^ 52) * 2 ^ (n - 1 - 1074)) // (2 ^ (1074 - (n - 1)))) (sym is) in
+    let word : bits ≡ to_bits k.args.cycle = k.to_bits-bits.ensures.value in
+    (whole ∙ ap (λ (n : ℕ). (bits - (n - 1) * 2 ^ 52) * 2 ^ (n - 1 - 1002)) is
+       ∙ ap (λ (b : ℕ). (b - (b / 2 ^ 52 - 1) * 2 ^ 52) * 2 ^ (b / 2 ^ 52 - 1 - 1002)) word,
+     ap tick whole ∙ counted m (e - 1) omega omega ∙ sym val ∙ ap value k.to_bits-bits.ensures.value,
+     omega only (whole, some, turn, lower), omega only (whole, most, turn, upper))
+
+pub ticks-ticks-returns-then-exp-gt1033 {𝓁} : ticks-ticks-returns-then-exp-gt1033-goal {𝓁}
+ticks-ticks-returns-then-exp-gt1033 k from-low to-high =
+    let bits = k.to_bits-bits.result in
+    let word : bits ≡ to_bits k.args.cycle = k.to_bits-bits.ensures.value in
+    outside bits
+        (elim k.after-if-exp-lt1003-2.branch [
+          | inl way ↦ inl (omega only (k.exp.is, way.if-exp-lt1003.is))
+          | inr way ↦ inr (omega only (k.exp.is, way.if-exp-gt1033.is)) ])
+        (subst (λ w. (4722366482869645 // (2 ^ 72)) ≼ value w) (sym word) from-low)
+        (subst (λ w. value w ≼ 1000 // (2 ^ 0)) (sym word) to-high)

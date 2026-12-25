@@ -31,7 +31,7 @@ have none.
 | multi_axis | proved: `exact` on `together`, `straight` and the functions below them | proved: at most 93 probes in each search, and the number that the shipped `last` and `first` return is the one the probe rule takes to that word (`count`). The work in each probe has no proved bound: `holds` runs over 4 caps, or `n` along a line, each with the limb loops of `ramps`. Nor have the loops over the joints, or the recursions of `position_jerk/src/exact.rt`, which `together` reaches through the fastest motion of a joint |
 | brake | proved: `exact` on `stop`. Below it, the clauses of `src/guess.rt` and of the private helpers `reaches`, `sound` and `slow` of `src/quick.rt` hold up to the bits of a NaN; `nat.rt` has one on `at_most` only, and `check.rt` none on `exact_room` and `magnitude` | no search. The loops of `careful` run at most 16 and 4 times: their ranges, and the fuel of the functions that `exact` names. The recursions of `src/nat.rt` have no proved bound beyond their termination measure |
 | motion | proved for `sample`, `duration` and `sample_cycle` (`only`), and for `check` and `check_axes` in [an attack package](../tests/attacks/reasons/src/only.rt). The contract of `jerk` admits one number there, not one word (one word for a joint of a group, in [another](../tests/attacks/queries/src/one_jerk.rt)), and that of `shortest_times` leaves a rounding. `stop`: proved for every state and all limits ([the cases](../spec/determinism-and-running-time.md#stops)). `plan` and `plan_axes` are open | proved for `sample`, `duration` and `sample_cycle`: at most 100 probes in each search, on enclosures (`below` in `src/near.rt`) and on exact numbers (`search` in `src/sample.rt`), and at most 600 in one call (the clauses `most` of the private `read`; 100 for `duration`). A search that finds its word returns the count of the probe rule (`count`); for one that ends because an enclosure cannot tell, the count is that of some word (`stopped`), so in effect only the limit is stated. A probe on enclosures has no loop; an exact probe works on numbers of bounded length (the clauses `reach`): at most 260 limbs, in buffers. `stop`: no search within the limits, and at most 837 probes in a call elsewhere (the clauses `none` and `steps` of `stop_counted`; that each search adds its count is read from the code). The work in each of those probes, and the exact numbers of `brake` and `scurve` near `7000 s`, have no proved bound. For `plan` and `plan_axes` no clause gives a number |
-| controller | proved for `controller` (every field named), `release`, and an `update` that follows (`only`). `protective_stop`: proved from every state, the refusal when nothing was commanded yet included. An `update` that plans rests on `plan`: open | a cycle that follows calls `sample_cycle`, `ended` and `jerk_cycle`, which does not search, once each (read from the code): at most 600 probes. `protective_stop` calls `stop` once (read from the code): at most 837 probes, and the same work without a proved bound as `stop` |
+| controller | proved for `controller` (every field named), `release`, and an `update` that follows (`only`). `protective_stop`: proved from every state, the refusal when nothing was commanded yet included. An `update` that plans rests on `plan`: open | a cycle that follows calls `sample`, `ended` and `jerk` of `joint_modes::clock`, once each (read from the code). `sample` tries at most 600 words, or 300 for a motion planned with a timing, and this number is counted. `ended` has no search. `jerk` has none either for a motion planned without a timing; for one with a timing it rounds by one search of at most 100 words (proved for the search), which is **not counted**. So a cycle tries at most 600, or 400 with a timing: these sums are read from the code. `protective_stop` calls `stop` once (read from the code): at most 837 probes, and the same work without a proved bound as `stop` |
 
 ## The search that every solver uses
 
@@ -122,6 +122,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/times.rt` | `shortest_times` | loop | 1 | `length axes - i` | `n` | the fastest motion of a joint, one `search` of `src/sample.rt`, one `push` |
 | ffi | `src/axes.rt` | `fill` | loop | 1 | `length planned - i` | at most 32, by the contract | one copy of a trajectory |
 | ffi | `src/joints.rt` | `read` | loop | 1 | `length entries - i` | at most 32: the caller hands over at most as many | one entry, one `push` |
+| ffi | `src/joints.rt` | `choices` | loop | 1 | `length entries - i` | at most 32, by the contract | one compare |
 | ffi | `src/joints.rt` | `fill` | loop | 1 | `length motions - i` | at most 32, by the contract | one copy of a motion |
 | ffi | `src/phases.rt` | `listed` | loop | 1 | `length all - i` | at most 18, by the contract | one copy of a phase |
 | ffi | `src/more.rt` | `filled` | loop | 1 | `95 - i` | the length of the text, at most 95 | one byte |
@@ -225,10 +226,14 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_modes | `src/joints.rt` | `shared_motions` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `deal` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `first_leaves` | loop | 2 | the joints left, inside each other | `n` each, so `n²` together | one exact comparison |
+| joint_modes | `src/settle.rt` | `one_moving` | loop | 1 | the joints left | `n`, or up to the first joint that arrives moving | compares of one joint |
+| joint_modes | `src/settle.rt` | `settle` | loop | 1 | `length joints - i` | `n` | one test, one copy of a joint |
+| joint_modes | `src/timing.rt` | `apart` | loop | 1 | `length joints - i` | `n`, or up to the first joint without a motion | `plan_joints` for a group of one, or one copy of a motion |
 | joint_modes | `src/span.rt` | `check` | loop | 1 | `length motions - i` | `n`, or up to the first motion without a duration | one `duration` |
 | joint_modes | `src/span.rt` | `latest` | loop | 1 | `length motions - i` | `n` | one exact comparison of two durations, on numbers of the heap |
 | joint_modes | `src/span.rt` | `earliest` | loop | 1 | `length motions - i` | `n` | the same |
-| joint_loop | `src/several.rt` | `follow` | loop | 1 | `size - i` | `n`, or up to the first joint without an answer | one `sample_cycle` and one `ended`, of a motion of either kind |
+| joint_loop | `src/several.rt` | `follow` | loop | 1 | `size - i` | `n`, or up to the first joint without an answer | one `sample`, one `ended` and one `jerk` of `joint_modes::clock` |
+| joint_loop | `src/several.rt` | `all_turned` | loop | 1 | `size - i` | `n`, or up to the first clock that is refused | one product and one division of 128 bits, one copy of a joint and its motion |
 | joint_loop | `src/several.rt` | `protective_stop` | loop | 1 | `size - i` | `n`, or up to the first joint that is refused | one `stop` |
 | queries | `src/leg.rt` | `forward` | loop | 1 | the legs left | 7 (18 for a joint of a group), the legs of a motion, or up to the first that ends before it starts | one compare of exact numbers |
 | queries | `src/leg.rt` | `lowest` | loop | 1 | the legs left | 7 (18 for a joint of a group) | the lowest point of a leg, one compare |
@@ -279,9 +284,10 @@ paths, read from the code:
 - `duration` asks the enclosures first as well (`near::lasts`: seven phase lengths and one search), and adds
   seven exact phase lengths and **one** exact search, of at most 100 words, in buffers, only where they cannot
   tell.
-- The controller's `update`, when it follows, runs `sample_cycle` and `ended`. So **a control cycle that
+- The controller's `update`, when it follows, runs `sample`, `ended` and `jerk` of `joint_modes::clock`. So **a control cycle that
   follows runs at most six searches of at most 100 words each, in buffers of 340 limbs, and calls
-  nothing that allocates**; `control::follow_counted` returns the two numbers. When it plans, it runs `plan`
+  nothing that allocates**. For a motion planned with a timing it is four: three for the state, and one that rounds the jerk. `control::follow_counted` returns
+  the words of the state's searches and the length of its longest result; it does not count the search of the jerk. When it plans, it runs `plan`
   first, which is not covered.
 - `stop` runs `brake`: float code with loops of 16 and 4, and exact arithmetic of fixed shape on narrow
   conditions. When `brake` refuses the state, it runs the solver of `plan` for velocity control: velocity without a jerk limit, scurve
@@ -376,7 +382,7 @@ separate line of work: each step also states one answer for the functions it tou
      operation and no exact search; and one for `duration` (`near::lasts`).
    - One answer for `sample`, `duration`, `sample_cycle`, `controller` and the `update` that follows.
    - The count of both searches: at most 100 probes each, 600 in a cycle; the number of a search that returns a word
-     is bound from both sides, that of one on enclosures that stops without a word from above only. `sample_cycle_counted` and `follow_counted` return the words of a cycle and the
+     is bound from both sides, that of one on enclosures that stops without a word from above only. `sample_cycle_counted` and `follow_counted` return the words that the searches of the state tried and the
      length of its longest exact result, at most 259 limbs
      ([spec](../spec/determinism-and-running-time.md#a-following-cycle)).
    - The exact path without the heap (step 1).

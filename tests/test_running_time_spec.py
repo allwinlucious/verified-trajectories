@@ -11,12 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = (ROOT / "spec" / "determinism-and-running-time.md").read_text()
 NUMBERS = dict(enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
                          "sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four "
-                         "twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two".split()))
+                         "twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two thirty-three thirty-four".split()))
 # The C functions whose name is not the one of the function that they wrap.
 WRAPS = {"motion_controller_init": "controller", "motion_controller_update": "update",
+         "motion_controller_update_timed": "update_timed", "motion_controller_set_cycle": "set_cycle",
          "motion_controller_stop": "protective_stop", "motion_controller_release": "release",
          "motion_joints_controller_init": "several.controller", "motion_joints_controller_update": "several.update",
-         "motion_joints_controller_stop": "several.protective_stop", "motion_joints_controller_release": "several.release"}
+         "motion_joints_controller_set_cycle": "several.set_cycle", "motion_joints_controller_stop": "several.protective_stop", "motion_joints_controller_release": "several.release"}
 
 
 def functions():

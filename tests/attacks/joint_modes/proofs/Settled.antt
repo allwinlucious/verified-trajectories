@@ -1,0 +1,50 @@
+-- What the contract of `settle` refuses, for every list of joints: the mode "all together if one is moving" in another meaning.
+from Prim.Native.Nat use suc, zero as nought
+from RattleGenerated.Prelude use Bool, List, Some, [], cond, false, true, ℕ, ◌≡◌, ◌≢◌, ◌∷◌
+from Rattle.joint_modes.specs.Settle use arrives, arriving, settled
+from Rattle.joint_modes.types use joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off
+from native.List use get_elem?
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, sym, ◌∙◌
+
+nothing-at : {A : Type 0} (x : A) (n : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs n ≡ Some x → ⊥
+nothing-at x n xs none at = grind (none, at)
+
+-- A joint with the mode is `Time` or `Independent` as the whole list says, whether it arrives moving itself or not. So neither are all joints
+-- made to wait when every target is at rest, nor only the moving ones when one of them is not.
+pub as-the-list-says : (moving : Bool) (js : List joints-Joint) (all : List Bool) (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j
+    → get_elem? all n ≡ Some true → get_elem? (settled moving js all) n ≡ Some (record { mode = cond moving Time Independent; input = j.input; })
+as-the-list-says moving [] all n j at is = absurd (nothing-at j n [] refl at)
+as-the-list-says moving (x ∷ js) [] n j at is = absurd (nothing-at true n [] refl is)
+as-the-list-says moving (x ∷ js) (b ∷ all) nought j at is =
+    ap₂ (λ c y. Some (cond c (record { mode = cond moving Time Independent; input = y.input; }) y)) (some-injective _ _ is) (some-injective _ _ at)
+as-the-list-says moving (x ∷ js) (b ∷ all) (suc n) j at is = as-the-list-says moving js all n j at is
+
+-- Every other joint is left as it is.
+pub leaves-the-others : (moving : Bool) (js : List joints-Joint) (all : List Bool) (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j
+    → get_elem? all n ≡ Some false → get_elem? (settled moving js all) n ≡ Some j
+leaves-the-others moving [] all n j at is = absurd (nothing-at j n [] refl at)
+leaves-the-others moving (x ∷ js) [] n j at is = absurd (nothing-at false n [] refl is)
+leaves-the-others moving (x ∷ js) (b ∷ all) nought j at is =
+    ap₂ (λ c y. Some (cond c (record { mode = cond moving Time Independent; input = y.input; }) y)) (some-injective _ _ is) (some-injective _ _ at)
+leaves-the-others moving (x ∷ js) (b ∷ all) (suc n) j at is = leaves-the-others moving js all n j at is
+
+-- One joint that arrives moving is enough, and without one there is none.
+pub one-is-enough : (js : List joints-Joint) (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j → arrives j ≡ true → arriving js ≡ true
+one-is-enough [] n j at is = absurd (nothing-at j n [] refl at)
+one-is-enough (x ∷ js) nought j at is = grind_qf only (ap arrives (some-injective _ _ at), is)
+one-is-enough (x ∷ js) (suc n) j at is = grind_qf only (one-is-enough js n j at is)
+
+pub none-is-none : (js : List joints-Joint) → arriving js ≡ true → (n : ℕ) × (j : joints-Joint) × (get_elem? js n ≡ Some j) × (arrives j ≡ true)
+none-is-none [] is = absurd (grind_qf only is)
+none-is-none (x ∷ js) is = at (arrives x) refl (λ no. none-is-none js (grind_qf only (is, no)))
+  where
+    at : (b : Bool) → arrives x ≡ b
+        → (arrives x ≡ false → (n : ℕ) × (j : joints-Joint) × (get_elem? js n ≡ Some j) × (arrives j ≡ true))
+        → (n : ℕ) × (j : joints-Joint) × (get_elem? (x ∷ js) n ≡ Some j) × (arrives j ≡ true)
+    at true arrived rest = (0, x, refl, arrived)
+    at false none rest = (suc (rest none).0, (rest none).1, (rest none).2, (rest none).3)
+
+-- A joint that waits for nobody does not make the others wait, even if it arrives moving.
+pub no-outsider : (j : joints-Joint) → (j.mode ≡ Independent) → arrives j ≡ false
+no-outsider j is = ap (λ m. arrives (record { mode = m; input = j.input; })) is

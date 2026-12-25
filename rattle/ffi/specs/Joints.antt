@@ -4,6 +4,7 @@ from RattleGenerated.Prelude use
     ◌∷◌, ◌++◌, ◌-◌, ◌≡◌, ◌⊎◌, ◌<◌, ◌≤◌
 from native.List use get_elem?
 from Rattle.joint_modes.specs use Bounded, Lasts, Planned, Sampled
+from Rattle.joint_modes.specs.Settle use arriving, settled
 from Rattle.joint_modes.types use
     joints-Error, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, TrajectoryDuration,
     Line as NoLine, SpeedLimit, NoMotion, Unbounded, LimitRange, joints-Plan, motion-Motion, Own, Shared
@@ -27,10 +28,11 @@ joint-code NoMotion = 6
 joint-code Unbounded = 7
 joint-code LimitRange = 8
 
+-- 5 is a choice for the whole list, see `Asked-for`.
 abbrev pub asked-mode : ℕ → Option joints-Mode
 asked-mode m =
     cond (eqb m 0) (Some Time) (cond (eqb m 1) (Some IfNecessary) (cond (eqb m 2) (Some Line)
-    (cond (eqb m 3) (Some Independent) (cond (eqb m 4) (Some Off) None))))
+    (cond (eqb m 3) (Some Independent) (cond (eqb m 4) (Some Off) (cond (eqb m 5) (Some Time) None)))))
 
 abbrev pub asked-control : ℕ → Option input-Control
 asked-control c = cond (eqb c 0) (Some Position) (cond (eqb c 1) (Some Velocity) None)
@@ -55,6 +57,15 @@ Asks [] (j ∷ js) = ⊥
 Asks (e ∷ es) [] = ⊥
 Asks (e ∷ es) (j ∷ js) = (asked-joint e ≡ Some j) × Asks es js
 
+-- Which entries have the mode 5, "all together if one is moving".
+abbrev pub flags : List joints-Entry → List Bool
+flags [] = []
+flags (e ∷ es) = eqb e.mode 5 ∷ flags es
+
+-- The joints with that choice made.
+abbrev pub Asked-for : List joints-Entry → List joints-Joint → Type 0
+Asked-for es js = (raw : List joints-Joint) × Asks es raw × (js ≡ settled (arriving raw) raw (flags es))
+
 -- Entry n asks for no joint.
 abbrev pub Unasked : List joints-Entry → ℕ → Type 0
 Unasked es n = (e : joints-Entry) × (get_elem? es n ≡ Some e) × (asked-joint e ≡ None)
@@ -62,6 +73,10 @@ Unasked es n = (e : joints-Entry) × (get_elem? es n ≡ Some e) × (asked-joint
 abbrev pub Reads-all : List joints-Entry → Result (List joints-Joint) ℕ → Type 0
 Reads-all es (Ok js) = Asks es js
 Reads-all es (Err n) = Unasked es n
+
+abbrev pub Chosen : List joints-Entry → Result (List joints-Joint) ℕ → Type 0
+Chosen es (Ok js) = Asked-for es js
+Chosen es (Err n) = Unasked es n
 
 -- What the third argument gets: the place of the joint that an error names, or MOTION_NO_JOINT.
 abbrev pub place : Option ℕ → ℕ
@@ -132,7 +147,7 @@ Answers q r =
         ((0 < q.count) × (q.count ≤ 32)
          × ◌⊎◌ {0, 1} ((n : ℕ) × Unasked (take q.count q.joints) n × Refuses (Some n) r)
              ((js : List joints-Joint) × (planned : Result joints-Plan joints-Fault)
-              × Asks (take q.count q.joints) js × Planned js (pace-of q) planned × Bounded js planned × Given planned r))
+              × Asked-for (take q.count q.joints) js × Planned js (pace-of q) planned × Bounded js planned × Given planned r))
 
 -- The output, the place and the status after a call that gave r. An error leaves the output as it was.
 abbrev pub Written : Result joints-Moves (ℕ × ℕ) → Option joints-Moves → Option joints-Moves → ℕ → ℕ → Type 0

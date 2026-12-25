@@ -1,0 +1,80 @@
+-- A motion has one jerk at a time, so the word for it is one too.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs use Scale, exact, sign, value
+from Rattle.motion.specs.Jerk use Drives, Rated
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of
+from Rattle.motion.specs.Rate use JerkAt
+from Rattle.motion.types use sample-Trajectory
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌≡◌
+from native.Rat use mul-pos, total, ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌
+
+cancel : (x y j : ℚ) → Q0 ≺ j → x ⊠ j ≼ y ⊠ j → x ≼ y
+cancel x y j pos h = elim (which (leb x y)) [
+    | inl yes' ↦ above-of x y yes'
+    | inr no' ↦
+      let over : y ≺ x = below-of x y no' in
+      let gap : Q0 ≺ x ⊟ y = λ back. over (lin back (reify atom) unfold follows in tt) in
+      absurd (mul-pos _ _ gap pos (lin h (reify atom) unfold follows in tt))
+  ]
+
+-- A time below both of two.
+between : (x y : ℚ) → Q0 ≺ x → Q0 ≺ y → (τ : ℚ) × (Q0 ≺ τ) × (τ ≺ x) × (τ ≺ y)
+between x y x0 y0 = elim (which (leb x y)) [
+    | inl yes' ↦
+      let le = above-of x y yes' in
+      ((1 // 2) ⊠ x, (λ back. x0 (lin back (reify atom) unfold follows in tt)), (λ back. x0 (lin back (reify atom) unfold follows in tt)),
+       λ back. x0 (lin (back & le) (reify atom) unfold follows in tt))
+    | inr no' ↦
+      let lt = total x y (below-of x y no') in
+      ((1 // 2) ⊠ y, (λ back. y0 (lin back (reify atom) unfold follows in tt)), (λ back. y0 (lin (back & lt) (reify atom) unfold follows in tt)),
+       λ back. y0 (lin back (reify atom) unfold follows in tt))
+  ]
+
+-- Two rates of one motion at one time are the same.
+drives-one : (tr : sample-Trajectory) (t x y : ℚ) → Drives tr t x → Drives tr t y → x ≡ y
+drives-one tr t x y (δ, δ0, f) (ε, ε0, g) =
+    let (τ, τ0, a, b) = between δ ε δ0 ε0 in
+    let up : Q0 ≼ τ = total τ Q0 τ0 in
+    let same : (exact tr t).0 ⊞ x ⊠ τ ≡ (exact tr t).0 ⊞ y ⊠ τ = sym (f τ up a) ∙ g τ up b in
+    ≤_antisymm x y (cancel x y τ τ0 (lin same (reify atom) unfold follows in tt)) (cancel y x τ τ0 (lin same (reify atom) unfold follows in tt))
+
+pub rated-one : (tr : sample-Trajectory) (t x y : ℚ) → Rated tr t x → Rated tr t y → x ≡ y
+rated-one tr t x y (inl f) (inl g) = drives-one tr t x y f g
+rated-one tr t x y (inl f) (inr (none, _)) = absurd (none x f)
+rated-one tr t x y (inr (none, _)) (inl g) = absurd (none y g)
+rated-one tr t x y (inr (_, a)) (inr (_, b)) = a ∙ sym b
+
+-- Codes of the same sign have the same word. A code is known by its two tests.
+abbrev signs : Bool → Bool → ℚ
+signs a b = cond a (1 // 1) (cond b (qneg (1 // 1)) Q0)
+
+abbrev words : Bool → Bool → ℕ → ℕ
+words a b j = cond a j (cond b (j % 9223372036854775808 + 9223372036854775808) 0)
+
+apart : (x y : ℚ) (j : ℚ) → Q0 ≺ j → x ⊠ j ≡ y ⊠ j → x ≡ y
+apart x y j pos e =
+    ≤_antisymm x y (cancel x y j pos (lin e (reify atom) unfold follows in tt)) (cancel y x j pos (lin e (reify atom) unfold follows in tt))
+
+same-word : (a b c d : Bool) (j : ℕ) → signs a b ≡ signs c d → words a b j ≡ words c d j
+same-word true b true d j e = refl
+same-word true b false true j e = absurd (lin e (reify atom) unfold follows in tt)
+same-word true b false false j e = absurd (lin e (reify atom) unfold follows in tt)
+same-word false true true d j e = absurd (lin e (reify atom) unfold follows in tt)
+same-word false true false true j e = refl
+same-word false true false false j e = absurd (lin e (reify atom) unfold follows in tt)
+same-word false false true d j e = absurd (lin e (reify atom) unfold follows in tt)
+same-word false false false true j e = absurd (lin e (reify atom) unfold follows in tt)
+same-word false false false false j e = refl
+
+pub jerk-one : (tr : sample-Trajectory) (t : ℚ) (x y : Float) → Scale tr → JerkAt tr t x → JerkAt tr t y → x ≡ y
+jerk-one tr t x y scale (k, f, a) (l, g, b) =
+    let same = apart (sign k) (sign l) (value tr.j) scale (rated-one tr t _ _ f g) in
+    a ∙ ap from_bits (same-word (eqb k 1) (eqb k 2) (eqb l 1) (eqb l 2) tr.j same) ∙ sym b

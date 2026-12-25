@@ -1,14 +1,16 @@
 -- What the C functions of include/motion_controller.h promise: the controller's own contract, for the
 -- controller that the caller's memory stands for.
-from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, Bool, false, true, Lift
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, Bool, false, true, Lift, cond, eqb, ◌%◌, ◌/◌
+from Rattle.joint_modes.types use timing-Timing
+from Rattle.motion_ffi.specs.Joints use pack
 from RattleFloats.Ieee use Float
 from Rattle.motion.types use
     Position, Velocity, input-Control, input-Input, input-Error, input-Limits, input-State, sample-Trajectory
 from Rattle.motion.specs.Stop use Halts, Stops
 from Rattle.controller.types use
     control-Mode, control-Controller, control-Output, Idle, Following, Stopping, Released
-from Rattle.controller.specs use Arrives, Bounded, Built, Sound, Stopped, Updated, released
-from Rattle.motion_ffi.types use Request, online-Memory, online-Cycle
+from Rattle.controller.specs use Arrives, Bounded, Built, Recycled, Sound, at-once, Stopped, Updated, released
+from Rattle.motion_ffi.types use Request, online-Memory, online-Cycle, online-Settings
 from Rattle.motion_ffi.specs.Codes use code
 
 -- The numbers of include/motion_controller.h.
@@ -22,11 +24,26 @@ abbrev pub control-code : input-Control → ℕ
 control-code Position = 0
 control-code Velocity = 1
 
+abbrev pub flag-code : Bool → ℕ
+flag-code false = 0
+flag-code true = 1
+
+abbrev pub flag-meant : ℕ → Option Bool
+flag-meant n = cond (eqb n 0) (Some false) (cond (eqb n 1) (Some true) None)
+
+-- A number of 128 bits is two words in C.
+abbrev pub low-word : ℕ → ℕ
+low-word n = n % 18446744073709551616
+
+abbrev pub high-word : ℕ → ℕ
+high-word n = n / 18446744073709551616
+
 -- The memory that stands for a controller.
 abbrev pub stored : control-Controller → online-Memory
 stored c = record {
-    cycle = c.cycle; count = c.count; mode = mode-code c.mode; control = control-code c.expected.control;
-    current = c.expected.current; target = c.expected.target; limits = c.expected.limits; trajectory = c.trajectory;
+    cycle = c.cycle; count = c.clock.count; passed_low = low-word c.clock.passed; passed_high = high-word c.clock.passed;
+    least = c.timing.least; whole = flag-code c.timing.whole; mode = mode-code c.mode; control = control-code c.expected.control;
+    current = c.expected.current; target = c.expected.target; limits = c.expected.limits; motion = pack c.motion;
   }
 
 -- The request that asks for an input.
@@ -34,10 +51,6 @@ abbrev pub asked : input-Input → Request
 asked i = record {
     control = control-code i.control; current = i.current; target = i.target; limits = i.limits;
   }
-
-abbrev pub flag-code : Bool → ℕ
-flag-code false = 0
-flag-code true = 1
 
 abbrev pub given : control-Output → online-Cycle
 given o = record {
@@ -76,31 +89,49 @@ Refused m out status = (status ≡ 1) × Same m × Same out
 abbrev pub meant : input-Input → Option Request
 meant i = Some (asked i)
 
--- What the controller c does with a request: `update` for the input that it asks for. During a stop every
--- request, null or without a meaning too, gets the one answer that every input gets.
-abbrev pub Served : control-Controller → Option Request → control-Controller → Result control-Output input-Error → Type 1
-Served c q new r =
-    ◌⊎◌ {1, 1} ((c.mode ≢ Stopping) × ((i : input-Input) × (q ≡ meant i) × Updated c i new r))
-        ((c.mode ≡ Stopping) × ((i : input-Input) → Updated c i new r))
+-- The timing that the settings ask for. Null settings are the least time, and `whole_cycles` is 0 or 1.
+abbrev pub timing-meant : Option online-Settings → Option timing-Timing
+timing-meant None = Some at-once
+timing-meant (Some s) = elim (flag-meant s.whole_cycles) [ Some b ↦ Some (record { least = s.min_duration; whole = b; }) | None ↦ None ]
+
+-- What the controller c does with a request and settings: `update_timed` for the input and the timing that they ask for. During a stop
+-- all of them, null or without a meaning too, get the one answer that every input gets.
+abbrev pub Served : control-Controller → Option Request → Option online-Settings → control-Controller → Result control-Output input-Error → Type 1
+Served c q s new r =
+    ◌⊎◌ {1, 1} ((c.mode ≢ Stopping) × ((i : input-Input) × (w : timing-Timing) × (q ≡ meant i) × (timing-meant s ≡ Some w) × Updated c i w new r))
+        ((c.mode ≡ Stopping) × ((i : input-Input) (w : timing-Timing) → Updated c i w new r))
 
 -- One cycle: refused when the memory stands for no controller, or for one that is not stopping while the
--- request asks for no input. Else the controller c that it stands for serves the request, and new is left there.
-abbrev pub Update : online-Memory → online-Memory → Option Request → Option online-Cycle → Option online-Cycle → ℕ → Type 1
-Update old after q out-old out-new status =
+-- request asks for no input or the settings for no timing. Else the controller c that it stands for serves the request, and new is left there.
+abbrev pub Update : online-Memory → online-Memory → Option Request → Option online-Settings → Option online-Cycle → Option online-Cycle → ℕ → Type 1
+Update old after q s out-old out-new status =
     ◌⊎◌ {0, 1}
         ((Read stored old None
-            ⊎ ((c : control-Controller) × (old ≡ stored c) × (c.mode ≢ Stopping) × Read meant q None))
+            ⊎ ((c : control-Controller) × (old ≡ stored c) × (c.mode ≢ Stopping) × (Read meant q None ⊎ (timing-meant s ≡ None))))
             × Refused (Some (old, after)) (Some (out-old, out-new)) status)
         ((c new : control-Controller) × (r : Result control-Output input-Error)
             × (old ≡ stored c) × (after ≡ stored new)
-            × Served c q new r × (Sound c → Sound new) × Bounded new r × (Sound c → Arrives new r)
+            × Served c q s new r × (Sound c → Sound new) × Bounded new r × (Sound c → Arrives new r)
             × Put given r out-old out-new status)
 
+abbrev pub TimedCall : Option (online-Memory × online-Memory) → Option Request → Option online-Settings
+    → Option (Option online-Cycle × Option online-Cycle) → ℕ → Type 1
+TimedCall None q s out status = Lift (Refused None out status)
+TimedCall (Some m) q s None status = Lift (Refused (Some m) None status)
+TimedCall (Some (old, new)) q s (Some (out-old, out-new)) status = Update old new q s out-old out-new status
+
+-- The call without settings.
 abbrev pub UpdateCall : Option (online-Memory × online-Memory) → Option Request → Option (Option online-Cycle × Option online-Cycle)
     → ℕ → Type 1
-UpdateCall None q out status = Lift (Refused None out status)
-UpdateCall (Some m) q None status = Lift (Refused (Some m) None status)
-UpdateCall (Some (old, new)) q (Some (out-old, out-new)) status = Update old new q out-old out-new status
+UpdateCall m q out status = TimedCall m q None out status
+
+-- Another cycle time for the controller that the memory stands for.
+abbrev pub CycleCall : Option (online-Memory × online-Memory) → Float → ℕ → Type 0
+CycleCall None cycle status = status ≡ 1
+CycleCall (Some (old, after)) cycle status =
+    (Read stored old None × (status ≡ 1) × (after ≡ old))
+    ⊎ ((c new : control-Controller) × (r : Result ⊤ input-Error) × (old ≡ stored c) × (after ≡ stored new)
+       × Recycled c cycle new r × (Sound c → Sound new) × (status ≡ status-of r))
 
 abbrev pub StopCall : Option (online-Memory × online-Memory) → Option input-Limits → ℕ → Type 1
 StopCall None l status = Lift (status ≡ 1)
