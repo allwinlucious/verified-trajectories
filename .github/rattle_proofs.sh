@@ -28,6 +28,8 @@ for crate in "${solvers[@]}"; do
   binaries+=("//$crate:${crate}_cli")
   libraries+=("$crate:$crate")
 done
+# A program that times this solver beside the general one.
+binaries+=("//position_jerk_directional:position_jerk_directional_timing")
 targets=("${binaries[@]}")
 for library in "${libraries[@]}"; do targets+=("//$library"); done
 # The shared library of include/motion.h and the two controller headers: a join of the proved crates, which checks no proof itself.
