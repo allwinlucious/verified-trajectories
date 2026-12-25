@@ -7,11 +7,11 @@ This file adds the other modes, per-axis settings, what each axis does, and what
 apply to each axis here.
 
 **Status:** the library has the part in *The first version* below. The rest of this file is the goal, of which
-*What is already proved* lists the proved parts. A program for `Time` with joints that move, with zero accelerations at
-both ends, is [`moving_axes`](../rattle/moving_axes/), proved against [fixed-duration.md](fixed-duration.md); the
-library does not call it.
+*What is already proved* lists the proved parts. A program for `Time` with joints that move at any
+speed and acceleration at both ends is [`moving_axes_general`](../rattle/moving_axes_general/), proved against
+[fixed-duration-general.md](fixed-duration-general.md); the library does not call it yet.
 
-**Accepted input range (implemented only for that case).** Each enabled axis follows the library spec's range: positive
+**Accepted input range (implemented only for that mode).** Each enabled axis follows the library spec's range: positive
 `v_max, a_max, j_max` in `[1e-6, 1e9)` (the lower bound is kept because the solver proofs need bounded nonzero
 divisors, reciprocals and rounding terms), finite positions, velocities and
 accelerations obeying the state conditions, and a common trajectory duration `T ≤ 7e3 s`. Anything outside the

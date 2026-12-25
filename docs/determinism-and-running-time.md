@@ -156,6 +156,22 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | moving_axes | `src/solve.rt` | `release` | recursion | 1 | `hi - lo`: `4.7·10^18` | 124 probes | **a whole solve of one joint** |
 | moving_axes | `src/solve.rt` | `settle` | recursion | 1 | `last - t`: `4.7·10^18` | **not known** | a solve and one `release` search |
 | moving_axes | `src/solve.rt` | `common` | recursion | 1 | `last - t`: `4.7·10^18` | **not known** | `n` solves, one `release` search, one `settle` |
+| fixed_duration_general | `src/check.rt` | `lower` | recursion | 1 | halvings left | 429 together with `halve`, or with `halve_middle` | one compare |
+| fixed_duration_general | `src/check.rt` | `halve` | recursion | 1 | halvings left | 429 together with `lower` | a whole solve of one joint in a given duration |
+| fixed_duration_general | `src/check.rt` | `halve_middle` | recursion | 1 | halvings left | 429 together with `lower`, and never beside `halve` | a whole solve of the middle |
+| any_joints | `src/step.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
+| any_joints | `src/step.rt` | `step` | loop | 1 | `length joints - i` | `n` | one step of one joint |
+| any_joints | `src/step.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` at most |
+| durations | `src/grid.rt` | `over` | recursion | 1 | `left`: 33 | 33 | one exact compare |
+| durations | `src/plan.rt` | `search` | recursion | 1 | `remaining`: `16 n` | `16 n + 1` durations asked, in the contract | one `step` of `any_joints`, one `over` |
+| fixed_duration_state | `src/solve.rt` | `level` | recursion | 1 | `left`: 63 | 63 | one exact test |
+| fixed_duration_state | `src/solve.rt` | `slope` | recursion | 1 | `left`: 63 | 63 | one exact test |
+| fixed_duration_state | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63 | one exact test |
+| moving_axes_general | `src/solve.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
+| moving_axes_general | `src/solve.rt` | `rows` | loop | 1 | `length joints - i` | `n` | a whole solve of one joint in a given duration |
+| moving_axes_general | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63 | one exact test, no solve |
+| moving_axes_general | `src/solve.rt` | `common` | recursion | 1 | `remaining`: `16 n` | `16 n` | `n` solves, one `release` search |
+| moving_axes_general | `src/solve.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` |
 
 Library calls that were looked for and not found in the proved crates: `clone` of a vector, `to_vec`,
 `copy_from_slice`, `resize`, an `==` between vectors, iterators. `truncate` (once, in `trimmed`) drops machine
@@ -230,7 +246,7 @@ functions run only on narrow conditions (near `7000 s`, near the capacity of a m
 | What | Why no useful bound can be proved as it is | The change |
 |---|---|---|
 | Every search but that of `recovery`, the two of `multi_axis` and the two of `motion`, which have it (16 recursions and 2 loops were counted, these among them) | The measure is the width of the bracket | **Program**: the search returns its count, as the pattern does, and its caller drops it. One addition per probe. Or proofs only: a measure of the pattern's kind, which then appears in no theorem. A plain bisection after a failed guess would lower 85 to about 64, at the cost of the two-probe case |
-| `moving_axes::solve::settle` and `common` | Each call passes one stretch of durations that is blocked for one reason, and nothing says how many stretches there are | **Spec** (a theorem on how often the reason can change along the duration) or **program** (a counter that refuses after a fixed number) |
+| `moving_axes::solve::settle` and `common` | Each call passes one stretch of durations that is blocked for one reason, and nothing says how many stretches there are | **Spec** (a theorem on how often the reason can change along the duration) or **program** (a counter that refuses after a fixed number). `moving_axes_general` does both parts another way: an exact test in place of the solver, and a proof that each of 16 ways to be blocked is left once |
 | `fixed_duration::solve::climb`, `moving_axes::solve::release` | A search inside each probe of a search: `126 × 126` and more | Bounded once the searches are, but large. A smaller bound needs the inner search to start from the last answer |
 | The limb loops of `ramps`, outside `motion`'s sampling | Each operation bounds the length of its result (`limbs`), but the solvers do not carry the bound to their searches | **Contracts and proofs**: the clause `limbs` at each use, as in `motion/src/sample.rt` |
 | The older numbers | Lengths and depths follow from sizes that their users do not state; recursion uses a frame per word | **Program**: replace them by the limb numbers, as the moving-state solvers already did. Otherwise size clauses through their seven users |
@@ -265,7 +281,7 @@ separate line of work: each step also states one answer for the functions it tou
 5. **The solvers for several joints**: `multi_axis` and `plan_axes`, with the number of joints as a parameter
    of the bound and a `requires` on it where only `ffi` bounds it today.
 
-**Last or never: `moving_axes` and `fixed_duration`.** New crates are to replace them, and the library does not
+**Last or never: `moving_axes` and `fixed_duration`.** `moving_axes_general` and `fixed_duration_general` are to replace them, and the library does not
 reach them. No work goes into their loops (`settle` and `common` without a known bound, a search inside each
 probe of a search) unless that plan changes.
 

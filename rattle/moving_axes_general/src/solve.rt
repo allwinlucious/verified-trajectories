@@ -1,0 +1,228 @@
+#![dialect(Rattle)]
+
+// Several joints that may already move, with any end speeds and accelerations, brought to their targets at
+// one common time. spec/fixed-duration-general.md states what `moving` promises.
+
+use crate::classes::{Class, Stop};
+use fixed_duration_general::check::{attempt, fixed, joint, tighten};
+use fixed_duration_general::check;
+use fixed_duration_general::rows::Row;
+use fixed_duration_general::solve::Reason;
+use ramps::nat::decode;
+use std::marker::Model;
+
+/// One joint, as binary64 words: the distance, the speed and the acceleration at the start and at the end,
+/// and the limits.
+#[derive(Copy, Clone, Drop)]
+pub struct Joint {
+    pub d: u64,
+    pub u: u64,
+    pub b: u64,
+    pub w: u64,
+    pub f: u64,
+    pub v: u64,
+    pub a: u64,
+    pub j: u64,
+}
+
+impl Model for Joint {
+    ghost Value = { ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ };
+    ghost Joint = { λ d u b w f v a j. (d, u, b, w, f, v, a, j) };
+}
+
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    /// No joint, or a number outside the accepted range.
+    InvalidInput,
+    /// Every common duration is more than 7000 s.
+    TrajectoryDuration,
+}
+
+/// Whether the numbers of every joint are in the accepted range.
+#[total]
+pub fn all_valid(joints: &[Joint]) -> bool
+    ensures { result ≡ true → specs.Each specs.Valid joints.now }
+    ensures back { result ≡ false → ¬ (specs.Each specs.Valid joints.now) }
+{
+    for q in joints {
+        if !joint(q.d, q.u, q.b, q.w, q.f, q.v, q.a, q.j) { return false; }
+    }
+    true
+}
+
+// The part of the levels that t lies on, for a joint that is refused it.
+#[total]
+fn stop(q: Joint, t: u64, why: Reason) -> Stop
+    ensures { result ≡ specs.stop_of q t why }
+{
+    crate::classes::stop(&decode(q.d), &decode(q.u), &decode(q.b), &decode(q.w), &decode(q.f), &decode(q.a), &decode(q.j), &decode(t), why)
+}
+
+// The motion of the joint in the duration t, or why there is none.
+#[total]
+fn ask<level l>(q: Joint, t: u64) -> Result<(u64, u64, Row, Row), Stop>
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) }
+    ensures { specs.Asked q t result }
+{
+    match attempt(q.d, q.u, q.b, q.w, q.f, q.v, q.a, q.j, t) {
+        Ok(p) => Ok(p),
+        Err(why) => Err(stop(q, t, why)),
+    }
+}
+
+// Whether one direction of the joint is blocked at t in the class k. No call of the solver.
+#[total]
+fn stands(q: Joint, side: bool, k: Class, t: u64) -> bool
+    ensures { result ≡ specs.stands_at q side k t }
+{
+    crate::classes::stands(&decode(q.d), &decode(q.u), &decode(q.b), &decode(q.w), &decode(q.f), &decode(q.v), &decode(q.a), &decode(q.j), side, k, &decode(t))
+}
+
+// The last word of [lo, hi) at which the direction is blocked in the class k, by bisection: at most `left` steps.
+#[total]
+fn release(q: Joint, side: bool, k: Class, lo: u64, hi: u64, left: u64) -> u64
+    requires {
+        (lo < hi) × (hi ≤ specs.last + 1) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) × (specs.stands_at q side k lo ≡ true)
+        × ((hi ≡ specs.last + 1) ⊎ (specs.stands_at q side k hi ≡ false))
+    }
+    ensures {
+        (lo ≤ result) × (result < hi) × (specs.stands_at q side k result ≡ true)
+        × ((result ≡ specs.last) ⊎ (specs.stands_at q side k (result + 1) ≡ false))
+    }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = lo + (hi - lo) / 2;
+    if stands(q, side, k, mid) {
+        release(q, side, k, mid, hi, left - 1)
+    } else {
+        release(q, side, k, lo, mid, left - 1)
+    }
+}
+
+// The word after the durations at which the joint is blocked as s says, from t on, or None if there is
+// none up to 7000 s. No duration of the joint is skipped on the way. At most 63 steps.
+#[total]
+fn leave<level l>(q: Joint, s: Stop, t: u64) -> Option<u64>
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) × specs.Blocks q s t }
+    ensures { specs.Left q s t result }
+{
+    let end = release(q, s.1, s.2, t, 4664418596095524865, 63);
+    if end == 4664418596095524864 { None } else { Some(end + 1) }
+}
+
+// The first motions found of all joints for the duration t, or a joint that has none, and why. One call of the
+// solver for each joint.
+#[total]
+fn rows<level l>(joints: &[Joint], t: u64) -> Result<Vec<(u64, u64, Row, Row)>, (Joint, Stop)>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × (t ≤ specs.last) }
+    ensures { specs.Tried joints.now t result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < joints.len() {
+        let q = joints[i];
+        match ask(q, t) {
+            Ok(row) => out.push(row),
+            Err(s) => { return Err((q, s)); }
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+/// All joints are asked for the duration t: the first motions found of each, or the next number to ask for, or None if
+/// nothing is left up to 7000 s. No common duration lies between t and that number, and some joint leaves one of its
+/// 16 ways to be blocked for good. One call of the solver for each joint and at most 63 steps without one.
+#[total]
+pub fn step<level l>(joints: &[Joint], t: u64) -> Result<Vec<(u64, u64, Row, Row)>, Option<u64>>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × (t ≤ specs.last) }
+    ensures { specs.Stepped joints.now t result }
+    ensures most { specs.remaining joints.now t ≤ 16 * length joints.now }
+{
+    match rows(joints, t) {
+        Ok(found) => Ok(found),
+        Err(stuck) => Err(leave(stuck.0, stuck.1, t)),
+    }
+}
+
+// From t on, the first duration at which every joint has a motion. Every step leaves one direction of one joint
+// in one of 8 classes for good, so there are at most 16 steps for each joint.
+#[total]
+fn common<level l>(joints: &[Joint], t: u64) -> Option<(u64, Vec<(u64, u64, Row, Row)>)>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × (t ≤ specs.last) × specs.Passed joints.now t }
+    ensures { specs.Found joints.now result }
+{
+    match rows(joints, t) {
+        Ok(found) => Some((t, found)),
+        Err(stuck) => match leave(stuck.0, stuck.1, t) {
+            None => None,
+            Some(next) => common(joints, next),
+        },
+    }
+}
+
+/// For each joint the limit on the acceleration that it needs, by halving.
+#[total]
+pub fn needed<level l>(joints: &[Joint], t: u64, found: &[(u64, u64, Row, Row)]) -> Vec<(u64, u64, Row, Row)>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × (t ≤ specs.last) × specs.Zip1 (specs.Starts t) joints.now found.now }
+    ensures { specs.Zip1 (specs.Drives t) joints.now result }
+    ensures last { specs.Zip1 (specs.Lasts t) joints.now result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < joints.len() {
+        let q = joints[i];
+        out.push(tighten(q.d, q.u, q.b, q.w, q.f, q.v, q.a, q.j, t, found[i]));
+        i += 1;
+    }
+    out
+}
+
+/// One duration t for all joints, and for each the limit P on the acceleration that it needs and the motion
+/// (m, low, high) that takes exactly t: 1 - m times the motion of the row low plus m times that of the row high.
+#[total]
+pub fn moving<level l>(joints: &[Joint]) -> Result<(u64, Vec<(u64, u64, Row, Row)>), Error>
+    where l >= 1, logic l
+    ensures right { specs.Moving joints.now result }
+    ensures last { specs.Lasting joints.now result }
+{
+    if joints.len() == 0 || !all_valid(joints) {
+        return Err(Error::InvalidInput);
+    }
+    match common(joints, 0) {
+        None => Err(Error::TrajectoryDuration),
+        Some(found) => Ok((found.0, needed(joints, found.0, &found.1))),
+    }
+}
+
+/// The least common duration: the first at which every joint has a motion. `moving` gives the motions too.
+#[total]
+pub fn least_common_duration<level l>(joints: &[Joint]) -> Result<u64, Error>
+    where l >= 1, logic l
+    ensures right { specs.Least joints.now result }
+{
+    if joints.len() == 0 || !all_valid(joints) {
+        return Err(Error::InvalidInput);
+    }
+    match common(joints, 0) {
+        None => Err(Error::TrajectoryDuration),
+        Some(found) => Ok(found.0),
+    }
+}
+
+/// A motion of exactly this duration for one joint, as in `moving`, or why there is none.
+#[total]
+pub fn motion_of_exactly_this_duration<level l>(q: Joint, t: u64) -> Result<(u64, u64, Row, Row), check::Error>
+    where l >= 1, logic l
+    ensures right { specs.Exactly q t result }
+    ensures last { specs.Halved q t result }
+{
+    fixed(q.d, q.u, q.b, q.w, q.f, q.v, q.a, q.j, t)
+}

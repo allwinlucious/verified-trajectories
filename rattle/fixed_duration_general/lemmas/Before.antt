@@ -1,0 +1,119 @@
+-- The number before a duration, and the durations that count, in scaled units.
+from Rattle.fixed_duration_general.specs.Contract use Only, Step
+from Rattle.position_jerk_general.specs.Lemmas.Decide use negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Grid use cases, F, F0, le_mono, spacing, tiny, tiny_is, ε, ε0
+from Rattle.position_jerk_general.specs.Solve use magnitude, value
+from RattleFloats.Proofs.Real use rat-mul, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_of_<
+from reals.Solver.Order use mul_cancel
+from reals.Rational.Rat use ℚ, ◌//◌, neg as qneg, ◌*◌ as ◌⊠◌
+from Prim.Native.Nat use ℕ, ◌^◌, ◌-◌ as ◌∸◌, ◌+◌ as ◌⊕◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from native.Bool use ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use cond
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- What the program takes for the number before t.
+abbrev pub Prior : ℕ → ℕ → Type 0
+Prior t n = ((n ≡ t) × ((t ≡ 0) ⊎ (2 ^ 63 ≦ t))) ⊎ ((n ≡ t ∸ 1) × (1 ≦ t) × (t ≪ 2 ^ 63))
+
+-- A word with the sign bit is a number at most 0.
+minus : (x : ℕ) → 2 ^ 63 ≦ x → x ≪ 2 ^ 64 → F x ≡ neg (F (x ∸ 2 ^ 63))
+minus x big x64 =
+    let m = x ∸ 2 ^ 63 in
+    let ml : m ≪ 2 ^ 63 = omega in
+    let e1 : value x ≡ qneg (magnitude m) = ap (λ q. cond q (magnitude x) (qneg (magnitude m))) ((ltb-eq-false_iff x (2 ^ 63)).1 big) in
+    let e2 : value m ≡ magnitude m = ap (λ q. cond q (magnitude m) (qneg (magnitude (m ∸ 2 ^ 63)))) ((ltb-eq-true_iff m (2 ^ 63)).1 ml) in
+    ap 𝕣 e1 ∙ negq (magnitude m) ∙ ap (λ q. neg (𝕣 q)) (sym e2)
+
+-- The durations of S are those above n and up to t, and t itself, and n is not far from t.
+abbrev pub Steps : ℚ → ℚ → (ℝ → Type 0) → Type 1
+Steps t n S =
+    (𝕣 t - 𝕣 n ≤ ε * 𝕣 t + rat (1 // (2 ^ 1074)))
+    × ((T : ℝ) → S T → (T ≤ 𝕣 t) × ((𝕣 t ≤ T) ⊎ (T ≤ 𝕣 n → ⊥)))
+    × ((T : ℝ) → (T ≤ 𝕣 t) × ((𝕣 t ≤ T) ⊎ (T ≤ 𝕣 n → ⊥)) → S T)
+
+bit : 𝟘 ≤ rat {R = ℝ} (1 // (2 ^ 1074))
+bit = lin ((spacing 0 omega).1 & (spacing 0 omega).2 & of_≡ F0 & multiple ε (of_≡ F0)) (reify atom) unfold follows in tt
+
+mod _ (t n : ℕ) (prior : Prior t n) (t64 : t ≪ 2 ^ 64) (t0 : 𝟘 ≤ F t) where
+
+  -- The word before that of -0 is no smaller number.
+  odd : 2 ^ 63 ≦ t → F t ≤ F (t ∸ 1)
+  odd big = elim (cases t (2 ^ 63)) [
+      | inl low ↦
+        let same : t ∸ 2 ^ 63 ≡ 0 = omega in
+        lin (of_≡ (minus t big t64) & of_≡ (ap F same) & of_≡ F0 & le_mono 0 (t ∸ 1) omega omega) (reify atom) unfold follows in tt
+      | inr more ↦
+        lin (of_≡ (minus t big t64) & of_≡ (minus (t ∸ 1) omega omega) & le_mono (t ∸ 1 ∸ 2 ^ 63) (t ∸ 2 ^ 63) omega omega) (reify atom) unfold follows in tt
+    ]
+
+  -- The step is a rounding error.
+  pub gap : F t - F n ≤ ε * F t + rat (1 // (2 ^ 1074))
+  gap = elim prior [
+      | inl (e, _) ↦ lin (of_≡ (ap F e) & ε0 ✕ t0 & bit) (reify atom) unfold follows in tt
+      | inr (e, one, low) ↦
+        let s = spacing (t ∸ 1) omega in
+        let next : (t ∸ 1) ⊕ 1 ≡ t = omega in
+        lin (s.2 & of_≡ (ap F e) & of_≡ (ap F next) & ε0 ✕ s.1 & multiple ε (of_≡ (ap F next))) (reify atom) unfold follows in tt
+    ]
+
+  -- The step is one of durations as below.
+  pub word_steps : Steps (value t) (value n) (Step t)
+  word_steps =
+      (gap,
+       (λ T st. (st.0, elim st.1 [
+           | inl h ↦ inl h
+           | inr h ↦ elim prior [
+               | inl (_, inl z) ↦ absurd (h (subst (λ q. T ≤ F q) (omega) st.0))
+               | inl (_, inr big) ↦ absurd (h (≤_trans _ _ _ st.0 (odd big)))
+               | inr (e, _, _) ↦ inr (λ bad. h (subst (λ q. T ≤ F q) e bad))
+             ]
+         ])),
+       (λ T st. (st.0, elim st.1 [
+           | inl h ↦ inl h
+           | inr h ↦ elim prior [
+               | inl (e, _) ↦ absurd (h (subst (λ q. T ≤ F q) (sym e) st.0))
+               | inr (e, _, _) ↦ inr (λ bad. h (subst (λ q. T ≤ F q) (sym e) bad))
+             ]
+         ])))
+
+-- A duration alone.
+pub only_steps : (t : ℚ) → 𝟘 ≤ 𝕣 t → Steps t t (Only (𝕣 t))
+only_steps t t0 =
+    (lin (ε0 ✕ t0 & bit) (reify atom) unfold follows in tt,
+     (λ T st. (st.0, inl st.1)),
+     (λ T st. (st.0, elim st.1 [ | inl h ↦ h | inr h ↦ absurd (h st.0) ])))
+
+-- The durations in a step, times c, are those that the program tests.
+mod _ (t n : ℚ) (S : ℝ → Type 0) (steps : Steps t n S) (c : ℝ) (cp : 𝟘 < c) (tq mq : ℚ) (et : 𝕣 tq ≡ c * 𝕣 t) (em : 𝕣 mq ≡ c * 𝕣 n) where
+
+  c0 : 𝟘 ≤ c
+  c0 = ≤_of_< _ _ cp
+
+  cut : (x y : ℝ) → c * x ≤ c * y → x ≤ y
+  cut x y h = mul_cancel ℝ_algebra x y c (λ bad. not-lt_of_≤ _ _ bad cp) (lin h (reify atom) unfold follows in tt)
+
+  abbrev pub Tested : ℝ → Type 0
+  Tested s = (s ≤ 𝕣 tq) × ((𝕣 tq ≤ s) ⊎ (s ≤ 𝕣 mq → ⊥))
+
+  pub tested : (T : ℝ) → S T → Tested (c * T)
+  tested T st =
+      let (le, side) = steps.1 T st in
+      (lin (c0 ✕ le & of_≡ et) (reify atom) unfold follows in tt,
+       elim side [
+         | inl h ↦ inl (lin (c0 ✕ h & of_≡ et) (reify atom) unfold follows in tt)
+         | inr h ↦ inr (λ bad. h (cut _ _ (lin (bad & of_≡ em) (reify atom) unfold follows in tt)))
+       ])
+
+  pub stepped : (T : ℝ) → Tested (c * T) → S T
+  stepped T (le, side) = steps.2 T
+      (cut _ _ (lin (le & of_≡ et) (reify atom) unfold follows in tt),
+       elim side [
+         | inl h ↦ inl (cut _ _ (lin (h & of_≡ et) (reify atom) unfold follows in tt))
+         | inr h ↦ inr (λ bad. h (lin (c0 ✕ bad & of_≡ em) (reify atom) unfold follows in tt))
+       ])

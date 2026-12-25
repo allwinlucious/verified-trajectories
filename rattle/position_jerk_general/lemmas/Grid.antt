@@ -1,0 +1,251 @@
+-- The words of the nonnegative numbers and their spacing, and what the searches over them find.
+-- Units of 2⁻¹⁰⁷⁴ are used even when a scaled hold exceeds 2⁵².
+from Rattle.position_jerk_general.specs.Model use atleast
+from Rattle.position_jerk_general.specs.Solve use bisect, floor, Last, magnitude, plain, value
+use Rattle.position_jerk_general.specs.Solve as W
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by, less_part, negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Radical use atleast_false, atleast_true, clash, leb_false, radical
+from Rattle.position_jerk_general.specs.Lemmas.Steps use close, done, inward, onward
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Analysis.Sqrt use sqrt
+from reals.Field.CompleteField use rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, rat-pos, ≤_of_<
+from reals.Solver.Order use mul_cancel
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌, refl, subst
+from Prim.Native.Nat use ℕ, zero, suc, ◌^◌
+use reals.Rational.Rat as R
+from reals.Rational.Rat use ℚ
+from reals.Rational.Rat use ◌//◌
+from Prim.Native.Nat use ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from std.Bool use Bool, false, true
+from native.Bool use leb, ltb
+from native.Bool use ltb-eq-true_iff, leb-eq-true_iff, leb-eq-false_iff
+use RattleFloats.Solve.Rat as QR
+from native.Nat use pow-add, pow-le-pow_right, mul-le-mul_right
+from RattleFloats.Proofs.Fractions use //_mono, //_pos, //_same, zero-//, nat-mul-//, add-//
+from RattleFloats.Support.Numbers use pow_pos
+
+abbrev pub F : ℕ → ℝ
+F n = rat (value n)
+
+-- A word above all that are used.
+abbrev top : ℕ
+top = 9223372036854775807
+
+abbrev shift : ℕ → ℕ
+shift n = n / (2 ^ 52) ∸ 1
+
+abbrev mant : ℕ → ℕ
+mant n = n ∸ shift n ⊗ (2 ^ 52)
+
+regroup : (m x y z w : ℕ) → x ⊗ y ≡ z ⊗ w → (m ⊗ x) ⊗ y ≡ (m ⊗ z) ⊗ w
+regroup m x y z w p = grind (p)
+
+bits : (n : ℕ) → n ≦ top → value n ≡ (mant n ⊗ 2 ^ shift n) // (2 ^ 1074)
+bits n h =
+    let s = shift n in
+    let a = s ∸ 1074 in
+    let b = 1074 ∸ s in
+    let e : a ⊕ 1074 ≡ s ⊕ b = omega in
+    let p : 2 ^ a ⊗ 2 ^ 1074 ≡ 2 ^ s ⊗ 2 ^ b = sym (pow-add 2 a 1074) ∙ ap (λ z. 2 ^ z) e ∙ pow-add 2 s b in
+    rw ((ltb-eq-true_iff n (2 ^ 63)).1 omega)
+      (//_same _ _ _ _ (pow_pos b) (pow_pos 1074)
+        (regroup (mant n) (2 ^ a) (2 ^ 1074) (2 ^ s) (2 ^ b) p))
+
+pub cases : (a b : ℕ) → (a ≦ b) ⊎ (b ≪ a)
+cases a b = decide (leb a b) refl
+  where
+    decide : (x : Bool) → leb a b ≡ x → (a ≦ b) ⊎ (b ≪ a)
+    decide true h = inl ((leb-eq-true_iff a b).0 h)
+    decide false h = inr ((leb-eq-false_iff a b).0 h)
+
+next : (n : ℕ) → n ≪ top → value (n ⊕ 1) ≡ ((mant n ⊗ 2 ^ shift n) ⊕ 2 ^ shift n) // (2 ^ 1074)
+next n h =
+    let m = n ⊕ 1 in
+    bits m omega ∙ ap (λ i. i // (2 ^ 1074)) (elim (cases (shift m) (shift n)) [
+      | inl same ↦
+        let e : shift m ≡ shift n = omega in
+        let f : mant m ≡ mant n ⊕ 1 = omega in
+        rw (f, e) (grind)
+      | inr higher ↦
+        let e : shift m ≡ shift n ⊕ 1 = omega in
+        let f : mant m ≡ 2 ^ 52 = omega in
+        let g : mant n ≡ 9007199254740991 = omega in
+        rw (f, g, e, pow-add 2 (shift n) 1) omega
+    ])
+
+pub spacing : (n : ℕ) → n ≪ top
+    → (𝟘 ≤ F n) × (F n ≤ F (n ⊕ 1))
+      × (F (n ⊕ 1) ≤ F n + rat (1 // (2 ^ 52)) * F n + rat (1 // (2 ^ 1074)))
+spacing n h =
+    let k = 2 ^ shift n in
+    let m = mant n ⊗ k in
+    let d = 2 ^ 1074 in
+    let pos : (u : ℕ) → 𝟘 ≤ rat {R = ℝ} (u // d) =
+      λ u. lin (rat_mono _ _ (//_mono 0 u d omega) & of_≡ (ap rat (zero-// d))) (reify atom) unfold follows in tt in
+    let step : rat {R = ℝ} (k // d) ≤ rat (1 // (2 ^ 52)) * rat (m // d) + rat (1 // d) =
+      elim (cases (shift n) 0) [
+        | inl sub ↦
+          let s : shift n ≡ 0 = omega in
+          let e : k ≡ 1 = ap (λ i. 2 ^ i) s in
+          lin (pos m & of_≡ (ap (λ i. rat (i // d)) e)) (reify atom) unfold follows in tt
+        | inr normal ↦
+          let enough : 2 ^ 52 ≦ mant n = omega in
+          lin (rat_mono _ _ (//_mono _ m d (mul-le-mul_right k enough))
+            & of_≡ (ap rat (nat-mul-// (2 ^ 52) k d)) & pos 1
+            & of_≡ (rat-mul (R.nat (2 ^ 52)) (k // d))) (reify atom) unfold follows in tt
+      ] in
+    rw (next n h, bits n omega, add-// m k d, rat-add (m // d) (k // d))
+       (pos m, lin (pos k) (reify atom) unfold follows in tt, lin step (reify atom) unfold follows in tt)
+
+mono : (i k : ℕ) → i ⊕ k ≦ top → F i ≤ F (i ⊕ k)
+mono i zero h =
+    let e : i ⊕ 0 ≡ i = omega in
+    subst (λ z. F i ≤ F z) (sym e) (lin tt (reify atom) unfold follows in tt)
+mono i (suc k) h =
+    let e : (i ⊕ k) ⊕ 1 ≡ i ⊕ suc k = omega in
+    let before = mono i k omega in
+    let step = subst (λ z. F (i ⊕ k) ≤ F z) e (spacing (i ⊕ k) omega).1 in
+    lin (before & step) (reify atom) unfold follows in tt
+
+pub le_mono : (i n : ℕ) → i ≦ n → n ≦ top → F i ≤ F n
+le_mono i n h t =
+    let e : i ⊕ (n ∸ i) ≡ n = omega in
+    subst (λ z. F i ≤ F z) e (mono i (n ∸ i) omega)
+
+pub gap_mono : (i n : ℕ) → i ≦ n → n ≪ top
+    → R.◌≤◌ (R.◌-◌ (value (i ⊕ 1)) (value i)) (R.◌-◌ (value (n ⊕ 1)) (value n))
+gap_mono i n le small =
+    let d = 2 ^ 1074 in
+    let a = 2 ^ shift i in
+    let b = 2 ^ shift n in
+    let m : a ≦ b = pow-le-pow_right omega omega in
+    rw (next i omega, next n small, bits i omega, bits n omega,
+        add-// (mant i ⊗ a) a d, add-// (mant n ⊗ b) b d)
+      (QR.lin (//_mono a b d m) (reify QR.atom) unfold QR.follows in tt)
+
+
+pub widen : (test : ℕ → Bool) (lo hi m x : ℕ) → test m ≡ true → lo ≦ m → Last test m hi x → Last test lo hi x
+widen test lo hi m x hit le (a, b, c, d) =
+    (omega, b, elim c [ | inl e ↦ inr (subst (λ q. test q ≡ true) (sym e) hit) | inr e ↦ inr e ], d)
+
+pub lessen : (test : ℕ → Bool) (lo hi m x : ℕ) → test m ≡ false → m ≦ hi → Last test lo m x → Last test lo hi x
+lessen test lo hi m x miss le (a, b, c, d) =
+    (a, omega, c, elim d [ | inl e ↦ inr (subst (λ q. test q ≡ false) (sym e) miss) | inr e ↦ inr e ])
+
+answered : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+answered true = inl refl
+answered false = inr refl
+
+equal? : (a b : ℕ) → (a ≡ b) ⊎ (a ≡ b → ⊥)
+equal? a b = elim (cases a b) [
+    | inl h ↦ elim (cases b a) [ | inl k ↦ inl omega | inr k ↦ inr (λ e. omega) ]
+    | inr h ↦ inr (λ e. omega)
+  ]
+
+-- A bisection finds the last word that passes, when its ends are apart by at most 2^k.
+pub search : (k : ℕ) (test : ℕ → Bool) (lo hi : ℕ) → lo ≪ hi → hi ≦ lo ⊕ 2 ^ k → Last test lo hi (bisect k test lo hi)
+search zero test lo hi lt le =
+    let e : hi ≡ lo ⊕ 1 = omega in
+    subst (Last test lo hi) (sym (done 0 test lo hi refl)) (omega, lt, inl refl, inl (sym e))
+search (suc k) test lo hi lt le = elim (equal? hi (lo ⊕ 1)) [
+    | inl e ↦ subst (Last test lo hi) (sym (close (suc k) test lo hi e)) (omega, lt, inl refl, inl (sym e))
+    | inr ne ↦
+      let mid = (lo ⊕ hi) / 2 in
+      let h2 : 2 ^ suc k ≡ 2 ^ k ⊕ 2 ^ k = grind in
+      let a1 : lo ≪ mid = omega in
+      let a2 : mid ≪ hi = omega in
+      elim (answered (test mid)) [
+        | inl e ↦ subst (Last test lo hi) (sym (onward (suc k) test lo hi (λ bad. omega) ne e ∙ ap (λ q. bisect q test mid hi) omega))
+            (widen test lo hi mid _ e omega (search k test mid hi a2 omega))
+        | inr e ↦ subst (Last test lo hi) (sym (inward (suc k) test lo hi (λ bad. omega) ne e ∙ ap (λ q. bisect q test lo mid) omega))
+            (lessen test lo hi mid _ e omega (search k test lo mid a1 omega))
+      ]
+  ]
+
+-- The word 0 is the number 0, and the last word of the searches is 2^44.
+pub F0 : F 0 ≡ 𝟘
+F0 = ap rat (bits 0 omega ∙ zero-// (2 ^ 1074)) ∙ to_≡ (lin tt (reify atom) unfold follows in tt)
+
+pub grid0 : (n : ℕ) → n ≪ top → 𝟘 ≤ F n
+grid0 n h = (spacing n h).0
+
+-- The errors of a word: relative, and against the smallest normal number. Words stand for
+-- numbers three times as large.
+abbrev pub ε : ℝ
+ε = rat (1 // (2 ^ 52))
+
+abbrev pub tiny : ℝ
+tiny = rat (3 // (2 ^ 1022))
+
+abbrev pub V : ℕ → ℝ
+V n = rat (3 // 1) * F n
+
+pub ε0 : 𝟘 ≤ ε
+unfolding ◌//◌ R.◌≤◌ R.leb
+ε0 = rat_mono _ _ (//_mono 0 1 (2 ^ 52) omega)
+
+pub εp : 𝟘 < ε
+unfolding ◌//◌ R.leb
+εp = leb_false (1 // (2 ^ 52)) R.𝟘 refl
+
+-- x is the last word at most y, as numbers.
+abbrev pub Rounds : ℝ → ℕ → Type 0
+Rounds y x = (x ≪ W.top) × (V x ≤ y) × (y < V (x ⊕ 1))
+
+pub three : 𝟘 {R = ℝ} < rat (3 // 1)
+unfolding ◌//◌ R.leb
+three = leb_false (3 // 1) R.𝟘 refl
+
+pub tiny_is : ε * tiny ≡ rat (3 // 1) * rat (1 // (2 ^ 1074))
+tiny_is =
+    let big = 2 ^ 1074 in
+    let low = 2 ^ 1022 in
+    let e : 2 ^ 52 ⊗ low ≡ 1 ⊗ big = sym (pow-add 2 52 1022) ∙ omega in
+    to_≡ (lin (of_≡ (ap rat (nat-mul-// 3 1 low)) & of_≡ (rat-mul (R.nat 3) (1 // low))
+      & of_≡ (ap rat (nat-mul-// (2 ^ 52) 1 big)) & of_≡ (rat-mul (R.nat (2 ^ 52)) (1 // big))
+      & of_≡ (ap rat (//_same (2 ^ 52) big 1 low (pow_pos 1074) (pow_pos 1022) e))) (reify atom) unfold follows in tt)
+
+pub off : (y : ℝ) (x : ℕ) → Rounds y x → y - V x ≤ ε * (V x + tiny)
+off y x (small, lo, hi) =
+    lin ((spacing x omega).2 & ≤_of_< _ _ hi & of_≡ tiny_is) (reify atom) unfold follows in tt
+
+-- What the search for the last word with β x ≤ α + σ sqrt(g) finds.
+pub floored : (α β σ g : ℚ) (y : ℝ) → 𝟘 < 𝕣 β → 𝟘 ≤ 𝕣 g → 𝟘 ≤ y → y < V W.top
+    → rat (3 // 1) * (𝕣 α + 𝕣 σ * sqrt (𝕣 g)) ≡ 𝕣 β * y → Rounds y (floor α β σ g)
+unfolding floor
+floored α β σ g y βp g0 y0 most e =
+    let test : ℕ → Bool = λ x. atleast (R.◌-◌ α (R.◌*◌ β (value x))) σ g in
+    let x = bisect 64 test 0 W.top in
+    let found : Last test 0 W.top x = search 64 test 0 W.top omega omega in
+    let is : (n : ℕ) → rat (3 // 1) * radical (R.◌-◌ α (R.◌*◌ β (value n))) σ g ≡ 𝕣 β * (y - V n) = λ n.
+      to_≡ (lin (of_≡ e & of_≡ (rat-sub α (R.◌*◌ β (value n))) & of_≡ (rat-mul β (value n))) (reify atom) unfold follows in tt) in
+    let not_β : 𝕣 β ≤ 𝟘 → ⊥ = λ bad. not-lt_of_≤ _ _ bad βp in
+    let yes_ : test x ≡ true → V x ≤ y = λ h.
+      mul_cancel ℝ_algebra _ _ (𝕣 β) not_β (lin (atleast_true _ _ _ g0 h & of_≡ (is x)) (reify atom) unfold follows in tt) in
+    let no_ : test (x ⊕ 1) ≡ false → y < V (x ⊕ 1) = λ h.
+      less_part (𝕣 β) _ _ βp (less_by _ _ _ _ (atleast_false _ _ _ g0 h) (lin (of_≡ (is (x ⊕ 1)) & ≤_of_< _ _ (atleast_false _ _ _ g0 h)) (reify atom) unfold follows in tt)) in
+    (found.1,
+     elim found.2 [ | inl z ↦ subst (λ q. V q ≤ y) (sym z) (lin (y0 & of_≡ F0) (reify atom) unfold follows in tt) | inr h ↦ yes_ h ],
+     elim found.3 [ | inl z ↦ subst (λ q. y < V q) (sym z) most | inr h ↦ no_ h ])
+
+pub plain_at : (α : ℚ) → 𝟘 ≤ 𝕣 α → 𝕣 α < V W.top → Rounds (𝕣 α) (plain α)
+unfolding plain
+plain_at α α0 most = floored α (3 // 1) R.𝟘 R.𝟘 (𝕣 α) three (≤_refl _) α0 most (ring (reify atom) (unfold alike in tt))
+
+-- A number that a word stands for is reached exactly by the words below any larger number.
+pub kept : (n x : ℕ) (y : ℝ) → n ≦ W.top → Rounds y x → V n ≤ y → V n ≤ V x
+kept n x y le (small, _, hi) ny = elim (cases n x) [
+    | inl h ↦ lin (le_mono n x h omega) (reify atom) unfold follows in tt
+    | inr h ↦ absurd (not-lt_of_≤ _ _ (lin (le_mono (x ⊕ 1) n omega omega & ny) (reify atom) unfold follows in tt) hi)
+  ]
+
+pub zero_rounds : Rounds 𝟘 0
+zero_rounds =
+    let some : 𝟘 < 𝕣 (value 1) = subst (λ q. 𝟘 < 𝕣 q) (sym (bits 1 omega)) (rat-pos ℝ (1 // (2 ^ 1074)) (//_pos 1 (2 ^ 1074) omega (pow_pos 1074))) in
+    (omega, lin (of_≡ F0) (reify atom) unfold follows in tt,
+     less_by _ _ _ _ some (lin (≤_of_< _ _ some) (reify atom) unfold follows in tt))

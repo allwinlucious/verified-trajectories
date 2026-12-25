@@ -1,0 +1,534 @@
+== depends on
+fixed_duration_general position_jerk_general ramps
+
+== rattle/moving_axes_general/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+rattle_library(
+name = "moving_axes_general",
+visibility = ["//visibility:public"],
+deps = [
+"//fixed_duration_general",
+"//position_jerk_general",
+"//ramps",
+"@rattle//library/std",
+],
+)
+rattle_binary(
+name = "moving_axes_general_cli",
+srcs = ["src/main.rt"],
+proofs = [],
+specs = [],
+o3 = True,
+deps = [
+":moving_axes_general",
+"//fixed_duration_general",
+"@rattle//library/std",
+],
+)
+
+== rattle/moving_axes_general/src/classes.rt
+#![dialect(Rattle)]
+use fixed_duration_general::rows::{ after, before, quick_flat, quick_held, quick_ramp, started };
+use fixed_duration_general::solve::Reason;
+use position_jerk_general::model::{ Side, atleast, half, hill, leq, low_start, num, oriented, other, sq };
+use position_jerk_general::solve::prepared;
+use ramps::nat::{ D, constant, copy, minus, plus, sub, times };
+ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌≤◌ as ◌≼◌ };
+#[derive(Copy, Clone, Drop)] pub enum Class { Short, Gap, High, Held, HeldPast, Ramp, RampPast, Other, }
+pub type Stop =
+  (Reason, bool, Class);
+#[total] pub fn stands(d: &D, u: &D, b: &D, w: &D, f: &D, v: &D, a: &D, j: &D, side: bool, k: Class, t: &D) ->
+  bool
+  requires
+    { (d.now.1 ≤ 1074)
+  × (u.now.1 ≤ 1074)
+  × (b.now.1 ≤ 1074)
+  × (w.now.1 ≤ 1074)
+  × (f.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (t.now.1 ≤ 1074) }
+  ensures
+    { result ≡ specs.stands d.now.0 u.now.0 b.now.0 w.now.0 f.now.0 v.now.0 a.now.0 j.now.0 side k t.now.0 }
+#[total] pub fn stop(d: &D, u: &D, b: &D, w: &D, f: &D, a: &D, j: &D, t: &D, why: Reason) -> Stop
+  requires
+    { (d.now.1 ≤ 1074)
+  × (u.now.1 ≤ 1074)
+  × (b.now.1 ≤ 1074)
+  × (w.now.1 ≤ 1074)
+  × (f.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (t.now.1 ≤ 1074) }
+  ensures { result ≡ specs.stop d.now.0 u.now.0 b.now.0 w.now.0 f.now.0 a.now.0 j.now.0 t.now.0 why }
+
+== rattle/moving_axes_general/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod classes;
+pub mod solve;
+
+== rattle/moving_axes_general/src/main.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+use fixed_duration_general::rows::Row;
+use moving_axes_general::solve::{ moving, Error, Joint };
+fn main()
+calls solve::Error, solve::Joint, solve::moving
+
+== rattle/moving_axes_general/src/solve.rt
+#![dialect(Rattle)]
+use crate::classes::{ Class, Stop };
+use fixed_duration_general::check::{ attempt, fixed, joint, tighten };
+use fixed_duration_general::check;
+use fixed_duration_general::rows::Row;
+use fixed_duration_general::solve::Reason;
+use ramps::nat::decode;
+use std::marker::Model;
+#[derive(Copy, Clone, Drop)] pub struct Joint { pub d: u64, pub u: u64, pub b: u64, pub w: u64, pub f: u64, pub
+  v: u64, pub a: u64, pub j: u64, }
+impl Model for Joint { ghost Value =
+   { ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ }; ghost Joint =
+   { λ d u b w f v a j. (d, u, b, w, f, v, a, j) }; }
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+#[total] pub fn all_valid(joints: &[Joint]) -> bool
+  ensures { result ≡ true → specs.Each specs.Valid joints.now }
+  ensures back { result ≡ false → ¬ (specs.Each specs.Valid joints.now) }
+#[total] pub fn step<level l>(joints: &[Joint], t: u64) -> Result<Vec<(u64, u64, Row, Row)>, Option<u64>>
+  where l >= 1, logic l
+  requires { specs.Each specs.Valid joints.now
+  × (t ≤ specs.last) }
+  ensures { specs.Stepped joints.now t result }
+  ensures most { specs.remaining joints.now t ≤ 16 * length joints.now }
+#[total] pub fn needed<level l>(joints: &[Joint], t: u64, found: &[(u64, u64, Row, Row)]) -> Vec<(u64, u64, Row
+  , Row)>
+  where l >= 1, logic l
+  requires
+    { specs.Each specs.Valid joints.now
+  × (t ≤ specs.last)
+  × specs.Zip1 (specs.Starts t) joints.now found.now }
+  ensures { specs.Zip1 (specs.Drives t) joints.now result }
+  ensures last { specs.Zip1 (specs.Lasts t) joints.now result }
+#[total] pub fn moving<level l>(joints: &[Joint]) -> Result<(u64, Vec<(u64, u64, Row, Row)>), Error>
+  where l >= 1, logic l
+  ensures right { specs.Moving joints.now result }
+  ensures last { specs.Lasting joints.now result }
+#[total] pub fn least_common_duration<level l>(joints: &[Joint]) -> Result<u64, Error>
+  where l >= 1, logic l
+  ensures right { specs.Least joints.now result }
+#[total] pub fn motion_of_exactly_this_duration<level l>(q: Joint, t: u64) -> Result<(u64, u64, Row, Row),
+  check::Error>
+  where l >= 1, logic l
+  ensures right { specs.Exactly q t result }
+  ensures last { specs.Halved q t result }
+
+== rattle/moving_axes_general/specs/Classes.antt
+from Rattle.fixed_duration_general.specs.Rows use after, before, quick_flat, quick_held, quick_ramp, started
+from Rattle.fixed_duration_general.types use Far, Near, Never, solve-Reason
+from Rattle.moving_axes_general.types use classes-Class, Gap, Held, HeldPast, High, Other, Ramp, RampPast,
+  Short
+from Rattle.position_jerk_general.specs.Model use also, atleast, either, hill, low_start, oriented, other, Side
+from Rattle.position_jerk_general.specs.Solve use prepared
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true
+unfoldable pub past_ramp : Side → ℚ → Bool
+past_ramp s x =
+  let c =
+  s.2 - s.1 in
+  let quart =
+  (3 // 1) * ((x * x) * (x * x)) in
+  either (leb (quart + (4 // 1) * (s.1 + s.2) * (x * x) + c * c) 𝟘) (leb (c * c) quart)
+unfoldable pub past_held : Side → ℚ → ℚ → Bool
+past_held s a q =
+  either (atleast (neg (q + (1 // 2) * (a * a) + s.2)) ((3 // 2) * a) q) (leb ((9 // 1) * (a * a)) ((16 // 1) *
+  q))
+unfoldable pub shape : Side → ℚ → ℚ → classes-Class
+shape s a t =
+  let tau =
+  t - s.4 + s.3 in
+  let c =
+  s.2 - s.1 in
+  let x =
+  (1 // 2) * tau in
+  let q =
+  a * tau - c in
+  cond (leb tau 𝟘) Other (cond (leb (x * x + c) ((2 // 1) * a * x)) (cond (leb c (x * x)) High (cond (
+  past_ramp s x) RampPast Ramp)) (cond (leb q ((4 // 1) * (a * a))) (cond (leb (a * a) q) High (cond (
+  past_held s a q) HeldPast Held)) High))
+unfoldable pub class : Side → ℚ → ℚ → classes-Class
+class s a t =
+  cond (started s a t) (cond (either (not (hill s.1 s.2 s.3)) (after s t)) (shape s a t) (cond (low_start s.1
+  s.2 s.3 s.4) (cond (before s t) (shape s a t) Gap) Gap)) Short
+abbrev pub loss_held : ℚ → ℚ → ℚ
+loss_held a g =
+  cond (leb g (a * a)) 𝟘 (g * (a * a + g))
+abbrev pub loss_ramp : ℚ → ℚ → ℚ
+loss_ramp a g =
+  cond (leb g (a * a)) ((2 // 1) * a * g) 𝟘
+unfoldable pub covers_cruise : Side → ℚ → ℚ → ℚ → Bool
+covers_cruise s v a tau =
+  let g =
+  v - s.1 in
+  let h =
+  v - s.2 in
+  let m =
+  loss_ramp a g in
+  let n =
+  loss_ramp a h in
+  let k =
+  (2 // 1) * a * (v * tau - s.0) - loss_held a g - loss_held a h in
+  also (leb 𝟘 k) (atleast (k * k - m * m * g - n * n * h) (neg ((2 // 1) * (m * n))) (g * h))
+unfoldable pub covers_ramp : Side → ℚ → Bool
+covers_ramp s x =
+  let c =
+  s.2 - s.1 in
+  let y =
+  x * x in
+  let e =
+  y - c in
+  leb ((8 // 1) * (y * x) * s.0) (((8 // 1) * y * s.2 + e * e) * e + ((4 // 1) * y * (s.2 + s.1) + e * e) * (y
+  + c))
+unfoldable pub covers_held : Side → ℚ → ℚ → Bool
+covers_held s a q =
+  let c =
+  s.2 - s.1 in
+  let n =
+  q + a * a in
+  atleast ((s.1 + s.2 + n) * (a * a + c + n) - (2 // 1) * (a * a) * ((2 // 1) * s.2 + n) - (2 // 1) * a * s.0)
+  (neg ((2 // 1) * a * q)) q
+unfoldable pub covers_flat : Side → ℚ → ℚ → Bool
+covers_flat s a q =
+  let h =
+  (1 // 2) * q in
+  let m =
+  s.2 + h - a * a in
+  leb ((2 // 1) * a * s.0) ((m + s.1) * (s.2 - s.1 + h) + (m + s.2) * h)
+unfoldable pub covers : Side → ℚ → ℚ → ℚ → Bool
+covers s v a t =
+  let tau =
+  t - s.4 + s.3 in
+  let c =
+  s.2 - s.1 in
+  let x =
+  (1 // 2) * tau in
+  let q =
+  a * tau - c in
+  cond (leb tau 𝟘) false (cond (leb (x * x + c) ((2 // 1) * a * x)) (cond (quick_ramp s v x) (covers_cruise s v
+  a tau) (covers_ramp s x)) (cond (leb q ((4 // 1) * (a * a))) (cond (quick_held s v a q) (covers_cruise s v a
+  tau) (covers_held s a q)) (cond (quick_flat s v a q) (covers_cruise s v a tau) (covers_flat s a q))))
+abbrev pub closed : classes-Class → Bool
+closed Short =
+  true
+closed Gap =
+  true
+closed Other =
+  true
+closed High =
+  false
+closed Held =
+  false
+closed HeldPast =
+  false
+closed Ramp =
+  false
+closed RampPast =
+  false
+abbrev pub number : classes-Class → ℕ
+number Short =
+  0
+number Gap =
+  1
+number High =
+  2
+number Held =
+  3
+number HeldPast =
+  4
+number Ramp =
+  5
+number RampPast =
+  6
+number Other =
+  7
+unfoldable pub bars : Side → ℚ → ℚ → classes-Class → ℚ → Bool
+bars s v a k t =
+  also (eqb (number (class s a t)) (number k)) (either (closed k) (not (covers s v a t)))
+abbrev pub Stop : Type 0
+Stop =
+  solve-Reason
+  × Bool
+  × classes-Class
+abbrev pub never : classes-Class → classes-Class → Bool
+  × classes-Class
+never Short k =
+  (true, Short)
+never Gap k =
+  (true, Gap)
+never High k =
+  (false, k)
+never Held k =
+  (false, k)
+never HeldPast k =
+  (false, k)
+never Ramp k =
+  (false, k)
+never RampPast k =
+  (false, k)
+never Other k =
+  (false, k)
+abbrev pub sided : Side → ℚ → ℚ → solve-Reason → Bool
+  × classes-Class
+sided s a t Far =
+  (false, class s a t)
+sided s a t Near =
+  (true, class (other s) a t)
+sided s a t Never =
+  never (class (other s) a t) (class s a t)
+unfoldable pub stop : (d u b w f a j t : ℚ) → solve-Reason → Stop
+stop d u b w f a j t why =
+  let k =
+  sided (oriented (prepared d u b w f j)) ((3 // 1) * a) ((3 // 1) * (j * t)) why in
+  (why, k.0, k.1)
+unfoldable pub stands : (d u b w f v a j : ℚ) → Bool → classes-Class → ℚ → Bool
+stands d u b w f v a j side k t =
+  let s =
+  oriented (prepared d u b w f j) in
+  bars (cond side (other s) s) ((9 // 1) * (j * v)) ((3 // 1) * a) k ((3 // 1) * (j * t))
+
+== rattle/moving_axes_general/specs/Lemmas.antt
+pub mod Falls
+
+== rattle/moving_axes_general/specs/Lib.antt
+pub mod Lemmas
+pub mod Classes
+from Prim.Native.Nat use suc, zero
+from Rattle.position_jerk_general.specs.Model use either
+from RattleGenerated.Prelude use Bool, true, false, ◌-◌, Err, Lift, List, None, Ok, Option, Result, Some, [],
+  length, ℕ, ⊤, ◌∷◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ◌^◌
+use Rattle.fixed_duration_general.specs as One
+from Rattle.fixed_duration_general.types use check-Error, solve-Reason
+pub from Rattle.moving_axes_general.specs.Classes use bars, class, closed, covers, covers_cruise, covers_flat,
+  covers_held, covers_ramp, loss_held, loss_ramp, number, past_held, past_ramp, shape, stands, stop, Stop
+from Rattle.moving_axes_general.types use classes-Class, Gap, Held, HeldPast, High, InvalidInput, Other, Ramp,
+  RampPast, Short, TrajectoryDuration, solve-Error
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Contract use real
+pub from Rattle.position_jerk_general.specs.Solve use value
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
+abbrev pub last : ℕ
+last =
+  4664418596095524864
+abbrev pub F : ℕ → ℝ
+F t =
+  real (value t)
+abbrev pub JointV : Type 0
+JointV =
+  ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+abbrev pub RowV : Type 0
+RowV =
+  ℕ
+  × ℕ
+  × One.Row
+  × One.Row
+abbrev pub Each : { A : Type 0 } → (A → Type 0) → List A → Type 0
+Each P [] =
+  ⊤
+Each P (x ∷ xs) =
+  P x
+  × Each P xs
+abbrev pub Each1 : { A : Type 0 } → (A → Type 1) → List A → Type 1
+Each1 P [] =
+  Lift ⊤
+Each1 P (x ∷ xs) =
+  P x
+  × Each1 P xs
+abbrev pub Any1 : { A : Type 0 } → (A → Type 1) → List A → Type 1
+Any1 P [] =
+  Lift ⊥
+Any1 P (x ∷ xs) =
+  P x
+  ⊎ Any1 P xs
+abbrev pub Zip1 : (JointV → RowV → Type 1) → List JointV → List RowV → Type 1
+Zip1 P [] [] =
+  Lift ⊤
+Zip1 P [] (p ∷ ps) =
+  Lift ⊥
+Zip1 P (q ∷ qs) [] =
+  Lift ⊥
+Zip1 P (q ∷ qs) (p ∷ ps) =
+  P q p
+  × Zip1 P qs ps
+abbrev pub Valid : JointV → Type 0
+Valid (d, u, b, w, f, v, a, j) =
+  One.Inputs d u b w f v a j
+abbrev pub Told : JointV → ℕ → Result RowV solve-Reason → Type 1
+Told (d, u, b, w, f, v, a, j) t x =
+  One.Told d u b w f v a j t x
+abbrev pub Drives : ℕ → JointV → RowV → Type 1
+Drives t q p =
+  Told q t (Ok p)
+abbrev pub Lasts : ℕ → JointV → RowV → Type 1
+Lasts t (d, u, b, w, f, v, a, j) p =
+  Lift (One.Last d u b w f v a j t p)
+abbrev pub Tries : JointV → ℕ → Result RowV solve-Reason → Type 1
+Tries (d, u, b, w, f, v, a, j) t x =
+  One.Tried d u b w f v a j t x
+abbrev pub Starts : ℕ → JointV → RowV → Type 1
+Starts t q p =
+  Tries q t (Ok p)
+abbrev pub stop_of : JointV → ℕ → solve-Reason → Stop
+stop_of (d, u, b, w, f, v, a, j) t why =
+  stop (value d) (value u) (value b) (value w) (value f) (value a) (value j) (value t) why
+abbrev pub stands_at : JointV → Bool → classes-Class → ℕ → Bool
+stands_at (d, u, b, w, f, v, a, j) side k t =
+  stands (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) side k (value t)
+abbrev pub Words : JointV → Type 0
+Words (d, u, b, w, f, v, a, j) =
+  (b < 2 ^ 64)
+  × (f < 2 ^ 64)
+  × (a < 2 ^ 64)
+abbrev pub Blocks : JointV → Stop → ℕ → Type 1
+Blocks q s t =
+  Told q t (Err s.0)
+  × (stop_of q t s.0 ≡ s)
+  × Words q
+abbrev pub Asked : JointV → ℕ → Result RowV Stop → Type 1
+Asked q t (Ok p) =
+  Starts t q p
+Asked q t (Err s) =
+  Blocks q s t
+abbrev pub Can : ℝ → JointV → Type 1
+Can T (d, u, b, w, f, v, a, j) =
+  Motion (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) T
+abbrev pub After : ℕ → ℝ → Type 0
+After t T =
+  (n : ℕ) → n < t → ¬ (T ≤ℝ F n)
+abbrev pub Skips : JointV → (t s : ℕ) → Type 1
+Skips q t s =
+  (T : ℝ) → Can T q → After t T → After s T
+abbrev pub Left : JointV → Stop → ℕ → Option ℕ → Type 1
+Left q s t None =
+  Skips q t (last + 1)
+Left q s t (Some n) =
+  (t < n)
+  × (n ≤ last)
+  × Skips q t n
+  × (stands_at q s.1 s.2 n ≡ false)
+abbrev pub Tried : List JointV → ℕ → Result (List RowV) (JointV
+  × Stop) → Type 1
+Tried qs t (Ok ps) =
+  Zip1 (Starts t) qs ps
+Tried qs t (Err (q, s)) =
+  Valid q
+  × Any1 (λ x. Lift (x ≡ q)) qs
+  × Blocks q s t
+abbrev pub Passed : List JointV → ℕ → Type 1
+Passed qs t =
+  (T : ℝ) → Each1 (Can T) qs → After t T
+abbrev pub Found : List JointV → Option (ℕ
+  × List RowV) → Type 1
+Found qs None =
+  Passed qs (last + 1)
+Found qs (Some (t, ps)) =
+  (t ≤ last)
+  × Zip1 (Starts t) qs ps
+  × Passed qs t
+abbrev pub Inputs : List JointV → Type 0
+Inputs qs =
+  (0 < length qs)
+  × Each Valid qs
+abbrev pub Answered : List JointV → ℕ → Type 1
+Answered qs t =
+  (ps : List RowV)
+  × Zip1 (Starts t) qs ps
+abbrev pub Moving : List JointV → Result (ℕ
+  × List RowV) solve-Error → Type 1
+Moving qs (Ok (t, ps)) =
+  Inputs qs
+  × (t ≤ last)
+  × Zip1 (Drives t) qs ps
+  × Passed qs t
+  × Answered qs t
+Moving qs (Err InvalidInput) =
+  Lift (¬ (Inputs qs))
+Moving qs (Err TrajectoryDuration) =
+  Inputs qs
+  × Passed qs (last + 1)
+abbrev pub Lasting : List JointV → Result (ℕ
+  × List RowV) solve-Error → Type 1
+Lasting qs (Ok (t, ps)) =
+  Zip1 (Lasts t) qs ps
+Lasting qs (Err why) =
+  Lift ⊤
+abbrev pub Exactly : JointV → ℕ → Result RowV check-Error → Type 1
+Exactly (d, u, b, w, f, v, a, j) t x =
+  One.Fixed d u b w f v a j t x
+abbrev pub Halved : JointV → ℕ → Result RowV check-Error → Type 0
+Halved (d, u, b, w, f, v, a, j) t x =
+  One.Halved d u b w f v a j t x
+abbrev pub Least : List JointV → Result ℕ solve-Error → Type 1
+Least qs (Ok t) =
+  Inputs qs
+  × (t ≤ last)
+  × Answered qs t
+  × Passed qs t
+Least qs (Err InvalidInput) =
+  Lift (¬ (Inputs qs))
+Least qs (Err TrajectoryDuration) =
+  Inputs qs
+  × Passed qs (last + 1)
+unfoldable pub seen : (ℕ → Bool) → ℕ → ℕ → Bool
+seen P t zero =
+  false
+seen P t (suc n) =
+  either (P (t + n)) (seen P t n)
+abbrev pub one : Bool → ℕ
+one true =
+  1
+one false =
+  0
+unfoldable pub way : JointV → ℕ → Bool → classes-Class → ℕ
+way q t side k =
+  one (seen (stands_at q side k) t (last + 1 - t))
+abbrev pub ways : JointV → ℕ → Bool → ℕ
+ways q t side =
+  way q t side Short + way q t side Gap + way q t side High + way q t side Held + way q t side HeldPast + way q
+  t side Ramp + way q t side RampPast + way q t side Other
+unfoldable pub remaining : List JointV → ℕ → ℕ
+remaining [] t =
+  0
+remaining (q ∷ qs) t =
+  ways q t false + ways q t true + remaining qs t
+abbrev pub Jumps : List JointV → (t s : ℕ) → Type 1
+Jumps qs t s =
+  (T : ℝ) → Each1 (Can T) qs → After t T → After s T
+abbrev pub Stepped : List JointV → ℕ → Result (List RowV) (Option ℕ) → Type 1
+Stepped qs t (Ok ps) =
+  Zip1 (Starts t) qs ps
+Stepped qs t (Err None) =
+  Jumps qs t (last + 1)
+Stepped qs t (Err (Some n)) =
+  (t < n)
+  × (n ≤ last)
+  × Jumps qs t n
+  × ((s : ℕ) → n ≤ s → s ≤ last → remaining qs s < remaining qs t)
+

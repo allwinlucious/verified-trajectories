@@ -1,0 +1,38 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use fixed_duration_general::check;
+use fixed_duration_general::rows::Row;
+
+fn show(sign: i32, r: Row) {
+    print!(" {} {} {:.16e} {:.16e} {:.16e} {:.16e}", sign, r.0, f64::from_bits(r.1), f64::from_bits(r.2), f64::from_bits(r.3), f64::from_bits(r.4));
+}
+
+fn main() {
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_whitespace();
+        let Some(id) = fields.next() else { continue; };
+        if id.starts_with('#') { continue; }
+        let kind = fields.next();
+        // An unreadable field becomes a NaN, which the check refuses.
+        let mut x = [0u64; 9];
+        for slot in x.iter_mut() {
+            *slot = fields.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN).to_bits();
+        }
+        if kind != Some("fixedgeneral") || fields.next().is_some() {
+            println!("{} ErrorInvalidInput", id);
+            continue;
+        }
+        match check::fixed(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8]) {
+            Ok(p) => {
+                print!("{} ok {:.16e} {:.16e}", id, f64::from_bits(p.0), f64::from_bits(p.1));
+                show(-1, p.2);
+                show(1, p.3);
+                println!();
+            }
+            Err(check::Error::InvalidInput) => println!("{} ErrorInvalidInput", id),
+            Err(check::Error::Impossible) => println!("{} ErrorImpossible", id),
+        }
+    }
+}

@@ -1,0 +1,114 @@
+-- Lemmas for the wrong programs of gaps.rt: phases that keep a speed, phases by their ends, and a middle without ramps.
+from Rattle.attack_fixed_duration_general.crate.proofs.Rest use none
+from Rattle.attack_fixed_duration_general.crate.proofs.Stopped use Idle, Phases
+from Rattle.fixed_duration_general.specs.Lemmas.Final use at_end, ending
+from Rattle.fixed_duration_general.specs.Contract use At, lasts, mid_from, mid_time, mid_to, mid_way
+from Rattle.fixed_duration_general.specs.Lemmas.Middle use abs0, closed, opened
+from Rattle.position_jerk_general.specs.Contract use real, signed
+from Rattle.position_jerk_general.specs.Motion use distance, Follows, Held, Motion, speed
+from Rattle.position_jerk_general.specs.Solve use value
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Prim.Native.Nat use ℕ
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use ≤_cases
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+between : (k b s t lo hi : ℝ) → 𝟘 ≤ s → s ≤ t → lo ≤ b → b ≤ hi → lo ≤ b + k * t → b + k * t ≤ hi → (lo ≤ b + k * s) × (b + k * s ≤ hi)
+between k b s t lo hi s0 st lb ub lf uf =
+    (≤_cases ℝ_algebra 𝟘 k (λ up. lin (lb & up ✕ s0) (reify atom) unfold follows in tt) (λ down. lin (lf & down ✕ st) (reify atom) unfold follows in tt),
+     ≤_cases ℝ_algebra 𝟘 k (λ up. lin (uf & up ✕ st) (reify atom) unfold follows in tt) (λ down. lin (ub & down ✕ s0) (reify atom) unfold follows in tt))
+
+-- A phase without a change of the acceleration's sign is within the limits if both its ends are.
+pub held : (v a u b k t : ℝ) → 𝟘 ≤ t → (neg a ≤ b) × (b ≤ a) → (neg a ≤ b + k * t) × (b + k * t ≤ a)
+    → (neg v ≤ u) × (u ≤ v) → (neg v ≤ speed u b k t) × (speed u b k t ≤ v)
+    → ((𝟘 ≤ b) × (𝟘 ≤ b + k * t)) ⊎ ((b ≤ 𝟘) × (b + k * t ≤ 𝟘)) → Held v a u b k t
+held v a u b k t t0 hb hf hu hw sign = (t0, λ s s0 st.
+    let acc = between k b s t (neg a) a s0 st hb.0 hb.1 hf.0 hf.1 in
+    let vel : (neg v ≤ speed u b k s) × (speed u b k s ≤ v) = elim sign [
+      | inl (l, r) ↦
+        let pos : 𝟘 ≤ b + k * s = ≤_cases ℝ_algebra 𝟘 k (λ up. lin (l & up ✕ s0) (reify atom) unfold follows in tt) (λ down. lin (r & down ✕ st) (reify atom) unfold follows in tt) in
+        (lin (hu.0 & l ✕ s0 & pos ✕ s0) (reify atom) unfold follows in tt, lin (hw.1 & pos ✕ st & r ✕ st) (reify atom) unfold follows in tt)
+      | inr (l, r) ↦
+        let low : b + k * s ≤ 𝟘 = ≤_cases ℝ_algebra 𝟘 k (λ up. lin (r & up ✕ st) (reify atom) unfold follows in tt) (λ down. lin (l & down ✕ s0) (reify atom) unfold follows in tt) in
+        (lin (hw.0 & low ✕ st & r ✕ st) (reify atom) unfold follows in tt, lin (hu.1 & l ✕ s0 & low ✕ s0) (reify atom) unfold follows in tt)
+    ] in
+    (acc.0, acc.1, vel.0, vel.1))
+
+moot : (k s t : ℝ) → 𝟘 ≤ s → s ≤ t → (t ≡ 𝟘) ⊎ (k ≡ 𝟘) → k * s ≡ 𝟘
+moot k s t s0 st (inl e) =
+    let z : s ≡ 𝟘 = ≤_antisymm _ _ (lin (st & of_≡ e) (reify atom) unfold follows in tt) s0 in
+    to_≡ (lin (multiple k (of_≡ z)) (reify atom) unfold follows in tt)
+moot k s t s0 st (inr e) = to_≡ (lin (multiple s (of_≡ e)) (reify atom) unfold follows in tt)
+
+abbrev pub Coasts : (y U : ℝ) → ℝ → ℝ → ℝ → Type 1
+Coasts y U = λ x' u' b'. (x' ≡ y) × (u' ≡ U) × (b' ≡ 𝟘)
+
+-- Phases that take no time or have no jerk keep the speed U.
+pub coast : (v a U : ℝ) → 𝟘 ≤ a → (neg v ≤ U) × (U ≤ v) → (ps : Phases) → Idle ps → (y x u b : ℝ) → x + U * lasts ps ≡ y → u ≡ U → b ≡ 𝟘
+    → Follows v a ps x u b (Coasts y U)
+coast v a U a0 hU [] _ y x u b ex eu eb = (to_≡ (lin (of_≡ ex) (reify atom) unfold follows in tt), eu, eb)
+coast v a U a0 hU ((k, t) ∷ ps) (t0, m, h) y x u b ex eu eb =
+    let kt = moot k t t t0 (≤_refl _) m in
+    ((t0, λ s s0 st.
+        let ks = moot k s t s0 st m in
+        (lin (a0 & of_≡ eb & of_≡ ks) (reify atom) unfold follows in tt, lin (a0 & of_≡ eb & of_≡ ks) (reify atom) unfold follows in tt,
+         lin (hU & of_≡ eu & multiple s (of_≡ eb) & multiple (rat (1 // 2) * s) (of_≡ ks)) (reify atom) unfold follows in tt,
+         lin (hU & of_≡ eu & multiple s (of_≡ eb) & multiple (rat (1 // 2) * s) (of_≡ ks)) (reify atom) unfold follows in tt)),
+     coast v a U a0 hU ps h y _ _ _
+       (to_≡ (lin (of_≡ ex & multiple t (of_≡ eu) & multiple (rat (1 // 2) * t * t) (of_≡ eb) & multiple (rat (1 // 6) * t * t) (of_≡ kt)) (reify atom) unfold follows in tt))
+       (to_≡ (lin (of_≡ eu & multiple t (of_≡ eb) & multiple (rat (1 // 2) * t) (of_≡ kt)) (reify atom) unfold follows in tt))
+       (to_≡ (lin (of_≡ eb & of_≡ kt) (reify atom) unfold follows in tt)))
+
+-- A higher limit on the acceleration allows the motion too.
+pub widen : (d u b w f v a c j t : ℝ) → a ≤ c → Motion d u b w f v a j t → Motion d u b w f v c j t
+widen d u b w f v a c j t ac (g, r, x, t0, g0, gt, r0, rt, dx, inside, jerk, P1, P2) =
+    (g, r, x, t0, g0, gt, r0, rt, dx, (λ s s0 st. let h = inside s s0 st in
+      (lin (h.0 & ac) (reify atom) unfold follows in tt, ≤_trans _ _ _ h.1 ac, h.2, h.3)), jerk, P1, P2)
+
+-- No motion is longer than the speed limit allows.
+pub no_further : (d u b w f v a j t : ℝ) → Motion d u b w f v a j t → d ≤ v * t
+no_further d u b w f v a j t (g, r, x, t0, g0, gt, r0, rt, dx, inside, jerk, P1, P2) =
+    let far = P2 𝟘 t (≤_refl _) t0 (≤_refl _) 𝟙 𝟘 v (λ s s0 st. lin (inside s s0 st).3 (reify atom) unfold follows in tt) in
+    lin (far & of_≡ dx) (reify atom) unfold follows in tt
+
+-- Without end accelerations the middle is the whole.
+mod _ (d u : ℝ) (b : ℕ) (w : ℝ) (f : ℕ) (j i T : ℝ) (eb : real (value b) ≡ 𝟘) (ef : real (value f) ≡ 𝟘) (ji : j * i ≡ 𝟙) where
+
+  pub b0 : abs (real (value b)) ≡ 𝟘
+  b0 = ≤_antisymm _ _ (none _ eb) (abs0 _)
+  pub f0 : abs (real (value f)) ≡ 𝟘
+  f0 = ≤_antisymm _ _ (none _ ef) (abs0 _)
+
+  pub same_time : mid_time b f i T ≡ T
+  same_time = to_≡ (lin (multiple i (of_≡ b0) & multiple i (of_≡ f0)) (reify atom) unfold follows in tt)
+  pub same_from : mid_from u b i ≡ u
+  same_from = to_≡ (lin (multiple (rat (1 // 2) * i * real (value b)) (of_≡ b0)) (reify atom) unfold follows in tt)
+  pub same_to : mid_to w f i ≡ w
+  same_to = to_≡ (lin (multiple (rat (1 // 2) * i * real (value f)) (of_≡ f0)) (reify atom) unfold follows in tt)
+  pub same_way : mid_way d u b w f j i ≡ d
+  same_way = to_≡ (lin (of_≡ (opened u b j i ji) & of_≡ (closed w f j i ji) & multiple (u * i) (of_≡ b0) & multiple (w * i) (of_≡ f0)
+      & multiple (rat (1 // 3) * real (value b) * real (value b) * (i * i)) (of_≡ eb)
+      & multiple (rat (1 // 3) * real (value f) * real (value f) * (i * i)) (of_≡ ef)) (reify atom) unfold follows in tt)
+
+-- A row of the kind 1 as phases, with numbers in place of the words.
+abbrev pub row : Bool → (P Z H K b f j i T : ℝ) → Phases
+row t P Z H K b f j i T =
+    let S = signed t j in
+    (S, i * (P - signed t b)) ∷ (𝟘, i * H) ∷ (neg S, i * P) ∷ (𝟘, i * (j * T - ((P - signed t b) + H + (P + Z) + K + (Z + signed t f))))
+      ∷ (neg S, i * Z) ∷ (𝟘, i * K) ∷ (S, i * (Z + signed t f)) ∷ []
+
+-- The state after all the time, if the phases lead to a known one.
+pub arrive : (v a : ℝ) (ps : Phases) (u b T X U B : ℝ) → Follows v a ps 𝟘 u b (λ x' u' b'. (x' ≡ X) × (u' ≡ U) × (b' ≡ B)) → lasts ps ≡ T
+    → (x' u' b' : ℝ) → At ps 𝟘 u b T x' u' b' → (x' ≡ X) × (u' ≡ U) × (b' ≡ B)
+arrive v a ps u b T X U B go long x' u' b' at =
+    let e = at_end v a ps 𝟘 u b _ T x' u' b' go (sym long) at in
+    let f = ending v a ps 𝟘 u b _ go in
+    (e.0 ∙ f.0, e.1 ∙ f.1, e.2 ∙ f.2)

@@ -1,0 +1,181 @@
+-- A joint in scaled units. The limit on the acceleration may be far below the least one of an input, since the
+-- solver lowers it to what the motion needs.
+from Rattle.fixed_duration_general.specs.Solve use posed as solver_posed
+from Rattle.position_jerk_general.specs.Contract use Fastest, signed, longest, phases, real, Safe, TooLong, total
+from Rattle.position_jerk_general.specs.Model use arrive, back, decide, oriented, other, Side, side
+from Rattle.position_jerk_general.specs.Motion use Accurate, IsLeast
+from Rattle.position_jerk_general.specs.Solve use asked, bisect, differ, finish, Found, least_time, Once, prepared, row, Settles, solve, top, turn, value, Words
+from Rattle.position_jerk_general.specs.Lemmas.Arrive use arrive_firm, arrive_yes
+from Rattle.position_jerk_general.specs.Lemmas.Attain use Calm
+from Rattle.position_jerk_general.specs.Lemmas.Cells use Row, V-zero, tiny0, V0, Word, τ, τ_is
+from Rattle.position_jerk_general.specs.Lemmas.Choose use Facts, Good, Outcome, Solved
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by, negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F, le_mono, tiny, tiny_is, V, ε, ε0
+from Rattle.position_jerk_general.specs.Lemmas.Home use big, Does, does, home, long
+from Rattle.position_jerk_general.specs.Lemmas.Judge use best
+from Rattle.position_jerk_general.specs.Lemmas.Named use Both, Named, named, named_neg, named_word, oriented_both, other_both, V_top
+from Rattle.position_jerk_general.specs.Lemmas.Orient use answered, choice, down, down_good, found, least_of, up, up_good
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, not_false, which
+from Rattle.position_jerk_general.specs.Lemmas.Rescale use to_unit
+from Rattle.position_jerk_general.specs.Lemmas.Rows use row_fine
+from Rattle.position_jerk_general.specs.Lemmas.Settle use displacement, start_speed
+from Rattle.position_jerk_general.specs.Lemmas.Sides use flag, negated, posed, Problem, read, reading, Same, same_path
+from Rattle.position_jerk_general.specs.Lemmas.Sound use Long
+from Rattle.position_jerk_general.specs.Lemmas.Timed use best0, Close, least_close, thrice, thrice_is
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as QR
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, mul-pos, not-lt_of_≤, ≤_antisymm, ≤_of_<
+from reals.Field.Strict use inv-pos
+from reals.Solver.Order use abs-≤, mul_cancel, mul_mono, ≤_cases
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from Prim.Native.Nat use ℕ, ◌^◌, ◌<◌ as ◌≪◌, ◌-◌ as ◌∸◌, ◌+◌ as ◌⊕◌
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+from Rattle.position_jerk_general.specs.Lemmas.Whole use Ranged, Turning, floor_limit
+
+-- The least limit on the acceleration that is ever asked about is above this.
+abbrev pub least : ℝ
+least = rat (1 // (2 ^ 500))
+
+abbrev pub Held : ℝ → Type 0
+Held x = (least ≤ x) × (x < rat (1000000000 // 1))
+
+pub least_pos : 𝟘 < least
+unfolding ◌//◌ leb
+least_pos = leb_false (1 // (2 ^ 500)) Q0 refl
+
+mod _ (d u w : ℚ) (b f v a j : ℕ) (b64 : b ≪ 2 ^ 64) (f64 : f ≪ 2 ^ 64) (a64 : a ≪ 2 ^ 64)
+      (lv : Ranged (𝕣 (value v))) (la : Held (𝕣 (value a))) (lj : Ranged (𝕣 (value j)))
+      (uv : (neg (𝕣 (value v)) ≤ 𝕣 u) × (𝕣 u ≤ 𝕣 (value v)))
+      (wv : (neg (𝕣 (value v)) ≤ 𝕣 w) × (𝕣 w ≤ 𝕣 (value v)))
+      (ba : (neg (𝕣 (value a)) ≤ 𝕣 (value b)) × (𝕣 (value b) ≤ 𝕣 (value a)))
+      (fa : (neg (𝕣 (value a)) ≤ 𝕣 (value f)) × (𝕣 (value f) ≤ 𝕣 (value a)))
+      (tu : Turning (𝕣 u) (𝕣 (value b)) (𝕣 (value v)) (𝕣 (value j)))
+      (tw : Turning (𝕣 w) (neg (𝕣 (value f))) (𝕣 (value v)) (𝕣 (value j))) where
+
+  -- The problem in scaled units.
+  abbrev pub Dq : ℚ
+  Dq = (27 // 1) ⊠ (value j ⊠ value j ⊠ d)
+  abbrev pub Uq : ℚ
+  Uq = (9 // 1) ⊠ (value j ⊠ u)
+  abbrev pub Bq : ℚ
+  Bq = (3 // 1) ⊠ value b
+  abbrev pub Wq : ℚ
+  Wq = (9 // 1) ⊠ (value j ⊠ w)
+  abbrev pub Fq : ℚ
+  Fq = (3 // 1) ⊠ value f
+  abbrev pub Vq : ℚ
+  Vq = (9 // 1) ⊠ (value j ⊠ value v)
+  abbrev pub Aq : ℚ
+  Aq = (3 // 1) ⊠ value a
+
+  pub low_pos : 𝟘 < floor_limit
+  unfolding ◌//◌ leb
+  low_pos = leb_false (4722366482869645 // 4722366482869645213696) Q0 refl
+
+  pub jp : 𝟘 < 𝕣 (value j)
+  jp = less_by _ _ _ _ low_pos (lin lj.0 (reify atom) unfold follows in tt)
+
+  pub vv0 : 𝟘 < 𝕣 (value v)
+  vv0 = less_by _ _ _ _ low_pos (lin lv.0 (reify atom) unfold follows in tt)
+
+  pub aa0 : 𝟘 < 𝕣 (value a)
+  aa0 = less_by _ _ _ _ least_pos (lin la.0 (reify atom) unfold follows in tt)
+
+  pub eU : 𝕣 Uq ≡ rat (9 // 1) * (𝕣 (value j) * 𝕣 u)
+  eU = simp (rat-mul) refl
+  pub eB : 𝕣 Bq ≡ rat (3 // 1) * 𝕣 (value b)
+  eB = rat-mul _ _
+  pub eW : 𝕣 Wq ≡ rat (9 // 1) * (𝕣 (value j) * 𝕣 w)
+  eW = simp (rat-mul) refl
+  pub eF : 𝕣 Fq ≡ rat (3 // 1) * 𝕣 (value f)
+  eF = rat-mul _ _
+  pub eV : 𝕣 Vq ≡ rat (9 // 1) * (𝕣 (value j) * 𝕣 (value v))
+  eV = simp (rat-mul) refl
+  pub eA : 𝕣 Aq ≡ rat (3 // 1) * 𝕣 (value a)
+  eA = rat-mul _ _
+  pub eD : 𝕣 Dq ≡ rat (27 // 1) * (𝕣 (value j) * 𝕣 (value j) * 𝕣 (d))
+  eD = simp (rat-mul) refl
+
+  pub jv : 𝟘 < 𝕣 (value j) * 𝕣 (value v)
+  jv = mul-pos _ _ jp vv0
+
+  pub vp : 𝟘 < 𝕣 Vq
+  vp = less_by _ _ _ _ jv (lin (of_≡ eV & ≤_of_< _ _ jv) (reify atom) unfold follows in tt)
+
+  pub ap_ : 𝟘 < 𝕣 Aq
+  ap_ = less_by _ _ _ _ aa0 (lin (of_≡ eA & ≤_of_< _ _ aa0) (reify atom) unfold follows in tt)
+
+  -- The limits hold in scaled units.
+  pub j0 : 𝟘 ≤ 𝕣 (value j)
+  j0 = ≤_of_< _ _ jp
+
+  pub calm_from : (u b : ℝ) → (neg (𝕣 (value v)) ≤ u) × (u ≤ 𝕣 (value v)) → (neg (𝕣 (value a)) ≤ b) × (b ≤ 𝕣 (value a)) → Turning u b (𝕣 (value v)) (𝕣 (value j))
+      → (U B : ℝ) → U ≡ rat (9 // 1) * (𝕣 (value j) * u) → B ≡ rat (3 // 1) * b → Calm U B (𝕣 Vq) (𝕣 Aq)
+  calm_from u b hu hb turn U B eu eb =
+      let sq : B * B ≡ rat (9 // 1) * (b * b) = rw eb (ring (reify atom) (unfold alike in tt)) in
+      (lin (hb.0 & of_≡ eb & of_≡ eA) (reify atom) unfold follows in tt, lin (hb.1 & of_≡ eb & of_≡ eA) (reify atom) unfold follows in tt,
+       lin (j0 ✕ hu.0 & of_≡ eu & of_≡ eV) (reify atom) unfold follows in tt, lin (j0 ✕ hu.1 & of_≡ eu & of_≡ eV) (reify atom) unfold follows in tt,
+       λ h. lin (turn.1 (lin (h & of_≡ eb) (reify atom) unfold follows in tt) & of_≡ sq & of_≡ eu & of_≡ eV) (reify atom) unfold follows in tt,
+       λ h. lin (turn.0 (lin (h & of_≡ eb) (reify atom) unfold follows in tt) & of_≡ sq & of_≡ eu & of_≡ eV) (reify atom) unfold follows in tt)
+
+  pub cb : Calm (𝕣 Uq) (𝕣 Bq) (𝕣 Vq) (𝕣 Aq)
+  cb = calm_from _ _ uv ba tu _ _ eU eB
+
+  pub cf : Calm (𝕣 Wq) (neg (𝕣 Fq)) (𝕣 Vq) (𝕣 Aq)
+  cf = calm_from _ (neg (𝕣 (value f))) wv (lin fa.1 (reify atom) unfold follows in tt, lin fa.0 (reify atom) unfold follows in tt) tw _ _ eW
+    (to_≡ (lin (of_≡ eF) (reify atom) unfold follows in tt))
+
+  abbrev pub start : Side
+  start = side Dq Uq Bq Wq Fq
+
+  pub left_is : (9 // 1) ⊠ (value j ⊠ u) ⊟ (9 // 2) ⊠ (value b ⊠ value b) ≡ Uq ⊟ (1 // 2) ⊠ Bq ⊠ Bq
+  left_is = QR.ring (reify QR.atom) (unfold QR.alike in tt)
+
+  pub right_is : (9 // 1) ⊠ (value j ⊠ w) ⊟ (9 // 2) ⊠ (value f ⊠ value f) ≡ Wq ⊟ (1 // 2) ⊠ Fq ⊠ Fq
+  right_is = QR.ring (reify QR.atom) (unfold QR.alike in tt)
+
+  pub first_is : (prepared (d) u (value b) w (value f) (value j)).0 ≡ start.0
+  first_is = QR.ring (reify QR.atom) (unfold QR.alike in tt)
+
+  scaled_first : (solver_posed ((6 // 1) ⊠ (value j ⊠ value j ⊠ d)) (value j ⊠ u) (value b) (value j ⊠ w) (value f)).0 ≡ start.0
+  scaled_first = QR.ring (reify QR.atom) (unfold QR.alike in tt)
+
+  pub prepared_is : prepared (d) u (value b) w (value f) (value j) ≡ start
+  prepared_is i = (first_is i, left_is i, right_is i, Bq, Fq)
+
+  -- So does what the solver computes from numbers that already have the jerk limit in them.
+  pub posed_is : solver_posed ((6 // 1) ⊠ (value j ⊠ value j ⊠ d)) (value j ⊠ u) (value b) (value j ⊠ w) (value f) ≡ start
+  posed_is i = (scaled_first i, left_is i, right_is i, Bq, Fq)
+
+  abbrev pub Up : Side
+  Up = oriented start
+
+  pub names : Both start
+  names = (subst Named (sym eB) (named b (𝕣 (value a)) b64 ba.0 ba.1 (≤_of_< _ _ la.1)),
+           subst Named (sym eF) (named f (𝕣 (value a)) f64 fa.0 fa.1 (≤_of_< _ _ la.1)))
+
+  abbrev three : ℝ
+  three = rat (3 // 1)
+  abbrev pub J : ℝ
+  J = 𝕣 (value j)
+  abbrev pub V' : ℝ
+  V' = three * (three * J) * 𝕣 (value v)
+
+  abbrev pub Big : Problem
+  Big = (three * (three * J) * (three * J) * 𝕣 (d), three * (three * J) * 𝕣 u, three * 𝕣 (value b), three * (three * J) * 𝕣 w, three * 𝕣 (value f))
+
+  pub big_is : posed start ≡ Big
+  big_is = same_path _ _ (simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt)), simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt)), eB,
+    simp (rat-add, negq, rat-mul) (ring (reify atom) (unfold alike in tt)), eF)
+
+  pub speed_is : 𝕣 Vq ≡ V'
+  speed_is = eV ∙ ring (reify atom) (unfold alike in tt)
+

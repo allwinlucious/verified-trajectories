@@ -1,0 +1,56 @@
+-- The search for the common duration ends after a stated number of steps: each one leaves one direction of one joint in
+-- one class for good, and there are 2 directions and 8 classes.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.moving_axes_general.crate.proofs.Skipped use one_stretch
+from Rattle.moving_axes_general.specs.Lemmas.Falls use fewer, fewer_all, fewer_ways, get, one_less, one_most, put
+from Rattle.moving_axes_general.specs use Any1, Each, JointV, last, one, remaining, seen, stands_at, Valid, way, ways, Words
+from Rattle.moving_axes_general.types use classes-Class, Gap, Held, HeldPast, High, Other, Ramp, RampPast, Short
+from Rattle.position_jerk_general.specs.Model use either
+from RattleGenerated.Prelude use Lift
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from native.List use length
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+fewer_one : (q : JointV) (t n : ℕ) → Valid q → Words q → t < n → n ≤ last → (side : Bool) (k : classes-Class)
+    → stands_at q side k t ≡ true → stands_at q side k n ≡ false → way q n side k < way q t side k
+unfolding way
+fewer_one q t n ok words h hn side k here gone =
+    let P = stands_at q side k in
+    let same : t ≡ t + 0 = omega in
+    one_less _ _
+      (λ e.
+        let (m, lt, p) = get P n (last + 1 - n) e in
+        false≢true (sym gone ∙ one_stretch q side k t n (n + m) ok words (omega only (h)) omega (omega only (lt, hn)) here p))
+      (put P t (last + 1 - t) 0 (omega only (h, hn)) (subst (λ z. P z ≡ true) same here))
+
+fewer_side : (q : JointV) (t n : ℕ) → t ≤ n → (side : Bool) (k : classes-Class) → way q n side k < way q t side k → ways q n side < ways q t side
+fewer_side q t n h side Short less = omega only (less, fewer q t n h side Gap, fewer q t n h side High, fewer q t n h side Held, fewer q t n h side HeldPast, fewer q t n h side Ramp, fewer q t n h side RampPast, fewer q t n h side Other)
+fewer_side q t n h side Gap less = omega only (less, fewer q t n h side Short, fewer q t n h side High, fewer q t n h side Held, fewer q t n h side HeldPast, fewer q t n h side Ramp, fewer q t n h side RampPast, fewer q t n h side Other)
+fewer_side q t n h side High less = omega only (less, fewer q t n h side Short, fewer q t n h side Gap, fewer q t n h side Held, fewer q t n h side HeldPast, fewer q t n h side Ramp, fewer q t n h side RampPast, fewer q t n h side Other)
+fewer_side q t n h side Held less = omega only (less, fewer q t n h side Short, fewer q t n h side Gap, fewer q t n h side High, fewer q t n h side HeldPast, fewer q t n h side Ramp, fewer q t n h side RampPast, fewer q t n h side Other)
+fewer_side q t n h side HeldPast less = omega only (less, fewer q t n h side Short, fewer q t n h side Gap, fewer q t n h side High, fewer q t n h side Held, fewer q t n h side Ramp, fewer q t n h side RampPast, fewer q t n h side Other)
+fewer_side q t n h side Ramp less = omega only (less, fewer q t n h side Short, fewer q t n h side Gap, fewer q t n h side High, fewer q t n h side Held, fewer q t n h side HeldPast, fewer q t n h side RampPast, fewer q t n h side Other)
+fewer_side q t n h side RampPast less = omega only (less, fewer q t n h side Short, fewer q t n h side Gap, fewer q t n h side High, fewer q t n h side Held, fewer q t n h side HeldPast, fewer q t n h side Ramp, fewer q t n h side Other)
+fewer_side q t n h side Other less = omega only (less, fewer q t n h side Short, fewer q t n h side Gap, fewer q t n h side High, fewer q t n h side Held, fewer q t n h side HeldPast, fewer q t n h side Ramp, fewer q t n h side RampPast)
+
+fewer_joint : (q : JointV) (t n : ℕ) → t ≤ n → (side : Bool) → ways q n side < ways q t side
+    → ways q n false + ways q n true < ways q t false + ways q t true
+fewer_joint q t n h false less = omega only (less, fewer_ways q t n h true)
+fewer_joint q t n h true less = omega only (less, fewer_ways q t n h false)
+
+-- A step of the search leaves fewer ways to be blocked.
+pub nearer : (qs : List JointV) (q : JointV) (t n : ℕ) → Valid q → Words q → Any1 (λ x. Lift (x ≡ q)) qs → t < n → n ≤ last → (side : Bool) (k : classes-Class)
+    → stands_at q side k t ≡ true → stands_at q side k n ≡ false → remaining qs n < remaining qs t
+unfolding remaining
+nearer [] q t n ok words some h hn side k here gone = absurd some.lower
+nearer (x ∷ qs) q t n ok words (inl e) h hn side k here gone =
+    let le : t ≤ n = omega only (h) in
+    let less = fewer_joint q t n le side (fewer_side q t n le side k (fewer_one q t n ok words h hn side k here gone)) in
+    let less' : ways x n false + ways x n true < ways x t false + ways x t true =
+      subst (λ z. ways z n false + ways z n true < ways z t false + ways z t true) (sym e.lower) less in
+    omega only (less', fewer_all qs t n le)
+nearer (x ∷ qs) q t n ok words (inr some) h hn side k here gone =
+    let le : t ≤ n = omega only (h) in
+    omega only (nearer qs q t n ok words some h hn side k here gone, fewer_ways x t n le false, fewer_ways x t n le true)

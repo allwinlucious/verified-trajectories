@@ -1,0 +1,118 @@
+#![dialect(Rattle)]
+
+use fixed_duration_general::check::{fixed, Error};
+use fixed_duration_general::rows::Row;
+use moving_axes_general::solve::{moving, Joint};
+
+// Whether there is one joint only, from rest to rest over 1024 + 2560 · 2⁻⁴³ with V = A = J = 1.
+#[total]
+fn alone(joints: &[Joint]) -> bool
+    ensures { result ≡ true → joints.now ≡ specs.further ∷ [] }
+{
+    if joints.len() != 1 { return false; }
+    let q = joints[0];
+    q.d == 4652218415073723648 && q.u == 0 && q.b == 0 && q.w == 0 && q.f == 0
+        && q.v == 4607182418800017408 && q.a == 4607182418800017408 && q.j == 4607182418800017408
+}
+
+/// Answers 1026 s, which its own solver for one joint refuses.
+#[total]
+pub fn early<level l>(joints: &[Joint]) -> Result<(u64, Vec<(u64, u64, Row, Row)>), moving_axes_general::solve::Error>
+    where l >= 1, logic l
+    ensures right { specs.Unasked joints.now result }
+{
+    match moving(joints) {
+        Ok(found) => {
+            if alone(joints) && found.0 >= 4652227211166744576 {
+                let one = 4607182418800017408;
+                match fixed(4652218415073723648, 0, 0, 0, 0, one, one, one, 4652227211166744576) {
+                    Err(Error::Impossible) => {
+                        let mut rows = Vec::new();
+                        rows.push((one, one, (1, 0, 0, 0, 0), (1, one, one, 4413527634823086080, 4413527634823086080)));
+                        return Ok((4652227211166744576, rows));
+                    }
+                    _ => {}
+                }
+            }
+            Ok(found)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[total]
+fn beyond(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> bool
+    ensures { result ≡ true → (d, u, b, w, f, v, a, j, t) ≡ specs.slowing }
+{
+    d == 4607182418800017664 && u == 4607182418800017408 && b == 0 && w == 4607182418800016896 && f == 0
+        && v == 4607182418800017408 && a == 4607182418800017408 && j == 4607182418800017408 && t == 4607182418800017408
+}
+
+/// Keeps the speed 1 for 1 s, where 1 - 2⁻⁴⁴ is asked for at the end, with a limit P that is four times
+/// what the program answers.
+#[total]
+pub fn keeps<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> Result<(u64, u64, Row, Row), Error>
+    where l >= 1, logic l
+    ensures right { specs.Present d u b w f v a j t result }
+{
+    match fixed(d, u, b, w, f, v, a, j, t) {
+        Ok(p) => if beyond(d, u, b, w, f, v, a, j, t) { Ok((4607182418800017408, 0, (4, 0, 0, 0, 0), (4, 0, 0, 0, 0))) } else { Ok(p) },
+        Err(e) => Err(e),
+    }
+}
+
+#[total]
+fn there(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> bool
+    ensures { result ≡ true → (d, u, b, w, f, v, a, j, t) ≡ specs.drifting }
+{
+    d == 4620962964534810213 && u == 4606056518893174784 && b == 4602678819172646912 && w == 4607182418800016384 && f == 0
+        && v == 4607182418800017408 && a == 4607182418800017408 && j == 4607182418800017408 && t == 4620974692658839552
+}
+
+/// Removes the acceleration at the start and then keeps the speed 1, where 1 - 2⁻⁴³ is asked for at the end, and says that this is the
+/// whole motion, although the solver has a middle.
+#[total]
+pub fn drifts<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, t: u64) -> Result<(u64, u64, Row, Row), Error>
+    where l >= 1, logic l
+    ensures right { specs.Present d u b w f v a j t result }
+{
+    match fixed(d, u, b, w, f, v, a, j, t) {
+        Ok(p) => if there(d, u, b, w, f, v, a, j, t) { Ok((4602678819172646912, 0, (1, 0, 0, 0, 0), (1, 4602678819172646912, 0, 0, 0))) } else { Ok(p) },
+        Err(e) => Err(e),
+    }
+}
+
+#[test]
+fn it_answers_a_duration_that_is_refused() {
+    let one = 4607182418800017408;
+    let joints = [Joint { d: 4652218415073723648, u: 0, b: 0, w: 0, f: 0, v: one, a: one, j: one }];
+    match early(&joints) {
+        Ok(found) => assert!(found.0 == 4652227211166744576),
+        Err(_) => assert!(false),
+    }
+    match moving(&joints) {
+        Ok(found) => assert!(found.0 > 4652227211166744576),
+        Err(_) => assert!(false),
+    }
+    let asked = fixed(4652218415073723648, 0, 0, 0, 0, one, one, one, 4652227211166744576);
+    assert!(matches!(asked, Err(Error::Impossible)));
+}
+
+#[test]
+fn it_keeps_the_speed() {
+    let one = 4607182418800017408;
+    let p = keeps(4607182418800017664, one, 0, 4607182418800016896, 0, one, one, one, one);
+    assert!(matches!(p, Ok((4607182418800017408, 0, (4, 0, 0, 0, 0), (4, 0, 0, 0, 0)))));
+    // The program changes the speed.
+    let q = fixed(4607182418800017664, one, 0, 4607182418800016896, 0, one, one, one, one);
+    assert!(matches!(q, Ok(r) if r.0 < one));
+}
+
+#[test]
+fn it_drifts() {
+    let one = 4607182418800017408;
+    let (d, u, b, w, t) = (4620962964534810213, 4606056518893174784, 4602678819172646912, 4607182418800016384, 4620974692658839552);
+    assert!(matches!(drifts(d, u, b, w, 0, one, one, one, t), Ok((4602678819172646912, 0, (1, 0, 0, 0, 0), (1, 4602678819172646912, 0, 0, 0)))));
+    // The program answers with a middle.
+    assert!(matches!(fixed(d, u, b, w, 0, one, one, one, t), Ok(r) if r.2.0 >= 3 && r.3.0 >= 3));
+}

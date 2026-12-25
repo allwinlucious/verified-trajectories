@@ -1,0 +1,69 @@
+-- Halving a limit on the acceleration, and what a lower limit still allows.
+from Rattle.fixed_duration_general.specs.Contract use DeniedIn, Attained, Denied, Fits, floor_limit, reach, Refused, Step, lasting
+from Rattle.fixed_duration_general.types use Far, Near, Never, solve-Reason
+from Rattle.position_jerk_general.specs.Contract use real, slack
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Solve use magnitude, value
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Grid use le_mono
+from RattleFloats.Proofs.Fractions use //_same, nat-mul-//
+from RattleFloats.Support.Numbers use pow-add, pow_pos
+use reals.Rational.Rat as R
+from native.Nat use mul_comm, mul_assoc
+from RattleFloats.Proofs.Real use rat-mul, rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from native.Bool use ltb-eq-true_iff
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, ◌≤◌ as ◌≼◌, ◌//◌, neg as qneg, ◌*◌ as ◌⊠◌
+from reals.Solver.Order use mul_cancel, neg-≤-abs, ≤-abs
+from Prim.Native.Nat use ℕ, suc, ◌^◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌-◌ as ◌∸◌, ◌+◌ as ◌⊕◌, ◌/◌ as ◌÷◌, ◌*◌ as ◌⊗◌
+from std.Bool use cond
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- A motion within the limit a that has only the duration T to change its acceleration keeps a lower limit p.
+pub lowered : (e u b w f v a j T p t : ℝ) → 𝟘 ≤ j → T ≤ t → (a ≤ p) ⊎ ((abs b + j * t ≤ p) × (abs f + j * t ≤ p)) → Motion e u b w f v a j T → Motion e u b w f v p j T
+lowered e u b w f v a j T p t j0 Tt least (g, r, x, T0, g0, gT, r0, rT, xd, inside, jerk, P1, P2) =
+    (g, r, x, T0, g0, gT, r0, rT, xd,
+     (λ s s0 sT.
+       let (gl, gh, rl, rh) = inside s s0 sT in
+       let (dl, dh) = jerk 𝟘 s (≤_refl _) s0 sT in
+       let late : j * s ≤ j * t = lin (j0 ✕ sT & j0 ✕ Tt) (reify atom) unfold follows in tt in
+       elim least [
+         | inl h ↦ (lin (gl & h) (reify atom) unfold follows in tt, lin (gh & h) (reify atom) unfold follows in tt, rl, rh)
+         | inr (h, _) ↦ (lin (dl & late & h & of_≡ g0 & neg-≤-abs ℝ_algebra b) (reify atom) unfold follows in tt, lin (dh & late & h & of_≡ g0 & ≤-abs ℝ_algebra b) (reify atom) unfold follows in tt, rl, rh)
+       ]),
+     jerk, P1, P2)
+
+small0 : 𝟘 {R = ℝ} ≤ rat (1 // (2 ^ 1022))
+unfolding ◌//◌ ◌≼◌ leb
+small0 = rat_mono R.𝟘 (1 // (2 ^ 1022)) tt
+
+-- The tolerance grows with the acceleration.
+more_reach : (u w c p i t : ℝ) → c ≤ p → 𝟘 ≤ i → 𝟘 ≤ t → reach u w c i t ≤ reach u w p i t
+more_reach u w c p i t cp i0 t0 =
+    let z : 𝟘 ≤ lasting i t = lin (t0 & small0 ✕ i0 & small0) (reify atom) unfold follows in tt in
+    lin (times_nonneg _ _ z z ✕ cp) (reify atom) unfold follows in tt
+
+-- A refusal within the lower limit p is one within a.
+pub denied : (d u b w f v a j T : ℝ) (S : ℝ → Type 0) (p : ℝ) → 𝟘 ≤ j → 𝟘 ≤ T → ((j ≤ 𝟘) → ⊥) → ((s : ℝ) → S s → s ≤ T)
+    → (a ≤ p) ⊎ ((abs b + j * T ≤ p) × (abs f + j * T ≤ p))
+    → (why : solve-Reason) → Refused d u b w f v p p j T S why → DeniedIn d u b w f v a j T S why
+denied d u b w f v a j T S p j0 t0 jn upto least why h c ca cn =
+    let cp : c ≤ p = elim least [
+        | inl k ↦ ≤_trans _ _ _ ca k
+        | inr (k1, k2) ↦ elim cn [ | inl y ↦ ≤_trans _ _ _ y k1 | inr y ↦ ≤_trans _ _ _ y k2 ]
+      ] in
+    go why h cp
+  where
+    under : (e s : ℝ) → S s → Motion e u b w f v a j s → Motion e u b w f v p j s
+    under e s st path = lowered e u b w f v a j s p T j0 (upto s st) least path
+    pos : (i : ℝ) → j * i ≡ 𝟙 → 𝟘 ≤ i
+    pos i ji = mul_cancel ℝ_algebra 𝟘 i j jn (lin (of_≡ ji) (reify atom) unfold follows in tt)
+    go : (why : solve-Reason) → Refused d u b w f v p p j T S why → c ≤ p → Refused d u b w f v a c j T S why
+    go Never h cp = λ s e st path. h s e st (under e s st path)
+    go Far h cp = λ i s e ji st path near slow. h i s e ji st (under e s st path) (≤_trans _ _ _ near (more_reach u w c p i _ cp (pos i ji) t0)) slow
+    go Near h cp = λ i s e ji st path near slow. h i s e ji st (under e s st path) (≤_trans _ _ _ near (more_reach u w c p i _ cp (pos i ji) t0)) slow

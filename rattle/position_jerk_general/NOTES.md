@@ -146,7 +146,7 @@ is claimed or assumed about the guess:** a wrong one costs probes, not accuracy.
 
 ## The proof
 
-[`Whole.right`](proofs/Whole.antt) is the main theorem, about the functions of [`Solve.antt`](specs/Solve.antt) and every valid
+[`Whole.right`](lemmas/Whole.antt) is the main theorem, about the functions of [`Solve.antt`](specs/Solve.antt) and every valid
 input. [`Lib.antt`](proofs/Lib.antt) proves that the program computes those functions, by exact arithmetic on dyadic
 numbers of any size ([`ramps`](../ramps/NOTES.md#arithmetic)) and, first, by enclosures of them.
 

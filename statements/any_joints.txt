@@ -1,0 +1,150 @@
+== depends on
+fixed_duration_general fixed_duration_state moving_axes_general
+
+== rattle/any_joints/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(
+name = "any_joints",
+visibility = ["//visibility:public"],
+deps = [
+"//fixed_duration_general",
+"//fixed_duration_state",
+"//moving_axes_general",
+"@rattle//library/std",
+],
+)
+
+== rattle/any_joints/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod step;
+
+== rattle/any_joints/src/step.rt
+#![dialect(Rattle)]
+use fixed_duration_general::rows::Row;
+use fixed_duration_state::solve as plain;
+use moving_axes_general::solve as jerky;
+#[derive(Copy, Clone, Drop)] pub enum Joint { Jerky(jerky::Joint), Plain(plain::Joint), }
+#[derive(Copy, Clone, Drop)] pub enum Motion { Mix((u64, u64, Row, Row)), Level((bool, u64)), }
+#[total] pub fn all_valid(joints: &[Joint]) -> bool
+  ensures { result ≡ true → specs.Each specs.Valid joints.now }
+  ensures back { result ≡ false → ¬ (specs.Each specs.Valid joints.now) }
+#[total] pub fn step<level l>(joints: &[Joint], t: u64) -> Result<Vec<Motion>, Option<u64>>
+  where l >= 1, logic l
+  requires { specs.Each specs.Valid joints.now
+  × (t ≤ specs.last) }
+  ensures { specs.Stepped joints.now t result }
+  ensures most { specs.remaining joints.now t ≤ 16 * length joints.now }
+#[total] pub fn needed<level l>(joints: &[Joint], t: u64, found: &[Motion]) -> Vec<Motion>
+  where l >= 1, logic l
+  requires
+    { specs.Each specs.Valid joints.now
+  × (t ≤ specs.last)
+  × specs.Zip1 (specs.Starts t) joints.now found.now }
+  ensures { specs.Zip1 (specs.Drives t) joints.now result }
+  ensures last { specs.Zip1 (specs.Lasts t) joints.now result }
+
+== rattle/any_joints/specs/Lib.antt
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌+◌,
+  ◌<◌, ◌≤◌, ◌≡◌
+use Rattle.fixed_duration_state.specs as P
+use Rattle.moving_axes_general.specs as J
+pub from Rattle.moving_axes_general.specs use After, Each, Each1, F, last, value
+from Rattle.any_joints.types use step-Joint, Jerky, Plain, step-Motion, Mix, Level
+from reals.Dedekind use ℝ
+abbrev pub JointV : Type 0
+JointV =
+  step-Joint
+abbrev pub MotionV : Type 0
+MotionV =
+  step-Motion
+abbrev pub Valid : JointV → Type 0
+Valid (Jerky q) =
+  J.Valid q
+Valid (Plain q) =
+  P.Valid q
+abbrev pub Can : ℝ → JointV → Type 1
+Can T (Jerky q) =
+  J.Can T q
+Can T (Plain q) =
+  P.Can T q
+abbrev pub Drives : ℕ → JointV → MotionV → Type 1
+Drives t (Jerky q) (Mix p) =
+  J.Drives t q p
+Drives t (Plain q) (Level p) =
+  Lift (P.Drives t q p)
+Drives t (Jerky q) (Level p) =
+  Lift ⊥
+Drives t (Plain q) (Mix p) =
+  Lift ⊥
+abbrev pub Lasts : ℕ → JointV → MotionV → Type 1
+Lasts t (Jerky q) (Mix p) =
+  J.Lasts t q p
+Lasts t (Jerky q) (Level p) =
+  Lift ⊥
+Lasts t (Plain q) p =
+  Lift ⊤
+abbrev pub Starts : ℕ → JointV → MotionV → Type 1
+Starts t (Jerky q) (Mix p) =
+  J.Starts t q p
+Starts t (Plain q) (Level p) =
+  Lift (P.Drives t q p)
+Starts t (Jerky q) (Level p) =
+  Lift ⊥
+Starts t (Plain q) (Mix p) =
+  Lift ⊥
+abbrev pub Zip1 : (JointV → MotionV → Type 1) → List JointV → List MotionV → Type 1
+Zip1 P [] [] =
+  Lift ⊤
+Zip1 P [] (p ∷ ps) =
+  Lift ⊥
+Zip1 P (q ∷ qs) [] =
+  Lift ⊥
+Zip1 P (q ∷ qs) (p ∷ ps) =
+  P q p
+  × Zip1 P qs ps
+abbrev pub Answered : List JointV → ℕ → Type 1
+Answered qs t =
+  (ps : List MotionV)
+  × Zip1 (Starts t) qs ps
+abbrev pub Inputs : List JointV → Type 0
+Inputs qs =
+  (0 < length qs)
+  × Each Valid qs
+abbrev pub ways : JointV → ℕ → ℕ
+ways (Jerky q) t =
+  J.remaining (q ∷ []) t
+ways (Plain q) t =
+  P.remaining q t
+unfoldable pub remaining : List JointV → ℕ → ℕ
+remaining [] t =
+  0
+remaining (q ∷ qs) t =
+  ways q t + remaining qs t
+abbrev pub Jumps : List JointV → (t s : ℕ) → Type 1
+Jumps qs t s =
+  (T : ℝ) → Each1 (Can T) qs → After t T → After s T
+abbrev pub Skips : JointV → (t s : ℕ) → Type 1
+Skips q t s =
+  (T : ℝ) → Can T q → After t T → After s T
+abbrev pub One : JointV → ℕ → Result MotionV (Option ℕ) → Type 1
+One q t (Ok p) =
+  Starts t q p
+One q t (Err None) =
+  Skips q t (last + 1)
+One q t (Err (Some n)) =
+  (t < n)
+  × (n ≤ last)
+  × Skips q t n
+  × ((s : ℕ) → n ≤ s → s ≤ last → ways q s < ways q t)
+abbrev pub Stepped : List JointV → ℕ → Result (List MotionV) (Option ℕ) → Type 1
+Stepped qs t (Ok ps) =
+  Zip1 (Starts t) qs ps
+Stepped qs t (Err None) =
+  Jumps qs t (last + 1)
+Stepped qs t (Err (Some n)) =
+  (t < n)
+  × (n ≤ last)
+  × Jumps qs t n
+  × ((s : ℕ) → n ≤ s → s ≤ last → remaining qs s < remaining qs t)
+

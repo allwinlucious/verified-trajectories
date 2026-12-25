@@ -1,0 +1,128 @@
+-- The area of the levels below 0 between two levels on one side of its turn: if it is less than W at
+-- both, it is less than W between them.
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by
+from Rattle.position_jerk_general.specs.Lemmas.Hold use bend, crest, crest_past, crest_rise, crest_starts, held, held_straight, past_crest
+from Rattle.position_jerk_general.specs.Lemmas.Profile use area_of
+from Rattle.position_jerk_general.specs.Lemmas.Regime use held_is, ramp_area
+from Rattle.position_jerk_general.specs.Lemmas.Turnover use Past, past_turn, ramp_area_at, turn_at, turn_past, turn_rise, turn_starts, turnless
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-pos, not-lt_of_≤, ≤_of_<, ≤_of_not-lt, ≤_of_not-≤
+from reals.Solver.Order use mul_cancel, square_nonneg
+from reals.Rational.Rat use ◌//◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use sym, ◌∙◌, ◌≡◌, refl
+
+-- To refute, a number that is not at least W may be taken to be less.
+pub strict : (A W : ℝ) → (W ≤ A → ⊥) → (A < W → ⊥) → ⊥
+strict A W none go = none (≤_of_not-lt _ _ go)
+
+pub split : (P : Type 0) → (P → ⊥) → ((P → ⊥) → ⊥) → ⊥
+split P yes' no' = no' yes'
+
+mod _ (l r a : ℝ) (ap_ : 𝟘 < a) (lr : l ≤ r) (W y1 x y2 : ℝ) (ay : neg a ≤ y1) (yx : y1 ≤ x) (xy : x ≤ y2) (y0 : y2 ≤ 𝟘)
+      (n1 : W ≤ area_of l r a ap_ lr y1 → ⊥) (n2 : W ≤ area_of l r a ap_ lr y2 → ⊥) (hit : W ≤ area_of l r a ap_ lr x) where
+
+  a0 : 𝟘 ≤ a
+  a0 = ≤_of_< _ _ ap_
+
+  abbrev A : ℝ → ℝ
+  A = area_of l r a ap_ lr
+
+  yy : y1 ≤ y2
+  yy = ≤_trans _ _ _ yx xy
+
+  ax : neg a ≤ x
+  ax = ≤_trans _ _ _ ay yx
+
+  abbrev Bent : ℝ → Type 0
+  Bent y = (bend l r a y ≤ 𝟘) ⊎ (𝟘 ≤ rat (4 // 1) * y + a)
+
+  -- The squares fall towards 0.
+  falls : (p q : ℝ) → p ≤ q → q ≤ y2 → q * q ≤ p * p
+  falls p q pq qy =
+      let q0 = ≤_trans _ _ _ qy y0 in
+      lin (times_nonneg (q - p) (neg q - p) (lin pq (reify atom) unfold follows in tt) (lin (q0 & pq) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+  -- The peak is held at y2, and so at all three.
+  mod _ (big : a * a ≤ r - l + y2 * y2) where
+
+    abbrev A2 : ℝ
+    A2 = rat (2 // 1) * a
+
+    A2p : 𝟘 < A2
+    A2p = less_by _ _ _ _ ap_ (lin a0 (reify atom) unfold follows in tt)
+
+    is : (y : ℝ) → y ≤ y2 → A2 * A y ≡ held l r a y
+    is y h = held_is l r a ap_ lr y (≤_trans _ _ _ h (≤_trans _ _ _ y0 a0)) (lin (big & falls y y2 h (≤_refl _)) (reify atom) unfold follows in tt)
+
+    up : held l r a x ≤ held l r a y2 → ⊥
+    up h = n2 (≤_trans _ _ _ hit (mul_cancel ℝ_algebra _ _ A2 (λ bad. not-lt_of_≤ _ _ bad A2p)
+        (lin (h & of_≡ (is x xy) & of_≡ (is y2 (≤_refl _))) (reify atom) unfold follows in tt)))
+
+    less : (y : ℝ) → y ≤ y2 → A y < W → held l r a y < A2 * W
+    less y h k = less_by _ _ _ _ (mul-pos A2 (W - A y) A2p (less_by _ _ _ _ k (lin tt (reify atom) unfold follows in tt)))
+        (lin (of_≡ (is y h)) (reify atom) unfold follows in tt)
+
+    mod _ (some : rat (16 // 1) * r ≤ a * a) where
+
+      abbrev ρ : ℝ
+      ρ = sqrt (rat (1 // 16) * a * a - r)
+      ρ0 : 𝟘 ≤ ρ
+      ρ0 = sqrt_nonneg _
+      root : ρ * ρ ≡ rat (1 // 16) * a * a - r
+      root = sqrt-mul-sqrt_of_nonneg _ (lin some (reify atom) unfold follows in tt)
+
+      turned : (Bent y1) ⊎ (Bent y2 → ⊥) → ⊥
+      turned (inl b) = strict _ _ n1 (λ low. strict _ _ n2 (λ lost.
+          crest_starts l r a ρ ρ0 root (A2 * W) y1 x y2 ay yx xy (less y1 yy low)
+            (lin (≤_of_< _ _ A2p ✕ hit & of_≡ (is x xy)) (reify atom) unfold follows in tt) (less y2 (≤_refl _) lost)
+            (crest_past l r a ρ ρ0 root y1 b)))
+      turned (inr nb) = split (crest l r a ρ ρ0 root ≤ y2)
+          (λ h. nb (inr (past_crest l r a ρ ρ0 root y2 h (λ b. nb (inl b)))))
+          (λ h. up (crest_rise l r a ρ ρ0 root x y2 ax xy (≤_of_not-≤ _ _ h)))
+
+    pub dips_held : (Bent y1) ⊎ (Bent y2 → ⊥) → ⊥
+    dips_held side = split (a * a ≤ rat (16 // 1) * r)
+        (λ none. up (held_straight l r a none x y2 ax xy))
+        (λ some. turned (≤_of_not-≤ _ _ some) side)
+
+  -- The peak is not held at y1, and so at none.
+  mod _ (cp : 𝟘 < r - l) (small : r - l + y1 * y1 ≤ a * a) where
+
+    ramp_is : (y : ℝ) → y1 ≤ y → y ≤ y2 → A y ≡ ramp_area_at l r cp y
+    ramp_is y h k = ramp_area l r a ap_ lr y (≤_trans _ _ _ k (≤_trans _ _ _ y0 a0)) (lin (small & falls y1 y h k) (reify atom) unfold follows in tt)
+
+    rise : ramp_area_at l r cp x ≤ ramp_area_at l r cp y2 → ⊥
+    rise h = n2 (lin (hit & h & of_≡ (ramp_is x yx xy) & of_≡ (ramp_is y2 yy (≤_refl _))) (reify atom) unfold follows in tt)
+
+    four : (y : ℝ) → y1 ≤ y → y ≤ y2 → A y < W → rat (4 // 1) * ramp_area_at l r cp y < rat (4 // 1) * W
+    four y h k lt = less_by _ _ _ _ lt (lin (≤_of_< _ _ lt & of_≡ (ramp_is y h k)) (reify atom) unfold follows in tt)
+
+    mod _ (sn : l + r ≤ 𝟘) (ds : rat (3 // 1) * (r - l) * (r - l) ≤ rat (4 // 1) * (l + r) * (l + r)) where
+
+      abbrev n : ℝ
+      n = sqrt (rat (4 // 1) * (l + r) * (l + r) - rat (3 // 1) * (r - l) * (r - l))
+      N0 : 𝟘 ≤ n
+      N0 = sqrt_nonneg _
+      Nr : n * n ≡ rat (4 // 1) * (l + r) * (l + r) - rat (3 // 1) * (r - l) * (r - l)
+      Nr = sqrt-mul-sqrt_of_nonneg _ (lin ds (reify atom) unfold follows in tt)
+
+      leans : (Past l r cp y1) ⊎ (Past l r cp y2 → ⊥) → ⊥
+      leans (inl b) = strict _ _ n1 (λ low. strict _ _ n2 (λ lost.
+          turn_starts l r cp n N0 Nr sn W y1 x y2 yx xy (four y1 (≤_refl _) yy low) (lin (hit & of_≡ (ramp_is x yx xy)) (reify atom) unfold follows in tt)
+            (four y2 yy (≤_refl _) lost) (turn_past l r cp n N0 Nr sn y1 b)))
+      leans (inr nb) = split (turn_at l r cp n N0 Nr sn ≤ y2)
+          (λ h. past_turn l r cp n N0 Nr sn y2 h nb)
+          (λ h. rise (turn_rise l r cp n N0 Nr sn x y2 xy (≤_of_not-≤ _ _ h)))
+
+    pub dips_ramp : (Past l r cp y1) ⊎ (Past l r cp y2 → ⊥) → ⊥
+    dips_ramp side = split (𝟘 ≤ l + r) (λ sp. rise (turnless l r cp (inl sp) x y2 xy))
+        (λ sn. split (rat (4 // 1) * (l + r) * (l + r) ≤ rat (3 // 1) * (r - l) * (r - l))
+          (λ dn. rise (turnless l r cp (inr dn) x y2 xy))
+          (λ ds. leans (≤_of_not-≤ _ _ sn) (≤_of_not-≤ _ _ ds) side))

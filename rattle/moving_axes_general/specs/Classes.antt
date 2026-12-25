@@ -1,0 +1,148 @@
+-- Which part of the levels a time lies on, in scaled units (specs/Rows of fixed_duration_general).
+-- Between two times on one part at which every motion falls short, every motion falls short.
+from Rattle.fixed_duration_general.specs.Rows use after, before, quick_flat, quick_held, quick_ramp, started
+from Rattle.fixed_duration_general.types use Far, Near, Never, solve-Reason
+from Rattle.moving_axes_general.types use classes-Class, Gap, Held, HeldPast, High, Other, Ramp, RampPast, Short
+from Rattle.position_jerk_general.specs.Model use also, atleast, either, hill, low_start, oriented, other, Side
+from Rattle.position_jerk_general.specs.Solve use prepared
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true
+
+-- Whether the area has turned at the level of the time 2 x, whose peak is not held.
+unfoldable pub past_ramp : Side → ℚ → Bool
+past_ramp s x =
+    let c = s.2 - s.1 in
+    let quart = (3 // 1) * ((x * x) * (x * x)) in
+    either (leb (quart + (4 // 1) * (s.1 + s.2) * (x * x) + c * c) 𝟘) (leb (c * c) quart)
+
+-- Whether it has at the level sqrt(q) - a, whose peak is held.
+unfoldable pub past_held : Side → ℚ → ℚ → Bool
+past_held s a q =
+    either (atleast (neg (q + (1 // 2) * (a * a) + s.2)) ((3 // 2) * a) q) (leb ((9 // 1) * (a * a)) ((16 // 1) * q))
+
+unfoldable pub shape : Side → ℚ → ℚ → classes-Class
+shape s a t =
+    let tau = t - s.4 + s.3 in
+    let c = s.2 - s.1 in
+    let x = (1 // 2) * tau in
+    let q = a * tau - c in
+    cond (leb tau 𝟘) Other
+      (cond (leb (x * x + c) ((2 // 1) * a * x))
+        (cond (leb c (x * x)) High (cond (past_ramp s x) RampPast Ramp))
+        (cond (leb q ((4 // 1) * (a * a))) (cond (leb (a * a) q) High (cond (past_held s a q) HeldPast Held)) High))
+
+-- `Short` before the time of the first level, `Gap` between those of the ends of the excluded levels.
+unfoldable pub class : Side → ℚ → ℚ → classes-Class
+class s a t =
+    cond (started s a t)
+      (cond (either (not (hill s.1 s.2 s.3)) (after s t)) (shape s a t)
+        (cond (low_start s.1 s.2 s.3 s.4) (cond (before s t) (shape s a t) Gap) Gap))
+      Short
+
+-- What a ramp that gains the speed g costs a cruise, times 2 a: the first number, and the second one times sqrt(g).
+abbrev pub loss_held : ℚ → ℚ → ℚ
+loss_held a g = cond (leb g (a * a)) 𝟘 (g * (a * a + g))
+
+abbrev pub loss_ramp : ℚ → ℚ → ℚ
+loss_ramp a g = cond (leb g (a * a)) ((2 // 1) * a * g) 𝟘
+
+-- Whether the ramps to the speed limit and a cruise cover s.0 in the time tau.
+unfoldable pub covers_cruise : Side → ℚ → ℚ → ℚ → Bool
+covers_cruise s v a tau =
+    let g = v - s.1 in
+    let h = v - s.2 in
+    let m = loss_ramp a g in
+    let n = loss_ramp a h in
+    let k = (2 // 1) * a * (v * tau - s.0) - loss_held a g - loss_held a h in
+    also (leb 𝟘 k) (atleast (k * k - m * m * g - n * n * h) (neg ((2 // 1) * (m * n))) (g * h))
+
+-- Whether the level of the time 2 x does, whose peak is not held.
+unfoldable pub covers_ramp : Side → ℚ → Bool
+covers_ramp s x =
+    let c = s.2 - s.1 in
+    let y = x * x in
+    let e = y - c in
+    leb ((8 // 1) * (y * x) * s.0) (((8 // 1) * y * s.2 + e * e) * e + ((4 // 1) * y * (s.2 + s.1) + e * e) * (y + c))
+
+-- Whether the level sqrt(q) - a does, whose peak is held.
+unfoldable pub covers_held : Side → ℚ → ℚ → Bool
+covers_held s a q =
+    let c = s.2 - s.1 in
+    let n = q + a * a in
+    atleast ((s.1 + s.2 + n) * (a * a + c + n) - (2 // 1) * (a * a) * ((2 // 1) * s.2 + n) - (2 // 1) * a * s.0) (neg ((2 // 1) * a * q)) q
+
+-- Whether the level of which both accelerations are held does.
+unfoldable pub covers_flat : Side → ℚ → ℚ → Bool
+covers_flat s a q =
+    let h = (1 // 2) * q in
+    let m = s.2 + h - a * a in
+    leb ((2 // 1) * a * s.0) ((m + s.1) * (s.2 - s.1 + h) + (m + s.2) * h)
+
+-- Whether the furthest motion of exactly the time t covers what is asked, for a t with a level.
+unfoldable pub covers : Side → ℚ → ℚ → ℚ → Bool
+covers s v a t =
+    let tau = t - s.4 + s.3 in
+    let c = s.2 - s.1 in
+    let x = (1 // 2) * tau in
+    let q = a * tau - c in
+    cond (leb tau 𝟘) false
+      (cond (leb (x * x + c) ((2 // 1) * a * x)) (cond (quick_ramp s v x) (covers_cruise s v a tau) (covers_ramp s x))
+        (cond (leb q ((4 // 1) * (a * a))) (cond (quick_held s v a q) (covers_cruise s v a tau) (covers_held s a q))
+          (cond (quick_flat s v a q) (covers_cruise s v a tau) (covers_flat s a q))))
+
+-- Whether no motion takes a time of the class.
+abbrev pub closed : classes-Class → Bool
+closed Short = true
+closed Gap = true
+closed Other = true
+closed High = false
+closed Held = false
+closed HeldPast = false
+closed Ramp = false
+closed RampPast = false
+
+abbrev pub number : classes-Class → ℕ
+number Short = 0
+number Gap = 1
+number High = 2
+number Held = 3
+number HeldPast = 4
+number Ramp = 5
+number RampPast = 6
+number Other = 7
+
+-- Whether a direction is blocked at the time t in the class k.
+unfoldable pub bars : Side → ℚ → ℚ → classes-Class → ℚ → Bool
+bars s v a k t = also (eqb (number (class s a t)) (number k)) (either (closed k) (not (covers s v a t)))
+
+abbrev pub Stop : Type 0
+Stop = solve-Reason × Bool × classes-Class
+
+-- The direction that falls short, true for that of the least motion, and its class.
+abbrev pub never : classes-Class → classes-Class → Bool × classes-Class
+never Short k = (true, Short)
+never Gap k = (true, Gap)
+never High k = (false, k)
+never Held k = (false, k)
+never HeldPast k = (false, k)
+never Ramp k = (false, k)
+never RampPast k = (false, k)
+never Other k = (false, k)
+
+abbrev pub sided : Side → ℚ → ℚ → solve-Reason → Bool × classes-Class
+sided s a t Far = (false, class s a t)
+sided s a t Near = (true, class (other s) a t)
+sided s a t Never = never (class (other s) a t) (class s a t)
+
+unfoldable pub stop : (d u b w f a j t : ℚ) → solve-Reason → Stop
+stop d u b w f a j t why =
+    let k = sided (oriented (prepared d u b w f j)) ((3 // 1) * a) ((3 // 1) * (j * t)) why in
+    (why, k.0, k.1)
+
+-- The same in the units of the input, for one of the two directions.
+unfoldable pub stands : (d u b w f v a j : ℚ) → Bool → classes-Class → ℚ → Bool
+stands d u b w f v a j side k t =
+    let s = oriented (prepared d u b w f j) in
+    bars (cond side (other s) s) ((9 // 1) * (j * v)) ((3 // 1) * a) k ((3 // 1) * (j * t))

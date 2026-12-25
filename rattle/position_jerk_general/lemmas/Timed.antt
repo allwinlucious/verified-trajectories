@@ -1,0 +1,95 @@
+-- The word that the bisection finds is that of the least time, rounded up.
+from Rattle.position_jerk_general.specs.Model use arrive, Side
+from Rattle.position_jerk_general.specs.Solve use bisect, least_time, top, value
+from Rattle.position_jerk_general.specs.Lemmas.Arrive use arrive_no, arrive_yes
+from Rattle.position_jerk_general.specs.Lemmas.Cells use tiny0
+from Rattle.position_jerk_general.specs.Lemmas.Choose use Good, Solved
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F, F0, search, spacing, tiny, tiny_is, V, ε, ε0
+from Rattle.position_jerk_general.specs.Lemmas.Judge use best
+from Rattle.position_jerk_general.specs.Lemmas.Level use opposed
+from Rattle.position_jerk_general.specs.Lemmas.Profile use area_of, hold_of, level_at, low_facts, low_of, peak_of, rest_of, time_of
+from Rattle.position_jerk_general.specs.Lemmas.Radical use not_false, not_true, which
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
+from RattleFloats.Proofs.Real use rat-mul, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_of_<, ≤_of_not-≤
+from reals.Field.Strict use inv-pos
+from reals.Solver.Order use mul_cancel
+from reals.Rational.Rat use ℚ, ◌//◌, 𝟘 as Q0, ◌*◌ as ◌⊠◌
+from Prim.Native.Nat use ℕ, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌
+from std.Bool use Bool, cond, false, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- Three times the value of a word, as a rational.
+abbrev pub thrice : ℕ → ℚ
+thrice q = (3 // 1) ⊠ value q
+
+pub thrice_is : (q : ℕ) → 𝕣 (thrice q) ≡ V q
+thrice_is q = rat-mul (3 // 1) (value q)
+
+mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) (s : Side) (good : Good v a s) (n : ℕ) (solved : Solved v a vp ap_ n s) where
+
+  abbrev Best : ℝ
+  Best = best v a vp ap_ s good n solved
+
+  a0 : 𝟘 ≤ 𝕣 a
+  a0 = ≤_of_< _ _ ap_
+
+  -- No profile ends before it starts.
+  pub best0 : 𝟘 ≤ Best
+  best0 =
+      let y = solved.2 in
+      let L = level_at (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ good.0 y solved.3.0 in
+      let z = low_of (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ good.0 y in
+      let k = rest_of (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ good.0 y in
+      let fz : neg (𝕣 s.4) ≤ z = classical (𝕣 a ≤ z) _ _ (λ h. lin (h & good.3.1) (reify atom) unfold follows in tt)
+        (λ h. let kz : k ≤ 𝟘 = mul_cancel ℝ_algebra _ _ (𝕣 a - z) (λ bad. h (lin bad (reify atom) unfold follows in tt)) (lin (of_≡ L.7) (reify atom) unfold follows in tt) in
+          lin (solved.3.1 & of_≡ (low_facts (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ good.0 y solved.3.0).4 & kz) (reify atom) unfold follows in tt) in
+      let cr = times_nonneg (𝕣 s.0 - area_of (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ good.0 y) (inv (𝕣 v) (inr vp)) (lin solved.4 (reify atom) unfold follows in tt) (≤_of_< _ _ (inv-pos (𝕣 v) (inr vp) vp)) in
+      lin (cr & fz & solved.3.2 & L.2 & L.5 & opposed (𝕣 s.1) (𝕣 s.2) (𝕣 a) _ _ _ _ good.0 L) (reify atom) unfold follows in tt
+
+  -- What is wanted of a word: its time is enough, and close to the least one.
+  abbrev pub Close : ℕ → Type 0
+  Close q = (Best ≤ V q) × (V q - Best ≤ ε * (V q + tiny)) × (V q ≤ Best + ε * (Best + tiny))
+
+  mod _ (cap : ℚ) (within : Best ≤ 𝕣 cap) (small : 𝕣 cap < V (top ∸ 1)) where
+
+    abbrev late : ℕ → Bool
+    late x = not (arrive n s v a (thrice x))
+
+    up : (x : ℕ) → x ≪ top → V x ≤ Best → (x ⊕ 1 ≡ top) ⊎ (late (x ⊕ 1) ≡ false) → Close (x ⊕ 1)
+    up x h low end =
+        let (x0, mono, step) = spacing x omega in
+        let hit : Best ≤ V (x ⊕ 1) = elim end [
+            | inl e ↦
+              let ex : x ≡ top ∸ 1 = omega in
+              absurd (not-lt_of_≤ _ _ (≤_trans _ _ _ (subst (λ q. V q ≤ Best) ex low) within) small)
+            | inr e ↦ lin (arrive_yes v a vp ap_ s good n solved (thrice (x ⊕ 1)) (not_false _ e) & of_≡ (thrice_is (x ⊕ 1))) (reify atom) unfold follows in tt
+          ] in
+        (hit, lin (step & low & of_≡ tiny_is & ε0 ✕ low & ε0 ✕ hit) (reify atom) unfold follows in tt,
+         lin (step & low & of_≡ tiny_is & ε0 ✕ low) (reify atom) unfold follows in tt)
+
+    pub least_close : Close (least_time n s v a)
+    unfolding least_time
+    least_close = elim (which (arrive n s v a Q0)) [
+        | inl e ↦
+          let h = arrive_yes v a vp ap_ s good n solved Q0 e in
+          subst Close (sym (ap (λ c. cond c 0 (bisect 64 late 0 top ⊕ 1)) e))
+            (lin (h & of_≡ F0) (reify atom) unfold follows in tt,
+             lin (best0 & of_≡ F0 & times_nonneg _ _ ε0 tiny0) (reify atom) unfold follows in tt,
+             lin (best0 & of_≡ F0 & times_nonneg _ _ ε0 tiny0 & ε0 ✕ best0) (reify atom) unfold follows in tt)
+        | inr e ↦
+          let (_, lt, side, end) = search 64 late 0 top omega omega in
+          let x = bisect 64 late 0 top in
+          let low : V x ≤ Best = elim side [
+              | inl ez ↦ lin (of_≡ (ap V ez) & of_≡ F0 & best0) (reify atom) unfold follows in tt
+              | inr et ↦ lin (arrive_no v a vp ap_ s good n solved (thrice x) (not_true _ et) & of_≡ (thrice_is x)) (reify atom) unfold follows in tt
+            ] in
+          subst Close (sym (ap (λ c. cond c 0 (bisect 64 late 0 top ⊕ 1)) e)) (up x lt low end)
+      ]

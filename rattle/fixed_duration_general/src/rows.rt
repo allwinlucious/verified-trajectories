@@ -1,0 +1,199 @@
+#![dialect(Rattle)]
+
+use position_jerk_general::model::{Side, atleast, half, hill, hollow, leq, low_start, negated, num, sq};
+use position_jerk_general::solve::{down, floor, hold_word, plain, switch_word};
+use ramps::nat::{D, copy, minus, plus, sub, times};
+
+ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌≤◌ as ◌≼◌ };
+
+/// Which length is what the others leave of the duration, the two switches and the two holds.
+pub type Row = (u64, u64, u64, u64, u64);
+
+// Every function here computes the one of the same name in specs/Rows.antt.
+#[total]
+pub fn started(s: &Side, a: &D, t: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.started s.now.0 a.now.0 t.now.0 }
+{
+    let e = plus(&plus(t, &s.f), &s.b);
+    let g = plus(&sub(&s.r, &s.l), &sq(&s.f));
+    let aa = sq(a);
+    if leq(&g, &aa) { atleast(&e, &minus(num(2)), &g) } else { leq(&plus(&aa, &g), &times(a, &e)) }
+}
+
+#[total]
+pub fn after(s: &Side, t: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.after s.now.0 t.now.0 }
+{
+    atleast(&sub(t, &plus(&s.b, &s.f)), &minus(num(2)), &hollow(&s.l, &s.r, &s.b))
+}
+
+#[total]
+pub fn before(s: &Side, t: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.before s.now.0 t.now.0 }
+{
+    atleast(&sub(&plus(&s.b, &s.f), t), &minus(num(2)), &hollow(&s.l, &s.r, &s.b))
+}
+
+#[total]
+fn reached(s: &Side, t: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.reached s.now.0 t.now.0 }
+{
+    atleast(&sub(t, &plus(&s.b, &s.f)), &num(2), &hollow(&s.l, &s.r, &s.b))
+}
+
+#[total]
+fn cruise(s: &Side, v: &D, a: &D) -> Row
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    requires sign { qzero ≼ a.now.0 }
+    ensures { result ≡ specs.cruise s.now.0 v.now.0 a.now.0 }
+{
+    let g = sub(v, &s.l);
+    let i = sub(v, &s.r);
+    (1, switch_word(a, &g), switch_word(a, &i), hold_word(a, &g), hold_word(a, &i))
+}
+
+#[total]
+fn straight(s: &Side) -> Row
+    requires { s.now.1 ≤ 1000000 }
+    ensures { result ≡ specs.straight s.now.0 }
+{
+    let p = plain(&s.f);
+    (0, p, 9223372036854775808 + p, 0, 0)
+}
+
+#[total]
+fn edge(s: &Side) -> Row
+    requires { s.now.1 ≤ 1000000 }
+    ensures { result ≡ specs.edge s.now.0 }
+{
+    let p = plain(&s.b);
+    let m = floor(&num(0), &num(3), &num(1), &hollow(&s.l, &s.r, &s.b));
+    (0, p, down(m, p, &s.f), 0, 0)
+}
+
+#[total]
+fn ramp(s: &Side, v: &D, x: &D) -> Row
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (x.now.1 ≤ 4000001) }
+    requires sign { qzero ≼ x.now.0 }
+    ensures { result ≡ specs.ramp s.now.0 v.now.0 x.now.0 }
+{
+    let o = num(0);
+    let c = sub(&s.r, &s.l);
+    let xx = sq(x);
+    let e = sub(&xx, &c);
+    let six = times(&num(6), x);
+    let p = floor(&plus(&xx, &c), &six, &o, &o);
+    if leq(&o, &e) {
+        (0, p, floor(&e, &six, &o, &o), 0, 0)
+    } else {
+        (0, p, down(floor(&negated(&e), &six, &o, &o), p, &s.f), 0, 0)
+    }
+}
+
+#[total]
+fn held(s: &Side, a: &D, q: &D) -> Row
+    requires { (s.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (q.now.1 ≤ 10000000) }
+    ensures { result ≡ specs.held s.now.0 a.now.0 q.now.0 }
+{
+    let p = plain(a);
+    if leq(&sq(a), q) {
+        (0, p, floor(&negated(a), &num(3), &num(1), q), 0, 0)
+    } else {
+        (0, p, down(floor(a, &num(3), &minus(num(1)), q), p, &s.f), 0, 0)
+    }
+}
+
+#[total]
+fn flat(a: &D, q: &D) -> Row
+    requires { (a.now.1 ≤ 1000000) × (q.now.1 ≤ 10000000) }
+    requires sign { qzero ≼ a.now.0 }
+    ensures { result ≡ specs.flat a.now.0 q.now.0 }
+{
+    let o = num(0);
+    let p = plain(a);
+    (0, p, p, 0, floor(&sub(q, &times(&num(4), &sq(a))), &times(&num(6), a), &o, &o))
+}
+
+#[total]
+pub fn quick_ramp(s: &Side, v: &D, x: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (x.now.1 ≤ 4000001) }
+    ensures { result ≡ specs.quick_ramp s.now.0 v.now.0 x.now.0 }
+{
+    let xx = sq(x);
+    let e = sub(&xx, &sub(&s.r, &s.l));
+    leq(&num(0), &e) && leq(&times(&times(&num(4), &xx), &sub(v, &s.r)), &sq(&e))
+}
+
+#[total]
+pub fn quick_held(s: &Side, v: &D, a: &D, q: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (q.now.1 ≤ 10000000) }
+    ensures { result ≡ specs.quick_held s.now.0 v.now.0 a.now.0 q.now.0 }
+{
+    let aa = sq(a);
+    leq(&aa, q) && atleast(&sub(&plus(q, &aa), &sub(v, &s.r)), &minus(times(&num(2), a)), q)
+}
+
+#[total]
+pub fn quick_flat(s: &Side, v: &D, a: &D, q: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (q.now.1 ≤ 10000000) }
+    ensures { result ≡ specs.quick_flat s.now.0 v.now.0 a.now.0 q.now.0 }
+{
+    leq(v, &sub(&plus(&s.r, &times(&half(), q)), &sq(a)))
+}
+
+#[total]
+fn level(s: &Side, v: &D, a: &D, t: &D) -> Row
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    requires sign { qzero ≼ a.now.0 }
+    ensures { result ≡ specs.level s.now.0 v.now.0 a.now.0 t.now.0 }
+{
+    let tau = plus(&sub(t, &s.f), &s.b);
+    if leq(&tau, &num(0)) {
+        return straight(s);
+    }
+    let c = sub(&s.r, &s.l);
+    let x = times(&half(), &tau);
+    let q = sub(&times(a, &tau), &c);
+    if leq(&plus(&sq(&x), &c), &times(&times(&num(2), a), &x)) {
+        if quick_ramp(s, v, &x) { cruise(s, v, a) } else { ramp(s, v, &x) }
+    } else if leq(&q, &times(&num(4), &sq(a))) {
+        if quick_held(s, v, a, &q) { cruise(s, v, a) } else { held(s, a, &q) }
+    } else if quick_flat(s, v, a, &q) {
+        cruise(s, v, a)
+    } else {
+        flat(a, &q)
+    }
+}
+
+#[total]
+pub fn place(s: &Side, a: &D, m: &D, t: &D) -> u64
+    requires { (s.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (m.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.place s.now.0 a.now.0 m.now.0 t.now.0 }
+{
+    if !started(s, a, t) { return 0; }
+    if !hill(&s.l, &s.r, &s.b) || after(s, t) { return 3; }
+    if !low_start(&s.l, &s.r, &s.b, &s.f) { return 1; }
+    if before(s, t) { return 3; }
+    if reached(s, m) { 1 } else { 2 }
+}
+
+#[total]
+pub fn furthest(s: &Side, v: &D, a: &D, m: &D, t: &D) -> Option<Row>
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (m.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    requires sign { qzero ≼ a.now.0 }
+    ensures { result ≡ specs.furthest s.now.0 v.now.0 a.now.0 m.now.0 t.now.0 }
+{
+    let n = place(s, a, m, t);
+    if n == 3 { Some(level(s, v, a, t)) } else if n == 2 { Some(edge(s)) } else { None }
+}
+
+#[total]
+pub fn turn(t: bool, x: Row) -> Row
+    ensures { result ≡ specs.turn t x }
+{
+    if t { (if x.0 == 0 { 2 } else { x.0 }, x.2, x.1, x.4, x.3) } else { x }
+}

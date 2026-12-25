@@ -1,0 +1,120 @@
+#![dialect(Rattle)]
+
+// Joints of all four kinds in one list, asked for a common duration. The two solvers for one joint are
+// moving_axes_general (position control with a jerk limit) and fixed_duration_state (the other three kinds).
+
+use fixed_duration_general::rows::Row;
+use fixed_duration_state::solve as plain;
+use moving_axes_general::solve as jerky;
+
+/// One joint: controlled by position with a jerk limit, or one of the other three kinds.
+#[derive(Copy, Clone, Drop)]
+pub enum Joint {
+    Jerky(jerky::Joint),
+    Plain(plain::Joint),
+}
+
+/// The motion of a joint in the common duration: a weight between two rows, or a direction and a level.
+#[derive(Copy, Clone, Drop)]
+pub enum Motion {
+    Mix((u64, u64, Row, Row)),
+    Level((bool, u64)),
+}
+
+#[total]
+fn valid(q: Joint) -> bool
+    ensures { result ≡ true → specs.Valid q }
+    ensures back { result ≡ false → ¬ (specs.Valid q) }
+{
+    match q {
+        Joint::Jerky(x) => jerky::all_valid(&[x]),
+        Joint::Plain(x) => plain::valid(&x),
+    }
+}
+
+/// Whether the numbers of every joint are in the accepted range.
+#[total]
+pub fn all_valid(joints: &[Joint]) -> bool
+    ensures { result ≡ true → specs.Each specs.Valid joints.now }
+    ensures back { result ≡ false → ¬ (specs.Each specs.Valid joints.now) }
+{
+    for &q in joints {
+        if !valid(q) { return false; }
+    }
+    true
+}
+
+// One joint is asked for the duration t: its motion, or the next number to ask for.
+#[total]
+fn one<level l>(q: Joint, t: u64) -> Result<Motion, Option<u64>>
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) }
+    ensures { specs.One q t result }
+{
+    match q {
+        Joint::Jerky(x) => match jerky::step(&[x], t) {
+            Ok(found) => Ok(Motion::Mix(found[0])),
+            Err(next) => Err(next),
+        },
+        Joint::Plain(x) => match plain::step(x, t) {
+            Ok(found) => Ok(Motion::Level(found)),
+            Err(next) => Err(next),
+        },
+    }
+}
+
+/// All joints are asked for the duration t: the first motions found of each, or the next number to ask for, or None if
+/// nothing is left up to 7000 s. No common duration lies between t and that number, and some joint leaves one of its ways
+/// to be blocked for good, of which it has at most 16.
+#[total]
+pub fn step<level l>(joints: &[Joint], t: u64) -> Result<Vec<Motion>, Option<u64>>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × (t ≤ specs.last) }
+    ensures { specs.Stepped joints.now t result }
+    ensures most { specs.remaining joints.now t ≤ 16 * length joints.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < joints.len() {
+        match one(joints[i], t) {
+            Ok(motion) => out.push(motion),
+            Err(next) => { return Err(next); }
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+// The smallest limit on the acceleration for a joint with a jerk limit. The others keep their motion.
+#[total]
+fn settle<level l>(q: Joint, t: u64, found: Motion) -> Motion
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) × specs.Starts t q found }
+    ensures { specs.Drives t q result }
+    ensures last { specs.Lasts t q result }
+{
+    match q {
+        Joint::Plain(_) => found,
+        Joint::Jerky(x) => match found {
+            Motion::Level(_) => found,
+            Motion::Mix(p) => Motion::Mix(jerky::needed(&[x], t, &[p])[0]),
+        },
+    }
+}
+
+/// For each joint the motion that the contract promises, from the first one found.
+#[total]
+pub fn needed<level l>(joints: &[Joint], t: u64, found: &[Motion]) -> Vec<Motion>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × (t ≤ specs.last) × specs.Zip1 (specs.Starts t) joints.now found.now }
+    ensures { specs.Zip1 (specs.Drives t) joints.now result }
+    ensures last { specs.Zip1 (specs.Lasts t) joints.now result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < joints.len() {
+        out.push(settle(joints[i], t, found[i]));
+        i += 1;
+    }
+    out
+}

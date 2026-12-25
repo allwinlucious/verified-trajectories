@@ -1,0 +1,72 @@
+-- The counts of the ways to be blocked fall with later durations, whatever the joint is.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.fixed_duration_state.specs use JointV, last, left, one, remaining, seen, stands
+from Rattle.fixed_duration_state.types use High, Low, Short, solve-Way
+from RattleGenerated.Prelude use ◌||◌
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+abbrev either : Bool → Bool → Bool
+either x y = x || y
+
+left_true : (y : Bool) → either true y ≡ true
+left_true true = refl
+left_true false = refl
+
+right_true : (x : Bool) → either x true ≡ true
+right_true true = refl
+right_true false = refl
+
+split_true : (x y : Bool) → either x y ≡ true → (x ≡ true) ⊎ (y ≡ true)
+split_true true y h = inl refl
+split_true false true h = inr refl
+split_true false false h = absurd (false≢true h)
+
+pub put : (P : ℕ → Bool) (t n m : ℕ) → m < n → P (t + m) ≡ true → seen P t n ≡ true
+unfolding seen
+put P t zero m h e = absurd omega
+put P t (suc n) m h e =
+    let cases : (m < n) ⊎ (m ≡ n) = omega in
+    elim cases [
+      | inl lt ↦ subst (λ z. either (P (t + n)) z ≡ true) (sym (put P t n m lt e)) (right_true (P (t + n)))
+      | inr eq ↦ subst (λ z. either z (seen P t n) ≡ true) (sym (subst (λ m. P (t + m) ≡ true) eq e)) (left_true (seen P t n))
+    ]
+
+pub get : (P : ℕ → Bool) (t n : ℕ) → seen P t n ≡ true → (m : ℕ) × (m < n) × (P (t + m) ≡ true)
+unfolding seen
+get P t zero h = absurd (false≢true h)
+get P t (suc n) h = elim (split_true _ _ h) [
+    | inl e ↦ (n, omega, e)
+    | inr e ↦ let (m, lt, p) = get P t n e in (m, omega only (lt), p)
+  ]
+
+pub one_most : (x : Bool) → one x ≤ 1
+one_most true = omega
+one_most false = omega
+
+one_mono : (x y : Bool) → (x ≡ true → y ≡ true) → one x ≤ one y
+one_mono false y h = omega
+one_mono true true h = omega
+one_mono true false h = absurd (false≢true (h refl))
+
+pub one_less : (x y : Bool) → (x ≡ true → ⊥) → y ≡ true → one x < one y
+one_less true y n h = absurd (n refl)
+one_less false true n h = omega
+one_less false false n h = absurd (false≢true h)
+
+pub fewer : (q : JointV) (t n : ℕ) → t ≤ n → (k : solve-Way) → left q n k ≤ left q t k
+unfolding left
+fewer q t n h k = one_mono _ _ (λ e.
+    let P = stands q k in
+    let (m, lt, p) = get P n (last + 1 - n) e in
+    let same : n + m ≡ t + (n - t + m) = omega only (h) in
+    put P t (last + 1 - t) (n - t + m) (omega only (h, lt)) (subst (λ z. P z ≡ true) same p))
+
+pub fewer_all : (q : JointV) (t n : ℕ) → t ≤ n → remaining q n ≤ remaining q t
+unfolding remaining
+fewer_all q t n h = omega only (fewer q t n h Short, fewer q t n h High, fewer q t n h Low)
+
+pub steps : (q : JointV) (t : ℕ) → remaining q t ≤ 3
+unfolding remaining left
+steps q t = omega only (one_most (seen (stands q Short) t (last + 1 - t)), one_most (seen (stands q High) t (last + 1 - t)), one_most (seen (stands q Low) t (last + 1 - t)))

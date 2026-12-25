@@ -1,0 +1,84 @@
+-- The counts of the ways to be blocked fall with later durations, whatever the joints are.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.moving_axes_general.specs use JointV, last, one, remaining, seen, stands_at, way, ways
+from Rattle.moving_axes_general.types use classes-Class, Gap, Held, HeldPast, High, Other, Ramp, RampPast, Short
+from Rattle.position_jerk_general.specs.Model use either
+from native.List use length
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+left_true : (y : Bool) → either true y ≡ true
+left_true true = refl
+left_true false = refl
+
+right_true : (x : Bool) → either x true ≡ true
+right_true true = refl
+right_true false = refl
+
+split_true : (x y : Bool) → either x y ≡ true → (x ≡ true) ⊎ (y ≡ true)
+split_true true y h = inl refl
+split_true false true h = inr refl
+split_true false false h = absurd (false≢true h)
+
+pub put : (P : ℕ → Bool) (t n m : ℕ) → m < n → P (t + m) ≡ true → seen P t n ≡ true
+unfolding seen
+put P t zero m h e = absurd omega
+put P t (suc n) m h e =
+    let cases : (m < n) ⊎ (m ≡ n) = omega in
+    elim cases [
+      | inl lt ↦ subst (λ z. either (P (t + n)) z ≡ true) (sym (put P t n m lt e)) (right_true (P (t + n)))
+      | inr eq ↦ subst (λ z. either z (seen P t n) ≡ true) (sym (subst (λ m. P (t + m) ≡ true) eq e)) (left_true (seen P t n))
+    ]
+
+pub get : (P : ℕ → Bool) (t n : ℕ) → seen P t n ≡ true → (m : ℕ) × (m < n) × (P (t + m) ≡ true)
+unfolding seen
+get P t zero h = absurd (false≢true h)
+get P t (suc n) h = elim (split_true _ _ h) [
+    | inl e ↦ (n, omega, e)
+    | inr e ↦ let (m, lt, p) = get P t n e in (m, omega only (lt), p)
+  ]
+
+pub one_most : (x : Bool) → one x ≤ 1
+one_most true = omega
+one_most false = omega
+
+one_mono : (x y : Bool) → (x ≡ true → y ≡ true) → one x ≤ one y
+one_mono false y h = omega
+one_mono true true h = omega
+one_mono true false h = absurd (false≢true (h refl))
+
+pub one_less : (x y : Bool) → (x ≡ true → ⊥) → y ≡ true → one x < one y
+one_less true y n h = absurd (n refl)
+one_less false true n h = omega
+one_less false false n h = absurd (false≢true h)
+
+pub fewer : (q : JointV) (t n : ℕ) → t ≤ n → (side : Bool) (k : classes-Class) → way q n side k ≤ way q t side k
+unfolding way
+fewer q t n h side k = one_mono _ _ (λ e.
+    let P = stands_at q side k in
+    let (m, lt, p) = get P n (last + 1 - n) e in
+    let same : n + m ≡ t + (n - t + m) = omega only (h) in
+    put P t (last + 1 - t) (n - t + m) (omega only (h, lt)) (subst (λ z. P z ≡ true) same p))
+
+pub fewer_ways : (q : JointV) (t n : ℕ) → t ≤ n → (side : Bool) → ways q n side ≤ ways q t side
+fewer_ways q t n h side = omega only (fewer q t n h side Short, fewer q t n h side Gap, fewer q t n h side High, fewer q t n h side Held, fewer q t n h side HeldPast, fewer q t n h side Ramp, fewer q t n h side RampPast, fewer q t n h side Other)
+
+pub fewer_all : (qs : List JointV) (t n : ℕ) → t ≤ n → remaining qs n ≤ remaining qs t
+unfolding remaining
+fewer_all [] t n h = omega
+fewer_all (q ∷ qs) t n h = omega only (fewer_ways q t n h false, fewer_ways q t n h true, fewer_all qs t n h)
+
+way_most : (q : JointV) (t : ℕ) (side : Bool) (k : classes-Class) → way q t side k ≤ 1
+unfolding way
+way_most q t side k = one_most _
+
+ways_most : (q : JointV) (t : ℕ) (side : Bool) → ways q t side ≤ 8
+ways_most q t side = omega only (way_most q t side Short, way_most q t side Gap, way_most q t side High, way_most q t side Held, way_most q t side HeldPast, way_most q t side Ramp, way_most q t side RampPast, way_most q t side Other)
+
+-- So there are at most 16 for each joint, and the solver is called at most n (16 n + 1) times for n joints.
+pub steps : (qs : List JointV) (t : ℕ) → remaining qs t ≤ 16 * length qs
+unfolding remaining
+steps [] t = omega
+steps (q ∷ qs) t = omega (ways_most q t false, ways_most q t true, steps qs t)

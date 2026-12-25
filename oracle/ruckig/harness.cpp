@@ -10,6 +10,8 @@
 //                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
 //                              id vstate v0 a0 vf af a_max j_max   (velocity control from (v0, a0) to (vf, af))
 //                              id sync n (D v0 a0 vf af v_max a_max j_max) per axis (time-synchronized, many DoF)
+//                              id minimum n t_min (as sync)        (the same with a minimum_duration)
+//                              id cycles n t_min cycle (as sync)   (and Discrete durations of this cycle time)
 //                              id anyposition p0 pf v0 a0 vf af v_max a_max j_max  (a limit may be 0 or inf)
 //                              id anyvelocity v0 a0 vf af a_max j_max
 //                              id joints n (mode control p0 v0 a0 pf vf af v_max a_max j_max) per axis  (mode:
@@ -22,7 +24,7 @@
 //                              id result duration a_peak v_end    (jerk)
 //                              id result duration a_end v_end     (brake, vstate)
 //                              id result duration p_end v_end a_end   (anyposition, anyvelocity)
-//                              id result duration (p_end v_end a_end) per axis (sync)
+//                              id result duration (p_end v_end a_end) per axis (sync, minimum, cycles)
 //                              id result duration (p v a) per axis, at 0, 1/5 .. 4/5 of the duration and 0.5 s after
 //                                its end  (joints)
 //                              id result duration t_limits t_within a_out v_out j_out  (recovery: from when v
@@ -185,20 +187,27 @@ int main(int argc, char** argv) {
         std::string id, kind;
         if (!(in >> id >> kind)) continue;
 
-        if (kind == "sync") {
+        if (kind == "sync" || kind == "minimum" || kind == "cycles") {
             size_t dofs;
             if (!(in >> dofs) || dofs == 0) continue;
+            double least = 0.0, cycle = 0.001;
+            if (kind != "sync" && !(in >> least)) continue;
+            if (kind == "cycles" && !(in >> cycle)) continue;
             std::vector<double> d(dofs), v0(dofs), a0(dofs), vf(dofs), af(dofs),
                 v_max(dofs), a_max(dofs), j_max(dofs);
             bool ok = true;
             for (size_t i = 0; i < dofs; ++i) {
+                std::string jerk;                  // "inf" too: no jerk limit
                 ok = ok && (in >> d[i] >> v0[i] >> a0[i] >> vf[i] >> af[i]
-                               >> v_max[i] >> a_max[i] >> j_max[i]);
+                               >> v_max[i] >> a_max[i] >> jerk);
+                j_max[i] = std::strtod(jerk.c_str(), nullptr);
             }
             if (!ok) continue;
-            ruckig::Ruckig<ruckig::DynamicDOFs> otg(dofs);
+            ruckig::Ruckig<ruckig::DynamicDOFs> otg(dofs, cycle);
             ruckig::InputParameter<ruckig::DynamicDOFs> input(dofs);
             ruckig::Trajectory<ruckig::DynamicDOFs> trajectory(dofs);
+            if (kind != "sync") input.minimum_duration = least;
+            if (kind == "cycles") input.duration_discretization = ruckig::DurationDiscretization::Discrete;
             input.control_interface = ruckig::ControlInterface::Position;
             input.current_position.assign(dofs, 0.0);
             input.current_velocity = v0;

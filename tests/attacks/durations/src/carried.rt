@@ -1,0 +1,108 @@
+#![dialect(Rattle)]
+
+// The wrong programs for one or several joints in tests/attacks/fixed_duration_general, carried into the two duration settings.
+
+use any_joints::step::{Joint, Motion};
+use attack_fixed_duration_general::gaps::{drifts, early, keeps};
+use durations::plan::{cycles, minimum, Answer, Error};
+
+// Another motion of a joint with a jerk limit: `keeps` in 1 s, `drifts` in any other duration.
+#[total]
+fn ignore<level l>(q: Joint, t: u64, p: Motion) -> Motion
+    where l >= 1, logic l
+    requires { specs.Drives t q p }
+    ensures { specs.Drives t q result }
+{
+    if let Joint::Jerky(x) = q {
+        if t == 4607182418800017408 {
+            if let Ok(r) = keeps(x.d, x.u, x.b, x.w, x.f, x.v, x.a, x.j, t) { return Motion::Mix(r); }
+        } else {
+            if let Ok(r) = drifts(x.d, x.u, x.b, x.w, x.f, x.v, x.a, x.j, t) { return Motion::Mix(r); }
+        }
+    }
+    p
+}
+
+// The same if there is one joint only.
+#[total]
+fn first<level l>(joints: &[Joint], t: u64, found: Vec<Motion>) -> Vec<Motion>
+    where l >= 1, logic l
+    requires { specs.Zip1 (specs.Drives t) joints.now found }
+    ensures { specs.Zip1 (specs.Drives t) joints.now result }
+{
+    if joints.len() != 1 { return found; }
+    let p = ignore(joints[0], t, found[0]);
+    let mut out = Vec::new();
+    out.push(p);
+    out
+}
+
+/// Ignores a small change of the speed, with a limit P that is larger than needed.
+#[total]
+pub fn loose<level l>(joints: &[Joint], m: u64) -> Result<Answer, Error>
+    where l >= 1, logic l
+    ensures right { specs.Loose joints.now m result }
+{
+    match minimum(joints, m) {
+        Ok(r) => Ok((r.0, r.1, first(joints, r.1, r.2), r.3)),
+        Err(e) => Err(e),
+    }
+}
+
+/// The same in whole cycles.
+#[total]
+pub fn loose_cycles<level l>(joints: &[Joint], m: u64, c: u64) -> Result<Answer, Error>
+    where l >= 1, logic l
+    ensures right { specs.LooseCycles joints.now m c result }
+{
+    match cycles(joints, m, c) {
+        Ok(r) => Ok((r.0, r.1, first(joints, r.1, r.2), r.3)),
+        Err(e) => Err(e),
+    }
+}
+
+/// Without a minimum: a duration that the solver for one joint refuses.
+#[total]
+pub fn sooner<level l>(joints: &[Joint], m: u64) -> Result<Answer, Error>
+    where l >= 1, logic l
+    ensures right { specs.Loose joints.now m result }
+{
+    if m == 0 && joints.len() == 1 {
+        if let Joint::Jerky(q) = joints[0] {
+            if let Ok(found) = early(&[q]) {
+                let mut out = Vec::new();
+                out.push(Motion::Mix(found.1[0]));
+                return Ok((found.0, found.0, out, 1));
+            }
+        }
+    }
+    minimum(joints, m)
+}
+
+#[test]
+fn it_ignores_the_change_of_speed() {
+    let one = 4607182418800017408;
+    let q = moving_axes_general::solve::Joint { d: 4607182418800017664, u: one, b: 0, w: 4607182418800016896, f: 0, v: one, a: one, j: one };
+    let keeping = |r: Result<Answer, Error>| matches!(r, Ok(x) if x.1 == one && matches!(x.2[0], Motion::Mix((p, 0, (4, 0, 0, 0, 0), (4, 0, 0, 0, 0))) if p == one));
+    assert!(keeping(loose(&[Joint::Jerky(q)], one)));
+    assert!(keeping(loose_cycles(&[Joint::Jerky(q)], one, one)));
+    assert!(!keeping(minimum(&[Joint::Jerky(q)], one)));
+}
+
+#[test]
+fn it_calls_the_middle_whole() {
+    let one = 4607182418800017408;
+    let t = 4620974692658839552;
+    let q = moving_axes_general::solve::Joint { d: 4620962964534810213, u: 4606056518893174784, b: 4602678819172646912, w: 4607182418800016384, f: 0, v: one, a: one, j: one };
+    let whole = |r: Result<Answer, Error>| matches!(r, Ok(x) if x.1 == t && matches!(x.2[0], Motion::Mix((_, _, a, _)) if a.0 == 1));
+    assert!(whole(loose(&[Joint::Jerky(q)], t)));
+    assert!(!whole(minimum(&[Joint::Jerky(q)], t)));
+}
+
+#[test]
+fn it_answers_a_duration_that_is_refused() {
+    let one = 4607182418800017408;
+    let q = moving_axes_general::solve::Joint { d: 4652218415073723648, u: 0, b: 0, w: 0, f: 0, v: one, a: one, j: one };
+    assert!(matches!(sooner(&[Joint::Jerky(q)], 0), Ok(x) if x.1 == 4652227211166744576));
+    assert!(matches!(minimum(&[Joint::Jerky(q)], 0), Ok(x) if x.1 > 4652227211166744576));
+}

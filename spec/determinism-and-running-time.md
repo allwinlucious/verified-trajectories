@@ -350,7 +350,9 @@ pointers and bad codes return at once.
 
 Not reached from the library: `fixed_duration` (searches of up to 126 probes, one of them **inside each probe of
 another**: up to `126 × 126`) and `moving_axes`, two of whose recursions have **no known bound at all**
-([docs](../docs/determinism-and-running-time.md#loops-that-need-a-change)).
+([docs](../docs/determinism-and-running-time.md#loops-that-need-a-change)). `fixed_duration_general` and
+`moving_axes_general` do the same work with known bounds on their own recursions: at most 429 halvings of a limit, and for `n` joints at
+most `16 n` moves of the duration, each a bisection of at most 63 steps ([notes](../rattle/moving_axes_general/NOTES.md#what-is-proved)).
 
 ### The size of the numbers
 

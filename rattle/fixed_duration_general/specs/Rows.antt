@@ -1,0 +1,109 @@
+-- The rows of one direction at a duration, as a function of numbers. The program computes these
+-- functions. Accelerations are three times as large as in the input and times 3 j times as long,
+-- so that the jerk limit is 1 (`prepared`).
+from Rattle.position_jerk_general.specs.Model use also, atleast, back, either, hill, hollow, low_start, oriented, other, Side
+from Rattle.position_jerk_general.specs.Solve use differ, down, floor, hold_word, plain, prepared, switch_word, value
+from Prim.Native.Nat use ℕ, ◌^◌, ◌+◌ as ◌+ℕ◌
+from native.Bool use eqb
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, not, true
+from std.Option use Option, none, some
+
+-- Which length is what the others leave of the duration, then the switches p and z and the two
+-- holds h and k as words. 0: the first hold, 1: the cruise, 2: the second hold. The word of a hold
+-- that is left over is 0.
+abbrev pub Row : Type 0
+Row = ℕ × ℕ × ℕ × ℕ × ℕ
+
+-- Whether t reaches the time of the first level, -f.
+abbrev pub started : Side → ℚ → ℚ → Bool
+started s a t =
+    let e = t + s.4 + s.3 in
+    let g = s.2 - s.1 + s.4 * s.4 in
+    cond (leb g (a * a)) (atleast e (neg (2 // 1)) g) (leb (a * a + g) (a * e))
+
+-- Whether t is at least the time of the level sqrt(hollow), and at most that of -sqrt(hollow).
+-- No motion takes a time strictly between them.
+abbrev pub after : Side → ℚ → Bool
+after s t = atleast (t - (s.3 + s.4)) (neg (2 // 1)) (hollow s.1 s.2 s.3)
+
+abbrev pub before : Side → ℚ → Bool
+before s t = atleast (s.3 + s.4 - t) (neg (2 // 1)) (hollow s.1 s.2 s.3)
+
+-- Whether t is at least the time of the level -sqrt(hollow).
+abbrev pub reached : Side → ℚ → Bool
+reached s t = atleast (t - (s.3 + s.4)) (2 // 1) (hollow s.1 s.2 s.3)
+
+-- The ramps to the speed limit with a cruise.
+abbrev pub cruise : Side → ℚ → ℚ → Row
+cruise s v a = (1, switch_word a (v - s.1), switch_word a (v - s.2), hold_word a (v - s.1), hold_word a (v - s.2))
+
+-- A straight ramp from b to f, which is all there is time for.
+abbrev pub straight : Side → Row
+straight s = (0, plain s.4, 2 ^ 63 +ℕ plain s.4, 0, 0)
+
+-- The level -sqrt(hollow).
+abbrev pub edge : Side → Row
+edge s =
+    let p = plain s.3 in
+    (0, p, down (floor 𝟘 (3 // 1) (1 // 1) (hollow s.1 s.2 s.3)) p s.4, 0, 0)
+
+-- The level that takes the time 2 x: without holds, with the first one, and with both.
+unfoldable pub ramp : Side → ℚ → ℚ → Row
+ramp s v x =
+    let c = s.2 - s.1 in
+    let e = x * x - c in
+    let u = x * x + c in
+    let six = (6 // 1) * x in
+    let p = floor u six 𝟘 𝟘 in
+    (0, p, cond (leb 𝟘 e) (floor e six 𝟘 𝟘) (down (floor (neg e) six 𝟘 𝟘) p s.4), 0, 0)
+
+unfoldable pub held : Side → ℚ → ℚ → Row
+held s a q =
+    let p = plain a in
+    (0, p, cond (leb (a * a) q) (floor (neg a) (3 // 1) (1 // 1) q) (down (floor a (3 // 1) (neg (1 // 1)) q) p s.4), 0, 0)
+
+unfoldable pub flat : ℚ → ℚ → Row
+flat a q = let p = plain a in (0, p, p, 0, floor (q - (4 // 1) * (a * a)) ((6 // 1) * a) 𝟘 𝟘)
+
+-- Whether that level is above the speed limit.
+abbrev pub quick_ramp : Side → ℚ → ℚ → Bool
+quick_ramp s v x =
+    let e = x * x - (s.2 - s.1) in
+    also (leb 𝟘 e) (leb ((4 // 1) * (x * x) * (v - s.2)) (e * e))
+
+abbrev pub quick_held : Side → ℚ → ℚ → ℚ → Bool
+quick_held s v a q = also (leb (a * a) q) (atleast (q + a * a - (v - s.2)) (neg ((2 // 1) * a)) q)
+
+abbrev pub quick_flat : Side → ℚ → ℚ → ℚ → Bool
+quick_flat s v a q = leb v (s.2 + (1 // 2) * q - a * a)
+
+unfoldable pub level : Side → ℚ → ℚ → ℚ → Row
+level s v a t =
+    let τ = t - s.4 + s.3 in
+    let c = s.2 - s.1 in
+    let x = (1 // 2) * τ in
+    let q = a * τ - c in
+    cond (leb τ 𝟘) (straight s)
+      (cond (leb (x * x + c) ((2 // 1) * a * x)) (cond (quick_ramp s v x) (cruise s v a) (ramp s v x))
+        (cond (leb q ((4 // 1) * (a * a))) (cond (quick_held s v a q) (cruise s v a) (held s a q))
+          (cond (quick_flat s v a q) (cruise s v a) (flat a q))))
+
+-- Where t lies: 0 before the first level, 1 between the excluded levels, 2 there too but the time of
+-- the level -sqrt(hollow) is in the step from m to t, and 3 at a level.
+unfoldable pub place : Side → ℚ → ℚ → ℚ → ℕ
+place s a m t =
+    cond (not (started s a t)) 0
+      (cond (either (not (hill s.1 s.2 s.3)) (after s t)) 3
+        (cond (not (low_start s.1 s.2 s.3 s.4)) 1
+          (cond (before s t) 3 (cond (reached s m) 1 2))))
+
+-- The row that goes furthest in the time t, or none if no motion takes a time after m and up to t.
+unfoldable pub furthest : Side → ℚ → ℚ → ℚ → ℚ → Option Row
+furthest s v a m t =
+    let n = place s a m t in
+    cond (eqb n 3) (some (level s v a t)) (cond (eqb n 2) (some (edge s)) none)
+
+-- A row read backwards: the second hold is the one that is left over.
+abbrev pub turn : Bool → Row → Row
+turn t (n, p, z, h, k) = cond t (cond (eqb n 0) 2 n, z, p, k, h) (n, p, z, h, k)

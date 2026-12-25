@@ -1,0 +1,126 @@
+-- A sound row as a motion, driven from its start or, read backwards, from its end.
+from Rattle.position_jerk_general.specs.Lemmas.Attain use Calm
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Drive use cruised, drive_cruised, drive_straight, Ends, straight, W
+from Rattle.position_jerk_general.specs.Lemmas.Rounding use covers, Within
+from Rattle.position_jerk_general.specs.Lemmas.Settle use displacement, start_speed
+from Rattle.position_jerk_general.specs.Lemmas.Sound use Error, Long, Sound, Top
+from Rattle.position_jerk_general.specs.Motion use Follows
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use square_nonneg
+from reals.Rational.Rat use ◌//◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- Close to the state wanted at the end: exact in the acceleration, within tol v in the
+-- speed, and within tol v (T + g) in the position.
+abbrev pub Close : (d w f k m : ℝ) → ℝ → ℝ → ℝ → Type 1
+Close d w f k m x u b = Within m (x - d) × Within k (u - w) × (b ≡ f)
+
+-- The two lists of phases of a row, for a cruise of length 0 and for any other.
+abbrev pub Driven : (u b w f d v a k m P Z H K C : ℝ) → Type 1
+Driven u b w f d v a k m P Z H K C =
+    (C ≡ 𝟘 → Follows v a (straight v a b f P Z H K) 𝟘 u b (Close d w f k m))
+    × (𝟘 ≤ P → 𝟘 ≤ Z → Follows v a (cruised v a b f P Z H K C) 𝟘 u b (Close d w f k m))
+
+mod _ (w l r b f v a e g t P Z H K C : ℝ) (v0 : 𝟘 ≤ v) (e0 : 𝟘 ≤ e) (g0 : 𝟘 ≤ g)
+      (cb : Calm (start_speed l b) b v a) (cf : Calm (start_speed r f) (neg f) v a)
+      (sb : (b ≤ 𝟘) ⊎ (𝟘 ≤ b)) (sf : (f ≤ 𝟘) ⊎ (𝟘 ≤ f)) (sz : (Z ≤ 𝟘) ⊎ (𝟘 ≤ Z))
+      (sound : Sound w l r b f v a e g t P Z H K C) where
+
+  abbrev k : ℝ
+  k = rat (512 // 1) * (e * v)
+
+  abbrev T : ℝ
+  T = Long b f P Z H K C
+
+  abbrev E : ℝ
+  E = Error l r P Z H K
+
+  ev0 : 𝟘 ≤ e * v
+  ev0 = times_nonneg _ _ e0 v0
+
+  T0 : 𝟘 ≤ T
+  T0 = lin (sound.0 & sound.3 & sound.4 & sound.6 & sound.7 & sound.8) (reify atom) unfold follows in tt
+
+  aP : neg a ≤ P
+  aP = lin (sound.3 & sound.5) (reify atom) unfold follows in tt
+
+  aZ : neg a ≤ Z
+  aZ = lin (sound.3 & sound.2) (reify atom) unfold follows in tt
+
+  abbrev δ : ℝ
+  δ = rat (161 // 1) * (e * v)
+
+  δ0 : 𝟘 ≤ δ
+  δ0 = lin ev0 (reify atom) unfold follows in tt
+
+  mv : v + δ ≤ v + k
+  mv = lin ev0 (reify atom) unfold follows in tt
+
+  -- What the row covers, up to the error of the speed at its end.
+  far : Within (rat (342 // 1) * (e * v) * (T + g)) (covers l (r + E) P H Z K C + f * E - w)
+  far = sound.12
+
+  Eg : Within (δ * (T + g)) (E * T)
+  Eg = (lin (sound.10.0 ✕ T0 & δ0 ✕ g0) (reify atom) unfold follows in tt, lin (sound.10.1 ✕ T0 & δ0 ✕ g0) (reify atom) unfold follows in tt)
+
+  more : 𝟘 ≤ (e * v) * (T + g)
+  more = times_nonneg _ _ ev0 (lin (T0 & g0) (reify atom) unfold follows in tt)
+
+  pub forward : Driven (start_speed l b) b (start_speed r f) f (displacement w l r b f) (v + k) a k (k * (T + g)) P Z H K C
+  forward =
+      let shape : ((𝟘 ≤ P) × (𝟘 ≤ Z)) ⊎ ((Z ≤ 𝟘) × (K ≡ 𝟘)) ⊎ ((P ≤ 𝟘) × (H ≡ 𝟘)) = elim sound.9 [
+          | inl z0 ↦ inl (sound.1, z0)
+          | inr (_, k0) ↦ elim sz [ | inl zn ↦ inr (inl (zn, k0)) | inr z0 ↦ inl (sound.1, z0) ]
+        ] in
+      let u = start_speed l b in
+      let m = start_speed r f in
+      let top : 𝟘 ≤ P → 𝟘 ≤ Z → u - ½ * b * b + P * (P + H) ≤ v + k = λ _ z0. lin (sound.11 z0 & ev0) (reify atom) unfold follows in tt in
+      let last : W (v + k) a v δ u b m f P Z H K C mv δ0 cb cf sound.0 sound.2 aP sound.3 sound.4 sound.5 aZ sound.6 sound.7 sound.8 shape top sb sf ≡ m + E
+        = ring (reify atom) (unfold alike in tt) in
+      let near1 = lin (sound.10.0 & of_≡ last) (reify atom) unfold follows in tt in
+      let near2 = lin (sound.10.1 & of_≡ last) (reify atom) unfold follows in tt in
+      let ends = Ends (v + k) a v δ u b m f P Z H K C mv δ0 cb cf sound.0 sound.2 aP sound.3 sound.4 sound.5 aZ sound.6 sound.7 sound.8 shape top sb sf near1 near2 in
+      let gap : ends - displacement w l r b f ≡ covers l (r + E) P H Z K C + f * E - w = ring (reify atom) (unfold alike in tt) in
+      let done : Close (displacement w l r b f) m f k (k * (T + g)) ends (W (v + k) a v δ u b m f P Z H K C mv δ0 cb cf sound.0 sound.2 aP sound.3 sound.4 sound.5 aZ sound.6 sound.7 sound.8 shape top sb sf) f =
+        ((lin (far.0 & of_≡ gap & more) (reify atom) unfold follows in tt, lin (far.1 & of_≡ gap & more) (reify atom) unfold follows in tt),
+         (lin (sound.10.0 & of_≡ last & ev0) (reify atom) unfold follows in tt, lin (sound.10.1 & of_≡ last & ev0) (reify atom) unfold follows in tt), refl) in
+      (drive_straight (v + k) a v δ u b m f P Z H K C mv δ0 cb cf sound.0 sound.2 aP sound.3 sound.4 sound.5 aZ sound.6 sound.7 sound.8 shape top sb sf near1 near2 (Close (displacement w l r b f) m f k (k * (T + g))) done,
+       drive_cruised (v + k) a v δ u b m f P Z H K C mv δ0 cb cf sound.0 sound.2 aP sound.3 sound.4 sound.5 aZ sound.6 sound.7 sound.8 shape top sb sf near1 near2 (Close (displacement w l r b f) m f k (k * (T + g))) done)
+
+  pub backward : Driven (start_speed r f) (neg f) (start_speed l b) (neg b) (displacement w r l (neg f) (neg b)) (v + k) a k (k * (T + g)) Z P K H C
+  backward =
+      let shape : ((𝟘 ≤ Z) × (𝟘 ≤ P)) ⊎ ((P ≤ 𝟘) × (H ≡ 𝟘)) ⊎ ((Z ≤ 𝟘) × (K ≡ 𝟘)) = elim sound.9 [
+          | inl z0 ↦ inl (z0, sound.1)
+          | inr (_, k0) ↦ elim sz [ | inl zn ↦ inr (inr (zn, k0)) | inr z0 ↦ inl (z0, sound.1) ]
+        ] in
+      let u = start_speed r f in
+      let m = start_speed l b in
+      let β = neg f in
+      let φ = neg b in
+      let nn : b ≡ neg φ = ring (reify atom) (unfold alike in tt) in
+      let cf' : Calm m (neg φ) v a = subst (λ q. Calm m q v a) nn cb in
+      let bP = sound.4 in
+      let PZ : 𝟘 ≤ Z + P = lin sound.3 (reify atom) unfold follows in tt in
+      let fZ : neg φ ≤ P = lin sound.0 (reify atom) unfold follows in tt in
+      let sb' : (β ≤ 𝟘) ⊎ (𝟘 ≤ β) = elim sf [ | inl h ↦ inr (lin h (reify atom) unfold follows in tt) | inr h ↦ inl (lin h (reify atom) unfold follows in tt) ] in
+      let sf' : (φ ≤ 𝟘) ⊎ (𝟘 ≤ φ) = elim sb [ | inl h ↦ inr (lin h (reify atom) unfold follows in tt) | inr h ↦ inl (lin h (reify atom) unfold follows in tt) ] in
+      let top : 𝟘 ≤ Z → 𝟘 ≤ P → u - ½ * β * β + Z * (Z + K) ≤ v + k = λ z0 _. lin (sound.11 z0 & sound.10.0 & ev0) (reify atom) unfold follows in tt in
+      let last : W (v + k) a v δ u β m φ Z P K H C mv δ0 cf cf' bP sound.5 aZ PZ fZ sound.2 aP sound.7 sound.6 sound.8 shape top sb' sf' ≡ m - E
+        = ring (reify atom) (unfold alike in tt) in
+      let near1 = lin (sound.10.1 & of_≡ last) (reify atom) unfold follows in tt in
+      let near2 = lin (sound.10.0 & of_≡ last) (reify atom) unfold follows in tt in
+      let ends = Ends (v + k) a v δ u β m φ Z P K H C mv δ0 cf cf' bP sound.5 aZ PZ fZ sound.2 aP sound.7 sound.6 sound.8 shape top sb' sf' near1 near2 in
+      let D = displacement w r l β φ in
+      let gap : ends - D ≡ covers l (r + E) P H Z K C + f * E - w - E * T = ring (reify atom) (unfold alike in tt) in
+      let done : Close D m φ k (k * (T + g)) ends (W (v + k) a v δ u β m φ Z P K H C mv δ0 cf cf' bP sound.5 aZ PZ fZ sound.2 aP sound.7 sound.6 sound.8 shape top sb' sf') φ =
+        ((lin (far.0 & of_≡ gap & more & Eg.1) (reify atom) unfold follows in tt, lin (far.1 & of_≡ gap & more & Eg.0) (reify atom) unfold follows in tt),
+         (lin (sound.10.1 & of_≡ last & ev0) (reify atom) unfold follows in tt, lin (sound.10.0 & of_≡ last & ev0) (reify atom) unfold follows in tt), refl) in
+      (drive_straight (v + k) a v δ u β m φ Z P K H C mv δ0 cf cf' bP sound.5 aZ PZ fZ sound.2 aP sound.7 sound.6 sound.8 shape top sb' sf' near1 near2 (Close D m φ k (k * (T + g))) done,
+       drive_cruised (v + k) a v δ u β m φ Z P K H C mv δ0 cf cf' bP sound.5 aZ PZ fZ sound.2 aP sound.7 sound.6 sound.8 shape top sb' sf' near1 near2 (Close D m φ k (k * (T + g))) done)

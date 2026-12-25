@@ -1,0 +1,72 @@
+-- The published contract refuses the answers of the wrong planners.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from Rattle.durations.specs use Can, Cycle, Cycles, Each1, F, JointV, last, lasting, Minimum, MotionV, value
+from Rattle.any_joints.types use Jerky
+from Rattle.durations.types use plan-Error, TrajectoryDuration
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F0
+from Rattle.position_jerk_general.specs.Motion use Motion, Primitive
+from RattleFloats.Proofs.Real use rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Err, Ok, List, [], ◌∷◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ◌//◌, ◌≤◌ as ◌≼◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- `patient`: no answer is a word later than a duration that is possible.
+pub no_later : (qs : List JointV) (m k t n : ℕ) (ps : List MotionV) → Minimum qs m (Ok (k, t, ps, n))
+    → (T : ℝ) → F m ≤ T → Each1 (Can T) qs → (i : ℕ) → i ≪ t → T ≤ F i → ⊥
+no_later qs m k t n ps (_, _, _, _, _, _, shortest, _, _, _) T from all i less le = shortest T from all i less le
+
+-- `hasty`: no answer is shorter than the minimum.
+pub no_earlier : (qs : List JointV) (m k t n : ℕ) (ps : List MotionV) → Minimum qs m (Ok (k, t, ps, n)) → value m ≼ value t
+no_earlier qs m k t n ps (_, _, _, _, least, _, _, _, _, _) = least
+
+-- `slack_cycles`: no number of cycles is more than one that is possible.
+pub no_more : (qs : List JointV) (m c k t n : ℕ) (ps : List MotionV) → Cycles qs m c (Ok (k, t, ps, n))
+    → (i : ℕ) → value m ≼ lasting i c → Each1 (Can (real (lasting i c))) qs → k ≦ i
+no_more qs m c k t n ps (_, _, _, _, _, _, _, fewest, _, _, _) i from all =
+    omega (λ (less : i ≪ k). fewest i less from all)
+
+-- `refuses`: no refusal if a duration is possible.
+pub no_refusal : (qs : List JointV) (m : ℕ) → Minimum qs m (Err TrajectoryDuration)
+    → (T : ℝ) → F m ≤ T → Each1 (Can T) qs → (i : ℕ) → i ≦ last → T ≤ F i → ⊥
+no_refusal qs m (_, _, none) T from all i top le = none T from all i omega le
+
+-- ---- A joint at rest at its target: every duration is possible, so the minimum itself is the only answer.
+
+flat : (T : ℝ) → Primitive T (λ _. 𝟘) (λ _. 𝟘)
+flat T x y x0 xy yT w m b below =
+    let low = below x (≤_refl x) xy in
+    let high = below y xy (≤_refl y) in
+    let wide : 𝟘 ≤ y - x = lin xy (reify atom) unfold follows in tt in
+    lin (wide ✕ low & wide ✕ high) (reify atom) unfold follows in tt
+
+pub still : (v a j : ℕ) → 𝟘 ≤ F v → 𝟘 ≤ F a → 𝟘 ≤ F j → (T : ℝ) → 𝟘 ≤ T → Can T (Jerky (0, 0, 0, 0, 0, v, a, j))
+still v a j v0 a0 j0 T T0 =
+    subst (λ z. Motion z z z z z (F v) (F a) (F j) T) (sym F0)
+      ((λ _. 𝟘), (λ _. 𝟘), (λ _. 𝟘), T0, refl, refl, refl, refl, ring (reify atom) (unfold alike in tt),
+        (λ s _ _. (lin a0 (reify atom) unfold follows in tt, a0, lin v0 (reify atom) unfold follows in tt, v0)),
+        (λ s q _ sq _.
+          let gap : 𝟘 ≤ q - s = lin sq (reify atom) unfold follows in tt in
+          (lin (j0 ✕ gap) (reify atom) unfold follows in tt, lin (j0 ✕ gap) (reify atom) unfold follows in tt)),
+        flat T, flat T)
+
+abbrev home : (v a j : ℕ) → List JointV
+home v a j = Jerky (0, 0, 0, 0, 0, v, a, j) ∷ []
+
+resting : (v a j : ℕ) → 𝟘 ≤ F v → 𝟘 ≤ F a → 𝟘 ≤ F j → (T : ℝ) → 𝟘 ≤ T → Each1 (Can T) (home v a j)
+resting v a j v0 a0 j0 T T0 = (still v a j v0 a0 j0 T T0, record { lower = tt })
+
+-- So an answer of 7000 s, or any other word after the minimum, is refused for this joint.
+pub at_once : (v a j m k t n : ℕ) (ps : List MotionV) → 𝟘 ≤ F v → 𝟘 ≤ F a → 𝟘 ≤ F j → 𝟘 ≤ F m
+    → Minimum (home v a j) m (Ok (k, t, ps, n)) → t ≦ m
+at_once v a j m k t n ps v0 a0 j0 m0 answer =
+    omega (λ (late : m ≪ t). no_later (home v a j) m k t n ps answer (F m) (≤_refl _) (resting v a j v0 a0 j0 (F m) m0) m late (≤_refl _))
+
+pub possible_at_once : (v a j m : ℕ) → 𝟘 ≤ F v → 𝟘 ≤ F a → 𝟘 ≤ F j → 𝟘 ≤ F m → m ≦ last
+    → Minimum (home v a j) m (Err TrajectoryDuration) → ⊥
+possible_at_once v a j m v0 a0 j0 m0 top answer =
+    no_refusal (home v a j) m answer (F m) (≤_refl _) (resting v a j v0 a0 j0 (F m) m0) m top (≤_refl _)

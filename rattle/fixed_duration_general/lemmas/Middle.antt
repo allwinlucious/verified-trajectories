@@ -1,0 +1,255 @@
+-- The middle of a motion is a problem of the solver: its numbers are those that the program computes, and one call is right.
+from Rattle.fixed_duration_general.specs.Contract use Duration, falls, Fits, Judged, mid_from, mid_time, mid_to, mid_way, OfMiddle, Only
+from Rattle.fixed_duration_general.specs.Rows use Row
+from Rattle.fixed_duration_general.specs.Solve use Core, core, middle, size as size_, solve
+from Rattle.fixed_duration_general.specs.Lemmas.Before use only_steps
+from Rattle.fixed_duration_general.specs.Lemmas.Halved use size_is
+from Rattle.fixed_duration_general.specs.Lemmas.Total use right
+from Rattle.fixed_duration_general.types use solve-Reason
+from RattleGenerated.Prelude use Result
+from Rattle.position_jerk_general.specs.Contract use Inputs, real, signed
+from Rattle.position_jerk_general.specs.Motion use distance
+from Rattle.position_jerk_general.specs.Solve use value
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by, negq, 𝕣
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F, F0
+from Rattle.position_jerk_general.specs.Lemmas.Input use inside, ranged, turning
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, which
+from Rattle.position_jerk_general.specs.Lemmas.Whole use Ranged, Turning
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from native.Rat use mul-inv_of_pos, ≤_antisymm as antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, rat-lt, ≤_antisymm, ≤_of_<
+from reals.Rational.Rat use ℚ, inv as qinv, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from reals.Solver.Order use abs-≤, mul_cancel, neg-≤-abs, ≤-abs
+from Prim.Native.Nat use ℕ, ◌^◌, ◌<◌ as ◌≪◌
+from std.Bool use Bool, cond, false, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- Two fractions that are the same real number.
+same_rat : (x y : ℚ) → 𝕣 x ≡ 𝕣 y → x ≡ y
+same_rat x y e = antisymm x y (rat_reflects x y (lin (of_≡ e) (reify atom) unfold follows in tt)) (rat_reflects y x (lin (of_≡ e) (reify atom) unfold follows in tt))
+
+-- The size of a number and its sign.
+pub sized : (b : ℕ) (J : ℝ) → (abs (F b) * abs (F b) ≡ F b * F b) × (signed (falls b) J * abs (F b) ≡ J * F b)
+sized b J = elim (which (leb Q0 (value b))) [
+    | inl h ↦
+      let e : abs (F b) ≡ F b = ≤_antisymm _ _ (abs-≤ ℝ_algebra _ _ (≤_refl _) (lin (leb_true _ _ h) (reify atom) unfold follows in tt)) (≤-abs ℝ_algebra (F b)) in
+      (ap (λ q. q * q) e, ap (λ q. signed (not q) J * abs (F b)) h ∙ ap (λ q. J * q) e)
+    | inr h ↦
+      let e : abs (F b) ≡ neg (F b) = ≤_antisymm _ _ (abs-≤ ℝ_algebra _ _ (lin (≤_of_< _ _ (leb_false _ _ h)) (reify atom) unfold follows in tt) (≤_refl _)) (neg-≤-abs ℝ_algebra (F b)) in
+      (ap (λ q. q * q) e ∙ ring (reify atom) (unfold alike in tt),
+       ap (λ q. signed (not q) J * abs (F b)) h ∙ ap (λ q. neg J * q) e ∙ ring (reify atom) (unfold alike in tt))
+  ]
+
+pub abs0 : (x : ℝ) → 𝟘 ≤ abs x
+abs0 x = lin (neg-≤-abs ℝ_algebra x & ≤-abs ℝ_algebra x) (reify atom) unfold follows in tt
+
+-- What the two end ramps cover, without the signs.
+pub opened : (u : ℝ) (b : ℕ) (J i : ℝ) → J * i ≡ 𝟙
+    → distance u (F b) (neg (signed (falls b) J)) (i * abs (F b)) ≡ u * (i * abs (F b)) + rat (1 // 3) * (F b * F b * F b) * (i * i)
+opened u b J i ji =
+    let (sq, sg) = sized b J in
+    let B = F b in
+    let A = abs B in
+    let S = signed (falls b) J in
+    to_≡ (lin (multiple (rat (1 // 2) * B * (i * i)) (of_≡ sq) & multiple (neg (rat (1 // 6) * (i * i * i) * (A * A))) (of_≡ sg)
+      & multiple (neg (rat (1 // 6) * (i * i * i) * J * B)) (of_≡ sq) & multiple (neg (rat (1 // 6) * (i * i) * B * B * B)) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+pub closed : (w : ℝ) (f : ℕ) (J i : ℝ) → J * i ≡ 𝟙
+    → distance (mid_to w f i) 𝟘 (signed (falls f) J) (i * abs (F f)) ≡ w * (i * abs (F f)) - rat (1 // 3) * (F f * F f * F f) * (i * i)
+closed w f J i ji =
+    let (sq, sg) = sized f J in
+    let E = F f in
+    let A = abs E in
+    to_≡ (lin (multiple (neg (rat (1 // 2) * E * (i * i))) (of_≡ sq) & multiple (rat (1 // 6) * (i * i * i) * (A * A)) (of_≡ sg)
+      & multiple (rat (1 // 6) * (i * i * i) * J * E) (of_≡ sq) & multiple (rat (1 // 6) * (i * i) * E * E * E) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+-- Two inverses are the same.
+one_inv : (J x y : ℝ) → J * x ≡ 𝟙 → J * y ≡ 𝟙 → x ≡ y
+one_inv J x y ex ey = to_≡ (lin (multiple y (of_≡ ex) & multiple (neg x) (of_≡ ey)) (reify atom) unfold follows in tt)
+
+-- A number is at least 0 and its own size, or at most 0 and its size is the opposite.
+abbrev Sided : ℝ → ℝ → Type 1
+Sided b c = ((𝟘 ≤ b) × (c ≡ b)) ⊎ ((b ≤ 𝟘) × (c ≡ neg b))
+
+sided : (b : ℕ) → Sided (F b) (abs (F b))
+sided b = elim (which (leb Q0 (value b))) [
+    | inl h ↦ let b0 = leb_true _ _ h in
+      inl (b0, ≤_antisymm _ _ (abs-≤ ℝ_algebra _ _ (≤_refl _) (lin b0 (reify atom) unfold follows in tt)) (≤-abs ℝ_algebra (F b)))
+    | inr h ↦ let b0 = ≤_of_< _ _ (leb_false _ _ h) in
+      inr (b0, ≤_antisymm _ _ (abs-≤ ℝ_algebra _ _ (lin b0 (reify atom) unfold follows in tt) (≤_refl _)) (neg-≤-abs ℝ_algebra (F b)))
+  ]
+
+-- The speed without the end acceleration is within the limit.
+freed : (u b c v j i : ℝ) → j * i ≡ 𝟙 → 𝟘 ≤ i → Turning u b v j → (neg v ≤ u) × (u ≤ v) → Sided b c
+    → (neg v ≤ u + rat (1 // 2) * (i * (b * c))) × (u + rat (1 // 2) * (i * (b * c)) ≤ v)
+freed u b c v j i ji i0 turn uv (inl (b0, e)) =
+    let ibb = times_nonneg _ _ i0 (times_nonneg _ _ b0 b0) in
+    (lin (uv.0 & ibb & multiple (rat (1 // 2) * i * b) (of_≡ e)) (reify atom) unfold follows in tt,
+     lin (i0 ✕ turn.0 b0 & multiple (rat (1 // 2) * i * b) (of_≡ e) & multiple (u - v) (of_≡ ji)) (reify atom) unfold follows in tt)
+freed u b c v j i ji i0 turn uv (inr (b0, e)) =
+    let n0 : 𝟘 ≤ neg b = lin b0 (reify atom) unfold follows in tt in
+    let ibb = times_nonneg _ _ i0 (times_nonneg _ _ n0 n0) in
+    (lin (i0 ✕ turn.1 b0 & multiple (rat (1 // 2) * i * b) (of_≡ e) & multiple (u + v) (of_≡ ji)) (reify atom) unfold follows in tt,
+     lin (uv.1 & ibb & multiple (rat (1 // 2) * i * b) (of_≡ e)) (reify atom) unfold follows in tt)
+
+low_pos : 𝟘 {R = ℝ} < rat (4722366482869645 // 4722366482869645213696)
+unfolding ◌//◌ leb
+low_pos = leb_false (4722366482869645 // 4722366482869645213696) Q0 refl
+
+mod _ (d u b w f v a j t : ℕ) (ok : Inputs d u b w f v a j) (dur : Duration t) where
+
+  abbrev J : ℝ
+  J = F j
+
+  jp : 𝟘 < J
+  jp = less_by _ _ _ _ low_pos (lin (ranged j ok.10).0 (reify atom) unfold follows in tt)
+
+  abbrev iq : ℚ
+  iq = qinv (value j)
+
+  abbrev I : ℝ
+  I = 𝕣 iq
+
+  jI : J * I ≡ 𝟙
+  jI = sym (rat-mul (value j) iq) ∙ ap 𝕣 (mul-inv_of_pos (value j) ((rat-lt ℝ Q0 (value j)).1 jp))
+
+  pub inverse0 : (i : ℝ) → J * i ≡ 𝟙 → 𝟘 ≤ i
+  inverse0 i ji = mul_cancel ℝ_algebra 𝟘 i J (λ bad. not-lt_of_≤ _ _ bad jp) (lin (of_≡ ji) (reify atom) unfold follows in tt)
+
+  tu : Turning (F u) (F b) (F v) J
+  tu = turning (value u) (value b) (value v) (value j) ok.15
+  tw : Turning (F w) (neg (F f)) (F v) J
+  tw = subst (λ q. Turning (F w) q (F v) J) (negq (value f)) (turning (value w) (qneg (value f)) (value v) (value j) ok.16)
+
+  -- The speeds at the ends of the middle are within the limit.
+  pub from_in : (i : ℝ) → J * i ≡ 𝟙 → (neg (F v) ≤ mid_from (F u) b i) × (mid_from (F u) b i ≤ F v)
+  from_in i ji = freed (F u) (F b) (abs (F b)) (F v) J i ji (inverse0 i ji) tu (inside u v ok.11) (sided b)
+
+  pub to_in : (i : ℝ) → J * i ≡ 𝟙 → (neg (F v) ≤ mid_to (F w) f i) × (mid_to (F w) f i ≤ F v)
+  to_in i ji =
+      let turned : Sided (neg (F f)) (abs (F f)) = elim (sided f) [
+          | inl (h, e) ↦ inr (lin h (reify atom) unfold follows in tt, e ∙ ring (reify atom) (unfold alike in tt))
+          | inr (h, e) ↦ inl (lin h (reify atom) unfold follows in tt, e)
+        ] in
+      let h = freed (F w) (neg (F f)) (abs (F f)) (F v) J i ji (inverse0 i ji) tw (inside w v ok.12) turned in
+      (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt)
+
+  -- The numbers of the middle as fractions.
+  abbrev bs : ℚ
+  bs = size_ (value b)
+  abbrev fs : ℚ
+  fs = size_ (value f)
+  abbrev Um : ℚ
+  Um = value u ⊞ (1 // 2) ⊠ (iq ⊠ (value b ⊠ bs))
+  abbrev Wm : ℚ
+  Wm = value w ⊟ (1 // 2) ⊠ (iq ⊠ (value f ⊠ fs))
+  abbrev Tm : ℚ
+  Tm = value t ⊟ iq ⊠ (bs ⊞ fs)
+  abbrev Dm : ℚ
+  Dm = value d ⊟ (value u ⊠ (iq ⊠ bs) ⊞ (1 // 3) ⊠ (value b ⊠ value b ⊠ value b) ⊠ (iq ⊠ iq))
+      ⊟ (value w ⊠ (iq ⊠ fs) ⊟ (1 // 3) ⊠ (value f ⊠ value f ⊠ value f) ⊠ (iq ⊠ iq))
+
+  eb : 𝕣 bs ≡ abs (F b)
+  eb = size_is (value b)
+  ef : 𝕣 fs ≡ abs (F f)
+  ef = size_is (value f)
+
+  abbrev B : ℝ
+  B = F b
+  abbrev E : ℝ
+  E = F f
+
+  eU : 𝕣 Um ≡ mid_from (F u) b I
+  eU = simp (rat-add, rat-mul) (ap (λ q. F u + rat (1 // 2) * (I * (B * q))) eb)
+  eW : 𝕣 Wm ≡ mid_to (F w) f I
+  eW = simp (rat-sub, rat-mul) (ap (λ q. F w - rat (1 // 2) * (I * (E * q))) ef)
+  eT : 𝕣 Tm ≡ mid_time b f I (F t)
+  eT = simp (rat-sub, rat-add, rat-mul) (ap (λ q. F t - I * (q + 𝕣 fs)) eb ∙ ap (λ q. F t - I * (abs B + q)) ef)
+
+  eD' : 𝕣 Dm ≡ F d - (F u * (I * abs B) + rat (1 // 3) * (B * B * B) * (I * I)) - (F w * (I * abs E) - rat (1 // 3) * (E * E * E) * (I * I))
+  eD' = simp (rat-sub, rat-add, rat-mul) (to_≡ (lin (multiple (neg (F u * I)) (of_≡ eb) & multiple (neg (F w * I)) (of_≡ ef)) (reify atom) unfold follows in tt))
+
+  eD : 𝕣 Dm ≡ mid_way (F d) (F u) b (F w) f J I
+  eD = eD' ∙ to_≡ (lin (of_≡ (opened (F u) b J I jI) & of_≡ (closed (F w) f J I jI)) (reify atom) unfold follows in tt)
+
+  abbrev c : Core
+  c = core (value d) (value u) (value b) (value w) (value f) (value j) (value t)
+
+  -- With the jerk limit in them, they are the numbers that the program computes.
+  y_is : (6 // 1) ⊠ (value j ⊠ value j ⊠ Dm) ≡ c.0
+  unfolding core
+  y_is = same_rat _ _ (simp (rat-sub, rat-add, rat-mul) (to_≡ (lin
+      (multiple (neg (rat (6 // 1) * J * F u * 𝕣 bs)) (of_≡ jI) & multiple (neg (rat (6 // 1) * J * F w * 𝕣 fs)) (of_≡ jI)
+        & multiple (neg (rat (2 // 1) * (B * B * B) * (J * I + 𝟙))) (of_≡ jI) & multiple (rat (2 // 1) * (E * E * E) * (J * I + 𝟙)) (of_≡ jI)) (reify atom) unfold follows in tt)))
+
+  x_is : value j ⊠ Um ≡ c.1
+  unfolding core
+  x_is = same_rat _ _ (simp (rat-add, rat-mul) (to_≡ (lin (multiple (rat (1 // 2) * B * 𝕣 bs) (of_≡ jI)) (reify atom) unfold follows in tt)))
+
+  z_is : value j ⊠ Wm ≡ c.2
+  unfolding core
+  z_is = same_rat _ _ (simp (rat-sub, rat-mul) (to_≡ (lin (multiple (neg (rat (1 // 2) * E * 𝕣 fs)) (of_≡ jI)) (reify atom) unfold follows in tt)))
+
+  e_is : value j ⊠ Tm ≡ c.3
+  unfolding core
+  e_is = same_rat _ _ (simp (rat-sub, rat-add, rat-mul) (to_≡ (lin (multiple (neg (𝕣 bs + 𝕣 fs)) (of_≡ jI)) (reify atom) unfold follows in tt)))
+
+  pub some_inverse : (i : ℝ) × (J * i ≡ 𝟙)
+  some_inverse = (I, jI)
+
+  -- The jerk limit times the duration of the middle.
+  pub span_is : (i : ℝ) → J * i ≡ 𝟙 → 𝕣 c.3 ≡ J * mid_time b f i (F t)
+  span_is i ji = ap 𝕣 (sym e_is) ∙ rat-mul (value j) Tm ∙ ap (λ q. J * q) (eT ∙ ap (λ q. mid_time b f q (F t)) (one_inv J I i jI ji))
+
+  -- The duration of the middle, when the program finds that it is not below 0.
+  mod _ (pos : Q0 ≼ c.3) where
+
+    Tm0 : 𝟘 ≤ 𝕣 Tm
+    Tm0 = mul_cancel ℝ_algebra 𝟘 (𝕣 Tm) J (λ bad. not-lt_of_≤ _ _ bad jp)
+        (lin (rat_mono _ _ pos & of_≡ (ap 𝕣 e_is) & of_≡ (rat-mul (value j) Tm)) (reify atom) unfold follows in tt)
+
+    pub mid_time0 : (i : ℝ) → J * i ≡ 𝟙 → 𝟘 ≤ mid_time b f i (F t)
+    mid_time0 i ji = subst (λ q. 𝟘 ≤ mid_time b f q (F t)) (one_inv J I i jI ji) (subst (λ q. 𝟘 ≤ q) eT Tm0)
+
+    Tm7 : 𝕣 Tm ≤ rat (7000 // 1)
+    Tm7 = lin (of_≡ eT & (inverse0 I jI) ✕ abs0 B & (inverse0 I jI) ✕ abs0 E & rat_mono _ _ dur.2) (reify atom) unfold follows in tt
+
+    mod _ (p : ℕ) (p64 : p ≪ 2 ^ 64) (fits : Fits 0 0 a p) where
+
+      -- Both ends without acceleration turn nowhere.
+      calm : (x : ℝ) → (neg (F v) ≤ x) × (x ≤ F v) → (y : ℝ) → y ≡ 𝟘 → Turning x y (F v) J
+      calm x h y e =
+          let j0 = ≤_of_< _ _ jp in
+          subst (λ q. Turning x q (F v) J) (sym e) (λ z. lin (j0 ✕ h.1) (reify atom) unfold follows in tt, λ z. lin (j0 ✕ h.0) (reify atom) unfold follows in tt)
+
+      in_zero : (neg (F p) ≤ F 0) × (F 0 ≤ F p)
+      in_zero = inside 0 p fits.2
+
+      asked : Judged (𝕣 Dm) (𝕣 Um) (F 0) (𝕣 Wm) (F 0) (F v) (F p) J (𝕣 Tm) (Only (𝕣 Tm))
+        (solve ((6 // 1) ⊠ (value j ⊠ value j ⊠ Dm)) (value j ⊠ Um) (value 0) (value j ⊠ Wm) (value 0) (value v) (value p) (value j) (value j ⊠ Tm) (value j ⊠ Tm))
+      asked =
+          let hu = subst (λ q. (neg (F v) ≤ q) × (q ≤ F v)) (sym eU) (from_in I jI) in
+          let hw = subst (λ q. (neg (F v) ≤ q) × (q ≤ F v)) (sym eW) (to_in I jI) in
+          right Dm Um Wm 0 0 v p j omega omega p64 (ranged v ok.8)
+            (rat_mono _ _ fits.0, less_by _ _ _ _ (ranged a ok.9).1 (lin (rat_mono _ _ fits.1) (reify atom) unfold follows in tt))
+            (ranged j ok.10) hu hw in_zero in_zero (calm _ hu _ F0) (calm _ hw _ (to_≡ (lin (of_≡ F0) (reify atom) unfold follows in tt)))
+            Tm Tm (Only (𝕣 Tm)) (only_steps Tm Tm0) Tm0 Tm7
+
+      solved : solve ((6 // 1) ⊠ (value j ⊠ value j ⊠ Dm)) (value j ⊠ Um) (value 0) (value j ⊠ Wm) (value 0) (value v) (value p) (value j) (value j ⊠ Tm) (value j ⊠ Tm)
+          ≡ middle c v p j
+      solved n = solve (y_is n) (x_is n) (value 0) (z_is n) (value 0) (value v) (value p) (value j) (e_is n) (e_is n)
+
+      -- One call for the middle.
+      pub middle_right : OfMiddle (λ d' u' b' w' f' v' a' j' T S. Judged d' u' b' w' f' v' a' j' T S (middle c v p j)) d u b w f v p j t
+      middle_right i ji =
+          let e = one_inv J I i jI ji in
+          let given = subst (λ x. Judged (𝕣 Dm) (𝕣 Um) (F 0) (𝕣 Wm) (F 0) (F v) (F p) J (𝕣 Tm) (Only (𝕣 Tm)) x) solved asked in
+          let named : Judged (mid_way (F d) (F u) b (F w) f J I) (mid_from (F u) b I) 𝟘 (mid_to (F w) f I) 𝟘 (F v) (F p) J (mid_time b f I (F t)) (Only (mid_time b f I (F t))) (middle c v p j) =
+            subst (λ x. x) (λ n. Judged (eD n) (eU n) (F0 n) (eW n) (F0 n) (F v) (F p) J (eT n) (Only (eT n)) (middle c v p j)) given in
+          subst (λ q. Judged (mid_way (F d) (F u) b (F w) f J q) (mid_from (F u) b q) 𝟘 (mid_to (F w) f q) 𝟘 (F v) (F p) J (mid_time b f q (F t)) (Only (mid_time b f q (F t))) (middle c v p j)) e named

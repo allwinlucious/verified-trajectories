@@ -1,0 +1,83 @@
+-- What rattle/any_joints promises: the contracts of the two solvers for one joint, for a list of joints of all four kinds.
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌
+use Rattle.fixed_duration_state.specs as P
+use Rattle.moving_axes_general.specs as J
+pub from Rattle.moving_axes_general.specs use After, Each, Each1, F, last, value
+from Rattle.any_joints.types use step-Joint, Jerky, Plain, step-Motion, Mix, Level
+from reals.Dedekind use ℝ
+
+abbrev pub JointV : Type 0
+JointV = step-Joint
+
+abbrev pub MotionV : Type 0
+MotionV = step-Motion
+
+abbrev pub Valid : JointV → Type 0
+Valid (Jerky q) = J.Valid q
+Valid (Plain q) = P.Valid q
+
+-- Some motion of the real duration T, within the limits, ends exactly on target.
+abbrev pub Can : ℝ → JointV → Type 1
+Can T (Jerky q) = J.Can T q
+Can T (Plain q) = P.Can T q
+
+-- The motion has all that the solver of the joint promises for exactly the duration t.
+abbrev pub Drives : ℕ → JointV → MotionV → Type 1
+Drives t (Jerky q) (Mix p) = J.Drives t q p
+Drives t (Plain q) (Level p) = Lift (P.Drives t q p)
+Drives t (Jerky q) (Level p) = Lift ⊥
+Drives t (Plain q) (Mix p) = Lift ⊥
+
+-- With a jerk limit: the limit on the acceleration is not halved again, and the motion is whole only if the solver has no middle.
+abbrev pub Lasts : ℕ → JointV → MotionV → Type 1
+Lasts t (Jerky q) (Mix p) = J.Lasts t q p
+Lasts t (Jerky q) (Level p) = Lift ⊥
+Lasts t (Plain q) p = Lift ⊤
+
+-- What is found first, before the limit on the acceleration is made smaller.
+abbrev pub Starts : ℕ → JointV → MotionV → Type 1
+Starts t (Jerky q) (Mix p) = J.Starts t q p
+Starts t (Plain q) (Level p) = Lift (P.Drives t q p)
+Starts t (Jerky q) (Level p) = Lift ⊥
+Starts t (Plain q) (Mix p) = Lift ⊥
+
+-- One motion for each joint, in the joints' order.
+abbrev pub Zip1 : (JointV → MotionV → Type 1) → List JointV → List MotionV → Type 1
+Zip1 P [] [] = Lift ⊤
+Zip1 P [] (p ∷ ps) = Lift ⊥
+Zip1 P (q ∷ qs) [] = Lift ⊥
+Zip1 P (q ∷ qs) (p ∷ ps) = P q p × Zip1 P qs ps
+
+-- The solver of every joint has an answer at t.
+abbrev pub Answered : List JointV → ℕ → Type 1
+Answered qs t = (ps : List MotionV) × Zip1 (Starts t) qs ps
+
+abbrev pub Inputs : List JointV → Type 0
+Inputs qs = (0 < length qs) × Each Valid qs
+
+-- In how many ways the joints are blocked at t or later: at most 16 for each.
+abbrev pub ways : JointV → ℕ → ℕ
+ways (Jerky q) t = J.remaining (q ∷ []) t
+ways (Plain q) t = P.remaining q t
+
+unfoldable pub remaining : List JointV → ℕ → ℕ
+remaining [] t = 0
+remaining (q ∷ qs) t = ways q t + remaining qs t
+
+-- From the word t on, no common duration before the word s is skipped.
+abbrev pub Jumps : List JointV → (t s : ℕ) → Type 1
+Jumps qs t s = (T : ℝ) → Each1 (Can T) qs → After t T → After s T
+
+abbrev pub Skips : JointV → (t s : ℕ) → Type 1
+Skips q t s = (T : ℝ) → Can T q → After t T → After s T
+
+abbrev pub One : JointV → ℕ → Result MotionV (Option ℕ) → Type 1
+One q t (Ok p) = Starts t q p
+One q t (Err None) = Skips q t (last + 1)
+One q t (Err (Some n)) = (t < n) × (n ≤ last) × Skips q t n × ((s : ℕ) → n ≤ s → s ≤ last → ways q s < ways q t)
+
+abbrev pub Stepped : List JointV → ℕ → Result (List MotionV) (Option ℕ) → Type 1
+Stepped qs t (Ok ps) = Zip1 (Starts t) qs ps
+Stepped qs t (Err None) = Jumps qs t (last + 1)
+Stepped qs t (Err (Some n)) =
+    (t < n) × (n ≤ last) × Jumps qs t n × ((s : ℕ) → n ≤ s → s ≤ last → remaining qs s < remaining qs t)
