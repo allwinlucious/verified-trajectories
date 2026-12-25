@@ -78,6 +78,54 @@ int main(void) {
     CHECK(motion_plan_axes(NULL, &moves) == MOTION_INVALID_INPUT && motion_plan_axes(&joints, NULL) == MOTION_INVALID_INPUT);
     CHECK(memcmp(&moves, &before, sizeof moves) == 0);
 
+    /* The jerk: 0, or the limit with its sign, and that of the phase which begins at the time. */
+    double jerk = 7;
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {8, 0, 0}, {2, 1, 1}};
+    CHECK(motion_plan(&input, &move) == MOTION_OK && motion_duration(&move, &seconds) == MOTION_OK && seconds == 7);
+    CHECK(motion_jerk(&move, 0, &jerk) == MOTION_OK && jerk == 1);
+    CHECK(motion_jerk(&move, 1, &jerk) == MOTION_OK && jerk == 0);
+    CHECK(motion_jerk(&move, 2, &jerk) == MOTION_OK && jerk == -1);
+    CHECK(motion_jerk(&move, -1, &jerk) == MOTION_INVALID_INPUT && jerk == -1);
+    CHECK(motion_jerk(&move, 7, &jerk) == MOTION_OK && jerk == 0);
+    CHECK(motion_jerk(NULL, 0, &jerk) == MOTION_INVALID_INPUT && motion_jerk(&move, 0, NULL) == MOTION_INVALID_INPUT);
+
+    /* Reasons, into memory that was never written. */
+    motion_reason reason;
+    memset(&reason, 0xff, sizeof reason);
+    CHECK(sizeof reason == 112 && offsetof(motion_reason, text) == 16);
+    CHECK(motion_check(&input, &reason) == MOTION_OK && reason.rule == MOTION_RULE_NONE && reason.text[0] == 0);
+    input.target.a = 1.5;
+    input.limits.v_max = -3;
+    memset(&reason, 0xff, sizeof reason);
+    CHECK(motion_check(&input, &reason) == MOTION_OK && reason.rule == MOTION_RULE_SPEED_LIMIT && reason.value == -3);
+    CHECK(reason.joint == 0 && strcmp(reason.text, "the speed limit v_max is not in [1e-6, 1e9)") == 0);
+    input.control = 2;
+    CHECK(motion_check(&input, &reason) == MOTION_OK && reason.rule == MOTION_RULE_CONTROL && reason.value == 0);
+    CHECK(motion_check(NULL, &reason) == MOTION_INVALID_INPUT && motion_check(&input, NULL) == MOTION_INVALID_INPUT);
+    CHECK(reason.rule == MOTION_RULE_CONTROL);
+    CHECK(motion_check_axes(&joints, &reason) == MOTION_OK && reason.rule == MOTION_RULE_LINE);
+    joints.line = 1;
+    joints.count = MOTION_MAX_AXES + 1;
+    CHECK(motion_check_axes(&joints, &reason) == MOTION_OK && reason.rule == MOTION_RULE_JOINTS);
+    joints.count = 2;
+    CHECK(motion_check_axes(&joints, &reason) == MOTION_OK && reason.rule == MOTION_RULE_NONE);
+    joints.axes[1].limits.j_max = INFINITY;
+    CHECK(motion_check_axes(&joints, &reason) == MOTION_OK && reason.rule == MOTION_RULE_JERK_LIMIT);
+    CHECK(reason.joint == 1 && reason.value == INFINITY);
+    CHECK(motion_check_axes(NULL, &reason) == MOTION_INVALID_INPUT && motion_check_axes(&joints, NULL) == MOTION_INVALID_INPUT);
+
+    /* Own times: one for each joint, then zeros. */
+    motion_times times;
+    memset(&times, 0xff, sizeof times);
+    CHECK(motion_shortest_times(&joints, &times) == MOTION_INVALID_INPUT);
+    joints.axes[1].limits.j_max = 30;
+    CHECK(motion_shortest_times(&joints, &times) == MOTION_OK);
+    CHECK(times.seconds[0] > 1.38 && times.seconds[0] < 1.39 && times.seconds[1] > 0 && times.seconds[1] < times.seconds[0]);
+    for (int i = 2; i < MOTION_MAX_AXES; i++) CHECK(times.seconds[i] == 0);
+    joints.axes[1].target = 1e9;
+    CHECK(motion_shortest_times(&joints, &times) == MOTION_TRAJECTORY_DURATION && times.seconds[0] > 1.38);
+    CHECK(motion_shortest_times(NULL, &times) == MOTION_INVALID_INPUT && motion_shortest_times(&joints, NULL) == MOTION_INVALID_INPUT);
+
     /* Joint modes: one joint by position, one by velocity, and one that is off and whose limits are not read. */
     motion_joints modes = {3, {{MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}},
                                {MOTION_INDEPENDENT, MOTION_VELOCITY, {0, 0, 0}, {0, 2, 0}, {1, 4, 30}},

@@ -43,7 +43,7 @@ answers of eight kinds do not meet the contract. No wrong program that meets the
 - a group with a joint that starts or arrives moving, is controlled by velocity or has no jerk limit, and `Line` together with
   `Time`: the error `CommonDuration`
 - a line for moving joints whose states are collinear: also `CommonDuration`, never another path
-- the field that an error is about, and the common duration as a value of its own
+- the field that an error is about (for a joint that `plan` refuses, motion's `check` gives it), and the common duration as a value of its own
 
 ## Tests
 

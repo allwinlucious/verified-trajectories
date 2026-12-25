@@ -1,0 +1,155 @@
+#![dialect(Rattle)]
+
+use motion::axes::Axis;
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::plan::plan;
+use motion::reason::{Reason, Rule, check};
+use motion::sample::{Trajectory, duration};
+use motion::times::shortest_times;
+
+/// Never a reason.
+#[total]
+pub fn silent(_input: &Input) -> Option<Reason> {
+    None
+}
+
+/// A reason exactly when there is one, but always the last rule.
+#[total]
+pub fn late<level l>(input: &Input) -> Option<Reason>
+    where l >= 1, logic l
+{
+    match check(input) {
+        None => None,
+        Some(_) => Some(Reason { rule: Rule::TargetUnreachable, joint: 0, value: input.target.v }),
+    }
+}
+
+/// No jerk for a motion that takes less than 1e-3 s.
+#[total]
+pub fn resting(tr: &Trajectory, t: f64) -> Result<f64, Error> {
+    match duration(tr) {
+        Ok(end) => if end < 1e-3 { Ok(0.0) } else { motion::jerk::jerk(tr, t) },
+        Err(error) => Err(error),
+    }
+}
+
+/// Whatever is given as `junk` at the time 0 of a motion that takes no time.
+#[total]
+pub fn unset(tr: &Trajectory, t: f64, junk: f64) -> Result<f64, Error> {
+    match duration(tr) {
+        Ok(end) => if end == 0.0 && t == 0.0 { Ok(junk) } else { motion::jerk::jerk(tr, t) },
+        Err(error) => Err(error),
+    }
+}
+
+/// The jerk just before t.
+#[total]
+pub fn ending(tr: &Trajectory, t: f64) -> Result<f64, Error> {
+    let bits = t.to_bits();
+    motion::jerk::jerk(tr, f64::from_bits(if bits == 0 { 0 } else { bits - 1 }))
+}
+
+/// No time for a joint that has less than 1e-6 m to go.
+#[total]
+pub fn hurried<level l>(axis: Axis) -> Result<f64, Error>
+    where l >= 1, logic l
+{
+    let axes = [axis];
+    match shortest_times(&axes) {
+        Err(error) => Err(error),
+        Ok(times) => {
+            if times.len() != 1 {
+                return Err(Error::InvalidInput);
+            }
+            if times[0] < 1e-5 { Ok(0.0) } else { Ok(times[0]) }
+        }
+    }
+}
+
+fn from_rest(target: f64, limit: f64) -> Input {
+    let rest = State { p: 0.0, v: 0.0, a: 0.0 };
+    Input {
+        control: Control::Position,
+        current: rest,
+        target: State { p: target, v: 0.0, a: 0.0 },
+        limits: Limits { v_max: limit, a_max: limit, j_max: limit },
+    }
+}
+
+fn is(result: Result<f64, Error>, x: f64) -> bool {
+    match result {
+        Ok(y) => y == x,
+        Err(_) => false,
+    }
+}
+
+// Two rules are broken: the speed limit, and then the target speed.
+#[test]
+fn the_reason_is_missing_or_late() {
+    let mut input = from_rest(1.0, 1.0);
+    input.limits.v_max = -1.0;
+    input.target.v = 3.0;
+    match check(&input) {
+        Some(Reason { rule: Rule::SpeedLimit, joint: 0, value }) => assert!(value == -1.0),
+        _ => assert!(false),
+    }
+    assert!(silent(&input).is_none());
+    match late(&input) {
+        Some(Reason { rule: Rule::TargetUnreachable, .. }) => {}
+        _ => assert!(false),
+    }
+}
+
+// A move of 1e-9 m under limits near 1e9 starts at full jerk.
+#[test]
+fn a_small_move_has_no_jerk() {
+    match plan(&from_rest(1e-9, 9e8)) {
+        Ok(tr) => {
+            assert!(is(motion::jerk::jerk(&tr, 0.0), 9e8));
+            assert!(is(resting(&tr, 0.0), 0.0));
+        }
+        Err(_) => assert!(false),
+    }
+}
+
+// From rest to the same rest, under either control.
+#[test]
+fn a_motion_without_time_has_no_jerk() {
+    let nan = f64::from_bits(9221120237041090560);
+    let mut input = from_rest(0.0, 9e8);
+    for control in [Control::Position, Control::Velocity] {
+        input.control = control;
+        match plan(&input) {
+            Ok(tr) => {
+                assert!(is(duration(&tr), 0.0));
+                assert!(is(motion::jerk::jerk(&tr, 0.0), 0.0));
+                assert!(is(unset(&tr, 0.0, 1e300), 1e300));
+                assert!(match unset(&tr, 0.0, nan) { Ok(x) => x != x, Err(_) => false });
+            }
+            Err(_) => assert!(false),
+        }
+    }
+}
+
+// Four phases of 1 s for 2 m under a jerk of 1: at 1 s the jerk turns from 1 to -1.
+#[test]
+fn a_switch_belongs_to_the_phase_before() {
+    match plan(&from_rest(2.0, 1.0)) {
+        Ok(tr) => {
+            assert!(is(motion::jerk::jerk(&tr, 1.0), -1.0));
+            assert!(is(ending(&tr, 1.0), 1.0));
+        }
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn a_short_joint_takes_no_time() {
+    let limits = Limits { v_max: 9e8, a_max: 9e8, j_max: 9e8 };
+    let axis = Axis { start: 0.0, target: 1e-9, limits };
+    match shortest_times(&[axis]) {
+        Ok(times) => assert!(times.len() == 1 && times[0] > 3e-6 && times[0] < 4e-6),
+        Err(_) => assert!(false),
+    }
+    assert!(is(hurried(axis), 0.0));
+}

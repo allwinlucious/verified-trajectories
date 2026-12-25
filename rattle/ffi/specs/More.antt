@@ -1,0 +1,88 @@
+-- What `motion_jerk`, `motion_check`, `motion_check_axes` and `motion_shortest_times` promise.
+from RattleGenerated.Prelude use
+    Err, Lift, List, None, Ok, Option, Result, Some, [], length, take, ℕ,
+    ◌∷◌, ◌++◌, ◌-◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero
+from RattleFloats.Ieee use Float
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs.Jerk use Bounded, Jerked, Still
+from Rattle.motion.specs.Reason use Agrees, Agreed, Checked, Checks, number
+from Rattle.motion.specs.Times use Alone, Alike
+from Rattle.motion.types use
+    Control, Joints, Line, input-Error, input-Input, reason-Reason, reason-Rule, sample-Trajectory
+from Rattle.motion_ffi.specs use Given, code
+from Rattle.motion_ffi.specs.Online use asked
+from Rattle.motion_ffi.specs.Axes use Asks
+from Rattle.motion_ffi.types use Request, axes-Axes, more-Times, more-Told
+from native.List use get_elem?
+
+abbrev pub JerkCall : Option (Option Float × Option Float) → Option sample-Trajectory → Float → ℕ → Type 0
+JerkCall None tr t status = status ≡ 1
+JerkCall (Some (old, new)) None t status = (status ≡ 1) × (new ≡ old)
+JerkCall (Some (old, new)) (Some tr) t status =
+    (r : Result Float input-Error) × Jerked tr t r × Bounded tr t r × Still tr t r × Given r old new status
+
+-- ---- Reasons.
+
+-- A reason without a joint or a value.
+abbrev pub plain : reason-Rule → reason-Reason
+plain rule = record { rule = rule; joint = 0; value = from_bits 0 }
+
+-- The struct says the reason: its number, 0 for none, its joint and its value. The text ends within its 96 bytes; what it
+-- says is not part of the contract.
+abbrev pub Tells : Option reason-Reason → more-Told → Type 0
+Tells None t = (t.rule ≡ 0) × (t.joint ≡ 0) × (t.value ≡ from_bits 0) × (get_elem? t.text 95 ≡ Some 0)
+Tells (Some r) t =
+    (t.rule ≡ number r.rule) × (t.joint ≡ r.joint) × (t.value ≡ r.value) × (get_elem? t.text 95 ≡ Some 0)
+
+-- The reason for a request: its control, or what `check` answers for the input that it stands for.
+abbrev pub Reasoned : Request → Option reason-Reason → Type 1
+Reasoned q o =
+    ◌⊎◌ {0, 1} (((i : input-Input) → q ≡ asked i → ⊥) × (o ≡ Some (plain Control)))
+        ((i : input-Input) × (q ≡ asked i) × Checked i o × Agrees i o)
+
+abbrev pub Reasoned-axes : axes-Axes → Option reason-Reason → Type 1
+Reasoned-axes q o =
+    ◌⊎◌ {0, 1} ((1 < q.line) × (o ≡ Some (plain Line)))
+        (◌⊎◌ {0, 1} ((q.line ≤ 1) × ((q.count ≡ 0) ⊎ (32 < q.count)) × (o ≡ Some (plain Joints)))
+            (Asks q × Checks (take q.count q.axes) o × Agreed (take q.count q.axes) o))
+
+abbrev pub Reports : (Option reason-Reason → Type 1) → Option more-Told → ℕ → Type 1
+Reports P new status =
+    (status ≡ 0) × ((o : Option reason-Reason) × (t : more-Told) × P o × Tells o t × (new ≡ Some t))
+
+abbrev pub CheckCall : Option (Option more-Told × Option more-Told) → Option Request → ℕ → Type 1
+CheckCall None q status = Lift (status ≡ 1)
+CheckCall (Some (old, new)) None status = Lift ((status ≡ 1) × (new ≡ old))
+CheckCall (Some (old, new)) (Some q) status = Reports (Reasoned q) new status
+
+abbrev pub CheckAxesCall : Option (Option more-Told × Option more-Told) → Option axes-Axes → ℕ → Type 1
+CheckAxesCall None q status = Lift (status ≡ 1)
+CheckAxesCall (Some (old, new)) None status = Lift ((status ≡ 1) × (new ≡ old))
+CheckAxesCall (Some (old, new)) (Some q) status = Reports (Reasoned-axes q) new status
+
+-- ---- Own times.
+
+abbrev pub zeros : ℕ → List Float
+zeros zero = []
+zeros (suc n) = from_bits 0 ∷ zeros n
+
+-- 32 places: the times, then zeros.
+abbrev pub padded : List Float → List Float
+padded ts = ts ++ zeros (32 - length ts)
+
+abbrev pub Padded : Result (List Float) input-Error → Option more-Times → Option more-Times → ℕ → Type 0
+Padded (Ok ts) old new status =
+    (status ≡ 0) × ((all : more-Times) × (new ≡ Some all) × (all.seconds ≡ padded ts))
+Padded (Err e) old new status = (status ≡ code e) × (new ≡ old)
+
+abbrev pub Times : axes-Axes → Option more-Times → Option more-Times → ℕ → Type 1
+Times q old new status =
+    ◌⊎◌ {0, 1} ((¬ (Asks q)) × (status ≡ 1) × (new ≡ old))
+        (Asks q × ((r : Result (List Float) input-Error)
+            × Alone (take q.count q.axes) r × Alike (take q.count q.axes) r × Padded r old new status))
+
+abbrev pub TimesCall : Option (Option more-Times × Option more-Times) → Option axes-Axes → ℕ → Type 1
+TimesCall None q status = Lift (status ≡ 1)
+TimesCall (Some (old, new)) None status = Lift ((status ≡ 1) × (new ≡ old))
+TimesCall (Some (old, new)) (Some q) status = Times q old new status

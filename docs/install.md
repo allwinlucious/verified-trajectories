@@ -97,6 +97,10 @@ in `MOTION_VERSION`, the version.
 | `motion_plan_joints(const motion_joints *, motion_trajectories *, uint32_t *)` | plans up to 32 joints, each with its own mode; the last pointer, which may be null, gets the joint that an error is about |
 | `motion_sample(const motion_trajectory *, double t, motion_state *)` | the state at `t >= 0` |
 | `motion_duration(const motion_trajectory *, double *)` | the duration in seconds |
+| `motion_jerk(const motion_trajectory *, double t, double *)` | the jerk from `t >= 0` on |
+| `motion_check(const motion_input *, motion_reason *)` | the first rule that an input of `motion_plan` breaks, if any |
+| `motion_check_axes(const motion_axes *, motion_reason *)` | the same for `motion_plan_axes`, with the joint |
+| `motion_shortest_times(const motion_axes *, motion_times *)` | the time each joint would need alone |
 
 Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION`, `motion_plan_joints` also
 `MOTION_COMMON_DURATION` or `MOTION_SPEED_LIMIT`, and writes its output only on

@@ -1,0 +1,262 @@
+-- The rate at which the acceleration changes, read off the walk over the phases. Nothing here cites a goal; the
+-- answers are in RateGoals.
+from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌%◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.motion.types use input-Input, sample-Trajectory
+from Rattle.motion.specs use
+    advance, after, concluded, enter, exact, initial, length-of, passed, Phase, phase, phase-is, sign, State3, step, target,
+    value, walked, Walk, Scale, Size, Jerks, Holds-exact, a-target
+from Rattle.motion.specs.Jerk use Drives, Later, Rated
+from Rattle.motion.crate.proofs.Enclosed use remaining, onward, stopped, finished
+from Rattle.motion.crate.proofs.Facts use leb_no, leb_yes
+from Rattle.motion.crate.proofs.Finish use end-time
+from Rattle.motion.crate.proofs.Path use cancel
+from Rattle.motion.crate.proofs.Words use high, negated
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use mul-pos, total, ≤_antisymm, ≤_dec
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+
+-- The length of the first n phases.
+abbrev pub before : sample-Trajectory → ℕ → ℚ
+before tr zero = Q0
+before tr (suc n) = before tr n ⊞ (phase tr n).0
+
+all-before : (tr : sample-Trajectory) → before tr 7 ≡ length-of tr
+all-before tr = ring (reify atom) (unfold alike in tt)
+
+-- After i whole phases, for the time t and for every later one: the state s is the same, and `left` more is left.
+abbrev pub Ahead : sample-Trajectory → ℚ → ℕ → ℚ → Type 0
+Ahead tr t i left =
+    (s : State3)
+    × ((τ : ℚ) → Q0 ≼ τ → walked tr (t ⊞ τ) ≡ remaining tr (7 - i) ((s, left ⊞ value tr.j ⊠ τ), false))
+    × (left ⊞ before tr i ≡ value tr.j ⊠ t) × (Q0 ≼ left)
+
+pub ahead-first : (tr : sample-Trajectory) (t left : ℚ) → Later tr t → left ≡ value tr.j ⊠ t → Ahead tr t 0 left
+ahead-first tr t left later is =
+    let j0 : Q0 ≼ value tr.j = total (value tr.j) Q0 later.0 in
+    let spread : (τ : ℚ) → value tr.j ⊠ (t ⊞ τ) ≡ left ⊞ value tr.j ⊠ τ =
+        λ τ. ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊞ value tr.j ⊠ τ) (sym is) in
+    (initial tr, λ τ _. ap (λ x. remaining tr 7 ((initial tr, x), false)) (spread τ),
+     ap (λ x. x ⊞ Q0) is ∙ ring (reify atom) (unfold alike in tt),
+     lin (is & j0 ✕ later.1) (reify atom) unfold follows in tt)
+
+-- A whole phase.
+pub ahead-next : (tr : sample-Trajectory) (t : ℚ) (i n : ℕ) (left left' len : ℚ) (set : Bool) (acc : ℚ) (jerk : ℕ)
+    → Scale tr → i < 7 → n ≡ suc i → Ahead tr t i left → phase-is len set acc jerk (phase tr i)
+    → len ≼ left → left' ≡ left ⊟ len → Ahead tr t n left'
+ahead-next tr t i n left left' len set acc jerk scale lt next (s, walk, sum, some) ph fits' is =
+    let P = phase tr i in
+    let s' = advance (sign P.3) P.0 (enter P s) in
+    let j0 : Q0 ≼ value tr.j = total (value tr.j) Q0 scale in
+    let short : P.0 ≼ left = subst (λ x. x ≼ left) ph.0 fits' in
+    let now : left' ≡ left ⊟ P.0 = is ∙ ap (λ x. left ⊟ x) ph.0 in
+    let one : i + 1 ≡ suc i = omega in
+    let on : (τ : ℚ) → Q0 ≼ τ
+          → walked tr (t ⊞ τ) ≡ remaining tr (7 - (i + 1)) ((s', left' ⊞ value tr.j ⊠ τ), false) =
+        λ τ τ0.
+          let L = left ⊞ value tr.j ⊠ τ in
+          let yes' : leb P.0 L ≡ true = leb_yes P.0 L (lin (short & j0 ✕ τ0) (reify atom) unfold follows in tt) in
+          let rest : L ⊟ P.0 ≡ left' ⊞ value tr.j ⊠ τ =
+              ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊞ value tr.j ⊠ τ) (sym now) in
+          walk τ τ0 ∙ onward tr i ((s, L), false) lt
+          ∙ ap (λ b. remaining tr (7 - (i + 1)) (passed P s L b)) yes'
+          ∙ ap (λ x. remaining tr (7 - (i + 1)) ((s', x), false)) rest in
+    let total' : left' ⊞ before tr (suc i) ≡ value tr.j ⊠ t =
+        ap (λ x. x ⊞ (before tr i ⊞ P.0)) now ∙ ring (reify atom) (unfold alike in tt) ∙ sum in
+    let up : Q0 ≼ left' = lin (now & short) (reify atom) unfold follows in tt in
+    subst (λ m. Ahead tr t m left') (sym next)
+      (s', λ τ τ0. on τ τ0 ∙ ap (λ m. remaining tr (7 - m) ((s', left' ⊞ value tr.j ⊠ τ), false)) one, total', up)
+
+-- The phase that holds the time.
+pub drives-in : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) (left len : ℚ) (set : Bool) (acc : ℚ) (jerk : ℕ)
+    → Scale tr → i < 7 → Ahead tr t i left → phase-is len set acc jerk (phase tr i)
+    → left ≺ len → Drives tr t (sign jerk ⊠ value tr.j)
+drives-in tr t i left len set acc jerk scale lt (s, walk, sum, some) ph over =
+    let P = phase tr i in
+    let j = value tr.j in
+    let room : Q0 ≼ len ⊟ left = lin (total len left over) (reify atom) unfold follows in tt in
+    let found = end-time j (len ⊟ left) scale in
+    let δ = found.0 in
+    let is : j ⊠ δ ≡ len ⊟ left = found.1 in
+    let j0 : Q0 ≼ j = total j Q0 scale in
+    let positive : Q0 ≺ δ = λ back. over (lin (is & j0 ✕ back) (reify atom) unfold follows in tt) in
+    let base = (enter P s).0 in
+    let at : (τ : ℚ) → Q0 ≼ τ → τ ≺ δ → (exact tr (t ⊞ τ)).0 ≡ base ⊞ sign jerk ⊠ (left ⊞ j ⊠ τ) =
+        λ τ τ0 small.
+          let L = left ⊞ j ⊠ τ in
+          let gap : Q0 ≺ δ ⊟ τ = λ back. small (lin back (reify atom) unfold follows in tt) in
+          let more : Q0 ≺ j ⊠ (δ ⊟ τ) = mul-pos _ _ scale gap in
+          let below : L ≺ len = λ back. more (lin (back & is) (reify atom) unfold follows in tt) in
+          let no' : leb P.0 L ≡ false = leb_no P.0 L (subst (λ x. L ≺ x) ph.0 below) in
+          let S : State3 × ℚ = (advance (sign P.3) L (enter P s), L) in
+          let end : walked tr (t ⊞ τ) ≡ (S, true) =
+              walk τ τ0 ∙ onward tr i ((s, L), false) lt
+              ∙ ap (λ b. remaining tr (7 - (i + 1)) (passed P s L b)) no' ∙ stopped tr (7 - (i + 1)) S in
+          ap (λ e. (concluded tr (t ⊞ τ) e).0) end ∙ ap (λ k. base ⊞ sign k ⊠ L) (sym ph.3) in
+    let zero' : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+    let t-is : t ≡ t ⊞ Q0 = ring (reify atom) (unfold alike in tt) in
+    let start : (exact tr t).0 ≡ base ⊞ sign jerk ⊠ (left ⊞ j ⊠ Q0) =
+        ap (λ x. (exact tr x).0) t-is ∙ at Q0 zero' positive in
+    (δ, positive, λ τ τ0 small.
+        at τ τ0 small ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊞ sign jerk ⊠ j ⊠ τ) (sym start))
+
+same-or-not : (x y : ℚ) → (x ≡ y) ⊎ (¬ (x ≡ y))
+same-or-not x y =
+    elim (≤_dec x y) [
+      | inl up ↦ elim (≤_dec y x) [
+        | inl down ↦ inl (≤_antisymm x y up down)
+        | inr more ↦ inr (λ e. more (lin e (reify atom) unfold follows in tt))
+      ]
+      | inr more ↦ inr (λ e. more (lin e (reify atom) unfold follows in tt))
+    ]
+
+-- A rate towards one value that is held from right after t on is 0, and t has that value too.
+held-rate : (tr : sample-Trajectory) (t x a : ℚ) → Drives tr t x → ((τ : ℚ) → Q0 ≺ τ → (exact tr (t ⊞ τ)).0 ≡ a)
+    → ((exact tr t).0 ≡ a) × (x ≡ Q0)
+held-rate tr t x a (δ, positive, drive) at =
+    let τ = (1 // 2) ⊠ δ in
+    let σ = (1 // 4) ⊠ δ in
+    let τ0 : Q0 ≺ τ = λ back. positive (lin back (reify atom) unfold follows in tt) in
+    let σ0 : Q0 ≺ σ = λ back. positive (lin back (reify atom) unfold follows in tt) in
+    let far : a ≡ (exact tr t).0 ⊞ x ⊠ τ =
+        sym (at τ τ0) ∙ drive τ (total τ Q0 τ0) (λ back. positive (lin back (reify atom) unfold follows in tt)) in
+    let near : a ≡ (exact tr t).0 ⊞ x ⊠ σ =
+        sym (at σ σ0) ∙ drive σ (total σ Q0 σ0) (λ back. positive (lin back (reify atom) unfold follows in tt)) in
+    (≤_antisymm _ _ (lin (far & near) (reify atom) unfold follows in tt) (lin (far & near) (reify atom) unfold follows in tt),
+     ≤_antisymm _ _ (cancel x Q0 τ τ0 (lin (far & near) (reify atom) unfold follows in tt))
+       (cancel Q0 x τ τ0 (lin (far & near) (reify atom) unfold follows in tt)))
+
+-- Past the last phase the target acceleration is held. If t itself is not past it, the acceleration jumps there, unless
+-- it is the same.
+pub rated-after : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) (left : ℚ) → Later tr t → i ≤ 7 → 7 ≤ i → Ahead tr t i left
+    → Rated tr t (sign 0 ⊠ value tr.j)
+rated-after tr t i left later le ge (s, walk, sum, some) =
+    let j = value tr.j in
+    let none : 7 - i ≡ 0 = omega in
+    let at : (τ : ℚ) → Q0 ≺ τ → (exact tr (t ⊞ τ)).0 ≡ value tr.af =
+        λ τ τ0.
+          let L = left ⊞ j ⊠ τ in
+          let up : Q0 ≼ τ = total τ Q0 τ0 in
+          let some' : Q0 ≺ t ⊞ τ = λ back. τ0 (lin (back & later.1) (reify atom) unfold follows in tt) in
+          let past : Q0 ≺ j ⊠ (t ⊞ τ) = mul-pos _ _ later.0 some' in
+          let end : walked tr (t ⊞ τ) ≡ ((s, L), false) = walk τ up ∙ finished tr (7 - i) i ((s, L), false) none in
+          ap (λ e. (concluded tr (t ⊞ τ) e).0) end
+          ∙ ap (λ b. (after tr (t ⊞ τ) ((s, L), false) b).0) (leb_no _ _ past)
+          ∙ ring (reify atom) (unfold alike in tt) in
+    elim (same-or-not (exact tr t).0 (value tr.af)) [
+      | inl start ↦
+        let all : (τ : ℚ) → Q0 ≼ τ → (exact tr (t ⊞ τ)).0 ≡ value tr.af =
+            λ τ up. elim (≤_dec τ Q0) [
+              | inl low ↦
+                let is : t ⊞ τ ≡ t =
+                    ≤_antisymm _ _ (lin low (reify atom) unfold follows in tt) (lin up (reify atom) unfold follows in tt) in
+                ap (λ x. (exact tr x).0) is ∙ start
+              | inr τ0 ↦ at τ τ0
+            ] in
+        inl (1 // 1, λ back. lin back (reify atom) unfold follows in tt, λ τ up _.
+            all τ up ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊞ sign 0 ⊠ j ⊠ τ) (sym start))
+      | inr jump ↦
+        inr ((λ y rate. jump (held-rate tr t y (value tr.af) rate at).0), ring (reify atom) (unfold alike in tt))
+    ]
+
+-- ---- What the rate keeps to.
+
+half-of : (m : ℚ) → Q0 ≺ m → (Q0 ≺ (1 // 2) ⊠ m) × ((1 // 2) ⊠ m ≺ m)
+half-of m pos =
+    (λ back. pos (lin back (reify atom) unfold follows in tt), λ back. pos (lin back (reify atom) unfold follows in tt))
+
+-- A time below both of two.
+between : (x y : ℚ) → Q0 ≺ x → Q0 ≺ y → (τ : ℚ) × (Q0 ≺ τ) × (τ ≺ x) × (τ ≺ y)
+between x y x0 y0 =
+    elim (order x y) [
+      | inl le ↦
+        let h = half-of x x0 in
+        ((1 // 2) ⊠ x, h.0, h.1, λ back. h.1 (lin (back & le) (reify atom) unfold follows in tt))
+      | inr le ↦
+        let h = half-of y y0 in
+        ((1 // 2) ⊠ y, h.0, (λ back. h.1 (lin (back & le) (reify atom) unfold follows in tt)), h.1)
+    ]
+  where
+    order : (x y : ℚ) → (x ≼ y) ⊎ (y ≼ x)
+    order x y = elim (Rattle.motion.crate.proofs.Facts.which (leb x y)) [
+        | inl yes' ↦ inl (native.Rat.leb→≤ x y (Rattle.motion.crate.proofs.Facts.of_path (leb x y) yes'))
+        | inr no' ↦ inr (total x y (λ back. std.Bool.false≢true (sym no' ∙ leb_yes x y back)))
+      ]
+
+-- Some time is left before the end.
+time-left : (tr : sample-Trajectory) (t : ℚ) → Later tr t → value tr.j ⊠ t ≺ length-of tr
+    → (g : ℚ) × (Q0 ≺ g) × ((τ : ℚ) → τ ≺ g → value tr.j ⊠ (t ⊞ τ) ≺ length-of tr)
+time-left tr t later early =
+    let j = value tr.j in
+    let j0 : Q0 ≼ j = total j Q0 later.0 in
+    let found = end-time j (length-of tr ⊟ j ⊠ t) later.0 in
+    let g = found.0 in
+    let is : j ⊠ g ≡ length-of tr ⊟ j ⊠ t = found.1 in
+    (g, (λ back. early (lin (is & j0 ✕ back) (reify atom) unfold follows in tt)), λ τ soon.
+        let gap : Q0 ≺ g ⊟ τ = λ back. soon (lin back (reify atom) unfold follows in tt) in
+        let more : Q0 ≺ j ⊠ (g ⊟ τ) = mul-pos _ _ later.0 gap in
+        λ back. more (lin (back & is) (reify atom) unfold follows in tt))
+
+pub rate-bounded : (tr : sample-Trajectory) (t x J : ℚ) → Later tr t → Rated tr t x → Jerks tr J
+    → value tr.j ⊠ t ≺ length-of tr → Size x J
+rate-bounded tr t x J later rated keeps early =
+    let (g, g0, inside-g) = time-left tr t later early in
+    elim rated [
+      | inl rate ↦
+        let (δ, positive, drive) = rate in
+        let (τ, τ0, inside, soon) = between δ g positive g0 in
+        let up : Q0 ≼ τ = total τ Q0 τ0 in
+        let size = keeps t (t ⊞ τ) later.1 (lin up (reify atom) unfold follows in tt) (inside-g τ soon) in
+        let is' = drive τ up inside in
+        (cancel (qneg J) x τ τ0 (lin (size.0 & is') (reify atom) unfold follows in tt),
+         cancel x J τ τ0 (lin (size.1 & is') (reify atom) unfold follows in tt))
+      | inr none ↦
+        let h = half-of g g0 in
+        let τ = (1 // 2) ⊠ g in
+        let up : Q0 ≼ τ = total τ Q0 h.0 in
+        let size = keeps t (t ⊞ τ) later.1 (lin up (reify atom) unfold follows in tt) (inside-g τ h.1) in
+        let some : Q0 ≼ J = cancel Q0 J τ h.0 (lin (size.0 & size.1) (reify atom) unfold follows in tt) in
+        (lin (some & none.1) (reify atom) unfold follows in tt, lin (some & none.1) (reify atom) unfold follows in tt)
+    ]
+
+pub rate-ended : (tr : sample-Trajectory) (t x : ℚ) (i : input-Input) → Later tr t → Rated tr t x → Holds-exact i tr
+    → length-of tr ≼ value tr.j ⊠ t → x ≡ Q0
+rate-ended tr t x i later rated held over =
+    let j = value tr.j in
+    let j0 : Q0 ≼ j = total j Q0 later.0 in
+    let at : (τ : ℚ) → Q0 ≺ τ → (exact tr (t ⊞ τ)).0 ≡ a-target i =
+        λ τ τ0.
+          let up : Q0 ≼ τ = total τ Q0 τ0 in
+          let some : Q0 ≺ t ⊞ τ = λ back. τ0 (lin (back & later.1) (reify atom) unfold follows in tt) in
+          let over' : length-of tr ≼ j ⊠ (t ⊞ τ) = lin (over & j0 ✕ up) (reify atom) unfold follows in tt in
+          let found = end-time j (j ⊠ (t ⊞ τ) ⊟ length-of tr) later.0 in
+          (held (t ⊞ τ) found.0 (mul-pos _ _ later.0 some) over' found.1).0 in
+    elim rated [
+      | inl rate ↦ (held-rate tr t x (a-target i) rate at).1
+      | inr none ↦ none.1
+    ]
+
+-- ---- The word of the jerk.
+
+pub up-word : (j k : ℕ) → k ≡ 1 → value j ≡ sign k ⊠ value j
+up-word j k e = ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ n. sign n ⊠ value j) e)
+
+pub down-word : (j k : ℕ) → Q0 ≺ value j → k ≡ 2
+    → value (j % 9223372036854775808 + 9223372036854775808) ≡ sign k ⊠ value j
+down-word j k pos e =
+    let small : j < 2 ^ 63 =
+        elim (Rattle.motion.crate.proofs.Words.either (2 ^ 63) j) [
+          | inl big ↦ absurd (pos (high j big))
+          | inr lt ↦ lt
+        ] in
+    let rest : j % 9223372036854775808 + 9223372036854775808 ≡ j + 2 ^ 63 = omega in
+    ap value rest ∙ negated j small ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ n. sign n ⊠ value j) e)
+
+pub no-word : (j k : ℕ) → k ≢ 1 → k ≢ 2 → value 0 ≡ sign k ⊠ value j
+no-word j k one two =
+    let e : sign k ≡ Q0 =
+        rw (Rattle.motion.crate.proofs.Facts.differ k 1 one, Rattle.motion.crate.proofs.Facts.differ k 2 two) refl in
+    Rattle.motion.crate.proofs.Words.zero-word ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ x. x ⊠ value j) e)

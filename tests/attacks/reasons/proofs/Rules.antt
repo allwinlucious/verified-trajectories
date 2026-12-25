@@ -1,0 +1,132 @@
+-- An input has one reason: the first broken rule is one rule.
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, take, eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌
+from Prim.Native.Nat use suc, zero
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs.Reason use All-hold, Before, Checked, Checks, First, Holds, Keeps, about, named, number
+from Rattle.motion.types use
+    axes-Axis, input-Input, reason-Reason, reason-Rule, Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit,
+    CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance,
+    TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop,
+    TargetUnreachable
+from native.List use get_elem?
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+ruled : ℕ → reason-Rule
+ruled n =
+    cond (eqb n 1) Control (
+    cond (eqb n 2) Line (
+    cond (eqb n 3) Joints (
+    cond (eqb n 4) SpeedLimit (
+    cond (eqb n 5) AccelerationLimit (
+    cond (eqb n 6) JerkLimit (
+    cond (eqb n 7) CurrentPosition (
+    cond (eqb n 8) CurrentVelocity (
+    cond (eqb n 9) CurrentAcceleration (
+    cond (eqb n 10) TargetPosition (
+    cond (eqb n 11) TargetVelocity (
+    cond (eqb n 12) TargetAcceleration (
+    cond (eqb n 13) Distance (
+    cond (eqb n 14) TargetNotHeld (
+    cond (eqb n 15) TargetPastSpeed (
+    cond (eqb n 16) TargetPastAcceleration (
+    cond (eqb n 17) CurrentPastSpeed (
+    cond (eqb n 18) CurrentPastAcceleration (
+    cond (eqb n 19) NoStop (
+    TargetUnreachable)))))))))))))))))))
+
+ruled-number : (s : reason-Rule) → ruled (number s) ≡ s
+unfolding ruled
+ruled-number = elim [
+    Control ↦ refl | Line ↦ refl | Joints ↦ refl | SpeedLimit ↦ refl | AccelerationLimit ↦ refl | JerkLimit ↦ refl |
+    CurrentPosition ↦ refl | CurrentVelocity ↦ refl | CurrentAcceleration ↦ refl | TargetPosition ↦ refl |
+    TargetVelocity ↦ refl | TargetAcceleration ↦ refl | Distance ↦ refl | TargetNotHeld ↦ refl | TargetPastSpeed ↦ refl |
+    TargetPastAcceleration ↦ refl | CurrentPastSpeed ↦ refl | CurrentPastAcceleration ↦ refl | NoStop ↦ refl |
+    TargetUnreachable ↦ refl
+  ]
+
+order : (m n : ℕ) → (m < n) ⊎ ((m ≡ n) ⊎ (n < m))
+order zero zero = inr (inl refl)
+order zero (suc n) = inl omega
+order (suc m) zero = inr (inr omega)
+order (suc m) (suc n) = elim (order m n) [
+    | inl h ↦ inl (omega only h)
+    | inr r ↦ inr (elim r [ inl e ↦ inl (ap suc e) | inr h ↦ inr (omega only h) ])
+  ]
+
+one-first : (H : reason-Rule → Type 0) (r s : reason-Rule) → First H (Some r) → First H (Some s) → r ≡ s
+one-first H r s hr hs = elim (order (number r) (number s)) [
+    | inl lt' ↦ absurd (hr.1 (hs.0 r lt'))
+    | inr rest ↦ elim rest [
+      | inl eq ↦ sym (ruled-number r) ∙ ap ruled eq ∙ ruled-number s
+      | inr gt' ↦ absurd (hs.1 (hr.0 s gt'))
+    ]
+  ]
+
+same-reason : (r s : reason-Reason) → r.rule ≡ s.rule → r.joint ≡ s.joint → r.value ≡ s.value → Some r ≡ Some s
+same-reason r s e f g =
+    ap (λ x. Some (record { rule = x; joint = r.joint; value = r.value })) e
+    ∙ ap (λ x. Some (record { rule = s.rule; joint = x; value = r.value })) f
+    ∙ ap (λ x. Some (record { rule = s.rule; joint = s.joint; value = x })) g
+
+pub one-reason : (i : input-Input) (a b : Option reason-Reason) → Checked i a → Checked i b → a ≡ b
+one-reason i None None _ _ = refl
+one-reason i None (Some s) all broken = absurd (broken.0.1 (all s.rule))
+one-reason i (Some r) None broken all = absurd (broken.0.1 (all r.rule))
+one-reason i (Some r) (Some s) hr hs =
+    let same = one-first (Holds i) r.rule s.rule hr.0 hs.0 in
+    same-reason r s same (hr.1 ∙ sym hs.1) (hr.2 ∙ ap (λ x. named i x) same ∙ sym hs.2)
+
+pub none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+-- A joint of the list keeps to every rule if the list, up to some place after it, does.
+kept : (as' : List axes-Axis) (i n : ℕ) (a : axes-Axis) → get_elem? as' i ≡ Some a → i < n → All-hold (take n as')
+    → (s : reason-Rule) → Keeps a s
+kept [] i n a found _ _ = absurd (none-some a i [] refl found)
+kept (x ∷ xs) i zero a found less _ = absurd (omega only less)
+kept (x ∷ xs) zero (suc n) a found less h = subst (λ b. (s : reason-Rule) → Keeps b s) (some-injective _ _ found) h.0
+kept (x ∷ xs) (suc i) (suc n) a found less h = kept xs i n a found (omega only less) h.1
+
+whole : (as' : List axes-Axis) (i : ℕ) (a : axes-Axis) → get_elem? as' i ≡ Some a → All-hold as'
+    → (s : reason-Rule) → Keeps a s
+whole [] i a found _ = absurd (none-some a i [] refl found)
+whole (x ∷ xs) zero a found h = subst (λ b. (s : reason-Rule) → Keeps b s) (some-injective _ _ found) h.0
+whole (x ∷ xs) (suc i) a found h = whole xs i a found h.1
+
+empty : (as' : List axes-Axis) (i : ℕ) (a : axes-Axis) → length as' ≡ 0 → get_elem? as' i ≡ Some a → ⊥
+empty [] i a _ found = none-some a i [] refl found
+empty (x ∷ xs) i a none _ = omega only none
+
+pub one-reason-axes : (as' : List axes-Axis) (a b : Option reason-Reason) → Checks as' a → Checks as' b → a ≡ b
+one-reason-axes as' None None _ _ = refl
+one-reason-axes as' None (Some s) all broken = elim broken [
+    | inl none ↦ absurd (omega only (none.0, all.0))
+    | inr (a, at, _, first, _) ↦ absurd (first.1 (whole as' s.joint a at all.1 s.rule))
+  ]
+one-reason-axes as' (Some r) None broken all = elim broken [
+    | inl none ↦ absurd (omega only (none.0, all.0))
+    | inr (a, at, _, first, _) ↦ absurd (first.1 (whole as' r.joint a at all.1 r.rule))
+  ]
+one-reason-axes as' (Some r) (Some s) hr hs = elim hr [
+    | inl p ↦ elim hs [
+      | inl q ↦ same-reason r s (p.1 ∙ sym q.1) (p.2 ∙ sym q.2) (p.3 ∙ sym q.3)
+      | inr (a, at, _, _, _) ↦ absurd (empty as' s.joint a p.0 at)
+    ]
+    | inr (a, at, before', first, value-is) ↦ elim hs [
+      | inl q ↦ absurd (empty as' r.joint a q.0 at)
+      | inr (b, bt, before'', second, value-is') ↦ elim (order r.joint s.joint) [
+        | inl lt' ↦ absurd (first.1 (kept as' r.joint s.joint a at lt' before'' r.rule))
+        | inr rest ↦ elim rest [
+          | inr gt' ↦ absurd (second.1 (kept as' s.joint r.joint b bt gt' before' s.rule))
+          | inl eq ↦
+            let joint-is : a ≡ b = some-injective _ _ (sym at ∙ ap (λ n. get_elem? as' n) eq ∙ bt) in
+            let same = one-first (Keeps b) r.rule s.rule (subst (λ x. First (Keeps x) (Some r.rule)) joint-is first) second in
+            same-reason r s same eq
+              (value-is ∙ ap (λ x. about x r.rule) joint-is ∙ ap (λ x. about b x) same ∙ sym value-is')
+        ]
+      ]
+    ]
+  ]

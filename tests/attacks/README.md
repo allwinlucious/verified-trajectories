@@ -42,6 +42,10 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve)
 
 On `plan_joints` no such program was found: [joint_modes](joint_modes/src/lib.rt) holds only proofs of what its contract refuses.
 
+One folder was written with its contracts, not after them: [reasons](reasons/src/lib.rt) holds wrong answers to the questions
+why an input is refused, what the jerk is at a time and how long each joint needs alone. They never met a published
+contract, and it is proved that none of them can meet the present ones where it differs from the library.
+
 The first nine rows have one cause in common: an end error was allowed relative to the limits, to the longest joint or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
 
@@ -59,6 +63,8 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | position_jerk | no limit ignored, no wrong direction, no ramp swapped with hold or cruise |
 | joint_modes | no `CommonDuration` for a group that can be planned or for one joint, no group off its line, no other motion for a joint outside the group, no joint that is off and changes its acceleration, no unreported speed over the limit and no false `SpeedLimit`, one trajectory for each joint ([`Refused.antt`](joint_modes/proofs/Refused.antt)) |
 | multi_axis | no joint over its limits, missing, extra or swapped |
+| motion's `check`, `check_axes`, `jerk` | one answer per input is admitted, and no other |
+| motion's `shortest_times` | two admitted times differ by at most a relative 17·2⁻⁵² and 2⁻¹⁰⁷² s, before the rounding |
 | fixed_duration, moving_axes | no refusal of a duration that can be met, no answer to invalid input, no duration later than one that all joints can make, no row too few or too many |
 
 ## What is still open

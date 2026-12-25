@@ -1,0 +1,93 @@
+-- Two times that the contract admits for a joint are close to the same least time, so to each other.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use of_abs_le, rat-add, rat-mul, rat-sub, rat_reflects
+use RattleFloats.Solve.Rat as QS
+use RattleFloats.Solve.Real as RS
+from RattleGenerated.Prelude use Err, List, Ok, Result, Some, [], length, ℕ, ◌∷◌, ◌≡◌
+from Rattle.attack_reasons.specs use Close, Next, Nexts
+from Rattle.attack_reasons.crate.proofs.Rules use none-some
+from Rattle.motion.specs.Times use Alone, Own, Owns, lasting, size
+from Rattle.motion.types use axes-Axis, input-Error, InvalidInput, TrajectoryDuration
+use Rattle.position_jerk.specs as J
+from native.List use get_elem?
+from native.Rat use nat
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌≤◌ as ◌≤ᵣ◌, ◌*◌ as ◌*ᵣ◌, ◌+◌ as ◌+ᵣ◌, ◌-◌ as ◌-ᵣ◌
+use reals.Field.CompleteField as R
+from reals.Field.FieldLaws use ≤_antisymm
+from reals.Rational.Rat use ℚ, neg, ◌//◌, ◌≤◌, ◌*◌, ◌+◌, ◌-◌
+from std.Path use refl, subst, sym
+
+one-least : (d v a j : Float) (x y : ℝ) → J.Least d v a j x → J.Least d v a j y → x ≡ y
+one-least d v a j x y hx hy =
+    ≤_antisymm _ _ (hx.1 y hy.0.0 hy.0.1) (hy.1 x hx.0.0 hx.0.1)
+
+-- Two durations x and y that are both within a relative 2⁻⁴⁹ and 2⁻¹⁰⁷⁴ of the least time.
+near : (x y : ℚ) (best : ℝ)
+    → R.abs (rat x -ᵣ best) ≤ᵣ rat (8 // (2 ^ 52)) *ᵣ best +ᵣ rat (1 // (2 ^ 1074))
+    → R.abs (rat y -ᵣ best) ≤ᵣ rat (8 // (2 ^ 52)) *ᵣ best +ᵣ rat (1 // (2 ^ 1074))
+    → (neg ((17 // (2 ^ 52)) * y + (1 // (2 ^ 1072))) ≤ x - y)
+      × (x - y ≤ (17 // (2 ^ 52)) * y + (1 // (2 ^ 1072)))
+near x y best hx hy =
+    let bx = of_abs_le _ _ hx in
+    let by' = of_abs_le _ _ hy in
+    -- Neither bound is met by a least time below 0, but for the last bit.
+    let least : rat (neg (1 // (2 ^ 1025))) ≤ᵣ best =
+        RS.lin (RS.◌&◌ bx.0 bx.1) (reify RS.atom) unfold RS.follows in tt in
+    let room : best ≤ᵣ rat (17 // 16) *ᵣ rat y +ᵣ rat (1 // (2 ^ 1025)) =
+        RS.lin (RS.◌&◌ least by'.0) (reify RS.atom) unfold RS.follows in tt in
+    let part = (17 // (2 ^ 52)) * y in
+    let sum = RS.◌&◌ (RS.of_≡ (rat-mul (17 // (2 ^ 52)) y)) (RS.of_≡ (rat-add part (1 // (2 ^ 1072)))) in
+    let above : x - y ≤ part + (1 // (2 ^ 1072)) =
+        rat_reflects _ _
+          (RS.lin (RS.◌&◌ (RS.◌&◌ room (RS.◌&◌ bx.1 by'.0)) (RS.◌&◌ sum (RS.of_≡ (rat-sub x y)))) (reify RS.atom)
+             unfold RS.follows in tt) in
+    let below : y - x ≤ part + (1 // (2 ^ 1072)) =
+        rat_reflects _ _
+          (RS.lin (RS.◌&◌ (RS.◌&◌ room (RS.◌&◌ bx.0 by'.1)) (RS.◌&◌ sum (RS.of_≡ (rat-sub y x)))) (reify RS.atom)
+             unfold RS.follows in tt) in
+    (QS.lin below (reify QS.atom) unfold QS.follows in tt, above)
+
+next : (a : axes-Axis) (x y : Float) → Own a (Ok x) → Own a (Ok y) → Next x y
+next a x y (p, fp, w, tw, xs) (q, fq, u, tu, ys) =
+    let (best, lp, _, ap') = fp.2 in
+    let (best', lq, _, aq) = fq.2 in
+    let same = one-least _ _ _ _ best' best lq lp in
+    let both = near (lasting p) (lasting q) best ap' (subst (λ b. J.Accurate b q) same aq) in
+    (lasting p, lasting q, (w, tw, xs), (u, tu, ys), both.0, both.1)
+
+nexts : (as' : List axes-Axis) (xs ys : List Float) → Owns as' xs → Owns as' ys → Nexts xs ys
+nexts [] [] [] _ _ = tt
+nexts [] (_ ∷ _) _ bad _ = absurd bad.lower
+nexts [] [] (_ ∷ _) _ bad = absurd bad.lower
+nexts (_ ∷ _) [] _ bad _ = absurd bad.lower
+nexts (_ ∷ _) (_ ∷ _) [] _ bad = absurd bad.lower
+nexts (a ∷ as') (x ∷ xs) (y ∷ ys) hx hy = (next a x y hx.0 hy.0, nexts as' xs ys hx.1 hy.1)
+
+-- No joint alone takes more than 7000 s if each has a time.
+not-long : (as' : List axes-Axis) (ts : List Float) (i : ℕ) (a : axes-Axis) → get_elem? as' i ≡ Some a → Owns as' ts
+    → Own a (Err TrajectoryDuration) → ⊥
+not-long [] ts i a found _ _ = none-some a i [] refl found
+not-long (_ ∷ _) [] i a found bad _ = bad.lower
+not-long (b ∷ as') (t ∷ ts) zero a found h long =
+    let same : b ≡ a = grind (found) in
+    let (p, fp, _, _, _) = subst (λ x. Own x (Ok t)) same h.0 in
+    let (best, lp, top, _) = fp.2 in
+    let (best', lq, over) = long.1 in
+    over (subst (λ x. x ≤ᵣ rat J.horizon) (one-least _ _ _ _ best best' lp lq) top)
+not-long (b ∷ as') (t ∷ ts) (suc i) a found h long = not-long as' ts i a found h.1 long
+
+pub close-times : (as' : List axes-Axis) (r s : Result (List Float) input-Error) → Alone as' r → Alone as' s → Close r s
+close-times as' (Ok xs) (Ok ys) h h' = nexts as' xs ys h.2 h'.2
+close-times as' (Ok xs) (Err InvalidInput) h bad = bad.lower (h.0, h.1)
+close-times as' (Err InvalidInput) (Ok ys) bad h = bad.lower (h.0, h.1)
+close-times as' (Ok xs) (Err TrajectoryDuration) h long =
+    let (i, a, at, own) = long.2 in not-long as' xs i a at h.2 own
+close-times as' (Err TrajectoryDuration) (Ok ys) long h =
+    let (i, a, at, own) = long.2 in not-long as' ys i a at h.2 own
+close-times as' (Err InvalidInput) (Err InvalidInput) _ _ = refl
+close-times as' (Err TrajectoryDuration) (Err TrajectoryDuration) _ _ = refl
+close-times as' (Err InvalidInput) (Err TrajectoryDuration) bad h = absurd (bad.lower (h.0, h.1))
+close-times as' (Err TrajectoryDuration) (Err InvalidInput) h bad = absurd (bad.lower (h.0, h.1))

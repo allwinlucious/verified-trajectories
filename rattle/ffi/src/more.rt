@@ -1,0 +1,225 @@
+#![dialect(Rust)]
+
+//! The jerk at a time, the reason of a refusal, and each joint's own shortest time: see include/motion.h.
+
+use std::mem::MaybeUninit;
+
+use motion::jerk::jerk;
+use motion::reason::{Reason, Rule, check, check_axes};
+use motion::sample::Trajectory;
+use motion::times::shortest_times;
+
+use crate::axes::Axes;
+use crate::{INVALID_INPUT, OK, Request, code, input_of};
+
+ghost { from Rattle.motion.specs.Reason use number };
+ghost { from Rattle.motion_ffi.specs.More use CheckAxesCall, CheckCall, JerkCall, Tells, TimesCall, padded, plain };
+ghost { from native.List use get_elem? };
+
+/// `motion_reason`: `rule` is one of MOTION_RULE_..., 0 for an accepted input, and `text` says it in words.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Told {
+    pub rule: u32,
+    pub joint: u32,
+    pub value: f64,
+    pub text: [u8; 96],
+}
+
+/// `motion_times`
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Times {
+    pub seconds: [f64; 32],
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_jerk(trajectory: Option<&Trajectory>, t: f64, out: Option<&mut MaybeUninit<f64>>) -> u32
+    ensures {
+        JerkCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim trajectory [ Some tr ↦ Some tr.now | None ↦ None ]) t result
+    }
+{
+    let (Some(trajectory), Some(out)) = (trajectory, out) else {
+        return INVALID_INPUT;
+    };
+    match jerk(trajectory, t) {
+        Ok(rate) => {
+            *out = MaybeUninit::new(rate);
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+// The number of the rule in include/motion.h.
+#[total]
+fn number(rule: Rule) -> u32
+    ensures { result ≡ number rule }
+{
+    match rule {
+        Rule::Control => 1,
+        Rule::Line => 2,
+        Rule::Joints => 3,
+        Rule::SpeedLimit => 4,
+        Rule::AccelerationLimit => 5,
+        Rule::JerkLimit => 6,
+        Rule::CurrentPosition => 7,
+        Rule::CurrentVelocity => 8,
+        Rule::CurrentAcceleration => 9,
+        Rule::TargetPosition => 10,
+        Rule::TargetVelocity => 11,
+        Rule::TargetAcceleration => 12,
+        Rule::Distance => 13,
+        Rule::TargetNotHeld => 14,
+        Rule::TargetPastSpeed => 15,
+        Rule::TargetPastAcceleration => 16,
+        Rule::CurrentPastSpeed => 17,
+        Rule::CurrentPastAcceleration => 18,
+        Rule::NoStop => 19,
+        Rule::TargetUnreachable => 20,
+    }
+}
+
+// Each text is at most 95 bytes; `filled` would cut a longer one.
+#[total]
+fn words(rule: Rule) -> &'static [u8] {
+    match rule {
+        Rule::Control => b"control is neither MOTION_POSITION nor MOTION_VELOCITY",
+        Rule::Line => b"line is neither 0 nor 1",
+        Rule::Joints => b"the number of joints is not from 1 to 32",
+        Rule::SpeedLimit => b"the speed limit v_max is not in [1e-6, 1e9)",
+        Rule::AccelerationLimit => b"the acceleration limit a_max is not in [1e-6, 1e9)",
+        Rule::JerkLimit => b"the jerk limit j_max is not in [1e-6, 1e9) and, for one joint, not +infinity either",
+        Rule::CurrentPosition => b"the current position is not finite",
+        Rule::CurrentVelocity => b"the current velocity is not finite",
+        Rule::CurrentAcceleration => b"the current acceleration is not finite",
+        Rule::TargetPosition => b"the target position is not finite",
+        Rule::TargetVelocity => b"the target velocity is not finite",
+        Rule::TargetAcceleration => b"the target acceleration is not finite",
+        Rule::Distance => b"the distance from start to target is too large",
+        Rule::TargetNotHeld => b"the target cannot be held: without a jerk limit its acceleration must be 0",
+        Rule::TargetPastSpeed => b"the target velocity is past the speed limit",
+        Rule::TargetPastAcceleration => b"the target acceleration is past the acceleration limit",
+        Rule::CurrentPastSpeed => b"the current velocity is past the speed limit",
+        Rule::CurrentPastAcceleration => b"the current acceleration is past the acceleration limit",
+        Rule::NoStop => b"no stop is possible within the limits from the current velocity and acceleration",
+        Rule::TargetUnreachable => b"the target velocity and acceleration cannot be reached within the limits",
+    }
+}
+
+#[total]
+fn filled(words: &[u8]) -> [u8; 96]
+    ensures { get_elem? result 95 ≡ Some 0 }
+{
+    let mut text = [0; 96];
+    let mut i = 0;
+    while i < 95 && i < words.len() {
+        text[i] = words[i];
+        i += 1;
+    }
+    text
+}
+
+#[total]
+fn told(reason: Option<Reason>) -> Told
+    requires { elim reason [ Some r ↦ r.joint < 4294967296 | None ↦ ⊤ ] }
+    ensures { Tells reason result }
+{
+    match reason {
+        None => Told { rule: 0, joint: 0, value: f64::from_bits(0), text: [0; 96] },
+        Some(r) => Told { rule: number(r.rule), joint: r.joint as u32, value: r.value, text: filled(words(r.rule)) },
+    }
+}
+
+#[total]
+fn refused(rule: Rule) -> Told
+    ensures { Tells (Some (plain rule)) result }
+{
+    told(Some(Reason { rule, joint: 0, value: f64::from_bits(0) }))
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_check<level l>(input: Option<&Request>, out: Option<&mut MaybeUninit<Told>>) -> u32
+    where l >= 1, logic l
+    ensures {
+        CheckCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim input [ Some request ↦ Some request.now | None ↦ None ]) result
+    }
+{
+    let (Some(request), Some(out)) = (input, out) else {
+        return INVALID_INPUT;
+    };
+    let answer = match input_of(request) {
+        Some(input) => told(check(&input)),
+        None => refused(Rule::Control),
+    };
+    *out = MaybeUninit::new(answer);
+    OK
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_check_axes<level l>(input: Option<&Axes>, out: Option<&mut MaybeUninit<Told>>) -> u32
+    where l >= 1, logic l
+    ensures {
+        CheckAxesCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim input [ Some request ↦ Some request.now | None ↦ None ]) result
+    }
+{
+    let (Some(input), Some(out)) = (input, out) else {
+        return INVALID_INPUT;
+    };
+    let count = input.count as usize;
+    let answer = if input.line > 1 {
+        refused(Rule::Line)
+    } else if count == 0 || count > 32 {
+        refused(Rule::Joints)
+    } else {
+        told(check_axes(&input.axes[..count]))
+    };
+    *out = MaybeUninit::new(answer);
+    OK
+}
+
+// The times at the front of the output, and zeros after them.
+#[total]
+fn padded_times(times: &[f64]) -> Times
+    requires { length times.now ≤ 32 }
+    ensures { result.seconds ≡ padded times.now }
+{
+    let mut seconds = [0.0; 32];
+    let mut i = 0;
+    while i < times.len() {
+        seconds[i] = times[i];
+        i += 1;
+    }
+    Times { seconds }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_shortest_times<level l>(input: Option<&Axes>, out: Option<&mut MaybeUninit<Times>>) -> u32
+    where l >= 1, logic l
+    ensures {
+        TimesCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim input [ Some request ↦ Some request.now | None ↦ None ]) result
+    }
+{
+    let (Some(input), Some(out)) = (input, out) else {
+        return INVALID_INPUT;
+    };
+    let count = input.count as usize;
+    if count == 0 || count > 32 || input.line > 1 {
+        return INVALID_INPUT;
+    }
+    match shortest_times(&input.axes[..count]) {
+        Ok(times) => {
+            *out = MaybeUninit::new(padded_times(&times));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}

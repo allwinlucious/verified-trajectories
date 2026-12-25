@@ -3,7 +3,8 @@
 [`rattle/motion`](../rattle/motion/) is one library over the proved solvers. For one joint, `plan` a motion, then
 `sample` it at any time. For several joints from rest to rest, see [below](#several-joints). It picks the solver that fits the input. A state is (position, velocity, acceleration).
 Leave out `j_max` for no jerk limit, or pass `control="velocity"` to reach a target velocity instead. Inputs with no
-answer raise `motion.InvalidInput` or `motion.TrajectoryDuration` (in C, a status code).
+answer raise `motion.InvalidInput`, which says [what is wrong](#why-an-input-is-refused), or `motion.TrajectoryDuration`
+(in C, a status code).
 
 ## Install it
 
@@ -38,6 +39,44 @@ docker compose -f examples/docker-compose.yml run --rm library examples/library/
   [`include/motion_controller.h`](../include/motion_controller.h) for the control loop, and link the shared library.
 - **Rust:** the same C interface, with its structs and functions declared by hand, as the example does. Code written
   in Rattle depends on `//motion` or `//controller` instead.
+
+## Why an input is refused
+
+`motion.check` takes the arguments of `plan` and names the first rule that they break, with the value concerned, or
+returns `None`. `motion.check_axes` does the same for `plan_axes` and names the joint too. An `InvalidInput` says the
+same, and holds it as `error.reason`:
+
+```python
+fast = dict(current=(0, 1.9, 2), target=(1, 0, 0), v_max=2, a_max=5, j_max=10)
+motion.check(**fast).text   # 'no stop is possible within the limits from the current velocity and acceleration'
+motion.plan(**fast)         # raises InvalidInput: the same text, and 1.9
+```
+
+In C, `motion_check` and `motion_check_axes` fill in a `motion_reason`: the rule as a number (`MOTION_RULE_...`, 0 for
+an accepted input), the joint, the value and a text. The rules and their order are in the
+[spec](../spec/library-and-online-loop.md#reasons-jerk-and-own-times). An error for an argument of the wrong shape or type
+comes from the Python layer itself, and has no `reason`.
+
+In `plan_joints` an `InvalidInput` has the reason of the joint that it names, if `plan` refuses that joint. It has none if the
+joint is off, or if no single joint is named. There is no `check` for the whole list: ask `check` about one joint. In C, fill a
+`motion_input` with the joint's control, states and limits.
+
+It is proved that the rule is broken, that every rule before it holds, and that **there is a reason exactly when `plan`
+(`plan_axes`) refuses the input as invalid**. A motion longer than 7000 s is not invalid, so it has none. The texts
+are not covered by a proof, only that they end within their 96 bytes.
+
+## The jerk at a time
+
+`trajectory.jerk(t)` (in C, `motion_jerk`) is the jerk from the time `t` on, for one joint or any joint of
+`plan_axes` or `plan_joints`:
+
+- At a switch it is the jerk of the phase that begins there. From the end of the motion on it is 0.
+- Without a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time.
+- It is exact, not rounded: 0, or the jerk of the trajectory with its sign.
+
+It is proved that right after `t` the exact acceleration changes by exactly this jerk times the time, and that its size
+is at most `j_max` until the motion ends. No struct changed for it: `motion_state` still holds position, velocity and
+acceleration, and so does the output of the controller, which has no jerk.
 
 ## Once per control cycle
 
@@ -77,6 +116,19 @@ states = [joint.sample(0.1) for joint in joints]
 Each joint takes its own way; `line=True` keeps them on the straight line between start and target. Every `j_max` has
 to be finite. A joint with nothing to move, or less than `2⁻¹⁰³³`, may stay still; its own `duration` is then 0, so take
 the largest one.
+
+`motion.shortest_times` (in C, `motion_shortest_times`) takes the same arguments without `line`, and gives the time that
+each joint would need alone. The slowest joint sets the common duration, so this shows which one that is, and how much time
+the others have to spare:
+
+```python
+motion.shortest_times(start=[0, 0.5], target=[1, -0.2], v_max=[2, 2], a_max=[5, 5], j_max=[50, 50])   # [1.0, 0.855], rounded
+```
+
+Each time is proved to be the least one within a relative `8·2⁻⁵²` and `2⁻¹⁰⁷⁴ s`, then rounded toward zero. That the
+largest is the common duration is only tested, to a relative `10⁻¹²`. On a line the common duration can be longer.
+
+[`reasons.py`](../examples/library/reasons.py) shows the reasons, the jerk and these times in one short script.
 
 `motion.plan_joints` takes joints that each have a state, a target, limits, a control and a mode of their own:
 

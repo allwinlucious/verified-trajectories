@@ -72,8 +72,8 @@ typedef struct {
 
 /* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes and
  * motion_plan_joints should fill it in. Words that are not a trajectory (an infinity or a NaN among them, a row that does not
- * exist, a flip other than 0 or 1, a jerk that is not positive) are refused by motion_sample and
- * motion_duration with MOTION_INVALID_INPUT. */
+ * exist, a flip other than 0 or 1, a jerk that is not positive) are refused by motion_sample, motion_duration and
+ * motion_jerk with MOTION_INVALID_INPUT. */
 typedef struct {
     uint32_t row, flip;
     uint64_t words[13];
@@ -100,6 +100,48 @@ uint32_t motion_sample(const motion_trajectory *MOTION_RESTRICT trajectory, doub
 uint32_t motion_duration(const motion_trajectory *MOTION_RESTRICT trajectory,
                          double *MOTION_RESTRICT seconds);
 
+/* The jerk from the time t >= 0 on, exactly: 0, or the trajectory's jerk with its sign. At a switch it is that of the
+ * phase which begins there, and from the end of the motion on it is 0. Without a jerk limit the acceleration jumps
+ * at the switches, and the jerk is 0 at every time. A motion that takes no time has the jerk 0. */
+uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double t, double *MOTION_RESTRICT jerk);
+
+/* Why an input is MOTION_INVALID_INPUT: motion_reason.rule. The rules are checked in this order. "Past a limit" is by
+ * more than motion_input allows. A motion longer than 7000 s breaks none of them. */
+#define MOTION_RULE_NONE 0 /* the input is accepted */
+#define MOTION_RULE_CONTROL 1 /* control is neither MOTION_POSITION nor MOTION_VELOCITY */
+#define MOTION_RULE_LINE 2 /* motion_axes.line is neither 0 nor 1 */
+#define MOTION_RULE_JOINTS 3 /* motion_axes.count is not from 1 to 32 */
+#define MOTION_RULE_SPEED_LIMIT 4 /* v_max is not in [1e-6, 1e9) */
+#define MOTION_RULE_ACCELERATION_LIMIT 5 /* a_max is not in [1e-6, 1e9) */
+#define MOTION_RULE_JERK_LIMIT 6 /* j_max is not in [1e-6, 1e9) and, for one joint, not +INFINITY either */
+#define MOTION_RULE_CURRENT_POSITION 7 /* not finite; the start of a joint */
+#define MOTION_RULE_CURRENT_VELOCITY 8 /* not finite */
+#define MOTION_RULE_CURRENT_ACCELERATION 9 /* not finite */
+#define MOTION_RULE_TARGET_POSITION 10 /* not finite */
+#define MOTION_RULE_TARGET_VELOCITY 11 /* not finite */
+#define MOTION_RULE_TARGET_ACCELERATION 12 /* not finite */
+#define MOTION_RULE_DISTANCE 13 /* target - start is too large for a double */
+#define MOTION_RULE_TARGET_NOT_HELD 14 /* no jerk limit, and target.a is not 0: the target cannot be held */
+#define MOTION_RULE_TARGET_PAST_SPEED 15 /* |target.v| is past v_max */
+#define MOTION_RULE_TARGET_PAST_ACCELERATION 16 /* |target.a| is past a_max */
+#define MOTION_RULE_CURRENT_PAST_SPEED 17 /* |current.v| is past v_max */
+#define MOTION_RULE_CURRENT_PAST_ACCELERATION 18 /* |current.a| is past a_max */
+#define MOTION_RULE_NO_STOP 19 /* removing current.a at j_max takes the speed past v_max */
+#define MOTION_RULE_TARGET_UNREACHABLE 20 /* building up target.a at j_max needs a speed past v_max */
+
+typedef struct {
+    uint32_t rule; /* MOTION_RULE_... */
+    uint32_t joint; /* counted from 0; 0 for one joint */
+    double value; /* the value that the rule is about; 0 for the rules 0 to 3 */
+    char text[96]; /* the rule in words, ending with a 0; empty for MOTION_RULE_NONE */
+} motion_reason;
+
+/* The first rule that the input breaks. It returns MOTION_OK and fills in the reason, also when there is none; only a
+ * null pointer is MOTION_INVALID_INPUT. It is proved that rule is not 0 exactly when motion_plan returns
+ * MOTION_INVALID_INPUT for this input. For a joint that motion_plan_joints names with MOTION_INVALID_INPUT and that is
+ * not MOTION_OFF, ask about its control, current, target and limits. */
+uint32_t motion_check(const motion_input *MOTION_RESTRICT input, motion_reason *MOTION_RESTRICT reason);
+
 /* Several joints. Each is at rest at `start` and comes to rest at `target`, all in one duration up to
  * rounding. j_max has to be finite. */
 #define MOTION_MAX_AXES 32
@@ -123,6 +165,18 @@ typedef struct {
  * `count` trajectories are one for each joint, to read with motion_sample and motion_duration; the others are
  * zero. A joint that has almost nothing to move may stay still, and then its duration is 0. */
 uint32_t motion_plan_axes(const motion_axes *MOTION_RESTRICT input, motion_trajectories *MOTION_RESTRICT out);
+
+/* As motion_check, for motion_plan_axes: the first joint that breaks a rule, and the first that it breaks. */
+uint32_t motion_check_axes(const motion_axes *MOTION_RESTRICT input, motion_reason *MOTION_RESTRICT reason);
+
+typedef struct {
+    double seconds[MOTION_MAX_AXES];
+} motion_times;
+
+/* The time that each joint would need alone, under its own limits, rounded toward zero; the places after the last joint
+ * are 0. The largest is the common duration of motion_plan_axes with line = 0, up to rounding. It refuses as invalid
+ * what motion_plan_axes does, and returns MOTION_TRAJECTORY_DURATION if some joint alone needs more than 7000 s. */
+uint32_t motion_shortest_times(const motion_axes *MOTION_RESTRICT input, motion_times *MOTION_RESTRICT times);
 
 /* Joint modes: several joints in one call, each controlled by position or by velocity and each with its own mode.
  * All start at the same instant. "The first version" in spec/many-axes-modes.md says what each mode promises.

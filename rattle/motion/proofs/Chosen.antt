@@ -1,0 +1,144 @@
+-- The rules by their numbers, and what a reason says of `plan` and `plan_axes`. Nothing here cites a goal.
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], length, eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs use Planned as Plans
+from Rattle.motion.specs.Axes use Held-axis
+from Rattle.motion.specs.Axes use Planned as Plans-axes
+from Rattle.motion.specs.Reason use
+    Agreed, Agrees, Before, Checked, Checks, First, Holds, HoldsAt, Keeps, number, unlimited
+from Rattle.motion.types use
+    axes-Axis, input-Error, input-Input, InvalidInput, TrajectoryDuration, sample-Trajectory, reason-Reason,
+    reason-Rule, Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity,
+    CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed,
+    TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
+from Rattle.motion.crate.proofs.Plain use Fit
+from Rattle.motion.crate.proofs.Refusals use long-not, ok-not, refused-iff, says
+from Rattle.motion.crate.proofs.RefusalsAxes use Accepts, All-held, Fine, Says-axes, found-breaks, says-axes
+from Prim.Native.Nat use suc, zero
+from native.List use get_elem?
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- The numbers of the rules.
+
+pub number-low : (s : reason-Rule) → 1 ≤ number s
+number-low = elim [
+    Control ↦ omega | Line ↦ omega | Joints ↦ omega | SpeedLimit ↦ omega | AccelerationLimit ↦ omega |
+    JerkLimit ↦ omega | CurrentPosition ↦ omega | CurrentVelocity ↦ omega | CurrentAcceleration ↦ omega |
+    TargetPosition ↦ omega | TargetVelocity ↦ omega | TargetAcceleration ↦ omega | Distance ↦ omega |
+    TargetNotHeld ↦ omega | TargetPastSpeed ↦ omega | TargetPastAcceleration ↦ omega | CurrentPastSpeed ↦ omega |
+    CurrentPastAcceleration ↦ omega | NoStop ↦ omega | TargetUnreachable ↦ omega
+  ]
+
+pub number-high : (s : reason-Rule) → number s ≤ 20
+number-high = elim [
+    Control ↦ omega | Line ↦ omega | Joints ↦ omega | SpeedLimit ↦ omega | AccelerationLimit ↦ omega |
+    JerkLimit ↦ omega | CurrentPosition ↦ omega | CurrentVelocity ↦ omega | CurrentAcceleration ↦ omega |
+    TargetPosition ↦ omega | TargetVelocity ↦ omega | TargetAcceleration ↦ omega | Distance ↦ omega |
+    TargetNotHeld ↦ omega | TargetPastSpeed ↦ omega | TargetPastAcceleration ↦ omega | CurrentPastSpeed ↦ omega |
+    CurrentPastAcceleration ↦ omega | NoStop ↦ omega | TargetUnreachable ↦ omega
+  ]
+
+ruled : ℕ → reason-Rule
+ruled n =
+    cond (eqb n 1) Control (
+    cond (eqb n 2) Line (
+    cond (eqb n 3) Joints (
+    cond (eqb n 4) SpeedLimit (
+    cond (eqb n 5) AccelerationLimit (
+    cond (eqb n 6) JerkLimit (
+    cond (eqb n 7) CurrentPosition (
+    cond (eqb n 8) CurrentVelocity (
+    cond (eqb n 9) CurrentAcceleration (
+    cond (eqb n 10) TargetPosition (
+    cond (eqb n 11) TargetVelocity (
+    cond (eqb n 12) TargetAcceleration (
+    cond (eqb n 13) Distance (
+    cond (eqb n 14) TargetNotHeld (
+    cond (eqb n 15) TargetPastSpeed (
+    cond (eqb n 16) TargetPastAcceleration (
+    cond (eqb n 17) CurrentPastSpeed (
+    cond (eqb n 18) CurrentPastAcceleration (
+    cond (eqb n 19) NoStop (
+    TargetUnreachable)))))))))))))))))))
+
+ruled-number : (s : reason-Rule) → ruled (number s) ≡ s
+unfolding ruled
+ruled-number = elim [
+    Control ↦ refl | Line ↦ refl | Joints ↦ refl | SpeedLimit ↦ refl | AccelerationLimit ↦ refl | JerkLimit ↦ refl |
+    CurrentPosition ↦ refl | CurrentVelocity ↦ refl | CurrentAcceleration ↦ refl | TargetPosition ↦ refl |
+    TargetVelocity ↦ refl | TargetAcceleration ↦ refl | Distance ↦ refl | TargetNotHeld ↦ refl | TargetPastSpeed ↦ refl |
+    TargetPastAcceleration ↦ refl | CurrentPastSpeed ↦ refl | CurrentPastAcceleration ↦ refl | NoStop ↦ refl |
+    TargetUnreachable ↦ refl
+  ]
+
+pub number-one : (r s : reason-Rule) → number r ≡ number s → r ≡ s
+number-one r s h = sym (ruled-number r) ∙ ap ruled h ∙ ruled-number s
+
+-- ---- The search for the first rule that is broken.
+
+pub before-one : (H : reason-Rule → Type 0) → Before H 1
+before-one H s small = absurd (omega only (small, number-low s))
+
+pub before-next : (H : reason-Rule → Type 0) (k n : ℕ) (r : reason-Rule) → number r ≡ k → n ≡ k + 1 → Before H k → H r
+    → Before H n
+before-next H k n r is next before' holds s small =
+    elim (split (number s) k (omega only (small, next))) [
+      | inl lt' ↦ before' s lt'
+      | inr eq ↦ subst H (number-one r s (is ∙ sym eq)) holds
+    ]
+  where
+    split : (m k : ℕ) → m ≤ k → (m < k) ⊎ (m ≡ k)
+    split m k h = omega only h
+
+pub before-all : (H : reason-Rule → Type 0) (k : ℕ) → 20 < k → Before H k → (s : reason-Rule) → H s
+before-all H k large before' s = before' s (omega only (large, number-high s))
+
+pub first-of : (H : reason-Rule → Type 0) (k : ℕ) (r : reason-Rule) → number r ≡ k → Before H k → ¬ (H r)
+    → First H (Some r)
+first-of H k r is before' no' = (subst (λ n. Before H n) (sym is) before', no')
+
+-- ---- One joint.
+
+some-not : {A : Type 0} (x : A) → Some x ≢ None
+some-not x e = subst (λ o. elim o [ Some _ ↦ ⊤ | None ↦ ⊥ ]) e tt
+
+broken-of : (i : input-Input) (r : reason-Reason) → Checked i (Some r) → ¬ ((s : reason-Rule) → Holds i s)
+broken-of i r h all = h.0.1 (all r.rule)
+
+pub agrees-of : (i : input-Input) (o : Option reason-Reason) → Fit i → Checked i o → Agrees i o
+agrees-of i None fit h = λ a planned.
+    let iff = refused-iff i.control (unlimited i) i a (says i.control (unlimited i) i a fit planned) in
+    (λ e. absurd (iff.0 e h), λ some'. absurd (some' refl))
+agrees-of i (Some r) fit h = λ a planned.
+    let iff = refused-iff i.control (unlimited i) i a (says i.control (unlimited i) i a fit planned) in
+    (λ _. some-not r, λ _. iff.1 (broken-of i r h))
+
+-- ---- Several joints.
+
+pub held-of : (xs : List axes-Axis)
+    → ((index : ℕ) (item : axes-Axis) → get_elem? xs index ≡ Some item → Held-axis item) → All-held xs
+held-of [] _ = tt
+held-of (x ∷ xs) h = (h 0 x refl, held-of xs (λ i a e. h (suc i) a e))
+
+pub refused-of : (as' : List axes-Axis) (r : reason-Reason) → Checks as' (Some r) → ¬ (Accepts as')
+refused-of as' r h fine = elim h [
+    | inl none' ↦ absurd (omega only (none'.0, fine.0))
+    | inr (a, at, _, first, _) ↦ first.1 (found-breaks as' r.joint a at fine.1 r.rule)
+  ]
+
+pub refused-axes : (as' : List axes-Axis) (r : Result (List sample-Trajectory) input-Error) → Says-axes as' r
+    → (r ≡ Err InvalidInput → ¬ (Accepts as')) × (¬ (Accepts as') → r ≡ Err InvalidInput)
+refused-axes as' (Ok trs) h = (λ e. absurd (ok-not trs InvalidInput e), λ n. absurd (n h))
+refused-axes as' (Err TrajectoryDuration) h = (λ e. absurd (long-not _ refl e), λ n. absurd (n h))
+refused-axes as' (Err InvalidInput) h = (λ _. h, λ _. refl)
+
+pub agreed-of : (as' : List axes-Axis) (o : Option reason-Reason) → All-held as' → Checks as' o → Agreed as' o
+agreed-of as' None held h = λ line a planned.
+    let iff = refused-axes as' a (says-axes as' line a held planned) in
+    (λ e. absurd (iff.0 e h), λ some'. absurd (some' refl))
+agreed-of as' (Some r) held h = λ line a planned.
+    let iff = refused-axes as' a (says-axes as' line a held planned) in
+    (λ _. some-not r, λ _. iff.1 (refused-of as' r h))

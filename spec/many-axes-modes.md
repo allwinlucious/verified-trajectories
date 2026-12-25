@@ -102,7 +102,8 @@ the error `CommonDuration`:
 are. `Line` for collinear moving joints needs only one joint's motion, scaled along the line, and a contract for the rounding of that.
 
 **Differences from the rules below, in this version:** the ones named above (`CommonDuration`, no fallback for
-`Line`); an error names the joint but not the field; `T` is not returned, it is the largest `duration`; no `t_min`, no `Discrete`, no
+`Line`); an error names the joint but not the field (for a joint that `plan` refuses, `check` gives the
+[reason](library-and-online-loop.md#reasons-jerk-and-own-times), and Python adds it to the error); `T` is not returned, it is the largest `duration`; no `t_min`, no `Discrete`, no
 recovery and no stored state for several joints.
 
 ### Compared with Ruckig

@@ -1,0 +1,47 @@
+-- What `jerk::jerk` promises: the rate at which the exact acceleration of a trajectory changes from a time on.
+from RattleGenerated.Prelude use Err, Ok, Result, ℕ, ⊤, ◌≡◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use value, exact, Finite, length-of, sign, Time, Scale, Size, Wellformed, Jerks, Holds-exact
+from Rattle.motion.types use input-Error, input-Input, InvalidInput, TrajectoryDuration, sample-Trajectory
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+
+-- From t on, for some time that is not 0, the exact acceleration changes at the rate x. Only one x does that. At a
+-- switch it is the rate of the phase that begins there; where the acceleration jumps, that of what it jumps to.
+abbrev pub Drives : sample-Trajectory → ℚ → ℚ → Type 0
+Drives tr t x =
+    (δ : ℚ) × (Q0 ≺ δ)
+    × ((τ : ℚ) → Q0 ≼ τ → τ ≺ δ → (exact tr (t ⊞ τ)).0 ≡ (exact tr t).0 ⊞ x ⊠ τ)
+
+-- The rate x at which the acceleration changes from t on, or 0 if there is no such rate. There is none only where the
+-- acceleration jumps right after t: at the time 0 of a motion with no phase, `exact` is the state given, and right after
+-- it the target. This admits one x for each t.
+abbrev pub Rated : sample-Trajectory → ℚ → ℚ → Type 0
+Rated tr t x = Drives tr t x ⊎ (((y : ℚ) → ¬ (Drives tr t y)) × (x ≡ Q0))
+
+abbrev pub Jerked : sample-Trajectory → Float → Result Float input-Error → Type 0
+Jerked tr t (Ok out) =
+    Time (to_bits t) × Scale tr × Wellformed tr × Finite (to_bits out)
+    × Rated tr (value (to_bits t)) (value (to_bits out))
+Jerked tr t (Err InvalidInput) = (¬ (Wellformed tr)) ⊎ ((¬ (Time (to_bits t))) ⊎ (¬ (Scale tr)))
+Jerked tr t (Err TrajectoryDuration) = ⊥
+
+-- Before the end the jerk is within every limit that the motion keeps to.
+abbrev pub Bounded : sample-Trajectory → Float → Result Float input-Error → Type 0
+Bounded tr t (Ok out) =
+    (J : ℚ) → Jerks tr J → value tr.j ⊠ value (to_bits t) ≺ length-of tr → Size (value (to_bits out)) J
+Bounded tr t (Err e) = ⊤
+
+-- From the end on there is none, so also at the time 0 of a motion that takes no time.
+abbrev pub Still : sample-Trajectory → Float → Result Float input-Error → Type 0
+Still tr t (Ok out) =
+    (i : input-Input) → Holds-exact i tr → length-of tr ≼ value tr.j ⊠ value (to_bits t)
+    → value (to_bits out) ≡ Q0
+Still tr t (Err e) = ⊤
+
+-- The code k of the sign of the jerk, over the jerk j of the trajectory.
+abbrev pub Turning : sample-Trajectory → ℚ → ℕ → Type 0
+Turning tr t k = Rated tr t (sign k ⊠ value tr.j)
+
+abbrev pub Later : sample-Trajectory → ℚ → Type 0
+Later tr t = Scale tr × (Q0 ≼ t)

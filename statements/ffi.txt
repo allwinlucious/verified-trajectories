@@ -80,6 +80,7 @@ ghost
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod axes;
+pub mod more;
 pub mod joints;
 mod online;
 use std::alloc::Heap;
@@ -123,6 +124,51 @@ pub(crate) const INVALID_INPUT: u32 =
   | None ↦ (result ≡ 1)
   × (room.new ≡ room.old)]
   | None ↦ result ≡ 1] }
+
+== rattle/ffi/src/more.rt
+#![dialect(Rust)]
+use std::mem::MaybeUninit;
+use motion::jerk::jerk;
+use motion::reason::{ Reason, Rule, check, check_axes };
+use motion::sample::Trajectory;
+use motion::times::shortest_times;
+use crate::axes::Axes;
+use crate::{ INVALID_INPUT, OK, Request, code, input_of };
+ghost { from Rattle.motion.specs.Reason use number };
+ghost
+  { from Rattle.motion_ffi.specs.More use CheckAxesCall, CheckCall, JerkCall, Tells, TimesCall, padded, plain }
+  ;
+ghost { from native.List use get_elem? };
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Told { pub rule: u32, pub joint: u32, pub value: f64, pub
+  text: [u8; 96], }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Times { pub seconds: [f64; 32], }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_jerk(trajectory: Option<&Trajectory>, t: f64, out:
+  Option<&mut MaybeUninit<f64>>) -> u32
+  ensures
+    { JerkCall (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) (elim trajectory [Some tr ↦ Some tr.now
+  | None ↦ None]) t result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_check<level l>(input: Option<&Request>, out: Option<&
+  mut MaybeUninit<Told>>) -> u32
+  where l >= 1, logic l
+  ensures
+    { CheckCall (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) (elim input [Some request ↦ Some request.now
+  | None ↦ None]) result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_check_axes<level l>(input: Option<&Axes>, out: Option<&
+  mut MaybeUninit<Told>>) -> u32
+  where l >= 1, logic l
+  ensures
+    { CheckAxesCall (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) (elim input [Some request ↦ Some request.now
+  | None ↦ None]) result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_shortest_times<level l>(input: Option<&Axes>, out:
+  Option<&mut MaybeUninit<Times>>) -> u32
+  where l >= 1, logic l
+  ensures
+    { TimesCall (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) (elim input [Some request ↦ Some request.now
+  | None ↦ None]) result }
 
 == rattle/ffi/src/online.rt
 #![dialect(Rust)]
@@ -388,6 +434,7 @@ JointsCall out joint q status =
 == rattle/ffi/specs/Lib.antt
 pub mod Axes
 pub mod Codes
+pub mod More
 pub mod Joints
 pub mod Online
 from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
@@ -442,6 +489,130 @@ Durations tr old new status =
   (r : Result Float input-Error)
   × Lasts tr r
   × Given r old new status
+
+== rattle/ffi/specs/More.antt
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], length, take, ℕ, ◌∷◌,
+  ◌++◌, ◌-◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero
+from RattleFloats.Ieee use Float
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs.Jerk use Bounded, Jerked, Still
+from Rattle.motion.specs.Reason use Agrees, Agreed, Checked, Checks, number
+from Rattle.motion.specs.Times use Alone, Alike
+from Rattle.motion.types use Control, Joints, Line, input-Error, input-Input, reason-Reason, reason-Rule,
+  sample-Trajectory
+from Rattle.motion_ffi.specs use Given, code
+from Rattle.motion_ffi.specs.Online use asked
+from Rattle.motion_ffi.specs.Axes use Asks
+from Rattle.motion_ffi.types use Request, axes-Axes, more-Times, more-Told
+from native.List use get_elem?
+abbrev pub JerkCall : Option (Option Float
+  × Option Float) → Option sample-Trajectory → Float → ℕ → Type 0
+JerkCall None tr t status =
+  status ≡ 1
+JerkCall (Some (old, new)) None t status =
+  (status ≡ 1)
+  × (new ≡ old)
+JerkCall (Some (old, new)) (Some tr) t status =
+  (r : Result Float input-Error)
+  × Jerked tr t r
+  × Bounded tr t r
+  × Still tr t r
+  × Given r old new status
+abbrev pub plain : reason-Rule → reason-Reason
+plain rule =
+  record { rule =
+  rule; joint =
+  0; value =
+  from_bits 0 }
+abbrev pub Tells : Option reason-Reason → more-Told → Type 0
+Tells None t =
+  (t.rule ≡ 0)
+  × (t.joint ≡ 0)
+  × (t.value ≡ from_bits 0)
+  × (get_elem? t.text 95 ≡ Some 0)
+Tells (Some r) t =
+  (t.rule ≡ number r.rule)
+  × (t.joint ≡ r.joint)
+  × (t.value ≡ r.value)
+  × (get_elem? t.text 95 ≡ Some 0)
+abbrev pub Reasoned : Request → Option reason-Reason → Type 1
+Reasoned q o =
+  ◌⊎◌ { 0, 1 } (((i : input-Input) → q ≡ asked i → ⊥)
+  × (o ≡ Some (plain Control))) ((i : input-Input)
+  × (q ≡ asked i)
+  × Checked i o
+  × Agrees i o)
+abbrev pub Reasoned-axes : axes-Axes → Option reason-Reason → Type 1
+Reasoned-axes q o =
+  ◌⊎◌ { 0, 1 } ((1 < q.line)
+  × (o ≡ Some (plain Line))) (◌⊎◌ { 0, 1 } ((q.line ≤ 1)
+  × ((q.count ≡ 0)
+  ⊎ (32 < q.count))
+  × (o ≡ Some (plain Joints))) (Asks q
+  × Checks (take q.count q.axes) o
+  × Agreed (take q.count q.axes) o))
+abbrev pub Reports : (Option reason-Reason → Type 1) → Option more-Told → ℕ → Type 1
+Reports P new status =
+  (status ≡ 0)
+  × ((o : Option reason-Reason)
+  × (t : more-Told)
+  × P o
+  × Tells o t
+  × (new ≡ Some t))
+abbrev pub CheckCall : Option (Option more-Told
+  × Option more-Told) → Option Request → ℕ → Type 1
+CheckCall None q status =
+  Lift (status ≡ 1)
+CheckCall (Some (old, new)) None status =
+  Lift ((status ≡ 1)
+  × (new ≡ old))
+CheckCall (Some (old, new)) (Some q) status =
+  Reports (Reasoned q) new status
+abbrev pub CheckAxesCall : Option (Option more-Told
+  × Option more-Told) → Option axes-Axes → ℕ → Type 1
+CheckAxesCall None q status =
+  Lift (status ≡ 1)
+CheckAxesCall (Some (old, new)) None status =
+  Lift ((status ≡ 1)
+  × (new ≡ old))
+CheckAxesCall (Some (old, new)) (Some q) status =
+  Reports (Reasoned-axes q) new status
+abbrev pub zeros : ℕ → List Float
+zeros zero =
+  []
+zeros (suc n) =
+  from_bits 0 ∷ zeros n
+abbrev pub padded : List Float → List Float
+padded ts =
+  ts ++ zeros (32 - length ts)
+abbrev pub Padded : Result (List Float) input-Error → Option more-Times → Option more-Times → ℕ → Type 0
+Padded (Ok ts) old new status =
+  (status ≡ 0)
+  × ((all : more-Times)
+  × (new ≡ Some all)
+  × (all.seconds ≡ padded ts))
+Padded (Err e) old new status =
+  (status ≡ code e)
+  × (new ≡ old)
+abbrev pub Times : axes-Axes → Option more-Times → Option more-Times → ℕ → Type 1
+Times q old new status =
+  ◌⊎◌ { 0, 1 } ((¬ (Asks q))
+  × (status ≡ 1)
+  × (new ≡ old)) (Asks q
+  × ((r : Result (List Float) input-Error)
+  × Alone (take q.count q.axes) r
+  × Alike (take q.count q.axes) r
+  × Padded r old new status))
+abbrev pub TimesCall : Option (Option more-Times
+  × Option more-Times) → Option axes-Axes → ℕ → Type 1
+TimesCall None q status =
+  Lift (status ≡ 1)
+TimesCall (Some (old, new)) None status =
+  Lift ((status ≡ 1)
+  × (new ≡ old))
+TimesCall (Some (old, new)) (Some q) status =
+  Times q old new status
 
 == rattle/ffi/specs/Online.antt
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, Bool, false, true,

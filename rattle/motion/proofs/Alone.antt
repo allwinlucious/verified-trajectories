@@ -1,0 +1,103 @@
+-- What a joint needs alone: the duration of an accepted move is far below the largest float, and the lists of
+-- `times.shortest_times`. Nothing here cites a goal.
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌++◌, ◌%◌, ◌≡◌, ◌≢◌, ◌<◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float, binary64, fits, sub
+from RattleFloats.Proofs.Real use of_abs_le, rat_mono, rat_reflects
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+use RattleFloats.Solve.Real as RS
+from RattleFloats.Value use IsFinite
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use value, mag, overflow
+from Rattle.motion.specs.Axes use Held-axis
+from Rattle.motion.specs.Axes use Planned as Plans-axes
+from Rattle.motion.specs.Reason use Agreed, All-hold, Checks, Keeps, gap
+from Rattle.motion.specs.Times use Alike, Own, Owns, lasting, size
+from Rattle.motion.types use
+    axes-Axis, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory, reason-Reason, reason-Rule,
+    AccelerationLimit, Distance, JerkLimit, SpeedLimit
+from Rattle.motion.crate.proofs.Path use mag-within
+from Rattle.motion.crate.proofs.Refusals use distance-of
+from Rattle.motion.crate.proofs.Same use limit-valued
+use Rattle.position_jerk.specs as J
+from native.Rat use nat
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌≤◌ as ◌≤ᵣ◌
+from reals.Rational.Rat use ℚ, computes, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
+from std.Bool use false, false≢true, true
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- One joint.
+
+lasting-bounds : (p : Float × Float × Float × Float) (best : ℝ) → ◌≤ᵣ◌ best (rat (nat 7000)) → J.Accurate best p
+    → (qneg (8000 // 1) ≼ lasting p) × (lasting p ≼ 8000 // 1)
+lasting-bounds p best top close =
+    let both = of_abs_le _ _ close in
+    (rat_reflects _ _ (RS.lin (RS.◌&◌ both.0 both.1) (reify RS.atom) unfold RS.follows in tt),
+     rat_reflects _ _ (RS.lin (RS.◌&◌ both.0 (RS.◌&◌ both.1 top)) (reify RS.atom) unfold RS.follows in tt))
+
+edge : 8001 // 1 ≼ overflow
+unfolding computes
+edge = tt
+
+-- The rounded duration is always there.
+pub no-overflow : (p : Float × Float × Float × Float) (d v a j : Float) → J.Optimal d v a j p
+    → overflow ⊠ (1 // (2 ^ 0)) ≼ mag (lasting p) → ⊥
+no-overflow p d v a j (best, _, top, close) big =
+    let small = mag-within (lasting p) (8000 // 1) (lasting-bounds p best top close) in
+    lin (big & small & edge) (reify atom) unfold follows in tt
+
+pub asks-of : (a : axes-Axis) (m : ℕ) → Held-axis a → ((s : reason-Rule) → Keeps a s)
+    → m ≡ to_bits (gap a) % 9223372036854775808
+    → J.Inputs (from_bits m) a.limits.v_max a.limits.a_max a.limits.j_max
+asks-of a m held all is =
+    let near = all Distance in
+    let small : m < 2 ^ 64 = omega only is in
+    let low : m < 9223372036854775808 = omega only is in
+    let fin : m % 9223372036854775808 < 9218868437227405312 = omega only (is, near.1) in
+    (distance-of m small fin low, limit-valued a.limits.v_max held.2 (all SpeedLimit),
+     limit-valued a.limits.a_max held.3 (all AccelerationLimit), limit-valued a.limits.j_max held.4 (all JerkLimit))
+
+-- ---- Several joints.
+
+pub owns-snoc : (as' : List axes-Axis) (ts : List Float) (a : axes-Axis) (t : Float) → Owns as' ts → Own a (Ok t)
+    → Owns (as' ++ [ a ]) (ts ++ [ t ])
+owns-snoc [] [] a t _ one = (one, record { lower = tt })
+owns-snoc [] (_ ∷ _) a t bad _ = absurd bad.lower
+owns-snoc (_ ∷ _) [] a t bad _ = absurd bad.lower
+owns-snoc (x ∷ as') (y ∷ ts) a t h one = (h.0, owns-snoc as' ts a t h.1 one)
+
+pub some-of : (o : Option reason-Reason) (b : Bool) → b ≡ elim o [ Some _ ↦ true | None ↦ false ] → b ≡ true
+    → (r : reason-Reason) × (o ≡ Some r)
+some-of None b is on = absurd (false≢true (sym is ∙ on))
+some-of (Some r) b is on = (r, refl)
+
+pub none-of : (o : Option reason-Reason) (b : Bool) → b ≡ elim o [ Some _ ↦ true | None ↦ false ] → b ≡ false
+    → o ≡ None
+none-of None b is off = refl
+none-of (Some r) b is off = absurd (false≢true (sym off ∙ is))
+
+pub alike-refused : (as' : List axes-Axis) (o : Option reason-Reason) (r : reason-Reason) → Agreed as' o → o ≡ Some r
+    → Alike as' (Err InvalidInput)
+alike-refused as' o r agreed is = λ line a planned.
+    (λ _. refl, λ _. (agreed line a planned).1 (λ none'. some-none (sym is ∙ none')))
+  where
+    some-none : Some r ≡ None → ⊥
+    some-none e = subst (λ o. elim o [ Some _ ↦ ⊤ | None ↦ ⊥ ]) e tt
+
+pub alike-answered : (as' : List axes-Axis) (o : Option reason-Reason) (r : Result (List Float) input-Error)
+    → Agreed as' o → o ≡ None → r ≢ Err InvalidInput → Alike as' r
+alike-answered as' o r agreed is other = λ line a planned.
+    (λ e. absurd ((agreed line a planned).0 e is), λ e. absurd (other e))
+
+pub answered : (ts : List Float) → Ok ts ≢ Err InvalidInput
+answered ts e = subst (λ (r : Result (List Float) input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) e tt
+
+pub too-long : (r : Result (List Float) input-Error) → r ≡ Err TrajectoryDuration → r ≢ Err InvalidInput
+too-long r is e =
+    subst (λ (r : Result (List Float) input-Error). elim r [
+        | Ok _ ↦ ⊤
+        | Err x ↦ elim x [ InvalidInput ↦ ⊥ | TrajectoryDuration ↦ ⊤ ]
+      ]) (sym is ∙ e) tt

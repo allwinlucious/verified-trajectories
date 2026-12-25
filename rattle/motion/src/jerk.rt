@@ -1,0 +1,76 @@
+#![dialect(Rattle)]
+
+// The jerk at a time, beside the position, velocity and acceleration that `sample` gives.
+
+use ramps::input::finite;
+use ramps::nat::{D, at_most, constant, decode, sub, times};
+
+use crate::input::Error;
+use crate::sample::{Trajectory, phase, wellformed};
+
+ghost { from Rattle.motion.specs.Jerk use Bounded, Jerked, Later, Still, Turning };
+
+// The sign of the jerk of the phase that holds the time t, as 0 none, 1 up, 2 down. At a switch that is the
+// phase which begins there; after the last phase there is none.
+#[total]
+fn turning(tr: &Trajectory, j: &D, t: &D) -> u32
+    requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
+    requires later { Later tr.now t.now.0 }
+    ensures { Turning tr.now t.now.0 result }
+{
+    let mut left = times(j, t);
+    let mut i: u32 = 0;
+    while i < 7 {
+        let p = phase(tr, i);
+        if !at_most(&p.0, &left) {
+            return p.3;
+        }
+        left = sub(&left, &p.0);
+        i += 1;
+    }
+    0
+}
+
+// The jerk, as the word that stands for it.
+#[total]
+fn rate(tr: &Trajectory, t: f64) -> Result<f64, Error>
+    ensures { Jerked tr.now t result }
+{
+    if !wellformed(tr) {
+        return Err(Error::InvalidInput);
+    }
+    let bits = t.to_bits();
+    if !finite(bits) {
+        return Err(Error::InvalidInput);
+    }
+    let time = decode(bits);
+    if !at_most(&constant(0, 0), &time) {
+        return Err(Error::InvalidInput);
+    }
+    let j = decode(tr.j);
+    if at_most(&j, &constant(0, 0)) {
+        return Err(Error::InvalidInput);
+    }
+    let sign = turning(tr, &j, &time);
+    let word = if sign == 1 {
+        tr.j
+    } else if sign == 2 {
+        // `j` is positive, so its sign bit is clear.
+        tr.j % 9223372036854775808 + 9223372036854775808
+    } else {
+        0
+    };
+    Ok(f64::from_bits(word))
+}
+
+/// The jerk from the time t ≥ 0 on, exactly. At a switch it is that of the phase which begins there, and from the
+/// end of the motion on it is 0. Where there is no jerk limit the acceleration jumps at the switches, and the jerk
+/// is 0 at every time. It refuses what `sample` refuses, but for a state too large for binary64.
+#[total]
+pub fn jerk(tr: &Trajectory, t: f64) -> Result<f64, Error>
+    ensures exact { Jerked tr.now t result }
+    ensures bounds { Bounded tr.now t result }
+    ensures ends { Still tr.now t result }
+{
+    rate(tr, t)
+}
