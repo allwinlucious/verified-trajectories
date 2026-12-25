@@ -1,6 +1,6 @@
 /- At a stop the tool orientation is continuous, so the acceleration
 must vanish. Two time-optimal scalar speed changes would meet at B. -/
-import Trajectories.BlendAstraRate
+import Trajectories.Blends.BlendAstraRate
 
 noncomputable section
 namespace Trajectories.BlendAstra

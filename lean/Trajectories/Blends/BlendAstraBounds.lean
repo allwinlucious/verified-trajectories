@@ -1,5 +1,5 @@
 /- First contact and necessary slowdown, without a single-crossing assumption. -/
-import Trajectories.BlendAstra
+import Trajectories.Blends.BlendAstra
 
 noncomputable section
 namespace Trajectories.BlendAstra

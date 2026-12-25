@@ -1,5 +1,5 @@
 /- Full-speed corner blends with a trapezoidal turn-rate profile. -/
-import Trajectories.BlendJerk
+import Trajectories.Blends.BlendJerk
 
 noncomputable section
 

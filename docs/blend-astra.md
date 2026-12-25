@@ -8,7 +8,7 @@ strictly outside the disk. For the rate scenario there are rolling and
 stopped constructions, both with a continuous, rate-limited tool orientation.
 
 All results below are in `Trajectories.BlendAstra`. The files are
-`lean/Trajectories/BlendAstra*.lean`. `Trajectories.lean` imports the base
+`lean/Trajectories/Blends/BlendAstra*.lean`. `Trajectories.lean` imports the base
 module and the examples (which import the rest). `scripts/CheckAxioms.lean`
 in `lean/` checks all 40 new `theorem` declarations. The supporting `lemma`
 statements are inventoried at the end.
@@ -374,7 +374,7 @@ other than the bounds named in their statements.
 Built individual modules one at a time in Docker, then ran, from `lean/`:
 
 ```
-docker compose run --rm lean lake build Trajectories.BlendAstra
+docker compose run --rm lean lake build Trajectories.Blends.BlendAstra
 docker compose run --rm lean lake build
 docker compose run --rm lean lake env lean scripts/CheckAxioms.lean
 ```

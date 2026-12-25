@@ -25,7 +25,7 @@ On macOS, Docker's file sharing can run out of file handles when Lean checks mod
 at a time first avoids it:
 
 ```sh
-docker compose run --rm lean sh -c 'for f in Trajectories/*.lean; do lake build Trajectories.$(basename $f .lean); done'
+docker compose run --rm lean sh -c 'for f in $(find Trajectories -name "*.lean" | sort); do lake build $(echo ${f%.lean} | tr / .); done'
 ```
 
 ## The tests

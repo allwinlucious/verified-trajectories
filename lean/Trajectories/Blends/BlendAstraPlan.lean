@@ -1,7 +1,7 @@
 /- Oriented phases. The outgoing phase supplies the right derivative at
 each join. Neither translational nor angular time disappears at a join. -/
-import Trajectories.BlendAstraUpper
-import Trajectories.BlendAstraRest
+import Trajectories.Blends.BlendAstraUpper
+import Trajectories.Blends.BlendAstraRest
 
 noncomputable section
 namespace Trajectories.BlendAstra

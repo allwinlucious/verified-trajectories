@@ -1,5 +1,5 @@
 /- Non-vacuous numerical instances, checked over the reals. -/
-import Trajectories.BlendAstraPolynomial
+import Trajectories.Blends.BlendAstraPolynomial
 
 noncomputable section
 namespace Trajectories.BlendAstra

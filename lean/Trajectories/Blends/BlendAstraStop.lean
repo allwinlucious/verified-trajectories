@@ -1,5 +1,5 @@
 /- Two stopped rotations with their full angular cost. -/
-import Trajectories.BlendAstraPlan
+import Trajectories.Blends.BlendAstraPlan
 
 noncomputable section
 namespace Trajectories.BlendAstra

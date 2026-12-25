@@ -224,9 +224,9 @@ numerical tools in `tools/` work in their stated units over the reals.
 
 ## Status
 
-- Proved in Lean, [`Trajectories.Blend`](../lean/Trajectories/Blend.lean): speed limit with a turn-rate limit,
+- Proved in Lean, [`Trajectories.Blend`](../lean/Trajectories/Blends/Blend.lean): speed limit with a turn-rate limit,
   long and short legs, and the turning-radius version.
-- Proved in Lean, [`Trajectories.BlendZone`](../lean/Trajectories/BlendZone.lean), for `cos(θ/2) ≥ 1/2`
+- Proved in Lean, [`Trajectories.BlendZone`](../lean/Trajectories/Blends/BlendZone.lean), for `cos(θ/2) ≥ 1/2`
   (`θ ≤ 120°`) where an angle condition applies:
   - `calibration_inequality`: the velocity-space calibration's two inequalities.
   - `zone_lower_bound`: every zone blend takes at least `T*`, for every `r ≥ 0`.
@@ -240,8 +240,8 @@ numerical tools in `tools/` work in their stated units over the reals.
 - Checked numerically (removed blend scripts, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`): the minimum-time problem was solved directly
   (CasADi and IPOPT), and the calibration's inequalities were checked
   on a fine grid for every pair of knees up to 60°.
-- Proved in Lean with the jerk limit, [`Trajectories.BlendJerk`](../lean/Trajectories/BlendJerk.lean), in the general
-  model of [`BlendAstra`](../lean/Trajectories/BlendAstra.lean) (Cartesian motion with speed, acceleration and jerk
+- Proved in Lean with the jerk limit, [`Trajectories.BlendJerk`](../lean/Trajectories/Blends/BlendJerk.lean), in the general
+  model of [`BlendAstra`](../lean/Trajectories/Blends/BlendAstra.lean) (Cartesian motion with speed, acceleration and jerk
   limits; a zone that allows revisits, reversals and stops; a heading that is rate-limited even at rest):
   - `jerkZone_lower`: for `θ ≤ 120°` and `r ≤ L1, L2`, every jerk-limited zone blend takes at least `zoneTime`, the
     full-speed time without the jerk limit (the speed-and-acceleration optimum when the turn fits the zone). The proof is the velocity-space calibration, which depends only on the velocity, so revisits don't matter.
@@ -250,7 +250,7 @@ numerical tools in `tools/` work in their stated units over the reals.
   - `jerkRate_lower`, `jerkRate_lower2`, `jerkRate_bracket`: the same for the turn-rate scenario, via a bridge
     from the Cartesian model with a heading to the speed-and-heading model, plus `θ/ω ≤ T`. `jerkRate_lower` needs equal
     legs and `V/ω ≥ V²/A` or `θ ≤ 120°`; `jerkRate_lower2`, its own condition on the direction of the straight.
-- Proved in Lean, the upper bound with the jerk limit, [`Trajectories.BlendJerkUpper`](../lean/Trajectories/BlendJerkUpper.lean):
+- Proved in Lean, the upper bound with the jerk limit, [`Trajectories.BlendJerkUpper`](../lean/Trajectories/Blends/BlendJerkUpper.lean):
   - `jerkZone_upper`: a blend that never slows down is feasible. It runs at speed `V` throughout, and in each
     half-turn its turn rate rises linearly from 0 to `A/V` at slope `k = √((J/V)² − (A/V)⁴)`, holds, and falls back,
     so `|a| ≤ A` and `|j| = V√(w'² + w⁴) ≤ J`. Hypotheses: `J > A²/V`, the half-turn reaches the cap
@@ -268,7 +268,7 @@ numerical tools in `tools/` work in their stated units over the reals.
   allows (`V√(w'² + w⁴) = J`) matches the numerical optimum to
   within the solver's discretization error at every `J` tried, so it is very likely the exact optimum. The linear
   ramps of `jerkZone_upper` cost about 3 % more extra time.
-- Proved in Lean, [`Trajectories.BlendSharp`](../lean/Trajectories/BlendSharp.lean): `zone_not_optimal`, for
+- Proved in Lean, [`Trajectories.BlendSharp`](../lean/Trajectories/Blends/BlendSharp.lean): `zone_not_optimal`, for
   `120° < θ < 180°` and `(V²/A)(θ/2) ≤ r·min(cos(θ/2), sin(θ/2))`, `r ≤ L1, L2`, some allowed trip is strictly faster
   than `zoneTime` (a mirrored polynomial inward bump on the arc beyond 60°). So the 120° threshold is exact.
 - Computed, not proved: the fastest blend above 120° (catenaries), by a removed blend script (in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`).

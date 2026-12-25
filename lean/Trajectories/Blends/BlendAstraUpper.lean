@@ -1,7 +1,7 @@
 /- Constructive upper bounds. Brake along AB, sweep at reduced endpoint
 speed, accelerate along BC. No acceleration discontinuity at either join. -/
-import Trajectories.BlendAstraJoin
-import Trajectories.BlendAstraRate
+import Trajectories.Blends.BlendAstraJoin
+import Trajectories.Blends.BlendAstraRate
 
 noncomputable section
 namespace Trajectories.BlendAstra

@@ -1,5 +1,5 @@
 /- Joining phases, including the jerk inequality across each join. -/
-import Trajectories.BlendAstra
+import Trajectories.Blends.BlendAstra
 
 noncomputable section
 namespace Trajectories.BlendAstra

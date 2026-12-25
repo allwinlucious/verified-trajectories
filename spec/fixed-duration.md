@@ -55,7 +55,8 @@ The durations that are impossible for one reason have no gaps: if `T₁ < T₂` 
 real number in between, and likewise for `Short` and `Near`. The reason: a hold at the peak turns a motion of duration `T` into one of any longer duration, which goes further if the
 peak speed is positive. For a negative peak, the two-ramp displacement is convex in the peak.
 
-Over the reals, Lean proves the criterion of *Which durations are possible* for any jerk limit
-(`PeakSpeed.covers_iff_jerk`, with `rt` as in `rt_jerk`; `exact_iff` is the two-sided statement at `J = 1`) and that
-the impossible durations have no gaps (`Blocked.zero_domain_mono`, `zero_far_between`, `zero_blocked_two`, at
-`J = 1`). Those theorems are about real numbers and are not joined to any program.
+Over the reals, Lean proves that the impossible durations have no gaps (`Blocked.zero_domain_mono`,
+`zero_far_between`, `zero_blocked_two`, at `J = 1`). It does not prove the criterion of *Which durations are possible*
+in the form above: that proof was removed on 2026-12-25 because no other proof or program used it.
+`FixedDuration.feasible_iff` decides by other comparisons whether a motion of duration `T` exists, for any jerk limit
+and any end accelerations. These theorems are about real numbers and are not joined to any program.
