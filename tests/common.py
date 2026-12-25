@@ -144,12 +144,14 @@ def check_least(t, target, old, size, ends, arrived, compare, side, underflow, e
     return "nearby"
 
 
-def rounded_down_tolerances(first, rate, durations):
+def rounded_down_tolerances(first, rate, durations, more=0):
     """End errors of a ramp, hold and ramp back whose exact times were each rounded down to binary64.
 
-    `first` is the initial acceleration and `rate` the jerk (or velocity and acceleration, one order lower).
+    `first` is the initial acceleration and `rate` the jerk (or velocity and acceleration, one order lower). `more` is
+    what the last time may lie below its rounding in addition.
     """
     lost = [Q(d)/2**52 + ETA for d in durations]
+    lost[2] += more
     small = abs(rate)*(lost[0] + lost[2])
     peak = max(abs(first), abs(first + rate*Q(durations[0]))) + small
     after = abs(first + rate*(Q(durations[0]) - Q(durations[2])))

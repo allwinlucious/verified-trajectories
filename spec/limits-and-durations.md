@@ -24,7 +24,11 @@ optimality are proved for every state within the limits and every valid target, 
 explicit motion at any given duration (`DirectionalContact`, `DirectionalRoots`, `DirectionalFixed`,
 `DirectionalClosed`); the table had one row too few and is corrected there. The explicit recovery for a narrow
 velocity range, the error bounds, kept rests, velocity control after a recovery and every float-level guarantee
-are to be proved. No binary implements the rest of this spec. The existing
+are to be proved. Of the rest of this spec, binaries implement one joint with a jerk limit under limits per
+direction: position control ([position-jerk-directional-1dof.md](position-jerk-directional-1dof.md)) and velocity
+control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)). A protective stop under limits per
+direction does not exist yet (issue 153), and groups of joints and motions without a jerk limit have no binary under
+limits per direction either. The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
 Sections 3 and 4 for joints within symmetric limits, from an accepted state and with no kept rest, are
@@ -240,7 +244,13 @@ quantity `x` goes from `b` to `c` in the time `T`, stays in `[lo, hi]` with `lo 
 
 All of it is proved over the reals in [`Ramp.lean`](../lean/Trajectories/Ramp.lean), for `b` and `c` within
 `[lo, hi]`. `Ramp.model` and `Ramp.model_possible` say the least time and the possible integrals in any complete
-ordered field, for the translation to AnTT. No binary implements it.
+ordered field, for the translation to AnTT.
+
+Velocity control with a jerk limit is this problem with `lo = a_min`, `hi = a_max` and `up = down = j_max`, and
+`fastest_directional` of `rattle/velocity_state` implements it in binary64
+([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)). Its least time is proved in AnTT for the
+motions themselves and not through `Ramp.model`; the checker compares its answers with the possible integrals
+above. Position control without a jerk limit has no binary under limits per direction.
 
 ### A straight line of several joints
 

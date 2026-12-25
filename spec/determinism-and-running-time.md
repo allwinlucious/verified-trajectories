@@ -324,6 +324,15 @@ the same stop and adds the probes of its searches to a counter, and `stop` is th
   most 93 probes. Under usual limits only a stop from an acceleration that is not 0, under a jerk limit, outside the limits, runs any search.
   With an infinite or a zero limit it is one call of [`rattle/unlimited`](../rattle/unlimited/src/plan.rt), whose search is that of `position_state`, with the same bound.
 
+**Velocity control with limits per direction: at most 1026, proved.** Where the last ramp would end past the smaller
+of the two limits it is shortened ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)), and the
+shortened word is found by halving the words below the rounded one: `longest` in
+[`rattle/velocity_state/src/check.rt`](../rattle/velocity_state/src/check.rt), at most 63 probes (`count`, by its fuel:
+every phase time is a word below `2^63`). Each probe is one exact product and one exact comparison. So a solve tries at
+most `279 + 63` words and `fastest_directional_counted` at most `3 · 342 = 1026` (`steps`). With the same limit in both
+directions no ramp is shortened and the search does not run: the clause `plain` of `sides_counted` gives the 837 from
+which `fastest_counted`, and with it the bound of a stop above, is proved as before.
+
 What this does and does not say. The number that one search returns is tied to the probe rule by `count`. **That every search adds
 its number to the counter is read from the bodies** (`solve_counted` in `ramps`, `fastest_counted` in `velocity_state`, `between_counted` in `position_state`, `velocity_counted` in `unlimited`): `steps` is
 an upper bound only, and a body that adds nothing meets it ([`uncounted`](../tests/attacks/stop/src/other.rt)). A test guards it: with the limits 5, 10
@@ -349,7 +358,7 @@ termination proof of the shipped code gives, the width of the bracket: `4.8·10^
 
 For straight-line code there is nothing to count: `velocity` has no loop and no recursion, so each of its
 operations runs at most once per call and its step count is the length of its text. `python tests/loops.py`
-lists none in it, in `controller`, in `velocity_state` and in `position_state`.
+lists none in it, in `controller` and in `position_state`, and one in `velocity_state`: `longest`, below.
 
 ### A following cycle
 

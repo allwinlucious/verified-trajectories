@@ -25,10 +25,19 @@ deps = [
 
 == rattle/velocity_state/src/check.rt
 #![dialect(Rattle)]
-use ramps::input::{ finite, limit, within };
+use ramps::input::{ finite, limit };
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 use ramps::jump::{ closes, jumps, saves, scale };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+#[total] pub fn sides_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, low: u64, a: u64, j: u64, tried: &
+  mut u64) -> Result<(u64, u64, u64, bool), Error>
+  where l >= 1, logic l
+  requires room { tried.old ≤ 1000 }
+  ensures optimal { specs.AnswerIn v0 a0 vf af low a j result }
+  ensures exact { specs.ExactOf v0 a0 vf af low a j result }
+  ensures limits { specs.KeptIn a0 low a j result }
+  ensures steps { tried.new ≤ tried.old + 1026 }
+  ensures plain { low ≡ a → tried.new ≤ tried.old + 837 }
 #[total] pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> Result<(u64, u64, u64,
   bool), Error>
   where l >= 1, logic l
@@ -41,6 +50,20 @@ use ramps::jump::{ closes, jumps, saves, scale };
   ensures optimal { specs.Answer v0 a0 vf af a j result }
   ensures exact { specs.Exact v0 a0 vf af a j result }
   ensures steps { tried.new ≤ tried.old + 837 }
+#[total] pub fn fastest_directional<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j: u64) ->
+  Result<(u64, u64, u64, bool), Error>
+  where l >= 1, logic l
+  ensures optimal { specs.Directional v0 a0 vf af lo hi j result }
+  ensures exact { specs.DirectionalExact v0 a0 vf af lo hi j result }
+  ensures limits { specs.KeptIn a0 (lo - specs.sign) hi j result }
+#[total] pub fn fastest_directional_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j:
+  u64, tried: &mut u64) -> Result<(u64, u64, u64, bool), Error>
+  where l >= 1, logic l
+  requires room { tried.old ≤ 1000 }
+  ensures optimal { specs.Directional v0 a0 vf af lo hi j result }
+  ensures exact { specs.DirectionalExact v0 a0 vf af lo hi j result }
+  ensures limits { specs.KeptIn a0 (lo - specs.sign) hi j result }
+  ensures steps { tried.new ≤ tried.old + 1026 }
 
 == rattle/velocity_state/src/lib.rt
 #![targets("x86_64-linux")]
@@ -52,7 +75,7 @@ pub mod check;
 #![dialect(Rust)]
 use velocity_state::check;
 fn main()
-calls check::Error, check::fastest
+calls check::Error, check::fastest, check::fastest_directional
 
 == rattle/velocity_state/specs/Checks.antt
 from reals.Dedekind use ℝ
@@ -90,28 +113,33 @@ Physical d b c a j r h s =
   × (f - c ≤ small)
   × (neg tol ≤ v - d)
   × (v - d ≤ tol)
-abbrev pub Ideal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Ideal d b c a j r h s =
+abbrev pub IdealIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IdealIn d b c n a j r h s =
   let p =
   b + j * r in
   (𝟘 ≤ r)
   × (𝟘 ≤ h)
   × (𝟘 ≤ s)
-  × (neg a ≤ p)
+  × (neg n ≤ p)
   × (p ≤ a)
   × (p - j * s ≡ c)
   × (((b + p) * r + (p + c) * s) * ½ + p * h ≡ d)
+abbrev pub Ideal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Ideal d b c a j r h s =
+  IdealIn d b c a a j r h s
 
 == rattle/velocity_state/specs/Lemmas.antt
 pub mod Motion
 
 == rattle/velocity_state/specs/Lib.antt
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from Prim.Native.Nat use suc, zero
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from RattleFloats.Proofs.Real use ◌<◌ as ◌⊏◌
 from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.velocity_state.specs.Motion use Changes, IsLeast, Optimal, TooLong
+from Rattle.velocity_state.specs.Motion use Accurate, Changes, IsLeast, Optimal, TooLong, ChangesIn, IsLeastIn
+  , OptimalIn, TooLongIn, Wider
 from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
@@ -122,12 +150,12 @@ from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift, ⊤
 from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
-pub from Rattle.velocity_state.specs.Checks use Physical, Ideal
+pub from Rattle.velocity_state.specs.Checks use Physical, Ideal, IdealIn
 pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Max, Half, Chosen, Finite,
-  Limit, Within, Room, span, Jump, Rounding, Beside, scale
+  Limit, Within, Room, span, Jump, Rounding, Beside, scale, signed
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -286,6 +314,245 @@ WordsAt o d v0 vf a j (Err _) =
 abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
 Exact v0 a0 vf af a j r =
   WordsAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j r
+abbrev pub wide : ℚ → ℚ → ℚ
+wide n a =
+  cond (Q.leb n a) a n
+abbrev pub cap : Bool → ℕ → ℕ → ℕ
+cap false n a =
+  a
+cap true n a =
+  n
+abbrev pub floor : Bool → ℕ → ℕ → ℕ
+floor false n a =
+  n
+floor true n a =
+  a
+abbrev pub Inside : ℕ → ℕ → ℕ → Type 0
+Inside x n a =
+  (Q.neg (value n) ≼ value x)
+  × (value x ≼ value a)
+  × Finite x
+abbrev pub BoundsIn : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+BoundsIn b c n a j =
+  Limit n
+  × Limit a
+  × Limit j
+  × Inside b n a
+  × Inside c n a
+  × Finite j
+  × Finite n
+  × Finite a
+abbrev pub InputsIn : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+InputsIn v0 b vf c n a j =
+  BoundsIn b c n a j
+  × Finite v0
+  × Finite vf
+abbrev pub SafeAtIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+SafeAtIn d v0 vf n a j p =
+  Finite p.0
+  × Finite p.1
+  × Finite p.2
+  × Finite j
+  × Physical (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf)) (rat (wide (value n) (value a))) (F j) (F
+  p.0) (F p.1) (F p.2)
+abbrev pub SafeIn : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+SafeIn v0 a0 vf af n a j p =
+  Finite p.0
+  × Finite p.1
+  × Finite p.2
+  × Finite j
+  × Physical (face p.3 (F vf ⊖ F v0)) (face p.3 (F a0)) (face p.3 (F af)) (rat (wide (value n) (value a))) (F j
+  ) (F p.0) (F p.1) (F p.2)
+abbrev pub LeastIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+LeastIn d v0 vf n a j p =
+  let t =
+  F p.0 ⊡ F p.1 ⊡ F p.2 in
+  (best : ℝ)
+  × IsLeastIn (rat d) (F v0) (F vf) (F n) (F a) (F j) best
+  × (best ⊑ rat (7000 // 1))
+  × (Accurate best t
+  ⊎ ((F (floor p.3 n a) ⊏ F (cap p.3 n a))
+  × Wider best t))
+abbrev pub SlowerIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+SlowerIn x v0 vf n a j p =
+  let t =
+  F p.0 ⊡ F p.1 ⊡ F p.2 in
+  (u : ℝ) → ChangesIn (rat x) (F v0) (F vf) (F n) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u
+abbrev pub AsideIn : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+AsideIn o d e v0 vf n a j p =
+  Jump d e (value v0) (value vf) (value j)
+  × Rounding d e o
+  × ((m : ℚ)
+  × Room (wide (value n) (value a)) (span (p.0, p.1, p.2)) m
+  × (e ⊟ d ≼ m)
+  × (d ⊟ e ≼ m))
+  × SlowerIn d v0 vf n a j p
+  × ((k : ℕ)
+  × (x : ℕ)
+  × (e ≡ value k)
+  × Beside k x
+  × Jump (value x) e (value v0) (value vf) (value j)
+  × SlowerIn (value x) v0 vf n a j p)
+abbrev pub NearbyIn : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyIn o d v0 vf n a j p =
+  (e : ℚ)
+  × AsideIn o d e v0 vf n a j p
+  × LeastIn e v0 vf n a j p
+abbrev pub FastestIn : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestIn o d v0 vf n a j p =
+  LeastIn d v0 vf n a j p
+  ⊎ NearbyIn o d v0 vf n a j p
+abbrev pub RefusedIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+RefusedIn d v0 vf n a j =
+  TooLongIn (rat d) (F v0) (F vf) (F n) (F a) (F j)
+abbrev pub AnswerIn : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+AnswerIn v0 a0 vf af n a j (Ok p) =
+  InputsIn v0 a0 vf af n a j
+  × SafeIn v0 a0 vf af n a j p
+  × FastestIn (scale v0 vf) (value vf ⊟ value v0) a0 af n a j p
+AnswerIn v0 a0 vf af n a j (Err InvalidInput) =
+  Lift (¬ (InputsIn v0 a0 vf af n a j))
+AnswerIn v0 a0 vf af n a j (Err TrajectoryDuration) =
+  InputsIn v0 a0 vf af n a j
+  × TooLongIn (F vf ⊖ F v0) (F a0) (F af) (F n) (F a) (F j)
+abbrev pub BetweenIn : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+BetweenIn o d v0 vf n a j (Ok p) =
+  SafeAtIn d v0 vf n a j p
+  × FastestIn o d v0 vf n a j p
+BetweenIn o d v0 vf n a j (Err InvalidInput) =
+  Lift ⊥
+BetweenIn o d v0 vf n a j (Err TrajectoryDuration) =
+  RefusedIn d v0 vf n a j
+abbrev pub ExactlyIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactlyIn d v0 vf n a j (Ok p) =
+  SafeAtIn d v0 vf n a j p
+  × LeastIn d v0 vf n a j p
+ExactlyIn d v0 vf n a j (Err InvalidInput) =
+  Lift ⊥
+ExactlyIn d v0 vf n a j (Err TrajectoryDuration) =
+  RefusedIn d v0 vf n a j
+abbrev pub ChosenIn : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ
+  × ℕ
+  × ℕ) → Bool → Type 0
+ChosenIn b c n a j m w res down =
+  let q =
+  Half b c ⊞ w in
+  let x =
+  Q.neg b in
+  let y =
+  Q.neg c in
+  ((down ≡ false)
+  × (m ⊠ m ≼ q)
+  × Picked b c a j m q res)
+  ⊎ ((down ≡ true)
+  × (q ≺ m ⊠ m)
+  × ((k : ℚ)
+  × Max x y k
+  × Picked x y n j k (Half b c ⊟ w) res))
+abbrev pub PinnedIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+PinnedIn d v0 vf n a j (Ok p) =
+  (m : ℚ)
+  × Max (value v0) (value vf) m
+  × ChosenIn (value v0) (value vf) (value n) (value a) (value j) m (value j ⊠ d) (some (p.0, p.1, p.2)) p.3
+PinnedIn d v0 vf n a j (Err _) =
+  ⊤
+abbrev pub ExactIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactIn d v0 vf n a j (Ok p) =
+  (r : ℝ)
+  × (h : ℝ)
+  × (s : ℝ)
+  × IdealIn (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf)) (F (floor p.3 n a)) (F (cap p.3 n a)) (F j)
+  r h s
+  × IsLeastIn (rat d) (F v0) (F vf) (F n) (F a) (F j) (r ⊡ h ⊡ s)
+  × Down r p.0
+  × Down h p.1
+  × Down s p.2
+ExactIn d v0 vf n a j (Err _) =
+  Lift ⊤
+abbrev pub fall : ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℚ
+fall b n a j i down =
+  signed down (value b) ⊞ value j ⊠ value i ⊞ value (floor down n a) ⊞ value (floor down n a) ⊠ (1 // (2 ^ 51)
+  )
+abbrev pub Shortened : ℚ → ℚ → ℚ → ℚ → ℕ → ℕ → Type 0
+Shortened lo hi j room q k =
+  (j ⊠ value k ≼ room)
+  × ((k ≡ q)
+  ⊎ ((k < q)
+  × (lo ≺ hi)
+  × (room ≺ j ⊠ value q)
+  × (room ≺ j ⊠ value (k + 1))))
+abbrev pub ShortIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ShortIn d v0 vf n a j (Ok p) =
+  (q : ℕ)
+  × ExactIn d v0 vf n a j (Ok (p.0, p.1, q, p.3))
+  × PinnedIn d v0 vf n a j (Ok (p.0, p.1, q, p.3))
+  × Shortened (value (floor p.3 n a)) (value (cap p.3 n a)) (value j) (fall v0 n a j p.0 p.3) q p.2
+ShortIn d v0 vf n a j (Err _) =
+  Lift ⊤
+abbrev pub WordsIn : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+WordsIn o d v0 vf n a j (Ok p) =
+  (e : ℚ)
+  × ((e ≡ d)
+  ⊎ AsideIn o d e v0 vf n a j p)
+  × LeastIn e v0 vf n a j p
+  × ShortIn e v0 vf n a j (Ok p)
+WordsIn o d v0 vf n a j (Err _) =
+  Lift ⊤
+abbrev pub Longest : ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
+Longest j room lo hi r =
+  (lo ≤ r)
+  × (r < hi)
+  × ((r ≡ lo)
+  ⊎ (j ⊠ value r ≼ room))
+  × ((r + 1 ≡ hi)
+  ⊎ (room ≺ j ⊠ value (r + 1)))
+abbrev pub width : ℕ → ℕ
+width zero =
+  1
+width (suc n) =
+  width n + width n
+abbrev pub Shortens : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Shortens d v0 vf n a j (Ok p) =
+  let room =
+  fall v0 n a j p.0 p.3 in
+  (p.2 < top)
+  × (value j ⊠ value 0 ≼ room)
+  × ((l : ℕ) → Longest (value j) room 0 p.2 l → room ≺ value j ⊠ value p.2 → SafeAtIn d v0 vf n a j (p.0, p.1,
+  l, p.3)
+  × LeastIn d v0 vf n a j (p.0, p.1, l, p.3)
+  × (value (floor p.3 n a) ≺ value (cap p.3 n a))
+  × (value j ⊠ value l ≼ room))
+Shortens d v0 vf n a j (Err _) =
+  Lift ⊤
+abbrev pub ExactOf : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactOf v0 a0 vf af n a j r =
+  WordsIn (scale v0 vf) (value vf ⊟ value v0) a0 af n a j r
+abbrev pub KeptIn : ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+KeptIn b n a j (Ok p) =
+  let peak =
+  face p.3 (F b) ⊡ F j ⊛ F p.0 in
+  let other =
+  F (floor p.3 n a) in
+  (peak ⊑ F (cap p.3 n a))
+  × (neg (other ⊡ other ⊛ rat (1 // (2 ^ 51))) ⊑ peak ⊖ F j ⊛ F p.2)
+KeptIn b n a j (Err _) =
+  ⊤
+abbrev pub sign : ℕ
+sign =
+  9223372036854775808
+abbrev pub Directional : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Directional v0 a0 vf af lo hi j (Ok p) =
+  (sign ≤ lo)
+  × AnswerIn v0 a0 vf af (lo - sign) hi j (Ok p)
+Directional v0 a0 vf af lo hi j (Err InvalidInput) =
+  Lift (¬ ((sign ≤ lo)
+  × InputsIn v0 a0 vf af (lo - sign) hi j))
+Directional v0 a0 vf af lo hi j (Err TrajectoryDuration) =
+  (sign ≤ lo)
+  × AnswerIn v0 a0 vf af (lo - sign) hi j (Err TrajectoryDuration)
+abbrev pub DirectionalExact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+DirectionalExact v0 a0 vf af lo hi j r =
+  ExactOf v0 a0 vf af (lo - sign) hi j r
 
 == rattle/velocity_state/specs/Motion.antt
 from reals.Dedekind use ℝ
@@ -298,38 +565,59 @@ from reals.Rational.Rat use ◌//◌
 abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t =
   abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
-abbrev pub Step : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
-Step a j f v x y =
-  (neg a ≤ f x)
+abbrev pub Wider : ℝ → ℝ → Type 0
+Wider best t =
+  abs (t - best) ≤ rat (1 // (2 ^ 51)) * best + rat (3 // (2 ^ 1074))
+abbrev pub StepIn : ℝ → ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+StepIn n a j f v x y =
+  (neg n ≤ f x)
   × (f x ≤ a)
   × (neg (j * (y - x)) ≤ f y - f x)
   × (f y - f x ≤ j * (y - x))
   × ((w m b : ℝ) → ((s : ℝ) → x ≤ s → s ≤ y → w * f s ≤ m * s + b) → w * (v y - v x) ≤ (y - x) * (½ * m * (x +
   y) + b))
-abbrev pub Segment : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
-Segment a j f v l h =
-  (x y : ℝ) → l ≤ x → x ≤ y → y ≤ h → Step a j f v x y
-abbrev pub Changes : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Changes d b c a j t =
+abbrev pub SegmentIn : ℝ → ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+SegmentIn n a j f v l h =
+  (x y : ℝ) → l ≤ x → x ≤ y → y ≤ h → StepIn n a j f v x y
+abbrev pub ChangesIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+ChangesIn d b c n a j t =
   (f v : ℝ → ℝ)
   × (𝟘 ≤ t)
   × (f 𝟘 ≡ b)
   × (f t ≡ c)
   × (v t - v 𝟘 ≡ d)
-  × Segment a j f v 𝟘 t
-abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-IsLeast d b c a j best =
-  Changes d b c a j best
-  × ((t : ℝ) → Changes d b c a j t → best ≤ t)
-abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Optimal d b c a j t =
+  × SegmentIn n a j f v 𝟘 t
+abbrev pub IsLeastIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeastIn d b c n a j best =
+  ChangesIn d b c n a j best
+  × ((t : ℝ) → ChangesIn d b c n a j t → best ≤ t)
+abbrev pub OptimalIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+OptimalIn d b c n a j t =
   (best : ℝ)
-  × IsLeast d b c a j best
+  × IsLeastIn d b c n a j best
   × (best ≤ rat (7000 // 1))
   × Accurate best t
+abbrev pub TooLongIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+TooLongIn d b c n a j =
+  (best : ℝ)
+  × IsLeastIn d b c n a j best
+  × (rat (7000 // 1) < best)
+abbrev pub Step : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+Step a j f v x y =
+  StepIn a a j f v x y
+abbrev pub Segment : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+Segment a j f v l h =
+  SegmentIn a a j f v l h
+abbrev pub Changes : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Changes d b c a j t =
+  ChangesIn d b c a a j t
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast d b c a j best =
+  IsLeastIn d b c a a j best
+abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Optimal d b c a j t =
+  OptimalIn d b c a a j t
 abbrev pub TooLong : ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
 TooLong d b c a j =
-  (best : ℝ)
-  × IsLeast d b c a j best
-  × (rat (7000 // 1) < best)
+  TooLongIn d b c a a j
 

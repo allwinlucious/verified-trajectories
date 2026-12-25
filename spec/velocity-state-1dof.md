@@ -316,3 +316,133 @@ AnTT constructs a continuous piecewise linear acceleration with a quadratic
 primitive on each phase, which also gives a motion in the integral model.
 Negating both functions transfers attainment and the lower bound between
 the two orientations without changing time.
+
+## Limits per direction
+
+ROADMAP: limits per direction ([limits-and-durations.md](limits-and-durations.md), section 1; issue 111).
+
+**What changes.** The acceleration limit is given for each direction: `a_min < 0 < a_max`, and a motion keeps
+
+    a_min ≤ a(s) ≤ a_max
+
+in place of `|a(s)| ≤ a_max`. The jerk limit stays one number. The start and the target have to lie within the new
+limits: `a_min ≤ a0 ≤ a_max` and `a_min ≤ af ≤ a_max`. Nothing else of the problem changes, and with `a_min = −a_max`
+it is the problem above.
+
+**Why.** A drive often brakes harder than it speeds up, or the reverse, and a gravity-loaded joint has less
+acceleration to spare upwards than downwards. With one limit for both directions the smaller one has to be given, and
+every motion in the other direction is slower than it needs to be.
+
+**The least time.** Write `N = |a_min|` and `P = a_max`. Velocity control is the ramp problem of
+[limits-and-durations.md](limits-and-durations.md#without-a-jerk-limit) for the acceleration, with both rates `j_max`.
+Its least time is the closed form above with the limit of the direction in which the acceleration is pushed:
+
+- `Δv > Δv_direct`: case 2 with `P` for `a_max`. The acceleration rises to `min(P, √q⁺)`.
+- `Δv < Δv_direct`: case 3 with `N` for `a_max`. The acceleration falls to `−min(N, √q⁻)`.
+- `Δv = Δv_direct`: the direct ramp, as before. Neither `Δv_direct` nor `T_min` depends on the acceleration limits.
+
+Proved over the reals in Lean (`Trajectories.Ramp.fastest_isLeast`, with `lo = a_min`, `hi = a_max` and
+`up = down = j_max`).
+
+- **Mirror symmetry** now swaps the limits: negating `(v0, a0, vf, af)` and replacing `(a_min, a_max)` by
+  `(−a_max, −a_min)` leaves `T*` unchanged.
+- **Time reversal** `(v0, a0, vf, af) → (−vf, af, −v0, a0)` keeps the limits and leaves `T*` unchanged.
+- **The jump of `T*`** is where it was: where `Δv` crosses `Δv_direct` and both end accelerations are strictly on the
+  same side of 0. Only its height changes, because the detour uses the limit of the other direction and can hold there.
+
+**One program for both.** The solver takes the two limits as `N` and `P` and uses `P` where the first jerk is
+positive and `N` where it is negative. Everything else is as above. With `N = P` each direction uses the same number
+as before, so every comparison has the same operands and **the answer for equal limits is the same, bit for bit**.
+`fastest(v0, a0, vf, af, a_max, j_max)` is this program called with `N = P = a_max`, and its contract above is proved
+from the contract below. No second solver exists.
+
+### Binary64 inputs and profile, with limits per direction
+
+`fastest_directional(v0, a0, vf, af, a_min, a_max, j_max)` takes seven binary64 words and returns the same profile:
+three durations and the sign of the first jerk.
+
+**Errors.** `ErrorInvalidInput` if a value is not finite, if `a_max` or `j_max` is outside `[L_LO, 1e9)`, if `a_min`
+is not negative or `|a_min|` is outside `[L_LO, 1e9)`, or if `a0` or `af` is outside `[a_min, a_max]`.
+`ErrorInvalidInput` is returned exactly then. `ErrorTrajectoryDuration` as above: only when `T* > 7e3 s` for the given
+`Δv`, compared exactly.
+
+The program reads one more kind of row and answers in the same form:
+
+    id vdir v0 a0 vf af a_min a_max j_max
+
+### Binary64 guarantees, with limits per direction
+
+Every guarantee above holds with the limits per direction in the place of `a_max`, as follows. Write `W = max(N, P)`.
+
+- **Fastest.** The least time `T*` is the least duration of all motions with `a_min ≤ a(s) ≤ a_max`, and `T` is as
+  accurate to it as above: `|T − T*| ≤ ε T* + 3η` with `ε = 2⁻⁵²`. One exception: for a profile whose last ramp is
+  shortened (below), `ε = 2⁻⁵¹`. Near a jump the rule above applies unchanged, with these motions.
+- **Exact motion.** There are real phase times `r, h, s` whose jerks `k, 0, −k` lead from the start to the target
+  exactly within `a_min ≤ a ≤ a_max`, `r + h + s = T*`, and `d1, d2` are `r, h` rounded down. `d3` is `s` rounded
+  down, or shorter where the rule below says so. The words are also given directly as the answers of exact
+  comparisons, with the limit of the direction of `k`.
+- **The limit of the direction is kept exactly.** The acceleration after the first ramp, `a0 + k d1`, is not past
+  the limit of its direction, with no allowance: `a0 + k d1 ≤ a_max` for `k > 0` and `a_min ≤ a0 + k d1` for `k < 0`.
+  The first ramp is rounded down, so it stops at or before the ideal peak. Every acceleration of the profile lies
+  between this value and the lesser (for `k < 0` the greater) of `a0` and the final acceleration, which is `af` up to
+  the error below.
+- **Each limit keeps its own allowance.** The other limit, the one against the direction of `k`, is kept up to
+  `2⁻⁵¹` of itself: `a_min (1 + 2⁻⁵¹) ≤ a` for `k > 0` and `a ≤ a_max (1 + 2⁻⁵¹)` for `k < 0`, at every instant of
+  the profile. With the bullet before, every acceleration of the profile lies in
+  `[a_min (1 + 2⁻⁵¹), a_max (1 + 2⁻⁵¹)]`: the allowance of [limits-and-durations.md](limits-and-durations.md), for
+  each limit relative to that limit and not to the larger one.
+- **The last ramp is shortened where it would end past that allowance.** Write `L` for the size of the other limit
+  (`N` for `k > 0`, `P` for `k < 0`) and `k̂ = ±1` for the sign of `k`. The last ramp lowers `k̂·a` from its value
+  `k̂ a0 + j_max d1` after the first ramp, and it may lower it by at most
+
+      fall = k̂ a0 + j_max d1 + L + 2⁻⁵¹ L
+
+  computed exactly from the returned `d1`. Let `q` be `s` rounded down. If `j_max q ≤ fall`, then `d3 = q`.
+  Otherwise `d3` is the greatest binary64 number below `q` with `j_max d3 ≤ fall`: the longest last ramp that keeps
+  the allowance. So `d3` is one fixed word in both cases, and a program is not free to shorten more or less.
+
+  *Why it is needed.* The two ramps are rounded down separately, each by up to `2⁻⁵²` of its own change of
+  acceleration, so the final acceleration `a0 + k (d1 − d3)` misses `af` by up to `2⁻⁵¹ W`. For `af = a_min` after a
+  ramp up to near `a_max` it would end past `a_min` by that much. With `N` and `P` of a similar size that is about the
+  allowance. With `N` many orders below `P` it is not: for `a_min = −1e-6` and `a_max` near `1e9` the unshortened
+  profile ends at `−1.22e-6`, 22 % past `a_min` (found by a review; the cases are in the checker).
+
+  *What it costs.* A shortened last ramp is still at most `2⁻⁵²` of itself and `2⁻⁵²` of the first ramp below `s`, so
+  the duration is accurate to `ε = 2⁻⁵¹` in place of `2⁻⁵²`, and **Safe** below holds unchanged. The final acceleration
+  then lies within the allowance, less than one step of `d3` (`j_max` times the spacing of binary64 numbers at `d3`)
+  from its edge.
+
+  *Where it happens.* Only where `L` is the smaller of the two limits: for `L ≥` the limit of the direction of `k`
+  the rounding of the first ramp is within the allowance of `L`, so `j_max q ≤ fall` always (proved). In particular
+  **never for `N = P`**, where `d3 = q` as before.
+
+  *The row.* All of this is about the returned durations, propagated exactly. The diagnostic `a_end` of a row is a
+  replay in binary64 and has the rounding of its own operations, steps of about `2⁻⁵³` of the peak: with the limits
+  far apart it can read past the smaller limit where the profile is not.
+- **Safe.** As above with `W` for `a_max` in the allowances: final acceleration error at most `2⁻⁵¹ W` and final
+  velocity error at most `4·2⁻⁵²·W·T + 8·2⁻¹⁰⁷⁴·max(1, W)`. The larger limit is needed because a ramp can cross the
+  whole range from `a_min` to `a_max`, so its rounding is relative to `N + P ≤ 2W`. These two allowances are relative
+  to the limits, as they were, and say little about a small move: **Exact motion**, the exact limit of the direction
+  and the rule for `d3` are what pin the answer.
+
+For `N = P` these are the guarantees above, word for word, and that is how the contract of `fastest` is proved.
+
+**A wrong limit is refused by the contract.** A program that uses `a_max` in both directions is too fast when
+`N < P` and the acceleration has to fall to `−N`: it leaves the limits, and its `T` is below `T*`. One that uses the
+smaller limit in both directions is too slow in the other direction. One that never shortens the last ramp ends past
+the smaller limit in the case above. [`tests/attacks/velocity_state`](../tests/attacks/velocity_state)
+keeps all three as programs that the contract refuses.
+
+### Real motions in AnTT, with limits per direction
+
+[`ChangesIn`](../rattle/velocity_state/specs/Motion.antt) takes the two limits: on every subinterval the acceleration
+lies in `[−N, P]`. Negating both functions turns a motion within `[−N, P]` into one within `[−P, N]`, so the lower
+bound and the attained motion carry over between the two orientations with the limits swapped.
+
+### The protective stop
+
+**A protective stop under limits per direction does not exist yet** (issue 153): it is not specified here, and no
+program has it. It is this problem with the target `(0, 0)` and one more condition: the velocity stays within
+`[v_min, v_max]` at every instant, exactly, which the guarantees above do not say.
+[brake-1dof.md](brake-1dof.md) and its program keep one limit for both directions and are unchanged; a caller with
+limits per direction has to give it the smaller of the two.

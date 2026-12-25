@@ -81,8 +81,9 @@ How the rows were found: [`tests/loops.py`](../tests/loops.py) reads the sources
 for functions that call themselves, directly or through other functions of their file (no recursion of the
 second kind was found), and for library calls that loop over their argument. It does not see recursion through a
 function of another file, or a loop inside any other library function.
-`main.rt` of each program has no contract and is left out. `controller`, `velocity`,
-`velocity_state` and `position_state` have no loop and no recursion of their own.
+`main.rt` of each program has no contract and is left out. `controller`, `velocity` and `position_state` have no loop
+and no recursion of their own. `velocity_state` has one: the search for a shortened last ramp under limits per
+direction.
 
 Columns: *Proved* is what the termination proof gives, as the measure written in the crate's
 `proofs/Invariants.antt` (a `for` loop has none: its count is its range). *Believed* is the bound read from the
@@ -108,6 +109,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ramps | `src/fixed_limbs.rt` | `mul` | loop | 1 | `length x - i`; `length x + length y ≤ 340` is required | the same, exact | one `add_row` of `limbs.rt`: `\|y\|` limb steps |
 | ramps | `src/fixed_limbs.rt` | `set` | loop | 1 | `length x - i`; at most 340 | the same, exact | one copy of a limb |
 | ramps | `src/motion.rt` | `search` | recursion | 1 | `hi - lo`: `4.8·10^18`; **93 probes and the count, in the contract** | 85 probes | `decode`, `times`, `plus`, one or two `at_most`, with `root` a square: exact numbers of sizes up to 20000 |
+| velocity_state | `src/check.rt` | `longest` | recursion | 1 | `hi - lo`; **at most 63 probes and the count, in the contract** (its fuel) | 62 or 63 where it runs: it halves `[0, q)` for a word `q` of a time near 1 s. It runs only where the last ramp would end past the smaller of two limits; **never with one limit, proved** (`plain`) | `decode`, `times`, one `at_most` on exact numbers of sizes up to 6000 |
 | ramps | `src/jump.rt` | `ramp_word` | loop | 1 | the range | 8 | `decode`, `times`, `at_most` on exact numbers. Once in a solve that may be next to a jump of the least time |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
@@ -396,7 +398,8 @@ separate line of work: each step also states one answer for the functions it tou
    exact conditions use the older numbers (a frame per word): they move to the numbers of step 1. One answer for every
    state, and at most 837 probes where `brake` refuses the state, are done (2026-12-25).
 4. **Plan**, row by row, then `plan`, the `update` that plans, and `ffi`. `velocity` has no loop: nothing to
-   count. `velocity_state` and `position_state` inherit the counted search of `ramps`. `scurve`, `position` and
+   count. `velocity_state` and `position_state` inherit the counted search of `ramps`; under limits per direction
+   `velocity_state` adds its own search for a shortened last ramp, counted too (at most 63 probes after each solve). `scurve`, `position` and
    `position_jerk` need the older numbers replaced. `position_jerk_state` and `position_jerk_general` get a
    count in each of their searches (the pattern's proof with the bracket of each); the float loops are ranges.
 5. **The solvers for several joints**: `multi_axis` and `plan_axes`, with the number of joints as a parameter

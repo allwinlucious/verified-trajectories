@@ -422,21 +422,39 @@ theorem fastest_isLeast (ha : 0 < aMax) (hj : 0 < j)
     IsLeast {T | ∃ a, Motion v0 a0 vf af aMax j T a} (tStar v0 a0 vf af aMax j) := by
 ```
 
-[rattle/velocity_state/specs/Motion.antt:24-35](../rattle/velocity_state/specs/Motion.antt#L24-L35)
+The motions are written once, for an acceleration within `[-n, a]`: `ChangesIn`. `Changes`, `IsLeast` and `Optimal`
+are these with `n = a`, the one limit of the Lean theorem. With two limits (`fastest_directional`) the statement over
+the reals is `Ramp.fastest_isLeast`; AnTT proves the least time for `ChangesIn` itself and uses no translation of it.
+
+[rattle/velocity_state/specs/Motion.antt:29-41](../rattle/velocity_state/specs/Motion.antt#L29-L41)
+
+```antt
+-- A motion that changes the velocity by d in the time t, from the acceleration b to c, within [-n, a] and the jerk j.
+abbrev pub ChangesIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+ChangesIn d b c n a j t =
+    (f v : ℝ → ℝ) × (𝟘 ≤ t) × (f 𝟘 ≡ b) × (f t ≡ c)
+    × (v t - v 𝟘 ≡ d) × SegmentIn n a j f v 𝟘 t
+
+abbrev pub IsLeastIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeastIn d b c n a j best =
+    ChangesIn d b c n a j best
+    × ((t : ℝ) → ChangesIn d b c n a j t → best ≤ t)
+
+abbrev pub OptimalIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+OptimalIn d b c n a j t = (best : ℝ) × IsLeastIn d b c n a j best × (best ≤ rat (7000 // 1)) × Accurate best t
+```
+
+[rattle/velocity_state/specs/Motion.antt:53-60](../rattle/velocity_state/specs/Motion.antt#L53-L60)
 
 ```antt
 abbrev pub Changes : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Changes d b c a j t =
-    (f v : ℝ → ℝ) × (𝟘 ≤ t) × (f 𝟘 ≡ b) × (f t ≡ c)
-    × (v t - v 𝟘 ≡ d) × Segment a j f v 𝟘 t
+Changes d b c a j t = ChangesIn d b c a a j t
 
 abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-IsLeast d b c a j best =
-    Changes d b c a j best
-    × ((t : ℝ) → Changes d b c a j t → best ≤ t)
+IsLeast d b c a j best = IsLeastIn d b c a a j best
 
 abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Optimal d b c a j t = (best : ℝ) × IsLeast d b c a j best × (best ≤ rat (7000 // 1)) × Accurate best t
+Optimal d b c a j t = OptimalIn d b c a a j t
 ```
 
 [rattle/velocity_state/specs/Motion.antt:9-10](../rattle/velocity_state/specs/Motion.antt#L9-L10)
@@ -446,7 +464,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/velocity_state/specs/Lib.antt:40-72](../rattle/velocity_state/specs/Lib.antt#L40-L72)
+[rattle/velocity_state/specs/Lib.antt:44-76](../rattle/velocity_state/specs/Lib.antt#L44-L76)
 
 ```antt
 -- The duration is the least one, up to rounding.
@@ -484,7 +502,7 @@ abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile →
 Fastest v0 a0 vf af a j p = FastestAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j p
 ```
 
-[rattle/velocity_state/src/check.rt:125-129](../rattle/velocity_state/src/check.rt#L125-L129)
+[rattle/velocity_state/src/check.rt:258-262](../rattle/velocity_state/src/check.rt#L258-L262)
 
 ```rt
 #[total]
