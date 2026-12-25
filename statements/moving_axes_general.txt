@@ -37,6 +37,10 @@ ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌≤◌ as ◌≼◌ }
 #[derive(Copy, Clone, Drop)] pub enum Class { Short, Gap, High, Held, HeldPast, Ramp, RampPast, Other, }
 pub type Stop =
   (Reason, bool, Class);
+#[total] pub(crate) fn closed(k: Class) -> bool
+  ensures { result ≡ specs.closed k }
+#[total] pub(crate) fn number(k: Class) -> u64
+  ensures { result ≡ specs.number k }
 #[total] pub fn stands(d: &D, u: &D, b: &D, w: &D, f: &D, v: &D, a: &D, j: &D, side: bool, k: Class, t: &D) ->
   bool
   requires
@@ -67,25 +71,49 @@ pub type Stop =
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod classes;
+mod near_classes;
 pub mod solve;
 
 == rattle/moving_axes_general/src/main.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 use fixed_duration_general::rows::Row;
-use moving_axes_general::solve::{ moving, Error, Joint };
+use moving_axes_general::classes::Class;
+use moving_axes_general::solve::{ moving, stands_seen, told, Error, Joint };
 fn main()
-calls solve::Error, solve::Joint, solve::moving
+calls classes::Class, solve::Error, solve::Joint, solve::moving, solve::stands_seen, solve::told
+
+== rattle/moving_axes_general/src/near_classes.rt
+#![dialect(Rattle)]
+use crate::classes::{ Class, Stop, closed, number };
+use fixed_duration_general::near_rows::{ after, before, quick_flat, quick_held, quick_ramp, started };
+use fixed_duration_general::solve::Reason;
+use position_jerk_general::guess::seconds;
+use position_jerk_general::near_model::{ Side, atleast, half, hill, leq, low_start, num, oriented, other, sq }
+  ;
+use position_jerk_general::near_solve::prepared;
+use ramps::near::{ N, constant, lead, minus, plus, sub, times };
+ghost { from Rattle.ramps.specs use Known };
+#[total] pub fn stands(d: &N, u: &N, b: &N, w: &N, f: &N, v: &N, a: &N, j: &N, side: bool, k: Class, t: &N) ->
+  Option<bool>
+  ensures { Known result (specs.stands d.now u.now b.now w.now f.now v.now a.now j.now side k t.now) }
+#[total] pub fn stop(d: &N, u: &N, b: &N, w: &N, f: &N, a: &N, j: &N, t: &N, why: Reason) -> Option<Stop>
+  ensures { Known result (specs.stop d.now u.now b.now w.now f.now a.now j.now t.now why) }
+#[total] pub fn leaving(q:(&N, &N, &N, &N, &N, &N, &N, &N), j: u64, side: bool, k: Class) -> u64
 
 == rattle/moving_axes_general/src/solve.rt
 #![dialect(Rattle)]
 use crate::classes::{ Class, Stop };
+use crate::near_classes;
 use fixed_duration_general::check::{ attempt, fixed, joint, tighten };
 use fixed_duration_general::check;
 use fixed_duration_general::rows::Row;
 use fixed_duration_general::solve::Reason;
+use position_jerk_general::solve::probe;
 use ramps::nat::decode;
+use ramps::near;
 use std::marker::Model;
+ghost { from Rattle.ramps.specs use Known };
 #[derive(Copy, Clone, Drop)] pub struct Joint { pub d: u64, pub u: u64, pub b: u64, pub w: u64, pub f: u64, pub
   v: u64, pub a: u64, pub j: u64, }
 impl Model for Joint { ghost Value =
@@ -102,6 +130,8 @@ impl Model for Joint { ghost Value =
 #[total] pub fn all_valid(joints: &[Joint]) -> bool
   ensures { result ≡ true → specs.Each specs.Valid joints.now }
   ensures back { result ≡ false → ¬ (specs.Each specs.Valid joints.now) }
+#[total] pub fn stands_seen(q: Joint, side: bool, k: Class, t: u64) -> Option<bool>
+  ensures { Known result (specs.stands_at q side k t) }
 #[total] pub fn step<level l>(joints: &[Joint], t: u64) -> Result<Vec<(u64, u64, Row, Row)>, Option<u64>>
   where l >= 1, logic l
   requires { specs.Each specs.Valid joints.now
@@ -129,6 +159,8 @@ impl Model for Joint { ghost Value =
   where l >= 1, logic l
   ensures right { specs.Exactly q t result }
   ensures last { specs.Halved q t result }
+#[total] pub fn told<level l>(q: Joint, t: u64) -> bool
+  where l >= 1, logic l
 
 == rattle/moving_axes_general/specs/Classes.antt
 from Rattle.fixed_duration_general.specs.Rows use after, before, quick_flat, quick_held, quick_ramp, started

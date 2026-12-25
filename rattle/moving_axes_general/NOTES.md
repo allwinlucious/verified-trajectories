@@ -33,9 +33,9 @@ tolerance without an exact common duration. At a jump of the least duration it c
 | Search | At most | Where it is proved |
 |---|---|---|
 | `common`, which moves `T` on | `16 n` moves | `remaining` in [`specs/Lib.antt`](specs/Lib.antt) falls with each move (`nearer`), and is at most `16 n` (`steps`, both in [`proofs/Steps.antt`](proofs/Steps.antt)) |
-| `release`, the bisection of one move | 63 steps, without a call of the solver | its argument `left` falls from 63 |
+| `narrow` and `release`, the search for the end of one move | 12 tests from a guess and then 63 steps, without a call of the solver | the arguments `tries` and `left` fall from 12 and 63 |
 | calls of the solver on the way | `n (16 n + 1)` | `rows` asks each joint once for each `T` |
-| calls of the solver at the end, for the limits `P` | `430 n` | [`tighten`](../fixed_duration_general/NOTES.md) |
+| calls of the solver at the end, for the limits `P` | `431 n` | [`tighten`](../fixed_duration_general/NOTES.md) |
 
 The first two are the measures with which the program is proved to end. The two counts of calls follow from them by reading the program, and are not theorems.
 
@@ -47,10 +47,13 @@ compiler and the AnTT checker; and that the contract says what the spec means.
 Start at `T = 0` and ask every joint. If one refuses `T`, it is *blocked in one way*: a direction, the furthest or the least
 motion, and the class of `T` in it, one of 8. The durations at which a joint is blocked in one way are an interval. So a bisection over the binary64 numbers
 finds the last of them, and `T` moves to the next number. No later `T` is blocked in that way, so each way is left once.
+The search starts from a guess in binary64: the least time of the motion whose modes belong to the class, which is where the blocked interval should end (`leaving`). It asks at the guess and then in steps
+that grow by 8 (`narrow`). Nothing is claimed about the guess. Every test either way narrows the same bracket, and after 12 tests the bisection takes what is left, so a poor guess costs time and never changes the answer.
 
 That needs an exact test. The rounded solver can change its answer back and forth next to the target, and a search that asks it has no bound on its steps.
 `stands` in [`src/classes.rt`](src/classes.rt) compares the distance of the furthest motion of exactly `T` with the target. That distance is `q + s √w` for exact numbers, or in a
-cruise a number less two such roots, so its comparison needs no rounding.
+cruise a number less two such roots, so its comparison needs no rounding. The test is made with [enclosures](../ramps/NOTES.md#enclosures) first
+([`near_classes.rt`](src/near_classes.rt)): each function there gives the value of the same function of [`specs/Classes.antt`](specs/Classes.antt) or `None`, and only then the exact numbers are taken.
 
 ## The proof, in reading order
 
@@ -69,7 +72,12 @@ cruise a number less two such roots, so its comparison needs no rounding.
 [`tests/check_moving_axes_general.py`](../../tests/check_moving_axes_general.py) checks each joint's motion as for
 [one joint](../fixed_duration_general/NOTES.md#tests-and-time), and on fractions that no common duration is earlier: it cuts the durations before `T` into
 intervals on each of which one joint provably has no motion. It uses neither samples nor the classes of the program. Three in ten cases are small moves under limits near `1e9`, one in fourteen has only long cruises under such limits, and one in nine has large end accelerations, also beside a slow joint that sets the duration. The proved
-program answers 24,000 of them (seed 78) with 22,154 motions, 1,841 refusals for the duration and 5 invalid inputs, and no failure. The check that the solver finds nothing at `P/2`, and no middle beside a *whole* motion, is newer: it ran on 4,500 cases (seeds 1 and 92), with no failure.
+program answers 24,000 of them (seed 78) with 22,154 motions, 1,841 refusals for the duration and 5 invalid inputs, and no failure.
+
+No contract says how often the enclosures tell, and a program in which they never do would only be slow. So `moving_axes_general_cli --exact` counts it (`told` and `stands_seen` in [`solve.rt`](src/solve.rt)): for each joint what the solver and the 16 tests of the
+classes are asked, at the answer, at the number before it and at half of it. The checker fails if more than 2 % of the questions need the exact numbers. On its 1,500 cases, which hold many motions next to a boundary, it is 0.8 %, and with three other seeds 0.9 to 1.1 %.
+
+The check that the solver finds nothing at `P/2`, and no middle beside a *whole* motion, is newer: it ran on 4,500 cases (seeds 1 and 92), with no failure.
 
 [Its tests](../../tests/test_moving_axes_general_checker.py) show that it refuses wrong programs: one that never moves, one that is late, one that refuses, and
 one that names a limit that is not needed, also on small moves under limits of `9e8` and with an end acceleration that is gone within a millisecond.

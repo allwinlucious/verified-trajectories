@@ -751,7 +751,10 @@ group is stated, with or without the rule.
 | six joints together, start and target in motion | 0.59 ms, 1.1 ms | 1.1 ms, 1.8 ms |
 | the same, where a detour is avoided | 0.44 ms, 1.0 ms | 4.2 ms, 10 ms |
 
-So where a detour is avoided the plan of a group can take longer than a control cycle of 1 ms.
+Later the search for a common duration became faster ([measured](../rattle/joint_loop/NOTES.md#time-per-call)): with start and target in motion three joints now take 0.15 ms and six 0.3 ms, and where a detour is
+avoided 0.7 and 1.5 ms, up to 3 and 5 ms for 99 of 100.
+
+So where a detour is avoided the plan of a group can still take longer than a control cycle of 1 ms.
 
 **Tested** by [`tests/check_late_replans.py`](../tests/check_late_replans.py). An exact model, which does not use the library's solvers, finds for each answer of one joint whether a raise was due and that one unit less is not enough. For a group it does the
 same with a joint that needs the raise and one that can take any longer time.

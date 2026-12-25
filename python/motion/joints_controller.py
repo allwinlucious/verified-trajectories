@@ -91,8 +91,8 @@ class JointController(_Locked):
         error's `joint` is the place of a joint that caused it, or None. A joint that is off counts as finished from the first
         cycle on, also while it moves, so a loop that ends when the output is `finished` leaves it moving.
 
-        A call that plans a group in motion takes longer than one that follows: 1 to 2 ms for 6 joints and 5 to 7 ms for 32 in one
-        measurement. On the way to a target in motion, change a joint only when it has a new target, see docs/library.md.
+        A call that plans a group in motion takes longer than one that follows: 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32 in one
+        measurement, and several times that where a detour is saved. On the way to a target in motion, change a joint only when it has a new target, see docs/library.md.
 
         During a protective stop the argument is not read: it brakes on whatever it is, None included. A stop
         that begins while it is read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""

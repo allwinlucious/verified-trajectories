@@ -21,7 +21,8 @@ from reals.Field.FieldLaws use rat-lt, not-lt_of_≤, ≤_antisymm, ≤_of_<
 use reals.Rational.Rat as R
 from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
 from reals.Solver.Order use abs-≤, neg-≤-abs, ≤-abs
-from Prim.Native.Nat use ℕ, suc, ◌^◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌-◌ as ◌∸◌, ◌+◌ as ◌⊕◌, ◌/◌ as ◌÷◌, ◌*◌ as ◌⊗◌
+from Prim.Native.Nat use ℕ, suc, ◌^◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌-◌ as ◌∸◌, ◌+◌ as ◌⊕◌, ◌/◌ as ◌÷◌, ◌*◌ as ◌⊗◌, ◌%◌ as ◌⊘◌
+from native.Rat use ≤_antisymm as antisymm
 from std.Bool use Bool, cond, false, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
@@ -38,6 +39,46 @@ size_is q = elim (which (leb Q0 q)) [
 
 plain_word : (x : ℕ) → x ≪ 2 ^ 63 → value x ≡ magnitude x
 plain_word x h = ap (λ q. cond q (magnitude x) (qneg (magnitude (x ∸ 2 ^ 63)))) ((ltb-eq-true_iff x (2 ^ 63)).1 h)
+
+magnitude0 : (m : ℕ) → 𝟘 ≤ 𝕣 (magnitude m)
+magnitude0 m =
+    let shift = m ÷ 2 ^ 52 ∸ 1 in
+    let mant = m ∸ shift ⊗ 2 ^ 52 in
+    let below : Q0 ≼ magnitude m = subst (λ q. q ≼ magnitude m) (zero-// (2 ^ (1074 ∸ shift))) (//_mono 0 (mant ⊗ 2 ^ (shift ∸ 1074)) (2 ^ (1074 ∸ shift)) omega) in
+    rat_mono _ _ below
+
+same_rat : (x y : ℚ) → 𝕣 x ≡ 𝕣 y → x ≡ y
+same_rat x y e = antisymm x y (rat_reflects x y (lin (of_≡ e) (reify atom) unfold follows in tt)) (rat_reflects y x (lin (of_≡ e) (reify atom) unfold follows in tt))
+
+-- The size of a number m that is not negative, and of -m, is m.
+size_same : (m x : ℚ) → 𝟘 ≤ 𝕣 m → x ≡ m → m ≡ size_ x
+size_same m x m0 e = same_rat _ _ (≤_antisymm _ _ (lin (≤-abs ℝ_algebra (𝕣 x) & of_≡ (ap 𝕣 e) & of_≡ (size_is x)) (reify atom) unfold follows in tt)
+    (≤_trans _ _ _ (lin (of_≡ (size_is x)) (reify atom) unfold follows in tt)
+      (abs-≤ ℝ_algebra (𝕣 x) (𝕣 m) (lin (of_≡ (ap 𝕣 e)) (reify atom) unfold follows in tt) (lin (m0 & of_≡ (ap 𝕣 e)) (reify atom) unfold follows in tt))))
+
+size_neg : (m x : ℚ) → 𝟘 ≤ 𝕣 m → x ≡ qneg m → m ≡ size_ x
+size_neg m x m0 e =
+    let e2 = ap 𝕣 e ∙ negq m in
+    same_rat _ _ (≤_antisymm _ _ (lin (neg-≤-abs ℝ_algebra (𝕣 x) & of_≡ e2 & of_≡ (size_is x)) (reify atom) unfold follows in tt)
+      (≤_trans _ _ _ (lin (of_≡ (size_is x)) (reify atom) unfold follows in tt)
+        (abs-≤ ℝ_algebra (𝕣 x) (𝕣 m) (lin (m0 & of_≡ e2) (reify atom) unfold follows in tt) (lin (of_≡ e2) (reify atom) unfold follows in tt))))
+
+-- The size of a word's number is that of the word without its sign.
+pub size_word : (x : ℕ) → x ≪ 2 ^ 64 → value (x ⊘ 9223372036854775808) ≡ size_ (value x)
+size_word x x64 =
+    let m = x ⊘ 9223372036854775808 in
+    let ml : m ≪ 2 ^ 63 = omega in
+    let e2 : value m ≡ magnitude m = plain_word m ml in
+    elim (cases (2 ^ 63) x) [
+      | inr small ↦
+        let e : m ≡ x = omega in
+        let e1 : value x ≡ magnitude x = plain_word x small in
+        e2 ∙ ap magnitude e ∙ size_same (magnitude x) (value x) (magnitude0 x) e1
+      | inl big ↦
+        let e : m ≡ x ∸ 2 ^ 63 = omega in
+        let e1 : value x ≡ qneg (magnitude (x ∸ 2 ^ 63)) = ap (λ q. cond q (magnitude x) (qneg (magnitude (x ∸ 2 ^ 63)))) ((ltb-eq-false_iff x (2 ^ 63)).1 big) in
+        e2 ∙ ap magnitude e ∙ size_neg (magnitude (x ∸ 2 ^ 63)) (value x) (magnitude0 (x ∸ 2 ^ 63)) e1
+    ]
 
 -- A fraction m / 2^(n+1) is half of m / 2^n.
 twice_frac : (m n : ℕ) → rat (2 // 1) * 𝕣 (m // (2 ^ suc n)) ≡ 𝕣 (m // (2 ^ n))

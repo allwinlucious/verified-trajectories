@@ -88,7 +88,7 @@ The old numerical blend experiments were removed; they are in git history at `c1
 ## The Rattle binaries
 
 Rattle runs on x86-64 Linux only. The quick way to get its compiler is the prebuilt one that CI downloads too, pinned by
-SHA-256: [`tools/fetch_rattle.sh`](../tools/fetch_rattle.sh) puts it and Rattle's sources into `build/rattle-src`. Building it yourself, which takes 3–6 hours and 32 GB
+SHA-256: [`tools/fetch_rattle.sh`](../tools/fetch_rattle.sh) puts it and Rattle's sources into `build/rattle-src`, and never replaces a compiler that is there. Building it yourself, which takes 3–6 hours and 32 GB
 of memory, avoids trusting that download; [`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) does it on a remote
 machine. With the compiler in `build/rattle-src/rattle/build/rattle`, the crates prove and build locally, also on Apple silicon under emulation
 (the standard library once, about 15 minutes; then a crate in under a minute):
@@ -100,7 +100,7 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
 `tests/check.py velocity build/cases.txt results.txt --strict`.
 
-[`tests/check_moving_axes_general.py`](../tests/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers (`check`) and compares the common
+[`tests/check_moving_axes_general.py`](../tests/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers and how often it needs exact numbers (`check`) and compares the common
 durations with Ruckig's (`sync`, `against`). [`tests/check_fixed_duration_general.py`](../tests/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. The [workflow](../.github/workflows/rattle.yml) has the commands.
 
 [`tests/check_library_limits.py`](../tests/check_library_limits.py) checks infinite and zero limits through the shared library: it plans

@@ -106,9 +106,9 @@ A way once left never comes back, so for `n` joints:
 | Search | At most |
 |---|---|
 | durations asked (*rounds*) | `16 n + 1`, a theorem: the program returns their number and the contract bounds it |
-| the end of one interval | `63` steps |
+| the end of one interval | `63` steps, and before them `12` tests from a guess for a joint with a jerk limit |
 | the first number of cycles, and the next one | `33` steps each: `7000 / δ ≤ 7·10⁹ < 2³³` |
-| halving the limit `P` at the end | `429` for each joint, and `430` calls of its solver |
+| halving the limit `P` at the end | `429` for each joint, and `431` calls of its solver |
 
 An earlier design bisected over the durations themselves. That is right only from rest to rest, where a slower copy of a motion is a motion, and
 needs up to 65 rounds.

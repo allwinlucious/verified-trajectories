@@ -62,8 +62,8 @@ uint32_t motion_joints_controller_init(motion_joints_controller *controller, dou
  * again, so it arrives when that motion ends. The joints that arrive together are one group: if one of
  * them changes, all of the group is planned again, also while it moves, and arrives together at the new targets. On a line
  * that is MOTION_NO_LINE if no straight line leads there from the current states. With another `count` than in the last
- * update every joint is planned again. A call that plans a group in motion takes much longer than one that follows: about
- * 1 to 2 ms for 6 joints and 5 to 7 ms for 32 in one measurement, and several times that where a detour is saved.
+ * update every joint is planned again. A call that plans a group in motion takes much longer than one that follows:
+ * 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32 in one measurement, and several times that where a detour is saved, see rattle/joint_loop/NOTES.md.
  *
  * A group that has to arrive MOVING: change a joint only when it has a new target. A commanded state is rounded, and can miss by a hair the only
  * motion that is as fast. The limits are then raised by at most a relative 2^-42 to save the detour, but each new plan on the way uses up

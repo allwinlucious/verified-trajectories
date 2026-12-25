@@ -1,0 +1,209 @@
+#![dialect(Rattle)]
+
+// The tests of classes.rt over enclosures: each function computes the one of the same name in specs/Classes.antt, or answers
+// `None` where a comparison is not known.
+
+use crate::classes::{Class, Stop, closed, number};
+use fixed_duration_general::near_rows::{after, before, quick_flat, quick_held, quick_ramp, started};
+use fixed_duration_general::solve::Reason;
+use position_jerk_general::guess::seconds;
+use position_jerk_general::near_model::{Side, atleast, half, hill, leq, low_start, num, oriented, other, sq};
+use position_jerk_general::near_solve::prepared;
+use ramps::near::{N, constant, lead, minus, plus, sub, times};
+
+ghost { from Rattle.ramps.specs use Known };
+
+#[total]
+fn past_ramp(s: &Side, x: &N) -> Option<bool>
+    ensures { Known result (specs.past_ramp s.now x.now) }
+{
+    let xx = sq(x);
+    let quart = times(&num(3), &sq(&xx));
+    let cc = sq(&sub(&s.r, &s.l));
+    if leq(&plus(&plus(&quart, &times(&times(&num(4), &plus(&s.l, &s.r)), &xx)), &cc), &num(0))? { return Some(true); }
+    leq(&cc, &quart)
+}
+
+#[total]
+fn past_held(s: &Side, a: &N, q: &N) -> Option<bool>
+    ensures { Known result (specs.past_held s.now a.now q.now) }
+{
+    let aa = sq(a);
+    if atleast(&minus(plus(&plus(q, &times(&half(), &aa)), &s.r)), &times(&constant(3, 1), a), q)? { return Some(true); }
+    leq(&times(&num(9), &aa), &times(&num(16), q))
+}
+
+#[total]
+fn shape(s: &Side, a: &N, t: &N) -> Option<Class>
+    ensures { Known result (specs.shape s.now a.now t.now) }
+{
+    let tau = plus(&sub(t, &s.f), &s.b);
+    if leq(&tau, &num(0))? { return Some(Class::Other); }
+    let c = sub(&s.r, &s.l);
+    let x = times(&half(), &tau);
+    let q = sub(&times(a, &tau), &c);
+    let xx = sq(&x);
+    if leq(&plus(&xx, &c), &times(&times(&num(2), a), &x))? {
+        if leq(&c, &xx)? { Some(Class::High) } else if past_ramp(s, &x)? { Some(Class::RampPast) } else { Some(Class::Ramp) }
+    } else if leq(&q, &times(&num(4), &sq(a)))? {
+        if leq(&sq(a), &q)? { Some(Class::High) } else if past_held(s, a, &q)? { Some(Class::HeldPast) } else { Some(Class::Held) }
+    } else {
+        Some(Class::High)
+    }
+}
+
+#[total]
+fn class(s: &Side, a: &N, t: &N) -> Option<Class>
+    ensures { Known result (specs.class s.now a.now t.now) }
+{
+    if !started(s, a, t)? { return Some(Class::Short); }
+    if !hill(&s.l, &s.r, &s.b)? || after(s, t)? { return shape(s, a, t); }
+    if low_start(&s.l, &s.r, &s.b, &s.f)? && before(s, t)? { return shape(s, a, t); }
+    Some(Class::Gap)
+}
+
+// What a ramp that gains the speed g costs a cruise, times 2 a: a number, and one that is times sqrt(g).
+#[total]
+fn loss(a: &N, g: &N) -> Option<(N, N)>
+    ensures { Known result (specs.loss_held a.now g.now, specs.loss_ramp a.now g.now) }
+{
+    let aa = sq(a);
+    if leq(g, &aa)? { Some((num(0), times(&times(&num(2), a), g))) } else { Some((times(g, &plus(&aa, g)), num(0))) }
+}
+
+#[total]
+fn covers_cruise(s: &Side, v: &N, a: &N, tau: &N) -> Option<bool>
+    ensures { Known result (specs.covers_cruise s.now v.now a.now tau.now) }
+{
+    let g = sub(v, &s.l);
+    let h = sub(v, &s.r);
+    let x = loss(a, &g)?;
+    let y = loss(a, &h)?;
+    let k = sub(&sub(&times(&times(&num(2), a), &sub(&times(v, tau), &s.w)), &x.0), &y.0);
+    if !leq(&num(0), &k)? { return Some(false); }
+    let rest = sub(&sub(&sq(&k), &times(&sq(&x.1), &g)), &times(&sq(&y.1), &h));
+    atleast(&rest, &minus(times(&num(2), &times(&x.1, &y.1))), &times(&g, &h))
+}
+
+#[total]
+fn covers_ramp(s: &Side, x: &N) -> Option<bool>
+    ensures { Known result (specs.covers_ramp s.now x.now) }
+{
+    let c = sub(&s.r, &s.l);
+    let y = sq(x);
+    let e = sub(&y, &c);
+    let ee = sq(&e);
+    let low = times(&plus(&times(&times(&num(8), &y), &s.r), &ee), &e);
+    let high = times(&plus(&times(&times(&num(4), &y), &plus(&s.r, &s.l)), &ee), &plus(&y, &c));
+    leq(&times(&times(&num(8), &times(&y, x)), &s.w), &plus(&low, &high))
+}
+
+#[total]
+fn covers_held(s: &Side, a: &N, q: &N) -> Option<bool>
+    ensures { Known result (specs.covers_held s.now a.now q.now) }
+{
+    let aa = sq(a);
+    let c = sub(&s.r, &s.l);
+    let n = plus(q, &aa);
+    let two = num(2);
+    let full = times(&plus(&plus(&s.l, &s.r), &n), &plus(&plus(&aa, &c), &n));
+    let less = times(&times(&two, &aa), &plus(&times(&two, &s.r), &n));
+    let asked = times(&times(&two, a), &s.w);
+    atleast(&sub(&sub(&full, &less), &asked), &minus(times(&times(&two, a), q)), q)
+}
+
+#[total]
+fn covers_flat(s: &Side, a: &N, q: &N) -> Option<bool>
+    ensures { Known result (specs.covers_flat s.now a.now q.now) }
+{
+    let h = times(&half(), q);
+    let m = sub(&plus(&s.r, &h), &sq(a));
+    let first = times(&plus(&m, &s.l), &plus(&sub(&s.r, &s.l), &h));
+    leq(&times(&times(&num(2), a), &s.w), &plus(&first, &times(&plus(&m, &s.r), &h)))
+}
+
+#[total]
+fn covers(s: &Side, v: &N, a: &N, t: &N) -> Option<bool>
+    ensures { Known result (specs.covers s.now v.now a.now t.now) }
+{
+    let tau = plus(&sub(t, &s.f), &s.b);
+    if leq(&tau, &num(0))? { return Some(false); }
+    let c = sub(&s.r, &s.l);
+    let x = times(&half(), &tau);
+    let q = sub(&times(a, &tau), &c);
+    if leq(&plus(&sq(&x), &c), &times(&times(&num(2), a), &x))? {
+        if quick_ramp(s, v, &x)? { covers_cruise(s, v, a, &tau) } else { covers_ramp(s, &x) }
+    } else if leq(&q, &times(&num(4), &sq(a)))? {
+        if quick_held(s, v, a, &q)? { covers_cruise(s, v, a, &tau) } else { covers_held(s, a, &q) }
+    } else if quick_flat(s, v, a, &q)? {
+        covers_cruise(s, v, a, &tau)
+    } else {
+        covers_flat(s, a, &q)
+    }
+}
+
+#[total]
+fn bars(s: &Side, v: &N, a: &N, k: Class, t: &N) -> Option<bool>
+    ensures { Known result (specs.bars s.now v.now a.now k t.now) }
+{
+    if number(class(s, a, t)?) != number(k) { return Some(false); }
+    if closed(k) { Some(true) } else { Some(!covers(s, v, a, t)?) }
+}
+
+/// Whether one direction is blocked at the time t in the class k. No rounding, and no call of the solver.
+#[total]
+pub fn stands(d: &N, u: &N, b: &N, w: &N, f: &N, v: &N, a: &N, j: &N, side: bool, k: Class, t: &N) -> Option<bool>
+    ensures { Known result (specs.stands d.now u.now b.now w.now f.now v.now a.now j.now side k t.now) }
+{
+    let p = prepared(d, u, b, w, f, j);
+    let s = oriented(p.0, p.1, p.2, p.3, p.4)?;
+    let three = num(3);
+    let vv = times(&num(9), &times(j, v));
+    let aa = times(&three, a);
+    let tt = times(&three, &times(j, t));
+    if side { bars(&other(&s.0)?.0, &vv, &aa, k, &tt) } else { bars(&s.0, &vv, &aa, k, &tt) }
+}
+
+#[total]
+pub fn stop(d: &N, u: &N, b: &N, w: &N, f: &N, a: &N, j: &N, t: &N, why: Reason) -> Option<Stop>
+    ensures { Known result (specs.stop d.now u.now b.now w.now f.now a.now j.now t.now why) }
+{
+    let p = prepared(d, u, b, w, f, j);
+    let s = oriented(p.0, p.1, p.2, p.3, p.4)?;
+    let o = other(&s.0)?;
+    let three = num(3);
+    let aa = times(&three, a);
+    let tt = times(&three, &times(j, t));
+    match why {
+        Reason::Far => Some((why, false, class(&s.0, &aa, &tt)?)),
+        Reason::Near => Some((why, true, class(&o.0, &aa, &tt)?)),
+        Reason::Never => {
+            let k = class(&o.0, &aa, &tt)?;
+            match k {
+                Class::Short => Some((why, true, k)),
+                Class::Gap => Some((why, true, k)),
+                _ => Some((why, false, class(&s.0, &aa, &tt)?)),
+            }
+        }
+    }
+}
+
+/// A guess for the last word at which the direction is blocked in the class k. Nothing is claimed about it.
+#[total]
+pub fn leaving(q: (&N, &N, &N, &N, &N, &N, &N, &N), j: u64, side: bool, k: Class) -> u64 {
+    let p = prepared(q.0, q.1, q.2, q.3, q.4, q.7);
+    let Some(s) = oriented(p.0, p.1, p.2, p.3, p.4) else { return 0; };
+    let s = if side { match other(&s.0) { Some(o) => o.0, None => return 0 } } else { s.0 };
+    // The modes of the least time.
+    let n = match k {
+        Class::Short => 1,
+        Class::Gap => 7,
+        Class::High => 2,
+        Class::Held => 4,
+        Class::HeldPast => 3,
+        Class::Ramp => 6,
+        Class::RampPast => 5,
+        Class::Other => return 0,
+    };
+    seconds(n, lead(&s.w), lead(&s.l), lead(&s.r), lead(&s.b), lead(&s.f), lead(&times(&num(9), &times(q.7, q.5))), lead(&times(&num(3), q.6)), j)
+}

@@ -1,7 +1,7 @@
 """Cases and an exact checker for rattle/moving_axes_general (spec/fixed-duration-general.md).
 
     python tests/check_moving_axes_general.py cases [N [SEED]] > build/moving_general.txt
-    python tests/check_moving_axes_general.py check CASES RESULTS
+    python tests/check_moving_axes_general.py check CASES RESULTS [EXACT]       EXACT from moving_axes_general_cli --exact < CASES
     python tests/check_moving_axes_general.py sync CASES > build/moving_general_sync.txt    the moves, for oracle/ruckig
     python tests/check_moving_axes_general.py against CASES RESULTS RUCKIG
 
@@ -9,6 +9,9 @@ The motions of an answer are checked by check_fixed_duration_general.py. That no
 fractions: the durations up to the word before the answer are cut into intervals, on each of which one joint has no
 motion to its target. For that the reach of the joint is bounded on the whole interval from its ends and its derivative,
 so neither samples nor the argument of the program (which durations can't be skipped) are part of the check.
+
+EXACT says for each answered case how many questions the enclosures leave to the exact numbers, at the answer and at two durations
+before it. No contract limits that: a program whose enclosures never tell would answer the same and only be slow.
 """
 import math
 import multiprocessing
@@ -24,6 +27,7 @@ from common import INVALID, rows, sign
 TOO_LONG = "ErrorTrajectoryDuration"
 BITS = 420                                                 # of the square roots, after the leading one or the point
 DEEP = 2600                                                # halvings of an interval before the check gives up
+MOST_EXACT = 0.02                                          # the largest share of questions that may need the exact numbers
 
 
 # --- one direction of a joint, blocked on a whole interval -------------------------------------------------
@@ -253,7 +257,21 @@ def verdict(job):
         return None, f"{case_id}: {error}"
 
 
-def check(case_path, result_path):
+def check_exact(path, answered):
+    """What is wrong with the counts of the questions that needed the exact numbers, or None."""
+    counts = {}
+    for _, (case_id, kind, asked, left) in rows(path):
+        if kind != "exact" or case_id in counts or not 0 <= int(left) <= int(asked) or not int(asked):
+            return f"{case_id}: a bad row of counts"
+        counts[case_id] = int(asked), int(left)
+    if not counts or set(counts) != answered:
+        return "the counts are not those of the answered cases"
+    asked, left = map(sum, zip(*counts.values()))
+    print(f"{left} of {asked} questions needed the exact numbers")
+    return None if left <= MOST_EXACT * asked else f"more than {MOST_EXACT:.0%} of the questions needed the exact numbers"
+
+
+def check(case_path, result_path, exact_path=None):
     expected = read_cases(case_path)
     left, jobs = dict(expected), []
     for _, (case_id, *tokens) in rows(result_path):
@@ -263,6 +281,9 @@ def check(case_path, result_path):
     failures = [why for _, why in verdicts if why] + [f"{case_id}: no result" for case_id in left]
     for status, count in sorted(Counter(good for good, _ in verdicts if good).items()):
         print(f"{status:24} {count}")
+    if exact_path:
+        answered = {case_id for case_id, _, tokens in jobs if tokens[0] == "ok" and float(tokens[2]) > 0}
+        failures += filter(None, [check_exact(exact_path, answered)])
     print(f"{len(expected)} cases, {len(failures)} failures")
     for failure in failures[:20]:
         print(failure)
@@ -349,7 +370,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["cases"]:
         for index, item in enumerate(cases(*map(int, sys.argv[2:4]))):
             print(f"m{index} movinggeneral {len(item)} {' '.join(repr(x) for joint in item for x in joint)}".rstrip())
-    elif len(sys.argv) == 4 and sys.argv[1] == "check":
+    elif len(sys.argv) in (4, 5) and sys.argv[1] == "check":
         sys.exit(0 if check(*sys.argv[2:]) else 1)
     elif len(sys.argv) == 3 and sys.argv[1] == "sync":
         write_sync(sys.argv[2], sys.stdout)

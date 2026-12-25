@@ -4,12 +4,17 @@
 // one common time. spec/fixed-duration-general.md states what `moving` promises.
 
 use crate::classes::{Class, Stop};
+use crate::near_classes;
 use fixed_duration_general::check::{attempt, fixed, joint, tighten};
 use fixed_duration_general::check;
 use fixed_duration_general::rows::Row;
 use fixed_duration_general::solve::Reason;
+use position_jerk_general::solve::probe;
 use ramps::nat::decode;
+use ramps::near;
 use std::marker::Model;
+
+ghost { from Rattle.ramps.specs use Known };
 
 /// One joint, as binary64 words: the distance, the speed and the acceleration at the start and at the end,
 /// and the limits.
@@ -51,11 +56,21 @@ pub fn all_valid(joints: &[Joint]) -> bool
     true
 }
 
+// The same as far as the enclosures tell.
+#[total]
+fn stop_seen(q: Joint, t: u64, why: Reason) -> Option<Stop>
+    ensures { Known result (specs.stop_of q t why) }
+{
+    near_classes::stop(&near::decode(q.d), &near::decode(q.u), &near::decode(q.b), &near::decode(q.w), &near::decode(q.f), &near::decode(q.a),
+        &near::decode(q.j), &near::decode(t), why)
+}
+
 // The part of the levels that t lies on, for a joint that is refused it.
 #[total]
 fn stop(q: Joint, t: u64, why: Reason) -> Stop
     ensures { result ≡ specs.stop_of q t why }
 {
+    if let Some(s) = stop_seen(q, t, why) { return s; }
     crate::classes::stop(&decode(q.d), &decode(q.u), &decode(q.b), &decode(q.w), &decode(q.f), &decode(q.a), &decode(q.j), &decode(t), why)
 }
 
@@ -72,11 +87,21 @@ fn ask<level l>(q: Joint, t: u64) -> Result<(u64, u64, Row, Row), Stop>
     }
 }
 
+/// Whether one direction of the joint is blocked at t in the class k, as far as the enclosures tell.
+#[total]
+pub fn stands_seen(q: Joint, side: bool, k: Class, t: u64) -> Option<bool>
+    ensures { Known result (specs.stands_at q side k t) }
+{
+    near_classes::stands(&near::decode(q.d), &near::decode(q.u), &near::decode(q.b), &near::decode(q.w), &near::decode(q.f), &near::decode(q.v),
+        &near::decode(q.a), &near::decode(q.j), side, k, &near::decode(t))
+}
+
 // Whether one direction of the joint is blocked at t in the class k. No call of the solver.
 #[total]
 fn stands(q: Joint, side: bool, k: Class, t: u64) -> bool
     ensures { result ≡ specs.stands_at q side k t }
 {
+    if let Some(r) = stands_seen(q, side, k, t) { return r; }
     crate::classes::stands(&decode(q.d), &decode(q.u), &decode(q.b), &decode(q.w), &decode(q.f), &decode(q.v), &decode(q.a), &decode(q.j), side, k, &decode(t))
 }
 
@@ -101,15 +126,44 @@ fn release(q: Joint, side: bool, k: Class, lo: u64, hi: u64, left: u64) -> u64
     }
 }
 
+// The same from a guess outwards, in steps that grow by 8. After `tries` tests it is left to the bisection.
+#[total]
+fn narrow(q: Joint, side: bool, k: Class, lo: u64, hi: u64, guess: u64, step: u64, tries: u64) -> u64
+    requires {
+        (lo < hi) × (hi ≤ specs.last + 1) × (0 < step) × (step ≤ 4805340802404319232) × (specs.stands_at q side k lo ≡ true)
+        × ((hi ≡ specs.last + 1) ⊎ (specs.stands_at q side k hi ≡ false))
+    }
+    ensures {
+        (lo ≤ result) × (result < hi) × (specs.stands_at q side k result ≡ true)
+        × ((result ≡ specs.last) ⊎ (specs.stands_at q side k (result + 1) ≡ false))
+    }
+{
+    if hi == lo + 1 { return lo; }
+    if tries == 0 { return release(q, side, k, lo, hi, 63); }
+    let next = probe(lo, hi, guess, step);
+    let mid = next.0;
+    if stands(q, side, k, mid) {
+        narrow(q, side, k, mid, hi, guess, next.1, tries - 1)
+    } else {
+        narrow(q, side, k, lo, mid, guess, next.1, tries - 1)
+    }
+}
+
+#[total]
+fn leaving(q: Joint, side: bool, k: Class) -> u64 {
+    near_classes::leaving((&near::decode(q.d), &near::decode(q.u), &near::decode(q.b), &near::decode(q.w), &near::decode(q.f), &near::decode(q.v),
+        &near::decode(q.a), &near::decode(q.j)), q.j, side, k)
+}
+
 // The word after the durations at which the joint is blocked as s says, from t on, or None if there is
-// none up to 7000 s. No duration of the joint is skipped on the way. At most 63 steps.
+// none up to 7000 s. No duration of the joint is skipped on the way. At most 12 tests from a guess and 63 steps.
 #[total]
 fn leave<level l>(q: Joint, s: Stop, t: u64) -> Option<u64>
     where l >= 1, logic l
     requires { specs.Valid q × (t ≤ specs.last) × specs.Blocks q s t }
     ensures { specs.Left q s t result }
 {
-    let end = release(q, s.1, s.2, t, 4664418596095524865, 63);
+    let end = narrow(q, s.1, s.2, t, 4664418596095524865, leaving(q, s.1, s.2), 1, 12);
     if end == 4664418596095524864 { None } else { Some(end + 1) }
 }
 
@@ -136,7 +190,7 @@ fn rows<level l>(joints: &[Joint], t: u64) -> Result<Vec<(u64, u64, Row, Row)>, 
 
 /// All joints are asked for the duration t: the first motions found of each, or the next number to ask for, or None if
 /// nothing is left up to 7000 s. No common duration lies between t and that number, and some joint leaves one of its
-/// 16 ways to be blocked for good. One call of the solver for each joint and at most 63 steps without one.
+/// 16 ways to be blocked for good. One call of the solver for each joint and at most 75 tests without one.
 #[total]
 pub fn step<level l>(joints: &[Joint], t: u64) -> Result<Vec<(u64, u64, Row, Row)>, Option<u64>>
     where l >= 1, logic l
@@ -225,4 +279,18 @@ pub fn motion_of_exactly_this_duration<level l>(q: Joint, t: u64) -> Result<(u64
     ensures last { specs.Halved q t result }
 {
     fixed(q.d, q.u, q.b, q.w, q.f, q.v, q.a, q.j, t)
+}
+
+/// Whether the enclosures alone tell what the solver says of the joint in the duration t and, if it refuses it, how the joint is blocked. True for a
+/// joint or a duration that is not valid. No answer depends on this: tests/check_moving_axes_general.py counts with it how often the exact numbers are needed.
+#[total]
+pub fn told<level l>(q: Joint, t: u64) -> bool
+    where l >= 1, logic l
+{
+    if !joint(q.d, q.u, q.b, q.w, q.f, q.v, q.a, q.j) || !check::duration(t) { return true; }
+    if !check::told(q.d, q.u, q.b, q.w, q.f, q.v, q.a, q.j, t) { return false; }
+    match attempt(q.d, q.u, q.b, q.w, q.f, q.v, q.a, q.j, t) {
+        Ok(_) => true,
+        Err(why) => stop_seen(q, t, why).is_some(),
+    }
 }

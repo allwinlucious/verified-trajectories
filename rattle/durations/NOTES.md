@@ -31,10 +31,10 @@ exact optimum when every joint arrives within these errors.
 | Search | At most | Where it is proved |
 |---|---|---|
 | `search`, the durations asked | `16 n + 1` | the clause `Rounds` on the number that the program returns; the measure `remaining` with which it is proved to end falls in every round |
-| the end of the durations refused in one way, once for each round | 63 | `release` in [`moving_axes_general`](../moving_axes_general/NOTES.md) and in `fixed_duration_state` |
+| the end of the durations refused in one way, once for each round | 63, and before them 12 from a guess if the joint has a jerk limit | `narrow` and `release` in [`moving_axes_general`](../moving_axes_general/NOTES.md) and in `fixed_duration_state` |
 | `over`, the first or next number of cycles, once for each round | 33 | its argument `left` falls from 33 |
 | calls of the solver for one joint, on the way | `n (16 n + 1)` | not a theorem: read from the program, one for each joint and round |
-| calls of the solver at the end, for the limits `P` | `430 n`: 429 halvings and the first call for the middle, for each joint | `tighten` in `fixed_duration_general` |
+| calls of the solver at the end, for the limits `P` | `431 n`: 429 halvings, the first call for the middle and one at a guessed limit, for each joint | `tighten` in `fixed_duration_general` |
 
 The clause bounds the returned number. That this number is the count of rounds is read from the program: it is 1 for the last round and grows by 1 for each other.
 

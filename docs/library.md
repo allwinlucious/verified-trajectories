@@ -276,7 +276,7 @@ while True:
   every cycle, and the others still arrive on time. The joints that arrive together are the exception: if one of them changes, all of them are planned again.
 - With another number of joints than in the cycle before, every joint is planned again.
 - Such a group can get a new target while it moves: it is planned from the commanded states and arrives together. With `"line"` that raises `motion.NoLine` if no straight line
-  leads there from these states. Such a plan took 1 to 2 ms for 6 joints and 5 to 7 ms for 32 ([measured](../rattle/joint_loop/NOTES.md#time-per-call)), and several times that where a detour is [avoided](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
+  leads there from these states. Such a plan took 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32 ([measured](../rattle/joint_loop/NOTES.md#time-per-call)), and several times that where a detour is [avoided](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
 - **To a target in motion, change a joint only when it has a new target.** A commanded state is rounded, and can miss by a hair the only motion that is as fast. Then the rule of
   [the next section](#a-start-that-misses-a-limit-by-its-rounding) saves the detour, but each new plan uses up some of its room. A joint that is passed back unchanged keeps its motion and needs none of it.
 - The settings `min_duration` and `cycle` of `plan_joints` do not exist here: the loop asks for the least time. In C a value other than 0 is refused.
@@ -298,11 +298,12 @@ So `plan`, `plan_joints` and the loops do this:
   A raised limit stays below `1e9`, and `math.inf` stays `math.inf`. Joints that arrive together share one `k`.
 - **A joint is not raised** if it starts more than about `2.3e-13` past a limit (such a start is accepted up to `1e-12`), the speed that is left without the acceleration included; if a limit is 0; or in position control if `v_max` is finite and above
   `999999999`: give `math.inf` if no speed limit is meant. In a group such a joint keeps its own limits, and the others are raised all the same.
-- Speed and acceleration then pass their limits by at most a relative **`1e-12`** in all, the solvers' own errors included, and for one joint the jerk too. For a joint of a group on a line it is `2e-12`,
+- Speed and acceleration then pass their limits by at most a relative **`1e-12`** in all, the solvers' own errors included, and for one joint the jerk too. For a joint of a group on a line it is `2e-12`, and also for a joint of a group that starts more than about `2.3e-13` past a limit,
   and no bound on the jerk of a joint of a group is proved.
 - **The states on the way are starts that `plan` accepts** for a new target, unless the speed that is left without the acceleration there is past `v_max` by more than that, as near the end of a motion that arrives with an
   acceleration. This is tested, not proved.
-- **From rest or to rest nothing is raised**, and nothing takes longer.
+- **From rest or to rest nothing is raised** for one joint, and nothing takes longer. A group is raised only if some joint starts in motion and some target is in motion, but then its joints from rest or to rest get the same `k`.
+- **With a finite `v_max` just below `1e9`** `plan` refuses some rounded states of its own motions, because their speed, or the speed that is left without the acceleration, comes out at `1e9` or more. Give `math.inf` if no speed limit is meant.
 
 | Replans on the way | Number | Detours without the rule | With it | Worst delay without | With it |
 |---|---:|---:|---:|---:|---:|
@@ -316,7 +317,7 @@ So `plan`, `plan_joints` and the loops do this:
 `JointsController`: they keep the rest of the motion instead.
 
 With start and target in motion a `plan` takes about twice as long (7 µs instead of 3 in one measurement), and about 0.1 ms where a detour is avoided. For joints together it is twice as long too
-(0.65 ms for three, 1.1 ms for six), and where a detour is avoided 2 ms for three joints and 4 ms for six, up to 6 and 10 ms for 99 of 100: more than a control cycle of 1 ms. The [spec](../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding) has
+(0.15 ms for three, 0.3 ms for six), and where a detour is avoided 0.7 ms for three joints and 1.5 ms for six, up to 3 and 5 ms for 99 of 100: more than a control cycle of 1 ms. The [spec](../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding) has
 the exact rule and all measurements.
 
 ## What is proved

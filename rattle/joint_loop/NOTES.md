@@ -101,17 +101,45 @@ and one independent joint; 60 calls that plan all, 60 stops, 6,000 of each other
 | 3 | at rest | 5.7, 29 | 4.1, 6.0 | 7.1, 18 | 3.7, 5.0 |
 | 6 | at rest | 8.9, 27 | 5.7, 13 | 8.8, 21 | 3.9, 5.5 |
 | 32 | at rest | 43, 83 | 21, 39 | 24, 57 | 5.9, 9.9 |
-| 3 | moving | 257, 422 | 8.3, 42 | 12, 50 | 3.5, 25 |
-| 6 | moving | 521, 1,219 | 16, 81 | 25, 93 | 3.9, 7.1 |
-| 32 | moving | 6,144, 13,839 | 84, 165 | 87, 162 | 7.6, 18 |
+| 3 | moving (before the change below) | 257, 422 | 8.3, 42 | 12, 50 | 3.5, 25 |
+| 6 | moving (before) | 521, 1,219 | 16, 81 | 25, 93 | 3.9, 7.1 |
+| 32 | moving (before) | 6,144, 13,839 | 84, 165 | 87, 162 | 7.6, 18 |
 
-These are measurements of a few motions, not a bound. They were made before `plan_joints` [raised limits against a detour](../../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding). With the start and
-the target of every joint in motion, 300 groups each, one call of `plan_joints` from Python now takes, median and 99th percentile in ms:
+These are measurements of a few motions, not a bound. **A new target for a group in motion costs far more than one from rest**: the search asks the general solver for every joint at several
+durations. Every call copies the caller's 13.6 kB twice.
 
-| Joints | Time |
-|---:|---:|
-| 6 | 1.1, 2.0 |
-| 32 | 5.0, 7.1 |
+**Planning a group in motion** was measured again on the same PC with a load of 3 to 7 from other work. *Before* has the
+[limits raised against a detour](../../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding), which cost a second solve where a start and a target are in motion, but not yet the faster search: *now* enclosures are
+asked before exact numbers, and guesses in binary64 say where a search starts ([how](../fixed_duration_general/NOTES.md#enclosures-first)). The medians of one size are 3.7 to 6.4 times as fast in each of three runs.
+[`tests/time_groups.cpp`](../../tests/time_groups.cpp) calls `motion_plan_joints` of both libraries in turn on the same random groups, each joint with limits of its own and half of the targets at rest.
+Median and 99th percentile in µs of 900 calls, each number the middle one of the three runs:
 
-Where a detour is avoided it takes several times that. **A new target for a group in motion costs far more than one from rest**: the search asks the general solver for every joint at several
-durations. For 32 joints it does not fit in a cycle of 1 ms, and for 6 joints not always. Every call copies the caller's 13.6 kB twice.
+| Joints | before | now |
+|---:|---:|---:|
+| 2 | 524, 975 | 83, 275 |
+| 3 | 699, 1,903 | 125, 344 |
+| 6 | 1,232, 3,262 | 257, 647 |
+| 12 | 1,912, 4,240 | 453, 909 |
+| 32 | 3,924, 6,393 | 1,053, 1,662 |
+
+The medians of the three runs differ by up to a factor of 1.8, and those of the two libraries go up and down together.
+
+With the start and the target of every joint in motion, 300 groups each, `plan_joints` from Python, median and 99th percentile in ms, again the middle one of three runs:
+
+| Joints | before | now |
+|---:|---:|---:|
+| 6 | 1.2, 2.5 | 0.26, 0.47 |
+| 32 | 4.4, 8.7 | 1.4, 1.8 |
+
+Where a detour is avoided it takes about five times as long: 0.7 ms for 3 joints and 1.4 to 1.7 ms for 6 in the median (3.5 and 6.6 ms before), 2 to 3 and 3 to 5 ms for 99 of 100, in two runs with 100 and 61 such plans.
+
+The loop itself: the `update` that plans a group on its way to new targets at rest, called from Python as in the first table, with one set of limits (1, 4, 30) and one independent joint
+beside the group. Both libraries ran in turn, three runs of 100 such calls for each size. Median and 99th percentile in µs, each number the middle one of the three:
+
+| Joints | before | now |
+|---:|---:|---:|
+| 3 | 274, 422 | 75, 200 |
+| 6 | 497, 696 | 141, 239 |
+| 32 | 1,855, 2,800 | 588, 916 |
+
+With 100 calls the 99th percentile is nearly the slowest one. For 32 joints a call that plans does not always fit in a cycle of 1 ms, and with targets in motion mostly not.

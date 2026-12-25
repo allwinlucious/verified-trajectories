@@ -1,0 +1,71 @@
+#![dialect(Rust)]
+
+use ramps::guess::{Lead, power};
+
+// A floating-point guess for the limit on the acceleration that a middle needs. It only chooses which limit the solver is asked
+// for first. Nothing is claimed about it: a poor guess costs time, never accuracy.
+
+// The time of the ramp that gains the speed g at the jerk 1, within the acceleration p.
+#[total]
+fn ramp(g: f64, p: f64) -> f64 {
+    if g <= p * p { 2.0 * g.sqrt() } else { g / p + p }
+}
+
+// How far a motion gets at most in the time e, from the speed x to the speed z at the jerk 1, within the speed v and the
+// acceleration p. Minus infinity if there is none.
+#[total]
+fn reach(x: f64, z: f64, v: f64, p: f64, e: f64) -> f64 {
+    let (l, r) = if x < z { (x, z) } else { (z, x) };
+    let g = r - l;
+    if !(ramp(g, p) <= e) { return f64::NEG_INFINITY; }
+    let s = 0.5 * e;
+    let q = p * e - g;
+    // The top speed of the two ramps that take the time.
+    let m = if !(s > 0.0) {
+        r
+    } else if s * s + g <= 2.0 * p * s {
+        let k = 0.5 * (s - g / s);
+        r + k * k
+    } else if q <= 4.0 * p * p {
+        let k = q.sqrt() - p;
+        r + k * k
+    } else {
+        r + 0.5 * q - p * p
+    };
+    let top = if m < v { m } else { v };
+    let up = ramp(top - l, p);
+    let down = ramp(top - r, p);
+    let flat = e - up - down;
+    0.5 * ((top + l) * up + (top + r) * down) + if m < v { 0.0 } else { top * flat }
+}
+
+#[total]
+fn size(x: f64) -> f64 {
+    if x < 0.0 { -x } else { x }
+}
+
+#[total]
+fn plain(x: Lead) -> f64 {
+    x.0 * power(x.2)
+}
+
+/// How often the limit p can be halved for a middle, about: `core` in middle.rt has its numbers y, x, z and e. At most 429 times.
+#[total]
+pub fn halvings(y: Lead, x: Lead, z: Lead, e: Lead, v: u64, p: u64, j: u64) -> u64 {
+    // In units where the jerk limit is 1.
+    let d = plain(y) / 6.0;
+    let x = plain(x);
+    let z = plain(z);
+    let e = plain(e);
+    let v = f64::from_bits(j) * f64::from_bits(v);
+    let mut p = f64::from_bits(p);
+    for i in 0..429 {
+        let half = 0.5 * p;
+        let near = 2.2737367544323206e-13 * half * e * e + 8.881784197001252e-16 * (size(x) + size(z)) * e;
+        let far = 2.2737367544323206e-13 * v * e;
+        let r = if near < far { near } else { far };
+        if !(d <= reach(x, z, v, half, e) + r && 0.0 - reach(0.0 - x, 0.0 - z, v, half, e) - r <= d) { return i; }
+        p = half;
+    }
+    429
+}

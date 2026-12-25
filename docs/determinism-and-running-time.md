@@ -175,6 +175,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | position_jerk | `src/exact.rt` | `le` | recursion | 1 | as in `brake` | as in `brake` | the same text |
 | position_jerk | `src/exact.rt` | `shift` | recursion | 1 | as in `brake` | as in `brake` | the same text |
 | fixed_duration_general | `src/check.rt` | `lower` | recursion | 1 | halvings left | 429 together with `halve`, or with `halve_middle` | one compare |
+| fixed_duration_general | `src/check.rt` | `lower_seen` | recursion | 1 | halvings left | as `lower`, which runs only if this one does not tell | one compare of enclosures: constant work |
+| fixed_duration_general | `src/check.rt` | `skip` | recursion | 1 | `n`: 429 | 429 | one subtraction of words |
+| fixed_duration_general | `src/guess.rt` | `halvings` | loop | 1 | the range | 429 | about 60 float operations |
 | fixed_duration_general | `src/check.rt` | `halve` | recursion | 1 | halvings left | 429 together with `lower` | a whole solve of one joint in a given duration |
 | fixed_duration_general | `src/check.rt` | `halve_middle` | recursion | 1 | halvings left | 429 together with `lower`, and never beside `halve` | a whole solve of the middle |
 | any_joints | `src/step.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
@@ -187,8 +190,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fixed_duration_state | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63 | one exact test |
 | moving_axes_general | `src/solve.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
 | moving_axes_general | `src/solve.rt` | `rows` | loop | 1 | `length joints - i` | `n` | a whole solve of one joint in a given duration |
+| moving_axes_general | `src/solve.rt` | `narrow` | recursion | 1 | `tries`: 12 | 12 | one exact test, no solve; then one `release` |
 | moving_axes_general | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63 | one exact test, no solve |
-| moving_axes_general | `src/solve.rt` | `common` | recursion | 1 | `remaining`: `16 n` | `16 n` | `n` solves, one `release` search |
+| moving_axes_general | `src/solve.rt` | `common` | recursion | 1 | `remaining`: `16 n` | `16 n` | `n` solves, one `narrow` search |
 | moving_axes_general | `src/solve.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` |
 | shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one phase on exact numbers of at most 262 limbs, in buffers that it is lent |
 | group_motion | `src/group.rt` | `questions` | loop | 1 | the joints left | `n` | one exact comparison, one `push` |
