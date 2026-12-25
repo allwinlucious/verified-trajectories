@@ -1,7 +1,7 @@
 /-
 Acceleration-limited corner blends (spec/blend.md).
 -/
-import Trajectories.Blend
+import Trajectories.Blends.Blend
 import Batteries.Tactic.OpenPrivate
 
 namespace Trajectories.BlendZone
@@ -1635,7 +1635,7 @@ theorem zone_lower_bound_tight {V A θ r L1 L2 T : ℝ} {u φ u' φ' : ℝ → �
   ring
 
 
-open private exists_blend tangent_time_le symmetric_tangent from Trajectories.Blend
+open private exists_blend tangent_time_le symmetric_tangent from Trajectories.Blends.Blend
 
 private theorem accel_projection_le {V A θ T ψ : ℝ} {u φ u' φ' : ℝ → ℝ}
     (hV : 0 < V) (hA : 0 < A)

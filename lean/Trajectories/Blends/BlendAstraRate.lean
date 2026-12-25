@@ -1,6 +1,6 @@
 /- Scenario 2: a continuous tool orientation, including through stops.
 The Cartesian inequality is useful for lifting strictly forward paths only. -/
-import Trajectories.BlendAstraTime
+import Trajectories.Blends.BlendAstraTime
 
 noncomputable section
 namespace Trajectories.BlendAstra

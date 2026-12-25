@@ -1,5 +1,5 @@
 /- The full-speed blend loses optimality above a 120 degree turn. -/
-import Trajectories.BlendZone
+import Trajectories.Blends.BlendZone
 
 noncomputable section
 
@@ -10,7 +10,7 @@ open scoped Real Topology
 
 open private ramp rampRate ramp_continuous ramp_bounds ramp_before ramp_during ramp_after
   ramp_deriv rampRate_before rampRate_after
-  from Trajectories.BlendZone
+  from Trajectories.Blends.BlendZone
 
 private def positiveSquare (x : ℝ) : ℝ := max 0 x ^ 2
 

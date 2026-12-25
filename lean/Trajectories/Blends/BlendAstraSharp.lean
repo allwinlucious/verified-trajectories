@@ -1,5 +1,5 @@
 /- Exactly when the general transverse bound is attained. -/
-import Trajectories.BlendAstraStop
+import Trajectories.Blends.BlendAstraStop
 
 noncomputable section
 namespace Trajectories.BlendAstra

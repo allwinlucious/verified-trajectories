@@ -1,5 +1,5 @@
 /- Projected travel times, with the time lost braking and re-accelerating. -/
-import Trajectories.BlendAstraBounds
+import Trajectories.Blends.BlendAstraBounds
 
 noncomputable section
 namespace Trajectories.BlendAstra

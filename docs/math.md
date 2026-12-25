@@ -121,7 +121,7 @@ scenarios, with one constraint each:
 
 ### The usual blend is not the fastest
 
-[`Blend.lean`](../lean/Trajectories/Blend.lean): with a speed limit and a turn-rate limit or a minimum turning radius,
+[`Blend.lean`](../lean/Trajectories/Blends/Blend.lean): with a speed limit and a turn-rate limit or a minimum turning radius,
 and no acceleration or jerk limit, a single arc tangent to both lines is **not** fastest where the legs are longer than
 the turn needs. Arc – straight – arc at full speed is: turn half the angle as tightly as allowed, cross straight, then
 turn the other half (`radius_isLeast`, `turnRate_isLeast`, for legs `L ≥ ρ tan(θ/2)` with `ρ` the tightest radius; `…2`
@@ -137,7 +137,7 @@ motion. It needs no analysis beyond the fundamental theorem of calculus, and it 
 
 ### The blend zone
 
-[`BlendZone.lean`](../lean/Trajectories/BlendZone.lean), with speed and acceleration limits and no jerk limit. The blends
+[`BlendZone.lean`](../lean/Trajectories/Blends/BlendZone.lean), with speed and acceleration limits and no jerk limit. The blends
 compared follow the first leg forward into the circle, do anything inside it, and follow the second leg forward out of it.
 
 - **The turn fits** (`r ≥ (V²/A) tan(θ/2)`, and both legs reach the circle) **and `θ ≤ 120°`:** full-speed arc – straight – arc, starting where the
@@ -172,11 +172,11 @@ compared follow the first leg forward into the circle, do anything inside it, an
 A jerk-limited motion cannot switch its sideways acceleration on at once, so the arcs above are only reached in the
 limit `J → ∞`. For the real problem:
 
-- **Lower bound** ([`BlendJerk.lean`](../lean/Trajectories/BlendJerk.lean)): every jerk-limited blend takes at least the
+- **Lower bound** ([`BlendJerk.lean`](../lean/Trajectories/Blends/BlendJerk.lean)): every jerk-limited blend takes at least the
   full-speed time without the jerk limit (`jerkZone_lower`, for `θ ≤ 120°` and `r` at most either leg;
   `jerkRate_lower`, for equal legs and either `V/ω ≥ V²/A` or `θ ≤ 120°`). This holds in a general model where the path
   may revisit the zone, reverse or stop, because the velocity-space calibration doesn't depend on where the point is.
-- **Upper bound** ([`BlendJerkUpper.lean`](../lean/Trajectories/BlendJerkUpper.lean)): a blend that never slows down,
+- **Upper bound** ([`BlendJerkUpper.lean`](../lean/Trajectories/Blends/BlendJerkUpper.lean)): a blend that never slows down,
   with its turn rate ramped up and down linearly within the jerk limit, is feasible (`jerkZone_upper`,
   `jerkRate_upper`), given that `J` can reach the turn rate without slowing (`J > A²/V` in a zone), that the ramp ends
   within half the turn, and that the zone or the legs have room for it. Under those conditions and those of the lower

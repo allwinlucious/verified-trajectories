@@ -1,7 +1,7 @@
 /- Lower bounds for jerk-limited corner blends (spec/blend.md). -/
-import Trajectories.BlendZone
-import Trajectories.BlendAstraRate
-import Trajectories.BlendAstraUpper
+import Trajectories.Blends.BlendZone
+import Trajectories.Blends.BlendAstraRate
+import Trajectories.Blends.BlendAstraUpper
 
 noncomputable section
 
@@ -181,7 +181,7 @@ theorem jerkRate_bracket
 
 open private Kt_side Kt_add_turns Mt_add_turns Kt_middle Mt_middle Kt_continuous K_neg M_neg
   knee_bounds increment_le_integral
-  deficit_integral from Trajectories.BlendZone
+  deficit_integral from Trajectories.Blends.BlendZone
 
 open Asymptotics
 
