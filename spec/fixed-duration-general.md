@@ -10,6 +10,9 @@ restriction. The mathematics is in [position-jerk-general-1dof.md](position-jerk
 
 **Status.** Both are implemented and proved: one joint in [`rattle/fixed_duration_general`](../rattle/fixed_duration_general/NOTES.md), several in
 [`rattle/moving_axes_general`](../rattle/moving_axes_general/NOTES.md).
+One joint with [different limits in each direction](#one-joint-with-different-limits-in-each-direction) is in the same
+crate: two rows in binary64 that pass an exact test, or the answer that no motion of the duration ends near the
+target.
 
 ## The motion at a duration
 
@@ -293,6 +296,429 @@ the row is that of the middle: the end ramps come before and after it. `h` and `
 ## Not covered
 
 * Directional conditions that fail, so states that must leave the limits first ([limits-and-durations.md](limits-and-durations.md)).
+* Limits per direction for several joints: the section below is one joint. The least common duration of a group
+  under such limits is specified in [limits-and-durations.md](limits-and-durations.md) and proved over the reals
+  (`DirectionalSync`), and no program computes it yet.
 * Phase synchronization, joints without synchronization, velocity control, minimum and discrete durations
   ([many-axes-modes.md](many-axes-modes.md)).
 * That a common duration always exists below 7000 s.
+
+## One joint with different limits in each direction
+
+The joint has a limit for each direction: `v_min ≤ v ≤ v_max` and `a_min ≤ a ≤ a_max`, with `v_min, a_min < 0`, and
+one jerk limit `J`. It moves from `(0, v0, a0)` to `(D, vf, af)` in exactly the duration `T`, or the answer says that
+no motion of that duration exists. The durations of a move can have gaps: a motion of 0 s and motions from 4 s on,
+and none between, in the example below. So "impossible" is said of this very `T` and not of the move.
+
+A second request to the same program asks for it:
+
+    id fixeddirectional D v0 a0 vf af v_min v_max a_min a_max J T
+
+**Accepted** are the [inputs of the least-time problem with limits per
+direction](position-jerk-directional-1dof.md#accepted-input-range-and-errors) (all finite, the size of every limit in
+`[1e-6, 1e9)`, both end states within the limits, and each end state able to remove its acceleration without leaving
+the speed limits, the target read backwards) and `0 ≤ T ≤ 7000`. Everything else is `id ErrorInvalidInput`, and
+nothing else is.
+
+**With the same limit in both directions**, `v_min = −v_max` and `a_min = −a_max`, the answer is that of
+`fixedgeneral D v0 a0 vf af v_max a_max J T` above, with the same guarantees and the same rule for refusing: the
+contract for two limits says of such a request what the contract for one limit says, so the one is a case of the
+other. That is proved. That the answer is also the same text, bit for bit, is not a clause of the contract, which
+allows more than one answer near the edge of its tolerances. It holds because the program calls the same function
+with the same words, and a test compares the bytes of 6000 requests.
+
+**With different limits** the answer is written as the answer above, `id ok P m low high`, and a program samples it
+as it samples the rows for one limit. It is one of two:
+
+* *Rows of its own.* The form *whole*: the weight `m` and two rows of binary64 numbers, each with one length left
+  out (row numbers 0 to 2), so that both rows last exactly `T`. `P` is **the cap on the acceleration limits that the
+  move needs**: the larger of the two limits halved `k` times, `P = max(a_max, −a_min) / 2ᵏ`, as often as a motion
+  under the cap still ends near the target. The *pair under the cap* is `a_max' = min(a_max, P)` and
+  `a_min' = max(a_min, −P)`: each limit as given where its size is at most the cap, and the cap in its place where
+  it is larger. So the larger limit is lowered alone until it meets the smaller one, and then both. The row `high`
+  is the motion that goes furthest within `[a_min', a_max']`, the row `low`, read in the mirrored direction, the one
+  that goes least far. The speed limits are not lowered, as they are not for one limit. `P` is not used to read the
+  rows. The guarantees below are for this answer.
+* *The answer of narrowed limits* (below): any answer for one limit, with the `P` of that answer, which is at most
+  the smaller of `a_max` and `−a_min`, and in either form, *whole* or a middle (row numbers 3 to 5).
+
+For a pair of acceleration limits `[x, y]` write `A(x, y)` for the smaller of `max(y, −x)` and
+`max(|a0|, |af|) + J T`, `V` for `max(v_max, −v_min)`, and `T⁺ = T + 2⁻¹⁰²² (1 + 1/J)` as above. The *allowance* of the
+pair is
+
+    R(x, y) = 2⁻⁴³ A(x, y) T⁺² + 2⁻⁵¹ (|v0| + |vf|) T⁺   or   2⁻⁴³ V T⁺,   whichever is less.
+
+**The rule** for a pair of acceleration limits: it *refuses* when no motion of exactly `T` within that pair and the
+speed limits ends within `R(x, y)/2` of `D`. `R/2` is the margin of a refusal for one limit with `A` and `V` for its
+two limits. Write `R` for the allowance `R(a_min', a_max')` of the pair under the cap, and `A` for its
+`A(a_min', a_max')`, which is the smaller of `P` and `max(|a0|, |af|) + J T`.
+
+**Guarantees of `id ok P m low high` with rows of its own,** for the exact values of the numbers:
+
+1. In each row every phase has a length `≥ 0`, and they add up to exactly `T`.
+2. At every instant the acceleration is within `[a_min', a_max']`, and so within `[a_min, a_max]`, with no
+   allowance, and the speed within `[(1 + 2⁻⁴³) v_min, (1 + 2⁻⁴³) v_max]`, for each row and for the mix: each speed
+   limit has an allowance of its own size,
+   [as for velocity control](velocity-state-1dof.md#binary64-guarantees-with-limits-per-direction). The jerk of a
+   row is `J`, `0` or `−J`.
+3. At the end of the mix the acceleration is exactly `af`, the speed is within `2⁻⁴³ min(A T⁺, V)` of `vf`, and the
+   position within `2 R` of `D`: **the allowance of the cap that the move needs, not of the limits it was given.**
+4. `P = max(a_max, −a_min) / 2ᵏ` for a whole `k ≥ 0`, `a_min' ≤ −2⁻⁵⁰⁰` and `2⁻⁵⁰⁰ ≤ a_max'`, both end accelerations
+   are within `[a_min', a_max']`, and the rule does not refuse this pair: some motion within it ends within `R/2`
+   of `D` (`side_within`, [below](#what-is-proved-and-how-it-is-tested)).
+5. **The cap is needed.** One of three holds: `P` is below `2⁻³⁹⁹`, and no lower cap is tried; or `a0` or `af` is
+   outside the pair under `P/2`, which is `[max(a_min, −P/2), min(a_max, P/2)]`; or the rule refuses that pair: no
+   motion of exactly `T` within it ends within half its allowance of `D`.
+
+**Why a cap on both limits,** and not both limits halved together: a move needs both directions, one to gain speed
+and one to lose it, so the acceleration that it needs is bounded by the smaller limit. Two limits that are halved
+together keep their ratio. The allowance is that of the larger one, and it is larger than what the move needs by
+that ratio: for a move of `1` from rest to rest in `T = 7000` with `a` in `[−1e-6, 8e8]` twice that allowance is
+`1.43`, and an answer that stands still is within it. Under the cap the pair for this move is
+`[−8.9e-8, 8.9e-8]`, whatever the larger limit is.
+
+**From rest to rest the allowance is a share of the move,** and how large a share follows from 5. Let `a` be the
+smaller acceleration limit, `v` the speed limit in the direction of the move, and `c` the least of `P/2`, `a` and
+`J T / 4`. Within `±c`, which the pair under `P/2` holds, a motion from rest to rest rises to the acceleration `c` and
+back, twice. If its speed `c (T/2 − c/J)` stays within `v` it ends at `c (T/2 − c/J) T/2`, which is at least
+`c T²/8`. Otherwise it reaches the speed `v` in less than `T/2`, cruises, and comes down in the same time, so it
+ends beyond `v T/2`. The rule refuses the pair
+under `P/2`, so `|D|` is larger than the smaller of the two, and `2R` is `2⁻⁴² min(min(P, J T) T⁺², V T⁺)` by its
+definition. So
+
+    2R < 2⁻⁴² min(min(P, J T) T⁺², V T⁺) / min(c T²/8, v T/2) · |D|
+
+but for `P` below `2⁻³⁹⁹` and for `T` below `2⁻¹⁰²² (1 + 1/J)`. That is **at most `2⁻³⁴ |D|`, the bound for one
+limit ([above](#errors-relative-to-the-motion)), where `P ≤ 4a` and `min(P T, V) ≤ 32 v`**: for a cap of at most
+four times the smaller acceleration limit, and where the move is not held up by a speed limit that is far below
+the other one. The [checker](../tests/check_fixed_directional.py) holds every answer from rest to rest to the
+inequality. No proof checker has read this argument.
+
+Two requests with limits of a similar size, both from rest to rest in `T = 7000` with `v` in `[−9e8, 8e8]`, `a` in
+`[−9e8, 8e8]` and `J = 9e8`. With the allowance of the given limits `2R` would be `1.43`:
+
+| `D` | answer with the given limits | with the cap that the move needs |
+|---|---|---|
+| `1` | standing still was within the allowance | `k = 53`, `a` in `[−1.0e-7, 1.0e-7]`, the end within `1.1e-12` |
+| `1e-4` | the answer ended `8.1e-5` short: the weight is one binary64 number between two motions that end `1.2e13` apart | `k = 66`, `a` in `[−1.2e-11, 1.2e-11]`, the end within `1.4e-16` |
+
+A program that names the given limits for these is refused by 5, and one that names the cap and stands still
+by 3. With `a` in `[−1e-6, 8e8]`, limits `8e14` apart, the same holds: the cap for `D = 1` is `8.9e-8`, below both
+limits, and `2R` is `9.9e-13`.
+
+**What is left of this,** in three places. Each is what the contract says, and none is an error of the program.
+
+*A target next to the furthest motion, with limits far apart.* There `P` is above `4a`: the move needs the smaller
+limit in one direction and much more in the other. With `a` in `[−1e-6, 8e8]` as above, no motion from rest to rest
+in `T = 7000` ends beyond `24.49999998`:
+
+| `D` | `P` | pair under the cap | `2R / D` | the answer ends off by, of `D` |
+|---|---|---|---|---|
+| `1` | `8.9e-8` | `[−8.9e-8, 8.9e-8]` | `9.9e-13` | `7.5e-17` |
+| `12` | `1.4e-6` | `[−1e-6, 1.4e-6]` | `1.3e-12` | `2.0e-16` |
+| `24` | `9.1e-5` | `[−1e-6, 9.1e-5]` | `4.2e-11` | `2.1e-16` |
+| `24.4` | `3.6e-4` | `[−1e-6, 3.6e-4]` | `1.7e-10` | `2.2e-17` |
+| `24.499` | `0.047` | `[−1e-6, 0.047]` | `2.1e-8` | `1.7e-16` |
+| `24.49999` | `2.98` | `[−1e-6, 2.98]` | `1.4e-6` | `6.5e-17` |
+| `24.499999` | `2.98` | `[−1e-6, 2.98]` | `1.4e-6` | `3.0e-7` |
+| `24.49999998`, the furthest | `2.98` | `[−1e-6, 2.98]` | `1.4e-6` | `3.4e-7` |
+
+The allowance grows as the target nears the furthest motion, and stops at about `1.4e-6` of the move: the rule takes
+a cap as soon as a motion under it ends within `R/2` of the target, and the furthest motion under the cap `2.98`
+ends `3.4e-7 |D|` before the furthest motion of the given limits, which is within `R/2` of that cap. In the last two
+rows that motion is the answer. **So a target within about `1e-6` of the furthest motion can be missed by up to
+`3.4e-7` of the move, although the given limits reach it.** The same happens where the speed limit of the
+direction ends the reach and the other speed limit is far larger: with `v` in `[−8e8, 1e-6]` and `a` in `[−8e8, 8e8]`
+the furthest motion ends just below `0.007`, `2R` is `2.9e-7 |D|` for `D = 0.00699999`, and a target within `1e-9` of
+the furthest motion is missed by `2.0e-7 |D|`. Where `P ≤ 4a` and `min(P T, V) ≤ 32 v`, what is lost in this way is
+within the `2⁻³⁴ |D|` above.
+
+*End accelerations.* The cap is not lowered below them (5), and different limits have
+no form *apart*, which for one limit removes `a0` and builds up `af` at the full jerk and lowers the limit of the
+middle alone. So a small move that starts or ends with a large acceleration has the allowance of that acceleration:
+with `a0 = 1` and `D = 1e-4` under `a` in `[−9e8, 8e8]` as above, the pair is `[−1.7, 1.7]`, `2R` is `1.9e-5`, and the
+answer ends `4.2e-9` from the target.
+
+*Speeds at the ends.* The inequality above is for a move from rest to rest. With speeds at the ends the allowance
+is `2R` as defined, and no share of `|D|` is stated: `D` can be small against the way that the speeds cover in `T`.
+
+**`id ErrorImpossible`** says that no motion of exactly `T` within the exact limits ends within `R(a_min, a_max)/2`
+of `D`: the rule refuses the given pair. For different limits this is the whole rule, in both directions: the
+program refuses exactly when no such motion exists, with one exception that only turns a refusal into an answer
+(*narrowed limits*, below). `R/2` is the margin of the refusal for one limit, so **the rule for "impossible" uses
+the same allowance on both sides** of the line between equal and different limits.
+
+**It is said of exactly `T`**, and that is a decision. The possible durations of a move can be single numbers, and
+such a number need not be a binary64 number. Then no request has it, and the binary64 number before it and the one
+after it are both refused, rightly: no motion takes either duration. An example: from the speed 0 and the
+acceleration 1 to the speed 0.5 and the acceleration 2, over `D = 2/27`, with `J = 3`, `v` in `[−1, 10]` and `a` in
+`[−1, 2]`. The acceleration rises at the full jerk all the way, which takes `1/3 s`, and that is the only motion
+that takes less than `5/3 s`: a longer one gains too much speed unless the acceleration goes down to `−1` first.
+`1/3` is no binary64 number, and `T = 0.3333333333333333` and `T = 0.33333333333333337` are both `ErrorImpossible`.
+The answer for one limit differs in such a case: it speaks of every duration above the binary64 number before `T`
+and at most `T`, so it answers the request for the binary64 number after a single duration. A caller with
+such a joint in a group lets it take its own fastest motion, or asks for the next duration that all joints can do
+(`T = 5/3` and above for this one); [a duration that every joint can do](limits-and-durations.md) is found by the
+solver for several joints, which is not built for limits per direction.
+
+**Narrowed limits.** A motion within `V' = min(v_max, −v_min)` and `A' = min(a_max, −a_min)` in both directions is
+within the limits of the request. Where the rule above refuses, or no rows are found, the program asks
+`fixedgeneral D v0 a0 vf af V' A' J T`, and if that is `ok` it is the answer, with the guarantees of one limit for
+`V'` and `A'`. So `ErrorImpossible` is only said where the request with the narrowed limits is refused or not valid.
+The contract does not say where this answer is given: it has the contract for one limit wherever it comes, and a
+program that always gave it when there is one would keep the contract. That the program gives it only where the
+rule refuses is tested, not proved: where the rule does not refuse, the check fails on an answer that does not pass
+as rows of its own, as it fails on `ErrorUndecided`. (Under a cap below both acceleration limits, and with speed
+limits of one size, the pair under the cap is one of equal limits, and the rows can be the same bytes as the answer
+of the narrowed limits. They are checked as rows.)
+
+**A limit that is widened does not turn `ok` into `ErrorImpossible`** in these cases, and the reason is in the
+contract and not in a test:
+
+* From equal limits: of a request with equal limits one speed limit, one acceleration limit, or one of each is
+  widened by any amount. The narrowed limits of the new request are the old ones, so the old answer is still there
+  to give.
+* From different limits, when the answer was not one of narrowed limits: the rule did not refuse the old limits, so
+  a motion within them ends within `R(a_min, a_max)/2` of `D`. It is within the wider limits, and that allowance
+  does not shrink when a limit grows. (The cap of the answer can change with the limit.)
+
+Not covered, in both cases because the narrowed limits of the new request are wider than those of the old answer:
+an answer of narrowed limits to a request with different limits, when the narrower of the two limits is the one that
+is widened; and a request with equal limits of which both speed limits, or both acceleration limits, are widened
+(from `v` in `[−2, 2]` to `[−3, 4]` the narrowed limit is 3). The target is then between `R/2` and `2R` beyond the
+furthest motion.
+
+**`id ErrorUndecided`** is a third answer for different limits only. It says nothing about the request: a motion
+within the allowance of the rule exists, and the program found no two rows of binary64 numbers for the pair under
+the lowest cap that pass its exact test of the guarantees. Rows for a higher cap are not an answer: 5 would not hold. No request
+of the tests gets this answer, but that it never comes is **not proved**. The hardest requests found have an end
+speed on a speed limit of `1e-6` and the duration at an end of the possible ones, most of all where the start
+state already reaches that limit when its acceleration is taken to zero; the roundings with a hold for what is
+left of the duration are there for them, and the tests have such requests. A caller treats this answer
+as it treats an error of the computation. Why it cannot be ruled out yet: the lengths of an extreme motion are
+square roots and quotients, each row is rounded to binary64, and guarantee 2 gives a speed limit of `1e-6` an
+allowance of `1e-19` also where the speed changes by `1e9` on the way; rounding the lengths one way breaks the limit,
+the other way takes more than `T`. The program tries the roundings in a fixed order and tests each exactly. A proof
+that one of them always passes needs an error analysis of these roundings that is not written.
+
+**Why rows in binary64,** and not the two exact rows by name: the library drives joints from rows that a program
+can sample, and promises for different limits what it promises for one. The exact table stays as what the refusal
+is decided with. **Why the rule has an allowance:** the rule for one limit has one, and without it a limit that is
+one binary64 number wider turned `ok` into `ErrorImpossible` (from rest to rest over `D = 2 + 1e-13` in `T = 4` with
+`J = 1`, `v` in `[−2, 2]`: `ok` for `a` in `[−1, 1]`, refused for `a` in `[−1.0000000000000002, 1]`).
+
+### How the answer is found
+
+1. Not valid input: `ErrorInvalidInput`. Equal limits: the answer for one limit, above.
+2. **Refusal.** The exact table below is asked whether the furthest motion reaches `D − R/2`, and whether the least
+   far one stays at or before `D + R/2`. If one says no, no motion ends within `R/2` of `D`: the answer of the
+   narrowed limits if that is `ok`, `ErrorImpossible` otherwise.
+3. **The cap that the move needs.** The cap starts at the larger acceleration limit, where the pair under it is
+   the given one. It is halved as long as it is at least `2⁻³⁹⁹`, both end accelerations are within the pair under
+   half of it, and the table does not refuse that pair with its own allowance: 64 halvings at a time while that
+   goes, then 8, then one. A limit below `1e9` has at most 429 halvings, which are at most 23 questions to the
+   table. All that follows is for the pair under this lowest cap.
+4. **Rows.** For each direction the lengths `p, z, h, k` of the exact row are rounded to binary64 in up to 28 ways,
+   in a fixed order: the motion of no time; for the free row and for the row with a cruise five roundings each (the
+   first ramp and hold rounded down and the second ramp and hold computed from them, so that the end is not slower
+   than asked; the same from the other end; each length rounded on its own, the second ramp and hold one number up;
+   and the first two with the given lengths one number up); for a motion whose acceleration never passes zero seven
+   more (the first switch zero, one or two numbers lower, the size of the second one rounded up or down, with the
+   first hold for what is left of the duration; and one with the second hold for what is left), and those seven read
+   backwards; the free row with every length rounded down and a hold, the second or the first, for what is left;
+   and at last the row of the speed limit with its first ramp and hold rounded down, the second switch the last
+   number that leaves time, and the second hold for what is left. A hold changes the speed that follows it and a
+   cruise does not: with the second hold no later speed is higher than in the exact row, but for the square of one
+   rounding error, and with the first none is lower. The last rounding is for a start whose acceleration, taken to
+   zero, already reaches the speed limit on which the motion ends: the first switch is then `a0` itself, and with a
+   cruise the second switch would have to be rounded up for the end speed and down for the time. Nothing is assumed
+   of these numbers.
+5. **The exact test.** Each candidate is driven with exact arithmetic: every length `≥ 0`, the accelerations at the
+   switches within the limits, the speed at every switch and at every turning point within the speed limits and their
+   allowances, the speed at the end within its allowance. The first candidate that passes is the row. The weight is
+   the binary64 number below `(D − X_low) / (X_high − X_low)` for the exact ends `X` of the two rows, in `[0, 1]`,
+   and the end of the mix is tested against `2 R`.
+6. If a direction has no row that passes, or the mix misses: the answer of the narrowed limits if that is `ok`,
+   `ErrorUndecided` otherwise.
+
+### The exact row
+
+This is the table of step 2. It is exact, and it is not the answer.
+
+For `high` use the given data. For `low` negate the displacement, both velocities and both accelerations,
+and replace each interval `[x,y]` by `[−y,−x]`. Leave `J,T` alone. In either direction put
+
+    b = a0, f = af, P = a_max, N = −a_min, V = J v_max
+    l = J v0 − b²/2, r = J vf − f²/2, e = r − l, S = JT + b − f, U = P+N
+
+The free row is the first applicable row of this table. It has no cruise.
+
+| Number | Condition | p | z | h | k |
+|---|---|---|---|---|---|
+| 1 | S = 0 | b | −b | 0 | 0 |
+| 2 | S²/4 − NS ≤ e ≤ PS − S²/4 | S/4 + e/S | S/4 − e/S | 0 | 0 |
+| 3 | U² − NS ≤ e ≤ PS − U² | P | N | (e + NS − U²)/U | (PS − e − U²)/U |
+| 4 | (P − N) S/2 ≤ e, with x = √(PS − e) | P | x − P | S − 2x | 0 |
+| 5 | otherwise, with x = √(NS + e) | x − N | N | 0 | S − 2x |
+
+Require `S ≥ 0`, `−NS ≤ e ≤ PS`, `p ≥ b` and `z ≥ −f`. If these fail, no motion joins
+the states. If `p > 0`, `z > 0` and `l + p(p+h) > V`, replace the row by **6**, a cruise.
+For `(A,g) = (P,V−l)` and `(N,V−r)` respectively set `(p,h)` and `(z,k)` to
+`(min(A,√g), max(0,g/A−A))`. The cruise length is `c = S − 2(p+z) − h − k`, zero on the free rows.
+
+All lengths below are in units of `1/J` seconds. Start at `b`, rise at jerk `J` to `p`, hold
+for `h`, fall at jerk `−J` to `−z`, hold for `k` and rise at jerk `J` to `f`. On row 6
+interrupt the fall at zero for `c`. With `m = l+p(p+h)`, the row covers
+
+    X = (3 ((m+l)(2p+h) + (m+r)(2z+k) + 2mc) − 6lb + 6rf − b³ + f³) / (6J²).
+
+Require `D ≤ X` in **both** directions with their respective signs: `D ≤ X_high`, and `−D ≤ X_low` for the row of the
+reflected request. A target beyond one of the two is beyond every motion of the duration. Otherwise put `L = −X_low`
+and `H = X_high` in the original coordinates and `w = (D−L)/(H−L)` if `L < H`, zero if equal. At every instant take
+`w` times the high acceleration **minus** `1−w` times the low acceleration in its reflected coordinates.
+
+The number of a direction is the number of its row, `6` for a cruise, and `0` where the states cannot be joined or
+the target is beyond the row. Step 2 asks the direction `high` with the target `D − R/2` and the direction `low` with
+`D + R/2`, and a `0` in either is the refusal.
+
+An example with a gap: start and end at the speed 0 and the acceleration 1, with `D = 0`, `v` in `[−2, 4]`, `a` in
+`[−1, 2]` and `J = 1`. The duration `0` is the motion that does nothing (rows `1` and `1`). Any other motion has to
+lower the acceleration and raise it again without a change of speed, which takes 4 s at least: `T = 4` has the rows
+`2` and `2`, `T = 5` the rows `4` and `5`, and every `T` above 0 and below 4 is `ErrorImpossible`, though the least
+time of the move is 0.
+
+### Exact comparisons
+
+Clear positive denominators before comparing. For free rows use
+`(m+r)S − e(2p+h)` for the expression inside the factor 3. It has at most one radical.
+Determine the sign of `q+s√g` by the signs of the terms first, comparing `q²` and `s²g` only
+when required. For a cruise the expression is `2VS − (V−l)(2p+h) − (V−r)(2z+k)`.
+After subtracting rational losses, the test has the form `q ≥ s√g + t√h` with nonnegative
+coefficients. Require `q ≥ 0` and test `q²−s²g−t²h ≥ 2st√(gh)` by the single radical rule.
+In particular a zero residual passes exactly at contact.
+
+### What is proved, and how it is tested
+
+**The contract of the program, proved in AnTT for every request** (`Directional` in
+[specs/Lib.antt](../rattle/fixed_duration_general/specs/Lib.antt)). It has one case for each form of answer:
+
+* *Equal limits:* the answer is one for one limit and has the contract for one limit (`Fixed`, `Halved`), word for
+  word. So the contract for one limit is a case of this one, and nothing of it had to be proved again.
+* *`ok` with rows of its own:* the limits differ, the input is valid, and `P` is the cap (`Lowered`): at most the
+  larger acceleration limit, and short of its word by a whole number of times `2⁵²`, which halves that limit so
+  often. The pair under the cap (`floored` and `capped` in the contract) is at least `2⁻⁵⁰⁰` in size. The rule does
+  not refuse it. The cap cannot be halved again (it is below `2⁻³⁹⁹`, or an end acceleration is outside the pair
+  under half of it), or the rule refuses the pair under half of it. And the answer **passes the exact test** `sound`
+  with the pair under the cap for its limits and its allowances. The test is a function in the
+  contract ([specs/Directional.antt](../rattle/fixed_duration_general/specs/Directional.antt)) of the exact values
+  of the request and of the answer: every length `≥ 0`; each row lasts exactly `T`; the acceleration at every switch
+  is within `[a_min', a_max']`; the speed at every switch, and at each instant inside a ramp where the acceleration
+  passes zero, is within the speed limits with their allowances; the end acceleration is `af`; the end speed is
+  within its tolerance; `0 ≤ m ≤ 1`; and the end of the mix is within `2 R` of `D`. It gives guarantee 4's
+  statement about the end accelerations as well: a row passes only if its first switch is at or above `a0` and at
+  most the limit, and the same at the end and in the other direction.
+* *`ok` of narrowed limits:* the answer has the contract for one limit of the request with `V'` and `A'`.
+* *`ErrorImpossible`:* the table has the number `0` for the direction `high` at `D − R/2` or for `low` at `D + R/2`,
+  and the request with the narrowed limits is refused or not valid, by the contract for one limit.
+* *`ErrorInvalidInput`:* exactly for input that is not accepted.
+* *`ErrorUndecided`:* the table refuses neither target, and the request with the narrowed limits has no answer.
+
+**Proved in Lean** ([DirectionalExact](../lean/Trajectories/DirectionalExact.lean)): the table is a definition on any
+ordered field (`DirectionalTable.side` for one direction, `rows` for both at one target); both directions have a
+number exactly when a motion of the duration exists (`result_iff`), the mix of the two exact rows is one (`result_motion`), and where a direction has the number `0` for a
+target, no motion of the duration ends at that target or beyond it in that direction (`side_far`, `side_near`). With
+the two targets of step 2 this is the rule: a refusal means that no motion within the exact limits ends within `R/2`
+of `D`. The other half is `side_within`: where neither direction has the number `0`, the one for `D − R/2` and the
+other for `D + R/2`, some motion of the duration ends between the two targets, because the least far motion does
+not end beyond the furthest one. So "the rule does not refuse" means that a motion within `R/2` of `D` exists, as
+guarantee 4, the sentence on `ErrorImpossible` and the second case of a widened limit say. The theorems are for any
+limits that hold both end states, so they say the same of the pair under a cap and of the pair under half of it,
+which guarantee 5 asks with.
+
+**Not proved by a proof checker**, and so [to be trusted](../docs/trust.md) or tested:
+
+1. *From the exact test to the guarantees.* Guarantees 1 to 3 speak of every instant, and the test of points. The
+   step between them is this argument, which no proof checker has read: on a phase the acceleration is linear in
+   time and the speed quadratic, so the acceleration is extreme at the ends of a phase and the speed at the ends or
+   where the acceleration is zero; the test has all of these points. The mix of two motions that keep a limit
+   keeps it, since a limit is an interval, and its end state is the mix of the end states. For one limit this step is
+   proved in AnTT (`Drives`); for different limits it is the first thing missing.
+2. *The table in two languages.* The table of the contract is a translation of the Lean definition `side` to AnTT by
+   [a script](../tools/directional_table.py). No proof checker compares the two texts. A test regenerates the
+   translation, and one runs Lean's own table on the test cases and compares its numbers with the checker's.
+3. *That `ErrorUndecided` never comes*, above.
+4. *That a motion ends between the two targets of the rule, in AnTT.* The contract says that the table has no `0`
+   for either direction. That this means a motion within `R/2` of `D` is Lean's theorem `side_within` about Lean's
+   table, and the table of the contract is its translation (2). So guarantee 4's "some motion ends within `R/2`"
+   and the reading of 5 as "no motion under half the cap is near enough" rest on Lean and on that translation, and
+   the proof of the program does not use them.
+5. *That the program gives the answer of narrowed limits only where the rule refuses.* The contract allows that
+   answer for every request. It is tested.
+6. *The share of the move from rest to rest.* The inequality above is an argument in this text. The checker holds
+   every answer of the tests to it; no proof checker has read it.
+7. *A tolerance that is a share of the move for a target next to the furthest motion with limits far apart, for a
+   large end acceleration, or with speeds at the ends.* The contract admits what "What is left of this" above
+   shows.
+8. *One statement for both.* The contract is the contract for one limit where the limits are equal, by cases. A
+   single statement about motions with two limits, of which the one for one limit is the case `v_min = −v_max`,
+   `a_min = −a_max` by a theorem, is not written: the answer for one limit also has the form of a middle, which
+   has no counterpart here.
+
+**Tested.** The [exact checker](../tests/check_fixed_directional.py) does not use the program's test. It reads the
+rows as the sampler does, integrates each phase with exact arithmetic and requires the guarantees: the duration,
+every limit at the ends of each phase and at each turning point, the end state, the end of the mix. It decides the
+rule for "impossible" itself, with the square roots of the exact rows, and requires the refusal exactly where the
+rule refuses and the narrowed limits have no answer; an answer where the rule refuses has to be, byte for byte, the
+program's answer for the narrowed limits. It reads `P` as the cap, builds the pair under it and under half of it,
+and requires guarantees 4 and 5 with its own decision of the rule; from rest to rest it requires the inequality for
+the share of the move. It fails on any `ErrorUndecided`. A refusal below the least time is checked
+against the [least-time checker](../tests/check_position_jerk_directional.py), which computes it another way. Its
+cases include states on a limit, limits `1e15` apart in size, targets at the end of a row and one binary64
+number, `R/4`, `R/2`, `R` and `3R` beyond it, targets next to the furthest motion under limits far apart, and
+durations at an end of the possible ones, also with an end speed on a speed limit of `1e-6` that the start state
+already reaches. Further tests:
+
+* the same bytes as `fixedgeneral` for 6000 requests with equal limits, and the same bytes for those as before this
+  change;
+* every `ok` request, with each of its four limits made one binary64 number wider in turn: none may become
+  `ErrorImpossible`, for requests with equal limits and for requests with different ones, except in the case named as
+  not covered above, which is counted;
+* Ruckig is given the same moves with `T` as its minimum duration: it keeps `T` where the program has a motion and
+  takes longer where the program refuses. Requests next to an end of the possible durations or displacements are not compared. An error of
+  Ruckig's is not counted as agreement, and more than one in twenty fails the comparison.
+
+**A search for the largest error against the move** was run once, apart from the tests, on 12,000 requests of
+six kinds: acceleration limits far apart, speed limits far apart, and both, each from rest to rest (limits anywhere
+in `[1e-6, 1e9)`); moves from `1e-300` to `1e13`; a start or end speed on a limit; and any states under limits far
+apart. Half of the targets were put next to the furthest motion: on it, one binary64 number off, and a share of
+`1e-4` to `1e-9` before or beyond it. The end of each answer with rows of its own was compared with the exact best
+end: the target where a motion of the duration ends on it under the given limits, and else the end of the furthest
+motion.
+
+| kind | worst end, of `\|D\|` | where | largest `2R / \|D\|` for a target that a motion ends on |
+|---|---|---|---|
+| acceleration limits far apart, from rest to rest | `3.3e-7` | a target one binary64 number before the furthest motion | `1.9e-6` |
+| speed limits far apart, from rest to rest | `2.1e-7` | the same, where the speed limit ends the reach | `1.8e-6` |
+| both far apart, from rest to rest | `3.0e-7` | a target just beyond the furthest motion | `2.5e-6` |
+| moves from `1e-300` to `1e13`, from rest to rest | `4.4e-16` | a move of `5.7e-94` | `2.3e-12` |
+| a start or end speed on a limit | `9.2e-8` | a target just beyond the furthest motion | `1.7e-6` |
+| any states, limits far apart | `1.8e-6` | a target just beyond the furthest motion, with an end speed of `−393` and `D = 18127` | `4.3e-4` |
+
+So the worst case is the one in "What is left of this": a target at the edge of what the limits reach, where the
+answer is the furthest motion under the cap and the weight is `0` or `1`. Where the weight is between the two, so
+that the target is inside what the cap reaches, the worst end from rest to rest was `3.0e-11 |D|` and half of the
+ends were within `3.5e-17 |D|`; the larger of these are requests with speed limits far apart, where the weight is
+one binary64 number between two motions that end far apart. Moves below about `1e-114` in `T = 7000` have the cap
+at its floor of `2⁻⁴⁰⁰`, and their error is not a share of the move but below `2⁻⁴⁴¹ T²`; one limit has the same
+floor. No answer failed the checker, none was
+`ErrorUndecided`, and none was an answer of narrowed limits where the rule does not refuse. Four of the worst
+requests are among the requests of the tests.
+
+Wrong programs that the proof refuses are in
+[tests/attacks/fixed_duration_general](../tests/attacks/fixed_duration_general/src/directional.rt): one that uses
+the upper limits in both directions, one that refuses without an allowance, one that exchanges the two rows, one
+that never refuses and so gives a motion inside a gap, one that refuses the first duration after a gap, one that
+names the given limits and stands still for a move of `1`, one that names the cap that the move needs and stands
+still all the same, and one that gives the rows of the given limits for a move of `1e-4` and ends `8.1e-5` short.
+The two that stand still are refused under `a` in `[−1e-6, 8e8]` too, and so is a third there, which names the cap
+`2.5e7` that two limits halved together would keep.

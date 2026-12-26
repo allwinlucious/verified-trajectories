@@ -12,6 +12,12 @@ def allowedAxioms : List Name := [`propext, `Classical.choice, `Quot.sound]
 
 /-- Hand-written list of the public theorems in the `Trajectories` modules. -/
 def listedTheorems : List Name := [
+  `Trajectories.DirectionalTable.rows_cast,
+  `Trajectories.DirectionalTable.result_iff,
+  `Trajectories.DirectionalTable.result_motion,
+  `Trajectories.DirectionalTable.side_far,
+  `Trajectories.DirectionalTable.side_near,
+  `Trajectories.DirectionalTable.side_within,
   `Trajectories.Velocity1D.fastest_isLeast,
   `Trajectories.Velocity1D.withDuration_within_iff,
   `Trajectories.Velocity1D.withDuration_reaches,
