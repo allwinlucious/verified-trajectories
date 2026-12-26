@@ -1330,8 +1330,8 @@ possible, and otherwise the first possible duration after it.
   `shared_motion velocity_skew: keeps` (`KeepsSkew`), at every instant and not only where phases meet; `outside_joints
   plan_joints_at: planned, bounded, kept`; `joint_loop update`.
 - **Lean:** `DirectionalSync.tSync_isLeast`, `DirectionalSync.search_isLeast`, `DirectionalLine.line_motion_iff`.
-- **Theorem:** a program that refuses such joints in a group, or gives a line one limit for both
-  directions, does not meet the contract: [Uneven.antt](../tests/attacks/group_motion/proofs/Uneven.antt).
+- **Theorem:** a program that refuses such joints in a group, or reads only their upper limits, on a line or
+  off it, does not meet the contract: [Uneven.antt](../tests/attacks/group_motion/proofs/Uneven.antt).
 
 ### What is refused with limits per direction
 
@@ -1356,8 +1356,8 @@ What a way back into such limits needs, and what of it there is:
 | The start | The shortest way back | There is | Missing |
 |---|---|---|---|
 | by position, with a range of speeds that is not very narrow, `2·j_max·(v_max − v_min) ≥ max(a_max, \|a_min\|)²` | as for equal limits, at the acceleration limit of its direction | the program `recovery recover`, proved | the step from its end to the main part with a bound on the rounding; the joints of a group that wait for it; the contracts of both control loops |
-| by position, with a narrower range | it can overshoot the other speed limit, and has more phases | that a shortest one exists, in Lean | the program and its proof, and all of the line above |
-| by velocity, and a stop | the acceleration goes straight to its limit, in `(a0 − a_max)/j_max` | the formula, in Lean | the same step and contracts |
+| by position, with a narrower range | not worked out: as for a wide range it could pass the other speed limit | that a shortest one exists, in Lean | the program and its proof, and all of the line above |
+| by velocity, and a stop | the acceleration goes straight to its limit, in `(a0 − a_max)/j_max` | the formula ([spec](limits-and-durations.md#2-a-current-state-outside-the-limits)) | the same step and contracts |
 | on a line | that of the reference, with both limits of a joint exchanged if its ratio is negative | nothing | the first line for the reference, and that the others end within their own limits |
 
 - **Lean:** `Recovery.recovery_isLeast`, `Recovery.exists_stop`.
