@@ -2,13 +2,13 @@
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true, ℕ, ⊤, ◌≡◌, ◌≤◌, ◌&&◌, ◌∷◌, ◌⊎◌
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≤◌, ◌&&◌, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.types use group-Pace, Fastest as Soonest, AtLeast, Cycles
 from Rattle.motion.specs use Finite
 from Rattle.motion.types use input-Input
 from Rattle.joint_modes.specs use
-    First-leaves, Leaves-at, Motions, Moved, None-leaves, Planned, free, grouped, stands, zero, All-slow, All-keep
+    First-leaves, Motions, Moved, None-leaves, Planned, free, grouped, stands, zero, All-slow, All-keep
 from Rattle.joint_modes.types use
     joints-Error, joints-Fault, joints-Joint, joints-Mode, joints-Plan, motion-Motion, timing-Timing, Time, IfNecessary, Line, Independent, Off,
     InvalidInput, SpeedLimit
@@ -53,10 +53,16 @@ Apart (j ∷ js) pace (m ∷ ms) [] = Lift ⊥
 Apart (j ∷ js) pace (m ∷ ms) (n ∷ ns) =
     ◌⊎◌ {1, 0} ((single j ≡ true) × Timed j.input pace (Ok n)) ((single j ≡ false) × (n ≡ m)) × Apart js pace ms ns
 
--- One of them has none.
+-- Every joint before n that waits for nobody has a motion with the timing.
+abbrev pub Timed-before : List joints-Joint → group-Pace → ℕ → Type 1
+Timed-before js pace n =
+    (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → single x ≡ true → (m : motion-Motion) × Timed x.input pace (Ok m)
+
+-- Joint n is the first of them that has none.
 abbrev pub Unspread : List joints-Joint → group-Pace → joints-Fault → Type 1
 Unspread js pace f =
     (n : ℕ) × (j : joints-Joint) × (f.joint ≡ Some n) × (get_elem? js n ≡ Some j) × (single j ≡ true) × Timed j.input pace (Err f.error)
+    × Timed-before js pace n
 
 -- The motions of all joints with a timing for each, before a look at the speed limit.
 abbrev pub Spread : List joints-Joint → group-Pace → List motion-Motion → Type 1
@@ -73,8 +79,8 @@ Each js pace (Err f) =
         ((free pace ≡ false)
          × ◌⊎◌ {1, 1} (Moved js pace (Err f))
              (◌⊎◌ {1, 1}
-                 (Unspread js pace f)
-                 ((n : ℕ) × (ms : List motion-Motion) × (f.joint ≡ Some n) × (f.error ≡ SpeedLimit) × Spread js pace ms × Leaves-at js ms n)))
+                 ((p : joints-Plan) × Motions js pace p × Unspread js pace f)
+                 ((n : ℕ) × (ms : List motion-Motion) × (f.joint ≡ Some n) × (f.error ≡ SpeedLimit) × Spread js pace ms × First-leaves js ms (Some n))))
 
 abbrev pub Each-bounded : List joints-Joint → Result (List motion-Motion) joints-Fault → Type 0
 Each-bounded js (Ok ms) = All-slow js ms ms

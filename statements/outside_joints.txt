@@ -297,12 +297,14 @@ First-out ms None =
   (n : ℕ) → ¬ (Out-at ms n)
 First-out ms (Some n) =
   Out-at ms n
+  × ((k : ℕ) → k < n → ¬ (Out-at ms k))
 abbrev pub Picked : List line-Member → Bool → ℕ → Type 0
 Picked ms some n =
   (m : line-Member)
   × (get_elem? ms n ≡ Some m)
   × (leads some m ≡ true)
-  × (O.Out m.input
+  × ((O.Out m.input
+  × ((i : ℕ) (x : line-Member) → i < n → get_elem? ms i ≡ Some x → leads some x ≡ true → ¬ (O.Out x.input)))
   ⊎ ((i : ℕ) (x : line-Member) → get_elem? ms i ≡ Some x → leads some x ≡ true → ¬ (O.Out x.input)))
 abbrev pub Skipped : List line-Member → input-Input → ℕ → Type 0
 Skipped ms r c =
@@ -367,7 +369,7 @@ Unlined ms n =
   × ((o : ℕ)
   × Out-at ms o)
   × (Untold ms r n
-  ⊎ (Out-at ms n
+  ⊎ (First-out ms (Some n)
   × Inside ms r))
 abbrev pub Unaimed : List line-Member → Type 0
 Unaimed ms =
@@ -763,6 +765,7 @@ First-leaves js ms None =
   (n : ℕ) → ¬ (Leaves-at js ms n)
 First-leaves js ms (Some n) =
   Leaves-at js ms n
+  × ((k : ℕ) → k < n → ¬ (Leaves-at js ms k))
 abbrev pub not-off : joints-Mode → Bool
 not-off Off =
   false
@@ -860,13 +863,19 @@ Readies js rs ls =
   (o : Option line-Drawn)
   × Drawing (J.crowd js) (Ok o)
   × Starts o js rs ls
+abbrev pub Started-before : Option line-Drawn → List joints-Joint → ℕ → Type 1
+Started-before o js n =
+  (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → (r : joints-Joint
+  × parts-Lead)
+  × Started o x (Ok r)
 abbrev pub Unready : List joints-Joint → ℕ → joints-Joint → joints-Error → Type 1
 Unready js n j e =
   ◌⊎◌ { 1, 1 } ((k : ℕ)
   × Lift { 0, 1 } (J.Place js k n)
   × Drawing (J.crowd js) (Err (e, k))) ((o : Option line-Drawn)
   × Drawing (J.crowd js) (Ok o)
-  × Started o j (Err e))
+  × Started o j (Err e)
+  × Started-before o js n)
 abbrev pub All-readied : List joints-Joint → Result (List joints-Joint
   × List parts-Lead) joints-Fault → Type 1
 All-readied js (Ok r) =
@@ -915,6 +924,7 @@ First-split ms ls l None =
   (k : ℕ) → ¬ (Split-at ms ls l k)
 First-split ms ls l (Some k) =
   Split-at ms ls l k
+  × ((i : ℕ) → i < k → ¬ (Split-at ms ls l i))
 abbrev pub Met-off : List joints-Joint → List parts-Lead → group-Pace → List motion-Motion → ℕ → List
   motion-Motion → Type 1
 Met-off js ls pace own n ms =
@@ -982,7 +992,7 @@ Split js ls n =
   × ((l : parts-Lead)
   × (i : ℕ)
   × (get_elem? (led-by js ls) i ≡ Some l)
-  × Split-at (J.crowd js) (led-by js ls) l k)
+  × First-split (J.crowd js) (led-by js ls) l (Some k))
 abbrev pub Meets : List joints-Joint → List parts-Lead → group-Pace → Result (ℕ
   × List motion-Motion) joints-Fault → Type 1
 Meets js ls pace (Ok r) =
@@ -1067,7 +1077,7 @@ Recovered js pace (Err f) =
   ◌⊎◌ { 1, 1 } (Went js pace (Err f)) ((p : Whole)
   × (n : ℕ)
   × Gone js pace p
-  × Lift { 0, 1 } (Leaves-at js p.motions n
+  × Lift { 0, 1 } (First-leaves js p.motions (Some n)
   × (f ≡ record { error =
   SpeedLimit; joint =
   Some n })))
@@ -1464,7 +1474,7 @@ Spans ms (Err e) =
 
 == rattle/outside_joints/specs/Timing.antt
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], false, true, ℕ, ⊤,
-  ◌≡◌, ◌∷◌, ◌⊎◌
+  ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
 from Rattle.group_motion.types use group-Pace
 from Rattle.motion.types use input-Input
 from Rattle.joint_modes.specs use free
@@ -1508,6 +1518,10 @@ Apart (j ∷ js) pace (m ∷ ms) (n ∷ ns) =
   × Single-keeps j.input (Ok n)) ((single j ≡ false)
   × (n ≡ m))
   × Apart js pace ms ns
+abbrev pub Timed-before : List joints-Joint → group-Pace → ℕ → Type 1
+Timed-before js pace n =
+  (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → single x ≡ true → (m : Move)
+  × Timed x.input pace (Ok m)
 abbrev pub Unspread : List joints-Joint → group-Pace → joints-Fault → Type 1
 Unspread js pace f =
   (n : ℕ)
@@ -1516,6 +1530,7 @@ Unspread js pace f =
   × (get_elem? js n ≡ Some j)
   × (single j ≡ true)
   × Timed j.input pace (Err f.error)
+  × Timed-before js pace n
 abbrev pub Spread : List joints-Joint → group-Pace → List Move → Type 1
 Spread js pace ns =
   (p : Whole)
@@ -1526,10 +1541,12 @@ Scattered js pace (Ok ms) =
   Spread js pace ms
   × Lift { 0, 1 } (First-leaves js ms None)
 Scattered js pace (Err f) =
-  ◌⊎◌ { 1, 1 } (Went js pace (Err f)) (◌⊎◌ { 1, 1 } (Unspread js pace f) ((n : ℕ)
+  ◌⊎◌ { 1, 1 } (Went js pace (Err f)) (◌⊎◌ { 1, 1 } ((p : Whole)
+  × Gone js pace p
+  × Unspread js pace f) ((n : ℕ)
   × (ms : List Move)
   × Spread js pace ms
-  × Lift { 0, 1 } (Leaves-at js ms n
+  × Lift { 0, 1 } (First-leaves js ms (Some n)
   × (f ≡ record { error =
   SpeedLimit; joint =
   Some n }))))

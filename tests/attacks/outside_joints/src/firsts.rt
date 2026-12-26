@@ -1,0 +1,208 @@
+#![dialect(Rattle)]
+
+// Each names joint 1, or the last one, where it has the error, though a joint before it may have it too. Else each answers as the library does.
+
+use group_motion::group::Pace;
+use group_motion::line::Member;
+use joint_modes::clock::START;
+use joint_modes::joints::{Error, Fault, Joint, Mode, crowd, each_alone, free, passed_on};
+use joint_modes::motion::Motion as Main;
+use joint_modes::timing::{plan_joints_each as within, single};
+use motion::input::{Control, Input, Limits, State};
+use outside::parts::{Lead, none};
+use outside_joints::joints::{Plan, first_leaves, gone, plan_joints_at, some_strays};
+use outside_joints::line::draw;
+use outside_joints::motion::{Motion, leaves};
+use outside_joints::timing::{plan_joints_each, plan_timed};
+use crate::wrong::by_itself;
+
+#[total]
+fn fails_alone<level l>(joint: &Joint) -> Option<Error>
+    where l >= 1, logic l
+    ensures { specs.Failing joint.now result }
+{
+    let one = [*joint];
+    match each_alone(&one) {
+        Ok(_) => None,
+        Err(f) => Some(f.error),
+    }
+}
+
+/// Joint 1 has no motion of its own.
+#[total]
+pub fn second_alone<level l>(joints: &[Joint]) -> Result<Vec<Main>, Fault>
+    where l >= 1, logic l
+    ensures { specs.Some-alone joints.now result }
+{
+    if joints.len() > 1 {
+        if let Some(error) = fails_alone(&joints[1]) {
+            return Err(Fault { error, joint: Some(1) });
+        }
+    }
+    each_alone(joints)
+}
+
+// Whether no joint has to get back along a line.
+#[total]
+fn no_line<level l>(joints: &[Joint]) -> bool
+    where l >= 1, logic l
+    ensures { specs.Lineless joints.now result }
+{
+    match draw(&crowd(joints)) {
+        Ok(None) => true,
+        _ => false,
+    }
+}
+
+/// Joint 1 has no way back, and no line has to get back.
+#[total]
+pub fn second_back<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures { specs.Some-went joints.now pace result }
+{
+    if joints.len() > 1 && no_line(joints) {
+        if let Err(e) = by_itself(&joints[1]) {
+            return Err(Fault { error: passed_on(e), joint: Some(1) });
+        }
+    }
+    gone(joints, pace)
+}
+
+/// Joint 1 has no motion with the timing.
+#[total]
+pub fn second_timed<level l>(joints: &[Joint], pace: Pace) -> Result<Vec<Motion>, Fault>
+    where l >= 1, logic l
+    ensures { specs.Some-each joints.now pace result }
+{
+    if joints.len() > 1 && !free(pace) && single(&joints[1]) && some_strays(joints) {
+        if let Err(_) = within(joints, pace) {
+            if let Ok(_) = gone(joints, pace) {
+                if let Err(error) = plan_timed(&joints[1].input, pace) {
+                    return Err(Fault { error, joint: Some(1) });
+                }
+            }
+        }
+    }
+    plan_joints_each(joints, pace)
+}
+
+/// Joint 1 passes its speed limit before joint 0 has ended.
+#[total]
+pub fn second_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize>
+    requires { length planned.now ≡ length joints.now }
+    ensures { specs.Some-leaves joints.now planned.now result }
+{
+    if joints.len() > 1 && leaves(&joints[1], &planned[1], &START, &planned[0], &START, 0.0) {
+        return Some(1);
+    }
+    first_leaves(joints, planned)
+}
+
+/// The last joint on the line that begins at another time than after `front`.
+#[total]
+pub fn last_split(members: &[Member], leads: &[Lead], front: &Lead) -> Option<usize>
+    requires { length leads.now ≡ length members.now }
+    ensures { specs.Some-split members.now leads.now front.now result }
+{
+    let mut found = None;
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && !(leads[i].d1 == front.d1 && leads[i].d2 == front.d2) { found = Some(i); }
+        i += 1;
+    }
+    found
+}
+
+fn slow_joint(mode: Mode) -> Joint {
+    // Its acceleration takes 10,000 s to get back.
+    Joint {
+        mode,
+        input: Input {
+            control: Control::Velocity,
+            current: State { p: 0.0, v: 0.0, a: 2.0 },
+            target: State { p: 0.0, v: 0.0, a: 0.0 },
+            limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1e-4 },
+        },
+    }
+}
+
+fn going(mode: Mode, v: f64, target: f64) -> Joint {
+    Joint {
+        mode,
+        input: Input {
+            control: Control::Position,
+            current: State { p: 0.0, v, a: 0.0 },
+            target: State { p: target, v: 0.0, a: 0.0 },
+            limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1.0 },
+        },
+    }
+}
+
+#[test]
+fn both_need_too_long() {
+    // From 2 m/s, so that both have a way back, and then more than 7000 s to go.
+    let joints = [going(Mode::Time, 2.0, 1e5), going(Mode::Time, 2.0, 1e5)];
+    let within = [going(Mode::Time, 0.0, 1e5), going(Mode::Time, 0.0, 1e5)];
+    assert!(matches!(second_alone(&within), Err(Fault { error: Error::TrajectoryDuration, joint: Some(1) })));
+    assert!(matches!(each_alone(&within), Err(Fault { error: Error::TrajectoryDuration, joint: Some(0) })));
+    assert!(matches!(plan_joints_at(&joints, Pace::Fastest), Err(Fault { error: Error::TrajectoryDuration, joint: Some(0) })));
+}
+
+#[test]
+fn both_have_no_way_back() {
+    let joints = [slow_joint(Mode::Independent), slow_joint(Mode::Independent)];
+    assert!(matches!(second_back(&joints, Pace::Fastest), Err(Fault { error: Error::TrajectoryDuration, joint: Some(1) })));
+    assert!(matches!(plan_joints_at(&joints, Pace::Fastest), Err(Fault { error: Error::TrajectoryDuration, joint: Some(0) })));
+}
+
+#[test]
+fn both_have_none_with_the_timing() {
+    // 6999.9 s, and the next whole number of cycles is past 7000 s.
+    let joints = [going(Mode::Independent, 0.0, 6997.9), going(Mode::Independent, 0.0, 6997.9), going(Mode::Independent, 2.0, 5.0)];
+    let pace = Pace::Cycles((0.9, 0.0));
+    assert!(each_alone(&joints[0..2]).is_ok());
+    assert!(matches!(second_timed(&joints, pace), Err(Fault { error: Error::TrajectoryDuration, joint: Some(1) })));
+    assert!(matches!(plan_joints_each(&joints, pace), Err(Fault { error: Error::TrajectoryDuration, joint: Some(0) })));
+    // A joint without a way back comes before one without a motion with the timing.
+    let joints = [going(Mode::Independent, 0.0, 0.0), going(Mode::Independent, 0.0, 6997.9), slow_joint(Mode::Independent)];
+    assert!(matches!(second_timed(&joints, pace), Err(Fault { error: Error::TrajectoryDuration, joint: Some(2) })));
+    assert!(matches!(plan_joints_each(&joints, pace), Err(Fault { error: Error::TrajectoryDuration, joint: Some(2) })));
+}
+
+#[test]
+fn the_line_comes_first() {
+    // Joint 0 has no way back, but the line, which is not in one ratio, is asked before.
+    let joints = [slow_joint(Mode::Independent), going(Mode::Line, 2.0, 9.0), going(Mode::Line, 1.0, 9.0)];
+    assert!(matches!(plan_joints_at(&joints, Pace::Fastest), Err(Fault { error: Error::Line, joint: Some(2) })));
+    // Also for `second_back`, where joint 1 has none.
+    let joints = [going(Mode::Line, 2.0, 9.0), slow_joint(Mode::Independent), going(Mode::Line, 1.0, 9.0)];
+    assert!(matches!(second_back(&joints, Pace::Fastest), Err(Fault { error: Error::Line, joint: Some(2) })));
+}
+
+fn drifting(target: f64) -> Joint {
+    let one = going(Mode::Independent, 0.0, target);
+    Joint { mode: one.mode, input: Input { target: State { p: target, v: 0.0, a: 0.5 }, ..one.input } }
+}
+
+#[test]
+fn both_leave_their_speed() {
+    // With an acceleration after their ends: joint 1 until joint 0 ends, and joint 0 until joint 2 does.
+    let joints = [drifting(20.0), drifting(5.0), going(Mode::Independent, 2.0, 100.0)];
+    match gone(&joints, Pace::Fastest) {
+        Ok(plan) => {
+            assert!(matches!(second_leaves(&joints, &plan.motions), Some(1)));
+            assert!(matches!(first_leaves(&joints, &plan.motions), Some(0)));
+        }
+        Err(_) => assert!(false),
+    }
+    assert!(matches!(plan_joints_at(&joints, Pace::Fastest), Err(Fault { error: Error::SpeedLimit, joint: Some(0) })));
+}
+
+#[test]
+fn both_split() {
+    let member = Member { line: true, input: going(Mode::Line, 0.0, 1.0).input };
+    let front = Lead { kind: 1, down: 1, p0: 0, v0: 0, a0: 0, rate: 1, d1: 1, d2: 0 };
+    assert!(matches!(last_split(&[member, member], &[none(), none()], &front), Some(1)));
+    assert!(matches!(last_split(&[member, member], &[none(), front], &front), Some(0)));
+    assert!(last_split(&[member, member], &[front, front], &front).is_none());
+}

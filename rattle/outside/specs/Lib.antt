@@ -380,11 +380,13 @@ Clamped x l r =
 abbrev pub spare : ℚ → ℚ
 spare x = mag x ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074))
 
--- r is the largest number of binary64 not above q / y, and in [-l, l].
+-- r is the largest number of binary64 that is not above q / y and in [-l, l].
 abbrev pub Floor : ℚ → ℚ → ℕ → ℕ → Type 0
 Floor q y l r =
     Within r l × (value r ⊠ y ≼ q)
     × (q ≼ (value r ⊞ spare (value r)) ⊠ y)
+    × ((w : ℕ) → w < 2 ^ 64 → Within w l → value w ⊠ y ≼ q → value w ≼ value r)
+    × (r < 2 ^ 64)
 
 -- 2 j v + a |a|, 2j times the speed that is left when the acceleration a is taken away.
 abbrev pub settled : ℕ → ℕ → ℕ → ℚ
@@ -473,8 +475,19 @@ StepAt c u l s =
          ])
     × cond u ⊤ (Size (value (to_bits s.a) ⊟ (reached (led l)).0) (slip l ⊞ spare (reached (led l)).0))
 
+-- The state s from the end e of the way back: the position as it is, and the others moved to their limits where they are past them. Without a
+-- jerk limit the acceleration can change at once, so it is 0.
+abbrev pub MovedAt : input-Control → Bool → input-Input → ℕ → ℕ × ℕ × ℕ → input-State → Type 0
+MovedAt Velocity u i acc e s = (to_bits s.v ≡ e.1) × Clamped e.2 acc (to_bits s.a)
+MovedAt Position true i acc e s = Clamped e.1 (v-word i) (to_bits s.v) × (to_bits s.a ≡ 0)
+MovedAt Position false i acc e s =
+    Clamped e.2 acc (to_bits s.a) × ((x : ℕ) × Clamped e.1 (v-word i) x × Settles x (to_bits s.a) (v-word i) (j-word i) (to_bits s.v))
+
+abbrev pub Moved : input-Input → ℕ → parts-Lead → input-State → Type 0
+Moved i acc l s = (e : ℕ × ℕ × ℕ) × Ends-at (led l) (Some e) × (to_bits s.p ≡ e.0) × MovedAt i.control (unlimited i) i acc e s
+
 abbrev pub Landed : input-Input → parts-Lead → ℕ → Result input-State input-Error → Type 0
-Landed i l acc (Ok s) = (InsideAt i.control (unlimited i) i acc s × StepAt i.control (unlimited i) l s) × Fine i acc l
+Landed i l acc (Ok s) = (InsideAt i.control (unlimited i) i acc s × StepAt i.control (unlimited i) l s) × Fine i acc l × Moved i acc l s
 Landed i l acc (Err InvalidInput) = Beyond (led l) (reached (led l)) ⊎ (¬ (Fine i acc l))
 Landed i l acc (Err _) = ⊥
 
