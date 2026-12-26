@@ -40,7 +40,7 @@ if [ "$name" = front-page ]; then
 fi
 names=$name
 [ "$name" = all ] && names="rail two_joint_arm gantry franka humanoid delta"
-case " $names " in *" franka "*|*" humanoid "*) demo fetch examples/fetch_models.sh ;; esac
+case " $names " in *" franka "*|*" humanoid "*|*" delta "*) demo fetch examples/fetch_models.sh ;; esac
 for n in $names; do
   if [ "$n" = delta ] && [ "${1:-}" = --test ]; then
     demo demo python examples/delta/test_delta.py
