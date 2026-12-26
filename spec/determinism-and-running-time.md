@@ -161,7 +161,7 @@ a lemma that the contract admits one. The other rows are read by hand from the c
 
 A stop should be one motion for each state and limits, since it is what a robot does when something went wrong. `stop` has one
 answer by its contract for **every** state and all limits, and `protective_stop` of one joint for the state that was commanded last. This is about `motion`'s `stop`. The library's (crate `outside`) gives
-that answer wherever it is not `InvalidInput`. From an acceleration past the limit it first gets back ([start-outside.md](start-outside.md)), and there the contract leaves the rounding of the state between the parts open:
+that answer wherever it is not `InvalidInput`. From an acceleration past the limit it first gets back ([start-outside.md](start-outside.md)), and there the contract names the state between the parts, but for the sign of a speed of 0. That the whole answer is one is not proved:
 
 | State and limits | Who answers | Why there is one answer |
 |---|---|---|
@@ -181,7 +181,7 @@ A stop outside the limits comes up in ordinary use: at a steady 6 m/s, a stop wi
 **The stop of the loop for several joints** has one answer too, for every controller and every list of limits from which no joint is outside (`Straight`): one new controller, and success
 or one error (the clause `only` of `several::protective_stop`). Each joint has its one `stop`. For the errors the contract had to change: it
 named a joint that cannot stop, and now it names the first one ([`last_refused`](../tests/attacks/last_joint/src/wrong.rt)). With a joint
-outside, its stop is the one of the crate `outside`, whose contract leaves the rounding between the parts open, as for one joint.
+outside, its stop is the one of the crate `outside`, for which one answer is not proved, as for one joint.
 
 ### What has to be added for the rest
 
