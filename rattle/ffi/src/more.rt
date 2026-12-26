@@ -4,18 +4,20 @@
 
 use std::mem::MaybeUninit;
 
+use motion::axes::Axis;
 use motion::reason::{Reason, Rule, check, check_axes};
 use motion::times::shortest_times;
 use outside::jerk::jerk;
 use outside::parts::Motion;
 
-use crate::axes::Axes;
+use crate::joints::place_of;
 use crate::words::whole;
 use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK, Request, code, input_of};
 
 ghost { from Rattle.motion.specs.Reason use number };
-ghost { from Rattle.motion_ffi.specs.More use CheckAxesCall, CheckCall, JerkCall, Tells, TimesCall, padded, plain };
+ghost { from Rattle.motion_ffi.specs.More use CheckAxesCall, CheckCall, JerkCall, Tells, TimesCall, plain };
+ghost { from Rattle.joint_loop.specs.Places use mapped };
 ghost { from native.List use get_elem? };
 
 /// `motion_reason`: `rule` is one of MOTION_RULE_..., 0 for an accepted input, and `text` says it in words.
@@ -26,13 +28,6 @@ pub struct Told {
     pub joint: u32,
     pub value: f64,
     pub text: [u8; 96],
-}
-
-/// `motion_times`
-#[derive(Copy, Clone, Drop)]
-#[repr(C)]
-pub struct Times {
-    pub seconds: [f64; 32],
 }
 
 #[total]
@@ -96,7 +91,7 @@ fn words(rule: Rule) -> &'static [u8] {
     match rule {
         Rule::Control => b"control is neither MOTION_POSITION nor MOTION_VELOCITY",
         Rule::Line => b"line is neither 0 nor 1",
-        Rule::Joints => b"the number of joints is not from 1 to 32",
+        Rule::Joints => b"there are no joints",
         Rule::SpeedLimit => b"the speed limit v_max is not in [1e-6, 1e9), nor, for one joint, 0 or +infinity",
         Rule::AccelerationLimit => b"the acceleration limit a_max is not in [1e-6, 1e9), nor, for one joint, 0 or +infinity",
         Rule::JerkLimit => b"the jerk limit j_max is not in [1e-6, 1e9), nor, for one joint, 0 or +infinity",
@@ -132,12 +127,11 @@ fn filled(words: &[u8]) -> [u8; 96]
 
 #[total]
 fn told(reason: Option<Reason>) -> Told
-    requires { elim reason [ Some r ↦ r.joint < 4294967296 | None ↦ ⊤ ] }
     ensures { Tells reason result }
 {
     match reason {
         None => Told { rule: 0, joint: 0, value: f64::from_bits(0), text: [0; 96] },
-        Some(r) => Told { rule: number(r.rule), joint: r.joint as u32, value: r.value, text: filled(words(r.rule)) },
+        Some(r) => Told { rule: number(r.rule), joint: place_of(Some(r.joint)), value: r.value, text: filled(words(r.rule)) },
     }
 }
 
@@ -173,68 +167,54 @@ pub extern "C" fn motion_check<level l>(input: Option<&Request>, out: Option<&mu
 
 #[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_check_axes<level l>(input: Option<&Axes>, out: Option<&mut MaybeUninit<Told>>) -> u32
+pub extern "C" fn motion_check_axes<level l>(axes: &[Axis], line: u32, out: Option<&mut MaybeUninit<Told>>) -> u32
     where l >= 1, logic l
-    ensures {
-        CheckAxesCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
-            (elim input [ Some request ↦ Some request.now | None ↦ None ]) result
-    }
+    ensures { CheckAxesCall axes.now line (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) result }
 {
     if !default_settings() {
         return FLOAT_SETTINGS;
     }
-    let (Some(input), Some(out)) = (input, out) else {
+    let Some(out) = out else {
         return INVALID_INPUT;
     };
-    let count = input.count as usize;
-    let answer = if input.line > 1 {
+    let answer = if line > 1 {
         refused(Rule::Line)
-    } else if count == 0 || count > 32 {
+    } else if axes.len() == 0 {
         refused(Rule::Joints)
     } else {
-        told(check_axes(&input.axes[..count]))
+        told(check_axes(axes))
     };
     *out = MaybeUninit::new(answer);
     OK
 }
 
-// The times at the front of the output, and zeros after them.
 #[total]
-fn padded_times(times: &[f64]) -> Times
-    requires { length times.now ≤ 32 }
-    ensures { result.seconds ≡ padded times.now }
+fn hand_over(times: &[f64], out: &mut [MaybeUninit<f64>])
+    requires { length out.old ≡ length times.now }
+    ensures { out.new ≡ mapped (λ t. Some t) times.now }
 {
-    let mut seconds = [0.0; 32];
     let mut i = 0;
     while i < times.len() {
-        seconds[i] = times[i];
+        out[i] = MaybeUninit::new(times[i]);
         i += 1;
     }
-    Times { seconds }
 }
 
 #[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_shortest_times<level l>(input: Option<&Axes>, out: Option<&mut MaybeUninit<Times>>) -> u32
+pub extern "C" fn motion_shortest_times<level l>(axes: &[Axis], out: &mut [MaybeUninit<f64>]) -> u32
     where l >= 1, logic l
-    ensures {
-        TimesCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
-            (elim input [ Some request ↦ Some request.now | None ↦ None ]) result
-    }
+    ensures { TimesCall axes.now out.old out.new result }
 {
     if !default_settings() {
         return FLOAT_SETTINGS;
     }
-    let (Some(input), Some(out)) = (input, out) else {
-        return INVALID_INPUT;
-    };
-    let count = input.count as usize;
-    if count == 0 || count > 32 || input.line > 1 {
+    if axes.len() == 0 || out.len() != axes.len() {
         return INVALID_INPUT;
     }
-    match shortest_times(&input.axes[..count]) {
+    match shortest_times(axes) {
         Ok(times) => {
-            *out = MaybeUninit::new(padded_times(&times));
+            hand_over(&times, out);
             OK
         }
         Err(error) => code(error),

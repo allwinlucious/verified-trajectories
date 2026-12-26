@@ -21,7 +21,7 @@ table of every loop and the order of the remaining work are in
 The functions meant are the public ones of the library ([library-and-online-loop.md](library-and-online-loop.md)):
 `plan`, `replan`, `sample`, `duration`, `recovery`, `jerk`, `check`, `stop`, `plan_axes`, `check_axes`, `shortest_times`, `plan_joints`, `move_sample`, `move_duration`, `move_recovery`, `move_jerk`, `moves_duration`, the
 controller's `controller`, `update`, `update_timed`, `set_cycle`, `protective_stop` and `release`, the loop for several joints'
-`several.controller`, `several.update`, `several.update_timed`, `several.set_cycle`, `several.protective_stop` and `several.release` ([many-axes-loop.md](many-axes-loop.md)), the questions about a motion `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, and `move_extrema`, `move_first_time_at`,
+`several.controller`, `several.update`, `several.set_cycle`, `several.protective_stop` and `several.release` ([many-axes-loop.md](many-axes-loop.md)), the questions about a motion `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, and `move_extrema`, `move_first_time_at`,
 `move_first_time_at_speed`, `move_phases` for a joint among several, and the thirty-six C functions `motion_…` that wrap them.
 
 ## Deterministic
@@ -697,13 +697,13 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `move_duration` | as `duration` for a joint outside such a group, otherwise none; in one after a way back, one on exact numbers for the sum rounded toward zero | |
 | `move_recovery` | as `recovery` | none |
 | `move_jerk` | none for a joint outside a group that moves; in one, 1 on exact numbers (88), to round the jerk. **Proved: at most 100 words** in the search; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on exact numbers in buffers; nothing allocates |
-| `moves_duration`, `n ≤ 32` joints | `duration` for each joint, then for the first and the last one again | two loops over the joints with an exact comparison each; allocates |
+| `moves_duration`, `n` joints | `duration` for each joint, then for the first and the last one again | two loops over the joints with an exact comparison each; allocates |
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **at most 1,110,000 steps in all, proved**; the longest exact result has **at most 259 limbs, proved** |
 | `jerk` | none | seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
 | `ended` | none | on enclosures: seven phase lengths, two products, one comparison; where that cannot tell, the same on exact numbers in buffers |
 | `stop` | none within the limits: that the counter does not change is **proved**, that `brake` has no search is read from its body. Outside them, velocity control: 2 or 3 (85), in one solve; **at most 279 probes in a call, proved**. With an infinite or a zero acceleration limit, or a zero jerk limit, position control's solver answers: **at most 837, proved** | float loops of 16 and 4; all exact numbers and those loops together **at most 3,186,081 steps, proved**, and 1,857,203 without a search. With an infinite or a zero acceleration limit, or a zero jerk limit, **no limit on the steps is proved** |
-| `plan_axes`, `n ≤ 32` joints | per joint at most 4 (84), plus 3 searches (78) whose every probe is a loop over the joints, for a straight line | loops over the joints |
-| `plan_joints`, `n ≤ 32` joints | `plan` for each joint, then `plan_axes` for the group, or the search for a common duration of [`durations`](../rattle/durations/NOTES.md) if it moves or has a setting | loops over the joints, and one over all pairs of joints with an exact comparison. Several joints on a line that move: at most 14 passes over the joints, and for each three quotients rounded down, a search of 88 probes each |
+| `plan_axes`, `n` joints | per joint at most 4 (84), plus 3 searches (78) whose every probe is a loop over the joints, for a straight line | loops over the joints |
+| `plan_joints`, `n` joints | `plan` for each joint, then `plan_axes` for the group, or the search for a common duration of [`durations`](../rattle/durations/NOTES.md) if it moves or has a setting | loops over the joints, and one over all pairs of joints with an exact comparison. Several joints on a line that move: at most 14 passes over the joints, and for each three quotients rounded down, a search of 88 probes each |
 | `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
 | `first_time_at`, `first_time_at_speed`, `move_first_time_at`, `move_first_time_at_speed` | at most 1 on exact numbers, by halving (63): on the phase that is there first, or of the end | as `extrema` |
 | `phases`, `move_phases` | 6 on exact numbers (88; at most 100 proved, by the contract of the search) for each phase that takes time | as `extrema` |
@@ -717,9 +717,9 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `update_timed` | as `update`; when it plans with a timing, `plan_joints` for a group of one | as those |
 | `update` that plans | as `plan`, then as above | |
 | `protective_stop` | as `stop` | |
-| `several.controller`, `several.set_cycle`, `several.release` | none | loops over 32 joints |
-| `several.update`, `several.protective_stop`, `n ≤ 32` joints | `update` and `protective_stop` as above for each joint; when it plans, `plan_joints` for those that changed | loops over the joints, and when it plans one over all pairs with an exact comparison |
-| the C functions | as the function each wraps | `motion_plan_axes`, `motion_check_axes` and `motion_shortest_times`: loops of at most 32, `motion_plan_joints`: two, `motion_joints_controller_…`: at most four; a reason: one over the 96 bytes of its text |
+| `several.controller`, `several.set_cycle`, `several.release` | none | `several.controller`: a loop over the places given; `several.set_cycle`: three over the joints; `several.release`: none |
+| `several.update`, `several.protective_stop`, `n` joints | `update` and `protective_stop` as above for each joint; when it plans, `plan_joints` for those that changed | loops over the joints, and when it plans one over all pairs with an exact comparison |
+| the C functions | as the function each wraps | `motion_plan_axes`, `motion_check_axes` and `motion_shortest_times`: one loop over the joints more, or none, `motion_plan_joints`: five, two of them in `settle`, `motion_moves_duration`: one, `motion_joints_controller_…`: at most two; a reason: one over the 96 bytes of its text |
 
 **A solve** is one run of the solver for one displacement or change of speed. `plan` needs one, but next to a jump of the least
 time up to three: for the move, for the number at which the direct motion ends, and for the word below it. Until 2026-12-25 this

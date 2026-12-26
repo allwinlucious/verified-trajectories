@@ -1,0 +1,37 @@
+-- The calculation itself, over the motions held for just the joints that are asked for: what `Calculates` says, without the other places.
+from RattleGenerated.Prelude use
+    Err, List, Ok, Result, Some, length, ℕ, ◌≡◌, ◌≤◌, ◌⊎◌, ◌<◌, None
+from RattleFloats.Ieee use Float
+from Rattle.controller.types use Following
+from Rattle.joint_loop.specs use Controller, First-leaves, Leaves-at, asked, current, places, placed, stays, unnamed, woven
+from Rattle.joint_loop.types use several-Head, several-Held
+from Rattle.joint_modes.specs.Timing use Timely, pace-of
+from Rattle.joint_modes.types use timing-Timing, joints-Fault, joints-Joint, SpeedLimit
+from Rattle.outside_joints.specs.Timing use Each as Planned-each
+from Rattle.outside_joints.types use motion-Motion
+
+-- The controller with the motions hs that a calculation has made.
+abbrev pub made : several-Head → List joints-Joint → timing-Timing → List several-Held → Controller
+made c js w hs = record { cycle = c.cycle; mode = Following; timing = w; size = length js; held = hs; }
+
+-- A motion for each of js: plan_joints_each has planned those that do not keep theirs, all in one call, with this timing.
+abbrev pub Woven : Controller → List joints-Joint → timing-Timing → List several-Held → Type 1
+Woven old js w hs =
+    Timely w
+    × ((ms : List motion-Motion) × Planned-each (asked (current old js w) (stays old js) old.held js) (pace-of w old.cycle) (Ok ms)
+       × (hs ≡ woven (current old js w) (stays old js) old.held js ms))
+
+abbrev pub Uncalculated : Controller → List joints-Joint → timing-Timing → joints-Fault → Type 1
+Uncalculated old js w f =
+    let now = current old js w in
+    let group = stays old js in
+    ◌⊎◌ {0, 1} ((¬ (Timely w)) × (f ≡ unnamed))
+        (◌⊎◌ {1, 1}
+            ((g : joints-Fault) × Planned-each (asked now group old.held js) (pace-of w old.cycle) (Err g)
+             × (f.error ≡ g.error) × (f.joint ≡ placed (places now group 0 old.held js) g.joint))
+            ((hs : List several-Held) × (n : ℕ) × Woven old js w hs × (f.error ≡ SpeedLimit) × (f.joint ≡ Some n)
+             × Leaves-at old.cycle (length js) hs n))
+
+abbrev pub Calculates : Controller → List joints-Joint → timing-Timing → Result (List several-Held) joints-Fault → Type 1
+Calculates old js w (Ok hs) = Woven old js w hs × (length hs ≡ length js) × First-leaves old.cycle (length js) hs None
+Calculates old js w (Err f) = Uncalculated old js w f

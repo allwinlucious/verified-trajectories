@@ -141,8 +141,8 @@ the absolute part of that bound went from `4·2⁻¹⁰⁷⁴ s` to `2⁻¹⁰�
 ([many-axes-modes.md](many-axes-modes.md#the-first-version)). Python's `plan_axes` takes a state in the place of a position. With one or more of them it is a call of `plan_joints`, with all joints `Time` or all `Line`, so there is nothing new
 to prove and no second C function for the same answer.
 
-**Several joints** (`plan_axes`, in [`rattle/motion/src/axes.rt`](../rattle/motion/src/axes.rt); from C, up to 32
-joints). Each joint has a start and a target, rests at both, and has a finite `j_max`. Its distance `d` is the IEEE 754
+**Several joints** (`plan_axes`, in [`rattle/motion/src/axes.rt`](../rattle/motion/src/axes.rt); any
+number of joints). Each joint has a start and a target, rests at both, and has a finite `j_max`. Its distance `d` is the IEEE 754
 difference `target − start` in binary64, and it is used only if an exact comparison shows it within `2⁻⁵¹ |d|` of the
 exact difference. The profiles are those of [multi-axis-rest.md](multi-axis-rest.md) for these distances: each joint its
 own way, or all on a straight line. Each profile is returned as the trajectory of one joint, for the same `sample` and
@@ -154,9 +154,8 @@ longest `|d|`, and under `24·2⁻⁵³ |d| + 2⁻¹⁰³⁴` from it for its ow
 its move is; a joint takes 0 s only if its `|d|` is at most `2⁻¹⁰³³`, where the least jerk of a long move can round to 0
 (its profile in [multi-axis-rest.md](multi-axis-rest.md) then still has phases, with jerk 0); and after the end the
 samples are the target, at rest. `sample` and `duration` accept the words of every returned trajectory. The least time
-is proved for the rounded distances, not for the exact ones. The C function refuses a `count` outside 1 to 32 and a
-`line` other than 0 and 1; otherwise it gives this answer, one trajectory for each joint from the front of its output
-and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
+is proved for the rounded distances, not for the exact ones. The C function takes the joints and the place for the answer as arrays with their lengths. It refuses lengths that differ and a
+`line` other than 0 and 1; otherwise it gives this answer, one trajectory for each joint (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
 
 **What is not proved yet:**
 
@@ -211,7 +210,7 @@ first joint that breaks a rule, and the first rule that it breaks. The numbers a
 |---|---|---|---|
 | 1 | control | (C only) `control` is 0 or 1 | |
 | 2 | line | | (C only) `line` is 0 or 1 |
-| 3 | joints | | there is at least one joint (from C: 1 to 32) |
+| 3 | joints | | there is at least one joint |
 | 4 | speed limit | position control: `v_max` in `[1e-6, 1e9)`, or 0 or `+∞` | `v_max` in `[1e-6, 1e9)` |
 | 5 | acceleration limit | `a_max` in `[1e-6, 1e9)`, or 0 or `+∞` | `a_max` in `[1e-6, 1e9)` |
 | 6 | jerk limit | `j_max` in `[1e-6, 1e9)`, or 0 or `+∞` | `j_max` in `[1e-6, 1e9)` |

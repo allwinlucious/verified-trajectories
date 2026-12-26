@@ -22,7 +22,7 @@ range and relative bounds.
 ## The first version
 
 `plan_joints` in [`rattle/joint_modes`](../rattle/joint_modes/) (C: `motion_plan_joints`, Python:
-`motion.plan_joints`) takes up to 32 joints from C and Python. Each has its own input, as for `plan` (control by position
+`motion.plan_joints`) takes any number of joints, also from C and Python. Each has its own input, as for `plan` (control by position
 or by velocity, current state, target, limits), and **one** mode. Off is a mode, not a second setting, so no setting is
 ever ignored because of another one. The answer has one motion for each joint, in the same order, all starting at the
 same instant. It is a layer over `plan`, `plan_axes` and `rattle/group_motion` ([group-motion.md](group-motion.md)) and finds no motion of its own. The loop that calls it once per
@@ -91,7 +91,7 @@ held, and the caller has to plan again.
 | `NoMotion`, `Unbounded`, `LimitRange` | what `plan` answers for a joint alone that has an infinite or a zero limit ([unlimited-and-zero-limits.md](unlimited-and-zero-limits.md#in-the-library)). `LimitRange` also when the group might be faster with 1e9 or more [where a joint has no limit](unlimited-and-zero-limits.md#joints-that-arrive-together) and its other joints do not need the time by themselves, or when joints on a line might need that much to have a motion there; since 2026-12-25 | `MOTION_NO_MOTION` (6), `MOTION_UNBOUNDED` (7), `MOTION_LIMIT_RANGE` (8) |
 
 **Which joint.** An error also names one joint that caused it, by its place in the list from 0 on, so that a caller knows what
-to change. The first release needs this: among 32 joints, "invalid input" alone cannot be acted on.
+to change. The first release needs this: among many joints, "invalid input" alone cannot be acted on.
 
 The table is about joints that start within their limits. If a joint starts outside ([start-outside.md](start-outside.md), point 10), its way back is asked first: an error of a way back names its joint, the first if several fail, also when an earlier joint has an error of the table.
 For example, a target past the speed limit for joint 0 and a way back of more than 7000 s for joint 1 give `TrajectoryDuration` with joint 1. The table then holds for the joints from the states in which the ways back end.
