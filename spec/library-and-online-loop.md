@@ -369,7 +369,7 @@ of the acceleration:
 **What is not there yet.**
 
 11. **Joints that arrive together.** `plan_joints` takes such limits for a joint that waits for nobody: one with the mode `independent` or `time_if_necessary` that is planned alone,
-    and the only joint of its group. In a group of several it is refused as invalid, with its place. `plan_axes` refuses it by the rules 4 and 5. The least common duration of a
+    and the only joint of its group. In a group of several it is refused as invalid, with the place of the first such joint. `plan_axes` refuses it by the rules 4 and 5. The least common duration of a
     group under such limits is issue 185. The fields are there already, so a caller changes nothing when it comes.
 12. **A minimum duration and whole cycles** for such a joint: refused as invalid. The least duration from a given one on is not computed for limits that differ.
 13. No jerk limit, a limit that is infinite or 0, and the way back from a start outside (3, 5).
