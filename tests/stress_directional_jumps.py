@@ -2,17 +2,19 @@
 time jumps*). Nothing here is a proof: the places and their conditions are derived by hand, and this file compares
 them with the exact reference of the checker (`least_time`, 100 digits) on random pairs of states.
 
-    python tests/stress_directional_jumps.py places SEED N [wide|slow|tight|edge]
+    python tests/stress_directional_jumps.py places SEED N [wide|slow|tight|edge|crest]
         at the end of every motion with one ramp each way, and at every crest that the formula gives: is the jump
         on the side that the table says, and how long is the detour
-    python tests/stress_directional_jumps.py blind SEED N [wide|slow|tight|edge]
+    python tests/stress_directional_jumps.py blind SEED N [wide|slow|tight|edge|crest]
         scan a range of targets, locate every jump by bisection, and match it with a place of the table
     python tests/stress_directional_jumps.py examples
         the inputs of the review of 2026-12-25 and of the spec, with the least times that it names
 
 `wide` has speed limits of 60, `tight` of at most 3, `slow` speeds below 0.6. `edge` has what random states never
 are: single ramps (between accelerations of one sign, through zero, from zero), equal states, rest to rest, and
-two-ramp motions with a waiting speed of exactly zero. J is 1. Exit code 1 on a jump that is not as the table says.
+two-ramp motions with a waiting speed of exactly zero. `crest` has states between which a crest of three ramps lies,
+with its peak held at the limit or not, in each of the four readings; random states seldom have one. J is 1. Exit
+code 1 on a jump that is not as the table says.
 
 The rows of the table, as this file reads them. `sides` of a two-ramp motion X with the waiting speeds s0, s1:
   the direct motion and the upper end of the excluded levels: above when both are below 0, below when both are above;
@@ -194,9 +196,41 @@ def edge_case(rng, p, n):
     return sign*u, sign*b, sign*w, sign*f
 
 
+def crest_case(rng, p, n):
+    """States between which a crest lies: (v0, a0, vf, af). In one of the four readings the acceleration rises from b
+    to the peak, falls to q > 0 and rises to f >= q, with a waiting speed of zero that falls as q falls; the peak is
+    held at its limit for a while, or lies below it. Accelerations and the hold are multiples of 1/64, so that every
+    number below is exact in binary64."""
+    sign, back = rng.choice((1, -1)), rng.random() < 0.5
+    # The limit of the peak in that reading, and of the trough: backwards the accelerations change their signs.
+    top, bottom = (p, -n) if (sign > 0) != back else (-n, p)
+
+    def level(lo, hi):
+        return rng.randint(math.ceil(lo * 64), math.floor(hi * 64)) / 64
+
+    if rng.random() < 0.5:
+        peak, hold = top, rng.randint(1, 128) / 64
+        q = level(top / 4 + 1/64, top - 1/64) if top > 1/16 else top / 2    # the waiting speed falls where q > top / 4
+        r = top * q / 2 - q * q
+    else:
+        peak, hold = level(1/8, top), 0.0
+        q = level(0.27 * peak + 1/64, peak)                 # it falls where 4 p q > p^2 + q^2
+        r = q * peak / 2 - q * q
+    c = peak * peak - q * q + peak * hold
+    b, f = level(-bottom, peak), level(q, top)
+    u, w = r - c + b * b / 2, r + f * f / 2
+    return (sign*w, -sign*f, sign*u, -sign*b) if back else (sign*u, sign*b, sign*w, sign*f)
+
+
 def random_case(rng, kind):
     while True:
         p, n = rng.choice((0.5, 1, 2, 5)), -rng.choice((0.5, 1, 2, 5))
+        if kind == "crest":
+            u, b, w, f = crest_case(rng, p, n)
+            case = (0.0, u, b, w, f, -60.0, 60.0, n, p, 1.0)
+            if checker.valid(case):
+                return case
+            continue
         if kind == "edge":
             u, b, w, f = edge_case(rng, p, n)
             case = (0.0, u, b, w, f, -60.0, 60.0, n, p, 1.0)

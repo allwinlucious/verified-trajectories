@@ -12,10 +12,10 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from std.Bool use false≢true
 from RattleGenerated.Prelude use Bool, false, Err, None, Ok, Option, Result, Some, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.motion.types use Position, Velocity, input-Error, input-Input, sample-Trajectory
-from Rattle.motion_ffi.crate.needs use motion_plan-returns-goal, motion_replan-returns-goal, online-serve-returns-goal
+from Rattle.motion.types use Position, Velocity, input-Error, input-Input
+from Rattle.outside.types use parts-Motion, replan-Held
+from Rattle.motion_ffi.crate.needs use more-motion_jerk-returns-then-not-whole-goal, motion_sample-returns-then-not-whole-goal, motion_duration-returns-then-not-whole-goal, motion_recovery-returns-then-not-whole-goal, motion_plan-returns-goal, motion_replan-returns-goal, online-serve-returns-goal
 from Rattle.motion_ffi.specs use Answers, Given, PlanCall, Reading, Reads, ReplanCall, Replans
-from Rattle.motion.types use replan-Held
 from Rattle.controller.types use
     control-Controller, control-Mode, control-Output, Following, Idle, Released, Stopping
 from Rattle.controller.specs use Updated, UpdatedAs, follows, follows-at, onward
@@ -56,7 +56,7 @@ motion_plan-returns k =
         (sym k.in-Some-2.is)
         (subst (λ input. PlanCall (Some (room.old, room.new)) (elim input [ Some x ↦ Some x.now | None ↦ None ]) status)
             (sym k.in-Some.is)
-            (inr (i, k.plan.result, reads, k.plan.ensures.planned, k.plan.ensures.safe, given)))
+            (inr (i, k.plan.result, reads, k.plan.ensures.value, k.plan.ensures.safe, given)))
 
 -- A call that reached `replan`: the motion and the input read, and the answer, are the witnesses.
 pub motion_replan-returns {𝓁} : motion_replan-returns-goal {𝓁}
@@ -64,8 +64,8 @@ motion_replan-returns k =
     let memory = k.in-Some.field-0 in
     let q = k.in-Some-2.field-0.now in
     let status = k.match-replan.value in
-    let held : replan-Held = record { input = k.in-Some-read.field-0; trajectory = memory.old.trajectory; } in
-    let wrote : Request → sample-Trajectory → Held = λ i t. record { input = i; trajectory = t; } in
+    let held : replan-Held = record { input = k.in-Some-read.field-0; motion = memory.old.trajectory; } in
+    let wrote : Request → parts-Motion → Held = λ i t. record { input = i; trajectory = t; } in
     let answers : Answers q k.replan.result memory.old memory.new status =
         elim k.match-replan.branch [
           | inl w ↦
@@ -120,8 +120,8 @@ not-stopping same other stopping = subst Other (same ∙ stopping) other
 -- A cycle that planned nothing goes on from the controller as it was, and an error leaves it.
 followed : (b : Bool) (old : control-Controller) (i : input-Input) (w : timing-Timing) (new : control-Controller) (out : control-Output)
     → UpdatedAs b old i w new (Ok out) → out.new_calculation ≡ false → new ≡ onward old out.state
-followed true old i w new out h _ = h.lower.7
-followed false old i w new out (inl (_, (m, _, step))) none = absurd (false≢true (sym none ∙ step.5))
+followed true old i w new out h _ = h.lower.5
+followed false old i w new out (inl (_, (m, _, step))) none = absurd (false≢true (sym none ∙ step.3))
 followed false old i w new out (inr (inl (_, (e, _, is, _)))) _ = absurd (grind_qf only (is))
 followed false old i w new out (inr (inr h)) _ = let is = h.lower.1 in absurd (grind_qf only (is))
 
@@ -202,3 +202,13 @@ online-serve-returns k =
         (subst (λ m. TimedCall (Some (memory.old, memory.new)) q s
                 (elim m [ Some x ↦ Some (x.old, x.new) | None ↦ None ]) status)
             (sym k.in-Some-2.is) done)
+
+-- Words that are no motion: the output is as it was.
+pub motion_sample-returns-then-not-whole {𝓁} : motion_sample-returns-then-not-whole-goal {𝓁}
+motion_sample-returns-then-not-whole k = grind_qf (k.whole.ensures.back k.if-not-whole.is)
+pub motion_duration-returns-then-not-whole {𝓁} : motion_duration-returns-then-not-whole-goal {𝓁}
+motion_duration-returns-then-not-whole k = grind_qf (k.whole.ensures.back k.if-not-whole.is)
+pub motion_recovery-returns-then-not-whole {𝓁} : motion_recovery-returns-then-not-whole-goal {𝓁}
+motion_recovery-returns-then-not-whole k = grind_qf (k.whole.ensures.back k.if-not-whole.is)
+pub more-motion_jerk-returns-then-not-whole {𝓁} : more-motion_jerk-returns-then-not-whole-goal {𝓁}
+more-motion_jerk-returns-then-not-whole k = grind_qf (k.whole.ensures.back k.if-not-whole.is)

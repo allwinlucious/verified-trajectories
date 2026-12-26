@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = (ROOT / "spec" / "determinism-and-running-time.md").read_text()
 NUMBERS = dict(enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
                          "sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four "
-                         "twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two thirty-three thirty-four".split()))
+                         "twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two thirty-three thirty-four thirty-five "
+                         "thirty-six thirty-seven thirty-eight thirty-nine".split()))
 # The C functions whose name is not the one of the function that they wrap.
 WRAPS = {"motion_controller_init": "controller", "motion_controller_update": "update",
          "motion_controller_update_timed": "update_timed", "motion_controller_set_cycle": "set_cycle",

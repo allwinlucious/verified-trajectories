@@ -5,18 +5,22 @@
 use std::mem::MaybeUninit;
 
 use group_motion::group::Pace;
-use joint_modes::joints::{Error, Fault, Joint, Mode, Plan, plan_joints_at};
-use joint_modes::motion::{Motion, duration, sample};
+use joint_modes::joints::{Error, Fault, Joint, Mode};
+use joint_modes::motion::Motion as Main;
 use joint_modes::settle::settle;
 use motion::input::{Control, Input, Limits, State};
 use motion::sample::Trajectory;
+use outside::parts::Lead;
+use outside_joints::joints::{Plan, plan_joints_at};
+use outside_joints::motion::{Motion, duration, recovery, sample};
 use shared_motion::sample::Shared;
 
+use crate::words::{good_main, tidy};
 use crate::{INVALID_INPUT, OK, code as code_of};
 
 ghost { from Rattle.motion_ffi.specs.Online use Read };
-ghost { from Rattle.motion_ffi.specs.Axes use blank as no_own };
-ghost { from Rattle.motion_ffi.specs.Joints use Chosen, flags, no-group as no_group, Answers, Durations, JointsCall, Samples, blanks, pack, packs, pace-of as pace_of, unpack, none as no_setting, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place };
+ghost { from Rattle.motion_ffi.specs.Axes use no-main as no_own };
+ghost { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group, Answers, Durations, Recoveries, JointsCall, Samples, blanks, pack, packs, pace-of as pace_of, unpack, none as no_setting, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place };
 
 /// `motion_joint`: `mode` is one of MOTION_TIME to MOTION_ALL_IF_MOVING, and `control` as in `motion_input`.
 #[derive(Copy, Clone, Drop)]
@@ -40,7 +44,8 @@ pub struct Joints {
     pub joints: [Entry; 32],
 }
 
-/// `motion_move`: `own` if `shared` is 0, and `group` if it is 1. The other one is zeros.
+/// `motion_move`: `own` if `shared` is 0, and `group` if it is 1. The other one is zeros. `lead` is the way back within the limits before
+/// it, and zeros if the start is within them.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Move {
@@ -48,6 +53,7 @@ pub struct Move {
     pub spare: u32,
     pub own: Trajectory,
     pub group: Shared,
+    pub lead: Lead,
 }
 
 /// `motion_moves`
@@ -71,13 +77,15 @@ const NO_GROUP: Shared = Shared {
     rp: 0, rv: 0, ra: 0, rvf: 0, raf: 0, num: 0, den: 0,
 };
 
+pub(crate) const NO_LEAD: Lead = Lead { kind: 0, down: 0, p0: 0, v0: 0, a0: 0, rate: 0, d1: 0, d2: 0 };
+
 #[total]
 pub(crate) fn packed(motion: Motion) -> Move
     ensures { result ≡ pack motion }
 {
-    match motion {
-        Motion::Own(own) => Move { shared: 0, spare: 0, own, group: NO_GROUP },
-        Motion::Shared(group) => Move { shared: 1, spare: 0, own: NO_OWN, group },
+    match motion.main {
+        Main::Own(own) => Move { shared: 0, spare: 0, own, group: NO_GROUP, lead: motion.lead },
+        Main::Shared(group) => Move { shared: 1, spare: 0, own: NO_OWN, group, lead: motion.lead },
     }
 }
 
@@ -85,12 +93,28 @@ pub(crate) fn packed(motion: Motion) -> Move
 pub(crate) fn unpacked(one: &Move) -> Option<Motion>
     ensures { result ≡ unpack one.now }
 {
-    if one.shared == 0 {
-        Some(Motion::Own(one.own))
+    if !tidy(&one.lead) {
+        None
+    } else if one.shared == 0 {
+        Some(Motion { main: Main::Own(one.own), lead: one.lead })
     } else if one.shared == 1 {
-        Some(Motion::Shared(one.group))
+        Some(Motion { main: Main::Shared(one.group), lead: one.lead })
     } else {
         None
+    }
+}
+
+// The motion without a way back: what the questions of include/motion_queries.h are answered for.
+#[total]
+pub(crate) fn unpacked_main(one: &Move) -> Option<Main>
+    ensures { result ≡ unpack_main one.now }
+{
+    if one.lead.kind != 0 {
+        return None;
+    }
+    match unpacked(one) {
+        Some(motion) => Some(motion.main),
+        None => None,
     }
 }
 
@@ -122,9 +146,9 @@ pub(crate) fn motion_of(it: &Move) -> Option<Motion>
     if it.spare != 0 {
         None
     } else if it.shared == 0 && no_group(&it.group) {
-        Some(Motion::Own(it.own))
+        Some(Motion { main: Main::Own(it.own), lead: it.lead })
     } else if it.shared == 1 && no_own(&it.own) {
-        Some(Motion::Shared(it.group))
+        Some(Motion { main: Main::Shared(it.group), lead: it.lead })
     } else {
         None
     }
@@ -139,10 +163,10 @@ pub(crate) fn motion_into(to: &mut Motion, it: &Move) -> bool
     if it.spare != 0 {
         false
     } else if it.shared == 0 && no_group(&it.group) {
-        *to = Motion::Own(it.own);
+        *to = Motion { main: Main::Own(it.own), lead: it.lead };
         true
     } else if it.shared == 1 && no_own(&it.own) {
-        *to = Motion::Shared(it.group);
+        *to = Motion { main: Main::Shared(it.group), lead: it.lead };
         true
     } else {
         false
@@ -156,7 +180,7 @@ fn fill(plan: &Plan) -> Moves
     ensures { (result.cycles ≡ plan.now.cycles) × (result.joints ≡ packs plan.now.motions ++ blanks (32 - length plan.now.motions)) }
 {
     // Its jerk is 0, so the two functions that read a move refuse it.
-    let mut joints = [Move { shared: 0, spare: 0, own: NO_OWN, group: NO_GROUP }; 32];
+    let mut joints = [Move { shared: 0, spare: 0, own: NO_OWN, group: NO_GROUP, lead: NO_LEAD }; 32];
     let motions: &[Motion] = &plan.motions;
     let mut i = 0;
     while i < motions.len() {
@@ -363,6 +387,9 @@ pub extern "C" fn motion_move_sample(one: Option<&Move>, t: f64, out: Option<&mu
     let Some(motion) = unpacked(one) else {
         return INVALID_INPUT;
     };
+    if !good_main(&motion.main) {
+        return INVALID_INPUT;
+    }
     match sample(&motion, t) {
         Ok(state) => {
             *out = MaybeUninit::new(state);
@@ -392,6 +419,34 @@ pub extern "C" fn motion_move_duration(one: Option<&Move>, out: Option<&mut Mayb
         return INVALID_INPUT;
     };
     match duration(&motion) {
+        Ok(seconds) => {
+            *out = MaybeUninit::new(seconds);
+            OK
+        }
+        Err(error) => code_of(error),
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_move_recovery(one: Option<&Move>, out: Option<&mut MaybeUninit<f64>>) -> u32
+    ensures {
+        elim out [
+            | Some room ↦ elim one [
+                | Some m ↦ Recoveries (unpack m.now) room.old room.new result
+                | None ↦ (result ≡ 1) × (room.new ≡ room.old)
+            ]
+            | None ↦ result ≡ 1
+        ]
+    }
+{
+    let (Some(one), Some(out)) = (one, out) else {
+        return INVALID_INPUT;
+    };
+    let Some(motion) = unpacked(one) else {
+        return INVALID_INPUT;
+    };
+    match recovery(&motion) {
         Ok(seconds) => {
             *out = MaybeUninit::new(seconds);
             OK

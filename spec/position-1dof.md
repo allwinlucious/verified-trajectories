@@ -38,14 +38,16 @@ Both are the profile `v(t) = min(v_max, a_max · t, a_max · (T* − t))`.
 Items 1 to 4 over the reals are proved in Lean: [`Trajectories.Position1D.fastest_isLeast`](../lean/Trajectories/Position1D.lean).
 The Rattle contract bounds the returned binary64 time against the same real optimum in item 7 below.
 
-**Where the program's contract falls short of item 3.** It compares the distance of the returned binary64 fields over the
-reals, not in `f64`, and only to within `P_TOL(D)`. So for `0 < D < 2⁻⁷⁴` (`5.3e-23`) it permits a profile that does not
-move, and `fastest` does return one. From `2⁻⁷⁴` on the error is a share of `D` itself, so the profile has to move.
+**Which distances move.** `fastest` covers every `D`, also a subnormal one, to within a share of `D` itself (item 4 below). Until
+2026-12-25 it answered `0 < D < 2⁻⁷⁴` (`5.3e-23`) with a profile of the right duration that did not move. For a requested duration
+the contract compares the distance of the returned fields only to within `P_TOL(D)`, because an acceleration can be too small for
+binary64; there the program moves too unless that acceleration rounds to 0, and item 8 says how.
 
 | Constant | Value | Why |
 |---|---|---|
-| `P_TOL(D)` | `12·2⁻⁵³·D` for `D ≥ 2⁻⁷⁴`, and `2⁻⁷⁴` below | Relative distance tolerance; replaces fixed `1e-8`, which is below one ulp near `7e12`. A `D` below `2⁻⁷⁴` is answered by `fastest` with a profile that does not move, so there the whole of `D` is missed. The tolerance had a floor for every `D`, `1e-8` and then `2⁻⁶⁴`, until 2026-12-24, and a program that never moved for a `D` below the floor kept this clause ([the wrong program](../tests/attacks/position/src/lib.rt)). From `2⁻⁷⁴` on it is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |
-| peak allowance | `1 + 10·2⁻⁵³` | Relative velocity-peak allowance already latent in the proof; replaces `1 + 1e-12` |
+| `P_TOL(D)` | `12·2⁻⁵³·D` for `D ≥ 2⁻⁷⁴`, and `2⁻⁷⁴` below | Relative distance tolerance of a requested duration; replaces fixed `1e-8`, which is below one ulp near `7e12`. Below `2⁻⁷⁴` the acceleration that a long duration needs can round to 0, so there the whole of `D` may be missed. The tolerance had a floor for every `D`, `1e-8` and then `2⁻⁶⁴`, until 2026-12-24, and a program that never moved for a `D` below the floor kept this clause ([the wrong program](../tests/attacks/position/src/lib.rt)). From `2⁻⁷⁴` on it is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |
+| fastest distance error | `10·2⁻⁵³·D` | What `fastest` keeps for every `D`, without a floor |
+| peak allowance | `1 + 8·2⁻⁵³` | Relative velocity-peak allowance; replaces `1 + 1e-12`, and `1 + 10·2⁻⁵³` until 2026-12-25 |
 | feasibility margin | `1 + 8·2⁻⁵³` (`1 + 2⁻⁵⁰`) | Room for a padded floating-point capacity test: `None` must hold whenever `D > (1 + 8u) C` |
 
 ## The profile
@@ -65,6 +67,19 @@ at those end values. Zero-length phases are skipped. The peak velocity is `k r`,
 velocity is exactly zero and the distance is `k r (t - r)`. The middle duration is derived
 from the fields over the reals, so rounding a separate cruise field cannot change `t`.
 
+## Two ends instead of a distance
+
+An S-curve of the velocity ([jerk-velocity-1dof.md](jerk-velocity-1dof.md)) is this motion one derivative higher: the change of
+the velocity is the distance, the acceleration limit is `v_max` and the jerk limit is `a_max`. There the two velocities are given,
+and rounding their difference first would leave the capacity at `7e3 s` undecided. So `fastest(from, to, v_max, a_max)` takes both
+ends, and `D = |to − from|` over the reals; from rest to rest the ends are `0` and `D`. The difference is rounded once for
+the duration, a relative error of `2⁻⁵³` that the bounds below include, while the capacity is compared with the exact one.
+`k` is the size of the acceleration; the caller gives it the sign of `to − from`.
+
+`between(from, to, v_max, a_max)` is `fastest` with the inputs checked: an end that is not finite and a limit outside its range
+are `ErrorInvalidInput`. Its clause `answer` states guarantees 1 to 7 for the fastest motion and that a refusal for the duration
+means `T* > 7e3 s`; `exact` gives the answer as a function of the inputs.
+
 ## Inputs
 
 The functions require finite f64 inputs in these ranges. Range endpoints are the
@@ -73,6 +88,7 @@ binary64 encodings of the literals.
 | Input | Range |
 |---|---|
 | `D` | finite and `D ≥ 0`, including subnormals; no separate upper cap |
+| `from`, `to` | any finite values, including subnormals |
 | `v_max, a_max` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
 | `t_f` (with_duration only) | `T_LO ≤ t_f ≤ T_HI`, with `T_LO = 1e-9` and `T_HI = 7e3` |
 
@@ -95,18 +111,21 @@ accepted range, both errors, and guarantees 1 to 7 with the bounds above. It dec
 
 **One answer.** Items 1 to 7 do not say which ramp a motion of a requested duration has. So a version that starts at the full
 acceleration for half of the ramp met all of them (`D = v_max = a_max = 1`, `t_f = 2.5`: `r = 0.5`, `k = 1` instead of `r = 1`, `k = 2/3`),
-and so did one that does not move for a `D` below `2⁻⁷⁴`, where the program does
+and so did one that does not move for a `D` below `2⁻⁷⁴` and a requested duration, where the program does unless the acceleration rounds to 0
 ([the wrong programs](../tests/attacks/position/src/lib.rt)). Since 2026-12-25 a clause `exact` on `fits`, `fastest`, `with_duration` and
 `run_case` gives the result as a function of the inputs, word for word: item 8. No program changed.
 
-**What the entry point states.** A caller of `run_case` (the binary, and the [`motion`](../rattle/motion/) library)
-sees only `run_case`'s own contract, so all of the guarantees are stated there, in three clauses. `Checked` gives the
-ranges, both errors and items 1 to 4. `Least` gives the rest: for the fastest motion (`t_f = 0`), item 7 with item 6's
+**What the entry point states.** A caller of `run_case` (the binary) sees only `run_case`'s own contract, so all of the guarantees are stated there, in three clauses. `Checked` gives the
+ranges, both errors and items 1 to 4, of item 4 only `P_TOL(D)`, for the fastest motion too: so it alone would allow one that does not move
+for a `D` below `2⁻⁷⁴`. `exact` refuses that. `Least` gives the rest: for the fastest motion (`t_f = 0`), item 7 with item 6's
 least time and `t = 0` when `D = 0`; for a requested duration, item 5's margin and item 6's capacity rule; and for a
 refusal of the fastest motion for its duration, that the least time over the reals is above `7e3 s`. `exact` gives item 8. Until 2026-12-24
 `run_case` stated `Checked` alone, which any profile of the right shape satisfied, however slow: for `D = 1`,
 `v_max = a_max = 1` the profile `t = 7000, r = 1, k = 1/6999` passed. `fastest` proved the least time all along; its
 caller did not repeat it.
+
+The [`motion`](../rattle/motion/) library calls `between`, whose clause `answer` (`Between`, `Found`) states items 1 to 4 and 6 to 7 of the fastest
+motion with all of item 4, and when it is refused.
 
 ## What the functions guarantee
 
@@ -114,13 +133,13 @@ The safety proof, proved first. Comparisons of polynomials and tolerances below 
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** both functions are `#[total]`, terminate without panicking and return finite fields.
-2. **Within limits:** `0 ≤ k ≤ a_max` exactly, and `k r ≤ (1 + 10·2⁻⁵³) v_max`. The peak product
+2. **Within limits:** `0 ≤ k ≤ a_max` exactly, and `k r ≤ (1 + 8·2⁻⁵³) v_max`. The peak product
    can round above the limit when a ramp time is rounded at full acceleration. This relative
    allowance applies only to velocity, and the peak bounds the entire profile.
 3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
    When `D = 0`, `r = k = 0`, and `fastest` also has `t = 0`.
 4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D)` is `12·2⁻⁵³·D` for `D ≥ 2⁻⁷⁴` and
-   `2⁻⁷⁴` below. That it ends at
+   `2⁻⁷⁴` below. For `fastest`, `|k r (t - r) - D| ≤ 10·2⁻⁵³·D` for every `D`, and `k = a_max` when `D > 0`. That it ends at
    velocity 0 is built into the profile, which brakes for as long as it speeds up: `k r - k r = 0` in the contract holds
    for any `k` and `r`, and says nothing about the numbers returned.
    Both endpoint velocities are zero exactly.
@@ -143,7 +162,7 @@ The optimality proof is in AnTT in [the position crate](../rattle/position/NOTES
    uses the same exact capacity as item 5.
 7. **Float optimality:** `fastest` satisfies `|t - T*| ≤ 8·2⁻⁵² T* + η`, where
    `η = 2⁻¹⁰⁷⁴` accounts for absolute error under underflow. `with_duration` uses the
-   exact requested time and the feasibility rule above. The `optimal` clause of
+   exact requested time and the feasibility rule above. `Optimal` in the `found` clause of
    `fastest` pairs `Motion.IsLeast` and `Accurate` for one and the same real time.
 
 8. **The gentlest of its kind, and one answer:** for a requested duration and `D > 0`, `r` is the longest ramp,
@@ -183,6 +202,7 @@ or too many, or with a number that cannot be read stops the program with an erro
 
 ```
 in:   id position D v_max a_max 0 t_f
+      id jerk v0 vf a_max j_max 0
 out:  id ok t r k x_end v_end
       id none 0 0 0 0 0
       id ErrorInvalidInput 0 0 0 0 0
@@ -190,6 +210,9 @@ out:  id ok t r k x_end v_end
 ```
 
 `t_f = 0` dispatches to `fastest`. Any other accepted `t_f` dispatches to `with_duration`.
+A row `jerk` is a change of the velocity from `v0` to `vf`
+([jerk-velocity-1dof.md](jerk-velocity-1dof.md)): `between(v0, vf, a_max, j_max)`, with the sign of `vf - v0` given to `k`, and
+`v0 + (k*r)*(t-r)` for `x_end`.
 Only `with_duration` can return `none`. The input numbers are any binary64 values, `inf` and
 `nan` included, so that the rejections can be tested. For `ok`, compute
 `x_end = (k*r)*(t-r)` in f64 with one round-to-nearest, ties-to-even per operation

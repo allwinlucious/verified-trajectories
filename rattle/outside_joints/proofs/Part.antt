@@ -1,0 +1,50 @@
+-- The way back is a part of the whole, also after both are rounded up.
+from RattleGenerated.Prelude use ThisTarget
+mod Part ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Err, Ok, Result, Some, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_modes.types use motion-Motion, Own, Shared
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Lemmas.Words use mono
+from Rattle.motion.types use input-Error
+from Rattle.outside.specs.Lemmas.Part use part-of, word-of
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.crate.needs use motion-recovery-returns-clause-part-goal
+from Rattle.outside_joints.specs use Forward, Lasts, LastsBoth, part
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Logic use inl, inr
+from std.Path use subst, sym, ◌∙◌
+
+both : (x : sample-Shared) (l : parts-Lead) (d t : Float) → LastsBoth x l (Ok d) → l.kind ≢ 0 → O.Until l (Ok t) → value (to_bits t) ≼ value (to_bits d)
+both x l d t _ some (inl (none, _)) = absurd (some none)
+both x l d t (formed, (w, up, ew), _, _) some (inr (_, (v, back, ev))) =
+    let cases : (v ≤ w) ⊎ (w < v) = omega in
+    let later : Q0 ≼ value x.t = formed.10 in
+    let le : v ≤ w = elim cases [
+        | inl le ↦ le
+        | inr more ↦ absurd (back.2 w more (lin (up.1 & later) (reify atom) unfold follows in tt))
+      ] in
+    lin (mono v w le (omega only (up.0)) & word-of d w ew up.0 & word-of t v ev back.0) (reify atom) unfold follows in tt
+
+part-of-one : (m : motion-Motion) (l : parts-Lead) → l.kind ≢ 0 → Forward m → (d t : Float) → Lasts m l (Ok d) → O.Until l (Ok t)
+    → value (to_bits t) ≼ value (to_bits d)
+part-of-one (Own tr) l some long d t lasts back = part-of (part tr l) some long d t lasts back
+part-of-one (Shared x) l some _ d t (inr (_, lasts)) back = both x l d t lasts some back
+part-of-one (Shared x) l some _ d t (inl (none, _)) _ = absurd (some none)
+
+abbrev told : Result Float input-Error → Type 0
+told (Ok _) = ⊥
+told (Err _) = ⊤
+
+pub motion-recovery-returns-clause-part {𝓁} : motion-recovery-returns-clause-part-goal {𝓁}
+motion-recovery-returns-clause-part k = λ some long d t lasts is.
+    let m = k.args.m.now in
+    elim k.match-duration.branch [
+      | inl way ↦ part-of-one m.main m.lead some long d t lasts (subst (O.Until m.lead) (sym way.value-is ∙ is) way.until.ensures.value)
+      | inr way ↦ absurd (subst told (sym way.value-is ∙ is) tt)
+    ]

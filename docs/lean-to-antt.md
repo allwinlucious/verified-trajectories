@@ -75,10 +75,10 @@ duration. Together with minimality this gives Lean’s equivalence.
 `Feasible` also relates the time test to the distance capacity `c`.
 The time from `fastest` has error at most `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
 On the input side, Lean's `0 ≤ D`, `0 < vMax` and `0 < aMax` become
-`specs.Inputs d v a`, required by `fastest`: `d` is finite and at least
-zero, and `v` and `a` lie between a positive lower bound and an upper
-bound. `fastest` answers a motion longer than `7e3 s` with an error, so
-`optimal` speaks about the returned profile (`specs.OnOk1`).
+`specs.Limit v` and `specs.Limit a`, a positive lower bound and an upper
+bound, and `D` is the size of the difference of two finite ends, so it is
+never negative. A motion longer than `7e3 s` gets an error, and then
+`Found` says that `T*` is longer.
 
 [lean/Trajectories/Position1D.lean:261-262](../lean/Trajectories/Position1D.lean#L261-L262)
 
@@ -121,7 +121,7 @@ Feasible d v a best t c = IsLeast d v a best
     × (best ≤ t → d ≤ c) × (d ≤ c → best ≤ t)
 ```
 
-[rattle/position/specs/Lib.antt:162-174](../rattle/position/specs/Lib.antt#L162-L174)
+[rattle/position/specs/Lib.antt:166-178](../rattle/position/specs/Lib.antt#L166-L178)
 
 ```antt
 abbrev pub tolerance : ℚ
@@ -130,40 +130,51 @@ tolerance = 8 // (2 ^ 52)
 abbrev pub Accurate : ℝ → Float → Type 0
 Accurate best t = R.abs (real t -ℝ best) ≤ℝ rat tolerance *ℝ best +ℝ rat (1 // (2 ^ 1074))
 
-abbrev pub Optimal : Float → Float → Float → Float → Type 1
-Optimal d v a t = (best : ℝ) × Motion.Exact (real d) (real v) (real a) best
-    × Motion.IsLeast (real d) (real v) (real a) best × Accurate best t
+abbrev pub Optimal : ℚ → Float → Float → Float → Type 1
+Optimal D v a t = (best : ℝ) × Motion.Exact (rat D) (real v) (real a) best
+    × Motion.IsLeast (rat D) (real v) (real a) best × Accurate best t
 
-abbrev pub RealFeasibility : Float → Float → Float → Float → Type 1
-RealFeasibility t d v a = (best : ℝ) × Motion.Exact (real d) (real v) (real a) best
-    × Motion.Feasible (real d) (real v) (real a) best (real t) (rat (Capacity t v a))
+abbrev pub RealFeasibility : Float → ℚ → Float → Float → Type 1
+RealFeasibility t D v a = (best : ℝ) × Motion.Exact (rat D) (real v) (real a) best
+    × Motion.Feasible (rat D) (real v) (real a) best (real t) (rat (Capacity t v a))
 ```
 
-[rattle/position/src/motion.rt:94-94](../rattle/position/src/motion.rt#L94-L94)
+[rattle/position/specs/Lib.antt:182-192](../rattle/position/specs/Lib.antt#L182-L192)
+
+```antt
+-- A profile is returned exactly when the fastest motion lasts at most t_hi.
+abbrev pub Found : ℚ → Float → Float → Result Profile motion-Error → Type 1
+Found D v a (Ok p) = (D ≤ Capacity t_hi v a) × Finite p × Limits v a p × Timing p × Covers D a p × Optimal D v a p.0
+Found D v a (Err e) = (e ≡ TrajectoryDuration) × (Capacity t_hi v a < D) × RealFeasibility t_hi D v a
+
+-- From one end to the other, for any arguments.
+abbrev pub Between : Float → Float → Float → Float → Result Profile motion-Error → Type 1
+Between from-end to-end v a (Ok p) = Ends from-end to-end v a × Found (change from-end to-end) v a (Ok p)
+Between from-end to-end v a (Err TrajectoryDuration) =
+    Ends from-end to-end v a × Found (change from-end to-end) v a (Err TrajectoryDuration)
+Between from-end to-end v a (Err InvalidInput) = Lift (¬ (Ends from-end to-end v a))
+```
+
+[rattle/position/src/motion.rt:111-111](../rattle/position/src/motion.rt#L111-L111)
 
 ```rt
-    ensures optimal { specs.OnOk1 (λ p. specs.Optimal d v a p.0) result }
+    ensures found { specs.Found (specs.change from to) v a result }
 ```
 
-[rattle/position/src/motion.rt:136-136](../rattle/position/src/motion.rt#L136-L136)
+[rattle/position/src/motion.rt:171-171](../rattle/position/src/motion.rt#L171-L171)
 
 ```rt
-    ensures real_feasibility { specs.RealFeasibility t d v a }
+    ensures real_feasibility { specs.RealFeasibility t (val d) v a }
 ```
 
-## scurve
+### An S-curve of the velocity
 
-Lean integrates acceleration to get the velocity change. AnTT bounds
-acceleration increments by the jerk limit. A straight line above the
-acceleration bounds the velocity gain by the area under that line.
-Negative weights give the lower bound. The last two clauses of `IsLeast`
-give both directions of `exists_changes_iff`. The duration from `fastest`
-has error at most `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
-`fastest` may also refuse, and then `T*` exceeds 7000 s.
-On the input side, Lean's `0 ≤ dv` needs no separate hypothesis because
-`Optimal` uses `change v0 vf = abs (val vf - val v0)` as its `dv`, and
-`0 < aMax` and `0 < jMax` become the positive lower bound in the `Limit`
-ranges in `specs.Inputs`, required by `fastest`.
+Lean proves this one apart, with acceleration for velocity and jerk for
+acceleration, and integrates the acceleration to get the change of velocity.
+In AnTT it is the same `Motion.Moves`: `x` is the velocity, `u` the
+acceleration, `v` its limit and `a` the jerk limit. The caller gives both
+velocities, and `change` is the size of their difference, so Lean's `0 ≤ dv`
+needs no hypothesis.
 
 [lean/Trajectories/Jerk1D.lean:41-42](../lean/Trajectories/Jerk1D.lean#L41-L42)
 
@@ -179,64 +190,10 @@ theorem exists_changes_iff (hdv : 0 ≤ dv) (ha : 0 < aMax) (hj : 0 < jMax) :
     (∃ a, Changes dv aMax jMax T a) ↔ tStar dv aMax jMax ≤ T :=
 ```
 
-[rattle/scurve/specs/Motion.antt:8-32](../rattle/scurve/specs/Motion.antt#L8-L32)
-
-```antt
-abbrev pub Accurate : ℝ → ℝ → Type 0
-Accurate best t = abs (t - best) ≤ rat (8 // (2 ^ 52)) * best + rat (1 // (2 ^ 1074))
-
--- Comparison with affine functions on every subinterval. Negative weights give lower bounds.
-abbrev pub Step : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
-Step a j f v x y =
-    (neg a ≤ f x) × (f x ≤ a)
-    × (neg (j * (y - x)) ≤ f y - f x) × (f y - f x ≤ j * (y - x))
-    × ((w m b : ℝ) → ((s : ℝ) → x ≤ s → s ≤ y → w * f s ≤ m * s + b)
-        → w * (v y - v x) ≤ (y - x) * (½ * m * (x + y) + b))
-
-abbrev pub Segment : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
-Segment a j f v l h =
-    (x y : ℝ) → l ≤ x → x ≤ y → y ≤ h → Step a j f v x y
-
-abbrev pub Changes : ℝ → ℝ → ℝ → ℝ → Type 1
-Changes d a j t =
-    (f v : ℝ → ℝ) × (𝟘 ≤ t) × (f 𝟘 ≡ 𝟘) × (f t ≡ 𝟘)
-    × (v t - v 𝟘 ≡ d) × Segment a j f v 𝟘 t
-
-abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → Type 1
-IsLeast d a j best =
-    Changes d a j best
-    × ((t : ℝ) → Changes d a j t → best ≤ t)
-    × ((t : ℝ) → best ≤ t → Changes d a j t)
-```
-
-[rattle/scurve/specs/Lib.antt:83-84](../rattle/scurve/specs/Lib.antt#L83-L84)
-
-```antt
-abbrev pub Least : Float → Float → Float → Float → ℝ → Type 1
-Least v0 vf a j best = Motion.IsLeast (rat (change v0 vf)) (rat (val a)) (rat (val j)) best
-```
-
-[rattle/scurve/specs/Lib.antt:128-131](../rattle/scurve/specs/Lib.antt#L128-L131)
-
-```antt
-abbrev pub Optimal : Float → Float → Float → Float → Float → Type 1
-Optimal v0 vf a j t =
-    (best : ℝ) × Least v0 vf a j best × Motion.Accurate best (rat (val t))
-    × (change v0 vf ≤ capacity t_hi a j)
-```
-
-[rattle/scurve/specs/Lib.antt:139-141](../rattle/scurve/specs/Lib.antt#L139-L141)
-
-```antt
-abbrev pub OptimalResult : Float → Float → Float → Float → Result (Float × Float × Float) motion-Error → Type 1
-OptimalResult v0 vf a j (Ok p) = Optimal v0 vf a j p.0
-OptimalResult v0 vf a j (Err e) = Refused v0 vf a j e
-```
-
-[rattle/scurve/src/motion.rt:191-191](../rattle/scurve/src/motion.rt#L191-L191)
+[rattle/position/src/motion.rt:153-153](../rattle/position/src/motion.rt#L153-L153)
 
 ```rt
-    ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
+    ensures answer { specs.Between from to v a result }
 ```
 
 ## position_jerk
@@ -769,7 +726,7 @@ minimum of the finite set of signed envelope contacts.
 The theorem's hypotheses are the `variable … include` lines above it: positive limits `V`, `A`, `J`; `|v0|, |vf| ≤ V`;
 `|a0|, |af| ≤ A`; and the two directional conditions, `|v0 + a0·|a0|/(2J)| ≤ V` and `|vf − af·|af|/(2J)| ≤ V`.
 
-[lean/Trajectories/PositionJerkGeneral1D.lean:531-534](../lean/Trajectories/PositionJerkGeneral1D.lean#L531-L534)
+[lean/Trajectories/PositionJerkGeneral1D.lean:364-367](../lean/Trajectories/PositionJerkGeneral1D.lean#L364-L367)
 
 ```lean
 theorem closed_isLeast :

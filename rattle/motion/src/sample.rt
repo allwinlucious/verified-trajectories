@@ -25,7 +25,8 @@ ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probe as trie
 #[repr(C)]
 pub struct Trajectory {
     /// Which solver's phases these words are: 0 velocity, 1 velocity_state, 2 position_state,
-    /// 3 position_jerk_general, 4 position_jerk and position_jerk_state, 5 position, 6 scurve.
+    /// 3 position_jerk_general, 4 position_jerk and position_jerk_state, 5 position, 6 position between two
+    /// velocities.
     pub row: u32,
     /// Whether the solver solved the mirrored move: 0 or 1.
     pub flip: u32,
@@ -397,7 +398,7 @@ pub fn phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: 
 
 // The sum of the seven phase lengths, j·T, written into `out`.
 #[total]
-pub(crate) fn summed(out: &mut F, tr: &Trajectory, work: &mut u64)
+pub fn summed(out: &mut F, tr: &Trajectory, work: &mut u64)
     ensures { out.new.0 ≡ specs.length-of tr.now }
     ensures size { out.new.1 ≤ 30072 }
     ensures reach { (out.new.2 ≤ 34) × (out.new.3 ≤ 42) }
@@ -578,7 +579,7 @@ pub fn initial(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, s0: &mut
 fn walk(a: &mut F, w: &mut F, q: &mut F, left: &mut F, tr: &Trajectory, j: &F, t: &F,
         k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, work: &mut u64) -> bool
     requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
-    requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
     ensures { specs.walk-is a.new.0 w.new.0 q.new.0 left.new.0 result (specs.walked tr.now t.now.0) }
     ensures size {
         (a.new.1 ≤ 2199023255552) × (w.new.1 ≤ 2199023255552) × (q.new.1 ≤ 2199023255552) × (left.new.1 ≤ 2199023255552)
@@ -587,7 +588,7 @@ fn walk(a: &mut F, w: &mut F, q: &mut F, left: &mut F, tr: &Trajectory, j: &F, t
         (a.new.2 ≤ 34) × (a.new.3 ≤ 51) × (w.new.2 ≤ 69) × (w.new.3 ≤ 102) × (q.new.2 ≤ 103) × (q.new.3 ≤ 153)
         × (left.new.2 ≤ 34) × (left.new.3 ≤ 43)
     }
-    ensures steps { work.new ≤ work.old + 514481 }
+    ensures steps { work.new ≤ work.old + 514481 + 40 * (t.now.3 - 18) }
     ensures least { specs.counted work.old 1 ≤ work.new }
 {
     let mut ba = blank();
@@ -615,19 +616,20 @@ fn walk(a: &mut F, w: &mut F, q: &mut F, left: &mut F, tr: &Trajectory, j: &F, t
 }
 
 // The exact state at the time t ≥ 0, written into a, w and q: within the motion, at its start, or on
-// the target that is held after it. All the scratch space of the walk is made here, once: sixteen
-// numbers with those of `walk`, on the stack, and none of them is copied.
+// the target that is held after it. All the scratch space of the walk is made here, once: seventeen
+// numbers with those of `walk`, on the stack, and none of them is copied. The time may have a limb more
+// than k · δ: a motion in two parts (the crate `outside`) takes the length of the first part off.
 #[total]
-pub(crate) fn at(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, t: &F, work: &mut u64)
+pub fn at(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, t: &F, work: &mut u64)
     requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
-    requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
+    requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
     ensures { specs.state-is a.new.0 w.new.0 q.new.0 (specs.exact tr.now t.now.0) }
     ensures size { (a.new.1 ≤ 1125899906842624) × (w.new.1 ≤ 1125899906842624) × (q.new.1 ≤ 1125899906842624) }
     ensures reach {
         (a.new.2 ≤ 34) × (a.new.3 ≤ 52) × (w.new.2 ≤ 69) × (w.new.3 ≤ 104)
         × (q.new.2 ≤ 103) × (q.new.3 ≤ 156)
     }
-    ensures steps { work.new ≤ work.old + 590285 }
+    ensures steps { work.new ≤ work.old + 590285 + 100 * (t.now.3 - 18) }
     ensures least { specs.counted work.old 1 ≤ work.new }
 {
     let mut left = blank();
@@ -755,7 +757,7 @@ fn search(m: &F, y: &F, guess: u64, step: u64, lo: u64, hi: u64, d: &mut F, p: &
 
 // The same word, found from a guess, and the number of words tried.
 #[total]
-fn below(m: &F, y: &F, lo: u64, hi: u64, d: &mut F, p: &mut F, work: &mut u64) -> (u64, u64)
+pub fn below(m: &F, y: &F, lo: u64, hi: u64, d: &mut F, p: &mut F, work: &mut u64) -> (u64, u64)
     requires { (lo < hi) × (hi ≤ 9218868437227405312) }
     requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
     requires reach { (y.now.2 ≤ 60) × (y.now.3 ≤ 60) }

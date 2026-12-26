@@ -41,15 +41,22 @@ class _Phases(ctypes.Structure):
     _fields_ = [("count", ctypes.c_uint64), ("phases", _Phase * 18)]
 
 
+def _ask(name, raw, *rest):
+    """The call, which refuses a motion that begins with a way back into its limits."""
+    if raw.lead:
+        raise InvalidInput(f"{name}: the motion starts outside its limits, and this is answered only for one that starts within them")
+    _call(name, raw, *rest)
+
+
 def phases(name, raw):
     out = _Phases()
-    _call(name, raw, ctypes.byref(out))
+    _ask(name, raw, ctypes.byref(out))
     return [Phase(*(getattr(phase, field) for field in Phase._fields)) for phase in out.phases[:out.count]]
 
 
 def extrema(name, raw):
     out = _Range()
-    _call(name, raw, ctypes.byref(out))
+    _ask(name, raw, ctypes.byref(out))
     return Extrema(*(getattr(out, field) for field in Extrema._fields))
 
 
@@ -57,7 +64,7 @@ def first_time(name, raw, what, value, after):
     """The answer of the function `name` for `value`, which an error calls `what`."""
     value, start, out = _number(what, value), _number("after", after), _Instant()
     try:
-        _call(name, raw, value, start, ctypes.byref(out))
+        _ask(name, raw, value, start, ctypes.byref(out))
     except InvalidInput:
         if not math.isfinite(value):
             raise InvalidInput(f"{what} is a finite number, not {value!r}") from None

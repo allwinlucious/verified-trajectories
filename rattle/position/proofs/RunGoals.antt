@@ -17,51 +17,32 @@ from Rattle.position.crate.needs use
     motion-run_case-returns-then-t-eq0-clause-least-goal,
     motion-run_case-returns-then-t-gt-clause-least-goal,
     motion-run_case-returns-then-not-fits-clause-least-goal,
-    motion-run_case-returns-clause-least-goal
-from Rattle.position.crate.proofs.Arithmetic use eq-zero, le-true, le-false, lt-true, lt-false, not-zero, zero-val
+    motion-run_case-returns-clause-least-goal,
+    motion-run_case-fits-requires-clause-ends-goal,
+    motion-between-returns-then-not-is_finite-a-clause-answer-goal,
+    motion-between-fastest-requires-goal,
+    motion-between-returns-clause-answer-goal
+from Rattle.position.crate.proofs.Arithmetic use and-true, both, eq-zero, le-true, le-false, le-holds, lt-true, lt-false,
+    lt-holds, not-zero, unrounded, whole, zero-val
+from Rattle.position.crate.proofs.FixedGoals use covered
 from Rattle.position.crate.proofs.Fast use hi-duration
-from Rattle.position.specs use Accepted, Capacity, Checked, Decision, Duration, Feasibility, Finite, Limits, Reaches, Timing, ZeroDistance,
-    Inputs, OnOk, OnOk1, Least, Optimal, RealFeasibility,
-    Request, l_hi, l_lo, t_hi, t_lo, zero
+from Rattle.position.specs use Accepted, Capacity, Between, Checked, Covers, Duration, Ends, Feasibility, Fastest, Found, Limit,
+    Inputs, Least, P_TOL, Reaches, change, Optimal, RealFeasibility,
+    Request, l_hi, l_lo, t_hi, t_lo, unit, zero
+from Rattle.position.types use motion-Error, InvalidInput, TrajectoryDuration
+from RattleGenerated.Prelude use Err, Ok, Result
 from RattleFloats.Ieee use Float
 use RattleFloats.Ieee as F
 from RattleFloats.Value use IsFinite, val
-from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
-from reals.Rational.Rat use ℚ, 𝟘, ◌<◌, ◌≤◌
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌//◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from native.Rat use ≤_dec
 from std.Bool use Bool, false, true, ◌&&◌, true≢false, false≢true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
-
--- ---- What the comparisons say
-
-both : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
-both true true _ = (refl, refl)
-both true false e = absurd (false≢true e)
-both false _ e = absurd (false≢true e)
-
-and-true : (x y : Bool) → x ≡ true → y ≡ true → (x && y) ≡ true
-and-true true true _ _ = refl
-and-true true false _ e = absurd (false≢true e)
-and-true false _ e _ = absurd (false≢true e)
-
-decide : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
-decide true = inl refl
-decide false = inr refl
-
-le-holds : (x y : Float) → IsFinite x → IsFinite y → val x ≤ val y → F.le x y ≡ true
-le-holds x y X Y h = elim (decide (F.le x y)) [
-  | inl hit ↦ hit
-  | inr miss ↦ absurd (lin (h & le-false x y X Y miss) (reify atom) unfold follows in tt)
-]
-
-lt-holds : (x y : Float) → IsFinite x → IsFinite y → val x < val y → F.lt x y ≡ true
-lt-holds x y X Y h = elim (decide (F.lt x y)) [
-  | inl hit ↦ hit
-  | inr miss ↦ absurd (lin (h & lt-false x y X Y miss) (reify atom) unfold follows in tt)
-]
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
 
 finite-flag : (x : Float) → IsFinite x → is_finite x ≡ true
 finite-flag (F.fin _ _ _) _ = refl
@@ -133,7 +114,55 @@ motion-run_case-returns-then-not-d-a-clause-checked h R =
 pub motion-run_case-fastest-requires {𝓁} : motion-run_case-fastest-requires-goal {𝓁}
 motion-run_case-fastest-requires h =
     let a = h.args in
-    checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is
+    let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
+    (tt, I.0.0, I.1, I.2)
+
+-- The fastest motion over d, from 0 to d.
+found-is : (d v a : Float) (r : Result (Float × Float × Float) motion-Error) → Inputs d v a
+    → Found (change zero d) v a r → Found (val d) v a r
+found-is d v a r I h = subst (λ D. Found D v a r) (whole d I.0.1) h
+
+-- Ten roundings are within the bound that a requested duration keeps too.
+reaches : (d v a : Float) (p : Float × Float × Float) → Inputs d v a → Covers (val d) a p → Reaches d p
+reaches d v a p I h =
+    let under : abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d) < P_TOL d = elim (≤_dec (1 // (2 ^ 74)) (val d))
+        as (λ test. abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d)
+              < (elim test [ inl _ ↦ nat 12 * unit * val d | inr _ ↦ 1 // (2 ^ 74) ])) [
+      | inl big ↦ lin (h.0 & big) (reify atom) unfold follows in tt
+      | inr small ↦ lin (h.0 & small & I.0.1) (reify atom) unfold follows in tt
+    ] in
+    (under, ring (reify atom) unfold alike in tt)
+
+fastest-is : (d v a : Float) (p : Float × Float × Float) → Inputs d v a → Found (val d) v a (Ok p) → Fastest d v a p
+fastest-is d v a p I (_, finite, limits, timing, covers, _) =
+    (finite, limits, timing, reaches d v a p I covers,
+     λ none. let is = covers.2 none in (ap (λ q. val q.1) is ∙ zero-val, ap (λ q. val q.2) is ∙ zero-val))
+
+-- The answer to a request of 0 is the fastest motion, or its error.
+abbrev given : Result (Float × Float × Float) motion-Error → Result (Option (Float × Float × Float)) motion-Error
+given (Ok p) = Ok (some p)
+given (Err e) = Err e
+
+-- What `found` says of an answer, as the entry point states it for a request of 0.
+fastest-checked : (d v a t : Float) (r : Result (Float × Float × Float) motion-Error) → Inputs d v a → IsFinite t
+    → val t ≡ 𝟘 → Found (change zero d) v a r → Checked d v a t (given r)
+fastest-checked d v a t (Ok p) I T still h =
+    let G : Found (val d) v a (Ok p) = found-is d v a (Ok p) I h in
+    (I, G.0, inl (still, fastest-is d v a p I G))
+fastest-checked d v a t (Err e) I T still h =
+    let G : Found (val d) v a (Err e) = found-is d v a (Err e) I h in
+    let goal : Checked d v a t (Err TrajectoryDuration) = ((I, (T, inl still)), inl G.1) in
+    subst (λ e. Checked d v a t (Err e)) (sym G.0) goal
+
+fastest-least : (d v a t : Float) (r : Result (Float × Float × Float) motion-Error) → Inputs d v a
+    → val t ≡ 𝟘 → Found (change zero d) v a r → Least d v a t (given r)
+fastest-least d v a t (Ok p) I still h =
+    let G : Found (val d) v a (Ok p) = found-is d v a (Ok p) I h in
+    inl (still, (λ none. ap (λ q. val q.0) (G.4.2 none) ∙ zero-val), G.5)
+fastest-least d v a t (Err e) I still h =
+    let G : Found (val d) v a (Err e) = found-is d v a (Err e) I h in
+    let goal : Least d v a t (Err TrajectoryDuration) = λ _. G.2 in
+    subst (λ e. Least d v a t (Err e)) (sym G.0) goal
 
 eq-zero-finite : (t : Float) → F.eq t zero ≡ true → IsFinite t
 eq-zero-finite (F.fin _ _ _) _ = tt
@@ -148,24 +177,11 @@ motion-run_case-returns-then-t-eq0-clause-checked h =
     let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
     let T = eq-zero-finite a.t h.if-t-eq0.is in
     let still = eq-zero a.t T h.if-t-eq0.is in
-    let F = h.fastest.ensures in
+    let F = h.fastest.ensures.found in
+    let all = fastest-checked a.d a.v a.a a.t h.fastest.result I T still F in
     elim h.match-fastest.branch [
-      | inl way ↦
-          let is = way.in-Ok.is in
-          let p = way.in-Ok.field-0 in
-          rw way.value-is (I, subst (λ r. Decision a.d a.v a.a r) is F.decision, inl (still,
-              (subst (λ r. OnOk (λ q. Finite q) r) is F.finite,
-               subst (λ r. OnOk (λ q. Limits a.v a.a q) r) is F.limits,
-               subst (λ r. OnOk (λ q. Timing q) r) is F.duration,
-               subst (λ r. OnOk (λ q. Reaches a.d q) r) is F.reaches,
-               (subst (λ r. OnOk (λ q. ZeroDistance a.d q × (val a.d ≡ 𝟘 → val q.0 ≡ 𝟘)) r)
-                   is F.zero_distance).0)))
-      | inr way ↦
-          let why = subst (λ r. Decision a.d a.v a.a r) way.in-Err.is F.decision in
-          let goal : Checked a.d a.v a.a a.t
-              (RattleGenerated.Prelude.Err Rattle.position.types.TrajectoryDuration) =
-            ((I, (T, inl still)), inl why.1) in
-          rw way.value-is (subst (λ e. Checked a.d a.v a.a a.t (RattleGenerated.Prelude.Err e)) (sym why.0) goal)
+      | inl way ↦ rw way.value-is (subst (λ r. Checked a.d a.v a.a a.t (given r)) way.in-Ok.is all)
+      | inr way ↦ rw way.value-is (subst (λ r. Checked a.d a.v a.a a.t (given r)) way.in-Err.is all)
     ]
 
 pub motion-run_case-returns-then-not-t-is_finite-clause-checked {𝓁}
@@ -216,13 +232,19 @@ motion-run_case-returns-clause-checked h =
     let T = admitted a.t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
     let D : Duration a.t = (T.0, T.1, lt-false t_hi a.t tt T.0 h.if-t-gt.is) in
     let W = h.with_duration.ensures in
-    let long = h.fits.ensures.value.0 h.if-not-fits.is in
+    let long = covered a.d I.0.1 _ (h.fits.ensures.value.0 h.if-not-fits.is) in
     answered a.d a.v a.a a.t h.with_duration.result I D long W.accepted W.feasible
 
 pub motion-run_case-fits-requires-clause-inputs {𝓁} : motion-run_case-fits-requires-clause-inputs-goal {𝓁}
 motion-run_case-fits-requires-clause-inputs h =
     let a = h.args in
-    checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is
+    let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
+    (unrounded a.d I.0.0 I.0.1, I.1, I.2)
+
+pub motion-run_case-fits-requires-clause-ends {𝓁} : motion-run_case-fits-requires-clause-ends-goal {𝓁}
+motion-run_case-fits-requires-clause-ends h =
+    let a = h.args in
+    (tt, (checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is).0.0)
 
 pub motion-run_case-fits-requires-clause-duration {𝓁} : motion-run_case-fits-requires-clause-duration-goal {𝓁}
 motion-run_case-fits-requires-clause-duration _ = hi-duration
@@ -233,12 +255,12 @@ motion-run_case-returns-then-not-fits-clause-checked h =
     let a = h.args in
     let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
     let T = admitted a.t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
-    ((I, (T.0, inr T.1)), inl (h.fits.ensures.value.1 h.if-not-fits.is))
+    ((I, (T.0, inr T.1)), inl (lin (h.fits.ensures.value.1 h.if-not-fits.is & whole a.d I.0.1) (reify atom) unfold follows in tt))
 
 -- ---- The least time (clause `least`)
 
 least-answered : (d v a t : Float) → (o : Option (Float × Float × Float)) → Duration t
-    → Feasibility t d v a o → RealFeasibility t d v a → Least d v a t (RattleGenerated.Prelude.Ok o)
+    → Feasibility t d v a o → RealFeasibility t (val d) v a → Least d v a t (RattleGenerated.Prelude.Ok o)
 least-answered d v a t none D F R = R
 least-answered d v a t (some p) D F R = inr (D, F, R)
 
@@ -248,20 +270,12 @@ motion-run_case-returns-then-t-eq0-clause-least h =
     let a = h.args in
     let T = eq-zero-finite a.t h.if-t-eq0.is in
     let still = eq-zero a.t T h.if-t-eq0.is in
-    let F = h.fastest.ensures in
+    let F = h.fastest.ensures.found in
+    let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
+    let all = fastest-least a.d a.v a.a a.t h.fastest.result I still F in
     elim h.match-fastest.branch [
-      | inl way ↦
-          let is = way.in-Ok.is in
-          rw way.value-is (inl (still,
-              (subst (λ r. OnOk (λ q. ZeroDistance a.d q × (val a.d ≡ 𝟘 → val q.0 ≡ 𝟘)) r)
-                  is F.zero_distance).1,
-              subst (λ r. OnOk1 (λ q. Optimal a.d a.v a.a q.0) r) is F.optimal))
-      | inr way ↦
-          let why = subst (λ r. Decision a.d a.v a.a r) way.in-Err.is F.decision in
-          let goal : Least a.d a.v a.a a.t
-              (RattleGenerated.Prelude.Err Rattle.position.types.TrajectoryDuration) =
-            λ _. F.real_duration in
-          rw way.value-is (subst (λ e. Least a.d a.v a.a a.t (RattleGenerated.Prelude.Err e)) (sym why.0) goal)
+      | inl way ↦ rw way.value-is (subst (λ r. Least a.d a.v a.a a.t (given r)) way.in-Ok.is all)
+      | inr way ↦ rw way.value-is (subst (λ r. Least a.d a.v a.a a.t (given r)) way.in-Err.is all)
     ]
 
 pub motion-run_case-returns-then-t-gt-clause-least {𝓁}
@@ -285,3 +299,46 @@ motion-run_case-returns-clause-least h =
     let D : Duration a.t = (T.0, T.1, lt-false t_hi a.t tt T.0 h.if-t-gt.is) in
     let W = h.with_duration.ensures in
     least-answered a.d a.v a.a a.t h.with_duration.result D W.feasible W.real_feasibility
+
+-- ---- `between`
+
+abbrev inside : Float → Float → Bool → Bool → Bool
+inside v a from-ok to-ok =
+    (((((from-ok && to-ok) && (F.le l_lo v)) && (F.lt v l_hi)) && (F.le l_lo a)) && (F.lt a l_hi))
+
+ended : (from-end to-end v a : Float) (x y : Bool) → x ≡ is_finite from-end → y ≡ is_finite to-end
+    → inside v a x y ≡ true → Ends from-end to-end v a
+ended from-end to-end v a x y ex ey h =
+    let p5 = both _ _ h in
+    let p4 = both _ _ p5.0 in
+    let p3 = both _ _ p4.0 in
+    let p2 = both _ _ p3.0 in
+    let p1 = both _ _ p2.0 in
+    (flag-finite _ (sym ex ∙ p1.0), flag-finite _ (sym ey ∙ p1.1), within v p2.1 p3.1, within a p4.1 p5.1)
+
+pub motion-between-returns-then-not-is_finite-a-clause-answer {𝓁}
+    : motion-between-returns-then-not-is_finite-a-clause-answer-goal {𝓁}
+motion-between-returns-then-not-is_finite-a-clause-answer h = record { lower = λ E.
+    let (X, Y, V, A) = E in
+    let hit = and-true _ _ (and-true _ _ (and-true _ _ (and-true _ _ (and-true _ _
+        (h.is_finite.ensures.value ∙ finite-flag _ X) (h.is_finite-2.ensures.value ∙ finite-flag _ Y))
+        (le-holds l_lo _ tt V.0 V.1)) (lt-holds _ l_hi V.0 tt V.2)) (le-holds l_lo _ tt A.0 A.1)) (lt-holds _ l_hi A.0 tt A.2) in
+    true≢false (sym hit ∙ h.if-not-is_finite-a.is) }
+
+pub motion-between-fastest-requires {𝓁} : motion-between-fastest-requires-goal {𝓁}
+motion-between-fastest-requires h =
+    ended _ _ _ _ _ _ h.is_finite.ensures.value h.is_finite-2.ensures.value h.if-not-is_finite-a.is
+
+handed : (from-end to-end v a : Float) (r : Result (Float × Float × Float) motion-Error) → Ends from-end to-end v a
+    → Found (change from-end to-end) v a r → Between from-end to-end v a r
+handed _ _ _ _ (Ok _) E h = (E, h)
+handed _ _ _ _ (Err TrajectoryDuration) E h = (E, h)
+handed _ _ _ _ (Err InvalidInput) E h = absurd (not-that h.0)
+  where
+    not-that : InvalidInput ≡ TrajectoryDuration → ⊥
+    not-that e = grind_qf
+
+pub motion-between-returns-clause-answer {𝓁} : motion-between-returns-clause-answer-goal {𝓁}
+motion-between-returns-clause-answer h =
+    handed _ _ _ _ _ (ended _ _ _ _ _ _ h.is_finite.ensures.value h.is_finite-2.ensures.value h.if-not-is_finite-a.is)
+      h.fastest.ensures.found

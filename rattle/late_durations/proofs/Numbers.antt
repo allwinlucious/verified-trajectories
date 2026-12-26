@@ -1,0 +1,111 @@
+-- The numbered common times: a later number is a later time, and what one refused time says of all numbers before the next.
+from Prim.Native.Nat use ◌^◌
+from Rattle.durations.specs use Cycle, First, lasting, Next, Up
+from Rattle.late_durations.specs use Allowed, All-able, At, Before, exact, last, Nothing, Paced, Stuck, value
+from Rattle.late_durations.types use plan-Late
+from Rattle.motion.specs.Lemmas.Words use either, mono
+from RattleFloats.Proofs.Fractions use //_mono
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use List, None, Option, Some, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from reals.Rational.Rat use ℚ, 𝟘, leb, ◌//◌, ◌*◌ as ◌⊠◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+least-cycle : 𝟘 ≼ 4722366482869645 // (2 ^ 72)
+unfolding ◌//◌ leb ◌≼◌
+least-cycle = tt
+
+seven : value last ≼ 7000 // 1
+unfolding ◌//◌ leb ◌≼◌
+seven = tt
+
+grow : (c k n : ℕ) → Cycle c → k ≤ n → lasting k c ≼ lasting n c
+grow c k n ok h =
+    let c0 : 𝟘 ≼ value c = lin (least-cycle & ok.1) (reify atom) unfold follows in tt in
+    lin (//_mono k n 1 h ✕ c0) (reify atom) unfold follows in tt
+
+pub at-top : (g : Option ℕ) (k t : ℕ) → At g k t → t ≤ last
+at-top None k t here = here.1
+at-top (Some c) k t here = here.0
+
+-- A word whose number reaches x is not before the word of x.
+up-least : (x : ℚ) (s t : ℕ) → Up x s → x ≼ value t → t ≤ last → s ≤ t
+up-least x s t (top, _, inl none) le ht = omega only (none)
+up-least x s t (top, _, inr over) le ht = elim (either s t) [
+    | inl yes' ↦ yes'
+    | inr more ↦ absurd (over (lin (le & mono t (s - 1) (omega only (more)) (omega only (top))) (reify atom) unfold follows in tt))
+  ]
+
+pub at-order : (g : Option ℕ) (i j s t : ℕ) → Paced g → i ≤ j → At g i s → At g j t → s ≤ t
+at-order None i j s t ok h x y = omega only (h, x.0, y.0)
+at-order (Some c) i j s t ok h x y = up-least (lasting i c) s t x (lin (grow c i j ok h & y.1) (reify atom) unfold follows in tt) y.0
+
+-- The numbers before the next one last to a word before n.
+pub at-before : (g : Option ℕ) (n i j s : ℕ) → Paced g → 0 < n → n ≤ last → Next g n i → j < i → At g j s → s < n
+at-before None n i j s ok some top next less x = omega only (next, less, x.0)
+at-before (Some c) n i j s ok some top (_, (_, low, _)) less x =
+    let h = up-least (lasting j c) s (n - 1) x (lin (grow c j (i - 1) ok (omega only (less)) & low) (reify atom) unfold follows in tt) (omega only (top)) in
+    omega only (h, some)
+
+pub at-next : (g : Option ℕ) (n i s : ℕ) → Paced g → 0 < n → n ≤ last → Next g n i → At g i s → n ≤ s
+at-next None n i s ok some top next x = omega only (next, x.0)
+at-next (Some c) n i s ok some top (_, (_, _, over)) x = elim (either n s) [
+    | inl yes' ↦ yes'
+    | inr less ↦ absurd (over (lin (x.1 & mono s (n - 1) (omega only (less)) (omega only (top))) (reify atom) unfold follows in tt))
+  ]
+
+pub number-next : (g : Option ℕ) (k t n i : ℕ) → Paced g → At g k t → t < n → n ≤ last → Next g n i → k ≤ i
+number-next None k t n i ok x up top next = omega only (x.0, up, next)
+number-next (Some c) k t n i ok x up top (_, (_, _, over)) = elim (either k i) [
+    | inl yes' ↦ yes'
+    | inr less ↦ absurd (over (lin (grow c i k ok (omega only (less)) & x.1 & mono t (n - 1) (omega only (up)) (omega only (top))) (reify atom) unfold follows in tt))
+  ]
+
+pub exact-order : (g : Option ℕ) (k i : ℕ) → Paced g → k ≤ i → Allowed g i → exact g k ≼ exact g i
+exact-order None k i ok h top = mono k i h (omega only (top))
+exact-order (Some c) k i ok h top = grow c k i ok h
+
+pub allowed-before : (g : Option ℕ) (k j : ℕ) → Paced g → ¬ (Allowed g k) → Allowed g j → j < k
+allowed-before None k j ok no' yes' = elim (either k j) [
+    | inr less ↦ less
+    | inl more ↦ absurd (no' (omega only (more, yes')))
+  ]
+allowed-before (Some c) k j ok no' yes' = elim (either k j) [
+    | inr less ↦ less
+    | inl more ↦ absurd (no' (lin (grow c k j ok more & yes') (reify atom) unfold follows in tt))
+  ]
+
+pub short : (g : Option ℕ) (k : ℕ) → Allowed g k → exact g k ≼ 7000 // 1
+short None k h = lin (mono k last h omega & seven) (reify atom) unfold follows in tt
+short (Some c) k h = h
+
+pub first-reach : (g : Option ℕ) (m k : ℕ) → First g m k → value m ≼ exact g k
+first-reach None m k x = x.1
+first-reach (Some c) m k x = x.1
+
+pub before-first : (g : Option ℕ) (ls : List plan-Late) (m k : ℕ) → Paced g → First g m k → Before g ls m k
+before-first None ls m k ok (top, _, inl none) = λ i t less. absurd (omega only (none, less))
+before-first None ls m k ok (top, _, inr over) = λ i t less from.
+    absurd (over (lin (from & mono i (k - 1) (omega only (less)) (omega only (top))) (reify atom) unfold follows in tt))
+before-first (Some c) ls m k ok (_, _, inl none) = λ i t less. absurd (omega only (none, less))
+before-first (Some c) ls m k ok (_, _, inr over) = λ i t less from.
+    absurd (over (lin (from & grow c i (k - 1) ok (omega only (less))) (reify atom) unfold follows in tt))
+
+pub before-next : (g : Option ℕ) (ls : List plan-Late) (m k t n i : ℕ) → Paced g → At g k t → t < n → n ≤ last → Next g n i
+    → Stuck ls t n → Before g ls m k → Before g ls m i
+before-next g ls m k t n i ok here up top next stuck none = λ j s less from at. elim (either k j) [
+    | inr below ↦ none j s below from at
+    | inl past ↦ stuck s (at-order g k j t s ok past here at) (at-before g n i j s ok (omega only (up)) top next less at)
+  ]
+
+pub closed : (g : Option ℕ) (ls : List plan-Late) (m k : ℕ) → Paced g → ¬ (Allowed g k) → Before g ls m k → Nothing g ls m
+closed g ls m k ok out none = λ i t in' from at. none i t (allowed-before g k i ok out in') from at
+
+pub finished : (g : Option ℕ) (ls : List plan-Late) (m k t : ℕ) → Paced g → At g k t → Stuck ls t (last + 1) → Before g ls m k → Nothing g ls m
+finished g ls m k t ok here stuck none = λ i s in' from at. elim (either k i) [
+    | inr below ↦ none i s below from at
+    | inl past ↦ stuck s (at-order g k i t s ok past here at) (omega only (at-top g i s at))
+  ]
+
+pub too-late : (g : Option ℕ) (ls : List plan-Late) (m : ℕ) → 7000 // 1 ≺ value m → Nothing g ls m
+too-late g ls m late = λ i t in' from at. absurd (late (lin (from & short g i in') (reify atom) unfold follows in tt))

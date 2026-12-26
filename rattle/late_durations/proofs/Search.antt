@@ -1,0 +1,202 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Search ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.late_durations.crate.needs use
+    plan-all-one-requires-goal, plan-all-returns-in-Err-goal, plan-all-loop-i-preserved-goal, plan-all-returns-goal,
+    plan-search-returns-then-not-inside-goal, plan-search-search-requires-goal, plan-search-search-smaller-goal, plan-search-returns-goal,
+    plan-settled-in_bounds-found-goal, plan-settled-settle-requires-goal, plan-settled-loop-i-preserved-goal, plan-settled-returns-goal,
+    plan-plan-returns-then-not-at_most-goal, plan-plan-returns-then-not-inside-goal, plan-plan-search-requires-goal, plan-plan-returns-goal
+from Rattle.late_durations.crate.proofs.Numbers use
+    allowed-before, at-next, at-top, before-first, before-next, closed, exact-order, finished, first-reach, number-next, too-late
+from Rattle.late_durations.specs use Able, All, All-able, Allowed, Bars, Begins, Found, last, Moves, MotionV, One, Stepped, Stuck, Valid, value, Zip
+from Rattle.late_durations.types use plan-Late
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Some, [], length, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- Lists
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+at : (P : plan-Late → Type 0) (ls : List plan-Late) (i : ℕ) (l : plan-Late) → get_elem? ls i ≡ Some l → All P ls → P l
+at P [] i l found _ = absurd (none-some l i [] refl found)
+at P (x ∷ ls) zero l found all = subst P (some-injective _ _ found) all.0
+at P (x ∷ ls) (suc i) l found all = at P ls i l found all.1
+
+able-at : (t : ℕ) (ls : List plan-Late) (i : ℕ) (l : plan-Late) → get_elem? ls i ≡ Some l → All-able t ls → Able t l
+able-at t [] i l found _ = absurd (none-some l i [] refl found)
+able-at t (x ∷ ls) zero l found all = subst (Able t) (some-injective _ _ found) all.0
+able-at t (x ∷ ls) (suc i) l found all = able-at t ls i l found all.1
+
+stepped : (ls : List plan-Late) (i : ℕ) (l : plan-Late) (t : ℕ) (x : Option ℕ) → get_elem? ls i ≡ Some l → One l t (Err x) → Stepped ls t (Err x)
+stepped ls i l t None found one = λ s from to all. one s from to (able-at s ls i l found all)
+stepped ls i l t (Some n) found one = (one.0, λ s from to all. one.1 s from to (able-at s ls i l found all))
+
+abbrev Row : Type 0
+Row = ℕ × MotionV
+
+snoc : (P : plan-Late → Row → Type 1) (ls : List plan-Late) (ps : List Row) (l : plan-Late) (p : Row)
+    → Zip P ls ps → P l p → Zip P (ls ++ [ l ]) (ps ++ [ p ])
+snoc P [] [] l p _ one = (one, record { lower = tt })
+snoc P [] (_ ∷ _) l p z _ = absurd z.lower
+snoc P (_ ∷ _) [] l p z _ = absurd z.lower
+snoc P (x ∷ ls) (y ∷ ps) l p z one = (z.0, snoc P ls ps l p z.1 one)
+
+take-snoc : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-snoc [] i x found = absurd (none-some x i [] refl found)
+take-snoc (y ∷ ys) zero x found = ap (λ z. [ z ]) (some-injective _ _ found)
+take-snoc (y ∷ ys) (suc i) x found = ap (λ z. y ∷ z) (take-snoc ys i x found)
+
+take-all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → take i xs ≡ xs
+take-all [] zero _ = refl
+take-all [] (suc i) _ = refl
+take-all (x ∷ xs) zero long = absurd (omega only (long))
+take-all (x ∷ xs) (suc i) long = ap (λ z. x ∷ z) (take-all xs i (omega only (long)))
+
+zip-at : (P : plan-Late → Row → Type 1) (ls : List plan-Late) (ps : List Row) (i : ℕ) (l : plan-Late) (p : Row)
+    → Zip P ls ps → get_elem? ls i ≡ Some l → get_elem? ps i ≡ Some p → P l p
+zip-at P [] ps i l p z eq ep = absurd (none-some l i [] refl eq)
+zip-at P (x ∷ ls) [] i l p z eq ep = absurd z.lower
+zip-at P (x ∷ ls) (y ∷ ps) zero l p z eq ep = subst (P l) (some-injective _ _ ep) (subst (λ x. P x y) (some-injective _ _ eq) z.0)
+zip-at P (x ∷ ls) (y ∷ ps) (suc i) l p z eq ep = zip-at P ls ps i l p z.1 eq ep
+
+zip-length : (P : plan-Late → Row → Type 1) (ls : List plan-Late) (ps : List Row) → Zip P ls ps → length ps ≡ length ls
+zip-length P [] [] z = refl
+zip-length P [] (y ∷ ps) z = absurd z.lower
+zip-length P (x ∷ ls) [] z = absurd z.lower
+zip-length P (x ∷ ls) (y ∷ ps) z = ap (λ n. suc n) (zip-length P ls ps z.1)
+
+grown : (P : plan-Late → Row → Type 1) (ls : List plan-Late) (out new : List Row) (i r : ℕ) (l : plan-Late) (p : Row) → get_elem? ls i ≡ Some l
+    → i < length ls → r ≡ i + 1 → new ≡ out ++ [ p ] → Zip P (take i ls) out → P l p → (r ≤ length ls) × Zip P (take r ls) new
+grown P ls out new i r l p found inside next pushed z one =
+    let e : r ≡ suc i = grind only (next) in
+    subst (λ n. (n ≤ length ls) × Zip P (take n ls) new) (sym e)
+      (omega only (inside), subst (λ xs. Zip P xs new) (sym (take-snoc ls i l found))
+        (subst (Zip P (take i ls ++ [ l ])) (sym pushed) (snoc P (take i ls) out l p z one)))
+
+-- ---- All joints are asked
+
+pub plan-all-one-requires {𝓁} : plan-all-one-requires-goal {𝓁}
+plan-all-one-requires k = (at Valid _ _ _ k.element-ls.is k.requires.0, k.requires.1)
+
+pub plan-all-returns-in-Err {𝓁} : plan-all-returns-in-Err-goal {𝓁}
+plan-all-returns-in-Err k =
+    stepped k.args.ls.now k.loop-i.i k.element-ls.value k.args.t k.in-Err.field-0 k.element-ls.is
+      (subst (One k.element-ls.value k.args.t) k.in-Err.is k.one.ensures.value)
+
+pub plan-all-loop-i-preserved {𝓁} : plan-all-loop-i-preserved-goal {𝓁}
+plan-all-loop-i-preserved k =
+    grown (Begins k.args.t) k.args.ls.now k.loop-i.out k.borrow-push.new k.loop-i.i k.i.result k.element-ls.value k.in-Ok.field-0 k.element-ls.is
+      (omega only (k.loop-i-test.is, k.len-2.ensures.value)) k.i.is k.push.ensures.value k.loop-i.invariant.1
+      (subst (One k.element-ls.value k.args.t) k.in-Ok.is k.one.ensures.value)
+
+pub plan-all-returns {𝓁} : plan-all-returns-goal {𝓁}
+plan-all-returns k =
+    subst (λ xs. Zip (Begins k.args.t) xs k.loop-i.out)
+      (take-all k.args.ls.now k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value))) k.loop-i.invariant.1
+
+pub plan-settled-in_bounds-found {𝓁} : plan-settled-in_bounds-found-goal {𝓁}
+plan-settled-in_bounds-found k =
+    omega only (k.loop-i-test.is, k.len-2.ensures.value, zip-length (Begins k.args.t) k.args.ls.now k.args.found.now k.requires.2)
+
+pub plan-settled-settle-requires {𝓁} : plan-settled-settle-requires-goal {𝓁}
+plan-settled-settle-requires k =
+    (at Valid _ _ _ k.element-ls.is k.requires.0, k.requires.1, zip-at (Begins k.args.t) _ _ _ _ _ k.requires.2 k.element-ls.is k.element-found.is)
+
+pub plan-settled-loop-i-preserved {𝓁} : plan-settled-loop-i-preserved-goal {𝓁}
+plan-settled-loop-i-preserved k =
+    grown (Moves k.args.t) k.args.ls.now k.loop-i.out k.borrow-push.new k.loop-i.i k.i.result k.element-ls.value k.settle.result k.element-ls.is
+      (omega only (k.loop-i-test.is, k.len-2.ensures.value)) k.i.is k.push.ensures.value k.loop-i.invariant.1 k.settle.ensures.value
+
+pub plan-settled-returns {𝓁} : plan-settled-returns-goal {𝓁}
+plan-settled-returns k =
+    subst (λ xs. Zip (Moves k.args.t) xs k.loop-i.out)
+      (take-all k.args.ls.now k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value))) k.loop-i.invariant.1
+
+-- ---- The search
+
+pub plan-search-returns-then-not-inside {𝓁} : plan-search-returns-then-not-inside-goal {𝓁}
+plan-search-returns-then-not-inside k =
+    let (_, ok, _, here, _, none) = k.requires in
+    let g = k.args.g in
+    let ls = k.args.ls.now in
+    let st = subst (λ o. Stepped ls k.args.t (Err o)) k.in-Some.is (subst (Stepped ls k.args.t) k.in-Err.is k.all.ensures.value) in
+    closed g ls k.args.m k.next-i.result ok (k.inside.ensures.back k.if-not-inside.is)
+      (before-next g ls k.args.m k.args.k k.args.t k.in-Some.field-0 k.next-i.result ok here st.0.lower.0 st.0.lower.1 k.next-i.ensures.value st.1 none)
+
+pub plan-search-search-requires {𝓁} : plan-search-search-requires-goal {𝓁}
+plan-search-search-requires k =
+    let (valid, ok, _, here, from, none) = k.requires in
+    let g = k.args.g in
+    let ls = k.args.ls.now in
+    let n = k.in-Some.field-0 in
+    let i = k.next-i.result in
+    let st = subst (λ o. Stepped ls k.args.t (Err o)) k.in-Some.is (subst (Stepped ls k.args.t) k.in-Err.is k.all.ensures.value) in
+    let inside = k.inside.ensures.value k.if-not-inside.is in
+    let up = number-next g k.args.k k.args.t n i ok here st.0.lower.0 st.0.lower.1 k.next-i.ensures.value in
+    let more = exact-order g k.args.k i ok up inside in
+    (valid, ok, inside, k.word.ensures.value, lin (from & more) (reify atom) unfold follows in tt,
+     before-next g ls k.args.m k.args.k k.args.t n i ok here st.0.lower.0 st.0.lower.1 k.next-i.ensures.value st.1 none)
+
+pub plan-search-search-smaller {𝓁} : plan-search-search-smaller-goal {𝓁}
+plan-search-search-smaller k _ =
+    let (_, ok, _, here, _, _) = k.requires in
+    let g = k.args.g in
+    let ls = k.args.ls.now in
+    let n = k.in-Some.field-0 in
+    let st = subst (λ o. Stepped ls k.args.t (Err o)) k.in-Some.is (subst (Stepped ls k.args.t) k.in-Err.is k.all.ensures.value) in
+    let up = st.0.lower.0 in
+    let on = at-next g n k.next-i.result k.word.result ok (omega only (up)) st.0.lower.1 k.next-i.ensures.value k.word.ensures.value in
+    omega only (up, on, at-top g k.next-i.result k.word.result k.word.ensures.value, st.0.lower.1)
+
+pub plan-search-returns {𝓁} : plan-search-returns-goal {𝓁}
+plan-search-returns k =
+    let (_, ok, inside, here, from, none) = k.requires in
+    let g = k.args.g in
+    let ls = k.args.ls.now in
+    let S = Stepped ls k.args.t in
+    let P = Found Begins g ls k.args.m in
+    elim k.match-all.branch [
+      | inl way ↦ subst P (sym way.value-2-is) (record { lower = (inside, here, from) }, subst S way.in-Ok.is k.all.ensures.value, none)
+      | inr way ↦
+        let st = subst S way.in-Err.is k.all.ensures.value in
+        subst P (sym way.value-2-is) (elim way.match-all-in-Err.branch [
+          | inl w ↦ subst P (sym w.value-is) (finished g ls k.args.m k.args.k k.args.t ok here (subst (λ o. S (Err o)) w.in-None.is st) none)
+          | inr w ↦ subst P (sym w.value-is) w.search.ensures.value
+        ])
+    ]
+
+pub plan-plan-returns-then-not-at_most {𝓁} : plan-plan-returns-then-not-at_most-goal {𝓁}
+plan-plan-returns-then-not-at_most k =
+    too-late k.args.g k.args.ls.now k.args.m
+      (subst₂ (λ x y. x ≺ y) k.constant.ensures.value k.decode.ensures.value (k.at_most.ensures.back k.if-not-at_most.is))
+
+pub plan-plan-returns-then-not-inside {𝓁} : plan-plan-returns-then-not-inside-goal {𝓁}
+plan-plan-returns-then-not-inside k =
+    let ok = k.requires.1 in
+    closed k.args.g k.args.ls.now k.args.m k.first-k.result ok (k.inside.ensures.back k.if-not-inside.is)
+      (before-first k.args.g k.args.ls.now k.args.m k.first-k.result ok k.first-k.ensures.value)
+
+pub plan-plan-search-requires {𝓁} : plan-plan-search-requires-goal {𝓁}
+plan-plan-search-requires k =
+    let (valid, ok, _) = k.requires in
+    let first = k.first-k.ensures.value in
+    (valid, ok, k.inside.ensures.value k.if-not-inside.is, k.word.ensures.value, first-reach k.args.g k.args.m k.first-k.result first,
+     before-first k.args.g k.args.ls.now k.args.m k.first-k.result ok first)
+
+pub plan-plan-returns {𝓁} : plan-plan-returns-goal {𝓁}
+plan-plan-returns k =
+    let S = Found Begins k.args.g k.args.ls.now k.args.m in
+    let P = Found Moves k.args.g k.args.ls.now k.args.m in
+    elim k.match-search.branch [
+      | inl way ↦ subst P (sym way.value-is) (subst S way.in-None.is k.search.ensures.value)
+      | inr way ↦
+        let s = subst S way.in-Some.is k.search.ensures.value in
+        subst P (sym way.value-is) (s.0, way.settled-out.ensures.value, s.2)
+    ]

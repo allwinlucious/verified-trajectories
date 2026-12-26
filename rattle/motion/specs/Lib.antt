@@ -25,7 +25,7 @@ from reals.Dedekind.Real use ℝ_field
 from reals.Dedekind use ℝ
 from reals.Field.CompleteField use rat
 
-pub from Rattle.motion.specs.Swept use swept
+pub from Rattle.motion.specs.Swept use swept, towards
 pub from Rattle.ramps.specs use counted, room, value, Finite, Limit, Within
 
 from Rattle.velocity.specs use Answer as VelocityAnswer, a_star
@@ -37,9 +37,7 @@ from Rattle.position_state.specs use Bounds, SafeAt, FastestAt, RefusedAt, Words
 from Rattle.position_state.types use check-Error as ps-Error, InvalidInput as PBad, TrajectoryDuration as PLong
 from Rattle.position_jerk_general.specs use AnswerBetween, FindsBetween, Words, between, jumps
 from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInput as GBad, TrajectoryDuration as GLong
-from Rattle.scurve.specs use Answer as SweptAnswer, Measured as SweptMeasured, zero as swept-zero
-from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
-from Rattle.position.specs use Checked as TrapezoidChecked, Least as TrapezoidBest
+from Rattle.position.specs use Between
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
@@ -194,7 +192,7 @@ code k = cond (leb k Q0) (cond (leb Q0 k) 0 2) 1
 abbrev pub opposite : ℚ → ℕ
 opposite k = cond (leb k Q0) (cond (leb Q0 k) 0 1) 2
 
--- scurve's profile, ramp time w0, duration w1 and jerk w2, of size j.
+-- position's profile between two velocities, ramp time w0, duration w1 and jerk w2, of size j.
 abbrev pub swept_phase : sample-Trajectory → ℕ → Phase
 swept_phase tr i =
     let j = value tr.j in
@@ -532,60 +530,37 @@ Moves p0 pf m down =
 abbrev pub Unsigned : ℕ → Type 0
 Unsigned m = m < 9223372036854775808
 
--- A solver that returns the jerk k of its profile sets the time scale: the size of k, or the
--- limit j where k is 0.
-abbrev pub Scaled : ℕ → ℕ → ℕ → Type 0
-Scaled k j w = (Zero k × (w ≡ j)) ⊎ ((¬ (Zero k)) × (w ≡ k % 9223372036854775808))
-
 -- The floats of a solver's answer are ones that binary64 holds, so their words stand for them.
 abbrev pub Held : Float → Float → Float → Type 0
 Held t r k = T (fits binary64 t) × T (fits binary64 r) × T (fits binary64 k)
 
--- scurve's answer for the fastest change of velocity. It knows nothing of the accelerations, so it answers, and
--- refuses, only inputs without them.
-abbrev pub SweptSolved : input-Input → Result (Option (Float × Float × Float)) sc-Error → Type 1
-SweptSolved i r =
-    SweptAnswer i.current.v i.target.v i.limits.a_max i.limits.j_max (from_bits 0) r
-    × SweptMeasured (eq (from_bits 0) swept-zero) i.current.v i.target.v i.limits.a_max i.limits.j_max (from_bits 0) r
+-- position's answer for the fastest change of velocity, under the limits of acceleration and jerk: a profile with the size k of
+-- its jerk. It knows nothing of the accelerations, so it answers, and refuses, only inputs without them.
+abbrev pub SweptSolved : input-Input → Result (Float × Float × Float) po-Error → Type 1
+SweptSolved i r = Between i.current.v i.target.v i.limits.a_max i.limits.j_max r
 
 abbrev pub VelocitySwept : input-Input → Result sample-Trajectory input-Error → Type 1
 VelocitySwept i (Ok tr) =
     Finite (to_bits i.current.p) × Unaccelerated i
-    × ((t : Float) × (r : Float) × (k : Float) × SweptSolved i (Ok (some (t, r, k))) × Held t r k
-       × ((w : ℕ) × Scaled (to_bits k) (to_bits i.limits.j_max) w
-          × Holds tr 6 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a)
-              w 0 (to_bits r) (to_bits t) (to_bits k) 0 0))
--- A refusal is scurve's only for an input that scurve covers: without acceleration at either end, and
--- for the duration only from a finite position.
+    × ((t : Float) × (r : Float) × (k : Float) × SweptSolved i (Ok (t, r, k)) × Held t r k
+       × Holds tr 6 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a)
+           (to_bits i.limits.j_max) 0 (to_bits r) (to_bits t) (to_bits (towards i k)) 0 0)
+-- A refusal is position's only for an input without acceleration at either end, and for the duration only from a
+-- finite position.
 VelocitySwept i (Err InvalidInput) =
-    Unaccelerated i
-    × ◌⊎◌ {0, 1} (¬ (Finite (to_bits i.current.p)))
-        (◌⊎◌ {1, 1} (SweptSolved i (Err CBad)) (SweptSolved i (Ok none)))
+    Unaccelerated i × ◌⊎◌ {0, 1} (¬ (Finite (to_bits i.current.p))) (SweptSolved i (Err TBad))
 VelocitySwept i (Err TrajectoryDuration) =
-    Finite (to_bits i.current.p) × Unaccelerated i × SweptSolved i (Err CLong)
+    Finite (to_bits i.current.p) × Unaccelerated i × SweptSolved i (Err TLong)
 VelocitySwept i (Err _) = Lift ⊥
 
--- position's answer for the fastest rest-to-rest move of size m.
-abbrev pub TrapezoidSolved : input-Input → ℕ → Result (Option (Float × Float × Float)) po-Error → Type 0
-TrapezoidSolved i m r = TrapezoidChecked (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
-
--- And that it is the fastest: its time is the least over the real motions, within position's
--- accuracy, and 0 over no distance; a refusal for the duration means that the least time is above
--- 7000 s. TrapezoidSolved alone bounds the profile's limits and end, not its time.
-abbrev pub TrapezoidLeast : input-Input → ℕ → Result (Option (Float × Float × Float)) po-Error → Type 1
-TrapezoidLeast i m r = TrapezoidBest (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
-
+-- position's answer for the fastest rest-to-rest move of size m, from 0 to m.
 abbrev pub PositionTrapezoid : input-Input → ℕ → Bool → Result sample-Trajectory input-Error → Type 1
 PositionTrapezoid i m down (Ok tr) =
-    (t : Float) × (r : Float) × (k : Float) × TrapezoidSolved i m (Ok (some (t, r, k))) × Held t r k
+    (t : Float) × (r : Float) × (k : Float) × Between (from_bits 0) (from_bits m) i.limits.v_max i.limits.a_max (Ok (t, r, k)) × Held t r k
     × Holds tr 5 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
         (to_bits i.target.v) (to_bits i.target.a) one 0 (to_bits r) (to_bits t) (to_bits k) 0 0
-    × TrapezoidLeast i m (Ok (some (t, r, k)))
-PositionTrapezoid i m down (Err InvalidInput) =
-    ◌⊎◌ {0, 1} (TrapezoidSolved i m (Err TBad))
-        (TrapezoidSolved i m (Ok none) × TrapezoidLeast i m (Ok none))
-PositionTrapezoid i m down (Err TrajectoryDuration) =
-    TrapezoidSolved i m (Err TLong) × TrapezoidLeast i m (Err TLong)
+PositionTrapezoid i m down (Err InvalidInput) = Between (from_bits 0) (from_bits m) i.limits.v_max i.limits.a_max (Err TBad)
+PositionTrapezoid i m down (Err TrajectoryDuration) = Between (from_bits 0) (from_bits m) i.limits.v_max i.limits.a_max (Err TLong)
 PositionTrapezoid i m down (Err _) = Lift ⊥
 
 -- position_jerk's answer for the fastest rest-to-rest move of size m.
@@ -642,7 +617,8 @@ AtRest i = Zero (to_bits i.current.v) × Zero (to_bits i.target.v) × Zero (to_b
 
 -- A special solver over a move that is exactly a binary64 number. The rest-to-rest solvers take its
 -- size, which is not negative; position_jerk_state takes the signed move itself.
--- `position` answers a size between 0 and 2^-74 with a motion that does not move, so `plan` does not ask it for one.
+-- The least time of position_state is within 2^-52 of itself. That of position is within 8 times as much, and for a move between 0 and
+-- 2^-74 it can miss by more than 2^-52, so `plan` does not ask it for one.
 abbrev pub cutoff : ℕ
 cutoff = 4273916046374600704
 
@@ -1097,7 +1073,7 @@ VelocityJerkKeeps i tr =
           → Ends-a tr (a-target i) (rate-miss s (j-limit i))
             × Lasting tr (λ T. Ends-v tr (v-start i ⊞ e) (way-miss s (j-limit i) T))))
 
--- Route 6, scurve.
+-- Route 6, position between the two velocities.
 abbrev pub VelocitySweptKeeps : input-Input → sample-Trajectory → Type 0
 VelocitySweptKeeps i tr =
     Accelerates tr (over 1 (2 ^ 50) (a-limit i)) × Jerks tr (j-limit i) × Ends-a tr (a-target i) Q0

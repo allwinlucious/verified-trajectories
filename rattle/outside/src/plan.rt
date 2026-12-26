@@ -1,0 +1,167 @@
+#![dialect(Rattle)]
+
+// One joint from any state. `motion::plan` is asked first, so every input that it takes keeps its answer.
+
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::reason::{Rule, check};
+
+use crate::back::{both, fine, one, usable};
+use crate::landing::{clamp, end, settle};
+use crate::parts::{Lead, Motion, led, none};
+
+const INFINITY: u64 = 9218868437227405312;
+// The largest number below 1e9.
+const TOP: u64 = 4741671816366391295;
+
+/// What the way back is asked for: the request with a number for an acceleration limit that is not there, and without a speed limit
+/// only the acceleration.
+#[total]
+pub fn stood(input: &Input) -> Input
+    ensures { result ≡ specs.stood input.now }
+{
+    let control = match input.control {
+        Control::Velocity => Control::Velocity,
+        Control::Position => if input.limits.v_max.to_bits() == INFINITY { Control::Velocity } else { Control::Position },
+    };
+    let a_max = if input.limits.a_max.to_bits() == INFINITY { f64::from_bits(TOP) } else { input.limits.a_max };
+    let limits = Limits { v_max: input.limits.v_max, a_max, j_max: input.limits.j_max };
+    Input { control, current: input.current, target: input.target, limits }
+}
+
+// Whether a rule is one of the three about a start that is past a limit.
+#[total]
+fn starts_past(rule: Rule) -> bool
+    ensures { result ≡ specs.starts-past rule }
+{
+    match rule {
+        Rule::CurrentPastSpeed | Rule::CurrentPastAcceleration | Rule::NoStop => true,
+        _ => false,
+    }
+}
+
+// The way back into the limits, and the acceleration limit that it was planned with.
+#[total]
+fn way_back<level l>(input: &Input) -> Result<(Lead, u64), Error>
+    where l >= 1, logic l
+    requires { specs.Ready input.now }
+    ensures { specs.Ways input.now result }
+{
+    let a = input.limits.a_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    if let Control::Velocity = input.control {
+        return match one(input, true) {
+            Ok(lead) => Ok((lead, a)),
+            Err(e) => Err(e),
+        };
+    }
+    if j == INFINITY {
+        return match one(input, false) {
+            Ok(lead) => Ok((lead, a)),
+            Err(e) => Err(e),
+        };
+    }
+    let acc = usable(a, input.limits.v_max.to_bits(), j);
+    match both(input, acc) {
+        Ok(lead) => Ok((lead, acc)),
+        Err(e) => Err(e),
+    }
+}
+
+// The state in which the main part starts.
+#[total]
+fn landed<level l>(input: &Input, lead: &Lead, acc: u64) -> Result<State, Error>
+    where l >= 1, logic l
+    requires { specs.Ready input.now × specs.Way input.now lead.now acc }
+    ensures { specs.Landed input.now lead.now acc result }
+{
+    if !fine(input, lead, acc) {
+        return Err(Error::InvalidInput);
+    }
+    let found = match end(&led(lead)) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let v = input.limits.v_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    if let Control::Velocity = input.control {
+        let a = clamp(found.2, acc);
+        return Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(found.1), a: f64::from_bits(a) });
+    }
+    let speed = clamp(found.1, v);
+    if j == INFINITY {
+        return Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(speed), a: 0.0 });
+    }
+    let a = clamp(found.2, acc);
+    Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(settle(speed, a, v, j)), a: f64::from_bits(a) })
+}
+
+/// Whether the start is outside the limits, and nothing else is wrong with the request.
+#[total]
+pub fn outside(input: &Input) -> bool
+    ensures { result ≡ true → specs.Out input.now }
+    ensures back { result ≡ false → ¬ (specs.Out input.now) }
+{
+    match check(input) {
+        Some(reason) => starts_past(reason.rule),
+        None => false,
+    }
+}
+
+/// The way back into the limits, and the state in which the main part starts: what `plan` does first with a start outside.
+#[total]
+pub fn back<level l>(input: &Input) -> Result<(Lead, State), Error>
+    where l >= 1, logic l
+    requires { specs.Out input.now }
+    ensures { specs.Returned input.now result }
+    ensures kept { specs.Returning input.now result }
+{
+    let own = stood(input);
+    let way = match way_back(&own) {
+        Ok(way) => way,
+        Err(e) => return Err(e),
+    };
+    match landed(&own, &way.0, way.1) {
+        Ok(state) => Ok((way.0, state)),
+        Err(e) => Err(e),
+    }
+}
+
+// The answer for a start outside the limits.
+#[total]
+fn recovered<level l>(input: &Input) -> Result<Motion, Error>
+    where l >= 1, logic l
+    requires { specs.Out input.now }
+    ensures { specs.Recovered input.now result }
+    ensures kept { specs.Keeps result }
+    ensures rides { specs.Rides-back input.now result }
+{
+    let (lead, current) = match back(input) {
+        Ok(way) => way,
+        Err(e) => return Err(e),
+    };
+    let next = Input { control: input.control, current, target: input.target, limits: input.limits };
+    match motion::plan::plan(&next) {
+        Ok(main) => Ok(Motion { main, lead }),
+        Err(e) => Err(e),
+    }
+}
+
+/// The motion for this input, or why there is none. From a start within the limits it is that of `motion::plan`. From one outside, the
+/// joint first gets back within the limits in the least time in which it can, and then takes the fastest motion from there.
+#[total]
+pub fn plan<level l>(input: &Input) -> Result<Motion, Error>
+    where l >= 1, logic l
+    ensures { specs.Planned input.now result }
+    ensures kept { specs.Keeps result }
+    ensures safe { specs.Safe input.now result }
+{
+    match motion::plan::plan(input) {
+        Ok(main) => return Ok(Motion { main, lead: none() }),
+        Err(Error::InvalidInput) => {}
+        Err(e) => return Err(e),
+    }
+    match check(input) {
+        Some(reason) => if starts_past(reason.rule) { recovered(input) } else { Err(Error::InvalidInput) },
+        None => Err(Error::InvalidInput),
+    }
+}

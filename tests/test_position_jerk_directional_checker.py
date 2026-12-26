@@ -86,8 +86,16 @@ class NearAJump(unittest.TestCase):
         self.assertEqual(self.listed((1, 0, 1.5, 1), (-3, 3), Q(7, 6)), (None, direct))
         self.assertIn(self.listed((5, -1, 5, 1), (-3, 3), Q(28, 3)), ((None, alone), (None, direct)))
         self.assertEqual(self.listed((5, 1, 5, -1), (-3, 3), Q(32, 3)), (None, direct))
-        # a waiting speed of zero that is a crest: the least time jumps above, 3 s to 5.32 s, and the rule does not list it
-        self.assertEqual(self.listed((-3, 0, 0.5, 1), (-3, 3), Q(-29, 6)), (None, None))
+        # a waiting speed of zero that is a crest: the least time jumps above, 3 s to 5.32 s, and the rule lists the crest
+        self.assertEqual(self.listed((-3, 0, 0.5, 1), (-3, 3), Q(-29, 6)), ("a crest", None))
+        # under an upper acceleration limit of 1.5, below that crest's peak of 2: the peak is held for 0.875 s, the
+        # trough is 0.75, and the crest ends at -3823/768 after 3.375 s. Nothing is listed at -29/6 then
+        self.assertEqual(self.listed((-3, 0, 0.5, 1), (-3, 1.5), Q(-3823, 768)), ("a crest with the peak held", None))
+        self.assertEqual(self.listed((-3, 0, 0.5, 1), (-3, 1.5), Q(-29, 6)), (None, None))
+        # the mirror of both, where the limit of the peak is the lower one: listed below
+        self.assertEqual(self.listed((3, 0, -0.5, -1), (-3, 3), Q(29, 6)), (None, "a crest"))
+        self.assertEqual(self.listed((3, 0, -0.5, -1), (-1.5, 3), Q(3823, 768)), (None, "a crest with the peak held"))
+        self.assertEqual(self.listed((3, 0, -0.5, -1), (-3, 1.5), Q(3823, 768)), (None, None))
         # equal states that accelerate: both sides, the direct motion read in the one direction and in the other
         above, below = self.listed((0.5, 1, 0.5, 1), (-1, 1), Q(0))
         self.assertIsNotNone(above)
@@ -179,8 +187,8 @@ class AgainstRuckig(unittest.TestCase):
 class NextToAJumpAgainstOthers(unittest.TestCase):
     """Next to a jump of the least time the solvers may differ, each by its own rule, and the comparisons say which
     differences are allowed. `ramp`: a single ramp ends at 7/6 after 1 s and the target is the number below, 4.60 s
-    exactly. `crest`: a crest ends at -29/6 after 3 s and the target is the number at it, 5.32 s exactly; this solver
-    does not list crests and position_jerk_general does."""
+    exactly. `crest`: a crest ends at -29/6 after 3 s and the target is the number at it, 5.32 s exactly; both solvers
+    list crests."""
 
     REST = (1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 1.0, -1.0, 1.0, 1.0)
     RAMP = (1.1666666666666665, 1.0, 0.0, 1.5, 1.0, -10.0, 10.0, -3.0, 3.0, 1.0)
@@ -210,9 +218,11 @@ class NextToAJumpAgainstOthers(unittest.TestCase):
             except ValueError:
                 return 1
 
-    def test_ruckig_at_the_other_number_is_a_known_difference(self):
-        """Ruckig takes the detour at the ramp, which is longer and no failure, and the short motion at the crest."""
+    def test_ruckig_at_the_other_number_is_no_failure(self):
+        """Ruckig takes the detour at the ramp, which is longer and no failure, and the short motion at the crest, beside
+        the exact answer of this solver and beside its short motion."""
         self.assertEqual(self.run_against({name: self.good(name) for name in self.CASES}), 0)
+        self.assertEqual(self.run_against({name: self.good(name) for name in self.CASES}, {**self.ROWS, "crest": self.SHORT_CREST}), 0)
 
     def test_ruckig_shorter_elsewhere_fails(self):
         whole = {name: self.good(name) for name in self.CASES}
@@ -224,6 +234,8 @@ class NextToAJumpAgainstOthers(unittest.TestCase):
     def test_each_solver_may_answer_by_its_own_rule(self):
         for name, rows, general in (
                 ("both short at the ramp, the general solver short at the crest", self.ROWS, {**self.ROWS, "crest": self.SHORT_CREST}),
+                ("both short at the ramp, this solver short at the crest", {**self.ROWS, "crest": self.SHORT_CREST}, self.ROWS),
+                ("both short at both", {**self.ROWS, "crest": self.SHORT_CREST}, {**self.ROWS, "crest": self.SHORT_CREST}),
                 ("this solver short at the ramp, the general solver exact", self.ROWS, {**self.ROWS, "ramp": self.LONG_RAMP}),
                 ("this solver exact at the ramp, the general solver short", {**self.ROWS, "ramp": self.LONG_RAMP}, self.ROWS),
                 ("both exact", {**self.ROWS, "ramp": self.LONG_RAMP}, {**self.ROWS, "ramp": self.LONG_RAMP})):
@@ -232,7 +244,6 @@ class NextToAJumpAgainstOthers(unittest.TestCase):
     def test_answers_that_no_rule_allows_fail(self):
         refusal = f"{checker.TOO_LONG} 0 0 0 0 0 0"
         for name, rows, general in (
-                ("this solver short at the crest, which it does not list", {**self.ROWS, "crest": self.SHORT_CREST}, self.ROWS),
                 ("this solver with the ramp's row at the crest", {**self.ROWS, "crest": self.SHORT_RAMP}, self.ROWS),
                 ("the general solver with the ramp's row at the crest", self.ROWS, {**self.ROWS, "crest": self.SHORT_RAMP}),
                 ("this solver refuses a move of seconds", {**self.ROWS, "ramp": refusal}, self.ROWS),

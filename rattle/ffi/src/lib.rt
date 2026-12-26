@@ -16,6 +16,7 @@ pub mod questions;
 pub mod spans;
 pub mod jerks;
 pub mod joints;
+mod words;
 mod joints_online;
 mod online;
 
@@ -23,9 +24,11 @@ use std::alloc::Heap;
 use std::mem::MaybeUninit;
 
 use motion::input::{Control, Error, Input, Limits, State};
-use motion::plan::plan;
-use motion::replan::replan;
-use motion::sample::{Trajectory, duration, sample};
+use outside::parts::{Motion, duration, recovery, sample};
+use outside::plan::plan;
+use outside::replan::replan;
+
+use crate::words::whole;
 
 ghost { from Rattle.motion_ffi.specs.Online use Read, asked };
 
@@ -79,7 +82,7 @@ pub(crate) fn input_of(request: &Request) -> Option<Input>
 
 #[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_plan<level l>(input: Option<&Request>, out: Option<&mut MaybeUninit<Trajectory>>) -> u32
+pub extern "C" fn motion_plan<level l>(input: Option<&Request>, out: Option<&mut MaybeUninit<Motion>>) -> u32
     where l >= 1, logic l
     ensures {
         specs.PlanCall
@@ -110,7 +113,7 @@ pub extern "C" fn motion_plan<level l>(input: Option<&Request>, out: Option<&mut
 
 #[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_sample(trajectory: Option<&Trajectory>, t: f64, out: Option<&mut MaybeUninit<State>>) -> u32
+pub extern "C" fn motion_sample(trajectory: Option<&Motion>, t: f64, out: Option<&mut MaybeUninit<State>>) -> u32
     ensures {
         elim out [
             | Some room ↦ elim trajectory [
@@ -124,6 +127,9 @@ pub extern "C" fn motion_sample(trajectory: Option<&Trajectory>, t: f64, out: Op
     let (Some(trajectory), Some(out)) = (trajectory, out) else {
         return INVALID_INPUT;
     };
+    if !whole(trajectory) {
+        return INVALID_INPUT;
+    }
     match sample(trajectory, t) {
         Ok(state) => {
             *out = MaybeUninit::new(state);
@@ -135,7 +141,7 @@ pub extern "C" fn motion_sample(trajectory: Option<&Trajectory>, t: f64, out: Op
 
 #[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_duration(trajectory: Option<&Trajectory>, out: Option<&mut MaybeUninit<f64>>) -> u32
+pub extern "C" fn motion_duration(trajectory: Option<&Motion>, out: Option<&mut MaybeUninit<f64>>) -> u32
     ensures {
         elim out [
             | Some room ↦ elim trajectory [
@@ -149,7 +155,39 @@ pub extern "C" fn motion_duration(trajectory: Option<&Trajectory>, out: Option<&
     let (Some(trajectory), Some(out)) = (trajectory, out) else {
         return INVALID_INPUT;
     };
+    if !whole(trajectory) {
+        return INVALID_INPUT;
+    }
     match duration(trajectory) {
+        Ok(seconds) => {
+            *out = MaybeUninit::new(seconds);
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+/// The time until which a limit may be exceeded, for a start outside the limits; 0 for one within them.
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_recovery(trajectory: Option<&Motion>, out: Option<&mut MaybeUninit<f64>>) -> u32
+    ensures {
+        elim out [
+            | Some room ↦ elim trajectory [
+                | Some tr ↦ specs.Recoveries tr.now room.old room.new result
+                | None ↦ (result ≡ 1) × (room.new ≡ room.old)
+            ]
+            | None ↦ result ≡ 1
+        ]
+    }
+{
+    let (Some(trajectory), Some(out)) = (trajectory, out) else {
+        return INVALID_INPUT;
+    };
+    if !whole(trajectory) {
+        return INVALID_INPUT;
+    }
+    match recovery(trajectory) {
         Ok(seconds) => {
             *out = MaybeUninit::new(seconds);
             OK
@@ -179,7 +217,7 @@ fn read(request: &Request) -> Option<Input>
 #[repr(C)]
 pub struct Held {
     pub input: Request,
-    pub trajectory: Trajectory,
+    pub trajectory: Motion,
 }
 
 #[total]
@@ -203,10 +241,10 @@ pub extern "C" fn motion_replan<level l>(memory: Option<&mut Held>, count: u64, 
     let Some(now) = read(request) else {
         return INVALID_INPUT;
     };
-    let held = motion::replan::Held { input: before, trajectory: memory.trajectory };
+    let held = outside::replan::Held { input: before, motion: memory.trajectory };
     match replan(&held, count, cycle, &now) {
         Ok(Some(fresh)) => {
-            *memory = Held { input: *request, trajectory: fresh.trajectory };
+            *memory = Held { input: *request, trajectory: fresh.motion };
             OK
         }
         Ok(None) => KEPT,

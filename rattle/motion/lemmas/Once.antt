@@ -1,0 +1,100 @@
+-- A state is rounded in one way only, and the product of a count and a cycle time is a number.
+from RattleGenerated.Prelude use Bool, ℕ, eqb, leb, false, true, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, eq, fits, odd, of_bits
+from RattleFloats.Proofs.Whole use of_int_exact
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite
+from RattleIeee.Bits use of_fields
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt, of_bits-to_bits
+from RattleSep.Proofs.Ieee.Class use NotNan
+from RattleSep.Proofs.Ieee.Nan use finite_mul_finite
+from RattleTriples.Tests use T
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from Rattle.motion.types use input-State
+from Rattle.motion.specs use value, mag, Finite, Toward, infinity
+from Rattle.motion.specs.Replan use here, product
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Words use either, mono
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- One sample at a time.
+
+no-less : (m n : ℕ) (y q : ℚ) → Q0 ≺ y → n < infinity → value n ⊠ y ≼ mag q
+    → (m + 1 ≡ infinity) ⊎ (mag q ≺ value (m + 1) ⊠ y) → ¬ (m < n)
+no-less m n y q yp small fits (inl top) less = let none : ⊥ = omega in none
+no-less m n y q yp small fits (inr above) less =
+    let next : m + 1 ≤ n = omega in
+    let short : n < 2 ^ 63 = omega in
+    let gap : Q0 ≼ value n ⊟ value (m + 1) = lin (mono (m + 1) n next short) (reify atom) unfold follows in tt in
+    let y0 : Q0 ≼ y = total y Q0 yp in
+    above (lin (fits & gap ✕ y0) (reify atom) unfold follows in tt)
+
+-- A number is rounded to one word.
+pub one-word : (w v : ℕ) (y q : ℚ) → Q0 ≺ y → Toward w y q → Toward v y q → w ≡ v
+one-word w v y q yp a b =
+    let not-less = no-less a.0 b.0 y q yp b.1 b.2 a.3 in
+    let not-more = no-less b.0 a.0 y q yp a.1 a.2 b.3 in
+    let same : a.0 ≡ b.0 = omega in
+    elim a.5 [
+      | inl up ↦ elim b.5 [
+          | inl up' ↦ up.1 ∙ same ∙ sym up'.1
+          | inr down ↦ absurd (down.0 up.0)
+        ]
+      | inr down ↦ elim b.5 [
+          | inl up ↦ absurd (down.0 up.0)
+          | inr down' ↦ elim down.1 [
+              | inl x ↦ elim down'.1 [
+                  | inl y ↦ x.0 ∙ ap (λ n. n + 9223372036854775808) same ∙ sym y.0
+                  | inr y ↦ absurd (x.1 (same ∙ y.1))
+                ]
+              | inr x ↦ elim down'.1 [
+                  | inl y ↦ absurd (y.1 (sym same ∙ x.1))
+                  | inr y ↦ x.0 ∙ sym y.0
+                ]
+            ]
+        ]
+    ]
+
+pub here-same : (free : Bool) (x y s : input-State) → (x.p ≡ y.p) × (x.v ≡ y.v) × (x.a ≡ y.a)
+    → here free x s ≡ here free y s
+here-same free x y s h =
+    ap (λ p. eq p s.p && eq x.v s.v && (free || eq x.a s.a)) h.0
+    ∙ ap (λ v. eq y.p s.p && eq v s.v && (free || eq x.a s.a)) h.1
+    ∙ ap (λ a. eq y.p s.p && eq y.v s.v && (free || eq a s.a)) h.2
+
+-- ---- The product of a count and a cycle time.
+
+odd-finite : (s : Bool) (q k : ℕ) → IsFinite (odd 53 s q k 1074)
+odd-finite s zero k = tt
+odd-finite s (suc q) k = tt
+
+low-field : (s : Bool) (e t : ℕ) → eqb e 2047 ≡ false → IsFinite (of_fields binary64 s e t)
+low-field s zero t low = odd-finite s t 0
+low-field s (suc e) t low =
+    let is : of_fields binary64 s (suc e) t ≡ odd 53 s (2 ^ 52 + t) e 1074 = rw low refl in
+    subst IsFinite (sym is) (odd-finite s (2 ^ 52 + t) e)
+
+pub finite-float : (x : Float) → T (fits binary64 x) → Finite (to_bits x) → IsFinite x
+finite-float x held finite =
+    let b = to_bits x in
+    let small : b < 2 ^ 64 = to_bits-lt binary64 x held in
+    let low : b % (2 ^ 63) < 9218868437227405312 = finite in
+    subst IsFinite (of_bits-to_bits binary64 x held) (elim (which (leb (2 ^ 63) b)) [
+      | inl high ↦
+        let field : eqb ((b % (2 ^ 63)) / (2 ^ 52)) 2047 ≡ false = grind_qf in
+        rw high (low-field true ((b % (2 ^ 63)) / (2 ^ 52)) (b % (2 ^ 52)) field)
+      | inr less ↦
+        let field : eqb ((b % (2 ^ 63)) / (2 ^ 52)) 2047 ≡ false = grind_qf in
+        rw less (low-field false ((b % (2 ^ 63)) / (2 ^ 52)) (b % (2 ^ 52)) field)
+    ])
+
+pub product-number : (k : ℕ) (δ : Float) → k ≤ 2 ^ 53 → T (fits binary64 δ) → Finite (to_bits δ) → NotNan (product k δ)
+unfolding RattleSep.Proofs.Ieee.Class.is_finite
+product-number k δ small held finite =
+    finite_mul_finite binary64 (F.of_int binary64 (pos k)) δ (of_int_exact (pos k) small).0.0 (finite-float δ held finite)

@@ -6,7 +6,7 @@ The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Four parts:
 
 - plans: every case of tests/check_unlimited.py and more, as an input of `motion_plan`. The kind of the answer, the least time and
   the end are decided in exact fractions from the input alone (`open_verdict` in stress_library.py); samples are compared with
-  the exact state; `check` has a reason exactly for InvalidInput.
+  the exact state; `check` has a reason exactly for InvalidInput and for a start outside the limits, which `plan` recovers from.
 - loops: replan and the controller follow such motions to their targets, and a changed limit gives a new motion or an error.
 - stops: the protective stop, with each limit infinite or zero.
 - joints: joints with such limits next to others.
@@ -90,10 +90,12 @@ def one_plan(job):
         status = model.check_case(library, case, rng, 4)[0]
         # Without the exact work: the wrapper has the same answer, and a reason exactly for an invalid input.
         reason = motion.check(**arguments(case))
-        require((reason is not None) == (status == "ErrorInvalidInput"), "the reason", reason, status)
+        strays = reason is not None and reason.rule in (17, 18, 19)
+        require(strays or (reason is not None) == (status == "ErrorInvalidInput"), "the reason", reason, status)
+        require(status != "recovered" or strays, "a way back for a start within the limits", reason)
         got = attempt(lambda: motion.plan(**arguments(case)))
-        require(type(got) is (motion.Trajectory if status == "ok" else ERRORS[status]), status, got)
-        require(status in ("ErrorInvalidInput", "ErrorTrajectoryDuration", "ok") or model.extended(case), "an error of other limits", status)
+        require(type(got) is (motion.Trajectory if status in ("ok", "recovered") else ERRORS[status]), status, got)
+        require(status in ("ErrorInvalidInput", "ErrorTrajectoryDuration", "ok", "recovered") or model.extended(case), "an error of other limits", status)
         return f"{case[0]} {status}{'' if model.extended(case) else ' (ordinary limits)'}", None
     except (AssertionError, ValueError, OverflowError, ZeroDivisionError) as error:
         return None, f"{case}: {error}"
@@ -208,7 +210,7 @@ def changes():
         state = controller.update(state, **given).state
     require(state.v > 1.5, state)
     held = bytes(controller._raw)
-    for change, kind in ((dict(v_max=1), motion.InvalidInput), (dict(v_max=0), motion.NoMotion), (dict(a_max=0), motion.NoMotion),
+    for change, kind in ((dict(v_max=0), motion.NoMotion), (dict(a_max=0), motion.NoMotion),
                          (dict(j_max=0), motion.NoMotion), (dict(v_max=INF, a_max=INF, j_max=INF), motion.Unbounded), (dict(v_max=1e9), motion.InvalidInput)):
         error = attempt(lambda: controller.update(state, **given | change))
         require(type(error) is kind and bytes(controller._raw) == held, change, error)
@@ -221,6 +223,18 @@ def changes():
         out = controller.update(out.state, **given | dict(v_max=4))
         top = max(top, out.state.v)
     require(3.9 < top <= 4 and out.state == (10, 0, 0), top, out)
+    # Below the present speed: the way back is as fast as the limits let it be, and then the new limit holds.
+    controller, state, given = motion.Controller(0.01), (0, 1.9, 0), given | dict(v_max=1)
+    back, over = motion.plan(state, **given).recovery, 0
+    require(motion.check(state, **given).rule == 17 and abs(back - 0.55) < 1e-12, "the way back", back)  # 0.2 s until it brakes at 2, by 0.2, and 0.7 / 2 s
+    for cycle in range(1, 2000):
+        out = controller.update(state, **given)
+        state = out.state
+        require(state.v <= 1 or cycle * 0.01 <= back, "past the new limit after the way back", cycle, state)
+        over += state.v > 1
+        if out.finished:
+            break
+    require(over == 54 and state == (10, 0, 0), "the loop from outside", over, state)
     # A joint that keeps its speed, and one that keeps its acceleration, for a zero limit. Rounded states of the second are off
     # the one motion that is left, so plan has none from them, and replan goes on with the motion held.
     for start, given, off in (((0.1, 0.3, 0), dict(target=(1, 0.3, 0), v_max=1, a_max=0, j_max=INF), False),
@@ -260,7 +274,7 @@ def stops(rng, count):
         code, raw, _ = library.plan(case)
         if model.extended(case):
             status, _, _, T = model.verdict(case, code, raw)
-            require(type(own) is (motion.Trajectory if status == "ok" else ERRORS[status]), "a stop", case, own)
+            require(type(own) is (motion.Trajectory if status in ("ok", "recovered") else ERRORS[status]), "a stop", case, own)
             if status == "ok":
                 require(bytes(own._raw) == bytes(raw), "a stop that is not the plan to rest", case)
         else:                                              # only the speed limit is infinite or zero, and a stop may pass it

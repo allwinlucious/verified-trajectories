@@ -238,10 +238,10 @@ class PositionChecker(unittest.TestCase):
                 with self.subTest(d=d, n=n):
                     t = optimum * (1 + n * 2**-52)
                     self.optimal(t, d, v, abs(n) <= 8)
-                    if n > 0:  # a shorter one also misses its target
+                    if n > 0:  # a shorter one also misses its target, and a longer one is gentler
                         r = min(t/2, 0.5)
                         self.verify(d, v, 1, t, r, d / (r * (t - r)),
-                                    "float optimality bound" if n > 8 else None)
+                                    "float optimality bound" if n > 8 else "not at the full acceleration")
 
     def test_rejects_short_time_hidden_by_rounding_the_square_root(self):
         # T* is just above 1 but rounds to 1.
@@ -269,7 +269,8 @@ class PositionChecker(unittest.TestCase):
         self.verify(0, 1, 1, math.ulp(0.), 0, 0, "stationary profile")
 
     def test_subnormal_distance_and_slow_cruise_at_range_limits(self):
-        self.verify(math.ulp(0.), 1e6, 2**18, 2**-545, 0, 0)
+        self.verify(math.ulp(0.), 1e6, 2**18, 2**-545, 2**-546, 2**18)
+        self.verify(math.ulp(0.), 1e6, 2**18, 2**-545, 0, 0, "profile misses its target")
         self.verify(0.006, 1e-6, 1e6, 6000 + 1e-12, 1e-12, 1e6)
         self.verify(0.006, 1e-6, 1e6, 7001.0, 1e-12, 1e6, "invalid phase durations")
 
@@ -296,9 +297,12 @@ class PositionChecker(unittest.TestCase):
         d = v * 6000
         t = d/v + 1
         self.verify(d, v, v, t, 1, v)
-        self.verify(d, v, v, t, 1, math.nextafter(v, 0))
+        self.verify(d, v, v, t, 1, math.nextafter(v, 0), "not at the full acceleration")
         self.verify(d, v, v, t, 1, v * (1 - 2**-48), "profile misses its target")
         self.verify(d, v, 999999999.5, t, 1, v * (1 + 2**-49), "peak over limit")
+        # The peak may pass the limit by 8 roundings, not by 10.
+        self.verify(3 + 2**-50 + 2**-51, 1, 1, 4, 1 + 8 * 2**-53, 1)
+        self.verify(3 + 2**-50 + 2**-51, 1, 1, 4, 1 + 10 * 2**-53, 1, "peak over limit")
 
     def test_underflow_allowance_is_one_smallest_float(self):
         # A nonzero binary64 distance cannot give subnormal T*, so use a rational distance.
@@ -427,11 +431,12 @@ class ScurveChecker(unittest.TestCase):
     def test_errors_the_range_requires(self):
         zeros = "0 0 0 0 0"
         for case, error in (("0 1 1e9 1 0", "ErrorInvalidInput"), ("nan 1 1 1 0", "ErrorInvalidInput"),
-                            ("0 1 1 1 -1", "ErrorInvalidInput"), ("0 1 1 1 7001", "ErrorTrajectoryDuration"),
                             ("0 1e9 1 1 0", "ErrorTrajectoryDuration")):
             self.verify_row(case, f"{error} {zeros}")
             self.verify_row(case, f"none {zeros}", f"expected {error}")
-        self.verify_row("0 1 1 1 3", f"ErrorInvalidInput {zeros}", "invalid result status")
+        self.verify_row("0 1 1 1 0", f"ErrorInvalidInput {zeros}", "invalid result status")
+        self.verify_row("0 1 1 1 0", f"none {zeros}", "invalid result status")
+        self.verify_row("0 1 1 1 3", f"none {zeros}", "expected zero duration placeholder")
 
     def test_bounds_are_relative(self):
         # Δv = 2⁻⁴⁰ needs r = 2⁻²⁰: missing it by one part in 2⁴⁰ is far below any fixed tolerance.
@@ -451,15 +456,13 @@ class ScurveChecker(unittest.TestCase):
         case = "0 -5e-324 1e-6 1e6"
         r = math.sqrt(math.ulp(0.0)) / 1000
         self.verify(case, f"{2*r} {r} -1e6 -5e-324")
-        self.verify(case, "0 0 -1e6 0", "float optimality bound")
+        self.verify(case, "0 0 -1e6 0", "profile misses its target")
 
-    def test_a_change_below_the_absolute_tolerance_still_has_to_happen(self):
+    def test_a_change_below_the_old_absolute_tolerance_has_to_happen(self):
         change = 2.0**-901
         r = math.sqrt(2) * 2.0**-451
         self.verify(f"0 {change} 1 1", f"{2*r} {r} 1 {r*r}")
-        self.verify(f"0 {change} 1 1", f"{2*r} 0 1 0", "10 roundings of the change")
-        self.verify_row(f"0 {change} 1 1 1", f"ok 1 0.5 {4*change} {change} 0")
-        self.verify_row(f"0 {change} 1 1 1", "ok 1 0 1 0 0", "ramp is not the longest one")
+        self.verify(f"0 {change} 1 1", f"{2*r} 0 1 0", "profile misses its target")
 
     def test_underflow_allows_one_subnormal_step_but_not_two(self):
         # A nonzero binary64 Δv gives a normal T*. Use rational Δv for T* = 2η.

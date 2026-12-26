@@ -1,0 +1,102 @@
+-- What rattle/late_durations promises. spec/start-outside.md, point 10, says the same in words.
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌⊎◌
+pub from Rattle.any_joints.specs use Can, Drives, F, JointV, last, Lasts, MotionV, value
+from Rattle.any_joints.specs use Each, Starts, Valid as Valid-joint
+pub from Rattle.durations.specs use Allowed, At, exact, Least, Paced
+from Rattle.late_durations.types use plan-Error, InvalidInput, TrajectoryDuration, plan-Late
+from reals.Rational.Rat use ℚ, 𝟘, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+
+abbrev pub Nonnegative : ℚ → Type 0
+Nonnegative x = 𝟘 ≼ x
+
+-- The time at which a joint begins, exactly.
+abbrev pub begins : ℕ → ℕ → ℚ
+begins d1 d2 = value d1 ⊞ value d2
+
+abbrev pub Begun : ℕ → ℕ → Type 0
+Begun d1 d2 = Nonnegative (value d1) × Nonnegative (value d2)
+
+-- w is the largest binary64 number that is at most t - r, for the word t. There is none if the joint begins after t.
+abbrev pub Rest : ℚ → ℕ → Option ℕ → Type 0
+Rest r t (Some w) = (w ≤ t) × (value w ≼ value t ⊟ r) × (value t ⊟ r ≺ value (w + 1))
+Rest r t None = value t ≺ r
+
+abbrev pub Above : ℚ → Option ℕ → Type 0
+Above x (Some t) = (t ≤ last) × (x ≼ value t) × ((s : ℕ) → s < t → value s ≺ x)
+Above x None = (s : ℕ) → s ≤ last → value s ≺ x
+
+-- t is the least word that leaves a joint that begins at r at least the number n.
+abbrev pub Until : ℚ → ℕ → Option ℕ → Type 0
+Until r n t = Above (r ⊞ value n) t
+
+abbrev pub Valid : plan-Late → Type 0
+Valid l = Valid-joint l.joint × Begun l.d1 l.d2
+
+abbrev pub All : (plan-Late → Type 0) → List plan-Late → Type 0
+All P [] = ⊤
+All P (l ∷ ls) = P l × All P ls
+
+abbrev pub starts-at : plan-Late → ℚ
+starts-at l = begins l.d1 l.d2
+
+-- Some motion of the joint, within its limits, ends exactly on its target after exactly the duration that the common time t leaves.
+abbrev pub Able : ℕ → plan-Late → Type 1
+Able t l = (w : ℕ) × Lift {0, 1} (Rest (starts-at l) t (Some w)) × Can (F w) l.joint
+
+abbrev pub All-able : ℕ → List plan-Late → Type 1
+All-able t [] = Lift ⊤
+All-able t (l ∷ ls) = Able t l × All-able t ls
+
+abbrev pub Zip : (plan-Late → ℕ × MotionV → Type 1) → List plan-Late → List (ℕ × MotionV) → Type 1
+Zip P [] [] = Lift ⊤
+Zip P [] (p ∷ ps) = Lift ⊥
+Zip P (l ∷ ls) [] = Lift ⊥
+Zip P (l ∷ ls) (p ∷ ps) = P l p × Zip P ls ps
+
+-- The duration that is left to the joint, and a motion with all that its solver promises for exactly that duration. Its end, rounded up
+-- to binary64, is the common time t.
+abbrev pub Moves : ℕ → plan-Late → ℕ × MotionV → Type 1
+Moves t l p = Lift {0, 1} (Rest (starts-at l) t (Some p.0) × Above (starts-at l ⊞ value p.0) (Some t)) × Drives p.0 l.joint p.1 × Lasts p.0 l.joint p.1
+
+-- No common time with a number before k, and none that lasts less than m is asked for.
+abbrev pub Before : Option ℕ → List plan-Late → ℕ → ℕ → Type 1
+Before g ls m k = (i : ℕ) (t : ℕ) → i < k → value m ≼ exact g i → At g i t → ¬ (All-able t ls)
+
+abbrev pub Nothing : Option ℕ → List plan-Late → ℕ → Type 1
+Nothing g ls m = (i : ℕ) (t : ℕ) → Allowed g i → value m ≼ exact g i → At g i t → ¬ (All-able t ls)
+
+abbrev pub Found : (ℕ → plan-Late → ℕ × MotionV → Type 1) → Option ℕ → List plan-Late → ℕ → Option (ℕ × ℕ × List (ℕ × MotionV)) → Type 1
+Found P g ls m None = Nothing g ls m
+Found P g ls m (Some (k, t, ps)) =
+    Lift {0, 1} (Allowed g k × At g k t × (value m ≼ exact g k)) × Zip (P t) ls ps × Before g ls m k
+
+abbrev pub Inputs : Option ℕ → List plan-Late → ℕ → Type 0
+Inputs g ls m = (0 < length ls) × All Valid ls × Least m × Paced g
+
+abbrev pub Arrives : Option ℕ → List plan-Late → ℕ → Result (ℕ × ℕ × List (ℕ × MotionV)) plan-Error → Type 1
+Arrives g ls m (Ok r) = Lift {0, 1} (Inputs g ls m) × Found Moves g ls m (Some r)
+Arrives g ls m (Err InvalidInput) = Lift {0, 1} (¬ (Inputs g ls m))
+Arrives g ls m (Err TrajectoryDuration) = Lift {0, 1} (Inputs g ls m) × Nothing g ls m
+
+-- ---- Inside the program
+
+-- What the first question finds.
+abbrev pub Begins : ℕ → plan-Late → ℕ × MotionV → Type 1
+Begins t l p = Lift {0, 1} (Rest (starts-at l) t (Some p.0)) × Starts p.0 l.joint p.1
+
+-- From the word t to the one before n the joint has no motion.
+abbrev pub Bars : plan-Late → ℕ → ℕ → Type 1
+Bars l t n = (s : ℕ) → t ≤ s → s < n → ¬ (Able s l)
+
+abbrev pub One : plan-Late → ℕ → Result (ℕ × MotionV) (Option ℕ) → Type 1
+One l t (Ok p) = Begins t l p
+One l t (Err None) = Bars l t (last + 1)
+One l t (Err (Some n)) = Lift {0, 1} ((t < n) × (n ≤ last)) × Bars l t n
+
+abbrev pub Stuck : List plan-Late → ℕ → ℕ → Type 1
+Stuck ls t n = (s : ℕ) → t ≤ s → s < n → ¬ (All-able s ls)
+
+abbrev pub Stepped : List plan-Late → ℕ → Result (List (ℕ × MotionV)) (Option ℕ) → Type 1
+Stepped ls t (Ok ps) = Zip (Begins t) ls ps
+Stepped ls t (Err None) = Stuck ls t (last + 1)
+Stepped ls t (Err (Some n)) = Lift {0, 1} ((t < n) × (n ≤ last)) × Stuck ls t n

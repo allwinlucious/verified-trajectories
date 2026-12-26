@@ -1,0 +1,101 @@
+-- The rounded distance between two ends: a relative rounding of the exact one where the code goes on with it, and
+-- beyond every accepted distance where it does not.
+from RattleGenerated.Prelude use ThisTarget
+mod Change ⦃this_target : ThisTarget⦄ where
+
+from Rattle.position.crate.needs use motion-distance-returns-goal, motion-distance-returns-clause-far-goal
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use finite_between
+from RattleFloats.Proofs.Exact use Multiple-add, Multiple-neg, fl_error_units, val_units
+from RattleFloats.Proofs.FloatOps use Gives, round_gives, sub_made
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, unit_error, val
+from RattleTriples.Tests use T
+from Rattle.position.specs use Rounded, change, near, zero
+from Rattle.position.crate.proofs.Arithmetic use ε, abs-neg, abs-pos, and-true, both, difference, le-false,
+    le-holds, lt-false, lt-true, le-true, zero-val
+from native.Rat use total, ≤_dec
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, false, true, true≢false
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+abbrev tera : Float
+tera = F.of_bits binary64 4801453603149578240
+
+tera-val : val tera ≡ nat 10000000000000
+unfolding val computes
+tera-val = refl
+
+subtracted : (x y : Float) → IsFinite x → IsFinite y → T (F.fits binary64 x) → T (F.fits binary64 y)
+    → 𝟘 ≤ val x - val y → near (F.sub binary64 x y) ≡ true → Rounded (val x - val y) (F.sub binary64 x y)
+subtracted x y X Y fx fy up close =
+    let r = F.sub binary64 x y in
+    let q = val x - val y in
+    let (low, high) = both _ _ close in
+    let R = finite_between zero tera r tt tt low high in
+    let (s, a, c, positive, result, value) = sub_made binary64 x y X Y in
+    let gives : Gives binary64 r q =
+      subst₂ (Gives binary64) (sym result) (sym value) (round_gives binary64 s a c positive) in
+    let is = (gives (inr R)).1 in
+    let whole = Multiple-add binary64 0 _ _ (val_units binary64 x fx X)
+      (Multiple-neg binary64 0 _ (val_units binary64 y fy Y)) in
+    let n = fl_error_units binary64 q whole in
+    let unit : unit_error binary64 ≤ ε = unfold computes in tt in
+    let size = abs-pos q up in
+    (R, lin (le-true zero r tt R low & zero-val) (reify atom) unfold follows in tt,
+     lin (n.0 & unit ✕ up & size & is & RattleFloats.Solve.Rat.multiple (unit_error binary64) size) (reify atom) unfold follows in tt,
+     lin (n.1 & unit ✕ up & size & is & RattleFloats.Solve.Rat.multiple (unit_error binary64) size) (reify atom) unfold follows in tt)
+
+beyond : (x y : Float) → IsFinite x → IsFinite y → 𝟘 ≤ val x - val y
+    → near (F.sub binary64 x y) ≡ false → nat 7000000000000 < val x - val y
+beyond x y X Y up missed small =
+    let r = F.sub binary64 x y in
+    let R = difference x y X Y up (lin small (reify atom) unfold follows in tt) in
+    let hit = and-true _ _
+      (le-holds zero r tt R.0 (lin (zero-val & R.1) (reify atom) unfold follows in tt))
+      (le-holds r tera R.0 tt (lin (tera-val & R.3 & small) (reify atom) unfold follows in tt)) in
+    true≢false (sym hit ∙ missed)
+
+-- The two orders of the ends.
+up-is : (x y : ℚ) → x < y → y - x ≡ abs (y - x)
+up-is x y h = sym (abs-pos (y - x) (lin h (reify atom) unfold follows in tt))
+
+down-is : (x y : ℚ) → y ≤ x → x - y ≡ abs (y - x)
+down-is x y h =
+    ring (reify atom) (unfold alike in tt) ∙ sym (abs-neg (y - x) (lin h (reify atom) unfold follows in tt))
+
+pub motion-distance-returns {𝓁} : motion-distance-returns-goal {𝓁}
+motion-distance-returns k close =
+    let x = k.args.from in
+    let y = k.args.to in
+    let (X, Y) = k.requires in
+    let fx = k.ranges.from.0 in
+    let fy = k.ranges.to.0 in
+    elim k.if-from-to.branch [
+      | inl way ↦
+        let h = lt-true x y X Y way.if-from-to.is in
+        subst₂ Rounded (up-is _ _ h) (sym way.value-is)
+          (subtracted y x Y X fy fx (lin h (reify atom) unfold follows in tt) (ap near (sym way.value-is) ∙ close))
+      | inr way ↦
+        let h = lt-false x y X Y way.if-from-to.is in
+        subst₂ Rounded (down-is _ _ h) (sym way.value-is)
+          (subtracted x y X Y fx fy (lin h (reify atom) unfold follows in tt) (ap near (sym way.value-is) ∙ close))
+    ]
+
+pub motion-distance-returns-clause-far {𝓁} : motion-distance-returns-clause-far-goal {𝓁}
+motion-distance-returns-clause-far k missed =
+    let x = k.args.from in
+    let y = k.args.to in
+    let (X, Y) = k.requires in
+    elim k.if-from-to.branch [
+      | inl way ↦
+        let h = lt-true x y X Y way.if-from-to.is in
+        subst (λ D. nat 7000000000000 < D) (up-is _ _ h)
+          (beyond y x Y X (lin h (reify atom) unfold follows in tt) (ap near (sym way.value-is) ∙ missed))
+      | inr way ↦
+        let h = lt-false x y X Y way.if-from-to.is in
+        subst (λ D. nat 7000000000000 < D) (down-is _ _ h)
+          (beyond x y X Y (lin h (reify atom) unfold follows in tt) (ap near (sym way.value-is) ∙ missed))
+    ]

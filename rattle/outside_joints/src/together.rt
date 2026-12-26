@@ -1,0 +1,127 @@
+#![dialect(Rattle)]
+
+// A group with a joint outside its limits: the joints get back inside, each in its own time, and then arrive at one common time.
+
+use any_joints::step::{Joint as Asked, Motion as Found};
+use group_motion::ask::{ask, write};
+use group_motion::group::Pace;
+use group_motion::line::{Member, second};
+use joint_modes::joints::{Error, Fault, Joint, crowd, deal, each_alone, grouped, shared_motions};
+use joint_modes::motion::Motion as Main;
+use late_durations::plan::{Error as Unmet, Late, arrive};
+use motion::extended::extended;
+use outside::parts::Lead;
+use shared_motion::sample::Shared;
+
+// The first joint of the group with an infinite or a zero limit.
+#[total]
+fn unnumbered(joints: &[Joint]) -> Option<usize>
+    ensures { specs.First-extended joints.now result }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) && extended(&joints[i].input) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// What each joint of the group asks of the solver of its kind, and when it begins; or the first joint without a question.
+#[total]
+fn questions(joints: &[Joint], leads: &[Lead]) -> Result<Vec<Late>, usize>
+    requires { length leads.now ≡ length joints.now }
+    ensures { specs.Questions joints.now leads.now result }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) {
+            match ask(&joints[i].input) {
+                None => return Err(i),
+                Some(joint) => out.push(Late { joint, d1: leads[i].d1, d2: leads[i].d2 }),
+            }
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+// The motions that the answers are.
+#[total]
+fn written<level l>(group: &[Member], asked: &[Late], t: u64, found: &[(u64, Found)]) -> Vec<Shared>
+    where l >= 1, logic l
+    requires { specs.Askeds group.now asked.now × (t ≤ specs.last) × specs.Zip (specs.Moves t) asked.now found.now }
+    ensures { specs.Writes group.now asked.now found.now result }
+{
+    let mut out = Vec::with_capacity(group.len());
+    let mut i = 0;
+    while i < group.len() {
+        out.push(write(&group[i].input, found[i].0, asked[i].joint, found[i].1));
+        i += 1;
+    }
+    out
+}
+
+#[total]
+fn grid(pace: Pace) -> Option<u64>
+    ensures { result ≡ specs.grid pace }
+{
+    match pace {
+        Pace::Cycles(x) => Some(x.0.to_bits()),
+        _ => None,
+    }
+}
+
+#[total]
+fn least(pace: Pace) -> u64
+    ensures { result ≡ specs.least pace }
+{
+    match pace {
+        Pace::Fastest => 0,
+        Pace::AtLeast(m) => m.to_bits(),
+        Pace::Cycles(x) => x.1.to_bits(),
+    }
+}
+
+#[total]
+fn counted(pace: Pace, k: u64) -> u64
+    ensures { result ≡ specs.counted pace k }
+{
+    match pace {
+        Pace::Cycles(_) => k,
+        _ => 0,
+    }
+}
+
+/// The main parts of all joints, whose starts are within the limits, and the number of cycles. `leads` tells when each begins.
+#[total]
+pub fn together<level l>(joints: &[Joint], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Main>), Fault>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length joints.now }
+    ensures { specs.Meets joints.now leads.now pace result }
+{
+    let own = match each_alone(joints) {
+        Ok(own) => own,
+        Err(fault) => return Err(fault),
+    };
+    let group = crowd(joints);
+    if let Some(_) = second(&group) {
+        return Err(Fault { error: Error::Line, joint: None });
+    }
+    if let Some(i) = unnumbered(joints) {
+        return Err(Fault { error: Error::LimitRange, joint: Some(i) });
+    }
+    let asked = match questions(joints, leads) {
+        Ok(asked) => asked,
+        Err(i) => return Err(Fault { error: Error::InvalidInput, joint: Some(i) }),
+    };
+    let found = match arrive(&asked, grid(pace), least(pace)) {
+        Ok(found) => found,
+        Err(Unmet::InvalidInput) => return Err(Fault { error: Error::InvalidInput, joint: None }),
+        Err(Unmet::TrajectoryDuration) => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+    };
+    let moved = shared_motions(&written(&group, &asked, found.1, &found.2));
+    Ok((counted(pace, found.0), deal(joints, &own, &moved)))
+}

@@ -456,3 +456,44 @@ theorem exists_motion (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
   (fastest_isLeast hv ha hj h0 hf).1
 
 end Trajectories.PositionJerkState1D
+
+/-! ### The accelerations form a compact set
+
+Extend each acceleration constantly outside its interval, to use one space for every duration. -/
+
+namespace Trajectories.PositionJerkGeneral1D
+
+open MeasureTheory intervalIntegral Set PositionJerk1D
+open PositionJerkState1D (vel)
+
+variable {v0 A J : ℝ}
+
+/-- Accelerations bounded by `A` with jerk at most `J`, on the whole line. -/
+def controls (A J : ℝ) : Set (ℝ → ℝ) :=
+  {a | ∀ t, a t ∈ Icc (-A) A} ∩ {a | ∀ s t, |a t - a s| ≤ J * |t - s|}
+
+lemma compact_controls : IsCompact (controls A J) := by
+  refine (isCompact_pi_infinite (s := fun _ : ℝ => Icc (-A) A)
+    (fun _ => isCompact_Icc)).inter_right ?_
+  simp only [ofPred_forall]
+  exact isClosed_iInter fun _ => isClosed_iInter fun _ =>
+    isClosed_le (by fun_prop) continuous_const
+
+-- Common jerk control upgrades pointwise convergence to joint continuity.
+lemma eval_cont : Continuous fun p : controls A J × ℝ => p.1.val p.2 := by
+  rw [continuous_iff_continuousAt]
+  intro p
+  have hc : Continuous fun q : controls A J × ℝ =>
+      J * |q.2 - p.2| + |q.1.val p.2 - p.1.val p.2| :=
+    (continuous_const.mul (continuous_snd.sub continuous_const).abs).add
+      (((continuous_apply p.2).comp (continuous_subtype_val.comp continuous_fst)).sub
+        continuous_const).abs
+  apply Metric.continuousAt_iff'.mpr
+  intro ε hε
+  filter_upwards [hc.continuousAt.eventually (gt_mem_nhds
+    (show J * |p.2 - p.2| + |p.1.val p.2 - p.1.val p.2| < ε by simpa))] with q hq
+  rw [Real.dist_eq]
+  exact lt_of_le_of_lt ((abs_sub_le _ (q.1.val p.2) _).trans
+    (add_le_add_left (q.1.property.2 p.2 q.2) _)) hq
+
+end Trajectories.PositionJerkGeneral1D

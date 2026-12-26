@@ -220,11 +220,17 @@ def same_answer(got, want, what):
     expect((got.finished, got.new_calculation) == flags, f"{what}: the flags of the call differ")
 
 
-def bounds(joints, output, moving, what):
-    """Every commanded state keeps its limits: the acceleration always, and the speed until the last joint has ended."""
+def on_way(one, held):
+    """Whether the joint is still on its way back within its limits, up to rounding."""
+    return held.trajectory.recovery > 0 and one.time <= held.trajectory.recovery * (1 + CLOSE)
+
+
+def bounds(joints, output, moving, held, what):
+    """Every commanded state keeps its limits once the joint is back within them: the acceleration always, and the speed until the
+    last joint has ended."""
     room = 1 + Fraction(2, 10**12)
     for i, (joint, one) in enumerate(zip(joints, output.joints)):
-        if joint.mode == "off":
+        if joint.mode == "off" or on_way(one, held[i]):
             continue
         expect(joint.a_max == math.inf or abs(Fraction(one.state.a)) <= Fraction(joint.a_max) * room, f"{what}: joint {i} accelerates with {one.state.a}")
         if joint.control == "position" and joint.v_max != math.inf and (moving or joint.target[2] == 0):
@@ -279,7 +285,8 @@ def altered(rng, joints):
     elif what == "mode":
         joints[i] = one._replace(mode=rng.choice((*modes.MODES, "all_if_moving", "moving_together")))
     elif what == "limit":
-        joints[i] = one._replace(a_max=one.a_max * 1.5)
+        name = rng.choice(("a_max", "a_max", "v_max"))  # raised, or lowered, also below what the joint has now
+        joints[i] = one._replace(**{name: getattr(one, name) * rng.choice((1.5, 0.5, 0.1))})
     elif what == "noise":  # a measured state instead of the commanded one
         p, v, a = one.current
         joints[i] = one._replace(current=(p + 1e-9, v, a))
@@ -327,6 +334,9 @@ def session(rng, make, seen, steps=STEPS):
         event = rng.random()
         if event < 0.06:
             limits = [usable(joint) for joint in joints]
+            if rng.random() < 0.3:  # an acceleration limit below the present acceleration
+                i = rng.randrange(len(limits))
+                limits[i] = (limits[i][0], max(1e-6, limits[i][1] * 0.05), limits[i][2])
             if rng.random() < 0.3:
                 i = rng.randrange(len(limits))
                 limits = rng.choice((limits[:i] + [(-1.0, 1.0, 1.0)] + limits[i + 1:], limits + [(1.0, 1.0, 1.0)]))
@@ -336,6 +346,7 @@ def session(rng, make, seen, steps=STEPS):
                 expect(got is None, f"{what}: the stop is refused with {got}")
                 braking = limits, [inside(*pair) for pair in zip(limits, states)]
                 seen["stops"] += 1
+                seen["stops from outside"] += any(one.trajectory.recovery > 0 for one in model.held)
             else:
                 same_error(got, want, f"{what}, a stop")
                 expect(memory(controller) == before, f"{what}: a refused stop changes the memory")
@@ -397,10 +408,14 @@ def session(rng, make, seen, steps=STEPS):
             for i, (bound, within, one) in enumerate(zip(*braking, got.joints)):
                 expect(not within or (abs(one.state.v) <= bound[0] and abs(one.state.a) <= bound[1]),
                        f"{what}: joint {i} leaves its limits in a stop, at {one.state}")
+                expect(on_way(one, model.held[i]) or abs(one.state.a) <= bound[1], f"{what}: joint {i} stops with {one.state}, past {bound}")
                 expect(not one.finished or (one.state.v, one.state.a) == (0.0, 0.0), f"{what}: joint {i} stops at {one.state}")
         else:
             moving = any(model.left(one) >= 0 for one in model.held)
-            bounds(asked, got, moving, what)
+            bounds(asked, got, moving, model.held, what)
+            seen["ways back"] += any(new.new_calculation and one.trajectory.recovery > 0 for new, one in zip(got.joints, model.held))
+            seen["ways back of a group"] += moved_group(asked, got) and any(
+                one.trajectory.recovery > 0 for one, joint in zip(model.held, asked) if modes.grouped(joint))
             kept = sum(any(one.trajectory is other for other in old) for one in model.held)
             seen["group planned in motion"] += moved_group(asked, got)
             seen["group planned without a limit"] += unlimited_group(asked, got)
@@ -735,8 +750,8 @@ def main():
     seen.update(bits(random.Random(7), 3000))
     print("joint loop:", ", ".join(f"{n} {name}" for name, n in sorted(seen.items())))
     needed = ("cycles", "finished", "stops", "refused stops", "releases", "releases in motion", "kept beside a new plan", "InvalidInput", "TrajectoryDuration",
-              "SpeedLimit", "NoLine", "group planned in motion", "group planned without a limit", "random memory refused", "random memory answered", "cycle times",
-              "cycle times in a stop", "new timing", "cycles with a timing")
+              "SpeedLimit", "NoLine", "ways back", "ways back of a group", "stops from outside", "group planned in motion", "group planned without a limit",
+              "random memory refused", "random memory answered", "cycle times", "cycle times in a stop", "new timing", "cycles with a timing")
     missing = [name for name in needed if not seen[name]]
     if missing or seen["undecided"] > SESSIONS // 20:
         print(f"too little ran: none of {missing}, {seen['undecided']} undecided")

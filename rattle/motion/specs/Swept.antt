@@ -1,27 +1,28 @@
--- The trajectory of velocity control under a jerk limit from no acceleration to none, named: scurve's spec computes its
--- phases from the input.
-from RattleGenerated.Prelude use Err, Ok, None, Result, Some, cond, eqb, ltb, ◌%◌
-from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+-- The trajectory of velocity control under a jerk limit from no acceleration to none, named: position's spec computes its
+-- phases from the input, with the change of the velocity as the distance.
+from RattleGenerated.Prelude use Err, Ok, Result, cond, ltb, ◌%◌
+from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.types use input-Error, input-Input, InvalidInput, TrajectoryDuration, sample-Trajectory
-from Rattle.scurve.specs use answered
-from Rattle.scurve.types use motion-Error, InvalidInput as CBad, TrajectoryDuration as CLong
-from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Option
+from Rattle.position.specs use joined
+from Rattle.position.types use motion-Error, InvalidInput as TBad, TrajectoryDuration as TLong
+from RattleFloats.Ieee use Float, lt, neg
 
--- The phases r, t - 2r, r run at the jerk k that scurve chose; the time scale is its size, or the limit when it is 0.
-abbrev pub carried : input-Input → Result (Option (Float × Float × Float)) motion-Error → Result sample-Trajectory input-Error
-carried i (Ok (Some (t, r, k))) =
+-- The jerk towards the target, whose size k is.
+abbrev pub towards : input-Input → Float → Float
+towards i k = cond (lt i.target.v i.current.v) (neg k) k
+
+-- The phases r, t - 2r, r run at that jerk, on the time scale of the limit.
+abbrev pub carried : input-Input → Result (Float × Float × Float) motion-Error → Result sample-Trajectory input-Error
+carried i (Ok (t, r, k)) =
     Ok (record {
       row = 6; flip = 0; p0 = to_bits i.current.p; v0 = to_bits i.current.v; a0 = 0; pf = 0;
-      vf = to_bits i.target.v; af = to_bits i.target.a;
-      j = cond (eqb (to_bits k % 9223372036854775808) 0) (to_bits i.limits.j_max) (to_bits k % 9223372036854775808);
-      lim = 0; w0 = to_bits r; w1 = to_bits t; w2 = to_bits k; w3 = 0; w4 = 0;
+      vf = to_bits i.target.v; af = to_bits i.target.a; j = to_bits i.limits.j_max;
+      lim = 0; w0 = to_bits r; w1 = to_bits t; w2 = to_bits (towards i k); w3 = 0; w4 = 0;
     })
-carried i (Ok None) = Err InvalidInput
-carried i (Err CBad) = Err InvalidInput
-carried i (Err CLong) = Err TrajectoryDuration
+carried i (Err TBad) = Err InvalidInput
+carried i (Err TLong) = Err TrajectoryDuration
 
 abbrev pub swept : input-Input → Result sample-Trajectory input-Error
 swept i =
     cond (ltb (to_bits i.current.p % 9223372036854775808) 9218868437227405312)
-      (carried i (answered i.current.v i.target.v i.limits.a_max i.limits.j_max (from_bits 0))) (Err InvalidInput)
+      (carried i (joined i.current.v i.target.v i.limits.a_max i.limits.j_max)) (Err InvalidInput)

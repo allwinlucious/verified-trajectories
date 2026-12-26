@@ -1,0 +1,190 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Span ⦃this_target : ThisTarget⦄ where
+
+-- The loops that look for the first and the last of several motions keep the best one so far. One lemma does both: "no later than" is
+-- a total and transitive order on motions of a positive rate, and so is its converse.
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use List, Ok, Some, Err, [], ◌∷◌, length, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌
+from Rattle.outside_joints.crate.needs use
+    span-check-loop-i-preserved-goal, span-earliest-loop-i-init-goal, span-earliest-loop-i-preserved-goal, span-latest-loop-i-init-goal,
+    span-latest-loop-i-preserved-goal, span-latest-returns-goal, span-earliest-returns-goal
+from Rattle.joint_modes.specs use rate
+from Rattle.joint_modes.types use Own, Shared
+from Rattle.outside_joints.specs use Lasts
+from Rattle.outside_joints.specs.Span use All-last, First-of, Last-of, Within, whole
+from Rattle.outside_joints.types use motion-Motion
+from Rattle.motion.specs use value
+from native.List use get_elem?
+from native.Rat use leb→≤, mul-pos, total, ≤→leb
+from native.Rat.Dec use T
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev Good : motion-Motion → Type 0
+Good m = Q0 ≺ value (rate m.main)
+
+good-main : (x : _) (l : _) (t : Float) → Lasts x l (Ok t) → Q0 ≺ value (rate x)
+good-main (Own tr) l t h = h.0
+good-main (Shared m) l t h = λ back. lin back (reify atom) unfold follows in tt
+
+good : (m : motion-Motion) (t : Float) → Lasts m.main m.lead (Ok t) → Good m
+good m t h = good-main m.main m.lead t h
+
+of-test : (t : Bool) → T t → t ≡ true
+of-test true _ = refl
+of-test false bad = absurd bad
+
+cases-of : (a b : ℚ) → (a ≼ b) ⊎ (¬ (a ≼ b))
+cases-of a b = by-test (leb a b) refl
+  where
+    by-test : (t : Bool) → leb a b ≡ t → (a ≼ b) ⊎ (¬ (a ≼ b))
+    by-test true is = inl (leb→≤ a b (subst T (sym is) tt))
+    by-test false is = inr (λ h. false≢true (sym is ∙ of-test (leb a b) (≤→leb a b h)))
+
+follow : (a b c : motion-Motion) → Good a → Good b → Good c → Within a b → Within b c → Within a c
+follow a b c ga gb gc ab bc = elim (cases-of (whole a ⊠ value (rate c.main)) (whole c ⊠ value (rate a.main))) [
+    | inl le ↦ le
+    | inr over ↦
+      let gap : Q0 ≺ whole a ⊠ value (rate c.main) ⊟ whole c ⊠ value (rate a.main) = λ h. over (lin h (reify atom) unfold follows in tt) in
+      absurd (mul-pos _ _ gap gb (lin (ab ✕ total _ _ gc & bc ✕ total _ _ ga) (reify atom) unfold follows in tt))
+  ]
+
+-- Motion k is before all of the first n by the order R, and strictly before those with a smaller place.
+abbrev Best : (motion-Motion → motion-Motion → Type 0) → List motion-Motion → ℕ → ℕ → Type 0
+Best R ms n k =
+    (b : motion-Motion) × (k < n) × (get_elem? ms k ≡ Some b)
+    × ((j : ℕ) (m : motion-Motion) → j < n → get_elem? ms j ≡ Some m → R m b × (j < k → ¬ (R b m)))
+
+mod _ (R : motion-Motion → motion-Motion → Type 0)
+      (chain : (a b c : motion-Motion) → Good a → Good b → Good c → R a b → R b c → R a c)
+      (either : (a b : motion-Motion) → ¬ (R a b) → R b a) (same : (a : motion-Motion) → R a a) where
+
+  begin : (ms : List motion-Motion) (b : motion-Motion) → get_elem? ms 0 ≡ Some b → Best R ms 1 0
+  begin ms b is =
+      (b, omega, is, λ j m lt at.
+        let zero-th : j ≡ 0 = omega in
+        let one : b ≡ m = some-injective _ _ (sym is ∙ ap (get_elem? ms) (sym zero-th) ∙ at) in
+        (subst (λ x. R x b) one (same b), λ below. absurd omega))
+
+  keep : (ms : List motion-Motion) (n k : ℕ) (b c : motion-Motion) → get_elem? ms k ≡ Some b → get_elem? ms n ≡ Some c
+      → R c b → Best R ms n k → Best R ms (n + 1) k
+  keep ms n k b c at-k at-n le (b', lt, is, all) =
+      let one : b' ≡ b = some-injective _ _ (sym is ∙ at-k) in
+      (b', omega, is, λ j m under at.
+        let cases : (j < n) ⊎ (j ≡ n) = omega in
+        elim cases [
+          | inl old ↦ all j m old at
+          | inr new ↦
+            let two : c ≡ m = some-injective _ _ (sym at-n ∙ ap (get_elem? ms) (sym new) ∙ at) in
+            (subst (λ x. R m x) (sym one) (subst (λ x. R x b) two le), λ below. absurd omega)
+        ])
+
+  change : (ms : List motion-Motion) (n k : ℕ) (b c : motion-Motion) → get_elem? ms k ≡ Some b → get_elem? ms n ≡ Some c
+      → ((j : ℕ) (m : motion-Motion) → j < n + 1 → get_elem? ms j ≡ Some m → Good m)
+      → ¬ (R c b) → Best R ms n k → Best R ms (n + 1) n
+  change ms n k b c at-k at-n fine more (b', lt, is, all) =
+      let one : b' ≡ b = some-injective _ _ (sym is ∙ at-k) in
+      let gb = fine k b omega at-k in
+      let gc = fine n c omega at-n in
+      (c, omega, at-n, λ j m under at.
+        let gm = fine j m under at in
+        let cases : (j < n) ⊎ (j ≡ n) = omega in
+        elim cases [
+          | inl old ↦
+            let le : R m b = subst (λ x. R m x) one (all j m old at).0 in
+            (chain m b c gm gb gc le (either c b more), λ _ back. more (chain c m b gc gm gb back le))
+          | inr new ↦
+            let two : c ≡ m = some-injective _ _ (sym at-n ∙ ap (get_elem? ms) (sym new) ∙ at) in
+            (subst (λ x. R x c) two (same c), λ below. absurd omega)
+        ])
+
+head : (ms : List motion-Motion) → 0 < length ms → (b : motion-Motion) × (get_elem? ms 0 ≡ Some b)
+head [] none = absurd omega
+head (b ∷ _) _ = (b, refl)
+
+self : (a : motion-Motion) → Within a a
+self a = lin (refl {a = Q0}) (reify atom) unfold follows in tt
+
+swap : (a b : motion-Motion) → ¬ (Within a b) → Within b a
+swap a b h = total _ _ h
+
+abbrev Until : motion-Motion → motion-Motion → Type 0
+Until a b = Within b a
+
+back : (a b c : motion-Motion) → Good a → Good b → Good c → Until a b → Until b c → Until a c
+back a b c ga gb gc ab bc = follow c b a gc gb ga bc ab
+
+fine : (ms : List motion-Motion) (n : ℕ) → All-last ms (length ms) → n < length ms
+    → (j : ℕ) (m : motion-Motion) → j < n + 1 → get_elem? ms j ≡ Some m → Good m
+fine ms n all lt j m under at = let (t, h) = all j m omega at in good m t h
+
+pub span-check-loop-i-preserved {𝓁} : span-check-loop-i-preserved-goal {𝓁}
+span-check-loop-i-preserved k =
+    let ms = k.args.motions.now in
+    let next : k.i.result ≡ k.loop-i.i + 1 = grind_qf only (k.i.is) in
+    (omega, λ j m under at.
+      let cases : (j < k.loop-i.i) ⊎ (j ≡ k.loop-i.i) = omega in
+      elim cases [
+        | inl old ↦ k.loop-i.invariant.1 j m old at
+        | inr new ↦
+          let one : k.element-motions.value ≡ m =
+              some-injective _ _ (sym k.element-motions.is ∙ ap (get_elem? ms) (sym new) ∙ at) in
+          let is : k.duration.result ≡ Ok k.in-Ok.field-0 = grind_qf only (k.in-Ok.is) in
+          (k.in-Ok.field-0, subst (λ x. Lasts x.main x.lead (Ok k.in-Ok.field-0)) one (subst (Lasts k.element-motions.value.main k.element-motions.value.lead) is k.duration.ensures.value))
+      ])
+
+pub span-latest-loop-i-init {𝓁} : span-latest-loop-i-init-goal {𝓁}
+span-latest-loop-i-init k = (omega, begin Within follow swap self k.args.motions.now _ (head k.args.motions.now k.requires.0).1)
+
+pub span-latest-loop-i-preserved {𝓁} : span-latest-loop-i-preserved-goal {𝓁}
+span-latest-loop-i-preserved k =
+    let ms = k.args.motions.now in
+    let n = k.loop-i.i in
+    let c = k.element-motions.value in
+    let b = k.element-motions-2.value in
+    let lt : n < length ms = omega in
+    let next = λ (x : ℕ) (h : Best Within ms (n + 1) x). subst (λ z. Best Within ms z x) (sym k.i.is) h in
+    (omega, elim k.if-outlasts.branch [
+      | inl way ↦ subst (λ z. Best Within ms k.i.result z) (sym way.k-is)
+          (next n (change Within follow swap self ms n k.loop-i.k b c k.element-motions-2.is k.element-motions.is
+            (fine ms n k.requires.1 lt) (k.outlasts.ensures.value way.if-outlasts.is) k.loop-i.invariant.1))
+      | inr way ↦ subst (λ z. Best Within ms k.i.result z) (sym way.k-is)
+          (next k.loop-i.k (keep Within follow swap self ms n k.loop-i.k b c k.element-motions-2.is k.element-motions.is
+            (k.outlasts.ensures.back way.if-outlasts.is) k.loop-i.invariant.1))
+    ])
+
+pub span-earliest-loop-i-init {𝓁} : span-earliest-loop-i-init-goal {𝓁}
+span-earliest-loop-i-init k = (omega, begin Until back (λ x y. swap y x) self k.args.motions.now _ (head k.args.motions.now k.requires.0).1)
+
+pub span-earliest-loop-i-preserved {𝓁} : span-earliest-loop-i-preserved-goal {𝓁}
+span-earliest-loop-i-preserved k =
+    let ms = k.args.motions.now in
+    let n = k.loop-i.i in
+    let b = k.element-motions.value in
+    let c = k.element-motions-2.value in
+    let lt : n < length ms = omega in
+    let next = λ (x : ℕ) (h : Best Until ms (n + 1) x). subst (λ z. Best Until ms z x) (sym k.i.is) h in
+    (omega, elim k.if-outlasts.branch [
+      | inl way ↦ subst (λ z. Best Until ms k.i.result z) (sym way.k-is)
+          (next n (change Until back (λ x y. swap y x) self ms n k.loop-i.k b c k.element-motions.is k.element-motions-2.is
+            (fine ms n k.requires.1 lt) (k.outlasts.ensures.value way.if-outlasts.is) k.loop-i.invariant.1))
+      | inr way ↦ subst (λ z. Best Until ms k.i.result z) (sym way.k-is)
+          (next k.loop-i.k (keep Until back (λ x y. swap y x) self ms n k.loop-i.k b c k.element-motions.is k.element-motions-2.is
+            (k.outlasts.ensures.back way.if-outlasts.is) k.loop-i.invariant.1))
+    ])
+
+pub span-latest-returns {𝓁} : span-latest-returns-goal {𝓁}
+span-latest-returns k =
+    let ms = k.args.motions.now in
+    let all : k.loop-i.i ≡ length ms = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len.ensures.value) in
+    subst (λ n. Last-of ms n k.loop-i.k) all k.loop-i.invariant.1
+
+pub span-earliest-returns {𝓁} : span-earliest-returns-goal {𝓁}
+span-earliest-returns k =
+    let ms = k.args.motions.now in
+    let all : k.loop-i.i ≡ length ms = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len.ensures.value) in
+    subst (λ n. First-of ms n k.loop-i.k) all k.loop-i.invariant.1

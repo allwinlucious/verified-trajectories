@@ -113,11 +113,40 @@ cases of `tests/cases.py` and on 9,112 cases with `a_min = -a_max`, with the sam
 CI. The durations are compared with Ruckig's, which takes a minimum acceleration: a difference beyond 1e-9 either
 way fails, except the direct ramp next to a jump where Ruckig's detour is the least time for the target as written.
 
-Not done, and a ticket of its own (issue 153): the protective stop with limits per direction. It does not exist
-yet. [`brake`](../brake) is unchanged: it is specified bit for bit, with its
-floating-point search proved against one `a_max` that bounds the peak and `|a0|` alike, so a second limit there
-changes its whole proof. A stop is this solver with the target `(0, 0)`, but its contract says nothing yet of the
-velocity on the way, which the stop has to keep within `[v_min, v_max]` exactly.
+## The protective stop with limits per direction
+
+`stop_directional(v0, a0, v_min, v_max, a_min, a_max, j_max)` is the fastest stop within `v_min ≤ v ≤ v_max` and
+`a_min ≤ a ≤ a_max` ([the spec](../../spec/velocity-state-1dof.md#the-protective-stop-under-limits-per-direction), with
+the reason for this choice). The binary reads it as `id sdir v0 a0 v_min v_max a_min a_max j_max`. It is
+`sides_counted` with the target `(0, 0)` behind a test of the start. [`brake`](../brake) is unchanged and stays the
+stop for one limit in both directions.
+
+The test (`settles`) is one exact comparison for each side: the velocity that is left once the acceleration is gone at
+full jerk, times `2 j_max`, against the limits. The clauses:
+
+* `optimal` and `exact`: the solver's, for the change `−v0` itself. The rule near a jump of the least time never applies,
+  because a jump needs two end accelerations of one sign (`own` in [Stop.antt](proofs/Stop.antt)).
+* `limits`: the acceleration, as for `fastest_directional`.
+* `speed`: at every real time of each phase the velocity is in `[v_min, v_max]`, with no allowance (`Along`).
+* `refused`: `InvalidInput` for finite numbers and limits in their ranges means that no real motion from the start to rest
+  keeps the limits (`NoStop`). So a program that refuses too much does not meet the contract.
+
+[Stop.antt](proofs/Stop.antt) proves `speed` over the reals for a first ramp upwards, and the other direction as its
+mirror image. Only one case needs numbers: where the rounding of the first ramp is at least half the exact peak, that
+peak is below some `2⁻⁵¹ |a0|`, the word of the hold is 0, and what is left of the velocity is far below the least size
+of a limit (`third-tiny`).
+
+[`stops.rt`](../../tests/attacks/velocity_state/src/stops.rt) has four wrong programs, which
+[`Stops.antt`](../../tests/attacks/velocity_state/proofs/Stops.antt) proves to be refused: the solver without the test
+of the start, `v_max` for both directions, a program that refuses every start with an acceleration, and one that stops
+with the smaller acceleration limit.
+
+[`tests/check_velocity_directional.py`](../../tests/check_velocity_directional.py) (`stops`, `checkstops`) checks the
+rows in fractions: everything it checks for a change of velocity, the extremes of the velocity in every phase, and that
+exactly the right starts are refused. `samestops` compares equal limits with `brake`: the same starts refused, and the
+same least time within the proved roundings of both.
+
+Not done: the library, its C and Python interfaces and the control loops do not offer this stop yet.
 
 ## Arithmetic
 

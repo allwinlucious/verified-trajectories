@@ -1,0 +1,95 @@
+#![dialect(Rattle)]
+
+// Durations in a control loop for joints of which some start outside their limits: "A start outside the limits" in
+// spec/loop-durations.md. `joint_modes` is asked first, so every request that it takes keeps its answer.
+
+ghost { from Rattle.outside_joints.specs.Timing use Apart, Each, Each-bounded as Each_bounded, Each-kept as Each_kept, Scattered, Timed, Unspread, Single-keeps as Single_keeps };
+
+use crate::joints::{first_leaves, gone, plan_joints_at, some_strays, unled};
+use crate::motion::Motion;
+use group_motion::group::Pace;
+use joint_modes::joints::{Error, Fault, Joint, Mode, free};
+use joint_modes::timing::{plan_joints_each as within, single};
+use motion::input::Input;
+
+/// One joint at a pace: its first possible duration that the pace allows, the way back included.
+#[total]
+pub fn plan_timed<level l>(input: &Input, pace: Pace) -> Result<Motion, Error>
+    where l >= 1, logic l
+    ensures { Timed input.now pace result }
+    ensures kept { Single_keeps input.now result }
+{
+    let group = [Joint { mode: Mode::Time, input: *input }];
+    match plan_joints_at(&group, pace) {
+        Ok(plan) => Ok(plan.motions[0]),
+        Err(fault) => Err(fault.error),
+    }
+}
+
+// The motions in `planned`, but for each joint that waits for nobody one at the pace.
+#[total]
+fn apart<level l>(joints: &[Joint], pace: Pace, planned: &[Motion]) -> Result<Vec<Motion>, Fault>
+    where l >= 1, logic l
+    requires { length planned.now ≡ length joints.now }
+    ensures {
+        elim result [ Ok ns ↦ Apart joints.now pace planned.now ns | Err f ↦ Unspread joints.now pace f ]
+    }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    while i < joints.len() {
+        if single(&joints[i]) {
+            match plan_timed(&joints[i].input, pace) {
+                Ok(motion) => out.push(motion),
+                Err(error) => return Err(Fault { error, joint: Some(i) }),
+            }
+        } else {
+            out.push(planned[i]);
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+// The answer when a joint is outside its limits, for a pace that is not the fastest.
+#[total]
+fn scattered<level l>(joints: &[Joint], pace: Pace) -> Result<Vec<Motion>, Fault>
+    where l >= 1, logic l
+    ensures planned { Scattered joints.now pace result }
+    ensures bounded { Each_bounded joints.now result }
+    ensures kept { Each_kept joints.now result }
+{
+    let plan = match gone(joints, pace) {
+        Ok(plan) => plan,
+        Err(fault) => return Err(fault),
+    };
+    let spread = match apart(joints, pace, &plan.motions) {
+        Ok(spread) => spread,
+        Err(fault) => return Err(fault),
+    };
+    match first_leaves(joints, &spread) {
+        None => Ok(spread),
+        Some(i) => Err(Fault { error: Error::SpeedLimit, joint: Some(i) }),
+    }
+}
+
+/// One motion for each joint, in order, all from the same instant on, for a control loop. The joints that arrive together do so as in
+/// `plan_joints_at`, and each joint that waits for nobody has the pace for itself. The time of a way back counts towards the pace.
+#[total]
+pub fn plan_joints_each<level l>(joints: &[Joint], pace: Pace) -> Result<Vec<Motion>, Fault>
+    where l >= 1, logic l
+    ensures planned { Each joints.now pace result }
+    ensures bounded { Each_bounded joints.now result }
+    ensures kept { Each_kept joints.now result }
+{
+    if free(pace) {
+        return match plan_joints_at(joints, pace) {
+            Ok(plan) => Ok(plan.motions),
+            Err(fault) => Err(fault),
+        };
+    }
+    match within(joints, pace) {
+        Ok(motions) => Ok(unled(&motions)),
+        Err(fault) => if some_strays(joints) { scattered(joints, pace) } else { Err(fault) },
+    }
+}

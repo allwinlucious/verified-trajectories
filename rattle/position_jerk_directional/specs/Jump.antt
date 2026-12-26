@@ -2,9 +2,8 @@
 -- (`Aside` in Contract.antt): at a motion that gets further than every motion that takes just a little longer.
 --
 -- The motions that go furthest in their time form a line, given by their level (Model.antt), and the time grows with the
--- level. The least time for a displacement belongs to the first level whose area reaches it. Four places are listed
--- here, each a motion of at most two ramps. They are four of the five kinds of position_jerk_general, with the limit of
--- the trough where a trough can be held:
+-- level. The least time for a displacement belongs to the first level whose area reaches it. Five places are listed
+-- here. They are the five kinds of position_jerk_general, with the limit of the trough where a trough can be held:
 --
 -- * the first level, -f, where the area falls after it. This is the direct motion, the quickest between the two end
 --   states. It has no last ramp (`beyond_last`).
@@ -16,17 +15,19 @@
 --   single ramp that keeps its sign is such a motion.
 -- * The first level after the gap, where the area falls after it (`beyond_first`). Its trough is held where the level
 --   is above the limit a'.
---
--- The fifth kind is not listed here: a level below 0 at which the area turns from rising to falling (a crest). The
--- least time jumps there too, the spec says where, and an answer there is the exact one. position_jerk_general lists
--- it (`beyond_held`, `beyond_ramp`, which compare with `held_top` and `ramp_top` of Model.antt). Here those two tests,
--- their program and the guess of a crest's end are not written, so the two solvers differ there (the spec, "Near a
--- jump of the least time").
+-- * A crest: a level below 0 at which the area turns from rising to falling, with the peak held at a (`beyond_held`)
+--   or below a (`beyond_ramp`). It is the furthest that the end states allow in that time. This can be the first level
+--   itself, or the one from which on the peak is no longer held. Below 0 the trough stays above zero, so of the two
+--   limits of the acceleration only a, that of the peak, enters: the tests of where the area turns (`sharp_held`,
+--   `sharp_ramp`) are those of position_jerk_general, and the area there is compared with `held_top` and `ramp_top` of
+--   Model.antt, with the root squared away.
 --
 -- Nothing is proved of these tests but that the program computes them. That the least time does jump, and by how much, is
 -- asked of an answer separately (`Slower` in Contract.antt).
+pub from Rattle.position_jerk_general.specs.Jump use sharp_held, sharp_ramp, unturned
 from Rattle.position_jerk_directional.specs.Model use
-    also, atleast, either, gap_ge, hill, hollow, low_start, oriented, other, ramp_end, Side, start_ge, starts_held
+    also, atleast, either, gap_ge, held_top, hill, hollow, junction, low_start, oriented, other, ramp_end, ramp_top, Side, start_ge,
+    starts_held
 from Rattle.position_jerk_directional.specs.Solve use prepared
 from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
 from std.Bool use Bool, cond, not
@@ -86,8 +87,30 @@ beyond_pause s t =
         (also (leb (hollow s.1 s.2 s.3) (s.4 * s.4))
           (also (not (ramp_end s.0 s.1 s.2 s.3)) (ramp_end t.0 t.1 t.2 t.3))))
 
+-- A crest with the peak held at a: the area turns at the first level or after it, and there it reaches what t asks for
+-- but not what s asks for.
+abbrev pub beyond_held : Side → Side → Bool
+beyond_held s t =
+    also (not (leb s.4 𝟘))
+      (also (low_start s.1 s.2 s.3 s.4)
+        (also (starts_held s.1 s.2 s.5 s.4)
+          (also (sharp_held s.1 s.2 s.5 s.4)
+            (also (not (held_top s.0 s.1 s.2 s.5)) (held_top t.0 t.1 t.2 t.5)))))
+
+-- The same with a peak below a.
+abbrev pub beyond_ramp : Side → Side → Bool
+beyond_ramp s t =
+    also (not (leb s.4 𝟘))
+      (also (low_start s.1 s.2 s.3 s.4)
+        (also (not (leb (junction s.1 s.2 s.5) 𝟘))
+          (also (sharp_ramp s.1 s.2 s.5 s.3 s.4)
+            (also (not (ramp_top s.0 s.1 s.2)) (ramp_top t.0 t.1 t.2)))))
+
 abbrev pub beyond : Side → Side → Bool
-beyond s t = either (beyond_last s t) (either (beyond_first s t) (either (beyond_pause s t) (beyond_ramp_alone s t)))
+beyond s t =
+    either (beyond_last s t)
+      (either (beyond_first s t)
+        (either (beyond_pause s t) (either (beyond_held s t) (either (beyond_ramp s t) (beyond_ramp_alone s t)))))
 
 -- Whether such a motion ends between e and d, in the one direction or in the other, with d strictly on the far side.
 abbrev pub jumps : (d e u b w f lo hi n p j : ℚ) → Bool

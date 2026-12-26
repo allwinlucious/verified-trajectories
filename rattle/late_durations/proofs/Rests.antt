@@ -1,0 +1,193 @@
+-- What a common time leaves to a joint, and the least time that leaves enough.
+from Prim.Native.Nat use ◌^◌
+from Rattle.late_durations.specs use Able, Above, Bars, Begun, last, Nonnegative, One, Rest, starts-at, Until, value
+from Rattle.late_durations.types use plan-Late
+from Rattle.any_joints.specs use F, Can, Jumps, JointV, Stepped
+from Rattle.motion.specs use infinity, mag, overflow, Rounded, Toward
+from Rattle.motion.specs.Lemmas.Words use either, mag-pos, mono, next, shift, strict, zero-word
+from RattleFloats.Proofs.Fractions use //_mono
+from native.Nat use pow-le-pow_right
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects, ≤_refl
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Some, [], ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.Rat use total
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘, leb, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub unit : ℚ
+unit = 1 // (2 ^ 0)
+
+pub unit-pos : 𝟘 ≺ unit
+unit-pos back = lin back (reify atom) unfold follows in tt
+
+-- 7000 s is far below the largest number.
+far : overflow ≼ value last → ⊥
+unfolding ◌//◌ leb ◌≼◌ ◌⊞◌
+far h = h
+
+pub order : (m n : ℕ) → m ≤ last → value n ≼ value m → n < 2 ^ 63 → n ≤ m
+order m n hm le hn = elim (either n m) [
+    | inl yes' ↦ yes'
+    | inr more ↦ absurd (strict m n more hn le)
+  ]
+
+pub small : (n : ℕ) → n ≤ last → value n ≼ value last
+small n h = mono n last h omega
+
+-- The word of a number from 0 on, rounded toward zero.
+abbrev pub Floor : ℚ → ℕ → Type 0
+Floor x w = (w < infinity) × (value w ≼ x) × ((w + 1 ≡ infinity) ⊎ (x ≺ value (w + 1)))
+
+pub floor : (x : ℚ) (w : ℕ) → 𝟘 ≼ x → Toward w unit x → Floor x w
+floor x w x0 (m, inside, fits, next, _, side) =
+    let is = mag-pos x x0 in
+    let e : w ≡ m = elim side [
+        | inl up ↦ up.1
+        | inr down ↦ absurd (down.0 x0)
+      ] in
+    subst (Floor x) (sym e)
+      (inside, lin (fits & is) (reify atom) unfold follows in tt,
+       elim next [
+         | inl top ↦ inl top
+         | inr less ↦ inr (λ back. less (lin (back & is) (reify atom) unfold follows in tt))
+       ])
+
+none-large : (x b : ℚ) → 𝟘 ≼ x → x ≼ b → b ≼ value last → overflow ⊠ unit ≼ mag x → ⊥
+none-large x b x0 le small' h = far (lin (h & mag-pos x x0 & le & small') (reify atom) unfold follows in tt)
+
+pub rested : (r : ℚ) (t : ℕ) (x : ℚ) (w : Option ℕ) → t ≤ last → 𝟘 ≼ r → r ≼ value t → x ≡ value t ⊟ r → Rounded unit x w → Rest r t w
+rested r t x None ht r0 le is h =
+    absurd (none-large x (value t) (lin (le & is) (reify atom) unfold follows in tt) (lin (r0 & is) (reify atom) unfold follows in tt) (small t ht) h)
+rested r t x (Some w) ht r0 le is h =
+    let f = floor x w (lin (le & is) (reify atom) unfold follows in tt) h in
+    let under : value w ≼ value t = lin (f.1 & is & r0) (reify atom) unfold follows in tt in
+    let low : w ≤ t = order t w ht under omega in
+    (low, lin (f.1 & is) (reify atom) unfold follows in tt, elim f.2 [
+      | inl top ↦ absurd omega
+      | inr less ↦ (λ back. less (lin (back & is) (reify atom) unfold follows in tt))
+    ])
+
+pub above-none : (x : ℚ) → 𝟘 ≼ x → Rounded unit x None → Above x None
+above-none x x0 h s hs back = none-large x (value s) x0 back (small s hs) h
+
+pub above-far : (x : ℚ) (w : ℕ) → 𝟘 ≼ x → Toward w unit x → last < w → Above x None
+above-far x w x0 h past s hs back =
+    let f = floor x w x0 h in
+    strict s w omega omega (lin (f.1 & back) (reify atom) unfold follows in tt)
+
+-- The numbers before the word w are below x, which is at least w's.
+pub above-same : (x : ℚ) (w : ℕ) → 𝟘 ≼ x → Toward w unit x → w ≤ last → x ≼ value w → Above x (Some w)
+above-same x w x0 h hw le =
+    let f = floor x w x0 h in
+    (hw, le, λ s less back. strict s w less omega (lin (f.1 & back) (reify atom) unfold follows in tt))
+
+past : (x : ℚ) (w s : ℕ) → value w ≺ x → w ≤ last → s ≤ w → value s ≺ x
+past x w s less hw hs back = less (lin (back & mono s w hs omega) (reify atom) unfold follows in tt)
+
+pub above-next : (x : ℚ) (w : ℕ) → 𝟘 ≼ x → Toward w unit x → w ≤ last → value w ≺ x → (w ≢ last) → Above x (Some (w + 1))
+above-next x w x0 h hw less some =
+    let f = floor x w x0 h in
+    (omega, elim f.2 [ | inl top ↦ absurd omega | inr up ↦ total _ _ up ], λ s hs. past x w s less hw omega)
+
+pub above-last : (x : ℚ) (w : ℕ) → value w ≺ x → w ≡ last → Above x None
+above-last x w less is s hs = past x w s less omega omega
+
+pub begun : (d1 d2 : ℕ) → Begun d1 d2 → 𝟘 ≼ value d1 ⊞ value d2
+begun d1 d2 h = lin (h.0 & h.1) (reify atom) unfold follows in tt
+
+pub whole : (n d1 d2 : ℕ) → n ≤ last → Begun d1 d2 → 𝟘 ≼ (value d1 ⊞ value d2) ⊞ value n
+whole n d1 d2 h ok = lin (begun d1 d2 ok & mono 0 n omega (omega only (h)) & zero-word) (reify atom) unfold follows in tt
+
+-- The steps between the numbers of binary64 do not get shorter.
+steps : (m n : ℕ) → m ≤ n → n + 1 < 2 ^ 63 → value (m + 1) ⊟ value m ≼ value (n + 1) ⊟ value n
+steps m n h small' =
+    let a = next m (omega only (h, small')) in
+    let b = next n small' in
+    let more : shift m ≤ shift n = omega only (h) in
+    let c = //_mono (2 ^ shift m) (2 ^ shift n) (2 ^ 1074) (pow-le-pow_right omega more) in
+    lin (a & b & c) (reify atom) unfold follows in tt
+
+-- The end of the motion, rounded up, is the common time: no number of binary64 lies between them.
+pub ends-together : (d1 d2 t w : ℕ) → t ≤ last → Begun d1 d2 → Rest (value d1 ⊞ value d2) t (Some w)
+    → Above ((value d1 ⊞ value d2) ⊞ value w) (Some t)
+ends-together d1 d2 t w ht ok x =
+    ( ht, lin x.1 (reify atom) unfold follows in tt
+    , λ s less back.
+        let r0 = begun d1 d2 ok in
+        let hs : s < 2 ^ 63 = omega only (less, ht) in
+        let under : value w ≼ value s = lin (r0 & back) (reify atom) unfold follows in tt in
+        let low : w ≤ s = order s w (omega only (less, ht)) under (omega only (x.0, ht)) in
+        let gap = steps w s low (omega only (less, ht)) in
+        let on = mono (s + 1) t (omega only less) (omega only ht) in
+        x.2 (lin (gap & on & back) (reify atom) unfold follows in tt) )
+
+-- ---- One joint
+
+-- A later time leaves no less.
+later-rest : (r : ℚ) (t s a w : ℕ) → t ≤ s → s ≤ last → Rest r t (Some a) → Rest r s (Some w) → a ≤ w
+later-rest r t s a w up top x y = elim (either (w + 1) a) [
+    | inr low ↦ omega only (low)
+    | inl more ↦
+      let step = mono (w + 1) a more (omega only (x.0, up, top)) in
+      let up' = mono t s up (omega only (top)) in
+      absurd (y.2 (lin (step & x.1 & up') (reify atom) unfold follows in tt))
+  ]
+
+rest-low : (r : ℚ) (s w : ℕ) → s ≤ last → Rest r s (Some w) → r ≼ value s
+rest-low r s w top x =
+    let up = mono 0 w omega (omega only (x.0, top)) in
+    lin (x.1 & up & zero-word) (reify atom) unfold follows in tt
+
+real-order : (m n : ℕ) → m ≤ last → n ≤ last → F n ≤ℝ F m → n ≤ m
+real-order m n hm hn le = order m n hm (rat_reflects _ _ le) (omega only (hn))
+
+-- What the solver rules out for a duration, for the times that leave it.
+barred : (l : plan-Late) (t left n s w : ℕ) → t ≤ s → s ≤ last → Rest (starts-at l) t (Some left)
+    → Jumps (l.joint ∷ []) left n → Rest (starts-at l) s (Some w) → Can (F w) l.joint → n ≤ w
+barred l t left n s w up top x jump y can =
+    let from = later-rest (starts-at l) t s left w up top x y in
+    let hw : w ≤ last = omega only (y.0, top) in
+    elim (either n w) [
+      | inl yes' ↦ yes'
+      | inr less ↦ absurd (jump (F w) (can, record { lower = tt }) (λ i below le.
+          let h = real-order i w (omega only (below, from, hw)) hw le in absurd (omega only (h, below, from))) w less (≤_refl _))
+    ]
+
+-- A joint that has not begun by the word t.
+pub one-unbegun : (l : plan-Late) (t : ℕ) (u : Option ℕ) → t ≤ last → value t ≺ starts-at l → Until (starts-at l) 0 u → One l t (Err u)
+one-unbegun l t None ht before none = λ s from to (w, rest, _).
+    let low = rest-low (starts-at l) s w (omega only (to)) rest.lower in
+    none s (omega only (to)) (lin (low & zero-word) (reify atom) unfold follows in tt)
+one-unbegun l t (Some u) ht before (hu, reach, least) =
+    let up : t < u = elim (either u t) [
+        | inr yes' ↦ yes'
+        | inl no' ↦ absurd (before (lin (mono u t no' (omega only (ht)) & reach & zero-word) (reify atom) unfold follows in tt))
+      ] in
+    (record { lower = (up, hu) }, λ s from to (w, rest, _).
+      let low = rest-low (starts-at l) s w (omega only (to, hu)) rest.lower in
+      least s to (lin (low & zero-word) (reify atom) unfold follows in tt))
+
+pub one-finished : (l : plan-Late) (t left : ℕ) → Rest (starts-at l) t (Some left) → Stepped (l.joint ∷ []) left (Err None) → One l t (Err None)
+one-finished l t left x jump = λ s from to (w, rest, can).
+    let far' = barred l t left (last + 1) s w from (omega only (to)) x jump rest.lower can in
+    absurd (omega only (far', rest.lower.0, to))
+
+pub one-next : (l : plan-Late) (t left n : ℕ) (u : Option ℕ) → t ≤ last → Rest (starts-at l) t (Some left) → Stepped (l.joint ∷ []) left (Err (Some n))
+    → Until (starts-at l) n u → One l t (Err u)
+one-next l t left n None ht x (up, hn, jump, _) none = λ s from to (w, rest, can).
+    let far' = barred l t left n s w from (omega only (to)) x jump rest.lower can in
+    let hw : w ≤ last = omega only (rest.lower.0, to) in
+    none s (omega only (to)) (lin (mono n w far' (omega only (hw)) & rest.lower.1) (reify atom) unfold follows in tt)
+one-next l t left n (Some u) ht x (up, hn, jump, _) (hu, reach, least) =
+    let more = mono (left + 1) n (omega only (up)) (omega only (hn)) in
+    let on : t < u = elim (either u t) [
+        | inr yes' ↦ yes'
+        | inl no' ↦ absurd (x.2 (lin (mono u t no' (omega only (ht)) & reach & more) (reify atom) unfold follows in tt))
+      ] in
+    (record { lower = (on, hu) }, λ s from to (w, rest, can).
+      let far' = barred l t left n s w from (omega only (to, hu)) x jump rest.lower can in
+      let hw : w ≤ last = omega only (rest.lower.0, to, hu) in
+      least s to (lin (mono n w far' (omega only (hw)) & rest.lower.1) (reify atom) unfold follows in tt))

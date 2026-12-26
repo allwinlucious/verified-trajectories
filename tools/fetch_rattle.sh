@@ -2,7 +2,7 @@
 # Puts Rattle's sources and compiler into build/rattle-src, at the versions and SHA-256 sums that the env of
 # .github/workflows/rattle.yml names, which calls this too. About a minute; needs git and curl.
 #     tools/fetch_rattle.sh
-# Bootstrapping Rattle takes 4-6 hours and 32 GB, so this downloads the community's toolchain archive. Its compiler's
+# Bootstrapping Rattle takes 3-6 hours and 32 GB, so this downloads the community's toolchain archive. Its compiler's
 # SHA-256 equals the one from a from-source bootstrap (jobs/bootstrap_job.sh): compare them again on a version bump.
 # A compiler that is there already is never replaced: with the pinned sum it stays, with another one this stops.
 set -euo pipefail
@@ -47,8 +47,11 @@ trap 'rm -f "$archive"' EXIT
 curl -fsSL --retry 3 -o "$archive" \
   "https://github.com/rattle-tools/rattle-toolchain/releases/download/v$version/$name.tar.gz"
 echo "$archive_sum  $archive" | sha256sum -c -
-mkdir -p build/rattle-src/rattle/build
-tar -xzf "$archive" -C "$(dirname "$compiler")" --strip-components=3 "$name/rattle/build/rattle"
-chmod 755 "$compiler"
-echo "$compiler_sum  $compiler" | sha256sum -c - ||
-  { rm -f "$compiler"; exit 1; }
+mkdir -p "$(dirname "$compiler")"
+fresh=$(mktemp -d "$(dirname "$compiler")/fresh.XXXXXX")
+trap 'rm -rf "$archive" "$fresh"' EXIT
+tar -xzf "$archive" -C "$fresh" --strip-components=3 "$name/rattle/build/rattle"
+chmod 755 "$fresh/rattle"
+echo "$compiler_sum  $fresh/rattle" | sha256sum -c -
+# A compiler may have come there meanwhile. `ln` never replaces one, nor goes into a folder of that name.
+ln -T "$fresh/rattle" "$compiler" || { echo "$compiler has come there meanwhile and is not replaced." >&2; exit 1; }

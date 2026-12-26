@@ -24,6 +24,7 @@ only (`Passes`, exact by `passes_iff`).
   both directions are the special case `Limits.symmetric`, so every theorem here holds for them.
 -/
 import Trajectories.DirectionalClosed
+import Trajectories.ManyAxes
 import Trajectories.DurationSearch
 
 namespace Trajectories.DirectionalSync

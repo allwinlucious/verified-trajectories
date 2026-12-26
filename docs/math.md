@@ -12,7 +12,7 @@ binaries, see [The verified code](verified-code.md); for the statements side by 
 | Braking, from every state that can stop within the limits | a stop within `v/a + 2a/j`; the optimal stop | ✅ `Brake`, `BrakeN` | ✅ one axis |
 | Velocity from any state, jerk limit | three phases | ✅ `VelocityState1D` | ✅ |
 | Position from any state, acceleration limit | three phases, with blocked intervals | ✅ `PositionState1D` | ✅ |
-| The two rows above, with limits per direction | three phases, with blocked intervals | ✅ `Ramp` | ⬜ |
+| The two rows above, with limits per direction | three phases, with blocked intervals | ✅ `Ramp` | 🟡 velocity (`velocity_state`), with a protective stop; not position |
 | Position between moving states, jerk limit, zero end accelerations | seven phases | ✅ `PositionJerkState1D` | ✅ |
 | Position from any state to any state, jerk limit | the least of finitely many candidate times, each from a real root of a polynomial of degree at most four, or an explicit cruise | ✅ `PositionJerkGeneral1D` | ✅ |
 | Many axes, rest to rest | the slowest axis's `T*` | ✅ `Sync` without a jerk limit, `SyncGeneral` with one | ✅ `multi_axis`, with a jerk limit (optimal by `position_jerk`'s theorem, in AnTT), durations equal to within rounding |

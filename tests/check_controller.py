@@ -364,12 +364,11 @@ def brake(name, c, rng):
         state = output.state
     limits = limits_of(c)
     within = inside(c, state)
-    if abs(state.a) > c["a_max"] and not math.isinf(c["j_max"]):
-        return "past a_max"
     cycle = 2.0 ** -10
     controller._raw.cycle = cycle
     controller.stop(**limits)
     stop = motion.stop(state, **limits)
+    expect((stop.recovery > 0) <= (abs(state.a) > c["a_max"]), f"{name}: a way back of {stop.recovery} s without need")
     v, a, j = c["v_max"], c["a_max"], c["j_max"]
     if within:
         expect(stop.duration <= (v / a + 2 * a / j) * (1 + 1e-15), f"{name}: a stop of {stop.duration} s")
@@ -389,7 +388,7 @@ def brake(name, c, rng):
         state, finished = output.state, output.finished
         expect(not output.new_calculation, f"{name}: the stop is planned again")
         expect(state == stop.sample(k * cycle), f"{name}: stop cycle {k}")
-        expect(abs(state.a) <= (a if within else a * ROOM), f"{name}: acceleration {state.a} in a stop")
+        expect(k * cycle < stop.recovery or abs(state.a) <= (a if within else a * ROOM), f"{name}: acceleration {state.a} in a stop")
         expect(not within or abs(state.v) <= v, f"{name}: speed {state.v} in a stop")
         expect(k < 500, f"{name}: does not stop")
     expect((state.v, state.a) == (0.0, 0.0), f"{name}: stops at {state}")

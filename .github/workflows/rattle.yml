@@ -96,11 +96,24 @@ jobs:
       - name: Test the reasons of refusals, the jerk and the joints' own times through Python
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_reasons.py
 
+      - name: Test starts outside the limits with exact arithmetic, and compare them with Ruckig
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared"
+          python3 tests/check_outside.py
+          python3 tests/check_outside.py cases > build/outside.txt
+          docker compose run --rm -T ruckig < build/outside.txt > build/outside_ruckig.txt
+          python3 tests/check_outside.py against build/outside_ruckig.txt
+          # With a minimum duration and whole cycles in both loops, and next to infinite and zero limits and raised ones.
+          python3 tests/check_outside_loops.py
+
       - name: Test the joint modes through Python, and compare them with Ruckig
         shell: bash
         run: |
           set -euo pipefail
           export MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared"
+          python3 tests/test_joint_modes_checker.py  # four of its tests need the library, and skip in the job without it
           python3 tests/check_joint_modes.py
           python3 tests/check_joint_modes.py cases > build/joint_modes.txt
           docker compose run --rm -T ruckig < build/joint_modes.txt > build/joint_modes_ruckig.txt
@@ -157,7 +170,8 @@ jobs:
           set -euo pipefail
           for name in brake position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state; do
             binary=rattle/bazel-bin/$name/${name}_cli
-            profiles=  # requested durations, also at the 7000 s cap and at the margin, for the two ramp solvers
+            [ "$name" != scurve ] || binary=rattle/bazel-bin/position/position_cli  # its rows `jerk`
+            profiles=  # the switches and the 7000 s cap of `position`, and its requested durations, also at the margin
             case "$name" in position | scurve) profiles=--profiles ;; esac
             python3 tests/cases.py "$name" -n 2000 $profiles > "build/$name.txt"
             [ "$name" != brake ] || for extra in brake_slowing brake_during; do
@@ -178,7 +192,7 @@ jobs:
           done
           # Single rows on which a program once surprised. They are skipped where a program is not in build/bins.
           mkdir -p build/bins
-          for name in velocity position scurve position_jerk brake position_jerk_general; do
+          for name in velocity position position_jerk brake position_jerk_general; do
             cp "rattle/bazel-bin/$name/${name}_cli" "build/bins/$name"
           done
           python3 tests/test_found_rows.py
@@ -243,8 +257,9 @@ jobs:
           docker compose run --rm -T ruckig < build/pjdirectional_moves.txt > build/pjdirectional_ruckig.txt
           python3 $checker against build/pjdirectional.txt build/pjdirectional.out build/pjdirectional_ruckig.txt
           # The rule near a jump of the least time: the short motion wherever the clauses allow it, the detour elsewhere.
+          # `crest` has states with a crest between them, which random states seldom have.
           near=tests/stress_directional_near.py
-          for kind in wide huge; do
+          for kind in wide huge crest; do
             python3 $near rule 2 150 $kind
             python3 $near cases 3 60 $kind > build/pjdirectional_near_$kind.txt
             rattle/bazel-bin/position_jerk_directional/position_jerk_directional_cli < build/pjdirectional_near_$kind.txt > build/pjdirectional_near_$kind.out
@@ -271,6 +286,19 @@ jobs:
           python3 $checker ruckig build/vdir.txt > build/vdir_moves.txt
           docker compose run --rm -T ruckig < build/vdir_moves.txt > build/vdir_ruckig.txt
           python3 $checker against build/vdir.txt build/vdir.out build/vdir_ruckig.txt
+          # The protective stop with limits per direction: the velocity on the way, and with equal limits brake's least time.
+          python3 $checker stops > build/sdir.txt
+          python3 $checker moves build/sdir.txt > build/sdir_moves.txt
+          python3 $checker brakes build/sdir.txt > build/sdir_brake.txt
+          for rows in sdir sdir_moves; do rattle/bazel-bin/velocity_state/velocity_state_cli < build/$rows.txt > build/$rows.out; done
+          rattle/bazel-bin/brake/brake_cli < build/sdir_brake.txt > build/sdir_brake.out
+          python3 $checker checkstops build/sdir.txt build/sdir.out build/sdir_moves.out
+          python3 $checker samestops build/sdir.txt build/sdir.out build/sdir_brake.out
+          # Not the starts with hardly a rounding error left: checkstops checks them exactly, and Ruckig rounds there.
+          for kind in txt out; do grep -v '^nearly_there' build/sdir_moves.$kind > build/sdir_clear.$kind; done
+          python3 $checker ruckig build/sdir_clear.txt > build/sdir_asked.txt
+          docker compose run --rm -T ruckig < build/sdir_asked.txt > build/sdir_ruckig.txt
+          python3 $checker against build/sdir_clear.txt build/sdir_clear.out build/sdir_ruckig.txt
 
       - name: Check infinite, large and zero limits with exact arithmetic
         shell: bash

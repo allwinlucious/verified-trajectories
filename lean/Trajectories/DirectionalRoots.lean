@@ -11,7 +11,14 @@ The table had no row for a contact whose falling line has no length, a single ri
 needed for a move of no duration (`DirectionalClosed.rest_missing`).
 -/
 import Trajectories.DirectionalContact
-import Trajectories.PositionJerkRoots1D
+
+namespace Trajectories.PositionJerkGeneral1D
+
+/-- The distance of a contact with peak speed `m` between the speeds `l` and `r` at acceleration zero. -/
+noncomputable def total (l r m p z h k c : ℝ) :=
+  ((m+l)*(2*p+h)+(m+r)*(2*z+k))/2 + m*c
+
+end Trajectories.PositionJerkGeneral1D
 
 namespace Trajectories.Directional
 

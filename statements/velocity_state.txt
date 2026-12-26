@@ -88,6 +88,14 @@ use ramps::nat::{ D, at_most_counted as at_most, constant_counted as constant, d
   × (work.new ≤ work.old + 1490859) }
   ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
   ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
+#[total] pub fn stop_directional<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u64, hi: u64, j: u64)
+  -> Result<(u64, u64, u64, bool), Error>
+  where l >= 1, logic l
+  ensures optimal { specs.Stops v0 a0 lower upper lo hi j result }
+  ensures exact { specs.StopWords v0 a0 lo hi j result }
+  ensures limits { specs.KeptIn a0 (lo - specs.sign) hi j result }
+  ensures speed { specs.SpeedIn v0 a0 (lower - specs.sign) upper j result }
+  ensures refused { specs.NoStop v0 a0 lower upper lo hi j result }
 
 == rattle/velocity_state/src/lib.rt
 #![targets("x86_64-linux")]
@@ -99,7 +107,7 @@ pub mod check;
 #![dialect(Rust)]
 use velocity_state::check;
 fn main()
-calls check::Error, check::fastest, check::fastest_directional
+calls check::Error, check::fastest, check::fastest_directional, check::stop_directional
 
 == rattle/velocity_state/specs/Checks.antt
 from reals.Dedekind use ℝ
@@ -161,9 +169,9 @@ from Prim.Native.Nat use suc, zero
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from RattleFloats.Proofs.Real use ◌<◌ as ◌⊏◌
-from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from reals.Field.CompleteField use rat, neg, ½, 𝟘, ◌≤◌ as ◌⊑◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
 from Rattle.velocity_state.specs.Motion use Accurate, Changes, IsLeast, Optimal, TooLong, ChangesIn, IsLeastIn
-  , OptimalIn, TooLongIn, Wider
+  , OptimalIn, TooLongIn, Wider, SegmentIn
 from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
@@ -179,7 +187,7 @@ pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 pub from Rattle.ramps.specs use counted, value, top, Low, High, Bracket, Outcome, Picked, Max, Half, Chosen,
-  Finite, Limit, Within, Room, span, Jump, Rounding, Beside, scale, signed
+  Finite, Limit, Within, Room, span, Jump, Rounding, Beside, scale, signed, size
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -577,6 +585,96 @@ Directional v0 a0 vf af lo hi j (Err TrajectoryDuration) =
 abbrev pub DirectionalExact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
 DirectionalExact v0 a0 vf af lo hi j r =
   ExactOf v0 a0 vf af (lo - sign) hi j r
+abbrev pub settled : ℕ → ℕ → ℕ → ℚ
+settled v0 b j =
+  (2 // 1) ⊠ value j ⊠ value v0 ⊞ value b ⊠ size (value b)
+abbrev pub Settles : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Settles v0 b m u j =
+  (Q.neg ((2 // 1) ⊠ value j ⊠ value m) ≼ settled v0 b j)
+  × (settled v0 b j ≼ (2 // 1) ⊠ value j ⊠ value u)
+abbrev pub StopInputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+StopInputs v0 b m u n a j =
+  InputsIn v0 b 0 0 n a j
+  × Limit m
+  × Limit u
+  × Finite m
+  × Finite u
+  × Inside v0 m u
+  × Settles v0 b m u j
+abbrev pub Stops : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Stops v0 a0 lower upper lo hi j (Ok p) =
+  (sign ≤ lower)
+  × (sign ≤ lo)
+  × StopInputs v0 a0 (lower - sign) upper (lo - sign) hi j
+  × SafeIn v0 a0 0 0 (lo - sign) hi j p
+  × LeastIn (value 0 ⊟ value v0) a0 0 (lo - sign) hi j p
+Stops v0 a0 lower upper lo hi j (Err InvalidInput) =
+  Lift (¬ ((sign ≤ lower)
+  × (sign ≤ lo)
+  × StopInputs v0 a0 (lower - sign) upper (lo - sign) hi j))
+Stops v0 a0 lower upper lo hi j (Err TrajectoryDuration) =
+  (sign ≤ lower)
+  × (sign ≤ lo)
+  × StopInputs v0 a0 (lower - sign) upper (lo - sign) hi j
+  × TooLongIn (F 0 ⊖ F v0) (F a0) (F 0) (F (lo - sign)) (F hi) (F j)
+abbrev pub StopWords : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+StopWords v0 a0 lo hi j r =
+  ShortIn (value 0 ⊟ value v0) a0 0 (lo - sign) hi j r
+abbrev pub speed_at : ℝ → ℝ → ℝ → ℝ → ℝ
+speed_at v b g t =
+  v ⊡ b ⊛ t ⊡ ½ ⊛ g ⊛ (t ⊛ t)
+abbrev pub Among : ℝ → ℝ → ℝ → Type 0
+Among m u v =
+  (neg m ⊑ v)
+  × (v ⊑ u)
+abbrev pub Along : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Along v b g m u x y z =
+  let p =
+  b ⊡ g ⊛ x in
+  let v1 =
+  speed_at v b g x in
+  let v2 =
+  speed_at v1 p 𝟘 y in
+  (t : ℝ) → 𝟘 ⊑ t → (t ⊑ x → Among m u (speed_at v b g t))
+  × (t ⊑ y → Among m u (speed_at v1 p 𝟘 t))
+  × (t ⊑ z → Among m u (speed_at v2 p (neg g) t))
+abbrev pub SpeedIn : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+SpeedIn v0 b m u j (Ok p) =
+  Along (F v0) (F b) (face p.3 (F j)) (F m) (F u) (F p.0) (F p.1) (F p.2)
+SpeedIn v0 b m u j (Err _) =
+  Lift ⊤
+abbrev pub StopsWithin : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+StopsWithin v0 b m u n a j t =
+  (f v : ℝ → ℝ)
+  × (𝟘 ⊑ t)
+  × (f 𝟘 ≡ b)
+  × (f t ≡ 𝟘)
+  × (v 𝟘 ≡ v0)
+  × (v t ≡ 𝟘)
+  × SegmentIn n a j f v 𝟘 t
+  × ((x : ℝ) → 𝟘 ⊑ x → x ⊑ t → Among m u (v x))
+abbrev pub Ranges : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Ranges v0 b m u n a j =
+  Limit m
+  × Limit u
+  × Limit n
+  × Limit a
+  × Limit j
+  × Finite v0
+  × Finite b
+  × Finite m
+  × Finite u
+  × Finite n
+  × Finite a
+  × Finite j
+abbrev pub NoStop : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+NoStop v0 a0 lower upper lo hi j (Err InvalidInput) =
+  (sign ≤ lower) → (sign ≤ lo) → Ranges v0 a0 (lower - sign) upper (lo - sign) hi j → (t : ℝ) → StopsWithin (F
+  v0) (F a0) (F (lower - sign)) (F upper) (F (lo - sign)) (F hi) (F j) t → ⊥
+NoStop v0 a0 lower upper lo hi j (Err TrajectoryDuration) =
+  Lift ⊤
+NoStop v0 a0 lower upper lo hi j (Ok _) =
+  Lift ⊤
 
 == rattle/velocity_state/specs/Motion.antt
 from reals.Dedekind use ℝ

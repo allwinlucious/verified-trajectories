@@ -24,8 +24,8 @@ EPS = Q(8, 2**52)
 ETA = Q(1, 2**1074)
 EPS_STATE = Q(1, 2**52)
 ETA_STATE = Q(4, 2**1074)
-POSITION_PEAK, POSITION_MARGIN, PJERK_PEAK = 1 + 10*U, 1 + 8*U, 1 + 5*U
-POSITION_STILL = Q(1) / 2**74  # rattle/position does not move for less than this
+POSITION_PEAK, PJERK_PEAK = 1 + 8*U, 1 + 5*U
+POSITION_STILL = Q(1) / 2**74  # below this, rattle/position may miss a distance by as much if a duration is requested
 INVALID, TOO_LONG = "ErrorInvalidInput", "ErrorTrajectoryDuration"
 ERRORS = (INVALID, TOO_LONG)
 REL_TOL = Decimal(1000 * ULP)
@@ -33,6 +33,7 @@ DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?
 KINDS = {"position": "position", "scurve": "jerk", "position_jerk": "position",
          "brake": "brake", "velocity_state": "vstate", "position_jerk_state": "pjstate",
          "position_state": "pstate", "position_jerk_general": "pjgeneral"}
+PROGRAM = {"scurve": "position"}  # S-curves of the velocity are the rows `jerk` of position's text program
 WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10,
           "velocity_state": 6, "position_jerk_state": 9, "position_state": 6, "position_jerk_general": 6}
 getcontext().prec = 50
@@ -220,16 +221,11 @@ def ramp_t_star(D, v_max, a_max):
 
 def scurve_error(case):
     """The error the jerk-limited velocity spec requires, or None."""
-    v0, vf, a_max, j_max, t_f = case
+    v0, vf, a_max, j_max, _ = case
     if not (all(map(math.isfinite, (v0, vf, a_max, j_max)))
             and all(L_LO <= Q(x) < WIDE_L_HI for x in (a_max, j_max))):
         return INVALID
-    if t_f != 0 and not (math.isfinite(t_f) and Q(t_f) >= T_LO):
-        return INVALID
-    change = abs(Q(vf) - Q(v0))
-    if Q(t_f) > T_HI or change > capacity(T_HI, Q(a_max), Q(j_max)):
-        return TOO_LONG
-    return None
+    return TOO_LONG if abs(Q(vf) - Q(v0)) > capacity(T_HI, Q(a_max), Q(j_max)) else None
 
 
 def position_error(case):

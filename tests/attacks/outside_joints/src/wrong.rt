@@ -1,0 +1,108 @@
+#![dialect(Rattle)]
+
+use any_joints::step::Joint as Solved;
+use group_motion::group::Pace;
+use joint_modes::joints::{Error, Fault, Joint, Mode, self as within};
+use joint_modes::motion::Motion as Main;
+use late_durations::plan::{Answer, Error as Late, Late as Asked, arrive};
+use motion::input::{Control, Input, Limits, State};
+use outside::parts::none;
+use outside_joints::joints::{Plan, plan_joints_at};
+use outside_joints::motion::Motion;
+
+#[total]
+fn unled(mains: &[Main]) -> Vec<Motion>
+    ensures { result ≡ specs.unled mains.now }
+{
+    let mut out = Vec::with_capacity(mains.len());
+    for main in mains {
+        out.push(Motion { main: *main, lead: none() });
+    }
+    out
+}
+
+/// The answer of joint_modes, wherever the joints start.
+#[total]
+pub fn today<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures { specs.Today joints.now pace result }
+{
+    match within::plan_joints_at(joints, pace) {
+        Ok(plan) => Ok(Plan { cycles: plan.cycles, motions: unled(&plan.motions) }),
+        Err(fault) => Err(fault),
+    }
+}
+
+#[total]
+fn bare(planned: &[Motion]) -> Vec<Motion>
+    ensures { result ≡ specs.bare planned.now }
+{
+    let mut out = Vec::with_capacity(planned.len());
+    for one in planned {
+        out.push(Motion { main: one.main, lead: none() });
+    }
+    out
+}
+
+/// The main parts alone.
+#[total]
+pub fn jumps<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures { specs.Bare joints.now pace result }
+{
+    match plan_joints_at(joints, pace) {
+        Ok(plan) => Ok(Plan { cycles: plan.cycles, motions: bare(&plan.motions) }),
+        Err(fault) => Err(fault),
+    }
+}
+
+/// The word of 7000 s.
+pub const LAST: u64 = 4664418596095524864;
+
+#[total]
+pub fn patient<level l>(group: &[Asked], grid: Option<u64>) -> Result<Answer, Late>
+    where l >= 1, logic l
+    ensures { specs.Anytime grid group.now result }
+{
+    arrive(group, grid, 4664418596095524864)
+}
+
+fn joint(v: f64, target: f64) -> Joint {
+    Joint {
+        mode: Mode::Time,
+        input: Input {
+            control: Control::Position,
+            current: State { p: 0.0, v, a: 0.0 },
+            target: State { p: target, v: 0.0, a: 0.0 },
+            limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1.0 },
+        },
+    }
+}
+
+#[test]
+fn refuses_what_has_an_answer() {
+    let joints = [joint(2.0, 5.0), joint(0.0, 1.0)];
+    assert!(matches!(today(&joints, Pace::Fastest), Err(Fault { error: Error::InvalidInput, .. })));
+    match plan_joints_at(&joints, Pace::Fastest) {
+        Ok(plan) => assert!(plan.motions.len() == 2 && plan.motions[0].lead.kind == 1 && plan.motions[1].lead.kind == 0),
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn leaves_out_the_way_back() {
+    let joints = [joint(2.0, 5.0), joint(0.0, 1.0)];
+    match jumps(&joints, Pace::Fastest) {
+        Ok(plan) => assert!(plan.motions.len() == 2 && plan.motions[0].lead.kind == 0),
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn arrives_late() {
+    let one = 4607182418800017408;
+    let zero = Solved::Jerky(moving_axes_general::solve::Joint { d: one, u: 0, b: 0, w: 0, f: 0, v: one, a: one, j: one });
+    let group = [Asked { joint: zero, d1: one, d2: 0 }, Asked { joint: zero, d1: 0, d2: 0 }];
+    assert!(matches!(patient(&group, None), Ok(x) if x.0 == LAST));
+    assert!(matches!(arrive(&group, None, 0), Ok(x) if x.0 < 4617315517961601024));
+}

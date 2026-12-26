@@ -35,7 +35,7 @@ pick : {A B C : Type 0} (b : Bool) → (A → C) → (B → C) → cond b A B �
 pick true f g h = f h
 pick false f g h = g h
 
-lasts : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Written i t q p m → m.t ≡ t
+pub lasts : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Written i t q p m → m.t ≡ t
 lasts i t q p m = pick (inert i) (λ k. k.2) (solved q p)
   where
     solved : (q : JointV) (p : MotionV) → Wrote i t q p m → m.t ≡ t
@@ -62,7 +62,7 @@ Lasts-cycles k δ least (Shared m) =
     × (moment k (to_bits δ) ≼ 7000 // (2 ^ 0)) × (value (to_bits least) ≼ moment k (to_bits δ))
 
 -- The same for the word t of a duration.
-abbrev Lasts-word : ℕ → Float → Float → ℕ → Type 0
+abbrev pub Lasts-word : ℕ → Float → Float → ℕ → Type 0
 Lasts-word k δ least t =
     (t ≤ 4664418596095524864) × (moment k (to_bits δ) ≼ value t) × ((t ≡ 0) ⊎ (value (t - 1) ≺ moment k (to_bits δ)))
     × (moment k (to_bits δ) ≼ 7000 // (2 ^ 0)) × (value (to_bits least) ≼ moment k (to_bits δ))
@@ -95,9 +95,9 @@ one-line true h = omega only h
 one-line false h = omega only h
 
 -- What the plan of a joint with somewhere to go has, for a timing in whole cycles.
-pub timed-lasts : (i : input-Input) (δ least : Float) (m : motion-Motion) → stands i ≡ false → Timed i (Cycles (δ, least)) (Ok m)
-    → (k : ℕ) × Lasts-cycles k δ least m
-timed-lasts i δ least m goes (p, planned, is) = arranged planned.0
+pub motions-lasts : (i : input-Input) (δ least : Float) (m : motion-Motion) (p : joints-Plan) → stands i ≡ false
+    → Motions (by-itself i) (Cycles (δ, least)) p → p.motions ≡ [ m ] → (k : ℕ) × Lasts-cycles k δ least m
+motions-lasts i δ least m p goes planned is = arranged planned
   where
     j : joints-Joint
     j = record { mode = Time; input = i; }
@@ -139,6 +139,10 @@ timed-lasts i δ least m goes (p, planned, is) = arranged planned.0
     arranged (inr (own, alone, _, inr h)) =
         group own h.1.0 alone (subst (λ ms. Arranged ms (Cycles (δ, least)) (Ok h.1.0)) (ap (λ b. cond b [ member j ] [] ++ []) moves) h.1.1) h.1.3
 
+pub timed-lasts : (i : input-Input) (δ least : Float) (m : motion-Motion) → stands i ≡ false → Timed i (Cycles (δ, least)) (Ok m)
+    → (k : ℕ) × Lasts-cycles k δ least m
+timed-lasts i δ least m goes (p, planned, is) = motions-lasts i δ least m p goes planned.0 is
+
 -- ---- The last cycle.
 
 least-step : tiny ≼ 1 // (2 ^ 60)
@@ -163,10 +167,10 @@ one-more c k b h some =
     let split : (c + 1) // (2 ^ 0) ≡ c // (2 ^ 0) ⊞ 1 // (2 ^ 0) = add-// c 1 (2 ^ 0) in
     lin ((less & split) ✕ total _ _ some) (reify atom) (unfold follows in tt)
 
--- An earlier cycle c is at or before the binary64 number before the end, so it stays where it is.
-pub not-before : (c k : ℕ) (δ least : Float) (m : sample-Shared) → Regular δ → Lasts-cycles k δ least (Shared m) → c < k
-    → (1 ≤ m.t) × (snapped m (moment c (to_bits δ)) ≺ value m.t)
-not-before c k δ least m cycle h early = at m.t refl
+-- An earlier cycle c is at or before the binary64 number before the end t.
+pub earlier : (c k : ℕ) (δ least : Float) (t : ℕ) → Regular δ → Lasts-word k δ least t → c < k
+    → (1 ≤ t) × (moment c (to_bits δ) ≼ value (t - 1)) × (value (t - 1) ≺ value t)
+earlier c k δ least t cycle h early = at t refl
   where
     b : ℕ
     b = to_bits δ
@@ -174,20 +178,25 @@ not-before c k δ least m cycle h early = at m.t refl
     more : moment c b ⊞ value b ≼ moment k b
     more = one-more c k b early (cycle-pos δ cycle)
 
-    at : (t : ℕ) → m.t ≡ t → (1 ≤ m.t) × (snapped m (moment c b) ≺ value m.t)
+    at : (u : ℕ) → t ≡ u → (1 ≤ t) × (moment c b ≼ value (t - 1)) × (value (t - 1) ≺ value t)
     at zero is =
-        let none : value m.t ≡ Q0 = ap value is ∙ zero-word in
+        let none : value t ≡ Q0 = ap value is ∙ zero-word in
         let before : Q0 ≼ moment c b = lin (//_nonneg c (2 ^ 0) ✕ total _ _ (cycle-pos δ cycle)) (reify atom) (unfold follows in tt) in
         absurd (cycle-pos δ cycle (lin (more & h.1 & none & before) (reify atom) (unfold follows in tt)))
     at (suc n) is =
-        let some : 1 ≤ m.t = omega only is in
-        let last : m.t - 1 ≡ n = omega only is in
-        let whole : m.t ≡ n + 1 = omega only is in
+        let last : t - 1 ≡ n = omega only is in
+        let whole : t ≡ n + 1 = omega only is in
         let small : n + 1 ≤ 4664418596095524864 = omega only (whole, h.0) in
-        let gap : value m.t ≼ value n ⊞ 4722366482869645 // (2 ^ 72) = subst (λ t. value t ≼ value n ⊞ 4722366482869645 // (2 ^ 72)) (sym whole) (near n small) in
+        let gap : value t ≼ value n ⊞ 4722366482869645 // (2 ^ 72) = subst (λ t. value t ≼ value n ⊞ 4722366482869645 // (2 ^ 72)) (sym whole) (near n small) in
         let low : moment c b ≼ value n = lin (more & h.1 & gap & cycle.0) (reify atom) (unfold follows in tt) in
-        let rise : value n ≺ value m.t = subst (λ t. value n ≺ value t) (sym whole) (strict n (n + 1) omega omega) in
-        let stays : moment c b ≡ snapped m (moment c b) =
-              sym (ap (λ x. cond (not x && leb (moment c b) (value m.t)) (value m.t) (moment c b))
-                      (leb_yes _ _ (subst (λ t. moment c b ≼ value t) (sym last) low))) in
-        (some, λ back. rise (lin (low & stays & back) (reify atom) (unfold follows in tt)))
+        let rise : value n ≺ value t = subst (λ t. value n ≺ value t) (sym whole) (strict n (n + 1) omega omega) in
+        (omega only is, subst (λ x. moment c b ≼ value x) (sym last) low, subst (λ x. value x ≺ value t) (sym last) rise)
+
+-- So it stays where it is.
+pub not-before : (c k : ℕ) (δ least : Float) (m : sample-Shared) → Regular δ → Lasts-cycles k δ least (Shared m) → c < k
+    → (1 ≤ m.t) × (snapped m (moment c (to_bits δ)) ≺ value m.t)
+not-before c k δ least m cycle h early =
+    let (some, low, rise) = earlier c k δ least m.t cycle h early in
+    let stays : moment c (to_bits δ) ≡ snapped m (moment c (to_bits δ)) =
+          sym (ap (λ x. cond (not x && leb (moment c (to_bits δ)) (value m.t)) (value m.t) (moment c (to_bits δ))) (leb_yes _ _ low)) in
+    (some, λ back. rise (lin (low & stays & back) (reify atom) (unfold follows in tt)))

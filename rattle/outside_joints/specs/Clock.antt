@@ -1,0 +1,64 @@
+-- A motion in two parts at the time on a loop's clock: points 9 and 10 of spec/start-outside.md.
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, Some, false, true, ℕ, cond, eqb, ◌+◌, ◌-◌, ◌≡◌, ◌≢◌, ◌⊎◌
+use Rattle.joint_modes.specs.Clock as C
+use Rattle.joint_modes.specs.Jerk as J
+from Rattle.joint_modes.types use clock-Clock, motion-Motion as Main, Own, Shared
+from Rattle.motion.specs use value
+from Rattle.motion.types use input-Error, input-State
+use Rattle.outside.specs as O
+from Rattle.outside_joints.specs use StateOn
+from Rattle.outside_joints.types use motion-Motion as Move
+from Rattle.shared_motion.types use sample-Shared
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+
+-- The whole, whose main part begins at `from`, ends at a time e; w is e rounded up to binary64. The time t lies past the number before
+-- w, and not past e.
+abbrev pub Slid : sample-Shared → ℚ → ℚ → Type 0
+Slid x from t =
+    (w : ℕ) × O.Upward (from ⊞ value x.t) (Some w) × (value (w - 1) ≺ t) × (t ≼ from ⊞ value x.t) × (from ≼ from ⊞ value x.t)
+
+-- In whole cycles such a time is moved to the end, as `snapped` of joint_modes does for a motion without a way back.
+abbrev pub Moved : Bool → Main → ℚ → ℚ → ℚ → Type 0
+Moved whole (Own tr) from t s = s ≡ t
+Moved false (Shared x) from t s = s ≡ t
+Moved true (Shared x) from t s = (Slid x from t × (s ≡ from ⊞ value x.t)) ⊎ ((¬ (Slid x from t)) × (s ≡ t))
+
+-- After the time t on the clock a loop commands the state at the time s of the motion. There is one.
+abbrev pub Placed : Bool → Move → ℚ → ℚ → Type 0
+Placed whole m t s = ((m.lead.kind ≡ 0) × (s ≡ C.snap whole m.main t)) ⊎ ((m.lead.kind ≢ 0) × Moved whole m.main (O.begins m.lead) t s)
+
+abbrev pub Instant : Bool → Move → clock-Clock → Float → ℚ → Type 0
+Instant whole m c δ t = Placed whole m (C.on c δ) t
+
+-- The state at that instant.
+abbrev pub Seen : Bool → Move → clock-Clock → Float → Result input-State input-Error → Type 0
+Seen whole m c δ r = (t : ℚ) × Instant whole m c δ t × StateOn m t r
+
+-- There is one.
+abbrev pub Shown : Bool → Move → clock-Clock → Float → Type 0
+Shown whole m c δ = (s : input-State) × Seen whole m c δ (Ok s)
+
+-- The jerk from the time t on: that of the way back before the main part begins, and from then on that of the main part.
+abbrev pub JerkOn : Move → ℚ → Float → Type 0
+JerkOn m t x =
+    ((m.lead.kind ≡ 0) × J.JerkAt m.main t x)
+    ⊎ ((m.lead.kind ≢ 0)
+       × ((O.Reached m.lead t × J.JerkAt m.main (t ⊟ O.begins m.lead) x) ⊎ ((t ≺ O.begins m.lead) × J.JerkAt (Own (O.led m.lead)) t x)))
+
+-- The most steps of a sample, of the question whether the motion has ended, and of the jerk. Without a way back they are those of the main
+-- part, and with one this much more: the time on the clock, the end of the way back and the comparison of both.
+abbrev pub longer : ℕ
+longer = 31000
+
+abbrev pub with-way : Move → ℕ → ℕ
+with-way m n = cond (eqb m.lead.kind 0) n (n + longer)
+
+abbrev pub sampling : Move → ℕ
+sampling m = with-way m (C.sampling m.main)
+
+abbrev pub ending : Move → ℕ
+ending m = with-way m (C.ending m.main)
+
+abbrev pub turning : Move → ℕ
+turning m = with-way m (C.turning m.main)

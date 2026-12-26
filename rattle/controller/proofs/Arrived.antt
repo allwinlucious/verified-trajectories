@@ -2,8 +2,10 @@
 -- finished. It never plans again, so the time that is left goes down by the cycle time in every cycle. From the contract of `update` alone.
 from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌+◌, ◌<◌, ◌≡◌
 from Rattle.motion.types use input-Input
-from Rattle.joint_modes.specs.Clock use EndedAt, UnderwayAt, snap
-from Rattle.joint_modes.types use motion-Motion, timing-Timing
+from Rattle.joint_modes.types use timing-Timing
+from Rattle.outside_joints.specs use EndedOn, UnderwayOn
+from Rattle.outside_joints.specs.Clock use Placed
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.controller.types use control-Controller, control-Output
 from Rattle.controller.specs use Loop, One-motion, Passed-back, elapsed
 from Rattle.controller.crate.proofs.Loop use one-motion
@@ -11,21 +13,22 @@ from Rattle.controller.crate.proofs.Passed use loops
 from reals.Rational.Rat use ℚ
 from std.Path use refl
 
-done : (b : Bool) (m : motion-Motion) (t : ℚ) → (b ≡ false → UnderwayAt m t) → EndedAt m t → b ≡ true
+done : (b : Bool) (m : motion-Motion) (t : ℚ) → (b ≡ false → UnderwayOn m t) → EndedOn m t → b ≡ true
 done true m t under over = refl
 done false m t under over = absurd (under refl over)
 
 pub arrived : (N : ℕ) (c d : ℕ → control-Controller) (i : ℕ → input-Input) (w : ℕ → timing-Timing) (out : ℕ → control-Output)
     → (h : Loop N c d i w out) → (n : ℕ) → n < N
-    → EndedAt (one-motion N c d i w out h).0 (snap (w 0).whole (one-motion N c d i w out h).0 (elapsed c n))
+    → ((s : ℚ) → Placed (w 0).whole (one-motion N c d i w out h).0 (elapsed c n) s → EndedOn (one-motion N c d i w out h).0 s)
     → (out n).finished ≡ true
 arrived N c d i w out h n less over =
     let motion = one-motion N c d i w out h in
-    done (out n).finished motion.0 (snap (w 0).whole motion.0 (elapsed c n)) (motion.2 n less).0.2 over
+    let answer = (motion.2 n less).0.0 in
+    done (out n).finished motion.0 answer.0 answer.2.2 (over answer.0 answer.1)
 
 pub passed-back-arrives : (N : ℕ) (c d : ℕ → control-Controller) (i : ℕ → input-Input) (w : ℕ → timing-Timing) (out : ℕ → control-Output)
     → (h : Passed-back N c d i w out) → (n : ℕ) → n < N
-    → EndedAt (one-motion N c d i w out (loops N c d i w out h)).0
-        (snap (w 0).whole (one-motion N c d i w out (loops N c d i w out h)).0 (elapsed c n))
+    → ((s : ℚ) → Placed (w 0).whole (one-motion N c d i w out (loops N c d i w out h)).0 (elapsed c n) s
+        → EndedOn (one-motion N c d i w out (loops N c d i w out h)).0 s)
     → (out n).finished ≡ true
 passed-back-arrives N c d i w out h = arrived N c d i w out (loops N c d i w out h)

@@ -1,0 +1,363 @@
+-- What rattle/outside_joints promises. spec/start-outside.md, point 10, says the same in words.
+pub mod Lemmas
+pub mod Clock
+pub mod Jerk
+pub mod Timing
+pub mod Span
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, false, length, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.any_joints.specs use JointV, MotionV
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.group_motion.specs use Asked, Unasked, Valid, Written, lines
+pub from Rattle.group_motion.specs use counted
+from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest, line-Member
+use Rattle.joint_modes.specs as J
+use Rattle.joint_modes.specs.Clock as C
+from Rattle.joint_modes.types use
+    joints-Error, joints-Fault, joints-Joint, joints-Mode, joints-Plan, motion-Motion, IfNecessary, Independent, InvalidInput, Line, Off, Own, Shared, SpeedLimit, LimitRange, Time,
+    TrajectoryDuration, Line as NoLine
+from Rattle.late_durations.specs use Arrives
+pub from Rattle.late_durations.specs use Moves, Zip, last
+from Rattle.late_durations.types use plan-Error, plan-Late, InvalidInput as Unfit, TrajectoryDuration as Long
+from Rattle.motion.specs use Finite, Fit-target, Toward, Wellformed, overflow, value, Size, mag
+use Rattle.motion.specs as M
+pub from Rattle.motion.specs use moment
+from Rattle.motion.types use
+    input-Error, input-Input, input-State, sample-Trajectory, InvalidInput as Refused, TrajectoryDuration as Longer
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead, parts-Motion
+from Rattle.outside_joints.types use joints-Plan as Whole, motion-Motion as Move
+pub from Rattle.shared_motion.specs use Read
+use Rattle.shared_motion.specs as S
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+
+pub from Rattle.outside.specs use begins
+
+-- ---- One motion
+
+abbrev pub part : sample-Trajectory → parts-Lead → parts-Motion
+part tr l = record { main = tr; lead = l }
+
+-- The time at which the main part begins.
+abbrev pub offset : parts-Lead → ℚ
+offset l = cond (eqb l.kind 0) Q0 (O.begins l)
+
+-- Before the main part of a motion in a group the way back is read, and from its start on the main part.
+abbrev pub Parted : sample-Shared → parts-Lead → ℚ → Result input-State input-Error → Type 0 → Type 0
+Parted x l t r before = (O.Reached l t × Read x (t ⊟ O.begins l) r) ⊎ ((t ≺ O.begins l) × before)
+
+abbrev pub Sampled : motion-Motion → parts-Lead → Float → Result input-State input-Error → Type 0
+Sampled (Own tr) l t r = O.Sampled (part tr l) t r
+Sampled (Shared x) l t r =
+    ((l.kind ≡ 0) × S.Sampled x t r)
+    ⊎ ((l.kind ≢ 0)
+       × (((¬ (O.Readable l t)) × (r ≡ Err Refused))
+          ⊎ (O.Readable l t × Parted x l (value (to_bits t)) r (M.Sampled (O.led l) t r))))
+
+-- The state at an exact time.
+abbrev pub StateOn : Move → ℚ → Result input-State input-Error → Type 0
+StateOn m t r =
+    ((m.lead.kind ≡ 0) × C.StateAt m.main t r)
+    ⊎ ((m.lead.kind ≢ 0)
+       × ((O.Reached m.lead t × C.StateAt m.main (t ⊟ O.begins m.lead) r) ⊎ ((t ≺ O.begins m.lead) × C.StateAt (Own (O.led m.lead)) t r)))
+
+-- The time t is past the start of the main part. (There is no time before the main part without a way back.)
+abbrev pub Past : parts-Lead → ℚ → Type 0
+Past l t = (l.kind ≡ 0) ⊎ (O.begins l ≺ t)
+
+-- The times at which the state is within the bounds of the main part: from its start on. For a joint in a group its very start is left
+-- out: there it has the landed state, which `Readied` puts within the limits, but the bounds of such a motion are of the times after it.
+abbrev pub Covers : motion-Motion → parts-Lead → ℚ → Type 0
+Covers (Own tr) l t = (l.kind ≡ 0) ⊎ O.Reached l t
+Covers (Shared x) l t = Past l t
+
+-- How long the main part has gone on at the time t.
+abbrev pub spent : ℚ → parts-Lead → ℚ
+spent t l = t ⊟ offset l
+
+abbrev pub EndedOn : Move → ℚ → Type 0
+EndedOn m t = J.span m.main ≼ value (J.rate m.main) ⊠ spent t m.lead
+
+abbrev pub UnderwayOn : Move → ℚ → Type 0
+UnderwayOn m t = value (J.rate m.main) ⊠ spent t m.lead ≺ J.span m.main
+
+-- The state at t is within every bound that the part it is read from keeps to: before the main part that is the way back.
+abbrev pub BoundsOn : Move → ℚ → Result input-State input-Error → Type 0
+BoundsOn m t (Ok s) =
+    Q0 ≺ t
+    → (Covers m.main m.lead t
+       → ((A : ℚ) → J.Accelerates m.main A → Size (value (to_bits s.a)) A)
+         × ((V : ℚ) → J.Speeds m.main V → J.Unramped m.main (spent t m.lead) → Size (value (to_bits s.v)) V))
+      × (m.lead.kind ≢ 0 → t ≺ O.begins m.lead → C.BoundsAt (Own (O.led m.lead)) t (Ok s))
+BoundsOn m t (Err e) = ⊤
+
+-- And at or past the end it is the target.
+abbrev pub ArrivesOn : Move → ℚ → Result input-State input-Error → Type 0
+ArrivesOn m t (Ok out) =
+    (i : input-Input) → Fit-target i → C.Ends-on i m.main → Q0 ≺ t → Past m.lead t → EndedOn m t → J.At-target i out
+ArrivesOn m t (Err e) = ⊤
+
+abbrev pub LastsBoth : sample-Shared → parts-Lead → Result Float input-Error → Type 0
+LastsBoth x l (Ok out) = S.Formed x × ((w : ℕ) × O.Upward (O.begins l ⊞ value x.t) (Some w) × (out ≡ from_bits w)) × O.Formed l × O.Positive (O.begins l ⊞ value x.t)
+LastsBoth x l (Err Refused) =
+    (¬ (S.Formed x)) ⊎ ((¬ (O.Formed l)) ⊎ O.Upward (O.begins l ⊞ value x.t) None)
+LastsBoth x l (Err _) = ⊥
+
+abbrev pub Lasts : motion-Motion → parts-Lead → Result Float input-Error → Type 0
+Lasts (Own tr) l r = O.Lasts (part tr l) r
+Lasts (Shared x) l r = ((l.kind ≡ 0) × J.Lasts (Shared x) r) ⊎ ((l.kind ≢ 0) × LastsBoth x l r)
+
+-- The time until which a limit may be exceeded. Words without a duration have none.
+abbrev pub Recovers : motion-Motion → parts-Lead → Result Float input-Error → Type 0
+Recovers x l (Ok out) = ((t : Float) × Lasts x l (Ok t)) × O.Until l (Ok out)
+Recovers x l (Err e) = Lasts x l (Err e) ⊎ (((t : Float) × Lasts x l (Ok t)) × O.Until l (Err e))
+
+-- With a way back the recovery is part of the duration, as numbers of binary64 too, if the main part does not end before it begins. That of a joint in a
+-- group cannot, by its words.
+abbrev pub Forward : motion-Motion → Type 0
+Forward (Own tr) = Q0 ≼ M.length-of tr
+Forward (Shared x) = ⊤
+
+abbrev pub PartOf : motion-Motion → parts-Lead → Result Float input-Error → Type 0
+PartOf x l r = l.kind ≢ 0 → Forward x → (d t : Float) → Lasts x l (Ok d) → r ≡ Ok t → value (to_bits t) ≼ value (to_bits d)
+
+-- ---- After a joint's own end
+
+-- How much later `last` ends than m, times the rates of the main parts, when they have gone on for the times t and u.
+abbrev pub later : Move → ℚ → Move → ℚ → ℚ
+later m t last u =
+    let j = value (J.rate m.main) in
+    let i = value (J.rate last.main) in
+    J.span last.main ⊠ j ⊟ J.span m.main ⊠ i ⊞ (spent t m.lead ⊟ spent u last.lead) ⊠ (j ⊠ i)
+
+-- As `Leaves` of joint_modes, for main parts that begin at different times.
+abbrev pub Leaves : joints-Joint → Move → ℚ → Move → ℚ → Type 0
+Leaves j m t last u =
+    (J.watched j ≡ true) × (J.zero j.input.target.a ≡ false)
+    × J.Outruns j.input (value (J.rate m.main) ⊠ value (J.rate last.main)) (later m t last u)
+
+abbrev pub Leaves-at : List joints-Joint → List Move → ℕ → Type 0
+Leaves-at js ms n =
+    (i : ℕ) × (j : joints-Joint) × (m : Move) × (last : Move)
+    × (get_elem? js n ≡ Some j) × (get_elem? ms n ≡ Some m) × (get_elem? ms i ≡ Some last) × Leaves j m Q0 last Q0
+
+abbrev pub First-leaves : List joints-Joint → List Move → Option ℕ → Type 0
+First-leaves js ms None = (n : ℕ) → ¬ (Leaves-at js ms n)
+First-leaves js ms (Some n) = Leaves-at js ms n
+
+-- ---- Back within the limits
+
+abbrev pub not-off : joints-Mode → Bool
+not-off Off = false
+not-off Time = true
+not-off Line = true
+not-off IfNecessary = true
+not-off Independent = true
+
+-- The joint is planned, and its start is outside.
+abbrev pub Strays : joints-Joint → Type 0
+Strays j = (not-off j.mode ≡ true) × O.Out j.input
+
+abbrev pub Some-strays : List joints-Joint → Type 0
+Some-strays js = (n : ℕ) × (j : joints-Joint) × (get_elem? js n ≡ Some j) × Strays j
+
+abbrev pub from-state : joints-Joint → input-State → joints-Joint
+from-state j s = record { mode = j.mode; input = O.restarted j.input s }
+
+-- A joint within its limits stays as it is. One outside gets its way back, and goes on from the state in which that ends.
+abbrev pub Readied : joints-Joint → Result (joints-Joint × parts-Lead) input-Error → Type 1
+Readied j (Ok r) =
+    ◌⊎◌ {1, 1} (Lift {0, 1} ((¬ (Strays j)) × (r.0 ≡ j) × (r.1 ≡ O.none)))
+      (Lift {0, 1} (Strays j) × ((s : input-State) × O.Returned j.input (Ok (r.1, s)) × Lift {0, 1} (O.Returning j.input (Ok (r.1, s)) × (r.0 ≡ from-state j s))))
+Readied j (Err e) = Lift {0, 1} (Strays j) × O.Returned j.input (Err e)
+
+abbrev pub Readies : List joints-Joint → List joints-Joint → List parts-Lead → Type 1
+Readies [] [] [] = Lift ⊤
+Readies [] [] (l ∷ ls) = Lift ⊥
+Readies [] (r ∷ rs) ls = Lift ⊥
+Readies (j ∷ js) [] ls = Lift ⊥
+Readies (j ∷ js) (r ∷ rs) [] = Lift ⊥
+Readies (j ∷ js) (r ∷ rs) (l ∷ ls) = Readied j (Ok (r, l)) × Readies js rs ls
+
+abbrev pub All-readied : List joints-Joint → Result (List joints-Joint × List parts-Lead) joints-Fault → Type 1
+All-readied js (Ok r) = Readies js r.0 r.1
+All-readied js (Err f) =
+    (n : ℕ) × (j : joints-Joint) × (e : input-Error) × (get_elem? js n ≡ Some j) × Readied j (Err e)
+    × (f ≡ record { error = J.passed-on e; joint = Some n })
+
+-- ---- One common time
+
+abbrev pub late : List joints-Joint → List parts-Lead → Bool
+late [] ls = false
+late (j ∷ js) [] = false
+late (j ∷ js) (l ∷ ls) = cond (J.grouped j && cond (eqb l.kind 0) false true) true (late js ls)
+
+-- What the joint asks of the solver of its kind, and the two numbers of its way back.
+abbrev pub Asks : joints-Joint → parts-Lead → plan-Late → Type 0
+Asks j l q = Asked j.input q.joint × Valid q.joint × (q.d1 ≡ l.d1) × (q.d2 ≡ l.d2)
+
+-- One question for each joint of the group, in order.
+abbrev pub All-ask : List joints-Joint → List parts-Lead → List plan-Late → Type 0
+All-ask [] ls qs = qs ≡ []
+All-ask (j ∷ js) [] qs = ⊥
+All-ask (j ∷ js) (l ∷ ls) qs =
+    cond (J.grouped j) ((q : plan-Late) × (rest : List plan-Late) × (qs ≡ q ∷ rest) × Asks j l q × All-ask js ls rest) (All-ask js ls qs)
+
+abbrev pub Unasked-at : List joints-Joint → ℕ → Type 0
+Unasked-at js n = (j : joints-Joint) × (get_elem? js n ≡ Some j) × (J.grouped j ≡ true) × Unasked j.input
+
+abbrev pub Questions : List joints-Joint → List parts-Lead → Result (List plan-Late) ℕ → Type 0
+Questions js ls (Ok qs) = All-ask js ls qs
+Questions js ls (Err n) = Unasked-at js n
+
+abbrev pub Askeds : List line-Member → List plan-Late → Type 0
+Askeds [] [] = ⊤
+Askeds [] (q ∷ qs) = ⊥
+Askeds (m ∷ ms) [] = ⊥
+Askeds (m ∷ ms) (q ∷ qs) = (Asked m.input q.joint × Valid q.joint) × Askeds ms qs
+
+-- Each joint has the motion that the answer for its own duration is.
+abbrev pub Writes : List line-Member → List plan-Late → List (ℕ × MotionV) → List sample-Shared → Type 0
+Writes [] qs ps gs = gs ≡ []
+Writes (m ∷ ms) [] ps gs = ⊥
+Writes (m ∷ ms) (q ∷ qs) [] gs = ⊥
+Writes (m ∷ ms) (q ∷ qs) (p ∷ ps) [] = ⊥
+Writes (m ∷ ms) (q ∷ qs) (p ∷ ps) (g ∷ gs) = ((p.0 ≤ last) × Written m.input p.0 q.joint p.1 g) × Writes ms qs ps gs
+
+abbrev pub grid : group-Pace → Option ℕ
+grid Fastest = None
+grid (AtLeast m) = None
+grid (Cycles x) = Some (to_bits x.0)
+
+abbrev pub least : group-Pace → ℕ
+least Fastest = 0
+least (AtLeast m) = to_bits m
+least (Cycles x) = to_bits x.1
+
+-- The first joint of the group with an infinite or a zero limit. Its question has another number for the limit, and what the joint keeps
+-- to then depends on the common time, which late_durations does not look at.
+abbrev pub Extended-at : List joints-Joint → ℕ → Type 0
+Extended-at js n = (j : joints-Joint) × (get_elem? js n ≡ Some j) × (J.grouped j ≡ true) × (M.extended j.input ≡ true)
+
+abbrev pub First-extended : List joints-Joint → Option ℕ → Type 0
+First-extended js None = (n : ℕ) → ¬ (Extended-at js n)
+First-extended js (Some n) = Extended-at js n × ((i : ℕ) → i < n → ¬ (Extended-at js i))
+
+-- The joints of the group arrive together, each in the duration that the common time leaves it, and that is the least such time: late_durations
+-- says in which sense. Every other joint has its own motion.
+abbrev pub Met : List joints-Joint → List parts-Lead → group-Pace → ℕ → List motion-Motion → Type 1
+Met js ls pace n ms =
+    (own : List motion-Motion) × (qs : List plan-Late) × (k : ℕ) × (t : ℕ) × (ps : List (ℕ × MotionV)) × (gs : List sample-Shared)
+    × J.Alones js own × Lift {0, 1} ((lines (J.crowd js) ≤ 1) × First-extended js None) × Lift {0, 1} (All-ask js ls qs) × Arrives (grid pace) qs (least pace) (Ok (k, t, ps))
+    × Lift {0, 1} (Writes (J.crowd js) qs ps gs × (n ≡ counted pace k) × (ms ≡ J.dealt js own (J.shares gs)))
+
+abbrev pub unmet : plan-Error → joints-Error
+unmet Unfit = InvalidInput
+unmet Long = TrajectoryDuration
+
+abbrev pub Meets : List joints-Joint → List parts-Lead → group-Pace → Result (ℕ × List motion-Motion) joints-Fault → Type 1
+Meets js ls pace (Ok r) = Met js ls pace r.0 r.1
+Meets js ls pace (Err f) =
+    ◌⊎◌ {1, 1} (J.EachAlone js (Err f))
+      (◌⊎◌ {1, 1} (Lift {0, 1} ((1 < lines (J.crowd js)) × (f ≡ record { error = NoLine; joint = None })))
+        (◌⊎◌ {1, 1} (Lift {0, 1} ((n : ℕ) × First-extended js (Some n) × (f ≡ record { error = LimitRange; joint = Some n })))
+        (◌⊎◌ {1, 1} (Lift {0, 1} ((n : ℕ) × Unasked-at js n × (f ≡ record { error = InvalidInput; joint = Some n })))
+          ((qs : List plan-Late) × (e : plan-Error) × Lift {0, 1} (All-ask js ls qs) × Arrives (grid pace) qs (least pace) (Err e)
+           × Lift {0, 1} (f ≡ record { error = unmet e; joint = None })))))
+
+-- ---- The answer
+
+-- The group begins late, and it is more than one joint with nothing asked of it.
+abbrev pub waits : List joints-Joint → List parts-Lead → group-Pace → Bool
+waits js ls pace = late js ls && cond (J.free pace && eqb (length (J.crowd js)) 1) false true
+
+abbrev pub as-plan : Result (ℕ × List motion-Motion) joints-Fault → Result joints-Plan joints-Fault
+as-plan (Ok r) = Ok (record { cycles = r.0; motions = r.1 })
+as-plan (Err f) = Err f
+
+abbrev pub Onward : List joints-Joint → List parts-Lead → group-Pace → Result (ℕ × List motion-Motion) joints-Fault → Type 1
+Onward js ls pace r =
+    ◌⊎◌ {1, 1} ((waits js ls pace ≡ false) × J.Moved js pace (as-plan r)) ((waits js ls pace ≡ true) × Meets js ls pace r)
+
+abbrev pub joined : List motion-Motion → List parts-Lead → List Move
+joined [] ls = []
+joined (m ∷ ms) [] = []
+joined (m ∷ ms) (l ∷ ls) = record { main = m; lead = l } ∷ joined ms ls
+
+abbrev pub unled : List motion-Motion → List Move
+unled [] = []
+unled (m ∷ ms) = record { main = m; lead = O.none } ∷ unled ms
+
+-- The ways back, the main parts from the states in which these end, and no joint that has ended leaves its speed limit.
+abbrev pub Gone : List joints-Joint → group-Pace → Whole → Type 1
+Gone js pace p =
+    (rs : List joints-Joint) × (ls : List parts-Lead) × (ms : List motion-Motion)
+    × Readies js rs ls × Onward rs ls pace (Ok (p.cycles, ms)) × Lift {0, 1} (p.motions ≡ joined ms ls)
+
+-- Or why there are none.
+abbrev pub Went : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1
+Went js pace (Ok p) = Gone js pace p
+Went js pace (Err f) =
+    ◌⊎◌ {1, 1} (All-readied js (Err f)) ((rs : List joints-Joint) × (ls : List parts-Lead) × Readies js rs ls × Onward rs ls pace (Err f))
+
+abbrev pub Recovered : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1
+Recovered js pace (Ok p) = Gone js pace p × Lift {0, 1} (First-leaves js p.motions None)
+Recovered js pace (Err f) =
+    ◌⊎◌ {1, 1} (Went js pace (Err f))
+      ((p : Whole) × (n : ℕ) × Gone js pace p × Lift {0, 1} (Leaves-at js p.motions n × (f ≡ record { error = SpeedLimit; joint = Some n })))
+
+-- What joint_modes answers. Only if it refuses, and a joint starts outside, that joint gets back first.
+abbrev pub Planned : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1
+Planned js pace (Ok p) =
+    ◌⊎◌ {1, 1}
+      ((ms : List motion-Motion) × J.Planned js pace (Ok (record { cycles = p.cycles; motions = ms })) × Lift {0, 1} (p.motions ≡ unled ms))
+      (Lift {0, 1} (Some-strays js) × ((f : joints-Fault) × J.Planned js pace (Err f)) × Recovered js pace (Ok p))
+Planned js pace (Err f) =
+    ◌⊎◌ {1, 1} (Lift {0, 1} (¬ (Some-strays js)) × J.Planned js pace (Err f))
+      (Lift {0, 1} (Some-strays js) × ((g : joints-Fault) × J.Planned js pace (Err g)) × Recovered js pace (Err f))
+
+abbrev pub Planned-fastest : List joints-Joint → Result (List Move) joints-Fault → Type 1
+Planned-fastest js (Ok ms) = (k : ℕ) × Planned js Fastest (Ok (record { cycles = k; motions = ms }))
+Planned-fastest js (Err f) = Planned js Fastest (Err f)
+
+-- ---- What the motions keep
+
+-- At every time past the start of its main part at which `last` has not ended, the joint keeps to its speed limit.
+abbrev pub Slow-until : input-Input → Move → Move → Type 0
+Slow-until i m last =
+    (t : ℚ) → offset m.lead ≺ t → value (J.rate last.main) ⊠ (t ⊟ offset last.lead) ≼ J.span last.main → J.Slow-at i m.main (t ⊟ offset m.lead)
+
+abbrev pub All-slow : List joints-Joint → List Move → Type 0
+All-slow js ms =
+    (n i : ℕ) (j : joints-Joint) (m last : Move) → get_elem? js n ≡ Some j → get_elem? ms n ≡ Some m → get_elem? ms i ≡ Some last
+    → J.watched j ≡ true → Slow-until j.input m last
+
+abbrev pub Bounded : List joints-Joint → Result Whole joints-Fault → Type 0
+Bounded js (Ok p) = All-slow js p.motions
+Bounded js (Err f) = ⊤
+
+abbrev pub Bounded-fastest : List joints-Joint → Result (List Move) joints-Fault → Type 0
+Bounded-fastest js (Ok ms) = All-slow js ms
+Bounded-fastest js (Err f) = ⊤
+
+-- The main part keeps to what joint_modes promises for the request, and the way back to what outside does.
+abbrev pub Keeps : joints-Joint → Move → Type 0
+Keeps j m = J.Keeps j m.main × ((tr : sample-Trajectory) → O.Keeps (Ok (part tr m.lead))) × (m.lead.kind ≢ 0 → O.Rides j.input m.lead)
+
+abbrev pub All-keep : List joints-Joint → List Move → Type 0
+All-keep [] [] = ⊤
+All-keep [] (m ∷ ms) = ⊥
+All-keep (j ∷ js) [] = ⊥
+All-keep (j ∷ js) (m ∷ ms) = Keeps j m × All-keep js ms
+
+abbrev pub Kept : List joints-Joint → Result Whole joints-Fault → Type 0
+Kept js (Ok p) = All-keep js p.motions
+Kept js (Err f) = ⊤
+
+abbrev pub Kept-fastest : List joints-Joint → Result (List Move) joints-Fault → Type 0
+Kept-fastest js (Ok ms) = All-keep js ms
+Kept-fastest js (Err f) = ⊤

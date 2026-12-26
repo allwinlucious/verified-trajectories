@@ -3,8 +3,8 @@
 #[repr(C)] #[derive(Clone, Copy, Default)] struct State { p: f64, v: f64, a: f64 }
 #[repr(C)] #[derive(Clone, Copy, Default)] struct Limits { v_max: f64, a_max: f64, j_max: f64 }
 #[repr(C)] struct Input { control: u32, current: State, target: State, limits: Limits }
-#[repr(C)] struct Move { shared: u32, spare: u32, words: [u64; 41] }
-impl Default for Move { fn default() -> Self { Move { shared: 0, spare: 0, words: [0; 41] } } }
+#[repr(C)] struct Move { shared: u32, spare: u32, words: [u64; 41], lead: u32, down: u32, way: [u64; 6] }
+impl Default for Move { fn default() -> Self { Move { shared: 0, spare: 0, words: [0; 41], lead: 0, down: 0, way: [0; 6] } } }
 #[repr(C)] #[derive(Default)]
 struct Controller {
     cycle: f64, count: u64, passed_low: u64, passed_high: u64, least: f64, whole: u64,

@@ -4,7 +4,7 @@ from Prim.Native.Nat use suc, zero as nought, ◌^◌
 from RattleFloats.Ieee use Float, eq
 from RattleFloats.Solve.Rat use alike as same-as, atom, follows as follows-from, lin, ring
 from Rattle.controller.specs use Answers, Told, alike
-from Rattle.joint_modes.specs.Clock use on, stepped
+from Rattle.joint_modes.specs.Clock use on, snap, stepped
 use std.Bool
 from RattleFloats.Ieee use binary64
 from RattleFloats.Proofs.Fractions use zero-//
@@ -19,11 +19,15 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.crate.proofs.Lists use in-front, some-inside, woven-in, woven-length, woven-out
 from Rattle.joint_loop.specs use
     Brakes-at, Calculated, Each, Followed, Goes, Goes-at, Stepped, Stopped, Updated, UpdatedAs, Updates, Within, begun, braking, current, follows, is-following,
-    is-stopping, keeps, onward, spent, stays, unchanged, woven, coming, is-new, turned, Turns-at
+    is-stopping, keeps, had, head-or, onward, stays, tail, unchanged, woven, coming, is-new, turned, Turns-at
 from Rattle.joint_loop.specs.Runs use Between, Goes-on, Holding, Never-back, elapsed, since, One-motion, Run, Samples, Samples-of, Within-limits
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
-from Rattle.joint_modes.specs use Accelerates, Speeds, end-pull, grouped, head-or, tail
-from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Joint, joints-Mode, motion-Motion, Own, Time, IfNecessary, Line, Independent, Off
+from Rattle.joint_modes.specs use Accelerates, Speeds, end-pull, grouped
+from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Joint, joints-Mode, Own, Time, IfNecessary, Line, Independent, Off
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Motion
+from Rattle.outside_joints.specs use Covers
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.motion.specs use value, Size, moment, tick
 from Rattle.motion.specs.Stop use Halts, Inside, Stops
 from Rattle.motion.types use input-Limits, input-State, sample-Trajectory
@@ -86,7 +90,7 @@ full k tr whole t c new fresh out (less, whole-is, (h, at, tr-is, t-is)) f =
       subst (λ x. Told x o.time) time a.2),
      (subst (λ s. k < s) (sym f.7) less, ap (λ w. w.whole) f.8 ∙ whole-is,
       (g.1, g.3, ap (λ y. y.motion) a.3 ∙ tr-is,
-       ap (λ d. spent d g.1) f.5 ∙ ap (λ y. spent c.cycle y) a.3 ∙ time)))
+       ap (λ d. had d g.1) f.5 ∙ ap (λ y. had c.cycle y) a.3 ∙ time)))
 
 pub turn : (k : ℕ) (tr : motion-Motion) (whole : Bool) (t : ℚ) (c new : several-Controller) (fresh : Bool) (out : several-Output)
     → Holding k tr whole t c → Followed c fresh (Ok (out, new))
@@ -94,8 +98,7 @@ pub turn : (k : ℕ) (tr : motion-Motion) (whole : Bool) (t : ℚ) (c new : seve
 turn k tr whole t c new fresh out held f =
     let a = full k tr whole t c new fresh out held f in
     let some = held.2 in
-    ((a.0.0, a.0.1, (a.0.2.0, a.0.2.1, a.0.2.2, a.0.3,
-      λ before. a.0.2.3 ∙ old-one fresh some.0.clock c.cycle (subst (λ x. Q0 ≺ x) (sym some.3) before), a.0.2.4)), a.1)
+    ((a.0.0, a.0.1, (a.0.2.0, a.0.3, λ before. a.0.2.1 ∙ old-one fresh some.0.clock c.cycle (subst (λ x. Q0 ≺ x) (sym some.3) before))), a.1)
 
 -- Another cycle time changes nothing of a joint but how its time is written.
 pub turned-at : (δ : Float) (a b : Option several-Held) → Turns-at δ a b → (h : several-Held) → a ≡ Some h
@@ -154,7 +157,7 @@ after k tr whole t c base js w (less, whole-is, (h, at, tr-is, t-is)) (inr (h', 
     let timed : alike c.timing w ≡ true = middle (is-following c.mode) (eqb c.size (length js)) _ _ is in
     (subst (λ b. k < b.size) (sym base-is) (some-inside js k j at-j),
      ap (λ b. b.timing.whole) base-is ∙ sym (same-whole c.timing w timed) ∙ whole-is,
-     (h, ap (λ b. get_elem? b.held k) base-is ∙ there ∙ ap Some same, tr-is, ap (λ b. spent b.cycle h) base-is ∙ t-is))
+     (h, ap (λ b. get_elem? b.held k) base-is ∙ there ∙ ap Some same, tr-is, ap (λ b. had b.cycle h) base-is ∙ t-is))
   where
     middle : (a b x y : Bool) → ((a && (b && x)) && y) ≡ true → x ≡ true
     middle a b x y h = grind_qf only h
@@ -241,7 +244,7 @@ mod _ (N k : ℕ) (tr : motion-Motion) (whole : Bool) (t : ℚ) (c d : ℕ → s
 
   pub one-motion : One-motion N k tr whole t c out
   one-motion = (samples, never-back N k t c out (λ n less. cycle-up _ _ _ _ _ (run.0 n less).0)
-      (λ n less. let a = samples n less in (a.0, a.1, a.2.3)))
+      (λ n less. let a = samples n less in (a.0, a.1, a.2.1)))
 
 -- A joint that is independent or off goes on whenever it is unchanged and the number of joints and the timing are, whatever the others ask
 -- for.
@@ -261,10 +264,10 @@ alone-goes-on k c js w h j now at at' same mode =
 -- ---- The stop.
 
 -- Joint k follows the stop tr.
-abbrev Braking : ℕ → sample-Trajectory → several-Controller → Type 0
-Braking k tr c = (c.mode ≡ Stopping) × (k < c.size) × ((h : several-Held) × (get_elem? c.held k ≡ Some h) × (h.motion ≡ Own tr))
+abbrev Braking : ℕ → parts-Motion → several-Controller → Type 0
+Braking k tr c = (c.mode ≡ Stopping) × (k < c.size) × ((h : several-Held) × (get_elem? c.held k ≡ Some h) × (h.motion ≡ record { main = Own tr.main; lead = tr.lead }))
 
-stop-call : (k : ℕ) (tr : sample-Trajectory) (c new : several-Controller) (js : List joints-Joint) (w : timing-Timing) (out : several-Output)
+stop-call : (k : ℕ) (tr : parts-Motion) (c new : several-Controller) (js : List joints-Joint) (w : timing-Timing) (out : several-Output)
     → Braking k tr c → Updates c js w new (Ok out)
     → ((o : control-Output) × (get_elem? out.joints k ≡ Some o)) × Braking k tr new
 stop-call k tr c new js w out held (inl bad) = absurd (grind_qf (bad.1))
@@ -275,14 +278,14 @@ stop-call k tr c new js w out (stops, less, (h, at, tr-is)) (inr (few, updated))
     let g = went c.cycle c.timing.whole false (get_elem? c.held k) (get_elem? out.joints k) (get_elem? new.held k) (f.1 k less) h at in
     ((g.0, g.2), (f.6 ∙ stops, subst (λ s. k < s) (sym f.7) less, (g.1, g.3, ap (λ y. y.motion) g.4.3 ∙ tr-is)))
 
-stop-between : (k : ℕ) (tr : sample-Trajectory) (d c : several-Controller) → Between d c → Braking k tr d → Braking k tr c
+stop-between : (k : ℕ) (tr : parts-Motion) (d c : several-Controller) → Between d c → Braking k tr d → Braking k tr c
 stop-between k tr d c (inl same) held = subst (Braking k tr) (sym same) held
 stop-between k tr d c (inr (δ, (_, _, _, inl (_, same)))) held = subst (Braking k tr) (sym same) held
 stop-between k tr d c (inr (δ, (_, _, _, inr (_, cycle, mode, timing, size, turns)))) (stops, less, (h, at, tr-is)) =
     let g = turned-at d.cycle _ _ (turns.0 k less) h at in
     (mode ∙ stops, subst (λ s. k < s) (sym size) less, (g.0, g.1, ap (λ y. y.motion) g.2 ∙ tr-is))
 
-stopping : (N k : ℕ) (tr : sample-Trajectory) (c d : ℕ → several-Controller) (i : ℕ → List joints-Joint) (w : ℕ → timing-Timing)
+stopping : (N k : ℕ) (tr : parts-Motion) (c d : ℕ → several-Controller) (i : ℕ → List joints-Joint) (w : ℕ → timing-Timing)
     (out : ℕ → several-Output) → Run N c d i w out → Braking k tr (c 0) → (n : ℕ) → n < N → Braking k tr (c n)
 stopping N k tr c d i w out run held nought less = held
 stopping N k tr c d i w out run held (suc n) less =
@@ -291,14 +294,20 @@ stopping N k tr c d i w out run held (suc n) less =
         (stop-call k tr (c n) (d (n + 1)) (i n) (w n) (out n) (stopping N k tr c d i w out run held n omega) (run.0 n omega).0).1)
 
 pub brakes : (a : Option several-Held) (b : Option input-Limits) (c : Option several-Held) → Brakes-at a b c → (h : several-Held) (l : input-Limits)
-    → a ≡ Some h → b ≡ Some l
-    → (tr : sample-Trajectory) × Stops h.joint.input.current l (Ok tr) × Halts h.joint.input.current l (Ok tr) × (c ≡ Some (braking h l tr))
+    → a ≡ Some h → b ≡ Some l → (tr : parts-Motion) × O.Stopped h.joint.input.current l (Ok tr) × (c ≡ Some (braking h l tr))
 brakes (Some x) (Some y) (Some z) b h l at at' =
-    subst₂ (λ p q. (tr : sample-Trajectory) × Stops p.joint.input.current q (Ok tr) × Halts p.joint.input.current q (Ok tr) × (Some z ≡ Some (braking p q tr)))
-      (some-injective _ _ at) (some-injective _ _ at') (b.0, b.1, b.2, ap Some b.3)
+    subst₂ (λ p q. (tr : parts-Motion) × O.Stopped p.joint.input.current q (Ok tr) × (Some z ≡ Some (braking p q tr)))
+      (some-injective _ _ at) (some-injective _ _ at') (b.0, b.1, ap Some b.2)
 brakes None y z b h l at at' = absurd b.lower
 brakes (Some x) None z b h l at at' = absurd b.lower
 brakes (Some x) (Some y) None b h l at at' = absurd b.lower
+
+-- From a state within the limits it is the stop of motion, with no way back.
+straight : (s : input-State) (l : input-Limits) (m : parts-Motion) → Inside s l → O.Stopped s l (Ok m)
+    → (m.lead ≡ O.none) × Stops s l (Ok m.main) × Halts s l (Ok m.main)
+straight s l m inside (inl (none, stops, halts)) = (none.lower, stops, halts.lower)
+straight s l m inside (inr (inl bad, limit, _, _)) = absurd (bad limit.lower.0)
+straight s l m inside (inr (inr bad, _, _, _)) = absurd (bad.1 inside)
 
 at-rest : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Inside s l → Stops s l (Ok tr) → value tr.af ≡ Q0
 at-rest s l tr inside (limited, inl (_, (q, _, carried))) = ap value carried.3.7 ∙ zero-// (2 ^ 1074)
@@ -313,13 +322,20 @@ pub stop-keeps : (N k : ℕ) (old : several-Controller) (ls : List input-Limits)
 stop-keeps N k old ls c d i w out h l stopped run less at at' inside n in-run =
     let b = brakes _ _ _ (stopped.1 k less) h l at at' in
     let tr = b.0 in
-    let start : Braking k tr (c 0) = (stopped.4, subst (λ s. k < s) (sym stopped.5) less, (braking h l tr, b.3, refl)) in
+    let one = straight _ l tr inside b.1 in
+    let start : Braking k tr (c 0) = (stopped.4, subst (λ s. k < s) (sym stopped.5) less, (braking h l tr, b.2, refl)) in
     let before = stopping N k tr c d i w out run start n in-run in
     let next = stop-call k tr (c n) (d (n + 1)) (i n) (w n) (out n) before (run.0 n in-run).0 in
     let e = next.1.2 in
-    let within = (run.0 n in-run).1 k e.0 next.0.0 next.1.1 e.1 next.0.1 in
-    let exactly = b.2.1 inside in
+    let main : e.0.motion.main ≡ Own tr.main = ap (λ m. m.main) e.2 in
+    let at-once : e.0.motion.lead.kind ≡ 0 = ap (λ m. m.lead.kind) e.2 ∙ ap (λ x. x.kind) one.0 in
+    let δ = (d (n + 1)).cycle in
+    let whole = (d (n + 1)).timing.whole in
+    let t = snap whole e.0.motion.main (had δ e.0) in
+    let bounds = (run.0 n in-run).1 k e.0 next.0.0 next.1.1 e.1 next.0.1 t (inl (at-once, refl)) in
+    let within = (bounds.1 bounds.0).0 (subst (λ m. Covers m e.0.motion.lead t) (sym main) (inl at-once)) in
+    let exactly = one.2.1 inside in
     (next.0.0, next.0.1,
-     (within.0 _ (subst (λ t. Accelerates t (value (to_bits l.a_max))) (sym e.2) exactly.0),
-      within.1 _ (subst (λ t. Speeds t (value (to_bits l.v_max))) (sym e.2) exactly.1)
-        (inr (ap (λ t. end-pull t) e.2 ∙ at-rest _ l tr inside b.1))))
+     (within.0 _ (subst (λ t. Accelerates t (value (to_bits l.a_max))) (sym main) exactly.0),
+      within.1 _ (subst (λ t. Speeds t (value (to_bits l.v_max))) (sym main) exactly.1)
+        (inr (ap (λ t. end-pull t) main ∙ at-rest _ l tr.main inside one.1))))

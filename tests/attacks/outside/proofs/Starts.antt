@@ -1,0 +1,107 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Starts ⦃this_target : ThisTarget⦄ where
+
+-- A motion of `plan` with a jerk limit starts at the speed of its input, also with infinite, zero or raised limits.
+from Prim.Native.Nat use zero, ◌<◌
+from Rattle.attack_outside.crate.needs use wrong-drops-returns-goal, wrong-jump_refused-returns-goal
+from Rattle.attack_outside.specs use Open
+from Rattle.core.specs.Numbers.F64 use to_bits
+use Rattle.motion.specs as M
+use Rattle.motion.specs.Raise as R
+from Rattle.motion.specs.Lemmas.Raise use still-limited
+from Rattle.motion.types use input-Control, input-Error, input-Input, Position, Velocity, sample-Trajectory
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead, parts-Motion
+from Rattle.unlimited.types use Still, Steady, Moving as Solver
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, eqb, false, true, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev Begins : input-Input → sample-Trajectory → Type 0
+Begins i tr = tr.v0 ≡ to_bits i.current.v
+
+solved : (i : input-Input) (tr : sample-Trajectory) → M.PlannedAt Position false i (Ok tr) → Begins i tr
+solved i tr (inl (_, (speed, acc, _, (down, p, z, h, k, c, _, w)))) = w.3
+solved i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inl (_, w)), _))) = w.3
+solved i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inr (_, w)), _))) = w.3
+solved i tr (inr (inr (d, _, _, (_, (speed, acc, _, (r1, h1, c, r2, h2, down, _, w))), _))) = w.3
+
+opened : (i : input-Input) (tr : sample-Trajectory) → M.OpenedAt Position false i (Ok tr) → Begins i tr
+opened i tr (_, _, (_, _, (Ok Still, _, w))) = w.3
+opened i tr (_, _, (_, _, (Ok (Steady T), _, w))) = w.3
+opened i tr (_, _, (_, _, (Ok (Solver (down, (p, z, h, k, c), v', a')), _, w))) = w.3
+opened i tr (_, _, (_, _, (Err e, _, w))) = absurd w
+
+ok-err : (tr : sample-Trajectory) (e : input-Error) → Ok tr ≡ Err e → ⊥
+ok-err tr e is = false≢true (ap at (sym is))
+  where
+    at : Result sample-Trajectory input-Error → Bool
+    at (Ok _) = true
+    at (Err _) = false
+
+direct-at : (c : input-Control) (b x : Bool) (i : input-Input) (tr : sample-Trajectory) → c ≡ Position → b ≡ false
+    → i.control ≡ c → eqb (to_bits i.limits.j_max) M.infinity ≡ b → M.PlannedFor x i (Ok tr) → Begins i tr
+direct-at Velocity b x i tr is _ _ _ _ = absurd (grind_qf only (is))
+direct-at Position true x i tr _ is _ _ _ = absurd (false≢true (sym is))
+direct-at Position false false i tr _ _ c b h =
+    solved i tr (subst (λ z. M.PlannedAt Position z i (Ok tr)) b (subst (λ z. M.PlannedAt z (eqb (to_bits i.limits.j_max) M.infinity) i (Ok tr)) c h))
+direct-at Position false true i tr _ _ c b (inl h) = absurd (ok-err tr _ h.lower.1)
+direct-at Position false true i tr _ _ c b (inr (inl h)) = absurd (ok-err tr _ h.lower.2)
+direct-at Position false true i tr _ _ c b (inr (inr (_, h))) =
+    opened i tr (subst (λ z. M.OpenedAt Position z i (Ok tr)) b (subst (λ z. M.OpenedAt z (eqb (to_bits i.limits.j_max) M.infinity) i (Ok tr)) c h))
+
+begins : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → eqb (to_bits i.limits.j_max) M.infinity ≡ false
+    → R.Planned i (Ok tr) → Begins i tr
+begins i tr c b (inl (h, _)) = direct-at i.control _ (M.extended i) i tr c b refl refl h
+begins i tr c b (inr (_, (_, _, (k, _, _, h, _, _, _)))) = direct-at i.control _ (M.extended (R.lifted k i)) (R.lifted k i) tr c (raised k) refl refl h
+  where
+    raised : (k : ℕ) → eqb (to_bits (R.lifted k i).limits.j_max) M.infinity ≡ false
+    raised k = still-limited k i.limits.j_max ∙ b
+
+differ : (a b : ℕ) → a ≢ b → eqb a b ≡ false
+differ a b h = elim (Bool-cases (eqb a b)) [ | inl yes' ↦ absurd (h (grind_qf only (yes'))) | inr no' ↦ no' ]
+  where
+    Bool-cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+    Bool-cases true = inl refl
+    Bool-cases false = inr refl
+
+-- A way back is one.
+led-one : (i : input-Input) (b : Bool) (l : parts-Lead) → O.One i b (Ok l) → l.kind ≢ 0
+led-one i true l (d, _, _, is) none = absurd (grind_qf only (ap (λ x. x.kind) is.lower, none))
+led-one i false l (d, _, _, is) none = absurd (grind_qf only (ap (λ x. x.kind) is.lower, none))
+
+led-at : (c : input-Control) (u : Bool) (i : input-Input) (l : parts-Lead) (acc : ℕ) → O.WayAt c u i acc (Ok l) → l.kind ≢ 0
+led-at Velocity u i l acc (h, _) = led-one i true l h
+led-at Position true i l acc (h, _) = led-one i false l h
+led-at Position false i l acc (_, (d1, d2, rising, _, is)) = λ none. absurd (grind_qf only (ap (λ x. x.kind) is.lower, none))
+
+pub wrong-drops-returns {𝓁} : wrong-drops-returns-goal {𝓁}
+wrong-drops-returns k = elim k.match-plan.branch [
+    | inl way ↦ subst (Open k.args.input.now) (sym way.value-is)
+        (open' k.args.input.now way.in-Ok.field-0 way.none.result (subst (O.Planned k.args.input.now) way.in-Ok.is k.plan.ensures.value))
+    | inr way ↦ subst (Open k.args.input.now) (sym way.value-is) (subst (O.Planned k.args.input.now) way.in-Err.is k.plan.ensures.value)
+  ]
+  where
+    open' : (i : input-Input) (m : parts-Motion) (l : parts-Lead) → O.Planned i (Ok m) → Open i (Ok (record { main = m.main; lead = l }))
+    open' i m l (inl (_, h, _)) = inl h
+    open' i m l (inr (out, (acc, s, _, _, h, _))) = inr (out, (s, h))
+
+pub wrong-jump_refused-returns {𝓁} : wrong-jump_refused-returns-goal {𝓁}
+wrong-jump_refused-returns k = elim k.after-if-position.branch [
+    | inl way ↦ λ _. refused k.args.input.now k.args.found.now (at way.if-position.is)
+        (differ _ _ (λ e. way.if-to_bits-ne9218868437227405312.is (way.to_bits.ensures.value ∙ e))) way.if-kind-eq0.is
+        (λ e. way.if-v0-to_bits.is (e ∙ sym way.to_bits-then-kind-eq0.ensures.value))
+    | inr way ↦ λ yes'. absurd (false≢true (sym way.value-is ∙ yes'))
+  ]
+  where
+    refused : (i : input-Input) (m : parts-Motion) → i.control ≡ Position → eqb (to_bits i.limits.j_max) M.infinity ≡ false → m.lead.kind ≡ 0
+        → m.main.v0 ≢ to_bits i.current.v → ¬ (O.Planned i (Ok m))
+    refused i m c b none other (inl (_, h, _)) = other (begins i m.main c b h)
+    refused i m c b none other (inr (_, (acc, s, way, _, _, _))) = led-at _ _ _ _ _ way none
+
+    at : k.match-control.position ≡ true → k.args.input.now.control ≡ Position
+    at is = elim k.match-control.branch [
+        | inl way ↦ way.in-Position.is
+        | inr way ↦ absurd (false≢true (sym way.position-is ∙ is))
+      ]

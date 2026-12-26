@@ -1,0 +1,100 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Starts
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.motion.specs use value, Limit, Finite, infinity
+from Rattle.motion.specs.Lemmas.Words use either, mono, zero-word
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.attack_outside.crate.needs use wrong-waits-returns-goal
+from Rattle.attack_outside.specs use Within-after
+from Rattle.motion.types use input-Error, input-Input, InvalidInput
+from Rattle.outside.specs use Jerks, Lasts, Out, Planned, Recovered, Recovers, Sampled, Shed, Slow-back, State3, brim, excess, sign-bit
+from Rattle.outside.types use parts-Motion
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+-- From outside the limits, "invalid" is an answer only if a way back or the main part after it gives it.
+pub refusal-has-a-reason : (i : input-Input) → Out i → Planned i (Err InvalidInput) → Recovered i (Err InvalidInput)
+refusal-has-a-reason i out (inl (_, h)) = absurd (h.lower refl out)
+refusal-has-a-reason i out (inr (_, h)) = h
+
+-- The way back that `waits` gives is long enough.
+longer : (x l r : ℕ) (found given : Option ℕ) → Shed x l r found → ((d : ℕ) × (found ≡ Some d) × (given ≡ Some (d + 1))) ⊎ (given ≡ None)
+    → Within-after x l r given
+longer x l r found given h (inl (d, is, one-more)) =
+    subst (Within-after x l r) (sym one-more) (total _ _ (subst (Shed x l r) is h).3)
+longer x l r found given h (inr none) = subst (Within-after x l r) (sym none) tt
+
+pub wrong-waits-returns {𝓁} : wrong-waits-returns-goal {𝓁}
+wrong-waits-returns k =
+    longer k.args.x k.args.l k.args.r k.shed.result k.match-shed.value k.shed.ensures.value
+      (elim k.match-shed.branch [
+        | inl way ↦ inl (way.in-Some.field-0, way.in-Some.is, way.value-is)
+        | inr way ↦ inr way.value-is
+      ])
+
+-- Two times that `Shed` allows are the same word.
+pub one-way-back : (x l r d d' : ℕ) → Limit r → Shed x l r (Some d) → Shed x l r (Some d') → d ≡ d'
+one-way-back x l r d d' hr h h' =
+    let up : d ≤ d' = most d d' h h' in
+    let down : d' ≤ d = most d' d h' h in
+    omega
+  where
+    most : (m n : ℕ) → Shed x l r (Some m) → Shed x l r (Some n) → m ≤ n
+    most m n a b = elim (either (n + 1) m) [
+        | inr small ↦ omega
+        | inl large ↦
+          let steps : value (n + 1) ≼ value m = mono (n + 1) m large omega in
+          let rate = limit-pos r hr in
+          absurd (b.3 (lin (a.2 & steps ✕ total _ _ rate) (reify atom) unfold follows in tt))
+      ]
+
+-- ---- `flung`
+
+-- No way back goes faster than its start, the limit with its room, and what the acceleration of the start still adds (bound 3 of the spec).
+pub no-faster : (r v : ℚ) (x s : State3) → Slow-back r v x s → x.1 ≺ s.1 → r ⊠ brim v ≺ s.1
+    → ((𝟘 ≼ x.0) → (2 // (2 ^ 0)) ⊠ x.1 ⊞ x.0 ⊠ x.0 ≺ (2 // (2 ^ 0)) ⊠ s.1) → ⊥
+no-faster r v x s (_, inl start) a b c = a start
+no-faster r v x s (_, inr (inl limit)) a b c = b limit
+no-faster r v x s (_, inr (inr (up, more))) a b c = c up more
+
+-- ---- Words that are no motion
+
+-- A motion without a rate, as one that is all zero, has no recovery.
+pub no-rate : (m : parts-Motion) (t : Float) → m.main.j ≡ 0 → Recovers m (Ok t) → ⊥
+no-rate m t none ((_, lasts), _) =
+    lasts.0 (lin (ap value none ∙ zero-word) (reify atom) unfold follows in tt)
+
+abbrev is-ok : {A : Type 0} → Result A input-Error → Bool
+is-ok (Ok _) = true
+is-ok (Err _) = false
+
+-- A way back with a negative ramp has no duration, no recovery, and at no time a state or a jerk.
+pub no-negative-ramp : (m : parts-Motion) → m.lead.kind ≢ 0 → sign-bit ≤ m.lead.d1
+    → ((t : Float) → ¬ (Lasts m (Ok t))) × ((t : Float) → ¬ (Recovers m (Ok t)))
+      × ((t : Float) (s : _) → ¬ (Sampled m t (Ok s))) × ((t s : Float) → ¬ (Jerks m t (Ok s)))
+no-negative-ramp m some minus =
+    ( long, (λ t h. long _ h.0.1), states, jerks )
+  where
+    long : (t : Float) → ¬ (Lasts m (Ok t))
+    long t h = absurd (omega only (minus, (h.3 some).3))
+    states : (t : Float) (s : _) → ¬ (Sampled m t (Ok s))
+    states t s (inl (none, _)) = some none
+    states t s (inr (_, inl (_, bad))) = false≢true (ap is-ok (sym bad))
+    states t s (inr (_, inr ((_, formed), _))) = absurd (omega only (minus, formed.3))
+    jerks : (t s : Float) → ¬ (Jerks m t (Ok s))
+    jerks t s (inl h) = some h.0
+    jerks t s (inr (_, inl (_, bad))) = false≢true (ap is-ok (sym bad))
+    jerks t s (inr (_, inr h)) = absurd (omega only (minus, h.0.1.3))

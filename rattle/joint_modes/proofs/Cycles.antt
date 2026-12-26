@@ -5,7 +5,7 @@ mod Cycles ⦃this_target : ThisTarget⦄ where
 from Rattle.joint_modes.crate.needs use
     motion-sample_cycle-returns-clause-bounds-goal, motion-sample_cycle-returns-clause-arrives-goal, motion-ended-returns-goal,
     motion-ended-returns-clause-back-goal
-from Rattle.joint_modes.crate.proofs.Keeps use after
+from Rattle.joint_modes.specs.Lemmas.Reads use arrives-at, bounds-at, shared-arrives, shared-bounds
 from Rattle.joint_modes.specs use
     At-target, CycleArrives, CycleBounds, Ended, Started, Underway, is-position
 from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt
@@ -30,77 +30,15 @@ from std.Bool use cond
 from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
-started : (k : ℕ) (δ : Float) → Stored δ → Started k δ → 𝟘 < moment k (to_bits δ)
-started k δ fit s =
-    mul-pos _ _ (//_pos k (2 ^ 0) s.0 omega) (subst (λ z. 𝟘 < z) (sym (value-to_bits δ s.1 fit)) s.2)
-
-abbrev six : ℚ
-six = 6 // (2 ^ 0)
-
-square-pos : (m : sample-Shared) → 𝟘 < value m.j → 𝟘 < S.square m
-square-pos m h = mul-pos _ _ (λ back. lin back (reify atom) (unfold follows in tt)) (mul-pos _ _ h h)
-
--- A word that rounds an exact number is within every bound that the number keeps to.
-bounded : (x : Float) (w : ℕ) (y q b : ℚ) → x ≡ from_bits w → Toward w y q → 𝟘 < y → S.Size q (y * b) → S.Size (value (to_bits x)) b
-bounded x w y q b is toward pos size =
-    let bits : to_bits x ≡ w = ap to_bits is ∙ word-bits w (read-word w y q toward).1 in
-    subst (λ z. S.Size z b) (sym (ap value bits)) (toward-within w y q b toward pos size)
-
 pub shared-bounds-at : (m : sample-Shared) (t : ℚ) (r : Result input-State input-Error) → S.Read m t r → BoundsAt (Shared m) t r
 shared-bounds-at m t (Err e) s = tt
-shared-bounds-at m t (Ok out) (formed, g) = λ t0.
-    (λ A h. bounded out.a g.2 _ _ A g.8 g.5 formed.9 (h t t0),
-     λ V h un. bounded out.v g.1 _ _ V g.7 g.4 (mul-pos _ _ formed.9 formed.8) (h t t0 un))
-
-shared-bounds : (m : sample-Shared) (k : ℕ) (δ : Float) (r : Result input-State input-Error) → Stored δ → S.SampledCycle m k δ r
-    → CycleBounds (Shared m) k δ r
-shared-bounds m k δ (Err e) fit s = tt
-shared-bounds m k δ (Ok out) fit s = λ go. shared-bounds-at m (moment k (to_bits δ)) (Ok out) s.1 (started k δ fit go)
-
--- At the time t past the end, τ later in units of the walk.
-place : (m : sample-Shared) (i : input-Input) (t τ : ℚ) (w : ℕ) (x : Float) → 𝟘 < value m.den → 𝟘 < value m.j → Stored i.target.p
-    → S.exact m t ≡ S.advance 𝟘 τ (S.arrived m) → Toward w (value m.den * S.square m) (S.exact m t).2 → x ≡ from_bits w
-    → (is-position i.control ≡ true → (S.has-target m ≡ true) × (value m.pf ≡ p-target i)) → value m.af ≡ 𝟘 → value m.vf ≡ 𝟘
-    → (c : input-Control) → c ≡ i.control → At-place c (value (to_bits x)) (p-target i)
-place m i t τ w x d0 j0 fit state toward x-is held still rest Velocity is = tt
-place m i t τ w x d0 j0 fit state toward x-is held still rest Position is =
-    let h = held (ap is-position (sym is)) in
-    let d = value m.den in
-    let j = value m.j in
-    let end = six * (j * j * value m.pf) in
-    reads w x i.target.p (d * S.square m) _ fit toward (mul-pos _ _ d0 (square-pos m j0))
-      (ap (λ x. x.2) state
-       ∙ ap (λ b. (S.advance 𝟘 τ (d * value m.af, d * (j * value m.vf), cond b (d * end) (S.own m (S.reference m (S.whole m))).2)).2) h.0
-       ∙ ap (λ a. (S.advance 𝟘 τ (d * a, d * (j * value m.vf), d * end)).2) still
-       ∙ ap (λ v. (S.advance 𝟘 τ (d * 𝟘, d * (j * v), d * end)).2) rest
-       ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ p. d * S.square m * p) h.1) x-is
+shared-bounds-at m t (Ok out) s = λ t0. bounds-at m t (Ok out) t0 s
 
 pub shared-arrives-at : (m : sample-Shared) (t : ℚ) (r : Result input-State input-Error) → S.Read m t r → ArrivesAt (Shared m) t r
 shared-arrives-at m t (Err e) s = tt
-shared-arrives-at m t (Ok out) (formed, g) = λ i fits held t0 over.
-    let d = value m.den in
-    let j = value m.j in
-    let d0 = formed.9 in
-    let j0 = formed.8 in
-    let τ = j * (t - value m.t) in
+shared-arrives-at m t (Ok out) s = λ i fits held t0 over.
     let past : value m.t ≤ t = lin (subst (λ o. value m.t ≤ o * t) one over) (reify atom) (unfold follows in tt) in
-    let state : S.exact m t ≡ S.advance 𝟘 τ (S.arrived m) = after m t t0 past in
-    (reads g.2 out.a i.target.a d _ fits.2 g.5 d0
-       (ap (λ x. x.0) state ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ a. d * a) held.3) g.8,
-     λ flat.
-       let still : value m.af ≡ 𝟘 = held.3 ∙ flat in
-       (reads g.1 out.v i.target.v (d * j) _ fits.1 g.4 (mul-pos _ _ d0 j0)
-          (ap (λ x. x.1) state ∙ ring (reify atom) (unfold alike in tt)
-           ∙ ap (λ a. d * j * value m.vf + d * a * τ) still ∙ ring (reify atom) (unfold alike in tt)
-           ∙ ap (λ v. d * j * v) held.4) g.7,
-        λ rest.
-          place m i t τ g.0 out.p d0 j0 fits.0 state g.3 g.6 (λ at. let h = held.2 at in (h.3, h.4)) still (held.4 ∙ rest) i.control refl))
-
-shared-arrives : (m : sample-Shared) (k : ℕ) (δ : Float) (r : Result input-State input-Error) → Stored δ → S.SampledCycle m k δ r
-    → CycleArrives (Shared m) k δ r
-shared-arrives m k δ (Err e) fit s = tt
-shared-arrives m k δ (Ok out) fit s = λ i fits held go over.
-    shared-arrives-at m (moment k (to_bits δ)) (Ok out) s.1 i fits held (started k δ fit go) over
+    arrives-at m t out t0 past s i fits held
 
 own-bounds : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (r : Result input-State input-Error) → M.CycleBounds tr k δ r → CycleBounds (Own tr) k δ r
 own-bounds tr k δ (Err e) s = tt
