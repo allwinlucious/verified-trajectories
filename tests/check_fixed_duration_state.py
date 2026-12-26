@@ -93,6 +93,8 @@ def check_line(kind, x, tokens):
         assert Q(size) <= Q(x[2]), "above the acceleration limit"
         short = (q - p) * sign - Q(size) * Q(t)
         assert 0 <= short <= gap(size) * Q(t), f"the speed is off by {float(short)!r}"
+        larger = Q(size) + gap(size)
+        assert size == 0 if p == q else larger > Q(x[2]) or larger * Q(t) > (q - p) * sign, "another acceleration is closer"
         return status
     _, _, u, w, m, r, end = map(Q, x)
     level = u + sign * Q(size)
@@ -103,6 +105,10 @@ def check_line(kind, x, tokens):
     short = (q - p - way) * sign
     most = gap(size) * end + (abs(u) + abs(w)) / 2 * (end - Q(before(t)))
     assert 0 <= short <= most, f"the end is off by {float(short)!r}, allowed {float(most)!r}"
+    level = u + sign * (Q(size) + gap(size))                # with the next number
+    first, last = abs(level - u) / r, abs(level - w) / r
+    way = (u + level) / 2 * first + level * (end - first - last) + (level + w) / 2 * last
+    assert abs(level) > m or first + last > end or (q - p - way) * sign < 0, "a larger number is closer"
     return status
 
 
@@ -146,7 +152,8 @@ def cases(n=3000, seed=1):
         ("level", (0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 2.0)), ("level", (0.0, 1.0, 0.0, 0.0, 1.0, 1.0, math.nextafter(2.0, 0))),
         ("level", (0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0)), ("level", (0.0, 5e-324, 0.0, 0.0, 1.0, 1.0, 0.0)), ("level", (0.0, 0.0, 0.0, 0.0, 1.0, 1.0, -0.0)),
         ("level", (2.0, 2.0, 1.0, 1.0, 1.0, 1.0, -0.0)), ("level", (0.0, 5e-324, -1.0, -1.0, 1.0, 1.0, -0.0)), ("ramp", (1.0, 1.0, 1.0, -0.0)),
-        ("level", (0.0, 3.0, 1.0, 1.0, 1.0, 1.0, 3.0)), ("level", (0.0, 0.1, 0.3, 0.3, 0.3, 1.0, 0.1 / 0.3)), ("level", (0.0, 0.1, 0.3, 0.3, 0.3, 1.0, math.nextafter(0.1 / 0.3, 1))),
+        ("level", (0.0, 3.0, 1.0, 1.0, 1.0, 1.0, 3.0)), ("level", (0.0, 0.5, 1.0, 2.0, 5.0, 3.0, 1 / 3)), ("level", (0.0, 0.5, 1.0, 2.0, 5.0, 3.0, math.nextafter(1 / 3, 1))),
+        ("level", (-1.0, 2.0 ** -53, 1.0, 1.0, 2.0, 1.0, 1.0)), ("level", (0.0, 0.1, 0.3, 0.3, 0.3, 1.0, 0.1 / 0.3)), ("level", (0.0, 0.1, 0.3, 0.3, 0.3, 1.0, math.nextafter(0.1 / 0.3, 1))),
         ("level", (0.0, 5e-324, 0.0, 0.0, *big, 7000.0)), ("level", (0.0, 1e-5, 0.0, 0.0, *big, 7000.0)), ("level", (0.0, 1e300, 0.0, 0.0, *big, 7000.0)),
         ("level", (-1e308, 1e308, 0.0, 0.0, *big, 1.0)), ("level", (0.0, 1.0, 2.0, 0.0, 1.0, 1.0, 9.0)), ("level", (0.0, 1.0, 0.0, 0.0, 1.0, 1e9, 9.0)),
         ("level", (0.0, math.nan, 0.0, 0.0, 1.0, 1.0, 9.0)), ("level", (0.0, 1.0, 0.0, 0.0, 1.0, 1.0, math.nextafter(7000.0, 9e9))),

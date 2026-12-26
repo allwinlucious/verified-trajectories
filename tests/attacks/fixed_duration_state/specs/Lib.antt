@@ -1,8 +1,10 @@
 -- The contract of rattle/fixed_duration_state without the clause that the motion ends at the target.
-from RattleGenerated.Prelude use Err, Lift, Ok, Result, false, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌^◌
-from Rattle.fixed_duration_state.specs use Duration, Finite, fits, JointV, plain, RowV, turned, Valid, value
+from RattleGenerated.Prelude use Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌^◌
+pub from Rattle.fixed_duration_state.specs use last, Valid
+from Rattle.fixed_duration_state.specs use cover, Duration, Finite, fits, Fixed, gap, gentle, JointV, mag, miss, plain, RowV, Skips, Stepped, turned, value
 from Rattle.fixed_duration_state.types use Impossible, InvalidInput, solve-Error
-from reals.Rational.Rat use ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from reals.Rational.Rat use leb, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from std.Bool use not
 
 abbrev pub one : ℕ
 one = 4607182418800017408
@@ -28,3 +30,62 @@ NoEnd q t (Err Impossible) = Lift ⊤
 
 abbrev pub refusal : Result RowV solve-Error
 refusal = Err Impossible
+
+-- ---- The contracts without one clause
+
+abbrev pub Unless : Bool → Type 0 → Type 0
+Unless out P = cond out ⊤ P
+
+-- `Drives` of fixed_duration_state without the clause with the number n. 0: the ramps fit into the duration, 1: the limit, 2: not beyond the
+-- target, 3: not further before it than the bound, 4: no larger number is closer. A joint that needs one acceleration has no clause 0.
+abbrev pub DrivesBut : ℕ → ℕ → JointV → RowV → Type 0
+DrivesBut n t (true, p, q, u, w, m, r) (down, x) =
+    let e = turned down (value q ⊟ value p) in
+    (x < 2 ^ 63) × Finite x × Unless (eqb n 1) (value x ≼ value r) × Unless (eqb n 2) (value x ⊠ value t ≼ e)
+    × Unless (eqb n 3) (e ≼ value x ⊠ value t ⊞ gap x ⊠ value t)
+    × Unless (eqb n 4) (cond (leb e 𝟘) (eqb x 0) (not (gentle e (value r) (value t) (value (x + 1)))) ≡ true)
+DrivesBut n t (false, p, q, u, w, m, r) (down, x) =
+    let s = value r ⊠ value t in
+    let b = turned down (value u) in
+    let c = turned down (value w) in
+    let e = turned down (value r ⊠ (value q ⊟ value p)) in
+    (x < 2 ^ 63) × Finite x × Unless (eqb n 0) (leb (value x ⊞ mag (b ⊞ value x ⊟ c)) s ≡ true) × Unless (eqb n 1) (leb (b ⊞ value x) (value m) ≡ true)
+    × Unless (eqb n 2) (leb (cover b c s (value x)) e ≡ true)
+    × Unless (eqb n 3) (e ≼ cover b c s (value x) ⊞ miss b c (value r ⊠ value (t - 1)) s x)
+    × Unless (eqb n 4) (fits e b c (value m) s (value (x + 1)) ≡ false)
+
+abbrev pub But : ℕ → JointV → ℕ → Result RowV solve-Error → Type 1
+But n q t (Ok p) = Lift (Valid q × Duration t × DrivesBut n (plain t) q p)
+But n q t (Err e) = Fixed q t (Err e)
+
+-- `step` without the count of the ways that are left, and without a meaning of "nothing is left".
+abbrev pub Crept : JointV → ℕ → Result RowV (Option ℕ) → Type 1
+Crept q t (Ok p) = Stepped q t (Ok p)
+Crept q t (Err None) = Stepped q t (Err None)
+Crept q t (Err (Some n)) = (t < n) × (n ≤ last) × Skips q t n
+
+abbrev pub Leapt : JointV → ℕ → Result RowV (Option ℕ) → Type 1
+Leapt q t (Ok p) = Stepped q t (Ok p)
+Leapt q t (Err None) = Lift ⊤
+Leapt q t (Err (Some n)) = Stepped q t (Err (Some n))
+
+-- 3/16, 1/2, 3/4, 4 and 5 as words, and the first number above 2 - √3.
+abbrev pub near : ℕ
+near = 4595923419731591168
+abbrev pub half : ℕ
+half = 4602678819172646912
+abbrev pub most : ℕ
+most = 4604930618986332160
+abbrev pub four : ℕ
+four = 4616189618054758400
+abbrev pub five : ℕ
+five = 4617315517961601024
+abbrev pub above : ℕ
+above = 4598498563450654039
+
+-- From -1 to 2⁻⁵³ at the speed 1, and a speed that stays 1.
+abbrev pub coasting : JointV
+coasting = (false, 13830554455654793216, 4368491638549381120, one, one, two, one)
+
+abbrev pub steady : JointV
+steady = (true, one, one, 0, 0, 0, five)
