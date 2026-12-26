@@ -5,21 +5,27 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use
     Bool, List, Some, [], cond, drop, eqb, false, length, true, ℕ, ◌∷◌, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌, ◌++◌, inl, inr
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, least, negative-is, room, plain-rate, turned-rate, no-rate, six-pos, sized-at, strip-next
+from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, past, least, negative-is, room, plain-rate, turned-rate, no-rate, six-pos, sized-at, strip-next
 from Rattle.shared_motion.specs use
-    begun, exact, going, Held, Phase, Sized, State3, advance, at, arrived, own, reference, scaled, sign, state-is, strip, times-den, walk-is, value
+    begun, opened, jumping, exact, Fills, lengths, Onward, going, Held, Phase, Sized, State3, advance, at, arrived, own, reference, scaled, sign, state-is, strip, times-den, walk-is, value
 from Rattle.shared_motion.crate.needs use
+    sample-row_runs-fills-requires-clause-room-goal, sample-level_runs-fills-requires-clause-room-goal,
+    sample-fills-returns-then-i-len-goal, sample-fills-returns-then-i-len-clause-back-goal, sample-fills-at_most-2-requires-goal,
+    sample-fills-returns-then-not-at_most-clause-steps-goal, sample-fills-set_sub-requires-clause-unnamed-1-goal,
+    sample-fills-set_sub-requires-clause-room-goal, sample-fills-fills-requires-clause-unnamed-1-goal,
+    sample-fills-fills-requires-clause-reach-goal, sample-fills-returns-goal, sample-fills-returns-clause-back-goal,
     phases-negative-returns-goal, phases-add-returns-goal, phases-add-returns-clause-size-goal, sample-walk-at_most-requires-goal, sample-walk-returns-then-at_most-goal,
     sample-walk-returns-then-at_most-clause-size-goal, sample-walk-advance-2-requires-clause-unnamed-1-goal,
     sample-walk-advance-2-requires-clause-reach-goal, sample-walk-set_sub-requires-clause-unnamed-1-goal,
     sample-walk-set_sub-requires-clause-room-goal, sample-walk-walk-requires-clause-unnamed-1-goal,
     sample-walk-walk-requires-clause-room-goal, sample-walk-walk-requires-clause-reach-goal, sample-walk-returns-goal, sample-rate-returns-goal,
-    sample-drift-returns-goal, sample-exact-returns-then-at_most-goal, sample-exact-returns-then-kind-eq4-goal, sample-going-returns-then-at_most-goal, sample-going-returns-goal, sample-exact-returns-goal,
+    sample-drift-returns-goal, sample-exact-returns-then-kind-eq4-goal, sample-exact-returns-then-at_most-goal, sample-exact-returns-goal, sample-going-returns-then-at_most-goal, sample-going-returns-goal, 
     sample-reading-toward-got_v-requires-clause-positive-goal, sample-reading-toward-got_p-requires-clause-positive-goal
 from Rattle.shared_motion.crate.proofs.Phases use sized-more, strip-more
-from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring
 from Rattle.shared_motion.types use sample-Shared
-from native.Rat use mul-pos
+from native.Bool use eqb-eq-false_iff
+from native.Rat use mul-pos, ≤_antisymm
 from native.List use get_elem?, set, take
 from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -156,18 +162,16 @@ sample-drift-returns known =
        ∙ ring (reify atom) (unfold alike in tt))
 
 -- What `exact` is, by whether the time is past the start and whether the speed jumps there.
-begins : (m : sample-Shared) (t : ℚ) → leb t Q0 ≡ true → eqb m.kind 4 ≡ false → times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)) ≡ exact m t
-begins m t e k =
-    sym (ap (λ c. cond c (begun m t) (going m t)) e ∙ ap (λ c. cond c (going m t) (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))) k)
-
 on : (m : sample-Shared) (t : ℚ) → leb t Q0 ≡ false → going m t ≡ exact m t
 on m t e = sym (ap (λ c. cond c (begun m t) (going m t)) e)
 
 jumps : (m : sample-Shared) (t : ℚ) → eqb m.kind 4 ≡ true → going m t ≡ exact m t
 jumps m t k = pick (leb t Q0)
   where
+    own-state : State3
+    own-state = times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0))
     pick : (b : Bool) → going m t ≡ cond b (begun m t) (going m t)
-    pick true = sym (ap (λ c. cond c (going m t) (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))) k)
+    pick true = sym (ap (λ c. cond c (going m t) (opened m t own-state)) k)
     pick false = refl
 
 pub sample-exact-returns-then-kind-eq4 {𝓁} : sample-exact-returns-then-kind-eq4-goal {𝓁}
@@ -175,16 +179,76 @@ sample-exact-returns-then-kind-eq4 known =
     subst (state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0)
       (jumps known.args.m.now known.args.t.now.0 (grind (known.if-kind-eq4.is))) known.going.ensures.value
 
+started : (o t : ℚ) → o ≡ Q0 → o ≺ t → leb t Q0 ≡ false
+started o t e h = leb_no t Q0 (subst (λ y. y ≺ t) e h)
+
+kinds : (k : ℕ) → (k ≡ 2) ⊎ (¬ (k ≡ 2) × (k ≡ 3)) → cond (eqb k 2) true (eqb k 3) ≡ true
+kinds k (inl two) = ap (λ n. cond (eqb n 2) true (eqb n 3)) two
+kinds k (inr three) = ap (λ n. cond (eqb n 2) true (eqb n 3)) three.1
+
+other : (k : ℕ) → ¬ (k ≡ 2) → ¬ (k ≡ 3) → cond (eqb k 2) true (eqb k 3) ≡ false
+other k two three =
+    subst (λ c. cond c true (eqb k 3) ≡ false) (sym ((eqb-eq-false_iff k 2).1 two)) ((eqb-eq-false_iff k 3).1 three)
+
+abbrev start-state : sample-Shared → State3
+start-state m = times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0))
+
+-- The exact state at a time that is not past the start.
+early : (m : sample-Shared) (t : ℚ) → leb t Q0 ≡ true → eqb m.kind 4 ≡ false → opened m t (start-state m) ≡ exact m t
+early m t e k =
+    sym (ap (λ c. cond c (begun m t) (going m t)) e ∙ ap (λ c. cond c (going m t) (opened m t (start-state m))) k)
+
+same-state : (m : sample-Shared) (t a w q : ℚ) → leb t Q0 ≡ true → eqb m.kind 4 ≡ false → jumping m ≡ false
+    → state-is a w q (start-state m) → state-is a w q (exact m t)
+same-state m t a w q e k still is =
+    subst (state-is a w q) (sym (ap (λ c. cond c ((going m t).0, (start-state m).1, (start-state m).2) (start-state m)) still) ∙ early m t e k) is
+
+jumped : (m : sample-Shared) (t a w q : ℚ) → leb t Q0 ≡ true → eqb m.kind 4 ≡ false → jumping m ≡ true
+    → a ≡ (going m t).0 → w ≡ (start-state m).1 → q ≡ (start-state m).2 → state-is a w q (exact m t)
+jumped m t a w q e k moves ea ew eq =
+    subst (state-is a w q) (sym (ap (λ c. cond c ((going m t).0, (start-state m).1, (start-state m).2) (start-state m)) moves) ∙ early m t e k)
+      (ea, ew, eq)
+
+nothing-moves : (c : Bool) → cond c false false ≡ false
+nothing-moves true = refl
+nothing-moves false = refl
+
 pub sample-exact-returns-then-at_most {𝓁} : sample-exact-returns-then-at_most-goal {𝓁}
 sample-exact-returns-then-at_most known =
     let zeroed : known.borrow-set_constant.new.0 ≡ Q0 = known.set_constant.ensures.value in
     let e = leb_yes known.args.t.now.0 Q0 (subst (λ o. known.args.t.now.0 ≼ o) zeroed (known.at_most.ensures.value known.if-at_most.is)) in
     let m = known.args.m.now in
     let t = known.args.t.now.0 in
-    subst (state-is known.args.ox.new.0 known.args.ow.new.0 known.args.oq.new.0) (begins m t e (grind (known.if-kind-eq4.is))) known.whole.ensures.value
-
-started : (o t : ℚ) → o ≡ Q0 → o ≺ t → leb t Q0 ≡ false
-started o t e h = leb_no t Q0 (subst (λ y. y ≺ t) e h)
+    let free : eqb m.kind 4 ≡ false = grind (known.if-kind-eq4.is) in
+    elim known.after-if-kind-eq2.branch [
+      | inl way ↦
+          let pulls : cond (eqb m.kind 2) true (eqb m.kind 3) ≡ true =
+              elim way.after-if-kind-eq2-then-at_most.branch [
+                | inl two ↦ kinds m.kind (inl two.if-kind-eq2.is)
+                | inr three ↦ kinds m.kind (inr (three.if-kind-eq2.is, three.if-kind-eq3.is))
+              ] in
+          let ended : way.borrow-set_decode.new.0 ≡ value m.t = way.set_decode.ensures.value in
+          elim way.if-not-at_most.branch [
+            | inl w ↦
+                let later = way.at_most-then-kind-eq3.ensures.back w.if-not-at_most.is in
+                let takes : leb (value m.t) Q0 ≡ false =
+                    leb_no (value m.t) Q0 (subst (λ o. o ≺ value m.t) zeroed (subst (λ d. known.borrow-set_constant.new.0 ≺ d) ended later)) in
+                let moves : jumping m ≡ true = ap (λ c. cond c false (cond (eqb m.kind 2) true (eqb m.kind 3))) takes ∙ pulls in
+                jumped m t _ _ _ e free moves w.going-then-not-at_most.ensures.value.0 known.whole.ensures.value.1 known.whole.ensures.value.2
+            | inr w ↦
+                let over = way.at_most-then-kind-eq3.ensures.value w.if-not-at_most.is in
+                let none : leb (value m.t) Q0 ≡ true =
+                    leb_yes (value m.t) Q0 (subst (λ o. value m.t ≼ o) zeroed (subst (λ d. d ≼ known.borrow-set_constant.new.0) ended over)) in
+                let still : jumping m ≡ false = ap (λ c. cond c false (cond (eqb m.kind 2) true (eqb m.kind 3))) none in
+                same-state m t _ _ _ e free still
+                  (subst (λ (o : ℚ × ℕ × ℕ × ℕ). state-is o.0 known.args.ow.new.0 known.args.oq.new.0 (start-state m)) (sym w.end-ox) known.whole.ensures.value)
+          ]
+      | inr way ↦
+          let holds : cond (eqb m.kind 2) true (eqb m.kind 3) ≡ false = other m.kind way.if-kind-eq2.is way.if-kind-eq3.is in
+          let still : jumping m ≡ false = ap (λ c. cond (leb (value m.t) Q0) false c) holds ∙ nothing-moves (leb (value m.t) Q0) in
+          same-state m t _ _ _ e free still
+            (subst (λ (o : ℚ × ℕ × ℕ × ℕ). state-is o.0 known.args.ow.new.0 known.args.oq.new.0 (start-state m)) (sym way.end-ox) known.whole.ensures.value)
+    ]
 
 pub sample-exact-returns {𝓁} : sample-exact-returns-goal {𝓁}
 sample-exact-returns known =
@@ -248,3 +312,120 @@ sample-reading-toward-got_p-requires-clause-positive known =
     let j = known.set_decode.ensures.value in
     subst (λ y. Q0 ≺ y) (sym (known.set_times-2.ensures.value ∙ (λ n. known.set_decode-2.ensures.value n ⊠ (known.square.ensures.value ∙ (λ m. (6 // (2 ^ 0)) ⊠ (j m ⊠ j m))) n)))
         (mul-pos _ _ f.9 (six-pos _ f.8))
+
+-- ---- Whether phases take what is left
+
+nothing : (x z : ℚ) → z ≡ Q0 → x ≼ z → z ≼ x → Fills x []
+nothing x z zeroed a b = (tt, sym (≤_antisymm x Q0 (subst (λ o. x ≼ o) zeroed a) (subst (λ o. o ≼ x) zeroed b)))
+
+itself : (x : ℚ) → x ≼ x
+itself x = lin tt (reify atom) unfold follows in tt
+
+pub sample-fills-returns-then-i-len {𝓁} : sample-fills-returns-then-i-len-goal {𝓁}
+sample-fills-returns-then-i-len known ran =
+    let ended : length known.args.ps.now ≤ known.args.i = omega only (known.len.ensures.value, known.if-i-len.is) in
+    let empty = ap strip (past known.args.ps.now known.args.i ended) in
+    subst (Fills known.args.left.old.0) (sym empty)
+      (elim known.after-if-at_most.branch [
+        | inl way ↦
+            nothing known.args.left.old.0 known.borrow-set_constant-2.new.0 known.set_constant.ensures.value
+              (known.at_most.ensures.value way.if-at_most.is) (way.at_most-then-at_most.ensures.value way.if-at_most-then-at_most.is)
+        | inr way ↦ absurd (grind_qf only (way.value-is, ran))
+      ])
+
+pub sample-fills-returns-then-i-len-clause-back {𝓁} : sample-fills-returns-then-i-len-clause-back-goal {𝓁}
+sample-fills-returns-then-i-len-clause-back known short fits =
+    let ended : length known.args.ps.now ≤ known.args.i = omega only (known.len.ensures.value, known.if-i-len.is) in
+    let empty = ap strip (past known.args.ps.now known.args.i ended) in
+    let x = known.args.left.old.0 in
+    let z = known.borrow-set_constant-2.new.0 in
+    let zeroed : z ≡ Q0 = known.set_constant.ensures.value in
+    let is : x ≡ z = sym (subst (Fills x) empty fits).1 ∙ sym zeroed in
+    elim known.after-if-at_most.branch [
+      | inl way ↦ grind_qf only (way.value-is, short)
+      | inr way ↦
+          elim way.not-then-at_most.branch [
+            | inl w ↦ known.at_most.ensures.back w.if-at_most.is (subst (λ o. x ≼ o) is (itself x))
+            | inr w ↦ w.at_most-then-at_most.ensures.back w.if-at_most-then-at_most.is (subst (λ o. o ≼ x) is (itself x))
+          ]
+    ]
+
+pub sample-fills-at_most-2-requires {𝓁} : sample-fills-at_most-2-requires-goal {𝓁}
+sample-fills-at_most-2-requires known =
+    omega only (known.set_constant.ensures.size, (sized-at known.args.ps.now known.args.i known.requires.unnamed-1.2 known.element-ps.is).0)
+
+pub sample-fills-returns-then-not-at_most-clause-steps {𝓁} : sample-fills-returns-then-not-at_most-clause-steps-goal {𝓁}
+sample-fills-returns-then-not-at_most-clause-steps known =
+    let held = sized-at known.args.ps.now known.args.i known.requires.unnamed-1.2 known.element-ps.is in
+    let h = at_bound known.args.ps.now known.args.i known.element-ps.is in
+    omega only (h, known.set_constant.ensures.steps, known.set_constant.ensures.low, known.set_constant.ensures.high,
+        known.at_most-2.ensures.steps, held.1, held.2, known.end-work)
+
+pub sample-fills-set_sub-requires-clause-unnamed-1 {𝓁} : sample-fills-set_sub-requires-clause-unnamed-1-goal {𝓁}
+sample-fills-set_sub-requires-clause-unnamed-1 known =
+    omega ((sized-at known.args.ps.now known.args.i known.requires.unnamed-1.2 known.element-ps.is).0, known.requires.unnamed-1.0,
+        least (length known.args.ps.now - known.args.i) known.args.m, known.requires.room.1)
+
+pub sample-fills-set_sub-requires-clause-room {𝓁} : sample-fills-set_sub-requires-clause-room-goal {𝓁}
+sample-fills-set_sub-requires-clause-room known =
+    let held = sized-at known.args.ps.now known.args.i known.requires.unnamed-1.2 known.element-ps.is in
+    let r = known.requires.reach in
+    omega only (held.1, held.2, r.0, r.1, r.2, known.requires.room.0)
+
+pub sample-fills-fills-requires-clause-unnamed-1 {𝓁} : sample-fills-fills-requires-clause-unnamed-1-goal {𝓁}
+sample-fills-fills-requires-clause-unnamed-1 known =
+    let q = known.requires.unnamed-1 in
+    (omega (known.set_sub.ensures.size, (sized-at known.args.ps.now known.args.i q.2 known.element-ps.is).0, q.0, q.1), omega q.1, q.2)
+
+pub sample-fills-fills-requires-clause-reach {𝓁} : sample-fills-fills-requires-clause-reach-goal {𝓁}
+sample-fills-fills-requires-clause-reach known =
+    let held = sized-at known.args.ps.now known.args.i known.requires.unnamed-1.2 known.element-ps.is in
+    let r = known.requires.reach in
+    (omega only (known.set_sub.ensures.low, held.1, r.0), omega only (known.set_sub.ensures.high, held.2, r.1), r.2)
+
+pub sample-fills-returns {𝓁} : sample-fills-returns-goal {𝓁}
+sample-fills-returns known ran =
+    let x = known.args.left.old.0 in
+    let p = known.element-ps.value.0.0 in
+    let next = strip-next known.args.ps.now known.args.i known.element-ps.is in
+    let rest = strip (drop (known.args.i + 1) known.args.ps.now) in
+    let zeroed : known.borrow-set_constant-2.new.0 ≡ Q0 = known.set_constant.ensures.value in
+    let fits = known.fills.ensures.value ran in
+    let taken : lengths rest ≡ x ⊟ p = fits.1 ∙ known.set_sub.ensures.value in
+    let positive : Q0 ≼ p = subst (λ o. o ≼ p) zeroed (known.at_most-2.ensures.value known.if-not-at_most.is) in
+    subst (Fills x) (sym next)
+      ((positive, fits.0), ap (λ y. p ⊞ y) taken ∙ ring (reify atom) (unfold alike in tt))
+
+pub sample-fills-returns-clause-back {𝓁} : sample-fills-returns-clause-back-goal {𝓁}
+sample-fills-returns-clause-back known short fits =
+    let x = known.args.left.old.0 in
+    let p = known.element-ps.value.0.0 in
+    let next = strip-next known.args.ps.now known.args.i known.element-ps.is in
+    let rest = strip (drop (known.args.i + 1) known.args.ps.now) in
+    let here = subst (Fills x) next fits in
+    let l = lengths rest in
+    let taken : l ≡ known.borrow-set_sub-2.new.0 =
+        let same : l ≡ (p ⊞ l) ⊟ p = ring (reify atom) (unfold alike in tt) in
+        same ∙ ap (λ y. y ⊟ p) here.1 ∙ sym known.set_sub.ensures.value in
+    known.fills.ensures.back short (here.0.1, taken)
+
+-- A row has 9 phases at most, and the walk has room for them.
+cap : (n : ℕ) → n ≤ 9 → 16384 * 10 ^ n ≤ 20000000000000
+cap zero h = omega
+cap (suc zero) h = omega
+cap (suc (suc zero)) h = omega
+cap (suc (suc (suc zero))) h = omega
+cap (suc (suc (suc (suc zero)))) h = omega
+cap (suc (suc (suc (suc (suc zero))))) h = omega
+cap (suc (suc (suc (suc (suc (suc zero)))))) h = omega
+cap (suc (suc (suc (suc (suc (suc (suc zero))))))) h = omega
+cap (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) h = omega
+cap (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) h = omega
+cap (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))) h = absurd omega
+
+pub sample-row_runs-fills-requires-clause-room {𝓁} : sample-row_runs-fills-requires-clause-room-goal {𝓁}
+sample-row_runs-fills-requires-clause-room known =
+    let few : length known.index.result.now ≤ 9 = grind (known.index.ensures.value, known.row-count.ensures.few, known.ranges-returned-ps.ps-length) in
+    let len = length known.index.result.now in
+    let none : len - 0 ≡ len = omega in
+    (omega, subst (λ n. 16384 * 10 ^ n ≤ 20000000000000) (sym none) (cap len few))

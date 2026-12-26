@@ -55,7 +55,7 @@ same motion read differently when the joint moved in a group.) A caller who want
 `sample_cycle(motion, k, δ)` is the same at the exact product `k δ`.
 
 It is refused, as for a `Trajectory`, for numbers that are not such a motion (a number that is not finite, a `kind`, `down` or row number out of range, `j ≤ 0`,
-`den ≤ 0`, `t < 0`, a row with a phase of negative length), for a time that is negative or not finite, and for a state too large for binary64. Nothing else is refused. The error is always `InvalidInput`.
+`den ≤ 0`, `t < 0`, a row with a phase of negative length, or a row whose phases do not add up to `T`, as the questions about a joint of a group need them), for a time that is negative or not finite, and for a state too large for binary64. Nothing else is refused. The error is always `InvalidInput`.
 (Named since 2026-12-25: the contract left the error open for a time out of range, so `TrajectoryDuration`, which says that the motion takes too long, was a possible answer to the time NaN.
 See `late` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/lib.rt).)
 
