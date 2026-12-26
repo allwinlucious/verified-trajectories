@@ -49,7 +49,7 @@ class RunningTimeSpec(unittest.TestCase):
         for name in ("settled", "applying"):
             calls = re.findall(rf"(?<!fn )\b{name}\(", source)
             self.assertEqual(len(calls), 1, name)
-        broken = re.search(r"\nfn broken<?.*?\n}\n", source, re.S).group()
+        broken = re.search(r"\nfn broken\(.*?\n}\n", source, re.S).group()
         self.assertLess(broken.index("applying("), broken.index("while"))
         row = next(line for line in SPEC.splitlines() if line.startswith("| `check` |"))
         self.assertIn("at most 1 on exact numbers (88)", row)

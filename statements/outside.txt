@@ -192,6 +192,7 @@ ghost { from Rattle.ramps.specs use counted as at_least };
 #![dialect(Rattle)]
 use motion::input::{ Control, Error, Input, Limits, State };
 use motion::reason::{ Rule, check };
+use motion::sides::sided;
 use crate::back::{ both, fine, one, usable };
 use crate::landing::{ clamp, end, settle };
 use crate::parts::{ Lead, Motion, led, none };
@@ -230,12 +231,13 @@ use crate::plan::plan;
 
 == rattle/outside/src/stop.rt
 #![dialect(Rattle)]
-use motion::extended::served;
 use motion::input::{ Error, Limits, State };
+use motion::sides::speed_allowed;
 use motion::stop::halt;
 use crate::parts::{ Motion, none };
 use crate::plan::{ outside, plan };
 ghost { from Rattle.motion.specs.Stop use Stops, halt as halted };
+ghost { from Rattle.motion.specs.Sides use even as even_as };
 ghost { from Rattle.motion.types use InvalidInput };
 #[total] pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Motion, Error>
   where l >= 1, logic l
@@ -243,7 +245,8 @@ ghost { from Rattle.motion.types use InvalidInput };
   ensures kept { specs.Keeps result }
   ensures safe { specs.Safe (halted state.now limits.now) result }
   ensures only
-    { ¬ (specs.Out (halted state.now limits.now)) → (r : _) → specs.Stopped state.now limits.now r → r ≡ result }
+    { even_as limits.now ≡ true → ¬ (specs.Out (halted state.now limits.now)) → (r : _) → specs.Stopped state.now
+  limits.now r → r ≡ result }
 
 == rattle/outside/specs/Lemmas.antt
 pub mod Part
@@ -266,6 +269,7 @@ from Rattle.motion.specs.Jerk use Bounded, Jerked, Over, Rated, Still, Under
 from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Replanned as Replanned-main,
   unlimited as free
 from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.specs.Sides use Directed, Speed-allowed, sided
 from Rattle.motion.specs.Reason use First, Holds, number, unlimited
 from Rattle.motion.types use input-Control, input-Error, InvalidInput, input-Input, input-Limits, Position,
   Velocity, input-State, reason-Rule, sample-Trajectory, TrajectoryDuration
@@ -521,7 +525,9 @@ stood i =
   record { v_max =
   i.limits.v_max; a_max =
   capped i.limits.a_max; j_max =
-  i.limits.j_max };
+  i.limits.j_max; v_min =
+  i.limits.v_min; a_min =
+  i.limits.a_min };
 }
 abbrev pub excess : ℕ → ℕ → ℚ
 excess x l =
@@ -639,6 +645,7 @@ Out i =
   (r : reason-Rule)
   × (starts-past r ≡ true)
   × First (Holds i) (Some r)
+  × (sided i ≡ false)
 abbrev pub ReadyAt : input-Control → Bool → input-Input → Type 0
 ReadyAt Velocity u i =
   (u ≡ false)
@@ -952,6 +959,7 @@ Safe i (Ok m) =
   Always i m.main
   × Keeps (Ok m)
   × Rides-back i (Ok m)
+  × Directed i m.main
 Safe i (Err e) =
   ⊤
 abbrev pub JerksOn : parts-Motion → ℚ → Result Float input-Error → Type 0
@@ -987,16 +995,16 @@ Stopped s l (Ok m) =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (m.lead ≡ none)
   × Stops s l (Ok m.main)
   × Lift { 0, 1 } (Halts s l (Ok m.main))) (Stops s l (Err InvalidInput)
-  × Lift { 0, 1 } ((served (to_bits l.v_max) ≡ true)
+  × Lift { 0, 1 } (Speed-allowed l
   × Out (halt s l))
   × Planned (halt s l) (Ok m)
   × Lift { 0, 1 } (Safe (halt s l) (Ok m)))
 Stopped s l (Err e) =
   ◌⊎◌ { 1, 1 } (Stops s l (Err e)
   × Lift { 0, 1 } (((e ≡ InvalidInput) → ⊥)
-  ⊎ ((¬ (served (to_bits l.v_max) ≡ true))
+  ⊎ ((¬ Speed-allowed l)
   ⊎ (¬ (Out (halt s l)))))) (Stops s l (Err InvalidInput)
-  × Lift { 0, 1 } ((served (to_bits l.v_max) ≡ true)
+  × Lift { 0, 1 } (Speed-allowed l
   × Out (halt s l))
   × Planned (halt s l) (Err e))
 abbrev pub On-way : Bool → parts-Motion → ℕ → Float → input-State → Type 0
