@@ -181,7 +181,7 @@ there is an answer.
 ## Arithmetic
 
 The exact arithmetic and the search are in [`ramps`](../ramps/NOTES.md), which this crate shares with
-`position_jerk_state`, `position_jerk_general` and others. Inputs are dyadic rationals over 64-bit limbs. The exact comparison of q with the larger endpoint
+`position_jerk_general` and others. Inputs are dyadic rationals over 64-bit limbs. The exact comparison of q with the larger endpoint
 squared preserves the direct-ramp branch even when cancellation leaves only a subnormal residual.
 
 `solve_counted` in [motion.rt](../ramps/src/motion.rt) first decides exactly whether T* is above 7000 s. With `b`, `c` the end

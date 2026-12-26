@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 import range_test  # noqa: E402
+from common import general_case  # noqa: E402
 
 WORK = ROOT / "build" / "ruckig-range"
 PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "velocity_state", "position_state",
@@ -177,7 +178,8 @@ def chunk(job):
              "Ruckig longer than T*, relative": 0.0}
     examples = {}
     for case_id, kind, x, fields, status, theirs in rows:
-        ours, ends = range_test.binary_answer(program, x, fields)
+        row = general_case(x) if program == "position_jerk_state" else x
+        ours, ends = range_test.binary_answer(program, row, fields)
         ours = float(ours)
         best = x[4] if program == "velocity" and kind == "with_duration" else ours
         label = None
@@ -237,6 +239,8 @@ def main():
                     i, status, duration, *_ = line.split()
                     mine = answers[i]
                     x = [float(v) for v in cases[i][2:]]
+                    if program == "position_jerk_state":  # rows of position_jerk_general, with no acceleration at the ends
+                        x = [x[0], x[1], x[3], *x[5:]]
                     timed = program in ("position", "scurve") and len(x) > 4 and x[4] != 0
                     if int(status) < 0 or mine[1] != "ok" or timed or not math.isfinite(float(duration)):
                         continue

@@ -24,7 +24,7 @@
 > [notes](../rattle/velocity_state/NOTES.md) describe the code as it is now.
 > `brake` has been re-proved too (2026-12-23), with the exact limit `1` and the `75u`/`22u` rest bounds below.
 > `position_jerk_state` has been re-proved as well (2026-12-23), with the bounds proposed below; its
-> [notes](../rattle/position_jerk_state/NOTES.md) describe the code as it is now.
+> [notes](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/NOTES.md) describe the code as it is now.
 > Its [notes](../rattle/brake/NOTES.md) describe the code as it is now.
 
 This note examines the error bounds that stop being useful when the accepted limits grow to `[1e-6, 1e9)`

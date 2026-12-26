@@ -10,7 +10,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sources=$(cd "${RATTLE_SOURCES:-build/rattle-src/rattle}" && pwd)
 
 # Each solver is a proved library and a text program over it (NAME_cli), brake too.
-solvers=(brake durations fixed_duration_general fixed_duration_state moving_axes_general multi_axis position position_jerk position_jerk_directional position_jerk_general position_jerk_state queries recovery unlimited velocity velocity_state)
+solvers=(brake durations fixed_duration_general fixed_duration_state moving_axes_general multi_axis position position_jerk position_jerk_directional position_jerk_general queries recovery unlimited velocity velocity_state)
 # ramps is shared by solvers; motion is the library over them, outside the start outside the limits over motion and recovery, controller the online loop over
 # motion and brake, joint_modes several joints over motion, joint_loop their online loop; any_joints one list for the two solvers under durations; shared_motion the motion of a joint in a group over motion, group_motion all joints of a group over that and durations; ffi is the C
 # interface of the library and the loops. late_durations is durations for joints that begin at different times, and outside_joints is joint_modes with starts outside the limits, over that and outside. determinism_and_steps is the pattern for spec/determinism-and-running-time.md: it is proved, and nothing of it is in the shared library.

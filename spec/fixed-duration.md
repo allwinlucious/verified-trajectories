@@ -24,8 +24,8 @@ much closer than it promises: in 5,946 random moves from rest to rest it missed 
 
 ## Which durations are possible
 
-A motion is what [position-jerk-state-1dof.md](position-jerk-state-1dof.md) calls one (`Moves` in its
-`specs/Motion.antt`): an acceleration within `±A` that changes at most at the rate `J` and is zero at both ends, whose
+A motion is what [position-jerk-state-1dof.md](position-jerk-state-1dof.md) calls one ([`Moves`](position-jerk-state-1dof.md#real-motions-in-antt)
+there): an acceleration within `±A` that changes at most at the rate `J` and is zero at both ends, whose
 integral is a speed within `±V` from `v0` to `vf`, whose integral covers `D`.
 
 Let `rt(w)` be the least time of a speed change `w ≥ 0`: `2 √(w/J)` when `J w ≤ A²`, else `w/A + A/J`. For a peak speed

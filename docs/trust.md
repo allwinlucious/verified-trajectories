@@ -47,14 +47,14 @@ A proof shows that the code meets a statement, not that the statement is the rig
 
 ## The step from Lean to Rattle
 
-No solver's proof uses a Lean proof. The nine one-axis solvers that answer a fastest motion each prove that optimum
+No solver's proof uses a Lean proof. The eight one-axis solvers that answer a fastest motion each prove that optimum
 again in AnTT, over a definition of a motion in their own specs, and `unlimited`, a layer over two of them, does so
 under infinite and zero limits. `multi_axis` rests on `position_jerk`'s definition and theorem, and
 `moving_axes_general` on `position_jerk_general`'s definition with a bound on one side only; neither states Lean's
 many-axis theorems again. `fixed_duration_general` claims no fastest motion and has no Lean theorem for its rows.
 `durations` (a common duration for several joints), `fixed_duration_state` (a given duration) and `queries` (questions
 about a planned motion) state their answers over their own specs. That Lean and AnTT say the same thing is argued in
-prose, for seven of the solvers ([From Lean to AnTT](lean-to-antt.md)), and checked by no program. A binary's guarantee
+prose, for six of the solvers ([From Lean to AnTT](lean-to-antt.md)), and checked by no program. A binary's guarantee
 is AnTT's theorem; Lean is a second formalization of the same mathematics.
 
 ## The tools

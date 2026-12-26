@@ -12,24 +12,36 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from check_group_queries import legs_of, special, toward_zero
+from check_group_queries import legs_of, special, toward_zero, with_way_back
 from check_joint_modes import FIXED, calls
-from common import require
+from common import require, up
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import motion  # noqa: E402
 
 
+def upward(x):
+    """The least binary64 number that is not below x."""
+    low = toward_zero(x)
+    return low if low == x else up(low)
+
+
 def lengths(motions):
-    return [legs[-1][1] if legs else 0 for legs in map(legs_of, motions)]
+    return [legs[-1][1] if legs else 0 for legs in (with_way_back(one._raw, legs_of(one)) for one in motions)]
 
 
 def check_span(motions, tally):
     exact, found = lengths(motions), motion.span(motions)
     first, last = min(exact), max(exact)
-    wanted = (toward_zero(first), toward_zero(last), exact.index(first), exact.index(last))
+    # The two times are the durations of these joints, each rounded as its own: up with a way back (spec/start-outside.md, point 2).
+    rounded = lambda time, joint: upward(time) if motions[joint]._raw.lead else toward_zero(time)
+    wanted = (rounded(first, exact.index(first)), rounded(last, exact.index(last)), exact.index(first), exact.index(last))
     require(tuple(found) == wanted, f"{found}, not {wanted}")
-    require(found.last == max(one.duration for one in motions), "the whole is not as long as its longest motion")
+    require(found.last == motions[found.last_joint].duration, "not the duration of the last joint")
+    if any(one._raw.lead for one in motions):
+        tally["with a way back"] += 1
+    else:
+        require(found.last == max(one.duration for one in motions), "the whole is not as long as its longest motion")
     require(found.first == motions[found.first_joint].duration, "not the duration of the first joint")
     tally["at one time" if first == last else "a rounding apart" if last - first < last * 2**-50 else "separately"] += 1
     if all(isinstance(one, motion.GroupTrajectory) for one in motions):

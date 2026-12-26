@@ -1,9 +1,13 @@
 """The checker of the questions about a joint of a group accepts the motion of the spec and refuses wrong answers."""
+import math
+import random
 import unittest
+from collections import Counter
 from fractions import Fraction as Q
+from types import SimpleNamespace
 
 import check_queries as one
-from check_group_queries import ANSWERS, KINDS, LIMITS, cut, missing, owes, shared_legs, speeds_of
+from check_group_queries import ANSWERS, KINDS, LIMITS, OUTSIDE, check_motion, cut, missing, motion, outside, owes, shared_legs, speeds_of
 
 
 def shared(**changes):
@@ -57,6 +61,60 @@ class Times(unittest.TestCase):
                                        (1, 0, (one.NEVER,), True), (0.5, 0, (one.ERROR,), False)):
             with self.subTest(v=v, answer=answer), self.assertRaises(ValueError):
                 check(v, after, answer, held)
+
+
+class Asked:
+    """A planned motion that answers as the library does: at rest, with or without a way back of 1 s to rest."""
+
+    def __init__(self, lead, answers=None):
+        word = lambda *numbers: [one.word(float(x)) for x in numbers]
+        self._raw = SimpleNamespace(row=2, flip=0, words=[one.word(1.0) if name == "j" else 0 for name in one.NAMES[2:]], lead=2 * lead, down=1, way=word(0, 2, 0, 1, 0, 1))
+        self.duration = self.recovery = float(lead)
+        self.answers = answers
+
+    def sample(self, t):
+        return SimpleNamespace(p=0.0, v=0.0, a=0.0)
+
+    def jerk(self, t):
+        return 0.0
+
+    def ask(self, name):
+        if name != self.answers:
+            raise motion.InvalidInput(name)
+        return None
+
+    extrema = lambda self: self.ask("extrema")
+    phases = lambda self: self.ask("phases")
+    first_time_at = lambda self, p, after=0.0: self.ask("position")
+    first_time_at_speed = lambda self, v, after=0.0: self.ask("speed")
+
+
+class WayBack(unittest.TestCase):
+    OUT = ("position", 0.0, 2.0, 0.0, 1.5, 1.0, 0.0, 1.0, 1.0, math.inf)
+
+    def test_the_questions_have_to_be_refused(self):
+        check_way = lambda *how: check_motion(random.Random(1), Asked(*how), self.OUT, Counter())
+        check_way(True)
+        for answered in ("extrema", "phases", "position", "speed"):
+            with self.subTest(answered), self.assertRaisesRegex(ValueError, "answered"):
+                check_way(True, answered)
+
+    def test_a_way_back_exactly_from_outside(self):
+        within = *self.OUT[:2], 1.0, *self.OUT[3:]
+        for lead, given in ((True, within), (False, self.OUT)):
+            with self.subTest(lead=lead), self.assertRaisesRegex(ValueError, "way back from a start"):
+                check_motion(random.Random(1), Asked(lead), given, Counter())
+        with self.assertRaisesRegex(ValueError, "way back from a start"):  # a joint that is off stays where it is
+            check_motion(random.Random(1), Asked(True), self.OUT, Counter(), True)
+
+    def test_the_rule_for_a_start_outside(self):
+        for given in OUTSIDE:
+            self.assertTrue(outside(given), given)
+        inf = math.inf
+        for given in (("position", 0, 1.0 + 1e-13, 0, 1, 0, 0, 1.0, 1, 1), ("velocity", 0, 9.0, 1.0, 0, 0, 0, 1, 1.0, 1),
+                      ("position", 0, 9.0, 1.0, 1, 0, 0, inf, 1.0, 1.0), ("position", 0, 0.5, 9.0, 1, 0, 0, inf, inf, 1.0),
+                      ("position", 0, 2.0, 0, 1, 0, 0, 1.0, 0.0, 1.0)):
+            self.assertFalse(outside(given), given)
 
 
 class Runs(unittest.TestCase):
