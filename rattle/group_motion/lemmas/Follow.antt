@@ -8,7 +8,7 @@ from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
 from Rattle.any_joints.types use Jerky, Level, Mix, Plain, Uneven, Skew
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.group_motion.specs use
-    is-placed, AllOn, Arranged, Arrives, Asked, Asks, Coasted, Coasting, Found, inert, full, last, leaping, On-time, opened-pull, Wrote, bare, cap, copied, den, downward, facing, far, marked, flip, given, inputs, JointV, key, leads, Least, Limited, Shared-limits, MotionV, num, OnLine, opened, others, part, Parted, placed, Posed, stood, scaled, Share, start,
+    All-even, is-placed, AllOn, Arranged, Arrives, Asked, Asks, Coasted, Coasting, Found, inert, full, last, leaping, On-time, opened-pull, Wrote, bare, cap, copied, den, downward, facing, far, marked, flip, given, inputs, JointV, key, leads, Least, Limited, Shared-limits, MotionV, num, OnLine, opened, others, part, Parted, placed, Posed, stood, scaled, Share, start,
     Together, upward, Valid, way, head-or, tail, Problem, woven, Writes, Written
 from Rattle.group_motion.specs.Lemmas.Drawn use Drawn, draws, drawn, top
 from Rattle.group_motion.specs.Lemmas.Full use drawn-on, far-finite, far-low, filled, full-low, full-opened, full-same, pull-opened, sped-on, sped-to, word-bits
@@ -720,6 +720,50 @@ even-pulls i h = pick i.control h
     pick : (c : _) → sided-at c i.limits ≡ false → matches (to_bits i.limits.a_max) (to_bits i.limits.a_min) ≡ true
     pick Position h = grind_qf only (h)
     pick Velocity h = grind_qf only (h)
+
+-- Where no joint on the line differs, the least limits for the reference going down are those for it going up.
+even-cap : (k n : ℕ) (i : input-Input) → sided i ≡ false → cap (facing n true) k i ≡ cap (facing n false) k i
+even-cap k n i even = pick (placed i) refl
+  where
+    low-pull : a-low i.limits ≡ to_bits i.limits.a_max
+    low-pull = same-low _ _ (even-pulls i even)
+    pull : (x y : Bool) → far (cond x (a-low i.limits) (to_bits i.limits.a_max)) ≡ far (cond y (a-low i.limits) (to_bits i.limits.a_max))
+    pull x y = ap far (each x ∙ sym (each y))
+      where
+        each : (x : Bool) → cond x (a-low i.limits) (to_bits i.limits.a_max) ≡ to_bits i.limits.a_max
+        each true = low-pull
+        each false = refl
+    speed : placed i ≡ true → (x y : Bool) → far (cond x (v-low i.limits) (to_bits i.limits.v_max)) ≡ far (cond y (v-low i.limits) (to_bits i.limits.v_max))
+    speed at x y = ap far (each x ∙ sym (each y))
+      where
+        each : (x : Bool) → cond x (v-low i.limits) (to_bits i.limits.v_max) ≡ to_bits i.limits.v_max
+        each true = same-low _ _ (even-speeds i at even)
+        each false = refl
+    rest : (x : Bool) → ℕ
+    rest x = cond (eqb k 1) (far (cond x (a-low i.limits) (to_bits i.limits.a_max))) (to_bits i.limits.j_max)
+    rests : (x y : Bool) → rest x ≡ rest y
+    rests x y = ap (λ w. cond (eqb k 1) w (to_bits i.limits.j_max)) (pull x y)
+    pick : (b : Bool) → placed i ≡ b → cap (facing n true) k i ≡ cap (facing n false) k i
+    pick true e =
+        ap (λ w. cond (eqb k 0) (cond (placed i) w infinity) (rest (facing n true))) (speed e (facing n true) (facing n false))
+        ∙ ap (λ w. cond (eqb k 0) (cond (placed i) (far (cond (facing n false) (v-low i.limits) (to_bits i.limits.v_max))) infinity) w) (rests (facing n true) (facing n false))
+    pick false e =
+        ap (λ b. cond (eqb k 0) (cond b (far (cond (facing n true) (v-low i.limits) (to_bits i.limits.v_max))) infinity) (rest (facing n true))) e
+        ∙ ap (λ w. cond (eqb k 0) infinity w) (rests (facing n true) (facing n false))
+        ∙ sym (ap (λ b. cond (eqb k 0) (cond b (far (cond (facing n false) (v-low i.limits) (to_bits i.limits.v_max))) infinity) (rest (facing n false))) e)
+
+pub least-even : (k c : ℕ) (r : input-Input) (ms : List line-Member) (w : ℕ) → All-even ms → Least false k c r ms w → Least true k c r ms w
+least-even k c r [] w even h = h
+least-even k c r (m ∷ ms) w even h = pick (λ w h. least-even k c r ms w (λ n x at on. even (suc n) x at on) h) m.line refl h
+  where
+    pick : ((w : ℕ) → Least false k c r ms w → Least true k c r ms w) → (b : Bool) → m.line ≡ b
+        → cond b ((a : ℕ) × (b' : ℕ) × Share (cap (facing (num c r m.input) false) k m.input) (num c r m.input) (den c r m.input) a × Least false k c r ms b' × (w ≡ min a b'))
+            (Least false k c r ms w)
+        → cond b ((a : ℕ) × (b' : ℕ) × Share (cap (facing (num c r m.input) true) k m.input) (num c r m.input) (den c r m.input) a × Least true k c r ms b' × (w ≡ min a b'))
+            (Least true k c r ms w)
+    pick rec true e (a, b', s, l, is) =
+        (a, b', subst (λ l. Share l (num c r m.input) (den c r m.input) a) (sym (even-cap k (num c r m.input) m.input (even nought m refl e))) s, rec b' l, is)
+    pick rec false e l = rec w l
 
 -- The limits of the reference are made from two sizes h and l by f, which leaves out a size that is too large or keeps it. What the solvers get for f x is never more than x.
 abbrev Opens : (ℕ → ℕ) → ℕ → Type 0

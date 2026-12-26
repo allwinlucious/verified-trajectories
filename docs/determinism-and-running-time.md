@@ -227,9 +227,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/line.rt` | `leader` | loop | 1 | `4 - c` | 4, or up to the first number that puts all on the line | one `largest` and one `stray`; a fifth call of each after the loop |
 | group_motion | `src/line.rt` | `stray` | loop | 1 | the joints left | `n` | at most five exact comparisons |
 | group_motion | `src/line.rt` | `least` | loop | 1 | the joints left | `n` | one exact quotient rounded down, a search of 88 probes |
+| group_motion | `src/line.rt` | `uneven` | loop | 1 | the joints left | `n`, or up to the first joint on the line whose limits differ by direction | one test |
 | group_motion | `src/line.rt` | `after` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `woven` | loop | 1 | the joints left | `n` | one copy |
-| joint_modes | `src/joints.rt` | `first_sided` | loop | 1 | the joints left | `n` | one test |
 | joint_modes | `src/joints.rt` | `each_alone` | loop | 1 | the joints left | `n` | `plan` for one joint |
 | joint_modes | `src/joints.rt` | `all_fit` | loop | 1 | the joints left | `n` | one test |
 | joint_modes | `src/joints.rt` | `members` | loop | 1 | the joints left | `n` | one copy |

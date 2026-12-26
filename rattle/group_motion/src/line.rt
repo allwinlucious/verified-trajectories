@@ -462,6 +462,28 @@ fn scaled(r: &Input, v: u64, l: u64, a: u64, b: u64, j: u64) -> Input
     }
 }
 
+// Whether the limits of some joint on the line differ by direction.
+#[total]
+fn uneven(members: &[Member]) -> bool
+    ensures { result ≡ false → specs.All-even members.now }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && sided(&members[i].input) { return true; }
+        i += 1;
+    }
+    false
+}
+
+// The limit k of the reference downwards, from the one upwards. Where no joint differs, both have the same shares.
+#[total]
+fn downwards(members: &[Member], differ: bool, k: u64, c: u64, r: &Input, up: u64) -> u64
+    requires { specs.Least false k c r.now members.now up × (differ ≡ false → specs.All-even members.now) }
+    ensures { specs.Least true k c r.now members.now result }
+{
+    if differ { least(members, true, k, c, r) } else { up }
+}
+
 /// The reference under the limits that hold for all joints on the line, in each direction.
 #[total]
 pub fn limited(members: &[Member], c: u64, r: &Input) -> Input
@@ -469,9 +491,10 @@ pub fn limited(members: &[Member], c: u64, r: &Input) -> Input
 {
     let j = least(members, false, 2, c, r);
     let a = least(members, false, 1, c, r);
-    let b = least(members, true, 1, c, r);
     let v = least(members, false, 0, c, r);
-    let l = least(members, true, 0, c, r);
+    let differ = uneven(members);
+    let b = downwards(members, differ, 1, c, r, a);
+    let l = downwards(members, differ, 0, c, r, v);
     scaled(r, opened(v), opened(l), opened_pull(a, j), opened_pull(b, j), j)
 }
 
