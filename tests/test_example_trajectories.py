@@ -45,6 +45,7 @@ class RecordedAnswers(unittest.TestCase):
 
     def test_answers_come_from_the_measured_binaries(self):
         measured = json.loads((ROOT / "docs" / "readme-figures.json").read_text())["programs"]
+        self.assertEqual(self.recorded["sha256"].keys(), self.recorded["answers"].keys(), "an answer without its binary")
         for program, digest in self.recorded["sha256"].items():
             self.assertEqual(digest, measured[program]["sha256"])
 
