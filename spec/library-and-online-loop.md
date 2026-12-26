@@ -188,7 +188,7 @@ is proved for the rounded distances, not for the exact ones. The C function take
   different motion, and doing so in every cycle may never reach a moving target. The controller below avoids that while the
   input is unchanged, by not planning. A caller without it that plans again in every cycle calls `replan`
   ([Planning again in every cycle](#planning-again-in-every-cycle)), which keeps the rest of the motion it has.
-- **Not there:** `validate_input`, direction-dependent limits,
+- **Not there:** `validate_input`,
   `t_min`, discretization, and a common duration of several axes that already move, have to arrive moving or are
   controlled by velocity. The modes of several axes that are there are in
   [many-axes-modes.md](many-axes-modes.md#the-first-version). The error of `plan` itself says only which of the two kinds it
@@ -312,6 +312,66 @@ has to know which joints arrive together.
 - **It refuses** an empty list, as invalid, and a list with a motion that `duration` refuses, with the same error.
 - It is a call for the time of planning, not for a control cycle: it compares numbers on the heap. The control loop says itself when all joints have ended.
 
+
+## Limits for each direction
+
+`v_min` and `a_min` are the limits in the negative direction: `v_min ≤ v ≤ v_max` and `a_min ≤ a ≤ a_max`. `plan`, `replan`, `check`, the stop and the
+control loop take them for one joint, in Rust, C, C++ and Python (since 2026-12-26, issue 113). Reason: an axis with gravity or a one-sided load brakes harder in one direction
+than in the other, and one number for both gives away the difference. The problem is that of
+[limits-and-durations.md, section 1](limits-and-durations.md#1-different-limits-in-each-direction).
+
+**The input.**
+
+1. The two are the last fields of the limits. **0, of either sign, means the same as the other direction:** `v_min = −v_max`, `a_min = −a_max`. Reason: a
+   caller who does not set them, in C a struct whose rest is zero, keeps what it had. A real limit of 0 in one direction is outside the range of the
+   solvers, so nothing is lost.
+2. A limit *differs* if it is neither 0 nor the negated other one. `v_min` is not read, compared or checked in velocity control, as `v_max` is not. **Where no limit
+   that is read differs, the answer is the one there was, bit for bit:** the same solver gets the same words, after a few comparisons of words.
+3. Where one differs, every limit that is read is in its range: `v_max`, `−v_min`, `a_max`, `−a_min` and `j_max` in `[1e-6, 1e9)`. Anything else is
+   `ErrorInvalidInput`, also an infinite or a zero one, and no jerk limit. Reason: the two solvers below take no other limits.
+   A positive `v_min` or `a_min`, or a NaN, is refused in the same way.
+
+**Which solver answers.** Position control: [position-jerk-directional-1dof.md](position-jerk-directional-1dof.md), as a trajectory of the row 3. Velocity control:
+`fastest_directional` of [velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction), as one of the row 1. So `sample`, the questions about a motion, its jerk and
+its phases read it like any other, and no field of a trajectory changes.
+
+**A current state past a limit by its rounding.**
+
+4. Each limit is raised by itself, to the state that is past it by at most `10⁻¹²` of the **larger** of the two limits; the other one stays. The speed limit is raised
+   in the same way to the speed that is left when the acceleration is taken away. Reason for the larger one: a commanded state carries the rounding of the whole
+   motion, which goes with its highest speed. With `v_max = 1` and `v_min = −10⁻⁶` a rounding error of 1 is far more than `10⁻¹²` of `v_min`, and a loop that gets a new
+   target on the way back would be refused.
+5. A state further out is refused as invalid, by the rules 17 to 19 of `check`. There is no way back into limits that differ yet: [start-outside.md](start-outside.md) has it for
+   equal ones. The stop is the exception, see 9.
+6. No limit is raised to save a detour ([a start that misses a limit by its rounding](#a-start-that-misses-a-limit-by-its-rounding)): there is one solve. The rule of the
+   solver itself next to a jump of the least time still holds.
+
+**What it promises** (`Sided`, `Within-sides` in [`rattle/motion/specs`](../rattle/motion/specs/Sides.antt)), with `V` and `A` the larger of the two limits of the speed and
+of the acceleration:
+
+7. At every time and in every sample `a_min − 2·10⁻¹² A ≤ a ≤ a_max + 2·10⁻¹² A`, and in position control, until the motion ends,
+   `v_min − 2·10⁻¹¹ V ≤ v ≤ v_max + 2·10⁻¹¹ V`. The jerk keeps to `j_max`, and from the end on the target is held, as for every plan. Under the limits that apply (4) the
+   acceleration has no room at all in position control, and the speed and the end only a `2⁻⁴¹` of the pace of the row, which the bound above rounds up.
+8. The time is the least one under the limits that apply, as the spec of the solver says it.
+
+**The stop.**
+
+9. From a state from which a stop within all the limits exists, it is `stop_directional`: the fastest one, and its speed keeps to `v_min` and `v_max` exactly. From any other
+   state it is the fastest change to rest in velocity control, which does not bound the speed. An acceleration past its limit by more than point 4 allows is refused if the
+   limits of the acceleration differ, because there is no way back yet. **A refused stop does not stop.**
+10. The steps of such a stop are not bounded by a clause ([determinism-and-running-time.md](determinism-and-running-time.md)). Nor is it stated that the contract admits one
+    answer only.
+
+**Why an input is refused.** `check` has the same rules. Where a limit differs: the rules 4 and 5 ask for both limits in their range, and name `v_min` or `a_min` where `v_max` or
+`a_max` is in it; rule 6 asks for a finite `j_max`; the rules 15 to 20 compare with the limit on the side of the value.
+
+**What is not there yet.**
+
+11. **Joints that arrive together.** `plan_joints` takes such limits for a joint that waits for nobody: one with the mode `independent` or `time_if_necessary` that is planned alone,
+    and the only joint of its group. In a group of several it is refused as invalid, with its place. `plan_axes` refuses it by the rules 4 and 5. The least common duration of a
+    group under such limits is issue 185. The fields are there already, so a caller changes nothing when it comes.
+12. **A minimum duration and whole cycles** for such a joint: refused as invalid. The least duration from a given one on is not computed for limits that differ.
+13. No jerk limit, a limit that is infinite or 0, and the way back from a start outside (3, 5).
 
 ## The controller
 
