@@ -91,14 +91,14 @@ def plan_job(library, c):
 def axes_job(library, m, line):
     def run():
         record = Record()
-        axes = motion._Axes(len(m["start"]), line)
-        for i, (p0, pf, v, a, j) in enumerate(zip(m["start"], m["target"], m["v_max"], m["a_max"], m["j_max"])):
-            axes.axes[i] = motion._Axis(p0, pf, motion._Limits(v, a, j))
-        raw = room(motion._Trajectories)
-        record.call(library.motion_plan_axes(ctypes.byref(axes), ctypes.byref(raw)), raw)
-        reason, times = room(motion._Reason), room(motion._Times)
-        record.call(library.motion_check_axes(ctypes.byref(axes), ctypes.byref(reason)), reason)
-        record.call(library.motion_shortest_times(ctypes.byref(axes), ctypes.byref(times)), times)
+        count = len(m["start"])
+        axes = (motion._Axis * count)(*(motion._Axis(p0, pf, motion._Limits(v, a, j)) for p0, pf, v, a, j in
+                                        zip(m["start"], m["target"], m["v_max"], m["a_max"], m["j_max"])))
+        raw = room(motion._Trajectory * count)
+        record.call(library.motion_plan_axes(axes, count, line, raw, count), raw)
+        reason, times = room(motion._Reason), room(ctypes.c_double * count)
+        record.call(library.motion_check_axes(axes, count, line, ctypes.byref(reason)), reason)
+        record.call(library.motion_shortest_times(axes, count, times, count), times)
         return record.done()
     return run
 
@@ -107,12 +107,11 @@ def joints_job(library, joints, *settings):
     """motion_plan_joints for the joints of check_joint_modes, with the place that an error names."""
     def run():
         record = Record()
-        request = motion._Joints(len(joints), 0, *settings)
-        for i, joint in enumerate(joints):
-            request.joints[i] = motion._joint(i, joint)
-        raw, place = room(motion._Moves), room(ctypes.c_uint32)
-        record.call(library.motion_plan_joints(ctypes.byref(request), ctypes.byref(raw), ctypes.byref(place)), raw, place)
-        for move in (raw.joints[i] for i in range(len(joints))):
+        count, request = len(joints), motion._requests(joints)
+        raw, cycles, place = room(motion._Move * count), room(ctypes.c_uint64), room(ctypes.c_uint32)
+        record.call(library.motion_plan_joints(request, count, ctypes.byref(motion._Settings(*settings)), raw, count,
+                                               ctypes.byref(cycles), ctypes.byref(place)), raw, cycles, place)
+        for move in raw:
             state, seconds = room(motion._State), room(ctypes.c_double)
             record.call(library.motion_move_duration(ctypes.byref(move), ctypes.byref(seconds)), seconds)
             record.call(library.motion_move_sample(ctypes.byref(move), 0.3, ctypes.byref(state)), state)
@@ -162,25 +161,25 @@ def joint_loop_job(library, joints, cycle, target):
     """The loop for several joints: a new target for one joint, a stop of all and a release. It records as controller_job does."""
     def run():
         record = Record()
-        memory, place = room(several._Controller), room(ctypes.c_uint32)
-        record.call(library.motion_joints_controller_init(ctypes.byref(memory), cycle), memory)
+        count = len(joints)
+        head, places, place = room(several._Head), room(several._Place * count), room(ctypes.c_uint32)
+        memory = ctypes.byref(head), places, count
+        record.call(library.motion_joints_controller_init(*memory, cycle), head, places)
         now = list(joints)
         for k in range(30):
             if k == 10:
                 now[-1] = now[-1]._replace(target=target)
             if k == 18:
-                limits = several._Bounds(len(now))
-                for i in range(len(now)):
-                    limits.limits[i] = motion._Limits(1.0, 100.0, 1000.0)
-                record.call(library.motion_joints_controller_stop(ctypes.byref(memory), ctypes.byref(limits), ctypes.byref(place)),
-                            memory, place)
+                limits = (motion._Limits * count)(*[motion._Limits(1.0, 100.0, 1000.0)] * count)
+                record.call(library.motion_joints_controller_stop(*memory, limits, count, ctypes.byref(place)), head, places, place)
             if k == 26:
-                record.call(library.motion_joints_controller_release(ctypes.byref(memory)), memory)
-            out = room(several._Outputs)
+                record.call(library.motion_joints_controller_release(ctypes.byref(head)), head)
+            out, flags = room(online._Output * count), room(several._Flags)
             result = record.call(library.motion_joints_controller_update(
-                ctypes.byref(memory), ctypes.byref(several._requests(now)), ctypes.byref(out), ctypes.byref(place)), out, memory, place)
+                *memory, motion._requests(now), count, None, out, count, ctypes.byref(flags), ctypes.byref(place)),
+                out, flags, head, places, place)
             if result == 0:
-                now = [joint._replace(current=(one.state.p, one.state.v, one.state.a)) for joint, one in zip(now, out.joints)]
+                now = [joint._replace(current=(one.state.p, one.state.v, one.state.a)) for joint, one in zip(now, out)]
         return record.done()
     return run
 

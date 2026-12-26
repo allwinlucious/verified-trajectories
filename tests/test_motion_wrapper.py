@@ -54,7 +54,7 @@ class Wrapper(unittest.TestCase):
         def library(name, *arguments):
             if name not in ("motion_check", "motion_check_axes"):
                 raise motion.InvalidInput(name)
-            arguments[1].rule, arguments[1].joint, arguments[1].value, arguments[1].text = 4, 1, -2.5, b"too slow"
+            arguments[-1].rule, arguments[-1].joint, arguments[-1].value, arguments[-1].text = 4, 1, -2.5, b"too slow"
 
         self.call.side_effect = library
         good = dict(start=[0, 1], target=[1, 2], v_max=[1, 1], a_max=[1, 1], j_max=[1, 1])
@@ -116,24 +116,29 @@ class Wrapper(unittest.TestCase):
     def test_joints_of_wrong_shapes_and_types(self):
         good = dict(start=[0, 1], target=[1, 2], v_max=[1, 1], a_max=[1, 1], j_max=[1, 1])
         for name in good:
-            for values in ([], [1], [1, 2, 3], None, 5, [None, 1], ["1", 1], [1] * 33):
+            for values in ([], [1], [1, 2, 3], None, 5, [None, 1], ["1", 1]):
                 with self.subTest(name=name, values=values), self.assertRaises(motion.InvalidInput):
                     motion.plan_axes(**{**good, name: values})
-        for count in (0, 33):
-            with self.subTest(count=count), self.assertRaises(motion.InvalidInput):
-                motion.plan_axes(**{name: [1] * count for name in good})
+        with self.assertRaises(motion.InvalidInput):
+            motion.plan_axes(**{name: [] for name in good})
+        for endless in (["start"], ["j_max"], ["target", "v_max", "a_max", "j_max"]):
+            for start in ([0, 1], iter([0, 1])):
+                with self.subTest(endless=endless), self.assertRaises(motion.InvalidInput):
+                    motion.plan_axes(**{**good, "start": start, "target": iter([1, 2]), **{name: itertools.count() for name in endless}})
+        self.call.assert_not_called()
+        motion.plan_axes(**{name: iter(values) for name, values in good.items()})
+        self.assertEqual(self.call.call_args.args[2], 2)
+        self.call.reset_mock()
         for line in (0, 1, 2, None, "False", [], math.nan):
             with self.subTest(line=line), self.assertRaises(motion.InvalidInput):
                 motion.plan_axes(**good, line=line)
-        with self.assertRaises(motion.InvalidInput):
-            motion.plan_axes(**{**good, "start": itertools.count()})  # never ends
         self.call.assert_not_called()
 
     def test_good_joints_reach_the_library(self):
         planned = motion.plan_axes(start=iter((1, 2)), target=(3, 4), v_max=[5, 6], a_max=[7, 8], j_max=[9, 10], line=True)
-        name, request, _ = self.call.call_args.args
-        self.assertEqual((name, request.count, request.line, len(planned)), ("motion_plan_axes", 2, 1, 2))
-        self.assertEqual([(a.start, a.target, a.limits.v_max, a.limits.a_max, a.limits.j_max) for a in request.axes[:2]],
+        name, axes, count, line, _, places = self.call.call_args.args
+        self.assertEqual((name, count, line, places, len(planned)), ("motion_plan_axes", 2, 1, 2, 2))
+        self.assertEqual([(a.start, a.target, a.limits.v_max, a.limits.a_max, a.limits.j_max) for a in axes],
                          [(1, 3, 5, 7, 9), (2, 4, 6, 8, 10)])
 
     def test_joints_that_move_reach_plan_joints(self):
@@ -142,18 +147,18 @@ class Wrapper(unittest.TestCase):
             self.assertEqual(len(motion.plan_axes(**good, line=line)), 2)
             request = self.library.motion_plan_joints.call_args.args[0]
             self.assertEqual([(j.mode, j.control, j.current.p, j.current.v, j.current.a, j.target.p, j.target.v, j.target.a,
-                               j.limits.v_max, j.limits.a_max, j.limits.j_max) for j in request.joints[:2]],
+                               j.limits.v_max, j.limits.a_max, j.limits.j_max) for j in request],
                              [(mode, 0, 1, 2, 3, 5, 0, 0, 1, 3, 5), (mode, 0, 4, 0, 0, 6, 7, 8, 2, 4, math.inf)])
         self.library.motion_plan_joints.reset_mock()
         for wrong in (dict(start=[(1, 2, 3)]), dict(start=[(1, 2), 4]), dict(target=[None, (6, 7, 8)]), dict(v_max=[1]),
-                      dict(v_max=[1, (1, 2, 3)]), dict(line=1), dict(start=[(1, 2, 3)] * 33), dict(j_max=5)):
+                      dict(v_max=[1, (1, 2, 3)]), dict(line=1), dict(start=[(1, 2, 3)] * 3), dict(j_max=5)):
             with self.subTest(wrong=wrong), self.assertRaises(motion.InvalidInput):
                 motion.plan_axes(**{**good, **wrong})
         self.library.motion_plan_joints.assert_not_called()
 
     def test_joints_with_modes_of_wrong_shapes_and_types(self):
         good = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
-        for joints in ([], [good] * 33, None, 5, [None], [good, ((0, 0, 0), (1, 0, 0), 1, 1)], itertools.repeat(good)):
+        for joints in ([], None, 5, [None], [good, ((0, 0, 0), (1, 0, 0), 1, 1)]):
             with self.subTest(joints=joints), self.assertRaises(motion.InvalidInput):
                 motion.plan_joints(joints)
         for wrong in (dict(mode="phase"), dict(mode=0), dict(mode=None), dict(mode=[]), dict(control="speed"),
@@ -169,14 +174,14 @@ class Wrapper(unittest.TestCase):
         joints = [motion.Joint((i, 1, 2), (3, 4, 5), 6, 7, 8, ("position", "velocity")[i % 2], mode)
                   for i, mode in enumerate(modes)]
         self.assertEqual(len(motion.plan_joints(iter(joints))), 5)
-        request = self.library.motion_plan_joints.call_args.args[0]
-        self.assertEqual(request.count, 5)
-        self.assertEqual([(j.mode, j.control, j.current.p, j.target.a, j.limits.j_max) for j in request.joints[:5]],
+        request, count, settings, _, places, _, _ = self.library.motion_plan_joints.call_args.args
+        self.assertEqual((count, places, settings.min_duration, settings.cycle), (5, 5, 0, 0))
+        self.assertEqual([(j.mode, j.control, j.current.p, j.target.a, j.limits.j_max) for j in request],
                          [(i, i % 2, i, 5, 8) for i in range(4)] + [(4, 0, 4, 0, 0)])  # the last is off
 
     def test_an_error_of_joints_names_the_joint(self):
         def library(code, joint):
-            def plan(request, out, place):
+            def plan(request, count, settings, out, places, cycles, place):
                 place.value = joint
                 return code
             return plan
@@ -186,12 +191,12 @@ class Wrapper(unittest.TestCase):
             for place, joint in ((0, 0), (31, 31), (2**32 - 1, None)):
                 self.library.motion_plan_joints.side_effect = library(code, place)
                 with self.subTest(code=code, place=place), self.assertRaises(error) as caught:
-                    motion.plan_joints([motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)])
+                    motion.plan_joints([motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)] * 32)
                 self.assertEqual(caught.exception.joint, joint)
                 self.assertEqual(f"joint {joint}: " in str(caught.exception), joint is not None)
 
     def test_a_refused_joint_says_the_reason(self):
-        def plan(request, out, place):
+        def plan(request, count, settings, out, places, cycles, place):
             place.value = 1
             return 1
 
@@ -278,8 +283,8 @@ class Wrapper(unittest.TestCase):
         controller._raw.cycle = 0.004
         for pace, words in (({}, (0, 0)), (dict(min_duration=2), (2, 0)), (dict(min_duration=2, whole_cycles=True), (2, 0.004))):
             controller.update([joint._replace(mode="all_if_moving")], **pace)
-            request = update.call_args.args[1]._obj
-            self.assertEqual((request.min_duration, request.cycle, request.joints[0].mode), (*words, 5))
+            request, settings = update.call_args.args[3], update.call_args.args[5]._obj
+            self.assertEqual((settings.min_duration, settings.cycle, request[0].mode), (*words, 5))
         controller.set_cycle(0.002)
         change.assert_called_once()
         update.reset_mock()
@@ -388,7 +393,7 @@ class Wrapper(unittest.TestCase):
             getattr(self.library, f"motion_joints_controller_{name}").return_value = 0
         controller = motion.JointController(0.001)
         good = motion.Joint((1, 2, 3), (4, 5, 6), 7, 8, 9, "velocity", "independent")
-        for joints in ([], [good] * 33, None, 5, [None], itertools.repeat(good)):
+        for joints in ([], None, 5, [None]):
             with self.subTest(joints=joints), self.assertRaises(motion.InvalidInput):
                 controller.update(joints)
         with self.assertRaises(motion.InvalidInput) as caught:
@@ -396,20 +401,21 @@ class Wrapper(unittest.TestCase):
         self.assertEqual(caught.exception.joint, 1)
         update.assert_not_called()
 
-        def answer(raw, request, out, place):
-            raw._obj.size = request._obj.count
-            out._obj.joints[1].state.p, out._obj.joints[1].finished = 2.5, 1
+        def answer(raw, places, place_count, request, count, settings, out, out_count, flags, place):
+            self.assertEqual((place_count, count, out_count), (2, 2, 2))
+            raw._obj.size = count
+            out[1].state.p, out[1].finished = 2.5, 1
             place._obj.value = 2**32 - 1
             return 0
         update.side_effect = answer
         output = controller.update(iter([good, good._replace(mode="off")]))
         self.assertEqual((len(output.joints), output.joints[1].state.p, output.joints[1].finished, output.finished), (2, 2.5, True, False))
-        request = update.call_args.args[1]._obj
-        self.assertEqual([(j.mode, j.control, j.current.v, j.target.p, j.limits.j_max) for j in request.joints[:2]],
+        request = update.call_args.args[3]
+        self.assertEqual([(j.mode, j.control, j.current.v, j.target.p, j.limits.j_max) for j in request],
                          [(3, 1, 2, 4, 9), (4, 1, 2, 0, 0)])  # the second is off
 
-        def error(raw, request, out, place):
-            place._obj.value = 1
+        def error(*arguments):
+            arguments[-1]._obj.value = 1
             return 4
         update.side_effect = error
         with self.assertRaises(motion.SpeedLimit) as caught:
@@ -421,15 +427,15 @@ class Wrapper(unittest.TestCase):
             getattr(self.library, f"motion_joints_controller_{name}").return_value = 0
         stop, update = self.library.motion_joints_controller_stop, self.library.motion_joints_controller_update
         controller = motion.JointController(0.001)
-        for limits, joint in (([], None), ([(1, 1, 1)] * 33, None), (None, None), ([(1, 1, 1), (1, 1)], 1), ([(1, 1, 1), 5], 1),
+        for limits, joint in (([], None), (None, None), ([(1, 1, 1), (1, 1)], 1), ([(1, 1, 1), 5], 1),
                               ([("1", 1, 1)], 0)):
             with self.subTest(limits=limits), self.assertRaises(motion.InvalidInput) as caught:
                 controller.stop(limits)
             self.assertEqual(caught.exception.joint, joint)
         stop.assert_not_called()
 
-        def refuse(raw, request, place):
-            place._obj.value = 2**32 - 1
+        def refuse(*arguments):
+            arguments[-1]._obj.value = 2**32 - 1
             return 1
         stop.side_effect = refuse
         for mode, reason in ((0, "no state was commanded yet"), (1, "outside the accepted range")):
@@ -438,7 +444,7 @@ class Wrapper(unittest.TestCase):
                 controller.stop([(1, 1, 1)])
         controller._raw.mode = 0
 
-        def brake(raw, request, place):
+        def brake(raw, places, place_count, limits, count, place):
             raw._obj.mode, place._obj.value = 2, 2**32 - 1
             return 0
         stop.side_effect = brake
@@ -448,10 +454,10 @@ class Wrapper(unittest.TestCase):
                 controller.stop([(1, 2, 3)])
                 raise RuntimeError("a sensor went away")
         controller.update([motion.Joint(Sensor(), (0, 0, 0), 1, 1, 1)])  # it begins while the joints are read
-        self.assertIsNone(update.call_args.args[1])
-        self.assertEqual((stop.call_args.args[1]._obj.count, stop.call_args.args[1]._obj.limits[0].j_max), (1, 3))
+        self.assertEqual(update.call_args.args[3:6], (None, 0, None))
+        self.assertEqual((stop.call_args.args[4], stop.call_args.args[3][0].j_max), (1, 3))
         controller.update(None)
-        self.assertIsNone(update.call_args.args[1])
+        self.assertEqual(update.call_args.args[3:6], (None, 0, None))
 
     def test_a_refused_stop_says_why(self):
         self.library.motion_controller_init.return_value = 0
@@ -469,7 +475,7 @@ class Wrapper(unittest.TestCase):
         for change in (dict(target=None), dict(target="abc"), dict(v_max=None, a_max="1", j_max=[]), dict(target=(1, None, 2), v_max=-1)):
             with self.subTest(change=change):
                 motion.plan_joints([off._replace(**change)])
-                sent = function.call_args.args[0].joints[0]
+                sent = function.call_args.args[0][0]
                 self.assertEqual((sent.mode, sent.current.p, sent.current.v, sent.current.a), (4, 1, 2, 3))
         for change in (dict(current=None), dict(control="torque")):  # these still count
             with self.subTest(change=change), self.assertRaises(motion.InvalidInput):

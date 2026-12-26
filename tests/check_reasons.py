@@ -248,7 +248,7 @@ def joints(rng, count):
             c["start"][k], c["target"][k] = -1.7e308, 1.7e308
             wrong.append(k)
         special = any(limit in (0.0, INF) for name in ("v_max", "a_max", "j_max") for limit in c[name])
-        reason = motion._reason("motion_check_axes", motion._joints(**c)) if special else motion.check_axes(**c)
+        reason = motion._reason("motion_check_axes", *motion._joints(**c)) if special else motion.check_axes(**c)
         require((reason is None) == (not wrong), c, reason)
         rule = 0
         if reason:
@@ -262,9 +262,10 @@ def joints(rng, count):
         seen[rule] += 1
         if special:
             seen["special"] += 1
-            for name, line, out in (("motion_plan_axes", False, motion._Trajectories()), ("motion_plan_axes", True, motion._Trajectories()),
-                                    ("motion_shortest_times", False, motion._Times())):
-                require(motion._function(name)(motion._joints(**c, line=line), out) == 1, name, c)
+            axes, count, _ = motion._joints(**c)
+            for line in (0, 1):
+                require(motion._function("motion_plan_axes")(axes, count, line, (motion._Trajectory * count)(), count) == 1, "motion_plan_axes", c)
+            require(motion._function("motion_shortest_times")(axes, count, (ctypes.c_double * count)(), count) == 1, "motion_shortest_times", c)
             continue
         for call in (lambda: motion.plan_axes(**c), lambda: motion.plan_axes(**c, line=True),
                      lambda: motion.shortest_times(**c)):

@@ -99,6 +99,10 @@ is AnTT's theorem; Lean is a second formalization of the same mathematics.
 - The C headers, the C++ header [`motion.hpp`](../include/motion.hpp) (a hand-written layer that calls the C functions;
   [tests](../tests/motion_hpp.cpp) compare the two bit for bit), the Python wrapper, the package files for CMake
   and pkg-config, the Rust declarations a caller writes, the packaging script, and the pointers and structs a caller passes in.
+- The arrays of the C functions for several joints, each a pointer and a length. That the two belong together is taken from
+  the caller: so many elements are there, and together they are no larger than `isize` holds. **A null array with a length
+  other than 0 cannot be checked by the function**, and neither Python nor C++ passes one. The step of Rattle's
+  adapter from the two to a slice is trusted too.
 - **Two crates outside the library are built without their proofs** (`proved = False`). Nothing in `rattle/` depends on them,
   and they are in no release.
   - The test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel) counts the requests for

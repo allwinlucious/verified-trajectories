@@ -22,26 +22,30 @@
 
 /* What the calls read, and what they write. */
 static motion_input input;
-static motion_axes axes;
-static motion_joints joints;
+static motion_axis axes[3];
+static motion_joint joints[3];
+static const motion_joints_settings settings = {0, 0};
 static motion_limits limits = {1, 4, 30};
 static motion_timing timing = {2, 1};
-static motion_joints_limits joints_limits;
+static motion_limits joints_limits[3];
 static motion_trajectory trajectory;
-static motion_moves moves;
+static motion_move moves[3];
 
 static struct {
     motion_trajectory trajectory;
-    motion_trajectories trajectories;
-    motion_moves moves;
+    motion_trajectory trajectories[3];
+    motion_move moves[3];
+    uint64_t cycles;
     motion_held held;
     motion_controller controller;
-    motion_joints_controller joints_controller;
+    motion_joints_head head;
+    motion_joint_place places[3];
     motion_output output;
-    motion_joints_output joints_output;
+    motion_output joints_output[3];
+    motion_joints_flags flags;
     motion_state state;
     motion_reason reason;
-    motion_times times;
+    double times[3];
     motion_range range;
     motion_instant instant;
     motion_span span;
@@ -59,23 +63,23 @@ static uint32_t joint;
     T(motion_recovery, (&trajectory, &m.seconds), (NULL, NULL)) \
     T(motion_jerk, (&trajectory, 0.3, &m.seconds), (NULL, 0.3, NULL)) \
     T(motion_check, (&input, &m.reason), (NULL, NULL)) \
-    T(motion_plan_axes, (&axes, &m.trajectories), (NULL, NULL)) \
-    T(motion_check_axes, (&axes, &m.reason), (NULL, NULL)) \
-    T(motion_shortest_times, (&axes, &m.times), (NULL, NULL)) \
-    T(motion_plan_joints, (&joints, &m.moves, &joint), (NULL, NULL, NULL)) \
-    T(motion_move_sample, (&moves.joints[0], 0.3, &m.state), (NULL, 0.3, NULL)) \
-    T(motion_move_duration, (&moves.joints[0], &m.seconds), (NULL, NULL)) \
-    T(motion_move_recovery, (&moves.joints[0], &m.seconds), (NULL, NULL)) \
-    T(motion_move_jerk, (&moves.joints[0], 0.3, &m.seconds), (NULL, 0.3, NULL)) \
-    T(motion_moves_duration, (&moves, 3, &m.span), (NULL, 3, NULL)) \
+    T(motion_plan_axes, (axes, 3, 0, m.trajectories, 3), (NULL, 0, 0, NULL, 0)) \
+    T(motion_check_axes, (axes, 3, 0, &m.reason), (NULL, 0, 0, NULL)) \
+    T(motion_shortest_times, (axes, 3, m.times, 3), (NULL, 0, NULL, 0)) \
+    T(motion_plan_joints, (joints, 3, &settings, m.moves, 3, &m.cycles, &joint), (NULL, 0, NULL, NULL, 0, NULL, NULL)) \
+    T(motion_move_sample, (&moves[0], 0.3, &m.state), (NULL, 0.3, NULL)) \
+    T(motion_move_duration, (&moves[0], &m.seconds), (NULL, NULL)) \
+    T(motion_move_recovery, (&moves[0], &m.seconds), (NULL, NULL)) \
+    T(motion_move_jerk, (&moves[0], 0.3, &m.seconds), (NULL, 0.3, NULL)) \
+    T(motion_moves_duration, (moves, 3, &m.span), (NULL, 0, NULL)) \
     T(motion_extrema, (&trajectory, &m.range), (NULL, NULL)) \
     T(motion_first_time_at, (&trajectory, 0.5, 0, &m.instant), (NULL, 0.5, 0, NULL)) \
     T(motion_first_time_at_speed, (&trajectory, 0.5, 0, &m.instant), (NULL, 0.5, 0, NULL)) \
     T(motion_phases, (&trajectory, &m.phases), (NULL, NULL)) \
-    T(motion_move_extrema, (&moves.joints[0], &m.range), (NULL, NULL)) \
-    T(motion_move_first_time_at, (&moves.joints[0], 0.1, 0, &m.instant), (NULL, 0.1, 0, NULL)) \
-    T(motion_move_first_time_at_speed, (&moves.joints[0], 0.1, 0, &m.instant), (NULL, 0.1, 0, NULL)) \
-    T(motion_move_phases, (&moves.joints[0], &m.phases), (NULL, NULL)) \
+    T(motion_move_extrema, (&moves[0], &m.range), (NULL, NULL)) \
+    T(motion_move_first_time_at, (&moves[0], 0.1, 0, &m.instant), (NULL, 0.1, 0, NULL)) \
+    T(motion_move_first_time_at_speed, (&moves[0], 0.1, 0, &m.instant), (NULL, 0.1, 0, NULL)) \
+    T(motion_move_phases, (&moves[0], &m.phases), (NULL, NULL)) \
     T(motion_controller_init, (&m.controller, 0.002), (NULL, 0.002)) \
     T(motion_controller_update, (&m.controller, &input, &m.output), (NULL, NULL, NULL)) \
     T(motion_controller_update_timed, (&m.controller, &input, &timing, &m.output), (NULL, NULL, NULL, NULL)) \
@@ -83,11 +87,12 @@ static uint32_t joint;
     T(motion_controller_stop, (&m.controller, &limits), (NULL, NULL)) \
     T(motion_controller_release, (&m.controller), (NULL)) \
     T(motion_stop, (&input.current, &limits, &m.trajectory), (NULL, NULL, NULL)) \
-    T(motion_joints_controller_init, (&m.joints_controller, 0.002), (NULL, 0.002)) \
-    T(motion_joints_controller_update, (&m.joints_controller, &joints, &m.joints_output, &joint), (NULL, NULL, NULL, NULL)) \
-    T(motion_joints_controller_set_cycle, (&m.joints_controller, 0.002), (NULL, 0.002)) \
-    T(motion_joints_controller_stop, (&m.joints_controller, &joints_limits, &joint), (NULL, NULL, NULL)) \
-    T(motion_joints_controller_release, (&m.joints_controller), (NULL))
+    T(motion_joints_controller_init, (&m.head, m.places, 3, 0.002), (NULL, NULL, 0, 0.002)) \
+    T(motion_joints_controller_update, (&m.head, m.places, 3, joints, 3, &settings, m.joints_output, 3, &m.flags, &joint), \
+      (NULL, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, NULL)) \
+    T(motion_joints_controller_set_cycle, (&m.head, m.places, 3, 0.002), (NULL, NULL, 0, 0.002)) \
+    T(motion_joints_controller_stop, (&m.head, m.places, 3, joints_limits, 3, &joint), (NULL, NULL, 0, NULL, 0, NULL)) \
+    T(motion_joints_controller_release, (&m.head), (NULL))
 
 #define DEFINE(name, given, nulls) \
     static uint32_t call_##name(void) { return name given; } \
@@ -133,10 +138,9 @@ static void prepare(void) {
     input.control = MOTION_POSITION;
     input.target.p = 1;
     input.limits = limits;
-    axes.count = joints.count = joints_limits.count = 3;
     for (i = 0; i < 3; i++) {
-        axes.axes[i].target = joints.joints[i].target.p = 0.2 * (i + 1);
-        axes.axes[i].limits = joints.joints[i].limits = joints_limits.limits[i] = limits;
+        axes[i].target = joints[i].target.p = 0.2 * (i + 1);
+        axes[i].limits = joints[i].limits = joints_limits[i] = limits;
     }
 }
 
@@ -159,11 +163,12 @@ int main(void) {
     CHECK((_mm_getcsr() & ~FLAGS) == DEFAULT, "the program starts with the default settings");
     memset(&m, 0x5a, sizeof m);
     memset(&m.held, 0, sizeof m.held);
-    CHECK(motion_plan(&input, &trajectory) == MOTION_OK && motion_plan_joints(&joints, &moves, NULL) == MOTION_OK, "plans");
+    CHECK(motion_plan(&input, &trajectory) == MOTION_OK && motion_plan_joints(joints, 3, NULL, moves, 3, NULL, NULL) == MOTION_OK, "plans");
     CHECK(motion_controller_init(&m.controller, 0.001) == MOTION_OK && call_motion_controller_update() == MOTION_OK, "one joint");
-    CHECK(motion_joints_controller_init(&m.joints_controller, 0.001) == MOTION_OK && call_motion_joints_controller_update() == MOTION_OK, "three joints");
+    CHECK(motion_joints_controller_init(&m.head, m.places, 3, 0.001) == MOTION_OK && call_motion_joints_controller_update() == MOTION_OK, "three joints");
     memset(&m.output, 0x5a, sizeof m.output);
-    memset(&m.joints_output, 0x5a, sizeof m.joints_output);
+    memset(m.joints_output, 0x5a, sizeof m.joints_output);
+    memset(&m.flags, 0x5a, sizeof m.flags);
     memcpy(&start, &m, sizeof m);
 
     for (i = 0; i < COUNT; i++) {

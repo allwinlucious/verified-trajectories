@@ -44,11 +44,24 @@ static bool chance(double p) { return uniform(0, 1) < p; }
 template <class C>
 static bool same(const C &x, const C &y) { return std::memcmp(&x, &y, sizeof(C)) == 0; }
 
+// The bytes of two lists of them.
+template <class C>
+static bool same(const C *x, const C *y, std::size_t count) { return count == 0 || std::memcmp(x, y, count * sizeof(C)) == 0; }
+
+static bool same(const motion::Joints &x, const motion::Joints &y) {
+    return x.size() == y.size() && same<motion_joints_settings>(x, y) && same(x.data(), y.data(), x.size());
+}
+
+// The Result has an error exactly if C said so, and the same one.
+template <class T>
+static bool refuses(const motion::Result<T> &result, std::uint32_t code, std::uint32_t joint = MOTION_NO_JOINT) {
+    return result.ok() == (code == MOTION_OK) && result.error() == Error(code) && result.joint() == joint;
+}
+
 // What a Result says is what C said.
 template <class C, class T>
 static bool agrees(const motion::Result<T> &result, std::uint32_t code, const C &expected, std::uint32_t joint = MOTION_NO_JOINT) {
-    if (result.ok() != (code == MOTION_OK) || result.error() != Error(code) || result.joint() != joint) return false;
-    return !result.ok() || same<C>(result.value(), expected);
+    return refuses(result, code, joint) && (!result.ok() || same<C>(result.value(), expected));
 }
 
 static motion::State state(bool rest) { return {uniform(-2, 2), rest ? 0 : uniform(-.6, .6), rest ? 0 : uniform(-.6, .6)}; }
@@ -182,7 +195,7 @@ static void errors() {
     CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1e12, 0, 0}, {INFINITY, 9e8, 9e8}}).error() == Error::limit_range);
     CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {INFINITY, INFINITY, 20}}).ok());
     CHECK(motion::Controller::create(0).error() == Error::invalid_input);
-    CHECK(motion::JointsController::create(NAN).error() == Error::invalid_input);
+    CHECK(motion::JointsController::create(NAN, 1).error() == Error::invalid_input);
     CHECK(motion::Replanner(0).update({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 3, 20}}).error() == Error::invalid_input);
     CHECK(motion::Replanner(.01).trajectory().duration().error() == Error::invalid_input);  // nothing is followed yet
     motion::Controller idle = motion::Controller::create(.01).value();
@@ -199,31 +212,32 @@ static std::vector<double> column(std::size_t size, double from, double to) {
 static void joints_at_rest() {
     int planned = 0;
     for (int n = 0; n < 1000; n++) {
-        const std::size_t size = 1 + rng() % 32;
+        const std::size_t size = 1 + rng() % 50;
         const auto start = column(size, -2, 2), target = column(size, -2, 2), v = column(size, chance(.1) ? -1 : .5, 3),
                    a = column(size, .5, 5), j = column(size, 1, 50);
-        motion_axes input{};
-        input.count = static_cast<std::uint32_t>(size);
-        input.line = n % 2 != 0;
-        for (std::size_t i = 0; i < size; i++) input.axes[i] = {start[i], target[i], {v[i], a[i], j[i]}};
+        std::vector<motion_axis> input(size);
+        const std::uint32_t line = n % 2 != 0;
+        for (std::size_t i = 0; i < size; i++) input[i] = {start[i], target[i], {v[i], a[i], j[i]}};
         const motion::Axes mine(start, target, v, a, j, n % 2 != 0);
-        CHECK(same<motion_axes>(mine, input));
+        CHECK(mine.axes.size() == size && same(mine.axes.data(), input.data(), size) && mine.line == line);
 
-        motion_trajectories all{};
+        std::vector<motion_trajectory> all(size);
         const auto plan = motion::plan_axes(mine);
-        CHECK(agrees(plan, motion_plan_axes(&input, &all), all));
-        motion_times times{};
-        CHECK(agrees(motion::shortest_times(mine), motion_shortest_times(&input, &times), times));
+        CHECK(refuses(plan, motion_plan_axes(input.data(), size, line, all.data(), size)));
+        std::vector<double> times(size);
+        const auto alone = motion::shortest_times(mine);
+        CHECK(refuses(alone, motion_shortest_times(input.data(), size, times.data(), size)) && (!alone.ok() || alone.value() == times));
         motion_reason reason{};
-        motion_check_axes(&input, &reason);
+        motion_check_axes(input.data(), size, line, &reason);
         CHECK(same<motion_reason>(motion::check_axes(mine), reason));
         if (!plan.ok()) continue;
         planned++;
+        CHECK(plan.value().size() == size && same(plan.value().axes.data(), all.data(), size));
         std::vector<double> sp(size), sv(size), sa(size);
         CHECK(plan.value().sample(.3, sp, sv, sa).ok());
         for (std::size_t i = 0; i < size; i++) {
             motion_state s;
-            CHECK(motion_sample(&all.axes[i], .3, &s) == MOTION_OK);
+            CHECK(motion_sample(&all[i], .3, &s) == MOTION_OK);
             CHECK(same(s, motion_state{sp[i], sv[i], sa[i]}) && same(s, plan.value()[i].sample(.3).value()));
         }
         const auto before_start = plan.value().sample(-1, sp, sv, sa);
@@ -235,51 +249,53 @@ static void joints_at_rest() {
 static void joints_with_modes() {
     int planned = 0, refused = 0, named = 0;
     for (int n = 0; n < 1000; n++) {
-        const std::size_t size = 1 + rng() % 7;
+        const std::size_t size = chance(.02) ? 40 : 1 + rng() % 7;
         motion::Joints mine(size);
-        motion_joints input{};
-        input.count = static_cast<std::uint32_t>(size);
+        std::vector<motion_joint> input(size);
+        motion_joints_settings settings{};
         const auto p = column(size, -2, 2), v = column(size, -.4, .4), a = column(size, -.4, .4), pf = column(size, -2, 2),
                    vf = column(size, -.4, .4), af = column(size, -.1, .1), vm = column(size, chance(.2) ? -.5 : 1, 3),
                    am = column(size, 1, 5), jm = column(size, 2, 50);
         mine.current(p, v, a).target(pf, vf, af).limits(vm, am, jm);
-        if (chance(.3)) mine.min_duration = input.min_duration = uniform(1, 6);
-        if (chance(.3)) mine.cycle = input.cycle = .004;
+        if (chance(.3)) mine.min_duration = settings.min_duration = uniform(1, 6);
+        if (chance(.3)) mine.cycle = settings.cycle = .004;
         const bool line = chance(.1);
         for (std::size_t i = 0; i < size; i++) {
             const std::uint32_t control = rng() % 2, any = static_cast<std::uint32_t>(rng() % 5);
             const std::uint32_t mode = line ? MOTION_LINE : chance(.6) ? MOTION_TIME : any;
             mine[i].mode = mode;
             mine[i].control = control;
-            input.joints[i] = {mode, control, {p[i], v[i], a[i]}, {pf[i], vf[i], af[i]}, {vm[i], am[i], jm[i]}};
+            input[i] = {mode, control, {p[i], v[i], a[i]}, {pf[i], vf[i], af[i]}, {vm[i], am[i], jm[i]}};
         }
-        CHECK(same<motion_joints>(mine, input));
+        CHECK(mine.size() == size && same<motion_joints_settings>(mine, settings) && same(mine.data(), input.data(), size));
 
-        motion_moves moves{};
+        std::vector<motion_move> moves(size);
+        std::uint64_t cycles = 0;
         std::uint32_t joint = 0;
-        const std::uint32_t code = motion_plan_joints(&input, &moves, &joint);
+        const std::uint32_t code = motion_plan_joints(input.data(), size, &settings, moves.data(), size, &cycles, &joint);
         const auto plan = motion::plan_joints(mine);
-        CHECK(agrees(plan, code, moves, joint));
+        CHECK(refuses(plan, code, joint));
         (plan.ok() ? planned : refused)++;
         named += plan.joint() != MOTION_NO_JOINT;
         if (!plan.ok()) continue;
+        CHECK(plan.value().size() == size && same(plan.value().joints.data(), moves.data(), size) && plan.value().cycles == cycles);
         motion_span span{};
-        CHECK(agrees(plan.value().duration(), motion_moves_duration(&moves, std::uint32_t(size), &span), span));
+        CHECK(agrees(plan.value().duration(), motion_moves_duration(moves.data(), size, &span), span));
         std::vector<double> sp(size), sv(size), sa(size);
         CHECK(plan.value().sample(.3, sp, sv, sa).ok());
         for (std::size_t i = 0; i < size; i++) {
             motion_state s{};
             double seconds = 0;
-            CHECK(motion_move_sample(&moves.joints[i], .3, &s) == MOTION_OK && same(s, motion_state{sp[i], sv[i], sa[i]}));
-            CHECK(agrees(plan.value()[i].duration(), motion_move_duration(&moves.joints[i], &seconds), seconds));
+            CHECK(motion_move_sample(&moves[i], .3, &s) == MOTION_OK && same(s, motion_state{sp[i], sv[i], sa[i]}));
+            CHECK(agrees(plan.value()[i].duration(), motion_move_duration(&moves[i], &seconds), seconds));
             for (const double t : {0., uniform(0, 1) * seconds, seconds, -1., double(NAN)}) {
                 double jerk = 0;
-                CHECK(agrees(plan.value()[i].jerk(t), motion_move_jerk(&moves.joints[i], t, &jerk), jerk));
+                CHECK(agrees(plan.value()[i].jerk(t), motion_move_jerk(&moves[i], t, &jerk), jerk));
             }
-            if (moves.joints[i].lead)
+            if (moves[i].lead)
                 no_questions(plan.value()[i]);
             else if (n % 10 == 0)
-                questions(plan.value()[i], moves.joints[i], motion_move_extrema, motion_move_first_time_at,
+                questions(plan.value()[i], moves[i], motion_move_extrema, motion_move_first_time_at,
                           motion_move_first_time_at_speed, motion_move_phases);
         }
     }
@@ -293,16 +309,16 @@ static motion::Joints from(const V &x, const V &zero, const V &one) {
 
 static void containers() {
     const motion::Joints expected = from<std::vector<double>>({.1, .2, .3}, {0, 0, 0}, {1, 1, 1});
-    CHECK(expected.count == 3 && expected[2].current.p == .3 && expected[2].limits.j_max == 1);
-    CHECK(same<motion_joints>(expected, from<std::array<double, 3>>({.1, .2, .3}, {}, {1, 1, 1})));
-    CHECK(same<motion_joints>(expected, from<Eigen::Vector3d>({.1, .2, .3}, {0, 0, 0}, {1, 1, 1})));
+    CHECK(expected.size() == 3 && expected[2].current.p == .3 && expected[2].limits.j_max == 1);
+    CHECK(same(expected, from<std::array<double, 3>>({.1, .2, .3}, {}, {1, 1, 1})));
+    CHECK(same(expected, from<Eigen::Vector3d>({.1, .2, .3}, {0, 0, 0}, {1, 1, 1})));
     Eigen::MatrixXd rows = Eigen::MatrixXd::Zero(3, 3);  // by columns, so that a row has a stride
     rows.row(0) << .1, .2, .3;
     rows.row(2) << 1, 1, 1;
     motion::Joints strided(3);
     strided.current(rows.row(0), rows.row(1), rows.row(1)).target(rows.row(1), rows.row(1), rows.row(1));
     strided.limits(rows.row(2), rows.row(2), rows.row(2));
-    CHECK(same<motion_joints>(expected, strided));
+    CHECK(same(expected, strided));
 
     const auto plan = motion::plan_joints(expected).value();
     std::vector<double> p(3), v(3), a(3);
@@ -321,15 +337,25 @@ static void containers() {
 
 // Written as a caller may write it: under AddressSanitizer a place that is not there, or an object that is gone, ends the test.
 static void memory() {
-    for (const std::size_t size : {std::size_t(32), std::size_t(33), std::size_t(40), (std::size_t(1) << 32) + 1}) {
+    for (const std::size_t size : {std::size_t(0), std::size_t(33), std::size_t(1000)}) {
         motion::Joints joints(size);
-        for (std::size_t i = 0; i < joints.count; i++) joints[i].mode = MOTION_INDEPENDENT;
-        CHECK(joints.count == (size == 32 ? 32 : 0));
+        for (std::size_t i = 0; i < joints.size(); i++) joints[i].mode = MOTION_INDEPENDENT;
+        CHECK(joints.size() == size);
     }
-    motion::Joints changed(3);
-    changed.count = 40;  // the field of C is open to the caller
     const std::vector<double> many(40, 1.), three(3, 1.);
-    CHECK(changed.limits(many, many, many).count == 0);
+    CHECK(motion::Joints(3).limits(many, many, many).size() == 0);
+
+    // A controller that is copied or moved has its own memory, and an answer is in that of the controller that gave it.
+    motion::Joints joints(3);
+    joints.limits(three, three, three).target(three, three, three);
+    motion::JointsController first = motion::JointsController::create(.001, 3).value();
+    const motion::JointsOutput output = first.update(joints).value();
+    motion::JointsController second = first;
+    const double p = output[2].state.p;
+    joints.current(output);
+    CHECK(second.update(joints).value()[2].state.p > p && output[2].state.p == p);
+    const motion::JointsController third = std::move(first);
+    CHECK(output[2].state.p == p);
 
     const auto &limited = motion::Joints(3).limits(three, three, three);
     const auto &aimed = motion::Joints(3).limits(three, three, three).target(three, three, three);
@@ -343,29 +369,44 @@ static void sizes() {
     CHECK(motion::plan_axes(motion::Axes(three, three, three, three, three)).ok());
     CHECK(motion::plan_axes(motion::Axes(three, three, three, two, three)).error() == Error::invalid_input);
     CHECK(motion::check_axes(motion::Axes(three, two, three, three, three)).rule == MOTION_RULE_JOINTS);
-    CHECK(motion::plan_axes(motion::Axes(many, many, many, many, many)).error() == Error::invalid_input);
+    CHECK(motion::plan_axes(motion::Axes(many, many, many, many, many)).value().size() == 33);
     CHECK(motion::plan_axes(motion::Axes(none, none, none, none, none)).error() == Error::invalid_input);
-    for (const std::size_t size : {std::size_t(0), std::size_t(33), (std::size_t(1) << 32) + 1})
-        CHECK(motion::plan_joints(motion::Joints(size)).error() == Error::invalid_input);
-    CHECK(motion::plan_joints(motion::Joints(33).limits(many, many, many)).error() == Error::invalid_input);
+    CHECK(motion::plan_joints(motion::Joints(0)).error() == Error::invalid_input);
+    CHECK(motion::plan_joints(motion::Joints(33).limits(many, many, many)).value().size() == 33);
+    CHECK(motion::JointsController::create(.001, 0).error() == Error::invalid_input);
+    motion::JointsController tight = motion::JointsController::create(.001, 2).value();  // more joints than it was made for
+    CHECK(tight.update(motion::Joints(3).limits(three, three, three)).error() == Error::invalid_input);
+    CHECK(tight.update(motion::Joints(0)).error() == Error::invalid_input && tight.update(motion::Joints(2).limits(two, two, two)).ok());
     motion::Joints joints(3);
     joints.limits(three, three, three);
     const auto plan = motion::plan_joints(joints).value();
     std::vector<double> p{7, 7, 7}, short_one{7, 7};
     CHECK(plan.sample(0, p, short_one, p).error() == Error::invalid_input && p[0] == 7 && short_one[0] == 7);
-    motion::JointsController controller = motion::JointsController::create(.001).value();
+    for (const std::size_t size : {std::size_t(64), std::size_t(65), std::size_t(100)}) {
+        motion::Joints several(size);
+        for (std::size_t i = 0; i < size; i++) several[i].target.p = double(i), several[i].limits = {1, 1, 1};
+        auto all = motion::plan_joints(several).value();
+        std::vector<double> sp(size, 7), sv(size, 7), sa(size, 7);
+        CHECK(all.sample(1, sp, sv, sa).ok());
+        for (std::size_t i = 0; i < size; i++) CHECK(same(motion::State{sp[i], sv[i], sa[i]}, all[i].sample(1).value()));
+        all.joints[size - 1].shared = 2;  // no motion
+        const std::vector<double> before = sp;
+        const auto broken = all.sample(2, sp, sv, sa);
+        CHECK(broken.error() == Error::invalid_input && broken.joint() == size - 1 && sp == before);
+    }
+    motion::JointsController controller = motion::JointsController::create(.001, 5).value();
     const auto output = controller.update(joints).value();
-    CHECK(output.count == 3 && output.states(short_one, p, p).error() == Error::invalid_input && p[0] == 7);
+    CHECK(output.size() == 3 && output.states(short_one, p, p).error() == Error::invalid_input && p[0] == 7);
     CHECK(controller.stop(motion::JointsLimits(two, two, two)).error() == Error::invalid_input);
     CHECK(controller.stop(motion::JointsLimits(three, two, three)).error() == Error::invalid_input);
     CHECK(controller.stop(motion::JointsLimits(many, many, many)).error() == Error::invalid_input);
     CHECK(controller.stop(motion::JointsLimits(three, three, three)).ok());
-    CHECK(controller.update(motion::Joints(0)).value().count == 3);  // a stop does not read its input
+    CHECK(controller.update(motion::Joints(0)).value().size() == 3);  // a stop does not read its input
     CHECK(controller.release().ok());
     motion::Joints fewer(2);
     fewer.limits(two, two, two);
     motion::Joints back = joints;  // the output for two joints is not one for three
-    CHECK(back.current(motion::JointsController::create(.001).value().update(fewer).value()).count == 0);
+    CHECK(back.current(controller.update(fewer).value()).size() == 0);
     CHECK(motion::plan_joints(back).error() == Error::invalid_input);
     joints.target(two, two, two).target(three, three, three);  // the wrong size is not forgotten
     CHECK(controller.update(joints).error() == Error::invalid_input);
@@ -429,9 +470,10 @@ static void loops() {
         joints.target(column(size, -1, 1), zero, zero).limits(one, four, jerk);
         joints[size - 1].mode = MOTION_INDEPENDENT;
         const motion::JointsLimits limits(one, std::vector<double>(size, 8.), std::vector<double>(size, 100.));
-        motion_joints_controller c;
-        CHECK(motion_joints_controller_init(&c, .004) == MOTION_OK);
-        motion::JointsController controller = motion::JointsController::create(.004).value();
+        motion_joints_head c;
+        std::vector<motion_joint_place> places(size);
+        CHECK(motion_joints_controller_init(&c, places.data(), size, .004) == MOTION_OK);
+        motion::JointsController controller = motion::JointsController::create(.004, size).value();
         for (int k = 0; k < 300; k++) {
             motion::Joint &last = joints[size - 1];
             if (chance(.02)) last.target.p = uniform(-1, 1);
@@ -439,36 +481,39 @@ static void loops() {
             if (chance(.02)) last.limits.v_max = -1;
             std::uint32_t joint = 0;
             if (k == 200) {
-                const std::uint32_t code = motion_joints_controller_stop(&c, &limits, &joint);
+                const std::uint32_t code = motion_joints_controller_stop(&c, places.data(), size, limits.limits.data(), size, &joint);
                 const auto stop = controller.stop(limits);
                 CHECK(std::uint32_t(stop.error()) == code && stop.joint() == joint && code == MOTION_OK);
             }
             if (k == 100) {  // one joint's limits are wrong, and the error names it
                 motion::JointsLimits wrong = limits;
                 wrong.limits[size / 2].a_max = -1;
-                const std::uint32_t code = motion_joints_controller_stop(&c, &wrong, &joint);
+                const std::uint32_t code = motion_joints_controller_stop(&c, places.data(), size, wrong.limits.data(), size, &joint);
                 const auto stop = controller.stop(wrong);
                 CHECK(code == MOTION_INVALID_INPUT && joint == size / 2);
                 CHECK(std::uint32_t(stop.error()) == code && stop.joint() == joint);
             }
             if (session % 2 == 1 && k % 60 == 30) {  // a minimum duration in whole cycles, and another cycle time on the way
                 const double other = k == 90 ? 0. : .004 + k * 1e-5;  // 0 is refused
-                CHECK(std::uint32_t(controller.set_cycle(other).error()) == motion_joints_controller_set_cycle(&c, other));
+                CHECK(std::uint32_t(controller.set_cycle(other).error()) == motion_joints_controller_set_cycle(&c, places.data(), size, other));
                 if (k != 90) joints.cycle = other;
                 joints.min_duration = 1.5;
             }
-            motion_joints_output o{};
-            const std::uint32_t code = motion_joints_controller_update(&c, &joints, &o, &joint);
+            std::vector<motion_output> o(size);
+            motion_joints_flags flags{};
+            const std::uint32_t code =
+                motion_joints_controller_update(&c, places.data(), size, joints.data(), size, &joints, o.data(), size, &flags, &joint);
             const auto output = controller.update(joints);
-            CHECK(agrees(output, code, o, joint));
+            CHECK(refuses(output, code, joint));
             last.limits.v_max = v_max;
             if (!output.ok()) continue;
-            CHECK(output.value().count == size);
+            CHECK(output.value().size() == size && same(output.value().joints, o.data(), size));
+            CHECK(output.value().finished == flags.finished && output.value().new_calculation == flags.new_calculation);
             std::vector<double> p(size), v(size), a(size);
             CHECK(output.value().states(p, v, a).ok());
             motion::Joints other = joints;
             joints.current(output.value());
-            CHECK(same<motion_joints>(joints, other.current(p, v, a)));
+            CHECK(same(joints, other.current(p, v, a)));
         }
     }
 }
@@ -481,7 +526,7 @@ static void no_allocation() {
     CHECK(allocations >= before + 1);  // the counter sees them
 
     motion::Controller one = motion::Controller::create(.001).value(), timed = one;
-    motion::JointsController several = motion::JointsController::create(.001).value();
+    motion::JointsController several = motion::JointsController::create(.001, 6).value();
     motion::Replanner replanner(.001);
     motion::Input input{MOTION_POSITION, {0, 0, 0}, {1, .1, .1}, {1, 4, 30}}, again = input, slow = input;
     std::vector<double> p(6), v(6), a(6), target(6, 1.), zero(6), unit(6, 1.), four(6, 4.), jerk(6, 30.);
@@ -521,7 +566,7 @@ static void float_settings() {
     motion::Joints requests(1);
     requests.target(target, zero, zero).limits(unit, four, thirty);
     const motion::JointsLimits limits(unit, four, thirty);
-    motion::JointsController several = motion::JointsController::create(.001).value();
+    motion::JointsController several = motion::JointsController::create(.001, 1).value();
     CHECK(several.update(requests).ok());
     const motion::Trajectories together = motion::plan_axes(axes).value();
     const motion::Moves moves = motion::plan_joints(requests).value();
@@ -544,7 +589,7 @@ static void float_settings() {
         const auto braked = motion::stop({0, .5, 0}, input.limits);
         const auto times = motion::shortest_times(axes);
         const auto planned = motion::plan_joints(requests);
-        const auto created_all = motion::JointsController::create(.001);
+        const auto created_all = motion::JointsController::create(.001, 1);
         const auto output_all = several.update(requests);
         const auto stopped_all = several.stop(limits);
         const auto cycle = controller.set_cycle(.002), cycle_all = several.set_cycle(.002), released = controller.release(), released_all = several.release();
@@ -571,7 +616,7 @@ static void float_settings() {
 
 int main() {
     static_assert(std::is_trivially_copyable_v<motion::Trajectory> && sizeof(motion::Trajectory) == sizeof(motion_trajectory));
-    static_assert(std::is_trivially_copyable_v<motion::Controller> && std::is_trivially_copyable_v<motion::JointsController>);
+    static_assert(std::is_trivially_copyable_v<motion::Controller>);
     one_joint();
     errors();
     float_settings();

@@ -1,0 +1,247 @@
+-- Lists of the caller's places, one at a time.
+from Prim.Native.Nat use suc, zero as nought
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, length, not, take, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌
+from Rattle.joint_loop.crate.proofs.Lists use set-here, set-there, some-at, some-inside, take-more, take-set
+from Rattle.joint_loop.specs use all-unchanged, asked, begun, group-stays, head-or, keeps, places, unchanged, vacant-place, woven
+from Rattle.joint_loop.specs.Places use Broken, Heard, Legible, Unheard, mapped, nexts, nows, or-vacant, replies, shown
+from Rattle.joint_loop.types use places-Place, several-Held
+from Rattle.joint_modes.specs use grouped
+from Rattle.joint_modes.types use joints-Joint
+from Rattle.outside_joints.types use motion-Motion
+from native.List use get_elem?, replicate, set
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+-- ---- The parts of the places.
+
+pub now-at : {S A : Type 0} (ps : List (places-Place S A)) (i : ℕ) (p : places-Place S A) → get_elem? ps i ≡ Some p → get_elem? (nows ps) i ≡ Some p.now
+now-at [] i p at = absurd (grind (at))
+now-at (q ∷ ps) nought p at = ap (λ x. Some x.now) (some-injective _ _ at)
+now-at (q ∷ ps) (suc i) p at = now-at ps i p at
+
+pub next-at : {S A : Type 0} (ps : List (places-Place S A)) (i : ℕ) (p : places-Place S A) → get_elem? ps i ≡ Some p → get_elem? (nexts ps) i ≡ Some p.next
+next-at [] i p at = absurd (grind (at))
+next-at (q ∷ ps) nought p at = ap (λ x. Some x.next) (some-injective _ _ at)
+next-at (q ∷ ps) (suc i) p at = next-at ps i p at
+
+pub nows-length : {S A : Type 0} (ps : List (places-Place S A)) → length (nows ps) ≡ length ps
+nows-length [] = refl
+nows-length (p ∷ ps) = ap suc (nows-length ps)
+
+pub nexts-length : {S A : Type 0} (ps : List (places-Place S A)) → length (nexts ps) ≡ length ps
+nexts-length [] = refl
+nexts-length (p ∷ ps) = ap suc (nexts-length ps)
+
+pub replies-length : {S A : Type 0} (ps : List (places-Place S A)) → length (replies ps) ≡ length ps
+replies-length [] = refl
+replies-length (p ∷ ps) = ap suc (replies-length ps)
+
+pub set-now : {S A : Type 0} (ps : List (places-Place S A)) (i : ℕ) (q : places-Place S A) → nows (set ps i q) ≡ set (nows ps) i q.now
+set-now [] nought q = refl
+set-now [] (suc i) q = refl
+set-now (p ∷ ps) nought q = refl
+set-now (p ∷ ps) (suc i) q = ap (λ xs. p.now ∷ xs) (set-now ps i q)
+
+pub set-next : {S A : Type 0} (ps : List (places-Place S A)) (i : ℕ) (q : places-Place S A) → nexts (set ps i q) ≡ set (nexts ps) i q.next
+set-next [] nought q = refl
+set-next [] (suc i) q = refl
+set-next (p ∷ ps) nought q = refl
+set-next (p ∷ ps) (suc i) q = ap (λ xs. p.next ∷ xs) (set-next ps i q)
+
+pub set-reply : {S A : Type 0} (ps : List (places-Place S A)) (i : ℕ) (q : places-Place S A) → replies (set ps i q) ≡ set (replies ps) i q.answer
+set-reply [] nought q = refl
+set-reply [] (suc i) q = refl
+set-reply (p ∷ ps) nought q = refl
+set-reply (p ∷ ps) (suc i) q = ap (λ xs. p.answer ∷ xs) (set-reply ps i q)
+
+pub length-set : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → length (set xs i x) ≡ length xs
+length-set [] nought x = refl
+length-set [] (suc i) x = refl
+length-set (y ∷ ys) nought x = refl
+length-set (y ∷ ys) (suc i) x = ap suc (length-set ys i x)
+
+-- Writing what is there changes nothing.
+pub set-same : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → set xs i x ≡ xs
+set-same [] nought x at = refl
+set-same [] (suc i) x at = refl
+set-same (y ∷ ys) nought x at = ap (λ z. z ∷ ys) (sym (some-injective _ _ at))
+set-same (y ∷ ys) (suc i) x at = ap (λ zs. y ∷ zs) (set-same ys i x at)
+
+-- One more element has come from xs, the others are still those of ys.
+pub handed : {A : Type 0} (xs ys : List A) (i : ℕ) (x : A) → length xs ≡ length ys → get_elem? xs i ≡ Some x
+    → set (take i xs ++ drop i ys) i x ≡ take (suc i) xs ++ drop (suc i) ys
+handed [] ys i x same at = absurd (grind (at))
+handed (y ∷ xs) [] i x same at = absurd (grind (same))
+handed (y ∷ xs) (z ∷ ys) nought x same at = ap (λ w. w ∷ ys) (sym (some-injective _ _ at))
+handed (y ∷ xs) (z ∷ ys) (suc i) x same at = ap (λ zs. y ∷ zs) (handed xs ys i x omega at)
+
+pub taken-at : {A : Type 0} (xs ys : List A) (n i : ℕ) → i < n → n ≤ length xs → get_elem? (take n xs ++ ys) i ≡ get_elem? xs i
+taken-at xs ys nought i less long = absurd omega
+taken-at [] ys (suc n) i less long = absurd omega
+taken-at (x ∷ xs) ys (suc n) nought less long = refl
+taken-at (x ∷ xs) ys (suc n) (suc i) less long = taken-at xs ys n i omega omega
+
+pub left-at : {A : Type 0} (xs ys : List A) (n i : ℕ) → n ≤ i → length xs ≡ length ys → get_elem? (take n xs ++ drop n ys) i ≡ get_elem? ys i
+left-at xs ys nought i least same = refl
+left-at [] [] (suc n) i least same = refl
+left-at [] (y ∷ ys) (suc n) i least same = absurd omega
+left-at (x ∷ xs) [] (suc n) i least same = absurd omega
+left-at (x ∷ xs) (y ∷ ys) (suc n) nought least same = absurd omega
+left-at (x ∷ xs) (y ∷ ys) (suc n) (suc i) least same = left-at xs ys n i omega omega
+
+pub left-drop : {A : Type 0} (xs ys : List A) (n : ℕ) → length xs ≡ length ys → drop n (take n xs ++ drop n ys) ≡ drop n ys
+left-drop xs ys nought same = refl
+left-drop [] [] (suc n) same = refl
+left-drop [] (y ∷ ys) (suc n) same = absurd omega
+left-drop (x ∷ xs) [] (suc n) same = absurd omega
+left-drop (x ∷ xs) (y ∷ ys) (suc n) same = left-drop xs ys n omega
+
+pub left-length : {A : Type 0} (xs ys : List A) (n : ℕ) → length xs ≡ length ys → length (take n xs ++ drop n ys) ≡ length ys
+left-length xs ys nought same = refl
+left-length [] [] (suc n) same = refl
+left-length [] (y ∷ ys) (suc n) same = absurd omega
+left-length (x ∷ xs) [] (suc n) same = absurd omega
+left-length (x ∷ xs) (y ∷ ys) (suc n) same = ap suc (left-length xs ys n omega)
+
+pub take-all : {A : Type 0} (xs : List A) (n : ℕ) → length xs ≤ n → take n xs ≡ xs
+take-all [] nought long = refl
+take-all [] (suc n) long = refl
+take-all (x ∷ xs) nought long = absurd omega
+take-all (x ∷ xs) (suc n) long = ap (λ ys. x ∷ ys) (take-all xs n omega)
+
+pub take-length : {A : Type 0} (xs : List A) (n : ℕ) → n ≤ length xs → length (take n xs) ≡ n
+take-length xs nought long = refl
+take-length [] (suc n) long = absurd omega
+take-length (x ∷ xs) (suc n) long = ap suc (take-length xs n omega)
+
+pub take-at : {A : Type 0} (xs : List A) (n i : ℕ) (x : A) → get_elem? (take n xs) i ≡ Some x → (i < n) × (get_elem? xs i ≡ Some x)
+take-at xs nought i x at = absurd (grind (at))
+take-at [] (suc n) i x at = absurd (grind (at))
+take-at (y ∷ xs) (suc n) nought x at = (omega, at)
+take-at (y ∷ xs) (suc n) (suc i) x at = let h = take-at xs n i x at in (omega only (h.0), h.1)
+
+pub end-of : {A : Type 0} (xs : List A) (x : A) → get_elem? (xs ++ [ x ]) (length xs) ≡ Some x
+end-of [] x = refl
+end-of (y ∷ xs) x = end-of xs x
+
+pub longer : {A : Type 0} (xs : List A) (x : A) → length (xs ++ [ x ]) ≡ suc (length xs)
+longer [] x = refl
+longer (y ∷ ys) x = ap suc (longer ys x)
+
+pub mapped-more : {A B : Type 0} (f : A → B) (xs : List A) (x : A) → mapped f (xs ++ [ x ]) ≡ mapped f xs ++ [ f x ]
+mapped-more f [] x = refl
+mapped-more f (y ∷ xs) x = ap (λ ys. f y ∷ ys) (mapped-more f xs x)
+
+-- ---- The motions that the places keep.
+
+pub shown-length : {S : Type 0} (kept : S → Option several-Held) (xs : List S) → length (shown kept xs) ≡ length xs
+shown-length kept [] = refl
+shown-length kept (x ∷ xs) = ap suc (shown-length kept xs)
+
+pub shown-at : {S : Type 0} (kept : S → Option several-Held) (xs : List S) (i : ℕ) (x : S) → get_elem? xs i ≡ Some x
+    → get_elem? (shown kept xs) i ≡ Some (or-vacant (kept x))
+shown-at kept [] i x at = absurd (grind (at))
+shown-at kept (y ∷ xs) nought x at = ap (λ z. Some (or-vacant (kept z))) (some-injective _ _ at)
+shown-at kept (y ∷ xs) (suc i) x at = shown-at kept xs i x at
+
+pub held-at : {S : Type 0} (kept : S → Option several-Held) (xs : List S) (i : ℕ) (x : S) (h : several-Held) → get_elem? xs i ≡ Some x
+    → kept x ≡ Some h → get_elem? (shown kept xs) i ≡ Some h
+held-at kept xs i x h at is = shown-at kept xs i x at ∙ ap (λ o. Some (or-vacant o)) is
+
+-- Equal places keep equal motions.
+pub shown-same : {S : Type 0} (kept : S → Option several-Held) (xs ys : List S) (i j : ℕ) → get_elem? xs i ≡ get_elem? ys j
+    → get_elem? (shown kept xs) i ≡ get_elem? (shown kept ys) j
+shown-same kept [] [] i j same = grind
+shown-same kept [] (y ∷ ys) i nought same = absurd (grind (same))
+shown-same kept [] (y ∷ ys) i (suc j) same = shown-same kept [] ys i j (grind (same))
+shown-same kept (x ∷ xs) [] nought j same = absurd (grind (same))
+shown-same kept (x ∷ xs) [] (suc i) j same = shown-same kept xs [] i j (grind (same))
+shown-same kept (x ∷ xs) (y ∷ ys) nought nought same = ap (λ z. Some (or-vacant (kept z))) (some-injective _ _ same)
+shown-same kept (x ∷ xs) (y ∷ ys) nought (suc j) same = shown-same kept (x ∷ xs) ys nought j same
+shown-same kept (x ∷ xs) (y ∷ ys) (suc i) j same = shown-same kept xs (y ∷ ys) i j same
+
+pub shown-all : {S : Type 0} (kept : S → Option several-Held) (h : several-Held) (xs : List S)
+    → ((i : ℕ) (x : S) → get_elem? xs i ≡ Some x → kept x ≡ Some h) → shown kept xs ≡ replicate (length xs) h
+unfolding replicate
+shown-all kept h [] all = refl
+shown-all kept h (x ∷ xs) all = ap₂ (λ y ys. y ∷ ys) (ap or-vacant (all nought x refl)) (shown-all kept h xs (λ i y at. all (suc i) y at))
+
+pub more-legible : {S : Type 0} (kept : S → Option several-Held) (n m : ℕ) (xs : List S) (x : S) (h : several-Held) → m ≡ suc n
+    → Legible kept n xs → get_elem? xs n ≡ Some x → kept x ≡ Some h → Legible kept m xs
+more-legible kept n m xs x h next all at is i y less at' =
+    let cases : (i < n) ⊎ (i ≡ n) = omega only (less, next) in
+    elim cases [
+      | inl before ↦ all i y before at'
+      | inr here ↦ (h, ap kept (some-injective _ _ (sym at' ∙ ap (get_elem? xs) here ∙ at)) ∙ is)
+    ]
+
+pub same-legible : {S : Type 0} (kept : S → Option several-Held) (n : ℕ) (xs ys : List S)
+    → ((i : ℕ) → i < n → get_elem? ys i ≡ get_elem? xs i) → Legible kept n xs → Legible kept n ys
+same-legible kept n xs ys same all i x less at = all i x less (sym (same i less) ∙ at)
+
+-- ---- The joints that the entries ask for.
+
+pub heard-length : {Q : Type 0} (asks : Q → Option joints-Joint) (qs : List Q) (js : List joints-Joint) → Heard asks qs js → length js ≡ length qs
+heard-length asks [] [] h = refl
+heard-length asks [] (j ∷ js) h = absurd h
+heard-length asks (q ∷ qs) [] h = absurd h
+heard-length asks (q ∷ qs) (j ∷ js) h = ap suc (heard-length asks qs js h.1)
+
+pub heard-at : {Q : Type 0} (asks : Q → Option joints-Joint) (qs : List Q) (js : List joints-Joint) (i : ℕ) (q : Q) → Heard asks qs js
+    → get_elem? qs i ≡ Some q → (j : joints-Joint) × (asks q ≡ Some j) × (get_elem? js i ≡ Some j)
+heard-at asks [] js i q h at = absurd (grind (at))
+heard-at asks (p ∷ qs) [] i q h at = absurd h
+heard-at asks (p ∷ qs) (j ∷ js) nought q h at = (j, ap asks (sym (some-injective _ _ at)) ∙ h.0, refl)
+heard-at asks (p ∷ qs) (j ∷ js) (suc i) q h at = heard-at asks qs js i q h.1 at
+
+pub all-heard : {Q : Type 0} (asks : Q → Option joints-Joint) (qs : List Q)
+    → ((i : ℕ) (q : Q) → get_elem? qs i ≡ Some q → (j : joints-Joint) × (asks q ≡ Some j)) → (js : List joints-Joint) × Heard asks qs js
+all-heard asks [] all = ([], tt)
+all-heard asks (q ∷ qs) all =
+    let first = all nought q refl in
+    let rest = all-heard asks qs (λ i p at. all (suc i) p at) in
+    (first.0 ∷ rest.0, (first.1, rest.1))
+
+pub heard-one : {Q : Type 0} (asks : Q → Option joints-Joint) (qs : List Q) (js ks : List joints-Joint) → Heard asks qs js → Heard asks qs ks → js ≡ ks
+heard-one asks [] [] [] h h' = refl
+heard-one asks [] (j ∷ js) ks h h' = absurd h
+heard-one asks [] [] (k ∷ ks) h h' = absurd h'
+heard-one asks (q ∷ qs) [] ks h h' = absurd h
+heard-one asks (q ∷ qs) (j ∷ js) [] h h' = absurd h'
+heard-one asks (q ∷ qs) (j ∷ js) (k ∷ ks) h h' = ap₂ (λ x xs. x ∷ xs) (some-injective _ _ (sym h.0 ∙ h'.0)) (heard-one asks qs js ks h.1 h'.1)
+
+-- ---- A calculation reads nothing of the places beyond the last joint.
+
+pub first-stay : (hs : List several-Held) (js : List joints-Joint) (n : ℕ) → length js ≤ n → group-stays (take n hs) js ≡ group-stays hs js
+first-stay hs [] n long = refl
+first-stay [] (j ∷ js) nought long = refl
+first-stay [] (j ∷ js) (suc n) long = refl
+first-stay (h ∷ hs) (j ∷ js) nought long = absurd omega
+first-stay (h ∷ hs) (j ∷ js) (suc n) long = ap (λ b. (not (grouped j) || unchanged h.joint j) && b) (first-stay hs js n omega)
+
+pub first-asked : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (n : ℕ) → length js ≤ n
+    → asked now group (take n hs) js ≡ asked now group hs js
+first-asked now group hs [] n long = refl
+first-asked now group [] (j ∷ js) nought long = refl
+first-asked now group [] (j ∷ js) (suc n) long = refl
+first-asked now group (h ∷ hs) (j ∷ js) nought long = absurd omega
+first-asked now group (h ∷ hs) (j ∷ js) (suc n) long = ap (λ xs. cond (keeps now group h j) [] [ j ] ++ xs) (first-asked now group hs js n omega)
+
+pub first-places : (now group : Bool) (m : ℕ) (hs : List several-Held) (js : List joints-Joint) (n : ℕ) → length js ≤ n
+    → places now group m (take n hs) js ≡ places now group m hs js
+first-places now group m hs [] n long = refl
+first-places now group m [] (j ∷ js) nought long = refl
+first-places now group m [] (j ∷ js) (suc n) long = refl
+first-places now group m (h ∷ hs) (j ∷ js) nought long = absurd omega
+first-places now group m (h ∷ hs) (j ∷ js) (suc n) long =
+    ap (λ xs. cond (keeps now group h j) [] [ m ] ++ xs) (first-places now group (m + 1) hs js n omega)
+
+pub first-woven : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (ms : List motion-Motion) (n : ℕ) → length js ≤ n
+    → woven now group (take n hs) js ms ≡ woven now group hs js ms
+first-woven now group hs [] ms n long = refl
+first-woven now group [] (j ∷ js) ms nought long = refl
+first-woven now group [] (j ∷ js) ms (suc n) long = refl
+first-woven now group (h ∷ hs) (j ∷ js) ms nought long = absurd omega
+first-woven now group (h ∷ hs) (j ∷ js) ms (suc n) long = ap (λ xs. cond (keeps now group h j) h (begun j (head-or h.motion ms)) ∷ xs) (first-woven now group hs js _ n omega)

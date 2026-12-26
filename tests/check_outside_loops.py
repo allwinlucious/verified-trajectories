@@ -166,7 +166,7 @@ def follow(rng, joints, met, several):
             require(isinstance(out, str) and isinstance(want, str) and str(out) == str(want), f"{out}, not {want}: {joints}, {timing}")
             met[f"refused: {out}"] += 1
             return
-        moves = [entry.motion for entry in loop._raw.held[:len(joints)]] if several else [loop._raw.motion]
+        moves = [place.now.motion for place in loop._places[:len(joints)]] if several else [loop._raw.motion]
         answers = out.joints if several else [out]
         if new:
             for move, trajectory in zip(moves, want):

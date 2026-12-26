@@ -5,7 +5,8 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
 use controller::control::{self, Controller, Output};
-use joint_loop::several;
+use joint_loop::places::Place;
+use joint_loop::several::{self, Held};
 use outside_joints::clock::sample as sample_motion;
 use joint_modes::joints::{Error as JointError, Joint, Mode};
 use joint_modes::motion::Motion;
@@ -258,7 +259,8 @@ fn part_of_way(from: f64, to: f64, k: usize) -> f64 {
 fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps: u64) {
     let grouped = part == "group" || part == "group-timed";
     let timing = if whole { Timing { least: 59.5 * cycle, whole } } else { LEAST_TIME };
-    let mut c = match several::controller(cycle) {
+    let mut places: [Place<Held, Output>; 3] = [several::place(); 3];
+    let mut c = match several::controller(&mut places, cycle) {
         Ok(c) => c,
         Err(fault) => {
             refused(id, part, joint_name(fault.error));
@@ -274,11 +276,11 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps:
             k += 1;
         }
     }
-    match several::update_timed(&mut c, &asked, &timing) {
-        Ok(out) => {
+    match several::update(&mut c, &mut places, &asked, false, &timing) {
+        Ok(_) => {
             let mut k = 0;
             while k < 3 {
-                asked[k].input.current = out.joints[k].state;
+                asked[k].input.current = places[k].answer.state;
                 k += 1;
             }
         }
@@ -293,7 +295,7 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps:
     while i < steps {
         if whole && i == steps / 2 {
             let from = before();
-            let changed = several::set_cycle(&mut c, 0.3 * cycle);
+            let changed = several::set_cycle(&mut c, &mut places, 0.3 * cycle);
             after(&mut m, from);
             if let Err(fault) = changed {
                 code = joint_name(fault.error);
@@ -301,7 +303,7 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps:
             }
         }
         let from = before();
-        let answer = several::update_timed(&mut c, &asked, &timing);
+        let answer = several::update(&mut c, &mut places, &asked, false, &timing);
         after(&mut m, from);
         match answer {
             Ok(out) => {
@@ -310,20 +312,20 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps:
                 }
                 let mut k = 0;
                 while k < 3 {
-                    let held = c.held[k];
+                    let held = places[k].now;
                     if let Motion::Shared(_) = held.motion.main {
                         let again = sample_motion(&held.motion, &held.clock, c.cycle, whole);
                         counted(&mut m, again.1, again.2, again.3);
                         match again.0 {
                             Ok(state) => {
-                                if !same_state(&state, &out.joints[k].state) {
+                                if !same_state(&state, &places[k].answer.state) {
                                     code = "differs";
                                 }
                             }
                             Err(_) => code = "differs",
                         }
                     }
-                    asked[k].input.current = out.joints[k].state;
+                    asked[k].input.current = places[k].answer.state;
                     k += 1;
                 }
             }

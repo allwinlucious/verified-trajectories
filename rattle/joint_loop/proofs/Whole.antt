@@ -1,0 +1,356 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Whole ⦃this_target : ThisTarget⦄ where
+
+-- From the places to whole controllers: what a calculation and a cycle over the caller's places are for the lists that they stand for.
+from Prim.Native.Nat use suc, zero as nought
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], drop, false, length, take, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌&&◌, ◌⊎◌
+from Rattle.controller.specs use Paced
+from Rattle.controller.types use control-Output, Following, Stopping
+from Rattle.joint_loop.crate.proofs.Goals use Cycled, arrived, limited, still-sound, within
+from Rattle.joint_loop.crate.proofs.Lists use in-front, woven-length
+from Rattle.joint_loop.crate.proofs.Memory use
+    first-asked, first-places, first-stay, first-woven, left-at, left-drop, left-length, nexts-length, nows-length, same-legible, shown-length, shown-same, take-all,
+    take-at, take-length, taken-at
+from Rattle.joint_loop.crate.proofs.Slow use Stored
+from Rattle.joint_loop.specs use
+    Arrived, Calculated, Controller, Each, First-leaves, Followed, Goes-at, Leaves-at, Limited, Output, Sound, Stepped, Uncalculated, Updates, UpdatedAs, Within,
+    asked, current, follows, placed, places, stays, unnamed, woven
+use Rattle.joint_loop.specs as L
+from Rattle.joint_loop.specs.Cycle use Did-at
+from Rattle.joint_loop.specs.Places use
+    Broken, Goes-on, Heard, Left, Legible, Plans, Refused, Serves, Told, Turns, mapped, nexts, nows, replies, seen, shown
+use Rattle.joint_loop.specs.Slices as One
+from Rattle.joint_loop.specs.Slices use made
+from Rattle.joint_loop.types use places-Place, several-Done, several-Head, several-Held
+from Rattle.joint_modes.specs.Timing use pace-of
+from Rattle.joint_modes.types use InvalidInput, joints-Fault, joints-Joint, timing-Timing
+from Rattle.outside_joints.specs.Timing use Each as Planned-each
+from Rattle.outside_joints.types use motion-Motion
+from native.List use get_elem?
+from std.Bool use Bool-discrete, false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+pub fault : (f : joints-Fault) → f.error ≡ InvalidInput → f.joint ≡ None → f ≡ unnamed
+fault f error joint i = record { error = error i; joint = joint i; }
+
+-- ---- A calculation.
+
+leaves-more : (δ : Float) (n i : ℕ) (hs rest : List several-Held) → n ≤ length hs → Leaves-at δ n hs i → Leaves-at δ n (hs ++ rest) i
+leaves-more δ n i hs rest long (m, h, last, less, less', at, at', leaves) =
+    (m, h, last, less, less', in-front hs rest i omega ∙ at, in-front hs rest m omega ∙ at', leaves)
+
+leaves-less : (δ : Float) (n i : ℕ) (hs rest : List several-Held) → n ≤ length hs → Leaves-at δ n (hs ++ rest) i → Leaves-at δ n hs i
+leaves-less δ n i hs rest long (m, h, last, less, less', at, at', leaves) =
+    (m, h, last, less, less', sym (in-front hs rest i omega) ∙ at, sym (in-front hs rest m omega) ∙ at', leaves)
+
+mod _ (c : several-Head) (hs : List several-Held) (js : List joints-Joint) (w : timing-Timing) (long : length js ≤ length hs) where
+
+  abbrev old : Controller
+  old = seen c hs
+
+  abbrev first : Controller
+  first = seen c (take (length js) hs)
+
+  same-stay : stays first js ≡ stays old js
+  same-stay = first-stay hs js (length js) omega
+
+  same-asked : asked (current first js w) (stays first js) first.held js ≡ asked (current old js w) (stays old js) old.held js
+  same-asked = first-asked _ _ hs js (length js) omega ∙ ap (λ g. asked (current old js w) g hs js) same-stay
+
+  lift-woven : (ws : List several-Held) → One.Woven first js w ws → L.Woven old js w (made c js w (ws ++ drop (length js) hs))
+  lift-woven ws (timely, (ms, planned, is)) =
+      (long, timely, (ms, subst (λ xs. Planned-each xs (pace-of w c.cycle) (Ok ms)) same-asked planned,
+        ap (λ xs. made c js w (xs ++ drop (length js) hs))
+          (is ∙ first-woven _ _ hs js ms (length js) omega ∙ ap (λ g. woven (current old js w) g hs js ms) same-stay)))
+
+  many : (ws : List several-Held) → One.Woven first js w ws → length ws ≡ length js
+  many ws (timely, (ms, planned, is)) =
+      ap length is ∙ woven-length _ _ (take (length js) hs) js ms
+        (subst (λ n. length js ≤ n) (sym (take-length hs (length js) long)) omega)
+
+  pub lift-calculated : (ws : List several-Held) → One.Calculates first js w (Ok ws) → Calculated old js w (made c js w (ws ++ drop (length js) hs))
+  lift-calculated ws (made', size, none) =
+      (lift-woven ws made', λ n bad. none n (leaves-less c.cycle (length js) n ws (drop (length js) hs) omega bad))
+
+  pub lift-uncalculated : (f : joints-Fault) → One.Calculates first js w (Err f) → Uncalculated old js w f
+  lift-uncalculated f (inl (not-timely, is)) = inl (inr not-timely, is)
+  lift-uncalculated f (inr (inl (g, planned, error, joint))) =
+      inr (inl (g, subst (λ xs. Planned-each xs (pace-of w c.cycle) (Err g)) same-asked planned, error,
+        joint ∙ ap (λ ns. placed ns g.joint)
+          (first-places _ _ 0 hs js (length js) omega ∙ ap (λ g. places (current old js w) g 0 hs js) same-stay)))
+  lift-uncalculated f (inr (inr (ws, n, made', error, joint, leaves))) =
+      inr (inr (made c js w (ws ++ drop (length js) hs), n, lift-woven ws made', error, joint,
+        leaves-more c.cycle (length js) n ws (drop (length js) hs) (omega only (many ws made')) leaves))
+
+  pub first-sound : Sound old → Sound first
+  first-sound (paced, keeps, slow) =
+      (paced, (λ n h less at. keeps n h less (take-at hs (length js) n h at).1),
+       λ n m h last less less' at at' w'. slow n m h last less less' (take-at hs (length js) n h at).1 (take-at hs (length js) m last at').1 w')
+
+  pub more-sound : (ws : List several-Held) → length ws ≡ length js → Sound (made c js w ws) → Sound (made c js w (ws ++ drop (length js) hs))
+  more-sound ws size (paced, keeps, slow) =
+      (paced, (λ n h less at. keeps n h less (sym (in-front ws _ n (omega only (less, size))) ∙ at)),
+       λ n m h last less less' at at' w'.
+         slow n m h last less less' (sym (in-front ws _ n (omega only (less, size))) ∙ at) (sym (in-front ws _ m (omega only (less', size))) ∙ at') w')
+
+-- What `plan` leaves, from the calculation over the first motions.
+pub planned : {S : Type 0} (kept : S → Option several-Held) (c : several-Head) (hs : List several-Held) (js : List joints-Joint) (w : timing-Timing) (next : List S)
+    → length js ≤ length hs → (r : Result (List several-Held) joints-Fault) → One.Calculates (seen c (take (length js) hs)) js w r
+    → (Sound (seen c (take (length js) hs)) → elim r [ Ok ws ↦ Sound (made c js w ws) | Err _ ↦ ⊤ ])
+    → (out : Result ⊤ joints-Fault)
+    → ((ws : List several-Held) × (r ≡ Ok ws) × (out ≡ Ok tt) × Legible kept (length ws) next
+       × ((i : ℕ) → i < length ws → get_elem? (shown kept next) i ≡ get_elem? ws i))
+      ⊎ ((f : joints-Fault) × (r ≡ Err f) × (out ≡ Err f))
+    → Plans kept (seen c hs) js w next out
+planned kept c hs js w next long r calculates sound out (inl (ws, r-is, out-is, legible, holds)) =
+    let ok : One.Calculates (seen c (take (length js) hs)) js w (Ok ws) = subst (One.Calculates (seen c (take (length js) hs)) js w) r-is calculates in
+    let safe : Sound (seen c (take (length js) hs)) → Sound (made c js w ws) =
+        subst (λ x. Sound (seen c (take (length js) hs)) → elim x [ Ok ws ↦ Sound (made c js w ws) | Err _ ↦ ⊤ ]) r-is sound in
+    subst (Plans kept (seen c hs) js w next) (sym out-is)
+      (made c js w (ws ++ drop (length js) hs), lift-calculated c hs js w long ws ok,
+       (λ s. more-sound c hs js w long ws ok.1 (safe (first-sound c hs js w long s))),
+       subst (λ n. Legible kept n next) ok.1 legible,
+       λ i less. holds i (omega only (less, ok.1)) ∙ sym (in-front ws (drop (length js) hs) i (omega only (less, ok.1))))
+planned kept c hs js w next long r calculates sound out (inr (f, r-is, out-is)) =
+    subst (Plans kept (seen c hs) js w next) (sym out-is)
+      (lift-uncalculated c hs js w long f (subst (One.Calculates (seen c (take (length js) hs)) js w) r-is calculates))
+
+-- ---- The places after `take_over`.
+
+mod _ {S : Type 0} (kept : S → Option several-Held) (n : ℕ) (olds next : List S) (room : n ≤ length olds) (long : length next ≡ length olds) where
+
+  pub over-less : (i : ℕ) → i < n → get_elem? (shown kept (take n next ++ drop n olds)) i ≡ get_elem? (shown kept next) i
+  over-less i less = shown-same kept (take n next ++ drop n olds) next i i (taken-at next (drop n olds) n i less (omega only (room, long)))
+
+  pub over-rest : (i : ℕ) → n ≤ i → get_elem? (shown kept (take n next ++ drop n olds)) i ≡ get_elem? (shown kept olds) i
+  over-rest i least = shown-same kept (take n next ++ drop n olds) olds i i (left-at next olds n i least long)
+
+  pub over-legible : Legible kept n next → Legible kept n (take n next ++ drop n olds)
+  over-legible = same-legible kept n next (take n next ++ drop n olds) (λ i less. taken-at next (drop n olds) n i less (omega only (room, long)))
+
+  -- The places in use keep motions, and the others are as they were.
+  pub over-left : (B : Type 0) (was new : several-Head) → new.size ≡ n → Legible kept was.size olds → Legible kept n next → (d : B)
+      → Left kept was olds new (take n next ++ drop n olds) (Ok d)
+  over-left B was new size before legible d =
+      (before, subst (λ m. Legible kept m (take n next ++ drop n olds)) (sym size) (over-legible legible), left-length next olds n long,
+       subst (λ m. drop m (take n next ++ drop n olds) ≡ drop m olds) (sym size) (left-drop next olds n long))
+
+-- ---- One cycle.
+
+goes : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option control-Output) (c : Option several-Held) → Did-at δ whole fresh a b c
+    → Goes-at δ whole fresh a b c
+goes δ whole fresh (Some h) (Some o) (Some next) d = d.0
+goes δ whole fresh None b c d = absurd d
+goes δ whole fresh (Some h) None c d = absurd d
+goes δ whole fresh (Some h) (Some o) None d = absurd d
+
+mod _ {S A : Type 0} (kept : S → Option several-Held) (told : control-Output → A) (b : several-Head) (H : List several-Held) (fresh : Bool)
+    (src next olds : List S) (out : List A) (room : b.size ≤ length olds) (long : length next ≡ length olds) (all : length H ≡ length olds)
+    (from : (i : ℕ) → i < b.size → get_elem? H i ≡ get_elem? (shown kept src) i)
+    (rest : (i : ℕ) → b.size ≤ i → get_elem? H i ≡ get_elem? (shown kept olds) i) where
+
+  -- What is held after the cycle.
+  abbrev pub after : List S
+  after = take b.size next ++ drop b.size olds
+
+  abbrev answer : List control-Output → Bool → Output
+  answer os fin = record { joints = os; finished = fin; new_calculation = fresh; }
+
+  -- Everything that the loop says of the cycle, when the places keep the motions ys and the answers zs, and c is the controller before the call.
+  abbrev pub Answered : Bool → Controller → List S → List A → Type 0
+  Answered fin c ys zs =
+      let new = seen b (shown kept ys) in
+      (os : List control-Output) × Followed (seen b H) fresh (Ok (answer os fin, new))
+      × (Sound c → Sound new) × Each new (Ok (answer os fin)) (Within b.cycle b.timing.whole)
+      × (Sound c → Each new (Ok (answer os fin)) (Limited new)) × (Sound c → Each new (Ok (answer os fin)) (Arrived new))
+      × (take (length os) zs ≡ mapped told os)
+
+  pub answered : (fin : Bool) (c : Controller) → Stored b.cycle → (Sound c → Sound (seen b H))
+      → Turns kept told b.cycle b.timing.whole fresh b.size src next out (Ok fin) → Answered fin c after out
+  answered fin c fit before (paced, some, _, _, (os, size, told-is, fin-is, did)) =
+      (os,
+       ((paced, some, omega only (room, all)), (λ i less. goes _ _ _ _ _ _ (cycled i less)),
+        (size, shown-length kept after ∙ left-length next olds b.size long ∙ sym all,
+         λ i least. shown-same kept after olds i i (left-at next olds b.size i least long) ∙ sym (rest i least)),
+        fin-is ∙ sym (ap L.all-finished (take-all os b.size (omega only (size)))), refl, refl, refl, refl, refl),
+       (λ sound. still-sound (seen b H) fresh os (shown kept after) fit cycled (before sound)),
+       within (seen b H) fresh os (shown kept after) cycled fin fresh,
+       (λ sound. limited (seen b H) fresh os (shown kept after) fit cycled (before sound) fin fresh),
+       (λ sound. arrived (seen b H) fresh os (shown kept after) cycled (before sound) fin fresh),
+       ap (λ n. take n out) size ∙ told-is)
+    where
+      cycled : Cycled (seen b H) fresh os (shown kept after)
+      cycled i less =
+          subst₂ (λ x y. Did-at b.cycle b.timing.whole fresh x (get_elem? os i) y) (sym (from i less))
+            (sym (shown-same kept after next i i (taken-at next (drop b.size olds) b.size i less (omega only (room, long))))) (did i less)
+
+  -- Why there is none.
+  pub unanswered : (f : joints-Fault) → Turns kept told b.cycle b.timing.whole fresh b.size src next out (Err f)
+      → Followed (seen b H) fresh (Err f) ⊎ (Broken kept b.size src × (f ≡ unnamed))
+  unanswered f (error, inl (joint, inl unusable)) = inl (error, inl (joint, λ usable. unusable (usable.0, usable.1)))
+  unanswered f (error, inl (joint, inr broken)) = inr (broken, fault f error joint)
+  unanswered f (error, inr (i, h, joint, less, at, halted)) = inl (error, inr (i, h, joint, less, from i less ∙ at, halted))
+
+-- ---- A whole call.
+
+-- What the program makes of the cycle: it takes `next` over with the head b, or gives the error and leaves the head c.
+abbrev pub Taken : {S A : Type 0} → Bool → List (places-Place S A) → List (places-Place S A) → several-Head → several-Head → several-Head
+    → Result Bool joints-Fault → Result several-Done joints-Fault → Type 0
+Taken fresh ps ps' c b new r value =
+    ((fin : Bool) × (r ≡ Ok fin) × (nows ps' ≡ take b.size (nexts ps) ++ drop b.size (nows ps)) × (replies ps' ≡ replies ps)
+      × (new ≡ b) × (value ≡ Ok (record { finished = fin; new_calculation = fresh; })))
+    ⊎ ((f : joints-Fault) × (r ≡ Err f) × (nows ps' ≡ nows ps) × (new ≡ c) × (value ≡ Err f))
+
+-- Motions in front of the places that are left.
+pub front-length : {X : Type 0} (ws hs : List X) (n : ℕ) → length ws ≡ n → n ≤ length hs → length (ws ++ drop n hs) ≡ length hs
+front-length [] hs nought size long = refl
+front-length [] hs (suc n) size long = absurd omega
+front-length (w ∷ ws) hs nought size long = absurd omega
+front-length (w ∷ ws) [] (suc n) size long = absurd omega
+front-length (w ∷ ws) (h ∷ hs) (suc n) size long = ap suc (front-length ws hs n omega omega)
+
+pub past-front : {X : Type 0} (ws hs : List X) (n i : ℕ) → length ws ≡ n → n ≤ length hs → n ≤ i → get_elem? (ws ++ drop n hs) i ≡ get_elem? hs i
+past-front [] hs nought i size long least = refl
+past-front [] hs (suc n) i size long least = absurd omega
+past-front (w ∷ ws) hs nought i size long least = absurd omega
+past-front (w ∷ ws) [] (suc n) i size long least = absurd omega
+past-front (w ∷ ws) (h ∷ hs) (suc n) nought size long least = absurd omega
+past-front (w ∷ ws) (h ∷ hs) (suc n) (suc i) size long least = past-front ws hs n i omega omega omega
+
+mod _ {S A Q : Type 0} (kept : S → Option several-Held) (told : control-Output → A) (asks : Q → Option joints-Joint)
+    (c : several-Head) (ps : List (places-Place S A)) (qs : List Q) (w : timing-Timing) where
+
+  abbrev pub held : List several-Held
+  held = shown kept (nows ps)
+
+  -- An error of the loop.
+  pub failed : (f : joints-Fault) (ps' : List (places-Place S A)) → nows ps' ≡ nows ps → Goes-on asks (seen c held) qs w (seen c held) (Err f)
+      → Serves kept told asks c ps qs w c ps' (Err f)
+  failed f ps' same on =
+      let left : seen c (shown kept (nows ps')) ≡ seen c held = ap (λ xs. seen c (shown kept xs)) same in
+      inr (Err f, subst (λ x. Goes-on asks (seen c held) qs w x (Err f)) (sym left) on, (λ sound. subst Sound (sym left) sound), tt, (λ _. tt),
+           (λ _. tt), refl)
+
+  length-of : (ps1 : List (places-Place S A)) → length ps1 ≡ length ps → length (nexts ps1) ≡ length (nows ps)
+  length-of ps1 long = nexts-length ps1 ∙ long ∙ sym (nows-length ps)
+
+  -- Nothing is planned: every joint goes on.
+  pub went-on : c.size ≤ length ps → Stored c.cycle
+      → ((new : Controller) (r : Result Output joints-Fault) → Stepped (seen c held) (seen c held) false new r → Goes-on asks (seen c held) qs w new r)
+      → (ps1 ps2 : List (places-Place S A)) → nows ps1 ≡ nows ps → length ps1 ≡ length ps
+      → (r : Result Bool joints-Fault) (value : Result several-Done joints-Fault) (new : several-Head)
+      → Turns kept told c.cycle c.timing.whole false c.size (nows ps) (nexts ps1) (replies ps1) r → Taken false ps1 ps2 c c new r value
+      → Serves kept told asks c ps qs w new ps2 value × Left kept c (nows ps) new (nows ps2) value
+  went-on room fit up ps1 ps2 same long r value new turns (inl (fin, r-is, nows-is, replies-is, new-is, value-is)) =
+      let size : c.size ≤ length (nows ps) = subst (λ n. c.size ≤ n) (sym (nows-length ps)) room in
+      let length-1 = length-of ps1 long in
+      let is : nows ps2 ≡ take c.size (nexts ps1) ++ drop c.size (nows ps) = nows-is ∙ ap (λ xs. take c.size (nexts ps1) ++ drop c.size xs) same in
+      let ok : Turns kept told c.cycle c.timing.whole false c.size (nows ps) (nexts ps1) (replies ps1) (Ok fin) =
+          subst (Turns kept told c.cycle c.timing.whole false c.size (nows ps) (nexts ps1) (replies ps1)) r-is turns in
+      let a : Answered kept told c held false (nows ps) (nexts ps1) (nows ps) (replies ps1) size length-1 (shown-length kept (nows ps)) (λ i less. refl)
+            (λ i least. refl) fin (seen c held) (nows ps2) (replies ps2) =
+          subst₂ (Answered kept told c held false (nows ps) (nexts ps1) (nows ps) (replies ps1) size length-1 (shown-length kept (nows ps)) (λ i less. refl)
+              (λ i least. refl) fin (seen c held)) (sym is) (sym replies-is)
+            (answered kept told c held false (nows ps) (nexts ps1) (nows ps) (replies ps1) size length-1 (shown-length kept (nows ps)) (λ i less. refl)
+              (λ i least. refl) fin (seen c held) fit (λ sound. sound) ok) in
+      subst₂ (λ x y. Serves kept told asks c ps qs w x ps2 y × Left kept c (nows ps) x (nows ps2) y) (sym new-is) (sym value-is)
+        (inr (Ok (record { joints = a.0; finished = fin; new_calculation = false; }), up _ _ a.1, a.2, a.3, a.4, a.5, (a.6, refl, refl)),
+         subst (λ xs. Left {B = several-Done} kept c (nows ps) c xs (Ok (record { finished = fin; new_calculation = false; }))) (sym is)
+           (over-left kept c.size (nows ps) (nexts ps1) size length-1 several-Done c c refl ok.2 ok.3 (record { finished = fin; new_calculation = false; })))
+  went-on room fit up ps1 ps2 same long r value new turns (inr (f, r-is, nows-is, new-is, value-is)) =
+      let size : c.size ≤ length (nows ps) = subst (λ n. c.size ≤ n) (sym (nows-length ps)) room in
+      subst₂ (λ x y. Serves kept told asks c ps qs w x ps2 y × Left kept c (nows ps) x (nows ps2) y) (sym new-is) (sym value-is)
+        (elim (unanswered kept told c held false (nows ps) (nexts ps1) (nows ps) (replies ps1) size (length-of ps1 long)
+                (shown-length kept (nows ps)) (λ i less. refl) (λ i least. refl) f
+                (subst (Turns kept told c.cycle c.timing.whole false c.size (nows ps) (nexts ps1) (replies ps1)) r-is turns)) [
+           | inl halted ↦ failed f ps2 (nows-is ∙ same) (up _ (Err f) (halted, refl))
+           | inr bad ↦ inl (f, refl, inl (inr bad.0, bad.1))
+         ],
+         (refl, nows-is ∙ same))
+
+  -- Some joints are planned, and all of them have their first or next cycle.
+  pub went-anew : (js : List joints-Joint) → Heard asks qs js → c.mode ≢ Stopping → follows (seen c held) js w ≡ false → c.size ≤ length ps → Stored c.cycle
+      → Legible kept c.size (nows ps)
+      → (ps1 ps2 ps3 : List (places-Place S A)) → Plans kept (seen c held) js w (nexts ps1) (Ok tt) → nows ps2 ≡ nows ps → length ps2 ≡ length ps
+      → (r : Result Bool joints-Fault) (value : Result several-Done joints-Fault) (new : several-Head)
+      → Turns kept told c.cycle w.whole true (length js) (nexts ps1) (nexts ps2) (replies ps2) r
+      → Taken true ps2 ps3 c (record { cycle = c.cycle; mode = Following; timing = w; size = length js; }) new r value
+      → Serves kept told asks c ps qs w new ps3 value × Left kept c (nows ps) new (nows ps3) value
+  went-anew js heard awake not-follows room fit before ps1 ps2 ps3 (base, calculated, sound, legible, holds) same long r value new turns taken =
+      go r value new turns taken
+    where
+      b : several-Head
+      b = record { cycle = c.cycle; mode = Following; timing = w; size = length js; }
+
+      ms : List motion-Motion
+      ms = calculated.0.2.0
+
+      ws : List several-Held
+      ws = woven (current (seen c held) js w) (stays (seen c held) js) held js ms
+
+      fits : length js ≤ length held
+      fits = calculated.0.0
+
+      size : length js ≤ length (nows ps)
+      size = subst (λ n. length js ≤ n) (shown-length kept (nows ps)) fits
+
+      many : length ws ≡ length js
+      many = woven-length _ _ held js ms fits
+
+      held-is : base.held ≡ ws ++ drop (length js) held
+      held-is = ap (λ x. x.held) calculated.0.2.2
+
+      base-is : record { cycle = c.cycle; mode = Following; timing = w; size = length js; held = base.held; } ≡ base
+      base-is = ap (λ x. seen (record { cycle = c.cycle; mode = Following; timing = w; size = length js; }) x.held) calculated.0.2.2 ∙ sym calculated.0.2.2
+
+      all : length base.held ≡ length (nows ps)
+      all = ap length held-is ∙ front-length ws held (length js) many fits ∙ shown-length kept (nows ps)
+
+      from : (i : ℕ) → i < length js → get_elem? base.held i ≡ get_elem? (shown kept (nexts ps1)) i
+      from i less = sym (holds i less)
+
+      rest : (i : ℕ) → length js ≤ i → get_elem? base.held i ≡ get_elem? held i
+      rest i least = ap (λ xs. get_elem? xs i) held-is ∙ past-front ws held (length js) i many fits least
+
+      up : (x : Controller) (o : Result Output joints-Fault) → Stepped (seen c held) base true x o → Goes-on asks (seen c held) qs w x o
+      up x o step =
+          inl (awake, (js, heard, inr (subst (λ n. c.size ≤ n) (sym (shown-length kept (nows ps) ∙ nows-length ps)) room,
+            subst (λ f. UpdatedAs f (seen c held) js w x o) (sym not-follows) (inl (base, calculated, step)))))
+
+      go : (r : Result Bool joints-Fault) (value : Result several-Done joints-Fault) (new : several-Head)
+          → Turns kept told c.cycle w.whole true (length js) (nexts ps1) (nexts ps2) (replies ps2) r
+          → Taken true ps2 ps3 c (record { cycle = c.cycle; mode = Following; timing = w; size = length js; }) new r value
+          → Serves kept told asks c ps qs w new ps3 value × Left kept c (nows ps) new (nows ps3) value
+      go r value new turns (inl (fin, r-is, nows-is, replies-is, new-is, value-is)) =
+          let is : nows ps3 ≡ take (length js) (nexts ps2) ++ drop (length js) (nows ps) =
+              nows-is ∙ ap (λ xs. take (length js) (nexts ps2) ++ drop (length js) xs) same in
+          let ok : Turns kept told c.cycle w.whole true (length js) (nexts ps1) (nexts ps2) (replies ps2) (Ok fin) =
+              subst (Turns kept told c.cycle w.whole true (length js) (nexts ps1) (nexts ps2) (replies ps2)) r-is turns in
+          let a : Answered kept told b base.held true (nexts ps1) (nexts ps2) (nows ps) (replies ps2) size (length-of ps2 long) all from rest fin
+                (seen c held) (nows ps3) (replies ps3) =
+              subst₂ (Answered kept told b base.held true (nexts ps1) (nexts ps2) (nows ps) (replies ps2) size (length-of ps2 long) all from rest fin
+                  (seen c held)) (sym is) (sym replies-is)
+                (answered kept told b base.held true (nexts ps1) (nexts ps2) (nows ps) (replies ps2) size (length-of ps2 long) all from rest fin
+                  (seen c held) fit (λ s. subst Sound (sym base-is) (sound s)) ok) in
+          subst₂ (λ x y. Serves kept told asks c ps qs w x ps3 y × Left kept c (nows ps) x (nows ps3) y) (sym new-is) (sym value-is)
+            (inr (Ok (record { joints = a.0; finished = fin; new_calculation = true; }),
+                  up _ _ (subst (λ x. Followed x true (Ok (record { joints = a.0; finished = fin; new_calculation = true; }, seen b (shown kept (nows ps3)))))
+                    base-is a.1),
+                  a.2, a.3, a.4, a.5, (a.6, refl, refl)),
+             subst (λ xs. Left {B = several-Done} kept c (nows ps) b xs (Ok (record { finished = fin; new_calculation = true; }))) (sym is)
+               (over-left kept (length js) (nows ps) (nexts ps2) size (length-of ps2 long) several-Done c b refl before ok.3 (record { finished = fin; new_calculation = true; })))
+      go r value new turns (inr (f, r-is, nows-is, new-is, value-is)) =
+          subst₂ (λ x y. Serves kept told asks c ps qs w x ps3 y × Left kept c (nows ps) x (nows ps3) y) (sym new-is) (sym value-is)
+            (elim (unanswered kept told b base.held true (nexts ps1) (nexts ps2) (nows ps) (replies ps2) size (length-of ps2 long) all from rest f
+                    (subst (Turns kept told c.cycle w.whole true (length js) (nexts ps1) (nexts ps2) (replies ps2)) r-is turns)) [
+               | inl halted ↦ failed f ps3 (nows-is ∙ same) (up _ (Err f) (subst (λ x. Followed x true (Err f)) base-is halted, refl))
+               | inr bad ↦ absurd (broken bad.0)
+             ],
+             (refl, nows-is ∙ same))
+        where
+          broken : Broken kept (length js) (nexts ps1) → ⊥
+          broken (i, x, less, at, none) = let l = legible i x less at in absurd (grind (sym none ∙ l.1))

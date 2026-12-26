@@ -22,6 +22,20 @@
 using Clock = std::chrono::steady_clock;
 using Plan = decltype(&motion_plan_joints);
 
+constexpr uint32_t MOST = 32;  // joints of a group here
+struct Group {
+    uint32_t count;
+    motion_joints_settings settings;
+    motion_joint joints[MOST];
+};
+struct Moves {
+    uint64_t cycles;
+    motion_move joints[MOST];
+};
+static uint32_t call(Plan plan, const Group &g, Moves &out, uint32_t &joint) {
+    return plan(g.joints, g.count, &g.settings, out.joints, g.count, &out.cycles, &joint);
+}
+
 static std::mt19937_64 source(1);
 static double uniform(double a, double b) { return a + (b - a) * ((source() >> 11) * 0x1p-53); }
 
@@ -33,7 +47,7 @@ static motion_state state(const motion_limits &l) {
     return {uniform(-3, 3), v, a};
 }
 
-static void group(motion_joints &g, uint32_t n) {
+static void group(Group &g, uint32_t n) {
     g = {};
     g.count = n;
     for (uint32_t i = 0; i < n; i++) {
@@ -63,7 +77,7 @@ static motion_state limited(const motion_limits &l) {
 
 // The first joint can only go on with the acceleration that it has, 0 or not, so it has one duration, and the group takes it. All its numbers are
 // short binary fractions, since its motion has to be exact. Some of the others can only go on too, for any time.
-static void cruise(motion_joints &g) {
+static void cruise(Group &g) {
     motion_joint &q = g.joints[0];
     const double t = 2 + source() % 7 + (source() % 8) / 8.0, a = source() % 2 ? (1 + source() % 4) / 16.0 : 0;
     const double v = (1 + source() % 16) / 16.0, sign = source() % 2 ? 1 : -1;
@@ -81,7 +95,7 @@ static void cruise(motion_joints &g) {
     }
 }
 
-static void special(motion_joints &g, uint32_t n, Kind kind) {
+static void special(Group &g, uint32_t n, Kind kind) {
     group(g, n);
     const bool odd = uniform(0, 1) < 0.1;  // such a group may hold what is refused in a group
     for (uint32_t i = 0; i < n; i++) {
@@ -121,8 +135,8 @@ static void special(motion_joints &g, uint32_t n, Kind kind) {
             q.current.a = q.target.a = 0;
         }
     const double wish = uniform(0, 1);
-    if (wish < 0.2) g.min_duration = uniform(0, 5);
-    else if (wish < 0.4) g.cycle = 0.004;
+    if (wish < 0.2) g.settings.min_duration = uniform(0, 5);
+    else if (wish < 0.4) g.settings.cycle = 0.004;
 }
 
 int main(int argc, char **argv) {
@@ -136,8 +150,8 @@ int main(int argc, char **argv) {
         plans.push_back(reinterpret_cast<Plan>(dlsym(library, "motion_plan_joints")));
         if (!plans.back()) { std::fprintf(stderr, "%s has no motion_plan_joints\n", argv[i]); return 2; }
     }
-    auto in = std::make_unique<motion_joints>();
-    auto out = std::make_unique<motion_moves[]>(plans.size());
+    auto in = std::make_unique<Group>();
+    auto out = std::make_unique<Moves[]>(plans.size());
     int different = 0, refused = 0, compared = 0;
     auto run = [&](uint32_t n, std::vector<double> *us) {
         group(*in, n);
@@ -146,7 +160,7 @@ int main(int argc, char **argv) {
                 std::memset(&out[k], 0, sizeof out[k]);
                 uint32_t joint;
                 auto start = Clock::now();
-                uint32_t code = plans[k](in.get(), &out[k], &joint);
+                uint32_t code = call(plans[k], *in, out[k], joint);
                 auto end = Clock::now();
                 if (us) us[k].push_back(std::chrono::duration<double, std::micro>(end - start).count());
                 if (r == 0 && k == 0) refused += code != MOTION_OK, compared++;
@@ -183,9 +197,9 @@ int main(int argc, char **argv) {
             if (again) {  // the rounded states on the way, to the same targets, all of them in motion
                 for (uint32_t k = 0; k < n; k++)
                     if (in->joints[k].target.v == 0 && in->joints[k].limits.v_max > 0) in->joints[k].target = limited(in->joints[k].limits);
-                in->min_duration = in->cycle = 0;
+                in->settings = {0, 0};
                 double seconds;
-                if (plans[0](in.get(), &out[0], &joint[0]) != MOTION_OK || length(&out[0].joints[0], &seconds) != MOTION_OK) continue;
+                if (call(plans[0], *in, out[0], joint[0]) != MOTION_OK || length(&out[0].joints[0], &seconds) != MOTION_OK) continue;
                 const double t = seconds * uniform(0.05, 0.95);
                 bool read = true;
                 for (uint32_t k = 0; k < n; k++) read = sample(&out[0].joints[k], t, &in->joints[k].current) == MOTION_OK && read;
@@ -193,7 +207,7 @@ int main(int argc, char **argv) {
             }
             for (int k = 0; k < 2; k++) {
                 std::memset(&out[k], 0, sizeof out[k]);
-                code[k] = plans[k](in.get(), &out[k], &joint[k]);
+                code[k] = call(plans[k], *in, out[k], joint[k]);
             }
             unequal += code[0] != code[1] || joint[0] != joint[1] || std::memcmp(&out[0], &out[1], sizeof out[0]) != 0;
             answered += code[0] == MOTION_OK;

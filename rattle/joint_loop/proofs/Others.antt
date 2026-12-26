@@ -1,0 +1,381 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Others ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/several.rt about the other calls: `set_cycle` and `protective_stop`.
+from Prim.Native.Nat use suc, zero as nought
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], drop, false, length, take, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
+from Rattle.controller.specs use Paced
+from Rattle.controller.types use control-Mode, Following, Idle, Released, Stopping
+from Rattle.joint_loop.crate.needs use
+    several-set_cycle-returns-then-not-paced-goal, several-set_cycle-returns-then-cycle-cycle-goal, several-set_cycle-returns-in-None-goal,
+    several-set_cycle-turned-requires-goal, several-set_cycle-returns-in-None-2-goal, several-set_cycle-loop-i-preserved-goal,
+    several-set_cycle-returns-goal, several-set_cycle-returns-clause-left-goal,
+    several-protective_stop-returns-then-len-size-goal, several-protective_stop-returns-in-None-goal, several-protective_stop-returns-in-Err-goal,
+    several-protective_stop-loop-i-preserved-goal, several-protective_stop-returns-goal, several-protective_stop-returns-clause-left-goal
+from Rattle.joint_loop.crate.proofs.Goals use braked, stop-of, stop-of-braking, turned-sound
+from Rattle.joint_loop.crate.proofs.Lists use set-here, set-there, some-inside
+from Rattle.joint_loop.crate.proofs.Memory use
+    held-at, length-set, more-legible, nexts-length, now-at, nows-length, same-legible, set-next, set-now, set-same, shown-length, shown-same
+from Rattle.joint_loop.crate.proofs.Single use Braking-to, Settled, awake, idle, parts, refused-one, stopped-one
+from Rattle.joint_loop.crate.proofs.Slow use fine
+from Rattle.joint_loop.crate.proofs.Whole use over-left, over-less, over-rest
+from Rattle.joint_loop.specs use
+    All-turned, Brakes-at, Controller, Keeps, Sound, Stoppable, Stopped, Straight, Turns-at, braking, turned, unnamed
+from Rattle.joint_loop.specs.Places use Broken, Cycles, Halts, Left, Legible, nexts, nows, seen, shown
+from Rattle.joint_loop.types use places-Place, several-Head, several-Held
+from Rattle.joint_modes.specs use passed-on, watched
+from Rattle.joint_modes.specs.Clock use Turned
+from Rattle.joint_modes.types use Independent, Own, joints-Fault
+from Rattle.motion.specs.Stop use halt
+from Rattle.motion.types use input-Error, input-Limits
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Motion
+from native.List use get_elem?, set
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+roomy : {S A : Type 0} (kept : S → Option several-Held) (ps : List (places-Place S A)) (n : ℕ) → n ≤ length ps → n ≤ length (shown kept (nows ps))
+roomy kept ps n room = subst (λ m. n ≤ m) (sym (shown-length kept (nows ps) ∙ nows-length ps)) room
+
+rooms : {S A : Type 0} (kept : S → Option several-Held) (ps : List (places-Place S A)) (n : ℕ) → n ≤ length (shown kept (nows ps)) → n ≤ length ps
+rooms kept ps n room = subst (λ m. n ≤ m) (shown-length kept (nows ps) ∙ nows-length ps) room
+
+-- The controller that a call leaves is the one before it.
+same-seen : {S A : Type 0} (kept : S → Option several-Held) (c c' : several-Head) (ps ps' : List (places-Place S A)) → c' ≡ c → nows ps' ≡ nows ps
+    → seen c' (shown kept (nows ps')) ≡ seen c (shown kept (nows ps))
+same-seen kept c c' ps ps' head places = ap₂ (λ h xs. seen h (shown kept xs)) head places
+
+-- One place after `next` of place i is written.
+mod _ {S A : Type 0} (kept : S → Option several-Held) (ps : List (places-Place S A)) (i : ℕ) (p : places-Place S A) (x : S) (at : get_elem? ps i ≡ Some p) where
+
+  abbrev z : places-Place S A
+  z = record { now = p.now; next = x; answer = p.answer; }
+
+  wrote-now : nows (set ps i z) ≡ nows ps
+  wrote-now = set-now ps i z ∙ set-same (nows ps) i p.now (now-at ps i p at)
+
+  wrote-here : get_elem? (nexts (set ps i z)) i ≡ Some x
+  wrote-here =
+      ap (λ xs. get_elem? xs i) (set-next ps i z)
+      ∙ set-here (nexts ps) i x (subst (λ n. i < n) (sym (nexts-length ps)) (some-inside ps i p at))
+
+  wrote-there : (n : ℕ) → n ≢ i → get_elem? (nexts (set ps i z)) n ≡ get_elem? (nexts ps) n
+  wrote-there n other = ap (λ xs. get_elem? xs n) (set-next ps i z) ∙ set-there (nexts ps) i n x other
+
+  wrote-legible : (m : ℕ) (h : several-Held) → m ≡ suc i → kept x ≡ Some h → Legible kept i (nexts ps) → Legible kept m (nexts (set ps i z))
+  wrote-legible m h next is legible =
+      more-legible kept i m _ x h next (same-legible kept i (nexts ps) _ (λ n less. wrote-there n (omega only (less))) legible) wrote-here is
+
+  -- What holds of every place before i holds of i too.
+  wrote-shown : (P : ℕ → Option several-Held → Type 1) (m : ℕ) (h : several-Held) → m ≡ suc i → kept x ≡ Some h
+      → ((n : ℕ) → n < i → P n (get_elem? (shown kept (nexts ps)) n)) → P i (Some h)
+      → (n : ℕ) → n < m → P n (get_elem? (shown kept (nexts (set ps i z))) n)
+  wrote-shown P m h next is before one n less =
+      let cases : (n < i) ⊎ (n ≡ i) = omega only (less, next) in
+      elim cases [
+        | inl first ↦ subst (P n) (sym (shown-same kept _ (nexts ps) n n (wrote-there n (omega only (first))))) (before n first)
+        | inr last ↦
+          subst (λ n. P n (get_elem? (shown kept (nexts (set ps i z))) n)) (sym last) (subst (P i) (sym (held-at kept _ i x h wrote-here is)) one)
+      ]
+
+-- ---- Another cycle time.
+
+pub several-set_cycle-returns-then-not-paced {𝓁} : several-set_cycle-returns-then-not-paced-goal {𝓁}
+several-set_cycle-returns-then-not-paced g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let same = same-seen kept c k.args.head.new ps k.args.places.new k.end-head (ap nows k.end-places) in
+    let bad : ¬ (Paced k.args.cycle × Paced c.cycle × (c.size ≤ length (shown kept (nows ps)))) =
+        λ (a, b, room). elim k.after-if-size-len-2.branch [
+          | inl y ↦ elim y.after-if-size-len-3.branch [
+              | inl u ↦ let room' = rooms kept ps c.size room in absurd (omega only (u.if-size-len.is, k.len.ensures.value, room'))
+              | inr u ↦ u.paced.ensures.back u.if-not-paced.is a
+            ]
+          | inr y ↦ y.paced-else-not-paced.ensures.back y.if-not-paced-else-not-paced.is b
+        ] in
+    inr ((same, refl, inl bad), λ sound. subst Sound (sym same) sound)
+
+pub several-set_cycle-returns-then-cycle-cycle {𝓁} : several-set_cycle-returns-then-cycle-cycle-goal {𝓁}
+several-set_cycle-returns-then-cycle-cycle g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let same = same-seen kept c k.args.head.new ps k.args.places.new k.end-head (ap nows k.end-places) in
+    inr ((k.paced.ensures.value k.if-not-paced.is, k.paced-else-not-paced.ensures.value k.if-not-paced-else-not-paced.is,
+          roomy kept ps c.size (omega only (k.if-size-len.is, k.len.ensures.value)), inl (k.if-cycle-cycle.is, same)),
+         λ sound. subst Sound (sym same) sound)
+
+pub several-set_cycle-returns-in-None {𝓁} : several-set_cycle-returns-in-None-goal {𝓁}
+several-set_cycle-returns-in-None g k =
+    let at = now-at k.loop-i.places k.loop-i.i k.element-places.value k.element-places.is in
+    inl ((k.loop-i.i, k.element-places.value.now, k.loop-i-test.is, ap (λ xs. get_elem? xs k.loop-i.i) (sym k.loop-i.invariant.1) ∙ at,
+          sym k.held.ensures.value ∙ k.in-None.is), refl)
+
+pub several-set_cycle-turned-requires {𝓁} : several-set_cycle-turned-requires-goal {𝓁}
+several-set_cycle-turned-requires g k =
+    fine k.args.head.old.cycle k.ranges.head-cycle.0 (k.paced-else-not-paced.ensures.value k.if-not-paced-else-not-paced.is)
+
+pub several-set_cycle-returns-in-None-2 {𝓁} : several-set_cycle-returns-in-None-2-goal {𝓁}
+several-set_cycle-returns-in-None-2 g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let i = k.loop-i.i in
+    let p = k.element-places.value in
+    let h = k.in-Some.field-0 in
+    let same = same-seen kept c k.args.head.new ps k.args.places.new k.end-head (ap nows k.end-places ∙ k.loop-i.invariant.1) in
+    let at : get_elem? (shown kept (nows ps)) i ≡ Some h =
+        held-at kept (nows ps) i p.now h (ap (λ xs. get_elem? xs i) (sym k.loop-i.invariant.1) ∙ now-at k.loop-i.places i p k.element-places.is)
+          (sym k.held.ensures.value ∙ k.in-Some.is) in
+    let big = subst (Turned c.cycle h.clock) k.in-None-turned.is k.turned.ensures.value in
+    inr ((same, refl, inr (k.if-cycle-cycle.is, (i, h, k.loop-i-test.is, at, big.0, big.1))), λ sound. subst Sound (sym same) sound)
+
+pub several-set_cycle-loop-i-preserved {𝓁} : several-set_cycle-loop-i-preserved-goal {𝓁}
+several-set_cycle-loop-i-preserved g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let now = k.loop-i.places in
+    let δ = k.args.head.old.cycle in
+    let i = k.loop-i.i in
+    let inv = k.loop-i.invariant in
+    let p = k.element-places.value in
+    let h = k.in-Some.field-0 in
+    let x = k.keep-next.result in
+    let next : several-Held = record { joint = h.joint; motion = h.motion; clock = k.in-Some-turned.field-0; } in
+    let more : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let at : get_elem? (shown kept (nows ps)) i ≡ Some h =
+        held-at kept (nows ps) i p.now h (ap (λ xs. get_elem? xs i) (sym inv.1) ∙ now-at now i p k.element-places.is) (sym k.held.ensures.value ∙ k.in-Some.is) in
+    let turned-is = subst (Turned δ h.clock) k.in-Some-turned.is k.turned.ensures.value in
+    let one : Turns-at δ (Some h) (Some next) = ((λ j. record { joint = h.joint; motion = h.motion; clock = turned-is.0 j; }), turned-is.1) in
+    (omega only (more, k.loop-i-test.is), wrote-now kept now i p x k.element-places.is ∙ inv.1, length-set now i _ ∙ inv.2,
+     wrote-legible kept now i p x k.element-places.is k.i.result next more k.keep-next.ensures.value inv.3,
+     λ n less. (wrote-shown kept now i p x k.element-places.is (λ m y. Lift (Turns-at δ (get_elem? (shown kept (nows ps)) m) y)) k.i.result next more
+         k.keep-next.ensures.value (λ m less'. record { lower = inv.4 m less'; })
+         (record { lower = subst (λ y. Turns-at δ y (Some next)) (sym at) one; }) n less).lower)
+
+pub several-set_cycle-returns {𝓁} : several-set_cycle-returns-goal {𝓁}
+several-set_cycle-returns g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let xs = nows ps in
+    let next = nexts k.loop-i.places in
+    let inv = k.loop-i.invariant in
+    let end : k.loop-i.i ≡ c.size = omega only (inv.0, k.loop-i-test.is) in
+    let room : c.size ≤ length ps = omega only (k.if-size-len.is, k.len.ensures.value) in
+    let room' : c.size ≤ length xs = subst (λ n. c.size ≤ n) (sym (nows-length ps)) room in
+    let long : length next ≡ length xs = nexts-length k.loop-i.places ∙ inv.2 ∙ sym (nows-length ps) in
+    let is : nows k.args.places.new ≡ take c.size next ++ drop c.size xs =
+        ap nows k.end-places ∙ k.take_over.ensures.value ∙ ap (λ ys. take c.size next ++ drop c.size ys) inv.1 in
+    let b : several-Head = record { cycle = k.args.cycle; mode = c.mode; timing = c.timing; size = c.size; } in
+    let out = shown kept (take c.size next ++ drop c.size xs) in
+    let turns : All-turned c.cycle c.size (shown kept xs) (Some out) =
+        ((λ n less. subst (Turns-at c.cycle (get_elem? (shown kept xs) n)) (sym (over-less kept c.size xs next room' long n less))
+            (inv.4 n (omega only (less, end)))),
+         over-rest kept c.size xs next room' long) in
+    let paced = k.paced.ensures.value k.if-not-paced.is in
+    subst₂ (λ d ys. Cycles kept c xs k.args.cycle d ys (Ok tt)) (sym k.end-head) (sym is)
+      (inr ((paced, k.paced-else-not-paced.ensures.value k.if-not-paced-else-not-paced.is, roomy kept ps c.size room,
+             inr (k.if-cycle-cycle.is, refl, refl, refl, refl, turns)),
+            turned-sound (seen c (shown kept xs)) k.args.cycle out paced turns))
+
+pub several-set_cycle-returns-clause-left {𝓁} : several-set_cycle-returns-clause-left-goal {𝓁}
+several-set_cycle-returns-clause-left g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let xs = nows ps in
+    let next = nexts k.loop-i.places in
+    let inv = k.loop-i.invariant in
+    let end : k.loop-i.i ≡ c.size = omega only (inv.0, k.loop-i-test.is) in
+    let room : c.size ≤ length ps = omega only (k.if-size-len.is, k.len.ensures.value) in
+    let room' : c.size ≤ length xs = subst (λ n. c.size ≤ n) (sym (nows-length ps)) room in
+    let long : length next ≡ length xs = nexts-length k.loop-i.places ∙ inv.2 ∙ sym (nows-length ps) in
+    let is : nows k.args.places.new ≡ take c.size next ++ drop c.size xs =
+        ap nows k.end-places ∙ k.take_over.ensures.value ∙ ap (λ ys. take c.size next ++ drop c.size ys) inv.1 in
+    subst₂ (λ d ys. Left {B = ⊤} kept c xs d ys (Ok tt)) (sym k.end-head) (sym is)
+      (over-left kept c.size xs next room' long ⊤ c (record { cycle = k.args.cycle; mode = c.mode; timing = c.timing; size = c.size; }) refl
+        (k.legible.ensures.value k.if-not-legible.is) (subst (λ n. Legible kept n next) end inv.3) tt)
+
+-- ---- The protective stop.
+
+-- Nothing can be stopped: the one answer is the error without a joint.
+refused-none : (old : Controller) (ls : List input-Limits) → ¬ (Stoppable old ls) → (new : Controller) (r : Result ⊤ joints-Fault) → Stopped old ls new r
+    → (new ≡ old) × (r ≡ Err unnamed)
+refused-none old ls unable new (Ok tt) (able, _, _, _, _, _, _) = absurd (unable able)
+refused-none old ls unable new (Err f) (same, inl (_, is)) = (same, ap Err is)
+refused-none old ls unable new (Err f) (same, inr (n, h, l, e, able, _, _, _, _, _, _, _)) = absurd (unable able)
+
+pub several-protective_stop-returns-then-len-size {𝓁} : several-protective_stop-returns-then-len-size-goal {𝓁}
+several-protective_stop-returns-then-len-size g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let ls = k.args.limits.now in
+    let same = same-seen kept c k.args.head.new ps k.args.places.new k.end-head (ap nows k.end-places) in
+    let unable : ¬ (Stoppable (seen c (shown kept (nows ps))) ls) =
+        λ (_, some, room, size). elim k.after-if-size-eq0-2.branch [
+          | inl y ↦ elim y.after-if-size-eq0-3.branch [
+              | inl u ↦ absurd (omega only (some, u.if-size-eq0.is))
+              | inr u ↦ let room' = rooms kept ps c.size room in absurd (omega only (u.if-size-len.is, u.len.ensures.value, room'))
+            ]
+          | inr y ↦ y.if-len-size.is (y.len-else-size-len.ensures.value ∙ size)
+        ] in
+    inr ((same, inl (unable, refl)), (λ sound. subst Sound (sym same) sound),
+         λ straight other r stopped. let one = refused-none _ ls unable other r stopped in (one.0 ∙ sym same, one.1))
+
+pub several-protective_stop-returns-in-None {𝓁} : several-protective_stop-returns-in-None-goal {𝓁}
+several-protective_stop-returns-in-None g k =
+    let at = now-at k.loop-i.places k.loop-i.i k.element-places.value k.element-places.is in
+    inl ((k.loop-i.i, k.element-places.value.now, k.loop-i-test.is, ap (λ xs. get_elem? xs k.loop-i.i) (sym k.loop-i.invariant.1) ∙ at,
+          sym k.held.ensures.value ∙ k.in-None.is), refl)
+
+-- The error of the loop names the joint at which it ends, and the joints before it have stops.
+pub several-protective_stop-returns-in-Err {𝓁} : several-protective_stop-returns-in-Err-goal {𝓁}
+several-protective_stop-returns-in-Err g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let xs = nows ps in
+    let next = nexts k.loop-i.places in
+    let inv = k.loop-i.invariant in
+    let able : Stoppable (seen c (shown kept xs)) k.args.limits.now =
+        (awake c.mode (elim k.in_default.is [ inl a ↦ ap idle a.is | inr rest ↦ elim rest [ inl b ↦ ap idle b.is | inr d ↦ ap idle d.is ] ]),
+         omega only (k.if-size-eq0.is), roomy kept ps c.size (omega only (k.if-size-len.is, k.len.ensures.value)),
+         sym k.len-else-size-len.ensures.value ∙ k.if-len-size.is) in
+    let ls = k.args.limits.now in
+    let old = seen c (shown kept xs) in
+    let i = k.loop-i.i in
+    let p = k.element-places.value in
+    let h = k.in-Some.field-0 in
+    let same = same-seen kept c k.args.head.new ps k.args.places.new k.end-head (ap nows k.end-places ∙ inv.1) in
+    let at : get_elem? (shown kept xs) i ≡ Some h =
+        held-at kept xs i p.now h (ap (λ ys. get_elem? ys i) (sym inv.1) ∙ now-at k.loop-i.places i p k.element-places.is) (sym k.held.ensures.value ∙ k.in-Some.is) in
+    inr ((same, inr (i, h, k.element-limits.value, k.in-Err.field-0, able, k.loop-i-test.is, at, k.element-limits.is,
+            subst (O.Stopped h.joint.input.current k.element-limits.value) k.in-Err.is k.stop.ensures.value, k.passed_on.ensures.value, refl,
+            (λ m less.
+              let b = inv.5 m less in
+              let q = parts _ _ _ b in
+              (q.2, subst (Brakes-at (get_elem? (shown kept xs) m) (get_elem? ls m)) q.5 b)))),
+         (λ sound. subst Sound (sym same) sound),
+         λ straight new r said.
+           let one = refused-one old ls (shown kept next) i h k.element-limits.value k.in-Err.field-0 straight able k.loop-i-test.is inv.5 inv.7 at
+                 k.element-limits.is (λ q s. k.stop.ensures.only (straight i _ _ at k.element-limits.is) q s ∙ k.in-Err.is) new r said in
+           (one.0 ∙ sym same, one.1 ∙ (λ j. Err (record { error = sym k.passed_on.ensures.value j; joint = Some i; }))))
+
+pub several-protective_stop-loop-i-preserved {𝓁} : several-protective_stop-loop-i-preserved-goal {𝓁}
+several-protective_stop-loop-i-preserved g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let xs = nows ps in
+    let next = nexts k.loop-i.places in
+    let inv = k.loop-i.invariant in
+    let ls = k.args.limits.now in
+    let i = k.loop-i.i in
+    let now = k.loop-i.places in
+    let p = k.element-places.value in
+    let at-p = k.element-places.is in
+    let x = k.keep-next.result in
+    let h = k.in-Some.field-0 in
+    let l = k.element-limits.value in
+    let tr = k.in-Ok.field-0 in
+    let more : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let kept-new : kept x ≡ Some (braking h l tr) =
+        k.keep-next.ensures.value
+        ∙ ap (λ y. Some (record { joint = record { mode = Independent; input = y; }; motion = record { main = Own tr.main; lead = tr.lead }; clock = record { count = 0; passed = 0; }; }))
+            k.halt.ensures.value in
+    let at-xs : get_elem? xs i ≡ Some p.now = ap (λ ys. get_elem? ys i) (sym inv.1) ∙ now-at now i p at-p in
+    let is-h : kept p.now ≡ Some h = sym k.held.ensures.value ∙ k.in-Some.is in
+    let at : get_elem? (shown kept xs) i ≡ Some h = held-at kept xs i p.now h at-xs is-h in
+    let here = held-at kept _ i x (braking h l tr) (wrote-here kept now i p x at-p) kept-new in
+    (omega only (more, k.loop-i-test.is), wrote-now kept now i p x at-p ∙ inv.1, length-set now i _ ∙ inv.2,
+     more-legible kept i k.i.result xs p.now h more inv.3 at-xs is-h,
+     wrote-legible kept now i p x at-p k.i.result (braking h l tr) more kept-new inv.4,
+     wrote-shown kept now i p x at-p (λ m y. Brakes-at (get_elem? (shown kept xs) m) (get_elem? ls m) y) k.i.result (braking h l tr) more kept-new inv.5
+       (subst₂ (λ a b. Brakes-at a b (Some (braking h l tr))) (sym at) (sym k.element-limits.is)
+         (tr, subst (O.Stopped h.joint.input.current l) k.in-Ok.is k.stop.ensures.value, refl)),
+     (λ n y less at-y.
+       let cases : (n < i) ⊎ (n ≡ i) = omega only (less, more) in
+       elim cases [
+         | inl before ↦ inv.6 n y before (sym (shown-same kept _ next n n (wrote-there kept now i p x at-p n (omega only (before)))) ∙ at-y)
+         | inr last ↦
+           let is : braking h l tr ≡ y = some-injective _ _ (sym here ∙ ap (get_elem? (shown kept (nexts (set now i _)))) (sym last) ∙ at-y) in
+           let safe = rw k.in-Ok.is at k.stop.ensures.safe in
+           let way = rw k.in-Ok.is at k.stop.ensures.kept in
+           subst (λ z. Keeps z × (watched z.joint ≡ false)) is
+             (((safe.0, λ position. absurd (false≢true position)), λ main. way, safe.2), refl)
+       ]),
+     (λ n less h' l' tr' at-h at-l at-next straight r stops.
+       let cases : (n < i) ⊎ (n ≡ i) = omega only (less, more) in
+       elim cases [
+         | inl before ↦
+           inv.7 n before h' l' tr' at-h at-l (sym (shown-same kept _ next n n (wrote-there kept now i p x at-p n (omega only (before)))) ∙ at-next) straight r stops
+         | inr last ↦
+           let same-h : h' ≡ h = some-injective _ _ (sym at-h ∙ ap (get_elem? (shown kept xs)) last ∙ at) in
+           let same-l : l' ≡ l = some-injective _ _ (sym at-l ∙ ap (get_elem? ls) last ∙ k.element-limits.is) in
+           let same-next : braking h l tr ≡ braking h' l' tr' =
+               some-injective _ _ (sym here ∙ ap (get_elem? (shown kept (nexts (set now i _)))) (sym last) ∙ at-next) in
+           k.stop.ensures.only (subst₂ (λ a b. ¬ (O.Out (halt a.joint.input.current b))) same-h same-l straight)
+             r (subst₂ (λ a b. O.Stopped a.joint.input.current b r) same-h same-l stops)
+             ∙ k.in-Ok.is ∙ ap Ok (sym (braked h l tr) ∙ ap (stop-of tr) same-next ∙ stop-of-braking tr h' l' tr')
+       ]))
+
+pub several-protective_stop-returns {𝓁} : several-protective_stop-returns-goal {𝓁}
+several-protective_stop-returns g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let xs = nows ps in
+    let next = nexts k.loop-i.places in
+    let inv = k.loop-i.invariant in
+    let able : Stoppable (seen c (shown kept xs)) k.args.limits.now =
+        (awake c.mode (elim k.in_default.is [ inl a ↦ ap idle a.is | inr rest ↦ elim rest [ inl b ↦ ap idle b.is | inr d ↦ ap idle d.is ] ]),
+         omega only (k.if-size-eq0.is), roomy kept ps c.size (omega only (k.if-size-len.is, k.len.ensures.value)),
+         sym k.len-else-size-len.ensures.value ∙ k.if-len-size.is) in
+    let end : k.loop-i.i ≡ c.size = omega only (inv.0, k.loop-i-test.is) in
+    let room : c.size ≤ length ps = omega only (k.if-size-len.is, k.len.ensures.value) in
+    let room' : c.size ≤ length xs = subst (λ n. c.size ≤ n) (sym (nows-length ps)) room in
+    let long : length next ≡ length xs = nexts-length k.loop-i.places ∙ inv.2 ∙ sym (nows-length ps) in
+    let is : nows k.args.places.new ≡ take c.size next ++ drop c.size xs =
+        ap nows k.end-places ∙ k.take_over.ensures.value ∙ ap (λ ys. take c.size next ++ drop c.size ys) inv.1 in
+    let ls = k.args.limits.now in
+    let old = seen c (shown kept xs) in
+    let out = shown kept (take c.size next ++ drop c.size xs) in
+    let less-is = over-less kept c.size xs next room' long in
+    let b : several-Head = record { cycle = c.cycle; mode = Stopping; timing = c.timing; size = c.size; } in
+    let brake : Braking-to old ls out c.size =
+        λ n less. subst (Brakes-at (get_elem? (shown kept xs) n) (get_elem? ls n)) (sym (less-is n less)) (inv.5 n (omega only (less, end))) in
+    let rest = over-rest kept c.size xs next room' long in
+    let settled : Settled old ls out c.size =
+        λ n less h l tr at at' at-next. inv.7 n (omega only (less, end)) h l tr at at' (sym (less-is n less) ∙ at-next) in
+    let all = λ (n : ℕ) (h : several-Held) (less : n < c.size) (at : get_elem? out n ≡ Some h).
+        inv.6 n h (omega only (less, end)) (sym (less-is n less) ∙ at) in
+    subst₂ (λ d ys. Halts kept c xs ls d ys (Ok tt)) (sym k.end-head) (sym is)
+      (inr ((able, brake, rest, refl, refl, refl, refl),
+            (λ sound. (sound.0, (λ n h less at. (all n h less at).0),
+              (λ n m h last less less' at at' watch. absurd (false≢true (sym (all n h less at).1 ∙ watch))))),
+            λ straight new r said. stopped-one old ls out straight able brake rest settled new r said))
+
+pub several-protective_stop-returns-clause-left {𝓁} : several-protective_stop-returns-clause-left-goal {𝓁}
+several-protective_stop-returns-clause-left g k =
+    let kept = g.S-Keep.kept in
+    let ps = k.args.places.old in
+    let c = k.args.head.old in
+    let xs = nows ps in
+    let next = nexts k.loop-i.places in
+    let inv = k.loop-i.invariant in
+    let end : k.loop-i.i ≡ c.size = omega only (inv.0, k.loop-i-test.is) in
+    let room : c.size ≤ length ps = omega only (k.if-size-len.is, k.len.ensures.value) in
+    let room' : c.size ≤ length xs = subst (λ n. c.size ≤ n) (sym (nows-length ps)) room in
+    let long : length next ≡ length xs = nexts-length k.loop-i.places ∙ inv.2 ∙ sym (nows-length ps) in
+    let is : nows k.args.places.new ≡ take c.size next ++ drop c.size xs =
+        ap nows k.end-places ∙ k.take_over.ensures.value ∙ ap (λ ys. take c.size next ++ drop c.size ys) inv.1 in
+    subst₂ (λ d ys. Left {B = ⊤} kept c xs d ys (Ok tt)) (sym k.end-head) (sym is)
+      (over-left kept c.size xs next room' long ⊤ c (record { cycle = c.cycle; mode = Stopping; timing = c.timing; size = c.size; }) refl
+        (subst (λ n. Legible kept n xs) end inv.3) (subst (λ n. Legible kept n next) end inv.4) tt)
