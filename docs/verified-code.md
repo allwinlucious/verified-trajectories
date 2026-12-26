@@ -1,6 +1,6 @@
 # The verified code
 
-Seventeen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
+Sixteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
 what the proof covers, how it was tested). [The library](library.md) uses all of them but
 `position_jerk_directional`.
@@ -23,9 +23,6 @@ what the proof covers, how it was tested). [The library](library.md) uses all of
 | [`fixed_duration_state`](../rattle/fixed_duration_state/), one joint in exactly the given duration, without a jerk limit or controlled by velocity | `fixed`, `step` | [notes](../rattle/fixed_duration_state/NOTES.md) |
 | [`durations`](../rattle/durations/), several joints of all kinds in any state, with a minimum duration or in whole control cycles | `minimum`, `cycles` | [notes](../rattle/durations/NOTES.md) |
 | [`moving_axes_general`](../rattle/moving_axes_general/), several moving joints together, any end accelerations | `moving` | [notes](../rattle/moving_axes_general/NOTES.md) |
-
-AI agents wrote them in a [clean room](clean-room.md): they saw the spec and Rattle's documentation, never Ruckig or
-another trajectory library. Which agent built and which reviewed each crate is in the [progress log](progress.md).
 
 In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts. A row that does not
 fit the format of the crate's spec ends the program with an error; `position_jerk_general` and
