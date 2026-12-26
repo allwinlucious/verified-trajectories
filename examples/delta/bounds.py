@@ -1,4 +1,5 @@
-"""Limits for a move from the motors' torque limit, and the check of a planned move.
+"""Limits for a move from the motors' torque limit, and the check of a planned move: demo.py makes a `Move` of each
+move, takes its limits from `quickest_limits`, and has `check` pass the planned motion.
 
 A move is q(s) = q0 + s d with d = q1 - q0, and the torque of a motor is m(s) s'' + c(s) s'^2 + g(s). `terms` computes
 m, c and g by virtual work, without Pinocchio. `slopes` bounds |dm/ds|, |dc/ds| and |dg/ds| on a piece of the move from
@@ -127,3 +128,31 @@ def check(move, motion, model, torque, step=STEP):
     if bound.max() > torque:
         raise AssertionError(f"a motor may need {bound.max():.3f} N m, and its limit is {torque:.3f} N m")
     return times, torques, bound
+
+
+def round_down_to_4_digits(x):
+    """So that the planner's request is the same on every machine."""
+    step = 10.0 ** (np.floor(np.log10(x)) - 3)
+    return float(f"{np.floor(x / step) * step:.4g}")
+
+
+def quickest_limits(move, torque, speed_limit, jerk_limit):
+    """(speed, acceleration, jerk) of s with which every motor stays within `torque`: of 40 speeds up to the motors'
+    `speed_limit`, the one with which the move should take the least time."""
+    farthest = np.abs(move.d).max()
+    jerk = jerk_limit / farthest
+    best = None
+    for speed in speed_limit / farthest * np.arange(1, 41) / 40:
+        acceleration = move.acceleration(speed, torque)
+        if acceleration <= 0:
+            continue
+        # Room for what the check adds between samples. At a smaller |s''| it adds no more than at this one.
+        added = STEP / 2 * move.change(np.array([speed]), np.array([acceleration]), jerk)[0]
+        acceleration = move.acceleration(speed, torque - added)
+        if acceleration <= 0:
+            continue
+        reached = min(speed, np.sqrt(acceleration))
+        duration = 1 / reached + reached / acceleration + acceleration / jerk
+        if best is None or duration < best[0]:
+            best = duration, speed, acceleration
+    return tuple(map(round_down_to_4_digits, (best[1], best[2], jerk)))
