@@ -200,6 +200,13 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | moving_axes_general | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63 | one exact test, no solve |
 | moving_axes_general | `src/solve.rt` | `common` | recursion | 1 | `remaining`: `16 n` | `16 n` | `n` solves, one `narrow` search |
 | moving_axes_general | `src/solve.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` |
+| moving_axes_general | `src/sided.rt` | `all_accepted` | loop | 1 | the range | `n` | exact compares |
+| moving_axes_general | `src/sided.rt` | `all_even` | loop | 1 | the range | `n` | four compares of words |
+| moving_axes_general | `src/sided.rt` | `plains` | loop | 1 | the range | `n` | one copy |
+| moving_axes_general | `src/sided.rt` | `reach` | recursion | 1 | `left`: 63 | 63 | one question to the exact table and its way, no solve |
+| moving_axes_general | `src/sided.rt` | `first` | loop | 1 | `length joints - i` | `n` | for a joint with equal limits a solve and one `narrow` search, else two questions to the exact table and one `reach` |
+| moving_axes_general | `src/sided.rt` | `answers` | loop | 1 | `length joints - i` | `n` | a whole solve of one joint with a limit for each direction |
+| moving_axes_general | `src/sided.rt` | `search` | recursion | 1 | `last + 1 - t`: the binary64 numbers up to 7000 s | no bound is proved below that ([spec](../spec/fixed-duration-general.md#several-joints-some-with-different-limits)) | one `first` |
 | shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one phase on exact numbers of at most 262 limbs, in buffers that it is lent |
 | shared_motion | `src/jerk.rt` | `turning` | loop | 1 | `n - i` | 9, or up to the phase that holds the time | one compare and one difference on exact numbers, in buffers that it is lent |
 | group_motion | `src/group.rt` | `questions` | loop | 1 | the joints left | `n` | one exact comparison, one `push` |

@@ -34,6 +34,17 @@ A proof shows that the code meets a statement, not that the statement is the rig
   keeps the limits between those points is [an argument in the
   spec](../spec/fixed-duration-general.md#what-is-proved-and-how-it-is-tested) that no proof checker has read. An
   exact checker that integrates the rows stands behind it. For one limit the same step is proved.
+- **Several joints with limits per direction: "no earlier duration" is said of the same table.** For a group in
+  which the limits of some joint differ, `together` of `moving_axes_general` is proved in AnTT to answer with a
+  duration before which, at every binary64 number, the table above has no number for one direction of some joint
+  (or, for a joint with equal limits, no motion exists). That between two durations at which a direction is blocked
+  in the same way it is blocked is proved in AnTT too
+  ([`stays`](../rattle/moving_axes_general/lemmas/Stays.antt)), about the table that the program computes. That "no
+  number" means "no motion of exactly this duration ends on the target" is again Lean's theorem about Lean's table
+  and the translation between them. Not proved: a bound on the number of steps of this search, that every blocked
+  duration has a way that the search knows (if one had none, the search would go on by one binary64 number at a
+  time and be right), and that the answer `ErrorUndecided` of a group, which hands on that of one joint, never
+  comes ([spec](../spec/fixed-duration-general.md#several-joints-some-with-different-limits)).
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
   allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
   start or the end. The limits are

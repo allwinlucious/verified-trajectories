@@ -1,0 +1,84 @@
+-- The contract of a group of joints with a limit for each direction, `Grouped` and `Together` of moving_axes_general,
+-- refuses the answers of src/sided.rt. Each claim keeps the numbers of the request, as the contract does.
+from Rattle.attack_fixed_duration_general.crate.proofs.Directional use filled_gap, four, minus_one, minus_two, two, unit
+from Rattle.fixed_duration_general.specs.DirectionalTable use
+    exact_radical, exact_losses, exact_rootLoss, exact_flatLoss, exact_cruise, exact_rational,
+    exact_top, exact_bottom, exact_choose, exact_side
+from Rattle.fixed_duration_general.types use directional-Answer, Mixed
+from Rattle.moving_axes_general.specs use Even, Grouped, Idle, PairV, RowV, Still, Together, last, table_at
+from Rattle.moving_axes_general.types use AllEqual, Different, NoRows, TooLong, sided-Fault, solve-Error
+from Rattle.position_jerk_general.specs.Solve use value
+from Prim.Native.Nat use ◌+◌ as ◌+ℕ◌, ◌<◌
+from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, [], false, refl, true, ℕ, ◌∷◌, ◌≡◌
+from reals.Rational.Rat use leb, neg, ◌+◌, ◌*◌, ◌-◌, ◌//◌
+from std.Logic use inl, inr
+from std.Path use sym, ◌∙◌
+
+-- The gap joint of spec/fixed-duration-general.md: D = 0 between two states at rest with the acceleration 1, under
+-- v ∈ [-2, 4], a ∈ [-1, 2], J = 1. Its durations are 0 s and those from 4 s on.
+abbrev pub gap : PairV
+gap = (0, 0, unit, 0, unit, minus_two, four, minus_one, two, unit)
+
+-- Its limits differ between the directions.
+pub uneven : Even gap → ⊥
+uneven same = absurd (omega same.1)
+
+-- At 0 s the exact table has a number for both directions: the motion of no time.
+free_high : table_at gap false 0 ≡ 1
+unfolding table_at exact_radical exact_losses exact_rootLoss exact_flatLoss exact_cruise exact_rational exact_top exact_bottom exact_choose exact_side leb ◌//◌ neg ◌+◌ ◌*◌ ◌-◌
+free_high = refl
+
+free_low : table_at gap true 0 ≡ 1
+unfolding table_at exact_radical exact_losses exact_rootLoss exact_flatLoss exact_cruise exact_rational exact_top exact_bottom exact_choose exact_side leb ◌//◌ neg ◌+◌ ◌*◌ ◌-◌
+free_low = refl
+
+numbered : (side : Bool) → table_at gap side 0 ≡ 0 → ⊥
+numbered false none = absurd (omega (sym free_high ∙ none))
+numbered true none = absurd (omega (sym free_low ∙ none))
+
+-- So the joint has a motion of exactly 0 s, as the contract counts it.
+pub moves_at_once : Still 0 gap → ⊥
+moves_at_once (inl (same, _)) = uneven same
+moves_at_once (inr none) = numbered none.lower.1.0 none.lower.1.1
+
+-- And no later duration is the first one of the joint alone.
+pub not_first : (t : ℕ) → 0 < t → Idle (gap ∷ []) t → ⊥
+not_first t later idle = elim (idle 0 later) [
+    | inl none ↦ moves_at_once none
+    | inr nobody ↦ nobody.lower
+  ]
+
+-- 1. `after_the_gap` answers 4 s. Whatever the answers of the joints are, the contract refuses the duration.
+pub after_the_gap_refused : (a : List directional-Answer) → Grouped (gap ∷ []) (Ok (four, a)) → ⊥
+after_the_gap_refused a (proper, (within, answered, idle)) = not_first four omega idle
+
+-- 2. `gives_up` says that no duration up to 7000 s has a motion.
+pub gives_up_refused : Grouped (gap ∷ []) (Err TooLong) → ⊥
+gives_up_refused (proper, idle) = not_first (last +ℕ 1) omega idle
+
+-- 3. `undecided_late` says that the solver has no motion for the joint at 4 s.
+pub undecided_late_refused : Grouped (gap ∷ []) (Err (NoRows 0 four)) → ⊥
+undecided_late_refused (proper, (within, idle, ready, replied)) = not_first four omega idle
+
+-- 4. `in_the_gap` answers 1 s and the motion that stands still. The contract of the solver for one joint refuses that
+-- answer at 1 s (`filled_gap`), and the group's contract asks for it. The duration is not the first one either.
+pub in_the_gap_refused : Grouped (gap ∷ []) (Ok (unit, Mixed (two, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0)) ∷ [])) → ⊥
+in_the_gap_refused (proper, (within, ((solved, moved), none), idle)) = filled_gap solved
+
+pub in_the_gap_not_first : (a : List directional-Answer) → Grouped (gap ∷ []) (Ok (unit, a)) → ⊥
+in_the_gap_not_first a (proper, (within, answered, idle)) = not_first unit omega idle
+
+-- 5. `as_equal` answers the gap joint as a joint with equal limits, whatever the solver for those says.
+pub as_equal_refused : (x : Result (ℕ × List RowV) solve-Error) → Together (gap ∷ []) (AllEqual x) → ⊥
+as_equal_refused x ((same, _), right, lasting) = uneven same
+
+-- The same states under v ∈ [-2, 2] and a ∈ [-1, 1]: equal limits.
+abbrev pub even : PairV
+even = (0, 0, unit, 0, unit, minus_two, two, minus_one, unit, unit)
+
+pub is_even : Even even
+is_even = (refl, refl)
+
+-- `as_different` answers it as a group in which some limits differ, whatever the search says.
+pub as_different_refused : (x : Result (ℕ × List directional-Answer) sided-Fault) → Together (even ∷ []) (Different x) → ⊥
+as_different_refused x (differ, rest) = differ (is_even, tt)
