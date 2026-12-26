@@ -97,4 +97,4 @@ one that names a limit that is not needed, also on small moves under limits of `
 No case is left that these don't explain. The cases are chosen to be hard, so the shares say nothing of ordinary moves.
 
 1,500 of these cases (seed 42), each timed alone on an AMD Ryzen 7 9850X3D in Docker with much other work on the machine: 0.63 ms a call in the median, 7.8 ms at the 99th
-percentile, 15.3 ms at most. These are measured times, not bounds. What is bounded is the number of steps.
+percentile, 15.3 ms at most, before the search [asked enclosures first](../fixed_duration_general/NOTES.md#enclosures-first). These are measured times, not bounds. What is bounded is the number of steps.

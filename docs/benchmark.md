@@ -4,8 +4,8 @@ Measured on 2026-12-24 with binaries built and proved on the measuring PC. Raw t
 [`benchmark-native.json`](benchmark-native.json).
 
 **The five binaries with closed-form solvers** spend 8–31 ns in the solver, less than Ruckig on the same cases. The
-solver code of `position`, `scurve` and `position_jerk` is still the one timed here; `brake` and `velocity` were changed
-[since](#the-stop-and-velocity-since).
+solver code of `position_jerk` is still the one timed here; `brake` and `velocity` were changed
+[since](#the-stop-and-velocity-since). `position` takes two ends now and answers for `scurve`, which is gone.
 
 **The four moving-state binaries have no current comparison with Ruckig.** They have become faster since, and only the
 versions of that day were timed next to it. End to end, those took about as long as Ruckig for velocity and position from any
@@ -24,7 +24,7 @@ writing text, which [costs the two programs differently](#the-moving-state-binar
   `velocity` `d3bdcb7f5005`, `position` `ff13aa0da262`, `scurve` `2eec065e968d`, `position_jerk` `6654eb1665ec`, `brake` `6782e7ef5944`, `velocity_state` `037c4b445f1c`, `position_state` `6955edaccf66`, `position_jerk_state` `1210e004a241`, `position_jerk_general` `8ed79665e933`.
 - **Cases:** `tests/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
 
-The text programs of `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `multi_axis` have changed since
+The text programs of `velocity`, `position`, `position_jerk`, `brake` and `multi_axis` have changed since
 (stricter reading of rows), as have the C interface and the Python wrapper of the library; none of these were timed again on this machine.
 `brake` has a new, more accurate algorithm since and now sets `o3 = True`, and `velocity` skips an exact comparison
 it rarely needs ([timings on other machines](#the-stop-and-velocity-since)); their rows here are the older ones too. The four moving-state binaries have become faster since, with the same output

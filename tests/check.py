@@ -24,7 +24,7 @@ from common import (
     A_TOL, DECIMAL, END_TOL, EPS, EPS_STATE, ERRORS, ETA, ETA_STATE, INVALID,
     KINDS, L_LO, LIMIT_TOL, OPT_ULPS, PJERK_PEAK,
     PJGENERAL_EXAMPLES, PJGENERAL_EPS, PJSTATE_EXAMPLES, PJSTATE_KNOWN,
-    POSITION_MARGIN, POSITION_PEAK, POSITION_STILL, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
+    POSITION_PEAK, POSITION_STILL, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
     RUCKIG_V_TOL, SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS, T_HI,
     T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum, _direct_side,
     _t_star_dec, axis_t_star, blocked_interval, brake_closed_form_dec,
@@ -68,6 +68,7 @@ def read_cases(path, program=None):
                 continue
             if program == "scurve":
                 cases[case_id] = tuple(map(float, tokens[1:]))
+                require(cases[case_id][4] == 0, "expected zero duration placeholder")
                 continue
             if program in ("velocity_state", "position_state", "position_jerk_state", "position_jerk_general"):
                 # Any binary64 is a case: the program has to reject the bad ones.
@@ -95,39 +96,19 @@ def scurve_result(case, status, fields):
     if error:
         require(status == error and not any(fields), f"expected {error}")
         return
-    require(status in ("ok", "none"), "invalid result status for a valid request")
-    v0, vf, a_max, j_max, requested = map(Q, case)
+    require(status == "ok", "invalid result status for a valid request")
+    v0, vf, a_max, j_max, _ = map(Q, case)
     t, r, k, end, rest = map(Q, fields)
     change = abs(vf - v0)
-    if status == "none":
-        require(requested > 0 and not any(fields), "invalid none row")
-        require(change > capacity(requested, a_max, j_max), "rejected a feasible duration")
-        return
     require(0 <= 2*r <= t <= T_HI, "invalid phase durations")
-    if requested:
-        require(t == requested, "duration differs from request")
-        require(change <= (1 + 8*U) * capacity(requested, a_max, j_max),
-                "accepted a duration below the feasibility margin")
-    if change == 0:
-        require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
-    require(abs(k) <= j_max, "jerk over limit")
-    require(change == 0 or cmp(k, 0) == cmp(vf, v0), "jerk has the wrong direction")
-    require(abs(k)*r <= (1 + 8*U) * a_max, "peak over limit")
-    require(abs(v0 + k*r*(t-r) - vf) < change / 2**49 + Q(1, 2**900), "profile misses its target")
+    require(change != 0 or r == k == t == 0, "invalid stationary profile")
+    require(abs(k) == j_max or change == 0, "not at the full jerk")
+    require(cmp(k, 0) == cmp(vf, v0), "jerk has the wrong direction")
+    require(abs(k)*r <= POSITION_PEAK * a_max, "peak over limit")
+    require(abs(v0 + k*r*(t-r) - vf) <= 10*U * change, "profile misses its target")
     ft, fr, fk, _, _ = fields
     require(end == case[0] + (fk * fr) * (ft - fr) and rest == 0, "incorrect reported endpoint")
-    if not requested:
-        check_optimal(t, lambda probe: compare_ramp_time(probe, change, a_max, j_max))
-    if change and not requested:
-        require(abs(k) == j_max, "not at the full jerk")
-        require(abs(v0 + k*r*(t-r) - vf) <= 10*U * change, "end error above 10 roundings of the change")
-    elif change:
-        ramp = min(requested / 2, a_max / j_max)
-        require(abs(r - ramp) <= U * ramp, "ramp is not the longest one")
-        ideal = change / (r * (t-r))
-        low, high = float(ideal * (1 - 4*U)), float(ideal * (1 + 4*U))
-        require(low <= abs(k) <= high or (abs(k) == j_max and j_max <= high) or (k in (1e-300, -1e-300) and low == 0),
-                "jerk is not the one that makes the change")
+    check_optimal(t, lambda probe: compare_ramp_time(probe, change, a_max, j_max))
 
 
 def position_result(case, status, fields):
@@ -152,11 +133,16 @@ def position_result(case, status, fields):
         require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
     require(0 <= k <= a_max, "acceleration over limit")
     require(k*r <= POSITION_PEAK * v_max, "peak over limit")
-    require(abs(k*r*(t-r) - d) < (12*U*d if d >= POSITION_STILL else POSITION_STILL), "profile misses its target")
+    miss = abs(k*r*(t-r) - d)
+    if requested:
+        require(miss < (12*U*d if d >= POSITION_STILL else POSITION_STILL), "profile misses its target")
+    else:
+        require(miss <= 10*U*d, "profile misses its target")
     ft, fr, fk, _, _ = fields
     require(end == (fk * fr) * (ft - fr) and rest == 0, "incorrect reported endpoint")
     if not requested:
         check_optimal(t, lambda probe: compare_ramp_time(probe, d, v_max, a_max))
+        require(d == 0 or k == a_max, "not at the full acceleration")
 
 
 def position_jerk_result(case, status, fields):

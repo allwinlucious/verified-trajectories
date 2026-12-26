@@ -12,6 +12,8 @@ from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 from pathlib import Path
 
+from common import PROGRAM
+
 ROOT = Path(__file__).resolve().parents[1]
 BINS = ROOT / "build" / "bins"
 
@@ -41,13 +43,17 @@ def no_core_dump():
     resource.setrlimit(resource.RLIMIT_CORE, (1, 1))  # with 0, a core_pattern that is a pipe still gets the dump
 
 
+def binary(program):
+    return BINS / PROGRAM.get(program, program)
+
+
 def run(program, data, *args, **options):
-    return subprocess.run([BINS / program, *args], input=data, capture_output=True, timeout=60,
+    return subprocess.run([binary(program), *args], input=data, capture_output=True, timeout=60,
                           preexec_fn=no_core_dump, **options)
 
 
 def programs(names=PLAIN):
-    return [name for name in names if (BINS / name).exists()]
+    return [name for name in names if binary(name).exists()]
 
 
 def each_program(names=PLAIN):
@@ -159,7 +165,7 @@ class Text(unittest.TestCase):
 
     @each_program()
     def test_a_line_of_another_kind_or_with_a_column_too_many_is_not_answered(self, program):
-        """`scurve` skipped the kind, and the five closed-form programs what follows the last column."""
+        """The five closed-form programs once skipped what follows the last column, and one of them the kind."""
         numbers = PLAIN[program][1]
         for bad in (f"{plain(program)} 9", f"a other {numbers}"):
             for args in ((), ("--time-solver", "1")) if program in CLOSED else ((),):
@@ -171,7 +177,7 @@ class Text(unittest.TestCase):
     @each_program()
     def test_a_reader_that_goes_away_is_an_error(self, program):
         with open("/dev/full", "wb") as full:
-            done = subprocess.run([BINS / program], input=(plain(program) + "\n").encode() * 10, stdout=full,
+            done = subprocess.run([binary(program)], input=(plain(program) + "\n").encode() * 10, stdout=full,
                                   stderr=subprocess.PIPE, timeout=60, preexec_fn=no_core_dump)
         self.assertNotEqual(done.returncode, 0)
 

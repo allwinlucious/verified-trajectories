@@ -13,12 +13,17 @@ binary64 numbers are dyadic rationals, so `src/nat.rt` (the big-integer arithmet
 evaluates `D ≤ a_max t²/4` when `a_max t/2 ≤ v_max`, and `a_max D + v_max² ≤ a_max v_max t` otherwise. A fixed
 padding of the floating-point capacity cannot do this: whatever the padding, some distance lies on the wrong side.
 
-**`fastest`** first rejects `D` with `ErrorTrajectoryDuration` unless `fits(7e3, …)`; this is exactly `T* ≤ 7e3`.
+**`fastest(from, to, v_max, a_max)`** takes both ends, so that it also answers an S-curve of the velocity between two velocities
+(its jerk limit is `a_max` here, its acceleration limit `v_max`). `D = |to − from|` is rounded once; `fits` gets the ends as well,
+and its exact comparison subtracts them without rounding. It first rejects `D` with `ErrorTrajectoryDuration` when the rounded
+difference is above `1e13` or not `fits(7e3, …)`; this is exactly `T* ≤ 7e3`.
 It then picks the triangle or the trapezoid by comparing the rounded travel and ramp times. The rounded duration can
 exceed `7e3` by a few ulps when `T*` is at the cap, so the triangle's ramp is clipped at `3500` and the trapezoid's
-duration at `7000`. For distances below `2⁻⁷⁴` it computes the duration as twice `sqrt(D) / sqrt(a_max)`, which
-keeps its accuracy for subnormal distances, and returns a stationary profile of that duration; the omitted distance
-is below `P_TOL`, which is `2⁻⁷⁴` there, and `D < v_max²/a_max` there for every accepted limit.
+duration at `7000`. For distances below `2⁻⁷⁴` it computes the ramp as `sqrt(D) / sqrt(a_max)`, which
+keeps its accuracy for subnormal distances; `D < v_max²/a_max` there for every accepted limit. Until 2026-12-25 the profile
+of such a distance stood still for that duration.
+
+**`between`** is `fastest` for any arguments: it refuses an end that is not finite and a limit outside its range.
 
 **`with_duration`** returns `None` unless `fits(t_f, …)`, so it accepts exactly when `D ≤ C` and does not use the
 spec's `8·2⁻⁵³` margin. It takes the ramp `r = min(t_f/2, v_max/a_max)` in binary64 (the half is exact) and the
@@ -35,27 +40,27 @@ rational statements agree with the corresponding real statements. `u = 2⁻⁵³
 
 | Contract | Guarantee |
 | --- | --- |
-| `Inputs`, `Duration` | Inputs are in the binary64 ranges of the spec. |
+| `Inputs`, `Duration`, `Ends` | Inputs are in the binary64 ranges of the spec. |
 | `Checked` (on `run_case`) | `ErrorInvalidInput` only for inputs outside the ranges; `ErrorTrajectoryDuration` only for accepted inputs with `C(7e3) < D` or `t_f > 7e3`; `None` only if `C(t_f) < D ≤ C(7e3)`; a profile only for accepted inputs, with the guarantees below. |
 | `Least` (on `run_case`) | What `Checked` leaves out, so that the entry point states all of it: the fastest profile takes the least time (`Optimal`) and `t = 0` when `D = 0`; a profile of a requested duration only where `D ≤ (1 + 8u) C(t_f)` (`Feasibility`), with a proof that a real motion of that duration exists exactly when `D ≤ C(t_f)` (`RealFeasibility`), so inside the `8u` margin a profile does not show that one exists; `None` only if `C(t_f) < D` over the reals; a refusal of the fastest motion only if `C(7e3) < D`. With `Checked` alone a profile of any duration up to `7e3 s` was an answer. |
-| `exact` (on `fits`, `fastest`, `with_duration` and `run_case`) | The result as a function of the inputs, word for word (`fits_in`, `quickest`, `timed`, `answered`). The other clauses leave the ramp of a requested duration open: with them alone, a version that starts at the full acceleration, or one that stands still for a distance below `2⁻⁷⁴`, was right as well ([`tests/attacks/position`](../../tests/attacks/position/src/lib.rt)). The proof is in [`proofs/One.antt`](proofs/One.antt). |
+| `exact` (on `fits`, `fastest`, `between`, `with_duration` and `run_case`) | The result as a function of the inputs, word for word (`fits_in`, `quickest`, `joined`, `timed`, `answered`). The other clauses leave the ramp of a requested duration open: with them alone, a version that starts at the full acceleration, or one that stands still for a requested duration and a distance below `2⁻⁷⁴`, was right as well ([`tests/attacks/position`](../../tests/attacks/position/src/lib.rt)). The proof is in [`proofs/One.antt`](proofs/One.antt). |
+| `Found` (on `fastest`), `Between` (on `between`) | For `D = \|to − from\|` over the reals: a profile when `D ≤ C(7e3)`, within `Limits` and `Timing`, with `\|k r (t − r) − D\| ≤ 10u D`, `k = a_max` for `D > 0`, all fields 0 for `D = 0`, and the least time (`Optimal`); `ErrorTrajectoryDuration` when `C(7e3) < D`, with the proof that no real motion takes `7e3 s` or less. `Between` adds `ErrorInvalidInput`, only for inputs outside the ranges. |
 | `Fits` | `fits` returns `true` only if `D ≤ C`, and `false` only if `C < D`. |
 | `#[total]`, `Finite` | The functions terminate without panicking. All returned fields are finite. |
-| `Limits` | `0 ≤ k ≤ a_max` and `k r ≤ (1 + 10u) v_max`. |
+| `Limits` | `0 ≤ k ≤ a_max` and `k r ≤ (1 + 8u) v_max`. |
 | `Timing`, `Accepted` | `0 ≤ t ≤ 7e3` and `0 ≤ 2r ≤ t`. On `Some`, `t` equals the requested time exactly. |
 | `ZeroDistance` | For `D = 0`, `r = k = 0` and `fastest` also returns `t = 0`. |
-| `Reaches` | `abs(k r (t − r) − D) < P_TOL(D)`, which is `12u D` for `D ≥ 2⁻⁷⁴`, and `2⁻⁷⁴` below, where `fastest` answers with a profile that does not move. Until 2026-12-24 every `D` had a floor, `1e-8` and then `2⁻⁶⁴`, and a profile that never moves met this clause for every `D` below it ([`tests/attacks/position`](../../tests/attacks/position/src/lib.rt)). The phase definition starts at rest, and the two ramps cancel exactly at the endpoint. |
+| `Reaches` | `abs(k r (t − r) − D) < P_TOL(D)`, which is `12u D` for `D ≥ 2⁻⁷⁴`, and `2⁻⁷⁴` below. `fastest` keeps `10u D` everywhere (`Covers`). Until 2026-12-24 every `D` had a floor, `1e-8` and then `2⁻⁶⁴`, and a profile that never moves met this clause for every `D` below it ([`tests/attacks/position`](../../tests/attacks/position/src/lib.rt)). The phase definition starts at rest, and the two ramps cancel exactly at the endpoint. |
 | `Feasibility` | `D ≤ C` implies `Some`, and `D > (1 + 8u) C` implies `None`. |
-| `Decision` (on `fastest`) | A profile when `D ≤ C(7e3)`, `ErrorTrajectoryDuration` when `C(7e3) < D`. |
 
 The proofs bound the errors in arithmetic and square root, then propagate them through the returned profiles.
 
 ## Optimality proof contracts
 
-The `optimal` clause of `fastest` gives a real time satisfying `Motion.Exact`, `Motion.IsLeast` and the error bound
+`Optimal` in the `found` clause of `fastest` gives a real time satisfying `Motion.Exact`, `Motion.IsLeast` and the error bound
 `Accurate` for the returned field `t`. The `real_feasibility` clause of `with_duration` proves that this minimum
 is at most the requested duration exactly when `D ≤ Capacity`; `fastest` states the same at `7e3`
-(`real_duration`), so its duration error means that the real minimum exceeds `7e3 s`. Both functions use logic level
+with each refusal, so its duration error means that the real minimum exceeds `7e3 s`. Both functions use logic level
 1 to quantify over real paths.
 
 `Motion.fastest_isLeast` cuts any motion into two outer intervals of length `s` and the middle. Rest at both ends

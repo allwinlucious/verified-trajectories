@@ -7,7 +7,7 @@ from pathlib import Path
 import stress
 import stress_closed_form as aimed
 from check import check_velocity_file, position_result
-from common import (T_HI, capacity, compare_brake_time, compare_position_jerk_time, compare_ramp_time, down, up)
+from common import (PROGRAM, T_HI, capacity, compare_brake_time, compare_position_jerk_time, compare_ramp_time, down, up)
 
 BINS = Path(__file__).resolve().parents[1] / "build" / "bins"
 
@@ -85,7 +85,8 @@ class Generators(unittest.TestCase):
                         else (abs(Q(x[1]) - Q(x[0])), Q(x[2]), Q(x[3])), Q(x[4])) for _, x in rows]
             self.assert_both_sides(sides((d, v*v/a) for (d, v, a), _ in triples), 100)
             self.assert_both_sides(sides((d, capacity(T_HI, v, a)) for (d, v, a), _ in triples), 100)
-            self.assert_both_sides(sides((d, capacity(t, v, a)) for (d, v, a), t in triples if t), 100)
+            if program == "position":
+                self.assert_both_sides(sides((d, capacity(t, v, a)) for (d, v, a), t in triples if t), 100)
 
     def test_jerk_and_brake_cases_straddle_7000_seconds(self):
         low, high = T_HI * (1 - Q(1, 2**45)), T_HI * (1 + Q(1, 2**45))
@@ -127,7 +128,7 @@ class Causes(unittest.TestCase):
             self.assertEqual(aimed.refused_cause(program, ("", x), status, 1.0), cause)
 
 
-@unittest.skipUnless(all((BINS / name).exists() for name in aimed.PROGRAMS), "no binaries in build/bins")
+@unittest.skipUnless(all((BINS / PROGRAM.get(name, name)).exists() for name in aimed.PROGRAMS), "no binaries in build/bins")
 class Binaries(unittest.TestCase):
     """The smallest cases of the kinds that Ruckig, or `fastest` itself, answers and a program refuses or takes longer
     over. In each the decimals are on a switch and their binary64 values are just past it, so the spec asks for this.
@@ -135,18 +136,16 @@ class Binaries(unittest.TestCase):
 
     def ask(self, program, kind, *x):
         case = (kind, [float(v) for v in x])
-        rows, lost, _ = stress.answers(BINS / program, [stress.line(program, 0, case)], 60)
+        rows, lost, _ = stress.answers(BINS / PROGRAM.get(program, program), [stress.line(program, 0, case)], 60)
         self.assertFalse(lost)
         stress.check_row(program, case, rows["0"])
         return rows["0"]
 
     def test_the_duration_of_fastest_may_be_refused_as_a_requested_one(self):
-        for program, kind, x in (("position", "position", (0.81, 0.9, 1, 0)), ("scurve", "jerk", (0, 0.245, 0.7, 2))):
-            t = float(self.ask(program, kind, *x, 0)[1])
-            self.assertEqual(self.ask(program, kind, *x, t)[0], "none")
-            limits = (x[1], x[2]) if program == "position" else (x[2], x[3])
-            amount = x[0] if program == "position" else x[1]
-            self.assertLess(compare_ramp_time(Q(t), Q(amount), *map(Q, limits)), 0)
+        x = (0.81, 0.9, 1, 0)
+        t = float(self.ask("position", "position", *x, 0)[1])
+        self.assertEqual(self.ask("position", "position", *x, t)[0], "none")
+        self.assertLess(compare_ramp_time(Q(t), *map(Q, x[:3])), 0)
         # The velocity spec (item 6) promises a profile there, and gets one.
         t = float(self.ask("velocity", "fastest", 0, 0.7, 0.3, -1, 0)[1])
         self.assertEqual(self.ask("velocity", "with_duration", 0, 0.7, 0.3, -1, t)[0], "ok")
@@ -170,12 +169,11 @@ class Binaries(unittest.TestCase):
             with self.subTest(program=program):
                 self.assertEqual(self.ask(program, kind, *x)[0], "ErrorTrajectoryDuration")
 
-    def test_a_tiny_distance_is_answered_with_a_profile_that_does_not_move(self):
-        """Below 2^-74 `position` returns the optimal duration with r = k = 0: the target tolerance is 1e-8."""
-        row = self.ask("position", "position", down(2.0**-74), 1, 1, 0, 0)
-        self.assertGreater(float(row[1]), 0)
-        self.assertEqual(list(map(float, row[2:5])), [0, 0, 0])
-        self.assertGreater(float(self.ask("position", "position", up(2.0**-74), 1, 1, 0, 0)[4]), 0)
+    def test_a_tiny_distance_is_answered_with_a_profile_that_moves(self):
+        """Below 2^-74 `position` used to return the optimal duration with r = k = 0."""
+        for d in (down(2.0**-74), up(2.0**-74), 1e-300, 5e-324):
+            self.assertGreater(float(self.ask("position", "position", d, 1, 1, 0, 0)[4]), 0)
+            self.assertLess(float(self.ask("scurve", "jerk", 0, -d, 1, 1, 0)[4]), 0)
 
 
 if __name__ == "__main__":

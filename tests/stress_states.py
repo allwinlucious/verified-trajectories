@@ -26,7 +26,7 @@ from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 
 import range_test as rt
-from common import (EPS_STATE, ETA, INVALID, KINDS, T_HI, TOO_LONG, cmp, compare_position_jerk_state_time,
+from common import (EPS_STATE, ETA, INVALID, KINDS, PROGRAM, T_HI, TOO_LONG, cmp, compare_position_jerk_state_time,
                     compare_position_state_time, compare_velocity_state_time, direct_side, down, jerk_t_r, nearby_room,
                     position_jerk_state_displacement_bounds, position_jerk_state_t_star_dec, position_state_t_star,
                     require, up, velocity_state_t_star)
@@ -519,7 +519,7 @@ def aimed(job):
             chosen = [(x, tokens, y) for (x, o, y), tokens in zip(pairs, mine) if o == other and tokens]
             if not chosen:
                 continue
-            theirs, _ = ask(other, os.path.join(os.path.dirname(binary), other), [y for _, _, y in chosen])
+            theirs, _ = ask(other, os.path.join(os.path.dirname(binary), PROGRAM.get(other, other)), [y for _, _, y in chosen])
             for (x, tokens, y), others in zip(chosen, theirs):
                 if not others:
                     continue

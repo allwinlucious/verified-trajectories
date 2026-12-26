@@ -120,7 +120,7 @@ def fixed(program, x):
     """The columns that a program wants to be zero."""
     if program == "position":
         x[3] = 0.0
-    if program == "position_jerk":
+    if program in ("position_jerk", "scurve"):
         x[4] = 0.0
     return x
 

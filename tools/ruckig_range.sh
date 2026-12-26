@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compares the eight verified binaries with Ruckig on every case the binaries solve: the cases CI gives Ruckig,
+# Compares the verified binaries with Ruckig on every case they solve: the cases CI gives Ruckig,
 # random cases over the whole accepted range, and boundary cases. Every binary answer is strict-checked first.
 #     tools/ruckig_range.sh            (needs the crates built, see docs/reproduce.md)
 # BIN: where the rattle service finds the binaries. PROJECT: the Docker project that holds Rattle's build cache.
@@ -26,7 +26,7 @@ dc py sh -ec "for p in $PROGRAMS; do for c in $CORPORA; do
 dc -e BIN="$BIN" rattle bash -euc "
   cd $W
   for p in $PROGRAMS; do
-    b=\$BIN/\$p; if [ -d \"\$b\" ]; then b=\$b/\${p}_cli; fi
+    q=\${p/#scurve/position}; b=\$BIN/\$q; if [ -d \"\$b\" ]; then b=\$b/\${q}_cli; fi  # S-curves are rows of position
     sha256sum \"\$b\" | awk -v p=\$p '{print p, \$1}' >> sha256
     for c in $CORPORA; do
       split -n l/8 -d \$p-\$c.txt part.

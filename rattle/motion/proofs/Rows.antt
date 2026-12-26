@@ -4,9 +4,11 @@ mod Rows ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use Bool, false, true, ℕ, Ok, Err, ◌%◌, ◌≡◌, ◌⊎◌
 from Rattle.motion.crate.needs use
     plan-velocity_plain-returns-clause-row-goal, plan-velocity_jerk_counted-returns-clause-row-goal,
-    plan-position_jerk-returns-clause-row-goal, plan-velocity_swept-returns-clause-row-goal
+    plan-position_jerk-returns-clause-row-goal, plan-velocity_swept-returns-clause-row-goal,
+    plan-position_trapezoid-returns-clause-row-goal
 from Rattle.motion.specs use
-    Finite, Zero, Limit, Within, flag, VelocityAsked, VelocityPlain, VelocityJerkAsked, PositionJerkAsked, Effective, Scaled
+    Finite, Zero, Limit, Within, flag, VelocityAsked, VelocityPlain, VelocityJerkAsked, PositionJerkAsked, Effective, towards
+from RattleFloats.Ieee use neg
 from std.Bool use cond
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -151,44 +153,48 @@ plan-position_jerk-returns-clause-row k =
 
 pub plan-velocity_swept-returns-clause-row {𝓁} : plan-velocity_swept-returns-clause-row-goal {𝓁}
 plan-velocity_swept-returns-clause-row k =
-    elim k.match-run_case.branch [
+    let place = subst (λ x. Finite x) k.to_bits-p0.ensures.value (k.finite.ensures.value k.if-not-finite.is) in
+    elim k.match-found.branch [
       | inl w ↦
-        let place = subst (λ x. Finite x) k.to_bits-p0.ensures.value (k.finite.ensures.value k.if-not-finite.is) in
-        rw w.value-is (elim w.match-run_case-in-Ok.branch [
-          | inl s ↦
-            let q = s.fields_of-q in
-            let held = s.ranges-fields_of-q in
-            let ans = rw (w.in-Ok.is, s.in-Some.is, q.is) at k.run_case.ensures.answer in
-            let measured = rw (w.in-Ok.is, s.in-Some.is, q.is) at k.run_case.ensures.measured in
-            let bits = s.to_bits-k.ensures.value in
-            let scaled : Scaled (to_bits q.k) (to_bits k.args.input.now.limits.j_max) s.if-zero.scale =
-                elim s.if-zero.branch [
-                  | inl z ↦
-                    inl (subst (λ x. Zero x) bits (s.zero.ensures.value z.if-zero.is), z.scale-is ∙ z.to_bits-scale.ensures.value)
-                  | inr n ↦
-                    inr (subst (λ x. ¬ (Zero x)) bits (s.zero.ensures.back n.if-zero.is),
-                         z-is n.scale-is n.scale.is bits)
-                ] in
-            rw s.value-is (place, k.requires, (q.t, q.r, q.k, (ans, measured), (held.q-t.0, held.q-r.0, held.q-k.0),
-                (s.if-zero.scale, scaled,
-                 (refl, refl, k.to_bits-p0.ensures.value, s.to_bits.ensures.value, refl, refl,
-                  s.to_bits-in-Some.ensures.value, s.to_bits-in-Some-2.ensures.value, refl, refl,
-                  s.to_bits-in-Some-3.ensures.value, s.to_bits-in-Some-4.ensures.value, bits, refl, refl))))
-          | inr n ↦
-            let ans = rw (w.in-Ok.is, n.in-None.is) at k.run_case.ensures.answer in
-            absurd ans.1.lower
-        ])
+        let q = w.fields_of-q in
+        let held = w.ranges-fields_of-q in
+        let ans = rw (w.in-Ok.is, q.is) at k.between-found.ensures.answer in
+        let way : w.if-v-v.k ≡ towards k.args.input.now q.k =
+            elim w.if-v-v.branch [
+              | inl back ↦ back.k-is ∙ back.k.is ∙ sym (ap (λ b. cond b (neg q.k) q.k) back.if-v-v.is)
+              | inr on ↦ on.k-is ∙ sym (ap (λ b. cond b (neg q.k) q.k) on.if-v-v.is)
+            ] in
+        rw w.value-is (place, k.requires, (q.t, q.r, q.k, ans, (held.q-t.0, held.q-r.0, held.q-k.0),
+            (refl, refl, k.to_bits-p0.ensures.value, w.to_bits.ensures.value, refl, refl,
+             w.to_bits-in-Ok.ensures.value, w.to_bits-in-Ok-2.ensures.value, w.to_bits-in-Ok-3.ensures.value, refl,
+             w.to_bits-in-Ok-4.ensures.value, w.to_bits-in-Ok-5.ensures.value,
+             w.to_bits-in-Ok-6.ensures.value ∙ ap to_bits way, refl, refl)))
       | inr e ↦
-        let place = subst (λ x. Finite x) k.to_bits-p0.ensures.value (k.finite.ensures.value k.if-not-finite.is) in
-        rw e.value-is (elim e.match-run_case-in-Err.branch [
+        rw e.value-is (elim e.match-found-in-Err.branch [
           | inl b ↦
-            let ans = rw (e.in-Err.is, b.in-InvalidInput.is) at k.run_case.ensures.answer in
-            rw b.value-is (k.requires, inr (inl (ans, tt)))
+            let ans = rw (e.in-Err.is, b.in-InvalidInput.is) at k.between-found.ensures.answer in
+            rw b.value-is (k.requires, inr ans)
           | inr d ↦
-            let ans = rw (e.in-Err.is, d.in-TrajectoryDuration.is) at k.run_case.ensures.answer in
-            rw d.value-is (place, k.requires, (ans, tt))
+            let ans = rw (e.in-Err.is, d.in-TrajectoryDuration.is) at k.between-found.ensures.answer in
+            rw d.value-is (place, k.requires, ans)
         ])
     ]
-  where
-    z-is : {w s b c : ℕ} → w ≡ s → s ≡ b % 9223372036854775808 → b ≡ c → w ≡ c % 9223372036854775808
-    z-is e f g = e ∙ f ∙ ap (λ x. x % 9223372036854775808) g
+
+pub plan-position_trapezoid-returns-clause-row {𝓁} : plan-position_trapezoid-returns-clause-row-goal {𝓁}
+plan-position_trapezoid-returns-clause-row k =
+    elim k.match-found.branch [
+      | inl w ↦
+        let q = w.fields_of-q in
+        let held = w.ranges-fields_of-q in
+        let ans = rw (k.from_bits.ensures.value, w.in-Ok.is, q.is) at k.between-found.ensures.answer in
+        rw w.value-is (q.t, q.r, q.k, ans, (held.q-t.0, held.q-r.0, held.q-k.0), grind)
+      | inr e ↦
+        rw e.value-is (elim e.match-found-in-Err.branch [
+          | inl b ↦
+            let ans = rw (k.from_bits.ensures.value, e.in-Err.is, b.in-InvalidInput.is) at k.between-found.ensures.answer in
+            rw b.value-is ans
+          | inr d ↦
+            let ans = rw (k.from_bits.ensures.value, e.in-Err.is, d.in-TrajectoryDuration.is) at k.between-found.ensures.answer in
+            rw d.value-is ans
+        ])
+    ]

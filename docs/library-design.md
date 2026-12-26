@@ -11,7 +11,7 @@ The owner's decisions are recorded in *Open decisions* below: the accepted input
 (limits below `1e9`, duration at most `7e3 s`, anything else rejected), accuracy is relative/ulp-floored as
 classified in [wide-limit-bounds.md](wide-limit-bounds.md), the library is released only after the general
 any-state solver is proved, and an importable C++/Python library without a verdict ships beside the verified
-control program, labelled as such. `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and
+control program, labelled as such. `velocity`, `position`, `brake`, `position_jerk`, `velocity_state` and
 `position_state` have the new range and bounds, and so do `position_jerk_state` and `position_jerk_general`.
 
 **Removed reference.** The reference answer keys and checkers for the unbuilt library are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library:
@@ -26,14 +26,14 @@ Each solver proves that it is within limits and time-optimal over its own input 
 | Library spec row | Existing solver | Gap |
 |---|---|---|
 | velocity, no jerk limit | `velocity` | none for planning |
-| velocity, jerk limit | `velocity_state` (`scurve` is the case `a0 = af = 0`) | none for planning |
+| velocity, jerk limit | `velocity_state` (`position`, between two velocities, is the case `a0 = af = 0`) | none for planning |
 | position, no jerk limit | `position_state` (`position` is rest to rest) | none for planning |
 | position, jerk limit | `position_jerk_general` (`position_jerk_state` is the case `a0 = af = 0`, `position_jerk` is rest to rest) | speed: 4.4 to 7.0 µs a call on average by class of input on a cloud machine, 0.6 ms on the slowest input known; the version before its last change took 12 to 15 µs on an older Xeon |
 | stop | `brake` | not in the library spec |
 
 The general solver, which the library's release waited for, is proved for every valid input
 ([notes](../rattle/position_jerk_general/NOTES.md)). `motion` proves that `plan` answers under the chosen solver's contract, that the exact state and every sample stay within the limits (with `2·10⁻¹²` of relative room) and end on the target within the answering solver's tolerance, and that `sample` returns the exact state of the planned phases, rounded toward zero; none proves position extrema, replanning or the library's error codes. The
-new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `scurve`, `brake`,
+new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `brake`,
 `position_jerk`, `velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general`, all the binaries,
 implement them.
 
@@ -187,7 +187,6 @@ code contains every function and proof listed here, proved and on `main`.
 |---|---|
 | [`velocity`](../rattle/velocity/) | `fastest` and `with_duration`, with the safety, rounding, feasibility and `Velocity1D.fastest_isLeast` optimality proofs. Goes into `solve/velocity` and `motion`; `velocity` stays after the special-case crates according to the open decision. |
 | [`position`](../rattle/position/) | `fastest` and `with_duration` for rest-to-rest position without a jerk limit, including the `with_duration` feasibility proof and `Position1D` optimality. `position_state` covers the planning case with `v0 = vf = 0`; the prescribed-duration function and its proof must join it in the shared three-phase solver and `motion` before `position` can go. |
-| [`scurve`](../rattle/scurve/) | `fastest` and `with_duration` for velocity under a jerk limit, with `Jerk1D.fastest_isLeast` and `exists_changes_iff`. `velocity_state` covers planning with `a0 = af = 0`; the prescribed-duration function and proof must join it in the shared three-phase solver and `motion`. |
 | [`position_jerk`](../rattle/position_jerk/) | `fastest` and `candidate::times` for rest-to-rest position under a jerk limit, with `PositionJerk1D.fastest_isLeast`. Goes only after the speed measurement decides whether it stays a fast path inside `solve/jerk` and `motion` or the general jerk solver absorbs it. |
 | [`brake`](../rattle/brake/) | `stop`, with the safety proof (`Brake.exists_stop`), the optimal-stop proof (`Brake.optimal_stop`), the four-phase profile and its contracts. Goes into `motion::stop` (and later many axes through `BrakeN.all_stop`). |
 | [`velocity_state`](../rattle/velocity_state/) | `fastest` from any velocity state, its exact dyadic arithmetic and bisection search, and the safety, optimality and rounding proofs for `VelocityState1D.fastest_isLeast`. Goes into the shared exact arithmetic and `solve/ramps`, then `motion`. |
@@ -245,7 +244,7 @@ without a verdict, labelled as such, beside the verified control program.
 | **Replanning state.** Exact stored state, or the rounded sample that was returned? | **Decided by the library spec:** plan from the stored exact state at `k δ` (or the held exact target after `T`), keeping the stored trajectory when nothing changed and the timing settings are not stricter. Bounded representation of the exact state remains an open problem; the rounded-sample fallback is not used |
 | **General jerk-limited position.** Wait for it, or release without it? | **Decided:** wait. The library is released only after the general any-state solver is proved; do not ship a release returning `Unsupported` for nonzero `a0` or `af` |
 | **Unverified `.so`.** Ship an importable library with no verdict? | **Decided:** yes. The importable C++/Python library without a verdict ships too, labelled as such, beside the verified control program (which keeps the whole-program verdict) |
-| **Special-case solvers** (`position`, `scurve`, `position_jerk`) | Keep their crates until the speed measurement. Make one a fast path only if it is needed, otherwise delete it. `velocity` stays |
+| **Special-case solvers** (`position`, `position_jerk`) | Keep their crates until the speed measurement. Make one a fast path only if it is needed, otherwise delete it. `velocity` stays. `scurve` went on 2026-12-26: `position` answers its case |
 | **`stop` in the API** | Yes. `brake` is proved, and a protective stop is what a user wants after an error |
 | **Crate count** | Several, as above. Fold them together if the cross-crate trial shows awkward proof imports |
 | **Name** | `motion` |

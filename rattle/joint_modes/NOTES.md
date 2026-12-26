@@ -63,4 +63,4 @@ spec who answers for each joint and compares the words, and it computes the moti
   [in the spec](../../spec/many-axes-modes.md#compared-with-ruckig).
 
 Times of a call from C, the best of 60 runs on a shared PC, for seven joints from rest to rest with one set of limits: 5.3 µs with `Time`, 4.3 µs with `Line` and 0.7 µs with `Independent`. Before moving groups were planned it
-was 5.2, 4.1 and 0.5 µs. The difference is mostly the larger output. From Python, seven joints that move take 370 µs, seven on a line 180 µs instead of the 470 µs that the same ones take off it, and the state of one of them at a time 3.1 µs, against 1.2 µs for a joint from rest to rest.
+was 5.2, 4.1 and 0.5 µs. The difference is mostly the larger output. From Python, before [moving groups were planned faster](../joint_loop/NOTES.md#time-per-call), seven joints that moved took 370 µs, seven on a line 180 µs and the same ones off it 470 µs. The state of one of them at a time takes 3.1 µs, against 1.2 µs for a joint from rest to rest.

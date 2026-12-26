@@ -6,7 +6,7 @@ A control loop calls the library once per cycle. It needs two things that no con
 2. **Bounded.** A call ends within a number of steps that is known before it is made.
 
 This file states both, says what is proved of each today, what is assumed and what is only tested. Both are
-required to be proved for the whole library in the end. Today the first is proved for seven solver crates (`velocity`, `position`, `scurve`,
+required to be proved for the whole library in the end. Today the first is proved for six solver crates (`velocity`, `position`,
 `position_jerk`, `brake`, `recovery`, `multi_axis`), for `sample`, `duration` and `sample_cycle`, for an `update` that follows its
 motion, and for `stop` and `protective_stop` of one joint from every state ([why](#stops)). Of the second, the number of probes is proved for the searches of
 `recovery`, `multi_axis` and `ramps`, and for all those calls of the library. No clause counts the work inside a probe. The length of the numbers in it
@@ -81,7 +81,7 @@ crates take no result from an address.
 | | `#![dialect(Rattle)]` | `#![dialect(Rust)]` |
 |---|---|---|
 | `+`, `-`, `*`, `/` on `f64` | strict: the result is the IEEE result, and that it is not a NaN is a proof obligation at each use. No choice | done on `MaybeNan`, and then the bits are chosen (`LangItem::ChooseBits`, `compiler/elaborate/src/emit/arithmetic.rt`: "Never: it works on `MaybeNan`, and then chooses the bits"). **A choice at every operation whose result is a NaN** |
-| `sqrt` | `requires { NotNan (sqrt self) }`, `ensures { result ≡ specs.f64.sqrt self }` (`library/core/src/num.rt`). No choice. 8 uses: `brake/src/motion.rt`, `position/src/motion.rt`, `scurve/src/motion.rt`, `position_jerk/src/candidate.rt` | the `rust_f64` method: `forget_nan_bits result ≡ specs.f64.sqrt self`, the square root up to the bits of a NaN. 19 uses, all in the `guess.rt` files and `brake/src/quick.rt` |
+| `sqrt` | `requires { NotNan (sqrt self) }`, `ensures { result ≡ specs.f64.sqrt self }` (`library/core/src/num.rt`). No choice. 6 uses: `brake/src/motion.rt`, `position/src/motion.rt`, `position_jerk/src/candidate.rt` | the `rust_f64` method: `forget_nan_bits result ≡ specs.f64.sqrt self`, the square root up to the bits of a NaN. 19 uses, all in the `guess.rt` files and `brake/src/quick.rt` |
 | `mul_add` (one method for both) | `forget_nan_bits result ≡ …`, and the clause `number`: equal to the fused result when that is not a NaN. 5 uses | the same. 29 uses |
 | `cbrt_nearest` (one use, `position_jerk/src/candidate.rt`) | `Nearest64 (cbrt self) result`, which for an operand that is a number says that the result rounds the cube root. One float does: `Rounds-unique` is a lemma of the pinned Rattle (`logic/floats/src/Proofs/Rounds.antt`). For a NaN operand it says only that the result is a NaN. The operand here is the result of strict arithmetic, so it is a number | not used |
 
@@ -95,7 +95,7 @@ NaN is false whatever its bits.
 
 So the float code falls into two groups for this statement:
 
-- **Strict code** (every closed form, every check, `velocity`, `scurve`, `position`, `position_jerk`, `brake`
+- **Strict code** (every closed form, every check, `velocity`, `position`, `position_jerk`, `brake`
   outside `quick.rt`): each operation is a function of its operands in the logic. What is missing is only a
   clause that says so about the result, where the contract has an allowance.
 - **Guesses** (and `quick.rt`): their values are not functions of their arguments in the logic. A proof of equal
@@ -134,7 +134,6 @@ a lemma that the contract admits one. The other rows are read by hand from the c
 |---|---|---|
 | `halt`, `release`, `same`, `is_position`, `is_unlimited`, `follows` | `result ≡ specs.…` | yes, already a theorem |
 | all of `velocity::motion`: `fastest`, `with_duration`, `run_case`, `plan`, `too_long` | `exact`: `result ≡ specs.…` | yes, **proved** (2026-12-24). Before, `with_duration` had two admitted results one rounding above a limit ([`shy`](../tests/attacks/velocity/src/attack.rt)) |
-| `scurve::motion`: `fastest`, `with_duration`, `run_case` | `exact`: `result ≡ specs.…` | yes, **proved** (2026-12-24). Before, the sign of a zero jerk was open ([`signed_zero`](../tests/attacks/scurve/src/attack.rt)), and the ramp near `t/2` |
 | `position_jerk::motion`: `fastest`, `run_case` | `exact`: `result ≡ specs.…`, with the cube root as the nearest number to the real one | yes, **proved** (2026-12-24). Before, times could be traded where the duration is flat, and the sign of a zero jerk was open ([`signed_zero`](../tests/attacks/position_jerk/src/wrong.rt)) |
 | `recovery::solve::recover` | `exact`: `result ≡ specs.answered …` | yes, **proved** (2026-12-24). Before, the flag of a profile without a ramp was open ([`flipped`](../tests/attacks/recovery/src/attack.rt)) |
 | `multi_axis::solve`: `together`, `straight` | `exact`: `result ≡ specs.…`, with each search as the one word that it can find | yes, **proved** (2026-12-24). Before, a joint that is not the slowest could start harder, and the sign of a zero time was open ([`signed_zero`](../tests/attacks/multi_axis/src/wrong.rt)) |
@@ -151,7 +150,7 @@ a lemma that the contract admits one. The other rows are read by hand from the c
 | `controller` of `joint_loop` | `Built`: the new controller is `specs.vacant cycle`, every field named | yes, by that equation (2026-12-25). Before, the places without a joint were open ([`dirty`](../tests/attacks/new_joint_loop/src/wrong.rt)) |
 | `update`, when it follows (`specs.follows` is true) | `Updated`, and the clause `only`: the new controller and the output are the ones returned | yes, **proved** (2026-12-25). It rests on `sample_cycle`, on both directions of `ended`, and on `Clock`, which names the product `k·δ` of binary64 |
 | `ended`, `paced` | true exactly when a statement of the spec holds | yes for `ended`, inside the proof of `update`; `paced` needs both directions joined, one short lemma |
-| `position::motion`: `fits`, `fastest`, `with_duration`, `run_case` | `exact`: the result as a function of the inputs (since 2026-12-25) | yes, already a theorem |
+| `position::motion`: `fits`, `fastest`, `between`, `with_duration`, `run_case` | `exact`: the result as a function of the inputs (since 2026-12-25) | yes, already a theorem |
 | `stop`, `protective_stop`, for one joint | `Stops`, `Stopped`, and the clause `only` of each | yes, **proved** (2026-12-25), for every state and all limits: [below](#stops) |
 | `plan`, `plan_axes`, `update` when it plans | built from the rows above | no better than their rows: not read row by row. `plan` keeps an end allowance from rest to rest (`RestKeeps`) |
 | the search of `ramps` (`Bracket`) | the word returned separates "holds" from "does not hold" next to it | yes where `0 ≤ y`, for the bracket `(0, top)` from which `solve` starts it, **proved** (`once` in [`rattle/ramps/lemmas/Once.antt`](../rattle/ramps/lemmas/Once.antt)). It holds at every call in `solve` (`y` is `j` or `j a`), but the contract of `search` does not require it |
@@ -166,7 +165,7 @@ answer by its contract for **every** state and all limits, and `protective_stop`
 | within the limits | `brake` | `Stops` names the profile, `specs.answered` of the state and the limits. Before, a hold time of -0.0 met it too ([`signed_zero`](../tests/attacks/stop/src/other.rt)) |
 | a speed limit out of range | nobody: `InvalidInput` | no other clause applies |
 | not within the limits, no jerk limit | velocity | velocity's contract, which `Planned` carries, names the acceleration (`a_star`) and the time (`fast_time`), and `Holds` every other field. An answer, a refusal for the input and one for the duration exclude each other |
-| not within the limits, a jerk limit, an acceleration of 0 (or -0.0) | scurve | `Takes` in `Stops` names the trajectory: scurve's `answered` for this state and these limits. Before, the row of velocity_state met the clause too ([`ramp`](../tests/attacks/stop/src/other.rt)) |
+| not within the limits, a jerk limit, an acceleration of 0 (or -0.0) | position, between two velocities | `Takes` in `Stops` names the trajectory: position's `joined` for this state and these limits. Before, the row of velocity_state met the clause too ([`ramp`](../tests/attacks/stop/src/other.rt)) |
 | not within the limits, a jerk limit, another acceleration | velocity_state | its contract allows a second answer only next to a jump of the least time, and such a jump needs an acceleration at both ends. A stop ends without one |
 | an infinite or a zero limit, other than an infinite jerk limit alone | [`rattle/unlimited`](../rattle/unlimited/NOTES.md) | the contract gives an input one kind, and a kind one answer to a target acceleration of 0 ([`velocity-rest`](../rattle/unlimited/lemmas/Rest.antt)): the search is that of `position_state`, with the same argument about jumps |
 
@@ -337,7 +336,7 @@ What this does and does not say. The number that one search returns is tied to t
 its number to the counter is read from the bodies** (`solve_counted` in `ramps`, `fastest_counted` in `velocity_state`, `between_counted` in `position_state`, `velocity_counted` in `unlimited`): `steps` is
 an upper bound only, and a body that adds nothing meets it ([`uncounted`](../tests/attacks/stop/src/other.rt)). A test guards it: with the limits 5, 10
 and 1 the stops from `v = -8, a = 4`, from `6, 1` and from `600, 1`, one for each place where `ramps` adds, count 3, 4 and 6 probes. `protective_stop` calls `stop` once and states no number. And as
-everywhere, no clause bounds the work inside a probe, nor that of `brake` and `scurve` near `7000 s`, whose exact numbers are
+everywhere, no clause bounds the work inside a probe, nor that of `brake` and `position` near `7000 s`, whose exact numbers are
 recursions without a proved bound. So a stop has **no proved limit on its whole work**.
 
 `recovery` is the first crate with the first way: its own `search` counts, with the clauses `only` (one word fits),
@@ -624,7 +623,7 @@ sum. A number has at most twice as many limbs as its window. A number in a buffe
 (`ramps::fixed::heap`) has the larger of its two reaches as its window, so the sum of the phase lengths that
 `replan` and the planners for several joints compare has a window of at most 43. The solvers and `plan` do not state windows yet; believed, from the degree `k` of each expression: about `33 k + 2` limbs, and about 18 per
 degree for inputs that `plan` accepts.
-The older numbers of `brake`, `position`, `scurve` and `position_jerk` (32-bit words, recursion, leading
+The older numbers of `brake`, `position` and `position_jerk` (32-bit words, recursion, leading
 zeros kept) have lengths fixed by the shape of each expression; one was added up (about 650 words, depth 471).
 
 The enclosures that `sample`, `sample_cycle`, `ended` and the general solver try first have fixed size (two 128-bit words): constant work.

@@ -1434,7 +1434,7 @@ def parse_args(argv=None):
     p.add_argument("--bin-dir", help="directory to auto-discover {phase}-bin or {phase} binaries")
     p.add_argument("--velocity", help="path to the verified velocity binary")
     p.add_argument("--position", help="path to the verified position binary")
-    p.add_argument("--scurve", help="path to the verified scurve binary")
+    p.add_argument("--scurve", help="path to the verified position binary, which answers the S-curves of the velocity")
     p.add_argument("--position-jerk", dest="position_jerk", help="path to the verified position_jerk binary")
     p.add_argument("--brake", help="path to the verified brake binary")
     p.add_argument("-n", "--cases", type=int, default=20000,

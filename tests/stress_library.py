@@ -114,7 +114,7 @@ def problem(case):
         if af != 0:
             return bad
         late = compare_position_state_time(T_HI, d, Q(v0), Q(vf), cap, Q(a)) < 0
-        moves = d == 0 or abs(d) >= POSITION_STILL  # below that, position would not move at all
+        moves = d == 0 or abs(d) >= POSITION_STILL  # position_state answers those below, whose time is nearer to the least one
         row = "position" if v0 == vf == 0 and exact_float(d) and moves else "position_state"
         return (stress.check.TOO_LONG if late else None), row, cap, Q(a)
     if not (limit(j) and math.isfinite(a0) and abs(af) <= a and abs(Q(a0)) <= (1 + TAU)*Q(a)):
@@ -230,10 +230,12 @@ def check_words(case, raw, row):
             "vf": vf, "af": af, "lim": a if row == "position_state" else 0.0}
     if plain:
         want["j"] = 1.0
-    elif row not in ("position_jerk", "scurve"):  # these two choose their own jerk
+    elif row != "position_jerk":  # which chooses its own jerk
         want["j"] = j
-    if row == "scurve" and words["w2"] % 2**63:
-        want["j"] = abs(ctypes.c_double.from_buffer_copy(ctypes.c_uint64(words["w2"])).value)
+    if row == "scurve":  # at the full jerk, towards the target
+        want["w2"] = (vf > v0)*j - (vf < v0)*j
+    if row == "position":  # at the full acceleration
+        want["w2"] = a*(pf != p0)
     unused = {"velocity": 2, "velocity_state": 3, "position_state": 3, "position": 3, "scurve": 3}.get(row, 5)
     want.update(dict.fromkeys(names[8 + unused:], 0.0))
     for name, x in want.items():
@@ -282,12 +284,12 @@ def end_room(row, case, T, cap, top):
     if row == "velocity":
         return None, 2*e*abs(Q(vf) - Q(v0)) + ETA*Q(a), None
     if row == "scurve":
-        return Q(0), 8*e*abs(Q(vf) - Q(v0)) + Q(1, 2**900), None
+        return Q(0), 5*e*abs(Q(vf) - Q(v0)), None
     if row == "velocity_state":
         return 2*e*top, 4*e*top*T + 8*ETA*max(1, top), None
     d = abs(Q(pf) - Q(p0))
     if row == "position":
-        return None, Q(0), max(Q(1, 2**64), 6*e*d)
+        return None, Q(0), 5*e*d
     if row == "position_state":
         return None, 2*e*cap, 4*e*cap*T + 8*ETA*max(1, cap)
     if row == "position_jerk":
@@ -302,7 +304,7 @@ def allowances(row, case, cap, top):
     e, v, a = Q(1, 2**53), Q(case[7]) if case[0] == "position" else 0, Q(case[8])
     cap = cap or 0
     return {"velocity": (a, 0), "scurve": (a*(1 + 8*e), 0), "velocity_state": (top*(1 + 4*e), 0),
-            "position": (a, v*(1 + 10*e)), "position_state": (a, cap*(1 + 4*e)),
+            "position": (a, v*(1 + 8*e)), "position_state": (a, cap*(1 + 4*e)),
             "position_jerk": (a*(1 + 5*e), v*(1 + 5*e)), "position_jerk_state": (top*(1 + 4*e), cap*(1 + 4*e)),
             "position_jerk_general": (top, cap*(1 + Q(1, 2**43)))}[row]
 
@@ -458,9 +460,6 @@ def raise_of(case, raw):
     """How far the limits of an answer are raised, by the limit that its words repeat, or if that is the largest limit by the motion. 0 where that cannot be a raise."""
     if not under_way(case):
         return 0
-    if raw.row == 6:  # scurve chooses its own jerk, so its words show no raise. It only helps where the time was too long.
-        ks = range(CAP + 1) if problem(case)[0] == stress.check.TOO_LONG else (0,)
-        return min(bisect.bisect_left(ks, True, key=lambda k: least(raised(case, k)) != INF), CAP) if len(ks) > 1 else 0
     if extended(case) and not any(raw.words[8:]):
         return 0  # it is there, and the words show no limit
     word, given = {0: (raw.words[8] % 2**63, case[8]), 2: (raw.words[7], case[8])}.get(raw.row, (raw.words[6], case[9]))
@@ -477,7 +476,7 @@ def shown(case, raw, first):
         try:
             one_verdict(raised(case, k), 0, raw, case)
         except ValueError as e:
-            return str(e) not in ("acceleration over limit", "speed over limit")
+            return str(e) not in ("acceleration over limit", "speed over limit", "ok, expected ErrorTrajectoryDuration")
         return True
     return first + min(bisect.bisect_left(range(first, CAP + 1), True, key=keeps), max(CAP - first, 0))
 
@@ -552,7 +551,7 @@ def verdict(case, code, raw):
     slow, before = least(case), least(fewer) if contained(fewer) else INF
     require(slow is not None, "expected ErrorInvalidInput")
     require(slow == INF or SAVED*out[3] <= slow*NEAR + TINY, "limits raised without need")
-    require(k == 1 or raw.row == 6 or before == INF or slow != INF and SAVED*before*NEAR + TINY >= slow, "limits raised by more than it takes")
+    require(k == 1 or before == INF or slow != INF and SAVED*before*NEAR + TINY >= slow, "limits raised by more than it takes")
     SEEN["raised"] += 1
     return out
 
@@ -733,7 +732,7 @@ def one_verdict(case, code, raw, given=None):
                 end_room(row, case, T, cap, top))
     for name, miss, room in names:
         # The two rest-to-rest rows keep the position strictly under their bound.
-        under = name == "p" and row in ("position", "position_jerk")
+        under = name == "p" and row == "position_jerk"
         require(room is None or abs(miss) < room + (0 if under else ETA*ETA), f"ends off the target {name}")
     check_time(row, case, T, cap, top, raw, bounds, plan, state)
     return status, row, plan, T

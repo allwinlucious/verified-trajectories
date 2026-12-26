@@ -1,30 +1,75 @@
 -- What `plan` promises now of position's answers covers what it promised before.
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Solve.Rat use alike, atom, follows, lin, ◌&◌
-from RattleGenerated.Prelude use Err, Ok, Result, ℕ
-from Rattle.attack_position.specs.Lemmas.Covers use covers
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, ℕ
+from Rattle.attack_position.specs use Checked, P_TOL as Old-P_TOL
+from Rattle.attack_position.specs.Lemmas.Bits use value-of_bits
+from Rattle.attack_position.specs.Lemmas.Covers use wide
 use Rattle.attack_position.specs.Plan as Old
 from Rattle.core.specs.Numbers.F64 use from_bits
 use Rattle.motion.specs as New
+from Rattle.motion.specs.Lemmas.Words use nonneg
 from Rattle.motion.types use InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, input-Error, input-Input, sample-Trajectory
 use Rattle.position.specs as P
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 use native.Rat
-from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌<◌
+from reals.Rational.Rat use abs, computes, ℚ, 𝟘, ◌//◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
 from std.Logic use inl, inr
-from std.Option use Option, none, some
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-trapezoid : (i : input-Input) (m : ℕ) (r : Result (Option P.Profile) po-Error) → New.TrapezoidSolved i m r → Old.TrapezoidSolved i m r
-trapezoid i m r = covers (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
+nothing-val : val (from_bits 0) ≡ 𝟘
+unfolding val computes
+nothing-val = refl
+
+zero-val : val P.zero ≡ 𝟘
+unfolding val computes
+zero-val = refl
+
+-- The fastest motion from 0 to d, as the entry point `run_case` states it.
+mod _ (d v a : Float) (d0 : 𝟘 ≤ val d) where
+
+  whole : P.change (from_bits 0) d ≡ val d
+  whole = ap (λ y. abs (val d - y)) nothing-val ∙ ap abs (ring (reify atom) (unfold alike in tt)) ∙ O.abs_of_nonneg ℚ_algebra (val d) d0
+
+  inputs : P.Ends (from_bits 0) d v a → P.Inputs d v a
+  inputs (_, finite, fv, fa) = ((finite, d0), fv, fa)
+
+  solved : (p : P.Profile) → P.Between (from_bits 0) d v a (Ok p)
+      → Checked d v a (from_bits 0) (Ok (some p)) × P.Least d v a (from_bits 0) (Ok (some p))
+  solved p (ends, found) =
+      let (long, finite, limits, timing, covers, best) = subst (λ D. P.Found D v a (Ok p)) whole found in
+      let near : abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d) < Old-P_TOL d =
+        λ back. small (lin (back & covers.0 & (wide d).0 & (wide d).1 & d0) (reify atom) unfold follows in tt) in
+      ((inputs ends, long, inl (nothing-val, (finite, limits, timing, (near, ring (reify atom) unfold alike in tt),
+          λ none. (ap (λ q. val q.1) (covers.2 none) ∙ zero-val, ap (λ q. val q.2) (covers.2 none) ∙ zero-val)))),
+       inl (nothing-val, (λ none. ap (λ q. val q.0) (covers.2 none) ∙ zero-val), best))
+    where
+      small : 1 // (2 ^ 64) ≤ 𝟘 → ⊥
+      small h = lin h (reify atom) unfold follows in tt
+
+  late : P.Between (from_bits 0) d v a (Err TLong)
+      → Checked d v a (from_bits 0) (Err TLong) × P.Least d v a (from_bits 0) (Err TLong)
+  late (ends, found) =
+      let (_, over, real) = subst (λ D. P.Found D v a (Err TLong)) whole found in
+      ((((inputs ends), (tt, inl nothing-val)), inl over), λ _. real)
+
+-- A size, as a float, is a distance.
+size : (m : ℕ) (p0 pf : ℕ) (down : Bool) → New.Moves p0 pf m down → New.Unsigned m → IsFinite (from_bits m) → 𝟘 ≤ val (from_bits m)
+size m p0 pf down moves low finite = subst (λ x. 𝟘 ≤ x) (sym (value-of_bits m moves.0 finite)) (nonneg m low)
 
 pub over-trapezoid : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.OverTrapezoid i r → Old.OverTrapezoid i r
-over-trapezoid i (Ok tr) (m, down, rest, moves, (t, r, k, solved, held, holds, least), size, _) =
-    (m, down, rest, moves, (t, r, k, trapezoid i m (Ok (some (t, r, k))) solved, held, holds, least), size)
-over-trapezoid i (Err InvalidInput) (m, down, rest, moves, inl solved, size, _) = (m, down, rest, moves, inl (trapezoid i m (Err TBad) solved), size)
-over-trapezoid i (Err InvalidInput) (m, down, rest, moves, inr (solved, least), size, _) =
-    (m, down, rest, moves, inr (trapezoid i m (Ok none) solved, least), size)
-over-trapezoid i (Err TrajectoryDuration) (m, down, rest, moves, (solved, least), size, _) =
-    (m, down, rest, moves, (trapezoid i m (Err TLong) solved, least), size)
+over-trapezoid i (Ok tr) (m, down, rest, moves, (t, r, k, between, held, holds), low, _) =
+    let (checked, least) = solved _ _ _ (size m _ _ down moves low between.0.1) (t, r, k) between in
+    (m, down, rest, moves, (t, r, k, checked, held, holds, least), low)
+over-trapezoid i (Err InvalidInput) (m, down, rest, moves, bad, low, _) =
+    (m, down, rest, moves, inl (λ asked. bad.lower (tt, asked.0.0.0, asked.0.1, asked.0.2)), low)
+over-trapezoid i (Err TrajectoryDuration) (m, down, rest, moves, between, low, _) =
+    (m, down, rest, moves, late _ _ _ (size m _ _ down moves low between.0.1) between, low)
 over-trapezoid i (Err NoMotion) (_, _, _, _, bad, _, _) = absurd bad.lower
 over-trapezoid i (Err Unbounded) (_, _, _, _, bad, _, _) = absurd bad.lower
 over-trapezoid i (Err LimitRange) (_, _, _, _, bad, _, _) = absurd bad.lower

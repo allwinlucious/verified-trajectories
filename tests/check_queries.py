@@ -346,7 +346,7 @@ def solver(given):
         # The solvers for special states take the move as one binary64 number.
         single = all(map(math.isfinite, (p0, pf))) and is_number(Q(pf) - Q(p0))
         if unlimited:
-            # `plan` sends a rest-to-rest move below 2^-74 to position_state, where position would not move it.
+            # `plan` sends a rest-to-rest move below 2^-74 to position_state, whose time is nearer to the least one.
             moving = single and (Q(pf) == Q(p0) or abs(Q(pf) - Q(p0)) >= Q(1, 2**74))
             row = 5 if v0 == vf == af == 0 and moving else 2
         else:

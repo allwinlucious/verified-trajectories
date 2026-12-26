@@ -2,7 +2,29 @@
 #![dialect(Rust)]
 
 use position::motion;
-use position::nat;
+
+/// A row: whether it is a change of velocity (`jerk v0 vf a_max j_max 0`) or a move (`position D v_max a_max 0 t_f`), and
+/// the two ends, the two limits and the requested duration, 0 for the least one.
+fn read(kind: &str, x: [f64; 5]) -> (bool, [f64; 5]) {
+    if kind == "jerk" {
+        assert_eq!(x[4], 0.0);
+        return (true, x);
+    }
+    assert_eq!(kind, "position");
+    assert_eq!(x[3], 0.0);
+    (false, [0.0, x[0], x[1], x[2], x[4]])
+}
+
+fn solve(row: (bool, [f64; 5])) -> Result<Option<motion::Profile>, motion::Error> {
+    let x = row.1;
+    if !row.0 {
+        return motion::run_case(x[1], x[2], x[3], x[4]);
+    }
+    match motion::between(x[0], x[1], x[2], x[3]) {
+        Ok(p) => Ok(Some(motion::Profile { t: p.t, r: p.r, k: if x[1] < x[0] { -p.k } else { p.k } })),
+        Err(e) => Err(e),
+    }
+}
 
 fn main() {
     let mut args = std::env::args();
@@ -20,34 +42,50 @@ fn main() {
         }
     };
 
-    if time_reps > 0 {
-        let mut cases: Vec<(f64, f64, f64, f64)> = Vec::new();
-        for line in std::io::stdin().lines() {
-            let line = line.unwrap();
-            let mut fields = line.split_whitespace();
-            let Some(id) = fields.next() else {
-                continue;
-            };
-            if id.starts_with('#') {
-                continue;
-            }
-            assert_eq!(fields.next().unwrap(), "position");
-            let d = fields.next().unwrap().parse::<f64>().unwrap();
-            let v = fields.next().unwrap().parse::<f64>().unwrap();
-            let a = fields.next().unwrap().parse::<f64>().unwrap();
-            assert_eq!(fields.next().unwrap().parse::<f64>().unwrap(), 0.0);
-            let t = fields.next().unwrap().parse::<f64>().unwrap();
-            assert!(fields.next().is_none());
-            cases.push((d, v, a, t));
+    let mut cases: Vec<(bool, [f64; 5])> = Vec::new();
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_whitespace();
+        let Some(id) = fields.next() else {
+            continue;
+        };
+        if id.starts_with('#') {
+            continue;
         }
+        let kind = fields.next().unwrap();
+        let mut x = [0.0; 5];
+        let mut i: usize = 0;
+        while i < 5 {
+            x[i] = fields.next().unwrap().parse::<f64>().unwrap();
+            i += 1;
+        }
+        assert!(fields.next().is_none());
+        let row = read(kind, x);
+        if time_reps > 0 {
+            cases.push(row);
+            continue;
+        }
+        match solve(row) {
+            Ok(Some(p)) => {
+                let end = row.1[0] + (p.k * p.r) * (p.t - p.r);
+                println!("{} ok {:e} {:e} {:e} {:e} 0", id, p.t, p.r, p.k, end);
+            }
+            Ok(None) => println!("{} none 0 0 0 0 0", id),
+            Err(motion::Error::InvalidInput) => println!("{} ErrorInvalidInput 0 0 0 0 0", id),
+            Err(motion::Error::TrajectoryDuration) => {
+                println!("{} ErrorTrajectoryDuration 0 0 0 0 0", id)
+            }
+        }
+    }
+
+    if time_reps > 0 {
         let start = std::time::Instant::now();
         let mut checksum = 0.0;
         let mut rep: u64 = 0;
         while rep < time_reps {
             let mut i: usize = 0;
             while i < cases.len() {
-                let c = cases[i];
-                match motion::run_case(c.0, c.1, c.2, c.3) {
+                match solve(cases[i]) {
                     Ok(Some(p)) => checksum += p.t,
                     Ok(None) => checksum -= 1.0,
                     Err(_) => checksum -= 2.0,
@@ -65,35 +103,5 @@ fn main() {
             seconds,
             checksum
         );
-        return;
-    }
-
-    for line in std::io::stdin().lines() {
-        let line = line.unwrap();
-        let mut fields = line.split_whitespace();
-        let Some(id) = fields.next() else {
-            continue;
-        };
-        if id.starts_with('#') {
-            continue;
-        }
-        assert_eq!(fields.next().unwrap(), "position");
-        let d = fields.next().unwrap().parse::<f64>().unwrap();
-        let v = fields.next().unwrap().parse::<f64>().unwrap();
-        let a = fields.next().unwrap().parse::<f64>().unwrap();
-        assert_eq!(fields.next().unwrap().parse::<f64>().unwrap(), 0.0);
-        let t = fields.next().unwrap().parse::<f64>().unwrap();
-        assert!(fields.next().is_none());
-        match motion::run_case(d, v, a, t) {
-            Ok(Some(p)) => {
-                let x_end = (p.k * p.r) * (p.t - p.r);
-                println!("{} ok {:e} {:e} {:e} {:e} 0", id, p.t, p.r, p.k, x_end);
-            }
-            Ok(None) => println!("{} none 0 0 0 0 0", id),
-            Err(motion::Error::InvalidInput) => println!("{} ErrorInvalidInput 0 0 0 0 0", id),
-            Err(motion::Error::TrajectoryDuration) => {
-                println!("{} ErrorTrajectoryDuration 0 0 0 0 0", id)
-            }
-        }
     }
 }

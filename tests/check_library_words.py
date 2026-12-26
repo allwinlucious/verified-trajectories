@@ -8,8 +8,8 @@ rattle/motion/specs/Lib.antt). Before that rule the exact arithmetic read such a
 size 2^1024 or more and returned made-up finite values. Trajectories that `plan` made must still be
 sampled.
 
-It also checks the smallest moves without a jerk limit, relative to their own size: the solver `position` leaves a move
-below 2^-74 where it is, so `plan` has to ask `position_state` for those. check_library.py allows 1e-6 and cannot see
+It also checks the smallest moves without a jerk limit, relative to their own size: `plan` asks `position_state` for a
+move below 2^-74, and `position` left such a move where it was until 2026-12-25. check_library.py allows 1e-6 and cannot see
 a motion that stands still.
 """
 import ctypes

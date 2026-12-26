@@ -32,7 +32,7 @@ binary64 number; otherwise the input goes to the next row that applies.
 | Control | `j_max` | Input | Solver |
 |---|---|---|---|
 | velocity | `+∞` | any | `velocity` |
-| velocity | finite | `a0 = af = 0` | `scurve` |
+| velocity | finite | `a0 = af = 0` | `position`, between two velocities |
 | velocity | finite | any | `velocity_state` |
 | position | `+∞` | `v0 = vf = af = 0`, and `pf = p0` or `\|pf − p0\| ≥ 2⁻⁷⁴` * | `position` |
 | position | `+∞` | any | `position_state` |
@@ -50,16 +50,17 @@ binary64 number; otherwise the input goes to the next row that applies.
     and for the two rest-to-rest rows it is the **size** of the move, with a clear sign bit. Without that, the
     negative size with the other direction was also "the move", and so was the word of `∞` for the move between
     `−2¹⁰²³` and `2¹⁰²³` (the exact arithmetic reads it as `2¹⁰²⁴`); a solver refuses both.
-  - An error of the `scurve` row holds only for an input with `a0 = af = 0`, and its duration error only from a
-    finite `p0`. Without that, `scurve`'s refusal, which does not look at the accelerations, also stood for inputs
+  - An error of the row between two velocities holds only for an input with `a0 = af = 0`, and its duration error only from a
+    finite `p0`. Without that, that solver's refusal, which does not look at the accelerations, also stood for inputs
     of the `velocity_state` row.
   - The `position_jerk_state` row holds only if `v0` or `vf` is not 0. From rest to rest the `position_jerk` row
     answers, whose `7000 s` bound is exact. Without that, the inexact refusal below also stood for its moves.
   - The `position` row states that its profile takes the least time over the real motions, within `position`'s
-    accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Least`). Without that, a profile of
+    accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Between`). Without that, a profile of
     any duration up to `7000 s` was an answer.
-  - The `position` row leaves out moves between 0 and `2⁻⁷⁴` (`5.3e-23`), which `position` answers with a profile that
-    does not move. `position_state` moves for them. Until 2026-12-24 `plan` asked `position` for them too, so it had to
+  - The `position` row leaves out moves between 0 and `2⁻⁷⁴` (`5.3e-23`). `position_state` answers them, whose time is within a relative `2⁻⁵²` of the
+    least one; `position` promises `8·2⁻⁵²`, and for `6.753187794523055e-182` under `a_max = 17.455372927162628` it misses by `1.43·2⁻⁵²`. Its answer to a request of its
+    program (`run_case`) could also leave out all of such a move. Until 2026-12-24 `plan` asked `position` for them too, so it had to
     allow an end `2⁻⁶⁴` off the target for every move, and a wrong `plan` that did not begin a move of `2⁻⁶⁵` met the
     contract ([`tests/attacks/routes`](../tests/attacks/routes/src/lib.rt)).
 - `sample` returns the exact state of the trajectory's phases at `t`, each value rounded toward zero, or an error
@@ -101,7 +102,7 @@ binary64 number; otherwise the input goes to the next row that applies.
   | Solver | `|a|`, `|v|` | at the end: `a`, `v`, `p` off the target by at most |
   |---|---|---|
   | `velocity` | `a_max` | `a`: see below; `v`: `2⁻⁵¹ |vf − v0| + 2⁻¹⁰⁷⁴ a_max` |
-  | `scurve` | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: `2⁻⁴⁹ |vf − v0|` |
+  | `position`, between two velocities | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: `2⁻⁴⁹ |vf − v0|` |
   | `velocity_state` | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
   | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `12·2⁻⁵³ |pf − p0|`, and 0 for `pf = p0` |
   | `position_state` | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
@@ -1240,4 +1241,4 @@ Each row is checked in exact arithmetic on the returned phases.
   `|pf − p0| ≤ 1e4` cap; the sample error bounds at large positions are targets to be fixed by the proof. Error
   tolerances are now relative/ulp-floored per the related specs: at limits near `1e9`, relative limit allowances are
   around `10^-15 · limit` rather than `10^-12 · limit`, and fixed `1e-8` decimals are replaced by scale-aware bounds
-  (see `docs/wide-limit-bounds.md`). The nine one-axis binaries have the new range and bounds.
+  (see `docs/wide-limit-bounds.md`). The eight one-axis binaries have the new range and bounds.

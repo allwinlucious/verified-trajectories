@@ -1,5 +1,5 @@
 == depends on
-brake multi_axis position position_jerk position_jerk_general position_jerk_state position_state ramps scurve unlimited velocity velocity_state
+brake multi_axis position position_jerk position_jerk_general position_jerk_state position_state ramps unlimited velocity velocity_state
 
 == rattle/motion/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -15,7 +15,6 @@ deps = [
 "//position_jerk_state",
 "//position_state",
 "//ramps",
-"//scurve",
 "//unlimited",
 "//velocity",
 "//velocity_state",
@@ -821,7 +820,7 @@ from reals.Rational.Rat use ℚ, leb, abs, ◌//◌, 𝟘 as Q0, neg as qneg, �
 from reals.Dedekind.Real use ℝ_field
 from reals.Dedekind use ℝ
 from reals.Field.CompleteField use rat
-pub from Rattle.motion.specs.Swept use swept
+pub from Rattle.motion.specs.Swept use swept, towards
 pub from Rattle.ramps.specs use room, value, Finite, Limit, Within
 from Rattle.velocity.specs use Answer as VelocityAnswer, a_star
 from Rattle.velocity.types use motion-Error, InvalidInput as VBad, TrajectoryDuration as VLong
@@ -833,9 +832,7 @@ from Rattle.position_state.types use check-Error as ps-Error, InvalidInput as PB
 from Rattle.position_jerk_general.specs use AnswerBetween, FindsBetween, Words, between, jumps
 from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInput as GBad, TrajectoryDuration
   as GLong
-from Rattle.scurve.specs use Answer as SweptAnswer, Measured as SweptMeasured, zero as swept-zero
-from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
-from Rattle.position.specs use Checked as TrapezoidChecked, Least as TrapezoidBest
+from Rattle.position.specs use Between
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
@@ -1362,24 +1359,16 @@ Moves p0 pf m down =
 abbrev pub Unsigned : ℕ → Type 0
 Unsigned m =
   m < 9223372036854775808
-abbrev pub Scaled : ℕ → ℕ → ℕ → Type 0
-Scaled k j w =
-  (Zero k
-  × (w ≡ j))
-  ⊎ ((¬ (Zero k))
-  × (w ≡ k % 9223372036854775808))
 abbrev pub Held : Float → Float → Float → Type 0
 Held t r k =
   T (fits binary64 t)
   × T (fits binary64 r)
   × T (fits binary64 k)
-abbrev pub SweptSolved : input-Input → Result (Option (Float
+abbrev pub SweptSolved : input-Input → Result (Float
   × Float
-  × Float)) sc-Error → Type 1
+  × Float) po-Error → Type 1
 SweptSolved i r =
-  SweptAnswer i.current.v i.target.v i.limits.a_max i.limits.j_max (from_bits 0) r
-  × SweptMeasured (eq (from_bits 0) swept-zero) i.current.v i.target.v i.limits.a_max i.limits.j_max (
-  from_bits 0) r
+  Between i.current.v i.target.v i.limits.a_max i.limits.j_max r
 abbrev pub VelocitySwept : input-Input → Result sample-Trajectory input-Error → Type 1
 VelocitySwept i (Ok tr) =
   Finite (to_bits i.current.p)
@@ -1387,48 +1376,32 @@ VelocitySwept i (Ok tr) =
   × ((t : Float)
   × (r : Float)
   × (k : Float)
-  × SweptSolved i (Ok (some (t, r, k)))
+  × SweptSolved i (Ok (t, r, k))
   × Held t r k
-  × ((w : ℕ)
-  × Scaled (to_bits k) (to_bits i.limits.j_max) w
-  × Holds tr 6 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a) w 0
-  (to_bits r) (to_bits t) (to_bits k) 0 0))
+  × Holds tr 6 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a) (
+  to_bits i.limits.j_max) 0 (to_bits r) (to_bits t) (to_bits (towards i k)) 0 0)
 VelocitySwept i (Err InvalidInput) =
   Unaccelerated i
-  × ◌⊎◌ { 0, 1 } (¬ (Finite (to_bits i.current.p))) (◌⊎◌ { 1, 1 } (SweptSolved i (Err CBad)) (SweptSolved i (
-  Ok none)))
+  × ◌⊎◌ { 0, 1 } (¬ (Finite (to_bits i.current.p))) (SweptSolved i (Err TBad))
 VelocitySwept i (Err TrajectoryDuration) =
   Finite (to_bits i.current.p)
   × Unaccelerated i
-  × SweptSolved i (Err CLong)
+  × SweptSolved i (Err TLong)
 VelocitySwept i (Err _) =
   Lift ⊥
-abbrev pub TrapezoidSolved : input-Input → ℕ → Result (Option (Float
-  × Float
-  × Float)) po-Error → Type 0
-TrapezoidSolved i m r =
-  TrapezoidChecked (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
-abbrev pub TrapezoidLeast : input-Input → ℕ → Result (Option (Float
-  × Float
-  × Float)) po-Error → Type 1
-TrapezoidLeast i m r =
-  TrapezoidBest (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
 abbrev pub PositionTrapezoid : input-Input → ℕ → Bool → Result sample-Trajectory input-Error → Type 1
 PositionTrapezoid i m down (Ok tr) =
   (t : Float)
   × (r : Float)
   × (k : Float)
-  × TrapezoidSolved i m (Ok (some (t, r, k)))
+  × Between (from_bits 0) (from_bits m) i.limits.v_max i.limits.a_max (Ok (t, r, k))
   × Held t r k
   × Holds tr 5 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits
   i.target.v) (to_bits i.target.a) one 0 (to_bits r) (to_bits t) (to_bits k) 0 0
-  × TrapezoidLeast i m (Ok (some (t, r, k)))
 PositionTrapezoid i m down (Err InvalidInput) =
-  ◌⊎◌ { 0, 1 } (TrapezoidSolved i m (Err TBad)) (TrapezoidSolved i m (Ok none)
-  × TrapezoidLeast i m (Ok none))
+  Between (from_bits 0) (from_bits m) i.limits.v_max i.limits.a_max (Err TBad)
 PositionTrapezoid i m down (Err TrajectoryDuration) =
-  TrapezoidSolved i m (Err TLong)
-  × TrapezoidLeast i m (Err TLong)
+  Between (from_bits 0) (from_bits m) i.limits.v_max i.limits.a_max (Err TLong)
 PositionTrapezoid i m down (Err _) =
   Lift ⊥
 abbrev pub Held4 : Float → Float → Float → Float → Type 0
@@ -2994,17 +2967,19 @@ Halts s l (Err e) =
   ⊤
 
 == rattle/motion/specs/Swept.antt
-from RattleGenerated.Prelude use Err, Ok, None, Result, Some, cond, eqb, ltb, ◌%◌
-from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from RattleGenerated.Prelude use Err, Ok, Result, cond, ltb, ◌%◌
+from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.types use input-Error, input-Input, InvalidInput, TrajectoryDuration, sample-Trajectory
-from Rattle.scurve.specs use answered
-from Rattle.scurve.types use motion-Error, InvalidInput as CBad, TrajectoryDuration as CLong
-from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Option
-abbrev pub carried : input-Input → Result (Option (Float
+from Rattle.position.specs use joined
+from Rattle.position.types use motion-Error, InvalidInput as TBad, TrajectoryDuration as TLong
+from RattleFloats.Ieee use Float, lt, neg
+abbrev pub towards : input-Input → Float → Float
+towards i k =
+  cond (lt i.target.v i.current.v) (neg k) k
+abbrev pub carried : input-Input → Result (Float
   × Float
-  × Float)) motion-Error → Result sample-Trajectory input-Error
-carried i (Ok (Some (t, r, k))) =
+  × Float) motion-Error → Result sample-Trajectory input-Error
+carried i (Ok (t, r, k)) =
   Ok (record { row =
   6; flip =
   0; p0 =
@@ -3014,24 +2989,21 @@ carried i (Ok (Some (t, r, k))) =
   0; vf =
   to_bits i.target.v; af =
   to_bits i.target.a; j =
-  cond (eqb (to_bits k % 9223372036854775808) 0) (to_bits i.limits.j_max) (to_bits k % 9223372036854775808);
-  lim =
+  to_bits i.limits.j_max; lim =
   0; w0 =
   to_bits r; w1 =
   to_bits t; w2 =
-  to_bits k; w3 =
+  to_bits (towards i k); w3 =
   0; w4 =
   0; })
-carried i (Ok None) =
+carried i (Err TBad) =
   Err InvalidInput
-carried i (Err CBad) =
-  Err InvalidInput
-carried i (Err CLong) =
+carried i (Err TLong) =
   Err TrajectoryDuration
 abbrev pub swept : input-Input → Result sample-Trajectory input-Error
 swept i =
-  cond (ltb (to_bits i.current.p % 9223372036854775808) 9218868437227405312) (carried i (answered i.current.v
-  i.target.v i.limits.a_max i.limits.j_max (from_bits 0))) (Err InvalidInput)
+  cond (ltb (to_bits i.current.p % 9223372036854775808) 9218868437227405312) (carried i (joined i.current.v
+  i.target.v i.limits.a_max i.limits.j_max)) (Err InvalidInput)
 
 == rattle/motion/specs/Times.antt
 from RattleFloats.Ieee use Float

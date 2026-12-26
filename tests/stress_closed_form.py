@@ -3,7 +3,7 @@
     python tests/stress_closed_form.py PROGRAM BINARY [--seconds 50] [--jobs 2] [--seed 100] [--ruckig HARNESS]
                                        [--ordinary] [--out FILE]
 
-PROGRAM is velocity, position, scurve, position_jerk or brake. Each family below solves one equality of the spec
+PROGRAM is velocity, position, scurve (the rows `jerk` of the binary `position`), position_jerk or brake. Each family below solves one equality of the spec
 (a tie of two regimes, T* = 7000 s, a requested duration at the feasibility margin, the brake headroom) with
 fractions or 60-digit decimals, rounds the answer to binary64 and steps a few units in the last place to both sides.
 The limits are drawn at the ends of the range, as powers of two (where the ties are exact), as short decimals and
@@ -178,8 +178,8 @@ def position_case(d):
 
 def scurve_case(d):
     a, j = d.limit(), d.limit()
-    amount, t = ramp_amount(d, a, j)
-    return "jerk", [*d.change(amount), a, j, t]
+    amount, _ = ramp_amount(d, a, j)
+    return "jerk", [*d.change(amount), a, j, 0.0]
 
 
 def jerk_longest(v, a, j, t):
@@ -279,7 +279,7 @@ def draw(program, d, n):
 def asked_again(program, case, tokens):
     """The duration that `fastest` returned, as a requested one, and its neighbours."""
     kind, x = case
-    if tokens[0] != "ok" or program not in ("velocity", "position", "scurve") or x[4] != 0 or kind == "with_duration":
+    if tokens[0] != "ok" or program not in ("velocity", "position") or x[4] != 0 or kind == "with_duration":
         return []
     t = float(tokens[1])
     return [("with_duration" if program == "velocity" else kind, [*x[:4], y])
@@ -328,7 +328,7 @@ def refused_cause(program, case, status, t):
     if status != INVALID:
         over = exact_excess(program, case)
         return f"T* passes 7000 s by {over}"
-    names = {"velocity": "v0 vf a_max a_min t_f", "position": "D v_max a_max j t_f", "scurve": "v0 vf a_max j_max t_f",
+    names = {"velocity": "v0 vf a_max a_min t_f", "position": "D v_max a_max j t_f", "scurve": "v0 vf a_max j_max 0",
              "position_jerk": "D v_max a_max j_max 0", "brake": "v0 a0 a_max j_max v_max"}[program].split()
     limits = {n: abs(v) for n, v in zip(names, x) if "_m" in n}
     signs = {n: (-v if n == "a_min" else v) for n, v in zip(names, x) if "_m" in n}
