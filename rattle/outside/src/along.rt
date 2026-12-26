@@ -1,0 +1,71 @@
+#![dialect(Rattle)]
+
+// A way back that was not planned for this joint alone: that of a joint on a line, which follows another one. Point 15 of
+// spec/start-outside.md.
+
+use motion::input::{Control, Input, State};
+use ramps::input::{limit, within};
+use ramps::nat::{D, at_most, constant, decode, difference, plus, sub, times};
+
+use crate::landing::end;
+use crate::parts::{Lead, formed, led};
+use crate::plan::stood;
+
+const INFINITY: u64 = 9218868437227405312;
+const SIGN: u64 = 9223372036854775808;
+
+// Whether the numbers x and y differ by at most 2⁻²⁰ of b.
+#[total]
+fn beside(x: u64, y: u64, b: &D) -> bool
+    requires { b.now.1 ≤ 2148 }
+    ensures { result ≡ true → specs.Beside x y b.now.0 }
+    ensures back { result ≡ false → ¬ (specs.Beside x y b.now.0) }
+{
+    let off = difference(&decode(x), &decode(y));
+    let most = times(b, &constant(1, 20));
+    at_most(&off, &most) && at_most(&sub(&constant(0, 0), &most), &off)
+}
+
+// Whether w is within the limit l, and near the number e in which the way back ends.
+#[total]
+fn held(w: u64, e: u64, l: u64) -> bool
+    ensures { result ≡ true → specs.Held w e l }
+    ensures back { result ≡ false → ¬ (specs.Held w e l) }
+{
+    limit(l) && within(w, l) && beside(w, e, &decode(l))
+}
+
+#[total]
+fn brought(input: &Input, e: (u64, u64, u64), v: u64, a: u64) -> bool
+    ensures { result ≡ true → specs.Brought input.now e v a }
+    ensures back { result ≡ false → ¬ (specs.Brought input.now e v a) }
+{
+    if let Control::Velocity = input.control {
+        let speeds = plus(&decode(input.current.v.to_bits() % SIGN), &decode(e.1 % SIGN));
+        return held(a, e.2, input.limits.a_max.to_bits()) && beside(v, e.1, &speeds);
+    }
+    if !held(v, e.1, input.limits.v_max.to_bits()) {
+        return false;
+    }
+    input.limits.j_max.to_bits() == INFINITY || held(a, e.2, input.limits.a_max.to_bits())
+}
+
+/// The state in which the joint goes on after the way back `lead`, with the speed v and the acceleration a: `lead` ends near them, and
+/// they are within the limits. None if that is not so, or if the words are no way back. The position is the one in which `lead` ends.
+#[total]
+pub fn along(input: &Input, lead: &Lead, v: u64, a: u64) -> Option<State>
+    ensures { specs.Along (specs.stood input.now) lead.now v a result }
+    ensures kept { specs.Carried input.now lead.now result }
+{
+    if !formed(lead) {
+        return None;
+    }
+    let e = match end(&led(lead)) {
+        Some(e) => e,
+        None => return None,
+    };
+    if !brought(&stood(input), e, v, a) {
+        return None;
+    }
+    Some(State { p: f64::from_bits(e.0), v: f64::from_bits(v), a: f64::from_bits(a) })
+}

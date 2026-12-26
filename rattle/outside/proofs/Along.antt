@@ -1,0 +1,156 @@
+-- A way back that follows another joint: src/along.rt. The program compares the state after it with its exact end, and what every way back
+-- promises follows from the words and that.
+from RattleGenerated.Prelude use ThisTarget
+mod Along ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ◌^◌
+from RattleGenerated.Prelude use Bool, None, Ok, Option, Some, cond, eqb, false, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use exact, initial, reached, value, Limit, Scale, Size, Toward, Within
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Words use nonneg, strict, value-one, zero-word
+from Rattle.motion.specs.Reason use unlimited
+from Rattle.motion.types use input-Control, input-Input, input-State, Position, Velocity
+from Rattle.outside.crate.needs use along-along-end-requires-goal, along-along-returns-clause-kept-goal, along-beside-returns-goal, along-beside-returns-clause-back-goal
+from Rattle.outside.crate.proofs.End use a-end, fallen-end, v-end
+from Rattle.outside.crate.proofs.Kept use kept-words
+from Rattle.outside.crate.proofs.Ride use eased, hardly-past, slow-back, wider
+from Rattle.outside.crate.proofs.Step use near, near-size
+from Rattle.outside.crate.proofs.Words use weak
+from Rattle.outside.specs use
+    Along, Brought, BroughtAt, Carried, Eased, Ends-at, Formed, Held, Keeps, Passing, Rides, RidesAt, Slow-back, a-word, begins, brim, facing, led, spare, stood, v-word
+from Rattle.outside.types use parts-Lead
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+rate-pos : (l : parts-Lead) → Formed l → Q0 ≺ value l.rate
+rate-pos l h = subst (λ x. x ≺ value l.rate) zero-word (strict 0 l.rate h.1 h.2)
+
+abbrev with-words : parts-Lead → ℕ → ℕ → parts-Lead
+with-words l k n = record { kind = k; down = n; p0 = l.p0; v0 = l.v0; a0 = l.a0; rate = l.rate; d1 = l.d1; d2 = l.d2 }
+
+scale-of : (l : parts-Lead) → Formed l → Scale (led l)
+scale-of l h = elim h.0 [
+    | inl one' ↦ subst (λ k. Scale (led (with-words l k l.down))) (sym one') (rate-pos l h)
+    | inr two' ↦ subst (λ k. Scale (led (with-words l k l.down))) (sym two'.0) (λ back. lin (value-one & back) (reify atom) unfold follows in tt)
+  ]
+
+falls-or-not : (l : parts-Lead) → l.kind ≡ 1 → Formed l → (l.down ≡ 1) ⊎ (l.down ≡ 0)
+falls-or-not l one' h =
+    let small : l.down ≤ 1 = subst (λ k. (led (with-words l k l.down)).flip ≤ 1) one' h.5.1 in
+    omega only small
+
+-- The speed in which it ends, not multiplied by the rate.
+abbrev Speed-of : parts-Lead → Type 0
+Speed-of l = (x : ℚ) × ((reached (led l)).1 ≡ value (led l).j ⊠ x)
+
+speed-of : (l : parts-Lead) → Formed l → Speed-of l
+speed-of l h = elim h.0 [
+    | inl one' ↦
+      subst (λ k. Speed-of (with-words l k l.down)) (sym one')
+        (elim (falls-or-not l one' h) [
+          | inl d ↦ subst (λ n. Speed-of (with-words l 1 n)) (sym d) (_, (fallen-end l.p0 l.v0 l.a0 l.rate l.d1 l.d2 (qneg (1 // 1)) true refl).1)
+          | inr d ↦ subst (λ n. Speed-of (with-words l 1 n)) (sym d) (_, (fallen-end l.p0 l.v0 l.a0 l.rate l.d1 l.d2 (1 // 1) false refl).1)
+        ])
+    | inr two' ↦
+      let j : value (led l).j ≡ 1 // 1 = subst (λ k. value (led (with-words l k l.down)).j ≡ 1 // 1) (sym two'.0) value-one in
+      ((reached (led l)).1, ring (reify atom) (unfold alike in tt) ∙ ap (λ o. o ⊠ (reached (led l)).1) (sym j))
+  ]
+
+-- w is within the limit m and near e, which is x rounded. So x is hardly past the limit.
+held-end : (w e m : ℕ) (x : ℚ) → Held w e m → Size (value e ⊟ x) (spare x) → Size x (brim (value m))
+held-end w e m x (lim, in', near') round =
+    let t = value m ⊠ (1 // (2 ^ 20)) in
+    let t0 : Q0 ≼ t = lin (weak (limit-pos m lim)) (reify atom) unfold follows in tt in
+    hardly-past x (value w) (value m) t (t ⊞ spare x) lim.0 (in'.0, in'.1)
+      (lin (near'.0 & round.0) (reify atom) unfold follows in tt, lin (near'.1 & round.1) (reify atom) unfold follows in tt)
+      (wider t x t0) (lin tt (reify atom) unfold follows in tt)
+
+rides-along : (c : input-Control) (u : Bool) (i : input-Input) (l : parts-Lead) (e : ℕ × ℕ × ℕ) (v a : ℕ) → Formed l → Ends-at (led l) (Some e)
+    → BroughtAt c u i e v a → (t : ℚ) → Passing (facing l (initial (led l))) (facing l (reached (led l))) (facing l (exact (led l) t))
+    → RidesAt c u i (value (led l).j) (facing l (initial (led l))) (facing l (exact (led l) t))
+rides-along c u i l e v a form ends = at c u
+  where
+    pull : ℚ
+    pull = (reached (led l)).0
+
+    pull-near : Size (value e.2 ⊟ pull) (spare pull)
+    pull-near =
+        near-size (value e.2) pull (near e.2 (1 // (2 ^ 0)) pull pull (λ back. lin back (reify atom) unfold follows in tt) (ring (reify atom) (unfold alike in tt)) ends.2)
+
+    speed : (x : ℚ) × ((reached (led l)).1 ≡ value (led l).j ⊠ x)
+    speed = speed-of l form
+
+    speed-near : Size (value e.1 ⊟ speed.0) (spare speed.0)
+    speed-near = near-size (value e.1) speed.0 (near e.1 (value (led l).j) speed.0 (reached (led l)).1 (scale-of l form) speed.1 ends.1)
+
+    Going : ℚ → Type 0
+    Going t = Passing (facing l (initial (led l))) (facing l (reached (led l))) (facing l (exact (led l) t))
+
+    turned : (t : ℚ) → Held a e.2 (a-word i) → Going t → Eased (value (a-word i)) (facing l (initial (led l))) (facing l (exact (led l) t))
+    turned t h p = eased l (value (a-word i)) t (held-end a e.2 (a-word i) pull h pull-near) p
+
+    slowed : (t : ℚ) → Held v e.1 (v-word i) → Going t
+        → Slow-back (value (led l).j) (value (v-word i)) (facing l (initial (led l))) (facing l (exact (led l) t))
+    slowed t h p =
+        slow-back l (value (v-word i)) speed.0 t (weak (scale-of l form)) speed.1 (held-end v e.1 (v-word i) speed.0 h speed-near) p
+
+    at : (c : input-Control) (u : Bool) → BroughtAt c u i e v a → (t : ℚ)
+        → Passing (facing l (initial (led l))) (facing l (reached (led l))) (facing l (exact (led l) t))
+        → RidesAt c u i (value (led l).j) (facing l (initial (led l))) (facing l (exact (led l) t))
+    at Velocity u h t p = turned t h.0 p
+    at Position true h t p = slowed t h p
+    at Position false h t p = (turned t h.1 p, slowed t h.0 p)
+
+-- ---- src/along.rt
+
+none-is : 0 // (2 ^ 0) ≡ Q0
+none-is = refl
+
+pub along-beside-returns {𝓁} : along-beside-returns-goal {𝓁}
+along-beside-returns k = λ yes'.
+    elim k.after-if-at_most.branch [
+      | inl w ↦
+        let off = k.difference-off.ensures.value ∙ ap₂ (λ x y. x ⊟ y) k.decode.ensures.value k.decode-2.ensures.value in
+        let most = k.times-most.ensures.value ∙ ap (λ x. k.args.b.now.0 ⊠ x) k.constant.ensures.value in
+        let up = k.at_most.ensures.value w.if-at_most.is in
+        let low = w.at_most-then-at_most.ensures.value w.if-at_most-then-at_most.is in
+        let is = w.sub.ensures.value ∙ ap (λ z. z ⊟ k.times-most.result.0) (w.constant-then-at_most.ensures.value ∙ none-is) in
+        (lin (low & is & most & off) (reify atom) unfold follows in tt, lin (up & most & off) (reify atom) unfold follows in tt)
+      | inr w ↦ absurd (grind (yes', w.value-is))
+    ]
+
+pub along-beside-returns-clause-back {𝓁} : along-beside-returns-clause-back-goal {𝓁}
+along-beside-returns-clause-back k = λ no' h.
+    let off = k.difference-off.ensures.value ∙ ap₂ (λ x y. x ⊟ y) k.decode.ensures.value k.decode-2.ensures.value in
+    let most = k.times-most.ensures.value ∙ ap (λ x. k.args.b.now.0 ⊠ x) k.constant.ensures.value in
+    elim k.after-if-at_most.branch [
+      | inl w ↦ absurd (grind (no', w.value-is))
+      | inr w ↦ elim w.not-then-at_most.branch [
+          | inl y ↦ k.at_most.ensures.back y.if-at_most.is (lin (h.1 & most & off) (reify atom) unfold follows in tt)
+          | inr y ↦
+            let is = y.sub.ensures.value ∙ ap (λ z. z ⊟ k.times-most.result.0) (y.constant-then-at_most.ensures.value ∙ none-is) in
+            y.at_most-then-at_most.ensures.back y.if-at_most-then-at_most.is (lin (h.0 & is & most & off) (reify atom) unfold follows in tt)
+        ]
+    ]
+
+pub along-along-end-requires {𝓁} : along-along-end-requires-goal {𝓁}
+along-along-end-requires k = subst Scale (sym k.led.ensures.value) (scale-of k.args.lead.now (k.formed.ensures.value k.if-not-formed.is))
+
+pub along-along-returns-clause-kept {𝓁} : along-along-returns-clause-kept-goal {𝓁}
+along-along-returns-clause-kept k =
+    let l = k.args.lead.now in
+    let e = k.in-Some.field-0 in
+    let form = k.formed.ensures.value k.if-not-formed.is in
+    let ends : Ends-at (led l) (Some e) = subst₂ (λ t r. Ends-at t r) k.led.ensures.value k.in-Some.is k.end.ensures.value in
+    let near' : Brought (stood k.args.input.now) e k.args.v k.args.a =
+        subst (λ i. Brought i e k.args.v k.args.a) k.stood.ensures.value (k.brought.ensures.value k.if-not-brought.is) in
+    let i = stood k.args.input.now in
+    (some-kind form.0, (λ tr _ t t0 b. kept-words l t form t0 b),
+     λ t t0 b. rides-along i.control (unlimited i) i l e k.args.v k.args.a form ends near' t (kept-words l t form t0 b))
+  where
+    some-kind : {n : ℕ} {P : Type 0} → (n ≡ 1) ⊎ ((n ≡ 2) × P) → n ≢ 0
+    some-kind (inl one') z = absurd (omega only (one', z))
+    some-kind (inr two') z = let t = two'.0 in absurd (omega only (t, z))

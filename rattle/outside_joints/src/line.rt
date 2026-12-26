@@ -1,0 +1,179 @@
+#![dialect(Rattle)]
+
+// The way back of joints that stay on a line: one of them leads, under limits that hold for all, and the others follow at their ratios.
+// Point 15 of spec/start-outside.md.
+
+use group_motion::line::{Member, bare, den, eligible, jerky, leads, least, num, opened, opened_pull, scaled, second, stray};
+use joint_modes::joints::{Error, passed_on};
+use motion::input::{Input, State};
+use motion::sample::rounded;
+use outside::along::along;
+use outside::parts::Lead;
+use outside::plan::{back, outside};
+use ramps::nat::{decode, times};
+
+ghost { from Rattle.outside_joints.specs.Aligned use Above, Aimed, Drawing, Followed, First-out as First_out, Out-at as Out_at, Picked, Shifted, follower };
+ghost { from native.List use get_elem? as item_at };
+ghost { from Rattle.group_motion.specs use some-jerky as some_jerky, leads as can_lead, Second };
+ghost { from Rattle.motion.specs use value };
+
+const HIGH: u64 = 9223372036854775808;
+
+/// The joint that leads the way back.
+#[derive(Copy, Clone, Drop)]
+pub struct Aim {
+    /// The number by which the ratios are told: 0 for the speed at the start, 3 for the acceleration there.
+    pub c: u64,
+    /// Its place in the group.
+    pub n: usize,
+    pub own: Input,
+    /// The same under the limits that hold for all joints on the line.
+    pub asked: Input,
+}
+
+/// Its way back, and the state in which its main part begins.
+#[derive(Copy, Clone, Drop)]
+pub struct Drawn {
+    pub aim: Aim,
+    pub lead: Lead,
+    pub state: State,
+}
+
+// The first joint on the line that starts outside its own limits.
+#[total]
+fn first_out(members: &[Member]) -> Option<usize>
+    ensures { First_out members.now result }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && outside(&members[i].input) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// The first joint that can lead and starts outside its limits, or else `first`, which can lead.
+#[total]
+fn pick(members: &[Member], some: bool, first: usize) -> usize
+    requires { (m : _) × (item_at members.now first ≡ Some m) × (can_lead some m ≡ true) }
+    ensures { Picked members.now some result }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if leads(some, &members[i]) && outside(&members[i].input) {
+            return i;
+        }
+        i += 1;
+    }
+    first
+}
+
+/// The joint that leads the way back of those on the line, if the line starts outside its limits. None if it does not, or if no joint on
+/// it is outside its own and the line has no motion for another reason. An error names a joint for which there is no way back along the line.
+#[total]
+pub fn aim(members: &[Member]) -> Result<Option<Aim>, usize>
+    ensures { Aimed members.now result }
+{
+    let first = match second(members) {
+        None => return Ok(None),
+        Some(i) => i,
+    };
+    let (some, one) = eligible(members, first);
+    let n = pick(members, some, one);
+    let r = members[n].input;
+    let c = if bare(r.current.v.to_bits()) != 0 { 0 } else { 3 };
+    let out = first_out(members);
+    if let Some(k) = stray(members, c, &r) {
+        return match out {
+            None => Ok(None),
+            Some(_) => Err(k),
+        };
+    }
+    let j = least(members, 2, c, &r);
+    let a = opened_pull(least(members, 1, c, &r), j);
+    let asked = scaled(&r, opened(least(members, 0, c, &r)), a, j);
+    if outside(&asked) {
+        return Ok(Some(Aim { c, n, own: r, asked }));
+    }
+    match out {
+        None => Ok(None),
+        Some(k) => Err(k),
+    }
+}
+
+/// The way back of the joint that leads, or an error and the joint in the group that it names.
+#[total]
+pub fn draw<level l>(members: &[Member]) -> Result<Option<Drawn>, (Error, usize)>
+    where l >= 1, logic l
+    ensures { Drawing members.now result }
+{
+    let aim = match aim(members) {
+        Ok(None) => return Ok(None),
+        Ok(Some(aim)) => aim,
+        Err(k) => return Err((Error::Line, k)),
+    };
+    match back(&aim.asked) {
+        Ok((lead, state)) => Ok(Some(Drawn { aim, lead, state })),
+        Err(e) => Err((passed_on(e), aim.n)),
+    }
+}
+
+// The number y times n / d, rounded toward zero, or None where that is beyond binary64.
+#[total]
+fn shifted(y: u64, n: u64, d: u64) -> Option<u64>
+    requires { Above (value d) }
+    ensures { Shifted y n d result }
+{
+    rounded(&times(&decode(y), &decode(n)), &decode(d)).0
+}
+
+// The way back that follows that of `drawn` with the rate and the acceleration at the start given.
+#[total]
+fn copied(drawn: &Drawn, input: &Input, n: u64, rate: u64, a0: u64) -> Lead
+    ensures { result ≡ follower drawn.now input.now n rate a0 }
+{
+    let lead = drawn.lead;
+    Lead {
+        kind: lead.kind,
+        down: if n < HIGH { lead.down } else if lead.down == 0 { 1 } else { 0 },
+        p0: input.current.p.to_bits(),
+        v0: input.current.v.to_bits(),
+        a0: if lead.kind == 1 { if jerky(input) { input.current.a.to_bits() } else { a0 } } else { 0 },
+        rate: if rate == 0 { 1 } else { rate },
+        d1: lead.d1,
+        d2: lead.d2,
+    }
+}
+
+/// The way back of a joint on the line that follows the one that leads, and the state in which its main part begins. None if that does
+/// not bring it within its limits.
+#[total]
+pub fn follow(drawn: &Drawn, input: &Input) -> Option<(Lead, State)>
+    ensures { Followed drawn.now input.now result }
+{
+    let n = num(drawn.aim.c, &drawn.aim.own, input);
+    let d = den(drawn.aim.c, &drawn.aim.own, input);
+    let rate = match shifted(drawn.lead.rate, bare(n), d) {
+        Some(x) => x,
+        None => return None,
+    };
+    let a0 = match shifted(drawn.lead.a0, n, d) {
+        Some(x) => x,
+        None => return None,
+    };
+    let v = match shifted(drawn.state.v.to_bits(), n, d) {
+        Some(x) => x,
+        None => return None,
+    };
+    let a = match shifted(drawn.state.a.to_bits(), n, d) {
+        Some(x) => x,
+        None => return None,
+    };
+    let lead = copied(drawn, input, n, rate, a0);
+    match along(input, &lead, v, a) {
+        Some(state) => Some((lead, state)),
+        None => None,
+    }
+}

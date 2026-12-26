@@ -1,0 +1,381 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Together ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/together.rt.
+from Prim.Native.Nat use suc, zero
+from Rattle.any_joints.specs use JointV, MotionV
+from Rattle.group_motion.specs use Asks, First-unasked, Leads, Referred, inputs, lines, others, woven, Second
+from Rattle.group_motion.types use group-Pace, line-Fault, line-Member, line-Reference, line-Error, InvalidInput as Unfit, LimitRange as Outranged, Line as Unlined, TrajectoryDuration as Longer
+use Rattle.joint_modes.specs as J
+from Rattle.joint_modes.specs.Lemmas.Lists use alones-length, crowd-length, drop-at, drop-end, some-at, some-inside
+from Rattle.joint_modes.specs.Lemmas.Speed use shares-length
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, motion-Motion as Main
+from Rattle.late_durations.types use plan-Late
+from Rattle.motion.types use input-Input
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.crate.needs use
+    together-behind-loop-i-preserved-goal, together-behind-returns-goal, together-led-loop-i-preserved-goal, together-led-returns-goal, together-split_off-returns-goal,
+    together-together-behind-requires-goal, together-together-deal-in-Ok-requires-clause-all-goal, together-together-deal-in-Ok-requires-clause-unnamed-1-goal,
+    together-together-deal-requires-clause-all-goal, together-together-deal-requires-clause-unnamed-1-goal, together-together-in_bounds-value-goal, together-together-meet-2-requires-goal,
+    together-together-meet-requires-goal, together-together-named-in-Err-requires-goal, together-together-named-requires-goal, together-together-returns-goal,
+    together-together-returns-in-Err-2-goal, together-together-returns-in-None-goal, together-together-split_off-requires-goal, together-together-woven-requires-goal
+from Rattle.outside_joints.specs use First-split, Meets, Named, Placed, Unmet, led-by, other-leads
+from Rattle.outside_joints.specs.Meet use Met, Refused, Writes, lated
+from Rattle.shared_motion.types use sample-Shared
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Some, [], cond, drop, false, length, true, ℕ, ⊤, ◌++◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- Lists
+
+led-in : (j : joints-Joint) (js : List joints-Joint) (l : parts-Lead) (ls : List parts-Lead) → J.grouped j ≡ true → led-by (j ∷ js) (l ∷ ls) ≡ l ∷ led-by js ls
+led-in j js l ls h = ap (λ b. cond b [ l ] [] ++ led-by js ls) h
+
+led-out : (j : joints-Joint) (js : List joints-Joint) (l : parts-Lead) (ls : List parts-Lead) → J.grouped j ≡ false → led-by (j ∷ js) (l ∷ ls) ≡ led-by js ls
+led-out j js l ls h = ap (λ b. cond b [ l ] [] ++ led-by js ls) h
+
+pub together-led-loop-i-preserved {𝓁} : together-led-loop-i-preserved-goal {𝓁}
+together-led-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let js = k.args.joints.now in
+    let ls = k.args.leads.now in
+    let j = k.element-joints.value in
+    let inside : suc i ≤ length js = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let place = some-at ls i (omega only (inside, k.requires)) in
+    let rest = led-by (drop (suc i) js) (drop (suc i) ls) in
+    let was : k.loop-i.out ++ led-by (j ∷ drop (suc i) js) (place.0 ∷ drop (suc i) ls) ≡ led-by js ls =
+        subst₂ (λ xs ys. k.loop-i.out ++ led-by xs ys ≡ led-by js ls) (drop-at js i j k.element-joints.is) (drop-at ls i place.0 place.1) k.loop-i.invariant.1 in
+    subst (λ n. (n ≤ length js) × (k.if-grouped.out ++ led-by (drop n js) (drop n ls) ≡ led-by js ls)) (sym next)
+      (inside, elim k.if-grouped.branch [
+        | inl w ↦
+          let same = some-injective _ _ (sym w.element-leads.is ∙ place.1) in
+          ap (λ out. out ++ rest) (w.out-is ∙ w.push.ensures.value ∙ ap (λ l. k.loop-i.out ++ [ l ]) same) ∙ append_assoc k.loop-i.out [ place.0 ] rest
+          ∙ ap (λ xs. k.loop-i.out ++ xs) (sym (led-in j (drop (suc i) js) place.0 (drop (suc i) ls) (sym k.grouped.ensures.value ∙ w.if-grouped.is))) ∙ was
+        | inr w ↦
+          ap (λ out. out ++ rest) w.out-is
+          ∙ ap (λ xs. k.loop-i.out ++ xs) (sym (led-out j (drop (suc i) js) place.0 (drop (suc i) ls) (sym k.grouped.ensures.value ∙ w.if-grouped.is))) ∙ was
+      ])
+
+pub together-led-returns {𝓁} : together-led-returns-goal {𝓁}
+together-led-returns k =
+    let js = k.args.joints.now in
+    let end : drop k.loop-i.i js ≡ [] = drop-end _ k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
+    sym (append-nil k.loop-i.out) ∙ subst (λ xs. k.loop-i.out ++ led-by xs (drop k.loop-i.i k.args.leads.now) ≡ led-by js k.args.leads.now) end k.loop-i.invariant.1
+
+pub together-split_off-returns {𝓁} : together-split_off-returns-goal {𝓁}
+together-split_off-returns k = λ n off.
+    let inside = some-inside k.args.members.now n off.0 off.2 in
+    k.loop-i.invariant.1 n (omega only (inside, k.loop-i-test.is, k.len.ensures.value)) off
+
+pub together-behind-loop-i-preserved {𝓁} : together-behind-loop-i-preserved-goal {𝓁}
+together-behind-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let ms = k.args.members.now in
+    let ls = k.args.leads.now in
+    let front = k.args.front in
+    let m = k.element-members.value in
+    let inside : suc i ≤ length ms = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let place = some-at ls i (omega only (inside, k.requires)) in
+    let rest = other-leads (drop (suc i) ms) (drop (suc i) ls) in
+    let was : k.loop-i.out ++ (cond m.line [] [ place.0 ] ++ rest) ≡ front ∷ other-leads ms ls =
+        subst₂ (λ xs ys. k.loop-i.out ++ other-leads xs ys ≡ front ∷ other-leads ms ls) (drop-at ms i m k.element-members.is) (drop-at ls i place.0 place.1) k.loop-i.invariant.1 in
+    subst (λ n. (n ≤ length ms) × (k.if-not-line.out ++ other-leads (drop n ms) (drop n ls) ≡ front ∷ other-leads ms ls)) (sym next)
+      (inside, elim k.if-not-line.branch [
+        | inl w ↦
+          let same = some-injective _ _ (sym w.element-leads.is ∙ place.1) in
+          ap (λ out. out ++ rest) (w.out-is ∙ w.push-then-not-line.ensures.value ∙ ap (λ l. k.loop-i.out ++ [ l ]) same) ∙ append_assoc k.loop-i.out [ place.0 ] rest
+          ∙ subst (λ b. k.loop-i.out ++ (cond b [] [ place.0 ] ++ rest) ≡ front ∷ other-leads ms ls) w.if-not-line.is was
+        | inr w ↦
+          ap (λ out. out ++ rest) w.out-is ∙ subst (λ b. k.loop-i.out ++ (cond b [] [ place.0 ] ++ rest) ≡ front ∷ other-leads ms ls) w.if-not-line.is was
+      ])
+
+pub together-behind-returns {𝓁} : together-behind-returns-goal {𝓁}
+together-behind-returns k =
+    let ms = k.args.members.now in
+    let ls = k.args.leads.now in
+    let end : drop k.loop-i.i ms ≡ [] = drop-end _ k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
+    sym (append-nil k.loop-i.out) ∙ subst (λ xs. k.loop-i.out ++ other-leads xs (drop k.loop-i.i ls) ≡ k.args.front ∷ other-leads ms ls) end k.loop-i.invariant.1
+
+-- ---- Lengths
+
+led-length : (js : List joints-Joint) (ls : List parts-Lead) → length ls ≡ length js → length (led-by js ls) ≡ length (J.crowd js)
+led-length [] ls h = refl
+led-length (j ∷ js) [] h = absurd omega
+led-length (j ∷ js) (l ∷ ls) h = go (J.grouped j) (led-length js ls omega)
+  where
+    go : (b : Bool) → length (led-by js ls) ≡ length (J.crowd js) → length (cond b [ l ] [] ++ led-by js ls) ≡ length (cond b [ J.member j ] [] ++ J.crowd js)
+    go true h = ap suc h
+    go false h = h
+
+inputs-length : (ms : List line-Member) → length (inputs ms) ≡ length ms
+inputs-length [] = refl
+inputs-length (m ∷ ms) = ap suc (inputs-length ms)
+
+others-length : (ms : List line-Member) (ls : List parts-Lead) → length ls ≡ length ms → length (other-leads ms ls) ≡ length (others ms)
+others-length [] ls h = refl
+others-length (m ∷ ms) [] h = absurd omega
+others-length (m ∷ ms) (l ∷ ls) h = go m.line (others-length ms ls omega)
+  where
+    go : (b : Bool) → length (other-leads ms ls) ≡ length (others ms) → length (cond b [] [ l ] ++ other-leads ms ls) ≡ length (cond b (others ms) (m.input ∷ others ms))
+    go true h = h
+    go false h = ap suc h
+
+writes-length : (is : List input-Input) (qs : List plan-Late) (ps : List (ℕ × MotionV)) (gs : List sample-Shared) → Writes is qs ps gs → length gs ≡ length is
+writes-length [] qs ps gs h = ap length h
+writes-length (i ∷ is) [] ps gs h = absurd h
+writes-length (i ∷ is) (q ∷ qs) [] gs h = absurd h
+writes-length (i ∷ is) (q ∷ qs) (p ∷ ps) [] h = absurd h
+writes-length (i ∷ is) (q ∷ qs) (p ∷ ps) (g ∷ gs) h = ap suc (writes-length is qs ps gs h.1)
+
+met-length : (is : List input-Input) (ls : List parts-Lead) (pace : group-Pace) (r : ℕ × List sample-Shared) → Met is ls pace (Ok r) → length r.1 ≡ length is
+met-length is ls pace r (qs, k, t, ps, _, _, writes, _, _) = writes-length is (lated qs ls) ps r.1 writes.lower
+
+woven-length : (c : ℕ) (r : input-Input) (g : sample-Shared) (ms : List line-Member) (gs : List sample-Shared) → length (woven c r g ms gs) ≡ length ms
+woven-length c r g [] gs = refl
+woven-length c r g (m ∷ ms) gs = go m.line
+    (woven-length c r g ms gs) (woven-length c r g ms (Rattle.group_motion.specs.tail gs))
+  where
+    go : (b : Bool) → length (woven c r g ms gs) ≡ length ms → length (woven c r g ms (Rattle.group_motion.specs.tail gs)) ≡ length ms
+        → length (cond b (Rattle.group_motion.specs.copied c r m.input g ∷ woven c r g ms gs) (Rattle.group_motion.specs.head-or g gs ∷ woven c r g ms (Rattle.group_motion.specs.tail gs))) ≡ suc (length ms)
+    go true x y = ap suc x
+    go false x y = ap suc y
+
+-- ---- Who is named
+
+at-input : (ms : List line-Member) (n : ℕ) (i : input-Input) → get_elem? (inputs ms) n ≡ Some i → (m : line-Member) × (get_elem? ms n ≡ Some m)
+at-input ms n i at =
+    let inside = some-inside (inputs ms) n i at in
+    some-at ms n (omega only (inside, inputs-length ms))
+
+abbrev There : List line-Member → Option ℕ → Type 0
+There ms o = (k : ℕ) → o ≡ Some k → (m : line-Member) × (get_elem? ms k ≡ Some m)
+
+refused-there : (ms : List line-Member) (ls : List parts-Lead) (pace : group-Pace) (e : line-Error) (o : Option ℕ) → Refused (inputs ms) ls pace e o → There ms o
+refused-there ms ls pace e None h k is = absurd (grind (is))
+refused-there ms ls pace Unfit (Some n) h k is = subst (λ n. (m : line-Member) × (get_elem? ms n ≡ Some m)) (some-injective _ _ is) (at-input ms n _ h.lower.1.1)
+refused-there ms ls pace Longer (Some n) h k is = absurd h.lower
+refused-there ms ls pace Unlined (Some n) h k is = absurd h.lower
+refused-there ms ls pace Outranged (Some n) (qs, _, inl h) k is = subst (λ n. (m : line-Member) × (get_elem? ms n ≡ Some m)) (some-injective _ _ is) (at-input ms n _ h.lower.2)
+refused-there ms ls pace Outranged (Some n) (qs, _, inr (t, h, _)) k is =
+    subst (λ n. (m : line-Member) × (get_elem? ms n ≡ Some m)) (some-injective _ _ is) (at-input ms n _ h.lower.2)
+
+referred-there : (ms : List line-Member) (e : line-Error) (o : Option ℕ) (pace : group-Pace) → 1 < lines ms → Rattle.group_motion.specs.Unarranged ms pace e o → There ms o
+referred-there ms e None pace many h k is = absurd (grind (is))
+referred-there ms Unfit (Some n) pace many h k is = subst (λ n. (m : line-Member) × (get_elem? ms n ≡ Some m)) (some-injective _ _ is) (at-input ms n _ h.lower.1.1)
+referred-there ms Longer (Some n) pace many h k is = absurd h.lower
+referred-there ms Outranged (Some n) pace many h k is = let few = h.0 in absurd (omega only (few, many))
+referred-there ms Unlined (Some n) pace many h k is =
+    subst (λ n. (m : line-Member) × (get_elem? ms n ≡ Some m)) (some-injective _ _ is)
+      (let (_, _, (c, i, r, leads, way)) = h.lower in
+       elim way [ | inl off ↦ (off.0, off.1) | inr ref ↦ (r, ap (get_elem? ms) (sym ref.0) ∙ leads.0.0) ])
+
+-- ---- The errors of the group
+
+fault-of : (js : List joints-Joint) (ls : List parts-Lead) (pace : group-Pace) (g : line-Fault) (f : joints-Fault) → Named js g f → Unmet js ls pace g → Meets js ls pace (Err f)
+fault-of js ls pace g f named unmet = go f.joint refl g.joint refl named.1
+  where
+    go : (o : Option ℕ) → f.joint ≡ o → (x : Option ℕ) → g.joint ≡ x → Placed js x o → Meets js ls pace (Err f)
+    go None ef None eg p =
+        inr (inr (inr (inr (g, eg, named, unmet, record { lower = ap (λ o. record { error = f.error; joint = o }) ef }))))
+    go None ef (Some k) eg p = absurd p
+    go (Some n) ef None eg p = absurd p
+    go (Some n) ef (Some k) eg p =
+        inr (inr (inl (record { lower = (n, ((p.0, p.1), (g, named, unmet)), ap (λ o. record { error = f.error; joint = o }) ef) })))
+
+pub together-together-meet-requires {𝓁} : together-together-meet-requires-goal {𝓁}
+together-together-meet-requires k =
+    let a : k.deref-in-None-2.result.now ≡ k.inputs.result = grind (k.deref-in-None-2.ensures.value) in
+    let b : k.deref-in-None-3.result.now ≡ k.led-starts.result = grind (k.deref-in-None-3.ensures.value) in
+    let c : k.deref-in-None.result.now ≡ k.crowd-group.result = grind (k.deref-in-None.ensures.value) in
+    ap length (b ∙ k.led-starts.ensures.value) ∙ led-length k.args.joints.now k.args.leads.now k.requires
+    ∙ sym (ap length (a ∙ k.inputs.ensures.value ∙ ap inputs (c ∙ k.crowd-group.ensures.value)) ∙ inputs-length (J.crowd k.args.joints.now))
+
+pub together-together-deal-requires-clause-unnamed-1 {𝓁} : together-together-deal-requires-clause-unnamed-1-goal {𝓁}
+together-together-deal-requires-clause-unnamed-1 k =
+    let own-is : k.deref-in-Ok.result.now ≡ k.in-Ok.field-0 = grind (k.deref-in-Ok.ensures.value) in
+    ap length own-is ∙ alones-length _ _ (rw k.in-Ok.is at k.each_alone.ensures.value)
+
+pub together-together-deal-requires-clause-all {𝓁} : together-together-deal-requires-clause-all-goal {𝓁}
+together-together-deal-requires-clause-all k =
+    let js = k.args.joints.now in
+    let a : k.deref-in-None-2.result.now ≡ k.inputs.result = grind (k.deref-in-None-2.ensures.value) in
+    let c : k.deref-in-None.result.now ≡ k.crowd-group.result = grind (k.deref-in-None.ensures.value) in
+    let d : k.deref-in-Ok-2.result.now ≡ k.in-Ok-meet.field-0.1 = grind (k.deref-in-Ok-2.ensures.value) in
+    let e : k.deref-in-Ok-3.result.now ≡ k.shared_motions.result = grind (k.deref-in-Ok-3.ensures.value) in
+    ap length (e ∙ k.shared_motions.ensures.value) ∙ shares-length _ ∙ ap length d
+    ∙ met-length _ _ _ k.in-Ok-meet.field-0 (rw k.in-Ok-meet.is at k.meet.ensures.value)
+    ∙ ap length (a ∙ k.inputs.ensures.value ∙ ap inputs (c ∙ k.crowd-group.ensures.value)) ∙ inputs-length (J.crowd js) ∙ crowd-length js
+
+pub together-together-named-requires {𝓁} : together-together-named-requires-goal {𝓁}
+together-together-named-requires k =
+    let js = k.args.joints.now in
+    let a : k.deref-in-None-2.result.now ≡ k.inputs.result = grind (k.deref-in-None-2.ensures.value) in
+    let c : k.deref-in-None.result.now ≡ k.crowd-group.result = grind (k.deref-in-None.ensures.value) in
+    let is = a ∙ k.inputs.ensures.value ∙ ap inputs (c ∙ k.crowd-group.ensures.value) in
+    let f = k.in-Err-meet.field-0 in
+    refused-there (J.crowd js) k.deref-in-None-3.result.now k.args.pace f.error f.joint
+      (subst₂ (λ x r. Met x k.deref-in-None-3.result.now k.args.pace r) is k.in-Err-meet.is k.meet.ensures.value)
+
+pub together-together-returns-in-None {𝓁} : together-together-returns-in-None-goal {𝓁}
+together-together-returns-in-None k =
+    let js = k.args.joints.now in
+    let ls = k.args.leads.now in
+    let pace = k.args.pace in
+    let a : k.deref-in-None-2.result.now ≡ k.inputs.result = grind (k.deref-in-None-2.ensures.value) in
+    let b : k.deref-in-None-3.result.now ≡ k.led-starts.result = grind (k.deref-in-None-3.ensures.value) in
+    let c : k.deref-in-None.result.now ≡ k.crowd-group.result = grind (k.deref-in-None.ensures.value) in
+    let c' : k.deref.result.now ≡ J.crowd js = grind (k.deref.ensures.value) ∙ k.crowd-group.ensures.value in
+    let few : lines (J.crowd js) ≤ 1 = subst₂ Second c' k.in-None.is k.second.ensures.value in
+    let met = subst₂ (λ x y. Met x y pace k.meet.result) (a ∙ k.inputs.ensures.value ∙ ap inputs (c ∙ k.crowd-group.ensures.value)) (b ∙ k.led-starts.ensures.value) k.meet.ensures.value in
+    elim k.match-meet.branch [
+      | inl w ↦
+        let own = k.in-Ok.field-0 in
+        let own-is : w.deref-in-Ok.result.now ≡ own = grind (w.deref-in-Ok.ensures.value) in
+        let d : w.deref-in-Ok-2.result.now ≡ w.in-Ok-meet.field-0.1 = grind (w.deref-in-Ok-2.ensures.value) in
+        let e : w.deref-in-Ok-3.result.now ≡ w.shared_motions.result = grind (w.deref-in-Ok-3.ensures.value) in
+        subst (Meets js ls pace) (sym w.value-is)
+          (own, rw k.in-Ok.is at k.each_alone.ensures.value,
+           inl (w.in-Ok-meet.field-0.1, record { lower = few }, subst (Met (inputs (J.crowd js)) (led-by js ls) pace) w.in-Ok-meet.is met,
+             record { lower = w.deal.ensures.value ∙ ap₂ (J.dealt js) own-is (e ∙ w.shared_motions.ensures.value ∙ ap J.shares d) }))
+      | inr w ↦
+        subst (Meets js ls pace) (sym w.value-is)
+          (fault-of js ls pace w.in-Err-meet.field-0 w.named.result w.named.ensures.value
+            (inl (record { lower = few }, subst (Met (inputs (J.crowd js)) (led-by js ls) pace) w.in-Err-meet.is met)))
+    ]
+
+pub together-together-named-in-Err-requires {𝓁} : together-together-named-in-Err-requires-goal {𝓁}
+together-together-named-in-Err-requires k =
+    let js = k.args.joints.now in
+    let c' : k.deref.result.now ≡ J.crowd js = grind (k.deref.ensures.value) ∙ k.crowd-group.ensures.value in
+    let d : k.deref-2.result.now ≡ J.crowd js = grind (k.deref-2.ensures.value) ∙ k.crowd-group.ensures.value in
+    let many = subst₂ Second c' k.in-Some.is k.second.ensures.value in
+    let f = k.in-Err-reference.field-0 in
+    referred-there (J.crowd js) f.error f.joint k.args.pace many.0 (subst₂ Referred d k.in-Err-reference.is k.reference.ensures.value k.args.pace)
+
+pub together-together-returns-in-Err-2 {𝓁} : together-together-returns-in-Err-2-goal {𝓁}
+together-together-returns-in-Err-2 k =
+    let js = k.args.joints.now in
+    let d : k.deref-2.result.now ≡ J.crowd js = grind (k.deref-2.ensures.value) ∙ k.crowd-group.ensures.value in
+    fault-of js k.args.leads.now k.args.pace k.in-Err-reference.field-0 k.named-in-Err.result k.named-in-Err.ensures.value
+      (inr (inl (subst₂ Referred d k.in-Err-reference.is k.reference.ensures.value)))
+
+both-lengths : (js : List joints-Joint) (ls : List parts-Lead) (ms : List line-Member) (bs : List parts-Lead) → length ls ≡ length js → ms ≡ J.crowd js → bs ≡ led-by js ls
+    → length bs ≡ length ms
+both-lengths js ls ms bs h em eb = ap length eb ∙ led-length js ls h ∙ sym (ap length em)
+
+pub together-together-in_bounds-value {𝓁} : together-together-in_bounds-value-goal {𝓁}
+together-together-in_bounds-value k =
+    let js = k.args.joints.now in
+    let d : k.deref-2.result.now ≡ J.crowd js = grind (k.deref-2.ensures.value) ∙ k.crowd-group.ensures.value in
+    let b : k.deref-front.result.now ≡ led-by js k.args.leads.now = grind (k.deref-front.ensures.value) ∙ k.led-starts.ensures.value in
+    let ref = subst₂ Referred d k.in-Ok-reference.is k.reference.ensures.value in
+    let lead = ref.lower.2.2 in
+    let inside = some-inside (J.crowd js) k.in-Ok-reference.field-0.n ref.lower.0 lead.0.0 in
+    omega only (inside, both-lengths js k.args.leads.now (J.crowd js) k.deref-front.result.now k.requires refl b)
+
+pub together-together-split_off-requires {𝓁} : together-together-split_off-requires-goal {𝓁}
+together-together-split_off-requires k =
+    let a : k.deref-3.result.now ≡ J.crowd k.args.joints.now = grind (k.deref-3.ensures.value) ∙ k.crowd-group.ensures.value in
+    let b : k.deref-4.result.now ≡ led-by k.args.joints.now k.args.leads.now = grind (k.deref-4.ensures.value) ∙ k.led-starts.ensures.value in
+    both-lengths k.args.joints.now k.args.leads.now _ _ k.requires a b
+
+pub together-together-behind-requires {𝓁} : together-together-behind-requires-goal {𝓁}
+together-together-behind-requires k =
+    let a : k.deref-7.result.now ≡ J.crowd k.args.joints.now = grind (k.deref-7.ensures.value) ∙ k.crowd-group.ensures.value in
+    let b : k.deref-8.result.now ≡ led-by k.args.joints.now k.args.leads.now = grind (k.deref-8.ensures.value) ∙ k.led-starts.ensures.value in
+    both-lengths k.args.joints.now k.args.leads.now _ _ k.requires a b
+
+pub together-together-meet-2-requires {𝓁} : together-together-meet-2-requires-goal {𝓁}
+together-together-meet-2-requires k =
+    let js = k.args.joints.now in
+    let ls = k.args.leads.now in
+    let a : k.deref-6.result.now ≡ k.after.result = grind (k.deref-6.ensures.value) in
+    let b : k.deref-9.result.now ≡ k.behind.result = grind (k.deref-9.ensures.value) in
+    let c : k.deref-5.result.now ≡ J.crowd js = grind (k.deref-5.ensures.value) ∙ k.crowd-group.ensures.value in
+    let d : k.deref-7.result.now ≡ J.crowd js = grind (k.deref-7.ensures.value) ∙ k.crowd-group.ensures.value in
+    let e : k.deref-8.result.now ≡ led-by js ls = grind (k.deref-8.ensures.value) ∙ k.led-starts.ensures.value in
+    ap length (b ∙ k.behind.ensures.value ∙ ap₂ (λ x y. k.element-value.value ∷ other-leads x y) d e)
+    ∙ ap suc (others-length (J.crowd js) (led-by js ls) (led-length js ls k.requires))
+    ∙ sym (ap length (a ∙ k.after.ensures.value ∙ ap (λ x. k.in-Ok-reference.field-0.asked ∷ others x) c))
+
+headed : (n : ℕ) (gs : List sample-Shared) → length gs ≡ suc n → (g : sample-Shared) × (xs : List sample-Shared) × (gs ≡ g ∷ xs) × (length xs ≡ n)
+headed n [] h = absurd (omega only (h))
+headed n (g ∷ gs) h = (g, gs, refl, omega only (h))
+
+pub together-together-woven-requires {𝓁} : together-together-woven-requires-goal {𝓁}
+together-together-woven-requires k =
+    let js = k.args.joints.now in
+    let a : k.deref-6.result.now ≡ k.after.result = grind (k.deref-6.ensures.value) in
+    let c : k.deref-5.result.now ≡ J.crowd js = grind (k.deref-5.ensures.value) ∙ k.crowd-group.ensures.value in
+    let d : k.deref-in-Ok-5.result.now ≡ J.crowd js = grind (k.deref-in-Ok-5.ensures.value) ∙ k.crowd-group.ensures.value in
+    let e : k.deref-in-Ok-6.result.now ≡ k.in-Ok-meet-2.field-0.1 = grind (k.deref-in-Ok-6.ensures.value) in
+    headed (length (others k.deref-in-Ok-5.result.now)) k.deref-in-Ok-6.result.now
+      (ap length e ∙ met-length _ _ _ k.in-Ok-meet-2.field-0 (rw k.in-Ok-meet-2.is at k.meet-2.ensures.value)
+       ∙ ap length (a ∙ k.after.ensures.value) ∙ ap (λ x. suc (length (others x))) (c ∙ sym d))
+
+pub together-together-deal-in-Ok-requires-clause-unnamed-1 {𝓁} : together-together-deal-in-Ok-requires-clause-unnamed-1-goal {𝓁}
+together-together-deal-in-Ok-requires-clause-unnamed-1 k =
+    let own-is : k.deref-in-Ok-4.result.now ≡ k.in-Ok.field-0 = grind (k.deref-in-Ok-4.ensures.value) in
+    ap length own-is ∙ alones-length _ _ (rw k.in-Ok.is at k.each_alone.ensures.value)
+
+pub together-together-deal-in-Ok-requires-clause-all {𝓁} : together-together-deal-in-Ok-requires-clause-all-goal {𝓁}
+together-together-deal-in-Ok-requires-clause-all k =
+    let js = k.args.joints.now in
+    let d : k.deref-in-Ok-5.result.now ≡ J.crowd js = grind (k.deref-in-Ok-5.ensures.value) ∙ k.crowd-group.ensures.value in
+    let e : k.deref-in-Ok-7.result.now ≡ k.woven.result = grind (k.deref-in-Ok-7.ensures.value) in
+    let f : k.deref-in-Ok-8.result.now ≡ k.shared_motions-in-Ok.result = grind (k.deref-in-Ok-8.ensures.value) in
+    let w = k.woven.ensures.value in
+    ap length (f ∙ k.shared_motions-in-Ok.ensures.value) ∙ shares-length _ ∙ ap length (e ∙ w.3) ∙ woven-length k.in-Ok-reference.field-0.c k.in-Ok-reference.field-0.own w.0 k.deref-in-Ok-5.result.now w.1 ∙ ap length d ∙ crowd-length js
+
+pub together-together-returns {𝓁} : together-together-returns-goal {𝓁}
+together-together-returns k =
+    let js = k.args.joints.now in
+    let ls = k.args.leads.now in
+    let pace = k.args.pace in
+    let ms = J.crowd js in
+    let bs = led-by js ls in
+    let r = k.in-Ok-reference.field-0 in
+    let l = k.element-value.value in
+    let d2 : k.deref-2.result.now ≡ ms = grind (k.deref-2.ensures.value) ∙ k.crowd-group.ensures.value in
+    let d3 : k.deref-3.result.now ≡ ms = grind (k.deref-3.ensures.value) ∙ k.crowd-group.ensures.value in
+    let d4 : k.deref-4.result.now ≡ bs = grind (k.deref-4.ensures.value) ∙ k.led-starts.ensures.value in
+    let df : k.deref-front.result.now ≡ bs = grind (k.deref-front.ensures.value) ∙ k.led-starts.ensures.value in
+    let d5 : k.deref-5.result.now ≡ ms = grind (k.deref-5.ensures.value) ∙ k.crowd-group.ensures.value in
+    let d6 : k.deref-6.result.now ≡ k.after.result = grind (k.deref-6.ensures.value) in
+    let d7 : k.deref-7.result.now ≡ ms = grind (k.deref-7.ensures.value) ∙ k.crowd-group.ensures.value in
+    let d8 : k.deref-8.result.now ≡ bs = grind (k.deref-8.ensures.value) ∙ k.led-starts.ensures.value in
+    let d9 : k.deref-9.result.now ≡ k.behind.result = grind (k.deref-9.ensures.value) in
+    let ref = subst₂ Referred d2 k.in-Ok-reference.is k.reference.ensures.value in
+    let front : get_elem? bs r.n ≡ Some l = ap (λ xs. get_elem? xs r.n) (sym df) ∙ k.element-value.is in
+    let as-one : First-split ms bs l None =
+        subst₂ (λ x y. First-split x y l None) d3 d4 (subst (First-split k.deref-3.result.now k.deref-4.result.now l) k.in-None-split_off.is k.split_off.ensures.value) in
+    let met = subst₂ (λ x y. Met x y pace k.meet-2.result) (d6 ∙ k.after.ensures.value ∙ ap (λ x. r.asked ∷ others x) d5)
+          (d9 ∙ k.behind.ensures.value ∙ ap₂ (λ x y. l ∷ other-leads x y) d7 d8) k.meet-2.ensures.value in
+    elim k.match-meet-2.branch [
+      | inl w ↦
+        let own = k.in-Ok.field-0 in
+        let n = w.in-Ok-meet-2.field-0.0 in
+        let v = w.woven.ensures.value in
+        let own-is : w.deref-in-Ok-4.result.now ≡ own = grind (w.deref-in-Ok-4.ensures.value) in
+        let a5 : w.deref-in-Ok-5.result.now ≡ ms = grind (w.deref-in-Ok-5.ensures.value) ∙ k.crowd-group.ensures.value in
+        let a6 : w.deref-in-Ok-6.result.now ≡ w.in-Ok-meet-2.field-0.1 = grind (w.deref-in-Ok-6.ensures.value) in
+        let a7 : w.deref-in-Ok-7.result.now ≡ w.woven.result = grind (w.deref-in-Ok-7.ensures.value) in
+        let a8 : w.deref-in-Ok-8.result.now ≡ w.shared_motions-in-Ok.result = grind (w.deref-in-Ok-8.ensures.value) in
+        let found = subst (Met (r.asked ∷ others ms) (l ∷ other-leads ms bs) pace) w.in-Ok-meet-2.is met in
+        subst (Meets js ls pace) (sym w.value-is)
+          (own, rw k.in-Ok.is at k.each_alone.ensures.value,
+           inr (r, l, v.0, v.1, ref, record { lower = (front, as-one) },
+             subst (λ gs. Met (r.asked ∷ others ms) (l ∷ other-leads ms bs) pace (Ok (n, gs))) (sym a6 ∙ v.2) found,
+             record { lower = w.deal-in-Ok.ensures.value ∙ ap₂ (J.dealt js) own-is (a8 ∙ w.shared_motions-in-Ok.ensures.value ∙ ap J.shares (a7 ∙ v.3
+                 ∙ ap (λ x. woven r.c r.own v.0 x v.1) a5)) }))
+      | inr w ↦
+        let x = w.in-Err-meet-2.field-0 in
+        subst (Meets js ls pace) (sym w.value-is)
+          (fault-of js ls pace (record { error = x.error; joint = None }) w.named-in-Err-2.result w.named-in-Err-2.ensures.value
+            (inr (inr (r, l, x, ref, record { lower = (front, as-one, refl) }, subst (Met (r.asked ∷ others ms) (l ∷ other-leads ms bs) pace) w.in-Err-meet-2.is met))))
+    ]

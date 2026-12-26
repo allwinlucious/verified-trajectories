@@ -21,6 +21,7 @@ from Rattle.ramps.specs use Limit
 from Rattle.unlimited.specs use Leaps
 from Rattle.shared_motion.specs use ONE
 from Rattle.group_motion.specs.Loose use either-way
+from Rattle.group_motion.specs.Lemmas.Wide use can, fewer, from-none, last-high, up
 from Rattle.group_motion.crate.proofs.Dates use arrives-any
 from Rattle.unlimited.specs.Lemmas.Stand use infinity-is, kept, kept2, Stands
 from RattleFloats.Ieee use Float
@@ -37,56 +38,6 @@ from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, �
 from std.List use append-nil, append_assoc
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
--- ---- One joint
-
-standing : (x : Float) (m : ℕ) → Limit m → Stands (real x m) m
-standing x m lim = pick (eqb (to_bits x) infinity)
-  where
-    pick : (b : Bool) → Stands (cond b infinity m) m
-    pick true = inr (infinity-is, lim.1)
-    pick false = inl (lim.1, refl)
-
-not-infinite : (l : ℕ) → Limit l → l ≢ infinity
-not-infinite l lim e = let fin = limit-finite l lim in omega (fin, e)
-
-low : (l : ℕ) → Limit l → 𝟘 ≤ℝ F l
-low l lim = rat_mono _ _ (total _ _ (limit-pos l lim))
-
--- A motion whose speed jumps is one of the constant speed that the solver finds.
-leap : (p q r : ℕ) (T : ℝ) → Leaps (F q -ℝ F p) r T → Can T (Plain (true, p, q, 0, 0, 0, r))
-leap p q r T (x, T0, d, keeps) =
-    let k = keeps 𝟘 T (≤_refl _) T0 (≤_refl _) in
-    record { lower = (T0, abs_le _ _ (lin (k.0 & of_≡ d) (reify atom) unfold follows in tt) (lin (k.1 & of_≡ d) (reify atom) unfold follows in tt)) }
-
--- What a joint with a zero limit asks can be done in any time.
-idle : (T : ℝ) → 𝟘 ≤ℝ T → Can T (Plain (true, 0, 0, 0, 0, 0, ONE))
-idle T T0 =
-    let one : 𝟘 ≤ℝ F ONE = rat_mono _ _ (nonneg ONE omega) in
-    record { lower = (T0, abs_le _ _ (lin (one ✕ T0) (reify atom) unfold follows in tt) (lin (one ✕ T0) (reify atom) unfold follows in tt)) }
-
--- A motion that takes at most t keeps to the stand-ins, if the check at t holds.
-can : (i : input-Input) (q : JointV) (t : ℕ) (T : ℝ) → Asked i q → Valid q → 𝟘 ≤ℝ F t → Wide t i q → T ≤ℝ F t → Free T i q → Can T q
-can i q t T h ok t0 wide le free = pick (inert i) h free
-  where
-    freed : (q : JointV) → Posed (stood i) q → Valid q → Wide t i q → Freed T i q → Can T q
-    freed (Plain (true, p, q, u, w, m, r)) h ok wide free = way (placed i) free
-      where
-        way : (b : Bool) → either-way b (Leaps (F q -ℝ F p) r T) (Can T (Plain (true, p, q, u, w, m, r))) → Can T (Plain (true, p, q, u, w, m, r))
-        way true l = record { lower = (leap p q r T l).lower }
-        way false c = c
-    freed (Plain (false, p, q, u, w, m, r)) h ok wide free =
-        kept (F q -ℝ F p) u w (real (level i) m) m r (value t) T (standing (level i) m ok.2) (not-infinite r ok.3) (low r ok.3) wide le free
-    freed (Jerky (d, u, b, w, f, v, a, j)) h ok wide free =
-        let j0 = low j ok.10 in
-        let is = rat-mul (value j) (value t) in
-        kept2 (F d) u b w f (real i.limits.v_max v) v (real i.limits.a_max a) a j (value j ⊠ value t) T
-          (standing i.limits.v_max v ok.8) (standing i.limits.a_max a ok.9) j0 (low a ok.9)
-          (lin (j0 ✕ t0 & of_≡ is) (reify atom) unfold follows in tt) (λ h. limit-pos j ok.10 (rat_reflects _ _ h)) wide
-          (lin (j0 ✕ le & of_≡ is) (reify atom) unfold follows in tt) free
-    pick : (b : Bool) → cond b (Coasting i q) (Posed (stood i) q) → either-way b (Meets T i) (Freed T i q) → Can T q
-    pick true c m = subst (Can T) (sym c.0) (idle T m.0)
-    pick false p f = freed q p ok wide f
-
 -- ---- All joints
 
 cans : (is : List input-Input) (qs : List JointV) (t : ℕ) (T : ℝ) → Asks is qs → 𝟘 ≤ℝ F t → Wides t is qs → T ≤ℝ F t → Frees T is qs → Each1 (Can T) qs
@@ -94,18 +45,6 @@ cans [] [] t T h t0 wide le free = free
 cans [] (q ∷ qs) t T h t0 wide le free = absurd h
 cans (i ∷ is) [] t T h t0 wide le free = absurd h
 cans (i ∷ is) (q ∷ qs) t T h t0 wide le free = (can i q t T h.0.0 h.0.1 t0 wide.0 le free.0, cans is qs t T h.1 t0 wide.1 le free.1)
-
-up : (m n : ℕ) → m ≤ n → n ≤ last → F m ≤ℝ F n
-up m n h small = rat_mono _ _ (mono m n h (omega (small)))
-
-from-none : (n : ℕ) → n ≤ last → 𝟘 ≤ℝ F n
-from-none n small = rat_mono _ _ (subst (λ x. x ≼ value n) zero-is (mono 0 n omega (omega (small))))
-  where
-    zero-is : value 0 ≡ Q0
-    zero-is = Rattle.motion.specs.Lemmas.Words.zero-word
-
-fewer : (n k c : ℕ) → n ≤ k → Q0 ≼ value c → lasting n c ≼ lasting k c
-fewer n k c le c0 = Q.lin (//_mono n k 1 le Q.✕ c0) (reify Q.atom) unfold Q.follows in tt
 
 -- The joints ws that are asked can do in the time T, which is no later than t, what all can under the real limits.
 abbrev Carry : List input-Input → List JointV → List JointV → ℕ → Type 1
@@ -168,10 +107,6 @@ floored is qs (Cycles (c, m)) k t n ps h (inr first) = λ j lt from-m free.
     let c0 : Q0 ≼ value C = Q.lin h.2.1 (reify Q.atom) unfold Q.follows in tt in
     let more = fewer j (k - 1) C (omega (lt)) c0 in
     first (Q.lin (from-m Q.& more) (reify Q.atom) unfold Q.follows in tt)
-
-last-high : 7000 // 1 ≼ value last
-unfolding ◌//◌ reals.Rational.Rat.leb ◌≼◌
-last-high = tt
 
 pub never : (is : List input-Input) (qs ws : List JointV) (pace : group-Pace) → Answered ws pace (Err Long) → Carry is qs ws last → Never is qs pace
 never is qs ws Fastest h carry = quicker-last is qs ws 0 carry h.2
