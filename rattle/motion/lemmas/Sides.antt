@@ -4,7 +4,7 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use value, sign-bit, Limit
 from Rattle.motion.specs.Sides use
-    Cleared, Ranged, Speeds-under, Positive, a-low, a-sides, v-sides, a-most, eased, larger, left, lower, more, rates, upper, v-low, v-most
+    Cleared, Ranged, Ranging, Speeds-under, Positive, a-low, a-sides, v-sides, a-most, eased, larger, left, lower, more, rates, upper, v-low, v-most
 from Rattle.motion.types use input-Input, input-Limits
 from Rattle.motion.specs.Lemmas.Facts use of_path, which
 from Rattle.motion.specs.Lemmas.Limits use cancel, limit-low, limit-pos, twice-pos
@@ -172,26 +172,34 @@ v-signed l h n =
     let up = larger-left (value (to_bits l.v_max)) (value (v-low l)) in
     (lin (a & b & up) (reify atom) unfold follows in tt, lin (a & up) (reify atom) unfold follows in tt)
 
--- All four, for an input in position control.
+-- Those of the acceleration.
+abbrev pub Next-rates : input-Input → Type 0
+Next-rates i =
+    let A = a-most i.limits in
+    (value (rates i).0 ≼ value (a-low i.limits) ⊞ part-of A) × (value (rates i).1 ≼ value (to_bits i.limits.a_max) ⊞ part-of A)
+
+pub next-rates : (i : input-Input) → Ranging i → Next-rates i
+next-rates i ranging =
+    let a-h = to_bits i.limits.a_max in
+    let a-l = a-low i.limits in
+    let a0 = to_bits i.current.a in
+    let B = a-most i.limits in
+    let least = larger-floor a-h a-l ranging.0 in
+    let B0 : Q0 ≼ B = lin least (reify atom) unfold follows in tt in
+    let mb = max-top a-h a-l B (larger-left (value a-h) (value a-l)) (larger-right (value a-h) (value a-l)) in
+    (lower-most a0 a-l (max a-h a-l) B B0 mb, upper-most a0 a-h (max a-h a-l) B B0 mb)
+
+-- Those of the speed, for an input in position control.
 abbrev pub Next-to : input-Input → ℕ × ℕ → Type 0
 Next-to i s =
-    let A = a-most i.limits in
     let V = v-most i.limits in
-    (value (rates i).0 ≼ value (a-low i.limits) ⊞ part-of A) × (value (rates i).1 ≼ value (to_bits i.limits.a_max) ⊞ part-of A)
-    × (value s.0 ≼ value (v-low i.limits) ⊞ (2 // 1) ⊠ part-of V) × (value s.1 ≼ value (to_bits i.limits.v_max) ⊞ (2 // 1) ⊠ part-of V)
+    (value s.0 ≼ value (v-low i.limits) ⊞ (2 // 1) ⊠ part-of V) × (value s.1 ≼ value (to_bits i.limits.v_max) ⊞ (2 // 1) ⊠ part-of V)
 
 pub next-to : (i : input-Input) (s : ℕ × ℕ) → Ranged i → Speeds-under i s → Next-to i s
 next-to i s ranged under =
-    let a-h = to_bits i.limits.a_max in
-    let a-l = a-low i.limits in
     let v-h = to_bits i.limits.v_max in
     let v-l = v-low i.limits in
     let v0 = to_bits i.current.v in
-    let a0 = to_bits i.current.a in
-    let B = a-most i.limits in
-    let least = larger-floor a-h a-l ranged.2.0 in
-    let B0 : Q0 ≼ B = lin least (reify atom) unfold follows in tt in
-    let mb = max-top a-h a-l B (larger-left (value a-h) (value a-l)) (larger-right (value a-h) (value a-l)) in
     let W = v-most i.limits in
     let floor' = larger-floor v-h v-l ranged.0 in
     let W0 : Q0 ≼ W = lin floor' (reify atom) unfold follows in tt in
@@ -199,6 +207,5 @@ next-to i s ranged under =
     let hw = larger-left (value v-h) (value v-l) in
     let mw = max-top v-h v-l W hw lw in
     let y = twice-pos _ ranged.2.2 in
-    (lower-most a0 a-l (max a-h a-l) B B0 mb, upper-most a0 a-h (max a-h a-l) B B0 mb,
-     cleared-most _ _ _ _ _ _ W y floor' mw lw (lower-most v0 v-l (max v-h v-l) W W0 mw) under.0,
+    (cleared-most _ _ _ _ _ _ W y floor' mw lw (lower-most v0 v-l (max v-h v-l) W W0 mw) under.0,
      cleared-most _ _ _ _ _ _ W y floor' mw hw (upper-most v0 v-h (max v-h v-l) W W0 mw) under.1)

@@ -17,7 +17,7 @@ from Rattle.motion.specs use
     exact, length-of, over, infinity, six-jj, a-limit, v-limit, j-limit, a-target, v-target, p-target
 from Rattle.motion.specs.Raise use Always, Safe-even
 from Rattle.motion.specs.Lemmas.Raise use a-even, larger-left, larger-right, loose-jerks, v-even
-from Rattle.group_motion.specs.Lemmas.Sided use Sided-kept
+from Rattle.group_motion.specs.Lemmas.Sided use Paced, Sided-kept
 from Rattle.motion.specs.Sides use Inside, Within-sides, a-low, a-most, a-room, a-sides, more, sided, v-low, v-most, v-room, v-sides
 from Rattle.motion.specs.Axes use Planned as PlannedAxes, Rows, Safe, alone
 from Rattle.motion.types use
@@ -255,8 +255,11 @@ shared-keeps i m even (h, smooth) =
 -- The same for limits that differ by direction: until the end by what the solver keeps, and from there on the target is held.
 sided-keeps : (i : input-Input) (m : sample-Shared) → sided i ≡ true → Sided-kept i m → Keeps-shared i m
 sided-keeps i m uneven h =
-    (h.0, pulled, (λ at. (sped, room0, size, ap (λ k. cond (eqb k 0) true (cond (eqb k 2) true (eqb k 4))) h.1, h.5)),
-     h.4, h.3, (λ four. let zero-is = h.1 in absurd (grind_qf only (zero-is, four))), λ _. ((h.6, rates), (h.7, speeds)))
+    (h.0, pulled,
+     (λ at. let p = h.7 (ap is-placed (at-position i.control at)) in
+        (sped p, room0 p, size p, ap (λ k. cond (eqb k 0) true (cond (eqb k 2) true (eqb k 4))) p.0, p.1)),
+     h.3, h.2, (λ four. let low = h.1 in absurd (omega (low, four))),
+     λ _. ((h.4, rates), λ at. let p = h.7 (ap is-placed at) in (p.2, speeds p)))
   where
     d0 : 𝟘 ≤ value m.den
     d0 = total _ _ h.0.9
@@ -275,9 +278,9 @@ sided-keeps i m uneven h =
     vh : value (to_bits i.limits.v_max) ≤ v-most i.limits
     vh = larger-left (value (to_bits i.limits.v_max)) (value (v-low i.limits))
     a0 : 𝟘 ≤ a-most i.limits
-    a0 = lin (h.8.0 & h.8.1 & aw & ah) (reify atom) (unfold follows in tt)
-    v0 : 𝟘 ≤ v-most i.limits
-    v0 = lin (h.9.0 & h.9.1 & vw & vh) (reify atom) (unfold follows in tt)
+    a0 = lin (h.5.0 & h.5.1 & aw & ah) (reify atom) (unfold follows in tt)
+    v0 : Paced i m → 𝟘 ≤ v-most i.limits
+    v0 p = lin (p.3.0 & p.3.1 & vw & vh) (reify atom) (unfold follows in tt)
     a-is : a-most i.limits + more 2 (10 ^ 12) (a-most i.limits) ≡ a-room i
     a-is = sym (ap (λ b. cond b (a-most i.limits + more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) uneven)
     v-is : v-most i.limits + more 2 (10 ^ 11) (v-most i.limits) ≡ v-room i
@@ -285,21 +288,21 @@ sided-keeps i m uneven h =
 
     rates : Rates-shared m (a-sides i.limits).0 (a-sides i.limits).1
     rates t t0 = elim (split (value m.t) t) [
-      | inr early ↦ (h.10 t t0 early).0
+      | inr early ↦ h.6 t t0 early
       | inl past ↦
         let is : (S.exact m t).0 ≡ value m.den * a-target i =
-            ap (λ x. x.0) (after m t t0 past) ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ a. value m.den * a) h.4 in
+            ap (λ x. x.0) (after m t t0 past) ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ a. value m.den * a) h.3 in
         subst (λ x. Inside x (value m.den * (a-sides i.limits).0) (value m.den * (a-sides i.limits).1)) (sym is)
-          (lin (d0 ✕ h.8.0 & d0 ✕ a0) (reify atom) (unfold follows in tt), lin (d0 ✕ h.8.1 & d0 ✕ a0) (reify atom) (unfold follows in tt))
+          (lin (d0 ✕ h.5.0 & d0 ✕ a0) (reify atom) (unfold follows in tt), lin (d0 ✕ h.5.1 & d0 ✕ a0) (reify atom) (unfold follows in tt))
       ]
 
-    speeds : Speeds-shared m (v-sides i.limits).0 (v-sides i.limits).1
-    speeds t t0 un = elim (split (value m.t) t) [
-      | inr early ↦ (h.10 t t0 early).1
+    speeds : Paced i m → Speeds-shared m (v-sides i.limits).0 (v-sides i.limits).1
+    speeds p t t0 un = elim (split (value m.t) t) [
+      | inr early ↦ p.4 t t0 early
       | inl past ↦
         subst (λ x. Inside x (value m.den * value m.j * (v-sides i.limits).0) (value m.den * value m.j * (v-sides i.limits).1))
-          (sym (held-speed i m h.3 t t0 un past))
-          (lin (dj ✕ h.9.0 & dj ✕ v0) (reify atom) (unfold follows in tt), lin (dj ✕ h.9.1 & dj ✕ v0) (reify atom) (unfold follows in tt))
+          (sym (held-speed i m h.2 t t0 un past))
+          (lin (dj ✕ p.3.0 & dj ✕ v0 p) (reify atom) (unfold follows in tt), lin (dj ✕ p.3.1 & dj ✕ v0 p) (reify atom) (unfold follows in tt))
       ]
 
     pulled : Accelerates (Shared m) (a-room i)
@@ -308,17 +311,17 @@ sided-keeps i m uneven h =
         subst (λ r. Size (S.exact m t).0 (value m.den * r)) a-is
           (lin (k.0 & d0 ✕ aw) (reify atom) (unfold follows in tt), lin (k.1 & d0 ✕ ah) (reify atom) (unfold follows in tt))
 
-    sped : Speeds (Shared m) (v-room i)
-    sped t t0 un =
-        let k = speeds t t0 un in
+    sped : Paced i m → Speeds (Shared m) (v-room i)
+    sped p t t0 un =
+        let k = speeds p t t0 un in
         subst (λ r. Size (S.exact m t).1 (value m.den * value m.j * r)) v-is
           (lin (k.0 & dj ✕ vw) (reify atom) (unfold follows in tt), lin (k.1 & dj ✕ vh) (reify atom) (unfold follows in tt))
 
-    room0 : 𝟘 ≤ v-room i
-    room0 = subst (λ r. 𝟘 ≤ r) v-is (lin v0 (reify atom) (unfold follows in tt))
+    room0 : Paced i m → 𝟘 ≤ v-room i
+    room0 p = subst (λ r. 𝟘 ≤ r) v-is (lin (v0 p) (reify atom) (unfold follows in tt))
 
-    size : Size (v-target i) (v-room i)
-    size = subst (Size (v-target i)) v-is (lin (h.9.0 & vw & v0) (reify atom) (unfold follows in tt), lin (h.9.1 & vh & v0) (reify atom) (unfold follows in tt))
+    size : Paced i m → Size (v-target i) (v-room i)
+    size p = subst (Size (v-target i)) v-is (lin (p.3.0 & vw & v0 p) (reify atom) (unfold follows in tt), lin (p.3.1 & vh & v0 p) (reify atom) (unfold follows in tt))
 
 held-keeps : (i : input-Input) (m : sample-Shared) → Held-one i m → Keeps-shared i m
 held-keeps i m h = pick (sided i) refl

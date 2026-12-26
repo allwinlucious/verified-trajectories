@@ -7,6 +7,7 @@ use position_jerk_general::model::leq;
 use ramps::nat::{D, at_most, constant, copy, decode, difference, minus, plus, sub, times};
 use std::marker::Model;
 
+ghost { use Rattle.fixed_duration_state.specs.Both as wide };
 ghost { from reals.Rational.Rat use leb as qleb, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
 
 /// One joint, as binary64 words. `p` and `q` are the start and the target of the integral of x, `u` and `w` the start and the
@@ -26,6 +27,31 @@ pub struct Joint {
 impl Model for Joint {
     ghost Value = { Bool × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ };
     ghost Joint = { λ ramp p q u w m r. (ramp, p, q, u, w, m, r) };
+}
+
+/// The same with a limit for each direction: x stays from `-l` to `m`. With `ramp`, `l` is not read either.
+#[derive(Copy, Clone, Drop)]
+pub struct Both {
+    pub ramp: bool,
+    pub p: u64,
+    pub q: u64,
+    pub u: u64,
+    pub w: u64,
+    pub m: u64,
+    pub r: u64,
+    pub l: u64,
+}
+
+impl Model for Both {
+    ghost Value = { Bool × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ };
+    ghost Both = { λ ramp p q u w m r l. (ramp, p, q, u, w, m, r, l) };
+}
+
+#[total]
+fn both(q: Joint) -> Both
+    ensures { result ≡ specs.both q }
+{
+    Both { ramp: q.ramp, p: q.p, q: q.q, u: q.u, w: q.w, m: q.m, r: q.r, l: q.m }
 }
 
 /// The ways in which a duration is impossible: too short for the change of x, or no motion gets as far up, or down.
@@ -56,6 +82,29 @@ pub fn valid(q: &Joint) -> bool
     if !limit(q.r) { return false; }
     if !within(q.u, q.m) { return false; }
     within(q.w, q.m)
+}
+
+/// The same for a limit in each direction.
+#[total]
+pub fn valid_both(q: &Both) -> bool
+    ensures { result ≡ true → wide.Valid q.now }
+    ensures back { result ≡ false → ¬ (wide.Valid q.now) }
+{
+    if !finite(q.p) || !finite(q.q) { return false; }
+    if q.ramp { return limit(q.r); }
+    if !limit(q.m) || !limit(q.r) || !limit(q.l) { return false; }
+    between(q.u, q.l, q.m) && between(q.w, q.l, q.m)
+}
+
+// Whether x is a finite number with -l <= x <= m.
+#[total]
+fn between(x: u64, l: u64, m: u64) -> bool
+    ensures { result ≡ true → wide.Between x l m }
+    ensures back { result ≡ false → ¬ (wide.Between x l m) }
+{
+    if !finite(x) { return false; }
+    let v = decode(x);
+    at_most(&v, &decode(m)) && at_most(&minus(decode(l)), &v)
 }
 
 #[total]
@@ -131,47 +180,55 @@ fn gentle(e: &D, r: &D, t: &D, x: &D) -> bool
 }
 
 #[total]
-fn span(q: Joint, t: u64) -> D
-    ensures { result.0 ≡ specs.span q t }
+fn span(q: Both, t: u64) -> D
+    ensures { result.0 ≡ wide.span q t }
     ensures size { result.1 ≤ 2148 }
 {
     times(&decode(q.r), &decode(t))
 }
 
 #[total]
-fn way(q: Joint) -> D
-    ensures { result.0 ≡ specs.way q }
+fn way(q: Both) -> D
+    ensures { result.0 ≡ wide.way q }
     ensures size { result.1 ≤ 1074 }
 {
     difference(&decode(q.q), &decode(q.p))
 }
 
 #[total]
-fn change(q: Joint) -> D
-    ensures { result.0 ≡ specs.change q }
+fn change(q: Both) -> D
+    ensures { result.0 ≡ wide.change q }
     ensures size { result.1 ≤ 1074 }
 {
     if q.ramp { mag(&way(q)) } else { mag(&difference(&decode(q.w), &decode(q.u))) }
 }
 
+// The limit of x in one direction.
 #[total]
-fn barred(q: Joint, down: bool, t: u64) -> bool
-    ensures { result ≡ specs.barred q down t }
+fn limit_of(q: Both, down: bool) -> u64
+    ensures { result ≡ wide.limit_of q down }
+{
+    if down { q.l } else { q.m }
+}
+
+#[total]
+fn barred(q: Both, down: bool, t: u64) -> bool
+    ensures { result ≡ wide.barred q down t }
 {
     if q.ramp { return false; }
     let before = if t == 0 { 0 } else { t - 1 };
     let e = turned(down, times(&decode(q.r), &way(q)));
     let b = turned(down, decode(q.u));
     let c = turned(down, decode(q.w));
-    let m = decode(q.m);
+    let m = decode(limit_of(q, down));
     let n = need(&e, &b, &c);
     !reaches(&n, &b, &c, &m, &span(q, before)) && !reaches(&n, &b, &c, &m, &span(q, t))
 }
 
 // Whether the joint is blocked at t in the way k.
 #[total]
-fn stands(q: Joint, k: Way, t: u64) -> bool
-    ensures { result ≡ specs.stands q k t }
+fn stands(q: Both, k: Way, t: u64) -> bool
+    ensures { result ≡ wide.stands q k t }
 {
     match k {
         Way::Short => !leq(&change(q), &span(q, t)),
@@ -210,9 +267,9 @@ fn slope(e: &D, r: &D, t: &D, lo: u64, hi: u64, left: u64) -> u64
 
 // The motion in a duration that no way blocks.
 #[total]
-fn row(q: Joint, t: u64) -> (bool, u64)
-    requires { specs.Valid q × (t ≤ specs.last) × ((k : types.solve-Way) → specs.stands q k t ≡ false) }
-    ensures { specs.Drives t q result }
+fn row(q: Both, t: u64) -> (bool, u64)
+    requires { wide.Valid q × (t ≤ specs.last) × ((k : types.solve-Way) → wide.stands q k t ≡ false) }
+    ensures { wide.Drives t q result }
 {
     // 2^31, more than twice every limit.
     let top = 4746794007248502784;
@@ -229,14 +286,14 @@ fn row(q: Joint, t: u64) -> (bool, u64)
     let e = turned(down, whole);
     let b = turned(down, decode(q.u));
     let c = turned(down, decode(q.w));
-    (down, level(&e, &b, &c, &decode(q.m), &s, 0, top, 63))
+    (down, level(&e, &b, &c, &decode(limit_of(q, down)), &s, 0, top, 63))
 }
 
 // The motion in the duration t, or one way in which there is none.
 #[total]
-fn ask(q: Joint, t: u64) -> Result<(bool, u64), Way>
-    requires { specs.Valid q × (t ≤ specs.last) }
-    ensures { specs.Asked q t result }
+fn ask(q: Both, t: u64) -> Result<(bool, u64), Way>
+    requires { wide.Valid q × (t ≤ specs.last) }
+    ensures { wide.Asked q t result }
 {
     if stands(q, Way::Short, t) { return Err(Way::Short); }
     if stands(q, Way::High, t) { return Err(Way::High); }
@@ -246,14 +303,14 @@ fn ask(q: Joint, t: u64) -> Result<(bool, u64), Way>
 
 // The last word of [lo, hi) at which the joint is blocked in the way k: at most `left` steps.
 #[total]
-fn release(q: Joint, k: Way, lo: u64, hi: u64, left: u64) -> u64
+fn release(q: Both, k: Way, lo: u64, hi: u64, left: u64) -> u64
     requires {
-        (lo < hi) × (hi ≤ specs.last + 1) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) × (specs.stands q k lo ≡ true)
-        × ((hi ≡ specs.last + 1) ⊎ (specs.stands q k hi ≡ false))
+        (lo < hi) × (hi ≤ specs.last + 1) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) × (wide.stands q k lo ≡ true)
+        × ((hi ≡ specs.last + 1) ⊎ (wide.stands q k hi ≡ false))
     }
     ensures {
-        (lo ≤ result) × (result < hi) × (specs.stands q k result ≡ true)
-        × ((result ≡ specs.last) ⊎ (specs.stands q k (result + 1) ≡ false))
+        (lo ≤ result) × (result < hi) × (wide.stands q k result ≡ true)
+        × ((result ≡ specs.last) ⊎ (wide.stands q k (result + 1) ≡ false))
     }
 {
     if hi == lo + 1 { return lo; }
@@ -263,10 +320,10 @@ fn release(q: Joint, k: Way, lo: u64, hi: u64, left: u64) -> u64
 
 // The word after the durations that are blocked in the way k, from t on, or None if there is none up to 7000 s.
 #[total]
-fn leave<level l>(q: Joint, k: Way, t: u64) -> Option<u64>
+fn leave<level l>(q: Both, k: Way, t: u64) -> Option<u64>
     where l >= 1, logic l
-    requires { specs.Valid q × (t ≤ specs.last) × (specs.stands q k t ≡ true) }
-    ensures { specs.Left q t k result }
+    requires { wide.Valid q × (t ≤ specs.last) × (wide.stands q k t ≡ true) }
+    ensures { wide.Left q t k result }
 {
     let end = release(q, k, t, 4664418596095524865, 63);
     if end == 4664418596095524864 { None } else { Some(end + 1) }
@@ -276,16 +333,27 @@ fn leave<level l>(q: Joint, k: Way, t: u64) -> Option<u64>
 /// 7000 s. No possible duration lies between t and that number, and the joint leaves one of its 3 ways to be blocked for
 /// good. At most 63 steps either way.
 #[total]
+pub fn step_both<level l>(q: Both, t: u64) -> Result<(bool, u64), Option<u64>>
+    where l >= 1, logic l
+    requires { wide.Valid q × (t ≤ specs.last) }
+    ensures { wide.Stepped q t result }
+    ensures most { wide.remaining q t ≤ 3 }
+{
+    match ask(q, t) {
+        Ok(found) => Ok(found),
+        Err(k) => Err(leave(q, k, t)),
+    }
+}
+
+/// The same for one limit in both directions.
+#[total]
 pub fn step<level l>(q: Joint, t: u64) -> Result<(bool, u64), Option<u64>>
     where l >= 1, logic l
     requires { specs.Valid q × (t ≤ specs.last) }
     ensures { specs.Stepped q t result }
     ensures most { specs.remaining q t ≤ 3 }
 {
-    match ask(q, t) {
-        Ok(found) => Ok(found),
-        Err(k) => Err(leave(q, k, t)),
-    }
+    step_both(both(q), t)
 }
 
 // A duration in [0, 7000].
@@ -310,7 +378,7 @@ pub fn fixed<level l>(q: Joint, t: u64) -> Result<(bool, u64), Error>
     if !valid(&q) { return Err(Error::InvalidInput); }
     if !duration(t) { return Err(Error::InvalidInput); }
     // -0.0 is the duration 0.
-    match ask(q, if t == 9223372036854775808 { 0 } else { t }) {
+    match ask(both(q), if t == 9223372036854775808 { 0 } else { t }) {
         Ok(found) => Ok(found),
         Err(_) => Err(Error::Impossible),
     }

@@ -2,6 +2,7 @@
 from Prim.Native.Nat use zero, ◌^◌
 from RattleGenerated.Prelude use Bool, [], ℕ, ⊤, cond, eqb, false, true, ◌≡◌, ◌&&◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌-◌ as ◌-ₙ◌
 from Rattle.fixed_duration_state.specs use cover, Drives, gap, JointV, Limit, mag, miss, RowV, turned, Valid, last
+use Rattle.fixed_duration_state.specs.Both as B
 from Rattle.motion.specs.Lemmas.FiniteWords use room, room-small, size-finite
 from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, nonneg
 from Rattle.shared_motion.crate.proofs.Blend use itself, one-is, timed
@@ -9,7 +10,7 @@ from Rattle.shared_motion.crate.proofs.Level use ends-at, fills, goes, inside, p
 from Rattle.shared_motion.crate.proofs.Walk use beyond, scale-up, which, within
 from Rattle.shared_motion.specs use
     Rows-fill, coded,
-    Ends, Finite, Formed, Levelled, KeepsPositionPlain, KeepsVelocityJerk, KeepsVelocityPlain, KeepsPositionJumps, Levels, ONE, Size, State3, advance, along, at, level, reference, short, sign, signed, square, value, whole, Fills, Spanned
+    Between, Ends, Finite, Formed, Levelled, KeepsPositionPlain, KeepsSkew, LevelsBoth, KeepsVelocityJerk, KeepsVelocityPlain, KeepsPositionJumps, Levels, ONE, Size, State3, advance, along, at, level, reference, short, sign, signed, square, value, whole, Fills, Spanned
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from native.Rat use leb→≤, total, ≤_antisymm
@@ -38,6 +39,15 @@ direction : (d : Bool) → eqb (cond d 1 0) 1 ≡ d
 direction true = refl
 direction false = refl
 
+-- A joint with one limit has it in both directions.
+widened : (d : Bool) (x t p q u w m r : ℕ) → Levels t (false, p, q, u, w, m, r) (d, x) → LevelsBoth t (false, p, q, u, w, m, r, m) (d, x)
+widened true x t p q u w m r (ok, tl, go) = ((ok.0, ok.1, ok.2, ok.3, (ok.4.0, ok.4.1, ok.4.2), (ok.5.0, ok.5.1, ok.5.2), ok.2), tl, go)
+widened false x t p q u w m r (ok, tl, go) = ((ok.0, ok.1, ok.2, ok.3, (ok.4.0, ok.4.1, ok.4.2), (ok.5.0, ok.5.1, ok.5.2), ok.2), tl, go)
+
+limit-in : (d : Bool) {m l : ℕ} {x : ℚ} → x ≼ value (cond d l m) → x ≼ cond d (qneg (qneg (value l))) (value m)
+limit-in true h = lin h (reify atom) unfold follows in tt
+limit-in false h = h
+
 mag-turned : (d : Bool) (x : ℚ) → mag (turned d x) ≡ mag x
 mag-turned false x = refl
 mag-turned true x =
@@ -46,7 +56,10 @@ mag-turned true x =
       (λ e. let h = total _ _ (beyond Q0 x e) in mag-pos (qneg x) (lin h (reify atom) unfold follows in tt))
 
 -- For a joint with a level x that the solver answers.
-mod _ (d : Bool) (x t p q u w m r : ℕ) (ok : Valid (false, p, q, u, w, m, r)) (go : Drives t (false, p, q, u, w, m, r) (d, x)) where
+mod _ (d : Bool) (x t p q u w m r l : ℕ) (ok : B.Valid (false, p, q, u, w, m, r, l)) (go : B.Drives t (false, p, q, u, w, m, r, l) (d, x)) where
+
+  abbrev lim : ℕ
+  lim = cond d l m
 
   abbrev s : ℚ
   s = value r ⊠ value t
@@ -57,19 +70,19 @@ mod _ (d : Bool) (x t p q u w m r : ℕ) (ok : Valid (false, p, q, u, w, m, r)) 
   abbrev e : ℚ
   e = turned d (value r ⊠ (value q ⊟ value p))
 
-  later : (leb (b ⊞ value x) (value m) && leb (cover b c s (value x)) e) ≡ true
+  later : (leb (b ⊞ value x) (value lim) && leb (cover b c s (value x)) e) ≡ true
   later = and-right (leb (value x ⊞ mag (b ⊞ value x ⊟ c)) s) _ go.2
 
-  sits : Sits d (value x) (value u) (value w) s (value m)
+  sits : Sits d (value x) (value u) (value w) s (qneg (value l)) (value m)
   sits =
-      (nonneg x go.0, within _ _ (and-left (leb (value x ⊞ mag (b ⊞ value x ⊟ c)) s) _ go.2), within _ _ (and-left _ _ later),
+      (nonneg x go.0, within _ _ (and-left (leb (value x ⊞ mag (b ⊞ value x ⊟ c)) s) _ go.2), limit-in d (within _ _ (and-left _ _ later)),
        (ok.4.0, ok.4.1), (ok.5.0, ok.5.1))
 
   pub filled : Fills s (level d (value x) (value u) (value w) s)
-  filled = fills d (value x) (value u) (value w) s (value m) sits (value u, Q0, Q0) refl
+  filled = fills d (value x) (value u) (value w) s (qneg (value l)) (value m) sits (value u, Q0, Q0) refl
 
   under : cover b c s (value x) ≼ e
-  under = within _ _ (and-right (leb (b ⊞ value x) (value m)) _ later)
+  under = within _ _ (and-right (leb (b ⊞ value x) (value lim)) _ later)
 
   short-is : miss b c (value r ⊠ value (t -ₙ 1)) s x ≡ short r t u w x
   short-is =
@@ -89,30 +102,34 @@ mod _ (d : Bool) (x t p q u w m r : ℕ) (ok : Valid (false, p, q, u, w, m, r)) 
       → Size ((at (level d (value x) (value u) (value w) s) s y).0.1 ⊟ value r ⊠ value q) (short r t u w x)
   misses y e0 e1 =
       subst (λ z. Size (z ⊟ value r ⊠ value q) (short r t u w x))
-        (ap (λ z. z ⊞ signed d (cover b c s (value x))) (sym e1) ∙ sym (goes d (value x) (value u) (value w) s (value m) sits y e0))
+        (ap (λ z. z ⊞ signed d (cover b c s (value x))) (sym e1) ∙ sym (goes d (value x) (value u) (value w) s (qneg (value l)) (value m) sits y e0))
         (near d (cover b c s (value x)) (short r t u w x) under over)
 
-  pub stays : (y : State3) → y.0 ≡ value u → (τ : ℚ) → Q0 ≼ τ → Size (at (level d (value x) (value u) (value w) s) τ y).0.0 (value m)
-  stays y e0 = inside d (value x) (value u) (value w) s (value m) sits y e0
+  pub stays : (y : State3) → y.0 ≡ value u → (τ : ℚ) → Q0 ≼ τ → Between (qneg (value l)) (value m) (at (level d (value x) (value u) (value w) s) τ y).0.0
+  stays y e0 = inside d (value x) (value u) (value w) s (qneg (value l)) (value m) sits y e0
 
   pub lands : (y : State3) → y.0 ≡ value u → (at (level d (value x) (value u) (value w) s) s y).0.0 ≡ value w
-  lands y e0 = ends-at d (value x) (value u) (value w) s (value m) sits y e0
+  lands y e0 = ends-at d (value x) (value u) (value w) s (qneg (value l)) (value m) sits y e0
 
 pub along-is : (kind : ℕ) (d : Bool) (t j x p v a pf w f : ℕ) (s : ℚ) → along (made kind d t j x p v a pf w f) s ≡ reference (made kind d t j x p v a pf w f) s
 along-is kind d t j x p v a pf w f s =
     let m = made kind d t j x p v a pf w f in
     itself (value ONE) (value ONE) (value p) (square m) (reference m s) one-is one-is
 
-pub velocity-jerk : (d : Bool) (x p t v w b f a j : ℕ) → Levels t (false, v, w, b, f, a, j) (d, x)
-    → KeepsVelocityJerk t (false, v, w, b, f, a, j) (d, x) (made 1 d t j x p v b 0 w f)
-velocity-jerk d x p t v w b f a j (ok, tl, go) =
+pub skewed : (d : Bool) (x p t v w b f a j l : ℕ) → LevelsBoth t (false, v, w, b, f, a, j, l) (d, x)
+    → KeepsSkew t (false, v, w, b, f, a, j, l) (d, x) (made 1 d t j x p v b 0 w f)
+skewed d x p t v w b f a j l (ok, tl, go) =
     let m = made 1 d t j x p v b 0 w f in
     let y : State3 = (value b, value j ⊠ value v, (6 // (2 ^ 0)) ⊠ (value j ⊠ value j ⊠ value p)) in
     let is : (s : ℚ) → (at (level d (value x) (value b) (value f) (whole m)) s y).0 ≡ along m s =
         λ s. ap (λ k. (at (level k (value x) (value b) (value f) (whole m)) s y).0) (sym (direction d)) ∙ sym (along-is 1 d t j x p v b 0 w f s) in
-    ((λ s s0 end. subst (λ z. Size z.0 (value a)) (is s) (stays d x t v w b f a j ok go y refl s s0)),
-     ap (λ z. z.0) (sym (is (whole m))) ∙ lands d x t v w b f a j ok go y refl,
-     subst (λ z. Size (z.1 ⊟ value j ⊠ value w) (short j t b f x)) (is (whole m)) (misses d x t v w b f a j ok go y refl refl))
+    ((λ s s0 end. subst (λ z. Between (qneg (value l)) (value a) z.0) (is s) (stays d x t v w b f a j l ok go y refl s s0)),
+     ap (λ z. z.0) (sym (is (whole m))) ∙ lands d x t v w b f a j l ok go y refl,
+     subst (λ z. Size (z.1 ⊟ value j ⊠ value w) (short j t b f x)) (is (whole m)) (misses d x t v w b f a j l ok go y refl refl))
+
+pub velocity-jerk : (d : Bool) (x p t v w b f a j : ℕ) → Levels t (false, v, w, b, f, a, j) (d, x)
+    → KeepsVelocityJerk t (false, v, w, b, f, a, j) (d, x) (made 1 d t j x p v b 0 w f)
+velocity-jerk d x p t v w b f a j h = skewed d x p t v w b f a j a (widened d x t v w b f a j h)
 
 one-way : (n : ℕ) (j : ℚ) → Q0 ≼ j → Size (sign n ⊠ j) j
 one-way n j j0 =
@@ -141,12 +158,13 @@ position-plain d x t p q u w v a (ok, tl, go) =
         (sign (coded ps s) ⊠ A, A ⊠ z.0.0, (6 // (2 ^ 0)) ⊠ (A ⊠ z.0.1)) in
     let is : (s : ℚ) → g d s ≡ along m s = λ s. ap (λ k. g k s) (sym (direction d)) ∙ sym (along-is 2 d t a x p u 9223372036854775808 q w 0 s) in
     let a0 = limit0 a ok.3 in
+    let wide = widened d x t p q u w v a (ok, tl, go) in
     let gone = (at (level d (value x) (value u) (value w) (whole m)) (whole m) y).0.1 in
     let six : (6 // (2 ^ 0)) ⊠ (A ⊠ gone) ⊟ square m ⊠ value q ≡ (6 // (2 ^ 0)) ⊠ (A ⊠ (gone ⊟ A ⊠ value q)) = ring (reify atom) (unfold alike in tt) in
-    let far = times-size A _ _ a0 (misses d x t p q u w v a ok go y refl refl) in
+    let far = times-size A _ _ a0 (misses d x t p q u w v a v wide.0 wide.2 y refl refl) in
     ((λ s s0 end. subst (λ z. Size z.0 A × Size z.1 (A ⊠ value v)) (is s)
-        (one-way (coded (level d (value x) (value u) (value w) (whole m)) s) A a0, times-size A _ _ a0 (stays d x t p q u w v a ok go y refl s s0))),
-     ap (λ z. z.1) (sym (is (whole m))) ∙ ap (λ z. A ⊠ z) (lands d x t p q u w v a ok go y refl),
+        (one-way (coded (level d (value x) (value u) (value w) (whole m)) s) A a0, times-size A _ _ a0 (stays d x t p q u w v a v wide.0 wide.2 y refl s s0))),
+     ap (λ z. z.1) (sym (is (whole m))) ∙ ap (λ z. A ⊠ z) (lands d x t p q u w v a v wide.0 wide.2 y refl),
      subst (λ z. Size (z.2 ⊟ square m ⊠ value q) ((6 // (2 ^ 0)) ⊠ (A ⊠ short a t u w x))) (is (whole m))
        (subst (λ z. Size z ((6 // (2 ^ 0)) ⊠ (A ⊠ short a t u w x))) (sym six)
          (lin (far.0) (reify atom) unfold follows in tt, lin (far.1) (reify atom) unfold follows in tt)))
@@ -221,15 +239,19 @@ formed-level kind d t j x p v a pf w f k1 k3 tl fin jp fills =
      jp, subst (λ x. Q0 ≺ x) (sym one-is) (λ back. lin back (reify atom) unfold follows in tt), dur.1, fills)
 
 -- Its level lasts as long as it.
-pub spanned-jerk : (d : Bool) (x p t v w b f a j : ℕ) → Levels t (false, v, w, b, f, a, j) (d, x) → Spanned (made 1 d t j x p v b 0 w f)
-spanned-jerk d x p t v w b f a j (ok, tl, go) =
+pub spanned-skew : (d : Bool) (x p t v w b f a j l : ℕ) → LevelsBoth t (false, v, w, b, f, a, j, l) (d, x) → Spanned (made 1 d t j x p v b 0 w f)
+spanned-skew d x p t v w b f a j l (ok, tl, go) =
     (subst (λ k. Fills (value j ⊠ value t) (level k (value x) (value b) (value f) (value j ⊠ value t))) (sym (direction d))
-        (filled d x t v w b f a j ok go), (timed t tl).2)
+        (filled d x t v w b f a j l ok go), (timed t tl).2)
+
+pub spanned-jerk : (d : Bool) (x p t v w b f a j : ℕ) → Levels t (false, v, w, b, f, a, j) (d, x) → Spanned (made 1 d t j x p v b 0 w f)
+spanned-jerk d x p t v w b f a j h = spanned-skew d x p t v w b f a j a (widened d x t v w b f a j h)
 
 pub spanned-plain : (d : Bool) (x t p q u w v a : ℕ) → Levels t (false, p, q, u, w, v, a) (d, x) → Spanned (made 2 d t a x p u 9223372036854775808 q w 0)
 spanned-plain d x t p q u w v a (ok, tl, go) =
+    let wide = widened d x t p q u w v a (ok, tl, go) in
     (inr (subst (λ k. Fills (value a ⊠ value t) (level k (value x) (value u) (value w) (value a ⊠ value t))) (sym (direction d))
-        (filled d x t p q u w v a ok go)), (timed t tl).2)
+        (filled d x t p q u w v a v wide.0 wide.2)), (timed t tl).2)
 
 pub spanned-glide : (d : Bool) (x p t v q w : ℕ) → t ≤ₙ last → Spanned (made 4 d t ONE x p v 0 q w 0)
 spanned-glide d x p t v q w tl = (tt, (timed t tl).2)

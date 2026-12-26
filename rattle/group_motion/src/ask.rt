@@ -7,11 +7,11 @@ use fixed_duration_state::solve as plain;
 use motion::axes::near;
 use motion::input::{Control, Input};
 use motion::plan::{relaxed, settled, zero};
-use motion::sides::{applied, sided};
+use motion::sides::{applied, sided, turning};
 use moving_axes_general::sided::Sided;
 use moving_axes_general::solve as jerky;
 use ramps::input::{finite, limit, within};
-use shared_motion::build::{blend, blend_uneven, position_jumps, position_plain, velocity_jerk, velocity_plain};
+use shared_motion::build::{blend, blend_uneven, position_jumps, position_plain, velocity_jerk, velocity_plain, velocity_skew};
 use shared_motion::sample::Shared;
 
 use crate::steady::{coasted, coasting, inert};
@@ -88,7 +88,17 @@ fn question(input: &Input) -> Option<Joint>
 fn parted(input: &Input) -> Option<Joint>
     ensures { specs.Parting input.now result }
 {
-    if !finite(input.current.p.to_bits()) || !placed(input) { return None; }
+    if !finite(input.current.p.to_bits()) { return None; }
+    if !placed(input) {
+        let (l, m) = match turning(input) {
+            None => return None,
+            Some(x) => x,
+        };
+        return Some(Joint::Skew(plain::Both {
+            ramp: false, p: input.current.v.to_bits(), q: input.target.v.to_bits(), u: input.current.a.to_bits(), w: input.target.a.to_bits(),
+            m, r: input.limits.j_max.to_bits(), l,
+        }));
+    }
     let d = match distance(input.current.p, input.target.p) {
         None => return None,
         Some(d) => d,
@@ -134,6 +144,10 @@ pub fn write<level l>(input: &Input, t: u64, q: Joint, found: Motion) -> Shared
         Joint::Uneven(x) => match found {
             Motion::Mix(y) => blend_uneven(p0, input.target.p.to_bits(), t, x, y),
             Motion::Level(y) => velocity_none(p0, t, x.j),
+        },
+        Joint::Skew(x) => match found {
+            Motion::Mix(y) => velocity_none(p0, t, x.r),
+            Motion::Level(y) => velocity_skew(p0, t, x, y),
         },
         Joint::Plain(x) => match found {
             Motion::Mix(y) => velocity_none(p0, t, x.r),

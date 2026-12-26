@@ -15,16 +15,16 @@ pub from Rattle.group_motion.specs.Steady use
     Near, full, inert, alike, Aimed, All-dated, Allows, Arrives, Bound, Chosen, Coasted, Coasting, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient, Ranged, rate, Sofar, steady
 from Rattle.any_joints.specs use After, Can, Each1, F
 pub from Rattle.any_joints.specs use Drives, JointV, last, Lasts, MotionV, Starts, Valid
-from Rattle.any_joints.types use step-Joint, Jerky, Plain, Uneven, step-Motion, Mix, Level
+from Rattle.any_joints.types use step-Joint, Jerky, Plain, Skew, Uneven, step-Motion, Mix, Level
 from Rattle.durations.specs use Cycle, Cycles as Fewest-cycles, lasting, Least as Least-duration, Minimum
 from Rattle.durations.types use plan-Error, InvalidInput as Bad, TrajectoryDuration as Long
 from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, AtLeast, Cycles, Fastest, steady-Date, Any, line-Error, line-Fault, line-Member, line-Reference, InvalidInput as Invalid, LimitRange as Outranged, Line, TrajectoryDuration as Longer
 from Rattle.motion.specs use Effective, infinity, Relaxed, value, Within as Inside, Zero
 from Rattle.motion.specs.Axes use Near as Beside
-from Rattle.motion.specs.Sides use Fair, Ranged as Ranged-sides, rates, sided, Speeds-under
+from Rattle.motion.specs.Sides use a-low, Among, Fair, Ranged as Ranged-sides, Ranging, rates, sided, Speeds-under
 from Rattle.motion.types use input-Control, input-Error, input-Input, InvalidInput, LimitRange, Position, TrajectoryDuration, Velocity
 from Rattle.ramps.specs use Finite, Limit
-from Rattle.shared_motion.specs use Blended, Ends, Formed, Keeps, KeepsPositionJumps, KeepsPositionPlain, KeepsUneven, KeepsVelocityJerk, KeepsVelocityPlain, Levelled, ONE, Spanned, Written-uneven
+from Rattle.shared_motion.specs use Blended, Ends, Formed, Keeps, KeepsPositionJumps, KeepsPositionPlain, KeepsSkew, KeepsUneven, KeepsVelocityJerk, KeepsVelocityPlain, Levelled, ONE, Spanned, Written-uneven
 from Rattle.shared_motion.types use sample-Shared
 from native.List use get_elem?
 from reals.Dedekind use ℝ
@@ -58,6 +58,7 @@ Posed i (Jerky (d, u, b, w, f, v, a, j)) =
     × (u ≡ to_bits i.current.v) × (b ≡ to_bits i.current.a) × (w ≡ to_bits i.target.v) × (f ≡ to_bits i.target.a)
     × Effective i v a × (j ≡ to_bits i.limits.j_max)
 Posed i (Uneven q) = ⊥
+Posed i (Skew q) = ⊥
 Posed i (Plain (true, p, q, u, w, m, r)) =
     Finite (to_bits i.current.p) × Unlimited i × (u ≡ 0) × (w ≡ 0) × (m ≡ 0)
     × (((placed i ≡ false) × (p ≡ to_bits i.current.v) × (q ≡ to_bits i.target.v) × (r ≡ to_bits i.limits.a_max))
@@ -72,14 +73,18 @@ Posed i (Plain (false, p, q, u, w, m, r)) =
           × (w ≡ to_bits i.target.a) × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) m × (r ≡ to_bits i.limits.j_max)
           × Limit (to_bits i.limits.a_max)))
 
--- The same for limits that differ by direction, which have no stand-in: position control with a jerk limit, and the limits that apply to the state at the
--- start, as `plan` has them.
+-- The same for limits that differ by direction, which have no stand-in: with a jerk limit, and the limits that apply to the state at the start, as
+-- `plan` has them.
 abbrev pub Parted : input-Input → JointV → Type 0
 Parted i (Uneven (d, u, b, w, f, lo, hi, n, p, j)) =
     Finite (to_bits i.current.p) × (placed i ≡ true) × Distance i.current.p i.target.p d × Ranged-sides i × Fair i
     × (u ≡ to_bits i.current.v) × (b ≡ to_bits i.current.a) × (w ≡ to_bits i.target.v) × (f ≡ to_bits i.target.a)
     × ((s : ℕ × ℕ) × Speeds-under i s × (lo ≡ s.0 + 9223372036854775808) × (hi ≡ s.1))
     × (n ≡ (rates i).0 + 9223372036854775808) × (p ≡ (rates i).1) × (j ≡ to_bits i.limits.j_max)
+Parted i (Skew (g, p, q, u, w, m, r, l)) =
+    Finite (to_bits i.current.p) × (placed i ≡ false) × Ranging i × Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max)
+    × (g ≡ false) × (p ≡ to_bits i.current.v) × (q ≡ to_bits i.target.v) × (u ≡ to_bits i.current.a) × (w ≡ to_bits i.target.a)
+    × (m ≡ (rates i).1) × (r ≡ to_bits i.limits.j_max) × (l ≡ (rates i).0)
 Parted i (Jerky q) = ⊥
 Parted i (Plain q) = ⊥
 
@@ -141,6 +146,9 @@ Wrote i t (Plain (false, p, q, u, w, l, r)) (Level x) m =
 Wrote i t (Uneven q) (Mix p) m =
     Written-uneven (to_bits i.current.p) (to_bits i.target.p) t q p m × KeepsUneven (to_bits i.current.p) t q m × Formed m × Spanned m
 Wrote i t (Uneven q) (Level p) m = ⊥
+Wrote i t (Skew (g, p, q, u, w, a, r, l)) (Level x) m =
+    Levelled 1 t r x m × Ends m (to_bits i.current.p) p u 0 q w × KeepsSkew t (g, p, q, u, w, a, r, l) x m × Formed m × Spanned m
+Wrote i t (Skew q) (Mix p) m = ⊥
 Wrote i t (Jerky q) (Level p) m = ⊥
 Wrote i t (Plain q) (Mix p) m = ⊥
 

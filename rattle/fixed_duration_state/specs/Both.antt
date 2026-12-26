@@ -1,0 +1,175 @@
+-- A joint whose x stays between two limits, one for each direction: what rattle/fixed_duration_state computes and promises for it. ../Lib.antt has the
+-- same for one limit, which is this with one number for both.
+from Prim.Native.Nat use suc, zero, ◌*◌ as ◌⊗◌
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, true, ltb, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ◌^◌, ◌&&◌, ◌||◌
+from std.Bool use not
+from Rattle.fixed_duration_state.types use solve-Way, Short, High, Low
+pub from Rattle.ramps.specs use value, Finite, Limit, Within
+from Rattle.velocity_state.specs.Motion use ChangesIn
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, rat, ◌≤◌ as ◌≤ℝ◌, ◌-◌ as ◌-ℝ◌, ◌*◌ as ◌*ℝ◌, 𝟘 as R0
+from reals.Rational.Rat use ℚ, leb, neg, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+
+-- A joint: whether it is of the third kind, the start and the target of the integral, the start and the end of x, its upper limit M, the limit R on its
+-- rate, and the size L of its lower limit. The third kind has only the start, the target and R.
+abbrev pub BothV : Type 0
+BothV = Bool × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+
+abbrev pub limit_of : BothV → Bool → ℕ
+limit_of (_, _, _, _, _, m, _, l) down = cond down l m
+
+-- The last binary64 word up to 7000.
+abbrev pub last : ℕ
+last = 4664418596095524864
+
+abbrev pub F : ℕ → ℝ
+F n = rat (value n)
+
+-- ---- What the program computes, over the rationals
+
+abbrev pub mag : ℚ → ℚ
+mag x = cond (leb 𝟘 x) x (neg x)
+
+abbrev pub turned : Bool → ℚ → ℚ
+turned down x = cond down (neg x) x
+
+-- p k - p² at the best p up to m.
+abbrev pub peak : ℚ → ℚ → ℚ
+peak m k = cond (leb k (m ⊞ m)) ((1 // 4) ⊠ (k ⊠ k)) (m ⊠ (k ⊟ m))
+
+abbrev pub need : ℚ → ℚ → ℚ → ℚ
+need e b c = e ⊞ (1 // 2) ⊠ (b ⊠ b ⊞ c ⊠ c)
+
+-- Whether no motion from b to c gets as far as e, for the two lengths s and s' (in units of 1/R).
+abbrev pub far : (e b c m s s' : ℚ) → Bool
+far e b c m s s' = not (leb (need e b c) (peak m (s ⊞ b ⊞ c))) && not (leb (need e b c) (peak m (s' ⊞ b ⊞ c)))
+
+-- R times the integral of the motion over the level b + x.
+abbrev pub cover : (b c s x : ℚ) → ℚ
+cover b c s x = (b ⊞ x) ⊠ s ⊟ (1 // 2) ⊠ (x ⊠ x ⊞ (b ⊞ x ⊟ c) ⊠ mag (b ⊞ x ⊟ c))
+
+-- The level b + x is within the limit, leaves the ramps enough time, and does not go beyond e.
+abbrev pub fits : (e b c m s x : ℚ) → Bool
+fits e b c m s x = leb (x ⊞ mag (b ⊞ x ⊟ c)) s && (leb (b ⊞ x) m && leb (cover b c s x) e)
+
+-- The acceleration x does not take the speed beyond e, and is within the limit.
+abbrev pub gentle : (e r t x : ℚ) → Bool
+gentle e r t x = leb (x ⊠ t) e && leb x r
+
+-- The way to go, R times it, and what has to be made up at the rate R.
+abbrev pub way : BothV → ℚ
+way (_, p, q, _, _, _, _, _) = value q ⊟ value p
+
+abbrev pub goal : BothV → ℚ
+goal (g, p, q, u, w, m, r, l) = value r ⊠ way (g, p, q, u, w, m, r, l)
+
+abbrev pub change : BothV → ℚ
+change (true, p, q, u, w, m, r, l) = mag (value q ⊟ value p)
+change (false, p, q, u, w, m, r, l) = mag (value w ⊟ value u)
+
+abbrev pub span : BothV → ℕ → ℚ
+span (_, _, _, _, _, _, r, _) t = value r ⊠ value t
+
+abbrev pub barred : BothV → Bool → ℕ → Bool
+barred (true, p, q, u, w, m, r, l) down t = false
+barred (false, p, q, u, w, m, r, l) down t =
+    far (turned down (value r ⊠ (value q ⊟ value p))) (turned down (value u)) (turned down (value w)) (value (cond down l m)) (value r ⊠ value (t - 1)) (value r ⊠ value t)
+
+-- Whether the duration t, and every real number between the word before it and t, is impossible in this way.
+abbrev pub stands : BothV → solve-Way → ℕ → Bool
+stands q Short t = not (leb (change q) (span q t))
+stands q High t = barred q false t
+stands q Low t = barred q true t
+
+-- x is the last word before hi at which P holds, next to one at which it does not.
+abbrev pub Split : (ℕ → Bool) → ℕ → ℕ → Type 0
+Split P hi x = (x < hi) × (P x ≡ true) × (P (x + 1) ≡ false)
+
+-- ---- The contract
+
+-- A finite number with -l ≤ x ≤ m.
+abbrev pub Between : ℕ → ℕ → ℕ → Type 0
+Between x l m = (neg (value l) ≼ value x) × (value x ≼ value m) × Finite x
+
+abbrev pub Valid : BothV → Type 0
+Valid (true, p, q, u, w, m, r, l) = Finite p × Finite q × Limit r
+Valid (false, p, q, u, w, m, r, l) = Finite p × Finite q × Limit m × Limit r × Between u l m × Between w l m × Limit l
+
+-- Some motion of the real duration T, within the limits, ends exactly on target.
+abbrev pub Can : ℝ → BothV → Type 1
+Can T (true, p, q, u, w, m, r, l) = Lift ((R0 ≤ℝ T) × (abs (F q -ℝ F p) ≤ℝ F r *ℝ T))
+Can T (false, p, q, u, w, m, r, l) = ChangesIn (F q -ℝ F p) (F u) (F w) (F l) (F m) (F r) T
+
+-- The answer: the direction, and the word of δ.
+abbrev pub RowV : Type 0
+RowV = Bool × ℕ
+
+abbrev pub gap : ℕ → ℚ
+gap x = value (x + 1) ⊟ value x
+
+-- R times the largest error: δ⁺ T + ½ (|u| + |w|) (T - T⁻).
+abbrev pub miss : (b c s s' : ℚ) → ℕ → ℚ
+miss b c s s' x = gap x ⊠ s' ⊞ (1 // 2) ⊠ (mag b ⊞ mag c) ⊠ (s' ⊟ s)
+
+-- The clause before the last bounds the error. The last one says that x is the largest number that fits: with the next one the motion breaks a
+-- rule or ends beyond the target. A joint with nothing to change has no acceleration, also in the duration 0.
+abbrev pub Drives : ℕ → BothV → RowV → Type 0
+Drives t (true, p, q, u, w, m, r, l) (down, x) =
+    let e = turned down (value q ⊟ value p) in
+    (x < 2 ^ 63) × Finite x × (value x ≼ value r) × (value x ⊠ value t ≼ e) × (e ≼ value x ⊠ value t ⊞ gap x ⊠ value t)
+    × (cond (leb e 𝟘) (eqb x 0) (not (gentle e (value r) (value t) (value (x + 1)))) ≡ true)
+Drives t (false, p, q, u, w, m, r, l) (down, x) =
+    let s = value r ⊠ value t in
+    let b = turned down (value u) in
+    let c = turned down (value w) in
+    let e = turned down (value r ⊠ (value q ⊟ value p)) in
+    (x < 2 ^ 63) × Finite x × (fits e b c (value (cond down l m)) s (value x) ≡ true)
+    × (e ≼ cover b c s (value x) ⊞ miss b c (value r ⊠ value (t - 1)) s x) × (fits e b c (value (cond down l m)) s (value (x + 1)) ≡ false)
+
+-- T is larger than every binary64 number whose word is before t.
+abbrev pub After : ℕ → ℝ → Type 0
+After t T = (n : ℕ) → n < t → ¬ (T ≤ℝ F n)
+
+-- From the word t on, no duration of the joint before the word s is skipped.
+abbrev pub Skips : BothV → (t s : ℕ) → Type 1
+Skips q t s = (T : ℝ) → Can T q → After t T → After s T
+
+-- No motion of a duration in the step to t.
+abbrev pub Never : BothV → ℕ → Type 1
+Never q t = (T : ℝ) → Can T q → After t T → T ≤ℝ F t → ⊥
+
+-- ---- The number of steps of the search
+
+-- Whether P holds at one of the n words from t on.
+unfoldable pub seen : (ℕ → Bool) → ℕ → ℕ → Bool
+seen P t zero = false
+seen P t (suc n) = P (t + n) || seen P t n
+
+abbrev pub one : Bool → ℕ
+one true = 1
+one false = 0
+
+-- In how many of the 3 ways the joint is blocked at t or later.
+unfoldable pub left : BothV → ℕ → solve-Way → ℕ
+left q t k = one (seen (stands q k) t (last + 1 - t))
+
+unfoldable pub remaining : BothV → ℕ → ℕ
+remaining q t = left q t Short + left q t High + left q t Low
+
+abbrev pub Asked : BothV → ℕ → Result RowV solve-Way → Type 0
+Asked q t (Ok p) = Drives t q p
+Asked q t (Err k) = stands q k t ≡ true
+
+abbrev pub Left : BothV → ℕ → solve-Way → Option ℕ → Type 1
+Left q t k None = Skips q t (last + 1)
+Left q t k (Some n) = (t < n) × (n ≤ last) × Skips q t n × (stands q k n ≡ false)
+
+-- One step of a search for the first possible duration: the motion, or the next word to ask for. The search may go on
+-- later than there.
+abbrev pub Stepped : BothV → ℕ → Result RowV (Option ℕ) → Type 1
+Stepped q t (Ok p) = Lift (Drives t q p)
+Stepped q t (Err None) = Skips q t (last + 1)
+Stepped q t (Err (Some n)) =
+    (t < n) × (n ≤ last) × Skips q t n × ((s : ℕ) → n ≤ s → s ≤ last → remaining q s < remaining q t)
