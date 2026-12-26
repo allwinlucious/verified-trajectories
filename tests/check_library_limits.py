@@ -1,8 +1,9 @@
-"""Infinite and zero limits through the shared library and python/motion: spec/unlimited-and-zero-limits.md, "In the library".
+"""Infinite and zero limits, and limits that differ by direction, through the shared library and python/motion:
+spec/unlimited-and-zero-limits.md, "In the library", and spec/library-and-online-loop.md, "Limits for each direction".
 
     docker compose run --rm rattle python3 tests/check_library_limits.py
 
-The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Four parts:
+The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Five parts:
 
 - plans: every case of tests/check_unlimited.py and more, as an input of `motion_plan`. The kind of the answer, the least time and
   the end are decided in exact fractions from the input alone (`open_verdict` in stress_library.py); samples are compared with
@@ -10,18 +11,25 @@ The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Four parts:
 - loops: replan and the controller follow such motions to their targets, and a changed limit gives a new motion or an error.
 - stops: the protective stop, with each limit infinite or zero.
 - joints: joints with such limits next to others.
+- directions: limits that differ by direction. Which rule an input breaks and which limits apply to it is worked out a second time here, in exact
+  fractions. The words of every motion and of every stop go through the exact checks of the two solvers: each limit by itself, the target and the
+  least time. A loop follows changing targets and stops, and joints that arrive together with such limits are refused.
 """
 import math
 import multiprocessing
 import os
 import random
+import struct
 import sys
 from collections import Counter
 from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+import check_position_jerk_directional as position  # noqa: E402
+import check_reasons as rules  # noqa: E402
 import check_unlimited as layer  # noqa: E402
+import check_velocity_directional as velocity  # noqa: E402
 import motion  # noqa: E402
 import stress_library as model  # noqa: E402
 from motion import Joint  # noqa: E402
@@ -407,12 +415,296 @@ def axes():
         require((reason.rule, reason.joint) == (rule, 1) and type(error) is motion.InvalidInput and error.reason.rule == rule and error.joint == 1, call, reason, error)
 
 
+# ---- Limits that differ by direction
+
+HAIR = Q(1, 10**12)
+
+
+def sizes(c):
+    """The limits as (upper, lower) sizes in exact numbers, for the speed and for the acceleration. No lower limit means the upper one."""
+    pair = lambda x: tuple(map(Q, (c[f"{x}_max"], -c[f"{x}_min"] if c[f"{x}_min"] else c[f"{x}_max"])))  # noqa: E731
+    return pair("v") if c["control"] == "position" else (Q(1), Q(1)), pair("a")    # velocity control reads no speed limit
+
+
+def read_sizes(c):
+    """The names of the pairs of limits that are read, each with whether its two differ."""
+    return {x: bool(c[f"{x}_min"]) and c[f"{x}_min"] != -c[f"{x}_max"] for x in ("va" if c["control"] == "position" else "a")}
+
+
+def raised(x, pair, given):
+    """The limits `pair` with the one on the side of x raised to it, if x is past the given one by at most a part of the larger one."""
+    room = HAIR * max(given)
+    return tuple(size if not size < y <= own + room else y for size, own, y in zip(pair, given, (Q(x), -Q(x))))
+
+
+def applying(c):
+    """The limits that apply to the current state."""
+    fast, hard = sizes(c)
+    _, v0, a0 = c["current"]
+    pair = raised(v0, fast, fast)
+    settled = Q(v0) + Q(a0)*abs(Q(a0))/(2*Q(c["j_max"]))
+    room, sides = HAIR * max(fast), []
+    for size, own, y in zip(pair, fast, (settled, -settled)):
+        sides.append(Q(rules.rounded_up(y)) if size < y <= own + room else size)
+    return tuple(sides), raised(a0, hard, hard)
+
+
+def broken(c):
+    """The first rule that an input with such limits breaks, and the limit or the number that it is about, or None."""
+    placed, j = c["control"] == "position", c["j_max"]
+    (p0, v0, a0), (pf, vf, af) = c["current"], c["target"]
+    for x, rule in (("v", rules.SPEED), ("a", rules.ACCELERATION)):
+        hi, lo = c[f"{x}_max"], c[f"{x}_min"]
+        if (placed or x == "a") and not (rules.is_limit(hi) and (not lo or rules.is_limit(-lo))):
+            return rule, lo if rules.is_limit(hi) else hi
+    if not rules.is_limit(j):
+        return rules.JERK, j
+    for rule, x, read in ((rules.P0, p0, True), (rules.V0, v0, True), (rules.A0, a0, True), (rules.PF, pf, placed), (rules.VF, vf, True), (rules.AF, af, True)):
+        if read and not math.isfinite(x):
+            return rule, x
+    within = lambda x, pair: -pair[1] <= Q(x) <= pair[0]  # noqa: E731
+    given = sizes(c)
+    if placed and not within(vf, given[0]):
+        return rules.VF_PAST, vf
+    if not within(af, given[1]):
+        return rules.AF_PAST, af
+    fast, hard = applying(c)
+    top = lambda pair: max(pair) < 10**9  # noqa: E731
+    if placed and not (top(raised(v0, given[0], given[0])) and within(v0, raised(v0, given[0], given[0]))):
+        return rules.V0_PAST, v0
+    if not (top(hard) and within(a0, hard)):
+        return rules.A0_PAST, a0
+    for rule, v, a in ((rules.STOP, v0, a0), (rules.REACH, vf, -af)):
+        if placed and not (top(fast) and within(Q(v) + Q(a)*abs(Q(a))/(2*Q(j)), fast)):
+            return rule, v
+    return None
+
+
+def sided_inputs(count, seed):
+    rng = random.Random(seed)
+    for _, (d, u, b, w, f, lo, hi, n, p, j) in position.cases(count, seed):
+        if not lo or not n:                                # Python refuses a lower limit of 0
+            continue
+        p0 = rng.choice((0.0, 0.0, rng.uniform(-10, 10)))
+        yield dict(current=(p0, u, b), target=(p0 + d, w, f), v_max=hi, a_max=p, j_max=j, control="position", v_min=lo, a_min=n)
+    for _, (v0, a0, vf, af, lo, hi, j) in velocity.cases(count//2, seed):
+        if not lo:
+            continue
+        yield dict(current=(rng.uniform(-3, 3), v0, a0), target=(NAN, vf, af), v_max=NAN, a_max=hi, j_max=j, control="velocity", v_min=NAN, a_min=lo)
+    # Next to the limits: the state, and the speed that is left without the acceleration.
+    for _ in range(count):
+        hi, lo, p, n, j = (10**rng.uniform(-1, 1.5) for _ in range(5))
+        past = 1 + rng.choice((0, 5e-13, 9.9e-13, 1.1e-12, 1e-9)) * rng.choice((1, max(hi, lo)/min(hi, lo)))
+        side = rng.choice((1, -1))
+        a0 = rng.choice((0.0, side*(p if side > 0 else n)*rng.uniform(0, 1), side*(p if side > 0 else n)*past))
+        v0 = side*(hi if side > 0 else lo)*past - rng.choice((0, 1))*a0*abs(a0)/(2*j)
+        yield dict(current=(0.0, v0, a0), target=(rng.uniform(-9, 9), rng.uniform(-lo, hi)/4, 0.0), v_max=hi, a_max=p, j_max=j,
+                   control=rng.choice(("position", "position", "velocity")), v_min=-lo, a_min=rng.choice((-n, None, -p)))
+    good = dict(current=(0.0, 0.0, 0.0), target=(1.0, 0.0, 0.0), v_max=2.0, a_max=3.0, j_max=30.0, control="position", v_min=-1.0, a_min=-5.0)
+    for name in ("v_max", "a_max", "j_max", "v_min", "a_min"):
+        for x in (0.0, INF, -INF, NAN, 1.0, -1.0, 9e-7, -9e-7, 1e-6, -1e-6, 1e9, -1e9):
+            if x or not name.endswith("min"):
+                yield {**good, name: x}
+                yield {**good, name: x, "control": "velocity"}
+    for place in range(3):
+        for x in (INF, NAN, 1e300, -1e300):
+            for which in ("current", "target"):
+                yield {**good, which: tuple(x if i == place else y for i, y in enumerate(good[which]))}
+
+
+def one_input(job):
+    """(status, None) if the library answers this input rightly, else (None, why)."""
+    try:
+        return directed(job), None
+    except (ValueError, ArithmeticError) as error:
+        return None, f"{job}: {error}"
+
+
+def directed(c):
+    if not any(read_sizes(c).values()):
+        return "the same limits in both directions"
+    placed = c["control"] == "position"
+    expected, reason, got = broken(c), motion.check(**c), attempt(lambda: motion.plan(**c))
+    named = reason and (reason.rule, reason.value)
+    require(rules.same(named and named[1], expected and expected[1]) if named and expected and named[0] == expected[0] else named == expected,
+            "the reason", expected, reason)
+    if expected:
+        require(type(got) is motion.InvalidInput and got.reason.rule == expected[0], "a wrong input", got)
+        return f"rule {expected[0]}"
+    require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), got)
+    fast, hard = applying(c)
+    (p0, v0, a0), (pf, vf, af), j = c["current"], c["target"], c["j_max"]
+    raw = getattr(got, "_raw", None)
+    if placed:
+        case = (Q(pf) - Q(p0), v0, a0, vf, af, float(-fast[1]), float(fast[0]), float(-hard[1]), float(hard[0]), j)
+        words = [position.TOO_LONG] + ["0"]*6
+        if raw is not None:
+            require(raw.row == 3 and raw.lead == 0, "not the solver's row")
+            words = ["ok", -1.0 if raw.flip else 1.0, *map(motion_number, raw.words[8:])]
+        position.check_line(case, words, size=abs(Q(p0)) + abs(Q(pf)))
+    else:
+        case = (v0, a0, vf, af, float(-hard[1]), float(hard[0]), j)
+        velocity.check_line("", case, velocity_words(raw, case), 8)
+    if raw is None:
+        return f"{c['control']} too long"
+    samples(c, got)
+    return c["control"]
+
+
+def motion_number(word):
+    return struct.unpack("<d", struct.pack("<Q", word))[0]
+
+
+def velocity_words(raw, case):
+    if raw is None:
+        return [velocity.TOO_LONG] + ["0"]*6
+    require(raw.row == 1 and raw.lead == 0, "not the solver's row")
+    fields = [*map(motion_number, raw.words[8:11]), -case[-1] if raw.flip else case[-1]]
+    return ["ok", *fields, *velocity.replay(case, fields)[3]]
+
+
+def samples(c, trajectory, count=12):
+    """Each limit by itself, with the room that the spec gives it, in every sample."""
+    for k in range(count + 1):
+        state = trajectory.sample(trajectory.duration * k / count)
+        within(c, state, c["control"] == "position")
+    pf, vf, af = c["target"]
+    state = trajectory.sample(2*trajectory.duration + 1)       # the target is held from the end on
+    require(state.a == af and (af != 0 or state.v == vf and (vf != 0 or c["control"] == "velocity" or state.p == pf)), "not at the target", state)
+
+
+def within(c, state, speed=True):
+    fast, hard = sizes(c)
+    if speed:
+        room = 2*Q(1, 10**11)*max(fast)
+        require(-fast[1] - room <= Q(state.v) <= fast[0] + room, "past a speed limit", state)
+    room = 2*HAIR*max(hard)
+    require(-hard[1] - room <= Q(state.a) <= hard[0] + room, "past an acceleration limit", state)
+
+
+def directed_stops(count, seed):
+    """The stop, by the exact check of its solver, and that the controller's is the same."""
+    seen = Counter()
+    for _, (v0, a0, v_lo, v_hi, lo, hi, j) in velocity.stop_cases(count, seed):
+        limits = dict(v_max=v_hi, a_max=hi, j_max=j, v_min=v_lo, a_min=lo)
+        if not v_lo or not lo or (v_lo == -v_hi and lo == -hi):
+            continue
+        case, move = (v0, a0, v_lo, v_hi, lo, hi, j), (v0, a0, 0.0, 0.0, lo, hi, j)
+        got = attempt(lambda: motion.stop((1.0, v0, a0), **limits))
+        inside = velocity.valid_stop(case)
+        ranged = all(rules.is_limit(x) for x in (-v_lo, v_hi, -lo, hi, j))
+        if inside or (ranged and lo != -hi and velocity.valid(move)):
+            require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), case, got)
+            row = velocity_words(getattr(got, "_raw", None), move)
+            if inside:
+                velocity.check_stop("", case, row, 8)
+            else:                                          # no stop keeps to the limits: the fastest change to rest
+                velocity.check_line("", move, row, 8)
+            status = "a stop within the limits" if inside else "a change to rest"
+        elif not ranged or not (math.isfinite(v0) and math.isfinite(a0)):
+            require(type(got) is motion.InvalidInput, case, got)
+            status = "a wrong stop"
+        else:                                              # past an acceleration limit, or one limit only differs
+            status = "another start"
+        controller = motion.Controller(0.01)
+        controller._raw.mode, controller._raw.current = 1, motion._State(1.0, v0, a0)
+        through = attempt(lambda: controller.stop(**limits))
+        require(type(through) is type(got) if isinstance(got, motion.Error) else through is None, "the controller's stop", case, through)
+        seen[status] += 1
+    require(all(seen[x] for x in ("a stop within the limits", "a change to rest", "a wrong stop")), "a kind of stop was not met", seen)
+    return seen
+
+
+def directed_loops(rng, count):
+    """A controller under such limits, with targets that change on the way, then a stop that keeps to every limit exactly."""
+    cycles = 0
+    for _ in range(count):
+        fast = [10**rng.uniform(-1, 1) for _ in range(2)]
+        if rng.random() < 0.3:
+            fast[rng.randrange(2)] *= 10**rng.uniform(-4, 3)
+        hard, j = [10**rng.uniform(-0.5, 1.5) for _ in range(2)], 10**rng.uniform(1, 3)
+        limits = dict(v_max=fast[0], a_max=hard[0], j_max=j, v_min=-fast[1], a_min=-hard[1])
+        control = rng.choice(("position", "position", "velocity"))
+        controller, state, target = motion.Controller(0.005), motion.State(0, 0, 0), (1.0, 0.0, 0.0)
+        for _ in range(300):
+            if rng.random() < 0.05:
+                target = (rng.uniform(-1, 1), rng.choice((0.0, rng.uniform(-fast[1], fast[0])*0.9)), 0.0)
+            c = dict(current=state, target=target, control=control, **limits)
+            out = attempt(lambda: controller.update(**c))
+            if type(out) is motion.TrajectoryDuration:     # a speed limit is so low that the way takes hours
+                target = (state.p, 0.0, 0.0)
+                continue
+            require(not isinstance(out, motion.Error), "the loop is refused on its way", c, out)
+            state, cycles = out.state, cycles + 1
+            within(c, state, control == "position")
+        if control == "velocity" and not -fast[1] < state.v < fast[0]:
+            continue
+        inside = velocity.valid_stop((state.v, state.a, -fast[1], fast[0], -hard[1], hard[0], j))
+        error = attempt(lambda: controller.stop(**limits))
+        require(error is None or type(error) is motion.TrajectoryDuration or not inside, "a stop on the way", state, limits, error)
+        while error is None:
+            out = controller.update(state, target, **limits, control=control)
+            state = out.state
+            require(not inside or -fast[1] <= state.v <= fast[0], "a stop past a speed limit", state, limits)
+            within(c, state, False)
+            if out.finished:
+                require(state.v == state.a == 0, "not at rest", state)
+                break
+            if abs(state.v) < 1e-3 and rng.random() < 0.1:
+                break
+    return cycles
+
+
+def directed_joints():
+    """A joint with such limits next to others: by itself it has the motion of `plan`, and together with others it is refused, by its place."""
+    free = Joint((0, 0, 0), (1, 0, 0), 1, 2, 10)
+    for differs in (dict(v_min=-0.5), dict(a_min=-1.0), dict(v_min=-2.0, a_min=-3.0)):
+        for start in ((0, 0, 0), (0, 0.2, 0)):
+            one = free._replace(current=start, **differs)
+            alone = motion.plan(*one[:6], v_min=one.v_min, a_min=one.a_min)
+            own = [one, free._replace(mode="independent")], [one._replace(mode="independent"), free, free]
+            for group, place in ((own[0], 0), (own[1], 0), ([one], 0)):
+                move = motion.plan_joints(group)[place]
+                require(move.duration == alone.duration and all(move.sample(k/8) == alone.sample(k/8) for k in range(20)), "not the motion of `plan`", group)
+            for group, place in (([one, free], 0), ([free, free, one], 2), ([free._replace(mode="line"), one._replace(mode="line")], 1)):
+                for call in (lambda: motion.plan_joints(group), lambda: motion.JointController(0.01).update(group)):
+                    error = attempt(call)
+                    require(type(error) is motion.InvalidInput and error.joint == place, group, error)
+            for timing in (dict(min_duration=9.0), dict(whole_cycles=True)):
+                error = attempt(lambda: motion.Controller(0.01).update(*one[:6], v_min=one.v_min, a_min=one.a_min, **timing))
+                require(type(error) is motion.InvalidInput, "a duration that such a joint has to keep to", error)
+        # The same limits, written out.
+        same = free._replace(v_min=-1.0, a_min=-2.0)
+        require([x.duration for x in motion.plan_joints([same, free])] == [x.duration for x in motion.plan_joints([free, free])], "-v_max and -a_max")
+        controller = motion.JointController(0.01)
+        controller.update([one._replace(mode="independent"), free])
+        controller.stop([(1, 2, 10, one.v_min, one.a_min), (1, 2, 10)])
+        while not (out := controller.update([one, free])).finished:
+            pass
+        require(all(x.state.v == x.state.a == 0 for x in out.joints), "a stop of several joints", out)
+
+
+def directions(pool):
+    jobs = list(sided_inputs(1500, 5))
+    verdicts = pool.map(one_input, jobs, chunksize=16)
+    seen, wrong = Counter(good for good, _ in verdicts if good), [why for _, why in verdicts if why]
+    needed = ["position", "velocity", "position too long", "velocity too long"] + [f"rule {n}" for n in range(rules.SPEED, rules.REACH + 1)
+                                                                                 if n not in (rules.DISTANCE, rules.NOT_HELD)]
+    wrong += [f"no input with differing limits is {kind}" for kind in needed if not seen[kind]]
+    rng = random.Random(6)
+    stopped, cycles = directed_stops(1000, 7), directed_loops(rng, 40)
+    directed_joints()
+    print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, joints")
+    return wrong
+
+
 def main():
     jobs = list(enumerate(dict.fromkeys(map(repr, plans()))))
     jobs = [(n, eval(text, {"inf": INF, "nan": NAN})) for n, text in jobs]  # NaN is not equal to itself
     with multiprocessing.Pool(min(4, os.cpu_count() or 1)) as pool:
         verdicts = pool.map(one_plan, jobs, chunksize=16)
-    wrong = [why for _, why in verdicts if why]
+        sideways = directions(pool)
+    wrong = [why for _, why in verdicts if why] + sideways
     tally = Counter(good for good, _ in verdicts if good)
     for status, count in sorted(tally.items()):
         print(f"{status:60} {count}")
