@@ -196,8 +196,8 @@ checkout, which checks the proofs; it trusts the Rattle sources and compiler tha
 
 In a checkout of the repository, on x86-64 Linux or emulated, with git, curl and Docker, and about 8 GB of free memory.
 The first command downloads Rattle's sources and compiler, pinned by SHA-256, into `build/rattle-src`. The second builds
-the library, checking its proofs, and packages it into `build/release/` with `SHA256SUMS`: about 10 minutes the first
-time on 16 processors. The third installs the files in clean containers without network and runs the Python, C++ and Rust examples.
+the library, checking its proofs, and packages it into `build/release/` with `SHA256SUMS`: 6 to 10 minutes
+on 16 processors, each time, since no earlier proof is used. The third installs the files in clean containers without network and runs the Python, C++ and Rust examples.
 The files belong to root, as the container's user; reading and copying them needs no rights.
 
 ```sh
@@ -206,4 +206,4 @@ docker compose run --rm rattle python3 tools/release.py
 tools/release_smoke.sh
 ```
 
-CI runs both on each pull request, after it has built and proved every crate, and uploads nothing.
+CI tries both on each pull request and after each merge, with the proofs of that run ([`--disk-cache`](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/trust.md#the-tools)), and publishes nothing.

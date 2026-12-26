@@ -15,7 +15,7 @@ tests/attacks/run.sh axes multi_axis  # some
 
 This builds and proves the packages and runs the tests of those that have some (a `rattle_test` named `run`), which show that
 the wrong answer is really given. `BAZEL` names the command to use, `OPTIONS` the options of all its
-commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
+commands and `BUILD_OPTIONS` those of the build alone. CI runs it beside the other checks, once the crates are proved
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
 
 ## What was found
