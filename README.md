@@ -21,6 +21,21 @@ physics. [Source](examples/blender/README.md),
 [![Rattle crates](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml)
 [![Spec tests](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml)
 
+## Proved, tested, assumed
+
+| Status | What |
+|---|---|
+| Proved | From a start within the limits, `plan` (one joint) and `plan_axes` (joints at rest; with `line`, on the line) take no longer than the fastest motion there is, up to a stated rounding error. `plan` can take much less where the least time jumps, by missing a limit or the target by a rounding. From outside the limits, the way back of `plan` is the fastest; where the acceleration limit is missing, or in position control `a_max² > 4·j_max·v_max`, only under a smaller one. |
+| Proved | From a start within the limits, the motion of `plan` keeps the acceleration and jerk limits, and in position control the speed limit, until it ends, and reaches the target (in velocity control a velocity, not a position), each up to a stated allowance. |
+| Proved | The same input gives the same bits in `sample`, `duration`, a stop from within the limits and a one-joint control cycle that follows its motion, among others. |
+| Proved | For one joint, a stop from within the limits and such a control cycle report a number of steps with a proved upper limit (a stop not with every infinite or zero limit). No running time is proved. |
+| Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that the reported steps are all the steps, and that a following control cycle asks for no memory. |
+| Assumed | The specs and contracts say the right thing: a proof only shows that the code meets them. |
+| Assumed | The tools are sound: Rattle and its proof language AnTT (a research preview), and the step that joins the shared library. |
+| Assumed | An x86-64-v3 processor, Linux, the default floating-point settings, and valid pointers and declarations from the caller. |
+
+[Details](docs/trust.md)
+
 ## How it works
 
 Each solver goes through the same steps:
