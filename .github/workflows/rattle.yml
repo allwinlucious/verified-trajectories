@@ -482,6 +482,10 @@ jobs:
     needs: proofs
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [one-limit, per-direction]
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -497,30 +501,42 @@ jobs:
       - name: Build Ruckig's test program
         run: docker compose build ruckig
 
-      - name: Check the answers of fixed_duration_general and moving_axes_general with exact arithmetic
+      - name: Check the answers of fixed_duration_general with one limit, also asked as limits per direction, with exact arithmetic
+        if: matrix.part == 'one-limit'
         shell: bash
         run: |
           set -euo pipefail
           python3 tests/check_fixed_duration_general.py cases > build/fixed_general.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_general.txt > build/fixed_general.out
           python3 tests/check_fixed_duration_general.py check build/fixed_general.txt build/fixed_general.out
-          python3 tests/check_fixed_directional.py cases > build/fixed_directional.txt
-          rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_directional.txt > build/fixed_directional.out
-          python3 tests/check_fixed_directional.py narrow build/fixed_directional.txt > build/fixed_narrow.txt
-          rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_narrow.txt > build/fixed_narrow.out
-          python3 tests/check_fixed_directional.py check build/fixed_directional.txt build/fixed_directional.out build/fixed_narrow.out
           python3 tests/check_fixed_directional.py equal build/fixed_general.txt > build/fixed_equal.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_equal.txt > build/fixed_equal.out
           cmp build/fixed_general.out build/fixed_equal.out
           # A limit that is one binary64 number wider does not turn `ok` into `ErrorImpossible`, and every answer
           # to a widened request passes the exact check.
-          for kind in directional equal; do
-            python3 tests/check_fixed_directional.py widen build/fixed_$kind.txt build/fixed_$kind.out > build/fixed_wide_$kind.txt
-            rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_$kind.txt > build/fixed_wide_$kind.out
-            python3 tests/check_fixed_directional.py narrow build/fixed_wide_$kind.txt > build/fixed_wide_narrow_$kind.txt
-            rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_narrow_$kind.txt > build/fixed_wide_narrow_$kind.out
-            python3 tests/check_fixed_directional.py widened build/fixed_$kind.txt build/fixed_$kind.out build/fixed_wide_$kind.txt build/fixed_wide_$kind.out build/fixed_wide_narrow_$kind.out
-          done
+          python3 tests/check_fixed_directional.py widen build/fixed_equal.txt build/fixed_equal.out > build/fixed_wide_equal.txt
+          rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_equal.txt > build/fixed_wide_equal.out
+          python3 tests/check_fixed_directional.py narrow build/fixed_wide_equal.txt > build/fixed_wide_narrow_equal.txt
+          rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_narrow_equal.txt > build/fixed_wide_narrow_equal.out
+          python3 tests/check_fixed_directional.py widened build/fixed_equal.txt build/fixed_equal.out build/fixed_wide_equal.txt build/fixed_wide_equal.out build/fixed_wide_narrow_equal.out
+
+      - name: Check the answers for limits per direction and of moving_axes_general with exact arithmetic
+        if: matrix.part == 'per-direction'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/check_fixed_directional.py cases > build/fixed_directional.txt
+          rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_directional.txt > build/fixed_directional.out
+          python3 tests/check_fixed_directional.py narrow build/fixed_directional.txt > build/fixed_narrow.txt
+          rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_narrow.txt > build/fixed_narrow.out
+          python3 tests/check_fixed_directional.py check build/fixed_directional.txt build/fixed_directional.out build/fixed_narrow.out
+          # A limit that is one binary64 number wider does not turn `ok` into `ErrorImpossible`, and every answer
+          # to a widened request passes the exact check.
+          python3 tests/check_fixed_directional.py widen build/fixed_directional.txt build/fixed_directional.out > build/fixed_wide_directional.txt
+          rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_directional.txt > build/fixed_wide_directional.out
+          python3 tests/check_fixed_directional.py narrow build/fixed_wide_directional.txt > build/fixed_wide_narrow_directional.txt
+          rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_narrow_directional.txt > build/fixed_wide_narrow_directional.out
+          python3 tests/check_fixed_directional.py widened build/fixed_directional.txt build/fixed_directional.out build/fixed_wide_directional.txt build/fixed_wide_directional.out build/fixed_wide_narrow_directional.out
           python3 tests/check_fixed_directional.py ruckig build/fixed_directional.txt > build/fixed_directional_moves.txt
           docker compose run --rm -T ruckig < build/fixed_directional_moves.txt > build/fixed_directional_ruckig.txt
           python3 tests/check_fixed_directional.py against build/fixed_directional.txt build/fixed_directional.out build/fixed_directional_ruckig.txt
