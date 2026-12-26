@@ -19,6 +19,7 @@ from Rattle.joint_modes.types use
 from Rattle.motion.specs use Keeps, Scale, Size, Below, p-start, p-target, Zero, Finite
 use Rattle.motion.specs as P
 use Rattle.motion.specs.Raise as R
+from Rattle.motion.specs.Sides use Route-keeps, Sided, Within-sides, sided
 from Rattle.motion.specs.Lemmas.Kinds use same-extended
 from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-pos
 use Rattle.unlimited.specs as U
@@ -327,16 +328,34 @@ by-solve false i u tr small scale rest cur tar con h keeps =
       | inr (n, k) ↦ by-keeps _ _ i (R.lifted n i) tr scale rest words refl refl k
     ]
 
+-- Where a limit differs by direction, the row is one of the two solvers for that, which is neither of those of a move from rest to rest.
+sided-row : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ true → R.Safe i (Ok tr) → (tr.row ≡ 3) ⊎ (tr.row ≡ 1)
+sided-row i tr uneven safe = pick i.control (subst (λ b. cond b (Within-sides i tr) (R.Safe-even i tr)) uneven safe.1).1
+  where
+    pick : (c : input-Control) → Route-keeps c i tr → (tr.row ≡ 3) ⊎ (tr.row ≡ 1)
+    pick Position k = inl k.0
+    pick Velocity k = inr k.0
+
+evenly : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → R.Planned i (Ok tr) → R.Safe i (Ok tr)
+    → R.Planned-even i (Ok tr) × R.Safe-even i tr
+evenly i tr even planned safe =
+    (subst (λ b. cond b (Sided i (Ok tr)) (R.Planned-even i (Ok tr))) even planned, subst (λ b. cond b (Within-sides i tr) (R.Safe-even i tr)) even safe.1)
+
 issued-near : (tr : sample-Trajectory) → Small tr → Issued tr → resting tr ≡ true → Q0 ≺ length-of tr → Near tr
-issued-near tr small (inl (i, planned, safe)) rest long =
+issued-near tr small (inl (i, planned', safe)) rest long = elim (which (sided i)) [
+  | inl uneven ↦ elim (sided-row i tr uneven safe) [ | inl three ↦ absurd (other-row tr 3 three refl refl rest) | inr one ↦ absurd (other-row tr 1 one refl refl rest) ]
+  | inr even ↦
+    let both = evenly i tr even planned' safe in
+    let planned = both.0 in
     let keeps : P.KeepsFor (P.extended i) i tr ⊎ ((k : ℕ) × P.KeepsFor (P.extended i) (R.lifted k i) tr) =
-        elim safe.1 [ | inl k ↦ inl k | inr (n, _, _, k, _) ↦ inr (n, k) ] in
+        elim both.1.0 [ | inl k ↦ inl k | inr (n, _, _, k, _) ↦ inr (n, k) ] in
     elim planned [
       | inl kept ↦ by-solve (P.extended i) i i tr small safe.0.0 rest refl refl refl kept.0 keeps
       | inr (_, (_, _, (k, _, _, direct, _, _, _))) ↦
         by-solve (P.extended i) i (R.lifted k i) tr small safe.0.0 rest refl refl refl
           (subst (λ e. P.PlannedFor e (R.lifted k i) (Ok tr)) (same-extended k i) direct) keeps
     ]
+  ]
 issued-near tr small (inr (as', line, trs, n, (qs, ps, D, asks, _, _, rows, there), at)) rest long =
     by-axes D as' qs ps trs n tr asks rows there at rest long
 
@@ -475,15 +494,22 @@ axis-glide (a ∷ as') D (p ∷ ps) (x ∷ trs) (suc n) tr rows at g = axis-glid
 glide-near : (tr : sample-Trajectory) → Small tr → Issued tr → gliding tr ≡ true → Q0 ≺ length-of tr → Near tr
 glide-near tr small (inr (as', line, trs, n, (qs, ps, D, asks, _, _, rows, there), at)) g long =
     absurd (axis-glide as' D ps trs n tr rows at (glides tr g))
-glide-near tr small (inl (i, planned, safe)) g long =
+glide-near tr small (inl (i, planned', safe)) g long = elim (which (sided i)) [
+  | inl uneven ↦
+    let two = (glides tr g).0 in
+    elim (sided-row i tr uneven safe) [ | inl three ↦ absurd (omega only (two, three)) | inr one ↦ absurd (omega only (two, one)) ]
+  | inr even ↦
+    let both = evenly i tr even planned' safe in
+    let planned = both.0 in
     let keeps : P.KeepsFor (P.extended i) i tr ⊎ ((k : ℕ) × P.KeepsFor (P.extended i) (R.lifted k i) tr) =
-        elim safe.1 [ | inl k ↦ inl k | inr (n, _, _, k, _) ↦ inr (n, k) ] in
+        elim both.1.0 [ | inl k ↦ inl k | inr (n, _, _, k, _) ↦ inr (n, k) ] in
     elim planned [
       | inl kept ↦ solved-glide (P.extended i) i i tr small safe.0.0 g long kept.0 refl keeps
       | inr (_, (_, _, (k, _, _, direct, _, _, _))) ↦
         solved-glide (P.extended i) i (R.lifted k i) tr small safe.0.0 g long
           (subst (λ e. P.PlannedFor e (R.lifted k i) (Ok tr)) (same-extended k i) direct) refl keeps
     ]
+  ]
 
 hit : (tr : sample-Trajectory) (small : Small tr) (x from' : Float) (r : Result (Option Float) input-Error) → Answered tr x from' r → Hits tr x from' r
 hit tr small x from' (Ok (some t)) h = record { lower = tt }
@@ -546,10 +572,10 @@ dealt-from (j ∷ js) (m ∷ own) moved h k = (first (grouped j) moved k, dealt-
 
 motions-from : (js : List joints-Joint) (pace : group-Pace) (p : joints-Plan) → Motions js pace p → Origins p.motions
 motions-from js pace p (inl h) = alones-from js p.motions h.2
-motions-from js pace p (inr (own, h, _, inl (_, (line, t, (moved, planned, _, is))))) =
+motions-from js pace p (inr (own, h, _, inl (_, (line, t, (moved, planned, _, is))), _)) =
     subst Origins (sym is)
       (dealt-from js own (owns moved) (alones-from js own h) (owns-from moved (λ n tr at. inr (_, line, moved, n, planned, at))))
-motions-from js pace p (inr (own, h, _, inr (_, (g, arranged, _, is)))) =
+motions-from js pace p (inr (own, h, _, inr (_, (g, arranged, _, is)), _)) =
     subst Origins (sym is) (dealt-from js own (shares g.motions) (alones-from js own h) (shares-from g.motions))
 
 one-from : (ms : List motion-Motion) (n : ℕ) (m : motion-Motion) → Origins ms → get_elem? ms n ≡ Some m → Origin m

@@ -22,11 +22,12 @@ from Rattle.joint_modes.specs.Timing use Timely, pace-of
 from Rattle.joint_modes.types use
     clock-Clock, timing-Timing,
     joints-Error, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, SpeedLimit, motion-Motion as Main, Own, Shared
-from Rattle.motion.specs use value, Scale, Size, a-limit, over, ticks-of, v-limit
+from Rattle.motion.specs use value, Scale, Size, Unramped, ticks-of
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Motion
 use Rattle.outside_joints.specs as W
-pub from Rattle.outside_joints.specs use BoundsOn, Covers, Past, StateOn
+pub from Rattle.outside_joints.specs use BoundsOn, Covers, Past, StateOn, WaysOn
+from Rattle.motion.specs.Sides use Inside, a-room, a-sides, even, sided, v-room, v-sides
 from Rattle.outside_joints.specs.Clock use Placed
 from Rattle.outside_joints.specs.Timing use Each as Planned-each
 from Rattle.outside_joints.types use motion-Motion
@@ -328,9 +329,10 @@ Sound c =
     × ((n m : ℕ) (h last : several-Held) → n < c.size → m < c.size → get_elem? c.held n ≡ Some h → get_elem? c.held m ≡ Some last
        → watched h.joint ≡ true → Slow c.cycle h last)
 
--- A commanded state keeps to every bound that the part of the motion it is read from keeps to, at the instant t that was commanded last.
+-- A commanded state keeps to every bound that the part of the motion it is read from keeps to, in each direction for a joint by itself, at the
+-- instant t that was commanded last.
 abbrev pub Within : Float → Bool → several-Held → control-Output → Type 0
-Within δ whole h o = (t : ℚ) → Commanded δ whole h t → (Q0 ≺ t) × BoundsOn h.motion t (Ok o.state)
+Within δ whole h o = (t : ℚ) → Commanded δ whole h t → (Q0 ≺ t) × BoundsOn h.motion t (Ok o.state) × WaysOn h.motion t o.state
 
 abbrev pub Each : Controller → Result Output joints-Fault → (several-Held → control-Output → Type 0) → Type 0
 Each c (Ok out) P =
@@ -350,13 +352,22 @@ Moving c =
     (m : ℕ) × (last : several-Held) × (m < c.size) × (get_elem? c.held m ≡ Some last)
     × (value (rate last.motion.main) ⊠ spent c.cycle last ≼ span last.motion.main)
 
+-- Each direction by itself, at the time τ of the main part. A motion of joints that arrive together has the same limits in both.
+abbrev pub Sidewise : joints-Joint → Main → ℚ → input-State → Type 0
+Sidewise j (Own tr) τ s =
+    (is-off j.mode ≡ false → Inside (value (to_bits s.a)) (a-sides j.input.limits).0 (a-sides j.input.limits).1)
+    × (watched j ≡ true → Unramped tr τ → Inside (value (to_bits s.v)) (v-sides j.input.limits).0 (v-sides j.input.limits).1)
+Sidewise j (Shared m) τ s = ⊤
+
 -- The commanded states keep to the limits, with 2·10⁻¹² of room, in every cycle from the end of the way back on, as `Covers` counts them: the acceleration always, and the speed
--- in position control until the last joint has ended, also for a joint that has ended before.
+-- in position control until the last joint has ended, also for a joint that has ended before. Where a limit differs by direction, this is said with
+-- the larger one, and besides each direction keeps to its own: the speed until the end of the motion or for a target without acceleration.
 abbrev pub Limited : Controller → several-Held → control-Output → Type 0
 Limited c h o =
     (t : ℚ) → Commanded c.cycle c.timing.whole h t → Covers h.motion.main h.motion.lead t
-    → (is-off h.joint.mode ≡ false → Size (value (to_bits o.state.a)) (over 2 (10 ^ 12) (a-limit h.joint.input)))
-      × (watched h.joint ≡ true → Moving c → Size (value (to_bits o.state.v)) (over 2 (10 ^ 12) (v-limit h.joint.input)))
+    → (is-off h.joint.mode ≡ false → Size (value (to_bits o.state.a)) (a-room h.joint.input))
+      × (watched h.joint ≡ true → Moving c → Size (value (to_bits o.state.v)) (v-room h.joint.input))
+      × (sided h.joint.input ≡ true → Sidewise h.joint h.motion.main (W.spent t h.motion.lead) o.state)
 
 -- A joint that has finished is at its target: the target acceleration; with none, the target velocity; and at rest, in position control,
 -- the target position. The one cycle left out is one that hits the very start of the main part after a way back.
@@ -410,11 +421,11 @@ Brakes-at _ _ _ = Lift ⊥
 abbrev pub Stoppable : Controller → List input-Limits → Type 0
 Stoppable c ls = (c.mode ≢ Idle) × (0 < c.size) × (c.size ≤ length c.held) × (length ls ≡ c.size)
 
--- No joint is outside the limits given for its stop. From such a start the contract of `outside` has one stop, and from any other it leaves
--- the rounding of the state between the two parts open.
+-- No joint is outside the limits given for its stop, and they are the same in both directions. Then the contract of `outside` has one stop. From any
+-- other start it leaves the rounding of the state between the two parts open, and with other limits the words of the stop.
 abbrev pub Straight : Controller → List input-Limits → Type 0
 Straight c ls = (n : ℕ) (h : several-Held) (l : input-Limits) → get_elem? c.held n ≡ Some h → get_elem? ls n ≡ Some l
-    → ¬ (O.Out (halt h.joint.input.current l))
+    → (even l ≡ true) × (¬ (O.Out (halt h.joint.input.current l)))
 
 -- Every joint gets its own stop. It is refused only if a joint cannot stop on its own, and the first such joint is named, or if there
 -- is nothing to stop; then nothing changes.

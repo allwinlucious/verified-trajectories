@@ -16,7 +16,7 @@ from Rattle.brake.specs use
     Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long, Residual, zero, Finite as Sized,
     answered
 from Rattle.motion.specs.Swept use swept
-from Rattle.motion.specs.Sides use Speeds-in, VelocitySided, a-low, even, sided, v-low
+from Rattle.motion.specs.Sides use Positive, Rates-in, Speeds-in, VelocitySided, a-low, a-sides, even, sided, v-low
 from Rattle.motion.specs.Raise use Always as Always-wide
 from Rattle.velocity_state.specs use KeptIn, SpeedIn, StopInputs, StopWords, Stops as Stopping-words, NoStop
 from Rattle.velocity_state.types use check-Error as vs-Error, InvalidInput as SBad, TrajectoryDuration as SLong
@@ -154,12 +154,18 @@ Ordinary l = (even l ≡ true) × (extended-at Velocity (to_bits l.v_max) (to_bi
 abbrev pub Halts-even : input-State → input-Limits → sample-Trajectory → Type 0
 Halts-even s l tr = Always (halt s l) tr × (Inside s l → Exactly s l tr)
 
--- Where a limit differs by direction the speed keeps to both of its limits exactly, from a start from which a stop can.
+-- A stop from this state can keep to all limits: they are in their ranges, the state is within them, and so is the speed that is left when the
+-- acceleration is gone.
+abbrev pub Brakeable : input-State → input-Limits → Type 0
+Brakeable s l = StopInputs (to_bits s.v) (to_bits s.a) (v-low l) (to_bits l.v_max) (a-low l) (to_bits l.a_max) (to_bits l.j_max)
+
+-- Where a limit differs by direction the acceleration keeps to each as in a motion of `plan`, and the speed to both of its limits exactly, from
+-- a start from which a stop can.
 abbrev pub Halts-sided : input-State → input-Limits → sample-Trajectory → Type 0
 Halts-sided s l tr =
     Always-wide (halt s l) tr
-    × (StopInputs (to_bits s.v) (to_bits s.a) (v-low l) (to_bits l.v_max) (a-low l) (to_bits l.a_max) (to_bits l.j_max)
-       → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max)))
+    × (Positive (a-sides l) × Rates-in tr (a-sides l).0 (a-sides l).1)
+    × (Brakeable s l → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max)))
 
 abbrev pub Halts : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
 Halts s l (Ok tr) = cond (even l) (Halts-even s l tr) (Halts-sided s l tr)

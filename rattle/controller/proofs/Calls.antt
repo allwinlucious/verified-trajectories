@@ -20,7 +20,8 @@ from Rattle.motion.specs.Lemmas.Raise use loose
 from Rattle.motion.specs.Stop use halt
 from Rattle.outside.specs use Keeps, Planned, Safe, led
 from Rattle.outside.types use parts-Motion
-from Rattle.outside_joints.specs use ArrivesOn, BoundsOn, StateOn, part
+from Rattle.outside_joints.specs use ArrivesOn, BoundsOn, StateOn, WaysOn, part
+from Rattle.outside_joints.specs.Lemmas.Starts use seen-ways
 from Rattle.outside_joints.specs.Clock use Instant, Seen
 from Rattle.outside_joints.specs.Lemmas.Instants use placed-pos
 from Rattle.outside_joints.types use motion-Motion
@@ -172,8 +173,10 @@ control-follow-returns-clause-bounded k =
     let n = k.in-Some.field-0 in
     let next = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
     let paced = fine c.cycle k.ranges.c-cycle.0 (k.paced.ensures.value k.if-not-paced.is) in
-    let bounds : (t : ℚ) → Instant c.timing.whole c.motion n c.cycle t → (Q0 ≺ t) × BoundsOn c.motion t (Ok k.in-Ok.field-0) = λ t at.
-        (begun c n t paced next.2 at, subst (BoundsOn c.motion t) k.in-Ok.is (k.sample-sampled.ensures.bounds t at)) in
+    let bounds : (t : ℚ) → Instant c.timing.whole c.motion n c.cycle t → (Q0 ≺ t) × BoundsOn c.motion t (Ok k.in-Ok.field-0) × WaysOn c.motion t k.in-Ok.field-0 = λ t at.
+        (begun c n t paced next.2 at, subst (BoundsOn c.motion t) k.in-Ok.is (k.sample-sampled.ensures.bounds t at),
+         seen-ways c.timing.whole c.motion n c.cycle t k.in-Ok.field-0 (begun c n t paced next.2 at) at
+           (subst (Seen c.timing.whole c.motion n c.cycle) k.in-Ok.is k.sample-sampled.ensures.exact)) in
     let out : control-Output = record { state = k.in-Ok.field-0; finished = k.ended-finished.result; new_calculation = k.args.fresh;
                                         time = k.stamp-time.result; jerk = k.jerk-jerk.result; } in
     subst (λ x. Kept (Ok (out, x))) (sym k.end-c) bounds
@@ -212,7 +215,7 @@ keeps-on : (i : input-Input) (s : input-State) (m : motion-Motion) → Holds-mot
 keeps-on i s m h = (main m.main h.0, h.1)
   where
     main : (x : Main) → Holds-main i x → Holds-main (record { control = i.control; current = s; target = i.target; limits = i.limits; }) x
-    main (Own tr) h = anywhere i s tr h
+    main (Own tr) h = (anywhere i s tr h.0, h.1)
     main (Shared x) h = h
 
 still-sound : (m : control-Mode) (c : control-Controller) (s : input-State) → SoundAt m c → SoundAt m (onward c s)
@@ -282,6 +285,6 @@ control-protective_stop-returns-clause-sound k sound =
         let safe = subst (Safe (halt old.expected.current l)) way.in-Ok.is k.stop.ensures.safe in
         let is = way.c-is ∙ (λ i. record { cycle = old.cycle; clock = record { count = 0; passed = 0; }; mode = Stopping; timing = old.timing;
                                            expected = way.halt.ensures.value i; motion = way.joined.ensures.value i; }) in
-        subst Sound {x = stopping old l m} (sym (k.end-c ∙ is)) (sound.0, (safe.0, λ _. safe.1))
+        subst Sound {x = stopping old l m} (sym (k.end-c ∙ is)) (sound.0, ((safe.0, safe.3), λ _. safe.1))
       | inr way ↦ subst Sound (sym (k.end-c ∙ way.c-is)) sound
     ]

@@ -11,9 +11,9 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.crate.proofs.Lists use
     asked-in, asked-out, drop-at, finished-more, in-front, kept-length, set-here, set-there, some-at, some-inside, take-set, woven-in, woven-length,
     woven-out
-from Rattle.joint_loop.crate.proofs.Slow use Stored, fine, keeps-on, pace, planned-as, rate-as, slow, slow-now, slow-on, slow-turned
+from Rattle.joint_loop.crate.proofs.Slow use Stored, at-position, fine, keeps-on, own-as, pace, planned-as, rate-as, slow, slow-now, slow-on, slow-turned
 from Rattle.joint_loop.specs use
-    Controller, Arrived, Brakes-at, Calculates, Each, First-leaves, Woven, Goes, Keeps, Keeps-as, Leaves, Leaves-at, Limited, Lands, Moving, Rated, Turns-at, turned, Slow, Sound, Within, all-finished, asked, begun,
+    Controller, Arrived, Brakes-at, Calculates, Each, First-leaves, Woven, Goes, Keeps, Keeps-as, Leaves, Leaves-at, Limited, Lands, Moving, Rated, Sidewise, Turns-at, turned, Slow, Sound, Within, all-finished, asked, begun,
     All-turned, Commanded, braking, coming, current, had, is-following, is-off, keeps, onward, placed, places, spent, stays, unchanged, woven
 from Rattle.joint_loop.specs.Cycle use Did, Did-at
 from Rattle.joint_loop.types use several-Held
@@ -26,12 +26,14 @@ from Rattle.outside.types use parts-Motion
 from Rattle.joint_modes.specs.Lemmas.Instants use cycle-pos, later-pos, on-nonneg
 from Rattle.joint_modes.types use clock-Clock, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, motion-Motion as Main, Own, Shared
 use Rattle.outside_joints.specs as W
-from Rattle.outside_joints.specs use All-keep, ArrivesOn, BoundsOn, Covers, EndedOn, Past, StateOn, UnderwayOn
+from Rattle.outside_joints.specs use All-keep, ArrivesOn, BoundsOn, Covers, EndedOn, Past, StateOn, UnderwayOn, Ways-of
+from Rattle.outside_joints.specs.Lemmas.Starts use seen-ways
 from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Placed, Seen
 from Rattle.outside_joints.specs.Lemmas.Instants use placed-one, placed-pos
 from Rattle.outside_joints.specs.Timing use Each as Planned-each
 from Rattle.outside_joints.types use motion-Motion
-from Rattle.motion.specs use a-limit, over, value
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Sides use a-room, sided
 from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded as Endless, LimitRange as Ranged
 from RattleFloats.Ieee use Float
 from Prim.Native.Nat use suc, zero as nought, ◌^◌
@@ -177,8 +179,10 @@ several-advance-returns-clause-within k t at =
     let h = k.args.h.now in
     let n = k.in-Some.field-0 in
     let next = subst (Later k.args.cycle h.clock) k.in-Some.is k.later.ensures.value in
-    (begun-at k.args.cycle k.args.whole h n t (fine k.args.cycle k.ranges.cycle.0 k.requires) next.2 at,
-     subst (BoundsOn h.motion t) k.in-Ok.is (k.sample.ensures.bounds t at))
+    let past = begun-at k.args.cycle k.args.whole h n t (fine k.args.cycle k.ranges.cycle.0 k.requires) next.2 at in
+    (past,
+     subst (BoundsOn h.motion t) k.in-Ok.is (k.sample.ensures.bounds t at),
+     seen-ways k.args.whole h.motion n k.args.cycle t k.in-Ok.field-0 past at (subst (Seen k.args.whole h.motion n k.args.cycle) k.in-Ok.is k.sample.ensures.exact))
 
 ends-on : (i : input-Input) (m : Main) → Keeps-motion i m → Ends-on i m
 ends-on i (Own tr) h = h.0.4
@@ -243,9 +247,24 @@ still-sound c fresh os hs fit cycled sound =
        subst₂ (Slow c.cycle) (sym e.5) (sym f.5)
          (slow-on c.cycle e.0 f.0 e.1.state f.1.state (pace c.cycle fit sound.0) e.4.0.4 f.4.0.4 (sound.2 n m e.0 f.0 less less' e.2 f.2 w'))))
 
-limited-by : (i : input-Input) (m : Main) → Keeps-motion i m → J.Accelerates m (over 2 (10 ^ 12) (a-limit i))
+limited-by : (i : input-Input) (m : Main) → Keeps-motion i m → J.Accelerates m (a-room i)
 limited-by i (Own tr) h = h.0.1
 limited-by i (Shared m) h = h.1
+
+each-way : (j : joints-Joint) (m : Main) (τ : ℚ) (s : input-State) → Keeps-as j.mode j.input m → sided j.input ≡ true → Ways-of m τ s → Sidewise j m τ s
+each-way j (Shared x) τ s keeps uneven ways = tt
+each-way j (Own tr) τ s keeps uneven ways =
+    ((λ on. let sides = (planned-as j.mode j.input (Own tr) keeps on).2 uneven in ways.0 _ _ sides.0.0.0 sides.0.0.1 sides.0.1),
+     (λ w still.
+        let own = own-as j.mode j.input (Own tr) keeps w in
+        let sides = own.0.2 uneven in
+        let speeds = sides.1 (at-position j.input.control own.1) in
+        ways.1 _ _ speeds.0.0 speeds.0.1 speeds.1 still))
+
+-- It reads nothing of the current state.
+carried : (δ : Float) (h : several-Held) (at : input-State) (m : Main) (τ : ℚ) (s : input-State) → Sidewise h.joint m τ s → Sidewise (onward δ h at).joint m τ s
+carried δ h at (Own tr) τ s k = (k.0, λ w. k.1 (watched-on δ h at w))
+carried δ h at (Shared x) τ s k = tt
 
 abbrev Unended : Float → several-Held → Type 0
 Unended δ y = value (rate y.motion.main) ⊠ spent δ y ≼ span y.motion.main
@@ -274,7 +293,8 @@ limited c fresh os hs fit cycled sound done new n x o less at at-o =
             slow-now c.cycle c.timing.whole e.0 f.0 e.1 f.1.state t (pace c.cycle fit sound.0)
               (on-nonneg e.0.clock c.cycle (fine c.cycle fit sound.0)) keeps was e.4.0.4 f.4.0.4 bounds.0 placed
               (subst (λ x. StateOn e.0.motion x (Ok e.1.state)) same says.0) past (sound.2 n moving.0 e.0 f.0 less moving.2 e.2 f.2 was)
-              (subst (Unended c.cycle) f.5 moving.4))))
+              (subst (Unended c.cycle) f.5 moving.4)),
+          (λ uneven. carried c.cycle e.0 e.1.state e.0.motion.main (W.spent t e.0.motion.lead) e.1.state (each-way e.0.joint e.0.motion.main (W.spent t e.0.motion.lead) e.1.state keeps.0 uneven (bounds.2 past)))))
 
 -- A joint that has finished is at its target.
 pub arrived : (c : Controller) (fresh : Bool) (os : List control-Output) (hs : List several-Held) → Cycled c fresh os hs → Sound c → (done new : Bool)

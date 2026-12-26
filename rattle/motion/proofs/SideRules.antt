@@ -9,7 +9,7 @@ from Rattle.motion.specs use
 from Rattle.motion.specs.Reason use HoldsSided
 from Rattle.motion.specs.Sides use
     Aimed, Among, Cleared, Fair, Nearly, Past, PositionSided, Ranged, Ranging, Rates-in, Route-keeps, Sided, Sided-at, Inside, Speeds-in, Speeds-under, Stoppable, VelocityAsked,
-    VelocitySided, Within-sides, a-low, a-most, a-room, eased, even, larger, left, low, lower, matches, more, rates, sided, sided-at, upper, v-low, v-most, v-room
+    VelocitySided, Within-sides, Positive, a-low, a-sides, v-sides, a-most, a-room, eased, even, larger, left, low, lower, matches, more, rates, sided, sided-at, upper, v-low, v-most, v-room
 from Rattle.motion.specs.Raise use Always, Safe, Safe-even
 from Rattle.motion.specs.Stop use Halted, Halts-sided, halt
 from Rattle.brake.specs use zero
@@ -19,7 +19,7 @@ from Rattle.motion.types use
     TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
 from Rattle.motion.specs.Lemmas.Facts use leb_yes, not_false, of_path, which
 from Rattle.motion.specs.Lemmas.Limits use cancel, limit-finite, limit-low, limit-pos, twice-pos
-from Rattle.motion.specs.Lemmas.Raise use larger-left, larger-right, loose-jerks, matches-low
+from Rattle.motion.specs.Lemmas.Raise use a-even, larger-left, larger-right, loose-jerks, matches-low, stops-some
 from Rattle.motion.specs.Lemmas.Words use close, either, mag-neg, mag-pos, mono, negated, nonneg, zero-word
 from Rattle.motion.crate.proofs.General use along-map, same
 from Rattle.motion.crate.proofs.Jerk use ramp-first
@@ -420,19 +420,19 @@ cleared-most t y a m cur r B pos floor' top high near (inl h) =
 -- The bound that `Always` names for the acceleration, and what is below it.
 abbrev Topped : input-Input → ℚ → Type 0
 Topped i B =
-    (value (a-low i.limits) ≼ B) × (value (to_bits i.limits.a_max) ≼ B) × (a-room i ≡ B ⊞ more 2 (10 ^ 12) B)
+    (value (a-low i.limits) ≼ B) × (value (to_bits i.limits.a_max) ≼ B) × (B ≼ a-most i.limits) × (a-room i ≡ B ⊞ more 2 (10 ^ 12) B)
 
 a-topped : (i : input-Input) → (sided i ≡ true) ⊎ (i.control ≡ Velocity) → (B : ℚ) × Topped i B
 a-topped i way = elim (which (sided i)) [
     | inl yes' ↦
-      (a-most i.limits, (larger-right _ _, larger-left _ _, ap (λ b. cond b (a-most i.limits ⊞ more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) yes'))
+      (a-most i.limits, (larger-right _ _, larger-left _ _, lin tt (reify atom) unfold follows in tt, ap (λ b. cond b (a-most i.limits ⊞ more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) yes'))
     | inr no' ↦
       let turns : i.control ≡ Velocity = elim way [ inl yes' ↦ absurd (false≢true (sym no' ∙ yes')) | inr v ↦ v ] in
       let same : matches (to_bits i.limits.a_max) (to_bits i.limits.a_min) ≡ true =
           not_false _ (subst (λ c. sided-at c i.limits ≡ false) turns no') in
       let is : a-low i.limits ≡ to_bits i.limits.a_max = matches-low _ _ same in
       (value (to_bits i.limits.a_max), (same-top is,
-       lin tt (reify atom) unfold follows in tt,
+       lin tt (reify atom) unfold follows in tt, larger-left _ _,
        ap (λ b. cond b (a-most i.limits ⊞ more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) no'))
   ]
   where
@@ -445,11 +445,25 @@ a-topped i way = elim (which (sided i)) [
 rated : (i : input-Input) (tr : sample-Trajectory) (B : ℚ) → Topped i B → Q0 ≼ B
     → Rates-in tr (value (a-low i.limits) ⊞ more 2 (10 ^ 12) B) (value (to_bits i.limits.a_max) ⊞ more 2 (10 ^ 12) B) → Accelerates tr (a-room i)
 rated i tr B top B0 b =
-    subst (Accelerates tr) (sym top.2)
+    subst (Accelerates tr) (sym top.3)
       (both-rates tr _ _ _ b (lin top.0 (reify atom) unfold follows in tt) (lin top.1 (reify atom) unfold follows in tt))
 
 larger-floor : (h l : ℕ) → Limit h → 4722366482869645 // 4722366482869645213696 ≼ larger (value h) (value l)
 larger-floor h l lh = let up = larger-left (value h) (value l) in lin (lh.0 & up) (reify atom) unfold follows in tt
+
+a-signed : (l : input-Limits) → Limit (to_bits l.a_max) → Limit (a-low l) → Positive (a-sides l)
+a-signed l h n =
+    let a = total _ _ (limit-pos _ h) in
+    let b = total _ _ (limit-pos _ n) in
+    let up = larger-left (value (to_bits l.a_max)) (value (a-low l)) in
+    (lin (a & b & up) (reify atom) unfold follows in tt, lin (a & up) (reify atom) unfold follows in tt)
+
+v-signed : (l : input-Limits) → Limit (to_bits l.v_max) → Limit (v-low l) → Positive (v-sides l)
+v-signed l h n =
+    let a = total _ _ (limit-pos _ h) in
+    let b = total _ _ (limit-pos _ n) in
+    let up = larger-left (value (to_bits l.v_max)) (value (v-low l)) in
+    (lin (a & b & up) (reify atom) unfold follows in tt, lin (a & up) (reify atom) unfold follows in tt)
 
 turned-safe : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ true → i.control ≡ Velocity → Fit i → VelocitySided i (Ok tr)
     → Always i tr × Within-sides i tr
@@ -488,9 +502,10 @@ turned-safe i tr uneven control fit h =
     let within : Rates-in tr (value a-l ⊞ more 2 (10 ^ 12) B) (value a-h ⊞ more 2 (10 ^ 12) B) =
         wider-rates tr _ _ _ _ done.0 (lin (nm & lb & B0) (reify atom) unfold follows in tt) (lin (pm & hb & B0) (reify atom) unfold follows in tt) in
     let turns : i.control ≡ Position → ⊥ = λ is. velocity-not (sym control ∙ is) in
-    ((done.4, rated i tr B (lb, hb, ap (λ b. cond b (a-most i.limits ⊞ more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) uneven) B0 within,
+    ((done.4, rated i tr B (lb, hb, lin tt (reify atom) unfold follows in tt, ap (λ b. cond b (a-most i.limits ⊞ more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) uneven) B0 within,
       (λ is. absurd (turns is)), (λ _. loose-jerks tr (j-limit i) done.3), done.5, done.6, whole, done.7),
-     (within, (λ is. absurd (turns is)), subst (λ c. Route-keeps c i tr) (sym control) (hold.0, (done.0, done.1, done.2))))
+     (((a-signed i.limits asked.1.0 asked.1.1, within), (λ is. absurd (turns is))),
+      subst (λ c. Route-keeps c i tr) (sym control) (hold.0, (done.0, done.1, done.2))))
   where
     velocity-not : Velocity ≡ Position → ⊥
     velocity-not h = grind_qf
@@ -552,9 +567,10 @@ moved-safe i tr uneven control fit h =
     let v-is = ap (λ b. cond b (v-most i.limits ⊞ more 2 (10 ^ 11) (v-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))) uneven in
     let speeds' : Speeds tr (v-room i) =
         subst (Speeds tr) (sym v-is) (both-speeds tr _ _ _ done.4 fast (lin lw (reify atom) unfold follows in tt) (lin hw (reify atom) unfold follows in tt)) in
-    ((done.4, rated i tr B (lb, hb, ap (λ b. cond b (a-most i.limits ⊞ more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) uneven) B0 within,
+    ((done.4, rated i tr B (lb, hb, lin tt (reify atom) unfold follows in tt, ap (λ b. cond b (a-most i.limits ⊞ more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) uneven) B0 within,
       (λ _. speeds'), (λ _. loose-jerks tr (j-limit i) done.3), done.5, done.6, whole, both.2),
-     (within, (λ _. fast), subst (λ c. Route-keeps c i tr) (sym control)
+     (((a-signed i.limits ranged.2.0 ranged.2.1, within), (λ _. (v-signed i.limits ranged.0 ranged.1, fast))),
+      subst (λ c. Route-keeps c i tr) (sym control)
         (hold.0, (s, under, done.0, done.1, (λ u one. let o = done.2 u one in (o.0, o.1, o.2))))))
   where
     add-right : (x a b : ℚ) → x ≼ a ⊞ (2 // 1) ⊠ part-of b → a ≼ b → x ≼ b ⊞ (2 // 1) ⊠ part-of b
@@ -716,6 +732,8 @@ halted-safe s l tr fit uneven place h =
     let within : Rates-in tr (value n ⊞ more 2 (10 ^ 12) B) (value p ⊞ more 2 (10 ^ 12) B) =
         wider-rates tr _ _ _ _ done.0 (lin (top.0 & B0) (reify atom) unfold follows in tt) (lin (top.1 & B0) (reify atom) unfold follows in tt) in
     ((done.4, rated i tr B top B0 within, (λ is. absurd (velocity-not is)), (λ _. loose-jerks tr (j-limit i) done.3), done.5, done.6, whole, done.7),
+     (a-signed l bounds.1 bounds.0,
+      wider-rates tr _ _ _ _ within (lin top.2 (reify atom) unfold follows in tt) (lin top.2 (reify atom) unfold follows in tt)),
      (λ _. stop-speeds tr (to_bits s.p) v0 a0 m u j q.0 q.1 q.2 q.3 (limit-low _ given.1) (limit-low _ given.2) bounds.2 (given.5.0, given.5.1)
          (down-to refl refl physical.0) (down-to refl refl physical.1) (down-to refl refl physical.2) fast hold))
   where
@@ -728,10 +746,21 @@ stopped-safe s l (Ok tr) fit uneven place h = halted-safe s l tr fit uneven plac
 stopped-safe s l (Err e) fit uneven place h = tt
 
 -- From a start from which no stop keeps to the limits.
-pub slowed-safe : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error)
+pub slowed-safe : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Limit (to_bits l.a_max) → Limit (a-low l)
     → Halted s l (Err InvalidInput) → Safe (halt s l) r → elim r [ Ok tr ↦ Halts-sided s l tr | Err e ↦ ⊤ ]
-slowed-safe s l (Ok tr) refused safe' =
-    (safe'.0, λ given. absurd (refused.0.lower (omega, omega,
-        subst (λ m. V.StopInputs (to_bits s.v) (to_bits s.a) m (to_bits l.v_max) ((a-low l + sign-bit) - sign-bit) (to_bits l.a_max) (to_bits l.j_max)) (sym (sum-back (v-low l)))
-          (subst (λ n. V.StopInputs (to_bits s.v) (to_bits s.a) (v-low l) (to_bits l.v_max) n (to_bits l.a_max) (to_bits l.j_max)) (sym (sum-back (a-low l))) given))))
-slowed-safe s l (Err e) refused safe' = tt
+slowed-safe s l (Ok tr) lh ll refused safe' =
+    (safe'.0, (a-signed l lh ll, rates-each), λ given. absurd (stops-some s l given refused))
+  where
+    i : input-Input
+    i = halt s l
+    rates-each : Rates-in tr (a-sides l).0 (a-sides l).1
+    rates-each = elim (which (sided i)) [
+        | inl uneven ↦ (subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) uneven safe'.1).0.0.1
+        | inr even' ↦
+          let is : a-low l ≡ to_bits l.a_max = matches-low _ _ (not_false _ even') in
+          let up = larger-left (value (to_bits l.a_max)) (value (a-low l)) in
+          let bound = subst (Accelerates tr) (sym (a-even i even')) safe'.0.1 in
+          wider-rates tr _ _ _ _ bound (subst (λ n. over 2 (10 ^ 12) (value (to_bits l.a_max)) ≼ value n ⊞ more 2 (10 ^ 12) (a-most l)) (sym is) (lin up (reify atom) unfold follows in tt))
+            (lin up (reify atom) unfold follows in tt)
+      ]
+slowed-safe s l (Err e) lh ll refused safe' = tt

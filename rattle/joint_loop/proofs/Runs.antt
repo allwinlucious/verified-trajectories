@@ -1,5 +1,5 @@
 -- Two theorems over any number of cycles, from the contracts alone. `one-motion`: a joint that keeps its motion arrives, whatever
--- happens to the others. `stop-keeps`: a stop keeps every joint's limits exactly, whatever the inputs are.
+-- happens to the others. `stop-keeps`: a stop keeps every joint's limits exactly, whatever the inputs are; `stop-keeps-each`: the same in each direction.
 from Prim.Native.Nat use suc, zero as nought, ◌^◌
 from RattleFloats.Ieee use Float, eq
 from RattleFloats.Solve.Rat use alike as same-as, atom, follows as follows-from, lin, ring
@@ -13,24 +13,27 @@ from RattleFloats.Solve.Rat use ◌&◌
 from RattleFloats.Value use val
 from native.Rat use total
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, List, None, Ok, Option, Some, [], false, length, not, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌, drop, eqb
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], false, length, not, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌, drop, eqb
 from Rattle.controller.types use control-Mode, control-Output, Idle, Following, Stopping, Released
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.crate.proofs.Lists use in-front, some-inside, woven-in, woven-length, woven-out
 from Rattle.joint_loop.specs use
     Controller, Output, Brakes-at, Calculated, Each, Followed, Goes, Goes-at, Stepped, Stopped, Updated, UpdatedAs, Updates, Within, begun, braking, current, follows, is-following,
     is-stopping, keeps, had, head-or, onward, stays, tail, unchanged, woven, coming, is-new, turned, Turns-at
-from Rattle.joint_loop.specs.Runs use Between, Goes-on, Holding, Never-back, elapsed, since, One-motion, Run, Samples, Samples-of, Within-limits
+from Rattle.joint_loop.specs.Runs use Between, Goes-on, Holding, Never-back, elapsed, since, One-motion, Run, Samples, Samples-of, Within-each, Within-limits
 from Rattle.joint_loop.types use several-Held
-from Rattle.joint_modes.specs use Accelerates, Speeds, end-pull, grouped
+from Rattle.joint_modes.specs use Accelerates, Speeds, Unramped, grouped
 from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Joint, joints-Mode, Own, Time, IfNecessary, Line, Independent, Off
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Motion
-from Rattle.outside_joints.specs use Covers
+from Rattle.outside_joints.specs use Covers, Ways-of, spent
 from Rattle.outside_joints.types use motion-Motion
-from Rattle.motion.specs use value, Size, moment, tick
-from Rattle.motion.specs.Stop use Halts, Inside, Stops
-from Rattle.motion.types use input-Limits, input-State, sample-Trajectory
+from Rattle.motion.specs use value, served, Finite, Limit, Size, moment, tick
+from Rattle.motion.specs.Stop use Brakeable, Halts-even, Halts-sided, Inside, Stops, Stops-even, Stops-sided
+from Rattle.motion.specs.Sides use Inside as Each-side, Rates-in, Speeds-in, a-low, even, matches, v-low
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Raise use stops-some
+from Rattle.motion.types use input-Error, input-Limits, input-State, InvalidInput, sample-Trajectory
 from native.List use get_elem?
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌
 from std.Bool use Bool-discrete, cond, false≢true
@@ -302,40 +305,104 @@ brakes None y z b h l at at' = absurd b.lower
 brakes (Some x) None z b h l at at' = absurd b.lower
 brakes (Some x) (Some y) None b h l at at' = absurd b.lower
 
--- From a state within the limits it is the stop of motion, with no way back.
-straight : (s : input-State) (l : input-Limits) (m : parts-Motion) → Inside s l → O.Stopped s l (Ok m)
-    → (m.lead ≡ O.none) × Stops s l (Ok m.main) × Halts s l (Ok m.main)
-straight s l m inside (inl (none, stops, halts)) = (none.lower, stops, halts.lower)
-straight s l m inside (inr (inl bad, limit, _, _)) = absurd (bad limit.lower.0)
-straight s l m inside (inr (inr bad, _, _, _)) = absurd (bad.1 inside)
+-- With the same limits in both directions the contract of motion's stop is the one below.
+evenly : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → even l ≡ true → Stops s l r → Stops-even s l r
+evenly s l r is = subst (λ b. cond b (Stops-even s l r) (Stops-sided s l r)) is
 
-at-rest : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Inside s l → Stops s l (Ok tr) → value tr.af ≡ Q0
+-- From a state within the limits it is the stop of motion, with no way back.
+straight : (s : input-State) (l : input-Limits) (m : parts-Motion) → even l ≡ true → Inside s l → O.Stopped s l (Ok m)
+    → (m.lead ≡ O.none) × Stops-even s l (Ok m.main) × Halts-even s l m.main
+straight s l m is inside (inl (none, stops, halts)) =
+    (none.lower, evenly s l (Ok m.main) is stops, subst (λ b. cond b (Halts-even s l m.main) (Halts-sided s l m.main)) is halts.lower)
+straight s l m is inside (inr (refused, limit, _, _)) = elim (evenly s l (Err InvalidInput) is refused) [
+    | inl bad ↦ absurd (bad (subst (λ b. cond b (served (to_bits l.v_max) ≡ true) (Limit (to_bits l.v_max) × Limit (v-low l))) (same-speed l is) limit.lower.0))
+    | inr bad ↦ absurd (bad.1 inside)
+  ]
+  where
+    same-speed : (l : input-Limits) → even l ≡ true → matches (to_bits l.v_max) (to_bits l.v_min) ≡ true
+    same-speed l is = grind_qf only (is)
+
+at-rest : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Inside s l → Stops-even s l (Ok tr) → value tr.af ≡ Q0
 at-rest s l tr inside (limited, inl (_, (q, _, carried))) = ap value carried.3.7 ∙ zero-// (2 ^ 1074)
 at-rest s l tr inside (limited, inr (not', _, _)) = absurd (not' inside)
 
--- After a stop of a joint from a state within its limits l, it keeps |a| ≤ a_max and |v| ≤ v_max exactly in every cycle, whatever the
--- inputs, the cycle times and the other joints are, until the release.
-pub stop-keeps : (N k : ℕ) (old : Controller) (ls : List input-Limits) (c d : ℕ → Controller) (i : ℕ → List joints-Joint)
-    (w : ℕ → timing-Timing) (out : ℕ → Output) (h : several-Held) (l : input-Limits) → Stopped old ls (c 0) (Ok tt) → Run N c d i w out
-    → k < old.size → get_elem? old.held k ≡ Some h → get_elem? ls k ≡ Some l → Inside h.joint.input.current l
-    → (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Within-limits l o.state
-stop-keeps N k old ls c d i w out h l stopped run less at at' inside n in-run =
+-- The same where a limit differs by direction, from a state from which a stop can keep to all of them: motion does not refuse it.
+accepted : (s : input-State) (l : input-Limits) → Finite (to_bits s.p) → Brakeable s l → Stops-sided s l (Err InvalidInput) → ⊥
+accepted s l place can (inl h) =
+    h.lower.0 ((can.2, can.1, can.0.0.1, can.0.0.0, can.0.0.2), place)
+accepted s l place can (inr (_, _, inl (_, other))) = other.lower refl
+accepted s l place can (inr (_, _, inr (bad, _))) = stops-some s l can bad
+
+ends-still : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Finite (to_bits s.p) → Brakeable s l → Stops-sided s l (Ok tr) → value tr.af ≡ Q0
+ends-still s l tr place can (inl h) = absurd (grind_qf only (h.lower.1))
+ends-still s l tr place can (inr (_, _, inl (h, _))) = ap value h.5.7 ∙ zero-// (2 ^ 1074)
+ends-still s l tr place can (inr (_, _, inr (bad, _))) = absurd (stops-some s l can bad)
+
+braked-each : (s : input-State) (l : input-Limits) (m : parts-Motion) → even l ≡ false → Finite (to_bits s.p) → Brakeable s l → O.Stopped s l (Ok m)
+    → (m.lead ≡ O.none) × (value m.main.af ≡ Q0) × Halts-sided s l m.main
+braked-each s l m uneven place can (inl (none, stops, halts)) =
+    (none.lower, ends-still s l m.main place can (subst (λ b. cond b (Stops-even s l (Ok m.main)) (Stops-sided s l (Ok m.main))) uneven stops),
+     subst (λ b. cond b (Halts-even s l m.main) (Halts-sided s l m.main)) uneven halts.lower)
+braked-each s l m uneven place can (inr (refused, _, _, _)) =
+    absurd (accepted s l place can (subst (λ b. cond b (Stops-even s l (Err InvalidInput)) (Stops-sided s l (Err InvalidInput))) uneven refused))
+
+-- What a sample is within, in every cycle of a stop with no way back.
+Reads-of : sample-Trajectory → input-State → Type 0
+Reads-of tr s =
+    ((A : ℚ) → Accelerates (Own tr) A → Size (value (to_bits s.a)) A)
+    × ((V : ℚ) → Speeds (Own tr) V → value tr.af ≡ Q0 → Size (value (to_bits s.v)) V)
+    × ((l h : ℚ) → Q0 ≼ l → Q0 ≼ h → Rates-in tr l h → Each-side (value (to_bits s.a)) l h)
+    × ((l h : ℚ) → Q0 ≼ l → Q0 ≼ h → Speeds-in tr l h → value tr.af ≡ Q0 → Each-side (value (to_bits s.v)) l h)
+
+stop-reads : (N k : ℕ) (old : Controller) (ls : List input-Limits) (c d : ℕ → Controller) (i : ℕ → List joints-Joint)
+    (w : ℕ → timing-Timing) (out : ℕ → Output) (h : several-Held) (l : input-Limits) (stopped : Stopped old ls (c 0) (Ok tt)) → Run N c d i w out
+    → (less : k < old.size) (at : get_elem? old.held k ≡ Some h) (at' : get_elem? ls k ≡ Some l)
+    → (brakes _ _ _ (stopped.1 k less) h l at at').0.lead ≡ O.none
+    → (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Reads-of (brakes _ _ _ (stopped.1 k less) h l at at').0.main o.state
+unfolding Reads-of
+stop-reads N k old ls c d i w out h l stopped run less at at' none-lead n in-run =
     let b = brakes _ _ _ (stopped.1 k less) h l at at' in
     let tr = b.0 in
-    let one = straight _ l tr inside b.1 in
     let start : Braking k tr (c 0) = (stopped.4, subst (λ s. k < s) (sym stopped.5) less, (braking h l tr, b.2, refl)) in
     let before = stopping N k tr c d i w out run start n in-run in
     let next = stop-call k tr (c n) (d (n + 1)) (i n) (w n) (out n) before (run.0 n in-run).0 in
     let e = next.1.2 in
     let main : e.0.motion.main ≡ Own tr.main = ap (λ m. m.main) e.2 in
-    let at-once : e.0.motion.lead.kind ≡ 0 = ap (λ m. m.lead.kind) e.2 ∙ ap (λ x. x.kind) one.0 in
+    let at-once : e.0.motion.lead.kind ≡ 0 = ap (λ m. m.lead.kind) e.2 ∙ ap (λ x. x.kind) none-lead in
     let δ = (d (n + 1)).cycle in
     let whole = (d (n + 1)).timing.whole in
     let t = snap whole e.0.motion.main (had δ e.0) in
     let bounds = (run.0 n in-run).1 k e.0 next.0.0 next.1.1 e.1 next.0.1 t (inl (at-once, refl)) in
-    let within = (bounds.1 bounds.0).0 (subst (λ m. Covers m e.0.motion.lead t) (sym main) (inl at-once)) in
+    let covers = subst (λ m. Covers m e.0.motion.lead t) (sym main) (inl at-once) in
+    let within = subst (λ m. ((A : ℚ) → Accelerates m A → Size (value (to_bits next.0.0.state.a)) A)
+          × ((V : ℚ) → Speeds m V → Unramped m (spent t e.0.motion.lead) → Size (value (to_bits next.0.0.state.v)) V)) main ((bounds.1 bounds.0).0 covers) in
+    let ways = subst (λ m. Ways-of m (spent t e.0.motion.lead) next.0.0.state) main (bounds.2 covers) in
+    (next.0.0, next.0.1, (within.0, (λ V v rest. within.1 V v (inr rest)), ways.0, (λ a b a0 b0 v rest. ways.1 a b a0 b0 v (inr rest))))
+
+-- After a stop of a joint from a state within its limits l, which are the same in both directions, it keeps |a| ≤ a_max and |v| ≤ v_max exactly in
+-- every cycle, whatever the inputs, the cycle times and the other joints are, until the release.
+pub stop-keeps : (N k : ℕ) (old : Controller) (ls : List input-Limits) (c d : ℕ → Controller) (i : ℕ → List joints-Joint)
+    (w : ℕ → timing-Timing) (out : ℕ → Output) (h : several-Held) (l : input-Limits) → Stopped old ls (c 0) (Ok tt) → Run N c d i w out
+    → k < old.size → get_elem? old.held k ≡ Some h → get_elem? ls k ≡ Some l → even l ≡ true → Inside h.joint.input.current l
+    → (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Within-limits l o.state
+unfolding Reads-of
+stop-keeps N k old ls c d i w out h l stopped run less at at' is inside n in-run =
+    let b = brakes _ _ _ (stopped.1 k less) h l at at' in
+    let one = straight _ l b.0 is inside b.1 in
+    let r = stop-reads N k old ls c d i w out h l stopped run less at at' one.0 n in-run in
     let exactly = one.2.1 inside in
-    (next.0.0, next.0.1,
-     (within.0 _ (subst (λ t. Accelerates t (value (to_bits l.a_max))) (sym main) exactly.0),
-      within.1 _ (subst (λ t. Speeds t (value (to_bits l.v_max))) (sym main) exactly.1)
-        (inr (ap (λ t. end-pull t) main ∙ at-rest _ l tr.main inside one.1))))
+    (r.0, r.1, (r.2.0 _ exactly.0, r.2.1 _ exactly.1 (at-rest _ l b.0.main inside one.1)))
+
+-- And after a stop from a state from which it can keep to limits that differ by direction, it keeps to each of them.
+pub stop-keeps-each : (N k : ℕ) (old : Controller) (ls : List input-Limits) (c d : ℕ → Controller) (i : ℕ → List joints-Joint)
+    (w : ℕ → timing-Timing) (out : ℕ → Output) (h : several-Held) (l : input-Limits) → Stopped old ls (c 0) (Ok tt) → Run N c d i w out
+    → k < old.size → get_elem? old.held k ≡ Some h → get_elem? ls k ≡ Some l → even l ≡ false → Finite (to_bits h.joint.input.current.p) → Brakeable h.joint.input.current l
+    → (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Within-each l o.state
+unfolding Reads-of
+stop-keeps-each N k old ls c d i w out h l stopped run less at at' uneven place can n in-run =
+    let b = brakes _ _ _ (stopped.1 k less) h l at at' in
+    let one = braked-each _ l b.0 uneven place can b.1 in
+    let r = stop-reads N k old ls c d i w out h l stopped run less at at' one.0 n in-run in
+    let halts = one.2 in
+    (r.0, r.1, (r.2.2 _ _ halts.1.0.0 halts.1.0.1 halts.1.1,
+      r.2.3 _ _ (total _ _ (limit-pos _ can.1)) (total _ _ (limit-pos _ can.2)) (halts.2 can) one.1))

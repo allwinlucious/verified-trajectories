@@ -14,16 +14,16 @@ from RattleGenerated.Prelude use Bool, false, Err, None, Ok, Option, Result, Som
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.motion.types use Position, Velocity, input-Error, input-Input
 from Rattle.outside.types use parts-Motion, replan-Held
-from Rattle.motion_ffi.crate.needs use more-motion_jerk-returns-then-not-whole-goal, motion_sample-returns-then-not-whole-goal, motion_duration-returns-then-not-whole-goal, motion_recovery-returns-then-not-whole-goal, motion_plan-returns-goal, motion_replan-returns-goal, online-serve-returns-goal
+from Rattle.motion_ffi.crate.needs use more-motion_jerk-returns-then-not-whole-goal, motion_sample-returns-then-not-whole-goal, motion_duration-returns-then-not-whole-goal, motion_recovery-returns-then-not-whole-goal, motion_plan-returns-goal, motion_replan-returns-goal, online-serve-returns-goal, online-motion_controller_stop-returns-goal
 from Rattle.motion_ffi.specs use Answers, Given, PlanCall, Reading, Reads, ReplanCall, Replans
 from Rattle.controller.types use
     control-Controller, control-Mode, control-Output, Following, Idle, Released, Stopping
 from Rattle.controller.specs use Updated, UpdatedAs, follows, follows-at, onward
 from Rattle.motion_ffi.types use Held, Request, online-Memory, online-Settings
 from Rattle.joint_modes.types use timing-Timing
-from Rattle.motion_ffi.specs.Online use Put, Read, Served, Update, TimedCall, given, high-word, low-word, meant, stored
+from Rattle.motion_ffi.specs.Online use Put, Read, Served, StopCall, Update, status-of, TimedCall, given, high-word, low-word, meant, stored
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
 
@@ -212,3 +212,21 @@ pub motion_recovery-returns-then-not-whole {𝓁} : motion_recovery-returns-then
 motion_recovery-returns-then-not-whole k = grind_qf (k.whole.ensures.back k.if-not-whole.is)
 pub more-motion_jerk-returns-then-not-whole {𝓁} : more-motion_jerk-returns-then-not-whole-goal {𝓁}
 more-motion_jerk-returns-then-not-whole k = grind_qf (k.whole.ensures.back k.if-not-whole.is)
+
+-- A stop that reached the loop.
+pub online-motion_controller_stop-returns {𝓁} : online-motion_controller_stop-returns-goal {𝓁}
+online-motion_controller_stop-returns k =
+    let m = k.in-Some.field-0 in
+    let l = k.in-Some-2.field-0 in
+    let c = k.in-Some-load.field-0 in
+    let new = k.borrow-protective_stop.new in
+    let r = k.protective_stop-answer.result in
+    let read : m.old ≡ stored c = subst (Read stored m.old) k.in-Some-load.is k.load-c.ensures.value in
+    let status : k.match-answer.value ≡ status-of r = elim k.match-answer.branch [
+        | inl w ↦ w.value-is ∙ sym (ap status-of w.in-Ok.is)
+        | inr w ↦ w.value-is ∙ w.code.ensures.value ∙ sym (ap status-of w.in-Err.is)
+      ] in
+    let done : StopCall (Some (m.old, m.new)) (Some l.now) k.match-answer.value =
+        inr (c, new, r, read, k.end-memory ∙ k.store-memory.ensures.value, k.protective_stop-answer.ensures.stopped, k.protective_stop-answer.ensures.sound, status) in
+    subst₂ (λ a b. StopCall (elim a [ Some m ↦ Some (m.old, m.new) | None ↦ None ]) (elim b [ Some l ↦ Some l.now | None ↦ None ]) k.match-answer.value)
+      (sym k.in-Some.is) (sym k.in-Some-2.is) done
