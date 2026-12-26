@@ -9,7 +9,7 @@ with `-ffast-math` starts with flush-to-zero and denormals-are-zero, and with ol
 
 - **Every function of the C interface checks the settings of its thread first,** before its pointers. Under wrong settings it returns
   `MOTION_FLOAT_SETTINGS` (9), leaves its outputs, the held motion and the controller as they were, and calls nothing else of the library.
-  Before, it answered. Under the three other rounding modes 600 random plans kept the bounds in a test, but nothing was proved of them.
+  Before, it answered. Under the three other rounding modes 600 random inputs got answers within the bounds in a test, but nothing was proved of them.
 - **One value is still written:** the functions with an output `joint` write `MOTION_NO_JOINT` to it, as they do after every error that is about no joint.
   Callers read it after an error, so it must not stay uninitialized.
 - **The library never changes the settings.** It does not repair them either: they belong to the caller, whose own code may need
