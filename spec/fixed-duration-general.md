@@ -437,7 +437,9 @@ within the `2⁻³⁴ |D|` above.
 no form *apart*, which for one limit removes `a0` and builds up `af` at the full jerk and lowers the limit of the
 middle alone. So a small move that starts or ends with a large acceleration has the allowance of that acceleration:
 with `a0 = 1` and `D = 1e-4` under `a` in `[−9e8, 8e8]` as above, the pair is `[−1.7, 1.7]`, `2R` is `1.9e-5`, and the
-answer ends `4.2e-9` from the target.
+answer ends `4.2e-9` from the target. With a larger one the allowance can exceed the move: with `v0 = −16` and `a0 = 2¹⁷` over
+`D = 0.85` in 7000 s under `v` and `a` in `[−2²⁹, 2²⁸]` with `J = 2²⁹`, `2R` is `0.854`. Two rows that remove `a0` and
+then stand still pass the test there, `0.85` from the target. The answer of the program ends `7.1e-5` from it.
 
 *Speeds at the ends.* The inequality above is for a move from rest to rest. With speeds at the ends the allowance
 is `2R` as defined, and no share of `|D|` is stated: `D` can be small against the way that the speeds cover in `T`.

@@ -34,6 +34,14 @@ A proof shows that the code meets a statement, not that the statement is the rig
   keeps the limits between those points is [an argument in the
   spec](../spec/fixed-duration-general.md#what-is-proved-and-how-it-is-tested) that no proof checker has read. An
   exact checker that integrates the rows stands behind it. For one limit the same step is proved.
+- **A given duration with limits per direction: two useless answers that the contract admits.** Both are kept as
+  [wrong programs](../tests/attacks/fixed_duration_general/src/directional.rt), proved to meet it at one request each.
+  *Standing still after a large acceleration* (`stand_moving`): the allowance at the end grows with the end accelerations and
+  the square of the duration. From the speed −16 and the acceleration 2¹⁷ over 0.85 in 7000 s, with the speed and the acceleration in [−2²⁹, 2²⁸] and the jerk limit 2²⁹, it is 0.854, so a motion
+  that removes the acceleration and then stands still passes; the program ends 7.1e-5 from the target there. For one limit in both directions
+  the contract refuses this.
+  *No answer* (`silent`): `ErrorUndecided` is allowed for every request that the table does not refuse and for which the solver for one limit finds
+  no motion within the narrowed limits. That the program does not give it is tested, not proved.
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
   allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
   start or the end. The limits are
