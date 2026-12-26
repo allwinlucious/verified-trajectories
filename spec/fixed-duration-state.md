@@ -43,8 +43,9 @@ A duration is impossible in one of three ways, and in each way on **one** interv
 
 Everything here is a polynomial in the inputs, so the program decides each way **exactly**, without a tolerance. Let `T⁻` be
 the binary64 number before `T`. A word `T` counts as blocked in the way `High` if both `T⁻` and `T` are: then, because `H` is convex, so is
-every real duration between them. A possible duration may lie strictly between two binary64 numbers and be isolated: with
-`u = w = M` and `D > 0` the only one is `D / M`. Then the word after it is answered.
+every real duration between them. A possible duration may lie strictly between two binary64 numbers and be isolated: from
+`u = 1` to `w = 2` over `D = 1/2` with `R = 3` and `M = 5` the straight ramp takes `1/3`, and every other motion takes `5/3` or
+more. Then the word after `1/3` is answered.
 
 The third kind of joint is blocked only in the way `Short`: `a_max T < |vf − v0|`.
 
@@ -67,8 +68,11 @@ A direction and one binary64 number `δ ≥ 0`: the level is `L = u + δ`, or `L
 2. `|x| ≤ M` and the rate `R` hold exactly, at every instant. `x` starts at `u` and ends at `w` exactly.
 3. The integral misses `D` by at most `δ⁺ T + ½ (|u| + |w|) (T − T⁻)`, and on one side only. `δ⁺` is the distance from `δ` to the next
    binary64 number, at most `2⁻⁵² δ + 2⁻¹⁰⁷⁴`. So the error is a share of the motion itself and never of a limit. The second
-   part is what the end states cover in the rounding step of the duration.
-4. For the third kind: the acceleration is within `a_max`, and the speed misses `vf` by at most `δ⁺ T`.
+   part is what the end states cover in the rounding step of the duration. **No larger `δ` fits:** with the next binary64 number the
+   motion does not fit into `T`, or passes `M`, or ends beyond `D`. So `δ` is the largest number that does not pass the target; the next one can end nearer to it, on the other side. Without this a joint that already moves could ignore a small change
+   of `D`, up to the second part.
+4. For the third kind: the acceleration is within `a_max`, and the speed misses `vf` by at most `δ⁺ T`. With the next number the acceleration
+   is above `a_max`, or the speed ends beyond `vf`. If `vf = v0` the acceleration is `0`, also for `T = 0`, where any acceleration ends at `vf`.
 5. **`ErrorImpossible` is truthful:** no real duration in `(T⁻, T]` has a motion that ends exactly on target.
 
 | Wrong program | Clause that it breaks |
@@ -77,6 +81,8 @@ A direction and one binary64 number `δ ≥ 0`: the level is `L = u + δ`, or `L
 | answers a `T` that is too short for the change of `x` | 1 |
 | goes to a level beyond `M`, or ramps faster | 1 and 2 |
 | goes the wrong way | 3 |
+| keeps the speed 1 for 1 s where `D = 1 + 2⁻⁵³` | 3: a larger `δ` fits |
+| names the acceleration `a_max` for `T = 0` | 4 |
 | refuses a possible duration | 5 |
 | stops its search too early or late | the group's `Shortest` in [duration-settings.md](duration-settings.md) |
 

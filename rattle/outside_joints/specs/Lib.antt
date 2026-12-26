@@ -146,7 +146,7 @@ Leaves-at js ms n =
 
 abbrev pub First-leaves : List joints-Joint → List Move → Option ℕ → Type 0
 First-leaves js ms None = (n : ℕ) → ¬ (Leaves-at js ms n)
-First-leaves js ms (Some n) = Leaves-at js ms n
+First-leaves js ms (Some n) = Leaves-at js ms n × ((k : ℕ) → k < n → ¬ (Leaves-at js ms k))
 
 -- ---- Back within the limits
 
@@ -210,11 +210,16 @@ Starts o (j ∷ js) (r ∷ rs) (l ∷ ls) = Started o j (Ok (r, l)) × Starts o 
 abbrev pub Readies : List joints-Joint → List joints-Joint → List parts-Lead → Type 1
 Readies js rs ls = (o : Option line-Drawn) × Drawing (J.crowd js) (Ok o) × Starts o js rs ls
 
--- Joint n has no way back, or its line has none.
+-- Every joint before n has what it starts with.
+abbrev pub Started-before : Option line-Drawn → List joints-Joint → ℕ → Type 1
+Started-before o js n =
+    (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → (r : joints-Joint × parts-Lead) × Started o x (Ok r)
+
+-- Joint n has no way back, and each before it has what it starts with. Or its line has none.
 abbrev pub Unready : List joints-Joint → ℕ → joints-Joint → joints-Error → Type 1
 Unready js n j e =
     ◌⊎◌ {1, 1} ((k : ℕ) × Lift {0, 1} (J.Place js k n) × Drawing (J.crowd js) (Err (e, k)))
-      ((o : Option line-Drawn) × Drawing (J.crowd js) (Ok o) × Started o j (Err e))
+      ((o : Option line-Drawn) × Drawing (J.crowd js) (Ok o) × Started o j (Err e) × Started-before o js n)
 
 abbrev pub All-readied : List joints-Joint → Result (List joints-Joint × List parts-Lead) joints-Fault → Type 1
 All-readied js (Ok r) = Readies js r.0 r.1
@@ -248,7 +253,7 @@ Split-at ms ls l k =
 
 abbrev pub First-split : List line-Member → List parts-Lead → parts-Lead → Option ℕ → Type 0
 First-split ms ls l None = (k : ℕ) → ¬ (Split-at ms ls l k)
-First-split ms ls l (Some k) = Split-at ms ls l k
+First-split ms ls l (Some k) = Split-at ms ls l k × ((i : ℕ) → i < k → ¬ (Split-at ms ls l i))
 
 -- No joint on the line, or one that waits for the others as any other does: the joints of the group arrive together, in the sense of `Met`.
 abbrev pub Met-off : List joints-Joint → List parts-Lead → group-Pace → List motion-Motion → ℕ → List motion-Motion → Type 1
@@ -294,11 +299,11 @@ Unmet js ls pace g =
          × Lift {0, 1} ((get_elem? leads r.n ≡ Some l) × First-split crowd leads l None × (g ≡ record { error = x.error; joint = None }))
          × Met (r.asked ∷ others crowd) (l ∷ other-leads crowd leads) pace (Err x)))
 
--- Joint n stays on the line and does not begin with the reference.
+-- Joint n is the first that stays on the line and does not begin with the reference.
 abbrev pub Split : List joints-Joint → List parts-Lead → ℕ → Type 0
 Split js ls n =
     (j : joints-Joint) × (get_elem? js n ≡ Some j) × (k : ℕ) × J.Place js k n
-    × ((l : parts-Lead) × (i : ℕ) × (get_elem? (led-by js ls) i ≡ Some l) × Split-at (J.crowd js) (led-by js ls) l k)
+    × ((l : parts-Lead) × (i : ℕ) × (get_elem? (led-by js ls) i ≡ Some l) × First-split (J.crowd js) (led-by js ls) l (Some k))
 
 -- The errors: of a joint alone, of the numbers of the pace, of the group for one of its joints, of a joint that parts from the line, and of the group.
 abbrev pub Meets : List joints-Joint → List parts-Lead → group-Pace → Result (ℕ × List motion-Motion) joints-Fault → Type 1
@@ -351,7 +356,7 @@ abbrev pub Recovered : List joints-Joint → group-Pace → Result Whole joints-
 Recovered js pace (Ok p) = Gone js pace p × Lift {0, 1} (First-leaves js p.motions None)
 Recovered js pace (Err f) =
     ◌⊎◌ {1, 1} (Went js pace (Err f))
-      ((p : Whole) × (n : ℕ) × Gone js pace p × Lift {0, 1} (Leaves-at js p.motions n × (f ≡ record { error = SpeedLimit; joint = Some n })))
+      ((p : Whole) × (n : ℕ) × Gone js pace p × Lift {0, 1} (First-leaves js p.motions (Some n) × (f ≡ record { error = SpeedLimit; joint = Some n })))
 
 -- What joint_modes answers. Only if it refuses, and a joint starts outside, that joint gets back first.
 abbrev pub Planned : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1

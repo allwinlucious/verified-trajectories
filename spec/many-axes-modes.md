@@ -93,7 +93,7 @@ held, and the caller has to plan again.
 **Which joint.** An error also names one joint that caused it, by its place in the list from 0 on, so that a caller knows what
 to change. The first release needs this: among many joints, "invalid input" alone cannot be acted on.
 
-The table is about joints that start within their limits. If a joint starts outside ([start-outside.md](start-outside.md), point 10), its way back is asked first: an error of a way back names its joint, the first if several fail, also when an earlier joint has an error of the table.
+The table is about joints that start within their limits. If a joint starts outside ([start-outside.md](start-outside.md), point 10), its way back is asked first: an error of a way back names its joint, the first if several fail, also when an earlier joint has an error of the table. The way back of joints on a line comes before those of the other joints.
 For example, a target past the speed limit for joint 0 and a way back of more than 7000 s for joint 1 give `TrajectoryDuration` with joint 1. The table then holds for the joints from the states in which the ways back end.
 
 | Error | The joint named | No joint is named when |

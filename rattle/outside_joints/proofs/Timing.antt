@@ -15,10 +15,11 @@ from Rattle.outside_joints.crate.needs use
     timing-plan_joints_each-returns-clause-bounded-goal, timing-plan_joints_each-returns-clause-kept-goal
 from Rattle.outside_joints.crate.proofs.Lists use keep-length, slow-all, unled-keep, unled-slow
 from Rattle.outside_joints.specs use All-keep, All-slow, First-leaves, Keeps, unled
-from Rattle.outside_joints.specs.Timing use Apart, Single-keeps, Timed
+from Rattle.outside_joints.specs.Timing use Apart, Single-keeps, Timed, Timed-before
 from Rattle.outside_joints.types use motion-Motion
-from RattleGenerated.Prelude use Err, List, None, Ok, Some, [], drop, false, length, true, ℕ, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
+from RattleGenerated.Prelude use Err, List, None, Ok, Some, [], drop, false, length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
 from std.Bool use false≢true
+from native.List use get_elem?
 from std.List use append-nil, append_assoc
 from std.Logic use inl, inr
 from std.Option use some-injective
@@ -82,13 +83,25 @@ timing-apart-loop-i-preserved k =
              w.out-is ∙ w.push-else-single.ensures.value) ] in
     let n = pushed.0 in
     let Done = λ (q : ℕ) (out : List motion-Motion).
-        (q ≤ length js) × ((ns : List motion-Motion) → Apart (drop q js) pace (drop q ms) ns → Apart js pace ms (out ++ ns)) in
+        (q ≤ length js) × ((ns : List motion-Motion) → Apart (drop q js) pace (drop q ms) ns → Apart js pace ms (out ++ ns))
+        × Timed-before js pace q in
     subst (λ q. Done q k.if-single.out) (sym next)
       (inside, λ ns h.
         subst (λ xs. Apart js pace ms xs) (sym (ap (λ out. out ++ ns) pushed.2 ∙ append_assoc k.loop-i.out [ n ] ns))
           (inv.1 (n ∷ ns)
             (subst₂ (λ xs ys. Apart xs pace ys (n ∷ ns)) (sym (drop-at js i j k.element-joints.is)) (sym (drop-at ms i m.0 m.1))
-              (pushed.1, h))))
+              (pushed.1, h)))
+      , λ n x before at is.
+        let cases : (n < i) ⊎ (n ≡ i) = omega in
+        elim cases [
+          | inl less ↦ inv.2 n x less at is
+          | inr same ↦
+            let here = some-injective _ _ (sym k.element-joints.is ∙ ap (get_elem? js) (sym same) ∙ at) in
+            elim pushed.1 [
+              | inl own ↦ (pushed.0, subst (λ x. Timed x.input pace (Ok pushed.0)) here own.1)
+              | inr other ↦ absurd (false≢true (sym other.0 ∙ ap single here ∙ is))
+            ]
+        ])
 
 pub timing-apart-returns {𝓁} : timing-apart-returns-goal {𝓁}
 timing-apart-returns k =
