@@ -1,0 +1,103 @@
+-- A joint whose limits differ by direction, with the others of a group: each limit holds with the room that `plan` has for it.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, false, max, true, ℕ, ◌%◌, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌+◌ as ◌+ₙ◌
+from Rattle.any_joints.types use Jerky, Level, Mix, Plain, Uneven
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use Distance, inert, is-placed, JointV, MotionV, Parted, placed, Valid, Wrote
+from Rattle.group_motion.specs.Lemmas.Speed use during
+from Rattle.motion.specs use Finite, frozen, frozen-at, Limit, zero?, a-target, p-target, v-target
+from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Raise use larger-left, larger-right
+from Rattle.motion.specs.Lemmas.Sides use a-signed, low-value, lower-up, Next-to, next-to, speeds-one, speeds-up, v-signed
+from Rattle.motion.specs.Lemmas.Words use value-one, zero-word
+from Rattle.motion.specs.Lemmas.Facts use differ
+from Rattle.motion.types use input-Control, Position, Velocity
+from Rattle.motion.specs.Sides use a-low, a-most, a-sides, Among, Fair, Inside, more, Positive, Ranged, rates, Speeds-under, v-low, v-most, v-sides
+from Rattle.motion.types use input-Input
+from Rattle.shared_motion.specs use along, Between, exact, Formed, has-target, KeepsUneven, ONE, spare-of, value, whole
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The target, which is held from the end on, and the limits while the joint moves.
+abbrev pub Sided-kept : input-Input → sample-Shared → Type 0
+Sided-kept i m =
+    Formed m × (m.kind ≡ 0) × (placed i ≡ true) × (value m.vf ≡ v-target i) × (value m.af ≡ a-target i) × (value m.pf ≡ p-target i)
+    × Positive (a-sides i.limits) × Positive (v-sides i.limits)
+    × Inside (a-target i) (value (a-low i.limits)) (value (to_bits i.limits.a_max)) × Inside (v-target i) (value (v-low i.limits)) (value (to_bits i.limits.v_max))
+    × ((t : ℚ) → Q0 ≺ t → t ≺ value m.t
+        → Inside (exact m t).0 (value m.den ⊠ (a-sides i.limits).0) (value m.den ⊠ (a-sides i.limits).1)
+          × Inside (exact m t).1 (value m.den ⊠ value m.j ⊠ (v-sides i.limits).0) (value m.den ⊠ value m.j ⊠ (v-sides i.limits).1))
+
+at-place : (c : input-Control) → is-placed c ≡ true → c ≡ Position
+at-place Position h = refl
+at-place Velocity h = absurd (false≢true h)
+
+-- None of its limits is zero, and it is in position control: so it is no joint that goes on as it is.
+pub moves-on : (i : input-Input) (q : JointV) → Parted i q → inert i ≡ false
+moves-on i (Jerky q) h = absurd h
+moves-on i (Plain q) h = absurd h
+moves-on i (Uneven (d, u, b, w, f, lo, hi, n, o, j)) h =
+    let some : (x : ℕ) → Limit x → zero? x ≡ false = λ x l. differ _ _ (λ e. limit-pos x l (is-none x l e)) in
+    let at : i.control ≡ Position = at-place i.control h.1 in
+    let warm : frozen-at i.control (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max) ≡ false =
+        subst (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max) ≡ false) (sym at)
+          (grind_qf only (some _ h.3.0, some _ h.3.2.0, some _ h.3.2.2)) in
+    grind_qf only (warm, h.1)
+  where
+    is-none : (x : ℕ) → Limit x → x % 9223372036854775808 ≡ 0 → value x ≼ Q0
+    is-none x l e =
+        let low = limit-low x l in
+        let z : x ≡ 0 = omega (low, e) in
+        subst (λ y. y ≼ Q0) (sym (ap value z ∙ zero-word)) (lin tt (reify atom) unfold follows in tt)
+
+pub sided-written : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → to_bits i.current.v <ₙ 2 ^ 64 → to_bits i.current.a <ₙ 2 ^ 64
+    → Parted i q → Wrote i t q p m → Sided-kept i m
+sided-written i t (Jerky q) p m sv sa h g = absurd h
+sided-written i t (Plain q) p m sv sa h g = absurd h
+sided-written i t (Uneven q) (Level p) m sv sa h g = absurd g
+sided-written i t (Uneven (d, u, b, w, f, lo, hi, n, o, j)) (Mix (c, part, low, high)) m sv sa h g =
+    let ranged = h.3 in
+    let fair = h.4 in
+    let s = h.9.0 in
+    let under = h.9.1 in
+    let near : Next-to i s = next-to i s ranged under in
+    let A = a-most i.limits in
+    let V = v-most i.limits in
+    let A0 : Q0 ≼ A = lin (larger-left (value (to_bits i.limits.a_max)) (value (a-low i.limits)) & ranged.2.0.0) (reify atom) unfold follows in tt in
+    let V0 : Q0 ≼ V = lin (larger-left (value (to_bits i.limits.v_max)) (value (v-low i.limits)) & ranged.0.0) (reify atom) unfold follows in tt in
+    let av = larger-left (value (to_bits i.limits.a_max)) (value (a-low i.limits)) in
+    let vv = larger-left (value (to_bits i.limits.v_max)) (value (v-low i.limits)) in
+    let vl = larger-right (value (to_bits i.limits.v_max)) (value (v-low i.limits)) in
+    let ups = speeds-up i s sv ranged under in
+    let rate-low = lower-up (to_bits i.current.a) (a-low i.limits) (max (to_bits i.limits.a_max) (a-low i.limits)) sa (limit-low _ ranged.2.1) in
+    let lo-is : value lo ≡ qneg (value s.0) = ap value h.9.2 ∙ low-value s.0 ups.0.1 in
+    let hi-is : value hi ≡ value s.1 = ap value h.9.3 in
+    let n-is : value n ≡ qneg (value (rates i).0) = ap value h.10 ∙ low-value (rates i).0 rate-low.1 in
+    let o-is : value o ≡ value (rates i).1 = ap value h.11 in
+    let form = g.2 in
+    let j0 : Q0 ≼ value m.j = total _ _ form.8 in
+    let den : value m.den ≡ 1 // 1 = ap value g.0.5.6 ∙ value-one in
+    let keep = g.1.0 in
+    (form, g.0.0, h.1, ap value (g.0.4.4 ∙ h.7), ap value (g.0.4.5 ∙ h.8), ap value g.0.4.3,
+     a-signed i.limits ranged.2.0 ranged.2.1, v-signed i.limits ranged.0 ranged.1,
+     (fair.0.1.0, fair.0.1.1), (fair.0.0.0, fair.0.0.1),
+     λ t t0 t1.
+       let s0 : Q0 ≼ value m.j ⊠ t = lin (j0 ✕ total _ _ t0) (reify atom) unfold follows in tt in
+       let s1 : value m.j ⊠ t ≼ whole m = lin (j0 ✕ total _ _ t1) (reify atom) unfold follows in tt in
+       let k = keep (value m.j ⊠ t) s0 s1 in
+       let ka = subst (λ x. Between x (value o) (along m (value m.j ⊠ t)).0) n-is k.0 in
+       let ka' = subst (λ x. Between (qneg (value (rates i).0)) x (along m (value m.j ⊠ t)).0) o-is ka in
+       let kv = subst (λ x. Between (value m.j ⊠ (x ⊞ spare-of x)) (value m.j ⊠ (value hi ⊞ spare-of (value hi))) (along m (value m.j ⊠ t)).1) lo-is k.1 in
+       let kv' = subst (λ x. Between (value m.j ⊠ (qneg (value s.0) ⊞ spare-of (qneg (value s.0)))) (value m.j ⊠ (x ⊞ spare-of x)) (along m (value m.j ⊠ t)).1) hi-is kv in
+       let up : value s.1 ⊞ spare-of (value s.1) ≼ (v-sides i.limits).1 = lin (near.3 & vv & V0) (reify atom) unfold follows in tt in
+       let down : value s.0 ⊞ spare-of (value s.0) ≼ (v-sides i.limits).0 = lin (near.2 & vl & V0) (reify atom) unfold follows in tt in
+       subst (λ x. Inside x.0 (value m.den ⊠ (a-sides i.limits).0) (value m.den ⊠ (a-sides i.limits).1)
+                × Inside x.1 (value m.den ⊠ value m.j ⊠ (v-sides i.limits).0) (value m.den ⊠ value m.j ⊠ (v-sides i.limits).1)) (sym (during m t t0 t1))
+         (subst (λ e. Inside (along m (value m.j ⊠ t)).0 (e ⊠ (a-sides i.limits).0) (e ⊠ (a-sides i.limits).1)
+                × Inside (along m (value m.j ⊠ t)).1 (e ⊠ value m.j ⊠ (v-sides i.limits).0) (e ⊠ value m.j ⊠ (v-sides i.limits).1)) (sym den)
+           ((lin (ka'.0 & near.0 & A0) (reify atom) unfold follows in tt, lin (ka'.1 & near.1 & A0) (reify atom) unfold follows in tt),
+            (lin (kv'.0 & j0 ✕ down) (reify atom) unfold follows in tt, lin (kv'.1 & j0 ✕ up) (reify atom) unfold follows in tt))))

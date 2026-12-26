@@ -20,6 +20,7 @@ from Rattle.motion.types use
 from Rattle.motion.specs.Lemmas.Facts use leb_yes, not_false, of_path, which
 from Rattle.motion.specs.Lemmas.Limits use cancel, limit-finite, limit-low, limit-pos, twice-pos
 from Rattle.motion.specs.Lemmas.Raise use a-even, larger-left, larger-right, loose-jerks, matches-low, stops-some
+from Rattle.motion.specs.Lemmas.Sides use a-signed, cleared-most, larger-floor, low-value, lower-most, lower-up, max-top, part-of, speeds-one, speeds-up, trans, upper-most, upper-up, v-signed
 from Rattle.motion.specs.Lemmas.Words use close, either, mag-neg, mag-pos, mono, negated, nonneg, zero-word
 from Rattle.motion.crate.proofs.General use along-map, same
 from Rattle.motion.crate.proofs.Jerk use ramp-first
@@ -42,101 +43,7 @@ from std.Bool use false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
-trans : {a b c : ℕ} → a ≤ b → b ≤ c → a ≤ c
-trans h g = omega only (h, g)
-
--- ---- The limits that apply.
-
--- What easing does: the limit itself, or a state that is past it by little.
-pub eased-is : (x a m : ℕ) → (eased x a m ≡ a) ⊎ ((a < x) × (eased x a m ≡ x) × (value x ⊠ (1000000000000 // (2 ^ 0)) ≼ value a ⊠ (1000000000000 // (2 ^ 0)) ⊞ value m))
-eased-is x a m = elim (which (leb x a)) [
-    | inl le ↦ inl (ap (λ b. cond b a (cond (leq (value x ⊠ (1000000000000 // (2 ^ 0))) (value a ⊠ (1000000000000 // (2 ^ 0)) ⊞ value m)) x a)) le)
-    | inr gt ↦
-      let past : a < x = grind_qf only (gt) in
-      let is = ap (λ b. cond b a (cond (leq (value x ⊠ (1000000000000 // (2 ^ 0))) (value a ⊠ (1000000000000 // (2 ^ 0)) ⊞ value m)) x a)) gt in
-      elim (which (leq (value x ⊠ (1000000000000 // (2 ^ 0))) (value a ⊠ (1000000000000 // (2 ^ 0)) ⊞ value m))) [
-        | inl near ↦ inr (past, is ∙ ap (λ b. cond b x a) near, leb→≤ _ _ (of_path _ near))
-        | inr far ↦ inl (is ∙ ap (λ b. cond b x a) far)
-      ]
-  ]
-
-pub eased-up : (x a m : ℕ) → x < 2 ^ 63 → a < 2 ^ 63 → (a ≤ eased x a m) × (eased x a m < 2 ^ 63)
-eased-up x a m sx sa = elim (eased-is x a m) [
-    | inl is ↦ (omega only is, omega only (is, sa))
-    | inr h ↦ let e = h.1 in let p = h.0 in (omega only (e, p), omega only (e, sx))
-  ]
-
-pub upper-up : (x h m : ℕ) → h < 2 ^ 63 → (h ≤ upper x h m) × (upper x h m < 2 ^ 63)
-upper-up x h m sh = elim (which (ltb x sign-bit)) [
-    | inl yes' ↦
-      let is = ap (λ b. cond b (eased x h m) h) yes' in
-      let e = eased-up x h m (grind_qf only (yes')) sh in
-      let e0 = e.0 in let e1 = e.1 in
-      (omega only (is, e0), omega only (is, e1))
-    | inr no' ↦ let is = ap (λ b. cond b (eased x h m) h) no' in (omega only is, omega only (is, sh))
-  ]
-
-pub lower-up : (x l m : ℕ) → x < 2 ^ 64 → l < 2 ^ 63 → (l ≤ lower x l m) × (lower x l m < 2 ^ 63)
-lower-up x l m sx sl = elim (which (ltb x sign-bit)) [
-    | inl yes' ↦ let is = ap (λ b. cond b l (eased (x - sign-bit) l m)) yes' in (omega only is, omega only (is, sl))
-    | inr no' ↦
-      let is = ap (λ b. cond b l (eased (x - sign-bit) l m)) no' in
-      let e = eased-up (x - sign-bit) l m (omega only sx) sl in
-      let e0 = e.0 in let e1 = e.1 in
-      (omega only (is, e0), omega only (is, e1))
-  ]
-
-pub cleared-up : (t y : ℚ) (a m cur r : ℕ) → Q0 ≺ y → cur < 2 ^ 63 → Cleared t y a m cur r → (cur ≤ r) × (r < 2 ^ 63)
-cleared-up t y a m cur r pos small (inr h) = let is = h.1 in (omega only is, omega only (is, small))
-cleared-up t y a m cur r pos small' (inl h) =
-    let r-small = h.1 in
-    elim (either cur r) [
-      | inl le ↦ (le, r-small)
-      | inr lt ↦
-        let below = mono r cur (omega only lt) small' in
-        let y0 = total y Q0 pos in
-        let g : Q0 ≼ value cur ⊟ value r = lin below (reify atom) unfold follows in tt in
-        absurd (h.0.0 (lin (h.3 & g ✕ y0) (reify atom) unfold follows in tt))
-    ]
-
-cleared-one : (t y : ℚ) (a m cur r r' : ℕ) → Q0 ≺ y → Cleared t y a m cur r → Cleared t y a m cur r' → r ≡ r'
-cleared-one t y a m cur r r' pos (inr h) (inr g) = h.1 ∙ sym g.1
-cleared-one t y a m cur r r' pos (inl h) (inr g) = absurd (g.0 h.0)
-cleared-one t y a m cur r r' pos (inr h) (inl g) = absurd (h.0 g.0)
-cleared-one t y a m cur r r' pos (inl h) (inl g) =
-    elim (either r r') [
-      | inl le ↦ elim (either r' r) [ inl ge ↦ omega only (le, ge) | inr lt ↦ absurd (apart r r' lt g.1 h.3 g.4) ]
-      | inr lt ↦ absurd (apart r' r lt h.1 g.3 h.4)
-    ]
-  where
-    apart : (r r' : ℕ) → r < r' → r' < 2 ^ 63 → t ≼ value r ⊠ y → value (r' - 1) ⊠ y ≺ t → ⊥
-    apart r r' lt small fits next =
-        let le = mono r (r' - 1) (omega only lt) (omega only small) in
-        let y0 = total y Q0 pos in
-        let g : Q0 ≼ value (r' - 1) ⊟ value r = lin le (reify atom) unfold follows in tt in
-        next (lin (fits & g ✕ y0) (reify atom) unfold follows in tt)
-
--- The speed limits that apply are at least the given ones that are eased for the speed alone.
-pub speeds-up : (i : input-Input) (s : ℕ × ℕ) → to_bits i.current.v < 2 ^ 64 → Ranged i → Speeds-under i s
-    → let h = to_bits i.limits.v_max in let l = v-low i.limits in let v0 = to_bits i.current.v in
-      ((lower v0 l (max h l) ≤ s.0) × (s.0 < 2 ^ 63)) × ((upper v0 h (max h l) ≤ s.1) × (s.1 < 2 ^ 63))
-speeds-up i s small ranged h =
-    let y = twice-pos _ ranged.2.2 in
-    (cleared-up _ _ _ _ _ _ y (lower-up (to_bits i.current.v) (v-low i.limits) (max (to_bits i.limits.v_max) (v-low i.limits)) small (limit-low _ ranged.1)).1 h.0,
-     cleared-up _ _ _ _ _ _ y (upper-up (to_bits i.current.v) (to_bits i.limits.v_max) (max (to_bits i.limits.v_max) (v-low i.limits)) (limit-low _ ranged.0)).1 h.1)
-
-pub speeds-one : (i : input-Input) (s s' : ℕ × ℕ) → Ranged i → Speeds-under i s → Speeds-under i s' → s ≡ s'
-speeds-one i s s' ranged h g =
-    let y = twice-pos _ ranged.2.2 in
-    let a = cleared-one _ _ _ _ _ _ _ y h.0 g.0 in
-    let b = cleared-one _ _ _ _ _ _ _ y h.1 g.1 in
-    λ n. (a n, b n)
-
 -- ---- The rules, and what the solvers ask.
-
--- The word of a lower limit of the size l.
-pub low-value : (l : ℕ) → l < 2 ^ 63 → value (l + sign-bit) ≡ qneg (value l)
-low-value l h = negated l h
 
 to-lower : (l : ℕ) → Limit l → D.Lower (l + sign-bit)
 to-lower l h =
@@ -372,51 +279,6 @@ sided-tells Velocity i (Err NoMotion) fit h = absurd h.lower
 sided-tells Velocity i (Err Unbounded) fit h = absurd h.lower
 sided-tells Velocity i (Err LimitRange) fit h = absurd h.lower
 
--- ---- The limits that apply are past those given by a part of the larger one.
-
-abbrev part-of : ℚ → ℚ
-part-of w = w ⊠ (1 // (10 ^ 12))
-
-max-top : (h l : ℕ) (B : ℚ) → value h ≼ B → value l ≼ B → value (max h l) ≼ B
-max-top h l B a b = elim (either h l) [
-    | inl le ↦ let m : max h l ≡ l = omega only le in subst (λ n. value n ≼ B) (sym m) b
-    | inr lt ↦ let m : max h l ≡ h = omega only lt in subst (λ n. value n ≼ B) (sym m) a
-  ]
-
-eased-most : (x a m : ℕ) (B : ℚ) → Q0 ≼ B → value m ≼ B → value (eased x a m) ≼ value a ⊞ part-of B
-eased-most x a m B B0 top = elim (eased-is x a m) [
-    | inl is ↦ subst (λ n. value n ≼ value a ⊞ part-of B) (sym is) (lin B0 (reify atom) unfold follows in tt)
-    | inr h ↦ subst (λ n. value n ≼ value a ⊞ part-of B) (sym h.1) (lin (h.2 & top) (reify atom) unfold follows in tt)
-  ]
-
-upper-most : (x h m : ℕ) (B : ℚ) → Q0 ≼ B → value m ≼ B → value (upper x h m) ≼ value h ⊞ part-of B
-upper-most x h m B B0 top = elim (which (ltb x sign-bit)) [
-    | inl yes' ↦ subst (λ n. value n ≼ value h ⊞ part-of B) (sym (ap (λ b. cond b (eased x h m) h) yes')) (eased-most x h m B B0 top)
-    | inr no' ↦ subst (λ n. value n ≼ value h ⊞ part-of B) (sym (ap (λ b. cond b (eased x h m) h) no')) (lin B0 (reify atom) unfold follows in tt)
-  ]
-
-lower-most : (x l m : ℕ) (B : ℚ) → Q0 ≼ B → value m ≼ B → value (lower x l m) ≼ value l ⊞ part-of B
-lower-most x l m B B0 top = elim (which (ltb x sign-bit)) [
-    | inl yes' ↦ subst (λ n. value n ≼ value l ⊞ part-of B) (sym (ap (λ b. cond b l (eased (x - sign-bit) l m)) yes')) (lin B0 (reify atom) unfold follows in tt)
-    | inr no' ↦ subst (λ n. value n ≼ value l ⊞ part-of B) (sym (ap (λ b. cond b l (eased (x - sign-bit) l m)) no')) (eased-most (x - sign-bit) l m B B0 top)
-  ]
-
--- Rounding the speed up to a word adds a unit in the last place.
-cleared-most : (t y : ℚ) (a m cur r : ℕ) (B : ℚ) → Q0 ≺ y → 4722366482869645 // 4722366482869645213696 ≼ B → value m ≼ B → value a ≼ B
-    → value cur ≼ value a ⊞ part-of B → Cleared t y a m cur r → value r ≼ value a ⊞ (2 // 1) ⊠ part-of B
-cleared-most t y a m cur r B pos floor' top high near (inr h) =
-    subst (λ n. value n ≼ value a ⊞ (2 // 1) ⊠ part-of B) (sym h.1) (lin (near & floor') (reify atom) unfold follows in tt)
-cleared-most t y a m cur r B pos floor' top high near (inl h) =
-    let r0 = h.2 in
-    let small = h.1 in
-    let y0 = total y Q0 pos in
-    let wide : Q0 ≼ B ⊟ value m = lin top (reify atom) unfold follows in tt in
-    let below : value (r - 1) ⊠ y ≼ t = total _ _ h.4 in
-    let less = cancel (value (r - 1)) (value a ⊞ part-of B) y pos (lin (below & h.0.1 & y0 ✕ wide) (reify atom) unfold follows in tt) in
-    let back : (r - 1) + 1 ≡ r = omega only r0 in
-    let step = subst (λ n. value n ≼ value (r - 1) ⊞ value (r - 1) ⊠ (1 // (2 ^ 52)) ⊞ 1 // (2 ^ 1074)) back (close (r - 1) (omega only (small, r0))) in
-    lin (step & less & floor' & high) (reify atom) unfold follows in tt
-
 -- The bound that `Always` names for the acceleration, and what is below it.
 abbrev Topped : input-Input → ℚ → Type 0
 Topped i B =
@@ -447,23 +309,6 @@ rated : (i : input-Input) (tr : sample-Trajectory) (B : ℚ) → Topped i B → 
 rated i tr B top B0 b =
     subst (Accelerates tr) (sym top.3)
       (both-rates tr _ _ _ b (lin top.0 (reify atom) unfold follows in tt) (lin top.1 (reify atom) unfold follows in tt))
-
-larger-floor : (h l : ℕ) → Limit h → 4722366482869645 // 4722366482869645213696 ≼ larger (value h) (value l)
-larger-floor h l lh = let up = larger-left (value h) (value l) in lin (lh.0 & up) (reify atom) unfold follows in tt
-
-a-signed : (l : input-Limits) → Limit (to_bits l.a_max) → Limit (a-low l) → Positive (a-sides l)
-a-signed l h n =
-    let a = total _ _ (limit-pos _ h) in
-    let b = total _ _ (limit-pos _ n) in
-    let up = larger-left (value (to_bits l.a_max)) (value (a-low l)) in
-    (lin (a & b & up) (reify atom) unfold follows in tt, lin (a & up) (reify atom) unfold follows in tt)
-
-v-signed : (l : input-Limits) → Limit (to_bits l.v_max) → Limit (v-low l) → Positive (v-sides l)
-v-signed l h n =
-    let a = total _ _ (limit-pos _ h) in
-    let b = total _ _ (limit-pos _ n) in
-    let up = larger-left (value (to_bits l.v_max)) (value (v-low l)) in
-    (lin (a & b & up) (reify atom) unfold follows in tt, lin (a & up) (reify atom) unfold follows in tt)
 
 turned-safe : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ true → i.control ≡ Velocity → Fit i → VelocitySided i (Ok tr)
     → Always i tr × Within-sides i tr

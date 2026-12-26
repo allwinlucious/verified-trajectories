@@ -5,18 +5,20 @@ from RattleGenerated.Prelude use Bool, List, None, Ok, Some, [], cond, eqb, fals
 from RattleFloats.Ieee use binary64, Float
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
-from Rattle.any_joints.types use Jerky, Level, Mix, Plain
+from Rattle.any_joints.types use Jerky, Level, Mix, Plain, Uneven
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.group_motion.specs use
-    AllOn, Arranged, Arrives, Asked, Asks, Coasted, Coasting, Found, inert, full, last, leaping, On-time, opened-pull, Wrote, bare, cap, copied, den, far, marked, flip, given, inputs, JointV, key, leads, Least, Limited, MotionV, num, OnLine, opened, others, part, placed, Posed, stood, scaled, Share, start,
+    AllOn, Arranged, Balanced, Arrives, Asked, Asks, Coasted, Coasting, Found, inert, full, last, leaping, On-time, opened-pull, Wrote, bare, cap, copied, den, far, marked, flip, given, inputs, JointV, key, leads, Least, Limited, MotionV, num, OnLine, opened, others, part, Parted, placed, Posed, stood, scaled, Share, start,
     Together, Valid, way, head-or, tail, Problem, woven, Writes, Written
 from Rattle.group_motion.specs.Lemmas.Drawn use Drawn, draws, drawn, top
 from Rattle.group_motion.specs.Lemmas.Full use drawn-on, far-finite, far-low, filled, full-low, full-opened, full-same, pull-opened, sped-on, sped-to, word-bits
 from Rattle.group_motion.specs.Lemmas.Coast use Bar, ceiling-bar, drawn-coasted, limit-bar, near-size, served-bar, served-low, serves-pull, serves-speed, size-bare, sped-coasted
 from Rattle.unlimited.specs use ceiling
 from Rattle.group_motion.specs.Lemmas.Speed use aims, during, most, Sped, sped, wide, written-formed
+from Rattle.group_motion.specs.Lemmas.Sided use moves-on, Sided-kept, sided-written
+from Rattle.motion.specs.Sides use sided
 from Rattle.group_motion.types use AtLeast, Cycles, Fastest, group-Pace, group-Plan, line-Member
-from Rattle.motion.specs use infinity, over, overflow, Rounded, Toward, Zero, mag
+from Rattle.motion.specs use infinity, over, overflow, Rounded, Toward, Zero, mag, zero?
 from Rattle.motion.specs.Lemmas.Facts use leb_no
 from Rattle.motion.specs.Lemmas.FiniteWords use limit-room, size-finite
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos, limit-low
@@ -110,6 +112,7 @@ abbrev pub Fine : input-Input → Type 0
 Fine i = Finite (to_bits i.current.p) × Finite (to_bits i.current.v) × Finite (to_bits i.target.v) × Finite (start i) × Finite (to_bits i.target.a)
 
 pub fine : (i : input-Input) (q : JointV) → Posed i q → Valid q → Fine i
+fine i (Uneven q) h ok = absurd h
 fine i (Jerky (d, u, b, w, f, v, a, j)) h ok =
     (h.0, subst Finite h.6 ok.1, subst Finite h.8 ok.3, subst Finite (h.7 ∙ sym (start-some i h.2)) ok.2, subst Finite h.9 ok.4)
 fine i (Plain (true, p, q, u, w, m, r)) (fin, un, u0, w0, m0, inl h) ok =
@@ -123,6 +126,7 @@ fine i (Plain (false, p, q, u, w, m, r)) (fin, inr h) ok =
 
 -- The speed limit of a joint in position control is in the accepted range.
 pub speed-limit : (i : input-Input) (q : JointV) → placed i ≡ true → Posed i q → Limit (to_bits i.limits.v_max)
+speed-limit i (Uneven q) at h = absurd h
 speed-limit i (Jerky (d, u, b, w, f, v, a, j)) at h = h.4
 speed-limit i (Plain (true, p, q, u, w, m, r)) at (fin, un, u0, w0, m0, inl h) = absurd (false≢true (sym h.0 ∙ at))
 speed-limit i (Plain (true, p, q, u, w, m, r)) at (fin, un, u0, w0, m0, inr h) = h.4
@@ -190,6 +194,8 @@ follower-limit l n d a w fin l0 dp (inr (_, some, (Some x, h, e))) up lw =
 
 -- The answer for a joint is its own motion, in its own units.
 itself : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (g : sample-Shared) → Wrote i t q p g → Itself g
+itself i t (Uneven (d, u, b, w, f, lo, hi, n, p, j)) (Mix (c, x, low, high)) g h = h.0.5
+itself i t (Uneven q) (Level x) g h = absurd h
 itself i t (Jerky (d, u, b, w, f, v, a, j)) (Mix (c, x, low, high)) g h = h.0.5
 itself i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) g h = absurd h
 itself i t (Plain (true, p, q, u, w, l, r)) (Level x) g h = pick (placed i) h
@@ -230,11 +236,18 @@ Smooth i m = m.kind ≡ 4 → (to_bits i.limits.a_max ≡ infinity) × (to_bits 
 abbrev pub Kept : input-Input → sample-Shared → Type 0
 Kept i m = Bounded i m × Smooth i m
 
+-- For limits that differ by direction each has its own bound.
+abbrev pub Held-as : Bool → input-Input → sample-Shared → Type 0
+Held-as b i m = cond b (Sided-kept i m) (Kept i m)
+
+abbrev pub Held : input-Input → sample-Shared → Type 0
+Held i m = Held-as (sided i) i m
+
 abbrev pub All-kept : List line-Member → List sample-Shared → Type 0
 All-kept [] [] = ⊤
 All-kept [] (g ∷ gs) = ⊥
 All-kept (m ∷ ms) [] = ⊥
-All-kept (m ∷ ms) (g ∷ gs) = Kept m.input g × All-kept ms gs
+All-kept (m ∷ ms) (g ∷ gs) = Held m.input g × All-kept ms gs
 
 -- The words that floats are kept in.
 abbrev pub Small : input-Input → Type 0
@@ -333,6 +346,7 @@ copied-drawn c r r' i g same nw ones aim less dr =
 
 -- The acceleration limit that the solvers got, if there is one, is in the accepted range.
 pull-limit : (i : input-Input) (q : JointV) → Posed i q → Valid q → Limit (to_bits i.limits.a_max) ⊎ (to_bits i.limits.a_max ≡ infinity)
+pull-limit i (Uneven q) h ok = absurd h
 pull-limit i (Jerky (d, u, b, w, f, v, a, j)) h ok = inl h.5
 pull-limit i (Plain (true, p, q, u, w, m, r)) (fin, un, u0, w0, m0, inl h) ok = inl (subst Limit h.3 ok.2)
 pull-limit i (Plain (true, p, q, u, w, m, r)) (fin, un, u0, w0, m0, inr h) ok = inr h.0.1
@@ -376,8 +390,12 @@ higher x a b s le = wide _ _ _ s (lin le (reify atom) unfold follows in tt)
 from-one : (x a : ℚ) → Q0 ≼ a → Size x (over 1 (10 ^ 12) a) → Size x (over 14 (10 ^ 13) a)
 from-one x a a0 s = wide _ _ _ s (lin a0 (reify atom) unfold follows in tt)
 
-pub bars : (i : input-Input) (q : JointV) → Small i → Asked i q → Valid q → Bars i × Fine i
-bars i q s h ok = pick (inert i) h
+-- The question of a joint whose limits are the same in both directions.
+pub evenly : (i : input-Input) (q : JointV) → sided i ≡ false → Asked i q → cond (inert i) (Coasting i q) (Posed (stood i) q)
+evenly i q even h = subst (λ c. cond c (Parted i q) (cond (inert i) (Coasting i q) (Posed (stood i) q))) even h
+
+pub bars : (i : input-Input) (q : JointV) → sided i ≡ false → Small i → Asked i q → Valid q → Bars i × Fine i
+bars i q even s h ok = pick (inert i) (evenly i q even h)
   where
     v : Float
     v = i.limits.v_max
@@ -433,12 +451,12 @@ abbrev pub Timed : ℕ → input-Input → Type 1
 Timed t i = inert i ≡ true → Arrives t i
 
 -- Its motion under the limits that the solvers get.
-kept-filled : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (g : sample-Shared) → Small i → t ≤ₙ last → Timed t i → Asked i q → Valid q → Written i t q p g
+kept-filled : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (g : sample-Shared) → sided i ≡ false → Small i → t ≤ₙ last → Timed t i → Asked i q → Valid q → Written i t q p g
     → Bounded (filled i) g × Itself g
-kept-filled t i q p g s small on h ok w = pick (inert i) refl h w
+kept-filled t i q p g even s small on h ok w = pick (inert i) refl (evenly i q even h) w
   where
     B : Bars i × Fine i
-    B = bars i q s h ok
+    B = bars i q even s h ok
     pick : (b : Bool) → inert i ≡ b → cond b (Coasting i q) (Posed (stood i) q) → cond b (Coasted i t g) (Wrote i t q p g) → Bounded (filled i) g × Itself g
     pick true e h c =
         let fit : start i <ₙ 2 ^ 64 = either-way (λ x. x <ₙ 2 ^ 64) (infinite-pull i) _ _ zero-is.1 s.1 in
@@ -451,8 +469,8 @@ kept-filled t i q p g s small on h ok w = pick (inert i) refl h w
           drawn (stood i) t q p g (value (to_bits (full i.limits.a_max))) (B.0.1.0.0, raw-below (infinite-pull i) i.limits.a_max) s.1 s.3 h ok w),
          itself (stood i) t q p g w)
 
-smooth-one : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (g : sample-Shared) → Asked i q → Written i t q p g → Smooth i g
-smooth-one t i q p g h w four = pick (inert i) h w
+smooth-one : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (g : sample-Shared) → sided i ≡ false → Asked i q → Written i t q p g → Smooth i g
+smooth-one t i q p g even h w four = pick (inert i) (evenly i q even h) w
   where
     no-four : (n : ℕ) → n ≤ₙ 3 → g.kind ≡ n → ⊥
     no-four n small e = absurd (omega (small, e, four))
@@ -461,6 +479,7 @@ smooth-one t i q p g h w four = pick (inert i) h w
     raw true e a j = (a, j)
     raw false e a j = absurd (false≢true (sym e ∙ grind (j)))
     jumping : (q : JointV) → Posed (stood i) q → Wrote (stood i) t q p g → (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity)
+    jumping (Uneven q) h wr = absurd h
     jumping (Jerky (d, u, b, w, f, v, a, j)) h wr = mix p wr
       where
         mix : (p : MotionV) → Wrote (stood i) t (Jerky (d, u, b, w, f, v, a, j)) p g → (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity)
@@ -492,10 +511,20 @@ smooth-one t i q p g h w four = pick (inert i) h w
     pick true h c = absurd (no-four g.kind c.3.1 refl)
     pick false h w = jumping q h w
 
-pub kept-one : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (g : sample-Shared) → Small i → t ≤ₙ last → Timed t i → Asked i q → Valid q → Written i t q p g → Kept i g
-kept-one t i q p g s small on h ok w =
-    let k = (kept-filled t i q p g s small on h ok w).0 in
-    ((k.0, (λ at. sped-on i g (k.1 at)), drawn-on i g (total _ _ k.0.9) k.2), smooth-one t i q p g h w)
+kept-even : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (g : sample-Shared) → sided i ≡ false → Small i → t ≤ₙ last → Timed t i → Asked i q → Valid q → Written i t q p g
+    → Kept i g
+kept-even t i q p g even s small on h ok w =
+    let k = (kept-filled t i q p g even s small on h ok w).0 in
+    ((k.0, (λ at. sped-on i g (k.1 at)), drawn-on i g (total _ _ k.0.9) k.2), smooth-one t i q p g even h w)
+
+pub kept-one : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (g : sample-Shared) → Small i → t ≤ₙ last → Timed t i → Asked i q → Valid q → Written i t q p g → Held i g
+kept-one t i q p g s small on h ok w = pick (sided i) refl
+  where
+    pick : (b : Bool) → sided i ≡ b → Held-as b i g
+    pick true uneven =
+        let parted = subst (λ c. cond c (Parted i q) (cond (inert i) (Coasting i q) (Posed (stood i) q))) uneven h in
+        sided-written i t q p g s.0 s.1 parted (subst (λ b. cond b (Coasted i t g) (Wrote i t q p g)) (moves-on i q parted) w)
+    pick false even = kept-even t i q p g even s small on h ok w
 
 abbrev pub All-timed : ℕ → List input-Input → Type 1
 All-timed t is = (n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → Timed t i
@@ -525,14 +554,14 @@ asking-at (x ∷ ms) (q ∷ qs) s h (suc n) m at = asking-at ms qs s.1 h.1 n m a
 -- The motions of the joints off the line, in order, keep to the limits of these joints.
 abbrev pub Head-kept : line-Member → List sample-Shared → Type 0
 Head-kept m [] = ⊥
-Head-kept m (g ∷ gs) = Kept m.input g
+Head-kept m (g ∷ gs) = Held m.input g
 
 abbrev pub Others-kept : List line-Member → List sample-Shared → Type 0
 Others-kept [] gs = ⊤
 Others-kept (m ∷ ms) gs = cond m.line (Others-kept ms gs) (Head-kept m gs × Others-kept ms (tail gs))
 
 pub kept-woven : (c : ℕ) (r : input-Input) (g : sample-Shared) (ms : List line-Member) (gs : List sample-Shared)
-    → ((n : ℕ) (m : line-Member) → get_elem? ms n ≡ Some m → m.line ≡ true → Kept m.input (copied c r m.input g)) → Others-kept ms gs → All-kept ms (woven c r g ms gs)
+    → ((n : ℕ) (m : line-Member) → get_elem? ms n ≡ Some m → m.line ≡ true → Held m.input (copied c r m.input g)) → Others-kept ms gs → All-kept ms (woven c r g ms gs)
 kept-woven c r g [] gs on off = tt
 kept-woven c r g (m ∷ ms) gs on off = go (λ gs off. kept-woven c r g ms gs (λ n x at is. on (suc n) x at is) off) m.line refl gs off
   where
@@ -581,31 +610,51 @@ held-pull a j small-a small-j ea ej = go (eqb j infinity) refl (eqb a infinity) 
     go true e false f h = let is = sym (word-bits a small-a) ∙ h in absurd (false≢true (sym f ∙ grind (is)))
 
 -- Every joint on the line, with the motion of the reference at its ratio.
-pub copies-kept : (c n t v a j : ℕ) (r : line-Member) (ms : List line-Member) → get_elem? ms n ≡ Some r → r.line ≡ true → AllOn ms c r.input → Least 0 c r.input ms v → Least 1 c r.input ms a → Least 2 c r.input ms j
+-- One limit of each kind for both directions.
+scaled-even : (r : input-Input) (v a j : ℕ) → sided (scaled r v a j) ≡ false
+scaled-even r v a j =
+    let z : zero? (to_bits (from_bits 0)) ≡ true = ap zero? (word-bits 0 omega) in
+    grind_qf only (z)
+
+-- What holds for one limit in both directions is what a joint with such limits keeps.
+pub held-even : (i : input-Input) (m : sample-Shared) → sided i ≡ false → Kept i m → Held i m
+held-even i m even k = subst (λ b. Held-as b i m) (sym even) k
+
+-- A joint on the line has the same limits in both directions.
+pub level-on : (ms : List line-Member) → Balanced ms → (n : ℕ) (m : line-Member) → get_elem? ms n ≡ Some m → m.line ≡ true → sided m.input ≡ false
+level-on ms flat n m at on = pick (sided m.input) refl
+  where
+    pick : (b : Bool) → sided m.input ≡ b → b ≡ false
+    pick true e = absurd (flat n (m, at, on, e))
+    pick false e = refl
+
+pub copies-kept : (c n t v a j : ℕ) (r : line-Member) (ms : List line-Member) → Balanced ms → get_elem? ms n ≡ Some r → r.line ≡ true → AllOn ms c r.input → Least 0 c r.input ms v → Least 1 c r.input ms a → Least 2 c r.input ms j
     → All-small ms → (qs0 : List JointV) → Asks (inputs ms) qs0 → (g : sample-Shared) (q : JointV) (p : MotionV) → t ≤ₙ last
     → Timed t (scaled r.input (opened v) (opened-pull a j) j) → Asked (scaled r.input (opened v) (opened-pull a j) j) q → Valid q
     → Written (scaled r.input (opened v) (opened-pull a j) j) t q p g
-    → (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → Kept m.input (copied c r.input m.input g)
-copies-kept c n t v a j r ms at on all lv la lj s qs0 h0 g q p small time asked ok w = λ k m at' is.
+    → (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → Held m.input (copied c r.input m.input g)
+copies-kept c n t v a j r ms flat at on all lv la lj s qs0 h0 g q p small time asked ok w = λ k m at' is.
+    let even' = scaled-even r.input (opened v) (opened-pull a j) j in
+    let even = level-on ms flat k m at' is in
     let i' = scaled r.input (opened v) (opened-pull a j) j in
     let me = asking-at ms qs0 s h0 n r at in
-    let wr = words r.input me.0 (bars r.input me.1.0 me.0 me.1.1 me.1.2).1 (way-word c r.input r.input (all n r at on)) in
+    let wr = words r.input me.0 (bars r.input me.1.0 (level-on ms flat n r at on) me.0 me.1.1 me.1.2).1 (way-word c r.input r.input (all n r at on)) in
     let vi = least-small 0 c r.input ms v lv in
     let ai = least-small 1 c r.input ms a la in
     let start-small : to_bits i'.current.a <ₙ 2 ^ 64 = subst (λ x. x <ₙ 2 ^ 64) (sym (to_bits-of_bits binary64 (start r.input) wr.2.1)) wr.2.1 in
     let s' : Small i' = (me.0.0, start-small, me.0.2, me.0.3) in
-    let lead = kept-filled t i' q p g s' small time asked ok w in
-    let mine = (bars i' q s' asked ok).0 in
+    let lead = kept-filled t i' q p g even' s' small time asked ok w in
+    let mine = (bars i' q even' s' asked ok).0 in
     let ones : (g.num ≡ ONE) × (g.den ≡ ONE) = (lead.1.5, lead.1.6) in
     let it = asking-at ms qs0 s h0 k m at' in
     let o = all k m at' is in
-    let bf = bars m.input it.1.0 it.0 it.1.1 it.1.2 in
+    let bf = bars m.input it.1.0 even it.0 it.1.1 it.1.2 in
     let f = bf.1 in
     let form = copied-formed c r.input m.input g it.0 f wr o lead.0.0 in
     let d = den-word c r.input m.input wr in
     let nw = (num-word c r.input m.input (words m.input it.0 f (way-word c r.input m.input o))).1 in
     let d0 = total _ _ d.1 in
-    ((form, (λ here.
+    held-even m.input (copied c r.input m.input g) even ((form, (λ here.
       let there : placed i' ≡ true = sym o.0 ∙ here in
       let V = to_bits m.input.limits.v_max in
       let b = bf.0.0 here in
@@ -625,18 +674,18 @@ copies-kept c n t v a j r ms at on all lv la lj s qs0 h0 g q p small time asked 
       let less = follower-limit (far A) (num c r.input m.input) (den c r.input m.input) share.0 (to_bits (full (from_bits (opened-pull a j)))) (far-finite A) (far-pos A A0) d.1 share.1
           (le-trans (pull-opened a j ai) share.2) (me'.0, me'.1) in
       copied-drawn c r.input (filled i') m.input g o.0 nw ones b.2 (lin (less & d0 ✕ far-low A) (reify atom) unfold follows in tt) lead.0.2)),
-     (λ four. let e = smooth-one t i' q p g asked w four in absurd (held-pull a j ai (least-small 2 c r.input ms j lj) e.0 e.1)))
+     (λ four. let e = smooth-one t i' q p g even' asked w four in absurd (held-pull a j ai (least-small 2 c r.input ms j lj) e.0 e.1)))
 
-kept-line : (c n t v a j : ℕ) (r : line-Member) (ms : List line-Member) → get_elem? ms n ≡ Some r → r.line ≡ true → AllOn ms c r.input → Least 0 c r.input ms v → Least 1 c r.input ms a → Least 2 c r.input ms j
+kept-line : (c n t v a j : ℕ) (r : line-Member) (ms : List line-Member) → Balanced ms → get_elem? ms n ≡ Some r → r.line ≡ true → AllOn ms c r.input → Least 0 c r.input ms v → Least 1 c r.input ms a → Least 2 c r.input ms j
     → All-small ms → (qs0 : List JointV) → Asks (inputs ms) qs0
     → (g : sample-Shared) (gs : List sample-Shared) (qs : List JointV) (ps : List MotionV) → t ≤ₙ last
     → All-timed t (scaled r.input (opened v) (opened-pull a j) j ∷ others ms)
     → Asks (scaled r.input (opened v) (opened-pull a j) j ∷ others ms) qs
     → Writes t (scaled r.input (opened v) (opened-pull a j) j ∷ others ms) qs ps (g ∷ gs) → All-kept ms (woven c r.input g ms gs)
-kept-line c n t v a j r ms at on all lv la lj s qs0 h0 g gs [] ps small time h w = absurd h
-kept-line c n t v a j r ms at on all lv la lj s qs0 h0 g gs (q ∷ qs) [] small time h w = absurd w
-kept-line c n t v a j r ms at on all lv la lj s qs0 h0 g gs (q ∷ qs) (p ∷ ps) small time h w =
-    kept-woven c r.input g ms gs (copies-kept c n t v a j r ms at on all lv la lj s qs0 h0 g q p small (time nought _ refl) h.0.0 h.0.1 w.0)
+kept-line c n t v a j r ms flat at on all lv la lj s qs0 h0 g gs [] ps small time h w = absurd h
+kept-line c n t v a j r ms flat at on all lv la lj s qs0 h0 g gs (q ∷ qs) [] small time h w = absurd w
+kept-line c n t v a j r ms flat at on all lv la lj s qs0 h0 g gs (q ∷ qs) (p ∷ ps) small time h w =
+    kept-woven c r.input g ms gs (copies-kept c n t v a j r ms flat at on all lv la lj s qs0 h0 g q p small (time nought _ refl) h.0.0 h.0.1 w.0)
       (others-kept t ms s small (λ n i at. time (suc n) i at) qs ps gs h.1 w.1)
 
 -- The reference is on the line.
@@ -663,7 +712,7 @@ arranged-kept ms pace plan s (inl (few, (qs, ps, k, n, asks, found, _, writes, _
     kept-all plan.duration ms qs ps plan.motions s (found-small (inputs ms) qs pace k plan.duration n ps found) (timed plan.duration (inputs ms) on) asks writes
 arranged-kept ms pace plan s (inr (c, n, r, is, p, (g, gs, (qs, ps, k, n', asks, found, _, writes, _, on), same))) =
     subst (All-kept ms) (sym same)
-      (kept-line c n plan.duration p.4.0 p.4.1 p.4.2 r ms p.2.0.0 (lead-on _ r p.2.0.1) p.3 p.4.3 p.4.4 p.4.5 s p.1.0 p.1.1 g gs qs ps
+      (kept-line c n plan.duration p.4.0 p.4.1 p.4.2 r ms p.5 p.2.0.0 (lead-on _ r p.2.0.1) p.3 p.4.3 p.4.4 p.4.5 s p.1.0 p.1.1 g gs qs ps
         (found-small is qs pace k plan.duration n' ps found) (subst (All-timed plan.duration) p.4.6 (timed plan.duration is on))
         (subst (λ l. Asks l qs) p.4.6 asks) (subst (λ l. Writes plan.duration l qs ps (g ∷ gs)) p.4.6 writes))
 

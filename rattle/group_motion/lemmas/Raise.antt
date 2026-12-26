@@ -1,18 +1,22 @@
 -- What `raise::arrange` promises of each joint: the limits as given up to 2·10⁻¹², also where they were raised. Under limits as they stand
 -- the bound is 1.4·10⁻¹² (Follow.antt), and a raise adds less than 2.3·10⁻¹³.
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, Err, eqb, List, None, Ok, Option, Result, Some, [], false, length, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌
-from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleGenerated.Prelude use Bool, Err, eqb, List, None, Ok, Option, Result, Some, [], false, length, true, cond, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from RattleFloats.Ieee use Float
 from Rattle.any_joints.specs use JointV, Valid
-from Rattle.group_motion.specs use Arranged as Direct, stood, Asked, Asks, Refused, inputs, is-placed, placed
+from Rattle.any_joints.types use Jerky, Plain, Uneven
+from Rattle.group_motion.specs.Lemmas.Sided use Sided-kept
+from Rattle.motion.specs.Sides use sided
+from Rattle.group_motion.specs use Arranged as Direct, Coasting, inert, Parted, Posed, stood, Asked, Asks, Refused, inputs, is-placed, placed
 from Rattle.group_motion.specs.Lemmas.Follow use All-small, Small, Smooth, bars
 use Rattle.group_motion.specs.Lemmas.Follow as F
 use Rattle.group_motion.specs.Lemmas.Speed as S
 use Rattle.group_motion.specs.Lemmas.Drawn as D
 from Rattle.group_motion.specs.Raise use Arranged, Lifts, Saves, lifted-one
 from Rattle.group_motion.types use group-Pace, group-Plan, line-Error, line-Fault, line-Member, InvalidInput, Line, LimitRange, TrajectoryDuration
-from Rattle.motion.specs use a-limit, infinity, over, v-limit
+from Rattle.group_motion.specs.Lemmas.Full use word-bits
+from Rattle.motion.specs use zero?, a-limit, infinity, over, v-limit
 from Rattle.motion.specs.Lemmas.Limits use limit-pos
 from Rattle.motion.specs.Lemmas.Raise use Hairs, hairs-any, still-limited
 from Rattle.motion.specs.Raise use lift, lift-speed, lifted
@@ -51,11 +55,17 @@ Drawn i m =
 abbrev pub Kept : input-Input → sample-Shared → Type 0
 Kept i m = (Formed m × (placed i ≡ true → Sped i m) × Drawn i m) × Smooth i m
 
+abbrev pub Held-as : Bool → input-Input → sample-Shared → Type 0
+Held-as b i m = cond b (Sided-kept i m) (Kept i m)
+
+abbrev pub Held : input-Input → sample-Shared → Type 0
+Held i m = Held-as (sided i) i m
+
 abbrev pub All-kept : List line-Member → List sample-Shared → Type 0
 All-kept [] [] = ⊤
 All-kept [] (g ∷ gs) = ⊥
 All-kept (m ∷ ms) [] = ⊥
-All-kept (m ∷ ms) (g ∷ gs) = Kept m.input g × All-kept ms gs
+All-kept (m ∷ ms) (g ∷ gs) = Held m.input g × All-kept ms gs
 
 -- The limits of the joint are not negative.
 abbrev pub Bounded : input-Input → Type 0
@@ -66,7 +76,16 @@ All-bounded [] = ⊤
 All-bounded (m ∷ ms) = Bounded m.input × All-bounded ms
 
 pub bounded : (i : input-Input) (q : JointV) → Small i → Asked i q → Valid q → Bounded i
-bounded i q s h ok = let b = (bars i q s h ok).0 in ((λ at. (b.0 at).1), b.1.1)
+bounded i q s h ok = pick (sided i) refl
+  where
+    ranged : (q : JointV) → Parted i q → Bounded i
+    ranged (Jerky q) h = absurd h
+    ranged (Plain q) h = absurd h
+    ranged (Uneven (d, u, b, w, f, lo, hi, n, o, j)) h =
+        ((λ _. total _ _ (limit-pos _ h.3.0)), total _ _ (limit-pos _ h.3.2.0))
+    pick : (b : Bool) → sided i ≡ b → Bounded i
+    pick true uneven = ranged q (subst (λ c. cond c (Parted i q) (cond (inert i) (Coasting i q) (Posed (stood i) q))) uneven h)
+    pick false even = let b = (bars i q even s h ok).0 in ((λ at. (b.0 at).1), b.1.1)
 
 pub bounded-of : (ms : List line-Member) (qs : List JointV) → All-small ms → Asks (inputs ms) qs → All-bounded ms
 bounded-of [] qs s h = tt
@@ -134,7 +153,7 @@ over-to k i m small lim h =
 
 -- The same without a raise.
 over-same : (i : input-Input) (m : sample-Shared) → Bounded i → F.Kept i m → Kept i m
-over-same i m lim h =
+over-same i m lim h = 
     let A0 : Q0 ≼ a-limit i = lim.1 in
     let up : D.top i ≼ top i = lin A0 (reify atom) unfold follows in tt in
     let d0 : Q0 ≼ value m.den = total _ _ h.0.0.9 in
@@ -148,6 +167,24 @@ over-same i m lim h =
         (s.0, V0, size-up _ _ _ s.2 more, s.3, s.4, λ t t0 t1. size-up _ _ _ (s.5 t t0 t1) (times-up _ _ _ dj more))),
      (h.0.2.0, h.0.2.1, size-up _ _ _ h.0.2.2 up, h.0.2.3, λ t t0 t1. size-up _ _ _ (h.0.2.4 t t0 t1) (times-up _ _ _ d0 up))), h.1)
 
+-- For limits that differ by direction nothing is raised, and nothing added.
+held-same : (i : input-Input) (m : sample-Shared) → Bounded i → F.Held i m → Held i m
+held-same i m lim h = pick (sided i) h
+  where
+    pick : (b : Bool) → F.Held-as b i m → Held-as b i m
+    pick true k = k
+    pick false k = over-same i m lim k
+
+pub lifted-sided : (k : ℕ) (i : input-Input) → sided (lifted k i) ≡ false
+lifted-sided k i =
+    let z : zero? (to_bits (from_bits 0)) ≡ true = ap zero? (word-bits 0 omega) in
+    grind_qf only (z)
+
+held-to : (k : ℕ) (i : input-Input) (m : sample-Shared) → k ≤ₙ 1024 → Bounded i → sided i ≡ false → F.Held (lifted k i) m → Held i m
+held-to k i m small lim even h =
+    subst (λ b. Held-as b i m) (sym even)
+      (over-to k i m small lim (subst (λ b. F.Held-as b (lifted k i) m) (lifted-sided k i) h))
+
 all-over : (k : ℕ) (ms ls : List line-Member) (gs : List sample-Shared) → k ≤ₙ 1024 → All-bounded ms → Lifts k ms ls → F.All-kept ls gs → All-kept ms gs
 all-over k [] [] [] small b w h = tt
 all-over k [] [] (g ∷ gs) small b w h = absurd h
@@ -156,8 +193,8 @@ all-over k (m ∷ ms) [] gs small b w h = absurd w
 all-over k (m ∷ ms) (l ∷ ls) [] small b w h = absurd h
 all-over k (m ∷ ms) (l ∷ ls) (g ∷ gs) small b w h =
     (elim w.0 [
-       | inl up ↦ over-to k m.input g small b.0 (subst (λ x. F.Kept x.input g) up.2 h.0)
-       | inr as-was ↦ over-same m.input g b.0 (subst (λ x. F.Kept x.input g) as-was.1 h.0)
+       | inl up ↦ held-to k m.input g small b.0 up.0.0 (subst (λ x. F.Held x.input g) up.2 h.0)
+       | inr as-was ↦ held-same m.input g b.0 (subst (λ x. F.Held x.input g) as-was.1 h.0)
      ],
      all-over k ms ls gs small b.1 w.1 h.1)
 
@@ -165,7 +202,7 @@ pub all-same : (ms : List line-Member) (gs : List sample-Shared) → All-bounded
 all-same [] [] b h = tt
 all-same [] (g ∷ gs) b h = absurd h
 all-same (m ∷ ms) [] b h = absurd h
-all-same (m ∷ ms) (g ∷ gs) b h = (over-same m.input g b.0 h.0, all-same ms gs b.1 h.1)
+all-same (m ∷ ms) (g ∷ gs) b h = (held-same m.input g b.0 h.0, all-same ms gs b.1 h.1)
 
 pub lifted-small : (k : ℕ) (ms ls : List line-Member) → Lifts k ms ls → All-small ms → All-small ls
 lifted-small k [] [] w h = tt

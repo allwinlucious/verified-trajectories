@@ -9,6 +9,7 @@ use motion::axes::near;
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
 use motion::reason::check;
 use motion::sample::rounded;
+use motion::sides::sided;
 use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
 use shared_motion::sample::Shared;
 
@@ -495,6 +496,19 @@ pub struct Reference {
     pub asked: Input,
 }
 
+/// The first joint on the line whose limits differ by direction.
+#[total]
+pub fn lopsided(members: &[Member]) -> Option<usize>
+    ensures { specs.First-lopsided members.now result }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && sided(&members[i].input) { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
 /// The reference of several joints on the line, one of them `first`, or why none can lead them.
 #[total]
 pub fn reference<level l>(members: &[Member], first: usize) -> Result<Reference, Fault>
@@ -503,6 +517,9 @@ pub fn reference<level l>(members: &[Member], first: usize) -> Result<Reference,
     ensures { specs.Referred members.now result }
 {
     if let Err(i) = questions(&inputs(members)) {
+        return Err(Fault { error: Error::InvalidInput, joint: Some(i) });
+    }
+    if let Some(i) = lopsided(members) {
         return Err(Fault { error: Error::InvalidInput, joint: Some(i) });
     }
     let (some, one) = eligible(members, first);
