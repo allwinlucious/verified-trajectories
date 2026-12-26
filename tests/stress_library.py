@@ -537,6 +537,20 @@ def open_least(case):
     return least_by(lambda t: motion.compare(t, motion.real_limit()))
 
 
+def rounds_over(case):
+    """Whether these limits may be refused as too long although the least time is at most 7000 s: the row
+    `position_jerk_state` does so for a least time within a relative 2**-52 below, where its rounded phases add up to more
+    (spec/library-and-online-loop.md, "The `7000 s` bound is not sharp on one row"). Such a refusal is a duration of
+    infinity for the rule that raises limits."""
+    if extended(case):
+        return False
+    error, row, cap, top = problem(case)
+    if error is not None or row != "position_jerk_state":
+        return False
+    probe = (T_HI - ETA_STATE)/(1 + EPS_STATE)
+    return compare_position_jerk_state_time(probe, Q(case[4]) - Q(case[1]), Q(case[2]), Q(case[5]), cap, top, Q(case[9])) < 0
+
+
 SAVED = 1 + Q(1, 2**10)
 NEAR, TINY = 1 + Q(1, 10**9), Q(1, 10**300)  # room for the errors of the solvers, underflow too, where two durations are compared
 
@@ -551,7 +565,8 @@ def verdict(case, code, raw):
             most = raised(case, CAP)
             quick, slow = least(most), INF if out[3] is None else out[3]
             require(quick is not None or not contained(most), "limits raised out of their range")
-            require(quick == INF or not contained(most) or slow != INF and slow <= SAVED*quick*NEAR + TINY, "a detour that a raise saves")
+            require(quick == INF or not contained(most) or slow != INF and slow <= SAVED*quick*NEAR + TINY
+                    or out[0] == stress.check.TOO_LONG and rounds_over(most), "a detour that a raise saves")
         return out
     require(k <= CAP, "limits raised past the cap")
     require(contained(raised(case, k)), "limits raised for a start that is not within them")
@@ -559,8 +574,9 @@ def verdict(case, code, raw):
     fewer = raised(case, k - 1)
     slow, before = least(case), least(fewer) if contained(fewer) else INF
     require(slow is not None, "expected ErrorInvalidInput")
-    require(slow == INF or SAVED*out[3] <= slow*NEAR + TINY, "limits raised without need")
-    require(k == 1 or before == INF or slow != INF and SAVED*before*NEAR + TINY >= slow, "limits raised by more than it takes")
+    require(slow == INF or SAVED*out[3] <= slow*NEAR + TINY or rounds_over(case), "limits raised without need")
+    require(k == 1 or before == INF or slow != INF and SAVED*before*NEAR + TINY >= slow or contained(fewer) and rounds_over(fewer),
+            "limits raised by more than it takes")
     SEEN["raised"] += 1
     return out
 

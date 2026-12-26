@@ -225,6 +225,27 @@ class StressLibrary(unittest.TestCase):
                 self.assertFalse(model.starts_outside(case))
                 self.assertEqual(model.open_problem(case)[1][-2], 1.)
 
+    def test_a_refusal_by_rounding_below_7000_s_counts_as_too_long_for_a_raise(self):
+        """Moves with a least time within a relative 2**-52 below 7000 s, or with one raise fewer: the library refuses them
+        as too long, so a raise counts against infinity. The words are what it answers."""
+        for case, words in (
+            ((P, 0., -40.165481812685066, 0., 85052.3058901833, -40.482810096810965, 0., 75.05494850362487,
+              0.029985489210244964, 41.570099921838484),
+             (0x0, 0xc044152e820ec857, 0x0, 0x40f4c3c4e4ed1ad7, 0xc0443dccb8a3fda8, 0x0, 0x4044c8f908c3dfce, 0x0,
+              0x3f47a2e661c23432, 0x40ab4d6a153adfa8, 0x0, 0x3f47a2e661c23432, 0x40ab62947096ba39)),
+            ((P, 0., -31.6957606187033, 0., 271942.3517497014, 29.789729135974937, 0., 54.167241391144316,
+              0.037162525897272355, 0.050187958544545906),
+             (0x0, 0xc03fb21d5e2f2ce7, 0x0, 0x41109919683112e0, 0x403dca2bb04bb5f0, 0x0, 0x3fa9b23c713422de, 0x0,
+              0x3fe7b1e7ccbbfbe4, 0x40a20b76e8df9803, 0x40af8026f40d5ba0, 0x3fe7b1e7ccbbfbe4, 0x408479d6a47f756d)),
+        ):
+            with self.subTest(case=case):
+                raw = Recorded(case, 4, 0, list(words)).raw
+                self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+        near = (P, 0., -40.165481812685066, 0., 85052.3058901833, -40.482810096810965, 0., 75.05494850362487,
+                0.029985489210244964, 41.570099921838484)
+        self.assertTrue(model.rounds_over(near))
+        self.assertFalse(model.rounds_over((*near[:4], 85052., *near[5:])))   # a move well within 7000 s
+
     def test_a_move_from_rest_keeps_the_bounds_of_position(self):
         bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
         far, small = 3 + 2.0**-50 + 2.0**-51, 2.0**-65
