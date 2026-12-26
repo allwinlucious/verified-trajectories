@@ -12,6 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || { sed -n '2,10p' "$0"; exit 1; }
 demo() { docker compose -f examples/docker-compose.yml run --rm -T "$@"; }
+docker compose -f examples/docker-compose.yml build -q demo     # an image that is there is not rebuilt on its own
 
 if [ "$1" = --solve ]; then
   BIN=${BIN:-/work/rattle/bazel-bin}

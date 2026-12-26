@@ -141,7 +141,7 @@ def plot(results, themes):
             for i, colour in enumerate(colours["series"][:3]):
                 ax.plot(result.times, result.torques[:, i], color=colour, linewidth=1.4, label=f"motor {i + 1}")
             for sign in (1, -1):
-                ax.axhline(sign * TORQUE, color=colours["limit"], linestyle="--", linewidth=1.1)
+                ax.axhline(sign * TORQUE, color=colours["text2"], linestyle="--", linewidth=1.1)
             ax.set_title(f"{name}: {result.duration:.3f} s", loc="left", fontsize=11)
             ax.set_ylabel("torque [N m]")
             ax.grid(True, axis="y", color=colours["grid"])

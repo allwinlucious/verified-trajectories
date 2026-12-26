@@ -39,11 +39,8 @@ picture of the [README](../README.md), as `media/blender-light.gif` and `media/b
 
 ## Run them
 
-You need Docker, and nothing else. The first run builds the image. The Franka and humanoid demos also download the
+You need Docker, and nothing else. Each run first builds the image, which is quick when nothing changed. The Franka and humanoid demos also download the
 models (about 78 MB, with the hand for [`blender/`](blender/README.md), into the git-ignored `build/menagerie/`).
-
-An image that was built before a change to [`Dockerfile`](Dockerfile) is not rebuilt on its own:
-`docker compose -f examples/docker-compose.yml build demo` does that.
 
 ```sh
 examples/run.sh rail            # or two_joint_arm, gantry, franka, humanoid, delta, all
