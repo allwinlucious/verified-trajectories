@@ -531,7 +531,7 @@ a single motion that lasts `n` cycles; the loop is compared with a model.
   ([which ones](install.md#inputs-and-results)). Velocity control has no speed limit.
 - **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](verified-code.md#how-close-to-the-target)
   follows the size of the motion. It can exceed a very small distance if the joint is moving at the start or the end.
-- **No running time is proved, only a number of steps, and not for every call.** A step is one pass of a loop over 64-bit words, or one operation on an exact number
+- **No running time is proved, only a number of steps, and not for every call.** A step is one pass of a loop over 64-bit words, one call of a recursion on 32-bit words, or one operation on an exact number
   ([definition](../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)):
 
   | Call | Proved limit |

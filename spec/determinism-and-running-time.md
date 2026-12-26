@@ -363,7 +363,8 @@ Since 2026-12-25 the exact numbers of `brake` ([`src/nat.rt`](../rattle/brake/sr
 `le`, `shift`): it takes at most one 32-bit word of each operand, does at most one multiply-add or compare, and writes at most one word.
 The exact numbers of `ramps` ([`src/nat.rt`](../rattle/ramps/src/nat.rt), [`src/fixed.rt`](../rattle/ramps/src/fixed.rt)) count too, and there a step is one pass of a loop, which
 takes at most one 64-bit limb of each operand, and one more for each operation, also for one without a loop, such as a sign that is turned. In `brake` and `position` a constant
-and a turned sign are one step too, and so is each ramp that `careful` of `brake` tries, at most 20. Each word that a search tries costs one step more.
+and a turned sign are one step too, and so is each ramp that `careful` of `brake` tries, at most 20. Each word that a search tries costs one step more, except in `longest`,
+which shortens a last ramp under [limits per direction](velocity-state-1dof.md#limits-per-direction) and counts only the operations of each probe.
 The counter is a parameter `work`, and no answer depends on it.
 
 | Clause | What it says |
@@ -401,7 +402,7 @@ limits. An infinite speed limit and an infinite jerk limit are among those.
 What is read from the code and not proved:
 
 - that each operation passes its whole counter on. The limits of a call are upper bounds. From below a clause gives at least one step for each operation and each word
-  tried, and that a counter never goes down (`grows`), so a body that loses only a part of its count meets them ([`undercounted`](../tests/attacks/stop/src/other.rt)).
+  tried (in `brake` the operations on exact numbers have only `grows`, so there nothing), and that a counter never goes down (`grows`), so a body that loses only a part of its count meets them ([`undercounted`](../tests/attacks/stop/src/other.rt)).
   Without a search no clause says anything from below.
   [Tests](../tests/attacks/stop/src/other.rt) guard it with exact numbers of steps, so a count that is lost or added twice changes them: four stops, one for each
   comparison, take 279, 22,181, 23,449 and 1,628, two ordinary ones 12, the four ways in which a check of the limits ends 12, 83, 117 and 422, three with a search 327, 402 and 393, two cycles on exact numbers 823 and 6,461, and an end that only
@@ -412,6 +413,9 @@ What is read from the code and not proved:
 **What a step leaves out**, on purpose. All of it is a constant for each operation or each call, or is bounded by the steps:
 
 - float code, tests on words and the arithmetic of the enclosures inside one phase or one word tried: straight-line code;
+- the passes of the outer loop of a product in `ramps` (`mul` in [`limbs.rt`](../rattle/ramps/src/limbs.rt) and [`fixed_limbs.rt`](../rattle/ramps/src/fixed_limbs.rt)):
+  a product of `a` by `b` limbs passes it `a − 1` times without a step of its own. Each pass holds at least one counted pass of an inner loop, so the passes are fewer
+  than the steps;
 - **the copies of buffers in a cycle.** Making a buffer costs one copy of its 2,760 bytes, 345 words, whatever it holds. A cycle on exact numbers makes at most 50, about
   17,000 words, more than the 7,791 steps of the longest sample tested of a motion without a timing. Where the enclosures decide the state and the end, 12 are left, for the jerk. These numbers are counted in the source, one for each `blank()`. A motion with a timing takes about 100;
 - the copies of a vector that grows, in a stop: the numbers of `brake`, `position` and `ramps::nat` are on the heap and grow by `push`. The calls of the allocator are not counted;
@@ -458,7 +462,7 @@ lists none in it and in `controller`, and one in `velocity_state`: `longest`, be
 
 ### A following cycle
 
-**The second way is used where a control cycle follows a trajectory.** The searches of `motion` are the shipped
+**The first way is used where a control cycle follows a trajectory.** The searches of `motion` are the shipped
 code and return their count; nothing here is a copy, and they count by the rule and the lemmas of `ramps`
 ([`specs/Search.antt`](../rattle/ramps/specs/Search.antt), [`lemmas/Search.antt`](../rattle/ramps/lemmas/Search.antt)),
 as `recovery`, `multi_axis` and the solvers do. What is proved, by `bazel build //ramps //motion //controller`:

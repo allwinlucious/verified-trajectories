@@ -174,7 +174,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | brake | `src/nat.rt` | `add_mul` | recursion | 1 | `length x + length y` | the longer length, plus 1 (**proved**, `steps`); **not a jump**: one frame per word | one multiply-add, one `push` |
 | brake | `src/nat.rt` | `mul` | recursion | 1 | `length x` | the same (`steps`, `least`: with the sums at most `1 + a (a + b + 2)`, **proved**); not a jump | one `add_mul` over `y` and the partial product |
 | brake | `src/nat.rt` | `le` | recursion | 1 | `length x + length y` | the longer length, plus 1 (**proved**, `steps`) | one compare |
-| brake | `src/nat.rt` | `shift` | recursion | 1 | `k` | `k / 32 + 1` (**proved**, `steps`); not a jump; `k` is the size of the other operand of a sum | one `push` |
+| brake | `src/nat.rt` | `shift` | recursion | 1 | `k` | `k / 32 + 1`, and the `add_mul` inside it: `length x + k / 32 + 2` steps in all (**proved**, `steps`); not a jump; `k` is the size of the other operand of a sum | one `push` |
 | position | `src/nat.rt` | `add_mul` | recursion | 1 | as in `brake` | as in `brake` | the same text |
 | position | `src/nat.rt` | `mul` | recursion | 1 | as in `brake` | as in `brake` | the same text |
 | position | `src/nat.rt` | `le` | recursion | 1 | as in `brake` | as in `brake` | the same text |
