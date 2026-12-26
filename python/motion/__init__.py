@@ -261,6 +261,7 @@ _ERRORS = {
 }
 
 
+_FLOAT_SETTINGS = 9  # MOTION_FLOAT_SETTINGS
 _NO_JOINT = 2 ** 32 - 1  # MOTION_NO_JOINT
 _KEPT = 5  # MOTION_KEPT
 _STARTS_OUTSIDE = (17, 18, 19)  # the MOTION_RULE_... about a start outside the limits
@@ -274,6 +275,14 @@ def _raise(name, code, joint=None):
     error = kind(f"{name}: {'' if joint is None else f'joint {joint}: '}{why}")
     error.joint = joint
     raise error
+
+
+def _wrong(message):
+    """The error for an argument that is refused here, before the library sees it. As in C the settings of the thread come first: under
+    changed ones it is FloatSettings. With null pointers every C function answers with nothing but the check of the settings."""
+    if _function("motion_check")(None, None) == _FLOAT_SETTINGS:
+        return FloatSettings(f"motion: {_ERRORS[_FLOAT_SETTINGS][1]}")
+    return InvalidInput(message)
 
 
 def _reason(name, request):
@@ -468,7 +477,7 @@ def _number(name, x):
     try:
         return ctypes.c_double(x).value
     except (TypeError, OverflowError):
-        raise InvalidInput(f"{name} is a number, not {x!r}") from None
+        raise _wrong(f"{name} is a number, not {x!r}") from None
 
 
 def _state(name, state):
@@ -477,7 +486,7 @@ def _state(name, state):
     except TypeError:
         values = ()
     if len(values) != 3:
-        raise InvalidInput(f"{name} is (position, velocity, acceleration), not {state!r}")
+        raise _wrong(f"{name} is (position, velocity, acceleration), not {state!r}")
     return _State(*(_number(f"{name}.{field}", x) for field, x in zip(State._fields, values)))
 
 
@@ -488,7 +497,7 @@ def _limits(v_max, a_max, j_max):
 def _request(current, target, v_max, a_max, j_max, control):
     controls = {"position": 0, "velocity": 1}
     if not isinstance(control, str) or control not in controls:
-        raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
+        raise _wrong(f"control is 'position' or 'velocity', not {control!r}")
     return _Input(controls[control], _state("current", current), _state("target", target),
                   _limits(v_max, a_max, j_max))
 
@@ -549,9 +558,9 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
     It is proved that the time left goes down by at least `cycle` in every cycle of such a loop.
     """
     if not isinstance(trajectory, Trajectory) or trajectory._request is None:
-        raise InvalidInput(f"trajectory is one that plan or replan returned, not {trajectory!r}")
+        raise _wrong(f"trajectory is one that plan or replan returned, not {trajectory!r}")
     if not isinstance(count, int) or not 0 <= count < 2**64:
-        raise InvalidInput(f"count is a number of cycles, not {count!r}")
+        raise _wrong(f"count is a number of cycles, not {count!r}")
     request = _request(current, target, v_max, a_max, j_max, control)
     held = _Held(trajectory._request, trajectory._raw)
     code = _function("motion_replan")(held, count, _number("cycle", cycle), request)
@@ -582,7 +591,7 @@ def _listed(name, values):
         # One more than fits, so that a longer argument is refused, even one that never ends.
         return list(itertools.islice(values, MAX_AXES + 1))
     except TypeError:
-        raise InvalidInput(f"{name} has one number for each joint, not {values!r}") from None
+        raise _wrong(f"{name} has one number for each joint, not {values!r}") from None
 
 
 def _numbers(name, values):
@@ -591,10 +600,10 @@ def _numbers(name, values):
 
 def _same_joints(line, columns):
     if not isinstance(line, bool):
-        raise InvalidInput(f"line is True or False, not {line!r}")
+        raise _wrong(f"line is True or False, not {line!r}")
     count = len(columns[0])
     if not 1 <= count <= MAX_AXES or any(len(column) != count for column in columns):
-        raise InvalidInput(f"every argument has the same 1 to {MAX_AXES} joints, not {[len(c) for c in columns]}")
+        raise _wrong(f"every argument has the same 1 to {MAX_AXES} joints, not {[len(c) for c in columns]}")
 
 
 def _joints(start, target, v_max, a_max, j_max, line=False):
@@ -669,6 +678,8 @@ def check_axes(start, target, v_max, a_max, j_max):
 def _alone(i, joint):
     try:
         return plan(*joint).duration
+    except FloatSettings:  # of the thread, and of no joint
+        raise
     except Error as error:
         error.joint = i
         raise
@@ -719,15 +730,15 @@ def _joint(i, joint):
     """The C joint number i. A wrong shape or type is that joint's error."""
     try:
         if not isinstance(joint, Joint):
-            raise InvalidInput(f"joint {i} is a Joint, not {joint!r}")
+            raise _wrong(f"joint {i} is a Joint, not {joint!r}")
         if not isinstance(joint.mode, str) or joint.mode not in _MODES:
-            raise InvalidInput(f"joint {i}: mode is one of {', '.join(_MODES)}, not {joint.mode!r}")
+            raise _wrong(f"joint {i}: mode is one of {', '.join(_MODES)}, not {joint.mode!r}")
         try:
             if joint.mode == "off":  # target and limits are not used, so they may be anything
                 joint = joint._replace(target=(0.0, 0.0, 0.0), v_max=0.0, a_max=0.0, j_max=0.0)
             one = _request(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control)
         except InvalidInput as error:
-            raise InvalidInput(f"joint {i}: {error}") from None
+            raise _wrong(f"joint {i}: {error}") from None
     except InvalidInput as error:
         error.joint = i
         raise
@@ -779,13 +790,13 @@ def plan_joints(joints, min_duration=None, cycle=None):
     settings = [0.0 if x is None else _number(name, x) for name, x in (("min_duration", min_duration), ("cycle", cycle))]
     for name, x, given in zip(("min_duration", "cycle"), settings, (min_duration, cycle)):
         if given is not None and not 0 < x < math.inf:
-            raise InvalidInput(f"{name} is a finite time > 0, not {given!r}")
+            raise _wrong(f"{name} is a finite time > 0, not {given!r}")
     try:
         joints = list(itertools.islice(joints, MAX_AXES + 1))
     except TypeError:
-        raise InvalidInput(f"joints is a list of Joint, not {joints!r}") from None
+        raise _wrong(f"joints is a list of Joint, not {joints!r}") from None
     if not 1 <= len(joints) <= MAX_AXES:
-        raise InvalidInput(f"there are 1 to {MAX_AXES} joints")
+        raise _wrong(f"there are 1 to {MAX_AXES} joints")
     request, raw, place = _Joints(len(joints), 0, *settings), _Moves(), ctypes.c_uint32()
     for i, joint in enumerate(joints):
         request.joints[i] = _joint(i, joint)
@@ -820,13 +831,13 @@ def span(motions):
     try:
         motions = list(itertools.islice(motions, MAX_AXES + 1))
     except TypeError:
-        raise InvalidInput(f"motions is a list of trajectories, not {motions!r}") from None
+        raise _wrong(f"motions is a list of trajectories, not {motions!r}") from None
     if not 1 <= len(motions) <= MAX_AXES:
-        raise InvalidInput(f"there are 1 to {MAX_AXES} motions")
+        raise _wrong(f"there are 1 to {MAX_AXES} motions")
     raw, out = _Moves(), _Span()
     for i, one in enumerate(motions):
         if not isinstance(one, Trajectory):
-            raise InvalidInput(f"motions[{i}] is a trajectory, not {one!r}")
+            raise _wrong(f"motions[{i}] is a trajectory, not {one!r}")
         if isinstance(one, GroupTrajectory):
             raw.joints[i] = one._raw
         else:

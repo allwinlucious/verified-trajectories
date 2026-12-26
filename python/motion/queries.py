@@ -43,9 +43,12 @@ class _Phases(ctypes.Structure):
 
 def _ask(name, raw, *rest):
     """The call, which refuses a motion that begins with a way back into its limits."""
-    if raw.lead:
-        raise InvalidInput(f"{name}: the motion starts outside its limits, and this is answered only for one that starts within them")
-    _call(name, raw, *rest)
+    try:
+        _call(name, raw, *rest)
+    except InvalidInput:
+        if not raw.lead:
+            raise
+        raise InvalidInput(f"{name}: the motion starts outside its limits, and this is answered only for one that starts within them") from None
 
 
 def phases(name, raw):

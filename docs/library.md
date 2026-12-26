@@ -92,12 +92,13 @@ a program or a plugin built with `-ffast-math`, audio code that turns on flush-t
 
 | C, Rust | C++ | Python |
 |---|---|---|
-| `MOTION_FLOAT_SETTINGS`, 9 | `Error::float_settings`; `check` has no error, so its `rule` is `motion::unanswered` | `motion.FloatSettings` |
+| `MOTION_FLOAT_SETTINGS`, 9 | `Error::float_settings`; `check` and `check_axes` have no error, so their `rule` is `motion::unanswered` | `motion.FloatSettings` |
 
-- **Nothing changes:** the outputs, the controller and the motion held stay as they were, and the settings too. The library never sets them.
+- **Nothing changes:** the outputs, the controller and the motion held stay as they were, and the settings too. The library never sets them. Only the output `joint` of `motion_plan_joints`, `motion_joints_controller_update` and
+  `motion_joints_controller_stop` is written, as in every call: it is `MOTION_NO_JOINT`.
 - **What to do:** restore them with `fesetenv(FE_DFL_ENV)` or `_mm_setcsr(0x1f80)` in that thread and call again. Better, find what changed them: your own code computes with them too.
 - **A refused `update` commands no new state, and a refused `stop` does not stop.** Handle this error like every other one of the loop.
-- **The cost** is 1 to 4 ns per call. In a control cycle that follows its motion, which took 1.25 µs on the same machine, that is below what can be measured ([measurements](../spec/floating-point-settings.md#what-it-costs)).
+- **The cost** is about 1 to 3 ns per call. In a control cycle that follows its motion, which took 1.25 µs on the same machine, that is below what can be measured ([measurements](../spec/floating-point-settings.md#what-it-costs)).
 - **Not noticed:** unmasked exceptions, as after `feenableexcept`. They end the program with a signal at the operation that raises one. A call that rounds a result raises "inexact", which is ordinary.
 
 What is checked, tested and still assumed is in the [spec](../spec/floating-point-settings.md).

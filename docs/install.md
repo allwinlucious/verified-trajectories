@@ -144,7 +144,7 @@ in `MOTION_VERSION`, the version.
 Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION` (with an infinite or a zero limit
 also `MOTION_NO_MOTION`, `MOTION_UNBOUNDED` or `MOTION_LIMIT_RANGE`), `motion_plan_joints` also
 `MOTION_NO_LINE` or `MOTION_SPEED_LIMIT` and `motion_replan` also `MOTION_KEPT`, and writes its output only on
-`MOTION_OK`. Under [changed floating-point settings](#platform-limits) every one returns `MOTION_FLOAT_SETTINGS`; `motion_plan_joints` writes the joint on every call. A pointer must be null or point to a whole struct. Null is refused, except for
+`MOTION_OK`. Under [changed floating-point settings](#platform-limits) every one returns `MOTION_FLOAT_SETTINGS`. `motion_plan_joints`, `motion_joints_controller_update` and `motion_joints_controller_stop` write the joint on every call, also on an error. A pointer must be null or point to a whole struct. Null is refused, except for
 the last pointer of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
 `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be copied, but only
 `motion_plan`, `motion_replan` and `motion_plan_axes` should fill it in, as only `motion_plan_joints` a `motion_move`, and it is not a format to store or pass between versions.

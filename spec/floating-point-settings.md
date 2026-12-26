@@ -14,7 +14,10 @@ with `-ffast-math` starts with flush-to-zero and denormals-are-zero, and with ol
   Callers read it after an error, so it must not stay uninitialized.
 - **The library never changes the settings.** It does not repair them either: they belong to the caller, whose own code may need
   them, and a repair for the length of a call would hide that the rest of the loop computes differently.
-- C++, Python and Rust give the same answer: `motion::Error::float_settings`, `motion.FloatSettings`, and the number 9.
+- C++, Python and Rust give the same answer: `motion::Error::float_settings`, `motion.FloatSettings`, and the number 9. It is the error of no joint. In C++ `motion::check` and
+  `motion::check_axes` return a `Reason` and no error: their `rule` is then `motion::unanswered`, with the error in words as the `text`.
+- **The settings come before every other error in the wrappers too:** before what the Python wrapper refuses by itself (an argument of the wrong type, shape or value, a question about a motion with a way back), and in C++ also for a
+  `sample` of a plan without joints, which calls no function for a joint.
 
 A refused `update` does not count as a cycle. The caller restores the settings (`_mm_setcsr`, `fesetenv(FE_DFL_ENV)`) and
 calls again, or brakes by other means: `motion_controller_stop` is refused as well, because the bounds of the stop would not hold.
@@ -24,7 +27,7 @@ calls again, or brakes by other means: `motion_controller_stop` is refused as we
 | Checked | Against it or for it |
 |---|---|
 | when a motion is planned and a controller is made or updated | A sample computes with floats too. The settings can change between two calls, and a plan made in one thread is sampled in another. |
-| **in every call** | One rule without exceptions. It costs [1 to 4 ns](#what-it-costs), and a sample takes hundreds |
+| **in every call** | One rule without exceptions. It costs [about 1 to 3 ns](#what-it-costs), and a sample takes hundreds |
 
 The check is in the crate `ffi`, so it covers what goes through the C interface: C, C++, Python and Rust. A Rattle program that uses
 `motion` or `controller` directly starts with the default settings, which nothing in the Rattle language changes. The text programs of the solvers are such programs.
@@ -56,10 +59,11 @@ The library before and with the check in turn, on an Intel Xeon 2.30 GHz (cloud 
 | `update` that follows | 200,598 | 1,243 to 1,253 ns | 1,244 to 1,250 ns |
 | `update` after a protective stop | 71,480 | 1,125 to 1,133 ns | 1,121 to 1,132 ns |
 | `sample` of a planned motion | 75,540 | 619 to 623 ns | 621 to 624 ns |
-| `duration` | 1,259 | 443 to 449 ns | 456 to 500 ns |
+| `duration`, in 8 rounds of 10 passes | 1,259 | 459 to 473 ns | 459 to 473 ns |
 
-In these the check is lost in the spread, except perhaps for `duration`. One call repeated in a loop shows it: `motion_duration` of one motion takes 252 ns instead of 238 to 248, one that is refused for its null pointer 9.3 to 9.6 ns
-instead of 8.1 to 8.2, and `motion_plan` of one move 109 to 110 ns instead of 104 to 109.
+In these the check is lost in the spread. In a first run of three rounds of 5 passes `duration` took 443 to 449 ns before and 456 to 500 ns with the check; the longer run above
+did not show that difference again. One call repeated in a loop shows the check, as medians of six runs of each library in turn: `motion_plan` of one move takes 109.6 instead of 108.5 ns, a call that is refused for its
+null pointer 9.6 instead of 8.1 ns, and `motion_duration` of one motion 251.9 instead of 248.6 ns. So the check costs about 1 to 3 ns.
 
 ## What a contract can say
 

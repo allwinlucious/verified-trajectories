@@ -171,13 +171,14 @@ bool write(const State *states, std::uint32_t count, P &p, V &v, A &a) {
     return true;
 }
 
-// All joints of a plan at one time.
+// All joints of a plan at one time. Changed floating-point settings are the error of no joint, also if there is none.
 template <class Plan, class P, class V, class A>
 Status sample(const Plan &plan, double t, P &p, V &v, A &a) {
     State states[MOTION_MAX_AXES];
+    if (plan.count == 0 && Error(motion_sample(nullptr, t, nullptr)) == Error::float_settings) return Error::float_settings;
     for (std::uint32_t i = 0; i < plan.count; i++) {
         const Result<State> state = plan[i].sample(t);
-        if (!state.ok()) return {state.error(), i};
+        if (!state.ok()) return {state.error(), state.error() == Error::float_settings ? MOTION_NO_JOINT : i};
         states[i] = state.value();
     }
     if (!write(states, plan.count, p, v, a)) return Error::invalid_input;
