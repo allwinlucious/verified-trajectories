@@ -134,11 +134,35 @@ class Checker(unittest.TestCase):
         with self.wrong("the input is invalid"):
             check_line("minimum", (1.0,), [REST, ("ramp", (0.0, 1.0, 0.0))], [TOO_LONG, "0"])
 
+    def test_limits_for_each_direction(self):
+        """Position control, and velocity control as `band`. GAP is possible at 0 s, and then not before 4 s."""
+        gap = ("sided", (0.0, 0.0, 1.0, 0.0, 1.0, -2.0, 4.0, -1.0, 2.0, 1.0))
+        turn = (1.0, 1.0, -1, 1, 1.0, 1.0, 0.0, 0.0, 1, 1, 1.0, 1.0, 0.0, 0.0)
+        up, down = (("band", (0.0, way, 0.0, 0.0, -1.0, 2.0, 1.0)) for way in (4.0, -4.0))
+        self.assertEqual(minimum(3.0, [gap], 0, 4.0, turn, rounds=99), "ok")
+        self.assertEqual(cycles(0.5, 1.0, [gap, up], 4, 4.0, turn, ("level", 1, 2.0)), "ok")
+        self.assertEqual(minimum(0.0, [down], 0, 5.0, ("level", -1, 1.0)), "ok")
+        with self.wrong("joint 0"):                        # the furthest motion misses the target
+            minimum(3.0, [gap], 0, 4.0, (*turn[:10], 1.5, 1.5, 0.0, 0.0))
+        with self.wrong("a shorter duration is possible"):
+            minimum(4.0, [up], 0, 5.0, ("level", 1, 1.0))
+        with self.wrong("joint 0: above the limit"):       # that of the other direction
+            minimum(0.0, [down], 0, 4.0, ("level", -1, 2.0))
+        with self.wrong("a duration is possible"):
+            check_line("minimum", (3.0,), [gap], [TOO_LONG, "0"])
+        with self.wrong("the input is invalid"):           # starts below its lower limit
+            check_line("minimum", (0.0,), [("band", (0.0, 4.0, -1.5, 0.0, -1.0, 2.0, 1.0))], [TOO_LONG, "0"])
+        for t, open_ in ((0.0, True), (1.0, False), (3.99, False), (4.0, True)):
+            self.assertEqual(possible_from([gap], Q(t), Q(t)) is not None, open_)
+        # 1/3 s is no binary64 number, and the next one is too long.
+        self.assertIsNone(possible_from([("sided", (0.5, 1.0, 0.0, 2.5, 9.0, -1.0, 10.0, -9.0, 10.0, 27.0))], 1, 1, Q(1, 3)))
+
     def test_joints_in_files(self):
-        for joint in (REST, ("level", (0.1, 2.0, 0.0, -1.0, 1.0, 1.0)), ("ramp", (0.0, 4.0, 1.0))):
+        for joint in (("sided", (1.0,) * 10), ("band", (0.0, 4.0, 0.0, 0.0, -1.0, 2.0, 1.0)), REST, ("level", (0.1, 2.0, 0.0, -1.0, 1.0, 1.0)), ("ramp", (0.0, 4.0, 1.0))):
             self.assertEqual(read_joint(written(joint).split() + ["7"]), (joint, ["7"]))
         self.assertEqual(for_ruckig(("level", (1.0, 3.0, 0.5, -0.5, 1.0, 2.0))), (2.0, 0.5, 0.0, -0.5, 0.0, 1.0, 2.0, math.inf))
-        self.assertIsNone(for_ruckig(("ramp", (0.0, 4.0, 1.0))))
+        for joint in (("ramp", (0.0, 4.0, 1.0)), ("sided", (1.0,) * 10)):
+            self.assertIsNone(for_ruckig(joint))
 
     def test_limits_that_are_larger_by_rounding(self):
         """They explain a duration at the edge of a gap, and no other."""

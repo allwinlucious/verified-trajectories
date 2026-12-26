@@ -5,8 +5,8 @@ for one joint or for any number of joints together. This page says which answers
 how they are found.
 
 Chapters 1 and 2 have the definitions, the limits and the errors. Chapters 3 to 8 say what each function promises, for limits that
-are equal in both directions. Chapter 9 is about limits per direction, which the library takes for one joint, and about proved
-programs beside the library, such as one joint in a given duration. Chapter 10 is about equal bits and the work of a call. **All tolerances are in one table, in chapter 11, and all that is
+are equal in both directions. Chapter 9 is about limits per direction, for one joint and for joints that arrive together, and about
+proved programs beside the library, such as one joint in a given duration. Chapter 10 is about equal bits and the work of a call. **All tolerances are in one table, in chapter 11, and all that is
 not proved is listed in chapter 12.** The older files of this folder still hold where a link leads to them.
 
 ## How to read this page
@@ -71,7 +71,7 @@ where `v_min` and `a_min` are negative. The **jerk** is the rate at which the ac
 `s` seconds apart it changes by at most `j_max·s`. The jerk limit is the same in both directions.
 
 Usually the limits are **equal in both directions**: `v_min = −v_max` and `a_min = −a_max`. This page then writes `|v| ≤ v_max`
-and `|a| ≤ a_max`. The library takes different ones for one joint, and chapter 9 says what then holds; the chapters before it are
+and `|a| ≤ a_max`. The library takes different ones too, and chapter 9 says what then holds; the chapters before it are
 about equal limits. Where a theorem covers different limits, the page says so.
 
 **Without a jerk limit** (`j_max = ∞`) the acceleration may jump. It is then no part of the state: `a0` is not read, and `af` has
@@ -1274,7 +1274,7 @@ The move of the example in chapter 6 (0 to 1 m, limits 1 and 1, no jerk limit) h
 
 ## 9. Limits per direction, and programs beside the library
 
-### Promise: the library takes limits per direction for one joint
+### Promise: the library takes limits per direction
 
 `v_min` and `a_min` are the limits in the negative direction. **0, of either sign, means the same as the other direction**, and so
 does `−v_max` or `−a_max`: then every chapter before this one holds as it stands, and the answers have the same bits as without
@@ -1285,29 +1285,83 @@ If one that is read differs from the other direction, then
 
 - every limit that is read has a size from `10⁻⁶` to below `10⁹`, `j_max` too. No limit may be `∞`, 0 or missing;
 - the target, with its settled speed, is within the limits of its direction. The current state may be past a limit by a share of
-  `10⁻¹²` of the larger of the two, and only the limit that it passes counts as raised. A state further out is `InvalidInput`:
-  there is **no way back** into such limits;
+  `10⁻¹²` of the larger of the two, and only the limit that it passes counts as raised. A state further out is `InvalidInput`
+  ([*a start outside*](#a-start-outside-limits-per-direction));
 - the motion has the least time under the limits that count, with the same rule for *a target next to a jump*. No limit is raised
   to save a detour;
 - at every instant and in every sample `a_min − 2·10⁻¹²·W ≤ a ≤ a_max + 2·10⁻¹²·W`, and in position control until the motion ends
   `v_min − 2·10⁻¹¹·V ≤ v ≤ v_max + 2·10⁻¹¹·V`, where `W` and `V` are the larger of the two limits. This also holds for every state
-  that a controller commands, for one joint and for several;
+  that a controller commands, for one joint and for several, on a line too;
 - `check` gives the first of its 20 rules that is broken, read with the limit on the side of the number. Rules 4 and 5 name `v_min`
   or `a_min` where the other one is accepted.
 
 `plan`, `replan`, `check`, `stop`, the controllers and `plan_joints` take them, and the questions of chapter 8 read these motions
-like all others. Two things are refused as `InvalidInput`:
-
-- a joint that would arrive together with others. `plan_joints` names the first such joint, if each joint has a motion alone;
-  `plan_axes` names it by rule 4 or 5. A joint that nobody waits for is planned;
-- a `min_duration` or a `cycle` for such a joint.
+like all others. [What is refused](#what-is-refused-with-limits-per-direction) is one list.
 
 - **Contract:** `motion plan: planned` (`Sided`), `motion plan: safe` (`Directed`, `Sides-in`); `motion check: checked, agrees`
-  (`HoldsSided`); `joint_modes plan_joints: planned` (`None-sided`, `Sided-group`); `controller update: sound, bounded`
-  (`WaysOn`); `joint_loop update` (`Limited`).
+  (`HoldsSided`); `joint_modes plan_joints: kept` (`Sides-shared`); `controller update: sound, bounded` (`WaysOn`);
+  `joint_loop update` (`Limited`).
 - **Theorem:** a program that never looks at the lower limits does not meet the contract:
   [Sides.antt](../tests/attacks/limits/proofs/Sides.antt).
 - **Tested, not proved:** the same bits for equal limits.
+
+### Promise: such joints arrive together
+
+A joint of a group may have limits per direction next to joints with equal ones, by position and by velocity, with every mode of
+chapter 5, with a `min_duration` and with whole cycles, and also alone with one of these two. Everything that chapter 5 promises
+of a group in motion holds, with these differences:
+
+- *Within the limits* and *on the target* mean the bounds above and the rows *limits per direction* of
+  [the table](#11-all-tolerances).
+- *Possible*, of such a joint in position control, is said of binary64 numbers: a duration counts as possible if, rounded up to
+  binary64, it is one at which the joint has a motion that ends exactly on its target. A possible duration can be a single number,
+  and if that is no binary64 number it is passed over.
+- No limit of such a joint is raised to save a detour. Those of the others in its group still are.
+- **On a line** the limits of the line are the tightest ones for each direction. A joint whose ratio to the reference is negative
+  runs the other way, so its limit downwards is one for the reference upwards. If one direction of the reference is left with a
+  limit of 0, by rounding, the other is 0 too.
+- There is no bound on the number of steps of the search for the common duration. That it ends is proved.
+
+To have **one joint in exactly a given duration** `T`, give `min_duration = T`: the answer takes `T`, exactly, if that is
+possible, and otherwise the first possible duration after it.
+
+- **Contract:** `joint_modes plan_joints: planned, kept, bounded`; `group_motion raise::arrange` (`Arranged`, `Parted`,
+  `Shared-limits`); `durations minimum: right`, `durations cycles: right`; `shared_motion blend_uneven: keeps` (`KeepsUneven`),
+  `shared_motion velocity_skew: keeps` (`KeepsSkew`), at every instant and not only where phases meet; `outside_joints
+  plan_joints_at: planned, bounded, kept`; `joint_loop update`.
+- **Lean:** `DirectionalSync.tSync_isLeast`, `DirectionalSync.search_isLeast`, `DirectionalLine.line_motion_iff`.
+- **Theorem:** a program that refuses such joints in a group, as the library once did, or gives a line one limit for both
+  directions, does not meet the contract: [Uneven.antt](../tests/attacks/group_motion/proofs/Uneven.antt).
+
+### What is refused with limits per direction
+
+The list is for an input in which a limit that is read differs from the other direction.
+
+| Input | Answer | Why |
+|---|---|---|
+| a limit of `∞`, or no jerk limit | `InvalidInput`, rules 4 to 6 | the solvers compute with two finite limits of each kind. Without a jerk limit the acceleration jumps between two different limits, and no proved solver here has the fastest motion for that |
+| a limit of 0 (as `v_min` or `a_min` a 0 means the other direction), or one of a size below `10⁻⁶` or from `10⁹` on; a positive `v_min` or `a_min` | `InvalidInput`, rules 4 to 6 | the range of the solvers. A joint that may move in one direction only has no motion that comes back from an overshoot, so a rounding error could leave it without any |
+| a target past the limit of its direction, or one that cannot be reached within it | `InvalidInput`, rules 15, 16 and 20 | no motion within the limits ends there |
+| a start past a limit by more than the small excess, also for a stop if the acceleration is past its limit | `InvalidInput`, rules 17 to 19 | there is no way back yet: the next section |
+| `plan_axes` | `InvalidInput`, rules 4 and 5 | it is the short way for joints from rest to rest with equal limits. `plan_joints` takes the same joints with such limits |
+| a line whose reference has no speed or acceleration limit of its own, where another joint of the line limits it in one direction only | `LimitRange`, no joint | the reference would have an infinite limit next to one that differs, the first line of this table |
+| a line on which a joint with equal limits starts outside them | `Line`, with that joint | the way back of a line has one limit of each kind for both directions |
+
+A `min_duration` or a `cycle` out of range, more than 7000 s, and joints that are on no line are refused as for equal limits.
+
+### A start outside limits per direction
+
+What a way back into such limits needs, and what of it there is:
+
+| The start | The shortest way back | There is | Missing |
+|---|---|---|---|
+| by position, with a range of speeds that is not very narrow, `2·j_max·(v_max − v_min) ≥ max(a_max, \|a_min\|)²` | as for equal limits, at the acceleration limit of its direction | the program `recovery recover`, proved | the step from its end to the main part with a bound on the rounding; the joints of a group that wait for it; the contracts of both control loops |
+| by position, with a narrower range | it can overshoot the other speed limit, and has more phases | that a shortest one exists, in Lean | the program and its proof, and all of the line above |
+| by velocity, and a stop | the acceleration goes straight to its limit, in `(a0 − a_max)/j_max` | the formula, in Lean | the same step and contracts |
+| on a line | that of the reference, with both limits of a joint exchanged if its ratio is negative | nothing | the first line for the reference, and that the others end within their own limits |
+
+- **Lean:** `Recovery.recovery_isLeast`, `Recovery.exists_stop`.
+- **Contract:** `recovery recover: fastest, exact, plain` (`Physical`).
 
 ### Promise: a stop under limits per direction
 
@@ -1343,7 +1397,7 @@ joint.
 
 ### Programs for limits per direction
 
-The library calls the first three of these for one joint. The programs take a joint whose limits differ by direction: `v_min < 0 < v_max` and `a_min < 0 < a_max`, each of a size from
+The library calls the first three of these for one joint, and the parts of the next two for a joint of a group. The programs take a joint whose limits differ by direction: `v_min < 0 < v_max` and `a_min < 0 < a_max`, each of a size from
 `10⁻⁶` to below `10⁹`, and one `j_max`. All need a jerk limit, and one of them is for several joints. All but the last refuse a current
 state outside the limits, without the room for a small excess that the library has. A caller whose states are computed gives
 limits that are a little wider than those it plans with.
@@ -1412,7 +1466,7 @@ With equal limits the answer has the contract of `fixed`.
 - **Not checked by a proof checker:** that the table which decides `Impossible` in the contract is the one that is proved in Lean.
   A [script](../tools/directional_table.py) carries it over, and tests compare the two.
 
-### Promise: several joints with limits per direction arrive together
+### Promise: the program for several joints with limits per direction
 
 `together` takes several joints, each with its own limits, and gives one duration `T`, a binary64 number, for all of them. A joint
 *has an exact motion* at a duration if a motion of exactly that duration within its limits ends exactly on its target.
@@ -1575,6 +1629,8 @@ has the bound.
 | in motion, by velocity, jerk limit | `2·10⁻¹²` | – | one binary64 number | 0 | `g·T + ½·(\|a0\| + \|af\|)·2u·T` | – |
 | in motion, by position, no jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | one binary64 number | – | 0 | `g·T + ½·(\|v0\| + \|vf\|)·2u·T` |
 | in motion, by velocity, no jerk limit | `2·10⁻¹²` | – | one binary64 number | – | `g·T` | – |
+| in motion, by position, limits per direction | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share | one binary64 number | 0 | `2⁻⁴³·V` | `2⁻⁴²·V·T` |
+| in motion, by velocity, limits per direction | `2·10⁻¹²·W`, not a share | – | one binary64 number | 0 | `g·T + ½·(\|a0\| + \|af\|)·2u·T` | – |
 | in motion, with a speed limit alone | – | 0 of `V` | one binary64 number | – | the speed jumps | one rounding step of the speed, times `T` |
 | in motion, with a zero limit, exactly at `T₀` | – | – | late by less than one rounding step of `T`, never early | 0 | `\|a\|·(T − T₀)` | `\|vf\|·(T − T₀) + ½·\|a\|·(T − T₀)²` |
 | who is **on a line**: each number, next to the reference times the ratio | – | – | – | `10⁻¹²·\|a\|` | `10⁻¹²·\|v\|` | `10⁻¹⁰` of the way and `2⁻⁵⁰` of the positions |
@@ -1653,13 +1709,15 @@ A promise that is not in this list has a proof behind it, named under its headin
 - Equal bits of the calls that plan (chapter 10), and that equal limits given as `v_min` and `a_min` change none (chapter 9).
 - That a cycle which follows a motion asks for no memory, after the first call of its thread (chapter 10).
 - That `Undecided` never comes (chapter 9).
-- For `together` (chapter 9): that the search knows a way for every duration at which a joint is blocked. Where it knew none, it
-  would go on by one binary64 number at a time, which is right and could take very long.
+- With limits per direction (chapter 9), for `together` and for the groups of the library: that the search knows a way for every
+  duration at which a joint is blocked. Where it knew none, it would go on by one binary64 number at a time, which is right and
+  could take very long.
 
 **What is argued and not checked**
 
 - That without an acceleration and a jerk limit `Unbounded` input has no fastest motion (chapter 2).
-- For `directional` (chapter 9): that the limits hold between the instants that the contract names, and how large `R` is next to the move.
+- For the program `directional` (chapter 9): that the limits hold between the instants that its contract names, and how large `R` is next to the
+  move. For the motions of the library the first is proved.
 - That the search for a common time after ways back needs at most `17·n + 1` rounds for `n` joints. That it ends is proved.
 - That each step of the exact arithmetic is counted in the bounds of chapter 10, and that nothing jumps before the end of a motion
   (chapter 3): both are read from the definitions.

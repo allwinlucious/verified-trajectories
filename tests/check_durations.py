@@ -6,19 +6,25 @@
     python tests/check_durations.py against CASES RESULTS RUCKIG      RUCKIG: the output of oracle/ruckig on that
 
 A joint is eight numbers (position control with a jerk limit), or `level` and six, or `ramp` and three, as in
-check_fixed_duration_state.py, without the duration. The motions of an answer are checked by that file and by
+check_fixed_duration_state.py, without the duration. With a limit for each direction it is `sided` and ten (position control, as in
+check_moving_directional.py) or `band` and seven (`level` with the two limits in the place of one). For `sided` a duration is possible if the exact
+table of that file has a motion for it, rounded up to binary64. The motions of an answer are checked by that file and by
 check_fixed_duration_general.py. That nothing shorter is possible is shown on
 fractions, by check_moving_axes_general.py's bound of how far a joint gets on a whole interval of durations. Neither samples
 nor the argument of the program (which durations can't be skipped) are part of the check. The only tolerances are
 those of each joint's own motion: the comparisons with the minimum duration and with a number of cycles are exact.
 """
+import bisect
 import math
 import random
 from collections import Counter
 from fractions import Fraction as Q
+from functools import lru_cache
 
+import check_fixed_directional as directed
 import check_fixed_duration_general as one
 import check_fixed_duration_state as plain
+import check_moving_directional as moving
 from check_moving_axes_general import DEEP, TOO_LONG, Direction
 from check_moving_axes_general import cases as moving_cases
 import rowcheck
@@ -26,15 +32,22 @@ from common import INVALID, rows
 
 C_LO, C_HI = 1e-6, 1e3
 KINDS = ("minimum", "cycles")
-SIZES = {"level": 6, "ramp": 3}
+SIZES = {"level": 6, "ramp": 3, "band": 7}
 
 
 def is_plain(joint):
-    """Whether the joint is ("level", (p, q, u, w, m, r)) or ("ramp", (p, q, r))."""
+    """Whether the joint is ("level", (p, q, u, w, m, r)), ("band", (p, q, u, w, lo, hi, r)) or ("ramp", (p, q, r))."""
     return joint[0] in SIZES
 
 
+def is_sided(joint):
+    """Whether the joint is ("sided", (d, u, b, w, f, lo, hi, n, p, j))."""
+    return joint[0] == "sided"
+
+
 def valid_joint(joint):
+    if is_sided(joint):
+        return moving.valid(joint[1])
     return plain.valid(joint[0], (*joint[1], 0.0)) if is_plain(joint) else one.valid_joint(joint)
 
 
@@ -45,8 +58,9 @@ class PlainDirection:
     def __init__(self, joint, down):
         self.kind, x = joint[0], list(map(Q, joint[1]))
         self.way, self.rate = x[1] - x[0], x[-1]
-        if self.kind == "level":
-            self.u, self.w, self.m = x[2:5]
+        if self.kind != "ramp":
+            self.u, self.w = x[2:4]
+            self.m = x[-2] if self.kind == "level" or not down else -x[4]
             self.change = abs(self.w - self.u)
             if down:
                 self.way, self.u, self.w = -self.way, -self.u, -self.w
@@ -56,11 +70,38 @@ class PlainDirection:
     def blocked(self, low, high):
         if self.rate * high < self.change:
             return True
-        return self.kind == "level" and all(plain.furthest(self.u, self.w, self.m, self.rate, t) < self.way for t in (low, high))
+        return self.kind != "ramp" and all(plain.furthest(self.u, self.w, self.m, self.rate, t) < self.way for t in (low, high))
 
 
-def direction(joint, down):
-    return (PlainDirection if is_plain(joint) else Direction)(joint, down)
+class SidedTest:
+    """`blocked` for a joint of check_moving_directional.py, both directions at once. Between two of its marks the table does not change."""
+
+    def __init__(self, joint):
+        self.table = moving.table(joint)
+        self.marks = moving.marks([joint], one.T_HI)
+
+    @lru_cache(maxsize=None)
+    def moves(self, place, gap):
+        return self.table.moves((Q(self.marks[place]) + Q(self.marks[place + 1])) / 2 if gap else Q(self.marks[place]))
+
+    def blocked(self, low, high):
+        low, high = round_up(low), round_up(high)
+        first = max(0, bisect.bisect_right(self.marks, low) - 1)
+        for place in range(first, bisect.bisect_right(self.marks, high)):
+            mark = self.marks[place]
+            if low <= mark and self.moves(place, False):
+                return False
+            # A binary64 number of the interval between this mark and the next one.
+            after = max(low, math.nextafter(mark, math.inf))
+            if place + 1 < len(self.marks) and after <= high and after < self.marks[place + 1] and self.moves(place, True):
+                return False
+        return True
+
+
+def tests_of(joint):
+    if is_sided(joint):
+        return [SidedTest(joint[1])]
+    return [(PlainDirection if is_plain(joint) else Direction)(joint, down) for down in (False, True)]
 
 
 def valid(kind, setting, joints):
@@ -94,8 +135,7 @@ def possible_from(joints, low, high, unit=None, begins=None):
     if low > high:
         return None
     begins = begins or [0] * len(joints)
-    tests = [Later(direction(joint, down), Q(begin)) if begin else direction(joint, down)
-             for joint, begin in zip(joints, begins) for down in (False, True)]
+    tests = [Later(test, Q(begin)) if begin else test for joint, begin in zip(joints, begins) for test in tests_of(joint)]
     todo = [(low, high, 0)]
     while todo:
         low, high, depth = todo.pop()
@@ -112,6 +152,20 @@ def possible_from(joints, low, high, unit=None, begins=None):
             mid = (low + high) // 2
             todo += [(mid + 1, high, depth + 1), (low, mid, depth + 1)]
     return None
+
+
+def sided_answer(case, found):
+    """The rows of a joint with a limit for each direction, or those of its narrowed limits, which the solver may give where it finds none."""
+    if not directed.directional(case):
+        assert one.check_line((*case[:5], case[6], *case[8:]), ["ok", *found]) == "ok"
+        return
+    try:
+        directed.check_rows(case, found, Counter())
+    except (AssertionError, ValueError):
+        narrow = directed.narrowed(case)
+        if not one.valid_joint(narrow[:-1]):
+            raise
+        assert one.check_line(narrow, ["ok", *found]) == "ok"
 
 
 def check_line(kind, setting, joints, tokens):
@@ -132,7 +186,7 @@ def check_line(kind, setting, joints, tokens):
         return status
     assert int(count) == len(joints) and len(numbers) == 3 + sum(3 if is_plain(q) else 14 for q in joints), "incomplete answer"
     rounds, k, t, rest = int(numbers[0]), int(numbers[1]), float(numbers[2]), numbers[3:]
-    assert 1 <= rounds <= 16 * len(joints) + 1, "too many rounds"
+    assert rounds >= 1 and (any(map(is_sided, joints)) or rounds <= 16 * len(joints) + 1), "too many rounds"
     assert one.valid_duration(t), "duration out of range"
     if unit:
         assert least <= k * unit <= Q(one.T_HI), "the number of cycles is out of range"
@@ -145,6 +199,9 @@ def check_line(kind, setting, joints, tokens):
                 (name, *found), rest = rest[:3], rest[3:]
                 assert name == "level", "malformed motion"
                 assert plain.check_line(joint[0], (*joint[1], t), ["ok", *found]) == "ok"
+            elif is_sided(joint):
+                found, rest = rest[:14], rest[14:]
+                sided_answer((*joint[1], t), found)
             else:
                 found, rest = rest[:14], rest[14:]
                 one.check_answer(joint, t, found)
@@ -253,6 +310,36 @@ def cases(n=1500, seed=1):
         else:
             c = rng.choice((0.001, 0.002, 0.01, 1 / 1024, 1e-6, whole / rng.randint(1, 1000), whole * rng.uniform(0.1, 3)))
             out.append(("cycles", (m, min(max(c, C_LO), C_HI)), joints))
+    return out + sided_cases(n // 5, seed)
+
+
+def band_joint(rng):
+    """A `level` joint with another limit downwards, which its states keep or miss, and a duration near which it is possible or not."""
+    kind, (p, q, u, w, m, r, t) = plain.level_case(rng)
+    lower = min(max(m * 10.0 ** rng.uniform(-1, 1), plain.LOW), math.nextafter(plain.HIGH, 0))
+    if rng.random() < 0.9:
+        u, w = max(u, -lower), max(w, -lower)
+    return ("band", (p, q, u, w, *((-lower, m) if rng.random() < 0.8 else (-m, m)), r)), t
+
+
+def sided_cases(n, seed):
+    """The same with joints that have a limit for each direction, alone and beside others."""
+    rng, out = random.Random(seed + 1), []
+    pool = [joint for _, joints in moving.cases(max(n, 50), seed) for joint in joints if moving.valid(joint)]
+    for gap in (moving.GAP, moving.THIRD, moving.ALONE, moving.SOLO, moving.SHORT, moving.LEVEL, moving.STILL):
+        joints = [("sided", gap)]
+        out += [("minimum", (m,), joints) for m in (0.0, 5e-324, 1 / 3, 1.0, math.nextafter(1.0, 9), 4.5, 50.0)]
+        out += [("cycles", s, joints) for s in ((0.0, 0.75), (0.1, 1 / 3), (0.5, 0.001))]
+    while len(out) < n:
+        joints = [("sided", rng.choice(pool)) for _ in range(rng.choice((0, 1, 1, 2)))]
+        times = [band_joint(rng) for _ in range(rng.choice((0, 1, 1)) if joints else 1)]
+        whole = max([t for _, t in times] + [rng.uniform(0, 8)])
+        joints += [joint for joint, _ in times]
+        if rng.random() < 0.4:
+            joints.append(move(rng, "ordinary"))
+        rng.shuffle(joints)
+        m = rng.choice((0.0, whole, whole * rng.uniform(0, 2)))
+        out.append(rng.choice((("minimum", (m,), joints), ("cycles", (m, min(max(rng.choice((0.001, 0.01, whole / 7)), C_LO), C_HI)), joints))))
     return out
 
 
@@ -260,8 +347,8 @@ def cases(n=1500, seed=1):
 
 def read_joint(tokens):
     """The first joint of a list of tokens, and the rest."""
-    if tokens[0] in SIZES:
-        size = 1 + SIZES[tokens[0]]
+    if tokens[0] in SIZES or tokens[0] == "sided":
+        size = 1 + SIZES.get(tokens[0], 10)
         assert len(tokens) >= size, "bad case"
         return (tokens[0], tuple(map(float, tokens[1:size]))), tokens[size:]
     assert len(tokens) >= 8, "bad case"
@@ -269,15 +356,15 @@ def read_joint(tokens):
 
 
 def written(joint):
-    return f"{joint[0]} {' '.join(map(repr, joint[1]))}" if is_plain(joint) else " ".join(map(repr, joint))
+    return f"{joint[0]} {' '.join(map(repr, joint[1]))}" if is_plain(joint) or is_sided(joint) else " ".join(map(repr, joint))
 
 
 def for_ruckig(joint):
     """The joint as Ruckig takes it, or None. x of a `level` is a speed, and the integral a position, without a jerk limit."""
+    if joint[0] in ("ramp", "band", "sided"):
+        return None
     if not is_plain(joint):
         return joint
-    if joint[0] == "ramp":
-        return None
     p, q, u, w, m, r = joint[1]
     d = q - p
     return (d, u, 0.0, w, 0.0, m, r, math.inf) if math.isfinite(d) and Q(d) == Q(q) - Q(p) else None

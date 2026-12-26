@@ -12,7 +12,7 @@ time and each joint's own shortest time (*Reasons, jerk and own times* below), a
 ([`rattle/controller`](../rattle/controller/); *The controller* below). Position extrema and the first time at a position are
 part of the library for a motion of one joint and for a joint among several, as are the first time at a speed and the phases
 ([`rattle/queries`](../rattle/queries/); *Questions about a planned motion* and the sections after it). The rest of this spec
-(`validate_input`) is not built. One joint has limits per direction ([*Limits for each direction*](#limits-for-each-direction)), joints that arrive together do not. Joints also start outside their limits: [start-outside.md](start-outside.md) has the rules (`rattle/outside`, `rattle/outside_joints`). **The first version differs from this spec** (details under *Known
+(`validate_input`) is not built. One joint and joints that arrive together have limits per direction ([*Limits for each direction*](#limits-for-each-direction)). Joints also start outside their limits: [start-outside.md](start-outside.md) has the rules (`rattle/outside`, `rattle/outside_joints`). **The first version differs from this spec** (details under *Known
 differences*): jerk-limited position control refuses some inputs that have a motion; a state within `τ` past a limit
 raises that limit on both sides; the controller replans from the numbers it is given, not from an exact stored state;
 and `sample(duration)` can be the state a moment before the end. That
@@ -316,7 +316,8 @@ has to know which joints arrive together.
 ## Limits for each direction
 
 `v_min` and `a_min` are the limits in the negative direction: `v_min ≤ v ≤ v_max` and `a_min ≤ a ≤ a_max`. `plan`, `replan`, `check`, the stop and the
-control loop take them for one joint, in Rust, C, C++ and Python (since 2026-12-26, issue 113). Reason: an axis with gravity or a one-sided load brakes harder in one direction
+control loop take them for one joint (since 2026-12-26, issue 113), and `plan_joints` and both control loops for joints that arrive together, with a minimum
+duration and with whole cycles (issue 203), in Rust, C, C++ and Python. Reason: an axis with gravity or a one-sided load brakes harder in one direction
 than in the other, and one number for both gives away the difference. The problem is that of
 [limits-and-durations.md, section 1](limits-and-durations.md#1-different-limits-in-each-direction).
 
@@ -367,13 +368,12 @@ of the acceleration:
 **Why an input is refused.** `check` has the same rules. Where a limit differs: the rules 4 and 5 ask for both limits in their range, and name `v_min` or `a_min` where `v_max` or
 `a_max` is in it; rule 6 asks for a finite `j_max`; the rules 15 to 20 compare with the limit on the side of the value.
 
-**What is not there yet.**
+**Joints that arrive together, a minimum duration and whole cycles.**
 
-11. **Joints that arrive together.** `plan_joints` takes such limits for a joint that waits for nobody: one with the mode `independent` or `time_if_necessary` that is planned alone,
-    and the only joint of its group. In a group of several it is refused as invalid, with the place of the first such joint. `plan_axes` refuses it by the rules 4 and 5. The program `together` of
-    `moving_axes_general` has the least common duration of a group under such limits; the library does not call it (issue 203). The fields are there already, so a caller changes nothing when it comes.
-12. **A minimum duration and whole cycles** for such a joint: refused as invalid. The least duration from a given one on is not computed for limits that differ.
-13. No jerk limit, a limit that is infinite or 0, and the way back from a start outside (3, 5).
+11. Every mode of a group takes such joints next to others: [group-motion.md](group-motion.md#limits-that-differ-by-direction) says what they ask of the solvers, and on a line what the
+    reference gets. Reason: the axes with gravity that such limits are for move together with others.
+12. One joint with a minimum duration or whole cycles is a group of one, as with equal limits, in `plan_joints` and in the loop.
+13. Everything that stays refused is in one list, with the reasons: [motion.md, chapter 9](motion.md#what-is-refused-with-limits-per-direction).
 
 ## The controller
 
