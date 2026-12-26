@@ -325,8 +325,9 @@ than in the other, and one number for both gives away the difference. The proble
 1. The two are the last fields of the limits. **0, of either sign, means the same as the other direction:** `v_min = −v_max`, `a_min = −a_max`. Reason: a
    caller who does not set them, in C a struct whose rest is zero, keeps what it had. A real limit of 0 in one direction is outside the range of the
    solvers, so nothing is lost.
-2. A limit *differs* if it is neither 0 nor the negated other one. `v_min` is not read, compared or checked in velocity control, as `v_max` is not. **Where no limit
-   that is read differs, the answer is the one there was, bit for bit:** the same solver gets the same words, after a few comparisons of words.
+2. A limit *differs* if it is neither 0 nor the negated other one. One that is positive always differs, also next to a negative upper limit: both are
+   refused, and only the reason can be another one than without it. `v_min` is not read, compared or checked in velocity control, as `v_max` is not. **Where no limit
+   that is read differs, the answer is the one there was, bit for bit** (tested, not proved): the same solver gets the same words, after a few comparisons of words.
 3. Where one differs, every limit that is read is in its range: `v_max`, `−v_min`, `a_max`, `−a_min` and `j_max` in `[1e-6, 1e9)`. Anything else is
    `ErrorInvalidInput`, also an infinite or a zero one, and no jerk limit. Reason: the two solvers below take no other limits.
    A positive `v_min` or `a_min`, or a NaN, is refused in the same way.

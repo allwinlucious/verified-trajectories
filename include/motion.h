@@ -92,10 +92,10 @@ typedef struct {
  * limits. In C a variable that is filled in field by field needs these two set as well; from C++14 on they start as 0.
  * Otherwise they are negative, from -1e-6 to above -1e9, and v_max, a_max and j_max are in [1e-6, 1e9) too: neither INFINITY nor 0.
  * MOTION_VELOCITY does not read v_min. With one of them different from the other direction:
- *   - a current state past a limit by more than a relative 1e-12 of the larger of the two is MOTION_INVALID_INPUT: there is no way back yet;
- *   - v passes v_min and v_max by at most 2e-11 of the larger of the two, and a its limits by 2e-12;
+ *   - a current state past a limit by more than a relative 1e-12 of the larger of the two is MOTION_INVALID_INPUT: there is no way back;
+ *   - a passes its limits by at most 2e-12 of the larger of the two, and in MOTION_POSITION, until the motion ends, v its limits by 2e-11;
  *   - a joint that has to arrive together with others is MOTION_INVALID_INPUT, in motion_plan_axes and motion_plan_joints, and so is one with a minimum
- *     duration or whole cycles. For groups that is to come, with these same fields. */
+ *     duration or whole cycles. */
 typedef struct motion_limits {
     double v_max, a_max, j_max;
 #if defined(__cplusplus) && __cplusplus >= 201402L

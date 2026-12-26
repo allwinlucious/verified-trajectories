@@ -86,14 +86,23 @@ fn number(rule: Rule) -> u32
 }
 
 // Each text is at most 95 bytes; `filled` would cut a longer one.
+// For joints together the limits are the same in both directions.
 #[total]
-fn words(rule: Rule) -> &'static [u8] {
+fn words(rule: Rule, together: bool) -> &'static [u8] {
     match rule {
         Rule::Control => b"control is neither MOTION_POSITION nor MOTION_VELOCITY",
         Rule::Line => b"line is neither 0 nor 1",
         Rule::Joints => b"there are no joints",
-        Rule::SpeedLimit => b"the speed limit v_max or v_min is not in [1e-6, 1e9), nor 0 or +infinity where allowed",
-        Rule::AccelerationLimit => b"the acceleration limit a_max or a_min is not in [1e-6, 1e9), nor 0 or +infinity where allowed",
+        Rule::SpeedLimit => if together {
+            b"v_max is not in [1e-6, 1e9), or v_min is neither 0 nor -v_max, as it is for joints together"
+        } else {
+            b"v_max is not in [1e-6, 1e9), nor 0 or inf where allowed, or v_min not in (-1e9, -1e-6]"
+        },
+        Rule::AccelerationLimit => if together {
+            b"a_max is not in [1e-6, 1e9), or a_min is neither 0 nor -a_max, as it is for joints together"
+        } else {
+            b"a_max is not in [1e-6, 1e9), nor 0 or inf where allowed, or a_min not in (-1e9, -1e-6]"
+        },
         Rule::JerkLimit => b"the jerk limit j_max is not in [1e-6, 1e9), nor 0 or +infinity where allowed",
         Rule::CurrentPosition => b"the current position is not finite",
         Rule::CurrentVelocity => b"the current velocity is not finite",
@@ -126,12 +135,12 @@ fn filled(words: &[u8]) -> [u8; 96]
 }
 
 #[total]
-fn told(reason: Option<Reason>) -> Told
+fn told(reason: Option<Reason>, together: bool) -> Told
     ensures { Tells reason result }
 {
     match reason {
         None => Told { rule: 0, joint: 0, value: f64::from_bits(0), text: [0; 96] },
-        Some(r) => Told { rule: number(r.rule), joint: place_of(Some(r.joint)), value: r.value, text: filled(words(r.rule)) },
+        Some(r) => Told { rule: number(r.rule), joint: place_of(Some(r.joint)), value: r.value, text: filled(words(r.rule, together)) },
     }
 }
 
@@ -139,7 +148,7 @@ fn told(reason: Option<Reason>) -> Told
 fn refused(rule: Rule) -> Told
     ensures { Tells (Some (plain rule)) result }
 {
-    told(Some(Reason { rule, joint: 0, value: f64::from_bits(0) }))
+    told(Some(Reason { rule, joint: 0, value: f64::from_bits(0) }), false)
 }
 
 #[total]
@@ -158,7 +167,7 @@ pub extern "C" fn motion_check<level l>(input: Option<&Request>, out: Option<&mu
         return INVALID_INPUT;
     };
     let answer = match input_of(request) {
-        Some(input) => told(check(&input)),
+        Some(input) => told(check(&input), false),
         None => refused(Rule::Control),
     };
     *out = MaybeUninit::new(answer);
@@ -182,7 +191,7 @@ pub extern "C" fn motion_check_axes<level l>(axes: &[Axis], line: u32, out: Opti
     } else if axes.len() == 0 {
         refused(Rule::Joints)
     } else {
-        told(check_axes(axes))
+        told(check_axes(axes), true)
     };
     *out = MaybeUninit::new(answer);
     OK

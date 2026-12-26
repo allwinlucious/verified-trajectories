@@ -57,6 +57,17 @@ def attempt(call):
         return error
 
 
+def both_ways(call, given, got):
+    """The same limits written out for both directions change no bit of an answer, and no reason of a refusal, but where an upper
+    limit is negative: a positive lower one always differs."""
+    other = attempt(lambda: call(**given, v_min=-given["v_max"], a_min=-given["a_max"]))
+    require(type(other) is type(got), "-v_max and -a_max", given, got, other)
+    if isinstance(got, motion.Trajectory):
+        require(bytes(other._raw) == bytes(got._raw), "other bits with -v_max and -a_max", given)
+    elif getattr(got, "reason", None) and not (given["a_max"] < 0 or given.get("control") != "velocity" and given["v_max"] < 0):
+        require(repr(other.reason) == repr(got.reason), "another reason with -v_max and -a_max", given, got, other)
+
+
 # ---- Plans
 
 def plans(count=4000, seed=1):
@@ -102,6 +113,7 @@ def one_plan(job):
         require(strays or (reason is not None) == (status == "ErrorInvalidInput"), "the reason", reason, status)
         require(status != "recovered" or strays, "a way back for a start within the limits", reason)
         got = attempt(lambda: motion.plan(**arguments(case)))
+        both_ways(motion.plan, arguments(case), got)
         require(type(got) is (motion.Trajectory if status in ("ok", "recovered") else ERRORS[status]), status, got)
         require(status in ("ErrorInvalidInput", "ErrorTrajectoryDuration", "ok", "recovered") or model.extended(case), "an error of other limits", status)
         return f"{case[0]} {status}{'' if model.extended(case) else ' (ordinary limits)'}", None
@@ -279,6 +291,7 @@ def stops(rng, count):
         case = ("velocity", *state, 0.0, 0.0, 0.0, v, a, j)
         library = model.Library(PATH)
         own = attempt(lambda: motion.stop(state, *limits))
+        both_ways(motion.stop, dict(current=state, v_max=v, a_max=a, j_max=j), own)
         code, raw, _ = library.plan(case)
         if model.extended(case):
             status, _, _, T = model.verdict(case, code, raw)
@@ -522,6 +535,8 @@ def one_input(job):
 
 def directed(c):
     if not any(read_sizes(c).values()):
+        alone = {name: x for name, x in c.items() if name not in ("v_min", "a_min")}
+        both_ways(motion.plan, alone, attempt(lambda: motion.plan(**alone)))
         return "the same limits in both directions"
     placed = c["control"] == "position"
     expected, reason, got = broken(c), motion.check(**c), attempt(lambda: motion.plan(**c))
@@ -582,10 +597,50 @@ def within(c, state, speed=True):
     require(-hard[1] - room <= Q(state.a) <= hard[0] + room, "past an acceleration limit", state)
 
 
+def another_start(current, limits, got):
+    """The stop from an acceleration past a limit. Where only the speed limits differ, it is the plan to rest, which has a way back."""
+    lo, hi = limits["a_min"], limits["a_max"]
+    if lo == -hi:
+        plan = attempt(lambda: motion.plan(current, (0, 0, 0), INF, hi, limits["j_max"], control="velocity"))
+        require(type(got) is type(plan), "a stop where only the speed limits differ", current, limits, got)
+        if isinstance(got, motion.Error):
+            return "the acceleration limits are the same, too long"
+        require(bytes(got._raw) == bytes(plan._raw), "not the plan to rest", current, limits)
+        for k in range(13):
+            t = got.recovery + (got.duration - got.recovery)*k/12
+            if t > got.recovery:
+                within(dict(control="velocity", **limits), got.sample(t), False)
+        require(got.sample(2*got.duration + 1)[1:] == (0, 0), "not at rest", current, limits)
+        return "the acceleration limits are the same"
+    room = HAIR*max(hi, -lo)
+    if not lo - room <= Q(current[2]) <= hi + room:
+        require(type(got) is motion.InvalidInput, "a stop from past a limit", current, limits, got)
+        return "past an acceleration limit"
+    require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), "a stop from a rounding past a limit", current, limits, got)
+    if isinstance(got, motion.Trajectory):
+        for k in range(13):
+            within(dict(control="velocity", **limits), got.sample(got.duration*k/12), False)
+        require(got.sample(2*got.duration + 1)[1:] == (0, 0), "not at rest", current, limits)
+    return "a rounding past an acceleration limit"
+
+
+def starts_past(count, seed):
+    """Stops from an acceleration past one of its limits, with acceleration limits that differ, and with only the speed limits different."""
+    rng = random.Random(seed)
+    yield "", (0.0, 5.0, -1.0, 1.0, -1.0, 2.0, 10.0)
+    for _ in range(count):
+        v_lo, v_hi, lo, hi = (10**rng.uniform(-1, 1) for _ in range(4))
+        side = rng.choice((-1, 1))
+        if rng.random() < 0.5:
+            lo = hi
+        past = 1 + rng.choice((1e-9, 1e-3, rng.uniform(0, 3)))
+        yield "", (rng.uniform(-v_lo, v_hi), side*(hi if side > 0 else lo)*past, -v_lo, v_hi, -lo, hi, 10**rng.uniform(0, 2))
+
+
 def directed_stops(count, seed):
     """The stop, by the exact check of its solver, and that the controller's is the same."""
     seen = Counter()
-    for _, (v0, a0, v_lo, v_hi, lo, hi, j) in velocity.stop_cases(count, seed):
+    for _, (v0, a0, v_lo, v_hi, lo, hi, j) in [*velocity.stop_cases(count, seed), *starts_past(count//5, seed)]:
         limits = dict(v_max=v_hi, a_max=hi, j_max=j, v_min=v_lo, a_min=lo)
         if not v_lo or not lo or (v_lo == -v_hi and lo == -hi):
             continue
@@ -605,19 +660,20 @@ def directed_stops(count, seed):
             require(type(got) is motion.InvalidInput, case, got)
             status = "a wrong stop"
         else:                                              # past an acceleration limit, or one limit only differs
-            status = "another start"
+            status = another_start((1.0, v0, a0), limits, got)
         controller = motion.Controller(0.01)
         controller._raw.mode, controller._raw.current = 1, motion._State(1.0, v0, a0)
         through = attempt(lambda: controller.stop(**limits))
         require(type(through) is type(got) if isinstance(got, motion.Error) else through is None, "the controller's stop", case, through)
         seen[status] += 1
-    require(all(seen[x] for x in ("a stop within the limits", "a change to rest", "a wrong stop")), "a kind of stop was not met", seen)
+    require(all(seen[x] for x in ("a stop within the limits", "a change to rest", "a wrong stop", "past an acceleration limit",
+                                "a rounding past an acceleration limit", "the acceleration limits are the same")), "a kind of stop was not met", seen)
     return seen
 
 
 def directed_loops(rng, count):
     """A controller under such limits, with targets that change on the way, then a stop that keeps to every limit exactly."""
-    cycles = 0
+    cycles = rested = kept = 0
     for _ in range(count):
         fast = [10**rng.uniform(-1, 1) for _ in range(2)]
         if rng.random() < 0.3:
@@ -649,10 +705,10 @@ def directed_loops(rng, count):
             within(c, state, False)
             if out.finished:
                 require(state.v == state.a == 0, "not at rest", state)
+                rested, kept = rested + 1, kept + inside
                 break
-            if abs(state.v) < 1e-3 and rng.random() < 0.1:
-                break
-    return cycles
+    require(2*rested > count and kept > 0, "hardly a stop came to rest", rested, kept)
+    return cycles, rested
 
 
 def directed_joints():
@@ -692,9 +748,9 @@ def directions(pool):
                                                                                  if n not in (rules.DISTANCE, rules.NOT_HELD)]
     wrong += [f"no input with differing limits is {kind}" for kind in needed if not seen[kind]]
     rng = random.Random(6)
-    stopped, cycles = directed_stops(1000, 7), directed_loops(rng, 40)
+    stopped, (cycles, rested) = directed_stops(1000, 7), directed_loops(rng, 40)
     directed_joints()
-    print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, joints")
+    print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, {rested} loops stopped to rest, joints")
     return wrong
 
 

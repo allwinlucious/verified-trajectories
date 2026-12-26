@@ -101,7 +101,8 @@ uint32_t motion_controller_set_cycle(motion_controller *controller, double cycle
  * limits are read, and each is in [1e-6, 1e9), or INFINITY for no limit, or 0, as in
  * motion_limits. The stop may pass v_max, also a v_max of 0. An acceleration past a_max first gets back within it, as in motion_plan.
  * Where v_min or a_min differs from the other direction, none is INFINITY or 0, and the stop keeps v_min and v_max from every state from which
- * that is possible. Where a_min differs, an acceleration past a limit is MOTION_INVALID_INPUT.
+ * that is possible. Where a_min differs, an acceleration past a limit by more than a relative 1e-12 of the larger of the two
+ * is MOTION_INVALID_INPUT.
  * On anything but MOTION_OK the controller is left as it was, and DOES NOT STOP: check what it
  * returns. The causes:
  * - MOTION_INVALID_INPUT: no state commanded yet, a limit out of range, or an acceleration so far past a_max that motion_plan refuses it.

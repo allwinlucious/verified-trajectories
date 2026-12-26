@@ -1278,14 +1278,15 @@ The move of the example in chapter 6 (0 to 1 m, limits 1 and 1, no jerk limit) h
 
 `v_min` and `a_min` are the limits in the negative direction. **0, of either sign, means the same as the other direction**, and so
 does `−v_max` or `−a_max`: then every chapter before this one holds as it stands, and the answers have the same bits as without
-the two. (In Python leave them out for this, or write the negated limit; 0 is refused there.)
+the two. (In Python leave them out for this, or write the negated limit; next to a limit that is not 0,
+0 is refused there.)
 
 If one that is read differs from the other direction, then
 
 - every limit that is read has a size from `10⁻⁶` to below `10⁹`, `j_max` too. No limit may be `∞`, 0 or missing;
 - the target, with its settled speed, is within the limits of its direction. The current state may be past a limit by a share of
   `10⁻¹²` of the larger of the two, and only the limit that it passes counts as raised. A state further out is `InvalidInput`:
-  there is **no way back** into such limits yet;
+  there is **no way back** into such limits;
 - the motion has the least time under the limits that count, with the same rule for *a target next to a jump*. No limit is raised
   to save a detour;
 - at every instant and in every sample `a_min − 2·10⁻¹²·W ≤ a ≤ a_max + 2·10⁻¹²·W`, and in position control until the motion ends

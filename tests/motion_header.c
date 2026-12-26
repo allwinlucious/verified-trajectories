@@ -150,7 +150,7 @@ int main(void) {
     input.limits.v_max = -3;
     memset(&reason, 0xff, sizeof reason);
     CHECK(motion_check(&input, &reason) == MOTION_OK && reason.rule == MOTION_RULE_SPEED_LIMIT && reason.value == -3);
-    CHECK(reason.joint == 0 && strncmp(reason.text, "the speed limit v_max or v_min is not in [1e-6, 1e9), nor", 57) == 0);
+    CHECK(reason.joint == 0 && strncmp(reason.text, "v_max is not in [1e-6, 1e9), nor", 32) == 0);
     input.control = 2;
     CHECK(motion_check(&input, &reason) == MOTION_OK && reason.rule == MOTION_RULE_CONTROL && reason.value == 0);
     CHECK(motion_check(NULL, &reason) == MOTION_INVALID_INPUT && motion_check(&input, NULL) == MOTION_INVALID_INPUT);
@@ -188,6 +188,7 @@ int main(void) {
     joints[0] = joints[1] = (motion_axis){0, 1, {1, 4, 30, 0, 0}};
     joints[1].limits.v_min = -0.5;
     CHECK(motion_check_axes(joints, 2, 0, &reason) == MOTION_OK && reason.rule == MOTION_RULE_SPEED_LIMIT && reason.joint == 1 && reason.value == -0.5);
+    CHECK(strstr(reason.text, "v_min is neither 0 nor -v_max") != NULL);
 
 #define PLAN(count) motion_plan_joints(modes, count, &settings, joint_moves, 3, &cycles, &at)
     /* Joint modes: one joint by position, one by velocity, and one that is off and whose limits are not read. */

@@ -310,13 +310,19 @@ def _differ(request):
     return limits.a_min not in (0, -limits.a_max) or (request.control == 0 and limits.v_min not in (0, -limits.v_max))
 
 
+def _explained_stop(error, state, limits):
+    """The error of a stop, saying why it was refused: for limits that `plan` does not take, v_max too, or a state that cannot come to rest under them."""
+    requests = _Input(0, _State(), _State(), limits), _Input(1, state, _State(), limits)
+    return _explained(error, *requests) if any(map(_differ, requests)) else _explained_start(error, *requests)
+
+
 def _explained_start(error, *requests):
     """The error of a planner that recovers from a start outside the limits, saying why it refused one of these requests."""
     if any(map(_differ, requests)):  # there is no way back into such limits, so a start outside them is a reason
         explained = _explained(error, *requests)
         if explained is error:
             where = "" if error.joint is None else f"joint {error.joint}: "
-            explained = InvalidInput(f"{where}a joint whose limits differ by direction can't arrive together with others yet, nor have a minimum "
+            explained = InvalidInput(f"{where}a joint whose limits differ by direction can't arrive together with others, nor have a minimum "
                                      "duration or whole cycles")
             explained.joint = error.joint
         return explained
@@ -494,18 +500,20 @@ def _state(name, state):
     return _State(*(_number(f"{name}.{field}", x) for field, x in zip(State._fields, values)))
 
 
-def _lower(name, x):
-    """The limit in the other direction as the library has it, where 0 means the same as the upper one. Nobody who writes 0 here means that."""
+def _lower(name, x, upper):
+    """The limit in the other direction as the library has it, where 0 means the same as the upper one. Next to an upper one that is not 0, nobody
+    who writes 0 here means that."""
     if x is None:
         return 0.0
     limit = _number(name, x)
-    if limit == 0:
+    if limit == 0 and upper != 0:
         raise _wrong(f"{name} is a negative number, or None for the same limit in both directions, not {x!r}")
     return limit
 
 
 def _limits(v_max, a_max, j_max, v_min=None, a_min=None):
-    return _Limits(_number("v_max", v_max), _number("a_max", a_max), _number("j_max", j_max), _lower("v_min", v_min), _lower("a_min", a_min))
+    v, a, j = _number("v_max", v_max), _number("a_max", a_max), _number("j_max", j_max)
+    return _Limits(v, a, j, _lower("v_min", v_min, v), _lower("a_min", a_min, a))
 
 
 def _request(current, target, v_max, a_max, j_max, control, v_min=None, a_min=None):
@@ -538,8 +546,8 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
 
     `v_min` and `a_min` are the limits in the negative direction, as negative numbers. Without them, and with -v_max and -a_max, both directions have the
     same limits. Where they differ, all limits have to be finite and not 0, j_max too, no limit is raised as above, and a `current` past a limit by more than a relative 1e-12 of
-    the larger of the two raises InvalidInput: there is no way back into such limits yet. The speed passes them by at most 2e-11 of the larger
-    one, and the acceleration by 2e-12.
+    the larger of the two raises InvalidInput: there is no way back into such limits. The acceleration passes them by at most 2e-12 of the larger
+    one, and in position control, until the motion ends, the speed by 2e-11.
     """
     request = _request(current, target, v_max, a_max, j_max, control, v_min, a_min)
     raw = _Trajectory()

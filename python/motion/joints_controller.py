@@ -19,9 +19,9 @@ again. What is proved: "What is proved" in spec/many-axes-loop.md.
 import ctypes
 from typing import NamedTuple
 
-from . import (InvalidInput, State, _explained_joint, _explained_start, _function, _items, _Joint, _limits, _Limits, _Move, _NO_JOINT,
+from . import (InvalidInput, State, _explained_joint, _explained_stop, _function, _items, _Joint, _limits, _Limits, _Move, _NO_JOINT,
                _number, _raise, _requests, _Settings, _wrong)
-from .controller import _IDLE, _Locked, _STOPPING, _stop_requests, Output, _Output, _timing
+from .controller import _IDLE, _Locked, _STOPPING, Output, _Output, _timing
 
 __all__ = ["JointController", "JointsOutput"]
 
@@ -172,7 +172,7 @@ class JointController(_Locked):
             except InvalidInput as error:
                 if error.joint is not None:
                     i = error.joint
-                    raise _explained_start(error, *_stop_requests(self._places[i].now.joint.current, request[i])) from None
+                    raise _explained_stop(error, self._places[i].now.joint.current, request[i]) from None
                 if self._raw.mode != _IDLE:
                     raise
                 raise InvalidInput("motion_joints_controller_stop: no state was commanded yet, so there is nothing to stop. "
