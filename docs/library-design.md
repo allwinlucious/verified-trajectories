@@ -228,7 +228,7 @@ boundary) on the simplest solver.
   [wide-limit-bounds.md](wide-limit-bounds.md)), and the library must report its `E_p`, `E_v`, `E_a`.
 - **Range and accuracy are unified.** The accepted range is limits in `[1e-6, 1e9)` and duration at most `7e3 s`,
   anything else an error; accuracy is relative/ulp-floored as tight as
-  [wide-limit-bounds.md](wide-limit-bounds.md) shows. The specs and all nine verified crates have them.
+  [wide-limit-bounds.md](wide-limit-bounds.md) shows. The specs and the verified crates have them.
 
 Spec changes come before code: `stop`, the stored state, the accepted range and the new accuracy bounds. The
 library spec's "Packaging" question is answered by the bindings trial: the importable C++/Python library ships

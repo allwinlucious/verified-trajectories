@@ -1003,6 +1003,7 @@ controller's stored trajectory, expected input and cycle count are unchanged. Th
 
 | Input or event | Result |
 |---|---|
+| before anything else, whatever the arguments: the thread's floating-point settings are not the default ones ([floating-point-settings.md](floating-point-settings.md)) | in the C interface `MOTION_FLOAT_SETTINGS` |
 | any NaN or infinity in a state field, `v_max`, `a_max`, `v_min`, `a_min`, `t_min` or `t`; `j_max` NaN or `−∞` (ignored fields excepted) | `ErrorInvalidInput` |
 | `v_max`, `a_max` or a finite `j_max` not positive; `v_min` or `a_min` not negative (`v_max`, `v_min` ignored in velocity control) | `ErrorInvalidInput` |
 | a value outside the structural supported range, including a directional limit outside its range (below) | `ErrorInvalidInput` |
@@ -1239,4 +1240,4 @@ Each row is checked in exact arithmetic on the returned phases.
   `|pf − p0| ≤ 1e4` cap; the sample error bounds at large positions are targets to be fixed by the proof. Error
   tolerances are now relative/ulp-floored per the related specs: at limits near `1e9`, relative limit allowances are
   around `10^-15 · limit` rather than `10^-12 · limit`, and fixed `1e-8` decimals are replaced by scale-aware bounds
-  (see `docs/wide-limit-bounds.md`). The seven one-axis binaries have the new range and bounds.
+  (see `docs/wide-limit-bounds.md`). The one-axis binaries have the new range and bounds.

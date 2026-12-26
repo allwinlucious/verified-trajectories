@@ -21,7 +21,7 @@ import itertools
 from typing import NamedTuple
 
 from . import (MAX_AXES, InvalidInput, State, _explained_joint, _explained_start, _function, _Joint, _joint, _Joints, _limits, _Limits,
-               _Move, _NO_JOINT, _number, _raise)
+               _Move, _NO_JOINT, _number, _raise, _wrong)
 from .controller import _IDLE, _Locked, _STOPPING, _stop_requests, Output, _Output, _timing
 
 __all__ = ["JointController", "JointsOutput"]
@@ -56,9 +56,9 @@ def _items(name, values):
     try:
         values = list(itertools.islice(values, MAX_AXES + 1))
     except TypeError:
-        raise InvalidInput(f"{name} is a list, not {values!r}") from None
+        raise _wrong(f"{name} is a list, not {values!r}") from None
     if not 1 <= len(values) <= MAX_AXES:
-        raise InvalidInput(f"there are 1 to {MAX_AXES} joints")
+        raise _wrong(f"there are 1 to {MAX_AXES} joints")
     return values
 
 
@@ -154,8 +154,8 @@ class JointController(_Locked):
             try:
                 v_max, a_max, j_max = one
             except (TypeError, ValueError):
-                error = InvalidInput(f"joint {i}: limits are (v_max, a_max, j_max), not {one!r}")
-                error.joint = i
+                error = _wrong(f"joint {i}: limits are (v_max, a_max, j_max), not {one!r}")
+                error.joint = i if isinstance(error, InvalidInput) else None
                 raise error from None
             try:
                 request.limits[i] = _limits(v_max, a_max, j_max)
