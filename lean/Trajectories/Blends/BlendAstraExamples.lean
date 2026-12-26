@@ -1,4 +1,5 @@
 /- Non-vacuous numerical instances, checked over the reals. -/
+import Mathlib.Analysis.Real.Pi.Bounds
 import Trajectories.Blends.BlendAstraPolynomial
 
 noncomputable section

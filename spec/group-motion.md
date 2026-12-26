@@ -43,14 +43,19 @@ the ratio of two speeds or distances, kept as two numbers. So the joints are at 
 
 `sample(motion, t)` is, for a finite `t ≥ 0`, the exact state at `t`, each number rounded toward zero to binary64:
 
-1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target);
+1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target). For a joint without a jerk limit the words say
+   `a0 = -0.0`, and where `T > 0` the acceleration is that of the motion at 0. A joint with a jerk limit keeps its own `a0`: the motion of a follower starts with the reference's acceleration times the ratio, which can
+   differ from `a0` by what the line allows, also where `a0` is 0 (its words say `+0.0` for both zeros);
 2. for `0 < t < T` the scaled mix above, computed without any rounding;
 3. from `T` on the target held: `af`, `vf + af τ`, `pf + vf τ + ½ af τ²` with `τ = t − T`. In velocity control the position goes on from the one that was reached.
+
+Without a jerk limit the acceleration jumps. **At a switch it is that of the phase that begins there**, phases that take no time skipped, and at `t = 0` that of the first phase. This is the rule of a joint on its own
+([library-and-online-loop.md](library-and-online-loop.md#sampling-at-any-time)) and of the jerk. One rule for both, so that a motion does not read differently when the joint moves in a group. A caller who wants the acceleration before a switch samples before it.
 
 `sample_cycle(motion, k, δ)` is the same at the exact product `k δ`.
 
 It is refused, as for a `Trajectory`, for numbers that are not such a motion (a number that is not finite, a `kind`, `down` or row number out of range, `j ≤ 0`,
-`den ≤ 0`, `t < 0`), for a time that is negative or not finite, and for a state too large for binary64. Nothing else is refused. The error is always `InvalidInput`.
+`den ≤ 0`, `t < 0`, a row with a phase of negative length, or a row whose phases do not add up to `T`, as the questions about a joint of a group need them), for a time that is negative or not finite, and for a state too large for binary64. Nothing else is refused. The error is always `InvalidInput`.
 (Named since 2026-12-25: the contract left the error open for a time out of range, so `TrajectoryDuration`, which says that the motion takes too long, was a possible answer to the time NaN.
 See `late` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/lib.rt).)
 
@@ -60,8 +65,8 @@ See `late` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/l
 From the answer of the solver for `T` it promises, for the motion as `sample` computes it:
 
 1. the numbers of the motion are those of the joint and of the answer, and `sample` never refuses the motion as malformed. No phase of its rows is negative and
-   each row takes exactly `T ≤ 7000` (`Spanned`). `sample` does not test this. The [questions about a joint of a group](library-and-online-loop.md#questions-about-a-joint-of-a-group)
-   do, because "the first time" means nothing in a motion that goes backward, and without this promise it could not be proved that they answer for every planned motion;
+   each row takes exactly `T ≤ 7000` (`Spanned`). `sample`, `duration`, the jerk and the [questions about a joint of a group](library-and-online-loop.md#questions-about-a-joint-of-a-group)
+   refuse words with a negative phase, so without this promise it could not be proved that they answer for every planned motion. None of them tests the `7000`;
 2. at every instant in `[0, T]` the acceleration is within `A` exactly, and the speed within `V (1 + 2⁻⁴³)`;
 3. just before the target is held, at `T`, the acceleration is `af` exactly, the speed is within `2⁻⁴³ V` of `vf`, and the position within `2·2⁻⁴³ V (T + 1000002·2⁻¹⁰²²)` of `p + D`.
    The finer errors of [fixed-duration-general.md](fixed-duration-general.md) hold too: the answer of the solver meets its whole contract, and clause 1 names its numbers.
@@ -85,7 +90,7 @@ The other three kinds have a function each, from an answer of `fixed_duration_st
 reached by `T`, or for `a = 0` the level 0. `coast` writes it. `sample` is exact, so all that is missed at `T` comes from `T`, which is a binary64 number and not the exact time `T₀` in `(T⁻, T]`:
 at most `|a| (T − T₀)` of the speed, and `|vf| (T − T₀) + ½ |a| (T − T₀)²` of the position.
 
-As in the rest of the library, a joint without a jerk limit starts and ends with the acceleration 0, whatever it was before.
+As in the rest of the library, a joint without a jerk limit ignores the acceleration that it had before: the group's words say `a0 = -0.0`, and `sample` gives the acceleration of the motion.
 
 | Wrong program | Clause that it breaks |
 |---|---|

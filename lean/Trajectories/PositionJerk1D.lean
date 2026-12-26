@@ -1,23 +1,104 @@
-import Trajectories.Jerk1D
-import Trajectories.Model
+import Trajectories.Position1D
 
 /-!
 # Time-optimal rest-to-rest position control with bounded jerk
 
 The rising S-curve bounds the velocity of any admissible motion with the same peak.
-Applying the bound from both ends limits the distance at a given duration.
+Applying the bound from both ends limits the distance at a given duration (`PositionJerkState1D.Motion.peak_at`,
+for any end speeds). Below it, for any limits: a motion mirrored, scaled, mixed and joined with the next one.
 -/
+
+namespace Trajectories.PositionJerk1D
+
+open MeasureTheory
+
+noncomputable def velocity (a : ℝ → ℝ) (t : ℝ) : ℝ := ∫ s in (0)..t, a s
+
+end Trajectories.PositionJerk1D
+
+namespace Trajectories.PositionJerkState1D
+
+open PositionJerk1D
+
+noncomputable def vel (v0 : ℝ) (a : ℝ → ℝ) (t : ℝ) : ℝ := v0 + velocity a t
+
+end Trajectories.PositionJerkState1D
+
+namespace Trajectories.Recovery
+
+open MeasureTheory Set PositionJerkState1D
+
+structure Bounds where
+  vMin : ℝ
+  vMax : ℝ
+  aMin : ℝ
+  aMax : ℝ
+  j : ℝ
+
+abbrev Bounds.symmetric (V A J : ℝ) : Bounds := ⟨-V, V, -A, A, J⟩
+
+/-- Limits per direction. Both ranges contain zero inside them. -/
+structure Limits extends Bounds where
+  vMin_neg : vMin < 0
+  vMax_pos : 0 < vMax
+  aMin_neg : aMin < 0
+  aMax_pos : 0 < aMax
+  j_pos : 0 < j
+
+/-- Limits that are the same in both directions. -/
+def Limits.symmetric (V A J : ℝ) (hV : 0 < V) (hA : 0 < A) (hJ : 0 < J) : Limits :=
+  ⟨.symmetric V A J, neg_lt_zero.mpr hV, hV, neg_lt_zero.mpr hA, hA, hJ⟩
+
+instance : Coe Limits Bounds := ⟨Limits.toBounds⟩
+
+/-- The jerk limit on `[0, T]`. -/
+def Jerk (j T : ℝ) (a : ℝ → ℝ) : Prop := ∀ s ∈ Icc 0 T, ∀ t ∈ Icc 0 T, |a t - a s| ≤ j * |t - s|
+
+/-- A motion within the limits from `(v0, a0)` to `(vf, af)` over the signed distance `D`. -/
+structure Motion (L : Bounds) (D v0 a0 vf af T : ℝ) (a : ℝ → ℝ) : Prop where
+  time_nonneg : 0 ≤ T
+  acc_start : a 0 = a0
+  acc_end : a T = af
+  jerk : Jerk L.j T a
+  acc_bound : ∀ t ∈ Icc 0 T, a t ∈ Icc L.aMin L.aMax
+  vel_bound : ∀ t ∈ Icc 0 T, vel v0 a t ∈ Icc L.vMin L.vMax
+  vel_end : vel v0 a T = vf
+  displacement : (∫ t in (0)..T, vel v0 a t) = D
+
+end Trajectories.Recovery
+
+namespace Trajectories.PositionJerkState1D
+
+open MeasureTheory Set
+
+abbrev BoundaryMotion (D v0 a0 vf af V A J T : ℝ) :=
+  Recovery.Motion (.symmetric V A J) D v0 a0 vf af T
+
+variable {D v0 a0 vf af V A J T : ℝ} {a : ℝ → ℝ}
+
+lemma BoundaryMotion.abs_acc (h : BoundaryMotion D v0 a0 vf af V A J T a) (t) (ht : t ∈ Icc 0 T) :
+    |a t| ≤ A := abs_le.mpr (h.acc_bound t ht)
+
+lemma BoundaryMotion.abs_vel (h : BoundaryMotion D v0 a0 vf af V A J T a) (t) (ht : t ∈ Icc 0 T) :
+    |vel v0 a t| ≤ V := abs_le.mpr (h.vel_bound t ht)
+
+lemma BoundaryMotion.of_abs (time : 0 ≤ T) (displacement : (∫ t in (0)..T, vel v0 a t) = D)
+    (last : vel v0 a T = vf) (start : a 0 = a0) (stop : a T = af)
+    (speed : ∀ t ∈ Icc 0 T, |vel v0 a t| ≤ V) (acc : ∀ t ∈ Icc 0 T, |a t| ≤ A)
+    (jerk : Recovery.Jerk J T a) : BoundaryMotion D v0 a0 vf af V A J T a :=
+  ⟨time, start, stop, jerk, fun t ht => abs_le.mp (acc t ht), fun t ht => abs_le.mp (speed t ht),
+    last, displacement⟩
+
+end Trajectories.PositionJerkState1D
 
 namespace Trajectories.PositionJerk1D
 
 open MeasureTheory intervalIntegral Set
 
+open PositionJerkState1D (vel BoundaryMotion)
+
 /-- `a` is the acceleration of a rest-to-rest motion over `[0, T]` covering `D` within the limits. -/
-def Moves (D vMax aMax jMax T : ℝ) (a : ℝ → ℝ) : Prop :=
-  0 ≤ T ∧ a 0 = 0 ∧ a T = 0 ∧ (∀ s ∈ Icc 0 T, |a s| ≤ aMax) ∧
-    (∀ r ∈ Icc 0 T, ∀ s ∈ Icc 0 T, |a s - a r| ≤ jMax * |s - r|) ∧
-    (∀ t ∈ Icc 0 T, |∫ s in (0)..t, a s| ≤ vMax) ∧ (∫ s in (0)..T, a s) = 0 ∧
-    (∫ t in (0)..T, ∫ s in (0)..t, a s) = D
+abbrev Moves (D V A J T : ℝ) := BoundaryMotion D 0 0 0 0 V A J T
 
 /-- Fastest time to change velocity by `w` with zero acceleration at both ends. -/
 noncomputable abbrev tr (aMax jMax w : ℝ) : ℝ := Jerk1D.tStar w aMax jMax
@@ -35,38 +116,276 @@ noncomputable def tStar (D vMax aMax jMax : ℝ) : ℝ :=
   if vMax * tr aMax jMax vMax ≤ D then tr aMax jMax vMax + D / vMax
   else 2 * tr aMax jMax (vPeak D aMax jMax)
 
-noncomputable def velocity (a : ℝ → ℝ) (t : ℝ) : ℝ := ∫ s in (0)..t, a s
-
 /-- The velocity of the fastest rise to `w`, held at `w` after the rise. -/
 noncomputable def rise (aMax jMax w t : ℝ) : ℝ :=
   velocity (Position1D.profile aMax jMax (tr aMax jMax w)) (min t (tr aMax jMax w))
 
 variable {D vMax aMax jMax T M : ℝ} {a : ℝ → ℝ}
 
+private lemma Moves.of_rest (time : 0 ≤ T) (start : a 0 = 0) (stop : a T = 0)
+    (acc : ∀ t ∈ Icc 0 T, |a t| ≤ aMax) (jerk : Recovery.Jerk jMax T a)
+    (speed : ∀ t ∈ Icc 0 T, |velocity a t| ≤ vMax) (last : velocity a T = 0)
+    (dist : (∫ t in (0)..T, velocity a t) = D) : Moves D vMax aMax jMax T a :=
+  BoundaryMotion.of_abs time (by simpa only [vel, zero_add] using dist)
+    (by simpa only [vel, zero_add] using last) start stop (by simpa only [vel, zero_add] using speed) acc jerk
+
+private lemma Moves.last (h : Moves D vMax aMax jMax T a) : velocity a T = 0 := by
+  simpa only [vel, zero_add] using h.vel_end
+
+private lemma Moves.dist (h : Moves D vMax aMax jMax T a) : (∫ t in (0)..T, velocity a t) = D := by
+  simpa only [vel, zero_add] using h.displacement
+
+private lemma Moves.speed (h : Moves D vMax aMax jMax T a) (t) (ht : t ∈ Icc 0 T) :
+    |velocity a t| ≤ vMax := by simpa only [vel, zero_add] using h.abs_vel t ht
+
 private lemma profile_moves (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax) :
     Position1D.Moves M aMax jMax (tr aMax jMax M)
       (Position1D.profile aMax jMax (tr aMax jMax M)) :=
   Position1D.moves_profile hM ha hj
-
-lemma continuousOn_of_jerk (hj : 0 ≤ jMax)
-    (hl : ∀ r ∈ Icc 0 T, ∀ s ∈ Icc 0 T, |a s - a r| ≤ jMax * |s - r|) :
-    ContinuousOn a (Icc 0 T) := by
-  have h : LipschitzOnWith ⟨jMax, hj⟩ a (Icc 0 T) :=
-    LipschitzOnWith.of_dist_le_mul fun s hs r hr => by
-      simp only [Real.dist_eq]
-      exact hl r hr s hs
-  exact h.continuousOn
-
-lemma integrableOn_segment (hc : ContinuousOn a (Icc 0 T))
-    {r s : ℝ} (hr : 0 ≤ r) (hrs : r ≤ s) (hs : s ≤ T) :
-    IntervalIntegrable a volume r s :=
-  (hc.mono (by rw [uIcc_of_le hrs]; exact Icc_subset_Icc hr hs)).intervalIntegrable
 
 lemma continuousOn_velocity (hc : ContinuousOn a (Icc 0 T)) (hT : 0 ≤ T) :
     ContinuousOn (velocity a) (Icc 0 T) := by
   rw [← uIcc_of_le hT]
   exact continuousOn_primitive_interval' (integrableOn_segment hc le_rfl hT le_rfl)
     left_mem_uIcc
+
+lemma velocity_reverse (hc : ContinuousOn a (Icc 0 T)) {t : ℝ} (ht : t ∈ Icc 0 T) :
+    velocity (fun s => -a (T - s)) t = velocity a (T - t) - velocity a T := by
+  have ht' : 0 ≤ T - t := sub_nonneg.mpr ht.2
+  have htT : T - t ≤ T := sub_le_self _ ht.1
+  have h := integral_add_adjacent_intervals (integrableOn_segment hc le_rfl ht' htT)
+    (integrableOn_segment hc ht' htT le_rfl)
+  unfold velocity
+  rw [intervalIntegral.integral_neg, integral_comp_sub_left a T, sub_zero]
+  linarith
+
+end Trajectories.PositionJerk1D
+
+namespace Trajectories.Recovery
+
+/-! ### Changing and joining motions -/
+
+open MeasureTheory intervalIntegral Set
+open PositionJerk1D (velocity continuousOn_of_jerk continuousOn_velocity integrableOn_segment)
+open PositionJerkState1D (vel)
+
+variable {D v0 a0 vf af T : ℝ} {a : ℝ → ℝ}
+
+def Bounds.mirror (L : Bounds) : Bounds := ⟨-L.vMax, -L.vMin, -L.aMax, -L.aMin, L.j⟩
+
+lemma vel_neg (v : ℝ) (a : ℝ → ℝ) (t : ℝ) :
+    vel (-v) (fun s => -a s) t = -vel v a t := by
+  simp [vel, velocity, add_comm]
+
+lemma jerk_neg {j : ℝ} (h : Jerk j T a) : Jerk j T fun t => -a t := fun s hs t ht => by
+  simpa only [neg_sub_neg, abs_sub_comm] using h s hs t ht
+
+theorem Motion.reflect {L : Bounds} (m : Motion L D v0 a0 vf af T a) :
+    Motion L.mirror (-D) (-v0) (-a0) (-vf) (-af) T fun t => -a t := by
+  refine ⟨m.time_nonneg, by rw [m.acc_start], by rw [m.acc_end], jerk_neg m.jerk, fun t ht => ?_,
+    fun t ht => ?_, by rw [vel_neg, m.vel_end], ?_⟩
+  · exact ⟨neg_le_neg (m.acc_bound t ht).2, neg_le_neg (m.acc_bound t ht).1⟩
+  · rw [vel_neg]
+    exact ⟨neg_le_neg (m.vel_bound t ht).2, neg_le_neg (m.vel_bound t ht).1⟩
+  · simp_rw [vel_neg, intervalIntegral.integral_neg, m.displacement]
+
+theorem _root_.Trajectories.PositionJerkGeneral1D.reflection
+    {V A J : ℝ} (h : PositionJerkState1D.BoundaryMotion D v0 a0 vf af V A J T a) :
+    PositionJerkState1D.BoundaryMotion (-D) (-v0) (-a0) (-vf) (-af) V A J T (fun t => -a t) := by
+  simpa only [PositionJerkState1D.BoundaryMotion, Bounds.mirror, Bounds.symmetric, neg_neg] using h.reflect
+
+/-- A motion with every value multiplied by a positive number, in the same time. -/
+theorem Motion.scale {L : Bounds} {D v0 a0 vf af s : ℝ} {a : ℝ → ℝ}
+    (hs : 0 < s) (h : Motion L D v0 a0 vf af T a) :
+    Motion ⟨s*L.vMin, s*L.vMax, s*L.aMin, s*L.aMax, s*L.j⟩ (s*D) (s*v0) (s*a0) (s*vf) (s*af) T
+      (fun t => s*a t) := by
+  have hv (t) : vel (s*v0) (fun x => s*a x) t = s * vel v0 a t := by
+    simp [vel, velocity, intervalIntegral.integral_const_mul, mul_add]
+  have bound {x lo hi : ℝ} (m : x ∈ Icc lo hi) : s*x ∈ Icc (s*lo) (s*hi) :=
+    ⟨mul_le_mul_of_nonneg_left m.1 hs.le, mul_le_mul_of_nonneg_left m.2 hs.le⟩
+  refine ⟨h.time_nonneg, by rw [h.acc_start], by rw [h.acc_end], fun t ht u hu => ?_,
+    fun t ht => bound (h.acc_bound t ht), fun t ht => by rw [hv]; exact bound (h.vel_bound t ht),
+    by rw [hv, h.vel_end], ?_⟩
+  · rw [← mul_sub, abs_mul, abs_of_pos hs, mul_assoc]
+    exact mul_le_mul_of_nonneg_left (h.jerk t ht u hu) hs.le
+  · simp_rw [hv, intervalIntegral.integral_const_mul, h.displacement]
+
+/-- A convex combination of two motions with the same ends is a motion, over the combined distance. -/
+theorem Motion.mix {L : Bounds} {d1 d2 v a w f x : ℝ} {b c : ℝ → ℝ}
+    (hj : 0 ≤ L.j) (x0 : 0 ≤ x) (x1 : x ≤ 1)
+    (hb : Motion L d1 v a w f T b) (hc : Motion L d2 v a w f T c) :
+    Motion L ((1-x)*d1 + x*d2) v a w f T (fun t => (1-x)*b t + x*c t) := by
+  have hy : 0 ≤ 1 - x := sub_nonneg.mpr x1
+  have int_mix {g i : ℝ → ℝ} {t : ℝ} (hg : IntervalIntegrable g volume 0 t)
+      (hi : IntervalIntegrable i volume 0 t) :
+      (∫ s in (0)..t, ((1-x)*g s + x*i s)) = (1-x)*(∫ s in (0)..t, g s) + x*∫ s in (0)..t, i s := by
+    rw [integral_add (hg.const_mul _) (hi.const_mul _), intervalIntegral.integral_const_mul,
+      intervalIntegral.integral_const_mul]
+  have cb := continuousOn_of_jerk hj hb.jerk
+  have cc := continuousOn_of_jerk hj hc.jerk
+  have hv (t) (ht : t ∈ Icc 0 T) :
+      vel v (fun t => (1-x)*b t + x*c t) t = (1-x)*vel v b t + x*vel v c t := by
+    unfold vel velocity
+    rw [int_mix (integrableOn_segment cb le_rfl ht.1 ht.2) (integrableOn_segment cc le_rfl ht.1 ht.2)]
+    ring
+  have hT := hb.time_nonneg
+  have vi {g : ℝ → ℝ} (hg : ContinuousOn g (Icc 0 T)) : IntervalIntegrable (vel v g) volume 0 T :=
+    integrableOn_segment (continuousOn_const.add (continuousOn_velocity hg hT)) le_rfl hT le_rfl
+  refine ⟨hT, by simp only [hb.acc_start, hc.acc_start]; ring,
+    by simp only [hb.acc_end, hc.acc_end]; ring, fun s hs t ht => ?_, fun t ht => ?_, fun t ht => ?_,
+    by rw [hv T ⟨hT, le_rfl⟩, hb.vel_end, hc.vel_end]; ring, ?_⟩
+  · show |(1-x)*b t + x*c t - ((1-x)*b s + x*c s)| ≤ L.j * |t - s|
+    rw [show (1-x)*b t + x*c t - ((1-x)*b s + x*c s) = (1-x)*(b t - b s) + x*(c t - c s) by ring]
+    refine (abs_add_le _ _).trans ?_
+    rw [abs_mul, abs_mul, abs_of_nonneg x0, abs_of_nonneg hy]
+    have b1 := mul_le_mul_of_nonneg_left (hb.jerk s hs t ht) hy
+    have b2 := mul_le_mul_of_nonneg_left (hc.jerk s hs t ht) x0
+    linarith
+  · have b1 := hb.acc_bound t ht
+    have b2 := hc.acc_bound t ht
+    show L.aMin ≤ (1-x)*b t + x*c t ∧ (1-x)*b t + x*c t ≤ L.aMax
+    exact ⟨by linarith [mul_nonneg hy (sub_nonneg.mpr b1.1), mul_nonneg x0 (sub_nonneg.mpr b2.1)],
+      by linarith [mul_nonneg hy (sub_nonneg.mpr b1.2), mul_nonneg x0 (sub_nonneg.mpr b2.2)]⟩
+  · have b1 := hb.vel_bound t ht
+    have b2 := hc.vel_bound t ht
+    rw [hv t ht]
+    exact ⟨by linarith [mul_nonneg hy (sub_nonneg.mpr b1.1), mul_nonneg x0 (sub_nonneg.mpr b2.1)],
+      by linarith [mul_nonneg hy (sub_nonneg.mpr b1.2), mul_nonneg x0 (sub_nonneg.mpr b2.2)]⟩
+  · rw [integral_congr (fun t ht => hv t (uIcc_of_le hT ▸ ht)), int_mix (vi cb) (vi cc),
+      hb.displacement, hc.displacement]
+
+/-! ### Joining pieces -/
+
+/-- `b` for a time `T1`, then `c`. -/
+noncomputable def glue (T1 : ℝ) (b c : ℝ → ℝ) (t : ℝ) : ℝ := if t ≤ T1 then b t else c (t - T1)
+
+section Glue
+
+variable {T1 T2 j : ℝ} {b c : ℝ → ℝ}
+
+lemma glue_left {t : ℝ} (ht : t ≤ T1) : glue T1 b c t = b t := ite_eq_left ht
+
+lemma glue_right (e : b T1 = c 0) {t : ℝ} (ht : T1 ≤ t) : glue T1 b c t = c (t - T1) := by
+  unfold glue
+  split_ifs with h
+  · rw [le_antisymm h ht, sub_self, e]
+  · rfl
+
+lemma glue_jerk (h1 : 0 ≤ T1) (h2 : 0 ≤ T2) (hb : Jerk j T1 b) (hc : Jerk j T2 c)
+    (e : b T1 = c 0) : Jerk j (T1 + T2) (glue T1 b c) := by
+  have key : ∀ s ∈ Icc 0 (T1 + T2), ∀ t ∈ Icc 0 (T1 + T2), s ≤ t →
+      |glue T1 b c t - glue T1 b c s| ≤ j * (t - s) := by
+    intro s hs t ht st
+    rcases le_total t T1 with l | l
+    · rw [glue_left l, glue_left (st.trans l)]
+      have := hb s ⟨hs.1, st.trans l⟩ t ⟨ht.1, l⟩
+      rwa [abs_of_nonneg (sub_nonneg.mpr st)] at this
+    rcases le_total T1 s with r | r
+    · rw [glue_right e l, glue_right e r]
+      have := hc (s - T1) ⟨sub_nonneg.mpr r, by linarith [hs.2]⟩
+        (t - T1) ⟨sub_nonneg.mpr l, by linarith [ht.2]⟩
+      rwa [sub_sub_sub_cancel_right, abs_of_nonneg (sub_nonneg.mpr st)] at this
+    rw [glue_right e l, glue_left r]
+    have p := hb s ⟨hs.1, r⟩ T1 ⟨h1, le_rfl⟩
+    have q := hc 0 ⟨le_rfl, h2⟩ (t - T1) ⟨sub_nonneg.mpr l, by linarith [ht.2]⟩
+    rw [abs_of_nonneg (sub_nonneg.mpr r)] at p
+    rw [sub_zero, abs_of_nonneg (sub_nonneg.mpr l), ← e] at q
+    refine (abs_sub_le _ (b T1) _).trans ((add_le_add q p).trans_eq (by ring))
+  intro s hs t ht
+  rcases le_total s t with h | h
+  · rw [abs_of_nonneg (sub_nonneg.mpr h)]
+    exact key s hs t ht h
+  · rw [abs_sub_comm, abs_sub_comm t, abs_of_nonneg (sub_nonneg.mpr h)]
+    exact key t ht s hs h
+
+private lemma glue_int (h1 : 0 ≤ T1) (hj : 0 ≤ j) (hb : Jerk j T1 b) (hc : Jerk j T2 c)
+    (h2 : 0 ≤ T2) (e : b T1 = c 0) :
+    ∀ t ∈ Icc 0 (T1 + T2), IntervalIntegrable (glue T1 b c) volume 0 t := fun _ ht =>
+  integrableOn_segment (continuousOn_of_jerk hj (glue_jerk h1 h2 hb hc e)) le_rfl ht.1 ht.2
+
+private lemma glue_vel_left {t : ℝ} (t0 : 0 ≤ t) (ht : t ≤ T1) (v : ℝ) :
+    vel v (glue T1 b c) t = vel v b t := by
+  unfold vel velocity
+  rw [integral_congr (g := b) fun s hs => ?_]
+  rw [uIcc_of_le t0] at hs
+  exact glue_left (hs.2.trans ht)
+
+lemma glue_vel_right (h1 : 0 ≤ T1) (h2 : 0 ≤ T2) (hj : 0 ≤ j) (hb : Jerk j T1 b)
+    (hc : Jerk j T2 c) (e : b T1 = c 0) {t : ℝ} (ht : t ∈ Icc T1 (T1 + T2)) (v : ℝ) :
+    vel v (glue T1 b c) t = vel (vel v b T1) c (t - T1) := by
+  have i1 := glue_int h1 hj hb hc h2 e T1 ⟨h1, le_add_of_nonneg_right h2⟩
+  have it := glue_int h1 hj hb hc h2 e t ⟨h1.trans ht.1, ht.2⟩
+  have i2 : IntervalIntegrable (glue T1 b c) volume T1 t := i1.symm.trans it
+  have second : (∫ s in T1..t, glue T1 b c s) = ∫ s in (0)..(t - T1), c s := by
+    rw [integral_congr (g := fun s => c (s - T1)) fun s hs => ?_,
+      intervalIntegral.integral_comp_sub_right, sub_self]
+    rw [uIcc_of_le ht.1] at hs
+    exact glue_right e hs.1
+  have first := glue_vel_left (b := b) (c := c) h1 le_rfl v
+  unfold vel velocity at first ⊢
+  rw [← integral_add_adjacent_intervals i1 i2, second, ← add_assoc, first]
+
+/-- A property of velocity and acceleration that holds on both pieces holds on the joined motion. -/
+lemma glue_forall (h1 : 0 ≤ T1) (h2 : 0 ≤ T2) (hj : 0 ≤ j) (hb : Jerk j T1 b)
+    (hc : Jerk j T2 c) (e : b T1 = c 0) {v : ℝ} {P : ℝ → ℝ → Prop}
+    (p : ∀ t ∈ Icc 0 T1, P (vel v b t) (b t))
+    (q : ∀ t ∈ Icc 0 T2, P (vel (vel v b T1) c t) (c t)) :
+    ∀ t ∈ Icc 0 (T1 + T2), P (vel v (glue T1 b c) t) (glue T1 b c t) := by
+  intro t ht
+  rcases le_total t T1 with l | l
+  · rw [glue_vel_left ht.1 l, glue_left l]
+    exact p t ⟨ht.1, l⟩
+  · rw [glue_vel_right h1 h2 hj hb hc e ⟨l, ht.2⟩, glue_right e l]
+    exact q _ ⟨sub_nonneg.mpr l, by linarith [ht.2]⟩
+
+end Glue
+
+/-- A piece of motion from `(v, x)` to `(w, y)` that stays within the velocity and acceleration ranges. -/
+abbrev Piece (L : Bounds) (v x w y T : ℝ) (a : ℝ → ℝ) : Prop :=
+  Motion L (∫ t in (0)..T, vel v a t) v x w y T a
+
+lemma Motion.append {L : Bounds} {v x w y u z T1 T2 D E : ℝ} {b c : ℝ → ℝ}
+    (h : Motion L D v x w y T1 b) (k : Motion L E w y u z T2 c) (hj : 0 ≤ L.j) :
+    Motion L (D + E) v x u z (T1 + T2) (glue T1 b c) := by
+  have e : b T1 = c 0 := h.acc_end.trans k.acc_start.symm
+  have h1 := h.time_nonneg
+  have h2 := k.time_nonneg
+  have jerk := glue_jerk h1 h2 h.jerk k.jerk e
+  have right : ∀ t ∈ Icc T1 (T1 + T2), vel v (glue T1 b c) t = vel w c (t - T1) := fun t ht => by
+    rw [glue_vel_right h1 h2 hj h.jerk k.jerk e ht, h.vel_end]
+  have endT : T1 + T2 ∈ Icc T1 (T1 + T2) := ⟨le_add_of_nonneg_right h2, le_rfl⟩
+  have within := glue_forall h1 h2 hj h.jerk k.jerk e
+    (P := fun v a => a ∈ Icc L.aMin L.aMax ∧ v ∈ Icc L.vMin L.vMax) (v := v)
+    (fun t ht => ⟨h.acc_bound t ht, h.vel_bound t ht⟩)
+    (by rw [h.vel_end]; exact fun t ht => ⟨k.acc_bound t ht, k.vel_bound t ht⟩)
+  refine ⟨add_nonneg h1 h2, (glue_left h1).trans h.acc_start, ?_, jerk,
+    fun t ht => (within t ht).1, fun t ht => (within t ht).2, ?_, ?_⟩
+  · rw [glue_right e endT.1, add_sub_cancel_left, k.acc_end]
+  · rw [right _ endT, add_sub_cancel_left, k.vel_end]
+  · have cv : ContinuousOn (vel v (glue T1 b c)) (Icc 0 (T1 + T2)) :=
+      continuousOn_const.add (continuousOn_velocity
+        (continuousOn_of_jerk hj jerk) (add_nonneg h1 h2))
+    rw [← h.displacement, ← k.displacement, ← integral_add_adjacent_intervals
+      (integrableOn_segment cv le_rfl h1 (le_add_of_nonneg_right h2))
+      (integrableOn_segment cv h1 (le_add_of_nonneg_right h2) le_rfl)]
+    congr 1
+    · refine integral_congr fun t ht => ?_
+      rw [uIcc_of_le h1] at ht
+      exact glue_vel_left ht.1 ht.2 v
+    · rw [integral_congr (g := fun t => vel w c (t - T1)) fun t ht =>
+        right t (uIcc_of_le endT.1 ▸ ht), intervalIntegral.integral_comp_sub_right, sub_self,
+        add_sub_cancel_left]
+
+end Trajectories.Recovery
+
+namespace Trajectories.PositionJerk1D
+
+open MeasureTheory intervalIntegral Set
+open PositionJerkState1D (vel BoundaryMotion)
+
+variable {D vMax aMax jMax T M : ℝ} {a : ℝ → ℝ}
+
+/-! ### The fastest rise -/
 
 /-- Even if the acceleration is already large, the velocity must leave enough room for
 the rise forced by the jerk limit before that acceleration can reach zero. -/
@@ -135,72 +454,6 @@ theorem le_rise_of_changes {dv : ℝ} (h : Jerk1D.Changes dv aMax jMax T a)
     refine le_min ((le_abs_self _).trans (habs s hsT))
       (le_min ((le_abs_self _).trans hstart) ?_)
     linarith [lt_of_not_ge hhigh]
-
-theorem Moves.le_rise (h : Moves D vMax aMax jMax T a) (ha : 0 < aMax) (hj : 0 < jMax)
-    (hM : 0 ≤ M) (hmax : ∀ s ∈ Icc 0 T, velocity a s ≤ M) {t : ℝ} (ht : t ∈ Icc 0 T) :
-    velocity a t ≤ rise aMax jMax M t := by
-  obtain ⟨hT, h0, hend, habs, hl, -, hrest, -⟩ := h
-  exact le_rise_of_changes ⟨hT, h0, hend, habs, hl, hrest⟩ ha hj hM hmax ht
-
-lemma velocity_reverse (hc : ContinuousOn a (Icc 0 T)) {t : ℝ} (ht : t ∈ Icc 0 T) :
-    velocity (fun s => -a (T - s)) t = velocity a (T - t) - velocity a T := by
-  have ht' : 0 ≤ T - t := sub_nonneg.mpr ht.2
-  have htT : T - t ≤ T := sub_le_self _ ht.1
-  have h := integral_add_adjacent_intervals (integrableOn_segment hc le_rfl ht' htT)
-    (integrableOn_segment hc ht' htT le_rfl)
-  unfold velocity
-  rw [intervalIntegral.integral_neg, integral_comp_sub_left a T, sub_zero]
-  linarith
-
-private lemma Moves.reverse (h : Moves D vMax aMax jMax T a) (hj : 0 ≤ jMax) :
-    Moves D vMax aMax jMax T (fun s => -a (T - s)) := by
-  obtain ⟨hT, h0, hend, habs, hl, hv, hrest, hD⟩ := h
-  have hc := continuousOn_of_jerk hj hl
-  have flip {s : ℝ} (hs : s ∈ Icc 0 T) : T - s ∈ Icc 0 T :=
-    ⟨sub_nonneg.mpr hs.2, sub_le_self _ hs.1⟩
-  have hrev (t : ℝ) (ht : t ∈ Icc 0 T) :
-      velocity (fun s => -a (T - s)) t = velocity a (T - t) := by
-    rw [velocity_reverse hc ht, show velocity a T = 0 from hrest, sub_zero]
-  refine ⟨hT, by simp [hend], by simp [h0], ?_, ?_, ?_, ?_, ?_⟩
-  · intro s hs
-    simpa only [abs_neg] using habs _ (flip hs)
-  · intro r hr s hs
-    rw [neg_sub_neg, ← show (T - r) - (T - s) = s - r by ring]
-    exact hl _ (flip hs) _ (flip hr)
-  · intro t ht
-    change |velocity (fun s => -a (T - s)) t| ≤ vMax
-    rw [hrev t ht]
-    exact hv _ (flip ht)
-  · change velocity (fun s => -a (T - s)) T = 0
-    rw [hrev T ⟨hT, le_rfl⟩, sub_self]
-    simp [velocity]
-  · change (∫ t in (0)..T, velocity (fun s => -a (T - s)) t) = D
-    calc
-      _ = ∫ t in (0)..T, velocity a (T - t) := by
-        apply integral_congr
-        rw [uIcc_of_le hT]
-        exact hrev
-      _ = D := by rw [integral_comp_sub_left (velocity a) T, sub_self, sub_zero]; exact hD
-
-/-- Starting from the final rest state gives the same velocity bound in reverse time. -/
-theorem Moves.le_rise_reverse (h : Moves D vMax aMax jMax T a) (ha : 0 < aMax) (hj : 0 < jMax)
-    (hM : 0 ≤ M) (hmax : ∀ s ∈ Icc 0 T, velocity a s ≤ M) {t : ℝ} (ht : t ∈ Icc 0 T) :
-    velocity a t ≤ rise aMax jMax M (T - t) := by
-  have hc := continuousOn_of_jerk hj.le h.2.2.2.2.1
-  have hrest : velocity a T = 0 := h.2.2.2.2.2.2.1
-  have flip {s : ℝ} (hs : s ∈ Icc 0 T) : T - s ∈ Icc 0 T :=
-    ⟨sub_nonneg.mpr hs.2, sub_le_self _ hs.1⟩
-  have hrev (s : ℝ) (hs : s ∈ Icc 0 T) :
-      velocity (fun r => -a (T - r)) s = velocity a (T - s) := by
-    rw [velocity_reverse hc hs, hrest, sub_zero]
-  have hb := (h.reverse hj.le).le_rise ha hj hM (fun s hs => by
-    rw [hrev s hs]
-    exact hmax _ (flip hs)) (flip ht)
-  rwa [hrev _ (flip ht), show T - (T - t) = t by ring] at hb
-
-private lemma profile_nonneg (ha : 0 ≤ aMax) (hj : 0 ≤ jMax) {R s : ℝ} (hs : s ∈ Icc 0 R) :
-    0 ≤ Position1D.profile aMax jMax R s :=
-  le_min ha (le_min (mul_nonneg hj hs.1) (mul_nonneg hj (sub_nonneg.mpr hs.2)))
 
 private lemma rise_eq_peak (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax)
     {t : ℝ} (ht : tr aMax jMax M ≤ t) : rise aMax jMax M t = M := by
@@ -272,43 +525,200 @@ lemma integral_rise (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax)
     (sc.intervalIntegrable R x), hflat]
   linarith
 
+end Trajectories.PositionJerk1D
+
+namespace Trajectories.PositionJerkState1D
+
+open MeasureTheory intervalIntegral Set PositionJerk1D
+
+/-! ### The motion that cruises at a peak velocity, between end accelerations 0 -/
+
+abbrev Motion (D v0 vf vMax aMax jMax T : ℝ) :=
+  BoundaryMotion D v0 0 vf 0 vMax aMax jMax T
+
+variable {D v0 vf vMax aMax jMax T M : ℝ} {a : ℝ → ℝ}
+
+lemma Motion.mirror (h : Motion D v0 vf vMax aMax jMax T a) :
+    Motion (-D) (-v0) (-vf) vMax aMax jMax T (fun t => -a t) := by
+  simpa only [neg_zero] using PositionJerkGeneral1D.reflection h
+
+lemma BoundaryMotion.join {E R S w a0 af : ℝ} {b : ℝ → ℝ}
+    (h : BoundaryMotion D v0 a0 w 0 vMax aMax jMax R a)
+    (k : BoundaryMotion E w 0 vf af vMax aMax jMax S b)
+    (hj : 0 ≤ jMax) :
+    ∃ c, BoundaryMotion (D + E) v0 a0 vf af vMax aMax jMax (R + S) c :=
+  ⟨_, h.append k hj⟩
+
+/-- `R(M)`: time to reach a peak M and brake to the target. -/
+noncomputable def ramps (v0 vf aMax jMax M : ℝ) :=
+  tr aMax jMax (M - v0) + tr aMax jMax (M - vf)
+
+/-- `F(M)` at duration T: cruising at M, less the two ramp deficits. -/
+noncomputable def area (v0 vf aMax jMax M T : ℝ) :=
+  M * T - ((M - v0) * tr aMax jMax (M - v0) + (M - vf) * tr aMax jMax (M - vf)) / 2
+
+/-- A velocity increase from `v0` to `vf` in the least time, with the velocity between them throughout. -/
+theorem exists_rise (ha : 0 < aMax) (hj : 0 < jMax)
+    (h0 : |v0| ≤ vMax) (hf : |vf| ≤ vMax) (hm : v0 ≤ vf) :
+    ∃ a, Motion ((v0 + vf) * tr aMax jMax (vf - v0) / 2) v0 vf vMax aMax jMax
+      (tr aMax jMax (vf - v0)) a := by
+  let R := tr aMax jMax (vf - v0)
+  let f := Position1D.profile aMax jMax R
+  obtain ⟨hR, hz, he, hb, hjb, hv⟩ := Position1D.moves_profile (sub_nonneg.mpr hm) ha hj
+  change 0 ≤ R at hR
+  have hfR : Continuous f := Position1D.profile_continuous _ _ _
+  have hn (t) (ht : t ∈ Icc 0 R) : 0 ≤ f t :=
+    le_min ha.le (le_min (mul_nonneg hj.le ht.1) (mul_nonneg hj.le (sub_nonneg.mpr ht.2)))
+  have hvf : vel v0 f R = vf := by
+    change (∫ s in (0)..R, f s) = vf - v0 at hv
+    rw [vel, velocity, hv]
+    ring
+  refine ⟨f, BoundaryMotion.of_abs hR ?_ hvf hz he ?_ hb hjb⟩
+  · have heq : (∫ t in (0)..R, vel v0 f t) =
+        ∫ t in (0)..R, v0 + rise aMax jMax (vf - v0) t := by
+      apply integral_congr
+      rw [uIcc_of_le hR]
+      intro t ht
+      change v0 + velocity f t = v0 + velocity f (min t R)
+      rw [min_eq_left ht.2]
+    rw [heq, integral_add intervalIntegrable_const ((rise_continuous _ _ _).intervalIntegrable _ _),
+      intervalIntegral.integral_const, sub_zero, smul_eq_mul,
+      integral_rise (sub_nonneg.mpr hm) ha hj le_rfl]
+    dsimp [R]
+    ring
+  intro t ht
+  have hlo : v0 ≤ vel v0 f t :=
+    le_add_of_nonneg_right (integral_nonneg ht.1 (fun s hs => hn s (Icc_subset_Icc le_rfl ht.2 hs)))
+  have hhi : vel v0 f t ≤ vf := by
+    rw [← hvf, vel, vel, velocity, velocity, ← integral_add_adjacent_intervals
+      (hfR.intervalIntegrable 0 t) (hfR.intervalIntegrable t R)]
+    exact add_le_add_right (le_add_of_nonneg_right (integral_nonneg ht.2
+      (fun s hs => hn s (Icc_subset_Icc ht.1 le_rfl hs)))) _
+  exact abs_le.mpr ⟨(neg_le_of_abs_le h0).trans hlo, hhi.trans (le_of_abs_le hf)⟩
+
+/-- A motion that reaches the peak `M`, cruises there and brakes to the target. -/
+theorem exists_peak (ha : 0 < aMax) (hj : 0 < jMax)
+    (h0 : |v0| ≤ vMax) (hf : |vf| ≤ vMax) (hm : M ∈ Icc (max v0 vf) vMax)
+    (ht : ramps v0 vf aMax jMax M ≤ T) :
+    ∃ a, Motion (area v0 vf aMax jMax M T) v0 vf vMax aMax jMax T a := by
+  obtain ⟨hl, hr⟩ := max_le_iff.mp hm.1
+  have hb := abs_le.mpr ⟨(neg_le_of_abs_le h0).trans hl, hm.2⟩
+  obtain ⟨_, h⟩ := exists_rise ha hj h0 hb hl
+  obtain ⟨_, k⟩ := exists_rise ha hj (by simpa using hb) (by simpa using hf) (neg_le_neg hr)
+  have fall := k.mirror
+  rw [neg_sub_neg, neg_neg, neg_neg] at fall
+  let C := T - ramps v0 vf aMax jMax M
+  have cruise : Motion (C * M) M M vMax aMax jMax C (fun _ => 0) := by
+    refine BoundaryMotion.of_abs (sub_nonneg.mpr ht) ?_ ?_ rfl rfl ?_ ?_ ?_ <;>
+      simp [vel, velocity, hb, ha.le, Recovery.Jerk]
+    intros
+    positivity
+  obtain ⟨_, h₁⟩ := h.join cruise hj.le
+  obtain ⟨b, h₂⟩ := h₁.join fall hj.le
+  refine ⟨b, ?_⟩
+  convert h₂ using 1 <;> dsimp only [C, ramps, area] <;> ring
+
+/-! ### Bounding an arbitrary motion by its actual peak -/
+
+private lemma to_peak {s : ℝ} (ha : 0 < aMax) (hj : 0 < jMax)
+    (h : Motion D v0 vf vMax aMax jMax T a)
+    (hs : s ∈ Icc 0 T) (hM : vel v0 a s = M) (hb : ∀ t ∈ Icc 0 T, vel v0 a t ≤ M) :
+    tr aMax jMax (M - v0) ≤ s ∧
+    (∫ t in (0)..s, vel v0 a t) ≤ M * s - (M - v0) * tr aMax jMax (M - v0) / 2 := by
+  have hw : 0 ≤ M - v0 := sub_nonneg.mpr (by
+    simpa [vel, velocity] using hb 0 ⟨le_rfl, h.time_nonneg⟩)
+  have hc : Jerk1D.Changes (velocity a T) aMax jMax T a :=
+    ⟨h.time_nonneg, h.acc_start, h.acc_end, h.abs_acc, h.jerk, rfl⟩
+  have bound (t) (ht : t ∈ Icc 0 T) : velocity a t ≤ rise aMax jMax (M - v0) t :=
+    le_rise_of_changes hc ha hj hw (fun x hx => by
+      have := hb x hx
+      unfold vel at this
+      linarith) ht
+  have htime : tr aMax jMax (M - v0) ≤ s := by
+    by_contra! hlt
+    unfold vel at hM
+    linarith [bound s hs, rise_lt_peak hw ha hj hs.1 hlt]
+  refine ⟨htime, ?_⟩
+  have hv : ContinuousOn (vel v0 a) (Icc 0 T) :=
+    continuousOn_const.add (continuousOn_velocity (continuousOn_of_jerk hj.le h.jerk) h.time_nonneg)
+  have hi : IntervalIntegrable (rise aMax jMax (M - v0)) volume 0 s :=
+    (rise_continuous _ _ _).intervalIntegrable 0 s
+  calc
+    _ ≤ ∫ t in (0)..s, v0 + rise aMax jMax (M - v0) t :=
+      integral_mono_on hs.1 (integrableOn_segment hv le_rfl hs.1 hs.2)
+        (intervalIntegrable_const.add hi)
+        (fun t ht => add_le_add_right (bound t ⟨ht.1, ht.2.trans hs.2⟩) _)
+    _ = _ := by
+      rw [integral_add intervalIntegrable_const hi, intervalIntegral.integral_const, sub_zero,
+        smul_eq_mul, integral_rise hw ha hj htime]
+      ring
+
+/-- A motion that is fastest at the time `s` needs time for the rise to that speed and for the fall from it,
+and covers at most the distance of the motion that cruises between them. -/
+theorem Motion.peak_at (h : Motion D v0 vf vMax aMax jMax T a) (ha : 0 < aMax) (hj : 0 < jMax)
+    {s : ℝ} (hs : s ∈ Icc 0 T) (hmax : ∀ t ∈ Icc 0 T, vel v0 a t ≤ vel v0 a s) :
+    ramps v0 vf aMax jMax (vel v0 a s) ≤ T ∧ D ≤ area v0 vf aMax jMax (vel v0 a s) T := by
+  have hc := continuousOn_of_jerk hj.le h.jerk
+  have hv : ContinuousOn (vel v0 a) (Icc 0 T) :=
+    continuousOn_const.add (continuousOn_velocity hc h.time_nonneg)
+  let b (t : ℝ) := -a (T - t)
+  have flip {t : ℝ} (ht : t ∈ Icc 0 T) : T - t ∈ Icc 0 T :=
+    ⟨sub_nonneg.mpr ht.2, sub_le_self _ ht.1⟩
+  have rev (t) (ht : t ∈ Icc 0 T) : vel vf b t = vel v0 a (T - t) := by
+    rw [vel, velocity_reverse hc ht, ← h.vel_end, vel, vel]
+    ring
+  have back : Motion (∫ t in (0)..T, vel vf b t) vf v0 vMax aMax jMax T b := by
+    refine BoundaryMotion.of_abs h.time_nonneg rfl ?_ (by simp [b, h.acc_end]) (by simp [b, h.acc_start])
+      (fun t ht => by rw [rev t ht]; exact h.abs_vel _ (flip ht))
+      (fun t ht => by simpa [b] using h.abs_acc _ (flip ht)) ?_
+    · rw [rev _ ⟨h.time_nonneg, le_rfl⟩, sub_self]
+      simp [vel, velocity]
+    · intro r hr t ht
+      dsimp [b]
+      rw [neg_sub_neg, ← show T - r - (T - t) = t - r by ring]
+      exact h.jerk _ (flip ht) _ (flip hr)
+  obtain ⟨hl, dl⟩ := to_peak ha hj h hs rfl hmax
+  obtain ⟨hr, dr⟩ := to_peak ha hj back (flip hs)
+    (by rw [rev _ (flip hs), sub_sub_cancel] : vel vf b (T - s) = vel v0 a s)
+    (fun t ht => (rev t ht).trans_le (hmax _ (flip ht)))
+  have eq : (∫ t in (0)..(T - s), vel vf b t) = ∫ t in s..T, vel v0 a t := by
+    rw [integral_congr (fun t ht => rev t (Icc_subset_Icc le_rfl (flip hs).2
+      (uIcc_of_le (flip hs).1 ▸ ht))), integral_comp_sub_left (vel v0 a) T, sub_sub_cancel, sub_zero]
+  rw [eq] at dr
+  have hd := h.displacement
+  rw [← integral_add_adjacent_intervals (integrableOn_segment hv le_rfl hs.1 hs.2)
+    (integrableOn_segment hv hs.1 hs.2 le_rfl)] at hd
+  exact ⟨by unfold ramps; linarith, by unfold area; linarith⟩
+
+theorem Motion.peak_bounds (h : Motion D v0 vf vMax aMax jMax T a)
+    (ha : 0 < aMax) (hj : 0 < jMax) :
+    ∃ M ∈ Icc (max v0 vf) vMax, ramps v0 vf aMax jMax M ≤ T ∧
+      D ≤ area v0 vf aMax jMax M T := by
+  obtain ⟨s, hs, hmax⟩ := isCompact_Icc.exists_isMaxOn (nonempty_Icc.mpr h.time_nonneg)
+    (continuousOn_const.add (continuousOn_velocity (continuousOn_of_jerk hj.le h.jerk) h.time_nonneg) :
+      ContinuousOn (vel v0 a) (Icc 0 T))
+  have h0 : v0 ≤ vel v0 a s := by simpa [vel, velocity] using hmax ⟨le_rfl, h.time_nonneg⟩
+  have hf : vf ≤ vel v0 a s := h.vel_end ▸ hmax ⟨h.time_nonneg, le_rfl⟩
+  exact ⟨_, ⟨max_le h0 hf, le_of_abs_le (h.abs_vel s hs)⟩, h.peak_at ha hj hs fun _ ht => hmax ht⟩
+
+end Trajectories.PositionJerkState1D
+
+namespace Trajectories.PositionJerk1D
+
+open MeasureTheory intervalIntegral Set
+open PositionJerkState1D (vel ramps area)
+
+variable {D vMax aMax jMax T M : ℝ} {a : ℝ → ℝ}
+
 /-- A motion that attains the peak velocity `M` needs time for a full rise and fall.
 Its distance is bounded by the area of that S-curve with a cruise at `M`. -/
 theorem Moves.peak_bounds (h : Moves D vMax aMax jMax T a) (ha : 0 < aMax) (hj : 0 < jMax)
-    (hM : 0 ≤ M) (hmax : ∀ s ∈ Icc 0 T, velocity a s ≤ M)
+    (_hM : 0 ≤ M) (hmax : ∀ s ∈ Icc 0 T, velocity a s ≤ M)
     {tm : ℝ} (htm : tm ∈ Icc 0 T) (hpeak : velocity a tm = M) :
     2 * tr aMax jMax M ≤ T ∧ D ≤ M * (T - tr aMax jMax M) := by
-  let R := tr aMax jMax M
-  let S := rise aMax jMax M
-  have hleft := h.le_rise ha hj hM hmax htm
-  have hright := h.le_rise_reverse ha hj hM hmax htm
-  rw [hpeak] at hleft hright
-  have hl : R ≤ tm := le_of_not_gt fun hlt =>
-    (not_lt_of_ge hleft) (rise_lt_peak hM ha hj htm.1 hlt)
-  have hr : R ≤ T - tm := le_of_not_gt fun hlt =>
-    (not_lt_of_ge hright) (rise_lt_peak hM ha hj (sub_nonneg.mpr htm.2) hlt)
-  have hlong : 2 * R ≤ T := by linarith
-  refine ⟨hlong, ?_⟩
-  have hmid : 0 ≤ T / 2 := by linarith [h.1]
-  have hmidT : T / 2 ≤ T := by linarith [h.1]
-  have hvc := continuousOn_velocity (continuousOn_of_jerk hj.le h.2.2.2.2.1) h.1
-  have hi₁ := integrableOn_segment hvc le_rfl hmid hmidT
-  have hi₂ := integrableOn_segment hvc hmid hmidT le_rfl
-  have sc := rise_continuous aMax jMax M
-  have hb₁ := integral_mono_on hmid hi₁ (sc.intervalIntegrable 0 (T / 2))
-    (fun t ht => h.le_rise ha hj hM hmax ⟨ht.1, ht.2.trans hmidT⟩)
-  have hb₂ := integral_mono_on hmidT hi₂ ((sc.comp (continuous_const.sub continuous_id)).intervalIntegrable (T / 2) T)
-    (fun t ht => h.le_rise_reverse ha hj hM hmax ⟨hmid.trans ht.1, ht.2⟩)
-  change (∫ t in T / 2..T, velocity a t) ≤ (∫ t in T / 2..T, S (T - t)) at hb₂
-  rw [integral_comp_sub_left S T, sub_self, show T - T / 2 = T / 2 by ring] at hb₂
-  have hS : (∫ t in (0)..T / 2, S t) = M * (T / 2 - R / 2) :=
-    integral_rise hM ha hj (by linarith)
-  change (∫ t in (0)..T / 2, velocity a t) ≤ (∫ t in (0)..T / 2, S t) at hb₁
-  rw [hS] at hb₁ hb₂
-  have hdist : (∫ t in (0)..T, velocity a t) = D := h.2.2.2.2.2.2.2
-  rw [← integral_add_adjacent_intervals hi₁ hi₂] at hdist
-  change D ≤ M * (T - R)
-  linarith
+  have b := PositionJerkState1D.Motion.peak_at h ha hj htm (by simpa only [vel, zero_add, hpeak] using hmax)
+  simp only [vel, zero_add, hpeak, ramps, area, sub_zero] at b
+  exact ⟨by linarith [b.1], by linarith [b.2]⟩
 
 /-! ### Minimization over the peak velocity -/
 
@@ -484,19 +894,17 @@ private lemma time_compare (ha : 0 < aMax) (hj : 0 < jMax) {u w : ℝ}
 theorem Moves.tStar_le (h : Moves D vMax aMax jMax T a)
     (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
     tStar D vMax aMax jMax ≤ T := by
-  have hvc := continuousOn_velocity (continuousOn_of_jerk hj.le h.2.2.2.2.1) h.1
-  obtain ⟨tm, htm, hmax⟩ := isCompact_Icc.exists_isMaxOn (nonempty_Icc.2 h.1) hvc
-  let M := velocity a tm
-  have hbound (t : ℝ) (ht : t ∈ Icc 0 T) : velocity a t ≤ M := hmax ht
-  have hM : 0 ≤ M := by simpa [velocity] using hbound 0 ⟨le_rfl, h.1⟩
-  have hMv : M ≤ vMax := (le_abs_self _).trans (h.2.2.2.2.2.1 tm htm)
-  obtain ⟨hdur, hdist⟩ := h.peak_bounds ha hj hM hbound htm rfl
+  obtain ⟨M, ⟨hM, hMv⟩, hdur, hdist⟩ := PositionJerkState1D.Motion.peak_bounds h ha hj
+  rw [max_self] at hM
+  simp only [ramps, area, sub_zero] at hdur hdist
+  replace hdur : 2 * tr aMax jMax M ≤ T := by linarith
+  replace hdist : D ≤ M * (T - tr aMax jMax M) := by linarith
   rcases hM.eq_or_lt with hzero | hM
   · have hD0 : D = 0 := by
       rw [← hzero, zero_mul] at hdist
       exact hdist.antisymm hD
     rw [hD0, tStar_zero hv ha hj]
-    exact h.1
+    exact h.time_nonneg
   have htime : tr aMax jMax M + D / M ≤ T := by
     have hdiv : D / M ≤ T - tr aMax jMax M :=
       (div_le_iff₀ hM).2 (by rw [mul_comm]; exact hdist)
@@ -518,186 +926,13 @@ theorem Moves.tStar_le (h : Moves D vMax aMax jMax T a)
 
 /-! ### The S-curve attains the bound -/
 
-private noncomputable def pulse (aMax jMax w t : ℝ) : ℝ :=
-  max 0 (Position1D.profile aMax jMax (tr aMax jMax w) t)
-
-/-- The acceleration of a full rise, a cruise, and a reflected fall. -/
-noncomputable def profile (aMax jMax w T t : ℝ) : ℝ :=
-  pulse aMax jMax w t - pulse aMax jMax w (T - t)
-
-private lemma pulse_continuous (aMax jMax w : ℝ) : Continuous (pulse aMax jMax w) :=
-  continuous_const.max (Position1D.profile_continuous aMax jMax (tr aMax jMax w))
-
-private lemma pulse_eq_zero (hj : 0 ≤ jMax) {t : ℝ} (ht : tr aMax jMax M ≤ t) :
-    pulse aMax jMax M t = 0 :=
-  max_eq_left ((min_le_right _ _).trans ((min_le_right _ _).trans
-    (mul_nonpos_of_nonneg_of_nonpos hj (sub_nonpos.mpr ht))))
-
-private lemma pulse_zero : pulse aMax jMax M 0 = 0 :=
-  max_eq_left ((min_le_right _ _).trans ((min_le_left _ _).trans_eq (mul_zero _)))
-
-private lemma pulse_lip (hj : 0 ≤ jMax) (r s : ℝ) :
-    |pulse aMax jMax M s - pulse aMax jMax M r| ≤ jMax * |s - r| := by
-  unfold pulse
-  exact (abs_max_sub_max_le_max _ _ _ _).trans (max_le (by simp; positivity)
-    (Position1D.abs_profile_sub hj _ _))
-
-private lemma velocity_pulse (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax)
-    {t : ℝ} (ht : 0 ≤ t) :
-    velocity (pulse aMax jMax M) t = rise aMax jMax M t := by
-  let R := tr aMax jMax M
-  let q := pulse aMax jMax M
-  let p := Position1D.profile aMax jMax R
-  have hc := pulse_continuous aMax jMax M
-  have hR : 0 ≤ R := tr_nonneg hM ha hj
-  have he (x : ℝ) (hx : x ∈ Icc 0 R) : velocity q x = velocity p x := by
-    unfold velocity
-    apply integral_congr
-    rw [uIcc_of_le hx.1]
-    exact fun s hs => max_eq_right (profile_nonneg ha.le hj.le ⟨hs.1, hs.2.trans hx.2⟩)
-  change velocity q t = velocity p (min t R)
-  rcases le_total t R with htR | hRt
-  · rw [min_eq_left htR, he t ⟨ht, htR⟩]
-  · have htail : (∫ s in R..t, q s) = 0 := by
-      calc
-        _ = ∫ _ in R..t, (0 : ℝ) := by
-          apply integral_congr
-          rw [uIcc_of_le hRt]
-          exact fun s hs => pulse_eq_zero hj.le hs.1
-        _ = 0 := by simp
-    rw [min_eq_right hRt, velocity, ← integral_add_adjacent_intervals
-      (hc.intervalIntegrable 0 R) (hc.intervalIntegrable R t), htail, add_zero]
-    exact he R ⟨hR, le_rfl⟩
-
-private lemma rise_bounds (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax) {t : ℝ} (ht : 0 ≤ t) :
-    0 ≤ rise aMax jMax M t ∧ rise aMax jMax M t ≤ M := by
-  rw [← velocity_pulse hM ha hj ht]
-  have hq (s : ℝ) : 0 ≤ pulse aMax jMax M s := le_max_left _ _
-  refine ⟨integral_nonneg ht (fun s _ => hq s), ?_⟩
-  let R := tr aMax jMax M
-  rcases le_total t R with htR | hRt
-  · have hc := pulse_continuous aMax jMax M
-    have hh : velocity (pulse aMax jMax M) t + (∫ s in t..R, pulse aMax jMax M s) =
-        velocity (pulse aMax jMax M) R :=
-      integral_add_adjacent_intervals (hc.intervalIntegrable 0 t) (hc.intervalIntegrable t R)
-    have harea : velocity (pulse aMax jMax M) R = M :=
-      (velocity_pulse hM ha hj (tr_nonneg hM ha hj)).trans (rise_eq_peak hM ha hj le_rfl)
-    have htail : 0 ≤ ∫ s in t..R, pulse aMax jMax M s :=
-      integral_nonneg htR (fun s _ => hq s)
-    linarith
-  · rw [velocity_pulse hM ha hj ht, rise_eq_peak hM ha hj hRt]
-
-/-- With room for both ramps and a cruise, the S-curve covers `M * (T - tr aMax jMax M)`. -/
-theorem moves_profile_of (hM : 0 ≤ M) (hMv : M ≤ vMax) (ha : 0 < aMax) (hj : 0 < jMax)
+private lemma exists_moves_peak (hM : 0 ≤ M) (hMv : M ≤ vMax) (ha : 0 < aMax) (hj : 0 < jMax)
     (hfit : 2 * tr aMax jMax M ≤ T) (hD : M * (T - tr aMax jMax M) = D) :
-    Moves D vMax aMax jMax T (profile aMax jMax M T) := by
-  let R := tr aMax jMax M
-  let q := pulse aMax jMax M
-  let S := rise aMax jMax M
-  let A := profile aMax jMax M T
-  have hR : 0 ≤ R := tr_nonneg hM ha hj
-  have hmid : R ≤ T / 2 := by linarith
-  have hT : 0 ≤ T := by linarith
-  have hRT : R ≤ T := by linarith
-  have qc := pulse_continuous aMax jMax M
-  have sc := rise_continuous aMax jMax M
-  have left_eq (t : ℝ) (ht : t ≤ T / 2) : A t = q t := by
-    change q t - q (T - t) = q t
-    have hqz : q (T - t) = 0 := pulse_eq_zero hj.le (show R ≤ T - t by linarith)
-    rw [hqz, sub_zero]
-  have right_eq (t : ℝ) (ht : T / 2 ≤ t) : A t = -q (T - t) := by
-    change q t - q (T - t) = -q (T - t)
-    have hqz : q t = 0 := pulse_eq_zero hj.le (hmid.trans ht)
-    rw [hqz, zero_sub]
-  have lip_left {r s : ℝ} (hr : r ≤ T / 2) (hs : s ≤ T / 2) :
-      |A s - A r| ≤ jMax * |s - r| := by
-    rw [left_eq r hr, left_eq s hs]
-    exact pulse_lip hj.le r s
-  have lip_right {r s : ℝ} (hr : T / 2 ≤ r) (hs : T / 2 ≤ s) :
-      |A s - A r| ≤ jMax * |s - r| := by
-    rw [right_eq r hr, right_eq s hs, neg_sub_neg,
-      ← show (T - r) - (T - s) = s - r by ring]
-    exact pulse_lip hj.le (T - s) (T - r)
-  have lip_ordered {r s : ℝ} (hrs : r ≤ s) : |A s - A r| ≤ jMax * |s - r| := by
-    by_cases hs : s ≤ T / 2
-    · exact lip_left (hrs.trans hs) hs
-    by_cases hr : T / 2 ≤ r
-    · exact lip_right hr (hr.trans hrs)
-    have hr' : r ≤ T / 2 := (lt_of_not_ge hr).le
-    have hs' : T / 2 ≤ s := (lt_of_not_ge hs).le
-    calc
-      _ ≤ |A s - A (T / 2)| + |A (T / 2) - A r| := abs_sub_le _ _ _
-      _ ≤ jMax * |s - T / 2| + jMax * |T / 2 - r| :=
-        add_le_add (lip_right le_rfl hs') (lip_left hr' le_rfl)
-      _ = _ := by
-        rw [abs_of_nonneg (sub_nonneg.mpr hs'), abs_of_nonneg (sub_nonneg.mpr hr'),
-          abs_of_nonneg (sub_nonneg.mpr hrs)]
-        ring
-  have hqbound (s : ℝ) : |q s| ≤ aMax := by
-    rw [abs_of_nonneg (le_max_left _ _)]
-    exact max_le ha.le (min_le_left _ _)
-  have hvel (t : ℝ) (ht : t ∈ Icc 0 T) : velocity A t = S t + S (T - t) - M := by
-    have hsum : velocity A t = velocity q t + velocity (fun s => -q (T - s)) t := by
-      have qrev : Continuous (fun s => -q (T - s)) := (qc.comp (continuous_const.sub continuous_id)).neg
-      unfold velocity
-      rw [← integral_add (qc.intervalIntegrable 0 t) (qrev.intervalIntegrable 0 t)]
-      exact integral_congr fun s _ => sub_eq_add_neg (q s) (q (T - s))
-    rw [hsum, velocity_reverse qc.continuousOn ht, velocity_pulse hM ha hj ht.1,
-      velocity_pulse hM ha hj (sub_nonneg.mpr ht.2), velocity_pulse hM ha hj hT,
-      rise_eq_peak hM ha hj hRT]
-    change S t + (S (T - t) - M) = S t + S (T - t) - M
-    ring
-  have hq0 : q 0 = 0 := pulse_zero
-  refine ⟨hT, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · change A 0 = 0
-    rw [left_eq 0 (by linarith), hq0]
-  · change A T = 0
-    rw [right_eq T (by linarith), sub_self, hq0, neg_zero]
-  · intro s _
-    change |A s| ≤ aMax
-    rcases le_total s (T / 2) with hs | hs
-    · rw [left_eq s hs]
-      exact hqbound s
-    · rw [right_eq s hs, abs_neg]
-      exact hqbound (T - s)
-  · intro r _ s _
-    change |A s - A r| ≤ jMax * |s - r|
-    rcases le_total r s with hrs | hrs
-    · exact lip_ordered hrs
-    · rw [abs_sub_comm (A s), abs_sub_comm s]
-      exact lip_ordered hrs
-  · intro t ht
-    change |velocity A t| ≤ vMax
-    rw [hvel t ht]
-    rcases le_total t (T / 2) with hs | hs
-    · have hsat : S (T - t) = M := rise_eq_peak hM ha hj (by linarith)
-      rw [hsat, add_sub_cancel_right]
-      obtain ⟨hlo, hhi⟩ := rise_bounds hM ha hj ht.1
-      exact (abs_of_nonneg hlo).trans_le (hhi.trans hMv)
-    · have hsat : S t = M := rise_eq_peak hM ha hj (hmid.trans hs)
-      rw [hsat, add_sub_cancel_left]
-      obtain ⟨hlo, hhi⟩ := rise_bounds hM ha hj (sub_nonneg.mpr ht.2)
-      exact (abs_of_nonneg hlo).trans_le (hhi.trans hMv)
-  · change velocity A T = 0
-    have hz : S 0 = 0 := by
-      change velocity (Position1D.profile aMax jMax R) (min 0 R) = 0
-      rw [min_eq_left hR]
-      simp [velocity]
-    rw [hvel T ⟨hT, le_rfl⟩, sub_self, hz, show S T = M from rise_eq_peak hM ha hj hRT]
-    ring
-  · change (∫ t in (0)..T, velocity A t) = D
-    have hcalc : (∫ t in (0)..T, velocity A t) = ∫ t in (0)..T, S t + S (T - t) - M := by
-      apply integral_congr
-      rw [uIcc_of_le hT]
-      exact hvel
-    have src : Continuous (fun t => S (T - t)) := sc.comp (continuous_const.sub continuous_id)
-    have hs₁ : IntervalIntegrable S volume 0 T := sc.intervalIntegrable 0 T
-    have hs₂ : IntervalIntegrable (fun t => S (T - t)) volume 0 T := src.intervalIntegrable 0 T
-    have hsarea : (∫ t in (0)..T, S t) = M * (T - R / 2) := integral_rise hM ha hj hRT
-    rw [hcalc, integral_sub (hs₁.add hs₂) intervalIntegrable_const, integral_add hs₁ hs₂,
-      integral_comp_sub_left S T, sub_self, sub_zero, hsarea,
-      intervalIntegral.integral_const, sub_zero, smul_eq_mul, ← hD]
-    ring
+    ∃ a, Moves D vMax aMax jMax T a := by
+  have h0 : |(0 : ℝ)| ≤ vMax := abs_zero.trans_le (hM.trans hMv)
+  have h := PositionJerkState1D.exists_peak (T := T) ha hj h0 h0 ⟨(max_self _).trans_le hM, hMv⟩
+    (by simpa only [ramps, sub_zero, ← two_mul] using hfit)
+  rwa [show area 0 0 aMax jMax M T = D by rw [← hD]; simp only [area, sub_zero]; ring] at h
 
 /-- An S-curve with a speed-limited cruise or a distance-limited peak attains the proposed duration. -/
 theorem exists_moves_tStar (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
@@ -706,14 +941,14 @@ theorem exists_moves_tStar (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 
   split_ifs with hcruise
   · have hlong : tr aMax jMax vMax ≤ D / vMax :=
       (le_div_iff₀ hv).2 (by rwa [mul_comm])
-    refine ⟨_, moves_profile_of hv.le le_rfl ha hj (by linarith [hlong]) ?_⟩
+    refine exists_moves_peak hv.le le_rfl ha hj (by linarith [hlong]) ?_
     rw [show tr aMax jMax vMax + D / vMax - tr aMax jMax vMax = D / vMax by ring,
       mul_div_cancel₀ _ hv.ne']
   · obtain ⟨hp, hparea⟩ := vPeak_spec hD ha hj
     have hpv : vPeak D aMax jMax ≤ vMax := by
       by_contra! h
       exact hcruise ((tr_area_strictMono ha hj hv.le hp h).le.trans_eq hparea)
-    refine ⟨_, moves_profile_of hp hpv ha hj le_rfl ?_⟩
+    refine exists_moves_peak hp hpv ha hj le_rfl ?_
     rw [show 2 * tr aMax jMax (vPeak D aMax jMax) - tr aMax jMax (vPeak D aMax jMax) =
       tr aMax jMax (vPeak D aMax jMax) by ring]
     exact hparea
@@ -787,135 +1022,12 @@ theorem phases_isLeast {r h c : ℝ} (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j
 alone, as a Rattle crate states a motion. `Travels.moves` and `Moves.travels` show that it allows the same
 durations as `Moves`, so `travels_isLeast` is `phases_isLeast` for it. -/
 
-/-- `v` is a primitive of `a` on `[0, T]`, said by the order alone: between any two times, `v` changes by at
-least the least and at most the greatest value of `a` there, times the time between them. -/
-def Primitive (T : ℝ) (a v : ℝ → ℝ) : Prop :=
-  ∀ x y, 0 ≤ x → x ≤ y → y ≤ T → ∀ m M, (∀ s, x ≤ s → s ≤ y → m ≤ a s ∧ a s ≤ M) →
-    m * (y - x) ≤ v y - v x ∧ v y - v x ≤ M * (y - x)
-
 /-- `Moves` with the velocity `v` and the position `p` named, and no integral. -/
 def Travels (D vMax aMax jMax T : ℝ) (a v p : ℝ → ℝ) : Prop :=
   0 ≤ T ∧ a 0 = 0 ∧ a T = 0 ∧ v 0 = 0 ∧ v T = 0 ∧ p 0 = 0 ∧ p T = D ∧
     (∀ s, 0 ≤ s → s ≤ T → -aMax ≤ a s ∧ a s ≤ aMax ∧ -vMax ≤ v s ∧ v s ≤ vMax) ∧
     (∀ r s, 0 ≤ r → r ≤ s → s ≤ T → -(jMax * (s - r)) ≤ a s - a r ∧ a s - a r ≤ jMax * (s - r)) ∧
     Primitive T a v ∧ Primitive T v p
-
-/-- A function that changes by at most a multiple of the square of the step is constant. -/
-lemma eq_of_sq_bound {w : ℝ → ℝ} {C t : ℝ} (ht : 0 ≤ t)
-    (H : ∀ x y, 0 ≤ x → x ≤ y → y ≤ t → |w y - w x| ≤ C * (y - x) ^ 2) : w t = w 0 := by
-  have hC : 0 ≤ C * t ^ 2 := by
-    have h := H 0 t le_rfl ht le_rfl
-    rw [sub_zero] at h
-    exact (abs_nonneg _).trans h
-  have key : ∀ n : ℕ, 0 < n → |w t - w 0| ≤ C * t ^ 2 / n := by
-    intro n hn
-    have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
-    let f : ℕ → ℝ := fun k => w (t * k / n)
-    have hfn : f n = w t := by
-      show w (t * (n : ℝ) / n) = w t
-      rw [mul_div_assoc, div_self hn'.ne', mul_one]
-    have hf0 : f 0 = w 0 := by
-      show w (t * ((0 : ℕ) : ℝ) / n) = w 0
-      rw [Nat.cast_zero, mul_zero, zero_div]
-    have hstep : ∀ k ∈ Finset.range n, |f (k + 1) - f k| ≤ C * (t / n) ^ 2 := by
-      intro k hk
-      have e1 : ((k + 1 : ℕ) : ℝ) = (k : ℝ) + 1 := Nat.cast_succ k
-      have hk' : (k : ℝ) + 1 ≤ n := by
-        rw [← e1]
-        exact_mod_cast Nat.succ_le_of_lt (Finset.mem_range.1 hk)
-      have hk0 : (0 : ℝ) ≤ k := Nat.cast_nonneg k
-      have h1 : 0 ≤ t * (k : ℝ) / n := div_nonneg (mul_nonneg ht hk0) hn'.le
-      have h2 : t * (k : ℝ) / n ≤ t * ((k : ℝ) + 1) / n :=
-        div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (by linarith) ht) hn'.le
-      have h3 : t * ((k : ℝ) + 1) / n ≤ t := by
-        rw [div_le_iff₀ hn']
-        exact mul_le_mul_of_nonneg_left hk' ht
-      have h4 := H _ _ h1 h2 h3
-      have e2 : t * ((k : ℝ) + 1) / n - t * (k : ℝ) / n = t / n := by
-        rw [← sub_div]
-        congr 1
-        ring
-      rw [e2] at h4
-      show |w (t * ((k + 1 : ℕ) : ℝ) / n) - w (t * (k : ℝ) / n)| ≤ C * (t / n) ^ 2
-      rw [e1]
-      exact h4
-    have hsum : ∑ k ∈ Finset.range n, (f (k + 1) - f k) = w t - w 0 := by
-      rw [Finset.sum_range_sub, hfn, hf0]
-    have hconst : ∑ _k ∈ Finset.range n, C * (t / n) ^ 2 = C * t ^ 2 / n := by
-      rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-      field_simp
-    calc |w t - w 0| = |∑ k ∈ Finset.range n, (f (k + 1) - f k)| := by rw [hsum]
-      _ ≤ ∑ k ∈ Finset.range n, |f (k + 1) - f k| := Finset.abs_sum_le_sum_abs _ _
-      _ ≤ ∑ _k ∈ Finset.range n, C * (t / n) ^ 2 := Finset.sum_le_sum hstep
-      _ = C * t ^ 2 / n := hconst
-  have h0 : |w t - w 0| ≤ 0 := by
-    by_contra hpos
-    rw [not_le] at hpos
-    obtain ⟨n, hn⟩ := exists_nat_gt (C * t ^ 2 / |w t - w 0|)
-    have hq : 0 ≤ C * t ^ 2 / |w t - w 0| := div_nonneg hC hpos.le
-    have hn' : (0 : ℝ) < n := lt_of_le_of_lt hq hn
-    have hk := key n (Nat.cast_pos.1 hn')
-    rw [div_lt_iff₀ hpos] at hn
-    rw [le_div_iff₀ hn'] at hk
-    nlinarith
-  exact sub_eq_zero.1 (abs_nonpos_iff.1 h0)
-
-/-- A two-sided bound on the change of `a` between ordered times is a bound on its absolute value. -/
-lemma lip_abs {j : ℝ}
-    (h : ∀ r s, 0 ≤ r → r ≤ s → s ≤ T → -(j * (s - r)) ≤ a s - a r ∧ a s - a r ≤ j * (s - r)) :
-    ∀ r ∈ Icc 0 T, ∀ s ∈ Icc 0 T, |a s - a r| ≤ j * |s - r| := by
-  intro r hr s hs
-  rcases le_total r s with hrs | hsr
-  · rw [abs_of_nonneg (sub_nonneg.2 hrs)]
-    exact abs_le.2 (h r s hr.1 hrs hs.2)
-  · rw [abs_sub_comm (a s) (a r), abs_sub_comm s r, abs_of_nonneg (sub_nonneg.2 hsr)]
-    exact abs_le.2 (h s r hs.1 hsr hr.2)
-
-/-- The integral of a continuous function is a primitive of it. -/
-lemma primitive_integral {f : ℝ → ℝ} (hc : ContinuousOn f (Icc 0 T)) :
-    Primitive T f (fun t => ∫ s in (0)..t, f s) := by
-  intro x y hx hxy hy m M hb
-  have int := integrableOn_segment hc hx hxy hy
-  have hsplit := integral_add_adjacent_intervals (integrableOn_segment hc le_rfl hx (hxy.trans hy)) int
-  have hup : ∫ s in x..y, f s ≤ ∫ _ in x..y, M :=
-    integral_mono_on hxy int intervalIntegrable_const fun s hs => (hb s hs.1 hs.2).2
-  have hlo : ∫ _ in x..y, m ≤ ∫ s in x..y, f s :=
-    integral_mono_on hxy intervalIntegrable_const int fun s hs => (hb s hs.1 hs.2).1
-  simp only [intervalIntegral.integral_const, smul_eq_mul] at hup hlo
-  show m * (y - x) ≤ (∫ s in (0)..y, f s) - (∫ s in (0)..x, f s) ∧
-    (∫ s in (0)..y, f s) - (∫ s in (0)..x, f s) ≤ M * (y - x)
-  constructor <;> linarith
-
-/-- A primitive, in the sense of `Primitive`, of a function with a bounded rate of change is its integral. -/
-lemma Primitive.eq_integral {j : ℝ} {v : ℝ → ℝ} (hj : 0 ≤ j)
-    (hlip : ∀ r s, 0 ≤ r → r ≤ s → s ≤ T → -(j * (s - r)) ≤ a s - a r ∧ a s - a r ≤ j * (s - r))
-    (h : Primitive T a v) {t : ℝ} (ht0 : 0 ≤ t) (htT : t ≤ T) :
-    v t - v 0 = ∫ s in (0)..t, a s := by
-  have hc : ContinuousOn a (Icc 0 T) := continuousOn_of_jerk hj (lip_abs hlip)
-  let w : ℝ → ℝ := fun x => v x - ∫ s in (0)..x, a s
-  have H : ∀ x y, 0 ≤ x → x ≤ y → y ≤ t → |w y - w x| ≤ 2 * j * (y - x) ^ 2 := by
-    intro x y hx hxy hy
-    have hyT := hy.trans htT
-    have hb : ∀ s, x ≤ s → s ≤ y → a x - j * (y - x) ≤ a s ∧ a s ≤ a x + j * (y - x) := by
-      intro s hxs hsy
-      obtain ⟨l, u⟩ := hlip x s hx hxs (hsy.trans hyT)
-      have hjs : j * (s - x) ≤ j * (y - x) := mul_le_mul_of_nonneg_left (by linarith) hj
-      constructor <;> linarith
-    obtain ⟨pl, pu⟩ := h x y hx hxy hyT _ _ hb
-    have int := integrableOn_segment hc hx hxy hyT
-    have hsplit := integral_add_adjacent_intervals (integrableOn_segment hc le_rfl hx (hxy.trans hyT)) int
-    have hup : ∫ s in x..y, a s ≤ ∫ _ in x..y, (a x + j * (y - x)) :=
-      integral_mono_on hxy int intervalIntegrable_const fun s hs => (hb s hs.1 hs.2).2
-    have hlo : ∫ _ in x..y, (a x - j * (y - x)) ≤ ∫ s in x..y, a s :=
-      integral_mono_on hxy intervalIntegrable_const int fun s hs => (hb s hs.1 hs.2).1
-    simp only [intervalIntegral.integral_const, smul_eq_mul] at hup hlo
-    show |v y - (∫ s in (0)..y, a s) - (v x - ∫ s in (0)..x, a s)| ≤ 2 * j * (y - x) ^ 2
-    rw [abs_le]
-    constructor <;> nlinarith [pl, pu, hup, hlo, hsplit]
-  have e0 : w t = w 0 := eq_of_sq_bound ht0 H
-  have e : v t - (∫ s in (0)..t, a s) = v 0 - ∫ s in (0)..(0 : ℝ), a s := e0
-  rw [intervalIntegral.integral_same] at e
-  linarith
 
 variable {v p : ℝ → ℝ}
 
@@ -942,25 +1054,26 @@ theorem Travels.moves (hj : 0 ≤ jMax) (h : Travels D vMax aMax jMax T a v p) :
     intervalIntegral.integral_congr fun t ht => by
       rw [uIcc_of_le hT] at ht
       exact hvel t ht.1 ht.2
-  refine ⟨hT, a0, aT, fun s hs => abs_le.2 ⟨(hbound s hs.1 hs.2).1, (hbound s hs.1 hs.2).2.1⟩,
-    lip_abs hlip, fun t ht => ?_, ?_, ?_⟩
-  · rw [hvel t ht.1 ht.2]
+  refine Moves.of_rest hT a0 aT (fun s hs => abs_le.2 ⟨(hbound s hs.1 hs.2).1, (hbound s hs.1 hs.2).2.1⟩)
+    (lip_abs hlip) (fun t ht => ?_) ?_ ?_
+  · rw [velocity, hvel t ht.1 ht.2]
     exact abs_le.2 ⟨(hbound t ht.1 ht.2).2.2.1, (hbound t ht.1 ht.2).2.2.2⟩
-  · rw [hvel T hT le_rfl, vT]
-  · rw [hcongr, ← hpos, p0, sub_zero, pT]
+  · rw [velocity, hvel T hT le_rfl, vT]
+  · unfold velocity
+    rw [hcongr, ← hpos, p0, sub_zero, pT]
 
 /-- A motion is a motion without an integral, with its velocity and position named. -/
 theorem Moves.travels (hj : 0 ≤ jMax) (h : Moves D vMax aMax jMax T a) :
     Travels D vMax aMax jMax T a (velocity a) (fun t => ∫ s in (0)..t, velocity a s) := by
-  obtain ⟨hT, a0, aT, habs, hlip, hvel, hvend, hdist⟩ := h
-  have hc := continuousOn_of_jerk hj hlip
-  have hcv := continuousOn_velocity hc hT
-  refine ⟨hT, a0, aT, intervalIntegral.integral_same, hvend, intervalIntegral.integral_same, hdist,
+  have hc := continuousOn_of_jerk hj h.jerk
+  have hcv := continuousOn_velocity hc h.time_nonneg
+  refine ⟨h.time_nonneg, h.acc_start, h.acc_end, intervalIntegral.integral_same, h.last,
+    intervalIntegral.integral_same, h.dist,
     fun s hs0 hsT => ?_, fun r s hr hrs hs => ?_, primitive_integral hc, primitive_integral hcv⟩
-  · have h1 := abs_le.1 (habs s ⟨hs0, hsT⟩)
-    have h2 := abs_le.1 (hvel s ⟨hs0, hsT⟩)
+  · have h1 := abs_le.1 (h.abs_acc s ⟨hs0, hsT⟩)
+    have h2 := abs_le.1 (h.speed s ⟨hs0, hsT⟩)
     exact ⟨h1.1, h1.2, h2.1, h2.2⟩
-  · have h := abs_le.1 (hlip r ⟨hr, hrs.trans hs⟩ s ⟨hr.trans hrs, hs⟩)
+  · have h := abs_le.1 (h.jerk r ⟨hr, hrs.trans hs⟩ s ⟨hr.trans hrs, hs⟩)
     rwa [abs_of_nonneg (sub_nonneg.2 hrs)] at h
 
 /-- **`phases_isLeast` without an integral.** The statement that `rattle/position_jerk` can take from Lean
@@ -990,13 +1103,6 @@ universe u
 variable {R : Type u} {zero one : R} {add mul : R → R → R} {neg : R → R} {le : R → R → Prop}
   {φ : R → ℝ} {ψ : ℝ → R}
 
-/-- `Primitive` in a field given by its operations. -/
-def PrimitiveIn (zero : R) (add mul : R → R → R) (neg : R → R) (le : R → R → Prop) (T : R)
-    (f g : R → R) : Prop :=
-  ∀ x y, le zero x → le x y → le y T → ∀ m M, (∀ s, le x s → le s y → le m (f s) ∧ le (f s) M) →
-    le (mul m (add y (neg x))) (add (g y) (neg (g x))) ∧
-    le (add (g y) (neg (g x))) (mul M (add y (neg x)))
-
 /-- `Travels` in a field given by its operations. -/
 def TravelsIn (zero : R) (add mul : R → R → R) (neg : R → R) (le : R → R → Prop)
     (D vMax aMax jMax T : R) (a v p : R → R) : Prop :=
@@ -1007,46 +1113,6 @@ def TravelsIn (zero : R) (add mul : R → R → R) (neg : R → R) (le : R → R
       le (neg (mul jMax (add y (neg x)))) (add (a y) (neg (a x))) ∧
       le (add (a y) (neg (a x))) (mul jMax (add y (neg x)))) ∧
     PrimitiveIn zero add mul neg le T a v ∧ PrimitiveIn zero add mul neg le T v p
-
-theorem primitiveIn_iff (I : Model.Same zero one add mul neg le φ ψ) {T : R} {f g : R → R} :
-    PrimitiveIn zero add mul neg le T f g ↔
-      Primitive (φ T) (fun x => φ (f (ψ x))) (fun x => φ (g (ψ x))) := by
-  constructor
-  · intro H x y hx hxy hy m M hb
-    have hx' : le zero (ψ x) := by
-      have h := I.le_inv hx
-      rwa [I.inv_zero] at h
-    have hy' : le (ψ y) T := (I.map_le _ _).2 (by rw [I.right]; exact hy)
-    have hb' : ∀ s, le (ψ x) s → le s (ψ y) → le (ψ m) (f s) ∧ le (f s) (ψ M) := by
-      intro s hxs hsy
-      have h1 := (I.map_le _ _).1 hxs
-      have h2 := (I.map_le _ _).1 hsy
-      rw [I.right] at h1 h2
-      have h3 := hb (φ s) h1 h2
-      simp only [I.left] at h3
-      exact ⟨(I.map_le _ _).2 (by rw [I.right]; exact h3.1),
-        (I.map_le _ _).2 (by rw [I.right]; exact h3.2)⟩
-    obtain ⟨k1, k2⟩ := H (ψ x) (ψ y) hx' (I.le_inv hxy) hy' (ψ m) (ψ M) hb'
-    have k1' := (I.map_le _ _).1 k1
-    have k2' := (I.map_le _ _).1 k2
-    rw [I.map_mul, I.map_sub, I.map_sub, I.right, I.right, I.right] at k1' k2'
-    exact ⟨k1', k2'⟩
-  · intro P x y hx hxy hy m M hb
-    have hb' : ∀ s, φ x ≤ s → s ≤ φ y → φ m ≤ φ (f (ψ s)) ∧ φ (f (ψ s)) ≤ φ M := by
-      intro s hxs hsy
-      have h3 := hb (ψ s) ((I.map_le _ _).2 (by rw [I.right]; exact hxs))
-        ((I.map_le _ _).2 (by rw [I.right]; exact hsy))
-      exact ⟨(I.map_le _ _).1 h3.1, (I.map_le _ _).1 h3.2⟩
-    obtain ⟨k1, k2⟩ := P (φ x) (φ y) (I.nonneg hx) ((I.map_le _ _).1 hxy) ((I.map_le _ _).1 hy)
-      (φ m) (φ M) hb'
-    simp only [I.left] at k1 k2
-    constructor
-    · apply (I.map_le _ _).2
-      rw [I.map_mul, I.map_sub, I.map_sub]
-      exact k1
-    · apply (I.map_le _ _).2
-      rw [I.map_mul, I.map_sub, I.map_sub]
-      exact k2
 
 theorem travelsIn_iff (I : Model.Same zero one add mul neg le φ ψ) {D vMax aMax jMax T : R}
     {a v p : R → R} :

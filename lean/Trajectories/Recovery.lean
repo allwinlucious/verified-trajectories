@@ -5,9 +5,50 @@ minimum duration and the discrete duration.
 Limits differ by direction: `vMin ≤ v ≤ vMax`, `aMin ≤ a ≤ aMax`, jerk at most `j`. A motion is its
 acceleration `a` on `[0, T]`, with velocity `vel v0 a`.
 -/
-import Trajectories.Durations
-import Trajectories.PositionJerkState1D
+import Trajectories.DurationSearch
+import Trajectories.PositionJerk1D
 import Trajectories.Velocity1D
+
+/-! ### The accelerations form a compact set
+
+Extend each acceleration constantly outside its interval, to use one space for every duration. -/
+
+namespace Trajectories.PositionJerkGeneral1D
+
+open MeasureTheory intervalIntegral Set PositionJerk1D
+open PositionJerkState1D (vel)
+
+variable {v0 A J : ℝ}
+
+/-- Accelerations bounded by `A` with jerk at most `J`, on the whole line. -/
+def controls (A J : ℝ) : Set (ℝ → ℝ) :=
+  {a | ∀ t, a t ∈ Icc (-A) A} ∩ {a | ∀ s t, |a t - a s| ≤ J * |t - s|}
+
+lemma compact_controls : IsCompact (controls A J) := by
+  refine (isCompact_pi_infinite (s := fun _ : ℝ => Icc (-A) A)
+    (fun _ => isCompact_Icc)).inter_right ?_
+  simp only [ofPred_forall]
+  exact isClosed_iInter fun _ => isClosed_iInter fun _ =>
+    isClosed_le (by fun_prop) continuous_const
+
+-- Common jerk control upgrades pointwise convergence to joint continuity.
+lemma eval_cont : Continuous fun p : controls A J × ℝ => p.1.val p.2 := by
+  rw [continuous_iff_continuousAt]
+  intro p
+  have hc : Continuous fun q : controls A J × ℝ =>
+      J * |q.2 - p.2| + |q.1.val p.2 - p.1.val p.2| :=
+    (continuous_const.mul (continuous_snd.sub continuous_const).abs).add
+      (((continuous_apply p.2).comp (continuous_subtype_val.comp continuous_fst)).sub
+        continuous_const).abs
+  apply Metric.continuousAt_iff'.mpr
+  intro ε hε
+  filter_upwards [hc.continuousAt.eventually (gt_mem_nhds
+    (show J * |p.2 - p.2| + |p.1.val p.2 - p.1.val p.2| < ε by simpa))] with q hq
+  rw [Real.dist_eq]
+  exact lt_of_le_of_lt ((abs_sub_le _ (q.1.val p.2) _).trans
+    (add_le_add_left (q.1.property.2 p.2 q.2) _)) hq
+
+end Trajectories.PositionJerkGeneral1D
 
 namespace Trajectories.Recovery
 
@@ -15,19 +56,6 @@ open MeasureTheory intervalIntegral Set
 open Trajectories.Durations
 open PositionJerk1D (velocity continuousOn_of_jerk integrableOn_segment)
 open PositionJerkState1D (vel)
-
-/-- Limits per direction. Both ranges contain zero inside them. -/
-structure Limits where
-  vMin : ℝ
-  vMax : ℝ
-  aMin : ℝ
-  aMax : ℝ
-  j : ℝ
-  vMin_neg : vMin < 0
-  vMax_pos : 0 < vMax
-  aMin_neg : aMin < 0
-  aMax_pos : 0 < aMax
-  j_pos : 0 < j
 
 variable {L : Limits} {D v0 a0 vf af T tMin δ : ℝ} {a : ℝ → ℝ}
 
@@ -38,9 +66,6 @@ noncomputable def settled (L : Limits) (v x : ℝ) : ℝ := v + x * |x| / (2 * L
 def Within (L : Limits) (v x : ℝ) : Prop :=
   x ∈ Icc L.aMin L.aMax ∧ v ∈ Icc L.vMin L.vMax ∧ settled L v x ∈ Icc L.vMin L.vMax
 
-/-- The jerk limit on `[0, T]`. -/
-def Jerk (j T : ℝ) (a : ℝ → ℝ) : Prop := ∀ s ∈ Icc 0 T, ∀ t ∈ Icc 0 T, |a t - a s| ≤ j * |t - s|
-
 /-- A recovery of duration `T` from `(v0, a0)`: conditions 1 to 4 of the spec. -/
 structure Recovers (L : Limits) (v0 a0 T : ℝ) (a : ℝ → ℝ) : Prop where
   time_nonneg : 0 ≤ T
@@ -50,146 +75,6 @@ structure Recovers (L : Limits) (v0 a0 T : ℝ) (a : ℝ → ℝ) : Prop where
   vel_bound : ∀ t ∈ Icc 0 T, vel v0 a t ∈
     Icc (min L.vMin (v0 - max (-a0) 0 ^ 2 / (2 * L.j))) (max L.vMax (v0 + max a0 0 ^ 2 / (2 * L.j)))
   ends : Within L (vel v0 a T) (a T)
-
-/-- A motion within the limits from `(v0, a0)` to `(vf, af)` over the signed distance `D`. -/
-structure Motion (L : Limits) (D v0 a0 vf af T : ℝ) (a : ℝ → ℝ) : Prop where
-  time_nonneg : 0 ≤ T
-  acc_start : a 0 = a0
-  acc_end : a T = af
-  jerk : Jerk L.j T a
-  acc_bound : ∀ t ∈ Icc 0 T, a t ∈ Icc L.aMin L.aMax
-  vel_bound : ∀ t ∈ Icc 0 T, vel v0 a t ∈ Icc L.vMin L.vMax
-  vel_end : vel v0 a T = vf
-  displacement : (∫ t in (0)..T, vel v0 a t) = D
-
-/-! ### Joining pieces -/
-
-/-- `b` for a time `T1`, then `c`. -/
-noncomputable def glue (T1 : ℝ) (b c : ℝ → ℝ) (t : ℝ) : ℝ := if t ≤ T1 then b t else c (t - T1)
-
-section Glue
-
-variable {T1 T2 j : ℝ} {b c : ℝ → ℝ}
-
-private lemma glue_left {t : ℝ} (ht : t ≤ T1) : glue T1 b c t = b t := ite_eq_left ht
-
-private lemma glue_right (e : b T1 = c 0) {t : ℝ} (ht : T1 ≤ t) : glue T1 b c t = c (t - T1) := by
-  unfold glue
-  split_ifs with h
-  · rw [le_antisymm h ht, sub_self, e]
-  · rfl
-
-private lemma glue_jerk (h1 : 0 ≤ T1) (h2 : 0 ≤ T2) (hb : Jerk j T1 b) (hc : Jerk j T2 c)
-    (e : b T1 = c 0) : Jerk j (T1 + T2) (glue T1 b c) := by
-  have key : ∀ s ∈ Icc 0 (T1 + T2), ∀ t ∈ Icc 0 (T1 + T2), s ≤ t →
-      |glue T1 b c t - glue T1 b c s| ≤ j * (t - s) := by
-    intro s hs t ht st
-    rcases le_total t T1 with l | l
-    · rw [glue_left l, glue_left (st.trans l)]
-      have := hb s ⟨hs.1, st.trans l⟩ t ⟨ht.1, l⟩
-      rwa [abs_of_nonneg (sub_nonneg.mpr st)] at this
-    rcases le_total T1 s with r | r
-    · rw [glue_right e l, glue_right e r]
-      have := hc (s - T1) ⟨sub_nonneg.mpr r, by linarith [hs.2]⟩
-        (t - T1) ⟨sub_nonneg.mpr l, by linarith [ht.2]⟩
-      rwa [sub_sub_sub_cancel_right, abs_of_nonneg (sub_nonneg.mpr st)] at this
-    rw [glue_right e l, glue_left r]
-    have p := hb s ⟨hs.1, r⟩ T1 ⟨h1, le_rfl⟩
-    have q := hc 0 ⟨le_rfl, h2⟩ (t - T1) ⟨sub_nonneg.mpr l, by linarith [ht.2]⟩
-    rw [abs_of_nonneg (sub_nonneg.mpr r)] at p
-    rw [sub_zero, abs_of_nonneg (sub_nonneg.mpr l), ← e] at q
-    refine (abs_sub_le _ (b T1) _).trans ((add_le_add q p).trans_eq (by ring))
-  intro s hs t ht
-  rcases le_total s t with h | h
-  · rw [abs_of_nonneg (sub_nonneg.mpr h)]
-    exact key s hs t ht h
-  · rw [abs_sub_comm, abs_sub_comm t, abs_of_nonneg (sub_nonneg.mpr h)]
-    exact key t ht s hs h
-
-private lemma glue_int (h1 : 0 ≤ T1) (hj : 0 ≤ j) (hb : Jerk j T1 b) (hc : Jerk j T2 c)
-    (h2 : 0 ≤ T2) (e : b T1 = c 0) :
-    ∀ t ∈ Icc 0 (T1 + T2), IntervalIntegrable (glue T1 b c) volume 0 t := fun _ ht =>
-  integrableOn_segment (continuousOn_of_jerk hj (glue_jerk h1 h2 hb hc e)) le_rfl ht.1 ht.2
-
-private lemma glue_vel_left {t : ℝ} (t0 : 0 ≤ t) (ht : t ≤ T1) (v : ℝ) :
-    vel v (glue T1 b c) t = vel v b t := by
-  unfold vel velocity
-  rw [integral_congr (g := b) fun s hs => ?_]
-  rw [uIcc_of_le t0] at hs
-  exact glue_left (hs.2.trans ht)
-
-private lemma glue_vel_right (h1 : 0 ≤ T1) (h2 : 0 ≤ T2) (hj : 0 ≤ j) (hb : Jerk j T1 b)
-    (hc : Jerk j T2 c) (e : b T1 = c 0) {t : ℝ} (ht : t ∈ Icc T1 (T1 + T2)) (v : ℝ) :
-    vel v (glue T1 b c) t = vel (vel v b T1) c (t - T1) := by
-  have i1 := glue_int h1 hj hb hc h2 e T1 ⟨h1, le_add_of_nonneg_right h2⟩
-  have it := glue_int h1 hj hb hc h2 e t ⟨h1.trans ht.1, ht.2⟩
-  have i2 : IntervalIntegrable (glue T1 b c) volume T1 t := i1.symm.trans it
-  have second : (∫ s in T1..t, glue T1 b c s) = ∫ s in (0)..(t - T1), c s := by
-    rw [integral_congr (g := fun s => c (s - T1)) fun s hs => ?_,
-      intervalIntegral.integral_comp_sub_right, sub_self]
-    rw [uIcc_of_le ht.1] at hs
-    exact glue_right e hs.1
-  have first := glue_vel_left (b := b) (c := c) h1 le_rfl v
-  unfold vel velocity at first ⊢
-  rw [← integral_add_adjacent_intervals i1 i2, second, ← add_assoc, first]
-
-/-- A property of velocity and acceleration that holds on both pieces holds on the joined motion. -/
-private lemma glue_forall (h1 : 0 ≤ T1) (h2 : 0 ≤ T2) (hj : 0 ≤ j) (hb : Jerk j T1 b)
-    (hc : Jerk j T2 c) (e : b T1 = c 0) {v : ℝ} {P : ℝ → ℝ → Prop}
-    (p : ∀ t ∈ Icc 0 T1, P (vel v b t) (b t))
-    (q : ∀ t ∈ Icc 0 T2, P (vel (vel v b T1) c t) (c t)) :
-    ∀ t ∈ Icc 0 (T1 + T2), P (vel v (glue T1 b c) t) (glue T1 b c t) := by
-  intro t ht
-  rcases le_total t T1 with l | l
-  · rw [glue_vel_left ht.1 l, glue_left l]
-    exact p t ⟨ht.1, l⟩
-  · rw [glue_vel_right h1 h2 hj hb hc e ⟨l, ht.2⟩, glue_right e l]
-    exact q _ ⟨sub_nonneg.mpr l, by linarith [ht.2]⟩
-
-end Glue
-
-/-- A piece of motion from `(v, x)` to `(w, y)` that stays within the velocity and acceleration ranges. -/
-structure Piece (L : Limits) (v x w y T : ℝ) (a : ℝ → ℝ) : Prop where
-  time_nonneg : 0 ≤ T
-  start : a 0 = x
-  stop : a T = y
-  jerk : Jerk L.j T a
-  within : ∀ t ∈ Icc 0 T, a t ∈ Icc L.aMin L.aMax ∧ vel v a t ∈ Icc L.vMin L.vMax
-  vel_end : vel v a T = w
-
-lemma Piece.join {v x w y u z T1 T2 : ℝ} {b c : ℝ → ℝ} (h : Piece L v x w y T1 b)
-    (k : Piece L w y u z T2 c) :
-    Piece L v x u z (T1 + T2) (glue T1 b c) ∧
-      (∫ t in (0)..(T1 + T2), vel v (glue T1 b c) t) =
-        (∫ t in (0)..T1, vel v b t) + ∫ t in (0)..T2, vel w c t := by
-  have e : b T1 = c 0 := h.stop.trans k.start.symm
-  have h1 := h.time_nonneg
-  have h2 := k.time_nonneg
-  have hj := L.j_pos.le
-  have jerk := glue_jerk h1 h2 h.jerk k.jerk e
-  have right : ∀ t ∈ Icc T1 (T1 + T2), vel v (glue T1 b c) t = vel w c (t - T1) := fun t ht => by
-    rw [glue_vel_right h1 h2 hj h.jerk k.jerk e ht, h.vel_end]
-  have endT : T1 + T2 ∈ Icc T1 (T1 + T2) := ⟨le_add_of_nonneg_right h2, le_rfl⟩
-  refine ⟨⟨add_nonneg h1 h2, (glue_left h1).trans h.start, ?_, jerk, ?_, ?_⟩, ?_⟩
-  · rw [glue_right e endT.1, add_sub_cancel_left, k.stop]
-  · refine glue_forall h1 h2 hj h.jerk k.jerk e
-      (P := fun v a => a ∈ Icc L.aMin L.aMax ∧ v ∈ Icc L.vMin L.vMax) h.within ?_
-    rw [h.vel_end]
-    exact k.within
-  · rw [right _ endT, add_sub_cancel_left, k.vel_end]
-  · have cv : ContinuousOn (vel v (glue T1 b c)) (Icc 0 (T1 + T2)) :=
-      continuousOn_const.add (PositionJerk1D.continuousOn_velocity
-        (continuousOn_of_jerk hj jerk) (add_nonneg h1 h2))
-    rw [← integral_add_adjacent_intervals
-      (integrableOn_segment cv le_rfl h1 (le_add_of_nonneg_right h2))
-      (integrableOn_segment cv h1 (le_add_of_nonneg_right h2) le_rfl)]
-    congr 1
-    · refine integral_congr fun t ht => ?_
-      rw [uIcc_of_le h1] at ht
-      exact glue_vel_left ht.1 ht.2 v
-    · rw [integral_congr (g := fun t => vel w c (t - T1)) fun t ht =>
-        right t (uIcc_of_le endT.1 ▸ ht), intervalIntegral.integral_comp_sub_right, sub_self,
-        add_sub_cancel_left]
 
 /-! ### The pieces -/
 
@@ -368,67 +253,79 @@ lemma uIcc_within {p q lo hi x : ℝ} (hp : p ∈ Icc lo hi) (hq : q ∈ Icc lo 
 
 /-! ### After a recovery every long enough duration is feasible -/
 
+lemma stop_piece (h : Within L v0 a0) :
+    ∃ b, Piece L v0 a0 0 0 (|a0| / L.j + Position1D.tStar |0 - settled L v0 a0|
+      (if settled L v0 a0 ≤ 0 then L.aMax else -L.aMin) L.j) b := by
+  obtain ⟨hx, hv, hs⟩ := h
+  have hj := L.j_pos
+  have v00 : (0 : ℝ) ∈ Icc L.vMin L.vMax := ⟨L.vMin_neg.le, L.vMax_pos.le⟩
+  have a00 : (0 : ℝ) ∈ Icc L.aMin L.aMax := ⟨L.aMin_neg.le, L.aMax_pos.le⟩
+  obtain ⟨b1, s1, e1, j1, w1, l1⟩ := ramp_down L v0 a0
+  have p1 : Piece L v0 a0 (settled L v0 a0) 0 (|a0| / L.j) b1 :=
+    ⟨div_nonneg (abs_nonneg _) hj.le, s1, e1, j1, fun t ht => uIcc_within a00 hx (w1 t ht).1,
+      fun t ht => uIcc_within hv hs (w1 t ht).2, l1, rfl⟩
+  obtain ⟨b2, r2, s2, e2, j2, w2, l2⟩ := change_fast L (settled L v0 a0) 0
+  have p2 : Piece L (settled L v0 a0) 0 0 0
+      (Position1D.tStar |0 - settled L v0 a0|
+        (if settled L v0 a0 ≤ 0 then L.aMax else -L.aMin) L.j) b2 :=
+    ⟨r2, s2, e2, j2, fun t ht => (w2 t ht).1, fun t ht => uIcc_within hs v00 (w2 t ht).2, l2, rfl⟩
+  have q := p1.append p2 hj.le
+  exact ⟨_, q.time_nonneg, q.acc_start, q.acc_end, q.jerk, q.acc_bound, q.vel_bound, q.vel_end, rfl⟩
+
 /-- **From a state within the limits to a valid target, every long enough duration has a motion:** take the
 acceleration off, stop, wait, cover the remaining distance from rest, and add `af`. The target needs
 `af ∈ [aMin, aMax]`, `vf` and `vf - af |af| / (2 j)` in `[vMin, vMax]`. -/
 theorem eventually_motion (h : Within L v0 a0) (haf : af ∈ Icc L.aMin L.aMax)
     (hvf : vf ∈ Icc L.vMin L.vMax) (hwf : vf - af * |af| / (2 * L.j) ∈ Icc L.vMin L.vMax) (D : ℝ) :
     ∃ B, ∀ T ≥ B, ∃ a, Motion L D v0 a0 vf af T a := by
-  obtain ⟨hx, hv, hs⟩ := h
-  set w0 := settled L v0 a0 with hw0
+  obtain ⟨b, stop⟩ := stop_piece h
+  set R := |a0| / L.j + Position1D.tStar |0 - settled L v0 a0|
+    (if settled L v0 a0 ≤ 0 then L.aMax else -L.aMin) L.j
   set wf := vf - af * |af| / (2 * L.j) with hwfe
   have v00 : (0 : ℝ) ∈ Icc L.vMin L.vMax := ⟨L.vMin_neg.le, L.vMax_pos.le⟩
   have a00 : (0 : ℝ) ∈ Icc L.aMin L.aMax := ⟨L.aMin_neg.le, L.aMax_pos.le⟩
-  obtain ⟨b1, s1, e1, j1, w1, l1⟩ := ramp_down L v0 a0
-  have p1 : Piece L v0 a0 w0 0 (|a0| / L.j) b1 :=
-    ⟨div_nonneg (abs_nonneg _) L.j_pos.le, s1, e1, j1, fun t ht =>
-      ⟨uIcc_within a00 hx (w1 t ht).1, uIcc_within hv hs (w1 t ht).2⟩, l1⟩
-  obtain ⟨R2, b2, r2, s2, e2, j2, w2, l2⟩ := change L w0 0
-  have p2 : Piece L w0 0 0 0 R2 b2 :=
-    ⟨r2, s2, e2, j2, fun t ht => ⟨(w2 t ht).1, uIcc_within hs v00 (w2 t ht).2⟩, l2⟩
   obtain ⟨R5, b5, r5, s5, e5, j5, w5, l5⟩ := change L 0 wf
   have p5 : Piece L 0 0 wf 0 R5 b5 :=
-    ⟨r5, s5, e5, j5, fun t ht => ⟨(w5 t ht).1, uIcc_within v00 hwf (w5 t ht).2⟩, l5⟩
+    ⟨r5, s5, e5, j5, fun t ht => (w5 t ht).1, fun t ht => uIcc_within v00 hwf (w5 t ht).2, l5, rfl⟩
   obtain ⟨b6, s6, e6, j6, w6, l6⟩ := ramp_up L wf af
   have vfe : wf + af * |af| / (2 * L.j) = vf := by rw [hwfe]; ring
   have p6 : Piece L wf 0 vf af (|af| / L.j) b6 :=
-    ⟨div_nonneg (abs_nonneg _) L.j_pos.le, s6, e6, j6, fun t ht =>
-      ⟨uIcc_within a00 haf (w6 t ht).1, uIcc_within hwf (vfe.symm ▸ hvf) (w6 t ht).2⟩,
-      l6.trans vfe⟩
+    ⟨div_nonneg (abs_nonneg _) L.j_pos.le, s6, e6, j6, fun t ht => uIcc_within a00 haf (w6 t ht).1,
+      fun t ht => uIcc_within hwf (vfe.symm ▸ hvf) (w6 t ht).2, l6.trans vfe, rfl⟩
   -- The distance left for the rest-to-rest part does not depend on the waiting time.
-  set d := D - (∫ t in (0)..(|a0| / L.j), vel v0 b1 t) - (∫ t in (0)..R2, vel w0 b2 t) -
+  set d := D - (∫ t in (0)..R, vel v0 b t) -
     (∫ t in (0)..R5, vel 0 b5 t) - ∫ t in (0)..(|af| / L.j), vel wf b6 t with hd
   set V := min L.vMax (-L.vMin) with hV
   set A := min L.aMax (-L.aMin) with hA
   have V0 : 0 < V := lt_min L.vMax_pos (neg_pos.mpr L.vMin_neg)
   have A0 : 0 < A := lt_min L.aMax_pos (neg_pos.mpr L.aMin_neg)
-  obtain ⟨b4, m4⟩ := PositionJerkState1D.exists_motion (D := d) (v0 := 0) (vf := 0) (vMax := V)
-    (aMax := A) (jMax := L.j) V0 A0 L.j_pos (by simpa using V0.le) (by simpa using V0.le)
-  set R4 := PositionJerkState1D.tStar d 0 0 V A L.j
-  have p4 : Piece L 0 0 0 0 R4 b4 := by
-    refine ⟨m4.time_nonneg, m4.acc_start, m4.acc_end, m4.jerk_bound, fun t ht => ?_, m4.vel_end⟩
-    obtain ⟨a1, a2⟩ := abs_le.mp (m4.acc_bound t ht)
-    obtain ⟨c1, c2⟩ := abs_le.mp (m4.vel_bound t ht)
-    exact ⟨⟨le_trans (by linarith [min_le_right L.aMax (-L.aMin)]) a1, a2.trans (min_le_left _ _)⟩,
-      ⟨le_trans (by linarith [min_le_right L.vMax (-L.vMin)]) c1, c2.trans (min_le_left _ _)⟩⟩
-  refine ⟨|a0| / L.j + R2 + R4 + R5 + |af| / L.j, fun T hT => ?_⟩
-  set W := T - (|a0| / L.j + R2 + R4 + R5 + |af| / L.j) with hW
-  have p3 : Piece L 0 0 0 0 W (fun _ => 0) := by
-    refine ⟨sub_nonneg.mpr hT, rfl, rfl, fun _ _ _ _ => ?_, fun t _ => ?_, ?_⟩
+  set R4 := PositionJerk1D.tStar |d| V A L.j
+  obtain ⟨b4, m4⟩ : ∃ b, PositionJerk1D.Moves d V A L.j R4 b := by
+    obtain ⟨b, m⟩ := PositionJerk1D.exists_moves_tStar (abs_nonneg d) V0 A0 L.j_pos
+    rcases le_total 0 d with hd | hd
+    · exact ⟨b, by simpa only [R4, abs_of_nonneg hd] using m⟩
+    · exact ⟨_, by simpa only [R4, abs_of_nonpos hd, neg_neg, neg_zero] using
+        PositionJerkGeneral1D.reflection m⟩
+  have p4 : Motion L d 0 0 0 0 R4 b4 := by
+    refine ⟨m4.time_nonneg, m4.acc_start, m4.acc_end, m4.jerk, fun t ht => ?_, fun t ht => ?_,
+      m4.vel_end, m4.displacement⟩
+    · obtain ⟨a1, a2⟩ := m4.acc_bound t ht
+      exact ⟨le_trans (by linarith [min_le_right L.aMax (-L.aMin)]) a1, a2.trans (min_le_left _ _)⟩
+    · obtain ⟨c1, c2⟩ := m4.vel_bound t ht
+      exact ⟨le_trans (by linarith [min_le_right L.vMax (-L.vMin)]) c1, c2.trans (min_le_left _ _)⟩
+  refine ⟨R + R4 + R5 + |af| / L.j, fun T hT => ?_⟩
+  set W := T - (R + R4 + R5 + |af| / L.j) with hW
+  have p3 : Motion L 0 0 0 0 0 W (fun _ => 0) := by
+    refine ⟨sub_nonneg.mpr hT, rfl, rfl, fun _ _ _ _ => ?_, fun _ _ => a00,
+      fun t _ => by simpa [vel, velocity] using v00, ?_, ?_⟩
     · simpa using mul_nonneg L.j_pos.le (abs_nonneg _)
-    · exact ⟨a00, by simpa [vel, velocity] using v00⟩
     · simp [vel, velocity]
-  have i3 : (∫ t in (0)..W, vel 0 (fun _ => 0) t) = 0 := by simp [vel, velocity]
-  obtain ⟨q2, d2⟩ := p1.join p2
-  obtain ⟨q3, d3⟩ := q2.join p3
-  obtain ⟨q4, d4⟩ := q3.join p4
-  obtain ⟨q5, d5⟩ := q4.join p5
-  obtain ⟨q6, d6⟩ := q5.join p6
-  have total : |a0| / L.j + R2 + W + R4 + R5 + |af| / L.j = T := by rw [hW]; ring
-  have dist := d6.trans (by rw [d5, d4, d3, d2, i3, m4.displacement])
-  rw [total] at q6 dist
-  exact ⟨_, q6.time_nonneg, q6.start, q6.stop, q6.jerk, fun t ht => (q6.within t ht).1,
-    fun t ht => (q6.within t ht).2, q6.vel_end, dist.trans (by rw [hd]; ring)⟩
+    · simp [vel, velocity]
+  have hj := L.j_pos.le
+  have q := (((stop.append p3 hj).append p4 hj).append p5 hj).append p6 hj
+  rw [show R + W + R4 + R5 + |af| / L.j = T by rw [hW]; ring] at q
+  exact ⟨_, q.time_nonneg, q.acc_start, q.acc_end, q.jerk, q.acc_bound, q.vel_bound, q.vel_end,
+    q.displacement.trans (by rw [hd]; ring)⟩
 
 /-! ### A recovery exists -/
 
@@ -640,9 +537,9 @@ private lemma closed_recoveries (L : Limits) (v0 a0 : ℝ) :
     exact ⟨a, ⟨hT, h0, hjk, fun t ht => (hk t ht).1, fun t ht => (hk t ht).2, w1, w2, w3⟩, d, v, x⟩
 
 /-- Motions within the limits, over duration, distance and start state, form a closed set. -/
-lemma closed_motions (L : Limits) (vf af : ℝ) :
+lemma closed_motions_of_bounds (L : Bounds) (hj : 0 < L.j) (vf af : ℝ) :
     IsClosed {p : ℝ × ℝ × ℝ × ℝ | ∃ a, Motion L p.2.1 p.2.2.1 p.2.2.2 vf af p.1 a} := by
-  let M := L.aMax - L.aMin
+  let M := max (-L.aMin) L.aMax
   let K : Set ((ℝ × ℝ × ℝ × ℝ) × ℝ × ℝ × ℝ) := {q |
     q.2.2.2 ∈ Icc L.aMin L.aMax ∧ q.2.2.1 ∈ Icc L.vMin L.vMax}
   let E : Set ((ℝ × ℝ × ℝ × ℝ) × ℝ × ℝ × ℝ × ℝ) := {q | q.2.1 = q.1.2.2.2 ∧ q.2.2.1 = vf ∧
@@ -656,7 +553,7 @@ lemma closed_motions (L : Limits) (vf af : ℝ) :
     refine (isClosed_eq (by fun_prop) (by fun_prop)).inter
       ((isClosed_eq (by fun_prop) continuous_const).inter
       ((isClosed_eq (by fun_prop) continuous_const).inter (isClosed_eq (by fun_prop) (by fun_prop))))
-  have h := closed_params (P := ℝ × ℝ × ℝ × ℝ) (M := M) (T := fun p => p.1) (v := fun p => p.2.2.1) L.j_pos
+  have h := closed_params (P := ℝ × ℝ × ℝ × ℝ) (M := M) (T := fun p => p.1) (v := fun p => p.2.2.1) hj
     continuous_fst (by fun_prop) hK hE
   convert h using 1
   ext p
@@ -666,9 +563,13 @@ lemma closed_motions (L : Limits) (vf af : ℝ) :
       fun t ht => ⟨m.acc_bound t ht, m.vel_bound t ht⟩,
       m.acc_start, m.vel_end, m.acc_end, m.displacement⟩
     obtain ⟨lo, hi⟩ := m.acc_bound t ht
-    exact abs_le.mpr ⟨by simp only [M]; linarith [L.aMax_pos], by simp only [M]; linarith [L.aMin_neg]⟩
+    exact abs_le.mpr ⟨neg_le.mpr ((neg_le_neg lo).trans (le_max_left _ _)), hi.trans (le_max_right _ _)⟩
   · rintro ⟨a, hT, hjk, _, hk, h0, v, x, d⟩
     exact ⟨a, hT, h0, x, hjk, fun t ht => (hk t ht).1, fun t ht => (hk t ht).2, v, d⟩
+
+lemma closed_motions (L : Limits) (vf af : ℝ) :
+    IsClosed {p : ℝ × ℝ × ℝ × ℝ | ∃ a, Motion L p.2.1 p.2.2.1 p.2.2.2 vf af p.1 a} :=
+  closed_motions_of_bounds L L.j_pos vf af
 
 /-- The durations of recoveries from `(v0, a0)`. -/
 def recoveryTimes (L : Limits) (v0 a0 : ℝ) : Set ℝ := {T | ∃ a, Recovers L v0 a0 T a}
@@ -915,37 +816,21 @@ theorem recovery_velocity_control (h : L.aMax < a0) :
 
 /-- The limits with every sign flipped. -/
 def Limits.mirror (L : Limits) : Limits where
-  vMin := -L.vMax
-  vMax := -L.vMin
-  aMin := -L.aMax
-  aMax := -L.aMin
-  j := L.j
+  toBounds := L.toBounds.mirror
   vMin_neg := neg_lt_zero.mpr L.vMax_pos
   vMax_pos := neg_pos.mpr L.vMin_neg
   aMin_neg := neg_lt_zero.mpr L.aMax_pos
   aMax_pos := neg_pos.mpr L.aMin_neg
   j_pos := L.j_pos
 
-private lemma vel_neg (v : ℝ) (a : ℝ → ℝ) (t : ℝ) :
-    vel (-v) (fun s => -a s) t = -vel v a t := by
-  simp [vel, velocity, add_comm]
-
-lemma jerk_neg {j : ℝ} (h : Jerk j T a) : Jerk j T fun t => -a t := fun s hs t ht => by
-  simpa only [neg_sub_neg, abs_sub_comm] using h s hs t ht
-
 lemma settled_mirror (L : Limits) (v x : ℝ) : settled L.mirror (-v) (-x) = -settled L v x := by
-  unfold settled Limits.mirror
+  unfold settled Limits.mirror Bounds.mirror
   rw [abs_neg]; ring
 
 /-- Negating a motion gives a motion under the mirrored limits. -/
 theorem Motion.mirror (m : Motion L D v0 a0 vf af T a) :
-    Motion L.mirror (-D) (-v0) (-a0) (-vf) (-af) T fun t => -a t := by
-  refine ⟨m.time_nonneg, by rw [m.acc_start], by rw [m.acc_end], jerk_neg m.jerk, fun t ht => ?_,
-    fun t ht => ?_, by rw [vel_neg, m.vel_end], ?_⟩
-  · exact ⟨neg_le_neg (m.acc_bound t ht).2, neg_le_neg (m.acc_bound t ht).1⟩
-  · rw [vel_neg]
-    exact ⟨neg_le_neg (m.vel_bound t ht).2, neg_le_neg (m.vel_bound t ht).1⟩
-  · simp_rw [vel_neg, intervalIntegral.integral_neg, m.displacement]
+    Motion L.mirror (-D) (-v0) (-a0) (-vf) (-af) T fun t => -a t :=
+  m.reflect
 
 /-- Negating a recovery gives a recovery under the mirrored limits. -/
 theorem Recovers.mirror (r : Recovers L v0 a0 T a) :
@@ -953,17 +838,17 @@ theorem Recovers.mirror (r : Recovers L v0 a0 T a) :
   refine ⟨r.time_nonneg, by rw [r.acc_start], jerk_neg r.jerk, fun t ht => ?_, fun t ht => ?_, ?_⟩
   · obtain ⟨p, q⟩ := r.acc_bound t ht
     have e1 : min L.mirror.aMin (-a0 + L.mirror.j * t) = -max L.aMax (a0 - L.j * t) := by
-      rw [← min_neg_neg]; exact congrArg _ (by simp [Limits.mirror]; ring)
+      rw [← min_neg_neg]; exact congrArg _ (by simp [Limits.mirror, Bounds.mirror]; ring)
     have e2 : max L.mirror.aMax (-a0 - L.mirror.j * t) = -min L.aMin (a0 + L.j * t) := by
-      rw [← max_neg_neg]; exact congrArg _ (by simp [Limits.mirror]; ring)
+      rw [← max_neg_neg]; exact congrArg _ (by simp [Limits.mirror, Bounds.mirror]; ring)
     exact ⟨e1 ▸ neg_le_neg q, e2 ▸ neg_le_neg p⟩
   · obtain ⟨p, q⟩ := r.vel_bound t ht
     have e1 : min L.mirror.vMin (-v0 - max (- -a0) 0 ^ 2 / (2 * L.mirror.j)) =
         -max L.vMax (v0 + max a0 0 ^ 2 / (2 * L.j)) := by
-      rw [← min_neg_neg, neg_neg]; exact congrArg _ (by simp [Limits.mirror]; ring)
+      rw [← min_neg_neg, neg_neg]; exact congrArg _ (by simp [Limits.mirror, Bounds.mirror]; ring)
     have e2 : max L.mirror.vMax (-v0 + max (-a0) 0 ^ 2 / (2 * L.mirror.j)) =
         -min L.vMin (v0 - max (-a0) 0 ^ 2 / (2 * L.j)) := by
-      rw [← max_neg_neg]; exact congrArg _ (by simp [Limits.mirror]; ring)
+      rw [← max_neg_neg]; exact congrArg _ (by simp [Limits.mirror, Bounds.mirror]; ring)
     rw [vel_neg]
     exact ⟨e1 ▸ neg_le_neg q, e2 ▸ neg_le_neg p⟩
   · obtain ⟨⟨a1, a2⟩, ⟨v1, v2⟩, ⟨s1, s2⟩⟩ := r.ends
@@ -999,7 +884,7 @@ theorem recovery_velocity_control_neg (h : a0 < L.aMin) :
       ((L.aMin - a0) / L.j) := by
   have m := recovery_velocity_control (L := L.mirror) (a0 := -a0) (neg_lt_neg h)
   have e : (-a0 - L.mirror.aMax) / L.mirror.j = (L.aMin - a0) / L.j := by
-    simp [Limits.mirror]; ring
+    simp [Limits.mirror, Bounds.mirror]; ring
   rw [e] at m
   have set_eq : {T | ∃ a : ℝ → ℝ, 0 ≤ T ∧ a 0 = -a0 ∧ Jerk L.mirror.j T a ∧
         a T ∈ Icc L.mirror.aMin L.mirror.aMax} =
@@ -1009,14 +894,14 @@ theorem recovery_velocity_control_neg (h : a0 < L.aMin) :
     all_goals
       rintro ⟨a, hT, h0, hj, h1, h2⟩
       refine ⟨fun t => -a t, hT, by simp [h0], jerk_neg hj, ?_⟩
-      simp only [Limits.mirror, mem_Icc] at h1 h2 ⊢
+      simp only [Limits.mirror, Bounds.mirror, mem_Icc] at h1 h2 ⊢
       exact ⟨by linarith, by linarith⟩
   rwa [set_eq] at m
 
 /-! ### The worked recoveries of the spec, with all limits `1` -/
 
 /-- All limits `1`, in both directions. -/
-def unit : Limits := ⟨-1, 1, -1, 1, 1, by norm_num, by norm_num, by norm_num, by norm_num,
+def unit : Limits := ⟨⟨-1, 1, -1, 1, 1⟩, by norm_num, by norm_num, by norm_num, by norm_num,
   by norm_num⟩
 
 /-- A recovery under `unit` from `a0 ≥ 0` cannot finish before the velocity bound of `max (a0 - t) (-1)`

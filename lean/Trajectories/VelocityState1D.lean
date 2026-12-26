@@ -15,7 +15,7 @@ Integrating `G_T` and `H_T` in closed form yields `tStar`, attained by `G_{tStar
 This is `PositionState1D` one derivative higher: acceleration plays velocity, jerk plays acceleration, and
 `vf - v0` plays the distance. Both are the case of equal limits in both directions of `Ramp`.
 -/
-import Trajectories.Brake
+import Trajectories.Position1D
 import Trajectories.PositionState1D
 
 namespace Trajectories.VelocityState1D
@@ -176,15 +176,6 @@ theorem Motion.allowed (hj : 0 < j) (h : Motion v0 a0 vf af aMax j T a) :
     rw [zero low, zero high]
     simp [hvel, hT]
   · exact (exists_motion_iff ha hj b0 bT).1 ⟨a, h⟩
-
-/-- When `vf = af = 0`, `tStar` is the least duration in `Brake.Allowed`, hence equals
-`Brake.optimal_stop`'s optimal stop time. -/
-theorem tStar_brake_isLeast (ha : 0 < aMax) (hj : 0 < j) (ha0 : |a0| ≤ aMax) :
-    IsLeast {T | Brake.Allowed v0 a0 aMax j T} (tStar v0 a0 0 0 aMax j) := by
-  have h0 : |(0 : ℝ)| ≤ aMax := by simpa using ha.le
-  convert fastest_isLeast (v0 := v0) (vf := 0) ha hj ha0 h0 using 3 with T
-  rw [exists_motion_iff ha hj ha0 h0]
-  simp [Brake.Allowed, G, H, Brake.G, Brake.H]
 
 /-- The set of feasible durations of velocity control is closed. -/
 theorem feasible_closed (ha : 0 < aMax) (hj : 0 < j) (ha0 : |a0| ≤ aMax) (haf : |af| ≤ aMax) :

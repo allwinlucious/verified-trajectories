@@ -59,6 +59,9 @@ class CycleCostChecker(unittest.TestCase):
         for word in words:
             self.assertTrue(any(word in f for f in failures), (word, failures))
 
+    def test_a_kind_of_arbitrary_words_that_is_never_answered(self):
+        self.assert_fails(rows(), "share of kind 4: no case was answered", cases=CASES + "share-9 share 4 2 3\n")
+
     def test_rows_that_keep_the_promises_pass(self):
         failures, ran = check_cycle_cost.check(CASES, rows(), {})
         self.assertEqual(failures, [])

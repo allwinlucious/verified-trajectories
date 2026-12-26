@@ -10,6 +10,7 @@
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌ };
 ghost { from Rattle.ramps.specs use counted as at_least };
 
+use crate::jerk::turning;
 use crate::phases::{Phase, Room, level, row, signed};
 use motion::input::{Error, State};
 use motion::sample::{advance, toward};
@@ -267,7 +268,7 @@ fn sped(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
     ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.sped m.now s.now.0) }
     ensures size { (ox.new.1 ≤ 50000000000000) × (ow.new.1 ≤ 50000000000000) × (oq.new.1 ≤ 50000000000000) }
     ensures reach { specs.Near ox.new × specs.Near ow.new × specs.Near oq.new }
-    ensures steps { work.new ≤ work.old + 637552 }
+    ensures steps { work.new ≤ work.old + 644000 }
     ensures grows { work.old ≤ work.new }
 {
     let mut ps: Room = [
@@ -291,7 +292,8 @@ fn sped(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
     set_decode(&mut t, m.rp, work);
     set_times(&mut from, j, &t, work);
     set_constant(&mut o, 0, 0, work);
-    let code = after(&mut x0, &mut x1, &mut x2, &ps, n, s, &mut u, &mut from, &mut o, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+    after(&mut x0, &mut x1, &mut x2, &ps, n, s, &mut u, &mut from, &mut o, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+    let code = turning(&ps, n, s, t0, t1, work);
     rate(ox, code, j, work);
     set_times(ow, j, &x0, work);
     set_times(&mut t, j, &x1, work);
@@ -520,6 +522,14 @@ fn going(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
     own(ox, ow, oq, m, j, &s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
 }
 
+// Whether the acceleration of the motion may differ from a0 at the start: `specs.jumps`.
+#[total]
+fn jumps(m: &Shared) -> bool
+    ensures { result ≡ specs.jumps m.now }
+{
+    m.a0 == 9223372036854775808
+}
+
 // The exact state at the time t ≥ 0.
 #[total]
 fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
@@ -531,7 +541,7 @@ fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
     ensures reach {
         (ox.new.2 ≤ 137) × (ox.new.3 ≤ 199) × (ow.new.2 ≤ 137) × (ow.new.3 ≤ 199) × (oq.new.2 ≤ 137) × (oq.new.3 ≤ 199)
     }
-    ensures steps { work.new ≤ work.old + 1425652 + 1300 * (t.now.3 - 18) }
+    ensures steps { work.new ≤ work.old + 1439652 + 1300 * (t.now.3 - 18) }
     ensures grows { work.old ≤ work.new }
 {
     if m.kind == 4 {
@@ -542,6 +552,15 @@ fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
     set_constant(&mut zero, 0, 0, work);
     if at_most(t, &zero, work) {
         whole(ox, ow, oq, m, j, m.p0, m.v0, m.a0, ns, nx, nw, nq, t0, t1, t2, work);
+        if jumps(m) {
+            let mut end = blank();
+            set_decode(&mut end, m.t, work);
+            if !at_most(&end, &zero, work) {
+                let mut w = blank();
+                let mut q = blank();
+                going(ox, &mut w, &mut q, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+            }
+        }
         return;
     }
     going(ox, ow, oq, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
@@ -587,6 +606,133 @@ fn from_zero(x: u64, number: &mut F, zero: &mut F, work: &mut u64) -> bool
     at_most(zero, number, work)
 }
 
+// Whether the phases from i on take what is left, none of them a negative time. What is left is used up, with the two
+// numbers after it.
+#[total]
+fn fills(ps: &[Phase], i: usize, left: &mut F, ns: &mut F, zero: &mut F, m: u64, work: &mut u64) -> bool
+    requires { (left.old.1 ≤ m) × (16384 ≤ m) × specs.Sized ps.now }
+    requires room { (i ≤ length ps.now) × (m * 10 ^ (length ps.now - i) ≤ 20000000000000) }
+    requires reach { (left.old.2 ≤ 34) × (left.old.3 ≤ 36 + i) × (length ps.now ≤ 9) }
+    ensures { result ≡ true → specs.Fills left.old.0 (specs.strip (drop i ps.now)) }
+    ensures back { result ≡ false → ¬ (specs.Fills left.old.0 (specs.strip (drop i ps.now))) }
+    ensures steps { work.new ≤ work.old + ((length ps.now - i) * 700 + 300) }
+    ensures grows { work.old ≤ work.new }
+{
+    set_constant(zero, 0, 0, work);
+    if i >= ps.len() {
+        return at_most(left, zero, work) && at_most(zero, left, work);
+    }
+    let p = &ps[i];
+    if !at_most(zero, &p.0, work) {
+        return false;
+    }
+    set_sub(ns, left, &p.0, work);
+    fills(ps, i + 1, ns, left, zero, 10 * m, work)
+}
+
+// Whether the row n of the words p, z, h, k takes the duration all, with no phase of negative length.
+#[total]
+fn row_runs(down: bool, n: u64, p: u64, z: u64, h: u64, k: u64, b: &F, f: &F, all: &F, work: &mut u64) -> bool
+    requires { specs.Word b.now × specs.Word f.now }
+    requires span { (all.now.1 ≤ 2148) × (all.now.2 ≤ 34) × (all.now.3 ≤ 34) }
+    ensures { result ≡ true → specs.Fills all.now.0 (specs.row down n (specs.value p) (specs.value z) (specs.value h) (specs.value k) b.now.0 f.now.0 all.now.0) }
+    ensures back { result ≡ false → ¬ (specs.Fills all.now.0 (specs.row down n (specs.value p) (specs.value z) (specs.value h) (specs.value k) b.now.0 f.now.0 all.now.0)) }
+    ensures steps { work.new ≤ work.old + 11000 }
+    ensures grows { work.old ≤ work.new }
+{
+    let mut ps: Room = [
+        (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0),
+    ];
+    let mut l1 = blank();
+    let mut l2 = blank();
+    let mut l3 = blank();
+    let mut l4 = blank();
+    let mut ns = blank();
+    let mut nx = blank();
+    let mut nw = blank();
+    let mut nq = blank();
+    let mut c = blank();
+    let mut ll = blank();
+    let mut t0 = blank();
+    let mut t1 = blank();
+    let mut t2 = blank();
+    let mut o = blank();
+    set_decode(&mut l1, p, work);
+    set_decode(&mut l2, z, work);
+    set_decode(&mut l3, h, work);
+    set_decode(&mut l4, k, work);
+    let count = row(&mut ps, down, n, &l1, &l2, &l3, &l4, b, f, all, &mut ns, &mut nx, &mut nw, &mut nq, &mut o, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, work);
+    set_copy(&mut o, all, work);
+    fills(&ps[..count], 0, &mut o, &mut ns, &mut t0, 16384, work)
+}
+
+// Whether the level x from u to w takes the duration all with no phase of negative length.
+#[total]
+fn level_runs(down: bool, x: &F, u: &F, w: &F, all: &F, work: &mut u64) -> bool
+    requires { specs.Word x.now × specs.Word u.now × specs.Word w.now }
+    requires span { (all.now.1 ≤ 2148) × (all.now.2 ≤ 34) × (all.now.3 ≤ 34) }
+    ensures { result ≡ true → specs.Fills all.now.0 (specs.level down x.now.0 u.now.0 w.now.0 all.now.0) }
+    ensures back { result ≡ false → ¬ (specs.Fills all.now.0 (specs.level down x.now.0 u.now.0 w.now.0 all.now.0)) }
+    ensures steps { work.new ≤ work.old + 8000 }
+    ensures grows { work.old ≤ work.new }
+{
+    let mut ps: Room = [
+        (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0),
+    ];
+    let mut t0 = blank();
+    let mut t1 = blank();
+    let mut t2 = blank();
+    let mut c = blank();
+    let count = level(&mut ps, down, x, u, w, all, &mut t0, &mut t1, &mut t2, &mut c, work);
+    let mut left = blank();
+    let mut ns = blank();
+    set_copy(&mut left, all, work);
+    fills(&ps[..count], 0, &mut left, &mut ns, &mut t0, 16384, work)
+}
+
+// Whether the rows that the walk goes over take the duration, with no phase of negative length: `specs.Rows-fill`.
+#[total]
+fn runs(m: &Shared, work: &mut u64) -> bool
+    requires { m.now.kind ≤ 4 }
+    ensures { result ≡ true → specs.Rows-fill m.now.kind m.now }
+    ensures back { result ≡ false → ¬ (specs.Rows-fill m.now.kind m.now) }
+    ensures steps { work.new ≤ work.old + 24000 }
+    ensures grows { work.old ≤ work.new }
+{
+    if m.kind >= 3 {
+        return true;
+    }
+    let mut j = blank();
+    let mut t = blank();
+    let mut all = blank();
+    let mut b = blank();
+    let mut f = blank();
+    set_decode(&mut j, m.j, work);
+    set_decode(&mut t, m.t, work);
+    set_times(&mut all, &j, &t, work);
+    if m.kind == 0 {
+        set_decode(&mut b, m.ra, work);
+        set_decode(&mut f, m.raf, work);
+        if !row_runs(true, m.l0, m.l1, m.l2, m.l3, m.l4, &b, &f, &all, work) {
+            return false;
+        }
+        row_runs(false, m.h0, m.h1, m.h2, m.h3, m.h4, &b, &f, &all, work)
+    } else if m.kind == 1 {
+        set_decode(&mut t, m.l0, work);
+        set_decode(&mut b, m.ra, work);
+        set_decode(&mut f, m.raf, work);
+        level_runs(m.down == 1, &t, &b, &f, &all, work)
+    } else {
+        set_decode(&mut t, m.l0, work);
+        if at_most(&all, &t, work) {
+            return true;
+        }
+        set_decode(&mut b, m.rv, work);
+        set_decode(&mut f, m.rvf, work);
+        level_runs(m.down == 1, &t, &b, &f, &all, work)
+    }
+}
+
 /// Whether the words are such a motion: `specs.Formed`.
 #[total]
 pub fn formed(m: &Shared) -> bool
@@ -602,7 +748,7 @@ pub fn formed(m: &Shared) -> bool
 fn formed_counted(m: &Shared, work: &mut u64) -> bool
     ensures { result ≡ true → specs.Formed m.now }
     ensures back { result ≡ false → ¬ (specs.Formed m.now) }
-    ensures steps { work.new ≤ work.old + 228 }
+    ensures steps { work.new ≤ work.old + 36228 }
     ensures grows { work.old ≤ work.new }
 {
     let mut number = blank();
@@ -610,7 +756,7 @@ fn formed_counted(m: &Shared, work: &mut u64) -> bool
     named(m) && four(m.p0, m.v0, m.a0, m.pf) && four(m.vf, m.af, m.t, m.j) && four(m.weight, m.l0, m.l1, m.l2)
         && four(m.l3, m.l4, m.h1, m.h2) && four(m.h3, m.h4, m.rp, m.rv) && four(m.ra, m.rvf, m.raf, m.num)
         && finite(m.den) && above(m.j, &mut number, &mut zero, work) && above(m.den, &mut number, &mut zero, work)
-        && from_zero(m.t, &mut number, &mut zero, work)
+        && from_zero(m.t, &mut number, &mut zero, work) && runs(m, work)
 }
 
 // The longer of two lengths.
@@ -627,7 +773,7 @@ fn reading(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u64
     ensures { specs.Read m.now t.now.0 result.0 }
     ensures most { result.1 ≤ 300 }
     ensures limbs { result.2 ≤ 336 }
-    ensures steps { work.new ≤ work.old + 2382611 + 1300 * (t.now.3 - 18) }
+    ensures steps { work.new ≤ work.old + 2432611 + 1300 * (t.now.3 - 18) }
     ensures least { at_least work.old result.1 ≤ work.new }
     ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 3) ≤ work.new }
 {
@@ -663,7 +809,7 @@ fn reading(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u64
     let got_p = toward(&x2, &c, &mut k, &mut t0, &mut t1, &mut t2, work);
     let tried = got_a.1 + got_v.1 + got_p.1;
     let steps = *work;
-    prove! { (steps ≤ args.work.old + 2382611 + 1300 * (args.t.now.3 - 18)) × (at_least args.work.old tried ≤ steps) };
+    prove! { (steps ≤ args.work.old + 2432611 + 1300 * (args.t.now.3 - 18)) × (at_least args.work.old tried ≤ steps) };
     let a = match got_a.0 {
         Some(a) => a,
         None => return (Err(Error::InvalidInput), tried, longest),
@@ -689,7 +835,7 @@ pub fn read(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u6
     ensures most { result.1 ≤ 300 }
     ensures limbs { result.2 ≤ 336 }
     ensures only { (r : _) → specs.Read m.now t.now.0 r → r ≡ result.0 }
-    ensures steps { work.new ≤ work.old + 2382611 + 1300 * (t.now.3 - 18) }
+    ensures steps { work.new ≤ work.old + 2432611 + 1300 * (t.now.3 - 18) }
     ensures least { at_least work.old result.1 ≤ work.new }
     ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 3) ≤ work.new }
 {
@@ -732,7 +878,7 @@ pub fn sample_cycle_counted(m: &Shared, count: u64, cycle: f64) -> (Result<State
     ensures exact { specs.SampledCycle m.now count cycle result.0 }
     ensures most { result.1 ≤ 300 }
     ensures limbs { result.2 ≤ 336 }
-    ensures steps { result.3 ≤ 2382867 }
+    ensures steps { result.3 ≤ 2432867 }
     ensures least { result.1 ≤ result.3 }
     ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 3 ≤ result.3 }
 {

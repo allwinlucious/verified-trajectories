@@ -1,7 +1,8 @@
 """The delta robot: its numbers, its kinematics, and its torques from a Pinocchio model with the three loops closed.
 
-All numbers are made up for this demo, in the size of an industrial pick-and-place delta. The base is at z = 0 and the
-platform hangs below it. Motor angle q is the angle of an upper arm below the horizontal.
+It gives demo.py the motors' speed, torque and jerk limits, the payload, `forward` and `inverse` between motor angles and
+platform, and `Model.torques`. The lengths are those of the model irb360 that the clip draws; the masses, inertias and
+limits are made up for this demo. The shoulder axes are at z = 0 and the platform hangs below them. Motor angle q is the angle of an upper arm below the horizontal.
 """
 import numpy as np
 import pinocchio as pin

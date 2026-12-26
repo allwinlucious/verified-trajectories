@@ -6,10 +6,12 @@ import math
 import os
 import random
 import tempfile
+import time
 import unittest
 
 import check_fixed_directional as checker
-from check_fixed_directional import IMPOSSIBLE, KIND, UNDECIDED, check_line, numbers, root, solution
+import parallel
+from check_fixed_directional import IMPOSSIBLE, KIND, PUSHED, UNDECIDED, check_line, numbers, root, solution
 from check_fixed_duration_general import phases
 from common import INVALID
 from tools import directional_table
@@ -85,6 +87,19 @@ OUTSIDE = (11.581957778877875, 1.4477467223597364, 0.0, 1.4477467223597364, 0.0,
            -7054357.733007894, 256.0, 1e-06, 8.0)
 INNER = ("ok 3.8146972656250000e-6 0.0 -1 3 1.9999999999999999e-6 1.9999999999999999e-6 0.0 0.0 "
          "1 4 0.0 0.0 0.0 0.0").split()
+
+PUSHED_ROWS = ("ok 1.3107200000000000e5 5.4707778720774092e-1 -1 1 1.3107200000000000e5 1.3107200000000000e5 "
+               "1.8790478643200000e12 1.8790478643200000e12 1 1 1.3107200000000000e5 1.3107200000000000e5 "
+               "1.0995116277760000e12 1.0995114967040000e12").split()
+
+
+def meet(mine, other):
+    """Ends only if the call that makes the file `other` runs while this one does."""
+    open(mine, "w").close()
+    until = time.monotonic() + 30
+    while not os.path.exists(other):
+        assert time.monotonic() < until, "the requests run one after another"
+        time.sleep(.01)
 
 
 def written(lines):
@@ -193,6 +208,20 @@ class Directional(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "the cap can be halved again"):
                 check_line(case, words, narrow=NO)
 
+    def test_a_large_start_acceleration_has_an_allowance_longer_than_the_way(self):
+        # The program ends 7.1e-5 from the target. Two rows that remove the acceleration and stand still pass too: docs/trust.md.
+        reach, late = checker.allowance(checker.lowered(PUSHED, PUSHED[2])[0])
+        self.assertGreater(2 * reach, abs(Q(PUSHED[0])))
+        misses = []
+        for words in (PUSHED_ROWS, "ok 131072.0 0.0 -1 1 0.0 0.0 0.0 0.0 1 1 131072.0 0.0 0.0 0.0".split()):
+            check_line(PUSHED, words, narrow=NO)
+            p, m, rows = checker.read_rows(words[1:])
+            lowered = checker.lowered(PUSHED, p)[0]
+            low, high = (checker.follow(lowered, phases((*lowered[:5], 0., 0., lowered[9]), lowered[-1], row), late) for row in rows)
+            misses.append(abs((1 - Q(m)) * low + Q(m) * high - Q(PUSHED[0])))
+        self.assertLess(misses[0], 7.2e-5)
+        self.assertGreater(misses[1], 0.85)
+
     def test_near_the_furthest_motion_the_share_is_larger(self):
         # No motion of 7000 s under a in [-1e-6, 8e8] gets further than 24.5. A target of 24.4 needs a cap 364 times
         # the smaller limit, so twice the allowance is 1.7e-10 of the move.
@@ -233,7 +262,7 @@ class Directional(unittest.TestCase):
             for path, line in zip(paths, ("fixeddirectional " + " ".join(map(repr, case)), " ".join(words), " ".join(words))):
                 with open(path, "w") as stream:
                     stream.write(f"0 {line}\n")
-            with self.assertRaisesRegex(AssertionError, "narrowed limits where the rule does not refuse"):
+            with self.assertRaisesRegex(AssertionError, "^0: the answer of narrowed limits where the rule does not refuse"):
                 checker.check(*paths)
 
     def test_rows_can_be_the_answer_of_the_narrowed_limits(self):
@@ -360,6 +389,23 @@ class Directional(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^0 no answer for the narrowed limits"):
             checker.check(cases, results, written(f"{i} {IMPOSSIBLE}" for i in (1, 2)))
 
+    def test_a_failure_in_any_part_names_its_request(self):
+        cases = written(f"{i} {KIND} {' '.join(map(repr, (*GAP, 0.)))}" for i in range(40))
+        narrow = written(f"{i} {IMPOSSIBLE}" for i in range(40))
+        right = [f"{i} " + " ".join(GAP0) for i in range(40)]
+        with self.assertRaisesRegex(ValueError, "^37 negative time$"):
+            checker.check(cases, written([*right[:37], "37 " + " ".join(GAP4), *right[38:]]), narrow)
+        # An error that is no finding of the checker keeps its kind and says for which request it was raised.
+        with self.assertRaises(IndexError) as raised:
+            list(parallel.each(str.__getitem__, [("ab", 0)] * 20 + [("cd", 2)]))
+        self.assertEqual(raised.exception.__notes__, ["request cd"])
+
+    @unittest.skipIf(len(os.sched_getaffinity(0)) < 2, "one processor")
+    def test_requests_run_side_by_side(self):
+        with tempfile.TemporaryDirectory() as folder:
+            here, there = os.path.join(folder, "0"), os.path.join(folder, "1")
+            list(parallel.each(meet, [(here, there), (there, here)], chunk=1))
+
     def test_no_answer_fails_the_check(self):
         kept = checker.REQUIRED
         checker.REQUIRED = []
@@ -367,7 +413,7 @@ class Directional(unittest.TestCase):
             cases = written([f"0 {KIND} {' '.join(map(repr, (1., *REST, 8.)))}"])
             narrow = written([f"0 {IMPOSSIBLE}"])
             checker.check(cases, written(["0 " + " ".join(REST1)]), narrow)
-            with self.assertRaisesRegex(AssertionError, "a request without an answer"):
+            with self.assertRaisesRegex(AssertionError, "^0: a request without an answer"):
                 checker.check(cases, written([f"0 {UNDECIDED}"]), narrow)
         finally:
             checker.REQUIRED = kept

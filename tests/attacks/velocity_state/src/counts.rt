@@ -1,0 +1,138 @@
+#![dialect(Rattle)]
+
+use ramps::input::{finite, limit, within};
+use ramps::nat::{D, decode, difference};
+use velocity_state::check::{between, between_counted, fastest_counted, Error};
+
+ghost { from Rattle.velocity_state.types use TrajectoryDuration };
+ghost { from Rattle.velocity_state.specs use Answer, Between, Bounds, Exact, WordsAt, counted, scale };
+
+/// The fastest change, with nothing added to `tried` and `work`.
+#[total]
+pub fn silent<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (Bounds a0 af a j) }
+    requires room { tried.old ≤ 1000 }
+    ensures fits { Between (scale from to) d.now.0 a0 af a j result }
+    ensures exact { WordsAt (scale from to) d.now.0 a0 af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures work { d.now.2 ≤ 18 → work.new ≤ work.old + 4241172 }
+    ensures least { counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures lost { (tried.new ≡ tried.old) × (work.new ≡ work.old) }
+{
+    between(d, from, to, a0, af, a, j)
+}
+
+/// The fastest change by d itself, however near a much faster one ends: with two ends of size 0 no other change is a rounding error away.
+#[total]
+pub fn long_way<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (Bounds a0 af a j) }
+    ensures fits { Between (scale from to) d.now.0 a0 af a j result }
+    ensures exact { WordsAt (scale from to) d.now.0 a0 af a j result }
+    ensures detour { specs.Itself d.now.0 a0 af a j result }
+{
+    between(d, 0, 0, a0, af, a, j)
+}
+
+/// The fastest change, but when it takes more than 7000 s the count of the words starts again at 0.
+#[total]
+pub fn forgets<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires room { tried.old ≤ 1000 }
+    ensures optimal { Answer v0 a0 vf af a j result }
+    ensures exact { Exact v0 a0 vf af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures work { work.new ≤ work.old + 4241982 }
+    ensures single { af % 9223372036854775808 ≡ 0 → (tried.new ≤ tried.old + 279) × (work.new ≤ work.old + 1395792) }
+    ensures least { counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
+    ensures lost { result ≡ Err TrajectoryDuration → tried.new ≡ 0 }
+{
+    match fastest_counted(v0, a0, vf, af, a, j, tried, work) {
+        Ok(q) => Ok(q),
+        Err(e) => {
+            *tried = 0;
+            Err(e)
+        }
+    }
+}
+
+/// The fastest change, with two words tried and no step for them.
+#[total]
+pub fn hides<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (Bounds a0 af a j) }
+    requires room { tried.old ≤ 1000 }
+    ensures fits { Between (scale from to) d.now.0 a0 af a j result }
+    ensures exact { WordsAt (scale from to) d.now.0 a0 af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures work { d.now.2 ≤ 18 → work.new ≤ work.old + 4241172 }
+    ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { (tried.new ≡ tried.old + 2) × (work.new ≡ work.old) }
+{
+    *tried += 2;
+    between(d, from, to, a0, af, a, j)
+}
+
+type Row = Result<(u64, u64, u64, bool), Error>;
+
+// The library's own answer, that of `long_way`, and what the library reports, from the acceleration 0.1 to 0.2 under the limits 100
+// and 1. `silent` gives the library's answer and reports nothing, `hides` 2 words without a step.
+fn ask(from: f64, to: f64) -> Option<(Row, Row, u64, u64)> {
+    let d = difference(&decode(to.to_bits()), &decode(from.to_bits()));
+    let (b, c, a, j) = ((0.1f64).to_bits(), (0.2f64).to_bits(), (100.0f64).to_bits(), (1.0f64).to_bits());
+    if !(limit(a) && limit(j) && within(b, a) && within(c, a) && finite(a) && finite(b) && finite(c) && finite(j)) {
+        return None;
+    }
+    let mut tried = 0;
+    let mut work = 0;
+    let right = between_counted(&d, from.to_bits(), to.to_bits(), b, c, a, j, &mut tried, &mut work);
+    let mut few = 0;
+    let mut steps = 0;
+    let quiet = silent(&d, from.to_bits(), to.to_bits(), b, c, a, j, &mut few, &mut steps);
+    if few != 0 || steps != 0 || last(quiet) != last(right) {
+        return None;
+    }
+    let hidden = hides(&d, from.to_bits(), to.to_bits(), b, c, a, j, &mut few, &mut steps);
+    if few != 2 || steps != 0 || last(hidden) != last(right) {
+        return None;
+    }
+    Some((right, long_way(&d, from.to_bits(), to.to_bits(), b, c, a, j), tried, work))
+}
+
+// The time of the last phase, or a word above every time for an error.
+fn last(p: Row) -> u64 {
+    match p {
+        Ok(q) => q.2,
+        Err(_) => 9223372036854775807,
+    }
+}
+
+#[test]
+fn loses_the_count() {
+    assert!(matches!(ask(1.0, 1.015), Some(r) if r.2 >= 2 && r.3 >= r.2));
+}
+
+// 1 + 0.015 is rounded down, so the ramp of 0.1 s from 0.1 to 0.2 ends just past it. The detour goes down for 0.2 s and up for 0.3 s.
+#[test]
+fn takes_the_detour() {
+    assert!(matches!(ask(1.0, 1.015), Some(r) if last(r.0) < (0.15f64).to_bits() && last(r.1) > (0.25f64).to_bits()));
+}
+
+// From 0 to 1e8 under the limits 1 and 1 takes more than 7000 s.
+#[test]
+fn starts_the_count_again() {
+    let (to, one) = ((1e8f64).to_bits(), (1.0f64).to_bits());
+    let mut tried = 100;
+    let mut work = 100;
+    assert!(matches!(forgets(0, 0, to, 0, one, one, &mut tried, &mut work), Err(Error::TrajectoryDuration)));
+    assert!(tried == 0);
+    tried = 100;
+    assert!(matches!(fastest_counted(0, 0, to, 0, one, one, &mut tried, &mut work), Err(Error::TrajectoryDuration)));
+    assert!(tried >= 100);
+}

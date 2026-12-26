@@ -6,7 +6,18 @@ from RattleFloats.Ieee use Float, binary64, fits
 from RattleFloats.Value use IsFinite
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use Finite, Zero, Holds, Wellformed, flag
+from Rattle.motion.specs use Finite, Zero, Holds, Wellformed, flag, Forward, Scale, value, phase, velocity_phase, ramp_phase,
+    position_phase, general_phase, symmetric_phase, trapezoid_phase, swept_phase, joined, cruising, signed, le-words, other-sign,
+    twice-word, covers-words, ordered, ordered-three, ordered-general, sign-bit
+from Rattle.motion.specs.Lemmas.Words use negated, mono, strict, nonneg, high, zero-word, doubled-low, doubled-high
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path
+from RattleGenerated.Prelude use cond, eqb, ltb, ◌&&◌, ◌⊎◌, ◌≢◌, ◌*◌, ◌+◌, ◌-◌, inl, inr
+from Prim.Native.Nat use suc, zero
+from reals.Rational.Rat use ℚ, neg, leb, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from native.Rat use ≤_dec, ≤_antisymm, leb→≤, mul-pos, mul_nonneg
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌
+from std.Bool use true≢false, false≢true
+from std.Path use ap, refl, ◌∙◌
 from Rattle.motion.types use sample-Trajectory
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
 from Prim.Native.Nat use ◌^◌
@@ -55,3 +66,510 @@ built tr row flip p0 v0 a0 pf vf af j lim w0 w1 w2 w3 w4 h r s f0 f1 f2 f3 f4 f5
      subst Finite (sym h.6) f4, subst Finite (sym h.7) f5, subst Finite (sym h.8) f6, subst Finite (sym h.9) f7,
      subst Finite (sym h.10) f8, subst Finite (sym h.11) f9, subst Finite (sym h.12) f10,
      subst Finite (sym h.13) f11, subst Finite (sym h.14) f12)
+
+-- ---- No phase takes a negative time: the words that the program compares.
+
+abbrev pub Decides : Bool → Type 0 → Type 0
+Decides b P = (b ≡ true → P) × (b ≡ false → ¬ P)
+
+yes : (b : Bool) (P : Type 0) → b ≡ true → P → Decides b P
+yes b P is p = ((λ _. p), (λ e. absurd (true≢false (sym is ∙ e))))
+
+no : (b : Bool) (P : Type 0) → b ≡ false → (P → ⊥) → Decides b P
+no b P is n = ((λ e. absurd (false≢true (sym is ∙ e))), (λ _. n))
+
+pub dmap : (b : Bool) (P Q : Type 0) → Decides b P → (P → Q) → (Q → P) → Decides b Q
+dmap b P Q d to back = ((λ e. to (d.0 e)), (λ e q. d.1 e (back q)))
+
+bools : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bools true = inl refl
+bools false = inr refl
+
+pub both : (a b : Bool) (P Q : Type 0) → Decides a P → Decides b Q → Decides (a && b) (P × Q)
+both a b P Q x y = elim (bools a) [
+  | inl t ↦
+    let is : a && b ≡ b = ap (λ z. z && b) t in
+    ((λ e. (x.0 t, y.0 (sym is ∙ e))), (λ e pq. y.1 (sym is ∙ e) pq.1))
+  | inr f ↦
+    let is : a && b ≡ false = ap (λ z. z && b) f in
+    no (a && b) (P × Q) is (λ pq. x.1 f pq.0)
+]
+
+choose : (c : Bool) (a b : Bool) (P Q : Type 0) → (c ≡ true → Decides a P) → (c ≡ false → Decides b Q) → Decides (cond c a b) (cond c P Q)
+choose true a b P Q x y = x refl
+choose false a b P Q x y = y refl
+
+below : (x y : ℚ) → y ≺ x → x ≼ y → ⊥
+below x y less le = lin (less & le) (reify atom) unfold follows in tt
+
+pub words : (x y : ℕ) → x < 2 ^ 64 → y < 2 ^ 64 → Decides (le-words x y) (value x ≼ value y)
+words x y hx hy =
+    let split : (n : ℕ) → (n < 2 ^ 63) ⊎ (2 ^ 63 ≤ n) = λ n. omega in
+    let order : (a b : ℕ) → (a ≤ b) ⊎ (b < a) = λ a b. omega in
+    let B = le-words x y in
+    let G = value x ≼ value y in
+    elim (split x) [
+      | inl lx ↦ elim (split y) [
+        | inl ly ↦ elim (order x y) [
+          | inl xy ↦ yes B G grind (mono x y xy ly)
+          | inr yx ↦ no B G grind (below (value x) (value y) (strict y x yx lx))
+        ]
+        | inr gy ↦
+          let zeros : ((x ≡ 0) × (y ≡ 2 ^ 63)) ⊎ ((0 < x) ⊎ ((x ≡ 0) × (2 ^ 63 < y))) = omega in
+          let minus : y ≡ (y - 2 ^ 63) + 2 ^ 63 = omega in
+          let small : y - 2 ^ 63 < 2 ^ 63 = omega in
+          let flipped : value y ≡ neg (value (y - 2 ^ 63)) = ap value minus ∙ negated (y - 2 ^ 63) small in
+          elim zeros [
+            | inl z ↦
+              let none : y - 2 ^ 63 ≡ 0 = omega in
+              let vx : value x ≡ Q0 = ap value z.0 ∙ zero-word in
+              let vy : value y ≡ neg Q0 = flipped ∙ ap (λ n. neg (value n)) none ∙ ap neg zero-word in
+              yes B G grind (lin (vx & vy) (reify atom) unfold follows in tt)
+            | inr rest ↦ elim rest [
+              | inl more ↦
+                let some : 0 < x = more in
+                no B G grind (below (value x) (value y)
+                  (lin (strict 0 x some lx & zero-word & high y gy) (reify atom) unfold follows in tt))
+              | inr far ↦
+                let some : 0 < y - 2 ^ 63 = omega in
+                no B G grind (below (value x) (value y)
+                  (lin (strict 0 (y - 2 ^ 63) some small & zero-word & flipped & (ap value far.0 ∙ zero-word)) (reify atom) unfold follows in tt))
+            ]
+          ]
+      ]
+      | inr gx ↦ elim (split y) [
+        | inl ly ↦ yes B G grind (lin (high x gx & nonneg y ly) (reify atom) unfold follows in tt)
+        | inr gy ↦
+          let a = x - 2 ^ 63 in
+          let b = y - 2 ^ 63 in
+          let sa : a < 2 ^ 63 = omega in
+          let sb : b < 2 ^ 63 = omega in
+          let ea : x ≡ a + 2 ^ 63 = omega in
+          let eb : y ≡ b + 2 ^ 63 = omega in
+          let fx : value x ≡ neg (value a) = ap value ea ∙ negated a sa in
+          let fy : value y ≡ neg (value b) = ap value eb ∙ negated b sb in
+          elim (order y x) [
+            | inl yx ↦
+              let le : b ≤ a = omega in
+              yes B G grind (lin (fx & fy & mono b a le sa) (reify atom) unfold follows in tt)
+            | inr xy ↦
+              let lt : a < b = omega in
+              no B G grind (below (value x) (value y) (lin (fx & fy & strict a b lt sb) (reify atom) unfold follows in tt))
+          ]
+      ]
+    ]
+
+turned : (x : ℕ) → x < 2 ^ 64 → value (other-sign x) ≡ neg (value x)
+turned x hx =
+    let split : (x < 2 ^ 63) ⊎ (2 ^ 63 ≤ x) = omega in
+    elim split [
+      | inl low ↦
+        let is : other-sign x ≡ x + 2 ^ 63 = grind in
+        ap value is ∙ negated x low
+      | inr up ↦
+        let a = x - 2 ^ 63 in
+        let small : a < 2 ^ 63 = omega in
+        let back : x ≡ a + 2 ^ 63 = omega in
+        let is : other-sign x ≡ a = grind in
+        let fx : value x ≡ neg (value a) = ap value back ∙ negated a small in
+        let twice : value a ≡ neg (neg (value a)) = ring (reify atom) (unfold alike in tt) in
+        ap value is ∙ twice ∙ sym (ap neg fx)
+    ]
+
+covering : (y x : ℕ) → x < 2 ^ 64 → y < 2 ^ 64 → Finite x → Q0 ≼ value x
+    → Decides (covers-words y x) ((2 // (2 ^ 0)) ⊠ value x ≼ value y)
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+covering y x hx hy finite some =
+    let split : (x < 2 ^ 63) ⊎ (2 ^ 63 ≤ x) = omega in
+    let size = cond (ltb x sign-bit) x 0 in
+    let held : (value size ≡ value x) × (size < 9218868437227405312) = elim split [
+      | inl low ↦
+        let is : size ≡ x = grind in
+        let fin : x % (2 ^ 63) < 9218868437227405312 = finite in
+        let under : x < 9218868437227405312 = omega in
+        (ap value is, subst (λ z. z < 9218868437227405312) (sym is) under)
+      | inr up ↦
+        let is : size ≡ 0 = grind in
+        let none : value x ≡ Q0 = ≤_antisymm _ _ (high x up) some in
+        (ap value is ∙ zero-word ∙ sym none, subst (λ z. z < 9218868437227405312) (sym is) omega)
+    ] in
+    let twice = twice-word x in
+    let order : (size < 2 ^ 52) ⊎ (2 ^ 52 ≤ size) = omega in
+    let doubled : (value twice ≡ value size ⊞ value size) × (twice < 2 ^ 64) = elim order [
+      | inl low ↦
+        let is : twice ≡ size + size = grind in
+        let fits : size + size < 2 ^ 64 = omega in
+        (ap value is ∙ doubled-low size low, subst (λ z. z < 2 ^ 64) (sym is) fits)
+      | inr up ↦
+        let is : twice ≡ size + 2 ^ 52 = grind in
+        let under : size + 2 ^ 52 < 2 ^ 63 = omega in
+        let fits : size + 2 ^ 52 < 2 ^ 64 = omega in
+        (ap value is ∙ doubled-high size up under, subst (λ z. z < 2 ^ 64) (sym is) fits)
+    ] in
+    let same : value twice ≡ (2 // (2 ^ 0)) ⊠ value x =
+      doubled.0 ∙ ap (λ z. z ⊞ z) held.0 ∙ ring (reify atom) (unfold alike in tt) in
+    dmap (le-words twice y) (value twice ≼ value y) _ (words twice y doubled.1 hy)
+      (λ h. subst (λ z. z ≼ value y) same h) (λ h. subst (λ z. z ≼ value y) (sym same) h)
+
+forward-of : (tr : sample-Trajectory)
+    → Q0 ≼ (phase tr 0).0 → Q0 ≼ (phase tr 1).0 → Q0 ≼ (phase tr 2).0 → Q0 ≼ (phase tr 3).0
+    → Q0 ≼ (phase tr 4).0 → Q0 ≼ (phase tr 5).0 → Q0 ≼ (phase tr 6).0 → Forward tr
+forward-of tr a b c d e f g = each
+  where
+    each : (i : ℕ) → i ≤ 6 → Q0 ≼ (phase tr i).0
+    each zero _ = a
+    each (suc zero) _ = b
+    each (suc (suc zero)) _ = c
+    each (suc (suc (suc zero))) _ = d
+    each (suc (suc (suc (suc zero)))) _ = e
+    each (suc (suc (suc (suc (suc zero))))) _ = f
+    each (suc (suc (suc (suc (suc (suc zero)))))) _ = g
+    each (suc (suc (suc (suc (suc (suc (suc n))))))) h = absurd omega
+
+-- A rate of the time scale times a length is not negative exactly where the length is.
+scaled-by : (j w : ℚ) → Q0 ≺ j → Q0 ≼ w → Q0 ≼ j ⊠ w
+scaled-by j w pos h = mul_nonneg j w (lin pos (reify atom) unfold follows in tt) h
+
+scaled-back : (j w : ℚ) → Q0 ≺ j → Q0 ≼ j ⊠ w → Q0 ≼ w
+scaled-back j w pos h = elim (≤_dec Q0 w) [
+  | inl ok ↦ ok
+  | inr under ↦
+    let less : Q0 ≺ neg w = lin under (reify atom) unfold follows in tt in
+    let both = mul-pos j (neg w) pos less in
+    let turn : j ⊠ neg w ≡ neg (j ⊠ w) = ring (reify atom) (unfold alike in tt) in
+    absurd (lin (both & turn & h) (reify atom) unfold follows in tt)
+]
+
+-- The word of 0 compares as the number 0.
+from-zero : (w : ℕ) → w < 2 ^ 64 → Decides (le-words 0 w) (Q0 ≼ value w)
+from-zero w h =
+    let z : 0 < 2 ^ 64 = omega in
+    dmap (le-words 0 w) (value 0 ≼ value w) (Q0 ≼ value w) (words 0 w z h)
+      (λ x. subst (λ v. v ≼ value w) zero-word x) (λ x. subst (λ v. v ≼ value w) (sym zero-word) x)
+
+jerked-from : (j w : ℕ) → Q0 ≺ value j → w < 2 ^ 64 → Decides (le-words 0 w) (Q0 ≼ value j ⊠ value w)
+jerked-from j w pos h =
+    dmap (le-words 0 w) (Q0 ≼ value w) (Q0 ≼ value j ⊠ value w) (from-zero w h)
+      (scaled-by _ _ pos) (scaled-back _ _ pos)
+
+still-phase : Q0 ≼ Q0
+still-phase = lin tt (reify atom) unfold follows in tt
+
+is-row : (tr : sample-Trajectory) (k : ℕ) → tr.row ≡ k → (i : ℕ)
+    → phase tr i ≡ cond (eqb k 0) (velocity_phase tr i)
+        (cond (eqb k 1) (ramp_phase tr i)
+        (cond (eqb k 2) (position_phase tr i)
+        (cond (eqb k 3) (general_phase tr i)
+        (cond (eqb k 4) (symmetric_phase tr i)
+        (cond (eqb k 5) (trapezoid_phase tr i)
+        (swept_phase tr i))))))
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+is-row tr k e i =
+    ap (λ r. cond (eqb r 0) (velocity_phase tr i)
+        (cond (eqb r 1) (ramp_phase tr i)
+        (cond (eqb r 2) (position_phase tr i)
+        (cond (eqb r 3) (general_phase tr i)
+        (cond (eqb r 4) (symmetric_phase tr i)
+        (cond (eqb r 5) (trapezoid_phase tr i)
+        (swept_phase tr i))))))) e
+
+-- The seven lengths of a row, given as numbers.
+seven : (tr : sample-Trajectory) (a b c d e f g : ℚ)
+    → (phase tr 0).0 ≡ a → (phase tr 1).0 ≡ b → (phase tr 2).0 ≡ c → (phase tr 3).0 ≡ d → (phase tr 4).0 ≡ e
+    → (phase tr 5).0 ≡ f → (phase tr 6).0 ≡ g
+    → Q0 ≼ a → Q0 ≼ b → Q0 ≼ c → Q0 ≼ d → Q0 ≼ e → Q0 ≼ f → Q0 ≼ g → Forward tr
+seven tr a b c d e f g pa pb pc pd pe pf pg x0 x1 x2 x3 x4 x5 x6 =
+    forward-of tr (subst (λ z. Q0 ≼ z) (sym pa) x0) (subst (λ z. Q0 ≼ z) (sym pb) x1) (subst (λ z. Q0 ≼ z) (sym pc) x2)
+      (subst (λ z. Q0 ≼ z) (sym pd) x3) (subst (λ z. Q0 ≼ z) (sym pe) x4) (subst (λ z. Q0 ≼ z) (sym pf) x5)
+      (subst (λ z. Q0 ≼ z) (sym pg) x6)
+
+at : (tr : sample-Trajectory) (i : ℕ) (a : ℚ) → i ≤ 6 → (phase tr i).0 ≡ a → Forward tr → Q0 ≼ a
+at tr i a h p f = subst (λ z. Q0 ≼ z) p (f i h)
+
+flipped-is : (tr : sample-Trajectory) (x : ℕ) → x < 2 ^ 64
+    → value (cond (eqb tr.flip 1) (other-sign x) x) ≡ signed (eqb tr.flip 1) (value x)
+flipped-is tr x h = pick (eqb tr.flip 1)
+  where
+    pick : (b : Bool) → value (cond b (other-sign x) x) ≡ signed b (value x)
+    pick true = turned x h
+    pick false = refl
+
+other-small : (x : ℕ) → x < 2 ^ 64 → other-sign x < 2 ^ 64
+other-small x h =
+    let split : (x < 2 ^ 63) ⊎ (2 ^ 63 ≤ x) = omega in
+    elim split [
+      | inl low ↦
+        let is : other-sign x ≡ x + 2 ^ 63 = grind in
+        let fits : x + 2 ^ 63 < 2 ^ 64 = omega in
+        subst (λ z. z < 2 ^ 64) (sym is) fits
+      | inr up ↦
+        let is : other-sign x ≡ x - 2 ^ 63 = grind in
+        let fits : x - 2 ^ 63 < 2 ^ 64 = omega in
+        subst (λ z. z < 2 ^ 64) (sym is) fits
+    ]
+
+chosen : (c : Bool) (x : ℕ) → x < 2 ^ 64 → cond c (other-sign x) x < 2 ^ 64
+chosen true x h = other-small x h
+chosen false x h = h
+
+-- At least the number of the word x with its sign, as the difference of a length.
+over : (u v : ℕ) (b : ℚ) → u < 2 ^ 64 → v < 2 ^ 64 → value u ≡ b → Decides (le-words u v) (Q0 ≼ value v ⊟ b)
+over u v b hu hv is =
+    dmap (le-words u v) (value u ≼ value v) (Q0 ≼ value v ⊟ b) (words u v hu hv)
+      (λ x. lin (x & is) (reify atom) unfold follows in tt) (λ x. lin (x & is) (reify atom) unfold follows in tt)
+
+abbrev pub Held : sample-Trajectory → Type 0
+Held tr = (tr.a0 < 2 ^ 64) × (tr.af < 2 ^ 64) × (tr.j < 2 ^ 64) × (tr.w0 < 2 ^ 64) × (tr.w1 < 2 ^ 64) × (tr.w2 < 2 ^ 64)
+    × (tr.w3 < 2 ^ 64) × (tr.w4 < 2 ^ 64)
+
+ordered-is : (tr : sample-Trajectory) (k : ℕ) → tr.row ≡ k
+    → ordered tr ≡ cond (eqb k 0) (le-words 0 tr.w1)
+        (cond (eqb k 1) (ordered-three tr)
+        (cond (eqb k 2) (ordered-three tr)
+        (cond (eqb k 3) (ordered-general tr)
+        (cond (eqb k 4) (le-words 0 tr.w0 && (le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4))))
+        (le-words 0 tr.w0 && covers-words tr.w1 tr.w0)))))
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+ordered-is tr k e =
+    ap (λ r. cond (eqb r 0) (le-words 0 tr.w1)
+        (cond (eqb r 1) (ordered-three tr)
+        (cond (eqb r 2) (ordered-three tr)
+        (cond (eqb r 3) (ordered-general tr)
+        (cond (eqb r 4) (le-words 0 tr.w0 && (le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4))))
+        (le-words 0 tr.w0 && covers-words tr.w1 tr.w0)))))) e
+
+decides-velocity : (tr : sample-Trajectory) → Held tr → tr.row ≡ 0 → Decides (le-words 0 tr.w1) (Forward tr)
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+decides-velocity tr held row =
+    let p : (i : ℕ) → (phase tr i).0 ≡ (velocity_phase tr i).0 = λ i. ap (λ q. q.0) (is-row tr 0 row i) in
+    let z = still-phase in
+    dmap (le-words 0 tr.w1) (Q0 ≼ value tr.w1) (Forward tr) (from-zero tr.w1 held.4)
+      (λ x. seven tr (value tr.w1) Q0 Q0 Q0 Q0 Q0 Q0 (p 0) (p 1) (p 2) (p 3) (p 4) (p 5) (p 6) x z z z z z z)
+      (λ f. at tr 0 (value tr.w1) omega (p 0) f)
+
+decides-ramp : (tr : sample-Trajectory) → Held tr → Scale tr → tr.row ≡ 1 → Decides (ordered-three tr) (Forward tr)
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+decides-ramp tr held scale row =
+    let p : (i : ℕ) → (phase tr i).0 ≡ (ramp_phase tr i).0 = λ i. ap (λ q. q.0) (is-row tr 1 row i) in
+    let z = still-phase in
+    let J = value tr.j in
+    let A = Q0 ≼ J ⊠ value tr.w0 in
+    let B = Q0 ≼ J ⊠ value tr.w1 in
+    let C = Q0 ≼ J ⊠ value tr.w2 in
+    let d = both (le-words 0 tr.w0) (le-words 0 tr.w1 && le-words 0 tr.w2) A (B × C) (jerked-from tr.j tr.w0 scale held.3)
+              (both (le-words 0 tr.w1) (le-words 0 tr.w2) B C (jerked-from tr.j tr.w1 scale held.4) (jerked-from tr.j tr.w2 scale held.5)) in
+    dmap (ordered-three tr) (A × (B × C)) (Forward tr) d
+      (λ x. seven tr (J ⊠ value tr.w0) (J ⊠ value tr.w1) (J ⊠ value tr.w2) Q0 Q0 Q0 Q0 (p 0) (p 1) (p 2) (p 3) (p 4) (p 5) (p 6) x.0 x.1.0 x.1.1 z z z z)
+      (λ f. (at tr 0 (J ⊠ value tr.w0) omega (p 0) f, (at tr 1 (J ⊠ value tr.w1) omega (p 1) f, at tr 2 (J ⊠ value tr.w2) omega (p 2) f)))
+
+decides-position : (tr : sample-Trajectory) → Held tr → tr.row ≡ 2 → Decides (ordered-three tr) (Forward tr)
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+decides-position tr held row =
+    let p : (i : ℕ) → (phase tr i).0 ≡ (position_phase tr i).0 = λ i. ap (λ q. q.0) (is-row tr 2 row i) in
+    let z = still-phase in
+    let A = Q0 ≼ value tr.w0 in
+    let B = Q0 ≼ value tr.w1 in
+    let C = Q0 ≼ value tr.w2 in
+    let d = both (le-words 0 tr.w0) (le-words 0 tr.w1 && le-words 0 tr.w2) A (B × C) (from-zero tr.w0 held.3)
+              (both (le-words 0 tr.w1) (le-words 0 tr.w2) B C (from-zero tr.w1 held.4) (from-zero tr.w2 held.5)) in
+    dmap (ordered-three tr) (A × (B × C)) (Forward tr) d
+      (λ x. seven tr (value tr.w0) (value tr.w1) (value tr.w2) Q0 Q0 Q0 Q0 (p 0) (p 1) (p 2) (p 3) (p 4) (p 5) (p 6) x.0 x.1.0 x.1.1 z z z z)
+      (λ f. (at tr 0 (value tr.w0) omega (p 0) f, (at tr 1 (value tr.w1) omega (p 1) f, at tr 2 (value tr.w2) omega (p 2) f)))
+
+decides-symmetric : (tr : sample-Trajectory) → Held tr → Scale tr → tr.row ≡ 4
+    → Decides (le-words 0 tr.w0 && (le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4)))) (Forward tr)
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+decides-symmetric tr held scale row =
+    let p : (i : ℕ) → (phase tr i).0 ≡ (symmetric_phase tr i).0 = λ i. ap (λ q. q.0) (is-row tr 4 row i) in
+    let J = value tr.j in
+    let A = Q0 ≼ J ⊠ value tr.w0 in
+    let B = Q0 ≼ J ⊠ value tr.w1 in
+    let C = Q0 ≼ J ⊠ value tr.w2 in
+    let D = Q0 ≼ J ⊠ value tr.w3 in
+    let E = Q0 ≼ J ⊠ value tr.w4 in
+    let de = both (le-words 0 tr.w3) (le-words 0 tr.w4) D E (jerked-from tr.j tr.w3 scale held.6) (jerked-from tr.j tr.w4 scale held.7) in
+    let cde = both (le-words 0 tr.w2) (le-words 0 tr.w3 && le-words 0 tr.w4) C (D × E) (jerked-from tr.j tr.w2 scale held.5) de in
+    let bcde = both (le-words 0 tr.w1) (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4)) B (C × (D × E)) (jerked-from tr.j tr.w1 scale held.4) cde in
+    let d = both (le-words 0 tr.w0) (le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4))) A (B × (C × (D × E))) (jerked-from tr.j tr.w0 scale held.3) bcde in
+    dmap (le-words 0 tr.w0 && (le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4)))) (A × (B × (C × (D × E)))) (Forward tr) d
+      (λ x. seven tr (J ⊠ value tr.w0) (J ⊠ value tr.w1) (J ⊠ value tr.w0) (J ⊠ value tr.w2) (J ⊠ value tr.w3) (J ⊠ value tr.w4) (J ⊠ value tr.w3)
+              (p 0) (p 1) (p 2) (p 3) (p 4) (p 5) (p 6) x.0 x.1.0 x.0 x.1.1.0 x.1.1.1.0 x.1.1.1.1 x.1.1.1.0)
+      (λ f. (at tr 0 (J ⊠ value tr.w0) omega (p 0) f, (at tr 1 (J ⊠ value tr.w1) omega (p 1) f, (at tr 3 (J ⊠ value tr.w2) omega (p 3) f,
+             (at tr 4 (J ⊠ value tr.w3) omega (p 4) f, at tr 5 (J ⊠ value tr.w4) omega (p 5) f)))))
+
+-- The rows 5 and 6: a ramp, what two ramps leave of the duration, a ramp.
+ramped : (w0 w1 : ℕ) → w0 < 2 ^ 64 → w1 < 2 ^ 64 → Finite w0
+    → Decides (le-words 0 w0 && covers-words w1 w0) ((Q0 ≼ value w0) × (Q0 ≼ value w1 ⊟ (2 // (2 ^ 0)) ⊠ value w0))
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+ramped w0 w1 h0 h1 finite =
+    let A = Q0 ≼ value w0 in
+    let B = Q0 ≼ value w1 ⊟ (2 // (2 ^ 0)) ⊠ value w0 in
+    let a = from-zero w0 h0 in
+    elim (bools (le-words 0 w0)) [
+      | inl t ↦
+        let some = a.0 t in
+        let b = dmap (covers-words w1 w0) ((2 // (2 ^ 0)) ⊠ value w0 ≼ value w1) B (covering w1 w0 h0 h1 finite some)
+                  (λ x. lin x (reify atom) unfold follows in tt) (λ x. lin x (reify atom) unfold follows in tt) in
+        both (le-words 0 w0) (covers-words w1 w0) A B a b
+      | inr f ↦
+        no (le-words 0 w0 && covers-words w1 w0) (A × B) (ap (λ z. z && covers-words w1 w0) f) (λ x. a.1 f x.0)
+    ]
+
+decides-trapezoid : (tr : sample-Trajectory) → Held tr → Finite tr.w0 → tr.row ≡ 5
+    → Decides (le-words 0 tr.w0 && covers-words tr.w1 tr.w0) (Forward tr)
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+decides-trapezoid tr held finite row =
+    let p : (i : ℕ) → (phase tr i).0 ≡ (trapezoid_phase tr i).0 = λ i. ap (λ q. q.0) (is-row tr 5 row i) in
+    let z = still-phase in
+    let A = value tr.w0 in
+    let B = value tr.w1 ⊟ (2 // (2 ^ 0)) ⊠ value tr.w0 in
+    dmap (le-words 0 tr.w0 && covers-words tr.w1 tr.w0) ((Q0 ≼ A) × (Q0 ≼ B)) (Forward tr) (ramped tr.w0 tr.w1 held.3 held.4 finite)
+      (λ x. seven tr A B A Q0 Q0 Q0 Q0 (p 0) (p 1) (p 2) (p 3) (p 4) (p 5) (p 6) x.0 x.1 x.0 z z z z)
+      (λ f. (at tr 0 A omega (p 0) f, at tr 1 B omega (p 1) f))
+
+decides-swept : (tr : sample-Trajectory) → Held tr → Scale tr → Finite tr.w0 → tr.row ≡ 6
+    → Decides (le-words 0 tr.w0 && covers-words tr.w1 tr.w0) (Forward tr)
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+decides-swept tr held scale finite row =
+    let p : (i : ℕ) → (phase tr i).0 ≡ (swept_phase tr i).0 = λ i. ap (λ q. q.0) (is-row tr 6 row i) in
+    let z = still-phase in
+    let J = value tr.j in
+    let A = value tr.w0 in
+    let B = value tr.w1 ⊟ (2 // (2 ^ 0)) ⊠ value tr.w0 in
+    dmap (le-words 0 tr.w0 && covers-words tr.w1 tr.w0) ((Q0 ≼ A) × (Q0 ≼ B)) (Forward tr) (ramped tr.w0 tr.w1 held.3 held.4 finite)
+      (λ x. seven tr (J ⊠ A) (J ⊠ B) (J ⊠ A) Q0 Q0 Q0 Q0 (p 0) (p 1) (p 2) (p 3) (p 4) (p 5) (p 6)
+              (scaled-by J A scale x.0) (scaled-by J B scale x.1) (scaled-by J A scale x.0) z z z z)
+      (λ f. (scaled-back J A scale (at tr 0 (J ⊠ A) omega (p 0) f), scaled-back J B scale (at tr 1 (J ⊠ B) omega (p 1) f)))
+
+-- The general solver's row: its two forms after the first two phases.
+decides-general : (tr : sample-Trajectory) → Held tr → tr.row ≡ 3 → Decides (ordered-general tr) (Forward tr)
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+decides-general tr held row =
+    let p : (i : ℕ) → (phase tr i).0 ≡ (general_phase tr i).0 = λ i. ap (λ q. q.0) (is-row tr 3 row i) in
+    let z = still-phase in
+    let down = eqb tr.flip 1 in
+    let a = cond down (other-sign tr.a0) tr.a0 in
+    let f = cond down (other-sign tr.af) tr.af in
+    let ha : a < 2 ^ 64 = chosen down tr.a0 held.0 in
+    let hf : f < 2 ^ 64 = chosen down tr.af held.1 in
+    let W0 = value tr.w0 in
+    let W1 = value tr.w1 in
+    let W2 = value tr.w2 in
+    let W3 = value tr.w3 in
+    let W4 = value tr.w4 in
+    let F0 = W0 ⊟ signed down (value tr.a0) in
+    let L = W1 ⊞ signed down (value tr.af) in
+    let A = Q0 ≼ F0 in
+    let B = Q0 ≼ W2 in
+    let C = Q0 ≼ W3 in
+    let head = both (le-words a tr.w0) (le-words 0 tr.w2 && le-words 0 tr.w3) A (B × C)
+                 (over a tr.w0 _ ha held.3 (flipped-is tr tr.a0 held.0))
+                 (both (le-words 0 tr.w2) (le-words 0 tr.w3) B C (from-zero tr.w2 held.5) (from-zero tr.w3 held.6)) in
+    let none : 0 < 2 ^ 64 = omega in
+    let ends : Decides (le-words (other-sign f) tr.w1) (Q0 ≼ L) =
+      let g = other-sign f in
+      let is : value g ≡ neg (signed down (value tr.af)) = turned f hf ∙ ap neg (flipped-is tr tr.af held.1) in
+      dmap (le-words g tr.w1) (value g ≼ W1) (Q0 ≼ L) (words g tr.w1 (other-small f hf) held.4)
+        (λ x. lin (x & is) (reify atom) unfold follows in tt) (λ x. lin (x & is) (reify atom) unfold follows in tt) in
+    let top = words tr.w4 0 held.7 none in
+    elim (bools (le-words tr.w4 0)) [
+      | inl joins ↦
+        let low : W4 ≼ Q0 = subst (λ v. W4 ≼ v) zero-word (top.0 joins) in
+        let pick : leb W4 Q0 ≡ true = leb_yes _ _ low in
+        let D = Q0 ≼ W0 ⊞ W1 in
+        let g = other-sign tr.w1 in
+        let is : value g ≡ neg W1 = turned tr.w1 held.4 in
+        let sum : Decides (le-words g tr.w0) D =
+          dmap (le-words g tr.w0) (value g ≼ W0) D (words g tr.w0 (other-small tr.w1 held.4) held.3)
+            (λ x. lin (x & is) (reify atom) unfold follows in tt) (λ x. lin (x & is) (reify atom) unfold follows in tt) in
+        let q : (n : ℕ) → (cond (leb W4 Q0) (joined tr n) (cruising tr n)).0 ≡ (joined tr n).0 =
+          λ n. ap (λ c. (cond c (joined tr n) (cruising tr n)).0) pick in
+        let tail = both (le-words g tr.w0) (le-words (other-sign f) tr.w1) D (Q0 ≼ L) sum ends in
+        let all = both (le-words a tr.w0 && (le-words 0 tr.w2 && le-words 0 tr.w3))
+                       (le-words g tr.w0 && le-words (other-sign f) tr.w1) (A × (B × C)) (D × (Q0 ≼ L)) head tail in
+        let way : ordered-general tr ≡ (le-words a tr.w0 && (le-words 0 tr.w2 && le-words 0 tr.w3))
+                    && (le-words g tr.w0 && le-words (other-sign f) tr.w1) =
+          ap (λ c. (le-words a tr.w0 && (le-words 0 tr.w2 && le-words 0 tr.w3))
+               && cond c (le-words g tr.w0 && le-words (other-sign f) tr.w1)
+                    (le-words 0 tr.w0 && (le-words 0 tr.w4 && (le-words 0 tr.w1 && le-words (other-sign f) tr.w1)))) joins in
+        subst (λ b. Decides b (Forward tr)) (sym way)
+          (dmap _ ((A × (B × C)) × (D × (Q0 ≼ L))) (Forward tr) all
+            (λ x. seven tr F0 W2 (W0 ⊞ W1) W3 L Q0 Q0 (p 0) (p 1) (p 2 ∙ q 2) (p 3 ∙ q 3) (p 4 ∙ q 4) (p 5 ∙ q 5) (p 6 ∙ q 6)
+                    x.0.0 x.0.1.0 x.1.0 x.0.1.1 x.1.1 z z)
+            (λ h. ((at tr 0 F0 omega (p 0) h, (at tr 1 W2 omega (p 1) h, at tr 3 W3 omega (p 3 ∙ q 3) h)),
+                   (at tr 2 (W0 ⊞ W1) omega (p 2 ∙ q 2) h, at tr 4 L omega (p 4 ∙ q 4) h))))
+      | inr cruises ↦
+        let pick : leb W4 Q0 ≡ false = elim (bools (leb W4 Q0)) [
+          | inl yes' ↦
+            let under : W4 ≼ Q0 = leb→≤ W4 Q0 (of_path (leb W4 Q0) yes') in
+            let low : W4 ≼ value 0 = subst (λ v. W4 ≼ v) (sym zero-word) under in
+            absurd (top.1 cruises low)
+          | inr no' ↦ no'
+        ] in
+        let D = Q0 ≼ W0 in
+        let E = Q0 ≼ W4 in
+        let G = Q0 ≼ W1 in
+        let q : (n : ℕ) → (cond (leb W4 Q0) (joined tr n) (cruising tr n)).0 ≡ (cruising tr n).0 =
+          λ n. ap (λ c. (cond c (joined tr n) (cruising tr n)).0) pick in
+        let t3 = both (le-words 0 tr.w1) (le-words (other-sign f) tr.w1) G (Q0 ≼ L) (from-zero tr.w1 held.4) ends in
+        let t2 = both (le-words 0 tr.w4) (le-words 0 tr.w1 && le-words (other-sign f) tr.w1) E (G × (Q0 ≼ L)) (from-zero tr.w4 held.7) t3 in
+        let tail = both (le-words 0 tr.w0) (le-words 0 tr.w4 && (le-words 0 tr.w1 && le-words (other-sign f) tr.w1)) D (E × (G × (Q0 ≼ L)))
+                     (from-zero tr.w0 held.3) t2 in
+        let all = both (le-words a tr.w0 && (le-words 0 tr.w2 && le-words 0 tr.w3))
+                       (le-words 0 tr.w0 && (le-words 0 tr.w4 && (le-words 0 tr.w1 && le-words (other-sign f) tr.w1))) (A × (B × C)) (D × (E × (G × (Q0 ≼ L)))) head tail in
+        let way : ordered-general tr ≡ (le-words a tr.w0 && (le-words 0 tr.w2 && le-words 0 tr.w3))
+                    && (le-words 0 tr.w0 && (le-words 0 tr.w4 && (le-words 0 tr.w1 && le-words (other-sign f) tr.w1))) =
+          ap (λ c. (le-words a tr.w0 && (le-words 0 tr.w2 && le-words 0 tr.w3))
+               && cond c (le-words (other-sign tr.w1) tr.w0 && le-words (other-sign f) tr.w1)
+                    (le-words 0 tr.w0 && (le-words 0 tr.w4 && (le-words 0 tr.w1 && le-words (other-sign f) tr.w1)))) cruises in
+        subst (λ b. Decides b (Forward tr)) (sym way)
+          (dmap _ ((A × (B × C)) × (D × (E × (G × (Q0 ≼ L))))) (Forward tr) all
+            (λ x. seven tr F0 W2 W0 W4 W1 W3 L (p 0) (p 1) (p 2 ∙ q 2) (p 3 ∙ q 3) (p 4 ∙ q 4) (p 5 ∙ q 5) (p 6 ∙ q 6)
+                    x.0.0 x.0.1.0 x.1.0 x.1.1.0 x.1.1.1.0 x.0.1.1 x.1.1.1.1)
+            (λ h. ((at tr 0 F0 omega (p 0) h, (at tr 1 W2 omega (p 1) h, at tr 5 W3 omega (p 5 ∙ q 5) h)),
+                   (at tr 2 W0 omega (p 2 ∙ q 2) h, (at tr 3 W4 omega (p 3 ∙ q 3) h, (at tr 4 W1 omega (p 4 ∙ q 4) h,
+                    at tr 6 L omega (p 6 ∙ q 6) h))))))
+    ]
+
+-- What the program computes is whether no phase takes a negative time.
+pub decided : (tr : sample-Trajectory) → tr.row ≤ 6 → Held tr → Finite tr.w0 → Scale tr → Decides (ordered tr) (Forward tr)
+unfolding ordered-three ordered-general ordered covers-words le-words phase velocity_phase ramp_phase position_phase general_phase symmetric_phase trapezoid_phase swept_phase joined cruising
+decided tr small held finite scale =
+    let way : (tr.row ≡ 0) ⊎ ((tr.row ≡ 1) ⊎ ((tr.row ≡ 2) ⊎ ((tr.row ≡ 3) ⊎ ((tr.row ≡ 4) ⊎ ((tr.row ≡ 5) ⊎ (tr.row ≡ 6)))))) = omega in
+    let take : (k : ℕ) (b : Bool) → tr.row ≡ k
+        → cond (eqb k 0) (le-words 0 tr.w1)
+            (cond (eqb k 1) (ordered-three tr)
+            (cond (eqb k 2) (ordered-three tr)
+            (cond (eqb k 3) (ordered-general tr)
+            (cond (eqb k 4) (le-words 0 tr.w0 && (le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4))))
+            (le-words 0 tr.w0 && covers-words tr.w1 tr.w0))))) ≡ b
+        → Decides b (Forward tr) → Decides (ordered tr) (Forward tr) =
+      λ k b e is d. subst (λ x. Decides x (Forward tr)) (sym (ordered-is tr k e ∙ is)) d in
+    elim way [
+      | inl r ↦ take 0 (le-words 0 tr.w1) r refl (decides-velocity tr held r)
+      | inr w1 ↦ elim w1 [
+        | inl r ↦ take 1 (ordered-three tr) r refl (decides-ramp tr held scale r)
+        | inr w2 ↦ elim w2 [
+          | inl r ↦ take 2 (ordered-three tr) r refl (decides-position tr held r)
+          | inr w3 ↦ elim w3 [
+            | inl r ↦ take 3 (ordered-general tr) r refl (decides-general tr held r)
+            | inr w4 ↦ elim w4 [
+              | inl r ↦ take 4 _ r refl (decides-symmetric tr held scale r)
+              | inr w5 ↦ elim w5 [
+                | inl r ↦ take 5 _ r refl (decides-trapezoid tr held finite r)
+                | inr r ↦ take 6 _ r refl (decides-swept tr held scale finite r)
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+
+pub scale-of : (j : ℕ) → j < 2 ^ 63 → j ≢ 0 → Q0 ≺ value j
+scale-of j small some =
+    let more : 0 < j = omega only some in
+    lin (strict 0 j more small & zero-word) (reify atom) unfold follows in tt
+
+pub no-scale : (j : ℕ) → (j ≡ 0) ⊎ (2 ^ 63 ≤ j) → Q0 ≺ value j → ⊥
+no-scale j (inl z) pos = lin (pos & (ap value z ∙ zero-word)) (reify atom) unfold follows in tt
+no-scale j (inr far) pos = lin (pos & high j far) (reify atom) unfold follows in tt

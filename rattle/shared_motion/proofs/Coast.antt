@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Coast ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, inl, inr, leb as lebₙ, true, ℕ, ◌≡◌, ◌≢◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌%◌, ◌+◌, ◌∷◌
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, inl, inr, leb as lebₙ, true, ℕ, ◌≡◌, ◌≢◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌%◌, ◌+◌, ◌∷◌, ◌⊎◌
 from Rattle.fixed_duration_state.specs use JointV, last, Limit
 from Rattle.motion.specs.Lemmas.Words use mono, negated, nonneg, strict, zero-word
 from Rattle.shared_motion.crate.needs use
@@ -11,9 +11,9 @@ from Rattle.shared_motion.crate.needs use
     build-coast-returns-clause-constant-goal, build-coast-returns-clause-formed-goal, build-position_jumps-returns-clause-formed-goal, build-position_jumps-returns-clause-keeps-goal
 from Rattle.shared_motion.crate.proofs.Blend use one-is, timed
 from Rattle.shared_motion.crate.proofs.Settled use spanned-glide, along-is, formed-level, glides, limit-finite, limit-pos, made, made-is, one-pos
-from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes
+from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, which, within as leq
 from Rattle.shared_motion.specs use
-    Fills, Spanned, advance, along, at, Constant, differ, Finite, Formed, Rated, KeepsPositionJumps, level, Levels, lifted, negative, ONE, Phase, pulled, reference, scaled, sign, signed, sped, State3, up, value, whole
+    Fills, Spanned, advance, along, at, Constant, differ, Finite, Formed, Rated, KeepsPositionJumps, level, Levels, lifted, coded, negative, ONE, Phase, pulled, reference, scaled, sign, signed, sped, State3, up, value, whole
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from native.Rat use total
@@ -49,7 +49,7 @@ build-position_jumps-returns-clause-formed known =
     let same = q.is ∙ ap mk mark in
     let given = subst (λ x. Levels k.t x k.found) same known.requires.0 in
     let is = made-is 4 k.found.0 k.t ONE k.found.1 q.p k.v 0 q.q k.w 0 l.result l.ensures.value l.ensures.ends in
-    subst Formed is (formed-level 4 k.found.0 k.t ONE k.found.1 q.p k.v 0 q.q k.w 0 omega omega given.1 (given.0.0, known.requires.2, z, given.0.1, known.requires.3, z, o, given.2.1) one-pos)
+    subst Formed is (formed-level 4 k.found.0 k.t ONE k.found.1 q.p k.v 0 q.q k.w 0 omega omega given.1 (given.0.0, known.requires.2, z, given.0.1, known.requires.3, z, o, given.2.1) one-pos tt)
 
 -- ---- One acceleration
 
@@ -85,13 +85,21 @@ first-phase d x u w S s y h =
           (s ⊟ x) (advance (sign (up d)) x y)))
       (leb_yes s x h)
 
+code-first : (d : Bool) (x u w S s : ℚ) → s ≺ x → coded (level d x u w S) s ≡ up d
+code-first d x u w S s h =
+    ap (λ c. cond c (coded ((S ⊟ (x ⊞ signed (negative (signed d u ⊞ x ⊟ signed d w)) (signed d u ⊞ x ⊟ signed d w)), 0)
+              ∷ (signed (negative (signed d u ⊞ x ⊟ signed d w)) (signed d u ⊞ x ⊟ signed d w), cond (differ (negative (signed d u ⊞ x ⊟ signed d w)) d) 1 2) ∷ [])
+          (s ⊟ x)) (up d))
+      (leb_no x s h)
+
 -- Position control with an acceleration of the size J, whose level is not reached.
-bends : (d : Bool) (x w S J p v τ : ℚ) → J ⊠ τ ≼ x → lifted J (at (level d x v w S) (J ⊠ τ) (v, J ⊠ p, Q0)) ≡ after J p v (signed d J) τ
+bends : (d : Bool) (x w S J p v τ : ℚ) → J ⊠ τ ≺ x
+    → lifted J ((at (level d x v w S) (J ⊠ τ) (v, J ⊠ p, Q0)).0, coded (level d x v w S) (J ⊠ τ)) ≡ after J p v (signed d J) τ
 bends true x w S J p v τ h =
-    ap (lifted J) (first-phase true x v w S (J ⊠ τ) (v, J ⊠ p, Q0) h)
+    (λ i. lifted J ((first-phase true x v w S (J ⊠ τ) (v, J ⊠ p, Q0) (total _ _ h) i).0, code-first true x v w S (J ⊠ τ) h i))
     ∙ trio _ _ _ _ _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
 bends false x w S J p v τ h =
-    ap (lifted J) (first-phase false x v w S (J ⊠ τ) (v, J ⊠ p, Q0) h)
+    (λ i. lifted J ((first-phase false x v w S (J ⊠ τ) (v, J ⊠ p, Q0) (total _ _ h) i).0, code-first false x v w S (J ⊠ τ) h i))
     ∙ trio _ _ _ _ _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
 
 no-gap : (u w : ℚ) → u ≡ w → signed false u ⊞ Q0 ⊟ signed false w ≡ Q0
@@ -114,9 +122,33 @@ second-phase u w S s y e s0 end =
     short true = lin end (reify atom) unfold follows in tt
     short false = lin end (reify atom) unfold follows in tt
 
-cruises : (w S J p v τ : ℚ) → v ≡ w → Q0 ≺ J ⊠ τ → J ⊠ τ ≼ S → lifted J (at (level false Q0 v w S) (J ⊠ τ) (v, J ⊠ p, Q0)) ≡ after J p v Q0 τ
+-- No acceleration there, also at the end of the motion.
+code-still : (u w S s : ℚ) → u ≡ w → Q0 ≺ s → s ≼ S → coded (level false Q0 u w S) s ≡ 0
+code-still u w S s e s0 end =
+    let z = no-gap u w e in
+    ap (λ c. cond c (coded (rest (signed false u ⊞ Q0 ⊟ signed false w)) (s ⊟ Q0)) 1) (leb_yes Q0 s (total _ _ s0))
+    ∙ ap (λ g. coded (rest g) (s ⊟ Q0)) z
+    ∙ go (which (leb (S ⊟ (Q0 ⊞ signed (negative Q0) Q0)) (s ⊟ Q0)))
+  where
+    rest : ℚ → List Phase
+    rest g = (S ⊟ (Q0 ⊞ signed (negative g) g), 0) ∷ (signed (negative g) g, cond (differ (negative g) false) 1 2) ∷ []
+    none : (b : Bool) → leb (S ⊟ (Q0 ⊞ signed b Q0)) (s ⊟ Q0) ≡ true → leb (signed b Q0) (s ⊟ Q0 ⊟ (S ⊟ (Q0 ⊞ signed b Q0))) ≡ true
+    none true h =
+        leb_yes _ _ (lin (leq _ _ h) (reify atom) unfold follows in tt)
+    none false h =
+        leb_yes _ _ (lin (leq _ _ h) (reify atom) unfold follows in tt)
+    go : (leb (S ⊟ (Q0 ⊞ signed (negative Q0) Q0)) (s ⊟ Q0) ≡ true) ⊎ (leb (S ⊟ (Q0 ⊞ signed (negative Q0) Q0)) (s ⊟ Q0) ≡ false)
+        → coded (rest Q0) (s ⊟ Q0) ≡ 0
+    go (inl over) =
+        ap (λ c. cond c (coded ((signed (negative Q0) Q0, cond (differ (negative Q0) false) 1 2) ∷ []) (s ⊟ Q0 ⊟ (S ⊟ (Q0 ⊞ signed (negative Q0) Q0)))) 0) over
+        ∙ ap (λ c. cond c 0 (cond (differ (negative Q0) false) 1 2)) (none (negative Q0) over)
+    go (inr under) =
+        ap (λ c. cond c (coded ((signed (negative Q0) Q0, cond (differ (negative Q0) false) 1 2) ∷ []) (s ⊟ Q0 ⊟ (S ⊟ (Q0 ⊞ signed (negative Q0) Q0)))) 0) under
+
+cruises : (w S J p v τ : ℚ) → v ≡ w → Q0 ≺ J ⊠ τ → J ⊠ τ ≼ S
+    → lifted J ((at (level false Q0 v w S) (J ⊠ τ) (v, J ⊠ p, Q0)).0, coded (level false Q0 v w S) (J ⊠ τ)) ≡ after J p v Q0 τ
 cruises w S J p v τ e s0 end =
-    ap (lifted J) (second-phase v w S (J ⊠ τ) (v, J ⊠ p, Q0) e s0 end)
+    (λ i. lifted J ((second-phase v w S (J ⊠ τ) (v, J ⊠ p, Q0) e s0 end i).0, code-still v w S (J ⊠ τ) e s0 end i))
     ∙ trio _ _ _ _ _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
 
 last-low : value last ≼ 7000 // 1
@@ -126,9 +158,16 @@ last-low = tt
 ends-small : (t : ℕ) → t ≤ₙ last → value t ≼ 7000 // 1
 ends-small t h = let below = mono t last h omega in lin (below & last-low) (reify atom) unfold follows in tt
 
-far-enough : 7000000000000 // 1 ≼ value FAR
+far-enough : 8000000000000 // 1 ≼ value FAR
 unfolding ◌//◌ reals.Rational.Rat.leb ◌≼◌
 far-enough = tt
+
+both : (y : ℚ) → y ≼ 7000000000000 // 1 → 8000000000000 // 1 ≼ y → 8000000000000 // 1 ≼ 7000000000000 // 1
+both y a b = lin (a & b) (reify atom) unfold follows in tt
+
+eight : 8000000000000 // 1 ≼ 7000000000000 // 1 → ⊥
+unfolding ◌//◌ reals.Rational.Rat.leb ◌≼◌
+eight h = absurd h
 
 within : (J τ t : ℚ) → Q0 ≼ J → J ≼ 1000000000 // 1 → Q0 ≼ τ → τ ≼ t → t ≼ 7000 // 1 → J ⊠ τ ≼ 7000000000000 // 1
 within J τ t j0 j1 τ0 τt t1 =
@@ -184,7 +223,8 @@ build-coast-returns-clause-constant known =
                   let s0 : Q0 ≺ value ONE ⊠ τ = λ no. τ0 (lin (no & ONE-is τ) (reify atom) unfold follows in tt) in
                   let e1 : value ONE ⊠ τ ≼ value ONE ⊠ value k.t = lin (end & ONE-is τ & ONE-is (value k.t)) (reify atom) unfold follows in tt in
                   along-is 2 false k.t ONE 0 p v a k.to.0 k.to.1 k.to.2 (value ONE ⊠ τ)
-                  ∙ ap (λ x. lifted (value ONE) (at (level false x (value v) (value k.to.1) (value ONE ⊠ value k.t)) (value ONE ⊠ τ) (value v, value ONE ⊠ value p, Q0))) zero-word
+                  ∙ ap (λ x. let ps = level false x (value v) (value k.to.1) (value ONE ⊠ value k.t) in
+                        lifted (value ONE) ((at ps (value ONE ⊠ τ) (value v, value ONE ⊠ value p, Q0)).0, coded ps (value ONE ⊠ τ))) zero-word
                   ∙ cruises (value k.to.1) (value ONE ⊠ value k.t) (value ONE) (value p) (value v) τ same s0 e1
                   ∙ ap (λ x. after (value ONE) (value p) (value v) x τ) (sym nought)))
           | inr z ↦
@@ -200,10 +240,11 @@ build-coast-returns-clause-constant known =
               (subst (Constant k.t p v a) is
                 (λ τ τ0 end.
                   let j0 = total _ _ (limit-pos x lim) in
-                  let far : value x ⊠ τ ≼ value FAR =
-                      trans _ _ _ (within (value x) τ (value k.t) j0 (total _ _ lim.1) (total _ _ τ0) end (ends-small k.t known.requires.unnamed-1.0)) far-enough in
+                  let near = within (value x) τ (value k.t) j0 (total _ _ lim.1) (total _ _ τ0) end (ends-small k.t known.requires.unnamed-1.0) in
+                  let far : value x ⊠ τ ≺ value FAR = λ back. eight (both (value x ⊠ τ) near (trans _ _ _ far-enough back)) in
                   along-is 2 b k.t x FAR p v a k.to.0 k.to.1 k.to.2 (value x ⊠ τ)
-                  ∙ ap (λ g. lifted (value x) (at (level g (value FAR) (value v) (value k.to.1) (value x ⊠ value k.t)) (value x ⊠ τ) (value v, value x ⊠ value p, Q0))) (direction b)
+                  ∙ ap (λ g. let ps = level g (value FAR) (value v) (value k.to.1) (value x ⊠ value k.t) in
+                        lifted (value x) ((at ps (value x ⊠ τ) (value v, value x ⊠ value p, Q0)).0, coded ps (value x ⊠ τ))) (direction b)
                   ∙ bends b (value FAR) (value k.to.1) (value x ⊠ value k.t) (value x) (value p) (value v) τ far
                   ∙ ap (λ y. after (value x) (value p) (value v) y τ) level-is))
         ]
@@ -220,45 +261,6 @@ build-coast-returns-clause-constant known =
     trans : (x y z : ℚ) → x ≼ y → y ≼ z → x ≼ z
     trans x y z a b = lin (a & b) (reify atom) unfold follows in tt
 
-pub build-coast-returns-clause-formed {𝓁} : build-coast-returns-clause-formed-goal {𝓁}
-build-coast-returns-clause-formed known =
-    let k = known.args in
-    let r = known.requires.unnamed-1 in
-    let z : Finite 0 = omega in
-    let o : Finite ONE = omega in
-    let far : Finite FAR = omega in
-    let size-fin : Finite known.size.result = let f = r.3 in let e = known.size.is in omega (f, e) in
-    elim known.if-not-placed.branch [
-      | inl w ↦
-        let l = w.levelled in
-        let is = made-is 3 known.down.result k.t ONE known.size.result k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 l.result l.ensures.value l.ensures.ends in
-        subst Formed (is ∙ sym w.value-is)
-          (formed-level 3 known.down.result k.t ONE known.size.result k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 omega omega r.0 (r.1, r.2, r.3, r.4, r.5, r.6, o, size-fin) one-pos)
-      | inr w ↦ elim w.if-size-eq0.branch [
-          | inl y ↦
-            let l = y.levelled-then-size-eq0 in
-            let is = made-is 2 false k.t ONE 0 k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 l.result l.ensures.value l.ensures.ends in
-            subst Formed (is ∙ sym (w.value-is ∙ y.value-is))
-              (formed-level 2 false k.t ONE 0 k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 omega omega r.0 (r.1, r.2, r.3, r.4, r.5, r.6, o, z) one-pos)
-          | inr y ↦
-            let l = y.levelled-else-size-eq0 in
-            let x = known.size.result in
-            let is = made-is 2 known.down.result k.t x FAR k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 l.result l.ensures.value l.ensures.ends in
-            let lim : Limit x = subst Limit (sym known.size.is) (held k.from.2 known.ranges.from-field-2 (λ e. y.if-size-eq0.is (known.size.is ∙ e)) known.requires.held) in
-            subst Formed (is ∙ sym (w.value-is ∙ y.value-is))
-              (formed-level 2 known.down.result k.t x FAR k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 omega omega r.0 (r.1, r.2, r.3, r.4, r.5, r.6, size-fin, far) (limit-pos x lim))
-        ]
-    ]
-
-pub build-position_jumps-returns-clause-spans {𝓁} : build-position_jumps-returns-clause-spans-goal {𝓁}
-build-position_jumps-returns-clause-spans known =
-    let q = known.fields_of-q in
-    let k = known.args in
-    let l = known.levelled in
-    let given = known.requires.0 in
-    let is = made-is 4 k.found.0 k.t ONE k.found.1 q.p k.v 0 q.q k.w 0 l.result l.ensures.value l.ensures.ends in
-    subst Spanned is (spanned-glide k.found.0 k.found.1 q.p k.t k.v q.q k.w given.1)
-
 -- At a level that is the speed already the one phase is as long as the motion.
 rests : (d : Bool) (x u w s : ℚ) → d ≡ false → x ≡ Q0 → u ≡ w → Q0 ≼ s → Fills s (level d x u w s)
 rests d x u w s e z same s0 =
@@ -272,6 +274,59 @@ rests d x u w s e z same s0 =
     at-none false c = ((lin s0 (reify atom) unfold follows in tt, (lin s0 (reify atom) unfold follows in tt, (lin s0 (reify atom) unfold follows in tt, tt))), ring (reify atom) (unfold alike in tt))
     go : (g : ℚ) → g ≡ Q0 → Fills s (phases g)
     go g e = subst (λ g. Fills s (phases g)) (sym e) (at-none (negative Q0) (cond (differ (negative Q0) false) 1 2))
+
+no-sign : (b : Bool) → signed b Q0 ≡ Q0
+no-sign true = ring (reify atom) (unfold alike in tt)
+no-sign false = refl
+
+pub build-coast-returns-clause-formed {𝓁} : build-coast-returns-clause-formed-goal {𝓁}
+build-coast-returns-clause-formed known =
+    let k = known.args in
+    let r = known.requires.unnamed-1 in
+    let z : Finite 0 = omega in
+    let o : Finite ONE = omega in
+    let far : Finite FAR = omega in
+    let size-fin : Finite known.size.result = let f = r.3 in let e = known.size.is in omega (f, e) in
+    elim known.if-not-placed.branch [
+      | inl w ↦
+        let l = w.levelled in
+        let is = made-is 3 known.down.result k.t ONE known.size.result k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 l.result l.ensures.value l.ensures.ends in
+        subst Formed (is ∙ sym w.value-is)
+          (formed-level 3 known.down.result k.t ONE known.size.result k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 omega omega r.0 (r.1, r.2, r.3, r.4, r.5, r.6, o, size-fin) one-pos tt)
+      | inr w ↦ elim w.if-size-eq0.branch [
+          | inl y ↦
+            let l = y.levelled-then-size-eq0 in
+            let is = made-is 2 false k.t ONE 0 k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 l.result l.ensures.value l.ensures.ends in
+            let whole-a = apart k.from.2 known.ranges.from-field-2 in
+            let d = lebₙ 9223372036854775808 k.from.2 in
+            let nought : value k.from.2 ≡ Q0 =
+                sym whole-a ∙ ap (λ y. signed d (value y)) (sym known.size.is ∙ y.if-size-eq0.is) ∙ ap (signed d) zero-word ∙ no-sign d in
+            let same : value k.from.1 ≡ value k.to.1 = known.requires.same w.if-not-placed.is (nought ∙ sym zero-word) in
+            let dur = timed k.t r.0 in
+            let s0 : Q0 ≼ value ONE ⊠ value k.t = lin (total _ _ one-pos ✕ dur.1) (reify atom) unfold follows in tt in
+            let idle : Fills (value ONE ⊠ value k.t) (level false (value 0) (value k.from.1) (value k.to.1) (value ONE ⊠ value k.t)) =
+                rests false (value 0) (value k.from.1) (value k.to.1) (value ONE ⊠ value k.t) refl zero-word same s0 in
+            subst Formed (is ∙ sym (w.value-is ∙ y.value-is))
+              (formed-level 2 false k.t ONE 0 k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 omega omega r.0 (r.1, r.2, r.3, r.4, r.5, r.6, o, z) one-pos (inr idle))
+          | inr y ↦
+            let l = y.levelled-else-size-eq0 in
+            let x = known.size.result in
+            let is = made-is 2 known.down.result k.t x FAR k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 l.result l.ensures.value l.ensures.ends in
+            let lim : Limit x = subst Limit (sym known.size.is) (held k.from.2 known.ranges.from-field-2 (λ e. y.if-size-eq0.is (known.size.is ∙ e)) known.requires.held) in
+            subst Formed (is ∙ sym (w.value-is ∙ y.value-is))
+              (formed-level 2 known.down.result k.t x FAR k.from.0 k.from.1 k.from.2 k.to.0 k.to.1 k.to.2 omega omega r.0 (r.1, r.2, r.3, r.4, r.5, r.6, size-fin, far) (limit-pos x lim)
+                (inl (lin (within (value x) (value k.t) (value k.t) (total _ _ (limit-pos x lim)) (total _ _ lim.1) (timed k.t r.0).1 (lin tt (reify atom) unfold follows in tt) (ends-small k.t r.0) & far-enough) (reify atom) unfold follows in tt)))
+        ]
+    ]
+
+pub build-position_jumps-returns-clause-spans {𝓁} : build-position_jumps-returns-clause-spans-goal {𝓁}
+build-position_jumps-returns-clause-spans known =
+    let q = known.fields_of-q in
+    let k = known.args in
+    let l = known.levelled in
+    let given = known.requires.0 in
+    let is = made-is 4 k.found.0 k.t ONE k.found.1 q.p k.v 0 q.q k.w 0 l.result l.ensures.value l.ensures.ends in
+    subst Spanned is (spanned-glide k.found.0 k.found.1 q.p k.t k.v q.q k.w given.1)
 
 pub build-coast-returns-clause-spans {𝓁} : build-coast-returns-clause-spans-goal {𝓁}
 build-coast-returns-clause-spans known =
@@ -293,7 +348,7 @@ build-coast-returns-clause-spans known =
             let whole-a = apart a known.ranges.from-field-2 in
             let d = lebₙ 9223372036854775808 a in
             let nought : value a ≡ Q0 =
-                sym whole-a ∙ ap (λ y. signed d (value y)) (sym known.size.is ∙ y.if-size-eq0.is) ∙ ap (signed d) zero-word ∙ signed-zero d in
+                sym whole-a ∙ ap (λ y. signed d (value y)) (sym known.size.is ∙ y.if-size-eq0.is) ∙ ap (signed d) zero-word ∙ no-sign d in
             let same : value k.from.1 ≡ value k.to.1 = known.requires.same w.if-not-placed.is (nought ∙ sym zero-word) in
             let s0 : Q0 ≼ value ONE ⊠ value k.t = lin (total _ _ one-pos ✕ dur.1) (reify atom) unfold follows in tt in
             let there : Spanned (made 2 false k.t ONE 0 k.from.0 k.from.1 a k.to.0 k.to.1 k.to.2) =
@@ -310,7 +365,3 @@ build-coast-returns-clause-spans known =
             subst Spanned (is ∙ sym (w.value-is ∙ y.value-is)) there
         ]
     ]
-  where
-    signed-zero : (b : Bool) → signed b Q0 ≡ Q0
-    signed-zero true = ring (reify atom) (unfold alike in tt)
-    signed-zero false = refl

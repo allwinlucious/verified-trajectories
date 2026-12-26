@@ -209,7 +209,7 @@ The [spec](../spec/start-outside.md) has the rules and the reasons.
 for one joint or any joint of `plan_axes` or `plan_joints`:
 
 - At a switch it is the jerk of the phase that begins there. From the end of the motion on it is 0.
-- Without a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time.
+- Without a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time. A sample gives the acceleration of the phase that begins at the switch, and at `t = 0` that of the first one, for a joint alone and in a group.
 - Where the acceleration or the speed jumps the jerk would be infinite: this is the jerk right after the jump, 0 without a jerk limit.
 - It is exact, not rounded: 0, or the jerk of the trajectory with its sign. It is rounded toward zero for a joint in a group that moves, and in the control loops for every motion that was planned with
   `min_duration` or `whole_cycles`, also of a single joint: there it is a mix of the jerks of two motions, scaled on a line. It changes where either of the two switches.
@@ -589,11 +589,11 @@ a single motion that lasts `n` cycles; the loop is compared with a model.
   | Call | Proved limit |
   |---|---|
   | `stop`, and `protective_stop` of one joint, which calls it once | 3,186,081 steps; with an infinite or a zero acceleration limit, or a zero jerk limit none, only at most 837 words tried; from a state outside the limits none, since it plans |
-  | `update` of one joint, in a cycle that follows its motion | 1,168,340 steps, or 2,625,235 for a motion with a minimum duration or in whole cycles; 93,000 more for a motion with a way back |
+  | `update` of one joint, in a cycle that follows its motion | 1,168,340 steps, or 2,675,235 for a motion with a minimum duration or in whole cycles; 93,000 more for a motion with a way back |
   | the same two for several joints | none yet |
   | `plan`, `plan_axes`, `plan_joints`, `replan`, and an `update` that plans | none |
 
-  The limits hold for every input and are far above what occurs: the tests saw at most 23,449 steps in a stop and 22,580 in the sample of a cycle, of a motion with arbitrary words; a cycle that follows a planned motion took at most 4,800. On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
+  The limits hold for every input and are far above what occurs: the tests saw at most 23,449 steps in a stop and 6,449 in the sample of a cycle, of a motion with arbitrary words; a cycle that follows a planned motion took at most 5,231. On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
   and `sample` 0.5 to 0.9 µs ([measurements](benchmark.md#the-librarys-sample-before-and-after)).
 
 ## What no proof covers

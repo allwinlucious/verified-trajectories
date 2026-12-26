@@ -911,6 +911,41 @@ class Wrapper(unittest.TestCase):
                 with self.subTest(wrong), self.assertRaises(motion.InvalidInput):
                     moved.first_time_at(**wrong)
 
+    def test_the_acceleration_at_a_switch(self):
+        # To 1 under an acceleration limit of 1 and no jerk limit: speeds up for 1 s, then brakes for 1 s.
+        joint = motion.Joint((0, 0, 0), (1, 0, 0), 10, 1, math.inf)
+        for moved in (motion.plan((0, 0, 0), (1, 0, 0), 10, 1, math.inf), *motion.plan_joints([joint, joint])):
+            times = (0, math.nextafter(1, 0), 1, math.nextafter(2, 0), 2)
+            self.assertEqual([moved.sample(t).a for t in times], [1, 1, -1, -1, 0])
+
+    def test_the_acceleration_at_a_switch_of_a_velocity(self):
+        # To the speed 1 under an acceleration limit of 1 and no jerk limit: speeds up for 1 s.
+        joint = motion.Joint((0, 0, 0), (0, 1, 0), 10, 1, math.inf, control="velocity")
+        for moved in (motion.plan((0, 0, 0), (0, 1, 0), 10, 1, math.inf, "velocity"), *motion.plan_joints([joint, joint])):
+            self.assertEqual([moved.sample(t).a for t in (0, math.nextafter(1, 0), 1)], [1, 1, 0])
+
+    def test_the_acceleration_at_the_start_of_a_follower(self):
+        # On a line with a joint that has a jerk limit, a joint without one has the acceleration of the line from the start.
+        jerky = motion.Joint((0, 0, 1), (.1, 0, 0), 1, 2, 10, mode="line")
+        jerkless = motion.Joint((0, 0, 5), (.2, 0, 0), 1, 2, math.inf, mode="line")
+        moved = motion.plan_joints([jerkless, jerky])
+        self.assertAlmostEqual(moved[0].sample(0).a, 2)
+        self.assertAlmostEqual(moved[0].sample(0).a, moved[0].sample(math.ulp(0)).a)
+        self.assertEqual(moved[1].sample(0).a, 1)
+        # A follower with a jerk limit keeps its own, also 0 next to a reference that does not start with 0.
+        for own in (0.0, -0.0, 1e-12):
+            pair = [motion.Joint((0, 1, a), (1, 0, 0), 10, 10, 1e8, mode="line") for a in (1e-5, own)]
+            self.assertEqual(motion.plan_joints(pair)[1].sample(0).a, own)
+
+    def test_the_acceleration_at_the_start_of_a_follower_of_a_joint_without_a_jerk_limit(self):
+        # The line then jumps in its acceleration for all, and a follower with a jerk limit still keeps its own.
+        for control, ends, owns in (("velocity", ((0, 1.01, 1e-5),) * 3, (1e-5, 0, 1e-5)),
+                                    ("position", ((1.5, 2, 1),) * 3, (1, 1.00001, 1))):
+            joints = [motion.Joint((0, 1, own), end, 10, 10, jerk, control=control, mode="line")
+                      for own, end, jerk in zip(owns, ends, (1e8, 1e8, 0))]
+            moved = motion.plan_joints(joints)
+            self.assertEqual([moved[0].sample(0).a, moved[1].sample(0).a], list(owns[:2]))
+
     def test_the_target_of_a_long_cruise_is_reached(self):
         # The phases end 4.001 2^-53 of the distance short of the target.
         joints = [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)]

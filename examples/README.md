@@ -1,7 +1,7 @@
 # Robot demos
 
-Robots in [MuJoCo](https://mujoco.org), moved by planned trajectories, with every joint's motion drawn against its
-limits.
+Robots in [MuJoCo](https://mujoco.org), moved by planned trajectories, with every joint's motion, or each motor's
+torque, drawn against its limits.
 
 **All six demos are planned by this repository's verified binaries.** The gantry passes through points while moving
 ([`moving_axes_general`](../rattle/moving_axes_general/NOTES.md)); the other demos with several joints move from rest to rest
@@ -28,7 +28,7 @@ limits.
 
 Each demo starts from one short script, `NAME/demo.py`. In the first five it is the robot, its limits and the list of moves,
 and planning, checking, drawing and recording are shared and live in [`shared/`](shared/). Start with
-[the rail](rail/demo.py). The delta robot brings its own model, checks and drawing.
+[the rail](rail/demo.py). The delta robot brings its own model, checks and drawing, on the shared layout.
 
 [`library/`](library/README.md) is not a robot demo: it calls the [`motion` library](../docs/library.md) from Python, C++ and Rust.
 
@@ -39,8 +39,8 @@ picture of the [README](../README.md), as `media/blender-light.gif` and `media/b
 
 ## Run them
 
-You need Docker, and nothing else. Each run first builds the image, which is quick when nothing changed. The Franka and humanoid demos also download the
-models (about 78 MB, with the hand for [`blender/`](blender/README.md), into the git-ignored `build/menagerie/`).
+You need Docker, and nothing else. Each run first builds the image, which is quick when nothing changed. The Franka, humanoid and delta demos also download the
+models (about 86 MB, with the hand for [`blender/`](blender/README.md), into the git-ignored `build/menagerie/`).
 
 ```sh
 examples/run.sh rail            # or two_joint_arm, gantry, franka, humanoid, delta, all
@@ -48,7 +48,7 @@ examples/run.sh rail --check    # only plan and check
 examples/run.sh all --still 2   # one frame of each theme and demo, 2 s in, as PNGs in build/examples/
 ```
 
-Each run, except the [delta robot's](delta/README.md#run-it), plans the motion, checks it, writes the results to the demo's `checks.json` and draws `media/<demo>-light.gif` and `media/<demo>-dark.gif`, one for GitHub's light page and one for its dark page.
+Each run plans the motion, checks it, writes the results to the demo's `checks.json` and draws `media/<demo>-light.gif` and `media/<demo>-dark.gif`, one for GitHub's light page and one for its dark page.
 
 `examples/run.sh front-page` ([`shared/front_page.py`](shared/front_page.py)) draws three more pictures, each for light and
 dark pages:
@@ -87,10 +87,11 @@ built](../docs/reproduce.md#the-rattle-binaries), `examples/run.sh --solve` asks
 
 | Model | Source | Licence |
 |---|---|---|
-| Rail, two-joint arm, gantry, delta robot | written for this repository | [PolyForm Noncommercial](../LICENSE), like the repository |
+| Rail, two-joint arm, gantry | written for this repository | [PolyForm Noncommercial](../LICENSE), like the repository |
+| `irb360`, the shape of the delta robot | [MecHaRo-Lab_IRB360](https://github.com/micmzr/MecHaRo-Lab_IRB360/tree/5a20636db4a68dccb87a88f84fbd52afabcbf276) | Apache-2.0 |
 | Franka Emika Panda | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/franka_emika_panda) | Apache-2.0 |
 | Unitree G1 | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/unitree_g1) | BSD-3-Clause |
 | Shadow Hand (E3M5), only in [`blender/`](blender/hand/README.md) | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/shadow_hand) | Apache-2.0 |
 
-The three Menagerie models are not stored here. [`fetch_models.sh`](fetch_models.sh) downloads them at the pinned commit
-in the links, together with their licence files.
+These downloaded models are not stored here; the source of `irb360` does not say where its meshes come from.
+[`fetch_models.sh`](fetch_models.sh) downloads them at the pinned commits in the links, together with their licence files.

@@ -12,7 +12,7 @@ pub mod Swept
 -- What `plan`, `sample` and `duration` of the motion library promise. Everything here is over
 -- the rationals: each binary64 word stands for its exact value.
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ℕ, ⊤, ◌&&◌, ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌/◌
+    Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ltb, leb as leb-n, ℕ, ⊤, ◌&&◌, ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌/◌
 from RattleFloats.Ieee use Float, binary64, eq, fits, neg
 from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
@@ -267,6 +267,9 @@ abbrev pub Under : ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
 Under m y lo hi r =
     (lo ≤ r) × (r < hi) × Fits r y m × ((r + 1 ≡ hi) ⊎ (m ≺ value (r + 1) ⊠ y))
 
+abbrev pub sign-bit : ℕ
+sign-bit = 9223372036854775808
+
 abbrev pub infinity : ℕ
 infinity = 9218868437227405312
 
@@ -319,19 +322,67 @@ Wellformed tr =
     (tr.row ≤ 6) × (tr.flip ≤ 1) × Finite tr.p0 × Finite tr.v0 × Finite tr.a0 × Finite tr.pf × Finite tr.vf × Finite tr.af
     × Finite tr.j × Finite tr.lim × Finite tr.w0 × Finite tr.w1 × Finite tr.w2 × Finite tr.w3 × Finite tr.w4
 
+-- No phase takes a negative time.
+abbrev pub Forward : sample-Trajectory → Type 0
+Forward tr = (i : ℕ) → i ≤ 6 → Q0 ≼ (phase tr i).0
+
+-- The order of two finite words as numbers, the word of a number with the other sign, and whether y is at least twice x, for
+-- an x that is not negative: how the program reads the signs of the phase lengths.
+abbrev pub le-words : ℕ → ℕ → Bool
+le-words x y =
+    cond (ltb x sign-bit) (cond (ltb y sign-bit) (leb-n x y) (eqb x 0 && eqb y sign-bit))
+      (cond (ltb y sign-bit) true (leb-n y x))
+
+abbrev pub other-sign : ℕ → ℕ
+other-sign x = cond (ltb x sign-bit) (x + sign-bit) (x - sign-bit)
+
+abbrev pub twice-word : ℕ → ℕ
+twice-word x =
+    let size = cond (ltb x sign-bit) x 0 in
+    cond (ltb size (2 ^ 52)) (size + size) (size + 2 ^ 52)
+
+abbrev pub covers-words : ℕ → ℕ → Bool
+covers-words y x = le-words (twice-word x) y
+
+abbrev pub ordered-three : sample-Trajectory → Bool
+ordered-three tr = le-words 0 tr.w0 && (le-words 0 tr.w1 && le-words 0 tr.w2)
+
+abbrev pub ordered-general : sample-Trajectory → Bool
+ordered-general tr =
+    let a = cond (eqb tr.flip 1) (other-sign tr.a0) tr.a0 in
+    let f = cond (eqb tr.flip 1) (other-sign tr.af) tr.af in
+    (le-words a tr.w0 && (le-words 0 tr.w2 && le-words 0 tr.w3))
+      && cond (le-words tr.w4 0)
+           (le-words (other-sign tr.w1) tr.w0 && le-words (other-sign f) tr.w1)
+           (le-words 0 tr.w0 && (le-words 0 tr.w4 && (le-words 0 tr.w1 && le-words (other-sign f) tr.w1)))
+
+-- Whether the words spell no phase of negative length.
+abbrev pub ordered : sample-Trajectory → Bool
+ordered tr =
+    cond (eqb tr.row 0) (le-words 0 tr.w1)
+    (cond (eqb tr.row 1) (ordered-three tr)
+    (cond (eqb tr.row 2) (ordered-three tr)
+    (cond (eqb tr.row 3) (ordered-general tr)
+    (cond (eqb tr.row 4) (le-words 0 tr.w0 && (le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4))))
+    (le-words 0 tr.w0 && covers-words tr.w1 tr.w0)))))
+
+-- The words that are read as a trajectory. With a jerk `j` that is not positive there is none (`Scale`).
+abbrev pub Proper : sample-Trajectory → Type 0
+Proper tr = Wellformed tr × (Scale tr → Forward tr)
+
 abbrev pub Sampled : sample-Trajectory → Float → Result input-State input-Error → Type 0
 Sampled tr t (Ok out) =
-    Time (to_bits t) × Scale tr × Given out tr (exact tr (value (to_bits t))) × Wellformed tr
+    Time (to_bits t) × Scale tr × Given out tr (exact tr (value (to_bits t))) × Proper tr
 Sampled tr t (Err InvalidInput) =
-    (¬ (Wellformed tr))
+    (¬ (Proper tr))
     ⊎ ((¬ (Time (to_bits t))) ⊎ ((¬ (Scale tr)) ⊎ (Time (to_bits t) × Beyond tr (exact tr (value (to_bits t))))))
 Sampled tr t (Err _) = ⊥
 
 abbrev pub Lasts : sample-Trajectory → Result Float input-Error → Type 0
 Lasts tr (Ok out) =
-    Scale tr × ((w : ℕ) × Toward w (value tr.j) (length-of tr) × (out ≡ from_bits w)) × Wellformed tr
+    Scale tr × ((w : ℕ) × Toward w (value tr.j) (length-of tr) × (out ≡ from_bits w)) × Proper tr
 Lasts tr (Err InvalidInput) =
-    (¬ (Wellformed tr)) ⊎ ((¬ (Scale tr)) ⊎ (overflow ⊠ value tr.j ≼ mag (length-of tr)))
+    (¬ (Proper tr)) ⊎ ((¬ (Scale tr)) ⊎ (overflow ⊠ value tr.j ≼ mag (length-of tr)))
 Lasts tr (Err _) = ⊥
 
 -- ---- plan.
@@ -1091,10 +1142,6 @@ Keeps Position false i tr =
     ((tr.row ≡ 3) × GeneralKeeps i tr)
     ⊎ ((tr.row ≡ 4) × AtRest i × RestKeeps i tr)
 
--- No phase takes a negative time.
-abbrev pub Forward : sample-Trajectory → Type 0
-Forward tr = (i : ℕ) → i ≤ 6 → Q0 ≼ (phase tr i).0
-
 -- The motion takes at most 7001 s: the 7000 s of every solver, and less than a second for its rounding.
 abbrev pub Brief : sample-Trajectory → Type 0
 Brief tr = length-of tr ≼ value tr.j ⊠ (7001 // (2 ^ 0))
@@ -1185,9 +1232,9 @@ moment k cycle = (k // (2 ^ 0)) ⊠ value cycle
 
 abbrev pub SampledCycle : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
 SampledCycle tr k cycle (Ok out) =
-    Time (to_bits cycle) × Scale tr × Given out tr (exact tr (moment k (to_bits cycle))) × Wellformed tr
+    Time (to_bits cycle) × Scale tr × Given out tr (exact tr (moment k (to_bits cycle))) × Proper tr
 SampledCycle tr k cycle (Err InvalidInput) =
-    (¬ (Wellformed tr))
+    (¬ (Proper tr))
     ⊎ ((¬ (Time (to_bits cycle)))
        ⊎ ((¬ (Scale tr)) ⊎ (Time (to_bits cycle) × Beyond tr (exact tr (moment k (to_bits cycle))))))
 SampledCycle tr k cycle (Err _) = ⊥
@@ -1219,8 +1266,8 @@ Ticked cycle (Some n) = Ticks cycle n
 Ticked cycle None = (4722366482869645 // (2 ^ 72) ≼ value (to_bits cycle)) → (value (to_bits cycle) ≼ 1000 // (2 ^ 0)) → ⊥
 
 abbrev pub SampledTick : sample-Trajectory → ℕ → Result input-State input-Error → Type 0
-SampledTick tr n (Ok out) = Scale tr × Given out tr (exact tr (tick n)) × Wellformed tr
-SampledTick tr n (Err InvalidInput) = (¬ (Wellformed tr)) ⊎ ((¬ (Scale tr)) ⊎ Beyond tr (exact tr (tick n)))
+SampledTick tr n (Ok out) = Scale tr × Given out tr (exact tr (tick n)) × Proper tr
+SampledTick tr n (Err InvalidInput) = (¬ (Proper tr)) ⊎ ((¬ (Scale tr)) ⊎ Beyond tr (exact tr (tick n)))
 SampledTick tr n (Err _) = ⊥
 
 abbrev pub EndedTick : sample-Trajectory → ℕ → Type 0

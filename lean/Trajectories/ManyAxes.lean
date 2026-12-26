@@ -9,8 +9,8 @@ spec/many-axes-modes.md: the common duration of many axes.
 - An axis whose target is at rest can wait; a velocity that is linear after an axis ends is within limits when
   both of its ends are.
 -/
-import Trajectories.Durations
-import Trajectories.SyncGeneral
+import Trajectories.DirectionalSync
+import Trajectories.PositionJerkState1D
 import Trajectories.PositionState1D
 
 namespace Trajectories.ManyAxes
@@ -21,52 +21,26 @@ open PositionJerkState1D (vel BoundaryMotion)
 
 /-! ### Position control with a jerk limit -/
 
-section Jerk
-
-variable {n : ℕ} {D v0 a0 vf af V A J : Fin n → ℝ}
-
 /-- The validity conditions of one position-controlled axis, with the two directional conditions. -/
 structure Valid (v0 a0 vf af V A J : ℝ) : Prop where
   v_pos : 0 < V
   a_pos : 0 < A
   j_pos : 0 < J
-  v0_le : |v0| ≤ V
-  a0_le : |a0| ≤ A
-  vf_le : |vf| ≤ V
-  af_le : |af| ≤ A
-  start : |PositionJerkGeneral1D.settled v0 a0 J| ≤ V
-  target : |PositionJerkGeneral1D.settled vf (-af) J| ≤ V
+  directional : DirectionalSync.Valid (Recovery.Limits.symmetric V A J v_pos a_pos j_pos) v0 a0 vf af
 
 /-- One valid axis has every long enough duration. -/
 theorem Valid.eventuallyAll {D v0 a0 vf af V A J : ℝ} (h : Valid v0 a0 vf af V A J) :
     EventuallyAll {T | ∃ a, PositionJerkGeneral1D.Motion D v0 a0 vf af V A J T a} :=
-  PositionJerkGeneral1D.eventually_exists_motion h.v_pos h.a_pos h.j_pos h.v0_le h.a0_le h.vf_le
-    h.af_le h.start h.target
+  h.directional.eventuallyAll
 
-/-- **A common duration always exists, and the least one is `tSync`.** -/
-theorem sync_exists_isLeast [NeZero n] (h : ∀ i, Valid (v0 i) (a0 i) (vf i) (af i) (V i) (A i) (J i)) :
-    IsLeast (SyncGeneral.Common D v0 a0 vf af V A J) (SyncGeneral.tSync D v0 a0 vf af V A J) := by
-  refine SyncGeneral.sync_isLeast D v0 a0 vf af V A J (fun i => (h i).j_pos) ?_
-  obtain ⟨B, hB⟩ := eventuallyAll_iInter (F := SyncGeneral.Feasible D v0 a0 vf af V A J)
-    (fun i => (h i).eventuallyAll)
-  exact ⟨B, hB (mem_Ici.mpr le_rfl)⟩
-
-/-- **The common duration is a candidate root of one axis,** and that axis has infeasible durations just
-below it. So it is the least candidate, over all axes, that every axis can meet. -/
-theorem tSync_mem_roots [NeZero n] (h : ∀ i, Valid (v0 i) (a0 i) (vf i) (af i) (V i) (A i) (J i)) :
-    ∃ i, LeftEdge (SyncGeneral.Feasible D v0 a0 vf af V A J i)
-        (SyncGeneral.tSync D v0 a0 vf af V A J) ∧
-      SyncGeneral.tSync D v0 a0 vf af V A J ∈
-        PositionJerkGeneral1D.roots (D i) (v0 i) (a0 i) (vf i) (af i) (V i) (A i) (J i) := by
-  have : Nonempty (Fin n) := ⟨⟨0, Nat.pos_of_ne_zero (NeZero.ne n)⟩⟩
-  obtain ⟨i, hi⟩ := exists_leftEdge_of_isLeast_common
-    (F := SyncGeneral.Feasible D v0 a0 vf af V A J)
-    (fun _ _ ⟨_, m⟩ => m.time_nonneg) (sync_exists_isLeast h)
-  exact ⟨i, hi, PositionJerkGeneral1D.frontier_feasible_subset_roots (h i).v_pos (h i).a_pos
-    (h i).j_pos (h i).v0_le (h i).a0_le (h i).vf_le (h i).af_le (h i).start (h i).target
-    hi.mem_frontier⟩
-
-end Jerk
+/-- Every boundary point of the durations of a valid axis is one of its candidate roots. -/
+theorem Valid.frontier_subset_roots {D v0 a0 vf af V A J : ℝ}
+    (h : Valid v0 a0 vf af V A J) :
+    frontier {T | ∃ a, PositionJerkGeneral1D.Motion D v0 a0 vf af V A J T a} ⊆
+      PositionJerkGeneral1D.roots D v0 a0 vf af V A J := by
+  have edge := h.directional.frontier_subset (d := D)
+  rw [DirectionalSync.roots_symmetric] at edge
+  exact edge
 
 /-! ### Velocity control, and groups that mix the two -/
 
@@ -208,7 +182,7 @@ theorem rest_target_wait {D v0 a0 V A J T T' : ℝ} {a : ℝ → ℝ} (hV : 0 �
     (hJ : 0 ≤ J) (h : BoundaryMotion D v0 a0 0 0 V A J T a) (hT : T ≤ T') :
     ∃ b, BoundaryMotion D v0 a0 0 0 V A J T' b := by
   have wait : BoundaryMotion 0 0 0 0 0 V A J (T' - T) (fun _ => 0) := by
-    refine ⟨sub_nonneg.mpr hT, ?_, ?_, rfl, rfl, ?_, ?_, ?_⟩
+    refine BoundaryMotion.of_abs (sub_nonneg.mpr hT) ?_ ?_ rfl rfl ?_ ?_ ?_
     · simp [vel, PositionJerk1D.velocity]
     · simp [vel, PositionJerk1D.velocity]
     · intro t _; simp [vel, PositionJerk1D.velocity, hV]
@@ -274,7 +248,7 @@ theorem blocked_jerk_gap {D T : ℝ} {a : ℝ → ℝ} (h : BoundaryMotion D 0 1
     4 ≤ T := by
   by_contra hlt
   have m : VelocityState1D.Motion 0 1 0 1 1 1 T a :=
-    ⟨h.time_nonneg, h.acc_start, h.acc_end, h.acc_bound, h.jerk_bound, h.vel_end⟩
+    ⟨h.time_nonneg, h.acc_start, h.acc_end, h.abs_acc, h.jerk, h.vel_end⟩
   have low := (m.allowed one_pos).2.1
   have c : Continuous (VelocityState1D.H 1 1 1 1 T) := by
     unfold VelocityState1D.H; fun_prop
@@ -335,7 +309,7 @@ theorem blocked_jerk_first_four :
     ring
   have cv : Continuous (vel 0 a) :=
     continuous_const.add (continuous_primitive (fun _ _ => ca.intervalIntegrable _ _) 0)
-  refine ⟨a, by norm_num, ?_, ?_, by norm_num [a], by norm_num [a], ?_, ?_, ?_⟩
+  refine ⟨a, BoundaryMotion.of_abs (by norm_num) ?_ ?_ (by norm_num [a]) (by norm_num [a]) ?_ ?_ ?_⟩
   · have i1 : (∫ t in (0)..2, vel 0 a t) = 2 / 3 := by
       rw [integral_congr (g := fun t : ℝ => t - t ^ 2 / 2) fun t ht => ?_,
         intervalIntegral.integral_sub intervalIntegrable_id
@@ -394,9 +368,10 @@ theorem blocked_jerk_second_fast : ∃ a, BoundaryMotion 1 0 0 0 0 1 1 1 (16 / 5
   refine ⟨b, ?_⟩
   have w : BoundaryMotion 1 0 0 0 0 1 1 (125 / 128) (16 / 5) b := by
     convert h using 2 <;> norm_num
-  exact ⟨w.time_nonneg, w.displacement, w.vel_end, w.acc_start, w.acc_end, w.vel_bound, w.acc_bound,
-    fun s hs t ht => (w.jerk_bound s hs t ht).trans
-      (mul_le_mul_of_nonneg_right (by norm_num) (abs_nonneg _))⟩
+  exact BoundaryMotion.of_abs w.time_nonneg w.displacement w.vel_end w.acc_start w.acc_end w.abs_vel
+    w.abs_acc
+    (fun s hs t ht => (w.jerk s hs t ht).trans
+      (mul_le_mul_of_nonneg_right (by norm_num) (abs_nonneg _)))
 
 /-- **The jerk-limited example: the common duration is `4`,** although the first axis can finish at `0` and
 the second in `16/5`. -/
@@ -412,10 +387,10 @@ theorem blocked_jerk_common :
     have := hc.displacement
     rw [← e, intervalIntegral.integral_same] at this
     exact zero_ne_one this
-  · exact ⟨fun _ => 1, le_rfl, by simp, by simp [vel, PositionJerk1D.velocity], rfl, rfl,
-      fun t ht => by
+  · exact ⟨fun _ => 1, BoundaryMotion.of_abs le_rfl (by simp) (by simp [vel, PositionJerk1D.velocity]) rfl
+    rfl
+    (fun t ht => by
         obtain rfl : t = 0 := le_antisymm ht.2 ht.1
-        simp [vel, PositionJerk1D.velocity],
-      fun _ _ => by simp, fun _ _ _ _ => by simp⟩
+        simp [vel, PositionJerk1D.velocity]) (fun _ _ => by simp) (fun _ _ _ _ => by simp)⟩
 
 end Trajectories.ManyAxes

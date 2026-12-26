@@ -11,7 +11,7 @@ required to be proved for the whole library in the end. Today the first is prove
 motion, and for `stop` and `protective_stop`, of one joint and of several, from every state that is not outside the limits given ([why](#stops)). Of the second, the number of probes is proved for the searches of
 `recovery`, `multi_axis` and `ramps`, and for all those calls of the library. **Two calls have one proved limit on all of their exact work:
 a stop, at most 3,186,081 steps unless the acceleration limit is infinite or zero or the jerk limit is zero, and not from a state outside the limits, where it plans ([what a step is](#the-work-of-the-exact-numbers-in-a-stop)), and a control cycle that follows its
-motion, at most 1,168,340, or 2,625,235 if it was planned with a timing, and 93,000 more if it has a way back ([where it comes from](#the-work-of-a-following-cycle)).** Both are for one joint. No clause counts the work inside a probe of
+motion, at most 1,168,340, or 2,675,235 if it was planned with a timing, and 93,000 more if it has a way back ([where it comes from](#the-work-of-a-following-cycle)).** Both are for one joint. No clause counts the work inside a probe of
 `recovery` and `multi_axis`, nor that of `plan`. [A control cycle that follows a
 trajectory](#a-following-cycle) computes in buffers of fixed size and asks for no memory. The pattern for both is
 [`rattle/determinism_and_steps`](../rattle/determinism_and_steps/NOTES.md); the
@@ -161,7 +161,7 @@ a lemma that the contract admits one. The other rows are read by hand from the c
 
 A stop should be one motion for each state and limits, since it is what a robot does when something went wrong. `stop` has one
 answer by its contract for **every** state and all limits, and `protective_stop` of one joint for the state that was commanded last. This is about `motion`'s `stop`. The library's (crate `outside`) gives
-that answer wherever it is not `InvalidInput`. From an acceleration past the limit it first gets back ([start-outside.md](start-outside.md)), and there the contract leaves the rounding of the state between the parts open:
+that answer wherever it is not `InvalidInput`. From an acceleration past the limit it first gets back ([start-outside.md](start-outside.md)), and there the contract names the state between the parts, but for the sign of a speed of 0. That the whole answer is one is not proved:
 
 | State and limits | Who answers | Why there is one answer |
 |---|---|---|
@@ -181,7 +181,7 @@ A stop outside the limits comes up in ordinary use: at a steady 6 m/s, a stop wi
 **The stop of the loop for several joints** has one answer too, for every controller and every list of limits from which no joint is outside (`Straight`): one new controller, and success
 or one error (the clause `only` of `several::protective_stop`). Each joint has its one `stop`. For the errors the contract had to change: it
 named a joint that cannot stop, and now it names the first one ([`last_refused`](../tests/attacks/last_joint/src/wrong.rt)). With a joint
-outside, its stop is the one of the crate `outside`, whose contract leaves the rounding between the parts open, as for one joint.
+outside, its stop is the one of the crate `outside`, for which one answer is not proved, as for one joint.
 
 ### What has to be added for the rest
 
@@ -350,6 +350,9 @@ program reports. The library does not call `fastest_directional` yet, so no limi
 
 What this does and does not say. The number that one search returns is tied to the probe rule by `count`. Since the clause `tries`, under those other limits an answer that needed a
 search comes with a counter that grew by 2 or more, so a body that adds nothing is refused ([`uncounted`](../tests/attacks/stop/src/other.rt)).
+**The counter never goes down** (`onward`, in `velocity_state`, `unlimited` and the stop). Reason: `tries` speaks only of an answer, so a body that set the counter to 0 for a
+change of more than 7000 s met the contract ([`forgets`](../tests/attacks/velocity_state/src/counts.rt)). In `unlimited` an answer that moves has tried 2 words or more too (`tries`, `crosses`); before,
+its only clause on the counter was the upper limit.
 **That every search adds its whole number to the counter is read from the bodies** (`solve_counted` in `ramps`, `fastest_counted` and `between_counted` in `velocity_state`, `velocity_counted` in `unlimited`):
 `steps` is an upper bound, and a body that adds 2 where 6 words were tried meets every clause
 ([`undercounted`](../tests/attacks/stop/src/other.rt)). Tests guard it: with the limits 5, 10
@@ -372,14 +375,15 @@ The counter is a parameter `work`, and no answer depends on it.
 | `steps` and `least` of `mul` | at most `1 + a (a + b + 2)` steps for `a` and `b` words, and at least `a + 1` |
 | `size`, `length` of every operation | how long the result is at most |
 | `steps` of each comparison | at most 50,895 for the headroom, 132,548 for the 7000 s, 1,605,461 for the phases of a stop, 67,994 for `exact_fits` of `position` |
-| `steps` of `brake::motion::stop_counted` | at most **1,788,924** in a call |
+| `steps` of `brake::motion::stop_counted` | at most **1,788,924** in a call. There is no lower limit: a body that always reports 0 [is not refused](../tests/attacks/brake/src/wrong.rt) |
 | `steps` of `limit_counted`, `within_counted` of `ramps::input` | at most 95 to check that a limit is in the range, 154 that a number is within a limit |
-| `steps` of `position::motion::between`, `fastest` and `fits` | at most 67,994: one comparison. A stop asks `between` |
+| `steps` of `position::motion::between`, `fastest` and `fits` | at most 67,994: one comparison. A stop asks `between`. There is no lower limit: where floating-point numbers decide the comparison, 0 is the right number, and a body that always reports 0 [is not refused](../tests/attacks/position/src/wrong.rt) |
 | `steps` and `least` of the operations of `ramps` | at most a formula in the lengths of the operands, such as `4 a b + 6 (a + b) + 1` for a product on the heap; at least 1 |
 | `work` of `ramps::motion::search`, `solve_counted` | at most `7396 n + 1` for `n` words tried, and 1,382,340 in a solve, for numbers of the lengths that a change of speed has |
 | `work` of `velocity_state::check::fastest_counted` | at most **4,241,982**: the checks of the input, up to three solves and the checks next to a jump of the least time |
 | `single` of `velocity_state::check::fastest_counted` | at most 279 words and **1,395,792** steps if the target has no acceleration: one solve |
 | `work` of `velocity_state::check::between_counted` | at most **4,241,172** for an exact change of at most 18 limbs, as the difference of two binary64 numbers has; nothing is stated for a longer one |
+| `tries` of `velocity_state::check::between_counted` | 2 words or more with every answer, as `fastest_counted` says. Reason: without it a body that adds nothing to the counters met the contract ([`silent`](../tests/attacks/velocity_state/src/counts.rt)) |
 | `work` and `single` of `velocity_state::check::fastest_directional_counted` | at most **4,527,183**; at most 342 words and 1,490,859 steps if the target has no acceleration |
 | `searchless` of `motion::stop::stop_counted` | at most 1,857,203 in a stop without a search: 95 to check the speed limit, `brake`'s 1,788,924, 190 to see that no limit is infinite or zero, and `position`'s 67,994 |
 | `work` of the same | at most **3,186,081** in any stop under such limits: in place of `position`'s, 1,080 to check the acceleration limit and the state against it, and `velocity_state`'s 1,395,792, since only one of the two runs |
@@ -401,7 +405,7 @@ limits. An infinite speed limit and an infinite jerk limit are among those.
 What is read from the code and not proved:
 
 - that each operation passes its whole counter on. The limits of a call are upper bounds. From below a clause gives at least one step for each operation and each word
-  tried (in `brake` the operations on exact numbers have only `grows`, so there nothing), and that a counter never goes down (`grows`), so a body that loses only a part of its count meets them ([`undercounted`](../tests/attacks/stop/src/other.rt)).
+  tried (in `brake` the operations on exact numbers have only `grows`, so there nothing), and that a counter never goes down (`grows`, and `onward` for the words tried), so a body that loses only a part of its count meets them ([`undercounted`](../tests/attacks/stop/src/other.rt)).
   Without a search no clause says anything from below.
   [Tests](../tests/attacks/stop/src/other.rt) guard it with exact numbers of steps, so a count that is lost or added twice changes them: four stops, one for each
   comparison, take 279, 22,181, 23,449 and 1,628, two ordinary ones 12, the four ways in which a check of the limits ends 12, 83, 117 and 422, three with a search 327, 402 and 393, two cycles on exact numbers 823 and 6,461, and an end that only
@@ -416,7 +420,7 @@ What is read from the code and not proved:
   a product of `a` by `b` limbs passes it `a − 1` times without a step of its own. Each pass holds at least one counted pass of an inner loop, so the passes are fewer
   than the steps;
 - **the copies of buffers in a cycle.** Making a buffer costs one copy of its 2,760 bytes, 345 words, whatever it holds. A cycle on exact numbers makes at most 50, about
-  17,000 words, more than the 7,791 steps of the longest sample tested of a motion without a timing. Where the enclosures decide the state and the end, 12 are left, for the jerk. These numbers are counted in the source, one for each `blank()`. A motion with a timing takes about 100;
+  17,000 words, more than the 6,449 steps of the longest sample tested of a motion without a timing. Where the enclosures decide the state and the end, 12 are left, for the jerk. These numbers are counted in the source, one for each `blank()`. A motion with a timing takes about 100;
 - the copies of a vector that grows, in a stop: the numbers of `brake`, `position` and `ramps::nat` are on the heap and grow by `push`. The calls of the allocator are not counted;
 - `rotate_left` of the standard library, which drops the low zero limbs of a number in a buffer. It is counted as one step for each limb of the number, which is an assumption:
   the contract of the library does not say how much it does.
@@ -476,7 +480,7 @@ as `recovery`, `multi_axis` and the solvers do. What is proved, by `bazel build 
 | the same | `steps` | its fourth result, the work of the cycle, is **at most 1,110,000** steps ([below](#the-work-of-a-following-cycle)) |
 | the same | `least`, `passes` | a step or more for each word reported, and with an answer 7 more |
 | the same | `exact`, `bounds`, `arrives`, `only` | the clauses of `sample_cycle`, unchanged, on its first result |
-| `controller::control::follow_counted` | `most`, `limbs`, `steps` | the same numbers for an `update` that follows, whose whole work, jerk included, is **at most 1,168,340** steps, or **2,625,235** for a motion planned with a timing, and 93,000 more with a way back (the words of the search that rounds the jerk of such a motion are not in the first number), next to the clauses `Followed`, `Kept`, `Ending` and `only` of the private `follow` that `update` runs |
+| `controller::control::follow_counted` | `most`, `limbs`, `steps` | the same numbers for an `update` that follows, whose whole work, jerk included, is **at most 1,168,340** steps, or **2,675,235** for a motion planned with a timing, and 93,000 more with a way back (the words of the search that rounds the jerk of such a motion are not in the first number), next to the clauses `Followed`, `Kept`, `Ending` and `only` of the private `follow` that `update` runs |
 
 `sample_cycle` is the same private function as `sample_cycle_counted` with the three numbers dropped, and the
 `update` of the controller runs the same `follow` as `follow_counted` and drops them too. The C functions are
@@ -523,18 +527,18 @@ A cycle has three parts, in [`rattle/joint_modes/src/clock.rt`](../rattle/joint_
 | Part | Steps at most, a motion of its own | With a timing |
 |---|---:|---:|
 | the time, on exact numbers: `count · cycle`, or 128 bits of the clock after a change of the cycle time | 180 | 425, with the choice of the end |
-| the state (`read` and the time; `sample` of the clock) | 1,102,419; the clause says 1,110,000 | 2,383,036 |
+| the state (`read` and the time; `sample` of the clock) | 1,102,419; the clause says 1,110,000 | 2,433,036 |
 | whether the motion has ended (`ended`) | 28,193 | 530 |
 | the jerk, its rounding included (`jerk`) | 30,147 | 241,669 |
-| **the cycle (`follow_counted`)** | **1,168,340** | **2,625,235** |
-| the same for a motion with a way back: 31,000 more for each of the last three parts | 1,261,340 | 2,718,235 |
+| **the cycle (`follow_counted`)** | **1,168,340** | **2,675,235** |
+| the same for a motion with a way back: 31,000 more for each of the last three parts | 1,261,340 | 2,768,235 |
 
 Which of them applies is `steps-of` in [`rattle/controller/specs/Lib.antt`](../rattle/controller/specs/Lib.antt). A motion with a [way back](start-outside.md) is
 followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/clock.rt), which asks each time whether the main part has begun: at most 29,300 steps, nearly all of them one search
 for the end of the whole rounded up, which only a motion in whole cycles needs. The rest up to 31,000 is for the times of the main part, which can be one limb longer. The clause `passes` says that a cycle with an answer reports 15 steps or more, and one for each word tried.
 
 The limits come from the lengths of the numbers alone and hold for every trajectory of finite words. In [the test](#the-allocator-counted) a
-following cycle took at most 2,091 steps, or 4,800 with a timing, and a sample of arbitrary words at most 7,791, or 22,580 for a shared motion. A stop took at most
+following cycle took at most 2,091 steps, or 5,231 with a timing, and a sample of arbitrary words at most 6,449, or 4,488 for a shared motion. A stop took at most
 2,560 there, and 23,449 in the test of its counts. A step is not a time: the times are [measured](#a-cycle-before-and-after-the-numbers-left-the-heap).
 A cycle of the loop for several joints has no such number: each joint keeps to these limits, but no clause adds them up.
 
@@ -549,11 +553,12 @@ of one or two rows on exact numbers and runs three exact searches.
 |---|---|---|
 | `shared_motion::sample::sample_cycle_counted` | `most` | the words that its three searches tried are **at most 300** |
 | the same | `limbs` | the longest of its three exact results has **at most 336** limbs |
-| the same | `steps` | its whole work is **at most 2,382,867** steps |
+| the same | `steps` | its whole work is **at most 2,432,867** steps |
 | the same | `exact` | the clause of `sample_cycle`, unchanged, on its first result |
 
 The phases are in a list with room for nine, in the caller's stack. `shared_motion::sample::walk` calls itself once for each and has no
-buffer of its own: it is lent two states and hands them on. Whether the motion has ended is one comparison of the duration
+buffer of its own: it is lent two states and hands them on. Before it, the test of the words adds up the phases of each row
+(`fills`, once for each phase) and refuses a negative one. Whether the motion has ended is one comparison of the duration
 with `count · cycle`, in buffers too. The counts are those of [the clauses above](#a-following-cycle): what they do not
 say holds here too. That `sample_cycle` has one answer for a shared motion is not a clause of it, but it follows from `exact`:
 [`Samples.antt`](../tests/attacks/joint_modes/proofs/Samples.antt).
@@ -602,7 +607,7 @@ small moves under limits near `1e9`, changes down to `5e-324`, trajectories of a
 during the calls, the numbers that the counted cycle reported, and times. The checker fails when a row is
 missing, twice there or unasked for; when the case that makes one vector is not counted as one request (a
 counter that is stuck); when a part has no case that was answered; when the replay through `follow_counted`
-gives other bits than `update` did; when one of six fixed cases did not run or reports another number of steps than the one written down; when a cycle reports more steps, words or limbs than its proved limit, or a stop more steps or words; on **any request during** `sample`, `jerk`, `duration`, `sample_cycle`,
+gives other bits than `update` did; when one of seven fixed cases did not run or reports another number of steps than the one written down; when a cycle reports more steps, words or limbs than its proved limit, or a stop more steps or words; on **any request during** `sample`, `jerk`, `duration`, `sample_cycle`,
 `ended`, an `update` that follows, before or after a protective stop, or a cycle that follows of the loop for
 several joints (three joints with the request of the case, on motions of their own and as a group); and when **no
 counted cycle reported an exact number** in `update` that follows, in `update` after a stop, in `sample_cycle`, or in
@@ -713,7 +718,7 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `check_axes` | none | one loop of at most 20 over the rules for each joint |
 | `shortest_times` | per joint 1 on exact numbers (88; at most 100 proved, by the contract of the search), for the time rounded toward zero | `check_axes`, then a loop over the joints |
 | `controller`, `set_cycle`, `release`, `halt` | none | none |
-| `update` that follows | `sample`, `ended` and `jerk` of `outside_joints::clock`. **Proved: at most 600 words for the state, with results of at most 259 limbs, or 336 for a motion with a minimum duration or in whole cycles**, reported by `follow_counted`. For such a motion the state takes at most 300 words after a way back, and `jerk` has one more search, to round it (none on the way back): at most 100 words, proved for the search and not counted by `follow_counted`. So a cycle tries at most 600 words in all, by reading the code. For the other motions `jerk` has no search. The time in the answer has no search, before a change of the cycle time and after it: one product, or one conversion of 128 bits and one product | as those two, and the exact phase lengths of `jerk` in every cycle, **at most 1,168,340 steps in all, or 2,625,235 for a motion with a minimum duration or in whole cycles, and with a way back at most 93,000 more, proved**; nothing allocates |
+| `update` that follows | `sample`, `ended` and `jerk` of `outside_joints::clock`. **Proved: at most 600 words for the state, with results of at most 259 limbs, or 336 for a motion with a minimum duration or in whole cycles**, reported by `follow_counted`. For such a motion the state takes at most 300 words after a way back, and `jerk` has one more search, to round it (none on the way back): at most 100 words, proved for the search and not counted by `follow_counted`. So a cycle tries at most 600 words in all, by reading the code. For the other motions `jerk` has no search. The time in the answer has no search, before a change of the cycle time and after it: one product, or one conversion of 128 bits and one product | as those two, and the exact phase lengths of `jerk` in every cycle, **at most 1,168,340 steps in all, or 2,675,235 for a motion with a minimum duration or in whole cycles, and with a way back at most 93,000 more, proved**; nothing allocates |
 | `update_timed` | as `update`; when it plans with a timing, `plan_joints` for a group of one | as those |
 | `update` that plans | as `plan`, then as above | |
 | `protective_stop` | as `stop` | |
