@@ -1,0 +1,394 @@
+-- A row that passes the exact test of fixed_duration_general for limits per direction (`fits` in its specs/Directional.antt) keeps its limits at
+-- every instant, and ends as the test says. The test names only where phases meet and where the speed turns.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, List, [], ℕ, ⊤, cond, eqb, false, true, inl, inr, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.fixed_duration_general.specs.Directional use bounded, fits, levels, ordered, paced, spare as left_of, timed, turns, walk, within as near
+from Rattle.fixed_duration_general.specs.Rows use Row
+from Rattle.fixed_duration_general.specs.Solve use covered, State, step
+from Rattle.position_jerk_general.specs.Model use also, either
+from Rattle.position_jerk_general.specs.Lemmas.Radical use both_true, one_true
+from Rattle.shared_motion.crate.proofs.Track use Boxed, final, Track, Turning
+from Rattle.shared_motion.crate.proofs.Walk use within
+from Rattle.shared_motion.specs use Between, Phase, State3, advance, lengths, ramps, sign, value
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from native.Rat use ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev J : ℚ
+J = 1 // 1
+
+-- The state of the program and that of the test: twice the speed, and the position from a start of its own.
+abbrev pub Tied : ℚ → State3 → State → Type 0
+Tied o x y = (x.0 ≡ y.2) × ((2 // 1) ⊠ x.1 ≡ y.1) × (x.2 ≡ o ⊞ y.0)
+
+both-steps : (o k l : ℚ) (x : State3) (y : State) → Tied o x y → Tied o (advance k l x) (step k l y)
+unfolding step
+both-steps o k l x y h =
+    (ap (λ a. a ⊞ k ⊠ l) h.0,
+     (ring (reify atom) (unfold alike in tt) ∙ ap (λ g. g ⊞ (2 // 1) ⊠ x.0 ⊠ l ⊞ k ⊠ (l ⊠ l)) h.1 ∙ ap (λ a. y.1 ⊞ (2 // 1) ⊠ a ⊠ l ⊞ k ⊠ (l ⊠ l)) h.0),
+     (ring (reify atom) (unfold alike in tt)
+      ∙ ap (λ g. x.2 ⊞ ((3 // 1) ⊠ l ⊠ g ⊞ (3 // 1) ⊠ x.0 ⊠ (l ⊠ l) ⊞ k ⊠ (l ⊠ l ⊠ l))) h.1
+      ∙ ap (λ a. x.2 ⊞ ((3 // 1) ⊠ l ⊠ y.1 ⊞ (3 // 1) ⊠ a ⊠ (l ⊠ l) ⊞ k ⊠ (l ⊠ l ⊠ l))) h.0
+      ∙ ap (λ z. z ⊞ ((3 // 1) ⊠ l ⊠ y.1 ⊞ (3 // 1) ⊠ y.2 ⊠ (l ⊠ l) ⊞ k ⊠ (l ⊠ l ⊠ l))) h.2
+      ∙ ring (reify atom) (unfold alike in tt)))
+
+-- The fall in one part or in two.
+one-fall : (P Z : ℚ) (y : State) → step (qneg J) Z (step Q0 Q0 (step (qneg J) P y)) ≡ step (qneg J) (P ⊞ Z) y
+unfolding step
+one-fall P Z y =
+    let a : (step (qneg J) Z (step Q0 Q0 (step (qneg J) P y))).0 ≡ (step (qneg J) (P ⊞ Z) y).0 = ring (reify atom) (unfold alike in tt) in
+    let b : (step (qneg J) Z (step Q0 Q0 (step (qneg J) P y))).1 ≡ (step (qneg J) (P ⊞ Z) y).1 = ring (reify atom) (unfold alike in tt) in
+    let c : (step (qneg J) Z (step Q0 Q0 (step (qneg J) P y))).2 ≡ (step (qneg J) (P ⊞ Z) y).2 = ring (reify atom) (unfold alike in tt) in
+    λ r. (a r, b r, c r)
+
+mod _ (al ah vl vh : ℚ) where
+
+  abbrev pub Paced : ℚ → Type 0
+  Paced = Between ((2 // 1) ⊠ vl) ((2 // 1) ⊠ vh)
+
+  box : (o : ℚ) (x : State3) (y : State) (a : ℚ) → Tied o x y → y.2 ≡ a → Between al ah a → Paced y.1 → Boxed al ah vl vh x
+  box o x y a h e ha hv =
+      (subst (Between al ah) (sym (h.0 ∙ e)) ha,
+       (let v = subst Paced (sym h.1) hv in (lin v.0 (reify atom) unfold follows in tt, lin v.1 (reify atom) unfold follows in tt)))
+
+  rise-turn : (o : ℚ) (x : State3) (y : State) (b l : ℚ) → Tied o x y → y.2 ≡ b → (Q0 ≼ b) ⊎ ((b ⊞ l ≼ Q0) ⊎ Paced (y.1 ⊟ b ⊠ b)) → Turning vl vh 1 l x
+  rise-turn o x y b l h e turn =
+      let a : x.0 ≡ b = h.0 ∙ e in
+      subst (λ a. (Q0 ≼ a) ⊎ ((a ⊞ l ≼ Q0) ⊎ (vl ≼ x.1 ⊟ (1 // (2 ^ 1)) ⊠ (a ⊠ a)))) (sym a) (elim turn [
+        | inl u ↦ inl u
+        | inr rest ↦ elim rest [
+            | inl d ↦ inr (inl d)
+            | inr v ↦ inr (inr (lin (subst (λ g. Paced (g ⊟ b ⊠ b)) (sym h.1) v).0 (reify atom) unfold follows in tt))
+          ]
+      ])
+
+  drop-turn : (o : ℚ) (x : State3) (y : State) (p l : ℚ) → Tied o x y → y.2 ≡ p → (p ≼ Q0) ⊎ ((Q0 ≼ p ⊟ l) ⊎ Paced (y.1 ⊞ p ⊠ p)) → Turning vl vh 2 l x
+  drop-turn o x y p l h e turn =
+      let a : x.0 ≡ p = h.0 ∙ e in
+      subst (λ a. (a ≼ Q0) ⊎ ((Q0 ≼ a ⊟ l) ⊎ (x.1 ⊞ (1 // (2 ^ 1)) ⊠ (a ⊠ a) ≼ vh))) (sym a) (elim turn [
+        | inl u ↦ inl u
+        | inr rest ↦ elim rest [
+            | inl d ↦ inr (inl d)
+            | inr v ↦ inr (inr (lin (subst (λ g. Paced (g ⊞ p ⊠ p)) (sym h.1) v).1 (reify atom) unfold follows in tt))
+          ]
+      ])
+
+  -- What the test says of the numbers of a row: the lengths, the accelerations, and the speeds at the switches and where they turn.
+  mod _ (o P Z b f : ℚ) (x : State3) (g : ℚ) (tied : Tied o x (Q0, g, b))
+      (up : b ≼ P) (down : qneg f ≼ Z) (fall : Q0 ≼ P ⊞ Z) (Pa : P ≼ ah) (Za : al ≼ qneg Z) (ba : Between al ah b) (fa : Between al ah f) (gv : Paced g)
+      (first : (Q0 ≼ b) ⊎ ((P ≼ Q0) ⊎ Paced (g ⊟ b ⊠ b))) where
+
+    Pb : Between al ah P
+    Pb = (lin (ba.0 & up) (reify atom) unfold follows in tt, Pa)
+    Zb : Between al ah (qneg Z)
+    Zb = (Za, lin (fa.1 & down) (reify atom) unfold follows in tt)
+
+    abbrev y0 : State
+    y0 = (Q0, g, b)
+
+    begin : Boxed al ah vl vh x
+    begin = box o x y0 b tied refl ba gv
+
+    first-turn : Turning vl vh 1 (P ⊟ b) x
+    first-turn = rise-turn o x y0 b (P ⊟ b) tied refl (elim first [
+        | inl u ↦ inl u
+        | inr rest ↦ elim rest [
+            | inl d ↦ inr (inl (lin d (reify atom) unfold follows in tt))
+            | inr v ↦ inr (inr v)
+          ]
+      ])
+
+    abbrev y1 : State
+    y1 = step J (P ⊟ b) y0
+    a1 : y1.2 ≡ P
+    unfolding step
+    a1 = ring (reify atom) (unfold alike in tt)
+
+    held : (R : ℚ) (y : State) (a : ℚ) → y.2 ≡ a → (step Q0 R y).2 ≡ a
+    unfolding step
+    held R y a e = ring (reify atom) (unfold alike in tt) ∙ e
+
+    fallen : (l a : ℚ) (y : State) → y.2 ≡ a → (step (qneg J) l y).2 ≡ a ⊟ l
+    unfolding step
+    fallen l a y e = ring (reify atom) (unfold alike in tt) ∙ ap (λ z. z ⊟ l) e
+
+    risen : (l a : ℚ) (y : State) → y.2 ≡ a → (step J l y).2 ≡ a ⊞ l
+    unfolding step
+    risen l a y e = ring (reify atom) (unfold alike in tt) ∙ ap (λ z. z ⊞ l) e
+
+    -- Twice the speed where a fall from p has brought the acceleration to 0.
+    top-of : (p : ℚ) (y : State) → y.2 ≡ p → (step (qneg J) p y).1 ≡ y.1 ⊞ p ⊠ p
+    unfolding step
+    top-of p y e = ap (λ a. y.1 ⊞ (2 // 1) ⊠ a ⊠ p ⊞ qneg J ⊠ (p ⊠ p)) e ∙ ring (reify atom) (unfold alike in tt)
+
+    last-turn : (o : ℚ) (x : State3) (y : State) → Tied o x y → y.2 ≡ qneg Z → (Z ≼ Q0) ⊎ ((f ≼ Q0) ⊎ Paced (y.1 ⊟ Z ⊠ Z)) → Turning vl vh 1 (Z ⊞ f) x
+    last-turn o x y t e turn = rise-turn o x y (qneg Z) (Z ⊞ f) t e (elim turn [
+        | inl u ↦ inl (lin u (reify atom) unfold follows in tt)
+        | inr rest ↦ elim rest [
+            | inl d ↦ inr (inl (lin d (reify atom) unfold follows in tt))
+            | inr v ↦ inr (inr (lin v.0 (reify atom) unfold follows in tt, lin v.1 (reify atom) unfold follows in tt))
+          ]
+      ])
+
+    -- The row with one hold beside the fall at each side of it.
+    mod _ (R K : ℚ) (R0 : Q0 ≼ R) (K0 : Q0 ≼ K) where
+      abbrev y2 : State
+      y2 = step Q0 R y1
+      abbrev y5 : State
+      y5 = step (qneg J) (P ⊞ Z) y2
+      abbrev y6 : State
+      y6 = step Q0 K y5
+      abbrev y7 : State
+      y7 = step J (Z ⊞ f) y6
+
+      abbrev five : List Phase
+      five = (P ⊟ b, 1) ∷ (R, 0) ∷ (P ⊞ Z, 2) ∷ (K, 0) ∷ (Z ⊞ f, 1) ∷ []
+
+      turned-row : Paced y1.1 → Paced y2.1 → Paced y5.1 → Paced y6.1 → Paced y7.1 → (P ≼ Q0) ⊎ ((Z ≼ Q0) ⊎ Paced (step (qneg J) P y2).1)
+          → (Z ≼ Q0) ⊎ ((f ≼ Q0) ⊎ Paced (y6.1 ⊟ Z ⊠ Z)) → Track al ah vl vh five x × Tied o (final five x) y7 × (y7.2 ≡ f)
+      turned-row v1 v2 v5 v6 v7 peak last =
+          let t1 = both-steps o J (P ⊟ b) x y0 tied in
+          let t2 = both-steps o Q0 R _ y1 t1 in
+          let t5 = both-steps o (qneg J) (P ⊞ Z) _ y2 t2 in
+          let t6 = both-steps o Q0 K _ y5 t5 in
+          let t7 = both-steps o J (Z ⊞ f) _ y6 t6 in
+          let a2 : y2.2 ≡ P = held R y1 P a1 in
+          let a5 : y5.2 ≡ qneg Z = fallen (P ⊞ Z) P y2 a2 ∙ ring (reify atom) (unfold alike in tt) in
+          let a6 : y6.2 ≡ qneg Z = held K y5 (qneg Z) a5 in
+          let a7 : y7.2 ≡ f = risen (Z ⊞ f) (qneg Z) y6 a6 ∙ ring (reify atom) (unfold alike in tt) in
+          let mid = drop-turn o _ y2 P (P ⊞ Z) t2 a2 (elim peak [
+              | inl u ↦ inl u
+              | inr rest ↦ elim rest [
+                  | inl d ↦ inr (inl (lin d (reify atom) unfold follows in tt))
+                  | inr v ↦ inr (inr (subst Paced (top-of P y2 a2) v))
+                ]
+            ]) in
+          ((lin up (reify atom) unfold follows in tt, begin, first-turn,
+            (R0, box o _ y1 P t1 a1 Pb v1, tt,
+             (fall, box o _ y2 P t2 a2 Pb v2, mid,
+              (K0, box o _ y5 (qneg Z) t5 a5 Zb v5, tt,
+               (lin down (reify atom) unfold follows in tt, box o _ y6 (qneg Z) t6 a6 Zb v6, last-turn o _ y6 t6 a6 last,
+                box o _ y7 f t7 a7 fa v7))))), t7, a7)
+
+    -- The row with a cruise at the acceleration 0 between the two parts of the fall.
+    mod _ (H L K : ℚ) (H0 : Q0 ≼ H) (L0 : Q0 ≼ L) (K0 : Q0 ≼ K) (P0 : Q0 ≼ P) (Z0 : Q0 ≼ Z) where
+      abbrev z2 : State
+      z2 = step Q0 H y1
+      abbrev z3 : State
+      z3 = step (qneg J) P z2
+      abbrev z4 : State
+      z4 = step Q0 L z3
+      abbrev z5 : State
+      z5 = step (qneg J) Z z4
+      abbrev z6 : State
+      z6 = step Q0 K z5
+      abbrev z7 : State
+      z7 = step J (Z ⊞ f) z6
+
+      abbrev seven : List Phase
+      seven = (P ⊟ b, 1) ∷ (H, 0) ∷ (P, 2) ∷ (L, 0) ∷ (Z, 2) ∷ (K, 0) ∷ (Z ⊞ f, 1) ∷ []
+
+      zb : Between al ah Q0
+      zb = (lin (Za & Z0) (reify atom) unfold follows in tt, lin (Pa & P0) (reify atom) unfold follows in tt)
+
+      -- A cruise keeps the speed.
+      kept-speed : (l : ℚ) (y : State) → y.2 ≡ Q0 → (step Q0 l y).1 ≡ y.1
+      unfolding step
+      kept-speed l y e = ap (λ a. y.1 ⊞ (2 // 1) ⊠ a ⊠ l ⊞ Q0 ⊠ (l ⊠ l)) e ∙ ring (reify atom) (unfold alike in tt)
+
+      fall-speed : (l : ℚ) (y : State) → y.2 ≡ Q0 → (step (qneg J) l y).1 ≡ y.1 ⊟ l ⊠ l
+      unfolding step
+      fall-speed l y e = ap (λ a. y.1 ⊞ (2 // 1) ⊠ a ⊠ l ⊞ qneg J ⊠ (l ⊠ l)) e ∙ ring (reify atom) (unfold alike in tt)
+
+      cruised-row : Paced y1.1 → Paced z2.1 → Paced z5.1 → Paced z6.1 → Paced z7.1 → (P ≼ Q0) ⊎ ((Z ≼ Q0) ⊎ Paced z3.1)
+          → (Z ≼ Q0) ⊎ ((f ≼ Q0) ⊎ Paced (z6.1 ⊟ Z ⊠ Z)) → Track al ah vl vh seven x × Tied o (final seven x) z7 × (z7.2 ≡ f)
+      cruised-row v1 v2 v5 v6 v7 peak last =
+          let t1 = both-steps o J (P ⊟ b) x y0 tied in
+          let t2 = both-steps o Q0 H _ y1 t1 in
+          let t3 = both-steps o (qneg J) P _ z2 t2 in
+          let t4 = both-steps o Q0 L _ z3 t3 in
+          let t5 = both-steps o (qneg J) Z _ z4 t4 in
+          let t6 = both-steps o Q0 K _ z5 t5 in
+          let t7 = both-steps o J (Z ⊞ f) _ z6 t6 in
+          let a2 : z2.2 ≡ P = held H y1 P a1 in
+          let a3 : z3.2 ≡ Q0 = fallen P P z2 a2 ∙ ring (reify atom) (unfold alike in tt) in
+          let a4 : z4.2 ≡ Q0 = held L z3 Q0 a3 in
+          let a5 : z5.2 ≡ qneg Z = fallen Z Q0 z4 a4 ∙ ring (reify atom) (unfold alike in tt) in
+          let a6 : z6.2 ≡ qneg Z = held K z5 (qneg Z) a5 in
+          let a7 : z7.2 ≡ f = risen (Z ⊞ f) (qneg Z) z6 a6 ∙ ring (reify atom) (unfold alike in tt) in
+          let s4 = kept-speed L z3 a3 in
+          let v3 : Paced z3.1 = elim peak [
+              | inl u ↦
+                let e : P ≡ Q0 = ≤_antisymm _ _ u P0 in
+                subst Paced (sym (top-of P z2 a2 ∙ ap (λ q. z2.1 ⊞ q ⊠ q) e ∙ ring (reify atom) (unfold alike in tt))) v2
+              | inr rest ↦ elim rest [
+                  | inl d ↦
+                    let e : Z ≡ Q0 = ≤_antisymm _ _ d Z0 in
+                    subst Paced (fall-speed Z z4 a4 ∙ ap (λ q. z4.1 ⊟ q ⊠ q) e ∙ ring (reify atom) (unfold alike in tt) ∙ s4) v5
+                  | inr v ↦ v
+                ]
+            ] in
+          ((lin up (reify atom) unfold follows in tt, begin, first-turn,
+            (H0, box o _ y1 P t1 a1 Pb v1, tt,
+             (P0, box o _ z2 P t2 a2 Pb v2, drop-turn o _ z2 P P t2 a2 (inr (inl (lin tt (reify atom) unfold follows in tt))),
+              (L0, box o _ z3 Q0 t3 a3 zb v3, tt,
+               (Z0, box o _ z4 Q0 t4 a4 zb (subst Paced (sym s4) v3), drop-turn o _ z4 Q0 Z t4 a4 (inl (lin tt (reify atom) unfold follows in tt)),
+                (K0, box o _ z5 (qneg Z) t5 a5 Zb v5, tt,
+                 (lin down (reify atom) unfold follows in tt, box o _ z6 (qneg Z) t6 a6 Zb v6, last-turn o _ z6 t6 a6 last,
+                  box o _ z7 f t7 a7 fa v7))))))), t7, a7)
+
+-- ---- From the test
+
+-- There are three kinds of rows.
+unknown : (n p z h k : ℕ) → ordered (suc (suc (suc n)), p, z, h, k) ≡ false
+unfolding ordered
+unknown n p z h k = grind
+
+-- What the row has: the limits at every instant, its length, and its end.
+abbrev pub Row-kept : (al ah vl vh : ℚ) → Row → (b f e g w tol o : ℚ) → State3 → Type 0
+Row-kept al ah vl vh (n, p, z, h, k) b f e g w tol o x =
+    let ps = ramps false n (value p) (value z) (value h) (value k) b f e in
+    let end = final ps x in
+    ((n ≡ 0) ⊎ (n ≡ 1) ⊎ (n ≡ 2)) × Track al ah vl vh ps x × (lengths ps ≡ e) × (end.0 ≡ f)
+    × Between (qneg tol) tol ((2 // 1) ⊠ end.1 ⊟ w) × (end.2 ≡ o ⊞ covered (n, p, z, h, k) e g b f)
+
+-- A speed limit upwards or downwards, given by its size, with what the test allows beyond it.
+abbrev pub top : ℚ → ℚ
+top hi = hi ⊞ (1 // (2 ^ 43)) ⊠ hi
+
+abbrev pub bottom : ℚ → ℚ
+bottom lo = qneg (lo ⊞ (1 // (2 ^ 43)) ⊠ lo)
+
+mod _ (al ah a a' hi lo : ℚ) (a-in : a ≼ ah) (a'-in : al ≼ qneg a') where
+
+  abbrev P43 : ℚ → Type 0
+  P43 = Between ((2 // 1) ⊠ bottom lo) ((2 // 1) ⊠ top hi)
+
+  pace : (g : ℚ) → paced g hi lo ≡ true → P43 g
+  unfolding paced
+  pace g e =
+      let t = both_true _ _ e in
+      (lin (within _ _ t.1) (reify atom) unfold follows in tt, lin (within _ _ t.0) (reify atom) unfold follows in tt)
+
+  -- Two comparisons with 0, or a speed within the limits.
+  third : (u u' v v' g : ℚ) → either (leb u u') (either (leb v v') (paced g hi lo)) ≡ true → (u ≼ u') ⊎ ((v ≼ v') ⊎ P43 g)
+  third u u' v v' g e = elim (one_true _ _ e) [
+      | inl t ↦ inl (within u u' t)
+      | inr r ↦ elim (one_true _ _ r.1) [ | inl t ↦ inr (inl (within v v' t)) | inr q ↦ inr (inr (pace g q.1)) ]
+    ]
+
+  mod _ (b f g w e tol o : ℚ) (x : State3) (tied : Tied o x (Q0, g, b)) (ba : Between al ah b) (fa : Between al ah f) (gv : P43 g) where
+
+    -- What the test says, one answer after another.
+    abbrev Parts : Row → Type 0
+    Parts r =
+        let left = left_of r b f e in
+        let s = walk r left g b f in
+        (ordered r ≡ true) × (timed r left b f ≡ true) × (bounded r a a' ≡ true)
+        × (P43 s.0 × P43 s.1 × P43 s.3 × P43 s.4 × P43 s.5) × (turns r b f g s.2 s.4 hi lo ≡ true) × Between (qneg tol) tol (s.5 ⊟ w)
+
+    parts : (r : Row) → fits r b f a a' g w hi lo e tol ≡ true → Parts r
+    unfolding fits levels near
+    parts r t =
+        let one = both_true _ _ t in
+        let two = both_true _ _ one.1 in
+        let three = both_true _ _ two.1 in
+        let four = both_true _ _ three.1 in
+        let five' = both_true _ _ four.1 in
+        let l1 = both_true _ _ four.0 in
+        let l2 = both_true _ _ l1.1 in
+        let l3 = both_true _ _ l2.1 in
+        let l4 = both_true _ _ l3.1 in
+        let end = both_true _ _ five'.1 in
+        (one.0, two.0, three.0, (pace _ l1.0, pace _ l2.0, pace _ l3.0, pace _ l4.0, pace _ l4.1), five'.0,
+         (lin (within _ _ end.1) (reify atom) unfold follows in tt, within _ _ end.0))
+
+    abbrev Lengths : Row → ℚ → Type 0
+    Lengths (n, p, z, h, k) left =
+        (Q0 ≼ left) × (Q0 ≼ value h) × (Q0 ≼ value k) × (b ≼ value p) × (qneg f ≼ value z) × (Q0 ≼ value p ⊞ value z)
+
+    lengths-of : (r : Row) (left : ℚ) → timed r left b f ≡ true → Lengths r left
+    unfolding timed
+    lengths-of (n, p, z, h, k) left t =
+        let one = both_true _ _ t in
+        let two = both_true _ _ one.1 in
+        let three = both_true _ _ two.1 in
+        let four = both_true _ _ three.1 in
+        let five' = both_true _ _ four.1 in
+        (within _ _ one.0, within _ _ two.0, within _ _ three.0, within _ _ four.0, within _ _ five'.0, within _ _ five'.1)
+
+    high-of : (n p z h k : ℕ) → bounded (n, p, z, h, k) a a' ≡ true → (value p ≼ ah) × (al ≼ qneg (value z))
+    unfolding bounded
+    high-of n p z h k t =
+        let c = both_true _ _ t in
+        (lin (within _ _ c.0 & a-in) (reify atom) unfold follows in tt, lin (within _ _ c.1 & a'-in) (reify atom) unfold follows in tt)
+
+    abbrev Turns : (p z g3 g6 : ℚ) → Type 0
+    Turns p z g3 g6 =
+        ((p ≼ Q0) ⊎ ((z ≼ Q0) ⊎ P43 g3)) × ((Q0 ≼ b) ⊎ ((p ≼ Q0) ⊎ P43 (g ⊟ b ⊠ b))) × ((z ≼ Q0) ⊎ ((f ≼ Q0) ⊎ P43 (g6 ⊟ z ⊠ z)))
+
+    turns-of : (n p z h k : ℕ) (g3 g6 : ℚ) → turns (n, p, z, h, k) b f g g3 g6 hi lo ≡ true → Turns (value p) (value z) g3 g6
+    unfolding turns
+    turns-of n p z h k g3 g6 t =
+        let one = both_true _ _ t in
+        let two = both_true _ _ one.1 in
+        (third _ _ _ _ _ one.0, third _ _ _ _ _ two.0, third _ _ _ _ _ two.1)
+
+    shape : (r : Row) → Parts r → Row-kept al ah (bottom lo) (top hi) r b f e g w tol o x
+    unfolding ordered walk left_of covered
+    shape (zero, p, z, h, k) q =
+        let l = lengths-of (zero, p, z, h, k) _ q.1 in
+        let c = high-of _ p z h k q.2 in
+        let u = turns-of _ p z h k _ _ q.4 in
+        let P = value p in
+        let Z = value z in
+        let left = left_of (zero, p, z, h, k) b f e in
+        let R = left in
+        let K = value k in
+        let same = one-fall P Z (step Q0 R (step J (P ⊟ b) (Q0, g, b))) in
+        let whole = ap (λ y. step J (Z ⊞ f) (step Q0 K y)) same in
+        let r = turned-row al ah (bottom lo) (top hi) o P Z b f x g tied l.3 l.4 l.5 c.0 c.1 ba fa gv u.1 R K l.0 l.2
+             q.3.0 q.3.1 (subst (λ y. P43 y.1) same q.3.2) (subst (λ y. P43 (step Q0 K y).1) same q.3.3)
+             (subst (λ y. P43 y.1) whole q.3.4) u.0
+             (subst (λ y. (Z ≼ Q0) ⊎ ((f ≼ Q0) ⊎ P43 ((step Q0 K y).1 ⊟ Z ⊠ Z))) same u.2) in
+        let none : value h ≡ Q0 = ≤_antisymm _ _ (within _ _ q.0) l.1 in
+        let long : lengths (five al ah (bottom lo) (top hi) o P Z b f x g tied l.3 l.4 l.5 c.0 c.1 ba fa gv u.1 R K l.0 l.2) ≡ e ⊟ value h = ring (reify atom) (unfold alike in tt) in
+        (inl refl, r.0, long ∙ ap (λ y. e ⊟ y) none ∙ ring (reify atom) (unfold alike in tt), r.1.0 ∙ r.2,
+         subst (λ y. Between (qneg tol) tol (y ⊟ w)) (ap (λ y. y.1) whole ∙ sym r.1.1) q.5, r.1.2 ∙ ap (λ y. o ⊞ y.0) (sym whole))
+    shape (suc zero, p, z, h, k) q =
+        let l = lengths-of (suc zero, p, z, h, k) _ q.1 in
+        let c = high-of _ p z h k q.2 in
+        let u = turns-of _ p z h k _ _ q.4 in
+        let o0 = both_true _ _ q.0 in
+        let P = value p in
+        let Z = value z in
+        let left = left_of (suc zero, p, z, h, k) b f e in
+        let r = cruised-row al ah (bottom lo) (top hi) o P Z b f x g tied l.3 l.4 l.5 c.0 c.1 ba fa gv u.1 (value h) left (value k) l.1 l.0 l.2
+             (within _ _ o0.0) (within _ _ o0.1) q.3.0 q.3.1 q.3.2 q.3.3 q.3.4 u.0 u.2 in
+        (inr (inl refl), r.0, ring (reify atom) (unfold alike in tt), r.1.0 ∙ r.2,
+         subst (λ y. Between (qneg tol) tol (y ⊟ w)) (sym r.1.1) q.5, r.1.2)
+    shape (suc (suc zero), p, z, h, k) q =
+        let l = lengths-of (suc (suc zero), p, z, h, k) _ q.1 in
+        let c = high-of _ p z h k q.2 in
+        let u = turns-of _ p z h k _ _ q.4 in
+        let P = value p in
+        let Z = value z in
+        let left = left_of (suc (suc zero), p, z, h, k) b f e in
+        let R = value h in
+        let K = left in
+        let same = one-fall P Z (step Q0 R (step J (P ⊟ b) (Q0, g, b))) in
+        let whole = ap (λ y. step J (Z ⊞ f) (step Q0 K y)) same in
+        let r = turned-row al ah (bottom lo) (top hi) o P Z b f x g tied l.3 l.4 l.5 c.0 c.1 ba fa gv u.1 R K l.1 l.0
+             q.3.0 q.3.1 (subst (λ y. P43 y.1) same q.3.2) (subst (λ y. P43 (step Q0 K y).1) same q.3.3)
+             (subst (λ y. P43 y.1) whole q.3.4) u.0
+             (subst (λ y. (Z ≼ Q0) ⊎ ((f ≼ Q0) ⊎ P43 ((step Q0 K y).1 ⊟ Z ⊠ Z))) same u.2) in
+        let none : value k ≡ Q0 = ≤_antisymm _ _ (within _ _ q.0) l.2 in
+        let long : lengths (five al ah (bottom lo) (top hi) o P Z b f x g tied l.3 l.4 l.5 c.0 c.1 ba fa gv u.1 R K l.1 l.0) ≡ e ⊟ value k = ring (reify atom) (unfold alike in tt) in
+        (inr (inr refl), r.0, long ∙ ap (λ y. e ⊟ y) none ∙ ring (reify atom) (unfold alike in tt), r.1.0 ∙ r.2,
+         subst (λ y. Between (qneg tol) tol (y ⊟ w)) (ap (λ y. y.1) whole ∙ sym r.1.1) q.5, r.1.2 ∙ ap (λ y. o ⊞ y.0) (sym whole))
+    shape (suc (suc (suc n)), p, z, h, k) q = absurd (false≢true (sym (unknown n p z h k) ∙ q.0))
+
+    pub tested : (r : Row) → fits r b f a a' g w hi lo e tol ≡ true → Row-kept al ah (bottom lo) (top hi) r b f e g w tol o x
+    tested r t = shape r (parts r t)

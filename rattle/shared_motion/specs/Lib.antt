@@ -2,7 +2,7 @@ pub mod Jerk
 -- What rattle/shared_motion promises. spec/group-motion.md says the same in words.
 from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, ltb, true, ℕ, ⊤,
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, false, ltb, true, ℕ, ⊤,
     ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
 from std.Bool use not
 pub from Rattle.motion.specs use value, Finite, State3, state-is, advance, sign, signed, Toward, overflow, mag, moment
@@ -306,6 +306,10 @@ SampledCycle m k cycle (Err _) = ⊥
 abbrev pub Size : ℚ → ℚ → Type 0
 Size x b = (qneg b ≼ x) × (x ≼ b)
 
+-- lo ≤ x ≤ hi
+abbrev pub Between : ℚ → ℚ → ℚ → Type 0
+Between lo hi x = (lo ≼ x) × (x ≼ hi)
+
 -- The word of 1.
 abbrev pub ONE : ℕ
 ONE = 4607182418800017408
@@ -352,6 +356,39 @@ Blended p q t (d, u, b, w, f, v, a, j) (c, part, low, high) m =
 abbrev pub Keeps : (p t : ℕ) → J.JointV → sample-Shared → Type 0
 Keeps p t (d, u, b, w, f, v, a, j) m =
     Inside m (value a) (value v ⊞ spare v) × Stops m (value f) (value w) (spare v) (value p ⊞ value d) (off v t)
+
+-- ---- Position control with a jerk limit and a limit for each direction. In the PairV (d, u, b, w, f, lo, hi, n, p, j) the speed is in [lo, hi] and the
+-- acceleration in [n, p].
+
+-- The rows of that solver at the duration t, with all that it promises.
+abbrev pub Uneven : ℕ → J.PairV → J.RowV → Type 1
+Uneven t q found = Lift {0, 1} ((¬ (J.Even q)) × (t ≤ J.last)) × J.Mixes t q found
+
+-- The larger size of a limit downwards and one upwards.
+abbrev pub wider : (lo hi : ℕ) → ℚ
+wider lo hi = cond (leb (value hi) (qneg (value lo))) (qneg (value lo)) (value hi)
+
+-- 2⁻⁴³ of it, and what the motion may miss of its way, as `spare` and `off` for one limit.
+abbrev pub spare-of : ℚ → ℚ
+spare-of v = (1 // (2 ^ 43)) ⊠ v
+
+abbrev pub off-of : ℚ → ℕ → ℚ
+off-of v t = (2 // (2 ^ 0)) ⊠ (spare-of v ⊠ (value t ⊞ (1 // (2 ^ 1022)) ⊠ (1000002 // (2 ^ 0))))
+
+-- At every instant of the motion the acceleration is within its limits, and the speed up to 2⁻⁴³ of the limit in its direction. The end is that of a joint
+-- with one speed limit, the larger of the two.
+abbrev pub KeepsUneven : (p t : ℕ) → J.PairV → sample-Shared → Type 0
+KeepsUneven p t (d, u, b, w, f, lo, hi, n, o, j) m =
+    ((s : ℚ) → Q0 ≼ s → s ≼ whole m
+        → Between (value n) (value o) (along m s).0
+          × Between (value m.j ⊠ (value lo ⊞ spare-of (value lo))) (value m.j ⊠ (value hi ⊞ spare-of (value hi))) (along m s).1)
+    × Stops m (value f) (value w) (spare-of (wider lo hi)) (value p ⊞ value d) (off-of (wider lo hi) t)
+
+-- The words of the motion are those of a joint with one limit, whatever that is.
+abbrev pub Written-uneven : (p q t : ℕ) → J.PairV → J.RowV → sample-Shared → Type 0
+Written-uneven p q t (d, u, b, w, f, lo, hi, n, o, j) = Blended p q t (d, u, b, w, f, hi, o, j)
+
+-- ----
 
 -- The answer of fixed_duration_state for the duration t.
 abbrev pub Levels : ℕ → P.JointV → P.RowV → Type 0
