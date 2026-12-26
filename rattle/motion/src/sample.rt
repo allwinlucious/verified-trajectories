@@ -829,13 +829,78 @@ pub fn rounded(q: &D, y: &D) -> (Option<u64>, u64)
     (Some(word), found.1)
 }
 
-// Whether every word is a finite number, the row is one of the seven and the flip is 0 or 1. The
-// exact arithmetic would read the words of ∞ and NaN as numbers of size 2^1024 and more, a row past
-// 6 as row 6, and a flip past 1 as 0.
+// The sign bit: a word below it is a number that is not negative.
+const SIGN: u64 = 9223372036854775808;
+
+// Whether the number of the word x is at most that of y, for finite words.
+#[total]
+fn at_most_word(x: u64, y: u64) -> bool
+    ensures { result ≡ specs.le-words x y }
+{
+    if x < SIGN {
+        if y < SIGN { x <= y } else { x == 0 && y == SIGN }
+    } else {
+        if y < SIGN { true } else { y <= x }
+    }
+}
+
+// The word of the number of x with the other sign.
+#[total]
+fn negated(x: u64) -> u64
+    ensures { result ≡ specs.other-sign x }
+{
+    if x < SIGN { x + SIGN } else { x - SIGN }
+}
+
+// Whether the number of y is at least twice that of x, which is not negative.
+#[total]
+fn covers(y: u64, x: u64) -> bool
+    requires { x < 18437736874454810624 }
+    ensures { result ≡ specs.covers-words y x }
+{
+    // The word of -0.0 has no sign to lose. A subnormal word counts its units itself; from 2^52 on one more in the
+    // exponent's field doubles it.
+    let size = if x < SIGN { x } else { 0 };
+    let twice = if size < 4503599627370496 { size + size } else { size + 4503599627370496 };
+    at_most_word(twice, y)
+}
+
+// Whether no phase takes a negative time, read off the words: the lengths of each row are these words, their sums and
+// their differences.
+#[total]
+fn forward(tr: &Trajectory) -> bool
+    requires { specs.Finite tr.now.w0 }
+    ensures { result ≡ specs.ordered tr.now }
+{
+    if tr.row == 0 {
+        at_most_word(0, tr.w1)
+    } else if tr.row == 1 || tr.row == 2 {
+        at_most_word(0, tr.w0) && at_most_word(0, tr.w1) && at_most_word(0, tr.w2)
+    } else if tr.row == 3 {
+        let a = if tr.flip == 1 { negated(tr.a0) } else { tr.a0 };
+        let f = if tr.flip == 1 { negated(tr.af) } else { tr.af };
+        if !at_most_word(a, tr.w0) || !at_most_word(0, tr.w2) || !at_most_word(0, tr.w3) {
+            false
+        } else if at_most_word(tr.w4, 0) {
+            at_most_word(negated(tr.w1), tr.w0) && at_most_word(negated(f), tr.w1)
+        } else {
+            at_most_word(0, tr.w0) && at_most_word(0, tr.w4) && at_most_word(0, tr.w1) && at_most_word(negated(f), tr.w1)
+        }
+    } else if tr.row == 4 {
+        at_most_word(0, tr.w0) && at_most_word(0, tr.w1) && at_most_word(0, tr.w2) && at_most_word(0, tr.w3)
+            && at_most_word(0, tr.w4)
+    } else {
+        at_most_word(0, tr.w0) && covers(tr.w1, tr.w0)
+    }
+}
+
+// Whether every word is a finite number, the row is one of the seven, the flip is 0 or 1 and, under a positive jerk,
+// no phase takes a negative time. The exact arithmetic would read the words of ∞ and NaN as numbers of size 2^1024 and
+// more, a row past 6 as row 6, a flip past 1 as 0, and a negative length as a motion that runs backward.
 #[total]
 pub fn wellformed(tr: &Trajectory) -> bool
-    ensures { result ≡ true → specs.Wellformed tr.now }
-    ensures back { result ≡ false → ¬ (specs.Wellformed tr.now) }
+    ensures { result ≡ true → specs.Proper tr.now }
+    ensures back { result ≡ false → ¬ (specs.Proper tr.now) }
 {
     if tr.row > 6 {
         return false;
@@ -879,7 +944,10 @@ pub fn wellformed(tr: &Trajectory) -> bool
     if !finite(tr.w3) {
         return false;
     }
-    finite(tr.w4)
+    if !finite(tr.w4) {
+        return false;
+    }
+    tr.j == 0 || tr.j >= SIGN || forward(tr)
 }
 
 // The work of `sample`, and the number of words that its searches try: three searches on enclosures and, where

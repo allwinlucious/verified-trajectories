@@ -71,8 +71,10 @@ the absolute part of that bound went from `4·2⁻¹⁰⁷⁴ s` to `2⁻¹⁰�
   only for a `t` that is negative or not finite, words that are not a trajectory, or a value too large for
   binary64. `duration` returns the exact sum of the phase lengths, rounded toward zero, or an error for words that
   are not a trajectory or a sum too large for binary64. Words are **not a trajectory** when one of the thirteen is
-  `∞` or NaN, the row is not one of the seven, `flip` is not 0 or 1, or the jerk `j` is not positive
-  (`specs.Wellformed`, `specs.Scale`).
+  `∞` or NaN, the row is not one of the seven, `flip` is not 0 or 1, the jerk `j` is not positive, or a phase takes a
+  negative time (`specs.Proper`, `specs.Scale`). `jerk` and every other function that reads a trajectory refuses the same words.
+  (Until 2026-12-26 `sample`, `duration` and `jerk` accepted a negative phase, which the questions about a motion refused, so
+  words that one function read were no motion to another, and a duration could be negative.)
   Every trajectory that `plan` returns is one (part of `specs.Safe`). Since 2026-12-24 `specs.Safe` also says that no phase
   of it takes a negative time and that it takes at most `7001 s`: other crates need both, and only the proofs had them. Until 2026-12-24 only the jerk was checked:
   the exact arithmetic reads the word of `∞` as `2¹⁰²⁴` and a NaN as more, and a row past 6 as row 6, so forged
@@ -194,9 +196,6 @@ is proved for the rounded distances, not for the exact ones. The C function take
   is; `check` gives the reason (*Reasons, jerk and own times* below). `extrema` and the first time at a position are in
   `rattle/queries` only (*Questions about a planned motion*).
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
-- **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
-  trajectory's words. `plan` never returns a negative one (`Forward` in `specs.Always`), but with words changed by hand the exact sum, and so
-  `duration`, can be negative.
 
 ## Reasons, jerk and own times
 
@@ -491,7 +490,7 @@ it returns `ErrorInvalidInput` instead.
   state is returned exactly.
 - For `0 < t < T`: the motion of the trajectory at `t`, within an error bound (guarantee 6). With `j_max = +∞`, the
   acceleration at a boundary between phases is that of the first phase of positive length at or after the boundary;
-  zero-duration phases are skipped.
+  zero-duration phases are skipped. A joint of a group follows the same two rules ([group-motion.md](group-motion.md#what-is-promised)).
 - For `t > 0` and `t ≥ T`: the **exact target state** at `T`, continued at constant acceleration with `s = t − T`:
   `a = af` (`0` when `j_max = +∞`), `v = vf + af s`, and `p = pf + vf s + af s²/2` in position control, or
   `p = p_end + vf s + af s²/2` in velocity control, where `p_end` is the exact position of the motion at `T`. So a
@@ -617,8 +616,8 @@ contract differs from the text above and from *What a calculation reports* in th
   negative or not finite, or a **time** to answer that is too large for binary64. For `extrema` that is the first time of
   the least or of the greatest position, so all its times are too large. (Until 2026-12-24 one
   such time was enough: a motion that rests at its extremum from `0` to `10⁶⁰⁰` could be refused.) Words are not a motion if they are not a
-  trajectory (`specs.Wellformed`, `specs.Scale` of `rattle/motion`) or if a phase has a **negative length**. `sample`
-  accepts such forged lengths; here they are refused, since a motion that runs backward has no first time.
+  trajectory (`specs.Proper`, `specs.Scale` of `rattle/motion`), as for `sample`. That includes a phase of **negative
+  length**: a motion that runs backward has no first time.
 - **No planned motion is refused.** `plan` promises that no phase takes a negative time and that the motion takes at
   most `7001 s` (`Forward` and `Brief` in `specs.Always`; the solvers' `7000 s` plus their rounding), and from
   that it is proved that `extrema` answers for every trajectory of `plan`, and `first_time_at` for every finite
@@ -666,7 +665,7 @@ A joint of a group moves by the words of [group-motion.md](group-motion.md) (`Sh
   condition on the distance. Reason: `sample` gives exactly `pf` from `T` on. What the phases miss is bounded by what `arrange` accepts: a joint on a line may differ from the
   reference's way by `10⁻¹⁰` of its own way and by `2⁻⁵⁰` of the positions, those of the reference too. A caller cannot see the reference, so a condition on the distance could only be explained by numbers
   that the caller does not have. The same holds for `speed = vf`. `extrema` speaks of the phases alone, as for one joint.
-- **What is refused:** words that are not such a motion (`Formed`), a merged phase of negative length, rows that do not take the whole duration `T`, a number that is not one to ask about, and a time too large
+- **What is refused:** words that are not such a motion (`Formed`, as for `sample`: it includes a row with a phase of negative length), a number that is not one to ask about, and a time too large
   for binary64. No motion that `plan_joints` gives is refused.
 - **A joint that is off, stands, or was planned alone** has a `Trajectory`. `motion_extrema(Motion)` and its two sisters in `rattle/queries` take either kind. A joint that is off takes no time:
   its least and greatest position are its start, and it has no phases, although `sample` goes on from there at its acceleration. The questions are about the motion up to its end.
