@@ -71,6 +71,22 @@ is AnTT's theorem; Lean is a second formalization of the same mathematics.
 - **The compiler binary.** CI uses a prebuilt one, pinned by SHA-256
   ([`rattle.yml`](../.github/workflows/rattle.yml)). Building it yourself
   ([how](reproduce.md#the-rattle-binaries)) removes the need to trust that download.
+- **The cache of proofs, on a pull request only.** After each merge, CI proves every crate and every attack from nothing on
+  `main` and leaves Bazel's outputs in a cache. A pull request reads it: a proof is made again if one of its inputs
+  changed, and is taken from there if none did. The inputs are the crate's sources and options, the interfaces and
+  contracts below it, the checked logic, Rattle's rules and the compiler's binary; Bazel compares their SHA-256. A pull
+  request's check so rests, beyond the tools above, on the run on `main` that made the proof, on Bazel's list of a step's
+  inputs, and on GitHub's store. A run of a pull request cannot write what others read: GitHub keeps its caches apart. It
+  could write one that its own later runs read before `main`'s, so nothing is read while GitHub lists a cache of proofs from
+  anywhere but `main` ([`only_main_left_proofs.sh`](../.github/only_main_left_proofs.sh)). The workflow itself is the pull
+  request's: whoever reviews it has to read changes in `.github/`.
+  What is taken is checked as if it were new: each program needs its verdict, each library its theorem, and no crate may
+  have an unproved module or an axiom ([`rattle_proofs.sh`](../.github/rattle_proofs.sh)). A test of an attack whose
+  program did not change is not run again either.
+- **Without that cache:** each push to `main` and each run of the workflow that is started by hand.
+  [`tools/release.py`](../tools/release.py), which makes the packages, has Bazel start from an empty folder and proves
+  everything there, the standard library too. Only its option `--disk-cache`, with which CI tries the packages, takes
+  earlier proofs; a release is made without it.
 
 ## What no contract covers
 

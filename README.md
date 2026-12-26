@@ -112,7 +112,7 @@ docker compose run --rm lean sh -c \
 ```
 
 This checks the Lean part and downloads about 5 GB. [docs/reproduce.md](docs/reproduce.md) has the commands for the Rattle
-part and the tests. CI checks all proofs on every change.
+part and the tests. CI checks all proofs after every merge, and on a pull request those that it could change.
 
 What you should check yourself are the [specs](spec/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and

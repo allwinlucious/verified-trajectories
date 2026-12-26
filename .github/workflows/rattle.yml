@@ -8,20 +8,26 @@ on:
 
 permissions:
   contents: read
+  actions: read  # to see who left a cache: .github/only_main_left_proofs.sh
 
+# A new commit replaces the run of its pull request. Every other run has a group of its own: in a common one, GitHub would
+# drop a waiting run on main when the next merge comes, and that merge would never be proved by itself.
 concurrency:
-  group: rattle-${{ github.ref }}
+  group: rattle-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  RATTLE_COMMIT: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  RATTLE_COMPILER_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+  RATTLE_TOOLCHAIN_VERSION: 0.2.0
+  RATTLE_TOOLCHAIN_SHA256: a6bd5c569f2d0d807fcdf1638fa00a08abf07a3fa051013fc587f759c2a55da7
+
 jobs:
-  rattle:
+  # Proves every crate and builds what the other jobs check. On a pull request, a proof whose inputs are the same as in the
+  # last run on main comes from the cache of that run; on main and in a run started by hand, all are made here.
+  proofs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    env:
-      RATTLE_COMMIT: 3237c1496bb7566637d2bacf51c67d8c984d4e56
-      RATTLE_COMPILER_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
-      RATTLE_TOOLCHAIN_VERSION: 0.2.0
-      RATTLE_TOOLCHAIN_SHA256: a6bd5c569f2d0d807fcdf1638fa00a08abf07a3fa051013fc587f759c2a55da7
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -31,34 +37,138 @@ jobs:
       - name: The published statements match statements/
         run: python3 tools/statements.py check
 
-      - name: Restore Bazel downloads
-        id: bazel-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/rattle-downloads/content_addressable
-          key: rattle-downloads-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-${{ hashFiles('rattle/MODULE.bazel.lock') }}
-          restore-keys: |
-            rattle-downloads-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-
+      - name: The last job refuses a job that failed, was skipped, cancelled or forgotten
+        run: python3 -m unittest tests/test_all_passed.py
 
-      - name: Install Bazel 9.3.1
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.local/bin"
-          curl -fsSL --retry 3 -o "$HOME/.local/bin/bazel" \
-            https://releases.bazel.build/9.3.1/release/bazel-9.3.1-linux-x86_64
-          echo "7f775b54bbec487efaf0f49ccda1d2ed02cd34f582edfdd6aeeec76e39ef585c  $HOME/.local/bin/bazel" | sha256sum -c -
-          chmod +x "$HOME/.local/bin/bazel"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Clone Rattle sources and install the compiler
-        run: tools/fetch_rattle.sh
+      - uses: ./.github/actions/rattle-setup
+        id: setup
 
       - name: The proof check refuses crates that would not be proved
         run: .github/test_rattle_proofs.sh
 
+      - name: Note what is in the cache
+        run: .github/new_proofs.sh before
+
       - name: Build and prove every Rattle crate
         run: .github/rattle_proofs.sh
+
+      - name: Pack the proofs that were made here, for the jobs that call Bazel
+        run: .github/new_proofs.sh pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: new-proofs
+          path: new-proofs.tar
+          compression-level: 1
+          retention-days: 1
+
+      # It asks Bazel for the library built and proved above. The artifacts are tested in the job packages and not published.
+      - name: Package the library and Python wheel
+        run: python3 tools/release.py --disk-cache "$RATTLE_DISK_CACHE"
+
+      - name: Pack the programs, the library and the packages, for the jobs that check them
+        run: tar -cf programs.tar rattle/bazel-bin/*/*_cli rattle/bazel-bin/ffi/motion_shared build/release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: programs.tar
+          retention-days: 1
+
+      - name: Save Bazel downloads
+        if: github.ref == 'refs/heads/main' && steps.setup.outputs.downloads-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rattle-downloads/content_addressable
+          key: ${{ steps.setup.outputs.downloads-key }}
+
+  # The wrong programs of tests/attacks. On main, this job leaves all proofs of the run for pull requests.
+  attacks:
+    needs: proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/rattle-setup
+
+      - name: Take the proofs that the job proofs added
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: new-proofs
+      - run: tar -xf new-proofs.tar -C ~/.cache/rattle-proofs
+
+      - name: The contracts still refuse the wrong programs of tests/attacks
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests/attacks/run.sh
+
+      # Only main writes this cache, and only after a run that read none.
+      - name: Save the proofs for pull requests
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rattle-proofs
+          key: rattle-proofs-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # The other wrong programs, and the requests for memory of a cycle.
+  patterns:
+    needs: proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/rattle-setup
+
+      - name: Take the proofs that the job proofs added
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: new-proofs
+      - run: tar -xf new-proofs.tar -C ~/.cache/rattle-proofs
+
+      - name: The pattern for determinism and steps still refuses its wrong programs, and accepts the two it cannot tell apart
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests/pattern_refused.sh
+
+      - name: The contracts of a following cycle still refuse their wrong programs, and accept the three that their clauses cannot tell apart
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests/cycle_refused.sh
+
+      - name: Count the requests for memory of a control cycle, which has to make none while it follows, samples or asks for the end
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests/programs/build.sh
+          python3 tests/check_cycle_cost.py cases > build/cycle_cases.txt
+          build/cycle_cost_cli < build/cycle_cases.txt > build/cycle_rows.txt
+          python3 tests/check_cycle_cost.py check build/cycle_cases.txt build/cycle_rows.txt | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The shared library through Python, C and C++.
+  library:
+    needs: proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Take the programs and the library that the job proofs built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+      - run: tar -xf programs.tar
 
       - name: Test the shared library through Python, against Ruckig's durations
         shell: bash
@@ -128,6 +238,23 @@ jobs:
       - name: Check infinite and zero limits through the library
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_library_limits.py
 
+  # The packages in clean containers, and the examples.
+  packages:
+    needs: proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Take the programs and the library that the job proofs built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+      - run: tar -xf programs.tar
+
       - name: Build and run the library examples in Python, C++ and Rust
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" examples/library/run.sh
 
@@ -136,15 +263,31 @@ jobs:
           install -D -m 755 rattle/bazel-bin/ffi/motion_shared build/libmotion.so
           docker compose -f examples/docker-compose.yml run --rm library tests/motion_hpp.sh
 
-      - name: Check that the text programs refuse malformed rows
-        run: tests/check_rows.sh rattle/bazel-bin
-
-      # It asks Bazel for the library built and proved above. The artifacts are tested here and not uploaded.
-      - name: Package the library and Python wheel
-        run: python3 tools/release.py
-
       - name: Install the packages in clean containers and run the Python, C++ and Rust examples, C++ with CMake and pkg-config too
         run: tools/release_smoke.sh
+
+  # The programs' answers with exact arithmetic.
+  answers:
+    needs: proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Take the programs and the library that the job proofs built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+      - run: tar -xf programs.tar
+
+      - name: Build Ruckig's test program
+        run: docker compose build ruckig
+
+      - name: Check that the text programs refuse malformed rows
+        run: tests/check_rows.sh rattle/bazel-bin
 
       - name: Check the answers of multi_axis with exact arithmetic
         shell: bash
@@ -244,6 +387,26 @@ jobs:
           docker compose run --rm -T ruckig < build/recovery_moves.txt > build/recovery_ruckig.txt
           python3 tests/check_recovery.py against build/recovery.txt build/recovery.out build/recovery_ruckig.txt
 
+  # The same for limits per direction, infinite and zero limits, and given durations.
+  answers-limits:
+    needs: proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Take the programs and the library that the job proofs built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+      - run: tar -xf programs.tar
+
+      - name: Build Ruckig's test program
+        run: docker compose build ruckig
+
       - name: Check the answers of position_jerk_directional with exact arithmetic, against position_jerk_general under symmetric limits, and against Ruckig's durations
         shell: bash
         run: |
@@ -313,49 +476,6 @@ jobs:
           docker compose run --rm -T ruckig < build/unlimited.txt > build/unlimited_ruckig.txt
           python3 tests/check_unlimited.py against build/unlimited.txt build/unlimited.out build/unlimited_ruckig.txt
 
-      - name: The contracts still refuse the wrong programs of tests/attacks
-        shell: bash
-        run: |
-          set -euo pipefail
-          sources=$(cd build/rattle-src/rattle && pwd)
-          export BAZEL="bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g"
-          export OPTIONS="--lockfile_mode=error --repository_cache=$HOME/.cache/rattle-downloads --override_module=rattle=$sources"
-          export BUILD_OPTIONS="--local_resources=memory=5000"
-          tests/attacks/run.sh
-
-      - name: The pattern for determinism and steps still refuses its wrong programs, and accepts the two it cannot tell apart
-        shell: bash
-        run: |
-          set -euo pipefail
-          sources=$(cd build/rattle-src/rattle && pwd)
-          export BAZEL="bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g"
-          export OPTIONS="--lockfile_mode=error --repository_cache=$HOME/.cache/rattle-downloads --override_module=rattle=$sources"
-          export BUILD_OPTIONS="--local_resources=memory=5000"
-          tests/pattern_refused.sh
-
-      - name: The contracts of a following cycle still refuse their wrong programs, and accept the three that their clauses cannot tell apart
-        shell: bash
-        run: |
-          set -euo pipefail
-          sources=$(cd build/rattle-src/rattle && pwd)
-          export BAZEL="bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g"
-          export OPTIONS="--lockfile_mode=error --repository_cache=$HOME/.cache/rattle-downloads --override_module=rattle=$sources"
-          export BUILD_OPTIONS="--local_resources=memory=5000"
-          tests/cycle_refused.sh
-
-      - name: Count the requests for memory of a control cycle, which has to make none while it follows, samples or asks for the end
-        shell: bash
-        run: |
-          set -euo pipefail
-          sources=$(cd build/rattle-src/rattle && pwd)
-          export BAZEL="bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g"
-          export OPTIONS="--lockfile_mode=error --repository_cache=$HOME/.cache/rattle-downloads --override_module=rattle=$sources"
-          export BUILD_OPTIONS="--local_resources=memory=5000"
-          tests/programs/build.sh
-          python3 tests/check_cycle_cost.py cases > build/cycle_cases.txt
-          build/cycle_cost_cli < build/cycle_cases.txt > build/cycle_rows.txt
-          python3 tests/check_cycle_cost.py check build/cycle_cases.txt build/cycle_rows.txt | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: Check a given duration without a jerk limit or under velocity control with exact arithmetic
         run: |
           python3 tests/check_fixed_duration_state.py cases > build/fixed_state.txt
@@ -373,9 +493,19 @@ jobs:
           docker compose run --rm -T ruckig < build/durations_for_ruckig.txt > build/durations_ruckig.txt
           python3 tests/check_durations.py against build/durations.txt build/durations.out build/durations_ruckig.txt
 
-      - name: Save Bazel downloads
-        if: github.ref == 'refs/heads/main' && steps.bazel-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  # The check that main requires. It runs even when a job failed, as a skipped check would count as passed.
+  rattle:
+    needs: [proofs, attacks, patterns, library, packages, answers, answers-limits]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          path: ~/.cache/rattle-downloads/content_addressable
-          key: ${{ steps.bazel-cache.outputs.cache-primary-key }}
+          persist-credentials: false
+
+      - name: Every other job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .github/all_passed.py

@@ -4,7 +4,9 @@ Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the check
 the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
 checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)), and checks the answers of the
 built library and of every binary. The six binaries that `tests/check.py` judges get at least 2,000 cases there of each of nine kinds,
-not the full case files.
+not the full case files. The proofs come first; then the wrong programs, the answers, the library and the packages are checked in jobs side
+by side, and a last job, `rattle`, fails unless all of them passed. On a pull request, proofs whose inputs did not change come
+from a cache ([what that rests on](trust.md#the-tools)).
 
 ## The Lean proofs
 
@@ -95,6 +97,27 @@ machine. With the compiler in `build/rattle-src/rattle/build/rattle`, the crates
 
 ```sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //...'
+```
+
+Several clones on one machine can share what they have built and proved, so that a new clone does not prove the standard
+library again. This is off unless both parts are there: a folder outside the clones, and Bazel's options that use it.
+
+```sh
+export RATTLE_DISK_CACHE=$HOME/rattle-disk-cache   # the same for every clone; Docker mounts it as /disk-cache
+docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 \
+  --disk_cache=/disk-cache //...'
+```
+
+Bazel takes a proof from there only if all of its inputs are the same, the compiler among them. Whoever can write to the
+folder is trusted with every proof that comes from it, so nothing for a release is built with it: `tools/release.py` does not read
+it unless its option `--disk-cache` says so.
+
+The folder starts at about 10 GB and grows with every change that is built. Bazel's own limit for it
+(`--experimental_disk_cache_gc_max_size`) works only in a server that stays idle for 5 minutes, and here the server ends with the
+container. So delete now and then what no build has used for two weeks, while none runs. What is missing is proved again.
+
+```sh
+docker compose run --rm rattle find /disk-cache -type f -mtime +14 -delete
 ```
 
 On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
