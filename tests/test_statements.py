@@ -101,7 +101,7 @@ class Lock(unittest.TestCase):
         contracts = "".join((root / file).read_text() for file in sources if file.split("/")[2] != "lemmas")
         for crate in {file.split("/")[1] for file in left_out}:
             build = (root / "rattle" / crate / "BUILD.bazel").read_text()
-            for name in re.findall(r'\bname = "(\w+)"', build):  # Its library's, which need not be the folder's.
+            for name in re.findall(r'\bname *= *"(\w+)"', build):  # Its library's, which need not be the folder's.
                 self.assertNotIn(f"Rattle.{name}.specs.Lemmas", contracts)
 
     def test_weakened_bound(self):
