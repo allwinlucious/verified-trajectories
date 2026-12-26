@@ -1,0 +1,67 @@
+# Spec: the library notices changed floating-point settings
+
+Every proof assumes the settings with which Linux starts a program on x86-64: round to nearest, subnormals kept, every exception
+masked. They are in the control word `MXCSR`, which belongs to **one thread**; a new thread takes over those of the one that starts it. Any code of the program can change it: a program that is linked
+with `-ffast-math` starts with flush-to-zero and denormals-are-zero, and with older compilers a library built so turns them on as it is loaded; audio code does so for speed, and
+`fesetround` changes the rounding. The stated bounds then hold no longer, and before this spec nothing noticed.
+
+## The rule
+
+- **Every function of the C interface checks the settings of its thread first,** before its pointers. Under wrong settings it returns
+  `MOTION_FLOAT_SETTINGS` (9), leaves its outputs, the held motion and the controller as they were, and calls nothing else of the library.
+- **One value is still written:** the functions with an output `joint` write `MOTION_NO_JOINT` to it, as they do after every error that is about no joint.
+  Callers read it after an error, so it must not stay uninitialized.
+- **The library never changes the settings.** It does not repair them either: they belong to the caller, whose own code may need
+  them, and a repair for the length of a call would hide that the rest of the loop computes differently.
+- C++, Python and Rust give the same answer: `motion::Error::float_settings`, `motion.FloatSettings`, and the number 9.
+
+A refused `update` does not count as a cycle. The caller restores the settings (`_mm_setcsr`, `fesetenv(FE_DFL_ENV)`) and
+calls again, or brakes by other means: `motion_controller_stop` is refused as well, because the bounds of the stop would not hold.
+
+## Where: in every call
+
+| Checked | Against it or for it |
+|---|---|
+| when a motion is planned and a controller is made or updated | A sample computes with floats too. The settings can change between two calls, and a plan made in one thread is sampled in another. |
+| **in every call** | One rule without exceptions. It costs about 2 ns, and the cheapest call that gives a state takes hundreds |
+
+The check is in the crate `ffi`, so it covers what goes through the C interface: C, C++, Python and Rust. A Rattle program that uses
+`motion` or `controller` directly starts with the default settings, which nothing in the Rattle language changes. The text programs of the solvers are such programs.
+
+## How: by three sums
+
+Rattle cannot read `MXCSR`: it has no `asm!` and no `core::arch`, and its proved machine code (`asm fn`) can only compute on its arguments, with no instruction for the
+control word. A C function that reads it would be foreign code, whose contract is an axiom.
+So the check computes three sums whose results depend on the settings and compares them. It is ordinary Rattle, without `unsafe`, axiom or unproved module.
+
+| Sum | Default | Changed |
+|---|---|---|
+| `1 + 2⁻⁵³` | `1`: a tie goes to the even neighbor | upward: `1 + 2⁻⁵²` |
+| `(1 + 2⁻⁵²) + 2⁻⁵³` | `1 + 2⁻⁵¹`: the same | downward and toward zero: `1 + 2⁻⁵²` |
+| `2⁻¹⁰²³ + 2⁻¹⁰²⁴`, a sum of subnormal numbers that is subnormal | above 0 | flush-to-zero makes the sum 0; denormals-are-zero reads the terms, and in the comparison the sum, as 0 |
+
+The third sum is exact. It takes two subnormal terms because the difference of two normal numbers that is subnormal costs some processors 30 ns.
+
+The compiler must not do these sums itself: it knows the numbers, and would compute with the default rounding. Each sum has a term that went through `std::hint::black_box`,
+of which an optimizer assumes nothing. That the sums are in the finished library is tested, not proved.
+
+## What a contract can say
+
+Rattle's semantics has only the default settings, so within the logic the check always passes. That has two sides:
+
+- **Proved: no false alarm.** The check's clause is `result ≡ true`. The contracts of the C functions did not change, and none of them
+  allows the result 9. So under the default settings the library answers exactly as before.
+- **Not provable: that wrong settings are noticed.** A check that always says yes meets the same clause. Nor can a clause say that a refused call
+  changes nothing: in the logic there is no such call. A clause "if the result is 9, nothing changed" would be true of every program, so none is written.
+
+What the logic cannot say is tested, on the finished library ([`tests/float_settings.c`](../tests/float_settings.c)): every C function under flush-to-zero, denormals-are-zero, both,
+and each other rounding mode, with every byte of the outputs and of the control word compared, and the same calls again under the default settings.
+
+## What is still assumed
+
+- **Unmasked exceptions are not noticed by the check.** A program that unmasks one gets `SIGFPE` at the first operation that raises it, in the check or later, so it does not
+  go on with a wrong number. The check itself raises "inexact" and "denormal operand"; with one of the two unmasked every call ends in the signal.
+- **The settings do not change during a call.** They belong to the thread, so only a signal handler that changes them and does not restore them could do it; Linux restores them as a handler returns.
+- **The sticky flags** of `MXCSR` are not settings. The check sets two of them, "inexact" and "denormal operand", as other arithmetic does.
+- **The processor** does the three sums as x86-64 says. The precision control of the x87 unit does not matter: the library does not use that unit.
+- **The caller looks at the result.** A program that ignores the code of a call goes on with the old output, as after every other error.
