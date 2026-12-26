@@ -5,37 +5,99 @@ from Rattle.joint_modes.types use joints-Joint
 from Rattle.late_durations.types use plan-Late
 from Rattle.outside.types use parts-Lead
 from Rattle.outside_joints.crate.given use
-    joints-all_ready-given, joints-first_leaves-given, joints-joined-given, joints-late-given, joints-some_strays-given, joints-unled-given,
-    together-questions-given, together-written-given, together-unnumbered-given, timing-apart-given, span-check-given, span-latest-given, span-earliest-given
+    joints-all_ready-given, joints-first_leaves-given, joints-joined-given, joints-late-given, joints-one_strays-given, joints-unled-given,
+    line-first_out-given, line-pick-given, line-tell-given, meet-delayed-given, meet-kept-given, meet-lates-given, meet-written-given, together-behind-given, together-led-given,
+    together-split_off-given, timing-apart-given, span-check-given, span-latest-given, span-earliest-given
 from Rattle.outside_joints.specs.Span use All-last, First-of, Last-of
 from Rattle.outside_joints.specs.Timing use Apart
-from Rattle.outside_joints.specs use All-ask, Extended-at, Leaves, Leaves-at, Readies, Strays, Writes, joined, late, unled
+from Rattle.outside_joints.specs use Leaves, Leaves-at, Split-at, Starts, Strays, joined, late, led-by, other-leads, unled
+from Rattle.outside_joints.specs.Aligned use Faulted, Out-at, Skipped
+from Rattle.outside_joints.specs.Meet use Delayed-at, Kept, Writes, lated
+use Rattle.outside.specs as O
+from Rattle.group_motion.specs use leads
+from Rattle.group_motion.types use line-Member
 from Rattle.outside_joints.types use motion-Motion
 from Rattle.shared_motion.types use sample-Shared
-from RattleGenerated.Prelude use List, Some, drop, length, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use List, Some, drop, length, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?
 from reals.Rational.Rat use 𝟘
 
-abbrev pub together-questions {𝓁} : together-questions-given {𝓁, _}
-together-questions = record {
+abbrev pub line-tell {𝓁} : line-tell-given {𝓁, _}
+line-tell = record {
+  loop-c = λ now.
+      (now.c ≤ 4) × ((k : ℕ) → k < now.c → Skipped now.members.now now.r.now k) × Faulted now.members.now now.r.now now.c now.named;
+  loop-c-measure = λ now. 4 - now.c;
+}
+
+-- The joints before i do not begin late, or do not go on as they are.
+abbrev pub meet-delayed {𝓁} : meet-delayed-given {𝓁, _}
+meet-delayed = record {
+  loop-i = λ now. (now.i ≤ length now.inputs.now) × ((n : ℕ) → n < now.i → ¬ (Delayed-at now.inputs.now now.leads.now n));
+  loop-i-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub meet-lates {𝓁} : meet-lates-given {𝓁, _}
+meet-lates = record {
   loop-i = λ now.
-      (now.i ≤ length now.joints.now)
-      × ((qs : List plan-Late) → All-ask (drop now.i now.joints.now) (drop now.i now.leads.now) qs
-         → All-ask now.joints.now now.leads.now (now.out ++ qs));
+      (now.i ≤ length now.asked.now) × (now.out ++ lated (drop now.i now.asked.now) (drop now.i now.leads.now) ≡ lated now.asked.now now.leads.now);
+  loop-i-measure = λ now. length now.asked - now.i;
+}
+
+abbrev pub meet-kept {𝓁} : meet-kept-given {𝓁, _}
+meet-kept = record {
+  loop-i = λ now.
+      (now.i ≤ length now.inputs.now)
+      × ((ws : List plan-Late) → Kept now.t (drop now.i now.inputs.now) (drop now.i now.asked.now) (drop now.i now.leads.now) ws
+         → Kept now.t now.inputs.now now.asked.now now.leads.now (now.out ++ ws));
+  loop-i-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub meet-written {𝓁} : meet-written-given {𝓁, _}
+meet-written = record {
+  loop-i = λ now.
+      (now.i ≤ length now.inputs.now)
+      × ((gs : List sample-Shared) → Writes (drop now.i now.inputs.now) (drop now.i now.asked.now) (drop now.i now.found.now) gs
+         → Writes now.inputs.now now.asked.now now.found.now (now.out ++ gs));
+  loop-i-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub together-led {𝓁} : together-led-given {𝓁, _}
+together-led = record {
+  loop-i = λ now.
+      (now.i ≤ length now.joints.now) × (now.out ++ led-by (drop now.i now.joints.now) (drop now.i now.leads.now) ≡ led-by now.joints.now now.leads.now);
   loop-i-measure = λ now. length now.joints - now.i;
 }
 
-abbrev pub together-written {𝓁} : together-written-given {𝓁, _}
-together-written = record {
-  loop-i = λ now.
-      (now.i ≤ length now.group.now)
-      × ((gs : List sample-Shared) → Writes (drop now.i now.group.now) (drop now.i now.asked.now) (drop now.i now.found.now) gs
-         → Writes now.group.now now.asked.now now.found.now (now.out ++ gs));
-  loop-i-measure = λ now. length now.group - now.i;
+abbrev pub together-split_off {𝓁} : together-split_off-given {𝓁, _}
+together-split_off = record {
+  loop-i = λ now. (now.i ≤ length now.members.now) × ((k : ℕ) → k < now.i → ¬ (Split-at now.members.now now.leads.now now.front.now k));
+  loop-i-measure = λ now. length now.members - now.i;
 }
 
-abbrev pub joints-some_strays {𝓁} : joints-some_strays-given {𝓁, _}
-joints-some_strays = record {
+abbrev pub together-behind {𝓁} : together-behind-given {𝓁, _}
+together-behind = record {
+  loop-i = λ now.
+      (now.i ≤ length now.members.now)
+      × (now.out ++ other-leads (drop now.i now.members.now) (drop now.i now.leads.now) ≡ now.args.front ∷ other-leads now.members.now now.leads.now);
+  loop-i-measure = λ now. length now.members - now.i;
+}
+
+abbrev pub line-first_out {𝓁} : line-first_out-given {𝓁, _}
+line-first_out = record {
+  loop-i = λ now. (now.i ≤ length now.members.now) × ((n : ℕ) → n < now.i → ¬ (Out-at now.members.now n));
+  loop-i-measure = λ now. length now.members - now.i;
+}
+
+abbrev pub line-pick {𝓁} : line-pick-given {𝓁, _}
+line-pick = record {
+  loop-i = λ now.
+      (now.i ≤ length now.members.now)
+      × ((n : ℕ) (m : line-Member) → n < now.i → get_elem? now.members.now n ≡ Some m → leads now.some m ≡ true → ¬ (O.Out m.input));
+  loop-i-measure = λ now. length now.members - now.i;
+}
+
+abbrev pub joints-one_strays {𝓁} : joints-one_strays-given {𝓁, _}
+joints-one_strays = record {
   loop-i = λ now.
       (now.i ≤ length now.joints.now) × ((n : ℕ) (j : joints-Joint) → n < now.i → get_elem? now.joints.now n ≡ Some j → ¬ (Strays j));
   loop-i-measure = λ now. length now.joints - now.i;
@@ -45,8 +107,8 @@ abbrev pub joints-all_ready {𝓁} : joints-all_ready-given {𝓁, _}
 joints-all_ready = record {
   loop-i = λ now.
       (now.i ≤ length now.joints.now)
-      × ((rs : List joints-Joint) (ls : List parts-Lead) → Readies (drop now.i now.joints.now) rs ls
-         → Readies now.joints.now (now.from ++ rs) (now.leads ++ ls));
+      × ((rs : List joints-Joint) (ls : List parts-Lead) → Starts now.drawn (drop now.i now.joints.now) rs ls
+         → Starts now.drawn now.joints.now (now.from ++ rs) (now.leads ++ ls));
   loop-i-measure = λ now. length now.joints - now.i;
 }
 
@@ -80,12 +142,6 @@ joints-first_leaves = record {
       × ((i : ℕ) (j : joints-Joint) (m last : motion-Motion) → i < now.n → get_elem? now.joints.now now.i ≡ Some j
          → get_elem? now.planned.now now.i ≡ Some m → get_elem? now.planned.now i ≡ Some last → ¬ (Leaves j m 𝟘 last 𝟘));
   loop-n-measure = λ now. length now.planned - now.n;
-}
-
-abbrev pub together-unnumbered {𝓁} : together-unnumbered-given {𝓁, _}
-together-unnumbered = record {
-  loop-i = λ now. (now.i ≤ length now.joints.now) × ((n : ℕ) → n < now.i → ¬ (Extended-at now.joints.now n));
-  loop-i-measure = λ now. length now.joints - now.i;
 }
 
 abbrev pub timing-apart {𝓁} : timing-apart-given {𝓁, _}

@@ -18,7 +18,7 @@ what the proof covers, how it was tested). [The library](library.md) uses all of
 | [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `velocity_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
 | [`queries`](../rattle/queries/), the least and greatest position of a planned motion, also of a joint in a group, when it is at a position or has a speed, and its phases | `motion_extrema`, `motion_first_time_at`, `motion_first_time_at_speed`, `motion_phases` | [notes](../rattle/queries/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
-| [`fixed_duration_general`](../rattle/fixed_duration_general/), one joint in exactly the given duration, any end accelerations | `fixed` | [notes](../rattle/fixed_duration_general/NOTES.md) |
+| [`fixed_duration_general`](../rattle/fixed_duration_general/), one joint in exactly the given duration, any end accelerations; with separate limits in each direction two rows in binary64 under the cap on the acceleration limits that the move needs, which pass an exact test of the duration, the limits and the end, or that no motion of exactly the duration ends near the target (not yet used by the library) | `fixed`, `directional` | [notes](../rattle/fixed_duration_general/NOTES.md) |
 | [`fixed_duration_state`](../rattle/fixed_duration_state/), one joint in exactly the given duration, without a jerk limit or controlled by velocity | `fixed`, `step` | [notes](../rattle/fixed_duration_state/NOTES.md) |
 | [`durations`](../rattle/durations/), several joints of all kinds in any state, with a minimum duration or in whole control cycles | `minimum`, `cycles` | [notes](../rattle/durations/NOTES.md) |
 | [`moving_axes_general`](../rattle/moving_axes_general/), several moving joints together, any end accelerations | `moving` | [notes](../rattle/moving_axes_general/NOTES.md) |
@@ -130,6 +130,7 @@ a small move, because the first alone would also permit an answer that does not 
 | `velocity_state`, for a position | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same as for a velocity |
 | `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact | position and speed relative to the speeds of the move (`precise`); the answer is fixed (`found`) |
 | `position_jerk_directional` | none relative to a limit | position within `2⁻⁴¹·S·T`, plus underflow, and speed within `2⁻⁴¹·S`, with `S` the two end speeds of the row and every change of its speed added up without sign (`Safe`); acceleration exact; the answer is fixed (`found`) |
+| `fixed_duration_general` with a limit for each direction (`directional`) | none relative to a given limit | position within `2R` and speed within `2⁻⁴³·min(A·T, V)`, plus underflow, where `R = min(2⁻⁴³·A·T² + 2⁻⁵¹·(\|v0\| + \|vf\|)·T, 2⁻⁴³·V·T)`, `V` is the larger speed limit and `A` is at most **the cap on the acceleration limits that the move needs**: the larger given limit halved as often as a motion within `[max(a_min, −P), min(a_max, P)]` still ends within half its own allowance of the target (`Lowered`); acceleration exact. A share of the move is no clause of the contract. It follows from `Lowered` by an argument in the spec that no proof checker has read and that the checker holds every answer to: from rest to rest `2R` is at most `2⁻³⁴·\|D\|`, as for one limit, where the cap is at most four times the smaller acceleration limit and the move is not held up by a speed limit far below the other one. For a target within about `1e-6` of the furthest motion with limits far apart `2R` is up to `2.5e-6·\|D\|` in the tests, and the answer can end `3.4e-7·\|D\|` before a target that the given limits reach. The cap is not halved below an end acceleration ([spec](../spec/fixed-duration-general.md#one-joint-with-different-limits-in-each-direction)) |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
 So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴`
@@ -185,6 +186,33 @@ longest last ramp that does not: the greatest binary64 number for which the acce
   shortened by one number now and then.
 - **With the same limit in both directions it never happens** (proved). `fastest`, and `fastest_directional` with
   `a_min = −a_max`, return the same bits as before the rule: tested against the program before it.
+
+### A duration that no binary64 number is
+
+For a joint with a limit for each direction, `fixed_duration_general` says `ErrorImpossible` of **exactly the
+duration that was asked**: no motion takes that long and ends near the target. It does not say that the move is
+impossible, and not that a duration close by is.
+
+That matters where a possible duration stands alone. Take a joint that starts at the speed 0 with the acceleration 1
+and has to reach the speed 0.5 with the acceleration 2 after `2/27` of a metre, with a jerk limit of 3 and an
+acceleration between −1 and 2. Raising the acceleration at the full jerk all the way does exactly that, in `1/3` of
+a second. Nothing else does it in less than `5/3` of a second: a motion that takes longer gains too much speed,
+unless the acceleration first goes below zero for long enough, and down to −1 and up again to 2 takes `5/3 s`. So
+`1/3` is a possible duration with none next to it.
+
+`1/3` is not a binary64 number. The two nearest are `0.3333333333333333` and `0.33333333333333337`, and a request
+can only ask for one of them. Both are refused, and both refusals are true: no motion takes either time. The joint
+can make this move in `1/3 s`, and no request can ask for it.
+
+The answer for one limit in both directions is different by design: it speaks of every duration above the binary64
+number before the one asked and up to it, so where a duration stands alone like this it answers the request for
+the binary64 number after it, with the motion of the single duration. With a limit for each direction this was
+decided against: the answer keeps to the exact duration.
+
+What a caller does with such a joint: it lets the joint take its own fastest motion, which
+[`position_jerk_directional`](../rattle/position_jerk_directional/NOTES.md) gives, or it asks for the next duration
+that the joint can do, `5/3 s` here. In a group that has to arrive together this is the duration that all joints can
+do, which the solver for several joints finds for one limit and which is not built for limits per direction yet.
 
 ## One contract in words: velocity control
 

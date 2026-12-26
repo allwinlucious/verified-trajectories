@@ -73,7 +73,7 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 ## Status
 
 Work in progress. One joint works from any state, to a position, a velocity or a stop. Several joints, at rest or
-already moving, arrive together. A joint that starts outside its limits first gets back within them. Next are separate
+already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it. Next are separate
 limits for each direction, and later waypoints. The [roadmap](ROADMAP.md) has the details, and [docs/verified-code.md](docs/verified-code.md) lists what is proved today.
 
 ## Performance

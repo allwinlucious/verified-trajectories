@@ -1,26 +1,45 @@
 #![dialect(Rattle)]
 
-// A group with a joint outside its limits: the joints get back inside, each in its own time, and then arrive at one common time.
+// A group of which a joint begins after a way back: each joint begins in its own time, and all arrive at one common time. Those that stay on a
+// line begin at the same time, and go on as one.
 
-use any_joints::step::{Joint as Asked, Motion as Found};
-use group_motion::ask::{ask, write};
-use group_motion::group::Pace;
-use group_motion::line::{Member, second};
-use joint_modes::joints::{Error, Fault, Joint, crowd, deal, each_alone, grouped, shared_motions};
+use group_motion::group::{Pace, proper};
+use group_motion::line::{Error as Stuck, Fault as Refusal, Member, after, inputs, reference, second, woven};
+use joint_modes::joints::{Error, Fault, Joint, boundless_at, crowd, deal, each_alone, grouped, no_group, place, shared_motions};
 use joint_modes::motion::Motion as Main;
-use late_durations::plan::{Error as Unmet, Late, arrive};
-use motion::extended::extended;
 use outside::parts::Lead;
-use shared_motion::sample::Shared;
 
-// The first joint of the group with an infinite or a zero limit.
+use crate::meet::meet;
+
+ghost { from Rattle.joint_modes.specs use crowd as crowded };
+ghost { from native.List use get_elem? as item_at };
+
+// The ways back of the joints of the group.
 #[total]
-fn unnumbered(joints: &[Joint]) -> Option<usize>
-    ensures { specs.First-extended joints.now result }
+fn led(joints: &[Joint], leads: &[Lead]) -> Vec<Lead>
+    requires { length leads.now ≡ length joints.now }
+    ensures { result ≡ specs.led-by joints.now leads.now }
 {
+    let mut out = Vec::with_capacity(joints.len());
     let mut i = 0;
     while i < joints.len() {
-        if grouped(&joints[i]) && extended(&joints[i].input) {
+        if grouped(&joints[i]) {
+            out.push(leads[i]);
+        }
+        i += 1;
+    }
+    out
+}
+
+// The first joint on the line that begins at another time than `front`.
+#[total]
+fn split_off(members: &[Member], leads: &[Lead], front: &Lead) -> Option<usize>
+    requires { length leads.now ≡ length members.now }
+    ensures { specs.First-split members.now leads.now front.now result }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && !(leads[i].d1 == front.d1 && leads[i].d2 == front.d2) {
             return Some(i);
         }
         i += 1;
@@ -28,71 +47,35 @@ fn unnumbered(joints: &[Joint]) -> Option<usize>
     None
 }
 
-// What each joint of the group asks of the solver of its kind, and when it begins; or the first joint without a question.
+// `front`, and the ways back of the joints off the line.
 #[total]
-fn questions(joints: &[Joint], leads: &[Lead]) -> Result<Vec<Late>, usize>
-    requires { length leads.now ≡ length joints.now }
-    ensures { specs.Questions joints.now leads.now result }
+fn behind(front: Lead, members: &[Member], leads: &[Lead]) -> Vec<Lead>
+    requires { length leads.now ≡ length members.now }
+    ensures { result ≡ front ∷ specs.other-leads members.now leads.now }
 {
-    let mut out = Vec::with_capacity(joints.len());
+    let mut out = Vec::with_capacity(members.len());
+    out.push(front);
     let mut i = 0;
-    while i < joints.len() {
-        if grouped(&joints[i]) {
-            match ask(&joints[i].input) {
-                None => return Err(i),
-                Some(joint) => out.push(Late { joint, d1: leads[i].d1, d2: leads[i].d2 }),
-            }
+    while i < members.len() {
+        if !members[i].line {
+            out.push(leads[i]);
         }
-        i += 1;
-    }
-    Ok(out)
-}
-
-// The motions that the answers are.
-#[total]
-fn written<level l>(group: &[Member], asked: &[Late], t: u64, found: &[(u64, Found)]) -> Vec<Shared>
-    where l >= 1, logic l
-    requires { specs.Askeds group.now asked.now × (t ≤ specs.last) × specs.Zip (specs.Moves t) asked.now found.now }
-    ensures { specs.Writes group.now asked.now found.now result }
-{
-    let mut out = Vec::with_capacity(group.len());
-    let mut i = 0;
-    while i < group.len() {
-        out.push(write(&group[i].input, found[i].0, asked[i].joint, found[i].1));
         i += 1;
     }
     out
 }
 
+// The error of the group, with the place of its joint among all.
 #[total]
-fn grid(pace: Pace) -> Option<u64>
-    ensures { result ≡ specs.grid pace }
+fn named(joints: &[Joint], f: Refusal) -> Fault
+    requires { (k : _) → f.joint ≡ Some k → (m : _) × (item_at (crowded joints.now) k ≡ Some m) }
+    ensures { specs.Named joints.now f result }
 {
-    match pace {
-        Pace::Cycles(x) => Some(x.0.to_bits()),
-        _ => None,
-    }
-}
-
-#[total]
-fn least(pace: Pace) -> u64
-    ensures { result ≡ specs.least pace }
-{
-    match pace {
-        Pace::Fastest => 0,
-        Pace::AtLeast(m) => m.to_bits(),
-        Pace::Cycles(x) => x.1.to_bits(),
-    }
-}
-
-#[total]
-fn counted(pace: Pace, k: u64) -> u64
-    ensures { result ≡ specs.counted pace k }
-{
-    match pace {
-        Pace::Cycles(_) => k,
-        _ => 0,
-    }
+    let joint = match f.joint {
+        None => None,
+        Some(k) => Some(place(joints, k)),
+    };
+    Fault { error: no_group(boundless_at(joints, joint), f.error), joint }
 }
 
 /// The main parts of all joints, whose starts are within the limits, and the number of cycles. `leads` tells when each begins.
@@ -106,22 +89,28 @@ pub fn together<level l>(joints: &[Joint], leads: &[Lead], pace: Pace) -> Result
         Ok(own) => own,
         Err(fault) => return Err(fault),
     };
+    if !proper(pace) {
+        return Err(Fault { error: Error::InvalidInput, joint: None });
+    }
     let group = crowd(joints);
-    if let Some(_) = second(&group) {
-        return Err(Fault { error: Error::Line, joint: None });
-    }
-    if let Some(i) = unnumbered(joints) {
-        return Err(Fault { error: Error::LimitRange, joint: Some(i) });
-    }
-    let asked = match questions(joints, leads) {
-        Ok(asked) => asked,
-        Err(i) => return Err(Fault { error: Error::InvalidInput, joint: Some(i) }),
+    let starts = led(joints, leads);
+    let first = match second(&group) {
+        Some(first) => first,
+        None => return match meet(&inputs(&group), &starts, pace) {
+            Ok(found) => Ok((found.0, deal(joints, &own, &shared_motions(&found.1)))),
+            Err(f) => Err(named(joints, f)),
+        },
     };
-    let found = match arrive(&asked, grid(pace), least(pace)) {
-        Ok(found) => found,
-        Err(Unmet::InvalidInput) => return Err(Fault { error: Error::InvalidInput, joint: None }),
-        Err(Unmet::TrajectoryDuration) => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+    let r = match reference(&group, first) {
+        Ok(r) => r,
+        Err(f) => return Err(named(joints, f)),
     };
-    let moved = shared_motions(&written(&group, &asked, found.1, &found.2));
-    Ok((counted(pace, found.0), deal(joints, &own, &moved)))
+    let front = starts[r.n];
+    if let Some(k) = split_off(&group, &starts, &front) {
+        return Err(Fault { error: Error::Line, joint: Some(place(joints, k)) });
+    }
+    match meet(&after(r.asked, &group), &behind(front, &group, &starts), pace) {
+        Ok(found) => Ok((found.0, deal(joints, &own, &shared_motions(&woven(&group, r.c, &r.own, &found.1))))),
+        Err(f) => Err(named(joints, Refusal { error: f.error, joint: None })),
+    }
 }

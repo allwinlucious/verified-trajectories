@@ -1,0 +1,796 @@
+#![dialect(Rattle)]
+
+use crate::check::{Error, duration, fixed, peak};
+use crate::rows::Row;
+use crate::solve::{State, covered, size, step};
+use crate::table::side;
+use position_jerk_directional::check::admit;
+use position_jerk_general::check::finite;
+use position_jerk_general::model::{half, leq, negated, num, sq};
+use position_jerk_general::solve::{floor, least};
+use ramps::nat::{D, constant, copy, decode, minus, plus, sub, times};
+
+ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
+
+/// The answer for one joint with a limit for each direction. See spec/fixed-duration-general.md.
+#[derive(Drop)]
+pub enum Answer {
+    /// Equal limits: the answer for one limit.
+    Equal(Result<(u64, u64, Row, Row), Error>),
+    /// Different limits: the larger of the two acceleration limits that the move needs, the weight, and the rows of
+    /// the least far and of the furthest motion within those limits.
+    Mixed((u64, u64, Row, Row)),
+    /// Different limits: the answer for the limits narrowed to equal ones.
+    Narrowed((u64, u64, Row, Row)),
+    /// The input is not valid, or no motion of the duration ends within half the allowance of the target.
+    Rejected(Error),
+    /// A motion exists, and no rows were found that pass the exact test.
+    Undecided,
+}
+
+#[total]
+fn same(lo: u64, hi: u64, n: u64, p: u64) -> bool
+    ensures { result ≡ true → specs.Same lo hi n p }
+    ensures back { result ≡ false → ¬ (specs.Same lo hi n p) }
+{
+    lo >= 9223372036854775808 && lo - 9223372036854775808 == hi
+        && n >= 9223372036854775808 && n - 9223372036854775808 == p
+}
+
+// ---- The exact test. Every function here computes the one of the same name in specs/Directional.antt.
+
+#[total]
+fn smaller(x: &D, y: &D) -> D
+    requires { (x.now.1 ≤ 1000000) × (y.now.1 ≤ 1000000) }
+    ensures { result.0 ≡ specs.smaller x.now.0 y.now.0 }
+    ensures size { result.1 ≤ x.now.1 + y.now.1 }
+{
+    if leq(x, y) { copy(x) } else { copy(y) }
+}
+
+#[total]
+fn larger(x: &D, y: &D) -> D
+    requires { (x.now.1 ≤ 1000000) × (y.now.1 ≤ 1000000) }
+    ensures { result.0 ≡ specs.larger x.now.0 y.now.0 }
+    ensures size { result.1 ≤ x.now.1 + y.now.1 }
+{
+    if leq(x, y) { copy(y) } else { copy(x) }
+}
+
+#[total]
+fn spare(r: Row, b: &D, f: &D, e: &D) -> D
+    requires { (b.now.1 ≤ 4000) × (f.now.1 ≤ 4000) × (e.now.1 ≤ 5000) }
+    ensures { result.0 ≡ specs.spare r b.now.0 f.now.0 e.now.0 }
+    ensures size { result.1 ≤ 30000 }
+{
+    let p = decode(r.1);
+    let z = decode(r.2);
+    sub(e, &plus(&plus(&plus(&plus(&sub(&p, b), &decode(r.3)), &plus(&p, &z)), &decode(r.4)), &plus(&z, f)))
+}
+
+#[total]
+fn ordered(r: Row) -> bool
+    ensures { result ≡ specs.ordered r }
+{
+    let o = num(0);
+    if r.0 == 0 {
+        leq(&decode(r.3), &o)
+    } else if r.0 == 1 {
+        leq(&o, &decode(r.1)) && leq(&o, &decode(r.2))
+    } else if r.0 == 2 {
+        leq(&decode(r.4), &o)
+    } else {
+        false
+    }
+}
+
+#[total]
+fn timed(r: Row, left: &D, b: &D, f: &D) -> bool
+    requires { (left.now.1 ≤ 30000) × (b.now.1 ≤ 4000) × (f.now.1 ≤ 4000) }
+    ensures { result ≡ specs.timed r left.now.0 b.now.0 f.now.0 }
+{
+    let o = num(0);
+    let p = decode(r.1);
+    let z = decode(r.2);
+    leq(&o, left) && leq(&o, &decode(r.3)) && leq(&o, &decode(r.4)) && leq(b, &p) && leq(&negated(f), &z) && leq(&o, &plus(&p, &z))
+}
+
+#[total]
+fn bounded(r: Row, a: &D, a2: &D) -> bool
+    requires { (a.now.1 ≤ 4000) × (a2.now.1 ≤ 4000) }
+    ensures { result ≡ specs.bounded r a.now.0 a2.now.0 }
+{
+    leq(&decode(r.1), a) && leq(&decode(r.2), a2)
+}
+
+#[total]
+fn walk(r: Row, left: &D, g: D, b: D, f: &D) -> (D, D, D, D, D, D)
+    requires { (left.now.1 ≤ 30000) × (g.1 ≤ 5000) × (b.1 ≤ 4000) × (f.now.1 ≤ 4000) }
+    ensures { (result.0.0, result.1.0, result.2.0, result.3.0, result.4.0, result.5.0) ≡ specs.walk r left.now.0 g.0 b.0 f.now.0 }
+    ensures size {
+        (result.0.1 ≤ 10000000) × (result.1.1 ≤ 10000000) × (result.2.1 ≤ 10000000) × (result.3.1 ≤ 10000000)
+        × (result.4.1 ≤ 10000000) × (result.5.1 ≤ 10000000)
+    }
+{
+    let p = decode(r.1);
+    let z = decode(r.2);
+    let h = decode(r.3);
+    let k = decode(r.4);
+    let first = sub(&p, &b);
+    let last = plus(&z, f);
+    let o = num(0);
+    let j = num(1);
+    let i = minus(num(1));
+    let s = step(&j, &first, State { x: num(0), g, b });
+    let g1 = copy(&s.g);
+    let s = step(&o, if r.0 == 0 { left } else { &h }, s);
+    let g2 = copy(&s.g);
+    let s = step(&i, &p, s);
+    let g3 = copy(&s.g);
+    let s = step(&o, if r.0 == 1 { left } else { &o }, s);
+    let s = step(&i, &z, s);
+    let g5 = copy(&s.g);
+    let s = step(&o, if r.0 == 2 { left } else { &k }, s);
+    let g6 = copy(&s.g);
+    let s = step(&j, &last, s);
+    (g1, g2, g3, g5, g6, copy(&s.g))
+}
+
+#[total]
+fn paced(g: &D, hi: &D, lo: &D) -> bool
+    requires { (g.now.1 ≤ 20000000) × (hi.now.1 ≤ 5000) × (lo.now.1 ≤ 5000) }
+    ensures { result ≡ specs.paced g.now.0 hi.now.0 lo.now.0 }
+{
+    let two = num(2);
+    let part = constant(1, 43);
+    leq(g, &times(&two, &plus(hi, &times(&part, hi)))) && leq(&negated(&times(&two, &plus(lo, &times(&part, lo)))), g)
+}
+
+#[total]
+fn levels(g1: &D, g2: &D, g5: &D, g6: &D, g7: &D, hi: &D, lo: &D) -> bool
+    requires {
+        (g1.now.1 ≤ 20000000) × (g2.now.1 ≤ 20000000) × (g5.now.1 ≤ 20000000) × (g6.now.1 ≤ 20000000) × (g7.now.1 ≤ 20000000)
+        × (hi.now.1 ≤ 5000) × (lo.now.1 ≤ 5000)
+    }
+    ensures { result ≡ specs.levels g1.now.0 g2.now.0 g5.now.0 g6.now.0 g7.now.0 hi.now.0 lo.now.0 }
+{
+    paced(g1, hi, lo) && paced(g2, hi, lo) && paced(g5, hi, lo) && paced(g6, hi, lo) && paced(g7, hi, lo)
+}
+
+#[total]
+fn turns(r: Row, b: &D, f: &D, g: &D, g3: &D, g6: &D, hi: &D, lo: &D) -> bool
+    requires {
+        (b.now.1 ≤ 4000) × (f.now.1 ≤ 4000) × (g.now.1 ≤ 5000) × (g3.now.1 ≤ 10000000) × (g6.now.1 ≤ 10000000)
+        × (hi.now.1 ≤ 5000) × (lo.now.1 ≤ 5000)
+    }
+    ensures { result ≡ specs.turns r b.now.0 f.now.0 g.now.0 g3.now.0 g6.now.0 hi.now.0 lo.now.0 }
+{
+    let o = num(0);
+    let p = decode(r.1);
+    let z = decode(r.2);
+    (leq(&p, &o) || leq(&z, &o) || paced(g3, hi, lo))
+        && (leq(&o, b) || leq(&p, &o) || paced(&sub(g, &times(b, b)), hi, lo))
+        && (leq(&z, &o) || leq(f, &o) || paced(&sub(g6, &times(&z, &z)), hi, lo))
+}
+
+#[total]
+fn within(x: &D, m: &D) -> bool
+    requires { (x.now.1 ≤ 300000000) × (m.now.1 ≤ 300000000) }
+    ensures { result ≡ specs.within x.now.0 m.now.0 }
+{
+    leq(x, m) && leq(&negated(x), m)
+}
+
+#[total]
+fn fits(r: Row, b: &D, f: &D, a: &D, a2: &D, g: &D, w: &D, hi: &D, lo: &D, e: &D, tol: &D) -> bool
+    requires {
+        (b.now.1 ≤ 4000) × (f.now.1 ≤ 4000) × (a.now.1 ≤ 4000) × (a2.now.1 ≤ 4000) × (g.now.1 ≤ 5000) × (w.now.1 ≤ 5000)
+        × (hi.now.1 ≤ 5000) × (lo.now.1 ≤ 5000) × (e.now.1 ≤ 5000) × (tol.now.1 ≤ 100000)
+    }
+    ensures { result ≡ specs.fits r b.now.0 f.now.0 a.now.0 a2.now.0 g.now.0 w.now.0 hi.now.0 lo.now.0 e.now.0 tol.now.0 }
+{
+    let left = spare(r, b, f, e);
+    let s = walk(r, &left, copy(g), copy(b), f);
+    ordered(r) && timed(r, &left, b, f) && bounded(r, a, a2) && levels(&s.0, &s.1, &s.3, &s.4, &s.5, hi, lo)
+        && turns(r, b, f, g, &s.2, &s.4, hi, lo) && within(&sub(&s.5, w), tol)
+}
+
+#[total]
+fn lasting(e: &D, j: &D) -> D
+    requires { (e.now.1 ≤ 2200) × (j.now.1 ≤ 1074) }
+    ensures { result.0 ≡ specs.lasting e.now.0 j.now.0 }
+    ensures size { result.1 ≤ 4300 }
+{
+    plus(e, &times(&constant(1, 1022), &plus(&num(1), j)))
+}
+
+#[total]
+fn effort(b: &D, f: &D, a: &D, a2: &D, e: &D) -> D
+    requires { (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (a2.now.1 ≤ 1074) × (e.now.1 ≤ 2200) }
+    ensures { result.0 ≡ specs.effort b.now.0 f.now.0 a.now.0 a2.now.0 e.now.0 }
+    ensures size { result.1 ≤ 5500 }
+{
+    smaller(&larger(a, a2), &plus(&peak(b, f), e))
+}
+
+#[total]
+fn ending(aa: &D, vv: &D, s: &D) -> D
+    requires { (aa.now.1 ≤ 5500) × (vv.now.1 ≤ 4400) × (s.now.1 ≤ 4300) }
+    ensures { result.0 ≡ specs.ending aa.now.0 vv.now.0 s.now.0 }
+    ensures size { result.1 ≤ 20000 }
+{
+    times(&constant(1, 42), &smaller(&times(aa, s), vv))
+}
+
+#[total]
+fn reach(aa: &D, u: &D, w: &D, s: &D) -> D
+    requires { (aa.now.1 ≤ 5500) × (u.now.1 ≤ 2200) × (w.now.1 ≤ 2200) × (s.now.1 ≤ 4300) }
+    ensures { result.0 ≡ specs.reach aa.now.0 u.now.0 w.now.0 s.now.0 }
+    ensures size { result.1 ≤ 23000 }
+{
+    plus(&times(&times(&constant(1, 43), aa), &times(s, s)), &times(&times(&constant(1, 51), &plus(&size(u), &size(w))), s))
+}
+
+#[total]
+fn course(vv: &D, s: &D) -> D
+    requires { (vv.now.1 ≤ 4400) × (s.now.1 ≤ 4300) }
+    ensures { result.0 ≡ specs.course vv.now.0 s.now.0 }
+    ensures size { result.1 ≤ 9000 }
+{
+    times(&times(&constant(1, 43), vv), s)
+}
+
+// The exact test of an answer for different limits.
+#[total]
+fn sound(m: u64, low: Row, high: Row, d: &D, v: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D, t: &D) -> bool
+    requires {
+        (d.now.1 ≤ 1074) × (v.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (lo.now.1 ≤ 1074)
+        × (hi.now.1 ≤ 1074) × (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074)
+    }
+    ensures {
+        result ≡ specs.sound m low high d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 t.now.0
+    }
+{
+    let e = times(j, t);
+    let u = times(j, v);
+    let z = times(j, w);
+    let top = times(j, hi);
+    let bot = minus(times(j, lo));
+    let a2 = negated(n);
+    let s = lasting(&e, j);
+    let aa = effort(b, f, p, &a2, &e);
+    let vv = larger(&top, &bot);
+    let tol = ending(&aa, &vv, &s);
+    let two = num(2);
+    let g = times(&two, &u);
+    let y = times(&two, &z);
+    let weight = decode(m);
+    let nb = negated(b);
+    let nf = negated(f);
+    let ng = negated(&g);
+    let far = covered(high, &e, copy(&g), copy(b), f);
+    let near = minus(covered(low, &e, copy(&ng), copy(&nb), &nf));
+    let one = num(1);
+    let stop = plus(&times(&sub(&one, &weight), &near), &times(&weight, &far));
+    let miss = sub(&stop, &times(&num(6), &times(&times(j, j), d)));
+    let twelve = num(12);
+    fits(high, b, f, p, &a2, &g, &y, &top, &bot, &e, &tol)
+        && fits(low, &nb, &nf, &a2, p, &ng, &negated(&y), &bot, &top, &e, &tol)
+        && leq(&num(0), &weight) && leq(&weight, &one)
+        && within(&miss, &times(&twelve, &reach(&aa, &u, &z, &s))) && within(&miss, &times(&twelve, &course(&vv, &s)))
+}
+
+// Whether the exact table has no motion of the duration that ends within half the allowance of the target.
+#[total]
+fn beyond(d: &D, v: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D, t: &D) -> bool
+    requires {
+        (d.now.1 ≤ 1074) × (v.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (lo.now.1 ≤ 1074)
+        × (hi.now.1 ≤ 1074) × (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074)
+    }
+    ensures {
+        result ≡ specs.beyond d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 t.now.0
+    }
+{
+    let e = times(j, t);
+    let u = times(j, v);
+    let z = times(j, w);
+    let top = times(j, hi);
+    let bot = minus(times(j, lo));
+    let a2 = negated(n);
+    let s = lasting(&e, j);
+    let aa = effort(b, f, p, &a2, &e);
+    let vv = larger(&top, &bot);
+    let x = times(&times(j, j), d);
+    let m = times(&half(), &smaller(&reach(&aa, &u, &z, &s), &course(&vv, &s)));
+    side(&sub(&x, &m), &u, b, &z, f, &top, p, &a2, &e) == 0
+        || side(&negated(&plus(&x, &m)), &negated(&u), &negated(b), &negated(&z), &negated(f), &bot, &a2, p, &e) == 0
+}
+
+// ---- The rounded rows. Nothing is promised of them: `sound` tests what they come to.
+
+// The last word x from 0 on with beta x ≤ alpha + sigma sqrt(g), and 0 for a beta below 0.
+#[total]
+fn last(alpha: &D, beta: &D, sigma: &D, g: &D) -> u64
+    requires {
+        (alpha.now.1 ≤ 100000000) × (beta.now.1 ≤ 100000000) × (sigma.now.1 ≤ 100000000) × (g.now.1 ≤ 100000000)
+    }
+    ensures { result ≤ 4805340802404319232 }
+{
+    if leq(&num(0), beta) { floor(alpha, beta, sigma, g) } else { 0 }
+}
+
+// The next number up, for a number above 0.
+#[total]
+fn bump(x: u64) -> u64
+    ensures { result ≤ x + 1 }
+{
+    if x == 0 || x >= 9218868437227405311 { x } else { x + 1 }
+}
+
+// The next number down, if that is not below b.
+#[total]
+fn downward(x: u64, b: &D) -> u64
+    requires { b.now.1 ≤ 4000 }
+    ensures { result ≤ x }
+{
+    if x == 0 {
+        return 0;
+    }
+    if leq(b, &decode(x - 1)) { x - 1 } else { x }
+}
+
+// The same number below 0, and the other way.
+#[total]
+fn flip(x: u64) -> u64 {
+    if x < 9223372036854775808 { x + 9223372036854775808 } else { x - 9223372036854775808 }
+}
+
+// The switch and the hold of a ramp that gains g within the limit a, whose word is aw.
+#[total]
+fn ramp(a: &D, aw: u64, g: &D) -> (u64, u64)
+    requires { (a.now.1 ≤ 4000) × (g.now.1 ≤ 1000000) }
+{
+    let aa = sq(a);
+    let o = num(0);
+    let one = num(1);
+    if leq(g, &aa) { (last(&o, &one, &one, g), 0) } else { (aw, last(&sub(g, &aa), a, &o, &o)) }
+}
+
+// The row without a cruise of the exact table, each length rounded down: the number of its line, the two switches,
+// the two holds, and whether the first and the second switch are below 0.
+#[total]
+fn free(a: &D, a2: &D, sp: &D, ee: &D, aw: u64, a2w: u64) -> (u64, u64, u64, u64, u64, bool, bool)
+    requires { (a.now.1 ≤ 4000) × (a2.now.1 ≤ 4000) × (sp.now.1 ≤ 10000) × (ee.now.1 ≤ 20000) }
+{
+    let o = num(0);
+    let one = num(1);
+    let up = times(a, sp);
+    let down = times(a2, sp);
+    if !leq(&o, sp) || !leq(&negated(&down), ee) || !leq(ee, &up) {
+        return (0, 0, 0, 0, 0, false, false);
+    }
+    if leq(sp, &o) {
+        return (1, 0, 0, 0, 0, false, false);
+    }
+    let ss = sq(sp);
+    let q = times(&constant(1, 2), &ss);
+    if leq(&sub(&q, &down), ee) && leq(ee, &sub(&up, &q)) {
+        let four = num(4);
+        let e4 = times(&four, ee);
+        let den = times(&four, sp);
+        let first = plus(&ss, &e4);
+        let second = sub(&ss, &e4);
+        return (2, last(&first, &den, &o, &o), last(&second, &den, &o, &o), 0, 0, !leq(&o, &first), !leq(&o, &second));
+    }
+    let width = plus(a, a2);
+    let ww = sq(&width);
+    if leq(&sub(&ww, &down), ee) && leq(ee, &sub(&up, &ww)) {
+        let h = last(&sub(&plus(ee, &down), &ww), &width, &o, &o);
+        let k = last(&sub(&sub(&up, ee), &ww), &width, &o, &o);
+        return (3, aw, a2w, h, k, false, false);
+    }
+    let minus_two = minus(num(2));
+    if leq(&times(&times(&sub(a, a2), sp), &half()), ee) {
+        let g = sub(&up, ee);
+        return (4, aw, last(&negated(a), &one, &one, &g), last(sp, &one, &minus_two, &g), 0, false, !leq(&sq(a), &g));
+    }
+    let g = plus(&down, ee);
+    (5, last(&negated(a2), &one, &one, &g), a2w, 0, last(sp, &one, &minus_two, &g), !leq(&sq(a2), &g), false)
+}
+
+// The i-th of five ways to round a row whose switches are not below 0. The cruise takes what is left.
+#[total]
+fn family(i: u64, p: u64, z: u64, h: u64, k: u64, a: &D, a2: &D, aw: u64, a2w: u64, l: &D, r: &D) -> Row
+    requires { (a.now.1 ≤ 4000) × (a2.now.1 ≤ 4000) × (l.now.1 ≤ 10000) × (r.now.1 ≤ 10000) }
+{
+    if i == 0 || i == 3 {
+        let p = if i == 3 { least(bump(p), aw) } else { p };
+        let h = if i == 3 { bump(h) } else { h };
+        let x = decode(p);
+        let s = ramp(a2, a2w, &sub(&plus(l, &times(&x, &plus(&x, &decode(h)))), r));
+        (1, p, s.0, h, s.1)
+    } else if i == 1 || i == 4 {
+        let z = if i == 4 { least(bump(z), a2w) } else { z };
+        let k = if i == 4 { bump(k) } else { k };
+        let x = decode(z);
+        let s = ramp(a, aw, &plus(&times(&x, &plus(&x, &decode(k))), &sub(r, l)));
+        (1, s.0, z, s.1, k)
+    } else {
+        (1, p, least(bump(z), a2w), h, bump(k))
+    }
+}
+
+// A row whose second switch is below 0. For i below 6 the first hold is what is left: the first switch i / 2 numbers
+// lower, the size of the second one rounded up for an even i and down for an odd one; the end is then not slower
+// than asked. For i = 6 the second hold is what is left, and the second switch is the first number that leaves it
+// time: the end is then not faster than asked, but for the square of one rounding error.
+#[total]
+fn sunk(i: u64, p: u64, b: &D, f: &D, fw: u64, sp: &D, ee: &D) -> Row
+    requires { (b.now.1 ≤ 4000) × (f.now.1 ≤ 4000) × (sp.now.1 ≤ 10000) × (ee.now.1 ≤ 20000) }
+{
+    let p = if i >= 2 { downward(p, b) } else { p };
+    let p = if i >= 4 { downward(p, b) } else { p };
+    let x = decode(p);
+    let o = num(0);
+    let m = if i == 6 {
+        last(&sub(&times(&num(2), &x), sp), &num(2), &o, &o)
+    } else {
+        last(&x, &num(1), &minus(num(1)), &sub(&times(&x, sp), ee))
+    };
+    let m = if i == 0 || i == 2 || i == 4 || i == 6 { bump(m) } else { m };
+    let m = if leq(f, &o) || p == 0 || p >= 9223372036854775808 { 0 } else { least(least(m, p), fw) };
+    (if i == 6 { 2 } else { 0 }, p, if m < 9223372036854775808 { m + 9223372036854775808 } else { 0 }, 0, 0)
+}
+
+// The row of the motion read backwards.
+#[total]
+fn back(r: Row) -> Row {
+    (if r.0 == 0 { 2 } else if r.0 == 2 { 0 } else { 1 }, r.2, r.1, r.4, r.3)
+}
+
+// The row, if it passes the test of its direction.
+#[total]
+fn tested(c: Row, b: &D, f: &D, a: &D, a2: &D, g: &D, w: &D, hi: &D, lo: &D, e: &D, tol: &D) -> Option<Row>
+    requires {
+        (b.now.1 ≤ 4000) × (f.now.1 ≤ 4000) × (a.now.1 ≤ 4000) × (a2.now.1 ≤ 4000) × (g.now.1 ≤ 5000) × (w.now.1 ≤ 5000)
+        × (hi.now.1 ≤ 5000) × (lo.now.1 ≤ 5000) × (e.now.1 ≤ 5000) × (tol.now.1 ≤ 100000)
+    }
+{
+    if fits(c, b, f, a, a2, g, w, hi, lo, e, tol) { Some(c) } else { None }
+}
+
+// A row of binary64 numbers for the extreme motion of one direction that passes the exact test, if one of the
+// roundings does: first the row without a cruise and the row with one, then the rarer roundings.
+#[total]
+fn seek(b: &D, f: &D, a: &D, a2: &D, g: &D, w: &D, hi: &D, lo: &D, e: &D, tol: &D, bw: u64, fw: u64, aw: u64, a2w: u64) -> Option<Row>
+    requires {
+        (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (a2.now.1 ≤ 1074) × (g.now.1 ≤ 2200) × (w.now.1 ≤ 2200)
+        × (hi.now.1 ≤ 2200) × (lo.now.1 ≤ 2200) × (e.now.1 ≤ 2200) × (tol.now.1 ≤ 100000)
+    }
+{
+    let hf = half();
+    let l = times(&hf, &sub(g, &sq(b)));
+    let r = times(&hf, &sub(w, &sq(f)));
+    let sp = sub(&plus(e, b), f);
+    let ee = sub(&r, &l);
+    let x = free(a, a2, &sp, &ee, aw, a2w);
+    if x.0 == 1 {
+        let t = tested((0, bw, flip(bw), 0, 0), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+    }
+    let whole = x.0 != 0 && !x.5 && !x.6;
+    if whole {
+        let t = tested(family(0, x.1, x.2, x.3, x.4, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+    }
+    let up = ramp(a, aw, &sub(hi, &l));
+    let down = ramp(a2, a2w, &sub(hi, &r));
+    let t = tested(family(0, up.0, down.0, up.1, down.1, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+    if t.is_some() { return t; }
+    let t = tested(family(1, up.0, down.0, up.1, down.1, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+    if t.is_some() { return t; }
+    if whole {
+        let t = tested(family(1, x.1, x.2, x.3, x.4, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+    }
+    let t = tested(family(2, up.0, down.0, up.1, down.1, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+    if t.is_some() { return t; }
+    if whole {
+        let t = tested(family(2, x.1, x.2, x.3, x.4, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(family(3, x.1, x.2, x.3, x.4, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(family(4, x.1, x.2, x.3, x.4, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+    }
+    let t = tested(family(3, up.0, down.0, up.1, down.1, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+    if t.is_some() { return t; }
+    let t = tested(family(4, up.0, down.0, up.1, down.1, a, a2, aw, a2w, &l, &r), b, f, a, a2, g, w, hi, lo, e, tol);
+    if t.is_some() { return t; }
+    if x.0 != 0 && x.6 {
+        let t = tested(sunk(0, x.1, b, f, fw, &sp, &ee), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(sunk(1, x.1, b, f, fw, &sp, &ee), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(sunk(2, x.1, b, f, fw, &sp, &ee), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(sunk(3, x.1, b, f, fw, &sp, &ee), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(sunk(4, x.1, b, f, fw, &sp, &ee), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(sunk(5, x.1, b, f, fw, &sp, &ee), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(sunk(6, x.1, b, f, fw, &sp, &ee), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+    }
+    if x.0 != 0 && x.5 {
+        // The motion read backwards has its second switch below 0.
+        let nb = negated(f);
+        let nf = negated(b);
+        let ne = negated(&ee);
+        let nw = flip(bw);
+        let y = free(a2, a, &sp, &ne, a2w, aw);
+        let t = tested(back(sunk(0, y.1, &nb, &nf, nw, &sp, &ne)), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(back(sunk(1, y.1, &nb, &nf, nw, &sp, &ne)), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(back(sunk(2, y.1, &nb, &nf, nw, &sp, &ne)), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(back(sunk(3, y.1, &nb, &nf, nw, &sp, &ne)), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(back(sunk(4, y.1, &nb, &nf, nw, &sp, &ne)), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(back(sunk(5, y.1, &nb, &nf, nw, &sp, &ne)), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested(back(sunk(6, y.1, &nb, &nf, nw, &sp, &ne)), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+    }
+    if whole {
+        // Every length rounded down, and a hold for what is left of the duration: the second hold makes every speed
+        // after it lower, the first one higher. A cruise does neither, so it cannot hold an end speed that is on a
+        // speed limit when the duration is at an end of the possible ones.
+        let t = tested((2, x.1, x.2, x.3, 0), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+        let t = tested((0, x.1, x.2, 0, x.4), b, f, a, a2, g, w, hi, lo, e, tol);
+        if t.is_some() { return t; }
+    }
+    // The first ramp of the speed limit, and the second hold for what is left: the second switch is the last number
+    // that leaves the hold time, so no speed after it is higher than with a cruise of no length. This holds an end
+    // speed on a speed limit where a start that already reaches that limit leaves the first switch no choice.
+    let room = sub(&sub(&sp, &times(&num(2), &decode(up.0))), &decode(up.1));
+    let o = num(0);
+    tested((2, up.0, least(last(&room, &num(2), &o, &o), a2w), up.1, 0), b, f, a, a2, g, w, hi, lo, e, tol)
+}
+
+// The weight of the furthest motion for the target, six times its distance: the last number at or below the share
+// of the way from `near` to `far`, in [0, 1].
+#[total]
+fn weight(near: &D, far: &D, target: &D) -> u64
+    requires { (near.now.1 ≤ 40000000) × (far.now.1 ≤ 40000000) × (target.now.1 ≤ 40000000) }
+{
+    if leq(far, target) {
+        return 4607182418800017408;
+    }
+    if leq(target, near) {
+        return 0;
+    }
+    let o = num(0);
+    least(last(&sub(target, near), &sub(far, near), &o, &o), 4607182418800017408)
+}
+
+// The weight and the rows of the two directions, if rows are found and the answer passes the exact test.
+#[total]
+fn mixed(d: &D, v: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D, t: &D, bw: u64, fw: u64, nw: u64, pw: u64)
+    -> Option<(u64, Row, Row)>
+    requires {
+        (d.now.1 ≤ 1074) × (v.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (lo.now.1 ≤ 1074)
+        × (hi.now.1 ≤ 1074) × (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074)
+    }
+    ensures {
+        specs.Passed result d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 t.now.0
+    }
+{
+    let e = times(j, t);
+    let top = times(j, hi);
+    let bot = minus(times(j, lo));
+    let a2 = negated(n);
+    let s = lasting(&e, j);
+    let aa = effort(b, f, p, &a2, &e);
+    let vv = larger(&top, &bot);
+    let tol = ending(&aa, &vv, &s);
+    let two = num(2);
+    let g = times(&two, &times(j, v));
+    let y = times(&two, &times(j, w));
+    let nb = negated(b);
+    let nf = negated(f);
+    let ng = negated(&g);
+    let a2w = flip(nw);
+    match seek(b, f, p, &a2, &g, &y, &top, &bot, &e, &tol, bw, fw, pw, a2w) {
+        None => None,
+        Some(high) => match seek(&nb, &nf, &a2, p, &ng, &negated(&y), &bot, &top, &e, &tol, flip(bw), flip(fw), a2w, pw) {
+            None => None,
+            Some(low) => {
+                let far = covered(high, &e, copy(&g), copy(b), f);
+                let near = minus(covered(low, &e, copy(&ng), copy(&nb), &nf));
+                let m = weight(&near, &far, &times(&num(6), &times(&times(j, j), d)));
+                if sound(m, low, high, d, v, b, w, f, lo, hi, n, p, j, t) { Some((m, low, high)) } else { None }
+            }
+        },
+    }
+}
+
+// The size of a binary64 number, as a word.
+#[total]
+fn magnitude(x: u64) -> u64
+    ensures { result ≡ specs.magnitude x }
+{
+    if x < 9223372036854775808 { x } else { x - 9223372036854775808 }
+}
+
+// The larger of the two acceleration limits, as a word.
+#[total]
+fn widest(n: u64, p: u64) -> u64
+    ensures { result ≡ specs.widest n p }
+    ensures above { p ≤ result }
+    ensures beside { 9223372036854775808 ≤ n → n - 9223372036854775808 ≤ result }
+{
+    let m = magnitude(n);
+    if m < p { p } else { m }
+}
+
+// The word of the limit downwards under the cap `c`: the limit as given, or the cap in its place where it is larger.
+#[total]
+fn floored(n: u64, c: u64) -> u64
+    ensures { result ≡ specs.floored n c }
+    ensures kept { (9223372036854775808 ≤ n) × (n - 9223372036854775808 ≤ c) → result ≡ n }
+{
+    if n >= 9223372036854775808 {
+        if c < n - 9223372036854775808 { 9223372036854775808 + c } else { n }
+    } else {
+        if c < n { 9223372036854775808 + c } else { n }
+    }
+}
+
+// The word of the limit upwards under the cap `c`.
+#[total]
+fn capped(p: u64, c: u64) -> u64
+    ensures { result ≡ specs.capped p c }
+    ensures kept { p ≤ c → result ≡ p }
+{
+    if c < p { c } else { p }
+}
+
+// Whether the cap may be halved once more.
+#[total]
+fn halvable(n: u64, p: u64, c: u64, b: &D, f: &D) -> bool
+    requires { (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) }
+    ensures { result ≡ specs.halvable n p c b.now.0 f.now.0 }
+    ensures words { result ≡ true → 2810246167479189504 ≤ c }
+{
+    if c < 2810246167479189504 { return false; }
+    let low = decode(floored(n, c - 4503599627370496));
+    let high = decode(capped(p, c - 4503599627370496));
+    leq(&low, b) && leq(b, &high) && leq(&low, f) && leq(f, &high)
+}
+
+// Whether the lowered limits are within the given ones and at least 2⁻⁵⁰⁰ in size. They are: the halving stops at
+// 2⁻⁴⁰⁰. The answer is tested so that the contract can say it.
+#[total]
+fn proper(n: &D, p: &D, low: &D, high: &D) -> bool
+    requires { (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (low.now.1 ≤ 1074) × (high.now.1 ≤ 1074) }
+    ensures { result ≡ specs.proper n.now.0 p.now.0 low.now.0 high.now.0 }
+{
+    let least = constant(1, 500);
+    leq(n, low) && leq(low, &negated(&least)) && leq(&least, high) && leq(high, p)
+}
+
+// The lowest cap on the acceleration limits with which the rule does not refuse: from the cap `c`, which is `top`
+// less a whole number of times 2⁵², down by 2⁵² for each halving. It goes k halvings at a time while the rule does
+// not refuse, then 8 and then one at a time: the cap starts below 10⁹ and is not halved below 2⁻⁴⁰⁰, so at most 6
+// steps of 64, 7 of 8 and 7 of one, and one question to the table that ends each kind.
+#[total]
+fn descend<level l>(d: &D, v: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, j: &D, t: &D, n: u64, p: u64, top: u64, c: u64, k: u64) -> u64
+    where l >= 1, logic l
+    requires {
+        (d.now.1 ≤ 1074) × (v.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (lo.now.1 ≤ 1074)
+        × (hi.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074)
+    }
+    requires words { (c ≤ top) × ((top - c) % 4503599627370496 ≡ 0) }
+    requires pace { (k ≡ 1) ⊎ (k ≡ 8) ⊎ (k ≡ 64) }
+    requires open {
+        specs.beyond d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 (specs.value (specs.floored n c))
+            (specs.value (specs.capped p c)) j.now.0 t.now.0 ≡ false
+    }
+    ensures words { (result ≤ top) × ((top - result) % 4503599627370496 ≡ 0) }
+    ensures open {
+        specs.beyond d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 (specs.value (specs.floored n result))
+            (specs.value (specs.capped p result)) j.now.0 t.now.0 ≡ false
+    }
+    ensures last {
+        (specs.halvable n p result b.now.0 f.now.0 ≡ false)
+        ⊎ (specs.beyond d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0
+             (specs.value (specs.floored n (result - 4503599627370496))) (specs.value (specs.capped p (result - 4503599627370496)))
+             j.now.0 t.now.0 ≡ true)
+    }
+{
+    if k == 1 {
+        if !halvable(n, p, c, b, f) { return c; }
+        let next = c - 4503599627370496;
+        if beyond(d, v, b, w, f, lo, hi, &decode(floored(n, next)), &decode(capped(p, next)), j, t) { return c; }
+        return descend(d, v, b, w, f, lo, hi, j, t, n, p, top, next, 1);
+    }
+    // Several halvings at once, if the cap allows that many, both end accelerations are within the pair they come
+    // to, and the rule does not refuse it. The table is only asked for limits that hold both end states: a motion
+    // of no time is in it whatever the limits are.
+    let step = k * 4503599627370496;
+    if c >= 2810246167479189504 + step {
+        let next = c - step;
+        let down = decode(floored(n, next));
+        let up = decode(capped(p, next));
+        if leq(&down, b) && leq(b, &up) && leq(&down, f) && leq(f, &up) && !beyond(d, v, b, w, f, lo, hi, &down, &up, j, t) {
+            return descend(d, v, b, w, f, lo, hi, j, t, n, p, top, next, k);
+        }
+    }
+    descend(d, v, b, w, f, lo, hi, j, t, n, p, top, c, if k == 64 { 8 } else { 1 })
+}
+
+// The answer for the limits narrowed to equal ones, if that is a motion. `refused` says that no motion of the
+// duration ends within half the allowance of the target.
+#[total]
+fn narrowed<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64, refused: bool) -> Answer
+    where l >= 1, logic l
+    ensures { specs.Narrow d v b w f lo hi n p j t refused result }
+{
+    match fixed(d, v, b, w, f, least(hi, magnitude(lo)), least(p, magnitude(n)), j, t) {
+        Ok(x) => Answer::Narrowed(x),
+        Err(why) => if refused { Answer::Rejected(Error::Impossible) } else { Answer::Undecided },
+    }
+}
+
+/// One joint with a limit for each direction, in exactly the duration t. Equal limits get the answer for one
+/// limit, and both of its clauses. See spec/fixed-duration-general.md.
+#[total]
+pub fn directional<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64)
+    -> Answer
+    where l >= 1, logic l
+    ensures { specs.Directional d v b w f lo hi n p j t result }
+{
+    if same(lo, hi, n, p) {
+        return Answer::Equal(fixed(d, v, b, w, f, hi, p, j, t));
+    }
+    if !finite(d) { return Answer::Rejected(Error::InvalidInput); }
+    if !admit(v, b, w, f, lo, hi, n, p, j) { return Answer::Rejected(Error::InvalidInput); }
+    if !duration(t) { return Answer::Rejected(Error::InvalidInput); }
+    let dd = decode(d);
+    let dv = decode(v);
+    let db = decode(b);
+    let dw = decode(w);
+    let df = decode(f);
+    let dlo = decode(lo);
+    let dhi = decode(hi);
+    let dn = decode(n);
+    let dp = decode(p);
+    let dj = decode(j);
+    let dt = decode(t);
+    let refused = beyond(&dd, &dv, &db, &dw, &df, &dlo, &dhi, &dn, &dp, &dj, &dt);
+    if !refused && n >= 9223372036854775808 {
+        // The lowest cap on the acceleration limits with which the rule does not refuse, and the rows for the pair
+        // under it: so the allowances of the test are those of the limits that the move needs. Under the larger
+        // limit as the cap the pair is the given one.
+        let top = widest(n, p);
+        let whole = floored(n, top);
+        let full = capped(p, top);
+        let c = descend(&dd, &dv, &db, &dw, &df, &dlo, &dhi, &dj, &dt, n, p, top, top, 64);
+        let under = floored(n, c);
+        let over = capped(p, c);
+        let low = decode(under);
+        let high = decode(over);
+        if proper(&dn, &dp, &low, &high) {
+            match mixed(&dd, &dv, &db, &dw, &df, &dlo, &dhi, &low, &high, &dj, &dt, b, f, under, over) {
+                Some(x) => { return Answer::Mixed((c, x.0, x.1, x.2)); }
+                None => {}
+            }
+        }
+    }
+    narrowed(d, v, b, w, f, lo, hi, n, p, j, t, refused)
+}

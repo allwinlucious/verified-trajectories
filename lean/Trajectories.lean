@@ -39,3 +39,4 @@ import Trajectories.DirectionalClosed
 import Trajectories.DurationSearch
 import Trajectories.DirectionalSync
 import Trajectories.DirectionalLine
+import Trajectories.DirectionalExact

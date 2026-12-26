@@ -15,6 +15,25 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
+- **A given duration with limits per direction: a refusal rests on a table in two languages.** Where the limits of
+  the two directions differ, `ErrorImpossible` of `fixed_duration_general` is proved in AnTT to be what
+  [a table written in AnTT](../rattle/fixed_duration_general/specs/DirectionalTable.antt) says of the target moved by
+  half the allowance. The same holds where an answer says that the move needs the cap on its acceleration limits:
+  that half the cap is not enough is what the table says of the pair under half of it, in which a limit below that
+  stays as given. That the table then has no motion of the duration to a
+  target that near, and that it has one where it does not refuse (`side_within`), is proved in
+  [Lean](../lean/Trajectories/DirectionalExact.lean) (`side_far`, `side_near`) about the table of one direction,
+  [`side`](../lean/Trajectories/DirectionalTable.lean), and [a script](../tools/directional_table.py) translates the
+  one text to the other. No proof checker compares the two texts. A test regenerates the translation, and CI runs
+  Lean's own table and the program on the same requests through an exact checker. A person can also read the two
+  tables side by side: about a hundred lines each.
+- **A given duration with limits per direction: an answer is proved to pass an exact test, not to keep the limits at
+  every instant.** The rows that `fixed_duration_general` gives for different limits are proved to pass
+  [a test written in the contract](../rattle/fixed_duration_general/specs/Directional.antt): the lengths, the
+  duration, the accelerations and speeds at every switch and turning point, the end. That a motion which passes it
+  keeps the limits between those points is [an argument in the
+  spec](../spec/fixed-duration-general.md#what-is-proved-and-how-it-is-tested) that no proof checker has read. An
+  exact checker that integrates the rows stands behind it. For one limit the same step is proved.
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
   allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
   start or the end. The limits are
@@ -56,6 +75,12 @@ many-axis theorems again. `fixed_duration_general` claims no fastest motion and 
 about a planned motion) state their answers over their own specs. That Lean and AnTT say the same thing is argued in
 prose, for six of the solvers ([From Lean to AnTT](lean-to-antt.md)), and checked by no program. A binary's guarantee
 is AnTT's theorem; Lean is a second formalization of the same mathematics.
+
+**One exception:** `directional` of `fixed_duration_general` with different limits in each direction. There AnTT
+proves that a refusal is what a table says and that an answer passes an exact test. That the table has no motion
+near the target is a Lean theorem, and the table is carried from Lean to AnTT by a script
+([above](#the-statements)). So a refusal is as strong as the two proofs and the comparison of the two tables
+together, and the comparison is a test.
 
 ## The tools
 

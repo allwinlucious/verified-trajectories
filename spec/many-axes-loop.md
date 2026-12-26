@@ -152,7 +152,6 @@ are in [loop-durations.md](loop-durations.md). (Changed: the first version had n
 ## What is not there
 
 - Stored exact states. A calculation starts from the numbers in the input.
-- A way back for joints on a line: a start outside, or a limit lowered below the present speed, is the error `Line` there.
 - A joint whose request is passed with a **measured** state instead of the commanded one is changed in every cycle, and its group is then planned in every cycle. Nothing says when it
   arrives, and joints on a line get the error `Line` as soon as the measured states are not on one.
 - Nothing is promised about the position across a change of the input, or about where a stop ends.

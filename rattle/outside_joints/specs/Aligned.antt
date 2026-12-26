@@ -1,0 +1,149 @@
+-- The way back of joints that stay on a line. spec/start-outside.md, point 15, says the same in words.
+from Prim.Native.Nat use max
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, cond, eqb, false, ltb, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.group_motion.specs use AllOn, Least, Off-at, bare, den, faint, jerky, leads, lines, num, opened, opened-pull, scaled, some-jerky
+from Rattle.group_motion.types use line-Member
+from Rattle.joint_modes.specs use passed-on
+from Rattle.joint_modes.types use joints-Error, Line
+from Rattle.motion.specs use Rounded, value
+from Rattle.motion.types use input-Error, input-Input, input-State
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.types use line-Aim, line-Drawn
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌ as ◌⊠◌, ◌<◌ as ◌≺◌
+
+-- ---- Who leads
+
+-- Joint n has to stay on the line, and starts outside its own limits.
+abbrev pub Out-at : List line-Member → ℕ → Type 0
+Out-at ms n = (m : line-Member) × (get_elem? ms n ≡ Some m) × (m.line ≡ true) × O.Out m.input
+
+abbrev pub First-out : List line-Member → Option ℕ → Type 0
+First-out ms None = (n : ℕ) → ¬ (Out-at ms n)
+First-out ms (Some n) = Out-at ms n
+
+-- Joint n can lead. If one that can starts outside its limits, so does n.
+abbrev pub Picked : List line-Member → Bool → ℕ → Type 0
+Picked ms some n =
+    (m : line-Member) × (get_elem? ms n ≡ Some m) × (leads some m ≡ true)
+    × (O.Out m.input ⊎ ((i : ℕ) (x : line-Member) → get_elem? ms i ≡ Some x → leads some x ≡ true → ¬ (O.Out x.input)))
+
+-- The number c does not tell the ratios to r: it tells none, or some joint is not on the line by it.
+abbrev pub Skipped : List line-Member → input-Input → ℕ → Type 0
+Skipped ms r c = (faint c r ≡ true) ⊎ ((n : ℕ) × Off-at ms c r n)
+
+-- The ratios are those of the first number of r that tells one and puts all on the line, or of the ways.
+abbrev pub Tells : List line-Member → input-Input → ℕ → Type 0
+Tells ms r c = ((faint c r ≡ false) ⊎ (c ≡ 4)) × ((k : ℕ) → k < c → Skipped ms r k) × AllOn ms c r
+
+-- By the first number of r that tells a ratio, or by the ways, joint n is not on the line. None if the numbers before c tell none.
+abbrev pub Faulted : List line-Member → input-Input → ℕ → Option ℕ → Type 0
+Faulted ms r c None = (j : ℕ) → j < c → faint j r ≡ true
+Faulted ms r c (Some n) = (i : ℕ) × ((faint i r ≡ false) ⊎ (i ≡ 4)) × ((j : ℕ) → j < i → faint j r ≡ true) × Off-at ms i r n
+
+-- No number puts all on the line with r, and by the first one joint n is not on it.
+abbrev pub Untold : List line-Member → input-Input → ℕ → Type 0
+Untold ms r n = Faulted ms r 5 (Some n) × ((c : ℕ) → c < 4 → Skipped ms r c) × ((i : ℕ) × Off-at ms 4 r i)
+
+-- The reference under the limits that hold for all joints on the line.
+abbrev pub Limited : List line-Member → ℕ → (r i : input-Input) → Type 0
+Limited ms c r i =
+    (v : ℕ) × (a : ℕ) × (j : ℕ) × Least 0 c r ms v × Least 1 c r ms a × Least 2 c r ms j × (i ≡ scaled r (opened v) (opened-pull a j) j)
+
+abbrev pub Leading : List line-Member → (n : ℕ) → input-Input → Type 0
+Leading ms n r = (1 < lines ms) × Picked ms (some-jerky ms) n × ((m : line-Member) × (get_elem? ms n ≡ Some m) × (r ≡ m.input))
+
+-- All are on the line with the reference, and it starts outside the limits of the line.
+abbrev pub Aims : List line-Member → line-Aim → Type 0
+Aims ms a = Leading ms a.n a.own × Tells ms a.own a.c × Limited ms a.c a.own a.asked × O.Out a.asked
+
+-- All are on the line with the reference r, and it starts within the limits of the line.
+abbrev pub Inside : List line-Member → input-Input → Type 0
+Inside ms r = (c : ℕ) × (i : input-Input) × Tells ms r c × Limited ms c r i × (¬ (O.Out i))
+
+-- There is no way back along the line that joint n can be on: some joint starts outside its limits, and they are not on one line with the reference, and
+-- joint n is not on it with that. Or they are, and joint n is outside its limits and the reference is not outside those of the line.
+abbrev pub Unlined : List line-Member → ℕ → Type 0
+Unlined ms n =
+    (k : ℕ) × (r : input-Input) × Leading ms k r × ((o : ℕ) × Out-at ms o) × (Untold ms r n ⊎ (Out-at ms n × Inside ms r))
+
+-- Nothing has to get back along a line: there is none, or no joint on it is outside its limits, and the line either has no reference
+-- for all or starts within its limits.
+abbrev pub Unaimed : List line-Member → Type 0
+Unaimed ms =
+    (lines ms ≤ 1)
+    ⊎ (((n : ℕ) → ¬ (Out-at ms n)) × ((k : ℕ) × (r : input-Input) × Leading ms k r × (((n : ℕ) × Untold ms r n) ⊎ Inside ms r)))
+
+abbrev pub Aimed : List line-Member → Result (Option line-Aim) ℕ → Type 0
+Aimed ms (Ok (Some a)) = Aims ms a
+Aimed ms (Ok None) = Unaimed ms
+Aimed ms (Err n) = Unlined ms n
+
+-- ---- Its way back
+
+abbrev pub Drawn : List line-Member → line-Drawn → Type 1
+Drawn ms d = Lift {0, 1} (Aims ms d.aim) × O.Returned d.aim.asked (Ok (d.lead, d.state)) × Lift {0, 1} (O.Returning d.aim.asked (Ok (d.lead, d.state)))
+
+-- Joint n of the group is named for the reason e.
+abbrev pub Undrawn : List line-Member → joints-Error → ℕ → Type 1
+Undrawn ms e n =
+    ◌⊎◌ {1, 1} (Lift {0, 1} ((e ≡ Line) × Unlined ms n))
+      ((a : line-Aim) × (x : input-Error) × Lift {0, 1} (Aims ms a × (e ≡ passed-on x) × (n ≡ a.n)) × O.Returned a.asked (Err x))
+
+abbrev pub Drawing : List line-Member → Result (Option line-Drawn) (joints-Error × ℕ) → Type 1
+Drawing ms (Ok (Some d)) = Drawn ms d
+Drawing ms (Ok None) = Lift {0, 1} (Unaimed ms)
+Drawing ms (Err f) = Undrawn ms f.0 f.1
+
+-- ---- The others follow
+
+abbrev pub Above : ℚ → Type 0
+Above x = 𝟘 ≺ x
+
+-- y n / d, rounded toward zero.
+abbrev pub Shifted : (y n d : ℕ) → Option ℕ → Type 0
+Shifted y n d w = Rounded (value d) (value y ⊠ value n) w
+
+-- With a negative ratio n / d the acceleration rises where that of the reference falls.
+abbrev pub turned : ℕ → ℕ → ℕ
+turned n down = cond (ltb n 9223372036854775808) down (cond (eqb down 0) 1 0)
+
+-- The way back of the joint i: the two times of the reference, and the rate given, or the least positive number for a joint that does not move.
+-- Without a jerk limit of its own the joint takes the acceleration a0, that of the reference times the ratio.
+abbrev pub follower : line-Drawn → input-Input → (n rate a0 : ℕ) → parts-Lead
+follower d i n rate a0 = record {
+  kind = d.lead.kind;
+  down = turned n d.lead.down;
+  p0 = to_bits i.current.p; v0 = to_bits i.current.v;
+  a0 = cond (eqb d.lead.kind 1) (cond (jerky i) (to_bits i.current.a) a0) 0;
+  rate = cond (eqb rate 0) 1 rate;
+  d1 = d.lead.d1; d2 = d.lead.d2;
+}
+
+-- What the joint i takes from the reference: the rate, the acceleration at the start, and speed and acceleration after the way back.
+abbrev pub Shares : line-Drawn → input-Input → (rate a0 v a : ℕ) → Type 0
+Shares d i rate a0 v a =
+    let n = num d.aim.c d.aim.own i in
+    let m = den d.aim.c d.aim.own i in
+    Shifted d.lead.rate (bare n) m (Some rate) × Shifted d.lead.a0 n m (Some a0)
+    × Shifted (to_bits d.state.v) n m (Some v) × Shifted (to_bits d.state.a) n m (Some a)
+
+abbrev pub Follows : line-Drawn → input-Input → parts-Lead → input-State → Type 0
+Follows d i l s =
+    (rate : ℕ) × (a0 : ℕ) × (v : ℕ) × (a : ℕ) × Shares d i rate a0 v a × (l ≡ follower d i (num d.aim.c d.aim.own i) rate a0)
+    × O.Along (O.stood i) l v a (Some s) × O.Carried i l (Some s)
+
+-- It ends too far from the state of the reference times the ratio, or outside the limits. Or a number is too large for binary64.
+abbrev pub Unfollowed : line-Drawn → input-Input → Type 0
+Unfollowed d i =
+    ((y : ℕ) × (n : ℕ) × Shifted y n (den d.aim.c d.aim.own i) None
+     × ((y ≡ d.lead.rate) ⊎ ((y ≡ d.lead.a0) ⊎ ((y ≡ to_bits d.state.v) ⊎ (y ≡ to_bits d.state.a)))))
+    ⊎ ((rate : ℕ) × (a0 : ℕ) × (v : ℕ) × (a : ℕ) × Shares d i rate a0 v a
+       × O.Along (O.stood i) (follower d i (num d.aim.c d.aim.own i) rate a0) v a None)
+
+abbrev pub Followed : line-Drawn → input-Input → Option (parts-Lead × input-State) → Type 0
+Followed d i (Some r) = Follows d i r.0 r.1
+Followed d i None = Unfollowed d i

@@ -1,0 +1,246 @@
+#![dialect(Rattle)]
+
+// Joints that each begin at their own time and arrive at one: `group_motion::group::together` over `late_durations`. A joint without a
+// speed or acceleration limit has a number for it, and one with a zero limit goes on as it is.
+
+use any_joints::step::{Joint as Asked, Motion as Found};
+use group_motion::ask::write;
+use group_motion::group::{Pace, chosen, proper, questions};
+use group_motion::line::{Error, Fault};
+use group_motion::steady::{Date, dates, inert};
+use group_motion::wide::{floor, narrow, wide};
+use late_durations::plan::{Error as Unmet, Late, arrive};
+use motion::input::Input;
+use outside::parts::Lead;
+use shared_motion::sample::Shared;
+
+ghost { from Rattle.group_motion.specs use Asks, All-dated as All_dated, Proper };
+ghost { from Rattle.group_motion.types use At, Any };
+ghost { from Rattle.outside_joints.specs.Meet use Askeds, Barred, Unbarred, First-delayed as First_delayed, Forced, Kept, Met, None-delayed as None_delayed, Spare, Writes, counting, grid-of as grid_of, lated, least-of as least_of };
+
+// 7000 s.
+const LAST: u64 = 4664418596095524864;
+
+#[total]
+fn grid(pace: Pace) -> Option<u64>
+    ensures { result ≡ grid_of pace }
+{
+    match pace {
+        Pace::Cycles(x) => Some(x.0.to_bits()),
+        _ => None,
+    }
+}
+
+#[total]
+fn least(pace: Pace) -> u64
+    ensures { result ≡ least_of pace }
+{
+    match pace {
+        Pace::Fastest => 0,
+        Pace::AtLeast(m) => m.to_bits(),
+        Pace::Cycles(x) => x.1.to_bits(),
+    }
+}
+
+#[total]
+fn counted(pace: Pace, k: u64) -> u64
+    ensures { result ≡ counting pace k }
+{
+    match pace {
+        Pace::Cycles(_) => k,
+        _ => 0,
+    }
+}
+
+// The first joint that goes on as it is and would begin later.
+#[total]
+fn delayed(inputs: &[Input], leads: &[Lead]) -> Option<usize>
+    requires { length leads.now ≡ length inputs.now }
+    ensures { First_delayed inputs.now leads.now result }
+{
+    let mut i = 0;
+    while i < inputs.len() {
+        if inert(&inputs[i]) && !(leads[i].d1 == 0 && leads[i].d2 == 0) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// The questions with the times at which the joints begin.
+#[total]
+fn lates(asked: &[Asked], leads: &[Lead]) -> Vec<Late>
+    requires { length leads.now ≡ length asked.now }
+    ensures { result ≡ lated asked.now leads.now }
+{
+    let mut out = Vec::with_capacity(asked.len());
+    let mut i = 0;
+    while i < asked.len() {
+        out.push(Late { joint: asked[i], d1: leads[i].d1, d2: leads[i].d2 });
+        i += 1;
+    }
+    out
+}
+
+// Those of the joints of which no motion up to t passes a number that stands for a limit.
+#[total]
+fn kept(inputs: &[Input], asked: &[Asked], leads: &[Lead], t: u64) -> Vec<Late>
+    requires { Asks inputs.now asked.now × (length leads.now ≡ length inputs.now) }
+    ensures { Kept t inputs.now asked.now leads.now result }
+{
+    let mut out = Vec::with_capacity(inputs.len());
+    let mut i = 0;
+    while i < inputs.len() {
+        if wide(&inputs[i], asked[i], t) {
+            out.push(Late { joint: asked[i], d1: leads[i].d1, d2: leads[i].d2 });
+        }
+        i += 1;
+    }
+    out
+}
+
+// The motions that the answers are.
+#[total]
+fn written<level l>(inputs: &[Input], asked: &[Late], t: u64, found: &[(u64, Found)]) -> Vec<Shared>
+    where l >= 1, logic l
+    requires { Askeds inputs.now asked.now × (t ≤ specs.last) × specs.Zip (specs.Moves t) asked.now found.now }
+    ensures { Writes inputs.now asked.now found.now result }
+{
+    let mut out = Vec::with_capacity(inputs.len());
+    let mut i = 0;
+    while i < inputs.len() {
+        out.push(write(&inputs[i], found[i].0, asked[i].joint, found[i].1));
+        i += 1;
+    }
+    out
+}
+
+// Whether the joints that no number limits up to t get the answer k by themselves, or none if it is None.
+#[total]
+fn forced<level l>(rest: &[Late], g: Option<u64>, m: u64, k: Option<u64>) -> bool
+    where l >= 1, logic l
+    ensures yes { result ≡ true → Forced rest.now g m k }
+    ensures not { result ≡ false → Spare rest.now g m k }
+{
+    match arrive(rest, g, m) {
+        Ok(r) => match k {
+            Some(n) => r.0 == n,
+            None => false,
+        },
+        Err(Unmet::InvalidInput) => false,
+        Err(Unmet::TrajectoryDuration) => k.is_none(),
+    }
+}
+
+// Whether the joints have no motions for the common time t.
+#[total]
+fn barred<level l>(rest: &[Late], t: u64) -> bool
+    where l >= 1, logic l
+    ensures yes { result ≡ true → Barred rest.now t }
+    ensures not { result ≡ false → Unbarred rest.now t }
+{
+    match arrive(rest, None, t) {
+        Ok(r) => r.0 != t,
+        Err(Unmet::InvalidInput) => false,
+        Err(Unmet::TrajectoryDuration) => true,
+    }
+}
+
+// The answer where no joint sets the time by itself.
+#[total]
+fn gathered<level l>(inputs: &[Input], asked: &[Asked], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Shared>), Fault>
+    where l >= 1, logic l
+    requires { Asks inputs.now asked.now × (length leads.now ≡ length inputs.now) × None_delayed inputs.now leads.now }
+    requires any { All_dated inputs.now (length inputs.now) Any }
+    ensures { Met inputs.now leads.now pace result }
+{
+    let g = grid(pace);
+    let m = least(pace);
+    let late = lates(asked, leads);
+    match arrive(&late, g, m) {
+        Err(Unmet::InvalidInput) => Err(Fault { error: Error::InvalidInput, joint: None }),
+        Err(Unmet::TrajectoryDuration) => {
+            if let Some(i) = narrow(inputs, asked, LAST) {
+                if !forced(&kept(inputs, asked, leads, LAST), g, m, None) {
+                    return Err(Fault { error: Error::LimitRange, joint: Some(i) });
+                }
+            }
+            Err(Fault { error: Error::TrajectoryDuration, joint: None })
+        }
+        Ok(r) => {
+            if !floor(pace, r.0, r.1) {
+                if let Some(i) = narrow(inputs, asked, r.1) {
+                    if !forced(&kept(inputs, asked, leads, r.1), g, m, Some(r.0)) {
+                        return Err(Fault { error: Error::LimitRange, joint: Some(i) });
+                    }
+                }
+            }
+            Ok((counted(pace, r.0), written(inputs, &late, r.1, &r.2)))
+        }
+    }
+}
+
+// The answer where a joint with a zero limit arrives only in the step that ends at t.
+#[total]
+fn dated<level l>(inputs: &[Input], asked: &[Asked], leads: &[Lead], pace: Pace, t: u64) -> Result<(u64, Vec<Shared>), Fault>
+    where l >= 1, logic l
+    requires { Asks inputs.now asked.now × (length leads.now ≡ length inputs.now) × None_delayed inputs.now leads.now × Proper pace }
+    requires at { All_dated inputs.now (length inputs.now) (At t) }
+    ensures { Met inputs.now leads.now pace result }
+{
+    let k = match chosen(pace, t) {
+        None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+        Some(k) => k,
+    };
+    let late = lates(asked, leads);
+    match arrive(&late, None, t) {
+        Err(Unmet::InvalidInput) => return Err(Fault { error: Error::InvalidInput, joint: None }),
+        Err(Unmet::TrajectoryDuration) => {}
+        Ok(r) => {
+            if r.0 == t {
+                return Ok((k, written(inputs, &late, r.1, &r.2)));
+            }
+        }
+    }
+    if let Some(i) = narrow(inputs, asked, t) {
+        if !barred(&kept(inputs, asked, leads, t), t) {
+            return Err(Fault { error: Error::LimitRange, joint: Some(i) });
+        }
+    }
+    Err(Fault { error: Error::TrajectoryDuration, joint: None })
+}
+
+/// All joints arrive after exactly the same time, the one that begins at `leads[i]` too: the number of cycles for `Pace::Cycles`, otherwise 0, and
+/// the motion of each joint from its own beginning on.
+#[total]
+pub fn meet<level l>(inputs: &[Input], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Shared>), Fault>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length inputs.now }
+    ensures { Met inputs.now leads.now pace result }
+{
+    let asked = match questions(inputs) {
+        Ok(asked) => asked,
+        Err(i) => return Err(Fault { error: Error::InvalidInput, joint: Some(i) }),
+    };
+    if let Some(i) = delayed(inputs, leads) {
+        return Err(Fault { error: Error::LimitRange, joint: Some(i) });
+    }
+    match dates(inputs, &asked) {
+        Date::Any => gathered(inputs, &asked, leads, pace),
+        Date::Late => {
+            if proper(pace) {
+                Err(Fault { error: Error::TrajectoryDuration, joint: None })
+            } else {
+                Err(Fault { error: Error::InvalidInput, joint: None })
+            }
+        }
+        Date::At(t) => {
+            if proper(pace) {
+                dated(inputs, &asked, leads, pace, t)
+            } else {
+                Err(Fault { error: Error::InvalidInput, joint: None })
+            }
+        }
+    }
+}

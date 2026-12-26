@@ -794,9 +794,12 @@ def plan_joints(joints, min_duration=None, cycle=None):
     j_max are math.inf. No bound on the jerk of a joint of such a group is proved.
 
     A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion. Then the group
-    arrives together. A group with two or more joints with "line" raises NoLine if any
-    joint of it starts outside. If the group has to wait for a way back, a joint of it with v_max or a_max math.inf, or with a limit of 0,
-    raises LimitRange (with control="velocity" v_max is not read and does not count). `min_duration` and `cycle` are about the whole motion, the way back included.
+    arrives together. Joints with "line" get back together and stay on their line, all with the same
+    `recovery`, in the least time under the limits that hold for all (if these have no a_max, or a low v_max, the least with accelerations up to
+    2 sqrt(j_max v_max)). Until then a joint without a j_max has the acceleration of the joint that leads times its ratio, which can pass
+    its own a_max, also if it starts within its limits. Pass such a joint with the acceleration that it has: where the speeds are near 0 and neither the
+    targets nor the ways tell its ratio, that does. If it is exactly at its target, at rest, it stands and does not count. If their states are not on one line, that is NoLine. A joint with v_max or a_max math.inf raises LimitRange, as in every group, only if it
+    might need 1e9 or more to be faster. `min_duration` and `cycle` are about the whole motion, the way back included.
 
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
     before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.
