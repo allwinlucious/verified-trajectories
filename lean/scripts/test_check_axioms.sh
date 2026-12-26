@@ -5,11 +5,27 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/.lake"
-cp -R Trajectories Trajectories.lean scripts lakefile.toml lake-manifest.json lean-toolchain "$work"
-cp -R .lake/build "$work/.lake/build"
-ln -s "$PWD/.lake/packages" "$work/.lake/packages"
-cd "$work"
+
+# A copy of lean/ with the planted file. Each check has its own, so that both run side by side.
+copy() {
+  mkdir -p "$1/.lake"
+  cp -R Trajectories Trajectories.lean scripts lakefile.toml lake-manifest.json lean-toolchain "$1"
+  cp -R .lake/build "$1/.lake/build"
+  ln -s "$PWD/.lake/packages" "$1/.lake/packages"
+  cat > "$1/Trajectories/Bypass.lean" <<'LEAN'
+def Trajectories.bypassDef : Nat := sorry
+instance Trajectories.bypassInstance : Inhabited (Fin 0) := sorry
+private theorem Trajectories.bypassPrivate : 1 = 2 := sorry
+axiom Trajectories.bypassAxiom : 1 = 2
+LEAN
+}
+copy "$work/stray"
+copy "$work/imported"
+(
+  cd "$work/imported"
+  echo "import Trajectories.Bypass" >> Trajectories.lean
+  lake build > build.txt 2>&1 || { cat build.txt; exit 1; }
+)
 
 # Runs the check, which has to fail and say each of these.
 refuses() {
@@ -23,15 +39,12 @@ refuses() {
   echo "refused: $*"
 }
 
-cat > Trajectories/Bypass.lean <<'LEAN'
-def Trajectories.bypassDef : Nat := sorry
-instance Trajectories.bypassInstance : Inhabited (Fin 0) := sorry
-private theorem Trajectories.bypassPrivate : 1 = 2 := sorry
-axiom Trajectories.bypassAxiom : 1 = 2
-LEAN
-refuses "does not import: [Trajectories/Bypass.lean]"
-
-echo "import Trajectories.Bypass" >> Trajectories.lean
-lake build > build.txt 2>&1 || { cat build.txt; exit 1; }
-refuses "Trajectories.bypassDef depends on [sorryAx]" "Trajectories.bypassInstance depends on [sorryAx]" \
-  "Trajectories.bypassPrivate depends on [sorryAx]" "Trajectories.bypassAxiom depends on [Trajectories.bypassAxiom]"
+(cd "$work/stray" && refuses "does not import: [Trajectories/Bypass.lean]") &
+stray=$!
+(cd "$work/imported" && refuses "Trajectories.bypassDef depends on [sorryAx]" "Trajectories.bypassInstance depends on [sorryAx]" \
+  "Trajectories.bypassPrivate depends on [sorryAx]" "Trajectories.bypassAxiom depends on [Trajectories.bypassAxiom]") &
+imported=$!
+failed=0
+wait "$stray" || failed=1
+wait "$imported" || failed=1
+exit "$failed"
