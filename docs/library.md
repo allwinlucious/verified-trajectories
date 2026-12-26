@@ -162,7 +162,7 @@ slowing.recovery                                                      # 1.05 s, 
   acceleration that has the same direction is taken away. From then on every limit holds.
 - Each of the two parts is the fastest. Their sum need not be: a slower recovery can give a shorter whole. With a speed limit that is low for the acceleration limit
   (`a_max² > 4 j_max v_max`) the recovery is the fastest under the smaller acceleration limit `2 √(j_max v_max)`.
-- A start that is so far outside that a rounding step of binary64 is large against the limits is refused as invalid. That can be so from about two billion on for the product of two factors:
+- A start that is so far outside that a rounding step of binary64 is large against the limits is refused as invalid. That can be so from about half a billion on for the product of two factors:
   that of the acceleration past its limit, and that of the speed past `v_max`. A factor counts as 1 where the limit holds.
   - The speed is the one that has to come down. With a jerk limit that is the one that the joint reaches while its acceleration is taken away, `|v + a |a| / (2 j_max)|`.
   - In position control with a jerk limit the factor of the acceleration is against the smaller of `a_max` and `2 √(j_max v_max)`. In velocity control only the acceleration counts.
