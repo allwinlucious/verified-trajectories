@@ -1,0 +1,124 @@
+#![dialect(Rattle)]
+
+use velocity_state::check::Error;
+
+ghost { from Rattle.velocity_state.specs use Answer };
+
+// Two WRONG programs for limits per direction, written with the contract of `fastest_directional`. Neither ever met it.
+//
+// The moves: from v = 0 to v = -5 and to v = 5, at rest at both ends, with a_min = -1, a_max = 2 and j_max = 4.
+// * `upper_both` takes a_max for both directions. Down to -5 it answers 0.5 s, 2 s, 0.5 s with the jerk -4 first: the
+//   acceleration goes down to -2, twice as far as a_min allows. The right answer is 0.25 s, 4.75 s, 0.25 s.
+// * `smaller_both` takes the smaller of the two limits for both directions. Up to 5 it answers 0.25 s, 4.75 s, 0.25 s
+//   with the jerk 4 first: within the limits, but 5.25 s where 3 s are enough.
+// Each keeps the whole contract for one limit, for the limit that it took: the clause `one_limit` of each says so.
+//
+// proofs/Sides.antt proves that the clause `limits` refuses the first answer and the clause `exact` both, and that
+// `exact` still refuses the two wrong answers of src/check.rt, for a change of 1e-14 under a limit of 5e8, whatever
+// the other limit is.
+//
+// Two more WRONG programs, for the last ramp at the smaller of two limits that are far apart. The move: from v = 0,
+// a = 1e-10 to v = 2e9, a = -1e-6, with a_min = -1e-6, a_max = 999999999 and j_max = 999999998.
+// * `never_shortened` answers it with the exact time of the last ramp rounded down, as the program did before the rule
+//   for that ramp: the acceleration ends at -1.11e-6, 11 % past a_min.
+// * `shortened_too_far` takes one word more off the last ramp than the limit asks.
+// Everywhere else both give the real answer. proofs/Sides.antt proves that `limits` and `exact` refuse the first row
+// and `exact` the second.
+
+/// WRONG: the upper limit in both directions.
+#[total]
+pub fn upper_both<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures one_limit { Answer v0 a0 vf af hi j result }
+{
+    velocity_state::check::fastest(v0, a0, vf, af, hi, j)
+}
+
+/// WRONG: the smaller of the two limits in both directions. `lo` and `hi` are words with and without the sign bit, as
+/// for the real program; anything else is refused.
+#[total]
+pub fn smaller_both<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures one_limit {
+        9223372036854775808 ≤ lo → hi < 9223372036854775808
+        → ((lo - 9223372036854775808 < hi) → Answer v0 a0 vf af (lo - 9223372036854775808) j result)
+          × ((hi ≤ lo - 9223372036854775808) → Answer v0 a0 vf af hi j result)
+    }
+{
+    if lo < 9223372036854775808 || hi >= 9223372036854775808 {
+        return Err(Error::InvalidInput);
+    }
+    let low = lo - 9223372036854775808;
+    if low < hi {
+        velocity_state::check::fastest(v0, a0, vf, af, low, j)
+    } else {
+        velocity_state::check::fastest(v0, a0, vf, af, hi, j)
+    }
+}
+
+#[total]
+fn far(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j: u64) -> bool {
+    v0 == 0 && a0 == 4457293557087583675 && vf == 4746175415993761792 && af == 13740701229962882445
+        && lo == 13740701229962882445 && hi == 4741671816358002688 && j == 4741671816349614080
+}
+
+/// WRONG: the last ramp is the exact time rounded down, also where it then ends past the smaller limit.
+#[total]
+pub fn never_shortened<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+{
+    if far(v0, a0, vf, af, lo, hi, j) {
+        return Ok((4607182418804521007, 4607182418804521007, 4607182418804521012, false));
+    }
+    velocity_state::check::fastest_directional(v0, a0, vf, af, lo, hi, j)
+}
+
+/// WRONG: the last ramp is one word shorter than the longest one that keeps the limit.
+#[total]
+pub fn shortened_too_far<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+{
+    if far(v0, a0, vf, af, lo, hi, j) {
+        return Ok((4607182418804521007, 4607182418804521007, 4607182418804521010, false));
+    }
+    velocity_state::check::fastest_directional(v0, a0, vf, af, lo, hi, j)
+}
+
+#[test]
+fn the_last_ramp_at_the_smaller_limit() {
+    let long = never_shortened(0, 4457293557087583675, 4746175415993761792, 13740701229962882445, 13740701229962882445, 4741671816358002688, 4741671816349614080);
+    assert!(matches!(long, Ok((4607182418804521007, 4607182418804521007, 4607182418804521012, false))));
+    let short = shortened_too_far(0, 4457293557087583675, 4746175415993761792, 13740701229962882445, 13740701229962882445, 4741671816358002688, 4741671816349614080);
+    assert!(matches!(short, Ok((4607182418804521007, 4607182418804521007, 4607182418804521010, false))));
+    let real = velocity_state::check::fastest_directional(0, 4457293557087583675, 4746175415993761792, 13740701229962882445, 13740701229962882445, 4741671816358002688, 4741671816349614080);
+    assert!(matches!(real, Ok((4607182418804521007, 4607182418804521007, 4607182418804521011, false))));
+}
+
+#[test]
+fn down_with_the_upper_limit() {
+    let p = upper_both(0, 0, 13840687554816376832, 0, 13830554455654793216, 4611686018427387904, 4616189618054758400);
+    assert!(matches!(p, Ok((4602678819172646912, 4611686018427387904, 4602678819172646912, true))));
+}
+
+#[test]
+fn up_with_the_smaller_limit() {
+    let p = smaller_both(0, 0, 4617315517961601024, 0, 13830554455654793216, 4611686018427387904, 4616189618054758400);
+    assert!(matches!(p, Ok((4598175219545276416, 4617034042984890368, 4598175219545276416, false))));
+}
+
+#[test]
+fn refuses_a_limit_with_the_wrong_sign() {
+    // a_max = -2 and a_min = 1.
+    let upper = smaller_both(0, 0, 4617315517961601024, 0, 13830554455654793216, 13835058055282163712, 4616189618054758400);
+    assert!(matches!(upper, Err(Error::InvalidInput)));
+    let lower = smaller_both(0, 0, 4617315517961601024, 0, 4607182418800017408, 4611686018427387904, 4616189618054758400);
+    assert!(matches!(lower, Err(Error::InvalidInput)));
+}
+
+#[test]
+fn the_real_program() {
+    let down = velocity_state::check::fastest_directional(0, 0, 13840687554816376832, 0, 13830554455654793216, 4611686018427387904, 4616189618054758400);
+    assert!(matches!(down, Ok((4598175219545276416, 4617034042984890368, 4598175219545276416, true))));
+    let up = velocity_state::check::fastest_directional(0, 0, 4617315517961601024, 0, 13830554455654793216, 4611686018427387904, 4616189618054758400);
+    assert!(matches!(up, Ok((4602678819172646912, 4611686018427387904, 4602678819172646912, false))));
+}

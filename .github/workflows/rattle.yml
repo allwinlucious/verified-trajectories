@@ -238,6 +238,27 @@ jobs:
             python3 $near check build/pjdirectional_near_$kind.txt build/pjdirectional_near_$kind.out
           done
 
+      - name: Check velocity control with limits per direction with exact arithmetic and a brute-force search, against the answers for one limit before and after the change, and against Ruckig's durations
+        shell: bash
+        run: |
+          set -euo pipefail
+          checker=tests/check_velocity_directional.py
+          python3 $checker selftest
+          python3 $checker cases > build/vdir.txt
+          rattle/bazel-bin/velocity_state/velocity_state_cli < build/vdir.txt > build/vdir.out
+          python3 $checker check build/vdir.txt build/vdir.out
+          # For one limit: byte for byte the answers of the program before it had two limits (a recorded digest).
+          python3 $checker before > build/vdir_before.txt
+          rattle/bazel-bin/velocity_state/velocity_state_cli < build/vdir_before.txt > build/vdir_before.out
+          python3 $checker unchanged build/vdir_before.txt build/vdir_before.out
+          # With a_min = -a_max: the same text as this program's rows for one limit, which tests/check.py checks above.
+          python3 $checker one build/vdir.txt > build/vdir_one.txt
+          rattle/bazel-bin/velocity_state/velocity_state_cli < build/vdir_one.txt > build/vdir_one.out
+          python3 $checker same build/vdir.txt build/vdir.out build/vdir_one.out
+          python3 $checker ruckig build/vdir.txt > build/vdir_moves.txt
+          docker compose run --rm -T ruckig < build/vdir_moves.txt > build/vdir_ruckig.txt
+          python3 $checker against build/vdir.txt build/vdir.out build/vdir_ruckig.txt
+
       - name: Check infinite, large and zero limits with exact arithmetic
         shell: bash
         run: |

@@ -9,30 +9,55 @@ from reals.Rational.Rat use ◌//◌
 abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 
+-- Twice the relative part: for a profile whose last ramp was shortened to keep the smaller of two limits.
+abbrev pub Wider : ℝ → ℝ → Type 0
+Wider best t = abs (t - best) ≤ rat (1 // (2 ^ 51)) * best + rat (3 // (2 ^ 1074))
+
 -- Comparison with affine functions on every subinterval. Negative weights give lower bounds.
-abbrev pub Step : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
-Step a j f v x y =
-    (neg a ≤ f x) × (f x ≤ a)
+-- The acceleration f stays in [-n, a]: n and a are the limits of the two directions.
+abbrev pub StepIn : ℝ → ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+StepIn n a j f v x y =
+    (neg n ≤ f x) × (f x ≤ a)
     × (neg (j * (y - x)) ≤ f y - f x) × (f y - f x ≤ j * (y - x))
     × ((w m b : ℝ) → ((s : ℝ) → x ≤ s → s ≤ y → w * f s ≤ m * s + b)
         → w * (v y - v x) ≤ (y - x) * (½ * m * (x + y) + b))
 
+abbrev pub SegmentIn : ℝ → ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+SegmentIn n a j f v l h =
+    (x y : ℝ) → l ≤ x → x ≤ y → y ≤ h → StepIn n a j f v x y
+
+-- A motion that changes the velocity by d in the time t, from the acceleration b to c, within [-n, a] and the jerk j.
+abbrev pub ChangesIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+ChangesIn d b c n a j t =
+    (f v : ℝ → ℝ) × (𝟘 ≤ t) × (f 𝟘 ≡ b) × (f t ≡ c)
+    × (v t - v 𝟘 ≡ d) × SegmentIn n a j f v 𝟘 t
+
+abbrev pub IsLeastIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeastIn d b c n a j best =
+    ChangesIn d b c n a j best
+    × ((t : ℝ) → ChangesIn d b c n a j t → best ≤ t)
+
+abbrev pub OptimalIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+OptimalIn d b c n a j t = (best : ℝ) × IsLeastIn d b c n a j best × (best ≤ rat (7000 // 1)) × Accurate best t
+
+abbrev pub TooLongIn : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+TooLongIn d b c n a j = (best : ℝ) × IsLeastIn d b c n a j best × (rat (7000 // 1) < best)
+
+-- The same limit a in both directions.
+abbrev pub Step : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+Step a j f v x y = StepIn a a j f v x y
+
 abbrev pub Segment : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
-Segment a j f v l h =
-    (x y : ℝ) → l ≤ x → x ≤ y → y ≤ h → Step a j f v x y
+Segment a j f v l h = SegmentIn a a j f v l h
 
 abbrev pub Changes : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Changes d b c a j t =
-    (f v : ℝ → ℝ) × (𝟘 ≤ t) × (f 𝟘 ≡ b) × (f t ≡ c)
-    × (v t - v 𝟘 ≡ d) × Segment a j f v 𝟘 t
+Changes d b c a j t = ChangesIn d b c a a j t
 
 abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-IsLeast d b c a j best =
-    Changes d b c a j best
-    × ((t : ℝ) → Changes d b c a j t → best ≤ t)
+IsLeast d b c a j best = IsLeastIn d b c a a j best
 
 abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Optimal d b c a j t = (best : ℝ) × IsLeast d b c a j best × (best ≤ rat (7000 // 1)) × Accurate best t
+Optimal d b c a j t = OptimalIn d b c a a j t
 
 abbrev pub TooLong : ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-TooLong d b c a j = (best : ℝ) × IsLeast d b c a j best × (rat (7000 // 1) < best)
+TooLong d b c a j = TooLongIn d b c a a j

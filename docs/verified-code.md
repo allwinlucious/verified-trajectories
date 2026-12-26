@@ -54,7 +54,9 @@ spec: any finite velocities, limits in `[1e-6, 1e9)`, durations at most `7e3 s`,
 limits exists, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
 [`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its current spec:
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
-stated errors and relative bounds.
+stated errors and relative bounds. It also takes an acceleration limit for each direction (`fastest_directional`, not
+yet used by the library), each kept with [its own allowance](#two-acceleration-limits-of-very-different-size). A
+protective stop under limits per direction does not exist yet: `brake` takes one limit for both directions.
 [`position_state`](../rattle/position_state/NOTES.md) is proved against its current spec: any finite `D`, limits in
 `[1e-6, 1e9)`, end velocities within the velocity limit, moves of at most `7e3 s`, the stated errors and relative bounds.
 [`position_jerk_state`](../rattle/position_jerk_state/NOTES.md) (jerk-limited position between moving states) is proved
@@ -102,6 +104,7 @@ by the binary and by `plan`) states the same bound for `t = 0`, which asks for t
 | `position` (`fastest`), `scurve`, `position_jerk` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
 | `brake` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
 | `velocity_state`, `position_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
+| `velocity_state` with a limit for each direction (`fastest_directional`) | the same; `2⁻⁵¹ T*` in place of `2⁻⁵² T*` for a profile whose [last ramp is shortened](#two-acceleration-limits-of-very-different-size) | 2.3·10⁻¹⁶; there 4.5·10⁻¹⁶ |
 | `position_jerk_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `position_jerk_general`, `position_jerk_directional` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
 | `unlimited` | that of the solver it calls, `position_state` or `position_jerk_general`; next to a jump of `T*`, for the displacement that this solver answers | 2.3·10⁻¹⁶ |
@@ -127,7 +130,8 @@ a small move, because the first alone would also permit an answer that does not 
 | `position_jerk` | distance within `max(1e-8, 8·2⁻⁵³·D)` | distance within `8·2⁻⁵³·D`, at the full jerk |
 | `brake` | speed within `75·2⁻⁵³·v_max` and acceleration within `22·2⁻⁵³·a_max` of rest, plus underflow | speed within `75·2⁻⁵³·(\|v0\| + a0²/2j)`, plus underflow |
 | `velocity_state` | speed within `4·2⁻⁵²·a_max·T`, plus underflow; acceleration within `2⁻⁵¹·a_max` | the phase times are those of a fastest motion that ends exactly on the target, each rounded down |
-| `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same |
+| `velocity_state` with a limit for each direction | speed within `4·2⁻⁵²·W·T`, plus underflow, and acceleration within `2⁻⁵¹·W`, with `W` the larger of the two limits | the same, with the last ramp shortened where it would end past its limit; the acceleration never passes the limit of the direction of the first ramp, nor the other limit by more than `2⁻⁵¹` of that limit ([below](#two-acceleration-limits-of-very-different-size)) |
+| `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same as `velocity_state` |
 | `position_jerk_state` | position within `8·2⁻⁵²·v_max·T`, speed within `8·2⁻⁵²·v_max`, both plus underflow | position and speed relative to the speeds of the move (`arrives`); each phase time is fixed (`rounded`) |
 | `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact | position and speed relative to the speeds of the move (`precise`); the answer is fixed (`found`) |
 | `position_jerk_directional` | none relative to a limit | position within `2⁻⁴¹·S·T`, plus underflow, and speed within `2⁻⁴¹·S`, with `S` the two end speeds of the row and every change of its speed added up without sign (`Safe`); acceleration exact; the answer is fixed (`found`) |
@@ -140,6 +144,51 @@ motions that need an acceleration of at most `2⁻³⁹⁹`, the contract of `fi
 In the library, `plan_axes` and `stop` pass the bounds of the last column on, and so does `plan` for each solver that it
 asks. Wrong programs that met the contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md).
 The [tests](reproduce.md) check the returned answers, which is evidence, not proof.
+
+### Two acceleration limits of very different size
+
+`velocity_state` can take one acceleration limit for each direction, `a_min < 0 < a_max` (`fastest_directional`;
+[spec](../spec/velocity-state-1dof.md#limits-per-direction)). **Each limit keeps its own allowance.** The acceleration
+of the returned profile never passes `a_max` by more than `2⁻⁵¹` (4.4·10⁻¹⁶) of `a_max`, and never passes `a_min` by
+more than `2⁻⁵¹` of `a_min`. The allowance of a small limit is not measured by the large one.
+
+For that, one phase time is sometimes not the exact time rounded down. The profile is a ramp, a hold and a ramp back.
+The time of each ramp is rounded down to a binary64 number, which moves the end of that ramp by up to `2⁻⁵²` of the
+acceleration that the ramp crosses. When the first ramp rises to a large limit and the last one comes back to a small
+one, that is far more than the allowance of the small limit.
+
+An example, with limits 15 orders apart:
+
+    v0 = 0   a0 = 1e-10   vf = 2e9   af = -1e-6   a_min = -1e-6   a_max = 999999999   j_max = 999999998
+
+The acceleration rises to about `1e9` in 1 s, holds for 1 s and falls back to `−1e-6` in 1 s. Near 1 s, neighbouring
+binary64 numbers are `2.2·10⁻¹⁶ s` apart, and at this jerk that is a step of `2.2·10⁻⁷` in acceleration: a fifth of
+`a_min`.
+
+| The last ramp takes | and ends at | |
+|---|---|---|
+| `1.0000000010000010 s`, the exact time rounded down | `−1.11·10⁻⁶` | 11 % past `a_min` |
+| `1.0000000010000007 s`, one binary64 number less: **the answer** | `−0.89·10⁻⁶` | within `a_min` |
+
+Where the rounded time would end the last ramp past its limit by more than the allowance, the solver returns the
+longest last ramp that does not: the greatest binary64 number for which the acceleration stays within
+`a_min (1 + 2⁻⁵¹)`. That is one fixed number, pinned by the contract like every other phase time (`Shortened` in
+[the specs](../rattle/velocity_state/specs/Lib.antt)): a program that shortens less, or more, does not meet it.
+
+- **What it costs.** Such a profile is shorter than the least time by a little more than rounding alone, so its duration
+  is proved accurate to `2⁻⁵¹` of the least time in place of `2⁻⁵²`. In the example it is `3.0000000030000002 s` in
+  place of `3.0000000030000007 s`.
+- **What does not change.** The final acceleration still misses `af` by a rounding of the time, `1.1·10⁻⁷` here: the
+  time of a ramp across `1e9` cannot be given more finely in binary64. It now misses on the side that is within the
+  limit.
+- **What a row of the text program shows.** Its last field is the final acceleration added up in binary64, with the
+  rounding of numbers near `1e9` (steps of `1.2·10⁻⁷`). It can read past `a_min` where the profile, with its
+  durations taken exactly, is not: the guarantees are about the durations.
+- **Where it happens.** Only where the last ramp ends towards the smaller of the two limits (proved). The effect is
+  large where the limits are orders apart; between limits a factor of 50 apart the tests also see a last ramp
+  shortened by one number now and then.
+- **With the same limit in both directions it never happens** (proved). `fastest`, and `fastest_directional` with
+  `a_min = −a_max`, return the same bits as before the rule: tested against the program before it.
 
 ## One contract in words: velocity control
 

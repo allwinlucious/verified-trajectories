@@ -44,6 +44,81 @@ the move away, when every motion for the one asked for takes at least `(1 + 2⁻
   [Bridge.antt](proofs/Bridge.antt) proves that strict part from the search's `Bracket`.
 * `PinnedAt`: the direction flag, and `Picked` from `ramps`, which leaves one word for each phase.
 
+## Limits per direction
+
+`fastest_directional(v0, a0, vf, af, a_min, a_max, j_max)` keeps the acceleration within `a_min ≤ a ≤ a_max`, with
+`a_min` negative ([the spec](../../spec/velocity-state-1dof.md#limits-per-direction)). The binary reads it as
+`id vdir v0 a0 vf af a_min a_max j_max` and prints the same row as for `vstate`.
+
+It is the same program. `sides_counted` takes the two limits as positive words, `low` for `|a_min|` and `a` for
+`a_max`, and differs from the solver for one limit in four places: the first ramp upwards is solved with `a` and
+the one downwards with `low` (`ideal`), the last ramp is shortened where it would end past the limit of the other
+direction (`exactly`, below), the end accelerations are tested against `[-low, a]` (`inside`), and the
+allowances near a jump take the larger of the two (`nearby`). `fastest` calls it with `low = a`, where every
+comparison has the operands it had and no ramp is shortened, so its answers are the same words as before;
+`fastest_directional` refuses an `a_min` without the sign bit and calls it with that bit taken off.
+
+The contract is written once, for two limits (`AnswerIn`, `ExactOf`, `KeptIn` in [specs/Lib.antt](specs/Lib.antt);
+`ChangesIn` in [specs/Motion.antt](specs/Motion.antt) for the motions). The names for one limit are kept, and
+[proofs/Same.antt](proofs/Same.antt) proves the contract of `fastest` from the contract for two limits with both
+the same. The lower bound and the attained motion are proved once, for a first ramp upwards within `[-n, a]`
+([lemmas/Motion.antt](lemmas/Motion.antt)); a first ramp downwards is the mirror image within `[-a, n]`
+(`reflectIn`), which is where the limits change places.
+
+A third clause, `limits`, says that the acceleration after the first ramp is not past the limit of its direction,
+with no allowance. `Safe` cannot say it: its allowances are relative to the larger limit, because one ramp can
+cross the whole range.
+
+**The last ramp is shortened where it would end past the other limit.** The two ramps are rounded down separately,
+each by up to `2⁻⁵²` of its own change of acceleration, so with both as the exact times rounded down the final
+acceleration can lie below a target `af = a_min` (or above `af = a_max`) by `2⁻⁵¹` of the larger limit. With
+`a_min = -1e-6` and `a_max` near `1e9` that was 22 % of `a_min` (found by a review). Each limit now keeps `2⁻⁵¹` of
+itself:
+
+* `ideal` is the solve as it was: three words, the third one `q`.
+* `fall` is how far the last ramp may lower the acceleration, seen in the direction of the first ramp: from the peak
+  that the returned first word gives, to the other limit and `2⁻⁵¹` of that limit further. It is an exact number.
+* `exactly` keeps `q` if `j · q ≤ fall`. Otherwise `longest` halves the words below `q` for the greatest one with
+  `j · word ≤ fall`: at most 63 probes, counted in `tried`.
+
+The contract names the result word for word. `ShortIn` (in the clause `exact`): there is a word `q` with which the
+row is the exact motion rounded down (`ExactIn`, `PinnedIn`, as before), and the third word is `q` if that keeps
+`fall`, else the greatest word below `q` that does (`Shortened`). The clause `limits` (`KeptIn`) now has the end of
+the last ramp too, and `LeastIn` gives the duration `2⁻⁵¹` in place of `2⁻⁵²`, only where the limit at the end of
+the last ramp is the smaller one. `Safe` holds with the constants it had.
+
+It is proved, not assumed, that a ramp is shortened only where the limit at its end is the smaller one (`Shortens`,
+from [Bridge.antt](proofs/Bridge.antt): the rounding of the first ramp is at most `2⁻⁵²` of the two limits together).
+So with one limit `Shortened` leaves `q` ([Same.antt](proofs/Same.antt), `whole`), the contract of `fastest` follows
+as before, and the clause `plain` gives it the probe count it had, 837, which `motion`'s stop relies on.
+
+[`sides.rt`](../../tests/attacks/velocity_state/src/sides.rt) has a program with `a_max` in both directions, one
+with the smaller limit in both, one that never shortens the last ramp and one that shortens it by a word too much,
+and [`Sides.antt`](../../tests/attacks/velocity_state/proofs/Sides.antt) proves that the
+contract refuses their answers. Each of these changes to `src/check.rt` makes the build fail: `a` for `low` in the
+ramp downwards; `low` for `a` in the ramp upwards; testing `a0` against `[-a, a]`; testing the range of `a` twice
+and that of `low` never.
+
+[`tests/check_velocity_directional.py`](../../tests/check_velocity_directional.py) checks the rows in fractions: the
+limit of each direction with its own allowance, every word against the exact comparisons of the contract (the third
+one as the exact time rounded down, found by halving the words, or as its shortening), the duration against the closed
+form, and that a brute-force search over shorter durations finds no motion, decided from the possible changes of
+velocity in a given time alone. Its command `check` fails unless rows of every kind were checked, those next to a jump
+of the least time and those with a shortened last ramp too; its cases have limits up to 15 orders apart with the target
+at the smaller one. Two comparisons are about one limit. `unchanged`: the answers to 532 rows for one limit, made
+from literals alone, have the sha256 recorded from the program of commit dc4c45de, which had one limit. `same`: with
+`a_min = -a_max` the rows of `vdir` are the same text as this program's rows of `vstate`; both go through the same
+solver, so this tests the entry and not the solver. The program before the change was also run once on all 20,310
+cases of `tests/cases.py` and on 9,112 cases with `a_min = -a_max`, with the same bytes; that run is not repeated in
+CI. The durations are compared with Ruckig's, which takes a minimum acceleration: a difference beyond 1e-9 either
+way fails, except the direct ramp next to a jump where Ruckig's detour is the least time for the target as written.
+
+Not done, and a ticket of its own (issue 153): the protective stop with limits per direction. It does not exist
+yet. [`brake`](../brake) is unchanged: it is specified bit for bit, with its
+floating-point search proved against one `a_max` that bounds the peak and `|a0|` alike, so a second limit there
+changes its whole proof. A stop is this solver with the target `(0, 0)`, but its contract says nothing yet of the
+velocity on the way, which the stop has to keep within `[v_min, v_max]` exactly.
+
 ## Arithmetic
 
 The exact arithmetic and the search are in [`ramps`](../ramps/NOTES.md), which this crate shares with

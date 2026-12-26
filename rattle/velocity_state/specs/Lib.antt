@@ -1,9 +1,11 @@
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from Prim.Native.Nat use suc, zero
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from RattleFloats.Proofs.Real use ◌<◌ as ◌⊏◌
 from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.velocity_state.specs.Motion use Changes, IsLeast, Optimal, TooLong
+from Rattle.velocity_state.specs.Motion use
+    Accurate, Changes, IsLeast, Optimal, TooLong, ChangesIn, IsLeastIn, OptimalIn, TooLongIn, Wider
 from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
@@ -14,12 +16,14 @@ from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift, ⊤
 from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
-pub from Rattle.velocity_state.specs.Checks use Physical, Ideal
+pub from Rattle.velocity_state.specs.Checks use Physical, Ideal, IdealIn
 pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 
-pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Max, Half, Chosen, Finite, Limit, Within, Room, span, Jump, Rounding, Beside, scale
+pub from Rattle.ramps.specs use
+    value, top, Low, High, Bracket, Outcome, Picked, Max, Half, Chosen, Finite, Limit, Within, Room, span, Jump, Rounding, Beside, scale,
+    signed
 
 abbrev pub face : Bool → ℝ → ℝ
 face false x = x
@@ -148,3 +152,199 @@ WordsAt o d v0 vf a j (Err _) = Lift ⊤
 
 abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
 Exact v0 a0 vf af a j r = WordsAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j r
+
+-- ── Limits per direction ────────────────────────────────────────────────────────────────────────────────────────────
+-- The acceleration stays in [-n, a]: n is the word of |a_min| and a that of a_max. Every definition above is the one
+-- below with n = a (proofs/Same.antt), and `fastest` is the program below called with n = a.
+
+-- The larger of the two limits. The three allowances of `Physical` are relative to it: one ramp can cross the whole range.
+abbrev pub wide : ℚ → ℚ → ℚ
+wide n a = cond (Q.leb n a) a n
+
+-- The limit of the direction of the first ramp, and that of the other direction.
+abbrev pub cap : Bool → ℕ → ℕ → ℕ
+cap false n a = a
+cap true n a = n
+
+abbrev pub floor : Bool → ℕ → ℕ → ℕ
+floor false n a = n
+floor true n a = a
+
+-- A number x in [-n, a].
+abbrev pub Inside : ℕ → ℕ → ℕ → Type 0
+Inside x n a = (Q.neg (value n) ≼ value x) × (value x ≼ value a) × Finite x
+
+abbrev pub BoundsIn : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+BoundsIn b c n a j =
+    Limit n × Limit a × Limit j × Inside b n a × Inside c n a × Finite j × Finite n × Finite a
+
+-- The valid inputs; anything else is ErrorInvalidInput.
+abbrev pub InputsIn : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+InputsIn v0 b vf c n a j = BoundsIn b c n a j × Finite v0 × Finite vf
+
+abbrev pub SafeAtIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+SafeAtIn d v0 vf n a j p =
+    Finite p.0 × Finite p.1 × Finite p.2 × Finite j
+    × Physical (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf))
+        (rat (wide (value n) (value a))) (F j) (F p.0) (F p.1) (F p.2)
+
+abbrev pub SafeIn : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+SafeIn v0 a0 vf af n a j p =
+    Finite p.0 × Finite p.1 × Finite p.2 × Finite j
+    × Physical (face p.3 (F vf ⊖ F v0)) (face p.3 (F a0)) (face p.3 (F af))
+        (rat (wide (value n) (value a))) (F j) (F p.0) (F p.1) (F p.2)
+
+-- The duration is the least one of the motions within [-n, a], up to rounding: three roundings down, as for one
+-- limit. Where the last ramp ends at the smaller of the two limits it may have been shortened (`Shortened`), and the
+-- relative part is 2⁻⁵¹. With n = a that case does not exist, and this is `LeastAt`.
+abbrev pub LeastIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+LeastIn d v0 vf n a j p =
+    let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
+    (best : ℝ) × IsLeastIn (rat d) (F v0) (F vf) (F n) (F a) (F j) best × (best ⊑ rat (7000 // 1))
+    × (Accurate best t ⊎ ((F (floor p.3 n a) ⊏ F (cap p.3 n a)) × Wider best t))
+
+abbrev pub SlowerIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+SlowerIn x v0 vf n a j p =
+    let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
+    (u : ℝ) → ChangesIn (rat x) (F v0) (F vf) (F n) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u
+
+-- `Aside` with the motions within [-n, a]. Where the least time jumps does not depend on the limits, only how far.
+abbrev pub AsideIn : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+AsideIn o d e v0 vf n a j p =
+    Jump d e (value v0) (value vf) (value j) × Rounding d e o
+    × ((m : ℚ) × Room (wide (value n) (value a)) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m))
+    × SlowerIn d v0 vf n a j p
+    × ((k : ℕ) × (x : ℕ) × (e ≡ value k) × Beside k x × Jump (value x) e (value v0) (value vf) (value j) × SlowerIn (value x) v0 vf n a j p)
+
+abbrev pub NearbyIn : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyIn o d v0 vf n a j p = (e : ℚ) × AsideIn o d e v0 vf n a j p × LeastIn e v0 vf n a j p
+
+abbrev pub FastestIn : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestIn o d v0 vf n a j p = LeastIn d v0 vf n a j p ⊎ NearbyIn o d v0 vf n a j p
+
+abbrev pub RefusedIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+RefusedIn d v0 vf n a j = TooLongIn (rat d) (F v0) (F vf) (F n) (F a) (F j)
+
+abbrev pub AnswerIn : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+AnswerIn v0 a0 vf af n a j (Ok p) =
+    InputsIn v0 a0 vf af n a j × SafeIn v0 a0 vf af n a j p
+    × FastestIn (scale v0 vf) (value vf ⊟ value v0) a0 af n a j p
+AnswerIn v0 a0 vf af n a j (Err InvalidInput) = Lift (¬ (InputsIn v0 a0 vf af n a j))
+AnswerIn v0 a0 vf af n a j (Err TrajectoryDuration) =
+    InputsIn v0 a0 vf af n a j × TooLongIn (F vf ⊖ F v0) (F a0) (F af) (F n) (F a) (F j)
+
+abbrev pub BetweenIn : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+BetweenIn o d v0 vf n a j (Ok p) = SafeAtIn d v0 vf n a j p × FastestIn o d v0 vf n a j p
+BetweenIn o d v0 vf n a j (Err InvalidInput) = Lift ⊥
+BetweenIn o d v0 vf n a j (Err TrajectoryDuration) = RefusedIn d v0 vf n a j
+
+abbrev pub ExactlyIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactlyIn d v0 vf n a j (Ok p) = SafeAtIn d v0 vf n a j p × LeastIn d v0 vf n a j p
+ExactlyIn d v0 vf n a j (Err InvalidInput) = Lift ⊥
+ExactlyIn d v0 vf n a j (Err TrajectoryDuration) = RefusedIn d v0 vf n a j
+
+-- `Chosen` with the limit of each direction: a where the first ramp goes up, n where it goes down.
+abbrev pub ChosenIn : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ × ℕ × ℕ) → Bool → Type 0
+ChosenIn b c n a j m w res down =
+    let q = Half b c ⊞ w in
+    let x = Q.neg b in
+    let y = Q.neg c in
+    ((down ≡ false) × (m ⊠ m ≼ q) × Picked b c a j m q res)
+    ⊎ ((down ≡ true) × (q ≺ m ⊠ m) × ((k : ℚ) × Max x y k × Picked x y n j k (Half b c ⊟ w) res))
+
+abbrev pub PinnedIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+PinnedIn d v0 vf n a j (Ok p) =
+    (m : ℚ) × Max (value v0) (value vf) m
+    × ChosenIn (value v0) (value vf) (value n) (value a) (value j) m (value j ⊠ d) (some (p.0, p.1, p.2)) p.3
+PinnedIn d v0 vf n a j (Err _) = ⊤
+
+-- Behind the words stands a fastest motion within [-n, a] that reaches the target exactly, and each word is its phase
+-- time rounded down. Seen in the direction of the first ramp, the limits are those of `cap` and `floor`.
+abbrev pub ExactIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactIn d v0 vf n a j (Ok p) =
+    (r : ℝ) × (h : ℝ) × (s : ℝ)
+    × IdealIn (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf)) (F (floor p.3 n a)) (F (cap p.3 n a)) (F j) r h s
+    × IsLeastIn (rat d) (F v0) (F vf) (F n) (F a) (F j) (r ⊡ h ⊡ s)
+    × Down r p.0 × Down h p.1 × Down s p.2
+ExactIn d v0 vf n a j (Err _) = Lift ⊤
+
+-- How far the last ramp may fall. Seen in the direction of the first ramp, which starts at the acceleration b and
+-- takes the time of the word i, the acceleration after it is b + j t. From there the last ramp may fall to the limit of
+-- the other direction, and by 2⁻⁵¹ of that limit further.
+abbrev pub fall : ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℚ
+fall b n a j i down =
+    signed down (value b) ⊞ value j ⊠ value i ⊞ value (floor down n a) ⊞ value (floor down n a) ⊠ (1 // (2 ^ 51))
+
+-- The third word k of an answer, where q is the exact time of the last ramp, rounded down. The two ramps are rounded
+-- separately, so the ramp of q can end below the limit of the other direction by a rounding of the first ramp. Where
+-- that is more than 2⁻⁵¹ of that limit, k is the greatest word whose ramp falls by at most `room`; else k is q. The
+-- first can happen only where that limit, lo, is the smaller of the two.
+abbrev pub Shortened : ℚ → ℚ → ℚ → ℚ → ℕ → ℕ → Type 0
+Shortened lo hi j room q k =
+    (j ⊠ value k ≼ room)
+    × ((k ≡ q) ⊎ ((k < q) × (lo ≺ hi) × (room ≺ j ⊠ value q) × (room ≺ j ⊠ value (k + 1))))
+
+-- The words of an answer: with the word q for the last ramp they are the phase times of the fastest motion, rounded
+-- down and pinned by exact comparisons, and the third word is q or q shortened.
+abbrev pub ShortIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ShortIn d v0 vf n a j (Ok p) =
+    (q : ℕ) × ExactIn d v0 vf n a j (Ok (p.0, p.1, q, p.3)) × PinnedIn d v0 vf n a j (Ok (p.0, p.1, q, p.3))
+    × Shortened (value (floor p.3 n a)) (value (cap p.3 n a)) (value j) (fall v0 n a j p.0 p.3) q p.2
+ShortIn d v0 vf n a j (Err _) = Lift ⊤
+
+abbrev pub WordsIn : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+WordsIn o d v0 vf n a j (Ok p) =
+    (e : ℚ) × ((e ≡ d) ⊎ AsideIn o d e v0 vf n a j p)
+    × LeastIn e v0 vf n a j p × ShortIn e v0 vf n a j (Ok p)
+WordsIn o d v0 vf n a j (Err _) = Lift ⊤
+
+-- Between the functions of the program only. What a search over [lo, hi) for the greatest word whose ramp falls by at
+-- most `room` returns, and how wide a range `fuel` halvings search.
+abbrev pub Longest : ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
+Longest j room lo hi r =
+    (lo ≤ r) × (r < hi) × ((r ≡ lo) ⊎ (j ⊠ value r ≼ room)) × ((r + 1 ≡ hi) ⊎ (room ≺ j ⊠ value (r + 1)))
+
+abbrev pub width : ℕ → ℕ
+width zero = 1
+width (suc n) = width n + width n
+
+-- The words before the last ramp is shortened: with any word l that such a search finds below p.2, the answer is safe
+-- and its duration is the least one up to the wider rounding.
+abbrev pub Shortens : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Shortens d v0 vf n a j (Ok p) =
+    let room = fall v0 n a j p.0 p.3 in
+    (p.2 < top) × (value j ⊠ value 0 ≼ room)
+    × ((l : ℕ) → Longest (value j) room 0 p.2 l → room ≺ value j ⊠ value p.2
+        → SafeAtIn d v0 vf n a j (p.0, p.1, l, p.3) × LeastIn d v0 vf n a j (p.0, p.1, l, p.3)
+          × (value (floor p.3 n a) ≺ value (cap p.3 n a)) × (value j ⊠ value l ≼ room))
+Shortens d v0 vf n a j (Err _) = Lift ⊤
+
+abbrev pub ExactOf : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactOf v0 a0 vf af n a j r = WordsIn (scale v0 vf) (value vf ⊟ value v0) a0 af n a j r
+
+-- Each limit with its own allowance. Seen in the direction of the first ramp, the acceleration starts at
+-- `face p.3 (F b)` and rises. After the first ramp it is not past the limit of that direction, with no allowance: the
+-- ramp is rounded down. After the last ramp it is not past the limit of the other direction by more than 2⁻⁵¹ of that
+-- limit: the last ramp is shortened where it has to be. In between the acceleration is linear in time.
+abbrev pub KeptIn : ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+KeptIn b n a j (Ok p) =
+    let peak = face p.3 (F b) ⊡ F j ⊛ F p.0 in
+    let other = F (floor p.3 n a) in
+    (peak ⊑ F (cap p.3 n a)) × (neg (other ⊡ other ⊛ rat (1 // (2 ^ 51))) ⊑ peak ⊖ F j ⊛ F p.2)
+KeptIn b n a j (Err _) = ⊤
+
+-- The answer for the words of a_min and a_max. a_min is negative, and n is its word without the sign bit: the word of
+-- |a_min|.
+-- The sign bit of a binary64 word: 2⁶³.
+abbrev pub sign : ℕ
+sign = 9223372036854775808
+
+abbrev pub Directional : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Directional v0 a0 vf af lo hi j (Ok p) = (sign ≤ lo) × AnswerIn v0 a0 vf af (lo - sign) hi j (Ok p)
+Directional v0 a0 vf af lo hi j (Err InvalidInput) =
+    Lift (¬ ((sign ≤ lo) × InputsIn v0 a0 vf af (lo - sign) hi j))
+Directional v0 a0 vf af lo hi j (Err TrajectoryDuration) =
+    (sign ≤ lo) × AnswerIn v0 a0 vf af (lo - sign) hi j (Err TrajectoryDuration)
+
+abbrev pub DirectionalExact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+DirectionalExact v0 a0 vf af lo hi j r = ExactOf v0 a0 vf af (lo - sign) hi j r

@@ -9,6 +9,7 @@
 //                              id jerk v0 vf a_max j_max 0         (velocity control, jerk-limited)
 //                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
 //                              id vstate v0 a0 vf af a_max j_max   (velocity control from (v0, a0) to (vf, af))
+//                              id vdir v0 a0 vf af a_min a_max j_max  (the same with acceleration limits per direction)
 //                              id sync n (D v0 a0 vf af v_max a_max j_max) per axis (time-synchronized, many DoF)
 //                              id minimum n t_min (as sync)        (the same with a minimum_duration)
 //                              id cycles n t_min cycle (as sync)   (and Discrete durations of this cycle time)
@@ -24,7 +25,7 @@
 //                              id result duration v_mid p_end     (position, pjstate, pjgeneral)
 //                              id result duration v_end p_end     (pstate)
 //                              id result duration a_peak v_end    (jerk)
-//                              id result duration a_end v_end     (brake, vstate)
+//                              id result duration a_end v_end     (brake, vstate, vdir)
 //                              id result duration p_end v_end a_end   (anyposition, anyvelocity)
 //                              id result duration (p_end v_end a_end) per axis (sync, minimum, cycles)
 //                              id result duration (p v a) per axis, at 0, 1/5 .. 4/5 of the duration and 0.5 s after
@@ -95,6 +96,21 @@ static bool parse_input(std::istringstream& in, const std::string& kind, ruckig:
         input.target_acceleration = {af};
         input.max_velocity = {1e300};
         input.max_acceleration = {a_max};
+        input.max_jerk = {j_max};
+        return true;
+    }
+    if (kind == "vdir") {
+        double v0, a0, vf, af, a_min, a_max, j_max;
+        if (!(in >> v0 >> a0 >> vf >> af >> a_min >> a_max >> j_max)) return false;
+        input.control_interface = ruckig::ControlInterface::Velocity;
+        input.current_position = {0.0};
+        input.current_velocity = {v0};
+        input.current_acceleration = {a0};
+        input.target_velocity = {vf};
+        input.target_acceleration = {af};
+        input.max_velocity = {1e300};
+        input.max_acceleration = {a_max};
+        input.min_acceleration = std::array<double, 1> {a_min};
         input.max_jerk = {j_max};
         return true;
     }
@@ -559,7 +575,7 @@ int main(int argc, char** argv) {
         }
         double duration = trajectory.get_duration();
         std::array<double, 1> p, v, a, p_end, v_end, a_end;
-        if (kind == "brake" || kind == "vstate") {
+        if (kind == "brake" || kind == "vstate" || kind == "vdir") {
             trajectory.at_time(duration, p_end, v_end, a_end);
             std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, a_end[0], v_end[0]);
         } else if (kind == "pstate") {

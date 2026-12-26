@@ -1,0 +1,85 @@
+-- The contract of `fastest` for one limit a is the contract for limits per direction with n = a.
+from Rattle.velocity_state.specs use
+    F, face, Finite, Physical, value, scale, span, Profile, Room,
+    Inputs, Safe, FastestAt, Aside, Answer, ExactAt, WordsAt, Exact, LeastAt, PinnedAt,
+    InputsIn, SafeIn, FastestIn, AsideIn, AnswerIn, ExactIn, WordsIn, ExactOf, LeastIn, PinnedIn, Shortened, floor, cap, fall
+from RattleFloats.Proofs.Real use ≤_refl
+use RattleFloats.Solve.Rat as QR
+use reals.Rational.Rat as R
+from Rattle.velocity_state.crate.proofs.Bridge use flat
+from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
+from RattleGenerated.Prelude use Result, Ok, Err, Bool, true, false, ℕ
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌-◌
+from reals.Rational.Rat use ℚ, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from std.Logic use inl, inr
+from std.Path use subst, sym, refl, ◌≡◌
+
+pub inputs_from : (v0 b vf c a j : ℕ) → InputsIn v0 b vf c a a j → Inputs v0 b vf c a j
+inputs_from v0 b vf c a j ((ln, la, lj, ib, ic, fj, fn, fa), f0, ff) =
+    (la, lj, (ib.0, ib.1, ib.2, fa), (ic.0, ic.1, ic.2, fa), fj, fa, ib.2, ic.2, f0, ff)
+
+pub inputs_to : (v0 b vf c a j : ℕ) → Inputs v0 b vf c a j → InputsIn v0 b vf c a a j
+inputs_to v0 b vf c a j (la, lj, wb, wc, fj, fa, fb, fc, f0, ff) =
+    ((la, la, lj, (wb.0, wb.1, wb.2), (wc.0, wc.1, wc.2), fj, fa, fa), f0, ff)
+
+aside : (o d e : ℚ) (b c a j : ℕ) (p : Profile) → AsideIn o d e b c a a j p → Aside o d e b c a j p
+aside o d e b c a j p (jump, rounding, room, slow, rest) =
+    (jump, rounding,
+      subst (λ w. (m : ℚ) × Room w (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)) (flat (value a)) room,
+      slow, rest)
+
+-- With one limit no last ramp is shortened: the limit at its end is not the smaller one.
+least : (d : ℚ) (b c a j r h s : ℕ) (down : Bool) → LeastIn d b c a a j (r, h, s, down) → LeastAt d b c a j (r, h, s, down)
+least d b c a j r h s true (best, fast, time, inl close) = (best, fast, time, close)
+least d b c a j r h s true (best, fast, time, inr (smaller, _)) = absurd (smaller (≤_refl _))
+least d b c a j r h s false (best, fast, time, inl close) = (best, fast, time, close)
+least d b c a j r h s false (best, fast, time, inr (smaller, _)) = absurd (smaller (≤_refl _))
+
+fastest : (o d : ℚ) (b c a j : ℕ) (p : Profile) → FastestIn o d b c a a j p → FastestAt o d b c a j p
+fastest o d b c a j p (inl fast) = inl (least d b c a j p.0 p.1 p.2 p.3 fast)
+fastest o d b c a j p (inr (e, near, fast)) = inr (e, aside o d e b c a j p near, least e b c a j p.0 p.1 p.2 p.3 fast)
+
+pub answer_same : (v0 a0 vf af a j : ℕ) (r : Result Profile check-Error) → AnswerIn v0 a0 vf af a a j r → Answer v0 a0 vf af a j r
+answer_same v0 b vf c a j (Ok p) (input, (f0, f1, f2, fj, physical), fast) =
+    (inputs_from v0 b vf c a j input,
+      (f0, f1, f2, fj,
+        subst (λ w. Physical (face p.3 (F vf - F v0)) (face p.3 (F b)) (face p.3 (F c)) (rat w) (F j) (F p.0) (F p.1) (F p.2))
+          (flat (value a)) physical),
+      fastest (scale v0 vf) (value vf ⊟ value v0) b c a j p fast)
+answer_same v0 b vf c a j (Err InvalidInput) bad = record { lower = λ old. bad.lower (inputs_to v0 b vf c a j old) }
+answer_same v0 b vf c a j (Err TrajectoryDuration) (input, long) = (inputs_from v0 b vf c a j input, long)
+
+-- With one limit both directions have it.
+sided : (d : ℚ) (b c a j r h s : ℕ) (down : Bool) → ExactIn d b c a a j (Ok (r, h, s, down)) → ExactAt d b c a j (Ok (r, h, s, down))
+sided d b c a j r h s true exact = exact
+sided d b c a j r h s false exact = exact
+
+-- The third word is the exact time rounded down: it is shortened only where one limit is smaller than the other.
+whole : (lo j room : ℚ) (q k : ℕ) → Shortened lo lo j room q k → k ≡ q
+whole lo j room q k (_, inl is) = is
+whole lo j room q k (_, inr (_, smaller, _, _)) = absurd (smaller (QR.lin tt (reify QR.atom) unfold QR.follows in tt))
+
+unshortened : (d : ℚ) (b c a j r h q s : ℕ) (down : Bool) → s ≡ q
+    → ExactIn d b c a a j (Ok (r, h, q, down)) → PinnedIn d b c a a j (Ok (r, h, q, down))
+    → ExactAt d b c a j (Ok (r, h, s, down)) × PinnedAt d b c a j (Ok (r, h, s, down))
+unshortened d b c a j r h q s down is exact pin =
+    subst (λ w. ExactAt d b c a j (Ok (r, h, w, down)) × PinnedAt d b c a j (Ok (r, h, w, down))) (sym is)
+      (sided d b c a j r h q down exact, pin)
+
+same_limit : (a : ℕ) (down : Bool) → floor down a a ≡ cap down a a
+same_limit a true = refl
+same_limit a false = refl
+
+pub exact_same : (v0 a0 vf af a j : ℕ) (r : Result Profile check-Error) → ExactOf v0 a0 vf af a a j r → Exact v0 a0 vf af a j r
+exact_same v0 b vf c a j (Ok p) (e, which, fast, (q, exact, pin, short)) =
+    let room = fall b a a j p.0 p.3 in
+    let is : p.2 ≡ q = whole (value (floor p.3 a a)) (value j) room q p.2
+      (subst (λ w. Shortened (value (floor p.3 a a)) (value w) (value j) room q p.2) (sym (same_limit a p.3)) short) in
+    let words = unshortened e b c a j p.0 p.1 q p.2 p.3 is exact pin in
+    (e, elim which [
+        | inl is ↦ inl is
+        | inr near ↦ inr (aside (scale v0 vf) (value vf ⊟ value v0) e b c a j p near)
+      ], least e b c a j p.0 p.1 p.2 p.3 fast, words.0, words.1)
+exact_same v0 b vf c a j (Err _) done = done
