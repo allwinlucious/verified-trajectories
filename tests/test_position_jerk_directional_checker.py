@@ -7,10 +7,12 @@ import tempfile
 import unittest
 from fractions import Fraction as Q
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_position_jerk_directional as checker  # noqa: E402
+import stress_directional_near as near_jumps  # noqa: E402
 
 
 class DirectionalChecker(unittest.TestCase):
@@ -109,6 +111,30 @@ class NearAJump(unittest.TestCase):
         self.assertIsNone(checker.spec_jumps(end, end + Q(1, 100), state))
         self.assertIsNone(checker.spec_jumps(end - Q(1, 100), end - Q(1, 1000), state))
         self.assertIsNotNone(checker.spec_jumps(end - Q(1, 100), end + Q(1, 1000), state))
+
+
+class NearJumps(unittest.TestCase):
+    """The stress test of the kind `crest` fails where it saw no jump, or no short answer, beyond a crest."""
+
+    def test_the_rule_asks_for_a_jump_at_a_crest(self):
+        found = (1.0, 2.0, "the direct motion")
+        for told_crest, kind, fails in ((False, "crest", True), (True, "crest", False), (False, "wide", False)):
+            end = (None, dict(T=1.0, sides="up"), "up", told_crest, found, (1.0, 2.0))
+            with mock.patch.object(near_jumps, "ends", lambda *_: iter([end])), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(bool(near_jumps.rule(1, 1, kind)), fails, out.getvalue())
+
+    def test_a_file_of_crests_asks_for_a_short_answer_beyond_one(self):
+        # A target next to a jump that is not at a crest, answered with the short motion.
+        case = (2.051486564357454, 0.6335971808359617, -0.2600896669038415, 1.4512339812066113, 0.0, -60, 60, -1, 1, 1)
+        row = "ok 1 9.2274596600891468e-1 1.9060145579726853e-16 6.2886298255525565e-17 0 0"
+        with tempfile.TemporaryDirectory() as folder:
+            cases, results = Path(folder, "cases"), Path(folder, "results")
+            results.write_text("".join(f"{name} {row}\n" for name in ("n00001_e", "n00001_d1")))
+            lines = "".join(f"{name} {checker.KIND} {checker.to_text(case)}\n" for name in ("n00001_e", "n00001_d1"))
+            for header, fails in (("", False), (near_jumps.CRESTS + "\n", True)):
+                cases.write_text(header + lines)
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(bool(near_jumps.check(str(cases), str(results))), fails, out.getvalue())
 
 
 class AgainstRuckig(unittest.TestCase):

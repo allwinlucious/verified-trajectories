@@ -31,6 +31,7 @@ from rowcheck import read_answers
 BIG = 999999999.0
 STEPS = (1, 2, 3, 6, 12, 20)
 GAIN = 1 + 2.0**-10
+CRESTS = "# kind crest"          # in a file of `cases` of that kind: `check` asks it for a short answer beyond a crest
 
 
 def random_case(rng, kind):
@@ -150,16 +151,20 @@ def rule(seed, count, kind):
             print("DIFFERENCE", key, way, case, r, found, times, flush=True)
     for key in sorted(counts):
         print(counts[key], *key, sep=" | ")
-    # The ends at which all three say that the least time jumps: without one, nothing was compared.
-    tested = sum(n for key, n in counts.items() if key[0] != "not listed" and key[1] == "a jump" and key[2].startswith("table: a jump"))
+    # The ends at which all three say that the least time jumps: without one, nothing was compared. The kind `crest` is
+    # there for the jumps beyond crests, so it asks for one of those.
+    least_told = "table: a jump, at a crest" if kind == "crest" else "table: a jump"
+    tested = sum(n for key, n in counts.items() if key[0] != "not listed" and key[1] == "a jump" and key[2].startswith(least_told))
     print(f"{count} pairs of states ({kind}), {wrong} differences between `jumps`, the table and the least time"
-          + ("" if tested else "; NO JUMP WAS TESTED"))
+          + ("" if tested else "; NO JUMP WAS TESTED" + (" AT A CREST" if kind == "crest" else "")))
     return wrong or not tested
 
 
 def cases(seed, count, kind):
     rng = random.Random(seed)
     print("# id pjdirectional D v0 a0 vf af v_min v_max a_min a_max J")
+    if kind == "crest":
+        print(CRESTS)
     index = 0
     for case, r, way, crest, found, times in ends(rng, count, kind):
         if not found or times[1] < GAIN * times[0] or found[0] == 0.0:
@@ -178,6 +183,8 @@ def cases(seed, count, kind):
 
 def check(case_path, result_path):
     inputs = checker.read_cases(case_path)
+    with open(case_path) as stream:
+        crests = CRESTS + "\n" in stream.read()
     results = read_answers(result_path, inputs, 8)
     failures, by_step, reasons = 0, {}, {}
     totals = {"n": [0, 0], "c": [0, 0]}     # the short motion and the detour, beyond the other motions and beyond a crest
@@ -219,7 +226,7 @@ def check(case_path, result_path):
         print(f"  not allowed, {reasons[reason]} times: {reason[:150]}")
     short, detour = (totals["n"][i] + totals["c"][i] for i in (0, 1))
     missing = ("" if short else "; NO TARGET WAS ANSWERED WITH THE SHORT MOTION") + (
-        "; NO TARGET BEYOND A CREST WAS ANSWERED WITH THE SHORT MOTION" if sum(totals["c"]) and not totals["c"][0] else "")
+        "; NO TARGET BEYOND A CREST WAS ANSWERED WITH THE SHORT MOTION" if (crests or sum(totals["c"])) and not totals["c"][0] else "")
     print(f"{len(inputs)} cases: {short} targets answered with the short motion, {detour} with the detour; {failures} failures" + missing)
     return failures + bool(missing)
 
