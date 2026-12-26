@@ -6,9 +6,11 @@ import math
 import os
 import random
 import tempfile
+import time
 import unittest
 
 import check_fixed_directional as checker
+import parallel
 from check_fixed_directional import IMPOSSIBLE, KIND, UNDECIDED, check_line, numbers, root, solution
 from check_fixed_duration_general import phases
 from common import INVALID
@@ -85,6 +87,15 @@ OUTSIDE = (11.581957778877875, 1.4477467223597364, 0.0, 1.4477467223597364, 0.0,
            -7054357.733007894, 256.0, 1e-06, 8.0)
 INNER = ("ok 3.8146972656250000e-6 0.0 -1 3 1.9999999999999999e-6 1.9999999999999999e-6 0.0 0.0 "
          "1 4 0.0 0.0 0.0 0.0").split()
+
+
+def meet(mine, other):
+    """Ends only if the call that makes the file `other` runs while this one does."""
+    open(mine, "w").close()
+    until = time.monotonic() + 30
+    while not os.path.exists(other):
+        assert time.monotonic() < until, "the requests run one after another"
+        time.sleep(.01)
 
 
 def written(lines):
@@ -233,7 +244,7 @@ class Directional(unittest.TestCase):
             for path, line in zip(paths, ("fixeddirectional " + " ".join(map(repr, case)), " ".join(words), " ".join(words))):
                 with open(path, "w") as stream:
                     stream.write(f"0 {line}\n")
-            with self.assertRaisesRegex(AssertionError, "narrowed limits where the rule does not refuse"):
+            with self.assertRaisesRegex(AssertionError, "^0: the answer of narrowed limits where the rule does not refuse"):
                 checker.check(*paths)
 
     def test_rows_can_be_the_answer_of_the_narrowed_limits(self):
@@ -360,6 +371,23 @@ class Directional(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^0 no answer for the narrowed limits"):
             checker.check(cases, results, written(f"{i} {IMPOSSIBLE}" for i in (1, 2)))
 
+    def test_a_failure_in_any_part_names_its_request(self):
+        cases = written(f"{i} {KIND} {' '.join(map(repr, (*GAP, 0.)))}" for i in range(40))
+        narrow = written(f"{i} {IMPOSSIBLE}" for i in range(40))
+        right = [f"{i} " + " ".join(GAP0) for i in range(40)]
+        with self.assertRaisesRegex(ValueError, "^37 negative time$"):
+            checker.check(cases, written([*right[:37], "37 " + " ".join(GAP4), *right[38:]]), narrow)
+        # An error that is no finding of the checker keeps its kind and says for which request it was raised.
+        with self.assertRaises(IndexError) as raised:
+            list(parallel.each(str.__getitem__, [("ab", 0)] * 20 + [("cd", 2)]))
+        self.assertEqual(raised.exception.__notes__, ["request cd"])
+
+    @unittest.skipIf(len(os.sched_getaffinity(0)) < 2, "one processor")
+    def test_requests_run_side_by_side(self):
+        with tempfile.TemporaryDirectory() as folder:
+            here, there = os.path.join(folder, "0"), os.path.join(folder, "1")
+            list(parallel.each(meet, [(here, there), (there, here)], chunk=1))
+
     def test_no_answer_fails_the_check(self):
         kept = checker.REQUIRED
         checker.REQUIRED = []
@@ -367,7 +395,7 @@ class Directional(unittest.TestCase):
             cases = written([f"0 {KIND} {' '.join(map(repr, (1., *REST, 8.)))}"])
             narrow = written([f"0 {IMPOSSIBLE}"])
             checker.check(cases, written(["0 " + " ".join(REST1)]), narrow)
-            with self.assertRaisesRegex(AssertionError, "a request without an answer"):
+            with self.assertRaisesRegex(AssertionError, "^0: a request without an answer"):
                 checker.check(cases, written([f"0 {UNDECIDED}"]), narrow)
         finally:
             checker.REQUIRED = kept
