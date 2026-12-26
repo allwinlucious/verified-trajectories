@@ -1,12 +1,12 @@
 -- The clauses that the wrong programs meet.
-from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], false, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
 from Rattle.any_joints.specs use MotionV
 
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.specs use leads
 from Rattle.group_motion.types use group-Pace, line-Fault, line-Member, LimitRange
 use Rattle.joint_modes.specs as J
-from Rattle.joint_modes.types use joints-Fault, joints-Joint
+from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, motion-Motion as Main
 from Rattle.late_durations.specs use Allowed, At, Moves, Zip
 from Rattle.late_durations.types use plan-Error, plan-Late
 from Rattle.motion.specs use Rounded, extended
@@ -14,13 +14,14 @@ pub from Rattle.motion.specs use value
 from Rattle.motion.types use input-Error, input-Input, input-State
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead
-from Rattle.joint_modes.specs.Timing use single
-from Rattle.outside_joints.specs use Leaves-at, Planned, Split-at
-from Rattle.outside_joints.specs.Timing use Timed
+from Rattle.joint_modes.specs.Timing use single, Each as Each-within
+from Rattle.outside_joints.specs use Leaves-at, Planned, Some-strays, Split-at, Started, Went
+from Rattle.outside_joints.specs.Aligned use Drawing
+from Rattle.outside_joints.specs.Timing use Each, Timed
 pub from Rattle.outside_joints.specs.Aligned use Out-at
 pub from Rattle.outside_joints.specs use Readied, Strays
 pub from Rattle.outside_joints.specs use unled
-from Rattle.outside_joints.types use joints-Plan, motion-Motion
+from Rattle.outside_joints.types use joints-Plan, line-Drawn, motion-Motion
 from native.List use get_elem?
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌
@@ -88,25 +89,43 @@ abbrev pub Found-out : List line-Member → ℕ → Option ℕ → Type 0
 Found-out ms i None = (n : ℕ) → n < i → ¬ (Out-at ms n)
 Found-out ms i (Some n) = Out-at ms n
 
--- `Fails-at`, `Unready` for a joint off the line, `Unspread`, `First-leaves` and `First-split`, but any joint with the error may be named.
-abbrev pub Some-fails : List joints-Joint → Option joints-Fault → Type 1
-Some-fails js (Some f) = (n : ℕ) × (j : joints-Joint) × Lift {0, 1} ((f.joint ≡ Some n) × (get_elem? js n ≡ Some j)) × J.Alone j (Err f.error)
-Some-fails js None = Lift ⊤
+-- `EachAlone`, `Went`, `Each`, `First-leaves` and `First-split` without the part that says that no joint before the one named has the error.
+abbrev pub Failing : joints-Joint → Option joints-Error → Type 1
+Failing j (Some e) = J.Alone j (Err e)
+Failing j None = Lift ⊤
 
-abbrev pub Some-unready : List joints-Joint → Option joints-Fault → Type 1
-Some-unready js (Some f) =
-    (n : ℕ) × (j : joints-Joint) × (e : input-Error) × Lift {0, 1} ((f.joint ≡ Some n) × (get_elem? js n ≡ Some j) × (f.error ≡ J.passed-on e)) × Readied j (Err e)
-Some-unready js None = Lift ⊤
+abbrev pub Some-alone : List joints-Joint → Result (List Main) joints-Fault → Type 1
+Some-alone js (Ok ms) = J.EachAlone js (Ok ms)
+Some-alone js (Err f) =
+    ◌⊎◌ {1, 1} (J.EachAlone js (Err f))
+      ((n : ℕ) × (j : joints-Joint) × Lift {0, 1} ((f.joint ≡ Some n) × (get_elem? js n ≡ Some j)) × J.Alone j (Err f.error))
 
-abbrev pub Some-unspread : List joints-Joint → group-Pace → Option joints-Fault → Type 1
-Some-unspread js pace (Some f) =
-    (n : ℕ) × (j : joints-Joint) × Lift {0, 1} ((f.joint ≡ Some n) × (get_elem? js n ≡ Some j) × (single j ≡ true)) × Timed j.input pace (Err f.error)
-Some-unspread js pace None = Lift ⊤
+abbrev pub Lineless : List joints-Joint → Bool → Type 1
+Lineless js true = Drawing (J.crowd js) (Ok None)
+Lineless js false = Lift ⊤
+
+abbrev pub Some-went : List joints-Joint → group-Pace → Result joints-Plan joints-Fault → Type 1
+Some-went js pace (Ok p) = Went js pace (Ok p)
+Some-went js pace (Err f) =
+    ◌⊎◌ {1, 1} (Went js pace (Err f))
+      ((n : ℕ) × (j : joints-Joint) × Lift {0, 1} ((f.joint ≡ Some n) × (get_elem? js n ≡ Some j))
+       × ((o : Option line-Drawn) × Drawing (J.crowd js) (Ok o) × Started o j (Err f.error)))
+
+abbrev pub Some-each : List joints-Joint → group-Pace → Result (List motion-Motion) joints-Fault → Type 1
+Some-each js pace (Ok ms) = Each js pace (Ok ms)
+Some-each js pace (Err f) =
+    ◌⊎◌ {1, 1} (Each js pace (Err f))
+      (Lift {0, 1} ((J.free pace ≡ false) × Some-strays js) × ((g : joints-Fault) × Each-within js pace (Err g))
+       × ((n : ℕ) × (j : joints-Joint) × Lift {0, 1} ((f.joint ≡ Some n) × (get_elem? js n ≡ Some j) × (single j ≡ true)) × Timed j.input pace (Err f.error)))
 
 abbrev pub Some-leaves : List joints-Joint → List motion-Motion → Option ℕ → Type 0
 Some-leaves js ms None = (n : ℕ) → ¬ (Leaves-at js ms n)
 Some-leaves js ms (Some n) = Leaves-at js ms n
 
 abbrev pub Some-split : List line-Member → List parts-Lead → parts-Lead → Option ℕ → Type 0
-Some-split ms ls l None = ⊤
-Some-split ms ls l (Some k) = Split-at ms ls l k
+Some-split ms ls l None = (n : ℕ) → ¬ (Split-at ms ls l n)
+Some-split ms ls l (Some n) = Split-at ms ls l n
+
+abbrev pub Found-split : List line-Member → List parts-Lead → parts-Lead → ℕ → Option ℕ → Type 0
+Found-split ms ls l i None = (n : ℕ) → n < i → ¬ (Split-at ms ls l n)
+Found-split ms ls l i (Some n) = Split-at ms ls l n
