@@ -214,7 +214,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/line.rt` | `inputs` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `eligible` | loop | 1 | the joints left | `n` | one test |
 | group_motion | `src/line.rt` | `largest` | loop | 1 | the joints left | `n` | one float difference, one compare of words |
-| group_motion | `src/line.rt` | `leader` | loop | 1 | `4 - c` | 4 | one `largest`; a fifth call of it after the loop |
+| group_motion | `src/line.rt` | `leader` | loop | 1 | `4 - c` | 4, or up to the first number that puts all on the line | one `largest` and one `stray`; a fifth call of each after the loop |
 | group_motion | `src/line.rt` | `stray` | loop | 1 | the joints left | `n` | at most five exact comparisons |
 | group_motion | `src/line.rt` | `least` | loop | 1 | the joints left | `n` | one exact quotient rounded down, a search of 88 probes |
 | group_motion | `src/line.rt` | `after` | loop | 1 | the joints left | `n` | one copy |
@@ -239,15 +239,22 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | late_durations | `src/plan.rt` | `all` | loop | 1 | `length ls - i` | `n`, or up to the first joint without a motion at that time | one `step` of `any_joints` for one joint, and the duration that the time leaves it, on exact numbers |
 | late_durations | `src/plan.rt` | `settled` | loop | 1 | `length ls - i` | `n` | one `needed` of `any_joints` for one joint |
 | late_durations | `src/plan.rt` | `search` | recursion | 1 | the words up to that of 7000 s: each round asks for a later time | no better bound in the contract. Each round passes one place where a joint is blocked, of which `durations` counts at most 16 for a joint; that this carries over is not proved | one `all` |
-| outside_joints | `src/joints.rt` | `some_strays` | loop | 1 | the joints left | `n` | one `check` |
+| outside_joints | `src/joints.rt` | `one_strays` | loop | 1 | the joints left | `n` | one `check` |
 | outside_joints | `src/joints.rt` | `all_ready` | loop | 1 | the joints left | `n` | one way back of `outside`, for a joint outside |
 | outside_joints | `src/joints.rt` | `late` | loop | 1 | the joints left | `n` | one test |
 | outside_joints | `src/joints.rt` | `joined` | loop | 1 | the joints left | `n` | one copy |
 | outside_joints | `src/joints.rt` | `unled` | loop | 1 | the motions left | `n` | one copy |
 | outside_joints | `src/joints.rt` | `first_leaves` | loop | 2 | the joints left, inside each other | `n` each, so `n²` together | one exact comparison |
-| outside_joints | `src/together.rt` | `questions` | loop | 1 | the joints left | `n` | one copy |
-| outside_joints | `src/together.rt` | `written` | loop | 1 | the joints left | `n` | one motion written |
-| outside_joints | `src/together.rt` | `unnumbered` | loop | 1 | `length joints - i` | `n`, or up to the first joint of the group with an infinite or a zero limit | two tests |
+| outside_joints | `src/line.rt` | `first_out` | loop | 1 | `length members - i` | `n`, or up to the first joint on the line that starts outside | one `check` |
+| outside_joints | `src/line.rt` | `pick` | loop | 1 | `length members - i` | the same, for one that can lead | one `check` |
+| outside_joints | `src/line.rt` | `tell` | loop | 1 | `4 - c` | 4, or up to the first number that puts all on the line | one `stray` of `group_motion` |
+| outside_joints | `src/meet.rt` | `delayed` | loop | 1 | `length inputs - i` | `n` | one test |
+| outside_joints | `src/meet.rt` | `lates` | loop | 1 | `length asked - i` | `n` | one copy |
+| outside_joints | `src/meet.rt` | `kept` | loop | 1 | `length inputs - i` | `n` | one test of the numbers that stand for a limit |
+| outside_joints | `src/meet.rt` | `written` | loop | 1 | `length inputs - i` | `n` | one motion written |
+| outside_joints | `src/together.rt` | `led` | loop | 1 | `length joints - i` | `n` | one copy |
+| outside_joints | `src/together.rt` | `split_off` | loop | 1 | `length members - i` | `n`, or up to the first joint on the line that begins at another time | one comparison |
+| outside_joints | `src/together.rt` | `behind` | loop | 1 | `length members - i` | `n` | one copy |
 | outside_joints | `src/span.rt` | `check` | loop | 1 | `length motions - i` | `n`, or up to the first motion without a duration | one `duration` |
 | outside_joints | `src/span.rt` | `latest` | loop | 1 | `length motions - i` | `n` | one exact comparison of two durations, on numbers of the heap |
 | outside_joints | `src/span.rt` | `earliest` | loop | 1 | `length motions - i` | `n` | the same |
@@ -313,6 +320,7 @@ paths, read from the code:
 - `plan_joints` plans every joint alone and then the group with `plan_axes`, or with `group_motion` if it moves or has a setting: the searches of [`durations`](../rattle/durations/NOTES.md), which end after a stated number of steps. Its own loops are over the joints, and one is
   over all pairs of them.
 - With a joint that starts outside its limits `plan_joints` first asks as before, then finds each way back, and then the common time by the rounds of `late_durations`. That they end is proved. That there are at most `17 n + 1` for `n` joints is an argument in [the spec](../spec/start-outside.md), point 10, not proved.
+  Where a joint has no speed or acceleration limit, or a zero limit, there can be a second such search, for the joints that surely keep below the numbers in their place. Joints on a line are one joint in both.
 - The loop for several joints (`joint_loop`) runs for each joint what the one-joint `update` runs, or one sample of its motion in the group. Its own loops are over the joints, and in a
   cycle that plans one is over all pairs of them. Its C functions work in the caller's places and touch only those of the joints in use.
 - `controller`, `release` and `halt` run no loop.

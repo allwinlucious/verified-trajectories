@@ -76,9 +76,8 @@ uint32_t motion_controller_update(motion_controller *MOTION_RESTRICT controller,
  * min_duration above 7000. Any other joint is planned as a group of one in motion_plan_joints, so the limits are those of a group:
  * INFINITY and 0 are allowed. With neither an acceleration nor a jerk limit it is MOTION_UNBOUNDED without a v_max, and in
  * velocity control unless it has the target velocity already. A limit of 0 can leave one duration only: if the timing does not allow
- * that one, it is MOTION_TRAJECTORY_DURATION, and if there is none, MOTION_NO_MOTION. A joint that starts outside its limits, with a v_max
- * or an a_max of INFINITY or any limit of 0, is MOTION_LIMIT_RANGE with a timing that asks for something, or MOTION_NO_MOTION. In
- * MOTION_VELOCITY v_max is not read, so it does not count there.
+ * that one, it is MOTION_TRAJECTORY_DURATION, and if there is none, MOTION_NO_MOTION. A joint that starts outside its limits, with any limit
+ * of 0, is MOTION_NO_MOTION. In MOTION_VELOCITY v_max is not read, so it does not count there.
  *
  * A min_duration that is negative or not finite, or a whole_cycles that is not 0
  * or 1, is MOTION_INVALID_INPUT. MOTION_TRAJECTORY_DURATION: no duration from min_duration to 7000 s is possible, which can be so for

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import check_queries as one
 from check_fixed_duration_general import phases as row_phases
-from check_joint_modes import FIXED, calls
+from check_joint_modes import FIXED, Unseen, calls, grouped, line_back
 from check_outside import ROOM
 from common import require
 
@@ -231,9 +231,16 @@ def check_at_once(trajectory, given):
     require(found == wanted, f"{found} in a group, {wanted} alone")
 
 
-def check_motion(rng, trajectory, given, tally, off=False):
+def get_back(joints):
+    """The joints that get back along a line, also those that are within their own limits: point 15 of spec/start-outside.md."""
+    group = [i for i, joint in enumerate(joints) if grouped(joint)]
+    aligned = line_back([joints[i] for i in group])
+    return {group[i] for i in aligned} if isinstance(aligned, dict) else set()
+
+
+def check_motion(rng, trajectory, given, tally, off=False, along=False):
     raw = trajectory._raw
-    require(bool(raw.lead) == (outside(given) and not off), "a way back from a start within the limits" if raw.lead else "no way back from a start outside the limits")
+    require(bool(raw.lead) == (along or outside(given) and not off), "a way back from a start within the limits" if raw.lead else "no way back from a start outside the limits")
     if raw.lead:
         return check_way_back(rng, trajectory, given, tally)
     if isinstance(trajectory, motion.GroupTrajectory):
@@ -433,6 +440,8 @@ def missing(tally, count):
     out += [f"no {answer!r}" for answer in ANSWERS if not seen(lambda name, what: what == answer)]
     out += [f"no motion under {limit}" for limit in LIMITS if not seen(lambda name, what: name == limit)]
     planned = seen(lambda name, what: what == "extrema")
+    left = tally.get(("left out", ""), 0)
+    out += [f"{left} calls were left out"] if left > max(3, count / 100) else []
     return out + ([f"only {planned} motions"] if planned < 2 * count else [])
 
 
@@ -444,12 +453,16 @@ def check(count, seed):
         pace = {} if joints in CRUISES or n >= len(FIXED) + len(CRUISES) + count + 2 * (count // 3) or any(0 in joint[2:5] for joint in joints) else rng.choice(({}, {}, {"min_duration": rng.choice((3.0, 20.0))}, {"cycle": 0.001}))
         try:
             plan = motion.plan_joints(joints, **pace)
+            aligned = get_back(joints)
         except motion.Error:
             tally["refused", ""] += 1
             continue
+        except Unseen:
+            tally["left out", ""] += 1
+            continue
         for i, trajectory in enumerate(plan):
             try:
-                check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off")
+                check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned)
             except (ValueError, OverflowError, AssertionError, motion.Error) as error:
                 failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
     for n in range(2 * count):

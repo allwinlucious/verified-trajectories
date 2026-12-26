@@ -83,7 +83,9 @@ typedef struct {
  * gives the speed after it, at t = 0 already that of the motion and from the end on the target's, and the acceleration is 0.
  * current.v does not change this motion. If it is past v_max the joint is first brought back, as from any state outside the limits: a hold at
  * the largest number below 1e9 as acceleration, about 1e-9 s for each m/s past it.
- * Other finite values are refused, also from 1e9 on. With j_max = INFINITY target.a must be 0 and current.a is not used.
+ * Other finite values are refused, also from 1e9 on. With j_max = INFINITY target.a must be 0 and current.a is not used, except for a joint with MOTION_LINE
+ * beside others: pass the acceleration that it has. Where the speeds of the group are near 0 and neither the targets nor the ways tell how fast it moves
+ * for each other one, its acceleration does, and without it the call is refused with MOTION_NO_LINE.
  * motion_axis takes neither INFINITY nor 0. */
 typedef struct {
     double v_max, a_max, j_max;
@@ -314,11 +316,13 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  *
  * A joint whose current state is outside its limits first gets back within them, in the least time in which it can by itself, as
  * in motion_plan, also with the smaller acceleration limit that a low speed limit needs there. Then the group arrives together, in the least common time that is left to all of them: "Several joints" in
- * spec/start-outside.md says what is least. min_duration and cycle are about the whole motion, the way back included. Joints on a line cannot leave it to get back, so a group with two or more of them
- * is refused with MOTION_NO_LINE, and no joint is named, if any joint of the group starts outside its limits. If the group has to wait
- * for a way back, a joint of it with a v_max or an a_max of INFINITY or any limit of 0 is refused with MOTION_LIMIT_RANGE and named (in
- * MOTION_VELOCITY v_max is not read, so it does not count): no
- * motion of a given duration is known for it there. An infinite j_max alone is no such limit. */
+ * spec/start-outside.md says what is least. min_duration and cycle are about the whole motion, the way back included.
+ * Several joints on a line get back together and stay on it: all with the same recovery, in the least time under the limits that hold for all
+ * of them. (If these have an a_max of INFINITY, or a low v_max, it is the least with accelerations up to 2 sqrt(j_max v_max), as for one joint.) One of them
+ * leads, and the others move at their ratios to it. So until motion_recovery ends, a joint with a j_max of INFINITY has the acceleration of the one that leads times
+ * its ratio, which can pass its own a_max, also if it starts within its limits. Their states have to be on one line, as for a start within the limits, or the call is refused with MOTION_NO_LINE and the
+ * joint is named. If the group waits for a way back, a joint of it with a v_max or an a_max of INFINITY is refused with MOTION_LIMIT_RANGE,
+ * as in every group, only where it might need 1e9 or more to be faster. */
 #define MOTION_TIME 0 /* arrives together with the group, in the least time in which all can */
 #define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
 #define MOTION_MOVING_TOGETHER MOTION_TIME_IF_NECESSARY /* another name for it: only those that arrive moving arrive together */
