@@ -9,7 +9,7 @@ from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Raise use CAP, Contained, Counts, Final, Kept, TOP, Least, Planned, Planned-even, Under-way, Useless, lift, limit-word, lifted, up-to
 from Rattle.motion.specs.Sides use Sided, sided, sided-at
 from Rattle.motion.types use Position, InvalidInput, input-Error, input-Input, sample-Trajectory
-from Rattle.group_motion.specs use Arranged as Exact, Asked, Asks, Coasted, Coasting, JointV, MotionV, Posed, Valid, Writes, Written, Wrote, inert, inputs, lines, stood
+from Rattle.group_motion.specs use Arranged as Exact, Asked, Asks, Coasted, Coasting, JointV, MotionV, Parted, Posed, Valid, Writes, Written, Wrote, inert, inputs, lines, stood
 from Rattle.group_motion.specs.Raise use Arranged, Counts as Counts-all, Least as Least-all, Lifts, Raised as Raised-all, Under-way as Moves-on, lifted-one
 from Rattle.group_motion.types use group-Pace, group-Plan, line-Fault, line-Member
 from Rattle.any_joints.types use Jerky, Level, Mix, Plain, Skew, Uneven
@@ -213,6 +213,24 @@ written-rate i t (Plain (false, p, q, u, w, l, r)) (Level x) g some (fin, inr h)
           (Levelled 1 t r x g × Ends g (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x g × Formed g × Spanned g)) h.0 wr in
     (wr'.0.3 ∙ h.7, subst (λ n. limit-word n ≡ true) h.7 (limit-is r ok.3))
 
+-- The same where the limits differ by direction.
+parted-rate : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (g : sample-Shared) → Parted i q → Wrote i t q p g
+    → (g.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
+parted-rate i t (Jerky q) p g h wr = absurd h
+parted-rate i t (Plain q) p g h wr = absurd h
+parted-rate i t (Uneven q) (Level x) g h wr = absurd wr
+parted-rate i t (Skew q) (Mix x) g h wr = absurd wr
+parted-rate i t (Uneven (d, u, b, w, f, lo, hi, n, p, j)) (Mix (c, part, low, high)) g h wr = (wr.0.3 ∙ h.12, limit-is _ h.3.2.2)
+parted-rate i t (Skew (g', p, q, u, w, a, r, l)) (Level x) g h wr = (wr.0.3 ∙ h.10, limit-is _ h.2.2)
+
+asked-rate : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (g : sample-Shared) → (¬ (to_bits i.limits.j_max ≡ infinity)) × (inert i ≡ false) → Asked i q → Valid q → Wrote i t q p g
+    → (g.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
+asked-rate i t q p g some h ok wr = pick (sided i) h
+  where
+    pick : (b : Bool) → cond b (Parted i q) (cond (inert i) (Coasting i q) (Posed (stood i) q)) → (g.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
+    pick true h = parted-rate i t q p g h wr
+    pick false h = written-rate i t q p g some.0 (subst (λ b. cond b (Coasting i q) (Posed (stood i) q)) some.1 h) ok wr
+
 first-rate : (t : ℕ) (m : line-Member) (ms : List line-Member) (qs : List JointV) (ps : List MotionV) (gs : List sample-Shared) → (¬ (to_bits m.input.limits.j_max ≡ infinity)) × (inert m.input ≡ false)
     → Asks (inputs (m ∷ ms)) qs → Writes t (inputs (m ∷ ms)) qs ps gs
     → (first-of gs ≡ to_bits m.input.limits.j_max) × (limit-word (to_bits m.input.limits.j_max) ≡ true)
@@ -220,7 +238,7 @@ first-rate t m ms [] ps gs some h w = absurd h
 first-rate t m ms (q ∷ qs) [] gs some h w = absurd w
 first-rate t m ms (q ∷ qs) (p ∷ ps) [] some h w = absurd w
 first-rate t m ms (q ∷ qs) (p ∷ ps) (g ∷ gs) some h w =
-    written-rate m.input t q p g some.0 (subst (λ b. cond b (Coasting m.input q) (Posed (stood m.input) q)) some.1 h.0.0) h.0.1
+    asked-rate m.input t q p g some h.0.0 h.0.1
       (subst (λ b. cond b (Coasted m.input t g) (Wrote m.input t q p g)) some.1 w.0)
 
 one-group : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Jerked-first ms → Exact ms pace (Ok p)
