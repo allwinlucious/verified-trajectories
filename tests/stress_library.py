@@ -586,7 +586,7 @@ def open_problem(case):
         for target, current, top in speeds + ([(af, a0, a)] if j < INF else []):
             if top < INF and not (abs(target) <= top and abs(Q(current)) <= (1 + TAU)*Q(top)):
                 return stress.INVALID
-    top = applied(a0, a) if a < INF else a
+    top = applied(a0, a) if a < INF and j < INF else a  # without a jerk limit a0 is not read, and may be anything
     if control == "velocity":
         return "anyvelocity", (v0, a0, vf, af, top, j)
     cap = applied(v0, v) if v < INF else v

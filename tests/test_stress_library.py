@@ -216,6 +216,15 @@ class StressLibrary(unittest.TestCase):
                 self.assertFalse(model.speeds_meet(held, -1.0, end, Q(0)))
                 self.assertFalse(model.speeds_meet(held, up(1.0 + 2.0**-52), end, Q(0)))
 
+    def test_without_a_jerk_limit_the_start_acceleration_may_be_anything(self):
+        """It is not read. With no speed limit either, the checker raised the acceleration limit to an infinite a0 and ended with an error."""
+        for a0 in (-INF, INF, NAN, -2.0):
+            case = (P, 0., 0., a0, 1., .5, 0., INF, 1., INF)
+            with self.subTest(a0=a0):
+                self.assertFalse(model.refused(case))
+                self.assertFalse(model.starts_outside(case))
+                self.assertEqual(model.open_problem(case)[1][-2], 1.)
+
     def test_a_move_from_rest_keeps_the_bounds_of_position(self):
         bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
         far, small = 3 + 2.0**-50 + 2.0**-51, 2.0**-65
