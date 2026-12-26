@@ -2,7 +2,7 @@
 
 A proof only shows that a program meets its contract. It says nothing if the contract also admits a wrong program. So each
 folder here but two holds deliberately wrong programs, and Rattle accepts them: they are proved to meet the clauses that a crate
-published before. Beside them are proofs that the clauses added since refuse their answers. `joint_modes` and `joint_loop`
+published before, or a part of its contract where the row says so. Beside them are proofs that the clauses added since refuse their answers. `joint_modes` and `joint_loop`
 have only proofs of what the contract refuses: no wrong program was found for the first, and those for the second are in `new_joint_loop` and `last_joint`.
 
 If a contract changes, these packages show whether it still refuses the wrong programs. Nothing here is shipped: the
@@ -88,6 +88,9 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and recover
 | [position_jerk_general](position_jerk_general/src/two_ends.rt), `past_the_tolerance_after_a_pause` | the motion after a pause, 0.53 s instead of 1.61 s, for a target 12 steps short of its end where a rounding error is 10.6 | `Rounding` in `Aside` |
 | [velocity_state](velocity_state/src/counts.rt), `silent` | no wrong motion: `between_counted` reports 0 words and 0 steps for a search | `tries`: an answer has tried two words or more |
 | [velocity_state](velocity_state/src/counts.rt), `forgets` | no wrong motion: `fastest_counted` sets the count of the words to 0 where a change takes more than 7000 s | `onward`: the count never goes down |
+| [velocity_state](velocity_state/src/counts.rt), `hides` | no wrong motion: `between_counted` reports 2 words and no step for them. It meets the contract without one clause | `least`: a step or more for each word |
+| [position](position/src/wrong.rt) and [brake](brake/src/wrong.rt), `forgets` | no wrong motion: `between` and `stop_counted` set the count of the steps to 0. They meet the contract without one clause | `grows`: the count never goes down |
+| [unlimited](unlimited/src/rates.rt), `unasked` | no wrong motion: `rate_counted` adds nothing to the count where the rate is constant. It meets the contract without one clause | `crosses`: such an answer has tried two words or more |
 | [unlimited](unlimited/src/rates.rt), `forgets` | no wrong motion: `rate_counted` sets the count of the words to 0 for every input | `onward`, and `tries` or `crosses` for an answer that moves |
 | [unlimited](unlimited/src/rates.rt), `signed_zero` | no wrong motion, other bits: a constant rate lasts for -0.0 s instead of 0.0 s | `Time` ([`refused`](unlimited/proofs/Zero.antt)) |
 | [velocity](velocity/src/attack.rt), `refuses` | none: `with_duration` calls every input invalid. It meets `agrees` and `even`, which say nothing of an error | `outcome`, and `exact` |
@@ -108,7 +111,7 @@ Two folders were written with their contracts, not after them. [late](late/src/l
 why an input is refused, what the jerk is at a time and how long each joint needs alone. They never met a published
 contract, and it is proved that none of them can meet the present ones where it differs from the library.
 
-The rows have one cause in common, but for the first of `durations`, `sooner` there, that of `fixed_duration_state`, `early` of fixed_duration_general, the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the nineteen that say "no wrong motion",
+The rows have one cause in common, but for the first of `durations`, `sooner` there, that of `fixed_duration_state`, `early` of fixed_duration_general, the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the twenty-two that say "no wrong motion",
 the one that says "no wrong word", and those of `takes_all_day`, `never`, `creeps`, `unnumbered`, `refuses` of velocity and `admits_nothing`: an end error was allowed relative to the limits, to the longest joint, to an acceleration that hardly lasts or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
 
@@ -156,6 +159,8 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - brake: a `stop_counted` that reports 0 steps for every stop meets every clause ([`silent`](brake/src/wrong.rt)).
 - velocity_state and unlimited: a program that reports 2 words for every answer, and none for "more than 7000 s", meets every clause.
 - durations: a program that always reports 1 round meets every clause.
+- unlimited: the clauses do not fix the last bits of the time of a steady motion or of a jump. For a change of 1 at the rate 1 the word after 1.0 s passes too, and for
+  one of `2⁻¹⁰⁷⁴` at the rate 2 the words 0, 1, 2 and 3 do. The motion is right to rounding, so no program is kept.
 - position_jerk_directional: under `optimal` alone two rows are proved to be refused, the one that stands still and the
   one that keeps its acceleration on a short move between two accelerations. A row the wrong way or one that stops
   early is refused by `found` on every input, and by the exact checker

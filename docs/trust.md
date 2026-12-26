@@ -148,6 +148,10 @@ together, and the comparison is a test.
   Tests fail on such a program for the two position solvers ([`stress_direct.py`](../tests/stress_direct.py),
   [`stress_directional_near.py`](../tests/stress_directional_near.py)). For `velocity_state` that is one example, in the tests of the attack.
 
+- **The last bits of a time in `unlimited`.** The time of a steady motion or of a jump of the position is proved to be within a share `2⁻⁵²` of the exact one, plus `3·2⁻¹⁰⁷⁴` s, and no clause
+  says which of the numbers there it is, as `exact` does in the other solvers for one joint: for a change of 1 at the rate 1 a program that answers the number after 1.0 s
+  meets the contract. The motion is right to rounding, but two such programs could give different bits.
+
 ## The machine that runs it
 
 - An x86-64-v3 processor (the proved code uses fused multiply-add) and a Linux kernel as Rattle's model assumes.

@@ -3,6 +3,7 @@
 use unlimited::plan::{Answer, Error, Phases, rate, rate_counted};
 
 ghost { use Rattle.unlimited.specs as promised };
+ghost { from Rattle.unlimited.types use Moving, Steady };
 
 #[total]
 pub fn refuses(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64) -> Result<Answer<Phases>, Error>
@@ -64,6 +65,27 @@ pub fn forgets<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried:
     rate(x0, x1, b, c, m, l)
 }
 
+/// The right answer, and nothing is added to the count where the rate is constant.
+#[total]
+pub fn unasked<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures rate { promised.Rate x0 x1 b c m l result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures tries { (q : _) → result ≡ Ok (Moving q) → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { (t : _) → result ≡ Ok (Steady t) → tried.new ≡ tried.old }
+{
+    let mut own = *tried;
+    match rate_counted(x0, x1, b, c, m, l, &mut own) {
+        Ok(Answer::Steady(t)) => Ok(Answer::Steady(t)),
+        other => {
+            *tried = own;
+            other
+        }
+    }
+}
+
 /// The right answer, but a time of 0.0 s becomes -0.0.
 #[total]
 pub fn signed_zero<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64) -> Result<Answer<Phases>, Error>
@@ -85,6 +107,9 @@ fn starts_the_count_again() {
     assert!(forgets(0, one, 0, 0, 9218868437227405312, one, &mut few).is_ok());
     assert!(rate_counted(0, one, 0, 0, 9218868437227405312, one, &mut tried).is_ok());
     assert!(few == 0 && tried >= 102);
+    tried = 100;
+    assert!(matches!(unasked(0, one, one, one, one, 0, &mut tried), Ok(Answer::Steady(_))));
+    assert!(tried == 100);
 }
 
 // The way 2^-1074 at the rate 2 takes less than the least number of seconds.

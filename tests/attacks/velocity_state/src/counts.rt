@@ -60,10 +60,29 @@ pub fn forgets<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, trie
     }
 }
 
+/// The fastest change, with two words tried and no step for them.
+#[total]
+pub fn hides<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (Bounds a0 af a j) }
+    requires room { tried.old ≤ 1000 }
+    ensures fits { Between (scale from to) d.now.0 a0 af a j result }
+    ensures exact { WordsAt (scale from to) d.now.0 a0 af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures work { d.now.2 ≤ 18 → work.new ≤ work.old + 4241172 }
+    ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { (tried.new ≡ tried.old + 2) × (work.new ≡ work.old) }
+{
+    *tried += 2;
+    between(d, from, to, a0, af, a, j)
+}
+
 type Row = Result<(u64, u64, u64, bool), Error>;
 
 // The library's own answer, that of `long_way`, and what the library reports, from the acceleration 0.1 to 0.2 under the limits 100
-// and 1. `silent` gives the library's answer and reports nothing.
+// and 1. `silent` gives the library's answer and reports nothing, `hides` 2 words without a step.
 fn ask(from: f64, to: f64) -> Option<(Row, Row, u64, u64)> {
     let d = difference(&decode(to.to_bits()), &decode(from.to_bits()));
     let (b, c, a, j) = ((0.1f64).to_bits(), (0.2f64).to_bits(), (100.0f64).to_bits(), (1.0f64).to_bits());
@@ -77,6 +96,10 @@ fn ask(from: f64, to: f64) -> Option<(Row, Row, u64, u64)> {
     let mut steps = 0;
     let quiet = silent(&d, from.to_bits(), to.to_bits(), b, c, a, j, &mut few, &mut steps);
     if few != 0 || steps != 0 || last(quiet) != last(right) {
+        return None;
+    }
+    let hidden = hides(&d, from.to_bits(), to.to_bits(), b, c, a, j, &mut few, &mut steps);
+    if few != 2 || steps != 0 || last(hidden) != last(right) {
         return None;
     }
     Some((right, long_way(&d, from.to_bits(), to.to_bits(), b, c, a, j), tried, work))
