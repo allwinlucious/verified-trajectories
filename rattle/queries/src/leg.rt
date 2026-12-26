@@ -73,7 +73,7 @@ pub fn sign(jerk: u32) -> D
 #[total]
 fn enter(na: &mut F, nw: &mut F, nq: &mut F, nend: &mut F, len: &F, sets: bool, acc: &F, jerk: u32,
          a: &F, w: &F, q: &F, start: &F, m: u64, r: u64,
-         k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F) -> Leg
+         k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, work: &mut u64) -> Leg
     requires { (len.now.1 ≤ m) × (acc.now.1 ≤ m) × (a.now.1 ≤ m) × (w.now.1 ≤ m) × (q.now.1 ≤ m) × (start.now.1 ≤ m) }
     requires room { (4296 ≤ m) × (m ≤ 137438953472) }
     requires reach {
@@ -96,8 +96,8 @@ fn enter(na: &mut F, nw: &mut F, nq: &mut F, nend: &mut F, len: &F, sets: bool, 
     }
 {
     let first = if sets { acc } else { a };
-    advance(na, nw, nq, first, w, q, jerk, len, m, r, k, ll, c, t0, t1, t2);
-    set_plus(nend, start, len);
+    advance(na, nw, nq, first, w, q, jerk, len, m, r, k, ll, c, t0, t1, t2, work);
+    set_plus(nend, start, len, work);
     Leg { a: heap(first), w: heap(w), q: heap(q), rate: sign(jerk), start: heap(start), end: heap(nend), last: heap(nq) }
 }
 
@@ -110,6 +110,7 @@ pub fn legs(tr: &Trajectory, j: &D) -> (Vec<Leg>, D, D)
     ensures last { result.2.0 ≡ (specs.reached tr.now).2 }
     ensures size { (result.1.1 ≤ 4398046511104) × (result.2.1 ≤ 4398046511104) }
 {
+    let mut work = 0;
     // The walk is the one of `motion::sample`, on its numbers in buffers: the state goes back and forth between
     // two sets of four numbers. What is handed out, the legs and the two numbers of the end, is on the heap.
     let mut scale = blank();
@@ -129,30 +130,30 @@ pub fn legs(tr: &Trajectory, j: &D) -> (Vec<Leg>, D, D)
     let mut t0 = blank();
     let mut t1 = blank();
     let mut t2 = blank();
-    set_decode(&mut scale, tr.j);
-    initial(&mut a0, &mut w0, &mut q0, tr, &scale, &mut t0, &mut t1, &mut t2);
-    set_constant(&mut e0, 0, 0);
-    let p0 = phase(&mut len, &mut acc, tr, 0, &mut k, &mut ll, &mut c, &mut t0);
+    set_decode(&mut scale, tr.j, &mut work);
+    initial(&mut a0, &mut w0, &mut q0, tr, &scale, &mut t0, &mut t1, &mut t2, &mut work);
+    set_constant(&mut e0, 0, 0, &mut work);
+    let p0 = phase(&mut len, &mut acc, tr, 0, &mut k, &mut ll, &mut c, &mut t0, &mut work);
     let l0 = enter(&mut a1, &mut w1, &mut q1, &mut e1, &len, p0.0, &acc, p0.1, &a0, &w0, &q0, &e0, 8192, 0,
-                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
-    let p1 = phase(&mut len, &mut acc, tr, 1, &mut k, &mut ll, &mut c, &mut t0);
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, &mut work);
+    let p1 = phase(&mut len, &mut acc, tr, 1, &mut k, &mut ll, &mut c, &mut t0, &mut work);
     let l1 = enter(&mut a0, &mut w0, &mut q0, &mut e0, &len, p1.0, &acc, p1.1, &a1, &w1, &q1, &e1, 131072, 1,
-                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
-    let p2 = phase(&mut len, &mut acc, tr, 2, &mut k, &mut ll, &mut c, &mut t0);
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, &mut work);
+    let p2 = phase(&mut len, &mut acc, tr, 2, &mut k, &mut ll, &mut c, &mut t0, &mut work);
     let l2 = enter(&mut a1, &mut w1, &mut q1, &mut e1, &len, p2.0, &acc, p2.1, &a0, &w0, &q0, &e0, 2097152, 2,
-                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
-    let p3 = phase(&mut len, &mut acc, tr, 3, &mut k, &mut ll, &mut c, &mut t0);
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, &mut work);
+    let p3 = phase(&mut len, &mut acc, tr, 3, &mut k, &mut ll, &mut c, &mut t0, &mut work);
     let l3 = enter(&mut a0, &mut w0, &mut q0, &mut e0, &len, p3.0, &acc, p3.1, &a1, &w1, &q1, &e1, 33554432, 3,
-                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
-    let p4 = phase(&mut len, &mut acc, tr, 4, &mut k, &mut ll, &mut c, &mut t0);
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, &mut work);
+    let p4 = phase(&mut len, &mut acc, tr, 4, &mut k, &mut ll, &mut c, &mut t0, &mut work);
     let l4 = enter(&mut a1, &mut w1, &mut q1, &mut e1, &len, p4.0, &acc, p4.1, &a0, &w0, &q0, &e0, 536870912, 4,
-                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
-    let p5 = phase(&mut len, &mut acc, tr, 5, &mut k, &mut ll, &mut c, &mut t0);
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, &mut work);
+    let p5 = phase(&mut len, &mut acc, tr, 5, &mut k, &mut ll, &mut c, &mut t0, &mut work);
     let l5 = enter(&mut a0, &mut w0, &mut q0, &mut e0, &len, p5.0, &acc, p5.1, &a1, &w1, &q1, &e1, 8589934592, 5,
-                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
-    let p6 = phase(&mut len, &mut acc, tr, 6, &mut k, &mut ll, &mut c, &mut t0);
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, &mut work);
+    let p6 = phase(&mut len, &mut acc, tr, 6, &mut k, &mut ll, &mut c, &mut t0, &mut work);
     let l6 = enter(&mut a1, &mut w1, &mut q1, &mut e1, &len, p6.0, &acc, p6.1, &a0, &w0, &q0, &e0, 137438953472, 6,
-                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+                   &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, &mut work);
     let mut out = Vec::new();
     out.push(l0);
     out.push(l1);

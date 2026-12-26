@@ -17,10 +17,14 @@ the rows:
   `sample_cycle`, `ended` and `duration`, and in a cycle of the loop for several joints that follows (`joints`:
   three joints with the request of the case, each on its own motion; `group`: three that are to arrive together,
   on motions that they share where they move at an end; `joints-timed` and `group-timed`: the same with a minimum
-  duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
+  duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
   on every case, in every call. `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
+  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,625,235 for a motion with a timing, and a stop within usual limits at most 3,186,081 and 279 words.
+  A program that builds has these limits proved, so a failure here means a wrong reading of the rows, not a wrong count.
+- **Exact steps** (`PINNED`): some cases, which reach the exact numbers, report exactly the number of steps written down here. A step that is
+  lost, or counted twice, makes the number another one, which no limit shows. A change of the numbers' code can change them for a good reason.
 - **The exact numbers were reached**: in `update` that follows, in `update` after a protective stop, in
   `sample_cycle` and in the shared motions, at least one counted cycle reports an exact number. Without this the rows could all come from
   the enclosures, which never ask for memory, and a vector in the exact path would pass.
@@ -29,8 +33,8 @@ the rows:
 
 A counted cycle reports the longest of its three exact results, in limbs. That is 0 where the enclosures
 answered, and also where exact numbers decided and all three results are 0, so the column of cycles on exact
-numbers counts those that certainly were, and may miss some. `sample`, `ended` and `duration` have no counted
-form: whether one of their calls was on exact numbers is not reported, and not required here.
+numbers counts those that certainly were, and may miss some. `sample` and `duration` have no counted
+form, and `ended` reports its steps only: whether one of their calls was on exact numbers is not reported, and not required here.
 
 The test can fail: the case `vector` asks for memory once and must be counted, so a counter that is stuck at
 zero is a failure; so is a case without its rows, a row that no case asked for, a row twice, a kind of case
@@ -68,15 +72,31 @@ MOST_TRIED = 600
 MOST_LIMBS = 259
 MOST_TRIED_SHARED = 300
 MOST_LIMBS_SHARED = 336
-FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "usual", "worst")
+# The proved limits on the steps of a call: `sample_cycle_counted`, `follow_counted` and `stop_counted`.
+MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_625_235, "recycled": 2_625_235,
+              "group": 2_383_036, "group-timed": 2_383_036, "share": 2_382_867,
+              "stop": 3_186_081, "ended": 28_193}
+# No case stops with an infinite or a zero acceleration limit or a zero jerk limit: those may try 837 words.
+MOST_TRIED_STOP = 279
+# The most steps of a call in these rows, exactly.
+PINNED = {
+    ("forged-195", "cycle"): 823,
+    ("forged-11", "cycle"): 6461,
+    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 2091,
+    ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 4800,
+    ("loop-pjgeneral-45", "recycled"): 3145,
+    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 2133,
+    ("share-312", "share"): 22580,
+}
+FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "usual", "worst")
 # One joint with a minimum duration in whole cycles, before and after a change of its cycle time.
 TIMED = ("timed", "recycled")
 # The parts that a request can be refused in, before a cycle follows.
-MAY_REFUSE = {*TIMED, "joints", "group", "joints-timed", "group-timed"}
+MAY_REFUSE = {*TIMED, "own-recycled", "joints", "group", "joints-timed", "group-timed"}
 # The parts that each kind of case must print, in order. A case stops at the first part that is refused.
 PARTS = {
-    "follow": ("follow", *TIMED, "joints", "group", "joints-timed", "group-timed"),
-    "brake": ("follow", *TIMED, "joints", "group", "joints-timed", "group-timed", "stop", "after"),
+    "follow": ("follow", "own-recycled", *TIMED, "joints", "group", "joints-timed", "group-timed"),
+    "brake": ("follow", "own-recycled", *TIMED, "joints", "group", "joints-timed", "group-timed", "stop", "after"),
     "sample": ("duration", "sample", "jerk", "cycle", "ended"),
     "words": ("sample", "jerk", "cycle", "ended", "duration"),
     "share": ("share", "share_jerk"),
@@ -88,7 +108,7 @@ PARTS = {
 REFUSED_AS = {"follow": "follow", "brake": "follow", "sample": "sample"}
 # Parts in which no call may ask for memory, and those that report a counted cycle.
 FREE = {"follow", "after", "sample", "jerk", "cycle", "ended", "duration", "share", "share_jerk", *MAY_REFUSE}
-COUNTED = {"follow", "after", "cycle", "group", "group-timed", "share", *TIMED}
+COUNTED = {"follow", "after", "own-recycled", "cycle", "group", "group-timed", "share", *TIMED}
 # The parts whose cycles sample a shared motion: three exact searches, and the bound on the length of its numbers.
 SHARED = {"group", "group-timed", "share"}
 # The cycles before a stop within a motion: few, so that the motion is still under way.
@@ -235,7 +255,7 @@ def read_rows(text):
     return rows, failures
 
 
-def check(case_text, row_text):
+def check(case_text, row_text, pinned=PINNED):
     """(failures, {part: its rows that ran}) for the cases and the rows of one run."""
     kinds, failures = read_cases(case_text)
     rows, more = read_rows(row_text)
@@ -275,16 +295,30 @@ def check(case_text, row_text):
                 failures.append(f"{name} {part}: {n['tried']} words tried in one cycle, over {most_tried}")
             if part in COUNTED and n["limbs"] > most_limbs:
                 failures.append(f"{name} {part}: an exact number of {n['limbs']} limbs, over {most_limbs}")
+            if part in MOST_STEPS and n["steps"] > MOST_STEPS[part]:
+                failures.append(f"{name} {part}: {n['steps']} steps in one call, over {MOST_STEPS[part]}")
+            if part == "stop" and n["tried"] > MOST_TRIED_STOP:
+                failures.append(f"{name} {part}: {n['tried']} words tried in one stop, over {MOST_TRIED_STOP}")
             if part == "vector" and n["allocations"] < 1:
                 failures.append(f"{name} {part}: a request for memory was not counted")
             if n["worst"] < n["usual"]:
                 failures.append(f"{name} {part}: the worst time is under the usual one")
+    for (name, part), steps in pinned.items():
+        n = rows[name, part][1] if (name, part) in rows else {"calls": 0}
+        if n["calls"] == 0:
+            failures.append(f"{name} {part}: this fixed case did not run, so its exact steps were not tested")
+        elif n["steps"] != steps:
+            failures.append(f"{name} {part}: {n['steps']} steps in one call, not {steps}: a count was lost or added")
     failures += [f"{name} {part}: a row that no case asked for" for name, part in rows if (name, part) not in expected]
     for part in sorted({p for parts in PARTS.values() for p in parts}):
         if not any(code == "ok" for _, code, _ in ran.get(part, [])):
             failures.append(f"{part}: no case in which every call succeeded")
-    if not any(n["tried"] for _, _, n in ran.get("follow", [])):
-        failures.append("follow: no cycle reported a word tried, so the counts were not tested")
+    for part in ("follow", "stop"):
+        if not any(n["tried"] for _, _, n in ran.get(part, [])):
+            failures.append(f"{part}: no call reported a word tried, so the counts were not tested")
+    for part in sorted(MOST_STEPS):
+        if not any(n["steps"] for _, _, n in ran.get(part, [])):
+            failures.append(f"{part}: no call reported a step, so the steps were not tested")
     for part in sorted(COUNTED):
         if not any(n["exact"] for _, _, n in ran.get(part, [])):
             failures.append(f"{part}: no counted cycle reported an exact number, so the exact numbers were not tested")
@@ -296,8 +330,8 @@ def check(case_text, row_text):
 def summary(ran):
     """A table of the rows by part: what was run, what it asked of the allocator, the counts and the times."""
     lines = ["| Part | Cases | Calls | Requests for memory | Most in one call | Most words tried in a cycle | "
-             "Longest exact number, limbs | Counted cycles on exact numbers | Usual time, ns | Worst time, ns |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+             "Longest exact number, limbs | Counted cycles on exact numbers | Most steps in a call | Usual time, ns | Worst time, ns |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_jerk", "cycle", "ended", "sample", "jerk", "duration", "stop", "plan", "vector"):
         found = [n for _, _, n in ran.get(part, [])]
         if not found:
@@ -305,9 +339,10 @@ def summary(ran):
         counted = part in COUNTED
         lines.append(
             f"| `{part}` | {len(found)} | {sum(n['calls'] for n in found)} | {sum(n['allocations'] for n in found)} "
-            f"| {max(n['most'] for n in found)} | {max(n['tried'] for n in found) if counted else ''} "
+            f"| {max(n['most'] for n in found)} | {max(n['tried'] for n in found) if counted or part == 'stop' else ''} "
             f"| {max(n['limbs'] for n in found) if counted else ''} "
             f"| {sum(n['exact'] for n in found) if counted else ''} "
+            f"| {max(n['steps'] for n in found) if part in MOST_STEPS else ''} "
             f"| {statistics.median(n['usual'] for n in found):.0f} | {max(n['worst'] for n in found)} |")
     return "\n".join(lines)
 

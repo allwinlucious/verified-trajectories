@@ -13,11 +13,13 @@ ghost { from Rattle.motion.specs.Jerk use Bounded, Jerked, Later, Still, Turning
 // The sign of the jerk of the phase that holds the time t, as 0 none, 1 up, 2 down. At a switch that is the
 // phase which begins there; after the last phase there is none.
 #[total]
-pub fn turning(tr: &Trajectory, j: &F, t: &F) -> u32
+pub fn turning(tr: &Trajectory, j: &F, t: &F, work: &mut u64) -> u32
     requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
     requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (t.now.2 ≤ 17) × (t.now.3 ≤ 18) }
     requires later { Later tr.now t.now.0 }
     ensures { Turning tr.now t.now.0 result }
+    ensures steps { work.new ≤ work.old + 29932 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
     // The numbers of the loop are made once and lent to every phase: nothing here asks for memory.
     let mut left = blank();
@@ -28,15 +30,15 @@ pub fn turning(tr: &Trajectory, j: &F, t: &F) -> u32
     let mut s1 = blank();
     let mut s2 = blank();
     let mut s3 = blank();
-    set_times(&mut left, j, t);
+    set_times(&mut left, j, t, work);
     let mut i: u32 = 0;
     while i < 7 {
-        let p = phase(&mut len, &mut acc, tr, i, &mut s0, &mut s1, &mut s2, &mut s3);
-        if !at_most(&len, &left) {
+        let p = phase(&mut len, &mut acc, tr, i, &mut s0, &mut s1, &mut s2, &mut s3, work);
+        if !at_most(&len, &left, work) {
             return p.1;
         }
-        set_sub(&mut next, &left, &len);
-        set_copy(&mut left, &next);
+        set_sub(&mut next, &left, &len, work);
+        set_copy(&mut left, &next, work);
         i += 1;
     }
     0
@@ -47,6 +49,7 @@ pub fn turning(tr: &Trajectory, j: &F, t: &F) -> u32
 fn rate(tr: &Trajectory, t: f64) -> Result<f64, Error>
     ensures { Jerked tr.now t result }
 {
+    let mut work = 0;
     if !wellformed(tr) {
         return Err(Error::InvalidInput);
     }
@@ -56,17 +59,17 @@ fn rate(tr: &Trajectory, t: f64) -> Result<f64, Error>
     }
     let mut time = blank();
     let mut zero = blank();
-    set_decode(&mut time, bits);
-    set_constant(&mut zero, 0, 0);
-    if !at_most(&zero, &time) {
+    set_decode(&mut time, bits, &mut work);
+    set_constant(&mut zero, 0, 0, &mut work);
+    if !at_most(&zero, &time, &mut work) {
         return Err(Error::InvalidInput);
     }
     let mut j = blank();
-    set_decode(&mut j, tr.j);
-    if at_most(&j, &zero) {
+    set_decode(&mut j, tr.j, &mut work);
+    if at_most(&j, &zero, &mut work) {
         return Err(Error::InvalidInput);
     }
-    let sign = turning(tr, &j, &time);
+    let sign = turning(tr, &j, &time, &mut work);
     let word = if sign == 1 {
         tr.j
     } else if sign == 2 {

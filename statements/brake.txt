@@ -27,26 +27,33 @@ ghost { from RattleFloats.Ieee use Float };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use neg };
 ghost { from std.Bool use cond };
-#[total] pub fn headroom(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
+#[total] pub fn headroom(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, work: &mut u64) -> bool
   requires { specs.Bounded v0 a0 v_max a_max j }
   ensures { result ≡ true → specs.Headroom v0 a0 v_max j }
   ensures back { result ≡ false → specs.NoHeadroom v0 a0 v_max j }
   ensures exact { result ≡ specs.headroom_of (val v0) (val a0) (val v_max) (val j) }
-#[total] pub fn short_enough<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
+  ensures steps { work.new ≤ work.old + 50895 }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn short_enough<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, work: &mut u64) -> bool
   where l >= 1, logic l
   requires { specs.Inputs v0 a0 v_max a_max j }
   ensures { result ≡ true → specs.Short v0 a0 v_max a_max j }
   ensures back { result ≡ false → specs.Long v0 a0 v_max a_max j }
   ensures exact { result ≡ specs.short_of v0 a0 v_max a_max j }
+  ensures steps { work.new ≤ work.old + 132548 }
+  ensures grows { work.old ≤ work.new }
 
 == rattle/brake/src/guess.rt
 #![dialect(Rust)]
 type Twice =
   (f64, f64);
-#[inline(never)] #[total] pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64) ->(f64, f64, f64)
+#[inline(never)] #[total] pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64, work: &mut u64) ->(
+  f64, f64, f64)
   ensures exact
     { specs.plain3 result ≡ specs.careful_of (specs.plain b) (specs.plain2 q) (specs.plain v_max) (specs.plain a_max
   ) (specs.plain j) }
+  ensures steps { work.new ≤ work.old + 20 }
+  ensures grows { work.old ≤ work.new }
 #[inline(always)] #[total] pub fn square(x: f64, x_low: f64, y: f64, y_low: f64) -> Twice
   ensures exact
     { specs.plain2 result ≡ specs.square_of (specs.plain x) (specs.plain x_low) (specs.plain y) (specs.plain y_low) }
@@ -93,6 +100,23 @@ impl Model for Profile { ghost Value =
   ensures full_jerk { specs.OnOk (λ p. specs.FullJerk j p) result }
   ensures shape { specs.OnOk (λ p. specs.Shaped j p) result }
   ensures exact { result ≡ specs.answered v0 a0 v_max a_max j }
+#[total] pub fn stop_counted<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, work: &mut u64) ->
+  Result<Profile, Error>
+  where l >= 1, logic l
+  ensures decision { specs.Decision v0 a0 v_max a_max j result }
+  ensures refused { specs.Refused v0 a0 v_max a_max j result }
+  ensures too_long { specs.TooLong v0 a0 v_max a_max j result }
+  ensures safe { specs.OnOk (λ p. specs.Finite p) result }
+  ensures within_limits { specs.OnOk (λ p. specs.WithinLimits v0 a0 v_max a_max j p) result }
+  ensures sensible_duration { specs.OnOk (λ p. specs.Duration v0 a0 v_max a_max j p) result }
+  ensures reaches_rest { specs.OnOk (λ p. specs.Rest v0 a0 v_max a_max p) result }
+  ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }
+  ensures stops { specs.OnOk (λ p. specs.Stopped v0 a0 j p) result }
+  ensures full_jerk { specs.OnOk (λ p. specs.FullJerk j p) result }
+  ensures shape { specs.OnOk (λ p. specs.Shaped j p) result }
+  ensures exact { result ≡ specs.answered v0 a0 v_max a_max j }
+  ensures steps { work.new ≤ work.old + 1788924 }
+  ensures grows { work.old ≤ work.new }
 
 == rattle/brake/src/nat.rt
 #![dialect(Rattle)]
@@ -100,53 +124,87 @@ ghost { from Rattle.brake.specs use number };
 ghost { from native.Rat use leb as qleb };
 #[total] pub fn word(x: u64) -> Vec<u32>
   ensures { number result ≡ x }
-#[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
+  ensures size { length result ≡ 2 }
+#[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32, work: &mut u64) -> Vec<u32>
   ensures { number result ≡ number x.now * k + number y.now + carry }
-#[total] pub fn mul(x: &[u32], y: &[u32]) -> Vec<u32>
+  ensures size { length result ≡ max (length x.now) (length y.now) + 1 }
+  ensures steps { work.new ≡ specs.counted work.old (max (length x.now) (length y.now) + 1) }
+#[total] pub fn mul(x: &[u32], y: &[u32], work: &mut u64) -> Vec<u32>
   ensures { number result ≡ number x.now * number y.now }
-#[total] pub fn le(x: &[u32], y: &[u32], borrow: u32) -> bool
+  ensures size { length result ≤ length y.now + 2 * length x.now }
+  ensures least { specs.counted work.old (length x.now + 1) ≤ work.new }
+  ensures steps { work.new ≤ work.old + specs.product_steps (length x.now) (length y.now) }
+#[total] pub fn le(x: &[u32], y: &[u32], borrow: u32, work: &mut u64) -> bool
   requires { borrow ≤ 1 }
   ensures { result ≡ true → number x.now + borrow ≤ number y.now }
   ensures back { result ≡ false → number y.now < number x.now + borrow }
-#[total] pub fn shift(x: &[u32], k: u64) -> Vec<u32>
+  ensures steps { work.new ≡ specs.counted work.old (max (length x.now) (length y.now) + 1) }
+#[total] pub fn shift(x: &[u32], k: u64, work: &mut u64) -> Vec<u32>
   ensures { number result ≡ number x.now * 2 ^ k }
+  ensures size { length result ≡ length x.now + k / 32 + 1 }
+  ensures steps { work.new ≡ specs.counted work.old (length x.now + k / 32 + 2) }
 use std::marker::Model;
 ghost
   { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 #[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
 impl Model for D { ghost Value =
    { ℚ
+  × ℕ
   × ℕ }; ghost D =
-   { λ p n e. (specs.dyad p n e, e) }; }
-#[total] pub fn minus(x: D) -> D
+   { λ p n e. (specs.dyad p n e, e, max (length p) (length n)) }; }
+#[total] pub fn minus(x: D, work: &mut u64) -> D
   ensures { result.0 ≡ neg x.0 }
   ensures size { result.1 ≡ x.1 }
-#[total] pub fn nonpos(x: D) -> bool
+  ensures length { result.2 ≡ x.2 }
+  ensures steps { work.new ≤ work.old + 1 }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn nonpos(x: D, work: &mut u64) -> bool
   ensures { result ≡ true → x.0 ≼ 𝟘 }
   ensures back { result ≡ false → 𝟘 ≺ x.0 }
-#[total] pub fn plus(x: &D, y: &D) -> D
+  ensures steps { work.new ≤ work.old + x.2 + 1 }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn plus(x: &D, y: &D, work: &mut u64) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
   ensures size { result.1 ≡ x.now.1 + y.now.1 }
-#[total] pub fn times(x: &D, y: &D) -> D
+  ensures length { result.2 ≤ max (x.now.2 + y.now.1 / 32) (y.now.2 + x.now.1 / 32) + 2 }
+  ensures steps { work.new ≤ work.old + 4 * (x.now.2 + y.now.1 / 32 + y.now.2 + x.now.1 / 32) + 12 }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn times(x: &D, y: &D, work: &mut u64) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
   ensures size { result.1 ≡ x.now.1 + y.now.1 }
-#[total] pub fn decode(bits: u64) -> D
+  ensures length { result.2 ≤ y.now.2 + 2 * x.now.2 + 1 }
+  ensures steps
+    { (a : ℕ) → (b : ℕ) → x.now.2 ≤ a → y.now.2 ≤ b → work.new ≤ work.old + 4 * specs.product_steps a b + 2 * (b + 2
+  * a + 1) }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn decode(bits: u64, work: &mut u64) -> D
   ensures { result.0 ≡ specs.value bits }
   ensures size { result.1 ≤ 1074 }
-#[total] pub fn constant(n: u64, e: u64) -> D
+  ensures length { result.2 ≤ 33 }
+  ensures steps { work.new ≤ work.old + 35 }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn constant(n: u64, e: u64, work: &mut u64) -> D
   ensures { result.0 ≡ n // (2 ^ e) }
   ensures size { result.1 ≡ e }
-#[total] pub fn sub(x: &D, y: &D) -> D
+  ensures length { result.2 ≡ 2 }
+  ensures steps { work.new ≤ work.old + 1 }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn sub(x: &D, y: &D, work: &mut u64) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
   ensures size { result.1 ≡ x.now.1 + y.now.1 }
-#[total] pub fn at_most(x: &D, y: &D) -> bool
+  ensures length { result.2 ≤ max (x.now.2 + y.now.1 / 32) (y.now.2 + x.now.1 / 32) + 2 }
+  ensures steps { work.new ≤ work.old + 4 * (x.now.2 + y.now.1 / 32 + y.now.2 + x.now.1 / 32) + 12 }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn at_most(x: &D, y: &D, work: &mut u64) -> bool
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result ≡ true → x.now.0 ≼ y.now.0 }
   ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
   ensures exact { result ≡ qleb x.now.0 y.now.0 }
+  ensures steps { work.new ≤ work.old + 5 * (x.now.2 + y.now.1 / 32 + y.now.2 + x.now.1 / 32) + 15 }
+  ensures grows { work.old ≤ work.new }
 
 == rattle/brake/src/quick.rt
 #![dialect(Rust)]
@@ -155,10 +213,13 @@ use crate::motion::Profile;
 use crate::nat::{ at_most, constant, decode, plus, sub, times };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat, 𝟘, ◌≤◌ as ◌≼◌ };
-#[inline(always)] #[total] pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profile>
+#[inline(always)] #[total] pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, work: &mut u64) ->
+  Option<Profile>
   requires { specs.Inputs v0 a0 v_max a_max j }
   ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
   ensures exact { result ≡ specs.attempted v0 a0 v_max a_max j }
+  ensures steps { work.new ≤ work.old + 1605481 }
+  ensures grows { work.old ≤ work.new }
 
 == rattle/brake/specs/Lib.antt
 pub mod Motion
@@ -167,7 +228,7 @@ unfoldable pub from Rattle.brake.specs.One use Begun, Proposed, Weighed, answere
   careful_of, ends_by, finish_of, first_of, flip, headroom_of, in_range, landed, last_resort, later, least_of,
   less_of, longer, nothing, plain, plain2, plain3, plain4, profile_of, ratio_of, reaches_of, rest_of,
   second_try, settle, short_of, shorter, size, slow_of, sound_of, square_of, two_sum, within_of
-from Prim.Native.Nat use ◌^◌
+from Prim.Native.Nat use min, ◌^◌
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, fin, fits
 from RattleFloats.Rounds use real
@@ -594,6 +655,12 @@ Normal x =
   IsFinite x
   × T (fits binary64 x)
   × (least_normal binary64 ≤ val x)
+abbrev pub counted : ℕ → ℕ → ℕ
+counted w n =
+  min (w ⊞ n) 18446744073709551615
+abbrev pub product_steps : ℕ → ℕ → ℕ
+product_steps a b =
+  1 ⊞ a ⊠ (b ⊞ a ⊞ 2)
 abbrev pub digits : List ℕ → ℕ
 digits [] =
   0

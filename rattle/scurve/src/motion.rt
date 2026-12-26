@@ -95,11 +95,13 @@ fn candidate(dv: f64, a_max: f64, j_max: f64) -> (f64, f64)
 
 // The fastest profile's duration and ramp, or the refusal of a move that takes more than 7000 s.
 #[total]
-fn plan<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<(f64, f64), Error>
+fn plan<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, work: &mut u64) -> Result<(f64, f64), Error>
     where l >= 1, logic l
     requires { specs.Inputs v0 vf a_max j_max }
     ensures planned { specs.Planned v0 vf a_max j_max result }
     ensures exact { result ≡ specs.planned v0 vf a_max j_max }
+    ensures steps { work.new ≤ work.old + 70178 }
+    ensures grows { work.old ≤ work.new }
 {
     if v0 == vf {
         return Ok((0.0, 0.0));
@@ -117,7 +119,7 @@ fn plan<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<(f64, f64),
     let c = candidate(dv, a_max, j_max);
     // The closed form is within a few roundings of the least duration; near 7000 s decide exactly.
     if 6999.0 < c.0 {
-        if !within(7000.0, v0, vf, a_max, j_max) {
+        if !within(7000.0, v0, vf, a_max, j_max, work) {
             return Err(Error::TrajectoryDuration);
         }
     }
@@ -137,7 +139,24 @@ pub fn with_duration<level l>(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64
     ensures paced { specs.PacedResult t_f v0 vf a_max j_max result }
     ensures exact { result ≡ specs.timed t_f v0 vf a_max j_max }
 {
-    match plan(v0, vf, a_max, j_max) {
+    let mut work = 0;
+    with_duration_counted(t_f, v0, vf, a_max, j_max, &mut work)
+}
+
+/// The same, and adds to `work` how many steps its exact numbers took (see src/exact.rt).
+#[total]
+fn with_duration_counted<level l>(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64, work: &mut u64)
+    -> Result<Option<Profile>, Error>
+    where l >= 1, logic l
+    requires { specs.Inputs v0 vf a_max j_max }
+    requires { specs.Duration t_f }
+    ensures outcome { specs.Timed t_f v0 vf a_max j_max result }
+    ensures paced { specs.PacedResult t_f v0 vf a_max j_max result }
+    ensures exact { result ≡ specs.timed t_f v0 vf a_max j_max }
+    ensures steps { work.new ≤ work.old + 140356 }
+    ensures grows { work.old ≤ work.new }
+{
+    match plan(v0, vf, a_max, j_max, work) {
         Ok(_) => {}
         Err(e) => return Err(e),
     }
@@ -152,7 +171,7 @@ pub fn with_duration<level l>(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64
     let fits = if m <= j_max {
         true
     } else if m <= cap {
-        within(t_f, v0, vf, a_max, j_max)
+        within(t_f, v0, vf, a_max, j_max, work)
     } else {
         false
     };
@@ -173,7 +192,23 @@ pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<Prof
     ensures full { specs.Full v0 vf a_max j_max result }
     ensures exact { result ≡ specs.quickest v0 vf a_max j_max }
 {
-    let found = plan(v0, vf, a_max, j_max);
+    let mut work = 0;
+    fastest_counted(v0, vf, a_max, j_max, &mut work)
+}
+
+/// The same, and adds to `work` how many steps its exact numbers took (see src/exact.rt).
+#[total]
+fn fastest_counted<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, work: &mut u64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    requires { specs.Inputs v0 vf a_max j_max }
+    ensures outcome { specs.Fastest v0 vf a_max j_max result }
+    ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
+    ensures full { specs.Full v0 vf a_max j_max result }
+    ensures exact { result ≡ specs.quickest v0 vf a_max j_max }
+    ensures steps { work.new ≤ work.old + 70178 }
+    ensures grows { work.old ≤ work.new }
+{
+    let found = plan(v0, vf, a_max, j_max, work);
     match found {
         Ok((t, r)) => {
             let k = if v0 == vf {
@@ -198,6 +233,22 @@ pub fn run_case<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64)
     ensures measured { specs.Measured (eq t_f specs.zero) v0 vf a_max j_max t_f result }
     ensures exact { result ≡ specs.answered v0 vf a_max j_max t_f }
 {
+    let mut work = 0;
+    run_case_counted(v0, vf, a_max, j_max, t_f, &mut work)
+}
+
+/// The same, and adds to `work` how many steps its exact numbers took (see src/exact.rt).
+#[total]
+pub fn run_case_counted<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64, work: &mut u64)
+    -> Result<Option<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { specs.Answer v0 vf a_max j_max t_f result }
+    ensures measured { specs.Measured (eq t_f specs.zero) v0 vf a_max j_max t_f result }
+    ensures exact { result ≡ specs.answered v0 vf a_max j_max t_f }
+    ensures steps { work.new ≤ work.old + 140356 }
+    ensures quickest { eq t_f specs.zero ≡ true → work.new ≤ work.old + 70178 }
+    ensures grows { work.old ≤ work.new }
+{
     if !(v0.is_finite() & vf.is_finite()) {
         return Err(Error::InvalidInput);
     }
@@ -208,7 +259,7 @@ pub fn run_case<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64)
         return Err(Error::InvalidInput);
     }
     if t_f == 0.0 {
-        match fastest(v0, vf, a_max, j_max) {
+        match fastest_counted(v0, vf, a_max, j_max, work) {
             Ok(p) => Ok(Some(p)),
             Err(e) => Err(e),
         }
@@ -219,6 +270,6 @@ pub fn run_case<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64)
         if 7000.0 < t_f {
             return Err(Error::TrajectoryDuration);
         }
-        with_duration(t_f, v0, vf, a_max, j_max)
+        with_duration_counted(t_f, v0, vf, a_max, j_max, work)
     }
 }

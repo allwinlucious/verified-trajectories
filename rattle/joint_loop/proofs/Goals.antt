@@ -21,6 +21,7 @@ from Rattle.joint_loop.specs use
     blank, braking, current, is-following, is-off, keeps, onward, spent, stays, unchanged, woven
 from Rattle.joint_loop.specs.Cycle use Did, Did-at
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
+from Rattle.motion.specs.Stop use Stops
 use Rattle.joint_modes.specs as J
 from Rattle.joint_modes.specs use All-keep, Keeps-motion, rate, span, watched, watched-as
 from Rattle.joint_modes.specs.Jerk use JerkAt
@@ -478,7 +479,19 @@ several-protective_stop-loop-i-preserved k =
                (subst₂ (Brakes-at (Some h)) (sym k.element-limits.is) (sym (set-here k.loop-i.held i new held-in))
                  (tr, (rw k.in-Ok.is at k.stop.ensures.stops), (rw k.in-Ok.is at k.stop.ensures.safe), new-is)))
        ]),
-     (λ n least. set-there k.loop-i.held i n new (omega only (least, k.i.is)) ∙ inv.2 n (omega only (least, k.i.is))))
+     (λ n least. set-there k.loop-i.held i n new (omega only (least, k.i.is)) ∙ inv.2 n (omega only (least, k.i.is))),
+     (λ n less h' l' next' at-h at-l at-next tr' own r stops.
+       let cases : (n < i) ⊎ (n ≡ i) = omega only (less, k.i.is) in
+       elim cases [
+         | inl before ↦
+           let other : n ≢ i = omega only (before) in
+           inv.3 n before h' l' next' at-h at-l (sym (set-there k.loop-i.held i n new other) ∙ at-next) tr' own r stops
+         | inr here ↦
+           let same-h : h' ≡ h = some-injective _ _ (sym at-h ∙ ap (get_elem? c.held) here ∙ k.element-c-held.is) in
+           let same-l : l' ≡ l = some-injective _ _ (sym at-l ∙ ap (get_elem? k.args.limits.now) here ∙ k.element-limits.is) in
+           let same-next : new ≡ next' = some-injective _ _ (sym (set-here k.loop-i.held i new held-in) ∙ ap (get_elem? (set k.loop-i.held i new)) (sym here) ∙ at-next) in
+           k.stop.ensures.only r (subst₂ (λ x y. Stops x.joint.input.current y r) same-h same-l stops) ∙ k.in-Ok.is ∙ ap (λ x. Ok (elim x.motion [ Own t ↦ t | Shared _ ↦ tr ])) same-next ∙ ap (λ m. Ok (elim m [ Own t ↦ t | Shared _ ↦ tr ])) own
+       ]))
 
 pub several-all_turned-turned-requires {𝓁} : several-all_turned-turned-requires-goal {𝓁}
 several-all_turned-turned-requires k = fine k.args.cycle k.ranges.cycle.0 k.requires.unnamed-1

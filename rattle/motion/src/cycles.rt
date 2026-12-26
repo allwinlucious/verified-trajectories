@@ -15,14 +15,16 @@ use crate::sample::{Trajectory, at, summed, toward, wellformed};
 
 // The time k·δ, written into `out`. `s0` and `s1` are scratch space.
 #[total]
-fn moment(out: &mut F, count: u64, cycle: u64, s0: &mut F, s1: &mut F)
+fn moment(out: &mut F, count: u64, cycle: u64, s0: &mut F, s1: &mut F, work: &mut u64)
     ensures { out.new.0 ≡ specs.moment count cycle }
     ensures size { out.new.1 ≤ 1074 }
     ensures reach { (out.new.2 ≤ 17) × (out.new.3 ≤ 18) }
+    ensures steps { work.new ≤ work.old + 180 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    set_constant(s0, count, 0);
-    set_decode(s1, cycle);
-    set_times(out, s0, s1);
+    set_constant(s0, count, 0, work);
+    set_decode(s1, cycle, work);
+    set_times(out, s0, s1, work);
 }
 
 // The longer of two lengths.
@@ -36,29 +38,33 @@ fn longer(x: u64, y: u64) -> u64
 // The state at the time in `time`, from exact numbers alone. `j` holds the rate of the motion; `before` is the number of words
 // tried so far. The last three numbers are scratch space.
 #[total]
-pub(crate) fn decided(tr: &Trajectory, j: &F, time: &F, before: u64, s0: &mut F, s1: &mut F, s2: &mut F) -> (Result<State, Error>, u64, u64)
+pub(crate) fn decided(tr: &Trajectory, j: &F, time: &F, before: u64, s0: &mut F, s1: &mut F, s2: &mut F, work: &mut u64) -> (Result<State, Error>, u64, u64)
     requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (time.now.1 ≤ 1074) × (before ≤ 300) }
     requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (time.now.2 ≤ 17) × (time.now.3 ≤ 18) }
     requires scale { specs.Scale tr.now }
     ensures { specs.Decided tr.now time.now.0 result.0 }
     ensures most { result.1 ≤ 600 }
     ensures limbs { result.2 ≤ 259 }
+    ensures steps { work.new ≤ work.old + 1101785 }
+    ensures least { specs.counted work.old (result.1 - before) ≤ work.new }
 {
     let mut end_a = blank();
     let mut end_w = blank();
     let mut end_q = blank();
-    at(&mut end_a, &mut end_w, &mut end_q, tr, j, time);
+    at(&mut end_a, &mut end_w, &mut end_q, tr, j, time, work);
     let longest = longer(longer(limbs(&end_a), limbs(&end_w)), limbs(&end_q));
     let mut y = blank();
     let mut m = blank();
-    set_constant(&mut y, 1, 0);
-    let got_a = toward(&end_a, &y, &mut m, s0, s1, s2);
-    let got_v = toward(&end_w, j, &mut m, s0, s1, s2);
-    set_times(s1, j, j);
-    set_constant(s2, 6, 0);
-    set_times(&mut y, s2, s1);
-    let got_p = toward(&end_q, &y, &mut m, s0, s1, s2);
+    set_constant(&mut y, 1, 0, work);
+    let got_a = toward(&end_a, &y, &mut m, s0, s1, s2, work);
+    let got_v = toward(&end_w, j, &mut m, s0, s1, s2, work);
+    set_times(s1, j, j, work);
+    set_constant(s2, 6, 0, work);
+    set_times(&mut y, s2, s1, work);
+    let got_p = toward(&end_q, &y, &mut m, s0, s1, s2, work);
     let tried = before + got_a.1 + got_v.1 + got_p.1;
+    let steps = *work;
+    prove! { (steps ≤ args.work.old + 1101785) × (specs.counted args.work.old (tried - before) ≤ steps) };
     let a = match got_a.0 {
         Some(x) => x,
         None => return (Err(Error::InvalidInput), tried, longest),
@@ -78,10 +84,13 @@ pub(crate) fn decided(tr: &Trajectory, j: &F, time: &F, before: u64, s0: &mut F,
 // try, as for `sample`: at most 600 in every cycle; and the length in limbs of the longest of the three exact
 // numbers of the state, 0 where it did not compute them.
 #[total]
-fn read(tr: &Trajectory, count: u64, cycle: f64) -> (Result<State, Error>, u64, u64)
+fn read(tr: &Trajectory, count: u64, cycle: f64, work: &mut u64) -> (Result<State, Error>, u64, u64)
     ensures { specs.SampledCycle tr.now count cycle result.0 }
     ensures most { result.1 ≤ 600 }
     ensures limbs { result.2 ≤ 259 }
+    ensures steps { work.new ≤ work.old + 1102419 }
+    ensures least { specs.counted work.old result.1 ≤ work.new }
+    ensures passes { (out : _) → result.0 ≡ Ok out → specs.counted work.old (result.1 + 7) ≤ work.new }
 {
     if !wellformed(tr) {
         return (Err(Error::InvalidInput), 0, 0);
@@ -92,6 +101,8 @@ fn read(tr: &Trajectory, count: u64, cycle: f64) -> (Result<State, Error>, u64, 
     }
     let quick = crate::near::state_at(tr, count, cycle);
     let before = quick.1;
+    // A step for each word tried, and one for each phase that the walk of the enclosures may pass.
+    *work = work.saturating_add(before + 7);
     if let Some(state) = quick.0 {
         return (Ok(state), before, 0);
     }
@@ -99,20 +110,20 @@ fn read(tr: &Trajectory, count: u64, cycle: f64) -> (Result<State, Error>, u64, 
     // once for the call, and lent to every operation.
     let mut s0 = blank();
     let mut s1 = blank();
-    set_constant(&mut s0, 0, 0);
-    set_decode(&mut s1, bits);
-    if !at_most(&s0, &s1) {
+    set_constant(&mut s0, 0, 0, work);
+    set_decode(&mut s1, bits, work);
+    if !at_most(&s0, &s1, work) {
         return (Err(Error::InvalidInput), before, 0);
     }
     let mut j = blank();
-    set_decode(&mut j, tr.j);
-    if at_most(&j, &s0) {
+    set_decode(&mut j, tr.j, work);
+    if at_most(&j, &s0, work) {
         return (Err(Error::InvalidInput), before, 0);
     }
     let mut time = blank();
     let mut s2 = blank();
-    moment(&mut time, count, bits, &mut s1, &mut s2);
-    decided(tr, &j, &time, before, &mut s0, &mut s1, &mut s2)
+    moment(&mut time, count, bits, &mut s1, &mut s2, work);
+    decided(tr, &j, &time, before, &mut s0, &mut s1, &mut s2, work)
 }
 
 /// `sample_cycle`, and what it cost. The second result is the number of words that its searches
@@ -123,19 +134,27 @@ fn read(tr: &Trajectory, count: u64, cycle: f64) -> (Result<State, Error>, u64, 
 /// where the enclosures answered, and also where exact numbers decided and all three are 0, so a 0 does
 /// not say which. Every exact number of the call is in a buffer of `ramps::buffer::ROOM` limbs.
 ///
-/// The numbers are what the program reports. That they are its work is read from the bodies: each
-/// search adds one per word, and no other loop runs more than seven times. The first result is the one
+/// The fourth is the work of the cycle in steps: at most 1,110,000. A step is one pass of a loop or one call of a
+/// recursion of the exact numbers, one operation on them, one word tried, or one phase on enclosures.
+///
+/// The numbers are what the program reports. The clauses `least` and `passes` tie the steps to the words tried and to
+/// the seven phases from below; that nothing else is lost is read from the bodies. The first result is the one
 /// result that the clause `exact` admits, as for `sample_cycle`.
 #[total]
-pub fn sample_cycle_counted(tr: &Trajectory, count: u64, cycle: f64) -> (Result<State, Error>, u64, u64)
+pub fn sample_cycle_counted(tr: &Trajectory, count: u64, cycle: f64) -> (Result<State, Error>, u64, u64, u64)
     ensures exact { specs.SampledCycle tr.now count cycle result.0 }
     ensures bounds { specs.CycleBounds tr.now count cycle result.0 }
     ensures arrives { specs.CycleArrives tr.now count cycle result.0 }
     ensures only { (r : _) → specs.SampledCycle tr.now count cycle r → r ≡ result.0 }
     ensures most { result.1 ≤ 600 }
     ensures limbs { result.2 ≤ 259 }
+    ensures steps { result.3 ≤ 1110000 }
+    ensures least { result.1 ≤ result.3 }
+    ensures passes { (out : _) → result.0 ≡ Ok out → result.1 + 7 ≤ result.3 }
 {
-    read(tr, count, cycle)
+    let mut work = 0;
+    let (state, tried, longest) = read(tr, count, cycle, &mut work);
+    (state, tried, longest, work)
 }
 
 /// The state at the time count · cycle, each value rounded toward zero. It refuses words that are not a
@@ -147,7 +166,34 @@ pub fn sample_cycle(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Er
     ensures arrives { specs.CycleArrives tr.now count cycle result }
     ensures only { (r : _) → specs.SampledCycle tr.now count cycle r → r ≡ result }
 {
-    read(tr, count, cycle).0
+    let mut work = 0;
+    read(tr, count, cycle, &mut work).0
+}
+
+/// `ended`, which adds its steps to `work`: one for each of the seven phases that the enclosures may pass, and those of the exact
+/// numbers where the enclosures cannot tell.
+#[total]
+pub fn ended_counted(tr: &Trajectory, count: u64, cycle: f64, work: &mut u64) -> bool
+    ensures { result ≡ true → specs.Ended tr.now count cycle }
+    ensures back { result ≡ false → specs.Underway tr.now count cycle }
+    ensures steps { work.new ≤ work.old + 28193 }
+    ensures grows { work.old ≤ work.new }
+    ensures passes { specs.counted work.old 7 ≤ work.new }
+{
+    *work = work.saturating_add(7);
+    if let Some(known) = crate::near::ended(tr, count, cycle) {
+        return known;
+    }
+    let mut total = blank();
+    summed(&mut total, tr, work);
+    let mut j = blank();
+    let mut time = blank();
+    let mut left = blank();
+    let mut s0 = blank();
+    set_decode(&mut j, tr.j, work);
+    moment(&mut time, count, cycle.to_bits(), &mut left, &mut s0, work);
+    set_times(&mut left, &j, &time, work);
+    at_most(&total, &left, work)
 }
 
 /// Whether the motion has ended by the time count · cycle, compared exactly. It runs no search.
@@ -156,17 +202,6 @@ pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> bool
     ensures { result ≡ true → specs.Ended tr.now count cycle }
     ensures back { result ≡ false → specs.Underway tr.now count cycle }
 {
-    if let Some(known) = crate::near::ended(tr, count, cycle) {
-        return known;
-    }
-    let mut total = blank();
-    summed(&mut total, tr);
-    let mut j = blank();
-    let mut time = blank();
-    let mut left = blank();
-    let mut s0 = blank();
-    set_decode(&mut j, tr.j);
-    moment(&mut time, count, cycle.to_bits(), &mut left, &mut s0);
-    set_times(&mut left, &j, &time);
-    at_most(&total, &left)
+    let mut work = 0;
+    ended_counted(tr, count, cycle, &mut work)
 }

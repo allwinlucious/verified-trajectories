@@ -1,0 +1,163 @@
+-- One answer of the protective stop of several joints: `stop` has one for each joint, and an error names the first joint that
+-- has none.
+from RattleGenerated.Prelude use ThisTarget
+mod Single ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero as nought
+from Rattle.controller.types use control-Mode, Following, Idle, Released, Stopping
+from Rattle.joint_loop.crate.needs use
+    several-protective_stop-returns-clause-only-goal, several-protective_stop-returns-in-Err-clause-only-goal,
+    several-protective_stop-returns-in-Err-clause-stopped-goal
+from Rattle.joint_loop.crate.proofs.Runs use brakes
+from Rattle.joint_loop.specs use Brakes-at, Stoppable, Stopped, braking
+from Rattle.joint_loop.types use several-Controller, several-Held
+from Rattle.joint_modes.specs use passed-on
+from Rattle.joint_modes.types use joints-Fault, motion-Motion, Own, Shared
+from Rattle.motion.specs.Stop use Stops
+from Rattle.motion.types use input-Error, input-Limits, sample-Trajectory
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], false, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+-- Lists with the same elements at the same places are the same.
+pub same-list : {A : Type 0} (xs ys : List A) → ((n : ℕ) → get_elem? xs n ≡ get_elem? ys n) → xs ≡ ys
+same-list [] [] at = refl
+same-list [] (y ∷ ys) at = absurd (none-some (at 0))
+  where
+    none-some : None ≡ Some y → ⊥
+    none-some e = false≢true (ap (λ o. elim o [ Some _ ↦ true | None ↦ false ]) e)
+same-list (x ∷ xs) [] at = absurd (some-none (at 0))
+  where
+    some-none : Some x ≡ None → ⊥
+    some-none e = false≢true (sym (ap (λ o. elim o [ Some _ ↦ true | None ↦ false ]) e))
+same-list (x ∷ xs) (y ∷ ys) at = ap₂ (λ z zs. z ∷ zs) (some-injective _ _ (at 0)) (same-list xs ys (λ n. at (suc n)))
+
+abbrev is-ok : Result sample-Trajectory input-Error → Bool
+is-ok (Ok _) = true
+is-ok (Err _) = false
+
+-- What a joint's stop is, as the loop of the program keeps it.
+abbrev pub Settled : several-Controller → List input-Limits → List several-Held → ℕ → Type 1
+Settled old ls held i =
+    (n : ℕ) → n < i → (h : several-Held) (l : input-Limits) (next : several-Held) → get_elem? old.held n ≡ Some h
+      → get_elem? ls n ≡ Some l → get_elem? held n ≡ Some next
+      → (tr : sample-Trajectory) → next.motion ≡ Own tr → (r : Result sample-Trajectory input-Error) → Stops h.joint.input.current l r → r ≡ Ok tr
+
+abbrev pub Braking-to : several-Controller → List input-Limits → List several-Held → ℕ → Type 1
+Braking-to old ls held i = (n : ℕ) → n < i → Brakes-at (get_elem? old.held n) (get_elem? ls n) (get_elem? held n)
+
+parts : (a : Option several-Held) (b : Option input-Limits) (c : Option several-Held) → Brakes-at a b c
+    → (h : several-Held) × (l : input-Limits) × (next : several-Held) × (a ≡ Some h) × (b ≡ Some l) × (c ≡ Some next)
+parts (Some h) (Some l) (Some next) _ = (h, l, next, refl, refl, refl)
+parts None b c x = absurd x.lower
+parts (Some h) None c x = absurd x.lower
+parts (Some h) (Some l) None x = absurd x.lower
+
+-- An error at a joint that has a stop.
+no-error : (old : several-Controller) (ls : List input-Limits) (held : List several-Held) (i n : ℕ) (h : several-Held) (l : input-Limits)
+    (e : input-Error) → Braking-to old ls held i → Settled old ls held i → n < i → get_elem? old.held n ≡ Some h → get_elem? ls n ≡ Some l
+    → Stops h.joint.input.current l (Err e) → ⊥
+no-error old ls held i n h l e stops only less at at' refused =
+    let b = brakes _ _ _ (stops n less) h l at at' in
+    false≢true (ap is-ok (only n less h l (braking h l b.0) at at' b.3 b.0 refl (Err e) refused))
+
+-- All joints have stops: this controller is the one answer.
+pub stopped-one : (old : several-Controller) (ls : List input-Limits) (held : List several-Held) → Stoppable old ls
+    → Braking-to old ls held old.size → ((n : ℕ) → old.size ≤ n → get_elem? held n ≡ get_elem? old.held n) → Settled old ls held old.size
+    → (new : several-Controller) (r : Result ⊤ joints-Fault) → Stopped old ls new r
+    → (new ≡ record { cycle = old.cycle; mode = Stopping; timing = old.timing; size = old.size; held = held; }) × (r ≡ Ok tt)
+stopped-one old ls held able stops kept only new (Ok tt) (_, theirs, kept', cycle, mode, size, timing) =
+    (λ i. record { cycle = cycle i; mode = mode i; timing = timing i; size = size i; held = same i; }, refl)
+  where
+    at : (n : ℕ) → (n < old.size) ⊎ (old.size ≤ n) → get_elem? new.held n ≡ get_elem? held n
+    at n (inr beyond) = kept' n beyond ∙ sym (kept n beyond)
+    at n (inl less) =
+        let p = parts _ _ _ (stops n less) in
+        let mine = brakes _ _ _ (stops n less) p.0 p.1 p.3 p.4 in
+        let yours = brakes _ _ _ (theirs n less) p.0 p.1 p.3 p.4 in
+        let one : Ok yours.0 ≡ Ok mine.0 = only n less p.0 p.1 (braking p.0 p.1 mine.0) p.3 p.4 mine.3 mine.0 refl (Ok yours.0) yours.1 in
+        yours.3 ∙ ap (λ t. Some (braking p.0 p.1 t)) (ap (λ x. elim x [ Ok t ↦ t | Err _ ↦ mine.0 ]) one) ∙ sym mine.3
+    same : new.held ≡ held
+    same = same-list new.held held (λ n. at n omega)
+stopped-one old ls held able stops kept only new (Err f) (_, inl (unable, _)) = absurd (unable able)
+stopped-one old ls held able stops kept only new (Err f) (_, inr (n, h, l, e, _, less, at, at', refused, _, _, _)) =
+    absurd (no-error old ls held old.size n h l e stops only less at at' refused)
+
+-- Joint i has none, and those before it have: the error of this joint is the one answer.
+pub refused-one : (old : several-Controller) (ls : List input-Limits) (held : List several-Held) (i : ℕ) (h : several-Held) (l : input-Limits)
+    (e : input-Error) → Stoppable old ls → i < old.size → Braking-to old ls held i → Settled old ls held i
+    → get_elem? old.held i ≡ Some h → get_elem? ls i ≡ Some l
+    → ((r : Result sample-Trajectory input-Error) → Stops h.joint.input.current l r → r ≡ Err e)
+    → (new : several-Controller) (r : Result ⊤ joints-Fault) → Stopped old ls new r
+    → (new ≡ old) × (r ≡ Err (record { error = passed-on e; joint = Some i; }))
+refused-one old ls held i h l e able less stops only at at' one new (Ok tt) (_, theirs, _, _, _, _, _) =
+    let yours = brakes _ _ _ (theirs i less) h l at at' in
+    absurd (false≢true (sym (ap is-ok (one (Ok yours.0) yours.1))))
+refused-one old ls held i h l e able less stops only at at' one new (Err f) (_, inl (unable, _)) = absurd (unable able)
+refused-one old ls held i h l e able less stops only at at' one new (Err f) (is, inr (n, h', l', e', _, _, is-h, is-l, refused, error, joint, before)) =
+    elim cases [
+      | inl first ↦ absurd (no-error old ls held i n h' l' e' stops only first is-h is-l refused)
+      | inr rest ↦ elim rest [
+          | inl here ↦
+              let same-h : h' ≡ h = some-injective _ _ (sym is-h ∙ ap (get_elem? old.held) here ∙ at) in
+              let same-l : l' ≡ l = some-injective _ _ (sym is-l ∙ ap (get_elem? ls) here ∙ at') in
+              let same-e : Err e' ≡ Err e = one (Err e') (subst (λ x. Stops x.joint.input.current l (Err e')) same-h (subst (λ y. Stops h'.joint.input.current y (Err e')) same-l refused)) in
+              let error-is : f.error ≡ passed-on e = error ∙ ap (λ x. elim x [ Ok _ ↦ passed-on e | Err y ↦ passed-on y ]) same-e in
+              (is, λ j. Err (record { error = error-is j; joint = (joint ∙ ap Some here) j; }))
+          | inr after ↦
+              let b = before i after in
+              let yours = brakes _ _ _ b.1 h l at at' in
+              absurd (false≢true (sym (ap is-ok (one (Ok yours.0) yours.1))))
+        ]
+    ]
+  where
+    cases : (n < i) ⊎ ((n ≡ i) ⊎ (i < n))
+    cases = omega
+
+-- ---- The answers of the program.
+
+abbrev idle : control-Mode → Bool
+idle Idle = true
+idle Following = false
+idle Stopping = false
+idle Released = false
+
+awake : (m : control-Mode) → idle m ≡ false → m ≢ Idle
+awake m busy none = false≢true (sym busy ∙ ap idle none)
+
+pub several-protective_stop-returns-clause-only {𝓁} : several-protective_stop-returns-clause-only-goal {𝓁}
+several-protective_stop-returns-clause-only k new r said =
+    let old = k.args.c.old in
+    let ls = k.args.limits.now in
+    let inv = k.loop-i.invariant in
+    let end : k.loop-i.i ≡ old.size = omega only (inv.0, k.loop-i-test.is) in
+    let able : Stoppable old ls = (awake old.mode (elim k.in_default.is [ inl a ↦ ap idle a.is | inr rest ↦ elim rest [ inl b ↦ ap idle b.is | inr c ↦ ap idle c.is ] ]), omega only (k.if-size-eq0.is), k.if-size-gt32.is, sym k.len.ensures.value ∙ k.if-len-size.is) in
+    let one = stopped-one old ls k.loop-i.held able
+      (λ n less. inv.1 n (omega only (less, end))) (λ n least. inv.2 n (omega only (least, end))) (λ n less. inv.3 n (omega only (less, end))) new r said in
+    (one.0 ∙ sym k.end-c, one.1)
+
+-- The error of the loop names the joint at which it ends, and the joints before it have stops.
+pub several-protective_stop-returns-in-Err-clause-stopped {𝓁} : several-protective_stop-returns-in-Err-clause-stopped-goal {𝓁}
+several-protective_stop-returns-in-Err-clause-stopped k =
+    let old = k.args.c.old in
+    let ls = k.args.limits.now in
+    let able : Stoppable old ls = (awake old.mode (elim k.in_default.is [ inl a ↦ ap idle a.is | inr rest ↦ elim rest [ inl b ↦ ap idle b.is | inr c ↦ ap idle c.is ] ]), omega only (k.if-size-eq0.is), k.if-size-gt32.is, sym k.len.ensures.value ∙ k.if-len-size.is) in
+    (k.end-c, inr (k.loop-i.i, k.element-c-held.value, k.element-limits.value, k.in-Err.field-0, able, k.loop-i-test.is,
+      k.element-c-held.is, k.element-limits.is, subst (Stops k.element-c-held.value.joint.input.current k.element-limits.value) k.in-Err.is k.stop.ensures.stops,
+      k.passed_on.ensures.value, refl, (λ m less.
+        let b = k.loop-i.invariant.1 m less in
+        let p = parts _ _ _ b in
+        (p.2, subst (Brakes-at (get_elem? old.held m) (get_elem? ls m)) p.5 b))))
+
+pub several-protective_stop-returns-in-Err-clause-only {𝓁} : several-protective_stop-returns-in-Err-clause-only-goal {𝓁}
+several-protective_stop-returns-in-Err-clause-only k new r said =
+    let old = k.args.c.old in
+    let ls = k.args.limits.now in
+    let inv = k.loop-i.invariant in
+    let able : Stoppable old ls = (awake old.mode (elim k.in_default.is [ inl a ↦ ap idle a.is | inr rest ↦ elim rest [ inl b ↦ ap idle b.is | inr c ↦ ap idle c.is ] ]), omega only (k.if-size-eq0.is), k.if-size-gt32.is, sym k.len.ensures.value ∙ k.if-len-size.is) in
+    let one = refused-one old ls k.loop-i.held k.loop-i.i k.element-c-held.value k.element-limits.value k.in-Err.field-0 able k.loop-i-test.is inv.1 inv.3
+      k.element-c-held.is k.element-limits.is (λ q h. k.stop.ensures.only q h ∙ k.in-Err.is) new r said in
+    (one.0 ∙ sym k.end-c, one.1 ∙ (λ j. Err (record { error = sym k.passed_on.ensures.value j; joint = Some k.loop-i.i; })))

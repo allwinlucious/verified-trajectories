@@ -1,6 +1,6 @@
 #![dialect(Rattle)]
 
-use crate::nat::{at_most, constant, decode, minus};
+use crate::nat::{at_most_counted, constant_counted, decode_counted, minus_counted};
 
 // The checks on binary64 words that every solver and the library make.
 
@@ -18,11 +18,23 @@ pub fn limit(x: u64) -> bool
     ensures { result ≡ true → specs.Limit x }
     ensures back { result ≡ false → ¬ (specs.Limit x) }
 {
-    let v = decode(x);
-    if !at_most(&constant(4722366482869645, 72), &v) {
+    let mut work = 0;
+    limit_counted(x, &mut work)
+}
+
+/// `limit`, and adds its steps to `work`.
+#[total]
+pub fn limit_counted(x: u64, work: &mut u64) -> bool
+    ensures { result ≡ true → specs.Limit x }
+    ensures back { result ≡ false → ¬ (specs.Limit x) }
+    ensures steps { work.new ≤ work.old + 95 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
+{
+    let v = decode_counted(x, work);
+    if !at_most_counted(&constant_counted(4722366482869645, 72, work), &v, work) {
         return false;
     }
-    !at_most(&constant(1000000000, 0), &v)
+    !at_most_counted(&constant_counted(1000000000, 0, work), &v, work)
 }
 
 // A number in [-a, a]. The words of ∞ and NaN are not numbers, though `decode` reads them as such.
@@ -31,15 +43,27 @@ pub fn within(x: u64, a: u64) -> bool
     ensures { result ≡ true → specs.Within x a }
     ensures back { result ≡ false → ¬ (specs.Within x a) }
 {
+    let mut work = 0;
+    within_counted(x, a, &mut work)
+}
+
+/// `within`, and adds its steps to `work`.
+#[total]
+pub fn within_counted(x: u64, a: u64, work: &mut u64) -> bool
+    ensures { result ≡ true → specs.Within x a }
+    ensures back { result ≡ false → ¬ (specs.Within x a) }
+    ensures steps { work.new ≤ work.old + 154 }
+    ensures grows { work.old ≤ work.new }
+{
     if !finite(x) {
         return false;
     }
     if !finite(a) {
         return false;
     }
-    let v = decode(x);
-    if !at_most(&v, &decode(a)) {
+    let v = decode_counted(x, work);
+    if !at_most_counted(&v, &decode_counted(a, work), work) {
         return false;
     }
-    at_most(&minus(decode(a)), &v)
+    at_most_counted(&minus_counted(decode_counted(a, work), work), &v, work)
 }

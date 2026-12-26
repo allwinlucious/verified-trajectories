@@ -9,6 +9,8 @@
 //   high: the limbs above it, up + length − down at most.
 // A product adds both, a sum takes the larger of each and one limb more above. A number has at most
 // low + high limbs, so `room` limbs are enough where low + high stays within `room`.
+//
+// `work` counts the steps, with one for the operation itself (`steps`, `least`). `limbs.rt` says what they are.
 
 use crate::buffer::{Limbs, empty, len, skip, view};
 use crate::fixed_limbs::{add_at, mul, pair, set, sub_high, sub_low};
@@ -48,24 +50,30 @@ pub fn blank() -> F {
 
 /// −x, in place.
 #[total]
-pub fn negate(x: &mut F)
+pub fn negate(x: &mut F, work: &mut u64)
     ensures { x.new.0 ≡ neg x.old.0 }
     ensures size { x.new.1 ≡ x.old.1 }
     ensures low { x.new.2 ≡ x.old.2 }
     ensures high { x.new.3 ≡ x.old.3 }
+    ensures steps { work.new ≤ work.old + 1 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
+    *work = work.saturating_add(1);
     x.minus = !x.minus;
 }
 
 /// out = x
 #[total]
-pub fn set_copy(out: &mut F, x: &F)
+pub fn set_copy(out: &mut F, x: &F, work: &mut u64)
     ensures { out.new.0 ≡ x.now.0 }
     ensures size { out.new.1 ≡ x.now.1 }
     ensures low { out.new.2 ≡ x.now.2 }
     ensures high { out.new.3 ≡ x.now.3 }
+    ensures steps { work.new ≤ work.old + (x.now.2 + x.now.3 + 1) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    set(&mut out.m, view(&x.m));
+    *work = work.saturating_add(1);
+    set(&mut out.m, view(&x.m), work);
     out.minus = x.minus;
     out.up = x.up;
     out.down = x.down;
@@ -74,38 +82,42 @@ pub fn set_copy(out: &mut F, x: &F)
 
 // The number without zero limbs at the start, in place.
 #[total]
-fn tidy(x: &mut F)
+fn tidy(x: &mut F, work: &mut u64)
     ensures { x.new.0 ≡ x.old.0 }
     ensures size { x.new.1 ≡ x.old.1 }
     ensures low { x.new.2 ≤ x.old.2 }
     ensures high { x.new.3 ≤ x.old.3 }
+    ensures steps { work.new ≤ work.old + (2 * (x.old.2 + x.old.3)) }
+    ensures grows { work.old ≤ work.new }
 {
-    let k = zeros(view(&x.m), x.down);
+    let k = zeros(view(&x.m), x.down, work);
     if k > 0 {
-        skip(&mut x.m, k);
+        skip(&mut x.m, k, work);
         x.down = x.down - k as u64;
     }
 }
 
 // The limbs and the sign of ± low ± high 2^(64 d).
 #[total]
-fn merge(out: &mut Limbs, s: bool, low: &[u64], t: bool, high: &[u64], d: usize) -> bool
+fn merge(out: &mut Limbs, s: bool, low: &[u64], t: bool, high: &[u64], d: usize, work: &mut u64) -> bool
     requires room { (length low.now < room) × (length high.now + d < room) }
     ensures {
         (u v : ℕ) → scaled result out.new u v
             ≡ scaled s low.now u v ⊞ signed t ((base ^ d * digits high.now * base ^ u) // (base ^ v))
     }
     ensures size { length out.new ≤ max (length low.now) (length high.now + d) + 1 }
+    ensures steps { work.new ≤ work.old + (length low.now + length high.now + 2 * max (length low.now) (length high.now + d)) }
+    ensures grows { work.old ≤ work.new }
 {
     if s == t {
-        add_at(out, low, high, d);
+        add_at(out, low, high, d, work);
         return s;
     }
-    if order_at(low, high, d) == 0 {
-        sub_low(out, low, high, d);
+    if order_at(low, high, d, work) == 0 {
+        sub_low(out, low, high, d, work);
         t
     } else {
-        sub_high(out, low, high, d);
+        sub_high(out, low, high, d, work);
         s
     }
 }
@@ -120,17 +132,20 @@ fn exponent(x: u64, y: u64) -> u64
 
 // out = x + y, or x − y if t, as a number of the size e.
 #[total]
-fn join(out: &mut F, x: &F, y: &F, t: bool, e: u64)
+fn join(out: &mut F, x: &F, y: &F, t: bool, e: u64, work: &mut u64)
     requires { (x.now.1 ≤ e) × (y.now.1 ≤ e) × (x.now.1 + y.now.1 < 2 ^ 64) }
     requires room { max x.now.2 y.now.2 + max x.now.3 y.now.3 < room }
     ensures { out.new.0 ≡ x.now.0 ⊞ signed t y.now.0 }
     ensures size { out.new.1 ≡ e }
     ensures low { out.new.2 ≤ max x.now.2 y.now.2 }
     ensures high { out.new.3 ≤ max x.now.3 y.now.3 + 1 }
+    ensures steps { work.new ≤ work.old + (6 * (max x.now.2 y.now.2 + max x.now.3 y.now.3) + 3) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
+    *work = work.saturating_add(1);
     let q = y.minus != t;
     if len(&x.m) == 0 {
-        set(&mut out.m, view(&y.m));
+        set(&mut out.m, view(&y.m), work);
         out.minus = q;
         out.up = y.up;
         out.down = y.down;
@@ -138,7 +153,7 @@ fn join(out: &mut F, x: &F, y: &F, t: bool, e: u64)
         return;
     }
     if len(&y.m) == 0 {
-        set(&mut out.m, view(&x.m));
+        set(&mut out.m, view(&x.m), work);
         out.minus = x.minus;
         out.up = x.up;
         out.down = x.down;
@@ -148,70 +163,83 @@ fn join(out: &mut F, x: &F, y: &F, t: bool, e: u64)
     let a = exponent(x.up, y.down);
     let b = exponent(y.up, x.down);
     if a <= b {
-        out.minus = merge(&mut out.m, x.minus, view(&x.m), q, view(&y.m), (b - a) as usize);
+        out.minus = merge(&mut out.m, x.minus, view(&x.m), q, view(&y.m), (b - a) as usize, work);
         out.up = x.up;
         out.down = x.down;
     } else {
-        out.minus = merge(&mut out.m, q, view(&y.m), x.minus, view(&x.m), (a - b) as usize);
+        out.minus = merge(&mut out.m, q, view(&y.m), x.minus, view(&x.m), (a - b) as usize, work);
         out.up = y.up;
         out.down = y.down;
     }
     out.e = e;
-    tidy(out);
+    tidy(out, work);
 }
 
 /// out = x + y
 #[total]
-pub fn set_plus(out: &mut F, x: &F, y: &F)
+pub fn set_plus(out: &mut F, x: &F, y: &F, work: &mut u64)
     requires { x.now.1 + y.now.1 < 2 ^ 64 }
     requires room { max x.now.2 y.now.2 + max x.now.3 y.now.3 < room }
     ensures { out.new.0 ≡ x.now.0 ⊞ y.now.0 }
     ensures size { out.new.1 ≡ x.now.1 + y.now.1 }
     ensures low { out.new.2 ≤ max x.now.2 y.now.2 }
     ensures high { out.new.3 ≤ max x.now.3 y.now.3 + 1 }
+    ensures steps { work.new ≤ work.old + (6 * (max x.now.2 y.now.2 + max x.now.3 y.now.3) + 3) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    join(out, x, y, false, exponent(x.e, y.e));
+    join(out, x, y, false, exponent(x.e, y.e), work);
 }
 
 /// out = x − y
 #[total]
-pub fn set_sub(out: &mut F, x: &F, y: &F)
+pub fn set_sub(out: &mut F, x: &F, y: &F, work: &mut u64)
     requires { x.now.1 + y.now.1 < 2 ^ 64 }
     requires room { max x.now.2 y.now.2 + max x.now.3 y.now.3 < room }
     ensures { out.new.0 ≡ x.now.0 ⊟ y.now.0 }
     ensures size { out.new.1 ≡ x.now.1 + y.now.1 }
     ensures low { out.new.2 ≤ max x.now.2 y.now.2 }
     ensures high { out.new.3 ≤ max x.now.3 y.now.3 + 1 }
+    ensures steps { work.new ≤ work.old + (6 * (max x.now.2 y.now.2 + max x.now.3 y.now.3) + 3) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    join(out, x, y, true, exponent(x.e, y.e));
+    join(out, x, y, true, exponent(x.e, y.e), work);
 }
 
 /// out = x y
 #[total]
-pub fn set_times(out: &mut F, x: &F, y: &F)
+pub fn set_times(out: &mut F, x: &F, y: &F, work: &mut u64)
     requires { x.now.1 + y.now.1 < 2 ^ 64 }
     requires room { x.now.2 + y.now.2 + x.now.3 + y.now.3 ≤ room }
     ensures { out.new.0 ≡ x.now.0 ⊠ y.now.0 }
     ensures size { out.new.1 ≡ x.now.1 + y.now.1 }
     ensures low { out.new.2 ≤ x.now.2 + y.now.2 }
     ensures high { out.new.3 ≤ x.now.3 + y.now.3 }
+    ensures steps {
+        (a : ℕ) → (b : ℕ) → x.now.2 + x.now.3 ≤ a → y.now.2 + y.now.3 ≤ b → work.new ≤ work.old + (a * b + 3 * (a + b) + 1)
+    }
+    ensures words { x.now.2 + x.now.3 ≤ 34 → y.now.2 + y.now.3 ≤ 36 → work.new ≤ work.old + 1435 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    mul(&mut out.m, view(&x.m), view(&y.m));
+    *work = work.saturating_add(1);
+    mul(&mut out.m, view(&x.m), view(&y.m), work);
     out.minus = x.minus != y.minus;
     out.up = exponent(x.up, y.up);
     out.down = exponent(x.down, y.down);
     out.e = exponent(x.e, y.e);
-    tidy(out);
+    tidy(out, work);
 }
 
 /// out = the number of a binary64 word
 #[total]
-pub fn set_decode(out: &mut F, bits: u64)
+pub fn set_decode(out: &mut F, bits: u64, work: &mut u64)
     ensures { out.new.0 ≡ specs.value bits }
     ensures size { out.new.1 ≤ 1074 }
     ensures low { out.new.2 ≤ 17 }
     ensures high { out.new.3 ≤ 17 }
+    ensures steps { work.new ≤ work.old + 35 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
+    *work = work.saturating_add(1);
     let minus = bits >= 9223372036854775808;
     let size = if minus { bits - 9223372036854775808 } else { bits };
     let exp = size / 4503599627370496;
@@ -223,18 +251,21 @@ pub fn set_decode(out: &mut F, bits: u64)
     out.up = s / 64;
     out.down = 17;
     out.e = 1074;
-    tidy(out);
+    tidy(out, work);
 }
 
 /// out = n / 2^e
 #[total]
-pub fn set_constant(out: &mut F, n: u64, e: u64)
+pub fn set_constant(out: &mut F, n: u64, e: u64, work: &mut u64)
     ensures { out.new.0 ≡ n // (2 ^ e) }
     ensures size { out.new.1 ≡ e }
     ensures low { out.new.2 ≤ e / 64 + 1 }
     ensures high { out.new.3 ≤ 1 }
     ensures whole { e ≡ 0 → out.new.2 ≡ 0 }
+    ensures steps { work.new ≤ work.old + (2 * (e / 64) + 5) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
+    *work = work.saturating_add(1);
     let part = e % 64;
     out.minus = false;
     out.up = 0;
@@ -246,32 +277,37 @@ pub fn set_constant(out: &mut F, n: u64, e: u64)
         pair(&mut out.m, n, 64 - part);
         out.down = e / 64 + 1;
     }
-    tidy(out);
+    tidy(out, work);
 }
 
 // How x 2^(64 (u − v)) and y 2^(64 (w − z)) compare: 0, 1 or 2 for less, equal or more.
 #[total]
-fn compare(x: &[u64], u: u64, v: u64, y: &[u64], w: u64, z: u64) -> u64
+fn compare(x: &[u64], u: u64, v: u64, y: &[u64], w: u64, z: u64, work: &mut u64) -> u64
     requires { (u + z < 2 ^ 64) × (w + v < 2 ^ 64) }
     ensures { specs.Order (digits x.now * base ^ (u + z)) (digits y.now * base ^ (w + v)) result }
+    ensures steps { work.new ≤ work.old + (length x.now + length y.now) }
+    ensures grows { work.old ≤ work.new }
 {
     let a = exponent(u, z);
     let b = exponent(w, v);
-    if a <= b { order_at(x, y, (b - a) as usize) } else { 2 - order_at(y, x, (a - b) as usize) }
+    if a <= b { order_at(x, y, (b - a) as usize, work) } else { 2 - order_at(y, x, (a - b) as usize, work) }
 }
 
 #[total]
-pub fn at_most(x: &F, y: &F) -> bool
+pub fn at_most(x: &F, y: &F, work: &mut u64) -> bool
     requires { x.now.1 + y.now.1 < 2 ^ 64 }
     ensures { result ≡ true → x.now.0 ≼ y.now.0 }
     ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+    ensures steps { work.new ≤ work.old + (x.now.2 + x.now.3 + y.now.2 + y.now.3 + 1) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
+    *work = work.saturating_add(1);
     if x.minus {
-        if y.minus { compare(view(&y.m), y.up, y.down, view(&x.m), x.up, x.down) <= 1 } else { true }
+        if y.minus { compare(view(&y.m), y.up, y.down, view(&x.m), x.up, x.down, work) <= 1 } else { true }
     } else if y.minus {
-        order(view(&x.m), &[]) == 1 && order(view(&y.m), &[]) == 1
+        order(view(&x.m), &[], work) == 1 && order(view(&y.m), &[], work) == 1
     } else {
-        compare(view(&x.m), x.up, x.down, view(&y.m), y.up, y.down) <= 1
+        compare(view(&x.m), x.up, x.down, view(&y.m), y.up, y.down, work) <= 1
     }
 }
 

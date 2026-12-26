@@ -77,7 +77,7 @@ contract. No wrong program that meets it was found.
 Not proved: that with whole cycles every motion of the loop has `finished` in its cycle `n` and not before. For one motion of `n` cycles the rule for the last cycle is proved (`ends-in` and `not-before` in
 [`joint_modes/lemmas/Whole.antt`](../joint_modes/lemmas/Whole.antt)), and for the loop of one joint the whole statement; here it is compared with a model ([`tests/check_joint_loop.py`](../../tests/check_joint_loop.py)).
 Also not proved: that a joint of a group goes on over many cycles while joints outside of the group change and its states are passed back (each call is proved, and `one-motion` covers
-many if the whole group is unchanged in each, `Goes-on`); anything across a change of the input, as for one joint; which joint is named if several are a cause (the program names the first); the header
+many if the whole group is unchanged in each, `Goes-on`); anything across a change of the input, as for one joint; which joint is named if several are a cause (the program names the first), but for a stop, whose contract names the first (`Stopped`); the header
 and the Python wrapper, which are written by hand and tested.
 
 ## Not there

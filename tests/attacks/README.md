@@ -2,8 +2,8 @@
 
 A proof only shows that a program meets its contract. It says nothing if the contract also admits a wrong program. So each
 folder here but two holds deliberately wrong programs, and Rattle accepts them: they are proved to meet the clauses that a crate
-published before. Beside them are proofs that the clauses added since refuse their answers. For `joint_modes` and for the motions of `joint_loop` no
-wrong program was found, so their folders have only proofs of what the contracts refuse.
+published before. Beside them are proofs that the clauses added since refuse their answers. `joint_modes` and `joint_loop`
+have only proofs of what the contract refuses: no wrong program was found for the first, and those for the second are in `new_joint_loop` and `last_joint`.
 
 If a contract changes, these packages show whether it still refuses the wrong programs. Nothing here is shipped: the
 packages are linked into `rattle/` only while they build.
@@ -50,6 +50,8 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity, scurve and
 | [group_motion](group_motion/src/lib.rt), `noisy` | no wrong motion, other bits: a motion without a jerk limit with a weight in its unused words | `Unused` in `Levelled` of shared_motion |
 | [stop](stop/src/lib.rt), `signed_zero` | no wrong motion, other bits: the library's `stop` with a hold time of -0.0 | `Stops`, which names brake's profile ([`signed-zero-refused`](stop/proofs/Lib.antt)), and `only` |
 | [stop](stop/src/lib.rt), `ramp` | no wrong motion, other bits: from a state outside the limits without acceleration, velocity_state's stop where `stop` returns scurve's | `Takes` in `Stops`, which names scurve's answer ([`ramp-refused`](stop/proofs/Lib.antt)), and `only` |
+| [stop](stop/src/other.rt), `uncounted` | no wrong motion: the counters of words and steps stay as they were | `tries`: an answer that needed a search has tried two words or more |
+| [last_joint](last_joint/src/wrong.rt), `last_refused` | no wrong motion, another error: of several joints that cannot stop, the last is named and not the first | `Stopped`, in which every joint before the one named has a stop ([`later-joint-refused`](joint_loop/proofs/Refused.antt)), and `only` |
 | [axes](axes/src/lib.rt) | the library's `plan_axes`, and through it the C function `motion_plan_axes`, leaves out a joint that has at most 2⁻²⁷ to go | `Arrived` in `Planned` |
 | [motion](motion/src/wrong.rt) | the library's `plan` answers "do not move, for 0 s" to moves of at most 2⁻²⁷ from rest to rest | `RestKeeps`, `Arrives` in `RestSolved` |
 | [unlimited](unlimited/src/lib.rt) | with infinite or zero limits: refuses everything for its range, calls every move impossible or every input invalid, says that every joint is there already, plans with a limit of 1 where there is none, or takes a limit that is not a number for a missing one. For many inputs the first contract allowed these answers, except the limit of 1 | the kind of the input in every clause; the named check of `LimitRange`; `stand` and `Quickest` for the limit of 1 |
@@ -83,7 +85,7 @@ Two folders were written with their contracts, not after them. [late](late/src/l
 why an input is refused, what the jerk is at a time and how long each joint needs alone. They never met a published
 contract, and it is proved that none of them can meet the present ones where it differs from the library.
 
-The rows have one cause in common, but for the first of `durations`, `sooner` there, that of `fixed_duration_state`, `early` of fixed_duration_general, the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the thirteen that say "no wrong motion"
+The rows have one cause in common, but for the first of `durations`, `sooner` there, that of `fixed_duration_state`, `early` of fixed_duration_general, the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the fifteen that say "no wrong motion"
 and the one that says "no wrong word": an end error was allowed relative to the limits, to the longest joint, to an acceleration that hardly lasts or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
 
@@ -92,7 +94,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | Crate | Under the present contract |
 |---|---|
 | velocity, scurve, position_jerk, multi_axis, brake, recovery, and `controller` of the crate controller | one result per input is admitted, and no other |
-| `stop`, `protective_stop`, for one joint | one result for every state and all limits is admitted, and no other |
+| `stop`, `protective_stop`, and `protective_stop` of the loop for several joints | one result for every state and all limits is admitted, and no other |
 | velocity_state, position_state, position_jerk_general | one result per input is admitted, and no other, except next to a jump of `T*`: there also the one for the end of the direct motion, for position_jerk_general of any motion for which `jumps` holds |
 | position_jerk_directional | one displacement that the result stands for, the one asked for or one next to it across a jump of the least time, and one result for that displacement, and no other ([`Only.antt`](position_jerk_directional/proofs/Only.antt)). For any input: no answer that saves `5·2⁻¹²` of the time where no listed motion ends within `2⁻¹⁰` of the move, or none within `2⁻⁴⁹` of the sizes of the two positions |
 | velocity_state, position_state, position_jerk_state | for any input: no answer that saves 2⁻¹⁰ of the time, when the direct motion ends further from the target than 2⁻¹⁰ of the move |
@@ -142,8 +144,10 @@ a small move could be left out. The new clauses measure it by the move itself, o
   leave the ramp open by a little, because the distance hardly changes with the ramp there: for `d = 1`, `v = 10`, `a = 1` the profile
   `t = 2`, `r = 1 − 3·10⁻⁸`, `k = 1` misses by `9·10⁻¹⁶`, which is allowed. position's own `exact` refuses it.
 - What the `main.rt` programs parse and print is outside the proofs.
-- stop: a `stop_counted` that adds nothing to its counter meets every clause ([`uncounted`](stop/src/other.rt)); the package's test tells it from the library.
-- joint_loop: if several joints cause an error, in an `update` or a stop, the contract lets any of them be named; the program names the first.
+- stop: a `stop_counted` that reports 2 words and 2 steps for every stop with a search meets every clause ([`undercounted`](stop/src/other.rt)); the package's tests tell it from
+  the library.
+- joint_loop: if several joints cause an error in an `update`, the contract lets any of them be named; the program names the first. For a stop the contract
+  names the first.
 
 ## How the folders are built
 

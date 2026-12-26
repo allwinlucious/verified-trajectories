@@ -25,12 +25,14 @@ deps = [
 
 == rattle/velocity_state/src/check.rt
 #![dialect(Rattle)]
-use ramps::input::{ finite, limit };
-use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
-use ramps::jump::{ closes, jumps, saves, scale };
+use ramps::input::{ finite, limit_counted as limit };
+use ramps::jump::{ closes_counted as closes, jumps_counted as jumps, ramp_word_counted as ramp_word,
+  saves_counted as saves, scale_counted as scale };
+use ramps::nat::{ D, at_most_counted as at_most, constant_counted as constant, decode_counted as decode,
+  minus_counted as minus, plus_counted as plus, sub_counted as sub, times_counted as times, };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 #[total] pub fn sides_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, low: u64, a: u64, j: u64, tried: &
-  mut u64) -> Result<(u64, u64, u64, bool), Error>
+  mut u64, work: &mut u64) -> Result<(u64, u64, u64, bool), Error>
   where l >= 1, logic l
   requires room { tried.old ≤ 1000 }
   ensures optimal { specs.AnswerIn v0 a0 vf af low a j result }
@@ -38,18 +40,34 @@ use ramps::jump::{ closes, jumps, saves, scale };
   ensures limits { specs.KeptIn a0 low a j result }
   ensures steps { tried.new ≤ tried.old + 1026 }
   ensures plain { low ≡ a → tried.new ≤ tried.old + 837 }
+  ensures work { work.new ≤ work.old + 4527183 }
+  ensures plain_work { low ≡ a → work.new ≤ work.old + 4241982 }
+  ensures single
+    { af % 9223372036854775808 ≡ 0 → (tried.new ≤ tried.old + 342)
+  × (work.new ≤ work.old + 1490859) }
+  ensures plain_single
+    { low ≡ a → af % 9223372036854775808 ≡ 0 → (tried.new ≤ tried.old + 279)
+  × (work.new ≤ work.old + 1395792) }
+  ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+  ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
 #[total] pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> Result<(u64, u64, u64,
   bool), Error>
   where l >= 1, logic l
   ensures optimal { specs.Answer v0 a0 vf af a j result }
   ensures exact { specs.Exact v0 a0 vf af a j result }
-#[total] pub fn fastest_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64)
-  -> Result<(u64, u64, u64, bool), Error>
+#[total] pub fn fastest_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64,
+  work: &mut u64) -> Result<(u64, u64, u64, bool), Error>
   where l >= 1, logic l
   requires room { tried.old ≤ 1000 }
   ensures optimal { specs.Answer v0 a0 vf af a j result }
   ensures exact { specs.Exact v0 a0 vf af a j result }
   ensures steps { tried.new ≤ tried.old + 837 }
+  ensures work { work.new ≤ work.old + 4241982 }
+  ensures single
+    { af % 9223372036854775808 ≡ 0 → (tried.new ≤ tried.old + 279)
+  × (work.new ≤ work.old + 1395792) }
+  ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+  ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
 #[total] pub fn fastest_directional<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j: u64) ->
   Result<(u64, u64, u64, bool), Error>
   where l >= 1, logic l
@@ -57,13 +75,19 @@ use ramps::jump::{ closes, jumps, saves, scale };
   ensures exact { specs.DirectionalExact v0 a0 vf af lo hi j result }
   ensures limits { specs.KeptIn a0 (lo - specs.sign) hi j result }
 #[total] pub fn fastest_directional_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j:
-  u64, tried: &mut u64) -> Result<(u64, u64, u64, bool), Error>
+  u64, tried: &mut u64, work: &mut u64) -> Result<(u64, u64, u64, bool), Error>
   where l >= 1, logic l
   requires room { tried.old ≤ 1000 }
   ensures optimal { specs.Directional v0 a0 vf af lo hi j result }
   ensures exact { specs.DirectionalExact v0 a0 vf af lo hi j result }
   ensures limits { specs.KeptIn a0 (lo - specs.sign) hi j result }
   ensures steps { tried.new ≤ tried.old + 1026 }
+  ensures work { work.new ≤ work.old + 4527183 }
+  ensures single
+    { af % 9223372036854775808 ≡ 0 → (tried.new ≤ tried.old + 342)
+  × (work.new ≤ work.old + 1490859) }
+  ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+  ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
 
 == rattle/velocity_state/src/lib.rt
 #![targets("x86_64-linux")]
@@ -154,8 +178,8 @@ pub from Rattle.velocity_state.specs.Checks use Physical, Ideal, IdealIn
 pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
-pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Max, Half, Chosen, Finite,
-  Limit, Within, Room, span, Jump, Rounding, Beside, scale, signed
+pub from Rattle.ramps.specs use counted, value, top, Low, High, Bracket, Outcome, Picked, Max, Half, Chosen,
+  Finite, Limit, Within, Room, span, Jump, Rounding, Beside, scale, signed
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x

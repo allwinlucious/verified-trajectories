@@ -105,7 +105,7 @@ uint32_t motion_joints_controller_set_cycle(motion_joints_controller *controller
  * are as for motion_controller_stop, one entry for each joint.
  *
  * On anything but MOTION_OK the controller is left as it was, and NO JOINT STOPS: check what it returns. The causes are those of
- * motion_controller_stop for one of the joints, which `joint` names, and another number of limits than joints
+ * motion_controller_stop for one of the joints, and `joint` names the first that cannot stop, and another number of limits than joints
  * (MOTION_INVALID_INPUT). So one joint that cannot stop under its limits, for example a moving one with a_max = 0, keeps all
  * others from stopping. */
 uint32_t motion_joints_controller_stop(motion_joints_controller *MOTION_RESTRICT controller,

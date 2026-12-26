@@ -4,10 +4,11 @@
 // spec/loop-durations.md. A cycle that follows calls the allocator nowhere here.
 
 ghost { from Rattle.joint_modes.specs.Jerk use JerkAt, Readable };
-ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, StateAt, Tried, Turned, UnderwayAt, instant, on, snapped };
+ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, StateAt, Tried, Turned, UnderwayAt, ending, instant, on, sampling, snapped, turning };
+ghost { from Rattle.ramps.specs use counted as at_least };
 
 use crate::motion::Motion;
-use ::motion::cycles::{ended as ended_cycle, sample_cycle_counted};
+use ::motion::cycles::{ended_counted as ended_cycle, sample_cycle_counted};
 use ::motion::input::{Error, State};
 use ::motion::rate;
 use ::motion::sample::Trajectory;
@@ -74,17 +75,19 @@ pub fn turned(clock: &Clock, cycle: f64) -> Option<Clock>
 
 /// The time on the clock, written into `out`. `s0` and `s1` are scratch space.
 #[total]
-fn time(out: &mut F, clock: &Clock, cycle: f64, s0: &mut F, s1: &mut F)
+fn time(out: &mut F, clock: &Clock, cycle: f64, s0: &mut F, s1: &mut F, work: &mut u64)
     ensures { out.new.0 ≡ on clock.now cycle }
     ensures size { out.new.1 ≤ 1074 }
     ensures reach { (out.new.2 ≤ 17) × (out.new.3 ≤ 18) }
+    ensures steps { work.new ≤ work.old + 180 }
+    ensures least { at_least work.old 3 ≤ work.new }
 {
     if clock.passed == 0 {
-        set_constant(s0, clock.count, 0);
-        set_decode(s1, cycle.to_bits());
-        set_times(out, s0, s1);
+        set_constant(s0, clock.count, 0, work);
+        set_decode(s1, cycle.to_bits(), work);
+        set_times(out, s0, s1, work);
     } else {
-        set_instant(out, clock.passed, s0, s1);
+        set_instant(out, clock.passed, s0, s1, work);
     }
 }
 
@@ -102,41 +105,45 @@ pub fn since(clock: &Clock, cycle: f64) -> D
 
 // Moves a time that lies between the end of the motion and the binary64 number before it to the end.
 #[total]
-fn snap(at: &mut F, m: &Shared, s0: &mut F)
+fn snap(at: &mut F, m: &Shared, s0: &mut F, work: &mut u64)
     requires { (at.old.1 ≤ 1074) × (at.old.2 ≤ 17) × (at.old.3 ≤ 18) }
     ensures { at.new.0 ≡ snapped m.now at.old.0 }
     ensures size { at.new.1 ≤ 1074 }
     ensures reach { (at.new.2 ≤ 17) × (at.new.3 ≤ 18) }
+    ensures steps { work.new ≤ work.old + 245 }
+    ensures grows { work.old ≤ work.new }
 {
     let before = if m.t == 0 { 0 } else { m.t - 1 };
-    set_decode(s0, before);
-    if at_most(at, s0) {
+    set_decode(s0, before, work);
+    if at_most(at, s0, work) {
         return;
     }
-    set_decode(s0, m.t);
-    if at_most(at, s0) {
-        set_decode(at, m.t);
+    set_decode(s0, m.t, work);
+    if at_most(at, s0, work) {
+        set_decode(at, m.t, work);
     }
 }
 
 // The instant of a motion whose state a loop commands, written into `out`.
 #[total]
-fn place(out: &mut F, m: &Shared, clock: &Clock, cycle: f64, whole: bool)
+fn place(out: &mut F, m: &Shared, clock: &Clock, cycle: f64, whole: bool, work: &mut u64)
     ensures { out.new.0 ≡ instant whole (types.Shared m.now) clock.now cycle }
     ensures size { out.new.1 ≤ 1074 }
     ensures reach { (out.new.2 ≤ 17) × (out.new.3 ≤ 18) }
+    ensures steps { work.new ≤ work.old + 425 }
+    ensures least { at_least work.old 3 ≤ work.new }
 {
     let mut s0 = blank();
     let mut s1 = blank();
-    time(out, clock, cycle, &mut s0, &mut s1);
+    time(out, clock, cycle, &mut s0, &mut s1, work);
     if whole {
-        snap(out, m, &mut s0);
+        snap(out, m, &mut s0, work);
     }
 }
 
 // A joint's own motion: its count of cycles is a time that `motion` knows.
 #[total]
-fn sample_own(x: &Trajectory, clock: &Clock, cycle: f64) -> (Result<State, Error>, u64, u64)
+fn sample_own(x: &Trajectory, clock: &Clock, cycle: f64) -> (Result<State, Error>, u64, u64, u64)
     requires { Regular cycle }
     ensures exact { StateAt (types.Own x.now) (on clock.now cycle) result.0 }
     ensures bounds { BoundsAt (types.Own x.now) (on clock.now cycle) result.0 }
@@ -144,6 +151,9 @@ fn sample_own(x: &Trajectory, clock: &Clock, cycle: f64) -> (Result<State, Error
     ensures only { (r : _) → StateAt (types.Own x.now) (on clock.now cycle) r → r ≡ result.0 }
     ensures most { result.1 ≤ 600 }
     ensures limbs { result.2 ≤ 259 }
+    ensures steps { result.3 ≤ 1110000 }
+    ensures least { result.1 ≤ result.3 }
+    ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 7 ≤ result.3 }
 {
     if clock.passed == 0 {
         return sample_cycle_counted(x, clock.count, cycle);
@@ -152,22 +162,25 @@ fn sample_own(x: &Trajectory, clock: &Clock, cycle: f64) -> (Result<State, Error
 }
 
 #[total]
-fn ended_own(x: &Trajectory, clock: &Clock, cycle: f64) -> bool
+fn ended_own(x: &Trajectory, clock: &Clock, cycle: f64, work: &mut u64) -> bool
     ensures { result ≡ true → EndedAt (types.Own x.now) (on clock.now cycle) }
     ensures back { result ≡ false → UnderwayAt (types.Own x.now) (on clock.now cycle) }
+    ensures steps { work.new ≤ work.old + 28193 }
+    ensures least { at_least work.old 6 ≤ work.new }
 {
     if clock.passed == 0 {
-        return ended_cycle(x, clock.count, cycle);
+        return ended_cycle(x, clock.count, cycle, work);
     }
-    ended_tick(x, clock.passed)
+    ended_tick(x, clock.passed, work)
 }
 
 /// The state of a motion at the time on the clock, each value rounded toward zero. With `whole` the motion was planned to last a whole
 /// number of cycles, and its last cycle is at its end, though the duration is that number of cycles rounded up. The second result is the
 /// number of words that the searches tried and the third the length in limbs of the longest exact number of the state, as for
-/// `motion::cycles::sample_cycle_counted` and `shared_motion::sample::sample_cycle_counted`.
+/// `motion::cycles::sample_cycle_counted` and `shared_motion::sample::sample_cycle_counted`. The fourth is the number of steps, the time on
+/// the clock included: at most 1,110,000 for a motion of its own and 2,383,036 for a shared one.
 #[total]
-pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<State, Error>, u64, u64)
+pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<State, Error>, u64, u64, u64)
     requires { Regular cycle }
     ensures exact { StateAt m.now (instant whole m.now clock.now cycle) result.0 }
     ensures bounds { BoundsAt m.now (instant whole m.now clock.now cycle) result.0 }
@@ -175,54 +188,65 @@ pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<Sta
     ensures only { (r : _) → StateAt m.now (instant whole m.now clock.now cycle) r → r ≡ result.0 }
     ensures most { Tried m.now result.1 }
     ensures limbs { Reached m.now result.2 }
+    ensures steps { result.3 ≤ sampling m.now }
+    ensures least { result.1 ≤ result.3 }
+    ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 6 ≤ result.3 }
 {
+    let mut work = 0;
     match m {
         Motion::Own(x) => sample_own(x, clock, cycle),
         Motion::Shared(x) => {
             let mut at = blank();
-            place(&mut at, x, clock, cycle, whole);
-            read(x, &at)
+            place(&mut at, x, clock, cycle, whole, &mut work);
+            let (state, tried, longest) = read(x, &at, &mut work);
+            (state, tried, longest, work)
         }
     }
 }
 
-/// Whether a motion has ended by the time on the clock, compared exactly, with `whole` as for `sample`.
+/// Whether a motion has ended by the time on the clock, compared exactly, with `whole` as for `sample`. `work` gets the steps, at most 28,193,
+/// and 530 for a shared motion.
 #[total]
-pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> bool
+pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> bool
     ensures { result ≡ true → EndedAt m.now (instant whole m.now clock.now cycle) }
     ensures back { result ≡ false → UnderwayAt m.now (instant whole m.now clock.now cycle) }
+    ensures steps { work.new ≤ work.old + ending m.now }
+    ensures least { at_least work.old 5 ≤ work.new }
 {
     match m {
-        Motion::Own(x) => ended_own(x, clock, cycle),
+        Motion::Own(x) => ended_own(x, clock, cycle, work),
         Motion::Shared(x) => {
             let mut at = blank();
             let mut end = blank();
-            place(&mut at, x, clock, cycle, whole);
-            set_decode(&mut end, x.t);
-            at_most(&end, &at)
+            place(&mut at, x, clock, cycle, whole, work);
+            set_decode(&mut end, x.t, work);
+            at_most(&end, &at, work)
         }
     }
 }
 
 /// The jerk of a motion from the time on the clock on, with `whole` as for `sample`: exact for a motion of its own, and rounded toward
-/// zero for a shared one. A motion that has a state at that time has a jerk: nothing is refused.
+/// zero for a shared one. A motion that has a state at that time has a jerk: nothing is refused. `work` gets the steps, at most 30,147, and
+/// 241,669 for a shared motion, the search for the word of its jerk included.
 #[total]
-pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> f64
+pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> f64
     requires { Regular cycle × Readable m.now }
     ensures exact { JerkAt m.now (instant whole m.now clock.now cycle) result }
     ensures only { (r : _) → JerkAt m.now (instant whole m.now clock.now cycle) r → r ≡ result }
+    ensures steps { work.new ≤ work.old + turning m.now }
+    ensures least { at_least work.old 4 ≤ work.new }
 {
     let mut at = blank();
     match m {
         Motion::Own(x) => {
             let mut s0 = blank();
             let mut s1 = blank();
-            time(&mut at, clock, cycle, &mut s0, &mut s1);
-            rate::jerk_at(x, &at)
+            time(&mut at, clock, cycle, &mut s0, &mut s1, work);
+            rate::jerk_at(x, &at, work)
         }
         Motion::Shared(x) => {
-            place(&mut at, x, clock, cycle, whole);
-            shared::jerk_at(x, &at)
+            place(&mut at, x, clock, cycle, whole, work);
+            shared::jerk_at(x, &at, work)
         }
     }
 }

@@ -90,7 +90,7 @@ the last ramp is the smaller one. `Safe` holds with the constants it had.
 It is proved, not assumed, that a ramp is shortened only where the limit at its end is the smaller one (`Shortens`,
 from [Bridge.antt](proofs/Bridge.antt): the rounding of the first ramp is at most `2⁻⁵²` of the two limits together).
 So with one limit `Shortened` leaves `q` ([Same.antt](proofs/Same.antt), `whole`), the contract of `fastest` follows
-as before, and the clause `plain` gives it the probe count it had, 837, which `motion`'s stop relies on.
+as before, and the clause `plain` gives it the probe count it had, 837; `plain_work` and `plain_single` do that for the steps, which `motion`'s stop relies on.
 
 [`sides.rt`](../../tests/attacks/velocity_state/src/sides.rt) has a program with `a_max` in both directions, one
 with the smaller limit in both, one that never shortens the last ramp and one that shortens it by a word too much,
@@ -139,6 +139,13 @@ exact comparison: for triangular ramps it compares the squared acceleration with
 the direct ramp, saturated ramps and hold it is linear. A floating-point [guess](../ramps/src/guess.rt), about which
 nothing is claimed, chooses where to probe, so a phase usually takes two comparisons. The solver has no tolerance
 test.
+
+`fastest_counted` is `fastest` with two counters: the words that its searches tried, at most 837, and the steps of all its exact numbers, those of the checks of the limits included, **at most 4,241,982**
+([what a step is](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). That is three solves and the checks next to a jump of the least time.
+With a target acceleration of 0, as in every stop, there is no such jump: one solve, at most 279 words and **1,395,792** steps (`single`).
+An answer has tried two words or more, and each word costs a step or more. The proofs are in [Steps.antt](proofs/Steps.antt).
+`fastest_directional_counted` has the same counters and the same clauses with higher limits, because a last ramp may have to be shortened: at most 1,026 words and **4,527,183** steps, and with a target
+acceleration of 0 at most 342 words and 1,490,859 steps. Both programs are `sides_counted`, whose clauses `plain`, `plain_work` and `plain_single` give the lower limits where the two acceleration limits are the same.
 
 ## Errors
 

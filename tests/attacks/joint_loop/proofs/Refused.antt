@@ -269,7 +269,7 @@ no-joint-left old new ls n h less = brake-at _ _ _ (h.1 n less)
 pub stop-refuses-alone : (old new : several-Controller) (ls : List input-Limits) (f : joints-Fault) → Stopped old ls new (Err f)
     → (is-line f.error ≡ false) × (is-speed f.error ≡ false)
 stop-refuses-alone old new ls f (_, inl (_, is)) = (ap (λ g. is-line g.error) is, ap (λ g. is-speed g.error) is)
-stop-refuses-alone old new ls f (_, inr (n, h, l, e, _, _, _, _, _, is, _)) = (ap is-line is ∙ one e, ap is-speed is ∙ two e)
+stop-refuses-alone old new ls f (_, inr (n, h, l, e, _, _, _, _, _, is, _, _)) = (ap is-line is ∙ one e, ap is-speed is ∙ two e)
   where
     one : (e : input-Error) → is-line (passed-on e) ≡ false
     one Refused = refl
@@ -284,6 +284,20 @@ stop-refuses-alone old new ls f (_, inr (n, h, l, e, _, _, _, _, _, is, _)) = (a
     two NoMotion = refl
     two Unbounded = refl
     two LimitRange = refl
+
+-- `last_refused`: an error that names joint n is refused if a joint m before it cannot stop either.
+pub later-joint-refused : (old new : several-Controller) (ls : List input-Limits) (f : joints-Fault) (m n : ℕ) (h : several-Held) (l : input-Limits)
+    → m < n → f.joint ≡ Some n → get_elem? old.held m ≡ Some h → get_elem? ls m ≡ Some l
+    → ((tr : sample-Trajectory) → ¬ (Stops h.joint.input.current l (Ok tr))) → Stopped old ls new (Err f) → ⊥
+later-joint-refused old new ls f m n h l less named at at' none (_, inl (_, is)) =
+    absurd (false≢true (ap (λ o. elim o [ Some _ ↦ true | None ↦ false ]) (sym (ap (λ g. g.joint) is) ∙ named)))
+later-joint-refused old new ls f m n h l less named at at' none (_, inr (k, _, _, _, _, _, _, _, _, _, joint, before)) =
+    let same : n ≡ k = some-injective _ _ (sym named ∙ joint) in
+    let b = before m (subst (λ x. m < x) same less) in
+    let p = brake-at _ _ _ b.1 in
+    let same-h : p.0 ≡ h = some-injective _ _ (sym p.3 ∙ at) in
+    let same-l : p.1 ≡ l = some-injective _ _ (sym p.4 ∙ at') in
+    none p.6.0 (subst₂ (λ x y. Stops x.joint.input.current y (Ok p.6.0)) same-h same-l p.6.1)
 
 -- ---- The answer of the call.
 
