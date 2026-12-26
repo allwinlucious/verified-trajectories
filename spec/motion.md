@@ -1291,7 +1291,8 @@ If one that is read differs from the other direction, then
   to save a detour;
 - at every instant and in every sample `a_min − 2·10⁻¹²·W ≤ a ≤ a_max + 2·10⁻¹²·W`, and in position control until the motion ends
   `v_min − 2·10⁻¹¹·V ≤ v ≤ v_max + 2·10⁻¹¹·V`, where `W` and `V` are the larger of the two limits. This also holds for every state
-  that a controller commands, for one joint and for several, on a line too;
+  that a controller commands, for one joint and for several, on a line too. A joint with such limits never begins with a way back
+  (chapter 4), so there is no time in which its limits do not hold;
 - `check` gives the first of its 20 rules that is broken, read with the limit on the side of the number. Rules 4 and 5 name `v_min`
   or `a_min` where the other one is accepted.
 
@@ -1314,16 +1315,18 @@ of a group in motion holds, with these differences:
 - *Within the limits* and *on the target* mean the bounds above and the rows *limits per direction* of
   [the table](#11-all-tolerances).
 - *Possible*, of such a joint in position control, is said of binary64 numbers: a duration counts as possible if, rounded up to
-  binary64, it is one at which the joint has a motion that ends exactly on its target. A possible duration can be a single number,
-  and if that is no binary64 number it is passed over.
+  binary64, it is one at which the joint has a motion that ends exactly on its target, and at which what `directional` promises
+  admits no answer without a motion (*a given duration with limits per direction*, below). A possible duration can be a single number,
+  and if that is no binary64 number it is passed over. The second condition is there because `directional` may answer `Undecided`:
+  a duration at which it could is one that the contract lets the group pass over. That this never happens is tested, not proved.
 - No limit of such a joint is raised to save a detour. Those of the others in its group still are.
 - **On a line** the limits of the line are the tightest ones for each direction. A joint whose ratio to the reference is negative
-  runs the other way, so its limit downwards is one for the reference upwards. If one direction of the reference is left with a
-  limit of 0, by rounding, the other is 0 too.
+  runs the other way, so its limit downwards is one for the reference upwards. If the limit downwards is left with 0, by
+  rounding, the one upwards is 0 too; a 0 upwards alone is out of range, and the group is refused.
 - There is no bound on the number of steps of the search for the common duration. That it ends is proved.
 
 To have **one joint in exactly a given duration** `T`, give `min_duration = T`: the answer takes `T`, exactly, if that is
-possible, and otherwise the first possible duration after it.
+possible in this sense, and otherwise a later duration, before which none from `T` on is possible.
 
 - **Contract:** `joint_modes plan_joints: planned, kept, bounded`; `group_motion raise::arrange` (`Arranged`, `Parted`,
   `Shared-limits`); `durations minimum: right`, `durations cycles: right`; `shared_motion blend_uneven: keeps` (`KeepsUneven`),
@@ -1344,8 +1347,9 @@ The list is for an input in which a limit that is read differs from the other di
 | a target past the limit of its direction, or one that cannot be reached within it | `InvalidInput`, rules 15, 16 and 20 | no motion within the limits ends there |
 | a start past a limit by more than the small excess, also for a stop if the acceleration is past its limit | `InvalidInput`, rules 17 to 19 | there is no way back yet: the next section |
 | `plan_axes` | `InvalidInput`, rules 4 and 5 | it is the short way for joints from rest to rest with equal limits. `plan_joints` takes the same joints with such limits |
-| a line whose reference has no speed or acceleration limit of its own, where another joint of the line limits it in one direction only | `LimitRange`, no joint | the reference would have an infinite limit next to one that differs, the first line of this table |
-| a line whose tightest limits differ by direction, on which a joint with equal limits starts outside its own | `Line`, with that joint | the way back of a line has one limit of each kind for both directions |
+| a line whose tightest limits differ by direction, where one of the tightest speed or acceleration limits is missing or `10⁹` or more | `LimitRange`, no joint | the reference would have an infinite limit next to one that differs, the first line of this table. No joint on the line then has that limit itself, or it moves so little that its own allows the reference `10⁹` or more |
+| a line with a joint whose limits differ, on which a joint with equal limits starts outside its own | `Line`, with the first such joint | the whole line would have to get back together, and a joint whose limits differ would pass them on the way |
+| the same line, if no joint is outside its own limits and the reference starts outside the tightest ones: the least speed limit and the least jerk limit can be those of different joints | `Line`, with the reference | the same |
 
 A `min_duration` or a `cycle` out of range, more than 7000 s, and joints that are on no line are refused as for equal limits.
 
@@ -1358,7 +1362,7 @@ What a way back into such limits needs, and what of it there is:
 | by position, with a range of speeds that is not very narrow, `2·j_max·(v_max − v_min) ≥ max(a_max, \|a_min\|)²` | as for equal limits, at the acceleration limit of its direction | the program `recovery recover`, proved | the step from its end to the main part with a bound on the rounding; the joints of a group that wait for it; the contracts of both control loops |
 | by position, with a narrower range | not worked out: as for a wide range it could pass the other speed limit | that a shortest one exists, in Lean | the program and its proof, and all of the line above |
 | by velocity, and a stop | the acceleration goes straight to its limit, in `(a0 − a_max)/j_max` | the formula ([spec](limits-and-durations.md#2-a-current-state-outside-the-limits)) | the same step and contracts |
-| on a line | that of the reference, with both limits of a joint exchanged if its ratio is negative | nothing | the first line for the reference, and that the others end within their own limits |
+| on a line | that of the reference, with both limits of a joint exchanged if its ratio is negative | nothing | the first line for the reference, that the others end within their own limits, and a bound on how far they pass them on the way |
 
 - **Lean:** `Recovery.recovery_isLeast`, `Recovery.exists_stop`.
 - **Contract:** `recovery recover: fastest, exact, plain` (`Physical`).

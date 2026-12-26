@@ -2,6 +2,7 @@
 spec/unlimited-and-zero-limits.md, "In the library", and spec/library-and-online-loop.md, "Limits for each direction".
 
     docker compose run --rm rattle python3 tests/check_library_limits.py
+    docker compose run --rm rattle python3 tests/check_library_limits.py times      how long groups with limits per direction take to plan
 
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Five parts:
 
@@ -22,6 +23,7 @@ import os
 import random
 import struct
 import sys
+import time
 from collections import Counter
 from fractions import Fraction as Q
 from pathlib import Path
@@ -909,8 +911,24 @@ def refused_together():
     out = free._replace(current=(0, 1.5, 0))
     plan = motion.plan_joints([out, one])
     require(plan[0].recovery > 0 == plan[1].recovery and plan[0].duration == plan[1].duration, "a way back beside such limits", plan)
-    error = attempt(lambda: motion.plan_joints([out._replace(mode="line", target=(2, 0, 0)), one._replace(current=(0, 0.75, 0), v_min=-0.3, mode="line")]))
-    require(type(error) is motion.NoLine and error.joint == 0, "a way back along a line of such limits", error)
+    # A line with such a joint has none: on it that joint would pass its limits, whether it starts within them (its speed would reach 3.5) or not. The last one
+    # is outside only as a line, whose speed limit is that of the one joint and whose jerk limit that of the other.
+    lined = lambda current, target, *rest, **lower: Joint(current, target, *rest, mode="line", **lower)  # noqa: E731
+    slow, quick, end = (1, 1, 1), (2, 3, 100), (10, 0, 0)
+    for group, place in (([lined((0, 1.5, 2), end, *slow), lined((0, 1.5, 2), end, *quick, v_min=-10, a_min=-10)], 0),
+                         ([lined((0, 1.5, 2), end, *quick, v_min=-10, a_min=-10), lined((0, 1.5, 2), end, *slow)], 1),
+                         ([lined((0, 3.5, 0), end, *slow), lined((0, 3.5, 0), end, *quick, v_min=-10, a_min=-10)], 0),
+                         ([lined((0, 1.5, 0), (2, 0, 0), 1, 2, 10), lined((0, 0.75, 0), (1, 0, 0), 1, 2, 10, v_min=-0.3, a_min=-1.0)], 0),
+                         ([lined((0, 0.9, 1), end, 1, 10, 100, v_min=-0.5), lined((0, 0.9, 1), end, 10, 10, 1)], 0)):
+        for call in (lambda: motion.plan_joints(group), lambda: motion.JointController(0.01).update(group)):  # noqa: B023
+            error = attempt(call)
+            require(type(error) is motion.NoLine and error.joint == place, "a way back along a line of such limits", group, error)
+        plan = motion.plan_joints([one._replace(v_min=None, a_min=None) for one in group])
+        require(plan[0].recovery > 0, "with equal limits there is one", group)
+    # Neither direction of the acceleration has a limit below 1e9 on this line, and they differ.
+    group = [lined((0, 0, 0), (1e3, 0, 0), INF, INF, 10), lined((0, 0, 0), (1e-7, 0, 0), 1, 1e-3, 10, a_min=-5e-4)]
+    error = attempt(lambda: motion.plan_joints(group))
+    require(type(error) is motion.LimitRange and error.joint is None, "a line without a speed limit", error)
 
 
 def directions(pool):
@@ -931,6 +949,28 @@ def directions(pool):
     print(f"limits per direction in groups: {dict(sorted(groups.items()))}, {followed_} cycles followed, {braked} stops on the way")
     print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, {rested} loops stopped to rest")
     return wrong
+
+
+def times():
+    """How long `plan_joints` takes for groups with such limits, and for the same ones with equal limits: the least of 3 calls each, in us."""
+    rng, taken = random.Random(4), {}
+    for _ in range(1500):
+        joints, ratios = directed_group(rng)
+        if len(joints) < 2:
+            continue
+        for name, group in (("different", joints), ("equal", [one._replace(v_min=None, a_min=None) for one in joints])):
+            if isinstance(attempt(lambda: motion.plan_joints(group)), motion.Error):  # noqa: B023
+                continue
+            spent = []
+            for _ in range(3):
+                start = time.perf_counter()
+                motion.plan_joints(group)
+                spent.append(1e6*(time.perf_counter() - start))
+            taken.setdefault(f"{name} limits, {'on a line' if ratios else 'off a line'}", []).append(min(spent))
+    for name, spent in sorted(taken.items()):
+        spent.sort()
+        print(f"{name:32} {len(spent):5} groups, median {spent[len(spent)//2]:6.0f}, 99 % {spent[len(spent)*99//100]:6.0f}, most {spent[-1]:6.0f}")
+    return 0
 
 
 def main():
@@ -961,4 +1001,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(times() if sys.argv[1:] == ["times"] else main())

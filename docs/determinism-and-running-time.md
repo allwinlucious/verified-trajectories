@@ -217,6 +217,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/raise.rt` | `lifted_all` | loop | 1 | the joints left | `n` | one copy with raised limits |
 | group_motion | `src/raise.rt` | `some_starts` | loop | 1 | the joints left | `n` | one test |
 | group_motion | `src/raise.rt` | `some_goes` | loop | 1 | the joints left | `n` | one test |
+| group_motion | `src/raise.rt` | `some_able` | loop | 1 | the joints left | `n`, or up to the first joint that can take part in a raise | one `able` |
 | group_motion | `src/wide.rt` | `narrow` | loop | 1 | the joints left | `n`, or up to the first joint that might pass a number for a missing limit | exact comparisons, no search |
 | group_motion | `src/wide.rt` | `kept` | loop | 1 | the joints left | `n` | exact comparisons, one `push` |
 | group_motion | `src/steady.rt` | `dates` | loop | 1 | the joints left | `n`, or up to the first joint that does not fit | for a joint that goes on as it is, one exact quotient rounded up, a search of 88 probes; for any other one test |

@@ -178,8 +178,8 @@ off by less than that is off the exact line by as much, and no more, when the ta
 
 **The limits.** The reference's limit is the least `limit · den / |num|` over the joints on the line, rounded toward zero, for the speed (position control only), the acceleration and the jerk.
 Where the speed or acceleration limits of some joint on the line differ by direction, this is done for each direction of the reference, and a joint with `num < 0` runs the other way: its limit downwards counts for the reference upwards, and the
-other way round. If one direction is left with 0, by rounding, the other is 0 too: a lower limit of 0 would mean that both are the same. Where both come out the same, the reference has equal limits. Where they differ and one is `1e9` or more, or infinite, the error is
-`LimitRange` without a joint, since no number stands for it there.
+other way round. If the limit downwards is left with 0, by rounding, the one upwards is 0 too: a lower limit of 0 would mean that both are the same. A 0 upwards alone stays, and is out of range for such limits. Where both come out the same, the reference has equal limits. Where the limits of one kind differ, every speed limit (in position control) and
+acceleration limit has to be there: if one is `1e9` or more, or infinite, also of the other kind or in both directions, the error is `LimitRange` without a joint, since no number stands for it there.
 
 What is promised:
 

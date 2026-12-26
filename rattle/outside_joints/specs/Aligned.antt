@@ -3,7 +3,7 @@ from Prim.Native.Nat use max
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, cond, eqb, false, ltb, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.group_motion.specs use AllOn, Shared-limits, Off-at, bare, den, faint, jerky, leads, lines, num, some-jerky
+from Rattle.group_motion.specs use All-even, AllOn, Shared-limits, Some-uneven, Off-at, bare, den, faint, jerky, leads, lines, num, some-jerky
 from Rattle.group_motion.types use line-Member
 from Rattle.joint_modes.specs use passed-on
 from Rattle.joint_modes.types use joints-Error, Line
@@ -52,26 +52,29 @@ Untold ms r n = Faulted ms r 5 (Some n) × ((c : ℕ) → c < 4 → Skipped ms r
 abbrev pub Leading : List line-Member → (n : ℕ) → input-Input → Type 0
 Leading ms n r = (1 < lines ms) × Picked ms (some-jerky ms) n × ((m : line-Member) × (get_elem? ms n ≡ Some m) × (r ≡ m.input))
 
--- All are on the line with the reference, and it starts outside the limits of the line.
+-- All are on the line with the reference, and it starts outside the limits of the line. None has limits that differ by direction.
 abbrev pub Aims : List line-Member → line-Aim → Type 0
-Aims ms a = Leading ms a.n a.own × Tells ms a.own a.c × Shared-limits ms a.c a.own a.asked × O.Out a.asked
+Aims ms a = Leading ms a.n a.own × Tells ms a.own a.c × Shared-limits ms a.c a.own a.asked × O.Out a.asked × All-even ms
 
 -- All are on the line with the reference r, and it starts within the limits of the line.
 abbrev pub Inside : List line-Member → input-Input → Type 0
 Inside ms r = (c : ℕ) × (i : input-Input) × Tells ms r c × Shared-limits ms c r i × (¬ (O.Out i))
 
 -- There is no way back along the line that joint n can be on: some joint starts outside its limits, and they are not on one line with the reference, and
--- joint n is not on it with that. Or they are, and joint n is the first outside its limits and the reference is not outside those of the line.
+-- joint n is not on it with that. Or they are, and joint n is the first outside its limits and the reference is not outside those of the line, or the limits of some joint on it differ
+-- by direction: such a line has no way back.
 abbrev pub Unlined : List line-Member → ℕ → Type 0
 Unlined ms n =
-    (k : ℕ) × (r : input-Input) × Leading ms k r × ((o : ℕ) × Out-at ms o) × (Untold ms r n ⊎ (First-out ms (Some n) × Inside ms r))
+    ((k : ℕ) × (r : input-Input) × Leading ms k r × ((o : ℕ) × Out-at ms o) × (Untold ms r n ⊎ (First-out ms (Some n) × Inside ms r)))
+    ⊎ ((1 < lines ms) × First-out ms (Some n) × Some-uneven ms)
 
 -- Nothing has to get back along a line: there is none, or no joint on it is outside its limits, and the line either has no reference
--- for all or starts within its limits.
+-- for all or starts within its limits, or has a joint whose limits differ by direction.
 abbrev pub Unaimed : List line-Member → Type 0
 Unaimed ms =
     (lines ms ≤ 1)
-    ⊎ (((n : ℕ) → ¬ (Out-at ms n)) × ((k : ℕ) × (r : input-Input) × Leading ms k r × (((n : ℕ) × Untold ms r n) ⊎ Inside ms r)))
+    ⊎ ((((n : ℕ) → ¬ (Out-at ms n)) × ((k : ℕ) × (r : input-Input) × Leading ms k r × (((n : ℕ) × Untold ms r n) ⊎ Inside ms r)))
+      ⊎ (((n : ℕ) → ¬ (Out-at ms n)) × Some-uneven ms))
 
 abbrev pub Aimed : List line-Member → Result (Option line-Aim) ℕ → Type 0
 Aimed ms (Ok (Some a)) = Aims ms a
