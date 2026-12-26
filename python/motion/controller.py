@@ -17,7 +17,7 @@ import threading
 from typing import NamedTuple
 
 from . import (InvalidInput, State, Trajectory, _call, _explained_start, _Input, _Limits, _limits, _Move, _number, _State, _state,
-               _Trajectory, _request)
+               _Trajectory, _request, _wrong)
 
 __all__ = ["Controller", "Output", "stop"]
 
@@ -53,9 +53,9 @@ def _timing(min_duration, whole_cycles):
     """The timing asked for, with an error that says what is wrong with it."""
     least = 0.0 if min_duration is None else _number("min_duration", min_duration)
     if not 0 <= least < math.inf:
-        raise InvalidInput(f"min_duration is a finite number of seconds, 0 or more, not {min_duration!r}")
+        raise _wrong(f"min_duration is a finite number of seconds, 0 or more, not {min_duration!r}")
     if not isinstance(whole_cycles, bool):
-        raise InvalidInput(f"whole_cycles is True or False, not {whole_cycles!r}")
+        raise _wrong(f"whole_cycles is True or False, not {whole_cycles!r}")
     return _Timing(least, whole_cycles)
 
 

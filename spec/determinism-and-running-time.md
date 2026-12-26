@@ -218,10 +218,10 @@ CI fails when they change without their record.
 - **The processor's floating-point settings**, as Rattle's semantics assume them ("Not modeled" in its README): it
   "rounds to nearest, keeps subnormals, masks traps and is in no alternate mode, at entry and after every foreign
   call. That rules out x87." In the terms of an x86-64 processor: `MXCSR` has rounding to nearest, flush-to-zero
-  and denormals-are-zero off, every exception masked. **Nothing checks this at run time.** A caller built with
+  and denormals-are-zero off, every exception masked. A caller built with
   `-ffast-math`, or one that sets flush-to-zero for speed, as audio and some control programs do, breaks the
-  proofs of the limits as well as this statement. Two calls under the same wrong setting are outside every
-  proof, though each instruction is still a function of its inputs and of `MXCSR`.
+  proofs of the limits as well as this statement. **Each C function checks the rounding and the two flags first and refuses the call**
+  ([spec](floating-point-settings.md)); the masks are not checked. That wrong settings are refused is tested, not proved.
 - **Fused multiply-add** is the fused one: the code is built for `x86-64-v3` and `mul_add` is one rounding. A
   processor without it cannot run the binary. No operation is contracted or reordered by the compiler; that is the
   compiler's theorem, part of the trusted tools.
