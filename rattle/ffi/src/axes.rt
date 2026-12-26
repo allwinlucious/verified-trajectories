@@ -6,76 +6,43 @@ use std::mem::MaybeUninit;
 
 use motion::axes::{Axis, plan_axes};
 use motion::sample::Trajectory;
-use outside::parts::{Lead, Motion, none};
+use outside::parts::{Motion, none};
 
 use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK, code};
 
-ghost { from Rattle.motion_ffi.specs.Axes use AxesCall, alone, blanks };
+ghost { from Rattle.motion_ffi.specs.Axes use AxesCall, alone };
+ghost { from Rattle.joint_loop.specs.Places use mapped };
 
-/// `motion_axes`: `line` is 1 for the straight line and 0 for each joint its own way.
-#[derive(Copy, Clone, Drop)]
-#[repr(C)]
-pub struct Axes {
-    pub count: u32,
-    pub line: u32,
-    pub axes: [Axis; 32],
-}
-
-/// `motion_trajectories`
-#[derive(Copy, Clone, Drop)]
-#[repr(C)]
-pub struct Trajectories {
-    pub axes: [Motion; 32],
-}
-
-// What fills the places after the last joint.
-const NONE: Motion = Motion {
-    main: Trajectory {
-        row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
-    },
-    lead: Lead { kind: 0, down: 0, p0: 0, v0: 0, a0: 0, rate: 0, d1: 0, d2: 0 },
-};
-
-// The planned joints at the front of the output, and zeros after them.
+// Each trajectory as a motion without a way back.
 #[total]
-pub(crate) fn fill(planned: &[Trajectory]) -> Trajectories
-    requires { length planned.now ≤ 32 }
-    ensures { result.axes ≡ alone planned.now ++ blanks (32 - length planned.now) }
+fn hand_over(planned: &[Trajectory], out: &mut [MaybeUninit<Motion>])
+    requires { length out.old ≡ length planned.now }
+    ensures { out.new ≡ mapped (λ m. Some (alone m)) planned.now }
 {
-    let mut axes = [NONE; 32];
     let mut i = 0;
     while i < planned.len() {
-        axes[i] = Motion { main: planned[i], lead: none() };
+        out[i] = MaybeUninit::new(Motion { main: planned[i], lead: none() });
         i += 1;
     }
-    Trajectories { axes }
 }
 
+/// `line` is 1 for the straight line and 0 for each joint its own way.
 #[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_plan_axes<level l>(input: Option<&Axes>, out: Option<&mut MaybeUninit<Trajectories>>) -> u32
+pub extern "C" fn motion_plan_axes<level l>(axes: &[Axis], line: u32, out: &mut [MaybeUninit<Motion>]) -> u32
     where l >= 1, logic l
-    ensures {
-        AxesCall
-            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
-            (elim input [ Some request ↦ Some request.now | None ↦ None ])
-            result
-    }
+    ensures { AxesCall axes.now line out.old out.new result }
 {
     if !default_settings() {
         return FLOAT_SETTINGS;
     }
-    let (Some(input), Some(out)) = (input, out) else {
-        return INVALID_INPUT;
-    };
-    let count = input.count as usize;
-    if count == 0 || count > 32 || input.line > 1 {
+    if axes.len() == 0 || line > 1 || out.len() != axes.len() {
         return INVALID_INPUT;
     }
-    match plan_axes(&input.axes[..count], input.line == 1) {
+    match plan_axes(axes, line == 1) {
         Ok(planned) => {
-            *out = MaybeUninit::new(fill(&planned));
+            hand_over(&planned, out);
             OK
         }
         Err(error) => code(error),

@@ -1,0 +1,66 @@
+-- What the loop's own stop says of `last_refused`, in places that hold the motions themselves.
+from RattleGenerated.Prelude use Err, List, None, Ok, Result, Some, [], length, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌
+from Prim.Native.Nat use suc, zero as nought
+from Rattle.attack_last_joint.specs use StoppedBefore
+from Rattle.controller.types use control-Output
+from Rattle.joint_loop.specs use Stopped, unnamed
+from Rattle.joint_loop.specs.Places use Halts, nows, seen, shown
+from Rattle.joint_loop.types use places-Place, several-Head, several-Held
+from Rattle.joint_modes.specs use passed-on
+from Rattle.joint_modes.types use joints-Fault
+from Rattle.motion.types use input-Error, input-Limits
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Motion
+from native.List use get_elem?
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+abbrev pub Spots : Type 0
+Spots = List (places-Place several-Held control-Output)
+
+all : (xs : List several-Held) → shown (λ h. Some h) xs ≡ xs
+all [] = refl
+all (x ∷ xs) = ap (λ r. x ∷ r) (all xs)
+
+held-at : (ps : Spots) (n : ℕ) (p : places-Place several-Held control-Output) → get_elem? ps n ≡ Some p → get_elem? (nows ps) n ≡ Some p.now
+held-at [] n p at = absurd (grind (at))
+held-at (q ∷ ps) nought p at = grind_qf (at)
+held-at (q ∷ ps) (suc n) p at = held-at ps n p at
+
+stopped : (old new : several-Head) (xs ys : List several-Held) (ls : List input-Limits) (r : Result ⊤ joints-Fault)
+    → Halts (λ h. Some h) old xs ls new ys r → Stopped (seen old xs) ls (seen new ys) r
+stopped old new xs ys ls r (inl ((i, x, _, _, none), _)) = absurd (grind_qf (none))
+stopped old new xs ys ls r (inr (h, _, _)) = subst₂ (λ a b. Stopped (seen old a) ls (seen new b) r) (all xs) (all ys) h
+
+weaker : (old new : several-Head) (xs ys : List several-Held) (ls : List input-Limits) (r : Result ⊤ joints-Fault)
+    → Stopped (seen old xs) ls (seen new ys) r → StoppedBefore (seen old xs) ls (seen new ys) r
+weaker old new xs ys ls (Ok x) h = h
+weaker old new xs ys ls (Err f) (same, inl none) = (same, inl none)
+weaker old new xs ys ls (Err f) (same, inr (n, h, l, e, a, b, c, d, s, is, joint, _)) = (same, inr (n, h, l, e, a, b, c, d, s, is, joint))
+
+-- `new` and `ps'` are what the stop has left, `end` and `qs` what the caller gets: the same.
+pub before : (old new end : several-Head) (ps ps' qs : Spots) (ls : List input-Limits) (r s : Result ⊤ joints-Fault)
+    → Halts (λ h. Some h) old (nows ps) ls new (nows ps') r → r ≡ s → end ≡ new → qs ≡ ps'
+    → StoppedBefore (seen old (nows ps)) ls (seen end (nows qs)) s
+before old new end ps ps' qs ls r s h is is' is'' =
+    subst₂ (λ c b. StoppedBefore (seen old (nows ps)) ls (seen c (nows b)) s) (sym is') (sym is'')
+        (weaker old new (nows ps) (nows ps') ls s (stopped old new (nows ps) (nows ps') ls s (subst (λ a. Halts (λ h. Some h) old (nows ps) ls new (nows ps') a) is h)))
+
+-- The stop names a joint, so another joint that cannot stop may be named as well.
+pub at-last : (old new end : several-Head) (ps ps' qs : Spots) (ls : List input-Limits) (r : Result ⊤ joints-Fault) (f g : joints-Fault) (n : ℕ)
+    (p : places-Place several-Held control-Output) (l : input-Limits) (e : input-Error) (o : Result parts-Motion input-Error)
+    → Halts (λ h. Some h) old (nows ps) ls new (nows ps') r → r ≡ Err f → end ≡ new → qs ≡ ps' → f.joint ≢ None → n < new.size
+    → get_elem? ps' n ≡ Some p → get_elem? ls n ≡ Some l → O.Stopped p.now.joint.input.current l o → o ≡ Err e
+    → g ≡ record { error = passed-on e; joint = Some n; }
+    → StoppedBefore (seen old (nows ps)) ls (seen end (nows qs)) (Err g)
+at-last old new end ps ps' qs ls r f g n p l e o h is is' is'' named less at at' stops bad says =
+    subst₂ (λ c b. StoppedBefore (seen old (nows ps)) ls (seen c (nows b)) (Err g)) (sym is') (sym is'')
+        (subst (λ x. StoppedBefore (seen old (nows ps)) ls (seen new (nows ps')) (Err x)) (sym says)
+            (go (stopped old new (nows ps) (nows ps') ls (Err f) (subst (λ a. Halts (λ h. Some h) old (nows ps) ls new (nows ps') a) is h))))
+  where
+    go : Stopped (seen old (nows ps)) ls (seen new (nows ps')) (Err f)
+        → StoppedBefore (seen old (nows ps)) ls (seen new (nows ps')) (Err (record { error = passed-on e; joint = Some n; }))
+    go (same, inl (_, none)) = absurd (named (ap (λ x. x.joint) none))
+    go (same, inr (_, _, _, _, can, _, _, _, _, _, _, _)) =
+        (same, inr (n, p.now, l, e, can, subst (λ k. n < k) (ap (λ c. c.size) same) less,
+            ap (λ c. get_elem? c.held n) (sym same) ∙ held-at ps' n p at, at', subst (λ x. O.Stopped p.now.joint.input.current l x) bad stops, refl, refl))

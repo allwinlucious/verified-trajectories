@@ -1,10 +1,13 @@
 #![dialect(Rattle)]
 
-use joint_loop::several::{Controller, protective_stop};
+use controller::control::Output;
+use joint_loop::places::Place;
+use joint_loop::several::{Head, Held, protective_stop};
 use joint_modes::joints::{Error, Fault};
 use motion::input::{Error as Refusal, Limits};
 use outside::stop::stop;
 
+ghost { from Rattle.joint_loop.specs.Places use nows, seen };
 ghost { from Rattle.joint_modes.specs use passed-on as passed };
 
 #[total]
@@ -22,21 +25,21 @@ fn passed_on(e: Refusal) -> Error
 
 /// The stop of all joints, but an error names the last joint that cannot stop.
 #[total]
-pub fn last_refused<level l>(c: &mut Controller, limits: &[Limits]) -> Result<(), Fault>
+pub fn last_refused<level l>(c: &mut Head, places: &mut [Place<Held, Output>], limits: &[Limits]) -> Result<(), Fault>
     where l >= 1, logic l
-    ensures before { specs.StoppedBefore c.old limits.now c.new result }
+    ensures before { specs.StoppedBefore (seen c.old (nows places.old)) limits.now (seen c.new (nows places.new)) result }
 {
-    let first = match protective_stop(c, limits) {
+    let first = match protective_stop(c, places, limits) {
         Ok(()) => return Ok(()),
         Err(fault) => fault,
     };
-    if first.joint.is_none() || c.size > 32 || limits.len() != c.size {
+    if first.joint.is_none() || c.size > places.len() || limits.len() != c.size {
         return Err(first);
     }
     let mut i = c.size;
     while i > 0 {
         i -= 1;
-        if let Err(e) = stop(&c.held[i].joint.input.current, &limits[i]) {
+        if let Err(e) = stop(&places[i].now.joint.input.current, &limits[i]) {
             return Err(Fault { error: passed_on(e), joint: Some(i) });
         }
     }
@@ -46,11 +49,12 @@ pub fn last_refused<level l>(c: &mut Controller, limits: &[Limits]) -> Result<()
 #[test]
 fn names_the_last_joint() {
     use ::controller::control::Mode;
-    use joint_loop::several::controller;
-    let Ok(mut c) = controller(0.001) else { panic!() };
+    use joint_loop::several::{controller, place};
+    let mut places: [Place<Held, Output>; 2] = [place(); 2];
+    let Ok(mut c) = controller(&mut places, 0.001) else { panic!() };
     c.size = 2;
     c.mode = Mode::Following;
     let bad = Limits { v_max: -1.0, a_max: 1.0, j_max: 1.0 };
-    assert!(matches!(protective_stop(&mut c, &[bad, bad]), Err(f) if f.joint == Some(0)));
-    assert!(matches!(last_refused(&mut c, &[bad, bad]), Err(f) if f.joint == Some(1)));
+    assert!(matches!(protective_stop(&mut c, &mut places, &[bad, bad]), Err(f) if f.joint == Some(0)));
+    assert!(matches!(last_refused(&mut c, &mut places, &[bad, bad]), Err(f) if f.joint == Some(1)));
 }

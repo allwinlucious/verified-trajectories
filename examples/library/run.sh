@@ -28,8 +28,8 @@ rustc --edition 2021 -D warnings -L "$work" tests/float_settings.rs -o "$work/ru
 # Prints the reason of a refusal, the jerk and the joints' own times.
 python3 examples/library/reasons.py
 
-# The structs that a Rust example declares, against the headers: the size, the fields and where each is. State is motion_state, JointsOutput is
-# motion_joints_output. The fields on the side of C are those of the header, so one that Rust leaves out is missed even where padding hides it.
+# The structs that a Rust example declares, against the headers: the size, the fields and where each is. State is motion_state, JointsFlags is
+# motion_joints_flags. The fields on the side of C are those of the header, so one that Rust leaves out is missed even where padding hides it.
 layouts() {
   perl -0777 -e '
     ($lang, $_, $headers) = (shift, scalar <>, join "", <>); s|//[^\n]*||g; $headers =~ s|/\*.*?\*/||gs;
@@ -67,3 +67,7 @@ g++ -std=c++17 -Wall -Werror -Iinclude examples/library/joints_hpp.cpp -L"$work"
 hpp=$("$work/cpp")
 [ "$hpp" = "$cpp" ] || { echo "joints_hpp.cpp differs from joints.cpp: $hpp" >&2; exit 1; }
 echo "motion.hpp: the same"
+
+# As many joints as a humanoid with two hands has.
+gcc -std=c99 -Wall -Wextra -Wpedantic -Werror -Iinclude examples/library/joints_43.c -L"$work" -lmotion -o "$work/c"
+"$work/c"

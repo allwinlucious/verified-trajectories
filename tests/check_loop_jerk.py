@@ -105,9 +105,9 @@ def several_joints(rng, joints, tally):
             require(time == 0 and timing, "a group is refused on the way")
             return
         time += Q(cycle)
-        for answer, held in zip(output.joints, controller._raw.held):
-            check_cycle(held.motion, time, timing.get("whole_cycles"), answer, tally)
-            tally["in a group"] += held.motion.shared
+        for answer, place in zip(output.joints, controller._places):
+            check_cycle(place.now.motion, time, timing.get("whole_cycles"), answer, tally)
+            tally["in a group"] += place.now.motion.shared
         cycle = another_cycle(rng, controller, cycle, changes, tally)
         joints = [joint._replace(current=tuple(answer.state)) for joint, answer in zip(joints, output.joints)]
 

@@ -9,6 +9,8 @@ Not a robot: short programs that call the [`motion` library](../../docs/library.
 | The same for three joints | [joints.py](joints.py) | [joints.cpp](joints.cpp), [with motion.hpp](joints_hpp.cpp) | [joints.rs](joints.rs) |
 | Why an input is refused, the jerk, how long each joint needs alone | [reasons.py](reasons.py) | | |
 
+[joints_43.c](joints_43.c) runs one control loop for 43 joints in C, in memory for just these.
+
 ## Run it
 
 On x86-64 Linux or emulated, [build the shared library](../../docs/library.md#build-it) once, then:

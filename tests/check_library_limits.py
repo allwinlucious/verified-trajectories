@@ -385,9 +385,9 @@ def axes():
         for special in (0.0, INF):
             limits = [[1, 1], [1, 1], [1, 1]]
             limits[place][1] = special
-            raw, request = motion._Trajectories(), motion._joints([0, 0], [1, 1], *limits)
-            require(motion._function("motion_plan_axes")(request, raw) == 1, "C takes", limits)
-            reason = motion._reason("motion_check_axes", request)
+            raw, request = (motion._Trajectory * 2)(), motion._joints([0, 0], [1, 1], *limits)
+            require(motion._function("motion_plan_axes")(*request, raw, 2) == 1, "C takes", limits)
+            reason = motion._reason("motion_check_axes", *request)
             require((reason.rule, reason.joint) == (4 + place, 1), limits, reason)
             require(motion.check_axes([0, 0], [1, 1], *limits) is None, "a reason against", limits)
             for line in (False, True):

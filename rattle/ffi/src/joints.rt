@@ -11,7 +11,7 @@ use joint_modes::settle::settle;
 use motion::input::{Control, Input, Limits, State};
 use motion::sample::Trajectory;
 use outside::parts::Lead;
-use outside_joints::joints::{Plan, plan_joints_at};
+use outside_joints::joints::plan_joints_at;
 use outside_joints::motion::{Motion, duration, recovery, sample};
 use shared_motion::sample::Shared;
 
@@ -19,9 +19,10 @@ use crate::words::{good_main, tidy};
 use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK, code as code_of};
 
+ghost { from Rattle.joint_loop.specs.Places use mapped };
 ghost { from Rattle.motion_ffi.specs.Online use Read };
 ghost { from Rattle.motion_ffi.specs.Axes use no-main as no_own };
-ghost { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group, Answers, Durations, Recoveries, JointsCall, Samples, blanks, pack, packs, pace-of as pace_of, unpack, none as no_setting, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place };
+ghost { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group, Answers, Durations, Recoveries, JointsCall, Samples, is-no-group as is_no_group, is-no-own as is_no_own, motion-in as motion_in, pack, pace-of as pace_of, settings-meant as settings_meant, unpack, none as no_setting, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place };
 
 /// `motion_joint`: `mode` is one of MOTION_TIME to MOTION_ALL_IF_MOVING, and `control` as in `motion_input`.
 #[derive(Copy, Clone, Drop)]
@@ -34,15 +35,12 @@ pub struct Entry {
     pub limits: Limits,
 }
 
-/// `motion_joints`
+/// `motion_joints_settings`: 0 is no setting.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
-pub struct Joints {
-    pub count: u32,
-    pub spare: u32,
+pub struct Settings {
     pub min_duration: f64,
     pub cycle: f64,
-    pub joints: [Entry; 32],
 }
 
 /// `motion_move`: `own` if `shared` is 0, and `group` if it is 1. The other one is zeros. `lead` is the way back within the limits before
@@ -57,13 +55,8 @@ pub struct Move {
     pub lead: Lead,
 }
 
-/// `motion_moves`
-#[derive(Copy, Clone, Drop)]
-#[repr(C)]
-pub struct Moves {
-    pub cycles: u64,
-    pub joints: [Move; 32],
-}
+// `MOTION_NO_JOINT`.
+pub(crate) const NOWHERE: u32 = 4294967295;
 
 // MOTION_ALL_IF_MOVING: a choice between two of the library's modes, made for the whole list.
 pub(crate) const ALL_IF_MOVING: u32 = 5;
@@ -121,7 +114,8 @@ pub(crate) fn unpacked_main(one: &Move) -> Option<Main>
 
 #[total]
 fn no_own(x: &Trajectory) -> bool
-    ensures { result ≡ true → x.now ≡ no_own }
+    ensures { result ≡ is_no_own x.now }
+    ensures yes { result ≡ true → x.now ≡ no_own }
     ensures back { result ≡ false → x.now ≢ no_own }
 {
     x.row == 0 && x.flip == 0 && x.p0 == 0 && x.v0 == 0 && x.a0 == 0 && x.pf == 0 && x.vf == 0 && x.af == 0 && x.j == 0
@@ -130,7 +124,8 @@ fn no_own(x: &Trajectory) -> bool
 
 #[total]
 fn no_group(x: &Shared) -> bool
-    ensures { result ≡ true → x.now ≡ no_group }
+    ensures { result ≡ is_no_group x.now }
+    ensures yes { result ≡ true → x.now ≡ no_group }
     ensures back { result ≡ false → x.now ≢ no_group }
 {
     x.kind == 0 && x.down == 0 && x.t == 0 && x.j == 0 && x.p0 == 0 && x.v0 == 0 && x.a0 == 0 && x.pf == 0 && x.vf == 0
@@ -143,6 +138,7 @@ fn no_group(x: &Shared) -> bool
 #[total]
 pub(crate) fn motion_of(it: &Move) -> Option<Motion>
     ensures { Read pack it.now result }
+    ensures same { result ≡ motion_in it.now }
 {
     if it.spare != 0 {
         None
@@ -174,21 +170,16 @@ pub(crate) fn motion_into(to: &mut Motion, it: &Move) -> bool
     }
 }
 
-// The motions at the front of the output, and zeros after them.
 #[total]
-fn fill(plan: &Plan) -> Moves
-    requires { length plan.now.motions ≤ 32 }
-    ensures { (result.cycles ≡ plan.now.cycles) × (result.joints ≡ packs plan.now.motions ++ blanks (32 - length plan.now.motions)) }
+fn hand_over(motions: &[Motion], out: &mut [MaybeUninit<Move>])
+    requires { length out.old ≡ length motions.now }
+    ensures { out.new ≡ mapped (λ m. Some (pack m)) motions.now }
 {
-    // Its jerk is 0, so the two functions that read a move refuse it.
-    let mut joints = [Move { shared: 0, spare: 0, own: NO_OWN, group: NO_GROUP, lead: NO_LEAD }; 32];
-    let motions: &[Motion] = &plan.motions;
     let mut i = 0;
     while i < motions.len() {
-        joints[i] = packed(motions[i]);
+        out[i] = MaybeUninit::new(packed(motions[i]));
         i += 1;
     }
-    Moves { cycles: plan.cycles, joints }
 }
 
 #[total]
@@ -198,15 +189,18 @@ pub(crate) fn none(x: f64) -> bool
     x.to_bits() % 9223372036854775808 == 0
 }
 
-// What the two settings ask for: 0 is no setting.
+// What the two settings ask for: 0 is no setting, and so are null ones.
 #[total]
-fn pace(input: &Joints) -> Pace
-    ensures { result ≡ pace_of input.now }
+fn pace(settings: Option<&Settings>) -> Pace
+    ensures { result ≡ pace_of (settings_meant (elim settings [ Some s ↦ Some s.now | None ↦ None ])) }
 {
-    if !none(input.cycle) {
-        Pace::Cycles((input.cycle, input.min_duration))
-    } else if !none(input.min_duration) {
-        Pace::AtLeast(input.min_duration)
+    let Some(settings) = settings else {
+        return Pace::Fastest;
+    };
+    if !none(settings.cycle) {
+        Pace::Cycles((settings.cycle, settings.min_duration))
+    } else if !none(settings.min_duration) {
+        Pace::AtLeast(settings.min_duration)
     } else {
         Pace::Fastest
     }
@@ -227,15 +221,20 @@ pub(crate) fn code(error: Error) -> u32
     }
 }
 
-// The place of the joint that an error names, for C: MOTION_NO_JOINT if there is none.
+// The place of the joint that an error names, for C: MOTION_NO_JOINT if there is none, or if 32 bits do not hold it.
 #[total]
 pub(crate) fn place_of(joint: Option<usize>) -> u32
-    requires { (n : ℕ) → joint ≡ Some n → n < 32 }
     ensures { result ≡ place joint }
 {
     match joint {
-        Some(n) => n as u32,
-        None => 4294967295,
+        Some(n) => {
+            if n < 4294967295 {
+                n as u32
+            } else {
+                NOWHERE
+            }
+        }
+        None => NOWHERE,
     }
 }
 
@@ -289,15 +288,12 @@ fn read(entries: &[Entry]) -> Result<Vec<Joint>, usize>
 
 // Which entries have the mode that is a choice.
 #[total]
-pub(crate) fn choices(entries: &[Entry]) -> [bool; 32]
-    requires { length entries.now ≤ 32 }
-    ensures { take (length entries.now) result ≡ flags entries.now }
+fn choices(entries: &[Entry]) -> Vec<bool>
+    ensures { result ≡ flags entries.now }
 {
-    let mut all = [false; 32];
-    let mut i = 0;
-    while i < entries.len() {
-        all[i] = entries[i].mode == ALL_IF_MOVING;
-        i += 1;
+    let mut all = Vec::with_capacity(entries.len());
+    for entry in entries {
+        all.push(entry.mode == ALL_IF_MOVING);
     }
     all
 }
@@ -305,7 +301,6 @@ pub(crate) fn choices(entries: &[Entry]) -> [bool; 32]
 // The joints that the entries ask for, with the choice made, or the place of the first entry that asks for none.
 #[total]
 fn chosen(entries: &[Entry]) -> Result<Vec<Joint>, usize>
-    requires { length entries.now ≤ 32 }
     ensures { Chosen entries.now result }
 {
     let mut joints = match read(entries) {
@@ -313,26 +308,28 @@ fn chosen(entries: &[Entry]) -> Result<Vec<Joint>, usize>
         Err(i) => return Err(i),
     };
     let all = choices(entries);
-    settle(&mut joints, &all[..entries.len()]);
+    settle(&mut joints, &all);
     Ok(joints)
 }
 
 // The answer for a request, or its error and the joint that caused it.
 #[total]
-fn answer<level l>(input: &Joints) -> Result<Moves, (u32, u32)>
+fn answer<level l>(entries: &[Entry], settings: Option<&Settings>, out: &mut [MaybeUninit<Move>]) -> Result<u64, (u32, u32)>
     where l >= 1, logic l
-    ensures { Answers input.now result }
+    ensures { Answers entries.now (elim settings [ Some s ↦ Some s.now | None ↦ None ]) out.old out.new result }
 {
-    let count = input.count as usize;
-    if count == 0 || count > 32 {
-        return Err((INVALID_INPUT, 4294967295));
+    if entries.len() == 0 || out.len() != entries.len() {
+        return Err((INVALID_INPUT, NOWHERE));
     }
-    let joints = match chosen(&input.joints[..count]) {
+    let joints = match chosen(entries) {
         Ok(joints) => joints,
         Err(i) => return Err((INVALID_INPUT, place_of(Some(i)))),
     };
-    match plan_joints_at(&joints, pace(input)) {
-        Ok(plan) => Ok(fill(&plan)),
+    match plan_joints_at(&joints, pace(settings)) {
+        Ok(plan) => {
+            hand_over(&plan.motions, out);
+            Ok(plan.cycles)
+        }
         Err(Fault { error, joint }) => Err((code(error), place_of(joint))),
     }
 }
@@ -340,34 +337,34 @@ fn answer<level l>(input: &Joints) -> Result<Moves, (u32, u32)>
 #[total]
 #[unsafe(no_mangle)]
 pub extern "C" fn motion_plan_joints<level l>(
-    input: Option<&Joints>,
-    out: Option<&mut MaybeUninit<Moves>>,
+    joints: &[Entry],
+    settings: Option<&Settings>,
+    out: &mut [MaybeUninit<Move>],
+    cycles: Option<&mut MaybeUninit<u64>>,
     joint: Option<&mut MaybeUninit<u32>>,
 ) -> u32
     where l >= 1, logic l
     ensures {
-        JointsCall
-            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+        JointsCall joints.now (elim settings [ Some s ↦ Some s.now | None ↦ None ]) out.old out.new
+            (elim cycles [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
             (elim joint [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
-            (elim input [ Some request ↦ Some request.now | None ↦ None ])
             result
     }
 {
     if !default_settings() {
         if let Some(joint) = joint {
-            *joint = MaybeUninit::new(4294967295);
+            *joint = MaybeUninit::new(NOWHERE);
         }
         return FLOAT_SETTINGS;
     }
-    let (status, at) = match (input, out) {
-        (Some(input), Some(out)) => match answer(input) {
-            Ok(all) => {
-                *out = MaybeUninit::new(all);
-                (OK, 4294967295)
+    let (status, at) = match answer(joints, settings, out) {
+        Ok(number) => {
+            if let Some(cycles) = cycles {
+                *cycles = MaybeUninit::new(number);
             }
-            Err(fault) => fault,
-        },
-        _ => (INVALID_INPUT, 4294967295),
+            (OK, NOWHERE)
+        }
+        Err(fault) => fault,
     };
     if let Some(joint) = joint {
         *joint = MaybeUninit::new(at);
