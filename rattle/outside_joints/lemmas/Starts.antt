@@ -18,7 +18,8 @@ from Rattle.outside_joints.types use motion-Motion
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleGenerated.Prelude use Bool, Ok, cond, eqb, false, true, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
-from native.Rat use total
+from Rattle.shared_motion.types use sample-Shared
+from native.Rat use mul-pos, total
 from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -83,11 +84,33 @@ own-ways tr t s t0 (scale, given, _) =
           (lin b.0 (reify atom) (unfold follows in tt), lin b.1 (reify atom) (unfold follows in tt))),
      λ l h l0 h0 speeds still. float-in s.v given.1 (value tr.j) _ l h given.7 given.4 scale l0 h0 (speeds.0 t t0 still))
 
+-- The same for a motion in a group, whose sample carries its denominator.
+shared-ways : (x : sample-Shared) (t : ℚ) (s : input-State) → 𝟘 < t → StateAt (Shared x) t (Ok s) → Ways-of (Shared x) t s
+shared-ways x t s t0 (form, given) =
+    let den = form.9 in
+    let both : 𝟘 < value x.den * value x.j = mul-pos _ _ den form.8 in
+    ((λ l h l0 h0 rates. float-in s.a given.2 (value x.den) _ l h given.8 given.5 den l0 h0 (rates t t0)),
+     λ l h l0 h0 speeds still. float-in s.v given.1 (value x.den * value x.j) _ l h given.7 given.4 both l0 h0 (speeds t t0 still))
+
 ways-on : (m : motion-Motion) (t : ℚ) (s : input-State) → 𝟘 < t → StateOn m t (Ok s) → WaysOn m t s
 ways-on m t s t0 on covers = at m.main refl
   where
     at : (x : Main) → m.main ≡ x → Ways-of x (spent t m.lead) s
-    at (Shared x) is = tt
+    at (Shared x) is = elim on [
+        | inl (none, h) ↦
+          subst (λ τ. Ways-of (Shared x) τ s) (sym (spent-none t m.lead none)) (shared-ways x t s t0 (subst (λ x. StateAt x t (Ok s)) is h))
+        | inr (some, inl (reached, h)) ↦
+          let past : Past m.lead t = subst (λ x. Covers x m.lead t) is covers in
+          elim past [
+            | inl none ↦ absurd (some none)
+            | inr later' ↦
+              subst (λ τ. Ways-of (Shared x) τ s) (sym (spent-some t m.lead some))
+                (shared-ways x (t - O.begins m.lead) s (λ back. later' (lin back (reify atom) (unfold follows in tt))) (subst (λ x. StateAt x (t - O.begins m.lead) (Ok s)) is h))
+          ]
+        | inr (some, inr (before, _)) ↦
+          let past : Past m.lead t = subst (λ x. Covers x m.lead t) is covers in
+          elim past [ | inl none ↦ absurd (some none) | inr later' ↦ absurd (before (total _ _ later')) ]
+      ]
     at (Own tr) is = elim on [
         | inl (none, h) ↦
           subst (λ τ. Ways-of (Own tr) τ s) (sym (spent-none t m.lead none)) (own-ways tr t s (total _ _ t0) (subst (λ x. StateAt x t (Ok s)) is h))
