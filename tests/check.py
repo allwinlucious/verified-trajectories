@@ -26,7 +26,7 @@ from common import (
     PJGENERAL_EXAMPLES, PJGENERAL_EPS, PJSTATE_EXAMPLES, PJSTATE_KNOWN,
     POSITION_PEAK, POSITION_STILL, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
     RUCKIG_V_TOL, SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS, T_HI,
-    T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum, _direct_side,
+    T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum,
     _t_star_dec, axis_t_star, blocked_interval, brake_closed_form_dec,
     brake_construction, brake_error, brake_residual, brake_t_star, capacity,
     check_least, check_optimal, cmp, compare_brake_time,

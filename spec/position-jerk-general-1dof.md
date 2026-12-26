@@ -218,7 +218,8 @@ and speed restrictions above. With `c = r − l` the equations reduce to
   For a right hold exchange l and r, p and z, and h and k.
 - **Both holds.** Set `p = z = A`. Solve
   `2m² + 2A²m + A²(l+r) − l² − r² − 2AW = 0` on `[−V,V]`.
-  Recover h and k from the two equations for m.
+  Recover h and k from the two equations for m. (The row in Lean, `Directional.TwoHolds`, states only `m ≤ V`: with
+  `p = A` a valid start already gives `m ≥ −V`.)
 - **Cruise.** Use `m = V` and extended ramp times `R(V−l), R(V−r)`.
   Subtract the extended ramp distances from W and divide by V.
   Accept a nonnegative cruise duration.

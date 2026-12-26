@@ -597,9 +597,6 @@ def direct_side(d, lo, hi, a, j):
     return (diff > 0) - (diff < 0)
 
 
-_direct_side = direct_side
-
-
 def two_ramps(x, lo, hi, a, j):
     """Time and displacement with peak hi + x and no cruise."""
     rise = jerk_t_r((hi - lo) + x, a, j)

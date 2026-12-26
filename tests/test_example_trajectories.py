@@ -45,6 +45,7 @@ class RecordedAnswers(unittest.TestCase):
 
     def test_answers_come_from_the_measured_binaries(self):
         measured = json.loads((ROOT / "docs" / "readme-figures.json").read_text())["programs"]
+        self.assertEqual(self.recorded["sha256"].keys(), self.recorded["answers"].keys(), "an answer without its binary")
         # A row without `binary` is from before 2026-12-26, when each kind of case had a binary of its own name. Until the
         # figures are measured again, position_jerk_general is not among them; from then on it is compared too.
         digests = {row.get("binary", name): row["sha256"] for name, row in measured.items()}

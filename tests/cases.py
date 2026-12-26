@@ -16,8 +16,8 @@ from fractions import Fraction as Q
 from itertools import product
 
 from common import (PJGENERAL_EXAMPLES, PJSTATE_EXAMPLES, SYNC_BLOCKED_AXIS,
-                    SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, brake_error, d_ramp, general_case,
-                    jerk_t_r, log_uniform, position_state_t_star)
+                    SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, brake_error, capacity, d_ramp,
+                    general_case, jerk_t_r, log_uniform, position_state_t_star, up)
 
 
 # Velocity control (spec/velocity-1dof.md). The corpus still uses the old caps.
@@ -136,6 +136,12 @@ def position_profile_cases():
     for t in (tiny, math.nextafter(t_low, 0), -1.0, math.nextafter(t_high, math.inf), 1e13, huge,
               math.inf, -math.inf, math.nan):
         yield (1.0, 1.0, 1.0, 0.0, t)
+    # Past the margin of spec/position-1dof.md, where the answer has to be `none`: distances above (1 + 8 u) C, u = 2^-53,
+    # but by less than 2^-30, for the longest distance C that the requested duration covers.
+    for v, a, t in ((1.0, 1.0, 1.0), (1.0, 1.0, 4.0), (3.0, 7.0, 0.25), (3.0, 7.0, 100.0), (low, high, 1.0), (high, low, 1.0)):
+        room = capacity(Q(t), Q(v), Q(a))
+        for excess in (Q(8, 2**53), Q(1, 2**40), Q(1, 2**31)):
+            yield (up(float(room*(1 + excess))), v, a, 0.0, t)
 
 
 def random_position_cases(rng, count):
