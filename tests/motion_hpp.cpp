@@ -11,6 +11,7 @@
 #include <random>
 #include <type_traits>
 #include <vector>
+#include <xmmintrin.h>
 
 #include <Eigen/Core>
 
@@ -509,11 +510,40 @@ static void no_allocation() {
 }
 #endif
 
+// Under changed floating-point settings every call says so; tests/float_settings.c has all functions and settings.
+static void float_settings() {
+    const motion::Input input{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}};
+    const std::array<double, 1> zero{0}, target{1}, unit{1}, four{4}, thirty{30};
+    const motion::Axes axes(zero, target, unit, four, thirty);
+    motion::Controller controller = motion::Controller::create(.001).value();
+    motion::Replanner replanner(.001);
+    CHECK(controller.update(input).ok() && replanner.update(input).ok());
+    const motion::Trajectory held = replanner.trajectory();
+    for (const unsigned change : {0x2000u, 0x4000u, 0x6000u, 0x8000u, 0x40u}) {  // down, up, toward zero, flush-to-zero, denormals-are-zero
+        const unsigned before = _mm_getcsr();
+        _mm_setcsr(before | change);
+        const auto plan = motion::plan(input);
+        const auto created = motion::Controller::create(.001);
+        const auto output = controller.update(input);
+        const auto stopped = controller.stop(input.limits);
+        const auto replanned = replanner.update(input);
+        const auto joints = motion::plan_axes(axes);
+        const motion::Reason reason = motion::check(input), reasons = motion::check_axes(axes);
+        _mm_setcsr(before);
+        CHECK(plan.error() == Error::float_settings && created.error() == Error::float_settings && joints.error() == Error::float_settings);
+        CHECK(output.error() == Error::float_settings && stopped.error() == Error::float_settings && replanned.error() == Error::float_settings);
+        CHECK(reason.rule == motion::unanswered && reasons.rule == motion::unanswered);
+        CHECK(std::strcmp(reason.text, motion::text(Error::float_settings)) == 0);
+        CHECK(same<motion_trajectory>(replanner.trajectory(), held) && motion::check(input).rule == MOTION_RULE_NONE && motion::plan(input).ok());
+    }
+}
+
 int main() {
     static_assert(std::is_trivially_copyable_v<motion::Trajectory> && sizeof(motion::Trajectory) == sizeof(motion_trajectory));
     static_assert(std::is_trivially_copyable_v<motion::Controller> && std::is_trivially_copyable_v<motion::JointsController>);
     one_joint();
     errors();
+    float_settings();
     joints_at_rest();
     joints_with_modes();
     containers();

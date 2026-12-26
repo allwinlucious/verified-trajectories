@@ -56,6 +56,7 @@ enum class Error : std::uint32_t {
     no_motion = MOTION_NO_MOTION,  // this one and the next two: only with a limit that is INFINITY or 0
     unbounded = MOTION_UNBOUNDED,
     limit_range = MOTION_LIMIT_RANGE,
+    float_settings = MOTION_FLOAT_SETTINGS,  // from every call, whatever its arguments: see motion.h
 };
 
 inline const char *text(Error error) noexcept {
@@ -71,6 +72,8 @@ inline const char *text(Error error) noexcept {
         case Error::limit_range:
             return "the fastest motion might need 1e9 or more where there is no limit, or a zero limit keeps a speed or an "
                    "acceleration that is not from 1e-6 to below 1e9";
+        case Error::float_settings:
+            return "this thread does not round to nearest, or flushes subnormal numbers to zero";
     }
     return "an error that this header does not know";
 }
@@ -110,6 +113,9 @@ private:
 struct Done {};
 using Status = Result<Done>;  // of a call that has no value to give
 
+// Reason::rule if the library did not look at the input, because of the thread's floating-point settings. No MOTION_RULE_... has this number.
+inline constexpr std::uint32_t unanswered = UINT32_MAX;
+
 namespace detail {
 
 // Calls a C function whose last pointer is its output. `out` is what the output holds before.
@@ -135,6 +141,20 @@ template <class First, class... Others>
 std::uint32_t joint_count(const First &first, const Others &...others) {
     const std::size_t size = static_cast<std::size_t>(first.size());
     return size <= MOTION_MAX_AXES && all_have(size, others...) ? static_cast<std::uint32_t>(size) : 0;
+}
+
+// The reason that a C function fills in, or `unanswered` with the error in words if it does not answer.
+template <class Function, class In>
+Reason reason(Function function, const In &input) noexcept {
+    Reason out{};
+    const std::uint32_t code = function(&input, &out);
+    if (code != MOTION_OK) {
+        out = {};
+        out.rule = unanswered;
+        const char *words = text(Error(code));
+        for (std::size_t i = 0; i + 1 < sizeof out.text && words[i] != 0; i++) out.text[i] = words[i];
+    }
+    return out;
 }
 
 // The states of `count` joints, from three containers of their size.
@@ -193,9 +213,7 @@ inline Result<Trajectory> stop(const State &state, const Limits &limits) {
 
 // Why plan() refuses an input as invalid: the first rule that it breaks, in numbers and words.
 inline Reason check(const Input &input) noexcept {
-    Reason reason{};
-    motion_check(&input, &reason);
-    return reason;
+    return detail::reason(motion_check, input);
 }
 
 // motion_replan with the memory it needs, for a loop that plans in every cycle. A cycle time that is out of range is refused
@@ -272,9 +290,7 @@ inline Result<Trajectories> plan_axes(const motion_axes &input) {
 inline Result<Times> shortest_times(const motion_axes &input) { return detail::call(Times{}, motion_shortest_times, &input); }
 
 inline Reason check_axes(const motion_axes &input) noexcept {
-    Reason reason{};
-    motion_check_axes(&input, &reason);
-    return reason;
+    return detail::reason(motion_check_axes, input);
 }
 
 // ---- Several joints, from any state to any other, each with a mode ----

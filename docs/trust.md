@@ -84,8 +84,14 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
 
 - An x86-64-v3 processor (the proved code uses fused multiply-add) and a Linux kernel as Rattle's model assumes.
   Nothing checks this at run time.
-- The default floating-point environment: round to nearest, subnormals kept, no traps. A program that links
-  `libmotion.so` and changes it, for example with `-ffast-math`, voids the bounds, and the library does not notice.
+- The default floating-point settings of the thread: round to nearest, subnormals kept, exceptions masked. A program can change them, for example by
+  loading code built with `-ffast-math`, and no bound holds then.
+  - **What is checked, and when:** every function of the C interface, and so every call from C++, Python and Rust, first checks the
+    rounding, flush-to-zero and denormals-are-zero. Under wrong settings it changes nothing and returns a reason of its own ([spec](../spec/floating-point-settings.md)).
+  - **Proved** is only that there is no false alarm. Rattle's logic knows no other settings, so that wrong ones are noticed, and that the refused call changes nothing,
+    is [tested](../tests/float_settings.c) on the library: every function under each of the 15 other combinations.
+  - **Still assumed:** the settings stay as they are during a call. An unmasked exception is not refused: it ends the program with `SIGFPE` where it is raised.
+    A Rattle program that uses the crates without the C interface is not checked.
 - That a call gives the same bits again is proved for every function that `velocity`, `position_jerk`, `multi_axis`, `brake` and `recovery` offer to other crates, and for those of `position/src/motion.rt` (their clauses `exact` name one
   result per input), and for `sample`, `duration`, `sample_cycle`, an `update` of the controller that follows its motion, and `stop` and `protective_stop` (of one joint and of several) [from every state that is not outside the limits given](../spec/determinism-and-running-time.md#stops) (`only`; private helpers without one are listed in [the table](determinism-and-running-time.md#one-result-crate-by-crate)), follows from the contracts of some others, which give their result
   outright, and is otherwise tested. **Two calls, for one joint, have a proved limit on all of their exact work:** a stop, at most 3,186,081 steps (not from a state outside the limits, and not with an infinite or a zero acceleration limit, or a zero jerk limit), and a control cycle that follows its motion, at most 1,168,340, or 2,625,235 for a motion planned with a timing, and 93,000 more with a way back ([what a step is](../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). For the rest the number of probes in each search of `recovery`, `multi_axis` and `ramps` is proved; planning and the recursions of the exact numbers of `position_jerk` have no proved bound.

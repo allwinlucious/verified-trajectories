@@ -1,0 +1,29 @@
+#![dialect(Rust)]
+
+//! Whether this thread has the floating-point settings that every proof assumes: round to nearest and
+//! subnormals kept. See spec/floating-point-settings.md.
+//!
+//! Rattle cannot read the control word MXCSR, so three sums tell. In Rattle's logic there are no other settings, and
+//! the answer is proved to be yes: no false alarm. That the answer is no under every other setting is tested on the
+//! library, by tests/float_settings.c.
+
+use std::hint::black_box;
+
+const HALF_STEP: f64 = 1.1102230246251565e-16; // 2^-53
+const NEXT: f64 = 1.0000000000000002; // 1 + 2^-52
+const AFTER_NEXT: f64 = 1.0000000000000004; // 1 + 2^-51
+const SMALL: f64 = 1.1125369292536007e-308; // 2^-1023, subnormal
+const SMALLER: f64 = 5.562684646268003e-309; // 2^-1024, subnormal
+
+// `black_box` keeps the compiler, which knows the numbers, from doing the sums itself.
+#[total]
+pub(crate) fn default_settings() -> bool
+    ensures { result ≡ true }
+{
+    let half_step = black_box(HALF_STEP);
+    // Both are ties, which go to the even neighbor. Rounding up fails the first, down and toward zero the second.
+    1.0 + half_step == 1.0
+        && NEXT + half_step == AFTER_NEXT
+        // 0 with flush-to-zero, and compared as 0 with denormals-are-zero.
+        && black_box(SMALL) + SMALLER > 0.0
+}

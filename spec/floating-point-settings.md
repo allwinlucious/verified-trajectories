@@ -9,6 +9,7 @@ with `-ffast-math` starts with flush-to-zero and denormals-are-zero, and with ol
 
 - **Every function of the C interface checks the settings of its thread first,** before its pointers. Under wrong settings it returns
   `MOTION_FLOAT_SETTINGS` (9), leaves its outputs, the held motion and the controller as they were, and calls nothing else of the library.
+  Before, it answered. Under the three other rounding modes 600 random plans kept the bounds in a test, but nothing was proved of them.
 - **One value is still written:** the functions with an output `joint` write `MOTION_NO_JOINT` to it, as they do after every error that is about no joint.
   Callers read it after an error, so it must not stay uninitialized.
 - **The library never changes the settings.** It does not repair them either: they belong to the caller, whose own code may need
@@ -23,7 +24,7 @@ calls again, or brakes by other means: `motion_controller_stop` is refused as we
 | Checked | Against it or for it |
 |---|---|
 | when a motion is planned and a controller is made or updated | A sample computes with floats too. The settings can change between two calls, and a plan made in one thread is sampled in another. |
-| **in every call** | One rule without exceptions. It costs about 2 ns, and the cheapest call that gives a state takes hundreds |
+| **in every call** | One rule without exceptions. It costs [1 to 4 ns](#what-it-costs), and a sample takes hundreds |
 
 The check is in the crate `ffi`, so it covers what goes through the C interface: C, C++, Python and Rust. A Rattle program that uses
 `motion` or `controller` directly starts with the default settings, which nothing in the Rattle language changes. The text programs of the solvers are such programs.
@@ -44,6 +45,21 @@ The third sum is exact. It takes two subnormal terms because the difference of t
 
 The compiler must not do these sums itself: it knows the numbers, and would compute with the default rounding. Each sum has a term that went through `std::hint::black_box`,
 of which an optimizer assumes nothing. That the sums are in the finished library is tested, not proved.
+
+## What it costs
+
+The library before and with the check in turn, on an Intel Xeon 2.30 GHz (cloud machine, 4 processors), 2026-12-26. Medians over the calls of
+[`tools/cycle_speed.cpp`](../tools/cycle_speed.cpp) on the 6,488 cases of `tests/check_cycle_cost.py`, each call at its fastest of 5 passes, in three rounds:
+
+| Call | Calls | Before | With the check |
+|---|---:|---:|---:|
+| `update` that follows | 200,598 | 1,243 to 1,253 ns | 1,244 to 1,250 ns |
+| `update` after a protective stop | 71,480 | 1,125 to 1,133 ns | 1,121 to 1,132 ns |
+| `sample` of a planned motion | 75,540 | 619 to 623 ns | 621 to 624 ns |
+| `duration` | 1,259 | 443 to 449 ns | 456 to 500 ns |
+
+In these the check is lost in the spread, except perhaps for `duration`. One call repeated in a loop shows it: `motion_duration` of one motion takes 252 ns instead of 238 to 248, one that is refused for its null pointer 9.3 to 9.6 ns
+instead of 8.1 to 8.2, and `motion_plan` of one move 109 to 110 ns instead of 104 to 109.
 
 ## What a contract can say
 

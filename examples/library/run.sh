@@ -2,6 +2,7 @@
 # Builds and runs the same move, and the same control loops for one joint and for three, in Python, C++ and Rust, and checks that all
 # three print the same numbers. Also checks the headers from C99, with tests/motion_header.c,
 # tests/motion_controller_header.c and tests/motion_joints_controller_header.c.
+# And that the library notices changed floating-point settings, with tests/float_settings.c and tests/float_settings.rs.
 # On x86-64 Linux with python3, gcc, g++ and rustc; the library is MOTION_LIBRARY, or build/libmotion.so. In Docker:
 #     docker compose -f examples/docker-compose.yml run --rm library examples/library/run.sh
 set -euo pipefail
@@ -15,6 +16,14 @@ for header in motion_header motion_controller_header motion_joints_controller_he
   gcc -std=c99 -Wall -Wextra -Wpedantic -Werror -Iinclude "tests/$header.c" -L"$work" -lmotion -o "$work/c"
   "$work/c"
 done
+
+# Changed floating-point settings: every function in C, a program that -ffast-math starts with wrong ones, and Rust.
+gcc -std=c99 -Wall -Wextra -Wpedantic -Werror -O2 -Iinclude tests/float_settings.c -L"$work" -lmotion -lpthread -o "$work/c"
+"$work/c"
+gcc -std=c99 -Wall -Wextra -Wpedantic -Werror -O2 -ffast-math -DFAST_MATH -Iinclude tests/float_settings.c -L"$work" -lmotion -lpthread -o "$work/c"
+"$work/c"
+rustc --edition 2021 -D warnings -L "$work" tests/float_settings.rs -o "$work/rust"
+"$work/rust"
 
 # Prints the reason of a refusal, the jerk and the joints' own times.
 python3 examples/library/reasons.py

@@ -33,7 +33,7 @@ __version__ = "0.1.0"
 __all__ = ["Error", "InvalidInput", "TrajectoryDuration", "Reason", "State", "Trajectory", "GroupTrajectory",
            "Extrema", "Plan", "plan", "replan", "plan_axes",
            "check", "check_axes", "shortest_times", "NoLine", "SpeedLimit", "NoMotion",
-           "Unbounded", "LimitRange", "Joint", "plan_joints", "Span", "span",
+           "Unbounded", "LimitRange", "FloatSettings", "Joint", "plan_joints", "Span", "span",
            "Controller", "Output", "stop", "JointController", "JointsOutput"]
 
 
@@ -81,6 +81,14 @@ class LimitRange(Error):
     """The fastest motion might need 1e9 or more where a limit is math.inf.
 
     Or a limit is zero, and the speed or acceleration that it keeps as it is is not from 1e-6 to below 1e9 in size.
+    """
+
+
+class FloatSettings(Error):
+    """This thread rounds other than to nearest, or flushes subnormal numbers to zero, so the stated bounds would not hold.
+
+    Importing a module that was built with -ffast-math can do that. Every call raises it, whatever its arguments, and changes nothing.
+    The library never changes the settings: restore them where they were changed, and call again.
     """
 
 
@@ -248,6 +256,8 @@ _ERRORS = {
     7: (Unbounded, "neither the acceleration nor the jerk is limited, and no speed limit applies, so there is no shortest motion"),
     8: (LimitRange, "the fastest motion might need 1e9 or more where there is no limit, or a zero limit keeps a speed or an "
         "acceleration that is not from 1e-6 to below 1e9"),
+    9: (FloatSettings, "this thread does not round to nearest, or flushes subnormal numbers to zero, as after loading code built "
+        "with -ffast-math"),
 }
 
 

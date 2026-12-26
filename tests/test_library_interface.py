@@ -60,7 +60,8 @@ int main(void) {
 LAYOUTS
     return MOTION_POSITION != 0 || MOTION_VELOCITY != 1 || MOTION_OK != 0 || MOTION_INVALID_INPUT != 1
         || MOTION_TRAJECTORY_DURATION != 2 || MOTION_KEPT != 5
-        || MOTION_NO_MOTION != 6 || MOTION_UNBOUNDED != 7 || MOTION_LIMIT_RANGE != 8;
+        || MOTION_NO_MOTION != 6 || MOTION_UNBOUNDED != 7 || MOTION_LIMIT_RANGE != 8
+        || MOTION_FLOAT_SETTINGS != 9;
 }
 """
 SMALL_STACK = """
@@ -586,23 +587,21 @@ class CInterface(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "needs glibc's fesetround")
     def test_other_rounding_modes(self):
-        """The proofs take round to nearest. Another mode changes some answers in the last place, within the bounds."""
+        """The proofs take round to nearest. Under another mode every input is refused for that, also one that is wrong itself, and
+        nothing is written. Afterwards it gets its usual answer. Before spec/floating-point-settings.md these inputs were answered."""
         c = ctypes.CDLL(None)
         rng = random.Random(505)
-
-        class Rounding(model.Library):
-            def plan(self, case):
-                c.fesetround(self.mode)
-                try:
-                    return super().plan(case)
-                finally:
-                    c.fesetround(0)
-
-        library = Rounding(str(FOUND))
-        for library.mode in (0x400, 0x800, 0xc00):
+        written = bytes(motion._Trajectory(model.MARK, model.MARK, (ctypes.c_uint64 * 13)(*[model.MARK]*13), model.MARK, model.MARK))
+        for mode in (0x400, 0x800, 0xc00):
             for case in model.draw(rng, 200):
-                with self.subTest(case, mode=library.mode):
-                    model.check_case(library, case, rng)
+                with self.subTest(case, mode=mode):
+                    c.fesetround(mode)
+                    try:
+                        code, raw, _ = self.library.plan(case)
+                    finally:
+                        c.fesetround(0)
+                    self.assertEqual((code, bytes(raw)), (9, written))
+                    model.check_case(self.library, case, rng)
 
     @unittest.expectedFailure
     def test_a_call_that_gets_no_memory_returns(self):
@@ -664,6 +663,51 @@ class Header(unittest.TestCase):
     def test_a_thread_with_the_smallest_stack(self):
         with tempfile.TemporaryDirectory() as work:
             self.assertEqual(self.build(work, SMALL_STACK, "gcc", "-D_GNU_SOURCE", "-pthread").returncode, 0)
+
+
+class FloatSettings(unittest.TestCase):
+    """The library under another rounding mode. tests/float_settings.c has every function under every setting."""
+
+    def test_the_c_test_has_every_function(self):
+        tested = re.findall(r"^    T\((motion_\w+),", (ROOT/"tests"/"float_settings.c").read_text(), re.M)
+        headers = "".join(path.read_text() for path in sorted((ROOT/"include").glob("*.h")))
+        self.assertEqual(sorted(tested), sorted(re.findall(r"^uint32_t (motion_\w+)\(", headers, re.M)))
+        self.assertGreater(len(tested), 30)
+
+    def test_every_call_from_python_says_so(self):
+        ok = dict(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=1, j_max=1)
+        joints = [motion.Joint(**ok), motion.Joint(**{**ok, "target": (.5, 0, 0)})]
+        rest = dict(start=[0, 0], target=[1, 2], v_max=[1, 1], a_max=[1, 1], j_max=[1, 1])
+        move, moves = motion.plan(**ok), motion.plan_joints(joints)
+        one, several = motion.Controller(.001), motion.JointController(.001)
+        one.update(**ok)
+        several.update(joints)
+        calls = [lambda: motion.plan(**ok), lambda: motion.check(**ok), lambda: motion.stop((0, .5, 0), 1, 1, 1), lambda: motion.replan(move, 0, .001, **ok),
+                 lambda: move.sample(.1), lambda: move.jerk(.1), lambda: move.extrema(), lambda: move.first_time_at(.5),
+                 lambda: motion.plan_axes(**rest), lambda: motion.check_axes(**rest), lambda: motion.shortest_times(**rest),
+                 lambda: motion.plan_joints(joints), lambda: moves[0].sample(.1), lambda: motion.span(moves),
+                 lambda: motion.Controller(.001), lambda: one.update(**ok), lambda: one.update(min_duration=9, **ok), lambda: one.stop(1, 1, 1),
+                 lambda: one.set_cycle(.002), one.release,
+                 lambda: motion.JointController(.001), lambda: several.update(joints), lambda: several.stop([(1, 1, 1)] * 2),
+                 lambda: several.set_cycle(.002), several.release]
+        libm = ctypes.CDLL("libm.so.6")
+        before = bytes(one._raw), bytes(several._raw)
+        for mode in (0x400, 0x800, 0xc00):  # FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO on x86-64
+            for i, call in enumerate(calls):
+                with self.subTest(mode=hex(mode), call=i):
+                    error = None
+                    self.assertEqual(libm.fesetround(mode), 0)
+                    try:
+                        call()
+                    except motion.Error as caught:
+                        error = caught
+                    finally:
+                        kept = libm.fegetround()
+                        libm.fesetround(0)
+                    self.assertEqual((type(error), error and error.joint, kept), (motion.FloatSettings, None, mode))
+        self.assertEqual((bytes(one._raw), bytes(several._raw)), before)
+        for call in calls:
+            call()
 
 
 class Wrapper(unittest.TestCase):
