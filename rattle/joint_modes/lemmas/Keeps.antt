@@ -9,24 +9,25 @@ from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.motion.specs.Lemmas.Words use value-one
 from Rattle.group_motion.specs use is-placed, placed
-from Rattle.group_motion.specs.Lemmas.Raise use All-kept, arranged-kept, Drawn, Kept, most, Sped, top
+from Rattle.group_motion.specs.Lemmas.Raise use All-kept, arranged-kept, Drawn, Held as Held-one, Held-as, Kept, most, Sped, top
 from Rattle.shared_motion.types use sample-Shared
 use Rattle.shared_motion.specs as S
 from Rattle.motion.specs use
     value, Accelerates as Accelerates-own, Jerks, Scale, Size, Speeds as Speeds-own, Sampled, Wellformed, Zero, Holds-exact, Holds-target, Moved-on, At-place,
     exact, length-of, over, infinity, six-jj, a-limit, v-limit, j-limit, a-target, v-target, p-target
 from Rattle.motion.specs.Raise use Always, Safe-even
-from Rattle.motion.specs.Lemmas.Raise use a-even, loose-jerks, v-even
-from Rattle.motion.specs.Sides use Within-sides, sided
+from Rattle.motion.specs.Lemmas.Raise use a-even, larger-left, larger-right, loose-jerks, v-even
+from Rattle.group_motion.specs.Lemmas.Sided use Sided-kept
+from Rattle.motion.specs.Sides use Inside, Within-sides, a-low, a-most, a-room, a-sides, more, sided, v-low, v-most, v-room, v-sides
 from Rattle.motion.specs.Axes use Planned as PlannedAxes, Rows, Safe, alone
 from Rattle.motion.types use
     axes-Axis, input-Input, input-Control, input-Limits, input-State, Position, Velocity, sample-Trajectory
 from Rattle.multi_axis.specs use ProfileV
 from Rattle.joint_modes.specs use
-    Accelerates, AloneAs, Alone, Alones, All-keep, crowd, Fastest, Keeps, Keeps-as, Keeps-motion, Keeps-own, Keeps-shared, member, Motions, None-sided, owns, shares, Speeds, axis, dealt, fits, grouped, grouped-as, is-position,
+    Accelerates, AloneAs, Alone, Alones, All-keep, crowd, Fastest, Keeps, Keeps-as, Keeps-motion, Keeps-own, Keeps-shared, member, Motions, Rates-shared, Speeds-shared, owns, shares, Speeds, Unramped, axis, dealt, fits, grouped, grouped-as, is-position,
     members, on-line, quiet, resting, there, together, zero
 from Rattle.joint_modes.specs.Lemmas.Lists use crowd-in, crowd-out, dealt-in, dealt-out, members-in, members-out
-from Rattle.joint_modes.specs.Lemmas.Speed use Stored, Stored-all, apart, even-first, even-rest, fastest-target, is-zero, part, small-all, split, zero-float
+from Rattle.joint_modes.specs.Lemmas.Speed use Stored, Stored-all, apart, fastest-target, is-zero, part, small-all, split, zero-float
 from Rattle.joint_modes.types use joints-Joint, joints-Mode, joints-Plan, motion-Motion, Own, Shared, Time, IfNecessary, Line, Independent, Off
 from native.Rat use total, ≤_antisymm
 from reals.Rational.Rat use ℚ, leb, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -117,16 +118,17 @@ both-at i tr position h =
         (e.0, λ none. ((e.1 none).0, λ rest.
             subst (λ c. At-place c (value (to_bits out.p)) (p-target i)) (sym position) ((e.1 none).1 rest)))))
 
-parts : (a b c d e f : Bool) → (a && ((b && (c && (d && e))) && f)) ≡ true → (a ≡ true) × (d ≡ true) × (e ≡ true)
-parts a b c d e f h = grind_qf only h
+parts : (a b c d e f g h : Bool) → (a && ((b && (c && (d && e))) && (f && (g && not h)))) ≡ true → (a ≡ true) × (d ≡ true) × (e ≡ true) × (h ≡ false)
+parts a b c d e f g h r = grind_qf only r
 
 nothing : value (to_bits (from_bits 0)) ≡ 𝟘
 nothing = zero-// (2 ^ 1074)
 
-axis-keeps : (i : input-Input) (D : ℚ) (tr : sample-Trajectory) → Stored i.target.a → Stored i.target.v → sided i ≡ false → resting i ≡ true
+axis-keeps : (i : input-Input) (D : ℚ) (tr : sample-Trajectory) → Stored i.target.a → Stored i.target.v → resting i ≡ true
     → value tr.af ≡ 𝟘 → Safe D (axis i) tr → Keeps-own i tr
-axis-keeps i D tr fit-a fit-v even rest still (jp, acc, speed, jerk, _, _, _, holds, target, formed, timely) =
-    let q = parts _ _ _ _ _ _ rest in
+axis-keeps i D tr fit-a fit-v rest still (jp, acc, speed, jerk, _, _, _, holds, target, formed, timely) =
+    let q = parts _ _ _ _ _ _ _ _ rest in
+    let even = q.3 in
     let position = at-position i.control q.0 in
     let v-is : v-target i ≡ 𝟘 = zero-float _ fit-v (is-zero _ q.1) in
     let a-is : a-target i ≡ 𝟘 = zero-float _ fit-a (is-zero _ q.2) in
@@ -144,13 +146,13 @@ rests-all : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
 rests-all x y h = grind_qf only h
 
 in-group : (j : joints-Joint) (D : ℚ) (p : ProfileV) (tr : sample-Trajectory) → Stored j.input.target.a → Stored j.input.target.v
-    → sided j.input ≡ false → grouped j ≡ true → resting j.input ≡ true → Rows D [ axis j.input ] [ p ] [ tr ] → Keeps j (Own tr)
-in-group j D p tr fit-a fit-v even is rest ((row, safe), _) = at j.mode is
+    → grouped j ≡ true → resting j.input ≡ true → Rows D [ axis j.input ] [ p ] [ tr ] → Keeps j (Own tr)
+in-group j D p tr fit-a fit-v is rest ((row, safe), _) = at j.mode is
   where
     own : Keeps-own j.input tr
     own =
         let af-is : tr.af ≡ 0 = elim row.2 [ | inl z ↦ z.1.7 | inr z ↦ z.1.7 ] in
-        axis-keeps j.input D tr fit-a fit-v even rest (ap value af-is ∙ zero-// (2 ^ 1074)) safe
+        axis-keeps j.input D tr fit-a fit-v rest (ap value af-is ∙ zero-// (2 ^ 1074)) safe
 
     at : (m : joints-Mode) → grouped-as m j.input ≡ true → Keeps-as m j.input (Own tr)
     at Off h = absurd (false≢true h)
@@ -160,12 +162,12 @@ in-group j D p tr fit-a fit-v even is rest ((row, safe), _) = at j.mode is
     at IfNecessary h = own
 
 pub dealt-keep : (js : List joints-Joint) (line : Bool) (own : List motion-Motion) (moved : List sample-Trajectory) (ps : List ProfileV) (D : ℚ)
-    → Stored-all js → None-sided js → together line js ≡ true → Alones js own → Rows D (members js) ps moved
+    → Stored-all js → together line js ≡ true → Alones js own → Rows D (members js) ps moved
     → All-keep js (dealt js own (owns moved))
-dealt-keep [] line own moved ps D st e t h r = tt
-dealt-keep (j ∷ js) line [] moved ps D st e t h r = absurd h.lower
-dealt-keep (j ∷ js) line (Shared m ∷ own) moved ps D st e t h r = absurd h.lower
-dealt-keep (j ∷ js) line (Own tr ∷ own) moved ps D st e t h r =
+dealt-keep [] line own moved ps D st t h r = tt
+dealt-keep (j ∷ js) line [] moved ps D st t h r = absurd h.lower
+dealt-keep (j ∷ js) line (Shared m ∷ own) moved ps D st t h r = absurd h.lower
+dealt-keep (j ∷ js) line (Own tr ∷ own) moved ps D st t h r =
     let both = rests-all (cond (grouped j) (fits line j) true) (together line js) t in
     let others : together line js ≡ true = both.1 in
     elim (Bool-discrete (grouped j) true) [
@@ -174,12 +176,12 @@ dealt-keep (j ∷ js) line (Own tr ∷ own) moved ps D st e t h r =
         let rest : resting j.input ≡ true = rests (grouped j) (resting j.input) (cond line (on-line j) (not (on-line j))) in-it both.0 in
         subst (λ xs. All-keep (j ∷ js) xs)
           (sym (ap (λ ms. dealt (j ∷ js) (Own tr ∷ own) (owns ms)) s.4 ∙ dealt-in j js (Own tr) (Own s.1) own (owns s.3) in-it))
-          (in-group j D s.0 s.1 st.0.0 st.0.1 (even-first j js e in-it) in-it rest s.5, dealt-keep js line own s.3 s.2 D st.1 (even-rest j js e) others h.1 s.6)
+          (in-group j D s.0 s.1 st.0.0 st.0.1 in-it rest s.5, dealt-keep js line own s.3 s.2 D st.1 others h.1 s.6)
       | no not ↦
         let out : grouped j ≡ false = grind_qf only not in
         subst (λ xs. All-keep (j ∷ js) xs) (sym (dealt-out j js (Own tr) own (owns moved) out))
           (alone-keeps j tr st.0.0 st.0.1 h.0,
-           dealt-keep js line own moved ps D st.1 (even-rest j js e) others h.1 (subst (λ xs. Rows D xs ps moved) (members-out j js out) r))
+           dealt-keep js line own moved ps D st.1 others h.1 (subst (λ xs. Rows D xs ps moved) (members-out j js out) r))
     ]
 
 -- ---- A joint of a group in any state of motion
@@ -193,12 +195,29 @@ after m t t0 past =
     ap (λ b. cond b (S.begun m t) (S.going m t)) (leb_no t 𝟘 t0)
     ∙ ap (λ b. cond b held moving) (leb_yes (value m.t) t past)
 
+-- A speed that is held without an acceleration, or at the very end, is that of the target.
+held-speed : (i : input-Input) (m : sample-Shared) → value m.vf ≡ v-target i → (t : ℚ) → 𝟘 < t → Unramped (Shared m) t → value m.t ≤ t
+    → (S.exact m t).1 ≡ value m.den * value m.j * v-target i
+held-speed i m vf-is t t0 un past =
+    let τ = value m.j * (t - value m.t) in
+    let is : (S.exact m t).1 ≡ value m.den * value m.j * v-target i + value m.den * value m.af * τ =
+        ap (λ x. x.1) (after m t t0 past) ∙ ring (reify atom) (unfold alike in tt)
+        ∙ ap (λ v. value m.den * value m.j * v + value m.den * value m.af * τ) vf-is in
+    let none : value m.den * value m.af * τ ≡ 𝟘 = elim un [
+          | inl until ↦
+            let until' : 1 // 1 * t ≤ value m.t = subst (λ o. o * t ≤ value m.t) value-one until in
+            let same : t - value m.t ≡ 𝟘 = ≤_antisymm _ _ (lin until' (reify atom) (unfold follows in tt)) (lin past (reify atom) (unfold follows in tt)) in
+            ap (λ x. value m.den * value m.af * (value m.j * x)) same ∙ ring (reify atom) (unfold alike in tt)
+          | inr z ↦ ap (λ a. value m.den * a * τ) z ∙ ring (reify atom) (unfold alike in tt)
+        ] in
+    is ∙ ap (λ x. value m.den * value m.j * v-target i + x) none ∙ ring (reify atom) (unfold alike in tt)
+
 pub shared-keeps : (i : input-Input) (m : sample-Shared) → sided i ≡ false → Kept i m → Keeps-shared i m
 shared-keeps i m even (h, smooth) =
     (h.0, subst (Accelerates (Shared m)) (a-even i even) pulled, (λ at. let s = h.1 (positioned at) in
       let V0 = s.1 in
       (subst (Speeds (Shared m)) (v-even i even) (sped-on s), subst (λ r. 𝟘 ≤ r) (v-even i even) (lin V0 (reify atom) (unfold follows in tt)),
-       subst (Size (v-target i)) (v-even i even) s.2, (dr.3 (positioned at)).0, (dr.3 (positioned at)).1)), dr.0, dr.1, smooth)
+       subst (Size (v-target i)) (v-even i even) s.2, (dr.3 (positioned at)).0, (dr.3 (positioned at)).1)), dr.0, dr.1, smooth, λ uneven. absurd (false≢true (sym even ∙ uneven)))
   where
     dr : Drawn i m
     dr = h.2
@@ -228,28 +247,93 @@ shared-keeps i m even (h, smooth) =
     sped-on s t t0 un = elim (split (value m.t) t) [
       | inr early ↦ s.5 t t0 early
       | inl past ↦
-        let τ = value m.j * (t - value m.t) in
-        let is : (S.exact m t).1 ≡ value m.den * value m.j * v-target i + value m.den * value m.af * τ =
-            ap (λ x. x.1) (after m t t0 past) ∙ ring (reify atom) (unfold alike in tt)
-            ∙ ap (λ v. value m.den * value m.j * v + value m.den * value m.af * τ) dr.1 in
-        let none : value m.den * value m.af * τ ≡ 𝟘 = elim un [
-              | inl until ↦
-                let until' : 1 // 1 * t ≤ value m.t = subst (λ o. o * t ≤ value m.t) value-one until in
-                let same : t - value m.t ≡ 𝟘 = ≤_antisymm _ _ (lin until' (reify atom) (unfold follows in tt)) (lin past (reify atom) (unfold follows in tt)) in
-                ap (λ x. value m.den * value m.af * (value m.j * x)) same ∙ ring (reify atom) (unfold alike in tt)
-              | inr z ↦ ap (λ a. value m.den * a * τ) z ∙ ring (reify atom) (unfold alike in tt)
-            ] in
         let dj : 𝟘 ≤ value m.den * value m.j = lin (d0 ✕ j0) (reify atom) (unfold follows in tt) in
-        let end : (S.exact m t).1 ≡ value m.den * value m.j * v-target i =
-            is ∙ ap (λ x. value m.den * value m.j * v-target i + x) none ∙ ring (reify atom) (unfold alike in tt) in
+        let end = held-speed i m dr.1 t t0 un past in
         subst (λ x. Size x (value m.den * value m.j * most i)) (sym end) (scaled-size _ _ _ dj s.2)
       ]
 
-in-moving : (j : joints-Joint) (m : sample-Shared) → sided j.input ≡ false → grouped j ≡ true → Kept j.input m → Keeps j (Shared m)
-in-moving j m even in-it h = at j.mode in-it
+-- The same for limits that differ by direction: until the end by what the solver keeps, and from there on the target is held.
+sided-keeps : (i : input-Input) (m : sample-Shared) → sided i ≡ true → Sided-kept i m → Keeps-shared i m
+sided-keeps i m uneven h =
+    (h.0, pulled, (λ at. (sped, room0, size, ap (λ k. cond (eqb k 0) true (cond (eqb k 2) true (eqb k 4))) h.1, h.5)),
+     h.4, h.3, (λ four. let zero-is = h.1 in absurd (grind_qf only (zero-is, four))), λ _. ((h.6, rates), (h.7, speeds)))
+  where
+    d0 : 𝟘 ≤ value m.den
+    d0 = total _ _ h.0.9
+    j0 : 𝟘 ≤ value m.j
+    j0 = total _ _ h.0.8
+    dj : 𝟘 ≤ value m.den * value m.j
+    dj = lin (d0 ✕ j0) (reify atom) (unfold follows in tt)
+
+    -- Of the sizes of two limits, the larger.
+    aw : value (a-low i.limits) ≤ a-most i.limits
+    aw = larger-right (value (to_bits i.limits.a_max)) (value (a-low i.limits))
+    ah : value (to_bits i.limits.a_max) ≤ a-most i.limits
+    ah = larger-left (value (to_bits i.limits.a_max)) (value (a-low i.limits))
+    vw : value (v-low i.limits) ≤ v-most i.limits
+    vw = larger-right (value (to_bits i.limits.v_max)) (value (v-low i.limits))
+    vh : value (to_bits i.limits.v_max) ≤ v-most i.limits
+    vh = larger-left (value (to_bits i.limits.v_max)) (value (v-low i.limits))
+    a0 : 𝟘 ≤ a-most i.limits
+    a0 = lin (h.8.0 & h.8.1 & aw & ah) (reify atom) (unfold follows in tt)
+    v0 : 𝟘 ≤ v-most i.limits
+    v0 = lin (h.9.0 & h.9.1 & vw & vh) (reify atom) (unfold follows in tt)
+    a-is : a-most i.limits + more 2 (10 ^ 12) (a-most i.limits) ≡ a-room i
+    a-is = sym (ap (λ b. cond b (a-most i.limits + more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) uneven)
+    v-is : v-most i.limits + more 2 (10 ^ 11) (v-most i.limits) ≡ v-room i
+    v-is = sym (ap (λ b. cond b (v-most i.limits + more 2 (10 ^ 11) (v-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))) uneven)
+
+    rates : Rates-shared m (a-sides i.limits).0 (a-sides i.limits).1
+    rates t t0 = elim (split (value m.t) t) [
+      | inr early ↦ (h.10 t t0 early).0
+      | inl past ↦
+        let is : (S.exact m t).0 ≡ value m.den * a-target i =
+            ap (λ x. x.0) (after m t t0 past) ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ a. value m.den * a) h.4 in
+        subst (λ x. Inside x (value m.den * (a-sides i.limits).0) (value m.den * (a-sides i.limits).1)) (sym is)
+          (lin (d0 ✕ h.8.0 & d0 ✕ a0) (reify atom) (unfold follows in tt), lin (d0 ✕ h.8.1 & d0 ✕ a0) (reify atom) (unfold follows in tt))
+      ]
+
+    speeds : Speeds-shared m (v-sides i.limits).0 (v-sides i.limits).1
+    speeds t t0 un = elim (split (value m.t) t) [
+      | inr early ↦ (h.10 t t0 early).1
+      | inl past ↦
+        subst (λ x. Inside x (value m.den * value m.j * (v-sides i.limits).0) (value m.den * value m.j * (v-sides i.limits).1))
+          (sym (held-speed i m h.3 t t0 un past))
+          (lin (dj ✕ h.9.0 & dj ✕ v0) (reify atom) (unfold follows in tt), lin (dj ✕ h.9.1 & dj ✕ v0) (reify atom) (unfold follows in tt))
+      ]
+
+    pulled : Accelerates (Shared m) (a-room i)
+    pulled t t0 =
+        let k = rates t t0 in
+        subst (λ r. Size (S.exact m t).0 (value m.den * r)) a-is
+          (lin (k.0 & d0 ✕ aw) (reify atom) (unfold follows in tt), lin (k.1 & d0 ✕ ah) (reify atom) (unfold follows in tt))
+
+    sped : Speeds (Shared m) (v-room i)
+    sped t t0 un =
+        let k = speeds t t0 un in
+        subst (λ r. Size (S.exact m t).1 (value m.den * value m.j * r)) v-is
+          (lin (k.0 & dj ✕ vw) (reify atom) (unfold follows in tt), lin (k.1 & dj ✕ vh) (reify atom) (unfold follows in tt))
+
+    room0 : 𝟘 ≤ v-room i
+    room0 = subst (λ r. 𝟘 ≤ r) v-is (lin v0 (reify atom) (unfold follows in tt))
+
+    size : Size (v-target i) (v-room i)
+    size = subst (Size (v-target i)) v-is (lin (h.9.0 & vw & v0) (reify atom) (unfold follows in tt), lin (h.9.1 & vh & v0) (reify atom) (unfold follows in tt))
+
+held-keeps : (i : input-Input) (m : sample-Shared) → Held-one i m → Keeps-shared i m
+held-keeps i m h = pick (sided i) refl
+  where
+    whole : (b : Bool) → sided i ≡ b → Held-as b i m
+    whole b e = subst (λ c. Held-as c i m) e h
+    pick : (b : Bool) → sided i ≡ b → Keeps-shared i m
+    pick true uneven = sided-keeps i m uneven (whole true uneven)
+    pick false even = shared-keeps i m even (whole false even)
+
+in-moving : (j : joints-Joint) (m : sample-Shared) → grouped j ≡ true → Held-one j.input m → Keeps j (Shared m)
+in-moving j m in-it h = at j.mode in-it
   where
     own : Keeps-shared j.input m
-    own = shared-keeps j.input m even h
+    own = held-keeps j.input m h
 
     at : (o : joints-Mode) → grouped-as o j.input ≡ true → Keeps-as o j.input (Shared m)
     at Off h = absurd (false≢true h)
@@ -259,29 +343,29 @@ in-moving j m even in-it h = at j.mode in-it
     at IfNecessary h = own
 
 pub moving-keep : (js : List joints-Joint) (own : List motion-Motion) (gs : List sample-Shared)
-    → Stored-all js → None-sided js → Alones js own → All-kept (crowd js) gs → All-keep js (dealt js own (shares gs))
-moving-keep [] own gs st e h k = tt
-moving-keep (j ∷ js) [] gs st e h k = absurd h.lower
-moving-keep (j ∷ js) (Shared m ∷ own) gs st e h k = absurd h.lower
-moving-keep (j ∷ js) (Own tr ∷ own) gs st e h k =
+    → Stored-all js → Alones js own → All-kept (crowd js) gs → All-keep js (dealt js own (shares gs))
+moving-keep [] own gs st h k = tt
+moving-keep (j ∷ js) [] gs st h k = absurd h.lower
+moving-keep (j ∷ js) (Shared m ∷ own) gs st h k = absurd h.lower
+moving-keep (j ∷ js) (Own tr ∷ own) gs st h k =
     elim (Bool-discrete (grouped j) true) [
       | yes in-it ↦
         let s = part (member j) (crowd js) gs (subst (λ xs. All-kept xs gs) (crowd-in j js in-it) k) in
         subst (λ xs. All-keep (j ∷ js) xs)
           (sym (ap (λ x. dealt (j ∷ js) (Own tr ∷ own) (shares x)) s.2 ∙ dealt-in j js (Own tr) (Shared s.0) own (shares s.1) in-it))
-          (in-moving j s.0 (even-first j js e in-it) in-it s.3, moving-keep js own s.1 st.1 (even-rest j js e) h.1 s.4)
+          (in-moving j s.0 in-it s.3, moving-keep js own s.1 st.1 h.1 s.4)
       | no not ↦
         let out : grouped j ≡ false = grind_qf only not in
         subst (λ xs. All-keep (j ∷ js) xs) (sym (dealt-out j js (Own tr) own (shares gs) out))
-          (alone-keeps j tr st.0.0 st.0.1 h.0, moving-keep js own gs st.1 (even-rest j js e) h.1 (subst (λ xs. All-kept xs gs) (crowd-out j js out) k))
+          (alone-keeps j tr st.0.0 st.0.1 h.0, moving-keep js own gs st.1 h.1 (subst (λ xs. All-kept xs gs) (crowd-out j js out) k))
     ]
 
 pub motions-keep : (js : List joints-Joint) (pace : _) (p : joints-Plan) → Stored-all js → Motions js pace p → All-keep js p.motions
 motions-keep js pace p fits (inl h) = alones-keep js p.motions fits h.2
-motions-keep js pace p fits (inr (own, h, _, inl (_, (line, t, (moved, (qs, ps, D, _, _, _, rows, _), _, is))), e)) =
-    subst (λ xs. All-keep js xs) (sym is) (dealt-keep js line own moved ps D fits e t h rows)
-motions-keep js pace p fits (inr (own, h, _, inr (_, (g, arranged, _, is)), e)) =
-    subst (λ xs. All-keep js xs) (sym is) (moving-keep js own g.motions fits e h (arranged-kept (crowd js) pace g (small-all js fits) arranged))
+motions-keep js pace p fits (inr (own, h, _, inl (_, (line, t, (moved, (qs, ps, D, _, _, _, rows, _), _, is))))) =
+    subst (λ xs. All-keep js xs) (sym is) (dealt-keep js line own moved ps D fits t h rows)
+motions-keep js pace p fits (inr (own, h, _, inr (_, (g, arranged, _, is)))) =
+    subst (λ xs. All-keep js xs) (sym is) (moving-keep js own g.motions fits h (arranged-kept (crowd js) pace g (small-all js fits) arranged))
 
 -- What a motion keeps for its request reads nothing of the current state.
 anywhere : (i : input-Input) (s : input-State) (tr : sample-Trajectory) → Always i tr

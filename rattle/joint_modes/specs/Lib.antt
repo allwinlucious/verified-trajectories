@@ -15,7 +15,7 @@ from Rattle.motion.specs use
     value, Finite, Zero, Size, Scale, State3, Timely, Wellformed, Holds, exact, length-of, one, infinity, over, six-jj, a-limit, v-limit, v-target,
     a-target, p-target, p-start, v-start, moment, At-place, Fit-target, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
     SampledCycle as SampledCycleOwn, Lasts as LastsOwn, extended, frozen
-from Rattle.motion.specs.Sides use Directed, Inside, a-room, sided, v-low, v-room
+from Rattle.motion.specs.Sides use Directed, Inside, Positive, a-room, a-sides, sided, v-low, v-room, v-sides
 from Rattle.motion.specs.Raise use Always, Planned as Solved, Safe
 from Rattle.group_motion.specs use Unasked
 from Rattle.group_motion.specs.Raise use Arranged, Unarranged
@@ -149,9 +149,9 @@ abbrev pub members : List joints-Joint → List axes-Axis
 members [] = []
 members (j ∷ js) = cond (grouped j) [ axis j.input ] [] ++ members js
 
--- From rest to rest in position control, with a jerk limit, and no limit that is infinite or zero.
+-- From rest to rest in position control, with a jerk limit, and no limit that is infinite, zero or another one in the other direction.
 abbrev pub resting : input-Input → Bool
-resting i = is-position i.control && (quiet i && (not (eqb (to_bits i.limits.j_max) infinity) && not (extended i)))
+resting i = is-position i.control && (quiet i && (not (eqb (to_bits i.limits.j_max) infinity) && (not (extended i) && not (sided i))))
 
 abbrev pub is-line : joints-Mode → Bool
 is-line Line = true
@@ -288,25 +288,6 @@ free (Cycles c) = false
 abbrev pub lonely : List joints-Joint → group-Pace → Bool
 lonely js pace = eqb (length (members js)) 0 || (free pace && eqb (length (members js)) 1)
 
--- Joint n arrives with others and has a limit that differs by direction.
-abbrev pub Sided-at : List joints-Joint → ℕ → Type 0
-Sided-at js n = (j : joints-Joint) × (get_elem? js n ≡ Some j) × (grouped j ≡ true) × (sided j.input ≡ true)
-
-abbrev pub None-sided : List joints-Joint → Type 0
-None-sided js = (n : ℕ) → ¬ (Sided-at js n)
-
-abbrev pub Sided-first : List joints-Joint → ℕ → Type 0
-Sided-first js n = Sided-at js n × ((k : ℕ) → k < n → ¬ (Sided-at js k))
-
-abbrev pub First-sided : List joints-Joint → Option ℕ → Type 0
-First-sided js None = None-sided js
-First-sided js (Some n) = Sided-first js n
-
--- Joints that arrive together have the same limits in both directions: with others such a request is invalid, and the first such joint is named.
-abbrev pub Sided-group : List joints-Joint → joints-Error → Option ℕ → Type 0
-Sided-group js e None = ⊥
-Sided-group js e (Some n) = (e ≡ InvalidInput) × Sided-first js n
-
 -- plan_axes answers for the group: the shortest duration from rest to rest, all on the line or all off it.
 abbrev pub rests : List joints-Joint → group-Pace → Bool
 rests js pace = free pace && (together true js || together false js)
@@ -332,8 +313,7 @@ Motions js pace p =
     ◌⊎◌ {1, 1} (Lonely js pace p)
       ((own : List motion-Motion) × Alones js own × (lonely js pace ≡ false)
        × ◌⊎◌ {1, 1} ((free pace ≡ true) × ((line : Bool) × (together line js ≡ true) × Rested js own line p))
-           ((rests js pace ≡ false) × Travelled js own pace p)
-       × None-sided js)
+           ((rests js pace ≡ false) × Travelled js own pace p))
 
 -- The group is refused for the reason e, about the joint n of all joints if there is one.
 abbrev pub Unplanned : List joints-Joint → group-Pace → line-Error → Option ℕ → Type 1
@@ -380,7 +360,7 @@ Group-refused js pace e n =
 -- only that no answer was found. Without a joint it is about the list or the group as a whole.
 abbrev pub Stuck : List joints-Joint → group-Pace → joints-Error → Option ℕ → Type 1
 Stuck js pace e n =
-    ◌⊎◌ {1, 1} (Lift ((js ≡ []) × (e ≡ InvalidInput) × (n ≡ None))) (◌⊎◌ {1, 1} (Fails js e n) (◌⊎◌ {1, 1} (Group-refused js pace e n) (Lift ((lonely js pace ≡ false) × Sided-group js e n))))
+    ◌⊎◌ {1, 1} (Lift ((js ≡ []) × (e ≡ InvalidInput) × (n ≡ None))) (◌⊎◌ {1, 1} (Fails js e n) (Group-refused js pace e n))
 
 abbrev pub Moved : List joints-Joint → group-Pace → Result joints-Plan joints-Fault → Type 1
 Moved js pace (Ok p) = Motions js pace p
@@ -521,8 +501,22 @@ Keeps-own i tr =
          × (Zero (to_bits i.target.a) ⊎ Target-within i))
     × Directed i tr
 
+-- The bounds of a motion in a group in each direction, as `Rates-in` and `Speeds-in` of a motion of its own.
+abbrev pub Rates-shared : sample-Shared → ℚ → ℚ → Type 0
+Rates-shared m l h = (t : ℚ) → Q0 ≺ t → Inside (S.exact m t).0 (value m.den ⊠ l) (value m.den ⊠ h)
+
+abbrev pub Speeds-shared : sample-Shared → ℚ → ℚ → Type 0
+Speeds-shared m l h =
+    (t : ℚ) → Q0 ≺ t → Unramped (Shared m) t → Inside (S.exact m t).1 (value m.den ⊠ value m.j ⊠ l) (value m.den ⊠ value m.j ⊠ h)
+
+abbrev pub Sides-shared : input-Input → sample-Shared → Type 0
+Sides-shared i m =
+    (Positive (a-sides i.limits) × Rates-shared m (a-sides i.limits).0 (a-sides i.limits).1)
+    × (Positive (v-sides i.limits) × Speeds-shared m (v-sides i.limits).0 (v-sides i.limits).1)
+
 -- What a motion in a group keeps, for the same request: the limits of `plan` from the first instant on, the speed limit until the end or as
--- long as nothing accelerates it, and its own target, which is held from the end on. Its speed jumps only without both other limits.
+-- long as nothing accelerates it, and its own target, which is held from the end on. Its speed jumps only without both other limits. Limits that differ by direction
+-- hold each by itself, as for `plan`.
 abbrev pub Keeps-shared : input-Input → sample-Shared → Type 0
 Keeps-shared i m =
     S.Formed m × Accelerates (Shared m) (a-room i)
@@ -531,6 +525,7 @@ Keeps-shared i m =
          × (S.has-target m ≡ true) × (value m.pf ≡ p-target i))
     × (value m.af ≡ a-target i) × (value m.vf ≡ v-target i)
     × (m.kind ≡ 4 → (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity))
+    × (sided i ≡ true → Sides-shared i m)
 
 abbrev pub Keeps-motion : input-Input → motion-Motion → Type 0
 Keeps-motion i (Own tr) = Keeps-own i tr

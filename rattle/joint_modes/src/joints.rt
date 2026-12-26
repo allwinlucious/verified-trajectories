@@ -125,22 +125,8 @@ pub fn grouped(joint: &Joint) -> bool
     }
 }
 
-/// The first joint of the group whose limits differ by direction: such joints do not arrive together.
-#[total]
-pub fn first_sided(joints: &[Joint]) -> Option<usize>
-    ensures { specs.First-sided joints.now result }
-{
-    let mut i = 0;
-    while i < joints.len() {
-        if grouped(&joints[i]) && sided(&joints[i].input) {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
-}
-
-// Whether plan_axes takes the joint: from rest to rest in position control, with a jerk limit, and no limit infinite or zero.
+// Whether plan_axes takes the joint: from rest to rest in position control, with a jerk limit, and no limit infinite, zero or another
+// one in the other direction.
 #[total]
 fn resting(input: &Input) -> bool
     ensures { result ≡ specs.resting input.now }
@@ -150,7 +136,7 @@ fn resting(input: &Input) -> bool
         Control::Velocity => false,
     };
     position && zero(input.current.v) && zero(input.current.a) && zero(input.target.v) && zero(input.target.a)
-        && (input.limits.j_max.to_bits() != INFINITY && !extended(input))
+        && (input.limits.j_max.to_bits() != INFINITY && (!extended(input) && !sided(input)))
 }
 
 // Whether the joint has to stay on the line.
@@ -504,9 +490,6 @@ pub fn motions<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
     let count = members(joints).len();
     if count == 0 || (free(pace) && count == 1) {
         return Ok(Plan { cycles: 0, motions: own });
-    }
-    if let Some(i) = first_sided(joints) {
-        return Err(Fault { error: Error::InvalidInput, joint: Some(i) });
     }
     if free(pace) {
         if all_fit(joints, true) {
