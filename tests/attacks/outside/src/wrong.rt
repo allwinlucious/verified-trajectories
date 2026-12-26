@@ -2,11 +2,12 @@
 
 use motion::input::{Control, Error, Input, Limits, State};
 use outside::back::shed;
-use outside::landing::settle;
-use outside::parts::{Lead, Motion, none};
+use outside::along::along;
+use outside::landing::{end, settle};
+use outside::parts::{Lead, Motion, formed, led, none};
 use outside::plan::{back, outside, plan, stood};
 use outside::replan::{Held, replan};
-use ramps::input::{finite, limit};
+use ramps::input::{finite, limit, within};
 use ramps::nat::{at_most, decode};
 
 ghost { from Rattle.outside.specs use Planned, Replanned };
@@ -230,5 +231,38 @@ fn has_no_acceleration_to_go_on_with() {
         assert!(matches!(back(&input), Ok(r) if r.1.a.to_bits() == 0));
     } else {
         assert!(false);
+    }
+}
+
+/// The state after the way back `lead`, with any speed and acceleration that the limits allow.
+#[total]
+pub fn anywhere(input: &Input, lead: &Lead, v: u64, a: u64) -> Option<State>
+    ensures { specs.Loose input.now lead.now v a result }
+{
+    if !formed(lead) {
+        return None;
+    }
+    let e = match end(&led(lead)) {
+        Some(e) => e,
+        None => return None,
+    };
+    if !(limit(input.limits.v_max.to_bits()) && within(v, input.limits.v_max.to_bits())
+        && limit(input.limits.a_max.to_bits()) && within(a, input.limits.a_max.to_bits())) {
+        return None;
+    }
+    Some(State { p: f64::from_bits(e.0), v: f64::from_bits(v), a: f64::from_bits(a) })
+}
+
+#[test]
+fn goes_on_backwards() {
+    // The way back ends at 1 m/s, and the main part would start at -1 m/s.
+    let input = past_the_speed();
+    match plan(&input) {
+        Ok(m) => {
+            let back = (-1.0f64).to_bits();
+            assert!(m.lead.kind == 1 && matches!(anywhere(&input, &m.lead, back, 0), Some(s) if s.v == -1.0));
+            assert!(along(&input, &m.lead, back, 0).is_none());
+        }
+        Err(_) => assert!(false),
     }
 }
