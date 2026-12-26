@@ -1,0 +1,285 @@
+-- Limits that differ by direction: "Limits for each direction" in spec/library-and-online-loop.md.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, Ok, Result, eqb, false, leb, ltb, max, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌||◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use
+    value, served, usual, zero?, sign-bit, infinity, mag, flag, Finite, Limit, Holds, Unramped, Sampled, Lasting, Ends-a, Ends-v, Ends-p, unity, atleast-one, over, exact,
+    j-limit, p-target, v-target, a-target
+from Rattle.motion.types use
+    input-Control, Position, Velocity, input-Input, input-Limits, input-State, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
+from Rattle.position_jerk_directional.specs use AnswerBetween, FindsBetween, Words
+from Rattle.position_jerk_directional.types use check-Error as pd-Error, InvalidInput as DBad, TrajectoryDuration as DLong
+from Rattle.velocity_state.specs use Directional, DirectionalExact, KeptIn
+from Rattle.velocity_state.types use check-Error as vs-Error, InvalidInput as SBad, TrajectoryDuration as SLong
+from RattleFloats.Ieee use Float
+from reals.Rational.Rat use ℚ, ◌//◌, leb as leq, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, not
+
+-- ---- Which limits differ.
+
+-- The word lo of a lower limit asks for the same as the upper limit hi: it is a zero, or the word of -hi.
+abbrev pub matches : ℕ → ℕ → Bool
+matches hi lo = zero? lo || (ltb hi sign-bit && eqb lo (hi + sign-bit))
+
+abbrev pub even : input-Limits → Bool
+even l = matches (to_bits l.v_max) (to_bits l.v_min) && matches (to_bits l.a_max) (to_bits l.a_min)
+
+abbrev pub sided-at : input-Control → input-Limits → Bool
+sided-at Position l = not (even l)
+sided-at Velocity l = not (matches (to_bits l.a_max) (to_bits l.a_min))
+
+-- A limit that is read differs by direction.
+abbrev pub sided : input-Input → Bool
+sided i = sided-at i.control i.limits
+
+-- The size of the lower limit, as a word. For a number that is positive, which is no lower limit, it is 0.
+abbrev pub low : ℕ → ℕ → ℕ
+low hi lo = cond (zero? lo) hi (lo - sign-bit)
+
+abbrev pub v-low : input-Limits → ℕ
+v-low l = low (to_bits l.v_max) (to_bits l.v_min)
+
+abbrev pub a-low : input-Limits → ℕ
+a-low l = low (to_bits l.a_max) (to_bits l.a_min)
+
+-- ---- The limits that apply.
+
+-- The limit a (a size) that applies to a state of the size x: x itself where that is past a by at most 10⁻¹² of m, the larger of the two
+-- limits, and else a.
+abbrev pub eased : ℕ → ℕ → ℕ → ℕ
+eased x a m =
+    cond (leb x a) a
+      (cond (leq (value x ⊠ (1000000000000 // (2 ^ 0))) (value a ⊠ (1000000000000 // (2 ^ 0)) ⊞ value m)) x a)
+
+-- The two sizes for the state x: only the limit on its side is raised.
+abbrev pub upper : ℕ → ℕ → ℕ → ℕ
+upper x h m = cond (ltb x sign-bit) (eased x h m) h
+
+abbrev pub lower : ℕ → ℕ → ℕ → ℕ
+lower x l m = cond (ltb x sign-bit) l (eased (x - sign-bit) l m)
+
+-- 2j times the speed that is left when the acceleration is taken away.
+abbrev pub left : ℕ → ℕ → ℕ → ℚ
+left v0 a0 j = (2 // (2 ^ 0)) ⊠ value j ⊠ value v0 ⊞ value a0 ⊠ mag (value a0)
+
+-- The number t / y is past the limit cur that applies, and past the given one a by at most 10⁻¹² of m.
+abbrev pub Past : ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
+Past t y a m cur =
+    (value cur ⊠ y ≺ t)
+    × (t ⊠ (1000000000000 // (2 ^ 0)) ≼ y ⊠ (value a ⊠ (1000000000000 // (2 ^ 0)) ⊞ value m))
+
+-- Then r is that number, rounded up, and else r is cur.
+abbrev pub Cleared : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Type 0
+Cleared t y a m cur r =
+    (Past t y a m cur × (r < sign-bit) × (0 < r) × (t ≼ value r ⊠ y) × (value (r - 1) ⊠ y ≺ t))
+    ⊎ ((¬ (Past t y a m cur)) × (r ≡ cur))
+
+-- The sizes of the lower and of the upper speed limit that apply.
+abbrev pub Speeds-under : input-Input → ℕ × ℕ → Type 0
+Speeds-under i s =
+    let h = to_bits i.limits.v_max in
+    let l = v-low i.limits in
+    let m = max h l in
+    let v0 = to_bits i.current.v in
+    let y = (2 // (2 ^ 0)) ⊠ value (to_bits i.limits.j_max) in
+    let t = left v0 (to_bits i.current.a) (to_bits i.limits.j_max) in
+    Cleared (qneg t) y l m (lower v0 l m) s.0 × Cleared t y h m (upper v0 h m) s.1
+
+-- The same for the acceleration.
+abbrev pub rates : input-Input → ℕ × ℕ
+rates i =
+    let h = to_bits i.limits.a_max in
+    let l = a-low i.limits in
+    let a0 = to_bits i.current.a in
+    (lower a0 l (max h l), upper a0 h (max h l))
+
+-- ---- What is asked.
+
+-- The size of a lower and an upper limit in [1e-6, 1e9), and a jerk limit there: none of them is infinite or zero.
+abbrev pub Ranging : input-Input → Type 0
+Ranging i = Limit (to_bits i.limits.a_max) × Limit (a-low i.limits) × Limit (to_bits i.limits.j_max)
+
+abbrev pub Ranged : input-Input → Type 0
+Ranged i = Limit (to_bits i.limits.v_max) × Limit (v-low i.limits) × Ranging i
+
+-- A finite number in [-l, h].
+abbrev pub Among : ℕ → ℕ → ℕ → Type 0
+Among x l h = (qneg (value l) ≼ value x) × (value x ≼ value h) × Finite x
+
+abbrev pub Aimed : input-Input → Type 0
+Aimed i =
+    Among (to_bits i.target.v) (v-low i.limits) (to_bits i.limits.v_max)
+    × Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max)
+
+-- What a stop asks of the speed limits: one for both directions that `plan` serves, or two in their ranges.
+abbrev pub Speed-allowed : input-Limits → Type 0
+Speed-allowed l =
+    cond (matches (to_bits l.v_max) (to_bits l.v_min)) (served (to_bits l.v_max) ≡ true) (Limit (to_bits l.v_max) × Limit (v-low l))
+
+-- The limits that apply to the state x are limits, and x is within them.
+abbrev pub Nearly : ℕ → ℕ → ℕ → Type 0
+Nearly x l h =
+    let least = lower x l (max h l) in
+    let most = upper x h (max h l) in
+    Limit least × Limit most × Among x least most
+
+-- The acceleration b, or -b if `mirrored`, can be taken away from the speed u within the speed limits that apply, which are limits.
+abbrev pub Stoppable : input-Input → ℕ → ℕ → Bool → Type 0
+Stoppable i u b mirrored =
+    let y = (2 // (2 ^ 0)) ⊠ value (to_bits i.limits.j_max) in
+    let change = value b ⊠ mag (value b) in
+    let t = y ⊠ value u ⊞ cond mirrored (qneg change) change in
+    (s : ℕ × ℕ) × Speeds-under i s × Limit s.0 × Limit s.1 × (qneg (y ⊠ value s.0) ≼ t) × (t ≼ y ⊠ value s.1)
+
+-- Which of two limits a reason names.
+abbrev pub blamed : Float → Float → Bool → Float
+blamed hi lo differ = cond (differ && usual (to_bits hi)) lo hi
+
+-- What position control asks before it calls the solver. The start is looked at by itself, or the rounding of the speed that is left without its
+-- acceleration could let one in that is past the limit by more.
+abbrev pub Fair : input-Input → Type 0
+Fair i = Aimed i × Nearly (to_bits i.current.v) (v-low i.limits) (to_bits i.limits.v_max)
+
+-- ---- What `plan` answers.
+
+abbrev pub Between-sides : input-Input → ℕ × ℕ → ℕ × ℕ → Result (Bool × Words) pd-Error → Type 1
+Between-sides i s r w =
+    AnswerBetween (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a)
+        (s.0 + sign-bit) s.1 (r.0 + sign-bit) r.1 (to_bits i.limits.j_max) w
+    × FindsBetween (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a)
+        (s.0 + sign-bit) s.1 (r.0 + sign-bit) r.1 (to_bits i.limits.j_max) w
+
+abbrev pub PositionSided : input-Input → Result sample-Trajectory input-Error → Type 1
+PositionSided i (Ok tr) =
+    Ranged i × Fair i
+    × ((s : ℕ × ℕ) × Speeds-under i s
+       × ((down : Bool) × (p : ℕ) × (z : ℕ) × (h : ℕ) × (k : ℕ) × (c : ℕ) × Between-sides i s (rates i) (Ok (down, (p, z, h, k, c)))
+          × Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.p) (to_bits i.target.v)
+              (to_bits i.target.a) (to_bits i.limits.j_max) 0 p z h k c))
+PositionSided i (Err InvalidInput) =
+    ◌⊎◌ {1, 1} (Lift (¬ (Ranged i × Fair i)))
+        (Ranged i × Fair i × ((s : ℕ × ℕ) × Speeds-under i s × Between-sides i s (rates i) (Err DBad)))
+PositionSided i (Err TrajectoryDuration) =
+    Ranged i × Fair i × ((s : ℕ × ℕ) × Speeds-under i s × Between-sides i s (rates i) (Err DLong))
+PositionSided i (Err _) = Lift ⊥
+
+abbrev pub Turned-sides : input-Input → Result (ℕ × ℕ × ℕ × Bool) vs-Error → Type 1
+Turned-sides i r =
+    let n = (rates i).0 + sign-bit in
+    Directional (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) n (rates i).1 (to_bits i.limits.j_max) r
+    × DirectionalExact (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) n (rates i).1 (to_bits i.limits.j_max) r
+    × KeptIn (to_bits i.current.a) (n - sign-bit) (rates i).1 (to_bits i.limits.j_max) r
+
+abbrev pub VelocityAsked : input-Input → Type 0
+VelocityAsked i =
+    Finite (to_bits i.current.p) × Ranging i × Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max)
+
+abbrev pub VelocitySided : input-Input → Result sample-Trajectory input-Error → Type 1
+VelocitySided i (Ok tr) =
+    VelocityAsked i
+    × ((r : ℕ) × (h : ℕ) × (s : ℕ) × (down : Bool) × Turned-sides i (Ok (r, h, s, down))
+       × Holds tr 1 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a)
+           (to_bits i.limits.j_max) 0 r h s 0 0)
+VelocitySided i (Err InvalidInput) = ◌⊎◌ {1, 1} (Lift (¬ (VelocityAsked i))) (Turned-sides i (Err SBad))
+VelocitySided i (Err TrajectoryDuration) = VelocityAsked i × Turned-sides i (Err SLong)
+VelocitySided i (Err _) = Lift ⊥
+
+abbrev pub Sided-at : input-Control → input-Input → Result sample-Trajectory input-Error → Type 1
+Sided-at Position i r = PositionSided i r
+Sided-at Velocity i r = VelocitySided i r
+
+-- The answer to an input whose limits differ by direction.
+abbrev pub Sided : input-Input → Result sample-Trajectory input-Error → Type 1
+Sided i r = Sided-at i.control i r
+
+-- ---- What the motion keeps to.
+
+-- The larger of the two limits.
+abbrev pub larger : ℚ → ℚ → ℚ
+larger x y = cond (leq x y) y x
+
+abbrev pub v-most : input-Limits → ℚ
+v-most l = larger (value (to_bits l.v_max)) (value (v-low l))
+
+abbrev pub a-most : input-Limits → ℚ
+a-most l = larger (value (to_bits l.a_max)) (value (a-low l))
+
+abbrev pub more : ℕ → ℕ → ℚ → ℚ
+more n d x = x ⊠ (n // d)
+
+-- The bounds on |a| and |v| that every motion keeps to, with their room.
+abbrev pub a-room : input-Input → ℚ
+a-room i = cond (sided i) (a-most i.limits ⊞ more 2 (10 ^ 12) (a-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))
+
+abbrev pub v-room : input-Input → ℚ
+v-room i = cond (sided i) (v-most i.limits ⊞ more 2 (10 ^ 11) (v-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))
+
+-- x is in [-l, h].
+abbrev pub Inside : ℚ → ℚ → ℚ → Type 0
+Inside x l h = (qneg l ≼ x) × (x ≼ h)
+
+-- At every time t ≥ 0, and in every sample.
+abbrev pub Rates-in : sample-Trajectory → ℚ → ℚ → Type 0
+Rates-in tr l h =
+    ((t : ℚ) → Q0 ≼ t → Inside (exact tr t).0 l h)
+    × ((t : Float) (out : input-State) → Sampled tr t (Ok out) → Inside (value (to_bits out.a)) l h)
+
+-- The same for the speed, at every unramped time.
+abbrev pub Speeds-in : sample-Trajectory → ℚ → ℚ → Type 0
+Speeds-in tr l h =
+    ((t : ℚ) → Q0 ≼ t → Unramped tr t → Inside (exact tr t).1 (value tr.j ⊠ l) (value tr.j ⊠ h))
+    × ((t : Float) (out : input-State) → Sampled tr t (Ok out) → Unramped tr (value (to_bits t)) → Inside (value (to_bits out.v)) l h)
+
+-- The pace of a row of position_jerk_directional, over the rationals, where u is one over the jerk limit: the speeds at its ends, and
+-- every change of its speed on the way without sign. Its allowances are parts of it.
+abbrev pub pace-of : (v0 vf b f P Z H K C u : ℚ) → ℚ
+pace-of v0 vf b f P Z H K C u =
+    let small = 1 // (2 ^ 1022) in
+    let whole = (P ⊟ b) ⊞ H ⊞ (P ⊞ Z) ⊞ C ⊞ K ⊞ (Z ⊞ f) in
+    mag v0 ⊞ mag vf
+    ⊞ u ⊠ (mag P ⊠ (P ⊞ H) ⊞ mag Z ⊠ (Z ⊞ K) ⊞ (1 // 2) ⊠ (f ⊠ mag f ⊟ b ⊠ mag b)
+           ⊞ (2 // 1) ⊠ (small ⊠ (mag P ⊞ mag Z ⊞ whole ⊞ small)))
+
+abbrev pub facing : sample-Trajectory → ℕ → ℚ
+facing tr w = cond (eqb tr.flip 1) (qneg (value w)) (value w)
+
+abbrev pub row-pace : sample-Trajectory → ℚ → ℚ
+row-pace tr u =
+    pace-of (value tr.v0) (value tr.vf) (facing tr tr.a0) (facing tr tr.af) (value tr.w0) (value tr.w1) (value tr.w2) (value tr.w3) (value tr.w4) u
+
+abbrev pub part : ℚ → ℚ
+part x = (1 // (2 ^ 41)) ⊠ x
+
+-- Position control: the acceleration keeps to the limits that apply with no room, and the speed up to a 2⁻⁴¹ of the pace. So do the ends.
+abbrev pub Row-keeps : input-Input → sample-Trajectory → Type 0
+Row-keeps i tr =
+    (s : ℕ × ℕ) × Speeds-under i s
+    × Rates-in tr (value (rates i).0) (value (rates i).1) × Ends-a tr (a-target i) Q0
+    × ((u : ℚ) → j-limit i ⊠ u ≡ unity
+       → Speeds-in tr (value s.0 ⊞ part (row-pace tr u)) (value s.1 ⊞ part (row-pace tr u))
+         × Ends-v tr (v-target i) (part (row-pace tr u))
+         × Lasting tr (λ T. Ends-p tr (p-target i) (part (row-pace tr u) ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u))))
+
+-- Velocity control: each limit that applies holds up to 2⁻⁵¹ of it, and the allowances at the end are those of the larger one.
+abbrev pub Turn-keeps : input-Input → sample-Trajectory → Type 0
+Turn-keeps i tr =
+    let n = value (rates i).0 in
+    let p = value (rates i).1 in
+    let w = value (max (rates i).0 (rates i).1) in
+    Rates-in tr (n ⊞ more 1 (2 ^ 51) n) (p ⊞ more 1 (2 ^ 51) p)
+    × Ends-a tr (a-target i) (w ⊠ (1 // (2 ^ 51)))
+    × Lasting tr (λ T. Ends-v tr (v-target i) ((4 // (2 ^ 52)) ⊠ (w ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one w))
+
+abbrev pub Route-keeps : input-Control → input-Input → sample-Trajectory → Type 0
+Route-keeps Position i tr = (tr.row ≡ 3) × Row-keeps i tr
+Route-keeps Velocity i tr = (tr.row ≡ 1) × Turn-keeps i tr
+
+-- Each limit by itself, with a part of the larger of the two as its room, and what the solver keeps to.
+abbrev pub Within-sides : input-Input → sample-Trajectory → Type 0
+Within-sides i tr =
+    let l = i.limits in
+    Rates-in tr (value (a-low l) ⊞ more 2 (10 ^ 12) (a-most l)) (value (to_bits l.a_max) ⊞ more 2 (10 ^ 12) (a-most l))
+    × (i.control ≡ Position
+       → Speeds-in tr (value (v-low l) ⊞ more 2 (10 ^ 11) (v-most l)) (value (to_bits l.v_max) ⊞ more 2 (10 ^ 11) (v-most l)))
+    × Route-keeps i.control i tr

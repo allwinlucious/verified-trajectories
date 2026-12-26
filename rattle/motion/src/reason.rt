@@ -9,8 +9,9 @@ use crate::axes::{Axis, near};
 use crate::extended::{extended, frozen, served, speeding};
 use crate::input::{Control, Input};
 use crate::plan::{INFINITY, near as close, relaxed, settled, zero};
+use crate::sides::{self, sided};
 
-ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, Checked, Checks, First, Holds, Keeps, Keeping, Moderate, Raised, Settles, Escapes, HoldsAt, HoldsOpen, about, named, number, unlimited };
+ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, HoldsSided, Checked, Checks, First, Holds, HoldsEven, Keeps, Keeping, Moderate, Raised, Settles, Escapes, HoldsAt, HoldsOpen, about, named, number, unlimited };
 ghost { from Rattle.motion.specs use Speeding };
 ghost { from Rattle.motion.types use Position };
 ghost { from Rattle.position_jerk_general.specs use Turns };
@@ -215,7 +216,7 @@ fn escapes(input: &Input, r: u64, u: u64, b: u64, mirrored: bool) -> bool
     requires { Speeding input.now r }
     requires asked {
         (input.now.control ≡ Position) × (specs.extended input.now ≡ true) × (specs.frozen input.now ≡ false)
-        × Before (Holds input.now) 19
+        × Before (HoldsEven input.now) 19
     }
     ensures { result ≡ true → Escapes input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)) }
     ensures back {
@@ -232,7 +233,7 @@ fn escapes(input: &Input, r: u64, u: u64, b: u64, mirrored: bool) -> bool
 fn holds_open(input: &Input, speed: u64, rule: Rule) -> bool
     requires { Speeding input.now speed }
     requires later { 6 < number rule }
-    requires asked { (specs.extended input.now ≡ true) × Before (Holds input.now) (number rule) }
+    requires asked { (specs.extended input.now ≡ true) × Before (HoldsEven input.now) (number rule) }
     ensures { result ≡ true → HoldsOpen input.now.control (unlimited input.now) input.now rule }
     ensures back { result ≡ false → ¬ (HoldsOpen input.now.control (unlimited input.now) input.now rule) }
 {
@@ -265,14 +266,49 @@ fn holds_open(input: &Input, speed: u64, rule: Rule) -> bool
     }
 }
 
+// The same under limits that differ by direction.
+#[total]
+fn holds_sided(input: &Input, rule: Rule) -> bool
+    requires { Before (HoldsSided input.now.control input.now) (number rule) }
+    ensures { result ≡ true → HoldsSided input.now.control input.now rule }
+    ensures back { result ≡ false → ¬ (HoldsSided input.now.control input.now rule) }
+{
+    let placed = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    match rule {
+        Rule::Control | Rule::Line | Rule::Joints | Rule::Distance | Rule::TargetNotHeld => true,
+        Rule::SpeedLimit => !placed || sides::speed_ranged(&input.limits),
+        Rule::AccelerationLimit => sides::rate_ranged(&input.limits),
+        Rule::JerkLimit => limit(input.limits.j_max.to_bits()),
+        Rule::CurrentPosition => finite(input.current.p.to_bits()),
+        Rule::CurrentVelocity => finite(v0),
+        Rule::CurrentAcceleration => finite(a0),
+        Rule::TargetPosition => !placed || finite(input.target.p.to_bits()),
+        Rule::TargetVelocity => finite(vf),
+        Rule::TargetAcceleration => finite(af),
+        Rule::TargetPastSpeed => !placed || sides::speed_kept(vf, &input.limits),
+        Rule::TargetPastAcceleration => sides::rate_kept(af, &input.limits),
+        Rule::CurrentPastSpeed => !placed || sides::speed_near(v0, &input.limits),
+        Rule::CurrentPastAcceleration => sides::rate_near(a0, &input.limits),
+        Rule::NoStop => !placed || sides::stoppable(input, v0, a0, false),
+        Rule::TargetUnreachable => !placed || sides::stoppable(input, vf, af, true),
+    }
+}
+
 // Whether any input keeps to the rule, given that it keeps to every rule before it.
 #[total]
 fn holds(input: &Input, special: bool, speed: u64, rule: Rule) -> bool
-    requires { Before (Holds input.now) (number rule) }
+    requires { Before (HoldsEven input.now) (number rule) }
     requires which { special ≡ specs.extended input.now }
     requires raised { cond special (Speeding input.now speed) (Raised input.now speed) }
-    ensures { result ≡ true → Holds input.now rule }
-    ensures back { result ≡ false → ¬ (Holds input.now rule) }
+    ensures { result ≡ true → HoldsEven input.now rule }
+    ensures back { result ≡ false → ¬ (HoldsEven input.now rule) }
 {
     match rule {
         Rule::Control | Rule::Line | Rule::Joints => true,
@@ -292,8 +328,8 @@ fn named_value(input: &Input, rule: Rule) -> f64
     ensures { result ≡ named input.now rule }
 {
     match rule {
-        Rule::SpeedLimit => input.limits.v_max,
-        Rule::AccelerationLimit => input.limits.a_max,
+        Rule::SpeedLimit => sides::blamed(input.limits.v_max, input.limits.v_min, sided(input)),
+        Rule::AccelerationLimit => sides::blamed(input.limits.a_max, input.limits.a_min, sided(input)),
         Rule::JerkLimit => input.limits.j_max,
         Rule::CurrentPosition => input.current.p,
         Rule::CurrentVelocity | Rule::CurrentPastSpeed | Rule::NoStop => input.current.v,
@@ -305,10 +341,26 @@ fn named_value(input: &Input, rule: Rule) -> f64
     }
 }
 
-// The first rule that the input breaks.
+// The first rule that an input whose limits differ by direction breaks.
+#[total]
+fn broken_sided(input: &Input) -> Option<Rule>
+    ensures { First (HoldsSided input.now.control input.now) result }
+{
+    let mut k: u32 = 1;
+    while k <= 20 {
+        let rule = rule_at(k);
+        if !holds_sided(input, rule) {
+            return Some(rule);
+        }
+        k += 1;
+    }
+    None
+}
+
+// The first rule that an input whose limits are the same in both directions breaks.
 #[total]
 fn broken(input: &Input) -> Option<Rule>
-    ensures { First (Holds input.now) result }
+    ensures { First (HoldsEven input.now) result }
 {
     let special = extended(input);
     let speed = if special { speeding(input) } else { applying(input) };
@@ -331,7 +383,8 @@ pub fn check<level l>(input: &Input) -> Option<Reason>
     ensures checked { Checked input.now result }
     ensures agrees { Agrees input.now result }
 {
-    match broken(input) {
+    let found = if sided(input) { broken_sided(input) } else { broken(input) };
+    match found {
         None => None,
         Some(rule) => Some(Reason { rule, joint: 0, value: named_value(input, rule) }),
     }
@@ -347,8 +400,8 @@ fn holds_axis(axis: &Axis, rule: Rule) -> bool
     let start = axis.start.to_bits();
     let target = axis.target.to_bits();
     match rule {
-        Rule::SpeedLimit => limit(axis.limits.v_max.to_bits()),
-        Rule::AccelerationLimit => limit(axis.limits.a_max.to_bits()),
+        Rule::SpeedLimit => limit(axis.limits.v_max.to_bits()) && sides::matches(axis.limits.v_max.to_bits(), axis.limits.v_min.to_bits()),
+        Rule::AccelerationLimit => limit(axis.limits.a_max.to_bits()) && sides::matches(axis.limits.a_max.to_bits(), axis.limits.a_min.to_bits()),
         Rule::JerkLimit => limit(axis.limits.j_max.to_bits()),
         Rule::CurrentPosition => finite(start),
         Rule::TargetPosition => finite(target),
@@ -363,8 +416,8 @@ fn named_axis(axis: &Axis, rule: Rule) -> f64
     ensures { result ≡ about axis.now rule }
 {
     match rule {
-        Rule::SpeedLimit => axis.limits.v_max,
-        Rule::AccelerationLimit => axis.limits.a_max,
+        Rule::SpeedLimit => sides::blamed(axis.limits.v_max, axis.limits.v_min, true),
+        Rule::AccelerationLimit => sides::blamed(axis.limits.a_max, axis.limits.a_min, true),
         Rule::JerkLimit => axis.limits.j_max,
         Rule::CurrentPosition => axis.start,
         Rule::TargetPosition => axis.target,

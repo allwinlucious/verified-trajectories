@@ -10,10 +10,12 @@ use crate::extended::{extended_counted, opened, served_counted};
 use crate::input::{Control, Error, Input, Limits, State};
 use crate::plan::{INFINITY, velocity_jerk_counted, velocity_plain, velocity_swept_counted, zero};
 use crate::sample::Trajectory;
+use crate::sides::{self, even, sided};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use Zero };
-ghost { from Rattle.motion.specs.Stop use Carried, Counted, Halts, Inside, Ordinary, Stops, Takes, halt as halted };
+ghost { from Rattle.motion.specs.Stop use Carried, Counted, Halts, Inside, Ordinary, Stops, Stops-even as Stops_even, Halts-even as Halts_even, Halts-sided as Halts_sided, Stops-sided as Stops_sided, Takes, halt as halted };
+ghost { from Rattle.motion.specs.Sides use even as even_as };
 ghost { from Rattle.motion.types use Velocity };
 
 /// The input that asks for rest: velocity control to velocity 0 and acceleration 0.
@@ -81,17 +83,37 @@ fn slowing<level l>(input: &Input, tried: &mut u64, work: &mut u64) -> Result<Tr
     }
 }
 
-/// The same stop as `stop`, and how many words its searches tried, added to `tried`: at most 279, and 837 with an
-/// infinite or a zero acceleration limit, or a zero jerk limit. Only a stop from an
-/// acceleration that is not 0, from a state outside the limits, runs any search. `work` gets the steps of all the exact numbers, at
-/// most 3,186,081, and at most 1,857,203 without a search; with one of those limits no clause bounds them. An answer by search has tried two words or more (`tries`), and each word
-/// tried costs a step or more (`least`), so a program that loses both counts does not meet the clauses.
+// The stop under limits that differ by direction. Within them it is the fastest one that keeps to all of them, and from any other state the
+// fastest change to rest in velocity control, as with one limit.
 #[total]
-pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
+fn halting<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
+    requires { even_as limits.now ≡ false }
     requires room { tried.old ≤ 1000 }
-    ensures stops { Stops state.now limits.now result }
-    ensures safe { Halts state.now limits.now result }
+    ensures stops { Stops_sided state.now limits.now result }
+    ensures safe { elim result [ Ok tr ↦ Halts_sided state.now limits.now tr | Err e ↦ ⊤ ] }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+{
+    let input = halt(state, limits);
+    if !sides::speed_ranged(limits) || !sides::ranging(&input, work) || !finite(state.p.to_bits()) {
+        return Err(Error::InvalidInput);
+    }
+    match sides::stopped(state, limits, tried, work) {
+        Ok(tr) => Ok(tr),
+        Err(Error::InvalidInput) => if sided(&input) { sides::turned(&input, tried, work) } else { slowing(&input, tried, work) },
+        Err(e) => Err(e),
+    }
+}
+
+// The stop under limits that are the same in both directions.
+#[total]
+fn stop_even<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { even_as limits.now ≡ true }
+    requires room { tried.old ≤ 1000 }
+    ensures stops { Stops_even state.now limits.now result }
+    ensures safe { elim result [ Ok tr ↦ Halts_even state.now limits.now tr | Err e ↦ ⊤ ] }
     ensures steps { tried.new ≤ tried.old + 837 }
     ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
     ensures counted { Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old }
@@ -116,17 +138,41 @@ pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64, wo
     slowing(&input, tried, work)
 }
 
+/// The same stop as `stop`, and how many words its searches tried, added to `tried`: at most 279, and 837 with an
+/// infinite or a zero acceleration limit, or a zero jerk limit. Only a stop from an
+/// acceleration that is not 0, from a state outside the limits, runs any search. `work` gets the steps of all the exact numbers, at
+/// most 3,186,081, and at most 1,857,203 without a search; with one of those limits, or with limits that differ by direction, no clause bounds them. An answer by search has tried two words or more (`tries`), and each word
+/// tried costs a step or more (`least`), so a program that loses both counts does not meet the clauses.
+#[total]
+pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires room { tried.old ≤ 1000 }
+    ensures stops { Stops state.now limits.now result }
+    ensures safe { Halts state.now limits.now result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures none { even_as limits.now ≡ true → Inside state.now limits.now → tried.new ≡ tried.old }
+    ensures counted { Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old }
+    ensures single { Ordinary limits.now → tried.new ≤ tried.old + 279 }
+    ensures work { Ordinary limits.now → work.new ≤ work.old + 3186081 }
+    ensures searchless { Ordinary limits.now → Counted state.now limits.now → work.new ≤ work.old + 1857203 }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures tries { (q : _) → Ordinary limits.now → result ≡ Ok q → Counted state.now limits.now ⊎ (tried.old + 2 ≤ tried.new) }
+{
+    if even(limits) { stop_even(state, limits, tried, work) } else { halting(state, limits, tried, work) }
+}
+
 /// The fastest stop from a state under the limits, as a trajectory to sample. From a state within the
 /// limits it stays within them exactly and is the fastest; from any other state the acceleration
 /// limit still holds as `plan` keeps it, and the speed is not bounded. Every limit has to be one that `plan` serves,
 /// `v_max` too. With an infinite or a zero limit the answer is that of `plan`: no stop if the speed cannot change, and no
-/// fastest one if neither the acceleration nor the jerk is limited.
+/// fastest one if neither the acceleration nor the jerk is limited. With limits that differ by direction, each in its range, a stop from
+/// within them stays within them, and every other start is as with one limit.
 #[total]
 pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
-    ensures only { (r : _) → Stops state.now limits.now r → r ≡ result }
+    ensures only { even_as limits.now ≡ true → (r : _) → Stops state.now limits.now r → r ≡ result }
 {
     let mut tried = 0;
     let mut work = 0;

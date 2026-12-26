@@ -11,11 +11,13 @@ use crate::extended::{extended, frozen, opened};
 use crate::input::{Control, Error, Input};
 use crate::raise::{goes, raised, roomy, starts};
 use crate::sample::{Trajectory, probe};
+use crate::sides::{self, sided};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probes };
 
-ghost { from Rattle.motion.specs.Raise use Planned, Safe };
+ghost { from Rattle.motion.specs.Raise use Planned, Planned-even as Planned_even, Safe };
+ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 
 pub(crate) const INFINITY: u64 = 9218868437227405312;
 const ONE: u64 = 4607182418800017408;
@@ -405,11 +407,23 @@ fn position_rest<level l>(input: &Input, m: u64, down: bool) -> Result<Trajector
 /// and ends on the target (`Safe` in specs/Raise.antt). Where a start in motion misses a limit by its rounding, so that a target in
 /// motion could only be reached by a detour, the limits are raised by a hair, no further than it takes, a relative 2^-42 at most.
 /// Nothing is raised with a limit of zero, with a finite `v_max` above 999999999 in position control, or from a start that passes
-/// a limit by more than about 2.3e-13 of it, the speed that is left without the acceleration included.
+/// a limit by more than about 2.3e-13 of it, the speed that is left without the acceleration included. Nor is it under limits that differ
+/// by direction, for which `sides` has the solvers.
 #[total]
 pub fn plan<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures planned { Planned input.now result }
+    ensures safe { Safe input.now result }
+{
+    if sided(input) { sides::plan(input) } else { plan_even(input) }
+}
+
+// `plan` for limits that are the same in both directions.
+#[total]
+fn plan_even<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { sided_as input.now ≡ false }
+    ensures planned { Planned_even input.now result }
     ensures safe { Safe input.now result }
 {
     let found = direct(input);

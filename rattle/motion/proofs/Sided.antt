@@ -1,0 +1,1102 @@
+-- Limits that differ by direction: what the two solvers promise, carried to the motion that `sample` reads. Nothing here cites a goal.
+from RattleGenerated.Prelude use Bool, List, Ok, max, ℕ, ⊤, [], ◌∷◌, ◌+◌, ◌%◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use
+    value, mag, over, flag, atleast-one, enter, Limit, v-start, sign, sign-bit, signed, first, last, jerking, still, joined, cruising, full, six-jj, unity, velocity_row, length-of,
+    Accelerates, Ends-a, Ends-p, Ends-v, Finite, Holds, Holds-exact, Holds-target, Jerks, Lasting, Phase, Size, Speeds, State3, Timely, Toward, Sampled, Scale,
+    Unramped, a-target, j-limit, p-target, v-target, advance, initial, reached, target, exact
+from Rattle.motion.specs.Sides use Inside, Rates-in, Speeds-in, pace-of, part, row-pace
+from Rattle.motion.types use sample-Trajectory, input-Input, input-State, input-Control, Position, Velocity
+from Rattle.motion.specs.Lemmas.Facts use which, of_path, leb_no, leb_yes
+from Rattle.motion.specs.Lemmas.Rounding use cancel, read-word, toward-within, word-bits
+from Rattle.motion.specs.Lemmas.Words use either, mono, negated, nonneg, strict
+from Rattle.motion.crate.proofs.Bound use total-bound
+from Rattle.motion.crate.proofs.Finish use holds-exact, holds-target
+from Rattle.motion.crate.proofs.Follows use after-is, follow-in, state-of, Boxed, Match, Result-in
+from Rattle.motion.crate.proofs.General use
+    Total, abs-real, along-map, codes, flag-is, flip-is, flip-of, none-size, same, signed-is, signed-size, size-of, words-finite
+from Rattle.motion.crate.proofs.Path use Along, Jerky, Lengths, at-row, exact-inside, idle-full, idle-jerky, idle-lengths, idle-run, jerks, stills, timely, length-is, one, one-pos, phases, run, sum, timely-by
+from Rattle.motion.crate.proofs.Plain use Fit
+from Rattle.motion.crate.proofs.Reals use down-to, radd, rface, rmax, rmul, rneg, rsub
+from Rattle.position_jerk_general.specs.Contract use longest, signed as flipped
+from Rattle.position_jerk_general.specs.Motion use Accurate
+from Rattle.position_jerk_general.specs use scale
+use Rattle.position_jerk_directional.specs as D
+use Rattle.velocity_state.specs as V
+from Rattle.motion.crate.proofs.Jerk use acc-miss, knots, limit-pos, ramp-first, speed-miss
+from Rattle.motion.crate.proofs.Knots use none-unit, scale-size, signed-size as turned-size, unit, way
+use Rattle.position_jerk_directional.specs.Contract as DC
+use Rattle.position_jerk_directional.specs.Motion as In
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use of_abs_le, rat_mono, rat_reflects
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use inv-pos, leb→≤, mul-inv_of_pos, total, ≤_antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, neg, abs, ½, ◌-◌ as ◌⊖◌, ◌+◌ as ◌⊕◌, ◌*◌ as ◌⊗◌, ◌≤◌ as ◌≤ᵣ◌
+from reals.Rational.Rat use ℚ, inv, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- Bounds that differ by direction, along the phases and in every sample.
+
+-- Rounding toward zero does not leave [-l, h].
+toward-in : (w : ℕ) (y q l h : ℚ) → Toward w y q → Q0 ≺ y → Q0 ≼ l → Q0 ≼ h → Inside q (y ⊠ l) (y ⊠ h) → Inside (value w) l h
+toward-in w y q l h to pos l0 h0 b =
+    let y0 : Q0 ≼ y = total y Q0 pos in
+    elim (read-word w y q to).0 [
+      | inl up ↦
+        let s = toward-within w y q h to pos (lin (up.0 & y0 ✕ h0) (reify atom) unfold follows in tt, b.1) in
+        let m0 : Q0 ≼ value to.0 = nonneg to.0 (let small = to.1 in omega only small) in
+        (lin (up.1 & m0 & l0) (reify atom) unfold follows in tt, s.1)
+      | inr down ↦
+        let s = toward-within w y q l to pos (b.0, lin (down.0 & y0 ✕ l0) (reify atom) unfold follows in tt) in
+        let m0 : Q0 ≼ value to.0 = nonneg to.0 (let small = to.1 in omega only small) in
+        (s.0, lin (down.1 & m0 & h0) (reify atom) unfold follows in tt)
+    ]
+
+pub rates-of : (tr : sample-Trajectory) (l h : ℚ) → Q0 ≼ l → Q0 ≼ h → ((t : ℚ) → Q0 ≼ t → Inside (exact tr t).0 l h) → Rates-in tr l h
+rates-of tr l h l0 h0 all =
+    (all, λ t out s.
+        let given = s.2 in
+        let b = all (value (to_bits t)) s.0.1 in
+        let toward : Toward given.2 (1 // (2 ^ 0)) (exact tr (value (to_bits t))).0 = given.5 in
+        let fits : Inside (exact tr (value (to_bits t))).0 (one ⊠ l) (one ⊠ h) =
+            (lin b.0 (reify atom) unfold follows in tt, lin b.1 (reify atom) unfold follows in tt) in
+        let found = toward-in given.2 one _ l h toward one-pos l0 h0 fits in
+        let bits : to_bits out.a ≡ given.2 = ap to_bits given.8 ∙ word-bits given.2 (read-word given.2 one _ toward).1 in
+        subst (λ z. Inside z l h) (sym (ap value bits)) found)
+
+pub speeds-of : (tr : sample-Trajectory) (l h : ℚ) → Q0 ≼ l → Q0 ≼ h
+    → ((t : ℚ) → Q0 ≼ t → Unramped tr t → Inside (exact tr t).1 (value tr.j ⊠ l) (value tr.j ⊠ h)) → Speeds-in tr l h
+speeds-of tr l h l0 h0 all =
+    (all, λ t out s still.
+        let given = s.2 in
+        let b = all (value (to_bits t)) s.0.1 still in
+        let toward : Toward given.1 (value tr.j) (exact tr (value (to_bits t))).1 = given.4 in
+        let found = toward-in given.1 (value tr.j) _ l h toward s.1 l0 h0 b in
+        let bits : to_bits out.v ≡ given.1 = ap to_bits given.7 ∙ word-bits given.1 (read-word given.1 (value tr.j) _ toward).1 in
+        subst (λ z. Inside z l h) (sym (ap value bits)) found)
+
+pub accelerations-in : (tr : sample-Trajectory) (l h : ℚ) → Scale tr → Q0 ≼ l → Q0 ≼ h
+    → Along (λ s. Inside s.0 l h) (phases tr) (initial tr) → Inside (value tr.a0) l h → Inside (value tr.af) l h → Rates-in tr l h
+accelerations-in tr l h scale l0 h0 along start end =
+    rates-of tr l h l0 h0 λ t later.
+        let j0 : Q0 ≼ value tr.j = total _ Q0 scale in
+        let σ0 : Q0 ≼ value tr.j ⊠ t = lin (j0 ✕ later) (reify atom) unfold follows in tt in
+        exact-inside (λ s. Inside s.0 l h) tr t σ0 along start λ x _ _.
+            let same : (advance Q0 x (target tr (run (phases tr) (initial tr)))).0 ≡ value tr.af = ring (reify atom) (unfold alike in tt) in
+            subst (λ a. Inside a l h) (sym same) end
+
+-- x in [-l, h], multiplied by j.
+pub scaled-in : (j x l h : ℚ) → Q0 ≼ j → Inside x l h → Inside (j ⊠ x) (j ⊠ l) (j ⊠ h)
+scaled-in j x l h j0 b =
+    let low : Q0 ≼ x ⊞ l = lin b.0 (reify atom) unfold follows in tt in
+    let high : Q0 ≼ h ⊟ x = lin b.1 (reify atom) unfold follows in tt in
+    (lin (j0 ✕ low) (reify atom) unfold follows in tt, lin (j0 ✕ high) (reify atom) unfold follows in tt)
+
+pub velocities-in : (tr : sample-Trajectory) (l h : ℚ) → Scale tr → Q0 ≼ l → Q0 ≼ h
+    → Along (λ s. Inside s.1 (value tr.j ⊠ l) (value tr.j ⊠ h)) (phases tr) (initial tr)
+    → Inside (value tr.v0) l h → Inside (value tr.vf) l h → Speeds-in tr l h
+velocities-in tr l h scale l0 h0 along start end =
+    speeds-of tr l h l0 h0 λ t later still.
+        let j = value tr.j in
+        let j0 : Q0 ≼ j = total _ Q0 scale in
+        let σ0 : Q0 ≼ j ⊠ t = lin (j0 ✕ later) (reify atom) unfold follows in tt in
+        exact-inside (λ s. Inside s.1 (j ⊠ l) (j ⊠ h)) tr t σ0 along (scaled-in j _ l h j0 start) λ x some rest.
+            let moved : (advance Q0 x (target tr (run (phases tr) (initial tr)))).1 ≡ j ⊠ value tr.vf ⊞ value tr.af ⊠ x =
+                ring (reify atom) (unfold alike in tt) in
+            let none : value tr.af ⊠ x ≡ Q0 =
+                elim still [
+                  | inl within ↦
+                    let short : j ⊠ t ≼ sum (phases tr) = subst (λ z. j ⊠ t ≼ z) (length-is tr) within in
+                    let zero : x ≡ Q0 = ≤_antisymm _ _ (lin (rest & short) (reify atom) unfold follows in tt) some in
+                    ap (λ y. value tr.af ⊠ y) zero ∙ ring (reify atom) (unfold alike in tt)
+                  | inr flat ↦ ap (λ y. y ⊠ x) flat ∙ ring (reify atom) (unfold alike in tt)
+                ] in
+            let same : (advance Q0 x (target tr (run (phases tr) (initial tr)))).1 ≡ j ⊠ value tr.vf =
+                moved ∙ ap (λ y. j ⊠ value tr.vf ⊞ y) none ∙ ring (reify atom) (unfold alike in tt) in
+            subst (λ w. Inside w (j ⊠ l) (j ⊠ h)) (sym same) (scaled-in j _ l h j0 end)
+
+inside-wider : (x l h l' h' : ℚ) → Inside x l h → l ≼ l' → h ≼ h' → Inside x l' h'
+inside-wider x l h l' h' b le he = (lin (b.0 & le) (reify atom) unfold follows in tt, lin (b.1 & he) (reify atom) unfold follows in tt)
+
+pub wider-rates : (tr : sample-Trajectory) (l h l' h' : ℚ) → Rates-in tr l h → l ≼ l' → h ≼ h' → Rates-in tr l' h'
+wider-rates tr l h l' h' b le he =
+    ((λ t later. inside-wider _ l h l' h' (b.0 t later) le he), (λ t out s. inside-wider _ l h l' h' (b.1 t out s) le he))
+
+pub wider-speeds-in : (tr : sample-Trajectory) (l h l' h' : ℚ) → Scale tr → Speeds-in tr l h → l ≼ l' → h ≼ h' → Speeds-in tr l' h'
+wider-speeds-in tr l h l' h' scale b le he =
+    let j0 : Q0 ≼ value tr.j = total _ Q0 scale in
+    let gl : Q0 ≼ l' ⊟ l = lin le (reify atom) unfold follows in tt in
+    let gh : Q0 ≼ h' ⊟ h = lin he (reify atom) unfold follows in tt in
+    ((λ t later still.
+        inside-wider _ _ _ _ _ (b.0 t later still) (lin (j0 ✕ gl) (reify atom) unfold follows in tt) (lin (j0 ✕ gh) (reify atom) unfold follows in tt)),
+     (λ t out s still. inside-wider _ l h l' h' (b.1 t out s still) le he))
+
+-- The larger bound holds in both directions.
+pub both-rates : (tr : sample-Trajectory) (l h m : ℚ) → Rates-in tr l h → l ≼ m → h ≼ m → Accelerates tr m
+both-rates tr l h m b le he = wider-rates tr l h m m b le he
+
+pub both-speeds : (tr : sample-Trajectory) (l h m : ℚ) → Scale tr → Speeds-in tr l h → l ≼ m → h ≼ m → Speeds tr m
+both-speeds tr l h m scale b le he =
+    let w = wider-speeds-in tr l h m m scale b le he in
+    ((λ t later still. w.0 t later still), w.1)
+
+-- ---- Velocity control, row 1: velocity_state's phases r, h, s.
+
+-- A phase of constant jerk stays between its two ends.
+segment-in : (a k l len n p : ℚ) → Q0 ≼ l → l ≼ len → Inside a n p → Inside (a ⊞ k ⊠ len) n p → Inside (a ⊞ k ⊠ l) n p
+segment-in a k l len n p low high start end =
+    let gap : Q0 ≼ len ⊟ l = lin high (reify atom) unfold follows in tt in
+    elim (which (leb Q0 k)) [
+      | inl yes' ↦
+        let up : Q0 ≼ k = leb→≤ Q0 k (of_path (leb Q0 k) yes') in
+        (lin (start.0 & up ✕ low) (reify atom) unfold follows in tt, lin (end.1 & up ✕ gap) (reify atom) unfold follows in tt)
+      | inr no' ↦
+        let down : Q0 ≼ qneg k = lin (total Q0 k (λ back. false≢true (sym no' ∙ leb_yes Q0 k back))) (reify atom) unfold follows in tt in
+        (lin (end.0 & down ✕ gap) (reify atom) unfold follows in tt, lin (start.1 & down ✕ low) (reify atom) unfold follows in tt)
+    ]
+
+abbrev Knots-in : List Phase → State3 → ℚ → ℚ → Type 0
+Knots-in [] s n p = ⊤
+Knots-in (q ∷ ps) s n p = Inside (full q s).0 n p × Knots-in ps (full q s) n p
+
+along-in : (ps : List Phase) (s : State3) (n p : ℚ) → Jerky ps → Inside s.0 n p → Knots-in ps s n p → Along (λ x. Inside x.0 n p) ps s
+along-in [] s n p _ _ _ = tt
+along-in (q ∷ ps) s n p jerky start knots =
+    let unset : (l : ℚ) → (advance (sign q.3) l (enter q s)).0 ≡ s.0 ⊞ sign q.3 ⊠ l =
+        λ l.
+            let a : cond q.1 q.2 s.0 ≡ s.0 = ap (λ b. cond b q.2 s.0) jerky.0 in
+            ap (λ x. x ⊞ sign q.3 ⊠ l) a in
+    let end : Inside (s.0 ⊞ sign q.3 ⊠ q.0) n p = subst (λ x. Inside x n p) (unset q.0) knots.0 in
+    (λ l low high. subst (λ x. Inside x n p) (sym (unset l)) (segment-in s.0 (sign q.3) l q.0 n p low high start end),
+     along-in ps (full q s) n p jerky.3 knots.0 knots.1)
+
+idle-in : (c : ℕ) (s : State3) (n p : ℚ) → Inside s.0 n p → Knots-in (stills c) s n p
+idle-in zero s n p h = tt
+idle-in (suc c) s n p h =
+    let here : Inside (full still s).0 n p = subst (λ x. Inside x.0 n p) (sym (idle-full s)) h in
+    (here, idle-in c (full still s) n p here)
+
+-- Seen in the direction of the first ramp, an acceleration that is not past the limit there and not below another one in the range is in the range.
+turned-in : (down : Bool) (x : ℚ) (n p : ℕ) (e : ℚ) → Q0 ≼ e → Q0 ≼ value n → Q0 ≼ value p
+    → qneg (value (V.floor down n p) ⊞ value (V.floor down n p) ⊠ e) ≼ x → x ≼ value (V.cap down n p)
+    → Inside (way down ⊠ x) (value n ⊞ value n ⊠ e) (value p ⊞ value p ⊠ e)
+turned-in std.Bool.false x n p e e0 n0 p0 low high =
+    (lin low (reify atom) unfold follows in tt, lin (high & p0 ✕ e0) (reify atom) unfold follows in tt)
+turned-in std.Bool.true x n p e e0 n0 p0 low high =
+    (lin (high & n0 ✕ e0) (reify atom) unfold follows in tt, lin low (reify atom) unfold follows in tt)
+
+-- The start, seen in the same way.
+start-in : (down : Bool) (a : ℚ) (n p : ℕ) → Inside a (value n) (value p)
+    → (qneg (value (V.floor down n p)) ≼ signed down a) × (signed down a ≼ value (V.cap down n p))
+start-in std.Bool.false a n p h = h
+start-in std.Bool.true a n p h = (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt)
+
+floor-low : (down : Bool) (n p : ℕ) → Q0 ≼ value n → Q0 ≼ value p → Q0 ≼ value (V.floor down n p)
+floor-low std.Bool.false n p a b = a
+floor-low std.Bool.true n p a b = b
+
+abbrev pub Turn-safe : input-Input → sample-Trajectory → ℕ × ℕ → Type 0
+Turn-safe i tr r =
+    let n = value r.0 in
+    let p = value r.1 in
+    let w = value (max r.0 r.1) in
+    Rates-in tr (n ⊞ n ⊠ (1 // (2 ^ 51))) (p ⊞ p ⊠ (1 // (2 ^ 51))) × Ends-a tr (a-target i) (w ⊠ (1 // (2 ^ 51)))
+    × Lasting tr (λ T. Ends-v tr (v-target i) ((4 // (2 ^ 52)) ⊠ (w ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one w))
+    × Jerks tr (j-limit i) × Scale tr × Holds-exact i tr × Holds-target i tr × Timely tr
+
+-- For the words of any answer of velocity_state to this request, that of a stop too.
+pub turn-safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control ≡ Velocity
+    → (n p : ℕ) → n < 2 ^ 63 → p < 2 ^ 63 → Limit (to_bits i.limits.j_max)
+    → Inside (value (to_bits i.current.a)) (value n) (value p) → Inside (value (to_bits i.target.a)) (value n) (value p)
+    → (r h s : ℕ) (down : Bool)
+    → V.Physical (V.face down (rat (value (to_bits i.target.v)) ⊖ rat (value (to_bits i.current.v)))) (V.face down (rat (value (to_bits i.current.a))))
+        (V.face down (rat (value (to_bits i.target.a)))) (rat (V.wide (value n) (value p))) (rat (value (to_bits i.limits.j_max)))
+        (rat (value r)) (rat (value h)) (rat (value s))
+    → V.KeptIn (to_bits i.current.a) n p (to_bits i.limits.j_max) (Ok (r, h, s, down))
+    → Holds tr 1 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0
+        (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 r h s 0 0
+    → Turn-safe i tr (n, p)
+turn-safe i tr fit control n p sn sp jl start-n target-n r h s down safe'' kept hold =
+    let w-is : V.wide (value n) (value p) ≡ value (max n p) = wide-max n p sn sp in
+    let ph = subst (λ w. V.Physical (V.face down (rat (value (to_bits i.target.v)) ⊖ rat (value (to_bits i.current.v)))) (V.face down (rat (value (to_bits i.current.a))))
+            (V.face down (rat (value (to_bits i.target.a)))) (rat w) (rat (value (to_bits i.limits.j_max))) (rat (value r)) (rat (value h)) (rat (value s))) w-is safe'' in
+    let J = value (to_bits i.limits.j_max) in
+    let A = value (max n p) in
+    let N = value n in
+    let X = value p in
+    let R = value r in
+    let H = value h in
+    let S = value s in
+    let ε = way down in
+    let v0 = value (to_bits i.current.v) in
+    let a0 = value (to_bits i.current.a) in
+    let vf = value (to_bits i.target.v) in
+    let af = value (to_bits i.target.a) in
+    let N0 : Q0 ≼ N = nonneg n sn in
+    let X0 : Q0 ≼ X = nonneg p sp in
+    let Jpos : Q0 ≺ J = limit-pos (to_bits i.limits.j_max) jl in
+    let J0 : Q0 ≼ J = total J Q0 Jpos in
+    let d = signed down (vf ⊟ v0) in
+    let b = signed down a0 in
+    let c = signed down af in
+    let rat-sub' : rat vf ⊖ rat v0 ≡ rat (vf ⊟ v0) = rsub refl refl in
+    let dr : V.face down (rat vf ⊖ rat v0) ≡ rat d = rface down rat-sub' in
+    let br : V.face down (rat a0) ≡ rat b = rface down refl in
+    let cr : V.face down (rat af) ≡ rat c = rface down refl in
+    let q = b ⊞ J ⊠ R in
+    let f = q ⊟ J ⊠ S in
+    let v = ((b ⊞ q) ⊠ R ⊞ (q ⊞ f) ⊠ S) ⊠ (1 // 2) ⊞ q ⊠ H in
+    let T = R ⊞ H ⊞ S in
+    let capq = A ⊠ (1 // 1) ⊞ A ⊠ (1 // (2 ^ 51)) in
+    let small = A ⊠ (1 // (2 ^ 51)) in
+    let tol = (4 // (2 ^ 52)) ⊠ (A ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one A in
+    -- the solver's facts, moved to the rationals
+    let pr = radd br (rmul (same J) (same R)) in
+    let fr = rsub pr (rmul (same J) (same S)) in
+    let vr = radd (rmul (radd (rmul (radd br pr) (same R))
+                              (rmul (radd pr fr) (same S)))
+                        (same (1 // 2)))
+                  (rmul pr (same H)) in
+    let tr' = radd (radd (same R) (same H)) (same S) in
+    let capr = radd (rmul (same A) (same (1 // 1)))
+                    (rmul (same A) (same (1 // (2 ^ 51)))) in
+    let smallr = rmul (same A) (same (1 // (2 ^ 51))) in
+    let tolr = radd (rmul (same (4 // (2 ^ 52))) (rmul (same A) tr'))
+                    (rmul (same (8 // (2 ^ 1074))) (rmax (same A))) in
+    let R0 : Q0 ≼ R = down-to refl refl ph.0 in
+    let H0 : Q0 ≼ H = down-to refl refl ph.1 in
+    let S0 : Q0 ≼ S = down-to refl refl ph.2 in
+    let off-low : qneg small ≼ f ⊟ c = down-to (rneg smallr) (rsub fr cr) ph.9 in
+    let off-high : f ⊟ c ≼ small = down-to (rsub fr cr) smallr ph.10 in
+    let v-low : qneg tol ≼ v ⊟ d = down-to (rneg tolr) (rsub vr dr) ph.11 in
+    let v-high : v ⊟ d ≼ tol = down-to (rsub vr dr) tolr ph.12 in
+    -- the phases
+    let flip : tr.flip ≡ flag down = hold.1 in
+    let way-is = ramp-first down tr flip in
+    let j-is : value tr.j ≡ J = ap value hold.8 in
+    let scale : Scale tr = subst (λ x. Q0 ≺ x) (sym j-is) Jpos in
+    let k1 = sign (first tr) in
+    let k3 = sign (last tr) in
+    let L = jerking (J ⊠ R) (first tr) ∷ jerking (J ⊠ H) 0 ∷ jerking (J ⊠ S) (last tr) ∷ stills 4 in
+    let is : phases tr ≡ L =
+        at-row tr 1 hold.0
+        ∙ (λ n. jerking (j-is n ⊠ value (hold.10 n)) (first tr) ∷ jerking (j-is n ⊠ value (hold.11 n)) 0
+                ∷ jerking (j-is n ⊠ value (hold.12 n)) (last tr) ∷ stills 4) in
+    let JR : Q0 ≼ J ⊠ R = lin (J0 ✕ R0) (reify atom) unfold follows in tt in
+    let JH : Q0 ≼ J ⊠ H = lin (J0 ✕ H0) (reify atom) unfold follows in tt in
+    let JS : Q0 ≼ J ⊠ S = lin (J0 ✕ S0) (reify atom) unfold follows in tt in
+    let lengths : Lengths (phases tr) = subst Lengths (sym is) (JR, (JH, (JS, idle-lengths 4))) in
+    let k1-size : Size k1 (1 // 1) = subst (λ x. Size x (1 // 1)) (sym way-is.0) (unit down) in
+    let k3-size : Size k3 (1 // 1) =
+        subst (λ x. Size x (1 // 1)) (sym way-is.1)
+            (lin (unit down).1 (reify atom) unfold follows in tt, lin (unit down).0 (reify atom) unfold follows in tt) in
+    let jerky : Jerky L =
+        (refl, JR, k1-size, (refl, JH, none-unit, (refl, JS, k3-size, idle-jerky 4))) in
+    let a0-is : value tr.a0 ≡ a0 = ap value hold.4 in
+    let v0-is : value tr.v0 ≡ v0 = ap value hold.3 in
+    let s0 = initial tr in
+    let q0 = s0.2 in
+    let w1 = advance ε (J ⊠ R) (a0, J ⊠ v0, q0) in
+    let w2 = advance Q0 (J ⊠ H) w1 in
+    let w3 = advance (qneg ε) (J ⊠ S) w2 in
+    let s1 = full (jerking (J ⊠ R) (first tr)) s0 in
+    let s2 = full (jerking (J ⊠ H) 0) s1 in
+    let s3 = full (jerking (J ⊠ S) (last tr)) s2 in
+    let s0-is : s0 ≡ (a0, J ⊠ v0, q0) = λ n. (a0-is n, j-is n ⊠ v0-is n, q0) in
+    let is1 : s1 ≡ w1 = λ n. advance (way-is.0 n) (J ⊠ R) (s0-is n) in
+    let is2 : s2 ≡ w2 = λ n. advance Q0 (J ⊠ H) (is1 n) in
+    let is3 : s3 ≡ w3 = λ n. advance (way-is.1 n) (J ⊠ S) (is2 n) in
+    let k = knots down J R H S a0 (J ⊠ v0) q0 in
+    -- each limit by itself
+    let e = 1 // (2 ^ 51) in
+    let e0 : Q0 ≼ e = lin tt (reify atom) unfold follows in tt in
+    let O = V.floor down n p in
+    let peak : q ≼ value (V.cap down n p) = down-to pr refl kept.0 in
+    let foot : qneg (value O ⊞ value O ⊠ e) ≼ f = down-to (rneg (radd refl (rmul refl (same e)))) fr kept.1 in
+    let O0 : Q0 ≼ value O = floor-low down n p N0 X0 in
+    let from = start-in down a0 n p start-n in
+    let rise : b ≼ q = lin JR (reify atom) unfold follows in tt in
+    let drop : f ≼ q = lin JS (reify atom) unfold follows in tt in
+    let q-in : Inside (ε ⊠ q) (N ⊞ N ⊠ e) (X ⊞ X ⊠ e) =
+        turned-in down q n p e e0 N0 X0 (lin (from.0 & rise & O0 ✕ e0) (reify atom) unfold follows in tt) peak in
+    let f-in : Inside (ε ⊠ f) (N ⊞ N ⊠ e) (X ⊞ X ⊠ e) = turned-in down f n p e e0 N0 X0 foot (lin (drop & peak) (reify atom) unfold follows in tt) in
+    let wide-in : (x : ℚ) → Inside x N X → Inside x (N ⊞ N ⊠ e) (X ⊞ X ⊠ e) =
+        λ x a. (lin (a.0 & N0 ✕ e0) (reify atom) unfold follows in tt, lin (a.1 & X0 ✕ e0) (reify atom) unfold follows in tt) in
+    let k1 : Inside s1.0 (N ⊞ N ⊠ e) (X ⊞ X ⊠ e) = subst (λ x. Inside x (N ⊞ N ⊠ e) (X ⊞ X ⊠ e)) (sym (ap (λ s. s.0) is1 ∙ k.0)) q-in in
+    let k2 : Inside s2.0 (N ⊞ N ⊠ e) (X ⊞ X ⊠ e) = subst (λ x. Inside x (N ⊞ N ⊠ e) (X ⊞ X ⊠ e)) (sym (ap (λ s. s.0) is2 ∙ k.1)) q-in in
+    let k3 : Inside s3.0 (N ⊞ N ⊠ e) (X ⊞ X ⊠ e) = subst (λ x. Inside x (N ⊞ N ⊠ e) (X ⊞ X ⊠ e)) (sym (ap (λ s. s.0) is3 ∙ k.2)) f-in in
+    let start-k : Inside s0.0 (N ⊞ N ⊠ e) (X ⊞ X ⊠ e) = subst (λ x. Inside x (N ⊞ N ⊠ e) (X ⊞ X ⊠ e)) (sym a0-is) (wide-in a0 start-n) in
+    let along : Along (λ x. Inside x.0 (N ⊞ N ⊠ e) (X ⊞ X ⊠ e)) (phases tr) (initial tr) =
+        subst (λ ps. Along (λ x. Inside x.0 (N ⊞ N ⊠ e) (X ⊞ X ⊠ e)) ps (initial tr)) (sym is)
+            (along-in L s0 _ _ jerky start-k (k1, (k2, (k3, idle-in 4 s3 _ _ k3)))) in
+    let af-is : value tr.af ≡ a-target i = ap value hold.7 in
+    let vf-is : value tr.vf ≡ v-target i = ap value hold.6 in
+    let accel : Rates-in tr (N ⊞ N ⊠ e) (X ⊞ X ⊠ e) =
+        accelerations-in tr _ _ scale (lin (N0 & N0 ✕ e0) (reify atom) unfold follows in tt) (lin (X0 & X0 ✕ e0) (reify atom) unfold follows in tt) along
+            (subst (λ x. Inside x (N ⊞ N ⊠ e) (X ⊞ X ⊠ e)) (sym a0-is) (wide-in a0 start-n))
+            (subst (λ x. Inside x (N ⊞ N ⊠ e) (X ⊞ X ⊠ e)) (sym af-is) (wide-in af target-n)) in
+    let jerk-bound : Jerks tr J =
+        jerks tr J (subst (λ x. Q0 ≺ x) (sym j-is) Jpos) (lin j-is (reify atom) unfold follows in tt)
+            (subst Jerky (sym is) jerky) in
+    let exact-is : Holds-exact i tr =
+        holds-exact i tr scale lengths af-is vf-is (λ c. absurd (velocity-position (sym control ∙ c))) in
+    let targets : Holds-target i tr = holds-target i tr scale exact-is fit.3 fit.4 fit.5 in
+    -- the end
+    let end : reached tr ≡ s3 =
+        ap (λ ps. run ps (initial tr)) is ∙ idle-run 4 s3 in
+    let near-a : (w : ℚ) → Size (f ⊟ c) w → Ends-a tr (a-target i) w =
+      λ w close.
+        let miss : (reached tr).0 ⊟ a-target i ≡ ε ⊠ (f ⊟ c) =
+            (λ n. (ap (λ s. s.0) (end ∙ is3) ∙ k.2) n ⊟ af) ∙ acc-miss down f af in
+        subst (λ x. Size x w) (sym miss) (turned-size down (f ⊟ c) w close) in
+    let near-v : (y : ℚ) (w : ℚ → ℚ) → Size (v ⊟ signed down y) (w T) → Lasting tr (λ T'. Ends-v tr (v-start i ⊞ y) (w T')) =
+        λ y w close T' h.
+            let d = signed down y in
+            let vf = v0 ⊞ y in
+            let total-is : length-of tr ≡ J ⊠ T =
+                length-is tr ∙ ap sum is ∙ ring (reify atom) (unfold alike in tt) in
+            let same : J ⊠ T' ≡ J ⊠ T = sym (ap (λ x. x ⊠ T') j-is) ∙ h ∙ total-is in
+            let T'-is : T' ≡ T =
+                ≤_antisymm _ _ (cancel T' T J Jpos (lin same (reify atom) unfold follows in tt))
+                    (cancel T T' J Jpos (lin same (reify atom) unfold follows in tt)) in
+            let miss : (reached tr).1 ⊟ value tr.j ⊠ vf ≡ J ⊠ (ε ⊠ (v ⊟ d)) =
+                (λ n. (ap (λ s. s.1) (end ∙ is3)) n ⊟ j-is n ⊠ vf) ∙ speed-miss down J R H S a0 v0 y q0 in
+            let tight : Size (ε ⊠ (v ⊟ d)) (w T) = turned-size down (v ⊟ d) (w T) close in
+            let scaled : Size (J ⊠ (ε ⊠ (v ⊟ d))) (J ⊠ w T) = scale-size _ (w T) J J0 tight in
+            let tol-is : value tr.j ⊠ w T' ≡ J ⊠ w T = λ n. j-is n ⊠ w (T'-is n) in
+            subst (λ z. Size z (value tr.j ⊠ w T')) (sym miss)
+                (subst (λ z. Size (J ⊠ (ε ⊠ (v ⊟ d))) z) (sym tol-is) scaled) in
+    let brief : T ≼ 7000 // 1 = down-to tr' (same (7000 // 1)) ph.3 in
+    let soon : Timely tr =
+        timely tr J T lengths j-is J0 (length-is tr ∙ ap sum is ∙ ring (reify atom) (unfold alike in tt))
+            (lin brief (reify atom) unfold follows in tt) in
+    let wide : ℚ → ℚ = λ T'. (4 // (2 ^ 52)) ⊠ (A ⊠ T') ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one A in
+    let back : v0 ⊞ (vf ⊟ v0) ≡ vf = ring (reify atom) (unfold alike in tt) in
+    let lasting = subst (λ y. Lasting tr (λ T'. Ends-v tr y (wide T'))) back (near-v (vf ⊟ v0) wide (v-low, v-high)) in
+    (accel, near-a (A ⊠ (1 // (2 ^ 51))) (off-low, off-high), lasting, jerk-bound, scale, exact-is, targets, soon)
+  where
+    velocity-position : Velocity ≡ Position → ⊥
+    velocity-position h = grind_qf
+    wide-max : (n p : ℕ) → n < 2 ^ 63 → p < 2 ^ 63 → V.wide (value n) (value p) ≡ value (max n p)
+    wide-max n p sn sp = elim (either n p) [
+        | inl le ↦
+          let m : max n p ≡ p = omega only le in
+          ap (λ b. cond b (value p) (value n)) (leb_yes (value n) (value p) (mono n p le sp)) ∙ sym (ap value m)
+        | inr lt ↦
+          let m : max n p ≡ n = omega only lt in
+          ap (λ b. cond b (value p) (value n)) (leb_no (value n) (value p) (strict p n lt sn)) ∙ sym (ap value m)
+      ]
+
+-- ---- What the pace of a row can be, against the larger of two speed limits.
+
+pub mag-case : (x : ℚ) → ((Q0 ≼ x) × (mag x ≡ x)) ⊎ ((x ≼ Q0) × (mag x ≡ qneg x))
+mag-case x = elim (which (leb Q0 x)) [
+    | inl up ↦ inl (leb→≤ Q0 x (of_path (leb Q0 x) up), ap (λ c. cond c x (qneg x)) up)
+    | inr down ↦ inr (total Q0 x (λ back. false≢true (sym down ∙ leb_yes Q0 x back)), ap (λ c. cond c x (qneg x)) down)
+  ]
+
+-- x |x| grows with x.
+swing-mono : (a b : ℚ) → a ≼ b → a ⊠ mag a ≼ b ⊠ mag b
+swing-mono a b le = elim (mag-case a) [
+    | inl u ↦ elim (mag-case b) [
+      | inl v ↦
+        let g : Q0 ≼ b ⊟ a = lin le (reify atom) unfold follows in tt in
+        let g' : Q0 ≼ b ⊞ a = lin (u.0 & v.0) (reify atom) unfold follows in tt in
+        subst₂ (λ x y. a ⊠ x ≼ b ⊠ y) (sym u.1) (sym v.1) (lin (g ✕ g') (reify atom) unfold follows in tt)
+      | inr v ↦
+        let z : a ≡ Q0 = ≤_antisymm _ _ (lin (le & v.0) (reify atom) unfold follows in tt) u.0 in
+        let y : b ≡ Q0 = ≤_antisymm _ _ v.0 (lin (le & u.0) (reify atom) unfold follows in tt) in
+        subst₂ (λ x y. x ⊠ mag x ≼ y ⊠ mag y) (sym z) (sym y) (lin tt (reify atom) unfold follows in tt)
+    ]
+    | inr u ↦ elim (mag-case b) [
+      | inl v ↦
+        let g : Q0 ≼ qneg a = lin u.0 (reify atom) unfold follows in tt in
+        subst₂ (λ x y. a ⊠ x ≼ b ⊠ y) (sym u.1) (sym v.1) (lin (g ✕ g & v.0 ✕ v.0) (reify atom) unfold follows in tt)
+      | inr v ↦
+        let g : Q0 ≼ b ⊟ a = lin le (reify atom) unfold follows in tt in
+        let g' : Q0 ≼ qneg b ⊟ a = lin (u.0 & v.0) (reify atom) unfold follows in tt in
+        subst₂ (λ x y. a ⊠ x ≼ b ⊠ y) (sym u.1) (sym v.1) (lin (g ✕ g') (reify atom) unfold follows in tt)
+    ]
+  ]
+
+mag-pos' : (x : ℚ) → Q0 ≼ mag x
+mag-pos' x = elim (mag-case x) [
+    | inl u ↦ subst (λ y. Q0 ≼ y) (sym u.1) u.0
+    | inr u ↦ subst (λ y. Q0 ≼ y) (sym u.1) (lin u.0 (reify atom) unfold follows in tt)
+  ]
+
+abbrev Order : (β φ P Z H K : ℚ) → Type 0
+Order β φ P Z H K = (β ≼ P) × (Q0 ≼ H) × (qneg Z ≼ P) × (Q0 ≼ K) × (qneg Z ≼ φ)
+
+pub swing-neg : (x : ℚ) → qneg x ⊠ mag (qneg x) ≡ qneg (x ⊠ mag x)
+swing-neg x = ap (λ y. qneg x ⊠ y) (same-size x) ∙ ring (reify atom) (unfold alike in tt)
+  where
+    same-size : (x : ℚ) → mag (qneg x) ≡ mag x
+    same-size x = elim (mag-case x) [
+        | inl u ↦ elim (mag-case (qneg x)) [
+          | inl v ↦
+            let z : x ≡ Q0 = ≤_antisymm _ _ (lin v.0 (reify atom) unfold follows in tt) u.0 in
+            v.1 ∙ ap qneg z ∙ ring (reify atom) (unfold alike in tt) ∙ sym z ∙ sym u.1
+          | inr v ↦ v.1 ∙ ring (reify atom) (unfold alike in tt) ∙ sym u.1
+        ]
+        | inr u ↦ elim (mag-case (qneg x)) [
+          | inl v ↦ v.1 ∙ sym u.1
+          | inr v ↦
+            let z : x ≡ Q0 = ≤_antisymm _ _ u.0 (lin v.0 (reify atom) unfold follows in tt) in
+            v.1 ∙ ap (λ y. qneg (qneg y)) z ∙ ring (reify atom) (unfold alike in tt) ∙ ap qneg (sym z) ∙ sym u.1
+        ]
+      ]
+
+pace-nonneg : (v0 vf β φ P Z H K C I : ℚ) → Q0 ≼ I → Order β φ P Z H K
+    → Q0 ≼ (P ⊟ β) ⊞ H ⊞ (P ⊞ Z) ⊞ C ⊞ K ⊞ (Z ⊞ φ) → Q0 ≼ pace-of v0 vf β φ P Z H K C I
+pace-nonneg v0 vf β φ P Z H K C I i0 o w0 =
+    let small = 1 // (2 ^ 1022) in
+    let whole = (P ⊟ β) ⊞ H ⊞ (P ⊞ Z) ⊞ C ⊞ K ⊞ (Z ⊞ φ) in
+    let s0 : Q0 ≼ small = lin tt (reify atom) unfold follows in tt in
+    let p0 = mag-pos' P in
+    let z0 = mag-pos' Z in
+    let a = swing-mono β P o.0 in
+    let b : qneg (Z ⊠ mag Z) ≼ φ ⊠ mag φ = subst (λ y. y ≼ φ ⊠ mag φ) (swing-neg Z) (swing-mono (qneg Z) φ o.4) in
+    let c : qneg (Z ⊠ mag Z) ≼ P ⊠ mag P = subst (λ y. y ≼ P ⊠ mag P) (swing-neg Z) (swing-mono (qneg Z) P o.2) in
+    let sum0 : Q0 ≼ mag P ⊞ mag Z ⊞ whole ⊞ small = lin (p0 & z0 & w0 & s0) (reify atom) unfold follows in tt in
+    let bracket : Q0 ≼ mag P ⊠ (P ⊞ H) ⊞ mag Z ⊠ (Z ⊞ K) ⊞ (1 // 2) ⊠ (φ ⊠ mag φ ⊟ β ⊠ mag β)
+           ⊞ (2 // 1) ⊠ (small ⊠ (mag P ⊞ mag Z ⊞ whole ⊞ small)) =
+        lin (a & b & c & p0 ✕ o.1 & z0 ✕ o.3 & s0 ✕ sum0) (reify atom) unfold follows in tt in
+    lin (mag-pos' v0 & mag-pos' vf & i0 ✕ bracket) (reify atom) unfold follows in tt
+
+-- The squares and the holds of a row, by the change of its speed in each phase, where w is the room that the speed has.
+abbrev Changes : (w β φ P Z H K : ℚ) → Type 0
+Changes w β φ P Z H K =
+    Size ((1 // 2) ⊠ (P ⊠ P ⊟ β ⊠ β)) w × Size (P ⊠ H) w × Size (Z ⊠ K) w × Size ((1 // 2) ⊠ (φ ⊠ φ ⊟ Z ⊠ Z)) w
+
+mag-square : (x : ℚ) → mag x ≼ (1 // 1) ⊞ x ⊠ x
+mag-square x = elim (mag-case x) [
+    | inl u ↦ subst (λ y. y ≼ (1 // 1) ⊞ x ⊠ x) (sym u.1) (up x)
+    | inr u ↦ subst (λ y. y ≼ (1 // 1) ⊞ x ⊠ x) (sym u.1) (subst (λ z. qneg x ≼ (1 // 1) ⊞ z) (ring (reify atom) (unfold alike in tt)) (up (qneg x)))
+  ]
+  where
+    square : (y : ℚ) → Q0 ≼ y ⊠ y
+    square y = elim (mag-case y) [
+        | inl u ↦ lin (u.0 ✕ u.0) (reify atom) unfold follows in tt
+        | inr u ↦ let v : Q0 ≼ qneg y = lin u.0 (reify atom) unfold follows in tt in lin (v ✕ v) (reify atom) unfold follows in tt
+      ]
+    up : (y : ℚ) → y ≼ (1 // 1) ⊞ y ⊠ y
+    up y = lin (square (y ⊟ (1 // 2)) & square y) (reify atom) unfold follows in tt
+
+mag-times : (x h w : ℚ) → Q0 ≼ w → Size (x ⊠ h) w → mag x ⊠ (x ⊞ h) ≼ x ⊠ x ⊞ w
+mag-times x h w w0 b = elim (mag-case x) [
+    | inl u ↦ subst (λ y. y ⊠ (x ⊞ h) ≼ x ⊠ x ⊞ w) (sym u.1) (lin b.1 (reify atom) unfold follows in tt)
+    | inr u ↦
+      let v : Q0 ≼ qneg x = lin u.0 (reify atom) unfold follows in tt in
+      subst (λ y. y ⊠ (x ⊞ h) ≼ x ⊠ x ⊞ w) (sym u.1) (lin (b.0 & v ✕ v) (reify atom) unfold follows in tt)
+  ]
+
+mag-swing : (x : ℚ) → (x ⊠ mag x ≼ x ⊠ x) × (qneg (x ⊠ x) ≼ x ⊠ mag x)
+mag-swing x = elim (mag-case x) [
+    | inl u ↦ subst (λ y. (x ⊠ y ≼ x ⊠ x) × (qneg (x ⊠ x) ≼ x ⊠ y)) (sym u.1)
+        (lin tt (reify atom) unfold follows in tt, lin (u.0 ✕ u.0) (reify atom) unfold follows in tt)
+    | inr u ↦
+      let v : Q0 ≼ qneg x = lin u.0 (reify atom) unfold follows in tt in
+      subst (λ y. (x ⊠ y ≼ x ⊠ x) × (qneg (x ⊠ x) ≼ x ⊠ y)) (sym u.1)
+        (lin (v ✕ v) (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+  ]
+
+mag-top : (x m : ℚ) → qneg m ≼ x → x ≼ m → mag x ≼ m
+mag-top x m a b = elim (mag-case x) [
+    | inl u ↦ subst (λ y. y ≼ m) (sym u.1) b
+    | inr u ↦ subst (λ y. y ≼ m) (sym u.1) (lin a (reify atom) unfold follows in tt)
+  ]
+
+-- An acceleration that can be taken away within the speed limits has a square of at most 2 j times their distance.
+start-square : (u b L V J : ℚ) → Q0 ≼ J → Inside u L V → DC.Turns u b (qneg L) V J → (down : Bool)
+    → signed down b ⊠ signed down b ≼ (2 // 1) ⊠ (J ⊠ (V ⊞ L))
+start-square u b L V J j0 at t down = subst (λ y. y ≼ (2 // 1) ⊠ (J ⊠ (V ⊞ L))) (signed-square down b) (elim (mag-case b) [
+    | inl s ↦
+      let g : Q0 ≼ u ⊞ L = lin at.0 (reify atom) unfold follows in tt in
+      lin (t.0 s.0 & j0 ✕ g) (reify atom) unfold follows in tt
+    | inr s ↦
+      let g : Q0 ≼ V ⊟ u = lin at.1 (reify atom) unfold follows in tt in
+      lin (t.1 s.0 & j0 ✕ g) (reify atom) unfold follows in tt
+  ])
+  where
+    signed-square : (down : Bool) (b : ℚ) → b ⊠ b ≡ signed down b ⊠ signed down b
+    signed-square std.Bool.false b = refl
+    signed-square std.Bool.true b = ring (reify atom) (unfold alike in tt)
+
+end-square : (u b L V J : ℚ) → Q0 ≼ J → Inside u L V → DC.Turns u (qneg b) (qneg L) V J → (down : Bool)
+    → signed down b ⊠ signed down b ≼ (2 // 1) ⊠ (J ⊠ (V ⊞ L))
+end-square u b L V J j0 at t down =
+    subst (λ y. y ≼ (2 // 1) ⊠ (J ⊠ (V ⊞ L))) (turned down) (start-square u (qneg b) L V J j0 at t down)
+  where
+    turned : (down : Bool) → signed down (qneg b) ⊠ signed down (qneg b) ≡ signed down b ⊠ signed down b
+    turned std.Bool.false = ring (reify atom) (unfold alike in tt)
+    turned std.Bool.true = ring (reify atom) (unfold alike in tt)
+
+-- The solver's allowance is at most a 2⁻³⁶ of the larger limit.
+pace-top : (v0 vf β φ P Z H K C J I L V m : ℚ) → Q0 ≺ J → J ⊠ I ≡ 1 // 1 → 4722366482869645 // 4722366482869645213696 ≼ J
+    → 4722366482869645 // 4722366482869645213696 ≼ L → L ≼ m → V ≼ m → Inside v0 L V → Inside vf L V
+    → β ⊠ β ≼ (2 // 1) ⊠ (J ⊠ (V ⊞ L)) → φ ⊠ φ ≼ (2 // 1) ⊠ (J ⊠ (V ⊞ L))
+    → Changes (J ⊠ (V ⊞ part (pace-of v0 vf β φ P Z H K C I)) ⊟ J ⊠ qneg (L ⊞ part (pace-of v0 vf β φ P Z H K C I))) β φ P Z H K
+    → Q0 ≼ (P ⊟ β) ⊞ H ⊞ (P ⊞ Z) ⊞ C ⊞ K ⊞ (Z ⊞ φ) → (P ⊟ β) ⊞ H ⊞ (P ⊞ Z) ⊞ C ⊞ K ⊞ (Z ⊞ φ) ≼ 10000000000000 // 1
+    → Q0 ≼ pace-of v0 vf β φ P Z H K C I → part (pace-of v0 vf β φ P Z H K C I) ≼ m ⊠ (1 // (2 ^ 36))
+pace-top v0 vf β φ P Z H K C J I L V m jpos one jlow llow lm vm at0 atf bb ff ch w0 wt s0 =
+    let S = pace-of v0 vf β φ P Z H K C I in
+    let small = 1 // (2 ^ 1022) in
+    let whole = (P ⊟ β) ⊞ H ⊞ (P ⊞ Z) ⊞ C ⊞ K ⊞ (Z ⊞ φ) in
+    let sw = φ ⊠ mag φ ⊟ β ⊠ mag β in
+    let rest = mag P ⊞ mag Z ⊞ whole ⊞ small in
+    let B = mag P ⊠ (P ⊞ H) ⊞ mag Z ⊠ (Z ⊞ K) ⊞ (1 // 2) ⊠ sw ⊞ (2 // 1) ⊠ (small ⊠ rest) in
+    let w = J ⊠ (V ⊞ part S) ⊟ J ⊠ qneg (L ⊞ part S) in
+    let Q = J ⊠ m in
+    let j0 : Q0 ≼ J = total J Q0 jpos in
+    let gl : Q0 ≼ m ⊟ L = lin lm (reify atom) unfold follows in tt in
+    let gv : Q0 ≼ m ⊟ V = lin vm (reify atom) unfold follows in tt in
+    let sum' : J ⊠ (V ⊞ L) ≼ (2 // 1) ⊠ Q = lin (j0 ✕ gl & j0 ✕ gv) (reify atom) unfold follows in tt in
+    let w-is : w ≼ (2 // 1) ⊠ Q ⊞ (2 // (2 ^ 41)) ⊠ (J ⊠ S) = lin sum' (reify atom) unfold follows in tt in
+    let w-0 : Q0 ≼ w = lin (ch.1.0 & ch.1.1) (reify atom) unfold follows in tt in
+    let P2 : P ⊠ P ≼ β ⊠ β ⊞ (2 // 1) ⊠ w = lin ch.0.1 (reify atom) unfold follows in tt in
+    let Z2 : Z ⊠ Z ≼ φ ⊠ φ ⊞ (2 // 1) ⊠ w = lin ch.3.0 (reify atom) unfold follows in tt in
+    let a = mag-times P H w w-0 ch.1 in
+    let b = mag-times Z K w w-0 ch.2 in
+    let c : (1 // 2) ⊠ sw ≼ (1 // 2) ⊠ (φ ⊠ φ ⊞ β ⊠ β) = lin ((mag-swing φ).0 & (mag-swing β).1) (reify atom) unfold follows in tt in
+    let s' : Q0 ≼ small = lin tt (reify atom) unfold follows in tt in
+    let r : rest ≼ P ⊠ P ⊞ Z ⊠ Z ⊞ (10000000000004 // 1) = lin (mag-square P & mag-square Z & wt) (reify atom) unfold follows in tt in
+    let g : Q0 ≼ P ⊠ P ⊞ Z ⊠ Z ⊞ (10000000000004 // 1) ⊟ rest = lin r (reify atom) unfold follows in tt in
+    let tiny : small ⊠ rest ≼ small ⊠ (P ⊠ P ⊞ Z ⊠ Z ⊞ (10000000000004 // 1)) = lin (s' ✕ g) (reify atom) unfold follows in tt in
+    let d0 : J ⊠ mag v0 ≼ Q =
+        let t = mag-top v0 m (lin (at0.0 & lm) (reify atom) unfold follows in tt) (lin (at0.1 & vm) (reify atom) unfold follows in tt) in
+        let t' : Q0 ≼ m ⊟ mag v0 = lin t (reify atom) unfold follows in tt in lin (j0 ✕ t') (reify atom) unfold follows in tt in
+    let df : J ⊠ mag vf ≼ Q =
+        let t = mag-top vf m (lin (atf.0 & lm) (reify atom) unfold follows in tt) (lin (atf.1 & vm) (reify atom) unfold follows in tt) in
+        let t' : Q0 ≼ m ⊟ mag vf = lin t (reify atom) unfold follows in tt in lin (j0 ✕ t') (reify atom) unfold follows in tt in
+    let JS : J ⊠ S ≡ J ⊠ mag v0 ⊞ J ⊠ mag vf ⊞ B =
+        ring (reify atom) (unfold alike in tt) ∙ ap (λ y. J ⊠ mag v0 ⊞ J ⊠ mag vf ⊞ y ⊠ B) one ∙ ring (reify atom) (unfold alike in tt) in
+    let low = 4722366482869645 // 4722366482869645213696 in
+    let gj : Q0 ≼ J ⊟ low = lin jlow (reify atom) unfold follows in tt in
+    let gm : Q0 ≼ m ⊟ low = lin (llow & lm) (reify atom) unfold follows in tt in
+    let q-low : low ⊠ low ≼ Q = lin (gj ✕ gm & jlow & llow & lm) (reify atom) unfold follows in tt in
+    let JS0 : Q0 ≼ J ⊠ S = lin (j0 ✕ s0) (reify atom) unfold follows in tt in
+    let squares : P ⊠ P ⊞ Z ⊠ Z ≼ (24 // 1) ⊠ Q ⊞ (J ⊠ S) = lin (P2 & Z2 & bb & ff & sum' & w-is & JS0 & q-low) (reify atom) unfold follows in tt in
+    let tiny' : (2 // 1) ⊠ (small ⊠ rest) ≼ (1 // 2) ⊠ Q ⊞ (1 // (2 ^ 41)) ⊠ (J ⊠ S) =
+        let gs : Q0 ≼ (24 // 1) ⊠ Q ⊞ (J ⊠ S) ⊟ (P ⊠ P ⊞ Z ⊠ Z) = lin squares (reify atom) unfold follows in tt in
+        lin (tiny & s' ✕ gs & q-low & JS0) (reify atom) unfold follows in tt in
+    let whole-bound : J ⊠ S ≼ (32 // 1) ⊠ Q =
+        lin (JS & a & b & c & P2 & Z2 & bb & ff & sum' & w-is & tiny' & d0 & df & JS0 & q-low) (reify atom) unfold follows in tt in
+    cancel (part S) (m ⊠ (1 // (2 ^ 36))) J jpos (lin whole-bound (reify atom) unfold follows in tt)
+
+-- ---- The phases of a row.
+
+abbrev Row-facts : (J v0 vf β φ P Z H K jl jh : ℚ) → Type 0
+Row-facts J v0 vf β φ P Z H K jl jh = Changes (jh ⊟ jl) β φ P Z H K × Order β φ P Z H K
+
+-- The change of the speed in a phase that keeps to the box.
+turned-by : (k len n p jl jh : ℚ) (s : State3) → Q0 ≼ len → ((l : ℚ) → Q0 ≼ l → l ≼ len → Boxed n p jl jh (advance k l s))
+    → Size (s.0 ⊠ len ⊞ (1 // 2) ⊠ (k ⊠ (len ⊠ len))) (jh ⊟ jl)
+turned-by k len n p jl jh s len0 h =
+    let a = h Q0 (lin tt (reify atom) unfold follows in tt) len0 in
+    let b = h len len0 (lin tt (reify atom) unfold follows in tt) in
+    (lin (a.1.1 & b.1.0) (reify atom) unfold follows in tt, lin (a.1.0 & b.1.1) (reify atom) unfold follows in tt)
+
+unturned : (down : Bool) (x b : ℚ) → Size (flip-of down ⊠ x) b → Size x b
+unturned std.Bool.false x b h = (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt)
+unturned std.Bool.true x b h = (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt)
+
+turned-back : (down : Bool) (x : ℚ) → x ≡ flip-of down ⊠ signed down x
+turned-back std.Bool.false x = ring (reify atom) (unfold alike in tt)
+turned-back std.Bool.true x = ring (reify atom) (unfold alike in tt)
+
+-- From the four phases that say something, with the accelerations a, x and y where they begin.
+changes-of : (down : Bool) (a k1 x y w β φ P Z H K : ℚ) → a ≡ flip-of down ⊠ β → k1 ≡ flip-of down → x ≡ flip-of down ⊠ P → y ≡ qneg (flip-of down) ⊠ Z
+    → Size (a ⊠ (P ⊟ β) ⊞ (1 // 2) ⊠ (k1 ⊠ ((P ⊟ β) ⊠ (P ⊟ β)))) w → Size (x ⊠ H ⊞ (1 // 2) ⊠ (Q0 ⊠ (H ⊠ H))) w
+    → Size (y ⊠ K ⊞ (1 // 2) ⊠ (Q0 ⊠ (K ⊠ K))) w → Size (y ⊠ (Z ⊞ φ) ⊞ (1 // 2) ⊠ (k1 ⊠ ((Z ⊞ φ) ⊠ (Z ⊞ φ)))) w
+    → Changes w β φ P Z H K
+changes-of down a k1 x y w β φ P Z H K a-is k-is x-is y-is t1 t2 t4 t5 =
+    let ε = flip-of down in
+    (unturned down _ w (subst (λ z. Size z w)
+        ((λ n. a-is n ⊠ (P ⊟ β) ⊞ (1 // 2) ⊠ (k-is n ⊠ ((P ⊟ β) ⊠ (P ⊟ β)))) ∙ ring (reify atom) (unfold alike in tt)) t1),
+     unturned down _ w (subst (λ z. Size z w) ((λ n. x-is n ⊠ H ⊞ (1 // 2) ⊠ (Q0 ⊠ (H ⊠ H))) ∙ ring (reify atom) (unfold alike in tt)) t2),
+     negate _ w (unturned down _ w (subst (λ z. Size z w)
+        ((λ n. y-is n ⊠ K ⊞ (1 // 2) ⊠ (Q0 ⊠ (K ⊠ K))) ∙ ring (reify atom) (unfold alike in tt)) t4)),
+     unturned down _ w (subst (λ z. Size z w)
+        ((λ n. y-is n ⊠ (Z ⊞ φ) ⊞ (1 // 2) ⊠ (k-is n ⊠ ((Z ⊞ φ) ⊠ (Z ⊞ φ)))) ∙ ring (reify atom) (unfold alike in tt)) t5))
+  where
+    negate : (x b : ℚ) → Size (qneg x) b → Size x b
+    negate x b h = (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt)
+
+flat-facts : (tr : sample-Trajectory) (down : Bool) (J v0 vf a0 af P Z H K lo hi n p : ℚ)
+    → (sign (first tr) ≡ flip-of down) × (sign (last tr) ≡ qneg (flip-of down)) → value tr.a0 ≡ a0
+    → let Ls = jerking (P ⊟ signed down a0) (first tr) ∷ jerking H 0 ∷ jerking (P ⊞ Z) (last tr) ∷ jerking K 0
+                ∷ jerking (Z ⊞ signed down af) (first tr) ∷ still ∷ still ∷ [] in
+      Along (Boxed n p (J ⊠ lo) (J ⊠ hi)) Ls (initial tr) → Lengths Ls
+    → Row-facts J v0 vf (signed down a0) (signed down af) P Z H K (J ⊠ lo) (J ⊠ hi)
+flat-facts tr down J v0 vf a0 af P Z H K lo hi n p way a-is along ls =
+    let ε = flip-of down in
+    let β = signed down a0 in
+    let φ = signed down af in
+    let k1 = sign (first tr) in
+    let k3 = sign (last tr) in
+    let start : value tr.a0 ≡ ε ⊠ β = a-is ∙ turned-back down a0 in
+    let s0 = initial tr in
+    let s1 = full (jerking (P ⊟ β) (first tr)) s0 in
+    let s2 = full (jerking H 0) s1 in
+    let s3 = full (jerking (P ⊞ Z) (last tr)) s2 in
+    let s4 = full (jerking K 0) s3 in
+    let top : value tr.a0 ⊞ k1 ⊠ (P ⊟ β) ≡ ε ⊠ P = (λ n. start n ⊞ way.0 n ⊠ (P ⊟ β)) ∙ ring (reify atom) (unfold alike in tt) in
+    let bottom : value tr.a0 ⊞ k1 ⊠ (P ⊟ β) ⊞ Q0 ⊠ H ⊞ k3 ⊠ (P ⊞ Z) ≡ qneg ε ⊠ Z =
+        (λ n. top n ⊞ Q0 ⊠ H ⊞ way.1 n ⊠ (P ⊞ Z)) ∙ ring (reify atom) (unfold alike in tt) in
+    let after' : s4.0 ≡ qneg ε ⊠ Z = ring (reify atom) (unfold alike in tt) ∙ bottom in
+    let w = J ⊠ hi ⊟ J ⊠ lo in
+    let t4 : Size (s3.0 ⊠ K ⊞ (1 // 2) ⊠ (Q0 ⊠ (K ⊠ K))) w = turned-by Q0 K n p _ _ s3 ls.1.1.1.0 along.1.1.1.0 in
+    (changes-of down (value tr.a0) k1 s1.0 s4.0 w β φ P Z H K start way.0 top after'
+        (turned-by k1 (P ⊟ β) n p _ _ s0 ls.0 along.0) (turned-by Q0 H n p _ _ s1 ls.1.0 along.1.0)
+        (subst (λ z. Size (z ⊠ K ⊞ (1 // 2) ⊠ (Q0 ⊠ (K ⊠ K))) w) (bottom ∙ sym after') t4)
+        (turned-by k1 (Z ⊞ φ) n p _ _ s4 ls.1.1.1.1.0 along.1.1.1.1.0),
+     (lin ls.0 (reify atom) unfold follows in tt, ls.1.0, lin ls.1.1.0 (reify atom) unfold follows in tt, ls.1.1.1.0,
+      lin ls.1.1.1.1.0 (reify atom) unfold follows in tt))
+
+cruise-facts : (tr : sample-Trajectory) (down : Bool) (J v0 vf a0 af P Z H K C lo hi n p : ℚ)
+    → (sign (first tr) ≡ flip-of down) × (sign (last tr) ≡ qneg (flip-of down)) → value tr.a0 ≡ a0
+    → let Ls = jerking (P ⊟ signed down a0) (first tr) ∷ jerking H 0 ∷ jerking P (last tr) ∷ jerking C 0
+                ∷ jerking Z (last tr) ∷ jerking K 0 ∷ jerking (Z ⊞ signed down af) (first tr) ∷ [] in
+      Along (Boxed n p (J ⊠ lo) (J ⊠ hi)) Ls (initial tr) → Lengths Ls
+    → Row-facts J v0 vf (signed down a0) (signed down af) P Z H K (J ⊠ lo) (J ⊠ hi)
+cruise-facts tr down J v0 vf a0 af P Z H K C lo hi n p way a-is along ls =
+    let ε = flip-of down in
+    let β = signed down a0 in
+    let φ = signed down af in
+    let k1 = sign (first tr) in
+    let k3 = sign (last tr) in
+    let start : value tr.a0 ≡ ε ⊠ β = a-is ∙ turned-back down a0 in
+    let s0 = initial tr in
+    let s1 = full (jerking (P ⊟ β) (first tr)) s0 in
+    let s2 = full (jerking H 0) s1 in
+    let s3 = full (jerking P (last tr)) s2 in
+    let s4 = full (jerking C 0) s3 in
+    let s5 = full (jerking Z (last tr)) s4 in
+    let s6 = full (jerking K 0) s5 in
+    let top : value tr.a0 ⊞ k1 ⊠ (P ⊟ β) ≡ ε ⊠ P = (λ n. start n ⊞ way.0 n ⊠ (P ⊟ β)) ∙ ring (reify atom) (unfold alike in tt) in
+    let bottom : value tr.a0 ⊞ k1 ⊠ (P ⊟ β) ⊞ Q0 ⊠ H ⊞ k3 ⊠ P ⊞ Q0 ⊠ C ⊞ k3 ⊠ Z ≡ qneg ε ⊠ Z =
+        (λ n. top n ⊞ Q0 ⊠ H ⊞ way.1 n ⊠ P ⊞ Q0 ⊠ C ⊞ way.1 n ⊠ Z) ∙ ring (reify atom) (unfold alike in tt) in
+    let after' : s6.0 ≡ qneg ε ⊠ Z = ring (reify atom) (unfold alike in tt) ∙ bottom in
+    let w = J ⊠ hi ⊟ J ⊠ lo in
+    let t4 : Size (s5.0 ⊠ K ⊞ (1 // 2) ⊠ (Q0 ⊠ (K ⊠ K))) w = turned-by Q0 K n p _ _ s5 ls.1.1.1.1.1.0 along.1.1.1.1.1.0 in
+    (changes-of down (value tr.a0) k1 s1.0 s6.0 w β φ P Z H K start way.0 top after'
+        (turned-by k1 (P ⊟ β) n p _ _ s0 ls.0 along.0) (turned-by Q0 H n p _ _ s1 ls.1.0 along.1.0)
+        (subst (λ z. Size (z ⊠ K ⊞ (1 // 2) ⊠ (Q0 ⊠ (K ⊠ K))) w) (bottom ∙ sym after') t4)
+        (turned-by k1 (Z ⊞ φ) n p _ _ s6 ls.1.1.1.1.1.1.0 along.1.1.1.1.1.1.0),
+     (lin ls.0 (reify atom) unfold follows in tt, ls.1.0, lin (ls.1.1.0 & ls.1.1.1.1.0) (reify atom) unfold follows in tt, ls.1.1.1.1.1.0,
+      lin ls.1.1.1.1.1.1.0 (reify atom) unfold follows in tt))
+
+lengths-sum : (ps : List Phase) → Lengths ps → Q0 ≼ sum ps
+lengths-sum [] h = lin tt (reify atom) unfold follows in tt
+lengths-sum (p ∷ ps) h = lin (h.0 & lengths-sum ps h.1) (reify atom) unfold follows in tt
+
+length-whole : (down : Bool) (P Z H K C a0 af : ℚ) (Ls : List Phase) → sum Ls ≡ Total down P Z H K C a0 af → Lengths Ls
+    → Q0 ≼ Total down P Z H K C a0 af
+length-whole down P Z H K C a0 af Ls is h = subst (λ x. Q0 ≼ x) is (lengths-sum Ls h)
+
+-- ---- What the solver says, over the rationals.
+
+swing-real : (x : ℚ) → DC.swing (rat x) ≡ rat (x ⊠ mag x)
+swing-real x = rmul (same x) (abs-real x)
+
+pace-real : (down : Bool) (v0 vf a0 af P Z H K C I : ℚ)
+    → let b = flipped down (rat a0) in let f = flipped down (rat af) in
+      abs (rat v0) ⊕ abs (rat vf)
+        ⊕ rat I ⊗ (abs (rat P) ⊗ (rat P ⊕ rat H) ⊕ abs (rat Z) ⊗ (rat Z ⊕ rat K) ⊕ ½ ⊗ (DC.swing f ⊖ DC.swing b)
+                   ⊕ rat (2 // 1) ⊗ (rat (1 // (2 ^ 1022)) ⊗ (abs (rat P) ⊕ abs (rat Z)
+                       ⊕ ((rat P ⊖ b) ⊕ rat H ⊕ (rat P ⊕ rat Z) ⊕ rat C ⊕ rat K ⊕ (rat Z ⊕ f)) ⊕ rat (1 // (2 ^ 1022)))))
+      ≡ rat {R = ℝ} (pace-of v0 vf (signed down a0) (signed down af) P Z H K C I)
+pace-real down v0 vf a0 af P Z H K C I =
+    let β = signed down a0 in
+    let φ = signed down af in
+    let small = same (1 // (2 ^ 1022)) in
+    let swings = rsub (ap DC.swing (flip-is down af) ∙ swing-real φ) (ap DC.swing (flip-is down a0) ∙ swing-real β) in
+    let whole = radd (radd (radd (radd (radd (rsub (same P) (flip-is down a0)) (same H)) (radd (same P) (same Z))) (same C)) (same K))
+          (radd (same Z) (flip-is down af)) in
+    radd (radd (abs-real v0) (abs-real vf))
+         (rmul (same I) (radd (radd (radd (rmul (abs-real P) (radd (same P) (same H))) (rmul (abs-real Z) (radd (same Z) (same K))))
+             (rmul (same (1 // 2)) swings))
+             (rmul (same (2 // 1)) (rmul small (radd (radd (radd (abs-real P) (abs-real Z)) whole) small)))))
+
+timed-in : (d o u b w f lo hi n p j : ℚ) (t : Bool) (q : D.Words) → DC.Fastest d o u b w f lo hi n p j (t, q)
+    → (best : ℝ) × (best ≤ᵣ longest) × Accurate (rat j) best (DC.total t q (rat b) (rat f))
+timed-in d o u b w f lo hi n p j t q (inl own) = (own.0, own.2, own.3)
+timed-in d o u b w f lo hi n p j t q (inr near) = (near.2.0, near.2.2, near.2.3)
+
+-- A row that is driven within limits starts within them.
+begins : (lo hi n p k : ℚ) (t kr : ℝ) (rs : List (ℝ × ℝ)) (u b : ℚ) (End : ℝ → ℝ → ℝ → Type 1) → kr ≡ rat k
+    → In.Follows (rat lo) (rat hi) (rat n) (rat p) ((kr, t) ∷ rs) (rat Q0) (rat u) (rat b) End → (lo ≼ u) × (u ≼ hi)
+begins lo hi n p k t kr rs u b End k-is f =
+    let h = f.0.1 (rat Q0) (rat_mono Q0 Q0 (lin tt (reify atom) unfold follows in tt)) f.0.0 in
+    let here : In.speed (rat u) (rat b) kr (rat Q0) ≡ rat u =
+        ap (λ y. In.speed (rat u) (rat b) y (rat Q0)) k-is ∙ (after-is k Q0 Q0 u b).1 ∙ ap rat (ring (reify atom) (unfold alike in tt)) in
+    (down-to (same lo) here h.2, down-to here (same hi) h.3)
+
+-- ---- Position control, row 3: position_jerk_directional's row.
+
+abbrev pub Row-safe : input-Input → sample-Trajectory → ℕ × ℕ → ℕ × ℕ → Type 0
+Row-safe i tr s r =
+    Rates-in tr (value r.0) (value r.1) × Ends-a tr (a-target i) Q0
+    × ((u : ℚ) → j-limit i ⊠ u ≡ unity
+       → Speeds-in tr (value s.0 ⊞ part (row-pace tr u)) (value s.1 ⊞ part (row-pace tr u))
+         × Ends-v tr (v-target i) (part (row-pace tr u))
+         × Lasting tr (λ T. Ends-p tr (p-target i) (part (row-pace tr u) ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))
+         × ((m : ℚ) → value s.0 ≼ m → value s.1 ≼ m → part (row-pace tr u) ≼ m ⊠ (1 // (2 ^ 36))))
+    × Jerks tr (j-limit i) × Scale tr × Holds-exact i tr × Holds-target i tr
+
+pub row-safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control ≡ Position
+    → (s r : ℕ × ℕ) → s.0 < 2 ^ 63 → r.0 < 2 ^ 63
+    → (down : Bool) (p z h k c : ℕ)
+    → D.Rest (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) (s.0 + sign-bit) s.1 (r.0 + sign-bit) r.1
+        (to_bits i.limits.j_max)
+    → DC.Safe (rat (D.between (to_bits i.current.p) (to_bits i.target.p))) (rat (value (to_bits i.current.v)))
+        (rat (value (to_bits i.current.a))) (rat (value (to_bits i.target.v))) (rat (value (to_bits i.target.a)))
+        (rat (value (s.0 + sign-bit))) (rat (value s.1)) (rat (value (r.0 + sign-bit))) (rat (value r.1)) (rat (value (to_bits i.limits.j_max)))
+        (down, (p, z, h, k, c))
+    → DC.Fastest (D.between (to_bits i.current.p) (to_bits i.target.p)) (scale (to_bits i.current.p) (to_bits i.target.p))
+        (value (to_bits i.current.v)) (value (to_bits i.current.a)) (value (to_bits i.target.v)) (value (to_bits i.target.a))
+        (value (s.0 + sign-bit)) (value s.1) (value (r.0 + sign-bit)) (value r.1) (value (to_bits i.limits.j_max)) (down, (p, z, h, k, c))
+    → Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+        (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 p z h k c
+    → Row-safe i tr s r × (Finite p × Finite z × Finite h × Finite k × Finite c) × Timely tr
+
+row-safe i tr fit control s r hs hr down p z h k c rest safe' fast hold =
+    let J = value (to_bits i.limits.j_max) in
+    let L = value s.0 in
+    let V = value s.1 in
+    let N = value r.0 in
+    let A = value r.1 in
+    let p0 = value (to_bits i.current.p) in
+    let pf = value (to_bits i.target.p) in
+    let v0 = value (to_bits i.current.v) in
+    let a0 = value (to_bits i.current.a) in
+    let vf = value (to_bits i.target.v) in
+    let af = value (to_bits i.target.a) in
+    let l-is : value (s.0 + sign-bit) ≡ qneg L = negated s.0 hs in
+    let n-is : value (r.0 + sign-bit) ≡ qneg N = negated r.0 hr in
+    let L-low = subst (λ x. (4722366482869645 // 4722366482869645213696 ≼ qneg x) × (qneg x ≺ 1000000000 // 1)) l-is rest.9 in
+    let N-low = subst (λ x. (4722366482869645 // 4722366482869645213696 ≼ qneg x) × (qneg x ≺ 1000000000 // 1)) n-is rest.11 in
+    let L-least : 4722366482869645 // 4722366482869645213696 ≼ L = lin L-low.0 (reify atom) unfold follows in tt in
+    let L0 : Q0 ≼ L = lin L-low.0 (reify atom) unfold follows in tt in
+    let N0 : Q0 ≼ N = lin N-low.0 (reify atom) unfold follows in tt in
+    let Jpos : Q0 ≺ J = limit-pos (to_bits i.limits.j_max) rest.13 in
+    let V0 : Q0 ≼ V = total V Q0 (limit-pos s.1 rest.10) in
+    let A0 : Q0 ≼ A = total A Q0 (limit-pos r.1 rest.12) in
+    let v0-in : Inside v0 L V = subst (λ x. (x ≼ v0) × (v0 ≼ V)) l-is rest.14 in
+    let vf-in : Inside vf L V = subst (λ x. (x ≼ vf) × (vf ≼ V)) l-is rest.15 in
+    let a0-in : Inside a0 N A = subst (λ x. (x ≼ a0) × (a0 ≼ A)) n-is rest.16 in
+    let af-in : Inside af N A = subst (λ x. (x ≼ af) × (af ≼ A)) n-is rest.17 in
+    let start-turns = subst (λ x. DC.Turns v0 a0 x V J) l-is rest.18 in
+    let end-turns = subst (λ x. DC.Turns vf (qneg af) x V J) l-is rest.19 in
+    let J0 : Q0 ≼ J = total J Q0 Jpos in
+    let I = inv J in
+    let one : J ⊠ I ≡ 1 // 1 = mul-inv_of_pos J Jpos in
+    let Ipos : Q0 ≺ I = inv-pos J Jpos in
+    let I0 : Q0 ≼ I = total I Q0 Ipos in
+    let C = value c in
+    let P = value p in
+    let Z = value z in
+    let H = value h in
+    let K = value k in
+    let β = signed down a0 in
+    let φ = signed down af in
+    let S = pace-of v0 vf β φ P Z H K C I in
+    let lo = qneg (L ⊞ part S) in
+    let hi = V ⊞ part S in
+    -- what the solver proves of its own phases
+    let cpos : Q0 ≼ C = down-to (same Q0) (same C) safe'.0 in
+    let follows' = safe'.1 (rat I)
+          (sym (RattleFloats.Proofs.Real.rat-mul J I) ∙ ap rat one) in
+    let solver-list = DC.phases down (p, z, h, k, c) (rat a0) (rat af) (rat J) (rat I) in
+    let asked-d = D.between (to_bits i.current.p) (to_bits i.target.p) in
+    let rate = DC.pace (p, z, h, k, c) (rat v0) (flipped down (rat a0)) (rat vf) (flipped down (rat af)) (rat I) in
+    let rate-is : rate ≡ rat S = pace-real down v0 vf a0 af P Z H K C I in
+    let End : ℝ → ℝ → ℝ → Type 1 = λ y u b. DC.Arrives (rat asked-d) (rat vf) (rat af) rate (rat I)
+          (rat I ⊗ DC.total down (p, z, h, k, c) (rat a0) (rat af)) y u b in
+    let slack-is : DC.slack ⊗ rate ≡ rat (part S) = rmul (same (1 // (2 ^ 41))) rate-is in
+    let lo-is : rat (value (s.0 + sign-bit)) ⊖ DC.slack ⊗ rate ≡ rat lo =
+        rsub (ap rat l-is) slack-is ∙ ap rat (ring (reify atom) (unfold alike in tt)) in
+    let hi-is : rat V ⊕ DC.slack ⊗ rate ≡ rat hi = radd (same V) slack-is in
+    let driven : In.Follows (rat lo) (rat hi) (rat (qneg N)) (rat A) solver-list (rat Q0) (rat v0) (rat a0) End =
+        subst (λ y. In.Follows y (rat hi) (rat (qneg N)) (rat A) solver-list (rat Q0) (rat v0) (rat a0) End) lo-is
+            (subst (λ y. In.Follows (rat (value (s.0 + sign-bit)) ⊖ DC.slack ⊗ rate) y (rat (qneg N)) (rat A) solver-list (rat Q0) (rat v0) (rat a0) End) hi-is
+                (subst (λ y. In.Follows (rat (value (s.0 + sign-bit)) ⊖ DC.slack ⊗ rate) (rat V ⊕ DC.slack ⊗ rate) (rat y) (rat A) solver-list
+                        (rat Q0) (rat v0) (rat a0) End) n-is follows')) in
+    -- motion's phases
+    let flip : tr.flip ≡ flag down = hold.1 in
+    let way = codes down tr flip in
+    let sizes = size-of down in
+    let dn : RattleGenerated.Prelude.eqb tr.flip 1 ≡ down =
+        ap (λ f. RattleGenerated.Prelude.eqb f 1) flip ∙ flag-is down in
+    let J-up : ◌≡◌ {A = ℝ} (flipped down (rat J)) (rat (sign (first tr) ⊠ J)) =
+        flip-is down J ∙ ap rat ((signed-is down J).0 ∙ ap (λ y. y ⊠ J) (sym way.0)) in
+    let J-down : ◌≡◌ {A = ℝ} (neg (flipped down (rat J))) (rat (sign (last tr) ⊠ J)) =
+        rneg (flip-is down J) ∙ ap rat ((signed-is down J).1 ∙ ap (λ y. y ⊠ J) (sym way.1)) in
+    let zero : Q0 ≡ Q0 ⊠ J = ring (reify atom) (unfold alike in tt) in
+    let J-none = ap (λ q. rat {R = ℝ} q) zero in
+    let len : (x y : ℚ) → x ⊠ y ≡ y ⊠ x = λ x y. ring (reify atom) (unfold alike in tt) in
+    let h-len = rmul (same I) (same H) ∙ ap (λ q. rat {R = ℝ} q) (len I H) in
+    let k-len = rmul (same I) (same K) ∙ ap (λ q. rat {R = ℝ} q) (len I K) in
+    let c-len = rmul (same I) (same C) ∙ ap (λ q. rat {R = ℝ} q) (len I C) in
+    let z-len = rmul (same I) (same Z) ∙ ap (λ q. rat {R = ℝ} q) (len I Z) in
+    let p-len = rmul (same I) (same P) ∙ ap (λ q. rat {R = ℝ} q) (len I P) in
+    let pb-len = rmul (same I) (rsub (same P) (flip-is down a0))
+                 ∙ ap (λ q. rat {R = ℝ} q) (len I (P ⊟ β)) in
+    let pz-len = rmul (same I) (radd (same P) (same Z)) ∙ ap (λ q. rat {R = ℝ} q) (len I (P ⊞ Z)) in
+    let zf-len = rmul (same I) (radd (same Z) (flip-is down af)) ∙ ap (λ q. rat {R = ℝ} q) (len I (Z ⊞ φ)) in
+    let fsize : Size (sign (first tr)) (1 // 1) = subst (λ y. Size y (1 // 1)) (sym way.0) sizes.0 in
+    let lsize : Size (sign (last tr)) (1 // 1) = subst (λ y. Size y (1 // 1)) (sym way.1) sizes.1 in
+    let Going : List Phase → Type 0 = λ L.
+        Along (Boxed (qneg N) A (J ⊠ lo) (J ⊠ hi)) L (initial tr) → Lengths L → Row-facts J v0 vf β φ P Z H K (J ⊠ lo) (J ⊠ hi) in
+    let go : (Ls : List Phase) (rs : List (ℝ × ℝ)) → solver-list ≡ rs → phases tr ≡ Ls → Match J I Ls rs
+             → sum Ls ≡ Total down P Z H K C a0 af → (lo ≼ v0) × (v0 ≼ hi) → Total down P Z H K C a0 af ≼ 10000000000000 // 1
+             → Going Ls → Row-safe i tr s r × Lengths Ls =
+        λ Ls rs chosen is matched length begin total-small facts.
+            let s0 = state-of J p0 Q0 v0 a0 in
+            let start : initial tr ≡ s0 =
+                let j-is : value tr.j ≡ J = ap value hold.8 in
+                let q : (6 // (2 ^ 0)) ⊠ (value tr.j ⊠ value tr.j ⊠ value tr.p0)
+                      ≡ (6 // (2 ^ 0)) ⊠ (J ⊠ J ⊠ (p0 ⊞ Q0)) =
+                    (λ n. (6 // (2 ^ 0)) ⊠ (j-is n ⊠ j-is n ⊠ value (hold.2 n)))
+                    ∙ ring (reify atom) (unfold alike in tt) in
+                λ n. (value (hold.4 n), j-is n ⊠ value (hold.3 n), q n) in
+            let bound : Boxed (qneg N) A (J ⊠ lo) (J ⊠ hi) s0 =
+                let low : Q0 ≼ v0 ⊟ lo = lin begin.0 (reify atom) unfold follows in tt in
+                let high : Q0 ≼ hi ⊟ v0 = lin begin.1 (reify atom) unfold follows in tt in
+                (a0-in, (lin (J0 ✕ low) (reify atom) unfold follows in tt, lin (J0 ✕ high) (reify atom) unfold follows in tt)) in
+            let found = follow-in J I p0 (qneg N) A lo hi Ipos one Ls rs matched Q0 v0 a0 bound End
+                  (subst (λ y. In.Follows (rat lo) (rat hi) (rat (qneg N)) (rat A) y (rat Q0) (rat v0) (rat a0) End) chosen driven) in
+            let j-is : value tr.j ≡ J = ap value hold.8 in
+            let scale' : Scale tr = subst (λ x. Q0 ≺ x) (sym j-is) Jpos in
+            let lengths : Lengths (phases tr) = subst Lengths (sym is) found.0 in
+            let jerky : Jerky (phases tr) = subst Jerky (sym is) found.1 in
+            let onto : Along (Boxed (qneg N) A (J ⊠ lo) (J ⊠ hi)) Ls (initial tr) =
+                subst (λ s. Along (Boxed (qneg N) A (J ⊠ lo) (J ⊠ hi)) Ls s) (sym start) found.2 in
+            let along : Along (Boxed (qneg N) A (J ⊠ lo) (J ⊠ hi)) (phases tr) (initial tr) =
+                subst (λ ps. Along (Boxed (qneg N) A (J ⊠ lo) (J ⊠ hi)) ps (initial tr)) (sym is) onto in
+            let fact = facts onto found.0 in
+            let S0 : Q0 ≼ S = pace-nonneg v0 vf β φ P Z H K C I I0 fact.1 (length-whole down P Z H K C a0 af Ls length found.0) in
+            let e0 : Q0 ≼ part S = lin S0 (reify atom) unfold follows in tt in
+            let x1 = found.3.0 in
+            let u1 = found.3.1 in
+            let a1 = found.3.2 in
+            let end : reached tr ≡ state-of J p0 x1 u1 a1 =
+                ap (λ ps. run ps (initial tr)) is ∙ ap (run Ls) start ∙ found.3.3 in
+            let arrives = found.3.4 in
+            -- the acceleration
+            let accel : Rates-in tr N A =
+                accelerations-in tr N A scale' N0 A0
+                    (along-map (Boxed (qneg N) A (J ⊠ lo) (J ⊠ hi)) (λ s. Inside s.0 N A) (λ s b. b.0) (phases tr) (initial tr) along)
+                    (subst (λ x. Inside x N A) (sym (ap value hold.4)) a0-in) (subst (λ x. Inside x N A) (sym (ap value hold.7)) af-in) in
+            -- the velocity
+            let L1 : Q0 ≼ L ⊞ part S = lin (L0 & e0) (reify atom) unfold follows in tt in
+            let V1 : Q0 ≼ V ⊞ part S = lin (V0 & e0) (reify atom) unfold follows in tt in
+            let speed' : Speeds-in tr (L ⊞ part S) (V ⊞ part S) =
+                velocities-in tr (L ⊞ part S) (V ⊞ part S) scale' L1 V1
+                    (along-map (Boxed (qneg N) A (J ⊠ lo) (J ⊠ hi)) (λ s. Inside s.1 (value tr.j ⊠ (L ⊞ part S)) (value tr.j ⊠ (V ⊞ part S)))
+                        (λ s b. subst (λ y. Inside s.1 (y ⊠ (L ⊞ part S)) (y ⊠ (V ⊞ part S))) (sym j-is)
+                           (lin b.1.0 (reify atom) unfold follows in tt, b.1.1)) (phases tr) (initial tr) along)
+                    (subst (λ x. Inside x (L ⊞ part S) (V ⊞ part S)) (sym (ap value hold.3))
+                        (lin (v0-in.0 & e0) (reify atom) unfold follows in tt, lin (v0-in.1 & e0) (reify atom) unfold follows in tt))
+                    (subst (λ x. Inside x (L ⊞ part S) (V ⊞ part S)) (sym (ap value hold.6))
+                        (lin (vf-in.0 & e0) (reify atom) unfold follows in tt, lin (vf-in.1 & e0) (reify atom) unfold follows in tt)) in
+            let jerk : Jerks tr (j-limit i) =
+                jerks tr (j-limit i) scale' (subst (λ y. y ≼ J) (sym j-is) (lin tt (reify atom) unfold follows in tt))
+                    jerky in
+            -- the end
+            let exact-is : Holds-exact i tr =
+                holds-exact i tr scale' lengths (ap value hold.7) (ap value hold.6)
+                    (λ _. (ap velocity_row hold.0, ap value hold.5)) in
+            let targets : Holds-target i tr = holds-target i tr scale' exact-is fit.3 fit.4 fit.5 in
+            let total-r =
+                radd (radd (radd (radd (radd (rsub (same P) (flip-is down a0)) (same H))
+                    (radd (same P) (same Z))) (same C)) (same K)) (radd (same Z) (flip-is down af)) in
+            let t-is = rmul (same I) total-r in
+            let T' = I ⊠ Total down P Z H K C a0 af in
+            let a-is : a1 ≡ af =
+                let e : rat a1 ≡ rat {R = ℝ} af = arrives.2 in
+                let le1 : a1 ≼ af =
+                    rat_reflects a1 af (subst (λ y. y ≤ᵣ rat af) (sym e)
+                        (rat_mono af af (lin tt (reify atom) unfold follows in tt))) in
+                let le2 : af ≼ a1 =
+                    rat_reflects af a1 (subst (λ y. rat af ≤ᵣ y) (sym e)
+                        (rat_mono af af (lin tt (reify atom) unfold follows in tt))) in
+                ≤_antisymm _ _ le1 le2 in
+            let ends-a : Ends-a tr (a-target i) Q0 =
+                let miss : (reached tr).0 ⊟ af ≡ Q0 =
+                    (λ n. (ap (λ s. s.0) end ∙ a-is) n ⊟ af) ∙ ring (reify atom) (unfold alike in tt) in
+                subst (λ y. Size y Q0) (sym miss)
+                    (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt) in
+            let tol = part S in
+            let near-u = of_abs_le _ _ arrives.1 in
+            let u-low : qneg tol ≼ u1 ⊟ vf = down-to (rneg slack-is) (rsub (same u1) (same vf)) near-u.0 in
+            let u-high : u1 ⊟ vf ≼ tol = down-to (rsub (same u1) (same vf)) slack-is near-u.1 in
+            let ends-v : Ends-v tr (v-target i) tol =
+                let miss : (reached tr).1 ⊟ value tr.j ⊠ vf ≡ J ⊠ (u1 ⊟ vf) =
+                    (λ n. (ap (λ s. s.1) end) n ⊟ j-is n ⊠ vf) ∙ ring (reify atom) (unfold alike in tt) in
+                subst (λ x. Size x (value tr.j ⊠ tol)) (sym miss)
+                    (subst (λ y. Size (J ⊠ (u1 ⊟ vf)) y) (sym (ap (λ y. y ⊠ tol) j-is)) (scale-size (u1 ⊟ vf) tol J J0 (u-low, u-high))) in
+            let far : ℚ = tol ⊠ (T' ⊞ (1 // (2 ^ 1022)) ⊠ I) in
+            let far-r = rmul slack-is (radd t-is (rmul (same (1 // (2 ^ 1022))) (same I))) in
+            let near-x = of_abs_le _ _ arrives.0 in
+            let x-low : qneg far ≼ x1 ⊟ asked-d = down-to (rneg far-r) (rsub (same x1) (same asked-d)) near-x.0 in
+            let x-high : x1 ⊟ asked-d ≼ far = down-to (rsub (same x1) (same asked-d)) far-r near-x.1 in
+            let ends-p : Lasting tr (λ T. Ends-p tr (p-target i) (tol ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ I))) =
+                λ T long.
+                    let total-is : value tr.j ⊠ T ≡ Total down P Z H K C a0 af = long ∙ length-is tr ∙ ap sum is ∙ length in
+                    let T-is : T ≡ T' =
+                        let b1 : (J ⊠ I) ⊠ T ≡ T = ap (λ y. y ⊠ T) one ∙ ring (reify atom) (unfold alike in tt) in
+                        let b2 : (J ⊠ I) ⊠ T ≡ I ⊠ (J ⊠ T) = ring (reify atom) (unfold alike in tt) in
+                        let b3 : I ⊠ (J ⊠ T) ≡ T' = ap (λ y. I ⊠ (y ⊠ T)) (sym j-is) ∙ ap (λ y. I ⊠ y) total-is in
+                        sym b1 ∙ b2 ∙ b3 in
+                    let jj : six-jj tr ≡ (6 // (2 ^ 0)) ⊠ (J ⊠ J) = ap (λ x. (6 // (2 ^ 0)) ⊠ (x ⊠ x)) j-is in
+                    let scale-by = (6 // (2 ^ 0)) ⊠ (J ⊠ J) in
+                    let by0 : Q0 ≼ scale-by = lin (J0 ✕ J0) (reify atom) unfold follows in tt in
+                    let miss : (reached tr).2 ⊟ six-jj tr ⊠ pf ≡ scale-by ⊠ (x1 ⊟ asked-d) =
+                        (λ n. (ap (λ s. s.2) end) n ⊟ jj n ⊠ pf) ∙ ring (reify atom) (unfold alike in tt) in
+                    let width : six-jj tr ⊠ (tol ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ I)) ≡ scale-by ⊠ far =
+                        λ n. jj n ⊠ (tol ⊠ (T-is n ⊞ (1 // (2 ^ 1022)) ⊠ I)) in
+                    subst (λ x. Size x (six-jj tr ⊠ (tol ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ I)))) (sym miss)
+                        (subst (λ y. Size (scale-by ⊠ (x1 ⊟ asked-d)) y) (sym width)
+                            (scale-size (x1 ⊟ asked-d) far scale-by by0 (x-low, x-high))) in
+            let top : (m : ℚ) → L ≼ m → V ≼ m → part S ≼ m ⊠ (1 // (2 ^ 36)) =
+                λ m lm vm. pace-top v0 vf β φ P Z H K C J I L V m Jpos one rest.13.0 L-least lm vm v0-in vf-in
+                    (start-square v0 a0 L V J J0 v0-in start-turns down) (end-square vf af L V J J0 vf-in end-turns down)
+                    fact.0 (length-whole down P Z H K C a0 af Ls length found.0) total-small S0 in
+            let own : (u : ℚ) → j-limit i ⊠ u ≡ unity
+                    → Speeds-in tr (L ⊞ part (row-pace tr u)) (V ⊞ part (row-pace tr u)) × Ends-v tr (v-target i) (part (row-pace tr u))
+                      × Lasting tr (λ T. Ends-p tr (p-target i) (part (row-pace tr u) ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))
+                      × ((m : ℚ) → L ≼ m → V ≼ m → part (row-pace tr u) ≼ m ⊠ (1 // (2 ^ 36))) =
+                λ u inverse.
+                    let u-is : u ≡ I =
+                        sym (ap (λ y. u ⊠ y) one ∙ ring (reify atom) (unfold alike in tt))
+                        ∙ ring (reify atom) (unfold alike in tt)
+                        ∙ ap (λ y. y ⊠ I) inverse ∙ ring (reify atom) (unfold alike in tt) in
+                    let words : row-pace tr u ≡ S =
+                        λ n. pace-of (value (hold.3 n)) (value (hold.6 n)) (signed (dn n) (value (hold.4 n))) (signed (dn n) (value (hold.7 n)))
+                            (value (hold.10 n)) (value (hold.11 n)) (value (hold.12 n)) (value (hold.13 n)) (value (hold.14 n)) (u-is n) in
+                    (subst (λ y. Speeds-in tr (L ⊞ part y) (V ⊞ part y)) (sym words) speed',
+                     subst (λ y. Ends-v tr (v-target i) (part y)) (sym words) ends-v,
+                     subst (λ y. Lasting tr (λ T. Ends-p tr (p-target i) (part (row-pace tr u) ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ y)))) (sym u-is)
+                       (subst (λ y. Lasting tr (λ T. Ends-p tr (p-target i) (part y ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ I)))) (sym words) ends-p),
+                     λ m lm vm. subst (λ y. part y ≼ m ⊠ (1 // (2 ^ 36))) (sym words) (top m lm vm)) in
+            ((accel, ends-a, own, jerk, scale', exact-is, targets), found.0) in
+    -- the words are those of finite numbers: the solver's accuracy bounds the total by j times a
+    -- least time of at most 7000 s, and the limits are below 10⁹
+    let total-is =
+        radd (radd (radd (radd (radd (rsub (same P) (flip-is down a0)) (same H))
+            (radd (same P) (same Z))) (same C)) (same K)) (radd (same Z) (flip-is down af)) in
+    let long-is =
+        radd (radd (rmul (same J) (same (7000 // 1)))
+                   (rmul (rmul (same (1 // (2 ^ 52))) (same J)) (same (7000 // 1))))
+             (same (1 // (2 ^ 1074))) in
+    let part : Q0 ≼ 1 // (2 ^ 52) = lin tt (reify atom) unfold follows in tt in
+    let took = timed-in _ _ _ _ _ _ _ _ _ _ _ _ _ fast in
+    let long = total-bound (rat J) took.0 (DC.total down (p, z, h, k, c) (rat a0) (rat af))
+          (rat_mono Q0 J J0) (rat_mono Q0 (1 // (2 ^ 52)) part) took.1 took.2 in
+    let total-q : Total down P Z H K C a0 af
+            ≼ J ⊠ (7000 // 1) ⊞ (1 // (2 ^ 52)) ⊠ J ⊠ (7000 // 1) ⊞ 1 // (2 ^ 1074) =
+        down-to total-is long-is long in
+    let J-top : J ≼ 1000000000 // 1 = total (1000000000 // 1) J rest.13.1 in
+    let A-top : A ≼ 1000000000 // 1 = total (1000000000 // 1) A rest.12.1 in
+    let N-top : N ≼ 1000000000 // 1 =
+        let t = total (1000000000 // 1) (qneg (qneg N)) N-low.1 in lin t (reify atom) unfold follows in tt in
+    let total-small : Total down P Z H K C a0 af ≼ 10000000000000 // 1 =
+        lin (total-q & J-top & J0) (reify atom) unfold follows in tt in
+    let brief : Total down P Z H K C a0 af ≼ J ⊠ (7001 // (2 ^ 0)) =
+        lin (total-q & rest.13.0) (reify atom) unfold follows in tt in
+    let soon : (Ls : List Phase) → phases tr ≡ Ls → sum Ls ≡ Total down P Z H K C a0 af → Lengths Ls → Timely tr =
+        λ Ls is length ls.
+            timely-by tr (subst Lengths (sym is) ls)
+                (subst (λ x. x ≼ value tr.j ⊠ (7001 // (2 ^ 0))) (sym (length-is tr ∙ ap sum is ∙ length))
+                    (subst (λ y. Total down P Z H K C a0 af ≼ y ⊠ (7001 // (2 ^ 0))) (sym (ap value hold.8)) brief)) in
+    let sβ : Size β (1000000000 // 1) =
+        signed-size down a0 (1000000000 // 1) (lin (a0-in.0 & N-top) (reify atom) unfold follows in tt, lin (a0-in.1 & A-top) (reify atom) unfold follows in tt) in
+    let sφ : Size φ (1000000000 // 1) =
+        signed-size down af (1000000000 // 1) (lin (af-in.0 & N-top) (reify atom) unfold follows in tt, lin (af-in.1 & A-top) (reify atom) unfold follows in tt) in
+    let J' = flipped down (rat J) in
+    let rs-flat : List (ℝ × ℝ) =
+        (J', rat I ⊗ (rat P ⊖ flipped down (rat a0)))
+        ∷ (rat Q0, rat I ⊗ rat H) ∷ (neg J', rat I ⊗ (rat P ⊕ rat Z))
+        ∷ (rat Q0, rat I ⊗ rat K) ∷ (J', rat I ⊗ (rat Z ⊕ flipped down (rat af))) ∷ [] in
+    let rs-cruise : List (ℝ × ℝ) =
+        (J', rat I ⊗ (rat P ⊖ flipped down (rat a0)))
+        ∷ (rat Q0, rat I ⊗ rat H) ∷ (neg J', rat I ⊗ rat P)
+        ∷ (rat Q0, rat I ⊗ rat C) ∷ (neg J', rat I ⊗ rat Z)
+        ∷ (rat Q0, rat I ⊗ rat K) ∷ (J', rat I ⊗ (rat Z ⊕ flipped down (rat af))) ∷ [] in
+    elim (which (leb C Q0)) [
+      | inl flat ↦
+        let C-is : C ≡ Q0 = ≤_antisymm _ _ (leb→≤ C Q0 (of_path (leb C Q0) flat)) cpos in
+        let Ls = jerking (P ⊟ β) (first tr) ∷ jerking H 0 ∷ jerking (P ⊞ Z) (last tr) ∷ jerking K 0
+                ∷ jerking (Z ⊞ φ) (first tr) ∷ still ∷ still ∷ [] in
+        let chosen : solver-list ≡ rs-flat = λ n. cond (flat n) rs-flat rs-cruise in
+        let flat-row : leb (value tr.w4) Q0 ≡ Bool.true = ap (λ w. leb (value w) Q0) hold.14 ∙ flat in
+        let is : phases tr ≡ Ls =
+            at-row tr 3 hold.0
+            ∙ (λ n. jerking (value (hold.10 n) ⊟ signed (dn n) (value (hold.4 n))) (first tr)
+                    ∷ jerking (value (hold.12 n)) 0
+                    ∷ cond (flat-row n) (joined tr 2) (cruising tr 2)
+                    ∷ cond (flat-row n) (joined tr 3) (cruising tr 3)
+                    ∷ cond (flat-row n) (joined tr 4) (cruising tr 4)
+                    ∷ cond (flat-row n) (joined tr 5) (cruising tr 5)
+                    ∷ cond (flat-row n) (joined tr 6) (cruising tr 6) ∷ [])
+            ∙ (λ n. jerking (P ⊟ β) (first tr) ∷ jerking H 0
+                    ∷ jerking (value (hold.10 n) ⊞ value (hold.11 n)) (last tr)
+                    ∷ jerking (value (hold.13 n)) 0
+                    ∷ jerking (value (hold.11 n) ⊞ signed (dn n) (value (hold.7 n))) (first tr)
+                    ∷ still ∷ still ∷ []) in
+        let matched : Match J I Ls rs-flat =
+            (J-up, pb-len, refl, fsize, (J-none, h-len, refl, none-size, (J-down, pz-len, refl, lsize,
+             (J-none, k-len, refl, none-size, (J-up, zf-len, refl, fsize, record { lower = (2, refl) }))))) in
+        let length : sum Ls ≡ Total down P Z H K C a0 af =
+            let without : sum Ls ≡ Total down P Z H K Q0 a0 af = ring (reify atom) (unfold alike in tt) in
+            without ∙ ap (λ y. Total down P Z H K y a0 af) (sym C-is) in
+        let begin' = begins lo hi (qneg N) A (signed down J) (rat I ⊗ (rat P ⊖ flipped down (rat a0))) J' ((rat Q0, rat I ⊗ rat H) ∷ (neg J', rat I ⊗ (rat P ⊕ rat Z))
+              ∷ (rat Q0, rat I ⊗ rat K) ∷ (J', rat I ⊗ (rat Z ⊕ flipped down (rat af))) ∷ []) v0 a0 End (flip-is down J)
+              (subst (λ y. In.Follows (rat lo) (rat hi) (rat (qneg N)) (rat A) y (rat Q0) (rat v0) (rat a0) End) chosen driven) in
+        let out = go Ls rs-flat chosen is matched length begin' total-small (flat-facts tr down J v0 vf a0 af P Z H K lo hi (qneg N) A way (ap value hold.4)) in
+        let ls = out.1 in
+        (out.0, words-finite p z h k c β φ sβ sφ ls.0 ls.1.0 ls.1.1.0 cpos ls.1.1.1.0 ls.1.1.1.1.0 total-small,
+         soon Ls is length ls)
+      | inr cruise ↦
+        let Ls = jerking (P ⊟ β) (first tr) ∷ jerking H 0 ∷ jerking P (last tr) ∷ jerking C 0
+                ∷ jerking Z (last tr) ∷ jerking K 0 ∷ jerking (Z ⊞ φ) (first tr) ∷ [] in
+        let chosen : solver-list ≡ rs-cruise = λ n. cond (cruise n) rs-flat rs-cruise in
+        let cruise-row : leb (value tr.w4) Q0 ≡ Bool.false = ap (λ w. leb (value w) Q0) hold.14 ∙ cruise in
+        let is : phases tr ≡ Ls =
+            at-row tr 3 hold.0
+            ∙ (λ n. jerking (value (hold.10 n) ⊟ signed (dn n) (value (hold.4 n))) (first tr)
+                    ∷ jerking (value (hold.12 n)) 0
+                    ∷ cond (cruise-row n) (joined tr 2) (cruising tr 2)
+                    ∷ cond (cruise-row n) (joined tr 3) (cruising tr 3)
+                    ∷ cond (cruise-row n) (joined tr 4) (cruising tr 4)
+                    ∷ cond (cruise-row n) (joined tr 5) (cruising tr 5)
+                    ∷ cond (cruise-row n) (joined tr 6) (cruising tr 6) ∷ [])
+            ∙ (λ n. jerking (P ⊟ β) (first tr) ∷ jerking H 0
+                    ∷ jerking (value (hold.10 n)) (last tr)
+                    ∷ jerking (value (hold.14 n)) 0
+                    ∷ jerking (value (hold.11 n)) (last tr)
+                    ∷ jerking (value (hold.13 n)) 0
+                    ∷ jerking (value (hold.11 n) ⊞ signed (dn n) (value (hold.7 n))) (first tr) ∷ []) in
+        let matched : Match J I Ls rs-cruise =
+            (J-up, pb-len, refl, fsize, (J-none, h-len, refl, none-size, (J-down, p-len, refl, lsize,
+             (J-none, c-len, refl, none-size, (J-down, z-len, refl, lsize, (J-none, k-len, refl, none-size,
+              (J-up, zf-len, refl, fsize, record { lower = (0, refl) }))))))) in
+        let length : sum Ls ≡ Total down P Z H K C a0 af = ring (reify atom) (unfold alike in tt) in
+        let begin' = begins lo hi (qneg N) A (signed down J) (rat I ⊗ (rat P ⊖ flipped down (rat a0))) J' ((rat Q0, rat I ⊗ rat H) ∷ (neg J', rat I ⊗ rat P)
+              ∷ (rat Q0, rat I ⊗ rat C) ∷ (neg J', rat I ⊗ rat Z)
+              ∷ (rat Q0, rat I ⊗ rat K) ∷ (J', rat I ⊗ (rat Z ⊕ flipped down (rat af))) ∷ []) v0 a0 End (flip-is down J)
+              (subst (λ y. In.Follows (rat lo) (rat hi) (rat (qneg N)) (rat A) y (rat Q0) (rat v0) (rat a0) End) chosen driven) in
+        let out = go Ls rs-cruise chosen is matched length begin' total-small (cruise-facts tr down J v0 vf a0 af P Z H K C lo hi (qneg N) A way (ap value hold.4)) in
+        let ls = out.1 in
+        let both : Q0 ≼ P ⊞ Z = lin (ls.1.1.0 & ls.1.1.1.1.0) (reify atom) unfold follows in tt in
+        (out.0, words-finite p z h k c β φ sβ sφ ls.0 ls.1.0 both cpos ls.1.1.1.1.1.0 ls.1.1.1.1.1.1.0
+                  total-small,
+         soon Ls is length ls)
+    ]

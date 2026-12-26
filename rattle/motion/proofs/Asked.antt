@@ -1,20 +1,25 @@
 -- Two inputs that ask for the same, as numbers, have the same limits and target. So what every route keeps to for the one
 -- (`Always`) holds for the other as well.
-from RattleGenerated.Prelude use Bool, Ok, eqb, false, true, ℕ, ◌≡◌, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use Bool, Ok, cond, eqb, false, ltb, true, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Ieee use Float, binary64, eq, fits
 from RattleFloats.Proofs.FloatOps use eq_iff
 from RattleIeee.Float use fin, inf, nan
 from RattleTriples.Tests use T
-from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from reals.Rational.Rat use ℚ, ◌//◌, neg as qneg, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from std.Logic use inl, inr
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Limits, input-State, sample-Trajectory
 from Rattle.motion.specs use
-    Accelerates, Speeds, Jerks, Moved-on, At-place, a-limit, v-limit, j-limit, a-target, v-target, p-target, exact, infinity, over, six-jj, value
+    Accelerates, Speeds, Jerks, Moved-on, At-place, a-limit, v-limit, j-limit, a-target, v-target, p-target, exact, infinity, over, sign-bit, six-jj, value, zero?
+from Rattle.motion.specs.Sides use a-low, a-room, larger, low, matches, more, sided, sided-at, v-low, v-room
+from Rattle.motion.specs.Lemmas.Facts use which
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
 from Rattle.motion.specs.Raise use Always
 from Rattle.motion.specs.Replan use is-position, same
 from Prim.Native.Nat use ◌^◌
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
-from Rattle.motion.specs.Lemmas.Words use value-to_bits
+from Rattle.motion.specs.Lemmas.Words use either, negated, nonneg, strict, value-to_bits, zero-word
 from std.Bool use false≢true, not
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -62,15 +67,107 @@ unless : (c : input-Control) (b : Bool) → not (is-position c) || b ≡ true �
 unless Position b h _ = h
 unless Velocity b h is = absurd (false≢true (ap is-position is))
 
+-- Words of one value are one word, or both zeros.
+word-same : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → value a ≡ value b → (a ≡ b) ⊎ ((zero? a ≡ true) × (zero? b ≡ true))
+word-same a b sa sb is = elim (either (2 ^ 63) a) [
+    | inr la ↦ elim (either (2 ^ 63) b) [
+      | inr lb ↦ inl (one a b la lb is)
+      | inl hb ↦
+        let b' = b - 2 ^ 63 in
+        let flip : value b ≡ qneg (value b') = turned b hb sb in
+        inr (zeros a b' la (omega only sb) (omega only hb) (is ∙ flip))
+    ]
+    | inl ha ↦ elim (either (2 ^ 63) b) [
+      | inr lb ↦
+        let flip : value a ≡ qneg (value (a - 2 ^ 63)) = turned a ha sa in
+        let z = zeros b (a - 2 ^ 63) lb (omega only sa) (omega only ha) (sym is ∙ flip) in inr (z.1, z.0)
+      | inl hb ↦
+        let fa : value a ≡ qneg (value (a - 2 ^ 63)) = turned a ha sa in
+        let fb : value b ≡ qneg (value (b - 2 ^ 63)) = turned b hb sb in
+        let e = one (a - 2 ^ 63) (b - 2 ^ 63) (omega only sa) (omega only sb) (lin (is & fa & fb) (reify atom) unfold follows in tt) in
+        inl (omega only (e, ha, hb))
+    ]
+  ]
+  where
+    one : (a b : ℕ) → a < 2 ^ 63 → b < 2 ^ 63 → value a ≡ value b → a ≡ b
+    one a b la lb is = elim (either a b) [
+        | inl le ↦ elim (either b a) [
+          | inl ge ↦ omega only (le, ge)
+          | inr lt ↦ absurd (strict a b lt lb (lin is (reify atom) unfold follows in tt))
+        ]
+        | inr lt ↦ absurd (strict b a lt la (lin is (reify atom) unfold follows in tt))
+      ]
+    turned : (b : ℕ) → 2 ^ 63 ≤ b → b < 2 ^ 64 → value b ≡ qneg (value (b - 2 ^ 63))
+    turned b hb sb =
+        let back : (b - 2 ^ 63) + 2 ^ 63 ≡ b = omega only hb in
+        sym (ap value back) ∙ negated (b - 2 ^ 63) (omega only sb)
+    zeros : (a b' : ℕ) → a < 2 ^ 63 → b' < 2 ^ 63 → {b : ℕ} → b ≡ b' + 2 ^ 63 → value a ≡ qneg (value b')
+        → (zero? a ≡ true) × (zero? b ≡ true)
+    zeros a b' la lb {b} back is =
+        let a0 = nonneg a la in
+        let b0 = nonneg b' lb in
+        let za = none a la (lin (is & b0) (reify atom) unfold follows in tt) in
+        let zb = none b' lb (lin (is & a0) (reify atom) unfold follows in tt) in
+        let is' : b ≡ sign-bit = omega only (zb, back) in
+        ((λ n. zero? (za n)), (λ n. zero? (is' n)))
+      where
+        none : (n : ℕ) → n < 2 ^ 63 → value n ≼ Q0 → n ≡ 0
+        none n small h = elim (either n 0) [
+            | inl le ↦ omega only le
+            | inr some ↦ absurd (strict 0 n some small (subst (λ z. value n ≼ z) (sym zero-word) h))
+          ]
+
+either-off : (a b : Bool) → (a ≡ false) ⊎ (b ≡ false) → a && b ≡ false
+either-off a b (inl h) = λ n. h n && b
+either-off false b (inr h) = refl
+either-off true b (inr h) = h
+
+-- Limits that are equal as numbers ask for the same in the other direction.
+same-sides : (h h' l l' : ℕ) → h < 2 ^ 64 → h' < 2 ^ 64 → l < 2 ^ 64 → l' < 2 ^ 64 → value h ≡ value h' → value l ≡ value l'
+    → (matches h l ≡ matches h' l') × (value (low h l) ≡ value (low h' l'))
+same-sides h h' l l' sh sh' sl sl' eh el = elim (word-same l l' sl sl' el) [
+    | inr z ↦ (rw (z.0, z.1) refl, ap (λ b. value (cond b h (l - sign-bit))) z.0 ∙ eh ∙ sym (ap (λ b. value (cond b h' (l' - sign-bit))) z.1))
+    | inl e ↦ elim (word-same h h' sh sh' eh) [
+      | inl f ↦ ((λ n. matches (f n) (e n)), (λ n. value (low (f n) (e n))))
+      | inr z ↦ elim (which (zero? l)) [
+        | inl zl ↦
+          let zl' = sym (ap zero? e) ∙ zl in
+          (rw (zl, zl') refl, ap (λ b. value (cond b h (l - sign-bit))) zl ∙ eh ∙ sym (ap (λ b. value (cond b h' (l' - sign-bit))) zl'))
+        | inr nl ↦
+          let nl' = sym (ap zero? e) ∙ nl in
+          (off h l sh nl z.0 ∙ sym (off h' l' sh' nl' z.1),
+           ap (λ b. value (cond b h (l - sign-bit))) nl ∙ ap (λ x. value (x - sign-bit)) e ∙ sym (ap (λ b. value (cond b h' (l' - sign-bit))) nl'))
+      ]
+    ]
+  ]
+  where
+    off : (h l : ℕ) → h < 2 ^ 64 → zero? l ≡ false → zero? h ≡ true → matches h l ≡ false
+    off h l sh nl zh = rw nl (either-off (ltb h sign-bit) (eqb l (h + sign-bit)) (elim (which (ltb h sign-bit)) [
+        | inr far ↦ inl far
+        | inl near ↦ elim (which (eqb l (h + sign-bit))) [
+          | inr no' ↦ inr no'
+          | inl yes' ↦
+            let small : h < sign-bit = grind_qf only (near) in
+            let none : h % sign-bit ≡ 0 = grind_qf only (zh) in
+            let z : h ≡ 0 = omega only (small, none) in
+            let is : l ≡ h + sign-bit = grind_qf only (yes') in
+            let zl : l % sign-bit ≡ 0 = omega only (is, z) in
+            absurd (false≢true (sym nl ∙ (λ n. eqb (zl n) 0)))
+        ]
+      ]))
+
 abbrev pub FitAsk : input-Input → Type 0
 FitAsk i =
     T (fits binary64 i.target.p) × T (fits binary64 i.target.v) × T (fits binary64 i.target.a)
     × T (fits binary64 i.limits.v_max) × T (fits binary64 i.limits.a_max) × T (fits binary64 i.limits.j_max)
+    × T (fits binary64 i.limits.v_min) × T (fits binary64 i.limits.a_min)
 
 -- A motion that keeps to the limits of x and ends on its target does so for every y that asks for the same.
 pub still-always : (x y : input-Input) (tr : sample-Trajectory) → FitAsk x → FitAsk y → same x y ≡ true → Always x tr → Always y tr
 still-always x y tr fx fy h always =
-    let h6 = both _ _ h in
+    let h8 = both _ _ h in
+    let h7 = both _ _ h8.0 in
+    let h6 = both _ _ h7.0 in
     let h5 = both _ _ h6.0 in
     let h4 = both _ _ h5.0 in
     let h3 = both _ _ h4.0 in
@@ -85,9 +182,21 @@ still-always x y tr fx fy h always =
         λ is. equal-value x.target.p y.target.p fx.0 fy.0 (unless x.control _ h1.1 is) in
     let vm : x.control ≡ Position → v-limit x ≡ v-limit y =
         λ is. equal-value x.limits.v_max y.limits.v_max fx.3 fy.3 (unless x.control _ h4.1 is) in
+    let bit = λ (x : Float) (f : T (fits binary64 x)). to_bits-lt binary64 x f in
+    let al = equal-value x.limits.a_min y.limits.a_min fx.7 fy.7 h8.1 in
+    let as' = same-sides _ _ _ _ (bit _ fx.4) (bit _ fy.4) (bit _ fx.7) (bit _ fy.7) am al in
+    let vs : x.control ≡ Position → (matches (to_bits x.limits.v_max) (to_bits x.limits.v_min) ≡ matches (to_bits y.limits.v_max) (to_bits y.limits.v_min))
+            × (value (v-low x.limits) ≡ value (v-low y.limits)) =
+        λ is. same-sides _ _ _ _ (bit _ fx.3) (bit _ fy.3) (bit _ fx.6) (bit _ fy.6) (vm is)
+            (equal-value x.limits.v_min y.limits.v_min fx.6 fy.6 (unless x.control _ h7.1 is)) in
+    let sides : sided x ≡ sided y = one-side x y control as'.0 (λ is. (vs is).0) in
+    let ar : a-room x ≡ a-room y =
+        λ n. cond (sides n) (larger (am n) (as'.1 n) ⊞ more 2 (10 ^ 12) (larger (am n) (as'.1 n))) (over 2 (10 ^ 12) (am n)) in
+    let vr : x.control ≡ Position → v-room x ≡ v-room y =
+        λ is n. let l = (vs is).1 n in cond (sides n) (larger (vm is n) l ⊞ more 2 (10 ^ 11) (larger (vm is n) l)) (over 2 (10 ^ 12) (vm is n)) in
     (always.0,
-     subst (λ l. Accelerates tr (over 2 (10 ^ 12) l)) am always.1,
-     (λ is. subst (λ l. Speeds tr (over 2 (10 ^ 12) l)) (vm (control ∙ is)) (always.2 (control ∙ is))),
+     subst (Accelerates tr) ar always.1,
+     (λ is. subst (Speeds tr) (vr (control ∙ is)) (always.2 (control ∙ is))),
      (λ some. subst (λ l. Jerks tr (over 1 (10 ^ 12) l)) jm (always.3 (limited x.limits.j_max y.limits.j_max fx.5 h6.1 some))),
      (λ t τ start done at.
         let e = always.4 t τ start done at in
@@ -101,6 +210,15 @@ still-always x y tr fx fy h always =
             (f.0 ∙ v, λ rest. placed x.control y.control control p (value (to_bits out.p)) (f.1 (v ∙ rest))))),
      always.6, always.7)
   where
+    one-side : (x y : input-Input) → x.control ≡ y.control
+        → matches (to_bits x.limits.a_max) (to_bits x.limits.a_min) ≡ matches (to_bits y.limits.a_max) (to_bits y.limits.a_min)
+        → (x.control ≡ Position → matches (to_bits x.limits.v_max) (to_bits x.limits.v_min) ≡ matches (to_bits y.limits.v_max) (to_bits y.limits.v_min))
+        → sided x ≡ sided y
+    one-side x y is a v = (λ n. sided-at (is n) x.limits) ∙ go y.control refl
+      where
+        go : (c : input-Control) → y.control ≡ c → sided-at y.control x.limits ≡ sided-at y.control y.limits
+        go Position e = subst (λ c. sided-at c x.limits ≡ sided-at c y.limits) (sym e) (λ n. not (v (is ∙ e) n && a n))
+        go Velocity e = subst (λ c. sided-at c x.limits ≡ sided-at c y.limits) (sym e) (λ n. not (a n))
     moved : (c d : input-Control) → c ≡ d → (c ≡ Position → p-target x ≡ p-target y)
         → v-target x ≡ v-target y → a-target x ≡ a-target y → (τ q : ℚ)
         → Moved-on c x tr τ q → Moved-on d y tr τ q

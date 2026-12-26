@@ -8,6 +8,8 @@ use ramps::nat::{
     sub_counted as sub, times_counted as times,
 };
 
+ghost { from Rattle.velocity_state.types use InvalidInput };
+
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
 pub enum Error {
@@ -297,6 +299,7 @@ pub fn sides_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, low: u64, a: u
     ensures single { af % 9223372036854775808 ≡ 0 → (tried.new ≤ tried.old + 342) × (work.new ≤ work.old + 1490859) }
     ensures plain_single { low ≡ a → af % 9223372036854775808 ≡ 0 → (tried.new ≤ tried.old + 279) × (work.new ≤ work.old + 1395792) }
     ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures refused { result ≡ Err InvalidInput → tried.new ≡ tried.old }
     ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
 {
     if !finite(v0) {
@@ -406,6 +409,7 @@ pub fn fastest_directional_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, 
 fn settled(v0: u64, a0: u64, j: u64, work: &mut u64) -> D
     ensures { result.0 ≡ specs.settled v0 a0 j }
     ensures size { result.1 ≤ 5370 }
+    ensures grows { work.old ≤ work.new }
 {
     plus(&times(&times(&constant(2, 0, work), &decode(j, work), work), &decode(v0, work), work), &times(&decode(a0, work), &scale(a0, 0, work), work), work)
 }
@@ -415,6 +419,7 @@ fn settled(v0: u64, a0: u64, j: u64, work: &mut u64) -> D
 fn settles(v0: u64, a0: u64, low: u64, high: u64, j: u64, work: &mut u64) -> bool
     ensures { result ≡ true → specs.Settles v0 a0 low high j }
     ensures back { result ≡ false → ¬ (specs.Settles v0 a0 low high j) }
+    ensures grows { work.old ≤ work.new }
 {
     let w = settled(v0, a0, j, work);
     let two = times(&constant(2, 0, work), &decode(j, work), work);
@@ -437,6 +442,27 @@ pub fn stop_directional<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u
     ensures speed { specs.SpeedIn v0 a0 (lower - specs.sign) upper j result }
     ensures refused { specs.NoStop v0 a0 lower upper lo hi j result }
 {
+    let mut tried = 0;
+    let mut work = 0;
+    stop_directional_counted(v0, a0, lower, upper, lo, hi, j, &mut tried, &mut work)
+}
+
+/// The same, and adds to `tried` how many words its searches tried, at most 342, and to `work` the steps of the exact numbers.
+#[total]
+pub fn stop_directional_counted<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u64, hi: u64, j: u64, tried: &mut u64, work: &mut u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires room { tried.old ≤ 1000 }
+    ensures optimal { specs.Stops v0 a0 lower upper lo hi j result }
+    ensures exact { specs.StopWords v0 a0 lo hi j result }
+    ensures limits { specs.KeptIn a0 (lo - specs.sign) hi j result }
+    ensures speed { specs.SpeedIn v0 a0 (lower - specs.sign) upper j result }
+    ensures refused { specs.NoStop v0 a0 lower upper lo hi j result }
+    ensures steps { tried.new ≤ tried.old + 342 }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures none { result ≡ Err InvalidInput → tried.new ≡ tried.old }
+    ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
+{
     // A lower limit that is not negative has no sign bit.
     if lower < 9223372036854775808 {
         return Err(Error::InvalidInput);
@@ -444,7 +470,6 @@ pub fn stop_directional<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u
     if lo < 9223372036854775808 {
         return Err(Error::InvalidInput);
     }
-    let mut work = 0;
     let low = lower - 9223372036854775808;
     if !finite(low) {
         return Err(Error::InvalidInput);
@@ -452,18 +477,17 @@ pub fn stop_directional<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u
     if !finite(upper) {
         return Err(Error::InvalidInput);
     }
-    if !limit(low, &mut work) {
+    if !limit(low, work) {
         return Err(Error::InvalidInput);
     }
-    if !limit(upper, &mut work) {
+    if !limit(upper, work) {
         return Err(Error::InvalidInput);
     }
-    if !inside(v0, low, upper, &mut work) {
+    if !inside(v0, low, upper, work) {
         return Err(Error::InvalidInput);
     }
-    if !settles(v0, a0, low, upper, j, &mut work) {
+    if !settles(v0, a0, low, upper, j, work) {
         return Err(Error::InvalidInput);
     }
-    let mut tried = 0;
-    sides_counted(v0, a0, 0, 0, lo - 9223372036854775808, hi, j, &mut tried, &mut work)
+    sides_counted(v0, a0, 0, 0, lo - 9223372036854775808, hi, j, tried, work)
 }

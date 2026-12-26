@@ -1,6 +1,6 @@
 -- `plan_axes` refuses its joints as invalid exactly when there is none or one of them breaks a rule.
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌++◌, ◌≡◌, ◌<◌, ◌⊎◌
+    Bool, Err, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌++◌, ◌≡◌, ◌<◌, ◌⊎◌, ◌&&◌
 from RattleFloats.Ieee use Float, binary64, fits, sub
 from RattleFloats.Value use IsFinite
 from RattleTriples.Tests use T
@@ -9,7 +9,7 @@ from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs.Axes use Asked, Asks, Held-axis, Near, Planned, Solved, Unplaced
 from Rattle.motion.specs.Reason use All-hold, Keeps, gap
 from Rattle.motion.types use
-    axes-Axis, input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, reason-Rule, Control, Line, Joints,
+    axes-Axis, input-Error, input-Limits, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, reason-Rule, Control, Line, Joints,
     SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition,
     TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed,
     CurrentPastAcceleration, NoStop, TargetUnreachable
@@ -22,7 +22,8 @@ use Rattle.position_jerk.specs as J
 from Prim.Native.Nat use suc, zero
 from native.List use get_elem?
 from std.Option use some-injective
-from std.Bool use false, true
+from std.Bool use false, false≢true, true
+from Rattle.motion.specs.Sides use even, matches
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -42,9 +43,17 @@ good-of : (a : axes-Axis) (q : JointV) → Held-axis a → Asked a q → Fine a 
 good-of a q held asked fine =
     let gap-fits = sub-fits binary64 a.target a.start in
     (subst IsFinite (sym (gap-is a q asked)) (finite-is (gap a) gap-fits (fine Distance).1),
-     subst J.Limit (sym asked.1) (limit-valued a.limits.v_max held.2 (fine SpeedLimit)),
-     subst J.Limit (sym asked.2) (limit-valued a.limits.a_max held.3 (fine AccelerationLimit)),
+     subst J.Limit (sym asked.1) (limit-valued a.limits.v_max held.2 (fine SpeedLimit).0),
+     subst J.Limit (sym asked.2) (limit-valued a.limits.a_max held.3 (fine AccelerationLimit).0),
      subst J.Limit (sym asked.3) (limit-valued a.limits.j_max held.4 (fine JerkLimit)))
+
+pub even-both : (l : input-Limits) → even l ≡ true
+    → (matches (to_bits l.v_max) (to_bits l.v_min) ≡ true) × (matches (to_bits l.a_max) (to_bits l.a_min) ≡ true)
+even-both l h = split _ _ h
+  where
+    split : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+    split true b h = (refl, h)
+    split false b h = absurd (false≢true h)
 
 fine-of : (a : axes-Axis) (q : JointV) → Held-axis a → Asked a q → Good-joint q → Fine a
 fine-of a q held asked good =
@@ -52,8 +61,9 @@ fine-of a q held asked good =
     let lv = valued-limit a.limits.v_max held.2 (subst J.Limit asked.1 good.1) in
     let la = valued-limit a.limits.a_max held.3 (subst J.Limit asked.2 good.2) in
     let lj = valued-limit a.limits.j_max held.4 (subst J.Limit asked.3 good.3) in
+    let both = even-both a.limits asked.4 in
     elim [
-      Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ lv | AccelerationLimit ↦ la | JerkLimit ↦ lj
+      Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ (lv, both.0) | AccelerationLimit ↦ (la, both.1) | JerkLimit ↦ lj
       | CurrentPosition ↦ near'.2 | CurrentVelocity ↦ tt | CurrentAcceleration ↦ tt | TargetPosition ↦ near'.3
       | TargetVelocity ↦ tt | TargetAcceleration ↦ tt | Distance ↦ near' | TargetNotHeld ↦ tt | TargetPastSpeed ↦ tt
       | TargetPastAcceleration ↦ tt | CurrentPastSpeed ↦ tt | CurrentPastAcceleration ↦ tt | NoStop ↦ tt
@@ -83,7 +93,10 @@ placed (a ∷ as') held all h =
         | inl s ↦ s (finite-is a.start held.0.0 (all.0 CurrentPosition))
         | inr rest ↦ elim rest [
           | inl t ↦ t (finite-is a.target held.0.1 (all.0 TargetPosition))
-          | inr n ↦ n (all.0 Distance)
+          | inr other ↦ elim other [
+            | inl n ↦ n (all.0 Distance)
+            | inr odd ↦ false≢true (sym odd ∙ λ n. (all.0 SpeedLimit).1 n && (all.0 AccelerationLimit).1 n)
+          ]
         ]
       ]
       | inr later ↦ placed as' held.1 all.1 later
