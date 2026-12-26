@@ -1009,7 +1009,7 @@ controller's stored trajectory, expected input and cycle count are unchanged. Th
 | a value outside the structural supported range, including a directional limit outside its range (below) | `ErrorInvalidInput` |
 | `t_min < 0` | `ErrorInvalidInput` |
 | target outside its limits: `af ∉ [a_min, a_max]`, or position control with `vf ∉ [v_min, v_max]` | `ErrorInvalidInput` |
-| current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | a recovery ([start-outside.md](start-outside.md)), also in Python's `plan_axes`, and `Line` for a group on a line. C's `motion_plan_axes` takes positions only, so it has no such start |
+| current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | a recovery ([start-outside.md](start-outside.md)), also in Python's `plan_axes`, and along the line for a group on a line. C's `motion_plan_axes` takes positions only, so it has no such start |
 | position control with `x.v < (1 + τ) v_min` or `x.v > (1 + τ) v_max` | the same |
 | `j_max = +∞` with `af ≠ 0` | `ErrorInvalidInput` |
 | no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | a fresh recovery ([start-outside.md](start-outside.md)) unless the library rest rule keeps a rest; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |

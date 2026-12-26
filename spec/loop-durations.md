@@ -80,7 +80,7 @@ With a start outside the limits, or a limit lowered below the present speed, the
 - **A joint that stands in its target state when its way back ends** has no motion left that could last longer, and arrives there, as a standing joint arrives at once. With a timing it can so be finished before `least`. That needs a target at rest, or without a position, that the way back happens to hit to the last bit.
 - **A changed cycle time** changes no instant on a way back either: the time on the motion is one time for both parts.
 - **The protective stop** has no timing, so its way back and its main part are the fastest ones.
-- **Limits:** a joint with an infinite speed or acceleration limit, or a zero limit, that starts outside gets `LimitRange` with a timing, and `NoMotion` for a zero limit, as in point 11 of start-outside.md. Without a timing it is planned.
+- **Limits:** a joint with an infinite speed or acceleration limit that starts outside is planned with a timing too, and gets `LimitRange` only where its found time might not be the first, as in point 11 of start-outside.md. With a zero limit that is read a start outside is `NoMotion`. (Changed on 2026-12-26: before, a timing was `LimitRange` for both.)
 - The time on the way back that is longer than `least`, or than a cycle, is no error. If the way back and the main part cannot end by 7000 s, the error is `TrajectoryDuration` with this joint.
 
 ## The cycle time can change
