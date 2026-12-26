@@ -204,6 +204,18 @@ class StressLibrary(unittest.TestCase):
         self.assertEqual(model.raise_of(case, raw), 100)
         self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
 
+    def test_the_speed_may_jump_after_a_way_back_only_without_acceleration_and_jerk_limits(self):
+        """From 1.000000000001 under v_max = 1 to a target behind: the way back ends near 1 and the move goes at -1."""
+        case = (P, 1., 1.000000000001, 0., 0., 0., 0., 1., INF, INF)
+        end = Q(1)
+        self.assertTrue(model.speeds_meet(case, -1.0, end, Q(0)))
+        for a, j in ((1., INF), (INF, 7.), (1., 7.)):
+            with self.subTest(a=a, j=j):
+                held = (*case[:8], a, j)
+                self.assertTrue(model.speeds_meet(held, 1.0, end, Q(0)))
+                self.assertFalse(model.speeds_meet(held, -1.0, end, Q(0)))
+                self.assertFalse(model.speeds_meet(held, up(1.0 + 2.0**-52), end, Q(0)))
+
     def test_a_move_from_rest_keeps_the_bounds_of_position(self):
         bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
         far, small = 3 + 2.0**-50 + 2.0**-51, 2.0**-65

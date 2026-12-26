@@ -918,6 +918,15 @@ def landed(case):
     return (case[0], float(p1), float(max(-Q(v), min(Q(v), v1)) if control == "position" else v1), float(a1), *case[4:])
 
 
+def speeds_meet(given, onward, end, over):
+    """Whether the main part may move with the speed `onward` after a way back that ends at the speed `end`. Without an
+    acceleration and a jerk limit the speed changes at once, and the words of the main part hold the speed that it moves
+    with."""
+    if given[8] == INF and given[9] == INF:
+        return True
+    return abs(Q(onward) - end) <= over + abs(end)/2**52 + Q(1, 10**300)
+
+
 def check_outside(library, case, code, raw, rng):
     """Checks both parts of a motion that starts outside the limits, and the step between them."""
     given, case = case, stood(case)
@@ -984,7 +993,7 @@ def check_outside(library, case, code, raw, rng):
         over = (slow + 2*slip)*(2*check_recovery.gap(d1) + check_recovery.gap(d2)) + slip*d2 if control == "position" else 0
     fast = abs(Q(v0)) + (Q(v) if control == "position" else 0) + (0 if j == INF else (abs(Q(a0)) + Q(a))**2/Q(j))
     require(abs(Q(onward[0]) - end[0]) <= e*(abs(end[0]) + fast*seam) + Q(1, 10**300), "the position jumps")
-    require(abs(Q(onward[1]) - end[1]) <= over + abs(end[1])/2**52 + Q(1, 10**300), "the speed jumps")
+    require(speeds_meet(given, onward[1], end[1], over), "the speed jumps")
     require(j == INF or abs(Q(onward[2]) - end[2]) <= slip + abs(end[2])/2**52 + Q(1, 10**300), "the acceleration jumps")
 
     # The main part is the answer for its own start, which is within the limits.
