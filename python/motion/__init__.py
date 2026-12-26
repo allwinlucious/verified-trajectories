@@ -748,7 +748,8 @@ class Joint(NamedTuple):
     mode="off": not planned. It goes on at its current acceleration; target and limits are not used and may be anything.
 
     `v_min` and `a_min` are those of `plan`, in every mode. Where one differs from the other direction, the joint has to start within its limits, and all
-    of them have to be finite and not 0. On a line, a joint without v_max or a_max next to such a one can raise LimitRange.
+    of them have to be finite and not 0. On a line, a joint without v_max or a_max next to such a one can raise LimitRange. Planning a group with such
+    a joint takes about ten times as long: 1.5 ms for 2 to 4 joints and at most 6 ms in one measurement.
     """
     current: tuple
     target: tuple = (0.0, 0.0, 0.0)

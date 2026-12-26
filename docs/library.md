@@ -152,7 +152,8 @@ motion.plan((0, 0, 0), (1, 0, 0), v_max=1, a_max=3, j_max=20, a_min=-1)
 - **`plan`, `replan`, `check`, `stop`, both control loops and `plan_joints`** take them, from Python, C, C++ and Rust. The questions about a motion work as for every other one.
 - **A start past a limit is refused.** There is no [way back](#a-start-outside-the-limits) into such limits yet. What a commanded state misses by rounding is accepted: a relative `10⁻¹²` of the larger of the two limits.
 - **Joints that arrive together** can have them next to joints with equal ones, in every mode, with a minimum duration and with whole cycles. On a line each joint keeps its own limit whichever way it runs.
-  `plan_axes` takes equal limits only.
+  `plan_axes` takes equal limits only. **Planning such a group takes about ten times as long:** 1.5 ms in the middle and up to 6 ms for 2 to 4 joints in one measurement, 0.6 and 2 ms on a line, and 0.13 ms with equal limits. A cycle that follows
+  the motion takes as long as ever.
 
 ```python
 # a lift with 3 m/s² upwards and 1 m/s² downwards, together with an axis that is the same both ways, in 2 s or more
