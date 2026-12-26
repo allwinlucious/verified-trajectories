@@ -151,6 +151,40 @@ theorem lower_eq (L : Limits) (b c T s : ℝ) :
   simp only [lower, upper, Limits.mirror, ← max_neg_neg, neg_neg]
   congr 2 <;> ring
 
+/-! ### Time reversal -/
+
+/-- The limits of `x` run backwards in time. -/
+def Limits.reverse (L : Limits) : Limits :=
+  ⟨L.lo, L.hi, L.up, L.down, L.lo_neg, L.hi_pos, L.up_pos, L.down_pos⟩
+
+theorem Moves.reverse (m : Moves L D b c T x) : Moves L.reverse D c b T fun s => x (T - s) where
+  time_nonneg := m.time_nonneg
+  start := by rw [sub_zero, m.finish]
+  finish := by rw [sub_self, m.start]
+  bound s hs := m.bound (T - s) ⟨sub_nonneg.2 hs.2, sub_le_self _ hs.1⟩
+  rate r s h0 h hT := by
+    obtain ⟨l, u⟩ := m.rate (T - s) (T - r) (sub_nonneg.2 hT) (sub_le_sub_left h T) (sub_le_self _ h0)
+    rw [sub_sub_sub_cancel_left] at l u
+    show -(L.up * (s - r)) ≤ x (T - s) - x (T - r) ∧ x (T - s) - x (T - r) ≤ L.down * (s - r)
+    constructor <;> linarith
+  total := by rw [integral_comp_sub_left x T, sub_self, sub_zero, m.total]
+
+/-- **Time reversal:** from `c` to `b` with the two rates exchanged, the same durations are possible. -/
+theorem durations_reverse (L : Limits) (D b c : ℝ) : durations L.reverse D c b = durations L D b c :=
+  Set.ext fun _ => ⟨fun ⟨_, m⟩ => ⟨_, m.reverse⟩, fun ⟨_, m⟩ => ⟨_, m.reverse⟩⟩
+
+theorem tStar_reverse (L : Limits) (D b c : ℝ) : tStar L.reverse D c b = tStar L D b c := by
+  have t : tMin L.reverse c b = tMin L b c := max_comm _ _
+  have d : direct L.reverse c b = direct L b c := by rw [direct, t, add_comm, direct]
+  have r (L : Limits) (D b c : ℝ) : reach L.reverse D c b = reach L D b c := by
+    have q : level L.reverse D c b = level L D b c := by
+      simp only [level, Limits.reverse]
+      congr 1 <;> ring
+    simp only [reach, q]
+    simp only [Limits.reverse]
+    ring
+  rw [tStar, t, d, r, show L.reverse.mirror = L.mirror.reverse from rfl, r, tStar]
+
 /-! ### A rise, a hold and a fall -/
 
 theorem tMin_le_iff : tMin L b c ≤ T ↔ c - b ≤ L.up * T ∧ b - c ≤ L.down * T := by
@@ -233,9 +267,6 @@ theorem le_most_iff_exists : D ≤ most L b c T ↔ ∃ p ≤ L.hi, D ≤ area L
 theorem continuous_upper : Continuous (upper L b c T) := by
   unfold upper; fun_prop
 
-theorem continuous_lower : Continuous (lower L b c T) := by
-  unfold lower; fun_prop
-
 private lemma upper_le (s : ℝ) : upper L b c T s ≤ L.hi ∧ upper L b c T s ≤ b + L.up * s ∧
     upper L b c T s ≤ c + L.down * (T - s) :=
   ⟨min_le_left _ _, (min_le_right _ _).trans (min_le_left _ _),
@@ -243,7 +274,7 @@ private lemma upper_le (s : ℝ) : upper L b c T s ≤ L.hi ∧ upper L b c T s 
 
 private lemma integral_linear (e k r s : ℝ) :
     ∫ y in r..s, (e + k * y) = e * (s - r) + k * ((s ^ 2 - r ^ 2) / 2) := by
-  rw [integral_add intervalIntegrable_const 
+  rw [integral_add intervalIntegrable_const
       ((by fun_prop : Continuous fun y : ℝ => k * y).intervalIntegrable _ _),
     intervalIntegral.integral_const, smul_eq_mul, intervalIntegral.integral_const_mul, integral_id]
   ring
@@ -452,6 +483,17 @@ private lemma timeOf_eq (hp : 0 < p) : timeOf L D b c p =
   field_simp
   ring
 
+private lemma tMin_weight (L : Limits) (b c : ℝ) :
+    tMin L b c = 2 * weight L * max b c - b / L.up - c / L.down := by
+  rw [tMin_eq, weight]; ring
+
+/-- The shape of `most`, and what it covers beyond `D`. -/
+private lemma exists_most (D : ℝ) (hb : b ≤ L.hi) (hc : c ≤ L.hi) (hT : tMin L b c ≤ T) :
+    ∃ p h, Shape L b c T p h ∧ most L b c T = area L b c T p ∧
+      most L b c T - D = weight L * (p ^ 2 - level L D b c) + p * h :=
+  let ⟨h, S⟩ := exists_shape hb hc hT
+  ⟨_, h, S, rfl, S.area_sub⟩
+
 /-- Among all peaks up to `hi`, the one of `reach` takes the least time. -/
 private lemma reach_le_timeOf (hq : 0 < level L D b c) (hp : 0 < p) (hi : p ≤ L.hi) :
     reach L D b c ≤ timeOf L D b c p := by
@@ -474,15 +516,12 @@ private lemma reach_le_timeOf (hq : 0 < level L D b c) (hp : 0 < p) (hi : p ≤ 
 private lemma le_most_iff_notMem (hb : b ≤ L.hi) (hc : c ≤ L.hi) (hT : tMin L b c ≤ T) :
     D ≤ most L b c T ↔ T ∉ gap L D b c := by
   have w := weight_pos L
-  obtain ⟨h, S⟩ := exists_shape hb hc hT
-  have key := S.area_sub (D := D)
+  obtain ⟨p, h, S, cover, key⟩ := exists_most D hb hc hT
   have time := S.time_eq
   have hold := S.hold
-  have ph : 0 < min L.hi (peak L b c T) ∨ h = 0 :=
+  have ph : 0 < p ∨ h = 0 :=
     S.full.symm.imp_left fun e => by rw [e]; exact L.hi_pos
-  rw [show area L b c T (min L.hi (peak L b c T)) = most L b c T from rfl] at key
   have hi := S.p_le
-  set p := min L.hi (peak L b c T)
   rcases le_or_gt (level L D b c) 0 with hq | hq
   · refine iff_of_true ?_ fun g => not_lt.2 hq g.1
     have : 0 ≤ p * h := by
@@ -494,10 +533,9 @@ private lemma le_most_iff_notMem (hb : b ≤ L.hi) (hc : c ≤ L.hi) (hT : tMin 
   have r2 := Real.sq_sqrt hq.le
   constructor
   · rintro hD ⟨-, g1, g2⟩
-    rcases ph with p0 | e
-    · exact not_lt.2 ((reach_le_timeOf hq p0 hi).trans ((le_area_iff p0).1 hD)) g2
     rcases lt_or_ge 0 p with p0 | p0
-    · exact not_lt.2 ((reach_le_timeOf hq p0 hi).trans ((le_area_iff p0).1 hD)) g2
+    · exact not_lt.2 ((reach_le_timeOf hq p0 hi).trans ((le_area_iff p0).1 (cover ▸ hD))) g2
+    have e := ph.resolve_left p0.not_gt
     rw [e, mul_zero, add_zero] at key
     have sq : √(level L D b c) ^ 2 ≤ (-p) ^ 2 := by
       have := nonneg_of_mul_nonneg_right (key ▸ sub_nonneg.2 hD) w
@@ -550,18 +588,14 @@ private lemma le_most_of_le_direct (hb : b ≤ L.hi) (hc : c ≤ L.hi) (hD : D �
     (hT : tMin L b c ≤ T) (hm : 0 ≤ max b c ∨ T = tMin L b c) : D ≤ most L b c T := by
   have w := weight_pos L
   have hq : level L D b c ≤ max b c ^ 2 := not_lt.1 fun n => not_lt.2 hD (direct_lt_iff.2 n)
-  obtain ⟨h, S⟩ := exists_shape hb hc hT
-  have key := S.area_sub (D := D)
-  rw [show area L b c T (min L.hi (peak L b c T)) = most L b c T from rfl] at key
+  obtain ⟨p, h, S, -, key⟩ := exists_most D hb hc hT
   have mp := max_le S.b_le S.c_le
   have hold := S.hold
   have time := S.time_eq
-  set p := min L.hi (peak L b c T)
   rcases hm with m0 | e
   · have : 0 ≤ weight L * (p ^ 2 - level L D b c) := mul_nonneg w.le (by nlinarith)
     linarith [mul_nonneg (m0.trans mp) hold]
-  · have e' : tMin L b c = 2 * weight L * max b c - b / L.up - c / L.down := by
-      rw [tMin_eq, weight]; ring
+  · rw [tMin_weight] at e
     have k := mul_nonneg w.le (sub_nonneg.2 mp)
     have h0 : h = 0 := by linarith
     have : p = max b c := by
@@ -612,9 +646,7 @@ private lemma reach_isLeast (hb : b ∈ Icc L.lo L.hi) (hc : c ∈ Icc L.lo L.hi
   have hm := direct_lt_iff.1 hD
   refine not_lt.1 fun n => h2 ⟨(sq_nonneg _).trans_lt hm, lt_of_lt_of_le ?_ h1, n⟩
   have : -√(level L D b c) < max b c := (abs_lt.1 (Real.lt_sqrt_of_sq_lt (by rwa [sq_abs]))).1
-  have e' : tMin L b c = 2 * weight L * max b c - b / L.up - c / L.down := by
-    rw [tMin_eq, weight]; ring
-  rw [leave_eq, e']
+  rw [leave_eq, tMin_weight]
   linarith [mul_lt_mul_of_pos_left this (weight_pos L)]
 
 /-- **The least duration is `tStar`, and a motion attains it.** -/

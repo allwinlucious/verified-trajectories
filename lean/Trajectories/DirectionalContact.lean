@@ -9,13 +9,61 @@ at `V` lasts `c`.
 - `Phases.motion`: the acceleration `profile` of such phases is a motion within all the limits and covers `area`.
 - `Upper.greatest`: no motion of the same duration goes further.
 - `Domain.upper`: there is such a contact whenever the end states can be joined in that time.
+- `first_contact`: the least duration over `D` is that of such a contact; `nearby`: a motion that touches
+  neither envelope has neighbours of every duration close to its own.
 -/
 import Trajectories.Directional
-import Trajectories.PositionJerkContact1D
+
+namespace Trajectories.PositionJerkGeneral1D
+
+open Set
+noncomputable section
+
+variable {v a w f T p z h k c : ℝ}
+
+/-! ### The distance of a contact -/
+
+def base (v a : ℝ) := v - a^2/2
+def offset (v a : ℝ) := base v a * a + a^3/6
+def gain (p h : ℝ) := p^2 + p*h
+
+def area (v a w f p z h k c : ℝ) :=
+  let m := base v a + gain p h
+  ((m + base v a)*(2*p+h) + (m + base w f)*(2*z+k))/2 + m*c -
+    offset v a + offset w f
+
+/-! ### Phase count -/
+
+/-- `a` has constant jerk, at most `J` in size, between consecutive times of `S ∪ {0, T}`: on every stretch of
+`[0, T]` with no point of `S` inside it, `a` is affine. So `a` has at most `S.card + 1` phases. -/
+def Phased (S : Finset ℝ) (J T : ℝ) (a : ℝ → ℝ) : Prop :=
+  ∀ u v, 0 ≤ u → u ≤ v → v ≤ T → (∀ x ∈ S, x ∉ Ioo u v) →
+    ∃ c m : ℝ, |m| ≤ J ∧ ∀ s ∈ Icc u v, a s = c + m*s
+
+/-- The times at which the acceleration of a contact changes its jerk. -/
+def breaks (a f T p z h c : ℝ) : Finset ℝ :=
+  {p-a, 2*p+h-a-p, 2*p+h-a, 2*p+h-a+c, 2*p+h-a+c+z, T-f-z}
+
+theorem breaks_card (a f T p z h c : ℝ) : (breaks a f T p z h c).card ≤ 6 := by
+  unfold breaks
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  simp
+
+/-- Adding times keeps the phases. -/
+theorem Phased.mono {S R : Finset ℝ} {J : ℝ} {g : ℝ → ℝ} (h : Phased S J T g) (sub : S ⊆ R) :
+    Phased R J T g :=
+  fun u v u0 uv vT free => h u v u0 uv vT fun x hx => free x (sub hx)
+
+end
+end Trajectories.PositionJerkGeneral1D
 
 namespace Trajectories.Directional
 
-open MeasureTheory intervalIntegral Set PositionJerk1D
+open MeasureTheory intervalIntegral Set PositionJerk1D Filter Topology
 open PositionJerkState1D (vel)
 open PositionJerkGeneral1D (base offset gain area Phased breaks breaks_card)
 open Recovery (Jerk)
@@ -694,6 +742,164 @@ theorem Domain.upper (dom : Domain v a w f P N T) (hv : Safe lo V P N v a)
   have hc : 0 ≤ c := by unfold c; linarith
   refine ⟨_, x, u, y, i, c, ⟨⟨ax, fu, add_nonneg x0 u0, xp.trans pa, uz.trans za, y0, i0, hc, xy, ui,
     .inr ⟨x0, u0⟩, by unfold c; ring⟩, l.symm.trans r, .inr l.symm, .inr (.inr l.ge)⟩, rfl⟩
+
+/-! ### The first feasible duration touches an envelope (jerk limit 1) -/
+
+-- Equality of ordered integrals forces equality even at the endpoints.
+private lemma rigid {g u : ℝ → ℝ} (ht : 0 < T) (hg : ContinuousOn g (Icc 0 T))
+    (hu : ContinuousOn u (Icc 0 T)) (le : ∀ t ∈ Icc 0 T, g t ≤ u t)
+    (eq : (∫ t in (0)..T, g t) = ∫ t in (0)..T, u t) : EqOn g u (Icc 0 T) := by
+  intro t h
+  exact (le t h).eq_or_lt.resolve_right fun lt => ne_of_lt
+    (integral_lt_integral_of_continuousOn_of_le_of_exists_lt ht hg hu
+      (fun s hs => le s (Ioc_subset_Icc_self hs)) ⟨t, h, lt⟩) eq
+
+/-- Two motions of the same duration over different distances leave room: nearby durations join the end
+states too. -/
+private lemma interior {U : ℝ} {g b : ℝ → ℝ} (h : UnitMotion D v a w f lo V P N T g)
+    (u : UnitMotion U v a w f lo V P N T b) (ne : D ≠ U) :
+    ∀ᶠ t in 𝓝 T, Domain v a w f P N t := by
+  obtain ⟨dur, below, above⟩ := h.domain
+  have ht := h.time_nonneg.lt_of_ne (by
+    rintro rfl
+    apply ne
+    rw [← h.displacement, ← u.displacement, integral_same, integral_same])
+  have neq : ¬ EqOn g b (Icc 0 T) := by
+    intro eq
+    apply ne
+    rw [← h.displacement, ← u.displacement]
+    apply integral_congr
+    rw [uIcc_of_le ht.le]
+    intro t hp
+    unfold vel velocity
+    rw [integral_congr (fun s hs => eq (Icc_subset_Icc le_rfl hp.2 (uIcc_of_le hp.1 ▸ hs)))]
+  have strict := dur.lt_of_ne (by
+    intro e
+    apply neq
+    intro t he
+    have i := h.between t he
+    have j := u.between t he
+    unfold lowest highest at i j
+    rw [abs_eq_max_neg] at e
+    simp only [max_le_iff, le_min_iff] at i j
+    grind)
+  have changeV {d : ℝ} {g : ℝ → ℝ} (m : UnitMotion d v a w f lo V P N T g) :
+      (∫ t in (0)..T, g t) = w-v := by
+    have e := m.vel_end
+    unfold vel velocity at e
+    linarith
+  have ca := continuousOn_of_jerk zero_le_one h.jerk
+  have cb := continuousOn_of_jerk zero_le_one u.jerk
+  have cl : Continuous (lowest a f N T) := by unfold lowest; fun_prop
+  have cr : Continuous (highest a f P T) := by unfold highest; fun_prop
+  have sl := below.lt_of_ne fun e => neq
+    ((rigid ht cl.continuousOn ca (fun t x => (h.between t x).1) (e.trans (changeV h).symm)).symm.trans
+      (rigid ht cl.continuousOn cb (fun t x => (u.between t x).1) (e.trans (changeV u).symm)))
+  have sr := above.lt_of_ne fun e => neq
+    ((rigid ht ca cr.continuousOn (fun t x => (h.between t x).2) ((changeV h).trans e)).trans
+      (rigid ht cb cr.continuousOn (fun t x => (u.between t x).2) ((changeV u).trans e)).symm)
+  have l : Continuous fun t => ∫ s in (0)..t, lowest a f N t s :=
+    (continuous_parametric_primitive_of_continuous (f := lowest a f N)
+      (by unfold lowest; fun_prop)).comp (continuous_id.prodMk continuous_id)
+  have r : Continuous fun t => ∫ s in (0)..t, highest a f P t s :=
+    (continuous_parametric_primitive_of_continuous (f := highest a f P)
+      (by unfold highest; fun_prop)).comp (continuous_id.prodMk continuous_id)
+  filter_upwards [lt_mem_nhds strict, l.continuousAt.eventually (gt_mem_nhds sl),
+    r.continuousAt.eventually (lt_mem_nhds sr)] with t x y z
+  exact ⟨x.le, y.le, z.le⟩
+
+private lemma closed_phase_set {X : Type} [TopologicalSpace X] {t p z h k c : X → ℝ}
+    (ht : Continuous t) (hp : Continuous p) (hz : Continuous z)
+    (hh : Continuous h) (hk : Continuous k) (hc : Continuous c) :
+    IsClosed {x | Fits v a w f V P N (t x) (p x) (z x) (h x) (k x) (c x) ∧
+      area v a w f (p x) (z x) (h x) (k x) (c x) ≤ D} := by
+  simp only [Fits, Phases, gain, area, ofPred_and, ofPred_or]
+  repeat' first | apply IsClosed.inter | apply IsClosed.union
+  all_goals first | apply isClosed_le | apply isClosed_eq
+  all_goals fun_prop
+
+/-- If a motion of duration `T` does not go as far as the envelope, the envelope stays beyond its distance at
+nearby durations: project the contacts on the wrong side of `D` from a compact box of phase parameters. -/
+private lemma above {g : ℝ → ℝ} (hv : Safe lo V P N v a) (hw : Safe lo V N P w (-f))
+    (h : UnitMotion D v a w f lo V P N T g) (miss : ¬Upper D v a w f V P N T) :
+    ∀ᶠ t in 𝓝 T, ∃ U, Upper U v a w f V P N t ∧ D < U := by
+  obtain ⟨U, hu⟩ := h.domain.upper hv hw
+  obtain ⟨b, hb⟩ := (hu.greatest hv hw).1
+  have dom := interior h hb (fun e => miss (e ▸ hu))
+  let Bp := Icc (-N) P
+  let Bz := Icc (-P) N
+  let C := Icc 0 (T+1)
+  let Box := ↥Bp × ↥Bz × ↥C × ↥C × ↥C
+  let : CompactSpace Box := by unfold Box Bp Bz C; infer_instance
+  let S : Set (Box × ℝ) := {x |
+    let p : ℝ := x.1.1
+    let z : ℝ := x.1.2.1
+    let h : ℝ := x.1.2.2.1
+    let k : ℝ := x.1.2.2.2.1
+    let c : ℝ := x.1.2.2.2.2
+    Fits v a w f V P N x.2 p z h k c ∧ area v a w f p z h k c ≤ D}
+  have closed : IsClosed S := by
+    unfold S Box Bp Bz C
+    apply closed_phase_set <;> fun_prop
+  have out : T ∈ (Prod.snd '' S)ᶜ := by
+    rintro ⟨⟨⟨p, z, y, k, c⟩, t⟩, ⟨fit, le⟩, et⟩
+    change t = T at et
+    subst t
+    have hu' : Upper (area v a w f p z y k c) v a w f V P N T :=
+      ⟨p, z, y, k, c, fit, rfl⟩
+    exact miss ((le.antisymm ((hu'.greatest hv hw).2 ⟨g, h⟩)) ▸ hu')
+  filter_upwards [dom, gt_mem_nhds (show T < T+1 by linarith),
+    (isClosedMap_snd_of_compactSpace S closed).isOpen_compl.mem_nhds out] with t hd ht hout
+  obtain ⟨d, p, z, y, k, c, fit, rfl⟩ := hd.upper hv hw
+  refine ⟨_, ⟨p, z, y, k, c, fit, rfl⟩, lt_of_not_ge fun le => hout ?_⟩
+  have box : p ∈ Bp ∧ z ∈ Bz ∧ y ∈ C ∧ k ∈ C ∧ c ∈ C := by
+    have ph := fit.1
+    unfold Phases at ph
+    have a1 := hv.1
+    have f1 := hw.1
+    simp only [Bp, Bz, C, mem_Icc]
+    grind
+  obtain ⟨i, j, l, r, s⟩ := box
+  exact ⟨((⟨p, i⟩, ⟨z, j⟩, ⟨y, l⟩, ⟨k, r⟩, ⟨c, s⟩), t), ⟨fit, le⟩, rfl⟩
+
+/-- Between a motion that covers less and one that covers more there is one that covers `D`. -/
+private lemma exists_between {d1 d2 : ℝ} {b c : ℝ → ℝ} (h1 : UnitMotion d1 v a w f lo V P N T b)
+    (h2 : UnitMotion d2 v a w f lo V P N T c) (l : d1 < D) (r : D < d2) :
+    ∃ g, UnitMotion D v a w f lo V P N T g := by
+  have width : 0 < d2 - d1 := by linarith
+  have ne : d2 - d1 ≠ 0 := width.ne'
+  have mixed := UnitMotion.mix (x := (D - d1)/(d2 - d1)) (div_nonneg (by linarith) width.le)
+    (div_le_one_of_le₀ (by linarith) width.le) h1 h2
+  have dist : (1 - (D - d1)/(d2 - d1)) * d1 + (D - d1)/(d2 - d1) * d2 = D := by
+    field_simp
+    ring
+  rw [dist] at mixed
+  exact ⟨_, mixed⟩
+
+/-- At nearby durations a motion that touches neither envelope stays strictly between them, so a motion over
+`D` exists there too. -/
+theorem nearby {g : ℝ → ℝ} (hv : Safe lo V P N v a) (hw : Safe lo V N P w (-f))
+    (h : UnitMotion D v a w f lo V P N T g) (miss : ¬Upper D v a w f V P N T)
+    (miss' : ¬Upper (-D) (-v) (-a) (-w) (-f) (-lo) N P T) :
+    ∀ᶠ t in 𝓝 T, ∃ b, UnitMotion D v a w f lo V P N t b := by
+  filter_upwards [above hv hw h miss, above (safe_neg hv) (safe_neg hw) h.mirror miss']
+    with t ⟨U, hu, du⟩ ⟨L, hl, dl⟩
+  obtain ⟨c, hc⟩ := (hu.greatest hv hw).1
+  obtain ⟨b, hb⟩ := (hl.greatest (safe_neg hv) (safe_neg hw)).1
+  have bot := hb.mirror
+  simp only [neg_neg] at bot
+  exact exists_between bot hc (by linarith) du
+
+/-- **The least duration touches an envelope:** its distance is the furthest of one of the two directions. -/
+theorem first_contact (hv : Safe lo V P N v a) (hw : Safe lo V N P w (-f))
+    (least : IsLeast {t | ∃ b, UnitMotion D v a w f lo V P N t b} T) :
+    Upper D v a w f V P N T ∨ Upper (-D) (-v) (-a) (-w) (-f) (-lo) N P T := by
+  obtain ⟨g, h⟩ := least.1
+  by_contra! miss
+  obtain ⟨t, ht, lt⟩ :=
+    ((show ∀ᶠ s in 𝓝[<] T, _ from (nearby hv hw h miss.1 miss.2).filter_mono
+      nhdsWithin_le_nhds).and self_mem_nhdsWithin).exists
+  exact (not_le.mpr lt) (least.2 ht)
 
 end
 end Trajectories.Directional

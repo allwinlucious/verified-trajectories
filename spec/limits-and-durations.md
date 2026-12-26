@@ -241,6 +241,9 @@ quantity `x` goes from `b` to `c` in the time `T`, stays in `[lo, hi]` with `lo 
   the right end is not always the formula of [position-state-1dof.md](position-state-1dof.md).
 - **The possible integrals** in a time `T ≥ T_min` are `[least T, most T]`, with `most T` the largest value of
   `p T − (p − b)²/(2 up) − (p − c)²/(2 down)` for `p ≤ hi`, and `least T` from the mirrored input (`exists_moves_iff`).
+- **Both symmetries** hold for the possible durations and so for the least one: the mirror (`durations_mirror`,
+  `tStar_mirror`), and time reversal, which exchanges `b` with `c` and `up` with `down` (`durations_reverse`,
+  `tStar_reverse`).
 
 All of it is proved over the reals in [`Ramp.lean`](../lean/Trajectories/Ramp.lean), for `b` and `c` within
 `[lo, hi]`. `Ramp.model` and `Ramp.model_possible` say the least time and the possible integrals in any complete
@@ -537,8 +540,9 @@ fixed, a reference checker may use a numerically converged recovery optimum with
    optimality, the envelope test, the closed form in the table, both symmetries, asymmetric braking. All proved
    with a jerk limit (section 1), and so are the least common duration of several joints and the straight line
    (*Several joints*, *A straight line of several joints*). Without a jerk limit the one-axis theorems are proved
-   too (`Velocity1D`, `Ramp`), those for several joints for symmetric limits only. Open: a bound on the number of blocked intervals of one joint that does not depend on the
-   number of rows (proved for symmetric limits at jerk limit `1` only, `Blocked.blocked_two`).
+   too (`Velocity1D`, `Ramp`), those for several joints for symmetric limits only. Open: a bound on the number of
+   blocked intervals of one joint that does not depend on the number of rows (proved for symmetric limits at jerk
+   limit `1` only, `Blocked.blocked_two`).
 2. Recovery: the construction satisfies 1–4 with the full-`a0` bound; the least `T_r` is attained; an explicit
    profile of that duration for every case; the minimizing end state and explicit `ε_r, η_r` bounds. After `T_r`
    the limits can be kept.

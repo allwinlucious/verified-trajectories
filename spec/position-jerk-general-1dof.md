@@ -113,6 +113,10 @@ The [envelope proof](../lean/Trajectories/PositionJerkContact1D.lean)
 constructs the upper profile (`Domain.upper`) and proves that it maximizes
 displacement (`Upper.greatest`). The [polynomial proof](../lean/Trajectories/PositionJerkRoots1D.lean)
 shows that the equations below are equivalent to contact (`root_iff_upper`).
+Both are the case of equal limits of the proofs for limits per direction,
+[`DirectionalContact`](../lean/Trajectories/DirectionalContact.lean) and
+[`DirectionalRoots`](../lean/Trajectories/DirectionalRoots.lean); so are the two steps from the fastest motion to a
+contact and from a duration without one to its neighbours.
 
 The reference multiplies time, velocities and V by J, and distances by J²,
 keeping acceleration unchanged. Divide the resulting time by J to recover

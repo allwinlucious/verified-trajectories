@@ -769,7 +769,7 @@ minimum of the finite set of signed envelope contacts.
 The theorem's hypotheses are the `variable … include` lines above it: positive limits `V`, `A`, `J`; `|v0|, |vf| ≤ V`;
 `|a0|, |af| ≤ A`; and the two directional conditions, `|v0 + a0·|a0|/(2J)| ≤ V` and `|vf − af·|af|/(2J)| ≤ V`.
 
-[lean/Trajectories/PositionJerkGeneral1D.lean:531-534](../lean/Trajectories/PositionJerkGeneral1D.lean#L531-L534)
+[lean/Trajectories/PositionJerkGeneral1D.lean:364-367](../lean/Trajectories/PositionJerkGeneral1D.lean#L364-L367)
 
 ```lean
 theorem closed_isLeast :
