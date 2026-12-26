@@ -459,7 +459,7 @@ abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile →
 Fastest v0 a0 vf af a j p = FastestAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j p
 ```
 
-[rattle/velocity_state/src/check.rt:335-339](../rattle/velocity_state/src/check.rt#L335-L339)
+[rattle/velocity_state/src/check.rt:336-340](../rattle/velocity_state/src/check.rt#L336-L340)
 
 ```rt
 #[total]

@@ -1,8 +1,9 @@
 #![dialect(Rattle)]
 
-use position::motion::{run_case, Error, Profile};
+use position::motion::{between, run_case, with_duration, Error, Profile};
 
 ghost { use Rattle.position.specs as promised };
+ghost { from RattleFloats.Value use val };
 
 // 2^-65
 const SHORT: u64 = 4314448443020935168;
@@ -60,6 +61,72 @@ pub fn rests<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>,
         }
     }
     found
+}
+
+// The fastest motion takes 7000 s, however short the move is.
+#[total]
+pub fn takes_all_day<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
+    where l >= 1, logic l
+    ensures checked { promised.Checked d v a t result }
+{
+    let found = run_case(d, v, a, t);
+    if t.to_bits() == 0 {
+        match (found, run_case(d, v, a, 7e3)) {
+            (Ok(Some(_)), Ok(Some(q))) => return Ok(Some(q)),
+            _ => {}
+        }
+    }
+    found
+}
+
+// No motion has the requested duration.
+#[total]
+pub fn never<level l>(t: f64, d: f64, v: f64, a: f64) -> Option<Profile>
+    where l >= 1, logic l
+    requires inputs { promised.Inputs d v a }
+    requires duration { promised.Duration t }
+    ensures accepted { promised.Accepted t d v a result }
+    ensures real_feasibility { promised.RealFeasibility t (val d) v a }
+{
+    let _ = with_duration(t, d, v, a);
+    None
+}
+
+// The right motion, with nothing added to `work`.
+#[total]
+pub fn silent<level l>(from: f64, to: f64, v: f64, a: f64, work: &mut u64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures answer { promised.Between from to v a result }
+    ensures exact { result ≡ promised.joined from to v a }
+    ensures steps { work.new ≤ work.old + 67994 }
+    ensures grows { work.old ≤ work.new }
+    ensures lost { work.new ≡ work.old }
+{
+    between(from, to, v, a, &mut 0)
+}
+
+#[test]
+fn slow() {
+    match (takes_all_day(1.0, 1.0, 1.0, 0.0), run_case(1.0, 1.0, 1.0, 0.0)) {
+        (Ok(Some(p)), Ok(Some(q))) => assert!(p.t == 7e3 && q.t == 2.0),
+        _ => assert!(false),
+    }
+}
+
+#[test]
+fn finds_none() {
+    assert!(never(2.0, 1.0, 1.0, 1.0).is_none());
+    assert!(matches!(run_case(1.0, 1.0, 1.0, 2.0), Ok(Some(_))));
+}
+
+// The farthest move of 7000 s under the limits 1 and 1.
+#[test]
+fn loses_the_count() {
+    let mut all = 0;
+    let mut few = 0;
+    assert!(between(0.0, 6999.0, 1.0, 1.0, &mut all).is_ok());
+    assert!(silent(0.0, 6999.0, 1.0, 1.0, &mut few).is_ok());
+    assert!(all > 100 && few == 0);
 }
 
 #[test]

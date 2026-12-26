@@ -1,6 +1,6 @@
 #![dialect(Rattle)]
 
-use brake::motion::{stop, Error, Profile};
+use brake::motion::{stop, stop_counted, Error, Profile};
 
 ghost { use Rattle.brake.specs as promised };
 
@@ -82,6 +82,38 @@ pub fn signed_zero<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) ->
         }
         Err(e) => Err(e),
     }
+}
+
+// The right stop, with nothing added to `work`.
+#[total]
+pub fn silent<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, work: &mut u64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures decision { promised.Decision v0 a0 v_max a_max j result }
+    ensures refused { promised.Refused v0 a0 v_max a_max j result }
+    ensures too_long { promised.TooLong v0 a0 v_max a_max j result }
+    ensures safe { promised.OnOk (λ p. promised.Finite p) result }
+    ensures within_limits { promised.OnOk (λ p. promised.WithinLimits v0 a0 v_max a_max j p) result }
+    ensures sensible_duration { promised.OnOk (λ p. promised.Duration v0 a0 v_max a_max j p) result }
+    ensures reaches_rest { promised.OnOk (λ p. promised.Rest v0 a0 v_max a_max p) result }
+    ensures optimal { promised.OnOk1 (λ p. promised.Optimal v0 a0 v_max a_max j p) result }
+    ensures stops { promised.OnOk (λ p. promised.Stopped v0 a0 j p) result }
+    ensures full_jerk { promised.OnOk (λ p. promised.FullJerk j p) result }
+    ensures shape { promised.OnOk (λ p. promised.Shaped j p) result }
+    ensures exact { result ≡ promised.answered v0 a0 v_max a_max j }
+    ensures steps { work.new ≤ work.old + 1788924 }
+    ensures grows { work.old ≤ work.new }
+    ensures lost { work.new ≡ work.old }
+{
+    stop(v0, a0, v_max, a_max, j)
+}
+
+#[test]
+fn loses_the_count() {
+    let mut all = 0;
+    let mut few = 0;
+    assert!(stop_counted(4.5, 1.0, 5.0, 10.0, 1.0, &mut all).is_ok());
+    assert!(silent(4.5, 1.0, 5.0, 10.0, 1.0, &mut few).is_ok());
+    assert!(all > 100 && few == 0);
 }
 
 #[test]
