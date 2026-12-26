@@ -11,17 +11,18 @@ from Rattle.motion.specs.Lemmas.Limits use limit-pos
 from Rattle.motion.specs.Lemmas.Words use nonneg, strict, value-one, zero-word
 from Rattle.motion.specs.Reason use unlimited
 from Rattle.motion.types use input-Control, input-Input, input-State, Position, Velocity
-from Rattle.outside.crate.needs use along-along-end-requires-goal, along-along-returns-clause-kept-goal, along-beside-returns-goal, along-beside-returns-clause-back-goal
+from Rattle.outside.crate.needs use along-along-end-requires-goal, along-along-returns-clause-kept-goal, along-along-brought-requires-goal, along-ends-returns-clause-back-goal, along-beside-returns-goal, along-beside-returns-clause-back-goal
 from Rattle.outside.crate.proofs.End use a-end, fallen-end, v-end
 from Rattle.outside.crate.proofs.Kept use kept-words
 from Rattle.outside.crate.proofs.Ride use eased, hardly-past, slow-back, wider
-from Rattle.outside.crate.proofs.Step use near, near-size
+from Rattle.outside.crate.proofs.Step use near, near-size, toward-finite
 from Rattle.outside.crate.proofs.Words use weak
 from Rattle.outside.specs use
-    Along, Brought, BroughtAt, Carried, Eased, Ends-at, Formed, Held, Keeps, Passing, Rides, RidesAt, Slow-back, a-word, begins, brim, facing, led, spare, stood, v-word
+    Along, Brought, BroughtAt, Clamped, Carried, Eased, Ends-at, Formed, Held, Keeps, Passing, Rides, RidesAt, Slow-back, a-word, begins, brim, facing, led, spare, stood, v-word
 from Rattle.outside.types use parts-Lead
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
 from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
@@ -89,8 +90,8 @@ rides-along c u i l e v a form ends = at c u
     Going : ℚ → Type 0
     Going t = Passing (facing l (initial (led l))) (facing l (reached (led l))) (facing l (exact (led l) t))
 
-    turned : (t : ℚ) → Held a e.2 (a-word i) → Going t → Eased (value (a-word i)) (facing l (initial (led l))) (facing l (exact (led l) t))
-    turned t h p = eased l (value (a-word i)) t (held-end a e.2 (a-word i) pull h pull-near) p
+    turned : (w : ℕ) (t : ℚ) → Held w e.2 (a-word i) → Going t → Eased (value (a-word i)) (facing l (initial (led l))) (facing l (exact (led l) t))
+    turned w t h p = eased l (value (a-word i)) t (held-end w e.2 (a-word i) pull h pull-near) p
 
     slowed : (t : ℚ) → Held v e.1 (v-word i) → Going t
         → Slow-back (value (led l).j) (value (v-word i)) (facing l (initial (led l))) (facing l (exact (led l) t))
@@ -100,9 +101,10 @@ rides-along c u i l e v a form ends = at c u
     at : (c : input-Control) (u : Bool) → BroughtAt c u i e v a → (t : ℚ)
         → Passing (facing l (initial (led l))) (facing l (reached (led l))) (facing l (exact (led l) t))
         → RidesAt c u i (value (led l).j) (facing l (initial (led l))) (facing l (exact (led l) t))
-    at Velocity u h t p = turned t h.0 p
+    at Velocity true h t p = turned h.0.0 t h.0.2 p
+    at Velocity false h t p = turned a t h.0 p
     at Position true h t p = slowed t h p
-    at Position false h t p = (turned t h.1 p, slowed t h.0 p)
+    at Position false h t p = (turned a t h.1 p, slowed t h.0 p)
 
 -- ---- src/along.rt
 
@@ -154,3 +156,26 @@ along-along-returns-clause-kept k =
     some-kind : {n : ℕ} {P : Type 0} → (n ≡ 1) ⊎ ((n ≡ 2) × P) → n ≢ 0
     some-kind (inl one') z = absurd (omega only (one', z))
     some-kind (inr two') z = let t = two'.0 in absurd (omega only (t, z))
+
+pub along-along-brought-requires {𝓁} : along-along-brought-requires-goal {𝓁}
+along-along-brought-requires k =
+    let ends = subst₂ (λ t r. Ends-at t r) k.led.ensures.value k.in-Some.is k.end.ensures.value in
+    (toward-finite k.in-Some.field-0.2 (1 // (2 ^ 0)) (reached (led k.args.lead.now)).0 ends.2).0
+
+one-clamp : (x l r s : ℕ) → Clamped x l r → Clamped x l s → r ≡ s
+one-clamp x l r s (inl a) (inl b) = a.1 ∙ sym b.1
+one-clamp x l r s (inl a) (inr b) = absurd (b.0 a.0)
+one-clamp x l r s (inr a) (inl b) = absurd (a.0 b.0)
+one-clamp x l r s (inr a) (inr b) = a.1 ∙ sym b.1
+
+pub along-ends-returns-clause-back {𝓁} : along-ends-returns-clause-back-goal {𝓁}
+along-ends-returns-clause-back k = λ no' w clamped h.
+    elim k.after-if-limit.branch [
+      | inl y ↦ absurd (false≢true (sym no' ∙ y.value-is))
+      | inr y ↦ elim y.not-then-limit.branch [
+          | inl z ↦ k.limit.ensures.back z.if-limit.is h.0
+          | inr z ↦
+            let same = one-clamp k.args.e k.args.l w z.clamp.result clamped z.clamp.ensures.value in
+            z.held.ensures.back z.if-held.is (subst (λ w. Held w k.args.e k.args.l) same h)
+        ]
+    ]

@@ -75,7 +75,7 @@ uint32_t motion_joints_controller_init(motion_joints_controller *controller, dou
  * 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32 in one measurement, and several times that where a detour is saved, see rattle/joint_loop/NOTES.md.
  *
  * A limit may be lowered below the present speed or acceleration of a joint, and a first state may be outside the limits: the joint
- * then gets back within them first, as in motion_plan_joints. The state commanded is past a limit only before motion_move_recovery of
+ * then gets back within them first, as in motion_plan_joints. Joints on a line get back along it, together. The state commanded is past a limit only before motion_move_recovery of
  * held[i].motion.
  *
  * A group that has to arrive MOVING: change a joint only when it has a new target. A commanded state is rounded, and can miss by a hair the only

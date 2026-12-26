@@ -4,11 +4,17 @@ use any_joints::step::Joint as Solved;
 use group_motion::group::Pace;
 use joint_modes::joints::{Error, Fault, Joint, Mode, self as within};
 use joint_modes::motion::Motion as Main;
+use group_motion::line::{Error as Unlined, Fault as Stuck};
 use late_durations::plan::{Answer, Error as Late, Late as Asked, arrive};
-use motion::input::{Control, Input, Limits, State};
-use outside::parts::none;
+use motion::extended::extended;
+use motion::input::{Control, Error as Refusal, Input, Limits, State};
+use motion::sample::rounded;
+use outside::parts::{Lead, none};
+use outside::plan::{back, outside};
 use outside_joints::joints::{Plan, plan_joints_at};
+use outside_joints::meet::meet;
 use outside_joints::motion::Motion;
+use ramps::nat::{constant, decode, times};
 
 #[total]
 fn unled(mains: &[Main]) -> Vec<Motion>
@@ -67,6 +73,87 @@ pub fn patient<level l>(group: &[Asked], grid: Option<u64>) -> Result<Answer, La
     arrive(group, grid, 4664418596095524864)
 }
 
+#[total]
+fn strays(joint: &Joint) -> bool
+    ensures { result ≡ true → specs.Strays joint.now }
+    ensures back { result ≡ false → ¬ (specs.Strays joint.now) }
+{
+    if let Mode::Off = joint.mode {
+        return false;
+    }
+    outside(&joint.input)
+}
+
+#[total]
+fn by_itself<level l>(joint: &Joint) -> Result<(Joint, Lead), Refusal>
+    where l >= 1, logic l
+    ensures { specs.Readied joint.now result }
+{
+    if !strays(joint) {
+        return Ok((*joint, none()));
+    }
+    match back(&joint.input) {
+        Ok((lead, current)) => {
+            let i = joint.input;
+            let input = Input { control: i.control, current, target: i.target, limits: i.limits };
+            Ok((Joint { mode: joint.mode, input }, lead))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Each joint gets back by itself, also one on a line.
+#[total]
+pub fn scatters<level l>(joints: &[Joint]) -> Result<(Vec<Joint>, Vec<Lead>), Refusal>
+    where l >= 1, logic l
+    ensures { specs.Scattered joints.now result }
+{
+    let mut from = Vec::with_capacity(joints.len());
+    let mut leads = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    while i < joints.len() {
+        match by_itself(&joints[i]) {
+            Ok((joint, lead)) => {
+                from.push(joint);
+                leads.push(lead);
+            }
+            Err(e) => return Err(e),
+        }
+        i += 1;
+    }
+    Ok((from, leads))
+}
+
+/// The state of the joint that leads times the ratio n, whatever the limits of this one are.
+#[total]
+pub fn lets_go(state: &State, n: u64) -> Option<(u64, u64)>
+    ensures { specs.Carries state.now n result }
+{
+    let v = match rounded(&times(&decode(state.v.to_bits()), &decode(n)), &constant(1, 0)).0 {
+        Some(v) => v,
+        None => return None,
+    };
+    match rounded(&times(&decode(state.a.to_bits()), &decode(n)), &constant(1, 0)).0 {
+        Some(a) => Some((v, a)),
+        None => None,
+    }
+}
+
+/// The first joint without a limit, or with a zero limit, is named.
+#[total]
+pub fn gives_up(inputs: &[Input]) -> Option<Stuck>
+    ensures { specs.Unlimited inputs.now result }
+{
+    let mut i = 0;
+    while i < inputs.len() {
+        if extended(&inputs[i]) {
+            return Some(Stuck { error: Unlined::LimitRange, joint: Some(i) });
+        }
+        i += 1;
+    }
+    None
+}
+
 fn joint(v: f64, target: f64) -> Joint {
     Joint {
         mode: Mode::Time,
@@ -105,4 +192,41 @@ fn arrives_late() {
     let group = [Asked { joint: zero, d1: one, d2: 0 }, Asked { joint: zero, d1: 0, d2: 0 }];
     assert!(matches!(patient(&group, None), Ok(x) if x.0 == LAST));
     assert!(matches!(arrive(&group, None, 0), Ok(x) if x.0 < 4617315517961601024));
+}
+
+fn on_line(v: f64, target: f64, limit: f64) -> Joint {
+    let one = joint(v, target);
+    Joint { mode: Mode::Line, input: Input { limits: Limits { v_max: limit, a_max: 1.0, j_max: 1.0 }, ..one.input } }
+}
+
+#[test]
+fn leaves_the_line() {
+    let joints = [on_line(2.0, 9.0, 1.0), on_line(1.0, 4.5, 0.9)];
+    match scatters(&joints) {
+        Ok(r) => assert!(r.1[0].kind == 1 && r.1[1].kind == 1 && r.1[0].d1 != r.1[1].d1),
+        Err(_) => assert!(false),
+    }
+    match plan_joints_at(&joints, Pace::Fastest) {
+        Ok(plan) => {
+            let (one, two) = (plan.motions[0].lead, plan.motions[1].lead);
+            assert!(one.kind == 1 && two.kind == 1 && one.d1 == two.d1 && one.d2 == two.d2);
+        }
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn stays_outside() {
+    // Half the speed of the joint that leads, which is past 0.1 m/s.
+    let half = lets_go(&State { p: 0.0, v: 1.0, a: 0.0 }, 0.5f64.to_bits());
+    assert!(matches!(half, Some(x) if f64::from_bits(x.0) == 0.5));
+}
+
+#[test]
+fn refuses_a_joint_without_a_limit() {
+    let free = Input { limits: Limits { v_max: f64::INFINITY, a_max: 1.0, j_max: 1.0 }, ..joint(0.0, 1.0).input };
+    let inputs = [joint(1.0, 5.0).input, free];
+    let first = Lead { kind: 1, down: 1, p0: 0, v0: 2.0f64.to_bits(), a0: 0, rate: 1.0f64.to_bits(), d1: 1.0f64.to_bits(), d2: 0 };
+    assert!(matches!(gives_up(&inputs), Some(Stuck { joint: Some(1), .. })));
+    assert!(meet(&inputs, &[first, none()], Pace::Fastest).is_ok());
 }

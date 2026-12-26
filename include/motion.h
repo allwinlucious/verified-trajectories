@@ -325,11 +325,11 @@ uint32_t motion_shortest_times(const motion_axes *MOTION_RESTRICT input, motion_
  *
  * A joint whose current state is outside its limits first gets back within them, in the least time in which it can by itself, as
  * in motion_plan, also with the smaller acceleration limit that a low speed limit needs there. Then the group arrives together, in the least common time that is left to all of them: "Several joints" in
- * spec/start-outside.md says what is least. min_duration and cycle are about the whole motion, the way back included. Joints on a line cannot leave it to get back, so a group with two or more of them
- * is refused with MOTION_NO_LINE, and no joint is named, if any joint of the group starts outside its limits. If the group has to wait
- * for a way back, a joint of it with a v_max or an a_max of INFINITY or any limit of 0 is refused with MOTION_LIMIT_RANGE and named (in
- * MOTION_VELOCITY v_max is not read, so it does not count): no
- * motion of a given duration is known for it there. An infinite j_max alone is no such limit. */
+ * spec/start-outside.md says what is least. min_duration and cycle are about the whole motion, the way back included.
+ * Several joints on a line get back together and stay on it: all with the same recovery, in the least time under the limits that hold for all
+ * of them. Their states have to be on one line, as for a start within the limits, or the call is refused with MOTION_NO_LINE and the
+ * joint is named. If the group waits for a way back, a joint of it with a v_max or an a_max of INFINITY is refused with MOTION_LIMIT_RANGE,
+ * as in every group, only where it might need 1e9 or more to be faster. */
 #define MOTION_TIME 0 /* arrives together with the group, in the least time in which all can */
 #define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
 #define MOTION_MOVING_TOGETHER MOTION_TIME_IF_NECESSARY /* another name for it: only those that arrive moving arrive together */

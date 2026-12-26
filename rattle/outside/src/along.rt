@@ -7,7 +7,7 @@ use motion::input::{Control, Input, State};
 use ramps::input::{limit, within};
 use ramps::nat::{D, at_most, constant, decode, difference, plus, sub, times};
 
-use crate::landing::end;
+use crate::landing::{clamp, end};
 use crate::parts::{Lead, formed, led};
 use crate::plan::stood;
 
@@ -35,14 +35,26 @@ fn held(w: u64, e: u64, l: u64) -> bool
     limit(l) && within(w, l) && beside(w, e, &decode(l))
 }
 
+// The same for e itself, moved to the limit where it is past it.
+#[total]
+fn ends(e: u64, l: u64) -> bool
+    requires { specs.Finite e }
+    ensures { result ≡ true → (w : _) × specs.Clamped e l w × specs.Held w e l }
+    ensures back { result ≡ false → (w : _) → specs.Clamped e l w → ¬ (specs.Held w e l) }
+{
+    limit(l) && held(clamp(e, l), e, l)
+}
+
 #[total]
 fn brought(input: &Input, e: (u64, u64, u64), v: u64, a: u64) -> bool
+    requires { specs.Finite e.2 }
     ensures { result ≡ true → specs.Brought input.now e v a }
     ensures back { result ≡ false → ¬ (specs.Brought input.now e v a) }
 {
     if let Control::Velocity = input.control {
         let speeds = plus(&decode(input.current.v.to_bits() % SIGN), &decode(e.1 % SIGN));
-        return held(a, e.2, input.limits.a_max.to_bits()) && beside(v, e.1, &speeds);
+        let near = if input.limits.j_max.to_bits() == INFINITY { ends(e.2, input.limits.a_max.to_bits()) } else { held(a, e.2, input.limits.a_max.to_bits()) };
+        return near && beside(v, e.1, &speeds);
     }
     if !held(v, e.1, input.limits.v_max.to_bits()) {
         return false;

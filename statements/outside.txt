@@ -14,6 +14,18 @@ deps = [
 ],
 )
 
+== rattle/outside/src/along.rt
+#![dialect(Rattle)]
+use motion::input::{ Control, Input, State };
+use ramps::input::{ limit, within };
+use ramps::nat::{ D, at_most, constant, decode, difference, plus, sub, times };
+use crate::landing::{ clamp, end };
+use crate::parts::{ Lead, formed, led };
+use crate::plan::stood;
+#[total] pub fn along(input: &Input, lead: &Lead, v: u64, a: u64) -> Option<State>
+  ensures { specs.Along (specs.stood input.now) lead.now v a result }
+  ensures kept { specs.Carried input.now lead.now result }
+
 == rattle/outside/src/back.rt
 #![dialect(Rattle)]
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
@@ -99,6 +111,7 @@ use ramps::fixed::{ F, at_most, blank, negate, set_constant, set_copy, set_decod
 == rattle/outside/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+pub mod along;
 pub mod back;
 pub mod jerk;
 pub mod landing;
@@ -850,6 +863,64 @@ Returning i (Ok r) =
   r.0 })))
   × Rides i r.0
 Returning i (Err e) =
+  ⊤
+abbrev pub Beside : ℕ → ℕ → ℚ → Type 0
+Beside x y b =
+  Size (value x ⊟ value y) (b ⊠ (1 // (2 ^ 20)))
+abbrev pub Held : ℕ → ℕ → ℕ → Type 0
+Held w e l =
+  Limit l
+  × Within w l
+  × Beside w e (value l)
+abbrev pub BroughtAt : input-Control → Bool → input-Input → ℕ
+  × ℕ
+  × ℕ → ℕ → ℕ → Type 0
+BroughtAt Velocity true i e v a =
+  ((w : ℕ)
+  × Clamped e.2 (a-word i) w
+  × Held w e.2 (a-word i))
+  × Beside v e.1 (value (speed-word i % sign-bit) ⊞ value (e.1 % sign-bit))
+BroughtAt Velocity false i e v a =
+  Held a e.2 (a-word i)
+  × Beside v e.1 (value (speed-word i % sign-bit) ⊞ value (e.1 % sign-bit))
+BroughtAt Position true i e v a =
+  Held v e.1 (v-word i)
+BroughtAt Position false i e v a =
+  Held v e.1 (v-word i)
+  × Held a e.2 (a-word i)
+abbrev pub Brought : input-Input → ℕ
+  × ℕ
+  × ℕ → ℕ → ℕ → Type 0
+Brought i e v a =
+  BroughtAt i.control (unlimited i) i e v a
+abbrev pub Along : input-Input → parts-Lead → ℕ → ℕ → Option input-State → Type 0
+Along i l v a (Some s) =
+  Formed l
+  × ((e : ℕ
+  × ℕ
+  × ℕ)
+  × Ends-at (led l) (Some e)
+  × Brought i e v a
+  × (s ≡ record { p =
+  from_bits e.0; v =
+  from_bits v; a =
+  from_bits a }))
+Along i l v a None =
+  (¬ (Formed l))
+  ⊎ (Ends-at (led l) None
+  ⊎ ((e : ℕ
+  × ℕ
+  × ℕ)
+  × Ends-at (led l) (Some e)
+  × (¬ (Brought i e v a))))
+abbrev pub Carried : input-Input → parts-Lead → Option input-State → Type 0
+Carried i l (Some s) =
+  (l.kind ≢ 0)
+  × ((tr : sample-Trajectory) → Keeps (Ok (record { main =
+  tr; lead =
+  l })))
+  × Rides i l
+Carried i l None =
   ⊤
 abbrev pub Recovered : input-Input → Result parts-Motion input-Error → Type 1
 Recovered i (Ok m) =

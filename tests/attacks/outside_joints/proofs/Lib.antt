@@ -3,11 +3,12 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Span
 
-from Prim.Native.Nat use suc, zero as nought
-from Rattle.any_joints.specs use MotionV
+from Prim.Native.Nat use suc, zero as nought, ◌^◌
+from Rattle.any_joints.specs use JointV, MotionV
 from Rattle.attack_outside_joints.crate.needs use
-    wrong-bare-loop-one-preserved-goal, wrong-bare-returns-goal, wrong-unled-loop-main-preserved-goal, wrong-unled-returns-goal
-from Rattle.attack_outside_joints.specs use bare
+    wrong-bare-loop-one-preserved-goal, wrong-bare-returns-goal, wrong-lets_go-rounded-requires-clause-positive-goal, wrong-lets_go-rounded-2-requires-clause-positive-goal, wrong-scatters-loop-i-preserved-goal, wrong-scatters-returns-goal, wrong-unled-loop-main-preserved-goal, wrong-unled-returns-goal
+from Rattle.attack_outside_joints.specs use Each-back, bare
+from Rattle.joint_modes.specs.Lemmas.Lists use drop-at, drop-end
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.joint_modes.types use joints-Fault, joints-Joint, motion-Motion as Main
 from Rattle.late_durations.specs use Above, All-able, Arrives, At, exact, last, value
@@ -15,16 +16,26 @@ from Rattle.late_durations.types use plan-Late
 from Rattle.motion.specs.Lemmas.Words use either
 from Rattle.outside.specs use Upward
 from Rattle.outside.types use parts-Lead
-from Rattle.outside_joints.specs use Onward, Planned, Readied, Readies, Recovered, Some-strays, Strays, joined, unled
+from Rattle.outside_joints.specs use One-strays, Planned, Readied, Recovered, Started, Starts, Strays, joined, lined, unled
+from Rattle.outside_joints.specs.Aligned use Follows
+from Rattle.outside_joints.specs.Meet use Delayed-at, Refused
+use Rattle.outside.specs as O
+from Rattle.group_motion.specs use Wide
+from Rattle.group_motion.types use LimitRange
+from Rattle.motion.specs.Reason use unlimited
+from Rattle.motion.types use input-Input, input-State, Position
+from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.outside_joints.specs.Lemmas.Lengths use onward-length, readies-length
-from Rattle.outside_joints.types use joints-Plan, motion-Motion
-from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Some, [], length, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.outside_joints.types use joints-Plan, line-Drawn, motion-Motion
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Some, [], drop, false, length, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from native.List use get_elem?
-from reals.Rational.Rat use ℚ, ◌≤◌ as ◌≼◌
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
 from std.List use append-nil, append_assoc
 from std.Logic use inl, inr
 from std.Option use some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
 
@@ -59,33 +70,107 @@ wrong-bare-returns k =
 -- ---- `today`
 
 -- With a joint outside, a refusal is one of the ways back, of the main parts after them, or of a speed after a joint's end.
-pub refusal-has-a-reason : (js : List joints-Joint) (pace : _) (f : joints-Fault) → Some-strays js → Planned js pace (Err f) → Recovered js pace (Err f)
-refusal-has-a-reason js pace f out (inl (inside, _)) = absurd (inside.lower out)
+pub refusal-has-a-reason : (js : List joints-Joint) (pace : _) (f : joints-Fault) → One-strays js → Planned js pace (Err f) → Recovered js pace (Err f)
+refusal-has-a-reason js pace f out (inl (inside, _)) = absurd (inside.lower.0 out)
 refusal-has-a-reason js pace f out (inr h) = h.2
 
 -- ---- `jumps`
 
-led-one : (j : joints-Joint) (r : joints-Joint) (l : parts-Lead) → Strays j → Readied j (Ok (r, l)) → l.kind ≢ 0
-led-one j r l out (inl h) = absurd (h.lower.0 out)
-led-one j r l out (inr (_, (s, _, h))) = h.lower.0.0
+led-one : (o : Option line-Drawn) (j r : joints-Joint) (l : parts-Lead) → Strays j → Started o j (Ok (r, l)) → l.kind ≢ 0
+led-one None j r l out (inl h) = absurd (h.lower.0 out)
+led-one None j r l out (inr (_, (s, _, h))) = h.lower.0.0
+led-one (Some d) j r l out (inl h) = let (_, (_, _, _, _, _, _, _, carried), _) = h.lower.1 in carried.0
+led-one (Some d) j r l out (inr (_, inl h)) = absurd (h.lower.0 out)
+led-one (Some d) j r l out (inr (_, inr (_, (s, _, h)))) = h.lower.0.0
 
-led : (js rs : List joints-Joint) (ls : List parts-Lead) (ms : List Main) (n : ℕ) (j : joints-Joint) → Readies js rs ls → length ms ≡ length ls
+led : (o : Option line-Drawn) (js rs : List joints-Joint) (ls : List parts-Lead) (ms : List Main) (n : ℕ) (j : joints-Joint) → Starts o js rs ls → length ms ≡ length ls
     → get_elem? js n ≡ Some j → Strays j → (m : motion-Motion) × (get_elem? (joined ms ls) n ≡ Some m) × (m.lead.kind ≢ 0)
-led [] rs ls ms n j ready same at out = absurd (grind (at))
-led (x ∷ js) [] ls ms n j ready same at out = absurd ready.lower
-led (x ∷ js) (r ∷ rs) [] ms n j ready same at out = absurd ready.lower
-led (x ∷ js) (r ∷ rs) (l ∷ ls) [] n j ready same at out = absurd omega
-led (x ∷ js) (r ∷ rs) (l ∷ ls) (m ∷ ms) nought j ready same at out =
-    (record { main = m; lead = l }, refl, led-one x r l (subst Strays (sym (some-injective _ _ at)) out) ready.0)
-led (x ∷ js) (r ∷ rs) (l ∷ ls) (m ∷ ms) (suc n) j ready same at out = led js rs ls ms n j ready.1 omega at out
+led o [] rs ls ms n j ready same at out = absurd (grind (at))
+led o (x ∷ js) [] ls ms n j ready same at out = absurd ready.lower
+led o (x ∷ js) (r ∷ rs) [] ms n j ready same at out = absurd ready.lower
+led o (x ∷ js) (r ∷ rs) (l ∷ ls) [] n j ready same at out = absurd omega
+led o (x ∷ js) (r ∷ rs) (l ∷ ls) (m ∷ ms) nought j ready same at out =
+    (record { main = m; lead = l }, refl, led-one o x r l (subst Strays (sym (some-injective _ _ at)) out) ready.0)
+led o (x ∷ js) (r ∷ rs) (l ∷ ls) (m ∷ ms) (suc n) j ready same at out = led o js rs ls ms n j ready.1 omega at out
 
 -- In an answer that brings joints back, every joint that starts outside has a way back. Otherwise joint_modes has answered.
 pub way-back-is-there : (js : List joints-Joint) (pace : _) (p : joints-Plan) (n : ℕ) (j : joints-Joint) → Recovered js pace (Ok p)
     → get_elem? js n ≡ Some j → Strays j → (m : motion-Motion) × (get_elem? p.motions n ≡ Some m) × (m.lead.kind ≢ 0)
 way-back-is-there js pace p n j ((rs, ls, ms, ready, on, is), _) at out =
     let sizes = readies-length js rs ls ready in
-    let found = led js rs ls ms n j ready (onward-length rs ls pace _ on ∙ sizes.0 ∙ sym sizes.1) at out in
+    let found = led ready.0 js rs ls ms n j ready.2 (onward-length rs ls pace _ on ∙ sizes.0 ∙ sym sizes.1) at out in
     (found.0, ap (λ xs. get_elem? xs n) is.lower ∙ found.1, found.2)
+
+-- ---- `scatters`
+
+led-as : (d : line-Drawn) (j r : joints-Joint) (l : parts-Lead) → lined j ≡ true → Started (Some d) j (Ok (r, l)) → (l.d1 ≡ d.lead.d1) × (l.d2 ≡ d.lead.d2)
+led-as d j r l on (inl h) = let (_, (_, _, _, _, _, is, _, _), _) = h.lower.1 in (ap (λ l. l.d1) is, ap (λ l. l.d2) is)
+led-as d j r l on (inr h) = absurd (false≢true (sym h.0.lower ∙ on))
+
+-- Where a line gets back, every joint on it has the two times of the one that leads. So all main parts begin at once.
+pub one-time : (d : line-Drawn) (js rs : List joints-Joint) (ls : List parts-Lead) → Starts (Some d) js rs ls → (n : ℕ) (j : joints-Joint) (l : parts-Lead)
+    → get_elem? js n ≡ Some j → get_elem? ls n ≡ Some l → lined j ≡ true → (l.d1 ≡ d.lead.d1) × (l.d2 ≡ d.lead.d2)
+one-time d [] rs ls h n j l aj al on = absurd (grind (aj))
+one-time d (x ∷ js) [] ls h n j l aj al on = absurd h.lower
+one-time d (x ∷ js) (r ∷ rs) [] h n j l aj al on = absurd h.lower
+one-time d (x ∷ js) (r ∷ rs) (y ∷ ls) h nought j l aj al on =
+    let ej = some-injective _ _ aj in
+    subst (λ l. (l.d1 ≡ d.lead.d1) × (l.d2 ≡ d.lead.d2)) (some-injective _ _ al) (led-as d x r y (ap lined ej ∙ on) h.0)
+one-time d (x ∷ js) (r ∷ rs) (y ∷ ls) h (suc n) j l aj al on = one-time d js rs ls h.1 n j l aj al on
+
+-- ---- `lets_go`
+
+-- With a jerk limit in position control: after the way back a joint that follows is within its own limits. `O.stood` has the number that stands for a
+-- missing acceleration limit.
+pub lands-within : (d : line-Drawn) (i : input-Input) (l : parts-Lead) (s : input-State) → (O.stood i).control ≡ Position → unlimited (O.stood i) ≡ false → Follows d i l s
+    → (v a : ℕ) × (s ≡ record { p = s.p; v = from_bits v; a = from_bits a }) × O.Within v (O.v-word (O.stood i)) × O.Within a (O.a-word (O.stood i))
+lands-within d i l s placed jerky (_, _, v, a, _, _, along, _) =
+    let (_, (e, _, near, is)) = along in
+    let both = subst₂ (λ c u. O.BroughtAt c u (O.stood i) e v a) placed jerky near in
+    (v, a, is ∙ ap (λ p. record { p = p; v = from_bits v; a = from_bits a }) (sym (ap (λ s. s.p) is)), both.0.1, both.1.1)
+
+-- ---- `gives_up`
+
+-- A joint is named for a missing limit only if it begins late although it goes on as it is, or if some motion of it might pass the number in its place.
+pub needs-a-doubt : (is : List input-Input) (ls : List parts-Lead) (pace : _) (n : ℕ) → Refused is ls pace LimitRange (Some n)
+    → Lift {0, 1} (Delayed-at is ls n ⊎ ((t : ℕ) × (i : input-Input) × (q : JointV) × (get_elem? is n ≡ Some i) × (¬ (Wide t i q))))
+needs-a-doubt is ls pace n (_, _, inl late) = record { lower = inl late.lower }
+needs-a-doubt is ls pace n (_, _, inr (t, h, _)) = let (i, q, at, _, narrow) = h.lower in record { lower = inr (t, i, q, at, narrow) }
+
+unit-pos : (x : ℚ) → x ≡ 1 // (2 ^ 0) → 𝟘 ≺ x
+unit-pos x is back = lin (is & back) (reify atom) unfold follows in tt
+
+pub wrong-lets_go-rounded-requires-clause-positive {𝓁} : wrong-lets_go-rounded-requires-clause-positive-goal {𝓁}
+wrong-lets_go-rounded-requires-clause-positive k = unit-pos _ k.constant.ensures.value
+
+pub wrong-lets_go-rounded-2-requires-clause-positive {𝓁} : wrong-lets_go-rounded-2-requires-clause-positive-goal {𝓁}
+wrong-lets_go-rounded-2-requires-clause-positive k = unit-pos _ k.constant-2.ensures.value
+
+pub wrong-scatters-loop-i-preserved {𝓁} : wrong-scatters-loop-i-preserved-goal {𝓁}
+wrong-scatters-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let js = k.args.joints.now in
+    let j = k.element-joints.value in
+    let r = k.in-Ok.field-0.0 in
+    let l = k.in-Ok.field-0.1 in
+    let inside : suc i ≤ length js = omega only (k.loop-i-test.is, k.len-3.ensures.value) in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let one = subst (Readied j) k.in-Ok.is k.by_itself.ensures.value in
+    subst (λ n. (n ≤ length js) × ((rs : List joints-Joint) (ls : List parts-Lead) → Each-back (drop n js) rs ls
+                 → Each-back js (k.borrow-push.new ++ rs) (k.borrow-push-in-Ok.new ++ ls))) (sym next)
+      (inside, λ rs ls h.
+        subst₂ (λ xs ys. Each-back js xs ys)
+          (sym (ap (λ out. out ++ rs) k.push.ensures.value ∙ append_assoc k.loop-i.from [ r ] rs))
+          (sym (ap (λ out. out ++ ls) k.push-in-Ok.ensures.value ∙ append_assoc k.loop-i.leads [ l ] ls))
+          (k.loop-i.invariant.1 (r ∷ rs) (l ∷ ls)
+            (subst (λ xs. Each-back xs (r ∷ rs) (l ∷ ls)) (sym (drop-at js i j k.element-joints.is)) (one, h))))
+
+pub wrong-scatters-returns {𝓁} : wrong-scatters-returns-goal {𝓁}
+wrong-scatters-returns k =
+    let js = k.args.joints.now in
+    let end : drop k.loop-i.i js ≡ [] = drop-end _ k.loop-i.i (omega only (k.loop-i-test.is, k.len-3.ensures.value)) in
+    subst₂ (λ xs ys. Each-back js xs ys) (append-nil k.loop-i.from) (append-nil k.loop-i.leads)
+      (k.loop-i.invariant.1 [] [] (subst (λ xs. Each-back xs [] []) (sym end) (record { lower = tt })))
 
 -- ---- `patient`
 

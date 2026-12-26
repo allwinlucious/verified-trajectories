@@ -187,12 +187,14 @@ slowing.recovery                                                      # 1.05 s, 
   - For example, with `v_max=1e-6`, `a_max=1e4` and `j_max=1e6` a start at speed 0 with 2600 m/s² is refused, though that is within `a_max`: the limit that counts is 2 m/s², and the speed reaches 3.4 m/s.
 - The targets have to be within the limits as before. `Controller` and its `stop` take a start outside in the same way, so a limit can be lowered below the present speed while
   the loop runs.
-- `plan_joints` and `JointController` do the same for each joint, and then the group arrives together in the least common time that is left to all. Each joint has its own `recovery`. A group with several joints on a
-  line cannot leave it to get back: that is `motion.NoLine`. `plan_axes` does the same where it is given states
+- `plan_joints` and `JointController` do the same for each joint, and then the group arrives together in the least common time that is left to all. Each joint has its own `recovery`. `plan_axes` does the same where it is given states
   with a speed or an acceleration. In C, `motion_plan_axes` takes positions only, so its joints start at rest.
+- **Several joints on a line stay on it** on the way back. They get back together, all with the same `recovery`, in the least time in which the line can under the limits that hold for all of its joints, and go on along it. So a
+  limit can be lowered below the present speed of a group on a line too. Their states have to be on one line, as for a start within the limits: `motion.NoLine` otherwise.
 - `min_duration` and `whole_cycles` are about the whole motion, the way back included. The way back stays the fastest one, and the time is added after it.
-- With `v_max` or `a_max` infinite, only the other limit is got back to. (Velocity control does not read `v_max`, so there it does not count.) Such a joint has no motion of a given duration from outside, so a timing, or a group that has to wait for a
-  way back, gives `motion.LimitRange`. With a limit of 0 there is no way back within it, and `plan` gives `motion.NoMotion`.
+- With `v_max` or `a_max` infinite, only the other limit is got back to. (Velocity control does not read `v_max`, so there it does not count.) With a timing, or in a group that waits for a way back, such a joint gets `motion.LimitRange` only where
+  a motion might need 1e9 or more to arrive sooner. With a limit of 0 there is no way back within it, and `plan` gives `motion.NoMotion`. Beside other joints that get back it is planned: the group arrives when that joint does, or gets
+  `motion.TrajectoryDuration`.
 
 The [spec](../spec/start-outside.md) has the rules and the reasons.
 
@@ -495,7 +497,8 @@ arrive within 5 times their first duration ([spec](../spec/library-and-online-lo
 From a start outside the limits ([`Recovered`](../rattle/outside/specs/Lib.antt) [`Keeps`](../rattle/outside/specs/Lib.antt) and [`Rides`](../rattle/outside/specs/Lib.antt) of the crate `outside`) it is proved that the way back
 takes the least time, what holds on the way, that the main part begins in a state within the limits, by how much at most that state misses the exact end of the way back (at most 2⁻¹⁸ of a limit, and as a rule a few
 roundings of its numbers), and that the main part is what `plan` answers from that state, with all of the above.
-For several joints [`outside_joints`](../rattle/outside_joints/specs/Lib.antt) proves the same of each, and that no earlier common time leaves every joint a duration in which it has a motion ([the rules](../spec/start-outside.md), point 10).
+For several joints [`outside_joints`](../rattle/outside_joints/specs/Lib.antt) proves the same of each, and that no earlier common time leaves every joint a duration in which it has a motion ([the rules](../spec/start-outside.md), point 10). For joints on a line it proves that the way back of the joint that leads takes the least time under the limits of the line, that
+the others have the same two times and its rate times their ratio, rounded down, and that each keeps to its own limits as above. That they are on the line at every time of the way back follows from this, and is tested.
 
 For the controller it is proved when it plans, that an unchanged input gives the samples of one motion at the exact
 times `k·cycle`, or, if the cycle time is changed on the way, at the exact sum of the cycle times, that `finished` is exact, that errors change
@@ -534,7 +537,6 @@ a single motion that lasts `n` cycles; the loop is compared with a model.
   the way.
 - **The control loop for several joints does not shorten a motion that a joint keeps.** `replan` is for one joint. Nothing is proved about the position from one
   motion to the next when the input changes. A group on a line gets no new target off that line while it moves (`motion.NoLine`), and a stop brakes each joint by itself, not along the path.
-- **A group on a line does not get back from [a start outside the limits](#a-start-outside-the-limits)**, also when a limit is lowered below its present speed: that is `motion.NoLine`.
 - **The questions about a motion** ([its phases, how far it goes, when it is at a position or has a speed](#how-far-a-motion-goes-and-when-it-is-at-a-position)) **refuse a motion with a way back** as invalid: they are
   answered for motions that start within the limits. The duration, the states and the jerk are there for every motion.
 - **Nothing proves that a rounding error never costs a detour.** The least time jumps at some targets, and next to them a rounding error of the target or of a start in motion decides between the short way and a long one.

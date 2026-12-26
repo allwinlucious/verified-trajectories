@@ -61,8 +61,15 @@ use crate::wide::{ floor, kept, narrow };
 #[derive(Copy, Clone, Drop)] pub enum Pace { Fastest, AtLeast(f64), Cycles((f64, f64)), }
 #[derive(Copy, Clone, Drop)] pub struct Fault { pub error: Error, pub joint: Option<usize>, }
 #[derive(Drop)] pub struct Plan { pub cycles: u64, pub duration: u64, pub motions: Vec<Shared>, }
-#[total] pub(crate) fn questions(inputs: &[Input]) -> Result<Vec<Joint>, usize>
+#[total] pub fn questions(inputs: &[Input]) -> Result<Vec<Joint>, usize>
   ensures { specs.Questions inputs.now result }
+#[total] pub fn proper(pace: Pace) -> bool
+  ensures { result ≡ true → specs.Proper pace }
+  ensures back { result ≡ false → ¬ (specs.Proper pace) }
+#[total] pub fn chosen(pace: Pace, t: u64) -> Option<u64>
+  requires { specs.Proper pace
+  × (t ≤ specs.last) }
+  ensures { specs.Chosen pace t result }
 #[total] pub fn together<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures { specs.Together inputs.now pace result }
@@ -79,7 +86,7 @@ pub mod wide;
 
 == rattle/group_motion/src/line.rt
 #![dialect(Rattle)]
-use crate::ask::placed;
+use crate::ask::{ ask, placed };
 use crate::steady::inert;
 use crate::group::{ Pace, Plan, questions, together };
 use motion::axes::near;
@@ -94,6 +101,58 @@ ghost { from native.List use get_elem? as item_at };
 #[derive(Copy, Clone, Drop)] pub struct Fault { pub error: Error, pub joint: Option<usize>, }
 #[total] pub fn second(members: &[Member]) -> Option<usize>
   ensures { specs.Second members.now result }
+#[total] pub fn inputs(members: &[Member]) -> Vec<Input>
+  ensures { result ≡ specs.inputs members.now }
+#[total] pub fn after(front: Input, members: &[Member]) -> Vec<Input>
+  ensures { result ≡ front ∷ specs.others members.now }
+#[total] pub fn bare(x: u64) -> u64
+  ensures { result ≡ specs.bare x }
+#[total] pub fn jerky(input: &Input) -> bool
+  ensures { result ≡ specs.jerky input.now }
+#[total] pub fn leads(some: bool, member: &Member) -> bool
+  ensures { result ≡ specs.leads some member.now }
+#[total] pub fn eligible(members: &[Member], first: usize) ->(bool, usize)
+  requires { (m : _)
+  × (item_at members.now first ≡ Some m)
+  × (m.line ≡ true) }
+  ensures some { result.0 ≡ specs.some-jerky members.now }
+  ensures one { (m : _)
+  × (item_at members.now result.1 ≡ Some m)
+  × (specs.leads result.0 m ≡ true) }
+#[total] pub fn den(c: u64, r: &Input, input: &Input) -> u64
+  ensures { result ≡ specs.den c r.now input.now }
+#[total] pub fn num(c: u64, r: &Input, input: &Input) -> u64
+  ensures { result ≡ specs.num c r.now input.now }
+#[total] pub fn stray(members: &[Member], c: u64, r: &Input) -> Option<usize>
+  ensures none { result ≡ None → specs.AllOn members.now c r.now }
+  ensures some
+    { (n : _) → result ≡ Some n → (m : _)
+  × (item_at members.now n ≡ Some m)
+  × (m.line ≡ true)
+  × (¬ (specs.OnLine c r.now m.input)) }
+#[total] pub fn opened(w: u64) -> u64
+  ensures { result ≡ specs.opened w }
+#[total] pub fn least(members: &[Member], k: u64, c: u64, r: &Input) -> u64
+  ensures { specs.Least k c r.now members.now result }
+#[total] pub fn opened_pull(a: u64, j: u64) -> u64
+  ensures { result ≡ specs.opened-pull a j }
+#[total] pub fn scaled(r: &Input, v: u64, a: u64, j: u64) -> Input
+  ensures { result ≡ specs.scaled r.now v a j }
+#[total] pub fn woven(members: &[Member], c: u64, r: &Input, found: &[Shared]) -> Vec<Shared>
+  requires { (g : _)
+  × (gs : _)
+  × (found.now ≡ g ∷ gs)
+  × (length gs ≡ length (specs.others members.now)) }
+  ensures { (g : _)
+  × (gs : _)
+  × (found.now ≡ g ∷ gs)
+  × (result ≡ specs.woven c r.now g members.now gs) }
+#[derive(Copy, Clone, Drop)] pub struct Reference { pub c: u64, pub n: usize, pub own: Input, pub asked: Input
+  , }
+#[total] pub fn reference<level l>(members: &[Member], first: usize) -> Result<Reference, Fault>
+  where l >= 1, logic l
+  requires { specs.Second members.now (Some first) }
+  ensures { specs.Referred members.now result }
 #[total] pub fn arrange<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures { specs.Arranged members.now pace result }
@@ -138,7 +197,7 @@ use shared_motion::sample::Shared;
 use crate::ask::placed;
 use crate::wide::full;
 #[derive(Copy, Clone, Drop)] pub enum Date { Any, At(u64), Late, }
-#[total] pub(crate) fn inert(input: &Input) -> bool
+#[total] pub fn inert(input: &Input) -> bool
   ensures { result ≡ specs.inert input.now }
 #[total] pub(crate) fn coasting(input: &Input) -> Option<Joint>
   ensures some { (q : _) → result ≡ Some q → specs.Coasting input.now q }
@@ -151,7 +210,7 @@ use crate::wide::full;
   requires { specs.Coasts input.now
   × (t ≤ specs.last) }
   ensures { specs.Coasted input.now t result }
-#[total] pub(crate) fn dates<level l>(inputs: &[Input], joints: &[Joint]) -> Date
+#[total] pub fn dates<level l>(inputs: &[Input], joints: &[Joint]) -> Date
   where l >= 1, logic l
   requires { specs.Asks inputs.now joints.now }
   ensures { specs.All-dated inputs.now (length inputs.now) result }
@@ -168,14 +227,17 @@ use unlimited::plan::{ ample, enough };
   ensures { result ≡ specs.full x }
 #[total] pub(crate) fn stood(input: &Input) -> Input
   ensures { result ≡ specs.stood input.now }
-#[total] pub(crate) fn narrow(inputs: &[Input], joints: &[Joint], t: u64) -> Option<usize>
+#[total] pub fn wide(input: &Input, q: Joint, t: u64) -> bool
+  ensures { result ≡ true → specs.Wide t input.now q }
+  ensures back { result ≡ false → ¬ (specs.Wide t input.now q) }
+#[total] pub fn narrow(inputs: &[Input], joints: &[Joint], t: u64) -> Option<usize>
   requires { specs.Asks inputs.now joints.now }
   ensures none { result ≡ None → specs.Wides t inputs.now joints.now }
   ensures some { (n : ℕ) → result ≡ Some n → specs.Narrow-at t inputs.now joints.now n }
 #[total] pub(crate) fn kept(inputs: &[Input], joints: &[Joint], t: u64) -> Vec<Joint>
   requires { specs.Asks inputs.now joints.now }
   ensures { specs.Kept t inputs.now joints.now result }
-#[total] pub(crate) fn floor(pace: Pace, k: u64, t: u64) -> bool
+#[total] pub fn floor(pace: Pace, k: u64, t: u64) -> bool
   ensures { result ≡ true → specs.Floor pace k t }
   ensures back { result ≡ false → ¬ (specs.Floor pace k t) }
 
@@ -188,6 +250,7 @@ pub mod Drawn
 pub mod Lengths
 pub mod Raise
 pub mod Hair
+pub mod Wide
 
 == rattle/group_motion/specs/Lib.antt
 pub mod Lines
@@ -215,8 +278,8 @@ from Rattle.any_joints.types use step-Joint, Jerky, Plain, step-Motion, Mix, Lev
 from Rattle.durations.specs use Cycle, Cycles as Fewest-cycles, lasting, Least as Least-duration, Minimum
 from Rattle.durations.types use plan-Error, InvalidInput as Bad, TrajectoryDuration as Long
 from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, AtLeast, Cycles, Fastest, steady-Date,
-  Any, line-Error, line-Fault, line-Member, InvalidInput as Invalid, LimitRange as Outranged, Line,
-  TrajectoryDuration as Longer
+  Any, line-Error, line-Fault, line-Member, line-Reference, InvalidInput as Invalid, LimitRange as Outranged,
+  Line, TrajectoryDuration as Longer
 from Rattle.motion.specs use Effective, infinity, Relaxed, value, Within as Inside, Zero
 from Rattle.motion.specs.Axes use Near as Beside
 from Rattle.motion.types use input-Control, input-Error, input-Input, InvalidInput, LimitRange, Position,
@@ -683,6 +746,16 @@ Unarranged ms pace Line (Some n) =
   Lift (Strays ms n)
 Unarranged ms pace Line None =
   Lift ⊥
+abbrev pub Referred : List line-Member → Result line-Reference line-Fault → Type 1
+Referred ms (Ok f) =
+  Lift { 0, 1 } ((r : line-Member)
+  × (r.input ≡ f.own)
+  × Problem ms f.c f.n r (f.asked ∷ others ms)
+  × ((q : JointV)
+  × Asked f.asked q
+  × Valid q))
+Referred ms (Err f) =
+  (pace : group-Pace) → Unarranged ms pace f.error f.joint
 abbrev pub Arranged : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Arranged ms pace (Ok plan) =
   ◌⊎◌ { 1, 1 } ((lines ms ≤ 1)

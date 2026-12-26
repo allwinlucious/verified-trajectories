@@ -260,14 +260,18 @@ def open_limits(rng, met):
             t = rng.random() * plan.duration
             got, want = plan.sample(t), state_at(legs, joint, Q(t))
             require(all(x == y for x, y in zip(got, want)), f"{got}, not {want}")
-        # Next to another joint, and with a timing, there is no motion of a given duration from there.
+        # Next to another joint, and with a timing, it has a motion too, that arrives when the group does and not before it could alone.
         partner = Joint((0, 0, 0), (1, 0, 0), 1, 2, 10, mode="time")
-        if control == "position":
-            refused("LimitRange", lambda: motion.plan_joints([partner, joint]), 1)
-            refused("LimitRange", lambda: motion.plan_joints([joint], min_duration=1), 0)
-            refused("LimitRange", lambda: motion.Controller(0.01).update(start, whole_cycles=True, **ask))
-        else:  # it does not read v_max, so it lacks nothing
-            require(motion.plan_joints([joint], min_duration=1)[0].duration >= 1, "a speed limit that is not read")
+        for group, pace in (([partner, joint], {}), ([joint], {"min_duration": plan.duration + 1}), ([joint], {"cycle": 0.01})):
+            both = attempt(lambda: motion.plan_joints(group, **pace))
+            if isinstance(both, str):  # a motion could pass the number that stands for the limit: see check_joint_modes.py
+                require(both == "LimitRange" and both.joint == len(group) - 1 or both == "TrajectoryDuration", f"{both} of joint {both.joint}: {group}")
+                met[f"no limit, in a group: {both}"] += 1
+                continue
+            require(way_back(both[-1]._raw) == way_back(plan._raw), "another way back in a group")
+            require(both[-1].duration >= max(plan.duration * (1 - 1e-12), pace.get("min_duration", 0)), "a group that is faster than its joint")
+            require(len({x.duration for x in both}) == 1, "a group with two ends")
+            met["no limit, in a group"] += 1
         apart = motion.plan_joints([partner, joint._replace(mode="independent")])
         require(bytes(raw_of(apart[1])) == bytes(raw_of(plan)), "an independent joint without a limit")
         out = motion.Controller(0.0625).update(start, **ask)
@@ -279,9 +283,14 @@ def open_limits(rng, met):
         refused("NoMotion", lambda: motion.Controller(.01).update(start, **limits))
         refused("NoMotion", lambda: motion.Controller(.01).update(start, min_duration=1, **limits))
         refused("NoMotion", lambda: motion.plan_joints([Joint(start, mode="time", **limits)]), 0)
-    # The partner with a zero limit is the one that is named, and the stop does not read v_max.
-    still = Joint((0, .5, 0), (1, .5, 0), 1, 0, 10, mode="time")
-    refused("LimitRange", lambda: motion.plan_joints([Joint(start, mode="time", **ask), still]), 1)
+    # A partner with a zero limit has one time to arrive, and the joint outside gets back and arrives then, or there is no motion. The stop does not read v_max.
+    still, late = Joint((0, .5, 0), (2, .5, 0), 1, 0, 10, mode="time"), Joint(start, mode="time", **ask)
+    for pace in ({}, {"min_duration": 3.5}, {"cycle": .25}):
+        both = motion.plan_joints([late, still], **pace)
+        require([x.duration for x in both] == [4, 4] and both[0].recovery > 0 and abs(both[0].sample(4).p - 1) < 1e-12, f"a partner with one time: {pace}")
+    for pace in ({"min_duration": 4.5}, {"cycle": .3}):
+        refused("TrajectoryDuration", lambda: motion.plan_joints([late, still], **pace))
+    refused("TrajectoryDuration", lambda: motion.plan_joints([late._replace(target=(9, 0, 0)), still]))
     stops = {bytes(motion.stop(start, v_max=v, a_max=2, j_max=10)._raw) for v in (0, 1e-6, 1, INF)}
     require(len(stops) == 1, "the stop reads v_max")
 
@@ -302,6 +311,57 @@ def named(met):
         for i in (None, *range(len(joints))):  # the check of the other tests says the same, for each place
             require(bool(named_problems(joints, Refusal(error, i))) == (i != at), f"named_problems takes joint {i}, not {at}")
         met["errors with a joint"] += 1
+
+
+def lines(rng, met, count=400):
+    """A group on a line whose limits are lowered below its present speed or acceleration: the loop goes on along the line, within the lower limits
+    from the end of the way back on, and holds what `plan_joints` answers from the state commanded last."""
+    for _ in range(count):
+        size, cycle = rng.randint(2, 6), rng.choice(CYCLES)
+        ratios = [1.0] + [rng.choice((-1, 1)) * rng.uniform(.05, 4) for _ in range(size - 1)]
+        jerky = rng.random() < .8
+        far, tops = rng.uniform(2, 20), [rng.uniform(1, 3), rng.uniform(1, 9), rng.uniform(5, 99) if jerky else INF]
+        starts = [rng.uniform(-5, 5) for _ in ratios]
+        limits = [[abs(r) * top * rng.uniform(1, 2) for top in tops] for r in ratios]
+        joints = [Joint((p, 0, 0), (p + r * far, 0, 0), *most, mode="line") for p, r, most in zip(starts, ratios, limits)]
+        timing = rng.choice(({}, {}, {"min_duration": rng.uniform(0, 20)}, {"whole_cycles": True}))
+        loop = motion.JointController(cycle)
+        for _ in range(rng.randint(5, 200)):
+            out = loop.update(joints, **timing)
+            joints = [joint._replace(current=tuple(answer.state)) for joint, answer in zip(joints, out.joints)]
+            if out.finished:
+                break
+        i, which = rng.randrange(size), rng.choice(("v_max", "a_max") if jerky else ("v_max",))
+        now = abs(joints[i].current[1 if which == "v_max" else 2])
+        if out.finished or now < 1e-3:
+            continue
+        joints[i] = joints[i]._replace(**{which: now * rng.uniform(.3, .95)})
+        group = motion.plan_joints(joints, **pace_of(timing, cycle))
+        back, end = group[0].recovery, group[0].duration
+        require(len({(x.recovery, x.duration) for x in group}) == 1, "a line with two times")
+        if end > 1500 * cycle:
+            continue
+        met["lowered on a line"] += back > 0
+        count, first = 0, joints
+        while True:
+            count += 1
+            out = loop.update(joints, **timing)
+            require(out.new_calculation == (count == 1), "new_calculation on a line")
+            t = count * cycle
+            for k, (joint, begun, answer, r) in enumerate(zip(joints, first, out.joints, ratios)):
+                state, lead = answer.state, out.joints[0].state
+                if not timing.get("whole_cycles"):
+                    require(all(abs(x - y) <= 1e-11 * (1 + abs(y)) for x, y in zip(state, group[k].sample(min(t, 1e5)))), f"not the plan: joint {k} at {t}")
+                if t > back:
+                    require(abs(state.v) <= joint.v_max * (1 + 3e-12) and abs(state.a) <= joint.a_max * (1 + 3e-12), f"past a lowered limit: joint {k} at {t}: {state}")
+                require(abs(state.p - begun.current[0] - r * (lead.p - first[0].current[0])) <= 1e-10 * (1 + abs(r)) * far, f"off the line: joint {k} at {t}")
+                require(abs(state.v - r * lead.v) <= 1e-11 * abs(r) * tops[0] * 2, f"off the ratio: joint {k} at {t}")
+            joints = [joint._replace(current=tuple(answer.state)) for joint, answer in zip(joints, out.joints)]
+            if out.finished:
+                break
+            require(t < end + 2 * cycle, "a line that does not end")
+        require(all(tuple(j.current) == tuple(j.target) for j in joints), "a line that misses its targets")
+        met["on a line"] += 1
 
 
 def raised(rng, met, starts):
@@ -350,12 +410,14 @@ def main(count, seed):
     named(met)
     open_limits(rng, met)
     raised(rng, met, starts)
+    lines(rng, met)
     for _ in range(count):
         one_joint(rng, met, starts)
         several_joints(rng, met, starts)
     print("checked:", ", ".join(f"{kind}: {n}" for kind, n in sorted(met.items())))
     for kind in ("no speed limit", "no acceleration limit", "with a way back", "whole cycles", "ended in its cycle", "moved to the end", "groups",
-                 "cycle time changed", "a minimum in the way back", "lowered on the way", "raised after a way back", "to the end"):
+                 "cycle time changed", "a minimum in the way back", "lowered on the way", "raised after a way back", "to the end",
+                 "no limit, in a group", "on a line", "lowered on a line"):
         require(met[kind] >= 20, f"too few cases: {kind}")
 
 
