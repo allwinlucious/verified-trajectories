@@ -1,4 +1,4 @@
-"""The last job of rattle.yml fails unless every other job passed: .github/all_passed.py."""
+"""The last job of rattle.yml and of spec-tests.yml fails unless every other job passed: .github/all_passed.py."""
 import json
 import os
 import re
@@ -10,37 +10,41 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / ".github/all_passed.py"
-WORKFLOW = (ROOT / ".github/workflows/rattle.yml").read_text()
-JOBS = ["proofs", "attacks", "patterns", "library", "packages", "answers", "answers-limits"]
-
-
-def run(needs, script=SCRIPT):
-    return subprocess.run([sys.executable, str(script)], env={**os.environ, "NEEDS": json.dumps(needs)},
+def run(workflow, last, needs, script=SCRIPT):
+    return subprocess.run([sys.executable, str(script), workflow, last], env={**os.environ, "NEEDS": json.dumps(needs)},
                           capture_output=True, text=True)
 
 
-def results(**changed):
-    return {name: {"result": changed.get(name.replace("-", "_"), "success"), "outputs": {}} for name in JOBS}
-
-
 class AllPassed(unittest.TestCase):
+    FILE, LAST = "rattle.yml", "rattle"
+    JOBS = ["proofs", "attacks", "patterns", "library", "packages", "answers", "answers-limits"]
+
+    def setUp(self):
+        self.text = (ROOT / ".github/workflows" / self.FILE).read_text()
+
+    def run_last(self, needs, script=SCRIPT):
+        return run(self.FILE, self.LAST, needs, script)
+
+    def results(self, **changed):
+        return {name: {"result": changed.get(name.replace("-", "_"), "success"), "outputs": {}} for name in self.JOBS}
+
     def test_passes_when_every_job_did(self):
-        self.assertEqual(run(results()).returncode, 0)
+        self.assertEqual(self.run_last(self.results()).returncode, 0)
 
     def test_refuses_any_job_that_did_not_pass(self):
-        for name in JOBS:
+        for name in self.JOBS:
             for result in ("failure", "cancelled", "skipped", ""):
                 with self.subTest(job=name, result=result):
-                    done = run(results(**{name.replace("-", "_"): result}))
+                    done = self.run_last(self.results(**{name.replace("-", "_"): result}))
                     self.assertEqual(done.returncode, 1)
                     self.assertIn(f"::error::{name}: {result}", done.stdout)
 
     def test_refuses_a_job_that_needs_leaves_out(self):
-        for name in JOBS:
-            needs = results()
+        for name in self.JOBS:
+            needs = self.results()
             del needs[name]
-            self.assertEqual(run(needs).returncode, 1, name)
-        self.assertEqual(run({}).returncode, 1)
+            self.assertEqual(self.run_last(needs).returncode, 1, name)
+        self.assertEqual(self.run_last({}).returncode, 1)
 
     def test_refuses_a_new_job_that_nobody_added_to_needs(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -51,19 +55,25 @@ class AllPassed(unittest.TestCase):
                                   ("  more :", "not the plain name"), ("  more: # x", "not the plain name"), ("  ? more", "not the plain name"),
                                   ("  more: {runs-on: ubuntu-latest}", "not the plain name"), (' "more":', "not the plain name")):
                 with self.subTest(line=line):
-                    (Path(folder) / "workflows/rattle.yml").write_text(f"{WORKFLOW}\n{line}\n    runs-on: ubuntu-latest\n")
-                    done = run(results(), script)
+                    (Path(folder) / "workflows" / self.FILE).write_text(f"{self.text}\n{line}\n    runs-on: ubuntu-latest\n")
+                    done = self.run_last(self.results(), script)
                     self.assertEqual(done.returncode, 1)
                     self.assertIn(message, done.stdout + done.stderr)
 
     def test_the_last_job_runs_after_all_of_them_whatever_happened(self):
-        last = WORKFLOW[WORKFLOW.index("\n  rattle:\n"):]
+        last = self.text[self.text.index(f"\n  {self.LAST}:\n"):]
         needs = re.search(r"^    needs: \[(.*)\]$", last, re.M).group(1).split(", ")
-        self.assertEqual(needs, JOBS)
+        self.assertEqual(needs, self.JOBS)
         self.assertRegex(last, r"(?m)^    if: always\(\)$")
+        self.assertIn(f"run: python3 .github/all_passed.py {self.FILE} {self.LAST}\n", last)
 
     def test_no_job_passes_with_a_step_that_failed(self):
-        self.assertNotIn("continue-on-error", WORKFLOW)
+        self.assertNotIn("continue-on-error", self.text)
+
+
+class AllPassedSpecTests(AllPassed):
+    FILE, LAST = "spec-tests.yml", "ruckig"
+    JOBS = ["checkers", "statements", "compare", "brake", "sync"]
 
 
 class OnlyMainLeftProofs(unittest.TestCase):
