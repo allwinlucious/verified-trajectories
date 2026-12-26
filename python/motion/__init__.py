@@ -338,7 +338,8 @@ class Trajectory:
         return seconds.value
 
     def sample(self, t):
-        """The state at the time t >= 0, each value rounded toward zero."""
+        """The state at the time t >= 0, each value rounded toward zero. Without a jerk limit the acceleration jumps: at a
+        switch it is that of the phase which begins there, and at t = 0 that of the first one."""
         state = _State()
         self._read("motion_sample", t, state)
         return State(state.p, state.v, state.a)
@@ -416,7 +417,8 @@ class GroupTrajectory(Trajectory):
         return seconds.value
 
     def sample(self, t):
-        """The state at the time t >= 0, each value rounded toward zero."""
+        """The state at the time t >= 0, each value rounded toward zero. Without a jerk limit the acceleration jumps: at a
+        switch it is that of the phase which begins there, and at t = 0 that of the first one."""
         state = _State()
         self._read("motion_move_sample", t, state)
         return State(state.p, state.v, state.a)

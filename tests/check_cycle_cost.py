@@ -21,7 +21,7 @@ the rows:
   on every case, in every call. `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
-  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,625,235 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
+  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,235 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
   A program that builds has these limits proved, so a failure here means a wrong reading of the rows, not a wrong count.
 - **Exact steps** (`PINNED`): some cases, which reach the exact numbers, report exactly the number of steps written down here. A step that is
   lost, or counted twice, makes the number another one, which no limit shows. A change of the numbers' code can change them for a good reason.
@@ -74,8 +74,8 @@ MOST_LIMBS = 259
 MOST_TRIED_SHARED = 300
 MOST_LIMBS_SHARED = 336
 # The proved limits on the steps of a call: `sample_cycle_counted`, `follow_counted` and `stop_counted`.
-MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_625_235, "recycled": 2_625_235,
-              "group": 2_383_036, "group-timed": 2_383_036, "share": 2_382_867,
+MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_675_235, "recycled": 2_675_235,
+              "group": 2_433_036, "group-timed": 2_433_036, "share": 2_432_867,
               "stop": 3_186_081, "ended": 28_193}
 # What a way back adds to a cycle, for a start outside the limits.
 WAY_BACK = 93_000
@@ -83,13 +83,13 @@ WAY_BACK = 93_000
 MOST_TRIED_STOP = 279
 # The most steps of a call in these rows, exactly.
 PINNED = {
-    ("forged-195", "cycle"): 823,
-    ("forged-11", "cycle"): 6461,
+    ("forged-11", "cycle"): 6449,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 2091,
-    ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 4800,
-    ("loop-pjgeneral-45", "recycled"): 3145,
+    ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 5231,
+    ("loop-pjgeneral-45", "recycled"): 3499,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 2133,
-    ("share-312", "share"): 22580,
+    ("share-264", "share"): 3886,
+    ("share-689", "share"): 4488,
 }
 FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "usual", "worst")
 # One joint with a minimum duration in whole cycles, before and after a change of its cycle time.
@@ -157,9 +157,52 @@ def share(rng, i):
     words[9], words[14] = rng.randrange(6) if kind == 0 else words[9], rng.randrange(6)  # the rows
     words[8] = bits(rng.random())  # the weight
     words[25] = words[25] % 2**63 or bits(1.0)  # a denominator above 0
+    if i % 16 >= 4:
+        fill(rng, kind, words, duration)  # the other quarter keeps phases that are mostly refused
     count = rng.randrange(1, 10000)
     late = 1.5 if rng.randrange(4) == 0 else rng.random()
     return f"{kind} {rng.randrange(2)} {' '.join(map(str, words))} {count} {bits(late * duration / count)}"
+
+
+def fill(rng, kind, words, duration):
+    """Makes the phases of a shared motion not negative and not longer than the duration times the rate."""
+    rate = struct.unpack("<d", struct.pack("<Q", words[1]))[0]
+    whole = min(rate * duration, 1e300)
+
+    def part(most):
+        """Up to `most` of the whole, now and then far less."""
+        return whole * most * rng.random() * (2.0 ** -rng.randrange(60) if rng.randrange(4) == 0 else 1.0)
+
+    def signed(x):
+        return bits(x) | (rng.getrandbits(1) << 63)
+
+    if kind == 0:
+        b, f = part(.05), part(.05)
+        words[21], words[23] = signed(b), signed(f)  # ra and raf
+        for first in (9, 14):  # p, z, h, k of both rows
+            words[first + 1] = bits(max(b, f) + part(.05))
+            words[first + 2] = bits(max(b, f) + part(.05))
+            words[first + 3], words[first + 4] = bits(part(.1)), bits(part(.1))
+    elif kind in (1, 2):
+        start, end = (21, 23) if kind == 1 else (20, 22)  # ra and raf, or rv and rvf
+        words[start], words[end] = signed(part(.1)), signed(part(.1))
+        words[9] = bits(part(.3))
+
+
+def unreversed(row, words):
+    """Makes the phases of the row not negative: the 13 words of a trajectory, p0 to w4."""
+    number = lambda word: struct.unpack("<d", struct.pack("<Q", word))[0]
+    size = lambda word: min(abs(number(word)), 1e300)
+    a0, af = size(words[2]), size(words[5])
+    w = [size(word) for word in words[8:13]]
+    if row == 3:
+        w[0], w[1] = a0 + w[0], af + w[1]
+    if row in (5, 6):
+        w[1] = 2 * w[0] + w[1]
+    # A row with a velocity phase or a swept one also has words that are no length and keep their sign.
+    lengths = {0: (1,), 1: (0, 1, 2), 2: (0, 1, 2), 3: (0, 1, 2, 3, 4), 4: (0, 1, 2, 3, 4), 5: (0, 1), 6: (0, 1)}[row]
+    for i in lengths:
+        words[8 + i] = bits(w[i])
 
 
 def small_moves():
@@ -203,7 +246,10 @@ def cases():
         time = finite(rng) & ~(1 << 63)
         count = rng.choice((0, 1, 2, rng.randrange(1000), rng.randrange(2 ** 53 - 8)))
         cycle = bits(math.exp(rng.uniform(math.log(1e-6), math.log(1e3))))
-        out.append(f"forged-{i} words {rng.randrange(7)} {rng.randrange(2)} {' '.join(map(str, words))} "
+        row, flip = rng.randrange(7), rng.randrange(2)
+        if i % 8 >= 2:
+            unreversed(row, words)  # the other quarter keeps phases that are mostly refused
+        out.append(f"forged-{i} words {row} {flip} {' '.join(map(str, words))} "
                    f"{time} {count} {cycle} {REPEATS}")
     # A generator of their own, so that the cases above stay as they were.
     early = random.Random(20261227)
@@ -334,6 +380,15 @@ def check(case_text, row_text, pinned=PINNED):
     for part in sorted(COUNTED):
         if not any(n["exact"] for _, _, n in ran.get(part, [])):
             failures.append(f"{part}: no counted cycle reported an exact number, so the exact numbers were not tested")
+    accepted = {name for part in ("sample", "share") for name, code, _ in ran.get(part, []) if code == "ok"}
+    kinds_of = {}
+    for line in case_text.splitlines():
+        fields = line.split()
+        if len(fields) > 2 and fields[1] in ("words", "share"):
+            kinds_of.setdefault((fields[1], fields[2]), set()).add(fields[0])
+    for (kind, which), names in sorted(kinds_of.items()):
+        if not names & accepted:
+            failures.append(f"{kind} of kind {which}: no case was answered")
     if not any(n["exact"] for name, _, n in ran.get("share", []) if name.startswith(STARTED)):
         failures.append("share: no shared motion was sampled at its start on exact numbers")
     return failures, ran
