@@ -10,6 +10,7 @@ import numpy as np
 from delta.robot import (ARM, ARM_MASS, DOWN, GRAVITY, PLATFORM_MASS, ROD, RODS_MASS, ROTOR, elbows, forward)
 
 PIECES = 2000                                    # of a move; the middle of each is sampled
+STEP = 1e-5                                      # between the samples in time of a planned move, at most [s]
 ARM_INERTIA = ARM_MASS * ARM**2 / 3 + ROTOR
 
 
@@ -110,7 +111,7 @@ class Move:
         return dm * speed * acceleration + m * jerk + dc * speed**3 + 2 * c * speed * acceleration + dg * speed
 
 
-def check(move, motion, model, torque, step=2e-5):
+def check(move, motion, model, torque, step=STEP):
     """The torques of a planned s(t) with the model, at samples at most `step` apart, and a bound for every moment:
     no time is further than half a step from a sample. Raises if the bound passes `torque`.
     Returns (times, torques, bound of each motor)."""

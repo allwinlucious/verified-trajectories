@@ -50,8 +50,18 @@ class Delta(unittest.TestCase):
         _, torques, bound = check(move, motion, model, TORQUE)
         needed = np.abs(torques).max()
         self.assertLess(bound.max() - needed, 0.02 * needed)            # the margin is small
-        with self.assertRaisesRegex(AssertionError, "may need"):
-            check(move, motion, model, 0.999 * needed)
+        for limit in (0.999 * needed, (needed + bound.max()) / 2):      # the second is above every sample
+            with self.assertRaisesRegex(AssertionError, "may need"):
+                check(move, motion, model, limit)
+
+    def test_the_bound_holds_between_samples_that_are_far_apart(self):
+        move, model = moves()[2], Model(PAYLOAD)
+        planner = VerifiedPlanner(Path(__file__).with_name("answers.json"))
+        motion = plan(planner, VARIANTS["from the torque limits"](move))
+        fine = np.abs(check(move, motion, model, np.inf)[1]).max(axis=0)
+        _, coarse, bound = check(move, motion, model, np.inf, step=0.02)
+        self.assertTrue((np.abs(coarse).max(axis=0) < fine).any(), "the coarse samples miss no peak")
+        self.assertTrue((bound >= fine).all())
 
 
 if __name__ == "__main__":

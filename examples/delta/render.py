@@ -27,16 +27,20 @@ def links(q, p):
     yield [p + PLATFORM * OUT[i % 3] + UP for i in range(4)], "#2b3038", 1.0, 0.016
 
 
-def clip(result, folder: Path):
+def clip(result, folder: Path, themes, stills=None):
+    """The clip as delta-THEME.gif, or with `stills` only the frames at these times, as delta-THEME-N.png."""
     camera = dict(lookat=(0, 0, 0.75), distance=2.05, azimuth=115, elevation=-14)
     pieces = result.pieces
     gripped, released = pieces[1][0], pieces[3][0] + pieces[3][1].duration
-    for theme, colours in THEMES.items():
+    times = stills or np.arange(0, result.duration, 1 / (FPS * SLOWER))
+    folder.mkdir(parents=True, exist_ok=True)
+    for theme in themes:
+        colours = THEMES[theme]
         model = load(Path(__file__).with_name("scene.xml"), theme)
         data, view = mujoco.MjData(model), SimpleNamespace(model=model, camera=camera)
         with tempfile.TemporaryDirectory() as pictures, mujoco.Renderer(model, 960, 1280) as renderer:
             trail, resting = [], []
-            for n, t in enumerate(np.arange(0, result.duration, 1 / (FPS * SLOWER))):
+            for n, t in enumerate(times):
                 clock, motion, move, _, _ = next(x for x in reversed(pieces) if x[0] <= t)
                 q = move.q0 + min(motion.sample(t - clock)[0], 1) * move.d
                 p = forward(q)
@@ -51,5 +55,6 @@ def clip(result, folder: Path):
                 image = snapshot(view, data, renderer, lines).resize((640, 480))
                 ImageDraw.Draw(image).text((12, 456), f"1/{SLOWER} speed, posed in MuJoCo, not simulated",
                                            fill=colours["text"], font=ImageFont.load_default(14))
-                image.save(f"{pictures}/{n:04d}.png")
-            encode(pictures, folder / f"delta-{theme}.gif", FPS)
+                image.save(folder / f"delta-{theme}-{n}.png" if stills else f"{pictures}/{n:04d}.png")
+            if not stills:
+                encode(pictures, folder / f"delta-{theme}.gif", FPS)

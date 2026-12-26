@@ -2,7 +2,9 @@
 
     examples/run.sh delta            plan, check, print the table, draw the torques and render the clip
     examples/run.sh delta --check    only plan and check
+    examples/run.sh delta --still 0.3 --theme dark    frames of the clip as PNGs
 """
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -13,7 +15,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from delta.bounds import Move, check  # noqa: E402
+from delta.bounds import STEP, Move, check  # noqa: E402
 from delta.robot import JERK, PAYLOAD, SPEED, TORQUE, Model, forward, inverse  # noqa: E402
 from shared.planner import Limits, State, VerifiedPlanner  # noqa: E402
 
@@ -43,7 +45,12 @@ def torque_limits(move):
     jerk = JERK / farthest
     best = None
     for speed in SPEED / farthest * np.arange(1, 41) / 40:
-        acceleration = move.acceleration(speed, 0.99 * TORQUE)       # the rest is for the change between samples
+        acceleration = move.acceleration(speed, TORQUE)
+        if acceleration <= 0:
+            continue
+        # Room for what the check adds between samples. At a smaller |s''| it adds no more than at this one.
+        added = STEP / 2 * move.change(np.array([speed]), np.array([acceleration]), jerk)[0]
+        acceleration = move.acceleration(speed, TORQUE - added)
         if acceleration <= 0:
             continue
         reached = min(speed, np.sqrt(acceleration))
@@ -117,13 +124,14 @@ def clearance(path):
     return float(bend), float(lowest)
 
 
-def plot(results):
+def plot(results, themes):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from shared.theme import THEMES
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    for theme, colours in THEMES.items():
+    for theme in themes:
+        colours = THEMES[theme]
         plt.rcParams.update({"text.color": colours["text"], "axes.titlecolor": colours["text"],
                              "axes.labelcolor": colours["text2"], "xtick.color": colours["text2"],
                              "ytick.color": colours["text2"], "axes.edgecolor": colours["faint"],
@@ -144,6 +152,11 @@ def plot(results):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="plan, check, plot and render the delta robot", allow_abbrev=False)
+    parser.add_argument("--check", action="store_true", help="only plan and check")
+    parser.add_argument("--still", type=float, nargs="+", help="only frames of the clip, at these times [s]")
+    parser.add_argument("--theme", choices=["light", "dark", "both"], default="both")
+    options = parser.parse_args()
     path = moves()
     guessed, limited = VARIANTS
     results = {guessed: run(path, VARIANTS[guessed], np.inf), limited: run(path, VARIANTS[limited], TORQUE)}
@@ -159,10 +172,13 @@ def main():
     print(f"the platform leaves a straight line by at most {1000 * bend:.1f} mm, "
           f"and the box stays {1000 * lowest:.1f} mm or more above the table")
     (HERE / "checks.json").write_text(json.dumps(report, indent=1) + "\n")
-    if "--check" not in sys.argv:
-        plot(results)
-        from delta import render
-        render.clip(results[limited], OUTPUT)
+    if options.check:
+        return
+    themes = ("light", "dark") if options.theme == "both" else (options.theme,)
+    if not options.still:
+        plot(results, themes)
+    from delta import render
+    render.clip(results[limited], OUTPUT, themes, options.still)
 
 
 if __name__ == "__main__":
