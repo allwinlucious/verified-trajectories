@@ -3,7 +3,8 @@ The exact decision table in spec/fixed-duration-general.md. All tests use ordere
 ring operations and dyadic constants. In particular no numerical square root is
 needed. The same definitions run on rationals and are proved below over the reals.
 -/
-import Mathlib
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.NormNum
 
 namespace Trajectories.DirectionalTable
 

@@ -15,7 +15,7 @@ It is velocity control with a jerk limit (`x` is the acceleration, `D` the chang
 
 Everything is proved for the upper side. The lower side is its mirror, `x ↦ -x`.
 -/
-import Trajectories.PositionJerk1D
+import Trajectories.Model
 
 namespace Trajectories.Ramp
 

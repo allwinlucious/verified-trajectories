@@ -10,15 +10,15 @@ with one, from any state within limits per direction (`Trajectories.Ramp`, secti
 direction (`Trajectories.Recovery`), that a recovery exists, that the fastest one and the least total duration after
 it are attained, that after it every long enough duration is feasible for a valid target, and that the least
 duration at least `t_min` and the least cycle count exist. Also proved there (`Directional.lean`,
-`RecoveryExplicit.lean`): both symmetries of section 1, that the least duration from a state within the limits is
-attained, the braking bound `T_stop`, and the fastest recovery written out (`RecoverySteep.lean` too) when the
+`RecoveryCases.lean`): both symmetries of section 1, that the least duration from a state within the limits is
+attained, the braking bound `T_stop`, and the fastest recovery written out when the
 velocity or the settled speed is above `v_max` and the acceleration is not below `a_min`, when the acceleration is
 below `a_min` and the velocity still above `v_max` once it has risen to `a_min`, when only the acceleration is
 outside, and in the mirrors of these; together they give `T_r` for every state when the velocity range is wide
 enough (`recoveryTime_isLeast`). `Trajectories.DurationSearch` states the search for a least common duration among finitely many candidates, with
-a minimum duration and in whole cycles, and where the durations without a motion lie; `Trajectories.MinDuration`
-and `Trajectories.SyncSearch` are its instances for synchronized groups with symmetric limits and no recovery,
-`Trajectories.DirectionalSync` for several joints with limits per direction, and `Trajectories.DirectionalLine`
+a minimum duration and in whole cycles, and where the durations without a motion lie.
+`Trajectories.DirectionalSync` searches for a common duration of several joints with limits per direction.
+`Trajectories.SyncSearch` specializes this search to symmetric limits without recovery. `Trajectories.DirectionalLine`
 gives the straight line of several joints under limits per direction (section 1). Section 1's envelopes, the table of its closed form and its
 optimality are proved for every state within the limits and every valid target, with an explicit test and an
 explicit motion at any given duration (`DirectionalContact`, `DirectionalRoots`, `DirectionalFixed`,
@@ -221,8 +221,8 @@ the motions, the validity conditions, the common durations and `T_S` are those o
 `tSync_symmetric`). The search itself is stated once, for any closed sets of durations that contain every long
 enough duration, with candidates that cover their boundary points and a test
 (`lean/Trajectories/DurationSearch.lean`: `search_common`, `search_ge`, `search_cycles`, `notMem_iff_gap`,
-`subset_or_disjoint_of_candidates`, `ncard_gaps_lt`). `SyncSearch` and `MinDuration` for symmetric limits and
-`DirectionalSync` for limits per direction are instances of it.
+`subset_or_disjoint_of_candidates`, `ncard_gaps_lt`). `DirectionalSync` applies this result to limits per direction.
+`SyncSearch` specializes that search to symmetric limits.
 
 ### Without a jerk limit
 

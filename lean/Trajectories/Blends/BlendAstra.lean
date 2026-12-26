@@ -4,7 +4,7 @@ c = cos (θ/2), s = sin (θ/2). The limits V,A,J are the segment minima.
 As in Jerk1D, jerk is a Lipschitz bound, and joining cruise means zero
 acceleration at both ends. We use squared Euclidean norms, not box limits.
 -/
-import Trajectories.Jerk1D
+import Trajectories.Position1D
 
 noncomputable section
 namespace Trajectories.BlendAstra

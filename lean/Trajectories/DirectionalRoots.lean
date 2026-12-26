@@ -10,6 +10,7 @@ The table had no row for a contact whose falling line has no length, a single ri
 `NoHold` has it as its first case. A rising line of positive length is also a row of the mirrored axis; the case is
 needed for a move of no duration (`DirectionalClosed.rest_missing`).
 -/
+import Mathlib.Algebra.Polynomial.Roots
 import Trajectories.DirectionalContact
 
 namespace Trajectories.PositionJerkGeneral1D

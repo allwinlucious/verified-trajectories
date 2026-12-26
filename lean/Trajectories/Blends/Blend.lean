@@ -3,7 +3,10 @@ Time-optimal blends through a corner (spec/blend.md).
 The calibration bounds time in any admissible projection direction. At full
 speed two arcs separated by a straight attain the bound along the tangent.
 -/
-import Mathlib
+import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
+import Mathlib.Analysis.Real.Pi.Bounds
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.InverseDeriv
 
 namespace Trajectories.Blend
 

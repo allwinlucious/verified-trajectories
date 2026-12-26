@@ -190,9 +190,9 @@ displacement agrees with the integral. This correspondence is a mathematical
 explanation of the two models. The AnTT proof works directly with the
 inequalities and constructs both functions for its witnesses.
 
-For a feasible prescribed duration with `D > 0`, Lean uses `k = a_max` and the
-smaller root of `v² − a_max t_f v + a_max D = 0` as cruise velocity. AnTT
-constructs another witness by waiting at rest for `t_f − T*` before the fastest motion.
+Lean specializes the general ramp proof to zero endpoint velocities. The blocked
+intervals are then empty, so every duration from `T*` on is feasible. AnTT
+constructs a witness by waiting at rest for `t_f − T*` before the fastest motion.
 
 ## The program, for tests
 

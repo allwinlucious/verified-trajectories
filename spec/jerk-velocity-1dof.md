@@ -22,7 +22,7 @@ The acceleration is `min(a_max, j_max · t, j_max · (T* − t))` (with the sign
 4. **Time-optimal:** no motion within the limits does it in less than `T*`.
 5. **Every longer duration is possible:** for every `T ≥ T*` a motion within the limits takes exactly `T`.
 
-Items 1 to 5 over the reals are proved in Lean: [`Trajectories.Jerk1D`](../lean/Trajectories/Jerk1D.lean).
+Items 1 to 5 over the reals are proved in Lean: [`Trajectories.Jerk1D`](../lean/Trajectories/Position1D.lean).
 It is the position problem of [position-1dof.md](position-1dof.md) one derivative higher (acceleration for
 velocity, jerk for acceleration), so the proofs are the same.
 

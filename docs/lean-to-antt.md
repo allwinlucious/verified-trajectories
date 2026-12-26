@@ -25,7 +25,7 @@ positive lower bound and `a_min` to a range with a negative upper bound.
 A move that takes more than 7000 s is refused with an error, and the
 optimality clause speaks of the profile that is returned otherwise.
 
-[lean/Trajectories/Velocity1D.lean:95-96](../lean/Trajectories/Velocity1D.lean#L95-L96)
+[lean/Trajectories/Velocity1D.lean:94-95](../lean/Trajectories/Velocity1D.lean#L94-L95)
 
 ```lean
 theorem fastest_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
@@ -80,18 +80,18 @@ bound, and `D` is the size of the difference of two finite ends, so it is
 never negative. A motion longer than `7e3 s` gets an error, and then
 `Found` says that `T*` is longer.
 
-[lean/Trajectories/Position1D.lean:261-262](../lean/Trajectories/Position1D.lean#L261-L262)
+[lean/Trajectories/Position1D.lean:206-207](../lean/Trajectories/Position1D.lean#L206-L207)
 
 ```lean
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
-    IsLeast {T | ∃ v, Moves D vMax aMax T v} (tStar D vMax aMax) :=
+    IsLeast {T | ∃ v, Moves D vMax aMax T v} (tStar D vMax aMax) := by
 ```
 
-[lean/Trajectories/Position1D.lean:358-359](../lean/Trajectories/Position1D.lean#L358-L359)
+[lean/Trajectories/Position1D.lean:214-215](../lean/Trajectories/Position1D.lean#L214-L215)
 
 ```lean
 theorem exists_moves_iff (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
-    (∃ v, Moves D vMax aMax T v) ↔ tStar D vMax aMax ≤ T :=
+    (∃ v, Moves D vMax aMax T v) ↔ tStar D vMax aMax ≤ T := by
 ```
 
 [rattle/position/specs/Motion.antt:21-42](../rattle/position/specs/Motion.antt#L21-L42)
@@ -176,14 +176,14 @@ acceleration, `v` its limit and `a` the jerk limit. The caller gives both
 velocities, and `change` is the size of their difference, so Lean's `0 ≤ dv`
 needs no hypothesis.
 
-[lean/Trajectories/Jerk1D.lean:41-42](../lean/Trajectories/Jerk1D.lean#L41-L42)
+[lean/Trajectories/Position1D.lean:236-237](../lean/Trajectories/Position1D.lean#L236-L237)
 
 ```lean
 theorem fastest_isLeast (hdv : 0 ≤ dv) (ha : 0 < aMax) (hj : 0 < jMax) :
     IsLeast {T | ∃ a, Changes dv aMax jMax T a} (tStar dv aMax jMax) :=
 ```
 
-[lean/Trajectories/Jerk1D.lean:46-47](../lean/Trajectories/Jerk1D.lean#L46-L47)
+[lean/Trajectories/Position1D.lean:241-242](../lean/Trajectories/Position1D.lean#L241-L242)
 
 ```lean
 theorem exists_changes_iff (hdv : 0 ≤ dv) (ha : 0 < aMax) (hj : 0 < jMax) :
@@ -209,7 +209,7 @@ at least zero, and `v`, `a` and `j` lie in `[1e-6, 1e9)`. The answer is
 `specs.Optimal`, or a refusal, `specs.Refused`, which proves that the
 least duration is over `7000 s`.
 
-[lean/Trajectories/PositionJerk1D.lean:722-723](../lean/Trajectories/PositionJerk1D.lean#L722-L723)
+[lean/Trajectories/PositionJerk1D.lean:957-958](../lean/Trajectories/PositionJerk1D.lean#L957-L958)
 
 ```lean
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
@@ -278,16 +278,16 @@ and for a stop longer than `7e3 s`, so `Optimal` holds of every profile it
 does return (`specs.OnOk1`). `Optimal` also bounds `best` and the returned
 duration by `7e3 s`, which the Lean theorem, having no cap, does not.
 
-[lean/Trajectories/Brake.lean:455-458](../lean/Trajectories/Brake.lean#L455-L458)
+[lean/Trajectories/Brake.lean:259-262](../lean/Trajectories/Brake.lean#L259-L262)
 
 ```lean
-theorem optimal_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
+theorem optimal_stop (_hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
     (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ Topt, IsLeast {T | ∃ a, Stops v0 a0 vMax aMax j T a} Topt ∧
       IsLeast {T | Allowed v0 a0 aMax j T} Topt := by
 ```
 
-[lean/Trajectories/Brake.lean:26-28](../lean/Trajectories/Brake.lean#L26-L28)
+[lean/Trajectories/Brake.lean:38-40](../lean/Trajectories/Brake.lean#L38-L40)
 
 ```lean
 theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
@@ -295,7 +295,7 @@ theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤
     ∃ T a, Stops v0 a0 vMax aMax j T a ∧ T ≤ vMax / aMax + 2 * aMax / j := by
 ```
 
-[lean/Trajectories/Brake.lean:514-516](../lean/Trajectories/Brake.lean#L514-L516)
+[lean/Trajectories/Brake.lean:283-285](../lean/Trajectories/Brake.lean#L283-L285)
 
 ```lean
 theorem exists_stop_iff (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) :
@@ -518,7 +518,7 @@ minimum of the finite set of signed envelope contacts.
 The theorem's hypotheses are the `variable … include` lines above it: positive limits `V`, `A`, `J`; `|v0|, |vf| ≤ V`;
 `|a0|, |af| ≤ A`; and the two directional conditions, `|v0 + a0·|a0|/(2J)| ≤ V` and `|vf − af·|af|/(2J)| ≤ V`.
 
-[lean/Trajectories/PositionJerkGeneral1D.lean:364-367](../lean/Trajectories/PositionJerkGeneral1D.lean#L364-L367)
+[lean/Trajectories/PositionJerkGeneral1D.lean:279-282](../lean/Trajectories/PositionJerkGeneral1D.lean#L279-L282)
 
 ```lean
 theorem closed_isLeast :

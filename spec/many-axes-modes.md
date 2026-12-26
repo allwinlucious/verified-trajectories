@@ -392,7 +392,7 @@ No partial result: on an error no axis gets a new trajectory.
 - `Trajectories.Blocked` (jerk limit `1`): at most two blocked intervals from the first duration that is steady in
   both directions.
 - `Trajectories.DurationSearch`: the search among finitely many candidates and the blocked intervals, stated once
-  for any sets of durations with candidates and a test; `SyncSearch` and `MinDuration` are instances.
+  for any sets of durations with candidates and a test. `SyncSearch` uses the directional search with equal limits in both directions.
 - `Trajectories.DirectionalSync` (limits per direction, any jerk limits): the least common duration exists and is
   the least candidate that passes the test, also with a minimum duration and a control cycle; the durations
   without a common motion, exactly; symmetric limits as a special case.

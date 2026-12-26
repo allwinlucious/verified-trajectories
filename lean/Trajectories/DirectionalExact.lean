@@ -338,7 +338,7 @@ private lemma rescale :
       exact h.acc_bound u hu
     · intro s hs
       obtain ⟨u, hu, rfl⟩ := pre s hs
-      rw [← vel_scale, mul_le_mul_iff_right₀ hj, mul_le_mul_iff_right₀ hj]
+      simp only [mem_Icc, ← vel_scale, mul_le_mul_iff_right₀ hj]
       exact h.vel_bound u hu
     · rw [← vel_scale, h.vel_end]
     · rw [← area_scale, h.displacement]
@@ -351,7 +351,7 @@ private lemma rescale :
       simpa only [neg_neg, mem_Icc] using h.acc_bound _ ((times s).mpr hs)
     · intro s hs
       have m := h.vel_bound _ ((times s).mpr hs)
-      rwa [← vel_scale, mul_le_mul_iff_right₀ hj, mul_le_mul_iff_right₀ hj] at m
+      simpa only [mem_Icc, ← vel_scale, mul_le_mul_iff_right₀ hj] using m
     · exact mul_left_cancel₀ hj.ne' ((vel_scale _ _ _ _).trans h.vel_end)
     · exact mul_left_cancel₀ (mul_pos hj hj).ne' ((area_scale _ _ _ _).trans h.displacement)
 
