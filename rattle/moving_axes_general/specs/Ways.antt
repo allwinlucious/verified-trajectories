@@ -1,0 +1,92 @@
+-- The way in which one direction of a joint with a limit for each direction is blocked at a duration: where the
+-- duration lies in the exact table (specs/DirectionalTable of fixed_duration_general), in parts that are intervals.
+-- Between two durations that are blocked in one way, the direction is blocked (lemmas/Stays).
+from Rattle.fixed_duration_general.specs.DirectionalTable use exact_choose, exact_radical
+from Rattle.position_jerk_general.specs.Model use also, either
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from reals.Rational.Rat use ℚ, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, not, true
+
+-- The part of the table, and up to four sides within it.
+abbrev pub Way : Type 0
+Way = ℕ × Bool × Bool × Bool × Bool
+
+abbrev pub part : ℕ → Way
+part n = (n, false, false, false, false)
+
+-- Whether the area of the row without holds has turned at the time S.
+unfoldable pub past_free : ℚ → ℚ → ℚ → Bool
+past_free c e S =
+    let u = S * S in
+    either (leb ((3 // 1) * (u * u) + (16 // 1) * (c * u) + (16 // 1) * (e * e)) (0 // 1)) (leb ((16 // 1) * (e * e)) ((3 // 1) * (u * u)))
+
+-- Whether the area of a row with one hold at A has turned, for the square g of the free switch plus A.
+unfoldable pub past_hold : ℚ → ℚ → ℚ → Bool
+past_hold k A g = either (exact_radical (neg ((2 // 1) * g + k)) ((3 // 1) * A) g) (leb ((9 // 1) * (A * A)) ((16 // 1) * g))
+
+-- Row 2, with no hold: the tests of `exact_rational` for the denominator S.
+unfoldable pub class_free : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+class_free l r b f V S =
+    let e = r - l in
+    let x = (S * S) * (1 // 4) in
+    let p = x + e in
+    let z = x - e in
+    let m = ((l * S) * S) + (p * (p + (0 // 1))) in
+    cond (leb (b * S) p)
+      (cond (leb (neg (f * S)) z)
+        (cond (also (not (leb p (0 // 1))) (also (not (leb z (0 // 1))) (not (leb m ((V * S) * S)))))
+          (5, leb S ((2 // 1) * b), leb S (neg ((2 // 1) * f)), leb (S * S) ((4 // 1) * (V - l)), false)
+          (6, leb S ((2 // 1) * b), leb S (neg ((2 // 1) * f)), either (leb p (0 // 1)) (leb z (0 // 1)), past_free (l + r) e S))
+        (part 4))
+      (part 3)
+
+-- Row 3, with both holds: the tests of `exact_rational` for the denominator U = P + N.
+unfoldable pub class_flat : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+class_flat l r V P N S =
+    let e = r - l in
+    let U = P + N in
+    let p = P * U in
+    let z = N * U in
+    let h = (e + (N * S)) - (U * U) in
+    let m = ((l * U) * U) + (p * (p + h)) in
+    cond (leb S ((2 // 1) * U)) (part 0)
+      (cond (also (not (leb p (0 // 1))) (also (not (leb z (0 // 1))) (not (leb m ((V * U) * U))))) (part 7) (part 8))
+
+-- Rows 4 and 5, with one hold at A: g is the square of the free switch plus A, c the end acceleration that the
+-- free switch has to reach, in its sign, and m the speed at the top of the row plus 2 A sqrt(g).
+unfoldable pub class_hold : ℕ → ℕ → ℕ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+class_hold n0 n1 n2 k c m V A U x g =
+    cond (also (not (leb x g)) (not (leb (U * U) g)))
+      (cond (exact_radical c (1 // 1) g)
+        (cond (leb g (A * A)) (n1, true, past_hold k A g, false, false)
+          (cond (exact_radical (V - m) ((2 // 1) * A) g) (n1, false, past_hold k A g, false, false) (part n2)))
+        (n0, leb g (A * A), false, false, false))
+      (part 0)
+
+-- The way for a time S > 0 at which the states can be joined.
+unfoldable pub class_open : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+class_open l r b f V P N S =
+    let e = r - l in
+    let U = P + N in
+    let x = (S * S) * (1 // 4) in
+    let gP = (P * S) - e in
+    let gN = (N * S) + e in
+    cond (also (leb (x - (N * S)) e) (leb e ((P * S) - x))) (class_free l r b f V S)
+      (cond (also (leb ((U * U) - (N * S)) e) (leb e ((P * S) - (U * U)))) (class_flat l r V P N S)
+        (cond (leb (((P - N) * S) * (1 // 2)) e) (class_hold 9 10 11 ((2 // 1) * r + P * P) (f - P) ((l + (P * P)) + (P * S)) V P U x gP)
+          (class_hold 12 13 14 ((2 // 1) * l + N * N) (neg (N + b)) ((l + gN) + (N * N)) V N U x gN)))
+
+unfoldable pub exact_class : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+exact_class l r b f V P N S =
+    let e = r - l in
+    cond (also (not (leb P (0 // 1))) (also (not (leb N (0 // 1))) (also (leb b P) (also (leb (neg f) N) (also (leb l V) (also (leb r V) (leb (0 // 1) V)))))))
+      (cond (also (leb (0 // 1) S) (also (leb (neg (N * S)) e) (leb e (P * S))))
+        (cond (leb S (0 // 1)) (part 2) (class_open l r b f V P N S))
+        (part 1))
+      (part 0)
+
+-- The way in which a time S is blocked, or the part 0 if it is not, or in no way that is known.
+unfoldable pub exact_way : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+exact_way Y l r b f V P N S =
+    cond (eqb (exact_choose Y l r b f V P N S) 0) (exact_class l r b f V P N S) (part 0)

@@ -1,0 +1,806 @@
+-- Between two durations at which one direction of a joint with a limit for each direction is blocked in the same way,
+-- it is blocked: the table has no number for it.
+from Rattle.fixed_duration_general.specs.DirectionalTable use exact_bottom, exact_choose, exact_cruise, exact_losses, exact_radical, exact_rational, exact_top
+from Rattle.moving_axes_general.specs.Ways use class_flat, class_free, class_hold, class_open, exact_class, exact_way, part, past_free, past_hold, Way
+from Rattle.position_jerk_general.specs.Model use also, either
+from Rattle.position_jerk_general.specs.Lemmas.Radical use both_false, both_true, chosen, clash, either_left, either_right, not_false, not_true, one_false, one_true, which
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, square, ◌&◌, ◌✕◌
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from native.Rat.Dec use T
+from native.Rat use leb→≤, ≤→leb, ≤_antisymm
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+from Rattle.moving_axes_general.specs.Lemmas.Crests use crest_left, crest_right, crest_under
+from Rattle.moving_axes_general.specs.Lemmas.Cruises use cruise_down
+from Rattle.moving_axes_general.specs.Lemmas.Peaks use ends_down, ends_up, slow_down, slow_up
+from Rattle.moving_axes_general.specs.Lemmas.Tests use hold_test_past, hold_test_up
+from Rattle.moving_axes_general.specs.Lemmas.Turns use ramp_past, ramp_up, Short
+from Rattle.moving_axes_general.specs.Lemmas.Rules use also_both, also_left, also_right, decide, le_of, More, more_of, no, stable, yes
+
+-- A test that gives the number 0 fails.
+failed : (t : Bool) (n : ℕ) → (n ≡ 0 → ⊥) → cond t n 0 ≡ 0 → t ≡ false
+failed true n h k = absurd (h k)
+failed false n h k = refl
+
+fails : (t : Bool) (n : ℕ) → t ≡ false → cond t n 0 ≡ 0
+fails t n k = ap (λ c. cond c n 0) k
+
+-- The step from one time to a later one.
+abbrev h12' : ℚ → ℚ → ℚ
+h12' s t = t - s
+
+mod _ (Y l r b f V P N : ℚ) where
+
+  abbrev e : ℚ
+  e = r - l
+
+  -- The first test of the table: the states can be joined in the time S, as far as the speeds tell.
+  abbrev joins : ℚ → Bool
+  joins S = also (leb (0 // 1) S) (also (leb (neg (N * S)) e) (leb e (P * S)))
+
+  abbrev fine : Bool
+  fine = also (not (leb P (0 // 1))) (also (not (leb N (0 // 1))) (also (leb b P) (also (leb (neg f) N) (also (leb l V) (also (leb r V) (leb (0 // 1) V))))))
+
+  abbrev way : ℚ → Way
+  way S = exact_way Y l r b f V P N S
+
+  abbrev class : ℚ → Way
+  class S = exact_class l r b f V P N S
+
+  abbrev choose : ℚ → ℕ
+  choose S = exact_choose Y l r b f V P N S
+
+  blocked : (S : ℚ) (w : Way) → way S ≡ w → (w.0 ≡ 0 → ⊥) → (choose S ≡ 0) × (class S ≡ w)
+  unfolding exact_way
+  blocked S w h k = grind_qf
+
+  is_fine : (S : ℚ) (w : Way) → class S ≡ w → (w.0 ≡ 0 → ⊥) → fine ≡ true
+  unfolding exact_class
+  is_fine S w h k = grind_qf
+
+  abbrev U : ℚ
+  U = P + N
+
+  abbrev x : ℚ → ℚ
+  x S = (S * S) * (1 // 4)
+
+  -- The time is more than 0, and the states can be joined as far as the first test tells.
+  abbrev Open : ℚ → Type 0
+  Open S = (joins S ≡ true) × (leb S (0 // 1) ≡ false)
+
+  -- The tests that choose the row.
+  abbrev free_ : ℚ → Bool
+  free_ S = also (leb (x S - (N * S)) e) (leb e ((P * S) - x S))
+
+  abbrev flat_ : ℚ → Bool
+  flat_ S = also (leb ((U * U) - (N * S)) e) (leb e ((P * S) - (U * U)))
+
+  abbrev upper : ℚ → Bool
+  upper S = leb (((P - N) * S) * (1 // 2)) e
+
+  -- Row 2.
+  abbrev p2 : ℚ → ℚ
+  p2 S = x S + e
+
+  abbrev z2 : ℚ → ℚ
+  z2 S = x S - e
+
+  abbrev m2 : ℚ → ℚ
+  m2 S = ((l * S) * S) + (p2 S * (p2 S + (0 // 1)))
+
+  abbrev fast2 : ℚ → Bool
+  fast2 S = also (not (leb (p2 S) (0 // 1))) (also (not (leb (z2 S) (0 // 1))) (not (leb (m2 S) ((V * S) * S))))
+
+  abbrev test2 : ℚ → Bool
+  test2 S = leb ((Y * S) * S) ((3 // 1) * (((m2 S + ((r * S) * S)) * S) - (((r - l) * (((2 // 1) * p2 S) + (0 // 1))) * S)))
+
+  -- Row 3.
+  abbrev h3 : ℚ → ℚ
+  h3 S = (e + (N * S)) - (U * U)
+
+  abbrev m3 : ℚ → ℚ
+  m3 S = ((l * U) * U) + ((P * U) * ((P * U) + h3 S))
+
+  abbrev fast3 : ℚ → Bool
+  fast3 S = also (not (leb (P * U) (0 // 1))) (also (not (leb (N * U) (0 // 1))) (not (leb (m3 S) ((V * U) * U))))
+
+  abbrev ends3 : Bool
+  ends3 = also (leb (b * U) (P * U)) (leb (neg (f * U)) (N * U))
+
+  abbrev test3 : ℚ → Bool
+  test3 S = leb ((Y * U) * U) ((3 // 1) * (((m3 S + ((r * U) * U)) * S) - (((r - l) * (((2 // 1) * (P * U)) + h3 S)) * U)))
+
+  -- Row 4.
+  abbrev g4 : ℚ → ℚ
+  g4 S = (P * S) - e
+
+  abbrev m4 : ℚ → ℚ
+  m4 S = (l + (P * P)) + (P * S)
+
+  abbrev ends4 : ℚ → Bool
+  ends4 S = exact_radical (f - P) (1 // 1) (g4 S)
+
+  abbrev slow4 : ℚ → Bool
+  slow4 S = exact_radical (V - m4 S) ((2 // 1) * P) (g4 S)
+
+  abbrev test4 : ℚ → Bool
+  test4 S = exact_radical (((3 // 1) * (((m4 S + r) * S) - (e * (((2 // 1) * P) + S)))) - Y) (neg ((6 // 1) * g4 S)) (g4 S)
+
+  -- Row 5.
+  abbrev g5 : ℚ → ℚ
+  g5 S = (N * S) + e
+
+  abbrev m5 : ℚ → ℚ
+  m5 S = (l + g5 S) + (N * N)
+
+  abbrev ends5 : ℚ → Bool
+  ends5 S = exact_radical (neg (N + b)) (1 // 1) (g5 S)
+
+  abbrev slow5 : ℚ → Bool
+  slow5 S = exact_radical (V - m5 S) ((2 // 1) * N) (g5 S)
+
+  abbrev test5 : ℚ → Bool
+  test5 S = exact_radical (((3 // 1) * (((m5 S + r) * S) + (e * ((2 // 1) * N)))) - Y) (neg ((6 // 1) * g5 S)) (g5 S)
+
+  -- What a way says of its time.
+  reads_1 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 1 → joins S ≡ false
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_1 S w h k = grind_qf
+
+  reads_2 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 2 → (joins S ≡ true) × (leb S (0 // 1) ≡ true)
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_2 S w h k = grind_qf
+
+  reads_3 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 3 → Open S × (free_ S ≡ true) × (leb (b * S) (p2 S) ≡ false)
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_3 S w h k = grind_qf
+
+  reads_4 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 4 → Open S × (free_ S ≡ true) × (leb (neg (f * S)) (z2 S) ≡ false)
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_4 S w h k = grind_qf
+
+  -- Row 2 as far as its ends allow.
+  abbrev Free : ℚ → Type 0
+  Free S = Open S × (free_ S ≡ true) × (leb (b * S) (p2 S) ≡ true) × (leb (neg (f * S)) (z2 S) ≡ true)
+
+  reads_5 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 5
+      → Free S × (fast2 S ≡ true) × (w.1 ≡ leb S ((2 // 1) * b)) × (w.2 ≡ leb S (neg ((2 // 1) * f))) × (w.3 ≡ leb (S * S) ((4 // 1) * (V - l)))
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_5 S w h k = grind_qf
+
+  reads_6 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 6
+      → Free S × (fast2 S ≡ false) × (w.1 ≡ leb S ((2 // 1) * b)) × (w.2 ≡ leb S (neg ((2 // 1) * f)))
+        × (w.3 ≡ either (leb (p2 S) (0 // 1)) (leb (z2 S) (0 // 1))) × (w.4 ≡ past_free (l + r) e S)
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_6 S w h k = grind_qf
+
+  -- Row 3.
+  abbrev Flat : ℚ → Type 0
+  Flat S = Open S × (free_ S ≡ false) × (flat_ S ≡ true) × (leb S ((2 // 1) * U) ≡ false)
+
+  reads_7 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 7 → Flat S × (fast3 S ≡ true)
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_7 S w h k = grind_qf
+
+  reads_8 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 8 → Flat S × (fast3 S ≡ false)
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_8 S w h k = grind_qf
+
+  -- Rows 4 and 5.
+  abbrev Top : ℚ → Type 0
+  Top S = Open S × (free_ S ≡ false) × (flat_ S ≡ false) × (upper S ≡ true) × (leb (x S) (g4 S) ≡ false) × (leb (U * U) (g4 S) ≡ false)
+
+  abbrev Bottom : ℚ → Type 0
+  Bottom S = Open S × (free_ S ≡ false) × (flat_ S ≡ false) × (upper S ≡ false) × (leb (x S) (g5 S) ≡ false) × (leb (U * U) (g5 S) ≡ false)
+
+  reads_9 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 9 → Top S × (ends4 S ≡ false) × (w.1 ≡ leb (g4 S) (P * P))
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_9 S w h k = grind_qf
+
+  reads_10 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 10
+      → Top S × (ends4 S ≡ true) × (w.1 ≡ leb (g4 S) (P * P)) × (either (leb (g4 S) (P * P)) (slow4 S) ≡ true)
+        × (w.2 ≡ past_hold ((2 // 1) * r + P * P) P (g4 S))
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_10 S w h k = grind_qf
+
+  reads_11 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 11 → Top S × (ends4 S ≡ true) × (leb (g4 S) (P * P) ≡ false) × (slow4 S ≡ false)
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_11 S w h k = grind_qf
+
+  reads_12 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 12 → Bottom S × (ends5 S ≡ false) × (w.1 ≡ leb (g5 S) (N * N))
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_12 S w h k = grind_qf
+
+  reads_13 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 13
+      → Bottom S × (ends5 S ≡ true) × (w.1 ≡ leb (g5 S) (N * N)) × (either (leb (g5 S) (N * N)) (slow5 S) ≡ true)
+        × (w.2 ≡ past_hold ((2 // 1) * l + N * N) N (g5 S))
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_13 S w h k = grind_qf
+
+  reads_14 : (S : ℚ) (w : Way) → class S ≡ w → w.0 ≡ 14 → Bottom S × (ends5 S ≡ true) × (leb (g5 S) (N * N) ≡ false) × (slow5 S ≡ false)
+  unfolding exact_class class_open class_free class_flat class_hold
+  reads_14 S w h k = grind_qf
+
+  -- What the table says where the way is known.
+  sound_1 : (S : ℚ) → joins S ≡ false → choose S ≡ 0
+  unfolding exact_choose
+  sound_1 S h = grind_qf
+
+  sound_3 : (S : ℚ) → Open S → free_ S ≡ true → leb (b * S) (p2 S) ≡ false → choose S ≡ 0
+  unfolding exact_choose exact_rational
+  sound_3 S o h k = grind_qf
+
+  sound_4 : (S : ℚ) → Open S → free_ S ≡ true → leb (neg (f * S)) (z2 S) ≡ false → choose S ≡ 0
+  unfolding exact_choose exact_rational
+  sound_4 S o h k = grind_qf
+
+  table_5 : (S : ℚ) → Free S → fast2 S ≡ true → choose S ≡ exact_cruise Y l r V P N S
+  unfolding exact_choose exact_rational
+  table_5 S o h = grind_qf
+
+  table_6 : (S : ℚ) → Free S → fast2 S ≡ false → choose S ≡ cond (test2 S) 2 0
+  unfolding exact_choose exact_rational
+  table_6 S o h = grind_qf
+
+  table_7 : (S : ℚ) → Flat S → ends3 ≡ true → fast3 S ≡ true → choose S ≡ exact_cruise Y l r V P N S
+  unfolding exact_choose exact_rational
+  table_7 S o h k = grind_qf
+
+  table_8 : (S : ℚ) → Flat S → ends3 ≡ true → fast3 S ≡ false → choose S ≡ cond (test3 S) 3 0
+  unfolding exact_choose exact_rational
+  table_8 S o h k = grind_qf
+
+  sound_9 : (S : ℚ) → Top S → ends4 S ≡ false → choose S ≡ 0
+  unfolding exact_choose exact_top
+  sound_9 S o h = grind_qf
+
+  table_10 : (S : ℚ) → Top S → leb b P ≡ true → ends4 S ≡ true → either (leb (g4 S) (P * P)) (slow4 S) ≡ true → choose S ≡ cond (test4 S) 4 0
+  unfolding exact_choose exact_top
+  table_10 S o h k j = grind_qf
+
+  table_11 : (S : ℚ) → Top S → leb b P ≡ true → leb P (0 // 1) ≡ false → ends4 S ≡ true → leb (g4 S) (P * P) ≡ false → slow4 S ≡ false
+      → choose S ≡ exact_cruise Y l r V P N S
+  unfolding exact_choose exact_top
+  table_11 S o h k i j n = grind_qf
+
+  sound_12 : (S : ℚ) → Bottom S → ends5 S ≡ false → choose S ≡ 0
+  unfolding exact_choose exact_bottom
+  sound_12 S o h = grind_qf
+
+  table_13 : (S : ℚ) → Bottom S → leb (neg f) N ≡ true → ends5 S ≡ true → either (leb (g5 S) (N * N)) (slow5 S) ≡ true → choose S ≡ cond (test5 S) 5 0
+  unfolding exact_choose exact_bottom
+  table_13 S o h k j = grind_qf
+
+  table_14 : (S : ℚ) → Bottom S → leb (neg f) N ≡ true → leb N (0 // 1) ≡ false → ends5 S ≡ true → leb (g5 S) (N * N) ≡ false → slow5 S ≡ false
+      → choose S ≡ exact_cruise Y l r V P N S
+  unfolding exact_choose exact_bottom
+  table_14 S o h k i j n = grind_qf
+
+  -- The limits and the end states are as the solver for one joint accepts them.
+  abbrev Fine : Type 0
+  Fine = More P (0 // 1) × More N (0 // 1) × (b ≤ P) × (neg f ≤ N) × (l ≤ V) × (r ≤ V) × ((0 // 1) ≤ V)
+
+  fine_of : fine ≡ true → Fine
+  fine_of ok =
+      let (p0, ok1) = both_true _ _ ok in
+      let (n0, ok2) = both_true _ _ ok1 in
+      let (b0, ok3) = both_true _ _ ok2 in
+      let (f0, ok4) = both_true _ _ ok3 in
+      let (l0, ok5) = both_true _ _ ok4 in
+      let (r0, v0) = both_true _ _ ok5 in
+      (more_of _ _ (not_true _ p0), more_of _ _ (not_true _ n0), le_of _ _ b0, le_of _ _ f0, le_of _ _ l0, le_of _ _ r0, le_of _ _ v0)
+
+  -- Before a time at which the states cannot be joined, they cannot.
+  low : (S2 S3 : ℚ) → S2 ≤ S3 → Fine → joins S3 ≡ false → joins S2 ≡ false
+  low S2 S3 h23 ok h =
+      let hP = ok.0 in
+      let hN = ok.1 in
+      elim (both_false _ _ h) [
+        | inl a ↦ also_left _ _ (no (0 // 1) S2 (λ bad. lin (bad & h23 & more_of _ _ a) (reify atom) unfold follows in tt))
+        | inr (_, rest) ↦ also_right _ _ (elim (both_false _ _ rest) [
+            | inl a ↦ also_left _ _ (no (neg (N * S2)) e (λ bad. lin (bad & more_of _ _ a & hN ✕ h23) (reify atom) unfold follows in tt))
+            | inr (_, a) ↦ also_right _ _ (no e (P * S2) (λ bad. lin (bad & more_of _ _ a & hP ✕ h23) (reify atom) unfold follows in tt))
+          ])
+      ]
+
+  -- After one at which they can, as far as the first test tells, they can.
+  open_up : (S1 S2 : ℚ) → S1 ≤ S2 → Fine → Open S1 → Open S2
+  open_up S1 S2 h12 ok (j, pos) =
+      let hP = ok.0 in
+      let hN = ok.1 in
+      let (a, rest) = both_true _ _ j in
+      let (c, d) = both_true _ _ rest in
+      (also_both _ _ (yes (0 // 1) S2 (lin (le_of _ _ a & h12) (reify atom) unfold follows in tt))
+         (also_both _ _ (yes (neg (N * S2)) e (lin (le_of _ _ c & hN ✕ h12) (reify atom) unfold follows in tt))
+           (yes e (P * S2) (lin (le_of _ _ d & hP ✕ h12) (reify atom) unfold follows in tt))),
+       no S2 (0 // 1) (λ bad. lin (bad & h12 & more_of _ _ pos) (reify atom) unfold follows in tt))
+
+  -- Row 2 is chosen between two times at which it is.
+  free_between : (S1 S2 S3 : ℚ) → More S2 S1 → S2 ≤ S3 → free_ S1 ≡ true → free_ S3 ≡ true → free_ S2 ≡ true
+  free_between S1 S2 S3 lt h23 f1 f3 =
+      let (a1, c1) = both_true _ _ f1 in
+      let (a3, c3) = both_true _ _ f3 in
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let far : More S3 S1 = λ bad. lin (bad & lt & h23) (reify atom) unfold follows in tt in
+      also_both _ _
+        (yes (x S2 - (N * S2)) e (stable _ _ (λ pos. lin (pos ✕ far & h23 ✕ le_of _ _ a1 & h12 ✕ le_of _ _ a3 & (h12 ✕ h23) ✕ h12 & (h12 ✕ h23) ✕ h23) (reify atom) unfold follows in tt)))
+        (yes e ((P * S2) - x S2) (stable _ _ (λ pos. lin (pos ✕ far & h23 ✕ le_of _ _ c1 & h12 ✕ le_of _ _ c3 & (h12 ✕ h23) ✕ h12 & (h12 ✕ h23) ✕ h23) (reify atom) unfold follows in tt)))
+
+  -- The first switch of row 2 stays at or above b on each side of the time 2 b, and the second at or above -f on each side of -2 f.
+  start_between : (S1 S2 S3 : ℚ) (side : Bool) → S1 ≤ S2 → S2 ≤ S3 → side ≡ leb S1 ((2 // 1) * b) → side ≡ leb S3 ((2 // 1) * b)
+      → leb (b * S1) (p2 S1) ≡ true → leb (b * S3) (p2 S3) ≡ true → leb (b * S2) (p2 S2) ≡ true
+  start_between S1 S2 S3 true h12 h23 k1 k3 c1 c3 =
+      yes (b * S2) (p2 S2) (lin (le_of _ _ c3 & h23 ✕ le_of _ _ (sym k3) & h23 ✕ h23) (reify atom) unfold follows in tt)
+  start_between S1 S2 S3 false h12 h23 k1 k3 c1 c3 =
+      yes (b * S2) (p2 S2) (lin (le_of _ _ c1 & h12 ✕ more_of _ _ (sym k1) & h12 ✕ h12) (reify atom) unfold follows in tt)
+
+  end_between : (S1 S2 S3 : ℚ) (side : Bool) → S1 ≤ S2 → S2 ≤ S3 → side ≡ leb S1 (neg ((2 // 1) * f)) → side ≡ leb S3 (neg ((2 // 1) * f))
+      → leb (neg (f * S1)) (z2 S1) ≡ true → leb (neg (f * S3)) (z2 S3) ≡ true → leb (neg (f * S2)) (z2 S2) ≡ true
+  end_between S1 S2 S3 true h12 h23 k1 k3 c1 c3 =
+      yes (neg (f * S2)) (z2 S2) (lin (le_of _ _ c3 & h23 ✕ le_of _ _ (sym k3) & h23 ✕ h23) (reify atom) unfold follows in tt)
+  end_between S1 S2 S3 false h12 h23 k1 k3 c1 c3 =
+      yes (neg (f * S2)) (z2 S2) (lin (le_of _ _ c1 & h12 ✕ more_of _ _ (sym k1) & h12 ✕ h12) (reify atom) unfold follows in tt)
+
+  -- ---- Row 2
+
+  fast_parts : (S : ℚ) → fast2 S ≡ true → More (p2 S) (0 // 1) × More (z2 S) (0 // 1) × More (m2 S) ((V * S) * S)
+  fast_parts S h =
+      let (a, rest) = both_true _ _ h in
+      let (c, d) = both_true _ _ rest in
+      (more_of _ _ (not_true _ a), more_of _ _ (not_true _ c), more_of _ _ (not_true _ d))
+
+  fast_make : (S : ℚ) → More (p2 S) (0 // 1) → More (z2 S) (0 // 1) → More (m2 S) ((V * S) * S) → fast2 S ≡ true
+  fast_make S a c d = also_both _ _ (ap not (no _ _ a)) (also_both _ _ (ap not (no _ _ c)) (ap not (no _ _ d)))
+
+  fast_no : (S : ℚ) → More (p2 S) (0 // 1) → More (z2 S) (0 // 1) → fast2 S ≡ false → m2 S ≤ (V * S) * S
+  fast_no S a c h = elim (both_false _ _ h) [
+      | inl k ↦ absurd (a (le_of _ _ (not_false _ k)))
+      | inr (_, rest) ↦ elim (both_false _ _ rest) [
+          | inl k ↦ absurd (c (le_of _ _ (not_false _ k)))
+          | inr (_, k) ↦ le_of _ _ (not_false _ k)
+        ]
+    ]
+
+  -- The speed limit cuts row 2 between two times at which it does, on each side of the time 2 sqrt(V - l).
+  fast_between : (S1 S2 S3 : ℚ) (side : Bool) → More S1 (0 // 1) → S1 ≤ S2 → S2 ≤ S3 → Fine
+      → side ≡ leb (S1 * S1) ((4 // 1) * (V - l)) → side ≡ leb (S3 * S3) ((4 // 1) * (V - l))
+      → fast2 S1 ≡ true → fast2 S3 ≡ true → fast2 S2 ≡ true
+  fast_between S1 S2 S3 side s1 h12 h23 ok k1 k3 f1 f3 =
+      let (a1, c1, d1) = fast_parts S1 f1 in
+      let (a3, c3, d3) = fast_parts S3 f3 in
+      let s10 : (0 // 1) ≤ S1 = lin s1 (reify atom) unfold follows in tt in
+      let s2 : More S2 (0 // 1) = λ bad. lin (bad & s1 & h12) (reify atom) unfold follows in tt in
+      let a2 : More (p2 S2) (0 // 1) = λ bad. lin (bad & a1 & h12 ✕ h12 & h12 ✕ s10) (reify atom) unfold follows in tt in
+      let c2 : More (z2 S2) (0 // 1) = λ bad. lin (bad & c1 & h12 ✕ h12 & h12 ✕ s10) (reify atom) unfold follows in tt in
+      let g0 : 𝟘 ≤ V - l = lin ok.4 (reify atom) unfold follows in tt in
+      let over1 : More (p2 S1 * p2 S1) ((V - l) * (S1 * S1)) = λ bad. lin (bad & d1) (reify atom) unfold follows in tt in
+      let over3 : More (p2 S3 * p2 S3) ((V - l) * (S3 * S3)) = λ bad. lin (bad & d3) (reify atom) unfold follows in tt in
+      let over2 : More (p2 S2 * p2 S2) ((V - l) * (S2 * S2)) = elim (which side) [
+          | inl yes_ ↦ crest_left e (V - l) S2 S3 s2 h23 (le_of _ _ (sym k3 ∙ yes_)) a3 a2 over3
+          | inr no_ ↦ crest_right e (V - l) S1 S2 s1 h12 g0 (more_of _ _ (sym k1 ∙ no_)) a1 over1
+        ] in
+      fast_make S2 a2 c2 (λ bad. lin (bad & over2) (reify atom) unfold follows in tt)
+
+  -- And it does not between two times at which it does not, on each side of the time at which the acceleration first changes its sign.
+  slow_between : (S1 S2 S3 : ℚ) (side : Bool) → More S1 (0 // 1) → More S2 S1 → S2 ≤ S3 → Fine
+      → side ≡ either (leb (p2 S1) (0 // 1)) (leb (z2 S1) (0 // 1)) → side ≡ either (leb (p2 S3) (0 // 1)) (leb (z2 S3) (0 // 1))
+      → fast2 S1 ≡ false → fast2 S3 ≡ false → fast2 S2 ≡ false
+  slow_between S1 S2 S3 side s1 lt h23 ok k1 k3 f1 f3 =
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let s10 : (0 // 1) ≤ S1 = lin s1 (reify atom) unfold follows in tt in
+      let s20 : (0 // 1) ≤ S2 = lin (s1 & h12) (reify atom) unfold follows in tt in
+      let far : More S3 S1 = λ bad. lin (bad & lt & h23) (reify atom) unfold follows in tt in
+      elim (which side) [
+        | inl yes_ ↦ elim (one_true _ _ (sym k3 ∙ yes_)) [
+            | inl a ↦ also_left _ _ (ap not (yes (p2 S2) (0 // 1) (lin (le_of _ _ a & h23 ✕ h23 & h23 ✕ s20) (reify atom) unfold follows in tt)))
+            | inr (_, a) ↦ also_right _ _ (also_left _ _ (ap not (yes (z2 S2) (0 // 1) (lin (le_of _ _ a & h23 ✕ h23 & h23 ✕ s20) (reify atom) unfold follows in tt))))
+          ]
+        | inr no_ ↦
+          let (a1', c1') = one_false _ _ (sym k1 ∙ no_) in
+          let (a3', c3') = one_false _ _ (sym k3 ∙ no_) in
+          let a1 = more_of _ _ a1' in
+          let c1 = more_of _ _ c1' in
+          let a3 = more_of _ _ a3' in
+          let c3 = more_of _ _ c3' in
+          let g0 : 𝟘 ≤ V - l = lin ok.4 (reify atom) unfold follows in tt in
+          let under1 : p2 S1 * p2 S1 ≤ (V - l) * (S1 * S1) = lin (fast_no S1 a1 c1 f1) (reify atom) unfold follows in tt in
+          let under3 : p2 S3 * p2 S3 ≤ (V - l) * (S3 * S3) = lin (fast_no S3 a3 c3 f3) (reify atom) unfold follows in tt in
+          let under2 = crest_under e (V - l) S1 S2 S3 s1 far h12 h23 g0 a1 a3 under1 under3 in
+          also_right _ _ (also_right _ _ (ap not (yes (m2 S2) ((V * S2) * S2) (lin under2 (reify atom) unfold follows in tt))))
+      ]
+
+  short_of : (S : ℚ) → More S (0 // 1) → test2 S ≡ false → Short Y (l + r) e S
+  short_of S s t = λ bad. lin (bad ✕ s & more_of _ _ t) (reify atom) unfold follows in tt
+
+  short_to : (S : ℚ) → More S (0 // 1) → Short Y (l + r) e S → test2 S ≡ false
+  short_to S s t = no _ _ (λ bad. lin (bad & t ✕ s) (reify atom) unfold follows in tt)
+
+  -- The furthest motion of row 2 falls short between two times at which it does, before and after its area turns.
+  test_between : (S1 S2 S3 : ℚ) (side : Bool) → More S1 (0 // 1) → More S2 S1 → S2 ≤ S3
+      → side ≡ past_free (l + r) e S1 → side ≡ past_free (l + r) e S3
+      → test2 S1 ≡ false → test2 S3 ≡ false → test2 S2 ≡ false
+  unfolding past_free
+  test_between S1 S2 S3 side s1 lt h23 k1 k3 t1 t3 =
+      let s2 : More S2 (0 // 1) = λ bad. lin (bad & s1 & lt) (reify atom) unfold follows in tt in
+      let s3 : More S3 (0 // 1) = λ bad. lin (bad & s2 & h23) (reify atom) unfold follows in tt in
+      short_to S2 s2 (elim (which side) [
+        | inl yes_ ↦ ramp_past Y (l + r) e S1 S2 S3 s1 lt h23
+            (elim (one_true _ _ (sym k1 ∙ yes_)) [ inl a ↦ inl (le_of _ _ a) | inr (_, a) ↦ inr (le_of _ _ a) ])
+            (short_of S1 s1 t1) (short_of S3 s3 t3)
+        | inr no_ ↦
+          let (a, c) = one_false _ _ (sym k3 ∙ no_) in
+          ramp_up Y (l + r) e S2 S3 s2 h23 (more_of _ _ a) (more_of _ _ c) (short_of S3 s3 t3)
+      ])
+
+  -- ---- Row 3
+
+  flat_up : (S1 S2 : ℚ) → S1 ≤ S2 → Fine → Flat S1 → Flat S2
+  flat_up S1 S2 h12 ok (o, _, fl, big) =
+      let hP = ok.0 in
+      let hN = ok.1 in
+      let (a, c) = both_true _ _ fl in
+      let o2 = open_up S1 S2 h12 ok o in
+      let big2 : More S2 ((2 // 1) * U) = λ bad. lin (bad & h12 & more_of _ _ big) (reify atom) unfold follows in tt in
+      let s2 = more_of _ _ o2.1 in
+      (o2,
+       elim (which (free_ S2)) [
+         | inl t ↦ let (i, j) = both_true _ _ t in absurd (lin (le_of _ _ i & le_of _ _ j & big2 ✕ s2) (reify atom) unfold follows in tt)
+         | inr t ↦ t
+       ],
+       also_both _ _ (yes ((U * U) - (N * S2)) e (lin (le_of _ _ a & hN ✕ h12) (reify atom) unfold follows in tt))
+         (yes e ((P * S2) - (U * U)) (lin (le_of _ _ c & hP ✕ h12) (reify atom) unfold follows in tt)),
+       no S2 ((2 // 1) * U) big2)
+
+  ends_flat : Fine → ends3 ≡ true
+  ends_flat ok =
+      also_both _ _ (yes (b * U) (P * U) (lin (ok.2 ✕ ok.0 & ok.2 ✕ ok.1) (reify atom) unfold follows in tt))
+        (yes (neg (f * U)) (N * U) (lin (ok.3 ✕ ok.0 & ok.3 ✕ ok.1) (reify atom) unfold follows in tt))
+
+  fast_up : (S1 S2 : ℚ) → S1 ≤ S2 → Fine → fast3 S1 ≡ true → fast3 S2 ≡ true
+  fast_up S1 S2 h12 ok h =
+      let hP = ok.0 in
+      let hN = ok.1 in
+      let (a, rest) = both_true _ _ h in
+      let (c, d) = both_true _ _ rest in
+      also_both _ _ a (also_both _ _ c (ap not (no (m3 S2) ((V * U) * U)
+        (λ bad. lin (bad & more_of _ _ (not_true _ d) & ((hP ✕ hN) ✕ hP) ✕ h12 & ((hP ✕ hN) ✕ hN) ✕ h12) (reify atom) unfold follows in tt))))
+
+  fast_down : (S2 S3 : ℚ) → S2 ≤ S3 → Fine → fast3 S3 ≡ false → fast3 S2 ≡ false
+  fast_down S2 S3 h23 ok h =
+      let hP = ok.0 in
+      let hN = ok.1 in
+      elim (both_false _ _ h) [
+        | inl k ↦ absurd (lin (le_of _ _ (not_false _ k) & hP ✕ hP & hP ✕ hN) (reify atom) unfold follows in tt)
+        | inr (_, rest) ↦ elim (both_false _ _ rest) [
+            | inl k ↦ absurd (lin (le_of _ _ (not_false _ k) & hN ✕ hP & hN ✕ hN) (reify atom) unfold follows in tt)
+            | inr (_, k) ↦ also_right _ _ (also_right _ _ (ap not (yes (m3 S2) ((V * U) * U)
+                (lin (le_of _ _ (not_false _ k) & ((hP ✕ hN) ✕ hP) ✕ h23 & ((hP ✕ hN) ✕ hN) ✕ h23) (reify atom) unfold follows in tt))))
+          ]
+      ]
+
+  -- The furthest motion of row 3 falls short between two times at which it does: its area is a quadratic that opens upwards.
+  flat_between : (S1 S2 S3 : ℚ) → More S2 S1 → S2 ≤ S3 → Fine → test3 S1 ≡ false → test3 S3 ≡ false → test3 S2 ≡ false
+  flat_between S1 S2 S3 lt h23 ok t1 t3 =
+      let hP = ok.0 in
+      let hN = ok.1 in
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let far : More S3 S1 = λ bad. lin (bad & lt & h23) (reify atom) unfold follows in tt in
+      let bend : 𝟘 ≤ (h12' S1 S2 * h12' S2 S3) * h12' S1 S3 = lin ((h12 ✕ h23) ✕ h12 & (h12 ✕ h23) ✕ h23) (reify atom) unfold follows in tt in
+      no _ _ (λ bad. lin (bad ✕ far & h23 ✕ more_of _ _ t1 & lt ✕ more_of _ _ t3 & ((hP ✕ hN) ✕ hP) ✕ bend & ((hP ✕ hN) ✕ hN) ✕ bend) (reify atom) unfold follows in tt)
+
+  -- ---- Row 4
+
+  top_between : (S1 S2 S3 : ℚ) (side : Bool) → More S2 S1 → S2 ≤ S3 → Fine → side ≡ leb (g4 S1) (P * P) → side ≡ leb (g4 S3) (P * P)
+      → Top S1 → Top S3 → Top S2
+  top_between S1 S2 S3 side lt h23 ok k1 k3 t1 t3 =
+      let hP = ok.0 in
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let far : More S3 S1 = λ bad. lin (bad & lt & h23) (reify atom) unfold follows in tt in
+      let o2 = open_up S1 S2 h12 ok t1.0 in
+      let s10 : (0 // 1) ≤ S1 = lin (more_of _ _ t1.0.1) (reify atom) unfold follows in tt in
+      let up2 : (((P - N) * S2) * (1 // 2)) ≤ e =
+        stable _ _ (λ pos. lin (pos ✕ far & h23 ✕ le_of _ _ t1.3 & h12 ✕ le_of _ _ t3.3) (reify atom) unfold follows in tt) in
+      let u2 : More (U * U) (g4 S2) = λ bad. lin (bad & more_of _ _ t3.5 & hP ✕ h23) (reify atom) unfold follows in tt in
+      let q1 = more_of _ _ t1.4 in
+      let q3 = more_of _ _ t3.4 in
+      let xg : More (x S2) (g4 S2) = elim (which side) [
+          | inl yes_ ↦
+            let g3 : g4 S3 ≤ P * P = le_of _ _ (sym k3 ∙ yes_) in
+            elim (decide S3 ((2 // 1) * P)) [
+              | inl k ↦ λ bad. lin (bad & q3 & h23 ✕ k & h23 ✕ h23) (reify atom) unfold follows in tt
+              | inr k ↦ λ bad. lin (bad & g3 & hP ✕ k & square (S2 * (1 // 2) - P)) (reify atom) unfold follows in tt
+            ]
+          | inr no_ ↦
+            let g1 : More (g4 S1) (P * P) = more_of _ _ (sym k1 ∙ no_) in
+            let sum : (0 // 1) ≤ (2 // 1) * P + S1 = lin (hP & s10) (reify atom) unfold follows in tt in
+            let big : More S1 ((2 // 1) * P) = λ bad. lin (bad ✕ sum & q1 & g1) (reify atom) unfold follows in tt in
+            λ bad. lin (bad & q1 & h12 ✕ big & h12 ✕ h12) (reify atom) unfold follows in tt
+        ] in
+      (o2,
+       also_right _ _ (no e ((P * S2) - x S2) (λ bad. lin (bad & xg) (reify atom) unfold follows in tt)),
+       also_right _ _ (no e ((P * S2) - (U * U)) (λ bad. lin (bad & u2) (reify atom) unfold follows in tt)),
+       yes (((P - N) * S2) * (1 // 2)) e up2,
+       no (x S2) (g4 S2) xg,
+       no (U * U) (g4 S2) u2)
+
+  -- ---- Row 5
+
+  bottom_between : (S1 S2 S3 : ℚ) (side : Bool) → More S2 S1 → S2 ≤ S3 → Fine → side ≡ leb (g5 S1) (N * N) → side ≡ leb (g5 S3) (N * N)
+      → Bottom S1 → Bottom S3 → Bottom S2
+  bottom_between S1 S2 S3 side lt h23 ok k1 k3 t1 t3 =
+      let hN = ok.1 in
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let far : More S3 S1 = λ bad. lin (bad & lt & h23) (reify atom) unfold follows in tt in
+      let o2 = open_up S1 S2 h12 ok t1.0 in
+      let s10 : (0 // 1) ≤ S1 = lin (more_of _ _ t1.0.1) (reify atom) unfold follows in tt in
+      let up2 : More (((P - N) * S2) * (1 // 2)) e =
+        λ bad. lin (bad ✕ far & h23 ✕ more_of _ _ t1.3 & lt ✕ more_of _ _ t3.3) (reify atom) unfold follows in tt in
+      let u2 : More (U * U) (g5 S2) = λ bad. lin (bad & more_of _ _ t3.5 & hN ✕ h23) (reify atom) unfold follows in tt in
+      let q1 = more_of _ _ t1.4 in
+      let q3 = more_of _ _ t3.4 in
+      let xg : More (x S2) (g5 S2) = elim (which side) [
+          | inl yes_ ↦
+            let g3 : g5 S3 ≤ N * N = le_of _ _ (sym k3 ∙ yes_) in
+            elim (decide S3 ((2 // 1) * N)) [
+              | inl k ↦ λ bad. lin (bad & q3 & h23 ✕ k & h23 ✕ h23) (reify atom) unfold follows in tt
+              | inr k ↦ λ bad. lin (bad & g3 & hN ✕ k & square (S2 * (1 // 2) - N)) (reify atom) unfold follows in tt
+            ]
+          | inr no_ ↦
+            let g1 : More (g5 S1) (N * N) = more_of _ _ (sym k1 ∙ no_) in
+            let sum : (0 // 1) ≤ (2 // 1) * N + S1 = lin (hN & s10) (reify atom) unfold follows in tt in
+            let big : More S1 ((2 // 1) * N) = λ bad. lin (bad ✕ sum & q1 & g1) (reify atom) unfold follows in tt in
+            λ bad. lin (bad & q1 & h12 ✕ big & h12 ✕ h12) (reify atom) unfold follows in tt
+        ] in
+      (o2,
+       also_left _ _ (no (x S2 - (N * S2)) e (λ bad. lin (bad & xg) (reify atom) unfold follows in tt)),
+       also_left _ _ (no ((U * U) - (N * S2)) e (λ bad. lin (bad & u2) (reify atom) unfold follows in tt)),
+       no (((P - N) * S2) * (1 // 2)) e up2,
+       no (x S2) (g5 S2) xg,
+       no (U * U) (g5 S2) u2)
+
+  -- ---- All ways
+
+  abbrev Leaf : ℕ → Type 0
+  Leaf n =
+      (n ≡ 0) ⊎ (n ≡ 1) ⊎ (n ≡ 2) ⊎ (n ≡ 3) ⊎ (n ≡ 4) ⊎ (n ≡ 5) ⊎ (n ≡ 6) ⊎ (n ≡ 7) ⊎ (n ≡ 8) ⊎ (n ≡ 9) ⊎ (n ≡ 10) ⊎ (n ≡ 11) ⊎ (n ≡ 12)
+      ⊎ (n ≡ 13) ⊎ (n ≡ 14)
+
+  leaf_free : (S : ℚ) (w : Way) → class_free l r b f V S ≡ w → (w.0 ≡ 3) ⊎ (w.0 ≡ 4) ⊎ (w.0 ≡ 5) ⊎ (w.0 ≡ 6)
+  unfolding class_free
+  leaf_free S w h = grind_qf
+
+  leaf_flat : (S : ℚ) (w : Way) → class_flat l r V P N S ≡ w → (w.0 ≡ 0) ⊎ (w.0 ≡ 7) ⊎ (w.0 ≡ 8)
+  unfolding class_flat
+  leaf_flat S w h = grind_qf
+
+  leaf_hold : (n0 n1 n2 : ℕ) (k c m A U' x' g : ℚ) (w : Way) → class_hold n0 n1 n2 k c m V A U' x' g ≡ w
+      → (w.0 ≡ 0) ⊎ (w.0 ≡ n0) ⊎ (w.0 ≡ n1) ⊎ (w.0 ≡ n2)
+  unfolding class_hold
+  leaf_hold n0 n1 n2 k c m A U' x' g w h = grind_qf
+
+  leaf : (S : ℚ) (w : Way) → class S ≡ w → Leaf w.0
+  unfolding exact_class class_open
+  leaf S w h =
+      grind_qf (leaf_free S (class_free l r b f V S) refl, leaf_flat S (class_flat l r V P N S) refl,
+        leaf_hold 9 10 11 ((2 // 1) * r + P * P) (f - P) ((l + (P * P)) + (P * S)) P U (x S) (g4 S)
+          (class_hold 9 10 11 ((2 // 1) * r + P * P) (f - P) ((l + (P * P)) + (P * S)) V P U (x S) (g4 S)) refl,
+        leaf_hold 12 13 14 ((2 // 1) * l + N * N) (neg (N + b)) ((l + g5 S) + (N * N)) N U (x S) (g5 S)
+          (class_hold 12 13 14 ((2 // 1) * l + N * N) (neg (N + b)) ((l + g5 S) + (N * N)) V N U (x S) (g5 S)) refl)
+
+  -- What every case below has: two times at which the direction is blocked in the way w, and one between them.
+  abbrev Given : ℚ → ℚ → ℚ → Way → Type 0
+  Given S1 S2 S3 w = More S2 S1 × (S2 ≤ S3) × Fine × (choose S1 ≡ 0) × (class S1 ≡ w) × (choose S3 ≡ 0) × (class S3 ≡ w)
+
+  case_3 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 3 → choose S2 ≡ 0
+  case_3 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let far : More S3 S1 = λ bad. lin (bad & lt & h23) (reify atom) unfold follows in tt in
+      let r1 = reads_3 S1 w k1 n in
+      let r3 = reads_3 S3 w k3 n in
+      sound_3 S2 (open_up S1 S2 h12 ok r1.0) (free_between S1 S2 S3 lt h23 r1.1 r3.1)
+        (no (b * S2) (p2 S2) (λ bad. lin (bad ✕ far & h23 ✕ more_of _ _ r1.2 & lt ✕ more_of _ _ r3.2 & (h12 ✕ h23) ✕ h12 & (h12 ✕ h23) ✕ h23) (reify atom) unfold follows in tt))
+
+  case_4 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 4 → choose S2 ≡ 0
+  case_4 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let far : More S3 S1 = λ bad. lin (bad & lt & h23) (reify atom) unfold follows in tt in
+      let r1 = reads_4 S1 w k1 n in
+      let r3 = reads_4 S3 w k3 n in
+      sound_4 S2 (open_up S1 S2 h12 ok r1.0) (free_between S1 S2 S3 lt h23 r1.1 r3.1)
+        (no (neg (f * S2)) (z2 S2) (λ bad. lin (bad ✕ far & h23 ✕ more_of _ _ r1.2 & lt ✕ more_of _ _ r3.2 & (h12 ✕ h23) ✕ h12 & (h12 ✕ h23) ✕ h23) (reify atom) unfold follows in tt))
+
+  free_at : (S1 S2 S3 : ℚ) (u v : Bool) → More S2 S1 → S2 ≤ S3 → Fine
+      → u ≡ leb S1 ((2 // 1) * b) → u ≡ leb S3 ((2 // 1) * b) → v ≡ leb S1 (neg ((2 // 1) * f)) → v ≡ leb S3 (neg ((2 // 1) * f))
+      → Free S1 → Free S3 → Free S2
+  free_at S1 S2 S3 u v lt h23 ok u1 u3 v1 v3 f1 f3 =
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      (open_up S1 S2 h12 ok f1.0, free_between S1 S2 S3 lt h23 f1.1 f3.1, start_between S1 S2 S3 u h12 h23 u1 u3 f1.2 f3.2,
+       end_between S1 S2 S3 v h12 h23 v1 v3 f1.3 f3.3)
+
+  case_5 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 5 → choose S2 ≡ 0
+  case_5 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let r1 = reads_5 S1 w k1 n in
+      let r3 = reads_5 S3 w k3 n in
+      let f2 = free_at S1 S2 S3 w.1 w.2 lt h23 ok r1.2 r3.2 r1.3 r3.3 r1.0 r3.0 in
+      let q2 = fast_between S1 S2 S3 w.3 (more_of _ _ r1.0.0.1) h12 h23 ok r1.4 r3.4 r1.1 r3.1 in
+      table_5 S2 f2 q2 ∙ cruise_down Y l r V P N S2 S3 ok.0 ok.1 ok.6 ok.4 ok.5 h23 (sym (table_5 S3 r3.0 r3.1) ∙ c3)
+
+  case_6 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 6 → choose S2 ≡ 0
+  case_6 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let r1 = reads_6 S1 w k1 n in
+      let r3 = reads_6 S3 w k3 n in
+      let s1 = more_of _ _ r1.0.0.1 in
+      let f2 = free_at S1 S2 S3 w.1 w.2 lt h23 ok r1.2 r3.2 r1.3 r3.3 r1.0 r3.0 in
+      let q2 = slow_between S1 S2 S3 w.3 s1 lt h23 ok r1.4 r3.4 r1.1 r3.1 in
+      let t1 = failed (test2 S1) 2 (λ bad. absurd omega) (sym (table_6 S1 r1.0 r1.1) ∙ c1) in
+      let t3 = failed (test2 S3) 2 (λ bad. absurd omega) (sym (table_6 S3 r3.0 r3.1) ∙ c3) in
+      table_6 S2 f2 q2 ∙ fails (test2 S2) 2 (test_between S1 S2 S3 w.4 s1 lt h23 r1.5 r3.5 t1 t3)
+
+  case_7 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 7 → choose S2 ≡ 0
+  case_7 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let r1 = reads_7 S1 w k1 n in
+      let r3 = reads_7 S3 w k3 n in
+      table_7 S2 (flat_up S1 S2 h12 ok r1.0) (ends_flat ok) (fast_up S1 S2 h12 ok r1.1)
+        ∙ cruise_down Y l r V P N S2 S3 ok.0 ok.1 ok.6 ok.4 ok.5 h23 (sym (table_7 S3 r3.0 (ends_flat ok) r3.1) ∙ c3)
+
+  case_8 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 8 → choose S2 ≡ 0
+  case_8 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let r1 = reads_8 S1 w k1 n in
+      let r3 = reads_8 S3 w k3 n in
+      let t1 = failed (test3 S1) 3 (λ bad. absurd omega) (sym (table_8 S1 r1.0 (ends_flat ok) r1.1) ∙ c1) in
+      let t3 = failed (test3 S3) 3 (λ bad. absurd omega) (sym (table_8 S3 r3.0 (ends_flat ok) r3.1) ∙ c3) in
+      table_8 S2 (flat_up S1 S2 h12 ok r1.0) (ends_flat ok) (fast_down S2 S3 h23 ok r3.1)
+        ∙ fails (test3 S2) 3 (flat_between S1 S2 S3 lt h23 ok t1 t3)
+
+  case_9 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 9 → choose S2 ≡ 0
+  case_9 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let r1 = reads_9 S1 w k1 n in
+      let r3 = reads_9 S3 w k3 n in
+      sound_9 S2 (top_between S1 S2 S3 w.1 lt h23 ok r1.2 r3.2 r1.0 r3.0)
+        (ends_down (f - P) (g4 S2) (g4 S3) (lin (ok.0 ✕ h23) (reify atom) unfold follows in tt) r3.1)
+
+  case_10 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 10 → choose S2 ≡ 0
+  case_10 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let hP = ok.0 in
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let r1 = reads_10 S1 w k1 n in
+      let r3 = reads_10 S3 w k3 n in
+      let top2 = top_between S1 S2 S3 w.1 lt h23 ok r1.2 r3.2 r1.0 r3.0 in
+      let g12 : g4 S1 ≤ g4 S2 = lin (hP ✕ h12) (reify atom) unfold follows in tt in
+      let g23 : g4 S2 ≤ g4 S3 = lin (hP ✕ h23) (reify atom) unfold follows in tt in
+      let g10 : (0 // 1) ≤ g4 S1 = lin (le_of _ _ (both_true _ _ (both_true _ _ r1.0.0.0).1).1) (reify atom) unfold follows in tt in
+      let g20 : (0 // 1) ≤ g4 S2 = lin (g10 & g12) (reify atom) unfold follows in tt in
+      let P0 : (0 // 1) ≤ P = lin hP (reify atom) unfold follows in tt in
+      let within = yes b P ok.2 in
+      let ends2 = ends_up (f - P) (g4 S1) (g4 S2) g12 r1.1 in
+      let calm2 : either (leb (g4 S2) (P * P)) (slow4 S2) ≡ true = elim (which w.1) [
+          | inl yes_ ↦ either_left _ _ (yes (g4 S2) (P * P) (lin (le_of _ _ (sym r3.2 ∙ yes_) & g23) (reify atom) unfold follows in tt))
+          | inr no_ ↦ either_right _ _ (slow_down P (V - r) (V - m4 S2) (V - m4 S3) (g4 S2) (g4 S3) P0
+              (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+              (lin (more_of _ _ (sym r1.2 ∙ no_) & g12) (reify atom) unfold follows in tt) g23
+              (elim (one_true _ _ r3.3) [ inl a ↦ absurd (clash _ a (sym r3.2 ∙ no_)) | inr (_, a) ↦ a ]))
+        ] in
+      let t1 = failed (test4 S1) 4 (λ bad. absurd omega) (sym (table_10 S1 r1.0 within r1.1 r1.3) ∙ c1) in
+      let t3 = failed (test4 S3) 4 (λ bad. absurd omega) (sym (table_10 S3 r3.0 within r3.1 r3.3) ∙ c3) in
+      let t2 : test4 S2 ≡ false = elim (which w.2) [
+          | inl yes_ ↦ hold_test_past P ((2 // 1) * r + P * P) ((3 // 1) * (e * ((l + r) - P * P)) - P * Y) _ _ _ (g4 S1) (g4 S2) (g4 S3) hP g10 g12 g23
+              (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+              (sym r1.4 ∙ yes_) t1 t3
+          | inr no_ ↦ hold_test_up P ((2 // 1) * r + P * P) ((3 // 1) * (e * ((l + r) - P * P)) - P * Y) _ _ (g4 S2) (g4 S3) hP g20 g23
+              (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+              (sym r3.4 ∙ no_) t3
+        ] in
+      table_10 S2 top2 within ends2 calm2 ∙ fails (test4 S2) 4 t2
+
+  case_11 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 11 → choose S2 ≡ 0
+  case_11 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let hP = ok.0 in
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let r1 = reads_11 S1 w k1 n in
+      let r3 = reads_11 S3 w k3 n in
+      let top2 = top_between S1 S2 S3 false lt h23 ok (sym r1.2) (sym r3.2) r1.0 r3.0 in
+      let g12 : g4 S1 ≤ g4 S2 = lin (hP ✕ h12) (reify atom) unfold follows in tt in
+      let P0 : (0 // 1) ≤ P = lin hP (reify atom) unfold follows in tt in
+      let within = yes b P ok.2 in
+      let high1 = more_of _ _ r1.2 in
+      table_11 S2 top2 within (no P (0 // 1) hP) (ends_up (f - P) (g4 S1) (g4 S2) g12 r1.1)
+          (no (g4 S2) (P * P) (λ bad. lin (bad & high1 & g12) (reify atom) unfold follows in tt))
+          (slow_up P (V - r) (V - m4 S1) (V - m4 S2) (g4 S1) (g4 S2) P0 (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (lin high1 (reify atom) unfold follows in tt) g12 r1.3)
+        ∙ cruise_down Y l r V P N S2 S3 ok.0 ok.1 ok.6 ok.4 ok.5 h23 (sym (table_11 S3 r3.0 within (no P (0 // 1) hP) r3.1 r3.2 r3.3) ∙ c3)
+
+  case_12 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 12 → choose S2 ≡ 0
+  case_12 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let r1 = reads_12 S1 w k1 n in
+      let r3 = reads_12 S3 w k3 n in
+      sound_12 S2 (bottom_between S1 S2 S3 w.1 lt h23 ok r1.2 r3.2 r1.0 r3.0)
+        (ends_down (neg (N + b)) (g5 S2) (g5 S3) (lin (ok.1 ✕ h23) (reify atom) unfold follows in tt) r3.1)
+
+  case_13 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 13 → choose S2 ≡ 0
+  case_13 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let hN = ok.1 in
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let r1 = reads_13 S1 w k1 n in
+      let r3 = reads_13 S3 w k3 n in
+      let bottom2 = bottom_between S1 S2 S3 w.1 lt h23 ok r1.2 r3.2 r1.0 r3.0 in
+      let g12 : g5 S1 ≤ g5 S2 = lin (hN ✕ h12) (reify atom) unfold follows in tt in
+      let g23 : g5 S2 ≤ g5 S3 = lin (hN ✕ h23) (reify atom) unfold follows in tt in
+      let g10 : (0 // 1) ≤ g5 S1 = lin (le_of (neg (N * S1)) e (both_true _ _ (both_true _ _ r1.0.0.0).1).0) (reify atom) unfold follows in tt in
+      let g20 : (0 // 1) ≤ g5 S2 = lin (g10 & g12) (reify atom) unfold follows in tt in
+      let N0 : (0 // 1) ≤ N = lin hN (reify atom) unfold follows in tt in
+      let within = yes (neg f) N ok.3 in
+      let ends2 = ends_up (neg (N + b)) (g5 S1) (g5 S2) g12 r1.1 in
+      let calm2 : either (leb (g5 S2) (N * N)) (slow5 S2) ≡ true = elim (which w.1) [
+          | inl yes_ ↦ either_left _ _ (yes (g5 S2) (N * N) (lin (le_of _ _ (sym r3.2 ∙ yes_) & g23) (reify atom) unfold follows in tt))
+          | inr no_ ↦ either_right _ _ (slow_down N (V - l) (V - m5 S2) (V - m5 S3) (g5 S2) (g5 S3) N0
+              (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+              (lin (more_of _ _ (sym r1.2 ∙ no_) & g12) (reify atom) unfold follows in tt) g23
+              (elim (one_true _ _ r3.3) [ inl a ↦ absurd (clash _ a (sym r3.2 ∙ no_)) | inr (_, a) ↦ a ]))
+        ] in
+      let t1 = failed (test5 S1) 5 (λ bad. absurd omega) (sym (table_13 S1 r1.0 within r1.1 r1.3) ∙ c1) in
+      let t3 = failed (test5 S3) 5 (λ bad. absurd omega) (sym (table_13 S3 r3.0 within r3.1 r3.3) ∙ c3) in
+      let t2 : test5 S2 ≡ false = elim (which w.2) [
+          | inl yes_ ↦ hold_test_past N ((2 // 1) * l + N * N) ((3 // 1) * (e * (N * N - (l + r))) - N * Y) _ _ _ (g5 S1) (g5 S2) (g5 S3) hN g10 g12 g23
+              (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+              (sym r1.4 ∙ yes_) t1 t3
+          | inr no_ ↦ hold_test_up N ((2 // 1) * l + N * N) ((3 // 1) * (e * (N * N - (l + r))) - N * Y) _ _ (g5 S2) (g5 S3) hN g20 g23
+              (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+              (sym r3.4 ∙ no_) t3
+        ] in
+      table_13 S2 bottom2 within ends2 calm2 ∙ fails (test5 S2) 5 t2
+
+  case_14 : (S1 S2 S3 : ℚ) (w : Way) → Given S1 S2 S3 w → w.0 ≡ 14 → choose S2 ≡ 0
+  case_14 S1 S2 S3 w (lt, h23, ok, c1, k1, c3, k3) n =
+      let hN = ok.1 in
+      let h12 : S1 ≤ S2 = lin lt (reify atom) unfold follows in tt in
+      let r1 = reads_14 S1 w k1 n in
+      let r3 = reads_14 S3 w k3 n in
+      let bottom2 = bottom_between S1 S2 S3 false lt h23 ok (sym r1.2) (sym r3.2) r1.0 r3.0 in
+      let g12 : g5 S1 ≤ g5 S2 = lin (hN ✕ h12) (reify atom) unfold follows in tt in
+      let N0 : (0 // 1) ≤ N = lin hN (reify atom) unfold follows in tt in
+      let within = yes (neg f) N ok.3 in
+      let high1 = more_of _ _ r1.2 in
+      table_14 S2 bottom2 within (no N (0 // 1) hN) (ends_up (neg (N + b)) (g5 S1) (g5 S2) g12 r1.1)
+          (no (g5 S2) (N * N) (λ bad. lin (bad & high1 & g12) (reify atom) unfold follows in tt))
+          (slow_up N (V - l) (V - m5 S1) (V - m5 S2) (g5 S1) (g5 S2) N0 (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+            (lin high1 (reify atom) unfold follows in tt) g12 r1.3)
+        ∙ cruise_down Y l r V P N S2 S3 ok.0 ok.1 ok.6 ok.4 ok.5 h23 (sym (table_14 S3 r3.0 within (no N (0 // 1) hN) r3.1 r3.2 r3.3) ∙ c3)
+
+  between : (S1 S2 S3 : ℚ) (w : Way) → (w.0 ≡ 0 → ⊥) → Given S1 S2 S3 w → choose S2 ≡ 0
+  between S1 S2 S3 w nz given =
+      let (lt, h23, ok, c1, k1, c3, k3) = given in
+      elim (leaf S1 w k1) [
+        | inl n ↦ absurd (nz n)
+        | inr (inl n) ↦ sound_1 S2 (low S2 S3 h23 ok (reads_1 S3 w k3 n))
+        | inr (inr (inl n)) ↦
+          absurd (lin (lt & h23 & le_of _ _ (both_true _ _ (reads_2 S1 w k1 n).0).0 & le_of _ _ (reads_2 S3 w k3 n).1) (reify atom) unfold follows in tt)
+        | inr (inr (inr (inl n))) ↦ case_3 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inl n)))) ↦ case_4 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inl n))))) ↦ case_5 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inr (inl n)))))) ↦ case_6 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inr (inr (inl n))))))) ↦ case_7 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inr (inr (inr (inl n)))))))) ↦ case_8 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl n))))))))) ↦ case_9 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl n)))))))))) ↦ case_10 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl n))))))))))) ↦ case_11 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl n)))))))))))) ↦ case_12 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl n))))))))))))) ↦ case_13 S1 S2 S3 w given n
+        | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr n))))))))))))) ↦ case_14 S1 S2 S3 w given n
+      ]
+
+  -- Between two times at which the table has no number for the direction, in the same known way, it has none.
+  pub stays : (S1 S2 S3 : ℚ) (w : Way) → (w.0 ≡ 0 → ⊥) → S1 ≤ S2 → S2 ≤ S3 → way S1 ≡ w → way S3 ≡ w → choose S2 ≡ 0
+  stays S1 S2 S3 w nz h12 h23 w1 w3 =
+      let (c1, k1) = blocked S1 w w1 nz in
+      let (c3, k3) = blocked S3 w w3 nz in
+      elim (decide S2 S1) [
+        | inl back ↦ subst (λ s. choose s ≡ 0) (≤_antisymm S1 S2 h12 back) c1
+        | inr lt ↦ between S1 S2 S3 w nz (lt, h23, fine_of (is_fine S1 w k1 nz), c1, k1, c3, k3)
+      ]
