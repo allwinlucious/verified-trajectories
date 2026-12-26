@@ -83,8 +83,9 @@ uint32_t motion_joints_controller_init(motion_joints_head *MOTION_RESTRICT head,
  * 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32 in one measurement, and several times that where a detour is saved, see rattle/joint_loop/NOTES.md.
  *
  * A limit may be lowered below the present speed or acceleration of a joint, and a first state may be outside the limits: the joint
- * then gets back within them first, as in motion_plan_joints. The state commanded is past a limit only before motion_move_recovery of
- * places[i].now.motion.
+ * then gets back within them first, as in motion_plan_joints. Joints on a line get back along it, together, and the request can change again on the way.
+ * Pass a joint on a line that has no jerk limit with its commanded acceleration too. If it is exactly at its target, at rest, it stands and does not
+ * count: the others go on along the line without it. The state commanded is past a limit only before motion_move_recovery of places[i].now.motion.
  *
  * A group that has to arrive MOVING: change a joint only when it has a new target. A commanded state is rounded, and can miss by a hair the only
  * motion that is as fast. The limits are then raised by at most a relative 2^-42 to save the detour, but each new plan on the way uses up

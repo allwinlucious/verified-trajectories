@@ -7,8 +7,9 @@ on:
   workflow_dispatch:
 
 jobs:
-  ruckig:
+  checkers:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Build Ruckig and the test tools
@@ -25,8 +26,6 @@ jobs:
         run: |
           docker compose -f examples/docker-compose.yml run --rm -T demo python examples/delta/demo.py --check
           git diff --exit-code examples/delta/checks.json
-      - name: Check that the lock on the proved statements catches a weaker promise
-        run: docker compose run --rm -T py python -m unittest tests/test_statements.py
       - name: Test the loop scanner and the probe counts of the searches, and check the table of loops in the docs
         run: |
           docker compose run --rm -T py python -m unittest discover -s tests -p 'test_loop_inventory.py'
@@ -39,6 +38,38 @@ jobs:
         run: docker compose run --rm -T py python -m unittest tests/test_motion_wrapper.py
       - name: Check that the running-time spec covers every C function
         run: docker compose run --rm -T py python -m unittest tests/test_running_time_spec.py
+
+  statements:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the test tools
+        run: docker compose build py
+      - name: Check that the lock on the proved statements catches a weaker promise
+        run: |
+          docker compose run --rm -T py python -c '
+          import sys, unittest
+          def cases(suite):
+              for it in suite:
+                  yield from cases(it) if isinstance(it, unittest.TestSuite) else [it]
+          part, parts = int(sys.argv[1]), int(sys.argv[2])
+          every = list(cases(unittest.defaultTestLoader.loadTestsFromName("tests.test_statements")))
+          mine = unittest.TestSuite(every[part - 1::parts])
+          sys.exit(not unittest.TextTestRunner().run(mine).wasSuccessful())
+          ' ${{ matrix.part }} ${{ strategy.job-total }}
+
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Ruckig and the test tools
+        run: docker compose build ruckig py
       - name: Generate cases
         run: mkdir -p build && docker compose run --rm -T py python tests/cases.py velocity -n 20000 > build/cases.txt
       - name: Run Ruckig
@@ -64,14 +95,6 @@ jobs:
           docker compose run --rm -T ruckig < build/cases_pjerk.txt > build/ruckig_pjerk.txt
           docker compose run --rm -T py python tests/check.py position_jerk build/cases_pjerk.txt build/ruckig_pjerk.txt \
             --oracle --strict | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Braking, the proved stop-time bound against Ruckig's optimal stop
-        shell: bash
-        run: |
-          docker compose run --rm -T py python tests/cases.py brake > build/cases_brake.txt
-          docker compose run --rm -T py python tests/cases.py brake_slowing -n 5000 --stoppable >> build/cases_brake.txt
-          docker compose run --rm -T ruckig < build/cases_brake.txt > build/ruckig_brake.txt
-          docker compose run --rm -T py python tests/check.py brake build/cases_brake.txt build/ruckig_brake.txt \
-            --oracle | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Velocity control from any state, Ruckig's duration against the spec's T*
         shell: bash
         run: |
@@ -106,6 +129,48 @@ jobs:
           docker compose run --rm -T ruckig < build/cases_pjgeneral.txt > build/ruckig_pjgeneral.txt
           docker compose run --rm -T py python tests/check.py position_jerk_general build/cases_pjgeneral.txt build/ruckig_pjgeneral.txt \
             --oracle --strict | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ruckig-report-compare
+          path: build/
+
+  brake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Ruckig and the test tools
+        run: docker compose build ruckig py
+      - run: mkdir -p build
+      - name: Braking, the proved stop-time bound against Ruckig's optimal stop
+        shell: bash
+        run: |
+          docker compose run --rm -T py python tests/cases.py brake > build/cases_brake.txt
+          docker compose run --rm -T py python tests/cases.py brake_slowing -n 5000 --stoppable >> build/cases_brake.txt
+          # This job's share: every line falls to exactly one part, and each case is one line.
+          split -n r/${{ matrix.part }}/${{ strategy.job-total }} build/cases_brake.txt > build/cases_brake_part.txt
+          docker compose run --rm -T ruckig < build/cases_brake_part.txt > build/ruckig_brake.txt
+          docker compose run --rm -T py python tests/check.py brake build/cases_brake_part.txt build/ruckig_brake.txt \
+            --oracle | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ruckig-report-brake-${{ matrix.part }}
+          path: build/
+
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Ruckig and the test tools
+        run: docker compose build ruckig py
+      - run: mkdir -p build
       - name: Time-synchronized many-axis motion, Ruckig against the least common duration
         shell: bash
         run: |
@@ -116,5 +181,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ruckig-report
+          name: ruckig-report-sync
           path: build/
+
+  # The check that main requires. It runs even when a job failed, as a skipped check would count as passed.
+  ruckig:
+    needs: [checkers, statements, compare, brake, sync]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every other job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .github/all_passed.py spec-tests.yml ruckig

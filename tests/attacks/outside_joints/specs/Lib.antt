@@ -1,16 +1,25 @@
 -- The clauses that the wrong programs meet.
-from RattleGenerated.Prelude use Err, Lift, List, Ok, Option, Result, [], ℕ, ⊤, ◌≡◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], true, ℕ, ⊤, ◌≡◌, ◌∷◌, ◌⊎◌
 from Rattle.any_joints.specs use MotionV
 
-from Rattle.group_motion.types use group-Pace
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.types use group-Pace, line-Fault, LimitRange
 use Rattle.joint_modes.specs as J
 from Rattle.joint_modes.types use joints-Fault, joints-Joint
 from Rattle.late_durations.specs use Allowed, At, Moves, Zip
 from Rattle.late_durations.types use plan-Error, plan-Late
+from Rattle.motion.specs use Rounded, extended
+pub from Rattle.motion.specs use value
+from Rattle.motion.types use input-Error, input-Input, input-State
 use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
 from Rattle.outside_joints.specs use Planned
+pub from Rattle.outside_joints.specs use Readied, Strays
 pub from Rattle.outside_joints.specs use unled
 from Rattle.outside_joints.types use joints-Plan, motion-Motion
+from native.List use get_elem?
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌
 
 -- `Planned` of outside_joints, but a refusal by joint_modes is an answer from any start.
 abbrev pub Today : List joints-Joint → group-Pace → Result joints-Plan joints-Fault → Type 1
@@ -30,3 +39,26 @@ Bare js pace (Err f) = Planned js pace (Err f)
 abbrev pub Anytime : Option ℕ → List plan-Late → Result (ℕ × ℕ × List (ℕ × MotionV)) plan-Error → Type 1
 Anytime g ls (Ok (k, t, ps)) = Lift {0, 1} (Allowed g k × At g k t) × Zip (Moves t) ls ps
 Anytime g ls (Err e) = Lift ⊤
+
+-- Each joint by itself, on a line or not: what `Readies` said before there was a way back along a line.
+abbrev pub Each-back : List joints-Joint → List joints-Joint → List parts-Lead → Type 1
+Each-back [] [] [] = Lift ⊤
+Each-back [] [] (l ∷ ls) = Lift ⊥
+Each-back [] (r ∷ rs) ls = Lift ⊥
+Each-back (j ∷ js) [] ls = Lift ⊥
+Each-back (j ∷ js) (r ∷ rs) [] = Lift ⊥
+Each-back (j ∷ js) (r ∷ rs) (l ∷ ls) = Readied j (Ok (r, l)) × Each-back js rs ls
+
+abbrev pub Scattered : List joints-Joint → Result (List joints-Joint × List parts-Lead) input-Error → Type 1
+Scattered js (Ok r) = Each-back js r.0 r.1
+Scattered js (Err e) = Lift ⊤
+
+-- Speed and acceleration of the joint that leads times n, and nothing of the limits.
+abbrev pub Carries : input-State → ℕ → Option (ℕ × ℕ) → Type 0
+Carries s n (Some r) = Rounded (1 // (2 ^ 0)) (value (to_bits s.v) ⊠ value n) (Some r.0) × Rounded (1 // (2 ^ 0)) (value (to_bits s.a) ⊠ value n) (Some r.1)
+Carries s n None = ⊤
+
+-- A joint is named for having a limit that is infinite or zero.
+abbrev pub Unlimited : List input-Input → Option line-Fault → Type 0
+Unlimited is (Some f) = (n : ℕ) × (i : input-Input) × (f ≡ record { error = LimitRange; joint = Some n }) × (get_elem? is n ≡ Some i) × (extended i ≡ true)
+Unlimited is None = ⊤

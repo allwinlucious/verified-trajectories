@@ -1,0 +1,284 @@
+-- What joints that begin at their own times can do by a common time under the limits that they have, the solvers find with the numbers that
+-- stand for missing limits, if no motion up to a later time could pass these. So an answer of the solvers is the first there is.
+from RattleGenerated.Prelude use ThisTarget
+mod Sooner ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.any_joints.specs use Can, F, JointV, last, MotionV, value
+from Rattle.any_joints.types use Plain
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.durations.specs use lasting
+from Rattle.group_motion.specs use All-dated, Allows, Arrives as Arrives-in, Asked, Asks, Bound, Chosen, Coasting, Dated, Floor, Free, Freed, In-step, inert, Meets, Posed, Proper, stood, Valid, Wide, Wides
+from Rattle.group_motion.specs.Lemmas.Wide use can, fewer, from-none, idle, last-high, last-low, up
+from Rattle.group_motion.specs.Loose use either-way
+from Rattle.group_motion.types use group-Pace, Any, AtLeast, Cycles, Fastest, At as At-time, Late as Too-late
+from Rattle.joint_modes.specs.Lemmas.Lists use some-at
+from Rattle.late_durations.specs use Able, All-able, Allowed, Arrives, At, Before, exact, Moves, Nothing, Rest
+from Rattle.late_durations.types use plan-Error, plan-Late, TrajectoryDuration as Long, InvalidInput as Unfit
+from Rattle.motion.specs.Lemmas.Words use mono, nonneg, strict, zero-word
+from Rattle.motion.types use input-Input
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs.Meet use
+    Askeds, Barred, Common, Delayed-at, Earlier-none, Ending, Forced, Free-late, Frees-late, Kept, late-one, lated, least-of, grid-of, Never-common, None-delayed, Passes
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, length, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘 as zeroᵣ, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+-- ---- Lists
+
+pub asks-length : (is : List input-Input) (qs : List JointV) → Asks is qs → length qs ≡ length is
+asks-length [] [] h = refl
+asks-length [] (q ∷ qs) h = absurd h
+asks-length (i ∷ is) [] h = absurd h
+asks-length (i ∷ is) (q ∷ qs) h = ap suc (asks-length is qs h.1)
+
+pub lated-length : (qs : List JointV) (ls : List parts-Lead) → length ls ≡ length qs → length (lated qs ls) ≡ length qs
+lated-length [] ls h = refl
+lated-length (q ∷ qs) [] h = absurd omega
+lated-length (q ∷ qs) (l ∷ ls) h = ap suc (lated-length qs ls omega)
+
+pub asked-lated : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) → Asks is qs → length ls ≡ length is → Askeds is (lated qs ls)
+asked-lated [] [] ls h n = tt
+asked-lated [] (q ∷ qs) ls h n = absurd h
+asked-lated (i ∷ is) [] ls h n = absurd h
+asked-lated (i ∷ is) (q ∷ qs) [] h n = absurd omega
+asked-lated (i ∷ is) (q ∷ qs) (l ∷ ls) h n = (h.0, asked-lated is qs ls h.1 omega)
+
+-- ---- One joint
+
+-- A joint without a way back has the whole time.
+pub all-rest : (t : ℕ) (l : parts-Lead) → t ≤ last → (l.d1 ≡ 0) × (l.d2 ≡ 0) → Rest (O.begins l) t (Some t)
+all-rest t l small (a, b) =
+    let none : O.begins l ≡ 𝟘 = ap₂ (λ x y. value x ⊞ value y) a b ∙ ap₂ (λ x y. x ⊞ y) zero-word zero-word ∙ ring (reify atom) (unfold alike in tt) in
+    let more = strict t (t + 1) omega omega in
+    (omega, lin none (reify atom) (unfold follows in tt), λ back. more (lin (back & none) (reify atom) (unfold follows in tt)))
+
+pub rest-all : (t w : ℕ) (l : parts-Lead) → t ≤ last → (l.d1 ≡ 0) × (l.d2 ≡ 0) → Rest (O.begins l) t (Some w) → w ≡ t
+rest-all t w l small (a, b) h =
+    let none : O.begins l ≡ 𝟘 = ap₂ (λ x y. value x ⊞ value y) a b ∙ ap₂ (λ x y. x ⊞ y) zero-word zero-word ∙ ring (reify atom) (unfold alike in tt) in
+    let cases : (w ≡ t) ⊎ (w + 1 ≤ t) = omega only (h.0) in
+    elim cases [
+      | inl same ↦ same
+      | inr less ↦
+        let le = mono (w + 1) t less omega in
+        absurd (h.2 (lin (le & none) (reify atom) (unfold follows in tt)))
+    ]
+
+not-delayed : (d1 d2 : ℕ) → ¬ (¬ ((d1 ≡ 0) × (d2 ≡ 0))) → (d1 ≡ 0) × (d2 ≡ 0)
+not-delayed d1 d2 h =
+    let cases : ((d1 ≡ 0) × (d2 ≡ 0)) ⊎ ((d1 ≢ 0) ⊎ (d2 ≢ 0)) = omega in
+    elim cases [ | inl both ↦ both | inr some ↦ elim some [ | inl a ↦ absurd (h (λ b. a b.0)) | inr a ↦ absurd (h (λ b. a b.1)) ] ]
+
+pub begins-at-once : (is : List input-Input) (ls : List parts-Lead) → None-delayed is ls → (n : ℕ) (i : input-Input) (l : parts-Lead) → get_elem? is n ≡ Some i
+    → get_elem? ls n ≡ Some l → inert i ≡ true → (l.d1 ≡ 0) × (l.d2 ≡ 0)
+begins-at-once is ls h n i l ai al on = not-delayed l.d1 l.d2 (λ not. h n (i, l, ai, al, on, not))
+
+later-none : (i : input-Input) (is : List input-Input) (l : parts-Lead) (ls : List parts-Lead) → None-delayed (i ∷ is) (l ∷ ls) → None-delayed is ls
+later-none i is l ls h n at = h (suc n) at
+
+-- What it can do under its own limits in what the common time t leaves, the solvers find, if no motion up to u ≥ t could pass a stand-in.
+able : (i : input-Input) (q : JointV) (l : parts-Lead) (t u : ℕ) (T : ℝ) → t ≤ u → u ≤ last → Asked i q → Valid q → Wide u i q
+    → (inert i ≡ true → (l.d1 ≡ 0) × (l.d2 ≡ 0)) → Free-late t T i q l → Able t (late-one q l)
+able i q l t u T tu small asked ok wide once free = go (inert i) refl asked free
+  where
+    go : (b : Bool) → inert i ≡ b → cond b (Coasting i q) (Posed (stood i) q)
+        → either-way b (Meets T i) ((w : ℕ) × Lift {0, 1} (Rest (O.begins l) t (Some w)) × Freed (F w) i q) → Able t (late-one q l)
+    go true e c m =
+        (t, record { lower = all-rest t l (omega only (tu, small)) (once e) }, subst (Can (F t)) (sym c.0) (idle (F t) (from-none t (omega only (tu, small)))))
+    go false e p (w, rest, freed) =
+        let le = rest.lower.0 in
+        (w, rest, can i q u (F w) asked ok (from-none u small) wide (up w u (omega only (le, tu)) small)
+          (subst (λ b. either-way b (Meets (F w) i) (Freed (F w) i q)) (sym e) freed))
+
+-- ---- All joints
+
+pub ables : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (t u : ℕ) (T : ℝ) → t ≤ u → u ≤ last → Asks is qs → Wides u is qs → None-delayed is ls
+    → Frees-late t T is qs ls → All-able t (lated qs ls)
+ables [] [] ls t u T tu small asks wide once free = record { lower = tt }
+ables [] (q ∷ qs) ls t u T tu small asks wide once free = absurd asks
+ables (i ∷ is) [] ls t u T tu small asks wide once free = absurd asks
+ables (i ∷ is) (q ∷ qs) [] t u T tu small asks wide once free = record { lower = tt }
+ables (i ∷ is) (q ∷ qs) (l ∷ ls) t u T tu small asks wide once free =
+    (able i q l t u T tu small asks.0.0 asks.0.1 wide.0 (begins-at-once (i ∷ is) (l ∷ ls) once 0 i l refl refl) free.0,
+     ables is qs ls t u T tu small asks.1 wide.1 (later-none i is l ls once) free.1)
+
+pub ables-kept : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (ws : List plan-Late) (t u : ℕ) (T : ℝ) → t ≤ u → u ≤ last → Asks is qs
+    → Kept u is qs ls ws → None-delayed is ls → Frees-late t T is qs ls → All-able t ws
+ables-kept [] qs ls ws t u T tu small asks kept once free = subst (All-able t) (sym kept) (record { lower = tt })
+ables-kept (i ∷ is) [] ls ws t u T tu small asks kept once free = absurd kept
+ables-kept (i ∷ is) (q ∷ qs) [] ws t u T tu small asks kept once free = absurd kept
+ables-kept (i ∷ is) (q ∷ qs) (l ∷ ls) ws t u T tu small asks (inl (wide, (vs, e, kept))) once free =
+    subst (All-able t) (sym e)
+      (able i q l t u T tu small asks.0.0 asks.0.1 wide (begins-at-once (i ∷ is) (l ∷ ls) once 0 i l refl refl) free.0,
+       ables-kept is qs ls vs t u T tu small asks.1 kept (later-none i is l ls once) free.1)
+ables-kept (i ∷ is) (q ∷ qs) (l ∷ ls) ws t u T tu small asks (inr (_, kept)) once free =
+    ables-kept is qs ls ws t u T tu small asks.1 kept (later-none i is l ls once) free.1
+
+-- The questions ws can be answered for every common time up to u for which all joints have motions under their own limits.
+abbrev pub Carry : List input-Input → List JointV → List parts-Lead → List plan-Late → ℕ → Type 1
+Carry is qs ls ws u = (t : ℕ) → t ≤ u → Common t is qs ls → All-able t ws
+
+pub all-carry : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (u : ℕ) → u ≤ last → Asks is qs → Wides u is qs → None-delayed is ls
+    → Carry is qs ls (lated qs ls) u
+all-carry is qs ls u small asks wide once t tu (T, _, free) = ables is qs ls t u T tu small asks wide once free
+
+pub kept-carry : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (ws : List plan-Late) (u : ℕ) → u ≤ last → Asks is qs → Kept u is qs ls ws
+    → None-delayed is ls → Carry is qs ls ws u
+kept-carry is qs ls ws u small asks kept once t tu (T, _, free) = ables-kept is qs ls ws t u T tu small asks kept once free
+
+-- ---- Times
+
+pub in-range : (g : Option ℕ) (k t : ℕ) → At g k t → t ≤ last
+in-range None k t h = h.1
+in-range (Some c) k t h = h.0
+
+-- A smaller number has a time that is no later.
+pub sooner : (g : Option ℕ) (i k s t : ℕ) → (Rattle.durations.specs.Paced g) → i < k → At g i s → At g k t → s ≤ t
+sooner None i k s t paced less a b = omega only (less, a.0, b.0)
+sooner (Some c) i k s t paced less a b =
+    let c0 : 𝟘 ≼ value c = lin (paced.1) (reify atom) (unfold follows in tt) in
+    let shorter = fewer i k c (omega only (less)) c0 in
+    let cases : (s ≤ t) ⊎ (t < s) = omega in
+    elim cases [
+      | inl le ↦ le
+      | inr more ↦ elim a.2 [
+          | inl none ↦ omega only (none)
+          | inr first ↦
+            let le = mono t (s - 1) (omega only (more)) (let h = a.0 in omega) in
+            absurd (first (lin (shorter & b.1 & le) (reify atom) (unfold follows in tt)))
+        ]
+    ]
+
+value-less : (a b : ℕ) → b ≤ last → a ≢ b → value b ≼ value a → b < a
+value-less a b small other le =
+    let cases : (b < a) ⊎ (a < b) = omega in
+    elim cases [ | inl less ↦ less | inr more ↦ absurd (strict a b more omega le) ]
+
+-- ---- The first time
+
+pub earlier-by : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (ws : List plan-Late) (pace : group-Pace) (k t : ℕ) (ps : List (ℕ × MotionV))
+    → Arrives (grid-of pace) ws (least-of pace) (Ok (k, t, ps)) → Carry is qs ls ws t → Earlier-none pace k is qs ls
+earlier-by is qs ls ws pace k t ps (inputs, (found, _, before)) carry i s less from at common =
+    before i s less from at (carry s (sooner (grid-of pace) i k s t inputs.lower.3 less at found.lower.1) common)
+
+pub never-by : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (ws : List plan-Late) (pace : group-Pace)
+    → Arrives (grid-of pace) ws (least-of pace) (Err Long) → Carry is qs ls ws last → Never-common pace is qs ls
+never-by is qs ls ws pace (_, nothing) carry i s allowed from at common =
+    nothing i s allowed from at (carry s (in-range (grid-of pace) i s at) common)
+
+pub forced-earlier : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (ws : List plan-Late) (pace : group-Pace) (k t : ℕ)
+    → At (grid-of pace) k t → Forced ws (grid-of pace) (least-of pace) (Some k) → Carry is qs ls ws t → Earlier-none pace k is qs ls
+forced-earlier is qs ls ws pace k t at (Ok (k', t', ps), (inputs, (found, _, before)), e) carry i s less from here common =
+    let same = e.lower in
+    before i s (omega only (less, same)) from here (carry s (sooner (grid-of pace) i k s t inputs.lower.3 less here at) common)
+forced-earlier is qs ls ws pace k t at (Err x, _, e) carry i s less from here common = absurd (no x e.lower)
+  where
+    no : (x : plan-Error) → ¬ (Ending (Some k) (Err x))
+    no x h = h
+
+pub forced-never : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (ws : List plan-Late) (pace : group-Pace)
+    → Forced ws (grid-of pace) (least-of pace) None → Carry is qs ls ws last → Never-common pace is qs ls
+forced-never is qs ls ws pace (Err Long, a, e) carry = never-by is qs ls ws pace a carry
+forced-never is qs ls ws pace (Err Unfit, a, e) carry = absurd e.lower
+forced-never is qs ls ws pace (Ok r, a, e) carry = absurd e.lower
+
+pub floored : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (pace : group-Pace) (k t : ℕ) → At (grid-of pace) k t
+    → (Rattle.durations.specs.Paced (grid-of pace)) → Floor pace k t → Earlier-none pace k is qs ls
+floored is qs ls Fastest k t at paced floor i s less from here common = absurd (omega only (at.0, floor, less))
+floored is qs ls (AtLeast m) k t at paced floor i s less from here common =
+    absurd (strict i (to_bits m) (omega only (at.0, floor, less)) (let a = at.1 in omega only (floor, a)) from)
+floored is qs ls (Cycles (c, m)) k t at paced (inl none) i s less from here common = absurd (omega only (none, less))
+floored is qs ls (Cycles (c, m)) k t at paced (inr first) i s less from here common =
+    let c0 : 𝟘 ≼ value (to_bits c) = lin (paced.1) (reify atom) (unfold follows in tt) in
+    let more = fewer i (k - 1) (to_bits c) (omega only (less)) c0 in
+    first (lin (from & more) (reify atom) (unfold follows in tt))
+
+-- ---- A joint that gives the time
+
+frees-at : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (t : ℕ) (T : ℝ) → Frees-late t T is qs ls → (n : ℕ) (i : input-Input)
+    → get_elem? is n ≡ Some i → inert i ≡ true → Meets T i
+frees-at [] qs ls t T h n i at on = absurd (grind (at))
+frees-at (x ∷ is) [] ls t T h n i at on = absurd h.lower
+frees-at (x ∷ is) (q ∷ qs) [] t T h n i at on = absurd h.lower
+frees-at (x ∷ is) (q ∷ qs) (l ∷ ls) t T h zero i at on =
+    let same = some-injective _ _ at in
+    subst (Meets T) same (subst (λ b. either-way b (Meets T x) ((w : ℕ) × Lift {0, 1} (Rest (O.begins l) t (Some w)) × Freed (F w) x q)) (ap inert same ∙ on) h.0)
+frees-at (x ∷ is) (q ∷ qs) (l ∷ ls) t T h (suc n) i at on = frees-at is qs ls t T h.1 n i at on
+
+one-step : (s t : ℕ) (T : ℝ) → In-step s T → In-step t T → s ≡ t
+one-step s t T a b =
+    let cases : (s ≡ t) ⊎ ((s < t) ⊎ (t < s)) = omega in
+    elim cases [ | inl same ↦ same | inr other ↦ elim other [ | inl less ↦ absurd (b.0 s less a.1) | inr more ↦ absurd (a.0 t more b.1) ] ]
+
+-- All arrive in the step that ends at the time of that joint.
+pub only-then : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (s t : ℕ) → Bound is (length is) t → Common s is qs ls → s ≡ t
+only-then is qs ls s t (n, _, (i, f, dated)) (T, in', free) = one-step s t T in'.lower (dated T (frees-at is qs ls s T free n i f.0 f.1))
+
+-- The number of the time t.
+abbrev pub number : group-Pace → ℕ → ℕ → ℕ
+number Fastest k t = t
+number (AtLeast m) k t = t
+number (Cycles c) k t = k
+
+zero-low : (t : ℕ) → t ≤ last → value 0 ≼ value t
+zero-low t small = mono 0 t omega omega
+
+pub number-at : (pace : group-Pace) (k t : ℕ) → t ≤ last → Allows pace k t → At (grid-of pace) (number pace k t) t × (value (least-of pace) ≼ exact (grid-of pace) (number pace k t))
+number-at Fastest k t small h = ((refl, small), zero-low t small)
+number-at (AtLeast m) k t small h = ((refl, small), h.1)
+number-at (Cycles (c, m)) k t small h = (h.1, h.0)
+
+-- A number that has the time t is one that the pace allows.
+allows-of : (pace : group-Pace) (i t : ℕ) → value (least-of pace) ≼ exact (grid-of pace) i → At (grid-of pace) i t → (n : ℕ) × Allows pace n t × (number pace n t ≡ i)
+allows-of Fastest i t from at = (0, refl, at.0)
+allows-of (AtLeast m) i t from at = (0, (refl, subst (λ x. value (to_bits m) ≼ value x) (sym at.0) from), at.0)
+allows-of (Cycles (c, m)) i t from at = (i, (from, at), refl)
+
+pub chosen-earlier : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (pace : group-Pace) (k t : ℕ) → Bound is (length is) t → Chosen pace t (Some k)
+    → Earlier-none pace (number pace k t) is qs ls
+chosen-earlier is qs ls pace k t bound chosen i s less from at common =
+    let same = only-then is qs ls s t bound common in
+    go pace chosen less (allows-of pace i t from (subst (At (grid-of pace) i) same at))
+  where
+    go : (pace : group-Pace) → Chosen pace t (Some k) → i < number pace k t → (n : ℕ) × Allows pace n t × (number pace n t ≡ i) → ⊥
+    go Fastest c less (n, _, e) = omega only (less, e)
+    go (AtLeast m) c less (n, _, e) = omega only (less, e)
+    go (Cycles x) c less (n, a, e) = c.1 n (omega only (less, e)) a
+
+pub chosen-never : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (pace : group-Pace) (t : ℕ) → Bound is (length is) t → Chosen pace t None
+    → Never-common pace is qs ls
+chosen-never is qs ls pace t bound chosen i s allowed from at common =
+    let same = only-then is qs ls s t bound common in
+    let a = allows-of pace i t from (subst (At (grid-of pace) i) same at) in
+    chosen a.0 a.1
+
+pub late-never : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (pace : group-Pace) → All-dated is (length is) Too-late → Never-common pace is qs ls
+late-never is qs ls pace (_, too-late) i s allowed from at (T, in', free) =
+    too-late T (λ n x f. frees-at is qs ls s T free n x f.0 f.1) (≤_trans _ _ _ in'.lower.1 (up s last (in-range (grid-of pace) i s at) omega))
+
+-- The solvers have no motions for the time t.
+pub barred : (ws : List plan-Late) (t : ℕ) → t ≤ last → Barred ws t → ¬ (All-able t ws)
+barred ws t small (Ok (k, s, ps), (_, (found, _, before)), later) =
+    before t t (value-less k t small later.lower found.lower.2) (lin tt (reify atom) (unfold follows in tt)) (refl, small)
+barred ws t small (Err Long, (_, nothing), later) = nothing t t small (lin tt (reify atom) (unfold follows in tt)) (refl, small)
+barred ws t small (Err Unfit, _, later) = absurd later.lower
+
+pub barred-never : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (ws : List plan-Late) (pace : group-Pace) (t : ℕ) → t ≤ last → Bound is (length is) t
+    → Barred ws t → Carry is qs ls ws t → Never-common pace is qs ls
+barred-never is qs ls ws pace t small bound bars carry i s allowed from at common =
+    let same = only-then is qs ls s t bound common in
+    barred ws t small bars (carry t omega (subst (λ s. Common s is qs ls) same common))
+
+pub arrives-any : (i : input-Input) (t : ℕ) → t ≤ last → Dated i Any → Arrives-in t i
+arrives-any i t small d =
+    (F t, d (F t) (from-none t small), ((λ n lt le. strict n t lt omega (rat_reflects _ _ le)), ≤_refl _))

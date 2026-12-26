@@ -81,20 +81,21 @@ ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
 
 == rattle/outside_joints/src/joints.rt
 #![dialect(Rattle)]
+use crate::line::{ Drawn, aim, draw, follow };
 use crate::motion::{ Motion, leaves };
 use crate::together::together;
 use group_motion::group::Pace;
 use joint_modes::clock::START;
-use joint_modes::joints::{ self as within, Error, Fault, Joint, Mode, crowd, free, grouped, motions };
+use joint_modes::joints::{ self as within, Error, Fault, Joint, Mode, crowd, free, grouped, motions, on_line,
+  passed_on, place };
 use joint_modes::motion::Motion as Main;
 use motion::input::{ Error as Refusal, Input };
 use outside::parts::{ Lead, none };
 use outside::plan::{ back, outside };
-ghost { from Rattle.joint_modes.specs use passed-on as passed };
 #[derive(Drop)] pub struct Plan { pub cycles: u64, pub motions: Vec<Motion>, }
 #[total] pub fn some_strays(joints: &[Joint]) -> bool
   ensures { result ≡ true → specs.Some-strays joints.now }
-  ensures back { result ≡ false → ¬ (specs.Some-strays joints.now) }
+  ensures back { result ≡ false → specs.None-strays joints.now }
 #[total] pub fn unled(mains: &[Main]) -> Vec<Motion>
   ensures { result ≡ specs.unled mains.now }
 #[total] pub fn first_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize>
@@ -121,10 +122,65 @@ ghost { from Rattle.joint_modes.specs use passed-on as passed };
 pub mod clock;
 pub mod jerk;
 pub mod joints;
+pub mod line;
+pub mod meet;
 pub mod motion;
 pub mod span;
 pub mod timing;
 pub mod together;
+
+== rattle/outside_joints/src/line.rt
+#![dialect(Rattle)]
+use group_motion::line::{ Member, bare, den, eligible, faint, jerky, leads, least, num, opened, opened_pull,
+  scaled, second, stray };
+use joint_modes::joints::{ Error, passed_on };
+use motion::input::{ Input, State };
+use motion::sample::rounded;
+use outside::along::along;
+use outside::parts::Lead;
+use outside::plan::{ back, outside };
+use ramps::nat::{ decode, times };
+ghost
+  { from Rattle.outside_joints.specs.Aligned use Above, Aimed, Drawing, Followed, First-out as First_out, Out-at as
+  Out_at, Picked, Shifted, Tells, Untold, follower }
+  ;
+ghost { from native.List use get_elem? as item_at };
+ghost { from Rattle.group_motion.specs use some-jerky as some_jerky, leads as can_lead, Second };
+ghost { from Rattle.motion.specs use value };
+#[derive(Copy, Clone, Drop)] pub struct Aim { pub c: u64, pub n: usize, pub own: Input, pub asked: Input, }
+#[derive(Copy, Clone, Drop)] pub struct Drawn { pub aim: Aim, pub lead: Lead, pub state: State, }
+#[total] pub fn aim(members: &[Member]) -> Result<Option<Aim>, usize>
+  ensures { Aimed members.now result }
+#[total] pub fn draw<level l>(members: &[Member]) -> Result<Option<Drawn>,(Error, usize)>
+  where l >= 1, logic l
+  ensures { Drawing members.now result }
+#[total] pub fn follow(drawn: &Drawn, input: &Input) -> Option<(Lead, State)>
+  ensures { Followed drawn.now input.now result }
+
+== rattle/outside_joints/src/meet.rt
+#![dialect(Rattle)]
+use any_joints::step::{ Joint as Asked, Motion as Found };
+use group_motion::ask::write;
+use group_motion::group::{ Pace, chosen, proper, questions };
+use group_motion::line::{ Error, Fault };
+use group_motion::steady::{ Date, dates, inert };
+use group_motion::wide::{ floor, narrow, wide };
+use late_durations::plan::{ Error as Unmet, Late, arrive };
+use motion::input::Input;
+use outside::parts::Lead;
+use shared_motion::sample::Shared;
+ghost { from Rattle.group_motion.specs use Asks, All-dated as All_dated, Proper };
+ghost { from Rattle.group_motion.types use At, Any };
+ghost
+  { from Rattle.outside_joints.specs.Meet use Askeds, Barred, Unbarred, First-delayed as First_delayed, Forced,
+  Kept, Met, None-delayed as None_delayed, Spare, Writes, counting, grid-of as grid_of, lated, least-of as
+  least_of }
+  ;
+#[total] pub fn meet<level l>(inputs: &[Input], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Shared>), Fault
+  >
+  where l >= 1, logic l
+  requires { length leads.now ≡ length inputs.now }
+  ensures { Met inputs.now leads.now pace result }
 
 == rattle/outside_joints/src/motion.rt
 #![dialect(Rattle)]
@@ -197,21 +253,223 @@ use motion::input::Input;
 
 == rattle/outside_joints/src/together.rt
 #![dialect(Rattle)]
-use any_joints::step::{ Joint as Asked, Motion as Found };
-use group_motion::ask::{ ask, write };
-use group_motion::group::Pace;
-use group_motion::line::{ Member, second };
-use joint_modes::joints::{ Error, Fault, Joint, crowd, deal, each_alone, grouped, shared_motions };
+use group_motion::group::{ Pace, proper };
+use group_motion::line::{ Error as Stuck, Fault as Refusal, Member, after, inputs, reference, second, woven };
+use joint_modes::joints::{ Error, Fault, Joint, boundless_at, crowd, deal, each_alone, grouped, no_group, place
+  , shared_motions };
 use joint_modes::motion::Motion as Main;
-use late_durations::plan::{ Error as Unmet, Late, arrive };
-use motion::extended::extended;
 use outside::parts::Lead;
-use shared_motion::sample::Shared;
+use crate::meet::meet;
+ghost { from Rattle.joint_modes.specs use crowd as crowded };
+ghost { from native.List use get_elem? as item_at };
 #[total] pub fn together<level l>(joints: &[Joint], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Main>),
   Fault>
   where l >= 1, logic l
   requires { length leads.now ≡ length joints.now }
   ensures { specs.Meets joints.now leads.now pace result }
+
+== rattle/outside_joints/specs/Aligned.antt
+from Prim.Native.Nat use max
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, cond, eqb, false, ltb,
+  true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.group_motion.specs use AllOn, Least, Off-at, bare, den, faint, jerky, leads, lines, num, opened,
+  opened-pull, scaled, some-jerky
+from Rattle.group_motion.types use line-Member
+from Rattle.joint_modes.specs use passed-on
+from Rattle.joint_modes.types use joints-Error, Line
+from Rattle.motion.specs use Rounded, value
+from Rattle.motion.types use input-Error, input-Input, input-State
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.types use line-Aim, line-Drawn
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌ as ◌⊠◌, ◌<◌ as ◌≺◌
+abbrev pub Out-at : List line-Member → ℕ → Type 0
+Out-at ms n =
+  (m : line-Member)
+  × (get_elem? ms n ≡ Some m)
+  × (m.line ≡ true)
+  × O.Out m.input
+abbrev pub First-out : List line-Member → Option ℕ → Type 0
+First-out ms None =
+  (n : ℕ) → ¬ (Out-at ms n)
+First-out ms (Some n) =
+  Out-at ms n
+abbrev pub Picked : List line-Member → Bool → ℕ → Type 0
+Picked ms some n =
+  (m : line-Member)
+  × (get_elem? ms n ≡ Some m)
+  × (leads some m ≡ true)
+  × (O.Out m.input
+  ⊎ ((i : ℕ) (x : line-Member) → get_elem? ms i ≡ Some x → leads some x ≡ true → ¬ (O.Out x.input)))
+abbrev pub Skipped : List line-Member → input-Input → ℕ → Type 0
+Skipped ms r c =
+  (faint c r ≡ true)
+  ⊎ ((n : ℕ)
+  × Off-at ms c r n)
+abbrev pub Tells : List line-Member → input-Input → ℕ → Type 0
+Tells ms r c =
+  ((faint c r ≡ false)
+  ⊎ (c ≡ 4))
+  × ((k : ℕ) → k < c → Skipped ms r k)
+  × AllOn ms c r
+abbrev pub Faulted : List line-Member → input-Input → ℕ → Option ℕ → Type 0
+Faulted ms r c None =
+  (j : ℕ) → j < c → faint j r ≡ true
+Faulted ms r c (Some n) =
+  (i : ℕ)
+  × ((faint i r ≡ false)
+  ⊎ (i ≡ 4))
+  × ((j : ℕ) → j < i → faint j r ≡ true)
+  × Off-at ms i r n
+abbrev pub Untold : List line-Member → input-Input → ℕ → Type 0
+Untold ms r n =
+  Faulted ms r 5 (Some n)
+  × ((c : ℕ) → c < 4 → Skipped ms r c)
+  × ((i : ℕ)
+  × Off-at ms 4 r i)
+abbrev pub Limited : List line-Member → ℕ → (r i : input-Input) → Type 0
+Limited ms c r i =
+  (v : ℕ)
+  × (a : ℕ)
+  × (j : ℕ)
+  × Least 0 c r ms v
+  × Least 1 c r ms a
+  × Least 2 c r ms j
+  × (i ≡ scaled r (opened v) (opened-pull a j) j)
+abbrev pub Leading : List line-Member → (n : ℕ) → input-Input → Type 0
+Leading ms n r =
+  (1 < lines ms)
+  × Picked ms (some-jerky ms) n
+  × ((m : line-Member)
+  × (get_elem? ms n ≡ Some m)
+  × (r ≡ m.input))
+abbrev pub Aims : List line-Member → line-Aim → Type 0
+Aims ms a =
+  Leading ms a.n a.own
+  × Tells ms a.own a.c
+  × Limited ms a.c a.own a.asked
+  × O.Out a.asked
+abbrev pub Inside : List line-Member → input-Input → Type 0
+Inside ms r =
+  (c : ℕ)
+  × (i : input-Input)
+  × Tells ms r c
+  × Limited ms c r i
+  × (¬ (O.Out i))
+abbrev pub Unlined : List line-Member → ℕ → Type 0
+Unlined ms n =
+  (k : ℕ)
+  × (r : input-Input)
+  × Leading ms k r
+  × ((o : ℕ)
+  × Out-at ms o)
+  × (Untold ms r n
+  ⊎ (Out-at ms n
+  × Inside ms r))
+abbrev pub Unaimed : List line-Member → Type 0
+Unaimed ms =
+  (lines ms ≤ 1)
+  ⊎ (((n : ℕ) → ¬ (Out-at ms n))
+  × ((k : ℕ)
+  × (r : input-Input)
+  × Leading ms k r
+  × (((n : ℕ)
+  × Untold ms r n)
+  ⊎ Inside ms r)))
+abbrev pub Aimed : List line-Member → Result (Option line-Aim) ℕ → Type 0
+Aimed ms (Ok (Some a)) =
+  Aims ms a
+Aimed ms (Ok None) =
+  Unaimed ms
+Aimed ms (Err n) =
+  Unlined ms n
+abbrev pub Drawn : List line-Member → line-Drawn → Type 1
+Drawn ms d =
+  Lift { 0, 1 } (Aims ms d.aim)
+  × O.Returned d.aim.asked (Ok (d.lead, d.state))
+  × Lift { 0, 1 } (O.Returning d.aim.asked (Ok (d.lead, d.state)))
+abbrev pub Undrawn : List line-Member → joints-Error → ℕ → Type 1
+Undrawn ms e n =
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } ((e ≡ Line)
+  × Unlined ms n)) ((a : line-Aim)
+  × (x : input-Error)
+  × Lift { 0, 1 } (Aims ms a
+  × (e ≡ passed-on x)
+  × (n ≡ a.n))
+  × O.Returned a.asked (Err x))
+abbrev pub Drawing : List line-Member → Result (Option line-Drawn) (joints-Error
+  × ℕ) → Type 1
+Drawing ms (Ok (Some d)) =
+  Drawn ms d
+Drawing ms (Ok None) =
+  Lift { 0, 1 } (Unaimed ms)
+Drawing ms (Err f) =
+  Undrawn ms f.0 f.1
+abbrev pub Above : ℚ → Type 0
+Above x =
+  𝟘 ≺ x
+abbrev pub Shifted : (y n d : ℕ) → Option ℕ → Type 0
+Shifted y n d w =
+  Rounded (value d) (value y ⊠ value n) w
+abbrev pub turned : ℕ → ℕ → ℕ
+turned n down =
+  cond (ltb n 9223372036854775808) down (cond (eqb down 0) 1 0)
+abbrev pub follower : line-Drawn → input-Input → (n rate a0 : ℕ) → parts-Lead
+follower d i n rate a0 =
+  record { kind =
+  d.lead.kind; down =
+  turned n d.lead.down; p0 =
+  to_bits i.current.p; v0 =
+  to_bits i.current.v; a0 =
+  cond (eqb d.lead.kind 1) (cond (jerky i) (to_bits i.current.a) a0) 0; rate =
+  cond (eqb rate 0) 1 rate; d1 =
+  d.lead.d1; d2 =
+  d.lead.d2;
+}
+abbrev pub Shares : line-Drawn → input-Input → (rate a0 v a : ℕ) → Type 0
+Shares d i rate a0 v a =
+  let n =
+  num d.aim.c d.aim.own i in
+  let m =
+  den d.aim.c d.aim.own i in
+  Shifted d.lead.rate (bare n) m (Some rate)
+  × Shifted d.lead.a0 n m (Some a0)
+  × Shifted (to_bits d.state.v) n m (Some v)
+  × Shifted (to_bits d.state.a) n m (Some a)
+abbrev pub Follows : line-Drawn → input-Input → parts-Lead → input-State → Type 0
+Follows d i l s =
+  (rate : ℕ)
+  × (a0 : ℕ)
+  × (v : ℕ)
+  × (a : ℕ)
+  × Shares d i rate a0 v a
+  × (l ≡ follower d i (num d.aim.c d.aim.own i) rate a0)
+  × O.Along (O.stood i) l v a (Some s)
+  × O.Carried i l (Some s)
+abbrev pub Unfollowed : line-Drawn → input-Input → Type 0
+Unfollowed d i =
+  ((y : ℕ)
+  × (n : ℕ)
+  × Shifted y n (den d.aim.c d.aim.own i) None
+  × ((y ≡ d.lead.rate)
+  ⊎ ((y ≡ d.lead.a0)
+  ⊎ ((y ≡ to_bits d.state.v)
+  ⊎ (y ≡ to_bits d.state.a)))))
+  ⊎ ((rate : ℕ)
+  × (a0 : ℕ)
+  × (v : ℕ)
+  × (a : ℕ)
+  × Shares d i rate a0 v a
+  × O.Along (O.stood i) (follower d i (num d.aim.c d.aim.own i) rate a0) v a None)
+abbrev pub Followed : line-Drawn → input-Input → Option (parts-Lead
+  × input-State) → Type 0
+Followed d i (Some r) =
+  Follows d i r.0 r.1
+Followed d i None =
+  Unfollowed d i
 
 == rattle/outside_joints/specs/Clock.antt
 from RattleFloats.Ieee use Float
@@ -340,32 +598,32 @@ pub mod Lemmas
 pub mod Clock
 pub mod Jerk
 pub mod Timing
+pub mod Aligned
+pub mod Meet
 pub mod Span
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, false,
-  length, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
-from Rattle.any_joints.specs use JointV, MotionV
+  length, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.group_motion.specs use Asked, Unasked, Valid, Written, lines
-pub from Rattle.group_motion.specs use counted
-from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest, line-Member
+from Rattle.group_motion.specs use Proper, Referred, inputs, lines, others, woven
+from Rattle.group_motion.types use group-Pace, Fastest, line-Fault, line-Member, line-Reference
 use Rattle.joint_modes.specs as J
 use Rattle.joint_modes.specs.Clock as C
 from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, joints-Mode, joints-Plan,
-  motion-Motion, IfNecessary, Independent, InvalidInput, Line, Off, Own, Shared, SpeedLimit, LimitRange, Time,
-  TrajectoryDuration, Line as NoLine
-from Rattle.late_durations.specs use Arrives
+  motion-Motion, IfNecessary, Independent, InvalidInput, Line, Off, Own, Shared, SpeedLimit, Time, Line as
+  NoLine
 pub from Rattle.late_durations.specs use Moves, Zip, last
-from Rattle.late_durations.types use plan-Error, plan-Late, InvalidInput as Unfit, TrajectoryDuration as Long
-from Rattle.motion.specs use Finite, Fit-target, Toward, Wellformed, overflow, value, Size, mag
+from Rattle.motion.specs use Fit-target, value, Size
 use Rattle.motion.specs as M
 pub from Rattle.motion.specs use moment
 from Rattle.motion.types use input-Error, input-Input, input-State, sample-Trajectory, InvalidInput as Refused
   , TrajectoryDuration as Longer
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead, parts-Motion
-from Rattle.outside_joints.types use joints-Plan as Whole, motion-Motion as Move
+from Rattle.outside_joints.specs.Aligned use Aims, Drawing, Follows, Unaimed, Unfollowed, Unlined
+from Rattle.outside_joints.specs.Meet use Met
+from Rattle.outside_joints.types use joints-Plan as Whole, line-Aim, line-Drawn, motion-Motion as Move
 pub from Rattle.shared_motion.specs use Read
 use Rattle.shared_motion.specs as S
 from Rattle.shared_motion.types use sample-Shared
@@ -520,12 +778,23 @@ abbrev pub Strays : joints-Joint → Type 0
 Strays j =
   (not-off j.mode ≡ true)
   × O.Out j.input
-abbrev pub Some-strays : List joints-Joint → Type 0
-Some-strays js =
+abbrev pub One-strays : List joints-Joint → Type 0
+One-strays js =
   (n : ℕ)
   × (j : joints-Joint)
   × (get_elem? js n ≡ Some j)
   × Strays j
+abbrev pub Some-strays : List joints-Joint → Type 0
+Some-strays js =
+  One-strays js
+  ⊎ ((a : line-Aim)
+  × Aims (J.crowd js) a)
+abbrev pub None-strays : List joints-Joint → Type 0
+None-strays js =
+  (¬ (One-strays js))
+  × (Unaimed (J.crowd js)
+  ⊎ ((n : ℕ)
+  × Unlined (J.crowd js) n))
 abbrev pub from-state : joints-Joint → input-State → joints-Joint
 from-state j s =
   record { mode =
@@ -544,20 +813,60 @@ Readied j (Ok r) =
 Readied j (Err e) =
   Lift { 0, 1 } (Strays j)
   × O.Returned j.input (Err e)
-abbrev pub Readies : List joints-Joint → List joints-Joint → List parts-Lead → Type 1
-Readies [] [] [] =
+abbrev pub lined : joints-Joint → Bool
+lined j =
+  J.grouped j && J.on-line j
+abbrev pub Started-on : line-Drawn → joints-Joint → Result (joints-Joint
+  × parts-Lead) joints-Error → Type 0
+Started-on d j (Ok r) =
+  (s : input-State)
+  × Follows d j.input r.1 s
+  × (r.0 ≡ from-state j s)
+Started-on d j (Err e) =
+  (e ≡ NoLine)
+  × Unfollowed d j.input
+abbrev pub Started-off : joints-Joint → Result (joints-Joint
+  × parts-Lead) joints-Error → Type 1
+Started-off j (Ok r) =
+  Readied j (Ok r)
+Started-off j (Err e) =
+  (x : input-Error)
+  × Readied j (Err x)
+  × Lift { 0, 1 } (e ≡ J.passed-on x)
+abbrev pub Started : Option line-Drawn → joints-Joint → Result (joints-Joint
+  × parts-Lead) joints-Error → Type 1
+Started None j r =
+  Started-off j r
+Started (Some d) j r =
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } ((lined j ≡ true)
+  × Started-on d j r)) (Lift { 0, 1 } (lined j ≡ false)
+  × Started-off j r)
+abbrev pub Starts : Option line-Drawn → List joints-Joint → List joints-Joint → List parts-Lead → Type 1
+Starts o [] [] [] =
   Lift ⊤
-Readies [] [] (l ∷ ls) =
+Starts o [] [] (l ∷ ls) =
   Lift ⊥
-Readies [] (r ∷ rs) ls =
+Starts o [] (r ∷ rs) ls =
   Lift ⊥
-Readies (j ∷ js) [] ls =
+Starts o (j ∷ js) [] ls =
   Lift ⊥
-Readies (j ∷ js) (r ∷ rs) [] =
+Starts o (j ∷ js) (r ∷ rs) [] =
   Lift ⊥
-Readies (j ∷ js) (r ∷ rs) (l ∷ ls) =
-  Readied j (Ok (r, l))
-  × Readies js rs ls
+Starts o (j ∷ js) (r ∷ rs) (l ∷ ls) =
+  Started o j (Ok (r, l))
+  × Starts o js rs ls
+abbrev pub Readies : List joints-Joint → List joints-Joint → List parts-Lead → Type 1
+Readies js rs ls =
+  (o : Option line-Drawn)
+  × Drawing (J.crowd js) (Ok o)
+  × Starts o js rs ls
+abbrev pub Unready : List joints-Joint → ℕ → joints-Joint → joints-Error → Type 1
+Unready js n j e =
+  ◌⊎◌ { 1, 1 } ((k : ℕ)
+  × Lift { 0, 1 } (J.Place js k n)
+  × Drawing (J.crowd js) (Err (e, k))) ((o : Option line-Drawn)
+  × Drawing (J.crowd js) (Ok o)
+  × Started o j (Err e))
 abbrev pub All-readied : List joints-Joint → Result (List joints-Joint
   × List parts-Lead) joints-Fault → Type 1
 All-readied js (Ok r) =
@@ -565,11 +874,11 @@ All-readied js (Ok r) =
 All-readied js (Err f) =
   (n : ℕ)
   × (j : joints-Joint)
-  × (e : input-Error)
+  × (e : joints-Error)
   × (get_elem? js n ≡ Some j)
-  × Readied j (Err e)
+  × Unready js n j e
   × (f ≡ record { error =
-  J.passed-on e; joint =
+  e; joint =
   Some n })
 abbrev pub late : List joints-Joint → List parts-Lead → Bool
 late [] ls =
@@ -578,129 +887,128 @@ late (j ∷ js) [] =
   false
 late (j ∷ js) (l ∷ ls) =
   cond (J.grouped j && cond (eqb l.kind 0) false true) true (late js ls)
-abbrev pub Asks : joints-Joint → parts-Lead → plan-Late → Type 0
-Asks j l q =
-  Asked j.input q.joint
-  × Valid q.joint
-  × (q.d1 ≡ l.d1)
-  × (q.d2 ≡ l.d2)
-abbrev pub All-ask : List joints-Joint → List parts-Lead → List plan-Late → Type 0
-All-ask [] ls qs =
-  qs ≡ []
-All-ask (j ∷ js) [] qs =
-  ⊥
-All-ask (j ∷ js) (l ∷ ls) qs =
-  cond (J.grouped j) ((q : plan-Late)
-  × (rest : List plan-Late)
-  × (qs ≡ q ∷ rest)
-  × Asks j l q
-  × All-ask js ls rest) (All-ask js ls qs)
-abbrev pub Unasked-at : List joints-Joint → ℕ → Type 0
-Unasked-at js n =
-  (j : joints-Joint)
-  × (get_elem? js n ≡ Some j)
-  × (J.grouped j ≡ true)
-  × Unasked j.input
-abbrev pub Questions : List joints-Joint → List parts-Lead → Result (List plan-Late) ℕ → Type 0
-Questions js ls (Ok qs) =
-  All-ask js ls qs
-Questions js ls (Err n) =
-  Unasked-at js n
-abbrev pub Askeds : List line-Member → List plan-Late → Type 0
-Askeds [] [] =
-  ⊤
-Askeds [] (q ∷ qs) =
-  ⊥
-Askeds (m ∷ ms) [] =
-  ⊥
-Askeds (m ∷ ms) (q ∷ qs) =
-  (Asked m.input q.joint
-  × Valid q.joint)
-  × Askeds ms qs
-abbrev pub Writes : List line-Member → List plan-Late → List (ℕ
-  × MotionV) → List sample-Shared → Type 0
-Writes [] qs ps gs =
-  gs ≡ []
-Writes (m ∷ ms) [] ps gs =
-  ⊥
-Writes (m ∷ ms) (q ∷ qs) [] gs =
-  ⊥
-Writes (m ∷ ms) (q ∷ qs) (p ∷ ps) [] =
-  ⊥
-Writes (m ∷ ms) (q ∷ qs) (p ∷ ps) (g ∷ gs) =
-  ((p.0 ≤ last)
-  × Written m.input p.0 q.joint p.1 g)
-  × Writes ms qs ps gs
-abbrev pub grid : group-Pace → Option ℕ
-grid Fastest =
-  None
-grid (AtLeast m) =
-  None
-grid (Cycles x) =
-  Some (to_bits x.0)
-abbrev pub least : group-Pace → ℕ
-least Fastest =
-  0
-least (AtLeast m) =
-  to_bits m
-least (Cycles x) =
-  to_bits x.1
-abbrev pub Extended-at : List joints-Joint → ℕ → Type 0
-Extended-at js n =
-  (j : joints-Joint)
-  × (get_elem? js n ≡ Some j)
-  × (J.grouped j ≡ true)
-  × (M.extended j.input ≡ true)
-abbrev pub First-extended : List joints-Joint → Option ℕ → Type 0
-First-extended js None =
-  (n : ℕ) → ¬ (Extended-at js n)
-First-extended js (Some n) =
-  Extended-at js n
-  × ((i : ℕ) → i < n → ¬ (Extended-at js i))
-abbrev pub Met : List joints-Joint → List parts-Lead → group-Pace → ℕ → List motion-Motion → Type 1
-Met js ls pace n ms =
-  (own : List motion-Motion)
-  × (qs : List plan-Late)
-  × (k : ℕ)
-  × (t : ℕ)
-  × (ps : List (ℕ
-  × MotionV))
+abbrev pub led-by : List joints-Joint → List parts-Lead → List parts-Lead
+led-by [] ls =
+  []
+led-by (j ∷ js) [] =
+  []
+led-by (j ∷ js) (l ∷ ls) =
+  cond (J.grouped j) [l] [] ++ led-by js ls
+abbrev pub other-leads : List line-Member → List parts-Lead → List parts-Lead
+other-leads [] ls =
+  []
+other-leads (m ∷ ms) [] =
+  []
+other-leads (m ∷ ms) (l ∷ ls) =
+  cond m.line [] [l] ++ other-leads ms ls
+abbrev pub Split-at : List line-Member → List parts-Lead → parts-Lead → ℕ → Type 0
+Split-at ms ls l k =
+  (m : line-Member)
+  × (b : parts-Lead)
+  × (get_elem? ms k ≡ Some m)
+  × (get_elem? ls k ≡ Some b)
+  × (m.line ≡ true)
+  × (¬ ((b.d1 ≡ l.d1)
+  × (b.d2 ≡ l.d2)))
+abbrev pub First-split : List line-Member → List parts-Lead → parts-Lead → Option ℕ → Type 0
+First-split ms ls l None =
+  (k : ℕ) → ¬ (Split-at ms ls l k)
+First-split ms ls l (Some k) =
+  Split-at ms ls l k
+abbrev pub Met-off : List joints-Joint → List parts-Lead → group-Pace → List motion-Motion → ℕ → List
+  motion-Motion → Type 1
+Met-off js ls pace own n ms =
+  (gs : List sample-Shared)
+  × Lift { 0, 1 } (lines (J.crowd js) ≤ 1)
+  × Met (inputs (J.crowd js)) (led-by js ls) pace (Ok (n, gs))
+  × Lift { 0, 1 } (ms ≡ J.dealt js own (J.shares gs))
+abbrev pub Met-on : List joints-Joint → List parts-Lead → group-Pace → List motion-Motion → ℕ → List
+  motion-Motion → Type 1
+Met-on js ls pace own n ms =
+  let crowd =
+  J.crowd js in
+  let leads =
+  led-by js ls in
+  (r : line-Reference)
+  × (l : parts-Lead)
+  × (g : sample-Shared)
   × (gs : List sample-Shared)
+  × Referred crowd (Ok r)
+  × Lift { 0, 1 } ((get_elem? leads r.n ≡ Some l)
+  × First-split crowd leads l None)
+  × Met (r.asked ∷ others crowd) (l ∷ other-leads crowd leads) pace (Ok (n, g ∷ gs))
+  × Lift { 0, 1 } (ms ≡ J.dealt js own (J.shares (woven r.c r.own g crowd gs)))
+abbrev pub Both-met : List joints-Joint → List parts-Lead → group-Pace → ℕ → List motion-Motion → Type 1
+Both-met js ls pace n ms =
+  (own : List motion-Motion)
   × J.Alones js own
-  × Lift { 0, 1 } ((lines (J.crowd js) ≤ 1)
-  × First-extended js None)
-  × Lift { 0, 1 } (All-ask js ls qs)
-  × Arrives (grid pace) qs (least pace) (Ok (k, t, ps))
-  × Lift { 0, 1 } (Writes (J.crowd js) qs ps gs
-  × (n ≡ counted pace k)
-  × (ms ≡ J.dealt js own (J.shares gs)))
-abbrev pub unmet : plan-Error → joints-Error
-unmet Unfit =
-  InvalidInput
-unmet Long =
-  TrajectoryDuration
+  × ◌⊎◌ { 1, 1 } (Met-off js ls pace own n ms) (Met-on js ls pace own n ms)
+abbrev pub Placed : List joints-Joint → Option ℕ → Option ℕ → Type 0
+Placed js None None =
+  ⊤
+Placed js None (Some n) =
+  ⊥
+Placed js (Some k) None =
+  ⊥
+Placed js (Some k) (Some n) =
+  J.Place js k n
+abbrev pub Named : List joints-Joint → line-Fault → joints-Fault → Type 0
+Named js g f =
+  (f.error ≡ J.no-group (J.boundless-at js f.joint) g.error)
+  × Placed js g.joint f.joint
+abbrev pub Unmet : List joints-Joint → List parts-Lead → group-Pace → line-Fault → Type 1
+Unmet js ls pace g =
+  let crowd =
+  J.crowd js in
+  let leads =
+  led-by js ls in
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (lines crowd ≤ 1)
+  × Met (inputs crowd) leads pace (Err g)) (◌⊎◌ { 1, 1 } (Referred crowd (Err g)) ((r : line-Reference)
+  × (l : parts-Lead)
+  × (x : line-Fault)
+  × Referred crowd (Ok r)
+  × Lift { 0, 1 } ((get_elem? leads r.n ≡ Some l)
+  × First-split crowd leads l None
+  × (g ≡ record { error =
+  x.error; joint =
+  None }))
+  × Met (r.asked ∷ others crowd) (l ∷ other-leads crowd leads) pace (Err x)))
+abbrev pub Split : List joints-Joint → List parts-Lead → ℕ → Type 0
+Split js ls n =
+  (j : joints-Joint)
+  × (get_elem? js n ≡ Some j)
+  × (k : ℕ)
+  × J.Place js k n
+  × ((l : parts-Lead)
+  × (i : ℕ)
+  × (get_elem? (led-by js ls) i ≡ Some l)
+  × Split-at (J.crowd js) (led-by js ls) l k)
 abbrev pub Meets : List joints-Joint → List parts-Lead → group-Pace → Result (ℕ
   × List motion-Motion) joints-Fault → Type 1
 Meets js ls pace (Ok r) =
-  Met js ls pace r.0 r.1
+  Both-met js ls pace r.0 r.1
 Meets js ls pace (Err f) =
-  ◌⊎◌ { 1, 1 } (J.EachAlone js (Err f)) (◌⊎◌ { 1, 1 } (Lift { 0, 1 } ((1 < lines (J.crowd js))
-  × (f ≡ record { error =
-  NoLine; joint =
-  None }))) (◌⊎◌ { 1, 1 } (Lift { 0, 1 } ((n : ℕ)
-  × First-extended js (Some n)
-  × (f ≡ record { error =
-  LimitRange; joint =
-  Some n }))) (◌⊎◌ { 1, 1 } (Lift { 0, 1 } ((n : ℕ)
-  × Unasked-at js n
+  ◌⊎◌ { 1, 1 } (J.EachAlone js (Err f)) (◌⊎◌ { 1, 1 } (Lift { 0, 1 } ((¬ (Proper pace))
   × (f ≡ record { error =
   InvalidInput; joint =
-  Some n }))) ((qs : List plan-Late)
-  × (e : plan-Error)
-  × Lift { 0, 1 } (All-ask js ls qs)
-  × Arrives (grid pace) qs (least pace) (Err e)
+  None }))) (◌⊎◌ { 1, 1 } (Lift { 1, 1 } ((n : ℕ)
+  × (((j : joints-Joint)
+  × (get_elem? js n ≡ Some j))
+  × ((g : line-Fault)
+  × Named js g f
+  × Unmet js ls pace g))
+  × (f ≡ record { error =
+  f.error; joint =
+  Some n }))) (◌⊎◌ { 1, 1 } (Lift { 0, 1 } ((n : ℕ)
+  × Split js ls n
+  × (f ≡ record { error =
+  NoLine; joint =
+  Some n }))) ((g : line-Fault)
+  × (g.joint ≡ None)
+  × Named js g f
+  × Unmet js ls pace g
   × Lift { 0, 1 } (f ≡ record { error =
-  unmet e; joint =
+  f.error; joint =
   None })))))
 abbrev pub waits : List joints-Joint → List parts-Lead → group-Pace → Bool
 waits js ls pace =
@@ -774,7 +1082,7 @@ Planned js pace (Ok p) =
   × J.Planned js pace (Err f))
   × Recovered js pace (Ok p))
 Planned js pace (Err f) =
-  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (¬ (Some-strays js))
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (None-strays js)
   × J.Planned js pace (Err f)) (Lift { 0, 1 } (Some-strays js)
   × ((g : joints-Fault)
   × J.Planned js pace (Err g))
@@ -830,6 +1138,272 @@ Kept-fastest js (Ok ms) =
   All-keep js ms
 Kept-fastest js (Err f) =
   ⊤
+
+== rattle/outside_joints/specs/Meet.antt
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], cond, length, true, ℕ, ⊤
+  , ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.any_joints.specs use F, JointV, last, MotionV, value
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use All-dated, Allows, Arrives as Arrives-in, Asked, Asks, Bound, First-unasked
+  , Floor, Freed, First-narrow, In-step, inert, Meets, Proper, Valid, Wide, Written
+from Rattle.group_motion.specs.Loose use either-way
+from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest, line-Error, line-Fault, InvalidInput,
+  Line, LimitRange, TrajectoryDuration
+from Rattle.late_durations.specs use Allowed, Arrives, At, exact, Inputs, Moves, Rest, Zip
+from Rattle.late_durations.types use plan-Error, plan-Late, InvalidInput as Unfit, TrajectoryDuration as Long
+from Rattle.motion.types use input-Input
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from reals.Dedekind use ℝ
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌
+abbrev pub late-one : JointV → parts-Lead → plan-Late
+late-one q l =
+  record { joint =
+  q; d1 =
+  l.d1; d2 =
+  l.d2 }
+abbrev pub lated : List JointV → List parts-Lead → List plan-Late
+lated [] ls =
+  []
+lated (q ∷ qs) [] =
+  []
+lated (q ∷ qs) (l ∷ ls) =
+  late-one q l ∷ lated qs ls
+abbrev pub Askeds : List input-Input → List plan-Late → Type 0
+Askeds [] [] =
+  ⊤
+Askeds [] (q ∷ qs) =
+  ⊥
+Askeds (i ∷ is) [] =
+  ⊥
+Askeds (i ∷ is) (q ∷ qs) =
+  (Asked i q.joint
+  × Valid q.joint)
+  × Askeds is qs
+abbrev pub Delayed-at : List input-Input → List parts-Lead → ℕ → Type 0
+Delayed-at is ls n =
+  (i : input-Input)
+  × (l : parts-Lead)
+  × (get_elem? is n ≡ Some i)
+  × (get_elem? ls n ≡ Some l)
+  × (inert i ≡ true)
+  × (¬ ((l.d1 ≡ 0)
+  × (l.d2 ≡ 0)))
+abbrev pub None-delayed : List input-Input → List parts-Lead → Type 0
+None-delayed is ls =
+  (n : ℕ) → ¬ (Delayed-at is ls n)
+abbrev pub First-delayed : List input-Input → List parts-Lead → Option ℕ → Type 0
+First-delayed is ls None =
+  None-delayed is ls
+First-delayed is ls (Some n) =
+  Delayed-at is ls n
+  × ((k : ℕ) → k < n → ¬ (Delayed-at is ls k))
+abbrev pub grid-of : group-Pace → Option ℕ
+grid-of Fastest =
+  None
+grid-of (AtLeast m) =
+  None
+grid-of (Cycles x) =
+  Some (to_bits x.0)
+abbrev pub least-of : group-Pace → ℕ
+least-of Fastest =
+  0
+least-of (AtLeast m) =
+  to_bits m
+least-of (Cycles x) =
+  to_bits x.1
+abbrev pub counting : group-Pace → ℕ → ℕ
+counting Fastest k =
+  0
+counting (AtLeast m) k =
+  0
+counting (Cycles c) k =
+  k
+abbrev pub Free-late : ℕ → ℝ → input-Input → JointV → parts-Lead → Type 1
+Free-late t T i q l =
+  either-way (inert i) (Meets T i) ((w : ℕ)
+  × Lift { 0, 1 } (Rest (O.begins l) t (Some w))
+  × Freed (F w) i q)
+abbrev pub Frees-late : ℕ → ℝ → List input-Input → List JointV → List parts-Lead → Type 1
+Frees-late t T [] qs ls =
+  Lift ⊤
+Frees-late t T (i ∷ is) [] ls =
+  Lift ⊥
+Frees-late t T (i ∷ is) (q ∷ qs) [] =
+  Lift ⊥
+Frees-late t T (i ∷ is) (q ∷ qs) (l ∷ ls) =
+  Free-late t T i q l
+  × Frees-late t T is qs ls
+abbrev pub Common : ℕ → List input-Input → List JointV → List parts-Lead → Type 1
+Common t is qs ls =
+  (T : ℝ)
+  × Lift { 0, 1 } (In-step t T)
+  × Frees-late t T is qs ls
+abbrev pub Earlier-none : group-Pace → ℕ → List input-Input → List JointV → List parts-Lead → Type 1
+Earlier-none pace k is qs ls =
+  (i t : ℕ) → i < k → value (least-of pace) ≼ exact (grid-of pace) i → At (grid-of pace) i t → ¬ (Common t is
+  qs ls)
+abbrev pub Never-common : group-Pace → List input-Input → List JointV → List parts-Lead → Type 1
+Never-common pace is qs ls =
+  (i t : ℕ) → Allowed (grid-of pace) i → value (least-of pace) ≼ exact (grid-of pace) i → At (grid-of pace) i t
+  → ¬ (Common t is qs ls)
+abbrev pub Writes : List input-Input → List plan-Late → List (ℕ
+  × MotionV) → List sample-Shared → Type 0
+Writes [] qs ps gs =
+  gs ≡ []
+Writes (i ∷ is) [] ps gs =
+  ⊥
+Writes (i ∷ is) (q ∷ qs) [] gs =
+  ⊥
+Writes (i ∷ is) (q ∷ qs) (p ∷ ps) [] =
+  ⊥
+Writes (i ∷ is) (q ∷ qs) (p ∷ ps) (g ∷ gs) =
+  ((p.0 ≤ last)
+  × Written i p.0 q.joint p.1 g)
+  × Writes is qs ps gs
+abbrev pub Punctual : List input-Input → List (ℕ
+  × MotionV) → Type 1
+Punctual is ps =
+  (n : ℕ) (i : input-Input) (p : ℕ
+  × MotionV) → get_elem? is n ≡ Some i → get_elem? ps n ≡ Some p → inert i ≡ true → Arrives-in p.0 i
+abbrev pub Kept : ℕ → List input-Input → List JointV → List parts-Lead → List plan-Late → Type 0
+Kept t [] qs ls ws =
+  ws ≡ []
+Kept t (i ∷ is) [] ls ws =
+  ⊥
+Kept t (i ∷ is) (q ∷ qs) [] ws =
+  ⊥
+Kept t (i ∷ is) (q ∷ qs) (l ∷ ls) ws =
+  (Wide t i q
+  × ((vs : List plan-Late)
+  × (ws ≡ late-one q l ∷ vs)
+  × Kept t is qs ls vs))
+  ⊎ ((¬ (Wide t i q))
+  × Kept t is qs ls ws)
+abbrev pub Ending : Option ℕ → Result (ℕ
+  × ℕ
+  × List (ℕ
+  × MotionV)) plan-Error → Type 0
+Ending (Some k) (Ok a) =
+  a.0 ≡ k
+Ending None (Err Long) =
+  ⊤
+Ending (Some k) (Err e) =
+  ⊥
+Ending None (Err Unfit) =
+  ⊥
+Ending None (Ok a) =
+  ⊥
+abbrev pub Forced : List plan-Late → Option ℕ → ℕ → Option ℕ → Type 1
+Forced ws g m k =
+  (r : Result (ℕ
+  × ℕ
+  × List (ℕ
+  × MotionV)) plan-Error)
+  × Arrives g ws m r
+  × Lift { 0, 1 } (Ending k r)
+abbrev pub Spare : List plan-Late → Option ℕ → ℕ → Option ℕ → Type 1
+Spare ws g m k =
+  (r : Result (ℕ
+  × ℕ
+  × List (ℕ
+  × MotionV)) plan-Error)
+  × Arrives g ws m r
+  × Lift { 0, 1 } (¬ (Ending k r))
+abbrev pub Passes : ℕ → Result (ℕ
+  × ℕ
+  × List (ℕ
+  × MotionV)) plan-Error → Type 0
+Passes t (Ok a) =
+  a.0 ≢ t
+Passes t (Err Long) =
+  ⊤
+Passes t (Err Unfit) =
+  ⊥
+abbrev pub Barred : List plan-Late → ℕ → Type 1
+Barred ws t =
+  (r : Result (ℕ
+  × ℕ
+  × List (ℕ
+  × MotionV)) plan-Error)
+  × Arrives None ws t r
+  × Lift { 0, 1 } (Passes t r)
+abbrev pub Unbarred : List plan-Late → ℕ → Type 1
+Unbarred ws t =
+  (r : Result (ℕ
+  × ℕ
+  × List (ℕ
+  × MotionV)) plan-Error)
+  × Arrives None ws t r
+  × Lift { 0, 1 } (¬ (Passes t r))
+abbrev pub Doubt : List input-Input → List JointV → List parts-Lead → group-Pace → ℕ → Type 1
+Doubt is qs ls pace t =
+  (ws : List plan-Late)
+  × Lift { 0, 1 } (Kept t is qs ls ws)
+  × ◌⊎◌ { 1, 1 } ((k : ℕ)
+  × (ps : List (ℕ
+  × MotionV))
+  × Arrives (grid-of pace) (lated qs ls) (least-of pace) (Ok (k, t, ps))
+  × Lift { 0, 1 } (¬ (Floor pace k t))
+  × Spare ws (grid-of pace) (least-of pace) (Some k)) (◌⊎◌ { 1, 1 } (Arrives (grid-of pace) (lated qs ls) (
+  least-of pace) (Err Long)
+  × Lift { 0, 1 } (t ≡ last)
+  × Spare ws (grid-of pace) (least-of pace) None) (Bound is (length is) t
+  × Lift { 0, 1 } ((k : ℕ)
+  × Allows pace k t)
+  × Unbarred ws t))
+abbrev pub Tight : List input-Input → List JointV → List parts-Lead → group-Pace → ℕ → Type 1
+Tight is qs ls pace n =
+  (t : ℕ)
+  × Lift { 0, 1 } (First-narrow t is qs n)
+  × Doubt is qs ls pace t
+abbrev pub Together : List input-Input → List parts-Lead → group-Pace → ℕ → List sample-Shared → Type 1
+Together is ls pace n gs =
+  (qs : List JointV)
+  × (k : ℕ)
+  × (t : ℕ)
+  × (ps : List (ℕ
+  × MotionV))
+  × Lift { 0, 1 } (Asks is qs
+  × (n ≡ counting pace k)
+  × At (grid-of pace) k t
+  × (value (least-of pace) ≼ exact (grid-of pace) k))
+  × Zip (Moves t) (lated qs ls) ps
+  × Lift { 0, 1 } (Writes is (lated qs ls) ps gs)
+  × Punctual is ps
+  × Earlier-none pace k is qs ls
+abbrev pub Refused : List input-Input → List parts-Lead → group-Pace → line-Error → Option ℕ → Type 1
+Refused is ls pace InvalidInput (Some n) =
+  Lift { 0, 1 } (First-unasked is n)
+Refused is ls pace InvalidInput None =
+  Lift { 0, 1 } ((¬ (Proper pace))
+  ⊎ ((qs : List JointV)
+  × Asks is qs
+  × ((¬ (Inputs (grid-of pace) (lated qs ls) (least-of pace)))
+  ⊎ ((t : ℕ)
+  × (¬ (Inputs None (lated qs ls) t))))))
+Refused is ls pace TrajectoryDuration None =
+  (qs : List JointV)
+  × Lift { 0, 1 } (Asks is qs)
+  × Never-common pace is qs ls
+Refused is ls pace TrajectoryDuration (Some n) =
+  Lift ⊥
+Refused is ls pace LimitRange (Some n) =
+  (qs : List JointV)
+  × Lift { 0, 1 } (Asks is qs)
+  × ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (First-delayed is ls (Some n))) (Tight is qs ls pace n)
+Refused is ls pace LimitRange None =
+  Lift ⊥
+Refused is ls pace Line n =
+  Lift ⊥
+abbrev pub Met : List input-Input → List parts-Lead → group-Pace → Result (ℕ
+  × List sample-Shared) line-Fault → Type 1
+Met is ls pace (Ok r) =
+  Together is ls pace r.0 r.1
+Met is ls pace (Err f) =
+  Refused is ls pace f.error f.joint
 
 == rattle/outside_joints/specs/Span.antt
 from RattleGenerated.Prelude use Err, List, Ok, Result, Some, [], length, ℕ, ◌<◌, ◌≡◌, ◌⊎◌
@@ -897,8 +1471,8 @@ from Rattle.joint_modes.specs use free
 from Rattle.joint_modes.specs.Timing use by-itself, single, Each as Each-within
 from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, motion-Motion as Main, Time,
   SpeedLimit
-from Rattle.outside_joints.specs use All-keep, All-slow, First-leaves, Gone, Keeps, Leaves-at, Planned,
-  Some-strays, Went, unled
+from Rattle.outside_joints.specs use All-keep, All-slow, First-leaves, Gone, Keeps, Leaves-at, None-strays,
+  Planned, Some-strays, Went, unled
 from Rattle.outside_joints.types use joints-Plan as Whole, motion-Motion as Move
 from native.List use get_elem?
 abbrev pub Timed : input-Input → group-Pace → Result Move joints-Error → Type 1
@@ -975,7 +1549,7 @@ Each js pace (Ok ms) =
 Each js pace (Err f) =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (free pace ≡ true)
   × Planned js pace (Err f)) (Lift { 0, 1 } (free pace ≡ false)
-  × ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (¬ (Some-strays js))
+  × ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (None-strays js)
   × Each-within js pace (Err f)) (Lift { 0, 1 } (Some-strays js)
   × ((g : joints-Fault)
   × Each-within js pace (Err g))
