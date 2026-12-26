@@ -8,6 +8,8 @@ from decimal import Decimal, localcontext, getcontext
 from fractions import Fraction as Q
 from math import isqrt, lcm
 
+from phases import integrate
+
 # Accepted ranges: limits in [L_LO, WIDE_L_HI), durations in [T_LO, T_HI].
 L_LO, WIDE_L_HI = Q(1e-6), Q(1e9)
 T_LO, T_HI = Q(1e-9), Q(7e3)
@@ -946,11 +948,7 @@ def pjgeneral_pace(case, fields, time):
 
 def pjgeneral_end(case, fields):
     """Where the row ends, exactly."""
-    x, speed, acc = Q(0), Q(case[1]), Q(case[2])
-    for t, slope in pjgeneral_phases(case, fields):
-        x += t*(speed + t*(acc/2 + t*slope/6))
-        speed += t*(acc + t*slope/2)
-        acc += slope*t
+    *_, (_, _, x, _, _, _) = integrate(pjgeneral_phases(case, fields), Q(0), Q(case[1]), Q(case[2]))
     return x
 
 
@@ -960,16 +958,12 @@ def pjgeneral_replay(case, fields):
     d, u, b, w, f, v, a, j = map(Q, case)
     speed = v * (1 + PJGENERAL_SLACK)
     x, vel, acc, time, fastest = Q(0), u, b, Q(0), abs(u)
-    for t, slope in pjgeneral_phases(case, fields):
+    for t, slope, x, vel, acc, turn in integrate(pjgeneral_phases(case, fields), x, vel, acc):
         require(t >= 0, "negative phase duration")
         require(abs(slope) <= j, "jerk over limit")
-        if slope and 0 < -acc/slope < t:
-            extreme = abs(vel - acc**2/(2*slope))
-            require(extreme <= speed, "velocity over limit inside phase")
-            fastest = max(fastest, extreme)
-        x += t*(vel + t*(acc/2 + t*slope/6))
-        vel += t*(acc + t*slope/2)
-        acc += slope*t
+        if turn is not None:
+            require(abs(turn) <= speed, "velocity over limit inside phase")
+            fastest = max(fastest, abs(turn))
         time += t
         require(abs(acc) <= a, "acceleration over limit")
         require(abs(vel) <= speed, "velocity over limit")

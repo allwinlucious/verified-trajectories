@@ -158,7 +158,9 @@ jobs:
           for name in brake position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state; do
             binary=rattle/bazel-bin/$name/${name}_cli
             [ "$name" != scurve ] || binary=rattle/bazel-bin/position/position_cli  # its rows `jerk`
-            python3 tests/cases.py "$name" -n 2000 > "build/$name.txt"
+            profiles=  # the switches and the 7000 s cap of `position`, and its requested durations, also at the margin
+            case "$name" in position | scurve) profiles=--profiles ;; esac
+            python3 tests/cases.py "$name" -n 2000 $profiles > "build/$name.txt"
             [ "$name" != brake ] || for extra in brake_slowing brake_during; do
               python3 tests/cases.py "$extra" -n 2000 >> "build/$name.txt"
             done
@@ -170,6 +172,17 @@ jobs:
           # No contract refuses a detour next to a jump of the least time: only this run does.
           python3 tests/test_general_jump_checker.py
           python3 tests/stress_direct.py rattle/bazel-bin/position_jerk_general/position_jerk_general_cli
+          # The 7000 s cap and the brake's headroom, which the cases above do not come near.
+          for name in velocity position_jerk brake; do
+            python3 tests/range_test.py range "$name" "rattle/bazel-bin/$name/${name}_cli" -n 2000 > "build/range_$name.log" ||
+              { cat "build/range_$name.log"; echo "::error::wrong answers from $name at its limits" >&2; exit 1; }
+          done
+          # Single rows on which a program once surprised. They are skipped where a program is not in build/bins.
+          mkdir -p build/bins
+          for name in velocity position position_jerk brake position_jerk_general; do
+            cp "rattle/bazel-bin/$name/${name}_cli" "build/bins/$name"
+          done
+          python3 tests/test_found_rows.py
 
       - name: Check the answers of fixed_duration_general and moving_axes_general with exact arithmetic
         shell: bash

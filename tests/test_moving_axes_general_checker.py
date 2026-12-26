@@ -71,6 +71,15 @@ class Checker(unittest.TestCase):
             self.assertFalse(right)
             self.assertIn(why, said)
 
+    def test_a_short_row_is_a_failure_also_next_to_the_counts(self):
+        for row in ("a", "a ok", "a ok 1", "a ok 1 x"):
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+                files = [Path(folder) / name for name in ("cases", "results", "exact")]
+                for file, text in zip(files, ("a movinggeneral 1 " + " ".join(map(repr, REST)), row, "a exact 1 0")):
+                    file.write_text(text + "\n")
+                self.assertFalse(check(*files), row)
+            self.assertIn("1 cases", said.getvalue())
+
     def test_wrong_programs_on_small_moves_under_large_limits(self):
         big = (9e8, 9e8, 9e8)
         small = (1e-5, 0.0, 0.0, 0.0, 0.0, *big)

@@ -9,11 +9,10 @@ step is cut until each piece is blocked at both of its ends in one direction.
 """
 import math
 import random
-import sys
-from collections import Counter
 from fractions import Fraction as Q
 
-from common import INVALID, rows
+import rowcheck
+from common import INVALID
 
 IMPOSSIBLE = "ErrorImpossible"
 LOW, HIGH = 1e-6, 1e9
@@ -161,35 +160,24 @@ def cases(n=3000, seed=1):
 
 # --- files ----------------------------------------------------------------------------------------------
 
+def read_case(words):
+    kind, *numbers = words
+    assert len(numbers) == {"level": 7, "ramp": 4}[kind], "bad case"
+    return kind, tuple(map(float, numbers))
+
+
+def check_row(case, tokens):
+    return f"{case[0]} {check_line(*case, tokens)}"
+
+
 def check(case_path, result_path):
-    expected = {}
-    for _, (case_id, kind, *numbers) in rows(case_path, skip_input_comments=True):
-        assert case_id not in expected and len(numbers) == {"level": 7, "ramp": 4}[kind], "bad case"
-        expected[case_id] = kind, tuple(map(float, numbers))
-    left, tally, failures = dict(expected), Counter(), []
-    for _, (case_id, *tokens) in rows(result_path):
-        case = left.pop(case_id, None)
-        try:
-            assert case is not None, "unknown or repeated case"
-            tally[f"{case[0]} {check_line(*case, tokens)}"] += 1
-        except (AssertionError, ValueError) as error:
-            failures.append(f"{case_id}: {error}")
-    failures += [f"{case_id}: no result" for case_id in left]
-    for status, count in sorted(tally.items()):
-        print(f"{status:24} {count}")
-    print(f"{len(expected)} cases, {len(failures)} failures")
-    for failure in failures[:20]:
-        print(failure)
-    return bool(expected) and not failures
+    return rowcheck.check(rowcheck.read_cases(case_path, read_case), result_path, check_row)
+
+
+def write_cases(*args):
+    for index, (kind, x) in enumerate(cases(*map(int, args))):
+        print(f"s{index} {kind} {' '.join(map(repr, x))}")
 
 
 if __name__ == "__main__":
-    if not __debug__:
-        sys.exit("run without -O: the checks are assertions")
-    if sys.argv[1:2] == ["cases"]:
-        for index, (kind, x) in enumerate(cases(*map(int, sys.argv[2:4]))):
-            print(f"s{index} {kind} {' '.join(map(repr, x))}")
-    elif len(sys.argv) == 4 and sys.argv[1] == "check":
-        sys.exit(0 if check(*sys.argv[2:]) else 1)
-    else:
-        sys.exit(__doc__)
+    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "check": (check, 2, 2)})

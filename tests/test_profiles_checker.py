@@ -11,8 +11,9 @@ import check as sync
 from check import (EPS, ETA, brake_motion, brake_result, check, check_optimal,
                    compare_position_jerk_time, compare_position_state_time,
                    compare_ramp_time, compare_velocity_state_time,
-                   position_jerk_result)
-from common import SYNC_BLOCKED_AXIS as BLOCKED, SYNC_REST_AXIS as REST
+                   check_velocity_file, position_jerk_result, position_result)
+from common import SYNC_BLOCKED_AXIS as BLOCKED, SYNC_REST_AXIS as REST, up
+from phases import integrate
 import check as check_profiles
 
 
@@ -26,6 +27,14 @@ VALID = {
     "position_jerk_state": ("0 pjstate 0 0 0 1 1 1", "0 ok 0 0 0 0 0 0 0 0 0"),
     "position_jerk_general": ("0 pjgeneral 0 0 0 0 0 1 1 1", "0 ok 1 0 0 0 0 0"),
 }
+
+
+class Phases(unittest.TestCase):
+    def test_whole_numbers_stay_exact(self):
+        (_, _, x, v, _, _), = integrate([(1, 1)], 0, 0, 0)
+        self.assertEqual((x, v), (Q(1, 6), Q(1, 2)))
+        (*_, turn), = integrate([(1, -3)], 0, 0, 1)
+        self.assertEqual(turn, Q(1, 6))
 
 
 class ProtocolChecker(unittest.TestCase):
@@ -73,6 +82,56 @@ class VelocityChecker(unittest.TestCase):
                    "wide": (False, 0., 0., 0., None, "ErrorTrajectoryDuration")}
         report, _ = check(cases, results)
         self.assertEqual(len(report.failed["errors: rejects exactly what the spec rejects"]), 2)
+
+
+class VelocityFiles(unittest.TestCase):
+    """The velocity checker on files, as CI runs it."""
+
+    def failed(self, cases, rows):
+        with tempfile.TemporaryDirectory() as work:
+            case_file, result_file = Path(work) / "cases", Path(work) / "results"
+            case_file.write_text(cases + "\n")
+            result_file.write_text(rows + "\n")
+            report, *_ = check_velocity_file(case_file, result_file, False)
+        return sorted(item.split(":")[0] for item, fails in report.failed.items() if fails)
+
+    def test_the_reported_end_velocity_is_recomputed(self):
+        case = "x fastest 0.1 0.3 1 -1 0"
+        t = 0.3 - 0.1
+        self.assertEqual(self.failed(case, f"x ok {t!r} 1 {0.1 + t!r}"), [])
+        for end in (up(0.1 + t), 0):
+            with self.assertRaisesRegex(ValueError, "incorrect reported endpoint"):
+                self.failed(case, f"x ok {t!r} 1 {end!r}")
+
+    def test_the_acceleration_of_an_empty_profile_is_within_the_limits(self):
+        self.assertEqual(self.failed("x fastest 2 2 1 -3 0", "x ok 0 1 2"), [])
+        self.assertEqual(self.failed("x fastest 2 2 1 -3 0", "x ok 0 -3 2"), ["fastest 8"])  # which is for slowing down
+        self.assertEqual(self.failed("x fastest 2 2 1 -3 0", "x ok 0 1.5 2"), ["fastest 2", "fastest 8"])
+
+    def test_a_row_without_a_profile_holds_zeros(self):
+        for case, status in (("x with_duration 0 2 1 -1 1", "none"), ("x fastest 0 2 0 -1 0", "ErrorInvalidInput"),
+                             ("x fastest 0 7001 1 -1 0", "ErrorTrajectoryDuration")):
+            self.assertEqual(self.failed(case, f"x {status} 0 0 0"), [])
+            with self.assertRaisesRegex(ValueError, "nonzero number in a refusal"):
+                self.failed(case, f"x {status} 0 0 1")
+
+    def test_malformed_files(self):
+        case, row = "x fastest 0 1 1 -1 0", "x ok 1 1 1"
+        for cases, rows, error in ((case, f"{row}\n{row}", "duplicate result"),
+                                   (f"{case}\n{case}", row, "duplicate case"),
+                                   (case, f"{row}\ny ok 1 1 1", "unexpected result"), (case, f"{row} 1", "width"),
+                                   (case, "x ok 1 1 nan", "nonfinite"), (case, "x ok 1 1 0x1p0", "could not convert")):
+            with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, error):
+                self.failed(cases, rows)
+
+
+class PositionMargin(unittest.TestCase):
+    def test_a_distance_just_over_the_capacity_is_refused(self):
+        # C(2) = 1 for unit limits, so one unit above it there is no profile; the general margin allowed eight.
+        position_result((1., 1., 1., 2.), "ok", (2., 1., 1., 1., 0.))
+        position_result((up(1.), 1., 1., 2.), "none", (0.,) * 5)
+        with self.assertRaisesRegex(ValueError, "does not fit"):
+            position_result((up(1.), 1., 1., 2.), "ok", (2., 1., 1., 1., 0.))
 
 
 class VelocityStateChecker(unittest.TestCase):

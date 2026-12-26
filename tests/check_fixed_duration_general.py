@@ -16,14 +16,12 @@ durations start or stop. Which durations are possible is decided exactly. How fa
 bisection for the level of the duration, to a few hundred bits, so far below the margin of the spec.
 """
 import math
-import multiprocessing
-import os
 import random
-import sys
-from collections import Counter
 from fractions import Fraction as Q
 
-from common import INVALID, rows, sign
+import rowcheck
+from common import INVALID, sign
+from phases import integrate
 
 IMPOSSIBLE = "ErrorImpossible"
 L_LO, L_HI = 1e-6, 1e9
@@ -251,16 +249,11 @@ def follow(joint, t, parts, late):
     x, u, b = Q(0), v0, a0
     fast = (1 + SLACK) * v
     assert sum(length for _, length in parts) == Q(t), "not the duration"
-    for jerk, length in parts:
+    for length, _, x, next_u, end, turn in integrate(((length, jerk) for jerk, length in parts), x, u, b):
         assert length >= 0, "negative time"
-        end = b + jerk * length
         assert max(abs(b), abs(end)) <= a, "acceleration limit"
-        speeds = [u, u + b * length + jerk * length ** 2 / 2]
-        if b * end < 0:                                    # the speed turns inside the phase
-            speeds.append(u - b * b / (2 * jerk))
-        assert max(map(abs, speeds)) <= fast, "speed limit"
-        x += u * length + b * length ** 2 / 2 + jerk * length ** 3 / 6
-        u, b = speeds[1], end
+        assert max(abs(u), abs(next_u), abs(turn or 0)) <= fast, "speed limit"
+        u, b = next_u, end
     assert b == af, "end acceleration"
     assert abs(u - vf) <= late, "end speed"
     return x
@@ -480,47 +473,24 @@ def fixed_cases(n=6000, seed=1):
 
 # --- files ----------------------------------------------------------------------------------------------
 
+def read_case(words):
+    kind, *numbers = words
+    assert kind == "fixedgeneral" and len(numbers) == 9, "bad case"
+    return tuple(map(float, numbers))
+
+
 def read_cases(path):
-    out = {}
-    for _, (case_id, kind, *numbers) in rows(path, skip_input_comments=True):
-        assert kind == "fixedgeneral" and case_id not in out and len(numbers) == 9, "bad case"
-        out[case_id] = tuple(map(float, numbers))
-    return out
-
-
-def verdict(job):
-    """(status, None) for a right answer, (None, why) for a wrong one."""
-    case_id, case, tokens = job
-    try:
-        assert case is not None, "unknown or repeated case"
-        return check_line(case, tokens), None
-    except (AssertionError, ValueError) as error:
-        return None, f"{case_id}: {error}"
+    return rowcheck.read_cases(path, read_case)
 
 
 def check(case_path, result_path):
-    expected = read_cases(case_path)
-    left, jobs = dict(expected), []
-    for _, (case_id, *tokens) in rows(result_path):
-        jobs.append((case_id, left.pop(case_id, None), tokens))
-    with multiprocessing.Pool(min(4, os.cpu_count() or 1)) as pool:
-        verdicts = pool.map(verdict, jobs, chunksize=8)
-    failures = [why for _, why in verdicts if why] + [f"{case_id}: no result" for case_id in left]
-    for status, count in sorted(Counter(good for good, _ in verdicts if good).items()):
-        print(f"{status:24} {count}")
-    print(f"{len(expected)} cases, {len(failures)} failures")
-    for failure in failures[:20]:
-        print(failure)
-    return bool(expected) and not failures
+    return rowcheck.check(read_cases(case_path), result_path, check_line, processes=True)
+
+
+def write_cases(*args):
+    for index, item in enumerate(fixed_cases(*map(int, args))):
+        print(f"g{index} fixedgeneral {' '.join(map(repr, item))}")
 
 
 if __name__ == "__main__":
-    if not __debug__:
-        sys.exit("check_fixed_duration_general.py decides with assert: run it without -O")
-    if sys.argv[1:2] == ["cases"]:
-        for index, item in enumerate(fixed_cases(*map(int, sys.argv[2:4]))):
-            print(f"g{index} fixedgeneral {' '.join(map(repr, item))}")
-    elif len(sys.argv) == 4 and sys.argv[1] == "check":
-        sys.exit(0 if check(*sys.argv[2:]) else 1)
-    else:
-        sys.exit(__doc__)
+    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "check": (check, 2, 2)})

@@ -18,12 +18,12 @@ import math
 import random
 import struct
 import sys
-from collections import Counter
 from fractions import Fraction as Q
 from pathlib import Path
 
 import common
-from common import require, rows
+import rowcheck
+from common import require
 
 NAMES = ("row", "flip", "p0", "v0", "a0", "pf", "vf", "af", "j", "lim", "w0", "w1", "w2", "w3", "w4")
 INF = 0x7FF0000000000000
@@ -815,44 +815,33 @@ def write_cases(items, stream):
         stream.write(" ".join(map(str, [f"q{index}", kind, *fields])) + "\n")
 
 
+def read_case(words):
+    kind, *fields = words
+    if kind == "words":
+        require(len(fields) == 17, "bad case")
+        values = list(map(int, fields))
+        return kind, dict(zip(NAMES, values)), values[15], values[16]
+    require(kind == "plan" and len(fields) == 12, "bad case")
+    values = list(map(float, fields[1:]))
+    return kind, (fields[0], *values[:9]), word(values[9]), word(values[10])
+
+
 def read_cases(path):
-    out = {}
-    for _, (case_id, kind, *fields) in rows(path, skip_input_comments=True):
-        require(case_id not in out, "repeated case")
-        if kind == "words":
-            require(len(fields) == 17, "bad case")
-            values = list(map(int, fields))
-            out[case_id] = (kind, dict(zip(NAMES, values)), values[15], values[16])
-        else:
-            require(kind == "plan" and len(fields) == 12, "bad case")
-            values = list(map(float, fields[1:]))
-            out[case_id] = (kind, (fields[0], *values[:9]), word(values[9]), word(values[10]))
+    out = rowcheck.read_cases(path, read_case)
     require(bool(out), f"{path}: no cases")
     return out
 
 
+def check_row(case, tokens):
+    kinds = check_line(case, tokens)
+    # The detour would be right too, but then nothing here is asked next to a jump.
+    fixed = case[1] in [TURNS, ENDS, LONG, *(given for given, _ in JUMPS)]
+    require(not fixed or kinds[1].endswith(", jump"), "a fixed input next to a jump got the detour")
+    return tuple(f"{name:11} {kind:13}" for name, kind in zip(("extrema", "first time"), kinds))
+
+
 def check(case_path, result_path):
-    expected = read_cases(case_path)
-    tally, failures, seen = Counter(), [], set()
-    for _, (case_id, *tokens) in rows(result_path):
-        try:
-            require(case_id in expected and case_id not in seen, "unknown or repeated case")
-            seen.add(case_id)
-            kinds = check_line(expected[case_id], tokens)
-            for name, kind in zip(("extrema", "first time"), kinds):
-                tally[name, kind] += 1
-            # The detour would be right too, but then nothing here is asked next to a jump.
-            fixed = expected[case_id][1] in [TURNS, ENDS, LONG, *(given for given, _ in JUMPS)]
-            require(not fixed or kinds[1].endswith(", jump"), "a fixed input next to a jump got the detour")
-        except (ValueError, OverflowError) as error:
-            failures.append(f"{case_id}: {error}")
-    failures += [f"{case_id}: no result" for case_id in expected.keys() - seen]
-    for (name, kind), count in sorted(tally.items()):
-        print(f"{name:11} {kind:13} {count}")
-    print(f"{len(expected)} cases, {len(failures)} failures")
-    for failure in failures[:20]:
-        print(failure)
-    return not failures
+    return rowcheck.check(read_cases(case_path), result_path, check_row, width=25)
 
 
 def through_library(case_path, stream):
@@ -885,11 +874,6 @@ def through_library(case_path, stream):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["cases"]:
-        write_cases(cases(*map(int, sys.argv[2:3])), sys.stdout)
-    elif len(sys.argv) == 3 and sys.argv[1] == "library":
-        through_library(sys.argv[2], sys.stdout)
-    elif len(sys.argv) == 4 and sys.argv[1] == "check":
-        sys.exit(0 if check(*sys.argv[2:]) else 1)
-    else:
-        sys.exit(__doc__)
+    rowcheck.command(__doc__, {"cases": (lambda *n: write_cases(cases(*map(int, n)), sys.stdout), 0, 1),
+                               "library": (lambda path: through_library(path, sys.stdout), 1, 1),
+                               "check": (check, 2, 2)}, asserts=False)
