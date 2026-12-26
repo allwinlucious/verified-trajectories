@@ -43,8 +43,8 @@ needs a clause that gives the result as a function of the arguments, as `pick` h
 
 ## A count of steps (`src/counted.rt`)
 
-`pick` and `search` have the bodies of `ramps::motion::pick` and `ramps::motion::search`. `search` also returns how
-many numbers it tried. `python tests/search_probes.py compare` prints whether the texts still agree; it does not
+`pick` and `search` have the bodies of `ramps::motion::pick` and `ramps::motion::search`, without the counter of
+steps that the shipped search has. `search` also returns how many numbers it tried. `python tests/search_probes.py compare` prints whether the texts still agree; it does not
 fail when they differ, because the search of `ramps` may change.
 
 | Clause | What it says |

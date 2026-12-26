@@ -295,8 +295,8 @@ order of strength:
 
 **The pattern used the second, and only half of that is a theorem.** The solver crates were being changed on other
 branches, so the shipped search could not be made to count then. `counted::search` has the body
-of `ramps::motion::search`, and `counted::pick` the body of `ramps::motion::pick`; `python tests/search_probes.py compare`
-prints whether the texts still agree. Since 2026-12-25 the shipped search counts too (below). What is proved, about both:
+of `ramps::motion::search` without its counter of steps, and `counted::pick` the body of `ramps::motion::pick`;
+`python tests/search_probes.py compare` prints whether the texts still agree. Since 2026-12-25 the shipped search counts too (below). What is proved, about both:
 
 - the same `Bracket` clause as the shipped search (so the copy is as correct as the original);
 - `count`: the number returned equals `specs.probes` of the bracket, the guess, the first step and the word
