@@ -733,24 +733,32 @@ All joints start and end together, in one duration `T`. The answer is one of
 
     id ok n T (P m ROW ROW) × n  |  id ErrorInvalidInput 0  |  id ErrorTrajectoryDuration 0  |  id ErrorUndecided i T
 
-**If every joint has the same limit in both directions**, the answer is that of
-`movinggeneral n (D v0 a0 vf af v_max a_max J) × n` in [Several joints](#several-joints), with its guarantees and the
-same bytes. That is a clause of the contract: the program hands the joints to the same function.
+**If every joint has the same limit in both directions**, or there is no joint, the answer has the guarantees of
+`movinggeneral n (D v0 a0 vf af v_max a_max J) × n` in [Several joints](#several-joints): that is the clause of the
+contract for such a group. That it is also the same text, bit for bit, is no clause: those guarantees admit more
+than one answer within their tolerances. It holds because the program hands the joints to the same function, and a
+test compares the bytes of 222 groups.
 
 **Otherwise** a joint *has an exact motion* at a binary64 duration `T` if a motion of exactly `T` within its limits
 ends exactly on its target. With different limits that is: both directions of [the exact row](#the-exact-row) have a
 number at `T` for the target `D` itself, with no allowance. With equal limits it is the motion of
 [Several joints](#several-joints).
 
-1. **`ok n T …`:** every joint has at this `T` the answer `ok` of the request for one joint above (`fixeddirectional`,
-   and so `fixedgeneral` for a joint with equal limits), with all its guarantees, and the text is that answer. And
-   **no binary64 duration below `T` has an exact motion of every joint.**
+1. **`ok n T …`:** every joint has a motion that has, at this `T`, all the guarantees of an answer `ok` of the request
+   for one joint above (`fixeddirectional`, and so `fixedgeneral` for a joint with equal limits). And **no binary64
+   duration below `T` has an exact motion of every joint.**
 2. **`ErrorTrajectoryDuration`:** no binary64 duration up to `7000 s` has an exact motion of every joint.
 3. **`ErrorUndecided i T`:** no binary64 duration below `T` has an exact motion of every joint; at `T` every joint with
-   different limits has one, and every joint with equal limits is answered by the solver for one limit; and the
-   request for the joint `i`, counted from 0, has no motion for an answer at `T`. The group does not go on to a later
-   duration.
-4. **`ErrorInvalidInput`** exactly for no joint, or a joint that the request for one joint does not accept.
+   different limits has one, and every joint with equal limits is answered by the solver for one limit; and for the
+   joint `i`, counted from 0, the request for one joint at `T` admits an answer that is no motion. The group does
+   not go on to a later duration.
+4. **`ErrorInvalidInput`** exactly for a joint that the request for one joint does not accept.
+
+*Which answer of one joint.* The contract of the request for one joint admits more than one answer near the edge of
+its tolerances, and the clauses 1 and 3 are stated with it: the motion of a joint in 1 meets that contract, and in 3
+that contract admits an answer that is no motion. That the text of each joint is, byte for byte, what the request
+for one joint answers at `T`, and that this answer for the joint `i` in 3 is no motion, follows from the source,
+where the group calls that very function, and is tested on every answered group. It is not proved.
 
 **What these guarantees leave open, and why they are worded so.**
 
@@ -810,9 +818,11 @@ falls short between them.
 **What is proved.** In AnTT, for every request:
 
 * The contract `Together` in [specs/Lib.antt](../rattle/moving_axes_general/specs/Lib.antt): the clauses 1 to 4
-  above, with "has no exact motion" as `Still`: for a joint with equal limits no motion of the model of
+  above as they are worded there, with the contract of the request for one joint and not its text, and with "has no
+  exact motion" as `Still`: for a joint with equal limits no motion of the model of
   [Several joints](#several-joints), for one with different limits a direction whose number in the table
-  (`table_at`) is 0. And for joints that all have equal limits the contract `Moving` of the same joints.
+  (`table_at`) is 0. And for joints that all have equal limits, or no joint, the contract `Moving` of the same
+  joints, not its bytes.
 * `stays` in [lemmas/Stays.antt](../rattle/moving_axes_general/lemmas/Stays.antt): for all rational numbers of the
   table, if a direction is blocked in the same way at `S₁` and at `S₃`, the table has no number at any `S₂` between
   them. It is about the table that the program computes
@@ -832,7 +842,9 @@ falls short between them.
 4. *A bound on the number of moves.* The search ends; how many moves it takes is measured, not proved.
 5. *That `ErrorUndecided` never comes,* and that the answer of the joint is then `ErrorUndecided` and not
    `ErrorImpossible`, above.
-6. *The same for every real duration* that does not stand alone.
+6. *The bytes:* that the text of a joint is the text of the request for one joint, and that a group with equal
+   limits has the text of `movinggeneral`. Both follow from the source and are tested.
+7. *The same for every real duration* that does not stand alone.
 
 **Wrong programs that the proof refuses** are in
 [tests/attacks/fixed_duration_general](../tests/attacks/fixed_duration_general/src/sided.rt): one that starts its
@@ -847,10 +859,11 @@ of the table does not change. The checker finds all roots up to 7000 s with Stur
 each interval between them at one point, and each binary64 number next to a root by itself: no binary64 duration
 below the answer may have a number in both directions for every joint. It requires for each joint the bytes of the
 answer of the request for one joint at `T`, and for joints that all have equal limits the bytes of `movinggeneral`.
-Its cases have groups in which the first duration of one joint lies in a gap of another, joints whose duration
-stands alone, the same groups with the joints in another order and with every sign exchanged, groups that cannot
-arrive in 7000 s and inputs that are not valid: 974 groups, of which 850 are answered, 102 have no duration up to
-7000 s and 22 are not valid; 216 have equal limits throughout and the bytes of `movinggeneral`, and 374 are another
-order or the mirror image of a group and get its duration. No group of the tests is answered `ErrorUndecided`, so
-that answer is checked only on lines written by hand, in the tests of the checker. 3000 more random groups of one to
-four joints were run once for the time: 2.4 s together.
+Its cases have groups in which the first duration of one joint lies in a gap of another, a joint whose duration
+stands alone at a binary64 number (1 s) and one whose duration stands alone at `1/3 s`, which is none
+(`0.5 1 0 2.5 9 −1 10 −9 10 27`: alone it gets `0.8816000679579244`, and 2 s beside a joint that needs 2 s), the same
+groups with the joints in another order and with every sign exchanged, groups that cannot arrive in 7000 s and
+inputs that are not valid: 989 groups, of which 866 are answered, 101 have no duration up to 7000 s and 22 are not
+valid; 222 have equal limits throughout and the bytes of `movinggeneral`, and 389 are another order or the mirror
+image of a group and get its duration. No group of the tests is answered `ErrorUndecided`, so that answer is checked
+only on lines written by hand, in the tests of the checker.

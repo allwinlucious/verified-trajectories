@@ -1368,13 +1368,13 @@ With equal limits the answer has the contract of `fixed`.
 
 | Answer | Meaning |
 |---|---|
-| a duration and a motion for each joint | each motion is the answer of `directional` for that joint at `T`, with all that it promises; no binary64 duration below `T` has an exact motion of every joint |
+| a duration and a motion for each joint | each motion has all that `directional` promises of a motion for that joint at `T`; no binary64 duration below `T` has an exact motion of every joint |
 | `TooLong` | no binary64 duration up to 7000 s has an exact motion of every joint |
-| `NoRows`, with a joint and a duration `T` | no binary64 duration below `T` has an exact motion of every joint, and `directional` has no motion for the named joint at `T` |
-| `NotValid` | there is no joint, or `directional` does not accept one of them, and only then |
+| `NoRows`, with a joint and a duration `T` | no binary64 duration below `T` has an exact motion of every joint, and what `directional` promises admits an answer without a motion for the named joint at `T` |
+| `NotValid` | `directional` does not accept one of the joints, and only then |
 
-If every joint has equal limits in both directions, the answer is that of the solver for several joints with one limit, with what
-it promises and the same bits.
+If every joint has equal limits in both directions, or there is no joint, the answer has what the solver for several joints with
+one limit promises; with no joint that is its answer for an invalid input.
 
 The promise is about binary64 durations, because a possible duration of a joint can be a single number that is no binary64 number:
 such a duration is passed over, and the group takes the next one that all joints can do. No joint arrives before the others. The
@@ -1383,8 +1383,10 @@ too.
 
 - **Contract:** `moving_axes_general together` (`Together`, `Grouped`, `Idle`); that a joint is blocked between two durations at which
   it is blocked in the same way: `moving_axes_general` lemma `stays`.
-- **Tested, not proved:** that `NoRows` never comes, and that the answer of the named joint is then `Undecided`. No request of the
-  tests gets it.
+- **Tested, not proved:** that each motion is, bit for bit, the answer of `directional` for its joint at `T`, and that a group with
+  equal limits gets the bits of the solver with one limit: both follow from the source, which calls these functions, and the
+  promises admit more than one answer. That `NoRows` never comes, and that the answer of the named joint is then `Undecided`: no
+  request of the tests gets it.
 - **Not proved:** a bound on the work of a call. That it ends is proved.
 - **Not checked by a proof checker:** that "no exact motion" in the contract, which for different limits is the table of
   `directional` without a tolerance, is the statement that is proved in Lean about that table.

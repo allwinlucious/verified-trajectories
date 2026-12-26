@@ -9,7 +9,7 @@ import unittest
 
 import check_fixed_directional as single
 import check_moving_directional as checker
-from check_moving_directional import (FAR, GAP, LEVEL, SHORT, SOLO, STILL, TOO_LONG, UNDECIDED, Poly, Table, check_line,
+from check_moving_directional import (ALONE, FAR, GAP, LEVEL, SHORT, SOLO, STILL, TOO_LONG, UNDECIDED, Poly, Table, check_line,
                                       common, enclose, marks, program_text, sign_at, sturm)
 from check_position_jerk_directional import mirror, valid
 from common import INVALID
@@ -140,6 +140,20 @@ class TheTable(unittest.TestCase):
         self.assertGreater(Q(5 / 3), Q(5, 3))
         self.assertEqual(common([THIRD], 2.0, False), 5 / 3)
         self.assertIsNone(common([THIRD], 5 / 3, False))
+
+    def test_single_duration_that_is_no_binary64_number(self):
+        table = Table(ALONE)
+        third = Q(1, 3)
+        below = Q(math.nextafter(1 / 3, 0))
+        above = Q(math.nextafter(1 / 3, 1))
+        self.assertTrue(below < third < above)
+        self.assertTrue(table.moves(third))
+        self.assertFalse(table.moves(below))
+        self.assertFalse(table.moves(above))
+        self.assertEqual(common([ALONE], 1.0, False), 0.8816000679579244)
+        self.assertIsNone(common([ALONE], 0.8816000679579244, False))
+        self.assertEqual(common([ALONE, SHORT], 3.0, False), 2.0)
+        self.assertIsNone(common([ALONE, SHORT], 2.0, False))
 
     def test_the_table_of_the_one_joint_checker(self):
         # The row numbers of check_fixed_directional.py, which builds the rows with their square roots.
