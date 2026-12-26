@@ -777,7 +777,9 @@ def plan_joints(joints, min_duration=None, cycle=None):
 
     A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion. Then the group
     arrives together. Joints with "line" get back together and stay on their line, all with the same
-    `recovery`; if their states are not on one line, that is NoLine. A joint with v_max or a_max math.inf raises LimitRange, as in every group, only if it
+    `recovery`, in the least time under the limits that hold for all (if these have no a_max, or a low v_max, the least with accelerations up to
+    2 sqrt(j_max v_max)). Until then a joint without a j_max has the acceleration of the joint that leads times its ratio, which can pass
+    its own a_max, also if it starts within its limits. If their states are not on one line, that is NoLine. A joint with v_max or a_max math.inf raises LimitRange, as in every group, only if it
     might need 1e9 or more to be faster. `min_duration` and `cycle` are about the whole motion, the way back included.
 
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not

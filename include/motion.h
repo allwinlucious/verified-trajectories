@@ -327,7 +327,9 @@ uint32_t motion_shortest_times(const motion_axes *MOTION_RESTRICT input, motion_
  * in motion_plan, also with the smaller acceleration limit that a low speed limit needs there. Then the group arrives together, in the least common time that is left to all of them: "Several joints" in
  * spec/start-outside.md says what is least. min_duration and cycle are about the whole motion, the way back included.
  * Several joints on a line get back together and stay on it: all with the same recovery, in the least time under the limits that hold for all
- * of them. Their states have to be on one line, as for a start within the limits, or the call is refused with MOTION_NO_LINE and the
+ * of them. (If these have an a_max of INFINITY, or a low v_max, it is the least with accelerations up to 2 sqrt(j_max v_max), as for one joint.) One of them
+ * leads, and the others move at their ratios to it. So until motion_recovery ends, a joint with a j_max of INFINITY has the acceleration of the one that leads times
+ * its ratio, which can pass its own a_max, also if it starts within its limits. Their states have to be on one line, as for a start within the limits, or the call is refused with MOTION_NO_LINE and the
  * joint is named. If the group waits for a way back, a joint of it with a v_max or an a_max of INFINITY is refused with MOTION_LIMIT_RANGE,
  * as in every group, only where it might need 1e9 or more to be faster. */
 #define MOTION_TIME 0 /* arrives together with the group, in the least time in which all can */

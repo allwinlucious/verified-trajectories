@@ -131,8 +131,8 @@ pub mod together;
 
 == rattle/outside_joints/src/line.rt
 #![dialect(Rattle)]
-use group_motion::line::{ Member, bare, den, eligible, jerky, leads, least, num, opened, opened_pull, scaled,
-  second, stray };
+use group_motion::line::{ Member, bare, den, eligible, jerky, leads, least, num, opened, opened_pull, part,
+  scaled, second, stray };
 use joint_modes::joints::{ Error, passed_on };
 use motion::input::{ Input, State };
 use motion::sample::rounded;
@@ -142,7 +142,7 @@ use outside::plan::{ back, outside };
 use ramps::nat::{ decode, times };
 ghost
   { from Rattle.outside_joints.specs.Aligned use Above, Aimed, Drawing, Followed, First-out as First_out, Out-at as
-  Out_at, Picked, Shifted, follower }
+  Out_at, Picked, Shifted, Tells, Untold, follower }
   ;
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.group_motion.specs use some-jerky as some_jerky, leads as can_lead, Second };
@@ -274,8 +274,8 @@ from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, cond, eqb, ltb, true, ℕ
   , ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.group_motion.specs use AllOn, Least, OnLine, bare, den, jerky, leads, lines, num, opened,
-  opened-pull, scaled, some-jerky
+from Rattle.group_motion.specs use AllOn, Least, Off-at, bare, den, jerky, leads, lines, num, opened,
+  opened-pull, part, scaled, some-jerky
 from Rattle.group_motion.types use line-Member
 from Rattle.joint_modes.specs use passed-on
 from Rattle.joint_modes.types use joints-Error, Line
@@ -304,9 +304,32 @@ Picked ms some n =
   × (leads some m ≡ true)
   × (O.Out m.input
   ⊎ ((i : ℕ) (x : line-Member) → get_elem? ms i ≡ Some x → leads some x ≡ true → ¬ (O.Out x.input)))
-abbrev pub told : input-Input → ℕ
-told r =
-  cond (eqb (bare (to_bits r.current.v)) 0) 3 0
+abbrev pub Skipped : List line-Member → input-Input → ℕ → Type 0
+Skipped ms r c =
+  (bare (part c r) ≡ 0)
+  ⊎ ((n : ℕ)
+  × Off-at ms c r n)
+abbrev pub Tells : List line-Member → input-Input → ℕ → Type 0
+Tells ms r c =
+  ((bare (part c r) ≢ 0)
+  ⊎ (c ≡ 4))
+  × ((k : ℕ) → k < c → Skipped ms r k)
+  × AllOn ms c r
+abbrev pub Faulted : List line-Member → input-Input → ℕ → Option ℕ → Type 0
+Faulted ms r c None =
+  (j : ℕ) → j < c → bare (part j r) ≡ 0
+Faulted ms r c (Some n) =
+  (i : ℕ)
+  × ((bare (part i r) ≢ 0)
+  ⊎ (i ≡ 4))
+  × ((j : ℕ) → j < i → bare (part j r) ≡ 0)
+  × Off-at ms i r n
+abbrev pub Untold : List line-Member → input-Input → ℕ → Type 0
+Untold ms r n =
+  Faulted ms r 5 (Some n)
+  × ((c : ℕ) → c < 4 → Skipped ms r c)
+  × ((i : ℕ)
+  × Off-at ms 4 r i)
 abbrev pub Limited : List line-Member → ℕ → (r i : input-Input) → Type 0
 Limited ms c r i =
   (v : ℕ)
@@ -316,52 +339,46 @@ Limited ms c r i =
   × Least 1 c r ms a
   × Least 2 c r ms j
   × (i ≡ scaled r (opened v) (opened-pull a j) j)
-abbrev pub Leading : List line-Member → (c n : ℕ) → input-Input → Type 0
-Leading ms c n r =
+abbrev pub Leading : List line-Member → (n : ℕ) → input-Input → Type 0
+Leading ms n r =
   (1 < lines ms)
   × Picked ms (some-jerky ms) n
   × ((m : line-Member)
   × (get_elem? ms n ≡ Some m)
   × (r ≡ m.input))
-  × (c ≡ told r)
 abbrev pub Aims : List line-Member → line-Aim → Type 0
 Aims ms a =
-  Leading ms a.c a.n a.own
-  × AllOn ms a.c a.own
+  Leading ms a.n a.own
+  × Tells ms a.own a.c
   × Limited ms a.c a.own a.asked
   × O.Out a.asked
+abbrev pub Inside : List line-Member → input-Input → Type 0
+Inside ms r =
+  (c : ℕ)
+  × (i : input-Input)
+  × Tells ms r c
+  × Limited ms c r i
+  × (¬ (O.Out i))
 abbrev pub Unlined : List line-Member → ℕ → Type 0
 Unlined ms n =
-  (c : ℕ)
-  × (k : ℕ)
+  (k : ℕ)
   × (r : input-Input)
-  × Leading ms c k r
+  × Leading ms k r
   × ((o : ℕ)
   × Out-at ms o)
-  × ((m : line-Member)
-  × (get_elem? ms n ≡ Some m)
-  × (m.line ≡ true)
-  × ((¬ (OnLine c r m.input))
-  ⊎ (O.Out m.input
-  × ((i : input-Input)
-  × Limited ms c r i
-  × (¬ (O.Out i))))))
+  × (Untold ms r n
+  ⊎ (Out-at ms n
+  × Inside ms r))
 abbrev pub Unaimed : List line-Member → Type 0
 Unaimed ms =
   (lines ms ≤ 1)
   ⊎ (((n : ℕ) → ¬ (Out-at ms n))
-  × ((c : ℕ)
-  × (k : ℕ)
+  × ((k : ℕ)
   × (r : input-Input)
-  × Leading ms c k r
+  × Leading ms k r
   × (((n : ℕ)
-  × (m : line-Member)
-  × (get_elem? ms n ≡ Some m)
-  × (m.line ≡ true)
-  × (¬ (OnLine c r m.input)))
-  ⊎ ((i : input-Input)
-  × Limited ms c r i
-  × (¬ (O.Out i))))))
+  × Untold ms r n)
+  ⊎ Inside ms r)))
 abbrev pub Aimed : List line-Member → Result (Option line-Aim) ℕ → Type 0
 Aimed ms (Ok (Some a)) =
   Aims ms a
@@ -1128,7 +1145,7 @@ from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some
 from Rattle.any_joints.specs use F, JointV, last, MotionV, value
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.specs use All-dated, Allows, Arrives as Arrives-in, Asked, Asks, Bound, First-unasked
-  , Floor, Freed, In-step, inert, Meets, Narrow-at, Proper, Valid, Wide, Written
+  , Floor, Freed, First-narrow, In-step, inert, Meets, Proper, Valid, Wide, Written
 from Rattle.group_motion.specs.Loose use either-way
 from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest, line-Error, line-Fault, InvalidInput,
   Line, LimitRange, TrajectoryDuration
@@ -1182,6 +1199,7 @@ First-delayed is ls None =
   None-delayed is ls
 First-delayed is ls (Some n) =
   Delayed-at is ls n
+  × ((k : ℕ) → k < n → ¬ (Delayed-at is ls k))
 abbrev pub grid-of : group-Pace → Option ℕ
 grid-of Fastest =
   None
@@ -1339,7 +1357,7 @@ Doubt is qs ls pace t =
 abbrev pub Tight : List input-Input → List JointV → List parts-Lead → group-Pace → ℕ → Type 1
 Tight is qs ls pace n =
   (t : ℕ)
-  × Lift { 0, 1 } (Narrow-at t is qs n)
+  × Lift { 0, 1 } (First-narrow t is qs n)
   × Doubt is qs ls pace t
 abbrev pub Together : List input-Input → List parts-Lead → group-Pace → ℕ → List sample-Shared → Type 1
 Together is ls pace n gs =
@@ -1375,7 +1393,7 @@ Refused is ls pace TrajectoryDuration (Some n) =
 Refused is ls pace LimitRange (Some n) =
   (qs : List JointV)
   × Lift { 0, 1 } (Asks is qs)
-  × ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (Delayed-at is ls n)) (Tight is qs ls pace n)
+  × ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (First-delayed is ls (Some n))) (Tight is qs ls pace n)
 Refused is ls pace LimitRange None =
   Lift ⊥
 Refused is ls pace Line n =

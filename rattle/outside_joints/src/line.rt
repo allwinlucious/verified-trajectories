@@ -3,7 +3,7 @@
 // The way back of joints that stay on a line: one of them leads, under limits that hold for all, and the others follow at their ratios.
 // Point 15 of spec/start-outside.md.
 
-use group_motion::line::{Member, bare, den, eligible, jerky, leads, least, num, opened, opened_pull, scaled, second, stray};
+use group_motion::line::{Member, bare, den, eligible, jerky, leads, least, num, opened, opened_pull, part, scaled, second, stray};
 use joint_modes::joints::{Error, passed_on};
 use motion::input::{Input, State};
 use motion::sample::rounded;
@@ -12,7 +12,7 @@ use outside::parts::Lead;
 use outside::plan::{back, outside};
 use ramps::nat::{decode, times};
 
-ghost { from Rattle.outside_joints.specs.Aligned use Above, Aimed, Drawing, Followed, First-out as First_out, Out-at as Out_at, Picked, Shifted, follower };
+ghost { from Rattle.outside_joints.specs.Aligned use Above, Aimed, Drawing, Followed, First-out as First_out, Out-at as Out_at, Picked, Shifted, Tells, Untold, follower };
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.group_motion.specs use some-jerky as some_jerky, leads as can_lead, Second };
 ghost { from Rattle.motion.specs use value };
@@ -22,7 +22,7 @@ const HIGH: u64 = 9223372036854775808;
 /// The joint that leads the way back.
 #[derive(Copy, Clone, Drop)]
 pub struct Aim {
-    /// The number by which the ratios are told: 0 for the speed at the start, 3 for the acceleration there.
+    /// The number by which the ratios are told, as `part` counts them.
     pub c: u64,
     /// Its place in the group.
     pub n: usize,
@@ -70,6 +70,31 @@ fn pick(members: &[Member], some: bool, first: usize) -> usize
     first
 }
 
+// The number that tells the ratios to r. Without one, the first joint that is not on the line by the first number of r that is not 0.
+#[total]
+fn tell(members: &[Member], r: &Input) -> Result<u64, usize>
+    ensures some { (c : _) → result ≡ Ok c → Tells members.now r.now c }
+    ensures none { (n : _) → result ≡ Err n → Untold members.now r.now n }
+{
+    let mut c = 0;
+    let mut named = None;
+    while c < 4 {
+        if bare(part(c, r)) != 0 {
+            match stray(members, c, r) {
+                None => return Ok(c),
+                Some(i) => {
+                    if let None = named { named = Some(i); }
+                }
+            }
+        }
+        c += 1;
+    }
+    match stray(members, 4, r) {
+        None => Ok(4),
+        Some(i) => Err(match named { Some(k) => k, None => i }),
+    }
+}
+
 /// The joint that leads the way back of those on the line, if the line starts outside its limits. None if it does not, or if no joint on
 /// it is outside its own and the line has no motion for another reason. An error names a joint for which there is no way back along the line.
 #[total]
@@ -83,14 +108,14 @@ pub fn aim(members: &[Member]) -> Result<Option<Aim>, usize>
     let (some, one) = eligible(members, first);
     let n = pick(members, some, one);
     let r = members[n].input;
-    let c = if bare(r.current.v.to_bits()) != 0 { 0 } else { 3 };
     let out = first_out(members);
-    if let Some(k) = stray(members, c, &r) {
-        return match out {
+    let c = match tell(members, &r) {
+        Ok(c) => c,
+        Err(k) => return match out {
             None => Ok(None),
             Some(_) => Err(k),
-        };
-    }
+        },
+    };
     let j = least(members, 2, c, &r);
     let a = opened_pull(least(members, 1, c, &r), j);
     let asked = scaled(&r, opened(least(members, 0, c, &r)), a, j);

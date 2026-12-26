@@ -212,7 +212,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/line.rt` | `inputs` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `eligible` | loop | 1 | the joints left | `n` | one test |
 | group_motion | `src/line.rt` | `largest` | loop | 1 | the joints left | `n` | one float difference, one compare of words |
-| group_motion | `src/line.rt` | `leader` | loop | 1 | `4 - c` | 4 | one `largest`; a fifth call of it after the loop |
+| group_motion | `src/line.rt` | `leader` | loop | 1 | `4 - c` | 4, or up to the first number that puts all on the line | one `largest` and one `stray`; a fifth call of each after the loop |
 | group_motion | `src/line.rt` | `stray` | loop | 1 | the joints left | `n` | at most five exact comparisons |
 | group_motion | `src/line.rt` | `least` | loop | 1 | the joints left | `n` | one exact quotient rounded down, a search of 88 probes |
 | group_motion | `src/line.rt` | `after` | loop | 1 | the joints left | `n` | one copy |
@@ -243,6 +243,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | outside_joints | `src/joints.rt` | `first_leaves` | loop | 2 | the joints left, inside each other | `n` each, so `n²` together | one exact comparison |
 | outside_joints | `src/line.rt` | `first_out` | loop | 1 | `length members - i` | `n`, or up to the first joint on the line that starts outside | one `check` |
 | outside_joints | `src/line.rt` | `pick` | loop | 1 | `length members - i` | the same, for one that can lead | one `check` |
+| outside_joints | `src/line.rt` | `tell` | loop | 1 | `4 - c` | 4, or up to the first number that puts all on the line | one `stray` of `group_motion` |
 | outside_joints | `src/meet.rt` | `delayed` | loop | 1 | `length inputs - i` | `n` | one test |
 | outside_joints | `src/meet.rt` | `lates` | loop | 1 | `length asked - i` | `n` | one copy |
 | outside_joints | `src/meet.rt` | `kept` | loop | 1 | `length inputs - i` | `n` | one test of the numbers that stand for a limit |

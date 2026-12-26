@@ -36,7 +36,8 @@ from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat, 𝟘, ◌*◌, ◌-◌ as ◌-ℝ◌, ◌≤◌ as ◌≤ℝ◌
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
 from std.List use append-nil, append_assoc
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Option use some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 -- ---- All joints
 
@@ -141,11 +142,21 @@ wide-narrow-loop-i-preserved k =
     let qs = k.args.joints.now in
     let t = k.args.t in
     let next : k.i.result ≡ suc n = omega (k.i.is) in
-    (omega (k.i.is, k.loop-i-test.is, k.len.ensures.value), λ rest.
-      k.loop-i.invariant.1
+    let good = k.wide.ensures.value k.if-not-wide.is in
+    (omega (k.i.is, k.loop-i-test.is, k.len.ensures.value), (λ rest. k.loop-i.invariant.1
         (subst (λ x. Wides t x (drop n qs)) (sym (drop-at is n k.element-inputs.value k.element-inputs.is))
           (subst (λ x. Wides t (k.element-inputs.value ∷ drop (suc n) is) x) (sym (drop-at qs n k.element-joints.value k.element-joints.is))
-            (k.wide.ensures.value k.if-not-wide.is, subst (λ x. Wides t (drop x is) (drop x qs)) next rest))))
+            (good, subst (λ x. Wides t (drop x is) (drop x qs)) next rest)))),
+     λ m less at.
+       let cases : (m < n) ⊎ (m ≡ n) = omega (less, next) in
+       elim cases [
+         | inl lt ↦ k.loop-i.invariant.2 m lt at
+         | inr same ↦
+           let (i, q, ai, aq, narrow) = at in
+           let ei = some-injective _ _ (sym k.element-inputs.is ∙ ap (get_elem? is) (sym same) ∙ ai) in
+           let eq = some-injective _ _ (sym k.element-joints.is ∙ ap (get_elem? qs) (sym same) ∙ aq) in
+           narrow (subst₂ (Wide t) ei eq good)
+       ])
 
 pub wide-narrow-returns-clause-none {𝓁} : wide-narrow-returns-clause-none-goal {𝓁}
 wide-narrow-returns-clause-none k _ =
@@ -224,7 +235,7 @@ group-gathered-returns k =
                 subst (Together is pace) (sym (w.value-2-is ∙ y.value-is ∙ z.value-is)) (qs, asks, inl a, never is qs qs pace a (all-carry is qs last omega asks wide))
               | inr z ↦
                 let n = z.in-Some.field-0 in
-                let at = y.narrow.ensures.some n z.in-Some.is in
+                let at = (y.narrow.ensures.some n z.in-Some.is).0 in
                 elim z.if-forced.branch [
                   | inl f ↦
                     subst (Together is pace) (sym (w.value-2-is ∙ y.value-is ∙ z.value-is ∙ f.value-is))

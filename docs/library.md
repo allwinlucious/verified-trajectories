@@ -189,7 +189,9 @@ slowing.recovery                                                      # 1.05 s, 
   the loop runs.
 - `plan_joints` and `JointController` do the same for each joint, and then the group arrives together in the least common time that is left to all. Each joint has its own `recovery`. `plan_axes` does the same where it is given states
   with a speed or an acceleration. In C, `motion_plan_axes` takes positions only, so its joints start at rest.
-- **Several joints on a line stay on it** on the way back. They get back together, all with the same `recovery`, in the least time in which the line can under the limits that hold for all of its joints, and go on along it. So a
+- **Several joints on a line stay on it** on the way back. They get back together, all with the same `recovery`, in the least time in which the line can under the limits that hold for all of its joints, and go on along it. (Where these have no `a_max`, or a low `v_max`,
+  it is the least with accelerations up to `2√(j_max v_max)`, as for one joint: 15.97 s instead of 6.3 s from 100 m/s to 1 m/s at `j_max = 10`.) A joint without a `j_max` takes the acceleration of the joint that leads times its ratio during the way back, so
+  it can pass its own `a_max` then, also if it starts within its limits. So a
   limit can be lowered below the present speed of a group on a line too. Their states have to be on one line, as for a start within the limits: `motion.NoLine` otherwise.
 - `min_duration` and `whole_cycles` are about the whole motion, the way back included. The way back stays the fastest one, and the time is added after it.
 - With `v_max` or `a_max` infinite, only the other limit is got back to. (Velocity control does not read `v_max`, so there it does not count.) With a timing, or in a group that waits for a way back, such a joint gets `motion.LimitRange` only where
@@ -498,7 +500,7 @@ From a start outside the limits ([`Recovered`](../rattle/outside/specs/Lib.antt)
 takes the least time, what holds on the way, that the main part begins in a state within the limits, by how much at most that state misses the exact end of the way back (at most 2⁻¹⁸ of a limit, and as a rule a few
 roundings of its numbers), and that the main part is what `plan` answers from that state, with all of the above.
 For several joints [`outside_joints`](../rattle/outside_joints/specs/Lib.antt) proves the same of each, and that no earlier common time leaves every joint a duration in which it has a motion ([the rules](../spec/start-outside.md), point 10). For joints on a line it proves that the way back of the joint that leads takes the least time under the limits of the line, that
-the others have the same two times and its rate times their ratio, rounded down, and that each keeps to its own limits as above. That they are on the line at every time of the way back follows from this, and is tested.
+the others have the same two times and its rate times their ratio, rounded down, and that each begins its main part within its own limits and keeps to them from there on. Before that, a joint without a jerk limit has the acceleration of the joint that leads times its ratio, which can be past its own limit. That they are on the line at every time of the way back follows from this, and is tested.
 
 For the controller it is proved when it plans, that an unchanged input gives the samples of one motion at the exact
 times `k·cycle`, or, if the cycle time is changed on the way, at the exact sum of the cycle times, that `finished` is exact, that errors change

@@ -193,45 +193,63 @@ def parts(joint):
             joint.target[0] - joint.current[0] if placed else 0.0)
 
 
-def ratio(joint, reference):
-    """How many times as far as the reference this joint moves. The acceleration at the start says nothing of a joint without a jerk limit."""
-    for c, (mine, its) in enumerate(zip(parts(joint), parts(reference))):
-        if its != 0 and (c != 3 or joint.j_max != math.inf):
-            return Fraction(mine) / Fraction(its)
-    return Fraction(1)
+def ratio(joint, reference, c):
+    """How many times as far as the reference this joint moves, told by the number c of `parts`. That is the way instead of the acceleration at the
+    start, which says nothing of a joint without a jerk limit. 1 if the reference has none."""
+    c = 4 if c == 3 and joint.j_max == math.inf else c
+    its = parts(reference)[c]
+    return Fraction(parts(joint)[c]) / Fraction(its) if its != 0 else Fraction(1)
 
 
-def on_line(joint, reference, r=None):
-    r = ratio(joint, reference) if r is None else r
+MOMENT = Fraction(1, 10**12)  # a start may be off the line by what the reference does in this time, in seconds: "Who is on the line" in the spec
+
+
+def on_line(joint, reference, c):
+    """Whether the joint is on the line with the reference if the number c tells their ratio."""
     if joint.control != reference.control:
         return False
-    told = 4 if joint.j_max != math.inf else 3
-    if any(abs(Fraction(x) - r * Fraction(y)) > abs(Fraction(x)) / 10**12 for x, y in zip(parts(joint)[:told], parts(reference)[:told])):
-        return False
+    r, jerky = ratio(joint, reference, c), joint.j_max != math.inf
+    changes = parts(reference)[3], 0, 0, reference.j_max if jerky else 0
+    for x, y, change in zip(parts(joint)[:4 if jerky else 3], parts(reference), changes):
+        if abs(Fraction(x) - r * Fraction(y)) > abs(Fraction(x)) / 10**12 + abs(r * Fraction(change)) * MOMENT:
+            return False
     if joint.control == "velocity":
         return True
     (p, pf), (q, qf) = ((Fraction(j.current[0]), Fraction(j.target[0])) for j in (joint, reference))
     way = Fraction(parts(joint)[4])
     if abs(way - (pf - p)) > abs(way) / 2**51:
         return False
-    return abs(pf - p - r * (qf - q)) <= abs(way) / 10**10 + (abs(p) + abs(pf) + abs(r) * (abs(q) + abs(qf))) / 2**50
+    return (abs(pf - p - r * (qf - q))
+            <= abs(way) / 10**10 + (abs(p) + abs(pf) + abs(r) * (abs(q) + abs(qf))) / 2**50 + abs(r * Fraction(reference.current[1])) * MOMENT)
+
+
+def told(line, leader):
+    """The first number that is not 0 for its reference, `leader(c)`, and puts all of `line` on the line, or the ways; and the places in `line` of
+    those that are not on it: none of them if there is such a number, or those by the first one that is not 0."""
+    first = None
+    for c in range(5):
+        one = leader(c)
+        if parts(one)[c] == 0 and c < 4:
+            continue
+        off = [k for k, joint in enumerate(line) if not on_line(joint, one, c)]
+        if not off:
+            return c, []
+        first = first or off
+    return None, first
 
 
 def line_of(members):
-    """For several joints on a line: the reference with the limits that hold for all, and the joints that could be it, the one that is first;
-    or None and the joints that are not on the line."""
+    """For several joints on a line: the reference with the limits that hold for all, the joints that could be it, the one that is first, and the
+    number that tells the ratios; or None and the joints that are not on the line."""
     line = [i for i, joint in enumerate(members) if joint.mode == "line"]
     able = [i for i in line if members[i].j_max != math.inf] or line
-    for c in range(5):
-        most = max(abs(parts(members[i])[c]) for i in able)
-        if most != 0 or c == 4:
-            break
-    leaders = [i for i in able if abs(parts(members[i])[c]) == most]
-    one = members[leaders[0]]
-    off = [i for i in line if not on_line(members[i], one)]
+    size = lambda i, c: abs(parts(members[i])[c])
+    leaders = lambda c: [i for i in able if size(i, c) == max(size(k, c) for k in able)]
+    c, off = told([members[i] for i in line], lambda c: members[leaders(c)[0]])
     if off:
-        return None, off
-    return held_for_all([(members[i], ratio(members[i], one)) for i in line], one), leaders
+        return None, [line[k] for k in off]
+    one = members[leaders(c)[0]]
+    return held_for_all([(members[i], ratio(members[i], one, c)) for i in line], one), leaders(c), c
 
 
 def held_for_all(line, one):
@@ -258,16 +276,10 @@ def line_back(members):
     able = [i for i in line if members[i].j_max != math.inf] or line
     n = next((i for i in able if i in out), able[0])
     one = members[n]
-    # The ratios are those of the speeds or, without a speed, of the accelerations. So the numbers that `ratio` looks at first are blotted out.
-    first = 0 if one.current[1] != 0 else 3
-
-    def share(joint):
-        c = 4 if first == 3 and joint.j_max == math.inf else first
-        its = parts(one)[c]
-        return Fraction(parts(joint)[c]) / Fraction(its) if its != 0 else Fraction(1)
-    off = [i for i in line if not on_line(members[i], one, share(members[i]))]
+    c, off = told([members[i] for i in line], lambda c: one)
     if off:
-        return ("NoLine", off[0]) if out else None
+        return ("NoLine", line[off[0]]) if out else None
+    share = lambda joint: ratio(joint, one, c)
     asked = held_for_all([(members[i], share(members[i])) for i in line], one)
     if not strays(asked) or leaps(asked):  # without an acceleration or a jerk limit no motion on a line is known at all
         return ("NoLine", out[0]) if out else None
@@ -315,7 +327,7 @@ def line_fault(members):
     """The joints of which one is named, if the joints on a line have no motion there."""
     if sum(joint.mode == "line" for joint in members) < 2:
         return []
-    reference, named = line_of(members)
+    reference, named, *_ = line_of(members)
     return named[:1] if reference is None or alone_within(reference) == "InvalidInput" else []
 
 
@@ -460,7 +472,7 @@ def line_problems(members, answer, last, steps=23, given=None):
     but outside the limits: then `members` start where the ways back end."""
     given = given or members
     line = [(start, joint, trajectory) for start, joint, trajectory in zip(given, members, answer) if joint.mode == "line"]
-    named = line_of(members)[1][0]
+    _, (named, *_), c = line_of(members)
     start, reference, its = given[named], members[named], answer[named]
     back = its.recovery
     # On the way back a start that is off the ratio by its rounding, or by what the test for the line allows, stays off by it.
@@ -470,7 +482,7 @@ def line_problems(members, answer, last, steps=23, given=None):
         t = last * k / steps if k % 2 or not back else back * k / steps
         there = its.sample(t)
         for begun, joint, trajectory in line:
-            here, r = trajectory.sample(t), float(ratio(joint, reference))
+            here, r = trajectory.sample(t), float(ratio(joint, reference, c))
             far, way = here.p - begun.current[0], r * (there.p - start.current[0])
             rounding = 1e-15 * (abs(here.p) + abs(begun.current[0]) + abs(r) * (abs(there.p) + abs(start.current[0])))
             room = slack * abs(r) * (fast + (hard if start.j_max != math.inf else 0) * back) * (t if back else 0)
@@ -830,6 +842,8 @@ def sent_along(rng, joints):
     fast = max(abs(joints[i].current[1]) / finite(joints[i].v_max) if joints[i].control == "position" else 0 for i in line)
     hard = max(abs(joints[i].current[2]) / finite(joints[i].a_max) if joints[i].j_max < math.inf else 0 for i in line)
     grow = [rng.uniform(1, 4) / x if x > 1e-3 and rng.random() < 0.7 else 1.0 for x in (fast, hard)]
+    if hard > 1e-3 and rng.random() < 0.2:  # no speed, so another number tells the ratios
+        grow = [0.0, rng.uniform(1.1, 4) / hard]
     for i in line:
         p, v, a = joints[i].current
         made[i] = joints[i]._replace(current=(p, v * grow[0], a * grow[1]))
@@ -885,6 +899,13 @@ FIXED = [
     [Joint((0, 0.9, 1), (1, 0, 0), 1, 2, 100, mode="line"), Joint((0, 0.9, 1), (1, 0, 0), 5, 2, 1, mode="line")],
     # Nothing moves but the acceleration at the start, which the first joint does not have.
     [Joint((0, 0, 5), (0.2, 0, 0), 1, 2, math.inf, mode="line"), Joint((0, 0, 1), (0.1, 0, 0), 1, 2, 10, mode="line")],
+    # Starts outside without a speed, beside a joint without a jerk limit: the speeds or the accelerations of the targets tell the ratio.
+    [Joint((0, 0, 3), (0, 1, 0), 1, 2, 10, "velocity", "line"), Joint((0, 0, 0), (0, 2, 0), 1, 4, math.inf, "velocity", "line")],
+    [Joint((0, 0, 3), (0, 0, 1), 1, 2, 10, "velocity", "line"), Joint((0, 0, 0), (0, 0, -.5), 1, 4, math.inf, "velocity", "line")],
+    # The first speed is what a rounding left of 0, and tells no ratio. The same with one joint that is on no line with it, and with every joint outside.
+    [Joint((0, 1e-17, 1), (1, 0, 0), 1, 2, 10, mode="line"), Joint((0, -3e-17, 2), (2, 0, 0), 2, 4, 20, mode="line")],
+    [Joint((0, 1e-17, 1), (1, 0, 0), 1, 2, 10, mode="line"), Joint((0, -3e-17, 2), (3, 0, 0), 2, 4, 20, mode="line")],
+    [Joint((0, 1e-17, 3), (1, 0, 0), 1, 2, 10, mode="line"), Joint((0, -3e-17, 6), (2, 0, 0), 2, 4, 20, mode="line")],
     # 0 and -0 are one place and one speed.
     [REST._replace(target=(-0.0, -0.0, 0.0)), REST],
 ]
@@ -1128,6 +1149,9 @@ def check(seed=11, count=CALLS):
         failures += 1
         print(what)
     needed = {"planned", "InvalidInput", "TrajectoryDuration", "NoLine", "SpeedLimit", *SPECIAL}
+    if back["left out"] > max(3, count / 100):  # nothing is known of these but that they were asked
+        print(f"{back['left out']} calls were left out")
+        return 1
     if min(back[name] for name in ("groups", "groups with a setting", "NoLine", "on a line", "without a limit", "planned")) < 20:
         print("too few starts outside the limits")
         return 1
@@ -1177,11 +1201,12 @@ def read(line):
 def off_the_line(joints, position):
     """Whether Ruckig's joints with "line" are at different shares of their ways at some time."""
     line = [i for i, j in enumerate(joints) if grouped(j) and j.mode == "line"]
-    one = line[line_of([joints[i] for i in line])[1][0]]
+    _, (first, *_), c = line_of([joints[i] for i in line])
+    one = line[first]
     for k in range(TIMES - 1):  # after the end, joints in velocity control go on, and the others may
         gone = position(k, one) - joints[one].current[0]
         for i in line:
-            r = float(ratio(joints[i], joints[one]))
+            r = float(ratio(joints[i], joints[one], c))
             if abs(position(k, i) - joints[i].current[0] - r * gone) > 1e-6 * abs(r * gone) + 1e-9:
                 return True
     return False

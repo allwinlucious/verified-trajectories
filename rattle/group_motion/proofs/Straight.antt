@@ -6,11 +6,11 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use Bool, List, None, Ok, Option, Some, [], cond, drop, false, inl, inr, length, ltb, min, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.group_motion.crate.needs use
     line-after-loop-member-preserved-goal, line-after-returns-goal, line-eligible-returns-then-jerky-clause-some-goal, line-eligible-loop-i-preserved-goal, line-largest-in_bounds-members-goal, line-largest-loop-i-preserved-goal, line-largest-returns-goal,
-    line-leader-in_bounds-members-goal, line-size-returns-goal, line-size-returns-clause-back-goal, line-stray-returns-clause-none-goal,
+    line-leader-in_bounds-members-goal, line-leader-in_bounds-members-2-goal, line-leader-loop-c-preserved-goal, line-leader-returns-clause-some-goal, line-leader-returns-clause-none-goal, line-leader-returns-in-None-clause-some-goal, line-size-returns-goal, line-size-returns-clause-back-goal, line-stray-returns-clause-none-goal,
     line-share-rounded-requires-clause-positive-goal, line-least-loop-i-preserved-goal, line-woven-in_bounds-found-2-goal, line-woven-overflow_add-k-goal,
     line-woven-loop-i-preserved-goal, line-woven-returns-goal, line-reference-in_bounds-members-goal, line-reference-returns-then-doubtful-goal, line-reference-returns-in-None-goal, line-straight-woven-requires-goal, line-straight-returns-goal
 from Rattle.group_motion.crate.proofs.Lists use drop-at, drop-end
-from Rattle.group_motion.specs use Arranged, AllOn, Asked, Asks, Barred, Doubtful, inputs, lines, opened-pull, Question, Referred, lacks, placed, bare, cap, copied, den, jerky, JointV, Leads, leads, some-jerky, Least, MotionV, num, OnLine, opened, others, part, Problem, Questions, Refused, scaled, Share, Together, Unarranged, Unasked-at, Valid, woven, Writes
+from Rattle.group_motion.specs use Arranged, AllOn, Astray, Blamed, Asked, Asks, Barred, Doubtful, inputs, lines, opened-pull, Question, Referred, lacks, Largest, Passed, Still, placed, bare, cap, copied, den, jerky, JointV, Leads, leads, some-jerky, Least, MotionV, num, OnLine, opened, others, part, Problem, Questions, Refused, scaled, Share, Together, Unarranged, Unasked-at, Valid, woven, Writes
 from Rattle.group_motion.specs.Lemmas.Follow use writes-length
 from Rattle.group_motion.types use group-Pace, line-Member, LimitRange as Outranged
 from Rattle.motion.specs use infinity, value
@@ -66,8 +66,103 @@ line-largest-in_bounds-members k = within k.args.members.now k.args.first k.requ
 pub line-leader-in_bounds-members {𝓁} : line-leader-in_bounds-members-goal {𝓁}
 line-leader-in_bounds-members k = let h = k.largest-n.ensures.value in within k.args.members.now k.largest-n.result h.0 h.1.0
 
+pub line-leader-in_bounds-members-2 {𝓁} : line-leader-in_bounds-members-2-goal {𝓁}
+line-leader-in_bounds-members-2 k = let h = k.largest-n-2.ensures.value in within k.args.members.now k.largest-n-2.result h.0 h.1.0
+
+-- The joint at the place of the largest is the one that the program reads.
+read : (ms : List line-Member) (c n : ℕ) (x : line-Member) → get_elem? ms n ≡ Some x → ((m : line-Member) × Largest ms c n m) → Largest ms c n x
+read ms c n x at h = subst (Largest ms c n) (some-injective _ _ (sym h.1.0 ∙ at)) h.1
+
+-- The largest is 0, so all are.
+all-still : (ms : List line-Member) (c n : ℕ) (x : line-Member) → Largest ms c n x → bare (part c x.input) ≡ 0 → Still ms c
+all-still ms c n x l is = λ i m at on. let le = (l.2 i m at on).0 in omega (le, is)
+
+before-next : (P : ℕ → Type 0) (c d : ℕ) → d ≡ suc c → ((k : ℕ) → k < c → P k) → P c → (k : ℕ) → k < d → P k
+before-next P c d next old new k less =
+    let cases : (k < c) ⊎ (k ≡ c) = omega (less, next) in
+    elim cases [ | inl lt ↦ old k lt | inr is ↦ subst P (sym is) new ]
+
+pub line-leader-loop-c-preserved {𝓁} : line-leader-loop-c-preserved-goal {𝓁}
+line-leader-loop-c-preserved k =
+    let ms = k.args.members.now in
+    let c = k.loop-c.c in
+    let x = k.element-members.value in
+    let l = read ms c k.largest-n.result x k.element-members.is k.largest-n.ensures.value in
+    let next : k.c.result ≡ suc c = omega (k.c.is) in
+    let small : k.c.result ≤ 4 = omega (k.c.is, k.loop-c-test.is) in
+    let size : k.bare.result ≡ bare (part c x.input) = k.bare.ensures.value ∙ ap bare k.part.ensures.value in
+    let was = k.loop-c.invariant in
+    elim k.if-bare-ne0.branch [
+      | inl w ↦
+        let some : bare (part c x.input) ≢ 0 = λ z. w.if-bare-ne0.is (size ∙ z) in
+        let off = w.stray.ensures.some w.in-Some.field-0 w.in-Some.is in
+        (small, before-next (Passed ms) c _ next was.1 (inr (k.largest-n.result, x, l, (w.in-Some.field-0, off))),
+         elim w.after-match-named.branch [
+           | inl y ↦
+             let still : Blamed ms c None = subst (Blamed ms c) y.in-None-named.is was.2 in
+             subst (Blamed ms k.c.result) (sym (w.named-is ∙ y.named-is)) (c, k.largest-n.result, x, l, inl some, still, off)
+           | inr y ↦
+             let old : Blamed ms c (Some y.in-Some-named.field-0) = subst (Blamed ms c) y.in-Some-named.is was.2 in
+             subst (Blamed ms k.c.result) (sym (w.named-is ∙ y.named-is ∙ y.in-Some-named.is)) old
+         ])
+      | inr w ↦
+        let still = all-still ms c k.largest-n.result x l (sym size ∙ w.if-bare-ne0.is) in
+        (small, before-next (Passed ms) c _ next was.1 (inl still),
+         subst (Blamed ms k.c.result) (sym w.named-is) (kept k.loop-c.named was.2 still))
+    ]
+  where
+    kept : (o : Option ℕ) → Blamed k.args.members.now k.loop-c.c o → Still k.args.members.now k.loop-c.c → Blamed k.args.members.now k.c.result o
+    kept None h still = before-next (Still k.args.members.now) k.loop-c.c k.c.result (omega (k.c.is)) h still
+    kept (Some n) h still = h
+
+pub line-leader-returns-in-None-clause-some {𝓁} : line-leader-returns-in-None-clause-some-goal {𝓁}
+line-leader-returns-in-None-clause-some k = λ x is.
+    let ms = k.args.members.now in
+    let c = k.loop-c.c in
+    let r = k.element-members.value in
+    let l = read ms c k.largest-n.result r k.element-members.is k.largest-n.ensures.value in
+    let size : k.bare.result ≡ bare (part c r.input) = k.bare.ensures.value ∙ ap bare k.part.ensures.value in
+    subst (λ (x : ℕ × ℕ). (m : line-Member) × Leads ms x.0 x.1 m × AllOn ms x.0 m.input) (grind (is))
+      (r, (l, k.loop-c.invariant.1, inl (λ z. k.if-bare-ne0.is (size ∙ z))), k.stray.ensures.none k.in-None.is)
+
+pub line-leader-returns-clause-some {𝓁} : line-leader-returns-clause-some-goal {𝓁}
+line-leader-returns-clause-some k = λ x is.
+    let ms = k.args.members.now in
+    let r = k.element-members.value in
+    let l = read ms 4 k.largest-n-2.result r k.element-members.is k.largest-n-2.ensures.value in
+    let all : k.loop-c.c ≡ 4 = omega (k.loop-c-test.is, k.loop-c.invariant.0) in
+    elim k.match-stray-2.branch [
+      | inl w ↦
+        subst (λ (x : ℕ × ℕ). (m : line-Member) × Leads ms x.0 x.1 m × AllOn ms x.0 m.input) (grind (sym w.value-is ∙ is))
+          (r, (l, subst (λ c. (j : ℕ) → j < c → Passed ms j) all k.loop-c.invariant.1, inr refl), k.stray-2.ensures.none w.in-None-stray.is)
+      | inr w ↦ absurd (grind (sym w.value-is ∙ is))
+    ]
+
+pub line-leader-returns-clause-none {𝓁} : line-leader-returns-clause-none-goal {𝓁}
+line-leader-returns-clause-none k = λ n is.
+    let ms = k.args.members.now in
+    let r = k.element-members.value in
+    let l = read ms 4 k.largest-n-2.result r k.element-members.is k.largest-n-2.ensures.value in
+    let all : k.loop-c.c ≡ 4 = omega (k.loop-c-test.is, k.loop-c.invariant.0) in
+    let passed : (j : ℕ) → j < 4 → Passed ms j = subst (λ c. (j : ℕ) → j < c → Passed ms j) all k.loop-c.invariant.1 in
+    elim k.match-stray-2.branch [
+      | inl w ↦ absurd (grind (sym w.value-is ∙ is))
+      | inr w ↦
+        let off = k.stray-2.ensures.some w.in-Some-stray.field-0 w.in-Some-stray.is in
+        let blamed : Blamed ms 5 (Some w.match-named-in-Some.value) =
+              elim w.match-named-in-Some.branch [
+                | inl y ↦ subst (λ z. Blamed ms 5 (Some z)) (sym y.value-is) (subst (Blamed ms k.loop-c.c) y.in-Some-named-2.is k.loop-c.invariant.2)
+                | inr y ↦
+                  let still : Blamed ms 4 None = subst (λ c. Blamed ms c None) all (subst (Blamed ms k.loop-c.c) y.in-None-named-2.is k.loop-c.invariant.2) in
+                  subst (λ z. Blamed ms 5 (Some z)) (sym y.value-is) (4, k.largest-n-2.result, r, l, inr refl, still, off)
+              ] in
+        subst (Astray ms) (grind (sym w.value-is ∙ is)) (blamed, passed, (k.largest-n-2.result, r, l, (w.in-Some-stray.field-0, off)))
+    ]
+
 pub line-reference-in_bounds-members {𝓁} : line-reference-in_bounds-members-goal {𝓁}
-line-reference-in_bounds-members k = let h = k.leader-c.ensures.value in within k.args.members.now k.leader-c.result.1 h.0 h.1.0.0
+line-reference-in_bounds-members k =
+    let h = k.leader.ensures.some k.in-Ok-leader.field-0 k.in-Ok-leader.is in
+    within k.args.members.now k.in-Ok-leader.field-0.1 h.0 h.1.0.0
 
 -- The joints before i + 1 are those before i, and i.
 one-more : (L : line-Member → Bool) (P : ℕ → line-Member → Type 0) (ms : List line-Member) (i : ℕ) (x : line-Member) → get_elem? ms i ≡ Some x → (L x ≡ true → P i x)
@@ -402,30 +497,33 @@ pub line-reference-returns-then-doubtful {𝓁} : line-reference-returns-then-do
 line-reference-returns-then-doubtful k = λ pace.
     let ms = k.args.members.now in
     let r = k.element-members.value in
-    let l = k.leader-c.ensures.value in
-    let leads : Leads ms k.leader-c.result.0 k.leader-c.result.1 r = subst (Leads ms k.leader-c.result.0 k.leader-c.result.1) (some-injective _ _ (sym l.1.0.0 ∙ k.element-members.is)) l.1 in
+    let c = k.in-Ok-leader.field-0.0 in
+    let n = k.in-Ok-leader.field-0.1 in
+    let l = k.leader.ensures.some k.in-Ok-leader.field-0 k.in-Ok-leader.is in
+    let (leads, on) = subst (λ m. Leads ms c n m × AllOn ms c m.input) (some-injective _ _ (sym l.1.0.0 ∙ k.element-members.is)) (l.1, l.2) in
     let asks = subst (λ l. Asks l k.in-Ok.field-0) (k.deref.ensures.value ∙ k.inputs.ensures.value) (subst (Questions k.deref.result.now) k.in-Ok.is k.questions.ensures.value) in
     let is = k.scaled-asked.ensures.value ∙ ap (λ x. scaled r.input x k.opened_pull-a.result k.least-j.result) k.opened.ensures.value
           ∙ ap (λ x. scaled r.input (opened k.least-2.result) x k.least-j.result) k.opened_pull-a.ensures.value in
     let i = k.scaled-asked.result in
-    (k.leader-c.result.0, k.leader-c.result.1, r, i ∷ others ms,
-     problem-of ms _ _ _ _ _ r i _ k.requires.0 asks leads (k.stray.ensures.none k.in-None.is) k.least-2.ensures.value k.least.ensures.value k.least-j.ensures.value is,
-     inr (record { lower = (i, refl, subst (Question i) k.in-None-ask.is k.ask.ensures.value, k.doubtful.ensures.value k.if-doubtful.is) }))
+    (c, n, r, i ∷ others ms,
+     problem-of ms _ _ _ _ _ r i _ k.requires.0 asks leads on k.least-2.ensures.value k.least.ensures.value k.least-j.ensures.value is,
+     inr (record { lower = (i, refl, subst (Question i) k.in-None.is k.ask.ensures.value, k.doubtful.ensures.value k.if-doubtful.is) }))
 
 pub line-reference-returns-in-None {𝓁} : line-reference-returns-in-None-goal {𝓁}
 line-reference-returns-in-None k = λ pace.
     let ms = k.args.members.now in
     let r = k.element-members.value in
-    let l = k.leader-c.ensures.value in
-    let leads : Leads ms k.leader-c.result.0 k.leader-c.result.1 r = subst (Leads ms k.leader-c.result.0 k.leader-c.result.1) (some-injective _ _ (sym l.1.0.0 ∙ k.element-members.is)) l.1 in
+    let c = k.in-Ok-leader.field-0.0 in
+    let n = k.in-Ok-leader.field-0.1 in
+    let l = k.leader.ensures.some k.in-Ok-leader.field-0 k.in-Ok-leader.is in
+    let (leads, on) = subst (λ m. Leads ms c n m × AllOn ms c m.input) (some-injective _ _ (sym l.1.0.0 ∙ k.element-members.is)) (l.1, l.2) in
     let asks = subst (λ l. Asks l k.in-Ok.field-0) (k.deref.ensures.value ∙ k.inputs.ensures.value) (subst (Questions k.deref.result.now) k.in-Ok.is k.questions.ensures.value) in
     let is = k.scaled-asked.ensures.value ∙ ap (λ x. scaled r.input x k.opened_pull-a.result k.least-j.result) k.opened.ensures.value
           ∙ ap (λ x. scaled r.input (opened k.least-2.result) x k.least-j.result) k.opened_pull-a.ensures.value in
     let i = k.scaled-asked.result in
-    record { lower = (k.requires.0, (k.in-Ok.field-0, asks), (k.leader-c.result.0, k.leader-c.result.1, r, leads,
-      inr (refl, (i ∷ others ms,
-        problem-of ms _ _ _ _ _ r i _ k.requires.0 asks leads (k.stray.ensures.none k.in-None.is) k.least-2.ensures.value k.least.ensures.value k.least-j.ensures.value is,
-        (i, refl, subst (Question i) k.in-None-ask.is k.ask.ensures.value, k.doubtful.ensures.back k.if-doubtful.is)))) ) }
+    record { lower = (k.requires.0, (k.in-Ok.field-0, asks), inr (c, r, i ∷ others ms,
+        problem-of ms _ _ _ _ _ r i _ k.requires.0 asks leads on k.least-2.ensures.value k.least.ensures.value k.least-j.ensures.value is,
+        (i, refl, subst (Question i) k.in-None.is k.ask.ensures.value, k.doubtful.ensures.back k.if-doubtful.is))) }
 
 -- Every joint that is asked has a question, so none is refused for its own.
 all-ask : (ms : List line-Member) (c n : ℕ) (r : line-Member) (is : List input-Input) → Problem ms c n r is → (i : input-Input) → is ≡ i ∷ others ms

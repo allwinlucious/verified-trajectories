@@ -115,9 +115,9 @@ fn way(input: &Input) -> u64
     }
 }
 
-// The numbers that are proportional on a line, in the order in which they are looked at.
+/// The numbers that are proportional on a line, in the order in which they are looked at.
 #[total]
-fn part(c: u64, input: &Input) -> u64
+pub fn part(c: u64, input: &Input) -> u64
     ensures { result ≡ specs.part c input.now }
 {
     if c == 0 { return input.current.v.to_bits(); }
@@ -179,22 +179,6 @@ fn largest(members: &[Member], some: bool, c: u64, first: usize) -> usize
     best
 }
 
-// The reference, and the number by which it was chosen.
-#[total]
-fn leader(members: &[Member], some: bool, first: usize) -> (u64, usize)
-    requires at { (m : _) × (item_at members.now first ≡ Some m) × (specs.leads some m ≡ true) }
-    requires is { some ≡ specs.some-jerky members.now }
-    ensures { (m : _) × specs.Leads members.now result.0 result.1 m }
-{
-    let mut c = 0;
-    while c < 4 {
-        let n = largest(members, some, c, first);
-        if bare(part(c, &members[n].input)) != 0 { return (c, n); }
-        c += 1;
-    }
-    (4, largest(members, some, 4, first))
-}
-
 #[total]
 fn key(c: u64, input: &Input) -> u64
     ensures { result ≡ specs.key c input.now }
@@ -231,13 +215,14 @@ fn size(x: &D, b: &D) -> bool
 }
 
 #[total]
-fn alike(n: u64, d: u64, x: u64, y: u64) -> bool
-    ensures { result ≡ true → specs.Alike n d x y }
-    ensures back { result ≡ false → ¬ (specs.Alike n d x y) }
+fn alike(n: u64, d: u64, x: u64, y: u64, g: u64) -> bool
+    ensures { result ≡ true → specs.Alike n d x y g }
+    ensures back { result ≡ false → ¬ (specs.Alike n d x y g) }
 {
     let e = decode(d);
     let off = sub(&times(&decode(x), &e), &times(&decode(n), &decode(y)));
-    size(&times(&off, &constant(1000000000000, 0)), &times(&decode(bare(x)), &e))
+    let room = plus(&times(&decode(bare(x)), &e), &times(&decode(bare(n)), &decode(bare(g))));
+    size(&times(&off, &constant(1000000000000, 0)), &room)
 }
 
 #[total]
@@ -264,8 +249,9 @@ fn along(n: u64, d: u64, input: &Input, r: &Input) -> bool
     let e = decode(d);
     let off = sub(&times(&gone(input), &e), &times(&decode(n), &gone(r)));
     let rounding = plus(&times(&e, &places(input)), &times(&decode(bare(n)), &places(r)));
-    let room = plus(&times(&decode(bare(way(input))), &e), &times(&rounding, &constant(10000000000, 50)));
-    size(&times(&off, &constant(10000000000, 0)), &room)
+    let own = plus(&times(&times(&decode(bare(way(input))), &e), &constant(100, 0)), &times(&rounding, &constant(1000000000000, 50)));
+    let room = plus(&own, &times(&decode(bare(n)), &decode(bare(r.current.v.to_bits()))));
+    size(&times(&off, &constant(1000000000000, 0)), &room)
 }
 
 #[total]
@@ -276,10 +262,10 @@ fn on_line(c: u64, r: &Input, input: &Input) -> bool
     let n = num(c, r, input);
     let d = den(c, r, input);
     if placed(input) != placed(r) { return false; }
-    if !alike(n, d, input.current.v.to_bits(), r.current.v.to_bits()) { return false; }
-    if !alike(n, d, input.target.v.to_bits(), r.target.v.to_bits()) { return false; }
-    if jerky(input) && !alike(n, d, start(input), start(r)) { return false; }
-    if !alike(n, d, input.target.a.to_bits(), r.target.a.to_bits()) { return false; }
+    if !alike(n, d, input.current.v.to_bits(), r.current.v.to_bits(), start(r)) { return false; }
+    if !alike(n, d, input.target.v.to_bits(), r.target.v.to_bits(), 0) { return false; }
+    if jerky(input) && !alike(n, d, start(input), start(r), r.limits.j_max.to_bits()) { return false; }
+    if !alike(n, d, input.target.a.to_bits(), r.target.a.to_bits(), 0) { return false; }
     if !placed(input) { return true; }
     if !near(way(input), input.current.p.to_bits(), input.target.p.to_bits()) { return false; }
     along(n, d, input, r)
@@ -299,6 +285,38 @@ pub fn stray(members: &[Member], c: u64, r: &Input) -> Option<usize>
         i += 1;
     }
     None
+}
+
+// The number that tells the ratios, and the reference. Without one, the first joint that is not on the line by the first number that is not 0 for all.
+#[total]
+fn leader(members: &[Member], some: bool, first: usize) -> Result<(u64, usize), usize>
+    requires at { (m : _) × (item_at members.now first ≡ Some m) × (specs.leads some m ≡ true) }
+    requires is { some ≡ specs.some-jerky members.now }
+    ensures some {
+        (x : _) → result ≡ Ok x → (m : _) × specs.Leads members.now x.0 x.1 m × specs.AllOn members.now x.0 m.input
+    }
+    ensures none { (n : _) → result ≡ Err n → specs.Astray members.now n }
+{
+    let mut c = 0;
+    let mut named = None;
+    while c < 4 {
+        let n = largest(members, some, c, first);
+        let r = members[n].input;
+        if bare(part(c, &r)) != 0 {
+            match stray(members, c, &r) {
+                None => return Ok((c, n)),
+                Some(i) => {
+                    if let None = named { named = Some(i); }
+                }
+            }
+        }
+        c += 1;
+    }
+    let n = largest(members, some, 4, first);
+    match stray(members, 4, &members[n].input) {
+        None => Ok((4, n)),
+        Some(i) => Err(match named { Some(k) => k, None => i }),
+    }
 }
 
 #[total]
@@ -449,11 +467,11 @@ pub fn reference<level l>(members: &[Member], first: usize) -> Result<Reference,
         return Err(Fault { error: Error::InvalidInput, joint: Some(i) });
     }
     let (some, one) = eligible(members, first);
-    let (c, n) = leader(members, some, one);
+    let (c, n) = match leader(members, some, one) {
+        Ok(x) => x,
+        Err(i) => return Err(Fault { error: Error::Line, joint: Some(i) }),
+    };
     let r = members[n].input;
-    if let Some(i) = stray(members, c, &r) {
-        return Err(Fault { error: Error::Line, joint: Some(i) });
-    }
     let j = least(members, 2, c, &r);
     let a = opened_pull(least(members, 1, c, &r), j);
     let asked = scaled(&r, opened(least(members, 0, c, &r)), a, j);

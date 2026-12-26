@@ -440,6 +440,8 @@ def missing(tally, count):
     out += [f"no {answer!r}" for answer in ANSWERS if not seen(lambda name, what: what == answer)]
     out += [f"no motion under {limit}" for limit in LIMITS if not seen(lambda name, what: name == limit)]
     planned = seen(lambda name, what: what == "extrema")
+    left = tally.get(("left out", ""), 0)
+    out += [f"{left} calls were left out"] if left > max(3, count / 100) else []
     return out + ([f"only {planned} motions"] if planned < 2 * count else [])
 
 
@@ -452,8 +454,11 @@ def check(count, seed):
         try:
             plan = motion.plan_joints(joints, **pace)
             aligned = get_back(joints)
-        except (motion.Error, Unseen):
+        except motion.Error:
             tally["refused", ""] += 1
+            continue
+        except Unseen:
+            tally["left out", ""] += 1
             continue
         for i, trajectory in enumerate(plan):
             try:

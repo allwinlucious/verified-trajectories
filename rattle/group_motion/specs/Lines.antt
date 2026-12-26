@@ -68,11 +68,6 @@ Largest ms c n r =
     × ((i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true
          → (bare (part c m.input) ≤ bare (part c r.input)) × (i < n → bare (part c m.input) < bare (part c r.input)))
 
--- c is the first number that is not 0 for all of them. The distances are the last, since they are the least exact: a
--- position that a controller samples is rounded, and near the target that is much of what is left of the way.
-abbrev pub Leads : List line-Member → (c n : ℕ) → line-Member → Type 0
-Leads ms c n r = Largest ms c n r × ((k : ℕ) → k < c → Still ms k) × ((bare (part c r.input) ≢ 0) ⊎ (c ≡ 4))
-
 -- The number of the joint i that is compared: that one, or its way if that one is the acceleration at the start and it has none.
 abbrev pub key : ℕ → input-Input → ℕ
 key c i = cond (eqb c 3 && not (jerky i)) 4 c
@@ -93,10 +88,11 @@ num c r i =
 abbrev pub Within : ℚ → ℚ → Type 0
 Within x b = Size x b
 
--- |x - (n/d) y| ≤ 10⁻¹² |x|
-abbrev pub Alike : (n d x y : ℕ) → Type 0
-Alike n d x y =
-    Size ((value x ⊠ value d ⊟ value n ⊠ value y) ⊠ (1000000000000 // (2 ^ 0))) (value (bare x) ⊠ value d)
+-- |x - (n/d) y| ≤ 10⁻¹² (|x| + |n/d| g), where g is how fast y changes, or 0 for a number of the target: x may be off by its own rounding, and by
+-- what the reference does in 10⁻¹² s.
+abbrev pub Alike : (n d x y g : ℕ) → Type 0
+Alike n d x y g =
+    Size ((value x ⊠ value d ⊟ value n ⊠ value y) ⊠ (1000000000000 // (2 ^ 0))) (value (bare x) ⊠ value d ⊞ value (bare n) ⊠ value (bare g))
 
 abbrev pub gone : input-Input → ℚ
 gone i = value (to_bits i.target.p) ⊟ value (to_bits i.current.p)
@@ -105,12 +101,12 @@ abbrev pub places : input-Input → ℚ
 places i = value (bare (to_bits i.target.p)) ⊞ value (bare (to_bits i.current.p))
 
 -- The same for the ways, exactly and not as `way` rounds them: up to 10⁻¹⁰ of this joint's own way, and what the rounding of the four
--- positions to binary64 can make, 2⁻⁵⁰ of them.
+-- positions to binary64 can make, 2⁻⁵⁰ of them, and what the reference moves in 10⁻¹² s.
 abbrev pub Along : (n d : ℕ) → (i r : input-Input) → Type 0
 Along n d i r =
     let rounding = value d ⊠ places i ⊞ value (bare n) ⊠ places r in
-    Size ((gone i ⊠ value d ⊟ value n ⊠ gone r) ⊠ (10000000000 // (2 ^ 0)))
-      (value (bare (way i)) ⊠ value d ⊞ rounding ⊠ (10000000000 // (2 ^ 50)))
+    Size ((gone i ⊠ value d ⊟ value n ⊠ gone r) ⊠ (1000000000000 // (2 ^ 0)))
+      (value (bare (way i)) ⊠ value d ⊠ (100 // (2 ^ 0)) ⊞ rounding ⊠ (1000000000000 // (2 ^ 50)) ⊞ value (bare n) ⊠ value (bare (to_bits r.current.v)))
 
 -- The joint is controlled as the reference is, and its numbers are proportional. In position control its way can also be told from the rounding of its
 -- positions, as for every joint with a jerk limit.
@@ -118,12 +114,36 @@ abbrev pub OnLine : ℕ → (r i : input-Input) → Type 0
 OnLine c r i =
     let n = num c r i in
     let d = den c r i in
-    (placed i ≡ placed r) × Alike n d (to_bits i.current.v) (to_bits r.current.v) × Alike n d (to_bits i.target.v) (to_bits r.target.v)
-    × (jerky i ≡ true → Alike n d (start i) (start r)) × Alike n d (to_bits i.target.a) (to_bits r.target.a)
+    (placed i ≡ placed r) × Alike n d (to_bits i.current.v) (to_bits r.current.v) (start r) × Alike n d (to_bits i.target.v) (to_bits r.target.v) 0
+    × (jerky i ≡ true → Alike n d (start i) (start r) (to_bits r.limits.j_max)) × Alike n d (to_bits i.target.a) (to_bits r.target.a) 0
     × (placed i ≡ true → Near (way i) (to_bits i.current.p) (to_bits i.target.p) × Along n d i r)
 
 abbrev pub AllOn : List line-Member → ℕ → input-Input → Type 0
 AllOn ms c r = (i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → m.line ≡ true → OnLine c r m.input
+
+-- Joint n has to stay on the line, and is not on it if the number c tells the ratios to the reference r.
+abbrev pub Off-at : List line-Member → ℕ → input-Input → ℕ → Type 0
+Off-at ms c r n = (m : line-Member) × (get_elem? ms n ≡ Some m) × (m.line ≡ true) × (¬ (OnLine c r m.input))
+
+-- The number c does not tell the ratios: it is 0 for all that can be the reference, or some joint is not on the line by it.
+abbrev pub Passed : List line-Member → ℕ → Type 0
+Passed ms c = Still ms c ⊎ ((k : ℕ) × (r : line-Member) × Largest ms c k r × ((n : ℕ) × Off-at ms c r.input n))
+
+-- c is the first number that is not 0 for all of them and puts all on the line, or the ways. These are the last, since they are the least exact: a
+-- position that a controller samples is rounded, and near the target that is much of what is left of the way.
+abbrev pub Leads : List line-Member → (c n : ℕ) → line-Member → Type 0
+Leads ms c n r = Largest ms c n r × ((k : ℕ) → k < c → Passed ms k) × ((bare (part c r.input) ≢ 0) ⊎ (c ≡ 4))
+
+-- By the first number that is not 0 for all of them, or the ways, joint n is not on the line. None if the numbers before c are all 0.
+abbrev pub Blamed : List line-Member → ℕ → Option ℕ → Type 0
+Blamed ms c None = (j : ℕ) → j < c → Still ms j
+Blamed ms c (Some n) =
+    (i : ℕ) × (k : ℕ) × (r : line-Member) × Largest ms i k r × ((bare (part i r.input) ≢ 0) ⊎ (i ≡ 4)) × ((j : ℕ) → j < i → Still ms j) × Off-at ms i r.input n
+
+-- No number puts all on the line, and by the first one joint n is not on it.
+abbrev pub Astray : List line-Member → ℕ → Type 0
+Astray ms n =
+    Blamed ms 5 (Some n) × ((c : ℕ) → c < 4 → Passed ms c) × ((k : ℕ) × (r : line-Member) × Largest ms 4 k r × ((i : ℕ) × Off-at ms 4 r.input i))
 
 -- ---- The limits of the reference
 

@@ -107,6 +107,8 @@ ghost { from native.List use get_elem? as item_at };
   ensures { result ≡ front ∷ specs.others members.now }
 #[total] pub fn bare(x: u64) -> u64
   ensures { result ≡ specs.bare x }
+#[total] pub fn part(c: u64, input: &Input) -> u64
+  ensures { result ≡ specs.part c input.now }
 #[total] pub fn jerky(input: &Input) -> bool
   ensures { result ≡ specs.jerky input.now }
 #[total] pub fn leads(some: bool, member: &Member) -> bool
@@ -233,7 +235,7 @@ use unlimited::plan::{ ample, enough };
 #[total] pub fn narrow(inputs: &[Input], joints: &[Joint], t: u64) -> Option<usize>
   requires { specs.Asks inputs.now joints.now }
   ensures none { result ≡ None → specs.Wides t inputs.now joints.now }
-  ensures some { (n : ℕ) → result ≡ Some n → specs.Narrow-at t inputs.now joints.now n }
+  ensures some { (n : ℕ) → result ≡ Some n → specs.First-narrow t inputs.now joints.now n }
 #[total] pub(crate) fn kept(inputs: &[Input], joints: &[Joint], t: u64) -> Vec<Joint>
   requires { specs.Asks inputs.now joints.now }
   ensures { specs.Kept t inputs.now joints.now result }
@@ -264,11 +266,12 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Value use IsFinite
 from Rattle.any_joints.specs use Zip1
-pub from Rattle.group_motion.specs.Lines use AllOn, Along, Alike, bare, cap, copied, den, far, flip, gone,
-  head-or, is-placed, jerky, key, Largest, leads, Leads, Least, num, OnLine, opened, opened-pull, others, part
-  , placed, places, scaled, Share, some-jerky, start, Still, tail, way, Within, woven
-pub from Rattle.group_motion.specs.Loose use Free, Freed, Frees, Kept, lacks, leaping, level, Narrow-at, real,
-  Sound, stood, vast, Wide, Wides
+pub from Rattle.group_motion.specs.Lines use AllOn, Along, Astray, Blamed, Off-at, Passed, Alike, bare, cap,
+  copied, den, far, flip, gone, head-or, is-placed, jerky, key, Largest, leads, Leads, Least, num, OnLine,
+  opened, opened-pull, others, part, placed, places, scaled, Share, some-jerky, start, Still, tail, way, Within
+  , woven
+pub from Rattle.group_motion.specs.Loose use Free, Freed, Frees, Kept, lacks, leaping, level, First-narrow,
+  Narrow-at, real, Sound, stood, vast, Wide, Wides
 pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Allows, Arrives,
   Bound, Chosen, Coasted, Coasting, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient,
   Ranged, rate, Sofar, steady
@@ -686,18 +689,12 @@ Strays ms n =
   (1 < lines ms)
   × ((qs : List JointV)
   × Asks (inputs ms) qs)
-  × ((c : ℕ)
-  × (k : ℕ)
+  × (Astray ms n
+  ⊎ ((c : ℕ)
   × (r : line-Member)
-  × Leads ms c k r
-  × (((m : line-Member)
-  × (get_elem? ms n ≡ Some m)
-  × (m.line ≡ true)
-  × (¬ (OnLine c r.input m.input)))
-  ⊎ ((k ≡ n)
-  × ((is : List input-Input)
-  × Problem ms c k r is
-  × Head-unasked Barred is))))
+  × (is : List input-Input)
+  × Problem ms c n r is
+  × Head-unasked Barred is))
 abbrev pub Jammed : List line-Member → group-Pace → input-Error → Type 1
 Jammed ms pace e =
   (c : ℕ)
@@ -825,12 +822,6 @@ Largest ms c n r =
   × ((i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true → (bare (part c
   m.input) ≤ bare (part c r.input))
   × (i < n → bare (part c m.input) < bare (part c r.input)))
-abbrev pub Leads : List line-Member → (c n : ℕ) → line-Member → Type 0
-Leads ms c n r =
-  Largest ms c n r
-  × ((k : ℕ) → k < c → Still ms k)
-  × ((bare (part c r.input) ≢ 0)
-  ⊎ (c ≡ 4))
 abbrev pub key : ℕ → input-Input → ℕ
 key c i =
   cond (eqb c 3 && not (jerky i)) 4 c
@@ -849,9 +840,10 @@ num c r i =
 abbrev pub Within : ℚ → ℚ → Type 0
 Within x b =
   Size x b
-abbrev pub Alike : (n d x y : ℕ) → Type 0
-Alike n d x y =
-  Size ((value x ⊠ value d ⊟ value n ⊠ value y) ⊠ (1000000000000 // (2 ^ 0))) (value (bare x) ⊠ value d)
+abbrev pub Alike : (n d x y g : ℕ) → Type 0
+Alike n d x y g =
+  Size ((value x ⊠ value d ⊟ value n ⊠ value y) ⊠ (1000000000000 // (2 ^ 0))) (value (bare x) ⊠ value d ⊞ value
+  (bare n) ⊠ value (bare g))
 abbrev pub gone : input-Input → ℚ
 gone i =
   value (to_bits i.target.p) ⊟ value (to_bits i.current.p)
@@ -862,8 +854,9 @@ abbrev pub Along : (n d : ℕ) → (i r : input-Input) → Type 0
 Along n d i r =
   let rounding =
   value d ⊠ places i ⊞ value (bare n) ⊠ places r in
-  Size ((gone i ⊠ value d ⊟ value n ⊠ gone r) ⊠ (10000000000 // (2 ^ 0))) (value (bare (way i)) ⊠ value d ⊞
-  rounding ⊠ (10000000000 // (2 ^ 50)))
+  Size ((gone i ⊠ value d ⊟ value n ⊠ gone r) ⊠ (1000000000000 // (2 ^ 0))) (value (bare (way i)) ⊠ value d ⊠ (
+  100 // (2 ^ 0)) ⊞ rounding ⊠ (1000000000000 // (2 ^ 50)) ⊞ value (bare n) ⊠ value (bare (to_bits r.current.v
+  )))
 abbrev pub OnLine : ℕ → (r i : input-Input) → Type 0
 OnLine c r i =
   let n =
@@ -871,15 +864,56 @@ OnLine c r i =
   let d =
   den c r i in
   (placed i ≡ placed r)
-  × Alike n d (to_bits i.current.v) (to_bits r.current.v)
-  × Alike n d (to_bits i.target.v) (to_bits r.target.v)
-  × (jerky i ≡ true → Alike n d (start i) (start r))
-  × Alike n d (to_bits i.target.a) (to_bits r.target.a)
+  × Alike n d (to_bits i.current.v) (to_bits r.current.v) (start r)
+  × Alike n d (to_bits i.target.v) (to_bits r.target.v) 0
+  × (jerky i ≡ true → Alike n d (start i) (start r) (to_bits r.limits.j_max))
+  × Alike n d (to_bits i.target.a) (to_bits r.target.a) 0
   × (placed i ≡ true → Near (way i) (to_bits i.current.p) (to_bits i.target.p)
   × Along n d i r)
 abbrev pub AllOn : List line-Member → ℕ → input-Input → Type 0
 AllOn ms c r =
   (i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → m.line ≡ true → OnLine c r m.input
+abbrev pub Off-at : List line-Member → ℕ → input-Input → ℕ → Type 0
+Off-at ms c r n =
+  (m : line-Member)
+  × (get_elem? ms n ≡ Some m)
+  × (m.line ≡ true)
+  × (¬ (OnLine c r m.input))
+abbrev pub Passed : List line-Member → ℕ → Type 0
+Passed ms c =
+  Still ms c
+  ⊎ ((k : ℕ)
+  × (r : line-Member)
+  × Largest ms c k r
+  × ((n : ℕ)
+  × Off-at ms c r.input n))
+abbrev pub Leads : List line-Member → (c n : ℕ) → line-Member → Type 0
+Leads ms c n r =
+  Largest ms c n r
+  × ((k : ℕ) → k < c → Passed ms k)
+  × ((bare (part c r.input) ≢ 0)
+  ⊎ (c ≡ 4))
+abbrev pub Blamed : List line-Member → ℕ → Option ℕ → Type 0
+Blamed ms c None =
+  (j : ℕ) → j < c → Still ms j
+Blamed ms c (Some n) =
+  (i : ℕ)
+  × (k : ℕ)
+  × (r : line-Member)
+  × Largest ms i k r
+  × ((bare (part i r.input) ≢ 0)
+  ⊎ (i ≡ 4))
+  × ((j : ℕ) → j < i → Still ms j)
+  × Off-at ms i r.input n
+abbrev pub Astray : List line-Member → ℕ → Type 0
+Astray ms n =
+  Blamed ms 5 (Some n)
+  × ((c : ℕ) → c < 4 → Passed ms c)
+  × ((k : ℕ)
+  × (r : line-Member)
+  × Largest ms 4 k r
+  × ((i : ℕ)
+  × Off-at ms 4 r.input i))
 abbrev pub far : ℕ → ℕ
 far w =
   cond (eqb w infinity) 9218868437227405311 w
@@ -986,8 +1020,8 @@ woven c r g (m ∷ ms) xs =
 
 == rattle/group_motion/specs/Loose.antt
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Lift, List, Some, [], cond, eqb, false, ltb, not, true, ℕ, ⊤, ◌∷◌, ◌≡◌,
-  ◌&&◌, ◌||◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Lift, List, Some, [], cond, eqb, false, ltb, not, true, ℕ, ⊤, ◌∷◌, ◌<◌,
+  ◌≡◌, ◌&&◌, ◌||◌, ◌⊎◌
 from Rattle.motion.specs.Reason use Holds
 from Rattle.any_joints.specs use Can, F, JointV
 from Rattle.any_joints.types use Jerky, Plain
@@ -1096,6 +1130,10 @@ Narrow-at t is qs n =
   × (get_elem? is n ≡ Some i)
   × (get_elem? qs n ≡ Some q)
   × (¬ (Wide t i q))
+abbrev pub First-narrow : ℕ → List input-Input → List JointV → ℕ → Type 0
+First-narrow t is qs n =
+  Narrow-at t is qs n
+  × ((k : ℕ) → k < n → ¬ (Narrow-at t is qs k))
 
 == rattle/group_motion/specs/Raise.antt
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true,

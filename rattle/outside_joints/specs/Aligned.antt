@@ -3,7 +3,7 @@ from Prim.Native.Nat use max
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, cond, eqb, ltb, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.group_motion.specs use AllOn, Least, OnLine, bare, den, jerky, leads, lines, num, opened, opened-pull, scaled, some-jerky
+from Rattle.group_motion.specs use AllOn, Least, Off-at, bare, den, jerky, leads, lines, num, opened, opened-pull, part, scaled, some-jerky
 from Rattle.group_motion.types use line-Member
 from Rattle.joint_modes.specs use passed-on
 from Rattle.joint_modes.types use joints-Error, Line
@@ -31,38 +31,51 @@ Picked ms some n =
     (m : line-Member) × (get_elem? ms n ≡ Some m) × (leads some m ≡ true)
     × (O.Out m.input ⊎ ((i : ℕ) (x : line-Member) → get_elem? ms i ≡ Some x → leads some x ≡ true → ¬ (O.Out x.input)))
 
--- The ratios are those of the speeds, or without a speed of the reference those of the accelerations.
-abbrev pub told : input-Input → ℕ
-told r = cond (eqb (bare (to_bits r.current.v)) 0) 3 0
+-- The number c does not tell the ratios to r: it is 0, or some joint is not on the line by it.
+abbrev pub Skipped : List line-Member → input-Input → ℕ → Type 0
+Skipped ms r c = (bare (part c r) ≡ 0) ⊎ ((n : ℕ) × Off-at ms c r n)
+
+-- The ratios are those of the first number of r that is not 0 and puts all on the line, or of the ways.
+abbrev pub Tells : List line-Member → input-Input → ℕ → Type 0
+Tells ms r c = ((bare (part c r) ≢ 0) ⊎ (c ≡ 4)) × ((k : ℕ) → k < c → Skipped ms r k) × AllOn ms c r
+
+-- By the first number of r that is not 0, or by the ways, joint n is not on the line. None if the numbers before c are 0.
+abbrev pub Faulted : List line-Member → input-Input → ℕ → Option ℕ → Type 0
+Faulted ms r c None = (j : ℕ) → j < c → bare (part j r) ≡ 0
+Faulted ms r c (Some n) = (i : ℕ) × ((bare (part i r) ≢ 0) ⊎ (i ≡ 4)) × ((j : ℕ) → j < i → bare (part j r) ≡ 0) × Off-at ms i r n
+
+-- No number puts all on the line with r, and by the first one joint n is not on it.
+abbrev pub Untold : List line-Member → input-Input → ℕ → Type 0
+Untold ms r n = Faulted ms r 5 (Some n) × ((c : ℕ) → c < 4 → Skipped ms r c) × ((i : ℕ) × Off-at ms 4 r i)
 
 -- The reference under the limits that hold for all joints on the line.
 abbrev pub Limited : List line-Member → ℕ → (r i : input-Input) → Type 0
 Limited ms c r i =
     (v : ℕ) × (a : ℕ) × (j : ℕ) × Least 0 c r ms v × Least 1 c r ms a × Least 2 c r ms j × (i ≡ scaled r (opened v) (opened-pull a j) j)
 
-abbrev pub Leading : List line-Member → (c n : ℕ) → input-Input → Type 0
-Leading ms c n r = (1 < lines ms) × Picked ms (some-jerky ms) n × ((m : line-Member) × (get_elem? ms n ≡ Some m) × (r ≡ m.input)) × (c ≡ told r)
+abbrev pub Leading : List line-Member → (n : ℕ) → input-Input → Type 0
+Leading ms n r = (1 < lines ms) × Picked ms (some-jerky ms) n × ((m : line-Member) × (get_elem? ms n ≡ Some m) × (r ≡ m.input))
 
 -- All are on the line with the reference, and it starts outside the limits of the line.
 abbrev pub Aims : List line-Member → line-Aim → Type 0
-Aims ms a = Leading ms a.c a.n a.own × AllOn ms a.c a.own × Limited ms a.c a.own a.asked × O.Out a.asked
+Aims ms a = Leading ms a.n a.own × Tells ms a.own a.c × Limited ms a.c a.own a.asked × O.Out a.asked
 
--- There is no way back along the line that joint n can be on: it is not on the line with the reference, or it is outside its limits and the
--- reference is not outside those of the line.
+-- All are on the line with the reference r, and it starts within the limits of the line.
+abbrev pub Inside : List line-Member → input-Input → Type 0
+Inside ms r = (c : ℕ) × (i : input-Input) × Tells ms r c × Limited ms c r i × (¬ (O.Out i))
+
+-- There is no way back along the line that joint n can be on: some joint starts outside its limits, and they are not on one line with the reference, and
+-- joint n is not on it with that. Or they are, and joint n is outside its limits and the reference is not outside those of the line.
 abbrev pub Unlined : List line-Member → ℕ → Type 0
 Unlined ms n =
-    (c : ℕ) × (k : ℕ) × (r : input-Input) × Leading ms c k r × ((o : ℕ) × Out-at ms o) × ((m : line-Member) × (get_elem? ms n ≡ Some m) × (m.line ≡ true)
-    × ((¬ (OnLine c r m.input)) ⊎ (O.Out m.input × ((i : input-Input) × Limited ms c r i × (¬ (O.Out i))))))
+    (k : ℕ) × (r : input-Input) × Leading ms k r × ((o : ℕ) × Out-at ms o) × (Untold ms r n ⊎ (Out-at ms n × Inside ms r))
 
 -- Nothing has to get back along a line: there is none, or no joint on it is outside its limits, and the line either has no reference
 -- for all or starts within its limits.
 abbrev pub Unaimed : List line-Member → Type 0
 Unaimed ms =
     (lines ms ≤ 1)
-    ⊎ (((n : ℕ) → ¬ (Out-at ms n))
-       × ((c : ℕ) × (k : ℕ) × (r : input-Input) × Leading ms c k r
-          × (((n : ℕ) × (m : line-Member) × (get_elem? ms n ≡ Some m) × (m.line ≡ true) × (¬ (OnLine c r m.input)))
-             ⊎ ((i : input-Input) × Limited ms c r i × (¬ (O.Out i))))))
+    ⊎ (((n : ℕ) → ¬ (Out-at ms n)) × ((k : ℕ) × (r : input-Input) × Leading ms k r × (((n : ℕ) × Untold ms r n) ⊎ Inside ms r)))
 
 abbrev pub Aimed : List line-Member → Result (Option line-Aim) ℕ → Type 0
 Aimed ms (Ok (Some a)) = Aims ms a
