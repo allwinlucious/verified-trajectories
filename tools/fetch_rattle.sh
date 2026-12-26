@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 
 pinned() {
   local value
-  value=$(sed -n "s/^      $1: //p" .github/workflows/rattle.yml)
+  value=$(sed -n "s/^  $1: //p" .github/workflows/rattle.yml)
   [[ $value =~ ^[0-9a-f.]+$ ]] || { echo "no $1 in .github/workflows/rattle.yml" >&2; exit 1; }
   echo "$value"
 }

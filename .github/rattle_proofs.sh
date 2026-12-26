@@ -5,6 +5,10 @@
 #     .github/rattle_proofs.sh check    # only the checks, without building (.github/test_rattle_proofs.sh)
 #
 # Run it from the folder that has rattle/. RATTLE_SOURCES is the pinned Rattle, by default build/rattle-src/rattle.
+# RATTLE_DISK_CACHE names a folder where Bazel keeps what it built and proved, and takes it from when all inputs are the
+# same (docs/trust.md); without it, everything that this checkout has not built yet is proved here. The checks below are
+# the same: each verdict and each theorem has to be there. RATTLE_MEMORY is what the proofs may reserve together, in MB: a
+# crate's theorem reserves 3520, so the usual 5000 proves one at a time.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sources=$(cd "${RATTLE_SOURCES:-build/rattle-src/rattle}" && pwd)
@@ -64,7 +68,10 @@ loose=$("${bazel[@]}" query "${deps[@]}" \
 
 # The actions that this build would run, once every select() is resolved. If rattle.cquery calls fail(), cquery
 # still exits with 0, but leaves the target out.
-options=("${deps[@]}" --local_resources=memory=5000)
+options=("${deps[@]}" --local_resources=memory="${RATTLE_MEMORY:-5000}")
+# Bazel leaves what no later step reads in the cache, so ask for the verdicts and theorems that are checked below.
+[ -z "${RATTLE_DISK_CACHE:-}" ] || options+=(--disk_cache="$RATTLE_DISK_CACHE"
+  '--remote_download_regex=.*/bin/[a-z_]+/[a-z_]+\.(verdict|theorem)$')
 expected=$(printf '%s\n' "${targets[@]}" | LC_ALL=C sort)
 proved=$("${bazel[@]}" cquery "${options[@]}" "set(${targets[*]})" \
   --output=starlark --starlark:file="$here/rattle.cquery" | LC_ALL=C sort)

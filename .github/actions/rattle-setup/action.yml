@@ -1,0 +1,75 @@
+name: Rattle and Bazel
+description: Installs the pinned Bazel and Rattle, and sets the options that every script which calls Bazel takes
+
+outputs:
+  downloads-hit:
+    description: Whether Bazel's downloads were in the cache under this very key
+    value: ${{ steps.downloads.outputs.cache-hit }}
+  downloads-key:
+    description: The key for Bazel's downloads
+    value: ${{ steps.downloads.outputs.cache-primary-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore Bazel downloads
+      id: downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/rattle-downloads/content_addressable
+        key: rattle-downloads-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-${{ hashFiles('rattle/MODULE.bazel.lock') }}
+        restore-keys: |
+          rattle-downloads-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-
+
+    # Only a pull request may: main and a run started by hand prove everything from nothing. No key ends in `newest`, so the
+    # newest cache of main is taken whose key begins like this. docs/trust.md says what is trusted then. A cache is about 3 GB
+    # of the 10 GB that GitHub keeps; it drops the one that was read longest ago, which is an older one of these.
+    - name: Look who left proofs
+      id: proofs
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: echo "of-main=$(.github/only_main_left_proofs.sh)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the proofs of main
+      if: github.event_name == 'pull_request' && steps.proofs.outputs.of-main == 'yes'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/rattle-proofs
+        key: rattle-proofs-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-newest
+        restore-keys: |
+          rattle-proofs-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-
+
+    - name: Install Bazel 9.3.1
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/.local/bin"
+        curl -fsSL --retry 3 -o "$HOME/.local/bin/bazel" \
+          https://releases.bazel.build/9.3.1/release/bazel-9.3.1-linux-x86_64
+        echo "7f775b54bbec487efaf0f49ccda1d2ed02cd34f582edfdd6aeeec76e39ef585c  $HOME/.local/bin/bazel" | sha256sum -c -
+        chmod +x "$HOME/.local/bin/bazel"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Clone Rattle sources and install the compiler
+      shell: bash
+      run: tools/fetch_rattle.sh
+
+    # For the scripts of tests/ that call Bazel. .github/rattle_proofs.sh has these options itself, and takes the folder and the memory.
+    - name: Set Bazel's options
+      shell: bash
+      run: |
+        set -euo pipefail
+        sources=$(cd build/rattle-src/rattle && pwd)
+        mkdir -p "$HOME/.cache/rattle-proofs"
+        # Of the runner's 16 GB, two theorems reserve 7 and Bazel takes up to 3. The library's largest reserve more than this, 10.7, so
+        # Bazel runs each of them alone. Measured from nothing, with Bazel: 9.3 GB at most.
+        memory=9500
+        {
+          echo "RATTLE_MEMORY=$memory"
+          echo "RATTLE_DISK_CACHE=$HOME/.cache/rattle-proofs"
+          echo "BAZEL=bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g"
+          echo "OPTIONS=--lockfile_mode=error --repository_cache=$HOME/.cache/rattle-downloads --override_module=rattle=$sources"
+          echo "BUILD_OPTIONS=--local_resources=memory=$memory --disk_cache=$HOME/.cache/rattle-proofs"
+        } >> "$GITHUB_ENV"

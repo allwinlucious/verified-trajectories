@@ -5,7 +5,9 @@ the shared library, its headers and files for CMake and pkg-config, a Python whe
 
 It packages only what it has just had Bazel build from this tree, with the Rattle sources and compiler in
 build/rattle-src, and refuses unproved modules and axioms. The licenses come from the same sources. The same inputs
-give the same bytes.
+give the same bytes. Bazel starts from an empty folder, which is deleted afterwards, so that every proof is made here, the
+standard library's too. With --disk-cache FOLDER, Bazel takes proofs whose inputs are the same from there and from earlier
+builds (docs/trust.md): CI tries the packages so. Never make a release with it.
 """
 import argparse
 import base64
@@ -18,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -55,19 +58,29 @@ def version():
     return number
 
 
-def proved_library():
-    """Has Bazel build the shared library from this tree, which checks the proofs, and returns its path."""
+def proved_library(folder, cache=None):
+    """Has Bazel build the shared library from this tree, which checks the proofs, and returns the path of a copy in `folder`.
+
+    Bazel's usual output folder outlives a checkout and has the proofs of earlier builds, so only a trial with a cache uses it."""
+    fresh = [] if cache else [f"--output_base={folder / 'bazel'}"]
+    caching = [f"--disk_cache={cache}"] if cache else []
+
     def bazel(command, *words):
         return subprocess.run(
-            ["bazel", "--ignore_all_rc_files", "--host_jvm_args=-Xmx3g", command,
+            ["bazel", *fresh, "--ignore_all_rc_files", "--host_jvm_args=-Xmx3g", command, *caching,
              "--lockfile_mode=error", f"--override_module=rattle={RATTLE / 'rattle'}", *words],
             cwd=ROOT / "rattle", check=True, stdout=subprocess.PIPE, text=True).stdout
 
-    loose = bazel("query", UNPROVED).split()
-    if loose:
-        sys.exit(f"unproved modules, axioms or proof-skipping targets in: {' '.join(loose)}")
-    bazel("build", "--local_resources=memory=5000", *TARGETS)
-    return ROOT / "rattle/bazel-bin/ffi/motion_shared"
+    try:
+        loose = bazel("query", UNPROVED).split()
+        if loose:
+            sys.exit(f"unproved modules, axioms or proof-skipping targets in: {' '.join(loose)}")
+        # No links in rattle/ to a folder that goes away.
+        bazel("build", "--local_resources=memory=5000", *(["--symlink_prefix=/"] if fresh else []), *TARGETS)
+        return shutil.copy(Path(bazel("info", "bazel-bin").strip()) / "ffi/motion_shared", folder / "libmotion.so")
+    finally:
+        if fresh:
+            bazel("clean", "--expunge")
 
 
 def check_links(library):
@@ -147,16 +160,22 @@ def wheel(path, info, files):
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--disk-cache", metavar="FOLDER", help="take unchanged proofs from here; not for a release")
+    arguments = parser.parse_args()
 
     # First, so that a refusal leaves no earlier files behind to be taken for new ones.
     if OUT.exists():
         shutil.rmtree(OUT)
     number = version()
     notices = [(name, data, 0o644) for name, data in licenses()]
-    built = proved_library()
-    check_links(built)
-    library = built.read_bytes()
+    # Not in /tmp, which Bazel hides from what it runs.
+    place = Path.home() / ".cache"
+    place.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="motion-release-", dir=place) as folder:
+        built = Path(proved_library(Path(folder), arguments.disk_cache))
+        check_links(built)
+        library = built.read_bytes()
     OUT.mkdir(parents=True)
 
     top = f"motion-{number}-linux-x86_64"
