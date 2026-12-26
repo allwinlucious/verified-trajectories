@@ -298,7 +298,8 @@ the row is that of the middle: the end ramps come before and after it. `h` and `
 * Directional conditions that fail, so states that must leave the limits first ([limits-and-durations.md](limits-and-durations.md)).
 * Limits per direction for several joints: the section below is one joint. The least common duration of a group
   under such limits is specified in [limits-and-durations.md](limits-and-durations.md) and proved over the reals
-  (`DirectionalSync`), and no program computes it yet.
+  (`DirectionalSync`), and no program computes it yet. What such a program has to promise is decided, and
+  [what its proof still needs](#several-joints-with-different-limits-decided-and-not-built) is at the end of this page.
 * Phase synchronization, joints without synchronization, velocity control, minimum and discrete durations
   ([many-axes-modes.md](many-axes-modes.md)).
 * That a common duration always exists below 7000 s.
@@ -457,9 +458,9 @@ that takes less than `5/3 s`: a longer one gains too much speed unless the accel
 `1/3` is no binary64 number, and `T = 0.3333333333333333` and `T = 0.33333333333333337` are both `ErrorImpossible`.
 The answer for one limit differs in such a case: it speaks of every duration above the binary64 number before `T`
 and at most `T`, so it answers the request for the binary64 number after a single duration. A caller with
-such a joint in a group lets it take its own fastest motion, or asks for the next duration that all joints can do
-(`T = 5/3` and above for this one); [a duration that every joint can do](limits-and-durations.md) is found by the
-solver for several joints, which is not built for limits per direction.
+such a joint in a group asks for the next duration that all joints can do (`T = 5/3` and above for this one);
+[a duration that every joint can do](limits-and-durations.md) is found by the solver for several joints, which is
+[not built for limits per direction](#several-joints-with-different-limits-decided-and-not-built).
 
 **Narrowed limits.** A motion within `V' = min(v_max, −v_min)` and `A' = min(a_max, −a_min)` in both directions is
 within the limits of the request. Where the rule above refuses, or no rows are found, the program asks
@@ -722,3 +723,38 @@ names the given limits and stands still for a move of `1`, one that names the ca
 still all the same, and one that gives the rows of the given limits for a move of `1e-4` and ends `8.1e-5` short.
 The two that stand still are refused under `a` in `[−1e-6, 8e8]` too, and so is a third there, which names the cap
 `2.5e7` that two limits halved together would keep.
+
+### Several joints with different limits: decided, and not built
+
+**Decided.** A duration is *common* if the request above is `ok` for every joint at that binary64 `T`; a joint with
+equal limits is asked as a joint with one limit. The group takes the first such duration, and its contract says that
+no binary64 `T` below the answer is `ok` for every joint. No joint is left to arrive earlier by a motion of its own.
+The reason is the single duration above: `1/3` is a duration of that joint and of no request, so "no real duration
+below the answer is common" is false for a group of this one joint, whose answer is `5/3` rounded up. What a program
+can decide without error is the answer at a binary64 `T`, so the contract speaks of that. A group whose joints all
+have equal limits stays the group of [Several joints](#several-joints), with the same bytes.
+
+**Why no program has this contract.** The search for one limit moves `T` over many binary64 numbers at a time. It
+proves of each move that the blocked joint has no motion in between that ends *exactly* on target (`Skips` in
+[moving_axes_general](../rattle/moving_axes_general/specs/Lib.antt)): between two durations of one class at which
+the furthest motion falls short of `D`, it falls short. The contract above is about `ok`, and `ok` is more than a
+motion that ends on target. Three things are missing, and without them a move of `T` over more than one binary64
+number is not proved to skip nothing:
+
+1. *Different limits.* A joint is refused where no motion ends within `R(T)/2` of `D`, and `R` grows with `T`, as
+   the smaller of two expressions. That the durations of one row of the table at which the furthest motion ends more
+   than `R(T)/2` before `D` are an interval is proved nowhere. Lean's theorems about the table are about one duration
+   (`side_far`, `side_near`, `side_within`), `DirectionalSync` is about motions that end exactly on target, and AnTT
+   proves of the table only that the program computes it.
+2. *Equal limits, and the answer of narrowed limits.* There `ok` is `answers`: the row rounded to binary64 and driven
+   exactly ends within the margin of `D`, under an acceleration limit that is lowered with `T`. So the first `ok`
+   duration of a joint is where the furthest motion and the margin together pass the target, and that is none of the
+   finitely many candidates of the real search (`tSync_isLeast_search`): the joint of
+   [Several joints](#several-joints) is `ok` at `1.25` s, and no motion ends on its target before about `5.27` s. The
+   intervals proved for one limit (`blocks_between`) are those of `covers`, which has no margin.
+3. *`ErrorUndecided`* is not `ok`, and at which durations it comes is not known.
+
+What a proof needs for each joint: between two binary64 durations of one class at which the joint is not `ok`, it is
+not `ok`, with the allowance as part of the statement, first in Lean for the table and for the levels of one limit
+and then in AnTT. Then the search moves `T` as it does for one limit. Without it, a search that keeps the contract
+asks every binary64 number in turn.
