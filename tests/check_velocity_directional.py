@@ -798,7 +798,7 @@ def check_stops(case_path, result_path, move_path, grid=16):
 
 
 def equal_limits(case):
-    return case[2] == -case[3] and case[4] == -case[5]
+    return one_limit(case) and case[2] == -case[3]
 
 
 def same_stops(case_path, result_path, brake_path):
