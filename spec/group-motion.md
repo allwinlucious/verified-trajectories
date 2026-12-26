@@ -43,9 +43,9 @@ the ratio of two speeds or distances, kept as two numbers. So the joints are at 
 
 `sample(motion, t)` is, for a finite `t ≥ 0`, the exact state at `t`, each number rounded toward zero to binary64:
 
-1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target). Where `T > 0`, the acceleration is that of the motion at 0 for the
-   kinds 2 and 3, and for a joint on a line that has no jerk limit, whose words say so with `a0 = -0.0` (a follower with a jerk limit has `a0 = +0.0` for both zeros). A joint with a jerk limit keeps its own `a0`: the motion of a
-   follower starts with the reference's acceleration times the ratio, which can differ from `a0` by what the line allows, also where `a0` is 0;
+1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target). For a joint without a jerk limit the words say
+   `a0 = -0.0`, and where `T > 0` the acceleration is that of the motion at 0. A joint with a jerk limit keeps its own `a0`: the motion of a follower starts with the reference's acceleration times the ratio, which can
+   differ from `a0` by what the line allows, also where `a0` is 0 (its words say `+0.0` for both zeros);
 2. for `0 < t < T` the scaled mix above, computed without any rounding;
 3. from `T` on the target held: `af`, `vf + af τ`, `pf + vf τ + ½ af τ²` with `τ = t − T`. In velocity control the position goes on from the one that was reached.
 
@@ -90,7 +90,7 @@ The other three kinds have a function each, from an answer of `fixed_duration_st
 reached by `T`, or for `a = 0` the level 0. `coast` writes it. `sample` is exact, so all that is missed at `T` comes from `T`, which is a binary64 number and not the exact time `T₀` in `(T⁻, T]`:
 at most `|a| (T − T₀)` of the speed, and `|vf| (T − T₀) + ½ |a| (T − T₀)²` of the position.
 
-As in the rest of the library, a joint without a jerk limit ignores the acceleration that it had before: the group's words say `a0 = 0`, and `sample` gives the acceleration of the motion.
+As in the rest of the library, a joint without a jerk limit ignores the acceleration that it had before: the group's words say `a0 = -0.0`, and `sample` gives the acceleration of the motion.
 
 | Wrong program | Clause that it breaks |
 |---|---|

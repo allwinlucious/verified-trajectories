@@ -937,6 +937,15 @@ class Wrapper(unittest.TestCase):
             pair = [motion.Joint((0, 1, a), (1, 0, 0), 10, 10, 1e8, mode="line") for a in (1e-5, own)]
             self.assertEqual(motion.plan_joints(pair)[1].sample(0).a, own)
 
+    def test_the_acceleration_at_the_start_of_a_follower_of_a_joint_without_a_jerk_limit(self):
+        # The line then jumps in its acceleration for all, and a follower with a jerk limit still keeps its own.
+        for control, ends, owns in (("velocity", ((0, 1.01, 1e-5),) * 3, (1e-5, 0, 1e-5)),
+                                    ("position", ((1.5, 2, 1),) * 3, (1, 1.00001, 1))):
+            joints = [motion.Joint((0, 1, own), end, 10, 10, jerk, control=control, mode="line")
+                      for own, end, jerk in zip(owns, ends, (1e8, 1e8, 0))]
+            moved = motion.plan_joints(joints)
+            self.assertEqual([moved[0].sample(0).a, moved[1].sample(0).a], list(owns[:2]))
+
     def test_the_target_of_a_long_cruise_is_reached(self):
         # The phases end 4.001 2^-53 of the distance short of the target.
         joints = [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)]

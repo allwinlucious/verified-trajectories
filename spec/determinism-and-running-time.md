@@ -416,7 +416,7 @@ What is read from the code and not proved:
   a product of `a` by `b` limbs passes it `a − 1` times without a step of its own. Each pass holds at least one counted pass of an inner loop, so the passes are fewer
   than the steps;
 - **the copies of buffers in a cycle.** Making a buffer costs one copy of its 2,760 bytes, 345 words, whatever it holds. A cycle on exact numbers makes at most 50, about
-  17,000 words, more than the 4,770 steps of the longest sample tested of a motion without a timing. Where the enclosures decide the state and the end, 12 are left, for the jerk. These numbers are counted in the source, one for each `blank()`. A motion with a timing takes about 100;
+  17,000 words, more than the 6,449 steps of the longest sample tested of a motion without a timing. Where the enclosures decide the state and the end, 12 are left, for the jerk. These numbers are counted in the source, one for each `blank()`. A motion with a timing takes about 100;
 - the copies of a vector that grows, in a stop: the numbers of `brake`, `position` and `ramps::nat` are on the heap and grow by `push`. The calls of the allocator are not counted;
 - `rotate_left` of the standard library, which drops the low zero limbs of a number in a buffer. It is counted as one step for each limb of the number, which is an assumption:
   the contract of the library does not say how much it does.
@@ -534,7 +534,7 @@ followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/
 for the end of the whole rounded up, which only a motion in whole cycles needs. The rest up to 31,000 is for the times of the main part, which can be one limb longer. The clause `passes` says that a cycle with an answer reports 15 steps or more, and one for each word tried.
 
 The limits come from the lengths of the numbers alone and hold for every trajectory of finite words. In [the test](#the-allocator-counted) a
-following cycle took at most 2,091 steps, or 5,231 with a timing, and a sample of arbitrary words at most 4,770, or 7,761 for a shared motion. A stop took at most
+following cycle took at most 2,091 steps, or 5,231 with a timing, and a sample of arbitrary words at most 6,449, or 4,488 for a shared motion. A stop took at most
 2,560 there, and 23,449 in the test of its counts. A step is not a time: the times are [measured](#a-cycle-before-and-after-the-numbers-left-the-heap).
 A cycle of the loop for several joints has no such number: each joint keeps to these limits, but no clause adds them up.
 
@@ -603,7 +603,7 @@ small moves under limits near `1e9`, changes down to `5e-324`, trajectories of a
 during the calls, the numbers that the counted cycle reported, and times. The checker fails when a row is
 missing, twice there or unasked for; when the case that makes one vector is not counted as one request (a
 counter that is stuck); when a part has no case that was answered; when the replay through `follow_counted`
-gives other bits than `update` did; when one of six fixed cases did not run or reports another number of steps than the one written down; when a cycle reports more steps, words or limbs than its proved limit, or a stop more steps or words; on **any request during** `sample`, `jerk`, `duration`, `sample_cycle`,
+gives other bits than `update` did; when one of seven fixed cases did not run or reports another number of steps than the one written down; when a cycle reports more steps, words or limbs than its proved limit, or a stop more steps or words; on **any request during** `sample`, `jerk`, `duration`, `sample_cycle`,
 `ended`, an `update` that follows, before or after a protective stop, or a cycle that follows of the loop for
 several joints (three joints with the request of the case, on motions of their own and as a group); and when **no
 counted cycle reported an exact number** in `update` that follows, in `update` after a stop, in `sample_cycle`, or in

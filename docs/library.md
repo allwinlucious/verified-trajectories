@@ -593,7 +593,7 @@ a single motion that lasts `n` cycles; the loop is compared with a model.
   | the same two for several joints | none yet |
   | `plan`, `plan_axes`, `plan_joints`, `replan`, and an `update` that plans | none |
 
-  The limits hold for every input and are far above what occurs: the tests saw at most 23,449 steps in a stop and 7,761 in the sample of a cycle, of a motion with arbitrary words; a cycle that follows a planned motion took at most 4,800. On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
+  The limits hold for every input and are far above what occurs: the tests saw at most 23,449 steps in a stop and 6,449 in the sample of a cycle, of a motion with arbitrary words; a cycle that follows a planned motion took at most 5,231. On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
   and `sample` 0.5 to 0.9 µs ([measurements](benchmark.md#the-librarys-sample-before-and-after)).
 
 ## What no proof covers
