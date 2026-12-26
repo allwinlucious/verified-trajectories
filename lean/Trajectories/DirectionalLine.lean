@@ -123,31 +123,9 @@ theorem acc_mem_iff (hu : (support u).Nonempty) {y : ℝ} :
 joint keeps its limits following `u i` times the scalar acceleration `b` exactly when `b` keeps `lineLimits`. -/
 theorem line_motion_iff {b : ℝ → ℝ} (hu : (support u).Nonempty) :
     (∀ i, Motion (L i) (u i * d) (u i * s0) (u i * c0) (u i * sf) (u i * cf) T fun t => u i * b t) ↔
-      Motion (lineLimits u L hu) d s0 c0 sf cf T b := by
-  have hu' := hu
-  obtain ⟨k, hk⟩ := hu'
-  have k0 := mem_support.mp hk
-  have disp (i : ι) : (∫ t in (0)..T, vel (u i * s0) (fun s => u i * b s) t) =
-      u i * ∫ t in (0)..T, vel s0 b t := by
-    simp_rw [vel_line, intervalIntegral.integral_const_mul]
-  constructor
-  · intro h
-    have m := h k
-    refine ⟨m.time_nonneg, mul_left_cancel₀ k0 m.acc_start, mul_left_cancel₀ k0 m.acc_end,
-      fun s hs t ht => ?_, fun t ht => (acc_mem_iff hu).mp fun i => (h i).acc_bound t ht,
-      fun t ht => ?_, ?_, ?_⟩
-    · exact (PhaseSync.forall_change_le_iff hu (fun i => (L i).j_pos.le) s t).mp
-        fun i => (h i).jerk s hs t ht
-    · exact (vel_mem_iff hu).mp fun i => vel_line (u i) s0 b t ▸ (h i).vel_bound t ht
-    · exact mul_left_cancel₀ k0 ((vel_line _ _ _ _).symm.trans m.vel_end)
-    · exact mul_left_cancel₀ k0 ((disp k).symm.trans m.displacement)
-  · intro m i
-    refine ⟨m.time_nonneg, by simp only [m.acc_start], by simp only [m.acc_end],
-      fun s hs t ht => ?_, fun t ht => (acc_mem_iff hu).mpr (m.acc_bound t ht) i, fun t ht => ?_,
-      by rw [vel_line, m.vel_end], by rw [disp, m.displacement]⟩
-    · exact (PhaseSync.forall_change_le_iff hu (fun i => (L i).j_pos.le) s t).mpr (m.jerk s hs t ht) i
-    · rw [vel_line]
-      exact (vel_mem_iff hu).mpr (m.vel_bound t ht) i
+      Motion (lineLimits u L hu) d s0 c0 sf cf T b :=
+  PhaseSync.line_motion_iff_of_bounds (L := fun i => (L i).toBounds) hu (fun i => (L i).j_pos.le)
+    rfl (vel_mem_iff hu) (acc_mem_iff hu)
 
 /-- The durations of straight-line motions: one scalar acceleration serves every joint. -/
 def LineFeasible (u : ι → ℝ) (L : ι → Limits) (d s0 c0 sf cf : ℝ) : Set ℝ :=
@@ -370,11 +348,11 @@ theorem line_fast_of_joint (hu : (support u).Nonempty) {k : ι} (hk : u k ≠ 0)
 
 /-- The first joint of the example: its speed stays in `[-1, 2]`. -/
 def exampleFirst : Limits :=
-  ⟨-1, 2, -1, 1, 1, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
+  ⟨⟨-1, 2, -1, 1, 1⟩, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
 
 /-- The second joint of the example: its speed stays in `[-2, 6]`. -/
 def exampleSecond : Limits :=
-  ⟨-2, 6, -1, 1, 1, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
+  ⟨⟨-2, 6, -1, 1, 1⟩, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
 
 /-- **A joint that moves against the line gives its lower limit to the upper side.** With `u = (1, -2)` the
 second joint moves twice as fast as the scalar and the other way. The scalar speed must stay in `[-1, 1]`:

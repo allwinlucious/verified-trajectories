@@ -151,7 +151,9 @@ and the finite-jerk optima tend to `5`, as their trough ramps converge.
 
 [The Lean proof](../lean/Trajectories/PositionJerkState1D.lean) establishes
 `exists_motion` and `fastest_isLeast` over all admissible accelerations.
-It takes the least root on the **closed** peak interval, so the direct ramp
+It specializes the [general least-time theorem](../lean/Trajectories/PositionJerkGeneral1D.lean)
+to zero endpoint accelerations. `tStar_zero_accel` identifies that time with the formula here.
+The formula takes the least root on the **closed** peak interval, so the direct ramp
 and a zero-length cruise at the speed limit are included. If there is no
 root it uses the cruise formula. The lower bound uses `F(M)` and continuity:
 any feasible time below `R(V)` brackets a root with `R(m) ≤ T`. The full

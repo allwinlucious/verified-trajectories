@@ -66,7 +66,6 @@ namespace Trajectories.Directional
 open MeasureTheory intervalIntegral Set PositionJerk1D Filter Topology
 open PositionJerkState1D (vel)
 open PositionJerkGeneral1D (base offset gain area Phased breaks breaks_card)
-open Recovery (Jerk)
 
 noncomputable section
 
@@ -74,15 +73,8 @@ variable {D v a w f lo V P N T p z h k c m : ℝ}
 
 /-- A motion at jerk limit `1` from `(v, a)` to `(w, f)` over the distance `D`, with the speed in `[lo, V]` and
 the acceleration in `[-N, P]`. -/
-structure UnitMotion (D v a w f lo V P N T : ℝ) (g : ℝ → ℝ) : Prop where
-  time_nonneg : 0 ≤ T
-  acc_start : g 0 = a
-  acc_end : g T = f
-  jerk : Jerk 1 T g
-  acc_bound : ∀ t ∈ Icc 0 T, -N ≤ g t ∧ g t ≤ P
-  vel_bound : ∀ t ∈ Icc 0 T, lo ≤ vel v g t ∧ vel v g t ≤ V
-  vel_end : vel v g T = w
-  displacement : (∫ t in (0)..T, vel v g t) = D
+abbrev UnitMotion (D v a w f lo V P N T : ℝ) :=
+  Recovery.Motion ⟨lo, V, -N, P, 1⟩ D v a w f T
 
 /-- A state from which the limits can be kept: the acceleration is in `[-N, P]`, and the speed is in `[lo, V]`
 now and after the acceleration has been taken off at full jerk. For a target `(w, f)` it is read backwards in
@@ -591,16 +583,7 @@ theorem Phases.domain (ha : -N ≤ a ∧ a ≤ P) (hf : -N ≤ f ∧ f ≤ P)
 /-- Negating a motion gives a motion of the mirrored axis: the limits change places. -/
 theorem UnitMotion.mirror {g : ℝ → ℝ} (hu : UnitMotion D v a w f lo V P N T g) :
     UnitMotion (-D) (-v) (-a) (-w) (-f) (-V) (-lo) N P T (fun t => -g t) := by
-  have hv (t) : vel (-v) (fun s => -g s) t = -vel v g t := by
-    simp [vel, velocity, add_comm]
-  refine ⟨hu.time_nonneg, by rw [hu.acc_start], by rw [hu.acc_end], Recovery.jerk_neg hu.jerk,
-    fun t ht => ?_, fun t ht => ?_, by rw [hv, hu.vel_end], ?_⟩
-  · have b := hu.acc_bound t ht
-    exact ⟨by linarith [b.2], by linarith [b.1]⟩
-  · have b := hu.vel_bound t ht
-    rw [hv]
-    exact ⟨by linarith [b.2], by linarith [b.1]⟩
-  · simp_rw [hv, intervalIntegral.integral_neg, hu.displacement]
+  simpa only [UnitMotion, Recovery.Bounds.mirror, neg_neg] using hu.reflect
 
 /-- The mirror of a safe state is safe for the mirrored axis. -/
 theorem safe_neg (hs : Safe lo V P N v a) : Safe (-V) (-lo) N P (-v) (-a) := by
@@ -608,48 +591,10 @@ theorem safe_neg (hs : Safe lo V P N v a) : Safe (-V) (-lo) N P (-v) (-a) := by
   refine ⟨by linarith, by linarith, by linarith, by linarith, ?_, ?_⟩ <;>
     rw [abs_neg] <;> linarith
 
-/-- A convex combination of two motions with the same ends is a motion, over the combined distance. -/
 theorem UnitMotion.mix {d1 d2 x : ℝ} {b c : ℝ → ℝ} (x0 : 0 ≤ x) (x1 : x ≤ 1)
     (hb : UnitMotion d1 v a w f lo V P N T b) (hc : UnitMotion d2 v a w f lo V P N T c) :
-    UnitMotion ((1-x)*d1 + x*d2) v a w f lo V P N T (fun t => (1-x)*b t + x*c t) := by
-  have hy : 0 ≤ 1 - x := sub_nonneg.mpr x1
-  have int_mix {g i : ℝ → ℝ} {t : ℝ} (hg : IntervalIntegrable g volume 0 t)
-      (hi : IntervalIntegrable i volume 0 t) :
-      (∫ s in (0)..t, ((1-x)*g s + x*i s)) = (1-x)*(∫ s in (0)..t, g s) + x*∫ s in (0)..t, i s := by
-    rw [integral_add (hg.const_mul _) (hi.const_mul _), intervalIntegral.integral_const_mul,
-      intervalIntegral.integral_const_mul]
-  have cb := continuousOn_of_jerk zero_le_one hb.jerk
-  have cc := continuousOn_of_jerk zero_le_one hc.jerk
-  have hv (t) (ht : t ∈ Icc 0 T) :
-      vel v (fun t => (1-x)*b t + x*c t) t = (1-x)*vel v b t + x*vel v c t := by
-    unfold vel velocity
-    rw [int_mix (integrableOn_segment cb le_rfl ht.1 ht.2) (integrableOn_segment cc le_rfl ht.1 ht.2)]
-    ring
-  have hT := hb.time_nonneg
-  have vi {g : ℝ → ℝ} (hg : ContinuousOn g (Icc 0 T)) : IntervalIntegrable (vel v g) volume 0 T :=
-    integrableOn_segment (continuousOn_const.add (continuousOn_velocity hg hT)) le_rfl hT le_rfl
-  refine ⟨hT, by simp only [hb.acc_start, hc.acc_start]; ring,
-    by simp only [hb.acc_end, hc.acc_end]; ring, fun s hs t ht => ?_, fun t ht => ?_, fun t ht => ?_,
-    by rw [hv T ⟨hT, le_rfl⟩, hb.vel_end, hc.vel_end]; ring, ?_⟩
-  · show |(1-x)*b t + x*c t - ((1-x)*b s + x*c s)| ≤ 1 * |t - s|
-    rw [show (1-x)*b t + x*c t - ((1-x)*b s + x*c s) = (1-x)*(b t - b s) + x*(c t - c s) by ring]
-    refine (abs_add_le _ _).trans ?_
-    rw [abs_mul, abs_mul, abs_of_nonneg x0, abs_of_nonneg hy]
-    have b1 := mul_le_mul_of_nonneg_left (hb.jerk s hs t ht) hy
-    have b2 := mul_le_mul_of_nonneg_left (hc.jerk s hs t ht) x0
-    linarith
-  · have b1 := hb.acc_bound t ht
-    have b2 := hc.acc_bound t ht
-    show -N ≤ (1-x)*b t + x*c t ∧ (1-x)*b t + x*c t ≤ P
-    exact ⟨by linarith [mul_nonneg hy (sub_nonneg.mpr b1.1), mul_nonneg x0 (sub_nonneg.mpr b2.1)],
-      by linarith [mul_nonneg hy (sub_nonneg.mpr b1.2), mul_nonneg x0 (sub_nonneg.mpr b2.2)]⟩
-  · have b1 := hb.vel_bound t ht
-    have b2 := hc.vel_bound t ht
-    rw [hv t ht]
-    exact ⟨by linarith [mul_nonneg hy (sub_nonneg.mpr b1.1), mul_nonneg x0 (sub_nonneg.mpr b2.1)],
-      by linarith [mul_nonneg hy (sub_nonneg.mpr b1.2), mul_nonneg x0 (sub_nonneg.mpr b2.2)]⟩
-  · rw [integral_congr (fun t ht => hv t (uIcc_of_le hT ▸ ht)), int_mix (vi cb) (vi cc),
-      hb.displacement, hc.displacement]
+    UnitMotion ((1-x)*d1 + x*d2) v a w f lo V P N T (fun t => (1-x)*b t + x*c t) :=
+  Recovery.Motion.mix zero_le_one x0 x1 hb hc
 
 /-- Velocity ends that can be joined in time `T` have a contact with no speed limit and no cruise. -/
 theorem Domain.phases (ha : -N ≤ a ∧ a ≤ P) (hf : -N ≤ f ∧ f ≤ P) (dom : Domain v a w f P N T) :

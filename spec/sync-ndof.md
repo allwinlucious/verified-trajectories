@@ -148,7 +148,7 @@ duration, no duration in `[T*₂, 4)` is — axis 1 blocks all of it — and
 
 ## The rest-to-rest special case
 
-The earlier result [`lean/Trajectories/Sync.lean`](../lean/Trajectories/Sync.lean)
+The earlier result [`lean/Trajectories/Position1D.lean`](../lean/Trajectories/Position1D.lean)
 is this problem with two simplifications at once: every axis is rest to rest
 (`v0 = vf = 0`, and there is no acceleration state), and there is no jerk
 limit — a motion there is a velocity profile under velocity and acceleration
@@ -160,12 +160,11 @@ that is the statement "`Feasibleᵢ = [T*ᵢ, ∞)` for all `i`" makes the block
 phenomenon disappear and collapses `T_sync` to the maximum.
 
 For the jerk-limited problem with all endpoint velocities and accelerations
-zero, the same conclusion holds, but `Sync.lean`'s statements do not apply:
+zero, the same conclusion holds, but `Position1D.lean`'s statements do not apply:
 its motions are a different type (no jerk bound, acceleration given by a
 velocity profile). `Trajectories.SyncGeneral.sync_isLeast_of_rest` proves it
-directly. An axis meets any longer duration by waiting at rest
-(acceleration `0`, which rest endpoints allow) for the difference and then
-running its fastest motion, joined by `BoundaryMotion.join`; hence every
+directly. An axis meets any longer duration by running its fastest motion and
+waiting at rest for the remaining time. `BoundaryMotion.join` joins the two motions, so every
 duration `≥ T*ᵢ` is feasible, the maximum of the `T*ᵢ` is a common duration,
 and no smaller one is. Consequently
 `Trajectories.SyncGeneral.tSync_eq_max_of_rest`: rest to rest,
@@ -175,7 +174,7 @@ and no smaller one is. Consequently
 
 ## What is proved and what is not
 
-Proved in Lean (`lean/Trajectories/SyncGeneral.lean`), with no `sorry` and
+Proved in Lean (`lean/Trajectories/SyncSearch.lean`), with no `sorry` and
 only the standard axioms (`scripts/CheckAxioms.lean`):
 
 - `feasible_closed`: every `Feasibleᵢ` is closed (given `Jᵢ > 0`).
@@ -189,12 +188,9 @@ only the standard axioms (`scripts/CheckAxioms.lean`):
   endpoint accelerations).
 - `sync_isLeast_of_rest` and `tSync_eq_max_of_rest`: rest to rest,
   `T_sync = maxᵢ T*ᵢ`.
-
-Proved in `lean/Trajectories/ManyAxes.lean`:
-
 - `sync_exists_isLeast`: the directional conditions on every axis make the
   intersection nonempty, so `T_sync` exists and is its least element.
-- `blocked_jerk_common`: `maxᵢ T*ᵢ ≤ T_sync` can be strict (the two-axis
+- `blocked_jerk_common` in `lean/Trajectories/ManyAxes.lean`: `maxᵢ T*ᵢ ≤ T_sync` can be strict (the two-axis
   example above).
 
 Not proved:
@@ -237,7 +233,7 @@ statement. Per axis it evaluates exactly the feasibility test of
 velocity-endpoint lower bound (`VelocityState1D.tStar ≤ T`, checked through
 the envelope construction) and `D ∈ [L(T), U(T)]` for the attained
 displacement envelopes, with `U` built as in
-`PositionJerkContact1D.Domain.upper` (the falling line's intercept is
+`PositionJerkGeneral1D.Domain.upper` (the falling line's intercept is
 chosen so the extended peak velocities from both ends agree; a physical
 peak above the speed cap is shortened to a cruise at the cap) and `L` by
 reflection. This is `SyncGeneral.Feasible i` at duration `T`. Each axis's
