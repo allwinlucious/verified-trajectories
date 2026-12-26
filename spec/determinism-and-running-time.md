@@ -350,6 +350,9 @@ program reports. The library does not call `fastest_directional` yet, so no limi
 
 What this does and does not say. The number that one search returns is tied to the probe rule by `count`. Since the clause `tries`, under those other limits an answer that needed a
 search comes with a counter that grew by 2 or more, so a body that adds nothing is refused ([`uncounted`](../tests/attacks/stop/src/other.rt)).
+**The counter never goes down** (`onward`, in `velocity_state`, `unlimited` and the stop). Reason: `tries` speaks only of an answer, so a body that set the counter to 0 for a
+change of more than 7000 s met the contract ([`forgets`](../tests/attacks/velocity_state/src/counts.rt)). In `unlimited` an answer that moves has tried 2 words or more too (`tries`, `crosses`); before,
+its only clause on the counter was the upper limit.
 **That every search adds its whole number to the counter is read from the bodies** (`solve_counted` in `ramps`, `fastest_counted` and `between_counted` in `velocity_state`, `velocity_counted` in `unlimited`):
 `steps` is an upper bound, and a body that adds 2 where 6 words were tried meets every clause
 ([`undercounted`](../tests/attacks/stop/src/other.rt)). Tests guard it: with the limits 5, 10
@@ -372,14 +375,15 @@ The counter is a parameter `work`, and no answer depends on it.
 | `steps` and `least` of `mul` | at most `1 + a (a + b + 2)` steps for `a` and `b` words, and at least `a + 1` |
 | `size`, `length` of every operation | how long the result is at most |
 | `steps` of each comparison | at most 50,895 for the headroom, 132,548 for the 7000 s, 1,605,461 for the phases of a stop, 67,994 for `exact_fits` of `position` |
-| `steps` of `brake::motion::stop_counted` | at most **1,788,924** in a call |
+| `steps` of `brake::motion::stop_counted` | at most **1,788,924** in a call. There is no lower limit: a body that always reports 0 [is not refused](../tests/attacks/brake/src/wrong.rt) |
 | `steps` of `limit_counted`, `within_counted` of `ramps::input` | at most 95 to check that a limit is in the range, 154 that a number is within a limit |
-| `steps` of `position::motion::between`, `fastest` and `fits` | at most 67,994: one comparison. A stop asks `between` |
+| `steps` of `position::motion::between`, `fastest` and `fits` | at most 67,994: one comparison. A stop asks `between`. There is no lower limit: where floating-point numbers decide the comparison, 0 is the right number, and a body that always reports 0 [is not refused](../tests/attacks/position/src/wrong.rt) |
 | `steps` and `least` of the operations of `ramps` | at most a formula in the lengths of the operands, such as `4 a b + 6 (a + b) + 1` for a product on the heap; at least 1 |
 | `work` of `ramps::motion::search`, `solve_counted` | at most `7396 n + 1` for `n` words tried, and 1,382,340 in a solve, for numbers of the lengths that a change of speed has |
 | `work` of `velocity_state::check::fastest_counted` | at most **4,241,982**: the checks of the input, up to three solves and the checks next to a jump of the least time |
 | `single` of `velocity_state::check::fastest_counted` | at most 279 words and **1,395,792** steps if the target has no acceleration: one solve |
 | `work` of `velocity_state::check::between_counted` | at most **4,241,172** for an exact change of at most 18 limbs, as the difference of two binary64 numbers has; nothing is stated for a longer one |
+| `tries` of `velocity_state::check::between_counted` | 2 words or more with every answer, as `fastest_counted` says. Reason: without it a body that adds nothing to the counters met the contract ([`silent`](../tests/attacks/velocity_state/src/counts.rt)) |
 | `work` and `single` of `velocity_state::check::fastest_directional_counted` | at most **4,527,183**; at most 342 words and 1,490,859 steps if the target has no acceleration |
 | `searchless` of `motion::stop::stop_counted` | at most 1,857,203 in a stop without a search: 95 to check the speed limit, `brake`'s 1,788,924, 190 to see that no limit is infinite or zero, and `position`'s 67,994 |
 | `work` of the same | at most **3,186,081** in any stop under such limits: in place of `position`'s, 1,080 to check the acceleration limit and the state against it, and `velocity_state`'s 1,395,792, since only one of the two runs |
@@ -401,7 +405,7 @@ limits. An infinite speed limit and an infinite jerk limit are among those.
 What is read from the code and not proved:
 
 - that each operation passes its whole counter on. The limits of a call are upper bounds. From below a clause gives at least one step for each operation and each word
-  tried (in `brake` the operations on exact numbers have only `grows`, so there nothing), and that a counter never goes down (`grows`), so a body that loses only a part of its count meets them ([`undercounted`](../tests/attacks/stop/src/other.rt)).
+  tried (in `brake` the operations on exact numbers have only `grows`, so there nothing), and that a counter never goes down (`grows`, and `onward` for the words tried), so a body that loses only a part of its count meets them ([`undercounted`](../tests/attacks/stop/src/other.rt)).
   Without a search no clause says anything from below.
   [Tests](../tests/attacks/stop/src/other.rt) guard it with exact numbers of steps, so a count that is lost or added twice changes them: four stops, one for each
   comparison, take 279, 22,181, 23,449 and 1,628, two ordinary ones 12, the four ways in which a check of the limits ends 12, 83, 117 and 422, three with a search 327, 402 and 393, two cycles on exact numbers 823 and 6,461, and an end that only

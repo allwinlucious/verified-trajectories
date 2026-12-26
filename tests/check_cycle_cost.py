@@ -83,6 +83,7 @@ WAY_BACK = 93_000
 MOST_TRIED_STOP = 279
 # The most steps of a call in these rows, exactly.
 PINNED = {
+    ("forged-195", "cycle"): 823,
     ("forged-11", "cycle"): 6449,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 2091,
     ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 5231,
