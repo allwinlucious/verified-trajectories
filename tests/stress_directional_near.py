@@ -25,6 +25,7 @@ from fractions import Fraction as Q
 
 import check_position_jerk_directional as checker
 import stress_directional_jumps as table
+from rowcheck import read_answers
 
 BIG = 999999999.0
 STEPS = (1, 2, 3, 6, 12, 20)
@@ -171,7 +172,7 @@ def cases(seed, count, kind):
 
 def check(case_path, result_path):
     inputs = checker.read_cases(case_path)
-    results = checker.read_results(result_path, inputs, 8)
+    results = read_answers(result_path, inputs, 8)
     failures, short, detour, by_step, reasons, crests = 0, 0, 0, {}, {}, [0, 0]
     for name, case in inputs.items():
         try:
