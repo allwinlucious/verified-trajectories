@@ -2,15 +2,16 @@
 from Prim.Native.Nat use ◌^◌
 from Rattle.late_durations.specs use Able, Above, Bars, Begun, last, Nonnegative, One, Rest, starts-at, Until, value
 from Rattle.late_durations.types use plan-Late
-from Rattle.any_joints.specs use F, Can, Jumps, JointV, Stepped
+from Rattle.any_joints.specs use After, F, Can, Jumps, JointV, Stepped
 from Rattle.motion.specs use infinity, mag, overflow, Rounded, Toward
 from Rattle.motion.specs.Lemmas.Words use either, mag-pos, mono, next, shift, strict, zero-word
 from RattleFloats.Proofs.Fractions use //_mono
 from native.Nat use pow-le-pow_right
-from RattleFloats.Proofs.Real use rat_mono, rat_reflects, ≤_refl
+from RattleFloats.Proofs.Real use rat_mono
 from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌
 from RattleGenerated.Prelude use Err, None, Ok, Option, Some, [], ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from native.Rat use total
+from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
 from reals.Rational.Rat use ℚ, 𝟘, leb, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
@@ -141,24 +142,21 @@ rest-low r s w top x =
     let up = mono 0 w omega (omega only (x.0, top)) in
     lin (x.1 & up & zero-word) (reify atom) unfold follows in tt
 
-real-order : (m n : ℕ) → m ≤ last → n ≤ last → F n ≤ℝ F m → n ≤ m
-real-order m n hm hn le = order m n hm (rat_reflects _ _ le) (omega only (hn))
-
 -- What the solver rules out for a duration, for the times that leave it.
 barred : (l : plan-Late) (t left n s w : ℕ) → t ≤ s → s ≤ last → Rest (starts-at l) t (Some left)
-    → Jumps (l.joint ∷ []) left n → Rest (starts-at l) s (Some w) → Can (F w) l.joint → n ≤ w
-barred l t left n s w up top x jump y can =
+    → Jumps (l.joint ∷ []) left n → Rest (starts-at l) s (Some w)
+    → (T : ℝ) × Can T l.joint × After w T × (T ≤ℝ F w) → n ≤ w
+barred l t left n s w up top x jump y (T, can, over, under) =
     let from = later-rest (starts-at l) t s left w up top x y in
     let hw : w ≤ last = omega only (y.0, top) in
     elim (either n w) [
       | inl yes' ↦ yes'
-      | inr less ↦ absurd (jump (F w) (can, record { lower = tt }) (λ i below le.
-          let h = real-order i w (omega only (below, from, hw)) hw le in absurd (omega only (h, below, from))) w less (≤_refl _))
+      | inr less ↦ absurd (jump T (can, record { lower = tt }) (λ i below. over i (omega only (below, from))) w less under)
     ]
 
 -- A joint that has not begun by the word t.
 pub one-unbegun : (l : plan-Late) (t : ℕ) (u : Option ℕ) → t ≤ last → value t ≺ starts-at l → Until (starts-at l) 0 u → One l t (Err u)
-one-unbegun l t None ht before none = λ s from to (w, rest, _).
+one-unbegun l t None ht before none = λ s from to (w, rest, _, _, _, _).
     let low = rest-low (starts-at l) s w (omega only (to)) rest.lower in
     none s (omega only (to)) (lin (low & zero-word) (reify atom) unfold follows in tt)
 one-unbegun l t (Some u) ht before (hu, reach, least) =
@@ -166,19 +164,19 @@ one-unbegun l t (Some u) ht before (hu, reach, least) =
         | inr yes' ↦ yes'
         | inl no' ↦ absurd (before (lin (mono u t no' (omega only (ht)) & reach & zero-word) (reify atom) unfold follows in tt))
       ] in
-    (record { lower = (up, hu) }, λ s from to (w, rest, _).
+    (record { lower = (up, hu) }, λ s from to (w, rest, _, _, _, _).
       let low = rest-low (starts-at l) s w (omega only (to, hu)) rest.lower in
       least s to (lin (low & zero-word) (reify atom) unfold follows in tt))
 
 pub one-finished : (l : plan-Late) (t left : ℕ) → Rest (starts-at l) t (Some left) → Stepped (l.joint ∷ []) left (Err None) → One l t (Err None)
-one-finished l t left x jump = λ s from to (w, rest, can).
-    let far' = barred l t left (last + 1) s w from (omega only (to)) x jump rest.lower can in
+one-finished l t left x jump = λ s from to (w, rest, T, can, over, under).
+    let far' = barred l t left (last + 1) s w from (omega only (to)) x jump rest.lower (T, can, over, under) in
     absurd (omega only (far', rest.lower.0, to))
 
 pub one-next : (l : plan-Late) (t left n : ℕ) (u : Option ℕ) → t ≤ last → Rest (starts-at l) t (Some left) → Stepped (l.joint ∷ []) left (Err (Some n))
     → Until (starts-at l) n u → One l t (Err u)
-one-next l t left n None ht x (up, hn, jump, _) none = λ s from to (w, rest, can).
-    let far' = barred l t left n s w from (omega only (to)) x jump rest.lower can in
+one-next l t left n None ht x (up, hn, jump, _) none = λ s from to (w, rest, T, can, over, under).
+    let far' = barred l t left n s w from (omega only (to)) x jump rest.lower (T, can, over, under) in
     let hw : w ≤ last = omega only (rest.lower.0, to) in
     none s (omega only (to)) (lin (mono n w far' (omega only (hw)) & rest.lower.1) (reify atom) unfold follows in tt)
 one-next l t left n (Some u) ht x (up, hn, jump, _) (hu, reach, least) =
@@ -187,7 +185,7 @@ one-next l t left n (Some u) ht x (up, hn, jump, _) (hu, reach, least) =
         | inr yes' ↦ yes'
         | inl no' ↦ absurd (x.2 (lin (mono u t no' (omega only (ht)) & reach & more) (reify atom) unfold follows in tt))
       ] in
-    (record { lower = (on, hu) }, λ s from to (w, rest, can).
-      let far' = barred l t left n s w from (omega only (to, hu)) x jump rest.lower can in
+    (record { lower = (on, hu) }, λ s from to (w, rest, T, can, over, under).
+      let far' = barred l t left n s w from (omega only (to, hu)) x jump rest.lower (T, can, over, under) in
       let hw : w ≤ last = omega only (rest.lower.0, to, hu) in
       least s to (lin (mono n w far' (omega only (hw)) & rest.lower.1) (reify atom) unfold follows in tt))

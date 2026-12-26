@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 import check_fixed_directional as checker
-from check_fixed_directional import IMPOSSIBLE, KIND, UNDECIDED, check_line, numbers, root, solution
+from check_fixed_directional import IMPOSSIBLE, KIND, PUSHED, UNDECIDED, check_line, numbers, root, solution
 from check_fixed_duration_general import phases
 from common import INVALID
 from tools import directional_table
@@ -85,6 +85,10 @@ OUTSIDE = (11.581957778877875, 1.4477467223597364, 0.0, 1.4477467223597364, 0.0,
            -7054357.733007894, 256.0, 1e-06, 8.0)
 INNER = ("ok 3.8146972656250000e-6 0.0 -1 3 1.9999999999999999e-6 1.9999999999999999e-6 0.0 0.0 "
          "1 4 0.0 0.0 0.0 0.0").split()
+
+PUSHED_ROWS = ("ok 1.3107200000000000e5 5.4707778720774092e-1 -1 1 1.3107200000000000e5 1.3107200000000000e5 "
+               "1.8790478643200000e12 1.8790478643200000e12 1 1 1.3107200000000000e5 1.3107200000000000e5 "
+               "1.0995116277760000e12 1.0995114967040000e12").split()
 
 
 def written(lines):
@@ -192,6 +196,20 @@ class Directional(unittest.TestCase):
         for case, words in ((FAR, FORMER_SMALL), ((1., *FAR[1:]), FORMER_ONE), (BACK, FORMER_BACK)):
             with self.assertRaisesRegex(AssertionError, "the cap can be halved again"):
                 check_line(case, words, narrow=NO)
+
+    def test_a_large_start_acceleration_has_an_allowance_longer_than_the_way(self):
+        # The program ends 7.1e-5 from the target. Two rows that remove the acceleration and stand still pass too: docs/trust.md.
+        reach, late = checker.allowance(checker.lowered(PUSHED, PUSHED[2])[0])
+        self.assertGreater(2 * reach, abs(Q(PUSHED[0])))
+        misses = []
+        for words in (PUSHED_ROWS, "ok 131072.0 0.0 -1 1 0.0 0.0 0.0 0.0 1 1 131072.0 0.0 0.0 0.0".split()):
+            check_line(PUSHED, words, narrow=NO)
+            p, m, rows = checker.read_rows(words[1:])
+            lowered = checker.lowered(PUSHED, p)[0]
+            low, high = (checker.follow(lowered, phases((*lowered[:5], 0., 0., lowered[9]), lowered[-1], row), late) for row in rows)
+            misses.append(abs((1 - Q(m)) * low + Q(m) * high - Q(PUSHED[0])))
+        self.assertLess(misses[0], 7.2e-5)
+        self.assertGreater(misses[1], 0.85)
 
     def test_near_the_furthest_motion_the_share_is_larger(self):
         # No motion of 7000 s under a in [-1e-6, 8e8] gets further than 24.5. A target of 24.4 needs a cap 364 times

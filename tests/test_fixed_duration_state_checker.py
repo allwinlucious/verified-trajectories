@@ -47,12 +47,18 @@ class Checker(unittest.TestCase):
         self.refused("ramp", (0.0, 4.0, 1.0, 2.0), "ok", "1", "2.0")
         self.refused("level", (0.0, 0.0, 0.0, 1e-9, 1.0, 1.0, 0.0), "ok", "1", "0.0")     # no time for the change
 
+    def test_a_larger_number_fits(self):
+        kept = (-1.0, 2.0 ** -53, 1.0, 1.0, 2.0, 1.0, 1.0)  # 1 + 2^-53 at the speed 1 in 1 s
+        self.refused("level", kept, "ok", "1", "0.0")
+        self.refused("ramp", (1.0, 1.0, 5.0, 0.0), "ok", "1", "5.0")
+        self.assertEqual(check_line("ramp", (1.0, 1.0, 5.0, 0.0), ["ok", "1", "0.0"]), "ok")
+
     def test_wrong_refusals(self):
         self.refused("level", REST, IMPOSSIBLE)
         self.refused("level", REST, INVALID)
         self.refused("level", (*REST[:6], -1.0), IMPOSSIBLE)
         self.refused("ramp", RAMP, IMPOSSIBLE)
-        # The only duration D / M lies strictly between two binary64 numbers: the one after it has to be answered.
+        # The least duration D / M lies strictly between two binary64 numbers: the one after it has to be answered.
         t = next(t for t in (0.1 / 0.3, math.nextafter(0.1 / 0.3, 1)) if Q(t) * Q(0.3) >= Q(0.1))
         self.refused("level", (0.0, 0.1, 0.3, 0.3, 0.3, 1.0, t), IMPOSSIBLE)
         check_line("level", (0.0, 0.1, 0.3, 0.3, 0.3, 1.0, math.nextafter(t, 0)), [IMPOSSIBLE])

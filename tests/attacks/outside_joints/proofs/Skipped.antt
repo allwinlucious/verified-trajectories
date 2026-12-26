@@ -1,0 +1,162 @@
+-- The contract of `meet` refuses the common time that skips a possible one between two numbers: a joint that goes from the speed 1 to 2 over 1/2,
+-- with the speed limit 5 and the acceleration limit 3, and begins at once, arrives in the step that ends at the first number from 1/3 s on.
+from RattleFloats.Ieee use Float
+from Rattle.any_joints.specs use F, JointV, last, value
+from Rattle.any_joints.types use Jerky, Plain
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.group_motion.specs use Asked, Coasting, Freed, full, In-step, inert, leaping, level, Meets, placed, Posed, real, stood
+from Rattle.group_motion.specs.Loose use either-way
+from Rattle.group_motion.types use Fastest
+from Rattle.late_durations.specs use Rest
+from Rattle.motion.specs use Relaxed, Within, infinity
+from Rattle.motion.specs.Lemmas.Words use mono, zero-word
+from Rattle.motion.types use input-Input
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs.Meet use Common, Met
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.unlimited.specs use ceiling, Sloped
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects, ≤_antisymm
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, to_≡, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Lift, List, Ok, Some, [], cond, eqb, false, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.Rat use leb→≤, ≤→leb
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌-◌ as ◌-ℝ◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use leb, neg as qneg, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- 1/2, 1, 2, 3 and 5 as words, and the numbers next to 1/3.
+abbrev half : ℕ
+half = 4602678819172646912
+abbrev one : ℕ
+one = 4607182418800017408
+abbrev two : ℕ
+two = 4611686018427387904
+abbrev three : ℕ
+three = 4613937818241073152
+abbrev five : ℕ
+five = 4617315517961601024
+abbrev under : ℕ
+under = 4599676419421066581
+abbrev pub over : ℕ
+over = 4599676419421066582
+
+-- The input of that joint.
+abbrev pub Gains : input-Input → Type 0
+Gains i =
+    (inert i ≡ false) × (placed i ≡ true)
+    × (to_bits i.current.p ≡ 0) × (to_bits i.current.v ≡ one) × (to_bits i.target.p ≡ half) × (to_bits i.target.v ≡ two)
+    × (to_bits i.limits.v_max ≡ five) × (to_bits i.limits.a_max ≡ three) × (to_bits i.limits.j_max ≡ infinity)
+
+abbrev third : ℝ
+third = rat (1 // 3)
+
+is-none : F 0 ≡ rat (0 // 1)
+unfolding leb ◌//◌
+is-none = ≤_antisymm _ _ (rat_mono _ _ (leb→≤ _ _ tt)) (rat_mono _ _ (leb→≤ _ _ tt))
+is-half : F half ≡ rat (1 // 2)
+unfolding leb ◌//◌
+is-half = ≤_antisymm _ _ (rat_mono _ _ (leb→≤ _ _ tt)) (rat_mono _ _ (leb→≤ _ _ tt))
+is-one : F one ≡ rat (1 // 1)
+unfolding leb ◌//◌
+is-one = ≤_antisymm _ _ (rat_mono _ _ (leb→≤ _ _ tt)) (rat_mono _ _ (leb→≤ _ _ tt))
+is-two : F two ≡ rat (2 // 1)
+unfolding leb ◌//◌
+is-two = ≤_antisymm _ _ (rat_mono _ _ (leb→≤ _ _ tt)) (rat_mono _ _ (leb→≤ _ _ tt))
+is-three : F three ≡ rat (3 // 1)
+unfolding leb ◌//◌
+is-three = ≤_antisymm _ _ (rat_mono _ _ (leb→≤ _ _ tt)) (rat_mono _ _ (leb→≤ _ _ tt))
+is-five : F five ≡ rat (5 // 1)
+unfolding leb ◌//◌
+is-five = ≤_antisymm _ _ (rat_mono _ _ (leb→≤ _ _ tt)) (rat_mono _ _ (leb→≤ _ _ tt))
+
+within : Within one five
+unfolding leb ◌//◌ qneg
+within = (leb→≤ _ _ tt, leb→≤ _ _ tt, omega, omega)
+
+kept-limit : (m : ℕ) → Relaxed one five m → m ≡ five
+kept-limit m (inl (_, e)) = e
+kept-limit m (inr (inl (out, _, _))) = absurd (out within)
+kept-limit m (inr (inr (out, _, _))) = absurd (out within)
+
+-- The motion of 1/3 s, at the acceleration 3.
+gains : Sloped (F half -ℝ F 0) (F one) (F two) five three third
+gains = (
+    (λ s. rat (1 // 1) +ℝ rat (3 // 1) *ℝ s),
+    (λ s. s +ℝ rat (3 // 2) *ℝ s *ℝ s),
+    lin tt (reify atom) unfold follows in tt,
+    to_≡ (lin (of_≡ is-one) (reify atom) unfold follows in tt),
+    to_≡ (lin (of_≡ is-two) (reify atom) unfold follows in tt),
+    to_≡ (lin (of_≡ is-half & of_≡ is-none) (reify atom) unfold follows in tt),
+    (λ s s0 st _. (lin (s0 & st & of_≡ is-five) (reify atom) unfold follows in tt, lin (s0 & st & of_≡ is-five) (reify atom) unfold follows in tt)),
+    (λ s q s0 sq qt _.
+      let wide : 𝟘 ≤ℝ q -ℝ s = lin sq (reify atom) unfold follows in tt in
+      let same : F three *ℝ (q -ℝ s) ≡ rat (3 // 1) *ℝ (q -ℝ s) = ap (λ x. x *ℝ (q -ℝ s)) is-three in
+      (lin (wide & of_≡ same) (reify atom) unfold follows in tt, lin (wide & of_≡ same) (reify atom) unfold follows in tt)),
+    λ x y x0 xy yt w m b above.
+      let mid = above (½ *ℝ (x +ℝ y)) (lin xy (reify atom) unfold follows in tt) (lin xy (reify atom) unfold follows in tt) in
+      lin (xy ✕ mid) (reify atom) unfold follows in tt )
+
+-- The limits that the solver gets are those of the input.
+full-is : (x : Float) (n : ℕ) → eqb n infinity ≡ false → to_bits x ≡ n → to_bits (full x) ≡ n
+full-is x n far e = ap (λ w. to_bits (cond (eqb w infinity) (from_bits ceiling) x)) e ∙ ap (λ b. to_bits (cond b (from_bits ceiling) x)) far ∙ e
+
+stood-is : (b : Bool) (x : Float) (n : ℕ) → eqb n infinity ≡ false → to_bits x ≡ n → to_bits (cond b x (full x)) ≡ n
+stood-is true x n far e = e
+stood-is false x n far e = full-is x n far e
+
+freed : (i : input-Input) (q : JointV) → Gains i → Posed (stood i) q → Freed third i q
+freed i (Jerky (d, u, b, w, f, v, a, j)) g h = absurd (h.2 g.8)
+freed i (Plain (true, p, q, u, w, m, r)) g (_, _, _, _, _, inl (free, _, _, _)) = absurd (false≢true (sym free ∙ g.1))
+freed i (Plain (true, p, q, u, w, m, r)) g (_, _, _, _, _, inr ((_, none), _, _, _, _, _, _)) =
+    let same = stood-is (eqb (to_bits i.limits.j_max) infinity) i.limits.a_max three refl g.7 in
+    absurd (omega only (none, same))
+freed i (Plain (false, p, q, u, w, m, r)) g (_, inr (free, _, _, _, _, _, _, _, _)) = absurd (false≢true (sym free ∙ g.1))
+freed i (Plain (false, p, q, u, w, m, r)) g (_, inl (_, _, _, ep, eq, eu, ew, em, er, _)) =
+    let speed : m ≡ five = kept-limit m (subst₂ (λ v l. Relaxed v l m) g.3 (stood-is (leaping i) i.limits.v_max five refl g.6) em) in
+    let level-is : real (level i) m ≡ five =
+      ap (λ b. real (cond b i.limits.v_max i.limits.a_max) m) g.1 ∙ ap (λ w. cond (eqb w infinity) infinity m) g.6 ∙ speed in
+    let rate = er ∙ stood-is (eqb (to_bits i.limits.j_max) infinity) i.limits.a_max three refl g.7 in
+    rw (ep ∙ g.2, eq ∙ g.4, eu ∙ g.3, ew ∙ g.5, level-is, rate) gains
+
+off : (rat {R = ℝ} (1 // 1) ≤ℝ rat (0 // 1)) → ⊥
+unfolding leb ◌//◌
+off h = ≤→leb _ _ (rat_reflects _ _ h)
+
+beside : (F under ≤ℝ rat (6004799503160661 // 18014398509481984)) × (third ≤ℝ F over)
+unfolding leb ◌//◌
+beside = (rat_mono _ _ (leb→≤ _ _ tt), rat_mono _ _ (leb→≤ _ _ tt))
+
+in-step : In-step over third
+in-step = ((λ n h le.
+    let up : F n ≤ℝ F under = rat_mono _ _ (mono n under (omega only (h)) omega) in
+    off (lin (le & up & beside.0) (reify atom) unfold follows in tt)), beside.1)
+
+at-once : (Rest (value 0 ⊞ value 0) over (Some over)) × (value 0 ≼ value over)
+unfolding leb ◌//◌ ◌⊞◌ ◌⊟◌ qneg
+at-once = ((omega, leb→≤ _ _ tt, λ back. ≤→leb _ _ back), leb→≤ _ _ tt)
+
+common : (i : input-Input) (q : JointV) (l : parts-Lead) → Gains i → l.d1 ≡ 0 → l.d2 ≡ 0 → Asked i q → Common over (i ∷ []) (q ∷ []) (l ∷ [])
+common i q l g e1 e2 asked =
+    let rest = subst₂ (λ a b. Rest (value a ⊞ value b) over (Some over)) (sym e1) (sym e2) at-once.0 in
+    let posed = subst (λ b. cond b (Coasting i q) (Posed (stood i) q)) g.0 asked in
+    (third, record { lower = in-step },
+      (subst (λ b. either-way b (Meets third i) ((w : ℕ) × Lift {0, 1} (Rest (O.begins l) over (Some w)) × (S : ℝ) × Freed S i q × Lift {0, 1} (In-step w S)))
+        (sym g.0) (over, record { lower = rest }, third, freed i q g posed, record { lower = in-step }),
+       record { lower = tt }))
+
+-- The common time of an answer is at most that number, so 5/3 s is none.
+pub no-later : (i : input-Input) (l : parts-Lead) (n : ℕ) (gs : List sample-Shared) → Gains i → l.d1 ≡ 0 → l.d2 ≡ 0
+    → (h : Met (i ∷ []) (l ∷ []) Fastest (Ok (n, gs))) → h.2 ≤ over
+no-later i l n gs g e1 e2 ([], k, t, ps, known, _, _, _, _) = absurd known.lower.0
+no-later i l n gs g e1 e2 (q ∷ x ∷ qs, k, t, ps, known, _, _, _, _) = absurd known.lower.0.1
+no-later i l n gs g e1 e2 (q ∷ [], k, t, ps, known, _, _, _, none) =
+    let at = known.lower.2 in
+    let cases : (t ≤ over) ⊎ (over < t) = omega in
+    elim cases [
+      | inl less ↦ less
+      | inr more ↦ absurd (none over over (omega only (more, at.0)) at-once.1 (refl, omega) (common i q l g e1 e2 known.lower.0.0.0))
+    ]

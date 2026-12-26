@@ -453,6 +453,10 @@ def check_line(case, words, seen=None, narrow=None):
     return words[0]
 
 
+# The allowance of the start acceleration is longer than the way.
+PUSHED = (.85, -16., 2.**17, 0., 0., -2.**29, 2.**28, -2.**29, 2.**28, 2.**29, 7000.)
+
+
 def gap_cases():
     # Equal states at the acceleration 1: a motion of no time, none until 4 s, and from 4 s on.
     for t in (0., -0., 5e-324, 1., math.nextafter(4., 0.), 4., 5., 8., 7000., 7001., math.nan):
@@ -488,6 +492,7 @@ def cases(n=2000, seed=7):
               (0., 0., 0., -2., 1., -2., 1., -3., 2., 1., 8.),          # nor the target, read backwards
               (2., 0., 0., 0., 0., -2., 2., -.5, 2., 1., 4.),           # needs a = -1, and a_min is -1/2
               (1., 0., 0., 0., 0., -2., 2., -1., 1., 1., 6.),           # equal limits: a row of the other solver
+              PUSHED,
               (5e-324, 0., 0., 0., 0., -1e-6, 2e8, -9e8, 1e-6, 1e-6, 7000.),
               (sys.float_info.max, 0., 0., 0., 0., -1e-6, 2e8, -9e8, 1e-6, 1e-6, 7000.)):
         yield a

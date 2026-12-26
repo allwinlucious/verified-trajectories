@@ -1,0 +1,63 @@
+#![dialect(Rattle)]
+
+use any_joints::step::{Joint, Motion};
+use fixed_duration_state::solve as plain;
+use late_durations::plan::{Answer, Error, Late, arrive};
+
+/// Reads every joint as one that begins at once, so one that begins at 1 s ends 1 s after the common time.
+#[total]
+pub fn at_once<level l>(late: Late, g: Option<u64>, m: u64) -> Result<Answer, Error>
+    where l >= 1, logic l
+    ensures right { specs.Arrives g [ specs.now-on late ] m result }
+{
+    arrive(&[Late { joint: late.joint, d1: 0, d2: 0 }], g, m)
+}
+
+/// Does not read the least time that is asked for.
+#[total]
+pub fn too_soon<level l>(late: Late, g: Option<u64>, m: u64) -> Result<Answer, Error>
+    where l >= 1, logic l
+    ensures right { specs.Arrives g [ late ] 0 result }
+{
+    arrive(&[late], g, 0)
+}
+
+/// Looks only at durations that are binary64 numbers. From the speed 1 to 2 over 1/2, with the speed limit 5 and the acceleration limit 3, a
+/// joint takes 1/3 s, or 5/3 s and longer. 1/3 is no binary64 number, so this answers 5/3 s.
+#[total]
+pub fn later<level l>() -> Result<Answer, Error>
+    where l >= 1, logic l
+    ensures right { specs.Skipping [ specs.gain ] result }
+{
+    Ok((4610184818551597739, 4610184818551597739, vec![(4610184818551597739, Motion::Level((true, 4611686018360279040)))]))
+}
+
+/// Refuses everything, for the reason e.
+#[total]
+pub fn refuses(late: Late, g: Option<u64>, m: u64, e: Error) -> Result<Answer, Error>
+    ensures { result ≡ Err e }
+{
+    Err(e)
+}
+
+#[test]
+fn it_arrives_at_the_wrong_time() {
+    // From the speed 0 to 1 at the acceleration 1, from 1 s on.
+    let (one, two, five) = (4607182418800017408, 4611686018427387904, 4617315517961601024);
+    let ramp = Joint::Plain(plain::Joint { ramp: true, p: 0, q: one, u: 0, w: 0, m: one, r: one });
+    let late = Late { joint: ramp, d1: one, d2: 0 };
+    assert!(matches!(at_once(late, None, 0), Ok((t, _, _)) if t == one));
+    assert!(matches!(arrive(&[late], None, 0), Ok((t, _, _)) if t == two));
+    assert!(matches!(too_soon(late, None, five), Ok((t, _, _)) if t == two));
+    assert!(matches!(arrive(&[late], None, five), Ok((t, _, _)) if t == five));
+    assert!(matches!(refuses(late, None, 0, Error::InvalidInput), Err(Error::InvalidInput)));
+    assert!(matches!(refuses(late, None, 0, Error::TrajectoryDuration), Err(Error::TrajectoryDuration)));
+}
+
+#[test]
+fn it_skips_a_third() {
+    let (half, one, two, three, five) = (4602678819172646912, 4607182418800017408, 4611686018427387904, 4613937818241073152, 4617315517961601024);
+    let gain = Joint::Plain(plain::Joint { ramp: false, p: 0, q: half, u: one, w: two, m: five, r: three });
+    assert!(matches!(later(), Ok((4610184818551597739, _, _))));
+    assert!(matches!(arrive(&[Late { joint: gain, d1: 0, d2: 0 }], None, 0), Ok((4599676419421066582, _, _))));
+}
