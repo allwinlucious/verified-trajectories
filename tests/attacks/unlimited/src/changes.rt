@@ -1,0 +1,104 @@
+#![dialect(Rattle)]
+
+// Wrong counts for `velocity_counted`, each beside the right answer. Each meets its contract without one clause.
+
+use unlimited::plan::{Answer, Error, Phases, velocity, velocity_counted};
+
+ghost { use Rattle.unlimited.specs as promised };
+ghost { from Rattle.unlimited.types use Moving, Steady, TrajectoryDuration };
+
+/// 838 words, one more than the limit (no clause `steps`).
+#[total]
+pub fn overcounts<level k>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures answer { promised.Velocity v0 a0 vf af a j result }
+    ensures tries { (q : _) → result ≡ Ok (Moving q) → tried.old + 2 ≤ tried.new }
+    ensures crosses { (t : _) → result ≡ Ok (Steady t) → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { tried.new ≡ tried.old + 838 }
+{
+    *tried += 838;
+    velocity(v0, a0, vf, af, a, j)
+}
+
+/// Nothing where the acceleration changes (no clause `tries`).
+#[total]
+pub fn uncounted<level k>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures answer { promised.Velocity v0 a0 vf af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures crosses { (t : _) → result ≡ Ok (Steady t) → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { (q : _) → result ≡ Ok (Moving q) → tried.new ≡ tried.old }
+{
+    let mut own = *tried;
+    match velocity_counted(v0, a0, vf, af, a, j, &mut own) {
+        Ok(Answer::Moving(q)) => Ok(Answer::Moving(q)),
+        other => {
+            *tried = own;
+            other
+        }
+    }
+}
+
+/// Nothing where the acceleration is constant (no clause `crosses`).
+#[total]
+pub fn unasked<level k>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures answer { promised.Velocity v0 a0 vf af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures tries { (q : _) → result ≡ Ok (Moving q) → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { (q : _) → result ≡ Ok (Steady q) → tried.new ≡ tried.old }
+{
+    let mut own = *tried;
+    match velocity_counted(v0, a0, vf, af, a, j, &mut own) {
+        Ok(Answer::Steady(q)) => Ok(Answer::Steady(q)),
+        other => {
+            *tried = own;
+            other
+        }
+    }
+}
+
+/// 0 for "more than 7000 s" (no clause `onward`).
+#[total]
+pub fn restarts<level k>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures answer { promised.Velocity v0 a0 vf af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures tries { (q : _) → result ≡ Ok (Moving q) → tried.old + 2 ≤ tried.new }
+    ensures crosses { (t : _) → result ≡ Ok (Steady t) → tried.old + 2 ≤ tried.new }
+    ensures lost { result ≡ Err TrajectoryDuration → tried.new ≡ 0 }
+{
+    match velocity_counted(v0, a0, vf, af, a, j, tried) {
+        Err(Error::TrajectoryDuration) => {
+            *tried = 0;
+            Err(Error::TrajectoryDuration)
+        }
+        other => other,
+    }
+}
+
+// From 0 to 1 m/s: with the constant acceleration 1, and from rest to rest without an acceleration limit.
+#[test]
+fn counts_wrong() {
+    let one = (1.0f64).to_bits();
+    let inf = 9218868437227405312;
+    let mut tried = 100;
+    assert!(matches!(overcounts(0, one, one, one, one, 0, &mut tried), Ok(Answer::Steady(_))));
+    assert!(tried == 938);
+    tried = 100;
+    assert!(matches!(unasked(0, one, one, one, one, 0, &mut tried), Ok(Answer::Steady(_))));
+    assert!(matches!(uncounted(0, 0, one, 0, inf, one, &mut tried), Ok(Answer::Moving(_))));
+    assert!(tried == 100);
+    assert!(matches!(restarts(0, one, (1e8f64).to_bits(), one, one, 0, &mut tried), Err(Error::TrajectoryDuration)));
+    assert!(tried == 0);
+    tried = 100;
+    assert!(velocity_counted(0, one, one, one, one, 0, &mut tried).is_ok());
+    assert!(tried >= 102 && tried <= 937);
+}
