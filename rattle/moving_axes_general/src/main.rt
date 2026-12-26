@@ -1,13 +1,17 @@
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 
+use fixed_duration_general::directional::Answer;
 use fixed_duration_general::rows::Row;
 use moving_axes_general::classes::Class;
+use moving_axes_general::sided::{together, Common, Fault, Sided};
 use moving_axes_general::solve::{moving, stands_seen, told, Error, Joint};
 
+// A request `movinggeneral` has joints with one limit, a request `movingdirectional` joints with a limit for each direction.
 struct Case {
     id: String,
     joints: Vec<Joint>,
+    sided: Option<Vec<Sided>>,
 }
 
 fn read() -> Vec<Case> {
@@ -17,16 +21,28 @@ fn read() -> Vec<Case> {
         let mut fields = line.split(|c: char| c.is_whitespace()).filter(|field| !field.is_empty());
         let Some(id) = fields.next() else { continue; };
         if id.starts_with('#') { continue; }
-        assert!(fields.next().unwrap() == "movinggeneral");
+        let kind = fields.next().unwrap();
+        assert!(kind == "movinggeneral" || kind == "movingdirectional");
         let n = fields.next().unwrap().parse::<usize>().unwrap();
         let mut joints = Vec::new();
+        if kind == "movingdirectional" {
+            let mut sided = Vec::new();
+            for _ in 0..n {
+                let mut x = [0u64; 10];
+                for slot in x.iter_mut() { *slot = fields.next().unwrap().parse::<f64>().unwrap().to_bits(); }
+                sided.push(Sided { d: x[0], u: x[1], b: x[2], w: x[3], f: x[4], lo: x[5], hi: x[6], n: x[7], p: x[8], j: x[9] });
+            }
+            assert!(fields.next().is_none());
+            cases.push(Case { id: String::from(id), joints, sided: Some(sided) });
+            continue;
+        }
         for _ in 0..n {
             let mut x = [0u64; 8];
             for slot in x.iter_mut() { *slot = fields.next().unwrap().parse::<f64>().unwrap().to_bits(); }
             joints.push(Joint { d: x[0], u: x[1], b: x[2], w: x[3], f: x[4], v: x[5], a: x[6], j: x[7] });
         }
         assert!(fields.next().is_none());
-        cases.push(Case { id: String::from(id), joints });
+        cases.push(Case { id: String::from(id), joints, sided: None });
     }
     cases
 }
@@ -35,10 +51,48 @@ fn show(sign: i32, r: Row) {
     print!(" {} {} {:.16e} {:.16e} {:.16e} {:.16e}", sign, r.0, f64::from_bits(r.1), f64::from_bits(r.2), f64::from_bits(r.3), f64::from_bits(r.4));
 }
 
+fn show_rows(p: &(u64, u64, Row, Row)) {
+    print!(" {:.16e} {:.16e}", f64::from_bits(p.0), f64::from_bits(p.1));
+    show(-1, p.2);
+    show(1, p.3);
+}
+
+fn show_moving(id: &str, answer: Result<(u64, Vec<(u64, u64, Row, Row)>), Error>) {
+    match answer {
+        Ok((t, rows)) => {
+            print!("{} ok {} {:.16e}", id, rows.len(), f64::from_bits(t));
+            for p in rows.iter() { show_rows(p); }
+            println!();
+        }
+        Err(Error::InvalidInput) => println!("{} ErrorInvalidInput 0", id),
+        Err(Error::TrajectoryDuration) => println!("{} ErrorTrajectoryDuration 0", id),
+    }
+}
+
+fn show_together(id: &str, answer: Common) {
+    match answer {
+        Common::AllEqual(x) => show_moving(id, x),
+        Common::Different(Ok((t, answers))) => {
+            print!("{} ok {} {:.16e}", id, answers.len(), f64::from_bits(t));
+            for a in answers.iter() {
+                match a {
+                    Answer::Equal(Ok(p)) | Answer::Mixed(p) | Answer::Narrowed(p) => show_rows(p),
+                    _ => unreachable!(),
+                }
+            }
+            println!();
+        }
+        Common::Different(Err(Fault::NotValid)) => println!("{} ErrorInvalidInput 0", id),
+        Common::Different(Err(Fault::TooLong)) => println!("{} ErrorTrajectoryDuration 0", id),
+        Common::Different(Err(Fault::NoRows(i, t))) => println!("{} ErrorUndecided {} {:.16e}", id, i, f64::from_bits(t)),
+    }
+}
+
 // One row for each answered case: how many questions the search may have at the answer t, at the number before it and at t / 2, and how many of
 // them the enclosures leave to the exact numbers.
 fn exact(cases: &Vec<Case>) {
     for case in cases {
+        if case.sided.is_some() { continue; }
         let Ok((t, _)) = moving(&case.joints) else { continue; };
         if t == 0 { continue; }
         let mut asked = 0u64;
@@ -69,6 +123,14 @@ fn main() {
         let mut checksum = 0.0;
         for _ in 0..reps {
             for case in &cases {
+                if let Some(sided) = &case.sided {
+                    match together(sided) {
+                        Common::AllEqual(Ok(p)) => checksum += f64::from_bits(p.0),
+                        Common::Different(Ok(p)) => checksum += f64::from_bits(p.0),
+                        _ => checksum -= 1.0,
+                    }
+                    continue;
+                }
                 match moving(&case.joints) {
                     Ok(p) => checksum += f64::from_bits(p.0),
                     Err(_) => checksum -= 1.0,
@@ -80,18 +142,9 @@ fn main() {
         return;
     }
     for case in &cases {
-        match moving(&case.joints) {
-            Ok((t, rows)) => {
-                print!("{} ok {} {:.16e}", case.id, rows.len(), f64::from_bits(t));
-                for p in rows.iter() {
-                    print!(" {:.16e} {:.16e}", f64::from_bits(p.0), f64::from_bits(p.1));
-                    show(-1, p.2);
-                    show(1, p.3);
-                }
-                println!();
-            }
-            Err(Error::InvalidInput) => println!("{} ErrorInvalidInput 0", case.id),
-            Err(Error::TrajectoryDuration) => println!("{} ErrorTrajectoryDuration 0", case.id),
+        match &case.sided {
+            Some(sided) => show_together(&case.id, together(sided)),
+            None => show_moving(&case.id, moving(&case.joints)),
         }
     }
 }

@@ -285,6 +285,8 @@ fixed_duration_general_cli   in:  id fixedgeneral D v0 a0 vf af V A J T
                              out: id ok P m ROW ROW  |  id ErrorInvalidInput  |  id ErrorImpossible
 moving_axes_general_cli      in:  id movinggeneral n (D v0 a0 vf af V A J) × n
                              out: id ok n T (P m ROW ROW) × n  |  id ErrorInvalidInput 0  |  id ErrorTrajectoryDuration 0
+                             in:  id movingdirectional n (D v0 a0 vf af v_min v_max a_min a_max J) × n
+                             out: the same, or  id ErrorUndecided i T
                              with --exact, for each answer T > 0:  id exact QUESTIONS LEFT, LEFT being those that the enclosures leave to exact numbers
 ```
 
@@ -296,9 +298,8 @@ the row is that of the middle: the end ramps come before and after it. `h` and `
 ## Not covered
 
 * Directional conditions that fail, so states that must leave the limits first ([limits-and-durations.md](limits-and-durations.md)).
-* Limits per direction for several joints: the section below is one joint. The least common duration of a group
-  under such limits is specified in [limits-and-durations.md](limits-and-durations.md) and proved over the reals
-  (`DirectionalSync`), and no program computes it yet.
+* Limits per direction for several joints are [at the end of this page](#several-joints-some-with-different-limits):
+  the request `movingdirectional`.
 * Phase synchronization, joints without synchronization, velocity control, minimum and discrete durations
   ([many-axes-modes.md](many-axes-modes.md)).
 * That a common duration always exists below 7000 s.
@@ -459,9 +460,8 @@ that takes less than `5/3 s`: a longer one gains too much speed unless the accel
 `1/3` is no binary64 number, and `T = 0.3333333333333333` and `T = 0.33333333333333337` are both `ErrorImpossible`.
 The answer for one limit differs in such a case: it speaks of every duration above the binary64 number before `T`
 and at most `T`, so it answers the request for the binary64 number after a single duration. A caller with
-such a joint in a group lets it take its own fastest motion, or asks for the next duration that all joints can do
-(`T = 5/3` and above for this one); [a duration that every joint can do](limits-and-durations.md) is found by the
-solver for several joints, which is not built for limits per direction.
+such a joint in a group gets the next duration that all joints can do (`T = 5/3` and above for this one), from
+[the solver for several joints](#several-joints-some-with-different-limits).
 
 **Narrowed limits.** A motion within `V' = min(v_max, −v_min)` and `A' = min(a_max, −a_min)` in both directions is
 within the limits of the request. Where the rule above refuses, or no rows are found, the program asks
@@ -724,3 +724,146 @@ names the given limits and stands still for a move of `1`, one that names the ca
 still all the same, and one that gives the rows of the given limits for a move of `1e-4` and ends `8.1e-5` short.
 The two that stand still are refused under `a` in `[−1e-6, 8e8]` too, and so is a third there, which names the cap
 `2.5e7` that two limits halved together would keep.
+
+### Several joints, some with different limits
+
+    id movingdirectional n (D v0 a0 vf af v_min v_max a_min a_max J) × n
+
+All joints start and end together, in one duration `T`. The answer is one of
+
+    id ok n T (P m ROW ROW) × n  |  id ErrorInvalidInput 0  |  id ErrorTrajectoryDuration 0  |  id ErrorUndecided i T
+
+**If every joint has the same limit in both directions**, or there is no joint, the answer has the guarantees of
+`movinggeneral n (D v0 a0 vf af v_max a_max J) × n` in [Several joints](#several-joints): that is the clause of the
+contract for such a group. That it is also the same text, bit for bit, is no clause: those guarantees admit more
+than one answer within their tolerances. It holds because the program hands the joints to the same function, and a
+test compares the bytes of 222 groups.
+
+**Otherwise** a joint *has an exact motion* at a binary64 duration `T` if a motion of exactly `T` within its limits
+ends exactly on its target. With different limits that is: both directions of [the exact row](#the-exact-row) have a
+number at `T` for the target `D` itself, with no allowance. With equal limits it is the motion of
+[Several joints](#several-joints).
+
+1. **`ok n T …`:** every joint has a motion that has, at this `T`, all the guarantees of an answer `ok` of the request
+   for one joint above (`fixeddirectional`, and so `fixedgeneral` for a joint with equal limits). And **no binary64
+   duration below `T` has an exact motion of every joint.**
+2. **`ErrorTrajectoryDuration`:** no binary64 duration up to `7000 s` has an exact motion of every joint.
+3. **`ErrorUndecided i T`:** no binary64 duration below `T` has an exact motion of every joint; at `T` every joint with
+   different limits has one, and every joint with equal limits is answered by the solver for one limit; and for the
+   joint `i`, counted from 0, the request for one joint at `T` admits an answer that is no motion. The group does
+   not go on to a later duration.
+4. **`ErrorInvalidInput`** exactly for a joint that the request for one joint does not accept.
+
+*Which answer of one joint.* The contract of the request for one joint admits more than one answer near the edge of
+its tolerances, and the clauses 1 and 3 are stated with it: the motion of a joint in 1 meets that contract, and in 3
+that contract admits an answer that is no motion. That the text of each joint is, byte for byte, what the request
+for one joint answers at `T`, and that this answer for the joint `i` in 3 is no motion, follows from the source,
+where the group calls that very function, and is tested on every answered group. It is not proved.
+
+**What these guarantees leave open, and why they are worded so.**
+
+* *Over binary64 durations, not over all real ones.* A joint with different limits can have a duration that stands
+  alone and is no binary64 number, `1/3` in the example above. No request has it, so the group passes it over and
+  takes that joint's next duration: the joint alone gets `T = 1.6666666666666667`, the binary64 number above `5/3`.
+  "No real duration below the answer is common" would be false for it. No joint is left to arrive earlier than the
+  others by a motion of its own.
+* *Exact motions, not `ok`.* The promise about earlier durations is the one of [Several joints](#several-joints):
+  it speaks of motions that end exactly on target. A duration below `T` at which every joint would be `ok` only by
+  its allowance is passed over; that is allowed, and no error.
+* *At `T` itself* the guarantee is the answer of each joint. That a joint with equal limits has an exact motion
+  there is not promised, as it is not in [Several joints](#several-joints).
+* *`ErrorUndecided`* is the answer of the same name for one joint, handed on with the place of the joint. In the
+  contract the answer of that joint is "no motion": the proof does not rule out that it is `ErrorImpossible`, which
+  would say that the rule with its allowance refuses a target that the table reaches without one. The checker
+  requires `ErrorUndecided` there.
+
+**How it is found.** From `T = 0` on, each joint is asked in turn whether it objects to `T`:
+
+* A joint with equal limits is asked as in [Several joints](#several-joints): the solver for one limit, and if it
+  refuses, its search for the first duration at which the joint is no longer blocked in the same way.
+* A joint with different limits is asked for the two numbers of the exact row at `T`. If a direction has none, the
+  program finds *the way* in which that direction is blocked at `T` (below), and by bisection over the binary64
+  numbers up to 7000 s, at most 63 questions to the exact table, a later duration at which it is blocked in the same
+  way. Between two durations that are blocked in one way the direction is blocked, so the joint has no exact
+  motion from `T` to that duration.
+
+The first joint that objects moves `T` to the binary64 number after what it rules out, and all are asked again. When
+no joint objects, each joint is asked the request for one joint at `T`, and these are the answers. Every move goes at
+least one binary64 number forward and none goes beyond 7000 s, so the search ends.
+
+**The ways to be blocked.** A way is a part of the table of [the exact row](#the-exact-row) and up to four sides
+within it. In `S = J T + a0 − af` and the numbers `e, P, N, U, V, l, r` of that table, with `x = S²/4`:
+
+| Part | Where | Blocked because | Sides |
+|---|---|---|---|
+| 1 | `S < 0`, `e < −NS` or `e > PS` | the states cannot be joined | |
+| 2 | `S = 0` | row 1 fails | |
+| 3, 4 | row 2 | the first switch is below `a0`, or the second below `−af` | |
+| 5 | row 2, cut by the speed limit | the cruise falls short | `S ≤ 2 a0`; `S ≤ −2 af`; `S² ≤ 4 (V − l)` |
+| 6 | row 2, not cut | the row falls short | the first two; whether a switch is at or below 0; whether the area has turned |
+| 7, 8 | row 3 | the cruise, or the row, falls short | |
+| 9, 12 | rows 4 and 5 | the free switch does not reach the end acceleration | whether the free switch is at or below 0 |
+| 10, 13 | rows 4 and 5, not cut | the row falls short | the same; whether the area has turned |
+| 11, 14 | rows 4 and 5, cut by the speed limit | the cruise falls short | |
+
+Each test that chooses a row or a part is a comparison of polynomials in `S` of degree 2 at most, or of a square root
+of a number that grows with `S`, and holds on an interval of `S` once the side is fixed: a quadratic that opens
+upwards is at or below 0 on an interval, and at or above 0 on each side of its lowest point, which is what the sides
+say. The reach of a cruise grows with `S`. The area of row 3 is a quadratic in `S` that opens upwards. The area of
+row 2, divided by `S`, and the area of rows 4 and 5, as a function of the free switch, fall on one interval at most
+and grow before and after it; *the area has turned* says that `S` is in that interval or after it, where the area has
+no maximum inside, and before it the area grows. So within one way, a direction that falls short at two durations
+falls short between them.
+
+**What is proved.** In AnTT, for every request:
+
+* The contract `Together` in [specs/Lib.antt](../rattle/moving_axes_general/specs/Lib.antt): the clauses 1 to 4
+  above as they are worded there, with the contract of the request for one joint and not its text, and with "has no
+  exact motion" as `Still`: for a joint with equal limits no motion of the model of
+  [Several joints](#several-joints), for one with different limits a direction whose number in the table
+  (`table_at`) is 0. And for joints that all have equal limits, or no joint, the contract `Moving` of the same
+  joints, not its bytes.
+* `stays` in [lemmas/Stays.antt](../rattle/moving_axes_general/lemmas/Stays.antt): for all rational numbers of the
+  table, if a direction is blocked in the same way at `S₁` and at `S₃`, the table has no number at any `S₂` between
+  them. It is about the table that the program computes
+  ([specs/DirectionalTable.antt](../rattle/fixed_duration_general/specs/DirectionalTable.antt)), and the way
+  ([specs/Ways.antt](../rattle/moving_axes_general/specs/Ways.antt)) is a function in the contract that the program
+  is proved to compute.
+
+**Not proved by a proof checker:**
+
+1. *That a `0` of the table means that no motion exists.* As for one joint, that is Lean's theorem about Lean's
+   table, and the table of the contract is its translation ([to be trusted](../docs/trust.md)).
+2. *The intervals in Lean.* `stays` is proved in AnTT alone. Lean has the durations of one joint and their ends over
+   the reals (`DirectionalSync`), and no theorem about the ways.
+3. *That every blocked duration has a way.* Where the table has no number and the function of the ways gave the
+   part 0, the search would go on by one binary64 number, which is right and could take very long. No request of
+   the tests comes there, and the tests would not end if one did.
+4. *A bound on the number of moves.* The search ends; how many moves it takes is measured, not proved.
+5. *That `ErrorUndecided` never comes,* and that the answer of the joint is then `ErrorUndecided` and not
+   `ErrorImpossible`, above.
+6. *The bytes:* that the text of a joint is the text of the request for one joint, and that a group with equal
+   limits has the text of `movinggeneral`. Both follow from the source and are tested.
+7. *The same for every real duration* that does not stand alone.
+
+**Wrong programs that the proof refuses** are in
+[tests/attacks/fixed_duration_general](../tests/attacks/fixed_duration_general/src/sided.rt): one that starts its
+search after a gap and so answers 4 s for a joint that can take 0 s, one that says that nothing is possible up to
+7000 s for the same joint, one that gives up after the gap with `ErrorUndecided`, one that answers inside the gap
+with a motion that stands still, and two that take a group with different limits for one with equal limits and the
+other way round.
+
+**Tested.** The [exact checker](../tests/check_moving_directional.py) does not use the ways. Every comparison of the
+table is the sign of a polynomial in `T`, so between two neighbouring real roots of all these polynomials the number
+of the table does not change. The checker finds all roots up to 7000 s with Sturm sequences on fractions, decides
+each interval between them at one point, and each binary64 number next to a root by itself: no binary64 duration
+below the answer may have a number in both directions for every joint. It requires for each joint the bytes of the
+answer of the request for one joint at `T`, and for joints that all have equal limits the bytes of `movinggeneral`.
+Its cases have groups in which the first duration of one joint lies in a gap of another, a joint whose duration
+stands alone at a binary64 number (1 s) and one whose duration stands alone at `1/3 s`, which is none
+(`0.5 1 0 2.5 9 −1 10 −9 10 27`: alone it gets `0.8816000679579244`, and 2 s beside a joint that needs 2 s), the same
+groups with the joints in another order and with every sign exchanged, groups that cannot arrive in 7000 s and
+inputs that are not valid: 989 groups, of which 866 are answered, 101 have no duration up to 7000 s and 22 are not
+valid; 222 have equal limits throughout and the bytes of `movinggeneral`, and 389 are another order or the mirror
+image of a group and get its duration. No group of the tests is answered `ErrorUndecided`, so that answer is checked
+only on lines written by hand, in the tests of the checker.

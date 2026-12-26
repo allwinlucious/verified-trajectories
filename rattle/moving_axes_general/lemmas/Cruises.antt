@@ -1,0 +1,115 @@
+-- A cruise that misses the target in some time misses it in any shorter time.
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from reals.Rational.Rat use ℚ, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.position_jerk_general.specs.Model use also
+from Rattle.position_jerk_general.specs.Lemmas.Radical use both_true, which
+from Rattle.fixed_duration_general.specs.DirectionalTable use exact_cruise, exact_flatLoss, exact_losses, exact_radical, exact_rootLoss
+from Rattle.moving_axes_general.specs.Lemmas.Rules use More, also_both, le_of, more_of, yes
+
+-- The shape of a test of a radical, as Booleans.
+shape : (a b c d : Bool) → cond a (cond b true c) (cond b d false) ≡ true
+    → ((a ≡ true) × ((b ≡ true) ⊎ (c ≡ true))) ⊎ ((a ≡ false) × (b ≡ true) × (d ≡ true))
+shape true true c d e = inl (refl, inl refl)
+shape true false c d e = inl (refl, inr e)
+shape false true c d e = inr (refl, refl, e)
+shape false false c d e = absurd (false≢true e)
+
+built : (a b c d : Bool) → a ≡ true → c ≡ true → cond a (cond b true c) (cond b d false) ≡ true
+built true true c d e k = refl
+built true false c d e k = k
+built false b c d e k = absurd (false≢true e)
+
+-- q + s sqrt(w) ≥ 0 with s ≤ 0: q ≥ 0 and s² w ≤ q².
+pub radical_of : (q s w : ℚ) → s ≤ (0 // 1) → (0 // 1) ≤ w → exact_radical q s w ≡ true
+    → ((0 // 1) ≤ q) × ((s * s) * w ≤ q * q)
+unfolding exact_radical
+radical_of q s w s0 w0 e =
+    elim (shape (leb (0 // 1) q) (leb (0 // 1) s) (leb ((s * s) * w) (q * q)) (leb (q * q) ((s * s) * w)) e)
+    [ inl (a, bc) ↦
+        let q0 : (0 // 1) ≤ q = le_of _ _ a in
+        elim bc
+        [ inl b ↦
+            let s1 : (0 // 1) ≤ s = le_of _ _ b in
+            (q0, lin (q0 ✕ q0 & (s0 ✕ s1) ✕ w0) (reify atom) unfold follows in tt)
+        | inr c ↦ (q0, le_of _ _ c) ]
+    | inr (a, b, d) ↦
+        let q0 : More (0 // 1) q = more_of _ _ a in
+        let s1 : (0 // 1) ≤ s = le_of _ _ b in
+        let k : q * q ≤ (s * s) * w = le_of _ _ d in
+        absurd (lin (k & q0 ✕ q0 & (s0 ✕ s1) ✕ w0) (reify atom) unfold follows in tt) ]
+
+pub radical_to : (q s w : ℚ) → (0 // 1) ≤ q → (s * s) * w ≤ q * q → exact_radical q s w ≡ true
+unfolding exact_radical
+radical_to q s w q0 k = built (leb (0 // 1) q) (leb (0 // 1) s) (leb ((s * s) * w) (q * q)) (leb (q * q) ((s * s) * w)) (yes _ _ q0) (yes _ _ k)
+
+-- The test of two losses stays true when the first term grows.
+pub losses_up : (q q' s g t h : ℚ) → q ≤ q' → (0 // 1) ≤ s → (0 // 1) ≤ t → (0 // 1) ≤ g → (0 // 1) ≤ h
+    → exact_losses q s g t h ≡ true → exact_losses q' s g t h ≡ true
+unfolding exact_losses
+losses_up q q' s g t h le s0 t0 g0 h0 e =
+    let R : ℚ = ((q * q) - ((s * s) * g)) - ((t * t) * h) in
+    let R' : ℚ = ((q' * q') - ((s * s) * g)) - ((t * t) * h) in
+    let m : ℚ = neg (((2 // 1) * s) * t) in
+    let w : ℚ = g * h in
+    let p : (leb (0 // 1) q ≡ true) × (exact_radical R m w ≡ true) = both_true _ _ e in
+    let q0 : (0 // 1) ≤ q = le_of _ _ p.0 in
+    let q1 : (0 // 1) ≤ q' = lin (q0 & le) (reify atom) unfold follows in tt in
+    let m0 : m ≤ (0 // 1) = lin (s0 ✕ t0) (reify atom) unfold follows in tt in
+    let w0 : (0 // 1) ≤ w = lin (g0 ✕ h0) (reify atom) unfold follows in tt in
+    let r : ((0 // 1) ≤ R) × ((m * m) * w ≤ R * R) = radical_of R m w m0 w0 p.1 in
+    let up : R ≤ R' = lin (le ✕ q0 & le ✕ q1) (reify atom) unfold follows in tt in
+    let r1 : (0 // 1) ≤ R' = lin (r.0 & up) (reify atom) unfold follows in tt in
+    let k : (m * m) * w ≤ R' * R' = lin (r.1 & up ✕ r.0 & up ✕ r1) (reify atom) unfold follows in tt in
+    also_both _ _ (yes _ _ q1) (radical_to R' m w r1 k)
+
+root_nonneg : (a g : ℚ) → (0 // 1) ≤ a → (0 // 1) ≤ g → (0 // 1) ≤ exact_rootLoss a g
+unfolding exact_rootLoss
+root_nonneg a g a0 g0 = elim (which (leb g (a * a)))
+    [ inl e ↦ rw e (lin (a0 ✕ g0) (reify atom) unfold follows in tt)
+    | inr e ↦ rw e (lin a0 (reify atom) unfold follows in tt) ]
+
+grows : (P N V Y S2 S3 a b : ℚ) → More P (0 // 1) → More N (0 // 1) → (0 // 1) ≤ V → S2 ≤ S3
+    → (((P * N) * ((((6 // 1) * V) * S2) - Y)) - a) - b ≤ (((P * N) * ((((6 // 1) * V) * S3) - Y)) - a) - b
+grows P N V Y S2 S3 a b p0 n0 v0 le = lin ((p0 ✕ n0) ✕ (v0 ✕ le)) (reify atom) unfold follows in tt
+
+Nil : ℕ → Type 0
+Nil zero = Unit {0}
+Nil (suc n) = ⊥
+
+flag : (b : Bool) → ◌≡◌ {A = ℕ} (cond b 6 0) 0 → b ≡ false
+unfolding Nil
+flag true e = absurd (subst Nil (sym e) tt)
+flag false e = refl
+
+unflag : (b : Bool) → b ≡ false → ◌≡◌ {A = ℕ} (cond b 6 0) 0
+unflag b e = rw e refl
+
+-- A cruise that does not cover the target in the time S3 does not cover it in a shorter time.
+pub cruise_down : (Y l r V P N S2 S3 : ℚ) → More P (0 // 1) → More N (0 // 1) → (0 // 1) ≤ V → l ≤ V → r ≤ V → S2 ≤ S3
+    → exact_cruise Y l r V P N S3 ≡ 0 → exact_cruise Y l r V P N S2 ≡ 0
+unfolding exact_cruise
+cruise_down Y l r V P N S2 S3 p0 n0 v0 lv rv le e =
+    let g : ℚ = V - l in
+    let h : ℚ = V - r in
+    let s : ℚ = ((3 // 1) * N) * (exact_rootLoss P g) in
+    let t : ℚ = ((3 // 1) * P) * (exact_rootLoss N h) in
+    let a : ℚ = ((3 // 1) * N) * (exact_flatLoss P g) in
+    let b : ℚ = ((3 // 1) * P) * (exact_flatLoss N h) in
+    let q2 : ℚ = (((P * N) * ((((6 // 1) * V) * S2) - Y)) - a) - b in
+    let q3 : ℚ = (((P * N) * ((((6 // 1) * V) * S3) - Y)) - a) - b in
+    let g0 : (0 // 1) ≤ g = lin lv (reify atom) unfold follows in tt in
+    let h0 : (0 // 1) ≤ h = lin rv (reify atom) unfold follows in tt in
+    let p1 : (0 // 1) ≤ P = lin p0 (reify atom) unfold follows in tt in
+    let n1 : (0 // 1) ≤ N = lin n0 (reify atom) unfold follows in tt in
+    let rp : (0 // 1) ≤ exact_rootLoss P g = root_nonneg P g p1 g0 in
+    let rn : (0 // 1) ≤ exact_rootLoss N h = root_nonneg N h n1 h0 in
+    let s0 : (0 // 1) ≤ s = lin (n1 ✕ rp) (reify atom) unfold follows in tt in
+    let t0 : (0 // 1) ≤ t = lin (p1 ✕ rn) (reify atom) unfold follows in tt in
+    let no3 : exact_losses q3 s g t h ≡ false = flag _ e in
+    elim (which (exact_losses q2 s g t h))
+    [ inl yes2 ↦ absurd (false≢true (sym no3 ∙ losses_up q2 q3 s g t h (grows P N V Y S2 S3 a b p0 n0 v0 le) s0 t0 g0 h0 yes2))
+    | inr no2 ↦ unflag _ no2 ]

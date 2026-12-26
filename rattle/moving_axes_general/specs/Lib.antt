@@ -1,13 +1,21 @@
 -- What rattle/moving_axes_general promises. spec/fixed-duration-general.md says the same in words.
 pub mod Lemmas
 pub mod Classes
+pub mod Ways
 from Prim.Native.Nat use suc, zero
 from Rattle.position_jerk_general.specs.Model use either
 from RattleGenerated.Prelude use Bool, true, false, ◌-◌, Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ◌^◌
 use Rattle.fixed_duration_general.specs as One
-from Rattle.fixed_duration_general.types use check-Error, solve-Reason
+from Rattle.fixed_duration_general.types use check-Error, directional-Answer, Equal, Mixed, Narrowed, Rejected, solve-Reason, Undecided
+from Rattle.moving_axes_general.types use AllEqual, Different, NoRows, NotValid, sided-Common, sided-Fault, TooLong
+from Rattle.position_jerk_directional.specs.Contract use Inputs as SidedInputs
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, neg, ◌*◌ as ◌⊠◌
+from std.Bool use cond, not
 pub from Rattle.moving_axes_general.specs.Classes use
     bars, class, closed, covers, covers_cruise, covers_flat, covers_held, covers_ramp, loss_held, loss_ramp, number, past_held, past_ramp, shape, stands, stop, Stop
+pub from Rattle.moving_axes_general.specs.Ways use class_flat, class_free, class_hold, class_open, exact_class, exact_way, part, past_free, past_hold, side_way, Way
+unfoldable pub from Rattle.fixed_duration_general.specs.DirectionalTable use exact_choose, exact_radical, exact_side
 from Rattle.moving_axes_general.types use classes-Class, Gap, Held, HeldPast, High, InvalidInput, Other, Ramp, RampPast, Short, TrajectoryDuration, solve-Error
 from Rattle.position_jerk_general.specs.Motion use Motion
 from Rattle.position_jerk_general.specs.Contract use real
@@ -189,3 +197,136 @@ Stepped qs t (Ok ps) = Zip1 (Starts t) qs ps
 Stepped qs t (Err None) = Jumps qs t (last + 1)
 Stepped qs t (Err (Some n)) =
     (t < n) × (n ≤ last) × Jumps qs t n × ((s : ℕ) → n ≤ s → s ≤ last → remaining qs s < remaining qs t)
+
+-- ---- Joints with a limit for each direction. spec/fixed-duration-general.md says the same in words.
+
+-- d, u, b, w, f, the limits lo and hi on the speed, n and p on the acceleration, and j.
+abbrev pub PairV : Type 0
+PairV = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+
+-- The same limit in both directions.
+abbrev pub Even : PairV → Type 0
+Even (d, u, b, w, f, lo, hi, n, p, j) = One.Same lo hi n p
+
+-- Such a joint as a joint with one limit.
+abbrev pub plain : PairV → JointV
+plain (d, u, b, w, f, lo, hi, n, p, j) = (d, u, b, w, f, hi, p, j)
+
+abbrev pub plains : List PairV → List JointV
+plains [] = []
+plains (q ∷ qs) = plain q ∷ plains qs
+
+-- The accepted inputs: those of the solver for one limit, or those of the solver for a limit in each direction.
+abbrev pub Accepted : PairV → Type 0
+Accepted (d, u, b, w, f, lo, hi, n, p, j) =
+    (One.Same lo hi n p × One.Inputs d u b w f hi p j) ⊎ ((¬ (One.Same lo hi n p)) × SidedInputs d u b w f lo hi n p j)
+
+-- The number that the exact table has for one direction of the joint, true for that of the least far motion, at the duration t
+-- and the target itself, with no allowance: 0 if no motion of exactly this duration within the limits ends on the target or beyond.
+unfoldable pub table_at : PairV → Bool → ℕ → ℕ
+table_at (d, u, b, w, f, lo, hi, n, p, j) side t =
+    let J = value j in
+    let x = J ⊠ J ⊠ value d in
+    let v = J ⊠ value u in
+    let z = J ⊠ value w in
+    let e = J ⊠ value t in
+    cond side
+      (exact_side (neg x) (neg v) (neg (value b)) (neg z) (neg (value f)) (neg (J ⊠ value lo)) (neg (value n)) (value p) e)
+      (exact_side x v (value b) z (value f) (J ⊠ value hi) (value p) (neg (value n)) e)
+
+-- The way in which that direction is blocked at t.
+unfoldable pub way_at : PairV → Bool → ℕ → Way
+way_at (d, u, b, w, f, lo, hi, n, p, j) side t =
+    let J = value j in
+    let x = J ⊠ J ⊠ value d in
+    let v = J ⊠ value u in
+    let z = J ⊠ value w in
+    let e = J ⊠ value t in
+    cond side
+      (side_way (neg x) (neg v) (neg (value b)) (neg z) (neg (value f)) (neg (J ⊠ value lo)) (neg (value n)) (value p) e)
+      (side_way x v (value b) z (value f) (J ⊠ value hi) (value p) (neg (value n)) e)
+
+-- The joint has no motion of exactly the duration of the word t that ends exactly on its target: with equal limits no
+-- motion at all, with different ones the table has no number for one direction.
+abbrev pub Still : ℕ → PairV → Type 1
+Still t q = (Even q × (Can (F t) (plain q) → ⊥)) ⊎ Lift {0, 1} ((¬ (Even q)) × ((side : Bool) × (table_at q side t ≡ 0)))
+
+-- It has none from the word t to before the word n.
+abbrev pub Rests : PairV → (t n : ℕ) → Type 1
+Rests q t n = (m : ℕ) → t ≤ m → m < n → Still m q
+
+-- No binary64 duration before the word t has such a motion of every joint.
+abbrev pub Idle : List PairV → ℕ → Type 1
+Idle qs t = (m : ℕ) → m < t → Any1 (Still m) qs
+
+-- At t the joint is not known to have none: with equal limits its solver answers it, with different ones the table has a
+-- number for both directions.
+abbrev pub Ready : ℕ → PairV → Type 1
+Ready t q =
+    (Even q × ((p : RowV) × Starts t (plain q) p))
+    ⊎ Lift {0, 1} ((¬ (Even q)) × (table_at q false t ≡ 0 → ⊥) × (table_at q true t ≡ 0 → ⊥))
+
+-- What one joint says of the word t: it is ready, or it has no motion up to before the next word to ask for.
+abbrev pub Turned : PairV → ℕ → Option (Option ℕ) → Type 1
+Turned q t None = Ready t q
+Turned q t (Some None) = Rests q t (last + 1)
+Turned q t (Some (Some n)) = (t < n) × (n ≤ last) × Rests q t n
+
+-- The same for a group: all are ready, or one of them rests.
+abbrev pub Asks : List PairV → ℕ → Option (Option ℕ) → Type 1
+Asks qs t None = Each1 (Ready t) qs
+Asks qs t (Some None) = Any1 (λ q. Rests q t (last + 1)) qs
+Asks qs t (Some (Some n)) = (t < n) × (n ≤ last) × Any1 (λ q. Rests q t n) qs
+
+-- Whether an answer of the solver for one joint is a motion.
+abbrev pub moves : directional-Answer → Bool
+moves (Equal (Ok x)) = true
+moves (Equal (Err why)) = false
+moves (Mixed x) = true
+moves (Narrowed x) = true
+moves (Rejected why) = false
+moves Undecided = false
+
+-- What the solver for one joint with a limit for each direction says of the duration t.
+abbrev pub Solved : ℕ → PairV → directional-Answer → Type 1
+Solved t (d, u, b, w, f, lo, hi, n, p, j) a = One.Directional d u b w f lo hi n p j t a
+
+-- And it is a motion.
+abbrev pub Moved : ℕ → PairV → directional-Answer → Type 1
+Moved t q a = Solved t q a × Lift {0, 1} (moves a ≡ true)
+
+-- One answer for each joint, in the joints' order.
+abbrev pub Pairs1 : (PairV → directional-Answer → Type 1) → List PairV → List directional-Answer → Type 1
+Pairs1 P [] [] = Lift ⊤
+Pairs1 P [] (a ∷ rest) = Lift ⊥
+Pairs1 P (q ∷ qs) [] = Lift ⊥
+Pairs1 P (q ∷ qs) (a ∷ rest) = P q a × Pairs1 P qs rest
+
+-- The answers of all joints at t, or the place of one whose answer is no motion.
+abbrev pub Replied : List PairV → ℕ → Result (List directional-Answer) ℕ → Type 1
+Replied qs t (Ok found) = Pairs1 (Moved t) qs found
+Replied qs t (Err i) = (q : PairV) × (a : directional-Answer) × Lift {0, 1} (get_elem? qs i ≡ Some q) × Solved t q a × Lift {0, 1} (moves a ≡ false)
+
+abbrev pub Proper : List PairV → Type 0
+Proper qs = (0 < length qs) × Each Accepted qs
+
+-- What the search finds from a word before which no duration has a motion of every joint.
+abbrev pub Sought : List PairV → Result (ℕ × List directional-Answer) sided-Fault → Type 1
+Sought qs (Ok (t, found)) = (t ≤ last) × Pairs1 (Moved t) qs found × Idle qs t
+Sought qs (Err NotValid) = Lift ⊥
+Sought qs (Err TooLong) = Idle qs (last + 1)
+Sought qs (Err (NoRows i t)) = (t ≤ last) × Idle qs t × Each1 (Ready t) qs × Replied qs t (Err i)
+
+-- The contract of a group in which the limits of some joint differ. `Ok`: every joint has a motion of the solver for one
+-- joint at t, and no binary64 duration before t has an exact motion of every joint. `TooLong`: none up to 7000 s has.
+-- `NoRows i t`: none before t has, at t no joint is known to have none, and the solver has no motion for the joint i.
+abbrev pub Grouped : List PairV → Result (ℕ × List directional-Answer) sided-Fault → Type 1
+Grouped qs (Ok x) = Proper qs × Sought qs (Ok x)
+Grouped qs (Err NotValid) = Lift (¬ (Proper qs))
+Grouped qs (Err TooLong) = Proper qs × Sought qs (Err TooLong)
+Grouped qs (Err (NoRows i t)) = Proper qs × Sought qs (Err (NoRows i t))
+
+-- Joints that all have equal limits are the joints of `Moving`, and get its answer.
+abbrev pub Together : List PairV → sided-Common → Type 1
+Together qs (AllEqual x) = Each Even qs × Moving (plains qs) x × Lasting (plains qs) x
+Together qs (Different x) = (Each Even qs → ⊥) × Grouped qs x

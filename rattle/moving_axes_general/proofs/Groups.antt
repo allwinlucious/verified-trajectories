@@ -1,0 +1,174 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Groups ⦃this_target : ThisTarget⦄ where
+
+-- Groups of joints with a limit for each direction (src/sided.rt): the loops over the joints and the search for the
+-- common duration.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.fixed_duration_general.types use directional-Answer
+use Rattle.moving_axes_general.crate.needs as needs
+use Rattle.moving_axes_general.specs as specs
+from Rattle.moving_axes_general.specs use
+    Accepted, Any1, Asks, Each, Each1, Idle, Moved, PairV, Pairs1, Ready, Replied, Rests, Sought, Still, Turned, last, plains
+from RattleGenerated.Prelude use
+    Err, Lift, List, None, Ok, Option, Some, [], length, refl, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, subst, sym, ◌∙◌
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+take-snoc : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-snoc [] i x found = absurd (none-some x i [] refl found)
+take-snoc (y ∷ ys) zero x found = ap (λ z. [ z ]) (some-injective _ _ found)
+take-snoc (y ∷ ys) (suc i) x found = ap (λ z. y ∷ z) (take-snoc ys i x found)
+
+take-all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → take i xs ≡ xs
+take-all [] zero _ = refl
+take-all [] (suc i) _ = refl
+take-all (x ∷ xs) zero long = absurd (omega only (long))
+take-all (x ∷ xs) (suc i) long = ap (λ z. x ∷ z) (take-all xs i (omega only (long)))
+
+accepted-at : (qs : List PairV) (i : ℕ) (q : PairV) → get_elem? qs i ≡ Some q → Each Accepted qs → Accepted q
+accepted-at [] i q found _ = absurd (none-some q i [] refl found)
+accepted-at (x ∷ qs) zero q found all = subst Accepted (some-injective _ _ found) all.0
+accepted-at (x ∷ qs) (suc i) q found all = accepted-at qs i q found all.1
+
+any-at : (P : PairV → Type 1) (qs : List PairV) (i : ℕ) (q : PairV) → get_elem? qs i ≡ Some q → P q → Any1 P qs
+any-at P [] i q found _ = absurd (none-some q i [] refl found)
+any-at P (x ∷ qs) zero q found one = inl (subst P (sym (some-injective _ _ found)) one)
+any-at P (x ∷ qs) (suc i) q found one = inr (any-at P qs i q found one)
+
+any-map : (P Q : PairV → Type 1) (qs : List PairV) → ((q : PairV) → P q → Q q) → Any1 P qs → Any1 Q qs
+any-map P Q [] h some = absurd some.lower
+any-map P Q (x ∷ qs) h some = elim some [ inl here ↦ inl (h x here) | inr there ↦ inr (any-map P Q qs h there) ]
+
+each-snoc : (P : PairV → Type 1) (qs : List PairV) (q : PairV) → Each1 P qs → P q → Each1 P (qs ++ [ q ])
+each-snoc P [] q _ one = (one, record { lower = tt })
+each-snoc P (x ∷ qs) q all one = (all.0, each-snoc P qs q all.1 one)
+
+pairs-snoc : (P : PairV → directional-Answer → Type 1) (qs : List PairV) (found : List directional-Answer) (q : PairV) (a : directional-Answer)
+    → Pairs1 P qs found → P q a → Pairs1 P (qs ++ [ q ]) (found ++ [ a ])
+pairs-snoc P [] [] q a _ one = (one, record { lower = tt })
+pairs-snoc P [] (_ ∷ _) q a z _ = absurd z.lower
+pairs-snoc P (_ ∷ _) [] q a z _ = absurd z.lower
+pairs-snoc P (x ∷ qs) (y ∷ rest) q a z one = (z.0, pairs-snoc P qs rest q a z.1 one)
+
+-- ---- plains
+
+pub sided-plains-loop-q-preserved {𝓁} : needs.sided-plains-loop-q-preserved-goal {𝓁}
+sided-plains-loop-q-preserved known = grind (auto, append_assoc, append-nil)
+
+pub sided-plains-returns {𝓁} : needs.sided-plains-returns-goal {𝓁}
+sided-plains-returns known = grind (auto, append_assoc, append-nil)
+
+-- ---- first
+
+-- What one joint says of t, the group says.
+asks : (qs : List PairV) (i : ℕ) (q : PairV) (t : ℕ) (x : Option ℕ) → get_elem? qs i ≡ Some q → Turned q t (Some x) → Asks qs t (Some x)
+asks qs i q t None found rests = any-at (λ q. Rests q t (last + 1)) qs i q found rests
+asks qs i q t (Some n) found rests = (rests.0, rests.1, any-at (λ q. Rests q t n) qs i q found rests.2)
+
+pub sided-first-turn-requires {𝓁} : needs.sided-first-turn-requires-goal {𝓁}
+sided-first-turn-requires known = (accepted-at _ _ _ known.element-joints.is known.requires.0, known.requires.1)
+
+pub sided-first-returns-in-Some {𝓁} : needs.sided-first-returns-in-Some-goal {𝓁}
+sided-first-returns-in-Some known =
+    asks known.args.joints.now known.loop-i.i known.element-joints.value known.args.t known.in-Some.field-0 known.element-joints.is
+      (subst (Turned known.element-joints.value known.args.t) known.in-Some.is known.turn.ensures.value)
+
+pub sided-first-loop-i-preserved {𝓁} : needs.sided-first-loop-i-preserved-goal {𝓁}
+sided-first-loop-i-preserved known =
+    let qs = known.args.joints.now in
+    let i = known.loop-i.i in
+    let q = known.element-joints.value in
+    let P = Ready known.args.t in
+    let one = subst (Turned q known.args.t) known.in-None.is known.turn.ensures.value in
+    let next : known.i.result ≡ suc i = grind (known.i.is) in
+    let inside : suc i ≤ length qs = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    subst (λ n. (n ≤ length qs) × Each1 P (take n qs)) (sym next)
+      (inside, subst (Each1 P) (sym (take-snoc qs i q known.element-joints.is)) (each-snoc P (take i qs) q known.loop-i.invariant.1 one))
+
+pub sided-first-returns {𝓁} : needs.sided-first-returns-goal {𝓁}
+sided-first-returns known =
+    let qs = known.args.joints.now in
+    subst (Each1 (Ready known.args.t)) (take-all qs known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)))
+      known.loop-i.invariant.1
+
+-- ---- answers
+
+pub sided-answers-loop-i-preserved {𝓁} : needs.sided-answers-loop-i-preserved-goal {𝓁}
+sided-answers-loop-i-preserved known =
+    let qs = known.args.joints.now in
+    let i = known.loop-i.i in
+    let t = known.args.t in
+    let q = known.element-joints.value in
+    let a = known.in-Some.field-0 in
+    let P = Moved t in
+    let new = known.borrow-push.new in
+    let one : Moved t q a = elim known.motion.ensures.value [
+      | inl is ↦
+        subst (Moved t q) (some-injective _ _ (sym is.0 ∙ known.in-Some.is))
+          (subst (λ x. Moved t x known.directional.result) (sym known.fields_of-q.is)
+            (known.directional.ensures.value, record { lower = is.1 }))
+      | inr not ↦ absurd (cc (not.0, known.in-Some.is))
+    ] in
+    let next : known.i.result ≡ suc i = grind (known.i.is) in
+    let inside : suc i ≤ length qs = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    subst (λ n. (n ≤ length qs) × Pairs1 P (take n qs) new) (sym next)
+      (inside, subst (λ xs. Pairs1 P xs new) (sym (take-snoc qs i q known.element-joints.is))
+        (subst (Pairs1 P (take i qs ++ [ q ])) (sym known.push.ensures.value)
+          (pairs-snoc P (take i qs) known.loop-i.out q a known.loop-i.invariant.1 one)))
+
+pub sided-answers-returns {𝓁} : needs.sided-answers-returns-goal {𝓁}
+sided-answers-returns known =
+    let qs = known.args.joints.now in
+    subst (λ xs. Pairs1 (Moved known.args.t) xs known.loop-i.out)
+      (take-all qs known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value))) known.loop-i.invariant.1
+
+-- ---- search
+
+-- A joint that rests from t to before n carries the search on to n.
+idle : (qs : List PairV) (t n : ℕ) → Idle qs t → t ≤ n → Any1 (λ q. Rests q t n) qs → Idle qs n
+idle qs t n old le rests m before =
+    let cases : (m < t) ⊎ (t ≤ m) = omega in
+    elim cases [
+      | inl early ↦ old m early
+      | inr late ↦ any-map (λ q. Rests q t n) (Still m) qs (λ q r. r m late before) rests
+    ]
+
+pub sided-search-search-requires {𝓁} : needs.sided-search-search-requires-goal {𝓁}
+sided-search-search-requires known =
+    let r = known.requires in
+    let qs = known.args.joints.now in
+    let t = known.args.t in
+    let a = subst (Asks qs t) (known.in-Some.is ∙ ap Some known.in-Some-first.is) known.first.ensures.value in
+    (r.0, a.1, idle qs t known.in-Some-first.field-0 r.2 (omega only (a.0)) a.2)
+
+pub sided-search-returns {𝓁} : needs.sided-search-returns-goal {𝓁}
+sided-search-returns known =
+    let r = known.requires in
+    let qs = known.args.joints.now in
+    let t = known.args.t in
+    elim known.match-first.branch [
+      | inl none ↦
+        let replied = none.answers.ensures.value in
+        elim none.match-answers.branch [
+          | inl ok ↦
+            subst (Sought qs) (sym (none.value-is ∙ ok.value-is)) (r.1, subst (Replied qs t) ok.in-Ok.is replied, r.2)
+          | inr bad ↦
+            subst (Sought qs) (sym (none.value-is ∙ bad.value-is))
+              (r.1, r.2, subst (Asks qs t) none.in-None.is known.first.ensures.value, subst (Replied qs t) bad.in-Err.is replied)
+        ]
+      | inr some ↦
+        elim some.match-first-in-Some.branch [
+          | inl end ↦
+            subst (Sought qs) (sym (some.value-is ∙ end.value-is))
+              (idle qs t (last + 1) r.2 (omega only (r.1))
+                (subst (Asks qs t) (some.in-Some.is ∙ ap Some end.in-None-first.is) known.first.ensures.value))
+          | inr on ↦ subst (Sought qs) (sym (some.value-is ∙ on.value-is)) on.search.ensures.value
+        ]
+    ]
