@@ -331,7 +331,8 @@ shortened word is found by halving the words below the rounded one: `longest` in
 every phase time is a word below `2^63`). Each probe is one exact product and one exact comparison. So a solve tries at
 most `279 + 63` words and `fastest_directional_counted` at most `3 · 342 = 1026` (`steps`). With the same limit in both
 directions no ramp is shortened and the search does not run: the clause `plain` of `sides_counted` gives the 837 from
-which `fastest_counted`, and with it the bound of a stop above, is proved as before.
+which `fastest_counted`, and with it the bound of a stop above, is proved as before. `stop_directional` makes its tests of
+the start without a search and then calls `sides_counted` once, so at most 1026 too; its contract does not count them.
 
 What this does and does not say. The number that one search returns is tied to the probe rule by `count`. **That every search adds
 its number to the counter is read from the bodies** (`solve_counted` in `ramps`, `fastest_counted` in `velocity_state`, `between_counted` in `position_state`, `velocity_counted` in `unlimited`): `steps` is

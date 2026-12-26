@@ -3,9 +3,9 @@ from Prim.Native.Nat use suc, zero
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from RattleFloats.Proofs.Real use ◌<◌ as ◌⊏◌
-from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from reals.Field.CompleteField use rat, neg, ½, 𝟘, ◌≤◌ as ◌⊑◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
 from Rattle.velocity_state.specs.Motion use
-    Accurate, Changes, IsLeast, Optimal, TooLong, ChangesIn, IsLeastIn, OptimalIn, TooLongIn, Wider
+    Accurate, Changes, IsLeast, Optimal, TooLong, ChangesIn, IsLeastIn, OptimalIn, TooLongIn, Wider, SegmentIn
 from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
@@ -23,7 +23,7 @@ use reals.Rational.Rat as Q
 
 pub from Rattle.ramps.specs use
     value, top, Low, High, Bracket, Outcome, Picked, Max, Half, Chosen, Finite, Limit, Within, Room, span, Jump, Rounding, Beside, scale,
-    signed
+    signed, size
 
 abbrev pub face : Bool → ℝ → ℝ
 face false x = x
@@ -348,3 +348,79 @@ Directional v0 a0 vf af lo hi j (Err TrajectoryDuration) =
 
 abbrev pub DirectionalExact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
 DirectionalExact v0 a0 vf af lo hi j r = ExactOf v0 a0 vf af (lo - sign) hi j r
+
+-- ── The protective stop under limits per direction ──────────────────────────────────────────────────────────────────
+-- From (v0, a0) to rest, with the velocity in [-m, u] too: m is the word of |v_min| and u that of v_max.
+
+-- 2 j w, where w = v0 + b |b| / (2 j) is the velocity that is left when the acceleration b is gone at the jerk j.
+abbrev pub settled : ℕ → ℕ → ℕ → ℚ
+settled v0 b j = (2 // 1) ⊠ value j ⊠ value v0 ⊞ value b ⊠ size (value b)
+
+-- w lies in [-m, u].
+abbrev pub Settles : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Settles v0 b m u j =
+    (Q.neg ((2 // 1) ⊠ value j ⊠ value m) ≼ settled v0 b j) × (settled v0 b j ≼ (2 // 1) ⊠ value j ⊠ value u)
+
+-- The start is within every limit, and so is the velocity that no stop can avoid.
+abbrev pub StopInputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+StopInputs v0 b m u n a j =
+    InputsIn v0 b 0 0 n a j × Limit m × Limit u × Finite m × Finite u × Inside v0 m u × Settles v0 b m u j
+
+-- The stop is the fastest change of velocity to rest, whether or not a motion keeps the velocity limits. A refused
+-- input is not valid.
+abbrev pub Stops : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Stops v0 a0 lower upper lo hi j (Ok p) =
+    (sign ≤ lower) × (sign ≤ lo) × StopInputs v0 a0 (lower - sign) upper (lo - sign) hi j
+    × SafeIn v0 a0 0 0 (lo - sign) hi j p × LeastIn (value 0 ⊟ value v0) a0 0 (lo - sign) hi j p
+Stops v0 a0 lower upper lo hi j (Err InvalidInput) =
+    Lift (¬ ((sign ≤ lower) × (sign ≤ lo) × StopInputs v0 a0 (lower - sign) upper (lo - sign) hi j))
+Stops v0 a0 lower upper lo hi j (Err TrajectoryDuration) =
+    (sign ≤ lower) × (sign ≤ lo) × StopInputs v0 a0 (lower - sign) upper (lo - sign) hi j
+    × TooLongIn (F 0 ⊖ F v0) (F a0) (F 0) (F (lo - sign)) (F hi) (F j)
+
+-- The words of the stop are those for the change -v0 itself. The rule next to a jump of the least time never applies.
+abbrev pub StopWords : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+StopWords v0 a0 lo hi j r = ShortIn (value 0 ⊟ value v0) a0 0 (lo - sign) hi j r
+
+-- The velocity at the time t of a phase that starts at the velocity v and the acceleration b, with the constant jerk g.
+abbrev pub speed_at : ℝ → ℝ → ℝ → ℝ → ℝ
+speed_at v b g t = v ⊡ b ⊛ t ⊡ ½ ⊛ g ⊛ (t ⊛ t)
+
+abbrev pub Among : ℝ → ℝ → ℝ → Type 0
+Among m u v = (neg m ⊑ v) × (v ⊑ u)
+
+-- At every real time of each of the three phases x, y, z, whose jerks are g, 0 and -g, the velocity is in [-m, u].
+abbrev pub Along : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Along v b g m u x y z =
+    let p = b ⊡ g ⊛ x in
+    let v1 = speed_at v b g x in
+    let v2 = speed_at v1 p 𝟘 y in
+    (t : ℝ) → 𝟘 ⊑ t →
+      (t ⊑ x → Among m u (speed_at v b g t))
+      × (t ⊑ y → Among m u (speed_at v1 p 𝟘 t))
+      × (t ⊑ z → Among m u (speed_at v2 p (neg g) t))
+
+-- The returned durations keep the velocity limits, with no allowance.
+abbrev pub SpeedIn : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+SpeedIn v0 b m u j (Ok p) = Along (F v0) (F b) (face p.3 (F j)) (F m) (F u) (F p.0) (F p.1) (F p.2)
+SpeedIn v0 b m u j (Err _) = Lift ⊤
+
+-- A motion v with the acceleration f, of the duration t, from (v0, b) to rest within all the limits.
+abbrev pub StopsWithin : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+StopsWithin v0 b m u n a j t =
+    (f v : ℝ → ℝ) × (𝟘 ⊑ t) × (f 𝟘 ≡ b) × (f t ≡ 𝟘) × (v 𝟘 ≡ v0) × (v t ≡ 𝟘)
+    × SegmentIn n a j f v 𝟘 t × ((x : ℝ) → 𝟘 ⊑ x → x ⊑ t → Among m u (v x))
+
+-- Finite numbers and limits in their ranges, whatever the start is.
+abbrev pub Ranges : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Ranges v0 b m u n a j =
+    Limit m × Limit u × Limit n × Limit a × Limit j
+    × Finite v0 × Finite b × Finite m × Finite u × Finite n × Finite a × Finite j
+
+-- A refusal of such an input is true: no motion stops within the limits.
+abbrev pub NoStop : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+NoStop v0 a0 lower upper lo hi j (Err InvalidInput) =
+    (sign ≤ lower) → (sign ≤ lo) → Ranges v0 a0 (lower - sign) upper (lo - sign) hi j
+    → (t : ℝ) → StopsWithin (F v0) (F a0) (F (lower - sign)) (F upper) (F (lo - sign)) (F hi) (F j) t → ⊥
+NoStop v0 a0 lower upper lo hi j (Err TrajectoryDuration) = Lift ⊤
+NoStop v0 a0 lower upper lo hi j (Ok _) = Lift ⊤

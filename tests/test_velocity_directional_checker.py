@@ -148,6 +148,57 @@ class VelocityDirectionalChecker(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     checker.check_line("small", case, wrong.split())
 
+    def test_a_stop_keeps_its_velocity_limits(self):
+        """The stop is the change of velocity to rest, and its velocity stays within the limits, exactly."""
+        case = (-5.0, 0.0, -5.0, 1.0, -1.0, 2.0, 4.0)
+        row = "ok 5.0000000000000000e-1 2.0000000000000000e0 5.0000000000000000e-1 4.0000000000000000e0 0.0000000000000000e0 0.0000000000000000e0"
+        self.assertEqual(checker.check_stop("stop", case, row.split()), "exact")
+        gentle = row.replace("ok 5.0000000000000000e-1 2.0", "ok 2.5000000000000000e-1 4.75").replace("00e0 5.0000000000000000e-1", "00e0 2.5000000000000000e-1")
+        for wrong in (gentle, "ErrorInvalidInput 0 0 0 0 0 0", "ErrorTrajectoryDuration 0 0 0 0 0 0"):
+            with self.assertRaises(ValueError):
+                checker.check_stop("stop", case, wrong.split())
+        # 2 s, 0 s, 1 s is the fastest change to rest from (0.5, 1), and goes up to 1.
+        turn = "ok 2.0000000000000000e0 0.0000000000000000e0 1.0000000000000000e0 -1.0000000000000000e0 0.0000000000000000e0 0.0000000000000000e0"
+        free, tight = (0.5, 1.0, -1.0, 1.0, -1.0, 2.0, 1.0), (0.5, 1.0, -1.0, math.nextafter(1.0, 0), -1.0, 2.0, 1.0)
+        self.assertEqual(checker.velocity_range(free, tuple(map(float, turn.split()[1:]))), (0, 1))
+        self.assertEqual(checker.check_stop("turn", free, turn.split()), "exact")
+        self.assertIsNone(checker.check_stop("turn", tight, "ErrorInvalidInput 0 0 0 0 0 0".split()))
+        with self.assertRaises(ValueError):
+            checker.check_stop("turn", tight, turn.split())
+        # The range test by itself, for a row that the test of the start does not catch.
+        real = checker.valid_stop
+        checker.valid_stop = lambda _: True
+        try:
+            with self.assertRaisesRegex(ValueError, "velocity leaves its limits"):
+                checker.check_stop("turn", tight, turn.split())
+        finally:
+            checker.valid_stop = real
+
+    def test_only_starts_with_a_rounding_error_left_are_named_nearly_there(self):
+        self.assertTrue(checker.nearly_there((-0.125, 1.0, -1.0, 1.0, -1.0, 2.0, 4.0)))
+        self.assertFalse(checker.nearly_there((-0.125 + 1e-9, 1.0, -1.0, 1.0, -1.0, 2.0, 4.0)))
+        self.assertFalse(checker.nearly_there((0.125, 1.0, -1.0, 1.0, -1.0, 2.0, 4.0)))
+        self.assertFalse(checker.nearly_there((0.0, 0.0, -1.0, 1.0, -1.0, 2.0, 4.0)))
+        names = [name for name, _ in checker.stop_cases(500)]
+        self.assertLess(sum(name.startswith("nearly_there") for name in names), len(names)/3)
+
+    def test_the_stops_compared_with_brake_and_with_the_move_to_rest(self):
+        case = "stop sdir -5.0 0.0 -6.0 6.0 -2.0 2.0 4.0"
+        mine = "stop ok 0.5 2 0.5 4 0 0"
+        paths = self.files([case], [mine])
+        other = paths[1] + "_brake"
+        for rows, code in ((["stop ok 0.5 4 2 0 0.5 -4 0 0 0 0"], 0), (["stop ok 0.5 4 2.0000001 0 0.5 -4 0 0 0 0"], 1),
+                           (["stop ErrorInvalidInput 0 0 0 0 0 0 0 0 0 0"], 1), ([], 1)):
+            with open(other, "w") as stream:
+                stream.write("".join(row + "\n" for row in rows))
+            self.assertEqual(quiet(checker.same_stops, *paths, other)[0], code, rows)
+        with open(other, "w") as stream:
+            stream.write("stop ok 0.5 2 0.5 4 0 0.5\n")
+        code, text = quiet(checker.check_stops, *paths, other)
+        self.assertEqual(code, 1)
+        self.assertIn("not the row of the change of velocity to rest", text)
+        self.assertIn("no row of the kind 'ErrorInvalidInput'", text)
+
     def test_broken_files_fail(self):
         case = "up vdir 0.0 0.0 5.0 0.0 -1.0 2.0 4.0"
         other = "down vdir 0.0 0.0 -5.0 0.0 -1.0 2.0 4.0"

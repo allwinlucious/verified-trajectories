@@ -311,3 +311,69 @@ pub fn fastest_directional_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, 
     }
     sides_counted(v0, a0, vf, af, lo - 9223372036854775808, hi, j, tried)
 }
+
+// 2 j w, where w is the velocity that is left when the acceleration a0 is gone at the jerk j.
+#[total]
+fn settled(v0: u64, a0: u64, j: u64) -> D
+    ensures { result.0 ≡ specs.settled v0 a0 j }
+    ensures size { result.1 ≤ 5370 }
+{
+    plus(&times(&times(&constant(2, 0), &decode(j)), &decode(v0)), &times(&decode(a0), &scale(a0, 0)))
+}
+
+// Whether the velocity that is left when the acceleration is gone lies in [-low, high].
+#[total]
+fn settles(v0: u64, a0: u64, low: u64, high: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Settles v0 a0 low high j }
+    ensures back { result ≡ false → ¬ (specs.Settles v0 a0 low high j) }
+{
+    let w = settled(v0, a0, j);
+    let two = times(&constant(2, 0), &decode(j));
+    if !at_most(&w, &times(&two, &decode(high))) {
+        return false;
+    }
+    at_most(&minus(times(&two, &decode(low))), &w)
+}
+
+/// The protective stop: the fastest motion from (v0, a0) to rest within `v_min ≤ v ≤ v_max` and `a_min ≤ a ≤ a_max`.
+/// `lower` and `lo` are the words of `v_min` and `a_min`, which are negative. A start is refused where no stop within
+/// the limits exists. With one limit for both directions `brake` is the program to call.
+#[total]
+pub fn stop_directional<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u64, hi: u64, j: u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.Stops v0 a0 lower upper lo hi j result }
+    ensures exact { specs.StopWords v0 a0 lo hi j result }
+    ensures limits { specs.KeptIn a0 (lo - specs.sign) hi j result }
+    ensures speed { specs.SpeedIn v0 a0 (lower - specs.sign) upper j result }
+    ensures refused { specs.NoStop v0 a0 lower upper lo hi j result }
+{
+    // A lower limit that is not negative has no sign bit.
+    if lower < 9223372036854775808 {
+        return Err(Error::InvalidInput);
+    }
+    if lo < 9223372036854775808 {
+        return Err(Error::InvalidInput);
+    }
+    let low = lower - 9223372036854775808;
+    if !finite(low) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(upper) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(low) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(upper) {
+        return Err(Error::InvalidInput);
+    }
+    if !inside(v0, low, upper) {
+        return Err(Error::InvalidInput);
+    }
+    if !settles(v0, a0, low, upper, j) {
+        return Err(Error::InvalidInput);
+    }
+    let mut tried = 0;
+    sides_counted(v0, a0, 0, 0, lo - 9223372036854775808, hi, j, &mut tried)
+}

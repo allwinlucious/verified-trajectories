@@ -55,8 +55,10 @@ limits exists, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated err
 [`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its current spec:
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
 stated errors and relative bounds. It also takes an acceleration limit for each direction (`fastest_directional`, not
-yet used by the library), each kept with [its own allowance](#two-acceleration-limits-of-very-different-size). A
-protective stop under limits per direction does not exist yet: `brake` takes one limit for both directions.
+yet used by the library), each kept with [its own allowance](#two-acceleration-limits-of-very-different-size). Its
+[`stop_directional`](../spec/velocity-state-1dof.md#the-protective-stop-under-limits-per-direction) is the protective stop
+with a velocity and an acceleration limit for each direction (not yet used by the library either): the velocity stays
+within its limits at every instant, with no allowance. `brake` takes one limit for both directions.
 [`position_state`](../rattle/position_state/NOTES.md) is proved against its current spec: any finite `D`, limits in
 `[1e-6, 1e9)`, end velocities within the velocity limit, moves of at most `7e3 s`, the stated errors and relative bounds.
 [`position_jerk_state`](../rattle/position_jerk_state/NOTES.md) (jerk-limited position between moving states) is proved
@@ -104,7 +106,7 @@ by the binary and by `plan`) states the same bound for `t = 0`, which asks for t
 | `position` (`fastest`), `scurve`, `position_jerk` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
 | `brake` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
 | `velocity_state`, `position_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
-| `velocity_state` with a limit for each direction (`fastest_directional`) | the same; `2⁻⁵¹ T*` in place of `2⁻⁵² T*` for a profile whose [last ramp is shortened](#two-acceleration-limits-of-very-different-size) | 2.3·10⁻¹⁶; there 4.5·10⁻¹⁶ |
+| `velocity_state` with a limit for each direction (`fastest_directional`, `stop_directional`) | the same; `2⁻⁵¹ T*` in place of `2⁻⁵² T*` for a profile whose [last ramp is shortened](#two-acceleration-limits-of-very-different-size) | 2.3·10⁻¹⁶; there 4.5·10⁻¹⁶ |
 | `position_jerk_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `position_jerk_general`, `position_jerk_directional` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
 | `unlimited` | that of the solver it calls, `position_state` or `position_jerk_general`; next to a jump of `T*`, for the displacement that this solver answers | 2.3·10⁻¹⁶ |

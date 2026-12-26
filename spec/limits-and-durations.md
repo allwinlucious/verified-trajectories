@@ -26,9 +26,9 @@ explicit motion at any given duration (`DirectionalContact`, `DirectionalRoots`,
 velocity range, the error bounds, kept rests, velocity control after a recovery and every float-level guarantee
 are to be proved. Of the rest of this spec, binaries implement one joint with a jerk limit under limits per
 direction: position control ([position-jerk-directional-1dof.md](position-jerk-directional-1dof.md)) and velocity
-control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)). A protective stop under limits per
-direction does not exist yet (issue 153), and groups of joints and motions without a jerk limit have no binary under
-limits per direction either. The existing
+control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)), and the protective stop
+([the same spec](velocity-state-1dof.md#the-protective-stop-under-limits-per-direction)). Groups of joints and motions
+without a jerk limit have no binary under limits per direction. The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
 Sections 3 and 4 for joints within symmetric limits, from an accepted state and with no kept rest, are
@@ -293,7 +293,8 @@ From a state within the new limits, a stop exists within
     T_stop = max(v_max/|a_min| + |a_min|/j,  |v_min|/a_max + a_max/j) + max(a_max, |a_min|)/j.
 
 Proved (`Recovery.exists_stop`): take the acceleration off at full jerk, then stop with the full deceleration of the
-direction.
+direction. The program for the fastest stop is that of
+[velocity-state-1dof.md](velocity-state-1dof.md#the-protective-stop-under-limits-per-direction).
 
 ## 2. A current state outside the limits
 
