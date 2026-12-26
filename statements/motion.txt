@@ -201,23 +201,23 @@ ghost { from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌
 const INFINITY: u64 =
   9218868437227405312;
 #[total] pub fn state(tr: &Trajectory, t: f64) ->(Option<State>, u64)
-  requires { specs.Wellformed tr.now
+  requires { specs.Proper tr.now
   × specs.Finite (to_bits t) }
   ensures { Each result.0 λ out. specs.Sampled tr.now t (Ok out) }
   ensures most { result.1 ≤ 300 }
 #[total] pub fn state_at(tr: &Trajectory, count: u64, cycle: f64) ->(Option<State>, u64)
-  requires { specs.Wellformed tr.now
+  requires { specs.Proper tr.now
   × specs.Finite (to_bits cycle) }
   ensures { Each result.0 λ out. specs.SampledCycle tr.now count cycle (Ok out) }
   ensures most { result.1 ≤ 300 }
 #[total] pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> Option<bool>
   ensures { Known result (specs.ended-by tr.now count cycle) }
 #[total] pub fn lasts(tr: &Trajectory) ->(Option<f64>, u64)
-  requires { specs.Wellformed tr.now }
+  requires { specs.Proper tr.now }
   ensures { Each result.0 λ out. specs.Lasts tr.now (Ok out) }
   ensures most { result.1 ≤ 100 }
 #[total] pub fn state_tick(tr: &Trajectory, ticks: u128) ->(Option<State>, u64)
-  requires { specs.Wellformed tr.now }
+  requires { specs.Proper tr.now }
   ensures { Each result.0 λ out. specs.SampledTick tr.now ticks (Ok out) }
   ensures most { result.1 ≤ 300 }
 
@@ -567,8 +567,8 @@ const INFINITY: u64 =
   ensures { specs.Rounded y.now.0 q.now.0 result.0 }
   ensures most { result.1 ≤ 100 }
 #[total] pub fn wellformed(tr: &Trajectory) -> bool
-  ensures { result ≡ true → specs.Wellformed tr.now }
-  ensures back { result ≡ false → ¬ (specs.Wellformed tr.now) }
+  ensures { result ≡ true → specs.Proper tr.now }
+  ensures back { result ≡ false → ¬ (specs.Proper tr.now) }
 #[total] pub fn sample(tr: &Trajectory, t: f64) -> Result<State, Error>
   ensures exact { specs.Sampled tr.now t result }
   ensures only { (r : _) → specs.Sampled tr.now t r → r ≡ result }
@@ -828,7 +828,7 @@ Planned as' line (Err _) =
 from RattleGenerated.Prelude use Err, Ok, Result, ℕ, ⊤, ◌≡◌, ◌⊎◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use value, exact, Finite, length-of, sign, Time, Scale, Size, Wellformed, Jerks,
+from Rattle.motion.specs use value, exact, Finite, length-of, sign, Time, Scale, Size, Proper, Jerks,
   Holds-exact
 from Rattle.motion.types use input-Error, input-Input, InvalidInput, sample-Trajectory
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
@@ -846,11 +846,11 @@ abbrev pub Jerked : sample-Trajectory → Float → Result Float input-Error →
 Jerked tr t (Ok out) =
   Time (to_bits t)
   × Scale tr
-  × Wellformed tr
+  × Proper tr
   × Finite (to_bits out)
   × Rated tr (value (to_bits t)) (value (to_bits out))
 Jerked tr t (Err InvalidInput) =
-  (¬ (Wellformed tr))
+  (¬ (Proper tr))
   ⊎ ((¬ (Time (to_bits t)))
   ⊎ (¬ (Scale tr)))
 Jerked tr t (Err _) =
@@ -903,8 +903,8 @@ pub mod Reason
 pub mod Times
 pub mod Stop
 pub mod Swept
-from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ℕ, ⊤, ◌&&◌
-  , ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌/◌
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ltb, leb as
+  leb-n, ℕ, ⊤, ◌&&◌, ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌/◌
 from RattleFloats.Ieee use Float, binary64, eq, fits, neg
 from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
@@ -1124,6 +1124,9 @@ Under m y lo hi r =
   × Fits r y m
   × ((r + 1 ≡ hi)
   ⊎ (m ≺ value (r + 1) ⊠ y))
+abbrev pub sign-bit : ℕ
+sign-bit =
+  9223372036854775808
 abbrev pub infinity : ℕ
 infinity =
   9218868437227405312
@@ -1193,14 +1196,54 @@ Wellformed tr =
   × Finite tr.w2
   × Finite tr.w3
   × Finite tr.w4
+abbrev pub Forward : sample-Trajectory → Type 0
+Forward tr =
+  (i : ℕ) → i ≤ 6 → Q0 ≼ (phase tr i) .0
+abbrev pub le-words : ℕ → ℕ → Bool
+le-words x y =
+  cond (ltb x sign-bit) (cond (ltb y sign-bit) (leb-n x y) (eqb x 0 && eqb y sign-bit)) (cond (ltb y sign-bit)
+  true (leb-n y x))
+abbrev pub other-sign : ℕ → ℕ
+other-sign x =
+  cond (ltb x sign-bit) (x + sign-bit) (x - sign-bit)
+abbrev pub twice-word : ℕ → ℕ
+twice-word x =
+  let size =
+  cond (ltb x sign-bit) x 0 in
+  cond (ltb size (2 ^ 52)) (size + size) (size + 2 ^ 52)
+abbrev pub covers-words : ℕ → ℕ → Bool
+covers-words y x =
+  le-words (twice-word x) y
+abbrev pub ordered-three : sample-Trajectory → Bool
+ordered-three tr =
+  le-words 0 tr.w0 && (le-words 0 tr.w1 && le-words 0 tr.w2)
+abbrev pub ordered-general : sample-Trajectory → Bool
+ordered-general tr =
+  let a =
+  cond (eqb tr.flip 1) (other-sign tr.a0) tr.a0 in
+  let f =
+  cond (eqb tr.flip 1) (other-sign tr.af) tr.af in
+  (le-words a tr.w0 && (le-words 0 tr.w2 && le-words 0 tr.w3)) && cond (le-words tr.w4 0) (le-words (
+  other-sign tr.w1) tr.w0 && le-words (other-sign f) tr.w1) (le-words 0 tr.w0 && (le-words 0 tr.w4 && (
+  le-words 0 tr.w1 && le-words (other-sign f) tr.w1)))
+abbrev pub ordered : sample-Trajectory → Bool
+ordered tr =
+  cond (eqb tr.row 0) (le-words 0 tr.w1) (cond (eqb tr.row 1) (ordered-three tr) (cond (eqb tr.row 2) (
+  ordered-three tr) (cond (eqb tr.row 3) (ordered-general tr) (cond (eqb tr.row 4) (le-words 0 tr.w0 && (
+  le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4)))) (le-words 0 tr.w0 &&
+  covers-words tr.w1 tr.w0)))))
+abbrev pub Proper : sample-Trajectory → Type 0
+Proper tr =
+  Wellformed tr
+  × (Scale tr → Forward tr)
 abbrev pub Sampled : sample-Trajectory → Float → Result input-State input-Error → Type 0
 Sampled tr t (Ok out) =
   Time (to_bits t)
   × Scale tr
   × Given out tr (exact tr (value (to_bits t)))
-  × Wellformed tr
+  × Proper tr
 Sampled tr t (Err InvalidInput) =
-  (¬ (Wellformed tr))
+  (¬ (Proper tr))
   ⊎ ((¬ (Time (to_bits t)))
   ⊎ ((¬ (Scale tr))
   ⊎ (Time (to_bits t)
@@ -1213,9 +1256,9 @@ Lasts tr (Ok out) =
   × ((w : ℕ)
   × Toward w (value tr.j) (length-of tr)
   × (out ≡ from_bits w))
-  × Wellformed tr
+  × Proper tr
 Lasts tr (Err InvalidInput) =
-  (¬ (Wellformed tr))
+  (¬ (Proper tr))
   ⊎ ((¬ (Scale tr))
   ⊎ (overflow ⊠ value tr.j ≼ mag (length-of tr)))
 Lasts tr (Err _) =
@@ -2041,9 +2084,6 @@ Keeps Position false i tr =
   ⊎ ((tr.row ≡ 4)
   × AtRest i
   × RestKeeps i tr)
-abbrev pub Forward : sample-Trajectory → Type 0
-Forward tr =
-  (i : ℕ) → i ≤ 6 → Q0 ≼ (phase tr i) .0
 abbrev pub Brief : sample-Trajectory → Type 0
 Brief tr =
   length-of tr ≼ value tr.j ⊠ (7001 // (2 ^ 0))
@@ -2141,9 +2181,9 @@ SampledCycle tr k cycle (Ok out) =
   Time (to_bits cycle)
   × Scale tr
   × Given out tr (exact tr (moment k (to_bits cycle)))
-  × Wellformed tr
+  × Proper tr
 SampledCycle tr k cycle (Err InvalidInput) =
-  (¬ (Wellformed tr))
+  (¬ (Proper tr))
   ⊎ ((¬ (Time (to_bits cycle)))
   ⊎ ((¬ (Scale tr))
   ⊎ (Time (to_bits cycle)
@@ -2182,9 +2222,9 @@ abbrev pub SampledTick : sample-Trajectory → ℕ → Result input-State input-
 SampledTick tr n (Ok out) =
   Scale tr
   × Given out tr (exact tr (tick n))
-  × Wellformed tr
+  × Proper tr
 SampledTick tr n (Err InvalidInput) =
-  (¬ (Wellformed tr))
+  (¬ (Proper tr))
   ⊎ ((¬ (Scale tr))
   ⊎ Beyond tr (exact tr (tick n)))
 SampledTick tr n (Err _) =
@@ -2737,7 +2777,7 @@ from reals.Rational.Rat use ℚ, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, �
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Error, InvalidInput,
   input-State, replan-Held, sample-Trajectory
 from Rattle.motion.specs.Raise use Always, Planned, Safe
-from Rattle.motion.specs use value, infinity, velocity_row, Finite, Sampled, Scale, Wellformed, length-of
+from Rattle.motion.specs use value, infinity, velocity_row, Finite, Sampled, Scale, Proper, length-of
 abbrev pub Pace : ℕ → Type 0
 Pace cycle =
   Finite cycle
@@ -2785,7 +2825,7 @@ On-way free held k δ s =
 abbrev pub Holdable : replan-Held → ℕ → Float → input-Input → Type 0
 Holdable held k δ now =
   (same held.input now ≡ true)
-  × Wellformed held.trajectory
+  × Proper held.trajectory
   × Scale held.trajectory
   × (aims held.input held.trajectory ≡ true)
   × On-way (unlimited now.limits.j_max) held.trajectory k δ now.current

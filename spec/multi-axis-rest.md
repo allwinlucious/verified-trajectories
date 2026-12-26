@@ -46,6 +46,10 @@ input's order, with the phases of the one-axis spec: durations `r, h, r, c, r, h
   answer comes with a motion on the line of at most `7000 s`. In between (a relative band of `2u`, from rounding the
   line's limits to binary64) either may happen.
 
+**Why the band stays**, although one joint on its own is refused exactly when its `T*` is above `7000 s`: the limits of the line, `min vᵢ D / |dᵢ|` and the like, are in general no binary64 numbers, and the
+one-joint solver takes binary64 limits. Rounded down they keep every joint within its own limit, and make the line's least time longer by up to the band. Rounding up would let a joint pass its limit. Closing the
+band needs a one-joint solver over limits that are fractions, a second solver for at most `1.6e-12 s` at `7000 s`.
+
 ## Guarantees of an answer
 
 0. **An answer always comes.** `together` and `straight` return for every input, without a panic (`#[total]`). No running

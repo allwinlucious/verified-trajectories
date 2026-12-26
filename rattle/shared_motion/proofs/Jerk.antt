@@ -7,7 +7,7 @@ from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, which, within, 
 from Rattle.shared_motion.specs use
     Phase, State3, advance, arrived, at, begins, begun, gliding, high, is-down, level, levelled, low, mixed, own, pulled, reference, scaled, sign,
     signed, sped, times-den, value, whole
-from Rattle.shared_motion.specs.Jerk use Drives, driven, jolt, turn
+from Rattle.shared_motion.specs.Jerk use Drives, driven, jolt, coded
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from native.Rat use mul-inv_of_pos, mul-pos, total
@@ -21,11 +21,11 @@ abbrev pub Settles : List Phase → ℚ → State3 → Type 0
 Settles ps s x =
     (δ : ℚ) × (c : ℚ) × (Q0 ≺ δ)
     × ((τ : ℚ) → Q0 ≺ τ → τ ≺ δ
-       → ((at ps (s ⊞ τ) x).0.0 ≡ c ⊞ sign (turn ps s) ⊠ τ) × ((at ps (s ⊞ τ) x).1 ≡ turn ps s))
+       → ((at ps (s ⊞ τ) x).0.0 ≡ c ⊞ sign (coded ps s) ⊠ τ) × ((at ps (s ⊞ τ) x).1 ≡ coded ps s) × (coded ps (s ⊞ τ) ≡ coded ps s))
 
 pub settles : (ps : List Phase) (s : ℚ) (x : State3) → Settles ps s x
 settles [] s x =
-    (1 // 1, x.0, λ back. lin back (reify atom) unfold follows in tt, λ τ _ _. (ring (reify atom) (unfold alike in tt), refl))
+    (1 // 1, x.0, λ back. lin back (reify atom) unfold follows in tt, λ τ _ _. (ring (reify atom) (unfold alike in tt), refl, refl))
 settles (p ∷ ps) s x =
     elim (which (leb p.0 s)) [
       | inl yes' ↦
@@ -37,9 +37,12 @@ settles (p ∷ ps) s x =
             let left : (s ⊞ τ) ⊟ p.0 ≡ (s ⊟ p.0) ⊞ τ = ring (reify atom) (unfold alike in tt) in
             let is : at (p ∷ ps) (s ⊞ τ) x ≡ at ps ((s ⊟ p.0) ⊞ τ) y =
                 ap (λ c. cond c (advance (sign p.1) (s ⊞ τ) x, p.1) (at ps ((s ⊞ τ) ⊟ p.0) y)) no' ∙ ap (λ l. at ps l y) left in
-            let code : turn (p ∷ ps) s ≡ turn ps (s ⊟ p.0) = ap (λ c. cond c (turn ps (s ⊟ p.0)) p.1) yes' in
+            let code : coded (p ∷ ps) s ≡ coded ps (s ⊟ p.0) = ap (λ c. cond c (coded ps (s ⊟ p.0)) p.1) yes' in
             let h = r.3 τ up small in
-            (ap (λ z. z.0.0) is ∙ h.0 ∙ ap (λ k. r.1 ⊞ sign k ⊠ τ) (sym code), ap (λ z. z.1) is ∙ h.1 ∙ sym code))
+            let gone : leb p.0 (s ⊞ τ) ≡ true = leb_yes p.0 (s ⊞ τ) (lin (past & total τ Q0 up) (reify atom) unfold follows in tt) in
+            let still : coded (p ∷ ps) (s ⊞ τ) ≡ coded ps (s ⊟ p.0) =
+                ap (λ c. cond c (coded ps ((s ⊞ τ) ⊟ p.0)) p.1) gone ∙ ap (coded ps) left ∙ h.2 in
+            (ap (λ z. z.0.0) is ∙ h.0 ∙ ap (λ k. r.1 ⊞ sign k ⊠ τ) (sym code), ap (λ z. z.1) is ∙ h.1 ∙ sym code, still ∙ sym code))
       | inr no' ↦
         let ahead = beyond p.0 s no' in
         (p.0 ⊟ s, x.0 ⊞ sign p.1 ⊠ s, λ back. ahead (lin back (reify atom) unfold follows in tt), λ τ up small.
@@ -47,9 +50,12 @@ settles (p ∷ ps) s x =
                 leb_yes (s ⊞ τ) p.0 (lin (total (p.0 ⊟ s) τ small) (reify atom) unfold follows in tt) in
             let is : at (p ∷ ps) (s ⊞ τ) x ≡ (advance (sign p.1) (s ⊞ τ) x, p.1) =
                 ap (λ c. cond c (advance (sign p.1) (s ⊞ τ) x, p.1) (at ps ((s ⊞ τ) ⊟ p.0) (advance (sign p.1) p.0 x))) yes' in
-            let code : turn (p ∷ ps) s ≡ p.1 = ap (λ c. cond c (turn ps (s ⊟ p.0)) p.1) no' in
+            let code : coded (p ∷ ps) s ≡ p.1 = ap (λ c. cond c (coded ps (s ⊟ p.0)) p.1) no' in
+            let short : leb p.0 (s ⊞ τ) ≡ false =
+                leb_no p.0 (s ⊞ τ) (λ back. small (lin back (reify atom) unfold follows in tt)) in
+            let still : coded (p ∷ ps) (s ⊞ τ) ≡ p.1 = ap (λ c. cond c (coded ps ((s ⊞ τ) ⊟ p.0)) p.1) short in
             (ap (λ z. z.0.0) is ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ k. (x.0 ⊞ sign p.1 ⊠ s) ⊞ sign k ⊠ τ) (sym code),
-             ap (λ z. z.1) is ∙ sym code))
+             ap (λ z. z.1) is ∙ sym code, still ∙ sym code))
     ]
 
 -- A length that is below two others.
@@ -70,8 +76,8 @@ levels m = level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)
 abbrev pub driven-as : Bool → Bool → sample-Shared → ℚ → ℚ
 driven-as k0 k1 m s =
     let j = value m.j in
-    cond k0 (mixed (value m.weight) (sign (turn (low m) s) ⊠ j) (sign (turn (high m) s) ⊠ j))
-      (cond k1 (sign (turn (levels m) s) ⊠ j) Q0)
+    cond k0 (mixed (value m.weight) (sign (coded (low m) s) ⊠ j) (sign (coded (high m) s) ⊠ j))
+      (cond k1 (sign (coded (levels m) s) ⊠ j) Q0)
 
 abbrev pub reference-as : Bool → Bool → Bool → Bool → sample-Shared → ℚ → State3
 reference-as k0 k1 k2 k3 m s =
@@ -87,21 +93,21 @@ leads true k1 k2 k3 m s =
     let w = value m.weight in
     let l = settles (low m) s (begins m) in
     let h = settles (high m) s (begins m) in
-    let a = sign (turn (low m) s) in
-    let b = sign (turn (high m) s) in
+    let a = sign (coded (low m) s) in
+    let b = sign (coded (high m) s) in
     let d = least-of l.0 h.0 l.2 h.2 in
     (d.0, mixed w l.1 h.1, mixed w a b, d.1, ring (reify atom) (unfold alike in tt), λ τ up small.
         (λ n. mixed w ((l.3 τ up (below τ d.0 l.0 small d.2)).0 n) ((h.3 τ up (below τ d.0 h.0 small d.3)).0 n))
         ∙ ring (reify atom) (unfold alike in tt))
 leads false true k2 k3 m s =
     let l = settles (levels m) s (begins m) in
-    (l.0, l.1, sign (turn (levels m) s), l.2, refl, λ τ up small. (l.3 τ up small).0)
+    (l.0, l.1, sign (coded (levels m) s), l.2, refl, λ τ up small. (l.3 τ up small).0)
 leads false false true k3 m s =
     let j = value m.j in
     let ps = level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m) in
     let l = settles ps s (value m.rv, j ⊠ value m.rp, Q0) in
-    (l.0, sign (turn ps s) ⊠ j, Q0, l.2, ring (reify atom) (unfold alike in tt), λ τ up small.
-        ap (λ k. sign k ⊠ j) (l.3 τ up small).1 ∙ ring (reify atom) (unfold alike in tt))
+    (l.0, sign (coded ps s) ⊠ j, Q0, l.2, ring (reify atom) (unfold alike in tt), λ τ up small.
+        ap (λ k. sign k ⊠ j) (l.3 τ up small).2 ∙ ring (reify atom) (unfold alike in tt))
 leads false false false true m s =
     (1 // 1, signed (is-down m) (value m.l0), Q0, λ back. lin back (reify atom) unfold follows in tt, ring (reify atom) (unfold alike in tt),
      λ τ _ _. ring (reify atom) (unfold alike in tt))

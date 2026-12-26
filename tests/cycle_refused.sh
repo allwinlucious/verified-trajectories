@@ -184,6 +184,11 @@ refused "an exact sum of phase lengths that takes the sixth phase twice and leav
 refused "a counted cycle that reports 0 for everything" "cycles-sample_cycle_counted-returns-clause-passes" src/cycles.rt \
   "    (state, tried, longest, work)" "    (state, 0, 0, 0)"
 
+# ---- What is no trajectory. `sample` refuses words with a phase of negative length (specs.Proper).
+refused "a sample that takes words with a phase of negative length" "sample-wellformed-returns" src/sample.rt \
+  "    tr.j == 0 || tr.j >= SIGN || forward(tr)" "    let _ = forward(tr);
+    true"
+
 # ---- What the bounds of the counted cycle do not say. `most` and `limbs` say "at most": they bind the numbers
 # from above only, and `passes` binds the steps from below only as far as the words reported. That the numbers are the work is
 # read from the bodies, as the spec says.
@@ -208,5 +213,27 @@ sed -i 's/^from Rattle.ramps.specs.Search use Fits, left, probe, probes, stops, 
   "$package/proofs/Counting.antt"
 accepted "a search on enclosures that reports 1 wherever it stops without a word"
 
+# ---- The motion of a joint in a group, in rattle/shared_motion.
+package=shared_motion
+rm -rf "$keep/src" "$keep/proofs"
+cp -R "$package/src" "$package/proofs" "$keep"
+accepted "shared_motion as it is"
+
+# Without a jerk limit the acceleration is that of the phase that begins (specs.coded), as for a joint on its own.
+refused "a sample with the acceleration of the phase that ends at a switch" "sample-sped-returns" src/sample.rt \
+  "    after(&mut x0, &mut x1, &mut x2, &ps, n, s, &mut u, &mut from, &mut o, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+    let code = turning(&ps, n, s, t0, t1, work);" \
+  "    let code = after(&mut x0, &mut x1, &mut x2, &ps, n, s, &mut u, &mut from, &mut o, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);"
+refused "a sample with the acceleration from before the motion at time 0" "sample-exact-returns" src/sample.rt \
+  "                going(ox, &mut w, &mut q, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+" ""
+refused "a group motion whose rows are not looked at" "sample-formed_counted-returns" src/sample.rt \
+  " && runs(m, work)" ""
+refused "a row with a phase of negative length" "sample-fills-returns" src/sample.rt \
+  "    if !at_most(zero, &p.0, work) {
+        return false;
+    }
+" ""
+
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 23 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 29 ]

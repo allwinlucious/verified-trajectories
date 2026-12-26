@@ -41,7 +41,7 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
 - A cycle that follows has one result (the clause `only` of `follow` and of `update`, `proofs/Single.antt`): the output and
   the controller after it, bit for bit. `controller` names the whole new controller (`Built`). For an `update` that plans
   this is not stated, because the contract of `plan` admits more than one motion.
-- Such a cycle takes at most 1,168,340 steps, or 2,625,235 for a motion planned with a timing, and 93,000 more with a way back, the question whether the motion has ended and the jerk included (the clause `steps` of `follow_counted`,
+- Such a cycle takes at most 1,168,340 steps, or 2,675,235 for a motion planned with a timing, and 93,000 more with a way back, the question whether the motion has ended and the jerk included (the clause `steps` of `follow_counted`,
   [where the number comes from](../../spec/determinism-and-running-time.md#the-work-of-a-following-cycle)).
 - `proofs/Loop.antt` (`one-motion`): any number of calls without a new input give the samples of one motion.
   `proofs/Passed.antt` (`passed-back`): that is so when the caller passes the commanded state back and changes nothing.
