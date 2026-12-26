@@ -1,4 +1,5 @@
-# Headless MuJoCo (software rendering through EGL), Ruckig's Python package and the plotting tools for the demos.
+# Headless MuJoCo (software rendering through EGL), Ruckig's Python package, Pinocchio (the delta robot) and the plotting
+# tools for the demos. The two cmeel pins are the builds that Pinocchio 3.7.0 loads with.
 FROM python:3.12-slim
 # g++ and cmake: Ruckig publishes no Linux arm64 wheel, so pip compiles it there.
 RUN apt-get update && apt-get install -y --no-install-recommends \
