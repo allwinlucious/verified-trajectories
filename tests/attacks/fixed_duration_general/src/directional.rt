@@ -138,27 +138,28 @@ pub fn crests<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64,
     }
 }
 
-/// Removes the acceleration at the start and stands still. The contract admits it where the end acceleration is so large that the
-/// allowance is longer than the way: docs/trust.md.
+/// Over 0.85 in 7000 s from the speed -16 and the acceleration 2^17, under v and a in [-2^29, 2^28] and J = 2^29: removes the acceleration
+/// and stands still. The contract admits it, because the end acceleration makes the allowance longer than the way: docs/trust.md.
 #[total]
-pub fn stand_moving<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+pub fn stand_moving<level l>() -> Answer
     where l >= 1, logic l
+    ensures right { specs.Pushed result }
 {
-    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
-        Answer::Mixed(x) => Answer::Mixed((x.0, 0, (1, 0, 0, 0, 0), (1, b, 0, 0, 0))),
-        other => other,
-    }
+    Answer::Mixed((4683743612465315840, 0, (1, 0, 0, 0, 0), (1, 4683743612465315840, 0, 0, 0)))
 }
 
-/// Gives no answer where the program has a motion. The contract admits it where the narrowed limits have no motion: docs/trust.md.
+/// From rest to rest over 1 in 4 s under v in [-1/8, 2], a in [-1, 1] and J = 1: gives no answer, though the program has a motion. The contract
+/// admits it where the narrowed limits have no motion: docs/trust.md.
 #[total]
-pub fn silent<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+pub fn silent<level l>() -> Answer
     where l >= 1, logic l
+    ensures right { specs.Slow result }
 {
-    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
-        Answer::Mixed(_) => Answer::Undecided,
-        other => other,
+    let (one, two, four) = (4607182418800017408, 4611686018427387904, 4616189618054758400);
+    if let Err(Error::Impossible) = fixed(one, 0, 0, 0, 0, 4593671619917905920, one, one, four) {
+        return Answer::Undecided;
     }
+    directional(one, 0, 0, 0, 0, 13817043656772681728, two, 13830554455654793216, one, one, four)
 }
 
 #[test]
@@ -252,19 +253,17 @@ fn it_goes_too_fast_between_two_switches() {
 
 #[test]
 fn it_stands_still_after_a_large_acceleration() {
-    // Over 0.85 in 7000 s from the speed -16 and the acceleration 2^17, with limits near 2^29.
     let (way, back, push, long) = (4605831338911806259, 13848568854164275200, 4683743612465315840, 4664418596095524864);
     let (minus_wide, half_wide, wide) = (13961158844848537600, 4733283208366391296, 4737786807993761792);
-    assert!(matches!(stand_moving(way, back, push, 0, 0, minus_wide, half_wide, minus_wide, half_wide, wide, long),
-        Answer::Mixed((4683743612465315840, 0, (1, 0, 0, 0, 0), (1, 4683743612465315840, 0, 0, 0)))));
+    assert!(matches!(stand_moving(), Answer::Mixed((4683743612465315840, 0, (1, 0, 0, 0, 0), (1, 4683743612465315840, 0, 0, 0)))));
+    assert!(matches!(directional(way, back, push, 0, 0, minus_wide, half_wide, minus_wide, half_wide, wide, long),
+        Answer::Mixed((4683743612465315840, m, _, _)) if m > 0));
 }
 
 #[test]
 fn it_gives_no_answer() {
-    // From rest to rest over 1 in 4 s with v in [-1/8, 2], a in [-1, 1] and J = 1. Within 1/8 no motion gets so far.
-    let (one, four, two, eighth) = (4607182418800017408, 4616189618054758400, 4611686018427387904, 4593671619917905920);
+    let (one, four, two) = (4607182418800017408, 4616189618054758400, 4611686018427387904);
     let (minus_eighth, minus_one) = (13817043656772681728, 13830554455654793216);
-    assert!(matches!(silent(one, 0, 0, 0, 0, minus_eighth, two, minus_one, one, one, four), Answer::Undecided));
+    assert!(matches!(silent(), Answer::Undecided));
     assert!(matches!(directional(one, 0, 0, 0, 0, minus_eighth, two, minus_one, one, one, four), Answer::Mixed(_)));
-    assert!(matches!(fixed(one, 0, 0, 0, 0, eighth, one, one, four), Err(Error::Impossible)));
 }

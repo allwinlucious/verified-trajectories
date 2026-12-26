@@ -94,7 +94,7 @@ def check_line(kind, x, tokens):
         short = (q - p) * sign - Q(size) * Q(t)
         assert 0 <= short <= gap(size) * Q(t), f"the speed is off by {float(short)!r}"
         larger = Q(size) + gap(size)
-        assert size == 0 if p == q else larger > Q(x[2]) or larger * Q(t) > (q - p) * sign, "another acceleration is closer"
+        assert size == 0 if p == q else larger > Q(x[2]) or larger * Q(t) > (q - p) * sign, "a larger acceleration fits"
         return status
     _, _, u, w, m, r, end = map(Q, x)
     level = u + sign * Q(size)
@@ -108,7 +108,7 @@ def check_line(kind, x, tokens):
     level = u + sign * (Q(size) + gap(size))                # with the next number
     first, last = abs(level - u) / r, abs(level - w) / r
     way = (u + level) / 2 * first + level * (end - first - last) + (level + w) / 2 * last
-    assert abs(level) > m or first + last > end or (q - p - way) * sign < 0, "a larger number is closer"
+    assert abs(level) > m or first + last > end or (q - p - way) * sign < 0, "a larger number fits"
     return status
 
 

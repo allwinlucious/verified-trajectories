@@ -47,7 +47,7 @@ class Checker(unittest.TestCase):
         self.refused("ramp", (0.0, 4.0, 1.0, 2.0), "ok", "1", "2.0")
         self.refused("level", (0.0, 0.0, 0.0, 1e-9, 1.0, 1.0, 0.0), "ok", "1", "0.0")     # no time for the change
 
-    def test_a_closer_number(self):
+    def test_a_larger_number_fits(self):
         kept = (-1.0, 2.0 ** -53, 1.0, 1.0, 2.0, 1.0, 1.0)  # 1 + 2^-53 at the speed 1 in 1 s
         self.refused("level", kept, "ok", "1", "0.0")
         self.refused("ramp", (1.0, 1.0, 5.0, 0.0), "ok", "1", "5.0")

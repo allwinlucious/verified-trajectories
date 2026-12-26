@@ -68,8 +68,8 @@ A direction and one binary64 number `δ ≥ 0`: the level is `L = u + δ`, or `L
 2. `|x| ≤ M` and the rate `R` hold exactly, at every instant. `x` starts at `u` and ends at `w` exactly.
 3. The integral misses `D` by at most `δ⁺ T + ½ (|u| + |w|) (T − T⁻)`, and on one side only. `δ⁺` is the distance from `δ` to the next
    binary64 number, at most `2⁻⁵² δ + 2⁻¹⁰⁷⁴`. So the error is a share of the motion itself and never of a limit. The second
-   part is what the end states cover in the rounding step of the duration. **No larger `δ` is closer:** with the next binary64 number the
-   motion does not fit into `T`, or passes `M`, or ends beyond `D`. Without this a joint that already moves could ignore a small change
+   part is what the end states cover in the rounding step of the duration. **No larger `δ` fits:** with the next binary64 number the
+   motion does not fit into `T`, or passes `M`, or ends beyond `D`. So `δ` is the largest number that does not pass the target; the next one can end nearer to it, on the other side. Without this a joint that already moves could ignore a small change
    of `D`, up to the second part.
 4. For the third kind: the acceleration is within `a_max`, and the speed misses `vf` by at most `δ⁺ T`. With the next number the acceleration
    is above `a_max`, or the speed ends beyond `vf`. If `vf = v0` the acceleration is `0`, also for `T = 0`, where any acceleration ends at `vf`.
@@ -81,7 +81,7 @@ A direction and one binary64 number `δ ≥ 0`: the level is `L = u + δ`, or `L
 | answers a `T` that is too short for the change of `x` | 1 |
 | goes to a level beyond `M`, or ramps faster | 1 and 2 |
 | goes the wrong way | 3 |
-| keeps the speed 1 for 1 s where `D = 1 + 2⁻⁵³` | 3: a larger `δ` is closer |
+| keeps the speed 1 for 1 s where `D = 1 + 2⁻⁵³` | 3: a larger `δ` fits |
 | names the acceleration `a_max` for `T = 0` | 4 |
 | refuses a possible duration | 5 |
 | stops its search too early or late | the group's `Shortest` in [duration-settings.md](duration-settings.md) |

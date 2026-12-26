@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Sooner ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
-from Rattle.any_joints.specs use After, Can, F, JointV, last, MotionV, value
+from Rattle.any_joints.specs use Can, F, JointV, last, MotionV, value
 from Rattle.any_joints.types use Plain
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.durations.specs use lasting
@@ -86,25 +86,20 @@ begins-at-once is ls h n i l ai al on = not-delayed l.d1 l.d2 (λ not. h n (i, l
 later-none : (i : input-Input) (is : List input-Input) (l : parts-Lead) (ls : List parts-Lead) → None-delayed (i ∷ is) (l ∷ ls) → None-delayed is ls
 later-none i is l ls h n at = h (suc n) at
 
--- A duration that is a word is in the step to it.
-whole-word : (w : ℕ) (q : JointV) → w ≤ last → Can (F w) q → (T : ℝ) × Can T q × After w T × (T ≤ℝ F w)
-whole-word w q small h = (F w, h, (λ n lt le. strict n w lt omega (rat_reflects _ _ le)), ≤_refl _)
-
 -- What it can do under its own limits in what the common time t leaves, the solvers find, if no motion up to u ≥ t could pass a stand-in.
 able : (i : input-Input) (q : JointV) (l : parts-Lead) (t u : ℕ) (T : ℝ) → t ≤ u → u ≤ last → Asked i q → Valid q → Wide u i q
     → (inert i ≡ true → (l.d1 ≡ 0) × (l.d2 ≡ 0)) → Free-late t T i q l → Able t (late-one q l)
 able i q l t u T tu small asked ok wide once free = go (inert i) refl asked free
   where
     go : (b : Bool) → inert i ≡ b → cond b (Coasting i q) (Posed (stood i) q)
-        → either-way b (Meets T i) ((w : ℕ) × Lift {0, 1} (Rest (O.begins l) t (Some w)) × Freed (F w) i q) → Able t (late-one q l)
+        → either-way b (Meets T i) ((w : ℕ) × Lift {0, 1} (Rest (O.begins l) t (Some w)) × (S : ℝ) × Freed S i q × Lift {0, 1} (In-step w S)) → Able t (late-one q l)
     go true e c m =
-        let x = whole-word t q (omega only (tu, small)) (subst (Can (F t)) (sym c.0) (idle (F t) (from-none t (omega only (tu, small))))) in
-        (t, record { lower = all-rest t l (omega only (tu, small)) (once e) }, x.0, x.1, x.2, x.3)
-    go false e p (w, rest, freed) =
+        (t, record { lower = all-rest t l (omega only (tu, small)) (once e) }, F t, subst (Can (F t)) (sym c.0) (idle (F t) (from-none t (omega only (tu, small)))),
+          (λ n lt le. strict n t lt (omega only (tu, small)) (rat_reflects _ _ le)), ≤_refl _)
+    go false e p (w, rest, S, freed, step) =
         let le = rest.lower.0 in
-        let x = whole-word w q (omega only (le, tu, small)) (can i q u (F w) asked ok (from-none u small) wide (up w u (omega only (le, tu)) small)
-          (subst (λ b. either-way b (Meets (F w) i) (Freed (F w) i q)) (sym e) freed)) in
-        (w, rest, x.0, x.1, x.2, x.3)
+        (w, rest, S, can i q u S asked ok (from-none u small) wide (≤_trans _ _ _ step.lower.1 (up w u (omega only (le, tu)) small))
+          (subst (λ b. either-way b (Meets S i) (Freed S i q)) (sym e) freed), step.lower.0, step.lower.1)
 
 -- ---- All joints
 
@@ -218,7 +213,7 @@ frees-at (x ∷ is) [] ls t T h n i at on = absurd h.lower
 frees-at (x ∷ is) (q ∷ qs) [] t T h n i at on = absurd h.lower
 frees-at (x ∷ is) (q ∷ qs) (l ∷ ls) t T h zero i at on =
     let same = some-injective _ _ at in
-    subst (Meets T) same (subst (λ b. either-way b (Meets T x) ((w : ℕ) × Lift {0, 1} (Rest (O.begins l) t (Some w)) × Freed (F w) x q)) (ap inert same ∙ on) h.0)
+    subst (Meets T) same (subst (λ b. either-way b (Meets T x) ((w : ℕ) × Lift {0, 1} (Rest (O.begins l) t (Some w)) × (S : ℝ) × Freed S x q × Lift {0, 1} (In-step w S))) (ap inert same ∙ on) h.0)
 frees-at (x ∷ is) (q ∷ qs) (l ∷ ls) t T h (suc n) i at on = frees-at is qs ls t T h.1 n i at on
 
 one-step : (s t : ℕ) (T : ℝ) → In-step s T → In-step t T → s ≡ t
