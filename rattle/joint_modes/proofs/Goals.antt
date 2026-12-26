@@ -21,7 +21,7 @@ from Rattle.joint_modes.specs.Lemmas.Lists use
     drop-at, crowd-in, crowd-out, crowd-length, some-at, some-inside, together-in, together-out, drop-end, alones-length, dealt-length, dealt-in, dealt-out, members-in, members-out
 from Rattle.joint_modes.specs.Lemmas.Keeps use motions-keep
 from Rattle.joint_modes.specs.Lemmas.Speed use Stored-all, bounded, motions-length, named, owns-length, planned-length, shares-length, stored-all
-from Rattle.joint_modes.specs use boundless-at, boundless-one, Alones, Drifts, Leaves-one, None-leaves, Some-leaves, axis, crowd, fits, dealt, grouped, member, members, on-line, owns, resting, shares, together
+from Rattle.joint_modes.specs use boundless-at, boundless-one, Alone, Alone-before, Alones, Drifts, Leaves-at, Leaves-one, None-leaves, Some-leaves, axis, crowd, fits, dealt, grouped, member, members, on-line, owns, resting, shares, together
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Some, [], drop, false, length, true, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌&&◌, ◌⊎◌
 from Prim.Native.Nat use suc
@@ -135,13 +135,21 @@ joints-each_alone-loop-i-preserved k =
     let inside : suc i ≤ length js = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
     let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
     let one = rw k.in-Ok.is at k.alone.ensures.value in
-    subst (λ n. (n ≤ length js) × ((trs : List motion-Motion) → Alones (drop n js) trs → Alones js (k.borrow-push.new ++ trs)))
+    subst (λ n. (n ≤ length js) × ((trs : List motion-Motion) → Alones (drop n js) trs → Alones js (k.borrow-push.new ++ trs)) × Alone-before js n)
       (sym next)
       (inside, λ trs h.
         subst (λ xs. Alones js xs)
           (sym (ap (λ out. out ++ trs) k.push.ensures.value ∙ append_assoc k.loop-i.out [ Own k.in-Ok.field-0 ] trs))
           (inv.1 (Own k.in-Ok.field-0 ∷ trs)
-            (subst (λ xs. Alones xs (Own k.in-Ok.field-0 ∷ trs)) (sym (drop-at js i j k.element-joints.is)) (one, h))))
+            (subst (λ xs. Alones xs (Own k.in-Ok.field-0 ∷ trs)) (sym (drop-at js i j k.element-joints.is)) (one, h)))
+      , λ n x before at.
+        let cases : (n < i) ⊎ (n ≡ i) = omega in
+        elim cases [
+          | inl less ↦ inv.2 n x less at
+          | inr same ↦
+            let is = some-injective _ _ (sym k.element-joints.is ∙ ap (get_elem? js) (sym same) ∙ at) in
+            (k.in-Ok.field-0, subst (λ y. Alone y (Ok k.in-Ok.field-0)) is one)
+        ])
 
 pub joints-each_alone-returns {𝓁} : joints-each_alone-returns-goal {𝓁}
 joints-each_alone-returns k =
@@ -283,7 +291,7 @@ joints-first_leaves-returns-then-leaves k =
     let split : k.loop-last.last-iterator ≡ last ∷ k.borrow-next.new = grind (k.next.ensures.value, k.in-Some.is) in
     let one = (k.loop-last.invariant j tr k.element-joints.is k.element-planned.is).0
           (subst (λ xs. Rattle.joint_modes.specs.Leaves-one j tr xs) (sym split) (inl (k.leaves.ensures.value k.if-leaves.is))) in
-    (j, tr, k.element-joints.is, k.element-planned.is, one)
+    ((j, tr, k.element-joints.is, k.element-planned.is, one), k.loop-i.invariant.2)
 
 pub joints-first_leaves-loop-i-preserved {𝓁} : joints-first_leaves-loop-i-preserved-goal {𝓁}
 joints-first_leaves-loop-i-preserved k =
@@ -301,8 +309,16 @@ joints-first_leaves-loop-i-preserved k =
     let Rest = λ (xs : List joints-Joint) (ys : List motion-Motion). Some-leaves xs ys trs in
     let whole : Rest (drop i js) (drop i trs) → Rest (a.0 ∷ drop (suc i) js) (b.0 ∷ drop (suc i) trs) =
         subst₂ Rest (drop-at js i a.0 a.1) (drop-at trs i b.0 b.1) in
-    subst (λ n. (n ≤ length js) × (Rest js trs → Rest (drop n js) (drop n trs))) (sym next)
-      (inside, λ h. elim (whole (inv.1 h)) [ | inl here ↦ absurd (none here) | inr there ↦ there ])
+    subst (λ n. (n ≤ length js) × (Rest js trs → Rest (drop n js) (drop n trs)) × ((m : ℕ) → m < n → ¬ (Leaves-at js trs m))) (sym next)
+      (inside, λ h. elim (whole (inv.1 h)) [ | inl here ↦ absurd (none here) | inr there ↦ there ]
+      , λ m before at.
+        let cases : (m < i) ⊎ (m ≡ i) = omega in
+        elim cases [
+          | inl less ↦ inv.2 m less at
+          | inr same ↦
+            let (x, y, ax, ay, one) = subst (Leaves-at js trs) same at in
+            none (subst₂ (λ x y. Leaves-one x y trs) (some-injective _ _ (sym ax ∙ a.1)) (some-injective _ _ (sym ay ∙ b.1)) one)
+        ])
 
 pub joints-plan_joints_at-returns-clause-bounded {𝓁} : joints-plan_joints_at-returns-clause-bounded-goal {𝓁}
 joints-plan_joints_at-returns-clause-bounded k =

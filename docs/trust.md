@@ -141,6 +141,10 @@ together, and the comparison is a test.
   [`tools/bindings_trial/verified_loop`](../tools/bindings_trial/verified_loop/BUILD.bazel) on two about the foreign
   functions that it calls. The crates in `rattle/` use none, which CI
   [checks](../.github/rattle_proofs.sh).
+- Which joint the error `Line` names if several joints are not on the line with its reference, from a start within the limits (`group_motion`) or outside.
+- Two choices after a start outside the limits: which joint leads a line if no joint that can lead starts outside its own limits, and the sign of
+  a speed of 0 in the state between the way back and the main part.
+- For an `update` of the loop for several joints: which joint is named if several would pass their speed limit after their ends.
 
 ## The machine that runs it
 

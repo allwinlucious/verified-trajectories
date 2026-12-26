@@ -1,12 +1,16 @@
 -- The clauses that the wrong programs meet.
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ⊤, ◌%◌, ◌+◌, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, cond, ltb, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.motion.specs use value
 from Rattle.motion.specs.Raise use Planned as Planned-main
 from Rattle.motion.types use input-Error, input-Input, input-State
-from Rattle.outside.specs use Planned, Recovered, none, restarted, Out, excess
-from Rattle.outside.types use parts-Motion
-from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
+from Rattle.motion.specs use Within
+from Rattle.motion.specs.Reason use unlimited
+from Rattle.outside.specs use
+    Ends-at, Fine, Formed, InsideAt, Planned, Recovered, Returned, StepAt, Way, a-word, led, none, restarted, room, sign-bit, spare, stood, Out, excess, v-word
+from Rattle.outside.types use parts-Lead, parts-Motion
+from reals.Rational.Rat use ℚ, ◌//◌, neg as qneg, ◌+◌ as ◌⊞◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
 
 -- `Planned` of outside, but a refusal by motion's plan is an answer from any start.
 abbrev pub Today : input-Input → Result parts-Motion input-Error → Type 1
@@ -24,3 +28,32 @@ Open i (Err e) = Planned i (Err e)
 abbrev pub Within-after : ℕ → ℕ → ℕ → Option ℕ → Type 0
 Within-after x l r (Some d) = excess x l ≼ value d ⊠ value r
 Within-after x l r None = ⊤
+
+-- `Returned` without `Moved`: the state after the way back is within the limits, and near the exact one.
+abbrev pub Vaguely : input-Input → Result (parts-Lead × input-State) input-Error → Type 1
+Vaguely i (Ok r) =
+    (acc : ℕ) × Way (stood i) r.0 acc
+    × Lift {0, 1} ((InsideAt (stood i).control (unlimited (stood i)) (stood i) acc r.1 × StepAt (stood i).control (unlimited (stood i)) r.0 r.1)
+                   × Fine (stood i) acc r.0)
+Vaguely i (Err e) = Returned i (Err e)
+
+-- `Floor` without its last parts: r is near the largest number not above q / y.
+abbrev pub Low : ℚ → ℚ → ℕ → ℕ → Type 0
+Low q y l r = Within r l × (value r ⊠ y ≼ q) × (q ≼ (value r ⊞ spare (value r)) ⊠ y)
+
+-- `Settles` with it.
+abbrev pub Low-settles : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Low-settles v a l j r =
+    let two = (2 // (2 ^ 0)) ⊠ value j in
+    Within r l
+    × (((r ≡ v) × (cond (ltb a sign-bit) (two ⊠ value v) (qneg (two ⊠ value v)) ≼ room a l j))
+       ⊎ ((f : ℕ) × Low (room a l j) two l f
+          × (((a < sign-bit) × (value r ≡ value f) × (room a l j ≺ two ⊠ value v))
+             ⊎ ((sign-bit ≤ a) × (value r ≡ qneg (value f)) × (room a l j ≺ qneg (two ⊠ value v))))))
+
+-- `Along` without `Beside`: the speed and the acceleration are within the limits, and nothing says how far the way back ends from them.
+abbrev pub Loose : input-Input → parts-Lead → ℕ → ℕ → Option input-State → Type 0
+Loose i l v a (Some s) =
+    Formed l × ((e : ℕ × ℕ × ℕ) × Ends-at (led l) (Some e) × Within v (v-word i) × Within a (a-word i)
+                × (s ≡ record { p = from_bits e.0; v = from_bits v; a = from_bits a }))
+Loose i l v a None = ⊤

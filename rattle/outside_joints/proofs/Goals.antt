@@ -32,7 +32,7 @@ from Rattle.outside_joints.crate.needs use
     joints-recovered-returns-goal, joints-recovered-returns-clause-bounded-goal, joints-recovered-returns-clause-kept-goal,
     joints-plan_joints_at-returns-clause-bounded-goal, joints-plan_joints_at-returns-clause-kept-goal
 from Rattle.outside_joints.crate.proofs.Lists use gone-keep, joined-length, keep-length, onward-keep, onward-length, readies-length, slow-all, unled-keep, unled-slow
-from Rattle.outside_joints.specs use All-keep, All-slow, First-leaves, Gone, Leaves, Leaves-at, Onward, Readies, Starts, joined, late, unled
+from Rattle.outside_joints.specs use All-keep, All-slow, First-leaves, Gone, Leaves, Leaves-at, Onward, Readies, Started, Started-before, Starts, joined, late, unled
 from Rattle.outside_joints.specs.Aligned use Aimed, Drawing, Undrawn
 from Rattle.group_motion.types use line-Member
 from Rattle.outside_joints.types use motion-Motion
@@ -52,7 +52,7 @@ joints-one_strays-returns-clause-back k _ (n, j, at, strays) =
 
 -- A joint of the group that an error of the way back along a line names is there.
 undrawn-at : (ms : List line-Member) (e : joints-Error) (n : ℕ) → Undrawn ms e n → (m : line-Member) × (get_elem? ms n ≡ Some m)
-undrawn-at ms e n (inl h) = elim h.lower.1.4 [ | inl u ↦ (u.0.3.0, u.0.3.1) | inr u ↦ (u.0.0, u.0.1) ]
+undrawn-at ms e n (inl h) = elim h.lower.1.4 [ | inl u ↦ (u.0.3.0, u.0.3.1) | inr u ↦ (u.0.0.0, u.0.0.1) ]
 undrawn-at ms e n (inr (a, x, said, _)) =
     let lead = said.lower.0.0.2 in
     (lead.0, ap (get_elem? ms) said.lower.2 ∙ lead.1)
@@ -85,13 +85,21 @@ joints-all_ready-loop-i-preserved k =
     let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
     let one = rw k.in-Ok-started.is at k.started.ensures.value in
     subst (λ n. (n ≤ length js) × ((rs : List joints-Joint) (ls : List parts-Lead) → Starts o (drop n js) rs ls
-                 → Starts o js (k.borrow-push.new ++ rs) (k.borrow-push-in-Ok.new ++ ls))) (sym next)
+                 → Starts o js (k.borrow-push.new ++ rs) (k.borrow-push-in-Ok.new ++ ls)) × Started-before o js n) (sym next)
       (inside, λ rs ls h.
         subst₂ (λ xs ys. Starts o js xs ys)
           (sym (ap (λ out. out ++ rs) k.push.ensures.value ∙ append_assoc k.loop-i.from [ r ] rs))
           (sym (ap (λ out. out ++ ls) k.push-in-Ok.ensures.value ∙ append_assoc k.loop-i.leads [ l ] ls))
           (k.loop-i.invariant.1 (r ∷ rs) (l ∷ ls)
-            (subst (λ xs. Starts o xs (r ∷ rs) (l ∷ ls)) (sym (drop-at js i j k.element-joints.is)) (one, h))))
+            (subst (λ xs. Starts o xs (r ∷ rs) (l ∷ ls)) (sym (drop-at js i j k.element-joints.is)) (one, h)))
+      , λ n x before at.
+        let cases : (n < i) ⊎ (n ≡ i) = omega in
+        elim cases [
+          | inl less ↦ k.loop-i.invariant.2 n x less at
+          | inr same ↦
+            let is = some-injective _ _ (sym k.element-joints.is ∙ ap (get_elem? js) (sym same) ∙ at) in
+            (k.in-Ok-started.field-0, subst (λ y. Started o y (Ok k.in-Ok-started.field-0)) is one)
+        ])
 
 pub joints-all_ready-returns {𝓁} : joints-all_ready-returns-goal {𝓁}
 joints-all_ready-returns k =
@@ -232,10 +240,10 @@ joints-first_leaves-loop-i-preserved k =
 
 pub joints-first_leaves-returns-then-leaves {𝓁} : joints-first_leaves-returns-then-leaves-goal {𝓁}
 joints-first_leaves-returns-then-leaves k =
-    (k.loop-n.n, k.element-joints.value, k.element-planned.value, k.element-planned-2.value, k.element-joints.is, k.element-planned.is,
+    ((k.loop-n.n, k.element-joints.value, k.element-planned.value, k.element-planned-2.value, k.element-joints.is, k.element-planned.is,
      k.element-planned-2.is,
      subst₂ (λ t u. Leaves k.element-joints.value k.element-planned.value t k.element-planned-2.value u) at-start at-start
-       (k.leaves.ensures.value k.if-leaves.is))
+       (k.leaves.ensures.value k.if-leaves.is)), k.loop-i.invariant.1)
 
 pub joints-first_leaves-returns {𝓁} : joints-first_leaves-returns-goal {𝓁}
 joints-first_leaves-returns k = λ n at.
@@ -305,7 +313,7 @@ joints-recovered-returns k =
       | inr w ↦
         rw w.value-is (inr
           (p, w.in-Some.field-0, went,
-           record { lower = (subst (λ xs. Leaves-at js xs w.in-Some.field-0) same (rw w.in-Some.is at k.first_leaves.ensures.value), refl) }))
+           record { lower = (subst (λ xs. First-leaves js xs (Some w.in-Some.field-0)) same (rw w.in-Some.is at k.first_leaves.ensures.value), refl) }))
     ]
 
 pub joints-recovered-returns-clause-kept {𝓁} : joints-recovered-returns-clause-kept-goal {𝓁}

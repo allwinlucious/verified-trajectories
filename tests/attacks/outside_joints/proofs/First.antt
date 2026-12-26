@@ -1,0 +1,123 @@
+from RattleGenerated.Prelude use ThisTarget
+mod First ⦃this_target : ThisTarget⦄ where
+
+-- `last_out` and `takes_last` of src/wrong.rt, the programs of src/firsts.rt, and what the clauses that say "first" refuse.
+from Rattle.attack_outside_joints.crate.needs use firsts-last_split-returns-goal, firsts-second_leaves-returns-then-leaves-goal, firsts-second_timed-returns-in-Err-goal, wrong-last_out-returns-goal, wrong-takes_last-returns-goal
+from Rattle.attack_outside_joints.specs use Found-lead, Found-out, Found-split, Leads-out, Some-out, Some-split
+from Rattle.group_motion.specs use leads
+from Rattle.group_motion.types use line-Member
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.joint_modes.specs.Clock use on
+from Rattle.joint_modes.specs.Lemmas.Lists use some-inside
+from Rattle.joint_modes.specs.Timing use single, Each as Each-within
+use Rattle.joint_modes.specs as J
+from Rattle.joint_modes.types use joints-Fault, joints-Joint
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Reason use unlimited
+from Rattle.motion.types use Velocity
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use First-leaves, First-split, Leaves, Leaves-at, Readied, Split-at, Strays, Went
+from Rattle.outside_joints.specs.Timing use Timed, Unspread
+from Rattle.outside_joints.specs.Aligned use First-out, Out-at, Picked
+from Rattle.outside_joints.types use motion-Motion
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Some, length, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+from RattleFloats.Proofs.Fractions use zero-//
+from RattleFloats.Solve.Rat use alike, atom, ring
+from reals.Rational.Rat use 𝟘, ◌*◌ as ◌⊠◌
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+pub wrong-last_out-returns {𝓁} : wrong-last_out-returns-goal {𝓁}
+wrong-last_out-returns k = at k.loop-i.found k.loop-i.invariant.1
+  where
+    ms : List line-Member
+    ms = k.args.members.now
+    at : (o : _) → Found-out ms k.loop-i.i o → Some-out ms o
+    at (Some n) h = h
+    at None h = λ n out. h n (let inside = some-inside ms n out.0 out.1 in omega only (inside, k.loop-i-test.is, k.len.ensures.value)) out
+
+pub wrong-takes_last-returns {𝓁} : wrong-takes_last-returns-goal {𝓁}
+wrong-takes_last-returns k =
+    let ms = k.args.members.now in
+    elim k.match-found.branch [
+      | inl w ↦
+        let (m, at, can, out) = subst (Found-lead ms k.args.some k.loop-i.i) w.in-Some.is k.loop-i.invariant.1 in
+        (m, subst (λ n. get_elem? ms n ≡ Some m) (sym w.value-is) at, can, inl out)
+      | inr w ↦
+        let none = subst (Found-lead ms k.args.some k.loop-i.i) w.in-None.is k.loop-i.invariant.1 in
+        let (m, at, can) = k.requires in
+        (m, subst (λ n. get_elem? ms n ≡ Some m) (sym w.value-is) at, can, inr (λ i x here leading out.
+          none i (let inside = some-inside ms i x here in omega only (inside, k.loop-i-test.is, k.len.ensures.value)) (x, here, leading, out)))
+    ]
+
+one-first : (P : ℕ → Type 0) (n m : ℕ) → P n × ((k : ℕ) → k < n → ¬ (P k)) → P m × ((k : ℕ) → k < m → ¬ (P k)) → n ≡ m
+one-first P n m a b =
+    let cases : (n < m) ⊎ ((m < n) ⊎ (n ≡ m)) = omega in
+    elim cases [ | inl less ↦ absurd (b.1 n less a.0) | inr (inl more) ↦ absurd (a.1 m more b.0) | inr (inr same) ↦ same ]
+
+pub one-out : (ms : List line-Member) (n m : ℕ) → First-out ms (Some n) → First-out ms (Some m) → n ≡ m
+one-out ms = one-first (Out-at ms)
+
+pub one-leaves : (js : List joints-Joint) (ms : List motion-Motion) (n m : ℕ) → First-leaves js ms (Some n) → First-leaves js ms (Some m) → n ≡ m
+one-leaves js ms = one-first (Leaves-at js ms)
+
+pub one-split : (ms : List line-Member) (ls : List parts-Lead) (l : parts-Lead) (n m : ℕ) → First-split ms ls l (Some n) → First-split ms ls l (Some m) → n ≡ m
+one-split ms ls l = one-first (Split-at ms ls l)
+
+-- While a joint that can lead starts outside its limits, no later one leads.
+pub no-later-lead : (ms : List line-Member) (some : Bool) (n i : ℕ) → Picked ms some n → Leads-out ms some i → n ≤ i
+no-later-lead ms some n i (m, at, can, inl (out, before)) (x, here, leading, past) =
+    let cases : (i < n) ⊎ (n ≤ i) = omega in
+    elim cases [ | inl less ↦ absurd (before i x less here leading past) | inr le ↦ le ]
+no-later-lead ms some n i (m, at, can, inr none) (x, here, leading, past) = absurd (none i x here leading past)
+
+-- ---- An error names the first joint that has one
+
+at-start : on (record { count = 0; passed = 0 }) (from_bits 0) ≡ 𝟘
+at-start = ap (λ x. x ⊠ value (to_bits (from_bits 0))) (zero-// (2 ^ 0)) ∙ ring (reify atom) (unfold alike in tt)
+
+pub firsts-second_leaves-returns-then-leaves {𝓁} : firsts-second_leaves-returns-then-leaves-goal {𝓁}
+firsts-second_leaves-returns-then-leaves k =
+    (0, k.element-joints.value, k.element-planned.value, k.element-planned-2.value, k.element-joints.is, k.element-planned.is, k.element-planned-2.is,
+     subst₂ (λ t u. Leaves k.element-joints.value k.element-planned.value t k.element-planned-2.value u) at-start at-start (k.leaves.ensures.value k.if-leaves.is))
+
+-- A joint before the one named has its own motion, its way back, and its motion with the timing.
+pub before-alone : (js : List joints-Joint) (e : _) (n i : ℕ) (x : joints-Joint) → J.Fails-at js n e → i < n → get_elem? js i ≡ Some x
+    → ((tr : _) → ¬ (J.Alone x (Ok tr))) → ⊥
+before-alone js e n i x h less at none = let m = h.1 i x less at in none m.0 m.1
+
+pub before-timed : (js : List joints-Joint) (pace : _) (f : joints-Fault) (n i : ℕ) (x : joints-Joint) → Unspread js pace f → f.joint ≡ Some n → i < n
+    → get_elem? js i ≡ Some x → single x ≡ true → ((m : _) → ¬ (Timed x.input pace (Ok m))) → ⊥
+before-timed js pace f n i x (k, _, named, _, _, _, before) is less at alone none =
+    let same : k ≡ n = some-injective _ _ (sym named ∙ is) in
+    let m = before i x (subst (λ k. i < k) (sym same) less) at alone in
+    none m.0 m.1
+
+-- In velocity control an acceleration that needs more than 7000 s has no way back, so no joint after it is named.
+pub too-slow : (j : joints-Joint) (r : _) → j.input.control ≡ Velocity → Strays j
+    → O.Shed (O.acceleration-word (O.stood j.input)) (O.a-word (O.stood j.input)) (O.j-word (O.stood j.input)) None → Readied j (Ok r) → ⊥
+too-slow j r is out slow (inl h) = h.lower.0 out
+too-slow j r is out slow (inr (_, (s, (acc, way, _), _))) =
+    let one = subst (λ c. O.WayAt (O.steered c (to_bits j.input.limits.v_max)) (unlimited (O.stood j.input)) (O.stood j.input) acc (Ok r.1)) is way in
+    slow one.0.1.lower.0
+
+pub firsts-last_split-returns {𝓁} : firsts-last_split-returns-goal {𝓁}
+firsts-last_split-returns k = at k.loop-i.found k.loop-i.invariant.1
+  where
+    ms : List line-Member
+    ms = k.args.members.now
+    at : (o : _) → Found-split ms k.args.leads.now k.args.front.now k.loop-i.i o → Some-split ms k.args.leads.now k.args.front.now o
+    at (Some n) h = h
+    at None h = λ n out. h n (let inside = some-inside ms n out.0 out.2 in omega only (inside, k.loop-i-test.is, k.len.ensures.value)) out
+
+pub firsts-second_timed-returns-in-Err {𝓁} : firsts-second_timed-returns-in-Err-goal {𝓁}
+firsts-second_timed-returns-in-Err k =
+    inr ( record { lower = (sym k.free.ensures.value ∙ k.if-not-free.is, k.some_strays.ensures.value k.if-some_strays.is) }
+        , (k.in-Err.field-0, subst (Each-within k.args.joints.now k.args.pace) k.in-Err.is k.plan_joints_each.ensures.planned)
+        , (k.in-Ok-gone.field-0, subst (Went k.args.joints.now k.args.pace) k.in-Ok-gone.is k.gone.ensures.value)
+        , (1, k.element-joints.value, record { lower = (refl, k.element-joints.is, sym k.single.ensures.value ∙ k.if-single.is) }
+          , subst (Timed k.element-joints.value.input k.args.pace) k.in-Err-plan_timed.is k.plan_timed.ensures.value) )
