@@ -24,11 +24,12 @@ A row that takes less than the least time is the spec's answer next to a jump of
 """
 import math
 import random
-import sys
 from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 
-from common import INVALID, TOO_LONG, pjgeneral_bounds, pjgeneral_nearby, pjgeneral_replay, rows
+import rowcheck
+from common import INVALID, TOO_LONG, pjgeneral_bounds, pjgeneral_nearby, pjgeneral_replay
+from phases import integrate
 
 KIND = "pjdirectional"
 ERRORS = (INVALID, TOO_LONG)
@@ -235,14 +236,9 @@ def replay(case, fields, tested=True):
     real = changes(case, fields)
     allowed = min(proved, SHARE * real) if tested else proved
     x, vel, acc, time = Q(0), u, b, Q(0)
-    for t, slope in phases(case, fields):
+    for t, _, x, vel, acc, turn in integrate(phases(case, fields), x, vel, acc):
         require(t >= 0, "negative phase duration")
-        if slope and 0 < -acc / slope < t:
-            extreme = vel - acc**2 / (2*slope)
-            require(lo - allowed <= extreme <= hi + allowed, "velocity outside its limits inside a phase")
-        x += t * (vel + t * (acc/2 + t*slope/6))
-        vel += t * (acc + t*slope/2)
-        acc += slope * t
+        require(turn is None or lo - allowed <= turn <= hi + allowed, "velocity outside its limits inside a phase")
         time += t
         require(n <= acc <= p, "acceleration outside its limits")
         require(lo - allowed <= vel <= hi + allowed, "velocity outside its limits")
@@ -608,33 +604,20 @@ def to_text(case):
     return " ".join(repr(x) for x in case)
 
 
+def read_case(words):
+    require(len(words) == 11 and words[0] == KIND, f"not a {KIND} case: {' '.join(words)}")
+    return tuple(map(float, words[1:]))
+
+
 def read_cases(path):
-    found = {}
-    for _, tokens in rows(path, skip_input_comments=True):
-        require(len(tokens) == 12 and tokens[1] == KIND, f"not a {KIND} case: {' '.join(tokens)}")
-        require(tokens[0] not in found, f"duplicate case {tokens[0]}")
-        found[tokens[0]] = tuple(map(float, tokens[2:]))
+    found = rowcheck.read_cases(path, read_case)
     require(found, "no cases")
-    return found
-
-
-def read_results(path, expected, width=None):
-    """One row per case, in any order: fails on an empty file, a missing row, an extra one or a duplicate."""
-    found = {}
-    for lineno, tokens in rows(path):
-        require(tokens[0] not in found, f"{path}:{lineno}: duplicate row {tokens[0]}")
-        require(tokens[0] in expected, f"{path}:{lineno}: a row for no case, {tokens[0]}")
-        require(width is None or len(tokens) == width, f"{path}:{lineno}: expected {width} columns")
-        found[tokens[0]] = tokens[1:]
-    require(found, f"{path}: no rows")
-    missing = [name for name in expected if name not in found]
-    require(not missing, f"{path}: {len(missing)} rows are missing, the first for {missing[0] if missing else ''}")
     return found
 
 
 def check(case_path, result_path):
     inputs = read_cases(case_path)
-    results = read_results(result_path, inputs, 8)
+    results = rowcheck.read_answers(result_path, inputs, 8)
     failures, counts, worst = 0, {"ok": 0, INVALID: 0, TOO_LONG: 0}, (Decimal(0), "")
     del NEARBY[:]
     for name, case in inputs.items():
@@ -676,8 +659,8 @@ def agree(case_path, result_path, general_path):
     where the target itself takes more than 7000 s. The two lists of motions differ: the general solver lists crests."""
     inputs = {name: case for name, case in read_cases(case_path).items() if symmetric(case)}
     require(inputs, "no case has symmetric limits")
-    mine = read_results(result_path, read_cases(case_path), 8)
-    theirs = read_results(general_path, inputs, 8)
+    mine = rowcheck.read_answers(result_path, read_cases(case_path), 8)
+    theirs = rowcheck.read_answers(general_path, inputs, 8)
     failures = same = rows_compared = near = 0
     for name, case in inputs.items():
         try:
@@ -768,8 +751,8 @@ def against(case_path, result_path, ruckig_path, tolerance=1e-9):
       has compared nothing."""
     inputs = {name: case for name, case in read_cases(case_path).items() if moderate(case)}
     require(inputs, "no moderate case")
-    mine = read_results(result_path, read_cases(case_path), 8)
-    theirs = read_results(ruckig_path, inputs)
+    mine = rowcheck.read_answers(result_path, read_cases(case_path), 8)
+    theirs = rowcheck.read_answers(ruckig_path, inputs)
     failures = close = refused = slower = outside = too_long = beside = 0
     largest = (0.0, "")
 
@@ -1001,7 +984,7 @@ def selftest():
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as stream:
             stream.write(text)
         try:
-            read_results(stream.name, names, 8)
+            rowcheck.read_answers(stream.name, names, 8)
         except ValueError:
             continue
         finally:
@@ -1011,31 +994,21 @@ def selftest():
     return 0
 
 
-def main(argv):
-    command, args = (argv[1] if len(argv) > 1 else ""), argv[2:]
-    if command == "cases":
-        print(f"# id {KIND} D v0 a0 vf af v_min v_max a_min a_max J")
-        for name, case in cases(*map(int, args)):
-            print(f"{name} {KIND} {to_text(case)}")
-        return 0
-    if command == "check" and len(args) == 2:
-        return 1 if check(*args) else 0
-    if command == "general" and len(args) == 1:
-        print("# id pjgeneral D v0 a0 vf af V A J")
-        print("\n".join(general_rows(*args)))
-        return 0
-    if command == "agree" and len(args) == 3:
-        return 1 if agree(*args) else 0
-    if command == "ruckig" and len(args) == 1:
-        print("\n".join(oracle_rows(*args)))
-        return 0
-    if command == "against" and len(args) == 3:
-        return 1 if against(*args) else 0
-    if command == "selftest":
-        return selftest()
-    print(__doc__, file=sys.stderr)
-    return 2
+def write_cases(*args):
+    print(f"# id {KIND} D v0 a0 vf af v_min v_max a_min a_max J")
+    for name, case in cases(*map(int, args)):
+        print(f"{name} {KIND} {to_text(case)}")
+
+
+def write_general(path):
+    print("# id pjgeneral D v0 a0 vf af V A J")
+    print("\n".join(general_rows(path)))
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    # check, agree and against return the number of failures; selftest returns 0 or raises.
+    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "check": (lambda *paths: not check(*paths), 2, 2),
+                               "general": (write_general, 1, 1), "agree": (lambda *paths: not agree(*paths), 3, 3),
+                               "ruckig": (lambda path: print("\n".join(oracle_rows(path))), 1, 1),
+                               "against": (lambda *paths: not against(*paths), 3, 3),
+                               "selftest": (lambda: selftest() == 0, 0, 0)})

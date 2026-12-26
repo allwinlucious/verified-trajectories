@@ -9,10 +9,10 @@ one-axis optimum comes from the same exact comparison that checks rattle/positio
 import math
 import random
 import sys
-from collections import Counter
 from fractions import Fraction as Q
 
-from common import INVALID, TOO_LONG, U, compare_position_jerk_time, require, rows
+import rowcheck
+from common import INVALID, TOO_LONG, U, compare_position_jerk_time, require
 
 MODES = ("together", "straight")
 L_LO, L_HI = 1e-6, 1e9
@@ -61,6 +61,9 @@ def cases(n=4000, seed=1):
         [(math.inf, 1.0, 1.0, 1.0)],
         [(1e300, 1.0, 1.0, 1.0), (1.0, -1.0, 1.0, 1.0)],
     ]
+    # Far more axes than the random moves below have: the program that reads them is outside the contracts.
+    fixed += [[((-1) ** i * (1 + i % 97) / 8, 1.0 + i % 5, 1.0 + i % 3, 1.0 + i % 11) for i in range(count)]
+              for count in (200, 1000)]
     for axes in fixed:
         out += [(mode, axes) for mode in MODES]
     for _ in range(n):
@@ -170,39 +173,26 @@ def check_line(mode, axes, tokens):
     return status
 
 
+def read_case(words):
+    mode, count, *numbers = words
+    require(mode in MODES and len(numbers) == 4 * int(count), "bad case")
+    return mode, [tuple(map(float, numbers[4 * i:4 * i + 4])) for i in range(int(count))]
+
+
 def read_cases(path):
-    out = {}
-    for _, (case_id, mode, count, *numbers) in rows(path, skip_input_comments=True):
-        require(mode in MODES and len(numbers) == 4 * int(count) and case_id not in out, "bad case")
-        out[case_id] = (mode, [tuple(map(float, numbers[4 * i:4 * i + 4])) for i in range(int(count))])
+    out = rowcheck.read_cases(path, read_case)
     require(bool(out), f"{path}: no cases")
     return out
 
 
+def check_row(case, tokens):
+    return f"{case[0]:9} {check_line(*case, tokens)}"
+
+
 def check(case_path, result_path):
-    expected = read_cases(case_path)
-    tally, failures, seen = Counter(), [], set()
-    for _, (case_id, *tokens) in rows(result_path):
-        try:
-            require(case_id in expected and case_id not in seen, "unknown or repeated case")
-            seen.add(case_id)
-            mode, axes = expected[case_id]
-            tally[mode, check_line(mode, axes, tokens)] += 1
-        except (ValueError, OverflowError) as error:
-            failures.append(f"{case_id}: {error}")
-    failures += [f"{case_id}: no result" for case_id in expected.keys() - seen]
-    for (mode, status), count in sorted(tally.items()):
-        print(f"{mode:9} {status:24} {count}")
-    print(f"{len(expected)} cases, {len(failures)} failures")
-    for failure in failures[:20]:
-        print(failure)
-    return not failures
+    return rowcheck.check(read_cases(case_path), result_path, check_row, width=34)
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["cases"]:
-        write_cases(cases(*map(int, sys.argv[2:3])), sys.stdout)
-    elif len(sys.argv) == 4 and sys.argv[1] == "check":
-        sys.exit(0 if check(*sys.argv[2:]) else 1)
-    else:
-        sys.exit(__doc__)
+    rowcheck.command(__doc__, {"cases": (lambda *n: write_cases(cases(*map(int, n)), sys.stdout), 0, 1),
+                               "check": (check, 2, 2)}, asserts=False)

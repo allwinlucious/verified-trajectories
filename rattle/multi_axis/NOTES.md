@@ -56,7 +56,7 @@ Not proved:
 ## Tests
 
 - [`tests/check_multi_axis.py`](../../tests/check_multi_axis.py) judges every guarantee in exact arithmetic. The
-  4,040 cases of seed 1 (1 to 32 axes, ordinary moves, the whole input range, edges and errors) pass: 3,272 answers,
+  4,044 cases of seed 1 (1 to 1,000 axes, ordinary moves, the whole input range, edges and errors) pass: 3,276 answers,
   754 refusals as too long and 14 as invalid input. CI runs the same on the binary it builds.
 - After `exact` and `most` were added the output is byte-identical to the one before on 72,040 cases, and the checker
   passes them all: 12,040 of its own, and 60,000 of 1 to 7 axes with moves down to `5e-324`, 40,000 of them under limits
