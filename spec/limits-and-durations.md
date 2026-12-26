@@ -27,9 +27,12 @@ velocity range, the error bounds, kept rests, velocity control after a recovery 
 are to be proved. Of the rest of this spec, binaries implement one joint with a jerk limit under limits per
 direction: position control ([position-jerk-directional-1dof.md](position-jerk-directional-1dof.md)) and velocity
 control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)), and the protective stop
-([the same spec](velocity-state-1dof.md#the-protective-stop-under-limits-per-direction)). Groups of joints and motions
-without a jerk limit have no binary under limits per direction. Starts outside limits that are the same in both
-directions are implemented for one and several joints ([start-outside.md](start-outside.md)). The existing
+([the same spec](velocity-state-1dof.md#the-protective-stop-under-limits-per-direction)). One joint in exactly a
+given duration has two rows in binary64 that a program can sample, with allowances for the speed limits and the end,
+or the answer that no motion of the duration ends near the target, decided by the test below
+([fixed-duration-general.md](fixed-duration-general.md#one-joint-with-different-limits-in-each-direction)). Groups
+of joints and motions without a jerk limit have no binary under limits per direction. Starts outside limits that are
+the same in both directions are implemented for one and several joints ([start-outside.md](start-outside.md)). The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
 Sections 3 and 4 for joints within symmetric limits, from an accepted state and with no kept rest, are

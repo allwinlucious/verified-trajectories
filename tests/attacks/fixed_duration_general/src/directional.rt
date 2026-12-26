@@ -1,0 +1,205 @@
+#![dialect(Rattle)]
+
+use fixed_duration_general::check::{fixed, Error};
+use fixed_duration_general::directional::{directional, Answer};
+
+// Wrong programs for limits per direction. proofs/Directional.antt proves that the contract refuses what each one
+// answers, and the tests below show that the answers are really given and what the program answers there.
+
+/// Takes the upper limits for both directions: the solver for one limit, asked with v_max and a_max.
+#[total]
+pub fn upper_only<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+    where l >= 1, logic l
+{
+    Answer::Equal(fixed(d, v, b, w, f, hi, p, j, t))
+}
+
+/// Refuses without an allowance: a target that the weight 1 or 0 answers is at or beyond the end of a row, and this
+/// program takes it for impossible. It is the rule that the first version of the contract had for different limits.
+#[total]
+pub fn strict<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+    where l >= 1, logic l
+{
+    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
+        Answer::Mixed(x) => if x.1 == 4607182418800017408 || x.1 == 0 { Answer::Rejected(Error::Impossible) } else { Answer::Mixed(x) },
+        other => other,
+    }
+}
+
+/// Exchanges the two rows: the row of the motion that goes furthest is read in the other direction.
+#[total]
+pub fn exchanged<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+    where l >= 1, logic l
+{
+    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
+        Answer::Mixed(x) => Answer::Mixed((x.0, x.1, x.3, x.2)),
+        other => other,
+    }
+}
+
+/// Never says that a duration is impossible: where the program refuses, it stands still for the duration, as a solver
+/// does that takes every duration after the least time for possible. Inside a gap no motion exists.
+#[total]
+pub fn fill_gap<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+    where l >= 1, logic l
+{
+    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
+        Answer::Rejected(Error::Impossible) => Answer::Mixed((p, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0))),
+        other => other,
+    }
+}
+
+/// Refuses where neither row has a hold or a cruise, as a search does that tests the durations inside an interval
+/// and leaves out its end. The first duration after a gap is such a motion.
+#[total]
+pub fn skip_end<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+    where l >= 1, logic l
+{
+    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
+        Answer::Mixed(x) => if x.2.3 == 0 && x.2.4 == 0 && x.3.3 == 0 && x.3.4 == 0 { Answer::Rejected(Error::Impossible) } else { Answer::Mixed(x) },
+        other => other,
+    }
+}
+
+// The larger of the two acceleration limits, as a word.
+#[total]
+fn larger_limit(n: u64, p: u64) -> u64 {
+    let m = if n < 9223372036854775808 { n } else { n - 9223372036854775808 };
+    if m < p { p } else { m }
+}
+
+/// Names the given limits and stands still. Under limits near 1e9 and in a long duration the allowance of the given
+/// limits is larger than a move of 1, and the contract admitted this answer before it asked for the limits that
+/// the move needs.
+#[total]
+pub fn stand_still<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+    where l >= 1, logic l
+{
+    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
+        Answer::Mixed(_) => Answer::Mixed((larger_limit(n, p), 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0))),
+        other => other,
+    }
+}
+
+/// Halves the larger limit five times, names that cap and stands still. Under a in [-1e-6, 8e8] this is the cap that
+/// the contract took for a move of 1 while it asked for both limits halved together: the allowance was that of
+/// the larger limit, 1.4, and the move needs the smaller one.
+#[total]
+pub fn stand_between<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+    where l >= 1, logic l
+{
+    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
+        Answer::Mixed(_) => {
+            let top = larger_limit(n, p);
+            let cap = if top >= 22517998136852480 { top - 22517998136852480 } else { top };
+            Answer::Mixed((cap, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0)))
+        }
+        other => other,
+    }
+}
+
+/// Names the cap that the move needs, as the program does, and stands still all the same.
+#[total]
+pub fn stand_low<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+    where l >= 1, logic l
+{
+    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
+        Answer::Mixed(x) => Answer::Mixed((x.0, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0))),
+        other => other,
+    }
+}
+
+/// Never lowers the limits: it gives the furthest and the least far motion within the given limits and the weight
+/// between them. For the request of the test these are the rows and the weight that the program gave before it
+/// lowered the limits: the two motions end 1.2e13 apart, the weight is one binary64 number, and the mix ends
+/// 8.1e-5 before a target of 1e-4.
+#[total]
+pub fn unlowered<level l>(d: u64, v: u64, b: u64, w: u64, f: u64, lo: u64, hi: u64, n: u64, p: u64, j: u64, t: u64) -> Answer
+    where l >= 1, logic l
+{
+    match directional(d, v, b, w, f, lo, hi, n, p, j, t) {
+        Answer::Mixed(_) => Answer::Mixed((larger_limit(n, p), 4602943698417450944,
+            (1, 4740832955566391296, 4739994094766391296, 0, 4731406325911650304),
+            (1, 4739994094766391296, 4740401178288210162, 4726483295884279808, 0))),
+        other => other,
+    }
+}
+
+#[test]
+fn it_takes_the_upper_limit_both_ways() {
+    // From rest to rest over 2 in 4 s with J = 1 needs the accelerations 1 and -1. The lower limit is -1/2.
+    let (two, four, one) = (4611686018427387904, 4616189618054758400, 4607182418800017408);
+    let (minus_two, minus_half) = (13835058055282163712, 13826050856027422720);
+    assert!(matches!(upper_only(two, 0, 0, 0, 0, minus_two, two, minus_half, two, one, four), Answer::Equal(Ok(_))));
+    assert!(matches!(directional(two, 0, 0, 0, 0, minus_two, two, minus_half, two, one, four), Answer::Rejected(Error::Impossible)));
+}
+
+#[test]
+fn it_refuses_without_an_allowance() {
+    // From rest to rest over 2 + 1e-13 in 4 s with J = 1 and a in [-1 - 2^-52, 1]: the furthest motion ends at 2,
+    // within half the allowance of the target.
+    let (far, two, four, one) = (4611686018427388129, 4611686018427387904, 4616189618054758400, 4607182418800017408);
+    let (minus_two, lower) = (13835058055282163712, 13830554455654793217);
+    assert!(matches!(strict(far, 0, 0, 0, 0, minus_two, two, lower, one, one, four), Answer::Rejected(Error::Impossible)));
+    assert!(matches!(directional(far, 0, 0, 0, 0, minus_two, two, lower, one, one, four), Answer::Mixed((_, 4607182418800017408, _, _))));
+}
+
+#[test]
+fn it_exchanges_the_rows() {
+    // From rest at the acceleration 1 to the speed 1/2 at the acceleration 1, back at the start after 5 s. The move
+    // needs the cap 1, so a in [-1, 1]: the furthest motion holds 1 for 3/4 s first and for 1/4 s at the end, the
+    // least far one the other way round.
+    let (one, two, four, five) = (4607182418800017408, 4611686018427387904, 4616189618054758400, 4617315517961601024);
+    let (minus_two, minus_one, half) = (13835058055282163712, 13830554455654793216, 4602678819172646912);
+    let (long, short, weight) = (4604930618986332160, 4598175219545276416, 4593838419904104827);
+    assert!(matches!(directional(0, 0, one, half, one, minus_two, four, minus_one, two, one, five),
+        Answer::Mixed((4607182418800017408, m, (1, 4607182418800017408, 4607182418800017408, s, h), (1, 4607182418800017408, 4607182418800017408, g, k)))
+            if m == weight && s == short && h == long && g == long && k == short));
+    assert!(matches!(exchanged(0, 0, one, half, one, minus_two, four, minus_one, two, one, five),
+        Answer::Mixed((4607182418800017408, m, (1, 4607182418800017408, 4607182418800017408, g, k), (1, 4607182418800017408, 4607182418800017408, s, h)))
+            if m == weight && s == short && h == long && g == long && k == short));
+}
+
+#[test]
+fn it_fills_the_gap_and_skips_its_end() {
+    // Between equal states at the acceleration 1: no motion of 1 s, and at 4 s the first one after the gap.
+    let (one, two, four) = (4607182418800017408, 4611686018427387904, 4616189618054758400);
+    let (minus_two, minus_one) = (13835058055282163712, 13830554455654793216);
+    assert!(matches!(fill_gap(0, 0, one, 0, one, minus_two, four, minus_one, two, one, one), Answer::Mixed((4611686018427387904, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0)))));
+    assert!(matches!(directional(0, 0, one, 0, one, minus_two, four, minus_one, two, one, one), Answer::Rejected(Error::Impossible)));
+    assert!(matches!(skip_end(0, 0, one, 0, one, minus_two, four, minus_one, two, one, four), Answer::Rejected(Error::Impossible)));
+    assert!(matches!(directional(0, 0, one, 0, one, minus_two, four, minus_one, two, one, four), Answer::Mixed(_)));
+}
+
+#[test]
+fn it_stands_still_or_ends_short_under_large_limits() {
+    // From rest to rest in 7000 s with v in [-9e8, 8e8], a in [-9e8, 8e8] and J = 9e8, over 1 and over 1e-4.
+    let (one, small, long) = (4607182418800017408, 4547007122018943789, 4664418596095524864);
+    let (big, wide, minus_big) = (4740832955566391296, 4739994094766391296, 13964204992421167104);
+    // The move of 1 needs the cap 9e8 / 2^53, the move of 1e-4 the cap 9e8 / 2^66.
+    let (needed, less) = (4502142175315755008, 4443595380159938560);
+    assert!(matches!(stand_still(one, 0, 0, 0, 0, minus_big, wide, minus_big, wide, big, long),
+        Answer::Mixed((4740832955566391296, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0)))));
+    assert!(matches!(stand_low(one, 0, 0, 0, 0, minus_big, wide, minus_big, wide, big, long),
+        Answer::Mixed((p, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0))) if p == needed));
+    assert!(matches!(directional(one, 0, 0, 0, 0, minus_big, wide, minus_big, wide, big, long), Answer::Mixed((p, _, _, _)) if p == needed));
+    assert!(matches!(unlowered(small, 0, 0, 0, 0, minus_big, wide, minus_big, wide, big, long),
+        Answer::Mixed((4740832955566391296, 4602943698417450944, _, _))));
+    assert!(matches!(directional(small, 0, 0, 0, 0, minus_big, wide, minus_big, wide, big, long), Answer::Mixed((p, _, _, _)) if p == less));
+}
+
+#[test]
+fn it_stands_still_under_limits_far_apart() {
+    // From rest to rest over 1 in 7000 s with v in [-9e8, 8e8], a in [-1e-6, 8e8] and J = 9e8. The move needs the
+    // cap 8e8 / 2^53, so a in [-8.9e-8, 8.9e-8], and the program ends on the target.
+    let (one, long, big) = (4607182418800017408, 4664418596095524864, 4740832955566391296);
+    let (wide, minus_big, minus_small) = (4739994094766391296, 13964204992421167104, 13740701229962882445);
+    let (between, needed) = (4717476096629538816, 4501303314515755008);
+    assert!(matches!(stand_still(one, 0, 0, 0, 0, minus_big, wide, minus_small, wide, big, long),
+        Answer::Mixed((4739994094766391296, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0)))));
+    assert!(matches!(stand_between(one, 0, 0, 0, 0, minus_big, wide, minus_small, wide, big, long),
+        Answer::Mixed((p, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0))) if p == between));
+    assert!(matches!(stand_low(one, 0, 0, 0, 0, minus_big, wide, minus_small, wide, big, long),
+        Answer::Mixed((p, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0))) if p == needed));
+    assert!(matches!(directional(one, 0, 0, 0, 0, minus_big, wide, minus_small, wide, big, long), Answer::Mixed((p, m, _, _)) if p == needed && m > 0));
+}

@@ -2,7 +2,9 @@ pub mod Rows
 pub mod Solve
 pub mod Contract
 pub mod Lemmas
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌^◌, ◌-◌ as ◌-ℕ◌
+pub mod DirectionalTable
+pub mod Directional
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌^◌, ◌%◌, ◌-◌ as ◌-ℕ◌
 from RattleGenerated.Prelude use Bool, true, false, Err, Lift, Ok, Result, ⊤, ◌≡◌, ◌⊎◌
 from Rattle.fixed_duration_general.types use check-Error, Impossible, InvalidInput
 pub from Rattle.fixed_duration_general.specs.Rows use
@@ -20,6 +22,17 @@ pub from Rattle.fixed_duration_general.specs.Contract use
     Apart, apart, Attained, Denied, DeniedIn, Drives, Duration, Fits, floor_limit, Impossible as Impossible_, Joined, Judged, Kind, mid_from, mid_time, mid_to, mid_way, Needed, NoMiddle, OfMiddle,
     Only, Refused, Right, Step, Told, Unreached, UnreachedIn, Whole
 pub from Rattle.position_jerk_general.specs.Contract use Inputs
+unfoldable pub from Rattle.fixed_duration_general.specs.DirectionalTable use
+    exact_radical, exact_losses, exact_rootLoss, exact_flatLoss, exact_cruise, exact_rational,
+    exact_top, exact_bottom, exact_choose, exact_side
+from Rattle.position_jerk_directional.specs.Contract use Inputs as DirectionalInputs
+from Rattle.fixed_duration_general.types use directional-Answer, Equal, Mixed, Narrowed, Rejected, Undecided
+pub from Rattle.fixed_duration_general.specs.Directional use
+    beyond, bounded, capped, course, effort, ending, fits, floored, halvable, larger, lasting, levels, magnitude, ordered, paced, proper, reach,
+    smaller, sound, spare, timed, turns, walk, widest, within
+from Rattle.position_jerk_general.specs.Solve use least
+from std.Option use Option, none, some
+from Prim.Native.Nat use ◌+◌
 
 -- What one joint is told: a motion of the duration, that there is none, or that the input is not
 -- valid, and that only for such input. `answers` tells which of the first two it is.
@@ -118,3 +131,78 @@ abbrev pub Reached : (d u b w f v a j t p : ℕ) → Type 1
 Reached d u b w f v a j t p =
     (p < 4805340802404319232) × Fits 0 0 a p
     × ((i : ℝ) → real (value j) * i ≡ 𝟙 → (rat (1 // 2) * real (value p) ≤ℝ floor_limit) ⊎ Attained 𝟘ᵣ 𝟘ᵣ (real (value j)) (mid_time b f i (real (value t))) (rat (1 // 2) * real (value p)))
+
+-- ---- One joint with a limit for each direction. See spec/fixed-duration-general.md.
+
+-- The same limit in both directions: the words differ in the sign alone.
+abbrev pub Same : (lo hi n p : ℕ) → Type 0
+Same lo hi n p = (lo ≡ 9223372036854775808 + hi) × (n ≡ 9223372036854775808 + p)
+
+abbrev pub Valid : (d v b w f lo hi n p j t : ℕ) → Type 0
+Valid d v b w f lo hi n p j t = DirectionalInputs d v b w f lo hi n p j × Duration t
+
+-- The exact table has no motion of the duration that ends within half the allowance of the target.
+abbrev pub refuses : (d v b w f lo hi n p j t : ℕ) → Bool
+refuses d v b w f lo hi n p j t =
+    beyond (value d) (value v) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) (value t)
+
+-- The weight and the two rows pass the exact test.
+abbrev pub passes : ℕ × Row × Row → (d v b w f lo hi n p j t : ℕ) → Bool
+passes (m, low, high) d v b w f lo hi n p j t =
+    sound m low high (value d) (value v) (value b) (value w) (value f) (value lo) (value hi) (value n) (value p) (value j) (value t)
+
+-- What the search for rows returns has passed the exact test.
+abbrev pub Passed : Option (ℕ × Row × Row) → (d v b w f lo hi n p j t : ℚ) → Type 0
+Passed none d v b w f lo hi n p j t = ⊤
+Passed (some (m, low, high)) d v b w f lo hi n p j t = sound m low high d v b w f lo hi n p j t ≡ true
+
+-- The cap that the move needs. P is the word of the larger acceleration limit less a whole number of times 2⁵²,
+-- which halves that limit so often. The pair under the cap is within the given limits. The rule does not refuse
+-- with it. And it is the last such cap: it may not be halved again, or with the pair under half of it the rule
+-- refuses.
+abbrev pub Lowered : (d v b w f lo hi n p j t P : ℕ) → Type 0
+Lowered d v b w f lo hi n p j t P =
+    (P ≤ widest n p) × ((widest n p -ℕ P) % 4503599627370496 ≡ 0)
+    × (proper (value n) (value p) (value (floored n P)) (value (capped p P)) ≡ true)
+    × (refuses d v b w f lo hi (floored n P) (capped p P) j t ≡ false)
+    × ((halvable n p P (value b) (value f) ≡ false)
+       ⊎ (refuses d v b w f lo hi (floored n (P -ℕ 4503599627370496)) (capped p (P -ℕ 4503599627370496)) j t ≡ true))
+
+-- What one limit says of the request with each pair of limits narrowed to the smaller size.
+abbrev pub Inner : (d v b w f lo hi n p j t : ℕ) → Result (ℕ × ℕ × Row × Row) check-Error → Type 1
+Inner d v b w f lo hi n p j t a =
+    Fixed d v b w f (least hi (magnitude lo)) (least p (magnitude n)) j t a
+    × Halved d v b w f (least hi (magnitude lo)) (least p (magnitude n)) j t a
+
+-- It has no motion: its answer is an error.
+abbrev pub NoInner : (d v b w f lo hi n p j t : ℕ) → Type 1
+NoInner d v b w f lo hi n p j t = (why : check-Error) × Inner d v b w f lo hi n p j t (Err why)
+
+-- The answer where the rule refuses, or where no rows are found: that of the narrowed limits if it is a motion.
+abbrev pub Narrow : (d v b w f lo hi n p j t : ℕ) → Bool → directional-Answer → Type 1
+Narrow d v b w f lo hi n p j t refused (Narrowed a) = Inner d v b w f lo hi n p j t (Ok a)
+Narrow d v b w f lo hi n p j t refused (Rejected Impossible) = (refused ≡ true) × NoInner d v b w f lo hi n p j t
+Narrow d v b w f lo hi n p j t refused (Rejected InvalidInput) = Lift ⊥
+Narrow d v b w f lo hi n p j t refused Undecided = (refused ≡ false) × NoInner d v b w f lo hi n p j t
+Narrow d v b w f lo hi n p j t refused (Equal a) = Lift ⊥
+Narrow d v b w f lo hi n p j t refused (Mixed a) = Lift ⊥
+
+-- Equal limits: both clauses of the answer for one limit. Different limits: rows that pass the exact test with the
+-- pair of acceleration limits under the lowest cap that the table does not refuse, so that the allowances of the
+-- test are those of the limits that the move needs; or the answer of the narrowed limits; or a refusal by the table, when the
+-- narrowed limits have no motion either; or no answer, which only says that the table does not refuse.
+abbrev pub Directional : (d v b w f lo hi n p j t : ℕ) → directional-Answer → Type 1
+Directional d v b w f lo hi n p j t (Equal a) =
+    Same lo hi n p × Fixed d v b w f hi p j t a × Halved d v b w f hi p j t a
+Directional d v b w f lo hi n p j t (Mixed (P, m, low, high)) =
+    Lift ((¬ Same lo hi n p) × Valid d v b w f lo hi n p j t
+          × Lowered d v b w f lo hi n p j t P
+          × (passes (m, low, high) d v b w f lo hi (floored n P) (capped p P) j t ≡ true))
+Directional d v b w f lo hi n p j t (Narrowed a) =
+    (¬ Same lo hi n p) × Valid d v b w f lo hi n p j t × Inner d v b w f lo hi n p j t (Ok a)
+Directional d v b w f lo hi n p j t (Rejected Impossible) =
+    (¬ Same lo hi n p) × Valid d v b w f lo hi n p j t × (refuses d v b w f lo hi n p j t ≡ true) × NoInner d v b w f lo hi n p j t
+Directional d v b w f lo hi n p j t (Rejected InvalidInput) =
+    Lift ((¬ Same lo hi n p) × (¬ Valid d v b w f lo hi n p j t))
+Directional d v b w f lo hi n p j t Undecided =
+    (¬ Same lo hi n p) × Valid d v b w f lo hi n p j t × (refuses d v b w f lo hi n p j t ≡ false) × NoInner d v b w f lo hi n p j t

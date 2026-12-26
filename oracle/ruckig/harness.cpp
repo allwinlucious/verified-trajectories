@@ -19,8 +19,8 @@
 //                                0 Time, 1 TimeIfNecessary, 2 Phase, 3 None, 4 switched off; control: 1 velocity)
 //                              id recovery v0 a0 v_min v_max a_min a_max j_max [pf [window]]  (a state outside the
 //                                limits; window: sample most densely up to twice this time)
-//                              id pjdirectional D v0 a0 vf af v_min v_max a_min a_max j_max  (position control
-//                                between two states, with limits per direction)
+//                              id pjdirectional D v0 a0 vf af v_min v_max a_min a_max j_max [t_min]  (position
+//                                control between two states, with limits per direction; t_min: a minimum_duration)
 // stdout, one result per line: id result duration a v_end
 //                              id result duration v_mid p_end     (position, pjstate, pjgeneral)
 //                              id result duration v_end p_end     (pstate)
@@ -372,6 +372,8 @@ int main(int argc, char** argv) {
             // own. Reports the end state and the least and greatest velocity and acceleration of 2000 samples.
             double d, v0, a0, vf, af, v_min, v_max, a_min, a_max, j_max;
             if (!(in >> d >> v0 >> a0 >> vf >> af >> v_min >> v_max >> a_min >> a_max >> j_max)) continue;
+            double t_min = 0.0;
+            const bool timed = static_cast<bool>(in >> t_min);
             ruckig::Ruckig<1> otg;
             ruckig::InputParameter<1> input;
             ruckig::Trajectory<1> trajectory;
@@ -387,6 +389,7 @@ int main(int argc, char** argv) {
             input.max_acceleration = {a_max};
             input.min_acceleration = std::array<double, 1>{a_min};
             input.max_jerk = {j_max};
+            if (timed) input.minimum_duration = t_min;
             const int result = static_cast<int>(otg.calculate(input, trajectory));
             if (result < 0) {
                 std::printf("%s %d 0 0 0 0 0 0 0 0\n", id.c_str(), result);

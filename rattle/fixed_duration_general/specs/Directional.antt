@@ -1,0 +1,182 @@
+-- The exact test of an answer for limits per direction, and the rule for refusing, as functions of the input
+-- numbers. The program computes these functions. All of it is in units of the jerk limit: accelerations as they
+-- are, speeds times j, lengths times j, distances times j².
+from Rattle.fixed_duration_general.specs.Rows use Row
+from Rattle.fixed_duration_general.specs.Solve use covered, peak, size, step
+from Rattle.fixed_duration_general.specs.DirectionalTable use exact_side
+from Rattle.position_jerk_general.specs.Model use also, either
+from Rattle.position_jerk_general.specs.Solve use value
+from Prim.Native.Nat use ℕ, ◌^◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌
+from native.Bool use eqb, ltb
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, true
+
+unfoldable pub smaller : ℚ → ℚ → ℚ
+smaller x y = cond (leb x y) x y
+
+unfoldable pub larger : ℚ → ℚ → ℚ
+larger x y = cond (leb x y) y x
+
+-- What the phases of a row leave of the duration e.
+unfoldable pub spare : Row → ℚ → ℚ → ℚ → ℚ
+spare (n, p, z, h, k) b f e = e - ((value p - b) + value h + (value p + value z) + value k + (value z + f))
+
+-- The number of a row says which length is left out. That hold is 0 in the row, and a cruise needs both switches
+-- at or above 0.
+unfoldable pub ordered : Row → Bool
+ordered (n, p, z, h, k) =
+    cond (eqb n 0) (leb (value h) 𝟘)
+      (cond (eqb n 1) (also (leb 𝟘 (value p)) (leb 𝟘 (value z)))
+        (cond (eqb n 2) (leb (value k) 𝟘) false))
+
+-- No length is below 0.
+unfoldable pub timed : Row → ℚ → ℚ → ℚ → Bool
+timed (n, p, z, h, k) left b f =
+    also (leb 𝟘 left) (also (leb 𝟘 (value h)) (also (leb 𝟘 (value k))
+      (also (leb b (value p)) (also (leb (neg f) (value z)) (leb 𝟘 (value p + value z))))))
+
+-- The switches keep the acceleration limits, a upwards and a' downwards.
+unfoldable pub bounded : Row → ℚ → ℚ → Bool
+bounded (n, p, z, h, k) a a' = also (leb (value p) a) (leb (value z) a')
+
+-- Twice the speed after the first ramp, after the first hold, where the fall passes the acceleration 0, after the fall,
+-- after the second hold and at the end. g is twice the speed at the start.
+unfoldable pub walk : Row → ℚ → ℚ → ℚ → ℚ → ℚ × ℚ × ℚ × ℚ × ℚ × ℚ
+walk (n, p, z, h, k) left g b f =
+    let P = value p in
+    let Z = value z in
+    let J = 1 // 1 in
+    let s1 = step J (P - b) (𝟘, g, b) in
+    let s2 = step 𝟘 (cond (eqb n 0) left (value h)) s1 in
+    let s3 = step (neg J) P s2 in
+    let s4 = step 𝟘 (cond (eqb n 1) left 𝟘) s3 in
+    let s5 = step (neg J) Z s4 in
+    let s6 = step 𝟘 (cond (eqb n 2) left (value k)) s5 in
+    let s7 = step J (Z + f) s6 in
+    (s1.1, s2.1, s3.1, s5.1, s6.1, s7.1)
+
+-- Twice a speed is within the limit hi upwards and lo downwards, each with an allowance of 2⁻⁴³ of its own size.
+unfoldable pub paced : ℚ → ℚ → ℚ → Bool
+paced g hi lo =
+    also (leb g ((2 // 1) * (hi + (1 // (2 ^ 43)) * hi))) (leb (neg ((2 // 1) * (lo + (1 // (2 ^ 43)) * lo))) g)
+
+-- The speeds at the switches.
+unfoldable pub levels : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+levels g1 g2 g5 g6 g7 hi lo =
+    also (paced g1 hi lo) (also (paced g2 hi lo) (also (paced g5 hi lo) (also (paced g6 hi lo) (paced g7 hi lo))))
+
+-- Where the acceleration passes 0 the speed turns: at the top of the fall, in the first ramp and in the last one.
+unfoldable pub turns : Row → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+turns (n, p, z, h, k) b f g g3 g6 hi lo =
+    let P = value p in
+    let Z = value z in
+    also (either (leb P 𝟘) (either (leb Z 𝟘) (paced g3 hi lo)))
+      (also (either (leb 𝟘 b) (either (leb P 𝟘) (paced (g - b * b) hi lo)))
+        (either (leb Z 𝟘) (either (leb f 𝟘) (paced (g6 - Z * Z) hi lo))))
+
+-- Within m of 0.
+unfoldable pub within : ℚ → ℚ → Bool
+within x m = also (leb x m) (leb (neg x) m)
+
+-- The exact test of one row, in its own direction: the lengths, the acceleration limits, the speed limits at every
+-- instant, and twice the speed at the end within tol of w.
+unfoldable pub fits : Row → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+fits r b f a a' g w hi lo e tol =
+    let left = spare r b f e in
+    let s = walk r left g b f in
+    also (ordered r) (also (timed r left b f) (also (bounded r a a')
+      (also (levels s.0 s.1 s.3 s.4 s.5 hi lo) (also (turns r b f g s.2 s.4 hi lo) (within (s.5 - w) tol)))))
+
+-- The duration, and a little for underflow.
+unfoldable pub lasting : ℚ → ℚ → ℚ
+lasting e j = e + (1 // (2 ^ 1022)) * (1 // 1 + j)
+
+-- The acceleration of the allowances: the larger limit, or what the jerk limit lets an end acceleration become.
+unfoldable pub effort : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+effort b f a a' e = smaller (larger a a') (peak b f + e)
+
+-- Twice the allowance of the speed at the end.
+unfoldable pub ending : ℚ → ℚ → ℚ → ℚ
+ending A V s = (1 // (2 ^ 42)) * smaller (A * s) V
+
+-- The allowance R of the position, in its two forms.
+unfoldable pub reach : ℚ → ℚ → ℚ → ℚ → ℚ
+reach A u w s = (1 // (2 ^ 43)) * A * (s * s) + (1 // (2 ^ 51)) * (size u + size w) * s
+
+unfoldable pub course : ℚ → ℚ → ℚ
+course V s = (1 // (2 ^ 43)) * V * s
+
+-- The exact test of an answer: both rows in their directions, the weight in [0, 1], and the end of the mix
+-- within 2 R of the target.
+unfoldable pub sound : ℕ → Row → Row → (d v b w f lo hi n p j t : ℚ) → Bool
+sound m low high d v b w f lo hi n p j t =
+    let e = j * t in
+    let u = j * v in
+    let z = j * w in
+    let top = j * hi in
+    let bot = neg (j * lo) in
+    let a' = neg n in
+    let s = lasting e j in
+    let A = effort b f p a' e in
+    let V = larger top bot in
+    let tol = ending A V s in
+    let g = (2 // 1) * u in
+    let y = (2 // 1) * z in
+    let M = value m in
+    let far = covered high e g b f in
+    let near = neg (covered low e (neg g) (neg b) (neg f)) in
+    let stop = (1 // 1 - M) * near + M * far in
+    let target = (6 // 1) * (j * j * d) in
+    also (fits high b f p a' g y top bot e tol)
+      (also (fits low (neg b) (neg f) a' p (neg g) (neg y) bot top e tol)
+        (also (leb 𝟘 M) (also (leb M (1 // 1))
+          (also (within (stop - target) ((12 // 1) * reach A u z s)) (within (stop - target) ((12 // 1) * course V s))))))
+
+-- Whether the exact table has no motion of the duration that ends within R / 2 of the target: the furthest one
+-- ends before, or the least far one beyond.
+unfoldable pub beyond : (d v b w f lo hi n p j t : ℚ) → Bool
+beyond d v b w f lo hi n p j t =
+    let e = j * t in
+    let u = j * v in
+    let z = j * w in
+    let top = j * hi in
+    let bot = neg (j * lo) in
+    let a' = neg n in
+    let s = lasting e j in
+    let A = effort b f p a' e in
+    let V = larger top bot in
+    let x = j * j * d in
+    let m = (1 // 2) * smaller (reach A u z s) (course V s) in
+    either (eqb (exact_side (x - m) u b z f top p a' e) 0)
+      (eqb (exact_side (neg (x + m)) (neg u) (neg b) (neg z) (neg f) bot a' p e) 0)
+
+-- The size of a binary64 number as a word, and the larger of the two acceleration limits.
+unfoldable pub magnitude : ℕ → ℕ
+magnitude x = cond (ltb x 9223372036854775808) x (x -ℕ 9223372036854775808)
+
+unfoldable pub widest : ℕ → ℕ → ℕ
+widest n p = cond (ltb (magnitude n) p) p (magnitude n)
+
+-- ---- The limits that the move needs: a cap on both acceleration limits, halved as often as the rule allows.
+
+-- The pair of acceleration limits under a cap c, the word of a positive number: each limit as given where its size
+-- is at most the cap, and the cap in its place where it is larger. So the larger limit is lowered alone until it
+-- meets the smaller one, and then both. `floored` gives the word of the limit downwards, a negative number.
+unfoldable pub floored : ℕ → ℕ → ℕ
+floored n c = cond (ltb c (magnitude n)) (9223372036854775808 +ℕ c) n
+
+unfoldable pub capped : ℕ → ℕ → ℕ
+capped p c = cond (ltb c p) c p
+
+-- Whether the cap c may be halved once more: it is at least 2⁻³⁹⁹, and both end accelerations are within the pair
+-- under half of it. Taking 2⁵² from the word of a number halves it.
+unfoldable pub halvable : ℕ → ℕ → ℕ → ℚ → ℚ → Bool
+halvable n p c b f =
+    cond (ltb c 2810246167479189504) false
+      (also (leb (value (floored n (c -ℕ 4503599627370496))) b) (also (leb b (value (capped p (c -ℕ 4503599627370496))))
+        (also (leb (value (floored n (c -ℕ 4503599627370496))) f) (leb f (value (capped p (c -ℕ 4503599627370496)))))))
+
+-- The lowered limits n' and p' are within the given ones n and p, and at least 2⁻⁵⁰⁰ in size.
+unfoldable pub proper : (n p n' p' : ℚ) → Bool
+proper n p n' p' =
+    also (leb n n') (also (leb n' (neg (1 // (2 ^ 500)))) (also (leb (1 // (2 ^ 500)) p') (leb p' p)))

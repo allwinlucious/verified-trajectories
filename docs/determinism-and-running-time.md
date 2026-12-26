@@ -185,6 +185,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fixed_duration_general | `src/guess.rt` | `halvings` | loop | 1 | the range | 429 | about 60 float operations |
 | fixed_duration_general | `src/check.rt` | `halve` | recursion | 1 | halvings left | 429 together with `lower` | a whole solve of one joint in a given duration |
 | fixed_duration_general | `src/check.rt` | `halve_middle` | recursion | 1 | halvings left | 429 together with `lower`, and never beside `halve` | a whole solve of the middle |
+| fixed_duration_general | `src/directional.rt` | `descend` | recursion | 1 | eight times the halvings left, and the halvings at a time | 6 steps of 64 halvings, 7 of 8 and 7 of one, and one more that ends each kind: 23 | one question to the exact table of both directions |
 | any_joints | `src/step.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
 | any_joints | `src/step.rt` | `step` | loop | 1 | `length joints - i` | `n` | one step of one joint |
 | any_joints | `src/step.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` at most |
