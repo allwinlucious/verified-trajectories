@@ -139,7 +139,7 @@ or the group `TrajectoryDuration`, and all joints go on with the motions that th
 
 ## Limits for each direction
 
-One joint can have other limits downwards than upwards: `v_min` and `a_min` are the limits in the negative direction, as negative numbers.
+A joint can have other limits downwards than upwards: `v_min` and `a_min` are the limits in the negative direction, as negative numbers.
 
 ```python
 # braking against gravity: up at 3 m/s², down at 1 m/s²
@@ -149,13 +149,21 @@ motion.plan((0, 0, 0), (1, 0, 0), v_max=1, a_max=3, j_max=20, a_min=-1)
 - **Leave them out for the same limits in both directions.** `v_min=-v_max` and `a_min=-a_max` mean the same, and give the same bits. In C, C++ and Rust they are the last
   two fields of the limits, and there 0 means the same as the other direction. A struct declared by hand needs these two fields.
 - **All limits have to be there:** where one differs, each has a size in `[1e-6, 1e9)`, `j_max` too. Infinity, 0 and no jerk limit are refused. Velocity control reads neither `v_max` nor `v_min`.
-- **`plan`, `replan`, `check`, `stop`, the control loop and `plan_joints`** take them. The questions about a motion work as for every other one.
+- **`plan`, `replan`, `check`, `stop`, both control loops and `plan_joints`** take them, from Python, C, C++ and Rust. The questions about a motion work as for every other one.
 - **A start past a limit is refused.** There is no [way back](#a-start-outside-the-limits) into such limits yet. What a commanded state misses by rounding is accepted: a relative `10⁻¹²` of the larger of the two limits.
-- **Joints that arrive together** cannot have them yet: `InvalidInput`, with the joint. In `plan_joints` a joint with such limits is planned by itself, with `mode="independent"` or as the only one of its group.
-  Nor can it have a minimum duration or whole cycles.
+- **Joints that arrive together** can have them next to joints with equal ones, in every mode, with a minimum duration and with whole cycles. On a line each joint keeps its own limit whichever way it runs.
+  `plan_axes` takes equal limits only.
+
+```python
+# a lift with 3 m/s² upwards and 1 m/s² downwards, together with an axis that is the same both ways, in 2 s or more
+motion.plan_joints([
+    motion.Joint((0, 0, 0), (-1, 0, 0), v_max=1, a_max=3, j_max=20, a_min=-1),
+    motion.Joint((0, 0, 0), (0.5, 0, 0), v_max=1, a_max=3, j_max=20),
+], min_duration=2)
+```
 
 It is proved for every time and every sample, with `A` and `V` the larger of the two sizes: `a_min − 2·10⁻¹² A ≤ a ≤ a_max + 2·10⁻¹² A`, and in position control, until the motion ends, `v_min − 2·10⁻¹¹ V ≤ v ≤ v_max + 2·10⁻¹¹ V`.
-The motion is the fastest one there is. A stop from a state from which a stop within all limits exists keeps `v_min` and `v_max` exactly. The [spec](../spec/library-and-online-loop.md#limits-for-each-direction) has the rules.
+The motion is the fastest one there is. A stop from a state from which a stop within all limits exists keeps `v_min` and `v_max` exactly. The [spec](../spec/library-and-online-loop.md#limits-for-each-direction) has the rules, and [one list](../spec/motion.md#what-is-refused-with-limits-per-direction) says what is refused and why.
 
 ## Why an input is refused
 
@@ -592,7 +600,7 @@ a single motion that lasts `n` cycles; the loop is compared with a model.
 - **Nothing proves that a rounding error never costs a detour.** The least time jumps at some targets, and next to them a rounding error of the target or of a start in motion decides between the short way and a long one.
   `plan` may answer for the end of a short motion that is a rounding error off the target ([spec](../spec/position-jerk-general-1dof.md#near-a-jump-of-t)), or [raise the limits by a hair](#a-start-that-misses-a-limit-by-its-rounding).
   It is proved that both keep their bounds, not that they always find the short way. Measured: none of 66,791 targets at such jumps took a detour, and 2 of 52,020 replans on the way to a target in motion, by at most 13 ms.
-- **Joints that arrive together have the same limits in both directions.** For one joint they [may differ](#limits-for-each-direction), but not with a start outside the limits, a minimum duration or whole cycles, or without a jerk limit.
+- **Limits that [differ by direction](#limits-for-each-direction) all have to be there, and the joint has to start within them.** No limit may be infinite or 0, and there is no way back into such limits: [the list](../spec/motion.md#what-is-refused-with-limits-per-direction).
 - **Some infinite and zero limits are refused.** Joints on a line of which none has an acceleration or a jerk limit are refused with `LimitRange`; in time they have a motion.
   A joint that a zero limit leaves only one duration makes the group take that one, and if another joint cannot, the error is `TrajectoryDuration` without a joint. In C, `motion_plan_axes` needs limits in `[1e-6, 1e9)`; `motion_plan_joints` takes the others.
   Some moves with a limit left out are refused with `LimitRange`, because they might need 1e9 there

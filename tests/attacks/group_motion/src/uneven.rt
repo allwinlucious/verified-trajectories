@@ -1,0 +1,48 @@
+#![dialect(Rattle)]
+
+use group_motion::group::{Pace, Plan};
+use group_motion::line::{Error, Fault, Member};
+use group_motion::raise::arrange;
+use motion::input::{Input, Limits};
+use motion::sides::sided;
+
+// WRONG programs for joints that arrive together where limits differ by direction:
+// `turned_away` answers InvalidInput with the first joint whose limits differ, as the library did before such joints could be in a group.
+// `upper_only` never looks at v_min and a_min, so it takes v_max and a_max in both directions: for each joint, and for the line of several.
+//
+// The group: a joint from 0 to -4 m with v_min = -1 and v_max = 2, and one from 0 to 4 m or on a line with it, under limits of 2, 2 and 8.
+// `upper_only` drives the first one at -2 m/s. proofs/Uneven.antt refuses both answers.
+
+#[total]
+pub fn turned_away<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    for m in members {
+        if sided(&m.input) { return Err(Fault { error: Error::InvalidInput, joint: Some(0) }); }
+    }
+    arrange(members, pace)
+}
+
+#[total]
+fn upper(m: &Member) -> Member
+{
+    let l = m.input.limits;
+    Member {
+        input: Input {
+            control: m.input.control, current: m.input.current, target: m.input.target,
+            limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: 0.0, a_min: 0.0 },
+        },
+        line: m.line,
+    }
+}
+
+#[total]
+pub fn upper_only<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+{
+    let mut all = Vec::new();
+    for m in members {
+        all.push(upper(m));
+    }
+    arrange(&all, pace)
+}

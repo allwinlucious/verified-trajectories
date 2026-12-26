@@ -608,8 +608,8 @@ ghost
   as Speeds_under }
   ;
 ghost
-  { from Rattle.motion.specs.Sides use rates as rates_as, Ranged, Ranging, Among, Aimed, PositionSided,
-  VelocitySided, Sided }
+  { from Rattle.motion.specs.Sides use rates as rates_as, Applied, Turning, Ranged, Ranging, Among, Aimed,
+  PositionSided, VelocitySided, Sided }
   ;
 ghost { from Rattle.motion.specs.Stop use Halted, Halted-ranged as Halted_ranged };
 ghost { from Rattle.motion.types use InvalidInput };
@@ -627,6 +627,8 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
   ensures { result ≡ sided_as input.now }
 #[total] pub fn speed_low(limits: &Limits) -> u64
   ensures { result ≡ v_low limits.now }
+#[total] pub fn rate_low(limits: &Limits) -> u64
+  ensures { result ≡ a_low limits.now }
 #[total] pub(crate) fn speeds(input: &Input) ->(u64, u64)
   requires { Ranged input.now }
   ensures { Speeds_under input.now result }
@@ -673,6 +675,12 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
   ensures back { result ≡ false → ¬ (Ranging input.now) }
   ensures steps { work.new ≤ work.old + 285 }
   ensures grows { work.old ≤ work.new }
+#[total] pub fn applied(input: &Input) -> Option<((u64, u64),(u64, u64))>
+  ensures { Applied input.now result }
+  ensures size { (x : _) → result ≡ Some x → (x.0.0 < 9223372036854775808)
+  × (x.1.0 < 9223372036854775808) }
+#[total] pub fn turning(input: &Input) -> Option<(u64, u64)>
+  ensures { Turning input.now result }
 #[total] pub(crate) fn turned<level l>(input: &Input, tried: &mut u64, work: &mut u64) -> Result<Trajectory,
   Error>
   where l >= 1, logic l
@@ -1015,6 +1023,7 @@ pub mod FiniteWords
 pub mod Limits
 pub mod Raised
 pub mod Raise
+pub mod Sides
 pub mod Kinds
 pub mod Rounding
 pub mod Once
@@ -2454,8 +2463,8 @@ lifted k i =
   lift-speed i.control k i.limits.v_max; a_max =
   lift k i.limits.a_max; j_max =
   lift k i.limits.j_max; v_min =
-  i.limits.v_min; a_min =
-  i.limits.a_min };
+  from_bits 0; a_min =
+  from_bits 0 };
 }
 abbrev pub none : Float → Bool
 none x =
@@ -3103,8 +3112,8 @@ Answered (Err e) =
 
 == rattle/motion/specs/Sides.antt
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, eqb, false, leb, ltb, max, true, ℕ, ⊤, ◌%◌, ◌+◌,
-  ◌-◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌||◌
+from RattleGenerated.Prelude use Bool, Err, Lift, None, Ok, Option, Result, Some, eqb, false, leb, ltb, max,
+  true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌||◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use value, served, usual, zero?, sign-bit, infinity, mag, flag, Finite, Limit, Holds,
   Unramped, Sampled, Lasting, Ends-a, Ends-v, Ends-p, unity, atleast-one, over, exact, j-limit, p-target,
@@ -3251,6 +3260,27 @@ abbrev pub Fair : input-Input → Type 0
 Fair i =
   Aimed i
   × Nearly (to_bits i.current.v) (v-low i.limits) (to_bits i.limits.v_max)
+abbrev pub Applied : input-Input → Option ((ℕ
+  × ℕ)
+  × (ℕ
+  × ℕ)) → Type 0
+Applied i (Some x) =
+  Ranged i
+  × Fair i
+  × Speeds-under i x.0
+  × (x.1 ≡ rates i)
+Applied i None =
+  ¬ (Ranged i
+  × Fair i)
+abbrev pub Turning : input-Input → Option (ℕ
+  × ℕ) → Type 0
+Turning i (Some r) =
+  Ranging i
+  × Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max)
+  × (r ≡ rates i)
+Turning i None =
+  ¬ (Ranging i
+  × Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max))
 abbrev pub Between-sides : input-Input → ℕ
   × ℕ → ℕ
   × ℕ → Result (Bool

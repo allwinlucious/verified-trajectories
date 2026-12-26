@@ -95,8 +95,7 @@ class Controller(_Locked):
         `min_duration` counts from there again. A joint at rest at its target has arrived in the first cycle, whatever the two are. Any other
         joint has the limits of a group of one in `plan_joints`: a limit of 0 can leave one duration only, and if the two do not allow that
         one, the error is TrajectoryDuration. A joint that starts outside its limits gets back within them first, and that way counts too. With
-        a limit of 0 that is NoMotion. (Velocity control does not read v_max, so there it does not count.) `v_min` and `a_min` are those of `motion.plan`;
-        a joint whose limits differ by direction takes neither of the two: InvalidInput.
+        a limit of 0 that is NoMotion. (Velocity control does not read v_max, so there it does not count.) `v_min` and `a_min` are those of `motion.plan`.
 
         During a protective stop the arguments are not read: it brakes on whatever they are, None included. A stop
         that begins while they are read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""
