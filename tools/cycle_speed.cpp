@@ -150,25 +150,23 @@ int main(int argc, char **argv) {
                     if (sampled == MOTION_OK) sum += at.p;
                 }
                 // The same request for three joints that arrive together. They share a motion if they move at an end.
-                motion_joints group;
-                motion_moves moves;
-                std::memset(&group, 0, sizeof group);
-                group.count = 3;
+                motion_joint group[3];
+                motion_move moves[3];
                 for (int k = 0; k < 3; k++) {
-                    motion_joint &joint = group.joints[k];
+                    motion_joint &joint = group[k];
                     joint = motion_joint{MOTION_TIME, in.control, in.current, in.target, in.limits};
                     joint.target.p = in.current.p + (in.target.p - in.current.p) / (k + 1);
                     joint.target.v = in.current.v + (in.target.v - in.current.v) / (k + 1);
                 }
-                if (motion_plan_joints(&group, &moves, nullptr) != MOTION_OK) continue;
+                if (motion_plan_joints(group, 3, nullptr, moves, 3, nullptr, nullptr) != MOTION_OK) continue;
                 for (int k = 0; k < 3; k++) {
-                    if (moves.joints[k].shared != 1 || motion_move_duration(&moves.joints[k], &total) != MOTION_OK) continue;
+                    if (moves[k].shared != 1 || motion_move_duration(&moves[k], &total) != MOTION_OK) continue;
                     for (uint64_t i = 0; i < samples; i++) {
                         motion_state at;
                         const double t = 2.0 * total * double(i) / double(samples);
-                        if (warm) motion_move_sample(&moves.joints[k], t, &at);
+                        if (warm) motion_move_sample(&moves[k], t, &at);
                         const double t0 = now();
-                        const uint32_t sampled = motion_move_sample(&moves.joints[k], t, &at);
+                        const uint32_t sampled = motion_move_sample(&moves[k], t, &at);
                         const double t1 = now();
                         parts["move"].add(t1 - t0, f[0]);
                         if (sampled == MOTION_OK) sum += at.p;

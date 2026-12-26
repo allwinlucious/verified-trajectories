@@ -7,14 +7,17 @@
 //     const motion::State state = move.sample(0.5).value();                          // p, v, a
 //
 // - motion::x calls motion_x. The plain structs are those of C, so write {} for zeros: "motion::Input input{};".
-// - What can fail returns a Result and throws nothing. Ask it for ok(), or call value(), which throws motion::Exception if there
+// - What the library refuses comes back as a Result, and nothing is thrown. Ask it for ok(), or call value(), which throws motion::Exception if there
 //   is no value. The compiler warns about a Result that is not used.
+// - What holds a list of joints has a std::vector, so making one can throw std::bad_alloc, or std::length_error for a number of joints beyond
+//   any memory. JointsController::update makes none.
 // - Several joints: the numbers of all joints are read from any container with size() and [], such as std::vector, std::array
 //   or an Eigen vector. Containers of another size than the others are refused, as Error::invalid_input.
 // - The rules for threads are those of the C headers: calls on one controller do not overlap.
 #ifndef MOTION_HPP
 #define MOTION_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -22,6 +25,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "motion.h"
 #include "motion_controller.h"
@@ -37,7 +41,6 @@ using Output = motion_output;      // state, time, finished, new_calculation, je
 using Timing = motion_timing;      // min_duration, whole_cycles
 using Joint = motion_joint;        // mode, control, current, target, limits
 using Reason = motion_reason;      // rule (0: accepted), joint, value, text
-using Times = motion_times;        // seconds[]
 using Range = motion_range;        // least, least_at, greatest, greatest_at
 using Instant = motion_instant;    // found (0: never), time
 using Span = motion_span;          // first, last, first_joint, last_joint
@@ -56,6 +59,7 @@ enum class Error : std::uint32_t {
     no_motion = MOTION_NO_MOTION,  // this one and the next two: only with a limit that is INFINITY or 0
     unbounded = MOTION_UNBOUNDED,
     limit_range = MOTION_LIMIT_RANGE,
+    float_settings = MOTION_FLOAT_SETTINGS,  // from every call, whatever its arguments: see motion.h
 };
 
 inline const char *text(Error error) noexcept {
@@ -71,6 +75,8 @@ inline const char *text(Error error) noexcept {
         case Error::limit_range:
             return "the fastest motion might need 1e9 or more where there is no limit, or a zero limit keeps a speed or an "
                    "acceleration that is not from 1e-6 to below 1e9";
+        case Error::float_settings:
+            return "this thread does not round to nearest, or flushes subnormal numbers to zero";
     }
     return "an error that this header does not know";
 }
@@ -110,6 +116,9 @@ private:
 struct Done {};
 using Status = Result<Done>;  // of a call that has no value to give
 
+// Reason::rule if the library did not look at the input, because of the thread's floating-point settings. No MOTION_RULE_... has this number.
+inline constexpr std::uint32_t unanswered = UINT32_MAX;
+
 namespace detail {
 
 // Calls a C function whose last pointer is its output. `out` is what the output holds before.
@@ -130,37 +139,62 @@ bool all_have(std::size_t size, const C &...containers) {
     return ((static_cast<std::size_t>(containers.size()) == size) && ...);
 }
 
-// The number of joints that the containers are for, or 0, which C refuses: their sizes differ, or are more than there are places.
+// The value at i. Some containers, such as an Eigen vector, count with a signed type.
+template <class C>
+decltype(auto) at(C &&container, std::size_t i) {
+    return container[static_cast<decltype(container.size())>(i)];
+}
+
+// The number of joints that the containers are for, or 0, which C refuses, if their sizes differ.
 template <class First, class... Others>
-std::uint32_t joint_count(const First &first, const Others &...others) {
+std::size_t joint_count(const First &first, const Others &...others) {
     const std::size_t size = static_cast<std::size_t>(first.size());
-    return size <= MOTION_MAX_AXES && all_have(size, others...) ? static_cast<std::uint32_t>(size) : 0;
+    return all_have(size, others...) ? size : 0;
 }
 
-// The states of `count` joints, from three containers of their size.
-template <class P, class V, class A>
-bool write(const State *states, std::uint32_t count, P &p, V &v, A &a) {
-    static_assert(std::is_same_v<decltype(p[0]), double &> && std::is_same_v<decltype(v[0]), double &> &&
-                  std::is_same_v<decltype(a[0]), double &>, "states are written to containers of double");
-    if (!all_have(count, p, v, a)) return false;
-    for (std::uint32_t i = 0; i < count; i++) {
-        p[i] = states[i].p;
-        v[i] = states[i].v;
-        a[i] = states[i].a;
+// The reason that a C function fills in, or `unanswered` with the error in words if it does not answer.
+template <class Function, class... In>
+Reason reason(Function function, const In &...in) noexcept {
+    Reason out{};
+    const std::uint32_t code = function(in..., &out);
+    if (code != MOTION_OK) {
+        out = {};
+        out.rule = unanswered;
+        const char *words = text(Error(code));
+        for (std::size_t i = 0; i + 1 < sizeof out.text && words[i] != 0; i++) out.text[i] = words[i];
     }
-    return true;
+    return out;
 }
 
-// All joints of a plan at one time.
+// Writes the states of `size` joints to three containers of that size; `state(i)` is that of joint i.
+template <class Get, class P, class V, class A>
+void write(std::size_t size, Get state, P &p, V &v, A &a) {
+    static_assert(std::is_same_v<decltype(at(p, 0)), double &> && std::is_same_v<decltype(at(v, 0)), double &> &&
+                  std::is_same_v<decltype(at(a, 0)), double &>, "states are written to containers of double");
+    for (std::size_t i = 0; i < size; i++) {
+        const State one = state(i);
+        at(p, i) = one.p;
+        at(v, i) = one.v;
+        at(a, i) = one.a;
+    }
+}
+
+// All joints of a plan at one time. Every joint is asked before anything is written. Changed floating-point settings are the error of no
+// joint, also if there is none. No memory is taken from the heap: from 65 joints on each state is computed twice instead.
 template <class Plan, class P, class V, class A>
 Status sample(const Plan &plan, double t, P &p, V &v, A &a) {
-    State states[MOTION_MAX_AXES];
-    for (std::uint32_t i = 0; i < plan.count; i++) {
-        const Result<State> state = plan[i].sample(t);
-        if (!state.ok()) return {state.error(), i};
-        states[i] = state.value();
+    if (plan.size() == 0 && Error(motion_sample(nullptr, t, nullptr)) == Error::float_settings) return Error::float_settings;
+    State states[64];
+    const bool kept = plan.size() <= 64;
+    for (std::size_t i = 0; i < plan.size(); i++) {
+        const Result<State> one = plan[i].sample(t);
+        const Error error = one.error();
+        if (error == Error::float_settings) return error;
+        if (error != Error::none) return {error, i < MOTION_NO_JOINT ? static_cast<std::uint32_t>(i) : MOTION_NO_JOINT};
+        if (kept) states[i] = one.value();
     }
-    if (!write(states, plan.count, p, v, a)) return Error::invalid_input;
+    if (!all_have(plan.size(), p, v, a)) return Error::invalid_input;
+    write(plan.size(), [&](std::size_t i) { return kept ? states[i] : plan[i].sample(t).value(); }, p, v, a);
     return Done{};
 }
 
@@ -171,6 +205,7 @@ Status sample(const Plan &plan, double t, P &p, V &v, A &a) {
 struct Trajectory : motion_trajectory {
     Result<State> sample(double t) const { return detail::call(State{}, motion_sample, this, t); }
     Result<double> duration() const { return detail::call(0.0, motion_duration, this); }
+    Result<double> recovery() const { return detail::call(0.0, motion_recovery, this); }  // 0: it began within the limits
     Result<double> jerk(double t) const { return detail::call(0.0, motion_jerk, this, t); }
 
     // Questions about the motion from its start to its end: motion_queries.h.
@@ -192,9 +227,7 @@ inline Result<Trajectory> stop(const State &state, const Limits &limits) {
 
 // Why plan() refuses an input as invalid: the first rule that it breaks, in numbers and words.
 inline Reason check(const Input &input) noexcept {
-    Reason reason{};
-    motion_check(&input, &reason);
-    return reason;
+    return detail::reason(motion_check, &input);
 }
 
 // motion_replan with the memory it needs, for a loop that plans in every cycle. A cycle time that is out of range is refused
@@ -246,59 +279,78 @@ private:
 
 // ---- Several joints, each at rest at both ends ----
 
-struct Axes : motion_axes {
+struct Axes {
+    std::vector<motion_axis> axes;  // empty, which is refused, if the containers differ in size
+    std::uint32_t line;
+
     template <class Start, class Target, class V, class A, class J>
     Axes(const Start &start, const Target &target, const V &v_max, const A &a_max, const J &j_max, bool on_line = false)
-        : motion_axes{} {
-        line = on_line;
-        count = detail::joint_count(start, target, v_max, a_max, j_max);
-        for (std::uint32_t i = 0; i < count; i++) axes[i] = {start[i], target[i], {v_max[i], a_max[i], j_max[i]}};
+        : axes(detail::joint_count(start, target, v_max, a_max, j_max)), line(on_line) {
+        for (std::size_t i = 0; i < axes.size(); i++) {
+            axes[i] = {detail::at(start, i), detail::at(target, i), {detail::at(v_max, i), detail::at(a_max, i), detail::at(j_max, i)}};
+        }
     }
 };
 
-struct Trajectories : motion_trajectories {
-    std::uint32_t count = 0;
+struct Trajectories {
+    std::vector<motion_trajectory> axes;
 
-    Trajectory operator[](std::size_t i) const { return {axes[i]}; }  // i < count
+    std::size_t size() const { return axes.size(); }
+    Trajectory operator[](std::size_t i) const { return {axes[i]}; }  // i < size()
     template <class P, class V, class A>
     Status sample(double t, P &&p, V &&v, A &&a) const { return detail::sample(*this, t, p, v, a); }
 };
 
-inline Result<Trajectories> plan_axes(const motion_axes &input) {
-    return detail::call(Trajectories{{}, input.count}, motion_plan_axes, &input);
+inline Result<Trajectories> plan_axes(const Axes &input) {
+    Trajectories out{std::vector<motion_trajectory>(input.axes.size())};
+    const std::uint32_t code = motion_plan_axes(input.axes.data(), input.axes.size(), input.line, out.axes.data(), out.axes.size());
+    if (code != MOTION_OK) return Error(code);
+    return out;
 }
 
-inline Result<Times> shortest_times(const motion_axes &input) { return detail::call(Times{}, motion_shortest_times, &input); }
+// In seconds, one for each joint.
+inline Result<std::vector<double>> shortest_times(const Axes &input) {
+    std::vector<double> times(input.axes.size());
+    const std::uint32_t code = motion_shortest_times(input.axes.data(), input.axes.size(), times.data(), times.size());
+    if (code != MOTION_OK) return Error(code);
+    return times;
+}
 
-inline Reason check_axes(const motion_axes &input) noexcept {
-    Reason reason{};
-    motion_check_axes(&input, &reason);
-    return reason;
+inline Reason check_axes(const Axes &input) noexcept {
+    return detail::reason(motion_check_axes, input.axes.data(), input.axes.size(), input.line);
 }
 
 // ---- Several joints, from any state to any other, each with a mode ----
 
-struct JointsOutput : motion_joints_output {  // joints[], finished, new_calculation
-    std::uint32_t count = 0;
+// The answer of a JointsController, in the memory of that controller: it is there until the next update that succeeds, and while the
+// controller is. Copy what has to stay.
+struct JointsOutput {
+    const Output *joints;
+    std::size_t count;
+    std::uint32_t finished, new_calculation;  // as in motion_joints_flags
+
+    std::size_t size() const { return count; }
+    const Output &operator[](std::size_t i) const { return joints[i]; }  // i < count
 
     // Copies the states to command. Not ok() if a container has not one place for each joint; nothing is written then.
     template <class P, class V, class A>
     Status states(P &&p, V &&v, A &&a) const {
-        State all[MOTION_MAX_AXES];
-        for (std::uint32_t i = 0; i < count; i++) all[i] = joints[i].state;
-        if (!detail::write(all, count, p, v, a)) return Error::invalid_input;
+        if (!detail::all_have(count, p, v, a)) return Error::invalid_input;
+        detail::write(count, [this](std::size_t i) { return joints[i].state; }, p, v, a);
         return Done{};
     }
 };
 
 // What each joint is asked for, and the settings min_duration and cycle. At first every joint has position control, the mode
-// MOTION_TIME, and zeros: set the limits. For more than 32 joints `count` is 0, which is refused.
-struct Joints : motion_joints {
-    explicit Joints(std::size_t size) : motion_joints{} { count = size <= MOTION_MAX_AXES ? static_cast<std::uint32_t>(size) : 0; }
+// MOTION_TIME, and zeros: set the limits.
+struct Joints : motion_joints_settings {
+    explicit Joints(std::size_t size) : motion_joints_settings{}, joints_(size) {}
 
-    // i < count. A loop to a number of its own needs one of at most 32.
-    Joint &operator[](std::size_t i) { return joints[i]; }
-    const Joint &operator[](std::size_t i) const { return joints[i]; }
+    std::size_t size() const { return joints_.size(); }
+    const Joint *data() const { return joints_.data(); }
+    // i < size(). A loop to a number of its own needs one of at most size().
+    Joint &operator[](std::size_t i) { return joints_[i]; }
+    const Joint &operator[](std::size_t i) const { return joints_[i]; }
 
     // Each takes one value for each joint. A container of another size leaves no joints, for good: every plan and update then
     // refuses, until there is a new Joints.
@@ -318,23 +370,26 @@ struct Joints : motion_joints {
 
     // The commanded states, passed back as they are for the next cycle. Only for a Joints that stays, not for a temporary.
     Joints &current(const JointsOutput &output) & {
-        if (output.count != count) count = 0;
-        for (std::uint32_t i = 0; i < count; i++) joints[i].current = output.joints[i].state;
+        if (output.size() != size()) joints_.clear();
+        for (std::size_t i = 0; i < size(); i++) joints_[i].current = output[i].state;
         return *this;
     }
 
 private:
     template <class X, class Y, class Z, class Field>
     Joints &set(const X &x, const Y &y, const Z &z, Field field) {
-        if (detail::joint_count(x, y, z) != count) count = 0;
-        for (std::uint32_t i = 0; i < count; i++) joints[i].*field = {x[i], y[i], z[i]};
+        if (!detail::all_have(size(), x, y, z)) joints_.clear();
+        for (std::size_t i = 0; i < size(); i++) joints_[i].*field = {detail::at(x, i), detail::at(y, i), detail::at(z, i)};
         return *this;
     }
+
+    std::vector<Joint> joints_;
 };
 
 struct Move : motion_move {
     Result<State> sample(double t) const { return detail::call(State{}, motion_move_sample, this, t); }
     Result<double> duration() const { return detail::call(0.0, motion_move_duration, this); }
+    Result<double> recovery() const { return detail::call(0.0, motion_move_recovery, this); }  // 0: it began within the limits
     Result<double> jerk(double t) const { return detail::call(0.0, motion_move_jerk, this, t); }
 
     // Questions about the motion from its start to its end: motion_queries.h.
@@ -348,65 +403,84 @@ struct Move : motion_move {
     Result<Phases> phases() const { return detail::call(Phases{}, motion_move_phases, this); }
 };
 
-struct Moves : motion_moves {  // cycles, joints[]
-    std::uint32_t count = 0;
+struct Moves {
+    std::uint64_t cycles = 0;  // in which the group arrives, see motion_plan_joints
+    std::vector<motion_move> joints;
 
-    Move operator[](std::size_t i) const { return {joints[i]}; }  // i < count
+    std::size_t size() const { return joints.size(); }
+    Move operator[](std::size_t i) const { return {joints[i]}; }  // i < size()
     template <class P, class V, class A>
     Status sample(double t, P &&p, V &&v, A &&a) const { return detail::sample(*this, t, p, v, a); }
     // `last` is the duration of the whole plan; `first` is less where joints arrive separately.
-    Result<Span> duration() const { return detail::call(Span{}, motion_moves_duration, this, count); }
+    Result<Span> duration() const { return detail::call(Span{}, motion_moves_duration, joints.data(), joints.size()); }
 };
 
-inline Result<Moves> plan_joints(const motion_joints &input) {
-    Moves moves{{}, input.count};
+inline Result<Moves> plan_joints(const Joints &input) {
+    Moves moves{0, std::vector<motion_move>(input.size())};
     std::uint32_t joint = MOTION_NO_JOINT;
-    const std::uint32_t code = motion_plan_joints(&input, &moves, &joint);
+    const std::uint32_t code =
+        motion_plan_joints(input.data(), input.size(), &input, moves.joints.data(), moves.joints.size(), &moves.cycles, &joint);
     if (code != MOTION_OK) return {Error(code), joint};
     return moves;
 }
 
-struct JointsLimits : motion_joints_limits {
+struct JointsLimits {
+    std::vector<Limits> limits;  // empty, which is refused, if the containers differ in size
+
     template <class V, class A, class J>
-    JointsLimits(const V &v_max, const A &a_max, const J &j_max) : motion_joints_limits{} {
-        count = detail::joint_count(v_max, a_max, j_max);
-        for (std::uint32_t i = 0; i < count; i++) limits[i] = {v_max[i], a_max[i], j_max[i]};
+    JointsLimits(const V &v_max, const A &a_max, const J &j_max) : limits(detail::joint_count(v_max, a_max, j_max)) {
+        for (std::size_t i = 0; i < limits.size(); i++) limits[i] = {detail::at(v_max, i), detail::at(a_max, i), detail::at(j_max, i)};
     }
 };
 
-// The control loop for several joints, with a protective stop of all of them. About 14.1 kB, without the heap.
+// The control loop for several joints, with a protective stop of all of them. `create` takes the memory of `size` joints, 1,088
+// bytes each, and the class takes no more after it. In the library an update that plans asks for some. One with more joints is refused.
 class JointsController {
 public:
-    static Result<JointsController> create(double cycle) {
-        JointsController controller;
-        const std::uint32_t code = motion_joints_controller_init(&controller.raw_, cycle);
+    static Result<JointsController> create(double cycle, std::size_t size) {
+        JointsController controller(size);
+        const std::uint32_t code = motion_joints_controller_init(&controller.head_, controller.places_.data(), size, cycle);
         if (code != MOTION_OK) return Error(code);
         return controller;
     }
 
-    Result<JointsOutput> update(const motion_joints &input) {
-        JointsOutput output{};
+    Result<JointsOutput> update(const Joints &input) & {
+        // A stop does not read the input. More joints than places are refused by the call.
+        const std::size_t count = std::min(stopping_ ? static_cast<std::size_t>(head_.size) : input.size(), out_.size());
+        motion_joints_flags flags{};
         std::uint32_t joint = MOTION_NO_JOINT;
-        const std::uint32_t code = motion_joints_controller_update(&raw_, &input, &output, &joint);
+        const std::uint32_t code = motion_joints_controller_update(&head_, places_.data(), places_.size(), input.data(), input.size(),
+                                                                   &input, out_.data(), count, &flags, &joint);
         if (code != MOTION_OK) return {Error(code), joint};
-        output.count = static_cast<std::uint32_t>(raw_.size);  // not input.count, which a stop does not read
-        return output;
+        return JointsOutput{out_.data(), count, flags.finished, flags.new_calculation};
     }
 
     // Goes on along the same motions; refused if one has gone on for 2^56 s. If the input's `cycle` asks for whole cycles, set it as well.
-    Status set_cycle(double cycle) { return detail::status(motion_joints_controller_set_cycle(&raw_, cycle)); }
+    Status set_cycle(double cycle) {
+        return detail::status(motion_joints_controller_set_cycle(&head_, places_.data(), places_.size(), cycle));
+    }
 
-    Status stop(const motion_joints_limits &limits) {  // not ok(): NO JOINT STOPS
+    Status stop(const JointsLimits &limits) {  // not ok(): NO JOINT STOPS
         std::uint32_t joint = MOTION_NO_JOINT;
-        const std::uint32_t code = motion_joints_controller_stop(&raw_, &limits, &joint);
+        const std::uint32_t code = motion_joints_controller_stop(&head_, places_.data(), places_.size(), limits.limits.data(),
+                                                                 limits.limits.size(), &joint);
+        if (code == MOTION_OK) stopping_ = true;
         return detail::status(code, joint);
     }
 
-    Status release() { return detail::status(motion_joints_controller_release(&raw_)); }
+    Status release() {
+        const std::uint32_t code = motion_joints_controller_release(&head_);
+        if (code == MOTION_OK) stopping_ = false;
+        return detail::status(code);
+    }
 
 private:
-    JointsController() = default;
-    motion_joints_controller raw_{};
+    explicit JointsController(std::size_t size) : places_(size), out_(size) {}
+
+    motion_joints_head head_{};
+    std::vector<motion_joint_place> places_;
+    std::vector<Output> out_;
+    bool stopping_ = false;
 };
 
 }  // namespace motion

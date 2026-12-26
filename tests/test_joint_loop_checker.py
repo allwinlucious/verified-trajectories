@@ -15,6 +15,7 @@ from motion import Joint, State
 
 class Line:
     """From p to `end` at the speed v, or in the given time, and then the state (end, last, 0)."""
+    recovery = 0.0  # it starts within its limits
 
     def __init__(self, p, v, end, last=0.0, duration=None):
         self.p, self.end, self.last = p, end, last

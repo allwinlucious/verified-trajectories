@@ -106,7 +106,7 @@ The same, read by the limits. Position control:
 | any | any | zero | The acceleration never changes. | `0 s`, the one motion, or `NoMotion` |
 | usual | infinite | infinite | The speed may jump. | the motion with jumps, `|pf − p0| / v`, see below |
 | infinite | infinite | infinite | | `0 s` or `Unbounded` |
-| usual, large or infinite | usual | infinite | Trapezoid: full acceleration, a cruise if `v` is reached. | the fastest motion, by `position_state` |
+| usual, large or infinite | usual | infinite | Trapezoid: full acceleration, a cruise if `v` is reached. | the fastest motion, by `velocity_state` |
 | usual, large or infinite | usual, large or infinite | usual | Jerk-limited; a limit that is not there is never reached. | the fastest motion, by `position_jerk_general` |
 | any | large | infinite | | `LimitRange` |
 | any | any | large | | `LimitRange` |
@@ -168,7 +168,7 @@ is. The layer decides without rounding whether there is one.
 - **No motion**: no motion of any duration exists. This is proved for every such answer. So a joint with `v = 0` that is
   asked to move, or that moves already, is `NoMotion`.
 - **Steady**: for example `a = 0`, a joint that cruises at 2 m/s and a target ahead with the same speed. The motion takes
-  `(pf − p0)/v0`, or `(vf − v0)/a0` for a constant acceleration. The proved solver `position_state` returns this time: it is
+  `(pf − p0)/v0`, or `(vf − v0)/a0` for a constant acceleration. The proved solver `velocity_state` returns this time: it is
   asked for a cruise at the constant rate with that rate as its limit. It takes rates from `1e-6` to below 1e9, so a steady
   motion with a slower or faster rate is `LimitRange`. The first version refused all of them with an error of its own, `NeedsSolver`, which is gone.
 
@@ -181,7 +181,7 @@ shortest one: from rest to rest the time comes as near to `|pf − p0| / v` as o
 
 - **Definition.** A motion with jumps over `D` in the time `T ≥ 0` is a position `x` on `[0, T]` with `x(T) − x(0) = D` and `|x(q) − x(s)| ≤ v (q − s)` for `s ≤ q`. So the position
   is continuous, and the speed is within the limit wherever there is one. The speeds of the two states are not in the definition: the joint has its own speed before the motion and the target's
-  after it, and reaches the speed of the motion by a jump at each end. **So the start speed does not change the motion.** It still has to be within the limit, as for every plan.
+  after it, and reaches the speed of the motion by a jump at each end. **So the start speed does not change the motion.** Past the limit the joint first gets back within it, as in every plan since 2026-12-25 ([start-outside.md](start-outside.md), point 11).
 - **The least time** is `|D| / v`. At least that much is needed by the condition for `s = 0`, `q = T`; the constant speed `v` towards the target takes just that.
 - **Every `T` from there on is possible** in a group, with the constant speed `D / T`.
 - **A sample at a jump gives the speed after it**: at `t = 0` already the speed of the motion, not that of the joint, and from `T` on the target held. The acceleration is 0 in between, and a jump
@@ -245,7 +245,7 @@ through `plan` as before, with the same contract.
   ever, also `v_max` for a joint whose speed jumps. For one joint with a limit of zero nothing is raised. In a group a limit of zero stays zero while the other limits are raised with those of the group, and the joint keeps its only
   motion. The three errors above are never changed by a raise. A joint of a group that goes on as it is (kinds 6 and 7) passes its limits by at most `2·10⁻¹²` of them, as every joint does; the closer `10⁻¹²` for starts within the limits is not stated for it.
 - **Several joints.** `plan_joints` and the loop for several joints take a joint with such a limit, alone and in a group, as the next section says. In C, `motion_plan_axes`, `motion_check_axes` and `motion_shortest_times` still need limits in `[1e-6, 1e9)`:
-  a `motion_trajectories` holds only the motions of the solver for rest to rest, which needs all three limits; `motion_plan_joints` has the room for the others.
+  the solver behind `motion_plan_axes` gives only the motions from rest to rest, which need all three limits; `motion_plan_joints` plans the others.
 
 ## Joints that arrive together
 

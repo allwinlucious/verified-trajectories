@@ -17,11 +17,11 @@ from reals.Rational.Rat use
     abs, computes, inv, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
-from std.Bool use true, false, not
-from std.Logic use inl, inr
+from std.Bool use Bool, true, false, not, false≢true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌^◌
-from Rattle.position.specs use Distance, Limit, Duration, zero, l_lo, l_hi, t_lo, t_hi
+from Rattle.position.specs use Distance, Limit, Duration, Rounded, change, zero, l_lo, l_hi, t_lo, t_hi
 
 -- Use the binary64 unit roundoff so that the squared-time estimate fits the contract.
 abbrev pub ε : ℚ
@@ -177,3 +177,71 @@ pub finite-number : (x : Float) → IsFinite x → NotNan x
 finite-number (fin _ _ _) _ = tt
 finite-number (inf _) _ = tt
 finite-number (nan _ _ _) never = absurd never
+
+-- One rounding, and a quotient of the rounded distance.
+abbrev pub fine : ℚ
+fine = (101 // 100) * ε
+
+abbrev pub shared : ℚ
+shared = (21 // 10) * ε
+
+pub tight : (r : Float) (q : ℚ) → Round r q → 1 // (2 ^ 800) ≤ q → Rel fine q (val r)
+tight r q h low =
+    let nonneg : 𝟘 ≤ (1 // 100) * ε = unfold computes in tt in
+    let d : δ ≤ (1 // 100) * ε * q = lin (low ✕ nonneg) (reify atom) unfold follows in tt in
+    (lin (h.2 & d) (reify atom) unfold follows in tt,
+     lin (h.3 & d) (reify atom) unfold follows in tt)
+
+-- A quotient of the rounded distance d is close to that of D.
+pub share : (D : ℚ) (d : Float) (y : ℚ) (x : ℚ) → 𝟘 < y → Rounded D d → Rel fine (val d / y) x
+    → Rel shared (D / y) x
+share D d y x pos (_, d0, up, down) near =
+    let i = inv-pos y pos in
+    let q0 : 𝟘 ≤ val d / y = lin (d0 ✕ i) (reify atom) unfold follows in tt in
+    (lin (near.0 & down ✕ i & q0) (reify atom) unfold follows in tt,
+     lin (near.1 & up ✕ i & q0) (reify atom) unfold follows in tt)
+
+pub abs-pos : (x : ℚ) → 𝟘 ≤ x → abs x ≡ x
+abs-pos x h = O.abs_of_nonneg ℚ_algebra x h
+
+pub abs-neg : (x : ℚ) → x ≤ 𝟘 → abs x ≡ neg x
+abs-neg x h = O.abs_of_nonpos ℚ_algebra x h
+
+-- From 0 to d there is d to cover.
+pub whole : (d : Float) → 𝟘 ≤ val d → change zero d ≡ val d
+whole d d0 =
+    let same : val d - val zero ≡ val d = lin zero-val (reify atom) unfold follows in tt in
+    ap abs same ∙ abs-pos (val d) d0
+
+pub unrounded : (d : Float) → IsFinite d → 𝟘 ≤ val d → Rounded (change zero d) d
+unrounded d D d0 =
+    let e = whole d d0 in
+    (D, d0, lin (e & d0) (reify atom) unfold follows in tt, lin (e & d0) (reify atom) unfold follows in tt)
+
+-- ---- What the comparisons say
+
+pub both : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
+both true true _ = (refl, refl)
+both true false e = absurd (false≢true e)
+both false _ e = absurd (false≢true e)
+
+pub and-true : (x y : Bool) → x ≡ true → y ≡ true → (x && y) ≡ true
+and-true true true _ _ = refl
+and-true true false _ e = absurd (false≢true e)
+and-true false _ e _ = absurd (false≢true e)
+
+decide : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+decide true = inl refl
+decide false = inr refl
+
+pub le-holds : (x y : Float) → IsFinite x → IsFinite y → val x ≤ val y → F.le x y ≡ true
+le-holds x y X Y h = elim (decide (F.le x y)) [
+  | inl hit ↦ hit
+  | inr miss ↦ absurd (lin (h & le-false x y X Y miss) (reify atom) unfold follows in tt)
+]
+
+pub lt-holds : (x y : Float) → IsFinite x → IsFinite y → val x < val y → F.lt x y ≡ true
+lt-holds x y X Y h = elim (decide (F.lt x y)) [
+  | inl hit ↦ hit
+  | inr miss ↦ absurd (lin (h & lt-false x y X Y miss) (reify atom) unfold follows in tt)
+]

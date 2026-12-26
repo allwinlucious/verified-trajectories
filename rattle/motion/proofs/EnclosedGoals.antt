@@ -2,9 +2,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod EnclosedGoals ⦃this_target : ThisTarget⦄ where
 
 -- The answers to the goals of src/near.rt, from the lemmas in Enclosed.
-from RattleGenerated.Prelude use Bool, Ok, false, true, ℕ, ◌≡◌, ◌≢◌, ◌+◌, ◌-◌, ◌<◌
+from RattleGenerated.Prelude use Bool, Ok, false, true, ℕ, ◌≡◌, ◌≢◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.motion.types use sample-Trajectory
+from Rattle.motion.specs use Finite, Forward, Wellformed, ordered
+from Rattle.motion.crate.proofs.Formed use Decides, decided, Held, scale-of, no-scale
+from std.Logic use inl as linl, inr as linr
+from std.Bool use true≢false, false≢true
 from Rattle.motion.crate.needs use
-    cycles-ended-returns-in-Some-goal, cycles-ended-returns-in-Some-clause-back-goal,
+    sample-wellformed-returns-goal, sample-wellformed-returns-clause-back-goal,
+    cycles-ended_counted-returns-in-Some-goal, cycles-ended_counted-returns-in-Some-clause-back-goal,
     near-advance-returns-goal, near-below-below-rest-requires-clause-low-goal, near-below-returns-goal,
     near-turned-returns-goal, near-at-loop-i-init-goal, near-at-loop-i-preserved-goal, near-at-returns-then-at_most-goal,
     near-at-returns-goal, near-at-returns-then-not-at_most-goal, near-toward-below-found-requires-clause-low-goal, near-toward-below-found-else-up-requires-clause-low-goal,
@@ -347,11 +353,11 @@ near-empty-returns-then-at_most-eq k _ =
 
 -- ---- Whether a motion has ended, where the enclosures tell.
 
-pub cycles-ended-returns-in-Some {𝓁} : cycles-ended-returns-in-Some-goal {𝓁}
-cycles-ended-returns-in-Some k h = yes_of _ _ (sym (told k.ended.ensures.value k.in-Some.is) ∙ h)
+pub cycles-ended_counted-returns-in-Some {𝓁} : cycles-ended_counted-returns-in-Some-goal {𝓁}
+cycles-ended_counted-returns-in-Some k h = yes_of _ _ (sym (told k.ended.ensures.value k.in-Some.is) ∙ h)
 
-pub cycles-ended-returns-in-Some-clause-back {𝓁} : cycles-ended-returns-in-Some-clause-back-goal {𝓁}
-cycles-ended-returns-in-Some-clause-back k h = no_of _ _ (sym (told k.ended.ensures.value k.in-Some.is) ∙ h)
+pub cycles-ended_counted-returns-in-Some-clause-back {𝓁} : cycles-ended_counted-returns-in-Some-clause-back-goal {𝓁}
+cycles-ended_counted-returns-in-Some-clause-back k h = no_of _ _ (sym (told k.ended.ensures.value k.in-Some.is) ∙ h)
 
 -- ---- The duration: the word of the sum of the phase lengths over j, as `toward` finds it.
 
@@ -398,4 +404,53 @@ near-lasts-returns k out e =
           subst (λ out. Lasts tr (Ok out)) (same is)
               (subst (λ z. Q0 ≺ z) got.0 got.1, (w, tw, s.from_bits.ensures.value), k.requires)
       | inr n ↦ absurd (false≢true (clash (sym (ap (λ r. r.0) n.value-is) ∙ e)))
+    ]
+
+-- ---- `wellformed`
+
+-- With a time scale that is positive, what `forward` says is what `Proper` asks of the lengths.
+read-signs : (tr : sample-Trajectory) → tr.j < 2 ^ 63 → tr.j ≢ 0 → tr.row ≤ 6 → Held tr → Finite tr.w0
+    → Decides (ordered tr) (Forward tr)
+read-signs tr small other row held finite = decided tr row held finite (scale-of tr.j small other)
+
+pub sample-wellformed-returns {𝓁} : sample-wellformed-returns-goal {𝓁}
+sample-wellformed-returns k yes' =
+    let tr = k.args.tr.now in
+    let words : Wellformed tr =
+        (k.if-row-gt6.is, k.if-flip-gt1.is,
+         k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
+         k.finite-3.ensures.value k.if-not-finite-3.is, k.finite-4.ensures.value k.if-not-finite-4.is,
+         k.finite-5.ensures.value k.if-not-finite-5.is, k.finite-6.ensures.value k.if-not-finite-6.is,
+         k.finite-7.ensures.value k.if-not-finite-7.is, k.finite-8.ensures.value k.if-not-finite-8.is,
+         k.finite-9.ensures.value k.if-not-finite-9.is, k.finite-10.ensures.value k.if-not-finite-10.is,
+         k.finite-11.ensures.value k.if-not-finite-11.is, k.finite-12.ensures.value k.if-not-finite-12.is,
+         k.finite-13.ensures.value k.if-not-finite-13.is) in
+    let w0 : Finite tr.w0 = k.finite-9.ensures.value k.if-not-finite-9.is in
+    let held : Held tr = (k.ranges.tr-a0, k.ranges.tr-af, k.ranges.tr-j, k.ranges.tr-w0, k.ranges.tr-w1, k.ranges.tr-w2,
+                          k.ranges.tr-w3, k.ranges.tr-w4) in
+    (words, λ scale. elim k.after-if-j-eq0.branch [
+       | inl way ↦ elim way.after-if-j-eq0-2.branch [
+           | inl skip ↦ absurd (no-scale tr.j (elim skip.after-if-j-eq0-3.branch [
+                 | inl zero ↦ linl zero.if-j-eq0.is
+                 | inr high ↦ linr high.if-j-ge9223372036854775808.is ]) scale)
+           | inr read ↦
+               (read-signs tr read.if-j-ge9223372036854775808.is read.if-j-eq0.is k.if-row-gt6.is held w0).0
+                 (sym read.forward.ensures.value ∙ read.if-forward.is)
+         ]
+       | inr way ↦ absurd (false≢true (sym way.value-is ∙ yes'))
+     ])
+
+pub sample-wellformed-returns-clause-back {𝓁} : sample-wellformed-returns-clause-back-goal {𝓁}
+sample-wellformed-returns-clause-back k no' proper =
+    let tr = k.args.tr.now in
+    let w0 : Finite tr.w0 = k.finite-9.ensures.value k.if-not-finite-9.is in
+    let held : Held tr = (k.ranges.tr-a0, k.ranges.tr-af, k.ranges.tr-j, k.ranges.tr-w0, k.ranges.tr-w1, k.ranges.tr-w2,
+                          k.ranges.tr-w3, k.ranges.tr-w4) in
+    elim k.after-if-j-eq0.branch [
+      | inl way ↦ absurd (true≢false (sym way.value-is ∙ no'))
+      | inr way ↦
+          let small = way.if-j-ge9223372036854775808.is in
+          let other = way.if-j-eq0.is in
+          (read-signs tr small other k.if-row-gt6.is held w0).1 (sym way.forward.ensures.value ∙ way.if-forward.is)
+            (proper.1 (scale-of tr.j small other))
     ]

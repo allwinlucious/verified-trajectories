@@ -255,7 +255,8 @@ Known differences:
 ## Not in this spec
 
 - The motion after the recovery, the choice among end states of a fastest recovery, a kept rest and `t_min`
-  (limits-and-durations.md, section 2). The crate is not yet used by the library.
+  (limits-and-durations.md, section 2). The library uses this crate for starts outside the limits, and
+  [start-outside.md](start-outside.md) says what it does after the recovery.
 - Velocity ranges that are not wide.
 - Infinite `j_max`, and velocity control (where only the acceleration can be outside): the program takes finite
   limits of position control with a jerk limit.

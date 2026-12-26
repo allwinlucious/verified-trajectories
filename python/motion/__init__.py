@@ -25,6 +25,7 @@ import ctypes
 import itertools
 import math
 import os
+from collections.abc import Sized
 from pathlib import Path
 from typing import NamedTuple
 
@@ -33,7 +34,7 @@ __version__ = "0.1.0"
 __all__ = ["Error", "InvalidInput", "TrajectoryDuration", "Reason", "State", "Trajectory", "GroupTrajectory",
            "Extrema", "Plan", "plan", "replan", "plan_axes",
            "check", "check_axes", "shortest_times", "NoLine", "SpeedLimit", "NoMotion",
-           "Unbounded", "LimitRange", "Joint", "plan_joints", "Span", "span",
+           "Unbounded", "LimitRange", "FloatSettings", "Joint", "plan_joints", "Span", "span",
            "Controller", "Output", "stop", "JointController", "JointsOutput"]
 
 
@@ -55,8 +56,7 @@ class TrajectoryDuration(Error):
     """The fastest motion takes more than 7000 s, under the limits that the solver was given.
 
     Those are the caller's, or for a current state past one, that limit raised by about a relative
-    1e-12. Under a jerk limit, with no acceleration at either end and a speed at one of them, also
-    a motion that takes 7000 s to within rounding (a relative 2**-52).
+    1e-12.
     """
 
 
@@ -81,6 +81,14 @@ class LimitRange(Error):
     """The fastest motion might need 1e9 or more where a limit is math.inf.
 
     Or a limit is zero, and the speed or acceleration that it keeps as it is is not from 1e-6 to below 1e9 in size.
+    """
+
+
+class FloatSettings(Error):
+    """This thread rounds other than to nearest, or flushes subnormal numbers to zero, so the stated bounds would not hold.
+
+    Importing a module that was built with -ffast-math can do that. Every call raises it, whatever its arguments, and changes nothing.
+    The library never changes the settings: restore them where they were changed, and call again.
     """
 
 
@@ -110,27 +118,26 @@ class _Input(ctypes.Structure):
     _fields_ = [("control", ctypes.c_uint32), ("current", _State), ("target", _State), ("limits", _Limits)]
 
 
-class _Trajectory(ctypes.Structure):
+class _Main(ctypes.Structure):  # a motion that starts within the limits
     _fields_ = [("row", ctypes.c_uint32), ("flip", ctypes.c_uint32), ("words", ctypes.c_uint64 * 13)]
 
 
-MAX_AXES = 32
+class _Trajectory(ctypes.Structure):  # the same, and the way back into the limits before it
+    _fields_ = [*_Main._fields_, ("lead", ctypes.c_uint32), ("down", ctypes.c_uint32), ("way", ctypes.c_uint64 * 6)]
 
 
 class _Axis(ctypes.Structure):
     _fields_ = [("start", ctypes.c_double), ("target", ctypes.c_double), ("limits", _Limits)]
 
 
-class _Axes(ctypes.Structure):
-    _fields_ = [("count", ctypes.c_uint32), ("line", ctypes.c_uint32), ("axes", _Axis * MAX_AXES)]
+class _Axes(NamedTuple):  # the first arguments of the functions for joints from rest to rest
+    axes: ctypes.Array
+    count: int
+    line: int
 
 
 class _Held(ctypes.Structure):
     _fields_ = [("input", _Input), ("trajectory", _Trajectory)]
-
-
-class _Trajectories(ctypes.Structure):
-    _fields_ = [("axes", _Trajectory * MAX_AXES)]
 
 
 class _Reason(ctypes.Structure):
@@ -138,26 +145,18 @@ class _Reason(ctypes.Structure):
                 ("text", ctypes.c_char * 96)]
 
 
-class _Times(ctypes.Structure):
-    _fields_ = [("seconds", ctypes.c_double * MAX_AXES)]
-
-
 class _Joint(ctypes.Structure):
     _fields_ = [("mode", ctypes.c_uint32), ("control", ctypes.c_uint32), ("current", _State), ("target", _State),
                 ("limits", _Limits)]
 
 
-class _Joints(ctypes.Structure):
-    _fields_ = [("count", ctypes.c_uint32), ("spare", ctypes.c_uint32), ("min_duration", ctypes.c_double),
-                ("cycle", ctypes.c_double), ("joints", _Joint * MAX_AXES)]
+class _Settings(ctypes.Structure):
+    _fields_ = [("min_duration", ctypes.c_double), ("cycle", ctypes.c_double)]
 
 
 class _Move(ctypes.Structure):
-    _fields_ = [("shared", ctypes.c_uint32), ("spare", ctypes.c_uint32), ("words", ctypes.c_uint64 * 41)]
-
-
-class _Moves(ctypes.Structure):
-    _fields_ = [("cycles", ctypes.c_uint64), ("joints", _Move * MAX_AXES)]
+    _fields_ = [("shared", ctypes.c_uint32), ("spare", ctypes.c_uint32), ("words", ctypes.c_uint64 * 41),
+                ("lead", ctypes.c_uint32), ("down", ctypes.c_uint32), ("way", ctypes.c_uint64 * 6)]
 
 
 class _Span(ctypes.Structure):
@@ -176,15 +175,18 @@ def _load():
         "motion_replan": [ctypes.POINTER(_Held), ctypes.c_uint64, ctypes.c_double, ctypes.POINTER(_Input)],
         "motion_sample": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_duration": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
-        "motion_plan_axes": [ctypes.POINTER(_Axes), ctypes.POINTER(_Trajectories)],
+        "motion_recovery": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
+        "motion_plan_axes": [ctypes.POINTER(_Axis), ctypes.c_size_t, ctypes.c_uint32, ctypes.POINTER(_Trajectory), ctypes.c_size_t],
         "motion_jerk": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(ctypes.c_double)],
         "motion_check": [ctypes.POINTER(_Input), ctypes.POINTER(_Reason)],
-        "motion_check_axes": [ctypes.POINTER(_Axes), ctypes.POINTER(_Reason)],
-        "motion_shortest_times": [ctypes.POINTER(_Axes), ctypes.POINTER(_Times)],
-        "motion_plan_joints": [ctypes.POINTER(_Joints), ctypes.POINTER(_Moves), ctypes.POINTER(ctypes.c_uint32)],
+        "motion_check_axes": [ctypes.POINTER(_Axis), ctypes.c_size_t, ctypes.c_uint32, ctypes.POINTER(_Reason)],
+        "motion_shortest_times": [ctypes.POINTER(_Axis), ctypes.c_size_t, ctypes.POINTER(ctypes.c_double), ctypes.c_size_t],
+        "motion_plan_joints": [ctypes.POINTER(_Joint), ctypes.c_size_t, ctypes.POINTER(_Settings), ctypes.POINTER(_Move), ctypes.c_size_t,
+                               ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_uint32)],
         "motion_move_sample": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_move_duration": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
-        "motion_moves_duration": [ctypes.POINTER(_Moves), ctypes.c_uint32, ctypes.POINTER(_Span)],
+        "motion_move_recovery": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
+        "motion_moves_duration": [ctypes.POINTER(_Move), ctypes.c_size_t, ctypes.POINTER(_Span)],
         "motion_move_jerk": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(ctypes.c_double)],
         # include/motion_queries.h: queries.py passes these structs by reference.
         "motion_extrema": [ctypes.POINTER(_Trajectory), ctypes.c_void_p],
@@ -204,10 +206,11 @@ def _load():
         "motion_controller_release": [ctypes.c_void_p],
         "motion_stop": [ctypes.c_void_p] * 3,
         # include/motion_joints_controller.h, in the same way: joints_controller.py.
-        "motion_joints_controller_init": [ctypes.c_void_p, ctypes.c_double],
-        "motion_joints_controller_update": [ctypes.c_void_p] * 4,
-        "motion_joints_controller_set_cycle": [ctypes.c_void_p, ctypes.c_double],
-        "motion_joints_controller_stop": [ctypes.c_void_p] * 3,
+        "motion_joints_controller_init": [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_double],
+        "motion_joints_controller_update": [ctypes.c_void_p, *[ctypes.c_void_p, ctypes.c_size_t] * 2, ctypes.c_void_p, ctypes.c_void_p,
+                                            ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p],
+        "motion_joints_controller_set_cycle": [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_double],
+        "motion_joints_controller_stop": [ctypes.c_void_p, *[ctypes.c_void_p, ctypes.c_size_t] * 2, ctypes.c_void_p],
         "motion_joints_controller_release": [ctypes.c_void_p],
     }
     for name, arguments in signatures.items():
@@ -241,11 +244,15 @@ _ERRORS = {
     7: (Unbounded, "neither the acceleration nor the jerk is limited, and no speed limit applies, so there is no shortest motion"),
     8: (LimitRange, "the fastest motion might need 1e9 or more where there is no limit, or a zero limit keeps a speed or an "
         "acceleration that is not from 1e-6 to below 1e9"),
+    9: (FloatSettings, "this thread does not round to nearest, or flushes subnormal numbers to zero, as after loading code built "
+        "with -ffast-math"),
 }
 
 
+_FLOAT_SETTINGS = 9  # MOTION_FLOAT_SETTINGS
 _NO_JOINT = 2 ** 32 - 1  # MOTION_NO_JOINT
 _KEPT = 5  # MOTION_KEPT
+_STARTS_OUTSIDE = (17, 18, 19)  # the MOTION_RULE_... about a start outside the limits
 
 
 def _raise(name, code, joint=None):
@@ -258,10 +265,18 @@ def _raise(name, code, joint=None):
     raise error
 
 
-def _reason(name, request):
+def _wrong(message):
+    """The error for an argument that is refused here, before the library sees it. As in C the settings of the thread come first: under
+    changed ones it is FloatSettings. With null pointers every C function answers with nothing but the check of the settings."""
+    if _function("motion_check")(None, None) == _FLOAT_SETTINGS:
+        return FloatSettings(f"motion: {_ERRORS[_FLOAT_SETTINGS][1]}")
+    return InvalidInput(message)
+
+
+def _reason(name, *request):
     """The library's reason against a request, or None."""
     raw = _Reason()
-    _call(name, request, raw)
+    _call(name, *request, raw)
     return Reason(raw.rule, raw.joint, raw.value, raw.text.decode()) if raw.rule else None
 
 
@@ -269,7 +284,7 @@ def _explained(error, *requests):
     """The error, saying the first reason against one of the requests; as it was if there is none."""
     for request in requests:
         axes = isinstance(request, _Axes)
-        reason = _reason("motion_check_axes" if axes else "motion_check", request)
+        reason = _reason("motion_check_axes", *request) if axes else _reason("motion_check", request)
         if reason:
             place = reason.joint if axes else error.joint
             where = "" if place is None else f"joint {place}: "
@@ -278,6 +293,26 @@ def _explained(error, *requests):
             explained.reason = reason if place is None else reason._replace(joint=place)
             return explained
     return error
+
+
+def _refused(request):
+    """What to ask `motion_check` after a planner that recovers from a start outside the limits refused the request: a start outside
+    is then not the reason, so the same request from a start at rest."""
+    reason = _reason("motion_check", request)
+    if reason is None or reason.rule not in _STARTS_OUTSIDE:
+        return request
+    return _Input(request.control, _State(request.current.p, 0, 0), request.target, request.limits)
+
+
+def _explained_start(error, *requests):
+    """The error of a planner that recovers from a start outside the limits, saying why it refused one of these requests."""
+    explained = _explained(error, *map(_refused, requests))
+    if explained is error and any(_refused(request) is not request for request in requests):
+        where = "" if error.joint is None else f"joint {error.joint}: "
+        explained = InvalidInput(f"{where}the current state is outside the limits, and too far for a way back in numbers of binary64, or no "
+                                 "motion within the limits leads from the end of the way back to the target")
+        explained.joint = error.joint
+    return explained
 
 
 class Trajectory:
@@ -289,13 +324,22 @@ class Trajectory:
 
     @property
     def duration(self):
-        """The duration in seconds, rounded toward zero."""
+        """The duration in seconds, rounded toward zero, or up for a start outside the limits: then `recovery` never exceeds it."""
         seconds = ctypes.c_double()
         _call("motion_duration", self._raw, seconds)
         return seconds.value
 
+    @property
+    def recovery(self):
+        """The time until which a limit may be exceeded, for a start outside the limits; 0.0 for one within them. It is rounded up, so a
+        sample at it is within the limits."""
+        seconds = ctypes.c_double()
+        _call("motion_recovery", self._raw, seconds)
+        return seconds.value
+
     def sample(self, t):
-        """The state at the time t >= 0, each value rounded toward zero."""
+        """The state at the time t >= 0, each value rounded toward zero. Without a jerk limit the acceleration jumps: at a
+        switch it is that of the phase which begins there, and at t = 0 that of the first one."""
         state = _State()
         self._read("motion_sample", t, state)
         return State(state.p, state.v, state.a)
@@ -305,14 +349,16 @@ class Trajectory:
 
         At a switch it is that of the phase which begins there, and from the end of the motion on it is 0. Without
         a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time. Where the acceleration or
-        the speed jumps the jerk would be infinite: this is the jerk right after the jump.
+        the speed jumps the jerk would be infinite: this is the jerk right after the jump. Before `recovery` it is j_max with its sign,
+        or 0 while the joint only waits for its speed to come down.
         """
         jerk = ctypes.c_double()
         self._read("motion_jerk", t, jerk)
         return jerk.value
 
     def extrema(self):
-        """The least and the greatest position from the start to the end, each with the first time there.
+        """The least and the greatest position from the start to the end, each with the first time there. A motion that starts outside its
+        limits (`recovery` is not 0) raises InvalidInput here, in `first_time_at`, `first_time_at_speed` and `phases`.
 
         `least` is rounded down and `greatest` up, so the motion is between the two at every instant. The times are rounded
         down.
@@ -362,8 +408,17 @@ class GroupTrajectory(Trajectory):
         _call("motion_move_duration", self._raw, seconds)
         return seconds.value
 
+    @property
+    def recovery(self):
+        """The time until which this joint may exceed a limit, if it starts outside its limits; 0.0 for a start within them. It is
+        rounded up, so a sample at it is within the limits."""
+        seconds = ctypes.c_double()
+        _call("motion_move_recovery", self._raw, seconds)
+        return seconds.value
+
     def sample(self, t):
-        """The state at the time t >= 0, each value rounded toward zero."""
+        """The state at the time t >= 0, each value rounded toward zero. Without a jerk limit the acceleration jumps: at a
+        switch it is that of the phase which begins there, and at t = 0 that of the first one."""
         state = _State()
         self._read("motion_move_sample", t, state)
         return State(state.p, state.v, state.a)
@@ -412,7 +467,7 @@ def _number(name, x):
     try:
         return ctypes.c_double(x).value
     except (TypeError, OverflowError):
-        raise InvalidInput(f"{name} is a number, not {x!r}") from None
+        raise _wrong(f"{name} is a number, not {x!r}") from None
 
 
 def _state(name, state):
@@ -421,7 +476,7 @@ def _state(name, state):
     except TypeError:
         values = ()
     if len(values) != 3:
-        raise InvalidInput(f"{name} is (position, velocity, acceleration), not {state!r}")
+        raise _wrong(f"{name} is (position, velocity, acceleration), not {state!r}")
     return _State(*(_number(f"{name}.{field}", x) for field, x in zip(State._fields, values)))
 
 
@@ -432,7 +487,7 @@ def _limits(v_max, a_max, j_max):
 def _request(current, target, v_max, a_max, j_max, control):
     controls = {"position": 0, "velocity": 1}
     if not isinstance(control, str) or control not in controls:
-        raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
+        raise _wrong(f"control is 'position' or 'velocity', not {control!r}")
     return _Input(controls[control], _state("current", current), _state("target", target),
                   _limits(v_max, a_max, j_max))
 
@@ -443,8 +498,13 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
     with j_max=math.inf, there is no jerk limit. v_max and a_max may be math.inf too, for no limit, and each limit
     may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits.
-    With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start, which
-    has to be within v_max. A sample at a jump gives the speed after it. An argument of the wrong shape or type raises
+    With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start.
+    A sample at a jump gives the speed after it.
+    From a state outside the limits the joint first gets back within them, as fast
+    as it can: until `recovery`, a limit may be exceeded. With a low v_max, a_max**2 > 4 * j_max * v_max, that is the fastest way back
+    under the smaller acceleration limit 2 * sqrt(j_max * v_max), and it can take longer than one under a_max. `check` says whether a
+    start is outside. One that is so far outside that a rounding step of binary64 is large against the limits is refused, and with a
+    limit of 0 one outside raises NoMotion. An argument of the wrong shape or type raises
     InvalidInput, as a value outside the accepted range does. That error says which rule is broken and by what.
 
     If `current` and `target` are both in motion, a rounding error of `current` can need a long detour. Where that saves one, the
@@ -457,7 +517,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     try:
         _call("motion_plan", request, raw)
     except InvalidInput as error:
-        raise _explained(error, request) from None
+        raise _explained_start(error, request) from None
     return Trajectory(raw, request)
 
 
@@ -488,9 +548,9 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
     It is proved that the time left goes down by at least `cycle` in every cycle of such a loop.
     """
     if not isinstance(trajectory, Trajectory) or trajectory._request is None:
-        raise InvalidInput(f"trajectory is one that plan or replan returned, not {trajectory!r}")
+        raise _wrong(f"trajectory is one that plan or replan returned, not {trajectory!r}")
     if not isinstance(count, int) or not 0 <= count < 2**64:
-        raise InvalidInput(f"count is a number of cycles, not {count!r}")
+        raise _wrong(f"count is a number of cycles, not {count!r}")
     request = _request(current, target, v_max, a_max, j_max, control)
     held = _Held(trajectory._request, trajectory._raw)
     code = _function("motion_replan")(held, count, _number("cycle", cycle), request)
@@ -499,13 +559,14 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
     try:
         _raise("motion_replan", code)
     except InvalidInput as error:
-        raise _explained(error, request) from None
+        raise _explained_start(error, request) from None
     return Trajectory(held.trajectory, request)
 
 
 def check(current, target, v_max, a_max, j_max=math.inf, control="position"):
-    """Why `plan` refuses these values: a Reason with the first rule that they break, or None if it does not.
+    """The first rule that these values break, as a Reason, or None if they break none.
 
+    The rules 17 to 19 say that the current state is outside the limits: `plan` then recovers first. It refuses every other one.
     A motion longer than 7000 s has no Reason, nor has an input for which `plan` raises NoMotion, Unbounded or LimitRange:
     it is not invalid. An argument of the wrong shape or type raises
     InvalidInput, as in `plan`.
@@ -513,61 +574,72 @@ def check(current, target, v_max, a_max, j_max=math.inf, control="position"):
     return _reason("motion_check", _request(current, target, v_max, a_max, j_max, control))
 
 
-def _listed(name, values):
-    if type(values) is list and len(values) <= MAX_AXES:
-        return values
-    try:
-        # One more than fits, so that a longer argument is refused, even one that never ends.
-        return list(itertools.islice(values, MAX_AXES + 1))
-    except TypeError:
-        raise InvalidInput(f"{name} has one number for each joint, not {values!r}") from None
+def _columns(**arguments):
+    """Each argument as a list. Those without a length are read side by side, to one number past the shortest one, so that one
+    that never ends is refused beside one that does."""
+    columns, unread = {}, {}
+    for name, values in arguments.items():
+        if type(values) is list:
+            columns[name] = values
+            continue
+        try:
+            iterator = iter(values)
+        except TypeError:
+            raise _wrong(f"{name} has one number for each joint, not {values!r}") from None
+        if isinstance(values, Sized):
+            columns[name] = list(iterator)
+        else:
+            columns[name], unread[name] = [], iterator
+    count = 0
+    while unread and all(len(column) >= count for column in columns.values()):
+        for name, iterator in unread.items():
+            columns[name].extend(itertools.islice(iterator, 1))
+        count += 1
+    return list(columns.values())
 
 
 def _numbers(name, values):
-    return [_number(f"{name}[{i}]", x) for i, x in enumerate(_listed(name, values))]
+    return [_number(f"{name}[{i}]", x) for i, x in enumerate(values)]
 
 
 def _same_joints(line, columns):
     if not isinstance(line, bool):
-        raise InvalidInput(f"line is True or False, not {line!r}")
+        raise _wrong(f"line is True or False, not {line!r}")
     count = len(columns[0])
-    if not 1 <= count <= MAX_AXES or any(len(column) != count for column in columns):
-        raise InvalidInput(f"every argument has the same 1 to {MAX_AXES} joints, not {[len(c) for c in columns]}")
+    if count == 0 or any(len(column) != count for column in columns):
+        raise _wrong(f"every argument has the same joints, at least one, not {[len(c) for c in columns]}")
 
 
 def _joints(start, target, v_max, a_max, j_max, line=False):
-    columns = [_numbers(name, values) for name, values in
-               (("start", start), ("target", target), ("v_max", v_max), ("a_max", a_max), ("j_max", j_max))]
+    columns = _columns(start=start, target=target, v_max=v_max, a_max=a_max, j_max=j_max)
+    columns = [_numbers(name, values) for name, values in zip(("start", "target", "v_max", "a_max", "j_max"), columns)]
     _same_joints(line, columns)
-    request = _Axes(len(columns[0]), line)
-    for i, (p0, pf, v, a, j) in enumerate(zip(*columns)):
-        request.axes[i] = _Axis(p0, pf, _Limits(v, a, j))
-    return request
+    count = len(columns[0])
+    return _Axes((_Axis * count)(*(_Axis(p0, pf, _Limits(v, a, j)) for p0, pf, v, a, j in zip(*columns))), count, line)
 
 
 def _special(request):
     """Whether some limit of these joints is infinite or zero. The C functions for joints from rest to rest take none, those for any joint do."""
-    return any(limit in (0.0, math.inf) for axis in request.axes[:request.count] for limit in (axis.limits.v_max, axis.limits.a_max, axis.limits.j_max))
+    return any(limit in (0.0, math.inf) for axis in request.axes for limit in (axis.limits.v_max, axis.limits.a_max, axis.limits.j_max))
 
 
 def _apart(request):
     """The arguments of `plan` for each of these joints."""
-    return [((axis.start, 0.0, 0.0), (axis.target, 0.0, 0.0), axis.limits.v_max, axis.limits.a_max, axis.limits.j_max) for axis in request.axes[:request.count]]
+    return [((axis.start, 0.0, 0.0), (axis.target, 0.0, 0.0), axis.limits.v_max, axis.limits.a_max, axis.limits.j_max) for axis in request.axes]
 
 
 def plan_axes(start, target, v_max, a_max, j_max, line=False):
     """The fastest joint move from `start` to `target`: one Trajectory for each joint.
 
-    Every argument has one number for each joint, at most 32 of them. The joints take the same time up to
+    Every argument has one number for each joint. The joints take the same time up to
     rounding; one that has almost nothing to move may stay still. With `line` they keep to the straight line
-    between start and target. An argument of the wrong shape or type raises InvalidInput.
+    between start and target. An argument of the wrong shape or type raises InvalidInput. At least one argument has to end.
 
     A number in `start` or `target` is a position at rest. A joint that starts or arrives moving has a state there,
     (position, velocity, acceleration). With one or more states, the answer and the errors are those of `plan_joints`
     for these joints, all with the mode "time", or all with "line". So they are if a limit is math.inf or 0, which mean what they do for `plan`.
     """
-    start, target = _listed("start", start), _listed("target", target)
-    v_max, a_max, j_max = _listed("v_max", v_max), _listed("a_max", a_max), _listed("j_max", j_max)
+    start, target, v_max, a_max, j_max = _columns(start=start, target=target, v_max=v_max, a_max=a_max, j_max=j_max)
     try:
         request = _joints(start, target, v_max, a_max, j_max, line)
     except InvalidInput:  # a state is no number, so a move between two points at rest does not pay for this question
@@ -576,12 +648,12 @@ def plan_axes(start, target, v_max, a_max, j_max, line=False):
         request = None
     if request is None or _special(request):
         return _plan_moving(start, target, v_max, a_max, j_max, line)
-    raw = _Trajectories()
+    raw = (_Trajectory * request.count)()
     try:
-        _call("motion_plan_axes", request, raw)
+        _call("motion_plan_axes", *request, raw, request.count)
     except InvalidInput as error:
         raise _explained(error, request) from None
-    return [Trajectory(_Trajectory.from_buffer_copy(raw.axes[i])) for i in range(request.count)]
+    return [Trajectory(_Trajectory.from_buffer_copy(one)) for one in raw]
 
 
 def _plan_moving(start, target, v_max, a_max, j_max, line):
@@ -601,12 +673,14 @@ def check_axes(start, target, v_max, a_max, j_max):
     if _special(request):
         reasons = (_reason("motion_check", _request(*joint, "position")) for joint in _apart(request))
         return next((reason._replace(joint=i) for i, reason in enumerate(reasons) if reason), None)
-    return _reason("motion_check_axes", request)
+    return _reason("motion_check_axes", *request)
 
 
 def _alone(i, joint):
     try:
         return plan(*joint).duration
+    except FloatSettings:  # of the thread, and of no joint
+        raise
     except Error as error:
         error.joint = i
         raise
@@ -621,12 +695,12 @@ def shortest_times(start, target, v_max, a_max, j_max):
     request = _joints(start, target, v_max, a_max, j_max)
     if _special(request):
         return [_alone(i, joint) for i, joint in enumerate(_apart(request))]
-    raw = _Times()
+    seconds = (ctypes.c_double * request.count)()
     try:
-        _call("motion_shortest_times", request, raw)
+        _call("motion_shortest_times", request.axes, request.count, seconds, request.count)
     except InvalidInput as error:
         raise _explained(error, request) from None
-    return raw.seconds[:request.count]
+    return list(seconds)
 
 
 class Joint(NamedTuple):
@@ -657,33 +731,51 @@ def _joint(i, joint):
     """The C joint number i. A wrong shape or type is that joint's error."""
     try:
         if not isinstance(joint, Joint):
-            raise InvalidInput(f"joint {i} is a Joint, not {joint!r}")
+            raise _wrong(f"joint {i} is a Joint, not {joint!r}")
         if not isinstance(joint.mode, str) or joint.mode not in _MODES:
-            raise InvalidInput(f"joint {i}: mode is one of {', '.join(_MODES)}, not {joint.mode!r}")
+            raise _wrong(f"joint {i}: mode is one of {', '.join(_MODES)}, not {joint.mode!r}")
         try:
             if joint.mode == "off":  # target and limits are not used, so they may be anything
                 joint = joint._replace(target=(0.0, 0.0, 0.0), v_max=0.0, a_max=0.0, j_max=0.0)
             one = _request(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control)
         except InvalidInput as error:
-            raise InvalidInput(f"joint {i}: {error}") from None
+            raise _wrong(f"joint {i}: {error}") from None
     except InvalidInput as error:
         error.joint = i
         raise
     return _Joint(_MODES[joint.mode], one.control, one.current, one.target, one.limits)
 
 
-def _explained_joint(error, request):
+def _items(name, values):
+    try:
+        values = list(values)
+    except TypeError:
+        raise _wrong(f"{name} is a list, not {values!r}") from None
+    if not values:
+        raise _wrong(f"{name} is empty")
+    return values
+
+
+def _requests(joints):
+    """The C joints of a list of them."""
+    joints = _items("joints", joints)
+    return (_Joint * len(joints))(*map(_joint, range(len(joints)), joints))
+
+
+def _explained_joint(error, joints):
     """The error of a list of joints, saying why `plan` refuses the named one.
 
     One that is off is not planned, and its limits are not read."""
-    joint = None if error.joint is None else request.joints[error.joint]
+    joint = None if error.joint is None else joints[error.joint]
     if joint is None or joint.mode == _MODES["off"]:
         return error
-    return _explained(error, _Input(joint.control, joint.current, joint.target, joint.limits))
+    return _explained_start(error, _Input(joint.control, joint.current, joint.target, joint.limits))
 
 
 def plan_joints(joints, min_duration=None, cycle=None):
     """Several joints, each a `Joint` with its own control and mode: one motion for each, from the same instant on.
+
+    `joints` is read to its end first, so an iterator has to end.
 
     Every joint can start and arrive moving. The joints with "time" or "line", and those with "time_if_necessary" that have
     to arrive moving, are one group; a joint at rest at its target already is not part of it. The group arrives together in the
@@ -703,6 +795,14 @@ def plan_joints(joints, min_duration=None, cycle=None):
     for one that starts more than about 2.3e-13 past a limit, and for one that goes on as it is because a limit is 0 or, with control "velocity", a_max and
     j_max are math.inf. No bound on the jerk of a joint of such a group is proved.
 
+    A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion. Then the group
+    arrives together. Joints with "line" get back together and stay on their line, all with the same
+    `recovery`, in the least time under the limits that hold for all (if these have no a_max, or a low v_max, the least with accelerations up to
+    2 sqrt(j_max v_max)). Until then a joint without a j_max has the acceleration of the joint that leads times its ratio, which can pass
+    its own a_max, also if it starts within its limits. Pass such a joint with the acceleration that it has: where the speeds are near 0 and neither the
+    targets nor the ways tell its ratio, that does. If it is exactly at its target, at rest, it stands and does not count. If their states are not on one line, that is NoLine. A joint with v_max or a_max math.inf raises LimitRange, as in every group, only if it
+    might need 1e9 or more to be faster. `min_duration` and `cycle` are about the whole motion, the way back included.
+
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
     before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.
 
@@ -712,24 +812,18 @@ def plan_joints(joints, min_duration=None, cycle=None):
     settings = [0.0 if x is None else _number(name, x) for name, x in (("min_duration", min_duration), ("cycle", cycle))]
     for name, x, given in zip(("min_duration", "cycle"), settings, (min_duration, cycle)):
         if given is not None and not 0 < x < math.inf:
-            raise InvalidInput(f"{name} is a finite time > 0, not {given!r}")
-    try:
-        joints = list(itertools.islice(joints, MAX_AXES + 1))
-    except TypeError:
-        raise InvalidInput(f"joints is a list of Joint, not {joints!r}") from None
-    if not 1 <= len(joints) <= MAX_AXES:
-        raise InvalidInput(f"there are 1 to {MAX_AXES} joints")
-    request, raw, place = _Joints(len(joints), 0, *settings), _Moves(), ctypes.c_uint32()
-    for i, joint in enumerate(joints):
-        request.joints[i] = _joint(i, joint)
-    code = _function("motion_plan_joints")(request, raw, place)
+            raise _wrong(f"{name} is a finite time > 0, not {given!r}")
+    request = _requests(joints)
+    count = len(request)
+    raw, cycles, place = (_Move * count)(), ctypes.c_uint64(), ctypes.c_uint32()
+    code = _function("motion_plan_joints")(request, count, _Settings(*settings), raw, count, cycles, place)
     try:
         _raise("motion_plan_joints", code, None if place.value == _NO_JOINT else place.value)
     except InvalidInput as error:
         raise _explained_joint(error, request) from None
-    answer = Plan(_motion(raw.joints[i]) for i in range(len(joints)))
+    answer = Plan(map(_motion, raw))
     # 0 cycles is an answer too: a group that is at its targets at once. C has the same 0 for no group.
-    answer.cycles = raw.cycles if cycle is not None and any(raw.joints[i].shared for i in range(len(joints))) else None
+    answer.cycles = cycles.value if cycle is not None and any(one.shared for one in raw) else None
     return answer
 
 
@@ -744,26 +838,24 @@ class Span(NamedTuple):
 def span(motions):
     """The duration of a whole plan, `last`, and when its first joint ends, `first`: a Span.
 
-    `motions` is what `plan_joints` or `plan_axes` returned, or any other list of 1 to 32 trajectories that start together.
+    `motions` is what `plan_joints` or `plan_axes` returned, or any other list of trajectories, at least one, that start together.
+    It is read to its end first, so an iterator has to end.
     `first` is less than `last` where joints arrive separately: with "independent" or "time_if_necessary", and for a joint that
     is off or at its target already, which ends at 0. The joints of a moving group have the same duration, as the same number.
     Those of a group from rest to rest arrive together too, but their durations can differ by rounding: do not ask
     first == last to learn whether joints arrived together. The motions are compared exactly.
     """
-    try:
-        motions = list(itertools.islice(motions, MAX_AXES + 1))
-    except TypeError:
-        raise InvalidInput(f"motions is a list of trajectories, not {motions!r}") from None
-    if not 1 <= len(motions) <= MAX_AXES:
-        raise InvalidInput(f"there are 1 to {MAX_AXES} motions")
-    raw, out = _Moves(), _Span()
+    motions = _items("motions", motions)
+    raw, out = (_Move * len(motions))(), _Span()
     for i, one in enumerate(motions):
         if not isinstance(one, Trajectory):
-            raise InvalidInput(f"motions[{i}] is a trajectory, not {one!r}")
+            raise _wrong(f"motions[{i}] is a trajectory, not {one!r}")
         if isinstance(one, GroupTrajectory):
-            raw.joints[i] = one._raw
+            raw[i] = one._raw
         else:
-            ctypes.memmove(ctypes.byref(raw.joints[i], _Move.words.offset), ctypes.byref(one._raw), ctypes.sizeof(_Trajectory))
+            move, own = raw[i], one._raw
+            ctypes.memmove(ctypes.byref(move, _Move.words.offset), ctypes.byref(own), ctypes.sizeof(_Main))
+            move.lead, move.down, move.way = own.lead, own.down, own.way
     _call("motion_moves_duration", raw, len(motions), out)
     return Span(out.first, out.last, out.first_joint, out.last_joint)
 
@@ -771,7 +863,10 @@ def span(motions):
 def _motion(move):
     if move.shared:
         return GroupTrajectory(_Move.from_buffer_copy(move))
-    return Trajectory(_Trajectory.from_buffer_copy(move, _Move.words.offset))
+    raw = _Trajectory()
+    ctypes.memmove(ctypes.byref(raw), ctypes.byref(move, _Move.words.offset), ctypes.sizeof(_Main))
+    raw.lead, raw.down, raw.way = move.lead, move.down, move.way
+    return Trajectory(raw)
 
 
 from . import queries  # noqa: E402  (it needs the names above)

@@ -348,6 +348,38 @@ def _ebbs(l, r, a2, b):
     return not _atleast(m, b, h) if h <= a2*a2 else not 0 <= m + b*a2
 
 
+def _starts_held(l, r, a, f):
+    return not r - l + f*f <= a*a
+
+
+def _held_top(w, l, r, a):
+    d = Q(1, 16)*a*a - r
+    return 0 <= d and _atleast(Q(1, 32)*(a*a*a*a + 32*a*a*l + 8*a*a*r - 32*l*l) - 2*a*w, 2*a*d, d)
+
+
+def _ramp_top(w, l, r):
+    s = l + r
+    n = 4*s*s - 3*(r - l)*(r - l)
+    return s <= 0 and 0 <= n and w <= 0 and _atleast(27*w*w + 32*s*s*s - 6*s*n, n, n)
+
+
+def _sharp_held(l, r, a, f):
+    j = a*a - (r - l)
+    return (not Q(1, 16)*a*a - r <= 0 and 0 <= f*f - Q(1, 2)*a*f + r and not 4*f <= a
+            and (j <= 0 or not _atleast(j + r, -(Q(1, 2)*a), j) or not _atleast(-a, Q(4), j)))
+
+
+def _unturned(l, r, g, x, q):
+    return _atleast(2*(r + g), -x, q) and not _atleast(r - l + 2*g, -(4*x), q)
+
+
+def _sharp_ramp(l, r, a, b, f):
+    h, j = _hollow(l, r, b), a*a - (r - l)
+    return (not r - l <= 0 and not 4*(l + r)*(l + r) - 3*(r - l)*(r - l) <= 0
+            and (_unturned(l, r, j, a, j) if _starts_held(l, r, a, f) else _unturned(l, r, f*f, f, r - l + f*f))
+            and (not _hill(l, r, b) or not _atleast(r + h, -(Q(1, 2)*b), h) or not _atleast(-(b*b + h), 4*b, h)))
+
+
 def _beyond(s, t):
     """The kind of motion of one direction that ends between the displacement of t and that of s, with that of s strictly
     beyond it, or None."""
@@ -361,6 +393,12 @@ def _beyond(s, t):
     if (_hill(l, r, b) and 0 <= f and _hollow(l, r, b) <= f*f and not _ramp_end(w, l, r, b)
             and _ramp_end(t[0], t[1], t[2], t[3])):
         return "the last motion before the gap"
+    if (not f <= 0 and _low_start(l, r, b, f) and _starts_held(l, r, a, f) and _sharp_held(l, r, a, f)
+            and not _held_top(w, l, r, a) and _held_top(t[0], t[1], t[2], t[5])):
+        return "a crest with the peak held"
+    if (not f <= 0 and _low_start(l, r, b, f) and not a*a - (r - l) <= 0 and _sharp_ramp(l, r, a, b, f)
+            and not _ramp_top(w, l, r) and _ramp_top(t[0], t[1], t[2])):
+        return "a crest"
     if 0 <= f and r <= l and not _hill(l, r, b) and not 0 <= r and not w <= 0 and t[0] <= 0:
         return "a single ramp through zero"
     return None
@@ -540,8 +578,8 @@ def edge_cases():
     yield "least_limit_edge", (1e-9, 0, 0, 0, 0, -1e-6, 1e-6, -1e-6, 1e-6, 1e-6)
     # Next to a jump of the least time (the spec, "Near a jump of the least time"). A single ramp from zero ends at 7/6
     # after 1 s, and the target is the number below: with symmetric limits, where `agree` reads the answer too, and with
-    # a lower acceleration limit so small that the exact target takes more than 7000 s. Then a crest at -29/6, which
-    # this solver does not list and position_jerk_general does.
+    # a lower acceleration limit so small that the exact target takes more than 7000 s. Then a crest at -29/6 after
+    # 3 s, where the target is the number at it, which takes 5.32 s exactly: both solvers list crests.
     below = math.nextafter(7 / 6, 0)
     yield "near_single_ramp", (below, 1, 0, 1.5, 1, -10, 10, -3, 3, 1)
     yield "near_exact_too_long", (below, 1, 0, 1.5, 1, -10, 10, -0.0002, 3, 1)
@@ -656,12 +694,14 @@ def agree(case_path, result_path, general_path):
     that tests/common.py computes for the general solver. Away from a jump of the least time that is the same refusal,
     or two durations within the float bound of the enclosure. Next to a jump either solver may answer for a number a
     rounding error away, by its own rule (`nearby` here, `pjgeneral_nearby` there), or exactly, also with a refusal
-    where the target itself takes more than 7000 s. The two lists of motions differ: the general solver lists crests."""
+    where the target itself takes more than 7000 s. The two solvers list the same five kinds of motion. Their end
+    tolerances and their guesses of where to look differ, so one can answer exactly where the other answers for the
+    number next to the target: that is counted and is no failure."""
     inputs = {name: case for name, case in read_cases(case_path).items() if symmetric(case)}
     require(inputs, "no case has symmetric limits")
     mine = rowcheck.read_answers(result_path, read_cases(case_path), 8)
     theirs = rowcheck.read_answers(general_path, inputs, 8)
-    failures = same = rows_compared = near = 0
+    failures = same = rows_compared = near = split = 0
     for name, case in inputs.items():
         try:
             a, b = mine[name], theirs[name]
@@ -702,6 +742,7 @@ def agree(case_path, result_path, general_path):
                     pjgeneral_nearby(general, other, row)
                     kinds.append("nearby")
             near += "nearby" in kinds
+            split += "nearby" in kinds and "exact" in kinds
             if a[0] == b[0]:
                 rows_compared += 1
                 same += [float(x) for x in a[1:]] == [float(x) for x in b[1:]]
@@ -710,8 +751,8 @@ def agree(case_path, result_path, general_path):
             if failures <= 20:
                 print(f"FAIL {name}: {error}\n     {to_text(case)}")
     print(f"{len(inputs)} cases with symmetric limits: {rows_compared} rows compared with position_jerk_general, "
-          f"{same} of them word for word the same, {near} cases with an answer next to a jump of the least time; "
-          f"{failures} failures")
+          f"{same} of them word for word the same, {near} cases with an answer next to a jump of the least time, "
+          f"{split} of them with the other answer exact; {failures} failures")
     return failures
 
 
@@ -741,10 +782,10 @@ def against(case_path, result_path, ruckig_path, tolerance=1e-9):
     * a refusal as too long where Ruckig's trajectory keeps the limits, reaches the target and takes clearly less
       than 7000 s. A refusal counts as not compared only where Ruckig gives an error or 7000 s and more;
     * a Ruckig trajectory that keeps the limits, reaches the target and takes less time than the row, by more than
-      the tolerance: that would contradict the least time. One case is no failure and is counted by itself, the known
-      difference of the spec ("Near a jump of the least time"): the row takes the least time of the exact target, and
-      Ruckig's duration is the least time of a binary64 number within 2^-49 of the target, across a jump of the least
-      time at a motion that this solver's rule does not list (a crest);
+      the tolerance: that would contradict the least time. One case is no failure and is counted by itself: the row
+      takes the least time of the exact target, and Ruckig's duration is the least time of a binary64 number within
+      2^-49 of the target, across a jump of the least time. The spec ("Near a jump of the least time") allows the
+      short motion there under its clauses and does not ask for it: the exact answer is always right;
     * fewer than 95 % of the rows of the solver with a duration of Ruckig's within the tolerance. An error from
       Ruckig, a longer duration and a shorter one outside the limits or off the target all count as disagreeing: a
       single one is reported and is no failure of either by itself, but a comparison in which most rows disagree
@@ -824,7 +865,7 @@ def against(case_path, result_path, ruckig_path, tolerance=1e-9):
                 fail(name, f"Ruckig takes {duration!r} s within the limits, the row {time!r} s")
             else:
                 beside += 1
-                print(f"KNOWN DIFFERENCE {name}: Ruckig's {duration!r} s is the least time for {e!r}, a rounding error from "
+                print(f"EXACT BESIDE A JUMP {name}: Ruckig's {duration!r} s is the least time for {e!r}, a rounding error from "
                       f"the target; the row takes the least time for the target itself, {time!r} s")
         else:
             outside += 1
@@ -832,7 +873,7 @@ def against(case_path, result_path, ruckig_path, tolerance=1e-9):
     print(f"{len(inputs)} moderate cases: {close} durations within {tolerance:g} of Ruckig's, Ruckig longer in {slower} "
           f"(at most {largest[0]:.3g} of the duration, {largest[1]}), Ruckig shorter with a trajectory outside the "
           f"limits or off the target in {outside}, Ruckig shorter for a number a rounding error from the target, "
-          f"across a jump that this solver does not list, in {beside}, Ruckig gave an error in {refused}, {too_long} refused as too "
+          f"across a jump where the row is the exact answer, in {beside}, Ruckig gave an error in {refused}, {too_long} refused as too "
           f"long where Ruckig gives an error or 7000 s and more; {failures} failures")
     if close < AGREEING * compared or compared == 0:
         print(f"FAIL: {close} of {compared} compared durations agree, fewer than {AGREEING:.0%}: nothing was compared")
@@ -868,10 +909,16 @@ def selftest():
     near_small, far_small = (1.1051112289842822e-05,) + states, (1.1051112289842804e-05,) + states
     short_small = "ok 1 2.5928962665288945e-2 2.3963778848681234e-18 5.6155850861245958e-18 0 0"
     detour_small = "ok -1 2.8147076173720153e-2 3.0305448851538547e-2 0 6.9388939039072284e-18 0"
-    # A crest, which the rule does not list: the motion of 0.74 s ends at -0.0010056359072526297, and the next number
-    # above takes 1.2 s.
-    crest = (-0.0010056359072526295, 0.001476287841796875, -0.16796875, 0.04928779602050781, 0.369140625, -huge, huge, -huge, huge, 1)
+    # A crest: the motion of 0.74 s ends at -0.0010056359072526297, and the next number above takes 1.2 s. `crest` is
+    # that number and `far_crest` the twelfth above the end, where 2^-49 of the target is 8 of these steps.
+    states = (0.001476287841796875, -0.16796875, 0.04928779602050781, 0.369140625, -huge, huge, -huge, huge, 1)
+    crest, far_crest = (-0.0010056359072526295,) + states, (-0.0010056359072526271,) + states
     at_crest = "ok -1 1.8554687500000003e-1 3.69140625e-1 0 5.5511151231257827e-17 0"
+    # A crest with the peak held, under unequal limits: a_max = 1.5 is below the peak of 2 that the crest of these
+    # states would have. It ends at -3823/768 after 3.375 s; `held` is the next number above, `far_held` the twelfth.
+    states = (-3, 0, 0.5, 1, -10, 10, -3, 1.5, 1)
+    held, far_held = (-4.977864583333332,) + states, (-4.977864583333322,) + states
+    at_held = "ok 1 1.5 -7.5000003973642948e-1 8.7500003973643059e-1 0 0"
     # A single ramp from zero ends at 7/6 after 1 s. Below it the acceleration has to go under zero, and with a lower
     # limit of -0.0002 that takes more than 7000 s: for the next number below, the short motion and the refusal are
     # both right. For a number further below than a rounding error only the refusal is.
@@ -886,8 +933,10 @@ def selftest():
         (far, detour),
         (near_small, short_small),
         (far_small, detour_small),
+        (crest, at_crest),
         (crest, "ok 1 1.5895018143773337e-1 1.7742407397191476e-1 0 5.5511151231257827e-17 0"),
         (rest, "ok 1 7.9370052598409979e-1 7.9370052598409979e-1 0 0 0"),
+        (held, at_held),
         (slow_brake, "ok 1 1 0.5 0 1.5 7.75"),
         (small, "ok 1 7.8125e3 7.8125e3 0 0 0"),
         (there, "ok 1 0 0 0 0 0"),
@@ -901,7 +950,8 @@ def selftest():
         ("the short motion far beyond its end, where the target itself takes more than 7000 s", slow_far, ramp_alone),
         ("the short motion for a target 12 numbers beyond its end, more than a rounding error", far, short),
         ("the same on a small move under limits near 1e9", far_small, short_small),
-        ("the short motion beyond a crest", crest, at_crest),
+        ("the short motion for a target 12 numbers beyond a crest", far_crest, at_crest),
+        ("the short motion for a target 12 numbers beyond a held crest", far_held, at_held),
         ("the short motion where the positions are no larger than the move, told to be", near, short + " tiny"),
         ("stands still", rest, "ok 1 0 0 0 0 0"),
         ("stands still on a small move under limits near 1e9", small, "ok 1 0 0 0 0 0"),
@@ -934,7 +984,7 @@ def selftest():
     del NEARBY[:]
     for case, row in right:
         check_line(case, row.split())
-    assert NEARBY == [slow_below[0], near[0], near_small[0]], NEARBY
+    assert NEARBY == [slow_below[0], near[0], near_small[0], crest[0], held[0]], NEARBY
     for name, case, row in wrong:
         try:
             if row.endswith(" tiny"):   # |p0| + |pf| a thousandth of the move: no position is that small

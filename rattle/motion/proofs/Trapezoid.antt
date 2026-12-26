@@ -8,9 +8,9 @@ from RattleTriples.Tests use T
 from RattleSep.Proofs.Ieee.Bits use to_bits-lt, of_bits-fits
 from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
 from Rattle.position.specs use
-    Checked, Fastest, Inputs, Distance, Duration, Limits, Timing, Reaches, P_TOL, unit, l_lo, t_lo, t_hi
+    Between, change, unit, l_lo, t_hi, zero
 from Rattle.motion.specs use
-    value, mag, Size, Below, Zero, Holds, Held, AtRest, Moves, TrapezoidSolved, TrapezoidKeeps, Accelerates, Speeds,
+    value, mag, Size, Below, Zero, Holds, Held, AtRest, Moves, TrapezoidKeeps, Accelerates, Speeds,
     Scale, Holds-exact, Holds-target, over, a-limit, v-limit, v-target, a-target, p-target, p-start, initial,
     reached, full, still, accelerating, State3, advance, signed, flag, enter, length-of, Ends-v, Ends-p, Ends-p-under, Large, cutoff,
     six-jj, p0_of, pf_of, velocity_row, Phase, sign, Wellformed, Timely
@@ -30,20 +30,13 @@ from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕
 from native.Rat use total, ≤_antisymm, mul-pos, ≤_dec, leb→≤
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Proofs.Fractions use //_same
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
 from reals.Rational.Rat use ℚ, leb, abs, computes, nat, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond, false, true, false≢true
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌
-
--- From 2^-74 on, position misses less than a share of the distance. What it says of a smaller one is less than that
--- would be at 2^-74.
-share : (d : Float) (x : ℚ) → 1 // (2 ^ 74) ≼ val d → x ≺ P_TOL d → x ≺ nat 12 ⊠ unit ⊠ val d
-share d x large h = pick (≤_dec (1 // (2 ^ 74)) (val d)) h
-  where
-    pick : (test : (1 // (2 ^ 74) ≼ val d) ⊎ (val d ≺ 1 // (2 ^ 74))) → x ≺ (elim test as (λ _. ℚ) [ inl _ ↦ nat 12 ⊠ unit ⊠ val d | inr _ ↦ 1 // (2 ^ 74) ]) → x ≺ nat 12 ⊠ unit ⊠ val d
-    pick (inl _) h = h
-    pick (inr small) h = absurd (small large)
 
 cutoff-is : value cutoff ≡ 1 // (2 ^ 74)
 cutoff-is = //_same _ _ 1 (2 ^ 74) omega omega refl
@@ -52,9 +45,9 @@ lowest : val l_lo ≡ 4722366482869645 // (2 ^ 72)
 unfolding val computes
 lowest = refl
 
-lowest-time : val t_lo ≡ 4835703278458517 // (2 ^ 82)
+none-val : val zero ≡ Q0
 unfolding val computes
-lowest-time = refl
+none-val = refl
 
 zero-time : val (from_bits 0) ≡ Q0
 unfolding val computes
@@ -107,7 +100,7 @@ latest = refl
 
 pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control ≡ Position → AtRest i
     → (m : ℕ) (down : Bool) → Moves (p0_of i) (pf_of i) m down
-    → (t r k : Float) → TrapezoidSolved i m (Ok (some (t, r, k))) → Held t r k
+    → (t r k : Float) → Between (from_bits 0) (from_bits m) i.limits.v_max i.limits.a_max (Ok (t, r, k)) → Held t r k
     → Holds tr 5 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
         (to_bits i.target.v) (to_bits i.target.a) 4607182418800017408 0 (to_bits r) (to_bits t) (to_bits k) 0 0
     → m < 2 ^ 63 → Large m
@@ -116,14 +109,9 @@ pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control �
 safe i tr fit control rest m down moves t r k solved held hold unsigned large =
     let inputs = solved.0 in
     let d = from_bits m in
-    let choice = solved.2 in
-    let fast : Fastest d i.limits.v_max i.limits.a_max (t, r, k) =
-        elim choice [
-          | inl x ↦ x.1
-          | inr y ↦ absurd (never y.0)
-        ] in
-    let vmax = limit-of i.limits.v_max inputs.1 fit.6 in
-    let amax = limit-of i.limits.a_max inputs.2 fit.7 in
+    let fast = solved.1 in
+    let vmax = limit-of i.limits.v_max inputs.2 fit.6 in
+    let amax = limit-of i.limits.a_max inputs.3 fit.7 in
     let V = val i.limits.v_max in
     let A = val i.limits.a_max in
     let V0 : Q0 ≼ V = total V Q0 vmax.1 in
@@ -131,21 +119,21 @@ safe i tr fit control rest m down moves t r k solved held hold unsigned large =
     let K = val k in
     let R = val r in
     let T' = val t in
-    let k-is : value (to_bits k) ≡ K = word k (fast.0.2, held.2) in
-    let r-is : value (to_bits r) ≡ R = word r (fast.0.1, held.1) in
-    let t-is : value (to_bits t) ≡ T' = word t (fast.0.0, held.0) in
-    let K0 : Q0 ≼ K = fast.1.0 in
-    let KA : K ≼ A = fast.1.1 in
-    let KR : K ⊠ R ≼ (nat 1 ⊞ nat 10 ⊠ unit) ⊠ V = fast.1.2 in
-    let R0 : Q0 ≼ R = lin fast.2.2 (reify atom) unfold follows in tt in
+    let k-is : value (to_bits k) ≡ K = word k (fast.1.2, held.2) in
+    let r-is : value (to_bits r) ≡ R = word r (fast.1.1, held.1) in
+    let t-is : value (to_bits t) ≡ T' = word t (fast.1.0, held.0) in
+    let K0 : Q0 ≼ K = fast.2.0 in
+    let KA : K ≼ A = fast.2.1 in
+    let KR : K ⊠ R ≼ (nat 1 ⊞ nat 10 ⊠ unit) ⊠ V = lin (fast.2.2 & V0) (reify atom) unfold follows in tt in
+    let R0 : Q0 ≼ R = lin fast.3.2 (reify atom) unfold follows in tt in
     let M = T' ⊟ (2 // (2 ^ 0)) ⊠ R in
-    let M0 : Q0 ≼ M = lin fast.2.3 (reify atom) unfold follows in tt in
+    let M0 : Q0 ≼ M = lin fast.3.3 (reify atom) unfold follows in tt in
     -- the distance
     let small : m < 2 ^ 64 = moves.0 in
     let dfit : T (fits binary64 d) = of_bits-fits binary64 m in
     let D = value m in
-    let D-is : val d ≡ D = sym (word d (inputs.0.0, dfit)) ∙ ap value (word-bits m small) in
-    let D0 : Q0 ≼ D = lin (inputs.0.1 & D-is) (reify atom) unfold follows in tt in
+    let D-is : val d ≡ D = sym (word d (inputs.1, dfit)) ∙ ap value (word-bits m small) in
+    let D0 : Q0 ≼ D = nonneg m unsigned in
     let e = way down in
     let p0 = value (to_bits i.current.p) in
     let pf = value (to_bits i.target.p) in
@@ -279,13 +267,15 @@ safe i tr fit control rest m down moves t r k solved held hold unsigned large =
                  λ back. q (lin back (reify atom) unfold follows in tt)) in
             subst (λ y. Below y (six-jj tr ⊠ b)) (sym miss)
                 (subst (λ y. Below ((6 // (2 ^ 0)) ⊠ (e ⊠ x)) y) (sym (ap (λ z. z ⊠ b) jj)) sized') in
-    let close : abs x ≺ P_TOL d = fast.3.0 in
+    let whole-is : change (from_bits 0) d ≡ val d = whole d (lin (D0 & D-is) (reify atom) unfold follows in tt) in
+    let close : abs x ≼ nat 10 ⊠ unit ⊠ val d =
+        subst (λ y. abs (K ⊠ R ⊠ (T' ⊟ R) ⊟ y) ≼ nat 10 ⊠ unit ⊠ y) whole-is fast.4.0 in
     let dist : Ends-p tr (p-target i) Q0
             ⊎ Ends-p-under tr (p-target i) ((12 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)) =
         elim large [
           | inl none ↦
             let nothing : val d ≡ Q0 = D-is ∙ ap value none ∙ zero-word in
-            let stops : K ≡ Q0 = (fast.4 nothing).1 in
+            let stops : K ≡ Q0 = ap (λ p. val p.2) (fast.4.2 (whole-is ∙ nothing)) ∙ none-val in
             let gone : (6 // (2 ^ 0)) ⊠ (e ⊠ x) ≡ Q0 =
               (λ n. (6 // (2 ^ 0)) ⊠ (e ⊠ (stops n ⊠ R ⊠ (T' ⊟ R) ⊟ nothing n))) ∙ ring (reify atom) (unfold alike in tt) in
             let flat : six-jj tr ⊠ Q0 ≡ Q0 = ring (reify atom) (unfold alike in tt) in
@@ -294,7 +284,7 @@ safe i tr fit control rest m down moves t r k solved held hold unsigned large =
           | inr enough ↦
             let least : 1 // (2 ^ 74) ≼ val d =
               lin (mono cutoff m enough (unsigned) & cutoff-is & D-is) (reify atom) unfold follows in tt in
-            let b = share d (abs x) least close in
+            let b : abs x ≺ nat 12 ⊠ unit ⊠ val d = λ back. positive (lin (back & close & least) (reify atom) unfold follows in tt) in
             let gap : mag (p-target i ⊟ p-start i) ≡ val d =
                 ap mag (sym move) ∙ sym (abs-mag (e ⊠ D)) ∙ magnitude down D D0 ∙ sym D-is in
             let same : nat 12 ⊠ unit ⊠ val d ≡ (12 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i) =
@@ -311,28 +301,26 @@ safe i tr fit control rest m down moves t r k solved held hold unsigned large =
     let soon : Timely tr =
         timely tr (1 // 1) T' lengths j-one (lin tt (reify atom) unfold follows in tt)
             (length-is tr ∙ ap sum is ∙ ring (reify atom) (unfold alike in tt))
-            (lin (fast.2.1 & latest) (reify atom) unfold follows in tt) in
+            (lin (fast.3.1 & latest) (reify atom) unfold follows in tt) in
     -- the words are those of finite numbers, so `sample` and `duration` accept the trajectory
     let whole : Wellformed tr =
         built tr 5 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
             (to_bits i.target.v) (to_bits i.target.a) 4607182418800017408 0 (to_bits r) (to_bits t) (to_bits k) 0 0
             hold omega (flag-small down) moves.1 (still-finite (to_bits i.current.v) rest.0) zero-finite moves.2
             (still-finite (to_bits i.target.v) rest.1) (still-finite (to_bits i.target.a) rest.2) one-finite
-            zero-finite (good-finite r fast.0.1 held.1) (good-finite t fast.0.0 held.0)
-            (good-finite k fast.0.2 held.2) zero-finite zero-finite in
+            zero-finite (good-finite r fast.1.1 held.1) (good-finite t fast.1.0 held.0)
+            (good-finite k fast.1.2 held.2) zero-finite zero-finite in
     (widest, fastest', (limited, sped, ends-v, dist), scale, exact-is, targets, whole, soon)
   where
     words : {x : ℕ} → Zero x → x % (2 ^ 63) ≡ 0
     words h = h
 
-    never : Duration (from_bits 0) → ⊥
-    never h =
-        let none : val (from_bits 0) ≡ Q0 = zero-time in
-        let low = lowest-time in
-        positive (lin (h.1 & low & none) (reify atom) unfold follows in tt)
-      where
-        positive : 4835703278458517 // (2 ^ 82) ≼ Q0 → ⊥
-        positive back = lin back (reify atom) unfold follows in tt
+    whole : (d : Float) → Q0 ≼ val d → change (from_bits 0) d ≡ val d
+    whole d h =
+        ap (λ y. abs (val d ⊟ y)) zero-time ∙ ap abs (ring (reify atom) (unfold alike in tt)) ∙ O.abs_of_nonneg ℚ_algebra (val d) h
+
+    positive : 1 // (2 ^ 74) ≼ Q0 → ⊥
+    positive back = lin back (reify atom) unfold follows in tt
 
     flipped : (down : Bool) (f : ℕ) → f ≡ flag down
         → ((x : ℚ) → signed (RattleGenerated.Prelude.eqb f 1) x ≡ way down ⊠ x)

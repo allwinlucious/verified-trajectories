@@ -35,7 +35,7 @@ Held x = (x.1 ≤ 16384) × (x.2 ≤ 34) × (x.3 ≤ 36)
 
 -- The time j·t since the start, for the time of a cycle.
 abbrev pub Moment : Number → Type 0
-Moment x = (x.1 ≤ 2148) × (x.2 ≤ 34) × (x.3 ≤ 35)
+Moment x = (x.1 ≤ 2148) × (x.2 ≤ 34) × (x.3 ≤ 36)
 
 -- A number of the reference joint's state.
 abbrev pub Near : Number → Type 0
@@ -151,14 +151,21 @@ blended m s = mix (value m.weight) (at (low m) s (begins m)).0 (at (high m) s (b
 abbrev pub levelled : sample-Shared → ℚ → State3
 levelled m s = (at (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)) s (begins m)).0
 
--- Position control without a jerk limit: the speed does. In the walk it takes the place of the acceleration.
+-- The code of the rate of the phase that holds the length s. At a switch that is the phase which begins there, phases that
+-- take no time skipped, and after the last phase there is none.
+abbrev pub coded : List Phase → ℚ → ℕ
+coded [] s = 0
+coded (p ∷ ps) s = cond (leb p.0 s) (coded ps (s ⊟ p.0)) p.1
+
+-- Position control without a jerk limit: the speed does. In the walk it takes the place of the acceleration, which is that of
+-- the phase that begins where it jumps.
 abbrev pub lifted : ℚ → State3 × ℕ → State3
 lifted j x = (sign x.1 ⊠ j, j ⊠ x.0.0, (6 // (2 ^ 0)) ⊠ (j ⊠ x.0.1))
 
 abbrev pub sped : sample-Shared → ℚ → State3
 sped m s =
-    lifted (value m.j)
-      (at (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)) s (value m.rv, value m.j ⊠ value m.rp, Q0))
+    let ps = level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m) in
+    lifted (value m.j) ((at ps s (value m.rv, value m.j ⊠ value m.rp, Q0)).0, coded ps s)
 
 -- Velocity control without a jerk limit: one acceleration.
 abbrev pub pulled : sample-Shared → ℚ → State3
@@ -202,29 +209,27 @@ abbrev pub going : sample-Shared → ℚ → State3
 going m t =
     cond (leb (value m.t) t) (advance Q0 (value m.j ⊠ (t ⊟ value m.t)) (arrived m)) (own m (reference m (value m.j ⊠ t)))
 
--- The state at the start is the joint's own, except where the speed jumps: there it is that of the motion already.
+-- Without a jerk limit the acceleration may jump at the start. The word -0.0 of a0 says that the joint has none: there the
+-- acceleration of a motion that takes time is the motion's own from the time 0 on.
+abbrev pub jumps : sample-Shared → Bool
+jumps m = eqb m.a0 9223372036854775808
+
+abbrev pub jumping : sample-Shared → Bool
+jumping m = cond (leb (value m.t) Q0) false (jumps m)
+
+-- The state at the start is the joint's own, except where the speed jumps: there it is that of the motion already, and
+-- where the acceleration does: that one is the motion's.
+abbrev pub opened : sample-Shared → ℚ → State3 → State3
+opened m t x = cond (jumping m) ((going m t).0, x.1, x.2) x
+
 abbrev pub begun : sample-Shared → ℚ → State3
-begun m t = cond (eqb m.kind 4) (going m t) (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0)))
+begun m t = cond (eqb m.kind 4) (going m t) (opened m t (times-den m (scaled (value m.j) (value m.p0) (value m.v0) (value m.a0))))
 
 -- The exact state at the time t ≥ 0, in the units of the walk and times the denominator.
 abbrev pub exact : sample-Shared → ℚ → State3
 exact m t = cond (leb t Q0) (begun m t) (going m t)
 
 -- ---- What `sample` promises
-
-abbrev pub Four : (a b c d : ℕ) → Type 0
-Four a b c d = Finite a × Finite b × Finite c × Finite d
-
--- The numbers are such a motion: finite, with known kinds and rows, a rate and a denominator above 0, and a duration.
-abbrev pub Named : sample-Shared → Type 0
-Named m = (m.kind ≤ 4) × (m.down ≤ 1) × (m.h0 ≤ 5) × (m.kind ≡ 0 → m.l0 ≤ 5)
-
-abbrev pub Formed : sample-Shared → Type 0
-Formed m =
-    Named m
-    × Four m.p0 m.v0 m.a0 m.pf × Four m.vf m.af m.t m.j × Four m.weight m.l0 m.l1 m.l2 × Four m.l3 m.l4 m.h1 m.h2
-    × Four m.h3 m.h4 m.rp m.rv × Four m.ra m.rvf m.raf m.num × Finite m.den
-    × (Q0 ≺ value m.j) × (Q0 ≺ value m.den) × (Q0 ≼ value m.t)
 
 -- Phases that go on for the length s: none is negative, and together they last s.
 abbrev pub Onward : List Phase → Type 0
@@ -245,6 +250,22 @@ Rows-fill k m =
     cond (eqb k 0) (Fills (whole m) (low m) × Fills (whole m) (high m))
       (cond (eqb k 1) (Fills (whole m) (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)))
         (cond (eqb k 2) ((whole m ≼ value m.l0) ⊎ Fills (whole m) (level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m))) ⊤))
+
+abbrev pub Four : (a b c d : ℕ) → Type 0
+Four a b c d = Finite a × Finite b × Finite c × Finite d
+
+-- The numbers are such a motion: finite, with known kinds and rows, a rate and a denominator above 0, a duration, and
+-- rows without a phase of negative length.
+abbrev pub Named : sample-Shared → Type 0
+Named m = (m.kind ≤ 4) × (m.down ≤ 1) × (m.h0 ≤ 5) × (m.kind ≡ 0 → m.l0 ≤ 5)
+
+abbrev pub Formed : sample-Shared → Type 0
+Formed m =
+    Named m
+    × Four m.p0 m.v0 m.a0 m.pf × Four m.vf m.af m.t m.j × Four m.weight m.l0 m.l1 m.l2 × Four m.l3 m.l4 m.h1 m.h2
+    × Four m.h3 m.h4 m.rp m.rv × Four m.ra m.rvf m.raf m.num × Finite m.den
+    × (Q0 ≺ value m.j) × (Q0 ≺ value m.den) × (Q0 ≼ value m.t)
+    × Rows-fill m.kind m
 
 abbrev pub Spanned : sample-Shared → Type 0
 Spanned m = Rows-fill m.kind m × (value m.t ≼ 7000 // 1)

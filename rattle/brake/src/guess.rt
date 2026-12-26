@@ -113,11 +113,13 @@ fn finish(b: f64, q: Twice, j: f64, per: f64, end: Twice, d1: f64) -> (f64, f64,
 }
 
 /// For high speeds and for stops at the edge of the allowed duration: the first of a few neighbouring
-/// first ramps that ends within `NEAR_REST` of rest, or the one that ends nearest to it.
+/// first ramps that ends within `NEAR_REST` of rest, or the one that ends nearest to it. `work` gets a step for each one tried: at most 20.
 #[inline(never)]
 #[total]
-pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64) -> (f64, f64, f64)
+pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64, work: &mut u64) -> (f64, f64, f64)
     ensures exact { specs.plain3 result ≡ specs.careful_of (specs.plain b) (specs.plain2 q) (specs.plain v_max) (specs.plain a_max) (specs.plain j) }
+    ensures steps { work.new ≤ work.old + 20 }
+    ensures grows { work.old ≤ work.new }
 {
     let per = 1.0 / j;
     let x = ratio(v_max, a_max);
@@ -139,6 +141,7 @@ pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64) -> (f64, f64, f
             miss = worse;
             best = (d1, d2, d3);
         }
+        *work = work.saturating_add(1);
         if worse <= NEAR_REST {
             return best;
         }
@@ -151,6 +154,7 @@ pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64) -> (f64, f64, f
     d1 = start;
     for _ in 0..LONGER {
         d1 = d1 + d1 * HALF_STEP;
+        *work = work.saturating_add(1);
         let gain = j * d1;
         let (p, low) = two_sum(b, gain);
         if (p - a_max) + (low + j.mul_add(d1, -gain)) > 0.0 {

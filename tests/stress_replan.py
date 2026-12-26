@@ -42,7 +42,7 @@ import stress_library as model
 from common import ETA, cmp, compare_position_state_time, position_state_tolerances
 
 INF, KEPT = math.inf, model.motion._KEPT
-NAMES = ("velocity", "velocity_state", "position_state", "position_jerk_general", "position_jerk_state", "position", "scurve")
+NAMES = ("velocity", "velocity_state", "position_state", "position_jerk_general", "position_jerk", "position", "scurve")
 SAVED = 1 + Q(1, 2**10)  # a nearby answer has to be quicker by this
 
 
@@ -429,7 +429,7 @@ REVIEW = ("position", 0., 0., 0., 1., 0., 0., 1., 1., INF)  # 2 s; at 1 s it is 
 
 def review_mistakes(library):
     """The examples of the two reviews. 1000 cycles of 1 ms were commanded, and 2 ms, 1500 cycles or another motion are passed; or
-    v_max is lowered from 1 to 0.6 m/s after 500 cycles, or to a value that motion_plan refuses."""
+    v_max is lowered from 1 to 0.6 m/s after 500 cycles, to 0.3, below the speed, or to a value that motion_plan refuses."""
     _, raw, _ = library.plan(REVIEW)
     state = library.sample(raw, 1000*.001)[1]
     model.require(state[:2] == (.5, 1.), f"the example is at {state}")
@@ -441,7 +441,7 @@ def review_mistakes(library):
     model.require(mistaken(library, short, other, 2000, .001, REVIEW, state) == 0, "kept another motion")
     model.require(mistaken(library, REVIEW, other, 2000, .001, REVIEW, state, short) == 0, "kept another motion")
     state = library.sample(raw, 500*.001)[1]
-    for v_max, code in ((.6, 0), (.3, 1), (-1., 1)):
+    for v_max, code in ((.6, 0), (.3, 0), (-1., 1)):
         slower = (*REVIEW[:7], v_max, *REVIEW[8:])
         model.require(mistaken(library, REVIEW, raw, 500, .001, slower, state) == code, f"v_max {v_max} is ignored")
 

@@ -3,13 +3,12 @@ use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
-from Rattle.position.specs use Inputs, minimum, zero, t_hi
-from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, ε, cancel, distance, limit, relative, t-hi-val,
-    zero-val
+from Rattle.position.specs use Limit, Limits, Timing, Finite, minimum, t_hi, zero
+from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, ε, shared, cancel, limit, relative, t-hi-val, zero-val
 from Rattle.position.crate.proofs.Algebra use min-left, min-right, rel-times, square-mono
-from Rattle.position.crate.proofs.Fast use Fitted, Triangle, cruise-time, tiny-half, tiny-tight, tiny-time,
-    triangle-time, trapezoid-time, short-tau, twice
-from Rattle.position.crate.proofs.Profiles use cruise, cutoff, cutoff-val, speed-quotient-rel, tau-bounds, tau-rel
+from Rattle.position.crate.proofs.Fast use Fitted, Reached, Short, Triangle, cruise-time, trapezoid-profile,
+    trapezoid-time, travel, triangle-profile, triangle-time, twice
+from Rattle.position.crate.proofs.Profiles use cruise, tau-bounds, tau-rel, tau-round
 from Rattle.position.crate.proofs.Times use Estimate, Close, Regime, longest, ratios, triangular, trapezoidal
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
 from native.Rat use ≤_dec
@@ -19,112 +18,134 @@ use reals.Solver.Order as O
 from std.Logic use inl, inr
 from std.Path use ap, ◌∙◌, ◌≡◌
 
-mod _ (d v a : Float) (I : Inputs d v a) where
-  -- Below the cutoff D/v is always smaller than v/a.
-  small-estimate : (t : Float) → val d < val cutoff → 𝟘 ≤ val t
-      → Rel (nat 28 * ε) (val d / val a) (val t * val t * (1 // 4))
-      → Estimate d v a t
-  small-estimate t small time error =
-      let V = limit v I.1 in
-      let g = ratios d v a I in
-      let x = val d / val v in
-      let y = val v / val a in
-      let upper : x ≤ 1 // (2 ^ 50) = O.mul_cancel ℚ_algebra _ _ (val v)
-          (lin V.1 (reify atom) unfold follows in tt)
-          (lin (V.1 & g.2 & small & cutoff-val) (reify atom) unfold follows in tt) in
-      let lower = (tau-bounds v a V (limit a I.2)).0 in
-      (time, λ w regime. triangular x y w _ g.0 g.1 regime
-          (lin (upper & lower) (reify atom) unfold follows in tt)
-          (lin (g.4 & error.0) (reify atom) unfold follows in tt,
-           lin (g.4 & error.1) (reify atom) unfold follows in tt))
+triangle-estimate : (D : ℚ) (v a r : Float) → 𝟘 ≤ D → Limit v → Limit a → Triangle D a r → Short D v a
+    → (t : Float) → val t ≡ nat 2 * val r → Estimate D v a t
+triangle-estimate D v a r D0 lv la H order t time =
+    let A = limit a la in
+    let g = ratios D v a D0 lv la in
+    let x = D / val v in
+    let y = val v / val a in
+    let a0 : 𝟘 < val a = lin A.1 (reify atom) unfold follows in tt in
+    let exact : x * y * val a ≡ D =
+        lin (multiple (val a) g.4 & cancel D (val a) a0) (reify atom) unfold follows in tt in
+    (lin (time & H.nonnegative) (reify atom) unfold follows in tt,
+     λ w regime. triangular x y w _ g.0 g.1 regime order
+        (rw time (
+          O.mul_cancel ℚ_algebra _ _ (val a) a0
+            (lin (exact & H.distance-error.0 & D0) (reify atom) unfold follows in tt),
+          O.mul_cancel ℚ_algebra _ _ (val a) a0
+            (lin (exact & H.distance-error.1 & D0) (reify atom) unfold follows in tt))))
 
-  pub zero-estimate : val d ≡ 𝟘 → Estimate d v a zero
-  zero-estimate eq =
-      let q = multiple (inv (val a)) eq in
-      small-estimate zero (lin (eq & cutoff-val) (reify atom) unfold follows in tt)
-          (lin zero-val (reify atom) unfold follows in tt)
-          (rw zero-val (lin q (reify atom) unfold follows in tt, lin q (reify atom) unfold follows in tt))
+trapezoid-estimate : (D : ℚ) (d v a t : Float) → Limit v → Limit a → Fitted D d v a
+    → val (cruise v a) ≤ val (cruise d v)
+    → val t ≡ minimum (val (cruise-time d v a)) (val t_hi) → Estimate D v a t
+trapezoid-estimate D d v a t lv la F branch eq =
+    let V = limit v lv in
+    let A = limit a la in
+    let g = ratios D v a F.nonnegative lv la in
+    let x = D / val v in
+    let y = val v / val a in
+    let s = (travel D d v a F V).1 in
+    let r = tau-rel v a V A in
+    let raw = trapezoid-time D d v a lv la F in
+    let e = relative _ _ raw (lin (s.0 & g.0 & r.0 & (tau-bounds v a V A).0) (reify atom) unfold follows in tt) in
+    let pos : 𝟘 ≤ x + y = lin (g.0 & g.1) (reify atom) unfold follows in tt in
+    let error : Rel (nat 5 * ε) (x + y) (val (cruise-time d v a)) =
+        (lin (e.0 & s.0 & r.0 & pos & g.0 & g.1) (reify atom) unfold follows in tt,
+         lin (e.1 & s.1 & r.1 & pos & g.0 & g.1) (reify atom) unfold follows in tt) in
+    let squared = rel-times (nat 5 * ε) (nat 5 * ε) (nat 11 * ε) _ _ _ _
+        (unfold computes in (tt, tt, tt, tt, tt)) pos pos error error in
+    let R = val (cruise-time d v a) in
+    let H = nat 7000 in
+    let value : val t ≡ minimum R H = eq ∙ ap (minimum R) t-hi-val in
+    let H0 : 𝟘 ≤ H = unfold computes in tt in
+    let R0 : 𝟘 ≤ R = lin raw.1 (reify atom) unfold follows in tt in
+    let close : (w : ℚ) → Regime x y w → Close w R = λ w regime. trapezoidal x y w _ g.0 g.1 regime
+        (lin (r.0 & r.1 & branch & s.0 & s.1 & g.0 & g.1) (reify atom) unfold follows in tt) squared in
+    elim (≤_dec R H) [
+      | inl under ↦
+          let is : val t ≡ R = value ∙ min-left R H under in
+          (lin (is & R0) (reify atom) unfold follows in tt,
+           λ w regime. rw is (close w regime))
+      | inr over ↦
+          let is : val t ≡ H = value ∙ min-right R H over in
+          (lin (is & H0) (reify atom) unfold follows in tt,
+           λ w regime.
+             let c = close w regime in
+             let most = longest D d v a lv la F w regime in
+             let sq = square-mono H R H0 (lin over (reify atom) unfold follows in tt) in
+             let w0 : 𝟘 ≤ w = elim regime [
+               | inl (_, is_w) ↦ let p : 𝟘 ≤ x * y = lin (g.0 ✕ g.1) (reify atom) unfold follows in tt in
+                   lin (is_w & p) (reify atom) unfold follows in tt
+               | inr (_, is_w) ↦ let p : 𝟘 ≤ (x + y) * (x + y) = lin (pos ✕ pos) (reify atom) unfold follows in tt in
+                   lin (is_w & p) (reify atom) unfold follows in tt
+             ] in
+             let small : 𝟘 ≤ nat 30 * ε = unfold computes in tt in
+             rw is (lin (most & small ✕ w0) (reify atom) unfold follows in tt,
+                    lin (sq & c.1) (reify atom) unfold follows in tt))
+    ]
 
-  pub tiny-estimate : T (F.fits binary64 d) → ¬ (val d ≡ 𝟘)
-      → val d < val cutoff → Estimate d v a (twice (tiny-half d a))
-  tiny-estimate fit nz small =
-      let D = distance d I.0 in
-      let one : Bound d 𝟘 𝟙 = (D.0, D.1, lin (small & cutoff-val) (reify atom) unfold follows in tt) in
-      let A = limit a I.2 in
-      small-estimate _ small (tiny-time d a one A).1 (tiny-tight d a one A fit nz)
+-- What a returned profile keeps.
+pub record Shape (D : ℚ) (v a t r : Float) : Type 0 where
+    pub finite : Finite (t, r, a)
+    pub limits : Limits v a (t, r, a)
+    pub timing : Timing (t, r, a)
+    pub reached : Reached D t r a
+    pub estimate : Estimate D v a t
 
-  pub triangle-estimate : (r : Float) → Fitted d v a → Triangle d a r
-      → val (cruise d v) ≤ val (cruise v a) → Estimate d v a (twice r)
-  triangle-estimate r F H branch =
-      let D = distance d I.0 in
-      let V = limit v I.1 in
-      let A = limit a I.2 in
-      let g = ratios d v a I in
-      let x = val d / val v in
-      let y = val v / val a in
-      let DB : Bound d 𝟘 (nat (2 ^ 43)) = (D.0, D.1, F.upper) in
-      let a0 : 𝟘 < val a = lin A.1 (reify atom) unfold follows in tt in
-      let exact : x * y * val a ≡ val d =
-          lin (multiple (val a) g.4 & cancel (val d) (val a) a0) (reify atom) unfold follows in tt in
-      let time = (triangle-time d a r H).1 in
-      let s = speed-quotient-rel d v DB V F.lower in
-      let q = tau-rel v a V A in
-      (lin (time & H.nonnegative) (reify atom) unfold follows in tt,
-       λ w regime. triangular x y w _ g.0 g.1 regime
-          (lin (s.0 & branch & q.1) (reify atom) unfold follows in tt)
-          (rw time (
-            O.mul_cancel ℚ_algebra _ _ (val a) a0
-              (lin (exact & H.distance-error.0 & D.1) (reify atom) unfold follows in tt),
-            O.mul_cancel ℚ_algebra _ _ (val a) a0
-              (lin (exact & H.distance-error.1 & D.1) (reify atom) unfold follows in tt))))
+pub triangle-shape : (D : ℚ) (v a r : Float) → 𝟘 ≤ D → Limit v → Limit a → Triangle D a r → Short D v a
+    → Shape D v a (twice r) r
+triangle-shape D v a r D0 lv la H order =
+    let P = triangle-profile D v a r D0 lv la H order in
+    let time = triangle-time D a r H in
+    record {
+      finite = (time.0.0, H.good.0, la.0);
+      limits = P.0;
+      timing = P.1;
+      reached = P.2;
+      estimate = triangle-estimate D v a r D0 lv la H order _ time.1;
+    }
 
-  pub trapezoid-estimate : (t : Float) → Fitted d v a
-      → val (cruise v a) ≤ val (cruise d v)
-      → val t ≡ minimum (val (cruise-time d v a)) (val t_hi) → Estimate d v a t
-  trapezoid-estimate t F branch eq =
-      let D = distance d I.0 in
-      let V = limit v I.1 in
-      let A = limit a I.2 in
-      let g = ratios d v a I in
-      let x = val d / val v in
-      let y = val v / val a in
-      let DB : Bound d 𝟘 (nat (2 ^ 43)) = (D.0, D.1, F.upper) in
-      let s = speed-quotient-rel d v DB V F.lower in
-      let r = tau-rel v a V A in
-      let raw = trapezoid-time d v a I F in
-      let e = relative _ _ raw (lin (s.0 & g.0 & r.0 & (tau-bounds v a V A).0) (reify atom) unfold follows in tt) in
-      let pos : 𝟘 ≤ x + y = lin (g.0 & g.1) (reify atom) unfold follows in tt in
-      let error : Rel (nat 5 * ε) (x + y) (val (cruise-time d v a)) =
-          (lin (e.0 & s.0 & r.0 & pos) (reify atom) unfold follows in tt,
-           lin (e.1 & s.1 & r.1 & pos) (reify atom) unfold follows in tt) in
-      let squared = rel-times (nat 5 * ε) (nat 5 * ε) (nat 11 * ε) _ _ _ _
-          (unfold computes in (tt, tt, tt, tt, tt)) pos pos error error in
-      let R = val (cruise-time d v a) in
-      let H = nat 7000 in
-      let value : val t ≡ minimum R H = eq ∙ ap (minimum R) t-hi-val in
-      let H0 : 𝟘 ≤ H = unfold computes in tt in
-      let R0 : 𝟘 ≤ R = lin raw.1 (reify atom) unfold follows in tt in
-      let close : (w : ℚ) → Regime x y w → Close w R = λ w regime. trapezoidal x y w _ g.0 g.1 regime
-          (lin (r.0 & branch & s.1) (reify atom) unfold follows in tt) squared in
-      elim (≤_dec R H) [
-        | inl under ↦
-            let is : val t ≡ R = value ∙ min-left R H under in
-            (lin (is & R0) (reify atom) unfold follows in tt,
-             λ w regime. rw is (close w regime))
-        | inr over ↦
-            let is : val t ≡ H = value ∙ min-right R H over in
-            (lin (is & H0) (reify atom) unfold follows in tt,
-             λ w regime.
-               let c = close w regime in
-               let most = longest d v a I F w regime in
-               let sq = square-mono H R H0 (lin over (reify atom) unfold follows in tt) in
-               let w0 : 𝟘 ≤ w = elim regime [
-                 | inl (_, is_w) ↦ let p : 𝟘 ≤ x * y = lin (g.0 ✕ g.1) (reify atom) unfold follows in tt in
-                     lin (is_w & p) (reify atom) unfold follows in tt
-                 | inr (_, is_w) ↦ let p : 𝟘 ≤ (x + y) * (x + y) = lin (pos ✕ pos) (reify atom) unfold follows in tt in
-                     lin (is_w & p) (reify atom) unfold follows in tt
-               ] in
-               let small : 𝟘 ≤ nat 30 * ε = unfold computes in tt in
-               rw is (lin (most & small ✕ w0) (reify atom) unfold follows in tt,
-                      lin (sq & c.1) (reify atom) unfold follows in tt))
-      ]
+-- The travel time and the acceleration time, compared as the code compares them.
+pub short : (D : ℚ) (d v a : Float) → Limit v → Limit a → Fitted D d v a → val (cruise d v) ≤ val (cruise v a)
+    → Short D v a
+short D d v a lv la F branch =
+    let V = limit v lv in
+    let y0 = (tau-round v a V (limit a la)).1 in
+    let g = ratios D v a F.nonnegative lv la in
+    lin ((travel D d v a F V).1.0 & branch & (tau-rel v a V (limit a la)).1 & g.1) (reify atom) unfold follows in tt
+
+pub trapezoid-shape : (D : ℚ) (d v a t : Float) → Limit v → Limit a → Fitted D d v a
+    → val (cruise v a) ≤ val (cruise d v)
+    → IsFinite t × (val t ≡ minimum (val (cruise-time d v a)) (val t_hi))
+    → Shape D v a t (cruise v a)
+trapezoid-shape D d v a t lv la F order claim =
+    let P = trapezoid-profile D d v a t lv la F order claim.0 claim.1 in
+    record {
+      finite = (claim.0, (tau-round v a (limit v lv) (limit a la)).0, la.0);
+      limits = P.0;
+      timing = P.1;
+      reached = P.2;
+      estimate = trapezoid-estimate D d v a t lv la F order claim.1;
+    }
+
+zero-fits : T (F.fits binary64 zero)
+unfolding F.fits
+zero-fits = tt
+
+-- Over no distance.
+pub still : (D : ℚ) (v a : Float) → D ≡ 𝟘 → Limit v → Limit a → Estimate D v a zero
+still D v a none lv la =
+    let z = zero-val in
+    let g = ratios D v a (lin none (reify atom) unfold follows in tt) lv la in
+    let H : Triangle D a zero = record {
+      good = (tt, zero-fits);
+      nonnegative = lin z (reify atom) unfold follows in tt;
+      ramp-bound = lin z (reify atom) unfold follows in tt;
+      distance-error =
+        let flat : val a * val zero * val zero ≡ 𝟘 = lin (multiple (val a * val zero) z) (reify atom) unfold follows in tt in
+        (lin (flat & none) (reify atom) unfold follows in tt, lin (flat & none) (reify atom) unfold follows in tt);
+    } in
+    triangle-estimate D v a zero (lin none (reify atom) unfold follows in tt) lv la H
+      (lin (multiple (inv (val v)) none & g.1) (reify atom) unfold follows in tt) zero
+      (lin z (reify atom) unfold follows in tt)

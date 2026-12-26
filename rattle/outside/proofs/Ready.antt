@@ -1,0 +1,318 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ready ⦃this_target : ThisTarget⦄ where
+
+-- What `Out` says of the request that the way back answers: its limits are numbers, and one of the two that it brings back is passed.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use
+    Bool, Some, cond, eqb, false, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌||◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use
+    value, extended, extended-at, frozen, frozen-at, infinity, served, special, usual, zero?, Finite, Limit, Within, Near, Relaxed, Settled, Speeding, Unless-infinite
+from Rattle.motion.specs.Raise use TOP
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Kinds use none-of, one-of, usual-limit
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Reason use First, Holds, HoldsFor, HoldsAt, HoldsOpen, Escapes, Unfrozen, number, unlimited
+from Rattle.motion.types use
+    input-Control, input-Input, Position, Velocity, reason-Rule,
+    CurrentPastSpeed, CurrentPastAcceleration, NoStop, SpeedLimit, AccelerationLimit, JerkLimit, CurrentVelocity, CurrentAcceleration
+from Rattle.motion.specs.Lemmas.Words use either, negated, nonneg
+from Rattle.outside.crate.proofs.Words use weak
+from Rattle.outside.specs use Out, Ready, ReadyAt, Single, Limits, capped, past, starts-past, steered, stood, speed-word, acceleration-word, v-word, a-word, j-word
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from reals.Rational.Rat use neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- One limit
+
+-- A limit that is served is a number if it is neither zero nor infinite.
+number-of : (l : ℕ) → served l ≡ true → zero? l ≡ false → eqb l infinity ≡ false → Limit l
+number-of l s z e =
+    usual-limit l (elim (one-of (special l) (usual l) s) [
+      | inl h ↦ absurd (elim (one-of (eqb l infinity) (zero? l) h) [
+          | inl i ↦ false≢true (sym e ∙ i)
+          | inr n ↦ false≢true (sym z ∙ n)
+        ])
+      | inr h ↦ h
+    ])
+
+top-limit : Limit TOP
+top-limit = (lin tt (reify atom) unfold follows in tt, λ back. lin back (reify atom) unfold follows in tt)
+
+capped-limit : (a : Float) → served (to_bits a) ≡ true → zero? (to_bits a) ≡ false → Limit (to_bits (capped a))
+capped-limit a s z = elim (which (eqb (to_bits a) infinity)) [
+    | inl e ↦ subst (λ b. Limit (to_bits (cond b (from_bits TOP) a))) (sym e) (subst Limit (sym (word-bits TOP omega)) top-limit)
+    | inr e ↦ subst (λ b. Limit (to_bits (cond b (from_bits TOP) a))) (sym e) (number-of (to_bits a) s z e)
+  ]
+
+pub within-of : (x l : ℕ) → x < 2 ^ 64 → Finite x → Limit l → value (x % 2 ^ 63) ≼ value l → Within x l
+within-of x l word fin hl h =
+    let l0 = weak (limit-pos l hl) in
+    elim (either (2 ^ 63) x) [
+      | inl up ↦
+        let rest : x % 2 ^ 63 ≡ x - 2 ^ 63 = omega in
+        let back : (x - 2 ^ 63) + 2 ^ 63 ≡ x = omega in
+        let is : value x ≡ qneg (value (x % 2 ^ 63)) =
+          ap value (sym back) ∙ negated (x - 2 ^ 63) omega ∙ ap (λ n. qneg (value n)) (sym rest) in
+        let up0 = nonneg (x % 2 ^ 63) omega in
+        (lin (is & h) (reify atom) unfold follows in tt, lin (is & up0 & l0) (reify atom) unfold follows in tt, fin, limit-finite l hl)
+      | inr low63 ↦
+        let rest : x % 2 ^ 63 ≡ x = omega in
+        let is : value x ≡ value (x % 2 ^ 63) = ap value (sym rest) in
+        let up0 = nonneg (x % 2 ^ 63) omega in
+        (lin (is & up0 & l0) (reify atom) unfold follows in tt, lin (is & h) (reify atom) unfold follows in tt, fin, limit-finite l hl)
+    ]
+
+-- ---- The rule that is broken
+
+-- What the rules ask, with an infinite or a zero limit and without.
+abbrev Asks : Bool → input-Control → Bool → input-Input → reason-Rule → Type 0
+Asks true c u i r = HoldsOpen c u i r
+Asks false c u i r = HoldsAt c u i r
+
+abbrev Broken : Bool → input-Control → Bool → input-Input → Type 0
+Broken e c u i =
+    (¬ (Asks e c u i CurrentPastSpeed)) ⊎ ((¬ (Asks e c u i CurrentPastAcceleration)) ⊎ (¬ (Asks e c u i NoStop)))
+
+past-rule : (r : reason-Rule) → starts-past r ≡ true → (r ≡ CurrentPastSpeed) ⊎ ((r ≡ CurrentPastAcceleration) ⊎ (r ≡ NoStop))
+past-rule CurrentPastSpeed e = inl refl
+past-rule CurrentPastAcceleration e = inr (inl refl)
+past-rule NoStop e = inr (inr refl)
+past-rule _ e = absurd (false≢true e)
+
+-- The limits that are read are served, and the numbers are finite.
+abbrev Given : input-Control → Bool → input-Input → Type 0
+Given c u i =
+    (c ≡ Position → served (v-word i) ≡ true) × (served (a-word i) ≡ true) × (served (j-word i) ≡ true)
+    × Finite (speed-word i) × (u ≡ false → Finite (acceleration-word i))
+
+given-of : (i : input-Input) → Out i → Given i.control (unlimited i) i
+given-of i (r, past, (before, _)) =
+    (speed i.control refl (rule SpeedLimit omega), rule AccelerationLimit omega, rule JerkLimit omega, finite (extended i) (rule CurrentVelocity omega)
+    , rate (extended i) (unlimited i) refl (rule CurrentAcceleration omega))
+  where
+    late : 17 ≤ number r
+    late = elim (past-rule r past) [
+        | inl e ↦ subst (λ r. 17 ≤ number r) (sym e) omega
+        | inr q ↦ elim q [
+            | inl e ↦ subst (λ r. 17 ≤ number r) (sym e) omega
+            | inr e ↦ subst (λ r. 17 ≤ number r) (sym e) omega
+          ]
+      ]
+    rule : (s : reason-Rule) → number s < 17 → Holds i s
+    rule s small = before s (omega only (small, late))
+    speed : (c : input-Control) → i.control ≡ c → HoldsFor (extended i) i SpeedLimit → i.control ≡ Position → served (v-word i) ≡ true
+    speed c is h at = subst (λ c. elim c [ Position ↦ served (v-word i) ≡ true | Velocity ↦ ⊤ ]) at h
+    finite : (e : Bool) → HoldsFor e i CurrentVelocity → Finite (speed-word i)
+    finite true h = h
+    finite false h = h
+    rate : (e u : Bool) → unlimited i ≡ u → HoldsFor e i CurrentAcceleration → unlimited i ≡ false → Finite (acceleration-word i)
+    rate true u is h no' = subst (λ u. cond u ⊤ (Finite (acceleration-word i))) no' h
+    rate false u is h no' = subst (λ u. cond u ⊤ (Finite (acceleration-word i))) no' h
+
+broken-of : (i : input-Input) → Out i → Broken (extended i) i.control (unlimited i) i
+broken-of i (r, past, (_, bad)) = elim (past-rule r past) [
+    | inl e ↦ inl (go (extended i) CurrentPastSpeed refl (subst (λ r. ¬ (Holds i r)) e bad))
+    | inr q ↦ elim q [
+        | inl e ↦ inr (inl (go-a (extended i) (subst (λ r. ¬ (Holds i r)) e bad)))
+        | inr e ↦ inr (inr (go-s (extended i) (subst (λ r. ¬ (Holds i r)) e bad)))
+      ]
+  ]
+  where
+    go : (e : Bool) (r : reason-Rule) → r ≡ CurrentPastSpeed → ¬ (HoldsFor e i CurrentPastSpeed) → ¬ (Asks e i.control (unlimited i) i CurrentPastSpeed)
+    go true r is h = h
+    go false r is h = h
+    go-a : (e : Bool) → ¬ (HoldsFor e i CurrentPastAcceleration) → ¬ (Asks e i.control (unlimited i) i CurrentPastAcceleration)
+    go-a true h = h
+    go-a false h = h
+    go-s : (e : Bool) → ¬ (HoldsFor e i NoStop) → ¬ (Asks e i.control (unlimited i) i NoStop)
+    go-s true h = h
+    go-s false h = h
+
+idle : (i : input-Input) (P : Type 0) → frozen i ≡ true → Unfrozen i P
+idle i P e = subst (λ b. cond b ⊤ P) (sym e) tt
+
+asked : (i : input-Input) (P : Type 0) → frozen i ≡ false → P → Unfrozen i P
+asked i P e h = subst (λ b. cond b ⊤ P) (sym e) h
+
+-- What `Speeding` asks of a limit that is not infinite.
+abbrev Capped : input-Input → Type 0
+Capped i =
+    (cap : ℕ) × Relaxed (speed-word i) (v-word i) cap
+    × ((Limit (j-word i) × Settled (speed-word i) (acceleration-word i) (v-word i) (j-word i) cap infinity) ⊎ ((¬ (Limit (j-word i))) × (infinity ≡ cap)))
+
+-- Under a zero limit no start is outside.
+thawed : (e : Bool) (c : input-Control) (u : Bool) (i : input-Input) → extended-at c (v-word i) (a-word i) (j-word i) ≡ e → Given c u i
+    → Broken e c u i → frozen i ≡ false ⊎ (e ≡ false)
+thawed false c u i is g b = inr refl
+thawed true c u i is g b = elim (which (frozen i)) [
+    | inr off ↦ inl off
+    | inl on' ↦ absurd (elim b [
+        | inl h ↦ h (idle i _ on')
+        | inr q ↦ elim q [
+            | inl h ↦ h (idle i _ on')
+            | inr h ↦ h (idle i _ on')
+          ]
+      ])
+  ]
+
+-- None of the limits that are read is zero, and without an infinite one that `extended` counts the others are numbers.
+abbrev Free : input-Control → Bool → input-Input → Type 0
+Free c e i =
+    (c ≡ Position → zero? (v-word i) ≡ false) × (zero? (a-word i) ≡ false) × (zero? (j-word i) ≡ false)
+    × (e ≡ false → (c ≡ Position → eqb (v-word i) infinity ≡ false) × (eqb (a-word i) infinity ≡ false))
+
+and-off : (a b : Bool) → (a && b) ≡ false → b ≡ true → a ≡ false
+and-off true b e t = absurd (false≢true (sym e ∙ t))
+and-off false b e t = refl
+
+and-on : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+and-on a b x y = ap (λ a. a && b) x ∙ y
+
+abbrev is-velocity : input-Control → Bool
+is-velocity Velocity = true
+is-velocity Position = false
+
+not-placed : {A : Type 0} → Velocity ≡ Position → A
+not-placed e = absurd (false≢true (ap is-velocity (sym e)))
+
+free-of : (e : Bool) (c : input-Control) (u : Bool) (i : input-Input) → extended-at c (v-word i) (a-word i) (j-word i) ≡ e → Given c u i
+    → frozen-at c (v-word i) (a-word i) (j-word i) ≡ false ⊎ (e ≡ false) → Free c e i
+free-of e Position u i is g (inl off') =
+    let n = none-of _ _ off' in
+    let m = none-of _ _ n.1 in
+    ((λ _. n.0), m.0, m.1, λ off.
+      let all = and-on _ _ (g.0 refl) (and-on _ _ g.1 g.2) in
+      let s = none-of _ _ (and-off _ _ (is ∙ off) all) in
+      ((λ _. (none-of _ _ s.0).0), (none-of _ _ (none-of _ _ s.1).0).0))
+free-of e Velocity u i is g (inl off') =
+    let m = none-of _ _ off' in
+    (not-placed, m.0, m.1, λ off.
+      let s = none-of _ _ (and-off _ _ (is ∙ off) (and-on _ _ g.1 g.2)) in
+      (not-placed, (none-of _ _ s.0).0))
+free-of e Position u i is g (inr off) =
+    let all = and-on _ _ (g.0 refl) (and-on _ _ g.1 g.2) in
+    let s = none-of _ _ (and-off _ _ (is ∙ off) all) in
+    let v = none-of _ _ s.0 in
+    let q = none-of _ _ s.1 in
+    let a = none-of _ _ q.0 in
+    ((λ _. v.1), a.1, q.1, λ _. ((λ _. v.0), a.0))
+free-of e Velocity u i is g (inr off) =
+    let s = none-of _ _ (and-off _ _ (is ∙ off) (and-on _ _ g.1 g.2)) in
+    let a = none-of _ _ s.0 in
+    (not-placed, a.1, s.1, λ _. (not-placed, a.0))
+
+-- What is past its limit: the speed, the acceleration, or neither alone.
+abbrev Struck : input-Control → Bool → input-Input → Type 0
+Struck c u i =
+    ((c ≡ Position) × (eqb (v-word i) infinity ≡ false) × past (speed-word i) (v-word i))
+    ⊎ (((u ≡ false) × (eqb (a-word i) infinity ≡ false) × past (acceleration-word i) (a-word i))
+       ⊎ ((c ≡ Position) × (u ≡ false) × (eqb (v-word i) infinity ≡ false)))
+
+abbrev Sized : input-Input → Type 0
+Sized i = (speed-word i < 2 ^ 64) × (acceleration-word i < 2 ^ 64)
+
+speed-past : (i : input-Input) → Sized i → Limit (v-word i) → Finite (speed-word i) → ¬ (Near (speed-word i) (v-word i)) → past (speed-word i) (v-word i)
+speed-past i w lim fin far back = far (inl (within-of (speed-word i) (v-word i) w.0 fin lim back))
+
+rate-past : (i : input-Input) → Sized i → Limit (a-word i) → Finite (acceleration-word i) → ¬ (Within (acceleration-word i) (a-word i))
+    → past (acceleration-word i) (a-word i)
+rate-past i w lim fin far back = far (within-of (acceleration-word i) (a-word i) w.1 fin lim back)
+
+struck-open : (c : input-Control) (u : Bool) (i : input-Input) → Sized i → Given c u i → Free c true i → frozen i ≡ false → Broken true c u i → Struck c u i
+struck-open Velocity u i w g f thaw (inl h) = absurd (h (asked i ⊤ thaw tt))
+struck-open Velocity u i w g f thaw (inr (inr h)) = absurd (h (asked i ⊤ thaw tt))
+struck-open Position u i w g f thaw (inl h) = elim (which (eqb (v-word i) infinity)) [
+    | inl e ↦ absurd (h (asked i _ thaw (subst (λ b. cond b ⊤ (Near (speed-word i) (v-word i))) (sym e) tt)))
+    | inr e ↦
+      inl (refl, e, speed-past i w (number-of _ (g.0 refl) (f.0 refl) e) g.3
+        (λ near. h (asked i _ thaw (subst (λ b. cond b ⊤ (Near (speed-word i) (v-word i))) (sym e) near))))
+  ]
+struck-open Position true i w g f thaw (inr (inr h)) = absurd (h (asked i ⊤ thaw tt))
+struck-open Position false i w g f thaw (inr (inr h)) = elim (which (eqb (v-word i) infinity)) [
+    | inl e ↦ 
+      let speed : Speeding i infinity = subst (λ b. cond b (infinity ≡ infinity) (Capped i)) (sym e) refl in
+      let all : Escapes i (value (speed-word i)) (value (acceleration-word i)) = (infinity, speed, tt) in
+      absurd (h (asked i _ thaw all))
+    | inr e ↦ inr (inr (refl, refl, e))
+  ]
+struck-open c true i w g f thaw (inr (inl h)) = absurd (h (asked i ⊤ thaw tt))
+struck-open c false i w g f thaw (inr (inl h)) = elim (which (eqb (a-word i) infinity)) [
+    | inl e ↦ absurd (h (asked i _ thaw (subst (λ b. cond b ⊤ (Near (acceleration-word i) (a-word i))) (sym e) tt)))
+    | inr e ↦
+      inr (inl (refl, e, rate-past i w (number-of _ g.1 f.1 e) (g.4 refl)
+        (λ in'. h (asked i _ thaw (subst (λ b. cond b ⊤ (Near (acceleration-word i) (a-word i))) (sym e) (inl in'))))))
+  ]
+
+struck-usual : (c : input-Control) (u : Bool) (i : input-Input) → Sized i → Given c u i → Free c false i → Broken false c u i → Struck c u i
+struck-usual Velocity u i w g f (inl h) = absurd (h tt)
+struck-usual Velocity u i w g f (inr (inr h)) = absurd (h tt)
+struck-usual Position u i w g f (inl h) =
+    let e = (f.3 refl).0 refl in
+    let lim = number-of _ (g.0 refl) (f.0 refl) e in
+    inl (refl, e, λ back.
+      let in' = within-of (speed-word i) (v-word i) w.0 g.3 lim back in
+      h ((λ up. lim.1 (lin (back & up) (reify atom) unfold follows in tt)), inl in'))
+struck-usual Position true i w g f (inr (inr h)) = absurd (h tt)
+struck-usual Position false i w g f (inr (inr h)) = inr (inr (refl, refl, (f.3 refl).0 refl))
+struck-usual c true i w g f (inr (inl h)) = absurd (h tt)
+struck-usual c false i w g f (inr (inl h)) =
+    let e = (f.3 refl).1 in
+    let lim = number-of _ g.1 f.1 e in
+    inr (inl (refl, e, rate-past i w lim (g.4 refl) (λ in'. h (a-word i, inl (in', refl), lim, in'))))
+
+-- ---- What the way back is asked
+
+-- An acceleration limit that is there is its own number.
+uncapped : (i : input-Input) → eqb (a-word i) infinity ≡ false → a-word (stood i) ≡ a-word i
+uncapped i e = ap (λ b. to_bits (cond b (from_bits TOP) i.limits.a_max)) e
+
+turning : (i : input-Input) → served (a-word i) ≡ true → zero? (a-word i) ≡ false → served (j-word i) ≡ true → zero? (j-word i) ≡ false → unlimited i ≡ false
+    → Finite (acceleration-word i) → eqb (a-word i) infinity ≡ false → past (acceleration-word i) (a-word i) → Single (stood i) true
+turning i sa za sj zj u fin e far =
+    (capped-limit i.limits.a_max sa za, number-of (j-word i) sj zj u, fin, subst (past (acceleration-word i)) (sym (uncapped i e)) far)
+
+ready-at : (c : input-Control) (u : Bool) (i : input-Input) → unlimited i ≡ u → Given c u i
+    → (c ≡ Position → zero? (v-word i) ≡ false) × (zero? (a-word i) ≡ false) × (zero? (j-word i) ≡ false) → Struck c u i
+    → ReadyAt (steered c (v-word i)) u (stood i)
+ready-at Velocity u i is g z (inl h) = not-placed h.0
+ready-at Velocity u i is g z (inr (inr h)) = not-placed h.0
+ready-at Velocity u i is g z (inr (inl h)) = (h.0, turning i g.1 z.1 g.2 z.2 (is ∙ h.0) (g.4 h.0) h.1 h.2)
+ready-at Position u i is g z s = elim (which (eqb (v-word i) infinity)) [
+    | inl e ↦ subst (λ b. ReadyAt (cond b Velocity Position) u (stood i)) (sym e) (elim s [
+        | inl h ↦ absurd (false≢true (sym h.1 ∙ e))
+        | inr q ↦ elim q [
+            | inl h ↦ (h.0, turning i g.1 z.1 g.2 z.2 (is ∙ h.0) (g.4 h.0) h.1 h.2)
+            | inr h ↦ absurd (false≢true (sym h.2 ∙ e))
+          ]
+      ])
+    | inr e ↦ subst (λ b. ReadyAt (cond b Velocity Position) u (stood i)) (sym e) (held u is g s (number-of (v-word i) (g.0 refl) (z.0 refl) e))
+  ]
+  where
+    held : (u : Bool) → unlimited i ≡ u → Given Position u i → Struck Position u i → Limit (v-word i) → ReadyAt Position u (stood i)
+    held true is g (inl h) lim = (lim, capped-limit i.limits.a_max g.1 z.1, g.3, h.2)
+    held true is g (inr (inl h)) lim = absurd (false≢true (sym h.0))
+    held true is g (inr (inr h)) lim = absurd (false≢true (sym h.1))
+    held false is g s lim = (g.3, g.4 refl, lim, capped-limit i.limits.a_max g.1 z.1, number-of (j-word i) g.2 z.2 is)
+
+pub ready-of : (i : input-Input) → Sized i → Out i → Ready (stood i)
+ready-of i w o =
+    let g = given-of i o in
+    let c = i.control in
+    let u = unlimited i in
+    let b = broken-of i o in
+    go (extended i) refl g b (thawed (extended i) c u i refl g b)
+  where
+    go : (e : Bool) → extended i ≡ e → Given i.control (unlimited i) i → Broken e i.control (unlimited i) i → frozen i ≡ false ⊎ (e ≡ false)
+        → Ready (stood i)
+    go true is g b (inr e) = absurd (false≢true (sym e))
+    go true is g b (inl off') =
+        let f = free-of true i.control (unlimited i) i is g (inl off') in
+        ready-at i.control (unlimited i) i refl g (f.0, f.1, f.2) (struck-open i.control (unlimited i) i w g f off' b)
+    go false is g b s =
+        let f = free-of false i.control (unlimited i) i is g s in
+        ready-at i.control (unlimited i) i refl g (f.0, f.1, f.2) (struck-usual i.control (unlimited i) i w g f b)

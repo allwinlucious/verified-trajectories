@@ -1,0 +1,498 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Clock ⦃this_target : ThisTarget⦄ where
+
+-- One motion in two parts at the time on a clock: src/clock.rt.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+use Rattle.joint_modes.specs as J
+use Rattle.joint_modes.specs.Clock as C
+use Rattle.joint_modes.specs.Jerk as K
+from Rattle.joint_modes.specs.Clock use Regular, on
+from Rattle.joint_modes.specs.Lemmas.Instants use on-nonneg, readable
+from Rattle.joint_modes.specs.Lemmas.Jerks use jerk-one
+from Rattle.joint_modes.specs.Lemmas.Reads use arrives-at, bounds-at
+from Rattle.joint_modes.specs.Lemmas.Slower use one
+from Rattle.joint_modes.types use clock-Clock, motion-Motion as Main, Own, Shared
+use Rattle.motion.specs as M
+from Rattle.motion.specs use value
+from Rattle.motion.types use input-Error, input-State, sample-Trajectory, InvalidInput as Refused, TrajectoryDuration, NoMotion, Unbounded, LimitRange
+from Rattle.motion.specs.Lemmas.Words use nonneg
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.crate.needs use
+    clock-slides-returns-in-None-clause-back-goal, clock-place-returns-then-slides-goal, clock-place-returns-then-slides-clause-begun-goal,
+    clock-place-returns-goal, clock-place-returns-clause-begun-goal, clock-place-returns-clause-before-goal, clock-place-returns-clause-own-goal,
+    motion-whole-returns-then-kind-eq0-goal,
+    clock-sample-returns-then-kind-eq0-clause-bounds-goal, clock-sample-returns-then-not-place-clause-limbs-goal, clock-sample-returns-clause-limbs-goal,
+    clock-sample-returns-then-kind-eq0-clause-arrives-goal,
+    clock-sample-returns-then-not-place-clause-exact-goal, clock-sample-returns-then-not-place-clause-bounds-goal,
+    clock-sample-returns-then-not-place-clause-arrives-goal, clock-sample-returns-then-not-place-clause-only-goal,
+    clock-sample-sample_main-got-requires-clause-unnamed-1-goal, clock-sample-returns-clause-exact-goal, clock-sample-returns-clause-bounds-goal,
+    clock-sample-returns-clause-arrives-goal, clock-sample-returns-clause-only-goal,
+    clock-ended-returns-then-kind-eq0-goal, clock-ended-returns-then-kind-eq0-clause-back-goal, clock-ended-returns-goal,
+    clock-ended-returns-clause-back-goal,
+    clock-jerk-returns-then-kind-eq0-clause-only-goal, clock-jerk-jerk-then-not-place-requires-goal,
+    clock-jerk-returns-then-not-place-clause-exact-goal, clock-jerk-returns-then-not-place-clause-only-goal,
+    clock-jerk-jerk_at-requires-clause-unnamed-1-goal, clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1-goal,
+    clock-jerk-returns-clause-exact-goal, clock-jerk-returns-clause-only-goal
+from Rattle.outside_joints.specs use ArrivesOn, BoundsOn, EndedOn, StateOn, UnderwayOn, Past, offset, part, spent
+from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Moved, Seen, Slid
+from Rattle.outside_joints.specs.Lemmas.Instants use instant-one
+from Rattle.outside_joints.specs.Lemmas.Starts use none-or, not-zero, off-none, past-some, spent-none, spent-some
+from Rattle.outside_joints.types use motion-Motion
+use Rattle.shared_motion.specs as S
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌-◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+pub motion-whole-returns-then-kind-eq0 {𝓁} : motion-whole-returns-then-kind-eq0-goal {𝓁}
+motion-whole-returns-then-kind-eq0 k =
+    let m = k.args.m.now in
+    k.plus.ensures.value ∙ ap₂ (λ a b. a ⊞ b) k.span-own.ensures.value (k.constant.ensures.value ∙ nought)
+    ∙ sym (ap (λ o. J.span m.main ⊞ value (J.rate m.main) ⊠ o) (off-none m.lead k.if-kind-eq0.is) ∙ ring (reify atom) (unfold alike in tt))
+  where
+    nought : 0 // (2 ^ 0) ≡ 𝟘
+    nought = refl
+
+-- ---- The instant
+
+-- A length that no number of binary64 reaches is not moved to.
+none-slid : (x : sample-Shared) (from t : ℚ) → O.Upward (from ⊞ value x.t) None → ¬ (Slid x from t)
+none-slid x from t (inl low) (w, up, a, b, c) = a (lin (b & total _ _ low & nonneg (w - 1) (omega only (up.0))) (reify atom) unfold follows in tt)
+none-slid x from t (inr all) (w, up, a, b, c) = all w up.0 up.1
+
+pub clock-slides-returns-in-None-clause-back {𝓁} : clock-slides-returns-in-None-clause-back-goal {𝓁}
+clock-slides-returns-in-None-clause-back k _ =
+    let end = k.set_sum.ensures.value ∙ ap (λ z. k.args.from.now.0 ⊞ z) k.set_decode.ensures.value in
+    none-slid k.args.x.now _ _ (subst₂ O.Upward end k.in-None.is k.upward.ensures.value)
+
+pub clock-place-returns-then-slides {𝓁} : clock-place-returns-then-slides-goal {𝓁}
+clock-place-returns-then-slides k =
+    let m = k.args.m.now in
+    let x = k.in-Shared.field-0 in
+    let from-is : k.args.from.new.0 ≡ O.begins m.lead = ap (λ z. z.0) k.end-from ∙ k.start.ensures.value in
+    let slid = subst₂ (Slid x) k.start.ensures.value k.time.ensures.value (k.slides.ensures.value k.if-slides.is) in
+    inr (k.requires,
+      subst₂ (λ b y. Moved b y (O.begins m.lead) (on k.args.clock.now k.args.cycle) (k.args.past.new.0 ⊞ k.args.from.new.0)) (sym k.if-whole.is) (sym k.in-Shared.is)
+        (inl (slid, ap₂ (λ a b. a ⊞ b) k.set_decode.ensures.value from-is ∙ ring (reify atom) (unfold alike in tt))))
+
+pub clock-place-returns-then-slides-clause-begun {𝓁} : clock-place-returns-then-slides-clause-begun-goal {𝓁}
+clock-place-returns-then-slides-clause-begun k _ =
+    let slid = k.slides.ensures.value k.if-slides.is in
+    subst (λ z. 𝟘 ≼ z) (sym k.set_decode.ensures.value) (lin slid.4 (reify atom) unfold follows in tt)
+
+pub clock-place-returns {𝓁} : clock-place-returns-goal {𝓁}
+clock-place-returns k =
+    let m = k.args.m.now in
+    let from-is : k.args.from.new.0 ≡ O.begins m.lead = ap (λ z. z.0) k.end-from ∙ k.start.ensures.value in
+    let t = on k.args.clock.now k.args.cycle in
+    let same : k.args.past.new.0 ⊞ k.args.from.new.0 ≡ t =
+        ap₂ (λ a b. a ⊞ b.0) k.set_difference.ensures.value k.end-from ∙ ring (reify atom) (unfold alike in tt) ∙ k.time.ensures.value in
+    inr (k.requires, elim k.if-whole.branch [
+      | inl w ↦ elim w.after-match-main.branch [
+          | inl y ↦
+            subst₂ (λ b z. Moved b z (O.begins m.lead) t (k.args.past.new.0 ⊞ k.args.from.new.0)) (sym w.if-whole.is) (sym y.in-Shared.is)
+              (inr (subst₂ (λ a b. ¬ (Slid y.in-Shared.field-0 a b)) k.start.ensures.value k.time.ensures.value (y.slides.ensures.back y.if-slides.is), same))
+          | inr y ↦ subst (λ z. Moved k.args.whole z (O.begins m.lead) t (k.args.past.new.0 ⊞ k.args.from.new.0)) (sym y.in-Own.is) same ]
+      | inr w ↦ subst (λ b. Moved b m.main (O.begins m.lead) t (k.args.past.new.0 ⊞ k.args.from.new.0)) (sym w.if-whole.is) (unmoved m.main same)
+    ])
+  where
+    unmoved : (x : Main) {from t s : ℚ} → s ≡ t → Moved false x from t s
+    unmoved (Own tr) is = is
+    unmoved (Shared x) is = is
+
+pub clock-place-returns-clause-begun {𝓁} : clock-place-returns-clause-begun-goal {𝓁}
+clock-place-returns-clause-begun k h =
+    subst (λ z. 𝟘 ≼ z) (sym k.set_difference.ensures.value) (lin (k.at_most.ensures.value h) (reify atom) unfold follows in tt)
+
+pub clock-place-returns-clause-before {𝓁} : clock-place-returns-clause-before-goal {𝓁}
+clock-place-returns-clause-before k h =
+    let less = k.at_most.ensures.back h in
+    (ap₂ (λ a b. a ⊞ b.0) k.set_difference.ensures.value k.end-from ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ z. z.0) k.end-at),
+     subst (λ z. z ≺ 𝟘) (sym k.set_difference.ensures.value) (λ back. less (lin back (reify atom) unfold follows in tt)))
+
+pub clock-place-returns-clause-own {𝓁} : clock-place-returns-clause-own-goal {𝓁}
+clock-place-returns-clause-own k x is =
+    ap₂ (λ a b. a ⊞ b.0) k.set_difference.ensures.value k.end-from ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ z. z.0) k.end-at)
+
+instant-none : (whole : Bool) (m : motion-Motion) (c : clock-Clock) (δ : Float) (t : ℚ) → m.lead.kind ≡ 0 → Instant whole m c δ t → t ≡ C.instant whole m.main c δ
+instant-none whole m c δ t z (inl p) = p.1
+instant-none whole m c δ t z (inr p) = absurd (p.0 z)
+
+-- ---- The state
+
+abbrev Answer : Type 0
+Answer = Result input-State input-Error
+
+abbrev at : Main → parts-Lead → motion-Motion
+at x l = record { main = x; lead = l }
+
+-- Without a way back.
+plain-bounds : (m : motion-Motion) (t : ℚ) (r : Answer) → m.lead.kind ≡ 0 → C.BoundsAt m.main t r → BoundsOn m t r
+plain-bounds m t (Err e) z h = tt
+plain-bounds m t (Ok s) z h = λ t0.
+    ((λ _. ((h t0).0, λ V keeps un. (h t0).1 V keeps (subst (J.Unramped m.main) (spent-none t m.lead z) un))), λ some. absurd (some z))
+
+plain-arrives : (m : motion-Motion) (t : ℚ) (r : Answer) → m.lead.kind ≡ 0 → C.ArrivesAt m.main t r → ArrivesOn m t r
+plain-arrives m t (Err e) z h = tt
+plain-arrives m t (Ok s) z h = λ i fits held t0 past over.
+    h i fits held t0 (subst (λ u. J.span m.main ≼ value (J.rate m.main) ⊠ u) (spent-none t m.lead z) over)
+
+-- Before the main part.
+back-bounds : (m : motion-Motion) (t : ℚ) (r : Answer) → m.lead.kind ≢ 0 → t ≺ O.begins m.lead → C.BoundsAt (Own (O.led m.lead)) t r → BoundsOn m t r
+back-bounds m t (Err e) some before h = tt
+back-bounds m t (Ok s) some before h = λ t0. ((λ covers. absurd (not m.main covers)), λ _ _. h)
+  where
+    not : (x : Main) → Rattle.outside_joints.specs.Covers x m.lead t → ⊥
+    not (Own tr) (inl z) = some z
+    not (Own tr) (inr r) = before r
+    not (Shared x) (inl z) = some z
+    not (Shared x) (inr p) = before (total _ _ p)
+
+back-arrives : (m : motion-Motion) (t : ℚ) (r : Answer) → m.lead.kind ≢ 0 → t ≺ O.begins m.lead → ArrivesOn m t r
+back-arrives m t (Err e) some before = tt
+back-arrives m t (Ok s) some before = λ i fits held t0 past over. absurd (before (total _ _ (past-some m.lead t some past)))
+
+-- From its start on, for a joint's own motion.
+same-time : (l : parts-Lead) (t : ℚ) → t ⊟ value l.d1 ⊟ value l.d2 ≡ t ⊟ O.begins l
+same-time l t = ring (reify atom) (unfold alike in tt)
+
+own-state : (tr : sample-Trajectory) (l : parts-Lead) (t : ℚ) (r : Answer) → O.Later (part tr l) t r → C.StateAt (Own tr) (t ⊟ O.begins l) r
+own-state tr l t (Ok s) h = (h.0, subst (λ u. M.Given s tr (M.exact tr u)) (same-time l t) h.1, h.2)
+own-state tr l t (Err Refused) (inl h) = inl h
+own-state tr l t (Err Refused) (inr (inl h)) = inr (inl h)
+own-state tr l t (Err Refused) (inr (inr h)) = inr (inr (subst (λ u. M.Beyond tr (M.exact tr u)) (same-time l t) h))
+own-state tr l t (Err TrajectoryDuration) h = absurd h
+own-state tr l t (Err NoMotion) h = absurd h
+own-state tr l t (Err Unbounded) h = absurd h
+own-state tr l t (Err LimitRange) h = absurd h
+
+state-own : (tr : sample-Trajectory) (l : parts-Lead) (t : ℚ) (r : Answer) → C.StateAt (Own tr) (t ⊟ O.begins l) r → O.Later (part tr l) t r
+state-own tr l t (Ok s) h = (h.0, subst (λ u. M.Given s tr (M.exact tr u)) (sym (same-time l t)) h.1, h.2)
+state-own tr l t (Err Refused) (inl h) = inl h
+state-own tr l t (Err Refused) (inr (inl h)) = inr (inl h)
+state-own tr l t (Err Refused) (inr (inr h)) = inr (inr (subst (λ u. M.Beyond tr (M.exact tr u)) (sym (same-time l t)) h))
+state-own tr l t (Err TrajectoryDuration) h = absurd h
+state-own tr l t (Err NoMotion) h = absurd h
+state-own tr l t (Err Unbounded) h = absurd h
+state-own tr l t (Err LimitRange) h = absurd h
+
+spent-same : (l : parts-Lead) (t : ℚ) → l.kind ≢ 0 → spent t l ≡ t ⊟ value l.d1 ⊟ value l.d2
+spent-same l t some = spent-some t l some ∙ sym (same-time l t)
+
+own-bounds : (tr : sample-Trajectory) (l : parts-Lead) (t : ℚ) (r : Answer) → l.kind ≢ 0 → O.begins l ≼ t → O.BoundsOn (part tr l) t r → BoundsOn (at (Own tr) l) t r
+own-bounds tr l t (Err e) some reached h = tt
+own-bounds tr l t (Ok s) some reached h = λ t0.
+    ((λ _. (h.0, λ V keeps un. h.1 V keeps (subst (M.Unramped tr) (spent-same l t some) un))), λ _ before. absurd (before reached))
+
+own-arrives : (tr : sample-Trajectory) (l : parts-Lead) (t : ℚ) (r : Answer) → l.kind ≢ 0 → O.ArrivesOn (part tr l) t r → ArrivesOn (at (Own tr) l) t r
+own-arrives tr l t (Err e) some h = tt
+own-arrives tr l t (Ok s) some h = λ i fits held t0 past over.
+    h i fits held (past-some l t some past) (subst (λ u. M.length-of tr ≼ value tr.j ⊠ u) (spent-same l t some) over)
+
+-- And for one of a group.
+later-pos : (l : parts-Lead) (t : ℚ) → l.kind ≢ 0 → Past l t → 𝟘 ≺ t ⊟ O.begins l
+later-pos l t some past back = past-some l t some past (lin back (reify atom) unfold follows in tt)
+
+shared-bounds : (x : sample-Shared) (l : parts-Lead) (t : ℚ) (r : Answer) → l.kind ≢ 0 → O.begins l ≼ t → S.Read x (t ⊟ O.begins l) r → BoundsOn (at (Shared x) l) t r
+shared-bounds x l t (Err e) some reached h = tt
+shared-bounds x l t (Ok s) some reached h = λ t0.
+    ((λ past.
+       let b = bounds-at x _ (Ok s) (later-pos l t some past) h in
+       (b.0, λ V keeps un. b.1 V keeps (subst (J.Unramped (Shared x)) (spent-some t l some) un))), λ _ before. absurd (before reached))
+
+shared-arrives : (x : sample-Shared) (l : parts-Lead) (t : ℚ) (r : Answer) → l.kind ≢ 0 → S.Read x (t ⊟ O.begins l) r → ArrivesOn (at (Shared x) l) t r
+shared-arrives x l t (Err e) some h = tt
+shared-arrives x l t (Ok s) some h = λ i fits held t0 past over.
+    let over' : value x.t ≼ (1 // 1) ⊠ (t ⊟ O.begins l) = subst₂ (λ o u. value x.t ≼ o ⊠ u) one (spent-some t l some) over in
+    arrives-at x _ s (later-pos l t some past) (lin over' (reify atom) unfold follows in tt) h i fits held
+
+-- The two parts, told apart by the time.
+from-main : (m : motion-Motion) (t : ℚ) (r : Answer) → m.lead.kind ≢ 0 → O.begins m.lead ≼ t → StateOn m t r → C.StateAt m.main (t ⊟ O.begins m.lead) r
+from-main m t r some reached (inl h) = absurd (some h.0)
+from-main m t r some reached (inr (_, inl h)) = h.1
+from-main m t r some reached (inr (_, inr h)) = absurd (h.0 reached)
+
+from-back : (m : motion-Motion) (t : ℚ) (r : Answer) → m.lead.kind ≢ 0 → t ≺ O.begins m.lead → StateOn m t r → C.StateAt (Own (O.led m.lead)) t r
+from-back m t r some before (inl h) = absurd (some h.0)
+from-back m t r some before (inr (_, inl h)) = absurd (before h.0)
+from-back m t r some before (inr (_, inr h)) = h.1
+
+-- `past` after the start `from`.
+taken : (past from b : ℚ) → from ≡ b → (past ⊞ from) ⊟ b ≡ past
+taken past from b is = ap (λ z. (past ⊞ z) ⊟ b) is ∙ ring (reify atom) (unfold alike in tt)
+
+reached-by : (past from b : ℚ) → from ≡ b → 𝟘 ≼ past → b ≼ past ⊞ from
+reached-by past from b is h = subst (λ z. b ≼ past ⊞ z) (sym is) (lin h (reify atom) unfold follows in tt)
+
+before-by : (past from b : ℚ) → from ≡ b → past ≺ 𝟘 → past ⊞ from ≺ b
+before-by past from b is h back = h (lin (subst (λ z. b ≼ past ⊞ z) is back) (reify atom) unfold follows in tt)
+
+pub clock-sample-returns-then-kind-eq0-clause-bounds {𝓁} : clock-sample-returns-then-kind-eq0-clause-bounds-goal {𝓁}
+clock-sample-returns-then-kind-eq0-clause-bounds k t is =
+    plain-bounds k.args.m.now t _ k.if-kind-eq0.is
+      (subst (λ u. C.BoundsAt k.args.m.now.main u k.sample.result.0) (sym (instant-none _ k.args.m.now _ _ t k.if-kind-eq0.is is)) k.sample.ensures.bounds)
+
+pub clock-sample-returns-then-kind-eq0-clause-arrives {𝓁} : clock-sample-returns-then-kind-eq0-clause-arrives-goal {𝓁}
+clock-sample-returns-then-kind-eq0-clause-arrives k t is =
+    plain-arrives k.args.m.now t _ k.if-kind-eq0.is
+      (subst (λ u. C.ArrivesAt k.args.m.now.main u k.sample.result.0) (sym (instant-none _ k.args.m.now _ _ t k.if-kind-eq0.is is)) k.sample.ensures.arrives)
+
+pub clock-sample-returns-then-not-place-clause-exact {𝓁} : clock-sample-returns-then-not-place-clause-exact-goal {𝓁}
+clock-sample-returns-then-not-place-clause-exact k =
+    let m = k.args.m.now in
+    let r = k.sample-back.result.0 in
+    let t = k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0 in
+    let b = k.place.ensures.before k.if-not-place.is in
+    let state = subst (λ tr. C.StateAt (Own tr) (on k.args.clock.now k.args.cycle) r) k.led.ensures.value k.sample-back.ensures.exact in
+    (t, k.place.ensures.value,
+     inr (k.if-kind-eq0.is, inr (before-by _ _ _ k.place.ensures.start b.1,
+       subst (λ u. C.StateAt (Own (O.led m.lead)) u r) (sym (b.0 ∙ k.place.ensures.time)) state)))
+
+pub clock-sample-returns-then-not-place-clause-bounds {𝓁} : clock-sample-returns-then-not-place-clause-bounds-goal {𝓁}
+clock-sample-returns-then-not-place-clause-bounds k t is =
+    let m = k.args.m.now in
+    let r = k.sample-back.result.0 in
+    let b = k.place.ensures.before k.if-not-place.is in
+    let same = instant-one _ m _ _ _ t k.place.ensures.value is in
+    let kept = subst (λ tr. C.BoundsAt (Own tr) (on k.args.clock.now k.args.cycle) r) k.led.ensures.value k.sample-back.ensures.bounds in
+    subst (λ u. BoundsOn m u r) same
+      (back-bounds m _ r k.if-kind-eq0.is (before-by _ _ _ k.place.ensures.start b.1)
+        (subst (λ u. C.BoundsAt (Own (O.led m.lead)) u r) (sym (b.0 ∙ k.place.ensures.time)) kept))
+
+pub clock-sample-returns-then-not-place-clause-arrives {𝓁} : clock-sample-returns-then-not-place-clause-arrives-goal {𝓁}
+clock-sample-returns-then-not-place-clause-arrives k t is =
+    let m = k.args.m.now in
+    let b = k.place.ensures.before k.if-not-place.is in
+    subst (λ u. ArrivesOn m u k.sample-back.result.0) (instant-one _ m _ _ _ t k.place.ensures.value is)
+      (back-arrives m _ _ k.if-kind-eq0.is (before-by _ _ _ k.place.ensures.start b.1))
+
+pub clock-sample-returns-then-not-place-clause-only {𝓁} : clock-sample-returns-then-not-place-clause-only-goal {𝓁}
+clock-sample-returns-then-not-place-clause-only k r (t, is, state) =
+    let m = k.args.m.now in
+    let b = k.place.ensures.before k.if-not-place.is in
+    let here = subst (λ u. StateOn m u r) (instant-one _ m _ _ t _ is k.place.ensures.value) state in
+    let got = from-back m _ r k.if-kind-eq0.is (before-by _ _ _ k.place.ensures.start b.1) here in
+    k.sample-back.ensures.only r
+      (subst₂ (λ tr u. C.StateAt (Own tr) u r) (sym k.led.ensures.value) (b.0 ∙ k.place.ensures.time) got)
+
+pub clock-sample-sample_main-got-requires-clause-unnamed-1 {𝓁} : clock-sample-sample_main-got-requires-clause-unnamed-1-goal {𝓁}
+clock-sample-sample_main-got-requires-clause-unnamed-1 k =
+    (k.place.ensures.size.0, k.place.ensures.size.1,
+     subst (λ u. O.begins k.args.m.now.lead ≼ u) (k.place.ensures.own k.in-Own.field-0 k.in-Own.is)
+       (reached-by _ _ _ k.place.ensures.start (k.place.ensures.begun k.if-not-place.is)))
+
+pub clock-sample-returns-clause-exact {𝓁} : clock-sample-returns-clause-exact-goal {𝓁}
+clock-sample-returns-clause-exact k =
+    let m = k.args.m.now in
+    let l = m.lead in
+    let t = k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0 in
+    let reached = reached-by _ _ _ k.place.ensures.start (k.place.ensures.begun k.if-not-place.is) in
+    (t, k.place.ensures.value, inr (k.if-kind-eq0.is, inl (reached, elim k.match-main.branch [
+      | inl w ↦ subst₂ (λ x r. C.StateAt x (t ⊟ O.begins l) r) (sym w.in-Own.is) (sym w.got-field-0-is)
+          (own-state w.in-Own.field-0 l t _ (subst (λ u. O.Later (part w.in-Own.field-0 l) u w.sample_main-got.result.0)
+            (sym (k.place.ensures.own w.in-Own.field-0 w.in-Own.is)) w.sample_main-got.ensures.exact))
+      | inr w ↦ subst₂ (λ x r. C.StateAt x (t ⊟ O.begins l) r) (sym w.in-Shared.is) (sym w.got-field-0-is)
+          (subst (λ u. S.Read w.in-Shared.field-0 u w.read-got.result.0) (sym (taken _ _ _ k.place.ensures.start)) w.read-got.ensures.value)
+    ])))
+
+pub clock-sample-returns-clause-bounds {𝓁} : clock-sample-returns-clause-bounds-goal {𝓁}
+clock-sample-returns-clause-bounds k t' is =
+    let m = k.args.m.now in
+    let l = m.lead in
+    let some = k.if-kind-eq0.is in
+    let reached = reached-by _ _ _ k.place.ensures.start (k.place.ensures.begun k.if-not-place.is) in
+    subst (λ u. BoundsOn m u k.match-main.got-field-0) (instant-one _ m _ _ _ t' k.place.ensures.value is) (elim k.match-main.branch [
+      | inl w ↦
+        let same = sym (k.place.ensures.own w.in-Own.field-0 w.in-Own.is) in
+        subst₂ (λ x r. BoundsOn (at x l) (k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0) r) (sym w.in-Own.is) (sym w.got-field-0-is)
+          (own-bounds w.in-Own.field-0 l _ _ some reached (subst (λ u. O.BoundsOn (part w.in-Own.field-0 l) u w.sample_main-got.result.0) same w.sample_main-got.ensures.bounds))
+      | inr w ↦ subst₂ (λ x r. BoundsOn (at x l) (k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0) r) (sym w.in-Shared.is) (sym w.got-field-0-is)
+          (shared-bounds w.in-Shared.field-0 l _ _ some reached
+            (subst (λ u. S.Read w.in-Shared.field-0 u w.read-got.result.0) (sym (taken _ _ _ k.place.ensures.start)) w.read-got.ensures.value))
+    ])
+
+pub clock-sample-returns-clause-arrives {𝓁} : clock-sample-returns-clause-arrives-goal {𝓁}
+clock-sample-returns-clause-arrives k t' is =
+    let m = k.args.m.now in
+    let l = m.lead in
+    let some = k.if-kind-eq0.is in
+    subst (λ u. ArrivesOn m u k.match-main.got-field-0) (instant-one _ m _ _ _ t' k.place.ensures.value is) (elim k.match-main.branch [
+      | inl w ↦
+        let same = sym (k.place.ensures.own w.in-Own.field-0 w.in-Own.is) in
+        subst₂ (λ x r. ArrivesOn (at x l) (k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0) r) (sym w.in-Own.is) (sym w.got-field-0-is)
+          (own-arrives w.in-Own.field-0 l _ _ some (subst (λ u. O.ArrivesOn (part w.in-Own.field-0 l) u w.sample_main-got.result.0) same w.sample_main-got.ensures.arrives))
+      | inr w ↦ subst₂ (λ x r. ArrivesOn (at x l) (k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0) r) (sym w.in-Shared.is) (sym w.got-field-0-is)
+          (shared-arrives w.in-Shared.field-0 l _ _ some
+            (subst (λ u. S.Read w.in-Shared.field-0 u w.read-got.result.0) (sym (taken _ _ _ k.place.ensures.start)) w.read-got.ensures.value))
+    ])
+
+pub clock-sample-returns-clause-only {𝓁} : clock-sample-returns-clause-only-goal {𝓁}
+clock-sample-returns-clause-only k r (t, is, state) =
+    let m = k.args.m.now in
+    let l = m.lead in
+    let reached = reached-by _ _ _ k.place.ensures.start (k.place.ensures.begun k.if-not-place.is) in
+    let here = subst (λ u. StateOn m u r) (instant-one _ m _ _ t _ is k.place.ensures.value) state in
+    let got = from-main m _ r k.if-kind-eq0.is reached here in
+    elim k.match-main.branch [
+      | inl w ↦
+        w.sample_main-got.ensures.only r (subst (λ u. O.Later (part w.in-Own.field-0 l) u r) (k.place.ensures.own w.in-Own.field-0 w.in-Own.is)
+          (state-own w.in-Own.field-0 l _ r (subst (λ x. C.StateAt x ((k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0) ⊟ O.begins l) r) w.in-Own.is got)))
+        ∙ sym w.got-field-0-is
+      | inr w ↦
+        w.read-got.ensures.only r (subst (λ u. S.Read w.in-Shared.field-0 u r) (taken _ _ _ k.place.ensures.start) (subst (λ x. C.StateAt x ((k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0) ⊟ O.begins l) r) w.in-Shared.is got))
+        ∙ sym w.got-field-0-is
+    ]
+
+-- ---- The end
+
+pub clock-ended-returns-then-kind-eq0 {𝓁} : clock-ended-returns-then-kind-eq0-goal {𝓁}
+clock-ended-returns-then-kind-eq0 k yes' t is =
+    let m = k.args.m.now in
+    let z = k.if-kind-eq0.is in
+    subst (λ u. J.span m.main ≼ value (J.rate m.main) ⊠ u) (sym (spent-none t m.lead z ∙ instant-none _ m _ _ t z is)) (k.ended.ensures.value yes')
+
+pub clock-ended-returns-then-kind-eq0-clause-back {𝓁} : clock-ended-returns-then-kind-eq0-clause-back-goal {𝓁}
+clock-ended-returns-then-kind-eq0-clause-back k not t is =
+    let m = k.args.m.now in
+    let z = k.if-kind-eq0.is in
+    subst (λ u. value (J.rate m.main) ⊠ u ≺ J.span m.main) (sym (spent-none t m.lead z ∙ instant-none _ m _ _ t z is)) (k.ended.ensures.back not)
+
+pub clock-ended-returns {𝓁} : clock-ended-returns-goal {𝓁}
+clock-ended-returns k yes' t is =
+    let m = k.args.m.now in
+    let time : spent t m.lead ≡ k.borrow-place-3.new.0 =
+        ap (λ u. spent u m.lead) (instant-one _ m _ _ t _ is k.place.ensures.value) ∙ spent-some _ m.lead k.if-kind-eq0.is ∙ taken _ _ _ k.place.ensures.start in
+    let right = k.set_times.ensures.value ∙ ap₂ (λ a b. a ⊠ b) (k.set_decode.ensures.value ∙ ap value k.rate.ensures.value) (sym time) in
+    let left : k.match-main.from.0 ≡ J.span m.main = elim k.match-main.branch [
+          | inl w ↦ ap (λ z. z.0) w.from-is ∙ w.summed.ensures.value ∙ ap J.span (sym w.in-Own.is)
+          | inr w ↦ ap (λ z. z.0) w.from-is ∙ w.set_decode-in-Shared.ensures.value ∙ ap J.span (sym w.in-Shared.is) ] in
+    subst₂ (λ a b. a ≼ b) left right (k.at_most.ensures.value yes')
+
+pub clock-ended-returns-clause-back {𝓁} : clock-ended-returns-clause-back-goal {𝓁}
+clock-ended-returns-clause-back k not t is =
+    let m = k.args.m.now in
+    let time : spent t m.lead ≡ k.borrow-place-3.new.0 =
+        ap (λ u. spent u m.lead) (instant-one _ m _ _ t _ is k.place.ensures.value) ∙ spent-some _ m.lead k.if-kind-eq0.is ∙ taken _ _ _ k.place.ensures.start in
+    let right = k.set_times.ensures.value ∙ ap₂ (λ a b. a ⊠ b) (k.set_decode.ensures.value ∙ ap value k.rate.ensures.value) (sym time) in
+    let left : k.match-main.from.0 ≡ J.span m.main = elim k.match-main.branch [
+          | inl w ↦ ap (λ z. z.0) w.from-is ∙ w.summed.ensures.value ∙ ap J.span (sym w.in-Own.is)
+          | inr w ↦ ap (λ z. z.0) w.from-is ∙ w.set_decode-in-Shared.ensures.value ∙ ap J.span (sym w.in-Shared.is) ] in
+    subst₂ (λ a b. b ≺ a) left right (k.at_most.ensures.back not)
+
+-- ---- The jerk
+
+jerk-main : (m : motion-Motion) (t : ℚ) (x : Float) → m.lead.kind ≢ 0 → O.begins m.lead ≼ t → JerkOn m t x → K.JerkAt m.main (t ⊟ O.begins m.lead) x
+jerk-main m t x some reached (inl h) = absurd (some h.0)
+jerk-main m t x some reached (inr (_, inl h)) = h.1
+jerk-main m t x some reached (inr (_, inr h)) = absurd (h.0 reached)
+
+jerk-back : (m : motion-Motion) (t : ℚ) (x : Float) → m.lead.kind ≢ 0 → t ≺ O.begins m.lead → JerkOn m t x → K.JerkAt (Own (O.led m.lead)) t x
+jerk-back m t x some before (inl h) = absurd (some h.0)
+jerk-back m t x some before (inr (_, inl h)) = absurd (before h.0)
+jerk-back m t x some before (inr (_, inr h)) = h.1
+
+jerk-plain : (m : motion-Motion) (t : ℚ) (x : Float) → m.lead.kind ≡ 0 → JerkOn m t x → K.JerkAt m.main t x
+jerk-plain m t x z (inl h) = h.1
+jerk-plain m t x z (inr h) = absurd (h.0 z)
+
+pub clock-jerk-returns-then-kind-eq0-clause-only {𝓁} : clock-jerk-returns-then-kind-eq0-clause-only-goal {𝓁}
+clock-jerk-returns-then-kind-eq0-clause-only k r h =
+    let m = k.args.m.now in
+    k.jerk.ensures.only r (jerk-plain m _ r k.if-kind-eq0.is (h (C.instant k.args.whole m.main k.args.clock.now k.args.cycle) (inl (k.if-kind-eq0.is, refl))))
+
+pub clock-jerk-jerk-then-not-place-requires {𝓁} : clock-jerk-jerk-then-not-place-requires-goal {𝓁}
+clock-jerk-jerk-then-not-place-requires k =
+    let m = k.args.m.now in
+    let (s, (t, is, state)) = k.requires.1 in
+    let b = k.place.ensures.before k.if-not-place.is in
+    let here = subst (λ u. StateOn m u (Ok s)) (instant-one _ m _ _ t _ is k.place.ensures.value) state in
+    (k.requires.0, subst (λ tr. K.Readable (Own tr)) (sym k.led.ensures.value)
+      (readable (Own (O.led m.lead)) _ s (from-back m _ _ k.if-kind-eq0.is (before-by _ _ _ k.place.ensures.start b.1) here)))
+
+pub clock-jerk-returns-then-not-place-clause-exact {𝓁} : clock-jerk-returns-then-not-place-clause-exact-goal {𝓁}
+clock-jerk-returns-then-not-place-clause-exact k t is =
+    let m = k.args.m.now in
+    let r = k.jerk-then-not-place.result in
+    let b = k.place.ensures.before k.if-not-place.is in
+    let kept = subst (λ tr. K.JerkAt (Own tr) (on k.args.clock.now k.args.cycle) r) k.led.ensures.value k.jerk-then-not-place.ensures.exact in
+    subst (λ u. JerkOn m u r) (instant-one _ m _ _ _ t k.place.ensures.value is)
+      (inr (k.if-kind-eq0.is, inr (before-by _ _ _ k.place.ensures.start b.1,
+        subst (λ u. K.JerkAt (Own (O.led m.lead)) u r) (sym (b.0 ∙ k.place.ensures.time)) kept)))
+
+pub clock-jerk-returns-then-not-place-clause-only {𝓁} : clock-jerk-returns-then-not-place-clause-only-goal {𝓁}
+clock-jerk-returns-then-not-place-clause-only k r h =
+    let m = k.args.m.now in
+    let b = k.place.ensures.before k.if-not-place.is in
+    let got = jerk-back m _ r k.if-kind-eq0.is (before-by _ _ _ k.place.ensures.start b.1) (h _ k.place.ensures.value) in
+    k.jerk-then-not-place.ensures.only r (subst₂ (λ tr u. K.JerkAt (Own tr) u r) (sym k.led.ensures.value) (b.0 ∙ k.place.ensures.time) got)
+
+pub clock-jerk-jerk_at-requires-clause-unnamed-1 {𝓁} : clock-jerk-jerk_at-requires-clause-unnamed-1-goal {𝓁}
+clock-jerk-jerk_at-requires-clause-unnamed-1 k =
+    let m = k.args.m.now in
+    let (s, (t, is, state)) = k.requires.1 in
+    let begun = k.place.ensures.begun k.if-not-place.is in
+    let here = subst (λ u. StateOn m u (Ok s)) (instant-one _ m _ _ t _ is k.place.ensures.value) state in
+    let got = from-main m _ _ k.if-kind-eq0.is (reached-by _ _ _ k.place.ensures.start begun) here in
+    let read = subst K.Readable k.in-Own.is (readable m.main _ s got) in
+    (read.0.0, (read.1, begun))
+
+pub clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1 {𝓁} : clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1-goal {𝓁}
+clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1 k =
+    let m = k.args.m.now in
+    let (s, (t, is, state)) = k.requires.1 in
+    let begun = k.place.ensures.begun k.if-not-place.is in
+    let here = subst (λ u. StateOn m u (Ok s)) (instant-one _ m _ _ t _ is k.place.ensures.value) state in
+    let got = from-main m _ _ k.if-kind-eq0.is (reached-by _ _ _ k.place.ensures.start begun) here in
+    (subst K.Readable k.in-Shared.is (readable m.main _ s got), begun)
+
+pub clock-jerk-returns-clause-exact {𝓁} : clock-jerk-returns-clause-exact-goal {𝓁}
+clock-jerk-returns-clause-exact k t' is =
+    let m = k.args.m.now in
+    let t = k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0 in
+    let begun = k.place.ensures.begun k.if-not-place.is in
+    let same = sym (taken _ _ _ k.place.ensures.start) in
+    subst (λ u. JerkOn m u k.match-main.value) (instant-one _ m _ _ _ t' k.place.ensures.value is)
+      (inr (k.if-kind-eq0.is, inl (reached-by _ _ _ k.place.ensures.start begun, elim k.match-main.branch [
+        | inl w ↦ subst₂ (λ x r. K.JerkAt x (t ⊟ O.begins m.lead) r) (sym w.in-Own.is) (sym w.value-is)
+            (subst (λ u. K.JerkAt (Own w.in-Own.field-0) u w.jerk_at.result) same (w.jerk_at.ensures.exact, w.jerk_at.ensures.bounds, w.jerk_at.ensures.ends))
+        | inr w ↦ subst₂ (λ x r. K.JerkAt x (t ⊟ O.begins m.lead) r) (sym w.in-Shared.is) (sym w.value-is)
+            (subst (λ u. K.JerkAt (Shared w.in-Shared.field-0) u w.jerk_at-in-Shared.result) same w.jerk_at-in-Shared.ensures.value)
+      ])))
+
+pub clock-jerk-returns-clause-only {𝓁} : clock-jerk-returns-clause-only-goal {𝓁}
+clock-jerk-returns-clause-only k r h =
+    let m = k.args.m.now in
+    let (s, (t, is, state)) = k.requires.1 in
+    let begun = k.place.ensures.begun k.if-not-place.is in
+    let reached = reached-by _ _ _ k.place.ensures.start begun in
+    let here = subst (λ u. StateOn m u (Ok s)) (instant-one _ m _ _ t _ is k.place.ensures.value) state in
+    let read = readable m.main _ s (from-main m _ _ k.if-kind-eq0.is reached here) in
+    let same = sym (taken _ _ _ k.place.ensures.start) in
+    jerk-one m.main _ r _ read (jerk-main m _ r k.if-kind-eq0.is reached (h _ k.place.ensures.value)) (elim k.match-main.branch [
+      | inl w ↦ subst₂ (λ x r. K.JerkAt x (k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0 ⊟ O.begins m.lead) r) (sym w.in-Own.is) (sym w.value-is)
+          (subst (λ u. K.JerkAt (Own w.in-Own.field-0) u w.jerk_at.result) same (w.jerk_at.ensures.exact, w.jerk_at.ensures.bounds, w.jerk_at.ensures.ends))
+      | inr w ↦ subst₂ (λ x r. K.JerkAt x (k.borrow-place-3.new.0 ⊞ k.borrow-place-2.new.0 ⊟ O.begins m.lead) r) (sym w.in-Shared.is) (sym w.value-is)
+          (subst (λ u. K.JerkAt (Shared w.in-Shared.field-0) u w.jerk_at-in-Shared.result) same w.jerk_at-in-Shared.ensures.value)
+    ])
+
+-- ---- What a sample costs
+
+pub clock-sample-returns-then-not-place-clause-limbs {𝓁} : clock-sample-returns-then-not-place-clause-limbs-goal {𝓁}
+clock-sample-returns-then-not-place-clause-limbs k = most k.args.m.now.main k.sample-back.ensures.limbs
+  where
+    most : (x : Main) {n : ℕ} → n ≤ 259 → C.Reached x n
+    most (Own tr) h = h
+    most (Shared x) h = omega
+
+pub clock-sample-returns-clause-limbs {𝓁} : clock-sample-returns-clause-limbs-goal {𝓁}
+clock-sample-returns-clause-limbs k = elim k.match-main.branch [
+      | inl w ↦ subst₂ (λ x r. C.Reached x r) (sym w.in-Own.is) (sym w.got-field-2-is) w.sample_main-got.ensures.limbs
+      | inr w ↦ subst₂ (λ x r. C.Reached x r) (sym w.in-Shared.is) (sym w.got-field-2-is) w.read-got.ensures.limbs
+    ]

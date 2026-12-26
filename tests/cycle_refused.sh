@@ -105,10 +105,16 @@ refused "a search on enclosures that does not count the word that it could not p
 # 88 words occur for the bracket up to the word of +∞ (tests/search_probes.py), so 87 is false.
 refused "a bound of 87 words for every bracket" "sample-search-returns-clause-most" src/sample.rt \
   "    ensures most { result.1 ≤ 100 }
+    ensures steps { work.new ≤ work.old + (result.1 * (38 * (y.now.2 + y.now.3) + (m.now.2 + m.now.3) + 174) + 1) }
+    ensures least { specs.counted work.old result.1 ≤ work.new }
 {
+    *work = work.saturating_add(1);
     if hi == lo + 1 {
         return (lo, 0);" "    ensures most { result.1 ≤ 87 }
+    ensures steps { work.new ≤ work.old + (result.1 * (38 * (y.now.2 + y.now.3) + (m.now.2 + m.now.3) + 174) + 1) }
+    ensures least { specs.counted work.old result.1 ≤ work.new }
 {
+    *work = work.saturating_add(1);
     if hi == lo + 1 {
         return (lo, 0);"
 # `exact` gives both results of `probe` as the rule of ramps/specs/Search.antt.
@@ -134,19 +140,19 @@ refused "an end that leaves out the last phase" "near-ended-returns" src/near.rt
 }" "    at_most(&t5, &left)
 }"
 # Where the enclosures do not tell, the motion may still be underway.
-refused "an end that says yes where the enclosures do not tell" "cycles-ended-returns" src/cycles.rt \
-  "    at_most(&total, &left)
-}" "    let _ = at_most(&total, &left);
+refused "an end that says yes where the enclosures do not tell" "cycles-ended_counted-returns" src/cycles.rt \
+  "    at_most(&total, &left, work)
+}" "    let _ = at_most(&total, &left, work);
     true
 }"
 # The state at the start is not the state at count · cycle: a cycle that stands still.
 refused "an exact cycle that stands still at the start" "cycles-read" src/cycles.rt \
-  "    moment(&mut time, count, bits, &mut s1, &mut s2);" "    moment(&mut time, 0, bits, &mut s1, &mut s2);"
+  "    moment(&mut time, count, bits, &mut s1, &mut s2, work);" "    moment(&mut time, 0, bits, &mut s1, &mut s2, work);"
 # The exact numbers are written into numbers that the caller lends. The scale of the position, 6 j², written
 # into the number that the search then takes as its scratch space, leaves the scale of the acceleration, 1,
 # where the search reads it.
 refused "an exact cycle that writes the scale of the position into the wrong number" "cycles-" src/cycles.rt \
-  "    set_times(&mut y, s2, s1);" "    set_times(&mut m, s2, s1);"
+  "    set_times(&mut y, s2, s1, work);" "    set_times(&mut m, s2, s1, work);"
 
 # ---- The duration, on enclosures first. Its published clause `exact` (specs.Lasts) has no allowance either.
 # A motion whose last phase is not empty lasts longer than its first six phases.
@@ -171,19 +177,23 @@ refused "an exact duration of zero where the enclosures do not tell" "sample-las
   "        Some(x) => (Ok(f64::from_bits(x)), before + found.1)," \
   "        Some(_) => (Ok(0.0), before + found.1),"
 refused "an exact sum of phase lengths that takes the sixth phase twice and leaves out the last" "sample-summed-returns" src/sample.rt \
-  "    phase(&mut len, &mut acc, tr, 6, &mut s0, &mut s1, &mut s2, &mut s3);" \
-  "    phase(&mut len, &mut acc, tr, 5, &mut s0, &mut s1, &mut s2, &mut s3);"
+  "    phase(&mut len, &mut acc, tr, 6, &mut s0, &mut s1, &mut s2, &mut s3, work);" \
+  "    phase(&mut len, &mut acc, tr, 5, &mut s0, &mut s1, &mut s2, &mut s3, work);"
+
+# ---- The counts of a cycle from below. `passes` asks for a step for each word reported and for each of the seven phases.
+refused "a counted cycle that reports 0 for everything" "cycles-sample_cycle_counted-returns-clause-passes" src/cycles.rt \
+  "    (state, tried, longest, work)" "    (state, 0, 0, 0)"
+
+# ---- What is no trajectory. `sample` refuses words with a phase of negative length (specs.Proper).
+refused "a sample that takes words with a phase of negative length" "sample-wellformed-returns" src/sample.rt \
+  "    tr.j == 0 || tr.j >= SIGN || forward(tr)" "    let _ = forward(tr);
+    true"
 
 # ---- What the bounds of the counted cycle do not say. `most` and `limbs` say "at most": they bind the numbers
-# from above only. That the numbers are the work is read from the bodies, as the spec says.
-change src/cycles.rt "    ensures limbs { result.2 ≤ 259 }
-{
-    read(tr, count, cycle)
-}" "    ensures limbs { result.2 ≤ 259 }
-{
-    (read(tr, count, cycle).0, 0, 0)
-}" || failures=$((failures + 1))
-accepted "a counted cycle that reports 0 words and a length of 0"
+# from above only, and `passes` binds the steps from below only as far as the words reported. That the numbers are the work is
+# read from the bodies, as the spec says.
+change src/cycles.rt "    (state, tried, longest, work)" "    (state, 0, 0, 7)" || failures=$((failures + 1))
+accepted "a counted cycle that reports 0 words, a length of 0 and 7 steps"
 change src/cycles.rt "    let tried = before + got_a.1 + got_v.1 + got_p.1;" \
   "    let tried = before + got_v.1 + got_p.1;" || failures=$((failures + 1))
 accepted "an exact cycle that leaves out the words of one search"
@@ -203,5 +213,27 @@ sed -i 's/^from Rattle.ramps.specs.Search use Fits, left, probe, probes, stops, 
   "$package/proofs/Counting.antt"
 accepted "a search on enclosures that reports 1 wherever it stops without a word"
 
+# ---- The motion of a joint in a group, in rattle/shared_motion.
+package=shared_motion
+rm -rf "$keep/src" "$keep/proofs"
+cp -R "$package/src" "$package/proofs" "$keep"
+accepted "shared_motion as it is"
+
+# Without a jerk limit the acceleration is that of the phase that begins (specs.coded), as for a joint on its own.
+refused "a sample with the acceleration of the phase that ends at a switch" "sample-sped-returns" src/sample.rt \
+  "    after(&mut x0, &mut x1, &mut x2, &ps, n, s, &mut u, &mut from, &mut o, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+    let code = turning(&ps, n, s, t0, t1, work);" \
+  "    let code = after(&mut x0, &mut x1, &mut x2, &ps, n, s, &mut u, &mut from, &mut o, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);"
+refused "a sample with the acceleration from before the motion at time 0" "sample-exact-returns" src/sample.rt \
+  "                going(ox, &mut w, &mut q, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+" ""
+refused "a group motion whose rows are not looked at" "sample-formed_counted-returns" src/sample.rt \
+  " && runs(m, work)" ""
+refused "a row with a phase of negative length" "sample-fills-returns" src/sample.rt \
+  "    if !at_most(zero, &p.0, work) {
+        return false;
+    }
+" ""
+
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 22 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 29 ]

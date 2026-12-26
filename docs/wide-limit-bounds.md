@@ -19,13 +19,12 @@
 > **Since then:** `position` has also been re-proved for the new range (2026-12-23). It decides `D ≤ C` exactly
 > instead of using the `4u` padding, so what this note says about the old `position` code is history; see its
 > [notes](../rattle/position/NOTES.md).
-> `scurve` has also been re-proved for the new range (2026-12-23); its [notes](../rattle/scurve/NOTES.md) describe
-> the code as it is now.
+> `scurve` has also been re-proved for the new range (2026-12-23), and `position` replaced it on 2026-12-26.
 > `velocity_state` has been re-proved too (2026-12-23), with the bounds proposed below; its
 > [notes](../rattle/velocity_state/NOTES.md) describe the code as it is now.
 > `brake` has been re-proved too (2026-12-23), with the exact limit `1` and the `75u`/`22u` rest bounds below.
 > `position_jerk_state` has been re-proved as well (2026-12-23), with the bounds proposed below; its
-> [notes](../rattle/position_jerk_state/NOTES.md) describe the code as it is now.
+> [notes](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/NOTES.md) describe the code as it is now.
 > Its [notes](../rattle/brake/NOTES.md) describe the code as it is now.
 
 This note examines the error bounds that stop being useful when the accepted limits grow to `[1e-6, 1e9)`

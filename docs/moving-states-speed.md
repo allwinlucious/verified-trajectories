@@ -1,6 +1,9 @@
 # Moving-state jerk-limited position control: why it is slow and how to go under 50 µs
 
-This is about the verified binary in [`rattle/position_jerk_state/`](../rattle/position_jerk_state/) and the spec in
+**The binary of this page is gone.** Since 2026-12-26 `position_jerk_general` [answers its inputs](../spec/position-jerk-state-1dof.md#who-answers-it), in
+about half the time. The page is kept as a record of how the solver was made faster.
+
+This is about the verified binary in [`rattle/position_jerk_state/`](https://github.com/allwinlucious/verified-trajectories/tree/39a607e7/rattle/position_jerk_state) and the spec in
 [`spec/position-jerk-state-1dof.md`](../spec/position-jerk-state-1dof.md). The solver is exact and proved; the cost is
 all in how it computes exact comparisons.
 
@@ -32,7 +35,7 @@ limb loops, removing duplicated work (change 4), the floating-point filter (chan
 **After the wider input range (2026-12-23).** The crate now accepts limits up to `1e9`, refuses with errors and proves
 the relative bounds. On the same 20,046 cases, under emulation on an Apple Silicon Mac, a call takes 53 µs on average
 against 49 µs before (8% more, for the input checks and two quick tests), with byte-identical profiles. Inputs that
-only the new range accepts take up to about 15 ms; see the [notes](../rattle/position_jerk_state/NOTES.md#running-time).
+only the new range accepts take up to about 15 ms; see the [notes](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/NOTES.md#running-time).
 **With the shared numbers (2026-12-23).** The arithmetic of [`ramps`](../rattle/ramps/NOTES.md#arithmetic) took the mean from 141 to
 26 µs a call on generated cases and from 189 to 21 µs over the whole range (300 cases each, native Xeon Gold 5218, 2.3 GHz), with
 byte-identical output.
@@ -45,7 +48,7 @@ to end ([benchmark](benchmark.md)).
 went from 32.6 to 1.7 ms and from 6.3 to 1.2 ms. Together with the shared faster numbers and enclosures, the same cases
 take 18 and 11 µs, and the slowest inputs found about 1.0 and 0.66 ms.
 
-**The rule at a jump (2026-12-24).** Where the target may lie just past a [jump of `T*`](../spec/position-jerk-state-1dof.md#near-a-jump-of-t),
+**The rule at a jump (2026-12-24).** Where the target may lie just past a [jump of `T*`](../spec/position-state-1dof.md#near-a-jump-of-t),
 the solvers solve twice more: for the end of the direct motion, and for the number beside it. Below, "without" is the same
 code with that search switched off. Same machine, µs a call, end to end, the least of nine runs. "Ordinary" are about
 20,000 cases of `tests/cases.py` for each solver. "At a jump" are about 5,800 random inputs for each solver whose target lies
@@ -198,7 +201,7 @@ representation is unnormalized:
 ### 2. Each search bisects 64-bit float words, walking through tiny magnitudes
 
 `find_lin`, `find_rise`, `find_hold` and `find_cruise` in
-[`motion.rt`](../rattle/position_jerk_state/src/motion.rt) all binary-search over the raw `u64` binary64 word
+[`motion.rt`](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/src/motion.rt) all binary-search over the raw `u64` binary64 word
 `[0, top]` (or `[0, full + 1]`). That is about 62 iterations per search, and the search is inside the exact
 predicate:
 
@@ -376,7 +379,7 @@ concentrated in the arithmetic size/canonicality invariants and the search finde
 ## Velocity and position from any state
 
 [`velocity_state`](../rattle/velocity_state/NOTES.md#running-time) and
-[`position_state`](../rattle/position_state/NOTES.md#running-time) got the first changes of the same list on 2026-12-23:
+`position_state` (since 2026-12-26 a part of [`velocity_state`](../rattle/velocity_state/NOTES.md#running-time)) got the first changes of the same list on 2026-12-23:
 64-bit limbs, sums aligned to the larger exponent, and searches that probe floating-point guesses first. Their profiles
 are simpler, so this was enough to reach a few microseconds. Output and published theorems are unchanged. The shared
 code is in [`ramps`](../rattle/ramps/NOTES.md), which `position_jerk_state` uses as well since its

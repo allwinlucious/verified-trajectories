@@ -330,36 +330,114 @@ fn root(x: Twice) -> Twice {
     norm(s, r.0 / (2.0 * s))
 }
 
+// One ramp of the acceleration from b to e and then a hold of eta / J at e, from the place x and the speed u: the place
+// and the speed after it, and J times its duration. Places are taken 6 J² times and speeds 2 J times.
+#[total]
+fn leg(x: Twice, u: Twice, b: Twice, e: Twice, eta: Twice) -> (Twice, Twice, f64) {
+    let d = sub(e, b);
+    let s = if d.0 < 0.0 { -1.0 } else { 1.0 };
+    let t = scaled(d, s);
+    let u1 = add(u, scaled(sub(mul(e, e), mul(b, b)), s));
+    let x1 = add(add(thrice(mul(u, t)), thrice(mul(b, mul(t, t)))), scaled(mul(t, mul(t, t)), s));
+    let x2 = add(thrice(mul(u1, eta)), thrice(mul(e, mul(eta, eta))));
+    (add(x, add(x1, x2)), add(u1, scaled(mul(e, eta), 2.0)), t.0 + eta.0)
+}
+
 // The motion of two ramps from the acceleration b to e and from e to f, with a hold of eta / J at e, from the speed
 // u / (2 J): 6 J² times where it ends, and J times its duration.
 #[total]
 fn end(u: Twice, b: f64, f: f64, e: Twice, eta: Twice) -> (Twice, f64) {
-    let d0 = sub(e, (b, 0.0));
-    let s0 = if d0.0 < 0.0 { -1.0 } else { 1.0 };
-    let t0 = scaled(d0, s0);
-    let d1 = sub((f, 0.0), e);
-    let s1 = if d1.0 < 0.0 { -1.0 } else { 1.0 };
-    let t1 = scaled(d1, s1);
-    let u1 = add(u, scaled(sub(mul(e, e), two_prod(b, b)), s0));
-    let u2 = add(u1, scaled(mul(e, eta), 2.0));
-    let x1 = add(add(thrice(mul(u, t0)), thrice(mul((b, 0.0), mul(t0, t0)))), scaled(mul(t0, mul(t0, t0)), s0));
-    let x2 = add(thrice(mul(u1, eta)), thrice(mul(e, mul(eta, eta))));
-    let x3 = add(add(thrice(mul(u2, t1)), thrice(mul(e, mul(t1, t1)))), scaled(mul(t1, mul(t1, t1)), s1));
-    (add(add(x1, x2), x3), t0.0 + eta.0 + t1.0)
+    let none = (0.0, 0.0);
+    let one = leg(none, u, (b, 0.0), e, eta);
+    let two = leg(one.0, one.1, e, (f, 0.0), none);
+    (two.0, one.2 + two.2)
 }
 
-// How far the target lies from the end of that motion, and on which side, where the motion is quicker than `time`:
-// the best so far, or this one where it is nearer.
+// How far the target lies from the end x of a motion, and on which side, where the motion is quicker than `time`: the
+// best so far, or this one where it is nearer. With `side` 1 or -1 the target has to lie above or below the end.
 #[total]
-fn nearer(best: (f64, bool), target: Twice, unit: f64, most: f64, time: f64, u: Twice, b: f64, f: f64, e: Twice, eta: Twice) -> (f64, bool) {
-    let x = end(u, b, f, e, eta);
+fn closer(best: (f64, bool), target: Twice, unit: f64, most: f64, time: f64, x: (Twice, f64), side: f64) -> (f64, bool) {
     let gap = sub(target, x.0).0 / unit;
     let far = gap.abs();
-    if far > 0.0 && far <= most && far < best.0 && x.1 * 1.0012 < time { (far, gap > 0.0) } else { best }
+    if far > 0.0 && far <= most && far < best.0 && x.1 * 1.0012 < time && gap * side >= 0.0 { (far, gap > 0.0) } else { best }
 }
 
-/// The word of the displacement at which the nearest motion of at most two ramps ends, about, and whether what is asked
-/// for lies above it: the displacement from p0 to pf. Or 0 where that does not lie a rounding error beyond such an end.
+// The same for the motion of two ramps from b to e and from e to f, on either side of its end.
+#[total]
+fn nearer(best: (f64, bool), target: Twice, unit: f64, most: f64, time: f64, u: Twice, b: f64, f: f64, e: Twice, eta: Twice) -> (f64, bool) {
+    closer(best, target, unit, most, time, end(u, b, f, e, eta), 0.0)
+}
+
+// A crest has three ramps: in one of four readings of the input the acceleration rises to a peak p, falls to q > 0 and
+// rises to the last acceleration, with a hold of eta / J at p. Where it ends, as `end` gives it, for the motion as it
+// is asked for. The reading has every sign changed where s is -1, and with `back` it runs backwards in time: then the
+// accelerations change their signs once more and the motion passes q first.
+#[total]
+fn three(u: Twice, b: f64, f: f64, s: f64, back: bool, p: Twice, q: Twice, eta: Twice) -> (Twice, f64) {
+    let none = (0.0, 0.0);
+    let first = if back { scaled(q, -s) } else { scaled(p, s) };
+    let second = if back { scaled(p, -s) } else { scaled(q, s) };
+    let one = leg(none, u, (b, 0.0), first, if back { none } else { eta });
+    let two = leg(one.0, one.1, first, second, if back { eta } else { none });
+    let last = leg(two.0, two.1, second, (f, 0.0), none);
+    (last.0, one.2 + two.2 + last.2)
+}
+
+// The crests of one reading, with the peak held at its limit a and without a hold (the spec, "Where the least time
+// jumps"): the best so far, or a crest that the target lies nearer beyond. u and w are 2 J times the two speeds. With
+// l and r the two speeds without their accelerations, times J, and c = r - l, the trough q solves
+// q² - a q / 2 + r = 0 with the peak held, and else p - q is the root of c² / (sqrt(4 (l + r)² - 3 c²) - 2 (l + r)).
+// A crest can lie exactly at q = f or where the hold ends, so the bounds have some room. The peak comes from q, so
+// that the motion ends at the speed asked for; then an error of q moves its end only by the square of that error.
+#[total]
+fn crest(best: (f64, bool), target: Twice, unit: f64, most: f64, time: f64, u: Twice, b: f64, w: Twice, f: f64, s: f64, back: bool, a: f64) -> (f64, bool) {
+    let first = if back { -s * f } else { s * b };
+    let last = if back { -s * b } else { s * f };
+    if !(last > 0.0) {
+        return best;
+    }
+    let from = scaled(if back { w } else { u }, s);
+    let to = scaled(if back { u } else { w }, s);
+    let l = scaled(sub(from, two_prod(first, first)), 0.5);
+    let r = scaled(sub(to, two_prod(last, last)), 0.5);
+    let c = sub(r, l);
+    // No level lies between the two roots of this, and none below 0 if the last acceleration is below the root.
+    let hollow = sub(two_prod(first, first), c).0;
+    let floor = if first > 0.0 && hollow > 0.0 { hollow } else { 0.0 };
+    let far = last * last * (1.0 + 1e-12);
+    if floor > far {
+        return best;
+    }
+    let aa = two_prod(a, a);
+    let none = (0.0, 0.0);
+    let mut best = best;
+    let d = sub(scaled(aa, 0.0625), r);
+    if d.0 > 0.0 && c.0 + far > aa.0 {
+        let q = add((0.25 * a, 0.0), root(d));
+        let qq = mul(q, q);
+        if qq.0 < far && qq.0 >= floor && c.0 + qq.0 >= aa.0 * (1.0 - 1e-12) {
+            let hold = div(sub(add(c, qq), aa), a);
+            let eta = if hold.0 > 0.0 { hold } else { none };
+            best = closer(best, target, unit, most, time, three(u, b, f, s, back, (a, 0.0), q, eta), s);
+        }
+    }
+    let sum = add(l, r);
+    let cc = mul(c, c);
+    let n = sub(scaled(mul(sum, sum), 4.0), thrice(cc));
+    if sum.0 < 0.0 && n.0 > 0.0 && c.0 > 0.0 {
+        let x = root(div(cc, sub(root(n), scaled(sum, 2.0)).0));
+        let q = scaled(sub(div(c, x.0), x), 0.5);
+        let qq = mul(q, q);
+        if q.0 > 0.0 && qq.0 < far && qq.0 >= floor && c.0 + qq.0 <= aa.0 * (1.0 + 1e-12) {
+            best = closer(best, target, unit, most, time, three(u, b, f, s, back, root(add(c, qq)), q, none), s);
+        }
+    }
+    best
+}
+
+/// The word of the displacement at which the nearest motion of at most two ramps or the nearest crest ends, about, and
+/// whether what is asked for lies above it: the displacement from p0 to pf. Or 0 where that does not lie a rounding error
+/// beyond such an end.
 /// The row, a sign with p, z, h, k and c, answers for the displacement itself; without one its time is over 7000 s.
 /// Nothing is claimed of this: the exact tests of `check::nearby` decide.
 #[total]
@@ -420,6 +498,12 @@ pub fn aside(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, n: u64, p: u64, j
             best = nearer(best, target, unit, most, time, u2, b, f, e, none);
         }
     }
+    // The crests: forwards and backwards in time, with the signs as given and all changed. Backwards the peak is the
+    // trough of the motion as it is asked for, so its limit is the other one.
+    best = crest(best, target, unit, most, time, u2, b, w2, f, 1.0, false, high);
+    best = crest(best, target, unit, most, time, u2, b, w2, f, -1.0, false, -low);
+    best = crest(best, target, unit, most, time, u2, b, w2, f, 1.0, true, -low);
+    best = crest(best, target, unit, most, time, u2, b, w2, f, -1.0, true, high);
     if best.0 <= most {
         let c = if best.1 { sub(d, (best.0, 0.0)) } else { add(d, (best.0, 0.0)) };
         (c.0.to_bits(), best.1)

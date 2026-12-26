@@ -1,5 +1,5 @@
-from Rattle.position.specs use Inputs, Capacity, minimum, tolerance, t_hi
-from Rattle.position.crate.proofs.Arithmetic use Rel, ε, cancel, distance, limit, t-hi-val
+from Rattle.position.specs use Limit, Capacity, minimum, tolerance, t_hi
+from Rattle.position.crate.proofs.Arithmetic use Rel, ε, shared, cancel, limit, t-hi-val
 from Rattle.position.crate.proofs.Algebra use square-mono
 from Rattle.position.crate.proofs.Fast use Fitted
 from Rattle.position.crate.proofs.Algebra use min-left, min-right
@@ -21,34 +21,34 @@ Regime x y w = ((x ≤ y) × (w ≡ nat 4 * (x * y)))
 abbrev pub Close : ℚ → ℚ → Type 0
 Close w t = Rel (nat 30 * ε) w (t * t)
 
-abbrev pub Estimate : Float → Float → Float → Float → Type 0
-Estimate d v a t = (𝟘 ≤ val t) × ((w : ℚ) → Regime (val d / val v) (val v / val a) w → Close w (val t))
+abbrev pub Estimate : ℚ → Float → Float → Float → Type 0
+Estimate D v a t = (𝟘 ≤ val t) × ((w : ℚ) → Regime (D / val v) (val v / val a) w → Close w (val t))
 
-pub ratios : (d v a : Float) → Inputs d v a →
-    let x = val d / val v in
+pub ratios : (D : ℚ) (v a : Float) → 𝟘 ≤ D → Limit v → Limit a →
+    let x = D / val v in
     let y = val v / val a in
-    (𝟘 ≤ x) × (𝟘 ≤ y) × (x * val v ≡ val d) × (val a * y ≡ val v) × (x * y ≡ val d / val a)
-ratios d v a i =
-    let vp : 𝟘 < val v = lin (limit v i.1).1 (reify atom) unfold follows in tt in
-    let ap : 𝟘 < val a = lin (limit a i.2).1 (reify atom) unfold follows in tt in
-    let xe = cancel (val d) (val v) vp in
-    (lin ((distance d i.0).1 ✕ inv-pos (val v) vp) (reify atom) unfold follows in tt,
+    (𝟘 ≤ x) × (𝟘 ≤ y) × (x * val v ≡ D) × (val a * y ≡ val v) × (x * y ≡ D / val a)
+ratios D v a D0 V A =
+    let vp : 𝟘 < val v = lin (limit v V).1 (reify atom) unfold follows in tt in
+    let ap : 𝟘 < val a = lin (limit a A).1 (reify atom) unfold follows in tt in
+    let xe = cancel D (val v) vp in
+    (lin (D0 ✕ inv-pos (val v) vp) (reify atom) unfold follows in tt,
      lin (vp ✕ inv-pos (val a) ap) (reify atom) unfold follows in tt,
      xe, lin (cancel (val v) (val a) ap) (reify atom) unfold follows in tt,
      lin (multiple (inv (val a)) xe) (reify atom) unfold follows in tt)
 
 -- If rounding reverses the comparison, the two squared times differ by (x-y)².
-near : (x y : ℚ) → 𝟘 ≤ y → y ≤ x → (𝟙 - (ε + ε)) * x ≤ (𝟙 + (ε + ε)) * y
+near : (x y : ℚ) → 𝟘 ≤ y → y ≤ x → (𝟙 - shared) * x ≤ (𝟙 + shared) * y
     → Rel ε ((x + y) * (x + y)) (nat 4 * (x * y))
 near x y y0 order h =
-    let small : x - y ≤ (ε + ε) * (x + y) = lin h (reify atom) unfold follows in tt in
+    let small : x - y ≤ shared * (x + y) = lin h (reify atom) unfold follows in tt in
     let diff : 𝟘 ≤ x - y = lin order (reify atom) unfold follows in tt in
     let sum : 𝟘 ≤ x + y = lin (order & y0) (reify atom) unfold follows in tt in
     (lin (square-mono _ _ diff small & sum ✕ sum) (reify atom) unfold follows in tt,
      lin (diff ✕ diff & sum ✕ sum) (reify atom) unfold follows in tt)
 
 pub triangular : (x y w t : ℚ) → 𝟘 ≤ x → 𝟘 ≤ y → Regime x y w
-    → (𝟙 - (ε + ε)) * x ≤ (𝟙 + (ε + ε)) * y
+    → (𝟙 - shared) * x ≤ (𝟙 + shared) * y
     → Rel (nat 28 * ε) (x * y) (t * t * (1 // 4)) → Close w t
 triangular x y w t x0 y0 regime branch h = elim regime [
   | inl (_, e) ↦ rw e
@@ -62,7 +62,7 @@ triangular x y w t x0 y0 regime branch h = elim regime [
 ]
 
 pub trapezoidal : (x y w t : ℚ) → 𝟘 ≤ x → 𝟘 ≤ y → Regime x y w
-    → (𝟙 - (ε + ε)) * y ≤ (𝟙 + (ε + ε)) * x
+    → (𝟙 - shared) * y ≤ (𝟙 + shared) * x
     → Rel (nat 11 * ε) ((x + y) * (x + y)) (t * t) → Close w t
 trapezoidal x y w t x0 y0 regime branch h =
     let s : 𝟘 ≤ x + y = lin (x0 & y0) (reify atom) unfold follows in tt in
@@ -83,17 +83,17 @@ bounds w t w0 h = (lin (w0 & h.0) (reify atom) unfold follows in tt,
                    lin (w0 & h.1) (reify atom) unfold follows in tt)
 
 -- A motion of at most 7000 covers d, so the squared optimum is at most 7000².
-pub longest : (d v a : Float) → Inputs d v a → Fitted d v a
-    → (w : ℚ) → Regime (val d / val v) (val v / val a) w → w ≤ nat 7000 * nat 7000
-longest d v a i F w regime =
-    let x = val d / val v in
+pub longest : (D : ℚ) (d v a : Float) → Limit v → Limit a → Fitted D d v a
+    → (w : ℚ) → Regime (D / val v) (val v / val a) w → w ≤ nat 7000 * nat 7000
+longest D d v a V A F w regime =
+    let x = D / val v in
     let y = val v / val a in
-    let z = ratios d v a i in
-    let a0 : 𝟘 < val a = lin (limit a i.2).1 (reify atom) unfold follows in tt in
-    let v0 : 𝟘 < val v = lin (limit v i.1).1 (reify atom) unfold follows in tt in
-    let av : 𝟘 ≤ val a = lin (limit a i.2).1 (reify atom) unfold follows in tt in
+    let z = ratios D v a F.nonnegative V A in
+    let a0 : 𝟘 < val a = lin (limit a A).1 (reify atom) unfold follows in tt in
+    let v0 : 𝟘 < val v = lin (limit v V).1 (reify atom) unfold follows in tt in
+    let av : 𝟘 ≤ val a = lin (limit a A).1 (reify atom) unfold follows in tt in
     let xy : x * y ≤ nat 12250000 = mul_cancel ℚ_algebra _ _ (val a) a0
-        (lin (multiple (val a) z.4 & cancel (val d) (val a) a0 & F.square) (reify atom) unfold follows in tt) in
+        (lin (multiple (val a) z.4 & cancel D (val a) a0 & F.square) (reify atom) unfold follows in tt) in
     elim regime [
       | inl (_, e) ↦ lin (e & xy) (reify atom) unfold follows in tt
       | inr (yx, e) ↦

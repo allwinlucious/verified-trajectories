@@ -101,7 +101,7 @@ class Lock(unittest.TestCase):
         contracts = "".join((root / file).read_text() for file in sources if file.split("/")[2] != "lemmas")
         for crate in {file.split("/")[1] for file in left_out}:
             build = (root / "rattle" / crate / "BUILD.bazel").read_text()
-            for name in re.findall(r'\bname = "(\w+)"', build):  # Its library's, which need not be the folder's.
+            for name in re.findall(r'\bname *= *"(\w+)"', build):  # Its library's, which need not be the folder's.
                 self.assertNotIn(f"Rattle.{name}.specs.Lemmas", contracts)
 
     def test_weakened_bound(self):
@@ -130,7 +130,7 @@ class Lock(unittest.TestCase):
 
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
-                          "ramps", "any_joints", "durations", "position_state", "velocity_state", "position_jerk_state", "position_jerk_general",
+                          "ramps", "any_joints", "durations", "velocity_state", "position_jerk_general",
                           "position_jerk_directional",
                           "fixed_duration_general", "fixed_duration_state", "moving_axes_general", "multi_axis", PATTERN,
                           "recovery", "shared_motion", "unlimited", *OVER)
@@ -154,12 +154,12 @@ class Lock(unittest.TestCase):
                           "ramps")
 
     def test_weakened_function_that_the_program_does_not_call(self):
-        path = self.root / "rattle/position_jerk_state/src/motion.rt"
-        head, tail = path.read_text().split("pub fn solve<", 1)
-        tail, count = re.subn(r"ensures \{.*?\n    \}\n", "ensures { ⊤ }\n", tail, count=1, flags=re.S)
+        path = self.root / "rattle/position_jerk_general/src/check.rt"
+        head, tail = path.read_text().split("pub fn fastest_between<", 1)
+        tail, count = re.subn(r"ensures optimal \{.*\}\n", "ensures optimal { ⊤ }\n", tail, count=1)
         self.assertEqual(count, 1)
-        path.write_text(head + "pub fn solve<" + tail)
-        self.assert_refused("position_jerk_state")
+        path.write_text(head + "pub fn fastest_between<" + tail)
+        self.assert_refused("position_jerk_general")
 
     def test_changed_public_signature(self):
         self.assert_fails(MOTION, "pub fn plan(", "pub fn plan<const N: usize>(", "velocity", PATTERN, *OVER)
@@ -188,7 +188,7 @@ class Lock(unittest.TestCase):
     def test_other_rattle_commit(self):
         workflow = ".github/workflows/rattle.yml"
         self.edit(workflow, "RATTLE_COMMIT: ", "RATTLE_COMMIT: 0")
-        self.assert_refused("rattle", "ramps", "velocity", "scurve", PATTERN, *OVER)
+        self.assert_refused("rattle", "ramps", "velocity", "position", PATTERN, *OVER)
 
     def test_records_that_are_missing_empty_doubled_or_left_over(self):
         record = self.root / "statements/ramps.txt"
@@ -325,15 +325,15 @@ class Lock(unittest.TestCase):
         self.assert_fails(build, 'tags = ["#"],', 'tags = ["#"], unproved = ["motion"],', "velocity")
 
     def test_dependencies_in_any_form(self):
-        path = self.root / "rattle/position_state/BUILD.bazel"
+        path = self.root / "rattle/velocity_state/BUILD.bazel"
         text = path.read_text()
         for form in ("'//ramps'", '"//ramps:ramps"', '"@//ramps"', '"""//ramps"""',
                      '] + select({"//conditions:default": ["//ramps"]}) + ['):
             with self.subTest(form):
                 path.write_text(text.replace('"//ramps"', form))
-                self.assertEqual(statements.with_dependencies(self.root, "position_state"), ["position_state", "ramps"])
+                self.assertEqual(statements.with_dependencies(self.root, "velocity_state"), ["velocity_state", "ramps"])
         path.write_text(text.replace('"//ramps"', '# "//ramps"'))
-        self.assertEqual(statements.with_dependencies(self.root, "position_state"), ["position_state"])
+        self.assertEqual(statements.with_dependencies(self.root, "velocity_state"), ["velocity_state"])
 
     def test_other_sources_are_refused(self):
         (self.root / "rattle/velocity/src/more.rs").write_text("pub fn weak() {}")

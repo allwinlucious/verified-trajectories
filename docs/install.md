@@ -1,6 +1,6 @@
 # Installing the library (0.1.0)
 
-A library that plans and samples the motion of one joint, or of up to 32 joints together. Using the packaged form needs no Rattle, Bazel or Lean.
+A library that plans and samples the motion of one joint, or of any number of joints together. Using the packaged form needs no Rattle, Bazel or Lean.
 Nothing is published yet: there is no release to download and no package index has it, so the two files come from
 [making them yourself](#make-the-files).
 
@@ -16,9 +16,10 @@ Nothing is published yet: there is no release to download and no package index h
 - **The processor must be x86-64-v3** (AVX2, FMA, BMI2: Intel Haswell or AMD Excavator, and later, though not every
   low-end model). Nothing checks this: on an older processor the program dies on an illegal instruction.
 - **glibc 2.34 or newer** (RHEL 9, Ubuntu 22.04, Debian 12). No musl, so no Alpine.
-- **The floating-point environment must be the default one:** round to nearest, subnormals kept, no traps. Linking
-  with `-ffast-math` or `-Ofast` can switch on flush-to-zero for the whole process. Nothing checks this, and the
-  proved bounds say nothing about such a process.
+- **The floating-point settings of the calling thread must be the default ones:** round to nearest, subnormals kept. Linking
+  with `-ffast-math` or `-Ofast` can switch on flush-to-zero for the whole process. Every call checks this first, and under other settings it changes nothing
+  and returns `MOTION_FLOAT_SETTINGS` ([what to do](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#changed-floating-point-settings)). Unmasked exceptions are not
+  checked: they end the program with a signal.
 - Call it from any thread, but not from a signal handler, and do not `longjmp` or unwind through a call. Calls on
   [one controller](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#once-per-control-cycle) must not overlap. After a `fork` in a program with several threads, do not call it in the child. (These are
   [Rattle's rules for foreign callers](https://github.com/anthropics/rattle/blob/main/rattle/compiler/backend/abi/ffi/README.md).)
@@ -97,9 +98,9 @@ move.sample(0.5)    # State(p, v, a) at t = 0.5
 `plan(current, target, v_max, a_max, j_max=math.inf, control="position")` returns a `Trajectory`. It raises
 `motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`; a joint with an infinite or a zero limit has
 [three more](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#a-joint-without-a-limit-or-with-a-limit-of-zero).
-`plan_axes(start, target, v_max, a_max, j_max, line=False)` plans up to 32 joints from rest to rest and returns one
+`plan_axes(start, target, v_max, a_max, j_max, line=False)` plans any number of joints from rest to rest and returns one
 `Trajectory` for each; every argument but `line` has one number for each joint.
-`plan_joints(joints, min_duration=None, cycle=None)` plans up to 32 `motion.Joint(current, target, v_max, a_max, j_max=math.inf, control="position",
+`plan_joints(joints, min_duration=None, cycle=None)` plans any number of `motion.Joint(current, target, v_max, a_max, j_max=math.inf, control="position",
 mode="time")`, each with its own mode, and returns one motion for each, to sample like a `Trajectory`. It can also raise `motion.NoLine` and
 `motion.SpeedLimit`: [Several joints](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#several-joints).
 `motion.replan(trajectory, count, cycle, ...)`, with the arguments of `plan` after these, is for a loop that plans in every cycle:
@@ -127,22 +128,23 @@ in `MOTION_VERSION`, the version.
 | Function | What it does |
 |---|---|
 | `motion_plan(const motion_input *, motion_trajectory *)` | plans from `current` to `target` under `limits` |
-| `motion_plan_axes(const motion_axes *, motion_trajectories *)` | plans up to 32 joints together, from rest to rest |
-| `motion_plan_joints(const motion_joints *, motion_moves *, uint32_t *)` | plans up to 32 joints, each with its own mode; the last pointer, which may be null, gets the joint that an error is about |
+| `motion_plan_axes(const motion_axis *, size_t count, uint32_t line, motion_trajectory *, size_t out_count)` | plans `count` joints together, from rest to rest, on a straight line if `line` is 1 |
+| `motion_plan_joints(const motion_joint *, size_t count, const motion_joints_settings *, motion_move *, size_t out_count, uint64_t *cycles, uint32_t *joint)` | plans `count` joints, each with its own mode; the settings may be null for none, `cycles` gets the length in control cycles, `joint` the joint that an error is about, and both may be null |
 | `motion_sample(const motion_trajectory *, double t, motion_state *)` | the state at `t >= 0` |
 | `motion_duration(const motion_trajectory *, double *)` | the duration in seconds |
-| `motion_move_sample(const motion_move *, double t, motion_state *)`, `motion_move_duration(const motion_move *, double *)`, `motion_move_jerk(const motion_move *, double t, double *)` | the same for one joint of `motion_plan_joints` |
-| `motion_moves_duration(const motion_moves *, uint32_t count, motion_span *)` | how long a whole plan of `motion_plan_joints` takes: when its first and its last joint end, and which these are |
+| `motion_recovery(const motion_trajectory *, double *)` | the time until which the motion may be past a limit: 0 for a start within them |
+| `motion_move_sample(const motion_move *, double t, motion_state *)`, `motion_move_duration(const motion_move *, double *)`, `motion_move_jerk(const motion_move *, double t, double *)`, `motion_move_recovery(const motion_move *, double *)` | the same for one joint of `motion_plan_joints` |
+| `motion_moves_duration(const motion_move *, size_t count, motion_span *)` | how long a whole plan of `motion_plan_joints` takes: when its first and its last joint end, and which these are |
 | `motion_replan(motion_held *, uint64_t count, double cycle, const motion_input *)` | for a loop that plans in every cycle: keeps the rest of the motion held unless a new one is strictly shorter, the input asks for something else, or the state is not on it at `count * cycle`. Start with a zeroed `motion_held`, which only this function writes; `cycle` is the nominal period, not a measured one |
 | `motion_jerk(const motion_trajectory *, double t, double *)` | the jerk from `t >= 0` on |
 | `motion_check(const motion_input *, motion_reason *)` | the first rule that an input of `motion_plan` breaks, if any |
-| `motion_check_axes(const motion_axes *, motion_reason *)` | the same for `motion_plan_axes`, with the joint |
-| `motion_shortest_times(const motion_axes *, motion_times *)` | the time each joint would need alone |
+| `motion_check_axes(const motion_axis *, size_t count, uint32_t line, motion_reason *)` | the same for `motion_plan_axes`, with the joint |
+| `motion_shortest_times(const motion_axis *, size_t count, double *times, size_t times_count)` | the time each joint would need alone |
 
 Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION` (with an infinite or a zero limit
 also `MOTION_NO_MOTION`, `MOTION_UNBOUNDED` or `MOTION_LIMIT_RANGE`), `motion_plan_joints` also
 `MOTION_NO_LINE` or `MOTION_SPEED_LIMIT` and `motion_replan` also `MOTION_KEPT`, and writes its output only on
-`MOTION_OK`; `motion_plan_joints` writes the joint on every call. A pointer must be null or point to a whole struct. Null is refused, except for
+`MOTION_OK`. Under [changed floating-point settings](#platform-limits) every one returns `MOTION_FLOAT_SETTINGS`. `motion_plan_joints`, `motion_joints_controller_update` and `motion_joints_controller_stop` write the joint on every call, also on an error. A pointer must be null or point to a whole struct. Null is refused, except for
 the last pointer of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
 `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be copied, but only
 `motion_plan`, `motion_replan` and `motion_plan_axes` should fill it in, as only `motion_plan_joints` a `motion_move`, and it is not a format to store or pass between versions.
@@ -194,8 +196,8 @@ checkout, which checks the proofs; it trusts the Rattle sources and compiler tha
 
 In a checkout of the repository, on x86-64 Linux or emulated, with git, curl and Docker, and about 8 GB of free memory.
 The first command downloads Rattle's sources and compiler, pinned by SHA-256, into `build/rattle-src`. The second builds
-the library, checking its proofs, and packages it into `build/release/` with `SHA256SUMS`: about 10 minutes the first
-time on 16 processors. The third installs the files in clean containers without network and runs the Python, C++ and Rust examples.
+the library, checking its proofs, and packages it into `build/release/` with `SHA256SUMS`: 6 to 10 minutes
+on 16 processors, each time, since no earlier proof is used. The third installs the files in clean containers without network and runs the Python, C++ and Rust examples.
 The files belong to root, as the container's user; reading and copying them needs no rights.
 
 ```sh
@@ -204,4 +206,4 @@ docker compose run --rm rattle python3 tools/release.py
 tools/release_smoke.sh
 ```
 
-CI runs both on each pull request, after it has built and proved every crate, and uploads nothing.
+CI tries both on each pull request and after each merge, with the proofs of that run ([`--disk-cache`](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/trust.md#the-tools)), and publishes nothing.

@@ -6,19 +6,21 @@
 //     ID plan position|velocity p0 v0 a0 pf vf af v a j POSITION AFTER           (decimal numbers)
 // The answer is the trajectory's fifteen words, then `ok` and the words of least, least_at, greatest and
 // greatest_at, or `error`; then `at` and the word of the first time, `never`, or `error`. A plan that is
-// refused answers `unplanned`.
-// With `--time-solver REPS` it prints the time of all calls instead. Refused plans are not called, and the
+// refused answers `unplanned`. `plan` is the library's, so a start outside the limits first gets back within them. The words
+// are then those of the main part, and both questions answer `error` (spec/start-outside.md, points 1 and 13).
+// With `--time-solver REPS` it prints the time of all calls instead. Refused plans and motions with a way back are not called, and the
 // checksum adds up the words of every answer.
 
 use motion::input::{Control, Input, Limits, State};
-use motion::plan::plan;
 use motion::sample::Trajectory;
+use outside::plan::plan;
 use queries::extrema::extrema;
 use queries::first::first_time_at;
 
 struct Case {
     id: String,
     tr: Option<Trajectory>,
+    way_back: bool,
     position: f64,
     after: f64,
 }
@@ -41,7 +43,7 @@ fn read() -> Vec<Case> {
                 j: w[8], lim: w[9], w0: w[10], w1: w[11], w2: w[12], w3: w[13], w4: w[14],
             };
             cases.push(Case {
-                id: String::from(id), tr: Some(tr), position: f64::from_bits(w[15]), after: f64::from_bits(w[16]),
+                id: String::from(id), tr: Some(tr), way_back: false, position: f64::from_bits(w[15]), after: f64::from_bits(w[16]),
             });
             continue;
         }
@@ -58,7 +60,11 @@ fn read() -> Vec<Case> {
             target: State { p: x[3], v: x[4], a: x[5] },
             limits: Limits { v_max: x[6], a_max: x[7], j_max: x[8] },
         };
-        cases.push(Case { id: String::from(id), tr: plan(&input).ok(), position: x[9], after: x[10] });
+        let (tr, way_back) = match plan(&input) {
+            Ok(planned) => (Some(planned.main), planned.lead.kind != 0),
+            Err(_) => (None, false),
+        };
+        cases.push(Case { id: String::from(id), tr, way_back, position: x[9], after: x[10] });
     }
     cases
 }
@@ -73,6 +79,7 @@ fn main() {
         for _ in 0..reps {
             for case in &cases {
                 let Some(tr) = &case.tr else { continue; };
+                if case.way_back { continue; }
                 match extrema(tr) {
                     Ok(e) => {
                         for x in [e.least, e.least_at, e.greatest, e.greatest_at] {
@@ -89,7 +96,7 @@ fn main() {
             }
         }
         let seconds = start.elapsed().as_secs_f64();
-        let answered = cases.iter().filter(|case| case.tr.is_some()).count() as u64;
+        let answered = cases.iter().filter(|case| case.tr.is_some() && !case.way_back).count() as u64;
         println!("solver_time cases={} calls={} seconds={:e} checksum={}", cases.len(), 2 * answered * reps, seconds,
             checksum);
         return;
@@ -102,6 +109,10 @@ fn main() {
         };
         print!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}", id, tr.row, tr.flip, tr.p0, tr.v0, tr.a0,
             tr.pf, tr.vf, tr.af, tr.j, tr.lim, tr.w0, tr.w1, tr.w2, tr.w3, tr.w4);
+        if case.way_back {
+            println!(" error error");
+            continue;
+        }
         match extrema(tr) {
             Ok(e) => print!(" ok {} {} {} {}", e.least.to_bits(), e.least_at.to_bits(), e.greatest.to_bits(),
                 e.greatest_at.to_bits()),

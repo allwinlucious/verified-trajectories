@@ -69,6 +69,20 @@ one duration, or any if it is controlled by velocity and has its target velocity
 does not exist. (Until 2026-12-25 these limits were refused with a timing, since groups did not take them.) Without a timing, and at rest at its target, the joint is planned as before.
 If no duration from `least` to 7000 s is possible for it, the call has the error `TrajectoryDuration` with this joint.
 
+## A start outside the limits
+
+With a start outside the limits, or a limit lowered below the present speed, the motion of a joint is its way back and then its main part ([start-outside.md](start-outside.md)). **To the timing the two are one motion:**
+
+- **The minimum duration counts from the first cycle of the request, the way back included.** The main part lasts at least what the way back leaves of `least`. The reason: `least` says when something else will be ready, and a caller does not know beforehand whether a joint starts outside, or for how long it stays there.
+  If the main part had `least` for itself, the joint would arrive later than was asked, by a time that nobody named. A way back is never made longer: it is safety, and stays the fastest one also if `least` leaves a lot of time.
+- **Whole cycles count from there too.** The way back and the main part together last `n` cycles, the fewest that are possible. Where the way back ends inside of a cycle is no matter: no cycle begins there. In cycle `n` the joint is at its target, with `finished`, and in no cycle before.
+  The rule for the last cycle is that of the table above with the end of the whole: the exact end is `T_r + T_main`, `T` is that number rounded up to binary64, and an instant that is larger than the number before `T` and not after the exact end counts as the end.
+- **A joint that stands in its target state when its way back ends** has no motion left that could last longer, and arrives there, as a standing joint arrives at once. With a timing it can so be finished before `least`. That needs a target at rest, or without a position, that the way back happens to hit to the last bit.
+- **A changed cycle time** changes no instant on a way back either: the time on the motion is one time for both parts.
+- **The protective stop** has no timing, so its way back and its main part are the fastest ones.
+- **Limits:** a joint with an infinite speed or acceleration limit that starts outside is planned with a timing too, and gets `LimitRange` only where its found time might not be the first, as in point 11 of start-outside.md. With a zero limit that is read a start outside is `NoMotion`. (Changed on 2026-12-26: before, a timing was `LimitRange` for both.)
+- The time on the way back that is longer than `least`, or than a cycle, is no error. If the way back and the main part cannot end by 7000 s, the error is `TrajectoryDuration` with this joint.
+
 ## The cycle time can change
 
 `set_cycle(δ')` sets the cycle time from the next `update` on, `1e-6` to `1e3` s as at the beginning. **The loop goes on along the same motions.** Nothing is planned.
@@ -131,7 +145,7 @@ joints is as fast as before. The one for one joint takes about 16 ns longer, 3% 
 5. With `whole` and an unchanged cycle time, a motion that was planned for `n` cycles has `finished` in cycle `n` and not before.
    Proved for one joint that does not stand still, over any number of cycles (`ends-in-its-cycle` in [Whole.antt](../rattle/controller/proofs/Whole.antt)). For several joints the same rule
    for the last cycle is proved for one motion of `n` cycles (`ends-in` and `not-before` in [Whole.antt](../rattle/joint_modes/lemmas/Whole.antt)); that every motion of a group
-   is such a motion, over a whole loop, is tested against a model and not proved.
+   is such a motion, over a whole loop, is tested against a model and not proved. With a way back the same is proved of one joint, but for one that stands in its target state when its way back ends (`Comes-to-rest`).
 6. The new mode gives each joint the mode in the table, and leaves all other joints as they are.
 
 ## Wrong programs
@@ -141,6 +155,8 @@ joints is as fast as before. The one for one joint takes about 16 ns longer, 3% 
 | ignores the timing, or reads it only for the group | the plan |
 | compares the timing not at all, so a changed minimum goes unnoticed | when it plans |
 | counts the minimum down, or plans in every cycle with a minimum | planned once |
+| gives `least`, or the cycles, to the main part alone, so a joint that starts outside arrives late | the plan |
+| ends a motion with a way back at the end of the main part's own last cycle | the last cycle |
 | drops the timing on an error, or keeps the new one | an error changes nothing |
 | compares `n δ ≥ T` with whole cycles, and is one cycle late | the last cycle |
 | moves instants without `whole` | the answer at the exact time |

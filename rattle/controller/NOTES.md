@@ -9,9 +9,10 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
 - `src/control.rt`: `Controller` (the cycle time, the clock of the motion, the mode, the timing, the expected
   input and the motion), `controller`, `update`, `update_timed`, `set_cycle`, `protective_stop` and `release`. The private `follow` gives out the
   next cycle, for a motion that is followed and for one that was just planned.
-- [`joint_modes::clock`](../joint_modes/src/clock.rt) has the time on the motion: the cycles since the plan, and once the cycle time has changed the exact
-  time since then. It samples the motion there, says whether it has ended, and gives its jerk. `stamp` rounds that time to nearest for the answer.
-- [`rattle/motion`](../motion/) plans, samples and stops: `src/cycles.rt` samples a trajectory at `k·δ`, a product
+- [`outside_joints::clock`](../outside_joints/src/clock.rt) samples the motion at the time on it, says whether it has ended, and gives its jerk, on its way back too. That time is kept by
+  [`joint_modes::clock`](../joint_modes/src/clock.rt): the cycles since the plan, and once the cycle time has changed the exact time since then. `stamp` rounds it to nearest for the answer.
+- [`rattle/outside`](../outside/) plans and stops, also from a state outside the limits: its motion is a way back and a main part
+  ([`spec/start-outside.md`](../../spec/start-outside.md)). Within the limits it is [`rattle/motion`](../motion/): `src/cycles.rt` samples a trajectory at `k·δ`, a product
   that is never rounded, `src/ticks.rt` at the sum of cycle times, and `src/stop.rt` is the stop, over [`brake`](../brake/) or over `plan` in velocity control.
 - The interfaces are [`rattle/ffi/src/online.rt`](../ffi/src/online.rt) (C,
   [`include/motion_controller.h`](../../include/motion_controller.h)) and
@@ -25,19 +26,23 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
 - `update` plans exactly when it does not follow (`Updated`), and its answer is the state of that motion at the exact
   time `(k + 1)·δ`, or the exact sum of the cycle times once these have changed, each value rounded toward zero, with the jerk from that exact time on (`Followed`). `time` is this exact time rounded to nearest, and never goes down on one motion. An error leaves the controller as it was.
 - `finished` is true exactly from the first cycle at or past the end on.
-- For a controller that `controller` made and only these calls changed (`Sound`): every commanded state keeps `a_max`, and
+- For a controller that `controller` made and only these calls changed (`Sound`): every commanded state keeps, after the way back if there is one, `a_max`, and
   in position control `v_max` until the motion ends, both with `2·10⁻¹²` of relative room (`Bounded`, with what `plan`
   promises). After the end a target acceleration other than 0 is held, and carries the velocity on.
 - For the same controllers, a finished motion commands the target acceleration; if that is 0, the target velocity; and if
-  that is 0 too, in position control, the target position (`Arrives`).
+  that is 0 too, in position control, the target position (`Arrives`). Left out is the cycle that hits the end of a way back exactly
+  ([why](../../spec/start-outside.md), point 9).
 - A stop goes on whatever the input, and its limits are all checked, `v_max` too (`Stopped`, `Stops`).
 - `Sound`, that the motion held is one that `plan` or the stop has promised, holds after `controller` and is kept by
   every call.
+- On the way back the commanded acceleration and speed keep to the bounds of that part (`Bounded`, through `BoundsOn` of `outside_joints`).
 - Each C function gives the controller's answer, for the controller that the caller's memory stands for, and refuses
   memory that stands for none, and without a stop a request that asks for no input ([`rattle/ffi/specs/Online.antt`](../ffi/specs/Online.antt)).
 - A cycle that follows has one result (the clause `only` of `follow` and of `update`, `proofs/Single.antt`): the output and
   the controller after it, bit for bit. `controller` names the whole new controller (`Built`). For an `update` that plans
   this is not stated, because the contract of `plan` admits more than one motion.
+- Such a cycle takes at most 1,168,340 steps, or 2,675,235 for a motion planned with a timing, and 93,000 more with a way back, the question whether the motion has ended and the jerk included (the clause `steps` of `follow_counted`,
+  [where the number comes from](../../spec/determinism-and-running-time.md#the-work-of-a-following-cycle)).
 - `proofs/Loop.antt` (`one-motion`): any number of calls without a new input give the samples of one motion.
   `proofs/Passed.antt` (`passed-back`): that is so when the caller passes the commanded state back and changes nothing.
 

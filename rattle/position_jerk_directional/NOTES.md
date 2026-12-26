@@ -101,16 +101,17 @@ this bound. The solver's rows keep it with room: on 20,582 rows the largest miss
 
 `T*` jumps where the first root of the closed form appears or disappears, and the exact answer for a target one
 binary64 step beyond such a place is a detour. The owner decided on 2026-12-24 that a rounding error of the target must
-not cost that. Since 2026-12-25 the solver has the rule of `position_jerk_general`, with the same clauses and
-allowances, at four of its five kinds of motion: [`specs/Jump.antt`](specs/Jump.antt) lists the motions of at most two
-ramps (the direct motion, the same as a single ramp through zero, the last motion before the gap and the first after
-it) and not the crests, and `Fastest` in
+not cost that. The solver has the rule of `position_jerk_general`, with the same clauses and allowances, at its five
+kinds of motion: [`specs/Jump.antt`](specs/Jump.antt) lists the motions of at most two ramps (the direct motion, the
+same as a single ramp through zero, the last motion before the gap and the first after it) since 2026-12-25, and the
+crests since 2026-12-26. `Fastest` in
 [`specs/Contract.antt`](specs/Contract.antt) is `Exact` for the displacement or `Nearby`: `Exact` for a number `e` at
 the end of such a motion, with the clauses of `Aside`. The spec states them under
 [*Near a jump of the least time*](../../spec/position-jerk-directional-1dof.md#near-a-jump-of-the-least-time).
 
 **Where it is in the program.** [`src/check.rt`](src/check.rt): `solved` solves exactly, asks the guess
-`guess::aside` whether a listed motion ends within `2e-15` of the positions' sizes, lets `place` find the two
+`guess::aside` whether a listed motion ends within `2e-15` of the positions' sizes (it computes the ends of the
+motions of two ramps and of the crests in floating point), lets `place` find the two
 neighbouring words `m` and `x` at that end with the exact test `jumps`, and `nearby` solves for both and takes the row
 for `m` only if all clauses pass their exact tests (`saves` and `closes` in [`src/near.rt`](src/near.rt), `rounding` of the crate `ramps`).
 `aside` and `place` are unproved and no clause depends on them: a miss leaves the exact answer.
@@ -123,19 +124,31 @@ programs showed that the first alone, with `Aside`, is all that refuses a row fo
 
 **What stays a detour.** A single ramp with `a0 af > 0` whose end is no binary64 number, since both neighbours are
 detours and **Height** fails. A target further off than `2⁻⁴⁹ (|p0| + |pf|)`, 8 to 16 binary64 numbers for a
-displacement. And a crest, also a two-ramp motion with a waiting speed of zero (`−3 0 0.5 1`).
+displacement. And every target for which the guess misses the end: that is tested, not proved.
 
-**Crests are a known difference from `position_jerk_general`**, which lists them (`beyond_held`, `beyond_ramp`) and
-gives the short motion there, as Ruckig does. Nothing stands in the way here: `held_top` and `ramp_top` of
-[`specs/Model.antt`](specs/Model.antt) compare a crest's end exactly, and of the two acceleration limits only that of
-the peak enters. What has to be written: `sharp_held`, `sharp_ramp`, `beyond_held` and `beyond_ramp` for a side with
-two limits in `specs/Jump.antt`, the same in [`src/model.rt`](src/model.rt) with the proof that the program computes
-them, a guess of a crest's end in [`src/guess.rt`](src/guess.rt) (`aside` knows the ends of two-ramp motions only;
-without it the exact tests are never asked), the two kinds in the refusal proof of
-[`tests/attacks/position_jerk_directional`](../../tests/attacks/position_jerk_directional/proofs/TwoEnds.antt), and the
-port in the checker with the stress test's expectation turned round. The reason first given, that a crest's end
-cannot be compared exactly, was wrong. The spec has the example and what the comparisons do with it, under
-[*Known difference: crests*](../../spec/position-jerk-directional-1dof.md#known-difference-crests).
+**Crests.** Until 2026-12-26 they were a known difference from `position_jerk_general`, which lists them
+(`beyond_held`, `beyond_ramp`) and gives the short motion there: for `−3 0 0.5 1` under `|a| ≤ 3` this
+solver took 5.32 s to the number at `−29/6` and the general solver 3 s. Now both take 3 s. What was written:
+
+* [`specs/Jump.antt`](specs/Jump.antt): `beyond_held` and `beyond_ramp` for a side with two limits. Of the two limits
+  only that of the peak enters a crest, whose trough stays above zero, so `sharp_held`, `sharp_ramp` and `unturned` are
+  imports of the general solver's, and the ends are compared with `held_top` and `ramp_top` of
+  [`specs/Model.antt`](specs/Model.antt), which were imports already. Reading a side backwards and the other direction
+  exchange the limit of the peak with that of the trough (`oriented`, `other`).
+* [`src/model.rt`](src/model.rt): the five functions, each proved to compute the spec's by the default tactic.
+* [`src/guess.rt`](src/guess.rt): `crest` computes, for each of the four readings (forwards and backwards in time,
+  with the signs as given and all changed), the crest with the peak held at its limit and the one without a hold,
+  and `three` where it ends, in the double precision of the other ends. The peak is taken from the trough, so that
+  the motion ends at the speed asked for: an error of the trough then moves the end only by its square, since the
+  end is the furthest one. Without this guess the exact tests are never asked.
+* [`tests/attacks/position_jerk_directional`](../../tests/attacks/position_jerk_directional/proofs/TwoEnds.antt):
+  `held_down` and `ramp_down`, the two kinds in the proof that `jumps` can only turn from yes to no as `e` moves away
+  from the target.
+* The checker's port of the two tests, and the stress test, which asks for the short motion beyond a crest and
+  has states built around one (`crest`).
+
+The reason first given for leaving crests out, that a crest's end cannot be compared exactly, was wrong. The spec has
+the reasons for listing them, under [*Crests*](../../spec/position-jerk-directional-1dof.md#crests).
 
 **`jumps` can hold where the least time does not jump.** The last motion before the gap, read in the other direction,
 is listed on the side on which quicker motions get further. `Slower` refuses the row there. The stress test's `rule`
@@ -150,8 +163,12 @@ and its own test their rows, right and wrong. The places where `T*` jumps are in
 [*Where the least time jumps*](../../spec/position-jerk-directional-1dof.md#where-the-least-time-jumps), with the detours
 measured by [`tests/stress_directional_jumps.py`](../../tests/stress_directional_jumps.py).
 
-**Not measured:** the time of a plan with the rule. It adds the guess to every plan and two solves where the guess
-says yes. The times under [*Number of steps*](#number-of-steps) are from before the rule.
+**The time of a plan with the rule is not measured natively.** It adds the guess to every plan, since 2026-12-26 with
+the crests of the four readings in it, and two solves where the guess says yes. The times under
+[*Number of steps*](#number-of-steps) are from before the rule. Measured on 2026-12-26 for the crests alone, under
+x86-64 emulation on an Apple M-series laptop: the text program on ten copies of the 4,076 cases of CI, the least of
+seven runs, twice, took 446 and 447 ms with the rule at four kinds and 453 and 457 ms with crests, so 0.2 µs more a
+case in 11 µs. The two programs give the same answers but for `near_crest`.
 
 ## Method
 
@@ -231,9 +248,19 @@ emulation on an Apple M-series laptop it is 51 µs and 11.5 µs.
 | Small moves under limits near 1e9, and short moves between standing accelerations | in those cases: `D = ±2⁻¹⁰ … 2⁻⁹⁰⁰` under limits up to `999999999.9999999` (1,586 cases), and 2,334 moves much shorter than `a0/J` under limits up to `9e8` | all pass |
 | Symmetric limits against `position_jerk_general` | `agree`: each of the two answers is the exact one, within the float bound of the exact enclosure of `T*`, or the one that the solver's own rule allows next to a jump; a refusal only where the target takes more than 7000 s. When this run was made the rule was not there, and it compared refusals and durations only | 2,372 cases: the same refusals; 2,355 rows of each within the bound, 1,783 the same word for word; 0 failures |
 | Ruckig, through its public interface with `min_velocity` and `min_acceleration` | `against`, on the cases with limits in `[1e-2, 1e3]`; it fails on a row that is missing, malformed or not finite, and when fewer than 95 % of the durations agree | 11,645 cases: 11,479 durations within `1e-9` of each other, 163 refused as longer than 7000 s, an error from Ruckig for 3; 0 failures |
-| Wrong rows | `selftest`: wrong rows (standing still, the wrong direction, stopping early, each also on a move of `2⁻²⁰` under limits near `1e9`; a row that never uses the jerk on a short move between standing accelerations; a limit passed, slower than the least time, wrong refusals, the short motion further beyond its end than a rounding error or beyond a crest) and broken result files (empty, a row missing, twice, extra, blank) are refused | passes |
+| Wrong rows | `selftest`: wrong rows (standing still, the wrong direction, stopping early, each also on a move of `2⁻²⁰` under limits near `1e9`; a row that never uses the jerk on a short move between standing accelerations; a limit passed, slower than the least time, wrong refusals, the short motion further beyond its end than a rounding error, also beyond a crest) and broken result files (empty, a row missing, twice, extra, blank) are refused | passes |
 | Wrong rows of Ruckig | [`tests/test_position_jerk_directional_checker.py`](../../tests/test_position_jerk_directional_checker.py): broken comparisons with Ruckig (every row an error, cut to two columns, NaN, a duration of 99 s, a row missing, …) and with the general solver (an answer next to a jump that neither rule allows, a refusal of a move of seconds) fail | passes |
 | Wrong programs | [`tests/attacks/position_jerk_directional`](../../tests/attacks/position_jerk_directional/src/lib.rt), proved | builds |
+
+The same on 2026-12-26, with crests in the rule, on the 4,076 cases that CI generates:
+
+| What | Result on 2026-12-26 |
+|---|---|
+| Every row and refusal (`check`) | 3,319 rows, 3 of them next to a jump of the least time, 107 invalid, 650 too long; 0 failures; the largest duration error is 0.957 of `2⁻⁵² T*` |
+| Symmetric limits against `position_jerk_general` (`agree`) | 467 cases: 450 rows compared, 346 the same word for word, 2 answers next to a jump, which both solvers give; 0 failures |
+| Ruckig (`against`) | 2,321 cases: 2,293 durations within `1e-9` of each other, 27 refused as longer than 7000 s, Ruckig longer in 1 (`near_single_ramp`); 0 failures |
+| The rule near a jump ([`tests/stress_directional_near.py`](../../tests/stress_directional_near.py) `rule`, `cases`, `check`) | `rule`: 150 pairs of states of each of six kinds, 0 differences. `check`: 858 targets beyond an end, 627 answered with the short motion, 316 of them beyond a crest, and 231 with the detour that the clauses ask for; 0 failures. The numbers of each kind are in the [spec](../../spec/position-jerk-directional-1dof.md#near-a-jump-of-the-least-time) |
+| Wrong programs, with the two kinds of crest in the refusal proof | proved; its tests pass: the short motion 12 numbers beyond a crest is refused, and one number beyond it is what the solver gives |
 
 The reference of the least time is not exact: it is a 100-digit computation with relative tolerances of `1e-40`. With
 symmetric limits the exact enclosure of [`tests/common.py`](../../tests/common.py) is used as well.

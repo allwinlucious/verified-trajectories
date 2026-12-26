@@ -60,7 +60,8 @@ int main(void) {
 LAYOUTS
     return MOTION_POSITION != 0 || MOTION_VELOCITY != 1 || MOTION_OK != 0 || MOTION_INVALID_INPUT != 1
         || MOTION_TRAJECTORY_DURATION != 2 || MOTION_KEPT != 5
-        || MOTION_NO_MOTION != 6 || MOTION_UNBOUNDED != 7 || MOTION_LIMIT_RANGE != 8;
+        || MOTION_NO_MOTION != 6 || MOTION_UNBOUNDED != 7 || MOTION_LIMIT_RANGE != 8
+        || MOTION_FLOAT_SETTINGS != 9;
 }
 """
 SMALL_STACK = """
@@ -121,11 +122,11 @@ class CInterface(unittest.TestCase):
                 self.assertEqual(model.check_case(self.library, case, rng, 10)[:2], (status, row))
 
     def test_a_speed_just_past_the_tolerance(self):
-        """v0 is over (1 + 1e-12) v_max, which the spec refuses, although the settled speed is within it and rounds up to
+        """v0 is over (1 + 1e-12) v_max, so the joint recovers first, although the settled speed is within it and rounds up to
         v0 itself."""
         case = ("position", 0., 1.000000000001, -2e-8, 5., 0., 0., 1., 1., 1.)
         self.assertEqual(model.problem(case)[0], "ErrorInvalidInput")
-        self.assertEqual(self.library.plan(case)[0], 1)
+        self.assertEqual(model.check_case(self.library, case, random.Random(1))[0], model.RECOVERED)
 
     def test_null_pointers(self):
         lib, raw, state, seconds = self.library.lib, self.answer(), motion._State(1, 2, 3), ctypes.c_double(4)
@@ -243,7 +244,9 @@ class CInterface(unittest.TestCase):
             request = motion._Input.from_buffer_copy(rng.randbytes(80))
             if rng.random() < .9:
                 request.control = rng.randrange(2)
-            raw = motion._Trajectory.from_buffer_copy(rng.randbytes(112))
+            raw = motion._Trajectory.from_buffer_copy(rng.randbytes(168))
+            if rng.random() < .5:
+                raw.lead = 0
             if rng.random() < .9:
                 raw.row, raw.flip = rng.randrange(8), rng.randrange(3)
                 raw.words[6] %= 2**63
@@ -280,17 +283,17 @@ class CInterface(unittest.TestCase):
             control, p0, v0, a0, pf, vf, af, v, a, j = case
             request = motion._Input(int(control == "velocity"), motion._State(p0, v0, a0), motion._State(pf, vf, af),
                                     motion._Limits(v, a, j))
-            for at in range(0, 112, 8):
-                memory = (ctypes.c_double * 40)()
+            for at in range(0, 168, 8):
+                memory = (ctypes.c_double * 48)()
                 ctypes.memmove(ctypes.byref(memory, 48), ctypes.byref(request), 80)
                 out = motion._Trajectory.from_buffer(memory, at)
                 self.assertEqual(lib.motion_plan(motion._Input.from_buffer(memory, 48), out), 0)
                 self.assertEqual(bytes(out), bytes(raw))
-                ctypes.memmove(memory, ctypes.byref(raw), 112)
+                ctypes.memmove(memory, ctypes.byref(raw), 168)
                 out = motion._State.from_buffer(memory, at)
                 self.assertEqual(lib.motion_sample(motion._Trajectory.from_buffer(memory), .3, out), 0)
                 self.assertEqual((out.p, out.v, out.a), state)
-                ctypes.memmove(memory, ctypes.byref(raw), 112)
+                ctypes.memmove(memory, ctypes.byref(raw), 168)
                 out = ctypes.c_double.from_buffer(memory, at)
                 self.assertEqual(lib.motion_duration(motion._Trajectory.from_buffer(memory), out), 0)
                 self.assertEqual(out.value, seconds)
@@ -322,7 +325,7 @@ class CInterface(unittest.TestCase):
         controller.update([good, braking])
         for refused, place, value in ((lambda: motion.JointController(0.001).update([good, bad]), 1, -1),
                                       (lambda: controller.stop([(1, -1, 10), (1, 2, 10)]), 0, -1),
-                                      (lambda: controller.stop([(1, 2, 10), (1, 1, 10)]), 1, None)):
+                                      (lambda: controller.stop([(1, 2, 10), (1, 2, -1)]), 1, -1)):
             with self.subTest(place=place, value=value), self.assertRaises(motion.InvalidInput) as raised:
                 refused()
             error = raised.exception
@@ -330,6 +333,7 @@ class CInterface(unittest.TestCase):
             self.assertTrue(str(error).startswith(f"joint {place}: {error.reason.text}: "), error)
             if value is not None:
                 self.assertEqual(error.reason.value, value)
+        controller.stop([(1, 2, 10), (1, 1, 10)])  # it accelerates with 1.5 now, and stops all the same
         off = motion.Joint((0, 1, 0), mode="off")
         moving = motion.JointController(0.001).update([off])
         self.assertEqual((moving.finished, moving.joints[0].state.v), (True, 1))  # it counts as finished while it moves
@@ -583,23 +587,21 @@ class CInterface(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "needs glibc's fesetround")
     def test_other_rounding_modes(self):
-        """The proofs take round to nearest. Another mode changes some answers in the last place, within the bounds."""
+        """The proofs take round to nearest. Under another mode every input is refused for that, also one that is wrong itself, and
+        nothing is written. Afterwards it gets its usual answer. Before spec/floating-point-settings.md these inputs were answered."""
         c = ctypes.CDLL(None)
         rng = random.Random(505)
-
-        class Rounding(model.Library):
-            def plan(self, case):
-                c.fesetround(self.mode)
-                try:
-                    return super().plan(case)
-                finally:
-                    c.fesetround(0)
-
-        library = Rounding(str(FOUND))
-        for library.mode in (0x400, 0x800, 0xc00):
+        written = bytes(motion._Trajectory(model.MARK, model.MARK, (ctypes.c_uint64 * 13)(*[model.MARK]*13), model.MARK, model.MARK))
+        for mode in (0x400, 0x800, 0xc00):
             for case in model.draw(rng, 200):
-                with self.subTest(case, mode=library.mode):
-                    model.check_case(library, case, rng)
+                with self.subTest(case, mode=mode):
+                    c.fesetround(mode)
+                    try:
+                        code, raw, _ = self.library.plan(case)
+                    finally:
+                        c.fesetround(0)
+                    self.assertEqual((code, bytes(raw)), (9, written))
+                    model.check_case(self.library, case, rng)
 
     @unittest.expectedFailure
     def test_a_call_that_gets_no_memory_returns(self):
@@ -628,13 +630,13 @@ class Header(unittest.TestCase):
 
     def test_every_standard_and_the_layout(self):
         # Every ctypes copy of a struct, and every struct of the headers has one. motion_input is _Input, and these have other names:
-        names = {"JointsController": "joints_controller._Controller", "JointHeld": "joints_controller._Held",
-                 "JointsOutput": "joints_controller._Outputs", "JointsLimits": "joints_controller._Bounds", "PhaseList": "queries._Phases"}
+        names = {"JointsHead": "joints_controller._Head", "JointHeld": "joints_controller._Held", "JointPlace": "joints_controller._Place",
+                 "JointsFlags": "joints_controller._Flags", "JointsSettings": "_Settings", "PhaseList": "queries._Phases"}
         names = {f"motion.{python}": c for c, python in names.items()}
         kinds = {}
         for module in (motion, motion.controller, motion.joints_controller, motion.queries):
             for kind in vars(module).values():
-                if isinstance(kind, type) and issubclass(kind, ctypes.Structure) and kind.__module__ == module.__name__:
+                if isinstance(kind, type) and issubclass(kind, ctypes.Structure) and kind.__module__ == module.__name__ and kind is not motion._Main:
                     name = names.get(f"{kind.__module__}.{kind.__name__}", kind.__name__.strip("_"))
                     kinds["motion" + re.sub("([A-Z])", r"_\1", name).lower()] = kind
         headers = "".join(path.read_text() for path in (ROOT/"include").glob("*.h"))
@@ -661,6 +663,110 @@ class Header(unittest.TestCase):
     def test_a_thread_with_the_smallest_stack(self):
         with tempfile.TemporaryDirectory() as work:
             self.assertEqual(self.build(work, SMALL_STACK, "gcc", "-D_GNU_SOURCE", "-pthread").returncode, 0)
+
+
+class FloatSettings(unittest.TestCase):
+    """The library under another rounding mode. tests/float_settings.c has every function under every setting."""
+
+    def test_the_c_test_has_every_function(self):
+        tested = re.findall(r"^    T\((motion_\w+),", (ROOT/"tests"/"float_settings.c").read_text(), re.M)
+        headers = "".join(path.read_text() for path in sorted((ROOT/"include").glob("*.h")))
+        self.assertEqual(sorted(tested), sorted(re.findall(r"^uint32_t (motion_\w+)\(", headers, re.M)))
+        self.assertGreater(len(tested), 30)
+
+    def refused(self, calls, mode):
+        """Each call raises FloatSettings under the rounding mode, names no joint and leaves the mode as it is."""
+        libm = ctypes.CDLL("libm.so.6")
+        for i, call in enumerate(calls):
+            with self.subTest(mode=hex(mode), call=i, line=call.__code__.co_firstlineno):
+                error = None
+                self.assertEqual(libm.fesetround(mode), 0)
+                try:
+                    call()
+                except motion.Error as caught:
+                    error = caught
+                finally:
+                    kept = libm.fegetround()
+                    libm.fesetround(0)
+                self.assertEqual((type(error), error and error.joint, kept), (motion.FloatSettings, None, mode))
+
+    MODES = 0x400, 0x800, 0xc00  # FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO on x86-64
+    ok = dict(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=1, j_max=1)
+    rest = dict(start=[0, 0], target=[1, 2], v_max=[1, 1], a_max=[1, 1], j_max=[1, 1])
+
+    @staticmethod
+    def questions(move):
+        """Everything that a trajectory can be asked."""
+        return [lambda: move.duration, lambda: move.recovery, lambda: move.sample(.1), lambda: move.jerk(.1), lambda: move.extrema(),
+                lambda: move.first_time_at(.5), lambda: move.first_time_at_speed(.5), lambda: move.phases()]
+
+    def test_every_call_from_python_says_so(self):
+        ok, rest = self.ok, self.rest
+        joints = [motion.Joint(**ok), motion.Joint(**{**ok, "target": (.5, 0, 0)})]
+        moving = [motion.Joint(**{**ok, "current": (0, .5, 0)}), motion.Joint(**{**ok, "target": (.5, .1, 0)})]
+        move, plan, group = motion.plan(**ok), motion.plan_joints(joints), motion.plan_joints(moving)
+        self.assertIsInstance(group[0], motion.GroupTrajectory)
+        one, several, braking, all_braking = motion.Controller(.001), motion.JointController(.001), motion.Controller(.001), motion.JointController(.001)
+        for controller in (one, braking):
+            controller.update(**ok)
+        for controller in (several, all_braking):
+            controller.update(joints)
+        braking.stop(1, 1, 1)
+        all_braking.stop([(1, 1, 1)] * 2)
+        special = {**rest, "v_max": [math.inf, 1]}, {**rest, "a_max": [1, 0], "target": [1, 0]}
+        calls = [*self.questions(move), *self.questions(plan[0]), *self.questions(group[0]),
+                 lambda: motion.plan(**ok), lambda: motion.check(**ok), lambda: motion.stop((0, .5, 0), 1, 1, 1),
+                 lambda: motion.replan(move, 0, .001, **ok),
+                 lambda: motion.plan_axes(**rest), lambda: motion.check_axes(**rest), lambda: motion.shortest_times(**rest),
+                 *(call for case in special for call in (lambda case=case: motion.plan_axes(**case), lambda case=case: motion.check_axes(**case),
+                                                         lambda case=case: motion.shortest_times(**case))),
+                 lambda: motion.plan_axes(**{**rest, "start": [(0, .1, 0), 0]}),
+                 lambda: motion.plan_joints(joints), lambda: motion.plan_joints(moving, min_duration=3, cycle=.001),
+                 lambda: motion.span(plan), lambda: motion.span([move]),
+                 lambda: motion.Controller(.001), lambda: one.update(**ok), lambda: one.update(min_duration=9, **ok), lambda: one.stop(1, 1, 1),
+                 lambda: one.set_cycle(.002), lambda: braking.update(None, None, None, None), lambda: braking.release(),
+                 lambda: motion.JointController(.001), lambda: several.update(joints), lambda: several.stop([(1, 1, 1)] * 2),
+                 lambda: several.set_cycle(.002), lambda: all_braking.update(None), lambda: all_braking.release()]
+        controllers = one, several, braking, all_braking
+        before = [bytes(controller._raw) for controller in controllers]
+        for mode in self.MODES:
+            self.refused(calls, mode)
+        self.assertEqual([bytes(controller._raw) for controller in controllers], before)
+        for call in calls:
+            call()
+        self.assertNotIn(2, (braking._raw.mode, all_braking._raw.mode))  # released, so the refused releases had something to do
+
+    def test_the_settings_come_before_wrong_arguments(self):
+        """Also before those that the wrapper refuses without the library, and a motion with a way back, which the questions refuse."""
+        ok, rest = self.ok, self.rest
+        joints, move = [motion.Joint(**ok)], motion.plan(**ok)
+        back = motion.plan((0, 2, 0), (1, 0, 0), 1, 1, 1)
+        group = motion.plan_joints([motion.Joint((0, 2, 0), (1, 0, 0), 1, 1, 1), motion.Joint((0, 0, 0), (.5, .1, 0), 1, 1, 1)])[0]
+        self.assertIsInstance(group, motion.GroupTrajectory)
+        self.assertGreater(min(back.recovery, group.recovery), 0)
+        one, several = motion.Controller(.001), motion.JointController(.001)
+        one.update(**ok)
+        several.update(joints)
+        calls = [*self.questions(back)[4:], *self.questions(group)[4:], lambda: move.sample(-1), lambda: move.sample("1"),
+                 lambda: move.first_time_at(math.nan), lambda: move.first_time_at(None),
+                 lambda: motion.plan(**{**ok, "v_max": -1}), lambda: motion.plan(**{**ok, "current": (1, 2)}), lambda: motion.plan(control="speed", **ok),
+                 lambda: motion.check(**{**ok, "a_max": None}), lambda: motion.stop((0, .5, 0), 1, "1", 1),
+                 lambda: motion.replan(None, 0, .001, **ok), lambda: motion.replan(move, -1, .001, **ok),
+                 lambda: motion.plan_axes([], [], [], [], []), lambda: motion.plan_axes(**{**rest, "start": [0]}), lambda: motion.plan_axes(line=1, **rest),
+                 lambda: motion.check_axes(**{**rest, "v_max": 1}), lambda: motion.shortest_times(**{**rest, "start": [0, "0"]}),
+                 lambda: motion.plan_joints([]), lambda: motion.plan_joints(None), lambda: motion.plan_joints(5),
+                 lambda: motion.plan_joints(joints, min_duration=-1), lambda: motion.plan_joints(joints, cycle=0), lambda: motion.plan_joints([1]),
+                 lambda: motion.plan_joints([joints[0]._replace(mode="none")]), lambda: motion.plan_joints([joints[0]._replace(current=1)]),
+                 lambda: motion.span([]), lambda: motion.span(None), lambda: motion.span([1]),
+                 lambda: motion.Controller(-1), lambda: motion.Controller("1"), lambda: one.update(min_duration=-1, **ok), lambda: one.update(whole_cycles=1, **ok),
+                 lambda: one.stop(1, None, 1), lambda: one.set_cycle(None),
+                 lambda: motion.JointController(None), lambda: several.update([]), lambda: several.update(joints, min_duration=-1),
+                 lambda: several.stop([]), lambda: several.stop([1]), lambda: several.stop([(1, None, 1)]), lambda: several.set_cycle(-1)]
+        for mode in self.MODES:
+            self.refused(calls, mode)
+        for i, call in enumerate(calls):  # under the default settings each is refused as before
+            with self.subTest(call=i, line=call.__code__.co_firstlineno), self.assertRaises(motion.InvalidInput):
+                call()
 
 
 class Wrapper(unittest.TestCase):
@@ -805,6 +911,41 @@ class Wrapper(unittest.TestCase):
                 with self.subTest(wrong), self.assertRaises(motion.InvalidInput):
                     moved.first_time_at(**wrong)
 
+    def test_the_acceleration_at_a_switch(self):
+        # To 1 under an acceleration limit of 1 and no jerk limit: speeds up for 1 s, then brakes for 1 s.
+        joint = motion.Joint((0, 0, 0), (1, 0, 0), 10, 1, math.inf)
+        for moved in (motion.plan((0, 0, 0), (1, 0, 0), 10, 1, math.inf), *motion.plan_joints([joint, joint])):
+            times = (0, math.nextafter(1, 0), 1, math.nextafter(2, 0), 2)
+            self.assertEqual([moved.sample(t).a for t in times], [1, 1, -1, -1, 0])
+
+    def test_the_acceleration_at_a_switch_of_a_velocity(self):
+        # To the speed 1 under an acceleration limit of 1 and no jerk limit: speeds up for 1 s.
+        joint = motion.Joint((0, 0, 0), (0, 1, 0), 10, 1, math.inf, control="velocity")
+        for moved in (motion.plan((0, 0, 0), (0, 1, 0), 10, 1, math.inf, "velocity"), *motion.plan_joints([joint, joint])):
+            self.assertEqual([moved.sample(t).a for t in (0, math.nextafter(1, 0), 1)], [1, 1, 0])
+
+    def test_the_acceleration_at_the_start_of_a_follower(self):
+        # On a line with a joint that has a jerk limit, a joint without one has the acceleration of the line from the start.
+        jerky = motion.Joint((0, 0, 1), (.1, 0, 0), 1, 2, 10, mode="line")
+        jerkless = motion.Joint((0, 0, 5), (.2, 0, 0), 1, 2, math.inf, mode="line")
+        moved = motion.plan_joints([jerkless, jerky])
+        self.assertAlmostEqual(moved[0].sample(0).a, 2)
+        self.assertAlmostEqual(moved[0].sample(0).a, moved[0].sample(math.ulp(0)).a)
+        self.assertEqual(moved[1].sample(0).a, 1)
+        # A follower with a jerk limit keeps its own, also 0 next to a reference that does not start with 0.
+        for own in (0.0, -0.0, 1e-12):
+            pair = [motion.Joint((0, 1, a), (1, 0, 0), 10, 10, 1e8, mode="line") for a in (1e-5, own)]
+            self.assertEqual(motion.plan_joints(pair)[1].sample(0).a, own)
+
+    def test_the_acceleration_at_the_start_of_a_follower_of_a_joint_without_a_jerk_limit(self):
+        # The line then jumps in its acceleration for all, and a follower with a jerk limit still keeps its own.
+        for control, ends, owns in (("velocity", ((0, 1.01, 1e-5),) * 3, (1e-5, 0, 1e-5)),
+                                    ("position", ((1.5, 2, 1),) * 3, (1, 1.00001, 1))):
+            joints = [motion.Joint((0, 1, own), end, 10, 10, jerk, control=control, mode="line")
+                      for own, end, jerk in zip(owns, ends, (1e8, 1e8, 0))]
+            moved = motion.plan_joints(joints)
+            self.assertEqual([moved[0].sample(0).a, moved[1].sample(0).a], list(owns[:2]))
+
     def test_the_target_of_a_long_cruise_is_reached(self):
         # The phases end 4.001 2^-53 of the distance short of the target.
         joints = [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)]
@@ -875,8 +1016,9 @@ class Wrapper(unittest.TestCase):
         slower = motion.replan(followed, 500, .001, state, **{**request, "v_max": .6})
         self.assertIsNot(slower, followed)
         self.assertLessEqual(max(slower.sample(k*.01).v for k in range(200)), .6)
-        with self.assertRaises(motion.InvalidInput):
-            motion.replan(followed, 500, .001, state, **{**request, "v_max": .3})
+        lowered = motion.replan(followed, 500, .001, state, **{**request, "v_max": .3})  # below the speed: it recovers
+        self.assertAlmostEqual(lowered.recovery, .2)
+        self.assertLessEqual(max(lowered.sample(.2 + k*.01).v for k in range(1, 200)), .3)
         moved = motion.replan(plan, 1, .1, **{**self.ok, "target": (2, 0, 0)})
         self.assertEqual(moved.duration, self.plan(target=(2, 0, 0)).duration)
 

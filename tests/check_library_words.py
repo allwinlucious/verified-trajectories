@@ -8,8 +8,11 @@ rattle/motion/specs/Lib.antt). Before that rule the exact arithmetic read such a
 size 2^1024 or more and returned made-up finite values. Trajectories that `plan` made must still be
 sampled.
 
-It also checks the smallest moves without a jerk limit, relative to their own size: the solver `position` leaves a move
-below 2^-74 where it is, so `plan` has to ask `position_state` for those. check_library.py allows 1e-6 and cannot see
+The same holds of the way back into the limits before a motion: words that a plan does not write are refused by every function,
+at every time, and so is a main part that is no motion at a time on the way back.
+
+It also checks the smallest moves without a jerk limit, relative to their own size: `plan` asks `position_state` for a
+move below 2^-74, and `position` left such a move where it was until 2026-12-25. check_library.py allows 1e-6 and cannot see
 a motion that stands still.
 """
 import ctypes
@@ -79,6 +82,74 @@ def planned():
     }
 
 
+def readers(trajectory):
+    """Every function that reads a motion: in a time before the end of the way back, at its end and later."""
+    calls = {"duration": lambda: trajectory.duration, "recovery": lambda: trajectory.recovery, "phases": lambda: trajectory.phases(),
+             "extrema": lambda: trajectory.extrema(), "first_time_at": lambda: trajectory.first_time_at(0.5),
+             "first_time_at_speed": lambda: trajectory.first_time_at_speed(0.5)}
+    for t in (0.0, 0.5, 1.0, 3.0):
+        calls[f"sample({t})"] = lambda t=t: trajectory.sample(t)
+        calls[f"jerk({t})"] = lambda t=t: trajectory.jerk(t)
+    return {name: answer(call) for name, call in calls.items()}
+
+
+def ways(expect):
+    """Words of a way back, with one joint and among several."""
+    def broken(raw, **values):
+        changed = type(raw)()
+        ctypes.memmove(ctypes.byref(changed), ctypes.byref(raw), ctypes.sizeof(raw))
+        for name, value in values.items():
+            if name == "main":
+                ctypes.memset(ctypes.byref(changed), 0, type(raw).lead.offset)
+                if isinstance(changed, motion._Move):
+                    changed.shared = raw.shared
+            elif name in ("lead", "down"):
+                setattr(changed, name, value)
+            else:
+                changed.way[("p0", "v0", "a0", "rate", "d1", "d2").index(name)] = value
+        return changed
+
+    def every(name, held, **values):
+        got = readers(type(held)(broken(held._raw, **values)))
+        expect(f"{name}, {values}", [f"{call} answered {found!r}" for call, found in got.items() if found != "InvalidInput"])
+
+    inside, ramp = ((0, 0, 0), (1, 0, 0), 1, 1, 1), ((0, 0, 2), (3, 0, 0), 2, 1, 1)
+    hold = ((0, 2, 0), (5, 0, 0), 1, 1, math.inf)
+    partner = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+    # With a target in motion, so that also a group without a way back shares the motion.
+    moving = motion.Joint((0, 0, 0), (1, 0.5, 0), 1, 1, 1)
+    for name, case in (("no way back", inside), ("a ramp", ramp), ("a hold", hold)):
+        single = motion.plan(*case)
+        for kind, held in (("alone", single), ("own", motion.plan_joints([motion.Joint(*case, mode="independent")])[0]),
+                           ("in a group", motion.plan_joints([motion.Joint(*case), partner])[0]),
+                          ("in a group in motion", motion.plan_joints([motion.Joint(*case), moving])[0])):
+            label = f"{name}, {kind}"
+            if kind == "in a group in motion":
+                expect(f"{label}: shares the motion", [] if held._raw.shared == 1 else [f"shared is {held._raw.shared}"])
+            answers = readers(held)
+            refused_calls = {call for call, found in answers.items() if found == "InvalidInput"}
+            asked = {"phases", "extrema", "first_time_at", "first_time_at_speed"} if name != "no way back" else set()
+            expect(label, [] if refused_calls == asked and (held.recovery > 0) == (name != "no way back") else [f"answered {answers}"])
+            every(label, held, main=0)
+            if name == "no way back":
+                for word in ("down", "p0", "v0", "a0", "rate", "d1", "d2"):
+                    every(label, held, **{word: 1})
+                    if word != "down":
+                        every(label, held, **{word: NAN})
+            else:
+                for word in ("p0", "v0", "a0", "rate", "d1", "d2"):
+                    for bad in BAD.values():
+                        every(label, held, **{word: bad})
+                every(label, held, lead=0)
+                every(label, held, lead=3)
+                every(label, held, down=2)
+                every(label, held, rate=0)
+                every(label, held, d2=bits(-1.0))
+                if name == "a hold":
+                    every(label, held, a0=bits(1.0))
+                    every(label, held, d1=bits(1.0))
+
+
 def small_move(d):
     """What is wrong with the move from 0 to d without a jerk limit, |d| <= 1: it takes 2 sqrt(|d|), and at half that
     time it is half way."""
@@ -139,6 +210,37 @@ def check():
             broken = copy(trajectory)
             broken._raw.flip = flip
             expect(f"row {row}, flip = {flip}", refused(broken))
+
+    # A phase of negative length is none, in every function. These words are lengths of phases in the row they are of.
+    lengths = {0: ("w1",), 1: ("w0", "w1", "w2"), 2: ("w0", "w1", "w2"), 3: ("w2", "w3"), 4: ("w0", "w1", "w2", "w3", "w4"),
+               5: ("w0",), 6: ("w0",)}
+    for row, trajectory in plans.items():
+        for name in lengths[row]:
+            broken = copy(trajectory)
+            broken._raw.words[WORDS.index(name)] = bits(-1.0)
+            got = readers(broken)
+            expect(f"planned row {row}, {name} negative",
+                   [f"{call} answered {found!r}" for call, found in got.items() if found != "InvalidInput"])
+
+    # The same of the motion that a joint shares with its group. Its words follow the 14 of a joint's own motion: kind and
+    # direction, then t, j, six of the states, the weight, l0 to l4 and h0 to h4.
+    l0, l1, h1 = 14 + 10, 14 + 11, 14 + 16
+    for kind, control, start, target, jerk, words in ((0, "position", (0, 0, 0), (1, 0.5, 0), 1, (l1, h1)),
+                                                      (1, "velocity", (0, 0, 0), (0, 1, 0), 1, (l0,)),
+                                                      (2, "position", (0, 0, 0), (1, 0.5, 0), math.inf, (l0,))):
+        joint = motion.Joint(start, target, 2, 1, jerk, control=control)
+        held = motion.plan_joints([joint, joint])[0]
+        expect(f"a group of the kind {kind}", [] if held._raw.shared == 1 and held._raw.words[14] % 2**32 == kind
+               else [f"shared {held._raw.shared}, kind {held._raw.words[14] % 2**32}"])
+        for index in words:
+            raw = type(held._raw)()
+            ctypes.memmove(ctypes.byref(raw), ctypes.byref(held._raw), ctypes.sizeof(raw))
+            raw.words[index] = bits(-1.0)
+            got = readers(type(held)(raw))
+            expect(f"a group of the kind {kind}, word {index} negative",
+                   [f"{call} answered {found!r}" for call, found in got.items() if found != "InvalidInput"])
+
+    ways(expect)
 
     # On both sides of the size from which `position` answers.
     for size in (2.0**-75, math.nextafter(2.0**-74, 0), 2.0**-74, 2.0**-100):

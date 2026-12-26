@@ -52,10 +52,12 @@ fn profile(up: bool, j: f64, d1: f64, d2: f64, d3: f64) -> Profile
 /// Three phases that stop from `v0` and `a0`, or `None`.
 #[inline(always)]
 #[total]
-pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profile>
+pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, work: &mut u64) -> Option<Profile>
     requires { specs.Inputs v0 a0 v_max a_max j }
     ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
     ensures exact { result ≡ specs.attempted v0 a0 v_max a_max j }
+    ensures steps { work.new ≤ work.old + 1605481 }
+    ensures grows { work.old ≤ work.new }
 {
     // Work in the coordinates whose first jerk is positive. There the initial acceleration is b,
     // and the square of the peak acceleration is x + y, two products with their rounding errors.
@@ -102,11 +104,11 @@ pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profi
     if (q < b * b * 1e-14) | ((0.0 < b) & (over < -tiny)) {
         return None;
     }
-    let (e1, e2, e3) = guess::careful(b, guess::square(x, x_low, y, y_low), v_max, a_max, j);
+    let (e1, e2, e3) = guess::careful(b, guess::square(x, x_low, y, y_low), v_max, a_max, j, work);
     if sound(b, q, v_max, a_max, j, turns, e1, e2, e3) {
         return Some(profile(up, j, e1, e2, e3));
     }
-    slow(up, v0, a0, v_max, a_max, j, e1, e2, e3)
+    slow(up, v0, a0, v_max, a_max, j, e1, e2, e3, work)
 }
 
 /// Whether the phases land, by a few float tests that leave room for their rounding. Here q is the
@@ -149,15 +151,17 @@ fn sound(b: f64, q: f64, v_max: f64, a_max: f64, j: f64, turns: bool, d1: f64, d
 /// Proposed phase times at the edge of what `sound` can decide.
 #[inline(never)]
 #[total]
-fn slow(up: bool, v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> Option<Profile>
+fn slow(up: bool, v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64, work: &mut u64) -> Option<Profile>
     requires { specs.Inputs v0 a0 v_max a_max j }
     ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
     ensures exact { result ≡ specs.slow_of up v0 a0 v_max a_max j (specs.plain d1) (specs.plain d2) (specs.plain d3) }
+    ensures steps { work.new ≤ work.old + 1605461 }
+    ensures grows { work.old ≤ work.new }
 {
     let v = if up { v0 } else { -v0 };
     let b = if up { a0 } else { -a0 };
     if (0.0 <= d1) & (d1 <= 7000.0) & (0.0 <= d2) & (d2 <= 7000.0) & (0.0 <= d3) & (d3 <= 7000.0) {
-        if exact(v, b, v_max, a_max, j, d1, d2, d3) {
+        if exact(v, b, v_max, a_max, j, d1, d2, d3, work) {
             return Some(profile(up, j, d1, d2, d3));
         }
     }
@@ -167,39 +171,41 @@ fn slow(up: bool, v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2:
 /// The same tests over the rationals. With q the square of the peak acceleration, both sides of
 /// the tests about q are doubled.
 #[total]
-fn exact(v: f64, b: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> bool
+fn exact(v: f64, b: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64, work: &mut u64) -> bool
     requires { IsFinite v × IsFinite b × IsFinite v_max × IsFinite a_max × IsFinite j × IsFinite d1 × IsFinite d2 × IsFinite d3 × 𝟘 ≼ val d1 × 𝟘 ≼ val d2 × 𝟘 ≼ val d3 }
     ensures { result ≡ true → specs.Landing (nat 4) (nat 10) (val v) (val b) (val v_max) (val a_max) (val j) (val d1) (val d2) (val d3) }
     ensures exact { result ≡ specs.landed (val v) (val b) (val v_max) (val a_max) (val j) (val d1) (val d2) (val d3) }
+    ensures steps { work.new ≤ work.old + 1605461 }
+    ensures grows { work.old ≤ work.new }
 {
-    let jerk = decode(j.to_bits());
-    let cap = decode(a_max.to_bits());
-    let b = decode(b.to_bits());
-    let first = decode(d1.to_bits());
-    let second = decode(d2.to_bits());
-    let third = decode(d3.to_bits());
-    let zero = constant(0, 0);
-    let square = times(&b, &b);
-    let twice_q = sub(&square, &times(&plus(&jerk, &jerk), &decode(v.to_bits())));
-    let slack = times(&twice_q, &constant(1, 51));
-    let p = plus(&b, &times(&jerk, &first));
-    let twice_p = plus(&p, &p);
-    let got = times(&twice_p, &plus(&p, &times(&jerk, &second)));
-    let end = times(&jerk, &third);
-    let end_slack = times(&p, &constant(1, 51));
-    let t = plus(&plus(&first, &second), &third);
-    let limit = plus(&times(&decode(v_max.to_bits()), &jerk), &times(&plus(&cap, &cap), &cap));
-    let moves = !at_most(&p, &zero);
-    let within = at_most(&p, &cap);
-    let falls = at_most(&b, &zero);
-    let turns = at_most(&plus(&square, &square), &twice_q);
-    let not_more = at_most(&got, &plus(&twice_q, &slack));
-    let not_less = at_most(&twice_q, &plus(&got, &slack));
-    let not_early = at_most(&p, &plus(&end, &end_slack));
-    let not_late = at_most(&end, &plus(&p, &end_slack));
-    let capped = at_most(&cap, &plus(&p, &times(&cap, &constant(5, 52))));
-    let peaks = at_most(&twice_q, &plus(&times(&twice_p, &p), &times(&twice_q, &constant(1, 30))));
-    let brief = at_most(&t, &constant(7000, 0));
-    let quick = at_most(&times(&t, &times(&cap, &jerk)), &limit);
+    let jerk = decode(j.to_bits(), work);
+    let cap = decode(a_max.to_bits(), work);
+    let b = decode(b.to_bits(), work);
+    let first = decode(d1.to_bits(), work);
+    let second = decode(d2.to_bits(), work);
+    let third = decode(d3.to_bits(), work);
+    let zero = constant(0, 0, work);
+    let square = times(&b, &b, work);
+    let twice_q = sub(&square, &times(&plus(&jerk, &jerk, work), &decode(v.to_bits(), work), work), work);
+    let slack = times(&twice_q, &constant(1, 51, work), work);
+    let p = plus(&b, &times(&jerk, &first, work), work);
+    let twice_p = plus(&p, &p, work);
+    let got = times(&twice_p, &plus(&p, &times(&jerk, &second, work), work), work);
+    let end = times(&jerk, &third, work);
+    let end_slack = times(&p, &constant(1, 51, work), work);
+    let t = plus(&plus(&first, &second, work), &third, work);
+    let limit = plus(&times(&decode(v_max.to_bits(), work), &jerk, work), &times(&plus(&cap, &cap, work), &cap, work), work);
+    let moves = !at_most(&p, &zero, work);
+    let within = at_most(&p, &cap, work);
+    let falls = at_most(&b, &zero, work);
+    let turns = at_most(&plus(&square, &square, work), &twice_q, work);
+    let not_more = at_most(&got, &plus(&twice_q, &slack, work), work);
+    let not_less = at_most(&twice_q, &plus(&got, &slack, work), work);
+    let not_early = at_most(&p, &plus(&end, &end_slack, work), work);
+    let not_late = at_most(&end, &plus(&p, &end_slack, work), work);
+    let capped = at_most(&cap, &plus(&p, &times(&cap, &constant(5, 52, work), work), work), work);
+    let peaks = at_most(&twice_q, &plus(&times(&twice_p, &p, work), &times(&twice_q, &constant(1, 30, work), work), work), work);
+    let brief = at_most(&t, &constant(7000, 0, work), work);
+    let quick = at_most(&times(&t, &times(&cap, &jerk, work), work), &limit, work);
     moves & within & (falls | turns) & not_more & not_less & not_early & not_late & (capped | peaks) & brief & quick
 }

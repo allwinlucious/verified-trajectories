@@ -1,14 +1,20 @@
--- An answer has one trajectory for each joint, and the output holds them, then zeros.
-from RattleGenerated.Prelude use Bool, List, Ok, Some, ℕ, [], length, take, ◌++◌, ◌≡◌, ◌∷◌
-from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use ThisTarget
+mod Axes ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/axes.rt: an answer has one trajectory for each joint, and the output holds them.
+from RattleGenerated.Prelude use Bool, List, Ok, Some, ℕ, [], drop, length, take, ◌++◌, ◌≡◌, ◌≤◌, ◌∷◌
+from Prim.Native.Nat use suc
+from Rattle.joint_loop.specs.Places use mapped
 from Rattle.motion.specs.Axes use Planned, Rows
 from Rattle.motion.types use axes-Axis, sample-Trajectory
+from Rattle.motion_ffi.crate.needs use axes-hand_over-loop-i-preserved-goal, axes-hand_over-returns-goal, axes-motion_plan_axes-hand_over-requires-goal
+from Rattle.motion_ffi.crate.proofs.Handing use the-whole, written
+from Rattle.motion_ffi.specs.Axes use alone
 from Rattle.multi_axis.specs use ProfileV
-from Rattle.motion_ffi.specs.Axes use blank, blanks
-from native.List use get_elem?, replicate, set
+from Rattle.outside.types use parts-Motion
+from native.List use get_elem?, set
 from reals.Rational.Rat use ℚ
-from std.Option use some-injective
-from std.Path use ap, refl, sym
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
 
 rows-length : (D : ℚ) (as' : List axes-Axis) (ps : List ProfileV) (trs : List sample-Trajectory)
     → Rows D as' ps trs → length as' ≡ length trs
@@ -21,21 +27,30 @@ rows-length D (_ ∷ _) [] (_ ∷ _) s = absurd s
 rows-length D (_ ∷ _) (_ ∷ _) [] s = absurd s
 rows-length D (a ∷ as') (p ∷ ps) (tr ∷ trs) s = ap suc (rows-length D as' ps trs s.1)
 
-pub planned-length : (as' : List axes-Axis) (line : Bool) (trs : List sample-Trajectory)
+planned-length : (as' : List axes-Axis) (line : Bool) (trs : List sample-Trajectory)
     → Planned as' line (Ok trs) → length as' ≡ length trs
 planned-length as' line trs (qs, ps, D, asks, solved, longest, rows, _) = rows-length D as' ps trs rows
 
-pub blanks-are : (n : ℕ) → replicate n blank ≡ blanks n
-unfolding replicate
-blanks-are zero = refl
-blanks-are (suc n) = ap (λ zs. blank ∷ zs) (blanks-are n)
+pub axes-motion_plan_axes-hand_over-requires {𝓁} : axes-motion_plan_axes-hand_over-requires-goal {𝓁}
+axes-motion_plan_axes-hand_over-requires k =
+    let trs = k.in-Ok.field-0 in
+    let sizes : length k.args.axes.now ≡ length trs = planned-length k.args.axes.now _ trs (rw k.in-Ok.is at k.plan_axes.ensures.planned) in
+    omega only (ap length k.deref.ensures.value, sizes, k.if-len-len.is, k.len-else-line-gt1.ensures.value, k.len-else-line-gt1-2.ensures.value)
 
-pub none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
-none-some x i xs none p = grind (p, none)
+pub axes-hand_over-loop-i-preserved {𝓁} : axes-hand_over-loop-i-preserved-goal {𝓁}
+axes-hand_over-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let xs = k.args.planned.now in
+    let os = k.args.out.old in
+    let x = k.element-planned.value in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let inside : suc i ≤ length xs = omega only (k.loop-i-test.is, k.len.ensures.value) in
+    let whole : k.new-out.result ≡ Some (alone x) = k.new-out.ensures.value ∙ ap (λ l. Some (record { main = x; lead = l })) k.none.ensures.value in
+    subst (λ n. (n ≤ length xs) × (set k.loop-i.out i k.new-out.result ≡ mapped (λ m. Some (alone m)) (take n xs) ++ drop n os)) (sym next)
+      (inside, ap₂ (λ zs y. set zs i y) k.loop-i.invariant.1 whole
+         ∙ written (λ m. Some (alone m)) xs os i x k.element-planned.is (omega only (inside, k.requires)))
 
--- Writing the next trajectory over the first zero.
-pub placed : (ps : List sample-Trajectory) (i m : ℕ) (x : sample-Trajectory) → get_elem? ps i ≡ Some x
-    → set (take i ps ++ blanks (suc m)) i x ≡ take (suc i) ps ++ blanks m
-placed [] i m x found = absurd (none-some x i [] refl found)
-placed (y ∷ ys) zero m x found = ap (λ z. z ∷ blanks m) (sym (some-injective _ _ found))
-placed (y ∷ ys) (suc i) m x found = ap (λ zs. y ∷ zs) (placed ys i m x found)
+pub axes-hand_over-returns {𝓁} : axes-hand_over-returns-goal {𝓁}
+axes-hand_over-returns k =
+    let end : k.loop-i.i ≡ length k.args.planned.now = omega only (k.loop-i-test.is, k.len.ensures.value, k.loop-i.invariant.0) in
+    k.end-out ∙ k.loop-i.invariant.1 ∙ the-whole (λ m. Some (alone m)) k.args.planned.now k.args.out.old k.loop-i.i end k.requires

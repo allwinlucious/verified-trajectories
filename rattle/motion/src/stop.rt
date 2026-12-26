@@ -6,14 +6,14 @@
 use brake::motion::Profile;
 use ramps::input::finite;
 
-use crate::extended::{extended, opened, served};
+use crate::extended::{extended_counted, opened, served_counted};
 use crate::input::{Control, Error, Input, Limits, State};
-use crate::plan::{INFINITY, velocity_jerk_counted, velocity_plain, velocity_swept, zero};
+use crate::plan::{INFINITY, velocity_jerk_counted, velocity_plain, velocity_swept_counted, zero};
 use crate::sample::Trajectory;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use Zero };
-ghost { from Rattle.motion.specs.Stop use Carried, Halts, Inside, Stops, Takes, halt as halted };
+ghost { from Rattle.motion.specs.Stop use Carried, Counted, Halts, Inside, Ordinary, Stops, Takes, halt as halted };
 ghost { from Rattle.motion.types use Velocity };
 
 /// The input that asks for rest: velocity control to velocity 0 and acceleration 0.
@@ -44,9 +44,9 @@ fn braking(state: &State, limits: &Limits, q: &Profile) -> Trajectory
 
 // Velocity control to rest, by the solver for the state, and how many words its searches tried, added to `tried`. It is the
 // choice of `plan`, made here because the contract of `plan` does not say which solver answers. With an infinite or a zero limit
-// `opened` answers, as in `plan`.
+// `opened` answers, as in `plan`. `work` gets the steps of the exact numbers of the checks of the limits, of position and of velocity_state; velocity has none.
 #[total]
-fn slowing<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory, Error>
+fn slowing<level l>(input: &Input, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires rest { (input.now.control ≡ Velocity) × Zero (to_bits input.now.target.a) }
     requires room { tried.old ≤ 1000 }
@@ -54,43 +54,66 @@ fn slowing<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory, Error>
     ensures safe { specs.Safe input.now result }
     ensures takes { Takes input.now result }
     ensures steps { tried.new ≤ tried.old + 837 }
+    ensures counted { specs.extended input.now ≡ false → Zero (to_bits input.now.current.a) ⊎ (to_bits input.now.limits.j_max ≡ specs.infinity) → tried.new ≡ tried.old }
+    ensures single { specs.extended input.now ≡ false → tried.new ≤ tried.old + 279 }
+    ensures work { specs.extended input.now ≡ false → work.new ≤ work.old + 1397062 }
+    ensures searchless {
+        specs.extended input.now ≡ false → Zero (to_bits input.now.current.a) ⊎ (to_bits input.now.limits.j_max ≡ specs.infinity) → work.new ≤ work.old + 68184
+    }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures tries {
+        (q : _) → specs.extended input.now ≡ false → result ≡ Ok q → (Zero (to_bits input.now.current.a) ⊎ (to_bits input.now.limits.j_max ≡ specs.infinity)) ⊎ (tried.old + 2 ≤ tried.new)
+    }
 {
-    if extended(input) {
-        return opened(input, tried);
+    if extended_counted(input, work) {
+        // The steps of this solver are not counted, but for one for each word tried.
+        let before = *tried;
+        let answer = opened(input, tried);
+        *work = work.saturating_add(tried.saturating_sub(before));
+        return answer;
     }
     if input.limits.j_max.to_bits() == INFINITY {
         velocity_plain(input)
     } else if zero(input.current.a.to_bits()) {
-        velocity_swept(input)
+        velocity_swept_counted(input, work)
     } else {
-        velocity_jerk_counted(input, tried)
+        velocity_jerk_counted(input, tried, work)
     }
 }
 
-/// The same stop as `stop`, and how many words its searches tried, added to `tried`: at most 837. Only a stop from an
-/// acceleration that is not 0, from a state outside the limits, runs any search.
+/// The same stop as `stop`, and how many words its searches tried, added to `tried`: at most 279, and 837 with an
+/// infinite or a zero acceleration limit, or a zero jerk limit. Only a stop from an
+/// acceleration that is not 0, from a state outside the limits, runs any search. `work` gets the steps of all the exact numbers, at
+/// most 3,186,081, and at most 1,857,203 without a search; with one of those limits no clause bounds them. An answer by search has tried two words or more (`tries`), and each word
+/// tried costs a step or more (`least`), so a program that loses both counts does not meet the clauses.
 #[total]
-pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64) -> Result<Trajectory, Error>
+pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires room { tried.old ≤ 1000 }
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
     ensures steps { tried.new ≤ tried.old + 837 }
     ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
+    ensures counted { Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old }
+    ensures single { Ordinary limits.now → tried.new ≤ tried.old + 279 }
+    ensures work { Ordinary limits.now → work.new ≤ work.old + 3186081 }
+    ensures searchless { Ordinary limits.now → Counted state.now limits.now → work.new ≤ work.old + 1857203 }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures tries { (q : _) → Ordinary limits.now → result ≡ Ok q → Counted state.now limits.now ⊎ (tried.old + 2 ≤ tried.new) }
 {
     // The solvers would not look at it: velocity control has no use for a speed limit.
-    if !served(limits.v_max.to_bits()) {
+    if !served_counted(limits.v_max.to_bits(), work) {
         return Err(Error::InvalidInput);
     }
     let input = halt(state, limits);
     if finite(state.p.to_bits()) {
-        match brake::motion::stop(state.v, state.a, limits.v_max, limits.a_max, limits.j_max) {
+        match brake::motion::stop_counted(state.v, state.a, limits.v_max, limits.a_max, limits.j_max, work) {
             Ok(q) => return Ok(braking(state, limits, &q)),
             Err(brake::motion::Error::TrajectoryDuration) => return Err(Error::TrajectoryDuration),
             Err(brake::motion::Error::InvalidInput) => {}
         }
     }
-    slowing(&input, tried)
+    slowing(&input, tried, work)
 }
 
 /// The fastest stop from a state under the limits, as a trajectory to sample. From a state within the
@@ -106,5 +129,6 @@ pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error
     ensures only { (r : _) → Stops state.now limits.now r → r ≡ result }
 {
     let mut tried = 0;
-    stop_counted(state, limits, &mut tried)
+    let mut work = 0;
+    stop_counted(state, limits, &mut tried, &mut work)
 }

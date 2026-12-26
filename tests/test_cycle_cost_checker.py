@@ -1,4 +1,5 @@
 """tests/check_cycle_cost.py passes rows that keep the promises and fails on each way of breaking one, and on a run that tests too little."""
+import struct
 import unittest
 
 import check_cycle_cost
@@ -25,15 +26,19 @@ def rows(change=None, drop=(), extra=()):
         for part in PARTS[kind]:
             if (name, part) in drop:
                 continue
-            n = dict(code="ok", calls=5, allocations=0, most=0, tried=0, limbs=0, exact=0, usual=900, worst=4000)
+            n = dict(code="ok", calls=5, allocations=0, most=0, tried=0, limbs=0, exact=0, steps=0, usual=900, worst=4000)
             if part in check_cycle_cost.COUNTED:
                 n.update(tried=7, limbs=3, exact=1)
+            if part in check_cycle_cost.MOST_STEPS:
+                n.update(steps=5000)
+            if part == "stop":
+                n.update(tried=3)
             if part in ("vector", "plan"):
                 n.update(allocations=1, most=1)
             if change:
                 change(name, part, n)
             out.append(f"{name} {part} {n['code']} {n['calls']} {n['allocations']} {n['most']} {n['tried']} "
-                       f"{n['limbs']} {n['exact']} {n['usual']} {n['worst']}")
+                       f"{n['limbs']} {n['exact']} {n['steps']} {n['usual']} {n['worst']}")
     return "\n".join(out + list(extra)) + "\n"
 
 
@@ -45,17 +50,20 @@ def set_in(part, **values):
 
 
 class CycleCostChecker(unittest.TestCase):
-    def failures(self, text, cases=CASES):
-        return check_cycle_cost.check(cases, text)[0]
+    def failures(self, text, cases=CASES, pinned={}):
+        return check_cycle_cost.check(cases, text, pinned)[0]
 
-    def assert_fails(self, text, *words, cases=CASES):
-        failures = self.failures(text, cases)
+    def assert_fails(self, text, *words, cases=CASES, pinned={}):
+        failures = self.failures(text, cases, pinned)
         self.assertTrue(failures, "the checker passed")
         for word in words:
             self.assertTrue(any(word in f for f in failures), (word, failures))
 
+    def test_a_kind_of_arbitrary_words_that_is_never_answered(self):
+        self.assert_fails(rows(), "share of kind 4: no case was answered", cases=CASES + "share-9 share 4 2 3\n")
+
     def test_rows_that_keep_the_promises_pass(self):
-        failures, ran = check_cycle_cost.check(CASES, rows())
+        failures, ran = check_cycle_cost.check(CASES, rows(), {})
         self.assertEqual(failures, [])
         self.assertEqual(len(ran["follow"]), 2)
         self.assertIn("| `follow` | 2 | 10 | 0 | 0 | 7 |", check_cycle_cost.summary(ran))
@@ -74,17 +82,17 @@ class CycleCostChecker(unittest.TestCase):
                     self.assert_fails(rows(drop={(name, part)}), f"{name} {part}: no row")
 
     def test_a_row_twice_fails(self):
-        self.assert_fails(rows(extra=["loop-a follow ok 5 0 0 7 3 1 900 4000"]), "loop-a follow: its row is there twice")
+        self.assert_fails(rows(extra=["loop-a follow ok 5 0 0 7 3 1 5000 900 4000"]), "loop-a follow: its row is there twice")
 
     def test_a_case_twice_fails(self):
         self.assert_fails(rows(), "case loop-a: there twice", cases=CASES + "loop-a follow 1 2 3\n")
 
     def test_a_row_that_no_case_asked_for_fails(self):
-        self.assert_fails(rows(extra=["loop-z follow ok 5 0 0 7 3 1 900 4000"]), "loop-z follow: a row that no case asked for")
+        self.assert_fails(rows(extra=["loop-z follow ok 5 0 0 7 3 1 5000 900 4000"]), "loop-z follow: a row that no case asked for")
 
     def test_a_line_that_is_no_row_fails(self):
         self.assert_fails(rows(extra=["Segmentation fault"]), "not a row of the program")
-        self.assert_fails(rows(extra=["loop-a follow ok 5 0 0 7 0 0 900"]), "not a row of the program")
+        self.assert_fails(rows(extra=["loop-a follow ok 5 0 0 7 0 0 0 900"]), "not a row of the program")
 
     def test_one_request_for_memory_fails_in_every_part_that_must_be_free(self):
         for part in sorted(check_cycle_cost.FREE):
@@ -106,8 +114,55 @@ class CycleCostChecker(unittest.TestCase):
         self.assert_fails(rows(set_in("group", tried=301)), "301 words tried in one cycle")
         self.assert_fails(rows(set_in("share", limbs=337)), "an exact number of 337 limbs")
 
+    def test_steps_over_the_proved_bounds_fail(self):
+        for part, most in check_cycle_cost.MOST_STEPS.items():
+            with self.subTest(part=part):
+                self.assertEqual(self.failures(rows(set_in(part, steps=most))), [])
+                self.assert_fails(rows(set_in(part, steps=most + 1)), f"{part}: {most + 1} steps in one call")
+                self.assert_fails(rows(set_in(part, steps=0)), f"{part}: no call reported a step")
+        self.assertEqual(self.failures(rows(set_in("stop", tried=279))), [])
+        self.assert_fails(rows(set_in("stop", tried=280)), "280 words tried in one stop")
+
+    def test_a_step_more_or_less_in_a_fixed_case_fails(self):
+        (name, part), steps = next(iter(check_cycle_cost.PINNED.items()))
+        cases = CASES + f"{name} words 1 2 3\n"
+
+        def with_steps(n):
+            return rows(extra=[f"{name} {p} ok 5 0 0 {f'7 3 1 {n}' if p == part else '0 0 0 0'} 900 4000" for p in PARTS["words"]])
+        self.assertEqual(self.failures(with_steps(steps), cases, {(name, part): steps}), [])
+        for wrong in (steps - 1, steps + 1):
+            self.assert_fails(with_steps(wrong), f"{name} {part}: {wrong} steps in one call, not {steps}", cases=cases, pinned={(name, part): steps})
+
+    def test_a_fixed_case_that_did_not_run_fails(self):
+        for part in ("follow", "timed", "recycled"):
+            with self.subTest(part=part):
+                pinned = {("loop-a", part): 5000}
+                self.assertEqual(self.failures(rows(), pinned=pinned), [])
+                gone = {("loop-a", p) for p in PARTS["follow"] if part == "follow" or p == part}
+                refused = rows(drop=gone, extra=[f"loop-a {part} InvalidInput 0 0 0 0 0 0 0 0 0"])
+                self.assertEqual(self.failures(refused), [])
+                self.assert_fails(refused, f"loop-a {part}: this fixed case did not run", pinned=pinned)
+        # A run without the case, against the numbers that a real run is held to.
+        failures = check_cycle_cost.check(CASES, rows())[0]
+        self.assertEqual(len([f for f in failures if "did not run" in f]), len(check_cycle_cost.PINNED))
+
+    def test_the_fixed_cases_are_among_the_cases(self):
+        kinds, _ = check_cycle_cost.read_cases("\n".join(check_cycle_cost.cases()))
+        for name, part in check_cycle_cost.PINNED:
+            self.assertIn(part, PARTS[kinds[name]])
+
     def test_counts_that_were_never_reported_fail(self):
-        self.assert_fails(rows(set_in("follow", tried=0)), "no cycle reported a word tried")
+        for part in ("follow", "stop"):
+            with self.subTest(part=part):
+                self.assert_fails(rows(set_in(part, tried=0)), f"{part}: no call reported a word tried")
+
+    def test_no_stop_among_the_cases_may_try_more_words(self):
+        for line in check_cycle_cost.cases():
+            name, kind, *words = line.split()
+            if kind in ("stop", "brake"):
+                with self.subTest(name=name):
+                    a_max, j_max = (struct.unpack("<d", struct.pack("<Q", int(w)))[0] for w in (words[:-1] if kind == "stop" else words)[-2:])
+                    self.assertTrue(0 < a_max < float("inf") and j_max > 0)
 
     def test_a_joint_loop_that_refuses_the_request_is_not_a_failure(self):
         refused = rows(set_in("joints", code="SpeedLimit", calls=0, usual=0, worst=0))
@@ -153,9 +208,9 @@ class CycleCostChecker(unittest.TestCase):
 
     def test_a_refused_plan_needs_no_further_rows(self):
         text = rows(drop={("read-a", part) for part in PARTS["sample"]},
-                    extra=["read-a sample InvalidInput 0 0 0 0 0 0 0 0"])
+                    extra=["read-a sample InvalidInput 0 0 0 0 0 0 0 0 0"])
         cases = CASES + "read-b sample 1 2 3\n"
-        text += "".join(f"read-b {part} ok 5 0 0 {'7 3 1' if part == 'cycle' else '0 0 0'} 900 4000\n" for part in PARTS["sample"])
+        text += "".join(f"read-b {part} ok 5 0 0 {'7 3 1 5000' if part == 'cycle' else '0 0 0 0'} 900 4000\n" for part in PARTS["sample"])
         self.assertEqual(self.failures(text, cases), [])
 
     def test_a_refused_stop_ends_its_case(self):
@@ -163,6 +218,7 @@ class CycleCostChecker(unittest.TestCase):
         # Nothing is said of the rows that the refused stop left out: only that too little was tested.
         self.assertEqual(self.failures(text), ["after: no case in which every call succeeded",
                                                "stop: no case in which every call succeeded",
+                                               "after: no call reported a step, so the steps were not tested",
                                                "after: no counted cycle reported an exact number, "
                                                "so the exact numbers were not tested"])
 

@@ -4,7 +4,7 @@
 // the real limits; here its answers become trajectories of the rows that `sample` and all other functions read already.
 // See spec/unlimited-and-zero-limits.md.
 
-use ramps::input::{finite, limit, within};
+use ramps::input::{finite, limit, limit_counted, within};
 use ramps::nat::{at_most, decode};
 use unlimited::plan::{Answer, Error as Refusal, leap, position, trapezoid, velocity_counted};
 
@@ -32,18 +32,31 @@ fn nought(l: u64) -> bool
 }
 
 #[total]
-fn usual(l: u64) -> bool
+fn usual(l: u64, work: &mut u64) -> bool
     ensures { result ≡ specs.usual l }
+    ensures steps { work.new ≤ work.old + 95 }
+    ensures grows { work.old ≤ work.new }
 {
-    limit(l)
+    limit_counted(l, work)
 }
 
 /// Whether a limit is one that `plan` serves: infinite, zero, or in [1e-6, 1e9).
 #[total]
-pub(crate) fn served(l: u64) -> bool
+pub fn served(l: u64) -> bool
     ensures { result ≡ specs.served l }
 {
-    special(l) || usual(l)
+    let mut work = 0;
+    served_counted(l, &mut work)
+}
+
+/// The same, and adds the steps of its exact numbers to `work`.
+#[total]
+pub(crate) fn served_counted(l: u64, work: &mut u64) -> bool
+    ensures { result ≡ specs.served l }
+    ensures steps { work.new ≤ work.old + 95 }
+    ensures grows { work.old ≤ work.new }
+{
+    special(l) || usual(l, work)
 }
 
 /// Whether a limit that is read is infinite or zero, and all of them are served. Usual limits cost a few comparisons of words here.
@@ -51,12 +64,23 @@ pub(crate) fn served(l: u64) -> bool
 pub fn extended(input: &Input) -> bool
     ensures { result ≡ specs.extended input.now }
 {
+    let mut work = 0;
+    extended_counted(input, &mut work)
+}
+
+/// The same, and adds the steps of its exact numbers to `work`: with a usual acceleration and jerk limit there are none in velocity control.
+#[total]
+pub(crate) fn extended_counted(input: &Input, work: &mut u64) -> bool
+    ensures { result ≡ specs.extended input.now }
+    ensures steps { input.now.control ≡ types.Velocity → work.new ≤ work.old + 190 }
+    ensures grows { work.old ≤ work.new }
+{
     let v = input.limits.v_max.to_bits();
     let a = input.limits.a_max.to_bits();
     let j = input.limits.j_max.to_bits();
     match input.control {
-        Control::Position => (special(v) || (special(a) || nought(j))) && (served(v) && (served(a) && served(j))),
-        Control::Velocity => (special(a) || nought(j)) && (served(a) && served(j)),
+        Control::Position => (special(v) || (special(a) || nought(j))) && (served_counted(v, work) && (served_counted(a, work) && served_counted(j, work))),
+        Control::Velocity => (special(a) || nought(j)) && (served_counted(a, work) && served_counted(j, work)),
     }
 }
 

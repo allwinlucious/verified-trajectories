@@ -1,0 +1,58 @@
+-- The recovery is a part of the duration, also after both are rounded up.
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Forward, infinity, length-of, phase, value
+from Rattle.motion.types use input-Input, sample-Trajectory
+from Rattle.motion.specs.Lemmas.Facts use differ
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Words use mono
+from Rattle.outside.specs use Lasts, Recovers, Safe, Until, Upward, UpwardOver, begins, span
+from Rattle.outside.types use parts-Motion
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌
+from RattleGenerated.Prelude use Ok, Some, cond, ℕ, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.Rat use mul-pos
+from reals.Rational.Rat use ℚ, 𝟘, 𝟘 as Q0, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌
+
+-- a < b and y > 0, so a y < b y.
+pub wider : (a b y : ℚ) → a ≺ b → 𝟘 ≺ y → a ⊠ y ≺ b ⊠ y
+wider a b y less pos back =
+    let gap : 𝟘 ≺ b ⊟ a = λ h. less (lin h (reify atom) unfold follows in tt) in
+    mul-pos _ _ gap pos (lin back (reify atom) unfold follows in tt)
+
+-- A part of a time, rounded up, is at most the time rounded up.
+pub upward-part : (y x b : ℚ) (v w : ℕ) → 𝟘 ≺ y → y ⊠ b ≼ x → Upward b (Some v) → UpwardOver y x (Some w) → v ≤ w
+upward-part y x b v w pos part (_, _, first) (_, up, _, _) =
+    let cases : (v ≤ w) ⊎ (w < v) = omega in
+    elim cases [
+      | inl le ↦ le
+      | inr more ↦ absurd (wider _ _ y (first w more) pos (lin (part & up) (reify atom) unfold follows in tt))
+    ]
+
+-- The way back is a part of the whole, also after rounding.
+pub word-of : (x : Float) (w : ℕ) → x ≡ from_bits w → w < infinity → value (to_bits x) ≡ value w
+word-of x w e low = ap value (ap to_bits e ∙ word-bits w (omega only low))
+
+pub part-of : (m : parts-Motion) → m.lead.kind ≢ 0 → Q0 ≼ length-of m.main → (d t : Float) → Lasts m (Ok d) → Until m.lead (Ok t)
+    → value (to_bits t) ≼ value (to_bits d)
+part-of m some long d t _ (inl (none, _)) = absurd (some none)
+part-of m some long d t (_, (w, inl (none, _), _), _, _) _ = absurd (some none)
+part-of m some long d t (pos, (w, inr (_, over), ew), _, _) (inr (_, (v, up, ev))) =
+    let whole : value m.main.j ⊠ begins m.lead ⊞ length-of m.main ≡ span m =
+      ap (λ b. cond b (length-of m.main) (value m.main.j ⊠ begins m.lead ⊞ length-of m.main)) (sym (differ m.lead.kind 0 some)) in
+    let part : value m.main.j ⊠ begins m.lead ≼ span m = lin (whole & long) (reify atom) unfold follows in tt in
+    let le = upward-part (value m.main.j) (span m) (begins m.lead) v w pos part up over in
+    lin (mono v w le (omega only (over.0)) & word-of d w ew over.0 & word-of t v ev up.0) (reify atom) unfold follows in tt
+
+-- No phase of a planned main part is negative, so neither is its length.
+pub planned-forward : (tr : sample-Trajectory) → Forward tr → Q0 ≼ length-of tr
+planned-forward tr h =
+    let whole : length-of tr ≡ (phase tr 0).0 ⊞ ((phase tr 1).0 ⊞ ((phase tr 2).0 ⊞ ((phase tr 3).0 ⊞ ((phase tr 4).0 ⊞ ((phase tr 5).0 ⊞ (phase tr 6).0))))) =
+      ring (reify atom) (unfold alike in tt) in
+    lin (whole & h 0 omega & h 1 omega & h 2 omega & h 3 omega & h 4 omega & h 5 omega & h 6 omega) (reify atom) unfold follows in tt
+
+-- What `plan` answers has a recovery that is at most its duration, without a condition: `safe` of `plan` is `Safe`.
+pub planned-part : (i : input-Input) (m : parts-Motion) → Safe i (Ok m) → m.lead.kind ≢ 0 → (d t : Float) → Lasts m (Ok d) → Recovers m (Ok t)
+    → value (to_bits t) ≼ value (to_bits d)
+planned-part i m safe some d t lasts back = part-of m some (planned-forward m.main safe.0.7.0) d t lasts back.1

@@ -195,7 +195,8 @@ class Model:
 # ---- A session
 
 def memory(controller):
-    return ctypes.string_at(ctypes.byref(controller._raw), ctypes.sizeof(controller._raw))
+    """What an error leaves as it was: the head, and what each place holds."""
+    return bytes(controller._raw) + b"".join(bytes(place.now) for place in controller._places)
 
 
 def same_error(got, want, what):
@@ -220,11 +221,17 @@ def same_answer(got, want, what):
     expect((got.finished, got.new_calculation) == flags, f"{what}: the flags of the call differ")
 
 
-def bounds(joints, output, moving, what):
-    """Every commanded state keeps its limits: the acceleration always, and the speed until the last joint has ended."""
+def on_way(one, held):
+    """Whether the joint is still on its way back within its limits, up to rounding."""
+    return held.trajectory.recovery > 0 and one.time <= held.trajectory.recovery * (1 + CLOSE)
+
+
+def bounds(joints, output, moving, held, what):
+    """Every commanded state keeps its limits once the joint is back within them: the acceleration always, and the speed until the
+    last joint has ended."""
     room = 1 + Fraction(2, 10**12)
     for i, (joint, one) in enumerate(zip(joints, output.joints)):
-        if joint.mode == "off":
+        if joint.mode == "off" or on_way(one, held[i]):
             continue
         expect(joint.a_max == math.inf or abs(Fraction(one.state.a)) <= Fraction(joint.a_max) * room, f"{what}: joint {i} accelerates with {one.state.a}")
         if joint.control == "position" and joint.v_max != math.inf and (moving or joint.target[2] == 0):
@@ -279,7 +286,8 @@ def altered(rng, joints):
     elif what == "mode":
         joints[i] = one._replace(mode=rng.choice((*modes.MODES, "all_if_moving", "moving_together")))
     elif what == "limit":
-        joints[i] = one._replace(a_max=one.a_max * 1.5)
+        name = rng.choice(("a_max", "a_max", "v_max"))  # raised, or lowered, also below what the joint has now
+        joints[i] = one._replace(**{name: getattr(one, name) * rng.choice((1.5, 0.5, 0.1))})
     elif what == "noise":  # a measured state instead of the commanded one
         p, v, a = one.current
         joints[i] = one._replace(current=(p + 1e-9, v, a))
@@ -289,7 +297,7 @@ def altered(rng, joints):
         joints[i] = one._replace(**rng.choice((dict(a_max=-1.0), dict(target=(0.0, math.nan, 0.0)), dict(current=(math.inf, 0.0, 0.0)))))
     elif what == "far":
         joints[i] = one._replace(target=(1e9, 0.0, 0.0), control="position")
-    elif rng.random() < 0.5 and len(joints) < motion.MAX_AXES:
+    elif rng.random() < 0.5:
         joints.insert(i, Joint((0.0, 0.0, 0.0), (0.5, 0.0, 0.0), 1.0, 2.0, 10.0, mode=rng.choice(("time", "independent"))))
     elif len(joints) > 1:
         del joints[i]
@@ -327,6 +335,9 @@ def session(rng, make, seen, steps=STEPS):
         event = rng.random()
         if event < 0.06:
             limits = [usable(joint) for joint in joints]
+            if rng.random() < 0.3:  # an acceleration limit below the present acceleration
+                i = rng.randrange(len(limits))
+                limits[i] = (limits[i][0], max(1e-6, limits[i][1] * 0.05), limits[i][2])
             if rng.random() < 0.3:
                 i = rng.randrange(len(limits))
                 limits = rng.choice((limits[:i] + [(-1.0, 1.0, 1.0)] + limits[i + 1:], limits + [(1.0, 1.0, 1.0)]))
@@ -336,6 +347,7 @@ def session(rng, make, seen, steps=STEPS):
                 expect(got is None, f"{what}: the stop is refused with {got}")
                 braking = limits, [inside(*pair) for pair in zip(limits, states)]
                 seen["stops"] += 1
+                seen["stops from outside"] += any(one.trajectory.recovery > 0 for one in model.held)
             else:
                 same_error(got, want, f"{what}, a stop")
                 expect(memory(controller) == before, f"{what}: a refused stop changes the memory")
@@ -397,10 +409,14 @@ def session(rng, make, seen, steps=STEPS):
             for i, (bound, within, one) in enumerate(zip(*braking, got.joints)):
                 expect(not within or (abs(one.state.v) <= bound[0] and abs(one.state.a) <= bound[1]),
                        f"{what}: joint {i} leaves its limits in a stop, at {one.state}")
+                expect(on_way(one, model.held[i]) or abs(one.state.a) <= bound[1], f"{what}: joint {i} stops with {one.state}, past {bound}")
                 expect(not one.finished or (one.state.v, one.state.a) == (0.0, 0.0), f"{what}: joint {i} stops at {one.state}")
         else:
             moving = any(model.left(one) >= 0 for one in model.held)
-            bounds(asked, got, moving, what)
+            bounds(asked, got, moving, model.held, what)
+            seen["ways back"] += any(new.new_calculation and one.trajectory.recovery > 0 for new, one in zip(got.joints, model.held))
+            seen["ways back of a group"] += moved_group(asked, got) and any(
+                one.trajectory.recovery > 0 for one, joint in zip(model.held, asked) if modes.grouped(joint))
             kept = sum(any(one.trajectory is other for other in old) for one in model.held)
             seen["group planned in motion"] += moved_group(asked, got)
             seen["group planned without a limit"] += unlimited_group(asked, got)
@@ -563,8 +579,8 @@ def long_ago():
     def after(cycle, *counts):
         controller = motion.JointController(cycle)
         controller.update(there)
-        for held, count in zip(controller._raw.held, counts):
-            held.count = count
+        for place, count in zip(controller._places, counts):
+            place.now.count = count
         return controller
 
     controller = after(999.9, 17181587, 3)
@@ -586,13 +602,13 @@ def long_ago():
 def words_of_c():
     """The C function refuses settings that ask for no timing, and leaves everything as it was. A stop does not read them."""
     controller = motion.JointController(0.01)
-    out = motion.joints_controller._Outputs()
-    request = motion.joints_controller._requests(PAIR)
+    controller.update(PAIR)
+    out, flags = (motion.joints_controller._Output * 2)(), motion.joints_controller._Flags()
+    request = motion._requests(PAIR)
 
     def call(least, cycle):
-        request.min_duration, request.cycle = least, cycle
-        return motion.joints_controller._named("motion_joints_controller_update", ctypes.byref(controller._raw), ctypes.byref(request),
-                                               ctypes.byref(out))
+        return motion.joints_controller._named("motion_joints_controller_update", ctypes.byref(controller._raw), controller._places, 2, request, 2,
+                                               ctypes.byref(motion._Settings(least, cycle)), out, 2, ctypes.byref(flags))
     before = memory(controller)
     for least, cycle in ((-1.0, 0.0), (math.nan, 0.0), (math.inf, 0.01), (0.0, 0.02), (0.0, math.nan), (0.0, -0.01), (1.0, 5e-324)):
         same_error(modes.attempt(lambda: call(least, cycle)), modes.Refusal("InvalidInput"), f"settings {least} and {cycle}")
@@ -624,9 +640,9 @@ def follows_group():
     expect([joint.current for joint in joints] == [joint.target for joint in joints], "the group misses its target")
 
 
-def all_places():
-    """32 joints, of which every second one is in a group, beside the model: moves, an error of the last one, a kept and a new motion and a stop."""
-    last = motion.MAX_AXES - 1
+def many_joints():
+    """43 joints, of which every second one is in a group, beside the model: moves, an error of the last one, a kept and a new motion and a stop."""
+    last = 42
     cycle = 2.0 ** -7
     controller, model = motion.JointController(cycle), Model(cycle)
     joints = [PAIR[i % 2]._replace(target=(0.5 + 0.01 * i, 0.0, 0.0), mode="time" if i % 2 else "independent") for i in range(last + 1)]
@@ -637,25 +653,25 @@ def all_places():
             return same_error(got, want, what)
         return same_answer(got, want, what) or back(given, got)
     for k in range(20):
-        joints = step(joints, f"32 joints, cycle {k + 1}")
+        joints = step(joints, f"43 joints, cycle {k + 1}")
     before = memory(controller)
     wrong = [*joints[:last], joints[last]._replace(a_max=-1.0)]
-    same_error(modes.attempt(lambda: controller.update(wrong)), modes.Refusal("InvalidInput", last), "32 joints with a wrong one")
-    step(wrong, "32 joints with a wrong one")
+    same_error(modes.attempt(lambda: controller.update(wrong)), modes.Refusal("InvalidInput", last), "43 joints with a wrong one")
+    step(wrong, "43 joints with a wrong one")
     expect(memory(controller) == before, "an error of the last joint changes the memory")
     joints[0] = joints[0]._replace(target=(0.1, 0.0, 0.0))
-    joints = step(joints, "32 joints, one with a new target")
+    joints = step(joints, "43 joints, one with a new target")
     expect([held.count for held in model.held] == [1] + [21] * last, "not every other joint keeps its motion")
-    joints[last] = joints[last]._replace(target=(0.1, 0.0, 0.0))  # the group is in motion, and all of it is planned again
-    joints = step(joints, "32 joints, the group with a new target")
-    expect([held.count for held in model.held] == [2, 1] + [22, 1] * (last // 2), "not all of the group is planned again, or others are")
+    joints[last - 1] = joints[last - 1]._replace(target=(0.1, 0.0, 0.0))  # the group is in motion, and all of it is planned again
+    joints = step(joints, "43 joints, the group with a new target")
+    expect([held.count for held in model.held] == [2] + [1, 22] * (last // 2), "not all of the group is planned again, or others are")
     limits = [(1.0, 4.0, 30.0)] * last
-    same_error(modes.attempt(lambda: controller.stop(limits + [(-1.0, 4.0, 30.0)])), modes.Refusal("InvalidInput", last), "a stop with 32 joints")
+    same_error(modes.attempt(lambda: controller.stop(limits + [(-1.0, 4.0, 30.0)])), modes.Refusal("InvalidInput", last), "a stop with 43 joints")
     expect(model.stop(limits + [(1.0, 4.0, 30.0)]) is None, "the model refuses the stop")
     controller.stop(limits + [(1.0, 4.0, 30.0)])
     for k in range(200):
-        joints = step(joints, f"a stop of 32 joints, cycle {k + 1}")
-    expect(all(tuple(joint.current[1:]) == (0.0, 0.0) for joint in joints), "not every one of 32 joints stops")
+        joints = step(joints, f"a stop of 43 joints, cycle {k + 1}")
+    expect(all(tuple(joint.current[1:]) == (0.0, 0.0) for joint in joints), "not every one of 43 joints stops")
 
 
 def refusals():
@@ -671,14 +687,24 @@ def refusals():
     expect(memory(controller) == before, "a refused stop changes the memory")
     # The count of one joint ends at 2^53, long before it could wrap.
     joints = back(PAIR, controller.update(PAIR))
-    controller._raw.held[1].count = LAST - 1
+    controller._places[1].now.count = LAST - 1
     joints = back(joints, controller.update(joints))
     before = memory(controller)
     same_error(modes.attempt(lambda: controller.update(joints)), modes.Refusal("InvalidInput", 1), "2^53 + 1 cycles")
     expect(memory(controller) == before, "a refused cycle changes the memory")
-    # 32 joints.
-    many = [PAIR[i % 2]._replace(target=(0.01 * i, 0.0, 0.0), mode="independent") for i in range(motion.MAX_AXES)]
-    expect(len(motion.JointController(0.01).update(many).joints) == motion.MAX_AXES, "32 joints are too many")
+    # Many joints, then fewer in the same controller, and again as many.
+    many = [PAIR[i % 2]._replace(target=(0.01 * i, 0.0, 0.0), mode="independent") for i in range(300)]
+    controller = motion.JointController(0.01)
+    for count in (300, 5, 300):
+        output = controller.update(many[:count])
+        expect(len(output.joints) == count and all(one.new_calculation for one in output.joints), f"{count} joints are not planned")
+    # An error of the first update with more joints than before leaves the controller that there is.
+    controller = motion.JointController(0.01)
+    joints = back(PAIR, controller.update(PAIR))
+    before = memory(controller)
+    same_error(modes.attempt(lambda: controller.update([*joints, joints[0]._replace(a_max=-1.0)])), modes.Refusal("InvalidInput", 2), "a third joint")
+    expect(memory(controller) == before, "a refused joint more changes the memory")
+    expect(not controller.update(joints).new_calculation, "a refused joint more ends the motions")
 
 
 def bits(rng, count):
@@ -688,25 +714,27 @@ def bits(rng, count):
     joints = PAIR
     for _ in range(5):
         joints = back(joints, controller.update(joints))
-    good, size = memory(controller), ctypes.sizeof(controller._raw)
+    head, held = bytes(controller._raw), [bytes(place) for place in controller._places]
     for _ in range(count):
         whole = rng.random() < 0.3
-        ctypes.memmove(ctypes.byref(controller._raw), rng.randbytes(size) if whole else good, size)
-        raw = controller._raw
+        raw, places = controller._raw, controller._places
+        for one, good in zip((raw, *places), (head, *held)):
+            ctypes.memmove(ctypes.byref(one), rng.randbytes(len(good)) if whole else good, len(good))
         raw.mode, raw.size = rng.choice((0, 1, 1, 2, 2, 3, 4, 2 ** 40)), rng.choice((0, 1, 2, 2, 2, 5, 32, 33, 2 ** 64 - 1))
         raw.cycle = rng.choice((0.01, 0.01, 0.01, math.nan, 0.0, 1e300))
         shared = rng.random() < 0.5
-        for held in raw.held:
+        cells = [place.now for place in places]
+        for cell in cells:
             if whole:
-                held.joint.mode, held.joint.control = rng.randrange(5), rng.randrange(2)
-                held.motion.shared, held.motion.spare = shared, 0
-                for n in range(OWN) if shared else range(OWN, len(held.motion.words)):  # the half that is not used
-                    held.motion.words[n] = 0
+                cell.joint.mode, cell.joint.control = rng.randrange(5), rng.randrange(2)
+                cell.motion.shared, cell.motion.spare = shared, 0
+                for n in range(OWN) if shared else range(OWN, len(cell.motion.words)):  # the half that is not used
+                    cell.motion.words[n] = 0
         raw.whole = rng.choice((0, 0, 1, 1, 2))
         raw.least = rng.choice((0.0, 0.0, 0.5, math.nan))
-        for held in raw.held if rng.random() < 0.5 else ():
-            held.passed_low, held.passed_high = rng.getrandbits(64), rng.choice((0, 1, 2 ** 64 - 1))
-        at = raw.held[rng.randrange(3)]
+        for cell in cells if rng.random() < 0.5 else ():
+            cell.passed_low, cell.passed_high = rng.getrandbits(64), rng.choice((0, 1, 2 ** 64 - 1))
+        at = rng.choice(cells)
         rng.choice((lambda: None, lambda: setattr(at.joint, "mode", 5), lambda: setattr(at.joint, "control", 2),
                     lambda: setattr(at, "count", 2 ** 64 - 1), lambda: setattr(at.motion, "shared", 2),
                     lambda: setattr(at.motion, "spare", 1),
@@ -724,7 +752,7 @@ def bits(rng, count):
 
 def main():
     seen = Counter()
-    for call in (chased, late_speed, grouped_stop, released_in_motion, fixed_answers, long_ago, one_moves, words_of_c, follows_group, all_places, refusals):
+    for call in (chased, late_speed, grouped_stop, released_in_motion, fixed_answers, long_ago, one_moves, words_of_c, follows_group, many_joints, refusals):
         call()
     for n in range(SESSIONS):
         try:
@@ -735,8 +763,8 @@ def main():
     seen.update(bits(random.Random(7), 3000))
     print("joint loop:", ", ".join(f"{n} {name}" for name, n in sorted(seen.items())))
     needed = ("cycles", "finished", "stops", "refused stops", "releases", "releases in motion", "kept beside a new plan", "InvalidInput", "TrajectoryDuration",
-              "SpeedLimit", "NoLine", "group planned in motion", "group planned without a limit", "random memory refused", "random memory answered", "cycle times",
-              "cycle times in a stop", "new timing", "cycles with a timing")
+              "SpeedLimit", "NoLine", "ways back", "ways back of a group", "stops from outside", "group planned in motion", "group planned without a limit",
+              "random memory refused", "random memory answered", "cycle times", "cycle times in a stop", "new timing", "cycles with a timing")
     missing = [name for name in needed if not seen[name]]
     if missing or seen["undecided"] > SESSIONS // 20:
         print(f"too little ran: none of {missing}, {seen['undecided']} undecided")

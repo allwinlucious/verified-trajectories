@@ -9,8 +9,8 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Value use IsFinite
 from Rattle.any_joints.specs use Zip1
-pub from Rattle.group_motion.specs.Lines use AllOn, Along, Alike, bare, cap, copied, den, far, flip, gone, head-or, is-placed, jerky, key, Largest, leads, Leads, Least, num, OnLine, opened, opened-pull, others, part, placed, places, scaled, Share, some-jerky, start, Still, tail, way, Within, woven
-pub from Rattle.group_motion.specs.Loose use Free, Freed, Frees, Kept, lacks, leaping, level, Narrow-at, real, Sound, stood, vast, Wide, Wides
+pub from Rattle.group_motion.specs.Lines use AllOn, blurred, Dim, faint, given, Along, Astray, Blamed, Off-at, Passed, Alike, bare, cap, copied, den, far, flip, gone, head-or, is-placed, jerky, key, Largest, leads, Leads, Least, marked, num, OnLine, opened, opened-pull, others, part, placed, places, scaled, Share, some-jerky, start, tail, way, Within, woven
+pub from Rattle.group_motion.specs.Loose use Free, Freed, Frees, Kept, lacks, leaping, level, First-narrow, Narrow-at, real, Sound, stood, vast, Wide, Wides
 pub from Rattle.group_motion.specs.Steady use
     Near, full, inert, alike, Aimed, All-dated, Allows, Arrives, Bound, Chosen, Coasted, Coasting, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient, Ranged, rate, Sofar, steady
 from Rattle.any_joints.specs use After, Can, Each1, F
@@ -18,7 +18,7 @@ pub from Rattle.any_joints.specs use Drives, JointV, last, Lasts, MotionV, Start
 from Rattle.any_joints.types use step-Joint, Jerky, Plain, step-Motion, Mix, Level
 from Rattle.durations.specs use Cycle, Cycles as Fewest-cycles, lasting, Least as Least-duration, Minimum
 from Rattle.durations.types use plan-Error, InvalidInput as Bad, TrajectoryDuration as Long
-from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, AtLeast, Cycles, Fastest, steady-Date, Any, line-Error, line-Fault, line-Member, InvalidInput as Invalid, LimitRange as Outranged, Line, TrajectoryDuration as Longer
+from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, AtLeast, Cycles, Fastest, steady-Date, Any, line-Error, line-Fault, line-Member, line-Reference, InvalidInput as Invalid, LimitRange as Outranged, Line, TrajectoryDuration as Longer
 from Rattle.motion.specs use Effective, infinity, Relaxed, value, Within as Inside, Zero
 from Rattle.motion.specs.Axes use Near as Beside
 from Rattle.motion.types use input-Control, input-Error, input-Input, InvalidInput, LimitRange, Position, TrajectoryDuration, Velocity
@@ -115,10 +115,10 @@ Wrote i t (Plain (true, p, q, u, w, l, r)) (Level x) m =
     cond (placed i)
       (Levelled 4 t ONE x m × Ends m p (to_bits i.current.v) 0 q (to_bits i.target.v) 0
        × KeepsPositionJumps t (true, p, q, u, w, l, r) x m × Formed m × Spanned m)
-      (Levelled 3 t ONE x m × Ends m (to_bits i.current.p) p 0 0 q 0 × KeepsVelocityPlain t (true, p, q, u, w, l, r) x m × Formed m × Spanned m)
+      (Levelled 3 t ONE x m × Ends m (to_bits i.current.p) p 9223372036854775808 0 q 0 × KeepsVelocityPlain t (true, p, q, u, w, l, r) x m × Formed m × Spanned m)
 Wrote i t (Plain (false, p, q, u, w, l, r)) (Level x) m =
     cond (placed i)
-      (Levelled 2 t r x m × Ends m p u 0 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x m × Formed m × Spanned m)
+      (Levelled 2 t r x m × Ends m p u 9223372036854775808 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x m × Formed m × Spanned m)
       (Levelled 1 t r x m × Ends m (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x m × Formed m × Spanned m)
 Wrote i t (Jerky q) (Level p) m = ⊥
 Wrote i t (Plain q) (Mix p) m = ⊥
@@ -284,13 +284,11 @@ Barred i = (vast i ≡ false) × (lacks i ≡ true → ¬ (Sound i))
 abbrev pub Doubtful : input-Input → Type 0
 Doubtful i = (vast i ≡ true) ⊎ ((lacks i ≡ true) × Sound i)
 
--- Joint n is not on the line with the reference, or it is the reference, and has no motion within the limits of all.
+-- The joints are not on one line, and joint n is not on it with the others. Or all are, and joint n is the reference, and has no motion within the limits of all.
 abbrev pub Strays : List line-Member → ℕ → Type 0
 Strays ms n =
     (1 < lines ms) × ((qs : List JointV) × Asks (inputs ms) qs)
-    × ((c : ℕ) × (k : ℕ) × (r : line-Member) × Leads ms c k r
-       × (((m : line-Member) × (get_elem? ms n ≡ Some m) × (m.line ≡ true) × (¬ (OnLine c r.input m.input)))
-          ⊎ ((k ≡ n) × ((is : List input-Input) × Problem ms c k r is × Head-unasked Barred is))))
+    × (Astray ms n ⊎ ((c : ℕ) × (r : line-Member) × (is : List input-Input) × Problem ms c n r is × Head-unasked Barred is))
 
 -- The group as a whole is refused.
 abbrev pub Jammed : List line-Member → group-Pace → input-Error → Type 1
@@ -316,6 +314,12 @@ Unarranged ms pace Outranged None =
     × ◌⊎◌ {1, 1} ((n : ℕ) × Refused is pace LimitRange (Some n)) (Lift (Head-unasked Doubtful is))
 Unarranged ms pace Line (Some n) = Lift (Strays ms n)
 Unarranged ms pace Line None = Lift ⊥
+
+-- The reference of several joints on the line and what is asked for it, which is in the accepted range; or why the group is refused, for every pace.
+abbrev pub Referred : List line-Member → Result line-Reference line-Fault → Type 1
+Referred ms (Ok f) =
+    Lift {0, 1} ((r : line-Member) × (r.input ≡ f.own) × Problem ms f.c f.n r (f.asked ∷ others ms) × ((q : JointV) × Asked f.asked q × Valid q))
+Referred ms (Err f) = (pace : group-Pace) → Unarranged ms pace f.error f.joint
 
 abbrev pub Arranged : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Arranged ms pace (Ok plan) = ◌⊎◌ {1, 1} ((lines ms ≤ 1) × Together (inputs ms) pace (Ok plan)) (Straight ms pace plan)

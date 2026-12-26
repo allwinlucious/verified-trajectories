@@ -8,36 +8,53 @@ fn advance(v: f64, a: f64, d: f64, jerk: f64) -> (f64, f64) {
     (v + (a + next) * (d * 0.5), next)
 }
 
+type Answer = Result<(u64, u64, u64, bool), check::Error>;
+
+/// The answer to a row, with the value and the rate that it starts from and the change of the rate.
+///
+/// `vstate v0 a0 vf af a_max j_max` has one acceleration limit, `vdir v0 a0 vf af a_min a_max j_max` a lower and an upper one.
+/// `sdir v0 a0 v_min v_max a_min a_max j_max` is the stop. `pstate D v0 vf v_max a_max` is position control without a jerk limit:
+/// the same change from 0 to D, with the speeds in place of the accelerations.
+fn solve(kind: &str, x: &[f64]) -> (Answer, f64, f64, f64) {
+    let w = |i: usize| x[i].to_bits();
+    match kind {
+        "vstate" => {
+            assert_eq!(x.len(), 6);
+            (check::fastest(w(0), w(1), w(2), w(3), w(4), w(5)), x[0], x[1], x[5])
+        }
+        "pstate" => {
+            assert_eq!(x.len(), 5);
+            (check::fastest(0, w(1), w(0), w(2), w(3), w(4)), 0.0, x[1], x[4])
+        }
+        "vdir" => {
+            assert_eq!(x.len(), 7);
+            (check::fastest_directional(w(0), w(1), w(2), w(3), w(4), w(5), w(6)), x[0], x[1], x[6])
+        }
+        "sdir" => {
+            assert_eq!(x.len(), 7);
+            (check::stop_directional(w(0), w(1), w(2), w(3), w(4), w(5), w(6)), x[0], x[1], x[6])
+        }
+        _ => panic!("unknown kind of row"),
+    }
+}
+
 fn main() {
     for line in std::io::stdin().lines() {
         let line = line.unwrap();
         let mut fields = line.split(|c: char| c.is_whitespace()).filter(|field| !field.is_empty());
         let Some(id) = fields.next() else { continue; };
         if id.starts_with('#') { continue; }
-        // `vstate` has one acceleration limit, `vdir` the lower and the upper one.
         let kind = fields.next().unwrap();
-        assert!(kind == "vstate" || kind == "vdir");
-        let v0 = fields.next().unwrap().parse::<f64>().unwrap();
-        let a0 = fields.next().unwrap().parse::<f64>().unwrap();
-        let vf = fields.next().unwrap().parse::<f64>().unwrap();
-        let af = fields.next().unwrap().parse::<f64>().unwrap();
-        let answer = if kind == "vdir" {
-            let lower = fields.next().unwrap().parse::<f64>().unwrap();
-            let upper = fields.next().unwrap().parse::<f64>().unwrap();
-            let j = fields.next().unwrap().parse::<f64>().unwrap();
-            (check::fastest_directional(v0.to_bits(), a0.to_bits(), vf.to_bits(), af.to_bits(), lower.to_bits(), upper.to_bits(), j.to_bits()), j)
-        } else {
-            let limit = fields.next().unwrap().parse::<f64>().unwrap();
-            let j = fields.next().unwrap().parse::<f64>().unwrap();
-            (check::fastest(v0.to_bits(), a0.to_bits(), vf.to_bits(), af.to_bits(), limit.to_bits(), j.to_bits()), j)
-        };
-        assert!(fields.next().is_none());
-        let j = answer.1;
-        match answer.0 {
+        let mut x: Vec<f64> = Vec::new();
+        for field in fields {
+            x.push(field.parse::<f64>().unwrap());
+        }
+        let (answer, from, rate, j) = solve(kind, &x);
+        match answer {
             Ok(p) => {
                 let (r, h, s) = (f64::from_bits(p.0), f64::from_bits(p.1), f64::from_bits(p.2));
                 let k = if p.3 { -j } else { j };
-                let (v, a) = advance(v0, a0, r, k);
+                let (v, a) = advance(from, rate, r, k);
                 let (v, a) = advance(v, a, h, 0.0);
                 let (v, a) = advance(v, a, s, -k);
                 println!("{} ok {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e}", id, r, h, s, k, v, a);

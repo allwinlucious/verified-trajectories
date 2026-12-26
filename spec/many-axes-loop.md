@@ -1,6 +1,6 @@
 # The control loop for several joints
 
-One controller for up to 32 joints, called once per control cycle. It is *The controller* of
+One controller for any number of joints, called once per control cycle. It is *The controller* of
 [library-and-online-loop.md](library-and-online-loop.md) for a list of joints as `plan_joints` takes them
 ([many-axes-modes.md](many-axes-modes.md), *The first version*): each has a mode, a control, a current state, a target and limits.
 The program is [`rattle/joint_loop`](../rattle/joint_loop/), from C
@@ -10,16 +10,16 @@ The program is [`rattle/joint_loop`](../rattle/joint_loop/), from C
 
 | Call | What it does |
 |---|---|
-| `controller(cycle)` | A controller for a cycle time from `1e-6` to `1e3` seconds. |
+| `controller(places, cycle)` | A controller for a cycle time from `1e-6` to `1e3` seconds, in the memory given. |
 | `update(joints)` | One cycle: the state to command for each joint. |
 | `protective_stop(limits)` | From the next `update` on every joint brakes to rest, whatever the input is. One entry of limits for each joint. |
 | `release()` | Ends the stop. The next `update` plans from the current states of its input. |
 
-The controller is plain data that the caller holds. For each joint it has the **request** that its motion was planned for, with
+The controller is plain data that the caller holds ([its memory](#the-interface-over-the-callers-memory)). For each joint it has the **request** that its motion was planned for, with
 the last commanded state as the current state, the motion, its own or the one that it shares with a group, and the number of cycles `k` since that motion was planned. **Each joint counts its own
 cycles.** The reason is the rule for planning again: one joint can get a new motion while another goes on with its old one.
 
-A new controller is fixed in every word: it has no joints, and each of its 32 places is `Off` with the same contents, those of a new controller for one joint:
+A new controller is fixed in every word: it has no joints, and each of its places is `Off` with the same contents, those of a new controller for one joint:
 a request of velocity control whose states are 0 and whose limits are 1, a motion whose words are 0, and the count 0. No call reads
 these places before it plans, but the caller holds the memory, and equal calls have to give equal bits (`dirty` in [`tests/attacks/new_joint_loop`](../tests/attacks/new_joint_loop/src/lib.rt)).
 
@@ -65,18 +65,21 @@ ends when the call has `finished` ends with such a joint in motion. Stop it firs
 limits. Every joint gets one, also one that is `Off`, because a stop that leaves a joint moving is not a stop of the machine. Its limits are
 therefore read and have to be in range.
 
-- **It works from every state from which each joint can stop on its own.** There is no condition between the joints. In particular the error `Line` is
+- **It works from every state from which each joint can stop on its own**, also from an acceleration past the given `a_max`: that joint first gets back to it ([start-outside.md](start-outside.md)). (Changed on 2026-12-25: that
+  was refused, and a refused stop does not stop.) There is no condition between the joints. In particular the error `Line` is
   not possible, so joints that are moving together can always be stopped, also where no straight line leads on.
 - **Each joint stops as fast as it can by itself.** The joints do not come to rest at the same time, and joints on a line leave it. The reason: a stop that waits for
   the slowest joint takes longer for all others, and the first purpose of this one is to take speed out. A stop along the path is another function,
   which is not there.
 - From a state within the limits every sample keeps `|a| ≤ a_max` and `|v| ≤ v_max` of that joint exactly, whatever the inputs are, until the release.
-- If one joint cannot stop, no joint gets a stop: the call has the error of that joint, with its place (if several cannot, the contract
-  lets any of them be named, and the program names the first), and the controller **goes on as before**. The causes are the ones of
-  one joint: limits out of range, an acceleration past `a_max`, a stop of more than `7000 s`, and with infinite or zero limits `NoMotion`, `Unbounded` and `LimitRange`
+- If one joint cannot stop, no joint gets a stop: the call has the error of that joint, with its place, the **first** one if several cannot, and the controller **goes on as before**. The causes are the ones of
+  one joint: limits out of range, a stop of more than `7000 s`, an acceleration too far past `a_max`, and with infinite or zero limits `NoMotion`, `Unbounded` and `LimitRange`
   ([library-and-online-loop.md](library-and-online-loop.md)). The caller has to look at the answer, and can
   call again with other limits.
 - Before the first command, or with another number of limits than joints, it is `InvalidInput` without a joint.
+- **One stop for each controller and each list of limits**, bit for bit: the contract admits one new controller and one answer (the clause `only`, 2026-12-25).
+  For that the contract now says that the joint named is the first; before, any joint that could not stop would do
+  ([`last_refused`](../tests/attacks/last_joint/src/wrong.rt)). The program named the first already, and none of its answers changed.
 
 **Calls on one controller must not overlap.** A call reads the whole controller, computes, and writes it back. If a stop ran in another thread in between, `update` would
 write the old motion over it and the stop would be lost, although it had answered that all is well. So a caller that wants a stop from another thread has two ways:
@@ -99,7 +102,7 @@ planned. Beyond those:
 
 | Error | Joint | When |
 |---|---|---|
-| `InvalidInput` | none | more than 32 joints; memory that is not a controller (the cycle time or the number of joints out of range) |
+| `InvalidInput` | none | more joints than places; memory that is not a controller (the cycle time or the number of joints out of range) |
 | `InvalidInput` | the first | a count that has reached `2^53` cycles, or a state that is too large for binary64, which only a joint that keeps accelerating can reach |
 | `SpeedLimit` | the first | above |
 
@@ -119,8 +122,10 @@ The contracts are in [`rattle/joint_loop/specs/Lib.antt`](../rattle/joint_loop/s
 4. **Errors** (`Uncalculated`, and `Followed` for the last cycle): each has one of the causes above, the joint named is a cause, and the controller is equal to what it was.
 5. **Limits** (`Sound`, `Limited`): for a controller that `controller` made and only these calls changed, each commanded state of a joint that is not off keeps
    `|a| ≤ a_max (1 + 2·10⁻¹²)`, and in position control `|v| ≤ v_max (1 + 2·10⁻¹²)` until the last joint has ended, also for a joint that has ended before, and also
-   when the motions come from different calculations.
-6. **The end** (`Arrived`): a joint that has finished, and is not off, is at its target, as for one joint.
+   when the motions come from different calculations. After a start outside the limits, or a limit lowered below what the joint has, this holds from the end of the way back on
+   (`Covers`; for a joint of a group without the very start of its main part, see [start-outside.md](start-outside.md), point 10); before that the state keeps to the bounds of the way back (`Within`).
+6. **The end** (`Arrived`): a joint that has finished, and is not off, is at its target, as for one joint. One cycle is left out: one that hits the very start of the main part after a way back, `k·δ = T_r` exactly.
+   If the main part takes no time, the joint has finished there, and the state can miss the target by a rounding; from the next cycle on it is the target.
 7. **The stop** (`Stopped`, and the theorem `stop-keeps` in [`proofs/Runs.antt`](../rattle/joint_loop/proofs/Runs.antt) over any number of cycles with any inputs).
 8. **Arrival** (the theorem `one-motion`, there too): over any number of cycles in which a joint keeps its motion, whatever happens to the others, its answers are the
    samples of one motion at `δ, 2δ, 3δ, …`. So it has arrived after `⌈T/δ⌉` cycles.
@@ -146,9 +151,55 @@ are in [loop-durations.md](loop-durations.md). (Changed: the first version had n
 
 ## What is not there
 
-- Recovery and stored exact states. A calculation starts from the numbers in the input.
+- Stored exact states. A calculation starts from the numbers in the input.
 - A joint whose request is passed with a **measured** state instead of the commanded one is changed in every cycle, and its group is then planned in every cycle. Nothing says when it
   arrives, and joints on a line get the error `Line` as soon as the measured states are not on one.
 - Nothing is promised about the position across a change of the input, or about where a stop ends.
 - That a cycle that follows asks for no memory is tested and not proved
   ([how](determinism-and-running-time.md#the-allocator-counted)). `plan_joints`, called only in a cycle that plans, returns a list on the heap.
+
+## The interface over the caller's memory
+
+There is no largest number of joints. The reason: a call costs each robot only its own joints, and with a fixed maximum every robot would pay for the largest one in every cycle.
+
+**The memory.** A controller is a *head* of 40 bytes (the cycle time, the mode, the number of joints in use, the timing) and one *place* of 1,040 bytes for each joint. A place has
+three parts: `now`, what is held for the joint; and `next` and `answer`, room in which a cycle writes the motion after it and its answer. Both belong to the caller, who
+gives them to each call with the number of places. A controller with more places than joints is allowed, so the number of joints can change while it runs.
+
+**One cycle.** Every joint is computed into `next` and `answer` first. Only when all have an answer does `next` become what is held, and are the answers copied to the output. So
+an error changes neither the head nor any `now` nor the output, without a second copy of the controller. `next` and `answer` may have changed: they mean nothing between two calls.
+A cycle that follows asks for no memory. One that plans does.
+
+| Call | Arrays, each with its length |
+|---|---|
+| `init(head, places, cycle)` | the places, which may be uninitialized |
+| `update(head, places, joints, settings, out, flags, joint)` | the places; the joints; the output, one entry for each joint |
+| `set_cycle(head, places, cycle)` | the places |
+| `stop(head, places, limits, joint)` | the places; the limits, one entry for each joint |
+| `release(head)` | none: only the mode changes |
+
+`settings` are the minimum duration and the cycle for durations in whole cycles; null is the same as two zeros, no setting. `flags` gets the call's `finished` and `new_calculation`.
+
+**What is refused**, as `InvalidInput` without a joint, and nothing changes:
+
+- a null `head` or `flags`;
+- no joints, or in `init` no places; more joints than places;
+- an output that is not exactly as long as the list of joints, or, during a stop, as the number of joints in use. The reason: a shorter one could not hold the answer,
+  and a longer one is a mistake about which joints are meant;
+- another number of limits than joints in use;
+- a head whose mode or timing is no code, or that says more joints than there are places; and a place in use whose `now` holds nothing that a call wrote. Places that are not in use do
+  not change the answer, but have to be initialized: a cycle that plans for more joints than before reads them. `release` reads no place at all.
+
+The place of the joint that an error names has 32 bits. A joint from the place `2³² − 1` on, which needs 4 TB of places, gets the number that stands for no joint.
+
+**The planners and the questions** (`motion_plan_joints`, `motion_plan_axes`, `motion_check_axes`, `motion_shortest_times`, `motion_moves_duration`) take a list as a pointer and a length too, and
+write to an array of the same length. Another length of the output, or no joints, is `InvalidInput`.
+
+**What the caller has to guarantee**, because no program can check it from the inside:
+
+- each array pointer points to at least as many whole, aligned values as its length says. With the length 0 it may be null. **A null array with another length is not refused, and is undefined**: the
+  language of the proofs passes an array as a list that is there, and only a single value as one that may be missing;
+- what an input points to is initialized. Places are, once `init` has answered that all is well;
+- no two arrays or values of one call overlap, and calls on one controller do not overlap in time.
+
+The wrappers for Python and C++ make the arrays themselves, so they never break the first two.

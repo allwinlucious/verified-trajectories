@@ -282,7 +282,7 @@ class Checker(unittest.TestCase):
 
     # The direct motions of JUMPS in words, and the next words a little before the end at which they pass the target.
     direct = (trajectory(row=2, p0=1000.0, v0=1.0, vf=0.5, j=1.0, lim=0.5, w2=1.0),
-              trajectory(row=4, p0=1000.0, v0=1.0, vf=0.75, j=1.0, w3=0.5),
+              trajectory(row=3, p0=4000.0, v0=1.0, vf=0.75, j=1.0, w1=0.5),
               trajectory(row=3, flip=1, p0=2.0**20, v0=JUMPS[2][0][2], a0=1.5, vf=-13.0, j=0.5, w0=1.5))
 
     def beside(self, index, first, after=0.0, given=None, **words):
@@ -390,16 +390,16 @@ class Checker(unittest.TestCase):
         for index, given, words in (
             (0, moved(0, pf=1000.75 + ulp), {}),                 # on the near side: a longer cruise, no jump
             (0, moved(0, pf=1000.75 - 64 * ulp), {}),            # further than a rounding error of the two ends
-            (1, moved(1, pf=1000.875 + ulp), {}),
-            (1, moved(1, pf=1000.875 - 64 * ulp), {}),
+            (1, moved(1, pf=4000.875 + 4 * ulp), {}),
+            (1, moved(1, pf=4000.875 - 256 * ulp), {}),
             (2, moved(2, pf=2.0**20 - 92.25 - 2.0**-33), {}),
             (2, moved(2, pf=2.0**20 - 92.25 + 2.0**-26), {}),
             (0, JUMPS[0][0], {"w2": 0.0}),                       # stands still
             (0, JUMPS[0][0], {"w2": 0.5}),                       # stops early
             (0, JUMPS[0][0], {"lim": -0.5}),                     # changes its speed the wrong way
             (0, JUMPS[0][0], {"w1": 2.0**-30}),                  # a little further than the direct motion
-            (1, JUMPS[1][0], {"w3": 0.0}),
-            (1, JUMPS[1][0], {"w2": 2.0**-30}),
+            (1, JUMPS[1][0], {"w1": 0.0}),
+            (1, JUMPS[1][0], {"w4": 2.0**-30}),
             (2, JUMPS[2][0], {"w0": 1.25}),
             (2, JUMPS[2][0], {"w2": 2.0**-20}),
             # Between rest and rest nothing jumps, however large the positions are.
@@ -421,7 +421,7 @@ class Checker(unittest.TestCase):
         jumps = {solver(given)[0] for kind, given, position, _ in cases(300) if kind == "plan"
                  and given[0] == "position" and position == given[4] and all(map(math.isfinite, given[1:9]))
                  and solver(given)[1] is None and direct_end(given, solver(given)[0]) is not None}
-        self.assertEqual(jumps, {2, 3, 4})
+        self.assertEqual(jumps, {2, 3})
 
     def test_refuses_wrong_programs(self):
         rest = ("position", 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 5.0, 1.0, 1.0)
@@ -456,7 +456,7 @@ class Checker(unittest.TestCase):
         rest = ("position", 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 5.0, 1.0, 1.0)
         with self.assertRaisesRegex(ValueError, "its rules accept"):
             check_line(("plan", rest, 0, 0), ["unplanned"])
-        for changed in ({7: 0.0}, {8: 1e9}, {9: math.nan}, {4: math.inf}, {4: 1e6}, {2: 6.0}, {2: 5.0, 3: 1.0}, {5: 5.5}):
+        for changed in ({7: 0.0}, {8: 1e9}, {9: math.nan}, {4: math.inf}, {4: 1e6}, {5: 5.5}, {2: 6.0, 5: 5.5}, {2: math.nan}):
             given = tuple(changed.get(i, x) for i, x in enumerate(rest))
             with self.subTest(changed):
                 self.assertEqual(check_line(("plan", given, 0, 0), ["unplanned"]), ("unplanned", "unplanned"))
@@ -465,6 +465,28 @@ class Checker(unittest.TestCase):
         self.assertIsNotNone(solver((*rest[:2], 5.0 * (1 + 2e-12), *rest[3:]))[1])
         with self.assertRaisesRegex(ValueError, "not planned"):
             check_line(("words", REST, 0, 0), ["unplanned"])
+
+    def test_a_start_outside_the_limits(self):
+        # From speed 1 with acceleration 1 under limits of 1: back after 1 s at speed 1.5, and more, so `plan` has a way back.
+        given = ("position", 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+        words = (3, 1, 4613187218303178069, 4607182418800017408, 13830554455654793216, 4607182418800017408, 0, 0, 4607182418800017408, 0,
+                 4607182418800017408, 4607182418800017408, 4609434218613702656, 0, 4596674019669486272)
+        tr = dict(zip(NAMES, words))
+        case = ("plan", given, word(0.0), word(0.0))
+        self.assertEqual(check_line(case, line(tr, "error", "error")), ("way back", "way back"))
+        right = tuple(map(number, extremes(legs(tr))))
+        for reason, tokens in (("has a way back", ["unplanned"]), ("answered a question", line(tr, right, "error")),
+                               ("answered a question", line(tr, "error", "never")), ("answered a question", line(tr, "error", 0.0)),
+                               ("outside the limits", line({**tr, "v0": word(1.5)}, "error", "error")),
+                               ("is not a motion", line({**tr, "a0": word(-1.5)}, "error", "error")),
+                               ("pf is", line({**tr, "pf": word(2.0)}, "error", "error")),
+                               ("do not end", line({**tr, "w4": 0}, "error", "error"))):
+            with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
+                check_line(case, tokens)
+        for changed in ({2: 6.0}, {2: 5.0, 3: 1.0}, {3: -2.0}):
+            start = ("position", 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 5.0, 1.0, 1.0)
+            with self.subTest(changed), self.assertRaisesRegex(ValueError, "has a way back"):
+                check_line(("plan", tuple(changed.get(i, x) for i, x in enumerate(start)), 0, 0), ["unplanned"])
 
     def test_cases_reach_every_solver_and_every_scale(self):
         items = cases(600)

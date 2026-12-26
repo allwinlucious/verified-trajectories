@@ -2,97 +2,169 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.joint_loop.crate.given use
-    several-all_unchanged-given, several-group_stays-given, several-asked-given, several-place-given, several-weave-given,
-    several-first_leaves-given, several-follow-given, several-all_turned-given, several-protective_stop-given
+    several-all_asked-given, several-all_held-given, several-all_unchanged-given, several-controller-given, several-follow-given, several-heard-given,
+    several-legible-given, several-protective_stop-given, several-put-given, several-set_cycle-given, several-take_over-given,
+    slices-calculate-given, slices-first_leaves-given, slices-group_stays-given
 from Rattle.joint_loop.specs use
-    Brakes-at, Turns-at, Leaves, Leaves-at, all-finished, all-unchanged, asked, blank, group-stays, places, woven
+    Brakes-at, braking, Keeps, Turns-at, Leaves, Leaves-at, all-finished, all-unchanged, asked, group-stays, places, vacant-place, woven
 from Rattle.joint_loop.specs.Cycle use Did-at
+from Rattle.joint_loop.specs.Places use Heard, Legible, mapped, nexts, nows, replies, shown, source
 from Rattle.joint_loop.types use several-Held
-from RattleGenerated.Prelude use Some, drop, length, take, ℕ, ◌≡◌, ◌≤◌, ◌<◌, ◌++◌, ◌-◌
+from Rattle.controller.types use control-Output
+from Rattle.joint_modes.types use joints-Joint
+from Rattle.joint_modes.specs use watched
+from Rattle.motion.specs.Stop use halt
+from Rattle.motion.types use input-Error, input-Limits
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Motion
+from RattleGenerated.Prelude use List, Ok, Result, Some, drop, false, length, take, ℕ, ◌≡◌, ◌≤◌, ◌<◌, ◌++◌, ◌-◌
 from native.List use get_elem?
 
-abbrev pub several-all_unchanged {𝓁} : several-all_unchanged-given {𝓁, _}
-several-all_unchanged = record {
+abbrev pub several-legible {𝓁} : (g : _) → several-legible-given {𝓁, _} g
+several-legible g = record {
+  loop-i = λ now. (now.i ≤ now.size) × Legible g.S-Keep.kept now.i (nows now.places.now);
+  loop-i-measure = λ now. now.size - now.i;
+}
+
+abbrev pub several-heard {𝓁} : (g : _) → several-heard-given {𝓁, _} g
+several-heard g = record {
   loop-i = λ now.
       (now.i ≤ length now.joints.now)
-      × (all-unchanged (drop now.i now.held.now) (drop now.i now.joints.now) ≡ all-unchanged now.held.now now.joints.now);
+      × ((m : ℕ) (q : _) → m < now.i → get_elem? now.joints.now m ≡ Some q → (j : joints-Joint) × (g.Q-Ask.asks now.moving q ≡ Some j));
   loop-i-measure = λ now. length now.joints - now.i;
 }
 
-abbrev pub several-group_stays {𝓁} : several-group_stays-given {𝓁, _}
-several-group_stays = record {
+abbrev pub several-all_unchanged {𝓁} : (g : _) → several-all_unchanged-given {𝓁, _} g
+several-all_unchanged g = record {
   loop-i = λ now.
+      (now.i ≤ length now.joints.now)
+      × ((js : List joints-Joint) → Heard (g.Q-Ask.asks now.moving) now.joints.now js
+         → all-unchanged (drop now.i (shown g.S-Keep.kept (nows now.places.now))) (drop now.i js)
+           ≡ all-unchanged (shown g.S-Keep.kept (nows now.places.now)) js);
+  loop-i-measure = λ now. length now.joints - now.i;
+}
+
+abbrev pub several-all_held {𝓁} : (g : _) → several-all_held-given {𝓁, _} g
+several-all_held g = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.held ≡ take now.i (shown g.S-Keep.kept (nows now.places.now)));
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub several-all_asked {𝓁} : (g : _) → several-all_asked-given {𝓁, _} g
+several-all_asked g = record {
+  loop-i = λ now.
+      (now.i ≤ length now.joints.now)
+      × ((js : List joints-Joint) → Heard (g.Q-Ask.asks now.moving) now.joints.now js → now.asked ≡ take now.i js);
+  loop-i-measure = λ now. length now.joints - now.i;
+}
+
+abbrev pub several-put {𝓁} : (g : _) → several-put-given {𝓁, _} g
+several-put g = record {
+  loop-i = λ now.
+      (now.i ≤ length now.held.now)
+      × (nows now.places.old ≡ nows now.args.places.old) × (length now.places.old ≡ length now.args.places.old)
+      × ((n : ℕ) → n < now.i → get_elem? (shown g.S-Keep.kept (nexts now.places.old)) n ≡ get_elem? now.held.now n)
+      × Legible g.S-Keep.kept now.i (nexts now.places.old);
+  loop-i-measure = λ now. length now.held - now.i;
+}
+
+abbrev pub several-follow {𝓁} : (g : _) → several-follow-given {𝓁, _} g
+several-follow g = record {
+  loop-i = λ now.
+      let src = source now.planned now.args.places.old in
+      (now.i ≤ now.n)
+      × (nows now.places.old ≡ nows now.args.places.old) × (length now.places.old ≡ length now.args.places.old)
+      × ((n : ℕ) → now.i ≤ n → get_elem? (nexts now.places.old) n ≡ get_elem? (nexts now.args.places.old) n)
+      × Legible g.S-Keep.kept now.i src × Legible g.S-Keep.kept now.i (nexts now.places.old)
+      × ((os : List control-Output) × (length os ≡ now.i) × (take now.i (replies now.places.old) ≡ mapped g.A-Tell.told os)
+         × (now.finished ≡ all-finished os)
+         × ((n : ℕ) → n < now.i
+            → Did-at now.cycle now.whole now.planned (get_elem? (shown g.S-Keep.kept src) n) (get_elem? os n)
+                (get_elem? (shown g.S-Keep.kept (nexts now.places.old)) n)));
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub several-take_over {𝓁} : (g : _) → several-take_over-given {𝓁, _} g
+several-take_over g = record {
+  loop-i = λ now.
+      (now.i ≤ now.n)
+      × (nows now.places.old ≡ take now.i (nexts now.args.places.old) ++ drop now.i (nows now.args.places.old))
+      × (nexts now.places.old ≡ nexts now.args.places.old) × (replies now.places.old ≡ replies now.args.places.old)
+      × (length now.places.old ≡ length now.args.places.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub several-controller {𝓁} : (g : _) → several-controller-given {𝓁, _} g
+several-controller g = record {
+  loop-i = λ now.
+      (now.i ≤ length now.places.old) × (length now.places.old ≡ length now.args.places.old)
+      × ((n : ℕ) (x : _) → n < now.i → get_elem? (nows now.places.old) n ≡ Some x → g.S-Keep.kept x ≡ Some vacant-place);
+  loop-i-measure = λ now. length now.places - now.i;
+}
+
+abbrev pub several-set_cycle {𝓁} : (g : _) → several-set_cycle-given {𝓁, _} g
+several-set_cycle g = record {
+  loop-i = λ now.
+      (now.i ≤ now.head.old.size)
+      × (nows now.places.old ≡ nows now.args.places.old) × (length now.places.old ≡ length now.args.places.old)
+      × Legible g.S-Keep.kept now.i (nexts now.places.old)
+      × ((n : ℕ) → n < now.i
+         → Turns-at now.head.old.cycle (get_elem? (shown g.S-Keep.kept (nows now.args.places.old)) n)
+             (get_elem? (shown g.S-Keep.kept (nexts now.places.old)) n));
+  loop-i-measure = λ now. now.head.size - now.i;
+}
+
+abbrev pub several-protective_stop {𝓁} : (g : _) → several-protective_stop-given {𝓁, _} g
+several-protective_stop g = record {
+  loop-i = λ now.
+      let old = shown g.S-Keep.kept (nows now.args.places.old) in
+      let next = shown g.S-Keep.kept (nexts now.places.old) in
+      (now.i ≤ now.head.old.size)
+      × (nows now.places.old ≡ nows now.args.places.old) × (length now.places.old ≡ length now.args.places.old)
+      × Legible g.S-Keep.kept now.i (nows now.args.places.old) × Legible g.S-Keep.kept now.i (nexts now.places.old)
+      × ((n : ℕ) → n < now.i → Brakes-at (get_elem? old n) (get_elem? now.limits.now n) (get_elem? next n))
+      × ((n : ℕ) (h : several-Held) → n < now.i → get_elem? next n ≡ Some h → Keeps h × (watched h.joint ≡ false))
+      -- from a state that is not outside the limits, the stops found are the only ones
+      × ((n : ℕ) → n < now.i → (h : several-Held) (l : input-Limits) (tr : parts-Motion) → get_elem? old n ≡ Some h
+         → get_elem? now.limits.now n ≡ Some l → get_elem? next n ≡ Some (braking h l tr) → ¬ (O.Out (halt h.joint.input.current l))
+         → (r : Result parts-Motion input-Error) → O.Stopped h.joint.input.current l r → r ≡ Ok tr);
+  loop-i-measure = λ now. now.head.size - now.i;
+}
+
+-- ---- The loops of src/slices.rt.
+
+abbrev pub slices-group_stays {𝓁} : slices-group_stays-given {𝓁, _}
+slices-group_stays = record {
+  group = λ now.
       (now.i ≤ length now.joints.now)
       × (group-stays (drop now.i now.held.now) (drop now.i now.joints.now) ≡ group-stays now.held.now now.joints.now);
-  loop-i-measure = λ now. length now.joints - now.i;
+  group-measure = λ now. length now.joints - now.i;
 }
 
-abbrev pub several-asked {𝓁} : several-asked-given {𝓁, _}
-several-asked = record {
-  loop-i = λ now.
-      (now.i ≤ length now.joints.now) × (now.m ≤ now.i)
-      × (take now.m now.out ++ asked now.now now.group (drop now.i now.held.now) (drop now.i now.joints.now)
-         ≡ asked now.now now.group now.held.now now.joints.now);
-  loop-i-measure = λ now. length now.joints - now.i;
-}
-
-abbrev pub several-place {𝓁} : several-place-given {𝓁, _}
-several-place = record {
-  loop-i = λ now.
-      (now.i ≤ length now.joints.now)
-      × (get_elem? (places now.now now.group now.i (drop now.i now.held.now) (drop now.i now.joints.now)) now.left
-         ≡ get_elem? (places now.now now.group 0 now.held.now now.joints.now) now.m);
-  loop-i-measure = λ now. length now.joints - now.i;
-}
-
-abbrev pub several-weave {𝓁} : several-weave-given {𝓁, _}
-several-weave = record {
-  loop-i = λ now.
-      (now.i ≤ length now.joints.now) × (now.m ≤ length now.planned.now)
-      × (length now.planned.now - now.m ≡ length (asked now.now now.group (drop now.i now.old.now) (drop now.i now.joints.now)))
-      × (drop now.i now.held ≡ drop now.i now.old.now)
-      × (take now.i now.held
-           ++ woven now.now now.group (drop now.i now.old.now) (drop now.i now.joints.now) (drop now.m now.planned.now)
-         ≡ woven now.now now.group now.old.now now.joints.now now.planned.now);
-  loop-i-measure = λ now. length now.joints - now.i;
-}
-
-abbrev pub several-first_leaves {𝓁} : several-first_leaves-given {𝓁, _}
-several-first_leaves = record {
-  loop-i = λ now. (now.i ≤ now.size) × ((n : ℕ) → n < now.i → ¬ (Leaves-at now.cycle now.size now.held.now n));
-  loop-i-measure = λ now. now.size - now.i;
-  loop-n = λ now.
-      (now.n ≤ now.size)
+abbrev pub slices-first_leaves {𝓁} : slices-first_leaves-given {𝓁, _}
+slices-first_leaves = record {
+  first = λ now. (now.i ≤ length now.held.now) × ((n : ℕ) → n < now.i → ¬ (Leaves-at now.cycle (length now.held.now) now.held.now n));
+  first-measure = λ now. length now.held - now.i;
+  other = λ now.
+      (now.n ≤ length now.held.now)
       × ((m : ℕ) (h last : several-Held) → m < now.n → get_elem? now.held.now now.i ≡ Some h → get_elem? now.held.now m ≡ Some last
          → ¬ (Leaves now.cycle h last));
-  loop-n-measure = λ now. now.size - now.n;
+  other-measure = λ now. length now.held - now.n;
 }
 
-abbrev pub several-follow {𝓁} : several-follow-given {𝓁, _}
-several-follow = record {
-  loop-i = λ now.
-      (now.i ≤ now.c.now.size)
-      × ((n : ℕ) → n < now.i
-         → Did-at now.c.now.cycle now.c.now.timing.whole now.fresh (get_elem? now.c.now.held n) (get_elem? now.joints n) (get_elem? now.held n))
-      × ((n : ℕ) → now.i ≤ n → n < 32 → (get_elem? now.joints n ≡ Some blank) × (get_elem? now.held n ≡ get_elem? now.c.now.held n))
-      × (now.finished ≡ all-finished (take now.i now.joints));
-  loop-i-measure = λ now. now.c.size - now.i;
-}
-
-abbrev pub several-protective_stop {𝓁} : several-protective_stop-given {𝓁, _}
-several-protective_stop = record {
-  loop-i = λ now.
-      (now.i ≤ now.c.old.size)
-      × ((n : ℕ) → n < now.i → Brakes-at (get_elem? now.c.old.held n) (get_elem? now.limits.now n) (get_elem? now.held n))
-      × ((n : ℕ) → now.i ≤ n → get_elem? now.held n ≡ get_elem? now.c.old.held n);
-  loop-i-measure = λ now. now.c.size - now.i;
-}
-
-abbrev pub several-all_turned {𝓁} : several-all_turned-given {𝓁, _}
-several-all_turned = record {
-  loop-i = λ now.
-      (now.i ≤ now.size)
-      × ((n : ℕ) → n < now.i → Turns-at now.cycle (get_elem? now.held.now n) (get_elem? now.out n))
-      × ((n : ℕ) → now.i ≤ n → get_elem? now.out n ≡ get_elem? now.held.now n);
-  loop-i-measure = λ now. now.size - now.i;
+abbrev pub slices-calculate {𝓁} : slices-calculate-given {𝓁, _}
+slices-calculate = record {
+  pick = λ now.
+      (now.i ≤ length now.joints.now)
+      × (now.some ++ asked now.now now.group (drop now.i now.held.now) (drop now.i now.joints.now)
+         ≡ asked now.now now.group now.held.now now.joints.now)
+      × (now.places ++ places now.now now.group now.i (drop now.i now.held.now) (drop now.i now.joints.now)
+         ≡ places now.now now.group 0 now.held.now now.joints.now);
+  pick-measure = λ now. length now.joints - now.i;
+  weave = λ now.
+      (now.i ≤ length now.joints.now) × (now.m ≤ length now.motions.now) × (length now.out ≡ now.i)
+      × (length now.motions.now - now.m ≡ length (asked now.now now.group (drop now.i now.held.now) (drop now.i now.joints.now)))
+      × (now.out ++ woven now.now now.group (drop now.i now.held.now) (drop now.i now.joints.now) (drop now.m now.motions.now)
+         ≡ woven now.now now.group now.held.now now.joints.now now.motions.now);
+  weave-measure = λ now. length now.joints - now.i;
 }

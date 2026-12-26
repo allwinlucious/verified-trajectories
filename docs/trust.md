@@ -8,9 +8,6 @@ outside the repository, is on the
 
 A proof shows that the code meets a statement, not that the statement is the right one.
 
-- **Who wrote them.** AI agents drafted the specs and wrote the Lean theorem statements, the contracts, the checkers, the list of
-  allowed axioms and the CI workflows, as well as the code and the proofs. The owner of the repository gave the direction
-  and reviewed the specs.
 - **What CI checks about them.** CI fails if a Rattle crate's contracts or spec definitions differ from their record in
   [`statements/`](../statements/), or if a Lean theorem statement or a definition it rests on differs from
   [`lean/statements.txt`](../lean/statements.txt) ([what that covers](lean-gates.md)). A change that rewrites a record
@@ -18,14 +15,44 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
+- **A given duration with limits per direction: a refusal rests on a table in two languages.** Where the limits of
+  the two directions differ, `ErrorImpossible` of `fixed_duration_general` is proved in AnTT to be what
+  [a table written in AnTT](../rattle/fixed_duration_general/specs/DirectionalTable.antt) says of the target moved by
+  half the allowance. The same holds where an answer says that the move needs the cap on its acceleration limits:
+  that half the cap is not enough is what the table says of the pair under half of it, in which a limit below that
+  stays as given. That the table then has no motion of the duration to a
+  target that near, and that it has one where it does not refuse (`side_within`), is proved in
+  [Lean](../lean/Trajectories/DirectionalExact.lean) (`side_far`, `side_near`) about the table of one direction,
+  [`side`](../lean/Trajectories/DirectionalTable.lean), and [a script](../tools/directional_table.py) translates the
+  one text to the other. No proof checker compares the two texts. A test regenerates the translation, and CI runs
+  Lean's own table and the program on the same requests through an exact checker. A person can also read the two
+  tables side by side: about a hundred lines each.
+- **A given duration with limits per direction: an answer is proved to pass an exact test, not to keep the limits at
+  every instant.** The rows that `fixed_duration_general` gives for different limits are proved to pass
+  [a test written in the contract](../rattle/fixed_duration_general/specs/Directional.antt): the lengths, the
+  duration, the accelerations and speeds at every switch and turning point, the end. That a motion which passes it
+  keeps the limits between those points is [an argument in the
+  spec](../spec/fixed-duration-general.md#what-is-proved-and-how-it-is-tested) that no proof checker has read. An
+  exact checker that integrates the rows stands behind it. For one limit the same step is proved.
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
   allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
   start or the end. The limits are
-  stated at every instant in the contracts of `position_jerk_general`, `multi_axis`, `fixed_duration_general` and `moving_axes_general`.
-  The library's `plan` states them at every rational time, not every real one: the speed limit in position control only,
-  and only until the motion ends if the target acceleration is not zero, and the jerk limit only before the end. The
+  stated at every instant in the contracts of `position_jerk_general`, `position_jerk_directional`, `multi_axis`,
+  `fixed_duration_general` and `moving_axes_general`, in `unlimited`'s for the positions under a jerk limit that it takes
+  from `position_jerk_general`, and the velocity limit also in that of `velocity_state`'s `stop_directional`.
+  The library's `plan`, from a start within the limits, states them at every rational time, not every real one: the speed
+  limit in position control only, and only until the motion ends if the target acceleration is not zero, and the jerk limit
+  only before the end. From a start outside the limits they do not hold on the way back; `Keeps` and `Rides` of
+  [`outside`](../statements/outside.txt) say what does. The
   other solvers' contracts, `brake`'s among them, bound the peaks or the phase ends of a profile of fixed shape, and
-  that this bounds the whole motion is not part of their public contract. No running time is proved.
+  that this bounds the whole motion is not part of their public contract. For a joint of a group that `plan_joints` gives a
+  shared motion (`Keeps-shared` of [`joint_modes`](../statements/joint_modes.txt)), the acceleration and speed limits are
+  stated at every rational time after 0, not at 0, and no jerk limit is stated. The library can also take less
+  than the least time for the exact inputs. `plan`, when both ends move, and `plan_joints`, when some joint starts in motion
+  and some target is in motion, may raise a limit by at most 1024 steps of binary64 (`Raised` of
+  [`motion`](../statements/motion.txt) and of [`group_motion`](../statements/group_motion.txt)). Next to a jump of the least
+  time `plan` may answer a displacement a rounding away (`Aside` of
+  [`position_jerk_general`](../statements/position_jerk_general.txt)). No running time is proved.
 
 ## The record of the statements
 
@@ -39,12 +66,21 @@ A proof shows that the code meets a statement, not that the statement is the rig
 
 ## The step from Lean to Rattle
 
-No solver's proof uses a Lean proof. The nine one-axis solvers that answer a fastest motion each prove that optimum
-again in AnTT, over a definition of a motion in their own specs. `multi_axis` rests on `position_jerk`'s definition and
-theorem, and `moving_axes_general` on `position_jerk_general`'s definition with a bound on one side only; neither states Lean's
-many-axis theorems again. `fixed_duration_general` claims no fastest motion and has no Lean theorem for its rows. That the two
-say the same thing is argued in prose ([From Lean to AnTT](lean-to-antt.md)) and checked by no program. A binary's
-guarantee is AnTT's theorem; Lean is a second formalization of the same mathematics.
+No solver's proof uses a Lean proof. The eight one-axis solvers that answer a fastest motion each prove that optimum
+again in AnTT, over a definition of a motion in their own specs, and `unlimited`, a layer over two of them, does so
+under infinite and zero limits. `multi_axis` rests on `position_jerk`'s definition and theorem, and
+`moving_axes_general` on `position_jerk_general`'s definition with a bound on one side only; neither states Lean's
+many-axis theorems again. `fixed_duration_general` claims no fastest motion and has no Lean theorem for its rows.
+`durations` (a common duration for several joints), `fixed_duration_state` (a given duration) and `queries` (questions
+about a planned motion) state their answers over their own specs. That Lean and AnTT say the same thing is argued in
+prose, for six of the solvers ([From Lean to AnTT](lean-to-antt.md)), and checked by no program. A binary's guarantee
+is AnTT's theorem; Lean is a second formalization of the same mathematics.
+
+**One exception:** `directional` of `fixed_duration_general` with different limits in each direction. There AnTT
+proves that a refusal is what a table says and that an answer passes an exact test. That the table has no motion
+near the target is a Lean theorem, and the table is carried from Lean to AnTT by a script
+([above](#the-statements)). So a refusal is as strong as the two proofs and the comparison of the two tables
+together, and the comparison is a test.
 
 ## The tools
 
@@ -60,39 +96,74 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
 - **The compiler binary.** CI uses a prebuilt one, pinned by SHA-256
   ([`rattle.yml`](../.github/workflows/rattle.yml)). Building it yourself
   ([how](reproduce.md#the-rattle-binaries)) removes the need to trust that download.
+- **The cache of proofs, on a pull request only.** After each merge, CI proves every crate and every attack from nothing on
+  `main` and leaves Bazel's outputs in a cache. A pull request reads it: a proof is made again if one of its inputs
+  changed, and is taken from there if none did. The inputs are the crate's sources and options, the interfaces and
+  contracts below it, the checked logic, Rattle's rules and the compiler's binary; Bazel compares their SHA-256. A pull
+  request's check so rests, beyond the tools above, on the run on `main` that made the proof, on Bazel's list of a step's
+  inputs, and on GitHub's store. A run of a pull request cannot write what others read: GitHub keeps its caches apart. It
+  could write one that its own later runs read before `main`'s, so nothing is read while GitHub lists a cache of proofs from
+  anywhere but `main` ([`only_main_left_proofs.sh`](../.github/only_main_left_proofs.sh)). The workflow itself is the pull
+  request's: whoever reviews it has to read changes in `.github/`.
+  What is taken is checked as if it were new: each program needs its verdict, each library its theorem, and no crate may
+  have an unproved module or an axiom ([`rattle_proofs.sh`](../.github/rattle_proofs.sh)). A test of an attack whose
+  program did not change is not run again either.
+- **Without that cache:** each push to `main` and each run of the workflow that is started by hand.
+  [`tools/release.py`](../tools/release.py), which makes the packages, has Bazel start from an empty folder and proves
+  everything there, the standard library too. Only its option `--disk-cache`, with which CI tries the packages, takes
+  earlier proofs; a release is made without it.
 
 ## What no contract covers
 
 - Each program's `main.rt`, which has no contract: reading the arguments, choosing what to call, the end state that it
-  computes for printing, and the printing.
-- The shared library. The solver crates each have a program with a proof verdict; `motion` and `ffi`, the library over
-  them and its C interface, are libraries whose theorems are checked but which no program's verdict covers. The step
+  computes for printing, and the printing. The same holds for `timing.rt` of `position_jerk_directional`, which times it.
+- The shared library. The solver crates each have a program with a proof verdict. `motion`, the library over them,
+  the crates above it, such as `outside` and `controller`, and `ffi`, its C interface, are libraries whose theorems are
+  checked but which no program's verdict covers. The step
   that joins the crates into `libmotion.so` (`rattle_join`) checks no proof.
 - The C headers, the C++ header [`motion.hpp`](../include/motion.hpp) (a hand-written layer that calls the C functions;
   [tests](../tests/motion_hpp.cpp) compare the two bit for bit), the Python wrapper, the package files for CMake
   and pkg-config, the Rust declarations a caller writes, the packaging script, and the pointers and structs a caller passes in.
+- The arrays of the C functions for several joints, each a pointer and a length. That the two belong together is taken from
+  the caller: so many elements are there, and together they are no larger than `isize` holds. **A null array with a length
+  other than 0 cannot be checked by the function**, and neither Python nor C++ passes one. The step of Rattle's
+  adapter from the two to a slice is trusted too.
 - **Two crates outside the library are built without their proofs** (`proved = False`). Nothing in `rattle/` depends on them,
   and they are in no release.
   - The test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel) counts the requests for
     memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
     an allocator is not written. The crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`,
-    `shared_motion`) are proved by their own builds. What it prints is a test result, not a theorem.
+    `outside_joints`, `shared_motion`) are proved by their own builds. What it prints is a test result, not a theorem.
   - [`tools/bindings_trial/velocity_lib`](../tools/bindings_trial/velocity_lib/BUILD.bazel) is a copy of the velocity solver
     from an early trial of calls from Python and C++. Only that trial uses it.
+- **Trials outside the library rest on axioms**, and CI builds none of them:
+  [`translated/`](../translated/README.md) on two axioms of logic, and
+  [`tools/bindings_trial/verified_loop`](../tools/bindings_trial/verified_loop/BUILD.bazel) on two about the foreign
+  functions that it calls. The crates in `rattle/` use none, which CI
+  [checks](../.github/rattle_proofs.sh).
 
 ## The machine that runs it
 
 - An x86-64-v3 processor (the proved code uses fused multiply-add) and a Linux kernel as Rattle's model assumes.
   Nothing checks this at run time.
-- The default floating-point environment: round to nearest, subnormals kept, no traps. A program that links
-  `libmotion.so` and changes it, for example with `-ffast-math`, voids the bounds, and the library does not notice.
-- That a call gives the same bits again is proved for every function that `velocity`, `scurve`, `position_jerk`, `multi_axis`, `brake` and `recovery` offer to other crates, and for those of `position/src/motion.rt` (their clauses `exact` name one
-  result per input), and for `sample`, `duration`, `sample_cycle`, an `update` of the controller that follows its motion, and `stop` and `protective_stop` of one joint (not of the loop for several joints) [from every state](../spec/determinism-and-running-time.md#stops) (`only`; private helpers without one are listed in [the table](determinism-and-running-time.md#one-result-crate-by-crate)), follows from the contracts of some others, which give their result
-  outright, and is otherwise tested. **No call has a proved limit on its whole work.** What is proved is the number of probes in each search of `recovery`, `multi_axis` and `ramps`, and at most 837 in a `stop`; the work inside a probe and the recursions of the exact numbers have no proved bound, except that sampling (`sample`, `duration` and the cycle that follows) tries at most 600 words, on numbers of at most 260 limbs, or 337 for a motion that a joint shares with its group, in buffers of fixed size. The number proved is one that the program reports for the state: that it counts every probe is read from the body. The one search that rounds the jerk of a motion planned with a timing, of at most 100 words, is not in it; with that a cycle still tries at most 400 words there. That such a cycle asks for no memory is tested, not proved
+- The default floating-point settings of the thread: round to nearest, subnormals kept, exceptions masked. A program can change them, for example by
+  loading code built with `-ffast-math`, and no bound holds then.
+  - **What is checked, and when:** every function of the C interface, and so every call from C++, Python and Rust, first checks the
+    rounding, flush-to-zero and denormals-are-zero. Under wrong settings it changes nothing and returns a reason of its own ([spec](../spec/floating-point-settings.md)).
+  - **Proved** is only that there is no false alarm. Rattle's logic knows no other settings, so that wrong ones are noticed, and that the refused call changes nothing,
+    is [tested](../tests/float_settings.c) on the library: every function under each of the 15 other combinations.
+  - **Still assumed:** the settings stay as they are during a call. An unmasked exception is not refused: it ends the program with `SIGFPE` where it is raised.
+    A Rattle program that uses the crates without the C interface is not checked.
+- That a call gives the same bits again is proved for every function that `velocity`, `position_jerk`, `multi_axis`, `brake` and `recovery` offer to other crates, and for those of `position/src/motion.rt` (their clauses `exact` name one
+  result per input), and for `sample`, `duration`, `sample_cycle`, an `update` of the controller that follows its motion, and `stop` and `protective_stop` (of one joint and of several) [from every state that is not outside the limits given](../spec/determinism-and-running-time.md#stops) (`only`; private helpers without one are listed in [the table](determinism-and-running-time.md#one-result-crate-by-crate)), follows from the contracts of some others, which give their result
+  outright, and is otherwise tested. For a motion with a way back, the one answer of `sample` and of
+  `duration` follows from lemmas and from no `only` clause: [`one-sampled`](../rattle/outside/proofs/LoopGoals.antt) in the
+  proofs of `outside`, and [`own-one`](../tests/attacks/outside_joints/proofs/Span.antt) in an attack package that CI builds. **Two calls, for one joint, have a proved limit on all of their exact work:** a stop, at most 3,186,081 steps (not from a state outside the limits, and not with an infinite or a zero acceleration limit, or a zero jerk limit), and a control cycle that follows its motion, at most 1,168,340, or 2,675,235 for a motion planned with a timing, and 93,000 more with a way back ([what a step is](../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). For the rest the number of probes in each search of `recovery`, `multi_axis` and `ramps` is proved; planning and the recursions of the exact numbers of `position_jerk` have no proved bound.
+  **The number proved is one that the program reports.** Rattle's logic has no steps in it, so no clause can say that a program did no more than it reports. A program that reports nothing is refused where the clauses can tell cheaply: a cycle that answers reports 15 steps or more and one for each word tried, and a stop that needed a search reports 2 words or more and a step for each. [A program that loses a part of its count](../tests/attacks/stop/src/other.rt) still meets the clauses, and so does one that reports 0 for a stop without a search. That the loops and operations on exact numbers add their steps is read from the bodies. [Tests](../tests/attacks/stop/src/other.rt) ask for the exact number of steps of 13 stops, two cycles and two questions for the end, and [the check of the costs](../tests/check_cycle_cost.py) for that of seven cycles, with the jerk and with a timing, so a count lost on their way fails. Comparing the numbers with the limits cannot show that. [Some work is no step](../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop) by definition: float code without a loop, the copies of a buffer (at most 50 of 2,760 bytes in a cycle on exact numbers, about 100 with a timing), and what the allocator does when a vector grows. That such a cycle asks for no memory is tested, not proved
   ([what is proved, assumed and tested](../spec/determinism-and-running-time.md)).
 
 ## Evidence that is not proof
 
-CI runs every binary on generated cases and judges the answers in exact arithmetic. The larger figures that the docs
+CI runs every solver's program on generated cases and judges the answers in exact arithmetic. The larger figures that the docs
 quote, such as 714,391 cases, come from [runs made by hand](reproduce.md#the-measured-figures), on binaries identified
 by their SHA-256.

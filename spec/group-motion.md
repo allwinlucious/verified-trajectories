@@ -43,14 +43,19 @@ the ratio of two speeds or distances, kept as two numbers. So the joints are at 
 
 `sample(motion, t)` is, for a finite `t ≥ 0`, the exact state at `t`, each number rounded toward zero to binary64:
 
-1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target);
+1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target). For a joint without a jerk limit the words say
+   `a0 = -0.0`, and where `T > 0` the acceleration is that of the motion at 0. A joint with a jerk limit keeps its own `a0`: the motion of a follower starts with the reference's acceleration times the ratio, which can
+   differ from `a0` by what the line allows, also where `a0` is 0 (its words say `+0.0` for both zeros);
 2. for `0 < t < T` the scaled mix above, computed without any rounding;
 3. from `T` on the target held: `af`, `vf + af τ`, `pf + vf τ + ½ af τ²` with `τ = t − T`. In velocity control the position goes on from the one that was reached.
+
+Without a jerk limit the acceleration jumps. **At a switch it is that of the phase that begins there**, phases that take no time skipped, and at `t = 0` that of the first phase. This is the rule of a joint on its own
+([library-and-online-loop.md](library-and-online-loop.md#sampling-at-any-time)) and of the jerk. One rule for both, so that a motion does not read differently when the joint moves in a group. A caller who wants the acceleration before a switch samples before it.
 
 `sample_cycle(motion, k, δ)` is the same at the exact product `k δ`.
 
 It is refused, as for a `Trajectory`, for numbers that are not such a motion (a number that is not finite, a `kind`, `down` or row number out of range, `j ≤ 0`,
-`den ≤ 0`, `t < 0`), for a time that is negative or not finite, and for a state too large for binary64. Nothing else is refused. The error is always `InvalidInput`.
+`den ≤ 0`, `t < 0`, a row with a phase of negative length, or a row whose phases do not add up to `T`, as the questions about a joint of a group need them), for a time that is negative or not finite, and for a state too large for binary64. Nothing else is refused. The error is always `InvalidInput`.
 (Named since 2026-12-25: the contract left the error open for a time out of range, so `TrajectoryDuration`, which says that the motion takes too long, was a possible answer to the time NaN.
 See `late` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/lib.rt).)
 
@@ -60,8 +65,8 @@ See `late` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/l
 From the answer of the solver for `T` it promises, for the motion as `sample` computes it:
 
 1. the numbers of the motion are those of the joint and of the answer, and `sample` never refuses the motion as malformed. No phase of its rows is negative and
-   each row takes exactly `T ≤ 7000` (`Spanned`). `sample` does not test this. The [questions about a joint of a group](library-and-online-loop.md#questions-about-a-joint-of-a-group)
-   do, because "the first time" means nothing in a motion that goes backward, and without this promise it could not be proved that they answer for every planned motion;
+   each row takes exactly `T ≤ 7000` (`Spanned`). `sample`, `duration`, the jerk and the [questions about a joint of a group](library-and-online-loop.md#questions-about-a-joint-of-a-group)
+   refuse words with a negative phase, so without this promise it could not be proved that they answer for every planned motion. None of them tests the `7000`;
 2. at every instant in `[0, T]` the acceleration is within `A` exactly, and the speed within `V (1 + 2⁻⁴³)`;
 3. just before the target is held, at `T`, the acceleration is `af` exactly, the speed is within `2⁻⁴³ V` of `vf`, and the position within `2·2⁻⁴³ V (T + 1000002·2⁻¹⁰²²)` of `p + D`.
    The finer errors of [fixed-duration-general.md](fixed-duration-general.md) hold too: the answer of the solver meets its whole contract, and clause 1 names its numbers.
@@ -85,7 +90,7 @@ The other three kinds have a function each, from an answer of `fixed_duration_st
 reached by `T`, or for `a = 0` the level 0. `coast` writes it. `sample` is exact, so all that is missed at `T` comes from `T`, which is a binary64 number and not the exact time `T₀` in `(T⁻, T]`:
 at most `|a| (T − T₀)` of the speed, and `|vf| (T − T₀) + ½ |a| (T − T₀)²` of the position.
 
-As in the rest of the library, a joint without a jerk limit starts and ends with the acceleration 0, whatever it was before.
+As in the rest of the library, a joint without a jerk limit ignores the acceleration that it had before: the group's words say `a0 = -0.0`, and `sample` gives the acceleration of the motion.
 
 | Wrong program | Clause that it breaks |
 |---|---|
@@ -145,13 +150,18 @@ ratio `num / den` of two binary64 numbers. So all are at the same share of their
 *Phase synchronization* of [many-axes-modes.md](many-axes-modes.md#phase-synchronization) with one of the joints as `u`.
 
 **The reference.** Five numbers of a joint are proportional on a line: `v0`, `vf`, `af`, `a0`, and the way `pf − p0`, rounded once. (`a0` only with a jerk limit, and the way only in position control.)
-The first one that is not 0 for all decides, in this order, and the first joint that has the largest is the reference. The way is the last, because it is the least exact: near the target the
-rounding of a sampled position is much of what is left of it. If some joint has a jerk limit, the reference is one with a jerk limit, because the others say nothing about the acceleration at the start.
-The ratio of a joint is that of this number (of the way, if this number is `a0` and the joint has no jerk limit), and 1 if it is 0 for all.
+They are tried in this order, without those that are 0 for all, and without a `v0` of at most `2⁻²⁰` s (about 10⁻⁶ s) times the `a0` of the joint that has the largest `v0`. The first by which every joint is on the line decides. The first joint that has the largest of it is the reference. The way is the last, because it is the least exact: near the target the
+rounding of a sampled position is much of what is left of it. (Changed on 2026-12-26: before, the first number that is not 0 for all decided, whatever the others said. A speed that a loop samples where it changes its sign is all rounding, and tells no ratio. A joint without a jerk limit does not
+contradict it, because its `a0` is not compared: without targets in motion it was then sent along at any ratio, also in the wrong direction. The acceleration alone makes such a small speed in 10⁻⁶ s, so it tells the ratio better. Where the first number put every joint on the line and is no such speed, it still decides.) If some joint has a jerk limit, the reference is one with a jerk limit, because the others say nothing about the acceleration at the start.
+The ratio of a joint is that of this number, and 1 if it is 0 for all. If this number is `a0` and the joint has no jerk limit, its ratio is that of the ways. Where the way of the reference tells none either, it is that of the acceleration that is given for the joint, over `a0`: in velocity control, or if this way is
+at most `2⁻²⁰` of the larger of its two positions (then their rounding can be more than about `10⁻¹⁰` of it) or `2⁻⁴⁰` s² times `a0` (what `a0` moves in 10⁻⁶ s). (New on 2026-12-26. Else the acceleration given for a joint without a jerk limit is not used. Nothing else is left to tell the ratio here, and the loop gives the one that it commanded, which has it.
+If it is 0 or not finite the ratio is 0, so a joint that moves is not on the line.)
 
 **Who is on the line.** A joint has to be controlled as the reference is. Its `v0`, `vf`, `af` and, with a jerk limit, `a0` have to be the reference's times the ratio, up to `10⁻¹²` of the number itself.
-In position control its exact way has to be that of the reference times the ratio, up to `10⁻¹⁰` of its way and `2⁻⁵⁰` of the positions that it comes from (its own, and the reference's times the ratio). The tests are in
-exact arithmetic. So no error is a share of a limit, and states that a controller sampled along the line pass. The motion starts at the joint's own state and holds its own target, so a joint that is
+In position control its exact way has to be that of the reference times the ratio, up to `10⁻¹⁰` of its way and `2⁻⁵⁰` of the positions that it comes from (its own, and the reference's times the ratio).
+The state at the start may also be off by what the reference does in `10⁻¹²` s, times the ratio: `v0` by its acceleration `a0` for that long, `a0` by its jerk limit for that long, and the way by its speed `v0` for that long. (New on 2026-12-26. On a way back along the line, point 15 of [start-outside.md](start-outside.md),
+each joint has a rate of its own, rounded. Where the acceleration, the speed or the way of the line goes through 0, what is left of it is rounding, so no share of the number itself can bound it.) The rounding of a rate is `2⁻⁵²` of what the rate does, so `10⁻¹²` s covers that of more than an hour. The tests are in
+exact arithmetic. So no error of the target is a share of a limit, and states that a controller sampled along the line pass, on the way back too. (That they pass is tested, not proved.) The motion starts at the joint's own state and holds its own target, so a joint that is
 off by less than that is off the exact line by as much, and no more, when the target is held.
 
 **The limits.** The reference's limit is the least `limit · den / |num|` over the joints on the line, rounded toward zero, for the speed (position control only), the acceleration and the jerk.

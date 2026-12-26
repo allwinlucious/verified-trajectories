@@ -21,23 +21,21 @@ from fractions import Fraction as Q
 from io import StringIO
 
 from common import (
-    A_TOL, DECIMAL, END_TOL, EPS, EPS_STATE, ERRORS, ETA, ETA_STATE, INVALID,
+    A_TOL, DECIMAL, END_TOL, EPS, ERRORS, ETA, INVALID,
     KINDS, L_LO, LIMIT_TOL, OPT_ULPS, PJERK_PEAK,
     PJGENERAL_EXAMPLES, PJGENERAL_EPS, PJSTATE_EXAMPLES, PJSTATE_KNOWN,
-    POSITION_MARGIN, POSITION_PEAK, POSITION_STILL, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
+    POSITION_PEAK, POSITION_STILL, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
     RUCKIG_V_TOL, SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS, T_HI,
-    T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum, _direct_side,
+    T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum,
     _t_star_dec, axis_t_star, blocked_interval, brake_closed_form_dec,
     brake_construction, brake_error, brake_residual, brake_t_star, capacity,
-    check_least, check_optimal, cmp, compare_brake_time, compare_position_jerk_state_time,
+    check_least, check_optimal, cmp, compare_brake_time,
     compare_position_jerk_time, compare_position_state_time, compare_ramp_time,
     compare_velocity_state_time, contact_times, crossing, d_max, d_min, d_ramp,
-    direct_branch, direct_side, dv_residual_q, integral_G_dec, integral_H_dec,
+    direct_branch, dv_residual_q, integral_G_dec, integral_H_dec,
     is_feasible, jerk_t_r, jerk_t_star, numbers, position_error,
     position_jerk_error, position_jerk_state_displacement_bounds,
-    position_jerk_state_error, position_jerk_state_may_round_over,
-    position_jerk_state_t_star, position_jerk_state_t_star_dec,
-    position_jerk_state_tolerances,
+    position_jerk_state_t_star,
     position_state_error, position_state_t_star, position_state_t_star_with_shape,
     position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_nearby, pjgeneral_pace,
     pjgeneral_replay, pjgeneral_within,
@@ -62,15 +60,16 @@ def read_cases(path, program=None):
     for lineno, (case_id, *tokens) in rows(path, skip_input_comments=True):
         try:
             require(case_id not in cases, "duplicate case ID")
-            width = {"velocity_state": 7, "position_jerk_state": 7, "position_jerk_general": 9}.get(program, 6)
+            width = {"velocity_state": 7, "position_jerk_general": 9}.get(program, 6)
             require(len(tokens) == width and tokens[0] == KINDS[program], "incorrect input format")
             if program == "brake":
                 cases[case_id] = tuple(map(float, tokens[1:]))
                 continue
             if program == "scurve":
                 cases[case_id] = tuple(map(float, tokens[1:]))
+                require(cases[case_id][4] == 0, "expected zero duration placeholder")
                 continue
-            if program in ("velocity_state", "position_state", "position_jerk_state", "position_jerk_general"):
+            if program in ("velocity_state", "position_state", "position_jerk_general"):
                 # Any binary64 is a case: the program has to reject the bad ones.
                 cases[case_id] = tuple(map(float, tokens[1:]))
                 continue
@@ -96,39 +95,19 @@ def scurve_result(case, status, fields):
     if error:
         require(status == error and not any(fields), f"expected {error}")
         return
-    require(status in ("ok", "none"), "invalid result status for a valid request")
-    v0, vf, a_max, j_max, requested = map(Q, case)
+    require(status == "ok", "invalid result status for a valid request")
+    v0, vf, a_max, j_max, _ = map(Q, case)
     t, r, k, end, rest = map(Q, fields)
     change = abs(vf - v0)
-    if status == "none":
-        require(requested > 0 and not any(fields), "invalid none row")
-        require(change > capacity(requested, a_max, j_max), "rejected a feasible duration")
-        return
     require(0 <= 2*r <= t <= T_HI, "invalid phase durations")
-    if requested:
-        require(t == requested, "duration differs from request")
-        require(change <= (1 + 8*U) * capacity(requested, a_max, j_max),
-                "accepted a duration below the feasibility margin")
-    if change == 0:
-        require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
-    require(abs(k) <= j_max, "jerk over limit")
-    require(change == 0 or cmp(k, 0) == cmp(vf, v0), "jerk has the wrong direction")
-    require(abs(k)*r <= (1 + 8*U) * a_max, "peak over limit")
-    require(abs(v0 + k*r*(t-r) - vf) < change / 2**49 + Q(1, 2**900), "profile misses its target")
+    require(change != 0 or r == k == t == 0, "invalid stationary profile")
+    require(abs(k) == j_max or change == 0, "not at the full jerk")
+    require(cmp(k, 0) == cmp(vf, v0), "jerk has the wrong direction")
+    require(abs(k)*r <= POSITION_PEAK * a_max, "peak over limit")
+    require(abs(v0 + k*r*(t-r) - vf) <= 10*U * change, "profile misses its target")
     ft, fr, fk, _, _ = fields
     require(end == case[0] + (fk * fr) * (ft - fr) and rest == 0, "incorrect reported endpoint")
-    if not requested:
-        check_optimal(t, lambda probe: compare_ramp_time(probe, change, a_max, j_max))
-    if change and not requested:
-        require(abs(k) == j_max, "not at the full jerk")
-        require(abs(v0 + k*r*(t-r) - vf) <= 10*U * change, "end error above 10 roundings of the change")
-    elif change:
-        ramp = min(requested / 2, a_max / j_max)
-        require(abs(r - ramp) <= U * ramp, "ramp is not the longest one")
-        ideal = change / (r * (t-r))
-        low, high = float(ideal * (1 - 4*U)), float(ideal * (1 + 4*U))
-        require(low <= abs(k) <= high or (abs(k) == j_max and j_max <= high) or (k in (1e-300, -1e-300) and low == 0),
-                "jerk is not the one that makes the change")
+    check_optimal(t, lambda probe: compare_ramp_time(probe, change, a_max, j_max))
 
 
 def position_result(case, status, fields):
@@ -153,11 +132,16 @@ def position_result(case, status, fields):
         require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
     require(0 <= k <= a_max, "acceleration over limit")
     require(k*r <= POSITION_PEAK * v_max, "peak over limit")
-    require(abs(k*r*(t-r) - d) < (12*U*d if d >= POSITION_STILL else POSITION_STILL), "profile misses its target")
+    miss = abs(k*r*(t-r) - d)
+    if requested:
+        require(miss < (12*U*d if d >= POSITION_STILL else POSITION_STILL), "profile misses its target")
+    else:
+        require(miss <= 10*U*d, "profile misses its target")
     ft, fr, fk, _, _ = fields
     require(end == (fk * fr) * (ft - fr) and rest == 0, "incorrect reported endpoint")
     if not requested:
         check_optimal(t, lambda probe: compare_ramp_time(probe, d, v_max, a_max))
+        require(d == 0 or k == a_max, "not at the full acceleration")
 
 
 def position_jerk_result(case, status, fields):
@@ -235,55 +219,6 @@ def brake_result(case, status, fields):
             and abs(a) <= 12*U*(abs(a0) + abs(a0 + j1*d1)) + 2*ETA*jerk, "profile misses rest for its size")
     # The clause `full_jerk`: a ramp at the whole jerk, a hold and a ramp back.
     require(t == 0 or abs(j1) == jerk and j2 == 0 and j3 == -j1 and d4 == 0, "not at full jerk")
-
-
-def position_jerk_state_result(case, status, fields):
-    """Returns "exact" or "nearby" (check_least), or None for a refused case."""
-    error = position_jerk_state_error(case)
-    if error == INVALID or error and status != "ok":
-        require(status == error and not any(fields), f"expected {error}")
-        return None
-    if status == TOO_LONG:
-        # T* is within the cap, so only rounding can have pushed the phases over it.
-        require(not any(fields) and position_jerk_state_may_round_over(case), "duration wrongly refused")
-        return None
-    require(status == "ok", "invalid result status")
-    d, v0, vf, v_max, a_max, j_max = map(Q, case)
-    r1, h1, c, r2, h2, k = map(Q, fields[:6])
-    durations = (r1, h1, r1, c, r2, h2, r2)
-    jerks = (k, Q(0), -k, Q(0), -k, Q(0), k)
-    require(min(durations) >= 0, "negative phase duration")
-    t = sum(durations, Q(0))
-    require(t <= T_HI, "duration over limit")
-    require(abs(k) == (j_max if t else 0), "invalid jerk for profile duration")
-    require(d != 0 or v0 != vf or t == 0, "invalid stationary profile")
-    # Exact rational replay, with position integrated per phase.
-    p, v, a = Q(0), v0, Q(0)
-    float_p, float_v, float_a = 0.0, float(v0), 0.0
-    for dd, u, next_p, next_v, next_exact_a, turn in integrate(zip(durations, jerks), p, v, a):
-        fd, fj = float(dd), float(u)
-        require(max(abs(a), abs(next_exact_a)) <= (1 + Q(1, 2**51)) * a_max, "acceleration over limit")
-        require(max(abs(v), abs(next_v)) <= (1 + Q(1, 2**51)) * v_max, "velocity over limit")
-        require(turn is None or abs(turn) <= (1 + Q(1, 2**51)) * v_max, "velocity over limit inside phase")
-        p, v, a = next_p, next_v, next_exact_a
-        next_a = float_a + fj * fd
-        next_v = float_v + (float_a + next_a) * (fd * 0.5)
-        float_p, float_v, float_a = float_p + (float_v + next_v) * (fd * 0.5), next_v, next_a
-    require(a == 0, "final acceleration is not zero")
-    v_tol, p_tol = position_jerk_state_tolerances(t, v_max)
-    require(abs(v - vf) <= v_tol, "profile misses its target velocity")
-    require(abs(p - d) <= p_tol, "profile misses its target position")
-    # The clause `arrives`: the same against the speeds of the move, not the limit.
-    speed = max(abs(v0), abs(vf), abs(v0 + k*r1*(r1 + h1)))
-    require(abs(v - vf) <= 16*U*speed + Q(1, 2**1000), "profile misses its target for its size")
-    miss = 16*U*speed*t + Q(1, 2**1000)
-    require(fields[6:] == (float_p, float_v, float_a), "incorrect reported endpoint")
-    lo, hi = sorted((v0, vf))
-    # Next to a jump of the least time the clause holds for the displacement that was solved, not for d.
-    return check_least(t, d, p_tol, abs(d), (v0, vf), (p - miss, p + miss),
-                       lambda probe, e: compare_position_jerk_state_time(probe, e, v0, vf, v_max, a_max, j_max),
-                       lambda e: direct_side(e, lo, hi, a_max, j_max),
-                       ETA_STATE, EPS_STATE)
 
 
 def velocity_state_result(case, status, fields):
@@ -380,10 +315,8 @@ def check_profiles(program, cases_path, results_path):
                 velocity_state_result(cases[case_id], status, fields)
             elif program == "position_state":
                 position_state_result(cases[case_id], status, fields)
-            elif program == "position_jerk_general":
-                position_jerk_general_result(cases[case_id], status, fields)
             else:
-                position_jerk_state_result(cases[case_id], status, fields)
+                position_jerk_general_result(cases[case_id], status, fields)
         except (ValueError, OverflowError) as error:
             raise ValueError(f"{results_path}:{lineno} ({case_id}): {error}") from error
     missing = cases.keys() - seen
@@ -1190,35 +1123,6 @@ def compare_position_state_optimality(source, profiles, oracle):
             print(f"{name} worst of {len(errors)}: {errors[worst]:.8g} ulp at {worst}")
 
 
-def compare_position_jerk_state_optimality(source, profiles, oracle):
-    cases = read_cases(source, "position_jerk_state")
-    with localcontext() as ctx:
-        ctx.prec = 80
-        opt = {i: position_jerk_state_t_star_dec(*map(float, case)) for i, case in cases.items()}
-        for name, path in (("position_jerk_state", profiles), ("Ruckig", oracle)):
-            errors = {}
-            for _, (i, status, *fields) in rows(path):
-                ours = name == "position_jerk_state"
-                if i in errors or (status != "ok" if ours else int(status) < 0):
-                    raise ValueError(f"{name} duplicate or unsuccessful result {i}")
-                if ours:
-                    r1, h1, c, r2, h2 = (Decimal(float(x)) for x in fields[:5])
-                    time = 2*r1 + h1 + c + 2*r2 + h2
-                else:
-                    time = Decimal(float(fields[0]))
-                errors[i] = abs(time - opt[i]) / Decimal(math.ulp(float(opt[i])))
-            if errors.keys() != opt.keys():
-                raise ValueError(f"{name} incomplete results")
-            worst = max(errors, key=errors.get)
-            print(f"{name} worst of {len(errors)}: {errors[worst]:.8g} ulp at {worst}")
-            rest = [i for i, case in cases.items() if tuple(map(float, case)) not in PJSTATE_KNOWN]
-            if not rest:
-                continue
-            worst = max(rest, key=errors.get)
-            print(f"{name} worst outside the {len(errors) - len(rest)} known differences:"
-                  f" {errors[worst]:.8g} ulp at {worst}")
-
-
 def compare_position_jerk_general_optimality(source, profiles, oracle):
     """Worst duration errors against the enclosures, as upper bounds in ulps of T*."""
     cases = read_cases(source, "position_jerk_general")
@@ -1525,8 +1429,8 @@ SELFTESTS = {
 ALIASES = {"jerk": "scurve", "vstate": "velocity_state", "pstate": "position_state",
            "pjstate": "position_jerk_state", "pjgeneral": "position_jerk_general"}
 STRICT_PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake",
-                   "velocity_state", "position_state", "position_jerk_state", "position_jerk_general")
-ORACLE_PROGRAMS = STRICT_PROGRAMS + ("sync", "position_state_feasible")
+                   "velocity_state", "position_state", "position_jerk_general")
+ORACLE_PROGRAMS = STRICT_PROGRAMS + ("position_jerk_state", "sync", "position_state_feasible")
 
 
 def matched(cases_path, results_path):

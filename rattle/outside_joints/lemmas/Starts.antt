@@ -1,0 +1,67 @@
+-- When a main part begins, and how a joint keeps its speed limit until another motion ends, when both main parts begin at their own times.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+use Rattle.joint_modes.specs as J
+use Rattle.joint_modes.specs.Lemmas.Slower as Before
+from Rattle.joint_modes.types use joints-Joint
+from Rattle.motion.specs use Size, a-target, moment, v-limit, v-target, value
+from Rattle.motion.types use input-Input
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use Leaves, Past, later, offset, spent
+from Rattle.outside_joints.types use motion-Motion
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub off-none : (l : parts-Lead) → l.kind ≡ 0 → offset l ≡ 𝟘
+off-none l z = ap (λ n. cond (eqb n 0) 𝟘 (O.begins l)) z
+
+pub none-or : (n : ℕ) → (n ≡ 0) ⊎ (n ≢ 0)
+none-or n = omega
+
+pub not-zero : (n : ℕ) → n ≢ 0 → eqb n 0 ≡ false
+not-zero n h = grind (h)
+
+pub off-some : (l : parts-Lead) → l.kind ≢ 0 → offset l ≡ O.begins l
+off-some l some = ap (λ b. cond b 𝟘 (O.begins l)) (not-zero l.kind some)
+
+pub spent-none : (t : ℚ) (l : parts-Lead) → l.kind ≡ 0 → spent t l ≡ t
+spent-none t l z = ap (λ x. t - x) (off-none l z) ∙ ring (reify atom) (unfold alike in tt)
+
+pub spent-some : (t : ℚ) (l : parts-Lead) → l.kind ≢ 0 → spent t l ≡ t - O.begins l
+spent-some t l some = ap (λ x. t - x) (off-some l some)
+
+pub past-some : (l : parts-Lead) (t : ℚ) → l.kind ≢ 0 → Past l t → O.begins l < t
+past-some l t some (inl z) = absurd (some z)
+past-some l t some (inr p) = p
+
+-- Past its start the main part has gone on for some time.
+pub past-spent : (l : parts-Lead) (t : ℚ) → 𝟘 < t → Past l t → 𝟘 < spent t l
+past-spent l t t0 past =
+    elim (none-or l.kind) [
+      | inl z ↦ subst (λ x. 𝟘 < x) (sym (spent-none t l z)) t0
+      | inr some ↦
+        let p = past-some l t some past in
+        subst (λ x. 𝟘 < x) (sym (spent-some t l some)) (λ back. p (lin back (reify atom) unfold follows in tt))
+    ]
+
+-- At every later time past the start of its main part, and until `last` ends, the joint keeps its limit.
+pub slow : (j : joints-Joint) (m : motion-Motion) (g : ℚ) (last : motion-Motion) (h : ℚ) → Before.Stored j.input.target.a → J.Keeps-motion j.input m.main
+    → J.is-position j.input.control ≡ true → J.watched j ≡ true → 𝟘 < value (J.rate last.main) → ¬ (Leaves j m g last h)
+    → (t : ℚ) → 𝟘 < spent g m.lead + t → value (J.rate last.main) * (spent h last.lead + t) ≤ J.span last.main → J.Slow-at j.input m.main (spent g m.lead + t)
+slow x m g last h fit keeps position w lp stays t t0 inside =
+    let i = x.input in
+    let l = value (J.rate last.main) in
+    let j = value (J.rate m.main) in
+    let M = J.span last.main + l * (spent g m.lead - spent h last.lead) in
+    let is : M * j - J.span m.main * l ≡ later m g last h = ring (reify atom) (unfold alike in tt) in
+    let not : J.zero i.target.a ≡ false → ¬ (Before.Passes i m.main l M) =
+        λ some bad.
+          let there = subst (λ q. (𝟘 ≤ q) × (¬ (Size ((v-target i * (j * l) + a-target i * q) * (1000000000000 // (2 ^ 0)))
+                (v-limit i * (j * l) * (1000000000001 // (2 ^ 0)))))) is bad in
+          stays (w, some, there) in
+    Before.slow i m.main l M fit keeps position lp not (spent g m.lead + t) t0 (lin inside (reify atom) (unfold follows in tt))

@@ -1,0 +1,201 @@
+#![dialect(Rattle)]
+
+use position_jerk_general::model::{half, leq, negated, num, sq};
+use ramps::nat::{D, constant, minus, plus, sub, times};
+
+ghost { from reals.Rational.Rat use ◌//◌ };
+
+#[total]
+fn quarter() -> D
+    ensures { result.0 ≡ 1 // 4 }
+    ensures size { result.1 ≡ 2 }
+{
+    constant(1, 2)
+}
+
+// Decide q + s sqrt(g) ≥ 0. Only compare squares after checking the signs.
+#[total]
+fn radical(q: &D, s: &D, g: &D) -> bool
+    requires { (q.now.1 ≤ 2000000000) × (s.now.1 ≤ 2000000000) × (g.now.1 ≤ 2000000000) }
+    ensures { result ≡ specs.exact_radical q.now.0 s.now.0 g.now.0 }
+{
+    if leq(&num(0), q) {
+        if leq(&num(0), s) { true } else { leq(&times(&sq(s), g), &sq(q)) }
+    } else if leq(&num(0), s) { leq(&sq(q), &times(&sq(s), g)) } else { false }
+}
+
+// A cruise costs two nonnegative losses, with one square root each.
+#[total]
+fn losses(q: &D, s: &D, g: &D, t: &D, h: &D) -> bool
+    requires {
+        (q.now.1 ≤ 200000000) × (s.now.1 ≤ 200000000) × (g.now.1 ≤ 200000000) × (t.now.1 ≤ 200000000)
+        × (h.now.1 ≤ 200000000)
+    }
+    ensures { result ≡ specs.exact_losses q.now.0 s.now.0 g.now.0 t.now.0 h.now.0 }
+{
+    let residual = sub(&sub(&sq(q), &times(&sq(s), g)), &times(&sq(t), h));
+    leq(&num(0), q) && radical(&residual, &minus(times(&times(&num(2), s), t)), &times(g, h))
+}
+
+#[total]
+fn flat_loss(a: &D, g: &D) -> D
+    requires { (a.now.1 ≤ 3000000) × (g.now.1 ≤ 3000000) }
+    ensures { result.0 ≡ specs.exact_flatLoss a.now.0 g.now.0 }
+    ensures size { result.1 ≤ 20000000 }
+{
+    if leq(g, &sq(a)) { num(0) } else { plus(&times(&times(g, a), a), &sq(g)) }
+}
+
+#[total]
+fn root_loss(a: &D, g: &D) -> D
+    requires { (a.now.1 ≤ 3000000) × (g.now.1 ≤ 3000000) }
+    ensures { result.0 ≡ specs.exact_rootLoss a.now.0 g.now.0 }
+    ensures size { result.1 ≤ 20000000 }
+{
+    if leq(g, &sq(a)) { times(&times(&num(2), a), g) } else { num(0) }
+}
+
+// Multiply the area comparison by the two acceleration limits to clear the hold denominators.
+#[total]
+fn cruise(target: &D, l: &D, r: &D, cap: &D, up: &D, down: &D, span: &D) -> u64
+    requires {
+        (target.now.1 ≤ 1200000) × (l.now.1 ≤ 1200000) × (r.now.1 ≤ 1200000) × (cap.now.1 ≤ 1200000)
+        × (up.now.1 ≤ 1200000) × (down.now.1 ≤ 1200000) × (span.now.1 ≤ 1200000)
+    }
+    ensures { result ≡ specs.exact_cruise target.now.0 l.now.0 r.now.0 cap.now.0 up.now.0 down.now.0 span.now.0 }
+{
+    let g = sub(cap, l);
+    let h = sub(cap, r);
+    let margin = times(&times(up, down), &sub(&times(&times(&num(6), cap), span), target));
+    let a = times(&num(3), down);
+    let b = times(&num(3), up);
+    let q = sub(&sub(&margin, &times(&a, &flat_loss(up, &g))), &times(&b, &flat_loss(down, &h)));
+    if losses(&q, &times(&a, &root_loss(up, &g)), &g, &times(&b, &root_loss(down, &h)), &h) { 6 } else { 0 }
+}
+
+// Rows 1 to 3. The switches and the first hold have common denominator d.
+#[total]
+fn rational(code: u64, target: &D, l: &D, r: &D, b: &D, f: &D, cap: &D, up: &D, down: &D, span: &D, d: &D, p: &D, z: &D, h: &D) -> u64
+    requires {
+        (target.now.1 ≤ 1200000) × (l.now.1 ≤ 1200000) × (r.now.1 ≤ 1200000) × (b.now.1 ≤ 1200000)
+        × (f.now.1 ≤ 1200000) × (cap.now.1 ≤ 1200000) × (up.now.1 ≤ 1200000) × (down.now.1 ≤ 1200000)
+        × (span.now.1 ≤ 1200000) × (d.now.1 ≤ 1200000) × (p.now.1 ≤ 1200000) × (z.now.1 ≤ 1200000)
+        × (h.now.1 ≤ 1200000)
+    }
+    ensures { result ≡ specs.exact_rational code target.now.0 l.now.0 r.now.0 b.now.0 f.now.0 cap.now.0 up.now.0 down.now.0 span.now.0 d.now.0 p.now.0 z.now.0 h.now.0 }
+{
+    let m = plus(&times(&times(l, d), d), &times(p, &plus(p, h)));
+    if leq(&times(b, d), p) && leq(&minus(times(f, d)), z) {
+        if !leq(p, &num(0)) && !leq(z, &num(0)) && !leq(&m, &times(&times(cap, d), d)) {
+            cruise(target, l, r, cap, up, down, span)
+        } else {
+            let first = times(&plus(&m, &times(&times(r, d), d)), span);
+            let second = times(&times(&sub(r, l), &plus(&times(&num(2), p), h)), d);
+            if leq(&times(&times(target, d), d), &times(&num(3), &sub(&first, &second))) { code } else { 0 }
+        }
+    } else {
+        0
+    }
+}
+
+// Row 4. The level is m − 2 up sqrt(g), and the trough is free.
+#[total]
+fn top(target: &D, l: &D, r: &D, b: &D, f: &D, cap: &D, up: &D, down: &D, span: &D) -> u64
+    requires {
+        (target.now.1 ≤ 100000) × (l.now.1 ≤ 100000) × (r.now.1 ≤ 100000) × (b.now.1 ≤ 100000)
+        × (f.now.1 ≤ 100000) × (cap.now.1 ≤ 100000) × (up.now.1 ≤ 100000) × (down.now.1 ≤ 100000)
+        × (span.now.1 ≤ 100000)
+    }
+    ensures { result ≡ specs.exact_top target.now.0 l.now.0 r.now.0 b.now.0 f.now.0 cap.now.0 up.now.0 down.now.0 span.now.0 }
+{
+    let e = sub(r, l);
+    let g = sub(&times(up, span), &e);
+    let m = plus(&plus(l, &sq(up)), &times(up, span));
+    if leq(b, up) && radical(&sub(f, up), &num(1), &g) {
+        if !leq(up, &num(0)) && !leq(&g, &sq(up)) && !radical(&sub(cap, &m), &times(&num(2), up), &g) {
+            cruise(target, l, r, cap, up, down, span)
+        } else {
+            let area = sub(&times(&plus(&m, r), span), &times(&e, &plus(&times(&num(2), up), span)));
+            let q = sub(&times(&num(3), &area), target);
+            if radical(&q, &minus(times(&num(6), &g)), &g) { 4 } else { 0 }
+        }
+    } else {
+        0
+    }
+}
+
+// Row 5. The level is m − 2 down sqrt(g), and the peak is free.
+#[total]
+fn bottom(target: &D, l: &D, r: &D, b: &D, f: &D, cap: &D, up: &D, down: &D, span: &D) -> u64
+    requires {
+        (target.now.1 ≤ 100000) × (l.now.1 ≤ 100000) × (r.now.1 ≤ 100000) × (b.now.1 ≤ 100000)
+        × (f.now.1 ≤ 100000) × (cap.now.1 ≤ 100000) × (up.now.1 ≤ 100000) × (down.now.1 ≤ 100000)
+        × (span.now.1 ≤ 100000)
+    }
+    ensures { result ≡ specs.exact_bottom target.now.0 l.now.0 r.now.0 b.now.0 f.now.0 cap.now.0 up.now.0 down.now.0 span.now.0 }
+{
+    let e = sub(r, l);
+    let g = plus(&times(down, span), &e);
+    let m = plus(&plus(l, &g), &sq(down));
+    if radical(&minus(plus(down, b)), &num(1), &g) && leq(&negated(f), down) {
+        if !leq(&g, &sq(down)) && !leq(down, &num(0)) && !radical(&sub(cap, &m), &times(&num(2), down), &g) {
+            cruise(target, l, r, cap, up, down, span)
+        } else {
+            let area = plus(&times(&plus(&m, r), span), &times(&e, &times(&num(2), down)));
+            let q = sub(&times(&num(3), &area), target);
+            if radical(&q, &minus(times(&num(6), &g)), &g) { 5 } else { 0 }
+        }
+    } else {
+        0
+    }
+}
+
+// Select the free contact before clipping to a cruise. The order fixes ties.
+#[total]
+fn choose(target: &D, l: &D, r: &D, b: &D, f: &D, cap: &D, up: &D, down: &D, span: &D) -> u64
+    requires {
+        (target.now.1 ≤ 100000) × (l.now.1 ≤ 100000) × (r.now.1 ≤ 100000) × (b.now.1 ≤ 100000)
+        × (f.now.1 ≤ 100000) × (cap.now.1 ≤ 100000) × (up.now.1 ≤ 100000) × (down.now.1 ≤ 100000)
+        × (span.now.1 ≤ 100000)
+    }
+    ensures { result ≡ specs.exact_choose target.now.0 l.now.0 r.now.0 b.now.0 f.now.0 cap.now.0 up.now.0 down.now.0 span.now.0 }
+{
+    let e = sub(r, l);
+    let width = plus(up, down);
+    let x = times(&sq(span), &quarter());
+    if leq(&num(0), span) && leq(&minus(times(down, span)), &e) && leq(&e, &times(up, span)) {
+        if leq(span, &num(0)) {
+            rational(1, target, l, r, b, f, cap, up, down, span, &num(1), b, &negated(b), &num(0))
+        } else if leq(&sub(&x, &times(down, span)), &e) && leq(&e, &sub(&times(up, span), &x)) {
+            rational(2, target, l, r, b, f, cap, up, down, span, span, &plus(&x, &e), &sub(&x, &e), &num(0))
+        } else if leq(&sub(&sq(&width), &times(down, span)), &e) && leq(&e, &sub(&times(up, span), &sq(&width))) {
+            let hold = sub(&plus(&e, &times(down, span)), &sq(&width));
+            rational(3, target, l, r, b, f, cap, up, down, span, &width, &times(up, &width), &times(down, &width), &hold)
+        } else if leq(&times(&times(&sub(up, down), span), &half()), &e) {
+            top(target, l, r, b, f, cap, up, down, span)
+        } else {
+            bottom(target, l, r, b, f, cap, up, down, span)
+        }
+    } else {
+        0
+    }
+}
+
+// Remove the endpoint offsets. The target is six times the area in scaled units. The distance may carry the
+// allowance of the refusal, so it has more digits than the other numbers.
+#[total]
+pub fn side(distance: &D, v: &D, b: &D, w: &D, f: &D, cap: &D, up: &D, down: &D, time: &D) -> u64
+    requires {
+        (distance.now.1 ≤ 40000) × (v.now.1 ≤ 4000) × (b.now.1 ≤ 4000) × (w.now.1 ≤ 4000)
+        × (f.now.1 ≤ 4000) × (cap.now.1 ≤ 4000) × (up.now.1 ≤ 4000) × (down.now.1 ≤ 4000)
+        × (time.now.1 ≤ 4000)
+    }
+    ensures { result ≡ specs.exact_side distance.now.0 v.now.0 b.now.0 w.now.0 f.now.0 cap.now.0 up.now.0 down.now.0 time.now.0 }
+{
+    let l = sub(v, &times(&sq(b), &half()));
+    let r = sub(w, &times(&sq(f), &half()));
+    let start = plus(&times(&num(6), distance), &times(&times(&num(6), &l), b));
+    let end = sub(&start, &times(&times(&num(6), &r), f));
+    let target = sub(&plus(&end, &times(&sq(b), b)), &times(&sq(f), f));
+    choose(&target, &l, &r, b, f, cap, up, down, &sub(&plus(time, b), f))
+}

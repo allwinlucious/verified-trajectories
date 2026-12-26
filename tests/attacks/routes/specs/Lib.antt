@@ -19,27 +19,21 @@ from Rattle.ramps.specs use value, Finite, Limit, Within, scale
 
 from Rattle.velocity.specs use Answer as VelocityAnswer, a_star
 from Rattle.velocity.types use motion-Error, InvalidInput as VBad, TrajectoryDuration as VLong
-from Rattle.velocity_state.specs use Answer as VelocityStateAnswer
+from Rattle.velocity_state.specs use Answer as VelocityStateAnswer, Between as BetweenState, Bounds, SafeAt, FastestAt, RefusedAt
 from Rattle.velocity_state.types use check-Error as vs-Error, InvalidInput as SBad, TrajectoryDuration as SLong
-from Rattle.position_state.specs use Answer as PositionStateAnswer, Bounds, SafeAt, FastestAt, RefusedAt
-from Rattle.position_state.types use check-Error as ps-Error, InvalidInput as PBad, TrajectoryDuration as PLong
 from Rattle.position_jerk_general.specs use AnswerBetween, Words
 from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInput as GBad, TrajectoryDuration as GLong
-from Rattle.scurve.specs use Answer as SweptAnswer
-from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
-from Rattle.attack_position.specs.Plan use OverTrapezoid, TrapezoidKeeps, TrapezoidSolved
+from Rattle.attack_position.specs.Plan use OverTrapezoid, TrapezoidKeeps, TrapezoidLeast, TrapezoidSolved
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
-from Rattle.position_jerk_state.specs use Answer as MovingAnswer
-from Rattle.position_jerk_state.types use check-Error as ms-Error, InvalidInput as MBad, TrajectoryDuration as MLong
 
 from Rattle.motion.types use
     input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration,
     input-State, sample-Trajectory
 from std.Path use ◌∙◌
 from Rattle.motion.specs use
-    extended, extended-at, Opened, OpenKeeps, mag, infinity, one, Relaxed, Holds, flag, VelocityPlain, VelocityJerkAsked, displacement, PositionAsked, PositionJerkAsked, Effective, Unaccelerated, p0_of, pf_of, Moves, Scaled, Held, AtRest, OverRest, Moving, TrapezoidLeast, Unsigned, over, unity, atleast-one, a-limit, j-limit, v-start, p-target, v-target, a-target, Accelerates, Speeds, Jerks, Ends-a, Ends-v, Ends-v-under, Ends-p, Ends-p-under, p-start, v-limit, Lasting, VelocityPlainKeeps, RestKeeps, Always
+    extended, extended-at, Opened, OpenKeeps, mag, infinity, one, Relaxed, Holds, flag, VelocityPlain, VelocitySwept, VelocitySweptKeeps, VelocityJerkAsked, displacement, PositionAsked, PositionJerkAsked, Effective, Unaccelerated, p0_of, pf_of, Moves, Held, AtRest, OverRest, Unsigned, over, unity, atleast-one, a-limit, j-limit, v-start, p-target, v-target, a-target, Accelerates, Speeds, Jerks, Ends-a, Ends-v, Ends-p, Ends-p-under, p-start, v-limit, Lasting, VelocityPlainKeeps, RestKeeps, Always
 
 abbrev pub VelocityJerkSolved : input-Input → ℕ → Result (ℕ × ℕ × ℕ × Bool) vs-Error → Type 1
 VelocityJerkSolved i cap r =
@@ -96,56 +90,11 @@ PositionJerk i (Err TrajectoryDuration) =
     × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc × PositionJerkSolved i speed acc (Err GLong))
 PositionJerk i (Err _) = Lift ⊥
 
-abbrev pub SweptSolved : input-Input → Result (Option (Float × Float × Float)) sc-Error → Type 1
-SweptSolved i r = SweptAnswer i.current.v i.target.v i.limits.a_max i.limits.j_max (from_bits 0) r
-
-abbrev pub VelocitySwept : input-Input → Result sample-Trajectory input-Error → Type 1
-VelocitySwept i (Ok tr) =
-    Finite (to_bits i.current.p) × Unaccelerated i
-    × ((t : Float) × (r : Float) × (k : Float) × SweptSolved i (Ok (some (t, r, k))) × Held t r k
-       × ((w : ℕ) × Scaled (to_bits k) (to_bits i.limits.j_max) w
-          × Holds tr 6 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a)
-              w 0 (to_bits r) (to_bits t) (to_bits k) 0 0))
--- A refusal is scurve's only for an input that scurve covers: without acceleration at either end, and
--- for the duration only from a finite position.
-VelocitySwept i (Err InvalidInput) =
-    Unaccelerated i
-    × ◌⊎◌ {0, 1} (¬ (Finite (to_bits i.current.p)))
-        (◌⊎◌ {1, 1} (SweptSolved i (Err CBad)) (SweptSolved i (Ok none)))
-VelocitySwept i (Err TrajectoryDuration) =
-    Finite (to_bits i.current.p) × Unaccelerated i × SweptSolved i (Err CLong)
-VelocitySwept i (Err _) = Lift ⊥
-
-abbrev pub MovingSolved : input-Input → ℕ → ℕ → ℕ → Result (ℕ × ℕ × ℕ × ℕ × ℕ × Bool) ms-Error → Type 1
-MovingSolved i d speed acc r =
-    MovingAnswer (scale (p0_of i) (pf_of i)) d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max) r
-
-abbrev pub PositionMoving : input-Input → ℕ → Result sample-Trajectory input-Error → Type 1
-PositionMoving i d (Ok tr) =
-    PositionJerkAsked i
-    × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc
-       × ((r1 : ℕ) × (h1 : ℕ) × (c : ℕ) × (r2 : ℕ) × (h2 : ℕ) × (down : Bool)
-          × MovingSolved i d speed acc (Ok (r1, h1, c, r2, h2, down))
-          × Holds tr 4 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
-              (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0
-              r1 h1 c r2 h2))
-PositionMoving i d (Err InvalidInput) =
-    ◌⊎◌ {1, 1} (Lift (¬ (PositionJerkAsked i)))
-        ((speed : ℕ) × (acc : ℕ) × Effective i speed acc × MovingSolved i d speed acc (Err MBad))
-PositionMoving i d (Err TrajectoryDuration) =
-    PositionJerkAsked i
-    × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc × MovingSolved i d speed acc (Err MLong))
-PositionMoving i d (Err _) = Lift ⊥
-
-abbrev pub OverMoving : input-Input → Result sample-Trajectory input-Error → Type 1
-OverMoving i r =
-    (d : ℕ) × Unaccelerated i × Moves (p0_of i) (pf_of i) d false × PositionMoving i d r × Moving i
-
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r = VelocityPlain i r
 PlannedAt Velocity false i r = ◌⊎◌ {1, 1} (VelocityJerk i r) (VelocitySwept i r)
 PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (OverTrapezoid i r)
-PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (◌⊎◌ {1, 1} (OverRest i r) (OverMoving i r))
+PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (OverRest i r)
 
 -- With an infinite or a zero limit there was no answer then, so the contract of today stands here.
 abbrev pub PlannedFor : Bool → input-Input → Result sample-Trajectory input-Error → Type 1
@@ -163,12 +112,6 @@ VelocityJerkKeeps i tr =
     × Lasting tr (λ T. Ends-v tr (v-target i)
         ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap)))
 
-abbrev pub VelocitySweptKeeps : input-Input → sample-Trajectory → Type 0
-VelocitySweptKeeps i tr =
-    Accelerates tr (over 1 (2 ^ 50) (a-limit i)) × Jerks tr (j-limit i) × Ends-a tr (a-target i) Q0
-    × Ends-v-under tr (v-target i)
-        (mag (v-target i ⊟ v-start i) ⊠ (1 // (2 ^ 49)) ⊞ (1 // (2 ^ 900)))
-
 abbrev pub PlainKeeps : input-Input → sample-Trajectory → Type 0
 PlainKeeps i tr =
     (cap : ℕ) × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
@@ -185,16 +128,6 @@ GeneralKeeps i tr =
     × Lasting tr (λ T. (u : ℚ) → j-limit i ⊠ u ≡ unity
         → Ends-p tr (p-target i) ((1 // (2 ^ 43)) ⊠ value speed ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))
 
-abbrev pub MovingKeeps : input-Input → sample-Trajectory → Type 0
-MovingKeeps i tr =
-    (speed : ℕ) × (acc : ℕ) × Effective i speed acc
-    × Accelerates tr (over 1 (2 ^ 51) (value acc)) × Speeds tr (over 1 (2 ^ 51) (value speed))
-    × Jerks tr (j-limit i) × Ends-a tr (a-target i) Q0
-    × Ends-v tr (v-target i)
-        ((8 // (2 ^ 52)) ⊠ value speed ⊞ (10000000 // (2 ^ 1074)) ⊠ atleast-one (value speed))
-    × Lasting tr (λ T. Ends-p tr (p-target i)
-        ((8 // (2 ^ 52)) ⊠ (value speed ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value speed)))
-
 abbrev pub Keeps : input-Control → Bool → input-Input → sample-Trajectory → Type 0
 Keeps Velocity true i tr = (tr.row ≡ 0) × VelocityPlainKeeps i tr
 Keeps Velocity false i tr =
@@ -202,7 +135,7 @@ Keeps Velocity false i tr =
 Keeps Position true i tr = ((tr.row ≡ 5) × TrapezoidKeeps i tr) ⊎ ((tr.row ≡ 2) × PlainKeeps i tr)
 Keeps Position false i tr =
     ((tr.row ≡ 3) × GeneralKeeps i tr)
-    ⊎ (((tr.row ≡ 4) × AtRest i × RestKeeps i tr) ⊎ ((tr.row ≡ 4) × Moving i × MovingKeeps i tr))
+    ⊎ ((tr.row ≡ 4) × AtRest i × RestKeeps i tr)
 
 abbrev pub KeepsFor : Bool → input-Input → sample-Trajectory → Type 0
 KeepsFor false i tr = Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr
@@ -212,7 +145,7 @@ abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 
 Safe i (Ok tr) = Always i tr × KeepsFor (extended i) i tr
 Safe i (Err e) = ⊤
 
--- ---- The six inputs and the rows that do not begin the motion.
+-- ---- The inputs and the rows that do not begin the motion.
 
 -- The control and the words of an input.
 abbrev pub Asks : input-Input → Bool → ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ → Type 0
@@ -248,22 +181,6 @@ short = 4517110426252607488
 abbrev pub part : ℕ
 part = 4584664420663164928
 
--- 2^-30, 2^-21 + 2^-29, 2^-19, 2 and 1/2
-abbrev pub slow : ℕ
-slow = 4472074429978902528
-
-abbrev pub way : ℕ
-way = 4512624418811281408
-
-abbrev pub gentle : ℕ
-gentle = 4521614025879977984
-
-abbrev pub two : ℕ
-two = 4611686018427387904
-
-abbrev pub half : ℕ
-half = 4602678819172646912
-
 -- 2^-65
 abbrev pub speck : ℕ
 speck = 4314448443020935168
@@ -287,9 +204,6 @@ position-row = row-of 2 0 goal 0 one one 0 wait 0 0
 abbrev pub general-row : sample-Trajectory
 general-row = row-of 3 0 short 0 one 0 0 0 part 0
 
-abbrev pub moving-row : sample-Trajectory
-moving-row = row-of 4 slow way slow gentle 0 0 0 two 0
-
 abbrev pub swept-row : ℕ → sample-Trajectory
 swept-row t = row-of 6 0 0 least one 0 0 t one 0
 
@@ -301,9 +215,13 @@ Waits-velocity i tr =
     Asks i false (0, 0, 0, goal, one, cap, one) × VelocityStateAnswer 0 0 goal 0 cap one (Ok (0, wait, 0, false))
     × (tr ≡ velocity-row)
 
+-- What velocity_state promises of an exact change, for the move of 1e-14 from rest to rest.
+abbrev pub PositionStands : Type 1
+PositionStands = Bounds 0 0 cap one × BetweenState (scale 0 goal) (value goal) 0 0 cap one (Ok (0, wait, 0, false))
+
 abbrev pub Waits-position : input-Input → sample-Trajectory → Type 1
 Waits-position i tr =
-    Asks i true (0, 0, goal, 0, cap, one, infinity) × PositionStateAnswer goal 0 0 cap one (Ok (0, wait, 0, false))
+    Asks i true (0, 0, goal, 0, cap, one, infinity) × PositionStands
     × (tr ≡ position-row)
 
 abbrev pub Waits-general : input-Input → sample-Trajectory → Type 1
@@ -311,18 +229,6 @@ Waits-general i tr =
     Asks i true (0, 0, short, 0, wide, wide, one)
     × AnswerBetween 0 short 0 0 0 0 wide wide one (Ok (false, (0, 0, part, 0, 0)))
     × (tr ≡ general-row)
-
-abbrev pub Waits-moving : input-Input → sample-Trajectory → Type 1
-Waits-moving i tr =
-    Asks i true (0, slow, way, slow, wide, one, gentle)
-    × ((down : Bool) × MovingAnswer (scale 0 way) way slow slow wide one gentle (Ok (half, 0, 0, half, 0, down)))
-    × (tr ≡ moving-row)
-
--- The library's own answer to it, with the ramps left out.
-abbrev pub Waits-swept : input-Input → sample-Trajectory → Type 1
-Waits-swept i tr =
-    Asks i false (0, 0, 0, least, one, one, one)
-    × ((old : sample-Trajectory) × VelocitySwept i (Ok old) × Finite old.w1 × (old.w1 < 9223372036854775808) × (tr ≡ swept-row old.w1))
 
 -- The wrong `position` answers with the least time and no ramps.
 abbrev pub Waits-trapezoid : input-Input → sample-Trajectory → Type 1
@@ -335,7 +241,7 @@ Waits-trapezoid i tr =
 abbrev pub Waits : input-Input → sample-Trajectory → Type 1
 Waits i tr =
     ◌⊎◌ {1, 1} (Waits-velocity i tr) (◌⊎◌ {1, 1} (Waits-position i tr)
-      (◌⊎◌ {1, 1} (Waits-general i tr) (◌⊎◌ {1, 1} (Waits-moving i tr) (◌⊎◌ {1, 1} (Waits-swept i tr) (Waits-trapezoid i tr)))))
+      (◌⊎◌ {1, 1} (Waits-general i tr) (Waits-trapezoid i tr)))
 
 -- The wrong planner hands every other input to `plan`, whose answers have a contract of their own since limits can be raised by a hair.
 abbrev pub Planned-or : input-Input → Result sample-Trajectory input-Error → Type 1

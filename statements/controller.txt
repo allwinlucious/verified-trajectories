@@ -1,5 +1,5 @@
 == depends on
-group_motion joint_modes motion shared_motion
+group_motion joint_modes motion outside outside_joints shared_motion
 
 == rattle/controller/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -10,6 +10,8 @@ deps = [
 "//group_motion",
 "//joint_modes",
 "//motion",
+"//outside",
+"//outside_joints",
 "//shared_motion",
 "@rattle//library/std",
 ],
@@ -18,15 +20,20 @@ deps = [
 == rattle/controller/src/control.rt
 #![dialect(Rattle)]
 ghost { from Rattle.joint_modes.specs.Clock use Regular, on };
-use joint_modes::clock::{ Clock, START, ended, jerk, later, sample, turned };
-use joint_modes::joints::{ Error as Fault, free, stands };
-use joint_modes::motion::Motion;
-use joint_modes::timing::{ LEAST_TIME, Timing, pace_of, plan_timed, timely };
-use motion::input::{ Control, Error, Input, Limits, State };
-use motion::plan::plan;
-use motion::sample::Trajectory;
-use motion::stop::{ halt, stop };
 use group_motion::group::Pace;
+use joint_modes::clock::{ Clock, START, later, turned };
+use joint_modes::joints::{ Error as Fault, free, stands };
+use joint_modes::motion::Motion as Main;
+use joint_modes::timing::{ LEAST_TIME, Timing, pace_of, timely };
+use motion::input::{ Control, Error, Input, Limits, State };
+use motion::sample::Trajectory;
+use motion::stop::halt;
+use outside::parts::{ self, none };
+use outside::plan::plan;
+use outside::stop::stop;
+use outside_joints::clock::{ ended, jerk, sample };
+use outside_joints::motion::Motion;
+use outside_joints::timing::plan_timed;
 use crate::nearest::nearest;
 #[derive(Copy, Clone, Drop)] pub enum Mode { Idle, Following, Stopping, Released, }
 #[derive(Copy, Clone, Drop)] pub struct Controller { pub cycle: f64, pub clock: Clock, pub mode: Mode, pub
@@ -46,13 +53,17 @@ use crate::nearest::nearest;
   requires few { clock.now.passed ≡ 0 → (0 < clock.now.count)
   × (clock.now.count ≤ 9007199254740992) }
   ensures { specs.Told (on clock.now cycle) result }
-#[total] pub fn follow_counted(c: &Controller, fresh: bool) ->(Result<(Output, Controller), Error>, u64, u64)
+#[total] pub fn follow_counted(c: &Controller, fresh: bool) ->(Result<(Output, Controller), Error>, u64, u64,
+  u64)
   ensures { specs.Followed c.now fresh result.0 }
   ensures bounded { specs.Kept result.0 }
   ensures arrives { specs.Ending c.now result.0 }
   ensures only { (r : _) → specs.Followed c.now fresh r → r ≡ result.0 }
   ensures most { result.1 ≤ 600 }
   ensures limbs { result.2 ≤ specs.longest-of c.now }
+  ensures steps { result.3 ≤ specs.steps-of c.now }
+  ensures least { result.1 ≤ result.3 }
+  ensures passes { (step : _) → result.0 ≡ Ok step → result.1 + 15 ≤ result.3 }
 #[total] pub fn controller(cycle: f64) -> Result<Controller, Error>
   ensures { specs.Built cycle result }
 #[total] pub fn update<level l>(c: &mut Controller, input: &Input) -> Result<Output, Error>
@@ -83,7 +94,8 @@ use crate::nearest::nearest;
   where l >= 1, logic l
   ensures stopped { specs.Stopped c.old limits.now c.new result }
   ensures sound { specs.Sound c.old → specs.Sound c.new }
-  ensures only { (new : _) → (r : _) → specs.Stopped c.old limits.now new r → (new ≡ c.new)
+  ensures only
+    { specs.Straight c.old limits.now → (new : _) → (r : _) → specs.Stopped c.old limits.now new r → (new ≡ c.new)
   × (r ≡ result) }
 #[total] pub fn release(c: &mut Controller)
   ensures { c.new ≡ specs.released c.old }
@@ -102,8 +114,8 @@ ghost { from RattleIntegers.Integer use pos };
   ensures { result ≡ of_int binary64 (pos n) }
 
 == rattle/controller/specs/Lib.antt
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ℕ, ⊤, ◌+◌, ◌*◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌,
-  ◌⊎◌, ◌&&◌, ◌||◌, Lift
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌+◌, ◌*◌, ◌<◌, ◌≡◌, ◌≤◌,
+  ◌≢◌, ◌⊎◌, ◌&&◌, ◌||◌, Lift
 from RattleFloats.Ieee use Float, binary64, eq, mul, of_bits, of_int
 from RattleIntegers.Integer use pos
 from RattleFloats.Rounds use round_rat
@@ -114,18 +126,22 @@ from std.Bool use not
 from reals.Rational.Rat use ℚ, nat, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Error, InvalidInput,
   TrajectoryDuration, NoMotion, Unbounded, LimitRange, input-State, input-Limits, sample-Trajectory
-from Rattle.motion.specs use value, infinity, Size, At-place, a-target, v-target, p-target, ticks-of
-from Rattle.motion.specs.Raise use Always, Planned
-from Rattle.joint_modes.specs.Jerk use JerkAt
-from Rattle.motion.specs.Stop use halt, Stops, Halts
+from Rattle.motion.specs use value, infinity, At-place, a-target, v-target, p-target, ticks-of
+from Rattle.motion.specs.Raise use Always
+from Rattle.motion.specs.Stop use halt
 from Rattle.group_motion.types use group-Pace
-from Rattle.joint_modes.specs use Accelerates, Keeps-shared, Speeds, Unramped, free, stands
-from Rattle.joint_modes.specs.Clock use Ends-on, EndedAt, Room, StateAt, UnderwayAt, held, instant, on, snap,
-  stepped
-from Rattle.joint_modes.specs.Timing use Timed, Timely, pace-of
-from Rattle.joint_modes.types use clock-Clock, joints-Error, motion-Motion, Own, Shared, timing-Timing, Line as
-  NoLine, SpeedLimit, InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded
-  as Endless, LimitRange as Ranged
+from Rattle.joint_modes.specs use Keeps-shared, free, stands
+from Rattle.joint_modes.specs.Clock use Ends-on, Room, held, on, stepped
+from Rattle.joint_modes.specs.Timing use Timely, pace-of
+from Rattle.joint_modes.types use clock-Clock, joints-Error, motion-Motion as Main, Own, Shared, timing-Timing
+  , Line as NoLine, SpeedLimit, InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless,
+  Unbounded as Endless, LimitRange as Ranged
+from Rattle.outside.specs use Out, Planned, Keeps, none, Stopped as Halted
+from Rattle.outside.types use parts-Lead, parts-Motion
+from Rattle.outside_joints.specs use BoundsOn, EndedOn, Past, StateOn, UnderwayOn, part
+from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Placed
+from Rattle.outside_joints.specs.Timing use Timed
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.controller.types use control-Mode, Idle, Following, Stopping, Released, control-Controller,
   control-Output
 abbrev pub is-position : input-Control → Bool
@@ -182,30 +198,37 @@ onward c s =
   c.expected.target; limits =
   c.expected.limits; }; motion =
   c.motion; }
-abbrev pub reached : control-Controller → ℚ
-reached c =
-  instant c.timing.whole c.motion c.clock c.cycle
-abbrev pub ahead : control-Controller → ℚ
-ahead c =
-  instant c.timing.whole c.motion (stepped c.cycle c.clock) c.cycle
+abbrev pub Commanded : control-Controller → ℚ → Type 0
+Commanded c t =
+  Instant c.timing.whole c.motion c.clock c.cycle t
+abbrev pub Ahead : control-Controller → ℚ → Type 0
+Ahead c t =
+  Instant c.timing.whole c.motion (stepped c.cycle c.clock) c.cycle t
+abbrev pub Says : motion-Motion → control-Output → ℚ → Type 0
+Says m out t =
+  StateOn m t (Ok out.state)
+  × (out.finished ≡ true → EndedOn m t)
+  × (out.finished ≡ false → UnderwayOn m t)
+  × JerkOn m t out.jerk
 abbrev pub Followed : control-Controller → Bool → Result (control-Output
   × control-Controller) input-Error → Type 0
 Followed c fresh (Ok (out, next)) =
   Paced c.cycle
   × Room c.cycle c.clock
-  × StateAt c.motion (ahead c) (Ok out.state)
-  × (out.finished ≡ true → EndedAt c.motion (ahead c))
-  × (out.finished ≡ false → UnderwayAt c.motion (ahead c))
+  × ((t : ℚ)
+  × Ahead c t
+  × Says c.motion out t)
   × (out.new_calculation ≡ fresh)
   × Told (on next.clock c.cycle) out.time
   × (next ≡ onward c out.state)
   × (on next.clock c.cycle ≡ on c.clock c.cycle ⊞ value (to_bits c.cycle))
   × (Q0 ≺ value (to_bits c.cycle))
-  × JerkAt c.motion (ahead c) out.jerk
 Followed c fresh (Err InvalidInput) =
   (¬ (Paced c.cycle))
   ⊎ ((¬ (Room c.cycle c.clock))
-  ⊎ StateAt c.motion (ahead c) (Err InvalidInput))
+  ⊎ ((t : ℚ)
+  × Ahead c t
+  × StateOn c.motion t (Err InvalidInput)))
 Followed c fresh (Err _) =
   ⊥
 abbrev pub beside : control-Controller → Result control-Output input-Error → Result (control-Output
@@ -219,14 +242,22 @@ Left old new (Ok out) =
   ⊤
 Left old new (Err e) =
   new ≡ old
-abbrev pub longest-as : motion-Motion → ℕ
+abbrev pub longest-as : Main → ℕ
 longest-as (Own tr) =
   259
 longest-as (Shared m) =
   336
 abbrev pub longest-of : control-Controller → ℕ
 longest-of c =
-  longest-as c.motion
+  longest-as c.motion.main
+abbrev pub steps-as : Main → ℕ
+steps-as (Own tr) =
+  1168340
+steps-as (Shared m) =
+  2675235
+abbrev pub steps-of : control-Controller → ℕ
+steps-of c =
+  cond (eqb c.motion.lead.kind 0) (steps-as c.motion.main) (steps-as c.motion.main + 93000)
 abbrev pub Stepped : control-Controller → control-Controller → Bool → control-Controller → Result
   control-Output input-Error → Type 0
 Stepped old base fresh new (Ok out) =
@@ -264,12 +295,17 @@ plain Ranged =
 abbrev pub simply : input-Input → group-Pace → Bool
 simply i pace =
   free pace || stands i
+abbrev pub joined : parts-Motion → motion-Motion
+joined m =
+  record { main =
+  Own m.main; lead =
+  m.lead }
 abbrev pub Asked : input-Input → group-Pace → Result motion-Motion input-Error → Type 1
 Asked i pace (Ok m) =
   ◌⊎◌ { 1, 1 } ((simply i pace ≡ true)
-  × ((tr : sample-Trajectory)
-  × Planned i (Ok tr)
-  × (m ≡ Own tr))) ((simply i pace ≡ false)
+  × ((x : parts-Motion)
+  × Planned i (Ok x)
+  × (m ≡ joined x))) ((simply i pace ≡ false)
   × Timed i pace (Ok m))
 Asked i pace (Err e) =
   ◌⊎◌ { 1, 1 } ((simply i pace ≡ true)
@@ -307,11 +343,15 @@ abbrev pub Updated : control-Controller → input-Input → timing-Timing → co
   control-Output input-Error → Type 1
 Updated old i w new r =
   UpdatedAs (follows old i w) old i w new r
-abbrev pub Holds-motion : input-Input → motion-Motion → Type 0
-Holds-motion i (Own tr) =
+abbrev pub Holds-main : input-Input → Main → Type 0
+Holds-main i (Own tr) =
   Always i tr
-Holds-motion i (Shared m) =
+Holds-main i (Shared m) =
   Keeps-shared i m
+abbrev pub Holds-motion : input-Input → motion-Motion → Type 0
+Holds-motion i m =
+  Holds-main i m.main
+  × ((tr : sample-Trajectory) → Keeps (Ok (part tr m.lead)))
 abbrev pub Holds : input-Input → Result motion-Motion input-Error → Type 0
 Holds i (Ok m) =
   Holds-motion i m
@@ -332,13 +372,14 @@ Sound c =
   × SoundAt c.mode c
 abbrev pub Bounded : control-Controller → Result control-Output input-Error → Type 0
 Bounded c (Ok out) =
-  ((A : ℚ) → Accelerates c.motion A → Size (value (to_bits out.state.a)) A)
-  × ((V : ℚ) → Speeds c.motion V → Unramped c.motion (reached c) → Size (value (to_bits out.state.v)) V)
+  (t : ℚ) → Commanded c t → (Q0 ≺ t)
+  × BoundsOn c.motion t (Ok out.state)
 Bounded c (Err e) =
   ⊤
 abbrev pub Arrives : control-Controller → Result control-Output input-Error → Type 0
 Arrives c (Ok out) =
-  out.finished ≡ true → (value (to_bits out.state.a) ≡ a-target c.expected)
+  out.finished ≡ true → ((t : ℚ) → Commanded c t → Past c.motion.lead t) → (value (to_bits out.state.a) ≡
+  a-target c.expected)
   × (a-target c.expected ≡ Q0 → (value (to_bits out.state.v) ≡ v-target c.expected)
   × (v-target c.expected ≡ Q0 → At-place c.expected.control (value (to_bits out.state.p)) (p-target c.expected
   )))
@@ -353,7 +394,7 @@ Kept (Err e) =
 abbrev pub Ending : control-Controller → Result (control-Output
   × control-Controller) input-Error → Type 0
 Ending c (Ok (out, next)) =
-  Ends-on c.expected c.motion → Arrives next (Ok out)
+  Ends-on c.expected c.motion.main → Arrives next (Ok out)
 Ending c (Err e) =
   ⊤
 abbrev pub unused : Float → control-Controller
@@ -372,6 +413,7 @@ unused cycle =
   of_bits binary64 4607182418800017408; a_max =
   of_bits binary64 4607182418800017408; j_max =
   of_bits binary64 4607182418800017408; }); motion =
+  record { main =
   Own (record { row =
   0; flip =
   0; p0 =
@@ -387,7 +429,8 @@ unused cycle =
   0; w2 =
   0; w3 =
   0; w4 =
-  0; }); }
+  0; }); lead =
+  none; }; }
 abbrev pub Built : Float → Result control-Controller input-Error → Type 0
 Built cycle (Ok c) =
   Paced cycle
@@ -396,8 +439,8 @@ Built cycle (Err InvalidInput) =
   ¬ (Paced cycle)
 Built cycle (Err _) =
   ⊥
-abbrev pub stopping : control-Controller → input-Limits → sample-Trajectory → control-Controller
-stopping c l tr =
+abbrev pub stopping : control-Controller → input-Limits → parts-Motion → control-Controller
+stopping c l m =
   record { cycle =
   c.cycle; clock =
   record { count =
@@ -406,19 +449,21 @@ stopping c l tr =
   Stopping; timing =
   c.timing; expected =
   halt c.expected.current l; motion =
-  Own tr; }
+  joined m; }
 abbrev pub Stopped : control-Controller → input-Limits → control-Controller → Result ⊤ input-Error → Type 1
 Stopped old l new (Ok _) =
   (old.mode ≢ Idle)
-  × ((tr : sample-Trajectory)
-  × Stops old.expected.current l (Ok tr)
-  × Halts old.expected.current l (Ok tr)
-  × (new ≡ stopping old l tr))
+  × ((m : parts-Motion)
+  × Halted old.expected.current l (Ok m)
+  × (new ≡ stopping old l m))
 Stopped old l new (Err e) =
   (new ≡ old)
   × ◌⊎◌ { 0, 1 } ((old.mode ≡ Idle)
   × (e ≡ InvalidInput)) ((old.mode ≢ Idle)
-  × Stops old.expected.current l (Err e))
+  × Halted old.expected.current l (Err e))
+abbrev pub Straight : control-Controller → input-Limits → Type 0
+Straight c l =
+  ¬ (Out (halt c.expected.current l))
 abbrev pub release-mode : control-Mode → control-Mode
 release-mode Idle =
   Idle
@@ -501,11 +546,10 @@ elapsed c (suc n) =
   elapsed c n ⊞ value (to_bits (c (suc n)) .cycle)
 abbrev pub Answers : motion-Motion → Bool → ℚ → Bool → control-Output → Type 0
 Answers m whole t fresh out =
-  StateAt m (snap whole m t) (Ok out.state)
-  × (out.finished ≡ true → EndedAt m (snap whole m t))
-  × (out.finished ≡ false → UnderwayAt m (snap whole m t))
+  ((s : ℚ)
+  × Placed whole m t s
+  × Says m out s)
   × (out.new_calculation ≡ fresh)
-  × JerkAt m (snap whole m t) out.jerk
 abbrev pub is-first : ℕ → Bool
 is-first zero =
   true

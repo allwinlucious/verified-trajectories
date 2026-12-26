@@ -1,0 +1,317 @@
+-- One joint that was planned to last k whole cycles, the way back included, has ended in cycle k, and not before: "A start outside the
+-- limits" in spec/loop-durations.md. The common time w is k δ rounded up, and the main part takes the largest binary64 number that fits
+-- after the way back. So the end, rounded up, is w again, and k δ lies past the number before it.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.any_joints.specs use JointV, MotionV
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.types use Cycles
+from Rattle.joint_modes.specs use crowd, dealt, grouped, member, shares, stands
+use Rattle.joint_modes.specs as J
+use Rattle.joint_modes.specs.Clock as C
+from Rattle.joint_modes.specs.Clock use Regular, snapped
+from Rattle.joint_modes.specs.Lemmas.Whole use Lasts-cycles, Lasts-word, earlier, ends-in, lasts, leading, motions-lasts, not-before
+from Rattle.joint_modes.specs.Timing use by-itself
+from Rattle.joint_modes.types use joints-Joint, joints-Plan, motion-Motion as Main, Own, Shared, Time
+use Rattle.late_durations.specs as L
+from Rattle.group_motion.specs use Asks, inputs, lines
+from Rattle.group_motion.specs.Lemmas.Wide use last-low
+from Rattle.joint_modes.specs.Lemmas.Instants use cycle-pos
+from Rattle.motion.specs use moment, value
+from Rattle.motion.specs.Lemmas.Words use mono, nonneg, value-one, zero-word
+from Rattle.motion.types use input-Input, input-State
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use EndedOn, Onward, Readied, Started, Starts, UnderwayOn, joined, late, led-by, spent, unled
+from Rattle.outside_joints.specs.Meet use Writes, lated
+from Rattle.outside_joints.specs.Clock use Moved, Placed, Slid
+from Rattle.outside_joints.specs.Lemmas.Lengths use onward-length
+from Rattle.outside_joints.specs.Lemmas.Starts use spent-none, spent-some
+from Rattle.outside_joints.specs.Timing use Timed
+from Rattle.outside_joints.types use joints-Plan as Whole, line-Drawn, motion-Motion
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Lift, List, None, Ok, Option, Some, [], cond, eqb, false, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
+from native.Rat use leb→≤, total
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path
+from RattleFloats.Proofs.Fractions use //_mono
+use Rattle.shared_motion.specs as S
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌
+from std.Bool use false≢true, not
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- The whole ends k cycles after its start: w is k δ rounded up and also the end rounded up.
+abbrev pub Ends-both : ℕ → Float → Float → motion-Motion → Type 0
+Ends-both k δ least m =
+    (m.lead.kind ≢ 0)
+    × ((x : sample-Shared) × (w : ℕ) × (m.main ≡ Shared x) × (x.t ≤ w) × Lasts-word k δ least w × O.Upward (O.begins m.lead ⊞ value x.t) (Some w))
+
+-- The way back alone brings the joint to rest at its target: it has no motion in whole cycles, as one that stands there from the start.
+abbrev pub Comes-to-rest : input-Input → motion-Motion → Type 1
+Comes-to-rest i m = (s : input-State) × O.Returned i (Ok (m.lead, s)) × Lift {0, 1} (stands (O.restarted i s) ≡ true)
+
+abbrev pub Ends-cycles : ℕ → Float → Float → motion-Motion → Type 0
+Ends-cycles k δ least m = ((m.lead.kind ≡ 0) × Lasts-cycles k δ least m.main) ⊎ Ends-both k δ least m
+
+abbrev mains : List motion-Motion → List Main
+mains [] = []
+mains (m ∷ ms) = m.main ∷ mains ms
+
+mains-unled : (ms : List Main) → mains (unled ms) ≡ ms
+mains-unled [] = refl
+mains-unled (m ∷ ms) = ap (λ xs. m ∷ xs) (mains-unled ms)
+
+abbrev first : motion-Motion → List motion-Motion → motion-Motion
+first n [] = n
+first n (m ∷ ms) = m
+
+lead-none : (ms : List Main) (m : motion-Motion) → unled ms ≡ [ m ] → m.lead.kind ≡ 0
+lead-none [] m is = absurd (false≢true (ap some? is))
+  where
+    some? : List motion-Motion → Bool
+    some? [] = false
+    some? (x ∷ xs) = true
+lead-none (x ∷ xs) m is = sym (ap (λ ms. (first m ms).lead.kind) is)
+
+-- ---- What the planner says.
+
+abbrev Result-of : input-Input → Float → Float → motion-Motion → Type 1
+Result-of i δ least m = ◌⊎◌ {0, 1} ((k : ℕ) × Ends-cycles k δ least m) (Comes-to-rest i m)
+
+within : (i : input-Input) (δ least : Float) (m : motion-Motion) (k : ℕ) (ms : List Main) → stands i ≡ false
+    → J.Motions (by-itself i) (Cycles (δ, least)) (record { cycles = k; motions = ms }) → unled ms ≡ [ m ] → Result-of i δ least m
+within i δ least m k ms goes planned is =
+    let long = motions-lasts i δ least m.main (record { cycles = k; motions = ms }) goes planned (sym (mains-unled ms) ∙ ap mains is) in
+    inl (long.0, inl (lead-none ms m is, long.1))
+
+-- A list with one element, by its first.
+abbrev head-of : {A : Type 0} → A → List A → A
+head-of a [] = a
+head-of a (x ∷ xs) = x
+
+-- The one motion that is found for it.
+asked : (i : input-Input) (l : parts-Lead) (δ least : Float) (k t : ℕ) (qs : List JointV) (ps : List (ℕ × MotionV)) (gs : List sample-Shared)
+    → Asks [ i ] qs → L.At (Some (to_bits δ)) k t → value (to_bits least) ≼ L.exact (Some (to_bits δ)) k → L.Zip (L.Moves t) (lated qs [ l ]) ps
+    → Writes [ i ] (lated qs [ l ]) ps gs → (g : sample-Shared) × (gs ≡ [ g ]) × (g.t ≤ t) × Lasts-word k δ least t × O.Upward (O.begins l ⊞ value g.t) (Some t)
+asked i l δ least k t [] ps gs ask up enough found writes = absurd ask
+asked i l δ least k t (q ∷ (x ∷ qs)) ps gs ask up enough found writes = absurd ask.1
+asked i l δ least k t (q ∷ []) [] gs ask up enough found writes = absurd writes
+asked i l δ least k t (q ∷ []) (p ∷ ps) [] ask up enough found writes = absurd writes
+asked i l δ least k t (q ∷ []) (p ∷ ps) (g ∷ gs) ask up enough found writes =
+    let long : g.t ≡ p.0 = lasts i p.0 q p.1 g writes.0.1 in
+    let (fits, above) = found.0.0.lower in
+    let allowed = lin (up.1 & mono t L.last up.0 omega & last-low) (reify atom) (unfold follows in tt) in
+    let top : O.Upward (O.begins l ⊞ value p.0) (Some t) = (omega only (above.0), above.1, above.2) in
+    (g, ap (λ xs. g ∷ xs) writes.1, omega only (long, fits.0), (up.0, up.1, up.2, allowed, enough),
+     subst (λ x. O.Upward x (Some t)) (ap (λ b. O.begins l ⊞ value b) (sym long)) top)
+
+dealt-one : (r : joints-Joint) (own : List Main) (gs : List sample-Shared) (g : sample-Shared) → J.Alones [ r ] own → grouped r ≡ true
+    → gs ≡ [ g ] → dealt [ r ] own (shares gs) ≡ [ Shared g ]
+dealt-one r [] gs g alone in-it is = absurd alone.lower
+dealt-one r (o ∷ own) gs g alone in-it is =
+    ap (λ xs. dealt [ r ] (o ∷ own) (shares xs)) is ∙ ap (λ b. [ cond b (Shared g) o ]) in-it
+
+abbrev late-as : Bool → ℕ → Bool
+late-as b n = cond (b && cond (eqb n 0) false true) true false
+
+goes-late : (n : ℕ) → n ≢ 0 → late-as true n ≡ true
+goes-late n some = grind_qf only (some)
+
+stays : (b : Bool) → late-as b 0 ≡ false
+stays true = refl
+stays false = refl
+
+one-way : (i : input-Input) (δ least : Float) (m : motion-Motion) (n : ℕ) (r : joints-Joint) (l : parts-Lead) (x : Main) → stands i ≡ false
+    → Readied (record { mode = Time; input = i }) (Ok (r, l)) → Onward [ r ] [ l ] (Cycles (δ, least)) (Ok (n, [ x ]))
+    → record { main = x; lead = l } ≡ m → Result-of i δ least m
+one-way i δ least m n r l x goes (inl h) onward is = elim onward [
+      | inl go ↦
+        let long = motions-lasts i δ least x (record { cycles = n; motions = [ x ] }) goes
+              (subst (λ y. J.Motions [ y ] (Cycles (δ, least)) (record { cycles = n; motions = [ x ] })) h.lower.1 go.1) refl in
+        inl (long.0, inl (sym (ap (λ y. y.lead.kind) is) ∙ ap (λ y. y.kind) h.lower.2,
+          subst (Lasts-cycles long.0 δ least) (ap (λ y. y.main) is) long.1))
+      | inr go ↦
+        let none : late [ r ] [ l ] ≡ false = ap (late-as (grouped r)) (ap (λ y. y.kind) h.lower.2) ∙ stays (grouped r) in
+        absurd (false≢true (sym (ap (λ b. b && true) none) ∙ go.0)) ]
+one-way i δ least m n r l x goes (inr (strays, (s, returned, h))) onward is = at (stands (O.restarted i s)) refl
+  where
+    some : l.kind ≢ 0
+    some = h.lower.0.0
+
+    in-it : stands (O.restarted i s) ≡ false → grouped r ≡ true
+    in-it moves = ap grouped h.lower.1 ∙ ap not moves
+
+    at : (b : Bool) → stands (O.restarted i s) ≡ b → Result-of i δ least m
+    at true rests = inr (s, subst (λ y. O.Returned i (Ok (y.lead, s))) is returned, record { lower = rests })
+    at false moves = elim onward [
+          | inl go ↦
+            absurd (false≢true (sym go.0 ∙ ap (λ b. b && true) (ap (λ b. late-as b l.kind) (in-it moves) ∙ goes-late l.kind some)))
+          | inr go ↦
+            let (own, alone, way) = go.1 in
+            elim way [
+              | inl off ↦
+                let (qs, k, t, ps, said, found, writes, _, _) = off.2 in
+                let one' : crowd [ r ] ≡ [ member r ] = ap (λ b. cond b [ member r ] [] ++ []) (in-it moves) in
+                let as-one : led-by [ r ] [ l ] ≡ [ l ] = ap (λ b. cond b [ l ] [] ++ []) (in-it moves) in
+                let one = asked r.input l δ least k t qs ps off.0
+                      (subst (λ ms. Asks (inputs ms) qs) one' said.lower.0) said.lower.2 said.lower.3
+                      (subst (λ xs. L.Zip (L.Moves t) (lated qs xs) ps) as-one found)
+                      (subst₂ (λ ms xs. Writes (inputs ms) (lated qs xs) ps off.0) one' as-one writes.lower) in
+                let main-is : x ≡ Shared one.0 = ap (first-main x) (off.3.lower ∙ dealt-one r own off.0 one.0 alone (in-it moves) one.1) in
+                inl (k, inr (subst (λ y. Ends-both k δ least y) is (some, (one.0, t, main-is, one.2, one.3, one.4))))
+              | inr on ↦
+                let many = on.4.lower.2.0 in
+                absurd (omega only (many, single-line (grouped r) (J.on-line r)))
+            ] ]
+      where
+        first-main : Main → List Main → Main
+        first-main n [] = n
+        first-main n (y ∷ ys) = y
+
+        single-line : (b d : Bool) → lines (cond b [ record { input = r.input; line = d } ] [] ++ []) ≤ 1
+        single-line true true = omega
+        single-line true false = omega
+        single-line false d = omega
+
+-- A joint in the mode `Time` is on no line.
+alone-starts : (o : Option line-Drawn) (i : input-Input) (r : joints-Joint) (l : parts-Lead) → Started o (record { mode = Time; input = i }) (Ok (r, l))
+    → Readied (record { mode = Time; input = i }) (Ok (r, l))
+alone-starts None i r l h = h
+alone-starts (Some d) i r l (inl h) = absurd (false≢true (sym (off (grouped (record { mode = Time; input = i }))) ∙ h.lower.0))
+  where
+    off : (b : Bool) → b && false ≡ false
+    off true = refl
+    off false = refl
+alone-starts (Some d) i r l (inr h) = h.1
+
+back : (i : input-Input) (δ least : Float) (m : motion-Motion) (n : ℕ) (rs : List joints-Joint) (ls : List parts-Lead) (ms : List Main)
+    → stands i ≡ false → (o : Option line-Drawn) → Starts o (by-itself i) rs ls → Onward rs ls (Cycles (δ, least)) (Ok (n, ms)) → joined ms ls ≡ [ m ] → Result-of i δ least m
+back i δ least m n [] ls ms goes o ready onward is = absurd ready.lower
+back i δ least m n (r ∷ rs) [] ms goes o ready onward is = absurd ready.lower
+back i δ least m n (r ∷ (y ∷ rs)) (l ∷ ls) ms goes o ready onward is = absurd ready.1.lower
+back i δ least m n (r ∷ []) (l ∷ (y ∷ ls)) ms goes o ready onward is = absurd ready.1.lower
+back i δ least m n (r ∷ []) (l ∷ []) [] goes o ready onward is = absurd (omega only (onward-length [ r ] [ l ] (Cycles (δ, least)) _ onward))
+back i δ least m n (r ∷ []) (l ∷ []) (x ∷ (y ∷ ms)) goes o ready onward is = absurd (omega only (onward-length [ r ] [ l ] (Cycles (δ, least)) _ onward))
+back i δ least m n (r ∷ []) (l ∷ []) (x ∷ []) goes o ready onward is =
+    one-way i δ least m n r l x goes (alone-starts o i r l ready.0) onward (ap (first m) is)
+
+-- What the plan of a joint with somewhere to go has, for a timing in whole cycles.
+pub timed-ends : (i : input-Input) (δ least : Float) (m : motion-Motion) → stands i ≡ false → Timed i (Cycles (δ, least)) (Ok m)
+    → Result-of i δ least m
+timed-ends i δ least m goes (p, inl (ms, planned, mains-are), is) = within i δ least m p.cycles ms goes planned.0 (sym mains-are.lower ∙ is.lower)
+timed-ends i δ least m goes (p, inr (_, _, ((rs, ls, ms, ready, onward, are), _)), is) =
+    back i δ least m p.cycles rs ls ms goes ready.0 ready.2 onward (sym are.lower ∙ is.lower)
+
+-- ---- The last cycle.
+
+unit : (x : ℚ) → value S.ONE ⊠ x ≡ x
+unit x = ap (λ y. y ⊠ x) value-one ∙ ring (reify atom) (unfold alike in tt)
+
+-- The end rounded up is one number.
+one-up : (e : ℚ) (v w : ℕ) → O.Upward e (Some v) → O.Upward e (Some w) → v ≡ w
+one-up e v w a b =
+    let cases : (v < w) ⊎ ((w < v) ⊎ (v ≡ w)) = omega in
+    elim cases [
+      | inl less ↦ absurd (b.2 v less a.1)
+      | inr rest ↦ elim rest [ | inl more ↦ absurd (a.2 w more b.1) | inr same ↦ same ]
+    ]
+
+cases-of : (a b : ℚ) → (a ≼ b) ⊎ (¬ (a ≼ b))
+cases-of a b = at (leb a b) refl
+  where
+    at : (t : Bool) → leb a b ≡ t → (a ≼ b) ⊎ (¬ (a ≼ b))
+    at true is = inl (leb→≤ a b (of_path (leb a b) is))
+    at false is = inr (λ h. false≢true (sym is ∙ leb_yes a b h))
+
+-- The first of n > 0 cycles is one of them.
+first-cycle : (n : ℕ) (δ : Float) → Regular δ → 0 < n → value (to_bits δ) ≼ moment n (to_bits δ)
+first-cycle n δ cycle some =
+    let whole : 1 // (2 ^ 0) ≼ n // (2 ^ 0) = //_mono 1 n (2 ^ 0) (omega only (some)) in
+    lin (whole ✕ total _ _ (cycle-pos δ cycle)) (reify atom) (unfold follows in tt)
+
+-- After n cycles the motion goes on for n < k, and it has ended for n = k.
+abbrev pub Turns : ℕ → ℕ → motion-Motion → ℚ → Type 0
+Turns k n m s = (n < k → UnderwayOn m s) × (n ≡ k → EndedOn m s)
+
+both-turn : (k n : ℕ) (δ least : Float) (m : motion-Motion) (x : sample-Shared) (w : ℕ) (s : ℚ) → Regular δ → 0 < n → m.lead.kind ≢ 0
+    → m.main ≡ Shared x → x.t ≤ w → Lasts-word k δ least w → O.Upward (O.begins m.lead ⊞ value x.t) (Some w)
+    → (Slid x (O.begins m.lead) (moment n (to_bits δ)) × (s ≡ O.begins m.lead ⊞ value x.t))
+      ⊎ ((¬ (Slid x (O.begins m.lead) (moment n (to_bits δ)))) × (s ≡ moment n (to_bits δ)))
+    → Turns k n m s
+both-turn k n δ least m x w s cycle some led main-is small long up moved = (early, late')
+  where
+    from : ℚ
+    from = O.begins m.lead
+
+    time : ℚ
+    time = moment n (to_bits δ)
+
+    long0 : Q0 ≼ value x.t
+    long0 = nonneg x.t (omega only (small, up.0))
+
+    said : value (J.rate m.main) ⊠ spent s m.lead ≡ s ⊟ from
+    said = ap (λ y. value (J.rate y) ⊠ spent s m.lead) main-is ∙ unit _ ∙ spent-some s m.lead led
+
+    length-is : J.span m.main ≡ value x.t
+    length-is = ap J.span main-is
+
+    early : n < k → UnderwayOn m s
+    early less back =
+        let (one, low, _) = earlier n k δ least w cycle long less in
+        elim moved [
+          | inl (slid, _) ↦ slid.2 (subst (λ v. time ≼ value (v - 1)) (one-up _ w slid.0 up slid.1) low)
+          | inr (_, is) ↦ up.2 (w - 1) (omega only (one)) (lin (back & said & length-is & is & low) (reify atom) (unfold follows in tt)) ]
+
+    late' : n ≡ k → EndedOn m s
+    late' same = elim moved [
+          | inl (_, is) ↦ lin (said & length-is & is) (reify atom) (unfold follows in tt)
+          | inr (still, is) ↦ by-size (cases-of time (from ⊞ value x.t)) still is ]
+      where
+        whole : moment k (to_bits δ) ≡ time
+        whole = ap (λ c. moment c (to_bits δ)) (sym same)
+
+        after : value (w - 1) ≺ time
+        after = elim long.2 [
+          | inl none ↦ λ _. (cycle-pos δ cycle) (lin (least-one & long.1 & ap value none & zero-word & whole) (reify atom) (unfold follows in tt))
+          | inr less ↦ subst (λ y. value (w - 1) ≺ y) whole less ]
+          where
+            least-one : value (to_bits δ) ≼ time
+            least-one = first-cycle n δ cycle some
+
+        by-size : (time ≼ from ⊞ value x.t) ⊎ (¬ (time ≼ from ⊞ value x.t)) → ¬ (Slid x from time) → s ≡ time → EndedOn m s
+        by-size (inl le) still is = absurd (still (w, up, after, le, lin long0 (reify atom) (unfold follows in tt)))
+        by-size (inr over) still is =
+            let past = total _ _ over in lin (said & length-is & is & past) (reify atom) (unfold follows in tt)
+
+pub cycles-turn : (k n : ℕ) (δ least : Float) (m : motion-Motion) (s : ℚ) → Regular δ → 0 < n → Ends-cycles k δ least m
+    → Placed true m (moment n (to_bits δ)) s → Turns k n m s
+cycles-turn k n δ least m s cycle some (inl (none, long)) (inr (led, _)) = absurd (led none)
+cycles-turn k n δ least m s cycle some (inr (led, _)) (inl (none, _)) = absurd (led none)
+cycles-turn k n δ least m s cycle some (inr (led, (x, w, main-is, small, long, up))) (inr (_, moved)) =
+    both-turn k n δ least m x w s cycle some led main-is small long up
+      (subst (λ y. Moved true y (O.begins m.lead) (moment n (to_bits δ)) s) main-is moved)
+cycles-turn k n δ least m s cycle some (inl (none, long)) (inl (_, is)) = plain m.main refl long is
+  where
+    plain : (y : Main) → m.main ≡ y → Lasts-cycles k δ least y → s ≡ C.snap true m.main (moment n (to_bits δ)) → Turns k n m s
+    plain (Own tr) main-is long is = absurd long
+    plain (Shared x) main-is long is' = (early, late')
+      where
+        there : s ≡ snapped x (moment n (to_bits δ))
+        there = is' ∙ ap (λ y. C.snap true y (moment n (to_bits δ))) main-is
+
+        said : value (J.rate m.main) ⊠ spent s m.lead ≡ s
+        said = ap (λ y. value (J.rate y) ⊠ spent s m.lead) main-is ∙ unit _ ∙ spent-none s m.lead none
+
+        length-is : J.span m.main ≡ value x.t
+        length-is = ap J.span main-is
+
+        early : n < k → UnderwayOn m s
+        early less back =
+            (not-before n k δ least x cycle long less).1 (lin (back & said & length-is & there) (reify atom) (unfold follows in tt))
+
+        late' : n ≡ k → EndedOn m s
+        late' same =
+            let far = (not-before 0 k δ least x cycle long (omega only (same, some))).0 in
+            let end : value x.t ≡ snapped x (moment n (to_bits δ)) = ends-in k δ least x long far ∙ ap (λ c. snapped x (moment c (to_bits δ))) (sym same) in
+            lin (end & said & length-is & there) (reify atom) (unfold follows in tt)

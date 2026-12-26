@@ -1,0 +1,164 @@
+-- The places that the caller gives, and the calls of the loop over them. `kept` says which motion the memory of a place keeps, `told` how an
+-- answer is stored, and `asks` which joint an entry of the request asks for.
+from Prim.Native.Nat use suc, zero as nought
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, false, List, None, Ok, Option, Result, Some, [], drop, length, take, true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from Rattle.controller.types use control-Output, Stopping
+from Rattle.joint_loop.specs use
+    Arrived, Built, Calculated, Controller, Each, Halted, Limited, Output, Recycled, Sound, Stopped, Straight, Uncalculated, Updates, Within, all-finished, unnamed,
+    vacant-place
+from Rattle.joint_loop.specs.Cycle use Did-at
+from Rattle.joint_loop.types use places-Place, several-Done, several-Head, several-Held
+from Rattle.joint_modes.types use InvalidInput, joints-Fault, joints-Joint, timing-Timing
+from Rattle.motion.types use input-Limits
+from Rattle.controller.specs use Paced
+from Rattle.motion.specs.Stop use still
+from native.List use get_elem?, replicate
+
+abbrev pub mapped : {A B : Type 0} → (A → B) → List A → List B
+mapped f [] = []
+mapped f (x ∷ xs) = f x ∷ mapped f xs
+
+-- What is held at each place, and what a cycle has written beside it.
+abbrev pub nows : {S A : Type 0} → List (places-Place S A) → List S
+nows [] = []
+nows (p ∷ ps) = p.now ∷ nows ps
+
+abbrev pub nexts : {S A : Type 0} → List (places-Place S A) → List S
+nexts [] = []
+nexts (p ∷ ps) = p.next ∷ nexts ps
+
+abbrev pub replies : {S A : Type 0} → List (places-Place S A) → List A
+replies [] = []
+replies (p ∷ ps) = p.answer ∷ replies ps
+
+-- Memory that keeps no motion counts as a place that no joint has used.
+abbrev pub or-vacant : Option several-Held → several-Held
+or-vacant (Some h) = h
+or-vacant None = vacant-place
+
+abbrev pub shown : {S : Type 0} → (S → Option several-Held) → List S → List several-Held
+shown kept [] = []
+shown kept (x ∷ xs) = or-vacant (kept x) ∷ shown kept xs
+
+-- The controller that a head and its places stand for.
+abbrev pub seen : several-Head → List several-Held → Controller
+seen c hs = record { cycle = c.cycle; mode = c.mode; timing = c.timing; size = c.size; held = hs; }
+
+-- One of the first n places keeps no motion, or all of them keep one.
+abbrev pub Broken : {S : Type 0} → (S → Option several-Held) → ℕ → List S → Type 0
+Broken {S} kept n xs = (i : ℕ) × (x : S) × (i < n) × (get_elem? xs i ≡ Some x) × (kept x ≡ None)
+
+abbrev pub Legible : {S : Type 0} → (S → Option several-Held) → ℕ → List S → Type 0
+Legible {S} kept n xs = (i : ℕ) (x : S) → i < n → get_elem? xs i ≡ Some x → (h : several-Held) × (kept x ≡ Some h)
+
+-- What a cycle starts from: what a calculation has just written, or what is held.
+abbrev pub source : {S A : Type 0} → Bool → List (places-Place S A) → List S
+source true ps = nexts ps
+source false ps = nows ps
+
+-- js are the joints that the entries ask for.
+abbrev pub Heard : {Q : Type 0} → (Q → Option joints-Joint) → List Q → List joints-Joint → Type 0
+Heard asks [] [] = ⊤
+Heard asks (q ∷ qs) (j ∷ js) = (asks q ≡ Some j) × Heard asks qs js
+Heard asks _ _ = ⊥
+
+-- Entry i is the first one that asks for no joint.
+abbrev pub Unheard : {Q : Type 0} → (Q → Option joints-Joint) → List Q → ℕ → Type 0
+Unheard {Q} asks qs i =
+    ((q : Q) × (get_elem? qs i ≡ Some q) × (asks q ≡ None))
+    × ((m : ℕ) (q : Q) → m < i → get_elem? qs m ≡ Some q → (j : joints-Joint) × (asks q ≡ Some j))
+
+-- ---- The parts of a call.
+
+-- What a calculation leaves in `next`: the motions of the controller `base` that it has made.
+abbrev pub Plans : {S : Type 0} → (S → Option several-Held) → Controller → List joints-Joint → timing-Timing → List S → Result ⊤ joints-Fault → Type 1
+Plans kept c js w next (Ok _) =
+    (base : Controller) × Calculated c js w base × (Sound c → Sound base)
+    × Legible kept (length js) next × ((i : ℕ) → i < length js → get_elem? (shown kept next) i ≡ get_elem? base.held i)
+Plans kept c js w next (Err f) = Uncalculated c js w f
+
+-- One cycle of the first n motions in `src`: into `next` and `out`, the answers os and the motions hs.
+abbrev pub Turns : {S A : Type 0} → (S → Option several-Held) → (control-Output → A) → Float → Bool → Bool → ℕ → List S → List S → List A
+    → Result Bool joints-Fault → Type 0
+Turns kept told δ whole fresh n src next out (Ok fin) =
+    Paced δ × (0 < n) × Legible kept n src × Legible kept n next
+    × ((os : List control-Output) × (length os ≡ n) × (take n out ≡ mapped told os) × (fin ≡ all-finished os)
+       × ((i : ℕ) → i < n → Did-at δ whole fresh (get_elem? (shown kept src) i) (get_elem? os i) (get_elem? (shown kept next) i)))
+Turns kept told δ whole fresh n src next out (Err f) =
+    (f.error ≡ InvalidInput)
+    × (((f.joint ≡ None) × ((¬ (Paced δ × (0 < n))) ⊎ Broken kept n src))
+       ⊎ ((i : ℕ) × (h : several-Held) × (f.joint ≡ Some i) × (i < n) × (get_elem? (shown kept src) i ≡ Some h) × Halted δ whole h))
+
+-- ---- The calls.
+
+-- `update` for the joints that the request asks for. During a stop every request, also one without a meaning, gets the one answer that all
+-- joints get.
+abbrev pub Goes-on : {Q : Type 0} → (Q → Option joints-Joint) → Controller → List Q → timing-Timing → Controller → Result Output joints-Fault → Type 1
+Goes-on asks c qs w new r =
+    ◌⊎◌ {1, 1} ((c.mode ≢ Stopping) × ((js : List joints-Joint) × Heard asks qs js × Updates c js w new r))
+        ((c.mode ≡ Stopping) × ((js : List joints-Joint) (w' : timing-Timing) → Updates c js w' new r))
+
+-- Why a call is refused before the loop: there are fewer places than joints, a place in use keeps no motion, or an entry asks for no joint.
+abbrev pub Refused : {S Q : Type 0} → (S → Option several-Held) → (Q → Option joints-Joint) → several-Head → List S → List Q → joints-Fault → Type 0
+Refused kept asks c xs qs f =
+    ((((length xs < c.size) ⊎ ((c.mode ≢ Stopping) × (length xs < length qs))) ⊎ Broken kept c.size xs) × (f ≡ unnamed))
+    ⊎ ((c.mode ≢ Stopping) × ((i : ℕ) × Unheard asks qs i × (f ≡ record { error = InvalidInput; joint = Some i; })))
+
+-- The answer of the call for the answer r of the loop. The answers of the joints are in their places.
+abbrev pub Told : {A : Type 0} → (control-Output → A) → List A → Result Output joints-Fault → Result several-Done joints-Fault → Type 0
+Told told out (Ok o) (Ok d) =
+    (take (length o.joints) out ≡ mapped told o.joints) × (d.finished ≡ o.finished) × (d.new_calculation ≡ o.new_calculation)
+Told told out (Err f) (Err g) = g ≡ f
+Told told out _ _ = ⊥
+
+-- An error leaves the head and every motion held as they were. Otherwise the places in use keep motions, before and after the call, and the
+-- others are as they were.
+abbrev pub Left : {S B : Type 0} → (S → Option several-Held) → several-Head → List S → several-Head → List S → Result B joints-Fault → Type 0
+Left kept old xs new ys (Ok _) =
+    Legible kept old.size xs × Legible kept new.size ys × (length ys ≡ length xs) × (drop new.size ys ≡ drop new.size xs)
+Left kept old xs new ys (Err _) = (new ≡ old) × (ys ≡ xs)
+
+abbrev pub Serves : {S A Q : Type 0} → (S → Option several-Held) → (control-Output → A) → (Q → Option joints-Joint)
+    → several-Head → List (places-Place S A) → List Q → timing-Timing → several-Head → List (places-Place S A)
+    → Result several-Done joints-Fault → Type 1
+Serves kept told asks old ps qs w new ps' r =
+    let c = seen old (shown kept (nows ps)) in
+    let c' = seen new (shown kept (nows ps')) in
+    ◌⊎◌ {0, 1} ((f : joints-Fault) × (r ≡ Err f) × Refused kept asks old (nows ps) qs f)
+        ((out : Result Output joints-Fault) × Goes-on asks c qs w c' out × (Sound c → Sound c') × Each c' out (Within c'.cycle c'.timing.whole)
+         × (Sound c → Each c' out (Limited c')) × (Sound c → Each c' out (Arrived c')) × Told told (replies ps') out r)
+
+-- The stop of all joints.
+abbrev pub Halts : {S : Type 0} → (S → Option several-Held) → several-Head → List S → List input-Limits → several-Head → List S
+    → Result ⊤ joints-Fault → Type 1
+Halts kept old xs ls new ys r =
+    let c = seen old (shown kept xs) in
+    let c' = seen new (shown kept ys) in
+    ◌⊎◌ {0, 1} (Broken kept old.size xs × (r ≡ Err unnamed))
+        (Stopped c ls c' r × (Sound c → Sound c')
+         × (Straight c ls → (other : Controller) (r' : Result ⊤ joints-Fault) → Stopped c ls other r' → (other ≡ c') × (r' ≡ r)))
+
+-- Another cycle time.
+abbrev pub Cycles : {S : Type 0} → (S → Option several-Held) → several-Head → List S → Float → several-Head → List S → Result ⊤ joints-Fault → Type 0
+Cycles kept old xs cycle new ys r =
+    let c = seen old (shown kept xs) in
+    let c' = seen new (shown kept ys) in
+    (Broken kept old.size xs × (r ≡ Err unnamed)) ⊎ (Recycled c cycle c' r × (Sound c → Sound c'))
+
+-- What a place has as its answer before the first one.
+abbrev pub no-answer : control-Output
+no-answer = record { state = still; finished = false; new_calculation = false; time = still.p; jerk = still.p; }
+
+-- The head of a controller that has planned nothing, for any number of places that no joint has used yet.
+abbrev pub Starts : Float → Result several-Head joints-Fault → Type 0
+Starts cycle (Ok c) = (n : ℕ) → let c' = seen c (replicate n vacant-place) in Built cycle n (Ok c') × Sound c'
+Starts cycle (Err f) = (n : ℕ) → Built cycle n (Err f)
+
+-- A controller that has planned nothing, in the places given.
+abbrev pub Makes : {S : Type 0} → (S → Option several-Held) → Float → List S → Result several-Head joints-Fault → Type 0
+Makes kept cycle ys (Ok c) =
+    let c' = seen c (shown kept ys) in
+    Built cycle (length ys) (Ok c') × Sound c' × Legible kept (length ys) ys
+Makes kept cycle ys (Err f) = Built cycle (length ys) (Err f)

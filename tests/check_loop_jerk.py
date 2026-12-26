@@ -16,7 +16,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 import check_queries as one
-from check_group_queries import jerk_at, shared_legs, shared_words, single, special
+from check_group_queries import jerk_at, shared_legs, shared_words, single, special, with_way_back
 from check_joint_modes import calls
 from common import require
 
@@ -27,11 +27,13 @@ CYCLES = (0.001, 0.004, 0.01, 0.1 / 3, 1 / 8)
 
 
 def held_legs(move):
-    """The legs of a motion among several, of either kind."""
+    """The legs of a motion among several, of either kind, with its way back."""
     if move.shared:
-        return shared_legs(shared_words(move))
-    first, *words = move.words[:14]
-    return one.legs(dict(zip(one.NAMES, (first & 0xFFFFFFFF, first >> 32, *words))))
+        main = shared_legs(shared_words(move))
+    else:
+        first, *words = move.words[:14]
+        main = one.legs(dict(zip(one.NAMES, (first & 0xFFFFFFFF, first >> 32, *words))))
+    return with_way_back(move, main)
 
 
 def check_cycle(move, t, whole, output, tally):
@@ -103,9 +105,9 @@ def several_joints(rng, joints, tally):
             require(time == 0 and timing, "a group is refused on the way")
             return
         time += Q(cycle)
-        for answer, held in zip(output.joints, controller._raw.held):
-            check_cycle(held.motion, time, timing.get("whole_cycles"), answer, tally)
-            tally["in a group"] += held.motion.shared
+        for answer, place in zip(output.joints, controller._places):
+            check_cycle(place.now.motion, time, timing.get("whole_cycles"), answer, tally)
+            tally["in a group"] += place.now.motion.shared
         cycle = another_cycle(rng, controller, cycle, changes, tally)
         joints = [joint._replace(current=tuple(answer.state)) for joint, answer in zip(joints, output.joints)]
 

@@ -12,7 +12,7 @@ from common import down, up
 from stress_library import INF, MARK, NAN, Q, motion
 
 P, V = "position", "velocity"
-INVALID, LATE = "ErrorInvalidInput", "ErrorTrajectoryDuration"
+INVALID, LATE, RECOVERED = "ErrorInvalidInput", "ErrorTrajectoryDuration", "recovered"
 
 # One answered case or more for each row: (case, row, flip, words).
 RECORDED = [
@@ -34,9 +34,9 @@ RECORDED = [
     ((P, .5, 0., 0., -3., 0., 0., 1., 3., 7.), 4, 1,
      (0x3fe0000000000000, 0, 0, 0xc008000000000000, 0, 0, 0x401c000000000000, 0,
       0x3fd83091e6a7f7e6, 0, 0x4005f3db86560206, 0x3fd83091e6a7f7e6, 0)),
-    ((P, .5, .3, 0., -3., .1, 0., 1., 3., 7.), 4, 1,
+    ((P, .5, .3, 0., -3., .1, 0., 1., 3., 7.), 3, 1,
      (0x3fe0000000000000, 0x3fd3333333333333, 0, 0xc008000000000000, 0x3fb999999999999a, 0, 0x401c000000000000, 0,
-      0x3fdb6db6db6db6db, 0x3f73813813813846, 0x4006bb84e8c757f5, 0x3fd95ed2772e9ae5, 0)),
+      0x4008000000000000, 0x400632f82848c788, 0x3fa111111111110d, 0, 0x4033e4144bae6cf7)),
     ((P, .5, .3, .4, -3., .1, .2, 1., 3., 7.), 3, 1,
      (0x3fe0000000000000, 0x3fd3333333333333, 0x3fd999999999999a, 0xc008000000000000, 0x3fb999999999999a,
       0x3fc999999999999a, 0x401c000000000000, 0, 0x4008000000000000, 0x40063a5855b9eafa, 0x3faeb851eb851eb5, 0,
@@ -58,8 +58,8 @@ RULES = [
     ((P, .1, 0., 0., 3., 0., 0., 1., 1., INF), "ok", "position_state"),
     ((P, 0., .5, 0., 1., 0., 0., 1., 1., INF), "ok", "position_state"),
     ((P, 0., 0., 0., 1., 0., 0., 1., 1., 1.), "ok", "position_jerk"),
-    ((P, 0., .5, 0., 1., 0., 0., 1., 1., 1.), "ok", "position_jerk_state"),
-    ((P, 0., 0., 0., 1., .5, -0., 1., 1., 1.), "ok", "position_jerk_state"),
+    ((P, 0., .5, 0., 1., 0., 0., 1., 1., 1.), "ok", "position_jerk_general"),
+    ((P, 0., 0., 0., 1., .5, -0., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, .1, 0., 0., 3., 0., 0., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, 0., 0., .5, 1., 0., 0., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, 0., 0., 0., 1., 0., .5, 1., 1., 1.), "ok", "position_jerk_general"),
@@ -86,17 +86,17 @@ RULES = [
     ((V, 0., 0., 0., 0., 9., 5e-324, 1., 1., INF), INVALID, None),
     ((P, 0., 0., 0., 9., .5, -1., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, 0., 0., 0., 9., up(.5), -1., 1., 1., 1.), INVALID, None),
-    # The state may be past a limit by 1e-12 of it, that amount included, and raises the limit.
+    # The state may be past a limit by 1e-12 of it, that amount included, and raises the limit. Past that it recovers first.
     ((P, 0., (10**12 + 1)*B, 0., 2e6, 0., 0., 10**12*B, 1e6, INF), "ok", "position_state"),
-    ((P, 0., up((10**12 + 1)*B), 0., 2e6, 0., 0., 10**12*B, 1e6, INF), INVALID, None),
+    ((P, 0., up((10**12 + 1)*B), 0., 2e6, 0., 0., 10**12*B, 1e6, INF), RECOVERED, None),
     ((V, 0., 0., -(10**12 + 1)*B, 0., 9., 0., 1., 10**12*B, 1e6), "ok", "velocity_state"),
-    ((V, 0., 0., down(-(10**12 + 1)*B), 0., 9., 0., 1., 10**12*B, 1e6), INVALID, None),
+    ((V, 0., 0., down(-(10**12 + 1)*B), 0., 9., 0., 1., 10**12*B, 1e6), RECOVERED, None),
     ((P, 0., .5 + 2.0**-40, 1., 9., 0., 0., 1., 2., 1.), "ok", "position_jerk_general"),
-    ((P, 0., .5 + 2.0**-39, 1., 9., 0., 0., 1., 2., 1.), INVALID, None),
+    ((P, 0., .5 + 2.0**-39, 1., 9., 0., 0., 1., 2., 1.), RECOVERED, None),
     ((P, 0., 1 + 2.0**-40, 0., 9., .5 + 2.0**-41, -1., 1., 1., 1.), "ok", "position_jerk_general"),
-    # A raised limit has to stay below 1e9.
-    ((P, 0., 1000000000.0005, 0., 9e9, 0., 0., down(1e9), 1e8, 1e8), INVALID, None),
-    ((V, 0., 0., 1e9, 0., 9., 0., 1., down(1e9), 1e8), INVALID, None),
+    # A raised limit has to stay below 1e9, or the state recovers first.
+    ((P, 0., 1000000000.0005, 0., 9e9, 0., 0., down(1e9), 1e8, 1e8), RECOVERED, None),
+    ((V, 0., 0., 1e9, 0., 9., 0., 1., down(1e9), 1e8), RECOVERED, None),
     # 7000 s, that time included.
     ((V, 0., 0., 0., 0., 7000., 0., 1., 1., INF), "ok", "velocity"),
     ((V, 0., 0., 0., 0., up(7000.), 0., 1., 1., INF), LATE, "velocity"),
@@ -106,7 +106,7 @@ RULES = [
     ((P, 0., 0., 0., down(-6999.), 0., 0., 1., 1., INF), LATE, "position"),
     ((P, 0., 0., 0., 6998., 0., 0., 1., 1., 1.), "ok", "position_jerk"),
     ((P, 0., 0., 0., up(6998.), 0., 0., 1., 1., 1.), LATE, "position_jerk"),
-    ((P, 0., 1., 0., 7000., 1., 0., 1., 1., 1.), "ok", "position_jerk_state"),
+    ((P, 0., 1., 0., 7000., 1., 0., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, 0., 0., .5, 1e5, 0., 0., 1., 1., 1.), LATE, "position_jerk_general"),
 ]
 
@@ -164,8 +164,8 @@ class StressLibrary(unittest.TestCase):
         for (p, q), b, c, words in two:
             wrong += [(V, 0., p, b, 0., q, c, 1., big, slope), 1, (0., p, b, 0., q, c, slope, 0., *words)],
             wrong += [(P, p, b, 0., q, c, 0., big, slope, INF), 2, (p, b, 0., q, c, 0., 1., slope, *words)],
-        for (p, q), b, v, j, words in ((there[0], tiny, 2.0**29, 2.0**-19, (bend, 0., 0., bend)), (there[2], least, big, slope, ())):
-            wrong += [(P, p, b, 0., q, b, 0., v, 1., j), 4, (p, b, 0., q, b, 0., j, 0., *words)],
+        for (p, q), b, v, j, words in ((there[0], tiny, 2.0**29, 2.0**-19, (bend*2.0**-19,)*2), (there[2], least, big, slope, ())):
+            wrong += [(P, p, b, 0., q, b, 0., v, 1., j), 3, (p, b, 0., q, b, 0., j, 0., *words)],
         rise = (2.0**-22*2.0**-38)**(1/3)
         for p, b, v, j, words in ((2.0**35, tiny, 2.0**29, 2.0**-19, (rise, rise)), (2.0**-965, 2.0**-1022, big, slope, ())):
             raw = motion._Trajectory(3, 0, (ctypes.c_uint64 * 13)(*map(bits, (p, b, 0., down(p), b, 0., j, 0., *words))))
@@ -178,6 +178,69 @@ class StressLibrary(unittest.TestCase):
             with self.subTest(case):
                 self.rejects(Recorded(case, row, 0, [*map(bits, words), *[0]*(13 - len(words))]), "than a rounding error")
 
+    def test_an_s_curve_is_raised_by_no_more_than_it_takes(self):
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        change = up(6999.)  # a hair over 7000 s under the limits as given
+        case = (V, 0., 1., 0., 0., 1. + change, 0., 1., 1., 1.)
+        for k in (1, 2, 100, 1000):
+            j = 1 + k*2.0**-52
+            words = [*map(bits, (0., 1., 0., 0., case[5], 0., j, 0., 1., float((Q(case[5]) - 1)/Q(j) + 1), j)), 0, 0]
+            raw = Recorded(case, 6, 0, words).raw
+            with self.subTest(k=k):
+                if k == 1:
+                    self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+                else:
+                    with self.assertRaisesRegex(ValueError, "limits raised by more than it takes"):
+                        model.verdict(case, 0, raw)
+
+    def test_a_raise_that_makes_a_change_fit_7000_s_is_found_past_the_largest_jerk(self):
+        """The jerk limit is the largest after one step, so the words do not show the raise. Below 100 the change takes too long."""
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        case = (V, 0., 1., 0., 0., 7000.999999999155, 0., 1., 1., 999999999.9999998)
+        a, j = 1 + 100*2.0**-52, model.TOP
+        r = a/j
+        words = [*map(bits, (0., 1., 0., 0., case[5], 0., j, 0., r, min(float((Q(case[5]) - 1)/Q(a) + Q(r)), 7000.), j)), 0, 0]
+        raw = Recorded(case, 6, 0, words).raw
+        self.assertEqual(model.raise_of(case, raw), 100)
+        self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+
+    def test_the_speed_may_jump_after_a_way_back_only_without_acceleration_and_jerk_limits(self):
+        """From 1.000000000001 under v_max = 1 to a target behind: the way back ends near 1 and the move goes at -1."""
+        case = (P, 1., 1.000000000001, 0., 0., 0., 0., 1., INF, INF)
+        end = Q(1)
+        self.assertTrue(model.speeds_meet(case, -1.0, end, Q(0)))
+        for a, j in ((1., INF), (INF, 7.), (1., 7.)):
+            with self.subTest(a=a, j=j):
+                held = (*case[:8], a, j)
+                self.assertTrue(model.speeds_meet(held, 1.0, end, Q(0)))
+                self.assertFalse(model.speeds_meet(held, -1.0, end, Q(0)))
+                self.assertFalse(model.speeds_meet(held, up(1.0 + 2.0**-52), end, Q(0)))
+
+    def test_without_a_jerk_limit_the_start_acceleration_may_be_anything(self):
+        """It is not read. With no speed limit either, the checker raised the acceleration limit to an infinite a0 and ended with an error."""
+        for a0 in (-INF, INF, NAN, -2.0):
+            case = (P, 0., 0., a0, 1., .5, 0., INF, 1., INF)
+            with self.subTest(a0=a0):
+                self.assertFalse(model.refused(case))
+                self.assertFalse(model.starts_outside(case))
+                self.assertEqual(model.open_problem(case)[1][-2], 1.)
+
+    def test_a_move_from_rest_keeps_the_bounds_of_position(self):
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        far, small = 3 + 2.0**-50 + 2.0**-51, 2.0**-65
+        still = 2*math.sqrt(small)
+        for d, r, t, k, message in ((far, 1 + 8*2.0**-53, 4., 1., None), (far, 1 + 10*2.0**-53, 4., 1., "speed over limit"),
+                                    (small, still/2, still, 1., None), (small, 0., still, 0., "the word w2"),
+                                    (small, 0., still, 1., "ends off the target p")):
+            case = (P, 0., 0., 0., d, 0., 0., 1., 1., INF)
+            raw = Recorded(case, 5, 0, [*map(bits, (0., 0., 0., d, 0., 0., 1., 0., r, t, k)), 0, 0]).raw
+            with self.subTest(d=d, r=r, k=k):
+                if message is None:
+                    self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+                else:
+                    with self.assertRaisesRegex(ValueError, message):
+                        model.verdict(case, 0, raw)
+
     def test_rejects_an_output_that_is_one_unit_off(self):
         for record in RECORDED:
             for i in range(4):
@@ -189,10 +252,10 @@ class StressLibrary(unittest.TestCase):
 
     def test_rejects_every_changed_word_that_repeats_the_input(self):
         for case, row, flip, words in RECORDED:
-            chosen = {4: 5, 6: 3}.get(row, 0)  # rows 4 and 6 may hold a jerk below the limit
+            chosen = row == 4  # it may hold a jerk below the limit
             unused = {0: 2, 1: 3, 2: 3, 5: 3, 6: 3}.get(row, 5)
             for i in [*range(8), *range(8 + unused, 13)]:
-                if i == 6 and chosen and model.problem(case)[1] in ("position_jerk", "scurve"):
+                if i == 6 and chosen and model.problem(case)[1] == "position_jerk":
                     continue
                 for bit in (0, 63):
                     with self.subTest(case, word=i, bit=bit):
@@ -262,8 +325,15 @@ class StressLibrary(unittest.TestCase):
             if status == "ok":
                 continue
             with self.subTest(case):
-                right = {INVALID: 1, LATE: 2}[status]
                 blank = MARK, MARK, [MARK]*13
+                if status == RECOVERED:
+                    self.rejects(Recorded(case, *blank, 1), "refused as invalid")
+                    self.rejects(Recorded(case, *blank, 2), "refused for its duration")
+                    library = Recorded(RECORDED[0][0], *answer)
+                    library.case = case
+                    self.rejects(library, "no way back")
+                    continue
+                right = {INVALID: 1, LATE: 2}[status]
                 self.assertEqual(self.check(Recorded(case, *blank, right))[0], status)
                 self.rejects(Recorded(case, *blank, 3 - right), "expected")
                 library = Recorded(RECORDED[0][0], *answer)
@@ -297,7 +367,16 @@ class StressLibrary(unittest.TestCase):
                     states = map(Q, (*case[2:4], *case[5:7]))
                     lo, _ = model.pjgeneral_bounds((Q(case[4]) - Q(case[1]), *states, cap, top, Q(case[9])))
                     error = LATE if lo > 7000 else None
-                self.assertEqual((error or "ok", found), (status, row))
+                self.assertEqual((error or "ok", found), (INVALID if status == RECOVERED else status, row))
+                self.assertEqual(model.starts_outside(case), status == RECOVERED)
+
+    def test_a_start_too_far_outside(self):
+        """The share of what the spec allows, on both sides of 1: about 2^32 for the hold alone, and half of that with the ramp's rounding."""
+        for case, far in (((V, 0., 0., 2.**31, 0., 0., 0., 1., 1., 1e6), False), ((V, 0., 0., 2.**33, 0., 0., 0., 1., 1., 1e7), True),
+                          ((P, 0., 2.**31, 0., 0., 0., 0., 1., 1e8, INF), False), ((P, 0., 2.**33, 0., 0., 0., 0., 1., 1e8, INF), True),
+                          ((P, 0., 2.**30, 0., 0., 0., 0., 1., 1e8, 1e9), False), ((P, 0., 2.**32, 0., 0., 0., 0., 1., 1e8, 1e9), True)):
+            with self.subTest(case):
+                self.assertEqual(model.left_over(case) > 1, far)
 
     def test_causes_of_a_refusal(self):
         for case, why in (

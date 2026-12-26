@@ -12,7 +12,7 @@ eightfold up to a cap in most crates.
 follows one answer. Both run the model below, not the compiled code. The counted search of
 rattle/determinism_and_steps proves a bound for the eightfold rule, and tests/test_search_probes.py checks the
 model against that package. `compare` prints whether the package's `pick` and `search` still have the text of
-the ones in rattle/ramps; it never fails, since the search of ramps may change.
+the ones in rattle/ramps, but for the counter of steps that only the shipped `search` has; it never fails, since the search of ramps may change.
 """
 import re
 import struct
@@ -92,7 +92,7 @@ def worst(width, rule):
 
 # The brackets of the first call of each search: name, width in words, rule.
 RANGES = [
-    ("ramps, position_jerk_state, position_jerk_general: (0, word of 2^44)", word(2.0 ** 44), EIGHTFOLD),
+    ("ramps, position_jerk_general: (0, word of 2^44)", word(2.0 ** 44), EIGHTFOLD),
     ("motion sample and duration: (0, word of infinity)", word(float("inf")), EIGHTFOLD),
     ("multi_axis, a duration factor: (0, word of 1e9)", word(1e9), EIGHTFOLD),
     ("multi_axis, a stretch: (0, word of 8192)", word(8192.0), EIGHTFOLD),
@@ -117,6 +117,14 @@ def body(text, name):
     return None
 
 
+def uncounted(text):
+    """A body of the shipped search without its counter of steps, which the counted copy does not have: the line that adds
+    one for a probe, and `work` as the last argument of a call."""
+    if text is None:
+        return None
+    return text.replace("*work = work.saturating_add(1); ", "").replace(", work)", ")")
+
+
 def same_text(shipped, counted):
     """Lines that say how the counted copy differs from the shipped search; none when it does not."""
     lines = []
@@ -124,7 +132,7 @@ def same_text(shipped, counted):
         return ["the shipped file has no `pick` or no `search`"]
     if body(counted, "pick") != body(shipped, "pick"):
         lines.append("`pick` of the counted copy is not the text of the shipped `pick`")
-    if body(counted, "search") != body(shipped, "search"):
+    if body(counted, "search") != uncounted(body(shipped, "search")):
         lines.append("`search` of the counted copy is not the text of the shipped `search`")
     return lines
 

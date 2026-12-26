@@ -1,0 +1,99 @@
+#![dialect(Rattle)]
+
+use velocity_state::check::{Error, stop_directional};
+
+ghost { from Rattle.velocity_state.specs use Directional, Stops };
+
+// Four WRONG programs for the protective stop under limits per direction, written with the contract of
+// `stop_directional`. None ever met it. All have a_min = -1 and a_max = 2 in their examples.
+//
+// * `no_test` is the solver for velocity control with the target 0 and no test of the start. From v = 0.5, a = 1 with
+//   v_max = 0.5 and j_max = 1 it answers 2 s, 0 s, 1 s with the jerk -1 first: the velocity goes up to 1. It keeps the
+//   whole contract of `fastest_directional`, which says nothing about the velocity on the way.
+// * `one_limit` takes v_max for both directions. From v = -0.5, a = -1 with v_min = -0.5, v_max = 1 and j_max = 1 it
+//   answers 2 s, 0 s, 1 s with the jerk 1 first: the velocity goes down to -1.
+// * `cautious` refuses every start with an acceleration, also where a stop exists.
+// * `gentle` stops with the smaller of the two acceleration limits. From v = -5 at rest, with j_max = 4, it takes
+//   5.25 s where 3 s are enough. It keeps every limit.
+//
+// proofs/Stops.antt proves that the clause `speed` refuses the first two, `optimal` the third and `exact` the last.
+
+/// WRONG: no test of the start.
+#[total]
+pub fn no_test<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u64, hi: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures solver { Directional v0 a0 0 0 lo hi j result }
+{
+    velocity_state::check::fastest_directional(v0, a0, 0, 0, lo, hi, j)
+}
+
+/// WRONG: the upper velocity limit in both directions.
+#[total]
+pub fn one_limit<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u64, hi: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures both { upper < 9223372036854775808 → Stops v0 a0 (upper + 9223372036854775808) upper lo hi j result }
+{
+    if upper >= 9223372036854775808 {
+        return Err(Error::InvalidInput);
+    }
+    stop_directional(v0, a0, upper + 9223372036854775808, upper, lo, hi, j)
+}
+
+/// WRONG: refuses every start with an acceleration.
+#[total]
+pub fn cautious<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u64, hi: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+{
+    if a0 != 0 {
+        return Err(Error::InvalidInput);
+    }
+    stop_directional(v0, a0, lower, upper, lo, hi, j)
+}
+
+/// WRONG: the smaller acceleration limit in both directions.
+#[total]
+pub fn gentle<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u64, hi: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+{
+    crate::sides::smaller_both(v0, a0, 0, 0, lo, hi, j)
+}
+
+fn words(v0: f64, a0: f64, lower: f64, upper: f64, j: f64) -> (u64, u64, u64, u64, u64) {
+    (v0.to_bits(), a0.to_bits(), lower.to_bits(), upper.to_bits(), j.to_bits())
+}
+
+#[test]
+fn past_the_upper_limit() {
+    let w = words(0.5, 1.0, -1.0, 0.5, 1.0);
+    let p = no_test(w.0, w.1, w.2, w.3, 13830554455654793216, 4611686018427387904, w.4);
+    assert!(matches!(p, Ok((4611686018427387904, 0, 4607182418800017408, true))));
+    let real = stop_directional(w.0, w.1, w.2, w.3, 13830554455654793216, 4611686018427387904, w.4);
+    assert!(matches!(real, Err(Error::InvalidInput)));
+}
+
+#[test]
+fn past_the_lower_limit() {
+    let w = words(-0.5, -1.0, -0.5, 1.0, 1.0);
+    let p = one_limit(w.0, w.1, w.2, w.3, 13830554455654793216, 4611686018427387904, w.4);
+    assert!(matches!(p, Ok((4611686018427387904, 0, 4607182418800017408, false))));
+    let real = stop_directional(w.0, w.1, w.2, w.3, 13830554455654793216, 4611686018427387904, w.4);
+    assert!(matches!(real, Err(Error::InvalidInput)));
+}
+
+#[test]
+fn a_refusal_without_need() {
+    let w = words(0.25, 1.0, -1.0, 1.0, 1.0);
+    let p = cautious(w.0, w.1, w.2, w.3, 13830554455654793216, 4611686018427387904, w.4);
+    assert!(matches!(p, Err(Error::InvalidInput)));
+    let real = stop_directional(w.0, w.1, w.2, w.3, 13830554455654793216, 4611686018427387904, w.4);
+    assert!(matches!(real, Ok((_, 0, _, true))));
+}
+
+#[test]
+fn slower_than_the_limits_allow() {
+    let w = words(-5.0, 0.0, -6.0, 1.0, 4.0);
+    let p = gentle(w.0, w.1, w.2, w.3, 13830554455654793216, 4611686018427387904, w.4);
+    assert!(matches!(p, Ok((4598175219545276416, 4617034042984890368, 4598175219545276416, false))));
+    let real = stop_directional(w.0, w.1, w.2, w.3, 13830554455654793216, 4611686018427387904, w.4);
+    assert!(matches!(real, Ok((4602678819172646912, 4611686018427387904, 4602678819172646912, false))));
+}

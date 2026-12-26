@@ -2,20 +2,20 @@
 
 [Specification](../../spec/many-axes-loop.md)
 
-`update` is called once per control cycle with up to 32 joints, each with an input as for `plan` and a mode. It returns the state to
+`update` is called once per control cycle with any number of joints, each with an input as for `plan` and a mode. It returns the state to
 command for each of them. `protective_stop` makes every joint brake whatever the input says, until `release`.
 
 ## How it works
 
-- `src/several.rt`: a `Controller` holds for each joint its request, its motion (`Motion`: a trajectory of its own, or one that it shares with a group) and its own clock (`Held`):
+- `src/several.rt`: a controller is a `Head` and one `Place` for each joint, in an array of the caller's ([`places.rt`](src/places.rt)). A place holds the joint's request, its motion (`Motion`: a trajectory of its own, or one that it shares with a group) and its own clock (`Held`):
   the cycles since the motion began, and once the cycle time has changed the exact time since then ([`clock.rt`](../joint_modes/src/clock.rt)).
-- In each cycle `follows` decides whether anything changed. If not, `follow` takes every motion one cycle on. One cycle of a joint is the same for
-  both kinds of motion: `later`, `sample`, `ended` and `jerk` of `joint_modes::clock`, all at the exact time, and `stamp` of [`controller`](../controller/NOTES.md) for the time in the answer, rounded to nearest.
+- In each cycle `current` and `all_unchanged` decide whether anything changed. If not, `follow` takes every motion one cycle on. One cycle of a joint is the same for
+  both kinds of motion: `sample`, `ended` and `jerk` of `outside_joints::clock`, all at the exact time that `later` of `joint_modes::clock` gives, on a way back too, and `stamp` of [`controller`](../controller/NOTES.md) for the time in the answer, rounded to nearest.
 - `set_cycle` writes the time on each clock exactly, without the cycle time that led to it, and changes the cycle time. No motion is planned.
-- If something changed, `calculate` first gives the joints with the mode `all_if_moving` the mode that it stands for now (`settle`), then asks `plan_joints_each` ([`joint_modes`](../joint_modes/NOTES.md)) for the joints that do not keep their motion,
+- If something changed, `plan` gives `calculate` ([`slices.rt`](src/slices.rt)) copies of the motions held and the joints asked for, with the mode that `all_if_moving` stands for now (`Ask` in [`places.rt`](src/places.rt)). It asks `plan_joints_each` (`outside_joints`: [`joint_modes`](../joint_modes/NOTES.md), and ways back for joints outside their limits) for the joints that do not keep their motion,
   with the timing of the request: the group as `plan_joints` does, and each joint that waits for no other as a group of one if there is a timing. It puts the answers between the motions that are kept (`weave`), and compares the speed of every joint with its limit until each other
   one ends (`first_leaves`), exactly, from the length and the rate of each motion (`span`, `rate`).
-- `protective_stop` asks `stop` of [`motion`](../motion/) for each joint by itself.
+- `protective_stop` asks `stop` of `outside` for each joint by itself: that of [`motion`](../motion/), after a way back if the acceleration is past the limit.
 - The interfaces are [`rattle/ffi/src/joints_online.rt`](../ffi/src/joints_online.rt) (C,
   [`include/motion_joints_controller.h`](../../include/motion_joints_controller.h)) and
   [`python/motion/joints_controller.py`](../../python/motion/joints_controller.py).
@@ -37,11 +37,10 @@ need it to arrive: it never plans a joint again whose request is unchanged and w
 - In the contract it changes `keeps`, `asked`, `woven`, `Woven` and `Uncalculated` in [`specs/Lib.antt`](specs/Lib.antt), then `Goes-on` and the theorems over many cycles, the wrong
   answer `no-replan` in [`tests/attacks/joint_loop`](../../tests/attacks/joint_loop/proofs/Refused.antt), and `Model.keeps` in the checker.
 
-**Threads.** A call copies the controller, computes and writes it back, so calls on one controller must not overlap, or a stop is lost. The Python wrapper has a lock; C callers
+**Threads.** A call writes in the places that the caller gives, so calls on one controller must not overlap, or a stop is lost. The Python wrapper has a lock; C callers
 have [two ways](../../spec/many-axes-loop.md#the-protective-stop).
 
-**Memory.** The loop itself allocates nothing: every list is an array of 32 in the caller's memory or on the stack. A cycle that follows asks for no memory
-either: `sample`, `ended` and `jerk` compute their exact numbers in buffers of fixed size, as in the one-joint loop, also for a motion that a joint shares with its group.
+**Memory.** A cycle that follows works in the caller's places and asks for no memory: `sample`, `ended` and `jerk` compute their exact numbers in buffers of fixed size, as in the one-joint loop, also for a motion that a joint shares with its group.
 That is tested for three joints, with motions of their own and as a group, and not proved ([`tests/check_cycle_cost.py`](../../tests/check_cycle_cost.py)). A cycle that plans does ask: `plan_joints` returns a list, and the comparison of the speeds
 computes on numbers of the heap.
 
@@ -77,11 +76,12 @@ contract. No wrong program that meets it was found.
 Not proved: that with whole cycles every motion of the loop has `finished` in its cycle `n` and not before. For one motion of `n` cycles the rule for the last cycle is proved (`ends-in` and `not-before` in
 [`joint_modes/lemmas/Whole.antt`](../joint_modes/lemmas/Whole.antt)), and for the loop of one joint the whole statement; here it is compared with a model ([`tests/check_joint_loop.py`](../../tests/check_joint_loop.py)).
 Also not proved: that a joint of a group goes on over many cycles while joints outside of the group change and its states are passed back (each call is proved, and `one-motion` covers
-many if the whole group is unchanged in each, `Goes-on`); anything across a change of the input, as for one joint; which joint is named if several are a cause (the program names the first); the header
+many if the whole group is unchanged in each, `Goes-on`); anything across a change of the input, as for one joint; which joint is named if several are a cause (the program names the first), but for a stop, whose contract names the first (`Stopped`); the header
 and the Python wrapper, which are written by hand and tested.
 
 ## Not there
 
+- A way back for several joints on a line: `Line`.
 - A motion on from a line that the joints have left, as after a release during a stop: that is the error `Line`.
 - A proved bound on the size of the exact numbers in a cycle of a motion shared with a group.
 - A joint that keeps its motion gets no faster one when its limits stay and others change. A change of its own request always plans.
@@ -90,7 +90,7 @@ and the Python wrapper, which are written by hand and tested.
 ## Tests
 
 [`tests/check_joint_loop.py`](../../tests/check_joint_loop.py) has the loop a second time, in Python and from the spec alone, and compares every state, time, flag, error and named
-joint bit for bit: 900 random sessions with 25,338 answered cycles, 1,043 stops, 360 releases (53 of them before the joints were at rest) and 1,662 errors of `update`, 0 differences. In 741 of the cycles a group was planned while it moved. 32 joints
+joint bit for bit: 900 random sessions with 25,338 answered cycles, 1,043 stops, 360 releases (53 of them before the joints were at rest) and 1,662 errors of `update`, 0 differences. In 741 of the cycles a group was planned while it moved. 43 joints
 with a group, an error of the last one, a new target of the first and a stop are compared too. An error changed no bit of
 the memory. In 2,734 of the cycles some joints were planned while others kept their motions. 3,000 more calls ran on memory that no call wrote.
 [`tests/test_joint_loop_checker.py`](../../tests/test_joint_loop_checker.py) shows that the checker refuses eleven loops with one mistake each.
@@ -112,7 +112,7 @@ and one independent joint; 60 calls that plan all, 60 stops, 6,000 of each other
 | 32 | moving (before) | 6,144, 13,839 | 84, 165 | 87, 162 | 7.6, 18 |
 
 These are measurements of a few motions, not a bound. **A new target for a group in motion costs far more than one from rest**: the search asks the general solver for every joint at several
-durations. Every call copies the caller's 14.1 kB twice.
+durations.
 
 **Planning a group in motion** was measured again on the same PC with a load of 3 to 7 from other work. *Before* has the
 [limits raised against a detour](../../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding), which cost a second solve where a start and a target are in motion, but not yet the faster search: *now* enclosures are

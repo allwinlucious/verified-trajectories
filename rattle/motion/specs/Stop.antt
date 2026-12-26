@@ -9,7 +9,7 @@ from reals.Rational.Rat use ℚ, abs, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌
 from Rattle.motion.types use
     Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use
-    value, Finite, Holds, Zero, extended, infinity, served, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v, full, initial,
+    value, Finite, Holds, Zero, extended, extended-at, infinity, served, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v, full, initial,
     phase
 from Rattle.brake.specs use
     Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long, Residual, zero, Finite as Sized,
@@ -37,6 +37,10 @@ Carried s l q tr =
 abbrev pub Inside : input-State → input-Limits → Type 0
 Inside s l = Finite (to_bits s.p) × Valid s.v s.a l.v_max l.a_max l.j_max
 
+-- The stops that run no search: within the limits, without acceleration, or without a jerk limit. Their exact work is counted whole.
+abbrev pub Counted : input-State → input-Limits → Type 0
+Counted s l = Inside s l ⊎ (Zero (to_bits s.a) ⊎ (to_bits l.j_max ≡ infinity))
+
 -- What brake proves of its profile, the least stop time among it, and that it brakes at full jerk to rest, however slow
 -- the axis is. The last clause names the profile: it is the one that brake's spec computes from the state and the limits.
 abbrev pub Braked : input-State → input-Limits → Profile → Type 1
@@ -55,7 +59,7 @@ Braked s l q =
 abbrev pub Limited : input-Limits → Type 0
 Limited l = served (to_bits l.v_max) ≡ true
 
--- From no acceleration under a jerk limit `Planned` allows the rows of two solvers. A stop takes scurve's, and this names it. With an infinite or
+-- From no acceleration under a jerk limit `Planned` allows the rows of two solvers. A stop takes position's between two velocities, and this names it. With an infinite or
 -- a zero limit `Planned` allows one answer to a stop as it is.
 abbrev pub Takes : input-Input → Result sample-Trajectory input-Error → Type 0
 Takes i r = extended i ≡ false → eqb (to_bits i.limits.j_max) infinity ≡ false → Zero (to_bits i.current.a) → r ≡ swept i
@@ -93,6 +97,11 @@ Exactly s l tr =
     × Ends-a tr Q0 (Residual (nat 22) (val l.a_max)) × Ends-v tr Q0 (Residual (nat 75) (val l.v_max))
     × Ends-a tr Q0 (nat 12 ⊠ unit_error binary64 ⊠ own-acceleration s tr ⊞ nat 4 ⊠ underflow_error binary64 ⊠ val l.j_max)
     × Ends-v tr Q0 (nat 75 ⊠ unit_error binary64 ⊠ own-speed s l ⊞ nat 4 ⊠ underflow_error binary64)
+
+-- For limits that are served: the acceleration limit is neither infinite nor zero and the jerk limit is not zero. An infinite
+-- jerk limit is allowed, and of the speed limit nothing is asked. The steps of the solver for the others are not counted.
+abbrev pub Ordinary : input-Limits → Type 0
+Ordinary l = extended-at Velocity (to_bits l.v_max) (to_bits l.a_max) (to_bits l.j_max) ≡ false
 
 -- Every stop keeps to what `plan` promises for the input that asks for rest: in particular it
 -- holds v = 0 and a = 0 from its end on.

@@ -10,15 +10,15 @@ with one, from any state within limits per direction (`Trajectories.Ramp`, secti
 direction (`Trajectories.Recovery`), that a recovery exists, that the fastest one and the least total duration after
 it are attained, that after it every long enough duration is feasible for a valid target, and that the least
 duration at least `t_min` and the least cycle count exist. Also proved there (`Directional.lean`,
-`RecoveryExplicit.lean`): both symmetries of section 1, that the least duration from a state within the limits is
-attained, the braking bound `T_stop`, and the fastest recovery written out (`RecoverySteep.lean` too) when the
+`RecoveryCases.lean`): both symmetries of section 1, that the least duration from a state within the limits is
+attained, the braking bound `T_stop`, and the fastest recovery written out when the
 velocity or the settled speed is above `v_max` and the acceleration is not below `a_min`, when the acceleration is
 below `a_min` and the velocity still above `v_max` once it has risen to `a_min`, when only the acceleration is
 outside, and in the mirrors of these; together they give `T_r` for every state when the velocity range is wide
 enough (`recoveryTime_isLeast`). `Trajectories.DurationSearch` states the search for a least common duration among finitely many candidates, with
-a minimum duration and in whole cycles, and where the durations without a motion lie; `Trajectories.MinDuration`
-and `Trajectories.SyncSearch` are its instances for synchronized groups with symmetric limits and no recovery,
-`Trajectories.DirectionalSync` for several joints with limits per direction, and `Trajectories.DirectionalLine`
+a minimum duration and in whole cycles, and where the durations without a motion lie.
+`Trajectories.DirectionalSync` searches for a common duration of several joints with limits per direction.
+`Trajectories.SyncSearch` specializes this search to symmetric limits without recovery. `Trajectories.DirectionalLine`
 gives the straight line of several joints under limits per direction (section 1). Section 1's envelopes, the table of its closed form and its
 optimality are proved for every state within the limits and every valid target, with an explicit test and an
 explicit motion at any given duration (`DirectionalContact`, `DirectionalRoots`, `DirectionalFixed`,
@@ -26,9 +26,13 @@ explicit motion at any given duration (`DirectionalContact`, `DirectionalRoots`,
 velocity range, the error bounds, kept rests, velocity control after a recovery and every float-level guarantee
 are to be proved. Of the rest of this spec, binaries implement one joint with a jerk limit under limits per
 direction: position control ([position-jerk-directional-1dof.md](position-jerk-directional-1dof.md)) and velocity
-control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)). A protective stop under limits per
-direction does not exist yet (issue 153), and groups of joints and motions without a jerk limit have no binary under
-limits per direction either. The existing
+control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)), and the protective stop
+([the same spec](velocity-state-1dof.md#the-protective-stop-under-limits-per-direction)). One joint in exactly a
+given duration has two rows in binary64 that a program can sample, with allowances for the speed limits and the end,
+or the answer that no motion of the duration ends near the target, decided by the test below
+([fixed-duration-general.md](fixed-duration-general.md#one-joint-with-different-limits-in-each-direction)). Groups
+of joints and motions without a jerk limit have no binary under limits per direction. Starts outside limits that are
+the same in both directions are implemented for one and several joints ([start-outside.md](start-outside.md)). The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
 Sections 3 and 4 for joints within symmetric limits, from an accepted state and with no kept rest, are
@@ -217,8 +221,8 @@ the motions, the validity conditions, the common durations and `T_S` are those o
 `tSync_symmetric`). The search itself is stated once, for any closed sets of durations that contain every long
 enough duration, with candidates that cover their boundary points and a test
 (`lean/Trajectories/DurationSearch.lean`: `search_common`, `search_ge`, `search_cycles`, `notMem_iff_gap`,
-`subset_or_disjoint_of_candidates`, `ncard_gaps_lt`). `SyncSearch` and `MinDuration` for symmetric limits and
-`DirectionalSync` for limits per direction are instances of it.
+`subset_or_disjoint_of_candidates`, `ncard_gaps_lt`). `DirectionalSync` applies this result to limits per direction.
+`SyncSearch` specializes that search to symmetric limits.
 
 ### Without a jerk limit
 
@@ -253,7 +257,9 @@ Velocity control with a jerk limit is this problem with `lo = a_min`, `hi = a_ma
 `fastest_directional` of `rattle/velocity_state` implements it in binary64
 ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)). Its least time is proved in AnTT for the
 motions themselves and not through `Ramp.model`; the checker compares its answers with the possible integrals
-above. Position control without a jerk limit has no binary under limits per direction.
+above. Position control without a jerk limit is answered by the same crate, with `lo = −v_max`, `hi = v_max` and `up = down = a_max`
+([position-state-1dof.md](position-state-1dof.md#who-answers-it)). It has no binary under limits per direction: velocity limits
+per direction alone are `fastest_directional` over the displacement, but two acceleration limits are two rates.
 
 ### A straight line of several joints
 
@@ -296,9 +302,12 @@ From a state within the new limits, a stop exists within
     T_stop = max(v_max/|a_min| + |a_min|/j,  |v_min|/a_max + a_max/j) + max(a_max, |a_min|)/j.
 
 Proved (`Recovery.exists_stop`): take the acceleration off at full jerk, then stop with the full deceleration of the
-direction.
+direction. The program for the fastest stop is that of
+[velocity-state-1dof.md](velocity-state-1dof.md#the-protective-stop-under-limits-per-direction).
 
 ## 2. A current state outside the limits
+
+What the library does of this section, and what it does not claim, is in [start-outside.md](start-outside.md).
 
 A measured state, or a limit lowered while moving, can leave the axis outside its limits. The motion then has two
 parts: a **recovery** back into the limits, then the time-optimal motion to the target.

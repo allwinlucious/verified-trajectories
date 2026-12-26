@@ -1,12 +1,10 @@
 pub mod Waiting
-pub mod Sweeping
 pub mod Covers
 pub mod Refused
 pub mod Counting
 pub mod Unplanned
 pub mod Resting
 pub mod Dwelling
-pub mod Bits
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -14,27 +12,25 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.attack_routes.crate.needs use
     wrong-stands_still-returns-clause-planned-goal, wrong-stands_still-returns-clause-safe-goal,
-    wrong-waits_moving-returns-then-fastest-eq0-goal,
-    wrong-waits_swept-returns-then-w1-lt9223372036854775808-goal,
+    wrong-waits_position-between_still-requires-goal, wrong-waits_position-returns-then-between_still-eq0-goal,
     wrong-waits_trapezoid-returns-then-to_bits-lt9218868437227405312-goal
 from Rattle.attack_routes.crate.proofs.Resting use trapezoid-always, trapezoid-brief, trapezoid-keeps, trapezoid-planned
 from Rattle.attack_routes.crate.proofs.Covers use planned-for, safe-too
-from Rattle.attack_routes.crate.proofs.Sweeping use Fit, swept-always, swept-brief, swept-keeps, swept-planned
 from Rattle.attack_routes.crate.proofs.Waiting use
-    general-always, general-keeps, general-planned, moving-always, moving-keeps, moving-planned, position-always, position-keeps,
+    general-always, general-keeps, general-planned, limit-cap, limit-one, zero-within, position-always, position-keeps,
     position-planned, velocity-always, velocity-keeps, velocity-planned
-from Rattle.position_jerk_state.specs use Answer as MovingAnswer
-from Rattle.ramps.specs use scale
+from Rattle.ramps.specs use scale, value
+from Rattle.velocity_state.specs use Between as BetweenState, Bounds
+from Rattle.velocity_state.types use check-Error
 from Rattle.attack_routes.specs use
-    gentle, half, slow, way, wide, Asks, Keeps, KeepsFor, OverMoving, ordinary, Planned, Planned-or, PlannedAt, PlannedFor, Safe, Safe-or, VelocitySwept, Waits, general-row, moving-row, position-row, swept-row, trapezoid-row, velocity-row
+    cap, goal, wait, Asks, Keeps, KeepsFor, ordinary, Planned, Planned-or, PlannedAt, PlannedFor, Safe, Safe-or, Waits, general-row, position-row, trapezoid-row, velocity-row
 use Rattle.motion.specs as New
-use Rattle.motion.specs.Raise as Raise
 use Rattle.attack_position.specs as Old
 use Rattle.position.specs as P
 from Rattle.motion.types use Position, Velocity, input-Control, input-Input, sample-Trajectory
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from RattleGenerated.Prelude use None, Ok, Some, eqb, ℕ, ◌<◌, ◌≡◌
-from std.Bool use Bool, false, true
+from std.Bool use Bool, beq, false, false≢true, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -62,79 +58,52 @@ safe-by c u i row tr is usual control limited always keeps =
 word : (x y : ℕ) (b : Bool) → x ≡ y → eqb y New.infinity ≡ b → eqb x New.infinity ≡ b
 word x y b e h = ap (λ z. eqb z New.infinity) e ∙ h
 
-waits-planned : (i : input-Input) (tr : sample-Trajectory) → Fit i → Waits i tr → Planned i (Ok tr)
-waits-planned i tr fit (inl (e, answer, is)) =
+waits-planned : (i : input-Input) (tr : sample-Trajectory) → Waits i tr → Planned i (Ok tr)
+waits-planned i tr (inl (e, answer, is)) =
     planned-by Velocity false i velocity-row tr is (ordinary i false _ e refl, e.0, word _ _ _ e.9 refl, inl (velocity-planned i e answer))
-waits-planned i tr fit (inr (inl (e, answer, is))) =
+waits-planned i tr (inr (inl (e, answer, is))) =
     planned-by Position true i position-row tr is (ordinary i true _ e refl, e.0, word _ _ _ e.9 refl, inl (position-planned i e answer))
-waits-planned i tr fit (inr (inr (inl (e, answer, is)))) =
+waits-planned i tr (inr (inr (inl (e, answer, is)))) =
     planned-by Position false i general-row tr is (ordinary i true _ e refl, e.0, word _ _ _ e.9 refl, inl (general-planned i e answer))
-waits-planned i tr fit (inr (inr (inr (inl (e, (down, answer), is))))) =
-    planned-by Position false i moving-row tr is (ordinary i true _ e refl, e.0, word _ _ _ e.9 refl, inr (inr (moving-planned i e down answer)))
-waits-planned i tr fit (inr (inr (inr (inr (inl (e, (old, plans, _, _, is))))))) =
-    planned-by Velocity false i (swept-row old.w1) tr is (ordinary i false _ e refl, e.0, word _ _ _ e.9 refl, inr (swept-planned i e fit old plans))
-waits-planned i tr fit (inr (inr (inr (inr (inr (e, (t, r, k, solved, least, ft, r0, k0, fr, fk, _, is))))))) =
+waits-planned i tr (inr (inr (inr (e, (t, r, k, solved, least, ft, r0, k0, fr, fk, _, is))))) =
     planned-by Position true i (trapezoid-row (to_bits t)) tr is
       (ordinary i true _ e refl, e.0, word _ _ _ e.9 refl, inr (trapezoid-planned i e t r k solved least ft r0 k0 fr fk))
 
-waits-safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → Waits i tr → Safe i (Ok tr)
-waits-safe i tr fit (inl (e, answer, is)) =
+waits-safe : (i : input-Input) (tr : sample-Trajectory) → Waits i tr → Safe i (Ok tr)
+waits-safe i tr (inl (e, answer, is)) =
     safe-by Velocity false i velocity-row tr is (ordinary i false _ e refl) e.0 (word _ _ _ e.9 refl) (velocity-always i e) (inr (refl, velocity-keeps i e))
-waits-safe i tr fit (inr (inl (e, answer, is))) =
+waits-safe i tr (inr (inl (e, answer, is))) =
     safe-by Position true i position-row tr is (ordinary i true _ e refl) e.0 (word _ _ _ e.9 refl) (position-always i e) (inr (refl, position-keeps i e))
-waits-safe i tr fit (inr (inr (inl (e, answer, is)))) =
+waits-safe i tr (inr (inr (inl (e, answer, is)))) =
     safe-by Position false i general-row tr is (ordinary i true _ e refl) e.0 (word _ _ _ e.9 refl) (general-always i e) (inl (refl, general-keeps i e))
-waits-safe i tr fit (inr (inr (inr (inl (e, answer, is))))) =
-    safe-by Position false i moving-row tr is (ordinary i true _ e refl) e.0 (word _ _ _ e.9 refl) (moving-always i e)
-      (inr (inr (refl, (λ z. omega (z.0, e.2)), moving-keeps i e)))
-waits-safe i tr fit (inr (inr (inr (inr (inl (e, (old, plans, fine, small, is))))))) =
-    safe-by Velocity false i (swept-row old.w1) tr is (ordinary i false _ e refl) e.0 (word _ _ _ e.9 refl) (swept-always i e fit old.w1 fine small (swept-brief i e fit old plans))
-      (inl (refl, swept-keeps i e fit old.w1 fine small))
-waits-safe i tr fit (inr (inr (inr (inr (inr (e, (t, r, k, solved, _, ft, _, _, _, _, fine, is))))))) =
+waits-safe i tr (inr (inr (inr (e, (t, r, k, solved, _, ft, _, _, _, _, fine, is))))) =
     safe-by Position true i (trapezoid-row (to_bits t)) tr is (ordinary i true _ e refl) e.0 (word _ _ _ e.9 refl)
       (trapezoid-always i e (to_bits t) (omega (fine)) (omega (fine)) (trapezoid-brief i e t r k solved ft))
       (inl (refl, trapezoid-keeps i e (to_bits t) (omega (fine)) (omega (fine))))
 
--- The input of `waits_swept` starts at rest, so its limits are not raised.
-at-rest : (i : input-Input) (place : Bool) → Asks i place (0, 0, 0, 549439154539200512, 4607182418800017408, 4607182418800017408, 4607182418800017408)
-    → ¬ (Raise.starts i ≡ true)
-at-rest i place e h = grind_qf only (e.2, e.3, h)
+up_only : (b : Bool) → beq b false ≡ true → b ≡ false
+up_only false _ = refl
+up_only true e = absurd (false≢true e)
 
-pub wrong-waits_moving-returns-then-fastest-eq0 {𝓁} : wrong-waits_moving-returns-then-fastest-eq0-goal {𝓁}
-wrong-waits_moving-returns-then-fastest-eq0 k tr is =
+-- What `between` of velocity_state asks: the limits 5e8 and 1, from rest to rest.
+bounds : Bounds 0 0 cap New.one
+bounds =
+    let inside = zero-within cap limit-cap omega in
+    (limit-cap, limit-one, inside, inside, omega, omega, omega, omega)
+
+pub wrong-waits_position-between_still-requires {𝓁} : wrong-waits_position-between_still-requires-goal {𝓁}
+wrong-waits_position-between_still-requires k = (omega k.decode-d.ensures.size, bounds)
+
+pub wrong-waits_position-returns-then-between_still-eq0 {𝓁} : wrong-waits_position-returns-then-between_still-eq0-goal {𝓁}
+wrong-waits_position-returns-then-between_still-eq0 k tr is =
     let q = k.in-Ok.field-0 in
-    let words : ◌≡◌ {A = ℕ × ℕ × ℕ × ℕ × ℕ × Bool} q (half, 0, 0, half, 0, q.5) =
-      λ n. (k.if-fastest-eq4602678819172646912.is n, k.if-fastest-eq0.is n, k.if-fastest-eq0-then-fastest-eq0.is n,
-            k.if-fastest-eq4602678819172646912-then-fastest-eq0.is n, k.if-fastest-eq0-then-fastest-eq4602678819172646912.is n, q.5) in
+    let words : ◌≡◌ {A = ℕ × ℕ × ℕ × Bool} q (0, wait, 0, false) =
+      λ n. (k.if-between_still-eq0.is n, k.if-between_still-eq4506651814115716936.is n,
+            k.if-between_still-eq0-then-between_still-eq4506651814115716936.is n, up_only _ k.if-between_still-eq0-then-between_still-eq0.is n) in
     (k.asks.ensures.value k.if-asks.is,
-     (q.5, subst (MovingAnswer (scale 0 way) way slow slow wide New.one gentle) (k.in-Ok.is ∙ ap Ok words) k.fastest.ensures.optimal),
+     (bounds, subst (λ x. BetweenState (scale 0 goal) x 0 0 cap New.one (Ok (0, wait, 0, false))) k.decode-d.ensures.value
+       (subst (BetweenState (scale 0 goal) k.decode-d.result.0 0 0 cap New.one) (k.in-Ok.is ∙ ap Ok words) k.between_still.ensures.fits)),
      some-injective _ _ (sym is) ∙ k.row_of.ensures.value)
-
-one-six : ◌≡◌ {A = ℕ} 1 6 → ⊥
-one-six h = omega h
-
-pub wrong-waits_swept-returns-then-w1-lt9223372036854775808 {𝓁} : wrong-waits_swept-returns-then-w1-lt9223372036854775808-goal {𝓁}
-wrong-waits_swept-returns-then-w1-lt9223372036854775808 k tr is =
-    let i = k.args.input.now in
-    let old = k.in-Ok.field-0 in
-    let e = k.asks.ensures.value k.if-asks.is in
-    let row : old.row ≡ 6 = k.if-row-eq6.is in
-    let given : Planned i (Ok old) =
-       planned-for (New.extended i) i _
-         (elim (subst (Raise.Planned i) k.in-Ok.is k.plan.ensures.planned) [
-           | inl kept ↦ kept.0
-           | inr raised ↦ absurd (at-rest i false e raised.0.0)
-         ]) in
-     let safe : Raise.Safe i (Ok old) = subst (Raise.Safe i) k.in-Ok.is k.plan.ensures.safe in
-    let well = safe.0.6 in
-    let at : PlannedAt Velocity false i (Ok old) =
-      subst (λ b. PlannedAt Velocity b i (Ok old)) (word _ _ _ e.9 refl)
-        (subst (λ c. PlannedAt c (eqb (to_bits i.limits.j_max) New.infinity) i (Ok old)) e.0 (subst (λ b. PlannedFor b i (Ok old)) (ordinary i false _ e refl) given)) in
-    let swept : VelocitySwept i (Ok old) = elim at [
-        | inl jerk ↦ absurd (one-six (sym jerk.1.2.5.0 ∙ row))
-        | inr swept ↦ swept
-      ] in
-    (e, (old, swept, well.11, k.if-w1-lt9223372036854775808.is, some-injective _ _ (sym is) ∙ k.row_of.ensures.value))
 
 pub wrong-waits_trapezoid-returns-then-to_bits-lt9218868437227405312 {𝓁} : wrong-waits_trapezoid-returns-then-to_bits-lt9218868437227405312-goal {𝓁}
 wrong-waits_trapezoid-returns-then-to_bits-lt9218868437227405312 k tr is =
@@ -158,19 +127,15 @@ wrong-waits_trapezoid-returns-then-to_bits-lt9218868437227405312 k tr is =
 pub wrong-stands_still-returns-clause-planned {𝓁} : wrong-stands_still-returns-clause-planned-goal {𝓁}
 wrong-stands_still-returns-clause-planned k =
     let i = k.args.input.now in
-    let f = k.ranges in
-    let fit : Fit i = (f.input-current-v.0, f.input-target-v.0, f.input-limits-a_max.0, f.input-limits-j_max.0) in
     elim k.match-waits.branch [
-      | inl way ↦ subst (Planned-or i) (sym way.value-is) (inl (waits-planned i way.in-Some.field-0 fit (k.waits.ensures.value _ way.in-Some.is)))
+      | inl way ↦ subst (Planned-or i) (sym way.value-is) (inl (waits-planned i way.in-Some.field-0 (k.waits.ensures.value _ way.in-Some.is)))
       | inr way ↦ subst (Planned-or i) (sym way.value-is) (inr way.plan.ensures.planned)
     ]
 
 pub wrong-stands_still-returns-clause-safe {𝓁} : wrong-stands_still-returns-clause-safe-goal {𝓁}
 wrong-stands_still-returns-clause-safe k =
     let i = k.args.input.now in
-    let f = k.ranges in
-    let fit : Fit i = (f.input-current-v.0, f.input-target-v.0, f.input-limits-a_max.0, f.input-limits-j_max.0) in
     elim k.match-waits.branch [
-      | inl way ↦ subst (Safe-or i) (sym way.value-is) (inl (waits-safe i way.in-Some.field-0 fit (k.waits.ensures.value _ way.in-Some.is)))
+      | inl way ↦ subst (Safe-or i) (sym way.value-is) (inl (waits-safe i way.in-Some.field-0 (k.waits.ensures.value _ way.in-Some.is)))
       | inr way ↦ subst (Safe-or i) (sym way.value-is) (inr way.plan.ensures.safe)
     ]

@@ -252,8 +252,8 @@ class Painter:
         trails = [(path[:count:6], colour, 0.85, 0.0035) for path, colour in zip(self.paths, self.series)]
         return snapshot(self.demo, self.data, renderer, trails).resize(ROBOT[2:], Image.LANCZOS)
 
-    def frame(self, renderer, t):
-        count = max(1, int(np.searchsorted(self.t, t, side="right")))
+    def plots(self, count):
+        """The figure with everything that moves drawn up to sample `count`."""
         canvas = self.fig.canvas
         canvas.restore_region(self.background)
         for artist, update in self.moving:
@@ -261,7 +261,11 @@ class Painter:
             if hasattr(artist, "do_3d_projection"):      # a full redraw would do this
                 artist.do_3d_projection()
             artist.axes.draw_artist(artist)
-        image = Image.fromarray(np.asarray(canvas.buffer_rgba())[..., :3].copy())
+        return Image.fromarray(np.asarray(canvas.buffer_rgba())[..., :3].copy())
+
+    def frame(self, renderer, t):
+        count = max(1, int(np.searchsorted(self.t, t, side="right")))
+        image = self.plots(count)
         image.paste(self.robot(renderer, t, count), ROBOT[:2])
         return image
 

@@ -1,5 +1,5 @@
 == depends on
-any_joints durations fixed_duration_general fixed_duration_state motion moving_axes_general position_jerk_general position_state ramps shared_motion unlimited
+any_joints durations fixed_duration_general fixed_duration_state motion moving_axes_general position_jerk_general ramps shared_motion unlimited velocity_state
 
 == rattle/group_motion/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -14,10 +14,10 @@ deps = [
 "//motion",
 "//moving_axes_general",
 "//position_jerk_general",
-"//position_state",
 "//ramps",
 "//shared_motion",
 "//unlimited",
+"//velocity_state",
 "@rattle//library/std",
 ],
 )
@@ -61,8 +61,15 @@ use crate::wide::{ floor, kept, narrow };
 #[derive(Copy, Clone, Drop)] pub enum Pace { Fastest, AtLeast(f64), Cycles((f64, f64)), }
 #[derive(Copy, Clone, Drop)] pub struct Fault { pub error: Error, pub joint: Option<usize>, }
 #[derive(Drop)] pub struct Plan { pub cycles: u64, pub duration: u64, pub motions: Vec<Shared>, }
-#[total] pub(crate) fn questions(inputs: &[Input]) -> Result<Vec<Joint>, usize>
+#[total] pub fn questions(inputs: &[Input]) -> Result<Vec<Joint>, usize>
   ensures { specs.Questions inputs.now result }
+#[total] pub fn proper(pace: Pace) -> bool
+  ensures { result ≡ true → specs.Proper pace }
+  ensures back { result ≡ false → ¬ (specs.Proper pace) }
+#[total] pub fn chosen(pace: Pace, t: u64) -> Option<u64>
+  requires { specs.Proper pace
+  × (t ≤ specs.last) }
+  ensures { specs.Chosen pace t result }
 #[total] pub fn together<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures { specs.Together inputs.now pace result }
@@ -79,7 +86,7 @@ pub mod wide;
 
 == rattle/group_motion/src/line.rt
 #![dialect(Rattle)]
-use crate::ask::placed;
+use crate::ask::{ ask, placed };
 use crate::steady::inert;
 use crate::group::{ Pace, Plan, questions, together };
 use motion::axes::near;
@@ -92,6 +99,64 @@ ghost { from native.List use get_elem? as item_at };
 #[derive(Copy, Clone, Drop)] pub struct Member { pub input: Input, pub line: bool, }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, LimitRange, Line, }
 #[derive(Copy, Clone, Drop)] pub struct Fault { pub error: Error, pub joint: Option<usize>, }
+#[total] pub fn second(members: &[Member]) -> Option<usize>
+  ensures { specs.Second members.now result }
+#[total] pub fn inputs(members: &[Member]) -> Vec<Input>
+  ensures { result ≡ specs.inputs members.now }
+#[total] pub fn after(front: Input, members: &[Member]) -> Vec<Input>
+  ensures { result ≡ front ∷ specs.others members.now }
+#[total] pub fn bare(x: u64) -> u64
+  ensures { result ≡ specs.bare x }
+#[total] pub fn part(c: u64, input: &Input) -> u64
+  ensures { result ≡ specs.part c input.now }
+#[total] pub fn faint(c: u64, r: &Input) -> bool
+  ensures { result ≡ specs.faint c r.now }
+#[total] pub fn jerky(input: &Input) -> bool
+  ensures { result ≡ specs.jerky input.now }
+#[total] pub fn leads(some: bool, member: &Member) -> bool
+  ensures { result ≡ specs.leads some member.now }
+#[total] pub fn eligible(members: &[Member], first: usize) ->(bool, usize)
+  requires { (m : _)
+  × (item_at members.now first ≡ Some m)
+  × (m.line ≡ true) }
+  ensures some { result.0 ≡ specs.some-jerky members.now }
+  ensures one { (m : _)
+  × (item_at members.now result.1 ≡ Some m)
+  × (specs.leads result.0 m ≡ true) }
+#[total] pub fn den(c: u64, r: &Input, input: &Input) -> u64
+  ensures { result ≡ specs.den c r.now input.now }
+#[total] pub fn num(c: u64, r: &Input, input: &Input) -> u64
+  ensures { result ≡ specs.num c r.now input.now }
+#[total] pub fn stray(members: &[Member], c: u64, r: &Input) -> Option<usize>
+  ensures none { result ≡ None → specs.AllOn members.now c r.now }
+  ensures some
+    { (n : _) → result ≡ Some n → (m : _)
+  × (item_at members.now n ≡ Some m)
+  × (m.line ≡ true)
+  × (¬ (specs.OnLine c r.now m.input)) }
+#[total] pub fn opened(w: u64) -> u64
+  ensures { result ≡ specs.opened w }
+#[total] pub fn least(members: &[Member], k: u64, c: u64, r: &Input) -> u64
+  ensures { specs.Least k c r.now members.now result }
+#[total] pub fn opened_pull(a: u64, j: u64) -> u64
+  ensures { result ≡ specs.opened-pull a j }
+#[total] pub fn scaled(r: &Input, v: u64, a: u64, j: u64) -> Input
+  ensures { result ≡ specs.scaled r.now v a j }
+#[total] pub fn woven(members: &[Member], c: u64, r: &Input, found: &[Shared]) -> Vec<Shared>
+  requires { (g : _)
+  × (gs : _)
+  × (found.now ≡ g ∷ gs)
+  × (length gs ≡ length (specs.others members.now)) }
+  ensures { (g : _)
+  × (gs : _)
+  × (found.now ≡ g ∷ gs)
+  × (result ≡ specs.woven c r.now g members.now gs) }
+#[derive(Copy, Clone, Drop)] pub struct Reference { pub c: u64, pub n: usize, pub own: Input, pub asked: Input
+  , }
+#[total] pub fn reference<level l>(members: &[Member], first: usize) -> Result<Reference, Fault>
+  where l >= 1, logic l
+  requires { specs.Second members.now (Some first) }
+  ensures { specs.Referred members.now result }
 #[total] pub fn arrange<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures { specs.Arranged members.now pace result }
@@ -136,7 +201,7 @@ use shared_motion::sample::Shared;
 use crate::ask::placed;
 use crate::wide::full;
 #[derive(Copy, Clone, Drop)] pub enum Date { Any, At(u64), Late, }
-#[total] pub(crate) fn inert(input: &Input) -> bool
+#[total] pub fn inert(input: &Input) -> bool
   ensures { result ≡ specs.inert input.now }
 #[total] pub(crate) fn coasting(input: &Input) -> Option<Joint>
   ensures some { (q : _) → result ≡ Some q → specs.Coasting input.now q }
@@ -149,7 +214,7 @@ use crate::wide::full;
   requires { specs.Coasts input.now
   × (t ≤ specs.last) }
   ensures { specs.Coasted input.now t result }
-#[total] pub(crate) fn dates<level l>(inputs: &[Input], joints: &[Joint]) -> Date
+#[total] pub fn dates<level l>(inputs: &[Input], joints: &[Joint]) -> Date
   where l >= 1, logic l
   requires { specs.Asks inputs.now joints.now }
   ensures { specs.All-dated inputs.now (length inputs.now) result }
@@ -166,14 +231,17 @@ use unlimited::plan::{ ample, enough };
   ensures { result ≡ specs.full x }
 #[total] pub(crate) fn stood(input: &Input) -> Input
   ensures { result ≡ specs.stood input.now }
-#[total] pub(crate) fn narrow(inputs: &[Input], joints: &[Joint], t: u64) -> Option<usize>
+#[total] pub fn wide(input: &Input, q: Joint, t: u64) -> bool
+  ensures { result ≡ true → specs.Wide t input.now q }
+  ensures back { result ≡ false → ¬ (specs.Wide t input.now q) }
+#[total] pub fn narrow(inputs: &[Input], joints: &[Joint], t: u64) -> Option<usize>
   requires { specs.Asks inputs.now joints.now }
   ensures none { result ≡ None → specs.Wides t inputs.now joints.now }
-  ensures some { (n : ℕ) → result ≡ Some n → specs.Narrow-at t inputs.now joints.now n }
+  ensures some { (n : ℕ) → result ≡ Some n → specs.First-narrow t inputs.now joints.now n }
 #[total] pub(crate) fn kept(inputs: &[Input], joints: &[Joint], t: u64) -> Vec<Joint>
   requires { specs.Asks inputs.now joints.now }
   ensures { specs.Kept t inputs.now joints.now result }
-#[total] pub(crate) fn floor(pace: Pace, k: u64, t: u64) -> bool
+#[total] pub fn floor(pace: Pace, k: u64, t: u64) -> bool
   ensures { result ≡ true → specs.Floor pace k t }
   ensures back { result ≡ false → ¬ (specs.Floor pace k t) }
 
@@ -186,6 +254,7 @@ pub mod Drawn
 pub mod Lengths
 pub mod Raise
 pub mod Hair
+pub mod Wide
 
 == rattle/group_motion/specs/Lib.antt
 pub mod Lines
@@ -199,11 +268,12 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Value use IsFinite
 from Rattle.any_joints.specs use Zip1
-pub from Rattle.group_motion.specs.Lines use AllOn, Along, Alike, bare, cap, copied, den, far, flip, gone,
-  head-or, is-placed, jerky, key, Largest, leads, Leads, Least, num, OnLine, opened, opened-pull, others, part
-  , placed, places, scaled, Share, some-jerky, start, Still, tail, way, Within, woven
-pub from Rattle.group_motion.specs.Loose use Free, Freed, Frees, Kept, lacks, leaping, level, Narrow-at, real,
-  Sound, stood, vast, Wide, Wides
+pub from Rattle.group_motion.specs.Lines use AllOn, blurred, Dim, faint, given, Along, Astray, Blamed, Off-at,
+  Passed, Alike, bare, cap, copied, den, far, flip, gone, head-or, is-placed, jerky, key, Largest, leads, Leads
+  , Least, marked, num, OnLine, opened, opened-pull, others, part, placed, places, scaled, Share, some-jerky,
+  start, tail, way, Within, woven
+pub from Rattle.group_motion.specs.Loose use Free, Freed, Frees, Kept, lacks, leaping, level, First-narrow,
+  Narrow-at, real, Sound, stood, vast, Wide, Wides
 pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Allows, Arrives,
   Bound, Chosen, Coasted, Coasting, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient,
   Ranged, rate, Sofar, steady
@@ -213,8 +283,8 @@ from Rattle.any_joints.types use step-Joint, Jerky, Plain, step-Motion, Mix, Lev
 from Rattle.durations.specs use Cycle, Cycles as Fewest-cycles, lasting, Least as Least-duration, Minimum
 from Rattle.durations.types use plan-Error, InvalidInput as Bad, TrajectoryDuration as Long
 from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, AtLeast, Cycles, Fastest, steady-Date,
-  Any, line-Error, line-Fault, line-Member, InvalidInput as Invalid, LimitRange as Outranged, Line,
-  TrajectoryDuration as Longer
+  Any, line-Error, line-Fault, line-Member, line-Reference, InvalidInput as Invalid, LimitRange as Outranged,
+  Line, TrajectoryDuration as Longer
 from Rattle.motion.specs use Effective, infinity, Relaxed, value, Within as Inside, Zero
 from Rattle.motion.specs.Axes use Near as Beside
 from Rattle.motion.types use input-Control, input-Error, input-Input, InvalidInput, LimitRange, Position,
@@ -353,13 +423,13 @@ Wrote i t (Plain (true, p, q, u, w, l, r)) (Level x) m =
   × KeepsPositionJumps t (true, p, q, u, w, l, r) x m
   × Formed m
   × Spanned m) (Levelled 3 t ONE x m
-  × Ends m (to_bits i.current.p) p 0 0 q 0
+  × Ends m (to_bits i.current.p) p 9223372036854775808 0 q 0
   × KeepsVelocityPlain t (true, p, q, u, w, l, r) x m
   × Formed m
   × Spanned m)
 Wrote i t (Plain (false, p, q, u, w, l, r)) (Level x) m =
   cond (placed i) (Levelled 2 t r x m
-  × Ends m p u 0 q w 0
+  × Ends m p u 9223372036854775808 q w 0
   × KeepsPositionPlain t (false, p, q, u, w, l, r) x m
   × Formed m
   × Spanned m) (Levelled 1 t r x m
@@ -621,18 +691,12 @@ Strays ms n =
   (1 < lines ms)
   × ((qs : List JointV)
   × Asks (inputs ms) qs)
-  × ((c : ℕ)
-  × (k : ℕ)
+  × (Astray ms n
+  ⊎ ((c : ℕ)
   × (r : line-Member)
-  × Leads ms c k r
-  × (((m : line-Member)
-  × (get_elem? ms n ≡ Some m)
-  × (m.line ≡ true)
-  × (¬ (OnLine c r.input m.input)))
-  ⊎ ((k ≡ n)
-  × ((is : List input-Input)
-  × Problem ms c k r is
-  × Head-unasked Barred is))))
+  × (is : List input-Input)
+  × Problem ms c n r is
+  × Head-unasked Barred is))
 abbrev pub Jammed : List line-Member → group-Pace → input-Error → Type 1
 Jammed ms pace e =
   (c : ℕ)
@@ -681,6 +745,16 @@ Unarranged ms pace Line (Some n) =
   Lift (Strays ms n)
 Unarranged ms pace Line None =
   Lift ⊥
+abbrev pub Referred : List line-Member → Result line-Reference line-Fault → Type 1
+Referred ms (Ok f) =
+  Lift { 0, 1 } ((r : line-Member)
+  × (r.input ≡ f.own)
+  × Problem ms f.c f.n r (f.asked ∷ others ms)
+  × ((q : JointV)
+  × Asked f.asked q
+  × Valid q))
+Referred ms (Err f) =
+  (pace : group-Pace) → Unarranged ms pace f.error f.joint
 abbrev pub Arranged : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Arranged ms pace (Ok plan) =
   ◌⊎◌ { 1, 1 } ((lines ms ≤ 1)
@@ -724,10 +798,13 @@ abbrev pub way : input-Input → ℕ
 way i =
   cond (placed i && is_finite i.target.p && is_finite i.current.p) (to_bits (sub binary64 i.target.p
   i.current.p)) 0
+abbrev pub given : input-Input → ℕ
+given i =
+  cond (ltb (bare (to_bits i.current.a)) infinity) (to_bits i.current.a) 0
 abbrev pub part : ℕ → input-Input → ℕ
 part c i =
   cond (eqb c 0) (to_bits i.current.v) (cond (eqb c 1) (to_bits i.target.v) (cond (eqb c 2) (to_bits i.target.a
-  ) (cond (eqb c 3) (start i) (way i))))
+  ) (cond (eqb c 3) (start i) (cond (eqb c 5) (given i) (way i)))))
 abbrev pub jerky : input-Input → Bool
 jerky i =
   not (eqb (to_bits i.limits.j_max) infinity)
@@ -739,10 +816,15 @@ some-jerky (m ∷ ms) =
 abbrev pub leads : Bool → line-Member → Bool
 leads some m =
   m.line && (jerky m.input || not some)
-abbrev pub Still : List line-Member → ℕ → Type 0
-Still ms c =
-  (i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true → bare (part c m.input)
-  ≡ 0
+unfoldable pub faint : ℕ → input-Input → Bool
+faint c r =
+  eqb (bare (part c r)) 0 || (eqb c 0 && not (ltb (bare (start r)) (bare (to_bits r.current.v) +
+  90071992547409920)))
+unfoldable pub blurred : input-Input → Bool
+blurred r =
+  not (placed r) || (not (ltb (bare (to_bits r.current.p)) (bare (way r) + 90071992547409920) && ltb (bare (
+  to_bits r.target.p)) (bare (way r) + 90071992547409920)) || not (ltb (bare (start r)) (bare (way r) +
+  180143985094819840)))
 abbrev pub Largest : List line-Member → (c n : ℕ) → line-Member → Type 0
 Largest ms c n r =
   (get_elem? ms n ≡ Some r)
@@ -750,33 +832,28 @@ Largest ms c n r =
   × ((i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true → (bare (part c
   m.input) ≤ bare (part c r.input))
   × (i < n → bare (part c m.input) < bare (part c r.input)))
-abbrev pub Leads : List line-Member → (c n : ℕ) → line-Member → Type 0
-Leads ms c n r =
-  Largest ms c n r
-  × ((k : ℕ) → k < c → Still ms k)
-  × ((bare (part c r.input) ≢ 0)
-  ⊎ (c ≡ 4))
-abbrev pub key : ℕ → input-Input → ℕ
-key c i =
-  cond (eqb c 3 && not (jerky i)) 4 c
+abbrev pub key : ℕ → (r i : input-Input) → ℕ
+key c r i =
+  cond (eqb c 3 && not (jerky i)) (cond (blurred r) 5 4) c
 abbrev pub den : ℕ → (r i : input-Input) → ℕ
 den c r i =
   let x =
-  part (key c i) r in
+  part (key c r i) r in
   cond (eqb (bare x) 0) ONE (bare x)
 abbrev pub num : ℕ → (r i : input-Input) → ℕ
 num c r i =
   let x =
-  part (key c i) r in
+  part (key c r i) r in
   let y =
-  part (key c i) i in
+  part (key c r i) i in
   cond (eqb (bare x) 0) ONE (cond (ltb x 9223372036854775808) y (flip y))
 abbrev pub Within : ℚ → ℚ → Type 0
 Within x b =
   Size x b
-abbrev pub Alike : (n d x y : ℕ) → Type 0
-Alike n d x y =
-  Size ((value x ⊠ value d ⊟ value n ⊠ value y) ⊠ (1000000000000 // (2 ^ 0))) (value (bare x) ⊠ value d)
+abbrev pub Alike : (n d x y g : ℕ) → Type 0
+Alike n d x y g =
+  Size ((value x ⊠ value d ⊟ value n ⊠ value y) ⊠ (1000000000000 // (2 ^ 0))) (value (bare x) ⊠ value d ⊞ value
+  (bare n) ⊠ value (bare g))
 abbrev pub gone : input-Input → ℚ
 gone i =
   value (to_bits i.target.p) ⊟ value (to_bits i.current.p)
@@ -787,8 +864,9 @@ abbrev pub Along : (n d : ℕ) → (i r : input-Input) → Type 0
 Along n d i r =
   let rounding =
   value d ⊠ places i ⊞ value (bare n) ⊠ places r in
-  Size ((gone i ⊠ value d ⊟ value n ⊠ gone r) ⊠ (10000000000 // (2 ^ 0))) (value (bare (way i)) ⊠ value d ⊞
-  rounding ⊠ (10000000000 // (2 ^ 50)))
+  Size ((gone i ⊠ value d ⊟ value n ⊠ gone r) ⊠ (1000000000000 // (2 ^ 0))) (value (bare (way i)) ⊠ value d ⊠ (
+  100 // (2 ^ 0)) ⊞ rounding ⊠ (1000000000000 // (2 ^ 50)) ⊞ value (bare n) ⊠ value (bare (to_bits r.current.v
+  )))
 abbrev pub OnLine : ℕ → (r i : input-Input) → Type 0
 OnLine c r i =
   let n =
@@ -796,15 +874,62 @@ OnLine c r i =
   let d =
   den c r i in
   (placed i ≡ placed r)
-  × Alike n d (to_bits i.current.v) (to_bits r.current.v)
-  × Alike n d (to_bits i.target.v) (to_bits r.target.v)
-  × (jerky i ≡ true → Alike n d (start i) (start r))
-  × Alike n d (to_bits i.target.a) (to_bits r.target.a)
+  × Alike n d (to_bits i.current.v) (to_bits r.current.v) (start r)
+  × Alike n d (to_bits i.target.v) (to_bits r.target.v) 0
+  × (jerky i ≡ true → Alike n d (start i) (start r) (to_bits r.limits.j_max))
+  × Alike n d (to_bits i.target.a) (to_bits r.target.a) 0
   × (placed i ≡ true → Near (way i) (to_bits i.current.p) (to_bits i.target.p)
   × Along n d i r)
 abbrev pub AllOn : List line-Member → ℕ → input-Input → Type 0
 AllOn ms c r =
   (i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → m.line ≡ true → OnLine c r m.input
+abbrev pub Off-at : List line-Member → ℕ → input-Input → ℕ → Type 0
+Off-at ms c r n =
+  (m : line-Member)
+  × (get_elem? ms n ≡ Some m)
+  × (m.line ≡ true)
+  × (¬ (OnLine c r m.input))
+abbrev pub Dim : List line-Member → ℕ → Type 0
+Dim ms c =
+  (k : ℕ)
+  × (r : line-Member)
+  × Largest ms c k r
+  × (faint c r.input ≡ true)
+abbrev pub Passed : List line-Member → ℕ → Type 0
+Passed ms c =
+  Dim ms c
+  ⊎ ((k : ℕ)
+  × (r : line-Member)
+  × Largest ms c k r
+  × ((n : ℕ)
+  × Off-at ms c r.input n))
+abbrev pub Leads : List line-Member → (c n : ℕ) → line-Member → Type 0
+Leads ms c n r =
+  Largest ms c n r
+  × ((k : ℕ) → k < c → Passed ms k)
+  × ((faint c r.input ≡ false)
+  ⊎ (c ≡ 4))
+abbrev pub Blamed : List line-Member → ℕ → Option ℕ → Type 0
+Blamed ms c None =
+  (j : ℕ) → j < c → Dim ms j
+Blamed ms c (Some n) =
+  (i : ℕ)
+  × (k : ℕ)
+  × (r : line-Member)
+  × Largest ms i k r
+  × ((faint i r.input ≡ false)
+  ⊎ (i ≡ 4))
+  × ((j : ℕ) → j < i → Dim ms j)
+  × Off-at ms i r.input n
+abbrev pub Astray : List line-Member → ℕ → Type 0
+Astray ms n =
+  Blamed ms 5 (Some n)
+  × ((c : ℕ) → c < 4 → Passed ms c)
+  × ((k : ℕ)
+  × (r : line-Member)
+  × Largest ms 4 k r
+  × ((i : ℕ)
+  × Off-at ms 4 r.input i))
 abbrev pub far : ℕ → ℕ
 far w =
   cond (eqb w infinity) 9218868437227405311 w
@@ -856,6 +981,10 @@ scaled r v a j =
   from_bits a; j_max =
   from_bits j };
 }
+abbrev pub marked : input-Input → ℕ
+marked i =
+  cond (eqb (to_bits i.limits.j_max) infinity) 9223372036854775808 (cond (eqb (to_bits i.current.a)
+  9223372036854775808) 0 (to_bits i.current.a))
 abbrev pub copied : ℕ → (r i : input-Input) → sample-Shared → sample-Shared
 copied c r i g =
   record { kind =
@@ -865,7 +994,7 @@ copied c r i g =
   g.j; p0 =
   to_bits i.current.p; v0 =
   to_bits i.current.v; a0 =
-  start i; pf =
+  marked i; pf =
   cond (placed i) (to_bits i.target.p) 0; vf =
   to_bits i.target.v; af =
   to_bits i.target.a; weight =
@@ -911,8 +1040,8 @@ woven c r g (m ∷ ms) xs =
 
 == rattle/group_motion/specs/Loose.antt
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Lift, List, Some, [], cond, eqb, false, ltb, not, true, ℕ, ⊤, ◌∷◌, ◌≡◌,
-  ◌&&◌, ◌||◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Lift, List, Some, [], cond, eqb, false, ltb, not, true, ℕ, ⊤, ◌∷◌, ◌<◌,
+  ◌≡◌, ◌&&◌, ◌||◌, ◌⊎◌
 from Rattle.motion.specs.Reason use Holds
 from Rattle.any_joints.specs use Can, F, JointV
 from Rattle.any_joints.types use Jerky, Plain
@@ -1021,6 +1150,10 @@ Narrow-at t is qs n =
   × (get_elem? is n ≡ Some i)
   × (get_elem? qs n ≡ Some q)
   × (¬ (Wide t i q))
+abbrev pub First-narrow : ℕ → List input-Input → List JointV → ℕ → Type 0
+First-narrow t is qs n =
+  Narrow-at t is qs n
+  × ((k : ℕ) → k < n → ¬ (Narrow-at t is qs k))
 
 == rattle/group_motion/specs/Raise.antt
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true,

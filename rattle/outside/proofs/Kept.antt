@@ -1,0 +1,337 @@
+-- On the way back into the limits: the acceleration and the speed at every time before its end.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Ok, ℕ, cond, eqb, ltb, true, false, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.motion.specs use value, exact, initial, reached, advance, State3, Limit
+from Rattle.motion.specs.Lemmas.Facts use of_path, which, leb_yes, leb_no
+from Rattle.motion.specs.Lemmas.Limits use limit-pos, limit-low
+from Rattle.motion.specs.Lemmas.Words use nonneg, negated, strict, value-one, zero-word
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.types use input-Input, Position, Velocity, input-Control
+from Rattle.outside.crate.proofs.End use fallen-end, a-end, v-end
+from Rattle.outside.crate.proofs.Words use weak
+from Rattle.motion.specs.Reason use unlimited
+from Rattle.outside.specs use Formed, Passing, Way, WayAt, Both, One, begins, facing, falls, led, a-word, j-word
+from Rattle.outside.types use parts-Lead
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use mul-pos, total, leb→≤
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- Over the numbers: a ramp down from a for the length r, then a hold for the length h.
+
+abbrev two : ℚ
+two = 2 // (2 ^ 0)
+
+abbrev half : ℚ
+half = 1 // (2 ^ 1)
+
+abbrev ramped : ℚ → ℚ → ℚ → ℚ
+ramped a w x = w ⊞ a ⊠ x ⊟ half ⊠ (x ⊠ x)
+
+abbrev Way-down : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Way-down a w r h y z = Passing (a, w, Q0) (a ⊟ r, ramped a w r ⊞ (a ⊟ r) ⊠ h, Q0) (y, z, Q0)
+
+side : (x : ℚ) → (Q0 ≼ x) ⊎ (x ≼ Q0)
+side x = elim (which (leb Q0 x)) [
+    | inl yes' ↦ inl (leb→≤ Q0 x (of_path (leb Q0 x) yes'))
+    | inr no' ↦ inr (total Q0 x (λ back. false≢true (sym no' ∙ leb_yes Q0 x back)))
+  ]
+
+square-is : (x : ℚ) → Q0 ≼ x ⊠ x
+square-is x = elim (side x) [
+    | inl up ↦ lin (up ✕ up) (reify atom) unfold follows in tt
+    | inr down ↦
+      let up : Q0 ≼ qneg x = lin down (reify atom) unfold follows in tt in
+      lin (up ✕ up) (reify atom) unfold follows in tt
+  ]
+
+on-ramp : (a w r h x : ℚ) → Q0 ≼ x → x ≼ r → Q0 ≼ h → Way-down a w r h (a ⊟ x) (ramped a w x)
+on-ramp a w r h x x0 xr h0 =
+    let left : Q0 ≼ r ⊟ x = lin xr (reify atom) unfold follows in tt in
+    ( lin xr (reify atom) unfold follows in tt, lin x0 (reify atom) unfold follows in tt
+    , elim (side (a ⊟ x)) [
+        | inl up ↦ inl (lin (up ✕ x0 & x0 ✕ x0) (reify atom) unfold follows in tt)
+        | inr down ↦
+          let below : Q0 ≼ x ⊟ a = lin down (reify atom) unfold follows in tt in
+          inr (lin (below ✕ left & left ✕ left & below ✕ h0 & left ✕ h0) (reify atom) unfold follows in tt)
+      ]
+    , elim (side a) [
+        | inl up ↦
+          let square : Q0 ≼ (a ⊟ x) ⊠ (a ⊟ x) = square-is (a ⊟ x) in
+          inr (inr (up, lin square (reify atom) unfold follows in tt))
+        | inr down ↦
+          let below : Q0 ≼ qneg a = lin down (reify atom) unfold follows in tt in
+          inl (lin (below ✕ x0 & x0 ✕ x0) (reify atom) unfold follows in tt)
+      ] )
+
+on-hold : (a w r h x : ℚ) → Q0 ≼ x → x ≼ h → Q0 ≼ r → Way-down a w r h (a ⊟ r) (ramped a w r ⊞ (a ⊟ r) ⊠ x)
+on-hold a w r h x x0 xh r0 =
+    let left : Q0 ≼ h ⊟ x = lin xh (reify atom) unfold follows in tt in
+    ( lin tt (reify atom) unfold follows in tt, lin r0 (reify atom) unfold follows in tt
+    , elim (side (a ⊟ r)) [
+        | inl up ↦ inl (lin (up ✕ r0 & r0 ✕ r0 & up ✕ x0) (reify atom) unfold follows in tt)
+        | inr down ↦
+          let below : Q0 ≼ r ⊟ a = lin down (reify atom) unfold follows in tt in
+          inr (lin (below ✕ left) (reify atom) unfold follows in tt)
+      ]
+    , elim (side (a ⊟ r)) [
+        | inl up ↦ inr (inl (lin (up ✕ left) (reify atom) unfold follows in tt))
+        | inr down ↦
+          let below : Q0 ≼ r ⊟ a = lin down (reify atom) unfold follows in tt in
+          elim (side a) [
+            | inl up ↦
+              let square : Q0 ≼ (a ⊟ r) ⊠ (a ⊟ r) = square-is (a ⊟ r) in
+              inr (inr (up, lin (square & below ✕ x0) (reify atom) unfold follows in tt))
+            | inr neg' ↦
+              let under : Q0 ≼ qneg a = lin neg' (reify atom) unfold follows in tt in
+              inl (lin (under ✕ r0 & r0 ✕ r0 & below ✕ x0) (reify atom) unfold follows in tt)
+          ]
+      ] )
+
+-- ---- The exact states
+
+abbrev First : State3 → ℚ → ℚ → Type 0
+First s a w = (s.0 ≡ a) × (s.1 ≡ w)
+
+-- Only the acceleration and the speed count.
+passing-is : {x e s : State3} {ax wx ae we y z : ℚ} → First x ax wx → First e ae we → First s y z
+    → Passing (ax, wx, Q0) (ae, we, Q0) (y, z, Q0) → Passing x e s
+passing-is hx he hs p =
+    rw (hx.0, hx.1, he.0, he.1, hs.0, hs.1) p
+
+abbrev lead1 : Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → parts-Lead
+lead1 dn p v a j d h = record { kind = 1; down = cond dn 1 0; p0 = p; v0 = v; a0 = a; rate = j; d1 = d; d2 = h }
+
+abbrev turn : Bool → ℚ
+turn dn = cond dn (qneg (1 // 1)) (1 // 1)
+
+at-ramp : (dn : Bool) (p v a j d h : ℕ) (t : ℚ) → leb (value j ⊠ value d) (value j ⊠ t) ≡ false
+    → First (exact (led (lead1 dn p v a j d h)) t) (value a ⊞ turn dn ⊠ (value j ⊠ t))
+        (value j ⊠ value v ⊞ value a ⊠ (value j ⊠ t) ⊞ half ⊠ (turn dn ⊠ ((value j ⊠ t) ⊠ (value j ⊠ t))))
+at-ramp true p v a j d h t no' = rw no' (refl, refl)
+at-ramp false p v a j d h t no' = rw no' (refl, refl)
+
+at-hold : (dn : Bool) (p v a j d h : ℕ) (t : ℚ) → leb (value j ⊠ value d) (value j ⊠ t) ≡ true
+    → leb (value j ⊠ value h) (value j ⊠ t ⊟ value j ⊠ value d) ≡ false
+    → First (exact (led (lead1 dn p v a j d h)) t) (value a ⊞ turn dn ⊠ (value j ⊠ value d))
+        (value j ⊠ value v ⊞ value a ⊠ (value j ⊠ value d) ⊞ half ⊠ (turn dn ⊠ ((value j ⊠ value d) ⊠ (value j ⊠ value d)))
+         ⊞ (value a ⊞ turn dn ⊠ (value j ⊠ value d)) ⊠ (value j ⊠ t ⊟ value j ⊠ value d))
+at-hold true p v a j d h t yes' no' =
+    rw (yes', no') (ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+at-hold false p v a j d h t yes' no' =
+    rw (yes', no') (ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+
+abbrev Kept-at : parts-Lead → ℚ → Type 0
+Kept-at l t = Passing (facing l (initial (led l))) (facing l (reached (led l))) (facing l (exact (led l) t))
+
+kept-by : (l : parts-Lead) (t : ℚ) {ax wx ae we y z : ℚ} → First (facing l (initial (led l))) ax wx → First (facing l (reached (led l))) ae we
+    → First (facing l (exact (led l) t)) y z → Passing (ax, wx, Q0) (ae, we, Q0) (y, z, Q0) → Kept-at l t
+kept-by l t hx he hs p =
+    passing-is {x = facing l (initial (led l))} {e = facing l (reached (led l))} {s = facing l (exact (led l) t)} hx he hs p
+
+times0 : {x y : ℚ} → Q0 ≼ x → Q0 ≼ y → Q0 ≼ x ⊠ y
+times0 h k = lin (h ✕ k) (reify atom) unfold follows in tt
+
+below-of-leb : (x y : ℚ) → leb x y ≡ false → y ≼ x
+below-of-leb x y no' = total x y (λ back. false≢true (sym no' ∙ leb_yes x y back))
+
+both-kept : (dn : Bool) (p v a j d h : ℕ) (t : ℚ) → Q0 ≺ value j → Q0 ≼ value d → Q0 ≼ value h → Q0 ≼ t → t ≺ value d ⊞ value h
+    → Kept-at (lead1 dn p v a j d h) t
+both-kept dn p v a j d h t j0 d0 h0 t0 before =
+    let J : ℚ = value j in
+    let jd0 : Q0 ≼ J ⊠ value d = times0 (weak j0) d0 in
+    let jh0 : Q0 ≼ J ⊠ value h = times0 (weak j0) h0 in
+    let jt0 : Q0 ≼ J ⊠ t = times0 (weak j0) t0 in
+    let left : Q0 ≺ value d ⊞ value h ⊟ t = λ back. before (lin back (reify atom) unfold follows in tt) in
+    let more : Q0 ≺ J ⊠ (value d ⊞ value h ⊟ t) = mul-pos _ _ j0 left in
+    elim (which (leb (J ⊠ value d) (J ⊠ t))) [
+      | inr no' ↦ ramp-kept dn p v a j d h t no' jt0 (below-of-leb _ _ no') jh0
+      | inl yes' ↦
+        let past : J ⊠ value d ≼ J ⊠ t = leb→≤ _ _ (of_path _ yes') in
+        let short : J ⊠ t ⊟ J ⊠ value d ≺ J ⊠ value h = λ back. more (lin back (reify atom) unfold follows in tt) in
+        hold-kept dn p v a j d h t yes' (leb_no _ _ short) (lin past (reify atom) unfold follows in tt) (weak short) jd0
+    ]
+  where
+    ramp-kept : (dn : Bool) (p v a j d h : ℕ) (t : ℚ) → leb (value j ⊠ value d) (value j ⊠ t) ≡ false → Q0 ≼ value j ⊠ t
+        → value j ⊠ t ≼ value j ⊠ value d → Q0 ≼ value j ⊠ value h → Kept-at (lead1 dn p v a j d h) t
+    ramp-kept true p v a j d h t no' x0 xr h0 =
+        let end = fallen-end p v a j d h (qneg (1 // 1)) true refl in
+        let s = at-ramp true p v a j d h t no' in
+        kept-by (lead1 true p v a j d h) t (refl, refl) (end.0 ∙ ring (reify atom) (unfold alike in tt), end.1 ∙ ring (reify atom) (unfold alike in tt))
+          (s.0 ∙ ring (reify atom) (unfold alike in tt), s.1 ∙ ring (reify atom) (unfold alike in tt))
+          (on-ramp (value a) (value j ⊠ value v) (value j ⊠ value d) (value j ⊠ value h) (value j ⊠ t) x0 xr h0)
+    ramp-kept false p v a j d h t no' x0 xr h0 =
+        let end = fallen-end p v a j d h (1 // 1) false refl in
+        let s = at-ramp false p v a j d h t no' in
+        kept-by (lead1 false p v a j d h) t (refl, refl) (ap qneg end.0 ∙ ring (reify atom) (unfold alike in tt), ap qneg end.1 ∙ ring (reify atom) (unfold alike in tt))
+          (ap qneg s.0 ∙ ring (reify atom) (unfold alike in tt), ap qneg s.1 ∙ ring (reify atom) (unfold alike in tt))
+          (on-ramp (qneg (value a)) (qneg (value j ⊠ value v)) (value j ⊠ value d) (value j ⊠ value h) (value j ⊠ t) x0 xr h0)
+
+    hold-kept : (dn : Bool) (p v a j d h : ℕ) (t : ℚ) → leb (value j ⊠ value d) (value j ⊠ t) ≡ true
+        → leb (value j ⊠ value h) (value j ⊠ t ⊟ value j ⊠ value d) ≡ false → Q0 ≼ value j ⊠ t ⊟ value j ⊠ value d
+        → value j ⊠ t ⊟ value j ⊠ value d ≼ value j ⊠ value h → Q0 ≼ value j ⊠ value d → Kept-at (lead1 dn p v a j d h) t
+    hold-kept true p v a j d h t yes' no' x0 xh r0 =
+        let end = fallen-end p v a j d h (qneg (1 // 1)) true refl in
+        let s = at-hold true p v a j d h t yes' no' in
+        kept-by (lead1 true p v a j d h) t (refl, refl) (end.0 ∙ ring (reify atom) (unfold alike in tt), end.1 ∙ ring (reify atom) (unfold alike in tt))
+          (s.0 ∙ ring (reify atom) (unfold alike in tt), s.1 ∙ ring (reify atom) (unfold alike in tt))
+          (on-hold (value a) (value j ⊠ value v) (value j ⊠ value d) (value j ⊠ value h) (value j ⊠ t ⊟ value j ⊠ value d) x0 xh r0)
+    hold-kept false p v a j d h t yes' no' x0 xh r0 =
+        let end = fallen-end p v a j d h (1 // 1) false refl in
+        let s = at-hold false p v a j d h t yes' no' in
+        kept-by (lead1 false p v a j d h) t (refl, refl) (ap qneg end.0 ∙ ring (reify atom) (unfold alike in tt), ap qneg end.1 ∙ ring (reify atom) (unfold alike in tt))
+          (ap qneg s.0 ∙ ring (reify atom) (unfold alike in tt), ap qneg s.1 ∙ ring (reify atom) (unfold alike in tt))
+          (on-hold (qneg (value a)) (qneg (value j ⊠ value v)) (value j ⊠ value d) (value j ⊠ value h) (value j ⊠ t ⊟ value j ⊠ value d) x0 xh r0)
+
+-- ---- A hold at the largest acceleration, with the rate 1
+
+abbrev one-word' : ℕ
+one-word' = 4607182418800017408
+
+abbrev lead2 : Bool → ℕ → ℕ → ℕ → ℕ → parts-Lead
+lead2 dn p v a d = record { kind = 2; down = cond dn 1 0; p0 = p; v0 = v; a0 = 0; rate = a; d1 = 0; d2 = d }
+
+-- The speed of the hold after the length x.
+abbrev held-speed : ℚ → ℚ → ℚ → ℚ → ℚ
+held-speed o w v x = o ⊠ v ⊞ w ⊠ x ⊞ half ⊠ (Q0 ⊠ (x ⊠ x))
+
+pushed : Bool → ℕ → ℕ
+pushed dn a = a % 2 ^ 63 + cond dn (2 ^ 63) 0
+
+at-slow : (dn : Bool) (p v a d : ℕ) (t : ℚ) → leb (value d) (value one-word' ⊠ t) ≡ false
+    → First (exact (led (lead2 dn p v a d)) t) (value (pushed dn a)) (held-speed (value one-word') (value (pushed dn a)) (value v) (value one-word' ⊠ t))
+unfolding pushed
+at-slow true p v a d t no' = rw no' (ring (reify atom) (unfold alike in tt), refl)
+at-slow false p v a d t no' = rw no' (ring (reify atom) (unfold alike in tt), refl)
+
+slow-end : (dn : Bool) (p v a d : ℕ)
+    → First (reached (led (lead2 dn p v a d))) (value (pushed dn a)) (held-speed (value one-word') (value (pushed dn a)) (value v) (value d))
+unfolding pushed
+slow-end true p v a d = (ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+slow-end false p v a d = (ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+
+pushed-is : (dn : Bool) (a : ℕ) → a < 2 ^ 63 → value (pushed dn a) ≡ turn dn ⊠ value a
+unfolding pushed
+pushed-is true a low =
+    (let e : a % 2 ^ 63 + 2 ^ 63 ≡ a + 2 ^ 63 = omega only low in ap value e) ∙ negated a low ∙ ring (reify atom) (unfold alike in tt)
+pushed-is false a low = (let e : a % 2 ^ 63 + 0 ≡ a = omega only low in ap value e) ∙ ring (reify atom) (unfold alike in tt)
+
+on-slow : (w g d x : ℚ) → Q0 ≼ g → x ≼ d → Q0 ≼ x
+    → Passing (Q0, w, Q0) (qneg g, w ⊟ g ⊠ d, Q0) (qneg g, w ⊟ g ⊠ x, Q0)
+on-slow w g d x g0 xd x0 =
+    let left : Q0 ≼ d ⊟ x = lin xd (reify atom) unfold follows in tt in
+    ( lin tt (reify atom) unfold follows in tt, lin g0 (reify atom) unfold follows in tt
+    , inr (lin (g0 ✕ left) (reify atom) unfold follows in tt), inl (lin (g0 ✕ x0) (reify atom) unfold follows in tt) )
+
+slow-kept : (dn : Bool) (p v a d : ℕ) (t : ℚ) → a < 2 ^ 63 → Q0 ≼ value a → Q0 ≼ t → t ≺ value 0 ⊞ value d → Kept-at (lead2 dn p v a d) t
+slow-kept dn p v a d t low a0 t0 before =
+    let x : ℚ = value one-word' ⊠ t in
+    let same : x ≡ t = ap (λ o. o ⊠ t) value-one ∙ ring (reify atom) (unfold alike in tt) in
+    let z = zero-word in
+    let short : x ≺ value d = λ back. before (lin (back & same & z) (reify atom) unfold follows in tt) in
+    let x0 : Q0 ≼ x = lin (t0 & same) (reify atom) unfold follows in tt in
+    by-side dn p v a d t low (leb_no _ _ short) (on-slow (cond dn (1 // 1) (qneg (1 // 1)) ⊠ (value one-word' ⊠ value v)) (value a) (value d) x a0 (weak short) x0)
+  where
+    by-side : (dn : Bool) (p v a d : ℕ) (t : ℚ) → a < 2 ^ 63 → leb (value d) (value one-word' ⊠ t) ≡ false
+        → (let w = cond dn (1 // 1) (qneg (1 // 1)) ⊠ (value one-word' ⊠ value v) in
+           Passing (Q0, w, Q0) (qneg (value a), w ⊟ value a ⊠ value d, Q0) (qneg (value a), w ⊟ value a ⊠ (value one-word' ⊠ t), Q0))
+        → Kept-at (lead2 dn p v a d) t
+    by-side true p v a d t low no' q =
+        let is = pushed-is true a low in
+        let e = slow-end true p v a d in
+        let s = at-slow true p v a d t no' in
+        kept-by (lead2 true p v a d) t (zero-word, ring (reify atom) (unfold alike in tt))
+          ( e.0 ∙ is ∙ ring (reify atom) (unfold alike in tt)
+          , e.1 ∙ ap (λ w. held-speed (value one-word') w (value v) (value d)) is ∙ ring (reify atom) (unfold alike in tt))
+          ( s.0 ∙ is ∙ ring (reify atom) (unfold alike in tt)
+          , s.1 ∙ ap (λ w. held-speed (value one-word') w (value v) (value one-word' ⊠ t)) is ∙ ring (reify atom) (unfold alike in tt)) q
+    by-side false p v a d t low no' q =
+        let is = pushed-is false a low in
+        let e = slow-end false p v a d in
+        let s = at-slow false p v a d t no' in
+        kept-by (lead2 false p v a d) t (ap qneg zero-word ∙ ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+          ( ap qneg (e.0 ∙ is) ∙ ring (reify atom) (unfold alike in tt)
+          , ap qneg (e.1 ∙ ap (λ w. held-speed (value one-word') w (value v) (value d)) is) ∙ ring (reify atom) (unfold alike in tt))
+          ( ap qneg (s.0 ∙ is) ∙ ring (reify atom) (unfold alike in tt)
+          , ap qneg (s.1 ∙ ap (λ w. held-speed (value one-word') w (value v) (value one-word' ⊠ t)) is) ∙ ring (reify atom) (unfold alike in tt)) q
+
+-- ---- Every way back
+
+Keeps-all : parts-Lead → Type 0
+Keeps-all l = (t : ℚ) → Q0 ≼ t → t ≺ begins l → Kept-at l t
+
+way-kept : (c : input-Control) (u : Bool) (i : input-Input) (acc : ℕ) (l : parts-Lead) → Limit (a-word i) → (u ≡ false → Limit (j-word i))
+    → (c ≡ Velocity → u ≡ false) → WayAt c u i acc (Ok l) → Keeps-all l
+unfolding Keeps-all
+way-kept Velocity u i acc l ha hj hu w =
+    let o = w.0 in
+    let d = o.0 in
+    let j0 = limit-pos (j-word i) (hj (hu refl)) in
+    let d0 : Q0 ≼ value d = nonneg d (omega only (o.1.lower.1)) in
+    let z0 : Q0 ≼ value 0 = nonneg 0 omega in
+    subst (λ l. (t : ℚ) → Q0 ≼ t → t ≺ begins l → Kept-at l t) (sym o.3.lower)
+      (λ t t0 b. both-kept (ltb (to_bits i.current.a) (2 ^ 63)) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (j-word i) d 0 t j0 d0 z0 t0 b)
+way-kept Position true i acc l ha hj hu w =
+    let o = w.0 in
+    let d = o.0 in
+    subst (λ l. (t : ℚ) → Q0 ≼ t → t ≺ begins l → Kept-at l t) (sym o.3.lower)
+      (λ t t0 b. slow-kept (ltb (to_bits i.current.v) (2 ^ 63)) (to_bits i.current.p) (to_bits i.current.v) (a-word i) d t
+        (limit-low (a-word i) ha) (weak (limit-pos (a-word i) ha)) t0 b)
+way-kept Position false i acc l ha hj hu w =
+    let b = w.1 in
+    let plain = b.3.1.lower in
+    let j0 = limit-pos (j-word i) (hj refl) in
+    subst (λ l. (t : ℚ) → Q0 ≼ t → t ≺ begins l → Kept-at l t) (sym b.4.lower)
+      (both-ways b.2 (nonneg b.0 plain.0) (nonneg b.1 plain.1) j0)
+  where
+    both-ways : {p v a j d h : ℕ} (rising : Bool) → Q0 ≼ value d → Q0 ≼ value h → Q0 ≺ value j → (t : ℚ) → Q0 ≼ t
+        → t ≺ value d ⊞ value h
+        → Kept-at (record { kind = 1; down = cond rising 0 1; p0 = p; v0 = v; a0 = a; rate = j; d1 = d; d2 = h }) t
+    both-ways {p} {v} {a} {j} {d} {h} true d0 h0 j0 t t0 b = both-kept false p v a j d h t j0 d0 h0 t0 b
+    both-ways {p} {v} {a} {j} {d} {h} false d0 h0 j0 t t0 b = both-kept true p v a j d h t j0 d0 h0 t0 b
+
+pub kept : (i : input-Input) (acc : ℕ) (l : parts-Lead) → Limit (a-word i) → (unlimited i ≡ false → Limit (j-word i))
+    → (i.control ≡ Velocity → unlimited i ≡ false) → Way i l acc → (t : ℚ) → Q0 ≼ t → t ≺ begins l → Kept-at l t
+unfolding Keeps-all
+kept i acc l ha hj hu w = way-kept i.control (unlimited i) i acc l ha hj hu w
+
+-- Whoever planned it: the words of a way back are enough.
+pub kept-words : (l : parts-Lead) (t : ℚ) → Formed l → Q0 ≼ t → t ≺ begins l → Kept-at l t
+kept-words l t h t0 before = elim h.0 [
+    | inl one ↦ by (λ n. subst (λ k. Kept-at (with-words k n l.a0 l.d1) t) (sym one)) (λ dn. both-kept dn l.p0 l.v0 l.a0 l.rate l.d1 l.d2 t rate0 d1 d2 t0 before)
+    | inr two' ↦
+      let short : t ≺ value 0 ⊞ value l.d2 = subst (λ d. t ≺ value d ⊞ value l.d2) two'.1 before in
+      by (λ n. subst (λ k. Kept-at (with-words k n l.a0 l.d1) t) (sym two'.0))
+        (λ dn. slow-kept dn l.p0 l.v0 l.rate l.d2 t h.2 (weak rate0) t0 short)
+  ]
+  where
+    with-words : ℕ → ℕ → ℕ → ℕ → parts-Lead
+    with-words k n a d = record { kind = k; down = n; p0 = l.p0; v0 = l.v0; a0 = a; rate = l.rate; d1 = d; d2 = l.d2 }
+
+    rate0 : Q0 ≺ value l.rate
+    rate0 = subst (λ x. x ≺ value l.rate) zero-word (strict 0 l.rate h.1 h.2)
+
+    d1 : Q0 ≼ value l.d1
+    d1 = nonneg l.d1 h.3
+
+    d2 : Q0 ≼ value l.d2
+    d2 = nonneg l.d2 h.4
+
+    -- It falls or it does not.
+    by : {P : ℕ → Type 0} → ((n : ℕ) → P n → Kept-at (with-words l.kind n l.a0 l.d1) t) → ((dn : Bool) → P (cond dn 1 0)) → Kept-at l t
+    by {P} back each =
+        let small = h.5.0.1 in
+        let cases : (l.down ≡ 1) ⊎ (l.down ≡ 0) = omega only (down-is, small) in
+        elim cases [
+          | inl d ↦ subst (λ n. Kept-at (with-words l.kind n l.a0 l.d1) t) (sym d) (back 1 (each true))
+          | inr d ↦ subst (λ n. Kept-at (with-words l.kind n l.a0 l.d1) t) (sym d) (back 0 (each false))
+        ]
+      where
+        down-is : (led l).flip ≡ l.down
+        down-is = at (eqb l.kind 1)
+          where
+            at : (b : Bool) → (cond b (led (with-words 1 l.down l.a0 l.d1)) (led (with-words 2 l.down l.a0 l.d1))).flip ≡ l.down
+            at true = refl
+            at false = refl

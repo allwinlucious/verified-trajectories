@@ -1,0 +1,67 @@
+-- Wrong answers between two ends, which are two velocities for the library: `Between` refuses them whatever the ends and the
+-- limits are. They were proved of the solver of S-curves, `scurve`, until position took its place.
+from Prim.Native.Nat use ◌^◌
+from Rattle.position.specs use Between, Capacity, Covers, Ends, change, t_hi, unit
+from Rattle.position.specs.Motion use Moves
+from Rattle.position.types use motion-Error, InvalidInput, TrajectoryDuration
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use rat_nonneg, rat_reflects
+from RattleFloats.Rounds use real
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+use RattleFloats.Solve.Real as RR
+from RattleFloats.Solve.Real use ℝ_algebra
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Rat use ≤_antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
+use reals.Field.CompleteField as R
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, ◌*◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- Standing still, for however small a change and whatever acceleration and time it names.
+pub still-refused : (from-end to-end v a t r k : Float) → val r ≡ 𝟘 → ¬ (change from-end to-end ≡ 𝟘)
+    → ¬ (Between from-end to-end v a (Ok (t, r, k)))
+still-refused from-end to-end v a t r k none moves (_, (_, _, _, _, covers, _)) =
+    let D = change from-end to-end in
+    let D0 : 𝟘 ≤ D = O.abs_nonneg ℚ_algebra _ in
+    let missed : val k * val r * (val t - val r) - D ≡ ◌-◌ 𝟘 D =
+      (λ n. val k * none n * (val t - none n) - D) ∙ ring (reify atom) (unfold alike in tt) in
+    let far : D ≤ abs (◌-◌ 𝟘 D) = lin (O.abs-neg ℚ_algebra D & O.≤-abs ℚ_algebra D & ap abs (minus D)) (reify atom) unfold follows in tt in
+    moves (≤_antisymm _ _ (lin (covers.0 & ap abs missed & far & D0) (reify atom) unfold follows in tt) D0)
+  where
+    minus : (x : ℚ) → ◌-◌ 𝟘 x ≡ reals.Rational.Rat.neg x
+    minus x = ring (reify atom) (unfold alike in tt)
+
+-- A slower one: whatever real motion within the limits gets from one end to the other in a time T, the answer takes at most
+-- (1 + 2^-49) T + 2^-1074.
+pub slower-refused : (from-end to-end v a : Float) (p : Float × Float × Float) (T : ℝ)
+    → Moves (rat (change from-end to-end)) (real v) (real a) T → Between from-end to-end v a (Ok p)
+    → R.◌≤◌ (real p.0) (R.◌+◌ (R.◌+◌ T (R.◌*◌ (rat (8 // (2 ^ 52))) T)) (rat (1 // (2 ^ 1074))))
+slower-refused from-end to-end v a p T motion (_, (_, _, _, _, _, (best, _, least, close))) =
+    let below = least.1 T motion in
+    let c0 : R.◌≤◌ R.𝟘 (rat {R = ℝ} (8 // (2 ^ 52))) = rat_nonneg _ (unfold computes in tt) in
+    let up = O.≤-abs ℝ_algebra (R.◌-◌ (real p.0) best) in
+    let scaled = O.mul_mono ℝ_algebra best T (rat (8 // (2 ^ 52))) c0 below in
+    RR.lin (RR.◌&◌ below (RR.◌&◌ up (RR.◌&◌ close scaled))) (reify RR.atom) unfold RR.follows in tt
+
+-- A false refusal: no real motion takes at most 7000 s where the answer is an error for the duration.
+pub refusal-refused : (from-end to-end v a : Float) (T : ℝ)
+    → Moves (rat (change from-end to-end)) (real v) (real a) T → R.◌≤◌ T (real t_hi)
+    → Between from-end to-end v a (Err TrajectoryDuration) → ⊥
+refusal-refused from-end to-end v a T motion short (_, (_, over, (best, _, feasible))) =
+    over (rat_reflects _ _ (feasible.1
+      (RR.lin (RR.◌&◌ (feasible.0.1 T motion) short) (reify RR.atom) unfold RR.follows in tt)))
+
+-- An invalid input has one answer, and a valid one is never called invalid.
+pub invalid-settled : (from-end to-end v a : Float) (r : Result (Float × Float × Float) motion-Error)
+    → ¬ (Ends from-end to-end v a) → Between from-end to-end v a r → r ≡ Err InvalidInput
+invalid-settled _ _ _ _ (Ok _) bad h = absurd (bad h.0)
+invalid-settled _ _ _ _ (Err InvalidInput) bad h = refl
+invalid-settled _ _ _ _ (Err TrajectoryDuration) bad h = absurd (bad h.0)
+
+pub valid-settled : (from-end to-end v a : Float) → Ends from-end to-end v a → ¬ (Between from-end to-end v a (Err InvalidInput))
+valid-settled _ _ _ _ good h = h.lower good

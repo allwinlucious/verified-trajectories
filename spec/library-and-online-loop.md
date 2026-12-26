@@ -12,7 +12,7 @@ time and each joint's own shortest time (*Reasons, jerk and own times* below), a
 ([`rattle/controller`](../rattle/controller/); *The controller* below). Position extrema and the first time at a position are
 part of the library for a motion of one joint and for a joint among several, as are the first time at a speed and the phases
 ([`rattle/queries`](../rattle/queries/); *Questions about a planned motion* and the sections after it). The rest of this spec
-(`validate_input`, recovery) is not built. **The first version differs from this spec** (details under *Known
+(`validate_input`, limits per direction) is not built. Joints also start outside their limits: [start-outside.md](start-outside.md) has the rules (`rattle/outside`, `rattle/outside_joints`). **The first version differs from this spec** (details under *Known
 differences*): jerk-limited position control refuses some inputs that have a motion; a state within `τ` past a limit
 raises that limit on both sides; the controller replans from the numbers it is given, not from an exact stored state;
 and `sample(duration)` can be the state a moment before the end. That
@@ -32,13 +32,19 @@ binary64 number; otherwise the input goes to the next row that applies.
 | Control | `j_max` | Input | Solver |
 |---|---|---|---|
 | velocity | `+∞` | any | `velocity` |
-| velocity | finite | `a0 = af = 0` | `scurve` |
+| velocity | finite | `a0 = af = 0` | `position`, between two velocities |
 | velocity | finite | any | `velocity_state` |
 | position | `+∞` | `v0 = vf = af = 0`, and `pf = p0` or `\|pf − p0\| ≥ 2⁻⁷⁴` * | `position` |
-| position | `+∞` | any | `position_state` |
+| position | `+∞` | any | `velocity_state`, over the displacement |
 | position | finite | `v0 = a0 = vf = af = 0` * | `position_jerk` |
-| position | finite | `a0 = af = 0` * | `position_jerk_state` |
 | position | finite | any | `position_jerk_general` |
+
+Until 2026-12-26 a solver of its own, `position_jerk_state`, answered a move under a jerk limit with `a0 = af = 0`, a speed at an end and `pf − p0` a binary64
+number. `position_jerk_general` covers those moves and is faster on them: 3.7 µs a call against 7.8 on 20,046 generated cases, end to end on
+one x86-64 machine. So that solver was removed ([what changed](position-jerk-state-1dof.md#who-answers-it)). For these moves the promised end error grew from
+`2⁻⁴⁹` to `2⁻⁴³` of the speed limit times the duration, and the allowed excess over the speed limit from a relative `2⁻⁵¹` to `2⁻⁴³`. In return the acceleration keeps
+to its limit exactly, and a move is no longer refused for a least time just below `7000 s`. These hold for the limits that the solver is given. The time is the least one within the same relative `2⁻⁵²`;
+the absolute part of that bound went from `4·2⁻¹⁰⁷⁴ s` to `2⁻¹⁰⁷⁴ / j_max`, which is larger for `j_max` below 1/4 and still below `5·10⁻³¹⁸ s`.
 
 **What is proved** (the contracts in [`rattle/motion/specs`](../rattle/motion/specs/Lib.antt)):
 
@@ -50,24 +56,24 @@ binary64 number; otherwise the input goes to the next row that applies.
     and for the two rest-to-rest rows it is the **size** of the move, with a clear sign bit. Without that, the
     negative size with the other direction was also "the move", and so was the word of `∞` for the move between
     `−2¹⁰²³` and `2¹⁰²³` (the exact arithmetic reads it as `2¹⁰²⁴`); a solver refuses both.
-  - An error of the `scurve` row holds only for an input with `a0 = af = 0`, and its duration error only from a
-    finite `p0`. Without that, `scurve`'s refusal, which does not look at the accelerations, also stood for inputs
+  - An error of the row between two velocities holds only for an input with `a0 = af = 0`, and its duration error only from a
+    finite `p0`. Without that, that solver's refusal, which does not look at the accelerations, also stood for inputs
     of the `velocity_state` row.
-  - The `position_jerk_state` row holds only if `v0` or `vf` is not 0. From rest to rest the `position_jerk` row
-    answers, whose `7000 s` bound is exact. Without that, the inexact refusal below also stood for its moves.
   - The `position` row states that its profile takes the least time over the real motions, within `position`'s
-    accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Least`). Without that, a profile of
+    accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Between`). Without that, a profile of
     any duration up to `7000 s` was an answer.
-  - The `position` row leaves out moves between 0 and `2⁻⁷⁴` (`5.3e-23`), which `position` answers with a profile that
-    does not move. `position_state` moves for them. Until 2026-12-24 `plan` asked `position` for them too, so it had to
+  - The `position` row leaves out moves between 0 and `2⁻⁷⁴` (`5.3e-23`). `velocity_state` answers them, whose time is within a relative `2⁻⁵²` of the
+    least one; `position` promises `8·2⁻⁵²`, and for `6.753187794523055e-182` under `a_max = 17.455372927162628` it misses by `1.43·2⁻⁵²`. Its answer to a request of its
+    program (`run_case`) could also leave out all of such a move. Until 2026-12-24 `plan` asked `position` for them too, so it had to
     allow an end `2⁻⁶⁴` off the target for every move, and a wrong `plan` that did not begin a move of `2⁻⁶⁵` met the
     contract ([`tests/attacks/routes`](../tests/attacks/routes/src/lib.rt)).
 - `sample` returns the exact state of the trajectory's phases at `t`, each value rounded toward zero, or an error
   only for a `t` that is negative or not finite, words that are not a trajectory, or a value too large for
   binary64. `duration` returns the exact sum of the phase lengths, rounded toward zero, or an error for words that
   are not a trajectory or a sum too large for binary64. Words are **not a trajectory** when one of the thirteen is
-  `∞` or NaN, the row is not one of the seven, `flip` is not 0 or 1, or the jerk `j` is not positive
-  (`specs.Wellformed`, `specs.Scale`).
+  `∞` or NaN, the row is not one of the seven, `flip` is not 0 or 1, the jerk `j` is not positive, or a phase takes a
+  negative time (`specs.Proper`, `specs.Scale`). `jerk` and every other function that reads a trajectory refuses the same words.
+  A negative phase is refused because the questions about a motion have no answer for one, and its duration could be negative.
   Every trajectory that `plan` returns is one (part of `specs.Safe`). Since 2026-12-24 `specs.Safe` also says that no phase
   of it takes a negative time and that it takes at most `7001 s`: other crates need both, and only the proofs had them. Until 2026-12-24 only the jerk was checked:
   the exact arithmetic reads the word of `∞` as `2¹⁰²⁴` and a NaN as more, and a row past 6 as row 6, so forged
@@ -101,26 +107,24 @@ binary64 number; otherwise the input goes to the next row that applies.
   | Solver | `|a|`, `|v|` | at the end: `a`, `v`, `p` off the target by at most |
   |---|---|---|
   | `velocity` | `a_max` | `a`: see below; `v`: `2⁻⁵¹ |vf − v0| + 2⁻¹⁰⁷⁴ a_max` |
-  | `scurve` | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: `2⁻⁴⁹ |vf − v0|` |
-  | `velocity_state` | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
+  | `position`, between two velocities | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: `2⁻⁴⁹ |vf − v0|` |
+  | `velocity_state`, over the velocity change | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
   | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `12·2⁻⁵³ |pf − p0|`, and 0 for `pf = p0` |
-  | `position_state` | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
+  | `velocity_state`, over the displacement | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
   | `position_jerk` | `a_max (1 + 5·2⁻⁵³)`, `v_max (1 + 5·2⁻⁵³)` | `a`, `v`: 0; `p`: `8·2⁻⁵³ |pf − p0|` |
-  | `position_jerk_state` | `A (1 + 2⁻⁵¹)`, `V (1 + 2⁻⁵¹)` | `a`: 0; `v`: `8·2⁻⁵² V + 10⁷·2⁻¹⁰⁷⁴ max(1, V)`; `p`: `8·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
   | `position_jerk_general` | `A`, `V (1 + 2⁻⁴³)` | `a`: 0; `v`: `2⁻⁴³ V`; `p`: `2⁻⁴³ V (T + 2⁻¹⁰²² / j_max)` |
 
-  Four of these bounds are relative to a limit, so for a small move they alone would also permit a motion that never
+  Three of these bounds are relative to a limit, so for a small move they alone would also permit a motion that never
   begins. The same rows are therefore bounded by the motion's own size as well. `s` is any number that `|a|`
-  (for `velocity_state`) or `|v|` (for the others) does not pass where two phases meet, nor at the target; `η = 2⁻¹⁰⁷⁴`.
+  (for `velocity_state` over the velocity change) or `|v|` (for the others) does not pass where two phases meet, nor at the target; `η = 2⁻¹⁰⁷⁴`.
 
   | Solver | at the end, next to the motion's own size |
   |---|---|
-  | `velocity_state` | `a`: `2·2⁻⁵² s + η j_max`; `v`: `8·2⁻⁵² s T + 8η (s + j_max (T + 1))` |
-  | `position_state` | `v`: `2·2⁻⁵² s + η a_max`; `p`: `8·2⁻⁵² s T + 8η (s + a_max (T + 1))` |
-  | `position_jerk_state` | `v`: `8·2⁻⁵² s + 2⁻¹⁰⁰⁰`; `p`: `8·2⁻⁵² s T + 2⁻¹⁰⁰⁰` |
+  | `velocity_state`, over the velocity change | `a`: `2·2⁻⁵² s + η j_max`; `v`: `8·2⁻⁵² s T + 8η (s + j_max (T + 1))` |
+  | `velocity_state`, over the displacement | `v`: `2·2⁻⁵² s + η a_max`; `p`: `8·2⁻⁵² s T + 8η (s + a_max (T + 1))` |
   | `position_jerk_general` | `v`: `2⁻⁴³ q`; `p`: `2⁻⁴³ q (T + 2⁻¹⁰²² / j_max)`, with `q` the sum of the speeds of its row (`own-pace`), from rest to rest twice the top speed |
 
-  These four solvers may answer for the displacement of the direct motion, `e` (`position_jerk_general` also of the last motion before a pause, the first one after it, and the furthest of its duration),
+  The solvers of these three rows may answer for the displacement of the direct motion, `e` (`position_jerk_general` also of the last motion before a pause, the first one after it, and the furthest of its duration),
   instead of the asked one, `d`, where the
   least time jumps between the two ([position-state-1dof.md](position-state-1dof.md#near-a-jump-of-t)). The two tables say
   what that means for the end. The first holds for the asked target in every case: `e` lies within its tolerance. The
@@ -138,8 +142,8 @@ binary64 number; otherwise the input goes to the next row that applies.
 ([many-axes-modes.md](many-axes-modes.md#the-first-version)). Python's `plan_axes` takes a state in the place of a position. With one or more of them it is a call of `plan_joints`, with all joints `Time` or all `Line`, so there is nothing new
 to prove and no second C function for the same answer.
 
-**Several joints** (`plan_axes`, in [`rattle/motion/src/axes.rt`](../rattle/motion/src/axes.rt); from C, up to 32
-joints). Each joint has a start and a target, rests at both, and has a finite `j_max`. Its distance `d` is the IEEE 754
+**Several joints** (`plan_axes`, in [`rattle/motion/src/axes.rt`](../rattle/motion/src/axes.rt); any
+number of joints). Each joint has a start and a target, rests at both, and has a finite `j_max`. Its distance `d` is the IEEE 754
 difference `target − start` in binary64, and it is used only if an exact comparison shows it within `2⁻⁵¹ |d|` of the
 exact difference. The profiles are those of [multi-axis-rest.md](multi-axis-rest.md) for these distances: each joint its
 own way, or all on a straight line. Each profile is returned as the trajectory of one joint, for the same `sample` and
@@ -151,9 +155,8 @@ longest `|d|`, and under `24·2⁻⁵³ |d| + 2⁻¹⁰³⁴` from it for its ow
 its move is; a joint takes 0 s only if its `|d|` is at most `2⁻¹⁰³³`, where the least jerk of a long move can round to 0
 (its profile in [multi-axis-rest.md](multi-axis-rest.md) then still has phases, with jerk 0); and after the end the
 samples are the target, at rest. `sample` and `duration` accept the words of every returned trajectory. The least time
-is proved for the rounded distances, not for the exact ones. The C function refuses a `count` outside 1 to 32 and a
-`line` other than 0 and 1; otherwise it gives this answer, one trajectory for each joint from the front of its output
-and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
+is proved for the rounded distances, not for the exact ones. The C function takes the joints and the place for the answer as arrays with their lengths. It refuses lengths that differ and a
+`line` other than 0 and 1; otherwise it gives this answer, one trajectory for each joint (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
 
 **What is not proved yet:**
 
@@ -177,7 +180,7 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
 - **Top of the range.** The raised limit, the settled speed included, must itself be below `1e9`. So a limit within
   `τ` of `1e9`, with a state that raises it to `1e9` or more, is `ErrorInvalidInput`, although the rules below accept it.
 - **Target tolerance at a jump of `T*`.** Where the exact displacement or velocity change `d` lies past the direct ramp and so
-  needs a detour, the four moving-state solvers may answer for the ramp's own displacement `e`, rounded to a binary64 number. Then `|e − d|` is at most the
+  needs a detour, the three moving-state solvers may answer for the ramp's own displacement `e`, rounded to a binary64 number. Then `|e − d|` is at most the
   solver's end tolerance (table above), at most `2⁻⁴⁹ (|p0| + |pf|)` (velocity control: of the velocities), a rounding error of the two ends, and
   at most `2⁻¹⁰ |d|`, and the least time jumps there by at least `2⁻¹⁰` of the duration. The motion is never slower than the exact answer:
   *Near a jump* in their specs. Everywhere else the answer is the one for `d`.
@@ -185,24 +188,13 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
   different motion, and doing so in every cycle may never reach a moving target. The controller below avoids that while the
   input is unchanged, by not planning. A caller without it that plans again in every cycle calls `replan`
   ([Planning again in every cycle](#planning-again-in-every-cycle)), which keeps the rest of the motion it has.
-- **Not there:** `validate_input`, recovery, direction-dependent limits,
+- **Not there:** `validate_input`, direction-dependent limits,
   `t_min`, discretization, and a common duration of several axes that already move, have to arrive moving or are
   controlled by velocity. The modes of several axes that are there are in
   [many-axes-modes.md](many-axes-modes.md#the-first-version). The error of `plan` itself says only which of the two kinds it
   is; `check` gives the reason (*Reasons, jerk and own times* below). `extrema` and the first time at a position are in
   `rattle/queries` only (*Questions about a planned motion*).
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
-- **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
-  trajectory's words. `plan` never returns a negative one (`Forward` in `specs.Always`), but with words changed by hand the exact sum, and so
-  `duration`, can be negative.
-- **The `7000 s` bound is not sharp on one row.** An `ErrorTrajectoryDuration` from the `position_jerk_state` row
-  means that the least time is above `7000 s`, or that it is not and the phases that the solver built for it,
-  rounded to binary64, sum to more than `7000 s`. The second happens only for a least time within a relative
-  `2⁻⁵²` (about `1.6·10⁻¹² s`) below `7000 s`. The contract names those phases (`SolvedAny … none` in
-  [`position_jerk_state`](../rattle/position_jerk_state/specs/Lib.antt)), so no other move can be refused for its
-  duration, and none from rest to rest. Making the bound sharp would mean returning phases that sum to at most
-  `7000 s` there, which the solver's searches do not do. On the other rows the error means that the least time, under the limits that the
-  solver was given, is above `7000 s`.
 
 ## Reasons, jerk and own times
 
@@ -216,7 +208,7 @@ first joint that breaks a rule, and the first rule that it breaks. The numbers a
 |---|---|---|---|
 | 1 | control | (C only) `control` is 0 or 1 | |
 | 2 | line | | (C only) `line` is 0 or 1 |
-| 3 | joints | | there is at least one joint (from C: 1 to 32) |
+| 3 | joints | | there is at least one joint |
 | 4 | speed limit | position control: `v_max` in `[1e-6, 1e9)`, or 0 or `+∞` | `v_max` in `[1e-6, 1e9)` |
 | 5 | acceleration limit | `a_max` in `[1e-6, 1e9)`, or 0 or `+∞` | `a_max` in `[1e-6, 1e9)` |
 | 6 | jerk limit | `j_max` in `[1e-6, 1e9)`, or 0 or `+∞` | `j_max` in `[1e-6, 1e9)` |
@@ -315,7 +307,8 @@ has to know which joints arrive together.
   trajectory each, whose exact phases can sum to numbers that differ by their rounding. So `first` and `last` can then differ in the last places, though the joints
   arrive together, and a caller who asks whether joints arrived together must not compare them for equality.
 - **Exact.** The motions are compared by the exact sums of their phases, not by rounded numbers. Each of the two times is what `duration` gives for that joint: the exact
-  one rounded toward zero, or the common duration of a group as it is. Of joints that end at the same exact time the one with the smallest place is named.
+  one rounded toward zero, or up for a motion with a way back, or the common duration of a group as it is. So `first` can be one step of binary64 more than `last` if a joint with a way back ends
+  less than such a step before one without ([start-outside.md](start-outside.md), point 13). Of joints that end at the same exact time the one with the smallest place is named.
 - **It refuses** an empty list, as invalid, and a list with a motion that `duration` refuses, with the same error.
 - It is a call for the time of planning, not for a control cycle: it compares numbers on the heap. The control loop says itself when all joints have ended.
 
@@ -352,8 +345,9 @@ the next `update` plans from the current state of its input, whatever that is. T
 - Calls on one controller must not overlap, or a stop is lost. How to ask for one from another thread is in
   [many-axes-loop.md](many-axes-loop.md#the-protective-stop).
 - Before the first `update` there is no commanded state, so `stop` is `ErrorInvalidInput`. **A refused stop does not
-  stop**: the controller goes on as before. The other causes are limits out of range, an acceleration past `a_max`
-  (beyond the tolerance `τ`) and a stop of more than `7e3` s. With infinite or zero limits there are three more: `NoMotion` for an axis that
+  stop**: the controller goes on as before. The other causes are limits out of range, a stop
+  of more than `7e3` s, and an acceleration so far past `a_max` that no way back is planned, about `2³²` times it ([start-outside.md](start-outside.md), points 5 and 9). From any other acceleration past `a_max` it first gets back within it. (Changed on 2026-12-25: that was refused,
+  [start-outside.md](start-outside.md).) With infinite or zero limits there are three more: `NoMotion` for an axis that
   cannot come to rest because `a_max` or `j_max` is zero, `Unbounded` for one that moves with neither of the two limited, and `LimitRange` where
   a stop without `a_max` might need 1e9 or more.
 - A `stop` during a stop plans again, from the state reached.
@@ -382,10 +376,12 @@ controller of zero bytes is refused by `update` and `stop`.
 - **Limits** (`specs.Sound`, `specs.Bounded`). A controller from `controller(cycle)` holds only motions that keep to
   what `plan` promises for its input, whatever calls are made, and each commanded state keeps every bound on `|a|` and
   `|v|` that its motion keeps: with *The motion itself* above, `a_max (1 + 2·10⁻¹²)`, and `v_max (1 + 2·10⁻¹²)` in
-  position control until the motion ends.
+  position control until the motion ends. For a motion that starts outside the limits this holds from the end of the way back on, and before it what
+  [start-outside.md](start-outside.md) says.
 - **The end** (`specs.Arrives`). When `finished` is true the commanded acceleration is `af`; if `af = 0` the velocity
   is `vf`; if also `vf = 0`, in position control, the position is `pf`. After a stop these are zero acceleration and
-  zero velocity.
+  zero velocity. Left out is one cycle of a motion with a way back: the one that hits the end of the way back exactly (`Past`). If the main part takes no
+  time `finished` is true there, and the state can miss the target by a rounding ([start-outside.md](start-outside.md), point 9).
 - **The stop** (`Stops` and `Halts` in [`rattle/motion/specs/Stop.antt`](../rattle/motion/specs/Stop.antt)). From a
   state within the limits, `|a| ≤ a_max` and `|v| ≤ v_max` hold exactly, with no room, at every time and in every
   sample; the change of `a` keeps `j_max` until the end; the stop is the shortest that the limits allow, up to the
@@ -394,8 +390,8 @@ controller of zero bytes is refused by `update` and `stop`.
   errors are also bounded by the stop itself, so that a slow axis next to a high limit is braked too:
   `|a| ≤ 12·2⁻⁵³ (|a0| + |a1|) + 2⁻¹⁰⁷³ j_max` with `a1` the acceleration after the first phase, and
   `|v| ≤ 75·2⁻⁵³ (|v0| + a0²/(2 j_max)) + 2⁻¹⁰⁷³`; and the stop ramps at the full `j_max`, holds, and ramps back at full
-  `j_max`, unless it takes no time. From then on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control. For every state and all limits there is one stop, bit for bit
-  ([which solver answers](determinism-and-running-time.md#stops)).
+  `j_max`, unless it takes no time. From then on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control. For every state that is not outside the limits, also where these are refused, there is one stop, bit for bit
+  ([which solver answers](determinism-and-running-time.md#stops)). From a state outside them the contract leaves a rounding open ([start-outside.md](start-outside.md), point 9).
 - **The loop without new input** (`specs.Loop`, `specs.One-motion`, proof obligation 3 below). Take any number of calls
   that each answer, of which the first plans and every later one gets the input that the controller expects. Then there
   is one plan for the first input, and the answers are its samples at `δ, 2δ, 3δ, …`, with `finished` exactly from the
@@ -493,7 +489,7 @@ it returns `ErrorInvalidInput` instead.
   state is returned exactly.
 - For `0 < t < T`: the motion of the trajectory at `t`, within an error bound (guarantee 6). With `j_max = +∞`, the
   acceleration at a boundary between phases is that of the first phase of positive length at or after the boundary;
-  zero-duration phases are skipped.
+  zero-duration phases are skipped. A joint of a group follows the same two rules ([group-motion.md](group-motion.md#what-is-promised)).
 - For `t > 0` and `t ≥ T`: the **exact target state** at `T`, continued at constant acceleration with `s = t − T`:
   `a = af` (`0` when `j_max = +∞`), `v = vf + af s`, and `p = pf + vf s + af s²/2` in position control, or
   `p = p_end + vf s + af s²/2` in velocity control, where `p_end` is the exact position of the motion at `T`. So a
@@ -544,10 +540,11 @@ contract differs from the text above and from *What a calculation reports* in th
     distance: `12·2⁻⁵³` (`position`), `8·2⁻⁵³` (`position_jerk`), and for several joints `24·2⁻⁵³ d + 2⁻¹⁰³⁴`, where `d` is the IEEE
     difference of the two positions, within `2⁻⁵¹` of its size; so `25`. A motion that stands still misses by the whole distance.
   - **otherwise** `|p(T) − pf| ≤ c · u · T` with the greatest speed `u` of **the motion itself**, and the `c` of the solver's published
-    tolerance: `4·2⁻⁵²` for `position_state`, `2⁻⁴³` for `position_jerk_general`, `8·2⁻⁵²` for `position_jerk_state`.
+    tolerance: `4·2⁻⁵²` for `velocity_state`, `2⁻⁴³` for `position_jerk_general`. A joint that only moves on at its speed under a jerk limit has the row of
+    `position_jerk`, and there `c = 8·2⁻⁵²`.
   - **at one speed `v` from the start to the end** (without a jerk limit: the motion whose speed jumps, and that of a joint which a zero limit lets only go on)
     `|p(T) − pf| ≤ |v| (2⁻⁵⁰ T + 2⁻¹⁰⁰⁰)`. The time is the exact one within `2⁻⁵²` of it and `3·2⁻¹⁰⁷⁴ s`, so the way misses that times `|v|`; the rest of
-    the factor is room for the rounded `T` in place of the exact time. This rule is told by the words: row 2 with a limit of the acceleration of 0, which `position_state` never has. It came
+    the factor is room for the rounded `T` in place of the exact time. This rule is told by the words: row 2 with a limit of the acceleration of 0, which `velocity_state` never has. It came
     with the jumps (2026-12-25). The second rule has no term for an underflow, so with it the promise did not follow for times near `2⁻¹⁰²²`.
 
   `u` is not the speed **limit**, although several
@@ -563,10 +560,10 @@ contract differs from the text above and from *What a calculation reports* in th
   - a move of `plan` from rest to rest if `pf − p0` is **exactly** a binary64 number, without a jerk limit also `0` or at least `2⁻⁷⁴` in size, and no limit is infinite or zero.
 
   **Proved too: a motion that takes time at one speed without a jerk limit is at its target**, by the third rule and in the same two clauses. With a jerk limit and a zero limit of the acceleration a joint also goes on at one speed,
-  but in the words of `position_jerk_state`: the second rule judges it, and that it is met is only tested.
+  but in the words of `position_jerk`, with a speed: the second rule judges it, and that it is met is only tested.
 
   **Not proved for the other moves of `plan` from rest to rest**, such as from `0.1` to `0.7`, where `pf − p0` is not a binary64 number. They are ordinary: about half of
-  all random moves. `position_state` or `position_jerk_general` plans them, and the second rule judges their end. It does not follow from what these two promise: their bounds have
+  all random moves. `velocity_state` or `position_jerk_general` plans them, and the second rule judges their end. It does not follow from what these two promise: their bounds have
   an underflow term, and twice the factor or a sum of two speeds (next paragraph). No planned move was found that breaks it, in the review of 2026-12-25 and by
   [`tests/check_queries.py`](../tests/check_queries.py), which fails on one. (Until 2026-12-25 this text claimed the proof for every planned motion from rest to rest.)
 
@@ -576,14 +573,14 @@ contract differs from the text above and from *What a calculation reports* in th
   `plan_joints` from `1.946` to `668.258` under `(4.28, 79501, 15788)` was "never" at its target.)
 
   **Infinite, zero and raised limits** change nothing in these rules, which know only the words of the motion. Under a zero limit a joint at rest is at its target already, or there is no motion. A joint
-  that moves on under a jerk limit, a zero one too, has the words of `position_jerk_state`, and a solver's motion under an infinite or a raised limit those of its solver; the second rule judges them.
+  that moves on under a jerk limit, a zero one too, has the words of `position_jerk`, with a speed, and a solver's motion under an infinite or a raised limit those of its solver; the second rule judges them.
   One at a constant speed without a jerk limit is judged by the third.
 
   **Where the speed jumps** ([why it does](unlimited-and-zero-limits.md#neither-acceleration-nor-jerk-limited)) the position is continuous, so nothing else changes here: the least and the greatest position are the start and the end of a line,
   and the first time at a position is the one at which the line is there.
 
   Between moving states it is not proved that every planned motion meets the second rule. `motion` hands these clauses on, but not in
-  this form: they have an underflow term, the one for `position_state` has `8·2⁻⁵²`, and the one for
+  this form: they have an underflow term, the one for `velocity_state` has `8·2⁻⁵²`, and the one for
   `position_jerk_general` adds up speeds instead of taking the greatest. 11,624 planned moves from
   `10⁻¹²` to `10³` long, under limits up to `10⁹`, all did
   (2026-12-24). If one ends further from `pf`, its end does not count, and the answer speaks of the phases alone, which is true. (Until 2026-12-24 the
@@ -597,7 +594,7 @@ contract differs from the text above and from *What a calculation reports* in th
 
   - **The motion passes `pf` before its end:** the answer is the first time from `after` on at which it does, before `T`. This is always so from `after = 0` if
     `|d| < |e|`, because `e` and `d` have one sign (`|e − d| ≤ 2⁻¹⁰ |d|`); if the rounded phases
-    end short of `pf` after all, they are within the solver's error of it. `position_state` and `position_jerk_state` have
+    end short of `pf` after all, they are within the solver's error of it. `velocity_state` has
     no other jumps: both end velocities have one sign, and the target is short of the end. After the last time at `pf`, up to `T` too, the answer is "never".
   - **The motion stays short of `pf`:** the answer is "never" from `0` on. Only `position_jerk_general` has jumps with `|d| > |e|`, where this can happen, in
     two ways. The motion can turn back: it comes back to `p0 + e` at its end, from a turning point that lies before `pf`.
@@ -618,8 +615,8 @@ contract differs from the text above and from *What a calculation reports* in th
   negative or not finite, or a **time** to answer that is too large for binary64. For `extrema` that is the first time of
   the least or of the greatest position, so all its times are too large. (Until 2026-12-24 one
   such time was enough: a motion that rests at its extremum from `0` to `10⁶⁰⁰` could be refused.) Words are not a motion if they are not a
-  trajectory (`specs.Wellformed`, `specs.Scale` of `rattle/motion`) or if a phase has a **negative length**. `sample`
-  accepts such forged lengths; here they are refused, since a motion that runs backward has no first time.
+  trajectory (`specs.Proper`, `specs.Scale` of `rattle/motion`), as for `sample`. That includes a phase of **negative
+  length**: a motion that runs backward has no first time.
 - **No planned motion is refused.** `plan` promises that no phase takes a negative time and that the motion takes at
   most `7001 s` (`Forward` and `Brief` in `specs.Always`; the solvers' `7000 s` plus their rounding), and from
   that it is proved that `extrema` answers for every trajectory of `plan`, and `first_time_at` for every finite
@@ -665,9 +662,9 @@ A joint of a group moves by the words of [group-motion.md](group-motion.md) (`Sh
 - **The time `T` is the same number for all joints of the group**, so an extremum or a target that is reached at the end has the same word for all of them.
 - **The target counts as reached at the end.** If `position = pf` in position control, `after ≤ T` and the phases are at `pf` at no time in `[after, T]`, the answer is `T`, with no
   condition on the distance. Reason: `sample` gives exactly `pf` from `T` on. What the phases miss is bounded by what `arrange` accepts: a joint on a line may differ from the
-  reference's way by `10⁻¹⁰` of its own way and by `2⁻⁵⁰` of the positions, those of the reference too. A caller cannot see the reference, so a condition on the distance could only be explained by numbers
+  reference's way by `10⁻¹⁰` of its own way and by `2⁻⁵⁰` of the positions, those of the reference too, and by what the reference's speed at the start does in `10⁻¹²` s, times the ratio. A caller cannot see the reference, so a condition on the distance could only be explained by numbers
   that the caller does not have. The same holds for `speed = vf`. `extrema` speaks of the phases alone, as for one joint.
-- **What is refused:** words that are not such a motion (`Formed`), a merged phase of negative length, rows that do not take the whole duration `T`, a number that is not one to ask about, and a time too large
+- **What is refused:** words that are not such a motion (`Formed`, as for `sample`: it includes a row with a phase of negative length), a number that is not one to ask about, and a time too large
   for binary64. No motion that `plan_joints` gives is refused.
 - **A joint that is off, stands, or was planned alone** has a `Trajectory`. `motion_extrema(Motion)` and its two sisters in `rattle/queries` take either kind. A joint that is off takes no time:
   its least and greatest position are its start, and it has no phases, although `sample` goes on from there at its acceleration. The questions are about the motion up to its end.
@@ -765,8 +762,7 @@ In position control `v_max' = max(v_max, x.v, w)` using only the values among `x
 neither raises a bound nor is an error by itself: the effective limit stays unchanged and the ordinary existence
 test decides. With `j_max = +∞` there is no settled-speed term and `a` is ignored; in position control the same
 per-side formulas raise `v_max'` or `v_min'` from `x.v` only within its tolerance. Velocity control has no velocity
-bounds. An out-of-tolerance state is an error; with recovery built, [limits-and-durations.md](limits-and-durations.md)
-replaces current-state error by a recovery. Targets get no tolerance: `af` must lie in `[a_min, a_max]`, and in
+bounds. From an out-of-tolerance state the joint first recovers ([start-outside.md](start-outside.md), [limits-and-durations.md](limits-and-durations.md)). Targets get no tolerance: `af` must lie in `[a_min, a_max]`, and in
 position control `vf` in `[v_min, v_max]`.
 
 What is proved then: guarantees 2–5 hold with the per-side effective bounds in place of the given ones. In particular
@@ -1004,15 +1000,16 @@ controller's stored trajectory, expected input and cycle count are unchanged. Th
 
 | Input or event | Result |
 |---|---|
+| before anything else, whatever the arguments: the thread's floating-point settings are not the default ones ([floating-point-settings.md](floating-point-settings.md)) | in the C interface `MOTION_FLOAT_SETTINGS` |
 | any NaN or infinity in a state field, `v_max`, `a_max`, `v_min`, `a_min`, `t_min` or `t`; `j_max` NaN or `−∞` (ignored fields excepted) | `ErrorInvalidInput` |
 | `v_max`, `a_max` or a finite `j_max` not positive; `v_min` or `a_min` not negative (`v_max`, `v_min` ignored in velocity control) | `ErrorInvalidInput` |
 | a value outside the structural supported range, including a directional limit outside its range (below) | `ErrorInvalidInput` |
 | `t_min < 0` | `ErrorInvalidInput` |
 | target outside its limits: `af ∉ [a_min, a_max]`, or position control with `vf ∉ [v_min, v_max]` | `ErrorInvalidInput` |
-| current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | `ErrorInvalidInput` until recovery is built ([limits-and-durations.md](limits-and-durations.md)); then a recovery |
-| position control with `x.v < (1 + τ) v_min` or `x.v > (1 + τ) v_max` | `ErrorInvalidInput` until recovery is built; then a recovery |
+| current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | a recovery ([start-outside.md](start-outside.md)), also in Python's `plan_axes`, and along the line for a group on a line. C's `motion_plan_axes` takes positions only, so it has no such start |
+| position control with `x.v < (1 + τ) v_min` or `x.v > (1 + τ) v_max` | the same |
 | `j_max = +∞` with `af ≠ 0` | `ErrorInvalidInput` |
-| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a fresh recovery unless the library rest rule keeps a rest; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
+| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | a fresh recovery ([start-outside.md](start-outside.md)) unless the library rest rule keeps a rest; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
 | `δ` not finite or outside its range (at controller construction, or in a standalone `Discrete` input; the loop ignores input `δ`) | `ErrorInvalidInput` |
 | `t < 0` | `ErrorInvalidInput` |
 | `sample` at a finite `t` whose exact state is not finite in binary64 (overflow, defined under *Sampling at any time*) | `ErrorInvalidInput` |
@@ -1035,8 +1032,8 @@ have one and others do not, and the library must decide exactly which. A state l
 difference `pf − p0` in position control); accelerations `a0, af` are finite binary64 values; cycle time `δ` stays in
 `[1e-6, 1e3]` (when used: at controller construction or as a `Discrete` input); every returned trajectory duration
 `T` is at most `7e3` s. State and target limit bounds are **not**
-part of this structural range: current-state bounds are accepted within the per-bound `τ` tolerance or recovered when
-recovery is built, and target bounds are checked in the error table and validation rule 3. Anything outside the
+part of this structural range: current-state bounds are accepted within the per-bound `τ` tolerance or recovered
+([start-outside.md](start-outside.md)), and target bounds are checked in the error table and validation rule 3. Anything outside the
 structural range is rejected with `ErrorInvalidInput`; a valid input whose least duration exceeds `7e3 s`, or with
 `t_min > 7e3`, is `ErrorTrajectoryDuration`. The lower limit `1e-6` and the cycle-time lower bound are kept because the
 arithmetic proofs need bounded nonzero divisors and rounding terms. The old caps `|p0|, |pf| ≤ 1e9`, `|pf − p0| ≤
@@ -1067,7 +1064,7 @@ calculation succeeds: it may still return `ErrorTrajectoryDuration`.
 With symmetric limits these are the absolute bounds; `v_min = −v_max` and `a_min = −a_max` by default. Rules 2 and 3
 check the **given** limits strictly (no `τ`, no effective limits and no recovery) and only when their switch is on;
 rule 1 never checks them. A calculation instead accepts a current state past a bound by at most relative `τ` through
-the effective limits, and with recovery built accepts any out-of-limit current state by recovery; target bounds are
+the effective limits, and one further out by a recovery ([start-outside.md](start-outside.md), with the few starts that it refuses); target bounds are
 always errors. Thus validation's accepted state set is a strict subset of the calculation's accepted set; with both
 switches on, success means the state and target pass the strict directional bounds, so a motion exists for every
 displacement and a calculation from the numbers as given does not return `ErrorInvalidInput` (it may still return
@@ -1199,7 +1196,7 @@ Each row is checked in exact arithmetic on the returned phases.
 | jerk-limited, on the ramp into a cruise at `v_max`, target moved farther | accepted; planned from the stored state |
 | late in a trajectory arriving at `vf = v_max` with `af > 0`, `a_max` doubled, target unchanged | success, `T` at most the old remaining time |
 | late in a trajectory, target unchanged, `t_min` raised or `Discrete` switched on mid-motion | rest not kept; new plan meets new timing or `ErrorInvalidInput` |
-| a current state past a limit by less than `τ` relative; by `1e-9` relative | accepted; `ErrorInvalidInput` until recovery is built ([limits-and-durations.md](limits-and-durations.md)), then a recovery |
+| a current state past a limit by less than `τ` relative; by `1e-9` relative | accepted; a recovery ([start-outside.md](start-outside.md)) |
 | `validate_input` with each pair of switches, one broken rule at a time | the reason names that rule, field and axis |
 | `validate_input` with two broken fields on one axis | names the earlier field in the declared field order |
 | `new_calculation` and `time` over a loop with one target change | true on the first and the changed cycle; `time = k δ` |
@@ -1207,7 +1204,7 @@ Each row is checked in exact arithmetic on the returned phases.
 | `get_first_time_at_position` at a tangency, a repeated position, `pf` itself at `T`, one never reached, after `time_after` | the first time, or nothing; `pf` with no earlier match returns `T` |
 | `sample` at `0` (including a zero-length first phase), at every phase boundary, at `T`, beyond `T` | matches the rules above; after `T` the exact target continuation, with no drift |
 | every row of the error table, plus NaN, `±∞`, `−0.0`, subnormals, range ends | the listed code; output unchanged |
-| random bit patterns in every field | an error or a success that passes the applicable guarantees (with recovery built, limits-and-durations.md's where it recovers); never a crash |
+| random bit patterns in every field | an error or a success that passes the applicable guarantees ([start-outside.md](start-outside.md)'s where it recovers); never a crash |
 | velocity control from `v0 = 5000` to `vf = 0`, and a large finite `p0` | accepted, no `ErrorInvalidInput` |
 | `p0 = 1`, `pf = 1e-20`, whose f64 difference is inexact | planned for the exact `pf − p0` |
 | acceptance: a C++ and a Python program drive a simulated joint | every commanded state passes guarantees 1 and 3 |
@@ -1240,4 +1237,4 @@ Each row is checked in exact arithmetic on the returned phases.
   `|pf − p0| ≤ 1e4` cap; the sample error bounds at large positions are targets to be fixed by the proof. Error
   tolerances are now relative/ulp-floored per the related specs: at limits near `1e9`, relative limit allowances are
   around `10^-15 · limit` rather than `10^-12 · limit`, and fixed `1e-8` decimals are replaced by scale-aware bounds
-  (see `docs/wide-limit-bounds.md`). The nine one-axis binaries have the new range and bounds.
+  (see `docs/wide-limit-bounds.md`). The one-axis binaries have the new range and bounds.

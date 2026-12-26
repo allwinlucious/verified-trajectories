@@ -2,6 +2,7 @@
 #![dialect(Rust)]
 
 use fixed_duration_general::check;
+use fixed_duration_general::directional::{directional, Answer};
 use fixed_duration_general::rows::Row;
 
 fn show(sign: i32, r: Row) {
@@ -14,25 +15,37 @@ fn main() {
         let mut fields = line.split_whitespace();
         let Some(id) = fields.next() else { continue; };
         if id.starts_with('#') { continue; }
-        let kind = fields.next();
+        let count = match fields.next() {
+            Some("fixedgeneral") => 9,
+            Some("fixeddirectional") => 11,
+            _ => { println!("{} ErrorInvalidInput", id); continue; }
+        };
         // An unreadable field becomes a NaN, which the check refuses.
-        let mut x = [0u64; 9];
-        for slot in x.iter_mut() {
+        let mut x = [0u64; 11];
+        for slot in x[..count].iter_mut() {
             *slot = fields.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN).to_bits();
         }
-        if kind != Some("fixedgeneral") || fields.next().is_some() {
+        if fields.next().is_some() {
             println!("{} ErrorInvalidInput", id);
             continue;
         }
-        match check::fixed(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8]) {
-            Ok(p) => {
+        let answer = if count == 9 {
+            Answer::Equal(check::fixed(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8]))
+        } else {
+            directional(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10])
+        };
+        match answer {
+            Answer::Equal(Ok(p)) | Answer::Mixed(p) | Answer::Narrowed(p) => {
                 print!("{} ok {:.16e} {:.16e}", id, f64::from_bits(p.0), f64::from_bits(p.1));
                 show(-1, p.2);
                 show(1, p.3);
                 println!();
             }
-            Err(check::Error::InvalidInput) => println!("{} ErrorInvalidInput", id),
-            Err(check::Error::Impossible) => println!("{} ErrorImpossible", id),
+            Answer::Undecided => println!("{} ErrorUndecided", id),
+            Answer::Equal(Err(e)) | Answer::Rejected(e) => match e {
+                check::Error::InvalidInput => println!("{} ErrorInvalidInput", id),
+                check::Error::Impossible => println!("{} ErrorImpossible", id),
+            }
         }
     }
 }

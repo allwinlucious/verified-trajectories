@@ -39,13 +39,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import motion  # noqa: E402
 
+import check_recovery  # noqa: E402
 import check_unlimited as open_limits  # noqa: E402
 import stress  # noqa: E402
-from common import (EPS, EPS_STATE, ETA, ETA_STATE, L_LO, POSITION_STILL, T_HI, WIDE_L_HI, check_least,
+from common import (EPS, ETA, L_LO, POSITION_STILL, T_HI, WIDE_L_HI, check_least,
                     check_optimal, cmp, compare_position_jerk_state_time, compare_position_jerk_time,
-                    compare_position_state_time, compare_ramp_time, compare_velocity_state_time, direct_side, down,
+                    compare_position_state_time, compare_ramp_time, compare_velocity_state_time, down,
                     pjgeneral_bounds, pjgeneral_jumps, pjgeneral_nearby, pjgeneral_pace, pjgeneral_replay,
-                    pjgeneral_within, position_jerk_state_tolerances, position_state_tolerances, ramp_side, require,
+                    pjgeneral_within, position_state_tolerances, ramp_side, require,
                     rounded_down_tolerances, up, velocity_state_tolerances)
 
 INF, NAN = math.inf, math.nan
@@ -114,7 +115,7 @@ def problem(case):
         if af != 0:
             return bad
         late = compare_position_state_time(T_HI, d, Q(v0), Q(vf), cap, Q(a)) < 0
-        moves = d == 0 or abs(d) >= POSITION_STILL  # below that, position would not move at all
+        moves = d == 0 or abs(d) >= POSITION_STILL  # position_state answers those below, whose time is nearer to the least one
         row = "position" if v0 == vf == 0 and exact_float(d) and moves else "position_state"
         return (stress.check.TOO_LONG if late else None), row, cap, Q(a)
     if not (limit(j) and math.isfinite(a0) and abs(af) <= a and abs(Q(a0)) <= (1 + TAU)*Q(a)):
@@ -127,11 +128,7 @@ def problem(case):
     if w > cap or abs(Q(vf) - Q(af)*abs(Q(af))/(2*Q(j))) > cap or not (cap < WIDE_L_HI and top < WIDE_L_HI):
         return bad
     if a0 == af == 0:
-        row = "position_jerk_state"
-        if v0 == vf == 0:
-            row = "position_jerk"
-        if not exact_float(d):
-            row = "position_jerk_general"
+        row = "position_jerk" if v0 == vf == 0 and exact_float(d) else "position_jerk_general"
         late = compare_position_jerk_state_time(T_HI, d, Q(v0), Q(vf), cap, top, Q(j)) < 0
         return (stress.check.TOO_LONG if late else None), row, cap, top
     return "ask", "position_jerk_general", cap, top
@@ -197,7 +194,7 @@ def phases(case, raw, row):
                                            ctypes.POINTER(ctypes.c_double * 2)).contents)
     s = -1 if raw.flip else 1
     want = {"velocity": 0, "velocity_state": 1, "position_state": 2, "position_jerk_general": 3,
-            "position_jerk": 4, "position_jerk_state": 4, "position": 5, "scurve": 6}[row]
+            "position_jerk": 4, "held": 4, "position": 5, "scurve": 6}[row]
     require(raw.row == want, f"row {raw.row} answered, not {want} ({row})")
     require(raw.flip in (0, 1), f"flip is {raw.flip}")
     if raw.row == 0:
@@ -230,14 +227,22 @@ def check_words(case, raw, row):
             "vf": vf, "af": af, "lim": a if row == "position_state" else 0.0}
     if plain:
         want["j"] = 1.0
-    elif row not in ("position_jerk", "scurve"):  # these two choose their own jerk
+    elif row != "position_jerk":  # which chooses its own jerk
         want["j"] = j
-    if row == "scurve" and words["w2"] % 2**63:
-        want["j"] = abs(ctypes.c_double.from_buffer_copy(ctypes.c_uint64(words["w2"])).value)
+    if row == "scurve":  # at the full jerk, towards the target
+        want["w2"] = (vf > v0)*j - (vf < v0)*j
+    if row == "position":  # at the full acceleration
+        want["w2"] = a*(pf != p0)
     unused = {"velocity": 2, "velocity_state": 3, "position_state": 3, "position": 3, "scurve": 3}.get(row, 5)
     want.update(dict.fromkeys(names[8 + unused:], 0.0))
     for name, x in want.items():
         require(words[name] == struct.unpack("Q", struct.pack("d", x))[0], f"the word {name} is not that of the input")
+
+
+def upward(x):
+    """x >= 0 rounded up to binary64."""
+    f = float(x)
+    return f if Q(f) >= x else math.nextafter(f, INF)
 
 
 def toward_zero(x):
@@ -282,18 +287,16 @@ def end_room(row, case, T, cap, top):
     if row == "velocity":
         return None, 2*e*abs(Q(vf) - Q(v0)) + ETA*Q(a), None
     if row == "scurve":
-        return Q(0), 8*e*abs(Q(vf) - Q(v0)) + Q(1, 2**900), None
+        return Q(0), 5*e*abs(Q(vf) - Q(v0)), None
     if row == "velocity_state":
         return 2*e*top, 4*e*top*T + 8*ETA*max(1, top), None
     d = abs(Q(pf) - Q(p0))
     if row == "position":
-        return None, Q(0), max(Q(1, 2**64), 6*e*d)
+        return None, Q(0), 5*e*d
     if row == "position_state":
         return None, 2*e*cap, 4*e*cap*T + 8*ETA*max(1, cap)
     if row == "position_jerk":
         return Q(0), Q(0), max(Q(1, 10**8), 4*e*d)
-    if row == "position_jerk_state":
-        return Q(0), 8*e*cap + 10**7*ETA*max(1, cap), 8*e*cap*T + 8*ETA*max(1, cap)
     return Q(0), 512*e*cap, 512*e*cap*(T + Q(1, 2**1022)/Q(j))
 
 
@@ -302,8 +305,8 @@ def allowances(row, case, cap, top):
     e, v, a = Q(1, 2**53), Q(case[7]) if case[0] == "position" else 0, Q(case[8])
     cap = cap or 0
     return {"velocity": (a, 0), "scurve": (a*(1 + 8*e), 0), "velocity_state": (top*(1 + 4*e), 0),
-            "position": (a, v*(1 + 10*e)), "position_state": (a, cap*(1 + 4*e)),
-            "position_jerk": (a*(1 + 5*e), v*(1 + 5*e)), "position_jerk_state": (top*(1 + 4*e), cap*(1 + 4*e)),
+            "position": (a, v*(1 + 8*e)), "position_state": (a, cap*(1 + 4*e)),
+            "position_jerk": (a*(1 + 5*e), v*(1 + 5*e)),
             "position_jerk_general": (top, cap*(1 + Q(1, 2**43)))}[row]
 
 
@@ -356,15 +359,6 @@ def check_duration(row, case, T, cap, top, raw, bounds, plan, end):
                     lambda e: ramp_side(e, b, c, slope), 3*ETA, Q(1, 2**52))] += 1
     elif row == "position_jerk":
         check_optimal(T, lambda t: compare_position_jerk_time(t, abs(d), cap, top, Q(j)))
-    elif row == "position_jerk_state":
-        lo, hi = sorted((Q(v0), Q(vf)))
-        speed = max(abs(Q(v0)), abs(Q(vf)), abs(Q(v0) + plan[0][2]*plan[0][0]*(plan[0][0] + plan[1][0])))
-        miss, reached = Q(8, 2**52)*speed*T + Q(1, 2**1000), end[0] - Q(p0)
-        require(abs(end[1] - Q(vf)) <= Q(8, 2**52)*speed + Q(1, 2**1000), "misses the target velocity for its size")
-        SEEN[check_least(T, d, position_jerk_state_tolerances(T, cap)[1], size, (Q(v0), Q(vf)), (reached - miss, reached + miss),
-                    lambda t, e: compare_position_jerk_state_time(t, e, lo, hi, cap, top, Q(j)),
-                    lambda e: direct_side(e, lo, hi, top, Q(j)),
-                    ETA_STATE, EPS_STATE)] += 1
     else:
         exact = (d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j))
         bounds = bounds or pjgeneral_bounds(exact)
@@ -408,7 +402,7 @@ class Library:
 
     def plan(self, case):
         request = self.request(case)
-        raw = motion._Trajectory(MARK, MARK, (ctypes.c_uint64 * 13)(*[MARK]*13))
+        raw = motion._Trajectory(MARK, MARK, (ctypes.c_uint64 * 13)(*[MARK]*13), MARK, MARK)
         start = time.perf_counter()
         code = self.lib.motion_plan(request, raw)
         return code, raw, time.perf_counter() - start
@@ -458,13 +452,12 @@ def raise_of(case, raw):
     """How far the limits of an answer are raised, by the limit that its words repeat, or if that is the largest limit by the motion. 0 where that cannot be a raise."""
     if not under_way(case):
         return 0
-    if raw.row == 6:  # scurve chooses its own jerk, so its words show no raise. It only helps where the time was too long.
-        ks = range(CAP + 1) if problem(case)[0] == stress.check.TOO_LONG else (0,)
-        return min(bisect.bisect_left(ks, True, key=lambda k: least(raised(case, k)) != INF), CAP) if len(ks) > 1 else 0
-    if extended(case) and not any(raw.words[8:]):
-        return 0  # it is there, and the words show no limit
     word, given = {0: (raw.words[8] % 2**63, case[8]), 2: (raw.words[7], case[8])}.get(raw.row, (raw.words[6], case[9]))
     k = word - struct.unpack("Q", struct.pack("d", given))[0]
+    if extended(case) and not any(raw.words[8:]):
+        if case[0] == "position" and case[8] == case[9] == INF and limit(case[7]):  # a constant speed shows itself as the limit
+            k = raw.words[1] % 2**63 - struct.unpack("Q", struct.pack("d", case[7]))[0]
+        return k if 0 < k <= CAP else 0  # it is there, and the words may show no limit
     if limit(given) and word == struct.unpack("Q", struct.pack("d", TOP))[0]:
         return shown(case, raw, k)  # this limit went no further, so it doesn't show how far the others did
     return k if 0 < k < 2**20 and limit(given) else 0
@@ -477,7 +470,7 @@ def shown(case, raw, first):
         try:
             one_verdict(raised(case, k), 0, raw, case)
         except ValueError as e:
-            return str(e) not in ("acceleration over limit", "speed over limit")
+            return str(e) not in ("acceleration over limit", "speed over limit", "ok, expected ErrorTrajectoryDuration")
         return True
     return first + min(bisect.bisect_left(range(first, CAP + 1), True, key=keeps), max(CAP - first, 0))
 
@@ -552,7 +545,7 @@ def verdict(case, code, raw):
     slow, before = least(case), least(fewer) if contained(fewer) else INF
     require(slow is not None, "expected ErrorInvalidInput")
     require(slow == INF or SAVED*out[3] <= slow*NEAR + TINY, "limits raised without need")
-    require(k == 1 or raw.row == 6 or before == INF or slow != INF and SAVED*before*NEAR + TINY >= slow, "limits raised by more than it takes")
+    require(k == 1 or before == INF or slow != INF and SAVED*before*NEAR + TINY >= slow, "limits raised by more than it takes")
     SEEN["raised"] += 1
     return out
 
@@ -578,7 +571,7 @@ def open_problem(case):
         for target, current, top in speeds + ([(af, a0, a)] if j < INF else []):
             if top < INF and not (abs(target) <= top and abs(Q(current)) <= (1 + TAU)*Q(top)):
                 return stress.INVALID
-    top = applied(a0, a) if a < INF else a
+    top = applied(a0, a) if a < INF and j < INF else a  # without a jerk limit a0 is not read, and may be anything
     if control == "velocity":
         return "anyvelocity", (v0, a0, vf, af, top, j)
     cap = applied(v0, v) if v < INF else v
@@ -634,7 +627,7 @@ def open_verdict(case, code, raw, given=None):
     w = [f for f in ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents]
     solved = right == "ok"
     row = {("velocity", True): "velocity", ("velocity", False): "velocity_state", ("position", True): "position_state",
-           ("position", False): "position_jerk_general" if solved else "position_jerk_state"}[control, j == INF]
+           ("position", False): "position_jerk_general" if solved else "held"}[control, j == INF]
     names = "p0 v0 a0 pf vf af j lim".split()
     want = (p0, v0, 0.0 if j == INF else a0, pf if control == "position" else 0.0, vf, af, j if solved and j < INF else 1.0,
             a if solved and row == "position_state" else 0.0)
@@ -692,16 +685,8 @@ def one_verdict(case, code, raw, given=None):
         error = stress.check.TOO_LONG if bounds[0] > T_HI else None
     if code:
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
-    if row == "position_jerk_state" and error is None and code == 2:
-        # Rounded phases may add up to more than the cap, within the bound of T*.
-        probe = (T_HI - ETA_STATE)/(1 + EPS_STATE)
-        d = Q(case[4]) - Q(case[1])
-        require(compare_position_jerk_state_time(probe, d, Q(case[2]), Q(case[5]), cap, top, Q(case[9])) < 0,
-                "duration wrongly refused")
-        return status, row, None, None
     # Past a jump of the least time a shorter motion may be answered for (check_time decides).
-    near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_state",
-                                                       "position_jerk_general")
+    near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_general")
     require(status == (error or "ok") or near and status == "ok", f"{status}, expected {error or 'ok'}")
     if code:
         return status, row, None, None
@@ -733,7 +718,7 @@ def one_verdict(case, code, raw, given=None):
                 end_room(row, case, T, cap, top))
     for name, miss, room in names:
         # The two rest-to-rest rows keep the position strictly under their bound.
-        under = name == "p" and row in ("position", "position_jerk")
+        under = name == "p" and row == "position_jerk"
         require(room is None or abs(miss) < room + (0 if under else ETA*ETA), f"ends off the target {name}")
     check_time(row, case, T, cap, top, raw, bounds, plan, state)
     return status, row, plan, T
@@ -783,9 +768,241 @@ def check_grid(library, case, plan, row, raw, T, n=24):
         before, last = t, got and tuple(map(Q, got))
 
 
+# ---- A start outside the limits (spec/start-outside.md)
+
+def number(word):
+    return struct.unpack("d", struct.pack("Q", word))[0]
+
+
+RECOVERED = "recovered"
+TOO_FAR = "a start too far outside"
+
+
+def starts_outside(case):
+    """Whether the start is the reason why `problem` refuses the case: everything else that is asked of the numbers holds. A target that
+    cannot be reached from any state is refused by both."""
+    control, p0, v0, a0, *rest = case
+    return (refused(case) and math.isfinite(v0) and (case[-1] == INF or math.isfinite(a0))
+            and not refused((control, p0, 0.0, 0.0, *rest)))
+
+
+def refused(case):
+    """Whether the case is an invalid input for a motion within the limits. With a zero limit a state past a limit is none: it has no motion."""
+    if not extended(case):
+        return problem(case)[0] == stress.INVALID
+    asked = open_problem(case)
+    motion = asked if isinstance(asked, str) else open_limits.problem(*asked)
+    return (motion if isinstance(motion, str) else motion.expected()) == stress.INVALID
+
+
+def stood(case):
+    """What the way back is asked for (point 11 of spec/start-outside.md): without a speed limit only the acceleration comes back, and
+    without an acceleration limit it takes the largest number below 1e9."""
+    control, *middle, v, a, j = case
+    return ("velocity" if v == INF else control, *middle, v, min(a, open_limits.INSTEAD), j)
+
+
+def times_back(case):
+    """The ramp and the hold of the fastest way back within the limits, to a relative 1e-9, or None in a narrow speed range, where another
+    one is answered."""
+    control, _, v0, a0, _, _, _, v, a, j = case
+    if control == "velocity":
+        return (abs(Q(a0)) - Q(a))/Q(j), Q(0)
+    if j == INF:
+        return Q(0), (abs(Q(v0)) - Q(v))/Q(a)
+    state = tuple(map(Q, (v0, a0, -v, v, -a, a, j)))
+    if not check_recovery.wide(*state[2:]):
+        return None
+    r, x, h = check_recovery.falling(*state) or check_recovery.falling(*check_recovery.mirror(*state))
+    scale = 2**(max(0, 400 - (x.numerator.bit_length() - x.denominator.bit_length())) + 400) if x else 1
+    return r + Q(math.isqrt(x.numerator*scale*scale//x.denominator), scale), h
+
+
+def narrower(case):
+    """The case with the most acceleration that is of use in its speed range, which is what the way back is planned with there."""
+    *rest, v, a, j = case
+    return (*rest, v, min(a, 2*math.sqrt(j)*math.sqrt(v)*(1 - 1e-12)), j)
+
+
+def seconds_back(case):
+    """The least time back within the limits, or None as above."""
+    times = times_back(case)
+    return None if times is None else sum(times)
+
+
+def left_over(case):
+    """What the rounding of the times of the way back can leave at its end, as a share of what the spec allows (`Fine`, point 5 of
+    spec/start-outside.md): a start for which it is above 1 is refused."""
+    control, *_, v, a, j = case
+    times = times_back(case)
+    if times is None:
+        case = narrower(case)
+        a, times = case[8], times_back(case)
+    (d1, d2), gap, part = times, check_recovery.gap, Q(1, 2**20)
+    if control == "velocity":
+        return Q(j)*gap(d1)/(Q(a)*part)
+    if j == INF:
+        return Q(a)*gap(d2)/(Q(v)*part)
+    slip = Q(j)*gap(d1)
+    return max(slip/(Q(a)*part), ((Q(a) + 2*slip)*(2*gap(d1) + gap(d2)) + slip*d2)/(Q(v)*part))
+
+
+def long_back(case):
+    """Whether the way back alone takes more than 7000 s, which is said before anything about the target."""
+    if not all(map(math.isfinite, case[4:5]*(case[0] == "position"))):
+        return False
+    case = stood(case)
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    position, jerk = control == "position", j != INF
+    if not (all(map(math.isfinite, [p0, v0, vf, af] + [pf]*position + [a0]*jerk)) and all(map(limit, [a] + [v]*position + [j]*jerk))):
+        return False
+    back = seconds_back(case) if cause(case) and outside(case) else 0
+    if back is None:
+        back = seconds_back(narrower(case))
+    return back > T_HI
+
+
+def outside(case):
+    """Whether the state itself is past a limit, whatever the target is."""
+    control, p0, v0, a0, *rest = case
+    return refused((control, p0, v0, a0, p0, 0.0, 0.0, *rest[3:]))
+
+
+class Onward:
+    """The library, for a main part that is there already."""
+
+    def __init__(self, library, raw):
+        self.raw, self.sample, self.duration = raw, library.sample, library.duration
+
+    def plan(self, case):
+        return 0, self.raw, 0.0
+
+
+def landed(case):
+    """About the case from the state in which its way back ends, or None in a narrow speed range."""
+    control, p0, v0, a0, *_, v, a, j = asked = stood(case)
+    times = times_back(asked)
+    if times is None:
+        return None
+    d1, d2 = times
+    if control == "position" and j == INF:
+        s = -1 if v0 > 0 else 1
+        return (case[0], float(Q(p0) + Q(v0)*d2 + s*Q(a)*d2*d2/2), math.copysign(v, v0), 0.0, *case[4:])
+    s = -1 if control == "velocity" and a0 > 0 or control == "position" and check_recovery.falling(*map(Q, (v0, a0, -v, v, -a, a, j))) else 1
+    a1, v1 = Q(a0) + s*Q(j)*d1, Q(v0) + Q(a0)*d1 + s*Q(j)*d1*d1/2
+    p1 = Q(p0) + Q(v0)*d1 + Q(a0)*d1*d1/2 + s*Q(j)*d1**3/6 + v1*d2 + a1*d2*d2/2
+    a1, v1 = max(-Q(a), min(Q(a), a1)), v1 + a1*d2
+    return (case[0], float(p1), float(max(-Q(v), min(Q(v), v1)) if control == "position" else v1), float(a1), *case[4:])
+
+
+def speeds_meet(given, onward, end, over):
+    """Whether the main part may move with the speed `onward` after a way back that ends at the speed `end`. Without an
+    acceleration and a jerk limit the speed changes at once, and the words of the main part hold the speed that it moves
+    with."""
+    if given[8] == INF and given[9] == INF:
+        return True
+    return abs(Q(onward) - end) <= over + abs(end)/2**52 + Q(1, 10**300)
+
+
+def check_outside(library, case, code, raw, rng):
+    """Checks both parts of a motion that starts outside the limits, and the step between them."""
+    given, case = case, stood(case)
+    if code == 8 or code == 2 and extended(given) and not long_back(given):
+        # The main part is refused, as it is alone.
+        require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
+        onward = landed(given)
+        if onward is not None and not starts_outside(onward):
+            require(check_case(library, onward, rng)[0] == NAMES[code], "a start outside is refused, and its main part is not")
+        return NAMES[code], None, None
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    back = seconds_back(case)
+    near = Q(1, 10**9)
+    share = left_over(case)
+    if code == 1:
+        require(share > 1 - near, "a start outside is refused as invalid")
+        require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
+        return TOO_FAR, None, None
+    require(code == 2 or share < 1 + near, "a start too far outside is planned")
+    if code:
+        require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
+        if back is not None and back <= T_HI*(1 - near):
+            # Then the main part is too long: at the speed limit, or by the change of speed that velocity control asks for.
+            # The position between the parts is rounded, which is far where the positions are huge.
+            speeds, way = abs(Q(vf)) + abs(Q(v0)) + 2*Q(v), abs(Q(pf) - Q(p0)) + 2*Q(math.ulp(p0))
+            if control == "velocity":
+                speeds += (abs(Q(a0)) + Q(a))*(back + 1)
+                least = speeds/Q(a) + 4*Q(a)/Q(j)
+            else:
+                peak = speeds + (0 if j == INF else (abs(Q(a0)) + Q(a))**2/Q(j))
+                ramps = peak/Q(a) + (0 if j == INF else 2*Q(a)/Q(j) + 2*peak/min(Q(a), Q(4) * Q(v) * Q(j) / Q(a)))
+                least = (way + peak*(back + 2*ramps))/Q(v) + 4*ramps
+            require(least >= T_HI/4, "a start outside is refused for its duration")
+        return stress.check.TOO_LONG, None, None
+    require(raw.lead == (2 if control == "position" and j == INF else 1), "no way back")
+    way = [number(w) for w in raw.way]
+    start_a = 0.0 if j == INF else a0
+    require(way[:2] == [p0, v0] and way[2] == start_a, "the way back starts elsewhere")
+    require(way[3] == (a if raw.lead == 2 else j), "the rate of the way back")
+    d1, d2 = map(Q, way[4:])
+    seam = d1 + d2
+    require(d1 >= 0 and d2 >= 0 and seam <= T_HI, "the length of the way back")
+    if back is not None:
+        require(abs(seam - back) <= near*near*back + Q(2, 10**300) + back/2**51, "not the least time back")
+    sign = -1 if raw.down else 1
+
+    def on_way(t):
+        if raw.lead == 2:
+            return Q(p0) + Q(v0)*t + sign*Q(a)*t*t/2, Q(v0) + sign*Q(a)*t, sign*Q(a)
+        ramp, hold = min(t, d1), max(t - d1, Q(0))
+        jerk = sign*Q(j)
+        a1, v1 = Q(a0) + jerk*ramp, Q(v0) + Q(a0)*ramp + jerk*ramp**2/2
+        p1 = Q(p0) + Q(v0)*ramp + Q(a0)*ramp**2/2 + jerk*ramp**3/6
+        return p1 + v1*hold + a1*hold**2/2, v1 + a1*hold, a1
+
+    # The step between the parts.
+    end, onward = on_way(seam), tuple(map(number, raw.words[:3]))
+    slow, over = min(Q(a), Q(narrower(case)[8])) if back is None else Q(a), Q(0)
+    e = Q(1, 2**50)
+    if raw.lead == 2:
+        slip, over = Q(0), Q(a)*check_recovery.gap(d2)
+    else:  # `slip` and the most that `tol` can be, of spec/recovery-1dof.md
+        slip = Q(j)*check_recovery.gap(d1)
+        over = (slow + 2*slip)*(2*check_recovery.gap(d1) + check_recovery.gap(d2)) + slip*d2 if control == "position" else 0
+    fast = abs(Q(v0)) + (Q(v) if control == "position" else 0) + (0 if j == INF else (abs(Q(a0)) + Q(a))**2/Q(j))
+    require(abs(Q(onward[0]) - end[0]) <= e*(abs(end[0]) + fast*seam) + Q(1, 10**300), "the position jumps")
+    require(speeds_meet(given, onward[1], end[1], over), "the speed jumps")
+    require(j == INF or abs(Q(onward[2]) - end[2]) <= slip + abs(end[2])/2**52 + Q(1, 10**300), "the acceleration jumps")
+
+    # The main part is the answer for its own start, which is within the limits.
+    main = motion._Trajectory(raw.row, raw.flip, raw.words)
+    rest = (given[0], *onward, *given[4:])
+    require(abs(onward[1]) <= v or control == "velocity", "the main part starts past the speed limit")
+    require(j == INF or abs(onward[2]) <= a, "the main part starts past the acceleration limit")
+    status, row, T, _, _ = check_case(Onward(library, main), rest, rng)
+    require(status == "ok", f"the main part is {status}")
+    plan, rest = phases(rest, main, "position_state" if row == "leap" else row), followed(rest, row, main)
+    code, seconds = library.duration(raw)
+    require(code == 0 and seconds == upward(seam + T), "the duration of both parts, rounded up")
+    require(upward(seam) <= seconds, "the way back is longer than both parts")
+    total = toward_zero(seam)
+    for t in (0.0, total, up(total), total*rng.random(), total*rng.random(), seconds*rng.random(), seconds, seconds + 1):
+        at = Q(t)
+        exact = on_way(at) if at < seam else exact_state(rest, plan, row, at - seam)
+        code, got, _ = library.sample(raw, t)
+        require(code == 0 and got == tuple(map(toward_zero, exact)), f"the sample at {t!r}")
+    return RECOVERED, seam + T, seam
+
+
 def check_case(library, case, rng, times=6):
     """Raises ValueError where the library breaks its spec. Returns (status, row, seconds, plan time, sample time)."""
     code, raw, spent = library.plan(case)
+    if starts_outside(case):
+        status, T, _ = check_outside(library, case, code, raw, rng)
+        return status, None, T, spent, 0.0
+    if code == 2 and refused(case) and long_back(case):
+        require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
+        return stress.check.TOO_LONG, None, None, spent, 0.0
+    require(code or not (raw.lead or raw.down or any(raw.way)), "a way back from a start within the limits")
     status, row, plan, T = verdict(case, code, raw)
     if plan is None:
         return status, row, None, spent, 0.0
@@ -878,7 +1095,7 @@ def two_ends(rng):
 
     way = rng.choice((-1, 1))
     v, a, j = limit_(), limit_(), limit_()
-    program = rng.choice(("velocity_state", "position_state", "position_jerk_state", "position_jerk_general"))
+    program = rng.choice(("velocity_state", "position_state", "position_jerk_general", "position_jerk_general"))
     top, slope, bend = (a, j, None) if program == "velocity_state" else (v, a, j)
     b = speed(top)
     # The least jump that counts: the ratio of the ends is about 2^12.
@@ -1019,6 +1236,8 @@ def work(path, ruckig, seed, until, mark, results, ends=False):
             (status, T), case, t = seen[i], batch[int(i)], float(tokens[1])
             if int(tokens[0]) < 0 or not math.isfinite(t):
                 tally["Ruckig: no answer"] += 1
+            elif status == RECOVERED:
+                tally["recovered: Ruckig is " + ("quicker" if Q(t) < T*(1 - Q(1, 10**6)) else "not quicker")] += 1
             elif status != "ok":
                 if t <= T_HI:
                     if status == stress.check.INVALID:

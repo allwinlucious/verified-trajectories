@@ -1,8 +1,8 @@
 # ramps: what the state solvers share
 
 Velocity from any state and position from any state are the same problem one derivative apart, so their exact
-arithmetic and their search for the three phase durations are one library. The jerk-limited solvers `position_jerk_state` and
-`position_jerk_general` use its arithmetic. Building any of the four proves it too. It has no theorem about motions; each crate keeps its own spec and proofs.
+arithmetic and their search for the three phase durations are one library. The jerk-limited solver
+`position_jerk_general` uses its arithmetic. Building any of the three proves it too. It has no theorem about motions; each crate keeps its own spec and proofs.
 
 | File | What it holds |
 |---|---|
@@ -15,7 +15,7 @@ arithmetic and their search for the three phase durations are one library. The j
 | [src/jump.rt](src/jump.rt) | the exact tests that accept an answer next to a jump of the least time, proved |
 | [src/guess.rt](src/guess.rt) | floating-point guesses, **nothing claimed** |
 | [specs/Lib.antt](specs/Lib.antt) | the decoding of a binary64 word, `Bracket` and `Picked`, what an enclosure says (`Close`) and an answer that may be missing (`Known`) |
-| [specs/Search.antt](specs/Search.antt), [lemmas/Search.antt](lemmas/Search.antt) | the probe rule of the searches as a function, the number of its probes, and the proof that it is at most 93. `recovery`, `multi_axis` and `determinism_and_steps` use it, and so does the search of this crate, which returns its count. `solve_counted` adds up the counts of a solve; `solve` drops them |
+| [specs/Search.antt](specs/Search.antt), [lemmas/Search.antt](lemmas/Search.antt) | the probe rule of the searches as a function, the number of its probes, and the proof that it is at most 93. `recovery`, `multi_axis` and `determinism_and_steps` use it, and so does the search of this crate, which returns its count. `solve_counted` adds up the counts of a solve |
 | [lemmas/Once.antt](lemmas/Once.antt) | a bracket holds one word, so `Picked` and `Chosen` leave one answer |
 
 ## Arithmetic
@@ -38,7 +38,7 @@ the overflow bounds of the callers are those of the former numbers, and so are t
 `decode`, `constant`, `minus` and `at_most`. `difference` and `copy` are new here, and `lead` hands leading digits to the
 guesses, with nothing claimed.
 
-`velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general` all use it.
+`velocity_state` and `position_jerk_general` use it.
 [Times before and after](../../docs/general-solver-speed.md#done-the-shared-faster-numbers).
 
 The proof is in three files: [Limbs.antt](proofs/Limbs.antt) has one step of each loop as a fact about natural numbers,
@@ -67,7 +67,7 @@ contents. A blank number is not set to zeros. The lemmas are in [Buffer.antt](pr
 one place and moves it to another, whatever the bytes hold; `#[inline(always)]` and `&mut blank()` did not change that
 (2026-12-25). So numbers are made once and lent on. `shared_motion` did not at first: with about 110 numbers for a sample it
 took 7.4 µs, with about 60 it takes 6.3 µs, and 3.6 µs on
-the heap. In an exact cycle of `motion` these are 33 copies, a part of what is
+the heap. An exact sample of `motion` makes at most 26 of these copies, `ended` 12 more and `jerk` 12, so an exact cycle at most 50 (one for each `blank()` in the source): a part of what is
 left of its time below.
 
 **Nothing is refused and nothing aborts for lack of room.** A limb past the buffer is not a run-time case: each
@@ -126,6 +126,17 @@ numbers of the heap (`replan`, the planners for several joints); no control cycl
 branches. Lent numbers are the form for them too; that work is not done
 ([what is left](../../docs/determinism-and-running-time.md#the-order-of-the-work)).
 
+## The steps of the exact numbers
+
+Every operation of `nat.rt` and `fixed.rt` has a parameter `work`, to which it adds its steps: one for each pass of a loop and one for the
+operation (but none for the outer loop of a product, each pass of which holds a counted inner loop). The clause `steps` limits them by the lengths of the operands, and `least` asks for one or more. In `nat.rt` the counted forms are
+`plus_counted` and so on; `plus` is the same function for callers that do not ask. `jump.rt` and `motion::solve_counted` add up in the same way: a solve
+takes at most 1,382,340 steps for numbers of the lengths that a change of speed has, and a search at most 7,396 for each word that it
+tries. The limits are what the shape of each expression gives, computed one operation after the other from the lengths
+([Steps.antt](proofs/Steps.antt), with the lemmas of [Cost.antt](lemmas/Cost.antt)). What they are for:
+[the work of a stop](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop) and of
+[a cycle](../../spec/determinism-and-running-time.md#the-work-of-a-following-cycle).
+
 ## Enclosures
 
 A number `N` of [near.rt](src/near.rt) is `± m · 2^up / 2^down` with `m` below `2^125`, and a bound `k`: the exact number is at most `k` units
@@ -156,7 +167,7 @@ inside, else a step from the end it lies beyond that grows eightfold each time, 
 `pick` and `search` do not mention the guess, so a wrong one costs probes and cannot change the answer. A right one
 takes two probes, against about 62 for bisection.
 
-`solve` decides the shape of the profile exactly and tells `guesses` which it is: ramps that meet at an end value,
+`solve_counted` decides the shape of the profile exactly and tells `guesses` which it is: ramps that meet at an end value,
 at `sqrt(q)`, or at the limit with a hold. `guesses` then evaluates the closed form in about twice double precision
 and rounds down. For ramps that end at an end value it was exact on every input tried. The misses left are mostly
 changes so small (`5e-324`) that `j · change` underflows to zero.

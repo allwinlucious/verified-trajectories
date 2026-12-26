@@ -1,9 +1,6 @@
 import Trajectories.Velocity1D
 import Trajectories.Position1D
-import Trajectories.Sync
-import Trajectories.Jerk1D
 import Trajectories.Brake
-import Trajectories.BrakeN
 import Trajectories.Blends.Blend
 import Trajectories.Blends.BlendZone
 import Trajectories.Blends.BlendSharp
@@ -16,21 +13,14 @@ import Trajectories.Ramp
 import Trajectories.VelocityState1D
 import Trajectories.PositionState1D
 import Trajectories.PositionJerkState1D
-import Trajectories.PositionJerkContact1D
-import Trajectories.PositionJerkRoots1D
 import Trajectories.PositionJerkGeneral1D
-import Trajectories.SyncGeneral
-import Trajectories.Durations
 import Trajectories.ManyAxes
 import Trajectories.PhaseSync
 import Trajectories.Recovery
-import Trajectories.MinDuration
 import Trajectories.FixedDuration
 import Trajectories.Blocked
 import Trajectories.SyncSearch
 import Trajectories.Directional
-import Trajectories.RecoveryExplicit
-import Trajectories.RecoverySteep
 import Trajectories.RecoveryCases
 import Trajectories.DirectionalContact
 import Trajectories.DirectionalRoots
@@ -39,3 +29,4 @@ import Trajectories.DirectionalClosed
 import Trajectories.DurationSearch
 import Trajectories.DirectionalSync
 import Trajectories.DirectionalLine
+import Trajectories.DirectionalExact

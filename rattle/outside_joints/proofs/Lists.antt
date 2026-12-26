@@ -1,0 +1,263 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Lists ⦃this_target : ThisTarget⦄ where
+
+-- The lists of joints, ways back, questions and motions go side by side.
+from Prim.Native.Nat use suc, zero as nought
+from Rattle.any_joints.specs use JointV, MotionV
+from Rattle.group_motion.specs use Asked, Asks, Referred, Valid, Written, inputs, opened, opened-pull, others, scaled, tail, woven
+from Rattle.group_motion.specs.Lemmas.Follow use All-kept, All-small, Head-kept, Others-kept, Timed, copies-kept, kept-one, kept-woven, lead-on
+from Rattle.group_motion.specs.Lemmas.Raise use All-bounded, all-same, bounded
+from Rattle.group_motion.types use group-Pace, line-Member, line-Reference
+use Rattle.joint_modes.specs as J
+from Rattle.joint_modes.specs.Lemmas.Keeps use motion-on, motions-keep, moving-keep
+from Rattle.joint_modes.specs.Lemmas.Lists use alones-length, crowd-in, crowd-out, dealt-length, none-some, some-at, some-inside
+from Rattle.joint_modes.specs.Lemmas.Slower use Stored, one
+from Rattle.joint_modes.specs.Lemmas.Speed use Stored-all, motions-length, shares-length, small-all
+from Rattle.joint_modes.types use joints-Joint, joints-Mode, motion-Motion as Main, IfNecessary, Independent, Line, Off, Own, Shared, Time
+from Rattle.motion.specs use value
+from Rattle.motion.types use input-Input, input-State, sample-Trajectory
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use
+    All-keep, All-slow, Keeps, Leaves-at, Onward, Readied, Readies, Slow-until, Started, Started-on, Starts, from-state, joined, led-by, lined, offset, other-leads, spent, unled
+from Rattle.outside_joints.specs.Meet use Met, Punctual, Writes, lated
+from Rattle.outside_joints.specs.Lemmas.Starts use slow
+pub from Rattle.outside_joints.specs.Lemmas.Lengths use joined-length, onward-length, readies-length
+from Rattle.outside_joints.types use line-Drawn, motion-Motion
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleGenerated.Prelude use
+    Bool, Lift, List, None, Ok, Option, Some, [], cond, drop, eqb, false, length, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Bool use Bool-discrete, false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- One place
+
+pub keep-at : (js : List joints-Joint) (ms : List motion-Motion) → All-keep js ms → (i : ℕ) (j : joints-Joint) (m : motion-Motion)
+    → get_elem? js i ≡ Some j → get_elem? ms i ≡ Some m → Keeps j m
+keep-at [] ms h i j m aj am = absurd (none-some j i [] refl aj)
+keep-at (x ∷ js) [] h i j m aj am = absurd h
+keep-at (x ∷ js) (y ∷ ms) h nought j m aj am = subst₂ Keeps (some-injective _ _ aj) (some-injective _ _ am) h.0
+keep-at (x ∷ js) (y ∷ ms) h (suc i) j m aj am = keep-at js ms h.1 i j m aj am
+
+pub keep-length : (js : List joints-Joint) (ms : List motion-Motion) → All-keep js ms → length ms ≡ length js
+keep-length [] [] h = refl
+keep-length [] (m ∷ ms) h = absurd h
+keep-length (j ∷ js) [] h = absurd h
+keep-length (j ∷ js) (m ∷ ms) h = ap suc (keep-length js ms h.1)
+
+-- ---- What the motions keep
+
+-- The joints of a group that begins late.
+off-kept : (ms : List line-Member) (qs : List JointV) (ls : List parts-Lead) (ps : List (ℕ × MotionV)) (gs : List sample-Shared) → All-small ms → Asks (inputs ms) qs
+    → Punctual (inputs ms) ps → Writes (inputs ms) (lated qs ls) ps gs → All-kept ms gs
+off-kept [] qs ls ps gs s h on w = subst (All-kept []) (sym w) tt
+off-kept (m ∷ ms) [] ls ps gs s h on w = absurd h
+off-kept (m ∷ ms) (q ∷ qs) [] ps gs s h on w = absurd w
+off-kept (m ∷ ms) (q ∷ qs) (l ∷ ls) [] gs s h on w = absurd w
+off-kept (m ∷ ms) (q ∷ qs) (l ∷ ls) (p ∷ ps) [] s h on w = absurd w
+off-kept (m ∷ ms) (q ∷ qs) (l ∷ ls) (p ∷ ps) (g ∷ gs) s h on w =
+    (kept-one p.0 m.input q p.1 g s.0 w.0.0 (on nought m.input p refl refl) h.0.0 h.0.1 w.0.1, off-kept ms qs ls ps gs s.1 h.1 (λ n i x ai ax. on (suc n) i x ai ax) w.1)
+
+-- Those of them that are on no line, next to a line.
+beside-kept : (ms : List line-Member) (qs : List JointV) (ls : List parts-Lead) (ps : List (ℕ × MotionV)) (gs : List sample-Shared) → All-small ms → Asks (others ms) qs
+    → Punctual (others ms) ps → Writes (others ms) (lated qs ls) ps gs → Others-kept ms gs
+beside-kept [] qs ls ps gs s h on w = tt
+beside-kept (m ∷ ms) qs ls ps gs s h on w = go (beside-kept ms) m.line qs ls ps gs h on w
+  where
+    go : ((qs : List JointV) (ls : List parts-Lead) (ps : List (ℕ × MotionV)) (gs : List sample-Shared) → All-small ms → Asks (others ms) qs
+            → Punctual (others ms) ps → Writes (others ms) (lated qs ls) ps gs → Others-kept ms gs)
+        → (b : Bool) (qs : List JointV) (ls : List parts-Lead) (ps : List (ℕ × MotionV)) (gs : List sample-Shared) → Asks (cond b (others ms) (m.input ∷ others ms)) qs
+        → Punctual (cond b (others ms) (m.input ∷ others ms)) ps → Writes (cond b (others ms) (m.input ∷ others ms)) (lated qs ls) ps gs
+        → cond b (Others-kept ms gs) (Head-kept m gs × Others-kept ms (tail gs))
+    go rec true qs ls ps gs h on w = rec qs ls ps gs s.1 h on w
+    go rec false [] ls ps gs h on w = absurd h
+    go rec false (q ∷ qs) [] ps gs h on w = absurd w
+    go rec false (q ∷ qs) (l ∷ ls) [] gs h on w = absurd w
+    go rec false (q ∷ qs) (l ∷ ls) (p ∷ ps) [] h on w = absurd w
+    go rec false (q ∷ qs) (l ∷ ls) (p ∷ ps) (g ∷ gs) h on w =
+        (kept-one p.0 m.input q p.1 g s.0 w.0.0 (on nought m.input p refl refl) h.0.0 h.0.1 w.0.1, rec qs ls ps gs s.1 h.1 (λ n i x ai ax. on (suc n) i x ai ax) w.1)
+
+all-limits : (ms : List line-Member) (qs : List JointV) → All-small ms → Asks (inputs ms) qs → All-bounded ms
+all-limits [] qs s h = tt
+all-limits (m ∷ ms) [] s h = absurd h
+all-limits (m ∷ ms) (q ∷ qs) s h = (bounded m.input q s.0 h.0.0 h.0.1, all-limits ms qs s.1 h.1)
+
+on-kept : (ms : List line-Member) (r : line-Reference) (l : parts-Lead) (ls : List parts-Lead) (pace : group-Pace) (n : ℕ) (g : sample-Shared) (gs : List sample-Shared)
+    → All-small ms → Referred ms (Ok r) → Met (r.asked ∷ others ms) (l ∷ ls) pace (Ok (n, g ∷ gs)) → All-bounded ms × All-kept ms (woven r.c r.own g ms gs)
+on-kept ms r l ls pace n g gs s ref ([], _, _, _, said, _, _, _, _) = absurd said.lower.0
+on-kept ms r l ls pace n g gs s ref (q ∷ qs, k, t, [], said, _, writes, _, _) = absurd writes.lower
+on-kept ms r l ls pace n g gs s ref (q ∷ qs, k, t, p ∷ ps, said, _, writes, on, _) =
+    let (m, own, (many, (qs0, asks0), leads, all, (v, a, j, lv, la, lj, is)), _) = ref.lower in
+    let same : r.asked ≡ scaled m.input (opened v) (opened-pull a j) j = head-is is in
+    let asked = said.lower.0 in
+    let w = writes.lower in
+    (all-limits ms qs0 s asks0,
+     subst (λ i. All-kept ms (woven r.c i g ms gs)) own
+      (kept-woven r.c m.input g ms gs
+        (copies-kept r.c r.n p.0 v a j m ms leads.0.0 (lead-on _ m leads.0.1) all lv la lj s qs0 asks0 g q p.1 w.0.0
+          (subst (λ i. Timed p.0 i) same (on nought r.asked p refl refl)) (subst (λ i. Asked i q) same asked.0.0) asked.0.1
+          (subst (λ i. Written i p.0 q p.1 g) same w.0.1))
+        (beside-kept ms qs ls ps gs s asked.1 (λ n i x ai ax. on (suc n) i x ai ax) w.1)))
+  where
+    head-of : input-Input → List input-Input → input-Input
+    head-of i [] = i
+    head-of i (x ∷ xs) = x
+
+    head-is : {i : input-Input} {xs ys : List input-Input} → r.asked ∷ xs ≡ i ∷ ys → r.asked ≡ i
+    head-is e = ap (head-of r.asked) e
+
+pub onward-keep : (js : List joints-Joint) (ls : List parts-Lead) (pace : _) (p : ℕ × List Main) → Stored-all js → Onward js ls pace (Ok p) → J.All-keep js p.1
+onward-keep js ls pace p fits (inl h) = motions-keep js pace _ fits h.1
+onward-keep js ls pace p fits (inr (_, (own, alone, inl (gs, _, (qs, k, t, ps, said, _, writes, on, _), is)))) =
+    let ms = J.crowd js in
+    let s = small-all js fits in
+    subst (J.All-keep js) (sym is.lower)
+      (moving-keep js own gs fits alone (all-same ms gs (all-limits ms qs s said.lower.0) (off-kept ms qs (led-by js ls) ps gs s said.lower.0 on writes.lower)))
+onward-keep js ls pace p fits (inr (_, (own, alone, inr (r, l, g, gs, ref, _, met, is)))) =
+    let ms = J.crowd js in
+    let k = on-kept ms r l (other-leads ms (led-by js ls)) pace p.0 g gs (small-all js fits) ref met in
+    subst (J.All-keep js) (sym is.lower) (moving-keep js own (woven r.c r.own g ms gs) fits alone (all-same ms _ k.0 k.1))
+
+unridden : (i : input-Input) (l : parts-Lead) → l ≡ O.none → l.kind ≢ 0 → O.Rides i l
+unridden i l is some = absurd (some (ap (λ x. x.kind) is))
+
+unmoved : (l : parts-Lead) → l ≡ O.none → (tr : sample-Trajectory) → O.Keeps (Ok (record { main = tr; lead = l }))
+unmoved l is tr = λ some. absurd (some (ap (λ x. x.kind) is))
+
+-- What a motion keeps does not depend on where it starts.
+back-to : (j : joints-Joint) (s : input-State) (m : Main) → (j.mode ≡ Off → ⊥) → J.Keeps (from-state j s) m → J.Keeps j m
+back-to j s m on h = at j.mode on h
+  where
+    at : (o : joints-Mode) → (o ≡ Off → ⊥) → J.Keeps-as o (O.restarted j.input s) m → J.Keeps-as o j.input m
+    at Off on h = absurd (on refl)
+    at Time on h = motion-on (O.restarted j.input s) j.input.current m h
+    at Line on h = motion-on (O.restarted j.input s) j.input.current m h
+    at IfNecessary on h = motion-on (O.restarted j.input s) j.input.current m h
+    at Independent on h = motion-on (O.restarted j.input s) j.input.current m h
+
+one-keeps : (j r : joints-Joint) (l : parts-Lead) (m : Main) → Readied j (Ok (r, l)) → J.Keeps r m → Keeps j (record { main = m; lead = l })
+one-keeps j r l m (inl h) k = (subst (λ x. J.Keeps x m) h.lower.1 k, unmoved l h.lower.2, unridden j.input l h.lower.2)
+one-keeps j r l m (inr (strays, (s, _, h))) k =
+    (back-to j s m (λ off. false≢true (ap Rattle.outside_joints.specs.not-off (sym off) ∙ strays.lower.0)) (subst (λ x. J.Keeps x m) h.lower.1 k), h.lower.0.1, λ _. h.lower.0.2)
+
+-- A joint on the line that follows the one that leads.
+one-follows : (d : line-Drawn) (j r : joints-Joint) (l : parts-Lead) (m : Main) → lined j ≡ true → Started-on d j (Ok (r, l)) → J.Keeps r m → Keeps j (record { main = m; lead = l })
+one-follows d j r l m on (s, (_, _, _, _, _, _, _, carried), is) k =
+    (back-to j s m (λ off. false≢true (sym (off-line j off) ∙ on)) (subst (λ x. J.Keeps x m) is k), carried.1, λ _. carried.2)
+  where
+    off-line : (j : joints-Joint) → j.mode ≡ Off → lined j ≡ false
+    off-line j off = ap (λ o. J.grouped-as o j.input && J.is-line o) off
+
+starts-keep : (o : Option line-Drawn) (js rs : List joints-Joint) (ls : List parts-Lead) (ms : List Main) → Starts o js rs ls → J.All-keep rs ms → All-keep js (joined ms ls)
+starts-keep o [] [] [] [] h k = tt
+starts-keep o [] [] [] (m ∷ ms) h k = absurd k
+starts-keep o [] [] (l ∷ ls) ms h k = absurd h.lower
+starts-keep o [] (r ∷ rs) ls ms h k = absurd h.lower
+starts-keep o (j ∷ js) [] ls ms h k = absurd h.lower
+starts-keep o (j ∷ js) (r ∷ rs) [] ms h k = absurd h.lower
+starts-keep o (j ∷ js) (r ∷ rs) (l ∷ ls) [] h k = absurd k
+starts-keep o (j ∷ js) (r ∷ rs) (l ∷ ls) (m ∷ ms) h k = (one o h.0, starts-keep o js rs ls ms h.1 k.1)
+  where
+    one : (o : Option line-Drawn) → Started o j (Ok (r, l)) → Keeps j (record { main = m; lead = l })
+    one None h = one-keeps j r l m h k.0
+    one (Some d) (inl h) = one-follows d j r l m h.lower.0 h.lower.1 k.0
+    one (Some d) (inr h) = one-keeps j r l m h.1 k.0
+
+pub gone-keep : (js rs : List joints-Joint) (ls : List parts-Lead) (ms : List Main) → Readies js rs ls → J.All-keep rs ms → All-keep js (joined ms ls)
+gone-keep js rs ls ms h k = starts-keep h.0 js rs ls ms h.2 k
+
+pub unled-keep : (js : List joints-Joint) (ms : List Main) → J.All-keep js ms → All-keep js (unled ms)
+unled-keep [] [] k = tt
+unled-keep [] (m ∷ ms) k = absurd k
+unled-keep (j ∷ js) [] k = absurd k
+unled-keep (j ∷ js) (m ∷ ms) k = ((k.0, unmoved O.none refl, unridden j.input O.none refl), unled-keep js ms k.1)
+
+-- ---- The speed
+
+rate-keeps : (j : joints-Joint) (m : Main) → J.Keeps j m → 𝟘 ≺ value (J.rate m)
+rate-keeps j (Shared m) h = subst (λ x. 𝟘 ≺ x) (sym one) (λ no. lin no (reify atom) (unfold follows in tt))
+rate-keeps j (Own tr) h = at j.mode h
+  where
+    at : (o : joints-Mode) → J.Keeps-as o j.input (Own tr) → 𝟘 ≺ value tr.j
+    at Off h = h.3
+    at Time h = h.0.0
+    at Line h = h.0.0
+    at IfNecessary h = h.0.0
+    at Independent h = h.0.0
+
+watched-on : (j : joints-Joint) → J.watched j ≡ true → J.is-position j.input.control ≡ true
+watched-on j h = at j.mode h
+  where
+    at : (o : joints-Mode) → J.watched-as o j.input ≡ true → J.is-position j.input.control ≡ true
+    at Off h = absurd (false≢true h)
+    at Time h = h
+    at Line h = h
+    at IfNecessary h = h
+    at Independent h = h
+
+watched-keeps : (j : joints-Joint) (m : Main) → J.watched j ≡ true → J.Keeps j m → J.Keeps-motion j.input m
+watched-keeps j m w h = at j.mode w h
+  where
+    at : (o : joints-Mode) → J.watched-as o j.input ≡ true → J.Keeps-as o j.input m → J.Keeps-motion j.input m
+    at Off w h = absurd (false≢true w)
+    at Time w h = h
+    at Line w h = h
+    at IfNecessary w h = h
+    at Independent w h = h
+
+pub stored-at : (js : List joints-Joint) → Stored-all js → (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j → Stored j.input.target.a
+stored-at [] h n j at = absurd (none-some j n [] refl at)
+stored-at (x ∷ js) h nought j at = subst (λ y. Stored y.input.target.a) (some-injective _ _ at) h.0.0
+stored-at (x ∷ js) h (suc n) j at = stored-at js h.1 n j at
+
+begun : (l : parts-Lead) (t : ℚ) → spent 𝟘 l ⊞ t ≡ t ⊟ offset l
+begun l t = ring (reify atom) (unfold alike in tt)
+
+pub slow-all : (js : List joints-Joint) (ms : List motion-Motion) → Stored-all js → All-keep js ms → ((n : ℕ) → ¬ (Leaves-at js ms n)) → All-slow js ms
+slow-all js ms fits keep none n i j m last aj am al w = λ t t0 inside.
+    let other = some-at js i (subst (λ k. i < k) (keep-length js ms keep) (some-inside ms i last al)) in
+    let positive = rate-keeps other.0 last.main (keep-at js ms keep i other.0 last other.1 al).0 in
+    subst (J.Slow-at j.input m.main) (begun m.lead t)
+      (slow j m 𝟘 last 𝟘 (stored-at js fits n j aj) (watched-keeps j m.main w (keep-at js ms keep n j m aj am).0) (watched-on j w) w positive
+        (λ leaves. none n (i, j, m, last, aj, am, al, leaves)) t
+        (subst (λ x. 𝟘 ≺ x) (sym (begun m.lead t)) (λ back. t0 (lin back (reify atom) (unfold follows in tt))))
+        (subst (λ x. value (J.rate last.main) ⊠ x ≼ J.span last.main) (sym (begun last.lead t)) inside))
+
+-- The motions of joint_modes begin at once.
+unled-at : (ms : List Main) (n : ℕ) (m : motion-Motion) → get_elem? (unled ms) n ≡ Some m → (get_elem? ms n ≡ Some m.main) × (m.lead ≡ O.none)
+unled-at [] n m at = absurd (none-some m n [] refl at)
+unled-at (x ∷ ms) nought m at = let is = some-injective _ _ at in (ap (λ y. Some y.main) is, sym (ap (λ y. y.lead) is))
+unled-at (x ∷ ms) (suc n) m at = unled-at ms n m at
+
+one-slow : (j : joints-Joint) (m : Main) (all : List Main) → J.Slow j m all → (i : ℕ) (last : Main) → get_elem? all i ≡ Some last → J.watched j ≡ true
+    → J.Slow-until j.input m last
+one-slow j m [] h i last at w = absurd (none-some last i [] refl at)
+one-slow j m (x ∷ all) h nought last at w = subst (J.Slow-until j.input m) (some-injective _ _ at) (h.0 w)
+one-slow j m (x ∷ all) h (suc i) last at w = one-slow j m all h.1 i last at w
+
+all-one : (js : List joints-Joint) (ms all : List Main) → J.All-slow js ms all → (n : ℕ) (j : joints-Joint) (m : Main) → get_elem? js n ≡ Some j → get_elem? ms n ≡ Some m
+    → J.Slow j m all
+all-one [] ms all h n j m aj am = absurd (none-some j n [] refl aj)
+all-one (x ∷ js) [] all h n j m aj am = absurd h
+all-one (x ∷ js) (y ∷ ms) all h nought j m aj am = subst₂ (λ a b. J.Slow a b all) (some-injective _ _ aj) (some-injective _ _ am) h.0
+all-one (x ∷ js) (y ∷ ms) all h (suc n) j m aj am = all-one js ms all h.1 n j m aj am
+
+pub unled-slow : (js : List joints-Joint) (ms : List Main) → J.All-slow js ms ms → All-slow js (unled ms)
+unled-slow js ms h n i j m last aj am al w = λ t t0 inside.
+    let a = unled-at ms n m am in
+    let b = unled-at ms i last al in
+    let at-once = λ (l : parts-Lead) (is : l ≡ O.none). ap offset is in
+    let same = λ (l : parts-Lead) (is : l ≡ O.none). ap (λ o. t ⊟ o) (at-once l is) ∙ whole t in
+    subst (J.Slow-at j.input m.main) (sym (same m.lead a.1))
+      (one-slow j m.main ms (all-one js ms ms h n j m.main aj a.0) i last.main b.0 w t
+        (subst (λ o. o ≺ t) (at-once m.lead a.1) t0)
+        (subst (λ x. value (J.rate last.main) ⊠ x ≼ J.span last.main) (same last.lead b.1) inside))
+  where
+    whole : (t : ℚ) → t ⊟ 𝟘 ≡ t
+    whole t = ring (reify atom) (unfold alike in tt)

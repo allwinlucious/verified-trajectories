@@ -26,6 +26,8 @@ SOLVER = EXAMPLES.parent / "build" / "examples" / "solver"
 def requests(name):
     """What the demo asks each verified program, in order."""
     module = importlib.import_module(f"{name}.demo")
+    if hasattr(module, "requests"):                # a demo that plans on its own
+        return module.requests()
     demo, lines = module.build(), {}
     state = demo.start
     for move in demo.moves:
@@ -46,6 +48,7 @@ def write_requests(name):
 def record(name):
     demo, asked = requests(name)
     measured = json.loads((EXAMPLES.parent / "docs" / "readme-figures.json").read_text())["programs"]
+    measured = {row.get("binary", name): row for name, row in measured.items()}
     sums = dict(line.split() for line in (SOLVER / "sha256").read_text().splitlines())
     answers = {}
     for program, lines in asked.items():
@@ -64,7 +67,7 @@ def record(name):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("name", choices=NAMES)
+    parser.add_argument("name", choices=NAMES + ["delta"])     # delta: only --requests and --record
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--requests", action="store_true")
     parser.add_argument("--record", action="store_true")

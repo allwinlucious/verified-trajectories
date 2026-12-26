@@ -1,58 +1,73 @@
 #![dialect(Rattle)]
 
 // The exact tests of an answer for a displacement e next to the one that was asked for, d.
-// The specs of velocity_state and position_state, "Near a jump of T*", say what they are for.
+// The specs of velocity control and position control from any state, "Near a jump of T*", say what they are for.
 
-use crate::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+// The operations that count their steps, under their short names.
+use crate::nat::{
+    D, at_most_counted as at_most, constant_counted as constant, decode_counted as decode, plus_counted as plus,
+    sub_counted as sub, times_counted as times,
+};
 
 // Where the phases r, h, s with the rates k, 0, -k end, from the value b.
 #[total]
-fn reach(b: &D, k: &D, r: &D, h: &D, s: &D) -> D
+fn reach(b: &D, k: &D, r: &D, h: &D, s: &D, work: &mut u64) -> D
     requires { (b.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (r.now.1 ≤ 1074) × (h.now.1 ≤ 1074) × (s.now.1 ≤ 1074) }
     ensures { result.0 ≡ specs.reach b.now.0 k.now.0 r.now.0 h.now.0 s.now.0 }
     ensures size { result.1 ≤ 30000 }
+    ensures limbs { (b.now.2 ≤ 17) × (k.now.2 ≤ 17) × (r.now.2 ≤ 17) × (h.now.2 ≤ 17) × (s.now.2 ≤ 17) → result.2 ≤ 58 }
+    ensures work { (b.now.2 ≤ 17) × (k.now.2 ≤ 17) × (r.now.2 ≤ 17) × (h.now.2 ≤ 17) × (s.now.2 ≤ 17) → work.new ≤ work.old + 14841 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    let p = plus(b, &times(k, r));
-    let f = sub(&p, &times(k, s));
-    let ramps = plus(&times(&plus(b, &p), r), &times(&plus(&p, &f), s));
-    plus(&times(&ramps, &constant(1, 1)), &times(&p, h))
+    let p = plus(b, &times(k, r, work), work);
+    let f = sub(&p, &times(k, s, work), work);
+    let ramps = plus(&times(&plus(b, &p, work), r, work), &times(&plus(&p, &f, work), s, work), work);
+    plus(&times(&ramps, &constant(1, 1, work), work), &times(&p, h, work), work)
 }
 
 // The end tolerance of the specs for the limit a and the duration t.
 #[total]
-fn room(a: &D, t: &D) -> D
+fn room(a: &D, t: &D, work: &mut u64) -> D
     requires { (a.now.1 ≤ 1074) × (t.now.1 ≤ 3222) }
     ensures { specs.Room a.now.0 t.now.0 result.0 }
     ensures size { result.1 ≤ 8000 }
+    ensures limbs { (a.now.2 ≤ 18) × (t.now.2 ≤ 19) → result.2 ≤ 40 }
+    ensures work { (a.now.2 ≤ 18) × (t.now.2 ≤ 19) → work.new ≤ work.old + 4162 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    let one = constant(1, 0);
-    let span = times(&constant(4, 52), &times(a, t));
-    if at_most(a, &one) {
-        plus(&span, &times(&constant(8, 1074), &one))
+    let one = constant(1, 0, work);
+    let span = times(&constant(4, 52, work), &times(a, t, work), work);
+    if at_most(a, &one, work) {
+        plus(&span, &times(&constant(8, 1074, work), &one, work), work)
     } else {
-        plus(&span, &times(&constant(8, 1074), a))
+        plus(&span, &times(&constant(8, 1074, work), a, work), work)
     }
 }
 
 #[total]
-fn apart(x: &D, y: &D, most: &D) -> bool
+fn apart(x: &D, y: &D, most: &D, work: &mut u64) -> bool
     requires { (x.now.1 ≤ 30000) × (y.now.1 ≤ 30000) × (most.now.1 ≤ 30000) }
     ensures { result ≡ true → specs.Within2 x.now.0 y.now.0 most.now.0 }
+    ensures work { work.new ≤ work.old + (28 * max x.now.2 y.now.2 + 4 * most.now.2 + 12) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    if !at_most(&sub(x, y), most) {
+    if !at_most(&sub(x, y, work), most, work) {
         return false;
     }
-    at_most(&sub(y, x), most)
+    at_most(&sub(y, x, work), most, work)
 }
 
 #[total]
-fn size(x: &D) -> D
+fn size(x: &D, work: &mut u64) -> D
     requires { x.now.1 ≤ 30000 }
     ensures { result.0 ≡ specs.size x.now.0 }
     ensures size { result.1 ≤ x.now.1 }
+    ensures limbs { result.2 ≤ max x.now.2 2 + 1 }
+    ensures work { work.new ≤ work.old + (2 * x.now.2 + 12 * max x.now.2 2 + 13) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    let zero = constant(0, 0);
-    if at_most(&zero, x) { plus(x, &zero) } else { sub(&zero, x) }
+    let zero = constant(0, 0, work);
+    if at_most(&zero, x, work) { plus(x, &zero, work) } else { sub(&zero, x, work) }
 }
 
 /// |from| + |to| of two words.
@@ -61,7 +76,20 @@ pub fn scale(from: u64, to: u64) -> D
     ensures { result.0 ≡ specs.scale from to }
     ensures size { result.1 ≤ 2148 }
 {
-    plus(&size(&decode(from)), &size(&decode(to)))
+    let mut work = 0;
+    scale_counted(from, to, &mut work)
+}
+
+/// The same, and adds its steps to `work`.
+#[total]
+pub fn scale_counted(from: u64, to: u64, work: &mut u64) -> D
+    ensures { result.0 ≡ specs.scale from to }
+    ensures size { result.1 ≤ 2148 }
+    ensures limbs { result.2 ≤ 19 }
+    ensures work { work.new ≤ work.old + 731 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
+{
+    plus(&size(&decode(from, work), work), &size(&decode(to, work), work), work)
 }
 
 /// Whether the least time jumps between e and d.
@@ -70,15 +98,27 @@ pub fn jumps(d: &D, e: &D, b: &D, c: &D, j: &D) -> bool
     requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
     ensures { result ≡ true → specs.Jump d.now.0 e.now.0 b.now.0 c.now.0 j.now.0 }
 {
-    let zero = constant(0, 0);
-    let two = times(&constant(2, 0), j);
-    let ramp = times(&plus(b, c), &size(&sub(c, b)));
-    let x = times(&two, d);
-    let y = times(&two, e);
-    if at_most(b, &zero) {
-        !at_most(&zero, b) && !at_most(&zero, c) && !at_most(&x, &ramp) && at_most(&y, &ramp)
+    let mut work = 0;
+    jumps_counted(d, e, b, c, j, &mut work)
+}
+
+/// The same, and adds its steps to `work`.
+#[total]
+pub fn jumps_counted(d: &D, e: &D, b: &D, c: &D, j: &D, work: &mut u64) -> bool
+    requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
+    ensures { result ≡ true → specs.Jump d.now.0 e.now.0 b.now.0 c.now.0 j.now.0 }
+    ensures work { (d.now.2 ≤ 18) × (e.now.2 ≤ 17) × (b.now.2 ≤ 17) × (c.now.2 ≤ 17) × (j.now.2 ≤ 17) → work.new ≤ work.old + 6044 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
+{
+    let zero = constant(0, 0, work);
+    let two = times(&constant(2, 0, work), j, work);
+    let ramp = times(&plus(b, c, work), &size(&sub(c, b, work), work), work);
+    let x = times(&two, d, work);
+    let y = times(&two, e, work);
+    if at_most(b, &zero, work) {
+        !at_most(&zero, b, work) && !at_most(&zero, c, work) && !at_most(&x, &ramp, work) && at_most(&y, &ramp, work)
     } else {
-        !at_most(c, &zero) && !at_most(&ramp, &x) && at_most(&ramp, &y)
+        !at_most(c, &zero, work) && !at_most(&ramp, &x, work) && at_most(&ramp, &y, work)
     }
 }
 
@@ -88,19 +128,35 @@ pub fn rounding(d: &D, e: &D, o: &D) -> bool
     requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (o.now.1 ≤ 2148) }
     ensures { result ≡ true → specs.Rounding d.now.0 e.now.0 o.now.0 }
 {
-    if !apart(e, d, &times(&constant(1, 49), o)) {
+    let mut work = 0;
+    rounding_counted(d, e, o, &mut work)
+}
+
+/// The same, and adds its steps to `work`.
+#[total]
+fn rounding_counted(d: &D, e: &D, o: &D, work: &mut u64) -> bool
+    requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (o.now.1 ≤ 2148) }
+    ensures { result ≡ true → specs.Rounding d.now.0 e.now.0 o.now.0 }
+    ensures work { (d.now.2 ≤ 18) × (e.now.2 ≤ 17) × (o.now.2 ≤ 19) → work.new ≤ work.old + 2033 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
+{
+    if !apart(e, d, &times(&constant(1, 49, work), o, work), work) {
         return false;
     }
-    apart(e, d, &times(&constant(1, 10), &size(d)))
+    apart(e, d, &times(&constant(1, 10, work), &size(d, work), work), work)
 }
 
 /// The word of the displacement of the direct ramp, rounded away from 0, for a guess `near` of it. Unproved: `jumps` checks it.
+/// Adds its steps to `work`.
 #[total]
-pub fn ramp_word(b: u64, c: u64, j: u64, near: u64) -> u64 {
-    let b = decode(b);
-    let c = decode(c);
-    let two = times(&constant(2, 0), &decode(j));
-    let ramp = size(&times(&plus(&b, &c), &sub(&c, &b)));
+pub fn ramp_word_counted(b: u64, c: u64, j: u64, near: u64, work: &mut u64) -> u64
+    ensures work { work.new ≤ work.old + 16011 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
+{
+    let b = decode(b, work);
+    let c = decode(c, work);
+    let two = times(&constant(2, 0, work), &decode(j, work), work);
+    let ramp = size(&times(&plus(&b, &c, work), &sub(&c, &b, work), work), work);
     let sign = near / 9223372036854775808 * 9223372036854775808;
     // The guess is at most a few words off.
     let mut w = near % 9223372036854775808;
@@ -108,8 +164,9 @@ pub fn ramp_word(b: u64, c: u64, j: u64, near: u64) -> u64 {
         return near;
     }
     w = w + 4;
-    for _i in 0..8 {
-        if at_most(&ramp, &times(&two, &decode(w.wrapping_sub(1)))) {
+    for _i in 0u32..8 {
+        *work = work.saturating_add(1);
+        if at_most(&ramp, &times(&two, &decode(w.wrapping_sub(1), work), work), work) {
             w = w.wrapping_sub(1);
         }
     }
@@ -118,31 +175,34 @@ pub fn ramp_word(b: u64, c: u64, j: u64, near: u64) -> u64 {
 
 /// Whether an answer p for e may stand for d: its phases end within the tolerance of d, e lies within it, the least time
 /// jumps between the two, and their distance is a rounding error. Never for d = 0.
+/// Adds its steps to `work`.
 #[total]
-pub fn closes(d: &D, e: &D, b: &D, c: &D, a: &D, j: &D, k: &D, o: &D, p: (u64, u64, u64)) -> bool
+pub fn closes_counted(d: &D, e: &D, b: &D, c: &D, a: &D, j: &D, k: &D, o: &D, p: (u64, u64, u64), work: &mut u64) -> bool
     requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) }
     requires rest { (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (o.now.1 ≤ 2148) }
     ensures { result ≡ true → specs.Closes d.now.0 e.now.0 b.now.0 c.now.0 a.now.0 j.now.0 k.now.0 o.now.0 p }
+    ensures work { (d.now.2 ≤ 18) × (e.now.2 ≤ 17) × (b.now.2 ≤ 17) × (c.now.2 ≤ 17) × (a.now.2 ≤ 18) × (j.now.2 ≤ 17) × (k.now.2 ≤ 17) × (o.now.2 ≤ 19) → work.new ≤ work.old + 30080 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    let zero = constant(0, 0);
-    if at_most(d, &zero) && at_most(&zero, d) {
+    let zero = constant(0, 0, work);
+    if at_most(d, &zero, work) && at_most(&zero, d, work) {
         return false;
     }
-    let r = decode(p.0);
-    let h = decode(p.1);
-    let s = decode(p.2);
-    let t = plus(&plus(&r, &h), &s);
-    let most = room(a, &t);
-    if !apart(&reach(b, k, &r, &h, &s), d, &most) {
+    let r = decode(p.0, work);
+    let h = decode(p.1, work);
+    let s = decode(p.2, work);
+    let t = plus(&plus(&r, &h, work), &s, work);
+    let most = room(a, &t, work);
+    if !apart(&reach(b, k, &r, &h, &s, work), d, &most, work) {
         return false;
     }
-    if !apart(e, d, &most) {
+    if !apart(e, d, &most, work) {
         return false;
     }
-    if !jumps(d, e, b, c, j) {
+    if !jumps_counted(d, e, b, c, j, work) {
         return false;
     }
-    rounding(d, e, o)
+    rounding_counted(d, e, o, work)
 }
 
 /// Whether the phases take less time than `bound` by more than its rounding and 2⁻¹⁰ of theirs.
@@ -151,6 +211,18 @@ pub fn saves(p: (u64, u64, u64), bound: &D) -> bool
     requires { bound.now.1 ≤ 4000 }
     ensures { result ≡ true → specs.Saves p bound.now.0 }
 {
-    let t = plus(&plus(&decode(p.0), &decode(p.1)), &decode(p.2));
-    at_most(&plus(&times(&t, &constant(513, 9)), &constant(1, 1000)), bound)
+    let mut work = 0;
+    saves_counted(p, bound, &mut work)
+}
+
+/// The same, and adds its steps to `work`.
+#[total]
+pub fn saves_counted(p: (u64, u64, u64), bound: &D, work: &mut u64) -> bool
+    requires { bound.now.1 ≤ 4000 }
+    ensures { result ≡ true → specs.Saves p bound.now.0 }
+    ensures work { (bound.now.2 ≤ 19) → work.new ≤ work.old + 1068 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
+{
+    let t = plus(&plus(&decode(p.0, work), &decode(p.1, work), work), &decode(p.2, work), work);
+    at_most(&plus(&times(&t, &constant(513, 9, work), work), &constant(1, 1000, work), work), bound, work)
 }

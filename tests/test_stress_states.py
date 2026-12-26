@@ -6,7 +6,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 import stress_states as st
-from common import INVALID, KINDS, T_HI, TOO_LONG, position_jerk_state_may_round_over
+from common import INVALID, KINDS, PROGRAM, T_HI, TOO_LONG
 from stress import answers, check_row, error_of, line
 
 BINS = Path(__file__).resolve().parent.parent / "build" / "bins"
@@ -30,15 +30,15 @@ RUCKIG_SHORTER = (
     ("position_jerk_state", (1e-18, 0.0, 0.0, 1.0, 1.0, 1.0), 3.174802103936399e-06, 0.0),  # Ruckig does not move
     ("position_state", (-8.68e-06, -1.0, -1.0, 1.0, 2e-06), 8.68e-06, 8.679945651124399e-06),  # lost digits
 )
-# Refused although T* fits in 7000 s, and by how much.
-NEEDLESS = (
+# Just below 7000 s, and by how much. The solver that these moves had until 2026-12-26 refused them.
+BELOW_THE_CAP = (
     ((23.365020751959076, 0.0, 0.0, 1.0, 1.9073486328129866e-06, 536870912.0001369), 1.540e-12),
 )
 
 
 def solve(program, *inputs):
     """The binary's rows, each checked exactly."""
-    path = BINS / program
+    path = BINS / PROGRAM.get(program, program)
     if not path.exists():
         raise unittest.SkipTest(f"{path} is not built")
     rows, lost, _ = answers(str(path), [line(program, i, (KINDS[program], x)) for i, x in enumerate(inputs)], 60)
@@ -107,17 +107,22 @@ class Jump(unittest.TestCase):
 
 
 class Refusals(unittest.TestCase):
-    def test_needless_refusal_stays_inside_the_time_bound(self):
-        for x, below in NEEDLESS:
+    def test_a_least_time_just_below_the_cap_is_answered(self):
+        for x, below in BELOW_THE_CAP:
             with self.subTest(x=x):
                 self.assertIsNone(error_of("position_jerk_state", "pjstate", x))
                 self.assertGreaterEqual(st.compare_time("position_jerk_state", T_HI, x), 0)
                 gap = 7000 - st.optimum("position_jerk_state", x)
                 self.assertAlmostEqual(float(gap), below, delta=1e-15)
                 self.assertLess(gap, 7000 * Decimal(2)**-52)
-                self.assertTrue(position_jerk_state_may_round_over(x))
                 tokens, = solve("position_jerk_state", x)
-                self.assertEqual(tokens[0], TOO_LONG)
+                self.assertEqual(tokens[0], "ok")
+
+    def test_a_least_time_over_the_cap_is_refused(self):
+        x = (7001.0, 0.5, 0.5, 1.0, 1.0, 1.0)
+        self.assertEqual(error_of("position_jerk_state", "pjstate", x), TOO_LONG)
+        tokens, = solve("position_jerk_state", x)
+        self.assertEqual(tokens[0], TOO_LONG)
 
     def test_one_step_over_a_limit_is_refused(self):
         over = st.up(1.0)

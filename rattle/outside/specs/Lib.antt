@@ -1,0 +1,630 @@
+-- What rattle/outside promises. spec/start-outside.md says the same in words.
+pub mod Lemmas
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use
+    ⊤, Bool, Err, None, Ok, Option, Result, Some, eqb, false, leb, ltb, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, Lift
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+pub from Rattle.motion.specs use
+    value, Finite, Limit, Within, Scale, Size, Wellformed, Proper, State3, full, phase, reached, infinity, mag, Rounded, Toward
+from Rattle.motion.specs use one, exact, initial, length-of, served, Given, Beyond, six-jj, over
+from Rattle.motion.specs use Sampled as Sampled-main, Fit-target, Holds-exact, Accelerates, Speeds, Unramped, At-place, a-target, v-target, p-target,
+    Lasts as Lasts-main
+from Rattle.motion.specs.Raise use Always, TOP, Planned as Planned-main, Safe as Safe-main
+from Rattle.motion.specs.Jerk use Bounded, Jerked, Over, Rated, Still, Under
+from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Replanned as Replanned-main, unlimited as free
+from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.specs.Reason use First, Holds, number, unlimited
+from Rattle.motion.types use
+    input-Control, input-Error, InvalidInput, input-Input, input-Limits, Position, Velocity, input-State, reason-Rule, sample-Trajectory, TrajectoryDuration
+from Rattle.outside.types use parts-Lead, parts-Motion, replan-Held
+from Rattle.recovery.specs use Answer, Plain
+from Rattle.recovery.types use solve-Error, InvalidInput as Bad, TrajectoryDuration as Long, VelocityRange
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌-◌ as ◌-ᵣ◌, ◌*◌ as ◌*ᵣ◌, ◌≤◌ as ◌≤ᵣ◌, 𝟘 as zeroᵣ
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
+
+-- ---- A motion in two parts
+
+abbrev pub sign-bit : ℕ
+sign-bit = 9223372036854775808
+
+abbrev pub none : parts-Lead
+none = record { kind = 0; down = 0; p0 = 0; v0 = 0; a0 = 0; rate = 0; d1 = 0; d2 = 0 }
+
+-- The way back as a trajectory: a ramp and a hold, or a hold alone.
+abbrev pub led : parts-Lead → sample-Trajectory
+led l =
+    cond (eqb l.kind 1)
+      (record {
+        row = 1; flip = l.down; p0 = l.p0; v0 = l.v0; a0 = l.a0; pf = 0; vf = 0; af = 0; j = l.rate; lim = 0;
+        w0 = l.d1; w1 = l.d2; w2 = 0; w3 = 0; w4 = 0 })
+      (record {
+        row = 0; flip = l.down; p0 = l.p0; v0 = l.v0; a0 = 0; pf = 0; vf = 0; af = 0; j = one; lim = 0;
+        w0 = l.rate % sign-bit + cond (eqb l.down 1) sign-bit 0; w1 = l.d2; w2 = 0; w3 = 0; w4 = 0 })
+
+-- The words are a way back: a ramp and a hold, or a hold alone. The rate is positive, and no time is negative.
+abbrev pub Formed : parts-Lead → Type 0
+Formed l =
+    ((l.kind ≡ 1) ⊎ ((l.kind ≡ 2) × (l.d1 ≡ 0)))
+    × (0 < l.rate) × (l.rate < sign-bit) × (l.d1 < sign-bit) × (l.d2 < sign-bit) × Proper (led l)
+
+-- What a function that reads a motion with a way back asks for first.
+abbrev pub Readable : parts-Lead → Float → Type 0
+Readable l t = Finite (to_bits t) × Formed l
+
+-- The time at which the main part begins, in seconds.
+abbrev pub begins : parts-Lead → ℚ
+begins l = value l.d1 ⊞ value l.d2
+
+abbrev pub Reached : parts-Lead → ℚ → Type 0
+Reached l t = begins l ≼ t
+
+-- The state of the main part at the time t of the whole.
+abbrev pub onward : parts-Motion → ℚ → State3
+onward m t = exact m.main (t ⊟ value m.lead.d1 ⊟ value m.lead.d2)
+
+abbrev pub Later : parts-Motion → ℚ → Result input-State input-Error → Type 0
+Later m t (Ok out) = Scale m.main × Given out m.main (onward m t) × Proper m.main
+Later m t (Err InvalidInput) =
+    (¬ (Proper m.main)) ⊎ ((¬ (Scale m.main)) ⊎ Beyond m.main (onward m t))
+Later m t (Err _) = ⊥
+
+-- Before the main part the way back is read, and from its start on the main part.
+abbrev pub Parted : parts-Motion → ℚ → Result input-State input-Error → Type 0 → Type 0
+Parted m t r before = (Reached m.lead t × Later m t r) ⊎ ((t ≺ begins m.lead) × before)
+
+abbrev pub Sampled : parts-Motion → Float → Result input-State input-Error → Type 0
+Sampled m t r =
+    ((m.lead.kind ≡ 0) × Sampled-main m.main t r)
+    ⊎ ((m.lead.kind ≢ 0)
+       × (((¬ (Readable m.lead t)) × (r ≡ Err InvalidInput))
+          ⊎ (Readable m.lead t × Parted m (value (to_bits t)) r (Sampled-main (led m.lead) t r))))
+
+-- The length of the whole, times the rate of the main part.
+abbrev pub span : parts-Motion → ℚ
+span m = cond (eqb m.lead.kind 0) (length-of m.main) (value m.main.j ⊠ begins m.lead ⊞ length-of m.main)
+
+abbrev pub Upward : ℚ → Option ℕ → Type 0
+Upward x (Some w) = (w < infinity) × (x ≼ value w) × ((s : ℕ) → s < w → value s ≺ x)
+Upward x None = (x ≺ Q0) ⊎ ((s : ℕ) → s < infinity → value s ≺ x)
+
+-- The least word whose number times y is at least x, for an x that is not negative.
+abbrev pub UpwardOver : ℚ → ℚ → Option ℕ → Type 0
+UpwardOver y x (Some w) = (w < infinity) × (x ≼ value w ⊠ y) × ((s : ℕ) → s < w → value s ⊠ y ≺ x) × (Q0 ≼ x)
+UpwardOver y x None = (x ≺ Q0) ⊎ ((s : ℕ) → s < infinity → value s ⊠ y ≺ x)
+
+abbrev pub Above : ℚ → Type 0
+Above y = Q0 ≺ y
+
+-- The duration as a word: without a way back the exact one rounded toward zero, with one rounded up.
+abbrev pub Rounds : parts-Motion → Option ℕ → Type 0
+Rounds m o =
+    ((m.lead.kind ≡ 0) × Rounded (value m.main.j) (length-of m.main) o) ⊎ ((m.lead.kind ≢ 0) × UpwardOver (value m.main.j) (span m) o)
+
+abbrev pub Lasts : parts-Motion → Result Float input-Error → Type 0
+Lasts m (Ok out) =
+    Scale m.main × ((w : ℕ) × Rounds m (Some w) × (out ≡ from_bits w)) × Proper m.main
+    × (m.lead.kind ≢ 0 → Formed m.lead)
+Lasts m (Err InvalidInput) =
+    (¬ (Proper m.main)) ⊎ (((m.lead.kind ≢ 0) × ¬ (Formed m.lead)) ⊎ ((¬ (Scale m.main)) ⊎ Rounds m None))
+Lasts m (Err _) = ⊥
+
+-- w is the least number of binary64 that is at least x ≥ 0. There is none past the largest one.
+abbrev pub Positive : ℚ → Type 0
+Positive x = Q0 ≼ x
+
+-- The length of a way back, rounded up.
+abbrev pub Until : parts-Lead → Result Float input-Error → Type 0
+Until l (Ok out) =
+    ((l.kind ≡ 0) × (out ≡ from_bits 0)) ⊎ ((l.kind ≢ 0) × ((w : ℕ) × Upward (begins l) (Some w) × (out ≡ from_bits w)))
+Until l (Err InvalidInput) = (l.kind ≢ 0) × Upward (begins l) None
+Until l (Err _) = ⊥
+
+-- The time of the first sample that reads the main part. Words without a duration have none.
+abbrev pub Recovers : parts-Motion → Result Float input-Error → Type 0
+Recovers m (Ok out) = ((t : Float) × Lasts m (Ok t)) × Until m.lead (Ok out)
+Recovers m (Err e) = Lasts m (Err e) ⊎ (((t : Float) × Lasts m (Ok t)) × Until m.lead (Err e))
+
+-- With a way back the recovery is part of the duration, as numbers of binary64 too, if the main part does not end before it begins.
+abbrev pub PartOf : parts-Motion → Result Float input-Error → Type 0
+PartOf m r = m.lead.kind ≢ 0 → Q0 ≼ length-of m.main → (d t : Float) → Lasts m (Ok d) → r ≡ Ok t → value (to_bits t) ≼ value (to_bits d)
+
+-- ---- What a cycle keeps to
+
+-- The time of the main part at the time t of the whole.
+abbrev pub onward-time : parts-Motion → ℚ → ℚ
+onward-time m t = t ⊟ value m.lead.d1 ⊟ value m.lead.d2
+
+-- A state read at the time t of the whole, from the main part, is within every bound that the main part keeps to.
+abbrev pub BoundsOn : parts-Motion → ℚ → Result input-State input-Error → Type 0
+BoundsOn m t (Ok out) =
+    ((A : ℚ) → Accelerates m.main A → Size (value (to_bits out.a)) A)
+    × ((V : ℚ) → Speeds m.main V → Unramped m.main (onward-time m t) → Size (value (to_bits out.v)) V)
+BoundsOn m t (Err e) = ⊤
+
+-- At a time t past the start of the main part, at or past its end, the state read is the target of a request that it was planned for.
+abbrev pub ArrivesOn : parts-Motion → ℚ → Result input-State input-Error → Type 0
+ArrivesOn m t (Ok out) =
+    (i : input-Input) → Fit-target i → Holds-exact i m.main → begins m.lead ≺ t → length-of m.main ≼ value m.main.j ⊠ onward-time m t
+    → (value (to_bits out.a) ≡ a-target i)
+      × (a-target i ≡ Q0
+         → (value (to_bits out.v) ≡ v-target i)
+           × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+ArrivesOn m t (Err e) = ⊤
+
+-- ---- The way back
+
+abbrev pub p-word : input-Input → ℕ
+p-word i = to_bits i.current.p
+
+abbrev pub speed-word : input-Input → ℕ
+speed-word i = to_bits i.current.v
+
+abbrev pub acceleration-word : input-Input → ℕ
+acceleration-word i = to_bits i.current.a
+
+abbrev pub v-word : input-Input → ℕ
+v-word i = to_bits i.limits.v_max
+
+abbrev pub a-word : input-Input → ℕ
+a-word i = to_bits i.limits.a_max
+
+abbrev pub j-word : input-Input → ℕ
+j-word i = to_bits i.limits.j_max
+
+abbrev pub Squared : ℕ → ℚ → Type 0
+Squared w q = value w ⊠ value w ≼ q
+
+abbrev pub Root : ℚ → ℕ → ℕ → ℕ → Type 0
+Root q lo hi r = (lo ≤ r) × (r < hi) × Squared r q × ((r + 1 ≡ hi) ⊎ (q ≺ value (r + 1) ⊠ value (r + 1)))
+
+-- 4 j v: the square of the largest acceleration from which the speed -v can go up to v or the other way.
+abbrev pub reach : ℕ → ℕ → ℚ
+reach v j = (4 // (2 ^ 0)) ⊠ (value j ⊠ value v)
+
+-- r is the limit a, or the largest number of binary64 whose square is within reach.
+abbrev pub Usable : ℕ → ℕ → ℕ → ℕ → Type 0
+Usable a v j r =
+    Limit r × Squared r (reach v j)
+    × ((r ≡ a) ⊎ ((r < a) × (reach v j ≺ value (r + 1) ⊠ value (r + 1))))
+
+-- ---- Limits that are not there
+
+-- The way back has a number for each limit that the request leaves out. Without a speed limit only the acceleration has to come back,
+-- as in velocity control.
+abbrev pub steered : input-Control → ℕ → input-Control
+steered Velocity v = Velocity
+steered Position v = cond (eqb v infinity) Velocity Position
+
+-- For an acceleration limit it is the largest number below 1e9.
+abbrev pub capped : Float → Float
+capped a = cond (eqb (to_bits a) infinity) (from_bits TOP) a
+
+-- The request that the way back answers. With usual limits it is the one given.
+abbrev pub stood : input-Input → input-Input
+stood i = record {
+  control = steered i.control (to_bits i.limits.v_max);
+  current = i.current;
+  target = i.target;
+  limits = record { v_max = i.limits.v_max; a_max = capped i.limits.a_max; j_max = i.limits.j_max };
+}
+
+-- What |x| is past l.
+abbrev pub excess : ℕ → ℕ → ℚ
+excess x l = value (x % sign-bit) ⊟ value l
+
+-- d is the time excess / r rounded down, or that time is above 7000 s.
+abbrev pub Shed : ℕ → ℕ → ℕ → Option ℕ → Type 0
+Shed x l r (Some d) =
+    (excess x l ≼ (7000 // (2 ^ 0)) ⊠ value r) × (d < infinity)
+    × (value d ⊠ value r ≼ excess x l) × (excess x l ≺ value (d + 1) ⊠ value r)
+Shed x l r None = (7000 // (2 ^ 0)) ⊠ value r ≺ excess x l
+
+-- Nothing that starts at |x| and changes at most at the rate r is down at l before the time excess / r.
+abbrev pub Soonest : ℕ → ℕ → ℕ → Type 1
+Soonest x l r =
+    (f : ℝ → ℝ) (t : ℝ) → f zeroᵣ ≡ rat (value (x % sign-bit)) → f zeroᵣ -ᵣ f t ≤ᵣ rat (value r) *ᵣ t → f t ≤ᵣ rat (value l)
+    → rat (excess x l) ≤ᵣ rat (value r) *ᵣ t
+
+abbrev pub refused : solve-Error → input-Error
+refused Long = TrajectoryDuration
+refused Bad = InvalidInput
+refused VelocityRange = InvalidInput
+
+-- What recovery needs.
+abbrev pub Limits : input-Input → Type 0
+Limits i =
+    Finite (speed-word i) × Finite (acceleration-word i) × Limit (v-word i) × Limit (a-word i) × Limit (j-word i)
+
+-- recovery's answer for the state and the symmetric limits, with the acceleration limit acc.
+abbrev pub Fastest-back : input-Input → ℕ → Result (ℕ × ℕ × Bool) solve-Error → Type 1
+Fastest-back i acc r =
+    Answer (speed-word i) (acceleration-word i) (v-word i + sign-bit) (v-word i) (acc + sign-bit) acc (j-word i) r
+    × Lift {0, 1} (Plain (speed-word i) (acceleration-word i) (v-word i + sign-bit) (v-word i) (acc + sign-bit) acc (j-word i) r)
+
+abbrev pub Both : input-Input → ℕ → Result parts-Lead input-Error → Type 1
+Both i acc (Ok l) =
+    (d1 : ℕ) × (d2 : ℕ) × (rising : Bool) × Fastest-back i acc (Ok (d1, d2, rising))
+    × Lift {0, 1} (l ≡ record {
+        kind = 1; down = cond rising 0 1; p0 = p-word i; v0 = speed-word i; a0 = acceleration-word i; rate = j-word i;
+        d1 = d1; d2 = d2 })
+Both i acc (Err TrajectoryDuration) = Fastest-back i acc (Err Long)
+Both i acc (Err _) = Lift {0, 1} ⊥
+
+abbrev pub past : ℕ → ℕ → Type 0
+past x l = value l ≺ value (x % sign-bit)
+
+abbrev pub Single : input-Input → Bool → Type 0
+Single i true = Limit (a-word i) × Limit (j-word i) × Finite (acceleration-word i) × past (acceleration-word i) (a-word i)
+Single i false = Limit (v-word i) × Limit (a-word i) × Finite (speed-word i) × past (speed-word i) (v-word i)
+
+-- Whether a number is not negative, by its sign.
+abbrev pub falls : ℕ → ℕ
+falls x = cond (ltb x sign-bit) 1 0
+
+abbrev pub One : input-Input → Bool → Result parts-Lead input-Error → Type 1
+One i true (Ok l) =
+    (d : ℕ) × Lift {0, 1} (Shed (acceleration-word i) (a-word i) (j-word i) (Some d)) × Soonest (acceleration-word i) (a-word i) (j-word i)
+    × Lift {0, 1} (l ≡ record {
+        kind = 1; down = falls (acceleration-word i); p0 = p-word i; v0 = speed-word i; a0 = acceleration-word i; rate = j-word i;
+        d1 = d; d2 = 0 })
+One i false (Ok l) =
+    (d : ℕ) × Lift {0, 1} (Shed (speed-word i) (v-word i) (a-word i) (Some d)) × Soonest (speed-word i) (v-word i) (a-word i)
+    × Lift {0, 1} (l ≡ record {
+        kind = 2; down = falls (speed-word i); p0 = p-word i; v0 = speed-word i; a0 = 0; rate = a-word i; d1 = 0; d2 = d })
+One i true (Err TrajectoryDuration) =
+    Lift {0, 1} (Shed (acceleration-word i) (a-word i) (j-word i) None) × Soonest (acceleration-word i) (a-word i) (j-word i)
+One i false (Err TrajectoryDuration) = Lift {0, 1} (Shed (speed-word i) (v-word i) (a-word i) None) × Soonest (speed-word i) (v-word i) (a-word i)
+One i _ (Err _) = Lift {0, 1} ⊥
+
+-- ---- When, and which
+
+-- The rules 17, 18 and 19: a start past a limit.
+abbrev pub starts-past : reason-Rule → Bool
+starts-past r = leb 17 (number r) && leb (number r) 19
+
+-- The first rule that the input breaks is one of them.
+abbrev pub Out : input-Input → Type 0
+Out i = (r : reason-Rule) × (starts-past r ≡ true) × First (Holds i) (Some r)
+
+-- What a way back needs: the limits that it uses, the numbers that it reads, and one of them past its limit.
+abbrev pub ReadyAt : input-Control → Bool → input-Input → Type 0
+ReadyAt Velocity u i = (u ≡ false) × Single i true
+ReadyAt Position true i = Single i false
+ReadyAt Position false i = Limits i
+
+abbrev pub Ready : input-Input → Type 0
+Ready i = ReadyAt i.control (unlimited i) i
+
+abbrev pub WayAt : input-Control → Bool → input-Input → ℕ → Result parts-Lead input-Error → Type 1
+WayAt Velocity u i acc r = One i true r × Lift {0, 1} (acc ≡ a-word i)
+WayAt Position true i acc r = One i false r × Lift {0, 1} (acc ≡ a-word i)
+WayAt Position false i acc r = Lift {0, 1} (Usable (a-word i) (v-word i) (j-word i) acc) × Both i acc r
+
+-- The way back l, planned with the acceleration limit acc.
+abbrev pub Way : input-Input → parts-Lead → ℕ → Type 1
+Way i l acc = WayAt i.control (unlimited i) i acc (Ok l)
+
+abbrev pub Ways : input-Input → Result (parts-Lead × ℕ) input-Error → Type 1
+Ways i (Ok w) = Way i w.0 w.1
+Ways i (Err e) = (acc : ℕ) × WayAt i.control (unlimited i) i acc (Err e)
+
+-- ---- On the way back
+
+-- The state s, seen so that the acceleration or the speed falls: as it is, or its mirror image.
+abbrev pub facing : parts-Lead → State3 → State3
+facing l s = cond (eqb l.down 1) s (qneg s.0, qneg s.1, s.2)
+
+-- s is on a way that starts at x and ends at e, where the acceleration falls or is held. In all three the speed is j v, for the rate j.
+-- The acceleration stays between its ends. The speed is not below both ends, and above both only while a positive acceleration goes
+-- down to 0: then it stays below the speed v₀ + a₀² / 2j.
+abbrev pub Passing : State3 → State3 → State3 → Type 0
+Passing x e s =
+    (e.0 ≼ s.0) × (s.0 ≼ x.0)
+    × ((x.1 ≼ s.1) ⊎ (e.1 ≼ s.1))
+    × ((s.1 ≼ x.1) ⊎ ((s.1 ≼ e.1) ⊎ ((Q0 ≼ x.0) × ((2 // (2 ^ 0)) ⊠ s.1 ≼ (2 // (2 ^ 0)) ⊠ x.1 ⊞ x.0 ⊠ x.0))))
+
+-- Until the limits hold again.
+abbrev pub Keeps : Result parts-Motion input-Error → Type 0
+Keeps (Ok m) =
+    m.lead.kind ≢ 0 → (t : ℚ) → Q0 ≼ t → t ≺ begins m.lead
+    → Passing (facing m.lead (initial (led m.lead))) (facing m.lead (reached (led m.lead))) (facing m.lead (exact (led m.lead) t))
+Keeps (Err _) = ⊤
+
+-- A limit, and what the rounding of the way back can leave past it: 2⁻¹⁸ of the limit.
+abbrev pub brim : ℚ → ℚ
+brim l = l ⊞ l ⊠ (1 // (2 ^ 18))
+
+-- The speed on a way from x, seen so that the acceleration falls: not past the start's, or within the limit v, or under a positive
+-- acceleration that is taken away below v₀ + a₀² / 2j. In x and s it is multiplied by the rate r.
+abbrev pub Slow-back : ℚ → ℚ → State3 → State3 → Type 0
+Slow-back r v x s =
+    ((x.1 ≼ s.1) ⊎ (qneg (r ⊠ brim v) ≼ s.1))
+    × ((s.1 ≼ x.1) ⊎ ((s.1 ≼ r ⊠ brim v) ⊎ ((Q0 ≼ x.0) × ((2 // (2 ^ 0)) ⊠ s.1 ≼ (2 // (2 ^ 0)) ⊠ x.1 ⊞ x.0 ⊠ x.0))))
+
+-- The acceleration goes from the start's towards the limit a, and not past it.
+abbrev pub Eased : ℚ → State3 → State3 → Type 0
+Eased a x s = (qneg (brim a) ≼ s.0) × (s.0 ≼ x.0)
+
+abbrev pub RidesAt : input-Control → Bool → input-Input → ℚ → State3 → State3 → Type 0
+RidesAt Velocity u i r x s = Eased (value (a-word i)) x s
+RidesAt Position true i r x s = Slow-back r (value (v-word i)) x s
+RidesAt Position false i r x s = Eased (value (a-word i)) x s × Slow-back r (value (v-word i)) x s
+
+-- What the way back l keeps to under the limits that it was planned with, at every time before its end.
+abbrev pub Riding : input-Input → parts-Lead → Type 0
+Riding i l =
+    (t : ℚ) → Q0 ≼ t → t ≺ begins l
+    → RidesAt i.control (unlimited i) i (value (led l).j) (facing l (initial (led l))) (facing l (exact (led l) t))
+
+-- Under the limits of the request, with the number that stands for an acceleration limit that is not there. Without a speed limit nothing is said
+-- of the speed.
+abbrev pub Rides : input-Input → parts-Lead → Type 0
+Rides i l = Riding (stood i) l
+
+abbrev pub Rides-back : input-Input → Result parts-Motion input-Error → Type 0
+Rides-back i (Ok m) = m.lead.kind ≢ 0 → Rides i m.lead
+Rides-back i (Err e) = ⊤
+
+-- ---- The state between the parts
+
+abbrev pub Clamped : ℕ → ℕ → ℕ → Type 0
+Clamped x l r =
+    (Within x l × (r ≡ x)) ⊎ ((¬ (Within x l)) × (r ≡ cond (ltb x sign-bit) l (l + sign-bit)))
+
+-- What rounding to a number of binary64 can take from the number x: 2⁻⁵² of it and the subnormal spacing.
+abbrev pub spare : ℚ → ℚ
+spare x = mag x ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074))
+
+-- r is the largest number of binary64 not above q / y, and in [-l, l].
+abbrev pub Floor : ℚ → ℚ → ℕ → ℕ → Type 0
+Floor q y l r =
+    Within r l × (value r ⊠ y ≼ q)
+    × (q ≼ (value r ⊞ spare (value r)) ⊠ y)
+
+-- 2 j v + a |a|, 2j times the speed that is left when the acceleration a is taken away.
+abbrev pub settled : ℕ → ℕ → ℕ → ℚ
+settled v a j = (2 // (2 ^ 0)) ⊠ value j ⊠ value v ⊞ value a ⊠ mag (value a)
+
+abbrev pub Turnable : ℕ → ℕ → ℕ → Type 0
+Turnable a l j = (a < 2 ^ 64) × Squared a (reach l j)
+
+-- 2 j l - a²: 2j times the largest speed from which |a| can be taken away within the speed l.
+abbrev pub room : ℕ → ℕ → ℕ → ℚ
+room a l j = (2 // (2 ^ 0)) ⊠ value j ⊠ value l ⊟ value a ⊠ value a
+
+-- r is the speed v, if a can be taken away from there within the speed l, or else the nearest from which it can, rounded inwards.
+abbrev pub Settles : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Settles v a l j r =
+    let two = (2 // (2 ^ 0)) ⊠ value j in
+    Within r l
+    × (((r ≡ v) × (cond (ltb a sign-bit) (two ⊠ value v) (qneg (two ⊠ value v)) ≼ room a l j))
+       ⊎ ((f : ℕ) × Floor (room a l j) two l f
+          × (((a < sign-bit) × (value r ≡ value f) × (room a l j ≺ two ⊠ value v))
+             ⊎ ((sign-bit ≤ a) × (value r ≡ qneg (value f)) × (room a l j ≺ qneg (two ⊠ value v))))))
+
+-- The state in which the phases end, each number rounded toward zero: position, speed, acceleration.
+abbrev pub Ends-at : sample-Trajectory → Option (ℕ × ℕ × ℕ) → Type 0
+Ends-at tr (Some e) =
+    Toward e.0 (six-jj tr) (reached tr).2 × Toward e.1 (value tr.j) (reached tr).1 × Toward e.2 (1 // (2 ^ 0)) (reached tr).0
+Ends-at tr None =
+    Beyond tr (reached tr)
+
+-- What the rounding of d1 and d2 can leave: `gap` of a phase, `slip` of the acceleration and `tol` of the speed, as in
+-- spec/recovery-1dof.md.
+abbrev pub gap : ℕ → ℚ
+gap d = value d ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074))
+
+abbrev pub slip : parts-Lead → ℚ
+slip l = value l.rate ⊠ gap l.d1
+
+abbrev pub tol : parts-Lead → ℚ
+tol l =
+    cond (eqb l.kind 1)
+      ((mag (reached (led l)).0 ⊞ slip l) ⊠ (gap l.d1 ⊞ gap l.d1 ⊞ gap l.d2) ⊞ slip l ⊠ value l.d2)
+      (value l.rate ⊠ gap l.d2)
+
+-- At least `tol`, from the limit acc alone.
+abbrev pub blur : parts-Lead → ℚ → ℚ
+blur l acc = (acc ⊞ slip l ⊞ slip l) ⊠ (gap l.d1 ⊞ gap l.d1 ⊞ gap l.d2) ⊞ slip l ⊠ value l.d2
+
+-- 2⁻²⁰ of a limit.
+abbrev pub part : ℕ → ℚ
+part l = value l ⊠ (1 // (2 ^ 20))
+
+-- What the rounding can leave is small against the limits. It is not where a start is so far outside that one step of its times in
+-- binary64 changes the acceleration or the speed by more: such a start is refused.
+abbrev pub FineAt : input-Control → Bool → input-Input → ℕ → parts-Lead → Type 0
+FineAt Velocity u i acc l = slip l ≼ part acc
+FineAt Position true i acc l = value l.rate ⊠ gap l.d2 ≼ part (v-word i)
+FineAt Position false i acc l = (slip l ≼ part acc) × (blur l (value acc) ≼ part (v-word i))
+
+abbrev pub Fine : input-Input → ℕ → parts-Lead → Type 0
+Fine i acc l = FineAt i.control (unlimited i) i acc l
+
+-- The speed at the end of the way back, not multiplied by the rate: x is that number.
+abbrev pub Speed-at : parts-Lead → ℚ → Type 0
+Speed-at l x = (reached (led l)).1 ≡ value (led l).j ⊠ x
+
+abbrev pub Place-at : parts-Lead → ℚ → Type 0
+Place-at l x = (reached (led l)).2 ≡ six-jj (led l) ⊠ x
+
+-- The state s is within the limits: the speed, the acceleration and the speed that is left without it. In velocity control only the
+-- acceleration has a limit, and without a jerk limit only the speed.
+abbrev pub InsideAt : input-Control → Bool → input-Input → ℕ → input-State → Type 0
+InsideAt Velocity u i acc s = Within (to_bits s.a) (a-word i)
+InsideAt Position true i acc s = Within (to_bits s.v) (v-word i)
+InsideAt Position false i acc s =
+    Within (to_bits s.v) (v-word i) × Within (to_bits s.a) acc
+    × Size (settled (to_bits s.v) (to_bits s.a) (j-word i)) ((2 // (2 ^ 0)) ⊠ value (j-word i) ⊠ value (v-word i))
+
+-- The step between the parts: how far s is from the exact end of the way back.
+abbrev pub StepAt : input-Control → Bool → parts-Lead → input-State → Type 0
+StepAt c u l s =
+    ((p : ℚ) × Place-at l p × Size (value (to_bits s.p) ⊟ p) (spare p))
+    × ((v : ℚ) × Speed-at l v
+       × elim c [
+           | Velocity ↦ Size (value (to_bits s.v) ⊟ v) (spare v)
+           | Position ↦ Size (value (to_bits s.v) ⊟ v) (tol l ⊞ tol l ⊞ spare v ⊞ spare v ⊞ spare v)
+         ])
+    × cond u ⊤ (Size (value (to_bits s.a) ⊟ (reached (led l)).0) (slip l ⊞ spare (reached (led l)).0))
+
+abbrev pub Landed : input-Input → parts-Lead → ℕ → Result input-State input-Error → Type 0
+Landed i l acc (Ok s) = (InsideAt i.control (unlimited i) i acc s × StepAt i.control (unlimited i) l s) × Fine i acc l
+Landed i l acc (Err InvalidInput) = Beyond (led l) (reached (led l)) ⊎ (¬ (Fine i acc l))
+Landed i l acc (Err _) = ⊥
+
+-- ---- The answer
+
+-- The same request from the state s.
+abbrev pub restarted : input-Input → input-State → input-Input
+restarted i s = record { control = i.control; current = s; target = i.target; limits = i.limits }
+
+-- The way back, and the state in which the main part starts.
+abbrev pub Returned : input-Input → Result (parts-Lead × input-State) input-Error → Type 1
+Returned i (Ok r) = (acc : ℕ) × Way (stood i) r.0 acc × Lift {0, 1} (Landed (stood i) r.0 acc (Ok r.1))
+Returned i (Err e) =
+    ◌⊎◌ {1, 1} (Ways (stood i) (Err e)) ((acc : ℕ) × (l : parts-Lead) × Way (stood i) l acc × Lift {0, 1} (Landed (stood i) l acc (Err e)))
+
+-- `Keeps` reads only the way back.
+abbrev pub Returning : input-Input → Result (parts-Lead × input-State) input-Error → Type 0
+Returning i (Ok r) = (r.0.kind ≢ 0) × ((tr : sample-Trajectory) → Keeps (Ok (record { main = tr; lead = r.0 }))) × Rides i r.0
+Returning i (Err e) = ⊤
+
+-- ---- A way back that follows another joint
+
+-- |x - y| ≤ 2⁻²⁰ b
+abbrev pub Beside : ℕ → ℕ → ℚ → Type 0
+Beside x y b = Size (value x ⊟ value y) (b ⊠ (1 // (2 ^ 20)))
+
+-- w is within the limit l, and near the number e in which a way back ends, rounded.
+abbrev pub Held : ℕ → ℕ → ℕ → Type 0
+Held w e l = Limit l × Within w l × Beside w e (value l)
+
+-- The speed v and the acceleration a are within the limits that are read, and near those of the end e. Velocity control has no limit for the
+-- speed: there it is near against the speeds at both ends. Without a jerk limit the acceleration can change at once, so a is not
+-- looked at: that of the end itself, moved to the limit where it is past it, has to be near.
+abbrev pub BroughtAt : input-Control → Bool → input-Input → ℕ × ℕ × ℕ → ℕ → ℕ → Type 0
+BroughtAt Velocity true i e v a =
+    ((w : ℕ) × Clamped e.2 (a-word i) w × Held w e.2 (a-word i)) × Beside v e.1 (value (speed-word i % sign-bit) ⊞ value (e.1 % sign-bit))
+BroughtAt Velocity false i e v a = Held a e.2 (a-word i) × Beside v e.1 (value (speed-word i % sign-bit) ⊞ value (e.1 % sign-bit))
+BroughtAt Position true i e v a = Held v e.1 (v-word i)
+BroughtAt Position false i e v a = Held v e.1 (v-word i) × Held a e.2 (a-word i)
+
+abbrev pub Brought : input-Input → ℕ × ℕ × ℕ → ℕ → ℕ → Type 0
+Brought i e v a = BroughtAt i.control (unlimited i) i e v a
+
+-- The state in which the joint goes on after the way back l, or why there is none.
+abbrev pub Along : input-Input → parts-Lead → ℕ → ℕ → Option input-State → Type 0
+Along i l v a (Some s) =
+    Formed l × ((e : ℕ × ℕ × ℕ) × Ends-at (led l) (Some e) × Brought i e v a × (s ≡ record { p = from_bits e.0; v = from_bits v; a = from_bits a }))
+Along i l v a None =
+    (¬ (Formed l)) ⊎ (Ends-at (led l) None ⊎ ((e : ℕ × ℕ × ℕ) × Ends-at (led l) (Some e) × (¬ (Brought i e v a))))
+
+-- And what holds until then, as for every way back.
+abbrev pub Carried : input-Input → parts-Lead → Option input-State → Type 0
+Carried i l (Some s) = (l.kind ≢ 0) × ((tr : sample-Trajectory) → Keeps (Ok (record { main = tr; lead = l }))) × Rides i l
+Carried i l None = ⊤
+
+-- The way back, and then what motion answers from the state in which it ends, under the limits as given.
+abbrev pub Recovered : input-Input → Result parts-Motion input-Error → Type 1
+Recovered i (Ok m) =
+    (acc : ℕ) × (s : input-State) × Way (stood i) m.lead acc × Lift {0, 1} (Landed (stood i) m.lead acc (Ok s))
+    × Planned-main (restarted i s) (Ok m.main) × Lift {0, 1} (Safe-main (restarted i s) (Ok m.main))
+Recovered i (Err e) =
+    ◌⊎◌ {1, 1} (Ways (stood i) (Err e))
+      ((acc : ℕ) × (l : parts-Lead) × Way (stood i) l acc
+       × ◌⊎◌ {1, 1} (Lift {0, 1} (Landed (stood i) l acc (Err e)))
+           ((s : input-State) × Lift {0, 1} (Landed (stood i) l acc (Ok s)) × Planned-main (restarted i s) (Err e)))
+
+-- What motion answers, unless the start is outside.
+abbrev pub Planned : input-Input → Result parts-Motion input-Error → Type 1
+Planned i (Ok m) =
+    ◌⊎◌ {1, 1} (Lift {0, 1} (m.lead ≡ none) × Planned-main i (Ok m.main) × Lift {0, 1} (Safe-main i (Ok m.main)))
+      (Lift {0, 1} (Out i) × Recovered i (Ok m))
+Planned i (Err e) =
+    ◌⊎◌ {1, 1} (Planned-main i (Err e) × Lift {0, 1} (e ≡ InvalidInput → ¬ (Out i))) (Lift {0, 1} (Out i) × Recovered i (Err e))
+
+-- What `plan` promises of the motion itself: the main part keeps to the limits and ends on the target, and before it `Keeps` and `Rides` hold.
+abbrev pub Safe : input-Input → Result parts-Motion input-Error → Type 0
+Safe i (Ok m) = Always i m.main × Keeps (Ok m) × Rides-back i (Ok m)
+Safe i (Err e) = ⊤
+
+-- ---- The jerk
+
+-- On the main part the jerk is within its limit before the end, and 0 from the end on, as in motion. Before it, the same holds of the
+-- way back as a trajectory of its own.
+abbrev pub JerksOn : parts-Motion → ℚ → Result Float input-Error → Type 0
+JerksOn m t (Ok out) = Scale m.main × Proper m.main × Rated m.main (onward-time m t) (value (to_bits out))
+    × Under m.main (onward-time m t) (value (to_bits out)) × Over m.main (onward-time m t) (value (to_bits out))
+JerksOn m t (Err InvalidInput) = (¬ (Proper m.main)) ⊎ (¬ (Scale m.main))
+JerksOn m t (Err _) = ⊥
+
+abbrev pub Jerks : parts-Motion → Float → Result Float input-Error → Type 0
+Jerks m t r =
+    ((m.lead.kind ≡ 0) × Jerked m.main t r × Bounded m.main t r × Still m.main t r)
+    ⊎ ((m.lead.kind ≢ 0)
+       × (((¬ (Readable m.lead t)) × (r ≡ Err InvalidInput))
+          ⊎ (Readable m.lead t
+             × ((Reached m.lead (value (to_bits t)) × JerksOn m (value (to_bits t)) r)
+                ⊎ ((value (to_bits t) ≺ begins m.lead) × Jerked (led m.lead) t r × Bounded (led m.lead) t r × Still (led m.lead) t r)))))
+
+-- ---- The stop
+
+-- The stop of motion, or the recovery and the fastest change to rest if the start is outside. From any other start motion's answer is
+-- the one that the contract admits, also a refusal. An infinite or a zero speed limit is one that motion's stop takes.
+abbrev pub Stopped : input-State → input-Limits → Result parts-Motion input-Error → Type 1
+Stopped s l (Ok m) =
+    ◌⊎◌ {1, 1} (Lift {0, 1} (m.lead ≡ none) × Stops s l (Ok m.main) × Lift {0, 1} (Halts s l (Ok m.main)))
+      (Stops s l (Err InvalidInput) × Lift {0, 1} ((served (to_bits l.v_max) ≡ true) × Out (halt s l)) × Planned (halt s l) (Ok m)
+       × Lift {0, 1} (Safe (halt s l) (Ok m)))
+Stopped s l (Err e) =
+    ◌⊎◌ {1, 1} (Stops s l (Err e) × Lift {0, 1} (((e ≡ InvalidInput) → ⊥) ⊎ ((¬ (served (to_bits l.v_max) ≡ true)) ⊎ (¬ (Out (halt s l))))))
+      (Stops s l (Err InvalidInput) × Lift {0, 1} ((served (to_bits l.v_max) ≡ true) × Out (halt s l)) × Planned (halt s l) (Err e))
+
+-- ---- A plan in every cycle
+
+abbrev pub On-way : Bool → parts-Motion → ℕ → Float → input-State → Type 0
+On-way free held k δ s =
+    (k ≤ 2 ^ 53) × ((out : input-State) × Sampled held (product k δ) (Ok out) × (here free out s ≡ true))
+
+abbrev pub Holdable : replan-Held → ℕ → Float → input-Input → Type 0
+Holdable held k δ now =
+    (same held.input now ≡ true) × Proper held.motion.main × Scale held.motion.main
+    × (aims held.input held.motion.main ≡ true) × On-way (free now.limits.j_max) held.motion k δ now.current
+
+abbrev pub rest-of : parts-Motion → ℕ → ℕ → ℚ
+rest-of m k cycle = span m ⊟ value m.main.j ⊠ elapsed k cycle
+
+abbrev pub Shorter : parts-Motion → parts-Motion → ℕ → ℕ → Type 0
+Shorter fresh held k cycle = span fresh ⊠ value held.main.j ≺ rest-of held k cycle ⊠ value fresh.main.j
+
+abbrev pub NotShorter : parts-Motion → parts-Motion → ℕ → ℕ → Type 0
+NotShorter fresh held k cycle = rest-of held k cycle ⊠ value fresh.main.j ≼ span fresh ⊠ value held.main.j
+
+-- As in motion. A motion without a way back that is kept has the promise of motion's replan; one with a way back is kept only for a
+-- request with the same control, target and limits, so what `Planned` said of it for the request held still holds.
+abbrev pub Replanned : replan-Held → ℕ → Float → input-Input → Result (Option replan-Held) input-Error → Type 1
+Replanned held k δ now (Ok None) =
+    ◌⊎◌ {1, 1}
+      (Lift {0, 1} (held.motion.lead.kind ≡ 0)
+       × Replanned-main (record { input = held.input; trajectory = held.motion.main }) k δ now (Ok None))
+      (Lift {0, 1} (Pace (to_bits δ)) × Lift {0, 1} (Holdable held k δ now)
+       × ◌⊎◌ {1, 1} ((e : input-Error) × Planned now (Err e))
+           ((fresh : parts-Motion) × Planned now (Ok fresh) × Lift {0, 1} (NotShorter fresh held.motion k (to_bits δ))))
+Replanned held k δ now (Ok (Some fresh)) =
+    ◌⊎◌ {1, 1}
+      (Lift {0, 1} (held.motion.lead.kind ≡ 0) × Lift {0, 1} (fresh.motion.lead ≡ none)
+       × Replanned-main (record { input = held.input; trajectory = held.motion.main }) k δ now
+           (Ok (Some (record { input = fresh.input; trajectory = fresh.motion.main }))))
+      (Lift {0, 1} (Pace (to_bits δ)) × Planned now (Ok fresh.motion)
+       × Lift {0, 1} (Holdable held k δ now → Shorter fresh.motion held.motion k (to_bits δ)) × Lift {0, 1} (fresh.input ≡ now))
+Replanned held k δ now (Err e) =
+    ◌⊎◌ {1, 1} (Lift {0, 1} ((¬ (Pace (to_bits δ))) × (e ≡ InvalidInput)))
+      (Lift {0, 1} (Pace (to_bits δ))
+       × ◌⊎◌ {1, 1} (Planned now (Err e)) (Lift {0, 1} (e ≡ InvalidInput → ⊥) × Planned-main now (Err e))
+       × Lift {0, 1} (¬ (Holdable held k δ now)))

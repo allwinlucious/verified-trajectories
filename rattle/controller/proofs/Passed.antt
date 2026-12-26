@@ -5,10 +5,13 @@ from Prim.Native.Nat use suc, zero, ◌^◌, ◌*◌
 from Rattle.motion.types use input-Input, input-State
 from Rattle.motion.specs use Toward
 from Rattle.joint_modes.specs.Clock use StateAt
-from Rattle.joint_modes.types use motion-Motion, Own, Shared, timing-Timing
+from Rattle.joint_modes.types use motion-Motion as Main, Own, Shared, timing-Timing
+from Rattle.outside.specs use led
+from Rattle.outside_joints.specs use StateOn
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.controller.types use control-Controller, control-Output, Following
 from Rattle.controller.specs use
-    Followed, Recycled, Stepped, Updated, UpdatedAs, Loop, One-motion, Passed-back, ahead, alike, follows, follows-at, replanned, returned, same
+    Followed, Recycled, Stepped, Updated, UpdatedAs, Loop, One-motion, Passed-back, alike, follows, follows-at, replanned, returned, same
 from Rattle.controller.crate.proofs.Loop use one-motion
 from RattleFloats.Ieee use Float, binary64, eq, odd, of_bits
 from RattleFloats.Proofs.Bounds use true_of_T
@@ -54,14 +57,20 @@ number w y q x h is =
     let finite = subst IsFinite (sym is) (finite-word w (below w y q h)) in
     true_of_T _ ((eq_iff x x finite finite).1 refl)
 
-numbers : (m : motion-Motion) (t : ℚ) (s : input-State) → StateAt m t (Ok s)
+numbers-at : (m : Main) (t : ℚ) (s : input-State) → StateAt m t (Ok s)
     → (eq s.p s.p ≡ true) × (eq s.v s.v ≡ true) × (eq s.a s.a ≡ true)
-numbers (Own tr) t s h =
+numbers-at (Own tr) t s h =
     let g = h.1 in
     (number g.0 _ _ s.p g.3 g.6, number g.1 _ _ s.v g.4 g.7, number g.2 _ _ s.a g.5 g.8)
-numbers (Shared m) t s h =
+numbers-at (Shared m) t s h =
     let g = h.1 in
     (number g.0 _ _ s.p g.3 g.6, number g.1 _ _ s.v g.4 g.7, number g.2 _ _ s.a g.5 g.8)
+
+numbers : (m : motion-Motion) (t : ℚ) (s : input-State) → StateOn m t (Ok s)
+    → (eq s.p s.p ≡ true) × (eq s.v s.v ≡ true) × (eq s.a s.a ≡ true)
+numbers m t s (inl h) = numbers-at m.main t s h.1
+numbers m t s (inr (_, inl h)) = numbers-at m.main _ s h.1
+numbers m t s (inr (_, inr h)) = numbers-at (Own (led m.lead)) t s h.1
 
 -- ---- The expected input is the one passed back.
 
@@ -86,7 +95,7 @@ planned : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (
 planned old new i w out self self' (inl h) =
     let base = replanned old i w h.1.0 in
     let f : Followed base true (Ok (out, new)) = h.1.2 in
-    (ap (λ c. c.mode) f.7, ap (λ c. c.expected) f.7, ap (λ c. c.timing) f.7, again i out.state self (numbers h.1.0 (ahead base) out.state f.2),
+    (ap (λ c. c.mode) f.5, ap (λ c. c.expected) f.5, ap (λ c. c.timing) f.5, again i out.state self (numbers h.1.0 f.2.0 out.state f.2.2.0),
      self')
 planned old new i w out self self' (inr (inl h)) = absurd (grind_qf (h.1.2))
 planned old new i w out self self' (inr (inr h)) = absurd (grind_qf (h.lower.1))
@@ -94,10 +103,10 @@ planned old new i w out self self' (inr (inr h)) = absurd (grind_qf (h.lower.1))
 followed : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → Expecting i w old
     → Followed old false (Ok (out, new)) → Expecting (returned i out.state) w new
 followed old new i w out held f =
-    (ap (λ c. c.mode) f.7 ∙ held.0,
-     ap (λ c. c.expected) f.7 ∙ ap (λ e. returned e out.state) held.1,
-     ap (λ c. c.timing) f.7 ∙ held.2,
-     again i out.state held.3 (numbers old.motion (ahead old) out.state f.2), held.4)
+    (ap (λ c. c.mode) f.5 ∙ held.0,
+     ap (λ c. c.expected) f.5 ∙ ap (λ e. returned e out.state) held.1,
+     ap (λ c. c.timing) f.5 ∙ held.2,
+     again i out.state held.3 (numbers old.motion f.2.0 out.state f.2.2.0), held.4)
 
 -- Another cycle time does not change what is expected.
 turned : (i : input-Input) (w : timing-Timing) (c new : control-Controller) → (new ≡ c) ⊎ ((δ : Float) × Recycled c δ new (Ok tt))

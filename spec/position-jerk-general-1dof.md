@@ -109,9 +109,9 @@ reference.
 
 ## Evaluating the envelopes
 
-The [envelope proof](../lean/Trajectories/PositionJerkContact1D.lean)
+The [envelope proof](../lean/Trajectories/PositionJerkGeneral1D.lean)
 constructs the upper profile (`Domain.upper`) and proves that it maximizes
-displacement (`Upper.greatest`). The [polynomial proof](../lean/Trajectories/PositionJerkRoots1D.lean)
+displacement (`Upper.greatest`). The [polynomial proof](../lean/Trajectories/PositionJerkGeneral1D.lean)
 shows that the equations below are equivalent to contact (`root_iff_upper`).
 Both are the case of equal limits of the proofs for limits per direction,
 [`DirectionalContact`](../lean/Trajectories/DirectionalContact.lean) and
@@ -218,7 +218,8 @@ and speed restrictions above. With `c = r − l` the equations reduce to
   For a right hold exchange l and r, p and z, and h and k.
 - **Both holds.** Set `p = z = A`. Solve
   `2m² + 2A²m + A²(l+r) − l² − r² − 2AW = 0` on `[−V,V]`.
-  Recover h and k from the two equations for m.
+  Recover h and k from the two equations for m. (The row in Lean, `Directional.TwoHolds`, states only `m ≤ V`: with
+  `p = A` a valid start already gives `m ≥ −V`.)
 - **Cruise.** Use `m = V` and extended ramp times `R(V−l), R(V−r)`.
   Subtract the extended ramp distances from W and divide by V.
   Accept a nonnegative cruise duration.
@@ -452,7 +453,7 @@ or nothing where the least duration exceeds 7000 s (the clause `found`). This le
 long as the program. The other clauses say what its answer means.
 
 **How tight.** The factor 2⁻⁴³ is what the rounding proof gives, 512 units of 2⁻⁵². It is 64 to 256 times
-wider than the bounds of [jerk-limited moving states](position-jerk-state-1dof.md) (2⁻⁵¹ on the speed limit,
+wider than the bounds of the solver that [moves without end accelerations](position-jerk-state-1dof.md#who-answers-it) had before (2⁻⁵¹ on the speed limit,
 2⁻⁴⁹ at the end). The largest errors measured are about a fiftieth of it. A sharper constant is open.
 
 **Changes from the first version of this section.** The first binary searched for polynomial roots. Its spec

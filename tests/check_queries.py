@@ -13,6 +13,10 @@ of them is decided exactly from squares, so nothing here is an approximation. Th
 exact one rounded down, the greatest rounded up, and each time the first one, rounded down. The first time at a
 position is found with a count of the roots of position - x (Sturm). Words that `plan` made have to belong to the
 input, and `plan` may refuse an input only where its own rules say so.
+
+`plan` is the library's: a start outside the limits first gets back within them (spec/start-outside.md). The fifteen words are
+then those of the main part, which has to be a planned motion from a state within the limits as given, and both questions have to
+answer `error`. The way back itself is checked by tests/check_outside.py.
 """
 import math
 import random
@@ -307,9 +311,8 @@ def direct_end(given, row, tr=None, motion=None):
         room = common.nearby_room(move, abs(Q(p0)) + abs(Q(pf)))
         ends = [e for e, _ in common.pjgeneral_beside((move, *state), room)]
         return next((e for e in ends if tr is None or arrived(given, tr, motion, e)), None)
-    elif row in (2, 4):
-        side = ((lambda e: common.ramp_side(e, b, c, Q(a))) if row == 2 else
-                (lambda e: common.direct_side(e, min(b, c), max(b, c), a, j)))
+    elif row == 2:
+        side = lambda e: common.ramp_side(e, b, c, Q(a))
         way = -sign(b) if sign(b) == sign(c) == -side(move) else 0
         beyond = lambda e: side(e) == way
     else:
@@ -346,11 +349,11 @@ def solver(given):
         # The solvers for special states take the move as one binary64 number.
         single = all(map(math.isfinite, (p0, pf))) and is_number(Q(pf) - Q(p0))
         if unlimited:
-            # `plan` sends a rest-to-rest move below 2^-74 to position_state, where position would not move it.
+            # `plan` sends a rest-to-rest move below 2^-74 to position_state, whose time is nearer to the least one.
             moving = single and (Q(pf) == Q(p0) or abs(Q(pf) - Q(p0)) >= Q(1, 2**74))
             row = 5 if v0 == vf == af == 0 and moving else 2
         else:
-            row = 4 if a0 == af == 0 and single else 3
+            row = 4 if v0 == a0 == vf == af == 0 and single else 3
     if not all(map(math.isfinite, read)) or not all(
             math.isfinite(x) and common.L_LO <= Q(x) < common.WIDE_L_HI for x in limits):
         return row, common.INVALID
@@ -373,9 +376,7 @@ def solver(given):
     if abs(af) > a:
         return row, common.INVALID
     if row == 4:
-        case = d, v0, vf, speed, a, j
-        over = (v0 or vf) and common.position_jerk_state_may_round_over(case)
-        return row, common.position_jerk_state_error(case) or (common.TOO_LONG if over else None)
+        return row, common.position_jerk_state_error((d, v0, vf, speed, a, j))
     settled = abs(Q(v0) + Q(a0) * abs(Q(a0)) / (2 * Q(j)))
     if Q(speed) < settled <= Q(v) * (1 + common.LIMIT_TOL):
         speed = ceiling(settled)
@@ -384,6 +385,13 @@ def solver(given):
     if error is None and common.pjgeneral_bounds(tuple(map(Q, case)))[1] > 7000 - Q(1, 10**20):
         error = common.TOO_LONG
     return row, error
+
+
+def strays(given):
+    """Whether only the start is refused, because it is outside the limits: the same input from rest is not invalid."""
+    control, p0, v0, a0, *rest = given
+    return solver(given)[1] == common.INVALID and all(map(math.isfinite, (v0, a0))) and solver(
+        (control, p0, 0.0, 0.0, *rest))[1] != common.INVALID
 
 
 def widened(given, tr):
@@ -566,6 +574,8 @@ def check_line(case, tokens):
     if tokens == ["unplanned"]:
         require(kind == "plan", "words are not planned")
         require(solver(given)[1] is not None, "`plan` refused an input that its rules accept")
+        # No case has a way back that takes too long or a start too far outside, the two reasons to refuse one.
+        require(not strays(given), "`plan` refused a start outside the limits, from which it has a way back")
         return ("unplanned", "unplanned")
     require(len(tokens) >= 17, "incomplete answer")
     tr = dict(zip(NAMES, map(int, tokens[:15])))
@@ -586,6 +596,13 @@ def check_line(case, tokens):
         require(kind != "plan", "a planned trajectory is not a motion")
         require(found is None and first == (ERROR,), "answered for words that are not a motion")
         return ("no motion", "no motion")
+    if kind == "plan" and strays(given):
+        control, _, _, _, pf, vf, af, v, a, j = given
+        p0, v0, a0 = (number(tr[name]) for name in ("p0", "v0", "a0"))
+        require((control == "velocity" or abs(v0) <= v) and abs(a0) <= a, "the way back ends outside the limits")
+        check_planned((control, p0, v0, a0, pf, vf, af, v, a, j), tr, motion)
+        require(found is None and first == (ERROR,), "answered a question about a motion with a way back")
+        return ("way back", "way back")
     aside = kind == "plan" and check_planned(given, tr, motion)
     wanted = extremes(motion)
     if found is None:
@@ -759,11 +776,11 @@ def cases(n=3000, seed=1):
 
 
 JUMPS = (
-    # One of each solver for moving states, with a time between passing the target and the end at 1 s, 1 s and 9 s. The
+    # Without a jerk limit, and with one from no acceleration and from some, with a time between passing the target and the end at 1 s, 1 s and 9 s. The
     # target is a word short of the end of the direct motion. The speed limits are high, so that the solvers' end tolerance
     # is more than that word: else they answer with the detour.
     (("position", 1000.0, 1.0, 0.0, math.nextafter(1000.75, 0.0), 0.5, 0.0, 512.0, 0.5, math.inf), 1 - 2.0**-44),
-    (("position", 1000.0, 1.0, 0.0, math.nextafter(1000.875, 0.0), 0.75, 0.0, 512.0, 1.0, 1.0), 1 - 2.0**-44),
+    (("position", 4000.0, 1.0, 0.0, math.nextafter(4000.875, 0.0), 0.75, 0.0, 512.0, 1.0, 1.0), 1 - 2.0**-44),
     (("position", 2.0**20, math.nextafter(-10.75, 0.0), 1.5, math.nextafter(2.0**20 - 92.25, math.inf), -13.0, 0.0,
       512.0, 1.5, 0.5),
      9 - 2.0**-40),
@@ -783,18 +800,18 @@ LONG = ("position", 2.0**20, 1.0, 0.0, 1049626.075, 0.5, 0.0, 512.0, 2.5 / 7000.
 def beside_jump(rng):
     """An input whose target is where a caller computes the direct motion to end, a few words off, far from 0."""
     a, j = 10.0 ** rng.uniform(-1, 1), 10.0 ** rng.uniform(-1, 2)
-    row, way = rng.choice((2, 3, 4)), rng.choice((-1, 1))
+    kind, way = rng.choice(("no jerk limit", "no accelerations", "any")), rng.choice((-1, 1))
     v0, vf = (way * 10.0 ** rng.uniform(-2, 2) for _ in range(2))
     # The solvers' end tolerance grows with the limit, and must be more than the target is off.
     v = 10.0 ** rng.uniform(3, 8)
     a0 = af = 0.0
     gap = abs(vf - v0)
-    if row == 2:
+    if kind == "no jerk limit":
         j, time = math.inf, gap / a
     else:
         time = 2 * math.sqrt(gap / j) if gap * j <= a * a else gap / a + a / j
     move = (v0 + vf) / 2 * time
-    if row == 3:
+    if kind == "any":
         a0, af = (rng.uniform(-a, a) for _ in range(2))
         state = tuple(map(Q, (0.0, v0, a0, vf, af, v, a, j)))
         # Without a jump the case stays, as one without.

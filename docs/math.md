@@ -12,7 +12,7 @@ binaries, see [The verified code](verified-code.md); for the statements side by 
 | Braking, from every state that can stop within the limits | a stop within `v/a + 2a/j`; the optimal stop | ✅ `Brake`, `BrakeN` | ✅ one axis |
 | Velocity from any state, jerk limit | three phases | ✅ `VelocityState1D` | ✅ |
 | Position from any state, acceleration limit | three phases, with blocked intervals | ✅ `PositionState1D` | ✅ |
-| The two rows above, with limits per direction | three phases, with blocked intervals | ✅ `Ramp` | ⬜ |
+| The two rows above, with limits per direction | three phases, with blocked intervals | ✅ `Ramp` | 🟡 velocity (`velocity_state`), with a protective stop; not position |
 | Position between moving states, jerk limit, zero end accelerations | seven phases | ✅ `PositionJerkState1D` | ✅ |
 | Position from any state to any state, jerk limit | the least of finitely many candidate times, each from a real root of a polynomial of degree at most four, or an explicit cruise | ✅ `PositionJerkGeneral1D` | ✅ |
 | Many axes, rest to rest | the slowest axis's `T*` | ✅ `Sync` without a jerk limit, `SyncGeneral` with one | ✅ `multi_axis`, with a jerk limit (optimal by `position_jerk`'s theorem, in AnTT), durations equal to within rounding |
@@ -61,7 +61,7 @@ fastest, and the feasible durations are exactly `[T*, ∞)`. The proof bounds th
 </picture>
 </div>
 
-**Jerk limits** ([spec](../spec/jerk-velocity-1dof.md), [`Jerk1D.lean`](../lean/Trajectories/Jerk1D.lean),
+**Jerk limits** ([spec](../spec/jerk-velocity-1dof.md), [`Position1D.lean`](../lean/Trajectories/Position1D.lean),
 [`PositionJerk1D.lean`](../lean/Trajectories/PositionJerk1D.lean)). A velocity change under acceleration and jerk
 limits is the position problem one derivative higher, so the **S-curve** is fastest by the same proof. Rest to rest
 under all three limits, the **7-phase S-curve** is fastest in all its shapes. The key step is that a motion's
@@ -88,15 +88,15 @@ overshoot and have to come back. The theorem covers every motion there is, not o
 
 When `n` axes, each with its own distance and limits, must finish together from rest to rest, the least common duration
 is the largest of their own `T*`, and every axis can meet it: without a jerk limit in
-[`Sync.lean`](../lean/Trajectories/Sync.lean) (`allMove_isLeast`), with one in
-[`SyncGeneral.lean`](../lean/Trajectories/SyncGeneral.lean) (`sync_isLeast_of_rest`). From moving states that satisfy the
+[`Position1D.lean`](../lean/Trajectories/Position1D.lean) (`allMove_isLeast`), with one in
+[`SyncSearch.lean`](../lean/Trajectories/SyncSearch.lean) (`sync_isLeast_of_rest`). From moving states that satisfy the
 [directional conditions](../spec/position-jerk-general-1dof.md) a common duration exists and the least one is attained
-([`ManyAxes.lean`](../lean/Trajectories/ManyAxes.lean), `sync_exists_isLeast`), but it can be longer than every axis's
+(`ManyAxes.sync_exists_isLeast`), but it can be longer than every axis's
 own `T*`.
 
 ## Braking
 
-[`Brake.lean`](../lean/Trajectories/Brake.lean), [`BrakeN.lean`](../lean/Trajectories/BrakeN.lean): the guarantee behind a
+[`Brake.lean`](../lean/Trajectories/Brake.lean): the guarantee behind a
 protective stop. From **any** state `(v0, a0)` with `|v0| ≤ v_max`, `|a0| ≤ a_max` and `|v0 + a0|a0|/(2j)| ≤ v_max` there is
 a stop that keeps velocity, acceleration and jerk within their limits at every instant, and takes at most
 

@@ -82,9 +82,10 @@ The lemmas are in [`proofs/One.antt`](proofs/One.antt), the answers in [`proofs/
 equations that all paths of `attempt` share, and the one that `careful` reaches before its loops, are stated once in the bodies with
 `prove!`, which is never run and is no part of a contract.
 
-**Steps.** There is no search in this crate, so no count. The two loops of `careful` are ranges, 16 and 4. **The recursions of
-[`src/nat.rt`](src/nat.rt) have no proved bound beyond their termination measure**, the lengths and shifts of their operands: no
-contract states those lengths. They run in the exact tests only.
+**Steps.** There is no search in this crate, so no count of probes. The two loops of `careful` are ranges, 16 and 4, and each pass is a step. The recursions of
+[`src/nat.rt`](src/nat.rt) run in the exact tests only, and they count their steps in the parameter `work`. `stop_counted` proves that a stop takes
+**at most 1,788,924** ([what a step is](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). `stop` is the same function
+without the counter. The proofs are in [`proofs/Work.antt`](proofs/Work.antt).
 
 ## The accepted inputs
 

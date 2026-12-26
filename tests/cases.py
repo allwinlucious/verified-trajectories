@@ -16,8 +16,8 @@ from fractions import Fraction as Q
 from itertools import product
 
 from common import (PJGENERAL_EXAMPLES, PJSTATE_EXAMPLES, SYNC_BLOCKED_AXIS,
-                    SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, brake_error, d_ramp,
-                    jerk_t_r, log_uniform, position_state_t_star)
+                    SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, brake_error, capacity, d_ramp,
+                    general_case, jerk_t_r, log_uniform, position_state_t_star, up)
 
 
 # Velocity control (spec/velocity-1dof.md). The corpus still uses the old caps.
@@ -76,23 +76,20 @@ def velocity_cases(n, seed):
 def scurve_range_cases():
     low, high = 1e-6, math.nextafter(1e9, 0)
     top = sys.float_info.max
-    good = (0.0, 1.0, 1.0, 1.0, 3.0)
+    good = (0.0, 1.0, 1.0, 1.0, 0.0)
     bad = {0: (math.inf, -math.inf, math.nan), 1: (math.inf, -math.inf, math.nan),
            2: (math.nextafter(low, 0), 1e9, 0.0, -1.0, math.inf, math.nan),
-           3: (math.nextafter(low, 0), 1e9, 0.0, -1.0, math.inf, math.nan),
-           4: (math.nextafter(1e-9, 0), -1.0, math.inf, -math.inf, math.nan, math.nextafter(7e3, math.inf), top)}
+           3: (math.nextafter(low, 0), 1e9, 0.0, -1.0, math.inf, math.nan)}
     for k, values in bad.items():
         for x in values:
             row = list(good)
             row[k] = x
             yield tuple(row)
-            if k < 4:
-                yield (*row[:4], 0.0)
     for v0, vf in ((-top, top), (top, top), (-top, -top), (top, math.nextafter(top, 0)),
                    (1e30, math.nextafter(1e30, math.inf)), (math.nextafter(1e30, math.inf),) * 2,
                    (1e300, -1e300), (1e15, math.nextafter(1e15, math.inf)), (0.0, 7e12)):
-        for limit, slope, duration in product((low, high), (low, high), (0.0, 1e-9, 7e3)):
-            yield (v0, vf, limit, slope, duration)
+        for limit, slope in product((low, high), repeat=2):
+            yield (v0, vf, limit, slope, 0.0)
     rng = random.Random(7)
 
     def limit():
@@ -109,7 +106,6 @@ def scurve_range_cases():
         vf = v0 + rng.choice([-1, 1]) * change
         for _ in range(rng.randrange(4)):
             vf = math.nextafter(vf, rng.choice([-math.inf, math.inf]))
-        yield (v0, vf, a, j, t)
         yield (v0, vf, a, j, 0.0)
 
 
@@ -140,6 +136,12 @@ def position_profile_cases():
     for t in (tiny, math.nextafter(t_low, 0), -1.0, math.nextafter(t_high, math.inf), 1e13, huge,
               math.inf, -math.inf, math.nan):
         yield (1.0, 1.0, 1.0, 0.0, t)
+    # Past the margin of spec/position-1dof.md, where the answer has to be `none`: distances above (1 + 8 u) C, u = 2^-53,
+    # but by less than 2^-30, for the longest distance C that the requested duration covers.
+    for v, a, t in ((1.0, 1.0, 1.0), (1.0, 1.0, 4.0), (3.0, 7.0, 0.25), (3.0, 7.0, 100.0), (low, high, 1.0), (high, low, 1.0)):
+        room = capacity(Q(t), Q(v), Q(a))
+        for excess in (Q(8, 2**53), Q(1, 2**40), Q(1, 2**31)):
+            yield (up(float(room*(1 + excess))), v, a, 0.0, t)
 
 
 def random_position_cases(rng, count):
@@ -156,23 +158,17 @@ def random_position_cases(rng, count):
 
 def jerk_profile_cases():
     low, high = 1e-6, math.nextafter(1e9, 0)
-    t_low, t_high = 1e-9, 7e3
     yield from scurve_range_cases()
     tiny = math.ulp(0.0)
     states = list(product((-2000.0, 0.0, 2000.0), repeat=2))
     states += [(0.0, tiny), (tiny, 0.0), (-tiny, tiny), (2000.0, math.nextafter(2000.0, 0))]
-    for state, limit, slope, duration in product(states, (low, high), (low, high), (0.0, t_low, t_high)):
-        yield (*state, limit, slope, duration)
+    for state, limit, slope in product(states, (low, high), (low, high)):
+        yield (*state, limit, slope, 0.0)
     for limit, slope in ((low, high), (high, low), (1.0, 1.0), (1.0, 4.0)):
         boundary = limit**2/slope
         for amount in (math.nextafter(boundary, 0), boundary, math.nextafter(boundary, math.inf)):
-            optimum = 2*math.sqrt(amount/slope) if amount <= boundary else amount/limit + limit/slope
-            durations = (0.0, math.nextafter(optimum, 0), optimum, math.nextafter(optimum, math.inf))
-            for duration in durations:
-                if duration and not t_low <= duration <= t_high:
-                    continue
-                yield (0.0, amount, limit, slope, duration)
-                yield (0.0, -amount, limit, slope, duration)
+            yield (0.0, amount, limit, slope, 0.0)
+            yield (0.0, -amount, limit, slope, 0.0)
 
 
 def ramp_duration_cases(problem, n, seed, profiles):
@@ -198,18 +194,14 @@ def ramp_duration_cases(problem, n, seed, profiles):
             v0 = rng.uniform(-5, 5)
             vf = v0 + dv if rng.random() < 0.5 else v0 - dv
             lines.append((v0, vf, a_max, j_max, 0.0))
-    if profiles:
-        for values in lines[corner_count:]:
-            x, y, a, j, _ = values
-            amount, limit, slope = (x, y, a) if problem == "position" else (abs(y-x), a, j)
-            optimum = 2*math.sqrt(amount/slope) if amount <= limit**2/slope else amount/limit + limit/slope
-            duration = optimum * rng.uniform(0.5, 1.5)
-            lines.append((*values[:4], duration))
-        if problem == "position":
-            lines.extend(random_position_cases(rng, n))
-            lines.extend(position_profile_cases())
-        else:
-            lines.extend(jerk_profile_cases())
+    if profiles and problem == "position":
+        for d, v, a, *_ in lines[corner_count:]:
+            optimum = 2*math.sqrt(d/a) if d <= v**2/a else d/v + v/a
+            lines.append((d, v, a, 0.0, optimum * rng.uniform(0.5, 1.5)))
+        lines.extend(random_position_cases(rng, n))
+        lines.extend(position_profile_cases())
+    elif profiles:
+        lines.extend(jerk_profile_cases())
     return lines
 
 
@@ -602,7 +594,7 @@ def emit(program, n, seed, profiles, stoppable=False):
     elif program in ("position", "scurve"):
         kind = "position" if program == "position" else "jerk"
         prefix = "p" if program == "position" else "j"
-        yield f"# id {kind} " + ("D v_max a_max 0 t_f" if kind == "position" else "v0 vf a_max j_max t_f")
+        yield f"# id {kind} " + ("D v_max a_max 0 t_f" if kind == "position" else "v0 vf a_max j_max 0")
         for k, values in enumerate(ramp_duration_cases(program, n, seed, profiles)):
             yield f"{prefix}{k:05d} {kind} " + " ".join(map(str, values))
     elif program == "position_jerk":
@@ -635,6 +627,10 @@ def emit(program, n, seed, profiles, stoppable=False):
         yield "# id pstate D v0 vf v_max a_max min_dur"
         for case_id, *values in position_state_feasible_cases(n, seed):
             yield f"{case_id} pstate " + " ".join(map(repr, values))
+    elif program == "position_jerk_moving":
+        yield "# id pjgeneral D v0 a0 vf af v_max a_max j_max"
+        for i, (tag, args) in enumerate(position_jerk_state_cases(n, seed)):
+            yield f"pm{i:05d}_{tag} pjgeneral " + " ".join(map(repr, general_case(args)))
     elif program == "position_jerk_state":
         yield "# id pjstate D v0 vf v_max a_max j_max"
         for i, (tag, args) in enumerate(position_jerk_state_cases(n, seed)):
@@ -654,7 +650,7 @@ def emit(program, n, seed, profiles, stoppable=False):
 
 PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "brake_slowing", "brake_during",
             "velocity_state", "position_state", "position_state_feasible", "position_jerk_state",
-            "position_jerk_general", "sync")
+            "position_jerk_general", "position_jerk_moving", "sync")
 
 
 def main(argv=None):

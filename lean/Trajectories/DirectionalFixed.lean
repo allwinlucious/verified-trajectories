@@ -10,7 +10,51 @@ is given, in closed form. The jerk limit is `1` here; `DirectionalClosed` scales
 The speed stays in `[lo, V]` and the acceleration in `[-N, P]`, as in `DirectionalContact`.
 -/
 import Trajectories.DirectionalContact
-import Trajectories.FixedDuration
+
+namespace Trajectories.FixedDuration
+
+open PositionJerkGeneral1D
+noncomputable section
+
+variable {A g : ℝ}
+
+/-- The switches `p` and `-z` of an envelope contact, its holds `h` and `k` and its cruise `c`. -/
+structure Contact where
+  p : ℝ
+  z : ℝ
+  h : ℝ
+  k : ℝ
+  c : ℝ
+
+/-- The end speeds with the end accelerations taken off differ by this much. -/
+def excess (v a w f : ℝ) : ℝ := base w f - base v a
+
+/-- The first switch and the hold of a ramp from acceleration zero that gains the speed `g`. -/
+def ramp (A g : ℝ) : ℝ × ℝ := (min A √g, max 0 (g/A - A))
+
+/-- What `ramp` gives: a switch within the limit, a hold only at the limit, and the gain `g`. -/
+theorem ramp_spec (ha : 0 < A) (hg : 0 ≤ g) :
+    0 ≤ (ramp A g).1 ∧ (ramp A g).1 ≤ A ∧ 0 ≤ (ramp A g).2 ∧
+      ((ramp A g).2 = 0 ∨ (ramp A g).1 = A) ∧ gain (ramp A g).1 (ramp A g).2 = g := by
+  have s := Real.sq_sqrt hg
+  have s0 := Real.sqrt_nonneg g
+  refine ⟨le_min ha.le s0, min_le_left _ _, le_max_left _ _, ?_, ?_⟩
+  all_goals
+    simp only [ramp, gain]
+    rcases le_total √g A with l | l
+    · have : g/A - A ≤ 0 := by
+        rw [sub_nonpos, div_le_iff₀ ha]; nlinarith
+      rw [max_eq_left this, min_eq_right l]
+      simp [s]
+    · have : 0 ≤ g/A - A := by
+        rw [sub_nonneg, le_div_iff₀ ha]; nlinarith
+      rw [max_eq_right this, min_eq_left l]
+      first
+        | exact Or.inr rfl
+        | field_simp; ring
+
+end
+end Trajectories.FixedDuration
 
 namespace Trajectories.Directional
 
@@ -258,16 +302,22 @@ private lemma contact_free (hP : 0 < P) (hN : 0 < N) (aN : -N ≤ a)
     · exact ap
     · exact fz
 
+lemma Joins.phases (hP : 0 < P) (hN : 0 < N) (ha : -N ≤ a ∧ a ≤ P) (hT : Joins v a w f P N T) :
+    let q := free a P N (T + a - f) (excess v a w f)
+    Phases a f P N T q.p q.z q.h q.k 0 ∧ base v a + gain q.p q.h = base w f + gain q.z q.k := by
+  obtain ⟨hS, h0, e1, e2, ap, fz⟩ := hT
+  obtain ⟨pz, pP, zN, hh, hk, _, ph, zk, time, speed⟩ := free_spec hP hN hS h0 e1 e2 ha.1 ha.2
+  set q := free a P N (T + a - f) (excess v a w f)
+  unfold excess at speed
+  exact ⟨⟨ap, fz, pz, pP, zN, hh, hk, le_rfl, ph, zk, .inl rfl, by linarith⟩, by linarith⟩
+
 /-- **The velocity test is exact:** `Joins` says when some acceleration joins the end states in time `T`. -/
 theorem joins_iff (hP : 0 < P) (hN : 0 < N) (ha : -N ≤ a ∧ a ≤ P) (hf : -N ≤ f ∧ f ≤ P) :
     Joins v a w f P N T ↔ Domain v a w f P N T := by
   constructor
-  · rintro ⟨hS, h0, e1, e2, ap, fz⟩
-    obtain ⟨pz, pP, zN, hh, hk, _, ph, zk, time, speed⟩ := free_spec hP hN hS h0 e1 e2 ha.1 ha.2
-    set q := free a P N (T + a - f) (excess v a w f)
-    unfold excess at speed
-    exact Phases.domain ha hf (p := q.p) (z := q.z) (h := q.h) (k := q.k) (c := 0)
-      ⟨ap, fz, pz, pP, zN, hh, hk, le_rfl, ph, zk, .inl rfl, by linarith⟩ (by linarith)
+  · intro hT
+    obtain ⟨hp, eq⟩ := hT.phases hP hN ha
+    exact hp.domain ha hf eq
   · intro dom
     obtain ⟨p, z, h, k, hp, eq⟩ := dom.phases ha hf
     exact (contact_free hP hN ha.1 hp eq).2.2.2

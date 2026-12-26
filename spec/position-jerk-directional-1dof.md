@@ -134,10 +134,10 @@ root of the closed form appears or disappears. The exact comparisons of the solv
 input is on, so the least time of the exact input can be a long detour where a short motion ends one binary64 step
 away. In the example `1 0 1.5 1` of the table below the single ramp ends at `7/6` after 1 s, and a target just
 below it needs 4.60 s. The owner decided on 2026-12-24 that a rounding error of the
-target must not cost that. The symmetric solver has a rule for it, and since 2026-12-25 this solver has that rule
-with the same clauses and allowances, at four of the five kinds of motion that the symmetric solver lists. At the
-fifth, a crest, the two solvers differ: a [known difference](#known-difference-crests). The rule is the next
-section. The places where `T*` jumps are in the section after it.
+target must not cost that. The symmetric solver has a rule for it, and this solver has that rule with the same
+clauses and allowances: since 2026-12-25 at four of the five kinds of motion that the symmetric solver lists, and
+since 2026-12-26 at the fifth too, a [crest](#crests). The rule is the next section. The places where `T*` jumps
+are in the section after it.
 
 ### Near a jump of the least time
 
@@ -146,7 +146,7 @@ Write `T*(D)` for the least time at the displacement `D`. A row of duration `T` 
 1. **Exact:** `T*(D) ≤ 7e3` and `T` is accurate as above to `T*(D)`.
 2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for one binary64 number `e`, where all of
    these hold:
-   - **Jump.** One of the four motions below ends between `e` and `D`, with `D` strictly beyond its end, and no
+   - **Jump.** One of the five motions below ends between `e` and `D`, with `D` strictly beyond its end, and no
      motion that takes a little longer gets further than it in that direction.
      [`jumps`](../rattle/position_jerk_directional/specs/Jump.antt) is the exact form: comparisons of rationals,
      with the square roots squared away.
@@ -165,8 +165,8 @@ Everywhere else `e = D`. These are `Exact`, `Nearby` and `Aside` of
 [`specs/Contract.antt`](../rattle/position_jerk_directional/specs/Contract.antt). Every allowance is a part of
 the move or of the row: of the positions, of `|D|`, of the row's own duration and pace.
 
-**The four motions** are those of the first three rows of the table in the next section, each with at most one
-ramp of the acceleration each way:
+**The five motions** are those of the first three rows and of the last row of the table in the next section. The
+first four have at most one ramp of the acceleration each way, and the fifth has three ramps:
 
 | | Motion | Why a little more time does not help |
 |---|---|---|
@@ -174,10 +174,12 @@ ramp of the acceleration each way:
 | 2 | The same as a **single ramp through zero** (`a0 ≤ 0 ≤ af` or the mirror), with a negative speed where the acceleration is zero | The same. |
 | 3 | The **last motion before the gap** of durations in which nothing joins the two states | There is no motion that takes a little longer. |
 | 4 | The **first motion after the gap**, with its trough held at the limit or not | As in 1. |
+| 5 | A **crest**, with its peak held at the limit or not | Its waiting speed is zero and falls: it gets furthest of all motions that take a little less or a little more time. |
 
 A single ramp that keeps its sign (`a0 af > 0`) is a motion of kind 3.
 
-**A crest is not in the list, and its detour stays.** That is a [known difference](#known-difference-crests) from `position_jerk_general`, at the end of this section.
+**Crests are in the list since 2026-12-26**, as in `position_jerk_general`: [*Crests*](#crests), at the end of
+this section, has the reason and the tests.
 
 **A single ramp that ends at no binary64 number keeps its detour too.** A single ramp with `a0 af > 0` is the
 only motion of its duration, with none for a while before and after it. If its end `c` is no binary64 number,
@@ -196,7 +198,7 @@ implies `T*(D) > 7e3`, but such an input can also get a nearby row of at most `7
 
 **What the program does** ([`src/check.rt`](../rattle/position_jerk_directional/src/check.rt), `solved`). It
 first solves for `D` exactly. A guess in floating point (`guess::aside`) then says whether a motion of at most
-two ramps ends within `2e-15 (|p0| + |pf|)` of the target, and about where. From that word, `place` looks for
+two ramps or a crest ends within `2e-15 (|p0| + |pf|)` of the target, and about where. From that word, `place` looks for
 two neighbouring words `m` and `x` with `jumps` for `m` and not for `x`, within 128 words and in 8 halvings.
 `nearby` solves for both words exactly and takes the row for `m` only if every clause above passes an exact
 test, with a gain of `5·2⁻¹²` where the contract asks `2⁻¹⁰`, to cover the accuracy of the two durations.
@@ -206,20 +208,27 @@ none elsewhere.
 
 **How it was tested.** [`tests/stress_directional_near.py`](../tests/stress_directional_near.py) has three parts.
 `rule` compares `jumps`, ported to exact fractions in the checker, with the table of the next section and with
-the least time of the exact reference at every end of a motion with one ramp each way: 150 pairs of states each
-of five kinds (wide and narrow speed limits, slow states, round numbers that make single ramps and equal
-states, and states scaled down by a power of two under limits of 999,999,999), with no difference in whether
-the least time jumps. `cases` puts targets 1, 2, 3, 6, 12 and 20 binary64 numbers beyond each such end and
-`check` asks for the short motion wherever the clauses allow it, and for the exact answer elsewhere:
+the least time of the exact reference at every end of a motion with one ramp each way and at every crest of
+three ramps: 150 pairs of states each of six kinds (wide and narrow speed limits, slow states, round numbers that
+make single ramps and equal states, states built so that a crest lies between them, and states scaled down by a
+power of two under limits of 999,999,999), with no difference in whether the least time jumps. Among the states
+built around a crest, `jumps` named 81 crests and 73 crests with the peak held, each where the least time jumps.
+`cases` puts targets 1, 2, 3, 6, 12 and 20 binary64 numbers beyond each such end and
+`check` asks for the short motion wherever the clauses allow it, and for the exact answer elsewhere. On
+2026-12-26:
 
-| | Targets | Short motion | Detour | of these beyond a crest |
-|---|---:|---:|---:|---:|
-| limits per direction of ordinary size | 222 | 164 | 58 | 0 |
-| small moves under limits of 999,999,999 | 234 | 126 | 108 | 60 |
+| | Targets | Short motion | Detour | Beyond a crest: short motion | detour |
+|---|---:|---:|---:|---:|---:|
+| limits per direction of ordinary size | 228 | 169 | 59 | 5 | 1 |
+| small moves under limits of 999,999,999 | 240 | 175 | 65 | 49 | 17 |
+| states with a crest between them | 390 | 283 | 107 | 262 | 98 |
 
-Of the 37 ends of the first row, the target got the short motion at 1, 2, 3 and 6 numbers beyond for all 37, at
-12 numbers for 16, and at 20 numbers for none: **Rounding** is `2⁻⁴⁹ |D|`, 8 numbers at the bottom of a binade
-and 16 at its top. The program without the rule fails the test on all 164 and all 126. Every row also passes the
+Every detour of the table is one that the clauses ask for: no target got the detour where they allow the short
+motion. Of the 38, 40 and 65 ends of the three rows, the target got the short motion at 1, 2, 3 and 6 numbers
+beyond for all, at 12 numbers for 17, 15 and 23, and at 20 numbers for none: **Rounding** is `2⁻⁴⁹ |D|`, 8 numbers
+at the bottom of a binade and 16 at its top. The program without the rule fails the test on all 169, 175 and 283
+targets of the column *Short motion*, and the program of 2026-12-25, with the rule and without crests, on 5, 49
+and 257. Every row also passes the
 exact checker, which takes a row shorter than the least time only through its own port of the clauses
 (`nearby` in [`tests/check_position_jerk_directional.py`](../tests/check_position_jerk_directional.py)): it
 looks for an `e` itself and does not trust the program's. `rule` fails when no jump was among its ends.
@@ -228,31 +237,40 @@ Three inputs next to a jump are among the generated cases of the checker. `near_
 `7/6` in the example above, with symmetric limits, where this solver and `position_jerk_general` both answer with
 the ramp of 1 s and Ruckig with the detour of 4.60 s. `near_exact_too_long`: the same with `a_min = −0.0002`, so
 that the exact target takes more than 7000 s; the row of 1 s is right there, and so would a refusal be.
-`near_crest`: the known difference above. The comparison with the general solver (`agree`) takes, for each of the
-two solvers, the exact answer or the one that its own rule allows next to a jump, and a refusal only where the
-target itself takes more than 7000 s.
+`near_crest`: the example under [*Crests*](#crests), where all three answer with 3 s. The comparison with the
+general solver (`agree`) takes, for each of the two solvers, the exact answer or the one that its own rule allows
+next to a jump, and a refusal only where the target itself takes more than 7000 s.
 
-#### Known difference: crests
+#### Crests
 
-**A crest is not in the list, and its detour stays. `position_jerk_general` and Ruckig give the short motion
-there.** The fifth row of the table, a motion with three ramps and a waiting speed of zero, gets no tolerance
-here. `position_jerk_general` lists it (`beyond_held` and `beyond_ramp` in its
-[`Jump.antt`](../rattle/position_jerk_general/specs/Jump.antt)): it compares the end of a crest exactly, with the
-root squared away (`held_top`, `ramp_top`), and this crate's model has both comparisons: of the two
-acceleration limits only that of the peak enters a crest, whose trough stays above zero. What is missing here is work, not a reason:
-the two tests for a side with two limits, their program and its proof, the floating-point guess of a crest's end
-(`guess::aside` computes the ends of motions with at most two ramps only), the two kinds in the refusal proof of
-the wrong programs, and the same in the checker. Until 2026-12-25 this text said that a crest's end cannot be
-compared exactly; a review showed that this is false, and the list was decided on it.
+**A crest is the fifth motion of the list since 2026-12-26.** Reasons: the owner's decision of 2026-12-24, that a
+rounding error of the target must not cost a detour, holds beyond a crest as beyond the four other motions;
+`position_jerk_general` lists crests (`beyond_held` and `beyond_ramp` in its
+[`Jump.antt`](../rattle/position_jerk_general/specs/Jump.antt)), so with symmetric limits one input had two
+answers; and nothing stood in the way but work. A crest's end is compared exactly, with the root squared away
+(`held_top`, `ramp_top` of the model). Of the two acceleration limits only that of the peak enters a crest, whose
+trough stays above zero. So the two tests of where the area turns (`sharp_held`, `sharp_ramp`) are the symmetric
+solver's own, imported and not copied, and `beyond_held` and `beyond_ramp` of
+[`specs/Jump.antt`](../rattle/position_jerk_directional/specs/Jump.antt) read them with the peak's limit of the
+side. Reading a side backwards, and the other direction, exchange that limit with the trough's.
 
-So the same input can get two answers. With `v0 = −3`, `a0 = 0`, `vf = 0.5`, `af = 1`, `|v| ≤ 10`, `|a| ≤ 3`,
+**What was written for it:** the two tests in the contract; their program in
+[`src/model.rt`](../rattle/position_jerk_directional/src/model.rt), proved to compute them; a floating-point guess
+of a crest's end in [`guess::aside`](../rattle/position_jerk_directional/src/guess.rt), in the four readings of
+the table below and with the peak held or not, since without a guess the exact tests are never asked; the two kinds
+in the refusal proof of the wrong programs (`held_down`, `ramp_down`); and the same in the checker, whose stress
+test asks for the short motion beyond a crest. Of the two crest tests no more is proved than of the other four:
+the program computes them, and **Height** and **Gain** hold for every nearby answer.
+
+**The example that had two answers.** With `v0 = −3`, `a0 = 0`, `vf = 0.5`, `af = 1`, `|v| ≤ 10`, `|a| ≤ 3`,
 `J = 1` a two-ramp motion that is also a crest ends at `−29/6` after 3 s, with one waiting speed zero. For the
-binary64 number nearest to `−29/6`, which lies just beyond that end, this solver answers with the least time of
-that number, 5.32 s; `position_jerk_general` answers with the 3 s motion, and Ruckig returns 3 s too. All three
-are in the generated cases (`near_crest`). The comparison with the general solver takes each answer by its own
-rule. The comparison with Ruckig counts it as a known difference only where the row is the least time of the
-target itself and Ruckig's duration is the least time of a binary64 number within `2⁻⁴⁹` of the target. A stress
-test asks this solver for such targets under limits near `1e9` and expects the detour each time.
+binary64 number nearest to `−29/6`, which lies just beyond that end, the least time of that number is 5.32 s.
+Until 2026-12-26 this solver answered with it. Now it answers with the 3 s motion, as `position_jerk_general` does,
+and Ruckig returns 3 s too. All three are in the generated cases (`near_crest`).
+
+**What the texts said before.** Until 2026-12-25 this text said that a crest's end cannot be compared exactly; a
+review showed that this is false. From then until 2026-12-26 crests were a known difference from
+`position_jerk_general`, and a stress test expected the detour beyond each crest.
 
 ### Where the least time jumps
 
@@ -380,7 +398,7 @@ three rows of the table. The lead decided for it, with the correction of the rev
 this text and gets no tolerance, since `jumps` reads strict signs. The proposal gave as the reason for leaving
 crests out that their end is a root of a quartic and cannot be compared exactly. That was wrong: the symmetric
 solver compares it exactly and lists crests, and the formulas above do not use that the limits differ. So the
-crests are [a known difference](#known-difference-crests) and work that is left, not a part of the rule.
+crests were a known difference and work that was left. Since 2026-12-26 they are [part of the rule](#crests).
 
 ## Method
 
@@ -475,14 +493,15 @@ tests of `jumps` and two more solves, so a plan is at most three solves.
   row wherever its test `astray` passes: the row saves `5·2⁻¹²` of the time, and `jumps` fails at two numbers
   that enclose all within `2⁻¹⁰ |D|` of the target, or all within `2⁻⁴⁹ (|p0| + |pf|)`. The proof is that
   `jumps` can only turn from yes to no as `e` moves away from the target
-  ([`TwoEnds.antt`](../tests/attacks/position_jerk_directional/proofs/TwoEnds.antt)). Its tests run that on rows that are really given: the wrong way and no motion at
-  all under limits near `1e9`, the short motion for a target 12 and 18 numbers beyond its end, and the short
-  motion beyond a crest.
+  ([`TwoEnds.antt`](../tests/attacks/position_jerk_directional/proofs/TwoEnds.antt)), at a crest as at the other four motions
+  (`held_down`, `ramp_down`). Its tests run that on rows that are really given: the wrong way and no motion at
+  all under limits near `1e9`, and the short motion for a target 12 and 18 numbers beyond its end and 12 numbers
+  beyond a crest. One number beyond an end, and one beyond that crest, the short motion is not refused, and it is
+  the row that the solver gives.
 - **By hand, not proved:** the numbers of steps under *Number of steps* (85 tests a search, 87 tests of a duration
   and 425 of a word a solve). The proof says that every search ends, since the function is total, and not after how
   many probes. [`tests/search_probes.py`](../tests/search_probes.py) counts the probes of a model of the search.
-- **Not done:** crests in the rule near a jump, which `position_jerk_general` has
-  ([known difference](#known-difference-crests)). The proof of the smaller bound on the end. Of the rule near a jump: that the table of jumps is
+- **Not done:** the proof of the smaller bound on the end. Of the rule near a jump: that the table of jumps is
   complete, and that `jumps` holds only where `T*` jumps, are tests and not proofs, and the contract does not
   need them. That the program finds the short motion wherever the clauses allow one is tested, not proved.
 - **Nothing is claimed of the floating-point guesses.** The guess of the least time is the exact test in f64,

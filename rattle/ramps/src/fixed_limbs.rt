@@ -13,10 +13,11 @@ ghost { from native.List use get_or };
 
 // The limbs of a + b behind those of out.
 #[total]
-fn add(out: &mut Limbs, a: &[u64], b: &[u64])
+fn add(out: &mut Limbs, a: &[u64], b: &[u64], work: &mut u64)
     requires room { (length out.old + length a.now < room) × (length out.old + length b.now < room) }
     ensures { digits out.new ≡ digits out.old + base ^ length out.old * (digits a.now + digits b.now) }
     ensures size { length out.new ≤ length out.old + max (length a.now) (length b.now) + 1 }
+    ensures steps { work.new ≡ specs.counted work.old (max (length a.now) (length b.now)) }
 {
     let m = shorter(a.len(), b.len());
     let n = longer(a.len(), b.len());
@@ -34,6 +35,7 @@ fn add(out: &mut Limbs, a: &[u64], b: &[u64])
         carry = s.1;
         i += 1;
     }
+    *work = work.saturating_add(i as u64);
     if carry {
         push(out, 1);
     }
@@ -41,13 +43,14 @@ fn add(out: &mut Limbs, a: &[u64], b: &[u64])
 
 // The limbs of a − b − first behind those of out, and whether that is negative.
 #[total]
-fn take_away(out: &mut Limbs, a: &[u64], b: &[u64], first: bool) -> bool
+fn take_away(out: &mut Limbs, a: &[u64], b: &[u64], first: bool, work: &mut u64) -> bool
     requires room { (length out.old + length a.now ≤ room) × (length out.old + length b.now ≤ room) }
     ensures {
         digits out.new + base ^ length out.old * (digits b.now + cond first 1 0)
             ≡ digits out.old + base ^ length out.old * digits a.now + base ^ length out.new * cond result 1 0
     }
     ensures size { length out.new ≡ length out.old + max (length a.now) (length b.now) }
+    ensures steps { work.new ≡ specs.counted work.old (max (length a.now) (length b.now)) }
 {
     let m = shorter(a.len(), b.len());
     let n = longer(a.len(), b.len());
@@ -65,17 +68,19 @@ fn take_away(out: &mut Limbs, a: &[u64], b: &[u64], first: bool) -> bool
         borrow = s.1;
         i += 1;
     }
+    *work = work.saturating_add(i as u64);
     borrow
 }
 
 // k more limbs, all zero, or all ones to pass a borrow on.
 #[total]
-fn fill(out: &mut Limbs, k: usize, ones: bool)
+fn fill(out: &mut Limbs, k: usize, ones: bool, work: &mut u64)
     requires room { length out.old + k ≤ room }
     ensures {
         digits out.new + base ^ length out.old * cond ones 1 0 ≡ digits out.old + base ^ length out.new * cond ones 1 0
     }
     ensures size { length out.new ≡ length out.old + k }
+    ensures steps { work.new ≡ specs.counted work.old (k) }
 {
     let d = if ones { 18446744073709551615 } else { 0 };
     let mut i = 0;
@@ -83,17 +88,21 @@ fn fill(out: &mut Limbs, k: usize, ones: bool)
         push(out, d);
         i += 1;
     }
+    *work = work.saturating_add(i as u64);
 }
 
 // Without the zero limbs at the end.
 #[total]
-fn trimmed(x: &mut Limbs)
+fn trimmed(x: &mut Limbs, work: &mut u64)
     ensures { digits x.new ≡ digits x.old }
     ensures size { length x.new ≤ length x.old }
     ensures small { digits x.old < base ^ length x.old }
+    ensures steps { work.new ≤ work.old + (length x.old) }
+    ensures grows { work.old ≤ work.new }
 {
     let mut n = len(x);
     while n > 0 {
+        *work = work.saturating_add(1);
         if view(x)[n - 1] != 0 {
             break;
         }
@@ -104,10 +113,11 @@ fn trimmed(x: &mut Limbs)
 
 // k y as one limb more than y has.
 #[total]
-fn first_row(out: &mut Limbs, y: &[u64], k: u64)
+fn first_row(out: &mut Limbs, y: &[u64], k: u64, work: &mut u64)
     requires room { length y.now < room }
     ensures { digits out.new ≡ k * digits y.now }
     ensures size { length out.new ≡ length y.now + 1 }
+    ensures steps { work.new ≡ specs.counted work.old (length y.now) }
 {
     clear(out);
     let mut carry = 0;
@@ -118,34 +128,38 @@ fn first_row(out: &mut Limbs, y: &[u64], k: u64)
         carry = s.1;
         i += 1;
     }
+    *work = work.saturating_add(i as u64);
     push(out, carry);
 }
 
 #[total]
-pub fn mul(out: &mut Limbs, x: &[u64], y: &[u64])
+pub fn mul(out: &mut Limbs, x: &[u64], y: &[u64], work: &mut u64)
     requires room { length x.now + length y.now ≤ room }
     ensures { digits out.new ≡ digits x.now * digits y.now }
     ensures size { length out.new ≤ length x.now + length y.now }
+    ensures steps { work.new ≤ work.old + (length x.now * length y.now + length x.now + length y.now) }
+    ensures grows { work.old ≤ work.new }
 {
     if x.len() == 0 || y.len() == 0 {
         clear(out);
         return;
     }
-    first_row(out, y, x[0]);
+    first_row(out, y, x[0], work);
     let mut i = 1;
     while i < x.len() {
-        let c = add_row(rest(out, i), y, x[i]);
+        let c = add_row(rest(out, i), y, x[i], work);
         push(out, c);
         i += 1;
     }
-    trimmed(out);
+    trimmed(out, work);
 }
 
 // The limbs of x.
 #[total]
-pub fn set(out: &mut Limbs, x: &[u64])
+pub fn set(out: &mut Limbs, x: &[u64], work: &mut u64)
     requires room { length x.now ≤ room }
     ensures { out.new ≡ x.now }
+    ensures steps { work.new ≡ specs.counted work.old (length x.now) }
 {
     clear(out);
     let mut i = 0;
@@ -153,50 +167,57 @@ pub fn set(out: &mut Limbs, x: &[u64])
         push(out, x[i]);
         i += 1;
     }
+    *work = work.saturating_add(i as u64);
 }
 
 // low + high 2^(64 d)
 #[total]
-pub fn add_at(out: &mut Limbs, low: &[u64], high: &[u64], d: usize)
+pub fn add_at(out: &mut Limbs, low: &[u64], high: &[u64], d: usize, work: &mut u64)
     requires room { (length low.now < room) × (length high.now + d < room) }
     ensures { digits out.new ≡ digits low.now + base ^ d * digits high.now }
     ensures size { length out.new ≤ max (length low.now) (length high.now + d) + 1 }
+    ensures steps { work.new ≤ work.old + (max (length low.now) (length high.now + d)) }
+    ensures grows { work.old ≤ work.new }
 {
     let k = shorter(d, low.len());
-    set(out, &low[..k]);
-    fill(out, d - k, false);
-    add(out, &low[k..], high);
+    set(out, &low[..k], work);
+    fill(out, d - k, false, work);
+    add(out, &low[k..], high, work);
 }
 
 // low − high 2^(64 d)
 #[total]
-pub fn sub_high(out: &mut Limbs, low: &[u64], high: &[u64], d: usize)
+pub fn sub_high(out: &mut Limbs, low: &[u64], high: &[u64], d: usize, work: &mut u64)
     requires { base ^ d * digits high.now ≤ digits low.now }
     requires room { (length low.now ≤ room) × (length high.now + d ≤ room) }
     ensures { digits out.new + base ^ d * digits high.now ≡ digits low.now }
     ensures size { length out.new ≤ max (length low.now) (length high.now + d) }
+    ensures steps { work.new ≤ work.old + (2 * max (length low.now) (length high.now + d)) }
+    ensures grows { work.old ≤ work.new }
 {
     let k = shorter(d, low.len());
-    set(out, &low[..k]);
-    fill(out, d - k, false);
-    let under = take_away(out, &low[k..], high, false);
-    trimmed(out);
+    set(out, &low[..k], work);
+    fill(out, d - k, false, work);
+    let under = take_away(out, &low[k..], high, false, work);
+    trimmed(out, work);
 }
 
 // high 2^(64 d) − low
 #[total]
-pub fn sub_low(out: &mut Limbs, low: &[u64], high: &[u64], d: usize)
+pub fn sub_low(out: &mut Limbs, low: &[u64], high: &[u64], d: usize, work: &mut u64)
     requires { digits low.now ≤ base ^ d * digits high.now }
     requires room { (length low.now ≤ room) × (length high.now + d ≤ room) }
     ensures { digits out.new + digits low.now ≡ base ^ d * digits high.now }
     ensures size { length out.new ≤ max (length low.now) (length high.now + d) }
+    ensures steps { work.new ≤ work.old + (2 * max (length low.now) (length high.now + d)) }
+    ensures grows { work.old ≤ work.new }
 {
     let k = shorter(d, low.len());
     clear(out);
-    let start = take_away(out, &[], &low[..k], false);
-    fill(out, d - k, start);
-    let under = take_away(out, high, &low[k..], start);
-    trimmed(out);
+    let start = take_away(out, &[], &low[..k], false, work);
+    fill(out, d - k, start, work);
+    let under = take_away(out, high, &low[k..], start, work);
+    trimmed(out, work);
 }
 
 // The limbs of n 2^s.

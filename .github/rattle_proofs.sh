@@ -5,16 +5,20 @@
 #     .github/rattle_proofs.sh check    # only the checks, without building (.github/test_rattle_proofs.sh)
 #
 # Run it from the folder that has rattle/. RATTLE_SOURCES is the pinned Rattle, by default build/rattle-src/rattle.
+# RATTLE_DISK_CACHE names a folder where Bazel keeps what it built and proved, and takes it from when all inputs are the
+# same (docs/trust.md); without it, everything that this checkout has not built yet is proved here. The checks below are
+# the same: each verdict and each theorem has to be there. RATTLE_MEMORY is what the proofs may reserve together, in MB: a
+# crate's theorem reserves 3520, so the usual 5000 proves one at a time.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sources=$(cd "${RATTLE_SOURCES:-build/rattle-src/rattle}" && pwd)
 
 # Each solver is a proved library and a text program over it (NAME_cli), brake too.
-solvers=(brake durations fixed_duration_general fixed_duration_state moving_axes_general multi_axis position position_jerk position_jerk_directional position_jerk_general position_jerk_state position_state queries recovery scurve unlimited velocity velocity_state)
-# ramps is shared by solvers; motion is the library over them, controller the online loop over
+solvers=(brake durations fixed_duration_general fixed_duration_state moving_axes_general multi_axis position position_jerk position_jerk_directional position_jerk_general queries recovery unlimited velocity velocity_state)
+# ramps is shared by solvers; motion is the library over them, outside the start outside the limits over motion and recovery, controller the online loop over
 # motion and brake, joint_modes several joints over motion, joint_loop their online loop; any_joints one list for the two solvers under durations; shared_motion the motion of a joint in a group over motion, group_motion all joints of a group over that and durations; ffi is the C
-# interface of the library and the loops. determinism_and_steps is the pattern for spec/determinism-and-running-time.md: it is proved, and nothing of it is in the shared library.
-libraries=(ramps:ramps motion:motion controller:controller joint_modes:joint_modes joint_loop:joint_loop any_joints:any_joints shared_motion:shared_motion group_motion:group_motion ffi:motion_ffi determinism_and_steps:determinism_and_steps)
+# interface of the library and the loops. late_durations is durations for joints that begin at different times, and outside_joints is joint_modes with starts outside the limits, over that and outside. determinism_and_steps is the pattern for spec/determinism-and-running-time.md: it is proved, and nothing of it is in the shared library.
+libraries=(ramps:ramps motion:motion outside:outside outside_joints:outside_joints late_durations:late_durations controller:controller joint_modes:joint_modes joint_loop:joint_loop any_joints:any_joints shared_motion:shared_motion group_motion:group_motion ffi:motion_ffi determinism_and_steps:determinism_and_steps)
 expected=$(printf '%s\n' "${solvers[@]}" "${libraries[@]%%:*}" | LC_ALL=C sort)
 found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
 if [ "$found" != "$expected" ]; then
@@ -64,7 +68,10 @@ loose=$("${bazel[@]}" query "${deps[@]}" \
 
 # The actions that this build would run, once every select() is resolved. If rattle.cquery calls fail(), cquery
 # still exits with 0, but leaves the target out.
-options=("${deps[@]}" --local_resources=memory=5000)
+options=("${deps[@]}" --local_resources=memory="${RATTLE_MEMORY:-5000}")
+# Bazel leaves what no later step reads in the cache, so ask for the verdicts and theorems that are checked below.
+[ -z "${RATTLE_DISK_CACHE:-}" ] || options+=(--disk_cache="$RATTLE_DISK_CACHE"
+  '--remote_download_regex=.*/bin/[a-z_]+/[a-z_]+\.(verdict|theorem)$')
 expected=$(printf '%s\n' "${targets[@]}" | LC_ALL=C sort)
 proved=$("${bazel[@]}" cquery "${options[@]}" "set(${targets[*]})" \
   --output=starlark --starlark:file="$here/rattle.cquery" | LC_ALL=C sort)

@@ -10,15 +10,15 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.brake.types use motion-Error
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use Finite, Limit, Planned, PlannedAt, PlannedFor, extended, served, special, usual, value, Relaxed, VelocityJerk, Zero, flag, infinity
-from Rattle.motion.specs.Stop use Inside, Limited, Stops, halt
+from Rattle.motion.specs.Stop use Counted, Inside, Limited, Stops, halt
 from Rattle.motion.specs.Swept use carried, swept
 from Rattle.motion.types use
     Velocity, input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
 from Rattle.velocity_state.specs use Answer, Exact, Profile as Row
-from Rattle.scurve.specs use answered
-from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
+from Rattle.position.specs use joined
+from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, cond, eqb, false, ltb, true, ℕ, ◌%◌, ◌≡◌, ◌||◌
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, cond, eqb, false, ltb, true, ℕ, ◌%◌, ◌+◌, ◌≡◌, ◌≤◌, ◌||◌, ◌⊎◌
 from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path
 from native.Rat use leb→≤
 from reals.Rational.Rat use leb, ◌//◌
@@ -89,13 +89,12 @@ row-of (Err _) = 6
 swept-row : (i : input-Input) → row-of (swept i) ≡ 6
 swept-row i = guarded (ltb (to_bits i.current.p % 9223372036854775808) 9218868437227405312) (carried i r) (carried-row r)
   where
-    r : Result (Option (Float × Float × Float)) sc-Error
-    r = (answered i.current.v i.target.v i.limits.a_max i.limits.j_max (from_bits 0))
-    carried-row : (r : Result (Option (Float × Float × Float)) sc-Error) → row-of (carried i r) ≡ 6
-    carried-row (Ok (Some _)) = refl
-    carried-row (Ok None) = refl
-    carried-row (Err CBad) = refl
-    carried-row (Err CLong) = refl
+    r : Result (Float × Float × Float) po-Error
+    r = joined i.current.v i.target.v i.limits.a_max i.limits.j_max
+    carried-row : (r : Result (Float × Float × Float) po-Error) → row-of (carried i r) ≡ 6
+    carried-row (Ok _) = refl
+    carried-row (Err TBad) = refl
+    carried-row (Err TLong) = refl
     guarded : (b : Bool) (r : Result sample-Trajectory input-Error) → row-of r ≡ 6 → row-of (cond b r (Err InvalidInput)) ≡ 6
     guarded true r h = h
     guarded false r _ = refl
@@ -182,3 +181,10 @@ other-ramp-returns-clause-open k =
              ∙ sym w.value-is)
             (limited, inr (outside, planned))
     ]
+
+-- The clause `tries` of today refuses `uncounted`: an answer that neither the limits nor the missing acceleration or jerk limit
+-- settle without a search comes with two words or more.
+pub uncounted-refused : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) (q : sample-Trajectory) (old new : ℕ)
+    → r ≡ Ok q → ¬ (Counted s l) → new ≡ old
+    → ((x : sample-Trajectory) → r ≡ Ok x → Counted s l ⊎ (old + 2 ≤ new)) → ⊥
+uncounted-refused s l r q old new is searched lost tries = elim (tries q is) [ inl c ↦ searched c | inr more ↦ omega only (more, lost) ]

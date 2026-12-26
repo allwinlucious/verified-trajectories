@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
+from common import general_case, pjgeneral_bounds  # noqa: E402
 
 
 def row(case, *phases):
@@ -25,14 +26,11 @@ def velocity_row(case, *phases):
     return check.velocity_state_result(case, "ok", (*phases, *reported))
 
 
-def jerk_row(case, r1, h1, c, r2, h2, k):
-    """The same for position_jerk_state."""
-    p, v, a = 0., float(case[1]), 0.
-    for t, j in ((r1, k), (h1, 0.), (r1, -k), (c, 0.), (r2, -k), (h2, 0.), (r2, k)):
-        b = a + j*t
-        w = v + (a + b)*(t*0.5)
-        p, v, a = p + (v + w)*(t*0.5), w, b
-    return check.position_jerk_state_result(case, "ok", (r1, h1, c, r2, h2, k, p, v, a))
+def jerk_row(case, sign, p, z, h, k, c):
+    """The same for position_jerk_general, for a move without an acceleration at the ends."""
+    case = general_case(case)
+    _, *bounds = check.position_jerk_general_result(case, "ok", (sign, p, z, h, k, c))
+    return "exact" if tuple(bounds) == pjgeneral_bounds(tuple(map(Q, case))) else "nearby"
 
 
 class Jump(unittest.TestCase):
@@ -70,8 +68,8 @@ class Jump(unittest.TestCase):
         for s in (1., -1.):
             self.assertEqual(row((s*0.015, s*0.1, s*0.2, 1., 1.), 0.1, 0., 0., s), "nearby")
             self.assertEqual(velocity_row((0., s*0.1, s*0.015, s*0.2, 1., 1.), 0.1, 0., 0., s), "nearby")
-            self.assertEqual(jerk_row((s*short, s, s*2., 4., 8., 4.), 0.5, 0., 0., 0., 0., s*4.), "nearby")
-            self.assertEqual(jerk_row((s*1.5, s, s*2., 4., 8., 4.), 0.5, 0., 0., 0., 0., s*4.), "exact")
+            self.assertEqual(jerk_row((s*short, s, s*2., 4., 8., 4.), s, 2., 0., 0., 0., 0.), "nearby")
+            self.assertEqual(jerk_row((s*1.5, s, s*2., 4., 8., 4.), s, 2., 0., 0., 0., 0.), "exact")
 
     def test_limits_are_not_part_of_the_tolerance(self):
         # A miss of 1e-15 of a move of 0.015: within the end tolerance of so high a limit, but no rounding error.
@@ -81,7 +79,7 @@ class Jump(unittest.TestCase):
         with self.assertRaises(ValueError):
             velocity_row((0., 0.1, 0.015 - 1e-15, 0.2, 5e8, 1.), 0.1, 0., 0., 1.)
         with self.assertRaises(ValueError):
-            jerk_row((1.5 - 1e-13, 1., 2., 5e8, 8., 4.), 0.5, 0., 0., 0., 0., 4.)
+            jerk_row((1.5 - 1e-13, 1., 2., 5e8, 8., 4.), 1., 2., 0., 0., 0., 0.)
 
     def test_ends_that_move_opposite_ways_or_rest_have_no_jump(self):
         with self.assertRaisesRegex(ValueError, "without a jump"):
@@ -116,12 +114,12 @@ class Jump(unittest.TestCase):
         r = math.sqrt(2.**-23/slope)
         self.far(velocity_row, (2.**31, tiny, down, tiny, far, slope), r, 0., r, slope)
         self.far(velocity_row, (2.**30, 1e-6, math.nextafter(2.**30, far*9), tiny, far, slope), 1., 0., 0., -slope)
-        r = (2.**-23/(2*2.**-19))**(1/3)
-        self.far(jerk_row, (-2.**-22, tiny, tiny, 2.**29, 1., 2.**-19), r, 0., 0., r, 0., 2.**-19)
+        r = (2.**-23/(2*2.**-19))**(1/3)*2.**-19
+        self.far(jerk_row, (-2.**-22, tiny, tiny, 2.**29, 1., 2.**-19), 1., r, r, 0., 0., 0.)
         for call, case in ((row, (-2.**-1048, 5e-324, 5e-324, far, slope)),
                            (velocity_row, (2.**-995, 5e-324, math.nextafter(2.**-995, 0), 5e-324, far, slope))):
             self.far(call, case, 0., 0., 0., slope)
-        self.far(jerk_row, (-2.**-1048, 5e-324, 5e-324, far, 1., slope), 0., 0., 0., 0., 0., 0.)
+        self.far(jerk_row, (-2.**-1048, 5e-324, 5e-324, far, 1., slope), 1., 0., 0., 0., 0., 0.)
 
     def test_the_jump_has_to_be_high(self):
         # From 1e-4 to 1 the detour takes only 4e-4 longer than the ramp's 0.9999, and from 1e-3 it takes 4e-3 longer.
@@ -155,13 +153,13 @@ class Jump(unittest.TestCase):
             self.refused(velocity_row, (0., 0., 1e-14, 0., 5e8, 1.), r, 0., r, s)
         self.refused(velocity_row, (0., 0., 2.**-1042, 0., 9.99e8, 1.), 0., 0., 0., 1.)
 
-    def test_wrong_ways_and_standing_still_of_position_jerk_state(self):
+    def test_wrong_ways_and_standing_still_under_a_jerk_limit(self):
         case, j = (2.**-21, 0., 0., 2.**29, 1., 2.**-19), 2.**-19
-        self.refused(jerk_row, case, 0.25, 0., 0., 0.25, 0., j)  # e = d/8
-        r = (2.**-22/(2*j))**(1/3)
-        self.refused(jerk_row, case, r, 0., 0., r, 0., -j)  # e = -d/2
-        self.refused(jerk_row, case, 0., 0., 1., 0., 0., j)
-        self.refused(jerk_row, (2.**-1042, 0., 0., 9.99e8, 1., 1.), 0., 0., 0., 0., 0., 0.)
+        self.refused(jerk_row, case, 1., 0.25*j, 0.25*j, 0., 0., 0.)  # e = d/8
+        r = (2.**-22/(2*j))**(1/3)*j
+        self.refused(jerk_row, case, -1., r, r, 0., 0., 0.)  # e = -d/2
+        self.refused(jerk_row, case, 1., 0., 0., 0., 0., j)
+        self.refused(jerk_row, (2.**-1042, 0., 0., 9.99e8, 1., 1.), 1., 0., 0., 0., 0., 0.)
 
     def test_the_row_arrives_at_the_same_e(self):
         # The duration of the ramp, but the row holds a speed first. It ends 1e-11 off, within the end tolerance of so

@@ -1,0 +1,116 @@
+#![dialect(Rattle)]
+
+// A group of which a joint begins after a way back: each joint begins in its own time, and all arrive at one common time. Those that stay on a
+// line begin at the same time, and go on as one.
+
+use group_motion::group::{Pace, proper};
+use group_motion::line::{Error as Stuck, Fault as Refusal, Member, after, inputs, reference, second, woven};
+use joint_modes::joints::{Error, Fault, Joint, boundless_at, crowd, deal, each_alone, grouped, no_group, place, shared_motions};
+use joint_modes::motion::Motion as Main;
+use outside::parts::Lead;
+
+use crate::meet::meet;
+
+ghost { from Rattle.joint_modes.specs use crowd as crowded };
+ghost { from native.List use get_elem? as item_at };
+
+// The ways back of the joints of the group.
+#[total]
+fn led(joints: &[Joint], leads: &[Lead]) -> Vec<Lead>
+    requires { length leads.now ≡ length joints.now }
+    ensures { result ≡ specs.led-by joints.now leads.now }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) {
+            out.push(leads[i]);
+        }
+        i += 1;
+    }
+    out
+}
+
+// The first joint on the line that begins at another time than `front`.
+#[total]
+fn split_off(members: &[Member], leads: &[Lead], front: &Lead) -> Option<usize>
+    requires { length leads.now ≡ length members.now }
+    ensures { specs.First-split members.now leads.now front.now result }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && !(leads[i].d1 == front.d1 && leads[i].d2 == front.d2) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// `front`, and the ways back of the joints off the line.
+#[total]
+fn behind(front: Lead, members: &[Member], leads: &[Lead]) -> Vec<Lead>
+    requires { length leads.now ≡ length members.now }
+    ensures { result ≡ front ∷ specs.other-leads members.now leads.now }
+{
+    let mut out = Vec::with_capacity(members.len());
+    out.push(front);
+    let mut i = 0;
+    while i < members.len() {
+        if !members[i].line {
+            out.push(leads[i]);
+        }
+        i += 1;
+    }
+    out
+}
+
+// The error of the group, with the place of its joint among all.
+#[total]
+fn named(joints: &[Joint], f: Refusal) -> Fault
+    requires { (k : _) → f.joint ≡ Some k → (m : _) × (item_at (crowded joints.now) k ≡ Some m) }
+    ensures { specs.Named joints.now f result }
+{
+    let joint = match f.joint {
+        None => None,
+        Some(k) => Some(place(joints, k)),
+    };
+    Fault { error: no_group(boundless_at(joints, joint), f.error), joint }
+}
+
+/// The main parts of all joints, whose starts are within the limits, and the number of cycles. `leads` tells when each begins.
+#[total]
+pub fn together<level l>(joints: &[Joint], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Main>), Fault>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length joints.now }
+    ensures { specs.Meets joints.now leads.now pace result }
+{
+    let own = match each_alone(joints) {
+        Ok(own) => own,
+        Err(fault) => return Err(fault),
+    };
+    if !proper(pace) {
+        return Err(Fault { error: Error::InvalidInput, joint: None });
+    }
+    let group = crowd(joints);
+    let starts = led(joints, leads);
+    let first = match second(&group) {
+        Some(first) => first,
+        None => return match meet(&inputs(&group), &starts, pace) {
+            Ok(found) => Ok((found.0, deal(joints, &own, &shared_motions(&found.1)))),
+            Err(f) => Err(named(joints, f)),
+        },
+    };
+    let r = match reference(&group, first) {
+        Ok(r) => r,
+        Err(f) => return Err(named(joints, f)),
+    };
+    let front = starts[r.n];
+    if let Some(k) = split_off(&group, &starts, &front) {
+        return Err(Fault { error: Error::Line, joint: Some(place(joints, k)) });
+    }
+    match meet(&after(r.asked, &group), &behind(front, &group, &starts), pace) {
+        Ok(found) => Ok((found.0, deal(joints, &own, &shared_motions(&woven(&group, r.c, &r.own, &found.1))))),
+        Err(f) => Err(named(joints, Refusal { error: f.error, joint: None })),
+    }
+}

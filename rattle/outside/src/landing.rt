@@ -1,0 +1,185 @@
+#![dialect(Rattle)]
+
+// The state in which the main part starts: where the way back ends, each number rounded to binary64 and moved to its limit where it
+// is past it. So the main part starts within the limits exactly.
+
+ghost { from reals.Rational.Rat use 𝟘, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌ };
+
+use motion::input::{Error, State};
+use motion::sample::{Trajectory, advance, below, initial, phase, toward};
+use ramps::input::within;
+use ramps::fixed::{F, at_most, blank, negate, set_constant, set_copy, set_decode, set_sub, set_times};
+
+const INFINITY: u64 = 9218868437227405312;
+const SIGN: u64 = 9223372036854775808;
+
+// The state (a, w, q) moved on by the whole of the phase i of a trajectory. The numbers after `r` are scratch space.
+#[total]
+fn full(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, i: u32, m: u64, r: u64, len: &mut F, acc: &mut F,
+        na: &mut F, nw: &mut F, nq: &mut F, k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F)
+    requires { (a.old.1 ≤ m) × (w.old.1 ≤ m) × (q.old.1 ≤ m) × (4296 ≤ m) × (m ≤ 1125899906842624) }
+    requires reach {
+        (a.old.2 ≤ 34) × (w.old.2 ≤ 69) × (q.old.2 ≤ 103)
+        × (a.old.3 ≤ 44 + r) × (w.old.3 ≤ 88 + 2 * r) × (q.old.3 ≤ 132 + 3 * r) × (r ≤ 6)
+    }
+    ensures { (a.new.0, w.new.0, q.new.0) ≡ specs.full (specs.phase tr.now i) (a.old.0, w.old.0, q.old.0) }
+    ensures size { (a.new.1 ≤ 16 * m) × (w.new.1 ≤ 16 * m) × (q.new.1 ≤ 16 * m) }
+    ensures reach {
+        (a.new.2 ≤ 34) × (w.new.2 ≤ 69) × (q.new.2 ≤ 103)
+        × (a.new.3 ≤ 45 + r) × (w.new.3 ≤ 90 + 2 * r) × (q.new.3 ≤ 135 + 3 * r)
+    }
+{
+    // Nobody asks for the steps here.
+    let mut work = 0;
+    let p = phase(len, acc, tr, i, t0, t1, t2, c, &mut work);
+    if !p.0 {
+        set_copy(acc, a, &mut work);
+    }
+    advance(na, nw, nq, acc, w, q, p.1, len, m, r, k, ll, c, t0, t1, t2, &mut work);
+    set_copy(a, na, &mut work);
+    set_copy(w, nw, &mut work);
+    set_copy(q, nq, &mut work);
+}
+
+/// The exact state in which the phases of a trajectory end, written into a, w and q: the acceleration, the speed times j, and the
+/// position times 6 j².
+#[total]
+pub fn reached(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory)
+    ensures { (a.new.0, w.new.0, q.new.0) ≡ specs.reached tr.now }
+    ensures size { (a.new.1 ≤ 1125899906842624) × (w.new.1 ≤ 1125899906842624) × (q.new.1 ≤ 1125899906842624) }
+    ensures reach { (a.new.2 ≤ 34) × (a.new.3 ≤ 51) × (w.new.2 ≤ 69) × (w.new.3 ≤ 102) × (q.new.2 ≤ 103) × (q.new.3 ≤ 153) }
+{
+    // Nobody asks for the steps here.
+    let mut work = 0;
+    let mut j = blank();
+    let mut len = blank();
+    let mut acc = blank();
+    let mut na = blank();
+    let mut nw = blank();
+    let mut nq = blank();
+    let mut k = blank();
+    let mut ll = blank();
+    let mut c = blank();
+    let mut t0 = blank();
+    let mut t1 = blank();
+    let mut t2 = blank();
+    set_decode(&mut j, tr.j, &mut work);
+    initial(a, w, q, tr, &j, &mut t0, &mut t1, &mut t2, &mut work);
+    full(a, w, q, tr, 0, 8192, 0, &mut len, &mut acc, &mut na, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    full(a, w, q, tr, 1, 131072, 1, &mut len, &mut acc, &mut na, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    full(a, w, q, tr, 2, 2097152, 2, &mut len, &mut acc, &mut na, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    full(a, w, q, tr, 3, 33554432, 3, &mut len, &mut acc, &mut na, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    full(a, w, q, tr, 4, 536870912, 4, &mut len, &mut acc, &mut na, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    full(a, w, q, tr, 5, 8589934592, 5, &mut len, &mut acc, &mut na, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+    full(a, w, q, tr, 6, 137438953472, 6, &mut len, &mut acc, &mut na, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2);
+}
+
+/// x, or the limit l with the sign of x if x is past it.
+#[total]
+pub fn clamp(x: u64, l: u64) -> u64
+    requires { specs.Limit l × specs.Finite x }
+    ensures { specs.Clamped x l result }
+{
+    if within(x, l) { x } else if x < SIGN { l } else { l + SIGN }
+}
+
+// The largest number of binary64 that is not above q / y. It is the word of a number in [-l, l] if q / y is in there.
+#[total]
+fn floor(q: &F, y: &F, l: u64) -> u64
+    requires { (q.now.1 ≤ 10000) × (y.now.1 ≤ 5000) × (𝟘 ≺ y.now.0) × specs.Limit l }
+    requires reach { (q.now.2 ≤ 60) × (q.now.3 ≤ 60) × (y.now.2 ≤ 60) × (y.now.3 ≤ 60) }
+    requires inside { specs.Size q.now.0 (specs.value l ⊠ y.now.0) }
+    ensures { specs.Floor q.now.0 y.now.0 l result }
+{
+    // Nobody asks for the steps here.
+    let mut work = 0;
+    let mut zero = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    set_constant(&mut zero, 0, 0, &mut work);
+    if at_most(&zero, q, &mut work) {
+        return below(q, y, 0, INFINITY, &mut s0, &mut s1, &mut work).0;
+    }
+    let mut m = blank();
+    set_sub(&mut m, &zero, q, &mut work);
+    let r = below(&m, y, 0, INFINITY, &mut s0, &mut s1, &mut work).0;
+    set_decode(&mut s0, r, &mut work);
+    set_times(&mut s1, &s0, y, &mut work);
+    if at_most(&m, &s1, &mut work) { r + SIGN } else { r + 1 + SIGN }
+}
+
+/// The speed v, or where that is past it the one nearest to v from which the acceleration a can be taken away within the speeds
+/// -l and l at the jerk j.
+#[total]
+pub fn settle(v: u64, a: u64, l: u64, j: u64) -> u64
+    requires { specs.Limit l × specs.Limit j × specs.Within v l × specs.Turnable a l j }
+    ensures { specs.Settles v a l j result }
+{
+    // Nobody asks for the steps here.
+    let mut work = 0;
+    let mut two = blank();
+    let mut speed = blank();
+    let mut room = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    set_constant(&mut s0, 2, 0, &mut work);
+    set_decode(&mut s1, j, &mut work);
+    set_times(&mut two, &s0, &s1, &mut work);
+    set_decode(&mut s0, v, &mut work);
+    set_times(&mut speed, &two, &s0, &mut work);
+    set_decode(&mut s0, l, &mut work);
+    set_times(&mut s1, &two, &s0, &mut work);
+    set_decode(&mut s0, a, &mut work);
+    set_times(&mut s2, &s0, &s0, &mut work);
+    set_sub(&mut room, &s1, &s2, &mut work);
+    if a < SIGN {
+        if at_most(&speed, &room, &mut work) { v } else { floor(&room, &two, l) }
+    } else {
+        negate(&mut speed, &mut work);
+        if at_most(&speed, &room, &mut work) {
+            v
+        } else {
+            let r = floor(&room, &two, l);
+            if r < SIGN { r + SIGN } else { r - SIGN }
+        }
+    }
+}
+
+/// Where the way back `tr` ends, each number rounded toward zero. None if one is too large for binary64.
+#[total]
+pub fn end(tr: &Trajectory) -> Option<(u64, u64, u64)>
+    requires { specs.Scale tr.now }
+    ensures { specs.Ends-at tr.now result }
+{
+    // Nobody asks for the steps here.
+    let mut work = 0;
+    let mut end_a = blank();
+    let mut end_w = blank();
+    let mut end_q = blank();
+    reached(&mut end_a, &mut end_w, &mut end_q, tr);
+    let mut j = blank();
+    let mut y = blank();
+    let mut n = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    set_decode(&mut j, tr.j, &mut work);
+    set_times(&mut s1, &j, &j, &mut work);
+    set_constant(&mut s2, 6, 0, &mut work);
+    set_times(&mut y, &s2, &s1, &mut work);
+    let p = match toward(&end_q, &y, &mut n, &mut s0, &mut s1, &mut s2, &mut work).0 {
+        Some(x) => x,
+        None => return None,
+    };
+    let v = match toward(&end_w, &j, &mut n, &mut s0, &mut s1, &mut s2, &mut work).0 {
+        Some(x) => x,
+        None => return None,
+    };
+    set_constant(&mut y, 1, 0, &mut work);
+    let a = match toward(&end_a, &y, &mut n, &mut s0, &mut s1, &mut s2, &mut work).0 {
+        Some(x) => x,
+        None => return None,
+    };
+    Some((p, v, a))
+}

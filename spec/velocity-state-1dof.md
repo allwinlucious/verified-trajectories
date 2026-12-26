@@ -3,7 +3,8 @@
 The axis moves from any start state `(v0, a0)` to any target state `(vf, af)` under `|a| ≤ a_max` and
 `|jerk| ≤ j_max`, where `a_max > 0`, `j_max > 0`, `|a0| ≤ a_max` and `|af| ≤ a_max`. There is no velocity
 limit; the problem generalizes [jerk-velocity-1dof.md](jerk-velocity-1dof.md)
-and the unconstrained optimum of [brake-1dof.md](brake-1dof.md).
+and the unconstrained optimum of [brake-1dof.md](brake-1dof.md). Its solver also answers
+[position control without a jerk limit](position-state-1dof.md#who-answers-it), the same problem one derivative lower.
 
 ## The problem
 
@@ -439,10 +440,84 @@ keeps all three as programs that the contract refuses.
 lies in `[−N, P]`. Negating both functions turns a motion within `[−N, P]` into one within `[−P, N]`, so the lower
 bound and the attained motion carry over between the two orientations with the limits swapped.
 
-### The protective stop
+## The protective stop under limits per direction
 
-**A protective stop under limits per direction does not exist yet** (issue 153): it is not specified here, and no
-program has it. It is this problem with the target `(0, 0)` and one more condition: the velocity stays within
-`[v_min, v_max]` at every instant, exactly, which the guarantees above do not say.
-[brake-1dof.md](brake-1dof.md) and its program keep one limit for both directions and are unchanged; a caller with
-limits per direction has to give it the smaller of the two.
+ROADMAP: limits per direction, the protective stop (issue 153).
+
+**The problem.** From `(v0, a0)` to rest, `v = 0` and `a = 0`, in the least time, within
+
+    v_min ≤ v(s) ≤ v_max,    a_min ≤ a(s) ≤ a_max,    |jerk| ≤ j_max,    v_min < 0 < v_max,    a_min < 0 < a_max
+
+at every instant. There is no prescribed final position. [brake-1dof.md](brake-1dof.md) is this problem for one limit of
+the velocity and one of the acceleration, each for both directions.
+
+**The choice.** There were two ways: extend the exact stop of [brake-1dof.md](brake-1dof.md), or use the solver above
+with the target `(0, 0)`. The second is chosen.
+
+- The solver above has the acceleration limits per direction already. Its motion to rest is the fastest one without any
+  velocity limit, and below it is shown that this motion never leaves the velocity limits. So no second solver and no second
+  proof of the least time is needed, only a test of the start and one more proved clause.
+- The program of brake-1dof.md rounds to nearest and tests the result in floating point. Those tests and their proofs
+  use that one number limits both directions.
+- **With equal limits nothing changes:** the program `brake` stays as it is, bit for bit, and so do the stops of the library and of
+  the control loops, which call it. The stop here takes the same least time under equal limits. Its words can differ in the last places, because it
+  rounds every phase time down. A caller with one limit for both directions keeps `brake`.
+
+**When a stop exists.** Write `w = v0 + a0 |a0| / (2 j_max)` for the velocity that is left when the acceleration has been
+brought to 0 at full jerk. A stop within the limits exists only if
+
+    a_min ≤ a0 ≤ a_max,    v_min ≤ v0 ≤ v_max    and    v_min ≤ w ≤ v_max,
+
+because no motion gets rid of `a0` with less change of velocity. If they hold, the motion below is a stop.
+
+**The fastest motion to rest keeps the velocity limits.** Here `af = 0`, so `Δv_direct = a0 |a0| / (2 j_max)` and
+`Δv − Δv_direct = −w`. Take `w ≤ 0`; the other case is the mirror image. The first jerk is positive.
+
+- While the acceleration is negative the velocity falls from `v0` to `w`, both within the limits.
+- From then on the acceleration is not negative, so the velocity rises, to its end, which is 0.
+
+So it stays between the least and the greatest of `v0`, `w` and 0. Nothing about the velocity limits is needed for the
+least time: no motion to rest is faster, whether or not it keeps them.
+
+**Rounding.** The phase times `d1 ≤ r`, `d2 ≤ h`, `d3 ≤ s` are the exact ones rounded down, and the profile
+still keeps the velocity limits **exactly, with no allowance**. For a positive first jerk:
+
+- Until `d1` the motion is the exact one. After it the area that is left under the acceleration is at most the exact one, so
+  the velocity does not pass 0.
+- If the acceleration after the first ramp is at least half the exact peak `p`, no later velocity is below the one after the first ramp.
+- Else the rounding of the first ramp is at least half the peak. That happens only next to `w = 0`, where the peak is below some
+  `2⁻⁵¹ |a0|`: there the velocity is within `8 (2⁻⁵¹ |a0|)² / j_max` of 0, up to subnormal terms. With `a0² ≤ 2 j_max (v0 − v_min)` and velocities below
+  `1e9` that is far below `1e-6`, the least size of a velocity limit.
+
+### Binary64 inputs and profile of the stop
+
+`stop_directional(v0, a0, v_min, v_max, a_min, a_max, j_max)` takes seven binary64 words and returns a profile as above:
+three durations and the sign of the first jerk.
+
+**Errors.** `ErrorInvalidInput` if a value is not finite, if `v_max`, `a_max` or `j_max` is outside `[L_LO, 1e9)`, if
+`v_min` or `a_min` is not negative or its size is outside `[L_LO, 1e9)`, or if the start does not meet the three conditions above.
+They are compared exactly, over the rationals, with no allowance. `ErrorInvalidInput` is returned exactly then.
+`ErrorTrajectoryDuration` if the least time is above `7e3 s`, as above.
+
+A velocity limit of 0, for an axis that may only move one way, is refused: every stop would have to end without any rounding error of one sign.
+
+The program reads one more kind of row and answers in the same form as for `vdir`:
+
+    id sdir v0 a0 v_min v_max a_min a_max j_max
+
+### What `stop_directional` guarantees
+
+- **All guarantees with limits per direction above,** for the target `vf = af = 0`: the least time, the exact motion behind
+  the three words, the acceleration limits with their allowances. The rule near a jump never applies, because `af = 0`: the answer is always the one for the
+  velocity change `−v0` itself.
+- **No shortened last ramp** (argued, not proved, and no clause says it): the last ramp of a stop ends at the acceleration 0,
+  and the rounding of the first ramp, at most `2⁻⁵²` of the two accelerations it crosses (below `4.5·10⁻⁷`), is smaller
+  than every limit, which is at least `10⁻⁶`. So the duration of a stop is within `2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` of the least one;
+  the contract allows the wider `2⁻⁵¹ T*` of a shortened profile.
+- **The velocity limits at every instant** (clause `speed`): for every real time `s` in each of the three phases,
+  `v_min ≤ v(s) ≤ v_max`, for the returned durations over the reals. No allowance.
+- **A refusal is true** (clause `refused`): for finite numbers and limits in their ranges, `ErrorInvalidInput` means that no real
+  motion from the start to rest keeps the limits, whatever its duration and its shape.
+
+**What a rounding at the start costs.** The conditions have no allowance, as in brake-1dof.md. A start that was computed can be past a limit by a rounding
+error, and is refused. A caller with such starts gives limits that are a little wider than the ones it plans with.

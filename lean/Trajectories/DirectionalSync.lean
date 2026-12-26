@@ -23,8 +23,7 @@ only (`Passes`, exact by `passes_iff`).
 - `motion_symmetric_iff`, `common_symmetric`, `tSync_symmetric`, `valid_symmetric`: limits that are the same in
   both directions are the special case `Limits.symmetric`, so every theorem here holds for them.
 -/
-import Trajectories.DirectionalClosed
-import Trajectories.ManyAxes
+import Trajectories.PositionJerkGeneral1D
 import Trajectories.DurationSearch
 
 namespace Trajectories.DirectionalSync
@@ -32,14 +31,6 @@ namespace Trajectories.DirectionalSync
 open Set
 open Trajectories.Durations
 open Recovery (Limits Motion Within durations)
-
-/-- The validity conditions of one joint: its state is within the limits and passes the directional condition,
-and its target passes its own. -/
-structure Valid (L : Limits) (v0 a0 vf af : ℝ) : Prop where
-  start : Within L v0 a0
-  af_mem : af ∈ Icc L.aMin L.aMax
-  vf_mem : vf ∈ Icc L.vMin L.vMax
-  target : vf - af * |af| / (2 * L.j) ∈ Icc L.vMin L.vMax
 
 variable {ι : Type*} {L : ι → Limits} {D v0 a0 vf af : ι → ℝ} {T tMin δ : ℝ}
 
@@ -160,7 +151,8 @@ theorem tSync_isLeast [Finite ι] [Nonempty ι] :
 /-- The least common duration is at least every joint's own least duration. -/
 theorem tStar_le_tSync [Finite ι] [Nonempty ι] (i : ι) :
     Recovery.tStar (L i) (D i) (v0 i) (a0 i) (vf i) (af i) ≤ tSync L D v0 a0 vf af :=
-  (h i).isLeast.2 (mem_iInter.mp (tSync_isLeast h).1 i)
+  le_common (F := fun j => durations (L j) (D j) (v0 j) (a0 j) (vf j) (af j)) (i := i)
+    (h i).isLeast (tSync_isLeast h).1
 
 /-- **The least common duration is a row of the table of one joint,** and that joint has infeasible durations
 just below it. -/
@@ -261,65 +253,5 @@ theorem tSync_perm (L : ι → Limits) (D v0 a0 vf af : ι → ℝ) (e : Equiv.P
     tSync (L ∘ e) (D ∘ e) (v0 ∘ e) (a0 ∘ e) (vf ∘ e) (af ∘ e) = tSync L D v0 a0 vf af := by
   unfold tSync
   rw [common_perm]
-
-/-! ### The same limits in both directions are a special case -/
-
-/-- Limits that are the same in both directions. -/
-def _root_.Trajectories.Recovery.Limits.symmetric (V A J : ℝ) (hV : 0 < V) (hA : 0 < A) (hJ : 0 < J) :
-    Limits :=
-  ⟨-V, V, -A, A, J, neg_lt_zero.mpr hV, hV, neg_lt_zero.mpr hA, hA, hJ⟩
-
-section Symmetric
-
-variable {d s0 c0 sf cf V A J : ℝ} {hV : 0 < V} {hA : 0 < A} {hJ : 0 < J}
-
-/-- **A motion under symmetric limits is a motion under limits per direction that agree.** -/
-theorem motion_symmetric_iff {g : ℝ → ℝ} :
-    Motion (Limits.symmetric V A J hV hA hJ) d s0 c0 sf cf T g ↔
-      PositionJerkGeneral1D.Motion d s0 c0 sf cf V A J T g :=
-  ⟨fun m => ⟨m.time_nonneg, m.displacement, m.vel_end, m.acc_start, m.acc_end,
-      fun t ht => abs_le.mpr (m.vel_bound t ht), fun t ht => abs_le.mpr (m.acc_bound t ht), m.jerk⟩,
-    fun m => ⟨m.time_nonneg, m.acc_start, m.acc_end, m.jerk_bound, fun t ht => abs_le.mp (m.acc_bound t ht),
-      fun t ht => abs_le.mp (m.vel_bound t ht), m.vel_end, m.displacement⟩⟩
-
-theorem durations_symmetric :
-    durations (Limits.symmetric V A J hV hA hJ) d s0 c0 sf cf =
-      {T | ∃ g, PositionJerkGeneral1D.Motion d s0 c0 sf cf V A J T g} :=
-  Set.ext fun _ => exists_congr fun _ => motion_symmetric_iff
-
-/-- The validity conditions of the symmetric problem are those of the problem with limits per direction. -/
-theorem valid_symmetric (h : ManyAxes.Valid s0 c0 sf cf V A J) :
-    Valid (Limits.symmetric V A J h.v_pos h.a_pos h.j_pos) s0 c0 sf cf := by
-  have e1 : Recovery.settled (Limits.symmetric V A J h.v_pos h.a_pos h.j_pos) s0 c0 =
-      PositionJerkGeneral1D.settled s0 c0 J := by
-    unfold Recovery.settled PositionJerkGeneral1D.settled Limits.symmetric
-    have := h.j_pos.ne'
-    field_simp
-  have e2 : sf - cf * |cf| / (2 * J) = PositionJerkGeneral1D.settled sf (-cf) J := by
-    unfold PositionJerkGeneral1D.settled
-    have := h.j_pos.ne'
-    rw [abs_neg]
-    field_simp
-    ring
-  exact ⟨⟨abs_le.mp h.a0_le, abs_le.mp h.v0_le, e1 ▸ abs_le.mp h.start⟩, abs_le.mp h.af_le,
-    abs_le.mp h.vf_le, show sf - cf * |cf| / (2 * J) ∈ Icc (-V) V from e2 ▸ abs_le.mp h.target⟩
-
-end Symmetric
-
-/-- **The common durations of joints with symmetric limits are those of the same joints with limits per
-direction that agree.** With `valid_symmetric`, every theorem of this file holds for them. -/
-theorem common_symmetric {n : ℕ} (D v0 a0 vf af V A J : Fin n → ℝ) (hV : ∀ i, 0 < V i)
-    (hA : ∀ i, 0 < A i) (hJ : ∀ i, 0 < J i) :
-    Common (fun i => Limits.symmetric (V i) (A i) (J i) (hV i) (hA i) (hJ i)) D v0 a0 vf af =
-      SyncGeneral.Common D v0 a0 vf af V A J :=
-  iInter_congr fun _ => durations_symmetric
-
-/-- **Their least common duration is the same number.** -/
-theorem tSync_symmetric {n : ℕ} (D v0 a0 vf af V A J : Fin n → ℝ) (hV : ∀ i, 0 < V i)
-    (hA : ∀ i, 0 < A i) (hJ : ∀ i, 0 < J i) :
-    tSync (fun i => Limits.symmetric (V i) (A i) (J i) (hV i) (hA i) (hJ i)) D v0 a0 vf af =
-      SyncGeneral.tSync D v0 a0 vf af V A J := by
-  unfold tSync SyncGeneral.tSync
-  rw [common_symmetric]
 
 end Trajectories.DirectionalSync

@@ -15,14 +15,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import stress  # noqa: E402
-from common import INVALID, TOO_LONG, compare_ramp_time, down, numbers, pjgeneral_bounds, pjgeneral_phases, up  # noqa: E402
+from common import INVALID, PROGRAM, TOO_LONG, compare_ramp_time, down, numbers, pjgeneral_bounds, pjgeneral_phases, up  # noqa: E402
 from phases import integrate  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = os.environ.get("POSITION_JERK_GENERAL", str(ROOT / "build" / "bins" / "position_jerk_general"))
 RUCKIG = str(ROOT / "build" / "stress" / "ruckig-harness")
 BINS = ROOT / "build" / "bins"
-CLOSED_FORM = ("velocity", "position", "scurve", "position_jerk", "brake")
+CLOSED_FORM = ("velocity", "position", "position_jerk", "brake")
 needs_binary = unittest.skipUnless(os.access(BINARY, os.X_OK), "no binary in build/bins")
 needs_ruckig = unittest.skipUnless(os.access(RUCKIG, os.X_OK), "no Ruckig harness in build/stress")
 
@@ -197,18 +197,16 @@ class ClosedForm(unittest.TestCase):
 
     def ask(self, program, kind, *x):
         case = (kind, [float(v) for v in x])
-        rows, lost, _ = stress.answers(BINS / program, [stress.line(program, 0, case)], 60)
+        rows, lost, _ = stress.answers(BINS / PROGRAM.get(program, program), [stress.line(program, 0, case)], 60)
         self.assertFalse(lost)
         stress.check_row(program, case, rows["0"])
         return rows["0"]
 
     def test_the_duration_of_fastest_may_be_refused_as_a_requested_one(self):
-        for program, kind, x in (("position", "position", (0.81, 0.9, 1, 0)), ("scurve", "jerk", (0, 0.245, 0.7, 2))):
-            t = float(self.ask(program, kind, *x, 0)[1])
-            self.assertEqual(self.ask(program, kind, *x, t)[0], "none")
-            limits = (x[1], x[2]) if program == "position" else (x[2], x[3])
-            amount = x[0] if program == "position" else x[1]
-            self.assertLess(compare_ramp_time(Q(t), Q(amount), *map(Q, limits)), 0)
+        x = (0.81, 0.9, 1, 0)
+        t = float(self.ask("position", "position", *x, 0)[1])
+        self.assertEqual(self.ask("position", "position", *x, t)[0], "none")
+        self.assertLess(compare_ramp_time(Q(t), *map(Q, x[:3])), 0)
         # The velocity spec (item 6) promises a profile there, and gets one.
         t = float(self.ask("velocity", "fastest", 0, 0.7, 0.3, -1, 0)[1])
         self.assertEqual(self.ask("velocity", "with_duration", 0, 0.7, 0.3, -1, t)[0], "ok")
@@ -232,13 +230,11 @@ class ClosedForm(unittest.TestCase):
             with self.subTest(program=program):
                 self.assertEqual(self.ask(program, kind, *x)[0], "ErrorTrajectoryDuration")
 
-    def test_a_tiny_distance_is_answered_with_a_profile_that_does_not_move(self):
-        """Below 2^-74 `position` returns the optimal duration with r = k = 0: the spec's tolerance of the target is
-        2^-74 there."""
-        row = self.ask("position", "position", down(2.0**-74), 1, 1, 0, 0)
-        self.assertGreater(float(row[1]), 0)
-        self.assertEqual(list(map(float, row[2:5])), [0, 0, 0])
-        self.assertGreater(float(self.ask("position", "position", up(2.0**-74), 1, 1, 0, 0)[4]), 0)
+    def test_a_tiny_distance_is_answered_with_a_profile_that_moves(self):
+        """Below 2^-74 `position` used to return the optimal duration with r = k = 0."""
+        for d in (down(2.0**-74), up(2.0**-74), 1e-300, 5e-324):
+            self.assertGreater(float(self.ask("position", "position", d, 1, 1, 0, 0)[4]), 0)
+            self.assertLess(float(self.ask("scurve", "jerk", 0, -d, 1, 1, 0)[4]), 0)
 
 
 if __name__ == "__main__":

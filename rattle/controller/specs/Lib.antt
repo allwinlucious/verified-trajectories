@@ -1,7 +1,7 @@
 -- What the online loop promises. The motion itself is stated in motion's specs: `exact tr t` is the
 -- state of the trajectory tr at the time t, over the rationals.
 from RattleGenerated.Prelude use
-    Bool, Err, Ok, Result, eqb, false, true, ℕ, ⊤, ◌+◌, ◌*◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌&&◌, ◌||◌, Lift
+    Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌+◌, ◌*◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌&&◌, ◌||◌, Lift
 from RattleFloats.Ieee use Float, binary64, eq, mul, of_bits, of_int
 from RattleIntegers.Integer use pos
 from RattleFloats.Rounds use round_rat
@@ -14,17 +14,22 @@ from reals.Rational.Rat use ℚ, nat, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼�
 from Rattle.motion.types use
     input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange,
     input-State, input-Limits, sample-Trajectory
-from Rattle.motion.specs use value, infinity, Size, At-place, a-target, v-target, p-target, ticks-of
-from Rattle.motion.specs.Raise use Always, Planned
-from Rattle.joint_modes.specs.Jerk use JerkAt
-from Rattle.motion.specs.Stop use halt, Stops, Halts
+from Rattle.motion.specs use value, infinity, At-place, a-target, v-target, p-target, ticks-of
+from Rattle.motion.specs.Raise use Always
+from Rattle.motion.specs.Stop use halt
 from Rattle.group_motion.types use group-Pace
-from Rattle.joint_modes.specs use Accelerates, Keeps-shared, Speeds, Unramped, free, stands
-from Rattle.joint_modes.specs.Clock use Ends-on, EndedAt, Room, StateAt, UnderwayAt, held, instant, on, snap, stepped
-from Rattle.joint_modes.specs.Timing use Timed, Timely, pace-of
+from Rattle.joint_modes.specs use Keeps-shared, free, stands
+from Rattle.joint_modes.specs.Clock use Ends-on, Room, held, on, stepped
+from Rattle.joint_modes.specs.Timing use Timely, pace-of
 from Rattle.joint_modes.types use
-    clock-Clock, joints-Error, motion-Motion, Own, Shared, timing-Timing, Line as NoLine, SpeedLimit,
+    clock-Clock, joints-Error, motion-Motion as Main, Own, Shared, timing-Timing, Line as NoLine, SpeedLimit,
     InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded as Endless, LimitRange as Ranged
+from Rattle.outside.specs use Out, Planned, Keeps, none, Stopped as Halted
+from Rattle.outside.types use parts-Lead, parts-Motion
+from Rattle.outside_joints.specs use BoundsOn, EndedOn, Past, StateOn, UnderwayOn, part
+from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Placed
+from Rattle.outside_joints.specs.Timing use Timed
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.controller.types use
     control-Mode, Idle, Following, Stopping, Released, control-Controller, control-Output
 
@@ -86,28 +91,31 @@ onward c s = record {
     motion = c.motion;
   }
 
--- The instant of its motion that c has commanded last: the time on its clock, or, for a motion in whole cycles, the end.
-abbrev pub reached : control-Controller → ℚ
-reached c = instant c.timing.whole c.motion c.clock c.cycle
+-- t is the instant of its motion that c has commanded last: the time on its clock, or, for a motion in whole cycles, the end.
+abbrev pub Commanded : control-Controller → ℚ → Type 0
+Commanded c t = Instant c.timing.whole c.motion c.clock c.cycle t
 
-abbrev pub ahead : control-Controller → ℚ
-ahead c = instant c.timing.whole c.motion (stepped c.cycle c.clock) c.cycle
+-- And the one that it commands next.
+abbrev pub Ahead : control-Controller → ℚ → Type 0
+Ahead c t = Instant c.timing.whole c.motion (stepped c.cycle c.clock) c.cycle t
+
+-- What the answer says of the motion m at the instant t.
+abbrev pub Says : motion-Motion → control-Output → ℚ → Type 0
+Says m out t =
+    StateOn m t (Ok out.state) × (out.finished ≡ true → EndedOn m t) × (out.finished ≡ false → UnderwayOn m t) × JerkOn m t out.jerk
 
 -- The next cycle of the motion that c holds: its state one cycle time later exactly, each value rounded toward zero, and
 -- whether the motion has ended by then. A cycle time out of range is refused: `controller` makes no such controller.
 abbrev pub Followed : control-Controller → Bool → Result (control-Output × control-Controller) input-Error → Type 0
 Followed c fresh (Ok (out, next)) =
     Paced c.cycle × Room c.cycle c.clock
-    × StateAt c.motion (ahead c) (Ok out.state)
-    × (out.finished ≡ true → EndedAt c.motion (ahead c))
-    × (out.finished ≡ false → UnderwayAt c.motion (ahead c))
+    × ((t : ℚ) × Ahead c t × Says c.motion out t)
     × (out.new_calculation ≡ fresh)
     × Told (on next.clock c.cycle) out.time
     × (next ≡ onward c out.state)
     × (on next.clock c.cycle ≡ on c.clock c.cycle ⊞ value (to_bits c.cycle)) × (Q0 ≺ value (to_bits c.cycle))
-    × JerkAt c.motion (ahead c) out.jerk
 Followed c fresh (Err InvalidInput) =
-    (¬ (Paced c.cycle)) ⊎ ((¬ (Room c.cycle c.clock)) ⊎ StateAt c.motion (ahead c) (Err InvalidInput))
+    (¬ (Paced c.cycle)) ⊎ ((¬ (Room c.cycle c.clock)) ⊎ ((t : ℚ) × Ahead c t × StateOn c.motion t (Err InvalidInput)))
 Followed c fresh (Err _) = ⊥
 
 -- An answer with the controller that is left beside it.
@@ -120,12 +128,21 @@ Left old new (Ok out) = ⊤
 Left old new (Err e) = new ≡ old
 
 -- The longest exact result of a sample, in limbs.
-abbrev pub longest-as : motion-Motion → ℕ
+abbrev pub longest-as : Main → ℕ
 longest-as (Own tr) = 259
 longest-as (Shared m) = 336
 
 abbrev pub longest-of : control-Controller → ℕ
-longest-of c = longest-as c.motion
+longest-of c = longest-as c.motion.main
+
+-- The most steps of a cycle that follows: its sample, the question for the end and the jerk. A way back adds 31,000 to each of the
+-- three (`longer` in rattle/outside_joints/specs/Clock.antt).
+abbrev pub steps-as : Main → ℕ
+steps-as (Own tr) = 1168340
+steps-as (Shared m) = 2675235
+
+abbrev pub steps-of : control-Controller → ℕ
+steps-of c = cond (eqb c.motion.lead.kind 0) (steps-as c.motion.main) (steps-as c.motion.main + 93000)
 
 -- The same for the controller that `update` leaves. An error leaves it as it was.
 abbrev pub Stepped : control-Controller → control-Controller → Bool → control-Controller → Result control-Output input-Error → Type 0
@@ -156,9 +173,13 @@ plain Ranged = LimitRange
 abbrev pub simply : input-Input → group-Pace → Bool
 simply i pace = free pace || stands i
 
+-- The motion of `plan` or of the stop, as the loop holds it.
+abbrev pub joined : parts-Motion → motion-Motion
+joined m = record { main = Own m.main; lead = m.lead }
+
 abbrev pub Asked : input-Input → group-Pace → Result motion-Motion input-Error → Type 1
 Asked i pace (Ok m) =
-    ◌⊎◌ {1, 1} ((simply i pace ≡ true) × ((tr : sample-Trajectory) × Planned i (Ok tr) × (m ≡ Own tr)))
+    ◌⊎◌ {1, 1} ((simply i pace ≡ true) × ((x : parts-Motion) × Planned i (Ok x) × (m ≡ joined x)))
         ((simply i pace ≡ false) × Timed i pace (Ok m))
 Asked i pace (Err e) =
     ◌⊎◌ {1, 1} ((simply i pace ≡ true) × Planned i (Err e))
@@ -185,10 +206,15 @@ Updated old i w new r = UpdatedAs (follows old i w) old i w new r
 
 -- ---- What holds between the calls.
 
--- What a motion keeps for its request: `Always` in motion's specs, and for one of a given duration `Keeps-shared` in joint_modes'.
+-- What a motion keeps for its request: the main part keeps to the limits and ends on the target, `Always` in motion's specs, and for one
+-- of a given duration `Keeps-shared` in joint_modes'. Before it, on the way back, the acceleration is between its ends, and the speed as
+-- `Keeps` in the specs of outside says.
+abbrev pub Holds-main : input-Input → Main → Type 0
+Holds-main i (Own tr) = Always i tr
+Holds-main i (Shared m) = Keeps-shared i m
+
 abbrev pub Holds-motion : input-Input → motion-Motion → Type 0
-Holds-motion i (Own tr) = Always i tr
-Holds-motion i (Shared m) = Keeps-shared i m
+Holds-motion i m = Holds-main i m.main × ((tr : sample-Trajectory) → Keeps (Ok (part tr m.lead)))
 
 abbrev pub Holds : input-Input → Result motion-Motion input-Error → Type 0
 Holds i (Ok m) = Holds-motion i m
@@ -200,23 +226,22 @@ SoundAt Following c = Holds-motion c.expected c.motion
 SoundAt Stopping c = Holds-motion c.expected c.motion
 SoundAt Released c = Holds-motion c.expected c.motion
 
--- The motion held keeps to the limits of the expected input and ends on its target.
+-- The motion held is sound: `Holds-motion` for the expected input.
 -- `controller` makes such a controller, and every call keeps it so.
 abbrev pub Sound : control-Controller → Type 0
 Sound c = Paced c.cycle × SoundAt c.mode c
 
 -- The commanded state keeps to every bound that the motion held keeps to.
 abbrev pub Bounded : control-Controller → Result control-Output input-Error → Type 0
-Bounded c (Ok out) =
-    ((A : ℚ) → Accelerates c.motion A → Size (value (to_bits out.state.a)) A)
-    × ((V : ℚ) → Speeds c.motion V → Unramped c.motion (reached c) → Size (value (to_bits out.state.v)) V)
+Bounded c (Ok out) = (t : ℚ) → Commanded c t → (Q0 ≺ t) × BoundsOn c.motion t (Ok out.state)
 Bounded c (Err e) = ⊤
 
 -- A finished motion commands its target: the target acceleration; with none, the target velocity;
--- and at rest, in position control, the target position.
+-- and at rest, in position control, the target position. The one cycle left out is one that hits the very start of the main part after a
+-- way back.
 abbrev pub Arrives : control-Controller → Result control-Output input-Error → Type 0
 Arrives c (Ok out) =
-    out.finished ≡ true
+    out.finished ≡ true → ((t : ℚ) → Commanded c t → Past c.motion.lead t)
     → (value (to_bits out.state.a) ≡ a-target c.expected)
       × (a-target c.expected ≡ Q0
          → (value (to_bits out.state.v) ≡ v-target c.expected)
@@ -230,7 +255,7 @@ Kept (Ok (out, next)) = Bounded next (Ok out)
 Kept (Err e) = ⊤
 
 abbrev pub Ending : control-Controller → Result (control-Output × control-Controller) input-Error → Type 0
-Ending c (Ok (out, next)) = Ends-on c.expected c.motion → Arrives next (Ok out)
+Ending c (Ok (out, next)) = Ends-on c.expected c.motion.main → Arrives next (Ok out)
 Ending c (Err e) = ⊤
 
 -- ---- The other calls.
@@ -243,9 +268,12 @@ unused cycle = record {
     expected = halt (record { p = of_bits binary64 0; v = of_bits binary64 0; a = of_bits binary64 0; })
         (record { v_max = of_bits binary64 4607182418800017408; a_max = of_bits binary64 4607182418800017408;
                   j_max = of_bits binary64 4607182418800017408; });
-    motion = Own (record {
-        row = 0; flip = 0; p0 = 0; v0 = 0; a0 = 0; pf = 0; vf = 0; af = 0; j = 0; lim = 0; w0 = 0; w1 = 0; w2 = 0; w3 = 0; w4 = 0;
-      });
+    motion = record {
+        main = Own (record {
+            row = 0; flip = 0; p0 = 0; v0 = 0; a0 = 0; pf = 0; vf = 0; af = 0; j = 0; lim = 0; w0 = 0; w1 = 0; w2 = 0; w3 = 0; w4 = 0;
+          });
+        lead = none;
+      };
   }
 
 abbrev pub Built : Float → Result control-Controller input-Error → Type 0
@@ -253,22 +281,25 @@ Built cycle (Ok c) = Paced cycle × (c ≡ unused cycle)
 Built cycle (Err InvalidInput) = ¬ (Paced cycle)
 Built cycle (Err _) = ⊥
 
--- The controller that has just planned the stop tr.
-abbrev pub stopping : control-Controller → input-Limits → sample-Trajectory → control-Controller
-stopping c l tr = record {
+-- The controller that has just planned the stop m.
+abbrev pub stopping : control-Controller → input-Limits → parts-Motion → control-Controller
+stopping c l m = record {
     cycle = c.cycle; clock = record { count = 0; passed = 0; }; mode = Stopping; timing = c.timing; expected = halt c.expected.current l;
-    motion = Own tr;
+    motion = joined m;
   }
 
 -- A stop from the last commanded state. Without one, or on an error, nothing changes.
 abbrev pub Stopped : control-Controller → input-Limits → control-Controller → Result ⊤ input-Error → Type 1
 Stopped old l new (Ok _) =
     (old.mode ≢ Idle)
-    × ((tr : sample-Trajectory) × Stops old.expected.current l (Ok tr) × Halts old.expected.current l (Ok tr)
-       × (new ≡ stopping old l tr))
+    × ((m : parts-Motion) × Halted old.expected.current l (Ok m) × (new ≡ stopping old l m))
 Stopped old l new (Err e) =
     (new ≡ old) × ◌⊎◌ {0, 1} ((old.mode ≡ Idle) × (e ≡ InvalidInput))
-        ((old.mode ≢ Idle) × Stops old.expected.current l (Err e))
+        ((old.mode ≢ Idle) × Halted old.expected.current l (Err e))
+
+-- The last commanded state is not outside these limits. Then the contract admits one stop, also where the limits are refused.
+abbrev pub Straight : control-Controller → input-Limits → Type 0
+Straight c l = ¬ (Out (halt c.expected.current l))
 
 abbrev pub release-mode : control-Mode → control-Mode
 release-mode Idle = Idle
@@ -337,10 +368,7 @@ elapsed c (suc n) = elapsed c n ⊞ value (to_bits (c (suc n)).cycle)
 
 -- The answer at the time t of the motion m, which was planned in whole cycles or not.
 abbrev pub Answers : motion-Motion → Bool → ℚ → Bool → control-Output → Type 0
-Answers m whole t fresh out =
-    StateAt m (snap whole m t) (Ok out.state)
-    × (out.finished ≡ true → EndedAt m (snap whole m t)) × (out.finished ≡ false → UnderwayAt m (snap whole m t))
-    × (out.new_calculation ≡ fresh) × JerkAt m (snap whole m t) out.jerk
+Answers m whole t fresh out = ((s : ℚ) × Placed whole m t s × Says m out s) × (out.new_calculation ≡ fresh)
 
 abbrev pub is-first : ℕ → Bool
 is-first zero = true

@@ -29,7 +29,7 @@ import cases
 import check
 import check_multi_axis as multi
 import range_test as rt
-from common import (INVALID, KINDS, T_HI, WIDTHS, brake_error, down, numbers, pjgeneral_phases, position_error,
+from common import (INVALID, KINDS, T_HI, WIDTHS, brake_error, down, general_case, numbers, pjgeneral_phases, position_error,
                     position_jerk_error, position_jerk_general_error, position_jerk_state_error,
                     position_state_error, require, scurve_error, up, velocity_error, velocity_state_error)
 
@@ -38,11 +38,12 @@ cases.jerk_profile_cases = functools.cache(cases.jerk_profile_cases)  # the same
 PROGRAMS = ("velocity", *KINDS, "multi_axis")
 ERROR = {"position": position_error, "scurve": scurve_error, "position_jerk": position_jerk_error,
          "brake": brake_error, "velocity_state": velocity_state_error, "position_state": position_state_error,
-         "position_jerk_state": position_jerk_state_error, "position_jerk_general": position_jerk_general_error}
+         "position_jerk_state": position_jerk_state_error,
+         "position_jerk_general": position_jerk_general_error}
 RESULT = {"position": check.position_result, "scurve": check.scurve_result,
           "position_jerk": check.position_jerk_result, "brake": check.brake_result,
           "velocity_state": check.velocity_state_result, "position_state": check.position_state_result,
-          "position_jerk_state": check.position_jerk_state_result,
+          "position_jerk_state": lambda x, *answer: check.position_jerk_general_result(general_case(x), *answer),
           "position_jerk_general": check.position_jerk_general_result}
 
 
@@ -120,7 +121,7 @@ def fixed(program, x):
     """The columns that a program wants to be zero."""
     if program == "position":
         x[3] = 0.0
-    if program == "position_jerk":
+    if program in ("position_jerk", "scurve"):
         x[4] = 0.0
     return x
 
@@ -160,6 +161,8 @@ def line(program, i, case):
     kind, x = case
     if program == "multi_axis":
         return f"{i} {kind} {len(x)} " + " ".join(repr(v) for axis in x for v in axis)
+    if program == "position_jerk_state":
+        kind, x = "pjgeneral", general_case(x)
     return f"{i} {kind} " + " ".join(map(repr, x))
 
 
@@ -231,7 +234,7 @@ def duration(program, case, tokens):
     if program in ("velocity_state", "position_state"):
         return sum(f[:3])
     if program == "position_jerk_state":
-        return 2*f[0] + f[1] + f[2] + 2*f[3] + f[4]
+        return sum(t for t, _ in pjgeneral_phases(general_case(case[1]), f))
     if program == "position_jerk_general":
         return sum(t for t, _ in pjgeneral_phases(tuple(case[1]), f))
     g = [Q(x) for x in tokens[2:]]

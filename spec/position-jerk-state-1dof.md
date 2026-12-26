@@ -8,6 +8,33 @@ velocity `v` and acceleration `a` on `[0, T]`, with `v = v0 + ∫₀ᵗ a` and
 `|v(t)| ≤ V`, `|a(t)| ≤ A` and `|a(s) − a(t)| ≤ J |s − t|`. The integral
 definition includes the zero-duration motion when the two states coincide.
 
+## Who answers it
+
+Since 2026-12-26 [`position_jerk_general`](position-jerk-general-1dof.md) answers this problem, as its case `a0 = af = 0`. Until then it had a solver of its
+own, the crate `position_jerk_state`, whose last version is at commit
+[39a607e7](https://github.com/allwinlucious/verified-trajectories/tree/39a607e7/rattle/position_jerk_state). The reason: the general solver is faster on
+the same inputs, 3.7 µs a call against 7.8 (20,046 generated cases, end to end on one x86-64 machine), and a second solver is a second program,
+contract and proof to keep. What changes, for the limits that the solver is given:
+
+| | `position_jerk_state` | `position_jerk_general` |
+|---|---|---|
+| time | `T*` within `2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | `T*` within `2⁻⁵² T* + 2⁻¹⁰⁷⁴ / j_max` |
+| `|a|` at most | `(1 + 2⁻⁵¹) a_max` | `a_max` |
+| `|v|` at most | `(1 + 2⁻⁵¹) v_max` | `(1 + 2⁻⁴³) v_max` |
+| final velocity off by at most | `2⁻⁴⁹ v_max`, plus underflow | `2⁻⁴³ v_max` |
+| final position off by at most | `2⁻⁴⁹ v_max T`, plus underflow | `2⁻⁴³ v_max T`, plus underflow |
+| refused as longer than `7000 s` | exactly if `T* > 7000 s`, or for some moves within `1.6e-12 s` below; next to a jump of `T*` a shorter answer may come instead | exactly if `T* > 7000 s`; next to a jump of `T*` a shorter answer may come instead |
+| next to a jump of `T*` | may end where the direct ramp does | may end where [one of five motions](position-jerk-general-1dof.md#near-a-jump-of-t) does, the direct ramp among them |
+
+The library's `plan` gives the solver the caller's limits, or raised ones: `v_max` for a start that is past it by at most a relative `10⁻¹²`, and all three by at most a
+relative `2⁻⁴²` against a detour ([the rule](library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding)). The bounds above then hold for the raised limits, so `|a| ≤ a_max` holds for the caller's own limit only
+where nothing was raised.
+
+`2⁻⁴³` of the speed limit times the duration is `1.1e-13` of it: 0.1 pm for a second at 1 m/s. The general solver also bounds its errors by the
+speeds of the motion itself, not only by the limit.
+
+This page keeps the mathematics of the problem, which Lean proves and other specs use, and the profile and bounds of the former binary.
+
 ## Velocity ramps and displacement envelopes
 
 The fastest zero-boundary-acceleration ramp over a velocity difference `w ≥ 0`
@@ -124,251 +151,22 @@ and the finite-jerk optima tend to `5`, as their trough ramps converge.
 
 [The Lean proof](../lean/Trajectories/PositionJerkState1D.lean) establishes
 `exists_motion` and `fastest_isLeast` over all admissible accelerations.
-It takes the least root on the **closed** peak interval, so the direct ramp
+It specializes the [general least-time theorem](../lean/Trajectories/PositionJerkGeneral1D.lean)
+to zero endpoint accelerations. `tStar_zero_accel` identifies that time with the formula here.
+The formula takes the least root on the **closed** peak interval, so the direct ramp
 and a zero-length cruise at the speed limit are included. If there is no
 root it uses the cruise formula. The lower bound uses `F(M)` and continuity:
 any feasible time below `R(V)` brackets a root with `R(m) ≤ T`. The full
 duration characterization above uses the additional interpolation argument.
 
-## Binary64 inputs and profile
+## Inputs, profile and bounds in binary64
 
-All six inputs are finite binary64 numbers. The displacement `D = pf − p0` is
-finite with no separate cap (subnormals included), all three limits
-`v_max, a_max, j_max` lie in `[L_LO, 1e9)` with `L_LO = 1e-6` (upper endpoint
-exclusive), and `|v0|, |vf| ≤ v_max`. `L_LO` is kept because the proof needs
-the limits bounded away from zero: `Bridge` uses the lower bound for the
-ramp-rate bounds (`α_floor`, `ramp_time`), the exact dyadic operations, and
-the rounding allowances. The old `|D| ≤ 2000`, upper limit `1e6`, and duration
-cap `1e13` are replaced. Subnormal differences of adjacent velocities and
-displacements are allowed. The side of the direct-ramp jump (`D` against `D₀`)
-and of every ramp-regime boundary is decided on the exact binary64 values,
-never on rounded quotients; the side of the jump has [a tolerance](#near-a-jump-of-t).
+They are those of [position-jerk-general-1dof.md](position-jerk-general-1dof.md) with `a0 = af = 0`. The profile, the bounds and the algorithm of the former
+solver are in [this page at commit 39a607e7](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/spec/position-jerk-state-1dof.md#binary64-inputs-and-profile).
 
-**Errors.** Non-finite values, a limit outside `[L_LO, 1e9)`, or
-`|v0| > v_max` or `|vf| > v_max` are `ErrorInvalidInput`. An input whose least
-trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`, except [near a jump](#near-a-jump-of-t). A successful
-move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
+## Real motions in AnTT
 
-**Range and bound status.** The `position_jerk_state` binary implements this range, these errors and the bounds
-below, and the proof covers them ([notes](../rattle/position_jerk_state/NOTES.md), 2026-12-23). The bounds are
-relative/ulp-floored (write `u = 2⁻⁵³`): acceleration and velocity at most `(1 + 2⁻⁵¹) a_max` and
-`(1 + 2⁻⁵¹) v_max` (`2⁻⁵¹ = 4u`), final velocity error at most `8·2⁻⁵²·v_max + 1e7·2⁻¹⁰⁷⁴·max(1, v_max)`, and final
-position error at most `8·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`, with `T` the returned total duration. They follow
-`docs/wide-limit-bounds.md` and the owner's relative-allowance and limit-scaled-underflow decisions, and replace the
-earlier `1 + 1e-12` allowances, the fixed `2e-9` velocity bound and the position bound `1e-9 + 1e-14·v_max·T`.
-Outputs whose phases sum to more than `T_HI` are refused even when the least duration is a little under it: the
-phases are rounded one by one, so a move within the duration bound of `7e3 s` (about `1.6e-12 s` below) may be
-`ErrorTrajectoryDuration`. This happens: `pjstate 2437862780.7531767 0 0 677184.1057647713 201.1836321345132
-5.91716565101509` has `T*` `6.9e-13 s` below the cap and is refused, because a hold computed from a rise that was
-rounded down can be longer than the exact one. The clause **Rounded** below keeps the refusals to these cases.
-
-`fastest(D, v0, vf, v_max, a_max, j_max)` returns five durations
-`(r1, h1, c, r2, h2)` and a signed jerk `k = ±j_max` (zero only for the zero
-profile). Apply the seven phases with durations
-`r1, h1, r1, c, r2, h2, r2` and jerks `k, 0, −k, 0, −k, 0, k`, starting from
-`(0, v0, 0)`. The first three phases are the S-curve ramp from `v0` to the
-peak velocity, `c` cruises there, and the last three ramp down to `vf`.
-A zero duration has no effect. In a phase of jerk `u` and length `s`,
-`a′ = a + u s`, `v′ = v + (a + a′) s/2` and
-`p′ = p + v s + a s²/2 + u s³/6` over the reals. The total time is
-`T = 2r1 + h1 + c + 2r2 + h2`. Set `T_HI = 7e3`; outputs with `T > T_HI` are
-rejected with `ErrorTrajectoryDuration`.
-
-The program reads whitespace-separated rows, skipping blank and comment
-(`#`) lines, and writes one row per case with round-trippable binary64 fields:
-
-    id pjstate D v0 vf v_max a_max j_max
-    id ok r1 h1 c r2 h2 k p_end v_end a_end
-
-The last three fields are diagnostics. Replay all seven phases in binary64
-with separate operations per phase: `next_a = a + u*d`,
-`next_v = v + (a + next_a)*(d*0.5)` and
-`next_p = p + (v + next_v)*(d*0.5)`, in that order. The position diagnostic
-`p_end` uses trapezoidal integration even on phases with quadratic velocity.
-The guarantees below refer to `p(T), v(T), a(T)` obtained by exact real
-propagation of the returned phases. Parsing, printing and the diagnostics
-are outside the solver contract.
-
-## Binary64 guarantees
-
-**Safe.** `fastest` is `#[total]` and terminates without panicking for all
-input words. Callers can invoke it without proving `Inputs`. Its postcondition
-guarantees both phases when `Inputs` holds. The solver
-uses exact comparisons on the binary64 values (decoded as dyadic rationals)
-to select every duration. Only a [nearby answer](#near-a-jump-of-t) is checked at run time.
-
-The safety proof requires finite fields, nonnegative durations and total time
-`T ≤ T_HI`, with `T = 0` when `D = 0` and `v0 = vf`. At every instant
-`|jerk| ≤ j_max` (the jerk is `0` or `±j_max`),
-`|a| ≤ (1 + 2⁻⁵¹) a_max` and `|v| ≤ (1 + 2⁻⁵¹) v_max`; the peaks bound every
-phase because acceleration is linear and velocity monotone inside each ramp
-(the old `1 + 1e-12` allowances were loose proof slack; the relative
-`2⁻⁵¹ = 4u` allowance covers the up to `2.9u` overshoot from separately
-rounded ramp times). Exact integration of the returned phases gives
-
-- `a(T) = 0`
-- `|v(T) − vf| ≤ 8·2⁻⁵² · v_max + 1e7 · 2⁻¹⁰⁷⁴ · max(1, v_max)`
-- `|p(T) − D| ≤ 8·2⁻⁵² · v_max · T + 8 · 2⁻¹⁰⁷⁴ · max(1, v_max)`.
-
-These bounds are independent of unused acceleration capacity. For example,
-`pjstate 0.5 0 0.015625 1 1e6 0.0000152587890625` takes 64 seconds. The
-direct ramp reaches both targets exactly. Staying at rest for the same
-time violates both bounds, even with the large acceleration limit.
-
-**Arrives.** The two bounds above scale with `v_max`, so by themselves they allow a wrong answer to a small move. For
-`pjstate 4.76837158203125e-7 0 0 536870912 1 1.9073486328125e-6`, whose `T*` is 2 s, standing still for 2 s misses the
-target by all of `D`, and the position bound allows four times that. The contract therefore also bounds the errors by
-the move itself. With `s = max(|v0|, |vf|, |v_peak|)`, where `v_peak = v0 + k r1 (r1 + h1)` is the peak of the returned
-profile,
-
-- `|v(T) − vf| ≤ 8·2⁻⁵² · s + 2⁻¹⁰⁰⁰`
-- `|p(T) − D| ≤ 8·2⁻⁵² · s · T + 2⁻¹⁰⁰⁰`.
-
-From rest to rest, standing still has `s = 0`, so it is refused for every `|D| > 2⁻¹⁰⁰⁰`, whatever the limits.
-
-**Rounded.** The contract also promises the answer word by word: the five durations are the words that the algorithm
-below names for the exact optimal peak, and `ErrorTrajectoryDuration` means that `T* > 7e3 s`, or that exactly these
-words sum to more than `7e3 s`. For one sign this leaves nothing open: two profiles that meet it are the same words. Only a
-move that is exactly the direct ramp can be written with either sign, as the first or as the second ramp; the holds of these
-two may then differ, by at most `2⁻⁵⁰` of the rise.
-The reason is the refusal. A bound on the duration alone lets a program refuse every move with `T*` within `1.6e-12 s`
-of the cap, also `pjstate 7000 1 1 1 1 1`, which takes exactly 7000 s and has an exact answer.
-
-**Position limitation.** The scaled allowance can exceed
-the requested displacement. The old example
-`pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` had diagnostic `p_end = 1`,
-exact replay `p(T) ≈ −180.00755269654547`, and allowance about 40,000 from
-`T ≈ 4·10¹²`; under the new duration cap it is rejected with
-`ErrorTrajectoryDuration` because `T > 7e3`. At the new extreme
-`v_max = 1e9`, `T = 7e3`, the new relative allowance
-`8·2⁻⁵² · v_max · T` is about `0.0124 m` (the range test below used at most `0.56` of the position allowance);
-the velocity allowance `8·2⁻⁵²·v_max ≈ 1.78e-6` replaces the fixed `2e-9`
-that is only `0.0168` binary64 ulp at `v = 1e9`. `docs/wide-limit-bounds.md`
-gives the evidence and proof changes.
-
-The optimality proof compares `T` with the same attained real minimum `T*` as
-`PositionJerkState1D.fastest_isLeast`. The required bound is
-`|T − T*| ≤ ε·T* + η`, where `ε = 2⁻⁵²` and `η = 4·2⁻¹⁰⁷⁴`. It holds for the exact `D`, or
-[near a jump](#near-a-jump-of-t) for a displacement a rounding error away.
-
-Neither constant can be lowered this way:
-
-- `D = 3 + 2⁻⁵¹`, `v0 = vf = v_max = 3`, `a_max = j_max = 1` has a relative
-  error above `2⁻⁵³`;
-- `D = 2⁻¹⁰⁷⁴`, `v0 = vf = 0.2501`, `v_max = a_max = j_max = 1` has an error
-  above `ε·T* + 3·2⁻¹⁰⁷⁴`.
-
-The ulp report divides the absolute time error by the spacing at `T*`
-rounded to binary64. For `pjstate 1.9999999999999998 0 0 2 1 1`, `T*`
-rounds up to 4, where the spacing doubles. The returned time is the
-predecessor of 4, so the report gives about 0.33333333 ulp.
-
-### Near a jump of `T*`
-
-`T*` jumps where `D` crosses the direct ramp's displacement `D₀` and both velocities are strictly on the same side of 0. A target
-computed in binary64 often lies a rounding error on the far side of the jump. The least motion for exactly that
-target is then a long detour, although a short motion ends a rounding error away. So there, and only there, a
-rounding error of the target is allowed. No other bound changes (owner's decision, 2026-12-24).
-
-Write `T*(D)` for the least time at `D`. A returned profile of duration `T` satisfies one of:
-
-1. **Exact:** `T*(D) ≤ 7e3` and `T` is accurate as above to `T*(D)`.
-2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for the one `e` below, where all of these hold:
-   - **Jump.** `v0` and `vf` are both positive and `D < D₀`, or both negative and `D₀ < D`.
-   - **Only the direct ramp.** `e` is the displacement of the direct ramp itself: where that is no binary64 number, the next one on the side away
-     from `D`. No other number is ever allowed.
-   - **Height.** The least time really jumps there: for the next binary64 number on the side of `D`, every motion takes at least `(1 + 2⁻¹⁰) T`.
-   - **Rounding.** `|e − D| ≤ 2⁻⁴⁹ (|p0| + |pf|)` and `|e − D| ≤ 2⁻¹⁰ |D|`. For a displacement alone, not a difference of two positions, `|p0| + |pf|` is `|D|`.
-     Neither a limit nor a duration is in this bound.
-   - **End.** `|e − D|` is at most the end tolerance above, and the profile ends within that tolerance of `D`, not only of `e`.
-   - **Gain.** Every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
-
-Everywhere else `e = D`. In particular no other target is ever allowed when `v0` or `vf` is 0 or
-they have opposite signs, such as from rest to rest. For `v0 = vf` and a tiny step against their direction, where the short
-motion takes almost no time, the exact answer, the long way round, always stays: the direct ramp is no motion at all, so `e` would be 0.
-
-`T` is never above the least time for `D` by more than the accuracy in 1. `ErrorTrajectoryDuration` still implies
-`T*(D) > 7e3`, up to the rounding of the phases above, but such an input can also get a nearby answer of at most `7e3 s`.
-
-**Why each condition is there.** The first version of this section, of the same day, asked only for **End** and **Gain**. The end tolerance
-grows with the limit, so for a small move under a large limit it is larger than the whole move, and a motion the wrong way, one that
-stops half-way and no motion at all met that contract. The second version asked for **Jump** and for `e` anywhere on the near side, within
-`2⁻⁵⁰` of the move's size with `|p0| + |pf|` in it. A second review showed that this still admits wrong answers, for two reasons:
-
-- With end speeds of `1e-100` the least time jumps by some `1e-94 s`. That is a jump, but the gain of `2⁻¹⁰` came from the
-  ordinary slope of `T*`. **Height** now asks the jump itself to be that high, and with **Only the direct ramp** nothing but the jump can give the gain.
-- Between two positions near `2³¹` that differ by one step, `2⁻²²`, a rounding error of the positions is larger than the move. The second part of **Rounding** now
-  keeps `e` within a thousandth of `D`.
-
-**What a move of a few steps can still do.** By the second part of **Rounding** `e` has the sign of `D` and nearly its length, so a nearby answer never goes the
-wrong way, stops half-way or goes twice as far. It never takes no time either: that needs `e = 0`, which **Rounding** allows only for `D = 0`, and then `D` is not past `e`. A move of fewer than `2¹⁰` steps of the larger end can only be answered for an `e` that is less than one step away.
-
-**Why `|p0| + |pf|` is needed.** A difference of two large positions is itself rounded. Example ([velocity control](velocity-state-1dof.md)): `v0 = 1`, `vf = 1.015`, `a0 = 0.1`, `af = 0.2`, `a_max = 100`,
-`j_max = 1`. The direct ramp changes the velocity by 0.015, but `1 + 0.015` is rounded down by `9.8e-17`. That is 29 times `2⁻⁵² · 0.015`, so no bound
-relative to the change alone covers it, and the exact answer is a detour. The same change from `v0 = 0` gets that detour.
-
-[`tests/attacks/`](../tests/attacks/) keeps the wrong programs of both reviews. For any input, not only the examples, a proof there says that an answer which
-saves `2⁻¹⁰` of the time is refused when the direct ramp ends further from `D` than `2⁻¹⁰ |D|`.
-
-The solver tries `e` where a floating-point estimate places the input next to a jump, and decides
-everything else by exact comparisons. That it finds every nearby answer is tested, not proved.
-
-**The answer word by word, near a jump.** **Arrives** and **Rounded** hold for one number `e`: `D` itself, or a nearby `e` as in 2.
-So a nearby answer is fixed word by word too: as the answer for its `e`. Claimed for `D` alone they would be false
-here. They are therefore one clause, so that the same `e` serves both, and with `e = D` it says what they said before
-the tolerance. A refusal is always one for `D` itself.
-
-## Algorithm
-
-The solver bisects over binary64 words and decides each probe exactly.
-It rounds the rises and cruise down, then computes each hold using the
-already rounded rise. The peak velocity is never rounded. Rounding it first and then
-rounding the durations computed from it compounds two errors in each ramp,
-and near a ramp-regime boundary the second is a square root of the first.
-
-In the orientation `D ≥ D₀` let `m*` be the optimal peak. There are three
-cases: the direct ramp (`D = D₀`, `m* = max(v0, vf)`), a cruise
-(`D ≥ B(V)`, `m* = V`), and otherwise the root of `B(m) = D`. A trial peak
-`m` is at most `m*` exactly when `m ≤ cap`, or, in the root case only, when
-`B(m) ≤ D`; `cap` is `V` for a cruise and `max(v0, vf)` otherwise. For each
-end velocity `vᵢ`:
-
-- `full` is the last word with `j_max · full ≤ a_max`;
-- `r` is the last word up to `full` whose peak `vᵢ + j_max r²` is at most `m*`;
-- `h` is, when `r = full`, the last word whose peak `vᵢ + j_max r (r + h)`
-  is at most `m*`, and `0` otherwise.
-
-`c` is the last word with `B(V) ≤ D − V c` in the cruise case and `0`
-otherwise. At the saturation boundary the rounded rise can leave room
-for a positive hold even when the real optimum has none. For
-`pjstate 1 0 0 1 3 9` both exact rises are `1/3` and both exact holds
-are zero. With `r = 0.33333333333333331`, each hold is
-`3.7007434154171883e-17`. The time bound applies to the sum of the phases.
-
-One rule is added for the velocity limit. Each rise is rounded down on its own, so the first ramp can fall further
-short of the peak than the second, and the end of a move to `vf = −V` can pass below `−(1 + 2⁻⁵¹) V`. For
-`pjstate 1 -0.9999999999999999 -1 1 10 1.9999999999999991` the durations above end `7u` beyond `V`, more than the
-`4u` allowed. So when `vf < −V/2` the solver computes exactly the velocity the rounded ramps end at, and if it is
-below the floor it takes as the first hold the last word `h` whose peak `v0 + j_max r (r + h)` is at most `m*`, also
-when `r` is below `full` (and at least `2⁻¹⁰⁰⁰ s`). The added time is within the duration bound.
-
-The duration cap is decided before the search, exactly: when `(4jV + 2A²)/(AJ) + |D|/V ≤ 6999` the move is shorter
-than the cap with no further test; otherwise by the direct ramp's duration, by the lag of the cruising profile's ramps
-behind `V`, or by the displacement of the peak whose two ramps last `7e3 s`. The rounded phases are then summed.
-
-Why the bound holds. Write `w = m* − vᵢ`, and `σ, κ` for the exact jerk and
-hold durations of that ramp, so `w = j σ (σ + κ)`. When the ramp saturates,
-`r` and `σ` differ by less than one unit of `r`, and the identity
-`j r (r + h) ≤ j σ (σ + κ)` turns that into `|2r + h − (2σ + κ)| ≤ ε (2σ + κ)`
-plus at most one smallest step for `h`. Otherwise `2r` is short of `2σ` by at
-most `ε·2σ` and two smallest steps. In the cruise case `w` is a difference of
-two binary64 numbers, so it is zero or at least `2⁻¹⁰⁷⁴`, which makes `σ` a
-normal number: the ramps then cost at most one step each and `c` one more.
-Either way the absolute term is at most four steps.
-
-### Real motions in AnTT
-
-[`Moves`](../rattle/position_jerk_state/specs/Motion.antt) fixes the signed
+[`Moves`](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/specs/Motion.antt) fixes the signed
 displacement `d` and both endpoint velocities. On every subinterval
 `[x, y]` it imposes the acceleration and Lipschitz bounds and relates
 acceleration `f` to velocity `u` and position `p` by affine comparison:
@@ -389,8 +187,10 @@ changing time.
 
 ## Checked by tests
 
-[`tests/range_test.py`](../tests/range_test.py) (`range position_jerk_state`) runs the built binary on 58,711 cases at
-the edges of the range and across it and judges every answer against this spec with exact fractions: no failures.
+[`tests/range_test.py`](../tests/range_test.py) (`range position_jerk_general` and `edges position_jerk_general`) runs the built binary
+of [the general solver](position-jerk-general-1dof.md) on moves without end accelerations too, at the edges of the range and
+across it, and judges every answer against that spec with exact fractions: no failures in 27,916 such cases.
+[`tests/stress_states.py`](../tests/stress_states.py) (`aimed position_jerk_state`) puts targets next to every change of shape.
 
 [`tests/check.py`](../tests/check.py) (`selftest position_jerk_state`) compares `D` with `D₀` exactly on the
 binary64 inputs, then evaluates the ramp equations and bisects the crossing

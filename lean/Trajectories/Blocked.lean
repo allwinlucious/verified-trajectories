@@ -256,14 +256,14 @@ private lemma as_ramps (ha : 0 < A) (hv : Safe v a V A) (hw : Safe w (-f) V A)
   have r2 : ramp A (base v a + gain p h - base w f) = (z, k) := by
     rw [eq, add_sub_cancel_left, ramp_gain ha z0 zA k0 zk]
   have top : base v a + gain p h ≤ V := by
-    have bv : base v a ≤ V := by unfold base; linarith [le_of_abs_le hv.1, sq_nonneg a]
+    have bv : base v a ≤ V := by unfold base; linarith [hv.2.2.2.1, sq_nonneg a]
     rcases cap with x | x | x
     · have : p = 0 := le_antisymm x p0
       have : h = 0 := ph.resolve_right (by rw [this]; exact ha.ne)
       simp [gain, *]
     · have : z = 0 := le_antisymm x z0
       have : k = 0 := zk.resolve_right (by rw [this]; exact ha.ne)
-      have bw : base w f ≤ V := by unfold base; linarith [le_of_abs_le hw.1, sq_nonneg f]
+      have bw : base w f ≤ V := by unfold base; linarith [hw.2.2.2.1, sq_nonneg f]
       rw [eq]; simp [gain, *]
     · exact x
   refine ⟨_, rfl, by linarith, by linarith, top, c0, cv, r1, r2, ?_, ?_, ?_⟩
@@ -335,8 +335,8 @@ theorem steady_of_contact (dom : Domain v a w f A T) (p0 : 0 ≤ (contact v a w 
 omit hV in
 /-- **From the time of the two ramps to the speed limit on, the furthest motion is steady.** -/
 theorem steady_of_ge (hT : ramps A (base v a) (base w f) V + f - a ≤ T) : Steady v a w f V A T := by
-  have gl : 0 ≤ V - base v a := by unfold base; linarith [le_of_abs_le hv.1, sq_nonneg a]
-  have gr : 0 ≤ V - base w f := by unfold base; linarith [le_of_abs_le hw.1, sq_nonneg f]
+  have gl : 0 ≤ V - base v a := by unfold base; linarith [hv.2.2.2.1, sq_nonneg a]
+  have gr : 0 ≤ V - base w f := by unfold base; linarith [hw.2.2.2.1, sq_nonneg f]
   obtain ⟨l1, l2, l3, l4, l5⟩ := ramp_spec ha gl
   obtain ⟨r1, r2, r3, r4, r5⟩ := ramp_spec ha gr
   have sl := start_le ha hv
@@ -411,7 +411,7 @@ theorem reach_antitoneOn {T₀ : ℝ} (s : Steady v a w f V A T₀) (dom : Domai
 theorem blocked_two {T₁ : ℝ} (s : Steady v a w f V A T₁) (s' : Steady (-v) (-a) (-w) (-f) V A T₁) (D : ℝ) :
     ∃ B C : Set ℝ, B.OrdConnected ∧ C.OrdConnected ∧
       ∀ T ≥ T₁, (∃ g, BoundaryMotion D v a w f V A 1 T g) ↔ T ∉ B ∧ T ∉ C := by
-  have fA : |f| ≤ A := by simpa using hw.2.1
+  have fA : |f| ≤ A := by rw [abs_le]; constructor <;> linarith [hw.1, hw.2.1]
   refine ⟨{T | T₁ ≤ T ∧ reach v a w f V A T < D},
     {T | T₁ ≤ T ∧ reach (-v) (-a) (-w) (-f) V A T < -D}, ?_, ?_, fun T hT => ?_⟩
   · refine ⟨fun x hx y hy t ht => ⟨hx.1.trans ht.1, ?_⟩⟩
@@ -421,7 +421,7 @@ theorem blocked_two {T₁ : ℝ} (s : Steady v a w f V A T₁) (s' : Steady (-v)
       (s'.mono ha (safe_neg hv) (safe_neg hw) hx.1) ht.1 ht.2).trans_lt (max_lt hx.2 hy.2)
   · obtain ⟨p, z, h, k, c, fit, _⟩ := s.mono ha hv hw hT
     have dom := domain_of_motion (fit.motion hv hw)
-    rw [motion_iff ha hv hw, and_iff_right ((joins_iff ha hv.2.1 fA).mpr dom)]
+    rw [motion_iff ha hv hw, and_iff_right ((joins_iff ha (abs_le.mpr ⟨hv.1, hv.2.1⟩) fA).mpr dom)]
     simp only [mem_ofPred_eq, not_and, not_lt]
     exact ⟨fun x => ⟨fun _ => x.2, fun _ => by linarith [x.1]⟩,
       fun x => ⟨by linarith [x.2 hT], x.1 hT⟩⟩
