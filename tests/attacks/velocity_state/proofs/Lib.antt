@@ -7,7 +7,7 @@ pub mod TwoEnds
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
-from Rattle.velocity_state.specs use F, Answer, Safe, Exact, Aside, ExactAt, FastestAt, Inputs, PinnedAt, Room, scale, span, value
+from Rattle.velocity_state.specs use F, Answer, Between, Safe, SafeAt, Exact, Aside, ExactAt, FastestAt, Inputs, PinnedAt, Room, scale, span, value
 from Rattle.velocity_state.specs.Motion use Changes, Optimal
 from Prim.Native.Nat use ◌^◌
 from Rattle.attack_velocity_state.specs use goal, cap, unit, right, reversed, waiting
@@ -25,14 +25,16 @@ from std.Logic use inl, inr
 from RattleFloats.Proofs.Real use rat_reflects, total
 from RattleFloats.Proofs.Fractions use //_le_iff
 from Rattle.velocity_state.specs use Profile
-from Rattle.attack_velocity_state.crate.proofs.Only use single
+from Rattle.attack_velocity_state.crate.proofs.Only use single, single_at
 from Rattle.attack_velocity_state.crate.proofs.Elsewhere use at_rest, Rate, refused, sound, taken
 from Rattle.velocity_state.types use check-Error
 from RattleGenerated.Prelude use Result
 from std.Path use subst
 from Rattle.attack_velocity_state.crate.needs use
     elsewhere-taken-returns-clause-published-goal, elsewhere-taken-returns-clause-refused-goal, published-closes-returns-goal,
-    check-backwards-returns-then-right-clause-optimal-goal, check-still-returns-then-right-clause-optimal-goal, only-fastest-returns-clause-only-goal
+    check-backwards-returns-then-right-clause-optimal-goal, check-still-returns-then-right-clause-optimal-goal, only-fastest-returns-clause-only-goal,
+    only-between-returns-clause-only-goal, check-between_backwards-returns-then-right-clause-fits-goal,
+    check-between_still-returns-then-right-clause-fits-goal
 from reals.Rational.Rat use ℚ, ◌//◌, ◌-◌ as ◌⊟◌
 from Rattle.ramps.specs use Rounding, reach, Within2
 from Rattle.attack_velocity_state.specs.Published use Closes
@@ -80,6 +82,28 @@ waited (x, y, z, j, _) = (y, omega, y, j,
       lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
       lin above (reify atom) unfold follows in tt, lin above (reify atom) unfold follows in tt))
 
+-- The same for an exact change.
+moves-at : F goal ≡ 𝟘 → ⊥
+moves-at e = absurdly
+      (lin (multiple (rat (1000000000000000 // 1)) (of_≡ e)) (reify atom) unfold follows in tt)
+
+turned-at : SafeAt (value goal) 0 0 cap unit right → SafeAt (value goal) 0 0 cap unit reversed
+turned-at (x, y, z, j, _) = (x, y, z, j,
+    (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+      lin tt (reify atom) unfold follows in tt,
+      λ e _. absurd (moves-at (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt))),
+      lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+      lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+      lin above (reify atom) unfold follows in tt, lin above (reify atom) unfold follows in tt))
+
+waited-at : SafeAt (value goal) 0 0 cap unit right → SafeAt (value goal) 0 0 cap unit waiting
+waited-at (x, y, z, j, _) = (y, omega, y, j,
+    (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+      lin tt (reify atom) unfold follows in tt, λ e _. absurd (moves-at e),
+      lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+      lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+      lin above (reify atom) unfold follows in tt, lin above (reify atom) unfold follows in tt))
+
 -- `Fastest` looks only at the total time, which is the same.
 other_way : (o d : ℚ) → FastestAt o d 0 0 cap unit right → FastestAt o d 0 0 cap unit waiting
 other_way o d = elim [
@@ -117,6 +141,36 @@ check-still-returns-then-right-clause-optimal k =
     (spoiled _ _ _ _ _ _ _ _ (k.small.ensures.value k.if-small.is) (k.right.ensures.value k.if-right.is)
       k.in-Ok.is k.fastest-answer.ensures.optimal).1
 
+-- The velocity starts at 0.
+change : value goal ⊟ value 0 ≡ value goal
+change = ≤_antisymm _ _ (QR.lin tt (reify QR.atom) unfold QR.follows in tt) (QR.lin tt (reify QR.atom) unfold QR.follows in tt)
+
+-- The same over an exact change.
+spoiled-between : (o x : ℚ) (a0 af a j : ℕ) (p : Profile) (r : Result Profile check-Error)
+    → x ≡ value goal → Small 0 a0 goal af a j → p ≡ right → r ≡ Ok p → Between o x a0 af a j r
+    → Between o x a0 af a j (Ok reversed) × Between o x a0 af a j (Ok waiting)
+spoiled-between o x a0 af a j p r e (_, e1, _, e3, e4, e5) h i given =
+    let base : Between o (value goal) 0 0 cap unit (Ok right) = rw (e, e1, e3, e4, e5, i, h) at given in
+    rw (e, e1, e3, e4, e5) ((turned-at base.0, base.1), (waited-at base.0, other_way o (value goal) base.1))
+
+pub check-between_backwards-returns-then-right-clause-fits {𝓁} : check-between_backwards-returns-then-right-clause-fits-goal {𝓁}
+check-between_backwards-returns-then-right-clause-fits k =
+    let v = k.decode-goal.ensures.value in
+    let e : k.args.d.now.0 ≡ value goal = ≤_antisymm _ _
+      (rw (← v) (k.at_most.ensures.value k.if-at_most.is))
+      (rw (← v) (k.at_most-then-at_most.ensures.value k.if-at_most-then-at_most.is)) in
+    (spoiled-between _ _ _ _ _ _ _ _ e (k.small.ensures.value k.if-small.is)
+      (k.right.ensures.value k.if-right.is) k.in-Ok.is k.between-answer.ensures.fits).0
+
+pub check-between_still-returns-then-right-clause-fits {𝓁} : check-between_still-returns-then-right-clause-fits-goal {𝓁}
+check-between_still-returns-then-right-clause-fits k =
+    let v = k.decode-goal.ensures.value in
+    let e : k.args.d.now.0 ≡ value goal = ≤_antisymm _ _
+      (rw (← v) (k.at_most.ensures.value k.if-at_most.is))
+      (rw (← v) (k.at_most-then-at_most.ensures.value k.if-at_most-then-at_most.is)) in
+    (spoiled-between _ _ _ _ _ _ _ _ e (k.small.ensures.value k.if-small.is)
+      (k.right.ensures.value k.if-right.is) k.in-Ok.is k.between-answer.ensures.fits).1
+
 -- `ExactAt`, the first half of `Exact`, refuses both for the move itself. Going backwards, the velocity change would have to be positive and negative.
 pub itself-backwards : ExactAt (value goal) 0 0 cap unit (Ok reversed) → ⊥
 itself-backwards (r, h, s, (r0, h0, s0, _, _, _, ends), _, _, _, _) =
@@ -151,10 +205,6 @@ pinned-still (m, _, inl (_, _, inr (_, inr (big, _)))) = big (QR.lin tt (reify Q
 nowhere : (d e : ℚ) (p : Profile) → Aside (scale 0 goal) d e 0 0 cap unit p → ⊥
 nowhere d e p = at_rest _ d e cap unit p
 
--- The velocity starts at 0.
-change : value goal ⊟ value 0 ≡ value goal
-change = ≤_antisymm _ _ (QR.lin tt (reify QR.atom) unfold QR.follows in tt) (QR.lin tt (reify QR.atom) unfold QR.follows in tt)
-
 -- So `Exact` refuses both, with its tolerance.
 pub exact-backwards : Exact 0 0 goal 0 cap unit (Ok reversed) → ⊥
 exact-backwards (e, inl same, _, exact, _) = itself-backwards (subst (λ x. ExactAt x 0 0 cap unit (Ok reversed)) (same ∙ change) exact)
@@ -170,6 +220,12 @@ only-fastest-returns-clause-only k =
     let a = k.args in
     let own = k.fastest.ensures in
     single a.v0 a.a0 a.vf a.af a.a a.j _ own.optimal own.exact
+
+pub only-between-returns-clause-only {𝓁} : only-between-returns-clause-only-goal {𝓁}
+only-between-returns-clause-only k =
+    let a = k.args in
+    let own = k.between.ensures in
+    single_at _ _ a.a0 a.af a.a a.j _ k.requires.1 own.fits own.exact
 
 -- The two comparisons with 0 fail together only away from it.
 pub published-closes-returns {𝓁} : published-closes-returns-goal {𝓁}

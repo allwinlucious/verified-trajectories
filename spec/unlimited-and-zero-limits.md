@@ -106,7 +106,7 @@ The same, read by the limits. Position control:
 | any | any | zero | The acceleration never changes. | `0 s`, the one motion, or `NoMotion` |
 | usual | infinite | infinite | The speed may jump. | the motion with jumps, `|pf − p0| / v`, see below |
 | infinite | infinite | infinite | | `0 s` or `Unbounded` |
-| usual, large or infinite | usual | infinite | Trapezoid: full acceleration, a cruise if `v` is reached. | the fastest motion, by `position_state` |
+| usual, large or infinite | usual | infinite | Trapezoid: full acceleration, a cruise if `v` is reached. | the fastest motion, by `velocity_state` |
 | usual, large or infinite | usual, large or infinite | usual | Jerk-limited; a limit that is not there is never reached. | the fastest motion, by `position_jerk_general` |
 | any | large | infinite | | `LimitRange` |
 | any | any | large | | `LimitRange` |
@@ -168,7 +168,7 @@ is. The layer decides without rounding whether there is one.
 - **No motion**: no motion of any duration exists. This is proved for every such answer. So a joint with `v = 0` that is
   asked to move, or that moves already, is `NoMotion`.
 - **Steady**: for example `a = 0`, a joint that cruises at 2 m/s and a target ahead with the same speed. The motion takes
-  `(pf − p0)/v0`, or `(vf − v0)/a0` for a constant acceleration. The proved solver `position_state` returns this time: it is
+  `(pf − p0)/v0`, or `(vf − v0)/a0` for a constant acceleration. The proved solver `velocity_state` returns this time: it is
   asked for a cruise at the constant rate with that rate as its limit. It takes rates from `1e-6` to below 1e9, so a steady
   motion with a slower or faster rate is `LimitRange`. The first version refused all of them with an error of its own, `NeedsSolver`, which is gone.
 

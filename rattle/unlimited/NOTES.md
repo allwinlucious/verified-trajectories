@@ -1,7 +1,7 @@
 # Limits that are infinite, large or zero
 
 One joint whose user left out the speed or the acceleration limit, or set a limit to zero. The crate has no solver of its own: it calls
-[`position_state`](../position_state/NOTES.md) or [`position_jerk_general`](../position_jerk_general/NOTES.md) once, with a limit that they take in place of the one
+[`velocity_state`](../velocity_state/NOTES.md#position-control-without-a-jerk-limit) or [`position_jerk_general`](../position_jerk_general/NOTES.md) once, with a limit that they take in place of the one
 that is not there, and then checks that this changed nothing. [spec/unlimited-and-zero-limits.md](../../spec/unlimited-and-zero-limits.md) says in words what
 [`specs/Lib.antt`](specs/Lib.antt) says in AnTT. Everything is proved: no axioms, no unproved modules.
 
@@ -39,7 +39,7 @@ The errors at the end of a motion are the solver's, and those that count for a s
 - [`Answer.antt`](proofs/Answer.antt), [`Pass.antt`](proofs/Pass.antt): so the solver's least time is the least one under the real limits. The check uses the returned
   duration enlarged by `2⁻⁹` of it and `2⁻²⁰ s`, which covers the solver's rounding and its tolerance of `2⁻¹⁰` at a jump.
 - [`Still.antt`](proofs/Still.antt): with a zero limit the rate or the acceleration is constant, or the speed is 0. Then the distance and the speeds at the ends decide,
-  without rounding, whether there is a motion, and there is only one time for it. `position_state` returns that time: with the constant rate as its limit, the ramps of
+  without rounding, whether there is a motion, and there is only one time for it. `velocity_state` returns that time: with the constant rate as its limit, the ramps of
   its answer take no time.
 
 ## Attacks
@@ -90,7 +90,7 @@ The comparison fails, also in CI, if a result of Ruckig that reaches the target 
 
 ## Not covered
 
-- Steady motions with a speed or acceleration below 1e-6 or from 1e9 on: `position_state` takes no such limit, so they are `LimitRange`.
+- Steady motions with a speed or acceleration below 1e-6 or from 1e9 on: `velocity_state` takes no such limit, so they are `LimitRange`.
 - Some moves with a jerk limit and no speed limit, with or without an acceleration limit, whose peak speed is between about 1/4 of 1e9 and 1e9: the check is not sharp
   there. With an acceleration limit this needs one above about 2.8e5. With a speed limit only moves with `v·j` above about 5e17 can be refused.
 - Several joints (see [`group_motion`](../group_motion/NOTES.md)), limits per direction, a given duration, states outside the limits. `plan` of the library calls the crate for one joint and refuses finite limits from 1e9 on ([spec](../../spec/unlimited-and-zero-limits.md#in-the-library)).

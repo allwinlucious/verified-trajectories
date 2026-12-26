@@ -205,7 +205,7 @@ fn nearby<level l>(d: &D, from: u64, to: u64, n: u64, a0: u64, af: u64, low: u64
 
 // The fastest change by exactly d within [-low, a], for inputs that are already checked, up to the tolerance at a jump.
 #[total]
-fn between<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, low: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
+fn between_sides<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, low: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
     requires { (d.now.1 ≤ 2148) × (specs.BoundsIn a0 af low a j) }
@@ -226,6 +226,38 @@ fn between<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, low: u64, a: u6
     // With a target without acceleration, `aside` gives 0: asked here first, so that the clause `single` can say so.
     let ramp = if af % 9223372036854775808 == 0 { 0 } else { ramps::guess::aside(a0, af, ramps::guess::change(from, to), from, to, j) };
     if ramp == 0 { p } else { nearby(d, from, to, ramp_word(a0, af, j, ramp, work), a0, af, low, a, j, p, tried, work) }
+}
+
+/// The fastest change by exactly d within one limit a for both directions, for inputs that are already checked, up to the tolerance at a
+/// jump. No binary64 number need hold d: it is the exact difference of the words `from` and `to`, whose sizes give the size of a rounding
+/// error. This is also position control without a jerk limit: d is then the displacement, a0 and af are the speeds at the ends, a the speed
+/// limit and j the acceleration limit.
+#[total]
+pub fn between<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64) -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (specs.Bounds a0 af a j) }
+    ensures fits { specs.Between (specs.scale from to) d.now.0 a0 af a j result }
+    ensures exact { specs.WordsAt (specs.scale from to) d.now.0 a0 af a j result }
+{
+    let mut tried = 0;
+    let mut work = 0;
+    between_counted(d, from, to, a0, af, a, j, &mut tried, &mut work)
+}
+
+/// The same, and adds to `tried` how many words its searches tried, at most 837, and to `work` the steps of the exact numbers.
+#[total]
+pub fn between_counted<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (specs.Bounds a0 af a j) }
+    requires room { tried.old ≤ 1000 }
+    ensures fits { specs.Between (specs.scale from to) d.now.0 a0 af a j result }
+    ensures exact { specs.WordsAt (specs.scale from to) d.now.0 a0 af a j result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures work { d.now.2 ≤ 18 → work.new ≤ work.old + 4241172 }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+{
+    between_sides(d, from, to, a0, af, a, a, j, tried, work)
 }
 
 // A finite number in [-low, a].
@@ -297,7 +329,7 @@ pub fn sides_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, low: u64, a: u
     if !inside(af, low, a, work) {
         return Err(Error::InvalidInput);
     }
-    between(&sub(&decode(vf, work), &decode(v0, work), work), v0, vf, a0, af, low, a, j, tried, work)
+    between_sides(&sub(&decode(vf, work), &decode(v0, work), work), v0, vf, a0, af, low, a, j, tried, work)
 }
 
 #[total]

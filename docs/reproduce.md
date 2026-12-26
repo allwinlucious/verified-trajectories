@@ -3,7 +3,7 @@
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
 the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
 checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)), and checks the answers of the
-built library and of every binary. The eight binaries that `tests/check.py` judges get at least 2,000 cases there of each of nine kinds,
+built library and of every binary. The seven binaries that `tests/check.py` judges get at least 2,000 cases there of each of nine kinds,
 not the full case files.
 
 ## The Lean proofs
@@ -113,13 +113,13 @@ docker compose run --rm -e MOTION_LIBRARY=/work/build/libmotion.so py python tes
 
 ## The measured figures
 
-With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs seven of the seventeen binaries (not `position_jerk_general`, `position_jerk_directional`, `multi_axis`, `fixed_duration_general`, `fixed_duration_state`,
+With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs six of the sixteen binaries (not `position_jerk_general`, `position_jerk_directional`, `multi_axis`, `fixed_duration_general`, `fixed_duration_state`,
 `moving_axes_general`, `durations`, `recovery`, `queries` or `unlimited`) on eight kinds of cases,
 714,391 when the figures were last made, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
 the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).
 
-[`tools/ruckig_range.sh`](../tools/ruckig_range.sh) compares the same seven binaries with Ruckig over their whole input
+[`tools/ruckig_range.sh`](../tools/ruckig_range.sh) compares the same six binaries with Ruckig over their whole input
 range ([results](ruckig-comparison.md)); [`tools/ruckig_replay.py`](../tools/ruckig_replay.py) then replays both
 sides' end states exactly:
 

@@ -20,6 +20,28 @@ Write `D = pf − p0` for the signed displacement. A motion of duration `T ≥ 0
 - **Displacement:** `p(t) = p0 + ∫₀ᵗ v(s) ds` starts at `p(0) = p0` and reaches `p(T) = pf`, equivalently
   `∫₀ᵀ v(s) ds = D`.
 
+## Who answers it
+
+Since 2026-12-26 there is no solver for this problem alone. It is the problem of [velocity-state-1dof.md](velocity-state-1dof.md)
+one derivative lower ([limits-and-durations.md](limits-and-durations.md#without-a-jerk-limit)): put the displacement `D` for the
+change of velocity, the speeds `v0`, `vf` for the accelerations `a0`, `af`, `v_max` for `a_max` and `a_max` for `j_max`.
+[`velocity_state`](../rattle/velocity_state/NOTES.md#position-control-without-a-jerk-limit) answers both, so that one program and one proof
+have to be right instead of two copies, and what is proved of one also holds for the other. New here is a limit on the steps of the exact numbers.
+
+- `between(d, p0, pf, v0, vf, v_max, a_max)` takes the exact displacement `d`, which need not be a binary64 number. The library's
+  [`plan`](library-and-online-loop.md) and [`unlimited`](unlimited-and-zero-limits.md) call it. It does
+  not check its inputs: the caller has made sure that the limits are in range, that the speeds are finite and within `v_max`, and that the bound
+  that `d` carries on the size of its exponent is at most 2,148, as it is for the difference of two binary64 numbers.
+- `fastest(0, v0, D, vf, v_max, a_max)` is the same for a binary64 `D`: the change from 0 to `D`. It takes any
+  binary64 words and refuses those outside the domain below with `ErrorInvalidInput`. The rows `pstate` of its text program do this.
+
+Limits on the work are clauses of the two functions that count, which `between` and `fastest` call. `between_counted` tries at most 837 words, as the earlier solver did, and takes at most
+4,241,172 steps **if `d` has at most 18 limbs**, as the difference of two binary64 numbers has; for a longer `d` no limit of steps is stated.
+`fastest_counted` tries at most 837 words and takes at most 4,241,982 steps for any input, the checks of the input included.
+
+What is promised here did not change, nor did the inputs that are accepted. The earlier solver, the crate `position_state`, gave the same text
+for 118,208 rows, 44,975 of them refusals. The `fastest(D, v0, vf, v_max, a_max)` of the sections below stands for that call.
+
 ## Velocity envelopes
 
 For any motion of duration `T`, the acceleration limit at the endpoints forces
@@ -179,8 +201,8 @@ same-sign velocities selects the return loop, unless
 trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`, except [near a jump](#near-a-jump-of-t). A successful
 move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
 
-**Range and bound status.** The `position_state` binary implements this range, these errors and the bounds
-below, and the proof covers them ([notes](../rattle/position_state/NOTES.md), 2026-12-23). The bounds are
+**Range and bound status.** The rows `pstate` of the `velocity_state` binary implement this range, these errors and the bounds
+below, and the proof covers them ([notes](../rattle/velocity_state/NOTES.md#position-control-without-a-jerk-limit)). The bounds are
 relative/ulp-floored (write `u = 2⁻⁵³`): velocity at most
 `(1 + 2⁻⁵¹) v_max` (`(1 + 4u) v_max`; exact `v_max` fails because each ramp
 time can round down by one ulp, exceeding it by up to `2.41u` in the sample),
@@ -248,7 +270,7 @@ can have the right duration, keep every bound and still not make the move. From 
 `v_max = 5e8` and `a_max = 1`, the
 fastest profile takes `2e-7 s` and the final position may be off by `8.9e-14`. Standing still for `2e-7 s`, or
 making the whole move in the wrong direction, meets **Safe** and the duration bound.
-[`tests/attacks/position_state`](../tests/attacks/position_state/src/lib.rt) has such programs, proved against those promises.
+[`tests/attacks/velocity_state`](../tests/attacks/velocity_state/src/lib.rt) has such programs, proved against those promises.
 
 So a returned profile also has to come from an exact motion. There are real phase times `r, h, s ≥ 0` such that
 
@@ -341,7 +363,7 @@ is three-phase.
 
 ### Real motions in AnTT
 
-[`Changes`](../rattle/position_state/specs/Motion.antt) fixes the signed
+[`Changes`](../rattle/velocity_state/specs/Motion.antt) fixes the signed
 displacement `d` and both endpoint velocities. On every subinterval `[x,y]`
 it imposes the velocity and Lipschitz bounds above. It relates velocity `f`
 to position `v` by affine comparison. For all real `w,m,b`, if
