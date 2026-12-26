@@ -92,7 +92,7 @@ def worst(width, rule):
 
 # The brackets of the first call of each search: name, width in words, rule.
 RANGES = [
-    ("ramps, position_jerk_state, position_jerk_general: (0, word of 2^44)", word(2.0 ** 44), EIGHTFOLD),
+    ("ramps, position_jerk_general: (0, word of 2^44)", word(2.0 ** 44), EIGHTFOLD),
     ("motion sample and duration: (0, word of infinity)", word(float("inf")), EIGHTFOLD),
     ("multi_axis, a duration factor: (0, word of 1e9)", word(1e9), EIGHTFOLD),
     ("multi_axis, a stretch: (0, word of 8192)", word(8192.0), EIGHTFOLD),

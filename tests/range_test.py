@@ -30,10 +30,8 @@ from pathlib import Path
 
 import cases
 import check
-from common import (L_LO, PJGENERAL_EXAMPLES, PJGENERAL_SLACK, T_HI, T_LO, WIDE_L_HI, _t_star_dec,
-                    brake_error, down, jerk_t_r, jerk_t_star, log_uniform, numbers, pjgeneral_replay,
-                    position_jerk_general_error, position_jerk_state_t_star_dec,
-                    position_jerk_state_tolerances, position_state_t_star,
+from common import (L_LO, PJGENERAL_EXAMPLES, PJGENERAL_SLACK, T_HI, T_LO, WIDE_L_HI, brake_error, down, general_case, jerk_t_r, jerk_t_star, log_uniform, numbers, pjgeneral_phases,
+                    pjgeneral_replay, position_jerk_general_error, position_jerk_state_t_star_dec, position_state_t_star,
                     position_state_tolerances, ramp_t_star, stop_optimum, velocity_error,
                     velocity_state_t_star, velocity_state_tolerances, up)
 
@@ -823,7 +821,7 @@ def edges_brake(binary):
 
 
 # ---------------------------------------------------------------------------
-# Jerk-limited position between moving states
+# Jerk-limited position between moving states: cases for position_jerk_general, which answers them (`general_case`)
 # ---------------------------------------------------------------------------
 
 PJSTATE_EDGES = [
@@ -838,13 +836,6 @@ PJSTATE_EDGES = [
     (-2000., 1e6, 1e6, 1e6, 1e6, 1e6), (2000., -1e6, -1e6, 1e6, 1e-6, 1e-6),
     (0., 1e6, -1e6, 1e6, 1e6, 1e6), (1e-300, -1., -1., 2., 1e-6, 1e6),
 ]
-PJSTATE_TIGHT = [
-    ("half the relative term", (3 + 2**-51, 3., 3., 3., 1., 1.), check.EPS_STATE/2, check.ETA_STATE),
-    ("one unit less of the absolute term", (TINY, .2501, .2501, 1., 1., 1.),
-     check.EPS_STATE, check.ETA_STATE - Q(1, 2**1074)),
-]
-
-
 def pjstate_extremes(n):
     rng = random.Random(2)
     top = math.nextafter(1e9, 0.)
@@ -856,29 +847,6 @@ def pjstate_extremes(n):
             vf = max(-v, min(v0 + rng.randint(-3, 3) * math.ulp(v0), v))
         d = rng.choice((log_uniform(rng, 1e-12, 2000), log_uniform(rng, TINY, 1e-290), 0.)) * rng.choice((-1, 1))
         yield d, v0, vf, v, a, j
-
-
-def pjstate_run(binary, cases_list):
-    text = "".join(f"{i} pjstate " + " ".join(map(repr, case)) + "\n"
-                   for i, case in enumerate(cases_list))
-    output = invoke(binary, text)
-    count = check_text("position_jerk_state", text, output)
-    times = []
-    for line in output.splitlines():
-        r1, h1, c, r2, h2 = (Q(float(x)) for x in line.split()[2:7])
-        times.append(2*r1 + h1 + c + 2*r2 + h2)
-    return count, times
-
-
-def edges_position_jerk_state(binary):
-    cases_list = PJSTATE_EDGES + [case for _, case, _, _ in PJSTATE_TIGHT] + list(pjstate_extremes(400))
-    count, times = pjstate_run(binary, cases_list)
-    print(f"{count} position_jerk_state edge cases passed")
-    for (name, case, eps, eta), t in zip(PJSTATE_TIGHT, times[len(PJSTATE_EDGES):]):
-        if check.compare_position_jerk_state_time((t + eta)/(1 - eps), *case) >= 0:
-            raise ValueError(f"not tight: {name}")
-        print(f"tight: {name} fails on {case}")
-    return 0
 
 
 # The old arithmetic ended this move 7 units in the last place below -v_max: vf = -v_max and a first ramp
@@ -1020,20 +988,6 @@ def pjstate_floor_cases(rng, n):
     return out
 
 
-def pjstate_bad_cases():
-    out = []
-    good = [1.0, 0.0, 0.0, 1.0, 1.0, 1.0]
-    outside = [down(LO), HI, 0.0, -0.0, -1.0, TINY, MAX, INF, -INF, NAN]
-    end = [up(1.0), -up(1.0), MAX, INF, -INF, NAN]
-    bad = {0: [INF, -INF, NAN], 1: end, 2: end, 3: outside, 4: outside, 5: outside}
-    for k, values in bad.items():
-        for x in values:
-            row = list(good)
-            row[k] = x
-            out.append(tuple(row))
-    return out
-
-
 def pjstate_random_cases(rng, n):
     out = []
     for k in range(n):
@@ -1048,61 +1002,6 @@ def pjstate_random_cases(rng, n):
             d = rng.choice([1, -1]) * v * math.exp(rng.uniform(math.log(1e-12), math.log(2 * float(T_HI))))
         out.append((pjstate_finite(d), v0, vf, v, a, j))
     return out
-
-
-def range_position_jerk_state(binary, n, seed):
-    rng = random.Random(seed)
-    cases_list = (pjstate_boundary_cases() + pjstate_cap_cases(rng, n // 4)
-                  + pjstate_shortcut_cases(rng, n // 8) + pjstate_floor_cases(rng, n // 4)
-                  + pjstate_bad_cases() + pjstate_random_cases(rng, n))
-    text = "".join(f"{i} pjstate {' '.join(map(repr, case))}\n" for i, case in enumerate(cases_list))
-    lines = invoke(binary, text).splitlines()
-    assert len(lines) == len(cases_list), f"{len(lines)} results for {len(cases_list)} cases"
-    statuses, failures = Counter(), []
-    used = {"velocity limit excess": Q(0), "acceleration limit excess": Q(0),
-            "final velocity error": Q(0), "final position error": Q(0)}
-    worst_time = Decimal(0)
-    for i, (case, line) in enumerate(zip(cases_list, lines)):
-        name, status, *tokens = line.split()
-        assert name == str(i) and len(tokens) == 9, line
-        fields = tuple(map(float, tokens))
-        statuses[status] += 1
-        try:
-            verdict = check.position_jerk_state_result(case, status, fields)
-        except ValueError as error:
-            failures.append(f"{error}: {case} -> {line}")
-            continue
-        if status != "ok":
-            continue
-        d, v0, vf, v_max, a_max, j_max = map(Q, case)
-        r1, h1, c, r2, h2, k = map(Q, fields[:6])
-        pos, vel, acc, t, speed, push = Q(0), v0, Q(0), Q(0), abs(v0), Q(0)
-        for dur, u in zip((r1, h1, r1, c, r2, h2, r2), (k, 0, -k, 0, -k, 0, k)):
-            pos += vel * dur + acc * dur * dur / 2 + u * dur**3 / 6
-            vel += acc * dur + u * dur * dur / 2
-            acc += u * dur
-            t += dur
-            speed, push = max(speed, abs(vel)), max(push, abs(acc))
-        v_tol, p_tol = position_jerk_state_tolerances(t, v_max)
-        for key, share in (("velocity limit excess", (speed - v_max) / (v_max / 2**51)),
-                           ("acceleration limit excess", (push - a_max) / (a_max / 2**51)),
-                           ("final velocity error", abs(vel - vf) / v_tol),
-                           ("final position error", abs(pos - d) / p_tol)):
-            used[key] = max(used[key], share)
-        with localcontext() as ctx:
-            ctx.prec = 80
-            best = _t_star_dec(*case)
-            if verdict == "exact" and best > Decimal("1e-290"):
-                total = sum(Decimal(x) * n for x, n in zip(fields[:5], (2, 1, 1, 2, 1)))
-                worst_time = max(worst_time, abs(total - best) / best * 2**52)
-    print(f"position_jerk_state binary, whole range: {len(cases_list)} cases, {len(failures)} failures")
-    print(dict(sorted(statuses.items())))
-    for key, share in used.items():
-        print(f"largest share of the {key} bound: {float(share):.4f}")
-    print(f"largest |T - T*| / T*, in units of 2^-52: {float(worst_time):.4f}")
-    for failure in failures[:10]:
-        print(failure)
-    return 1 if failures else 0
 
 
 # ---------------------------------------------------------------------------
@@ -1402,6 +1301,8 @@ def range_position_jerk_general(binary, n, seed):
             ("changes of regime, whole range", pjgeneral_level_cases(rng, n // 8, wide=True)),
             ("least time of about 7000 s", pjgeneral_level_cases(rng, n // 8, cap=True)),
             ("whole range", pjgeneral_wide_cases(rng, n // 4)),
+            ("no acceleration at the ends", list(map(general_case, pjstate_boundary_cases() + pjstate_cap_cases(rng, n // 8)
+                + pjstate_shortcut_cases(rng, n // 8) + pjstate_floor_cases(rng, n // 8) + pjstate_random_cases(rng, n // 2)))),
             ("ends of the range", pjgeneral_wide_cases(rng, n // 8, corners=True)),
             ("invalid input", pjgeneral_bad_cases())):
         failures += pjgeneral_run(binary, cases_list, title)
@@ -1424,7 +1325,8 @@ def pjgeneral_malformed_rows(binary):
 
 
 def edges_position_jerk_general(binary):
-    failures = pjgeneral_run(binary, PJGENERAL_EDGES + [case for _, case, _, _ in PJGENERAL_TIGHT],
+    moving = list(map(general_case, (*PJSTATE_EDGES, *pjstate_extremes(400))))
+    failures = pjgeneral_run(binary, PJGENERAL_EDGES + moving + [case for _, case, _, _ in PJGENERAL_TIGHT],
                              "position_jerk_general edges")
     pjgeneral_malformed_rows(binary)
     text = "".join(f"{i} pjgeneral {' '.join(map(repr, case))}\n" for i, (_, case, _, _) in enumerate(PJGENERAL_TIGHT))
@@ -1442,7 +1344,7 @@ def edges_position_jerk_general(binary):
 
 KIND = {"velocity": "fastest", "position": "position", "scurve": "jerk", "position_jerk": "position",
         "brake": "brake", "velocity_state": "vstate", "position_state": "pstate",
-        "position_jerk_state": "pjstate"}
+        "position_jerk_state": "pjgeneral"}
 
 
 def scurve_wide_cases(rng, n):
@@ -1458,7 +1360,8 @@ def scurve_wide_cases(rng, n):
 def corpus(program, name, n, seed):
     """The case lines of one corpus: ci (what CI feeds Ruckig), wide (random, whole range) or edges."""
     if name == "ci":
-        return [line for line in cases.emit(program, n, seed, False) if not line.startswith("#")]
+        emitted = "position_jerk_moving" if program == "position_jerk_state" else program
+        return [line for line in cases.emit(emitted, n, seed, False) if not line.startswith("#")]
     rng = random.Random(seed)
     if name == "wide":
         rows = {
@@ -1488,6 +1391,8 @@ def corpus(program, name, n, seed):
         kind, values = (row[0], row[1:]) if program == "velocity" else (KIND[program], row)
         if program == "position_jerk":
             values = (*values, 0.0)
+        if program == "position_jerk_state":
+            values = general_case(values)
         out.append(f"{name}{i:06d} {kind} " + " ".join(repr(float(x)) for x in values))
     return out
 
@@ -1511,7 +1416,8 @@ def exact_optimum(program, kind, x):
         return velocity_state_t_star(*x)
     if program == "position_state":
         return position_state_t_star(*x)
-    return position_jerk_state_t_star_dec(*x)
+    d, v0, _, vf, _, *limits = x
+    return position_jerk_state_t_star_dec(d, v0, vf, *limits)
 
 
 def settled(optimum, t):
@@ -1553,9 +1459,7 @@ def binary_answer(program, x, f):
             p, v = p + v * d + acc * d * d / 2, v + acc * d
         return t, {"position": (p, q[0]), "velocity": (v, q[2])}
     else:
-        r1, h1, c, r2, h2, k = g[:6]
-        phases = [(r1, k), (h1, 0), (r1, -k), (c, 0), (r2, -k), (h2, 0), (r2, k)]
-        p, v, a = Q(0), q[1], Q(0)
+        phases, p, v, a = pjgeneral_phases(x, f), Q(0), q[1], Q(0)
     t = Q(0)
     for d, j in phases:
         p, v, a, t = (p + v * d + a * d * d / 2 + j * d**3 / 6, v + a * d + j * d * d / 2, a + j * d, t + d)
@@ -1563,7 +1467,7 @@ def binary_answer(program, x, f):
         return t, {"velocity": (v, Q(0)), "acceleration": (a, Q(0))}
     if program == "velocity_state":
         return t, {"velocity": (v, q[2]), "acceleration": (a, q[3])}
-    return t, {"position": (p, q[0]), "velocity": (v, q[2])}
+    return t, {"position": (p, q[0]), "velocity": (v, q[3])}
 
 
 def ruckig_answer(program, x, a, b):
@@ -1699,7 +1603,7 @@ def oracle(program, case_path, ours_path, ruckig_path, json_path):
         report = check.check_velocity_file(case_path, ours_path, ruckig=False)[0]
         assert not any(report.failed.values()), dict(report.failed)
     else:
-        check.check_profiles(program, case_path, ours_path)
+        check.check_profiles("position_jerk_general" if program == "position_jerk_state" else program, case_path, ours_path)
     rows, statuses = [], Counter()
     for case_id, (kind, *tokens) in given.items():
         x = [float(v) for v in tokens]
@@ -1739,14 +1643,12 @@ PROGRAMS = {
     "velocity_state": (range_velocity_state, edges_velocity_state),
     "position_state": (range_position_state, edges_position_state),
     "position_jerk": (range_position_jerk, edges_position_jerk),
-    "position_jerk_state": (range_position_jerk_state, edges_position_jerk_state),
     "position_jerk_general": (range_position_jerk_general, edges_position_jerk_general),
     "brake": (range_brake, edges_brake),
 }
 COMPARE = {
     "velocity_state": check.compare_velocity_state_optimality,
     "position_state": check.compare_position_state_optimality,
-    "position_jerk_state": check.compare_position_jerk_state_optimality,
     "position_jerk_general": check.compare_position_jerk_general_optimality,
 }
 

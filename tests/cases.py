@@ -16,8 +16,8 @@ from fractions import Fraction as Q
 from itertools import product
 
 from common import (PJGENERAL_EXAMPLES, PJSTATE_EXAMPLES, SYNC_BLOCKED_AXIS,
-                    SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, brake_error, d_ramp,
-                    capacity, jerk_t_r, log_uniform, position_state_t_star, up)
+                    SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, brake_error, capacity, d_ramp,
+                    general_case, jerk_t_r, log_uniform, position_state_t_star, up)
 
 
 # Velocity control (spec/velocity-1dof.md). The corpus still uses the old caps.
@@ -627,6 +627,10 @@ def emit(program, n, seed, profiles, stoppable=False):
         yield "# id pstate D v0 vf v_max a_max min_dur"
         for case_id, *values in position_state_feasible_cases(n, seed):
             yield f"{case_id} pstate " + " ".join(map(repr, values))
+    elif program == "position_jerk_moving":
+        yield "# id pjgeneral D v0 a0 vf af v_max a_max j_max"
+        for i, (tag, args) in enumerate(position_jerk_state_cases(n, seed)):
+            yield f"pm{i:05d}_{tag} pjgeneral " + " ".join(map(repr, general_case(args)))
     elif program == "position_jerk_state":
         yield "# id pjstate D v0 vf v_max a_max j_max"
         for i, (tag, args) in enumerate(position_jerk_state_cases(n, seed)):
@@ -646,7 +650,7 @@ def emit(program, n, seed, profiles, stoppable=False):
 
 PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "brake_slowing", "brake_during",
             "velocity_state", "position_state", "position_state_feasible", "position_jerk_state",
-            "position_jerk_general", "sync")
+            "position_jerk_general", "position_jerk_moving", "sync")
 
 
 def main(argv=None):

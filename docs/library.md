@@ -85,6 +85,24 @@ for (bool finished = false; !finished;) {
 [`joints_hpp.cpp`](../examples/library/joints_hpp.cpp) is the loop above with a stop. To link it with CMake or pkg-config, see
 [Installing the library](install.md#cmake-and-pkg-config).
 
+## Changed floating-point settings
+
+The bounds are proved for the default settings of x86-64: round to nearest, subnormal numbers kept. Other code in the program can change them for its thread:
+a program or a plugin built with `-ffast-math`, audio code that turns on flush-to-zero, a call of `fesetround`. **Every call looks at the settings first and refuses under wrong ones:**
+
+| C, Rust | C++ | Python |
+|---|---|---|
+| `MOTION_FLOAT_SETTINGS`, 9 | `Error::float_settings`; `check` and `check_axes` have no error, so their `rule` is `motion::unanswered` | `motion.FloatSettings` |
+
+- **Nothing changes:** the outputs, the controller and the motion held stay as they were, and the settings too. The library never sets them. Only the output `joint` of `motion_plan_joints`, `motion_joints_controller_update` and
+  `motion_joints_controller_stop` is written, as in every call: it is `MOTION_NO_JOINT`.
+- **What to do:** restore them with `fesetenv(FE_DFL_ENV)` or `_mm_setcsr(0x1f80)` in that thread and call again. Better, find what changed them: your own code computes with them too.
+- **A refused `update` commands no new state, and a refused `stop` does not stop.** Handle this error like every other one of the loop.
+- **The cost** is about 1 to 3 ns per call. In a control cycle that follows its motion, which took 1.25 µs on the same machine, that is below what can be measured ([measurements](../spec/floating-point-settings.md#what-it-costs)).
+- **Not noticed:** unmasked exceptions, as after `feenableexcept`. They end the program with a signal at the operation that raises one. A call that rounds a result raises "inexact", which is ordinary.
+
+What is checked, tested and still assumed is in the [spec](../spec/floating-point-settings.md).
+
 ## A joint without a limit, or with a limit of zero
 
 For one joint each limit may also be infinite, which means that there is none, or zero, which means that the thing never changes. The answer is still the
@@ -445,7 +463,9 @@ and for what `sample` returns, rounding included:
 - With a jerk limit, the exact acceleration changes no faster than `j_max (1 + 10⁻¹²)` until the motion ends, and no faster than `j_max` where no limit was [raised](#a-start-that-misses-a-limit-by-its-rounding).
 - `10⁻¹²` is the room for `|a|` and `|v|` too where a limit was raised, and from every start within the limits. For a finite `j_max` in position control that includes the speed that is left
   when the acceleration is taken away, `|v0 + a0 |a0| / (2 j_max)| ≤ v_max`.
-- The motion ends on the target within the tolerance of the solver that answered. From then on, for `t > 0`, `sample`
+- The motion ends on the target within the tolerance of the solver that answered ([table](../spec/library-and-online-loop.md)). The widest is that of a move under a jerk limit
+  with a speed or an acceleration at an end, or from rest to rest where `pf − p0` is not a binary64 number (0.1 to 0.7): `2⁻⁴³` (about `1.1·10⁻¹³`) of the speed limit that the solver was given (a raised one after a raise, and for `v_max = ∞` the one that stands in for it) times the duration,
+  0.1 pm for a second at 1 m/s, and `2⁻¹⁰⁶⁵ v_max / j_max` more for underflow. From then on, for `t > 0`, `sample`
   returns the target acceleration; if that is zero, the target velocity; and at rest, in position control, the
   target position.
 
@@ -560,7 +580,6 @@ Using the library adds things that you have to trust on top of the [proofs](trus
   each gives the library's answer, but take it as given that the pointers keep to the rules at the top of the header
 - a program's proof verdict: `motion` and `ffi` are libraries whose theorems are checked, and no program's verdict
   covers them
-- the caller's floating-point environment, which must stay the default one (round to nearest, subnormals kept, no
-  traps), and a processor with fused multiply-add ([platform limits](install.md#platform-limits))
+- that a call under [changed floating-point settings](#changed-floating-point-settings) is refused: that is tested. And a processor with fused multiply-add ([platform limits](install.md#platform-limits))
 
 The whole list is in [What you have to trust](trust.md).

@@ -46,6 +46,7 @@ def write_requests(name):
 def record(name):
     demo, asked = requests(name)
     measured = json.loads((EXAMPLES.parent / "docs" / "readme-figures.json").read_text())["programs"]
+    measured = {row.get("binary", name): row for name, row in measured.items()}
     sums = dict(line.split() for line in (SOLVER / "sha256").read_text().splitlines())
     answers = {}
     for program, lines in asked.items():

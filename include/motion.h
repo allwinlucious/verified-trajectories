@@ -12,7 +12,10 @@
  * Any thread may call it (calls on one controller must not overlap, see motion_controller.h), but
  * not a signal handler: one that interrupts another call can
  * crash. A thread's first call maps an 8 MiB stack, and the process dies if there is no
- * memory for it. */
+ * memory for it.
+ *
+ * Every function first checks the floating-point settings of the thread that calls it, and refuses with
+ * MOTION_FLOAT_SETTINGS if they are not the default ones. */
 #ifndef MOTION_H
 #define MOTION_H
 
@@ -44,9 +47,7 @@ extern "C" {
 #define MOTION_OK 0
 #define MOTION_INVALID_INPUT 1
 /* The fastest motion takes more than 7000 s, under the limits that the solver was given: these, or
- * for a current state past one, that limit raised by about a relative 1e-12. Under a jerk limit,
- * with no acceleration at either end and a speed at one of them, also a motion that takes 7000 s to
- * within rounding (a relative 2^-52). */
+ * for a current state past one, that limit raised by about a relative 1e-12. */
 #define MOTION_TRAJECTORY_DURATION 2
 /* motion_plan_joints and motion_joints_controller.h only: several joints have to stay on a line, and one is not on
  * it, or no motion there is within the limits of all. */
@@ -63,6 +64,11 @@ extern "C" {
 /* The fastest motion might need 1e9 or more where there is no limit; or what a limit of 0 keeps as it is, a speed or an
  * acceleration, is not from 1e-6 to below 1e9 in size. */
 #define MOTION_LIMIT_RANGE 8
+/* From every function: this thread rounds other than to nearest, or flushes subnormal numbers to zero (flush-to-zero, denormals-are-zero),
+ * so nothing that is stated about the answers would hold. Loading code that was built with -ffast-math can do that. The library never changes
+ * the settings: restore them with fesetenv(FE_DFL_ENV) or _mm_setcsr, and call again. Nothing was written, except MOTION_NO_JOINT to an
+ * output `joint`. It does not depend on the arguments. A motion or a controller is as good as before. */
+#define MOTION_FLOAT_SETTINGS 9
 
 typedef struct {
     double p, v, a;
@@ -245,7 +251,7 @@ typedef struct {
 } motion_reason;
 
 /* The first rule that the input breaks. It returns MOTION_OK and fills in the reason, also when there is none; only a
- * null pointer is MOTION_INVALID_INPUT. The rules 17 to 19 say that the current state is outside the limits. motion_plan then recovers
+ * null pointer is MOTION_INVALID_INPUT, and only changed settings are MOTION_FLOAT_SETTINGS. The rules 17 to 19 say that the current state is outside the limits. motion_plan then recovers
  * first, and refuses the input only if the target breaks rule 20 too, a number on the way is too large for a double, or the start is
  * so far outside that a rounding step is large against the limits. That can be so from about half a billion on for the product of two
  * factors: that of the acceleration past its limit, and that of the speed past v_max. The speed is the one that has to come down, so

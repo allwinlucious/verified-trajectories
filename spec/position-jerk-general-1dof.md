@@ -453,7 +453,7 @@ or nothing where the least duration exceeds 7000 s (the clause `found`). This le
 long as the program. The other clauses say what its answer means.
 
 **How tight.** The factor 2⁻⁴³ is what the rounding proof gives, 512 units of 2⁻⁵². It is 64 to 256 times
-wider than the bounds of [jerk-limited moving states](position-jerk-state-1dof.md) (2⁻⁵¹ on the speed limit,
+wider than the bounds of the solver that [moves without end accelerations](position-jerk-state-1dof.md#who-answers-it) had before (2⁻⁵¹ on the speed limit,
 2⁻⁴⁹ at the end). The largest errors measured are about a fiftieth of it. A sharper constant is open.
 
 **Changes from the first version of this section.** The first binary searched for polynomial roots. Its spec

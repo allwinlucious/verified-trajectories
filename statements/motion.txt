@@ -1,5 +1,5 @@
 == depends on
-brake multi_axis position position_jerk position_jerk_general position_jerk_state ramps unlimited velocity velocity_state
+brake multi_axis position position_jerk position_jerk_general ramps unlimited velocity velocity_state
 
 == rattle/motion/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -12,7 +12,6 @@ deps = [
 "//position",
 "//position_jerk",
 "//position_jerk_general",
-"//position_jerk_state",
 "//ramps",
 "//unlimited",
 "//velocity",
@@ -930,9 +929,6 @@ from Rattle.position.specs use Between
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
-from Rattle.position_jerk_state.specs use Answer as MovingAnswer, Jump as MovingJump, WordsAt as MovingWords
-from Rattle.position_jerk_state.types use check-Error as ms-Error, InvalidInput as MBad, TrajectoryDuration as
-  MLong
 use Rattle.unlimited.specs as U
 from Rattle.unlimited.types use plan-Answer, plan-Error, Still, Steady, Moving as Solver, InvalidInput as UBad
   , LimitRange as URange, NoMotion as UNone, Unbounded as UEndless, TrajectoryDuration as ULong, WithoutJerk as
@@ -1532,45 +1528,6 @@ PositionRest i m down (Err TrajectoryDuration) =
   RestSolved i m (Err RLong)
 PositionRest i m down (Err _) =
   Lift ⊥
-abbrev pub MovingSolved : input-Input → ℕ → ℕ → ℕ → Result (ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × Bool) ms-Error → Type 1
-MovingSolved i d speed acc r =
-  MovingAnswer (scale (p0_of i) (pf_of i)) d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits
-  i.limits.j_max) r
-  × MovingWords (scale (p0_of i) (pf_of i)) d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits
-  i.limits.j_max) r
-abbrev pub PositionMoving : input-Input → ℕ → Result sample-Trajectory input-Error → Type 1
-PositionMoving i d (Ok tr) =
-  PositionJerkAsked i
-  × ((speed : ℕ)
-  × (acc : ℕ)
-  × Effective i speed acc
-  × ((r1 : ℕ)
-  × (h1 : ℕ)
-  × (c : ℕ)
-  × (r2 : ℕ)
-  × (h2 : ℕ)
-  × (down : Bool)
-  × MovingSolved i d speed acc (Ok (r1, h1, c, r2, h2, down))
-  × Holds tr 4 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits
-  i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 r1 h1 c r2 h2))
-PositionMoving i d (Err InvalidInput) =
-  ◌⊎◌ { 1, 1 } (Lift (¬ (PositionJerkAsked i))) ((speed : ℕ)
-  × (acc : ℕ)
-  × Effective i speed acc
-  × MovingSolved i d speed acc (Err MBad))
-PositionMoving i d (Err TrajectoryDuration) =
-  PositionJerkAsked i
-  × ((speed : ℕ)
-  × (acc : ℕ)
-  × Effective i speed acc
-  × MovingSolved i d speed acc (Err MLong))
-PositionMoving i d (Err _) =
-  Lift ⊥
 abbrev pub AtRest : input-Input → Type 0
 AtRest i =
   Zero (to_bits i.current.v)
@@ -1602,17 +1559,6 @@ OverRest i r =
   × Moves (p0_of i) (pf_of i) m down
   × PositionRest i m down r
   × Unsigned m
-abbrev pub Moving : input-Input → Type 0
-Moving i =
-  ¬ (Zero (to_bits i.current.v)
-  × Zero (to_bits i.target.v))
-abbrev pub OverMoving : input-Input → Result sample-Trajectory input-Error → Type 1
-OverMoving i r =
-  (d : ℕ)
-  × Unaccelerated i
-  × Moves (p0_of i) (pf_of i) d false
-  × PositionMoving i d r
-  × Moving i
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r =
   VelocityPlain i r
@@ -1621,7 +1567,7 @@ PlannedAt Velocity false i r =
 PlannedAt Position true i r =
   ◌⊎◌ { 1, 1 } (PositionPlain i r) (OverTrapezoid i r)
 PlannedAt Position false i r =
-  ◌⊎◌ { 1, 1 } (PositionJerk i r) (◌⊎◌ { 1, 1 } (OverRest i r) (OverMoving i r))
+  ◌⊎◌ { 1, 1 } (PositionJerk i r) (OverRest i r)
 abbrev pub zero? : ℕ → Bool
 zero? l =
   eqb (l % 9223372036854775808) 0
@@ -2002,10 +1948,6 @@ abbrev pub GeneralCounts : input-Input → ℚ → ℚ → Type 0
 GeneralCounts i acc e =
   Counts (jumps (displacement i) e (v-start i) (a-start i) (v-target i) (a-target i) acc (j-limit i) ≡ true) (
   displacement i) e (scale (to_bits i.current.p) (to_bits i.target.p))
-abbrev pub MovingCounts : input-Input → ℚ → ℚ → Type 0
-MovingCounts i acc e =
-  Counts (MovingJump (displacement i) e (v-start i) (v-target i) acc (j-limit i)) (displacement i) e (scale (
-  to_bits i.current.p) (to_bits i.target.p))
 abbrev pub VelocityPlainKeeps : input-Input → sample-Trajectory → Type 0
 VelocityPlainKeeps i tr =
   Accelerates tr (a-limit i)
@@ -2076,23 +2018,6 @@ RestKeeps i tr =
   × (Ends-p-under tr (p-target i) (1 // 100000000)
   ⊎ Ends-p-under tr (p-target i) ((8 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)))
   × Ends-p tr (p-target i) ((8 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i))
-abbrev pub MovingKeeps : input-Input → sample-Trajectory → Type 0
-MovingKeeps i tr =
-  (speed : ℕ)
-  × (acc : ℕ)
-  × Effective i speed acc
-  × Accelerates tr (over 1 (2 ^ 51) (value acc))
-  × Speeds tr (over 1 (2 ^ 51) (value speed))
-  × Jerks tr (j-limit i)
-  × Ends-a tr (a-target i) Q0
-  × Ends-v tr (v-target i) ((8 // (2 ^ 52)) ⊠ value speed ⊞ (10000000 // (2 ^ 1074)) ⊠ atleast-one (value speed
-  ))
-  × Lasting tr (λ T. Ends-p tr (p-target i) ((8 // (2 ^ 52)) ⊠ (value speed ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠
-  atleast-one (value speed)))
-  × ((e : ℚ)
-  × MovingCounts i (value acc) e
-  × ((s : ℚ) → Slow i tr s → Ends-v tr (v-target i) ((8 // (2 ^ 52)) ⊠ s ⊞ (1 // (2 ^ 1000)))
-  × Lasting tr (λ T. Ends-p tr (p-start i ⊞ e) ((8 // (2 ^ 52)) ⊠ (s ⊠ T) ⊞ (1 // (2 ^ 1000))))))
 abbrev pub Keeps : input-Control → Bool → input-Input → sample-Trajectory → Type 0
 Keeps Velocity true i tr =
   (tr.row ≡ 0)
@@ -2110,12 +2035,9 @@ Keeps Position true i tr =
 Keeps Position false i tr =
   ((tr.row ≡ 3)
   × GeneralKeeps i tr)
-  ⊎ (((tr.row ≡ 4)
+  ⊎ ((tr.row ≡ 4)
   × AtRest i
   × RestKeeps i tr)
-  ⊎ ((tr.row ≡ 4)
-  × Moving i
-  × MovingKeeps i tr))
 abbrev pub Forward : sample-Trajectory → Type 0
 Forward tr =
   (i : ℕ) → i ≤ 6 → Q0 ≼ (phase tr i) .0

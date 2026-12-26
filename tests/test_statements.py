@@ -130,7 +130,7 @@ class Lock(unittest.TestCase):
 
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
-                          "ramps", "any_joints", "durations", "velocity_state", "position_jerk_state", "position_jerk_general",
+                          "ramps", "any_joints", "durations", "velocity_state", "position_jerk_general",
                           "position_jerk_directional",
                           "fixed_duration_general", "fixed_duration_state", "moving_axes_general", "multi_axis", PATTERN,
                           "recovery", "shared_motion", "unlimited", *OVER)
@@ -154,12 +154,12 @@ class Lock(unittest.TestCase):
                           "ramps")
 
     def test_weakened_function_that_the_program_does_not_call(self):
-        path = self.root / "rattle/position_jerk_state/src/motion.rt"
-        head, tail = path.read_text().split("pub fn solve<", 1)
-        tail, count = re.subn(r"ensures \{.*?\n    \}\n", "ensures { ⊤ }\n", tail, count=1, flags=re.S)
+        path = self.root / "rattle/position_jerk_general/src/check.rt"
+        head, tail = path.read_text().split("pub fn fastest_between<", 1)
+        tail, count = re.subn(r"ensures optimal \{.*\}\n", "ensures optimal { ⊤ }\n", tail, count=1)
         self.assertEqual(count, 1)
-        path.write_text(head + "pub fn solve<" + tail)
-        self.assert_refused("position_jerk_state")
+        path.write_text(head + "pub fn fastest_between<" + tail)
+        self.assert_refused("position_jerk_general")
 
     def test_changed_public_signature(self):
         self.assert_fails(MOTION, "pub fn plan(", "pub fn plan<const N: usize>(", "velocity", PATTERN, *OVER)

@@ -107,7 +107,8 @@ uint32_t motion_controller_set_cycle(motion_controller *controller, double cycle
  * - MOTION_TRAJECTORY_DURATION: a stop of more than 7000 s.
  * - MOTION_NO_MOTION: a_max or j_max is 0, and the axis cannot come to rest with it.
  * - MOTION_UNBOUNDED: the axis moves, and a_max and j_max are both INFINITY, so no stop is the fastest.
- * - MOTION_LIMIT_RANGE: without a_max the stop might need an acceleration of 1e9 or more. */
+ * - MOTION_LIMIT_RANGE: without a_max the stop might need an acceleration of 1e9 or more.
+ * - MOTION_FLOAT_SETTINGS: whatever the state, see motion.h. Restore the settings and call it again. */
 uint32_t motion_controller_stop(motion_controller *MOTION_RESTRICT controller,
                                 const motion_limits *MOTION_RESTRICT limits);
 

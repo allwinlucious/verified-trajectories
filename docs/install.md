@@ -16,9 +16,10 @@ Nothing is published yet: there is no release to download and no package index h
 - **The processor must be x86-64-v3** (AVX2, FMA, BMI2: Intel Haswell or AMD Excavator, and later, though not every
   low-end model). Nothing checks this: on an older processor the program dies on an illegal instruction.
 - **glibc 2.34 or newer** (RHEL 9, Ubuntu 22.04, Debian 12). No musl, so no Alpine.
-- **The floating-point environment must be the default one:** round to nearest, subnormals kept, no traps. Linking
-  with `-ffast-math` or `-Ofast` can switch on flush-to-zero for the whole process. Nothing checks this, and the
-  proved bounds say nothing about such a process.
+- **The floating-point settings of the calling thread must be the default ones:** round to nearest, subnormals kept. Linking
+  with `-ffast-math` or `-Ofast` can switch on flush-to-zero for the whole process. Every call checks this first, and under other settings it changes nothing
+  and returns `MOTION_FLOAT_SETTINGS` ([what to do](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#changed-floating-point-settings)). Unmasked exceptions are not
+  checked: they end the program with a signal.
 - Call it from any thread, but not from a signal handler, and do not `longjmp` or unwind through a call. Calls on
   [one controller](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#once-per-control-cycle) must not overlap. After a `fork` in a program with several threads, do not call it in the child. (These are
   [Rattle's rules for foreign callers](https://github.com/anthropics/rattle/blob/main/rattle/compiler/backend/abi/ffi/README.md).)
@@ -143,7 +144,7 @@ in `MOTION_VERSION`, the version.
 Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION` (with an infinite or a zero limit
 also `MOTION_NO_MOTION`, `MOTION_UNBOUNDED` or `MOTION_LIMIT_RANGE`), `motion_plan_joints` also
 `MOTION_NO_LINE` or `MOTION_SPEED_LIMIT` and `motion_replan` also `MOTION_KEPT`, and writes its output only on
-`MOTION_OK`; `motion_plan_joints` writes the joint on every call. A pointer must be null or point to a whole struct. Null is refused, except for
+`MOTION_OK`. Under [changed floating-point settings](#platform-limits) every one returns `MOTION_FLOAT_SETTINGS`. `motion_plan_joints`, `motion_joints_controller_update` and `motion_joints_controller_stop` write the joint on every call, also on an error. A pointer must be null or point to a whole struct. Null is refused, except for
 the last pointer of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
 `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be copied, but only
 `motion_plan`, `motion_replan` and `motion_plan_axes` should fill it in, as only `motion_plan_joints` a `motion_move`, and it is not a format to store or pass between versions.
