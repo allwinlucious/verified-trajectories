@@ -55,7 +55,7 @@ static void pass_back(void) {
 }
 
 int main(void) {
-    const motion_limits limits = {1, 4, 30};
+    const motion_limits limits = {1, 4, 30, 0, 0};
     uint32_t i;
     int cycle, arrived = 0;
 

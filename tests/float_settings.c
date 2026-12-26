@@ -25,7 +25,7 @@ static motion_input input;
 static motion_axis axes[3];
 static motion_joint joints[3];
 static const motion_joints_settings settings = {0, 0};
-static motion_limits limits = {1, 4, 30};
+static motion_limits limits = {1, 4, 30, 0, 0};
 static motion_timing timing = {2, 1};
 static motion_limits joints_limits[3];
 static motion_trajectory trajectory;

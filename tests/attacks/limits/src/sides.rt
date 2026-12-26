@@ -1,0 +1,80 @@
+#![dialect(Rattle)]
+
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::plan::plan;
+use motion::sample::Trajectory;
+use motion::sides::sided;
+use motion::stop::stop;
+
+ghost { use Rattle.motion.specs.Raise as S };
+ghost { from Rattle.motion.specs.Stop use Halts, Stops };
+
+// WRONG programs for limits that differ by direction, all from the contract as it was before those limits:
+// `upper_only` plans without a look at v_min and a_min, so with v_max and a_max in both directions. It meets the whole contract for the
+//    limits that it took.
+// `upper_stop` is the same for the stop.
+// `turned_away` answers InvalidInput, as for any limit that is not a number.
+//
+// The move: from v = 0 and a = -1 to v = -5 with a_min = -1, a_max = 2 and j_max = 4. `upper_only` first takes 0.25 s down to the acceleration
+// -2; the right answer holds -1. The stop from v = 5 without acceleration goes down to -2 too, in 0.5 s. proofs/Sides.antt refuses all three answers.
+
+#[total]
+fn without(limits: &Limits) -> Limits
+    ensures { result ≡ specs.without limits.now }
+{
+    Limits { v_max: limits.v_max, a_max: limits.a_max, j_max: limits.j_max, v_min: f64::from_bits(0), a_min: f64::from_bits(0) }
+}
+
+#[total]
+pub fn upper_only<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures planned { S.Planned (specs.evened input.now) result }
+    ensures safe { S.Safe (specs.evened input.now) result }
+{
+    plan(&Input { control: input.control, current: input.current, target: input.target, limits: without(&input.limits) })
+}
+
+#[total]
+pub fn upper_stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures stops { Stops state.now (specs.without limits.now) result }
+    ensures safe { Halts state.now (specs.without limits.now) result }
+{
+    stop(state, &without(limits))
+}
+
+#[total]
+pub fn turned_away<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+{
+    if sided(input) { Err(Error::InvalidInput) } else { plan(input) }
+}
+
+const HALF: u64 = 4602678819172646912;
+const QUARTER: u64 = 4598175219545276416;
+
+fn limits() -> Limits {
+    Limits { v_max: 10.0, a_max: 2.0, j_max: 4.0, v_min: -8.0, a_min: -1.0 }
+}
+
+fn down() -> Input {
+    Input { control: Control::Velocity, current: State { p: 0.0, v: 0.0, a: -1.0 }, target: State { p: 0.0, v: -5.0, a: 0.0 }, limits: limits() }
+}
+
+#[test]
+fn a_motion_passes_the_lower_limit() {
+    let Ok(wrong) = upper_only(&down()) else { assert!(false); return };
+    assert!(wrong.row == 1 && wrong.flip == 1 && wrong.w0 == QUARTER && wrong.w2 == HALF);
+    let Ok(right) = plan(&down()) else { assert!(false); return };
+    assert!(right.row == 1 && right.flip == 1 && right.w0 == 0 && right.w2 == QUARTER);
+    assert!(matches!(turned_away(&down()), Err(Error::InvalidInput)));
+}
+
+#[test]
+fn a_stop_passes_the_lower_limit() {
+    let state = State { p: 0.0, v: 5.0, a: 0.0 };
+    let Ok(wrong) = upper_stop(&state, &limits()) else { assert!(false); return };
+    assert!(wrong.row == 1 && wrong.flip == 1 && wrong.w0 == HALF && wrong.w2 == HALF);
+    let Ok(right) = stop(&state, &limits()) else { assert!(false); return };
+    assert!(right.row == 1 && right.flip == 1 && right.w0 == QUARTER && right.w2 == QUARTER);
+}

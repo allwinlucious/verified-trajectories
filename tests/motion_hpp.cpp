@@ -246,6 +246,30 @@ static void joints_at_rest() {
     CHECK(planned > 500);
 }
 
+// Limits that differ by direction, from containers, and what a struct holds that a caller fills in field by field.
+static void limits_for_each_direction() {
+    motion::Limits filled;
+    filled.v_max = 1, filled.a_max = 3, filled.j_max = 20;
+    CHECK(filled.v_min == 0 && filled.a_min == 0);
+    const motion::Limits braces{1, 3, 20}, down{1, 3, 20, -1, -1};
+    CHECK(braces.v_min == 0 && braces.a_min == 0);
+    const motion::Input even{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, braces}, sided{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, down};
+    CHECK(motion::plan(sided).value().duration().value() > motion::plan(even).value().duration().value());
+    const std::array<double, 2> zero{0, 0}, one{1, 1}, three{3, 3}, twenty{20, 20}, v_min{0, -.5}, a_min{-1, 0};
+    motion::Joints joints(2);
+    joints.current(zero, zero, zero).target(one, zero, zero).limits(one, three, twenty, v_min, a_min);
+    CHECK(joints[0].limits.a_min == -1 && joints[0].limits.v_min == 0 && joints[1].limits.v_min == -.5 && joints[1].limits.a_min == 0);
+    CHECK(motion::plan_joints(joints).error() == Error::invalid_input && motion::plan_joints(joints).joint() == 0);
+    joints[0].mode = joints[1].mode = MOTION_INDEPENDENT;
+    const auto plan = motion::plan_joints(joints).value();
+    CHECK(plan[0].duration().value() == motion::plan(sided).value().duration().value());
+    motion::JointsController loop = motion::JointsController::create(.001, 2).value();
+    CHECK(loop.update(joints).ok() && loop.stop(motion::JointsLimits(one, three, twenty, v_min, a_min)).ok());
+    const std::vector<double> short_one(1, -1.);
+    CHECK(motion::Joints(2).limits(one, three, twenty, short_one, a_min).size() == 0);
+    CHECK(joints.limits(one, three, twenty)[0].limits.a_min == 0);  // the lower ones are gone
+}
+
 static void joints_with_modes() {
     int planned = 0, refused = 0, named = 0;
     for (int n = 0; n < 1000; n++) {
@@ -621,6 +645,7 @@ int main() {
     errors();
     float_settings();
     joints_at_rest();
+    limits_for_each_direction();
     joints_with_modes();
     containers();
     memory();

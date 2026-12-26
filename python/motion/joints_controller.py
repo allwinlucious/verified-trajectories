@@ -148,19 +148,20 @@ class JointController(_Locked):
     def stop(self, limits):
         """The protective stop: from the next `update` on, every joint brakes to rest whatever the input is.
 
-        `limits` has (v_max, a_max, j_max) for each joint, in order, also for those that are off, and has to end. On an error, such as a limit out of
+        `limits` has (v_max, a_max, j_max), or (v_max, a_max, j_max, v_min, a_min), for each joint, in order, also for those that are off, and has to end. On an error, such as a limit out of
         range, the controller is left as it was, and no joint stops."""
         limits = _items("limits", limits)
         request = (_Limits * len(limits))()
         for i, one in enumerate(limits):
             try:
-                v_max, a_max, j_max = one
+                v_max, a_max, j_max, *lower = one
+                v_min, a_min = lower or (None, None)
             except (TypeError, ValueError):
-                error = _wrong(f"joint {i}: limits are (v_max, a_max, j_max), not {one!r}")
+                error = _wrong(f"joint {i}: limits are (v_max, a_max, j_max), or these and (v_min, a_min), not {one!r}")
                 error.joint = i if isinstance(error, InvalidInput) else None
                 raise error from None
             try:
-                request[i] = _limits(v_max, a_max, j_max)
+                request[i] = _limits(v_max, a_max, j_max, v_min, a_min)
             except InvalidInput as wrong:
                 error = InvalidInput(f"joint {i}: {wrong}")
                 error.joint = i

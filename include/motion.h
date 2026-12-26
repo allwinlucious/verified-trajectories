@@ -86,14 +86,29 @@ typedef struct {
  * Other finite values are refused, also from 1e9 on. With j_max = INFINITY target.a must be 0 and current.a is not used, except for a joint with MOTION_LINE
  * beside others: pass the acceleration that it has. Where the speeds of the group are near 0 and neither the targets nor the ways tell how fast it moves
  * for each other one, its acceleration does, and without it the call is refused with MOTION_NO_LINE.
- * motion_axis takes neither INFINITY nor 0. */
-typedef struct {
+ * motion_axis takes neither INFINITY nor 0.
+ *
+ * v_min and a_min are the limits in the negative direction. 0 means the same as the other direction, -v_max or -a_max, so {1, 3, 20} has equal
+ * limits. In C a variable that is filled in field by field needs these two set as well; from C++14 on they start as 0.
+ * Otherwise they are negative, from -1e-6 to above -1e9, and v_max, a_max and j_max are in [1e-6, 1e9) too: neither INFINITY nor 0.
+ * MOTION_VELOCITY does not read v_min. With one of them different from the other direction:
+ *   - a current state past a limit by more than a relative 1e-12 of the larger of the two is MOTION_INVALID_INPUT: there is no way back yet;
+ *   - v passes v_min and v_max by at most 2e-11 of the larger of the two, and a its limits by 2e-12;
+ *   - a joint that has to arrive together with others is MOTION_INVALID_INPUT, in motion_plan_axes and motion_plan_joints, and so is one with a minimum
+ *     duration or whole cycles. For groups that is to come, with these same fields. */
+typedef struct motion_limits {
     double v_max, a_max, j_max;
+#if defined(__cplusplus) && __cplusplus >= 201402L
+    double v_min = 0, a_min = 0;
+#else
+    double v_min, a_min;
+#endif
 } motion_limits;
 
 /* Every value that is read must be finite, except the limits, which may be INFINITY as motion_limits says.
  * MOTION_VELOCITY does not read target.p.
- * |target.a| must be at most a_max and, in position control, |target.v| at most v_max. In position control
+ * |target.a| must be at most a_max and, in position control, |target.v| at most v_max; with v_min and a_min, target.a and target.v must be between
+ * the two limits, and so must each speed below. In position control
  * with a jerk limit, the speed at which the acceleration could be 0 before the target must be within v_max too:
  *     |v - a |a| / (2 j_max)| <= v_max   for the target
  * Anything else is MOTION_INVALID_INPUT.
@@ -232,7 +247,7 @@ uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double
 #define MOTION_RULE_CONTROL 1 /* control is neither MOTION_POSITION nor MOTION_VELOCITY */
 #define MOTION_RULE_LINE 2 /* `line` of several joints is neither 0 nor 1 */
 #define MOTION_RULE_JOINTS 3 /* there are no joints */
-#define MOTION_RULE_SPEED_LIMIT 4 /* v_max is not in [1e-6, 1e9), nor, for one joint, 0 or INFINITY */
+#define MOTION_RULE_SPEED_LIMIT 4 /* v_max is not in [1e-6, 1e9), nor, for one joint, 0 or INFINITY; or v_min is not a limit for this function */
 #define MOTION_RULE_ACCELERATION_LIMIT 5 /* the same of a_max */
 #define MOTION_RULE_JERK_LIMIT 6 /* the same of j_max */
 #define MOTION_RULE_CURRENT_POSITION 7 /* not finite; the start of a joint */

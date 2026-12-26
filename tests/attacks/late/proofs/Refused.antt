@@ -1,12 +1,13 @@
 -- What `Planned` refuses: a raise without need, one above the least, one above the cap, and a detour that a raise saves.
-from RattleGenerated.Prelude use Bool, Err, List, Ok, [], cond, Result, eqb, false, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, List, Ok, [], cond, Result, eqb, false, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from Rattle.attack_late.specs use Marked, Marked-first, lifted-all
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use PlannedAt, PlannedFor, extended, Zero, infinity, Planned as Direct
+from Rattle.motion.specs use PlannedAt, PlannedFor, extended, sign-bit, Zero, infinity, Planned as Direct
 from Rattle.motion.specs.Lemmas.Kinds use same-extended, same-frozen
 from Rattle.motion.specs.Lemmas.Raise use limit-is, still-limited
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
-from Rattle.motion.specs.Raise use CAP, Contained, Counts, Final, Kept, TOP, Least, Planned, Under-way, Useless, lift, limit-word, lifted, up-to
+from Rattle.motion.specs.Raise use CAP, Contained, Counts, Final, Kept, TOP, Least, Planned, Planned-even, Under-way, Useless, lift, limit-word, lifted, up-to
+from Rattle.motion.specs.Sides use Sided, sided, sided-at
 from Rattle.motion.types use Position, InvalidInput, input-Error, input-Input, sample-Trajectory
 from Rattle.group_motion.specs use Arranged as Exact, Asked, Asks, Coasted, Coasting, JointV, MotionV, Posed, Valid, Writes, Written, Wrote, inert, inputs, lines, stood
 from Rattle.group_motion.specs.Raise use Arranged, Counts as Counts-all, Least as Least-all, Lifts, Raised as Raised-all, Under-way as Moves-on, lifted-one
@@ -16,13 +17,14 @@ from Rattle.shared_motion.specs use Spanned, Ends, Formed, KeepsPositionPlain, K
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Ieee use Float
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
-from std.Bool use false≢true
+from std.Bool use false≢true, not
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
 
 -- The inputs of `Marked`, wherever the limit lies.
 abbrev Jerked : input-Input → Type 0
 Jerked i = (i.control ≡ Position) × (¬ (to_bits i.limits.j_max ≡ infinity)) × (¬ (Zero (to_bits i.current.a) × Zero (to_bits i.target.a))) × (extended i ≡ false)
+    × Zero (to_bits i.limits.v_min) × Zero (to_bits i.limits.a_min)
 
 -- A motion of one solve carries the jerk limit of that solve, which is a limit.
 one-solve : (i : input-Input) (tr : sample-Trajectory) → Jerked i → Direct i (Ok tr) → (tr.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
@@ -53,7 +55,7 @@ still-finite : (k : ℕ) (x : Float) → ¬ (to_bits x ≡ infinity) → ¬ (to_
 still-finite k x some is = some ((eqb-eq-true_iff _ _).0 (sym (still-limited k x) ∙ (eqb-eq-true_iff _ _).1 is))
 
 jerked-on : (k : ℕ) (i : input-Input) → Jerked i → Jerked (lifted k i)
-jerked-on k i m = (m.0, still-finite k i.limits.j_max m.1, m.2, same-extended k i ∙ m.3)
+jerked-on k i m = (m.0, still-finite k i.limits.j_max m.1, m.2, same-extended k i ∙ m.3, m.4, m.5)
 
 -- The jerk limit, raised by at most n, stays below 1e9.
 abbrev Room : ℕ → Float → Type 0
@@ -75,17 +77,29 @@ Raised-by i tr k =
     Under-way i × (1 ≤ k) × (k ≤ 1024) × (tr.j ≡ to_bits i.limits.j_max + k)
     × ((slow : Result sample-Trajectory input-Error) × Direct i slow × Least k i slow)
 
+even-of : (i : input-Input) → Jerked i → sided i ≡ false
+even-of i m =
+    let z : (n : ℕ) → n % 9223372036854775808 ≡ 0 → eqb (n % 9223372036854775808) 0 ≡ true = λ n h. grind_qf only (h) in
+    ap (λ c. sided-at c i.limits) m.0
+    ∙ ap₂ (λ a b. not ((a || (ltb (to_bits i.limits.v_max) sign-bit && eqb (to_bits i.limits.v_min) (to_bits i.limits.v_max + sign-bit)))
+        && (b || (ltb (to_bits i.limits.a_max) sign-bit && eqb (to_bits i.limits.a_min) (to_bits i.limits.a_max + sign-bit)))))
+        (z _ m.4) (z _ m.5)
+
 shown : (i : input-Input) (tr : sample-Trajectory) → Jerked i → Room 1024 i.limits.j_max → Planned i (Ok tr)
     → (limit-word (to_bits i.limits.j_max) ≡ true)
       × ◌⊎◌ {1, 1} ((tr.j ≡ to_bits i.limits.j_max) × Kept i (Ok tr)) ((k : ℕ) × Raised-by i tr k)
-shown i tr m room (inl h) = let o = one-solve i tr m h.0 in (o.1, inl (o.0, h))
-shown i tr m room (inr (way, (slow, d, (k, some, small, quick, saves, least, _)))) =
-    let o = one-solve (lifted k i) tr (jerked-on k i m) quick in
-    let w = raised-word k i.limits.j_max (omega only (room, small)) o.1 in
-    (w.1, inr (k, (way, some, small, o.0 ∙ w.0, (slow, d, least))))
+shown i tr m room h = by (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) (even-of i m) h)
+  where
+    by : Planned-even i (Ok tr) → (limit-word (to_bits i.limits.j_max) ≡ true)
+        × ◌⊎◌ {1, 1} ((tr.j ≡ to_bits i.limits.j_max) × Kept i (Ok tr)) ((k : ℕ) × Raised-by i tr k)
+    by (inl h) = let o = one-solve i tr m h.0 in (o.1, inl (o.0, h))
+    by (inr (way, (slow, d, (k, some, small, quick, saves, least, _)))) =
+        let o = one-solve (lifted k i) tr (jerked-on k i m) quick in
+        let w = raised-word k i.limits.j_max (omega only (room, small)) o.1 in
+        (w.1, inr (k, (way, some, small, o.0 ∙ w.0, (slow, d, least))))
 
 near' : (i : input-Input) → Marked i → Jerked i × Room 1024 i.limits.j_max
-near' i m = ((m.0, m.1, m.2, m.4), omega only (m.3))
+near' i m = ((m.0, m.1, m.2, m.4, m.5, m.6), omega only (m.3))
 
 -- A plan for limits raised twice shows at least both raises.
 pub at-least : (m n : ℕ) (i : input-Input) (tr : sample-Trajectory) → m + n ≤ 2048 → Marked i → Planned (lifted n (lifted m i)) (Ok tr)

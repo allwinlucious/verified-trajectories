@@ -87,7 +87,7 @@ class Controller(_Locked):
         _call("motion_controller_init", ctypes.byref(self._raw), _number("cycle", cycle))
 
     def update(self, current, target, v_max, a_max, j_max=math.inf, control="position", min_duration=None,
-               whole_cycles=False):
+               whole_cycles=False, v_min=None, a_min=None):
         """The state to command now. On an error the controller is left as it was.
 
         The motion lasts at least `min_duration` seconds, and with `whole_cycles` a whole number of control cycles. Both are part of
@@ -95,7 +95,8 @@ class Controller(_Locked):
         `min_duration` counts from there again. A joint at rest at its target has arrived in the first cycle, whatever the two are. Any other
         joint has the limits of a group of one in `plan_joints`: a limit of 0 can leave one duration only, and if the two do not allow that
         one, the error is TrajectoryDuration. A joint that starts outside its limits gets back within them first, and that way counts too. With
-        a limit of 0 that is NoMotion. (Velocity control does not read v_max, so there it does not count.)
+        a limit of 0 that is NoMotion. (Velocity control does not read v_max, so there it does not count.) `v_min` and `a_min` are those of `motion.plan`;
+        a joint whose limits differ by direction takes neither of the two yet: InvalidInput.
 
         During a protective stop the arguments are not read: it brakes on whatever they are, None included. A stop
         that begins while they are read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""
@@ -104,7 +105,7 @@ class Controller(_Locked):
             request = timing = None  # a null pointer, with which only a stop goes on
             if self._raw.mode != _STOPPING:
                 try:
-                    request = _request(current, target, v_max, a_max, j_max, control)
+                    request = _request(current, target, v_max, a_max, j_max, control, v_min, a_min)
                     timing = _timing(min_duration, whole_cycles)
                 except Exception:
                     if self._raw.mode != _STOPPING:
@@ -136,13 +137,14 @@ class Controller(_Locked):
         with self._lock:
             _call("motion_controller_set_cycle", ctypes.byref(self._raw), _number("cycle", cycle))
 
-    def stop(self, v_max, a_max, j_max=math.inf):
+    def stop(self, v_max, a_max, j_max=math.inf, v_min=None, a_min=None):
         """The protective stop: from the next `update` on, brake to rest whatever its input is.
 
         On an error the controller is left as it was, and does not stop. The errors are InvalidInput (a limit out of range, an acceleration so far
         past a_max that `plan` refuses it, or no state commanded yet), TrajectoryDuration, and for limits that are infinite or 0 NoMotion (a joint that moves, with
-        a_max=0 or j_max=0), Unbounded (neither a_max nor j_max) and LimitRange."""
-        limits = _limits(v_max, a_max, j_max)
+        a_max=0 or j_max=0), Unbounded (neither a_max nor j_max) and LimitRange. Where a_min differs from -a_max, any acceleration outside the two is
+        InvalidInput."""
+        limits = _limits(v_max, a_max, j_max, v_min, a_min)
         with self._lock:
             try:
                 _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(limits))
@@ -164,9 +166,9 @@ def _stop_requests(state, limits):
     return (_Input(0, _State(), _State(), limits), _Input(1, state, _State(), limits))
 
 
-def stop(current, v_max, a_max, j_max=math.inf):
-    """The fastest stop from `current`, a (position, velocity, acceleration), as a Trajectory."""
-    state, limits = _state("current", current), _limits(v_max, a_max, j_max)
+def stop(current, v_max, a_max, j_max=math.inf, v_min=None, a_min=None):
+    """The fastest stop from `current`, a (position, velocity, acceleration), as a Trajectory. The limits are those of `plan`."""
+    state, limits = _state("current", current), _limits(v_max, a_max, j_max, v_min, a_min)
     raw = _Trajectory()
     try:
         _call("motion_stop", ctypes.byref(state), ctypes.byref(limits), ctypes.byref(raw))

@@ -511,4 +511,5 @@ tests of `jumps` and two more solves, so a plan is at most three solves.
   17 µs a case natively on the generated cases, 94 µs with the constant guess 0 that the first version had
   ([notes](../rattle/position_jerk_directional/NOTES.md#number-of-steps)).
 
-The solver is not part of the motion library.
+In the motion library it answers position control where a limit differs by direction
+([library-and-online-loop.md](library-and-online-loop.md#limits-for-each-direction)).

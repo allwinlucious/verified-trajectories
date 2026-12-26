@@ -35,7 +35,7 @@
 namespace motion {
 
 using State = motion_state;        // p, v, a
-using Limits = motion_limits;      // v_max, a_max, j_max
+using Limits = motion_limits;      // v_max, a_max, j_max, and v_min, a_min: 0 for the same in both directions
 using Input = motion_input;        // control, current, target, limits
 using Output = motion_output;      // state, time, finished, new_calculation, jerk
 using Timing = motion_timing;      // min_duration, whole_cycles
@@ -364,9 +364,18 @@ struct Joints : motion_joints_settings {
     template <class P, class V, class A>
     Joints target(const P &p, const V &v, const A &a) && { return set(p, v, a, &Joint::target); }
     template <class V, class A, class J>
-    Joints &limits(const V &v_max, const A &a_max, const J &j_max) & { return set(v_max, a_max, j_max, &Joint::limits); }
+    Joints &limits(const V &v_max, const A &a_max, const J &j_max) & { return bound(v_max, a_max, j_max); }
     template <class V, class A, class J>
-    Joints limits(const V &v_max, const A &a_max, const J &j_max) && { return set(v_max, a_max, j_max, &Joint::limits); }
+    Joints limits(const V &v_max, const A &a_max, const J &j_max) && { return bound(v_max, a_max, j_max); }
+    // The same with the limits in the negative direction, 0 for the same as in the other one.
+    template <class V, class A, class J, class W, class B>
+    Joints &limits(const V &v_max, const A &a_max, const J &j_max, const W &v_min, const B &a_min) & {
+        return bound(v_max, a_max, j_max).lower(v_min, a_min);
+    }
+    template <class V, class A, class J, class W, class B>
+    Joints limits(const V &v_max, const A &a_max, const J &j_max, const W &v_min, const B &a_min) && {
+        return bound(v_max, a_max, j_max).lower(v_min, a_min);
+    }
 
     // The commanded states, passed back as they are for the next cycle. Only for a Joints that stays, not for a temporary.
     Joints &current(const JointsOutput &output) & {
@@ -380,6 +389,22 @@ private:
     Joints &set(const X &x, const Y &y, const Z &z, Field field) {
         if (!detail::all_have(size(), x, y, z)) joints_.clear();
         for (std::size_t i = 0; i < size(); i++) joints_[i].*field = {detail::at(x, i), detail::at(y, i), detail::at(z, i)};
+        return *this;
+    }
+
+    template <class V, class A, class J>
+    Joints &bound(const V &v_max, const A &a_max, const J &j_max) {
+        if (!detail::all_have(size(), v_max, a_max, j_max)) joints_.clear();
+        for (std::size_t i = 0; i < size(); i++) joints_[i].limits = {detail::at(v_max, i), detail::at(a_max, i), detail::at(j_max, i), 0, 0};
+        return *this;
+    }
+    template <class W, class B>
+    Joints &lower(const W &v_min, const B &a_min) {
+        if (!detail::all_have(size(), v_min, a_min)) joints_.clear();
+        for (std::size_t i = 0; i < size(); i++) {
+            joints_[i].limits.v_min = detail::at(v_min, i);
+            joints_[i].limits.a_min = detail::at(a_min, i);
+        }
         return *this;
     }
 
@@ -429,11 +454,17 @@ struct JointsLimits {
 
     template <class V, class A, class J>
     JointsLimits(const V &v_max, const A &a_max, const J &j_max) : limits(detail::joint_count(v_max, a_max, j_max)) {
-        for (std::size_t i = 0; i < limits.size(); i++) limits[i] = {detail::at(v_max, i), detail::at(a_max, i), detail::at(j_max, i)};
+        for (std::size_t i = 0; i < limits.size(); i++) limits[i] = {detail::at(v_max, i), detail::at(a_max, i), detail::at(j_max, i), 0, 0};
+    }
+    template <class V, class A, class J, class W, class B>
+    JointsLimits(const V &v_max, const A &a_max, const J &j_max, const W &v_min, const B &a_min)
+        : limits(detail::joint_count(v_max, a_max, j_max, v_min, a_min)) {
+        for (std::size_t i = 0; i < limits.size(); i++)
+            limits[i] = {detail::at(v_max, i), detail::at(a_max, i), detail::at(j_max, i), detail::at(v_min, i), detail::at(a_min, i)};
     }
 };
 
-// The control loop for several joints, with a protective stop of all of them. `create` takes the memory of `size` joints, 1,088
+// The control loop for several joints, with a protective stop of all of them. `create` takes the memory of `size` joints, 1,120
 // bytes each, and the class takes no more after it. In the library an update that plans asks for some. One with more joints is refused.
 class JointsController {
 public:

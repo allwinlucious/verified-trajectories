@@ -2,7 +2,7 @@
 //! third follows a target that moves in every cycle, which does not keep them from arriving. From the 1500th cycle on all of them
 //! brake to rest.
 #[repr(C)] #[derive(Clone, Copy, Default)] struct State { p: f64, v: f64, a: f64 }
-#[repr(C)] #[derive(Clone, Copy, Default)] struct Limits { v_max: f64, a_max: f64, j_max: f64 }
+#[repr(C)] #[derive(Clone, Copy, Default)] struct Limits { v_max: f64, a_max: f64, j_max: f64, v_min: f64, a_min: f64 }
 #[repr(C)] #[derive(Clone, Copy, Default)]
 struct Joint { mode: u32, control: u32, current: State, target: State, limits: Limits }
 #[repr(C)] struct JointsSettings { min_duration: f64, cycle: f64 }
@@ -28,12 +28,12 @@ extern "C" {
 
 fn main() {
     let rest = |p| State { p, v: 0.0, a: 0.0 };
-    let limits = Limits { v_max: 1.0, a_max: 4.0, j_max: 30.0 };
+    let limits = Limits { v_max: 1.0, a_max: 4.0, j_max: 30.0, v_min: 0.0, a_min: 0.0 };
     let (mut joints, mut stop) = (Vec::new(), Vec::new());
     for (i, target) in [0.8, -0.3, 0.0].into_iter().enumerate() {
         let mode = if i < 2 { 0 } else { 3 }; // together, and independent
         joints.push(Joint { mode, control: 0, current: rest(0.0), target: rest(target), limits });
-        stop.push(Limits { v_max: 1.0, a_max: 8.0, j_max: 100.0 });
+        stop.push(Limits { v_max: 1.0, a_max: 8.0, j_max: 100.0, v_min: 0.0, a_min: 0.0 });
     }
     let (mut head, mut places) = (JointsHead::default(), vec![JointPlace::default(); joints.len()]);
     let (mut output, mut flags) = (vec![Output::default(); joints.len()], JointsFlags::default());

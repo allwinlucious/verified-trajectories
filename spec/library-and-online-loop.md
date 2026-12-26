@@ -12,7 +12,7 @@ time and each joint's own shortest time (*Reasons, jerk and own times* below), a
 ([`rattle/controller`](../rattle/controller/); *The controller* below). Position extrema and the first time at a position are
 part of the library for a motion of one joint and for a joint among several, as are the first time at a speed and the phases
 ([`rattle/queries`](../rattle/queries/); *Questions about a planned motion* and the sections after it). The rest of this spec
-(`validate_input`, limits per direction) is not built. Joints also start outside their limits: [start-outside.md](start-outside.md) has the rules (`rattle/outside`, `rattle/outside_joints`). **The first version differs from this spec** (details under *Known
+(`validate_input`) is not built. One joint has limits per direction ([*Limits for each direction*](#limits-for-each-direction)), joints that arrive together do not. Joints also start outside their limits: [start-outside.md](start-outside.md) has the rules (`rattle/outside`, `rattle/outside_joints`). **The first version differs from this spec** (details under *Known
 differences*): jerk-limited position control refuses some inputs that have a motion; a state within `τ` past a limit
 raises that limit on both sides; the controller replans from the numbers it is given, not from an exact stored state;
 and `sample(duration)` can be the state a moment before the end. That
@@ -346,21 +346,22 @@ its phases read it like any other, and no field of a trajectory changes.
 6. No limit is raised to save a detour ([a start that misses a limit by its rounding](#a-start-that-misses-a-limit-by-its-rounding)): there is one solve. The rule of the
    solver itself next to a jump of the least time still holds.
 
-**What it promises** (`Sided`, `Within-sides` in [`rattle/motion/specs`](../rattle/motion/specs/Sides.antt)), with `V` and `A` the larger of the two limits of the speed and
+**What it promises** (`Sided`, `Sides-in`, `Within-sides` in [`rattle/motion/specs`](../rattle/motion/specs/Sides.antt)), with `V` and `A` the larger of the two limits of the speed and
 of the acceleration:
 
 7. At every time and in every sample `a_min − 2·10⁻¹² A ≤ a ≤ a_max + 2·10⁻¹² A`, and in position control, until the motion ends,
    `v_min − 2·10⁻¹¹ V ≤ v ≤ v_max + 2·10⁻¹¹ V`. The jerk keeps to `j_max`, and from the end on the target is held, as for every plan. Under the limits that apply (4) the
-   acceleration has no room at all in position control, and the speed and the end only a `2⁻⁴¹` of the pace of the row, which the bound above rounds up.
+   acceleration has no room at all in position control, and the speed and the end only a `2⁻⁴¹` of the pace of the row, which the bound above rounds up. Both control loops
+   command states of such a motion, so the bounds hold for every state that they command (`WaysOn` and `Holds-main` for one joint, `Limited` for each of several).
 8. The time is the least one under the limits that apply, as the spec of the solver says it.
 
 **The stop.**
 
 9. From a state from which a stop within all the limits exists, it is `stop_directional`: the fastest one, and its speed keeps to `v_min` and `v_max` exactly. From any other
-   state it is the fastest change to rest in velocity control, which does not bound the speed. An acceleration past its limit by more than point 4 allows is refused if the
+   state it is the fastest change to rest in velocity control, which does not bound the speed. Every stop has the bound on `a` of point 7. An acceleration past its limit by more than point 4 allows is refused if the
    limits of the acceleration differ, because there is no way back yet. **A refused stop does not stop.**
 10. The steps of such a stop are not bounded by a clause ([determinism-and-running-time.md](determinism-and-running-time.md)). Nor is it stated that the contract admits one
-    answer only.
+    answer only, for a stop of the library, of a control loop or of several joints.
 
 **Why an input is refused.** `check` has the same rules. Where a limit differs: the rules 4 and 5 ask for both limits in their range, and name `v_min` or `a_min` where `v_max` or
 `a_max` is in it; rule 6 asks for a finite `j_max`; the rules 15 to 20 compare with the limit on the side of the value.

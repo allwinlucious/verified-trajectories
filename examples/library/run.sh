@@ -33,12 +33,13 @@ python3 examples/library/reasons.py
 layouts() {
   perl -0777 -e '
     ($lang, $_, $headers) = (shift, scalar <>, join "", <>); s|//[^\n]*||g; $headers =~ s|/\*.*?\*/||gs;
+    $headers =~ s/#if defined\(__cplusplus\) && [^\n]*\n.*?#else\n(.*?)#endif\n/$1/gs;  # the fields as C has them
     while (/((?:#\[[^\]]*\]\s*)*)struct (\w+)\s*\{(.*?)\}/gs) {
       my ($attributes, $name, $body) = ($1, $2, $3);
       (my $c = "motion$name") =~ s/([A-Z])/_\l$1/g;
       $types .= ($attributes =~ /repr\(C\)/ ? "#[repr(C)] " : "") . "struct $name {$body}\n";
       $print .= $lang eq "c" ? "printf(\"$name %zu\\n\", sizeof($c));\n" : "println!(\"$name {}\", std::mem::size_of::<$name>());\n";
-      my ($declared) = $headers =~ /struct \{([^{}]*)\} $c;/;
+      my ($declared) = $headers =~ /struct (?:\w+ )?\{([^{}]*)\} $c;/;
       for my $field ($lang eq "c" ? $declared =~ /(\w+)\s*(?:\[[^\]]*\])?\s*[,;]/g : $body =~ /(\w+)\s*:/g) {
         $print .= $lang eq "c" ? "printf(\"$name.$field %zu\\n\", offsetof($c, $field));\n"
           : "{ let s = std::mem::MaybeUninit::<$name>::uninit(); let p = s.as_ptr();

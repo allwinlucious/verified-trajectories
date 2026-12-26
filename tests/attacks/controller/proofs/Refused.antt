@@ -13,7 +13,7 @@ from Rattle.joint_modes.specs.Clock use StateAt, on, snap
 from Rattle.joint_modes.specs.Jerk use JerkAt
 from Rattle.joint_modes.specs.Timing use Timely, pace-of
 from Rattle.joint_modes.types use clock-Clock, motion-Motion as Main, Own, Shared, timing-Timing
-from Rattle.motion.specs use served, ticks-of, value
+from Rattle.motion.specs use served, ticks-of, value, Limit
 from Rattle.outside.specs use Out, Reached, Recovered, begins, none
 from Rattle.outside.types use parts-Motion
 from Rattle.outside_joints.specs use EndedOn, StateOn, UnderwayOn
@@ -29,7 +29,8 @@ from RattleFloats.Solve.Rat use atom, follows as follows-from, lin, ◌&◌
 from RattleFloats.Value use val
 from native.Rat use total
 from reals.Rational.Rat use ℚ, leb, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
-from Rattle.motion.specs.Stop use Exactly, Halts, halt, Inside, Limited, Stops
+from Rattle.motion.specs.Stop use Exactly, Halts-even, Halts-sided, halt, Inside, Limited, Stops, Stops-even, Stops-sided
+from Rattle.motion.specs.Sides use Speed-allowed, even, matches, v-low
 from Rattle.brake.specs use Long
 from Rattle.motion.types use
     input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
@@ -285,42 +286,64 @@ stop-ignores-input old new i other w v r is h =
     let step = (subst (λ b. UpdatedAs b old i w new r) (braking i w) h).lower in
     subst (λ b. UpdatedAs b old other v new r) (sym (braking other v)) (record { lower = step })
 
--- From a state within the limits motion's own stop does not say "invalid".
-straight : (s : input-State) (l : input-Limits) → Limited l → Inside s l → ¬ (Stops s l (Err InvalidInput))
-straight s l fair within (inl unfair) = unfair fair
-straight s l fair within (inr (_, outside, _, _)) = outside within
+-- For limits that are the same in both directions.
+evenly : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → even l ≡ true → Stops s l r → Stops-even s l r
+evenly s l r is = subst (λ b. cond b (Stops-even s l r) (Stops-sided s l r)) is
+
+-- Then motion's own stop does not say "invalid" from a state within the limits.
+straight : (s : input-State) (l : input-Limits) → even l ≡ true → Limited l → Inside s l → ¬ (Stops s l (Err InvalidInput))
+straight s l is fair within h = elim (evenly s l (Err InvalidInput) is h) [
+    | inl unfair ↦ unfair fair
+    | inr out ↦ out.1 within
+  ]
+
+fair-of : (l : input-Limits) → even l ≡ true → Speed-allowed l → Limited l
+fair-of l is =
+    let same' : matches (to_bits l.v_max) (to_bits l.v_min) ≡ true = grind_qf only (is) in
+    subst (λ b. cond b (served (to_bits l.v_max) ≡ true) (Limit (to_bits l.v_max) × Limit (v-low l))) same'
+
+allowed-of : (l : input-Limits) → even l ≡ true → Limited l → Speed-allowed l
+allowed-of l is =
+    let same' : matches (to_bits l.v_max) (to_bits l.v_min) ≡ true = grind_qf only (is) in
+    subst (λ b. cond b (served (to_bits l.v_max) ≡ true) (Limit (to_bits l.v_max) × Limit (v-low l))) (sym same')
 
 -- A stop is not refused from a state within the limits, unless every stop there takes more than 7000 s.
-pub stop-refuses-only-long : (old new : control-Controller) (l : input-Limits) (e : input-Error) → old.mode ≢ Idle → Limited l
+pub stop-refuses-only-long : (old new : control-Controller) (l : input-Limits) (e : input-Error) → old.mode ≢ Idle → even l ≡ true → Limited l
     → Inside old.expected.current l → Stopped old l new (Err e)
     → (e ≡ TrajectoryDuration) × Long old.expected.current.v old.expected.current.a l.v_max l.a_max l.j_max
-stop-refuses-only-long old new l e moving fair within (_, inl (idle, _)) = absurd (moving idle)
-stop-refuses-only-long old new l e moving fair within (_, inr (_, inr (bad, _, _))) = absurd (straight old.expected.current l fair within bad)
-stop-refuses-only-long old new l InvalidInput moving fair within (_, inr (_, inl (bad, _))) = absurd (straight old.expected.current l fair within bad)
-stop-refuses-only-long old new l TrajectoryDuration moving fair within (_, inr (_, inl ((_, inl (_, long, _)), _))) = (refl, long)
-stop-refuses-only-long old new l TrajectoryDuration moving fair within (_, inr (_, inl ((_, inr (outside, _, _)), _))) = absurd (outside within)
-stop-refuses-only-long old new l NoMotion moving fair within (_, inr (_, inl ((_, outside, _, _), _))) = absurd (outside within)
-stop-refuses-only-long old new l Unbounded moving fair within (_, inr (_, inl ((_, outside, _, _), _))) = absurd (outside within)
-stop-refuses-only-long old new l LimitRange moving fair within (_, inr (_, inl ((_, outside, _, _), _))) = absurd (outside within)
+stop-refuses-only-long old new l e moving is fair within (_, inl (idle, _)) = absurd (moving idle)
+stop-refuses-only-long old new l e moving is fair within (_, inr (_, inr (bad, _, _))) = absurd (straight old.expected.current l is fair within bad)
+stop-refuses-only-long old new l e moving is fair within (_, inr (_, inl (h, _))) = by e (evenly old.expected.current l (Err e) is h)
+  where
+    by : (e : input-Error) → Stops-even old.expected.current l (Err e)
+        → (e ≡ TrajectoryDuration) × Long old.expected.current.v old.expected.current.a l.v_max l.a_max l.j_max
+    by InvalidInput (inl unfair) = absurd (unfair fair)
+    by InvalidInput (inr (_, outside, _, _)) = absurd (outside within)
+    by TrajectoryDuration (_, inl (_, long, _)) = (refl, long)
+    by TrajectoryDuration (_, inr (outside, _, _)) = absurd (outside within)
+    by NoMotion (_, outside, _, _) = absurd (outside within)
+    by Unbounded (_, outside, _, _) = absurd (outside within)
+    by LimitRange (_, outside, _, _) = absurd (outside within)
 
 -- An accepted stop is followed from its start on, and from a state within the limits it keeps them exactly and ends at rest.
-pub stop-brakes : (old new : control-Controller) (l : input-Limits) (u : ⊤) → Inside old.expected.current l → Stopped old l new (Ok u)
+pub stop-brakes : (old new : control-Controller) (l : input-Limits) (u : ⊤) → even l ≡ true → Inside old.expected.current l → Stopped old l new (Ok u)
     → (new.mode ≡ Stopping) × (new.clock ≡ record { count = 0; passed = 0; })
       × ((tr : sample-Trajectory) × (new.motion ≡ record { main = Own tr; lead = none }) × Exactly old.expected.current l tr)
-stop-brakes old new l u within (_, (m, inr (bad, fair, _, _), is)) = absurd (straight old.expected.current l fair.lower.0 within bad)
-stop-brakes old new l u within (_, (m, inl (lead, _, halts), is)) =
+stop-brakes old new l u same' within (_, (m, inr (bad, fair, _, _), is)) = absurd (straight old.expected.current l same' (fair-of l same' fair.lower.0) within bad)
+stop-brakes old new l u same' within (_, (m, inl (lead, _, halts), is)) =
     (ap (λ c. c.mode) is, ap (λ c. c.clock) is,
-     (m.main, ap (λ c. c.motion) is ∙ ap (λ x. record { main = Own m.main; lead = x }) lead.lower, halts.lower.1 within))
+     (m.main, ap (λ c. c.motion) is ∙ ap (λ x. record { main = Own m.main; lead = x }) lead.lower,
+      (subst (λ b. cond b (Halts-even old.expected.current l m.main) (Halts-sided old.expected.current l m.main)) same' halts.lower).1 within))
 
 -- From a state outside the limits a stop is refused as invalid only if the way back or the motion after it is: that the state is outside
 -- is no reason. The controller as it was before starts outside were taken gave that answer.
-pub stop-from-outside : (old new : control-Controller) (l : input-Limits) → old.mode ≢ Idle → served (to_bits l.v_max) ≡ true
+pub stop-from-outside : (old new : control-Controller) (l : input-Limits) → old.mode ≢ Idle → even l ≡ true → served (to_bits l.v_max) ≡ true
     → Out (halt old.expected.current l) → Stopped old l new (Err InvalidInput) → Recovered (halt old.expected.current l) (Err InvalidInput)
-stop-from-outside old new l moving fast out (_, inl (idle, _)) = absurd (moving idle)
-stop-from-outside old new l moving fast out (_, inr (_, inl (_, reason))) =
-    absurd (elim reason.lower [ | inl other ↦ other refl | inr rest ↦ elim rest [ | inl slow ↦ slow fast | inr inside ↦ inside out ] ])
-stop-from-outside old new l moving fast out (_, inr (_, inr (_, _, inl (_, h)))) = absurd (h.lower refl out)
-stop-from-outside old new l moving fast out (_, inr (_, inr (_, _, inr (_, h)))) = h
+stop-from-outside old new l moving is fast out (_, inl (idle, _)) = absurd (moving idle)
+stop-from-outside old new l moving is fast out (_, inr (_, inl (_, reason))) =
+    absurd (elim reason.lower [ | inl other ↦ other refl | inr rest ↦ elim rest [ | inl slow ↦ slow (allowed-of l is fast) | inr inside ↦ inside out ] ])
+stop-from-outside old new l moving is fast out (_, inr (_, inr (_, _, inl (_, h)))) = absurd (h.lower refl out)
+stop-from-outside old new l moving is fast out (_, inr (_, inr (_, _, inr (_, h)))) = h
 
 -- ---- What a new controller holds.
 

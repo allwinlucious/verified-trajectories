@@ -2,7 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.attack_stop.crate.needs use
-    other-ramp-returns-clause-open-goal, other-signed_zero-returns-clause-before-goal, other-signed_zero-returns-in-Ok-clause-before-goal
+    other-ramp-returns-clause-open-goal, other-ramp-returns-then-j-eq9218868437227405312-clause-open-goal, other-ramp-returns-then-extended-clause-open-goal,
+    other-ramp-returns-else-stop-clause-open-goal, other-signed_zero-returns-clause-before-goal, other-signed_zero-returns-in-Ok-clause-before-goal
 from Rattle.attack_stop.specs use StopsBefore, StopsOpen
 from Rattle.brake.specs use
     Decision, Duration, FullJerk, OnOk, OnOk1, Optimal, Profile, Rest, Shaped, Stopped, WithinLimits, Finite as Sized
@@ -10,7 +11,8 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.brake.types use motion-Error
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use Finite, Limit, Planned, PlannedAt, PlannedFor, extended, served, special, usual, value, Relaxed, VelocityJerk, Zero, flag, infinity
-from Rattle.motion.specs.Stop use Counted, Inside, Limited, Stops, halt
+from Rattle.motion.specs.Stop use Counted, Inside, Limited, Stops, Stops-even, Stops-sided, halt
+from Rattle.motion.specs.Sides use even
 from Rattle.motion.specs.Swept use carried, swept
 from Rattle.motion.types use
     Velocity, input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
@@ -27,8 +29,12 @@ from std.Path use ap, refl, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
 
+-- For limits that are the same in both directions, which are those that the clauses before were about.
+evenly : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → even l ≡ true → Stops s l r → Stops-even s l r
+evenly s l r is = subst (λ b. cond b (Stops-even s l r) (Stops-sided s l r)) is
+
 -- The clause of today covers the one before.
-weaker : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Stops s l r → StopsBefore s l r
+weaker : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Stops-even s l r → StopsBefore s l r
 weaker s l (Ok tr) (limited, inl (inside, (q, b, c))) = (limited, inl (inside, (q, (b.0, b.1, b.2, b.3, b.4, b.5, b.6, b.7), c)))
 weaker s l (Ok tr) (limited, inr h) = (limited, inr (h.0, h.1))
 weaker s l (Err InvalidInput) (inl bad) = inl bad
@@ -40,7 +46,7 @@ weaker s l (Err Unbounded) h = (h.0, h.1, h.2)
 weaker s l (Err LimitRange) h = (h.0, h.1, h.2)
 
 -- So it does the one that named no solver.
-forget : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Stops s l r → StopsOpen s l r
+forget : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Stops-even s l r → StopsOpen s l r
 forget s l (Ok tr) (limited, inl h) = (limited, inl h)
 forget s l (Ok tr) (limited, inr h) = (limited, inr (h.0, h.1))
 forget s l (Err InvalidInput) (inl bad) = inl bad
@@ -67,20 +73,22 @@ usual-served l h =
 -- ---- The clause of today refuses both answers.
 
 -- `signed_zero`: where the library's hold time is 0.0 from a state within the limits, one of -0.0 is refused.
-pub signed-zero-refused : (s : input-State) (l : input-Limits) (x y : sample-Trajectory) → Inside s l → Stops s l (Ok x)
+pub signed-zero-refused : (s : input-State) (l : input-Limits) (x y : sample-Trajectory) → even l ≡ true → Inside s l → Stops s l (Ok x)
     → x.w1 ≡ 0 → y.w1 ≡ 9223372036854775808 → Stops s l (Ok y) → ⊥
-signed-zero-refused s l x y inside (_, inr (out, _, _)) _ _ _ = absurd (out inside)
-signed-zero-refused s l x y inside _ _ _ (_, inr (out, _, _)) = absurd (out inside)
-signed-zero-refused s l x y inside (_, inl (_, (p, b, c))) zero minus (_, inl (_, (q, b', c'))) =
-    let same : hold p ≡ hold q = ap held (sym b.8 ∙ b'.8) in
-    let words : 0 ≡ 9223372036854775808 = sym zero ∙ c.3.11 ∙ same ∙ sym c'.3.11 ∙ minus in
-    absurd omega
+signed-zero-refused s l x y is inside a zero minus b = both (evenly s l (Ok x) is a) (evenly s l (Ok y) is b)
   where
     hold : Profile → ℕ
     hold q = to_bits q.1.0
     held : Result Profile motion-Error → ℕ
     held (Ok q) = hold q
     held (Err _) = 0
+    both : Stops-even s l (Ok x) → Stops-even s l (Ok y) → ⊥
+    both (_, inr (out, _, _)) _ = absurd (out inside)
+    both _ (_, inr (out, _, _)) = absurd (out inside)
+    both (_, inl (_, (p, b, c))) (_, inl (_, (q, b', c'))) =
+        let same : hold p ≡ hold q = ap held (sym b.8 ∙ b'.8) in
+        let words : 0 ≡ 9223372036854775808 = sym zero ∙ c.3.11 ∙ same ∙ sym c'.3.11 ∙ minus in
+        absurd omega
 
 abbrev row-of : Result sample-Trajectory input-Error → ℕ
 row-of (Ok tr) = tr.row
@@ -100,18 +108,21 @@ swept-row i = guarded (ltb (to_bits i.current.p % 9223372036854775808) 921886843
     guarded false r _ = refl
 
 -- `ramp`: from no acceleration, outside the limits and under a jerk limit, velocity_state's row 1 is refused.
-pub ramp-refused : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → ¬ (Inside s l)
+pub ramp-refused : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → even l ≡ true → ¬ (Inside s l)
     → extended (halt s l) ≡ false → eqb (to_bits l.j_max) infinity ≡ false → Zero (to_bits s.a) → tr.row ≡ 1 → Stops s l (Ok tr) → ⊥
-ramp-refused s l tr out _ _ _ _ (_, inl h) = absurd (out h.0)
-ramp-refused s l tr out plain finite rest one (_, inr (_, _, takes)) =
-    let words : 1 ≡ 6 = sym one ∙ ap row-of (takes plain finite rest) ∙ swept-row (halt s l) in
-    absurd omega
+ramp-refused s l tr is out plain finite rest one h = elim (evenly s l (Ok tr) is h).1 [
+    | inl within ↦ absurd (out within.0)
+    | inr aside ↦
+      let words : 1 ≡ 6 = sym one ∙ ap row-of (aside.2 plain finite rest) ∙ swept-row (halt s l) in
+      absurd omega
+  ]
 
 pub other-signed_zero-returns-clause-before {𝓁} : other-signed_zero-returns-clause-before-goal {𝓁}
-other-signed_zero-returns-clause-before k = weaker k.args.state.now k.args.limits.now k.stop.result k.stop.ensures.stops
+other-signed_zero-returns-clause-before k is =
+    weaker k.args.state.now k.args.limits.now k.stop.result (evenly k.args.state.now k.args.limits.now k.stop.result is k.stop.ensures.stops)
 
 pub other-signed_zero-returns-in-Ok-clause-before {𝓁} : other-signed_zero-returns-in-Ok-clause-before-goal {𝓁}
-other-signed_zero-returns-in-Ok-clause-before k =
+other-signed_zero-returns-in-Ok-clause-before k _ =
     let s = k.args.state.now in
     let l = k.args.limits.now in
     let e = k.signed_zero.ensures in
@@ -151,11 +162,11 @@ allowed s l v0 a j flip q iv ia ij rest place turn x y =
        (refl, turn, refl, iv, sym rest, refl, refl, refl, ij, refl, refl, refl, refl, refl, refl))))
 
 pub other-ramp-returns-clause-open {𝓁} : other-ramp-returns-clause-open-goal {𝓁}
-other-ramp-returns-clause-open k =
+other-ramp-returns-clause-open k even' =
     let s = k.args.state.now in
     let l = k.args.limits.now in
     elim k.match-fastest.branch [
-      | inr w ↦ subst (StopsOpen s l) (sym w.value-is) (forget s l w.stop-in-Err.result w.stop-in-Err.ensures.stops)
+      | inr w ↦ subst (StopsOpen s l) (sym w.value-is) (forget s l w.stop-in-Err.result (evenly s l w.stop-in-Err.result even' w.stop-in-Err.ensures.stops))
       | inl w ↦
           let q = w.in-Ok-fastest.field-0 in
           let is = w.in-Ok-fastest.is in
@@ -188,3 +199,17 @@ pub uncounted-refused : (s : input-State) (l : input-Limits) (r : Result sample-
     → r ≡ Ok q → ¬ (Counted s l) → new ≡ old
     → ((x : sample-Trajectory) → r ≡ Ok x → Counted s l ⊎ (old + 2 ≤ new)) → ⊥
 uncounted-refused s l r q old new is searched lost tries = elim (tries q is) [ inl c ↦ searched c | inr more ↦ omega only (more, lost) ]
+
+pub other-ramp-returns-then-j-eq9218868437227405312-clause-open {𝓁} : other-ramp-returns-then-j-eq9218868437227405312-clause-open-goal {𝓁}
+other-ramp-returns-then-j-eq9218868437227405312-clause-open k is =
+    forget k.args.state.now k.args.limits.now k.stop.result (evenly k.args.state.now k.args.limits.now k.stop.result is k.stop.ensures.stops)
+
+pub other-ramp-returns-then-extended-clause-open {𝓁} : other-ramp-returns-then-extended-clause-open-goal {𝓁}
+other-ramp-returns-then-extended-clause-open k is =
+    forget k.args.state.now k.args.limits.now k.stop-then-extended.result
+      (evenly k.args.state.now k.args.limits.now k.stop-then-extended.result is k.stop-then-extended.ensures.stops)
+
+pub other-ramp-returns-else-stop-clause-open {𝓁} : other-ramp-returns-else-stop-clause-open-goal {𝓁}
+other-ramp-returns-else-stop-clause-open k is =
+    forget k.args.state.now k.args.limits.now k.stop-else-stop.result
+      (evenly k.args.state.now k.args.limits.now k.stop-else-stop.result is k.stop-else-stop.ensures.stops)
