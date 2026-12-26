@@ -59,7 +59,7 @@ const std::vector<double> zero(3), v_max(3, 1.0), a_max(3, 4.0), j_max(3, 30.0),
 std::vector<double> position(3), velocity(3), acceleration(3);
 motion::Joints joints(3);
 joints.limits(v_max, a_max, j_max).target(target, zero, zero);
-motion::JointsController controller = motion::JointsController::create(0.001).value();
+motion::JointsController controller = motion::JointsController::create(0.001, 3).value();
 for (bool finished = false; !finished;) {
     joints.current(position, velocity, acceleration);
     const motion::JointsOutput output = controller.update(joints).value();
@@ -73,7 +73,8 @@ for (bool finished = false; !finished;) {
 - **Durations:** `controller.update(input, {min_duration, whole_cycles})` has [the timing](#once-per-control-cycle) of one joint; for several joints it is in
   `joints.min_duration` and `joints.cycle`. Both controllers have `set_cycle(seconds)`.
 - **Joints:** their number is known when the program runs. The numbers come from and go to any container with `size()` and
-  `[]`: `std::vector`, `std::array`, an Eigen vector. Containers of different sizes, or for more than 32 joints, are refused as `invalid_input`.
+  `[]`: `std::vector`, `std::array`, an Eigen vector. Containers of different sizes are refused as `invalid_input`.
+  `JointsController::create(cycle, joints)` takes the memory for this many joints. `update` with more is refused, and its output is a view into the controller, valid until the next successful `update`.
 - **Questions about a motion** are methods of `motion::Trajectory` and `motion::Move`: `extrema()`, `first_time_at(position, after)`, `first_time_at_speed(speed, after)`
   and `phases()`, as [below](#how-far-a-motion-goes-and-when-it-is-at-a-position).
 - **Other structs** are those of C, with the constants `MOTION_...`. `motion::Replanner` is `motion_replan` with its memory.
@@ -189,10 +190,12 @@ slowing.recovery                                                      # 1.05 s, 
   the loop runs.
 - `plan_joints` and `JointController` do the same for each joint, and then the group arrives together in the least common time that is left to all. Each joint has its own `recovery`. `plan_axes` does the same where it is given states
   with a speed or an acceleration. In C, `motion_plan_axes` takes positions only, so its joints start at rest.
-- **Several joints on a line stay on it** on the way back. They get back together, all with the same `recovery`, in the least time in which the line can under the limits that hold for all of its joints, and go on along it. (Where these have no `a_max`, or a low `v_max`,
-  it is the least with accelerations up to `2√(j_max v_max)`, as for one joint: 15.97 s instead of 6.3 s from 100 m/s to 1 m/s at `j_max = 10`.) A joint without a `j_max` takes the acceleration of the joint that leads times its ratio during the way back, so
-  it can pass its own `a_max` then, also if it starts within its limits. In a loop pass its commanded acceleration back too: where neither speeds, targets nor ways tell its ratio, that does. So a
+- **Several joints on a line stay on it** on the way back. They get back together, all with the same `recovery`, in the least time in which the line can under the limits that hold for all of its joints, and go on along it. So a
   limit can be lowered below the present speed of a group on a line too. Their states have to be on one line, as for a start within the limits: `motion.NoLine` otherwise.
+  - Where these limits have no `a_max`, or a low `v_max`, it is the least time with accelerations up to `2√(j_max v_max)`, as for one joint: 15.97 s instead of 6.3 s from 100 m/s to 1 m/s at `j_max = 10`.
+  - A joint without a `j_max` takes the acceleration of the joint that leads times its ratio during the way back, so it can pass its own `a_max` then, also if it starts within its limits.
+  - Pass a joint without a `j_max` with the acceleration that it has, in a single call and in a loop. Where the speeds are near 0 and neither the targets nor the ways tell its ratio, its acceleration does, and without it the answer is `motion.NoLine`.
+  - The exception: a joint without a `j_max` that is exactly at its target, at rest, stands, whatever its acceleration is. It does not count, so the others go on along the line without it, and there is no error.
 - `min_duration` and `whole_cycles` are about the whole motion, the way back included. The way back stays the fastest one, and the time is added after it.
 - With `v_max` or `a_max` infinite, only the other limit is got back to. (Velocity control does not read `v_max`, so there it does not count.) With a timing, or in a group that waits for a way back, such a joint gets `motion.LimitRange` only where
   a motion might need 1e9 or more to arrive sooner. With a limit of 0 there is no way back within it, and `plan` gives `motion.NoMotion`. Beside other joints that get back it is planned: the group arrives when that joint does, or gets
@@ -304,7 +307,7 @@ the drive follows them.
 
 ## Several joints
 
-`motion.plan_axes` (in C, `motion_plan_axes`) moves up to 32 joints from rest to rest, all in one duration up to
+`motion.plan_axes` (in C, `motion_plan_axes`) moves any number of joints from rest to rest, all in one duration up to
 rounding, and returns one trajectory for each joint:
 
 ```python
@@ -423,6 +426,31 @@ while True:
 - An error leaves the controller as it was, and its `joint` says which joint caused it. A `stop` that raises stops **no** joint.
 
 The [spec](../spec/many-axes-loop.md) has the exact rules.
+
+### Any number of joints
+
+No call has a largest number of joints, and a robot pays only for the joints it has. In C, each array comes with its length, and the control loop works in
+memory that the caller gives: a `motion_joints_head` of 40 bytes and one `motion_joint_place` of 1,040 bytes for each joint. The library keeps nothing of its own between
+two calls, and a cycle in which no request changes asks for no memory. [`joints_43.c`](../examples/library/joints_43.c) is a whole program for 43 joints, as of a humanoid with two hands:
+
+```c
+motion_joints_head head;
+motion_joint_place places[43];
+motion_joints_controller_init(&head, places, 43, 0.001);
+/* in every cycle, with motion_joint joints[43], motion_output out[43], motion_joints_flags flags and uint32_t joint: */
+motion_joints_controller_update(&head, places, 43, joints, 43, NULL, out, 43, &flags, &joint);
+```
+
+- An `update` may have fewer joints than there are places. More are refused, and so is an `out` with another length than the joints.
+- **The library cannot notice a null array with a length other than 0**, nor a length that is larger than the array.
+- Python and C++ take the memory themselves: Python for as many joints as an `update` has, C++ for as many as `create` was told.
+
+Median time of one `motion_joints_controller_update` in µs, C calls on a desktop PC (AMD Ryzen 7 9850X3D), three of four joints in one group:
+
+| Joints | 1 | 3 | 6 | 32 | 43 | 128 |
+|---|---:|---:|---:|---:|---:|---:|
+| A cycle that follows | 0.7 | 2.0 | 4.1 | 22 | 29 | 86 |
+| A cycle that plans all joints from rest | 1.0 | 4.9 | 8.8 | 50 | 68 | 205 |
 
 ## A start that misses a limit by its rounding
 

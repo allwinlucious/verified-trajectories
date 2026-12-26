@@ -630,8 +630,8 @@ class Header(unittest.TestCase):
 
     def test_every_standard_and_the_layout(self):
         # Every ctypes copy of a struct, and every struct of the headers has one. motion_input is _Input, and these have other names:
-        names = {"JointsController": "joints_controller._Controller", "JointHeld": "joints_controller._Held",
-                 "JointsOutput": "joints_controller._Outputs", "JointsLimits": "joints_controller._Bounds", "PhaseList": "queries._Phases"}
+        names = {"JointsHead": "joints_controller._Head", "JointHeld": "joints_controller._Held", "JointPlace": "joints_controller._Place",
+                 "JointsFlags": "joints_controller._Flags", "JointsSettings": "_Settings", "PhaseList": "queries._Phases"}
         names = {f"motion.{python}": c for c, python in names.items()}
         kinds = {}
         for module in (motion, motion.controller, motion.joints_controller, motion.queries):
@@ -754,7 +754,7 @@ class FloatSettings(unittest.TestCase):
                  lambda: motion.replan(None, 0, .001, **ok), lambda: motion.replan(move, -1, .001, **ok),
                  lambda: motion.plan_axes([], [], [], [], []), lambda: motion.plan_axes(**{**rest, "start": [0]}), lambda: motion.plan_axes(line=1, **rest),
                  lambda: motion.check_axes(**{**rest, "v_max": 1}), lambda: motion.shortest_times(**{**rest, "start": [0, "0"]}),
-                 lambda: motion.plan_joints([]), lambda: motion.plan_joints(None), lambda: motion.plan_joints(joints * 33),
+                 lambda: motion.plan_joints([]), lambda: motion.plan_joints(None), lambda: motion.plan_joints(5),
                  lambda: motion.plan_joints(joints, min_duration=-1), lambda: motion.plan_joints(joints, cycle=0), lambda: motion.plan_joints([1]),
                  lambda: motion.plan_joints([joints[0]._replace(mode="none")]), lambda: motion.plan_joints([joints[0]._replace(current=1)]),
                  lambda: motion.span([]), lambda: motion.span(None), lambda: motion.span([1]),

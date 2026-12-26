@@ -54,18 +54,19 @@ def check_span(motions, tally):
 def refusals():
     """What C refuses, with the output left as it was."""
     plan = motion.plan_joints([motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1, mode="independent")] * 2)
-    moves, out = motion._Moves(), motion._Span(5, 6, 7, 8)
+    moves, out = (motion._Move * 3)(), motion._Span(5, 6, 7, 8)
     call = motion._function("motion_moves_duration")
     for i, one in enumerate(plan):
-        ctypes.memmove(ctypes.byref(moves.joints[i], 8), ctypes.byref(one._raw), ctypes.sizeof(one._raw))
-    for given, count in ((moves, 0), (moves, 3), (moves, 33), (moves, 2**32 - 1), (None, 2)):
+        ctypes.memmove(ctypes.byref(moves[i], 8), ctypes.byref(one._raw), ctypes.sizeof(one._raw))
+    for given, count in ((moves, 0), (moves, 3), (None, 0)):
         require(call(given, count, out) == 1, f"{count} joints are accepted")
         require((out.first, out.last, out.first_joint, out.last_joint) == (5, 6, 7, 8), "a refusal changes the output")
     require(call(moves, 2, None) == 1, "a null output is accepted")
     require(call(moves, 2, out) == 0 and out.first == out.last == plan[0].duration and out.last_joint == 0, "two equal joints")
-    moves.joints[1].shared = 2
+    moves[1].shared = 2
     require(call(moves, 2, out) == 1 and call(moves, 1, out) == 0, "a kind of motion that does not exist")
-    for wrong in ([], None, [None], plan * 17):
+    require(motion.span(plan * 100).last == plan[0].duration, "200 motions")
+    for wrong in ([], None, [None]):
         try:
             motion.span(wrong)
         except motion.InvalidInput:

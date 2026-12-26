@@ -125,13 +125,12 @@ def forged_job(library, row, flip, words, time, count, cycle):
 def group_job(library, joints):
     def run():
         record = Record()
-        request = motion._Joints(len(joints), 0)
-        for i, joint in enumerate(joints):
-            request.joints[i] = motion._joint(i, joint)
-        raw, place = room(motion._Moves), room(ctypes.c_uint32)
-        if record.call(library.motion_plan_joints(ctypes.byref(request), ctypes.byref(raw), ctypes.byref(place)), raw, place) != 0:
+        count, request = len(joints), motion._requests(joints)
+        raw, cycles, place = room(motion._Move * count), room(ctypes.c_uint64), room(ctypes.c_uint32)
+        if record.call(library.motion_plan_joints(request, count, None, raw, count, ctypes.byref(cycles), ctypes.byref(place)),
+                       raw, cycles, place) != 0:
             return record.done()
-        for move in (raw.joints[i] for i in range(min(len(joints), 7))):
+        for move in raw[:7]:
             seconds = room(ctypes.c_double)
             record.call(library.motion_move_duration(ctypes.byref(move), ctypes.byref(seconds)), seconds)
             for i in range(49):

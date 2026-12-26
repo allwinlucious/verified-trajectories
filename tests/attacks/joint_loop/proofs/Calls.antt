@@ -1,41 +1,41 @@
 -- What the contract of the C calls in include/motion_joints_controller.h refuses, for every program, every memory and every request.
-from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], inl, inr, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
-from Rattle.attack_joint_loop.crate.proofs.Refused use cycle-error-keeps, error-keeps, stop-error-keeps
 from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Err, List, Ok, Option, Result, Some, length, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.controller.types use control-Mode, Idle, Following, Stopping, Released
-from Rattle.joint_loop.specs use Stopped, Updates, at-once
-from Rattle.joint_loop.types use several-Controller, several-Output
-from Rattle.joint_modes.types use joints-Fault, joints-Joint
-from Rattle.motion_ffi.specs.JointsOnline use CycleCall, Goes-on, Halted, Halts, Put, Serves, Status, UpdateCall, Written, stored
+from Rattle.joint_loop.specs use Output
+from Rattle.joint_loop.specs.Places use Left, nows
+from Rattle.joint_loop.types use several-Head
+from Rattle.joint_modes.types use joints-Fault
+from Rattle.motion.types use input-Limits
+from Rattle.motion_ffi.specs.JointsOnline use CycleCall, Goes-well, Halted, Put, Refuses, Serves, Spot, Unserved, UpdateCall, decoded, standing, stored
 from Rattle.motion_ffi.specs.Online use mode-code
-from Rattle.motion_ffi.types use joints-Joints, joints_online-Bounds, joints_online-Cycles, joints_online-Memory
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from Rattle.motion_ffi.types use joints-Entry, joints-Settings, joints_online-Cell, joints_online-Flags, joints_online-Head, online-Cycle
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌
 
 -- ---- An error changes nothing.
 
-going : (c new : several-Controller) (q : Option joints-Joints) (f : joints-Fault) → Goes-on c q new (Err f) → new ≡ c
-going c new q f (inl (_, (js, w, _, h))) = error-keeps c new js w f h
-going c new q f (inr (_, h)) = error-keeps c new [] at-once f (h [] at-once)
+serves-error : (old after : joints_online-Head) (ps ps' : List Spot) (es : List joints-Entry) (s : Option joints-Settings) (os os' : List (Option online-Cycle))
+    (x : ℕ × ℕ) → Serves old ps es s os after ps' os' (Err x) → (after ≡ old) × (nows ps' ≡ nows ps) × (os' ≡ os)
+serves-error old after ps ps' es s os os' x (_, _, inl h) = (h.0, h.1, h.2)
+serves-error old after ps ps' es s os os' x (_, _, inr (c, c', Ok o, _, _, _, _, put)) = absurd put
+serves-error old after ps ps' es s os os' x (_, _, inr (c, c', Err f, is, is', left, _, put)) = (is' ∙ ap stored left.0 ∙ sym is, left.1, put.2)
 
-serves-error : (old after : joints_online-Memory) (q : Option joints-Joints) (x : ℕ × ℕ) → Serves old after q (Err x) → after ≡ old
-serves-error old after q x (inl h) = h.0
-serves-error old after q x (inr (c, new, Ok o, _, _, _, _, _, _, _, put)) = absurd put
-serves-error old after q x (inr (c, new, Err f, is, is', goes, _, _, _, _, put)) = is' ∙ ap stored (going c new q f goes) ∙ sym is
-
--- A call of `update` with another status than 0 leaves the memory and the output, every place of both.
-pub update-error-keeps : (old after : joints_online-Memory) (q : Option joints-Joints) (out-old out-new : Option joints_online-Cycles)
-    (joint : Option (Option ℕ × Option ℕ)) (status : ℕ) → UpdateCall (Some (old, after)) q (Some (out-old, out-new)) joint status → status ≢ 0
-    → (after ≡ old) × (out-new ≡ out-old)
-update-error-keeps old after q a b joint status (at, (Ok all, _, w), _) bad = absurd (bad w.0)
-update-error-keeps old after q a b joint status (at, (Err x, h, w), _) bad = (serves-error old after q x h, w.2)
+-- A call of `update` with another status than 0 leaves the head, what every place holds, the output and the flags.
+pub update-error-keeps : (old after : joints_online-Head) (ps ps' : List Spot) (es : List joints-Entry) (s : Option joints-Settings)
+    (os os' : List (Option online-Cycle)) (f f' : Option joints_online-Flags) (joint : Option (Option ℕ × Option ℕ)) (status : ℕ)
+    → UpdateCall (Some (old, after)) ps ps' es s os os' (Some (f, f')) joint status → status ≢ 0
+    → (after ≡ old) × (nows ps' ≡ nows ps) × (os' ≡ os) × (f' ≡ f)
+update-error-keeps old after ps ps' es s os os' f f' joint status (at, (Ok all, _, w), _) bad = absurd (bad w.0)
+update-error-keeps old after ps ps' es s os os' f f' joint status (at, (Err x, h, w), _) bad =
+    let e = serves-error old after ps ps' es s os os' x h in (e.0, e.1, e.2, w.2)
 
 -- So does a stop that is refused.
-pub stop-call-keeps : (old after : joints_online-Memory) (l : Option joints_online-Bounds) (status at : ℕ) → Halted (Some (old, after)) l status at
-    → status ≢ 0 → after ≡ old
-stop-call-keeps old after None status at h bad = h.lower.2
-stop-call-keeps old after (Some l) status at (inl h) bad = h.3
-stop-call-keeps old after (Some l) status at (inr (c, new, Ok x, _, _, _, _, s)) bad = absurd (bad s.0)
-stop-call-keeps old after (Some l) status at (inr (c, new, Err f, is, is', h, _, _)) bad = is' ∙ ap stored (stop-error-keeps c new _ f h) ∙ sym is
+pub stop-call-keeps : (old after : joints_online-Head) (xs ys : List joints_online-Cell) (ls : List input-Limits) (status at : ℕ)
+    → Halted (Some (old, after)) xs ys ls status at → status ≢ 0 → (after ≡ old) × (ys ≡ xs)
+stop-call-keeps old after xs ys ls status at (inl h) bad = (h.3, h.4)
+stop-call-keeps old after xs ys ls status at (inr (c, c', Ok x, _, _, _, _, _, s)) bad = absurd (bad s.0)
+stop-call-keeps old after xs ys ls status at (inr (c, c', Err f, is, is', left, _, _, _)) bad = (is' ∙ ap stored left.0 ∙ sym is, left.1)
 
 -- ---- The request during a stop.
 
@@ -45,21 +45,42 @@ stopping Following e = absurd (omega only (e))
 stopping Stopping e = refl
 stopping Released e = absurd (omega only (e))
 
--- While the memory stands for a controller that stops, all requests get the same answers: a null one, one with a mode that does not exist, or a
--- new target. So no program refuses to brake for its request, and none lets the request end the stop.
-pub stop-hears-nothing : (c : several-Controller) (after : joints_online-Memory) (q others : Option joints-Joints) (x : Result joints_online-Cycles (ℕ × ℕ))
-    → c.mode ≡ Stopping → Serves (stored c) after q x → Serves (stored c) after others x
-stop-hears-nothing c after q others x mode (inl (same, inl none)) = inl (same, inl none)
-stop-hears-nothing c after q others x mode (inl (same, inr (d, at, is, moving, _, _))) =
-    absurd (moving (stopping d.mode (sym (ap (λ m. m.mode) is) ∙ ap mode-code mode)))
-stop-hears-nothing c after q others x mode (inr (d, new, r, is, is', inl (moving, _), a, b, e, f, g)) =
-    absurd (moving (stopping d.mode (sym (ap (λ m. m.mode) is) ∙ ap mode-code mode)))
-stop-hears-nothing c after q others x mode (inr (d, new, r, is, is', inr goes, a, b, e, f, g)) = inr (d, new, r, is, is', inr goes, a, b, e, f, g)
+-- While the memory stands for a controller that stops, all requests get the same answers: one without joints, one with a mode that does not exist,
+-- or a new target. So no program refuses to brake for its request, and none lets the request end the stop.
+pub stop-hears-nothing : (c : several-Head) (after : joints_online-Head) (ps ps' : List Spot) (es others : List joints-Entry) (s t : Option joints-Settings)
+    (os os' : List (Option online-Cycle)) (x : Result joints_online-Flags (ℕ × ℕ))
+    → c.mode ≡ Stopping → Serves (stored c) ps es s os after ps' os' x → Serves (stored c) ps others t os after ps' os' x
+stop-hears-nothing c after ps ps' es others s t os os' x mode (a, b, h) = (a, b, again h)
+  where
+    Answer : List joints-Entry → Option joints-Settings → Type 1
+    Answer es s =
+        ◌⊎◌ {0, 1} ((after ≡ stored c) × (nows ps' ≡ nows ps) × (os' ≡ os) × ((at : ℕ) × Unserved (stored c) (nows ps) es s (length os) at × Refuses at x))
+            ((c₁ c' : several-Head) × (r : Result Output joints-Fault)
+             × (stored c ≡ stored c₁) × (after ≡ stored c') × Left decoded c₁ (nows ps) c' (nows ps') r
+             × Goes-well (standing c₁ (nows ps)) es s (standing c' (nows ps')) r
+             × Put r os os' x)
+
+    still : (d : several-Head) → stored c ≡ stored d → d.mode ≡ Stopping
+    still d is = stopping d.mode (sym (ap (λ m. m.mode) is) ∙ ap mode-code mode)
+
+    unread : (at : ℕ) → Unserved (stored c) (nows ps) es s (length os) at → Unserved (stored c) (nows ps) others t (length os) at
+    unread at (inl (inl none, is)) = inl (inl none, is)
+    unread at (inl (inr (d, from, inl few), is)) = inl (inr (d, from, inl few), is)
+    unread at (inl (inr (d, from, inr (inl broken)), is)) = inl (inr (d, from, inr (inl broken)), is)
+    unread at (inl (inr (d, from, inr (inr (inl wrong))), is)) = inl (inr (d, from, inr (inr (inl wrong))), is)
+    unread at (inl (inr (d, from, inr (inr (inr (moving, _)))), is)) = absurd (moving (still d from))
+    unread at (inr (d, from, moving, _)) = absurd (moving (still d from))
+
+    again : Answer es s → Answer others t
+    again (inl (same, held, out, (at, why, answer))) = inl (same, held, out, (at, unread at why, answer))
+    again (inr (d, d', r, from, to, left, (inl (moving, _), _, _, _, _), put)) = absurd (moving (still d from))
+    again (inr (d, d', r, from, to, left, (inr goes, a, b, e, f), put)) = inr (d, d', r, from, to, left, (inr goes, a, b, e, f), put)
 
 -- ---- Another cycle time.
 
--- A call of `set_cycle` with another status than 0 leaves the memory.
-pub cycle-call-keeps : (old after : joints_online-Memory) (δ : Float) (status : ℕ) → CycleCall (Some (old, after)) δ status → status ≢ 0 → after ≡ old
-cycle-call-keeps old after δ status (inl h) bad = h.2
-cycle-call-keeps old after δ status (inr (c, new, Ok x, _, _, _, _, s)) bad = absurd (bad s)
-cycle-call-keeps old after δ status (inr (c, new, Err f, is, is', h, _, _)) bad = is' ∙ ap stored (cycle-error-keeps c new δ f h) ∙ sym is
+-- A call of `set_cycle` with another status than 0 leaves the head and what every place holds.
+pub cycle-call-keeps : (old after : joints_online-Head) (xs ys : List joints_online-Cell) (δ : Float) (status : ℕ)
+    → CycleCall (Some (old, after)) xs ys δ status → status ≢ 0 → (after ≡ old) × (ys ≡ xs)
+cycle-call-keeps old after xs ys δ status (inl h) bad = (h.2, h.3)
+cycle-call-keeps old after xs ys δ status (inr (c, c', Ok x, _, _, _, _, _, s)) bad = absurd (bad s)
+cycle-call-keeps old after xs ys δ status (inr (c, c', Err f, is, is', left, _, _, _)) bad = (is' ∙ ap stored left.0 ∙ sym is, left.1)

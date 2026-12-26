@@ -26,7 +26,7 @@ def between(rng, low, high):
 
 def move(rng):
     """The arguments of motion.plan_axes for a random joint move."""
-    joints = rng.choice((1, 2, 3, 6, 7, 32))
+    joints = rng.choice((1, 2, 3, 6, 7, 43))
     start = [rng.uniform(-3, 3) for _ in range(joints)]
     # About one joint in eight does not move, and one in four has a short way.
     target = []
@@ -118,7 +118,6 @@ def refusals():
     yield dict(ok, a_max=1.0), bad
     yield dict(ok, start=["a", 0.0]), bad
     yield dict(start=[], target=[], v_max=[], a_max=[], j_max=[]), bad
-    yield {name: [1.0] * 33 for name in ok}, bad
     yield dict(ok, target=[1e6, 1.0], v_max=[1e-3, 1.0]), motion.TrajectoryDuration
 
 

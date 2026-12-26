@@ -45,7 +45,7 @@ Reason (2026-12-25): a measured state, or a limit lowered while moving, can lie 
       Between its end and `T` there is no binary64 number (`Moves`). So its duration, rounded up, is `T` itself, and `motion_move_duration` gives the same number for every joint of the group.
       The motion has all that the solver for a given duration promises for exactly that number.
     - **The rounds of that search.** That they end is proved. That there are at most `17 n + 1` for `n` joints is an argument, not proved: a round that finds nothing names a joint that has no motion for its duration, and asks for a later `T`. Either `T` was before that joint's `T_r,i`, and the next one is not: at most once for each joint.
-      Or the number of its open ways, which never grows with the duration and is at most 16, gets smaller: at most `16 n` times. So at most 545 rounds for 32 joints.
+      Or the number of its open ways, which never grows with the duration and is at most 16, gets smaller: at most `16 n` times. So at most 545 rounds for 32 joints, and 732 for 43.
     - **Least:** no earlier such `T`, not before the minimum duration, leaves every joint a duration in which it has a motion that ends exactly on its target. A solver may accept a miss of a stated rounding, so `T` can be earlier than the least exact one.
     - **Not claimed:** that the whole is the least over all ways back. Each joint takes its fastest one, and a slower one can let the group arrive sooner.
     - **A group with joints on a line** gets back along its line: point 15.

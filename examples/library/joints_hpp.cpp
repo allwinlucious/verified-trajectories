@@ -14,7 +14,7 @@ int main() try {
     joints.limits(Vector{1, 1, 1}, Vector{4, 4, 4}, Vector{30, 30, 30});
     joints[2].mode = MOTION_INDEPENDENT;
 
-    motion::JointsController controller = motion::JointsController::create(0.001).value();  // value() throws on an error
+    motion::JointsController controller = motion::JointsController::create(0.001, 3).value();  // value() throws on an error
     int cycles = 0, arrived = 0;
     for (bool finished = false; !(finished && cycles > 1500);) {
         target[2] = cycles / 4096.0;

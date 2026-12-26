@@ -1,0 +1,82 @@
+#![dialect(Rattle)]
+
+// The memory of the control loop for several joints: one place for each joint, in an array of the caller's. A place says how it
+// keeps a motion and an answer, so that a caller in C can keep plain numbers. See spec/many-axes-loop.md.
+
+use controller::control::Output as Answer;
+use joint_modes::joints::Joint;
+
+use crate::several::Held;
+
+ghost { from Rattle.controller.types use control-Output as OutputOf };
+ghost { from Rattle.joint_loop.types use several-Held as HeldOf };
+ghost { from Rattle.joint_modes.types use joints-Joint as JointOf };
+
+/// Memory that keeps the motion of one joint. It may also hold what is no motion.
+pub trait Keep: Copy + Drop {
+    ghost kept: { Self → Option HeldOf };
+
+    fn held(&self) -> Option<Held>
+        ensures { result ≡ kept self.now };
+
+    fn keep(held: &Held) -> Self
+        ensures { kept result ≡ Some held.now };
+}
+
+/// Memory for the answer of one joint.
+pub trait Tell: Copy + Drop {
+    ghost told: { OutputOf → Self };
+
+    fn tell(answer: &Answer) -> Self
+        ensures { result ≡ told answer.now };
+}
+
+/// What asks for one joint. `moving` says whether some joint of the whole request arrives moving, for a request whose mode depends on it.
+pub trait Ask: Drop {
+    ghost asks: { Bool → Self → Option JointOf };
+
+    fn ask(&self, moving: bool) -> Option<Joint>
+        ensures { result ≡ asks moving self.now };
+}
+
+/// What the caller gives for one joint: `now` is what is held. A cycle writes the next motion and the answer beside it, and takes them
+/// over only when every joint has them. So after an error, `next` and `answer` may have changed, and `now` has not.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Place<S, A> {
+    pub now: S,
+    pub next: S,
+    pub answer: A,
+}
+
+impl Keep for Held {
+    ghost kept = { λ h. Some h };
+
+    #[total]
+    fn held(&self) -> Option<Held> {
+        Some(*self)
+    }
+
+    #[total]
+    fn keep(held: &Held) -> Held {
+        *held
+    }
+}
+
+impl Tell for Answer {
+    ghost told = { λ o. o };
+
+    #[total]
+    fn tell(answer: &Answer) -> Answer {
+        *answer
+    }
+}
+
+impl Ask for Joint {
+    ghost asks = { λ moving j. Some j };
+
+    #[total]
+    fn ask(&self, _moving: bool) -> Option<Joint> {
+        Some(*self)
+    }
+}

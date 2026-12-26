@@ -245,7 +245,7 @@ through `plan` as before, with the same contract.
   ever, also `v_max` for a joint whose speed jumps. For one joint with a limit of zero nothing is raised. In a group a limit of zero stays zero while the other limits are raised with those of the group, and the joint keeps its only
   motion. The three errors above are never changed by a raise. A joint of a group that goes on as it is (kinds 6 and 7) passes its limits by at most `2·10⁻¹²` of them, as every joint does; the closer `10⁻¹²` for starts within the limits is not stated for it.
 - **Several joints.** `plan_joints` and the loop for several joints take a joint with such a limit, alone and in a group, as the next section says. In C, `motion_plan_axes`, `motion_check_axes` and `motion_shortest_times` still need limits in `[1e-6, 1e9)`:
-  a `motion_trajectories` holds only the motions of the solver for rest to rest, which needs all three limits; `motion_plan_joints` has the room for the others.
+  the solver behind `motion_plan_axes` gives only the motions from rest to rest, which need all three limits; `motion_plan_joints` plans the others.
 
 ## Joints that arrive together
 

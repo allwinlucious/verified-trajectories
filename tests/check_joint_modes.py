@@ -194,9 +194,9 @@ def parts(joint):
 
 
 def way_tells(reference):
-    """Whether the way of the reference is more than rounding, and than its acceleration at the start moves in about 10⁻⁶ s."""
+    """Whether the rounding of the positions is a small part of the way of the reference, and the way more than its acceleration at the start moves in about 10⁻⁶ s."""
     way = abs(Fraction(parts(reference)[4]))
-    return reference.control == "position" and way * 2**50 > max(abs(reference.current[0]), abs(reference.target[0])) and way * 2**40 > abs(parts(reference)[3])
+    return reference.control == "position" and way * 2**20 > max(abs(reference.current[0]), abs(reference.target[0])) and way * 2**40 > abs(parts(reference)[3])
 
 
 def ratio(joint, reference, c):

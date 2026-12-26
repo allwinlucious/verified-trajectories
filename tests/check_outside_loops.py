@@ -166,7 +166,7 @@ def follow(rng, joints, met, several):
             require(isinstance(out, str) and isinstance(want, str) and str(out) == str(want), f"{out}, not {want}: {joints}, {timing}")
             met[f"refused: {out}"] += 1
             return
-        moves = [entry.motion for entry in loop._raw.held[:len(joints)]] if several else [loop._raw.motion]
+        moves = [place.now.motion for place in loop._places[:len(joints)]] if several else [loop._raw.motion]
         answers = out.joints if several else [out]
         if new:
             for move, trajectory in zip(moves, want):
@@ -319,7 +319,7 @@ def lines(rng, met, count=400):
     """A group on a line whose limits are lowered below its present speed or acceleration: the loop goes on along the line, within the lower limits
     from the end of the way back on, and holds what `plan_joints` answers from the state commanded last."""
     for _ in range(count):
-        size, cycle = rng.randint(2, 6), rng.choice(CYCLES)
+        size, cycle = rng.randint(33, 50) if rng.random() < .03 else rng.randint(2, 6), rng.choice(CYCLES)
         ratios = [1.0] + [rng.choice((-1, 1)) * rng.uniform(.05, 4) for _ in range(size - 1)]
         jerky = rng.random() < .8
         far, tops = rng.uniform(2, 20), [rng.uniform(1, 3), rng.uniform(1, 9), rng.uniform(5, 99) if jerky else INF]
@@ -338,12 +338,15 @@ def lines(rng, met, count=400):
         if out.finished or now < 1e-3:
             continue
         joints[i] = joints[i]._replace(**{which: now * rng.uniform(.3, .95)})
+        if abs(joints[i].target[0] - joints[i].current[0]) > 6000 * joints[i].v_max:  # near or past the longest motion that is planned
+            continue
         group = motion.plan_joints(joints, **pace_of(timing, cycle))
         back, end = group[0].recovery, group[0].duration
         require(len({(x.recovery, x.duration) for x in group}) == 1, "a line with two times")
         if end > 1500 * cycle:
             continue
         met["lowered on a line"] += back > 0
+        met["lowered on a line of more than 32"] += back > 0 and size > 32
         count, first = 0, joints
         while True:
             count += 1
@@ -398,7 +401,10 @@ def turns(rng, met, count=240):
         elif n % 3 < 2:  # the way passes 0 on a cycle
             k = rng.randint(1, 9) * cycle
             far = v * k + a * k * k / 2 - j * k**3 / 6
-        joints = [Joint((0, r * v, r * a), (r * far, 0, 0) if control == "position" else (0, 0, 0), abs(r) * v_max, abs(r) * a_max, abs(r) * j if k == 0 or rng.random() < .5 else INF, control, "line")
+        base = rng.choice((0, 0, 1000)) if control == "position" else 0  # a way that is small beside its positions tells no ratio
+        if base:
+            far += rng.choice((0, 1)) * 10 ** rng.uniform(-13, -3)
+        joints = [Joint((r * base, r * v, r * a), (r * base + r * far, 0, 0) if control == "position" else (0, 0, 0), abs(r) * v_max, abs(r) * a_max, abs(r) * j if k == 0 or rng.random() < .5 else INF, control, "line")
                   for k, r in enumerate(ratios)]
         first = attempt(lambda: motion.plan_joints(joints))
         require(not isinstance(first, str), f"{first}: {joints}")
@@ -479,6 +485,7 @@ def main(count, seed):
     open_limits(rng, met)
     raised(rng, met, starts)
     lines(rng, met)
+    require(met["lowered on a line of more than 32"] > 0, "no line of more than 32 joints")
     turns(rng, met)
     for _ in range(count):
         one_joint(rng, met, starts)
