@@ -46,7 +46,7 @@ def rail_profile(theme, out: Path):
     fig, axes = plt.subplots(4, 1, figsize=(9, 8.5), dpi=200, sharex=True)
     fig.subplots_adjust(left=0.075, right=0.985, top=0.84, bottom=0.062, hspace=0.34)
     fig.text(0.012, 0.976, "Camera rail: one joint, five moves", fontsize=15, fontweight="bold", va="center")
-    fig.text(0.012, 0.945, "Planned by the proved binaries position_jerk and position_jerk_state. Dashed: limits.",
+    fig.text(0.012, 0.945, "Planned by the proved binaries position_jerk and position_jerk_general. Dashed: limits.",
              fontsize=11.5, color=colour["text2"], va="center")
     position_limit = demo.model.joint(demo.joints[0]).range[1]
     for k, ax in enumerate(axes):

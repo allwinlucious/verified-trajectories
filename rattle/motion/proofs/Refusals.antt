@@ -10,8 +10,7 @@ from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-lt
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
     value, Finite, Limit, Within, Zero, Relaxed, Settled, infinity, PlannedAt, Moves, Unsigned, Effective,
-    PositionJerkAsked, VelocityPlain, VelocityJerk, VelocitySwept, PositionPlain, OverTrapezoid, PositionJerk, OverRest,
-    OverMoving
+    PositionJerkAsked, VelocityPlain, VelocityJerk, VelocitySwept, PositionPlain, OverTrapezoid, PositionJerk, OverRest
 from Rattle.motion.specs.Reason use
     Applies, HoldsAt, Jerking, Moderate, SettlesAt
 from Rattle.motion.types use
@@ -353,41 +352,6 @@ position-jerk i (Err InvalidInput) fit h = λ all.
 minus-zero : (x : ℚ) → x ≡ Q0 → qneg x ≡ Q0
 minus-zero x h = ap qneg h ∙ ring (reify atom) (unfold alike in tt)
 
-moving-all : (i : input-Input) (d speed acc : ℕ) → Fit i → Zero (to_bits i.current.a) × Zero (to_bits i.target.a)
-    → Moves (to_bits i.current.p) (to_bits i.target.p) d false → PositionJerkAsked i → Effective i speed acc
-    → Rattle.position_jerk_state.specs.Inputs d (to_bits i.current.v) (to_bits i.target.v) speed acc
-        (to_bits i.limits.j_max)
-    → (s : reason-Rule) → HoldsAt Position false i s
-moving-all i d speed acc fit still moves asked eff k =
-    let a-is = zero-of (to_bits i.current.a) (small i.current.a fit.2) still.0 in
-    let f-is = zero-of (to_bits i.target.a) (small i.target.a fit.5) still.1 in
-    let acc0 : Q0 ≼ value acc = total (value acc) Q0 (limit-pos acc k.1) in
-    let j0 = limit-pos (to_bits i.limits.j_max) k.2 in
-    general-all i speed acc fit moves.1 moves.2 asked eff k.0 k.1 k.9 (still-finite _ still.0) k.3.0 k.3.1
-      (lin (a-is & acc0) (reify atom) unfold follows in tt) (lin (a-is & acc0) (reify atom) unfold follows in tt)
-      (turns-still _ _ _ _ a-is j0 k.3.0 k.3.1)
-      (turns-still _ _ _ _ (minus-zero _ f-is) j0 k.4.0 k.4.1)
-
-over-moving : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → OverMoving i r
-    → Says Position false i r
-over-moving i (Ok tr) fit (d, still, moves, (asked, (speed, acc, eff, (_, _, _, _, _, _, answer, _))), _) =
-    moving-all i d speed acc fit still moves asked eff answer.0.0
-over-moving i (Err TrajectoryDuration) fit (d, still, moves, (asked, (speed, acc, eff, answer)), _) =
-    moving-all i d speed acc fit still moves asked eff answer.0.0
-over-moving i (Err NoMotion) fit (d, still, moves, h, _) = absurd h.lower
-over-moving i (Err Unbounded) fit (d, still, moves, h, _) = absurd h.lower
-over-moving i (Err LimitRange) fit (d, still, moves, h, _) = absurd h.lower
-over-moving i (Err InvalidInput) fit (d, still, moves, h, _) = λ all.
-    elim h [
-      | inl no' ↦ no'.lower (asked-of i all)
-      | inr (speed, acc, eff, answer) ↦
-        let (ls, lc, w0, wt, _, _, _, _) = passed-of i speed acc fit all eff in
-        let lj = all JerkLimit in
-        answer.0.lower
-          (ls, lc, lj, (w0.0, w0.1), (wt.0, wt.1), limit-finite _ lj, limit-finite speed ls, limit-finite acc lc,
-           moves.4, w0.2, wt.2)
-    ]
-
 rest-all : (i : input-Input) (d : Float) → Fit i → Finite (to_bits i.current.p) → Finite (to_bits i.target.p)
     → Zero (to_bits i.current.a) → Zero (to_bits i.target.a) → Zero (to_bits i.current.v) → Zero (to_bits i.target.v)
     → J.Inputs d i.limits.v_max i.limits.a_max i.limits.j_max → (s : reason-Rule) → HoldsAt Position false i s
@@ -435,10 +399,7 @@ says Velocity true i r fit h = velocity-plain i r fit h
 says Velocity false i r fit h = elim h [ inl a ↦ velocity-jerk i r fit a | inr b ↦ velocity-swept i r fit b ]
 says Position true i r fit h = elim h [ inl a ↦ position-plain i r fit a | inr b ↦ over-trapezoid i r fit b ]
 says Position false i r fit h =
-    elim h [
-      | inl a ↦ position-jerk i r fit a
-      | inr b ↦ elim b [ inl c ↦ over-rest i r fit c | inr d ↦ over-moving i r fit d ]
-    ]
+    elim h [ inl a ↦ position-jerk i r fit a | inr b ↦ over-rest i r fit b ]
 
 pub ok-not : {A : Type 0} (x : A) (e : input-Error) → Ok x ≡ Err e → ⊥
 ok-not {A} x e same = subst (λ (r : Result A input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) same tt

@@ -10,10 +10,10 @@
 | Move | Binary |
 |---|---|
 | Along the whole rail, rest to rest | [`position_jerk`](../../spec/position-jerk-1dof.md) |
-| Arrive at the first part already moving at the scanning speed of 0.4 m/s | [`position_jerk_state`](../../spec/position-jerk-state-1dof.md) |
-| Scan the parts at 0.4 m/s | `position_jerk_state`, with the velocity limit lowered to 0.4 m/s |
-| Turn round and pass a point behind at 0.5 m/s | `position_jerk_state` |
-| Turn round again and stop at home | `position_jerk_state` |
+| Arrive at the first part already moving at the scanning speed of 0.4 m/s | [`position_jerk_general`](../../spec/position-jerk-general-1dof.md) |
+| Scan the parts at 0.4 m/s | `position_jerk_general`, with the velocity limit lowered to 0.4 m/s |
+| Turn round and pass a point behind at 0.5 m/s | `position_jerk_general` |
+| Turn round again and stop at home | `position_jerk_general` |
 
 Each move is the fastest one possible between its two states, to within a proved rounding error. The sequence as a
 whole is not claimed to be: the points and the speeds at them were chosen by hand.
@@ -23,7 +23,7 @@ examples/run.sh rail
 ```
 
 This replays the binaries' recorded answers in [`answers.json`](answers.json), which also names the binaries by their
-SHA-256. They are the ones measured in [`readme-figures.json`](../../docs/readme-figures.json). With
+SHA-256. `position_jerk` is the one measured in [`readme-figures.json`](../../docs/readme-figures.json). With
 [the crates built](../../docs/reproduce.md#the-rattle-binaries), `examples/run.sh --solve` asks the binaries again and
 records what they answer. A move without a recorded answer is an error.
 
@@ -35,7 +35,7 @@ records what they answer. A move without a recorded answer is an error.
 ## Not covered by the proofs
 
 - Reading and writing the numbers, joining the moves and evaluating the phases. Each move starts from the previous
-  move's target, not from the end it reached; [`checks.json`](checks.json) records the largest gap, about 2·10⁻¹⁶ m.
+  move's target, not from the end it reached; [`checks.json`](checks.json) records the largest gap, about 1·10⁻¹⁶ m.
 - The picture. MuJoCo only draws the carriage at the planned position; nothing is simulated.
 
 ## Limits

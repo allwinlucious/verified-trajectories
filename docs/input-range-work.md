@@ -313,7 +313,7 @@ The rest of this section is the plan that was made from the old code.
 ### position_jerk_state (jerk-limited position between moving states)
 
 **Done (2026-12-23).** The crate implements and proves the new range, errors and bounds; see its
-[notes](../rattle/position_jerk_state/NOTES.md). The duration test is exact in the dyadic arithmetic, before the search,
+[notes](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/NOTES.md). The duration test is exact in the dyadic arithmetic, before the search,
 and the rounded phases are summed after it. The rest of this section is the plan that was made from the old code.
 
 **Old domain:** `D ∈ [-2000, 2000]`, `|v0|, |vf| ≤ v_max`, `v_max, a_max, j_max ∈ [1e-6, 1e6]`.

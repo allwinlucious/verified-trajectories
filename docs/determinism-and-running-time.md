@@ -44,7 +44,7 @@ Every search over binary64 words keeps a bracket `(lo, hi)` and ends at `hi == l
 - otherwise the **midpoint**.
 
 The step starts at 1 and grows eightfold while it is below `2^59`, so up to `2^60` (`ramps`, `motion`, `recovery`, `multi_axis`,
-`position_jerk_state`, `position_jerk_general`). With a right guess a search takes 2 probes. It is not a plain bisection, and its
+`position_jerk_general`). With a right guess a search takes 2 probes. It is not a plain bisection, and its
 worst case is **longer** than one (63 or 64 probes): when the guess is at an end and the answer far from it, all
 growing steps are taken first.
 
@@ -53,7 +53,7 @@ bound of the width of the first bracket, `2·10^17` to `9.2·10^18` probes. The 
 
 | Bracket of the first call | Rule | Probes at most |
 |---|---|---:|
-| `(0, word of 2^44)`: `ramps`, `position_jerk_state`, `position_jerk_general`, `position_jerk_directional` | eightfold | 85 |
+| `(0, word of 2^44)`: `ramps`, `position_jerk_general`, `position_jerk_directional` | eightfold | 85 |
 | `(0, word of ∞)`: `motion`'s `sample` and `duration` | eightfold | 88 |
 | `(0, word of 1e9)` and `(0, word of 8192)`: `multi_axis` | eightfold | 84 |
 | `(word of 1e-6, word of 1e9)`: `multi_axis`, the speed along a line | eightfold | 78 |
@@ -153,12 +153,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | multi_axis | `src/solve.rt` | `still` | loop | 1 | the range | `n` | one `push` |
 | multi_axis | `src/solve.rt` | `straight` | loop | 1 | the range | `n` | one `last` search over 4 caps |
 | multi_axis | `src/solve.rt` | `together` | loop | 2 | the range, and `length joints - i` | `n` each | the fastest motion of a joint; then up to three `first` searches and one `last` |
-| position_jerk_state | `src/guess.rt` | `peak` | loop | 2 | the ranges | 64 and 8 | bisection in float; then a Newton step in double-double float |
-| position_jerk_state | `src/near.rt` | `ramp_word` | loop | 1 | the range | 3 | one `d0_cmp`: about 15 exact operations. Once in a solve that may be next to a jump of the least time |
-| position_jerk_state | `src/motion.rt` | `find_lin` | recursion | 1 | `hi - lo`: `4.8·10^18` | 85 probes | `decode`, `times`, `at_most` |
-| position_jerk_state | `src/motion.rt` | `find_rise` | recursion | 1 | `hi - lo` | 85 probes | about 50 exact operations, sizes up to `2·10^7` |
-| position_jerk_state | `src/motion.rt` | `find_hold` | recursion | 1 | `hi - lo` | 85 probes | about 50 exact operations |
-| position_jerk_state | `src/motion.rt` | `find_cruise` | recursion | 1 | `hi - lo` | 85 probes | about 50 exact operations |
 | position_jerk_general | `src/guess.rt` | `near` | loop | 1 | the range | 80 | float |
 | position_jerk_general | `src/guess.rt` | `refine` | loop | 1 | the range | 60 | double-double float |
 | position_jerk_general | `src/solve.rt` | `find` | recursion | 1 | `hi - lo`: `4.8·10^18` | 85 probes | `decode`, `times`, `sub`, and compares with squares, sizes up to `10^8` |
@@ -285,12 +279,11 @@ paths, read from the code:
 
 - `plan` picks one row; each row is straight-line code around one solver. Velocity control without a jerk limit
   runs no loop and allocates nothing. The rows through `ramps::motion::solve` run 2 or 3 searches in a solve. Position
-  control between moving states runs `motion::sample::search` at most once, then up to 8 searches of
-  `position_jerk_state`, or the enclosure solver of `position_jerk_general` (at most 6 searches of constant work)
+  control between moving states runs `motion::sample::search` at most once, then the enclosure solver of `position_jerk_general` (at most 6 searches of constant work)
   and, where the enclosures cannot tell, its exact solver from the start (6 more).
 - With a start and a target in motion `plan` solves once more, under raised limits, and up to 10 times more if that saves a detour: at most 12 solves in all. The same
   holds for the joints that arrive together, with one solve of the group each time. From rest or to rest it is one solve.
-- Next to a jump of the least time these four solvers solve up to three times (`nearby` in each `src/check.rt`): for the move,
+- Next to a jump of the least time these three solvers solve up to three times (`nearby` in each `src/check.rt`): for the move,
   for the number at which the direct motion ends, and for the word below it. So the searches of a solve count up to three times.
 - `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
@@ -418,8 +411,8 @@ separate line of work: each step also states one answer for the functions it tou
 4. **Plan**, row by row, then `plan`, the `update` that plans, and `ffi`. `velocity` has no loop: nothing to
    count. `velocity_state` and `position_state` inherit the counted search of `ramps`; under limits per direction
    `velocity_state` adds its own search for a shortened last ramp, counted too (at most 63 probes after each solve). `position` and
-   `position_jerk` need the older numbers replaced. `position_jerk_state` and `position_jerk_general` get a
-   count in each of their searches (the pattern's proof with the bracket of each); the float loops are ranges.
+   `position_jerk` need the older numbers replaced. `position_jerk_general` gets a
+   count in each of its searches (the pattern's proof with the bracket of each); the float loops are ranges.
 5. **The solvers for several joints**: `multi_axis` and `plan_axes`, with the number of joints as a parameter
    of the bound and a `requires` on it where only `ffi` bounds it today.
 

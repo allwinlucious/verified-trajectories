@@ -22,11 +22,11 @@ rm -rf "$W" && mkdir -p "$W"
 dc py sh -ec "for p in $PROGRAMS; do for c in $CORPORA; do
   python tests/range_test.py corpus \$p \$c > $W/\$p-\$c.txt; done; done"
 
-# The binaries, in parts that run side by side (position_jerk_state is slow under emulation).
+# The binaries, in parts that run side by side (exact arithmetic is slow under emulation). position_jerk_general answers the cases `position_jerk_state`.
 dc -e BIN="$BIN" rattle bash -euc "
   cd $W
   for p in $PROGRAMS; do
-    q=\${p/#scurve/position}; b=\$BIN/\$q; if [ -d \"\$b\" ]; then b=\$b/\${q}_cli; fi  # S-curves are rows of position
+    q=\${p/#scurve/position}; q=\${q/#position_jerk_state/position_jerk_general}; b=\$BIN/\$q; if [ -d \"\$b\" ]; then b=\$b/\${q}_cli; fi  # S-curves are rows of position
     sha256sum \"\$b\" | awk -v p=\$p '{print p, \$1}' >> sha256
     for c in $CORPORA; do
       split -n l/8 -d \$p-\$c.txt part.

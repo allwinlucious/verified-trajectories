@@ -82,7 +82,7 @@ if [ "$has_rattle" -eq 1 ]; then
   docker compose -p "$PROJECT" build rattle
   docker compose -p "$PROJECT" run --rm -T \
     -v "$RUN_BIN_DIR:/bins" \
-    rattle sh -c 'cd rattle && bazel build //... && for p in velocity position position_jerk brake velocity_state position_state position_jerk_state position_jerk_general; do b="bazel-bin/$p/${p}_cli"; if [ -x "$b" ]; then install -m 755 "$b" "/bins/${p}-bin"; fi; done; cp /bins/position-bin /bins/scurve-bin'  # S-curves are its rows `jerk`
+    rattle sh -c 'cd rattle && bazel build //... && for p in velocity position position_jerk brake velocity_state position_state position_jerk_general; do b="bazel-bin/$p/${p}_cli"; if [ -x "$b" ]; then install -m 755 "$b" "/bins/${p}-bin"; fi; done; cp /bins/position-bin /bins/scurve-bin'  # S-curves are its rows `jerk`
 else
   [ -d "$BIN_DIR" ] || { echo "BIN_DIR does not exist: $BIN_DIR" >&2; exit 1; }
   RUN_BIN_DIR=$(cd "$BIN_DIR" && pwd)

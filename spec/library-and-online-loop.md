@@ -37,8 +37,14 @@ binary64 number; otherwise the input goes to the next row that applies.
 | position | `+∞` | `v0 = vf = af = 0`, and `pf = p0` or `\|pf − p0\| ≥ 2⁻⁷⁴` * | `position` |
 | position | `+∞` | any | `position_state` |
 | position | finite | `v0 = a0 = vf = af = 0` * | `position_jerk` |
-| position | finite | `a0 = af = 0` * | `position_jerk_state` |
 | position | finite | any | `position_jerk_general` |
+
+Until 2026-12-26 a solver of its own, `position_jerk_state`, answered a move under a jerk limit with `a0 = af = 0`, a speed at an end and `pf − p0` a binary64
+number. `position_jerk_general` covers those moves and is faster on them: 3.7 µs a call against 7.8 on 20,046 generated cases, end to end on
+one x86-64 machine. So that solver was removed ([what changed](position-jerk-state-1dof.md#who-answers-it)). For these moves the promised end error grew from
+`2⁻⁴⁹` to `2⁻⁴³` of the speed limit times the duration, and the allowed excess over the speed limit from a relative `2⁻⁵¹` to `2⁻⁴³`. In return the acceleration keeps
+to its limit exactly, and a move is no longer refused for a least time just below `7000 s`. These hold for the limits that the solver is given. The time is the least one within the same relative `2⁻⁵²`;
+the absolute part of that bound went from `4·2⁻¹⁰⁷⁴ s` to `2⁻¹⁰⁷⁴ / j_max`, which is larger for `j_max` below 1/4 and still below `5·10⁻³¹⁸ s`.
 
 **What is proved** (the contracts in [`rattle/motion/specs`](../rattle/motion/specs/Lib.antt)):
 
@@ -53,8 +59,6 @@ binary64 number; otherwise the input goes to the next row that applies.
   - An error of the row between two velocities holds only for an input with `a0 = af = 0`, and its duration error only from a
     finite `p0`. Without that, that solver's refusal, which does not look at the accelerations, also stood for inputs
     of the `velocity_state` row.
-  - The `position_jerk_state` row holds only if `v0` or `vf` is not 0. From rest to rest the `position_jerk` row
-    answers, whose `7000 s` bound is exact. Without that, the inexact refusal below also stood for its moves.
   - The `position` row states that its profile takes the least time over the real motions, within `position`'s
     accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Between`). Without that, a profile of
     any duration up to `7000 s` was an answer.
@@ -107,10 +111,9 @@ binary64 number; otherwise the input goes to the next row that applies.
   | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `12·2⁻⁵³ |pf − p0|`, and 0 for `pf = p0` |
   | `position_state` | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
   | `position_jerk` | `a_max (1 + 5·2⁻⁵³)`, `v_max (1 + 5·2⁻⁵³)` | `a`, `v`: 0; `p`: `8·2⁻⁵³ |pf − p0|` |
-  | `position_jerk_state` | `A (1 + 2⁻⁵¹)`, `V (1 + 2⁻⁵¹)` | `a`: 0; `v`: `8·2⁻⁵² V + 10⁷·2⁻¹⁰⁷⁴ max(1, V)`; `p`: `8·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
   | `position_jerk_general` | `A`, `V (1 + 2⁻⁴³)` | `a`: 0; `v`: `2⁻⁴³ V`; `p`: `2⁻⁴³ V (T + 2⁻¹⁰²² / j_max)` |
 
-  Four of these bounds are relative to a limit, so for a small move they alone would also permit a motion that never
+  Three of these bounds are relative to a limit, so for a small move they alone would also permit a motion that never
   begins. The same rows are therefore bounded by the motion's own size as well. `s` is any number that `|a|`
   (for `velocity_state`) or `|v|` (for the others) does not pass where two phases meet, nor at the target; `η = 2⁻¹⁰⁷⁴`.
 
@@ -118,10 +121,9 @@ binary64 number; otherwise the input goes to the next row that applies.
   |---|---|
   | `velocity_state` | `a`: `2·2⁻⁵² s + η j_max`; `v`: `8·2⁻⁵² s T + 8η (s + j_max (T + 1))` |
   | `position_state` | `v`: `2·2⁻⁵² s + η a_max`; `p`: `8·2⁻⁵² s T + 8η (s + a_max (T + 1))` |
-  | `position_jerk_state` | `v`: `8·2⁻⁵² s + 2⁻¹⁰⁰⁰`; `p`: `8·2⁻⁵² s T + 2⁻¹⁰⁰⁰` |
   | `position_jerk_general` | `v`: `2⁻⁴³ q`; `p`: `2⁻⁴³ q (T + 2⁻¹⁰²² / j_max)`, with `q` the sum of the speeds of its row (`own-pace`), from rest to rest twice the top speed |
 
-  These four solvers may answer for the displacement of the direct motion, `e` (`position_jerk_general` also of the last motion before a pause, the first one after it, and the furthest of its duration),
+  These three solvers may answer for the displacement of the direct motion, `e` (`position_jerk_general` also of the last motion before a pause, the first one after it, and the furthest of its duration),
   instead of the asked one, `d`, where the
   least time jumps between the two ([position-state-1dof.md](position-state-1dof.md#near-a-jump-of-t)). The two tables say
   what that means for the end. The first holds for the asked target in every case: `e` lies within its tolerance. The
@@ -178,7 +180,7 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
 - **Top of the range.** The raised limit, the settled speed included, must itself be below `1e9`. So a limit within
   `τ` of `1e9`, with a state that raises it to `1e9` or more, is `ErrorInvalidInput`, although the rules below accept it.
 - **Target tolerance at a jump of `T*`.** Where the exact displacement or velocity change `d` lies past the direct ramp and so
-  needs a detour, the four moving-state solvers may answer for the ramp's own displacement `e`, rounded to a binary64 number. Then `|e − d|` is at most the
+  needs a detour, the three moving-state solvers may answer for the ramp's own displacement `e`, rounded to a binary64 number. Then `|e − d|` is at most the
   solver's end tolerance (table above), at most `2⁻⁴⁹ (|p0| + |pf|)` (velocity control: of the velocities), a rounding error of the two ends, and
   at most `2⁻¹⁰ |d|`, and the least time jumps there by at least `2⁻¹⁰` of the duration. The motion is never slower than the exact answer:
   *Near a jump* in their specs. Everywhere else the answer is the one for `d`.
@@ -196,14 +198,6 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
 - **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
   trajectory's words. `plan` never returns a negative one (`Forward` in `specs.Always`), but with words changed by hand the exact sum, and so
   `duration`, can be negative.
-- **The `7000 s` bound is not sharp on one row.** An `ErrorTrajectoryDuration` from the `position_jerk_state` row
-  means that the least time is above `7000 s`, or that it is not and the phases that the solver built for it,
-  rounded to binary64, sum to more than `7000 s`. The second happens only for a least time within a relative
-  `2⁻⁵²` (about `1.6·10⁻¹² s`) below `7000 s`. The contract names those phases (`SolvedAny … none` in
-  [`position_jerk_state`](../rattle/position_jerk_state/specs/Lib.antt)), so no other move can be refused for its
-  duration, and none from rest to rest. Making the bound sharp would mean returning phases that sum to at most
-  `7000 s` there, which the solver's searches do not do. On the other rows the error means that the least time, under the limits that the
-  solver was given, is above `7000 s`.
 
 ## Reasons, jerk and own times
 
@@ -549,7 +543,8 @@ contract differs from the text above and from *What a calculation reports* in th
     distance: `12·2⁻⁵³` (`position`), `8·2⁻⁵³` (`position_jerk`), and for several joints `24·2⁻⁵³ d + 2⁻¹⁰³⁴`, where `d` is the IEEE
     difference of the two positions, within `2⁻⁵¹` of its size; so `25`. A motion that stands still misses by the whole distance.
   - **otherwise** `|p(T) − pf| ≤ c · u · T` with the greatest speed `u` of **the motion itself**, and the `c` of the solver's published
-    tolerance: `4·2⁻⁵²` for `position_state`, `2⁻⁴³` for `position_jerk_general`, `8·2⁻⁵²` for `position_jerk_state`.
+    tolerance: `4·2⁻⁵²` for `position_state`, `2⁻⁴³` for `position_jerk_general`. A joint that only moves on at its speed under a jerk limit has the row of
+    `position_jerk`, and there `c = 8·2⁻⁵²`.
   - **at one speed `v` from the start to the end** (without a jerk limit: the motion whose speed jumps, and that of a joint which a zero limit lets only go on)
     `|p(T) − pf| ≤ |v| (2⁻⁵⁰ T + 2⁻¹⁰⁰⁰)`. The time is the exact one within `2⁻⁵²` of it and `3·2⁻¹⁰⁷⁴ s`, so the way misses that times `|v|`; the rest of
     the factor is room for the rounded `T` in place of the exact time. This rule is told by the words: row 2 with a limit of the acceleration of 0, which `position_state` never has. It came
@@ -568,7 +563,7 @@ contract differs from the text above and from *What a calculation reports* in th
   - a move of `plan` from rest to rest if `pf − p0` is **exactly** a binary64 number, without a jerk limit also `0` or at least `2⁻⁷⁴` in size, and no limit is infinite or zero.
 
   **Proved too: a motion that takes time at one speed without a jerk limit is at its target**, by the third rule and in the same two clauses. With a jerk limit and a zero limit of the acceleration a joint also goes on at one speed,
-  but in the words of `position_jerk_state`: the second rule judges it, and that it is met is only tested.
+  but in the words of `position_jerk`, with a speed: the second rule judges it, and that it is met is only tested.
 
   **Not proved for the other moves of `plan` from rest to rest**, such as from `0.1` to `0.7`, where `pf − p0` is not a binary64 number. They are ordinary: about half of
   all random moves. `position_state` or `position_jerk_general` plans them, and the second rule judges their end. It does not follow from what these two promise: their bounds have
@@ -581,7 +576,7 @@ contract differs from the text above and from *What a calculation reports* in th
   `plan_joints` from `1.946` to `668.258` under `(4.28, 79501, 15788)` was "never" at its target.)
 
   **Infinite, zero and raised limits** change nothing in these rules, which know only the words of the motion. Under a zero limit a joint at rest is at its target already, or there is no motion. A joint
-  that moves on under a jerk limit, a zero one too, has the words of `position_jerk_state`, and a solver's motion under an infinite or a raised limit those of its solver; the second rule judges them.
+  that moves on under a jerk limit, a zero one too, has the words of `position_jerk`, with a speed, and a solver's motion under an infinite or a raised limit those of its solver; the second rule judges them.
   One at a constant speed without a jerk limit is judged by the third.
 
   **Where the speed jumps** ([why it does](unlimited-and-zero-limits.md#neither-acceleration-nor-jerk-limited)) the position is continuous, so nothing else changes here: the least and the greatest position are the start and the end of a line,
@@ -602,7 +597,7 @@ contract differs from the text above and from *What a calculation reports* in th
 
   - **The motion passes `pf` before its end:** the answer is the first time from `after` on at which it does, before `T`. This is always so from `after = 0` if
     `|d| < |e|`, because `e` and `d` have one sign (`|e − d| ≤ 2⁻¹⁰ |d|`); if the rounded phases
-    end short of `pf` after all, they are within the solver's error of it. `position_state` and `position_jerk_state` have
+    end short of `pf` after all, they are within the solver's error of it. `position_state` has
     no other jumps: both end velocities have one sign, and the target is short of the end. After the last time at `pf`, up to `T` too, the answer is "never".
   - **The motion stays short of `pf`:** the answer is "never" from `0` on. Only `position_jerk_general` has jumps with `|d| > |e|`, where this can happen, in
     two ways. The motion can turn back: it comes back to `p0 + e` at its end, from a turning point that lies before `pf`.

@@ -1,8 +1,8 @@
 # ramps: what the state solvers share
 
 Velocity from any state and position from any state are the same problem one derivative apart, so their exact
-arithmetic and their search for the three phase durations are one library. The jerk-limited solvers `position_jerk_state` and
-`position_jerk_general` use its arithmetic. Building any of the four proves it too. It has no theorem about motions; each crate keeps its own spec and proofs.
+arithmetic and their search for the three phase durations are one library. The jerk-limited solver
+`position_jerk_general` uses its arithmetic. Building any of the three proves it too. It has no theorem about motions; each crate keeps its own spec and proofs.
 
 | File | What it holds |
 |---|---|
@@ -38,7 +38,7 @@ the overflow bounds of the callers are those of the former numbers, and so are t
 `decode`, `constant`, `minus` and `at_most`. `difference` and `copy` are new here, and `lead` hands leading digits to the
 guesses, with nothing claimed.
 
-`velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general` all use it.
+`velocity_state`, `position_state` and `position_jerk_general` all use it.
 [Times before and after](../../docs/general-solver-speed.md#done-the-shared-faster-numbers).
 
 The proof is in three files: [Limbs.antt](proofs/Limbs.antt) has one step of each loop as a fact about natural numbers,

@@ -1,6 +1,6 @@
 # The verified code
 
-Seventeen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
+Sixteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
 what the proof covers, how it was tested). [The library](library.md) uses all of them but
 `position_jerk_directional`.
@@ -13,7 +13,6 @@ what the proof covers, how it was tested). [The library](library.md) uses all of
 | [`brake`](../rattle/brake/), the guaranteed stop | `stop` | [notes](../rattle/brake/NOTES.md) |
 | [`velocity_state`](../rattle/velocity_state/), velocity from any state | `fastest` | [notes](../rattle/velocity_state/NOTES.md) |
 | [`position_state`](../rattle/position_state/), position from any state | `fastest` | [notes](../rattle/position_state/NOTES.md) |
-| [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
 | [`position_jerk_directional`](../rattle/position_jerk_directional/), the same with separate limits in each direction (`v_min`, `v_max`, `a_min`, `a_max`; not yet used by the library) | `fastest` | [notes](../rattle/position_jerk_directional/NOTES.md) |
 | [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them | `recover` | [notes](../rattle/recovery/NOTES.md) |
@@ -63,14 +62,11 @@ with a velocity and an acceleration limit for each direction (not yet used by th
 within its limits at every instant, with no allowance. `brake` takes one limit for both directions.
 [`position_state`](../rattle/position_state/NOTES.md) is proved against its current spec: any finite `D`, limits in
 `[1e-6, 1e9)`, end velocities within the velocity limit, moves of at most `7e3 s`, the stated errors and relative bounds.
-[`position_jerk_state`](../rattle/position_jerk_state/NOTES.md) (jerk-limited position between moving states) is proved
-against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end velocities within the velocity limit, moves of
-at most `7e3 s`, the stated errors and relative bounds. Its duration error is not sharp: a move whose least time is
-within `1.6·10⁻¹² s` below `7e3 s` is refused when the phases built for it, rounded, sum to more than `7e3 s`; the
-contract names those phases, so nothing else is refused for its duration.
 [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md) (jerk-limited position from any state) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits from which every
-displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds.
+displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds. It also answers
+the moves without an acceleration at either end, which had [a solver of their own](../spec/position-jerk-state-1dof.md#who-answers-it) with a
+tighter end error: `2⁻⁴⁹` of the speed limit times the duration, now `2⁻⁴³`.
 [`fixed_duration_general`](../rattle/fixed_duration_general/NOTES.md) and [`moving_axes_general`](../rattle/moving_axes_general/NOTES.md) are proved against
 [their spec](../spec/fixed-duration-general.md): any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits
 from which every displacement can be reached, durations at most `7e3 s`, and truthful errors. Every allowed error is a share of `P T²`, with
@@ -109,7 +105,6 @@ by `plan`) states the same bound, and so does `run_case` (used by the binary) fo
 | `brake` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
 | `velocity_state`, `position_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `velocity_state` with a limit for each direction (`fastest_directional`, `stop_directional`) | the same; `2⁻⁵¹ T*` in place of `2⁻⁵² T*` for a profile whose [last ramp is shortened](#two-acceleration-limits-of-very-different-size) | 2.3·10⁻¹⁶; there 4.5·10⁻¹⁶ |
-| `position_jerk_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `position_jerk_general`, `position_jerk_directional` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
 | `unlimited` | that of the solver it calls, `position_state` or `position_jerk_general`; next to a jump of `T*`, for the displacement that this solver answers | 2.3·10⁻¹⁶ |
 | `recovery` (`T_r`, the least time back inside the limits) | `\|T − T_r\| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
@@ -135,7 +130,6 @@ a small move, because the first alone would also permit an answer that does not 
 | `velocity_state` | speed within `4·2⁻⁵²·a_max·T`, plus underflow; acceleration within `2⁻⁵¹·a_max` | the phase times are those of a fastest motion that ends exactly on the target, each rounded down |
 | `velocity_state` with a limit for each direction | speed within `4·2⁻⁵²·W·T`, plus underflow, and acceleration within `2⁻⁵¹·W`, with `W` the larger of the two limits | the same, with the last ramp shortened where it would end past its limit; the acceleration never passes the limit of the direction of the first ramp, nor the other limit by more than `2⁻⁵¹` of that limit ([below](#two-acceleration-limits-of-very-different-size)) |
 | `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same as `velocity_state` |
-| `position_jerk_state` | position within `8·2⁻⁵²·v_max·T`, speed within `8·2⁻⁵²·v_max`, both plus underflow | position and speed relative to the speeds of the move (`arrives`); each phase time is fixed (`rounded`) |
 | `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact | position and speed relative to the speeds of the move (`precise`); the answer is fixed (`found`) |
 | `position_jerk_directional` | none relative to a limit | position within `2⁻⁴¹·S·T`, plus underflow, and speed within `2⁻⁴¹·S`, with `S` the two end speeds of the row and every change of its speed added up without sign (`Safe`); acceleration exact; the answer is fixed (`found`) |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |

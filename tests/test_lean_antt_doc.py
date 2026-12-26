@@ -11,7 +11,6 @@ CASES = {
     "position_jerk": ("PositionJerk1D", "fastest_isLeast"),
     "brake": ("Brake", "optimal_stop", "exists_stop"),
     "velocity_state": ("VelocityState1D", "fastest_isLeast"),
-    "position_jerk_state": ("PositionJerkState1D", "fastest_isLeast"),
     "position_state": ("PositionState1D", "fastest_isLeast"),
     "position_jerk_general": ("PositionJerkGeneral1D", "closed_isLeast"),
 }

@@ -87,8 +87,8 @@ crates take no result from an address.
 | `mul_add` (one method for both) | `forget_nan_bits result ≡ …`, and the clause `number`: equal to the fused result when that is not a NaN. 5 uses | the same. 29 uses |
 | `cbrt_nearest` (one use, `position_jerk/src/candidate.rt`) | `Nearest64 (cbrt self) result`, which for an operand that is a number says that the result rounds the cube root. One float does: `Rounds-unique` is a lemma of the pinned Rattle (`logic/floats/src/Proofs/Rounds.antt`). For a NaN operand it says only that the result is a NaN. The operand here is the result of strict arithmetic, so it is a number | not used |
 
-The files in the Rust dialect that compute with floats are the six `guess.rt` (`ramps`, `motion`, `brake`,
-`multi_axis`, `position_jerk_state`, `position_jerk_general`) and
+The files in the Rust dialect that compute with floats are the `guess.rt` of `ramps`, `motion`, `brake`,
+`multi_axis` and `position_jerk_general` and
 `brake/src/quick.rt`. `ffi/src/*.rt` is in the Rust dialect too but only passes floats on. **None of the guess
 files has a range proof**, so nothing shows that their operations give numbers: a not-a-number can arise in
 them (an overflow times zero, an infinity minus an infinity), and its bits are then free. `brake/src/quick.rt`
@@ -142,7 +142,6 @@ a lemma that the contract admits one. The other rows are read by hand from the c
 | `brake::motion::stop` | `exact`: `result ≡ specs.answered …` | yes, **proved** (2026-12-24), its float code in the Rust dialect included. Before, the times could trade a rounding, and the sign of a zero hold was open ([`signed_zero`](../tests/attacks/brake/src/wrong.rt)) |
 | `position_jerk_general`: `fastest`, `fastest_between` | `found`: the result is `specs.solve` of the inputs, a function of AnTT, with no contract on `guess.rt` | yes, already a theorem |
 | `velocity_state::check::fastest`; `position_state::check::fastest` and `between` | `exact`, `pinned` | yes by [the attacks](../tests/attacks/README.md): "one result per input is admitted, and no other" |
-| `position_jerk_state::check::fastest` | `arrives`, `rounded` | one result per input and sign (`tests/attacks/position_jerk_state/proofs/Only.antt`); a move that is exactly the direct ramp can be written with either sign |
 | `sample`, `duration`, `sample_cycle` | `Sampled`, `Lasts`, `SampledCycle`: words of the exact state rounded toward zero | yes, **proved** (2026-12-25): the clause `only` of each says that every result the contract admits is the one returned (`rattle/motion/proofs/Single.antt`) |
 | the same of `joint_modes`, for a joint's own motion and for the one that it takes in a group | `Sampled`, `Lasts`, `SampledCycle` | yes, **proved** in [an attack package](../tests/attacks/joint_modes/proofs/Samples.antt) (2026-12-25). Before, a time out of range could get another error for a motion in a group ([`late`](../tests/attacks/group_motion/src/lib.rt)) |
 | `check`, `check_axes` | `Checked`, `Checks` | yes, **proved** in [an attack package](../tests/attacks/reasons/src/only.rt): whatever answer the contract admits is the one returned |
@@ -768,7 +767,7 @@ Not bounds. Each is the slowest call seen in one run on one machine.
 | the same with enclosures first: highest median of three runs over eight motions | 0.87 µs (3.0 µs before) | AMD Ryzen 7 9850X3D, under other load, 2026-12-25 |
 | `motion_controller_stop`, 99th percentile | 0.26 µs | same |
 | `position_jerk_general`, a one-minute random search for slow inputs | 14 ms before the faster numbers; 0.18 to 0.97 ms after | Modal cloud and Xeon Gold 5218 |
-| `position_jerk_state` on edge-heavy inputs, an older version | 15 ms | x86-64 emulation on an Apple Silicon Mac |
+| the former `position_jerk_state` on edge-heavy inputs, an older version | 15 ms | x86-64 emulation on an Apple Silicon Mac |
 
 ### A cycle before and after the numbers left the heap
 
@@ -872,7 +871,7 @@ call were seen at 9 ms now and at 3 ms before, when the machine interrupted them
 
 Sources of the first table: [benchmark.md](../docs/benchmark.md), [general-solver-speed.md](../docs/general-solver-speed.md), the
 notes of [`controller`](../rattle/controller/NOTES.md#time-per-call) and
-[`position_jerk_state`](../rattle/position_jerk_state/NOTES.md#running-time). Random searches miss slow inputs:
+the former [`position_jerk_state`](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/NOTES.md#running-time). Random searches miss slow inputs:
 the inputs that make a search longest are those whose float guess is useless (a guess of 0 for an ordinary
 duration costs 84 probes where a right guess costs 2), and those are changes so small that a product underflows.
 

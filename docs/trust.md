@@ -39,7 +39,7 @@ A proof shows that the code meets a statement, not that the statement is the rig
 
 ## The step from Lean to Rattle
 
-No solver's proof uses a Lean proof. The nine one-axis solvers that answer a fastest motion each prove that optimum
+No solver's proof uses a Lean proof. The eight one-axis solvers that answer a fastest motion each prove that optimum
 again in AnTT, over a definition of a motion in their own specs. `multi_axis` rests on `position_jerk`'s definition and
 theorem, and `moving_axes_general` on `position_jerk_general`'s definition with a bound on one side only; neither states Lean's
 many-axis theorems again. `fixed_duration_general` claims no fastest motion and has no Lean theorem for its rows. That the two
