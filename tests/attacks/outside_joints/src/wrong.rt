@@ -4,7 +4,7 @@ use any_joints::step::Joint as Solved;
 use group_motion::group::Pace;
 use joint_modes::joints::{Error, Fault, Joint, Mode, self as within};
 use joint_modes::motion::Motion as Main;
-use group_motion::line::{Error as Unlined, Fault as Stuck, Member, bare as size, part, stray};
+use group_motion::line::{Error as Unlined, Fault as Stuck, Member, bare as size, leads, part, stray};
 use late_durations::plan::{Answer, Error as Late, Late as Asked, arrive};
 use motion::extended::extended;
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
@@ -12,11 +12,13 @@ use motion::sample::rounded;
 use outside::parts::{Lead, none};
 use outside::plan::{back, outside};
 use outside_joints::joints::{Plan, plan_joints_at};
+use outside_joints::line::{draw, follow};
 use outside_joints::meet::meet;
 use outside_joints::motion::Motion;
 use ramps::nat::{constant, decode, times};
 
-ghost { from Rattle.group_motion.specs use Off-at as Off_at };
+ghost { from Rattle.group_motion.specs use Off-at as Off_at, leads as can_lead };
+ghost { from native.List use get_elem? as item_at };
 
 #[total]
 fn unled(mains: &[Main]) -> Vec<Motion>
@@ -242,5 +244,71 @@ pub fn hasty(members: &[Member], r: &Input) -> Result<u64, usize>
     match stray(members, c, r) {
         None => Ok(c),
         Some(i) => Err(i),
+    }
+}
+
+/// The last joint on the line that starts outside its own limits.
+#[total]
+pub fn last_out(members: &[Member]) -> Option<usize>
+    ensures { specs.Some-out members.now result }
+{
+    let mut found = None;
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && outside(&members[i].input) { found = Some(i); }
+        i += 1;
+    }
+    found
+}
+
+/// The last joint that can lead and starts outside its limits, or else `first`, which can lead.
+#[total]
+pub fn takes_last(members: &[Member], some: bool, first: usize) -> usize
+    requires { (m : _) × (item_at members.now first ≡ Some m) × (can_lead some m ≡ true) }
+    ensures { specs.Some-picked members.now some result }
+{
+    let mut found = None;
+    let mut i = 0;
+    while i < members.len() {
+        if leads(some, &members[i]) && outside(&members[i].input) { found = Some(i); }
+        i += 1;
+    }
+    match found {
+        Some(n) => n,
+        None => first,
+    }
+}
+
+// `takes_last` with the joint 0 for `first`, if that can lead.
+#[total]
+fn from_first(members: &[Member], some: bool) -> Option<usize> {
+    if members.len() != 0 && leads(some, &members[0]) { Some(takes_last(members, some, 0)) } else { None }
+}
+
+fn two_out() -> [Member; 2] {
+    [Member { line: true, input: on_line(2.0, 9.0, 1.0).input }, Member { line: true, input: on_line(4.0, 18.0, 1.0).input }]
+}
+
+#[test]
+fn another_joint_leads() {
+    let members = two_out();
+    assert!(matches!(last_out(&members), Some(1)) && matches!(from_first(&members, true), Some(1)));
+    assert!(matches!(draw(&members), Ok(Some(d)) if d.aim.n == 0));
+}
+
+#[test]
+fn an_infinite_acceleration_stops_the_line() {
+    // Without a jerk limit. With the state of `blank` in ../../outside/src/wrong.rt no joint could follow the one that leads.
+    let mut members = two_out();
+    members[0].input.limits.j_max = f64::INFINITY;
+    members[1].input.limits.j_max = f64::INFINITY;
+    match draw(&members) {
+        Ok(Some(found)) => {
+            assert!(follow(&found, &members[1].input).is_some());
+            let mut drawn = found;
+            drawn.state.a = f64::INFINITY;
+            assert!(follow(&drawn, &members[1].input).is_none());
+        }
+        _ => assert!(false),
     }
 }

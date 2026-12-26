@@ -154,6 +154,8 @@ together, and the comparison is a test.
     is [tested](../tests/float_settings.c) on the library: every function under each of the 15 other combinations.
   - **Still assumed:** the settings stay as they are during a call. An unmasked exception is not refused: it ends the program with `SIGFPE` where it is raised.
     A Rattle program that uses the crates without the C interface is not checked.
+- For joints on a line that starts outside its limits, two choices are not in the contract of `outside_joints`: which joint an error names if
+  several are not on the line with the one that leads, and which one leads if no joint that can lead starts outside its own limits.
 - That a call gives the same bits again is proved for every function that `velocity`, `position_jerk`, `multi_axis`, `brake` and `recovery` offer to other crates, and for those of `position/src/motion.rt` (their clauses `exact` name one
   result per input), and for `sample`, `duration`, `sample_cycle`, an `update` of the controller that follows its motion, and `stop` and `protective_stop` (of one joint and of several) [from every state that is not outside the limits given](../spec/determinism-and-running-time.md#stops) (`only`; private helpers without one are listed in [the table](determinism-and-running-time.md#one-result-crate-by-crate)), follows from the contracts of some others, which give their result
   outright, and is otherwise tested. For a motion with a way back, the one answer of `sample` and of

@@ -1,0 +1,63 @@
+from RattleGenerated.Prelude use ThisTarget
+mod First ⦃this_target : ThisTarget⦄ where
+
+-- `last_out` and `takes_last` of src/wrong.rt, and that each clause that says "first" admits one joint.
+from Rattle.attack_outside_joints.crate.needs use wrong-last_out-returns-goal, wrong-takes_last-returns-goal
+from Rattle.attack_outside_joints.specs use Found-lead, Found-out, Leads-out, Some-out
+from Rattle.group_motion.specs use leads
+from Rattle.group_motion.types use line-Member
+from Rattle.joint_modes.specs.Lemmas.Lists use some-inside
+from Rattle.joint_modes.types use joints-Joint
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use First-leaves, First-split, Leaves-at, Split-at
+from Rattle.outside_joints.specs.Aligned use First-out, Out-at, Picked
+from Rattle.outside_joints.types use motion-Motion
+from RattleGenerated.Prelude use Bool, List, None, Some, length, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym
+
+pub wrong-last_out-returns {𝓁} : wrong-last_out-returns-goal {𝓁}
+wrong-last_out-returns k = at k.loop-i.found k.loop-i.invariant.1
+  where
+    ms : List line-Member
+    ms = k.args.members.now
+    at : (o : _) → Found-out ms k.loop-i.i o → Some-out ms o
+    at (Some n) h = h
+    at None h = λ n out. h n (let inside = some-inside ms n out.0 out.1 in omega only (inside, k.loop-i-test.is, k.len.ensures.value)) out
+
+pub wrong-takes_last-returns {𝓁} : wrong-takes_last-returns-goal {𝓁}
+wrong-takes_last-returns k =
+    let ms = k.args.members.now in
+    elim k.match-found.branch [
+      | inl w ↦
+        let (m, at, can, out) = subst (Found-lead ms k.args.some k.loop-i.i) w.in-Some.is k.loop-i.invariant.1 in
+        (m, subst (λ n. get_elem? ms n ≡ Some m) (sym w.value-is) at, can, inl out)
+      | inr w ↦
+        let none = subst (Found-lead ms k.args.some k.loop-i.i) w.in-None.is k.loop-i.invariant.1 in
+        let (m, at, can) = k.requires in
+        (m, subst (λ n. get_elem? ms n ≡ Some m) (sym w.value-is) at, can, inr (λ i x here leading out.
+          none i (let inside = some-inside ms i x here in omega only (inside, k.loop-i-test.is, k.len.ensures.value)) (x, here, leading, out)))
+    ]
+
+one-first : (P : ℕ → Type 0) (n m : ℕ) → P n × ((k : ℕ) → k < n → ¬ (P k)) → P m × ((k : ℕ) → k < m → ¬ (P k)) → n ≡ m
+one-first P n m a b =
+    let cases : (n < m) ⊎ ((m < n) ⊎ (n ≡ m)) = omega in
+    elim cases [ | inl less ↦ absurd (b.1 n less a.0) | inr (inl more) ↦ absurd (a.1 m more b.0) | inr (inr same) ↦ same ]
+
+pub one-out : (ms : List line-Member) (n m : ℕ) → First-out ms (Some n) → First-out ms (Some m) → n ≡ m
+one-out ms = one-first (Out-at ms)
+
+pub one-leaves : (js : List joints-Joint) (ms : List motion-Motion) (n m : ℕ) → First-leaves js ms (Some n) → First-leaves js ms (Some m) → n ≡ m
+one-leaves js ms = one-first (Leaves-at js ms)
+
+pub one-split : (ms : List line-Member) (ls : List parts-Lead) (l : parts-Lead) (n m : ℕ) → First-split ms ls l (Some n) → First-split ms ls l (Some m) → n ≡ m
+one-split ms ls l = one-first (Split-at ms ls l)
+
+-- While a joint that can lead starts outside its limits, no later one leads.
+pub no-later-lead : (ms : List line-Member) (some : Bool) (n i : ℕ) → Picked ms some n → Leads-out ms some i → n ≤ i
+no-later-lead ms some n i (m, at, can, inl (out, before)) (x, here, leading, past) =
+    let cases : (i < n) ⊎ (n ≤ i) = omega in
+    elim cases [ | inl less ↦ absurd (before i x less here leading past) | inr le ↦ le ]
+no-later-lead ms some n i (m, at, can, inr none) (x, here, leading, past) = absurd (none i x here leading past)

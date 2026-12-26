@@ -738,6 +738,8 @@ Floor q y l r =
   Within r l
   × (value r ⊠ y ≼ q)
   × (q ≼ (value r ⊞ spare (value r)) ⊠ y)
+  × ((w : ℕ) → w < 2 ^ 64 → Within w l → value w ⊠ y ≼ q → value w ≼ value r)
+  × (r < 2 ^ 64)
 abbrev pub settled : ℕ → ℕ → ℕ → ℚ
 settled v a j =
   (2 // (2 ^ 0)) ⊠ value j ⊠ value v ⊞ value a ⊠ mag (value a)
@@ -826,11 +828,34 @@ StepAt c u l s =
   | Velocity ↦ Size (value (to_bits s.v) ⊟ v) (spare v)
   | Position ↦ Size (value (to_bits s.v) ⊟ v) (tol l ⊞ tol l ⊞ spare v ⊞ spare v ⊞ spare v)])
   × cond u ⊤ (Size (value (to_bits s.a) ⊟ (reached (led l)) .0) (slip l ⊞ spare (reached (led l)) .0))
+abbrev pub MovedAt : input-Control → Bool → input-Input → ℕ → ℕ
+  × ℕ
+  × ℕ → input-State → Type 0
+MovedAt Velocity u i acc e s =
+  (to_bits s.v ≡ e.1)
+  × Clamped e.2 acc (to_bits s.a)
+MovedAt Position true i acc e s =
+  Clamped e.1 (v-word i) (to_bits s.v)
+  × (to_bits s.a ≡ 0)
+MovedAt Position false i acc e s =
+  Clamped e.2 acc (to_bits s.a)
+  × ((x : ℕ)
+  × Clamped e.1 (v-word i) x
+  × Settles x (to_bits s.a) (v-word i) (j-word i) (to_bits s.v))
+abbrev pub Moved : input-Input → ℕ → parts-Lead → input-State → Type 0
+Moved i acc l s =
+  (e : ℕ
+  × ℕ
+  × ℕ)
+  × Ends-at (led l) (Some e)
+  × (to_bits s.p ≡ e.0)
+  × MovedAt i.control (unlimited i) i acc e s
 abbrev pub Landed : input-Input → parts-Lead → ℕ → Result input-State input-Error → Type 0
 Landed i l acc (Ok s) =
   (InsideAt i.control (unlimited i) i acc s
   × StepAt i.control (unlimited i) l s)
   × Fine i acc l
+  × Moved i acc l s
 Landed i l acc (Err InvalidInput) =
   Beyond (led l) (reached (led l))
   ⊎ (¬ (Fine i acc l))

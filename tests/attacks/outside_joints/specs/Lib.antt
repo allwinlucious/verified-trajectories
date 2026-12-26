@@ -1,9 +1,10 @@
 -- The clauses that the wrong programs meet.
-from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], true, ℕ, ⊤, ◌≡◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
 from Rattle.any_joints.specs use MotionV
 
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.group_motion.types use group-Pace, line-Fault, LimitRange
+from Rattle.group_motion.specs use leads
+from Rattle.group_motion.types use group-Pace, line-Fault, line-Member, LimitRange
 use Rattle.joint_modes.specs as J
 from Rattle.joint_modes.types use joints-Fault, joints-Joint
 from Rattle.late_durations.specs use Allowed, At, Moves, Zip
@@ -14,6 +15,7 @@ from Rattle.motion.types use input-Error, input-Input, input-State
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead
 from Rattle.outside_joints.specs use Planned
+pub from Rattle.outside_joints.specs.Aligned use Out-at
 pub from Rattle.outside_joints.specs use Readied, Strays
 pub from Rattle.outside_joints.specs use unled
 from Rattle.outside_joints.types use joints-Plan, motion-Motion
@@ -62,3 +64,24 @@ Carries s n None = ⊤
 abbrev pub Unlimited : List input-Input → Option line-Fault → Type 0
 Unlimited is (Some f) = (n : ℕ) × (i : input-Input) × (f ≡ record { error = LimitRange; joint = Some n }) × (get_elem? is n ≡ Some i) × (extended i ≡ true)
 Unlimited is None = ⊤
+
+-- `First-out` and `Picked`, but any joint that is outside may be named.
+abbrev pub Some-out : List line-Member → Option ℕ → Type 0
+Some-out ms None = (n : ℕ) → ¬ (Out-at ms n)
+Some-out ms (Some n) = Out-at ms n
+
+abbrev pub Leads-out : List line-Member → Bool → ℕ → Type 0
+Leads-out ms some n = (m : line-Member) × (get_elem? ms n ≡ Some m) × (leads some m ≡ true) × O.Out m.input
+
+abbrev pub Some-picked : List line-Member → Bool → ℕ → Type 0
+Some-picked ms some n =
+    (m : line-Member) × (get_elem? ms n ≡ Some m) × (leads some m ≡ true)
+    × (O.Out m.input ⊎ ((i : ℕ) (x : line-Member) → get_elem? ms i ≡ Some x → leads some x ≡ true → ¬ (O.Out x.input)))
+
+abbrev pub Found-lead : List line-Member → Bool → ℕ → Option ℕ → Type 0
+Found-lead ms some i None = (n : ℕ) → n < i → ¬ (Leads-out ms some n)
+Found-lead ms some i (Some n) = Leads-out ms some n
+
+abbrev pub Found-out : List line-Member → ℕ → Option ℕ → Type 0
+Found-out ms i None = (n : ℕ) → n < i → ¬ (Out-at ms n)
+Found-out ms i (Some n) = Out-at ms n

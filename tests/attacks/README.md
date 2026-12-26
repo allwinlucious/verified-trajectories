@@ -65,6 +65,8 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and recover
 | [outside](outside/src/wrong.rt), `drops` | the way back is planned and left out, so the first sample jumps from 2 to 1 m/s | `m.lead ≡ none` and the row of motion's plan from the input's own state, or a `Way`: `jump_refused` |
 | [outside](outside/src/wrong.rt), `waits` | the joint stays outside for one binary64 step longer than needed | `Shed`: one length only (`one-way-back`) |
 | [outside](outside/src/wrong.rt), `follows` | the way back goes on after `v_max` has changed | `same held.input now` in `Holdable`: `faster` |
+| [outside](outside/src/wrong.rt), `blank` | after the way back, without a jerk limit, the acceleration is infinite: no joint on a line can then follow the one that leads | `Moved` in `Landed`: the acceleration is 0 (`no-acceleration`), and the main part starts from one state (`one-state`) |
+| [outside](outside/src/wrong.rt), `low` | the speed after the way back is one binary64 step lower than it has to be | `Floor`: the largest number, not one near it (`one-settled`) |
 | [outside_joints](outside_joints/src/wrong.rt), `today` | a list with a joint outside its limits is refused, as before | `refusal-has-a-reason`: a refusal has to be one of the ways back, of the main parts, or of a speed after a joint's end |
 | [outside_joints](outside_joints/src/wrong.rt), `jumps` | the way back of a joint is planned and left out, so it jumps to its limit | `way-back-is-there` |
 | [outside_joints](outside_joints/src/wrong.rt), `patient` | the group arrives later than it could | `no-later`: no answer after a time at which every joint has an exact motion |
@@ -72,6 +74,8 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and recover
 | [outside_joints](outside_joints/src/wrong.rt), `lets_go` | a joint on the line follows the one that leads although it is outside its own limits after the way back | `Along` in `Follows`: `lands-within` |
 | [outside_joints](outside_joints/src/wrong.rt), `gives_up` | a group that waits for a way back is refused because a joint has no speed or acceleration limit, or a zero one, as before | `Refused`: a motion of the joint that is named might pass the number that stands for its limit (`needs-a-doubt`) |
 | [outside_joints](outside_joints/src/wrong.rt), `hasty` | a line is refused because the speeds at the start tell no ratio, though the accelerations or the targets do | `Untold`: no joint is named while some number puts all on the line (`some-number-tells`). `Tells`: speeds that are only rounding give no ratio (`rounding-tells-nothing`) |
+| [outside_joints](outside_joints/src/wrong.rt), `last_out` | an error names the last joint that starts outside its limits, where the spec says the first | `First-out`, as `First-leaves` and `First-split`: none before it (`one-out`, `one-leaves`, `one-split`) |
+| [outside_joints](outside_joints/src/wrong.rt), `takes_last` | the last joint that is outside leads the line, where the spec says the first | `Picked`: none before it (`no-later-lead`) |
 | [late](late/src/wrong.rt) | with raised limits against a detour: raises without need, takes the largest raise although one unit less is enough, raises above the cap, or keeps the detour, for one joint and for a group. Written with the contract, they never met it | `Kept`, `Raised`, `Least` and `Useless` in `Planned` and `Arranged` of the two `Raise.antt`. The motion of the first joint shows the raise |
 | [fixed_duration_state](fixed_duration_state/src/lib.rt) | `fixed` leaves a joint that has to go 1 m, or to gain 1 m/s, where it is, and another one says of every duration that it is impossible | the bound on the end of the motion, `Never` for a refusal |
 | [fixed_duration_general](fixed_duration_general/src/lib.rt) | `fixed`, and `moving` of moving_axes_general, remove an acceleration of 131072 in a quarter of a millisecond and then stand still for 7000 s, 0.85 m short of the target | `NoMiddle`; the clauses for a middle refuse the same rows in the other form |
@@ -107,7 +111,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 |---|---|
 | velocity, position_jerk, multi_axis, brake, recovery, and `controller` of the crate controller | one result per input is admitted, and no other |
 | `stop`, `protective_stop`, and `protective_stop` of the loop for several joints | one result for every state that is not outside the limits given, and for all limits, is admitted, and no other |
-| outside | no way back that is faster than its start, the speed limit with 2⁻¹⁸ of room, and what the acceleration of the start still adds ([`no-faster`](outside/proofs/Lib.antt)). `flung` is a start so far outside that rounding broke this: it is refused |
+| outside | no way back that is faster than its start, the speed limit with 2⁻¹⁸ of room, and what the acceleration of the start still adds ([`no-faster`](outside/proofs/Lib.antt)). `flung` is a start so far outside that rounding broke this: it is refused. After one way back the main part starts from one state ([`one-state`](outside/proofs/Between.antt)) |
 | outside_joints | every joint of a group has the same duration, the same word ([`one-duration`](outside_joints/proofs/Lib.antt)), and any motion has one, with its way back ([`Span.antt`](outside_joints/proofs/Span.antt)) |
 | velocity_state (`fastest` and `between`), position_jerk_general | one result per input is admitted, and no other, except next to a jump of `T*`: there also the one for the end of the direct motion, for position_jerk_general of any motion for which `jumps` holds |
 | position_jerk_directional | one displacement that the result stands for, the one asked for or one next to it across a jump of the least time, and one result for that displacement, and no other ([`Only.antt`](position_jerk_directional/proofs/Only.antt)). For any input: no answer that saves `5·2⁻¹²` of the time where no listed motion ends within `2⁻¹⁰` of the move, or none within `2⁻⁴⁹` of the sizes of the two positions |
@@ -156,6 +160,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - What the `main.rt` programs parse and print is outside the proofs.
 - stop: a `stop_counted` that reports 2 words and 2 steps for every stop with a search meets every clause ([`undercounted`](stop/src/other.rt)); the package's tests tell it from
   the library.
+- outside_joints: if several joints are not on the line with the one that leads, the contract lets any of them be named. If no joint that can lead starts outside its own limits, any that can may lead.
 - joint_loop: if several joints cause an error in an `update`, the contract lets any of them be named; the program names the first. For a stop the contract
   names the first.
 

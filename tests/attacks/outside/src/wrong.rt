@@ -2,13 +2,16 @@
 
 use motion::input::{Control, Error, Input, Limits, State};
 use outside::back::shed;
-use outside::parts::{Motion, none};
-use outside::plan::plan;
+use outside::landing::settle;
+use outside::parts::{Lead, Motion, none};
+use outside::plan::{back, outside, plan, stood};
 use outside::replan::{Held, replan};
 use ramps::input::{finite, limit};
 use ramps::nat::{at_most, decode};
 
 ghost { from Rattle.outside.specs use Planned, Replanned };
+ghost { use Rattle.motion.specs as M };
+ghost { use Rattle.outside.specs as O };
 
 const INFINITY: u64 = 9218868437227405312;
 
@@ -167,4 +170,65 @@ fn flung() {
         limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1000.0 },
     };
     assert!(matches!(plan(&near), Ok(m) if m.lead.kind == 1));
+}
+
+/// The way back and the state after it, with an infinite acceleration in that state where there is no jerk limit.
+#[total]
+pub fn blank<level l>(input: &Input) -> Result<(Lead, State), Error>
+    where l >= 1, logic l
+    requires { O.Out input.now }
+    ensures { specs.Vaguely input.now result }
+{
+    let own = stood(input);
+    match back(input) {
+        Err(e) => Err(e),
+        Ok((lead, state)) => {
+            if let Control::Position = own.control {
+                if own.limits.j_max.to_bits() == INFINITY {
+                    return Ok((lead, State { p: state.p, v: state.v, a: f64::INFINITY }));
+                }
+            }
+            Ok((lead, state))
+        }
+    }
+}
+
+// 2 - 2^-52, 2^-30 and 1/2.
+const SPEED: u64 = 4611686018427387903;
+const TAKEN: u64 = 4472074429978902528;
+const HALF: u64 = 4602678819172646912;
+
+/// `settle`, but one number too low for one input.
+#[total]
+pub fn low(v: u64, a: u64, l: u64, j: u64) -> u64
+    requires { M.Limit l × M.Limit j × M.Within v l × O.Turnable a l j }
+    ensures { specs.Low-settles v a l j result }
+{
+    if v == SPEED && a == TAKEN && l == SPEED && j == HALF { return SPEED - 2; }
+    settle(v, a, l, j)
+}
+
+#[total]
+fn both_speeds() -> (u64, u64) {
+    let right = settle(SPEED, TAKEN, SPEED, HALF);
+    let wrong = low(SPEED, TAKEN, SPEED, HALF);
+    (right, wrong)
+}
+
+#[test]
+fn settles_too_low() {
+    let speeds = both_speeds();
+    assert!(speeds.0 == SPEED - 1 && speeds.1 == SPEED - 2);
+}
+
+#[test]
+fn has_no_acceleration_to_go_on_with() {
+    let one = past_the_speed();
+    let input = Input { limits: Limits { v_max: 1.0, a_max: 1.0, j_max: f64::INFINITY }, ..one };
+    if outside(&input) {
+        assert!(matches!(blank(&input), Ok(r) if r.1.a == f64::INFINITY));
+        assert!(matches!(back(&input), Ok(r) if r.1.a.to_bits() == 0));
+    } else {
+        assert!(false);
+    }
 }
