@@ -8,7 +8,7 @@ from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
 from Rattle.any_joints.types use Jerky, Level, Mix, Plain
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.group_motion.specs use
-    AllOn, Arranged, Arrives, Asked, Asks, Coasted, Coasting, Found, inert, full, last, leaping, On-time, opened-pull, Wrote, bare, cap, copied, den, far, flip, given, inputs, JointV, key, leads, Least, Limited, MotionV, num, OnLine, opened, others, part, placed, Posed, stood, scaled, Share, start,
+    AllOn, Arranged, Arrives, Asked, Asks, Coasted, Coasting, Found, inert, full, last, leaping, On-time, opened-pull, Wrote, bare, cap, copied, den, far, marked, flip, given, inputs, JointV, key, leads, Least, Limited, MotionV, num, OnLine, opened, others, part, placed, Posed, stood, scaled, Share, start,
     Together, Valid, way, head-or, tail, Problem, woven, Writes, Written
 from Rattle.group_motion.specs.Lemmas.Drawn use Drawn, draws, drawn, top
 from Rattle.group_motion.specs.Lemmas.Full use drawn-on, far-finite, far-low, filled, full-low, full-opened, full-same, pull-opened, sped-on, sped-to, word-bits
@@ -196,14 +196,14 @@ itself i t (Plain (true, p, q, u, w, l, r)) (Level x) g h = pick (placed i) h
   where
     pick : (b : Bool) → cond b
           (Levelled 4 t ONE x g × Ends g p (to_bits i.current.v) 0 q (to_bits i.target.v) 0 × KeepsPositionJumps t (true, p, q, u, w, l, r) x g × Formed g × Spanned g)
-          (Levelled 3 t ONE x g × Ends g (to_bits i.current.p) p 0 0 q 0 × KeepsVelocityPlain t (true, p, q, u, w, l, r) x g × Formed g × Spanned g)
+          (Levelled 3 t ONE x g × Ends g (to_bits i.current.p) p 9223372036854775808 0 q 0 × KeepsVelocityPlain t (true, p, q, u, w, l, r) x g × Formed g × Spanned g)
         → Itself g
     pick true h = h.0.5
     pick false h = h.0.5
 itself i t (Plain (false, p, q, u, w, l, r)) (Level x) g h = pick (placed i) h
   where
     pick : (b : Bool) → cond b
-          (Levelled 2 t r x g × Ends g p u 0 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x g × Formed g × Spanned g)
+          (Levelled 2 t r x g × Ends g p u 9223372036854775808 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x g × Formed g × Spanned g)
           (Levelled 1 t r x g × Ends g (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x g × Formed g × Spanned g)
         → Itself g
     pick true h = h.0.5
@@ -262,11 +262,23 @@ goal-word c r i h = pick (placed i) refl
     pick true e = (h.5 e).0.3
     pick false e = zero-is.0
 
+-- The word that a follower has for its acceleration at the start is finite: a zero, or that of the joint.
+marked-finite : (i : input-Input) → Finite (start i) → Finite (marked i)
+marked-finite i given = pick (eqb (to_bits i.limits.j_max) infinity) given
+  where
+    other : (c : Bool) → Finite (to_bits i.current.a) → Finite (cond c 0 (to_bits i.current.a))
+    other true _ = omega
+    other false a = a
+    pick : (b : Bool) → Finite (cond b 0 (to_bits i.current.a))
+        → Finite (cond b 9223372036854775808 (cond (eqb (to_bits i.current.a) 9223372036854775808) 0 (to_bits i.current.a)))
+    pick true _ = omega
+    pick false a = other (eqb (to_bits i.current.a) 9223372036854775808) a
+
 copied-formed : (c : ℕ) (r i : input-Input) (g : sample-Shared) → Small i → Fine i → Words r → OnLine c r i → Formed g → Formed (copied c r i g)
 copied-formed c r i g s f wr on h =
     let w = words i s f (way-word c r i on) in
     let d = den-word c r i wr in
-    (h.0, (f.0, f.1, f.3, goal-word c r i on), (f.2, f.4, h.2.2, h.2.3), h.3, h.4, h.5, (h.6.0, h.6.1, h.6.2, (num-word c r i w).0), d.0.0, h.8, d.1, h.10)
+    (h.0, (f.0, f.1, marked-finite i f.3, goal-word c r i on), (f.2, f.4, h.2.2, h.2.3), h.3, h.4, h.5, (h.6.0, h.6.1, h.6.2, (num-word c r i w).0), d.0.0, h.8, d.1, h.10, h.11)
 
 copied-sped : (c : ℕ) (r r' i : input-Input) (g : sample-Shared) → num c r i <ₙ 2 ^ 64 → (g.num ≡ ONE) × (g.den ≡ ONE)
     → Q0 ≼ value (to_bits i.limits.v_max) → Size (value (to_bits i.target.v)) (most i)
@@ -462,7 +474,7 @@ smooth-one t i q p g h w four = pick (inert i) h w
         level (Level x) w =
             let w'' = subst (λ b. cond b
                   (Levelled 4 t ONE x g × Ends g p' (to_bits i.current.v) 0 q (to_bits i.target.v) 0 × KeepsPositionJumps t (true, p', q, u, w', m, r) x g × Formed g × Spanned g)
-                  (Levelled 3 t ONE x g × Ends g (to_bits i.current.p) p' 0 0 q 0 × KeepsVelocityPlain t (true, p', q, u, w', m, r) x g × Formed g × Spanned g)) h.0 w in
+                  (Levelled 3 t ONE x g × Ends g (to_bits i.current.p) p' 9223372036854775808 0 q 0 × KeepsVelocityPlain t (true, p', q, u, w', m, r) x g × Formed g × Spanned g)) h.0 w in
             absurd (no-four 3 omega w''.0.0)
     jumping (Plain (false, p', q, u, w', m, r)) h w = level p w
       where
@@ -471,7 +483,7 @@ smooth-one t i q p g h w four = pick (inert i) h w
         level (Level x) w = go (placed i) w
           where
             go : (b : Bool) → cond b
-                  (Levelled 2 t r x g × Ends g p' u 0 q w' 0 × KeepsPositionPlain t (false, p', q, u, w', m, r) x g × Formed g × Spanned g)
+                  (Levelled 2 t r x g × Ends g p' u 9223372036854775808 q w' 0 × KeepsPositionPlain t (false, p', q, u, w', m, r) x g × Formed g × Spanned g)
                   (Levelled 1 t r x g × Ends g (to_bits i.current.p) p' u 0 q w' × KeepsVelocityJerk t (false, p', q, u, w', m, r) x g × Formed g × Spanned g)
                 → (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity)
             go true w = absurd (no-four 2 omega w.0.0)
