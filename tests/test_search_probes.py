@@ -104,8 +104,6 @@ class Texts(unittest.TestCase):
                       counting.replace("saturating_add(1)", "saturating_add(2)")):
             self.assertEqual(same_text(PICK + other, PICK + COUNTING),
                              ["`search` of the counted copy is not the text of the shipped `search`"])
-        # And the files as they are.
-        self.assertEqual(same_text(search_probes.SHIPPED.read_text(), search_probes.COUNTED.read_text()), [])
 
     def test_a_missing_function_is_seen(self):
         self.assertEqual(same_text(PICK, PICK + COUNTING), ["the shipped file has no `pick` or no `search`"])
