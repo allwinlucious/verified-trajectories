@@ -7,12 +7,13 @@ import unittest
 from fractions import Fraction, Fraction as Q
 from pathlib import Path
 
+import cases
 import check as sync
 from check import (EPS, ETA, brake_motion, brake_result, check, check_optimal,
                    compare_position_jerk_time, compare_position_state_time,
                    compare_ramp_time, compare_velocity_state_time,
                    check_velocity_file, position_jerk_result, position_result)
-from common import SYNC_BLOCKED_AXIS as BLOCKED, SYNC_REST_AXIS as REST, up
+from common import SYNC_BLOCKED_AXIS as BLOCKED, SYNC_REST_AXIS as REST, capacity, up
 from phases import integrate
 import check as check_profiles
 
@@ -126,6 +127,21 @@ class VelocityFiles(unittest.TestCase):
 
 
 class PositionMargin(unittest.TestCase):
+    def test_the_position_cases_reach_past_the_margin_where_the_answer_is_none(self):
+        """spec/position-1dof.md: `none` must hold when D > (1 + 8 u) C. Without rows just above that, a program that
+        accepts up to (1 + 2^-30) C passes."""
+        past = []
+        for d, v, a, _, t in cases.position_profile_cases():
+            if 1e-9 <= t <= 7e3 and all(1e-6 <= x < 1e9 for x in (v, a)) and math.isfinite(d):
+                room = capacity(Fraction(t), Fraction(v), Fraction(a))
+                if room * (1 + Fraction(8, 2**53)) < d < room * (1 + Fraction(1, 2**30)):
+                    past.append((d, v, a, t))
+        self.assertGreaterEqual(len(past), 18)
+        for d, v, a, t in past:
+            position_result((d, v, a, t), "none", (0.,) * 5)
+            with self.assertRaises(ValueError):
+                position_result((d, v, a, t), "ok", (t, 0., 0., 0., 0.))
+
     def test_a_distance_just_over_the_capacity_is_refused(self):
         # C(2) = 1 for unit limits, so one unit above it there is no profile; the general margin allowed eight.
         position_result((1., 1., 1., 2.), "ok", (2., 1., 1., 1., 0.))

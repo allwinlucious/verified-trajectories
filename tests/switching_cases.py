@@ -1,6 +1,7 @@
 """Inputs of `position_jerk_general` on the switches of its profiles, built in exact arithmetic.
 
-tests/test_second_method_checker.py draws them with a fixed seed, to compare the checker's enclosures of T* with the second method.
+tests/test_second_method_checker.py draws them with a fixed seed, to compare the checker's enclosures of T* with the second
+method.
 """
 import math
 from fractions import Fraction as Q
