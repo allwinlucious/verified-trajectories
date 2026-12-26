@@ -27,6 +27,7 @@ import random
 from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 
+import parallel
 import rowcheck
 from common import INVALID, TOO_LONG, pjgeneral_bounds, pjgeneral_nearby, pjgeneral_replay
 from phases import integrate
@@ -653,22 +654,38 @@ def read_cases(path):
     return found
 
 
+def judged(name, case, words):
+    """One row: what is wrong with it or None, its status, its duration error beside the least time if it has one,
+    and what `check_line` added to NEARBY."""
+    before, status, off = len(NEARBY), None, None
+    try:
+        reference = least_time(tuple(map(Q, case))) if valid(case) else None
+        time = check_line(case, words, reference)
+        status = words[0]
+        if time and reference and as_decimal(time) >= reference * (1 - as_decimal(EPS) * 2):
+            off = abs(as_decimal(time) - reference) / reference, name
+        wrong = None
+    except (ValueError, ArithmeticError) as error:
+        wrong = str(error)
+    return wrong, status, off, NEARBY[before:]
+
+
 def check(case_path, result_path):
     inputs = read_cases(case_path)
     results = rowcheck.read_answers(result_path, inputs, 8)
     failures, counts, worst = 0, {"ok": 0, INVALID: 0, TOO_LONG: 0}, (Decimal(0), "")
-    del NEARBY[:]
-    for name, case in inputs.items():
-        try:
-            reference = least_time(tuple(map(Q, case))) if valid(case) else None
-            time = check_line(case, results[name], reference)
-            counts[results[name][0]] += 1
-            if time and reference and as_decimal(time) >= reference * (1 - as_decimal(EPS) * 2):
-                worst = max(worst, (abs(as_decimal(time) - reference) / reference, name))
-        except (ValueError, ArithmeticError) as error:
+    nearby_targets = []
+    requests = [(name, case, results[name]) for name, case in inputs.items()]
+    for (name, case, words), (wrong, status, off, added) in zip(requests, parallel.each(judged, requests)):
+        nearby_targets += added
+        if wrong is None:
+            counts[status] += 1
+            worst = max(worst, off) if off else worst
+        else:
             failures += 1
             if failures <= 20:
-                print(f"FAIL {name}: {error}\n     {to_text(case)}\n     {' '.join(results[name])}")
+                print(f"FAIL {name}: {wrong}\n     {to_text(case)}\n     {' '.join(words)}")
+    NEARBY[:] = nearby_targets
     print(f"{len(inputs)} cases: {counts['ok']} rows, {len(NEARBY)} of them next to a jump of the least time, "
           f"{counts[INVALID]} {INVALID}, {counts[TOO_LONG]} {TOO_LONG}; "
           f"largest duration error {float(worst[0]) * 2**52:.3f} of 2^-52 ({worst[1]}); {failures} failures")

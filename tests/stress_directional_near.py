@@ -25,6 +25,7 @@ import sys
 from fractions import Fraction as Q
 
 import check_position_jerk_directional as checker
+import parallel
 import stress_directional_jumps as table
 from rowcheck import read_answers
 
@@ -101,26 +102,34 @@ def ends(rng, count, kind):
     crest ends there on that side, what was found, the least times there). Found is (e, x, the kind that `jumps x e`
     names or None): by `jumps` within 64 numbers of the end as the table computes it, or else by the least time, where
     that jumps within 1e-9 of the end; None where neither finds anything."""
-    for _ in range(count):
-        case, motions, tops = random_case(rng, kind)
-        state = tuple(map(Q, case[1:]))
-        same = lambda t, r: abs(t["D"] - r["D"]) < 1e-9 * max(1e-12, abs(r["D"]))
-        # A crest of three ramps is a motion of its own, with a jump on its one side.
-        alone = [dict(T=t["T"], D=t["D"], sides="", place="a crest" + (", held" if t["held"] else ""))
-                 for t in tops if not any(same(t, r) for r in motions)]
-        for r in motions + alone:
-            if r["T"] <= 0:
-                continue
-            crest = [t["side"] for t in tops if same(t, r)]
-            for way, name in ((1, "up"), (-1, "down")):
-                found = end_word(case, r["D"], way)
-                if not found:
-                    step = 1e-9 * max(abs(r["D"]), 1e-3 * r["T"]**3)
-                    near, far = r["D"] - way * step, r["D"] + way * step
-                    if least(case, near) <= r["T"] * (1 + 1e-6) and least(case, far) >= GAIN * r["T"]:
-                        e, x = jump_word(case, near, far, r["T"] * (1 + 1e-6))
-                        found = e, x, checker.spec_jumps(Q(x), Q(e), state)
-                yield case, r, name, name in crest, found, (least(case, found[0]), least(case, found[1])) if found else None
+    pairs = [(f"pair {i} of kind {kind}", *random_case(rng, kind)) for i in range(count)]
+    for found in parallel.each(ends_of, pairs, chunk=1):
+        yield from found
+
+
+def ends_of(_, case, motions, tops):
+    """`ends` of one pair of states."""
+    out = []
+    state = tuple(map(Q, case[1:]))
+    same = lambda t, r: abs(t["D"] - r["D"]) < 1e-9 * max(1e-12, abs(r["D"]))
+    # A crest of three ramps is a motion of its own, with a jump on its one side.
+    alone = [dict(T=t["T"], D=t["D"], sides="", place="a crest" + (", held" if t["held"] else ""))
+             for t in tops if not any(same(t, r) for r in motions)]
+    for r in motions + alone:
+        if r["T"] <= 0:
+            continue
+        crest = [t["side"] for t in tops if same(t, r)]
+        for way, name in ((1, "up"), (-1, "down")):
+            found = end_word(case, r["D"], way)
+            if not found:
+                step = 1e-9 * max(abs(r["D"]), 1e-3 * r["T"]**3)
+                near, far = r["D"] - way * step, r["D"] + way * step
+                if least(case, near) <= r["T"] * (1 + 1e-6) and least(case, far) >= GAIN * r["T"]:
+                    e, x = jump_word(case, near, far, r["T"] * (1 + 1e-6))
+                    found = e, x, checker.spec_jumps(Q(x), Q(e), state)
+            times = (least(case, found[0]), least(case, found[1])) if found else None
+            out.append((case, r, name, name in crest, found, times))
+    return out
 
 
 def rule(seed, count, kind):
@@ -181,6 +190,25 @@ def cases(seed, count, kind):
     return 0
 
 
+def judged(name, case, words, at_end):
+    """What is wrong with a row or None; and for a target beyond an end, whether the spec allows the row of the end
+    `at_end` for it, with the reason where it does not. None for the end itself and where the end has no motion."""
+    try:
+        checker.check_line(case, words)
+    except (ValueError, ArithmeticError) as error:
+        return str(error), None, None
+    if name.partition("_")[2] == "e" or at_end[0] != "ok":
+        return None, None, None
+    exact = tuple(map(Q, case))
+    row = tuple(map(Q, map(float, at_end[1:])))
+    try:
+        time = checker.replay(exact, row, tested=False)
+        checker.nearby(exact, row, time, checker.least_time(exact))
+    except ValueError as error:
+        return None, False, str(error)
+    return None, True, None
+
+
 def check(case_path, result_path):
     inputs = checker.read_cases(case_path)
     with open(case_path) as stream:
@@ -188,35 +216,24 @@ def check(case_path, result_path):
     results = read_answers(result_path, inputs, 8)
     failures, by_step, reasons = 0, {}, {}
     totals = {"n": [0, 0], "c": [0, 0]}     # the short motion and the detour, beyond the other motions and beyond a crest
-    for name, case in inputs.items():
-        try:
-            checker.check_line(case, results[name])
-        except (ValueError, ArithmeticError) as error:
+    requests = [(name, case, results[name], results.get(name.partition("_")[0] + "_e")) for name, case in inputs.items()]
+    for (name, case, words, at_end), (wrong, allowed, refused) in zip(requests, parallel.each(judged, requests)):
+        if wrong:
             failures += 1
-            print(f"FAIL {name}: {error}\n     {checker.to_text(case)}\n     {' '.join(results[name])}", flush=True)
+            print(f"FAIL {name}: {wrong}\n     {checker.to_text(case)}\n     {' '.join(words)}", flush=True)
             continue
-        base, _, step = name.partition("_")
-        if step == "e":
+        step = name.partition("_")[2]
+        if allowed is None:
             continue
-        at_end = results[base + "_e"]
-        if at_end[0] != "ok":
-            continue
-        exact = tuple(map(Q, case))
-        row = tuple(map(Q, map(float, at_end[1:])))
-        try:
-            time = checker.replay(exact, row, tested=False)
-            checker.nearby(exact, row, time, checker.least_time(exact))
-            allowed = True
-        except ValueError as error:
-            allowed = False
-            reasons[str(error)] = reasons.get(str(error), 0) + 1
-        same = results[name] == at_end
+        if refused:
+            reasons[refused] = reasons.get(refused, 0) + 1
+        same = words == at_end
         seen = by_step.setdefault(step, [0, 0, 0])
         seen[0 if same else 1 if allowed else 2] += 1
         if allowed and not same:
             failures += 1
             print(f"FAIL {name}: the spec allows the short motion, and the answer is another\n     {checker.to_text(case)}\n"
-                  f"     {' '.join(results[name])}\n     {' '.join(at_end)}", flush=True)
+                  f"     {' '.join(words)}\n     {' '.join(at_end)}", flush=True)
         totals[name[0]][0 if same else 1] += 1
     for step in sorted(by_step, key=lambda s: int(s[1:])):
         a, b, c = by_step[step]
