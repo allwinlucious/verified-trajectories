@@ -3,7 +3,7 @@
 Two planners implement it today:
 
 - `VerifiedPlanner`: answered by this repository's verified binaries. One joint between any states
-  (rattle/position_jerk and rattle/position_jerk_state), several joints from rest to rest (rattle/multi_axis), or
+  (rattle/position_jerk and rattle/position_jerk_general), several joints from rest to rest (rattle/multi_axis), or
   several joints between any velocities (rattle/moving_axes_general).
 - `RuckigPlanner`: any number of joints between any states, planned and synchronised by Ruckig through its public
   Python API. Not verified code.
@@ -171,7 +171,7 @@ class VerifiedPlanner:
         bounds = f"{limits.velocity[0]!r} {limits.acceleration[0]!r} {limits.jerk[0]!r}"
         if v0 == vf == 0:
             return "position_jerk", f"position {abs(distance)!r} {bounds} 0", -1 if distance < 0 else 1
-        return "position_jerk_state", f"pjstate {distance!r} {v0!r} {vf!r} {bounds}", 1
+        return "position_jerk_general", f"pjgeneral {distance!r} {v0!r} 0.0 {vf!r} 0.0 {bounds}", 1
 
     def plan(self, start: State, target: State, limits: Limits) -> Trajectory:
         program, line, sign = self.request(start, target, limits)
@@ -222,9 +222,10 @@ class VerifiedPlanner:
         numbers = list(map(float, fields))
         if program == "position_jerk":
             phases = rest(*numbers[:4])
-        else:                              # spec/position-jerk-state-1dof.md, "Binary64 inputs and profile"
-            r1, h1, c, r2, h2, k = numbers[:6]
-            phases = [(r1, k), (h1, 0.0), (r1, -k), (c, 0.0), (r2, -k), (h2, 0.0), (r2, k)]
+        else:                              # spec/position-jerk-general-1dof.md, with no acceleration at either end
+            way, p, z, h, k, c = map(Fraction, numbers)
+            j = Fraction(limits.jerk[0])
+            phases = [(p / j, way * j), (h / j, 0), (p / j, -way * j), (c / j, 0), (z / j, -way * j), (k / j, 0), (z / j, way * j)]
         phases = [(duration, sign * jerk) for duration, jerk in phases]
         return Trajectory([JointMotion(start.position[0], start.velocity[0], phases)])
 

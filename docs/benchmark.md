@@ -5,7 +5,8 @@ Measured on 2026-12-24 with binaries built and proved on the measuring PC. Raw t
 
 **The five binaries with closed-form solvers** spend 8–31 ns in the solver, less than Ruckig on the same cases. The
 solver code of `position_jerk` is still the one timed here; `brake` and `velocity` were changed
-[since](#the-stop-and-velocity-since). `position` takes two ends now and answers for `scurve`, which is gone.
+[since](#the-stop-and-velocity-since). `position` takes two ends now and answers for `scurve`, which is gone, and
+`position_jerk_general` answers for `position_jerk_state`, which is gone too.
 
 **The four moving-state binaries have no current comparison with Ruckig.** They have become faster since, and only the
 versions of that day were timed next to it. End to end, those took about as long as Ruckig for velocity and position from any
@@ -158,7 +159,7 @@ The first two took 112 and 150 µs in the run of 2026-12-23 on the same PC, befo
 [made faster](moving-states-speed.md#velocity-and-position-from-any-state).
 
 Boundary inputs are slower than these medians. For `position_jerk_state`, over edge-heavy inputs under emulation, the
-slowest call measured was about 15 ms ([notes](../rattle/position_jerk_state/NOTES.md#running-time)).
+slowest call measured was about 15 ms ([notes](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/NOTES.md#running-time)).
 
 ## The library and several axes
 

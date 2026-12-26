@@ -26,12 +26,11 @@ PLAIN = {
     "brake": ("brake", "0.1 0 1 1 1", 0),
     "velocity_state": ("vstate", "0 0 1 0 1 1", 0),
     "position_state": ("pstate", "1 0 0 1 1", 0),
-    "position_jerk_state": ("pjstate", "1 0 0 1 1 1", 0),
     "position_jerk_general": ("pjgeneral", "1 0 0 0 0 1 1 1", 0),
     "multi_axis": ("together", "1 1 1 1 1", 1),
 }
 ZEROS = {"velocity": 3, "position": 5, "scurve": 5, "position_jerk": 7, "brake": 10, "velocity_state": 6,
-         "position_state": 6, "position_jerk_state": 9, "position_jerk_general": 6, "multi_axis": 1}
+         "position_state": 6, "position_jerk_general": 6, "multi_axis": 1}
 TIMED = ("velocity", "position", "scurve", "position_jerk", "brake", "multi_axis")
 CLOSED = ("velocity", "position", "scurve", "position_jerk", "brake")
 # (program, the case that repeats a number, the output column that repeats it)

@@ -311,9 +311,8 @@ def direct_end(given, row, tr=None, motion=None):
         room = common.nearby_room(move, abs(Q(p0)) + abs(Q(pf)))
         ends = [e for e, _ in common.pjgeneral_beside((move, *state), room)]
         return next((e for e in ends if tr is None or arrived(given, tr, motion, e)), None)
-    elif row in (2, 4):
-        side = ((lambda e: common.ramp_side(e, b, c, Q(a))) if row == 2 else
-                (lambda e: common.direct_side(e, min(b, c), max(b, c), a, j)))
+    elif row == 2:
+        side = lambda e: common.ramp_side(e, b, c, Q(a))
         way = -sign(b) if sign(b) == sign(c) == -side(move) else 0
         beyond = lambda e: side(e) == way
     else:
@@ -354,7 +353,7 @@ def solver(given):
             moving = single and (Q(pf) == Q(p0) or abs(Q(pf) - Q(p0)) >= Q(1, 2**74))
             row = 5 if v0 == vf == af == 0 and moving else 2
         else:
-            row = 4 if a0 == af == 0 and single else 3
+            row = 4 if v0 == a0 == vf == af == 0 and single else 3
     if not all(map(math.isfinite, read)) or not all(
             math.isfinite(x) and common.L_LO <= Q(x) < common.WIDE_L_HI for x in limits):
         return row, common.INVALID
@@ -377,9 +376,7 @@ def solver(given):
     if abs(af) > a:
         return row, common.INVALID
     if row == 4:
-        case = d, v0, vf, speed, a, j
-        over = (v0 or vf) and common.position_jerk_state_may_round_over(case)
-        return row, common.position_jerk_state_error(case) or (common.TOO_LONG if over else None)
+        return row, common.position_jerk_state_error((d, v0, vf, speed, a, j))
     settled = abs(Q(v0) + Q(a0) * abs(Q(a0)) / (2 * Q(j)))
     if Q(speed) < settled <= Q(v) * (1 + common.LIMIT_TOL):
         speed = ceiling(settled)
@@ -779,11 +776,11 @@ def cases(n=3000, seed=1):
 
 
 JUMPS = (
-    # One of each solver for moving states, with a time between passing the target and the end at 1 s, 1 s and 9 s. The
+    # Without a jerk limit, and with one from no acceleration and from some, with a time between passing the target and the end at 1 s, 1 s and 9 s. The
     # target is a word short of the end of the direct motion. The speed limits are high, so that the solvers' end tolerance
     # is more than that word: else they answer with the detour.
     (("position", 1000.0, 1.0, 0.0, math.nextafter(1000.75, 0.0), 0.5, 0.0, 512.0, 0.5, math.inf), 1 - 2.0**-44),
-    (("position", 1000.0, 1.0, 0.0, math.nextafter(1000.875, 0.0), 0.75, 0.0, 512.0, 1.0, 1.0), 1 - 2.0**-44),
+    (("position", 4000.0, 1.0, 0.0, math.nextafter(4000.875, 0.0), 0.75, 0.0, 512.0, 1.0, 1.0), 1 - 2.0**-44),
     (("position", 2.0**20, math.nextafter(-10.75, 0.0), 1.5, math.nextafter(2.0**20 - 92.25, math.inf), -13.0, 0.0,
       512.0, 1.5, 0.5),
      9 - 2.0**-40),
@@ -803,18 +800,18 @@ LONG = ("position", 2.0**20, 1.0, 0.0, 1049626.075, 0.5, 0.0, 512.0, 2.5 / 7000.
 def beside_jump(rng):
     """An input whose target is where a caller computes the direct motion to end, a few words off, far from 0."""
     a, j = 10.0 ** rng.uniform(-1, 1), 10.0 ** rng.uniform(-1, 2)
-    row, way = rng.choice((2, 3, 4)), rng.choice((-1, 1))
+    kind, way = rng.choice(("no jerk limit", "no accelerations", "any")), rng.choice((-1, 1))
     v0, vf = (way * 10.0 ** rng.uniform(-2, 2) for _ in range(2))
     # The solvers' end tolerance grows with the limit, and must be more than the target is off.
     v = 10.0 ** rng.uniform(3, 8)
     a0 = af = 0.0
     gap = abs(vf - v0)
-    if row == 2:
+    if kind == "no jerk limit":
         j, time = math.inf, gap / a
     else:
         time = 2 * math.sqrt(gap / j) if gap * j <= a * a else gap / a + a / j
     move = (v0 + vf) / 2 * time
-    if row == 3:
+    if kind == "any":
         a0, af = (rng.uniform(-a, a) for _ in range(2))
         state = tuple(map(Q, (0.0, v0, a0, vf, af, v, a, j)))
         # Without a jump the case stays, as one without.

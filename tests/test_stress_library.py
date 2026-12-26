@@ -34,9 +34,9 @@ RECORDED = [
     ((P, .5, 0., 0., -3., 0., 0., 1., 3., 7.), 4, 1,
      (0x3fe0000000000000, 0, 0, 0xc008000000000000, 0, 0, 0x401c000000000000, 0,
       0x3fd83091e6a7f7e6, 0, 0x4005f3db86560206, 0x3fd83091e6a7f7e6, 0)),
-    ((P, .5, .3, 0., -3., .1, 0., 1., 3., 7.), 4, 1,
+    ((P, .5, .3, 0., -3., .1, 0., 1., 3., 7.), 3, 1,
      (0x3fe0000000000000, 0x3fd3333333333333, 0, 0xc008000000000000, 0x3fb999999999999a, 0, 0x401c000000000000, 0,
-      0x3fdb6db6db6db6db, 0x3f73813813813846, 0x4006bb84e8c757f5, 0x3fd95ed2772e9ae5, 0)),
+      0x4008000000000000, 0x400632f82848c788, 0x3fa111111111110d, 0, 0x4033e4144bae6cf7)),
     ((P, .5, .3, .4, -3., .1, .2, 1., 3., 7.), 3, 1,
      (0x3fe0000000000000, 0x3fd3333333333333, 0x3fd999999999999a, 0xc008000000000000, 0x3fb999999999999a,
       0x3fc999999999999a, 0x401c000000000000, 0, 0x4008000000000000, 0x40063a5855b9eafa, 0x3faeb851eb851eb5, 0,
@@ -58,8 +58,8 @@ RULES = [
     ((P, .1, 0., 0., 3., 0., 0., 1., 1., INF), "ok", "position_state"),
     ((P, 0., .5, 0., 1., 0., 0., 1., 1., INF), "ok", "position_state"),
     ((P, 0., 0., 0., 1., 0., 0., 1., 1., 1.), "ok", "position_jerk"),
-    ((P, 0., .5, 0., 1., 0., 0., 1., 1., 1.), "ok", "position_jerk_state"),
-    ((P, 0., 0., 0., 1., .5, -0., 1., 1., 1.), "ok", "position_jerk_state"),
+    ((P, 0., .5, 0., 1., 0., 0., 1., 1., 1.), "ok", "position_jerk_general"),
+    ((P, 0., 0., 0., 1., .5, -0., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, .1, 0., 0., 3., 0., 0., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, 0., 0., .5, 1., 0., 0., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, 0., 0., 0., 1., 0., .5, 1., 1., 1.), "ok", "position_jerk_general"),
@@ -106,7 +106,7 @@ RULES = [
     ((P, 0., 0., 0., down(-6999.), 0., 0., 1., 1., INF), LATE, "position"),
     ((P, 0., 0., 0., 6998., 0., 0., 1., 1., 1.), "ok", "position_jerk"),
     ((P, 0., 0., 0., up(6998.), 0., 0., 1., 1., 1.), LATE, "position_jerk"),
-    ((P, 0., 1., 0., 7000., 1., 0., 1., 1., 1.), "ok", "position_jerk_state"),
+    ((P, 0., 1., 0., 7000., 1., 0., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, 0., 0., .5, 1e5, 0., 0., 1., 1., 1.), LATE, "position_jerk_general"),
 ]
 
@@ -164,8 +164,8 @@ class StressLibrary(unittest.TestCase):
         for (p, q), b, c, words in two:
             wrong += [(V, 0., p, b, 0., q, c, 1., big, slope), 1, (0., p, b, 0., q, c, slope, 0., *words)],
             wrong += [(P, p, b, 0., q, c, 0., big, slope, INF), 2, (p, b, 0., q, c, 0., 1., slope, *words)],
-        for (p, q), b, v, j, words in ((there[0], tiny, 2.0**29, 2.0**-19, (bend, 0., 0., bend)), (there[2], least, big, slope, ())):
-            wrong += [(P, p, b, 0., q, b, 0., v, 1., j), 4, (p, b, 0., q, b, 0., j, 0., *words)],
+        for (p, q), b, v, j, words in ((there[0], tiny, 2.0**29, 2.0**-19, (bend*2.0**-19,)*2), (there[2], least, big, slope, ())):
+            wrong += [(P, p, b, 0., q, b, 0., v, 1., j), 3, (p, b, 0., q, b, 0., j, 0., *words)],
         rise = (2.0**-22*2.0**-38)**(1/3)
         for p, b, v, j, words in ((2.0**35, tiny, 2.0**29, 2.0**-19, (rise, rise)), (2.0**-965, 2.0**-1022, big, slope, ())):
             raw = motion._Trajectory(3, 0, (ctypes.c_uint64 * 13)(*map(bits, (p, b, 0., down(p), b, 0., j, 0., *words))))

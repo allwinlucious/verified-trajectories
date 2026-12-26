@@ -1,14 +1,13 @@
-"""Stress the three moving-state solvers where their optimum switches or jumps, against exact arithmetic and Ruckig.
+"""Stress the answers between moving states where their optimum switches or jumps, against exact arithmetic and Ruckig.
 
     python tests/stress_states.py aimed PROGRAM BINARY [--seconds 50] [--jobs 2] [--seed 200] [--ruckig HARNESS]
     python tests/stress_states.py jump PROGRAM BINARY --ruckig HARNESS [...]
-    python tests/stress_states.py cap position_jerk_state BINARY [...]
 
 `aimed` puts the target within a few units in the last place, or a relative 1e-15 to 1e-6, of every change of shape,
 and checks each answer exactly (tests/check.py). It also asks for the same motion in another form and compares the
 durations: mirrored, reversed in time, scaled by powers of two, and through the solver of the simpler problem.
 `jump` asks how often a target computed in floats lies just past the jump of T*, as a replanning controller gives.
-`cap` looks for the widest refusal of position_jerk_state below 7000 s.
+position_jerk_state names the jerk-limited moves without an acceleration at either end, which position_jerk_general answers.
 
 Notation: velocity_state and position_state are one problem in different units. A state s (acceleration or velocity)
 goes from s0 to s1 with |s| <= L and a rate of at most R, and its integral must be x.
@@ -424,11 +423,17 @@ def total(program, x, tokens):
     return duration(program, (KINDS[program], x), tokens)
 
 
+def least_error(program, x):
+    """What a duration may be off however short it is, beyond a few of the least numbers: position_jerk_general counts in 1/j."""
+    return ETA / Q(x[-1]) if program == "position_jerk_state" else 0
+
+
 def expect_same(program, x, tokens, other, y, others, factor=1):
     """Both answers are the same motion: equal durations up to the solvers' bounds, or refused together."""
     if tokens[0] == "ok" and others[0] == "ok":
         s, t = total(program, x, tokens) * factor, total(other, y, others)
-        if abs(s - t) > SLACK * max(s, t) + 8 * ETA * max(1, factor):
+        least = 8 * ETA * max(1, factor) + least_error(program, x) * factor + least_error(other, y)
+        if abs(s - t) > SLACK * max(s, t) + least:
             return f"{float(s)!r} against {float(t)!r}"
         return None
     if tokens[0] == others[0]:
@@ -689,9 +694,9 @@ def replan(program, binary, rng, limits_, record):
             continue
         f = list(map(float, tokens[1:]))
         if program == "position_jerk_state":
-            r1, h1, c, r2, h2, k = f[:6]
-            p, v, a = 0.0, x[1], 0.0
-            for d, u in ((r1, k), (h1, 0.0), (r1, -k), (c, 0.0)):
+            sign, rise, _, h, _, c = f
+            k, p, v, a = sign * x[5], 0.0, x[1], 0.0
+            for d, u in ((rise / x[5], k), (h / x[5], 0.0), (rise / x[5], -k), (c / x[5], 0.0)):
                 p, v, a = p + d * (v + d * (a / 2 + d * u / 6)), v + d * (a + d * u / 2), a + d * u
             y = (x[0] - p, v, *x[2:])  # where the last ramp starts: the acceleration is zero nowhere else on it
         else:
@@ -704,51 +709,9 @@ def replan(program, binary, rng, limits_, record):
     record("replan on the last ramp", batch)
 
 
-# ---------------------------------------------------------------------------
-# The widest refusal below 7000 s
-# ---------------------------------------------------------------------------
-
-def cap(job):
-    """Refused inputs of position_jerk_state whose T* fits in 7000 s, the widest first.
-
-    A hold makes up for a rise that was rounded down. Where a_max / j_max is just below r + ulp(r), with r a power of
-    two, and nearly all of the time is hold, the phases sum to almost (1 + 2^-52) T*."""
-    program, binary, _, seed, until = job
-    rng, kind = random.Random(seed), KINDS[program]
-    tally, best = Counter(), []
-
-    def built():
-        while True:
-            power = rng.randint(-48, -8)
-            r = Q(2)**power
-            j = 2.0**rng.randint(-19, 29) * (1 + rng.randint(1, 10**6) * 2.0**-rng.choice((51, 40, 30)))
-            a = finite(Q(j) * r * (1 + EPS_STATE))
-            if not (LO <= a <= HI and LO <= j <= HI and r < Q(a) / Q(j) <= r * (1 + EPS_STATE)):
-                continue
-            hold = Q(finite(3500 - 2 * r))
-            while 4 * r + 2 * hold <= T_HI:
-                hold = Q(up(finite(hold)))
-            peak = Q(j) * r * (r + hold)  # the least peak whose two ramps sum to more than 7000 s
-            d = finite(peak * (peak / Q(a) + Q(a) / Q(j)))
-            if peak < HI:
-                return rng.choice((d, up(d))), 0.0, 0.0, max(LO, up(finite(peak)), rng.choice((LO, HI))), a, j
-
-    while time.time() < until:
-        batch = [built() for _ in range(BATCH)] + rt.pjstate_cap_cases(rng, BATCH)
-        got, _, _ = answers(binary, [line(program, i, (kind, x)) for i, x in enumerate(batch)], 60)
-        for i, x in enumerate(batch):
-            tally["cases"] += 1
-            check_row(program, (kind, x), got[str(i)])
-            if got[str(i)][0] == TOO_LONG and compare_time(program, T_HI, x) >= 0:
-                tally["refused with T* <= 7000 s"] += 1
-                best.append((float(7000 - optimum(program, x)), x))
-        best = sorted(set(best), reverse=True)[:20]
-    return tally, [{"label": "refused", "case": x, "below": w} for w, x in best], {}
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", choices=("aimed", "jump", "cap"))
+    parser.add_argument("mode", choices=("aimed", "jump"))
     parser.add_argument("program", choices=PROGRAMS)
     parser.add_argument("binary")
     parser.add_argument("--seconds", type=float, default=50)
@@ -759,7 +722,7 @@ def main():
     args = parser.parse_args()
     if args.mode == "jump" and not args.ruckig:
         parser.error("jump needs --ruckig")
-    until, run = time.time() + args.seconds, {"aimed": aimed, "jump": jump, "cap": cap}[args.mode]
+    until, run = time.time() + args.seconds, {"aimed": aimed, "jump": jump}[args.mode]
     jobs = [(args.program, args.binary, args.ruckig, f"{args.mode}/{args.program}/{args.seed}/{k}", until)
             for k in range(args.jobs)]
     tally, found, samples, slow = Counter(), {}, [], {}
@@ -781,9 +744,6 @@ def main():
             print(f"             {row['case']} -> {row['detail']}"[:400])
     for name, (spent, _) in sorted(slow.items()):
         print(f"  slowest batch of {name}: {1e6 * spent:.1f} us a case")
-    if args.mode == "cap":
-        for row in sorted(samples, key=lambda row: row["below"], reverse=True)[:5]:
-            print(f"  refused {row['below']:.4g} s below 7000 s: {' '.join(map(repr, row['case']))}")
     if args.out:
         with open(args.out, "w") as stream:
             json.dump({"tally": tally, "found": found, "samples": samples, "slow": slow}, stream, indent=1)

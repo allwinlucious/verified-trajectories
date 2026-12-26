@@ -44,7 +44,7 @@ is not enough, and anything only argued stays listed as open.
 - Verified binaries are x86-64 only (accepted limitation).
 - Accepted input range (this repository's own specification, implemented by the verified solvers): all kinematic limits below
   `1e9`, duration at most `7e3`, anything else rejected with an error (within a relative `2⁻⁵²` of `7e3` a move may
-  fall on either side: `position_jerk_state` and `multi_axis` may refuse it, `position_jerk_general` and
+  fall on either side: `multi_axis` may refuse it, `position_jerk_general` and
   `multi_axis` may take that much longer); accuracy is relative to the value and
   ulp-floored, as tight as [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows.
 - The library is released only after the general any-state solver is proved (done, 2026-12-23). An importable C++/Python library
@@ -69,9 +69,8 @@ binaries so far; the plan above says what comes next.
 Arbitrary states ran in four steps: **velocity from any state** velocity control from any `(v0, a0)` to any
 `(vf, af)` with a jerk limit (`spec/velocity-state-1dof.md`, `VelocityState1D`); **position from any state** position
 from any `(p0, v0)` to any `(pf, vf)` without a jerk limit; **jerk-limited moving states** jerk-limited position from
-any `(p0, v0, 0)` to any `(pf, vf, 0)` (`spec/position-jerk-state-1dof.md`, `PositionJerkState1D`), whose binary is
-done — safety + optimality proofs, worst 1.73 ulp, under 0.1 ms a case on average, with the wider
-input range; **the general case** any `(p0, v0, a0)` to any `(pf, vf, af)`
+any `(p0, v0, 0)` to any `(pf, vf, 0)` (`spec/position-jerk-state-1dof.md`, `PositionJerkState1D`), which had a
+proved binary of its own until 2026-12-26 and is now a case of the next one; **the general case** any `(p0, v0, a0)` to any `(pf, vf, af)`
 (`spec/position-jerk-general-1dof.md`, `position_jerk_general`), proved too. Many axes then takes any number of axes,
 time-synchronized, from arbitrary states: from there an axis may not be able to stretch to every longer duration, so
 the common time is the earliest one every axis can meet.
@@ -85,7 +84,7 @@ no longer "every `t ≥ T*`".
 | Milestone | Status |
 |---|---|
 | **Rattle compiler:** build the compiler | ✅ |
-| **Float error bound:** the computed `T*` is within a few ulps of the real optimum | ✅ proved for the nine one-axis optimal crates, on both sides; `multi_axis` and `moving_axes_general` bound one side only (not later than the optimum, to rounding); each crate's spec states its bound, for the first five: `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` for velocity, `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` for position, the S-curve and the 7-phase profile, and `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` for brake |
+| **Float error bound:** the computed `T*` is within a few ulps of the real optimum | ✅ proved for the eight one-axis optimal crates, on both sides; `multi_axis` and `moving_axes_general` bound one side only (not later than the optimum, to rounding); each crate's spec states its bound, for the first five: `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` for velocity, `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` for position, the S-curve and the 7-phase profile, and `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` for brake |
 | **Lean to AnTT proofs:** state each Lean theorem again in Rattle's logic (AnTT) and prove it there | ✅ done by hand for the first five crates, and for the others as their notes say ([From Lean to AnTT](docs/lean-to-antt.md)). No program checks that the two statements agree (see *Translator* above) |
 | **Benchmark:** time per call of the verified binary against Ruckig's, on the same cases | ✅ native x86-64. The five closed-form solvers, solver only: 2.2–5.3× faster per call than a release-built Ruckig, each doing less work than its general solver. The four moving-state binaries, only end to end, text included: 0.97× and 1.11× Ruckig's time for velocity and position from any state, 11× and 7× for the two jerk-limited ones, before their arithmetic became faster ([benchmark](docs/benchmark.md)) |
 

@@ -39,8 +39,6 @@ from Rattle.position.specs use Between
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
-from Rattle.position_jerk_state.specs use Answer as MovingAnswer, Jump as MovingJump, WordsAt as MovingWords
-from Rattle.position_jerk_state.types use check-Error as ms-Error, InvalidInput as MBad, TrajectoryDuration as MLong
 
 use Rattle.unlimited.specs as U
 from Rattle.unlimited.types use
@@ -584,29 +582,6 @@ PositionRest i m down (Err InvalidInput) = RestSolved i m (Err RBad)
 PositionRest i m down (Err TrajectoryDuration) = RestSolved i m (Err RLong)
 PositionRest i m down (Err _) = Lift ⊥
 
--- position_jerk_state's answer for the fastest move d between states without acceleration.
-abbrev pub MovingSolved : input-Input → ℕ → ℕ → ℕ → Result (ℕ × ℕ × ℕ × ℕ × ℕ × Bool) ms-Error → Type 1
-MovingSolved i d speed acc r =
-    MovingAnswer (scale (p0_of i) (pf_of i)) d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max) r
-    × MovingWords (scale (p0_of i) (pf_of i)) d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max) r
-
-abbrev pub PositionMoving : input-Input → ℕ → Result sample-Trajectory input-Error → Type 1
-PositionMoving i d (Ok tr) =
-    PositionJerkAsked i
-    × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc
-       × ((r1 : ℕ) × (h1 : ℕ) × (c : ℕ) × (r2 : ℕ) × (h2 : ℕ) × (down : Bool)
-          × MovingSolved i d speed acc (Ok (r1, h1, c, r2, h2, down))
-          × Holds tr 4 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
-              (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0
-              r1 h1 c r2 h2))
-PositionMoving i d (Err InvalidInput) =
-    ◌⊎◌ {1, 1} (Lift (¬ (PositionJerkAsked i)))
-        ((speed : ℕ) × (acc : ℕ) × Effective i speed acc × MovingSolved i d speed acc (Err MBad))
-PositionMoving i d (Err TrajectoryDuration) =
-    PositionJerkAsked i
-    × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc × MovingSolved i d speed acc (Err MLong))
-PositionMoving i d (Err _) = Lift ⊥
-
 -- ---- What `plan` answers. The control and the jerk limit choose the contract; where a
 -- special solver covers the input, its answer is one of the alternatives.
 
@@ -614,7 +589,7 @@ abbrev pub AtRest : input-Input → Type 0
 AtRest i = Zero (to_bits i.current.v) × Zero (to_bits i.target.v) × Zero (to_bits i.target.a)
 
 -- A special solver over a move that is exactly a binary64 number. The rest-to-rest solvers take its
--- size, which is not negative; position_jerk_state takes the signed move itself.
+-- size, which is not negative.
 -- The least time of velocity_state is within 2^-52 of itself. That of position is within 8 times as much, and for a move between 0 and
 -- 2^-74 it can miss by more than 2^-52, so `plan` does not ask it for one.
 abbrev pub cutoff : ℕ
@@ -633,20 +608,11 @@ OverRest i r =
     (m : ℕ) × (down : Bool) × Unaccelerated i × Zero (to_bits i.current.v) × Zero (to_bits i.target.v)
     × Moves (p0_of i) (pf_of i) m down × PositionRest i m down r × Unsigned m
 
--- A speed at one end at least. From rest to rest the rest-to-rest solver answers, and its bound of
--- 7000 s is exact; position_jerk_state may refuse a move that takes a rounding less.
-abbrev pub Moving : input-Input → Type 0
-Moving i = ¬ (Zero (to_bits i.current.v) × Zero (to_bits i.target.v))
-
-abbrev pub OverMoving : input-Input → Result sample-Trajectory input-Error → Type 1
-OverMoving i r =
-    (d : ℕ) × Unaccelerated i × Moves (p0_of i) (pf_of i) d false × PositionMoving i d r × Moving i
-
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r = VelocityPlain i r
 PlannedAt Velocity false i r = ◌⊎◌ {1, 1} (VelocityJerk i r) (VelocitySwept i r)
 PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (OverTrapezoid i r)
-PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (◌⊎◌ {1, 1} (OverRest i r) (OverMoving i r))
+PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (OverRest i r)
 
 -- ---- Infinite and zero limits.
 
@@ -1042,11 +1008,6 @@ GeneralCounts i acc e =
     Counts (jumps (displacement i) e (v-start i) (a-start i) (v-target i) (a-target i) acc (j-limit i) ≡ true) (displacement i) e
         (scale (to_bits i.current.p) (to_bits i.target.p))
 
-abbrev pub MovingCounts : input-Input → ℚ → ℚ → Type 0
-MovingCounts i acc e =
-    Counts (MovingJump (displacement i) e (v-start i) (v-target i) acc (j-limit i)) (displacement i) e
-        (scale (to_bits i.current.p) (to_bits i.target.p))
-
 -- ---- What each route keeps to, under its solver's own tolerances. Those that are relative to a limit say nothing of
 -- a small move: a motion that stands still would meet them. So each route also says what it misses next to its own size, off the start
 -- moved by the change e that counts.
@@ -1110,7 +1071,7 @@ GeneralKeeps i tr =
           → Ends-v tr (v-target i) ((1 // (2 ^ 43)) ⊠ own-pace i tr u)
             × Lasting tr (λ T. Ends-p tr (p-start i ⊞ e) ((1 // (2 ^ 43)) ⊠ own-pace i tr u ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))))
 
--- Route 4 from rest to rest, position_jerk. The last line has no floor: below a move of 1e-8, the line before it
+-- Route 4, position_jerk. The last line has no floor: below a move of 1e-8, the line before it
 -- allowed a motion that ends where it begins.
 abbrev pub RestKeeps : input-Input → sample-Trajectory → Type 0
 RestKeeps i tr =
@@ -1120,21 +1081,6 @@ RestKeeps i tr =
         ⊎ Ends-p-under tr (p-target i) ((8 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)))
     × Ends-p tr (p-target i) ((8 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i))
 
--- Route 4 between moving states, position_jerk_state, under the relaxed limits speed and acc.
-abbrev pub MovingKeeps : input-Input → sample-Trajectory → Type 0
-MovingKeeps i tr =
-    (speed : ℕ) × (acc : ℕ) × Effective i speed acc
-    × Accelerates tr (over 1 (2 ^ 51) (value acc)) × Speeds tr (over 1 (2 ^ 51) (value speed))
-    × Jerks tr (j-limit i) × Ends-a tr (a-target i) Q0
-    × Ends-v tr (v-target i)
-        ((8 // (2 ^ 52)) ⊠ value speed ⊞ (10000000 // (2 ^ 1074)) ⊠ atleast-one (value speed))
-    × Lasting tr (λ T. Ends-p tr (p-target i)
-        ((8 // (2 ^ 52)) ⊠ (value speed ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value speed)))
-    × ((e : ℚ) × MovingCounts i (value acc) e
-       × ((s : ℚ) → Slow i tr s
-          → Ends-v tr (v-target i) ((8 // (2 ^ 52)) ⊠ s ⊞ (1 // (2 ^ 1000)))
-            × Lasting tr (λ T. Ends-p tr (p-start i ⊞ e) ((8 // (2 ^ 52)) ⊠ (s ⊠ T) ⊞ (1 // (2 ^ 1000))))))
-
 -- The route of a trajectory, told by its row, and what that route keeps to.
 abbrev pub Keeps : input-Control → Bool → input-Input → sample-Trajectory → Type 0
 Keeps Velocity true i tr = (tr.row ≡ 0) × VelocityPlainKeeps i tr
@@ -1143,7 +1089,7 @@ Keeps Velocity false i tr =
 Keeps Position true i tr = ((tr.row ≡ 5) × TrapezoidKeeps i tr) ⊎ ((tr.row ≡ 2) × PlainKeeps i tr)
 Keeps Position false i tr =
     ((tr.row ≡ 3) × GeneralKeeps i tr)
-    ⊎ (((tr.row ≡ 4) × AtRest i × RestKeeps i tr) ⊎ ((tr.row ≡ 4) × Moving i × MovingKeeps i tr))
+    ⊎ ((tr.row ≡ 4) × AtRest i × RestKeeps i tr)
 
 -- No phase takes a negative time.
 abbrev pub Forward : sample-Trajectory → Type 0

@@ -23,7 +23,6 @@ U = Q(1, 2**53)
 EPS = Q(8, 2**52)
 ETA = Q(1, 2**1074)
 EPS_STATE = Q(1, 2**52)
-ETA_STATE = Q(4, 2**1074)
 POSITION_PEAK, PJERK_PEAK = 1 + 8*U, 1 + 5*U
 POSITION_STILL = Q(1) / 2**74  # below this, rattle/position may miss a distance by as much if a duration is requested
 INVALID, TOO_LONG = "ErrorInvalidInput", "ErrorTrajectoryDuration"
@@ -33,10 +32,11 @@ DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?
 KINDS = {"position": "position", "scurve": "jerk", "position_jerk": "position",
          "brake": "brake", "velocity_state": "vstate", "position_jerk_state": "pjstate",
          "position_state": "pstate", "position_jerk_general": "pjgeneral"}
-# S-curves of the velocity are the rows `jerk` of position's text program, and moves without a jerk limit the rows `pstate` of velocity_state's.
-PROGRAM = {"scurve": "position", "position_state": "velocity_state"}
+# S-curves of the velocity are the rows `jerk` of position's text program, moves without a jerk limit the rows `pstate` of velocity_state's, and
+# jerk-limited moves without an acceleration at the ends are rows `pjgeneral` with two zeros (`general_case`).
+PROGRAM = {"scurve": "position", "position_state": "velocity_state", "position_jerk_state": "position_jerk_general"}
 WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10,
-          "velocity_state": 6, "position_jerk_state": 9, "position_state": 6, "position_jerk_general": 6}
+          "velocity_state": 6, "position_jerk_state": 6, "position_state": 6, "position_jerk_general": 6}
 getcontext().prec = 50
 
 
@@ -770,29 +770,18 @@ def compare_position_jerk_state_time(t, d, v0, vf, v_max, a_max, j_max):
     return cmp((m + lo)*t + gap*s, 2*d)
 
 
+def general_case(case):
+    """The same move for position_jerk_general, which answers it: (D, v0, a0, vf, af, v_max, a_max, j_max)."""
+    d, v0, vf, *limits = case
+    return (d, v0, 0.0, vf, 0.0, *limits)
+
+
 def position_jerk_state_error(case):
-    """The error spec/position-jerk-state-1dof.md asks for, or None."""
-    if not all(map(math.isfinite, case)):
-        return INVALID
-    d, v0, vf, v_max, a_max, j_max = map(Q, case)
-    if not (all(L_LO <= x < WIDE_L_HI for x in (v_max, a_max, j_max))
-            and max(abs(v0), abs(vf)) <= v_max):
-        return INVALID
-    if compare_position_jerk_state_time(T_HI, d, v0, vf, v_max, a_max, j_max) < 0:
-        return TOO_LONG
-    return None
-
-
-def position_jerk_state_may_round_over(case):
-    """Whether phases within the time bound of T* can still sum past the duration cap."""
-    probe = (T_HI - ETA_STATE) / (1 + EPS_STATE)
-    return compare_position_jerk_state_time(probe, *map(Q, case)) < 0
-
-
-def position_jerk_state_tolerances(t, v_max):
-    """The allowed final velocity and position errors of a profile of exact duration t."""
-    return (8 * v_max / 2**52 + 10**7 * ETA * max(1, v_max),
-            8 * v_max * t / 2**52 + 8 * ETA * max(1, v_max))
+    """The error that position_jerk_general gives a move between two speeds, or None. Next to a jump of T* it may answer
+    although the least time is over 7000 s."""
+    if error := position_jerk_general_error(general_case(case)):
+        return error
+    return TOO_LONG if compare_position_jerk_state_time(T_HI, *case) < 0 else None
 
 
 # Jerk-limited position between arbitrary states (spec/position-jerk-general-1dof.md).

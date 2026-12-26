@@ -401,40 +401,6 @@ fn position_rest<level l>(input: &Input, m: u64, down: bool) -> Result<Trajector
     }
 }
 
-// Position control under a jerk limit between states without acceleration, over the move d.
-#[total]
-fn position_moving<level l>(input: &Input, d: u64) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires { specs.Moves (specs.p0_of input.now) (specs.pf_of input.now) d false }
-    ensures row { specs.PositionMoving input.now d result }
-{
-    let p0 = input.current.p.to_bits();
-    let v0 = input.current.v.to_bits();
-    let a0 = input.current.a.to_bits();
-    let pf = input.target.p.to_bits();
-    let vf = input.target.v.to_bits();
-    let af = input.target.a.to_bits();
-    let v = input.limits.v_max.to_bits();
-    let a = input.limits.a_max.to_bits();
-    let j = input.limits.j_max.to_bits();
-    if !limit(v) || !limit(a) || !limit(j) || !within(vf, v) || !within(af, a) || !near(v0, v) {
-        return Err(Error::InvalidInput);
-    }
-    let acc = relaxed(a0, a);
-    let cap = relaxed(v0, v);
-    let speed = settled(v0, a0, v, j, cap);
-    match position_jerk_state::check::between(d, p0, pf, v0, vf, speed, acc, j) {
-        Ok(q) => {
-            let flip: u32 = if q.5 { 1 } else { 0 };
-            Ok(Trajectory {
-                row: 4, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: q.3, w4: q.4,
-            })
-        }
-        Err(position_jerk_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
-        Err(position_jerk_state::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
-    }
-}
-
 /// The fastest motion for this input, or why there is none. An answered motion, sampled at any time, stays within the limits
 /// and ends on the target (`Safe` in specs/Raise.antt). Where a start in motion misses a limit by its rounding, so that a target in
 /// motion could only be reached by a detour, the limits are raised by a hair, no further than it takes, a relative 2^-42 at most.
@@ -510,8 +476,6 @@ fn route<level l>(input: &Input) -> Result<Trajectory, Error>
                 }
             } else if still && resting && moves(m, down, pf, p0) {
                 position_rest(input, m, down)
-            } else if still && !resting && moves(d, false, pf, p0) {
-                position_moving(input, d)
             } else {
                 position_jerk(input)
             }

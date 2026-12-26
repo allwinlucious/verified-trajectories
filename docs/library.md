@@ -463,7 +463,9 @@ and for what `sample` returns, rounding included:
 - With a jerk limit, the exact acceleration changes no faster than `j_max (1 + 10⁻¹²)` until the motion ends, and no faster than `j_max` where no limit was [raised](#a-start-that-misses-a-limit-by-its-rounding).
 - `10⁻¹²` is the room for `|a|` and `|v|` too where a limit was raised, and from every start within the limits. For a finite `j_max` in position control that includes the speed that is left
   when the acceleration is taken away, `|v0 + a0 |a0| / (2 j_max)| ≤ v_max`.
-- The motion ends on the target within the tolerance of the solver that answered. From then on, for `t > 0`, `sample`
+- The motion ends on the target within the tolerance of the solver that answered ([table](../spec/library-and-online-loop.md)). The widest is that of a move under a jerk limit
+  with a speed or an acceleration at an end, or from rest to rest where `pf − p0` is not a binary64 number (0.1 to 0.7): `2⁻⁴³` (about `1.1·10⁻¹³`) of the speed limit times the duration,
+  0.1 pm for a second at 1 m/s, and `2⁻¹⁰⁶⁵ v_max / j_max` more for underflow. From then on, for `t > 0`, `sample`
   returns the target acceleration; if that is zero, the target velocity; and at rest, in position control, the
   target position.
 

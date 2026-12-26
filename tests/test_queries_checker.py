@@ -282,7 +282,7 @@ class Checker(unittest.TestCase):
 
     # The direct motions of JUMPS in words, and the next words a little before the end at which they pass the target.
     direct = (trajectory(row=2, p0=1000.0, v0=1.0, vf=0.5, j=1.0, lim=0.5, w2=1.0),
-              trajectory(row=4, p0=1000.0, v0=1.0, vf=0.75, j=1.0, w3=0.5),
+              trajectory(row=3, p0=4000.0, v0=1.0, vf=0.75, j=1.0, w1=0.5),
               trajectory(row=3, flip=1, p0=2.0**20, v0=JUMPS[2][0][2], a0=1.5, vf=-13.0, j=0.5, w0=1.5))
 
     def beside(self, index, first, after=0.0, given=None, **words):
@@ -390,16 +390,16 @@ class Checker(unittest.TestCase):
         for index, given, words in (
             (0, moved(0, pf=1000.75 + ulp), {}),                 # on the near side: a longer cruise, no jump
             (0, moved(0, pf=1000.75 - 64 * ulp), {}),            # further than a rounding error of the two ends
-            (1, moved(1, pf=1000.875 + ulp), {}),
-            (1, moved(1, pf=1000.875 - 64 * ulp), {}),
+            (1, moved(1, pf=4000.875 + 4 * ulp), {}),
+            (1, moved(1, pf=4000.875 - 256 * ulp), {}),
             (2, moved(2, pf=2.0**20 - 92.25 - 2.0**-33), {}),
             (2, moved(2, pf=2.0**20 - 92.25 + 2.0**-26), {}),
             (0, JUMPS[0][0], {"w2": 0.0}),                       # stands still
             (0, JUMPS[0][0], {"w2": 0.5}),                       # stops early
             (0, JUMPS[0][0], {"lim": -0.5}),                     # changes its speed the wrong way
             (0, JUMPS[0][0], {"w1": 2.0**-30}),                  # a little further than the direct motion
-            (1, JUMPS[1][0], {"w3": 0.0}),
-            (1, JUMPS[1][0], {"w2": 2.0**-30}),
+            (1, JUMPS[1][0], {"w1": 0.0}),
+            (1, JUMPS[1][0], {"w4": 2.0**-30}),
             (2, JUMPS[2][0], {"w0": 1.25}),
             (2, JUMPS[2][0], {"w2": 2.0**-20}),
             # Between rest and rest nothing jumps, however large the positions are.
@@ -421,7 +421,7 @@ class Checker(unittest.TestCase):
         jumps = {solver(given)[0] for kind, given, position, _ in cases(300) if kind == "plan"
                  and given[0] == "position" and position == given[4] and all(map(math.isfinite, given[1:9]))
                  and solver(given)[1] is None and direct_end(given, solver(given)[0]) is not None}
-        self.assertEqual(jumps, {2, 3, 4})
+        self.assertEqual(jumps, {2, 3})
 
     def test_refuses_wrong_programs(self):
         rest = ("position", 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 5.0, 1.0, 1.0)

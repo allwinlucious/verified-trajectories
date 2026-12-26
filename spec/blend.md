@@ -218,7 +218,7 @@ exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
 **Range and accuracy status.** A future solver follows the same relative/ulp-floored accuracy rule as
 the other specs (fixed absolute decimals that binary64 cannot hold at `1e9` are replaced; see
-`docs/wide-limit-bounds.md`). No blend solver or binary exists yet; the seven one-axis binaries already accept this
+`docs/wide-limit-bounds.md`). No blend solver or binary exists yet; the one-axis binaries already accept this
 range. The Lean results and the
 numerical tools in `tools/` work in their stated units over the reals.
 

@@ -5,7 +5,8 @@ time at a speed", "Questions about a joint of a group" and "The phases of a moti
 
 It plans N calls of `plan_joints`, N / 3 more with infinite limits, N / 3 with a joint whose speed jumps or that a zero limit lets only
 go on and N / 3 whose motions take no time, N single joints and N more under infinite, zero and raised limits, through the shared library MOTION_LIBRARY, asks every motion for its extrema, its phases, its jerk
-at some times and first times, and decides each answer exactly. The motion of a joint in a group is spelled here from the words of the plan, by
+at some times and first times, and decides each answer exactly. A motion with a way back into
+the limits has to refuse all of these but the jerk (spec/start-outside.md). The motion of a joint in a group is spelled here from the words of the plan, by
 spec/group-motion.md: the two rows as check_fixed_duration_general.py has them, cut at the switch times of both. That this is the
 motion that is sampled is checked at some times too. What is decided about the cubics is in check_queries.py.
 """
@@ -19,6 +20,7 @@ from pathlib import Path
 import check_queries as one
 from check_fixed_duration_general import phases as row_phases
 from check_joint_modes import FIXED, calls
+from check_outside import ROOM
 from common import require
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
@@ -98,6 +100,55 @@ def shared_legs(x):
         start += u
     require(start == x["t"], "the phases do not take the duration")
     return legs
+
+
+def lead_legs(move):
+    """The legs of the way back into the limits, or none (spec/start-outside.md): a ramp at the rate and a hold, or with `lead` 2 a hold at the rate."""
+    if not move.lead:
+        return []
+    p, v, a, rate, ramp, hold = (Q(one.number(word)) for word in move.way)
+    s = -1 if move.down else 1
+    if move.lead == 2:
+        return [(Q(0), hold, (p, v, s * rate / 2, Q(0)))]
+    k = s * rate
+    after = p + v * ramp + a * ramp**2 / 2 + k * ramp**3 / 6, v + a * ramp + k * ramp**2 / 2, (a + k * ramp) / 2, Q(0)
+    return [(Q(0), ramp, (p, v, a / 2, k / 6)), (ramp, ramp + hold, after)]
+
+
+def with_way_back(move, main):
+    """The legs of a whole motion: those of the way back, if there is one, and then the main part."""
+    back = lead_legs(move)
+    seam = back[-1][1] if back else Q(0)
+    return back + [(start + seam, end + seam, cubic) for start, end, cubic in main]
+
+
+def outside(given):
+    """Whether the start is outside its limits, by the exact rule of spec/start-outside.md. An infinite limit asks nothing, and
+    with a limit of zero there is no way back."""
+    control, _, v, a, *_, v_max, a_max, j = given
+    if 0 in (v_max, a_max, j):
+        return False
+    over = lambda x, limit: limit < math.inf and abs(Q(x)) > Q(limit) * Q(ROOM)
+    if control == "velocity":
+        return j < math.inf and over(a, a_max)
+    return over(v, v_max) or j < math.inf and (over(a, a_max) or over(Q(v) + Q(a) * abs(Q(a)) / (2 * Q(j)), v_max))
+
+
+def check_way_back(rng, trajectory, given, tally):
+    """A motion with a way back: its start is outside the limits, the jerk counts the way back, and the other questions are
+    refused (point 13 of spec/start-outside.md). The way back itself is checked by tests/check_outside.py."""
+    legs = with_way_back(trajectory._raw, legs_of(trajectory))
+    middle = trajectory.sample(trajectory.duration / 2)
+    for name, ask in (("extrema", trajectory.extrema), ("phases", trajectory.phases),
+                      ("position", lambda: trajectory.first_time_at(middle.p)), ("position", lambda: trajectory.first_time_at(given[4], trajectory.recovery)),
+                      ("speed", lambda: trajectory.first_time_at_speed(middle.v)), ("speed", lambda: trajectory.first_time_at_speed(given[5], trajectory.recovery))):
+        try:
+            answer = ask()
+        except motion.InvalidInput:
+            tally["a way back", f"{name}: refused"] += 1
+        else:
+            require(False, f"answered {answer} to a question about a motion with a way back ({name})")
+    tally["a way back", "jerk"] += check_jerk(rng, trajectory, legs)
 
 
 def speeds_of(legs):
@@ -180,8 +231,11 @@ def check_at_once(trajectory, given):
     require(found == wanted, f"{found} in a group, {wanted} alone")
 
 
-def check_motion(rng, trajectory, given, tally):
+def check_motion(rng, trajectory, given, tally, off=False):
     raw = trajectory._raw
+    require(bool(raw.lead) == (outside(given) and not off), "a way back from a start within the limits" if raw.lead else "no way back from a start outside the limits")
+    if raw.lead:
+        return check_way_back(rng, trajectory, given, tally)
     if isinstance(trajectory, motion.GroupTrajectory):
         x = shared_words(raw)
         legs, name = shared_legs(x), f"kind {x['kind']}" + (", scaled" if x["num"] != x["den"] else "")
@@ -356,9 +410,18 @@ CRUISES = [
     [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)],
     [motion.Joint((-4.676, 0, 0), (1378.862, 0, 0), 2.46, 24783, 19289), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)],
 ]
+# Starts outside the limits, which `single` draws once in about 200 inputs: past the speed limit once the acceleration is taken away (joint 803
+# of 700 calls with seed 1 on 2026-12-26), past the speed, past the acceleration for a speed, and past the speed without a jerk limit.
+OUTSIDE = [
+    ("position", 0.0023945214075087595, -0.00031280171475913656, -0.0013728181957664669, -0.0030090617667142437, 0.00032681296593623123, 0.0,
+     0.00033077279054477326, 0.03180322827446158, 0.014881082566381312),
+    ("position", 0.0, 1.5, 0.0, 1.0, 0.0, 0.0, 1.0, 2.0, 10.0),
+    ("velocity", 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 1.0, 2.0, 10.0),
+    ("position", 0.0, -1.5, 0.0, 1.0, 0.25, 0.0, 1.0, 2.0, math.inf),
+]
 # What N = 100 calls and single joints always have of each kind of motion and answer, at least.
 KINDS = ("kind 0", "kind 1", "kind 2", "kind 3", "kind 4", "one acceleration", "own, one speed", "own, row 0", "own, row 1", "own, row 2", "own, row 3", "own, row 4", "own, row 5", "own, row 6")
-LIMITS = "a zero limit", "an infinite limit", "a raised limit", "a speed jump", "no duration"
+LIMITS = "a zero limit", "an infinite limit", "a raised limit", "a speed jump", "no duration", "a way back"
 ANSWERS = ("extrema", "phases", "jerk", "position: at", "position: never", "position: the end", "speed: at", "speed: never", "speed: the end")
 
 
@@ -385,7 +448,7 @@ def check(count, seed):
             continue
         for i, trajectory in enumerate(plan):
             try:
-                check_motion(rng, trajectory, arguments(joints[i]), tally)
+                check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off")
             except (ValueError, OverflowError, AssertionError, motion.Error) as error:
                 failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
     for n in range(2 * count):
@@ -404,6 +467,15 @@ def check(count, seed):
             check_motion(rng, trajectory, given, tally)
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"single joint {n}: {type(error).__name__}: {error}: {trajectory._raw.row} {list(trajectory._raw.words)}")
+    for given in OUTSIDE:
+        joint = motion.Joint(given[1:4], given[4:7], *given[7:], control=given[0])
+        rest = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+        try:
+            check_motion(rng, motion.plan(given[1:4], given[4:7], *given[7:], control=given[0]), given, tally)
+            for one_joint, trajectory in zip((joint, rest), motion.plan_joints([joint, rest])):
+                check_motion(rng, trajectory, arguments(one_joint), tally)
+        except (ValueError, OverflowError, AssertionError, motion.Error) as error:
+            failures.append(f"start outside: {type(error).__name__}: {error}: {given}")
     for (name, kind), amount in sorted(tally.items()):
         print(f"{name:18} {kind:24} {amount}")
     if count >= 100:

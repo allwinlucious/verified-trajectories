@@ -23,8 +23,8 @@ def problem(line):
     numbers = list(map(float, rest))
     if kind == "position":
         v0, vf, bounds = 0.0, 0.0, numbers[:3]
-    else:
-        v0, vf, *bounds = numbers
+    else:                      # `pjgeneral`: the two accelerations between are 0
+        v0, _, vf, _, *bounds = numbers
     return State((0.0,), (v0,)), State((float(distance),), (vf,)), Limits(*[(b,) for b in bounds])
 
 
@@ -38,24 +38,33 @@ class RecordedAnswers(unittest.TestCase):
         return Timeline(planner, start, [Move(target)], limits).check([(-10, 10)])
 
     def test_every_answer_is_within_limits_and_on_target(self):
-        self.assertEqual({p for p, _ in self.lines}, {"position_jerk", "position_jerk_state"})
+        self.assertEqual({p for p, _ in self.lines}, {"position_jerk", "position_jerk_general"})
         for program, line in self.lines:
             with self.subTest(program=program, line=line):
                 self.check(VerifiedPlanner(ANSWERS), line)
 
     def test_answers_come_from_the_measured_binaries(self):
         measured = json.loads((ROOT / "docs" / "readme-figures.json").read_text())["programs"]
+        # A row without `binary` is from before 2026-12-26, when each kind of case had a binary of its own name. Until the
+        # figures are measured again, position_jerk_general is not among them; from then on it is compared too.
+        digests = {row.get("binary", name): row["sha256"] for name, row in measured.items()}
+        old = "binary" not in measured["position_jerk_state"]
+        self.assertEqual(self.recorded["sha256"].keys() - digests.keys(), {"position_jerk_general"} if old else set())
         for program, digest in self.recorded["sha256"].items():
-            self.assertEqual(digest, measured[program]["sha256"])
+            if program in digests:
+                self.assertEqual(digest, digests[program])
 
     def test_a_changed_answer_is_rejected(self):
-        for field, factor in ((1, 1.001), (3, 1.001), (4, 1.001)):       # a rise, the cruise, the jerk or second rise
+        # A rise, the cruise, and the jerk or the second rise.
+        fields = {"position_jerk": (1, 3, 4), "position_jerk_general": (2, 6, 3)}
+        for index in range(3):
             planner = VerifiedPlanner(ANSWERS)
             for program, line in self.lines:
+                field = fields[program][index]
                 words = planner.answers[program][line].split()
                 if float(words[field]) == 0:
                     continue
-                words[field] = repr(float(words[field]) * factor)
+                words[field] = repr(float(words[field]) * 1.001)
                 planner.answers[program][line] = " ".join(words)
                 with self.subTest(program=program, line=line, field=field), self.assertRaises(AssertionError):
                     self.check(planner, line)

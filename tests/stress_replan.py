@@ -42,7 +42,7 @@ import stress_library as model
 from common import ETA, cmp, compare_position_state_time, position_state_tolerances
 
 INF, KEPT = math.inf, model.motion._KEPT
-NAMES = ("velocity", "velocity_state", "position_state", "position_jerk_general", "position_jerk_state", "position", "scurve")
+NAMES = ("velocity", "velocity_state", "position_state", "position_jerk_general", "position_jerk", "position", "scurve")
 SAVED = 1 + Q(1, 2**10)  # a nearby answer has to be quicker by this
 
 

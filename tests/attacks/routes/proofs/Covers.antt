@@ -39,18 +39,6 @@ position-jerk i (Err NoMotion) bad = absurd bad.lower
 position-jerk i (Err Unbounded) bad = absurd bad.lower
 position-jerk i (Err LimitRange) bad = absurd bad.lower
 
-over-moving : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.OverMoving i r → Old.OverMoving i r
-over-moving i (Ok tr) (d, rest, moves, (asked, (speed, acc, limits, (r1, h1, c, r2, h2, down, solved, holds))), moving) =
-    (d, rest, moves, (asked, (speed, acc, limits, (r1, h1, c, r2, h2, down, solved.0, holds))), moving)
-over-moving i (Err InvalidInput) (d, rest, moves, inl h, moving) = (d, rest, moves, inl h, moving)
-over-moving i (Err InvalidInput) (d, rest, moves, inr (speed, acc, limits, solved), moving) =
-    (d, rest, moves, inr (speed, acc, limits, solved.0), moving)
-over-moving i (Err TrajectoryDuration) (d, rest, moves, (asked, (speed, acc, limits, solved)), moving) =
-    (d, rest, moves, (asked, (speed, acc, limits, solved.0)), moving)
-over-moving i (Err NoMotion) (_, _, _, bad, _) = absurd bad.lower
-over-moving i (Err Unbounded) (_, _, _, bad, _) = absurd bad.lower
-over-moving i (Err LimitRange) (_, _, _, bad, _) = absurd bad.lower
-
 pub planned-at : (c : input-Control) (u : Bool) (i : input-Input) (r : Result sample-Trajectory input-Error)
     → New.PlannedAt c u i r → Old.PlannedAt c u i r
 planned-at Velocity true i r h = h
@@ -59,8 +47,7 @@ planned-at Velocity false i r (inr h) = inr h
 planned-at Position true i r (inl h) = inl (position-plain i r h)
 planned-at Position true i r (inr h) = inr (over-trapezoid i r h)
 planned-at Position false i r (inl h) = inl (position-jerk i r h)
-planned-at Position false i r (inr (inl h)) = inr (inl h)
-planned-at Position false i r (inr (inr h)) = inr (inr (over-moving i r h))
+planned-at Position false i r (inr h) = inr h
 
 pub planned-for : (b : Bool) (i : input-Input) (r : Result sample-Trajectory input-Error) → New.PlannedFor b i r → Old.PlannedFor b i r
 planned-for false i r h = planned-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i r h
@@ -74,9 +61,7 @@ kept-at Velocity false i tr _ (inr (row, (cap, limit, a, b, c, v, _))) = inr (ro
 kept-at Position true i tr J (inl (row, h)) = inl (row, trapezoid-keeps i tr J h)
 kept-at Position true i tr _ (inr (row, (cap, limit, a, b, v, p, _))) = inr (row, (cap, limit, a, b, v, p))
 kept-at Position false i tr _ (inl (row, (speed, acc, limits, a, b, c, d, v, p, _))) = inl (row, (speed, acc, limits, a, b, c, d, v, p))
-kept-at Position false i tr _ (inr (inl h)) = inr (inl h)
-kept-at Position false i tr _ (inr (inr (row, moving, (speed, acc, limits, a, b, c, d, v, p, _)))) =
-    inr (inr (row, moving, (speed, acc, limits, a, b, c, d, v, p)))
+kept-at Position false i tr _ (inr h) = inr h
 
 pub safe-too : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.Safe i r → Old.Safe i r
 safe-too i (Ok tr) s = (s.0, kept-for (New.extended i) s.1)
