@@ -68,6 +68,7 @@ import random
 import sys
 
 import check_fixed_duration_general as symmetric
+import parallel
 from check_position_jerk_directional import PRECISION, REFERENCE_ERROR, as_decimal, least_time, mirror, moderate, valid
 from common import INVALID, rows
 from phases import integrate
@@ -749,15 +750,25 @@ def read_results(path):
     return found
 
 
+def checked(key, case, words, narrow):
+    """The first word of one answer and what was met in it."""
+    seen = Counter()
+    try:
+        return check_line(case, words, seen, narrow), seen
+    except (ValueError, AssertionError) as err:
+        raise ValueError(f"{key} {err}") from err
+
+
 def check(inputs, outputs, narrow_outputs):
     pending, counts, seen = read_cases(inputs), Counter(), Counter()
     narrow = read_results(narrow_outputs)
+    requests = []
     for key, words in read_results(outputs).items():
         assert key in pending, f"unknown result {key}"
-        try:
-            counts[check_line(pending.pop(key), words, seen, narrow.get(key))] += 1
-        except (ValueError, AssertionError) as err:
-            raise ValueError(f"{key} {err}") from err
+        requests.append((key, pending.pop(key), words, narrow.get(key)))
+    for word, met in parallel.each(checked, requests):
+        counts[word] += 1
+        seen.update(met)
     assert not pending, f"missing {next(iter(pending))}"
     assert not seen["narrowed where the rule does not refuse"], "the answer of narrowed limits where the rule does not refuse"
     seen.update(counts)
@@ -792,6 +803,21 @@ def wide_rows(case_path, result_path):
                     yield " ".join([f"{key}.{i}", KIND, *map(repr, wide)])
 
 
+def kept_motion(key, case, old, old_answer, words, narrow):
+    """Whether the widened request has a motion. It fails where it has none and the spec says it has one."""
+    assert case in set(wider(old)), f"{key}: not a widened request"
+    assert old_answer == "ok", f"{key}: the request had no motion"
+    try:
+        answer = check_line(case, words, None, narrow)
+    except AssertionError as error:
+        raise AssertionError(f"{key}: {error}") from error
+    if answer == "ok":
+        return True
+    covered = not directional(old) or not refused(old)[0]
+    assert not covered, f"{key}: {answer} after a limit was widened by one binary64 number"
+    return False
+
+
 def widened(case_path, result_path, wide_path, wide_result_path, wide_narrow_path, least=1000):
     """A limit that is widened does not turn `ok` into `ErrorImpossible`: from equal limits, and from different
     limits when the answer was not one of narrowed limits (a target within R / 2 of a motion). The other refusals
@@ -801,21 +827,12 @@ def widened(case_path, result_path, wide_path, wide_result_path, wide_narrow_pat
     wide, wide_results = read_cases(wide_path), read_results(wide_result_path)
     narrow = read_results(wide_narrow_path) if os.path.getsize(wide_narrow_path) else {}
     assert set(wide) == set(wide_results), "the widened requests and their answers differ"
-    kept = open_ = 0
+    requests = []
     for key, case in wide.items():
-        old = cases_[key.rsplit(".", 1)[0]]
-        assert case in set(wider(old)), f"{key}: not a widened request"
-        assert results[key.rsplit(".", 1)[0]][0] == "ok", f"{key}: the request had no motion"
-        try:
-            answer = check_line(case, wide_results[key], None, narrow.get(key))
-        except AssertionError as error:
-            raise AssertionError(f"{key}: {error}") from error
-        if answer == "ok":
-            kept += 1
-            continue
-        covered = not directional(old) or not refused(old)[0]
-        assert not covered, f"{key}: {answer} after a limit was widened by one binary64 number"
-        open_ += 1
+        old = key.rsplit(".", 1)[0]
+        requests.append((key, case, cases_[old], results[old][0], wide_results[key], narrow.get(key)))
+    found = Counter(parallel.each(kept_motion, requests))
+    kept, open_ = found[True], found[False]
     print(f"{kept} requests keep their motion when a limit is one binary64 number wider, and every answer passes the "
           f"exact check; {open_} lose it where the answer was one of narrowed limits to a target beyond the "
           "allowance of the rule")
@@ -840,37 +857,43 @@ def rationals(path):
                 yield " ".join([name, f"{target.numerator} {target.denominator}", *rest])
 
 
+def compared_rows(key, case, at, plus, minus):
+    """Lean's words of one request, at the target and at the two targets of the rule, beside this checker's."""
+    seen = Counter()
+    pair, low, high = numbers(case)
+    assert at == [str(pair[0]), str(pair[1])], f"{key}: Lean has {at}, the checker {list(pair)}"
+    seen.update((f"low {pair[0]}", f"high {pair[1]}"))
+    far, near = moved(case)
+    for name, words, way in ((key + "+", plus, "high"), (key + "-", minus, "low")):
+        assert len(words) == 2, f"{name}: Lean has {words}"
+        if way == "high":
+            mine, theirs = (high[0] if high and far <= high[2] else 0), words[1]
+        else:
+            mine, theirs = (low[0] if low and -near <= low[2] else 0), words[0]
+        assert theirs == str(mine), f"{name}: Lean has {theirs} for the direction {way}, the checker {mine}"
+        seen[f"the rule refuses {way}" if mine == 0 else f"the rule does not refuse {way}"] += 1
+        if mine == 0:
+            assert refused(case)[0], f"{name}: the table refuses, and the rule of the checker does not"
+    both = high is not None and far <= high[2] and -near <= low[2]
+    assert refused(case)[0] != both, f"{key}: the rule and the table at its two targets differ"
+    return seen
+
+
 def table(case_path, lean_path):
     """Lean's own evaluation of `rows` has to give the row numbers of this checker, 0 included: at the target, and
     for each direction at the target of the rule, where a 0 is the refusal as this checker decides it."""
     cases = {key: case for key, case in read_cases(case_path).items() if directional(case)}
     pending = {key + mark for key in cases for mark in ("", "+", "-")}
-    seen = Counter()
+    lean = {}
     for _, (name, *words) in rows(lean_path):
         assert name in pending, f"unknown or repeated row {name}"
         pending.remove(name)
-        key = name.rstrip("+-")
-        pair, low, high = numbers(cases[key])
-        if name == key:
-            assert words == [str(pair[0]), str(pair[1])], f"{key}: Lean has {words}, the checker {list(pair)}"
-            seen.update((f"low {pair[0]}", f"high {pair[1]}"))
-            continue
-        assert len(words) == 2, f"{name}: Lean has {words}"
-        far, near = moved(cases[key])
-        if name.endswith("+"):
-            mine, theirs, way = (high[0] if high and far <= high[2] else 0), words[1], "high"
-        else:
-            mine, theirs, way = (low[0] if low and -near <= low[2] else 0), words[0], "low"
-        assert theirs == str(mine), f"{name}: Lean has {theirs} for the direction {way}, the checker {mine}"
-        seen[f"the rule refuses {way}" if mine == 0 else f"the rule does not refuse {way}"] += 1
-        if mine == 0:
-            assert refused(cases[key])[0], f"{name}: the table refuses, and the rule of the checker does not"
+        lean[name] = words
     assert not pending, f"missing {next(iter(pending))}"
-    for key, case in cases.items():
-        far, near = moved(case)
-        _, low, high = numbers(case)
-        both = high is not None and far <= high[2] and -near <= low[2]
-        assert refused(case)[0] != both, f"{key}: the rule and the table at its two targets differ"
+    seen = Counter()
+    for met in parallel.each(compared_rows, [(key, case, *(lean[key + mark] for mark in ("", "+", "-")))
+                                             for key, case in cases.items()]):
+        seen.update(met)
     missing = [f"{way} {number}" for way in ("low", "high") for number in range(7) if not seen[f"{way} {number}"]]
     missing += [f"the rule {what} {way}" for what in ("refuses", "does not refuse") for way in ("low", "high")
                 if not seen[f"the rule {what} {way}"]]
@@ -923,6 +946,10 @@ def clear(case):
     return True
 
 
+def clear_request(key, case):
+    return clear(case)
+
+
 def oracle_rows(path):
     """The moves for oracle/ruckig: `pjdirectional` with the duration as the minimum duration."""
     for key, case in read_cases(path).items():
@@ -949,11 +976,11 @@ def against(case_path, result_path, ruckig_path, least=100):
         theirs[key] = int(words[0]), float(words[1])
     assert set(theirs) == set(inputs), "a row of Ruckig's is missing"
     kept = longer = missed = silent = unclear = failures = 0
-    for key, case in inputs.items():
+    for (key, case), is_clear in zip(inputs.items(), parallel.each(clear_request, inputs.items())):
         result, duration = theirs[key]
         feasible = mine[key][0] == "ok"
         assert feasible or mine[key] == [IMPOSSIBLE], f"{key}: {mine[key]} for a valid request"
-        if not clear(case):
+        if not is_clear:
             unclear += 1
             continue
         same = result >= 0 and abs(duration - case[-1]) <= TOLERANCE * case[-1]

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 import check_fixed_directional as checker
+import parallel
 from check_fixed_directional import IMPOSSIBLE, KIND, UNDECIDED, check_line, numbers, root, solution
 from check_fixed_duration_general import phases
 from common import INVALID
@@ -359,6 +360,17 @@ class Directional(unittest.TestCase):
             checker.check(cases, wrong, narrow)
         with self.assertRaisesRegex(ValueError, "^0 no answer for the narrowed limits"):
             checker.check(cases, results, written(f"{i} {IMPOSSIBLE}" for i in (1, 2)))
+
+    def test_a_failure_in_any_part_names_its_request(self):
+        cases = written(f"{i} {KIND} {' '.join(map(repr, (*GAP, 0.)))}" for i in range(40))
+        narrow = written(f"{i} {IMPOSSIBLE}" for i in range(40))
+        right = [f"{i} " + " ".join(GAP0) for i in range(40)]
+        with self.assertRaisesRegex(ValueError, "^37 negative time$"):
+            checker.check(cases, written([*right[:37], "37 " + " ".join(GAP4), *right[38:]]), narrow)
+        # An error that is no finding of the checker keeps its kind and says for which request it was raised.
+        with self.assertRaises(IndexError) as raised:
+            list(parallel.each(str.__getitem__, [("ab", 0)] * 20 + [("cd", 2)]))
+        self.assertEqual(raised.exception.__notes__, ["request cd"])
 
     def test_no_answer_fails_the_check(self):
         kept = checker.REQUIRED
