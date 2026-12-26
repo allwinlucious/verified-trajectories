@@ -67,7 +67,7 @@ contents. A blank number is not set to zeros. The lemmas are in [Buffer.antt](pr
 one place and moves it to another, whatever the bytes hold; `#[inline(always)]` and `&mut blank()` did not change that
 (2026-12-25). So numbers are made once and lent on. `shared_motion` did not at first: with about 110 numbers for a sample it
 took 7.4 µs, with about 60 it takes 6.3 µs, and 3.6 µs on
-the heap. In an exact cycle of `motion` these are 33 copies, a part of what is
+the heap. An exact sample of `motion` makes at most 26 of these copies, `ended` 12 more and `jerk` 12, so an exact cycle at most 50 (one for each `blank()` in the source): a part of what is
 left of its time below.
 
 **Nothing is refused and nothing aborts for lack of room.** A limb past the buffer is not a run-time case: each
@@ -125,6 +125,17 @@ numbers of the heap (`replan`, the planners for several joints); no control cycl
 **The solvers are not moved**: their numbers are short (2 to 40 limbs) and several are being changed on other
 branches. Lent numbers are the form for them too; that work is not done
 ([what is left](../../docs/determinism-and-running-time.md#the-order-of-the-work)).
+
+## The steps of the exact numbers
+
+Every operation of `nat.rt` and `fixed.rt` has a parameter `work`, to which it adds its steps: one for each pass of a loop and one for the
+operation. The clause `steps` limits them by the lengths of the operands, and `least` asks for one or more. In `nat.rt` the counted forms are
+`plus_counted` and so on; `plus` is the same function for callers that do not ask. `jump.rt` and `motion::solve_counted` add up in the same way: a solve
+takes at most 1,382,340 steps for numbers of the lengths that a change of speed has, and a search at most 7,396 for each word that it
+tries. The limits are what the shape of each expression gives, computed one operation after the other from the lengths
+([Steps.antt](proofs/Steps.antt), with the lemmas of [Cost.antt](lemmas/Cost.antt)). What they are for:
+[the work of a stop](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop) and of
+[a cycle](../../spec/determinism-and-running-time.md#the-work-of-a-following-cycle).
 
 ## Enclosures
 

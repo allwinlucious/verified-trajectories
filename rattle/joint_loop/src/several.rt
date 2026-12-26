@@ -296,9 +296,11 @@ fn advance(h: &Held, cycle: f64, whole: bool, fresh: bool) -> Option<(control::O
         Ok(state) => state,
         Err(_) => return None,
     };
-    let finished = ended(&h.motion, &clock, cycle, whole);
+    // Nobody asks for the steps here.
+    let mut work = 0;
+    let finished = ended(&h.motion, &clock, cycle, whole, &mut work);
     let new = fresh && h.clock.count == 0 && h.clock.passed == 0;
-    let answer = control::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk: jerk(&h.motion, &clock, cycle, whole) };
+    let answer = control::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk: jerk(&h.motion, &clock, cycle, whole, &mut work) };
     let i = h.joint.input;
     let input = Input { control: i.control, current: state, target: i.target, limits: i.limits };
     Some((answer, Held { joint: Joint { mode: h.joint.mode, input }, motion: h.motion, clock }))
@@ -462,12 +464,13 @@ fn passed_on(e: Refusal) -> Error
 }
 
 /// The protective stop of all joints: from the next cycle on, `update` brakes each joint to rest from its last commanded
-/// state under its own limits, whatever input it gets, until `release`. If one joint cannot stop, the error names it, and the
-/// controller is left as it was.
+/// state under its own limits, whatever input it gets, until `release`. If a joint cannot stop, the error names the first such
+/// joint, and the controller is left as it was.
 #[total]
 pub fn protective_stop<level l>(c: &mut Controller, limits: &[Limits]) -> Result<(), Fault>
     where l >= 1, logic l
     ensures stopped { specs.Stopped c.old limits.now c.new result }
+    ensures only { (new : _) → (r : _) → specs.Stopped c.old limits.now new r → (new ≡ c.new) × (r ≡ result) }
     ensures sound { specs.Sound c.old → specs.Sound c.new }
 {
     if let Mode::Idle = c.mode {

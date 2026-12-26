@@ -75,20 +75,43 @@ pub fn stop<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Result
     ensures shape { specs.OnOk (λ p. specs.Shaped j p) result }
     ensures exact { result ≡ specs.answered v0 a0 v_max a_max j }
 {
+    let mut work = 0;
+    stop_counted(v0, a0, v_max, a_max, j, &mut work)
+}
+
+/// The same stop, and adds to `work` how many steps its exact numbers took (see src/nat.rt): at most 1,788,924.
+#[total]
+pub fn stop_counted<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, work: &mut u64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures decision { specs.Decision v0 a0 v_max a_max j result }
+    ensures refused { specs.Refused v0 a0 v_max a_max j result }
+    ensures too_long { specs.TooLong v0 a0 v_max a_max j result }
+    ensures safe { specs.OnOk (λ p. specs.Finite p) result }
+    ensures within_limits { specs.OnOk (λ p. specs.WithinLimits v0 a0 v_max a_max j p) result }
+    ensures sensible_duration { specs.OnOk (λ p. specs.Duration v0 a0 v_max a_max j p) result }
+    ensures reaches_rest { specs.OnOk (λ p. specs.Rest v0 a0 v_max a_max p) result }
+    ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }
+    ensures stops { specs.OnOk (λ p. specs.Stopped v0 a0 j p) result }
+    ensures full_jerk { specs.OnOk (λ p. specs.FullJerk j p) result }
+    ensures shape { specs.OnOk (λ p. specs.Shaped j p) result }
+    ensures exact { result ≡ specs.answered v0 a0 v_max a_max j }
+    ensures steps { work.new ≤ work.old + 1788924 }
+    ensures grows { work.old ≤ work.new }
+{
     if !check_range(v0, a0, v_max, a_max, j) {
         return Err(Error::InvalidInput);
     }
-    if !headroom(v0, a0, v_max, a_max, j) {
+    if !headroom(v0, a0, v_max, a_max, j, work) {
         return Err(Error::InvalidInput);
     }
-    if !short_enough(v0, a0, v_max, a_max, j) {
+    if !short_enough(v0, a0, v_max, a_max, j, work) {
         return Err(Error::TrajectoryDuration);
     }
     if v0 == 0.0 && a0 == 0.0 {
         return Ok(empty());
     }
 
-    if let Some(p) = attempt(v0, a0, v_max, a_max, j) {
+    if let Some(p) = attempt(v0, a0, v_max, a_max, j, work) {
         return Ok(p);
     }
 

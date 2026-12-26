@@ -21,10 +21,11 @@ deps = [
 ghost { from Rattle.joint_modes.specs.Jerk use JerkAt, Readable };
 ghost
   { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, StateAt, Tried,
-  Turned, UnderwayAt, instant, on, snapped }
+  Turned, UnderwayAt, ending, instant, on, sampling, snapped, turning }
   ;
+ghost { from Rattle.ramps.specs use counted as at_least };
 use crate::motion::Motion;
-use::motion::cycles::{ ended as ended_cycle, sample_cycle_counted };
+use::motion::cycles::{ ended_counted as ended_cycle, sample_cycle_counted };
 use::motion::input::{ Error, State };
 use::motion::rate;
 use::motion::sample::Trajectory;
@@ -45,7 +46,8 @@ pub const START: Clock =
 #[total] pub fn since(clock: &Clock, cycle: f64) -> D
   ensures { result.0 ≡ on clock.now cycle }
   ensures size { result.1 ≤ 1074 }
-#[total] pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<State, Error>, u64, u64)
+#[total] pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<State, Error>, u64, u64,
+  u64)
   requires { Regular cycle }
   ensures exact { StateAt m.now (instant whole m.now clock.now cycle) result.0 }
   ensures bounds { BoundsAt m.now (instant whole m.now clock.now cycle) result.0 }
@@ -53,14 +55,21 @@ pub const START: Clock =
   ensures only { (r : _) → StateAt m.now (instant whole m.now clock.now cycle) r → r ≡ result.0 }
   ensures most { Tried m.now result.1 }
   ensures limbs { Reached m.now result.2 }
-#[total] pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> bool
+  ensures steps { result.3 ≤ sampling m.now }
+  ensures least { result.1 ≤ result.3 }
+  ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 6 ≤ result.3 }
+#[total] pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> bool
   ensures { result ≡ true → EndedAt m.now (instant whole m.now clock.now cycle) }
   ensures back { result ≡ false → UnderwayAt m.now (instant whole m.now clock.now cycle) }
-#[total] pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> f64
+  ensures steps { work.new ≤ work.old + ending m.now }
+  ensures least { at_least work.old 5 ≤ work.new }
+#[total] pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> f64
   requires { Regular cycle
   × Readable m.now }
   ensures exact { JerkAt m.now (instant whole m.now clock.now cycle) result }
   ensures only { (r : _) → JerkAt m.now (instant whole m.now clock.now cycle) r → r ≡ result }
+  ensures steps { work.new ≤ work.old + turning m.now }
+  ensures least { at_least work.old 4 ≤ work.new }
 
 == rattle/joint_modes/src/jerk.rt
 #![dialect(Rattle)]
@@ -330,6 +339,21 @@ Reached (Own tr) n =
   n ≤ 259
 Reached (Shared m) n =
   n ≤ 336
+abbrev pub sampling : motion-Motion → ℕ
+sampling (Own tr) =
+  1110000
+sampling (Shared m) =
+  2383036
+abbrev pub ending : motion-Motion → ℕ
+ending (Own tr) =
+  28193
+ending (Shared m) =
+  530
+abbrev pub turning : motion-Motion → ℕ
+turning (Own tr) =
+  30147
+turning (Shared m) =
+  241669
 
 == rattle/joint_modes/specs/Jerk.antt
 from RattleGenerated.Prelude use Result, ℕ

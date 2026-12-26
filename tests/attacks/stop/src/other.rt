@@ -5,10 +5,13 @@ use brake::motion::Profile;
 use motion::extended::extended;
 use motion::input::{Error, Limits, State};
 use motion::sample::Trajectory;
+use motion::cycles::{ended_counted, sample_cycle_counted};
 use motion::stop::{halt, stop, stop_counted};
+use ramps::fixed::{at_most, blank, set_decode};
 use ramps::input::{finite, limit};
 
-ghost { from Rattle.motion.specs.Stop use Carried, Halts, Inside, Stops };
+ghost { from Rattle.motion.specs.Stop use Carried, Counted, Halts, Inside, Ordinary, Stops };
+ghost { from Rattle.ramps.specs use counted as at_least };
 
 const INFINITY: u64 = 9218868437227405312;
 
@@ -67,17 +70,45 @@ pub fn ramp<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error
     }
 }
 
-/// The stop, with the clauses of `stop_counted`, but nothing is added to `tried`: it loses the count of its searches.
+/// The stop, with the clauses of `stop_counted` as published at commit 9595ffd, but nothing is added to `tried` and `work`: it loses the counts.
 #[total]
-pub fn uncounted<level l>(state: &State, limits: &Limits, tried: &mut u64) -> Result<Trajectory, Error>
+pub fn uncounted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires room { tried.old ≤ 1000 }
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
     ensures steps { tried.new ≤ tried.old + 837 }
     ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
+    ensures counted { Counted state.now limits.now → tried.new ≡ tried.old }
+    ensures work { work.new ≤ work.old + 1929220 }
+    ensures lost { (tried.new ≡ tried.old) × (work.new ≡ work.old) }
 {
     stop(state, limits)
+}
+
+/// The stop, with the clauses of `stop_counted` of today, but it reports at most 2 words tried and as many steps: it loses the rest.
+#[total]
+pub fn undercounted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires room { tried.old ≤ 1000 }
+    ensures stops { Stops state.now limits.now result }
+    ensures safe { Halts state.now limits.now result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
+    ensures counted { Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old }
+    ensures single { Ordinary limits.now → tried.new ≤ tried.old + 279 }
+    ensures work { Ordinary limits.now → work.new ≤ work.old + 3186081 }
+    ensures searchless { Ordinary limits.now → Counted state.now limits.now → work.new ≤ work.old + 1859387 }
+    ensures least { at_least work.old (tried.new - tried.old) ≤ work.new }
+    ensures tries { (q : _) → Ordinary limits.now → result ≡ Ok q → Counted state.now limits.now ⊎ (tried.old + 2 ≤ tried.new) }
+{
+    let mut all = 0;
+    let mut steps = 0;
+    let answer = stop_counted(state, limits, &mut all, &mut steps);
+    let some = if all > 2 { 2 } else { all };
+    *tried += some;
+    *work = work.saturating_add(some);
+    answer
 }
 
 #[test]
@@ -96,14 +127,49 @@ fn takes_the_other_row() {
     assert!(matches!(ramp(&state, &limits), Ok(t) if t.row == 1));
 }
 
+// The steps of the exact numbers of a stop.
+fn steps(v: f64, a: f64, v_max: f64, a_max: f64, j_max: f64) -> u64 {
+    let mut tried = 0;
+    let mut work = 0;
+    let _ = stop_counted(&State { p: 0.0, v, a }, &Limits { v_max, a_max, j_max }, &mut tried, &mut work);
+    work
+}
+
+#[test]
+fn counts_its_steps() {
+    // The float tests settle most stops, within the limits and outside them: the only exact numbers are those of the check of v_max.
+    assert_eq!(steps(1.0, 1.0, 5.0, 10.0, 1.0), 12);
+    assert_eq!(steps(6.0, 0.0, 5.0, 10.0, 1.0), 12);
+    // One stop for each exact comparison: the speed is just within the limit once the acceleration is gone, the stop lasts
+    // 7000 s (its phases are compared too), it is too slow for the float tests, and scurve's just below 7000 s.
+    assert_eq!(steps(4.5, 1.0, 5.0, 10.0, 1.0), 279);
+    assert_eq!(steps(6.0, 0.0, 6.0, 1e-3, 1e-6), 22181);
+    assert_eq!(steps(1e-250, 0.0, 5.0, 10.0, 1.0), 23449);
+    assert_eq!(steps(6.0, 0.0, 5.0, 1e-3, 1e-6), 1581);
+}
+
+#[test]
+fn counts_the_checks_of_the_limits() {
+    // A limit that is refused at once: v_max, then the jerk limit.
+    assert_eq!(steps(1.0, 1.0, 1e9, 10.0, 1.0), 12);
+    assert_eq!(steps(1.0, 1.0, 5.0, 10.0, 1e-7), 83);
+    // An acceleration past its limit: too far, so that the stop is refused, and by at most 10⁻¹² of it, so that the limit is raised to it.
+    assert_eq!(steps(6.0, 20.0, 5.0, 10.0, 1.0), 117);
+    assert_eq!(steps(6.0, 10.000000000001, 5.0, 10.0, 1.0), 422);
+}
+
 fn probes(v: f64, a: f64) -> u64 {
     let state = State { p: 0.0, v, a };
     let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0 };
     let mut tried = 0;
-    assert!(stop_counted(&state, &limits, &mut tried).is_ok());
+    assert!(stop_counted(&state, &limits, &mut tried, &mut 0).is_ok());
     let mut lost = 0;
-    assert!(uncounted(&state, &limits, &mut lost).is_ok());
+    assert!(uncounted(&state, &limits, &mut lost, &mut 0).is_ok());
     assert!(lost == 0);
+    let mut few = 0;
+    let mut steps = 0;
+    assert!(undercounted(&state, &limits, &mut few, &mut steps).is_ok());
+    assert!(few == if tried > 2 { 2 } else { tried } && steps == few);
     tried
 }
 
@@ -117,4 +183,59 @@ fn counts_its_searches() {
     assert!(probes(-8.0, 4.0) == 3);
     assert!(probes(6.0, 1.0) == 4);
     assert!(probes(600.0, 1.0) == 6);
+    // And all their steps, nearly all on the numbers of ramps: a step that is lost there changes these.
+    assert_eq!(steps(-8.0, 4.0, 5.0, 10.0, 1.0), 327);
+    assert_eq!(steps(6.0, 1.0, 5.0, 10.0, 1.0), 402);
+    assert_eq!(steps(600.0, 1.0, 5.0, 10.0, 1.0), 393);
+}
+
+// What a cycle reports: the words tried, the length of its longest number, and the steps.
+fn cycle(tr: &Trajectory, count: u64, cycle: u64) -> (u64, u64, u64) {
+    let answer = sample_cycle_counted(tr, count, f64::from_bits(cycle));
+    assert!(answer.0.is_ok());
+    (answer.1, answer.2, answer.3)
+}
+
+fn ending(tr: &Trajectory, cycle: f64) -> (bool, u64) {
+    let mut work = 0;
+    let done = ended_counted(tr, 1, cycle, &mut work);
+    (done, work)
+}
+
+#[test]
+fn counts_the_steps_of_a_cycle() {
+    // Two trajectories of tests/check_cycle_cost.py, forged-195 and forged-11: words that no plan made, where the enclosures cannot
+    // tell and the exact numbers decide. A step that is lost, or counted twice, in any operation of ramps::fixed changes them.
+    let short = Trajectory {
+        row: 0, flip: 1, p0: 4759656902496834423, v0: 8954778549241824639, a0: 4560566894237294160, pf: 13771918542375827059, vf: 4590197688469738977,
+        af: 4468239738569465610, j: 4481242583728337382, lim: 4613879939370552211, w0: 13973467134400536026, w1: 4756270751851682717, w2: 13694503909371623066, w3: 4482887011088544180, w4: 0,
+    };
+    assert_eq!(cycle(&short, 194, 4619754810210138294), (12, 20, 823));
+    let long = Trajectory {
+        row: 4, flip: 1, p0: 1303618828767317297, v0: 13862158779539542905, a0: 13841873034743351158, pf: 4692120600228031986, vf: 14712514733126049086,
+        af: 13839576613284877342, j: 4119696971787331, lim: 4694628020956644657, w0: 4591130637075103183, w1: 4073151684295957, w2: 13850754123479498362, w3: 4428178093282223186, w4: 13662842045548000139,
+    };
+    assert_eq!(cycle(&long, 288, 4601779798088959716), (12, 40, 6461));
+    // A third of a second, and then 1e-40 s more, which the enclosures cannot see: `ended` needs the exact sum. Where they can
+    // tell, it is the seven phases.
+    let third = 1.0 / 3.0;
+    let tail = Trajectory {
+        row: 1, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: (0.1f64).to_bits(), lim: 0,
+        w0: (third as f64).to_bits(), w1: (1e-40f64).to_bits(), w2: 0, w3: 0, w4: 0,
+    };
+    assert_eq!(ending(&tail, third), (false, 96));
+    assert_eq!(ending(&tail, 1.0), (true, 7));
+}
+
+#[test]
+fn counts_a_comparison_of_two_signs() {
+    // Is 1 at most -1? A positive number is at most a negative one only if both are 0, so its limbs are looked at. In the cycles
+    // above that comparison only meets zeros, which have none.
+    let mut one = blank();
+    let mut other = blank();
+    set_decode(&mut one, (1.0f64).to_bits(), &mut 0);
+    set_decode(&mut other, (-1.0f64).to_bits(), &mut 0);
+    let mut work = 0;
+    assert!(!at_most(&one, &other, &mut work));
+    assert_eq!(work, 2);
 }

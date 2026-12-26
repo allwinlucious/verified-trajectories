@@ -87,7 +87,8 @@ model, with `within` as a comparison over the rationals. The code is in the stri
 all but two of these clauses; those two are in [`proofs/One.antt`](proofs/One.antt). The clauses say which bits come back from
 this version, and nothing about motions. A program that answers with a jerk of -0.0 for a move from 0 to 0 met all the
 older clauses (`signed_zero` in [`tests/attacks/scurve`](../../tests/attacks/scurve/src/attack.rt)); `exact` refuses it.
-The recursions of `src/exact.rt` have no proved bound beyond their termination measure.
+The recursions of `src/exact.rt` count their steps in the parameter `work`: `run_case_counted` takes at most 140,356, and
+at most 70,178 without a requested duration (`quickest`), proved ([what a step is](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)).
 
 ## Verification
 

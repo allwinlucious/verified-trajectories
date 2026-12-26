@@ -2,14 +2,17 @@
 
 // Checks an input, routes it to a proved solver, and keeps what the solver answered.
 
-use ramps::input::{finite, limit, within};
-use ramps::nat::{D, at_most, constant, decode, lead, minus, plus, sub, times};
+use ramps::input::{finite, limit, limit_counted, within, within_counted};
+use ramps::nat::{
+    D, at_most, at_most_counted, constant, constant_counted, decode, decode_counted, lead, minus, minus_counted, plus, sub, times, times_counted,
+};
 
 use crate::extended::{extended, frozen, opened};
 use crate::input::{Control, Error, Input};
 use crate::raise::{goes, raised, roomy, starts};
 use crate::sample::{Trajectory, probe};
 
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probes };
 
 ghost { from Rattle.motion.specs.Raise use Planned, Safe };
@@ -29,16 +32,18 @@ pub fn zero(x: u64) -> bool
 
 // |x| ≤ a (1 + 10⁻¹²), compared exactly.
 #[total]
-fn tolerated(x: u64, a: u64) -> bool
+fn tolerated(x: u64, a: u64, work: &mut u64) -> bool
     ensures { result ≡ true → specs.Tolerated x a }
     ensures back { result ≡ false → ¬ (specs.Tolerated x a) }
+    ensures steps { work.new ≤ work.old + 677 }
+    ensures grows { work.old ≤ work.new }
 {
-    let scaled = times(&decode(x), &constant(1000000000000, 0));
-    let bound = times(&decode(a), &constant(1000000000001, 0));
-    if !at_most(&scaled, &bound) {
+    let scaled = times_counted(&decode_counted(x, work), &constant_counted(1000000000000, 0, work), work);
+    let bound = times_counted(&decode_counted(a, work), &constant_counted(1000000000001, 0, work), work);
+    if !at_most_counted(&scaled, &bound, work) {
         return false;
     }
-    at_most(&minus(bound), &scaled)
+    at_most_counted(&minus_counted(bound, work), &scaled, work)
 }
 
 // Whether the state x is in [-a, a] or past it by at most 10⁻¹² of a.
@@ -47,7 +52,8 @@ pub fn near(x: u64, a: u64) -> bool
     ensures { result ≡ true → specs.Near x a }
     ensures back { result ≡ false → ¬ (specs.Near x a) }
 {
-    if within(x, a) { true } else { tolerated(x, a) }
+    let mut work = 0;
+    if within(x, a) { true } else { tolerated(x, a, &mut work) }
 }
 
 // The limit a, raised to |x| when the state x is past it by at most 10⁻¹² of it.
@@ -55,9 +61,20 @@ pub fn near(x: u64, a: u64) -> bool
 pub fn relaxed(x: u64, a: u64) -> u64
     ensures { specs.Relaxed x a result }
 {
-    if within(x, a) {
+    let mut work = 0;
+    relaxed_counted(x, a, &mut work)
+}
+
+// The same, and adds the steps of its exact numbers to `work`.
+#[total]
+fn relaxed_counted(x: u64, a: u64, work: &mut u64) -> u64
+    ensures { specs.Relaxed x a result }
+    ensures steps { work.new ≤ work.old + 831 }
+    ensures grows { work.old ≤ work.new }
+{
+    if within_counted(x, a, work) {
         a
-    } else if tolerated(x, a) {
+    } else if tolerated(x, a, work) {
         x % 9223372036854775808
     } else {
         a
@@ -162,16 +179,21 @@ fn velocity_jerk<level l>(input: &Input) -> Result<Trajectory, Error>
     ensures row { specs.VelocityJerk input.now result }
 {
     let mut tried = 0;
-    velocity_jerk_counted(input, &mut tried)
+    let mut work = 0;
+    velocity_jerk_counted(input, &mut tried, &mut work)
 }
 
-// The same, and adds to `tried` how many words its searches tried.
+// The same, and adds to `tried` how many words its searches tried and to `work` the steps of its exact numbers.
 #[total]
-pub(crate) fn velocity_jerk_counted<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory, Error>
+pub(crate) fn velocity_jerk_counted<level l>(input: &Input, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires { tried.old ≤ 1000 }
     ensures row { specs.VelocityJerk input.now result }
     ensures steps { tried.new ≤ tried.old + 837 }
+    ensures work { work.new ≤ work.old + 4243062 }
+    ensures single { specs.Zero (to_bits input.now.target.a) → (tried.new ≤ tried.old + 279) × (work.new ≤ work.old + 1396872) }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
 {
     let p0 = input.current.p.to_bits();
     let v0 = input.current.v.to_bits();
@@ -180,11 +202,11 @@ pub(crate) fn velocity_jerk_counted<level l>(input: &Input, tried: &mut u64) -> 
     let af = input.target.a.to_bits();
     let a = input.limits.a_max.to_bits();
     let j = input.limits.j_max.to_bits();
-    if !finite(p0) || !limit(a) || !within(af, a) {
+    if !finite(p0) || !limit_counted(a, work) || !within_counted(af, a, work) {
         return Err(Error::InvalidInput);
     }
-    let cap = relaxed(a0, a);
-    match velocity_state::check::fastest_counted(v0, a0, vf, af, cap, j, tried) {
+    let cap = relaxed_counted(a0, a, work);
+    match velocity_state::check::fastest_counted(v0, a0, vf, af, cap, j, tried, work) {
         Ok(q) => {
             let flip: u32 = if q.3 { 1 } else { 0 };
             Ok(Trajectory {
@@ -287,17 +309,31 @@ fn moves(m: u64, down: bool, pf: u64, p0: u64) -> bool
 
 // Velocity control under a jerk limit, from rest in acceleration to rest in acceleration.
 #[total]
-pub(crate) fn velocity_swept<level l>(input: &Input) -> Result<Trajectory, Error>
+fn velocity_swept<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires { specs.Unaccelerated input.now }
     ensures row { specs.VelocitySwept input.now result }
     ensures exact { result ≡ specs.swept input.now }
 {
+    let mut work = 0;
+    velocity_swept_counted(input, &mut work)
+}
+
+// The same, and adds to `work` how many steps the exact numbers of the solver took.
+#[total]
+pub(crate) fn velocity_swept_counted<level l>(input: &Input, work: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { specs.Unaccelerated input.now }
+    ensures row { specs.VelocitySwept input.now result }
+    ensures exact { result ≡ specs.swept input.now }
+    ensures steps { work.new ≤ work.old + 70178 }
+    ensures grows { work.old ≤ work.new }
+{
     let p0 = input.current.p.to_bits();
     if !finite(p0) {
         return Err(Error::InvalidInput);
     }
-    match scurve::motion::run_case(input.current.v, input.target.v, input.limits.a_max, input.limits.j_max, 0.0) {
+    match scurve::motion::run_case_counted(input.current.v, input.target.v, input.limits.a_max, input.limits.j_max, 0.0, work) {
         Ok(Some(q)) => {
             // The phases run at the jerk that the solver chose, not at the limit.
             let k = q.k.to_bits();

@@ -233,7 +233,7 @@ OptimalResult v0 vf a j (Ok p) = Optimal v0 vf a j p.0
 OptimalResult v0 vf a j (Err e) = Refused v0 vf a j e
 ```
 
-[rattle/scurve/src/motion.rt:172-172](../rattle/scurve/src/motion.rt#L172-L172)
+[rattle/scurve/src/motion.rt:191-191](../rattle/scurve/src/motion.rt#L191-L191)
 
 ```rt
     ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
@@ -502,7 +502,7 @@ abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile →
 Fastest v0 a0 vf af a j p = FastestAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j p
 ```
 
-[rattle/velocity_state/src/check.rt:258-262](../rattle/velocity_state/src/check.rt#L258-L262)
+[rattle/velocity_state/src/check.rt:303-307](../rattle/velocity_state/src/check.rt#L303-L307)
 
 ```rt
 #[total]
@@ -751,7 +751,7 @@ abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 Fastest d v0 vf a j p = FastestAt (scale 0 d) (value d) v0 vf a j p
 ```
 
-[rattle/position_state/src/check.rt:139-143](../rattle/position_state/src/check.rt#L139-L143)
+[rattle/position_state/src/check.rt:141-145](../rattle/position_state/src/check.rt#L141-L145)
 
 ```rt
 #[total]

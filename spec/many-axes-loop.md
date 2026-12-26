@@ -71,12 +71,14 @@ therefore read and have to be in range.
   the slowest joint takes longer for all others, and the first purpose of this one is to take speed out. A stop along the path is another function,
   which is not there.
 - From a state within the limits every sample keeps `|a| ≤ a_max` and `|v| ≤ v_max` of that joint exactly, whatever the inputs are, until the release.
-- If one joint cannot stop, no joint gets a stop: the call has the error of that joint, with its place (if several cannot, the contract
-  lets any of them be named, and the program names the first), and the controller **goes on as before**. The causes are the ones of
+- If one joint cannot stop, no joint gets a stop: the call has the error of that joint, with its place, the **first** one if several cannot, and the controller **goes on as before**. The causes are the ones of
   one joint: limits out of range, an acceleration past `a_max`, a stop of more than `7000 s`, and with infinite or zero limits `NoMotion`, `Unbounded` and `LimitRange`
   ([library-and-online-loop.md](library-and-online-loop.md)). The caller has to look at the answer, and can
   call again with other limits.
 - Before the first command, or with another number of limits than joints, it is `InvalidInput` without a joint.
+- **One stop for each controller and each list of limits**, bit for bit: the contract admits one new controller and one answer (the clause `only`, 2026-12-25).
+  For that the contract now says that the joint named is the first; before, any joint that could not stop would do
+  ([`last_refused`](../tests/attacks/last_joint/src/wrong.rt)). The program named the first already, and none of its answers changed.
 
 **Calls on one controller must not overlap.** A call reads the whole controller, computes, and writes it back. If a stop ran in another thread in between, `update` would
 write the old motion over it and the stop would be lost, although it had answered that all is well. So a caller that wants a stop from another thread has two ways:

@@ -488,7 +488,17 @@ a single motion that lasts `n` cycles; the loop is compared with a model.
   ([which ones](install.md#inputs-and-results)). Velocity control has no speed limit.
 - **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](verified-code.md#how-close-to-the-target)
   follows the size of the motion. It can exceed a very small distance if the joint is moving at the start or the end.
-- **No running time is proved.** On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
+- **No running time is proved, only a number of steps, and not for every call.** A step is one pass of a loop over 64-bit words, or one operation on an exact number
+  ([definition](../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)):
+
+  | Call | Proved limit |
+  |---|---|
+  | `stop`, and `protective_stop` of one joint, which calls it once | 3,186,081 steps; with an infinite or a zero acceleration limit, or a zero jerk limit none, only at most 837 words tried |
+  | `update` of one joint, in a cycle that follows its motion | 1,168,340 steps, or 2,625,235 for a motion with a minimum duration or in whole cycles |
+  | the same two for several joints | none yet |
+  | `plan`, `plan_axes`, `plan_joints`, `replan`, and an `update` that plans | none |
+
+  The limits hold for every input and are far above what occurs: the tests saw at most 23,449 steps in a stop and 22,580 in the sample of a cycle, of a motion with arbitrary words; a cycle that follows a planned motion took at most 4,800. On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
   and `sample` 0.5 to 0.9 µs ([measurements](benchmark.md#the-librarys-sample-before-and-after)).
 
 ## What no proof covers

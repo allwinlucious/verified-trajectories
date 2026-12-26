@@ -4,7 +4,7 @@
 // control loop whose cycle time changes can add up the time on a motion without an error. Nothing here calls the allocator.
 // See "The cycle time can change" in spec/loop-durations.md.
 
-use ramps::fixed::{F, at_most, blank, limbs, set_constant, set_decode, set_plus, set_times};
+use ramps::fixed::{F, at_most, blank, set_constant, set_decode, set_plus, set_times};
 
 use crate::cycles::decided;
 use crate::input::{Error, State};
@@ -27,27 +27,34 @@ pub fn ticks(cycle: f64) -> Option<u128>
 
 /// The time of n ticks, written into `out`. `s0` and `s1` are scratch space.
 #[total]
-pub fn instant(out: &mut F, ticks: u128, s0: &mut F, s1: &mut F)
+pub fn instant(out: &mut F, ticks: u128, s0: &mut F, s1: &mut F, work: &mut u64)
     ensures { out.new.0 ≡ specs.tick ticks }
     ensures size { out.new.1 ≤ 1074 }
     ensures reach { (out.new.2 ≤ 17) × (out.new.3 ≤ 18) }
+    ensures steps { work.new ≤ work.old + 40 }
+    ensures least { specs.counted work.old 3 ≤ work.new }
 {
-    set_constant(s0, (ticks >> 64) as u64, 8);
-    set_constant(s1, (ticks % 18446744073709551616) as u64, 72);
-    set_plus(out, s0, s1);
+    set_constant(s0, (ticks >> 64) as u64, 8, work);
+    set_constant(s1, (ticks % 18446744073709551616) as u64, 72, work);
+    set_plus(out, s0, s1, work);
 }
 
 #[total]
-fn read(tr: &Trajectory, ticks: u128) -> (Result<State, Error>, u64, u64)
+fn read(tr: &Trajectory, ticks: u128, work: &mut u64) -> (Result<State, Error>, u64, u64)
     ensures { specs.SampledTick tr.now ticks result.0 }
     ensures most { result.1 ≤ 600 }
     ensures limbs { result.2 ≤ 259 }
+    ensures steps { work.new ≤ work.old + 1102419 }
+    ensures least { specs.counted work.old result.1 ≤ work.new }
+    ensures passes { (out : _) → result.0 ≡ Ok out → specs.counted work.old (result.1 + 7) ≤ work.new }
 {
     if !wellformed(tr) {
         return (Err(Error::InvalidInput), 0, 0);
     }
     let quick = crate::near::state_tick(tr, ticks);
     let before = quick.1;
+    // A step for each word tried, and one for each phase that the walk of the enclosures may pass.
+    *work = work.saturating_add(before + 7);
     if let Some(state) = quick.0 {
         return (Ok(state), before, 0);
     }
@@ -55,45 +62,52 @@ fn read(tr: &Trajectory, ticks: u128) -> (Result<State, Error>, u64, u64)
     let mut s1 = blank();
     let mut s2 = blank();
     let mut j = blank();
-    set_constant(&mut s0, 0, 0);
-    set_decode(&mut j, tr.j);
-    if at_most(&j, &s0) {
+    set_constant(&mut s0, 0, 0, work);
+    set_decode(&mut j, tr.j, work);
+    if at_most(&j, &s0, work) {
         return (Err(Error::InvalidInput), before, 0);
     }
     let mut time = blank();
-    instant(&mut time, ticks, &mut s0, &mut s1);
-    decided(tr, &j, &time, before, &mut s0, &mut s1, &mut s2)
+    instant(&mut time, ticks, &mut s0, &mut s1, work);
+    decided(tr, &j, &time, before, &mut s0, &mut s1, &mut s2, work)
 }
 
 /// The state at the time of n ticks, each value rounded toward zero. It refuses words that are not a trajectory. The second result is
 /// the number of words that its searches tried, the third the length in limbs of the longest of the three exact numbers of the
-/// state, 0 where the enclosures answered: as for `sample_cycle_counted`.
+/// state, 0 where the enclosures answered, and the fourth the steps, at most 1,110,000: as for `sample_cycle_counted`.
 #[total]
-pub fn sample_tick(tr: &Trajectory, ticks: u128) -> (Result<State, Error>, u64, u64)
+pub fn sample_tick(tr: &Trajectory, ticks: u128) -> (Result<State, Error>, u64, u64, u64)
     ensures exact { specs.SampledTick tr.now ticks result.0 }
     ensures bounds { specs.TickBounds tr.now ticks result.0 }
     ensures arrives { specs.TickArrives tr.now ticks result.0 }
     ensures only { (r : _) → specs.SampledTick tr.now ticks r → r ≡ result.0 }
     ensures most { result.1 ≤ 600 }
     ensures limbs { result.2 ≤ 259 }
+    ensures steps { result.3 ≤ 1110000 }
+    ensures least { result.1 ≤ result.3 }
+    ensures passes { (out : _) → result.0 ≡ Ok out → result.1 + 7 ≤ result.3 }
 {
-    read(tr, ticks)
+    let mut work = 0;
+    let (state, tried, longest) = read(tr, ticks, &mut work);
+    (state, tried, longest, work)
 }
 
 /// Whether the motion has ended by the time of n ticks, compared exactly.
 #[total]
-pub fn ended_tick(tr: &Trajectory, ticks: u128) -> bool
+pub fn ended_tick(tr: &Trajectory, ticks: u128, work: &mut u64) -> bool
     ensures { result ≡ true → specs.EndedTick tr.now ticks }
     ensures back { result ≡ false → specs.UnderwayTick tr.now ticks }
+    ensures steps { work.new ≤ work.old + 28193 }
+    ensures least { specs.counted work.old 6 ≤ work.new }
 {
     let mut total = blank();
-    summed(&mut total, tr);
+    summed(&mut total, tr, work);
     let mut j = blank();
     let mut time = blank();
     let mut left = blank();
     let mut s0 = blank();
-    set_decode(&mut j, tr.j);
-    instant(&mut time, ticks, &mut left, &mut s0);
-    set_times(&mut left, &j, &time);
-    at_most(&total, &left)
+    set_decode(&mut j, tr.j, work);
+    instant(&mut time, ticks, &mut left, &mut s0, work);
+    set_times(&mut left, &j, &time, work);
+    at_most(&total, &left, work)
 }
