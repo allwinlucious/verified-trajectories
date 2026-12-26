@@ -50,7 +50,7 @@ pub enum Answer<M> {
     Moving(M),
 }
 
-/// The phases of position_state and the limit on the rate that they are for.
+/// The phases of velocity_state and the limit on the rate that they are for.
 pub type Phases = ((u64, u64, u64, bool), u64);
 /// The direction, the row p z h k c of position_jerk_general, and the limits of speed and acceleration that it is for.
 pub type Row = (bool, (u64, u64, u64, u64, u64), u64, u64);
@@ -169,16 +169,10 @@ pub fn rate_kind(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64) -> Kind
     if in_range(b, c, m, s) { Kind::Moves } else { Kind::Outside }
 }
 
-#[total]
-fn rounded_difference(x: u64, y: u64) -> u64 {
-    let (x, y) = (f64::from_bits(x), f64::from_bits(y));
-    if x.is_finite() && y.is_finite() { (x - y).to_bits() } else { 0 }
-}
-
 pub const ONE: u64 = 4607182418800017408;
 
 // The time in which x goes from x0 to x1 at the rate b, or nothing if that is more than 7000 s. It is the fastest way with
-// the rate |b| at most, which position_state finds: its first and last phase take no time.
+// the rate |b| at most, which velocity_state finds: its first and last phase take no time.
 #[total]
 fn steady<level l>(x0: u64, x1: u64, b: u64, tried: &mut u64) -> Option<u64>
     where l >= 1, logic l
@@ -188,8 +182,10 @@ fn steady<level l>(x0: u64, x1: u64, b: u64, tried: &mut u64) -> Option<u64>
     ensures steps { tried.new ≤ tried.old + 837 }
 {
     let d = difference(&decode(x1), &decode(x0));
+    // The steps of the exact numbers are not reported here.
+    let mut work = 0;
     let size = b % 9223372036854775808;
-    match position_state::check::between_counted(&d, x0, x1, rounded_difference(x1, x0), b, b, size, ONE, tried) {
+    match velocity_state::check::between_counted(&d, x0, x1, b, b, size, ONE, tried, &mut work) {
         Ok(p) => Some(p.1),
         Err(_) => None,
     }
@@ -226,13 +222,15 @@ fn swept<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64, tried: &mut 
 {
     let stood = stand(m);
     let d = difference(&decode(x1), &decode(x0));
-    match position_state::check::between_counted(&d, x0, x1, rounded_difference(x1, x0), b, c, stood, s, tried) {
+    // The steps of the exact numbers are not reported here.
+    let mut work = 0;
+    match velocity_state::check::between_counted(&d, x0, x1, b, c, stood, s, tried, &mut work) {
         Ok(p) => {
             let time = plus(&plus(&decode(p.0), &decode(p.1)), &decode(p.2));
             if ample(b, c, m, stood, s, &longer(&time, &constant(1, 0))) { Ok(Answer::Moving((p, stood))) } else { Err(Error::LimitRange) }
         }
-        Err(position_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
-        Err(position_state::check::Error::TrajectoryDuration) => {
+        Err(velocity_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(velocity_state::check::Error::TrajectoryDuration) => {
             if ample(b, c, m, stood, s, &constant(7000, 0)) { Err(Error::TrajectoryDuration) } else { Err(Error::LimitRange) }
         }
     }

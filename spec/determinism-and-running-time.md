@@ -141,7 +141,7 @@ a lemma that the contract admits one. The other rows are read by hand from the c
 | `multi_axis::solve`: `together`, `straight` | `exact`: `result ≡ specs.…`, with each search as the one word that it can find | yes, **proved** (2026-12-24). Before, a joint that is not the slowest could start harder, and the sign of a zero time was open ([`signed_zero`](../tests/attacks/multi_axis/src/wrong.rt)) |
 | `brake::motion::stop` | `exact`: `result ≡ specs.answered …` | yes, **proved** (2026-12-24), its float code in the Rust dialect included. Before, the times could trade a rounding, and the sign of a zero hold was open ([`signed_zero`](../tests/attacks/brake/src/wrong.rt)) |
 | `position_jerk_general`: `fastest`, `fastest_between` | `found`: the result is `specs.solve` of the inputs, a function of AnTT, with no contract on `guess.rt` | yes, already a theorem |
-| `velocity_state::check::fastest`; `position_state::check::fastest` and `between` | `exact`, `pinned` | yes by [the attacks](../tests/attacks/README.md): "one result per input is admitted, and no other" |
+| `velocity_state::check::fastest` and `between`, which is also position control without a jerk limit | `exact`, `pinned` | yes by [the attacks](../tests/attacks/README.md): "one result per input is admitted, and no other" |
 | `position_jerk_state::check::fastest` | `arrives`, `rounded` | one result per input and sign (`tests/attacks/position_jerk_state/proofs/Only.antt`); a move that is exactly the direct ramp can be written with either sign |
 | `sample`, `duration`, `sample_cycle` | `Sampled`, `Lasts`, `SampledCycle`: words of the exact state rounded toward zero | yes, **proved** (2026-12-25): the clause `only` of each says that every result the contract admits is the one returned (`rattle/motion/proofs/Single.antt`) |
 | the same of `joint_modes`, for a joint's own motion and for the one that it takes in a group | `Sampled`, `Lasts`, `SampledCycle` | yes, **proved** in [an attack package](../tests/attacks/joint_modes/proofs/Samples.antt) (2026-12-25). Before, a time out of range could get another error for a motion in a group ([`late`](../tests/attacks/group_motion/src/lib.rt)) |
@@ -156,7 +156,7 @@ a lemma that the contract admits one. The other rows are read by hand from the c
 | `stop`, `protective_stop`, for one joint | `Stops`, `Stopped`, and the clause `only` of each | yes, **proved** (2026-12-25), for `motion`'s `stop` for every state and all limits, and for the library's where that one does not refuse the state: [below](#stops). From an acceleration past the limit: open, as `plan` from outside |
 | `several::protective_stop` | `Stopped` of `joint_loop`, and the clause `only` | yes, **proved** (2026-12-25), for every controller and all limits from which no joint is outside its own (`Straight` of `joint_loop`), refusals included: [below](#stops). With a joint outside: open, as for one joint |
 | `plan`, `plan_axes`, `update` when it plans | built from the rows above | no better than their rows: not read row by row. `plan` keeps an end allowance from rest to rest (`RestKeeps`) |
-| the search of `ramps` (`Bracket`) | the word returned separates "holds" from "does not hold" next to it | yes where `0 ≤ y`, for the bracket `(0, top)` from which `solve` starts it, **proved** (`once` in [`rattle/ramps/lemmas/Once.antt`](../rattle/ramps/lemmas/Once.antt)). It holds at every call in `solve` (`y` is `j` or `j a`), but the contract of `search` does not require it |
+| the search of `ramps` (`Bracket`) | the word returned separates "holds" from "does not hold" next to it | yes where `0 ≤ y`, for the bracket `(0, top)` from which `solve_counted` starts it, **proved** (`once` in [`rattle/ramps/lemmas/Once.antt`](../rattle/ramps/lemmas/Once.antt)). It holds at every call in `solve_counted` (`y` is `j` or `j a`), but the contract of `search` does not require it |
 
 ### Stops
 
@@ -171,7 +171,7 @@ that answer wherever it is not `InvalidInput`. From an acceleration past the lim
 | not within the limits, no jerk limit | velocity | velocity's contract, which `Planned` carries, names the acceleration (`a_star`) and the time (`fast_time`), and `Holds` every other field. An answer, a refusal for the input and one for the duration exclude each other |
 | not within the limits, a jerk limit, an acceleration of 0 (or -0.0) | position, between two velocities | `Takes` in `Stops` names the trajectory: position's `joined` for this state and these limits. Before, the row of velocity_state met the clause too ([`ramp`](../tests/attacks/stop/src/other.rt)) |
 | not within the limits, a jerk limit, another acceleration | velocity_state | its contract allows a second answer only next to a jump of the least time, and such a jump needs an acceleration at both ends. A stop ends without one |
-| an infinite or a zero limit, other than an infinite jerk limit alone | [`rattle/unlimited`](../rattle/unlimited/NOTES.md) | the contract gives an input one kind, and a kind one answer to a target acceleration of 0 ([`velocity-rest`](../rattle/unlimited/lemmas/Rest.antt)): the search is that of `position_state`, with the same argument about jumps |
+| an infinite or a zero limit, other than an infinite jerk limit alone | [`rattle/unlimited`](../rattle/unlimited/NOTES.md) | the contract gives an input one kind, and a kind one answer to a target acceleration of 0 ([`velocity-rest`](../rattle/unlimited/lemmas/Rest.antt)): the search is that of `velocity_state` over a displacement, with the same argument about jumps |
 
 **The solver is part of the contract of a stop, not of `plan`.** `Planned` lists every row that may answer, and for a state without
 acceleration two solvers can. `stop` therefore chooses the solver itself, by the rule that `plan` uses, and its contract says which
@@ -189,7 +189,7 @@ outside, its stop is the one of the crate `outside`, whose contract leaves the r
 Three different things, by kind of code. In the first two no body has to change.
 
 1. **A search gets a contract with one answer, so that its guess does not matter.** For the search of `ramps`
-   this is done, for the bracket `(0, top)` that `solve` uses: the lemma `once` in [`Once.antt`](../rattle/ramps/lemmas/Once.antt),
+   this is done, for the bracket `(0, top)` that `solve_counted` uses: the lemma `once` in [`Once.antt`](../rattle/ramps/lemmas/Once.antt),
    from the growth of `value`. Nothing about `guess.rt` or `pick` is modelled; the guess stays a hint with free bits. The same is
    to be done for the other searches whose test is monotonic. `position_jerk_general` shows the end state: its result is `specs.solve`, and its guesses have no
    contract.
@@ -316,7 +316,7 @@ it is reading, and the theorem does not replace it. The same holds for the first
 steps in it would remove it, and Rattle's has none.
 
 Since 2026-12-25 `ramps::motion::search` is itself the counted function, with the clauses `count`, `most` and `probes`. So the 93 is
-a theorem about the shipped search of `velocity_state`, `position_state` and `ramps`, and no longer rests on two texts being the same.
+a theorem about the shipped search of `velocity_state` and `ramps`, and no longer rests on two texts being the same.
 The gap of the paragraph above stays.
 
 **The probes of a stop: at most 279, proved, and 837 with an infinite or a zero acceleration limit, or a zero jerk limit.** `stop_counted` in [`rattle/motion/src/stop.rt`](../rattle/motion/src/stop.rt) returns
@@ -326,7 +326,7 @@ the same stop and adds the probes of its searches to a counter, and `stop` is th
 - `steps`: otherwise it grows by at most 279. That is one solve, of three searches of at most 93 probes. Only a stop from an acceleration that is
   not 0, under a jerk limit, outside the limits, runs any search.
   With an infinite or a zero acceleration limit, or a zero jerk limit, it is one call of [`rattle/unlimited`](../rattle/unlimited/src/plan.rt), whose search is
-  that of `position_state`: **there the counter grows by at most 837** (`steps`), and the 279 (`single`) is for the other limits (`Ordinary` in
+  that of `velocity_state` over a displacement: **there the counter grows by at most 837** (`steps`), and the 279 (`single`) is for the other limits (`Ordinary` in
   [`specs/Stop.antt`](../rattle/motion/specs/Stop.antt)).
 
 A change of speed in general can take three solves, at most 837 probes: next to a jump of the least time `velocity_state` looks at a second answer.
@@ -351,7 +351,7 @@ program reports. The library does not call `fastest_directional` yet, so no limi
 
 What this does and does not say. The number that one search returns is tied to the probe rule by `count`. Since the clause `tries`, under those other limits an answer that needed a
 search comes with a counter that grew by 2 or more, so a body that adds nothing is refused ([`uncounted`](../tests/attacks/stop/src/other.rt)).
-**That every search adds its whole number to the counter is read from the bodies** (`solve_counted` in `ramps`, `fastest_counted` in `velocity_state`, `between_counted` in `position_state`, `velocity_counted` in `unlimited`):
+**That every search adds its whole number to the counter is read from the bodies** (`solve_counted` in `ramps`, `fastest_counted` and `between_counted` in `velocity_state`, `velocity_counted` in `unlimited`):
 `steps` is an upper bound, and a body that adds 2 where 6 words were tried meets every clause
 ([`undercounted`](../tests/attacks/stop/src/other.rt)). Tests guard it: with the limits 5, 10
 and 1 the stops from `v = -8, a = 4`, from `6, 1` and from `600, 1`, one for each place where `ramps` adds, count 3, 4 and 6 probes, and exactly 327, 402 and 393 steps. `protective_stop` calls `stop` once and states no number.
@@ -378,7 +378,8 @@ The counter is a parameter `work`, and no answer depends on it.
 | `steps` and `least` of the operations of `ramps` | at most a formula in the lengths of the operands, such as `4 a b + 6 (a + b) + 1` for a product on the heap; at least 1 |
 | `work` of `ramps::motion::search`, `solve_counted` | at most `7396 n + 1` for `n` words tried, and 1,382,340 in a solve, for numbers of the lengths that a change of speed has |
 | `work` of `velocity_state::check::fastest_counted` | at most **4,241,982**: the checks of the input, up to three solves and the checks next to a jump of the least time |
-| `single` of the same | at most 279 words and **1,395,792** steps if the target has no acceleration: one solve |
+| `single` of `velocity_state::check::fastest_counted` | at most 279 words and **1,395,792** steps if the target has no acceleration: one solve |
+| `work` of `velocity_state::check::between_counted` | at most **4,241,172** for an exact change of at most 18 limbs, as the difference of two binary64 numbers has; nothing is stated for a longer one |
 | `work` and `single` of `velocity_state::check::fastest_directional_counted` | at most **4,527,183**; at most 342 words and 1,490,859 steps if the target has no acceleration |
 | `searchless` of `motion::stop::stop_counted` | at most 1,857,203 in a stop without a search: 95 to check the speed limit, `brake`'s 1,788,924, 190 to see that no limit is infinite or zero, and `position`'s 67,994 |
 | `work` of the same | at most **3,186,081** in any stop under such limits: in place of `position`'s, 1,080 to check the acceleration limit and the state against it, and `velocity_state`'s 1,395,792, since only one of the two runs |
@@ -392,8 +393,9 @@ every state without acceleration, and without a jerk limit. For these the clause
 does not move. The other stops, from an acceleration under a jerk limit outside the limits, also run up to 279 probes on the numbers of `ramps`, and the
 3,186,081 is for them. A stop of several joints is one stop for each: no clause gives their sum.
 
-**Not limited: the steps of a stop with an infinite or a zero acceleration limit, or a zero jerk limit.** `rattle/unlimited` and `position_state` count the words that their search tries, and
-the stop adds one step for each, but the work of their exact numbers is not counted. So the clauses `single`, `work`, `searchless`, `counted` and `tries` ask for `Ordinary`
+**Not limited: the steps of a stop with an infinite or a zero acceleration limit, or a zero jerk limit.** `rattle/unlimited` counts the words that its search tries, and
+the stop adds one step for each, but the work of its exact numbers is not counted. Its one call of `velocity_state` has a limit since 2026-12-26 (`work` of
+`between_counted`, at most 4,241,172 steps); `unlimited` does not pass that count on, and its own checks have none. So the clauses `single`, `work`, `searchless`, `counted` and `tries` ask for `Ordinary`
 limits. An infinite speed limit and an infinite jerk limit are among those.
 
 What is read from the code and not proved:
@@ -452,7 +454,7 @@ termination proof of the shipped code gives, the width of the bracket: `4.8·10^
 
 For straight-line code there is nothing to count: `velocity` has no loop and no recursion, so each of its
 operations runs at most once per call and its step count is the length of its text. `python tests/loops.py`
-lists none in it, in `controller` and in `position_state`, and one in `velocity_state`: `longest`, below.
+lists none in it and in `controller`, and one in `velocity_state`: `longest`, below.
 
 ### A following cycle
 

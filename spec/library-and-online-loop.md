@@ -35,7 +35,7 @@ binary64 number; otherwise the input goes to the next row that applies.
 | velocity | finite | `a0 = af = 0` | `position`, between two velocities |
 | velocity | finite | any | `velocity_state` |
 | position | `+∞` | `v0 = vf = af = 0`, and `pf = p0` or `\|pf − p0\| ≥ 2⁻⁷⁴` * | `position` |
-| position | `+∞` | any | `position_state` |
+| position | `+∞` | any | `velocity_state`, over the displacement |
 | position | finite | `v0 = a0 = vf = af = 0` * | `position_jerk` |
 | position | finite | `a0 = af = 0` * | `position_jerk_state` |
 | position | finite | any | `position_jerk_general` |
@@ -58,7 +58,7 @@ binary64 number; otherwise the input goes to the next row that applies.
   - The `position` row states that its profile takes the least time over the real motions, within `position`'s
     accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Between`). Without that, a profile of
     any duration up to `7000 s` was an answer.
-  - The `position` row leaves out moves between 0 and `2⁻⁷⁴` (`5.3e-23`). `position_state` answers them, whose time is within a relative `2⁻⁵²` of the
+  - The `position` row leaves out moves between 0 and `2⁻⁷⁴` (`5.3e-23`). `velocity_state` answers them, whose time is within a relative `2⁻⁵²` of the
     least one; `position` promises `8·2⁻⁵²`, and for `6.753187794523055e-182` under `a_max = 17.455372927162628` it misses by `1.43·2⁻⁵²`. Its answer to a request of its
     program (`run_case`) could also leave out all of such a move. Until 2026-12-24 `plan` asked `position` for them too, so it had to
     allow an end `2⁻⁶⁴` off the target for every move, and a wrong `plan` that did not begin a move of `2⁻⁶⁵` met the
@@ -103,21 +103,21 @@ binary64 number; otherwise the input goes to the next row that applies.
   |---|---|---|
   | `velocity` | `a_max` | `a`: see below; `v`: `2⁻⁵¹ |vf − v0| + 2⁻¹⁰⁷⁴ a_max` |
   | `position`, between two velocities | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: `2⁻⁴⁹ |vf − v0|` |
-  | `velocity_state` | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
+  | `velocity_state`, over the velocity change | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
   | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `12·2⁻⁵³ |pf − p0|`, and 0 for `pf = p0` |
-  | `position_state` | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
+  | `velocity_state`, over the displacement | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
   | `position_jerk` | `a_max (1 + 5·2⁻⁵³)`, `v_max (1 + 5·2⁻⁵³)` | `a`, `v`: 0; `p`: `8·2⁻⁵³ |pf − p0|` |
   | `position_jerk_state` | `A (1 + 2⁻⁵¹)`, `V (1 + 2⁻⁵¹)` | `a`: 0; `v`: `8·2⁻⁵² V + 10⁷·2⁻¹⁰⁷⁴ max(1, V)`; `p`: `8·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
   | `position_jerk_general` | `A`, `V (1 + 2⁻⁴³)` | `a`: 0; `v`: `2⁻⁴³ V`; `p`: `2⁻⁴³ V (T + 2⁻¹⁰²² / j_max)` |
 
   Four of these bounds are relative to a limit, so for a small move they alone would also permit a motion that never
   begins. The same rows are therefore bounded by the motion's own size as well. `s` is any number that `|a|`
-  (for `velocity_state`) or `|v|` (for the others) does not pass where two phases meet, nor at the target; `η = 2⁻¹⁰⁷⁴`.
+  (for `velocity_state` over the velocity change) or `|v|` (for the others) does not pass where two phases meet, nor at the target; `η = 2⁻¹⁰⁷⁴`.
 
   | Solver | at the end, next to the motion's own size |
   |---|---|
-  | `velocity_state` | `a`: `2·2⁻⁵² s + η j_max`; `v`: `8·2⁻⁵² s T + 8η (s + j_max (T + 1))` |
-  | `position_state` | `v`: `2·2⁻⁵² s + η a_max`; `p`: `8·2⁻⁵² s T + 8η (s + a_max (T + 1))` |
+  | `velocity_state`, over the velocity change | `a`: `2·2⁻⁵² s + η j_max`; `v`: `8·2⁻⁵² s T + 8η (s + j_max (T + 1))` |
+  | `velocity_state`, over the displacement | `v`: `2·2⁻⁵² s + η a_max`; `p`: `8·2⁻⁵² s T + 8η (s + a_max (T + 1))` |
   | `position_jerk_state` | `v`: `8·2⁻⁵² s + 2⁻¹⁰⁰⁰`; `p`: `8·2⁻⁵² s T + 2⁻¹⁰⁰⁰` |
   | `position_jerk_general` | `v`: `2⁻⁴³ q`; `p`: `2⁻⁴³ q (T + 2⁻¹⁰²² / j_max)`, with `q` the sum of the speeds of its row (`own-pace`), from rest to rest twice the top speed |
 
@@ -549,10 +549,10 @@ contract differs from the text above and from *What a calculation reports* in th
     distance: `12·2⁻⁵³` (`position`), `8·2⁻⁵³` (`position_jerk`), and for several joints `24·2⁻⁵³ d + 2⁻¹⁰³⁴`, where `d` is the IEEE
     difference of the two positions, within `2⁻⁵¹` of its size; so `25`. A motion that stands still misses by the whole distance.
   - **otherwise** `|p(T) − pf| ≤ c · u · T` with the greatest speed `u` of **the motion itself**, and the `c` of the solver's published
-    tolerance: `4·2⁻⁵²` for `position_state`, `2⁻⁴³` for `position_jerk_general`, `8·2⁻⁵²` for `position_jerk_state`.
+    tolerance: `4·2⁻⁵²` for `velocity_state`, `2⁻⁴³` for `position_jerk_general`, `8·2⁻⁵²` for `position_jerk_state`.
   - **at one speed `v` from the start to the end** (without a jerk limit: the motion whose speed jumps, and that of a joint which a zero limit lets only go on)
     `|p(T) − pf| ≤ |v| (2⁻⁵⁰ T + 2⁻¹⁰⁰⁰)`. The time is the exact one within `2⁻⁵²` of it and `3·2⁻¹⁰⁷⁴ s`, so the way misses that times `|v|`; the rest of
-    the factor is room for the rounded `T` in place of the exact time. This rule is told by the words: row 2 with a limit of the acceleration of 0, which `position_state` never has. It came
+    the factor is room for the rounded `T` in place of the exact time. This rule is told by the words: row 2 with a limit of the acceleration of 0, which `velocity_state` never has. It came
     with the jumps (2026-12-25). The second rule has no term for an underflow, so with it the promise did not follow for times near `2⁻¹⁰²²`.
 
   `u` is not the speed **limit**, although several
@@ -571,7 +571,7 @@ contract differs from the text above and from *What a calculation reports* in th
   but in the words of `position_jerk_state`: the second rule judges it, and that it is met is only tested.
 
   **Not proved for the other moves of `plan` from rest to rest**, such as from `0.1` to `0.7`, where `pf − p0` is not a binary64 number. They are ordinary: about half of
-  all random moves. `position_state` or `position_jerk_general` plans them, and the second rule judges their end. It does not follow from what these two promise: their bounds have
+  all random moves. `velocity_state` or `position_jerk_general` plans them, and the second rule judges their end. It does not follow from what these two promise: their bounds have
   an underflow term, and twice the factor or a sum of two speeds (next paragraph). No planned move was found that breaks it, in the review of 2026-12-25 and by
   [`tests/check_queries.py`](../tests/check_queries.py), which fails on one. (Until 2026-12-25 this text claimed the proof for every planned motion from rest to rest.)
 
@@ -588,7 +588,7 @@ contract differs from the text above and from *What a calculation reports* in th
   and the first time at a position is the one at which the line is there.
 
   Between moving states it is not proved that every planned motion meets the second rule. `motion` hands these clauses on, but not in
-  this form: they have an underflow term, the one for `position_state` has `8·2⁻⁵²`, and the one for
+  this form: they have an underflow term, the one for `velocity_state` has `8·2⁻⁵²`, and the one for
   `position_jerk_general` adds up speeds instead of taking the greatest. 11,624 planned moves from
   `10⁻¹²` to `10³` long, under limits up to `10⁹`, all did
   (2026-12-24). If one ends further from `pf`, its end does not count, and the answer speaks of the phases alone, which is true. (Until 2026-12-24 the
@@ -602,7 +602,7 @@ contract differs from the text above and from *What a calculation reports* in th
 
   - **The motion passes `pf` before its end:** the answer is the first time from `after` on at which it does, before `T`. This is always so from `after = 0` if
     `|d| < |e|`, because `e` and `d` have one sign (`|e − d| ≤ 2⁻¹⁰ |d|`); if the rounded phases
-    end short of `pf` after all, they are within the solver's error of it. `position_state` and `position_jerk_state` have
+    end short of `pf` after all, they are within the solver's error of it. `velocity_state` and `position_jerk_state` have
     no other jumps: both end velocities have one sign, and the target is short of the end. After the last time at `pf`, up to `T` too, the answer is "never".
   - **The motion stays short of `pf`:** the answer is "never" from `0` on. Only `position_jerk_general` has jumps with `|d| > |e|`, where this can happen, in
     two ways. The motion can turn back: it comes back to `p0 + e` at its end, from a turning point that lies before `pf`.
@@ -1244,4 +1244,4 @@ Each row is checked in exact arithmetic on the returned phases.
   `|pf − p0| ≤ 1e4` cap; the sample error bounds at large positions are targets to be fixed by the proof. Error
   tolerances are now relative/ulp-floored per the related specs: at limits near `1e9`, relative limit allowances are
   around `10^-15 · limit` rather than `10^-12 · limit`, and fixed `1e-8` decimals are replaced by scale-aware bounds
-  (see `docs/wide-limit-bounds.md`). The eight one-axis binaries have the new range and bounds.
+  (see `docs/wide-limit-bounds.md`). The seven one-axis binaries have the new range and bounds.

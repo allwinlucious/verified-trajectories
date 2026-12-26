@@ -26,7 +26,7 @@ dc py sh -ec "for p in $PROGRAMS; do for c in $CORPORA; do
 dc -e BIN="$BIN" rattle bash -euc "
   cd $W
   for p in $PROGRAMS; do
-    q=\${p/#scurve/position}; b=\$BIN/\$q; if [ -d \"\$b\" ]; then b=\$b/\${q}_cli; fi  # S-curves are rows of position
+    q=\${p/#scurve/position}; q=\${q/#position_state/velocity_state}; b=\$BIN/\$q; if [ -d \"\$b\" ]; then b=\$b/\${q}_cli; fi  # S-curves are rows of position, moves without a jerk limit of velocity_state
     sha256sum \"\$b\" | awk -v p=\$p '{print p, \$1}' >> sha256
     for c in $CORPORA; do
       split -n l/8 -d \$p-\$c.txt part.

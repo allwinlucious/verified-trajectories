@@ -15,7 +15,7 @@ The accepted input range for every solver is this repository's own specification
 **Owner decisions now reflected in the specs.** Accuracy at large values is relative to the value and
 ulp-floored, as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed
 absolute decimals that binary64 cannot hold are replaced. The specs state the new relative/ulp-floored
-bounds. `velocity`, `position`, `scurve` (since replaced by `position`), `brake`, `position_jerk`, `velocity_state` and `position_state` now implement
+bounds. `velocity`, `position`, `scurve` (since replaced by `position`), `brake`, `position_jerk`, `velocity_state` and `position_state` (since replaced by `velocity_state`) now implement
 their new ranges and bounds, and so does `position_jerk_state` (2026-12-23). The tables and
 per-crate "Bounds" notes below record the old bounds and the diagnosis that led to the replacements;
 where they say "flagged for re-derivation" or list an old loose bound, the specs now use the replacement
@@ -280,7 +280,7 @@ made from the old code.
 ### position_state (position from any state, acceleration-limited)
 
 **Done (2026-12-23).** The crate implements and proves the new range, errors and bounds; see its
-[notes](../rattle/position_state/NOTES.md). The duration test is exact in the dyadic arithmetic, before the search.
+[notes](../rattle/velocity_state/NOTES.md#position-control-without-a-jerk-limit): the crate is gone since 2026-12-26, and `velocity_state` answers. The duration test is exact in the dyadic arithmetic, before the search.
 The rest of this section is the plan that was made from the old code.
 
 **Old domain:** `|D| ≤ 10000`, `|v0|, |vf| ≤ v_max`, `v_max, a_max ∈ [1e-6, 1e6]`.

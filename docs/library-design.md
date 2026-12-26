@@ -11,8 +11,8 @@ The owner's decisions are recorded in *Open decisions* below: the accepted input
 (limits below `1e9`, duration at most `7e3 s`, anything else rejected), accuracy is relative/ulp-floored as
 classified in [wide-limit-bounds.md](wide-limit-bounds.md), the library is released only after the general
 any-state solver is proved, and an importable C++/Python library without a verdict ships beside the verified
-control program, labelled as such. `velocity`, `position`, `brake`, `position_jerk`, `velocity_state` and
-`position_state` have the new range and bounds, and so do `position_jerk_state` and `position_jerk_general`.
+control program, labelled as such. `velocity`, `position`, `brake`, `position_jerk` and `velocity_state`
+have the new range and bounds, and so do `position_jerk_state` and `position_jerk_general`.
 
 **Removed reference.** The reference answer keys and checkers for the unbuilt library are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library:
 - `tests/limits_reference.py`, `tests/check_limits_and_durations.py` and `tests/test_limits_durations_checker.py` are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library.
@@ -27,14 +27,14 @@ Each solver proves that it is within limits and time-optimal over its own input 
 |---|---|---|
 | velocity, no jerk limit | `velocity` | none for planning |
 | velocity, jerk limit | `velocity_state` (`position`, between two velocities, is the case `a0 = af = 0`) | none for planning |
-| position, no jerk limit | `position_state` (`position` is rest to rest) | none for planning |
+| position, no jerk limit | `velocity_state`, over the displacement (`position` is rest to rest) | none for planning |
 | position, jerk limit | `position_jerk_general` (`position_jerk_state` is the case `a0 = af = 0`, `position_jerk` is rest to rest) | speed: 4.4 to 7.0 µs a call on average by class of input on a cloud machine, 0.6 ms on the slowest input known; the version before its last change took 12 to 15 µs on an older Xeon |
 | stop | `brake` | not in the library spec |
 
 The general solver, which the library's release waited for, is proved for every valid input
 ([notes](../rattle/position_jerk_general/NOTES.md)). `motion` proves that `plan` answers under the chosen solver's contract, that the exact state and every sample stay within the limits (with `2·10⁻¹²` of relative room) and end on the target within the answering solver's tolerance, and that `sample` returns the exact state of the planned phases, rounded toward zero; none proves position extrema, replanning or the library's error codes. The
 new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `brake`,
-`position_jerk`, `velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general`, all the binaries,
+`position_jerk`, `velocity_state`, `position_jerk_state` and `position_jerk_general`, all the binaries,
 implement them.
 
 ### Duplication today
@@ -52,8 +52,8 @@ This is only verbatim copying, so it is a lower bound. 68 of 703 proof definitio
 crates; same name does not show same statement. The clearest cases:
 
 - `nat.rt`, the exact arithmetic (183 lines), was identical in three crates, and in a fourth on the general branch.
-- `velocity_state` and `position_state` are one solver one derivative apart: `motion.rt` and `lemmas/Motion.antt` are
-  identical, `proofs/Lib.antt` 126 of 127 lines, `proofs/Bridge.antt` 385 of 408.
+- `velocity_state` and `position_state` were one solver one derivative apart: `motion.rt` and `lemmas/Motion.antt`
+  identical, `proofs/Lib.antt` 126 of 127 lines, `proofs/Bridge.antt` 385 of 408. Since 2026-12-26 `velocity_state` answers both.
 - The eight `main.rt` files of that count (606 lines) are variations of one text reader.
 
 ## Module layout
@@ -186,21 +186,21 @@ code contains every function and proof listed here, proved and on `main`.
 | Crate | Functions and proofs a newer crate must already contain |
 |---|---|
 | [`velocity`](../rattle/velocity/) | `fastest` and `with_duration`, with the safety, rounding, feasibility and `Velocity1D.fastest_isLeast` optimality proofs. Goes into `solve/velocity` and `motion`; `velocity` stays after the special-case crates according to the open decision. |
-| [`position`](../rattle/position/) | `fastest` and `with_duration` for rest-to-rest position without a jerk limit, including the `with_duration` feasibility proof and `Position1D` optimality. `position_state` covers the planning case with `v0 = vf = 0`; the prescribed-duration function and its proof must join it in the shared three-phase solver and `motion` before `position` can go. |
+| [`position`](../rattle/position/) | `fastest` and `with_duration` for rest-to-rest position without a jerk limit, including the `with_duration` feasibility proof and `Position1D` optimality. `velocity_state` covers the planning case with `v0 = vf = 0`; the prescribed-duration function and its proof must join it in the shared three-phase solver and `motion` before `position` can go. |
 | [`position_jerk`](../rattle/position_jerk/) | `fastest` and `candidate::times` for rest-to-rest position under a jerk limit, with `PositionJerk1D.fastest_isLeast`. Goes only after the speed measurement decides whether it stays a fast path inside `solve/jerk` and `motion` or the general jerk solver absorbs it. |
 | [`brake`](../rattle/brake/) | `stop`, with the safety proof (`Brake.exists_stop`), the optimal-stop proof (`Brake.optimal_stop`), the four-phase profile and its contracts. Goes into `motion::stop` (and later many axes through `BrakeN.all_stop`). |
 | [`velocity_state`](../rattle/velocity_state/) | `fastest` from any velocity state, its exact dyadic arithmetic and bisection search, and the safety, optimality and rounding proofs for `VelocityState1D.fastest_isLeast`. Goes into the shared exact arithmetic and `solve/ramps`, then `motion`. |
-| [`position_state`](../rattle/position_state/) | `fastest` from any position state, its exact arithmetic and search, and the safety, optimality, rounding and blocked-interval proofs for `PositionState1D.fastest_isLeast`. Shares one code and proof with `velocity_state` one derivative apart in `solve/ramps`, then `motion`. |
+| `position_state`, gone since 2026-12-26 | `fastest` from any position state and `between` over an exact displacement, with the safety, optimality and rounding proofs for `PositionState1D.fastest_isLeast`. `velocity_state` has them: `between` has the same contract. |
 | [`position_jerk_state`](../rattle/position_jerk_state/) | `fastest` between moving states with zero end accelerations, its exact dyadic arithmetic and word search, and the safety and optimality proofs for `PositionJerkState1D.fastest_isLeast`. Goes into the shared exact arithmetic and the jerk solver in `solve/jerk` and `motion`; the library still waits for the general any-state jerk proof. |
 
 ## Order of steps
 
 | Step | Done when |
 |---|---|
-| **Cross-crate proof trial** | `nat.rt` and its proofs live in `exact/`, `position_state` proves against them, and the recheck time is known |
+| **Cross-crate proof trial** | `nat.rt` and its proofs live in `exact/`, a solver in another crate proves against them, and the recheck time is known |
 | **Speed measurement** | time per plan for each existing solver, natively on x86-64, against the cycle times that matter |
 | **Shared arithmetic** | all three state crates use `exact/`; `real/` holds the shared lemmas |
-| **One three-phase solver** | `velocity_state` and `position_state` are one code and proof |
+| **One three-phase solver** | `velocity_state` and `position_state` are one code and proof: done 2026-12-26 in `velocity_state` |
 | **Velocity slice** | `motion` plans and samples velocity control without jerk limit, sample bound proved, called from C++, Python and `motion_loop` |
 | **Sampling and queries** | `sample`, `extrema`, `first_time_at` proved for every phase shape |
 | **The other solved rows** | velocity with jerk, position without, then position with jerk and `a0 = af = 0` |

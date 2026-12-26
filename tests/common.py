@@ -33,7 +33,8 @@ DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?
 KINDS = {"position": "position", "scurve": "jerk", "position_jerk": "position",
          "brake": "brake", "velocity_state": "vstate", "position_jerk_state": "pjstate",
          "position_state": "pstate", "position_jerk_general": "pjgeneral"}
-PROGRAM = {"scurve": "position"}  # S-curves of the velocity are the rows `jerk` of position's text program
+# S-curves of the velocity are the rows `jerk` of position's text program, and moves without a jerk limit the rows `pstate` of velocity_state's.
+PROGRAM = {"scurve": "position", "position_state": "velocity_state"}
 WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10,
           "velocity_state": 6, "position_jerk_state": 9, "position_state": 6, "position_jerk_general": 6}
 getcontext().prec = 50

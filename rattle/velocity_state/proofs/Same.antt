@@ -1,7 +1,7 @@
 -- The contract of `fastest` for one limit a is the contract for limits per direction with n = a.
 from Rattle.velocity_state.specs use
     F, face, Finite, Physical, value, scale, span, Profile, Room,
-    Inputs, Safe, FastestAt, Aside, Answer, ExactAt, WordsAt, Exact, LeastAt, PinnedAt,
+    Inputs, Bounds, BoundsIn, Between, BetweenIn, Safe, FastestAt, Aside, Answer, ExactAt, WordsAt, Exact, LeastAt, PinnedAt,
     InputsIn, SafeIn, FastestIn, AsideIn, AnswerIn, ExactIn, WordsIn, ExactOf, LeastIn, PinnedIn, Shortened, floor, cap, fall
 from RattleFloats.Proofs.Real use ≤_refl
 use RattleFloats.Solve.Rat as QR
@@ -23,6 +23,9 @@ inputs_from v0 b vf c a j ((ln, la, lj, ib, ic, fj, fn, fa), f0, ff) =
 pub inputs_to : (v0 b vf c a j : ℕ) → Inputs v0 b vf c a j → InputsIn v0 b vf c a a j
 inputs_to v0 b vf c a j (la, lj, wb, wc, fj, fa, fb, fc, f0, ff) =
     ((la, la, lj, (wb.0, wb.1, wb.2), (wc.0, wc.1, wc.2), fj, fa, fa), f0, ff)
+
+pub bounds_to : (b c a j : ℕ) → Bounds b c a j → BoundsIn b c a a j
+bounds_to b c a j (la, lj, wb, wc, fj, fa, fb, fc) = (la, la, lj, (wb.0, wb.1, wb.2), (wc.0, wc.1, wc.2), fj, fa, fa)
 
 aside : (o d e : ℚ) (b c a j : ℕ) (p : Profile) → AsideIn o d e b c a a j p → Aside o d e b c a j p
 aside o d e b c a j p (jump, rounding, room, slow, rest) =
@@ -72,14 +75,26 @@ same_limit : (a : ℕ) (down : Bool) → floor down a a ≡ cap down a a
 same_limit a true = refl
 same_limit a false = refl
 
-pub exact_same : (v0 a0 vf af a j : ℕ) (r : Result Profile check-Error) → ExactOf v0 a0 vf af a a j r → Exact v0 a0 vf af a j r
-exact_same v0 b vf c a j (Ok p) (e, which, fast, (q, exact, pin, short)) =
+pub words_same : (o d : ℚ) (b c a j : ℕ) (r : Result Profile check-Error) → WordsIn o d b c a a j r → WordsAt o d b c a j r
+words_same o d b c a j (Ok p) (e, which, fast, (q, exact, pin, short)) =
     let room = fall b a a j p.0 p.3 in
     let is : p.2 ≡ q = whole (value (floor p.3 a a)) (value j) room q p.2
       (subst (λ w. Shortened (value (floor p.3 a a)) (value w) (value j) room q p.2) (sym (same_limit a p.3)) short) in
     let words = unshortened e b c a j p.0 p.1 q p.2 p.3 is exact pin in
     (e, elim which [
         | inl is ↦ inl is
-        | inr near ↦ inr (aside (scale v0 vf) (value vf ⊟ value v0) e b c a j p near)
+        | inr near ↦ inr (aside o d e b c a j p near)
       ], least e b c a j p.0 p.1 p.2 p.3 fast, words.0, words.1)
-exact_same v0 b vf c a j (Err _) done = done
+words_same o d b c a j (Err _) done = done
+
+pub exact_same : (v0 a0 vf af a j : ℕ) (r : Result Profile check-Error) → ExactOf v0 a0 vf af a a j r → Exact v0 a0 vf af a j r
+exact_same v0 b vf c a j r = words_same (scale v0 vf) (value vf ⊟ value v0) b c a j r
+
+pub between_same : (o d : ℚ) (b c a j : ℕ) (r : Result Profile check-Error) → BetweenIn o d b c a a j r → Between o d b c a j r
+between_same o d b c a j (Ok p) ((f0, f1, f2, fj, physical), fast) =
+    ((f0, f1, f2, fj,
+        subst (λ w. Physical (face p.3 (rat d)) (face p.3 (F b)) (face p.3 (F c)) (rat w) (F j) (F p.0) (F p.1) (F p.2))
+          (flat (value a)) physical),
+      fastest o d b c a j p fast)
+between_same o d b c a j (Err InvalidInput) bad = bad
+between_same o d b c a j (Err TrajectoryDuration) long = long
