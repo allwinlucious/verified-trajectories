@@ -13,7 +13,8 @@ from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.specs.Lemmas.Kinds use none-of, one-of, usual-limit
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
-from Rattle.motion.specs.Reason use First, Holds, HoldsFor, HoldsAt, HoldsOpen, Escapes, Unfrozen, number, unlimited
+from Rattle.motion.specs.Reason use First, Holds, HoldsEven as Rules, HoldsSided, HoldsFor, HoldsAt, HoldsOpen, Escapes, Unfrozen, number, unlimited
+from Rattle.motion.specs.Sides use sided
 from Rattle.motion.types use
     input-Control, input-Input, Position, Velocity, reason-Rule,
     CurrentPastSpeed, CurrentPastAcceleration, NoStop, SpeedLimit, AccelerationLimit, JerkLimit, CurrentVelocity, CurrentAcceleration
@@ -90,11 +91,21 @@ Given c u i =
     (c ≡ Position → served (v-word i) ≡ true) × (served (a-word i) ≡ true) × (served (j-word i) ≡ true)
     × Finite (speed-word i) × (u ≡ false → Finite (acceleration-word i))
 
+-- The rules for limits that are the same in both directions.
+evenly : (i : input-Input) (r : reason-Rule) → sided i ≡ false → First (Holds i) (Some r) → First (Rules i) (Some r)
+evenly i r even = subst (λ b. First (λ s. cond b (HoldsSided i.control i s) (Rules i s)) (Some r)) even
+
 given-of : (i : input-Input) → Out i → Given i.control (unlimited i) i
-given-of i (r, past, (before, _)) =
+given-of i out =
     (speed i.control refl (rule SpeedLimit omega), rule AccelerationLimit omega, rule JerkLimit omega, finite (extended i) (rule CurrentVelocity omega)
     , rate (extended i) (unlimited i) refl (rule CurrentAcceleration omega))
   where
+    r : reason-Rule
+    r = out.0
+    past : starts-past r ≡ true
+    past = out.1
+    before : (s : reason-Rule) → number s < number r → Rules i s
+    before = (evenly i r out.3 out.2).0
     late : 17 ≤ number r
     late = elim (past-rule r past) [
         | inl e ↦ subst (λ r. 17 ≤ number r) (sym e) omega
@@ -103,7 +114,7 @@ given-of i (r, past, (before, _)) =
             | inr e ↦ subst (λ r. 17 ≤ number r) (sym e) omega
           ]
       ]
-    rule : (s : reason-Rule) → number s < 17 → Holds i s
+    rule : (s : reason-Rule) → number s < 17 → Rules i s
     rule s small = before s (omega only (small, late))
     speed : (c : input-Control) → i.control ≡ c → HoldsFor (extended i) i SpeedLimit → i.control ≡ Position → served (v-word i) ≡ true
     speed c is h at = subst (λ c. elim c [ Position ↦ served (v-word i) ≡ true | Velocity ↦ ⊤ ]) at h
@@ -115,14 +126,20 @@ given-of i (r, past, (before, _)) =
     rate false u is h no' = subst (λ u. cond u ⊤ (Finite (acceleration-word i))) no' h
 
 broken-of : (i : input-Input) → Out i → Broken (extended i) i.control (unlimited i) i
-broken-of i (r, past, (_, bad)) = elim (past-rule r past) [
-    | inl e ↦ inl (go (extended i) CurrentPastSpeed refl (subst (λ r. ¬ (Holds i r)) e bad))
+broken-of i out = elim (past-rule r past) [
+    | inl e ↦ inl (go (extended i) CurrentPastSpeed refl (subst (λ r. ¬ (Rules i r)) e bad))
     | inr q ↦ elim q [
-        | inl e ↦ inr (inl (go-a (extended i) (subst (λ r. ¬ (Holds i r)) e bad)))
-        | inr e ↦ inr (inr (go-s (extended i) (subst (λ r. ¬ (Holds i r)) e bad)))
+        | inl e ↦ inr (inl (go-a (extended i) (subst (λ r. ¬ (Rules i r)) e bad)))
+        | inr e ↦ inr (inr (go-s (extended i) (subst (λ r. ¬ (Rules i r)) e bad)))
       ]
   ]
   where
+    r : reason-Rule
+    r = out.0
+    past : starts-past r ≡ true
+    past = out.1
+    bad : ¬ (Rules i r)
+    bad = (evenly i r out.3 out.2).1
     go : (e : Bool) (r : reason-Rule) → r ≡ CurrentPastSpeed → ¬ (HoldsFor e i CurrentPastSpeed) → ¬ (Asks e i.control (unlimited i) i CurrentPastSpeed)
     go true r is h = h
     go false r is h = h

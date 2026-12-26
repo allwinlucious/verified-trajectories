@@ -5,19 +5,20 @@ from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use
     Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use served, value, Finite, Given, Limit, Scale, Beyond, State3, infinity, six-jj, sign
+from Rattle.motion.specs use value, Finite, Given, Limit, Scale, Beyond, State3, infinity, six-jj, sign
 from Rattle.motion.specs use Sampled as Sampled-main
-from Rattle.motion.specs.Raise use Planned as Planned-main
+from Rattle.motion.specs.Raise use Always, Planned as Planned-main
 from Rattle.motion.specs.Jerk use Over, Under, Rated, Turning
 from Rattle.motion.specs.Lemmas.Limits use limit-low
 from Rattle.motion.specs.Lemmas.Raise use loose
 from Rattle.motion.specs.Lemmas.Once use one-word, here-same, product-number
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Lemmas.Words use either, high, negated, zero-word
-from Rattle.motion.specs.Lemmas.Facts use differ
+from Rattle.motion.specs.Lemmas.Facts use differ, which
 from Rattle.motion.specs.Replan use Pace, here, product, unlimited as free, Replanned as Replanned-main
-from Rattle.motion.specs.Stop use Halts, Stops, halt
-from Rattle.motion.types use input-Error, input-Input, input-State, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, replan-Held as Main-held
+from Rattle.motion.specs.Stop use Halts, Halts-even, Halts-sided, Stops, halt
+from Rattle.motion.specs.Sides use Speed-allowed, even, sided
+from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, replan-Held as Main-held
 from Rattle.outside.crate.needs use
     parts-later-prove-goal, jerk-jerk-turning-sign-requires-clause-later-goal, jerk-jerk-returns-goal, replan-holdable-not_nan_mul-time-goal,
     replan-holdable-returns-goal, replan-holdable-returns-clause-back-goal, replan-replan-returns-then-kind-eq0-goal,
@@ -187,25 +188,34 @@ jerk-jerk-returns k =
 
 -- ---- The stop
 
+-- A stop keeps to what `Always` says, whichever limits it is given.
+halts-always : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Halts s l (Ok tr) → Always (halt s l) tr
+halts-always s l tr h = elim (which (even l)) [
+    | inl yes' ↦
+      let same' : sided (halt s l) ≡ false = grind_qf only (yes') in
+      loose (halt s l) tr same' (subst (λ b. cond b (Halts-even s l tr) (Halts-sided s l tr)) yes' h).0
+    | inr no' ↦ (subst (λ b. cond b (Halts-even s l tr) (Halts-sided s l tr)) no' h).0
+  ]
+
 pub stop-stop-returns-in-Ok-clause-safe {𝓁} : stop-stop-returns-in-Ok-clause-safe-goal {𝓁}
 stop-stop-returns-in-Ok-clause-safe k =
     let zero' : k.none.result.kind ≡ 0 = ap (λ l. l.kind) k.none.ensures.value in
-    (loose (halt k.args.state.now k.args.limits.now) k.in-Ok.field-0 (subst (Halts k.args.state.now k.args.limits.now) k.in-Ok.is k.stop.ensures.safe).0, (λ some. absurd (some zero')), (λ some. absurd (some zero')))
+    (halts-always k.args.state.now k.args.limits.now k.in-Ok.field-0 (subst (Halts k.args.state.now k.args.limits.now) k.in-Ok.is k.stop.ensures.safe), (λ some. absurd (some zero')), (λ some. absurd (some zero')))
 
 pub stop-stop-returns {𝓁} : stop-stop-returns-goal {𝓁}
 stop-stop-returns k =
     let s = k.args.state.now in
     let l = k.args.limits.now in
     let bad = subst (Stops s l) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.stop.ensures.stops in
-    let lim = subst (λ n. served n ≡ true) k.to_bits.ensures.value (sym k.served.ensures.value ∙ k.if-not-served.is) in
+    let lim = k.speed_allowed.ensures.value k.if-not-speed_allowed.is in
     let planned = subst (λ i. Planned i k.plan.result) k.halt-input.ensures.value k.plan.ensures.value in
     let out = subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is) in
-    stopped k.plan.result bad (lim, out) planned (subst (λ i. Safe i k.plan.result) k.halt-input.ensures.value k.plan.ensures.safe)
+    stopped s l k.plan.result bad (lim, out) planned (subst (λ i. Safe i k.plan.result) k.halt-input.ensures.value k.plan.ensures.safe)
   where
-    stopped : {s : _} {l : _} (r : Result parts-Motion input-Error) → Stops s l (Err InvalidInput)
-        → (served (to_bits l.v_max) ≡ true) × Out (halt s l) → Planned (halt s l) r → Safe (halt s l) r → Stopped s l r
-    stopped (Ok m) bad lim p safe = inr (bad, record { lower = lim }, p, record { lower = safe })
-    stopped (Err e) bad lim p safe = inr (bad, record { lower = lim }, p)
+    stopped : (s : input-State) (l : input-Limits) (r : Result parts-Motion input-Error) → Stops s l (Err InvalidInput)
+        → Speed-allowed l × Out (halt s l) → Planned (halt s l) r → Safe (halt s l) r → Stopped s l r
+    stopped s l (Ok m) bad lim p safe = inr (bad, record { lower = lim }, p, record { lower = safe })
+    stopped s l (Err e) bad lim p safe = inr (bad, record { lower = lim }, p)
 
 -- ---- A plan in every cycle
 
