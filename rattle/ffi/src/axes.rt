@@ -6,10 +6,11 @@ use std::mem::MaybeUninit;
 
 use motion::axes::{Axis, plan_axes};
 use motion::sample::Trajectory;
+use outside::parts::{Lead, Motion, none};
 
 use crate::{INVALID_INPUT, OK, code};
 
-ghost { from Rattle.motion_ffi.specs.Axes use AxesCall, blanks };
+ghost { from Rattle.motion_ffi.specs.Axes use AxesCall, alone, blanks };
 
 /// `motion_axes`: `line` is 1 for the straight line and 0 for each joint its own way.
 #[derive(Copy, Clone, Drop)]
@@ -24,24 +25,27 @@ pub struct Axes {
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Trajectories {
-    pub axes: [Trajectory; 32],
+    pub axes: [Motion; 32],
 }
 
 // What fills the places after the last joint.
-const NONE: Trajectory = Trajectory {
-    row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+const NONE: Motion = Motion {
+    main: Trajectory {
+        row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+    },
+    lead: Lead { kind: 0, down: 0, p0: 0, v0: 0, a0: 0, rate: 0, d1: 0, d2: 0 },
 };
 
 // The planned joints at the front of the output, and zeros after them.
 #[total]
 pub(crate) fn fill(planned: &[Trajectory]) -> Trajectories
     requires { length planned.now ≤ 32 }
-    ensures { result.axes ≡ planned.now ++ blanks (32 - length planned.now) }
+    ensures { result.axes ≡ alone planned.now ++ blanks (32 - length planned.now) }
 {
     let mut axes = [NONE; 32];
     let mut i = 0;
     while i < planned.len() {
-        axes[i] = planned[i];
+        axes[i] = Motion { main: planned[i], lead: none() };
         i += 1;
     }
     Trajectories { axes }

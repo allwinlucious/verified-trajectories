@@ -1,0 +1,57 @@
+#![dialect(Rattle)]
+
+// The jerk of a motion in two parts.
+
+use motion::input::Error;
+use motion::jerk::turning;
+use motion::sample::wellformed;
+use ramps::input::finite;
+use ramps::fixed::{at_most, blank, set_constant, set_decode, set_difference};
+
+use crate::parts::{Motion, formed, led, start};
+
+/// The jerk from the time t ≥ 0 on. Before the main part it is that of the way back.
+#[total]
+pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
+    ensures { specs.Jerks m.now t result }
+{
+    // Nobody asks for the steps here.
+    let mut work = 0;
+    if m.lead.kind == 0 {
+        return motion::jerk::jerk(&m.main, t);
+    }
+    let bits = t.to_bits();
+    if !finite(bits) || !formed(&m.lead) {
+        return Err(Error::InvalidInput);
+    }
+    let mut time = blank();
+    let mut from = blank();
+    let mut j = blank();
+    let mut s0 = blank();
+    set_decode(&mut time, bits, &mut work);
+    start(&mut from, &m.lead, &mut j, &mut s0, &mut work);
+    if !at_most(&from, &time, &mut work) {
+        return motion::jerk::jerk(&led(&m.lead), t);
+    }
+    let tr = &m.main;
+    if !wellformed(tr) {
+        return Err(Error::InvalidInput);
+    }
+    set_decode(&mut j, tr.j, &mut work);
+    set_constant(&mut s0, 0, 0, &mut work);
+    if at_most(&j, &s0, &mut work) {
+        return Err(Error::InvalidInput);
+    }
+    let mut past = blank();
+    set_difference(&mut past, &time, &from, &mut work);
+    let sign = turning(tr, &j, &past, &mut work);
+    let word = if sign == 1 {
+        tr.j
+    } else if sign == 2 {
+        // `j` is positive, so its sign bit is clear.
+        tr.j % 9223372036854775808 + 9223372036854775808
+    } else {
+        0
+    };
+    Ok(f64::from_bits(word))
+}

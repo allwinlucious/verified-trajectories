@@ -1,16 +1,23 @@
 """tests/check_joint_modes.py accepts the right answers for joints with modes and refuses wrong ones."""
 import math
+import os
 import unittest
 from fractions import Fraction
+from pathlib import Path
 from unittest import mock
 
 import check_joint_modes as checker
 import motion
 from motion import Joint
 
+# Whether a joint starts outside its limits, and why, is asked of the library. The CI job that builds it runs these tests too.
+needs_library = unittest.skipUnless(os.environ.get("MOTION_LIBRARY") or (Path(__file__).resolve().parents[1]/"build"/"libmotion.so").exists(),
+                                    "the shared library is not built")
+
 
 class Glide:
     """A joint with a constant acceleration from the state (p, v, a); `name` tells one motion from another."""
+    recovery = 0.0  # it starts within its limits
 
     class Raw:
         def __init__(self, name):
@@ -68,13 +75,14 @@ class Problems(unittest.TestCase):
 
 
 class Named(unittest.TestCase):
-    """The joint that an error names. `alone` is replaced, so that no library is needed."""
+    """The joint that an error names. `alone` is replaced, so that the answers are known."""
 
     def right(self, name, at, joints, own=None):
         answers = iter(own or [object()] * len(joints))
         with mock.patch.object(checker, "alone", lambda joint: next(answers, object())):
             return checker.named_problems(joints, checker.Refusal(name, at)) == []
 
+    @needs_library
     def test_an_error_of_one_joint(self):
         joints, own = [REST] * 3, [object(), checker.Refusal("InvalidInput"), checker.Refusal("TrajectoryDuration")]
         for at in (0, 1, 2, None):
@@ -82,11 +90,13 @@ class Named(unittest.TestCase):
         self.assertFalse(self.right("TrajectoryDuration", 2, joints, own))
         self.assertTrue(self.right("InvalidInput", 1, [REST, OFF._replace(current=(0, math.nan, 0))], [object()]))
 
+    @needs_library
     def test_a_group_as_a_whole(self):
         self.assertTrue(self.right("TrajectoryDuration", None, [REST, REST]))
         self.assertFalse(self.right("TrajectoryDuration", 0, [REST, REST]))
         self.assertFalse(self.right("TrajectoryDuration", None, [REST]))
 
+    @needs_library
     def test_a_line(self):
         moving, line = REST._replace(current=(0, 0.1, 0)), REST._replace(mode="line")
         along = moving._replace(mode="line")
@@ -104,7 +114,7 @@ class Named(unittest.TestCase):
     def test_the_reference_without_a_motion(self):
         along = REST._replace(current=(0, 0.1, 0), mode="line")
         for answer, names in ((checker.Refusal("InvalidInput"), [0]), (object(), [])):
-            with mock.patch.object(checker, "alone", lambda joint: answer):
+            with mock.patch.object(checker, "alone_within", lambda joint: answer):
                 self.assertEqual(checker.line_fault([along, along]), names)
 
     def test_the_share_of_the_way(self):
@@ -153,6 +163,7 @@ class States(unittest.TestCase):
                 return motion.State(0.0 if t < 1 else 1.0, 0.0, 0.0)
         self.assertTrue(checker.motion_problems(joint, Still(duration=1.0), 1.0))
 
+    @needs_library
     def test_a_shorter_duration(self):
         blocked = [Joint((0, 1, 0), (0, 1, 0), 1, 1), Joint((0, 0, 0), (1, 0, 0), 1, 1)]
         self.assertFalse(checker.shorter(blocked, {}, 4.0))

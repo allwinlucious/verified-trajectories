@@ -2,7 +2,7 @@
  * a control and limits of its own, and a protective stop of all of them. The behaviour is specified in
  * spec/many-axes-loop.md, whose section "What is proved" says what is proved.
  *
- * The caller owns the memory of a controller. It is plain data of about 14.1 kB: copy it to save it. The library keeps
+ * The caller owns the memory of a controller. It is plain data of about 15.9 kB: copy it to save it. The library keeps
  * nothing between calls. The rules for pointers are those at the top of motion_controller.h, and the library cannot check them:
  *   - A pointer is null, or points to a whole, aligned value of its type.
  *   - What a const pointer points to is initialized, also the entries past `count`, and so is the controller that is passed to
@@ -74,6 +74,10 @@ uint32_t motion_joints_controller_init(motion_joints_controller *controller, dou
  * update every joint is planned again. A call that plans a group in motion takes much longer than one that follows:
  * 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32 in one measurement, and several times that where a detour is saved, see rattle/joint_loop/NOTES.md.
  *
+ * A limit may be lowered below the present speed or acceleration of a joint, and a first state may be outside the limits: the joint
+ * then gets back within them first, as in motion_plan_joints. The state commanded is past a limit only before motion_move_recovery of
+ * held[i].motion.
+ *
  * A group that has to arrive MOVING: change a joint only when it has a new target. A commanded state is rounded, and can miss by a hair the only
  * motion that is as fast. The limits are then raised by at most a relative 2^-42 to save the detour, but each new plan on the way uses up
  * some of that room, and a joint that starts more than about 2.3e-13 past a limit is not raised. A joint that is passed back unchanged needs none of it.
@@ -100,7 +104,8 @@ uint32_t motion_joints_controller_update(motion_joints_controller *MOTION_RESTRI
 uint32_t motion_joints_controller_set_cycle(motion_joints_controller *controller, double cycle);
 
 /* The protective stop: from the next update on, every joint brakes to rest from its last commanded state under its
- * own limits, whatever input the updates get, until motion_joints_controller_release. Joints that are MOTION_OFF stop too.
+ * own limits, whatever input the updates get, until motion_joints_controller_release. An acceleration past
+ * a_max is first brought back to it. Joints that are MOTION_OFF stop too.
  * Each stops as fast as it can by itself, so they do not come to rest together, and joints on a line leave it. The limits
  * are as for motion_controller_stop, one entry for each joint.
  *

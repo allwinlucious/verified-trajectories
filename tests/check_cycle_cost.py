@@ -21,7 +21,7 @@ the rows:
   on every case, in every call. `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
-  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,625,235 for a motion with a timing, and a stop within usual limits at most 3,186,081 and 279 words.
+  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,625,235 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
   A program that builds has these limits proved, so a failure here means a wrong reading of the rows, not a wrong count.
 - **Exact steps** (`PINNED`): some cases, which reach the exact numbers, report exactly the number of steps written down here. A step that is
   lost, or counted twice, makes the number another one, which no limit shows. A change of the numbers' code can change them for a good reason.
@@ -43,7 +43,7 @@ all.
 
 The cases: every case of tests/check_library.py as a run of the controller, every third with a protective stop
 after the run; the same motions sampled and read by cycles from the start to twice the duration; small moves under
-limits near 1e9 and changes down to 5e-324; trajectories of arbitrary finite words that `plan` never made, where the
+limits near 1e9 and changes down to 5e-324; loops from starts outside the limits, stopped within their first cycles; trajectories of arbitrary finite words that `plan` never made, where the
 enclosures often cannot tell; stops from many states; and every motion stopped within its first cycles, at a
 cycle time of 0.25 s. After the 150 cycles of the other runs most motions have ended, and the stop of an axis at
 rest never needs an exact number. Of the 1,254 stops within a motion, 7 are followed by a cycle on exact
@@ -63,6 +63,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_library  # noqa: E402
+import check_outside  # noqa: E402
 
 STEPS = 150
 SAMPLES = 60
@@ -76,6 +77,8 @@ MOST_LIMBS_SHARED = 336
 MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_625_235, "recycled": 2_625_235,
               "group": 2_383_036, "group-timed": 2_383_036, "share": 2_382_867,
               "stop": 3_186_081, "ended": 28_193}
+# What a way back adds to a cycle, for a start outside the limits.
+WAY_BACK = 93_000
 # No case stops with an infinite or a zero acceleration limit or a zero jerk limit: those may try 837 words.
 MOST_TRIED_STOP = 279
 # The most steps of a call in these rows, exactly.
@@ -118,6 +121,8 @@ SHARES = 1000
 # The same at count 0, the start, where `exact` of shared_motion takes a branch of its own. Their names begin with STARTED.
 STARTS = 40
 STARTED = "share-start-"
+# Loops from a start outside the limits, whose first cycles are on the way back: each needs a cycle on exact numbers somewhere.
+OUTSIDE = 300
 CODES = {"ok", "InvalidInput", "TrajectoryDuration", "Line", "SpeedLimit", "NoMotion", "Unbounded", "LimitRange"}
 
 
@@ -205,6 +210,12 @@ def cases():
     for name, c in motions:
         limits = " ".join(str(bits(x)) for x in (c["v_max"], 2 * c["a_max"], c.get("j_max", math.inf)))
         out.append(f"midway-{name} brake {bits(0.25)} {request(c)} {early.choice(EARLY)} {limits}")
+    away = random.Random(20261229)
+    for i, (control, start, target, v, a, j) in enumerate(check_outside.cases(OUTSIDE)):
+        c = dict(control=control, current=start, target=target, v_max=v, a_max=a, j_max=j)
+        # A stop under half the acceleration limit begins outside once more.
+        limits = " ".join(str(bits(x)) for x in (v, a / 2, j))
+        out.append(f"outside-{i} brake {bits(away.choice((0.004, 0.02, 0.25)))} {request(c)} {away.choice(EARLY)} {limits}")
     shares = random.Random(20261228)
     for i in range(SHARES):
         out.append(f"share-{i} share {share(shares, i)} {REPEATS}")
@@ -295,8 +306,9 @@ def check(case_text, row_text, pinned=PINNED):
                 failures.append(f"{name} {part}: {n['tried']} words tried in one cycle, over {most_tried}")
             if part in COUNTED and n["limbs"] > most_limbs:
                 failures.append(f"{name} {part}: an exact number of {n['limbs']} limbs, over {most_limbs}")
-            if part in MOST_STEPS and n["steps"] > MOST_STEPS[part]:
-                failures.append(f"{name} {part}: {n['steps']} steps in one call, over {MOST_STEPS[part]}")
+            most_steps = MOST_STEPS.get(part, 0) + (WAY_BACK if name.startswith("outside-") and part != "stop" else 0)
+            if part in MOST_STEPS and n["steps"] > most_steps:
+                failures.append(f"{name} {part}: {n['steps']} steps in one call, over {most_steps}")
             if part == "stop" and n["tried"] > MOST_TRIED_STOP:
                 failures.append(f"{name} {part}: {n['tried']} words tried in one stop, over {MOST_TRIED_STOP}")
             if part == "vector" and n["allocations"] < 1:

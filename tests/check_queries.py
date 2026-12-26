@@ -13,6 +13,10 @@ of them is decided exactly from squares, so nothing here is an approximation. Th
 exact one rounded down, the greatest rounded up, and each time the first one, rounded down. The first time at a
 position is found with a count of the roots of position - x (Sturm). Words that `plan` made have to belong to the
 input, and `plan` may refuse an input only where its own rules say so.
+
+`plan` is the library's: a start outside the limits first gets back within them (spec/start-outside.md). The fifteen words are
+then those of the main part, which has to be a planned motion from a state within the limits as given, and both questions have to
+answer `error`. The way back itself is checked by tests/check_outside.py.
 """
 import math
 import random
@@ -346,7 +350,7 @@ def solver(given):
         # The solvers for special states take the move as one binary64 number.
         single = all(map(math.isfinite, (p0, pf))) and is_number(Q(pf) - Q(p0))
         if unlimited:
-            # `plan` sends a rest-to-rest move below 2^-74 to position_state, where position would not move it.
+            # `plan` sends a rest-to-rest move below 2^-74 to position_state, whose time is nearer to the least one.
             moving = single and (Q(pf) == Q(p0) or abs(Q(pf) - Q(p0)) >= Q(1, 2**74))
             row = 5 if v0 == vf == af == 0 and moving else 2
         else:
@@ -384,6 +388,13 @@ def solver(given):
     if error is None and common.pjgeneral_bounds(tuple(map(Q, case)))[1] > 7000 - Q(1, 10**20):
         error = common.TOO_LONG
     return row, error
+
+
+def strays(given):
+    """Whether only the start is refused, because it is outside the limits: the same input from rest is not invalid."""
+    control, p0, v0, a0, *rest = given
+    return solver(given)[1] == common.INVALID and all(map(math.isfinite, (v0, a0))) and solver(
+        (control, p0, 0.0, 0.0, *rest))[1] != common.INVALID
 
 
 def widened(given, tr):
@@ -566,6 +577,8 @@ def check_line(case, tokens):
     if tokens == ["unplanned"]:
         require(kind == "plan", "words are not planned")
         require(solver(given)[1] is not None, "`plan` refused an input that its rules accept")
+        # No case has a way back that takes too long or a start too far outside, the two reasons to refuse one.
+        require(not strays(given), "`plan` refused a start outside the limits, from which it has a way back")
         return ("unplanned", "unplanned")
     require(len(tokens) >= 17, "incomplete answer")
     tr = dict(zip(NAMES, map(int, tokens[:15])))
@@ -586,6 +599,13 @@ def check_line(case, tokens):
         require(kind != "plan", "a planned trajectory is not a motion")
         require(found is None and first == (ERROR,), "answered for words that are not a motion")
         return ("no motion", "no motion")
+    if kind == "plan" and strays(given):
+        control, _, _, _, pf, vf, af, v, a, j = given
+        p0, v0, a0 = (number(tr[name]) for name in ("p0", "v0", "a0"))
+        require((control == "velocity" or abs(v0) <= v) and abs(a0) <= a, "the way back ends outside the limits")
+        check_planned((control, p0, v0, a0, pf, vf, af, v, a, j), tr, motion)
+        require(found is None and first == (ERROR,), "answered a question about a motion with a way back")
+        return ("way back", "way back")
     aside = kind == "plan" and check_planned(given, tr, motion)
     wanted = extremes(motion)
     if found is None:

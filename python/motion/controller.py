@@ -9,14 +9,14 @@
             break
 
 While the commanded state is passed back and nothing else changes, one motion is followed. Any
-change plans again. What is proved: "The controller" in spec/library-and-online-loop.md.
+change plans again, also from a state outside the limits (`motion.plan` says how). What is proved: "The controller" in spec/library-and-online-loop.md.
 """
 import ctypes
 import math
 import threading
 from typing import NamedTuple
 
-from . import (InvalidInput, State, Trajectory, _call, _explained, _Input, _Limits, _limits, _Move, _number, _State, _state,
+from . import (InvalidInput, State, Trajectory, _call, _explained_start, _Input, _Limits, _limits, _Move, _number, _State, _state,
                _Trajectory, _request)
 
 __all__ = ["Controller", "Output", "stop"]
@@ -94,7 +94,9 @@ class Controller(_Locked):
         the request: they count from the cycle in which it is new, and while it stays the same the motion is kept. If a value changes,
         `min_duration` counts from there again. A joint at rest at its target has arrived in the first cycle, whatever the two are. Any other
         joint has the limits of a group of one in `plan_joints`: a limit of 0 can leave one duration only, and if the two do not allow that
-        one, the error is TrajectoryDuration.
+        one, the error is TrajectoryDuration. A joint that starts outside its limits gets back within them first, and that way counts too. With
+        a v_max or a_max of math.inf, or a limit of 0, it then has no motion of a given duration: LimitRange, or NoMotion.
+        (Velocity control does not read v_max, so there it does not count.)
 
         During a protective stop the arguments are not read: it brakes on whatever they are, None included. A stop
         that begins while they are read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""
@@ -122,7 +124,7 @@ class Controller(_Locked):
                 except InvalidInput as error:
                     if request is None:
                         raise
-                    raise _explained(error, request) from None
+                    raise _explained_start(error, request) from None
             break
         return Output(State(out.state.p, out.state.v, out.state.a), bool(out.finished),
                       bool(out.new_calculation), out.time, out.jerk)
@@ -138,15 +140,15 @@ class Controller(_Locked):
     def stop(self, v_max, a_max, j_max=math.inf):
         """The protective stop: from the next `update` on, brake to rest whatever its input is.
 
-        On an error the controller is left as it was, and does not stop. The errors are InvalidInput (a limit out of range, an acceleration past
-        a_max, or no state commanded yet), TrajectoryDuration, and for limits that are infinite or 0 NoMotion (a joint that moves, with
+        On an error the controller is left as it was, and does not stop. The errors are InvalidInput (a limit out of range, an acceleration so far
+        past a_max that `plan` refuses it, or no state commanded yet), TrajectoryDuration, and for limits that are infinite or 0 NoMotion (a joint that moves, with
         a_max=0 or j_max=0), Unbounded (neither a_max nor j_max) and LimitRange."""
         limits = _limits(v_max, a_max, j_max)
         with self._lock:
             try:
                 _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(limits))
             except InvalidInput as error:
-                explained = _explained(error, *_stop_requests(self._raw.current, limits))
+                explained = _explained_start(error, *_stop_requests(self._raw.current, limits))
                 if explained is error and self._raw.mode == _IDLE:  # nothing is wrong with the limits
                     raise InvalidInput("motion_controller_stop: no state was commanded yet, so there is nothing to stop. "
                                        "Call update first") from None
@@ -170,5 +172,5 @@ def stop(current, v_max, a_max, j_max=math.inf):
     try:
         _call("motion_stop", ctypes.byref(state), ctypes.byref(limits), ctypes.byref(raw))
     except InvalidInput as error:
-        raise _explained(error, *_stop_requests(state, limits)) from None
+        raise _explained_start(error, *_stop_requests(state, limits)) from None
     return Trajectory(raw)

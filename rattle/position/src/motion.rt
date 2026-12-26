@@ -2,11 +2,11 @@
 
 use std::marker::Model;
 
-use crate::nat::{at_most, constant, decode, plus, times};
+use crate::nat::{at_most, constant, decode, minus, nonpos, plus, sub, times};
 
 ghost { from RattleFloats.Ieee use Float };
 ghost { from RattleFloats.Value use IsFinite, val };
-ghost { from reals.Rational.Rat use 𝟘 };
+ghost { from reals.Rational.Rat use 𝟘, nat, ◌<◌ as ◌≺◌ };
 
 #[derive(Copy, Clone, Drop)]
 pub struct Profile {
@@ -37,35 +37,43 @@ fn min_float(x: f64, y: f64) -> f64
     if x <= y { x } else { y }
 }
 
-// Decides `d <= capacity` over the rationals.
+// Decides `|to - from| <= capacity` over the rationals. The shorter operand of a product comes first, which is less work (src/nat.rt).
 #[total]
-fn exact_fits(t: f64, d: f64, v: f64, a: f64) -> bool
-    requires { specs.Normal t × specs.Normal d × specs.Normal v × specs.Normal a }
-    ensures { specs.Fits t d v a result }
+fn exact_fits(t: f64, from: f64, to: f64, v: f64, a: f64, work: &mut u64) -> bool
+    requires { specs.Held t × specs.Held from × specs.Held to × specs.Held v × specs.Held a }
+    requires positive { 𝟘 ≺ val a }
+    ensures { specs.Fits t (specs.change from to) v a result }
+    ensures steps { work.new ≤ work.old + 67994 }
+    ensures grows { work.old ≤ work.new }
 {
-    let t = decode(t.to_bits());
-    let d = decode(d.to_bits());
-    let v = decode(v.to_bits());
-    let a = decode(a.to_bits());
-    let half = times(&t, &constant(1, 1));
-    if at_most(&times(&a, &half), &v) {
+    let t = decode(t.to_bits(), work);
+    let gap = sub(&decode(to.to_bits(), work), &decode(from.to_bits(), work), work);
+    let d = if nonpos(sub(&gap, &constant(0, 0, work), work), work) { minus(gap, work) } else { gap };
+    let v = decode(v.to_bits(), work);
+    let a = decode(a.to_bits(), work);
+    let half = times(&constant(1, 1, work), &t, work);
+    if at_most(&times(&a, &half, work), &v, work) {
         // The ramp fills half of the duration.
-        at_most(&d, &times(&a, &times(&half, &half)))
+        at_most(&d, &times(&a, &times(&half, &half, work), work), work)
     } else {
         // The ramp reaches v: d <= v (t - v / a), multiplied by a.
-        let left = plus(&times(&a, &d), &times(&v, &v));
-        at_most(&left, &times(&times(&a, &v), &t))
+        let left = plus(&times(&a, &d, work), &times(&v, &v, work), work);
+        at_most(&left, &times(&t, &times(&a, &v, work), work), work)
     }
 }
 
-// Whether a motion of duration t covers d. Rounded arithmetic decides all but
-// the distances within a relative 2^-47 of the capacity.
+// Whether a motion of duration t gets from one end to the other, d = |to - from| rounded once. Rounded
+// arithmetic decides all but the distances within a relative 2^-47 of the capacity. `work` gets the steps of the
+// exact numbers (src/nat.rt), here and below.
 #[total]
-pub fn fits(t: f64, d: f64, v: f64, a: f64) -> bool
-    requires inputs { specs.Inputs d v a }
+pub fn fits(t: f64, from: f64, to: f64, d: f64, v: f64, a: f64, work: &mut u64) -> bool
+    requires inputs { specs.Rounded (specs.change from to) d × specs.Limit v × specs.Limit a }
+    requires ends { IsFinite from × IsFinite to }
     requires duration { specs.Duration t }
-    ensures { specs.Fits t d v a result }
-    ensures exact { result ≡ specs.fits_in t d v a }
+    ensures { specs.Fits t (specs.change from to) v a result }
+    ensures exact { result ≡ specs.fits_in t (specs.change from to) v a }
+    ensures steps { work.new ≤ work.old + 67994 }
+    ensures grows { work.old ≤ work.new }
 {
     let half = 0.5 * t;
     let tau = v / a;
@@ -79,38 +87,50 @@ pub fn fits(t: f64, d: f64, v: f64, a: f64) -> bool
     if d > capacity * 1.0000000000000071 {
         return false;
     }
-    exact_fits(t, d, v, a)
+    exact_fits(t, from, to, v, a, work)
 }
 
+// |to - from|, rounded once. No accepted distance exceeds 7e3 v < 7e12.
 #[total]
-pub fn fastest<level l>(d: f64, v: f64, a: f64) -> Result<Profile, Error>
-    where l >= 1, logic l
-    requires { specs.Inputs d v a }
-    ensures finite { specs.OnOk (λ p. specs.Finite p) result }
-    ensures limits { specs.OnOk (λ p. specs.Limits v a p) result }
-    ensures duration { specs.OnOk (λ p. specs.Timing p) result }
-    ensures reaches { specs.OnOk (λ p. specs.Reaches d p) result }
-    ensures zero_distance { specs.OnOk (λ p. specs.ZeroDistance d p × (val d ≡ 𝟘 → val p.0 ≡ 𝟘)) result }
-    ensures optimal { specs.OnOk1 (λ p. specs.Optimal d v a p.0) result }
-    ensures decision { specs.Decision d v a result }
-    ensures real_duration { specs.RealFeasibility specs.t_hi d v a }
-    ensures exact { result ≡ specs.quickest d v a }
+fn distance(from: f64, to: f64) -> f64
+    requires { IsFinite from × IsFinite to }
+    ensures { specs.near result ≡ true → specs.Rounded (specs.change from to) result }
+    ensures far { specs.near result ≡ false → nat 7000000000000 ≺ specs.change from to }
+    ensures exact { result ≡ specs.distance from to }
 {
-    if !fits(7e3, d, v, a) {
+    if from < to { to - from } else { from - to }
+}
+
+/// The fastest motion from one end to the other: of a position from rest to rest, or of a velocity from no
+/// acceleration to none, with `v` the limit of the acceleration and `a` that of the jerk. Its direction is
+/// the caller's: `k` is the size of the acceleration.
+#[total]
+pub fn fastest<level l>(from: f64, to: f64, v: f64, a: f64, work: &mut u64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    requires { specs.Ends from to v a }
+    ensures found { specs.Found (specs.change from to) v a result }
+    ensures exact { result ≡ specs.quickest from to v a }
+    ensures steps { work.new ≤ work.old + 67994 }
+    ensures grows { work.old ≤ work.new }
+{
+    let d = distance(from, to);
+    if !((0.0 <= d) & (d <= 1e13)) {
+        return Err(Error::TrajectoryDuration);
+    }
+    if !fits(7e3, from, to, d, v, a, work) {
         return Err(Error::TrajectoryDuration);
     }
     if d == 0.0 {
         return Ok(Profile { t: 0.0, r: 0.0, k: 0.0 });
     }
-    // Below this cutoff (2^-74) the distance is smaller than the absolute
-    // tolerance and than v^2 / a. Take the square root before division to
-    // preserve subnormal input distances.
+    // Below this cutoff (2^-74), which is less than v^2 / a, take the square root before division to
+    // preserve subnormal distances.
     if d < 5.293955920339377e-23 {
         let root_a = a.sqrt();
         let root_d = d.sqrt();
-        let half = root_d / root_a;
-        let t = half + half;
-        return Ok(Profile { t, r: 0.0, k: 0.0 });
+        let r = root_d / root_a;
+        let t = r + r;
+        return Ok(Profile { t, r, k: a });
     }
     let tau = v / a;
     let travel = d / v;
@@ -126,6 +146,21 @@ pub fn fastest<level l>(d: f64, v: f64, a: f64) -> Result<Profile, Error>
     Ok(Profile { t, r: tau, k: a })
 }
 
+/// `fastest` for any arguments: `InvalidInput` for an end that is not finite or a limit outside `[1e-6, 1e9)`.
+#[total]
+pub fn between<level l>(from: f64, to: f64, v: f64, a: f64, work: &mut u64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures answer { specs.Between from to v a result }
+    ensures exact { result ≡ specs.joined from to v a }
+    ensures steps { work.new ≤ work.old + 67994 }
+    ensures grows { work.old ≤ work.new }
+{
+    if !(from.is_finite() & to.is_finite() & (1e-6 <= v) & (v < 1e9) & (1e-6 <= a) & (a < 1e9)) {
+        return Err(Error::InvalidInput);
+    }
+    fastest(from, to, v, a, work)
+}
+
 #[total]
 pub fn with_duration<level l>(t: f64, d: f64, v: f64, a: f64) -> Option<Profile>
     where l >= 1, logic l
@@ -133,13 +168,14 @@ pub fn with_duration<level l>(t: f64, d: f64, v: f64, a: f64) -> Option<Profile>
     requires duration { specs.Duration t }
     ensures accepted { specs.Accepted t d v a result }
     ensures feasible { specs.Feasibility t d v a result }
-    ensures real_feasibility { specs.RealFeasibility t d v a }
+    ensures real_feasibility { specs.RealFeasibility t (val d) v a }
     ensures exact { result ≡ specs.timed t d v a }
 {
     if d == 0.0 {
         return Some(Profile { t, r: 0.0, k: 0.0 });
     }
-    if !fits(t, d, v, a) {
+    let mut work = 0;
+    if !fits(t, 0.0, d, d, v, a, &mut work) {
         return None;
     }
     // Use the longest admissible ramp and choose an acceleration for its area.
@@ -163,8 +199,9 @@ pub fn run_case<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profil
     if !((0.0 <= d) & d.is_finite() & (1e-6 <= v) & (v < 1e9) & (1e-6 <= a) & (a < 1e9)) {
         return Err(Error::InvalidInput);
     }
+    let mut work = 0;
     if t == 0.0 {
-        return match fastest(d, v, a) {
+        return match fastest(0.0, d, v, a, &mut work) {
             Ok(p) => Ok(Some(p)),
             Err(error) => Err(error),
         };
@@ -176,7 +213,7 @@ pub fn run_case<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profil
         return Err(Error::TrajectoryDuration);
     }
     // A distance too long for any accepted duration is an error here too, not `None`.
-    if !fits(7e3, d, v, a) {
+    if !fits(7e3, 0.0, d, d, v, a, &mut work) {
         return Err(Error::TrajectoryDuration);
     }
     Ok(with_duration(t, d, v, a))

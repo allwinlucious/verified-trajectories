@@ -135,5 +135,5 @@ Of the 4,224 answers of seed 1, 3,283 have a `P` that can be doubled; it refuses
 names a `P` that is not needed, also for a target just beyond reach. With large end accelerations it refuses one that only removes them and stands still, in both forms, and one that gives a *whole* motion although there is a middle, or although the solver has one just beyond its reach. On long cruises it refuses one that never moves, and one that answers a target 4 % beyond reach.
 
 10,000 of these cases (seed 77) take 3.8 s together with reading and printing, on an AMD Ryzen 7 9850X3D in Docker with much other work on the
-machine: 0.38 ms each on average. An answer needs a call of the solver for each halving. These are measured times, not bounds. What is bounded
+machine: 0.38 ms each on average, before the enclosures and the guess of `P`, when an answer needed a call of the solver for each halving. These are measured times, not bounds. What is bounded
 is the number of steps.

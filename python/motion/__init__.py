@@ -110,8 +110,12 @@ class _Input(ctypes.Structure):
     _fields_ = [("control", ctypes.c_uint32), ("current", _State), ("target", _State), ("limits", _Limits)]
 
 
-class _Trajectory(ctypes.Structure):
+class _Main(ctypes.Structure):  # a motion that starts within the limits
     _fields_ = [("row", ctypes.c_uint32), ("flip", ctypes.c_uint32), ("words", ctypes.c_uint64 * 13)]
+
+
+class _Trajectory(ctypes.Structure):  # the same, and the way back into the limits before it
+    _fields_ = [*_Main._fields_, ("lead", ctypes.c_uint32), ("down", ctypes.c_uint32), ("way", ctypes.c_uint64 * 6)]
 
 
 MAX_AXES = 32
@@ -153,7 +157,8 @@ class _Joints(ctypes.Structure):
 
 
 class _Move(ctypes.Structure):
-    _fields_ = [("shared", ctypes.c_uint32), ("spare", ctypes.c_uint32), ("words", ctypes.c_uint64 * 41)]
+    _fields_ = [("shared", ctypes.c_uint32), ("spare", ctypes.c_uint32), ("words", ctypes.c_uint64 * 41),
+                ("lead", ctypes.c_uint32), ("down", ctypes.c_uint32), ("way", ctypes.c_uint64 * 6)]
 
 
 class _Moves(ctypes.Structure):
@@ -176,6 +181,7 @@ def _load():
         "motion_replan": [ctypes.POINTER(_Held), ctypes.c_uint64, ctypes.c_double, ctypes.POINTER(_Input)],
         "motion_sample": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_duration": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
+        "motion_recovery": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
         "motion_plan_axes": [ctypes.POINTER(_Axes), ctypes.POINTER(_Trajectories)],
         "motion_jerk": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(ctypes.c_double)],
         "motion_check": [ctypes.POINTER(_Input), ctypes.POINTER(_Reason)],
@@ -184,6 +190,7 @@ def _load():
         "motion_plan_joints": [ctypes.POINTER(_Joints), ctypes.POINTER(_Moves), ctypes.POINTER(ctypes.c_uint32)],
         "motion_move_sample": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_move_duration": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
+        "motion_move_recovery": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
         "motion_moves_duration": [ctypes.POINTER(_Moves), ctypes.c_uint32, ctypes.POINTER(_Span)],
         "motion_move_jerk": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(ctypes.c_double)],
         # include/motion_queries.h: queries.py passes these structs by reference.
@@ -246,6 +253,7 @@ _ERRORS = {
 
 _NO_JOINT = 2 ** 32 - 1  # MOTION_NO_JOINT
 _KEPT = 5  # MOTION_KEPT
+_STARTS_OUTSIDE = (17, 18, 19)  # the MOTION_RULE_... about a start outside the limits
 
 
 def _raise(name, code, joint=None):
@@ -280,6 +288,26 @@ def _explained(error, *requests):
     return error
 
 
+def _refused(request):
+    """What to ask `motion_check` after a planner that recovers from a start outside the limits refused the request: a start outside
+    is then not the reason, so the same request from a start at rest."""
+    reason = _reason("motion_check", request)
+    if reason is None or reason.rule not in _STARTS_OUTSIDE:
+        return request
+    return _Input(request.control, _State(request.current.p, 0, 0), request.target, request.limits)
+
+
+def _explained_start(error, *requests):
+    """The error of a planner that recovers from a start outside the limits, saying why it refused one of these requests."""
+    explained = _explained(error, *map(_refused, requests))
+    if explained is error and any(_refused(request) is not request for request in requests):
+        where = "" if error.joint is None else f"joint {error.joint}: "
+        explained = InvalidInput(f"{where}the current state is outside the limits, and too far for a way back in numbers of binary64, or no "
+                                 "motion within the limits leads from the end of the way back to the target")
+        explained.joint = error.joint
+    return explained
+
+
 class Trajectory:
     """A planned motion."""
 
@@ -289,9 +317,17 @@ class Trajectory:
 
     @property
     def duration(self):
-        """The duration in seconds, rounded toward zero."""
+        """The duration in seconds, rounded toward zero, or up for a start outside the limits: then `recovery` never exceeds it."""
         seconds = ctypes.c_double()
         _call("motion_duration", self._raw, seconds)
+        return seconds.value
+
+    @property
+    def recovery(self):
+        """The time until which a limit may be exceeded, for a start outside the limits; 0.0 for one within them. It is rounded up, so a
+        sample at it is within the limits."""
+        seconds = ctypes.c_double()
+        _call("motion_recovery", self._raw, seconds)
         return seconds.value
 
     def sample(self, t):
@@ -305,14 +341,16 @@ class Trajectory:
 
         At a switch it is that of the phase which begins there, and from the end of the motion on it is 0. Without
         a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time. Where the acceleration or
-        the speed jumps the jerk would be infinite: this is the jerk right after the jump.
+        the speed jumps the jerk would be infinite: this is the jerk right after the jump. Before `recovery` it is j_max with its sign,
+        or 0 while the joint only waits for its speed to come down.
         """
         jerk = ctypes.c_double()
         self._read("motion_jerk", t, jerk)
         return jerk.value
 
     def extrema(self):
-        """The least and the greatest position from the start to the end, each with the first time there.
+        """The least and the greatest position from the start to the end, each with the first time there. A motion that starts outside its
+        limits (`recovery` is not 0) raises InvalidInput here, in `first_time_at`, `first_time_at_speed` and `phases`.
 
         `least` is rounded down and `greatest` up, so the motion is between the two at every instant. The times are rounded
         down.
@@ -360,6 +398,14 @@ class GroupTrajectory(Trajectory):
         """The duration in seconds, the same number for every joint of the group."""
         seconds = ctypes.c_double()
         _call("motion_move_duration", self._raw, seconds)
+        return seconds.value
+
+    @property
+    def recovery(self):
+        """The time until which this joint may exceed a limit, if it starts outside its limits; 0.0 for a start within them. It is
+        rounded up, so a sample at it is within the limits."""
+        seconds = ctypes.c_double()
+        _call("motion_move_recovery", self._raw, seconds)
         return seconds.value
 
     def sample(self, t):
@@ -443,8 +489,13 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
     with j_max=math.inf, there is no jerk limit. v_max and a_max may be math.inf too, for no limit, and each limit
     may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits.
-    With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start, which
-    has to be within v_max. A sample at a jump gives the speed after it. An argument of the wrong shape or type raises
+    With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start.
+    A sample at a jump gives the speed after it.
+    From a state outside the limits the joint first gets back within them, as fast
+    as it can: until `recovery`, a limit may be exceeded. With a low v_max, a_max**2 > 4 * j_max * v_max, that is the fastest way back
+    under the smaller acceleration limit 2 * sqrt(j_max * v_max), and it can take longer than one under a_max. `check` says whether a
+    start is outside. One that is so far outside that a rounding step of binary64 is large against the limits is refused, and with a
+    limit of 0 one outside raises NoMotion. An argument of the wrong shape or type raises
     InvalidInput, as a value outside the accepted range does. That error says which rule is broken and by what.
 
     If `current` and `target` are both in motion, a rounding error of `current` can need a long detour. Where that saves one, the
@@ -457,7 +508,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     try:
         _call("motion_plan", request, raw)
     except InvalidInput as error:
-        raise _explained(error, request) from None
+        raise _explained_start(error, request) from None
     return Trajectory(raw, request)
 
 
@@ -499,13 +550,14 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
     try:
         _raise("motion_replan", code)
     except InvalidInput as error:
-        raise _explained(error, request) from None
+        raise _explained_start(error, request) from None
     return Trajectory(held.trajectory, request)
 
 
 def check(current, target, v_max, a_max, j_max=math.inf, control="position"):
-    """Why `plan` refuses these values: a Reason with the first rule that they break, or None if it does not.
+    """The first rule that these values break, as a Reason, or None if they break none.
 
+    The rules 17 to 19 say that the current state is outside the limits: `plan` then recovers first. It refuses every other one.
     A motion longer than 7000 s has no Reason, nor has an input for which `plan` raises NoMotion, Unbounded or LimitRange:
     it is not invalid. An argument of the wrong shape or type raises
     InvalidInput, as in `plan`.
@@ -679,7 +731,7 @@ def _explained_joint(error, request):
     joint = None if error.joint is None else request.joints[error.joint]
     if joint is None or joint.mode == _MODES["off"]:
         return error
-    return _explained(error, _Input(joint.control, joint.current, joint.target, joint.limits))
+    return _explained_start(error, _Input(joint.control, joint.current, joint.target, joint.limits))
 
 
 def plan_joints(joints, min_duration=None, cycle=None):
@@ -702,6 +754,11 @@ def plan_joints(joints, min_duration=None, cycle=None):
     the other limits of its joint are raised. Speed and acceleration then pass the limits by at most a relative 1e-12 in all, or 2e-12 for a joint with "line",
     for one that starts more than about 2.3e-13 past a limit, and for one that goes on as it is because a limit is 0 or, with control "velocity", a_max and
     j_max are math.inf. No bound on the jerk of a joint of such a group is proved.
+
+    A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion. Then the group
+    arrives together. A group with two or more joints with "line" raises NoLine if any
+    joint of it starts outside. If the group has to wait for a way back, a joint of it with v_max or a_max math.inf, or with a limit of 0,
+    raises LimitRange (with control="velocity" v_max is not read and does not count). `min_duration` and `cycle` are about the whole motion, the way back included.
 
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
     before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.
@@ -763,7 +820,9 @@ def span(motions):
         if isinstance(one, GroupTrajectory):
             raw.joints[i] = one._raw
         else:
-            ctypes.memmove(ctypes.byref(raw.joints[i], _Move.words.offset), ctypes.byref(one._raw), ctypes.sizeof(_Trajectory))
+            move, own = raw.joints[i], one._raw
+            ctypes.memmove(ctypes.byref(move, _Move.words.offset), ctypes.byref(own), ctypes.sizeof(_Main))
+            move.lead, move.down, move.way = own.lead, own.down, own.way
     _call("motion_moves_duration", raw, len(motions), out)
     return Span(out.first, out.last, out.first_joint, out.last_joint)
 
@@ -771,7 +830,10 @@ def span(motions):
 def _motion(move):
     if move.shared:
         return GroupTrajectory(_Move.from_buffer_copy(move))
-    return Trajectory(_Trajectory.from_buffer_copy(move, _Move.words.offset))
+    raw = _Trajectory()
+    ctypes.memmove(ctypes.byref(raw), ctypes.byref(move, _Move.words.offset), ctypes.sizeof(_Main))
+    raw.lead, raw.down, raw.way = move.lead, move.down, move.way
+    return Trajectory(raw)
 
 
 from . import queries  # noqa: E402  (it needs the names above)

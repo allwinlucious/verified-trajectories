@@ -188,7 +188,7 @@ class Lock(unittest.TestCase):
     def test_other_rattle_commit(self):
         workflow = ".github/workflows/rattle.yml"
         self.edit(workflow, "RATTLE_COMMIT: ", "RATTLE_COMMIT: 0")
-        self.assert_refused("rattle", "ramps", "velocity", "scurve", PATTERN, *OVER)
+        self.assert_refused("rattle", "ramps", "velocity", "position", PATTERN, *OVER)
 
     def test_records_that_are_missing_empty_doubled_or_left_over(self):
         record = self.root / "statements/ramps.txt"

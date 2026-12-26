@@ -1,0 +1,63 @@
+#![dialect(Rust)]
+
+//! Whether the words of a motion are ones that a plan writes. The functions that read a motion ask this first, so that they refuse the
+//! same words at every time: see `motion_trajectory` in include/motion.h.
+
+use joint_modes::motion::Motion as Main;
+use motion::sample::{Trajectory, wellformed};
+use outside::parts::{Lead, Motion};
+use ramps::fixed::{at_most, blank, set_constant, set_decode};
+use shared_motion::sample::formed;
+
+ghost { from Rattle.motion_ffi.specs.Words use Good, Good-main as Good_main, Whole, tidy };
+
+// Without a way back every other word of it is 0, and a hold alone has no acceleration of its own. The rest of a way back is checked
+// where it is read.
+#[total]
+pub(crate) fn tidy(lead: &Lead) -> bool
+    ensures { result ≡ tidy lead.now }
+{
+    if lead.kind == 0 {
+        lead.down == 0 && lead.p0 == 0 && lead.v0 == 0 && lead.a0 == 0 && lead.rate == 0 && lead.d1 == 0 && lead.d2 == 0
+    } else {
+        lead.kind != 2 || lead.a0 == 0
+    }
+}
+
+// Whether a trajectory can be read at all.
+#[total]
+fn good(tr: &Trajectory) -> bool
+    ensures { result ≡ true → Good tr.now }
+    ensures back { result ≡ false → ¬ (Good tr.now) }
+{
+    // Nobody asks for the steps here.
+    let mut work = 0;
+    if !wellformed(tr) {
+        return false;
+    }
+    let mut rate = blank();
+    let mut zero = blank();
+    set_decode(&mut rate, tr.j, &mut work);
+    set_constant(&mut zero, 0, 0, &mut work);
+    !at_most(&rate, &zero, &mut work)
+}
+
+#[total]
+pub(crate) fn whole(m: &Motion) -> bool
+    ensures { result ≡ true → Whole m.now }
+    ensures back { result ≡ false → ¬ (Whole m.now) }
+{
+    tidy(&m.lead) && good(&m.main)
+}
+
+// The same for the main part of a joint among several.
+#[total]
+pub(crate) fn good_main(m: &Main) -> bool
+    ensures { result ≡ true → Good_main m.now }
+    ensures back { result ≡ false → ¬ (Good_main m.now) }
+{
+    match m {
+        Main::Own(tr) => good(tr),
+        Main::Shared(group) => formed(group),
+    }
+}

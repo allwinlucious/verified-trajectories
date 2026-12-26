@@ -29,17 +29,16 @@ pub mod nat;
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 use position::motion;
-use position::nat;
 fn main()
-calls motion::Error, motion::run_case
+calls motion::Error, motion::Profile, motion::between, motion::run_case
 
 == rattle/position/src/motion.rt
 #![dialect(Rattle)]
 use std::marker::Model;
-use crate::nat::{ at_most, constant, decode, plus, times };
+use crate::nat::{ at_most, constant, decode, minus, nonpos, plus, sub, times };
 ghost { from RattleFloats.Ieee use Float };
 ghost { from RattleFloats.Value use IsFinite, val };
-ghost { from reals.Rational.Rat use 𝟘 };
+ghost { from reals.Rational.Rat use 𝟘, nat, ◌<◌ as ◌≺◌ };
 #[derive(Copy, Clone, Drop)] pub struct Profile { pub t: f64, pub r: f64, pub k: f64, }
 impl Model for Profile { ghost Value =
    { Float
@@ -47,31 +46,37 @@ impl Model for Profile { ghost Value =
   × Float }; ghost Profile =
    { λ t r k. (t, r, k) }; }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
-#[total] pub fn fits(t: f64, d: f64, v: f64, a: f64) -> bool
-  requires inputs { specs.Inputs d v a }
+#[total] pub fn fits(t: f64, from: f64, to: f64, d: f64, v: f64, a: f64, work: &mut u64) -> bool
+  requires inputs { specs.Rounded (specs.change from to) d
+  × specs.Limit v
+  × specs.Limit a }
+  requires ends { IsFinite from
+  × IsFinite to }
   requires duration { specs.Duration t }
-  ensures { specs.Fits t d v a result }
-  ensures exact { result ≡ specs.fits_in t d v a }
-#[total] pub fn fastest<level l>(d: f64, v: f64, a: f64) -> Result<Profile, Error>
+  ensures { specs.Fits t (specs.change from to) v a result }
+  ensures exact { result ≡ specs.fits_in t (specs.change from to) v a }
+  ensures steps { work.new ≤ work.old + 67994 }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn fastest<level l>(from: f64, to: f64, v: f64, a: f64, work: &mut u64) -> Result<Profile, Error>
   where l >= 1, logic l
-  requires { specs.Inputs d v a }
-  ensures finite { specs.OnOk (λ p. specs.Finite p) result }
-  ensures limits { specs.OnOk (λ p. specs.Limits v a p) result }
-  ensures duration { specs.OnOk (λ p. specs.Timing p) result }
-  ensures reaches { specs.OnOk (λ p. specs.Reaches d p) result }
-  ensures zero_distance { specs.OnOk (λ p. specs.ZeroDistance d p
-  × (val d ≡ 𝟘 → val p.0 ≡ 𝟘)) result }
-  ensures optimal { specs.OnOk1 (λ p. specs.Optimal d v a p.0) result }
-  ensures decision { specs.Decision d v a result }
-  ensures real_duration { specs.RealFeasibility specs.t_hi d v a }
-  ensures exact { result ≡ specs.quickest d v a }
+  requires { specs.Ends from to v a }
+  ensures found { specs.Found (specs.change from to) v a result }
+  ensures exact { result ≡ specs.quickest from to v a }
+  ensures steps { work.new ≤ work.old + 67994 }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn between<level l>(from: f64, to: f64, v: f64, a: f64, work: &mut u64) -> Result<Profile, Error>
+  where l >= 1, logic l
+  ensures answer { specs.Between from to v a result }
+  ensures exact { result ≡ specs.joined from to v a }
+  ensures steps { work.new ≤ work.old + 67994 }
+  ensures grows { work.old ≤ work.new }
 #[total] pub fn with_duration<level l>(t: f64, d: f64, v: f64, a: f64) -> Option<Profile>
   where l >= 1, logic l
   requires inputs { specs.Inputs d v a }
   requires duration { specs.Duration t }
   ensures accepted { specs.Accepted t d v a result }
   ensures feasible { specs.Feasibility t d v a result }
-  ensures real_feasibility { specs.RealFeasibility t d v a }
+  ensures real_feasibility { specs.RealFeasibility t (val d) v a }
   ensures exact { result ≡ specs.timed t d v a }
 #[total] pub fn run_case<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
   where l >= 1, logic l
@@ -84,52 +89,86 @@ impl Model for Profile { ghost Value =
 ghost { from Rattle.position.specs use number };
 #[total] pub fn word(x: u64) -> Vec<u32>
   ensures { number result ≡ x }
-#[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
+  ensures size { length result ≡ 2 }
+#[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32, work: &mut u64) -> Vec<u32>
   ensures { number result ≡ number x.now * k + number y.now + carry }
-#[total] pub fn mul(x: &[u32], y: &[u32]) -> Vec<u32>
+  ensures size { length result ≡ max (length x.now) (length y.now) + 1 }
+  ensures steps { work.new ≡ specs.counted work.old (max (length x.now) (length y.now) + 1) }
+#[total] pub fn mul(x: &[u32], y: &[u32], work: &mut u64) -> Vec<u32>
   ensures { number result ≡ number x.now * number y.now }
-#[total] pub fn le(x: &[u32], y: &[u32], borrow: u32) -> bool
+  ensures size { length result ≤ length y.now + 2 * length x.now }
+  ensures least { specs.counted work.old (length x.now + 1) ≤ work.new }
+  ensures steps { work.new ≤ work.old + specs.product_steps (length x.now) (length y.now) }
+#[total] pub fn le(x: &[u32], y: &[u32], borrow: u32, work: &mut u64) -> bool
   requires { borrow ≤ 1 }
   ensures { result ≡ true → number x.now + borrow ≤ number y.now }
   ensures back { result ≡ false → number y.now < number x.now + borrow }
-#[total] pub fn shift(x: &[u32], k: u64) -> Vec<u32>
+  ensures steps { work.new ≡ specs.counted work.old (max (length x.now) (length y.now) + 1) }
+#[total] pub fn shift(x: &[u32], k: u64, work: &mut u64) -> Vec<u32>
   ensures { number result ≡ number x.now * 2 ^ k }
+  ensures size { length result ≡ length x.now + k / 32 + 1 }
+  ensures steps { work.new ≡ specs.counted work.old (length x.now + k / 32 + 2) }
 use std::marker::Model;
 ghost
   { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 #[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
 impl Model for D { ghost Value =
    { ℚ
+  × ℕ
   × ℕ }; ghost D =
-   { λ p n e. (specs.dyad p n e, e) }; }
-#[total] pub fn minus(x: D) -> D
+   { λ p n e. (specs.dyad p n e, e, max (length p) (length n)) }; }
+#[total] pub fn minus(x: D, work: &mut u64) -> D
   ensures { result.0 ≡ neg x.0 }
   ensures size { result.1 ≡ x.1 }
-#[total] pub fn nonpos(x: D) -> bool
+  ensures length { result.2 ≡ x.2 }
+  ensures steps { work.new ≤ work.old + 1 }
+  ensures least { specs.counted work.old 1 ≤ work.new }
+#[total] pub fn nonpos(x: D, work: &mut u64) -> bool
   ensures { result ≡ true → x.0 ≼ 𝟘 }
   ensures back { result ≡ false → 𝟘 ≺ x.0 }
-#[total] pub fn plus(x: &D, y: &D) -> D
+  ensures steps { work.new ≤ work.old + x.2 + 1 }
+  ensures least { specs.counted work.old 1 ≤ work.new }
+#[total] pub fn plus(x: &D, y: &D, work: &mut u64) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
   ensures size { result.1 ≡ x.now.1 + y.now.1 }
-#[total] pub fn times(x: &D, y: &D) -> D
+  ensures length { result.2 ≤ max (x.now.2 + y.now.1 / 32) (y.now.2 + x.now.1 / 32) + 2 }
+  ensures steps { work.new ≤ work.old + 4 * (x.now.2 + y.now.1 / 32 + y.now.2 + x.now.1 / 32) + 12 }
+  ensures least { specs.counted work.old 1 ≤ work.new }
+#[total] pub fn times(x: &D, y: &D, work: &mut u64) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
   ensures size { result.1 ≡ x.now.1 + y.now.1 }
-#[total] pub fn decode(bits: u64) -> D
+  ensures length { result.2 ≤ y.now.2 + 2 * x.now.2 + 1 }
+  ensures steps
+    { (a : ℕ) → (b : ℕ) → x.now.2 ≤ a → y.now.2 ≤ b → work.new ≤ work.old + 4 * specs.product_steps a b + 2 * (b + 2
+  * a + 1) }
+  ensures least { specs.counted work.old 1 ≤ work.new }
+#[total] pub fn decode(bits: u64, work: &mut u64) -> D
   ensures { result.0 ≡ specs.value bits }
   ensures size { result.1 ≤ 1074 }
-#[total] pub fn constant(n: u64, e: u64) -> D
+  ensures length { result.2 ≤ 33 }
+  ensures steps { work.new ≤ work.old + 35 }
+  ensures least { specs.counted work.old 1 ≤ work.new }
+#[total] pub fn constant(n: u64, e: u64, work: &mut u64) -> D
   ensures { result.0 ≡ n // (2 ^ e) }
   ensures size { result.1 ≡ e }
-#[total] pub fn sub(x: &D, y: &D) -> D
+  ensures length { result.2 ≡ 2 }
+  ensures steps { work.new ≤ work.old + 1 }
+  ensures least { specs.counted work.old 1 ≤ work.new }
+#[total] pub fn sub(x: &D, y: &D, work: &mut u64) -> D
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
   ensures size { result.1 ≡ x.now.1 + y.now.1 }
-#[total] pub fn at_most(x: &D, y: &D) -> bool
+  ensures length { result.2 ≤ max (x.now.2 + y.now.1 / 32) (y.now.2 + x.now.1 / 32) + 2 }
+  ensures steps { work.new ≤ work.old + 4 * (x.now.2 + y.now.1 / 32 + y.now.2 + x.now.1 / 32) + 12 }
+  ensures least { specs.counted work.old 1 ≤ work.new }
+#[total] pub fn at_most(x: &D, y: &D, work: &mut u64) -> bool
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result ≡ true → x.now.0 ≼ y.now.0 }
   ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+  ensures steps { work.new ≤ work.old + 5 * (x.now.2 + y.now.1 / 32 + y.now.2 + x.now.1 / 32) + 15 }
+  ensures least { specs.counted work.old 1 ≤ work.new }
 
 == rattle/position/specs/Lib.antt
 pub mod Motion
@@ -142,8 +181,8 @@ use reals.Field.CompleteField as R
 from Rattle.core.specs.Numbers.F64 use from_bits, sqrt
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from RattleFloats.Ieee use Float, add, binary64, div, eq, fin, fits, le, lt, mul, sub
-from RattleFloats.Value use IsFinite, val, least_normal
-from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, ℕ, cond, ltb, ◌∷◌, []
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, ℕ, cond, ltb, min, ◌∷◌, []
 from RattleGenerated.Prelude use ◌+◌ as ◌⊞◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊠◌, ◌/◌ as ◌⊘◌
 from RattleIntegers.Integer use negsuc, pos
 from RattleTriples.Tests use T
@@ -156,6 +195,7 @@ from std.List use reverse
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
+from RattleGenerated.Prelude use Lift
 abbrev pub zero : Float
 zero =
   fin false 0 (pos 0)
@@ -171,6 +211,9 @@ t_lo =
 abbrev pub t_hi : Float
 t_hi =
   fin false 875 (pos 3)
+abbrev pub unit : ℚ
+unit =
+  1 // (2 ^ 53)
 abbrev pub Distance : Float → Type 0
 Distance d =
   IsFinite d
@@ -190,6 +233,21 @@ Duration t =
   IsFinite t
   × (val t_lo ≤ val t)
   × (val t ≤ val t_hi)
+abbrev pub change : Float → Float → ℚ
+change from-end to-end =
+  abs (val to-end - val from-end)
+abbrev pub Rounded : ℚ → Float → Type 0
+Rounded D d =
+  IsFinite d
+  × (𝟘 ≤ val d)
+  × (val d ≤ D + unit * D)
+  × (D ≤ val d + unit * D)
+abbrev pub Ends : Float → Float → Float → Float → Type 0
+Ends from-end to-end v a =
+  IsFinite from-end
+  × IsFinite to-end
+  × Limit v
+  × Limit a
 abbrev pub Requested : Float → Type 0
 Requested t =
   IsFinite t
@@ -209,14 +267,11 @@ Finite p =
   IsFinite p.0
   × IsFinite p.1
   × IsFinite p.2
-abbrev pub unit : ℚ
-unit =
-  1 // (2 ^ 53)
 abbrev pub Limits : Float → Float → Profile → Type 0
 Limits v a p =
   (𝟘 ≤ val p.2)
   × (val p.2 ≤ val a)
-  × (val p.2 * val p.1 ≤ (nat 1 + nat 10 * unit) * val v)
+  × (val p.2 * val p.1 ≤ (nat 1 + nat 8 * unit) * val v)
 abbrev pub Timing : Profile → Type 0
 Timing p =
   (𝟘 ≤ val p.0)
@@ -235,6 +290,11 @@ abbrev pub ZeroDistance : Float → Profile → Type 0
 ZeroDistance d p =
   val d ≡ 𝟘 → (val p.1 ≡ 𝟘)
   × (val p.2 ≡ 𝟘)
+abbrev pub Covers : ℚ → Float → Profile → Type 0
+Covers D a p =
+  (abs (val p.2 * val p.1 * (val p.0 - val p.1) - D) ≤ nat 10 * unit * D)
+  × (¬ (D ≡ 𝟘) → p.2 ≡ a)
+  × (D ≡ 𝟘 → p ≡ (zero, zero, zero))
 abbrev pub minimum : ℚ → ℚ → ℚ
 minimum x y =
   elim (≤_dec x y) [inl _ ↦ x
@@ -248,10 +308,10 @@ Capacity t v a =
   let r =
   minimum h tau in
   val a * r * (val t - r)
-abbrev pub Fits : Float → Float → Float → Float → Bool → Type 0
-Fits t d v a result =
-  (result ≡ true → val d ≤ Capacity t v a)
-  × (result ≡ false → Capacity t v a < val d)
+abbrev pub Fits : Float → ℚ → Float → Float → Bool → Type 0
+Fits t D v a result =
+  (result ≡ true → D ≤ Capacity t v a)
+  × (result ≡ false → Capacity t v a < D)
 abbrev pub Accepted : Float → Float → Float → Float → Option Profile → Type 0
 Accepted _ _ _ _ none =
   Unit
@@ -271,22 +331,6 @@ abbrev pub Feasibility : Float → Float → Float → Float → Option Profile 
 Feasibility t d v a p =
   ((val d ≤ Capacity t v a) → IsSome p)
   × ((nat 1 + nat 8 * unit) * Capacity t v a < val d → p ≡ none)
-abbrev pub OnOk : (Profile → Type 0) → Result Profile motion-Error → Type 0
-OnOk P (Ok p) =
-  P p
-OnOk _ (Err _) =
-  Unit
-abbrev pub OnOk1 : (Profile → Type 1) → Result Profile motion-Error → Type 1
-OnOk1 P (Ok p) =
-  P p
-OnOk1 _ (Err _) =
-  Unit
-abbrev pub Decision : Float → Float → Float → Result Profile motion-Error → Type 0
-Decision d v a (Ok _) =
-  val d ≤ Capacity t_hi v a
-Decision d v a (Err e) =
-  (e ≡ TrajectoryDuration)
-  × (Capacity t_hi v a < val d)
 abbrev pub Fastest : Float → Float → Float → Profile → Type 0
 Fastest d v a p =
   Finite p
@@ -319,22 +363,48 @@ tolerance =
 abbrev pub Accurate : ℝ → Float → Type 0
 Accurate best t =
   R.abs (real t -ℝ best) ≤ℝ rat tolerance *ℝ best +ℝ rat (1 // (2 ^ 1074))
-abbrev pub Optimal : Float → Float → Float → Float → Type 1
-Optimal d v a t =
+abbrev pub Optimal : ℚ → Float → Float → Float → Type 1
+Optimal D v a t =
   (best : ℝ)
-  × Motion.Exact (real d) (real v) (real a) best
-  × Motion.IsLeast (real d) (real v) (real a) best
+  × Motion.Exact (rat D) (real v) (real a) best
+  × Motion.IsLeast (rat D) (real v) (real a) best
   × Accurate best t
-abbrev pub RealFeasibility : Float → Float → Float → Float → Type 1
-RealFeasibility t d v a =
+abbrev pub RealFeasibility : Float → ℚ → Float → Float → Type 1
+RealFeasibility t D v a =
   (best : ℝ)
-  × Motion.Exact (real d) (real v) (real a) best
-  × Motion.Feasible (real d) (real v) (real a) best (real t) (rat (Capacity t v a))
-abbrev pub Normal : Float → Type 0
-Normal x =
+  × Motion.Exact (rat D) (real v) (real a) best
+  × Motion.Feasible (rat D) (real v) (real a) best (real t) (rat (Capacity t v a))
+abbrev pub Found : ℚ → Float → Float → Result Profile motion-Error → Type 1
+Found D v a (Ok p) =
+  (D ≤ Capacity t_hi v a)
+  × Finite p
+  × Limits v a p
+  × Timing p
+  × Covers D a p
+  × Optimal D v a p.0
+Found D v a (Err e) =
+  (e ≡ TrajectoryDuration)
+  × (Capacity t_hi v a < D)
+  × RealFeasibility t_hi D v a
+abbrev pub Between : Float → Float → Float → Float → Result Profile motion-Error → Type 1
+Between from-end to-end v a (Ok p) =
+  Ends from-end to-end v a
+  × Found (change from-end to-end) v a (Ok p)
+Between from-end to-end v a (Err TrajectoryDuration) =
+  Ends from-end to-end v a
+  × Found (change from-end to-end) v a (Err TrajectoryDuration)
+Between from-end to-end v a (Err InvalidInput) =
+  Lift (¬ (Ends from-end to-end v a))
+abbrev pub Held : Float → Type 0
+Held x =
   IsFinite x
   × T (fits binary64 x)
-  × (least_normal binary64 ≤ val x)
+abbrev pub counted : ℕ → ℕ → ℕ
+counted w n =
+  min (w ⊞ n) 18446744073709551615
+abbrev pub product_steps : ℕ → ℕ → ℕ
+product_steps a b =
+  1 ⊞ a ⊠ (b ⊞ a ⊞ 2)
 abbrev pub digits : List ℕ → ℕ
 digits [] =
   0
@@ -362,26 +432,34 @@ abbrev pub Least : Float → Float → Float → Float → Result (Option Profil
 Least d v a t (Err InvalidInput) =
   Unit
 Least d v a t (Err TrajectoryDuration) =
-  val t ≡ 𝟘 → RealFeasibility t_hi d v a
+  val t ≡ 𝟘 → RealFeasibility t_hi (val d) v a
 Least d v a t (Ok none) =
-  RealFeasibility t d v a
+  RealFeasibility t (val d) v a
 Least d v a t (Ok (some p)) =
   ◌⊎◌ { 1, 1 } ((val t ≡ 𝟘)
   × (val d ≡ 𝟘 → val p.0 ≡ 𝟘)
-  × Optimal d v a p.0) (Duration t
+  × Optimal (val d) v a p.0) (Duration t
   × Feasibility t d v a (some p)
-  × RealFeasibility t d v a)
+  × RealFeasibility t (val d) v a)
 abbrev pub lesser : Float → Float → Float
 lesser x y =
   cond (le x y) x y
 abbrev pub half : Float
 half =
   from_bits 4602678819172646912
-abbrev pub fits_in : Float → Float → Float → Float → Bool
-fits_in t d v a =
-  qleb (val d) (Capacity t v a)
-abbrev pub quickest : Float → Float → Float → Result Profile motion-Error
-quickest d v a =
+abbrev pub fits_in : Float → ℚ → Float → Float → Bool
+fits_in t D v a =
+  qleb D (Capacity t v a)
+abbrev pub distance : Float → Float → Float
+distance from-end to-end =
+  cond (lt from-end to-end) (sub binary64 to-end from-end) (sub binary64 from-end to-end)
+abbrev pub near : Float → Bool
+near d =
+  le zero d && le d (from_bits 4801453603149578240)
+abbrev pub quickest : Float → Float → Float → Float → Result Profile motion-Error
+quickest from-end to-end v a =
+  let d =
+  distance from-end to-end in
   let root =
   div binary64 (sqrt d) (sqrt a) in
   let ramp =
@@ -390,9 +468,10 @@ quickest d v a =
   div binary64 v a in
   let travel =
   div binary64 d v in
-  cond (fits_in t_hi d v a) (cond (eq d zero) (Ok (zero, zero, zero)) (cond (lt d (from_bits
-  4273916046374600704)) (Ok (add binary64 root root, zero, zero)) (cond (le travel tau) (Ok (add binary64 ramp
-  ramp, ramp, a)) (Ok (lesser (add binary64 travel tau) t_hi, tau, a))))) (Err TrajectoryDuration)
+  cond (near d) (cond (fits_in t_hi (change from-end to-end) v a) (cond (eq d zero) (Ok (zero, zero, zero)) (
+  cond (lt d (from_bits 4273916046374600704)) (Ok (add binary64 root root, root, a)) (cond (le travel tau) (Ok
+  (add binary64 ramp ramp, ramp, a)) (Ok (lesser (add binary64 travel tau) t_hi, tau, a))))) (Err
+  TrajectoryDuration)) (Err TrajectoryDuration)
 abbrev pub longest : Float → Float → Float → Float
 longest t v a =
   lesser (mul binary64 half t) (div binary64 v a)
@@ -403,7 +482,8 @@ abbrev pub timed : Float → Float → Float → Float → Option Profile
 timed t d v a =
   let r =
   longest t v a in
-  cond (eq d zero) (some (t, zero, zero)) (cond (fits_in t d v a) (some (t, r, gentlest t d r a)) none)
+  cond (eq d zero) (some (t, zero, zero)) (cond (fits_in t (change zero d) v a) (some (t, r, gentlest t d r a)
+  ) none)
 abbrev pub offered : Result Profile motion-Error → Result (Option Profile) motion-Error
 offered (Ok p) =
   Ok (some p)
@@ -412,11 +492,15 @@ offered (Err e) =
 abbrev pub in_range : Float → Bool
 in_range x =
   le l_lo x && lt x l_hi
+abbrev pub joined : Float → Float → Float → Float → Result Profile motion-Error
+joined from-end to-end v a =
+  cond (is_finite from-end && is_finite to-end && in_range v && in_range a) (quickest from-end to-end v a) (
+  Err InvalidInput)
 abbrev pub answered : Float → Float → Float → Float → Result (Option Profile) motion-Error
 answered d v a t =
-  cond (le zero d && is_finite d && in_range v && in_range a) (cond (eq t zero) (offered (quickest d v a)) (
-  cond (le t_lo t && is_finite t) (cond (lt t_hi t) (Err TrajectoryDuration) (cond (fits_in t_hi d v a) (Ok (
-  timed t d v a)) (Err TrajectoryDuration))) (Err InvalidInput))) (Err InvalidInput)
+  cond (le zero d && is_finite d && in_range v && in_range a) (cond (eq t zero) (offered (quickest zero d v a)
+  ) (cond (le t_lo t && is_finite t) (cond (lt t_hi t) (Err TrajectoryDuration) (cond (fits_in t_hi (change
+  zero d) v a) (Ok (timed t d v a)) (Err TrajectoryDuration))) (Err InvalidInput))) (Err InvalidInput)
 
 == rattle/position/specs/Motion.antt
 from reals.Dedekind use ℝ

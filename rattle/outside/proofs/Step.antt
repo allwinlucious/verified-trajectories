@@ -1,0 +1,342 @@
+-- The step between the way back and the main part: a number rounded toward zero and then moved to a limit is near the exact one.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, ℕ, cond, eqb, ltb, true, false, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.motion.specs use value, Finite, Limit, Within, Size, Toward, infinity, mag, overflow
+from Rattle.motion.specs.Lemmas.Limits use limit-pos, limit-low, limit-finite
+from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of, cancel, read-word
+from Rattle.motion.specs.Lemmas.Words use close, either, high, mag-neg, mag-pos, negated, next, nonneg, tiny-pos
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.outside.crate.proofs.Words use weak, two-pos, mirror, square-pos
+from Rattle.outside.specs use Clamped, Settles, settled, spare, room, reach, Floor
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Bool use ltb-eq-true_iff, ltb-eq-false_iff
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+abbrev pub ε : ℚ
+ε = 1 // (2 ^ 52)
+
+abbrev pub τ : ℚ
+τ = 1 // (2 ^ 1074)
+
+pub spare-pos : (x : ℚ) → Q0 ≼ x → spare x ≡ x ⊠ ε ⊞ τ
+spare-pos x h = ap (λ m. m ⊠ ε ⊞ τ) (mag-pos x h)
+
+pub spare-neg : (x : ℚ) → x ≼ Q0 → spare x ≡ qneg x ⊠ ε ⊞ τ
+spare-neg x h =
+    ap (λ m. m ⊠ ε ⊞ τ) (mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt)) (lin h (reify atom) unfold follows in tt))
+
+-- r is x, or nearer to zero by at most what rounding can take.
+abbrev pub ToZero : ℚ → ℚ → Type 0
+ToZero r x =
+    ((Q0 ≼ x) × (Q0 ≼ r) × (r ≼ x) × (x ⊟ r ≼ spare x))
+    ⊎ ((x ≼ Q0) × (r ≼ Q0) × (x ≼ r) × (r ⊟ x ≼ spare x))
+
+past-overflow : overflow ≼ value infinity
+past-overflow =
+    let top : 9218868437227405311 + 1 < 2 ^ 63 = omega in
+    let step = next 9218868437227405311 top in
+    let unit : value 8975249000899010560 ≼ 2 ^ (9218868437227405311 / (2 ^ 52) - 1) // (2 ^ 1074) =
+        lin tt (reify atom) unfold follows in tt in
+    lin (step & unit) (reify atom) unfold follows in tt
+
+pub near : (w : ℕ) (y x q : ℚ) → Q0 ≺ y → q ≡ y ⊠ x → Toward w y q → ToZero (value w) x
+near w y x q pos is h =
+    let m = h.0 in
+    let small : m < 2 ^ 63 = omega only (h.1) in
+    let some = nonneg m small in
+    let y0 = weak pos in
+    let c = close m omega in
+    let upper : mag q ≼ (value m ⊞ value m ⊠ ε ⊞ τ) ⊠ y =
+      elim h.3 [
+        | inl last ↦
+          let e : value infinity ≡ value (m + 1) = ap value (sym last) in
+          lin (weak h.4 & past-overflow ✕ y0 & e ✕ y0 & c ✕ y0) (reify atom) unfold follows in tt
+        | inr past ↦ lin (weak past & c ✕ y0) (reify atom) unfold follows in tt
+      ] in
+    elim (read-word w y q h).0 [
+      | inl p ↦
+        let size : mag q ≡ q = mag-pos q p.0 in
+        let x0 : Q0 ≼ x = cancel Q0 x y pos (lin (p.0 & is) (reify atom) unfold follows in tt) in
+        let le : value m ≼ x = cancel (value m) x y pos (lin (h.2 & size & is) (reify atom) unfold follows in tt) in
+        let ge : x ≼ value m ⊞ value m ⊠ ε ⊞ τ =
+          cancel x (value m ⊞ value m ⊠ ε ⊞ τ) y pos (lin (upper & size & is) (reify atom) unfold follows in tt) in
+        inl (x0, lin (p.1 & some) (reify atom) unfold follows in tt, lin (p.1 & le) (reify atom) unfold follows in tt
+          , lin (p.1 & ge & le & spare-pos x x0) (reify atom) unfold follows in tt)
+      | inr n ↦
+        let size : mag q ≡ qneg q =
+          mag-neg q (qneg q) (ring (reify atom) (unfold alike in tt)) (lin n.0 (reify atom) unfold follows in tt) in
+        let x0 : x ≼ Q0 = cancel x Q0 y pos (lin (n.0 & is) (reify atom) unfold follows in tt) in
+        let le : value m ≼ qneg x = cancel (value m) (qneg x) y pos (lin (h.2 & size & is) (reify atom) unfold follows in tt) in
+        let ge : qneg x ≼ value m ⊞ value m ⊠ ε ⊞ τ =
+          cancel (qneg x) (value m ⊞ value m ⊠ ε ⊞ τ) y pos (lin (upper & size & is) (reify atom) unfold follows in tt) in
+        inr (x0, lin (n.1 & some) (reify atom) unfold follows in tt, lin (n.1 & le) (reify atom) unfold follows in tt
+          , lin (n.1 & ge & le & spare-neg x x0) (reify atom) unfold follows in tt)
+    ]
+
+pub near-size : (r x : ℚ) → ToZero r x → Size (r ⊟ x) (spare x)
+near-size r x h = elim h [
+    | inl p ↦ (lin p.3 (reify atom) unfold follows in tt
+              , lin (p.2 & p.0 ✕ e0 & t0 & spare-pos x p.0) (reify atom) unfold follows in tt)
+    | inr n ↦ (lin (n.2 & n.0 ✕ e0 & t0 & spare-neg x n.0) (reify atom) unfold follows in tt
+              , lin n.3 (reify atom) unfold follows in tt)
+  ]
+  where
+    e0 : Q0 ≼ ε
+    e0 = lin tt (reify atom) unfold follows in tt
+    t0 : Q0 ≼ τ
+    t0 = weak tiny-pos
+
+pub toward-finite : (w : ℕ) (y q : ℚ) → Toward w y q → Finite w × (w < 2 ^ 64)
+toward-finite w y q h =
+    let small = h.1 in
+    let word = (read-word w y q h).1 in
+    elim h.5 [
+      | inl p ↦ let e = p.1 in (omega only (small, e), word)
+      | inr n ↦ elim n.1 [
+          | inl s ↦ let e = s.0 in (omega only (small, e), word)
+          | inr z ↦ let e = z.0 in (omega only e, word)
+        ]
+    ]
+
+-- r is nearer to zero than x, by at most d.
+abbrev pub Pulled : ℚ → ℚ → ℚ → Type 0
+Pulled r x d =
+    ((Q0 ≼ x) × (Q0 ≼ r) × (r ≼ x) × (x ⊟ r ≼ d))
+    ⊎ ((x ≼ Q0) × (r ≼ Q0) × (x ≼ r) × (r ⊟ x ≼ d))
+
+pub pulled-size : (r x d : ℚ) → Pulled r x d → Size (r ⊟ x) d
+pulled-size r x d h = elim h [
+    | inl p ↦ (lin p.3 (reify atom) unfold follows in tt, lin (p.2 & p.3) (reify atom) unfold follows in tt)
+    | inr n ↦ (lin (n.2 & n.3) (reify atom) unfold follows in tt, lin n.3 (reify atom) unfold follows in tt)
+  ]
+
+-- x is past the limit by at most d; rounded and moved to the limit it is still near.
+pub clamped : (w l r : ℕ) (x d : ℚ) → Limit l → Finite w → w < 2 ^ 64 → Q0 ≼ d → Size x (value l ⊞ d) → ToZero (value w) x
+    → Clamped w l r → Within r l × Pulled (value r) x (d ⊞ spare x) × (r < 2 ^ 64)
+clamped w l r x d hl fin word d0 size h c =
+    let small = limit-low l hl in
+    let l0 = weak (limit-pos l hl) in
+    let lf = limit-finite l hl in
+    elim c [
+      | inl kept ↦
+        subst (λ n. Within n l × Pulled (value n) x (d ⊞ spare x) × (n < 2 ^ 64)) (sym kept.1)
+          ( kept.0
+          , elim h [
+              | inl p ↦ inl (p.0, p.1, p.2, lin (p.3 & d0) (reify atom) unfold follows in tt)
+              | inr n ↦ inr (n.0, n.1, n.2, lin (n.3 & d0) (reify atom) unfold follows in tt)
+            ]
+          , word )
+      | inr past ↦
+        elim (either (2 ^ 63) w) [
+          | inl up ↦
+            let r-is : r ≡ l + 2 ^ 63 = past.1 ∙ ap (λ b. cond b l (l + 2 ^ 63)) ((ltb-eq-false_iff w (2 ^ 63)).1 up) in
+            let v-is : value r ≡ qneg (value l) = ap value r-is ∙ mirror l hl in
+            let w0 = high w up in
+            let beyond : value w ≺ qneg (value l) =
+              λ back. past.0 (back, lin (w0 & l0) (reify atom) unfold follows in tt, fin, lf) in
+            ( subst (λ n. Within n l) (sym r-is)
+                ( lin (mirror l hl) (reify atom) unfold follows in tt, lin (mirror l hl & l0) (reify atom) unfold follows in tt
+                , omega only (lf, small), lf )
+            , elim h [
+                | inl p ↦ absurd (limit-pos l hl (lin (weak beyond & p.1) (reify atom) unfold follows in tt))
+                | inr n ↦
+                  inr (n.0, lin (v-is & l0) (reify atom) unfold follows in tt
+                    , lin (v-is & weak beyond & n.2) (reify atom) unfold follows in tt
+                    , lin (v-is & size.0 & spare-neg x n.0 & n.0 ✕ e0 & t0) (reify atom) unfold follows in tt)
+              ]
+            , omega only (r-is, small) )
+          | inr low63 ↦
+            let r-is : r ≡ l = past.1 ∙ ap (λ b. cond b l (l + 2 ^ 63)) ((ltb-eq-true_iff w (2 ^ 63)).1 low63) in
+            let v-is : value r ≡ value l = ap value r-is in
+            let w0 = nonneg w low63 in
+            let beyond : value l ≺ value w =
+              λ back. past.0 (lin (w0 & l0) (reify atom) unfold follows in tt, back, fin, lf) in
+            ( subst (λ n. Within n l) (sym r-is)
+                (lin l0 (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lf, lf)
+            , elim h [
+                | inl p ↦
+                  inl (p.0, lin (v-is & l0) (reify atom) unfold follows in tt
+                    , lin (v-is & weak beyond & p.2) (reify atom) unfold follows in tt
+                    , lin (v-is & size.1 & spare-pos x p.0 & p.0 ✕ e0 & t0) (reify atom) unfold follows in tt)
+                | inr n ↦ absurd (limit-pos l hl (lin (weak beyond & n.1) (reify atom) unfold follows in tt))
+              ]
+            , omega only (r-is, small) )
+        ]
+    ]
+  where
+    e0 : Q0 ≼ ε
+    e0 = lin tt (reify atom) unfold follows in tt
+    t0 : Q0 ≼ τ
+    t0 = weak tiny-pos
+
+-- ---- The speed from which the acceleration can be taken away
+
+pub spare-turned : (x : ℚ) → spare (qneg x) ≡ spare x
+spare-turned x = elim (which (leb Q0 x)) [
+    | inl yes' ↦
+      let h = above-of Q0 x yes' in
+      spare-neg (qneg x) (lin h (reify atom) unfold follows in tt) ∙ ring (reify atom) (unfold alike in tt) ∙ sym (spare-pos x h)
+    | inr no' ↦
+      let h = weak (below-of Q0 x no') in
+      spare-pos (qneg x) (lin h (reify atom) unfold follows in tt) ∙ sym (spare-neg x h)
+  ]
+
+pub pulled-turned : (r x d : ℚ) → Pulled r x d → Pulled (qneg r) (qneg x) d
+pulled-turned r x d h = elim h [
+    | inl p ↦ inr (lin p.0 (reify atom) unfold follows in tt, lin p.1 (reify atom) unfold follows in tt
+                  , lin p.2 (reify atom) unfold follows in tt, lin p.3 (reify atom) unfold follows in tt)
+    | inr n ↦ inl (lin n.0 (reify atom) unfold follows in tt, lin n.1 (reify atom) unfold follows in tt
+                  , lin n.2 (reify atom) unfold follows in tt, lin n.3 (reify atom) unfold follows in tt)
+  ]
+
+pub gap0 : {a b : ℚ} → a ≼ b → Q0 ≼ b ⊟ a
+gap0 h = lin h (reify atom) unfold follows in tt
+
+pub sum0 : {a b : ℚ} → qneg b ≼ a → Q0 ≼ b ⊞ a
+sum0 h = lin h (reify atom) unfold follows in tt
+
+pub neg0 : {a : ℚ} → a ≼ Q0 → Q0 ≼ qneg a
+neg0 h = lin h (reify atom) unfold follows in tt
+
+pub spare0 : (x : ℚ) → Q0 ≼ spare x
+spare0 x = elim (which (leb Q0 x)) [
+    | inl yes' ↦ let h = above-of Q0 x yes' in lin (spare-pos x h & h & weak tiny-pos) (reify atom) unfold follows in tt
+    | inr no' ↦ let h = weak (below-of Q0 x no') in lin (spare-neg x h & h & weak tiny-pos) (reify atom) unfold follows in tt
+  ]
+
+abbrev pub wide : ℚ → ℚ → ℚ
+wide t x = t ⊞ t ⊞ spare x ⊞ spare x ⊞ spare x
+
+abbrev twice : ℚ → ℚ
+twice j = (2 // (2 ^ 0)) ⊠ j
+
+pub lowered : (j l x b a s f t : ℚ) → Q0 ≺ twice j → Q0 ≼ t → Q0 ≼ a → a ≼ b → twice j ⊠ x ⊞ b ⊠ b ≼ twice j ⊠ (l ⊞ t)
+    → Pulled s x (t ⊞ spare x) → f ⊠ twice j ≼ twice j ⊠ l ⊟ a ⊠ a → twice j ⊠ l ⊟ a ⊠ a ≼ (f ⊞ spare f) ⊠ twice j
+    → twice j ⊠ l ⊟ a ⊠ a ≺ twice j ⊠ s → Size (f ⊟ x) (wide t x)
+lowered j l x b a s f t pos t0 a0 ab ends near-s below above past =
+    let b0 : Q0 ≼ b = lin (a0 & ab) (reify atom) unfold follows in tt in
+    let under-s : f ≼ s = cancel f s (twice j) pos (lin (below & weak past) (reify atom) unfold follows in tt) in
+    let far : x ≼ f ⊞ spare f ⊞ t =
+      cancel x (f ⊞ spare f ⊞ t) (twice j) pos
+        (lin (ends & above & gap0 ab ✕ b0
+              & gap0 ab ✕ a0) (reify atom) unfold follows in tt) in
+    let sizes = pulled-size s x _ near-s in
+    elim near-s [
+      | inl p ↦
+        let sx = spare-pos x p.0 in
+        ( elim (which (leb Q0 f)) [
+            | inl yes' ↦
+              let f0 = above-of Q0 f yes' in
+              lin (far & spare-pos f f0 & sx & under-s & p.2 & p.0 & t0 & tau) (reify atom) unfold follows in tt
+            | inr no' ↦
+              let f0 = weak (below-of Q0 f no') in
+              lin (far & spare-neg f f0 & sx & f0 & p.0 & t0 & tau) (reify atom) unfold follows in tt
+          ]
+        , lin (under-s & p.2 & sx & p.0 & t0 & tau) (reify atom) unfold follows in tt )
+      | inr n ↦
+        let sx = spare-neg x n.0 in
+        let f0 : f ≼ Q0 = lin (under-s & n.1) (reify atom) unfold follows in tt in
+        ( lin (far & spare-neg f f0 & sx & f0 & n.0 & t0 & tau) (reify atom) unfold follows in tt
+        , lin (under-s & n.3 & sx & n.0 & t0 & tau) (reify atom) unfold follows in tt )
+    ]
+  where
+    tau : Q0 ≼ τ
+    tau = weak tiny-pos
+
+-- The speed that `settle` gives: from there the acceleration goes to zero within the limit, and it is near the exact speed x.
+pub settles : (s a l j r : ℕ) (x b t e : ℚ) → Limit l → Limit j → Within s l → Q0 ≼ t
+    → Pulled (value s) x (t ⊞ spare x) → Pulled (value a) b e
+    → Size (twice (value j) ⊠ x ⊞ b ⊠ mag b) (twice (value j) ⊠ (value l ⊞ t)) → Settles s a l j r
+    → Within r l × Size (settled r a j) (twice (value j) ⊠ value l) × Size (value r ⊟ x) (wide t x)
+settles s a l j r x b t e hl hj hs t0 ps pa ends h =
+    let L = value l in
+    let J = value j in
+    let A = value a in
+    let pos = two-pos j hj in
+    let j0 = weak pos in
+    let sq = square-pos a in
+    let l0 = weak (limit-pos l hl) in
+    let rl0 : Q0 ≼ twice J ⊠ (value r ⊞ L) =
+      lin (j0 ✕ (sum0 h.0.0)) (reify atom) unfold follows in tt in
+    let rl1 : Q0 ≼ twice J ⊠ (L ⊟ value r) =
+      lin (j0 ✕ (gap0 h.0.1)) (reify atom) unfold follows in tt in
+    let up-case : a < 2 ^ 63 → twice J ⊠ value r ≼ room a l j → Size (settled r a j) (twice J ⊠ L) =
+      λ low63 fits.
+        let m : mag A ≡ A = mag-pos A (nonneg a low63) in
+        subst (λ m. Size (twice J ⊠ value r ⊞ A ⊠ m) (twice J ⊠ L)) (sym m)
+          (lin (rl0 & sq) (reify atom) unfold follows in tt, lin fits (reify atom) unfold follows in tt) in
+    let down-case : 2 ^ 63 ≤ a → qneg (twice J ⊠ value r) ≼ room a l j → Size (settled r a j) (twice J ⊠ L) =
+      λ high63 fits.
+        let m : mag A ≡ qneg A =
+          mag-neg A (qneg A) (ring (reify atom) (unfold alike in tt)) (lin (high a high63) (reify atom) unfold follows in tt) in
+        subst (λ m. Size (twice J ⊠ value r ⊞ A ⊠ m) (twice J ⊠ L)) (sym m)
+          (lin fits (reify atom) unfold follows in tt, lin (rl1 & sq) (reify atom) unfold follows in tt) in
+    let near-s = pulled-size (value s) x _ ps in
+    elim h.1 [
+      | inl kept ↦
+        let e' : value r ≡ value s = ap value kept.0 in
+        let room-s : cond (ltb a (2 ^ 63)) (twice J ⊠ value r) (qneg (twice J ⊠ value r)) ≼ room a l j =
+          subst (λ z. cond (ltb a (2 ^ 63)) (twice J ⊠ z) (qneg (twice J ⊠ z)) ≼ room a l j) (sym e') kept.1 in
+        ( h.0
+        , elim (either (2 ^ 63) a) [
+            | inl up ↦
+              down-case up (subst (λ c. cond c (twice J ⊠ value r) (qneg (twice J ⊠ value r)) ≼ room a l j)
+                ((ltb-eq-false_iff a (2 ^ 63)).1 up) room-s)
+            | inr low63 ↦
+              up-case low63 (subst (λ c. cond c (twice J ⊠ value r) (qneg (twice J ⊠ value r)) ≼ room a l j)
+                ((ltb-eq-true_iff a (2 ^ 63)).1 low63) room-s)
+          ]
+        , (lin (e' & near-s.0 & t0 & spare0 x) (reify atom) unfold follows in tt
+          , lin (e' & near-s.1 & t0 & spare0 x) (reify atom) unfold follows in tt) )
+      | inr moved ↦
+        let f = moved.0 in
+        let fl = moved.1 in
+        elim moved.2 [
+          | inl m ↦
+            ( h.0
+            , up-case m.0 (lin (m.1 ✕ j0 & fl.1) (reify atom) unfold follows in tt)
+            , subst (λ z. Size (z ⊟ x) (wide t x)) (sym m.1)
+                (elim pa [
+                  | inl p ↦
+                    let mb : mag b ≡ b = mag-pos b p.0 in
+                    let ends' = subst (λ m. twice J ⊠ x ⊞ b ⊠ m ≼ twice J ⊠ (L ⊞ t)) mb ends.1 in
+                    lowered J L x b A (value s) (value f) t pos t0 p.1 p.2 ends' ps fl.1 fl.2 m.2
+                  | inr n ↦ absurd (none-up m.0 n.1 m.2)
+                ]) )
+          | inr m ↦
+            ( h.0
+            , down-case m.0 (lin (m.1 ✕ j0 & fl.1) (reify atom) unfold follows in tt)
+            , elim pa [
+                | inl p ↦ absurd (none-down m.0 p.1 m.2)
+                | inr n ↦
+                  let mb : mag b ≡ qneg b =
+                    mag-neg b (qneg b) (ring (reify atom) (unfold alike in tt)) (lin n.0 (reify atom) unfold follows in tt) in
+                  let ends' = subst (λ m. qneg (twice J ⊠ (L ⊞ t)) ≼ twice J ⊠ x ⊞ b ⊠ m) mb ends.0 in
+                  let turned = subst (λ z. Pulled (qneg (value s)) (qneg x) (t ⊞ z)) (sym (spare-turned x))
+                    (pulled-turned (value s) x _ ps) in
+                  let got : Size (value f ⊟ qneg x) (wide t (qneg x)) =
+                    lowered J L (qneg x) (qneg b) (qneg A) (qneg (value s)) (value f) t pos t0
+                      (lin n.1 (reify atom) unfold follows in tt) (lin n.2 (reify atom) unfold follows in tt)
+                      (lin ends' (reify atom) unfold follows in tt) turned
+                      (lin fl.1 (reify atom) unfold follows in tt) (lin fl.2 (reify atom) unfold follows in tt)
+                      (λ back. m.2 (lin back (reify atom) unfold follows in tt)) in
+                  let got' = subst (λ z. Size (value f ⊟ qneg x) (t ⊞ t ⊞ z ⊞ z ⊞ z)) (spare-turned x) got in
+                  (lin (m.1 & got'.1) (reify atom) unfold follows in tt, lin (m.1 & got'.0) (reify atom) unfold follows in tt)
+              ] )
+        ]
+    ]
+  where
+    none-up : a < 2 ^ 63 → value a ≼ Q0 → ¬ (room a l j ≺ twice (value j) ⊠ value s)
+    none-up low63 n past =
+        let zero = nonneg a low63 in
+        past (lin (zero ✕ (neg0 n)
+                   & weak (two-pos j hj) ✕ (gap0 hs.1))
+              (reify atom) unfold follows in tt)
+    none-down : 2 ^ 63 ≤ a → Q0 ≼ value a → ¬ (room a l j ≺ qneg (twice (value j) ⊠ value s))
+    none-down high63 p past =
+        let zero = high a high63 in
+        past (lin (p ✕ (neg0 zero)
+                   & weak (two-pos j hj) ✕ (sum0 hs.0))
+              (reify atom) unfold follows in tt)

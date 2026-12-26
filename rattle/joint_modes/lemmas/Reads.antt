@@ -1,0 +1,104 @@
+-- What a sample of a motion in a group keeps, at any time: the time need not be that of a cycle.
+from Rattle.joint_modes.specs.Lemmas.Keeps use after
+from Rattle.joint_modes.specs use
+    Accelerates, At-target, CycleArrives, CycleBounds, Ended, Keeps-shared, Speeds, Started, Underway, Unramped, is-position
+from Rattle.joint_modes.specs.Lemmas.Slower use Stored, one
+from Rattle.joint_modes.types use motion-Motion, Own, Shared
+from Rattle.motion.specs use Fit-target, At-place, Toward, a-target, moment, p-target, v-target, value
+from Rattle.motion.specs.Lemmas.Rounding use read-word, reads, toward-within, word-bits
+from Rattle.motion.specs.Lemmas.Words use value-to_bits
+use Rattle.motion.specs as M
+from Rattle.motion.types use sample-Trajectory, input-Control, input-Error, input-Input, input-State, Position, Velocity
+from Rattle.shared_motion.types use sample-Shared
+use Rattle.shared_motion.specs as S
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Fractions use //_pos
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, false, true, ℕ, ⊤, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+from native.Rat use mul-pos, total
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+pub started : (k : ℕ) (δ : Float) → Stored δ → Started k δ → 𝟘 < moment k (to_bits δ)
+started k δ fit s =
+    mul-pos _ _ (//_pos k (2 ^ 0) s.0 omega) (subst (λ z. 𝟘 < z) (sym (value-to_bits δ s.1 fit)) s.2)
+
+abbrev six : ℚ
+six = 6 // (2 ^ 0)
+
+square-pos : (m : sample-Shared) → 𝟘 < value m.j → 𝟘 < S.square m
+square-pos m h = mul-pos _ _ (λ back. lin back (reify atom) (unfold follows in tt)) (mul-pos _ _ h h)
+
+-- A word that rounds an exact number is within every bound that the number keeps to.
+pub bounded : (x : Float) (w : ℕ) (y q b : ℚ) → x ≡ from_bits w → Toward w y q → 𝟘 < y → S.Size q (y * b) → S.Size (value (to_bits x)) b
+bounded x w y q b is toward pos size =
+    let bits : to_bits x ≡ w = ap to_bits is ∙ word-bits w (read-word w y q toward).1 in
+    subst (λ z. S.Size z b) (sym (ap value bits)) (toward-within w y q b toward pos size)
+
+-- What the state read at a time t > 0 keeps, and that it is the target from the end on.
+abbrev pub BoundsAt : sample-Shared → ℚ → Result input-State input-Error → Type 0
+BoundsAt m t (Ok out) =
+    ((A : ℚ) → Accelerates (Shared m) A → S.Size (value (to_bits out.a)) A)
+    × ((V : ℚ) → Speeds (Shared m) V → Unramped (Shared m) t → S.Size (value (to_bits out.v)) V)
+BoundsAt m t (Err e) = ⊤
+
+pub bounds-at : (m : sample-Shared) (t : ℚ) (r : Result input-State input-Error) → 𝟘 < t → S.Read m t r → BoundsAt m t r
+bounds-at m t (Err e) t0 s = tt
+bounds-at m t (Ok out) t0 (formed, g) =
+    (λ A h. bounded out.a g.2 _ _ A g.8 g.5 formed.9 (h t t0),
+     λ V h un. bounded out.v g.1 _ _ V g.7 g.4 (mul-pos _ _ formed.9 formed.8) (h t t0 un))
+
+pub shared-bounds : (m : sample-Shared) (k : ℕ) (δ : Float) (r : Result input-State input-Error) → Stored δ → S.SampledCycle m k δ r
+    → CycleBounds (Shared m) k δ r
+shared-bounds m k δ (Err e) fit s = tt
+shared-bounds m k δ (Ok out) fit s = λ go. bounds-at m (moment k (to_bits δ)) (Ok out) (started k δ fit go) s.1
+
+-- At the time t past the end, τ later in units of the walk.
+place : (m : sample-Shared) (i : input-Input) (t τ : ℚ) (w : ℕ) (x : Float) → 𝟘 < value m.den → 𝟘 < value m.j → Stored i.target.p
+    → S.exact m t ≡ S.advance 𝟘 τ (S.arrived m) → Toward w (value m.den * S.square m) (S.exact m t).2 → x ≡ from_bits w
+    → (is-position i.control ≡ true → (S.has-target m ≡ true) × (value m.pf ≡ p-target i)) → value m.af ≡ 𝟘 → value m.vf ≡ 𝟘
+    → (c : input-Control) → c ≡ i.control → At-place c (value (to_bits x)) (p-target i)
+place m i t τ w x d0 j0 fit state toward x-is held still rest Velocity is = tt
+place m i t τ w x d0 j0 fit state toward x-is held still rest Position is =
+    let h = held (ap is-position (sym is)) in
+    let d = value m.den in
+    let j = value m.j in
+    let end = six * (j * j * value m.pf) in
+    reads w x i.target.p (d * S.square m) _ fit toward (mul-pos _ _ d0 (square-pos m j0))
+      (ap (λ x. x.2) state
+       ∙ ap (λ b. (S.advance 𝟘 τ (d * value m.af, d * (j * value m.vf), cond b (d * end) (S.own m (S.reference m (S.whole m))).2)).2) h.0
+       ∙ ap (λ a. (S.advance 𝟘 τ (d * a, d * (j * value m.vf), d * end)).2) still
+       ∙ ap (λ v. (S.advance 𝟘 τ (d * 𝟘, d * (j * v), d * end)).2) rest
+       ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ p. d * S.square m * p) h.1) x-is
+
+pub arrives-at : (m : sample-Shared) (t : ℚ) (out : input-State) → 𝟘 < t → value m.t ≤ t → S.Read m t (Ok out)
+    → (i : input-Input) → Fit-target i → Keeps-shared i m → At-target i out
+arrives-at m t out t0 past (formed, g) = λ i fits held.
+    let d = value m.den in
+    let j = value m.j in
+    let d0 = formed.9 in
+    let j0 = formed.8 in
+    let τ = j * (t - value m.t) in
+    let state : S.exact m t ≡ S.advance 𝟘 τ (S.arrived m) = after m t t0 past in
+    (reads g.2 out.a i.target.a d _ fits.2 g.5 d0
+       (ap (λ x. x.0) state ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ a. d * a) held.3) g.8,
+     λ flat.
+       let still : value m.af ≡ 𝟘 = held.3 ∙ flat in
+       (reads g.1 out.v i.target.v (d * j) _ fits.1 g.4 (mul-pos _ _ d0 j0)
+          (ap (λ x. x.1) state ∙ ring (reify atom) (unfold alike in tt)
+           ∙ ap (λ a. d * j * value m.vf + d * a * τ) still ∙ ring (reify atom) (unfold alike in tt)
+           ∙ ap (λ v. d * j * v) held.4) g.7,
+        λ rest.
+          place m i t τ g.0 out.p d0 j0 fits.0 state g.3 g.6 (λ at. let h = held.2 at in (h.3, h.4)) still (held.4 ∙ rest) i.control refl))
+
+pub shared-arrives : (m : sample-Shared) (k : ℕ) (δ : Float) (r : Result input-State input-Error) → Stored δ → S.SampledCycle m k δ r
+    → CycleArrives (Shared m) k δ r
+shared-arrives m k δ (Err e) fit s = tt
+shared-arrives m k δ (Ok out) fit s = λ i fits held go over.
+    let t = moment k (to_bits δ) in
+    let past : value m.t ≤ t = lin (subst (λ o. value m.t ≤ o * t) one over) (reify atom) (unfold follows in tt) in
+    arrives-at m t out (started k δ fit go) past s.1 i fits held

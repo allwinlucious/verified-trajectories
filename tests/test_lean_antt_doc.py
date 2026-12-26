@@ -8,7 +8,6 @@ GUIDE = ROOT / "docs/lean-to-antt.md"
 CASES = {
     "velocity": ("Velocity1D", "fastest_isLeast"),
     "position": ("Position1D", "fastest_isLeast", "exists_moves_iff"),
-    "scurve": ("Jerk1D", "fastest_isLeast", "exists_changes_iff"),
     "position_jerk": ("PositionJerk1D", "fastest_isLeast"),
     "brake": ("Brake", "optimal_stop", "exists_stop"),
     "velocity_state": ("VelocityState1D", "fastest_isLeast"),
@@ -50,5 +49,6 @@ class LeanAnTTDoc(unittest.TestCase):
                 contract = "check.rt" if crate.endswith(("_state", "_general")) else "motion.rt"
                 self.assertIn(f"rattle/{crate}/src/{contract}:", part)
                 # position_jerk may also refuse, so optimality sits inside its one outcome contract.
-                clause = "outcome" if crate == "position_jerk" else "optimal"
+                # position returns a profile or a refusal under `found`, optimality included.
+                clause = {"position_jerk": "outcome", "position": "found"}.get(crate, "optimal")
                 self.assertIn(f"ensures {clause} ", part)

@@ -19,7 +19,7 @@ ghost { from Rattle.motion.specs.Raise use Planned, Safe };
 
 pub(crate) const INFINITY: u64 = 9218868437227405312;
 const ONE: u64 = 4607182418800017408;
-// 2^-74. position answers a smaller move with a profile that does not move.
+// 2^-74. position_state answers a smaller move, because its time is nearer to the least one.
 const CUTOFF: u64 = 4273916046374600704;
 
 #[total]
@@ -326,27 +326,26 @@ pub(crate) fn velocity_swept_counted<level l>(input: &Input, work: &mut u64) -> 
     requires { specs.Unaccelerated input.now }
     ensures row { specs.VelocitySwept input.now result }
     ensures exact { result ≡ specs.swept input.now }
-    ensures steps { work.new ≤ work.old + 70178 }
+    ensures steps { work.new ≤ work.old + 67994 }
     ensures grows { work.old ≤ work.new }
 {
     let p0 = input.current.p.to_bits();
     if !finite(p0) {
         return Err(Error::InvalidInput);
     }
-    match scurve::motion::run_case_counted(input.current.v, input.target.v, input.limits.a_max, input.limits.j_max, 0.0, work) {
-        Ok(Some(q)) => {
-            // The phases run at the jerk that the solver chose, not at the limit.
-            let k = q.k.to_bits();
-            let scale = if zero(k) { input.limits.j_max.to_bits() } else { k % 9223372036854775808 };
+    // The change of the velocity is position's distance, one derivative up.
+    let found = position::motion::between(input.current.v, input.target.v, input.limits.a_max, input.limits.j_max, work);
+    match found {
+        Ok(q) => {
+            let k = if input.target.v < input.current.v { -q.k } else { q.k };
             Ok(Trajectory {
                 row: 6, flip: 0, p0, v0: input.current.v.to_bits(), a0: 0, pf: 0, vf: input.target.v.to_bits(),
-                af: input.target.a.to_bits(), j: scale, lim: 0,
-                w0: q.r.to_bits(), w1: q.t.to_bits(), w2: k, w3: 0, w4: 0,
+                af: input.target.a.to_bits(), j: input.limits.j_max.to_bits(), lim: 0,
+                w0: q.r.to_bits(), w1: q.t.to_bits(), w2: k.to_bits(), w3: 0, w4: 0,
             })
         }
-        Ok(None) => Err(Error::InvalidInput),
-        Err(scurve::motion::Error::InvalidInput) => Err(Error::InvalidInput),
-        Err(scurve::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+        Err(position::motion::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(position::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
     }
 }
 
@@ -357,9 +356,10 @@ fn position_trapezoid<level l>(input: &Input, m: u64, down: bool) -> Result<Traj
     requires { specs.Moves (specs.p0_of input.now) (specs.pf_of input.now) m down }
     ensures row { specs.PositionTrapezoid input.now m down result }
 {
-    let found = position::motion::run_case(f64::from_bits(m), input.limits.v_max, input.limits.a_max, 0.0);
+    let mut work = 0;
+    let found = position::motion::between(0.0, f64::from_bits(m), input.limits.v_max, input.limits.a_max, &mut work);
     match found {
-        Ok(Some(q)) => {
+        Ok(q) => {
             let flip: u32 = if down { 1 } else { 0 };
             Ok(Trajectory {
                 row: 5, flip, p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: 0,
@@ -367,7 +367,6 @@ fn position_trapezoid<level l>(input: &Input, m: u64, down: bool) -> Result<Traj
                 j: ONE, lim: 0, w0: q.r.to_bits(), w1: q.t.to_bits(), w2: q.k.to_bits(), w3: 0, w4: 0,
             })
         }
-        Ok(None) => Err(Error::InvalidInput),
         Err(position::motion::Error::InvalidInput) => Err(Error::InvalidInput),
         Err(position::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
     }

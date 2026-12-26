@@ -1,0 +1,111 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Span
+
+from Prim.Native.Nat use suc, zero as nought
+from Rattle.any_joints.specs use MotionV
+from Rattle.attack_outside_joints.crate.needs use
+    wrong-bare-loop-one-preserved-goal, wrong-bare-returns-goal, wrong-unled-loop-main-preserved-goal, wrong-unled-returns-goal
+from Rattle.attack_outside_joints.specs use bare
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, motion-Motion as Main
+from Rattle.late_durations.specs use Above, All-able, Arrives, At, exact, last, value
+from Rattle.late_durations.types use plan-Late
+from Rattle.motion.specs.Lemmas.Words use either
+from Rattle.outside.specs use Upward
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use Onward, Planned, Readied, Readies, Recovered, Some-strays, Strays, joined, unled
+from Rattle.outside_joints.specs.Lemmas.Lengths use onward-length, readies-length
+from Rattle.outside_joints.types use joints-Plan, motion-Motion
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Some, [], length, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, ◌≤◌ as ◌≼◌
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+pub wrong-unled-loop-main-preserved {𝓁} : wrong-unled-loop-main-preserved-goal {𝓁}
+wrong-unled-loop-main-preserved k =
+    let m = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let split : k.loop-main.main-iterator ≡ m ∷ rest = grind (k.next.ensures.value, k.in-Some.is) in
+    ap (λ xs. xs ++ unled rest) (k.push.ensures.value ∙ ap (λ l. k.loop-main.out ++ [ record { main = m; lead = l } ]) k.none.ensures.value)
+    ∙ append_assoc k.loop-main.out (unled [ m ]) (unled rest)
+    ∙ ap (λ xs. k.loop-main.out ++ unled xs) (sym split) ∙ k.loop-main.invariant
+
+pub wrong-unled-returns {𝓁} : wrong-unled-returns-goal {𝓁}
+wrong-unled-returns k =
+    let empty : k.loop-main.main-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    sym (append-nil k.loop-main.out) ∙ ap (λ xs. k.loop-main.out ++ unled xs) (sym empty) ∙ k.loop-main.invariant
+
+pub wrong-bare-loop-one-preserved {𝓁} : wrong-bare-loop-one-preserved-goal {𝓁}
+wrong-bare-loop-one-preserved k =
+    let m = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let split : k.loop-one.one-iterator ≡ m ∷ rest = grind (k.next.ensures.value, k.in-Some.is) in
+    ap (λ xs. xs ++ bare rest) (k.push.ensures.value ∙ ap (λ l. k.loop-one.out ++ [ record { main = m.main; lead = l } ]) k.none.ensures.value)
+    ∙ append_assoc k.loop-one.out (bare [ m ]) (bare rest)
+    ∙ ap (λ xs. k.loop-one.out ++ bare xs) (sym split) ∙ k.loop-one.invariant
+
+pub wrong-bare-returns {𝓁} : wrong-bare-returns-goal {𝓁}
+wrong-bare-returns k =
+    let empty : k.loop-one.one-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    sym (append-nil k.loop-one.out) ∙ ap (λ xs. k.loop-one.out ++ bare xs) (sym empty) ∙ k.loop-one.invariant
+
+-- ---- `today`
+
+-- With a joint outside, a refusal is one of the ways back, of the main parts after them, or of a speed after a joint's end.
+pub refusal-has-a-reason : (js : List joints-Joint) (pace : _) (f : joints-Fault) → Some-strays js → Planned js pace (Err f) → Recovered js pace (Err f)
+refusal-has-a-reason js pace f out (inl (inside, _)) = absurd (inside.lower out)
+refusal-has-a-reason js pace f out (inr h) = h.2
+
+-- ---- `jumps`
+
+led-one : (j : joints-Joint) (r : joints-Joint) (l : parts-Lead) → Strays j → Readied j (Ok (r, l)) → l.kind ≢ 0
+led-one j r l out (inl h) = absurd (h.lower.0 out)
+led-one j r l out (inr (_, (s, _, h))) = h.lower.0.0
+
+led : (js rs : List joints-Joint) (ls : List parts-Lead) (ms : List Main) (n : ℕ) (j : joints-Joint) → Readies js rs ls → length ms ≡ length ls
+    → get_elem? js n ≡ Some j → Strays j → (m : motion-Motion) × (get_elem? (joined ms ls) n ≡ Some m) × (m.lead.kind ≢ 0)
+led [] rs ls ms n j ready same at out = absurd (grind (at))
+led (x ∷ js) [] ls ms n j ready same at out = absurd ready.lower
+led (x ∷ js) (r ∷ rs) [] ms n j ready same at out = absurd ready.lower
+led (x ∷ js) (r ∷ rs) (l ∷ ls) [] n j ready same at out = absurd omega
+led (x ∷ js) (r ∷ rs) (l ∷ ls) (m ∷ ms) nought j ready same at out =
+    (record { main = m; lead = l }, refl, led-one x r l (subst Strays (sym (some-injective _ _ at)) out) ready.0)
+led (x ∷ js) (r ∷ rs) (l ∷ ls) (m ∷ ms) (suc n) j ready same at out = led js rs ls ms n j ready.1 omega at out
+
+-- In an answer that brings joints back, every joint that starts outside has a way back. Otherwise joint_modes has answered.
+pub way-back-is-there : (js : List joints-Joint) (pace : _) (p : joints-Plan) (n : ℕ) (j : joints-Joint) → Recovered js pace (Ok p)
+    → get_elem? js n ≡ Some j → Strays j → (m : motion-Motion) × (get_elem? p.motions n ≡ Some m) × (m.lead.kind ≢ 0)
+way-back-is-there js pace p n j ((rs, ls, ms, ready, on, is), _) at out =
+    let sizes = readies-length js rs ls ready in
+    let found = led js rs ls ms n j ready (onward-length rs ls pace _ on ∙ sizes.0 ∙ sym sizes.1) at out in
+    (found.0, ap (λ xs. get_elem? xs n) is.lower ∙ found.1, found.2)
+
+-- ---- `patient`
+
+-- An answer never comes after a time, not before the minimum, that leaves every joint a duration in which it has a motion.
+pub no-later : (g : Option ℕ) (ls : List plan-Late) (m : ℕ) (a : ℕ × ℕ × List (ℕ × MotionV)) (i t : ℕ) → Arrives g ls m (Ok a)
+    → value m ≼ exact g i → At g i t → All-able t ls → a.0 ≤ i
+no-later g ls m a i t (_, (_, _, before)) least at able =
+    let early : (i < a.0) → ⊥ = λ less. before i t less least at able in
+    omega only (early)
+
+-- ---- One duration
+
+-- `Moves` says that each joint of a group ends at a time x that lies, rounded up, at the common time t. `LastsBoth` gives x rounded up. So
+-- every joint of the group has the duration t, the same word.
+pub one-duration : (x : ℚ) (t w : ℕ) → Above x (Some t) → Upward x (Some w) → w ≡ t
+one-duration x t w (_, up, first) (_, up', first') =
+    elim (either (w + 1) t) [
+      | inl less ↦ absurd (first w (omega only less) up')
+      | inr more ↦ elim (either (t + 1) w) [
+          | inl less ↦ absurd (first' t (omega only less) up)
+          | inr more' ↦ omega only (more, more')
+        ]
+    ]

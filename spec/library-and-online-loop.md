@@ -12,7 +12,7 @@ time and each joint's own shortest time (*Reasons, jerk and own times* below), a
 ([`rattle/controller`](../rattle/controller/); *The controller* below). Position extrema and the first time at a position are
 part of the library for a motion of one joint and for a joint among several, as are the first time at a speed and the phases
 ([`rattle/queries`](../rattle/queries/); *Questions about a planned motion* and the sections after it). The rest of this spec
-(`validate_input`, recovery) is not built. **The first version differs from this spec** (details under *Known
+(`validate_input`, limits per direction) is not built. Joints also start outside their limits: [start-outside.md](start-outside.md) has the rules (`rattle/outside`, `rattle/outside_joints`). **The first version differs from this spec** (details under *Known
 differences*): jerk-limited position control refuses some inputs that have a motion; a state within `τ` past a limit
 raises that limit on both sides; the controller replans from the numbers it is given, not from an exact stored state;
 and `sample(duration)` can be the state a moment before the end. That
@@ -32,7 +32,7 @@ binary64 number; otherwise the input goes to the next row that applies.
 | Control | `j_max` | Input | Solver |
 |---|---|---|---|
 | velocity | `+∞` | any | `velocity` |
-| velocity | finite | `a0 = af = 0` | `scurve` |
+| velocity | finite | `a0 = af = 0` | `position`, between two velocities |
 | velocity | finite | any | `velocity_state` |
 | position | `+∞` | `v0 = vf = af = 0`, and `pf = p0` or `\|pf − p0\| ≥ 2⁻⁷⁴` * | `position` |
 | position | `+∞` | any | `position_state` |
@@ -50,16 +50,17 @@ binary64 number; otherwise the input goes to the next row that applies.
     and for the two rest-to-rest rows it is the **size** of the move, with a clear sign bit. Without that, the
     negative size with the other direction was also "the move", and so was the word of `∞` for the move between
     `−2¹⁰²³` and `2¹⁰²³` (the exact arithmetic reads it as `2¹⁰²⁴`); a solver refuses both.
-  - An error of the `scurve` row holds only for an input with `a0 = af = 0`, and its duration error only from a
-    finite `p0`. Without that, `scurve`'s refusal, which does not look at the accelerations, also stood for inputs
+  - An error of the row between two velocities holds only for an input with `a0 = af = 0`, and its duration error only from a
+    finite `p0`. Without that, that solver's refusal, which does not look at the accelerations, also stood for inputs
     of the `velocity_state` row.
   - The `position_jerk_state` row holds only if `v0` or `vf` is not 0. From rest to rest the `position_jerk` row
     answers, whose `7000 s` bound is exact. Without that, the inexact refusal below also stood for its moves.
   - The `position` row states that its profile takes the least time over the real motions, within `position`'s
-    accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Least`). Without that, a profile of
+    accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Between`). Without that, a profile of
     any duration up to `7000 s` was an answer.
-  - The `position` row leaves out moves between 0 and `2⁻⁷⁴` (`5.3e-23`), which `position` answers with a profile that
-    does not move. `position_state` moves for them. Until 2026-12-24 `plan` asked `position` for them too, so it had to
+  - The `position` row leaves out moves between 0 and `2⁻⁷⁴` (`5.3e-23`). `position_state` answers them, whose time is within a relative `2⁻⁵²` of the
+    least one; `position` promises `8·2⁻⁵²`, and for `6.753187794523055e-182` under `a_max = 17.455372927162628` it misses by `1.43·2⁻⁵²`. Its answer to a request of its
+    program (`run_case`) could also leave out all of such a move. Until 2026-12-24 `plan` asked `position` for them too, so it had to
     allow an end `2⁻⁶⁴` off the target for every move, and a wrong `plan` that did not begin a move of `2⁻⁶⁵` met the
     contract ([`tests/attacks/routes`](../tests/attacks/routes/src/lib.rt)).
 - `sample` returns the exact state of the trajectory's phases at `t`, each value rounded toward zero, or an error
@@ -101,7 +102,7 @@ binary64 number; otherwise the input goes to the next row that applies.
   | Solver | `|a|`, `|v|` | at the end: `a`, `v`, `p` off the target by at most |
   |---|---|---|
   | `velocity` | `a_max` | `a`: see below; `v`: `2⁻⁵¹ |vf − v0| + 2⁻¹⁰⁷⁴ a_max` |
-  | `scurve` | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: `2⁻⁴⁹ |vf − v0|` |
+  | `position`, between two velocities | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: `2⁻⁴⁹ |vf − v0|` |
   | `velocity_state` | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
   | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `12·2⁻⁵³ |pf − p0|`, and 0 for `pf = p0` |
   | `position_state` | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
@@ -185,7 +186,7 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
   different motion, and doing so in every cycle may never reach a moving target. The controller below avoids that while the
   input is unchanged, by not planning. A caller without it that plans again in every cycle calls `replan`
   ([Planning again in every cycle](#planning-again-in-every-cycle)), which keeps the rest of the motion it has.
-- **Not there:** `validate_input`, recovery, direction-dependent limits,
+- **Not there:** `validate_input`, direction-dependent limits,
   `t_min`, discretization, and a common duration of several axes that already move, have to arrive moving or are
   controlled by velocity. The modes of several axes that are there are in
   [many-axes-modes.md](many-axes-modes.md#the-first-version). The error of `plan` itself says only which of the two kinds it
@@ -315,7 +316,8 @@ has to know which joints arrive together.
   trajectory each, whose exact phases can sum to numbers that differ by their rounding. So `first` and `last` can then differ in the last places, though the joints
   arrive together, and a caller who asks whether joints arrived together must not compare them for equality.
 - **Exact.** The motions are compared by the exact sums of their phases, not by rounded numbers. Each of the two times is what `duration` gives for that joint: the exact
-  one rounded toward zero, or the common duration of a group as it is. Of joints that end at the same exact time the one with the smallest place is named.
+  one rounded toward zero, or up for a motion with a way back, or the common duration of a group as it is. So `first` can be one step of binary64 more than `last` if a joint with a way back ends
+  less than such a step before one without ([start-outside.md](start-outside.md), point 13). Of joints that end at the same exact time the one with the smallest place is named.
 - **It refuses** an empty list, as invalid, and a list with a motion that `duration` refuses, with the same error.
 - It is a call for the time of planning, not for a control cycle: it compares numbers on the heap. The control loop says itself when all joints have ended.
 
@@ -352,8 +354,9 @@ the next `update` plans from the current state of its input, whatever that is. T
 - Calls on one controller must not overlap, or a stop is lost. How to ask for one from another thread is in
   [many-axes-loop.md](many-axes-loop.md#the-protective-stop).
 - Before the first `update` there is no commanded state, so `stop` is `ErrorInvalidInput`. **A refused stop does not
-  stop**: the controller goes on as before. The other causes are limits out of range, an acceleration past `a_max`
-  (beyond the tolerance `τ`) and a stop of more than `7e3` s. With infinite or zero limits there are three more: `NoMotion` for an axis that
+  stop**: the controller goes on as before. The other causes are limits out of range, a stop
+  of more than `7e3` s, and an acceleration so far past `a_max` that no way back is planned, about `2³²` times it ([start-outside.md](start-outside.md), points 5 and 9). From any other acceleration past `a_max` it first gets back within it. (Changed on 2026-12-25: that was refused,
+  [start-outside.md](start-outside.md).) With infinite or zero limits there are three more: `NoMotion` for an axis that
   cannot come to rest because `a_max` or `j_max` is zero, `Unbounded` for one that moves with neither of the two limited, and `LimitRange` where
   a stop without `a_max` might need 1e9 or more.
 - A `stop` during a stop plans again, from the state reached.
@@ -382,10 +385,12 @@ controller of zero bytes is refused by `update` and `stop`.
 - **Limits** (`specs.Sound`, `specs.Bounded`). A controller from `controller(cycle)` holds only motions that keep to
   what `plan` promises for its input, whatever calls are made, and each commanded state keeps every bound on `|a|` and
   `|v|` that its motion keeps: with *The motion itself* above, `a_max (1 + 2·10⁻¹²)`, and `v_max (1 + 2·10⁻¹²)` in
-  position control until the motion ends.
+  position control until the motion ends. For a motion that starts outside the limits this holds from the end of the way back on, and before it what
+  [start-outside.md](start-outside.md) says.
 - **The end** (`specs.Arrives`). When `finished` is true the commanded acceleration is `af`; if `af = 0` the velocity
   is `vf`; if also `vf = 0`, in position control, the position is `pf`. After a stop these are zero acceleration and
-  zero velocity.
+  zero velocity. Left out is one cycle of a motion with a way back: the one that hits the end of the way back exactly (`Past`). If the main part takes no
+  time `finished` is true there, and the state can miss the target by a rounding ([start-outside.md](start-outside.md), point 9).
 - **The stop** (`Stops` and `Halts` in [`rattle/motion/specs/Stop.antt`](../rattle/motion/specs/Stop.antt)). From a
   state within the limits, `|a| ≤ a_max` and `|v| ≤ v_max` hold exactly, with no room, at every time and in every
   sample; the change of `a` keeps `j_max` until the end; the stop is the shortest that the limits allow, up to the
@@ -394,8 +399,8 @@ controller of zero bytes is refused by `update` and `stop`.
   errors are also bounded by the stop itself, so that a slow axis next to a high limit is braked too:
   `|a| ≤ 12·2⁻⁵³ (|a0| + |a1|) + 2⁻¹⁰⁷³ j_max` with `a1` the acceleration after the first phase, and
   `|v| ≤ 75·2⁻⁵³ (|v0| + a0²/(2 j_max)) + 2⁻¹⁰⁷³`; and the stop ramps at the full `j_max`, holds, and ramps back at full
-  `j_max`, unless it takes no time. From then on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control. For every state and all limits there is one stop, bit for bit
-  ([which solver answers](determinism-and-running-time.md#stops)).
+  `j_max`, unless it takes no time. From then on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control. For every state that is not outside the limits, also where these are refused, there is one stop, bit for bit
+  ([which solver answers](determinism-and-running-time.md#stops)). From a state outside them the contract leaves a rounding open ([start-outside.md](start-outside.md), point 9).
 - **The loop without new input** (`specs.Loop`, `specs.One-motion`, proof obligation 3 below). Take any number of calls
   that each answer, of which the first plans and every later one gets the input that the controller expects. Then there
   is one plan for the first input, and the answers are its samples at `δ, 2δ, 3δ, …`, with `finished` exactly from the
@@ -1009,8 +1014,8 @@ controller's stored trajectory, expected input and cycle count are unchanged. Th
 | a value outside the structural supported range, including a directional limit outside its range (below) | `ErrorInvalidInput` |
 | `t_min < 0` | `ErrorInvalidInput` |
 | target outside its limits: `af ∉ [a_min, a_max]`, or position control with `vf ∉ [v_min, v_max]` | `ErrorInvalidInput` |
-| current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | `ErrorInvalidInput` until recovery is built ([limits-and-durations.md](limits-and-durations.md)); then a recovery |
-| position control with `x.v < (1 + τ) v_min` or `x.v > (1 + τ) v_max` | `ErrorInvalidInput` until recovery is built; then a recovery |
+| current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | a recovery ([start-outside.md](start-outside.md)), also in Python's `plan_axes`, and `Line` for a group on a line. C's `motion_plan_axes` takes positions only, so it has no such start |
+| position control with `x.v < (1 + τ) v_min` or `x.v > (1 + τ) v_max` | the same |
 | `j_max = +∞` with `af ≠ 0` | `ErrorInvalidInput` |
 | no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a fresh recovery unless the library rest rule keeps a rest; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
 | `δ` not finite or outside its range (at controller construction, or in a standalone `Discrete` input; the loop ignores input `δ`) | `ErrorInvalidInput` |
@@ -1240,4 +1245,4 @@ Each row is checked in exact arithmetic on the returned phases.
   `|pf − p0| ≤ 1e4` cap; the sample error bounds at large positions are targets to be fixed by the proof. Error
   tolerances are now relative/ulp-floored per the related specs: at limits near `1e9`, relative limit allowances are
   around `10^-15 · limit` rather than `10^-12 · limit`, and fixed `1e-8` decimals are replaced by scale-aware bounds
-  (see `docs/wide-limit-bounds.md`). The nine one-axis binaries have the new range and bounds.
+  (see `docs/wide-limit-bounds.md`). The eight one-axis binaries have the new range and bounds.

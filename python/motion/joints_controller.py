@@ -20,7 +20,7 @@ import ctypes
 import itertools
 from typing import NamedTuple
 
-from . import (MAX_AXES, InvalidInput, State, _explained, _explained_joint, _function, _Joint, _joint, _Joints, _limits, _Limits,
+from . import (MAX_AXES, InvalidInput, State, _explained_joint, _explained_start, _function, _Joint, _joint, _Joints, _limits, _Limits,
                _Move, _NO_JOINT, _number, _raise)
 from .controller import _IDLE, _Locked, _STOPPING, _stop_requests, Output, _Output, _timing
 
@@ -169,7 +169,7 @@ class JointController(_Locked):
             except InvalidInput as error:
                 if error.joint is not None:
                     i = error.joint
-                    raise _explained(error, *_stop_requests(self._raw.held[i].joint.current, request.limits[i])) from None
+                    raise _explained_start(error, *_stop_requests(self._raw.held[i].joint.current, request.limits[i])) from None
                 if self._raw.mode != _IDLE:
                     raise
                 raise InvalidInput("motion_joints_controller_stop: no state was commanded yet, so there is nothing to stop. "

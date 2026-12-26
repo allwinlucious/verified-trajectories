@@ -5,7 +5,8 @@ minimum duration and the discrete duration.
 Limits differ by direction: `vMin ≤ v ≤ vMax`, `aMin ≤ a ≤ aMax`, jerk at most `j`. A motion is its
 acceleration `a` on `[0, T]`, with velocity `vel v0 a`.
 -/
-import Trajectories.ManyAxes
+import Trajectories.Durations
+import Trajectories.PositionJerkState1D
 import Trajectories.Velocity1D
 
 namespace Trajectories.Recovery

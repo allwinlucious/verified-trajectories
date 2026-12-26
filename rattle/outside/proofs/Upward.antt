@@ -1,0 +1,65 @@
+-- Rounding a quotient x / y up to binary64, from the number that rounds toward zero.
+from Prim.Native.Nat use ◌^◌
+from Rattle.motion.specs use Rounded, Toward, infinity, mag, overflow, value
+from Rattle.motion.specs.Lemmas.Words use mag-pos, mono, strict, nonneg
+from Rattle.outside.specs use Upward, UpwardOver
+from Rattle.outside.specs.Lemmas.Part use wider
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use None, Option, Some, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.Rat use total, mul-pos
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
+from std.Logic use inl, inr
+from std.Path use subst, sym
+
+abbrev unit : ℚ
+unit = 1 // (2 ^ 0)
+
+Floor : ℚ → ℚ → ℕ → Type 0
+Floor y x w = (w < infinity) × (value w ⊠ y ≼ x) × ((w + 1 ≡ infinity) ⊎ (x ≺ value (w + 1) ⊠ y))
+
+floor : (y x : ℚ) (w : ℕ) → 𝟘 ≼ x → Toward w y x → Floor y x w
+unfolding Floor
+floor y x w x0 (m, inside, fits, next, _, side) =
+    let is = mag-pos x x0 in
+    let e : w ≡ m = elim side [ | inl up ↦ up.1 | inr down ↦ absurd (down.0 x0) ] in
+    subst (λ w. (w < infinity) × (value w ⊠ y ≼ x) × ((w + 1 ≡ infinity) ⊎ (x ≺ value (w + 1) ⊠ y))) (sym e)
+      (inside, lin (fits & is) (reify atom) unfold follows in tt,
+       elim next [
+         | inl top ↦ inl top
+         | inr less ↦ inr (λ back. less (lin (back & is) (reify atom) unfold follows in tt))
+       ])
+
+pub upward-none : (y x : ℚ) → 𝟘 ≺ y → 𝟘 ≼ x → Rounded y x None → UpwardOver y x None
+upward-none y x pos x0 h = inr (λ s less back.
+    let up = mono s 9218868437227405311 (omega only less) omega in
+    let more : 𝟘 ≺ value 8975249000899010560 = λ h. strict 0 8975249000899010560 omega omega (lin (h & nonneg 0 omega) (reify atom) unfold follows in tt) in
+    mul-pos _ _ more pos (lin (back & up ✕ total _ _ pos & h & mag-pos x x0) (reify atom) unfold follows in tt))
+
+pub upward-same : (y x : ℚ) (w : ℕ) → 𝟘 ≺ y → 𝟘 ≼ x → Toward w y x → x ≼ value w ⊠ y → UpwardOver y x (Some w)
+unfolding Floor
+upward-same y x w pos x0 h le =
+    let f = floor y x w x0 h in
+    (f.0, le, λ s less back. wider _ _ y (strict s w less (omega only (f.0))) pos (lin (f.1 & back) (reify atom) unfold follows in tt), x0)
+
+below : (y x : ℚ) (w s : ℕ) → 𝟘 ≺ y → value w ⊠ y ≺ x → w < infinity → s ≤ w → value s ⊠ y ≺ x
+below y x w s pos less hw hs back = less (lin (back & mono s w hs (omega only hw) ✕ total _ _ pos) (reify atom) unfold follows in tt)
+
+pub upward-next : (y x : ℚ) (w : ℕ) → 𝟘 ≺ y → 𝟘 ≼ x → Toward w y x → value w ⊠ y ≺ x → w < 9218868437227405311 → UpwardOver y x (Some (w + 1))
+unfolding Floor
+upward-next y x w pos x0 h less small =
+    let f = floor y x w x0 h in
+    ( omega only small, elim f.2 [ | inl top ↦ absurd (omega only (top, small)) | inr up ↦ total _ _ up ]
+    , λ s hs. below y x w s pos less f.0 (omega only hs), x0 )
+
+pub upward-last : (y x : ℚ) (w : ℕ) → 𝟘 ≺ y → 𝟘 ≼ x → Toward w y x → value w ⊠ y ≺ x → 9218868437227405311 ≤ w → UpwardOver y x None
+unfolding Floor
+upward-last y x w pos x0 h less top =
+    let f = floor y x w x0 h in
+    inr (λ s hs. below y x w s pos less f.0 (omega only (hs, top)))
+
+-- Over 1 it is the number itself.
+pub upward-one : (x : ℚ) (o : Option ℕ) → UpwardOver unit x o → Upward x o
+upward-one x (Some w) (low, up, first, _) =
+    (low, lin up (reify atom) unfold follows in tt, λ s hs back. first s hs (lin back (reify atom) unfold follows in tt))
+upward-one x None (inl minus) = inl minus
+upward-one x None (inr past) = inr (λ s hs back. past s hs (lin back (reify atom) unfold follows in tt))

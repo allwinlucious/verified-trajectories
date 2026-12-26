@@ -86,19 +86,22 @@ held, and the caller has to plan again.
 |---|---|---|
 | `InvalidInput` | no joint; a joint that `plan` refuses; an `Off` joint with a current state that is not finite; a group that is refused as a whole, such as for a setting out of range | `MOTION_INVALID_INPUT` (1) |
 | `TrajectoryDuration` | a joint or the group needs more than `7000 s`, or has no motion in whole cycles up to there | `MOTION_TRAJECTORY_DURATION` (2) |
-| `Line` | several joints have to stay on the line, and one of them is not on it, or they have no motion there within all their limits | `MOTION_NO_LINE` (3), in Python `NoLine` |
+| `Line` | several joints have to stay on the line, and one of them is not on it, or they have no motion there within all their limits, or a joint of the group starts outside its limits | `MOTION_NO_LINE` (3), in Python `NoLine` |
 | `SpeedLimit` | a joint that has ended would pass its speed limit before the last one ends | `MOTION_SPEED_LIMIT` (4) |
 | `NoMotion`, `Unbounded`, `LimitRange` | what `plan` answers for a joint alone that has an infinite or a zero limit ([unlimited-and-zero-limits.md](unlimited-and-zero-limits.md#in-the-library)). `LimitRange` also when the group might be faster with 1e9 or more [where a joint has no limit](unlimited-and-zero-limits.md#joints-that-arrive-together) and its other joints do not need the time by themselves, or when joints on a line might need that much to have a motion there; since 2026-12-25 | `MOTION_NO_MOTION` (6), `MOTION_UNBOUNDED` (7), `MOTION_LIMIT_RANGE` (8) |
 
 **Which joint.** An error also names one joint that caused it, by its place in the list from 0 on, so that a caller knows what
 to change. The first release needs this: among 32 joints, "invalid input" alone cannot be acted on.
 
+The table is about joints that start within their limits. If a joint starts outside ([start-outside.md](start-outside.md), point 10), its way back is asked first: an error of a way back names its joint, the first if several fail, also when an earlier joint has an error of the table.
+For example, a target past the speed limit for joint 0 and a way back of more than 7000 s for joint 1 give `TrajectoryDuration` with joint 1. The table then holds for the joints from the states in which the ways back end.
+
 | Error | The joint named | No joint is named when |
 |---|---|---|
 | `InvalidInput` | the first that `plan` refuses, or that is off with a state that is not finite. If there is none, the first of the group with [a kind of limit](unlimited-and-zero-limits.md#joints-that-arrive-together) that a group cannot have | the list is empty or too long, or a setting is out of range |
 | `TrajectoryDuration` | the first that needs more than `7000 s` alone; if an earlier joint has another error, that is given | only the group together needs more than `7000 s` |
 | `NoMotion`, `Unbounded`, `LimitRange` | the first for which `plan` answers so; if an earlier joint has another error, that is given. If there is none, `LimitRange` names the first joint of the group that might need more | `LimitRange` of a group with several joints on a line |
-| `Line` | the first joint that is not on the line with the reference; or the reference, if there is no motion within the limits of all | never |
+| `Line` | the first joint that is not on the line with the reference; or the reference, if there is no motion within the limits of all | if a joint of the group starts outside its limits |
 | `SpeedLimit` | the first that passes its speed limit | never |
 
 **What cannot be read comes first.** The table is about joints that can be read. The C function first looks for an unknown mode or control in
@@ -114,7 +117,7 @@ in C these are `motion_move_sample` and `motion_move_duration`. The jerk of a mo
 
 **Differences from the rules below, in this version:** the one named above (no fallback from the line); an error names the joint but not the field (for a joint that `plan` refuses, `check` gives the
 [reason](library-and-online-loop.md#reasons-jerk-and-own-times), and Python adds it to the error); `T` is not returned, it is the largest `duration`; no
-recovery and no stored state for several joints.
+stored state for several joints. Joints that start outside their limits: [start-outside.md](start-outside.md), point 10.
 
 ### Compared with Ruckig
 

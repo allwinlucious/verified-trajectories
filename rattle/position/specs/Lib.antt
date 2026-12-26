@@ -9,9 +9,9 @@ use reals.Field.CompleteField as R
 from Rattle.core.specs.Numbers.F64 use from_bits, sqrt
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from RattleFloats.Ieee use Float, add, binary64, div, eq, fin, fits, le, lt, mul, sub
-from RattleFloats.Value use IsFinite, val, least_normal
+from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use
-    Bool, Err, List, Ok, Result, ℕ, cond, ltb, ◌∷◌, []
+    Bool, Err, List, Ok, Result, ℕ, cond, ltb, min, ◌∷◌, []
 from RattleGenerated.Prelude use ◌+◌ as ◌⊞◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊠◌, ◌/◌ as ◌⊘◌
 from RattleIntegers.Integer use negsuc, pos
 from RattleTriples.Tests use T
@@ -24,6 +24,7 @@ from std.List use reverse
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
+from RattleGenerated.Prelude use Lift
 
 -- ---- Binary64 constants
 
@@ -44,6 +45,9 @@ t_lo = fin false 4835703278458517 (negsuc 81)
 abbrev pub t_hi : Float
 t_hi = fin false 875 (pos 3)
 
+abbrev pub unit : ℚ
+unit = 1 // (2 ^ 53)
+
 -- ---- Inputs
 
 abbrev pub Distance : Float → Type 0
@@ -57,6 +61,17 @@ Inputs d v a = Distance d × Limit v × Limit a
 
 abbrev pub Duration : Float → Type 0
 Duration t = IsFinite t × (val t_lo ≤ val t) × (val t ≤ val t_hi)
+
+-- What there is to cover from one end to the other: D of a move, whose ends are 0 and D, or a change of velocity.
+abbrev pub change : Float → Float → ℚ
+change from-end to-end = abs (val to-end - val from-end)
+
+-- The same with one rounding d.
+abbrev pub Rounded : ℚ → Float → Type 0
+Rounded D d = IsFinite d × (𝟘 ≤ val d) × (val d ≤ D + unit * D) × (D ≤ val d + unit * D)
+
+abbrev pub Ends : Float → Float → Float → Float → Type 0
+Ends from-end to-end v a = IsFinite from-end × IsFinite to-end × Limit v × Limit a
 
 -- Zero asks for the fastest motion.
 abbrev pub Requested : Float → Type 0
@@ -73,19 +88,16 @@ Profile = Float × Float × Float
 abbrev pub Finite : Profile → Type 0
 Finite p = IsFinite p.0 × IsFinite p.1 × IsFinite p.2
 
-abbrev pub unit : ℚ
-unit = 1 // (2 ^ 53)
-
 abbrev pub Limits : Float → Float → Profile → Type 0
 Limits v a p = (𝟘 ≤ val p.2) × (val p.2 ≤ val a)
-    × (val p.2 * val p.1 ≤ (nat 1 + nat 10 * unit) * val v)
+    × (val p.2 * val p.1 ≤ (nat 1 + nat 8 * unit) * val v)
 
 abbrev pub Timing : Profile → Type 0
 Timing p = (𝟘 ≤ val p.0) × (val p.0 ≤ val t_hi)
     × (𝟘 ≤ nat 2 * val p.1) × (nat 2 * val p.1 ≤ val p.0)
 
--- 12u d, so that every distance from 2^-74 (5.3e-23) on is covered to within a share of itself. A smaller one `fastest`
--- answers with a profile that does not move, so there the bound is 2^-74.
+-- 12u d, so that every distance from 2^-74 (5.3e-23) on is covered to within a share of itself. Below, a requested duration can
+-- need an acceleration too small for binary64. `Covers` bounds the fastest motion for every distance.
 abbrev pub P_TOL : Float → ℚ
 P_TOL d = elim (≤_dec (1 // (2 ^ 74)) (val d)) [ inl _ ↦ nat 12 * unit * val d | inr _ ↦ 1 // (2 ^ 74) ]
 
@@ -97,6 +109,11 @@ Reaches d p = (abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d) < P_TOL d)
 
 abbrev pub ZeroDistance : Float → Profile → Type 0
 ZeroDistance d p = val d ≡ 𝟘 → (val p.1 ≡ 𝟘) × (val p.2 ≡ 𝟘)
+
+-- Every distance above 0 is covered to within ten roundings, at the full acceleration, and none in no time.
+abbrev pub Covers : ℚ → Float → Profile → Type 0
+Covers D a p = (abs (val p.2 * val p.1 * (val p.0 - val p.1) - D) ≤ nat 10 * unit * D)
+    × (¬ (D ≡ 𝟘) → p.2 ≡ a) × (D ≡ 𝟘 → p ≡ (zero, zero, zero))
 
 -- ---- Feasibility
 
@@ -110,9 +127,9 @@ Capacity t v a =
     let r = minimum h tau in
     val a * r * (val t - r)
 
-abbrev pub Fits : Float → Float → Float → Float → Bool → Type 0
-Fits t d v a result =
-    (result ≡ true → val d ≤ Capacity t v a) × (result ≡ false → Capacity t v a < val d)
+abbrev pub Fits : Float → ℚ → Float → Float → Bool → Type 0
+Fits t D v a result =
+    (result ≡ true → D ≤ Capacity t v a) × (result ≡ false → Capacity t v a < D)
 
 abbrev pub Accepted : Float → Float → Float → Float → Option Profile → Type 0
 Accepted _ _ _ _ none = Unit
@@ -129,19 +146,6 @@ Feasibility t d v a p =
     × ((nat 1 + nat 8 * unit) * Capacity t v a < val d → p ≡ none)
 
 -- ---- Results
-
-abbrev pub OnOk : (Profile → Type 0) → Result Profile motion-Error → Type 0
-OnOk P (Ok p) = P p
-OnOk _ (Err _) = Unit
-
-abbrev pub OnOk1 : (Profile → Type 1) → Result Profile motion-Error → Type 1
-OnOk1 P (Ok p) = P p
-OnOk1 _ (Err _) = Unit
-
--- A profile is returned exactly when the fastest motion lasts at most t_hi.
-abbrev pub Decision : Float → Float → Float → Result Profile motion-Error → Type 0
-Decision d v a (Ok _) = val d ≤ Capacity t_hi v a
-Decision d v a (Err e) = (e ≡ TrajectoryDuration) × (Capacity t_hi v a < val d)
 
 abbrev pub Fastest : Float → Float → Float → Profile → Type 0
 Fastest d v a p = Finite p × Limits v a p × Timing p × Reaches d p × ZeroDistance d p
@@ -165,18 +169,40 @@ tolerance = 8 // (2 ^ 52)
 abbrev pub Accurate : ℝ → Float → Type 0
 Accurate best t = R.abs (real t -ℝ best) ≤ℝ rat tolerance *ℝ best +ℝ rat (1 // (2 ^ 1074))
 
-abbrev pub Optimal : Float → Float → Float → Float → Type 1
-Optimal d v a t = (best : ℝ) × Motion.Exact (real d) (real v) (real a) best
-    × Motion.IsLeast (real d) (real v) (real a) best × Accurate best t
+abbrev pub Optimal : ℚ → Float → Float → Float → Type 1
+Optimal D v a t = (best : ℝ) × Motion.Exact (rat D) (real v) (real a) best
+    × Motion.IsLeast (rat D) (real v) (real a) best × Accurate best t
 
-abbrev pub RealFeasibility : Float → Float → Float → Float → Type 1
-RealFeasibility t d v a = (best : ℝ) × Motion.Exact (real d) (real v) (real a) best
-    × Motion.Feasible (real d) (real v) (real a) best (real t) (rat (Capacity t v a))
+abbrev pub RealFeasibility : Float → ℚ → Float → Float → Type 1
+RealFeasibility t D v a = (best : ℝ) × Motion.Exact (rat D) (real v) (real a) best
+    × Motion.Feasible (rat D) (real v) (real a) best (real t) (rat (Capacity t v a))
+
+-- ---- The fastest motion
+
+-- A profile is returned exactly when the fastest motion lasts at most t_hi.
+abbrev pub Found : ℚ → Float → Float → Result Profile motion-Error → Type 1
+Found D v a (Ok p) = (D ≤ Capacity t_hi v a) × Finite p × Limits v a p × Timing p × Covers D a p × Optimal D v a p.0
+Found D v a (Err e) = (e ≡ TrajectoryDuration) × (Capacity t_hi v a < D) × RealFeasibility t_hi D v a
+
+-- From one end to the other, for any arguments.
+abbrev pub Between : Float → Float → Float → Float → Result Profile motion-Error → Type 1
+Between from-end to-end v a (Ok p) = Ends from-end to-end v a × Found (change from-end to-end) v a (Ok p)
+Between from-end to-end v a (Err TrajectoryDuration) =
+    Ends from-end to-end v a × Found (change from-end to-end) v a (Err TrajectoryDuration)
+Between from-end to-end v a (Err InvalidInput) = Lift (¬ (Ends from-end to-end v a))
 
 -- ---- Exact binary64 arithmetic, for src/nat.rt
 
-abbrev pub Normal : Float → Type 0
-Normal x = IsFinite x × T (fits binary64 x) × (least_normal binary64 ≤ val x)
+abbrev pub Held : Float → Type 0
+Held x = IsFinite x × T (fits binary64 x)
+
+-- A counter of steps after n more: it stops at 2^64 - 1.
+abbrev pub counted : ℕ → ℕ → ℕ
+counted w n = min (w ⊞ n) 18446744073709551615
+
+-- At most so many steps multiply numbers of a and b words.
+abbrev pub product_steps : ℕ → ℕ → ℕ
+product_steps a b = 1 ⊞ a ⊠ (b ⊞ a ⊞ 2)
 
 abbrev pub digits : List ℕ → ℕ
 digits [] = 0
@@ -209,16 +235,16 @@ value bits = cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits �
 abbrev pub Least : Float → Float → Float → Float
     → Result (Option Profile) motion-Error → Type 1
 Least d v a t (Err InvalidInput) = Unit
-Least d v a t (Err TrajectoryDuration) = val t ≡ 𝟘 → RealFeasibility t_hi d v a
-Least d v a t (Ok none) = RealFeasibility t d v a
+Least d v a t (Err TrajectoryDuration) = val t ≡ 𝟘 → RealFeasibility t_hi (val d) v a
+Least d v a t (Ok none) = RealFeasibility t (val d) v a
 Least d v a t (Ok (some p)) =
-    ◌⊎◌ {1, 1} ((val t ≡ 𝟘) × (val d ≡ 𝟘 → val p.0 ≡ 𝟘) × Optimal d v a p.0)
-        (Duration t × Feasibility t d v a (some p) × RealFeasibility t d v a)
+    ◌⊎◌ {1, 1} ((val t ≡ 𝟘) × (val d ≡ 𝟘 → val p.0 ≡ 𝟘) × Optimal (val d) v a p.0)
+        (Duration t × Feasibility t d v a (some p) × RealFeasibility t (val d) v a)
 
 -- ---- One answer: every result as a function of the arguments
 
--- These say which bits come back: the ramp and the acceleration too. The clauses above leave them open for a requested duration
--- and below 2^-74, and by a little for a fastest motion without a cruise, whose distance hardly changes with the ramp. `fits_in` compares over the rationals, all else is binary64 arithmetic.
+-- These say which bits come back: the ramp and the acceleration too. The clauses above leave them open for a requested duration,
+-- and by a little for a fastest motion without a cruise, whose distance hardly changes with the ramp. `fits_in` compares over the rationals, all else is binary64 arithmetic.
 
 abbrev pub lesser : Float → Float → Float
 lesser x y = cond (le x y) x y
@@ -226,22 +252,33 @@ lesser x y = cond (le x y) x y
 abbrev pub half : Float
 half = from_bits 4602678819172646912
 
--- Whether a motion of duration t covers d.
-abbrev pub fits_in : Float → Float → Float → Float → Bool
-fits_in t d v a = qleb (val d) (Capacity t v a)
+-- Whether a motion of duration t covers D.
+abbrev pub fits_in : Float → ℚ → Float → Float → Bool
+fits_in t D v a = qleb D (Capacity t v a)
 
--- The fastest motion: none over no distance; below 2^-74 its time without the motion; a triangle, or a trapezoid.
-abbrev pub quickest : Float → Float → Float → Result Profile motion-Error
-quickest d v a =
+-- |to - from|, rounded once.
+abbrev pub distance : Float → Float → Float
+distance from-end to-end = cond (lt from-end to-end) (sub binary64 to-end from-end) (sub binary64 from-end to-end)
+
+-- Not above 1e13, and a number.
+abbrev pub near : Float → Bool
+near d = le zero d && le d (from_bits 4801453603149578240)
+
+-- The fastest motion: none over no distance; a triangle, by two roots below 2^-74; or a trapezoid.
+abbrev pub quickest : Float → Float → Float → Float → Result Profile motion-Error
+quickest from-end to-end v a =
+    let d = distance from-end to-end in
     let root = div binary64 (sqrt d) (sqrt a) in
     let ramp = lesser (sqrt (div binary64 d a)) (from_bits 4659914996468154368) in
     let tau = div binary64 v a in
     let travel = div binary64 d v in
-    cond (fits_in t_hi d v a)
-      (cond (eq d zero) (Ok (zero, zero, zero))
-        (cond (lt d (from_bits 4273916046374600704)) (Ok (add binary64 root root, zero, zero))
-          (cond (le travel tau) (Ok (add binary64 ramp ramp, ramp, a))
-            (Ok (lesser (add binary64 travel tau) t_hi, tau, a)))))
+    cond (near d)
+      (cond (fits_in t_hi (change from-end to-end) v a)
+        (cond (eq d zero) (Ok (zero, zero, zero))
+          (cond (lt d (from_bits 4273916046374600704)) (Ok (add binary64 root root, root, a))
+            (cond (le travel tau) (Ok (add binary64 ramp ramp, ramp, a))
+              (Ok (lesser (add binary64 travel tau) t_hi, tau, a)))))
+        (Err TrajectoryDuration))
       (Err TrajectoryDuration)
 
 -- The longest ramp that the duration and the limits allow, and the acceleration that it needs, at most a: the least one.
@@ -254,7 +291,7 @@ gentlest t d r a = lesser (div binary64 d (mul binary64 r (sub binary64 t r))) a
 abbrev pub timed : Float → Float → Float → Float → Option Profile
 timed t d v a =
     let r = longest t v a in
-    cond (eq d zero) (some (t, zero, zero)) (cond (fits_in t d v a) (some (t, r, gentlest t d r a)) none)
+    cond (eq d zero) (some (t, zero, zero)) (cond (fits_in t (change zero d) v a) (some (t, r, gentlest t d r a)) none)
 
 abbrev pub offered : Result Profile motion-Error → Result (Option Profile) motion-Error
 offered (Ok p) = Ok (some p)
@@ -263,12 +300,16 @@ offered (Err e) = Err e
 abbrev pub in_range : Float → Bool
 in_range x = le l_lo x && lt x l_hi
 
+abbrev pub joined : Float → Float → Float → Float → Result Profile motion-Error
+joined from-end to-end v a =
+    cond (is_finite from-end && is_finite to-end && in_range v && in_range a) (quickest from-end to-end v a) (Err InvalidInput)
+
 abbrev pub answered : Float → Float → Float → Float → Result (Option Profile) motion-Error
 answered d v a t =
     cond (le zero d && is_finite d && in_range v && in_range a)
-      (cond (eq t zero) (offered (quickest d v a))
+      (cond (eq t zero) (offered (quickest zero d v a))
         (cond (le t_lo t && is_finite t)
           (cond (lt t_hi t) (Err TrajectoryDuration)
-            (cond (fits_in t_hi d v a) (Ok (timed t d v a)) (Err TrajectoryDuration)))
+            (cond (fits_in t_hi (change zero d) v a) (Ok (timed t d v a)) (Err TrajectoryDuration)))
           (Err InvalidInput)))
       (Err InvalidInput)

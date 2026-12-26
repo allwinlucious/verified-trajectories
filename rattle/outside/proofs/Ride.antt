@@ -1,0 +1,105 @@
+-- The bounds of the way back in terms of the limits: where it ends, the speed and the acceleration are past them by at most what the
+-- rounding can leave, and that is small.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ℕ, ◌≡◌, ◌+◌, ◌<◌, ◌⊎◌
+from Rattle.motion.specs use value, Limit, State3, Size, mag, exact, initial, reached
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, mono, tiny-pos
+from Rattle.outside.crate.proofs.Step use spare-pos, spare-neg, spare0, wide
+from Rattle.outside.crate.proofs.Words use weak
+from Rattle.outside.specs use Eased, Passing, Slow-back, Usable, blur, brim, facing, gap, led, part, slip, spare, tol
+from Rattle.outside.types use parts-Lead
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use leb→≤, total
+from Rattle.motion.specs.Lemmas.Facts use of_path, leb_yes
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev low : ℚ
+low = 4722366482869645 // 4722366482869645213696
+
+side : (x : ℚ) → (Q0 ≼ x) ⊎ (x ≼ Q0)
+side x = elim (which (leb Q0 x)) [
+    | inl yes' ↦ inl (leb→≤ Q0 x (of_path (leb Q0 x) yes'))
+    | inr no' ↦ inr (total Q0 x (λ back. false≢true (sym no' ∙ leb_yes Q0 x back)))
+  ]
+
+-- s is within the limit l and near e, so e is hardly past it.
+pub hardly-past : (e s l t d : ℚ) → low ≼ l → Size s l → Size (s ⊟ e) d → d ≼ wide t e → t ≼ l ⊠ (1 // (2 ^ 20)) → Size e (brim l)
+hardly-past e s l t d l0 in' near most small = elim (side e) [
+    | inl up ↦
+      let is = spare-pos e up in
+      ( lin (up & l0) (reify atom) unfold follows in tt
+      , lin (up & l0 & in'.1 & near.0 & most & is & small) (reify atom) unfold follows in tt )
+    | inr down ↦
+      let is = spare-neg e down in
+      ( lin (down & l0 & in'.0 & near.1 & most & is & small) (reify atom) unfold follows in tt
+      , lin (down & l0) (reify atom) unfold follows in tt )
+  ]
+
+pub wider : (t e : ℚ) → Q0 ≼ t → t ⊞ spare e ≼ wide t e
+wider t e t0 = lin (t0 & spare0 e) (reify atom) unfold follows in tt
+
+-- The smaller limit for the acceleration is a limit below the other.
+pub usable-below : (a v j r : ℕ) → Limit a → Usable a v j r → value r ≼ value a
+usable-below a v j r ha u = elim u.2 [
+    | inl same ↦ subst (λ n. value r ≼ value n) same (lin tt (reify atom) unfold follows in tt)
+    | inr less ↦ mono r a (let h = less.0 in omega only h) (limit-low a ha)
+  ]
+
+pub brim-below : (x y : ℚ) → x ≼ y → brim x ≼ brim y
+brim-below x y h = lin h (reify atom) unfold follows in tt
+
+mag-within : (x b : ℚ) → Size x b → mag x ≼ b
+mag-within x b h = elim (side x) [
+    | inl up ↦ lin (mag-pos x up & h.1) (reify atom) unfold follows in tt
+    | inr down ↦
+      let is = mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt)) (lin down (reify atom) unfold follows in tt) in
+      lin (is & h.0) (reify atom) unfold follows in tt
+  ]
+
+pub blurred : (l : parts-Lead) (acc : ℚ) → l.kind ≡ 1 → Size (reached (led l)).0 (acc ⊞ slip l) → Q0 ≼ gap l.d1 → Q0 ≼ gap l.d2 → tol l ≼ blur l acc
+blurred l acc one size g1 g2 =
+    let m = mag-within (reached (led l)).0 (acc ⊞ slip l) size in
+    let more : Q0 ≼ acc ⊞ slip l ⊟ mag (reached (led l)).0 = lin m (reify atom) unfold follows in tt in
+    subst (λ k. cond (eqb k 1) ((mag (reached (led l)).0 ⊞ slip l) ⊠ (gap l.d1 ⊞ gap l.d1 ⊞ gap l.d2) ⊞ slip l ⊠ value l.d2)
+          (value l.rate ⊠ gap l.d2) ≼ blur l acc) (sym one)
+      (lin (more ✕ g1 & more ✕ g2) (reify atom) unfold follows in tt)
+
+abbrev Passes : parts-Lead → ℚ → Type 0
+Passes l t = Passing (facing l (initial (led l))) (facing l (reached (led l))) (facing l (exact (led l) t))
+
+by-down : (l : parts-Lead) (P : (State3 → State3) → Type 0) → P (λ s. s) → P (λ s. (qneg s.0, qneg s.1, s.2)) → P (facing l)
+by-down l P yes' no' = at (eqb l.down 1)
+  where
+    at : (b : Bool) → P (λ s. cond b s (qneg s.0, qneg s.1, s.2))
+    at true = yes'
+    at false = no'
+
+pub eased : (l : parts-Lead) (a : ℚ) (t : ℚ) → Size (reached (led l)).0 (brim a) → Passes l t
+    → Eased a (facing l (initial (led l))) (facing l (exact (led l) t))
+eased l a t end p =
+    let floor' : qneg (brim a) ≼ (facing l (reached (led l))).0 =
+      by-down l (λ f. qneg (brim a) ≼ (f (reached (led l))).0) end.0 (lin end.1 (reify atom) unfold follows in tt) in
+    (lin (floor' & p.0) (reify atom) unfold follows in tt, p.1)
+
+pub slow-back : (l : parts-Lead) (v x : ℚ) (t : ℚ) → Q0 ≼ value (led l).j → (reached (led l)).1 ≡ value (led l).j ⊠ x → Size x (brim v)
+    → Passes l t → Slow-back (value (led l).j) v (facing l (initial (led l))) (facing l (exact (led l) t))
+slow-back l v x t r0 is end p =
+    let r = value (led l).j in
+    let up' : Q0 ≼ brim v ⊟ x = lin end.1 (reify atom) unfold follows in tt in
+    let down' : Q0 ≼ brim v ⊞ x = lin end.0 (reify atom) unfold follows in tt in
+    let up : Q0 ≼ r ⊠ (brim v ⊟ x) = lin (r0 ✕ up') (reify atom) unfold follows in tt in
+    let down : Q0 ≼ r ⊠ (brim v ⊞ x) = lin (r0 ✕ down') (reify atom) unfold follows in tt in
+    let ends : Size (facing l (reached (led l))).1 (r ⊠ brim v) =
+      by-down l (λ f. Size (f (reached (led l))).1 (r ⊠ brim v))
+        (lin (is & down) (reify atom) unfold follows in tt, lin (is & up) (reify atom) unfold follows in tt)
+        (lin (is & up) (reify atom) unfold follows in tt, lin (is & down) (reify atom) unfold follows in tt) in
+    ( elim p.2 [ inl h ↦ inl h | inr h ↦ inr (lin (h & ends.0) (reify atom) unfold follows in tt) ]
+    , elim p.3 [
+        | inl h ↦ inl h
+        | inr q ↦ elim q [ inl h ↦ inr (inl (lin (h & ends.1) (reify atom) unfold follows in tt)) | inr h ↦ inr (inr h) ]
+      ] )

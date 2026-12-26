@@ -1,0 +1,188 @@
+#![dialect(Rattle)]
+
+// The search of `durations`, for joints that each have their own beginning. A common time t leaves each joint the largest binary64
+// number that is not above t minus its beginning, and that is the duration that its solver is asked for.
+
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌ };
+
+use crate::rest::{rest, until};
+use any_joints::step::{Joint, Motion, all_valid, needed, step};
+use durations::grid::{cycle, first, inside, least, next, word};
+use ramps::nat::{at_most, constant, decode};
+
+/// A joint, and the two numbers whose sum is the time at which it begins.
+#[derive(Copy, Clone, Drop)]
+pub struct Late {
+    pub joint: Joint,
+    pub d1: u64,
+    pub d2: u64,
+}
+
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    /// No joint, or a number outside the accepted range.
+    InvalidInput,
+    /// No time that the setting allows is possible up to 7000 s.
+    TrajectoryDuration,
+}
+
+/// The number of the common time (its own word, or the number of cycles), that time as a word, and for each joint its own duration, as a
+/// word, and its motion.
+pub type Answer = (u64, u64, Vec<(u64, Motion)>);
+
+#[total]
+fn positive(d: u64) -> bool
+    ensures { result ≡ true → specs.Nonnegative (specs.value d) }
+    ensures back { result ≡ false → ¬ (specs.Nonnegative (specs.value d)) }
+{
+    at_most(&constant(0, 0), &decode(d))
+}
+
+#[total]
+fn valid(l: &Late) -> bool
+    ensures { result ≡ true → specs.Valid l.now }
+    ensures back { result ≡ false → ¬ (specs.Valid l.now) }
+{
+    all_valid(&[l.joint]) && positive(l.d1) && positive(l.d2)
+}
+
+#[total]
+fn every(ls: &[Late]) -> bool
+    ensures { result ≡ true → specs.All specs.Valid ls.now }
+    ensures back { result ≡ false → ¬ (specs.All specs.Valid ls.now) }
+{
+    for l in ls {
+        if !valid(l) {
+            return false;
+        }
+    }
+    true
+}
+
+// One joint is asked for the common time t: its duration and motion, or the next time to ask for, or None if nothing is left.
+#[total]
+fn one<level l>(late: &Late, t: u64) -> Result<(u64, Motion), Option<u64>>
+    where l >= 1, logic l
+    requires { specs.Valid late.now × (t ≤ specs.last) }
+    ensures { specs.One late.now t result }
+{
+    let left = match rest(t, late.d1, late.d2) {
+        None => return Err(until(0, late.d1, late.d2)),
+        Some(left) => left,
+    };
+    match step(&[late.joint], left) {
+        Ok(found) => Ok((left, found[0])),
+        Err(None) => Err(None),
+        Err(Some(n)) => Err(until(n, late.d1, late.d2)),
+    }
+}
+
+#[total]
+fn all<level l>(ls: &[Late], t: u64) -> Result<Vec<(u64, Motion)>, Option<u64>>
+    where l >= 1, logic l
+    requires { specs.All specs.Valid ls.now × (t ≤ specs.last) }
+    ensures { specs.Stepped ls.now t result }
+{
+    let mut out = Vec::with_capacity(ls.len());
+    let mut i = 0;
+    while i < ls.len() {
+        match one(&ls[i], t) {
+            Ok(found) => out.push(found),
+            Err(n) => return Err(n),
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+// From the number k on, whose time is t, the first at which every joint has a motion. Each round asks for a later time.
+#[total]
+fn search<level l>(ls: &[Late], g: Option<u64>, m: u64, k: u64, t: u64) -> Option<Answer>
+    where l >= 1, logic l
+    requires {
+        specs.All specs.Valid ls.now × specs.Paced g × specs.Allowed g k × specs.At g k t × (specs.value m ≼ specs.exact g k)
+        × specs.Before g ls.now m k
+    }
+    ensures { specs.Found specs.Begins g ls.now m result }
+{
+    match all(ls, t) {
+        Ok(found) => Some((k, t, found)),
+        Err(None) => None,
+        Err(Some(n)) => {
+            let i = next(g, n);
+            if !inside(g, i) {
+                return None;
+            }
+            search(ls, g, m, i, word(g, i))
+        }
+    }
+}
+
+// The motion that the solver's whole contract is about, from the first one found.
+#[total]
+fn settle<level l>(late: &Late, t: u64, found: (u64, Motion)) -> (u64, Motion)
+    where l >= 1, logic l
+    requires { specs.Valid late.now × (t ≤ specs.last) × specs.Begins t late.now found }
+    ensures { specs.Moves t late.now result }
+{
+    prove! { specs.Above (specs.starts-at late.now ⊞ specs.value found.0) (Some t) };
+    (found.0, needed(&[late.joint], found.0, &[found.1])[0])
+}
+
+#[total]
+fn settled<level l>(ls: &[Late], t: u64, found: &[(u64, Motion)]) -> Vec<(u64, Motion)>
+    where l >= 1, logic l
+    requires { specs.All specs.Valid ls.now × (t ≤ specs.last) × specs.Zip (specs.Begins t) ls.now found.now }
+    ensures { specs.Zip (specs.Moves t) ls.now result }
+{
+    let mut out = Vec::with_capacity(ls.len());
+    let mut i = 0;
+    while i < ls.len() {
+        out.push(settle(&ls[i], t, found[i]));
+        i += 1;
+    }
+    out
+}
+
+#[total]
+fn plan<level l>(ls: &[Late], g: Option<u64>, m: u64) -> Option<Answer>
+    where l >= 1, logic l
+    requires { specs.All specs.Valid ls.now × specs.Paced g × specs.Least m }
+    ensures { specs.Found specs.Moves g ls.now m result }
+{
+    if !at_most(&decode(m), &constant(7000, 0)) {
+        return None;
+    }
+    let k = first(g, m);
+    if !inside(g, k) {
+        return None;
+    }
+    match search(ls, g, m, k, word(g, k)) {
+        None => None,
+        Some(r) => {
+            let out = settled(ls, r.1, &r.2);
+            Some((r.0, r.1, out))
+        }
+    }
+}
+
+/// The least common time that is at least m seconds and, with a cycle time in `g`, a whole number of cycles: every joint has a motion
+/// in the time that is left to it.
+#[total]
+pub fn arrive<level l>(ls: &[Late], g: Option<u64>, m: u64) -> Result<Answer, Error>
+    where l >= 1, logic l
+    ensures { specs.Arrives g ls.now m result }
+{
+    let paced = match g {
+        None => true,
+        Some(c) => cycle(c),
+    };
+    if ls.len() == 0 || !every(ls) || !least(m) || !paced {
+        return Err(Error::InvalidInput);
+    }
+    match plan(ls, g, m) {
+        None => Err(Error::TrajectoryDuration),
+        Some(r) => Ok(r),
+    }
+}

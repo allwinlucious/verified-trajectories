@@ -1,0 +1,361 @@
+from RattleGenerated.Prelude use ThisTarget
+mod LoopGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use served, value, Finite, Given, Limit, Scale, Beyond, State3, infinity, six-jj, sign
+from Rattle.motion.specs use Sampled as Sampled-main
+from Rattle.motion.specs.Raise use Planned as Planned-main
+from Rattle.motion.specs.Jerk use Over, Under, Rated, Turning
+from Rattle.motion.specs.Lemmas.Limits use limit-low
+from Rattle.motion.specs.Lemmas.Raise use loose
+from Rattle.motion.specs.Lemmas.Once use one-word, here-same, product-number
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Words use either, high, negated, zero-word
+from Rattle.motion.specs.Lemmas.Facts use differ
+from Rattle.motion.specs.Replan use Pace, here, product, unlimited as free, Replanned as Replanned-main
+from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.types use input-Error, input-Input, input-State, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, replan-Held as Main-held
+from Rattle.outside.crate.needs use
+    parts-later-prove-goal, jerk-jerk-turning-sign-requires-clause-later-goal, jerk-jerk-returns-goal, replan-holdable-not_nan_mul-time-goal,
+    replan-holdable-returns-goal, replan-holdable-returns-clause-back-goal, replan-replan-returns-then-kind-eq0-goal,
+    replan-replan-returns-goal, replan-replan-returns-in_default-goal, stop-stop-returns-goal, stop-stop-returns-in-Ok-clause-safe-goal
+from Rattle.outside.crate.proofs.Words use weak, minus-is
+from Rattle.outside.specs use
+    Holdable, JerksOn, Jerks, Later, NotShorter, Out, Parted, Planned, Reached, Replanned, Safe, Sampled, Shorter, Stopped, begins, led, onward, onward-time
+from Rattle.outside.types use parts-Motion, replan-Held
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Fractions use zero-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use mul-pos
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- One sample at a time
+
+abbrev pub Same : input-State → input-State → Type 0
+Same x y = (x.p ≡ y.p) × (x.v ≡ y.v) × (x.a ≡ y.a)
+
+pub one-given : (tr : sample-Trajectory) (s : State3) (x y : input-State) → Scale tr → Given x tr s → Given y tr s → Same x y
+one-given tr s x y pos a b =
+    let six : Q0 ≺ (6 // (2 ^ 0)) = λ back. lin back (reify atom) unfold follows in tt in
+    let one : Q0 ≺ (1 // (2 ^ 0)) = λ back. lin back (reify atom) unfold follows in tt in
+    let sixes : Q0 ≺ six-jj tr = mul-pos _ _ six (mul-pos _ _ pos pos) in
+    ( a.6 ∙ ap from_bits (one-word a.0 b.0 (six-jj tr) s.2 sixes a.3 b.3) ∙ sym b.6
+    , a.7 ∙ ap from_bits (one-word a.1 b.1 (value tr.j) s.1 pos a.4 b.4) ∙ sym b.7
+    , a.8 ∙ ap from_bits (one-word a.2 b.2 (1 // (2 ^ 0)) s.0 one a.5 b.5) ∙ sym b.8 )
+
+-- A given state is not beyond binary64.
+not-beyond : (tr : sample-Trajectory) (s : State3) (x : input-State) → Given x tr s → ¬ (Beyond tr s)
+not-beyond tr s x g (inl a) = g.5.4 a
+not-beyond tr s x g (inr (inl v)) = g.4.4 v
+not-beyond tr s x g (inr (inr p)) = g.3.4 p
+
+one-main : (tr : sample-Trajectory) (t : Float) (x y : input-State) → Sampled-main tr t (Ok x) → Sampled-main tr t (Ok y) → Same x y
+one-main tr t x y h g = one-given tr _ x y h.1 h.2 g.2
+
+main-not-refused : (tr : sample-Trajectory) (t : Float) (x : input-State) (e : input-Error)
+    → Sampled-main tr t (Ok x) → Sampled-main tr t (Err e) → ⊥
+main-not-refused tr t x TrajectoryDuration h bad = bad
+main-not-refused tr t x NoMotion h bad = bad
+main-not-refused tr t x Unbounded h bad = bad
+main-not-refused tr t x LimitRange h bad = bad
+main-not-refused tr t x InvalidInput h (inl bad) = bad h.3
+main-not-refused tr t x InvalidInput h (inr (inl bad)) = bad h.0
+main-not-refused tr t x InvalidInput h (inr (inr (inl bad))) = bad h.1
+main-not-refused tr t x InvalidInput h (inr (inr (inr (_, b)))) = not-beyond tr _ x h.2 b
+
+pub later-not-refused : (m : parts-Motion) (t : ℚ) (x : input-State) (e : input-Error) → Later m t (Ok x) → Later m t (Err e) → ⊥
+later-not-refused m t x TrajectoryDuration h bad = bad
+later-not-refused m t x NoMotion h bad = bad
+later-not-refused m t x Unbounded h bad = bad
+later-not-refused m t x LimitRange h bad = bad
+later-not-refused m t x InvalidInput h (inl bad) = bad h.2
+later-not-refused m t x InvalidInput h (inr (inl bad)) = bad h.0
+later-not-refused m t x InvalidInput h (inr (inr b)) = not-beyond m.main _ x h.1 b
+
+answered : Result input-State input-Error → Bool
+answered (Ok _) = false
+answered (Err _) = true
+
+ok-not-err : (x : input-State) (e : input-Error) → Path (Result input-State input-Error) (Ok x) (Err e) → ⊥
+unfolding answered
+ok-not-err x e h = false≢true (ap answered h)
+
+pub one-sampled : (m : parts-Motion) (t : Float) (x y : input-State) → Sampled m t (Ok x) → Sampled m t (Ok y) → Same x y
+one-sampled m t x y (inl a) (inl b) = one-main m.main t x y a.1 b.1
+one-sampled m t x y (inl a) (inr b) = absurd (b.0 a.0)
+one-sampled m t x y (inr a) (inl b) = absurd (a.0 b.0)
+one-sampled m t x y (inr (_, inl a)) (inr b) = absurd (ok-not-err x InvalidInput a.1)
+one-sampled m t x y (inr (_, inr a)) (inr (_, inl b)) = absurd (ok-not-err y InvalidInput b.1)
+one-sampled m t x y (inr (_, inr (_, inl a))) (inr (_, inr (_, inl b))) =
+    one-given m.main (onward m (value (to_bits t))) x y a.1.0 a.1.1 b.1.1
+one-sampled m t x y (inr (_, inr (_, inl a))) (inr (_, inr (_, inr b))) = absurd (b.0 a.0)
+one-sampled m t x y (inr (_, inr (_, inr a))) (inr (_, inr (_, inl b))) = absurd (a.0 b.0)
+one-sampled m t x y (inr (_, inr (_, inr a))) (inr (_, inr (_, inr b))) = one-main (led m.lead) t x y a.1 b.1
+
+pub sampled-not-refused : (m : parts-Motion) (t : Float) (x : input-State) (e : input-Error) → Sampled m t (Ok x) → Sampled m t (Err e) → ⊥
+sampled-not-refused m t x e (inl a) (inl b) = main-not-refused m.main t x e a.1 b.1
+sampled-not-refused m t x e (inl a) (inr b) = b.0 a.0
+sampled-not-refused m t x e (inr a) (inl b) = a.0 b.0
+sampled-not-refused m t x e (inr (_, inl a)) (inr b) = ok-not-err x InvalidInput a.1
+sampled-not-refused m t x e (inr (_, inr a)) (inr (_, inl b)) = b.0 a.0
+sampled-not-refused m t x e (inr (_, inr (_, inl a))) (inr (_, inr (_, inl b))) = later-not-refused m _ x e a.1 b.1
+sampled-not-refused m t x e (inr (_, inr (_, inl a))) (inr (_, inr (_, inr b))) = b.0 a.0
+sampled-not-refused m t x e (inr (_, inr (_, inr a))) (inr (_, inr (_, inl b))) = a.0 b.0
+sampled-not-refused m t x e (inr (_, inr (_, inr a))) (inr (_, inr (_, inr b))) = main-not-refused (led m.lead) t x e a.1 b.1
+
+-- ---- The jerk
+
+zero-is : {q : ℚ} → q ≡ 0 // (2 ^ 0) → q ≡ Q0
+zero-is e = e ∙ zero-// _
+
+-- The time of the main part, from its start in one number.
+pub past-is : (m : parts-Motion) {p t t' f : ℚ} → t ≡ t' → p ≡ t ⊟ f → f ≡ begins m.lead → p ≡ onward-time m t'
+past-is m e g h = g ∙ ap (λ x. x ⊟ _) e ∙ ap (λ x. _ ⊟ x) h ∙ ring (reify atom) (unfold alike in tt)
+
+pub parts-later-prove {𝓁} : parts-later-prove-goal {𝓁}
+parts-later-prove k = past-is k.args.m.now refl k.set_difference.ensures.value k.requires.start
+
+pub jerk-jerk-turning-sign-requires-clause-later {𝓁} : jerk-jerk-turning-sign-requires-clause-later-goal {𝓁}
+jerk-jerk-turning-sign-requires-clause-later k =
+    let m = k.args.m.now in
+    let past = past-is m refl k.set_difference.ensures.value k.start.ensures.value in
+    let reached = subst (λ s. s ≼ k.borrow-set_decode.new.0) k.start.ensures.value (k.at_most.ensures.value k.if-not-at_most.is) in
+    ( subst₂ (λ x y. x ≺ y) (zero-is k.set_constant.ensures.value) k.set_decode-2.ensures.value (k.at_most-2.ensures.back k.if-at_most.is)
+    , subst (λ p. Q0 ≼ p) (sym past) (lin reached (reify atom) unfold follows in tt) )
+
+-- The word of the jerk with the sign s.
+turned : (j s : ℕ) → j < 2 ^ 64 → Q0 ≺ value j → (w : ℕ)
+    → ((s ≡ 1) × (w ≡ j)) ⊎ (((s ≡ 2) × (w ≡ j % 9223372036854775808 + 9223372036854775808)) ⊎ ((s ≢ 1) × (s ≢ 2) × (w ≡ 0)))
+    → (value w ≡ sign s ⊠ value j) × (w < 2 ^ 64)
+turned j s word pos w h =
+    let low : j < 2 ^ 63 = elim (either (2 ^ 63) j) [ inl up ↦ absurd (pos (high j up)) | inr l ↦ l ] in
+    elim h [
+      | inl a ↦
+        let e = a.1 in
+        (ap value a.1 ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ s. sign s ⊠ value j) (sym a.0), omega only (e, word))
+      | inr q ↦ elim q [
+          | inl b ↦
+            let e = b.1 in
+            let is : w ≡ j + 9223372036854775808 = omega only (e, low) in
+            ( ap value is ∙ negated j low ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ s. sign s ⊠ value j) (sym b.0)
+            , omega only (is, low) )
+          | inr c ↦
+            let e = c.2 in
+            let none : sign s ≡ Q0 =
+              ap (λ b. cond b (1 // 1) (cond (eqb s 2) (qneg (1 // 1)) Q0)) (differ s 1 c.0)
+              ∙ ap (λ b. cond b (qneg (1 // 1)) Q0) (differ s 2 c.1) in
+            ( ap value c.2 ∙ zero-word ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ s. s ⊠ value j) (sym none), omega only e )
+        ]
+    ]
+
+pub jerk-jerk-returns {𝓁} : jerk-jerk-returns-goal {𝓁}
+jerk-jerk-returns k =
+    let m = k.args.m.now in
+    let t = k.args.t in
+    let time = k.set_decode.ensures.value ∙ ap value k.to_bits-bits.ensures.value in
+    let past = past-is m time k.set_difference.ensures.value k.start.ensures.value in
+    let reached : Reached m.lead (value (to_bits t)) =
+      subst₂ (λ s t. s ≼ t) k.start.ensures.value time (k.at_most.ensures.value k.if-not-at_most.is) in
+    let pos : Scale m.main =
+      subst₂ (λ x y. x ≺ y) (zero-is k.set_constant.ensures.value) k.set_decode-2.ensures.value (k.at_most-2.ensures.back k.if-at_most.is) in
+    let rated = subst (λ t. Turning m.main t k.turning-sign.result) past k.turning-sign.ensures.value in
+    let w = k.if-sign-eq1.word in
+    let s = k.turning-sign.result in
+    let which-one : ((s ≡ 1) × (w ≡ m.main.j)) ⊎ (((s ≡ 2) × (w ≡ m.main.j % 9223372036854775808 + 9223372036854775808))
+                    ⊎ ((s ≢ 1) × (s ≢ 2) × (w ≡ 0))) = elim k.if-sign-eq1.branch [
+        | inl a ↦ inl (a.if-sign-eq1.is, a.word-is)
+        | inr b ↦ elim b.if-sign-eq2.branch [
+            | inl c ↦ inr (inl (c.if-sign-eq2.is, b.word-is ∙ c.word-is ∙ c.word.is))
+            | inr c ↦ inr (inr (b.if-sign-eq1.is, c.if-sign-eq2.is, b.word-is ∙ c.word-is))
+          ]
+      ] in
+    let is = turned m.main.j k.turning-sign.result k.ranges.m-main-j pos w which-one in
+    let out : to_bits k.from_bits.result ≡ w = ap to_bits k.from_bits.ensures.value ∙ word-bits w is.1 in
+    let whole = ap value out ∙ is.0 in
+    inr ( k.if-kind-eq0.is
+        , inr ( (subst Finite k.to_bits-bits.ensures.value (k.finite.ensures.value k.if-not-finite.is), k.formed.ensures.value k.if-not-formed.is)
+              , inl (reached, (pos, k.wellformed.ensures.value k.if-not-wellformed.is
+                  , subst (λ r. Rated m.main (onward-time m (value (to_bits t))) r) (sym whole) rated
+                  , subst₂ (Under m.main) past (sym whole) k.turning-sign.ensures.bounds
+                  , subst₂ (Over m.main) past (sym whole) k.turning-sign.ensures.ends)) ) )
+
+-- ---- The stop
+
+pub stop-stop-returns-in-Ok-clause-safe {𝓁} : stop-stop-returns-in-Ok-clause-safe-goal {𝓁}
+stop-stop-returns-in-Ok-clause-safe k =
+    let zero' : k.none.result.kind ≡ 0 = ap (λ l. l.kind) k.none.ensures.value in
+    (loose (halt k.args.state.now k.args.limits.now) k.in-Ok.field-0 (subst (Halts k.args.state.now k.args.limits.now) k.in-Ok.is k.stop.ensures.safe).0, (λ some. absurd (some zero')), (λ some. absurd (some zero')))
+
+pub stop-stop-returns {𝓁} : stop-stop-returns-goal {𝓁}
+stop-stop-returns k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    let bad = subst (Stops s l) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.stop.ensures.stops in
+    let lim = subst (λ n. served n ≡ true) k.to_bits.ensures.value (sym k.served.ensures.value ∙ k.if-not-served.is) in
+    let planned = subst (λ i. Planned i k.plan.result) k.halt-input.ensures.value k.plan.ensures.value in
+    let out = subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is) in
+    stopped k.plan.result bad (lim, out) planned (subst (λ i. Safe i k.plan.result) k.halt-input.ensures.value k.plan.ensures.safe)
+  where
+    stopped : {s : _} {l : _} (r : Result parts-Motion input-Error) → Stops s l (Err InvalidInput)
+        → (served (to_bits l.v_max) ≡ true) × Out (halt s l) → Planned (halt s l) r → Safe (halt s l) r → Stopped s l r
+    stopped (Ok m) bad lim p safe = inr (bad, record { lower = lim }, p, record { lower = safe })
+    stopped (Err e) bad lim p safe = inr (bad, record { lower = lim }, p)
+
+-- ---- A plan in every cycle
+
+pub replan-replan-returns-then-kind-eq0 {𝓁} : replan-replan-returns-then-kind-eq0-goal {𝓁}
+replan-replan-returns-then-kind-eq0 k =
+    let held = k.args.held.now in
+    let now = k.args.input.now in
+    let n = k.args.count in
+    let δ = k.args.cycle in
+    let bits = k.to_bits.ensures.value in
+    let pace : Pace (to_bits δ) = subst Pace bits (k.paced.ensures.value k.if-not-paced.is) in
+    let main : Main-held = record { input = held.input; trajectory = held.motion.main } in
+    let failed = subst (Replanned-main main n δ now) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.replan.ensures.value in
+    let none : ¬ (Holdable held n δ now) = λ may. elim failed [
+        | inl b ↦ b.0 pace
+        | inr b ↦ b.2 (may.0, may.1, may.2, may.3, (may.4.0, (may.4.1.0, main-sample held n δ k.if-kind-eq0.is may.4.1.0 may.4.1.1, may.4.1.2)))
+      ] in
+    elim k.match-plan.branch [
+      | inl w ↦ subst (Replanned held n δ now) (sym w.value-is)
+          (inr ( record { lower = pace }, subst (Planned now) w.in-Ok-plan.is k.plan.ensures.value
+               , record { lower = λ may. absurd (none may) }, record { lower = refl } ))
+      | inr w ↦ subst (Replanned held n δ now) (sym w.value-is)
+          (inr ( record { lower = pace }, inl (subst (Planned now) w.in-Err-plan.is k.plan.ensures.value), record { lower = none } ))
+    ]
+  where
+    main-sample : (held : replan-Held) (n : ℕ) (δ : Float) → held.motion.lead.kind ≡ 0 → (out : input-State)
+        → Sampled held.motion (product n δ) (Ok out) → Sampled-main held.motion.main (product n δ) (Ok out)
+    main-sample held n δ zero' out (inl a) = a.1
+    main-sample held n δ zero' out (inr a) = absurd (a.0 zero')
+
+abbrev bad : input-Error → Bool
+bad InvalidInput = true
+bad TrajectoryDuration = false
+bad NoMotion = false
+bad Unbounded = false
+bad LimitRange = false
+
+pub replan-replan-returns-in_default {𝓁} : replan-replan-returns-in_default-goal {𝓁}
+replan-replan-returns-in_default k =
+    let held = k.args.held.now in
+    let now = k.args.input.now in
+    let e = k.in-Err.field-0 in
+    let main : Main-held = record { input = held.input; trajectory = held.motion.main } in
+    let other : e ≡ InvalidInput → ⊥ = λ is. elim k.in_default.is [
+        | inl a ↦ absurd (differs TrajectoryDuration refl (sym is ∙ a.is))
+        | inr q ↦ elim q [
+            | inl a ↦ absurd (differs NoMotion refl (sym is ∙ a.is))
+            | inr r ↦ elim r [ inl a ↦ absurd (differs Unbounded refl (sym is ∙ a.is)) | inr a ↦ absurd (differs LimitRange refl (sym is ∙ a.is)) ]
+          ]
+      ] in
+    elim (subst (Replanned-main main k.args.count k.args.cycle now) k.in-Err.is k.replan.ensures.value) [
+      | inl b ↦ absurd (other b.1)
+      | inr b ↦
+        inr ( record { lower = b.0 }, inr (record { lower = other }, b.1)
+            , record { lower = λ may. b.2 (may.0, may.1, may.2, may.3,
+                (may.4.0, (may.4.1.0, main-at held k.args.count k.args.cycle k.if-kind-eq0.is may.4.1.0 may.4.1.1, may.4.1.2))) } )
+    ]
+  where
+    differs : (e : input-Error) → bad e ≡ false → InvalidInput ≡ e → ⊥
+    differs e no' is = false≢true (sym no' ∙ sym (ap bad is))
+
+    main-at : (held : replan-Held) (n : ℕ) (δ : Float) → held.motion.lead.kind ≡ 0 → (out : input-State)
+        → Sampled held.motion (product n δ) (Ok out) → Sampled-main held.motion.main (product n δ) (Ok out)
+    main-at held n δ zero' out (inl a) = a.1
+    main-at held n δ zero' out (inr a) = absurd (a.0 zero')
+
+pub replan-replan-returns {𝓁} : replan-replan-returns-goal {𝓁}
+replan-replan-returns k =
+    let held = k.args.held.now in
+    let now = k.args.input.now in
+    let n = k.args.count in
+    let δ = k.args.cycle in
+    let Goal : Result (Option replan-Held) input-Error → Type 1 = Replanned held n δ now in
+    let pace : Pace (to_bits δ) = subst Pace k.to_bits-2.ensures.value (k.paced-2.ensures.value k.if-not-paced-2.is) in
+    let may = k.holdable-keeps.ensures in
+    elim k.match-plan-2.branch [
+      | inl w ↦
+        let fresh = w.in-Ok-plan-2.field-0 in
+        let planned = subst (Planned now) w.in-Ok-plan-2.is k.plan-2.ensures.value in
+        subst Goal (sym w.value-is) (elim w.after-if-keeps.branch [
+          | inl x ↦
+            subst Goal (sym x.value-is)
+              (inr ( record { lower = pace }, record { lower = may.value x.if-keeps.is }
+                   , inr (fresh, planned, record {
+                       lower = subst (λ b. NotShorter fresh held.motion n b) x.to_bits-then-keeps.ensures.value
+                         (x.shorter.ensures.back x.if-not-shorter.is) }) ))
+          | inr x ↦
+            subst Goal (sym x.value-is)
+              (inr ( record { lower = pace }, planned
+                   , record { lower = elim x.not-then-keeps.branch [
+                       | inl y ↦ λ h. absurd (may.back y.if-keeps.is h)
+                       | inr y ↦ λ h. subst (λ b. Shorter fresh held.motion n b) y.to_bits-then-keeps.ensures.value
+                           (y.shorter.ensures.value y.if-not-shorter.is)
+                     ] }
+                   , record { lower = refl } ))
+        ])
+      | inr w ↦
+        let e = w.in-Err-plan-2.field-0 in
+        let planned = subst (Planned now) w.in-Err-plan-2.is k.plan-2.ensures.value in
+        subst Goal (sym w.value-is) (elim w.if-keeps-in-Err.branch [
+          | inl x ↦ subst Goal (sym x.value-is)
+              (inr (record { lower = pace }, record { lower = may.value x.if-keeps-in-Err.is }, inl (e, planned)))
+          | inr x ↦ subst Goal (sym x.value-is)
+              (inr (record { lower = pace }, inl planned, record { lower = may.back x.if-keeps-in-Err.is }))
+        ])
+    ]
+
+pub replan-holdable-not_nan_mul-time {𝓁} : replan-holdable-not_nan_mul-time-goal {𝓁}
+replan-holdable-not_nan_mul-time k = product-number k.args.count k.args.cycle k.if-count-gt9007199254740992.is k.ranges.cycle.0 k.requires.0
+
+pub replan-holdable-returns {𝓁} : replan-holdable-returns-goal {𝓁}
+replan-holdable-returns k yes' =
+    let held = k.args.held.now.motion in
+    let now = k.args.input.now in
+    let scale : Scale held.main =
+        subst₂ (λ x y. x ≺ y) (zero-is k.constant.ensures.value) k.decode.ensures.value (k.at_most.ensures.back k.if-at_most.is) in
+    elim k.match-sample.branch [
+      | inl w ↦
+        let out = w.in-Ok.field-0 in
+        let at : Sampled held (product k.args.count k.args.cycle) (Ok out) =
+            subst (λ t. Sampled held t (Ok out)) k.time.is (subst (Sampled held k.time.result) w.in-Ok.is k.sample.ensures.value) in
+        let on : here (free now.limits.j_max) out now.current ≡ true =
+            sym (w.here.ensures.value ∙ ap (λ b. here (eqb b infinity) out now.current) w.to_bits.ensures.value)
+            ∙ sym w.value-is ∙ yes' in
+        (sym k.same.ensures.value ∙ k.if-not-same.is, k.wellformed.ensures.value k.if-not-wellformed.is, scale,
+         sym k.aims.ensures.value ∙ k.if-not-aims.is, (k.if-count-gt9007199254740992.is, (out, at, on)))
+      | inr w ↦ absurd (false≢true (sym w.value-is ∙ yes'))
+    ]
+
+pub replan-holdable-returns-clause-back {𝓁} : replan-holdable-returns-clause-back-goal {𝓁}
+replan-holdable-returns-clause-back k no' may =
+    let held = k.args.held.now.motion in
+    let now = k.args.input.now in
+    let way = may.4 in
+    let there = way.1.0 in
+    let at = way.1.1 in
+    elim k.match-sample.branch [
+      | inl w ↦
+        let out = w.in-Ok.field-0 in
+        let mine : Sampled held (product k.args.count k.args.cycle) (Ok out) =
+            subst (λ t. Sampled held t (Ok out)) k.time.is (subst (Sampled held k.time.result) w.in-Ok.is k.sample.ensures.value) in
+        let on : here (free now.limits.j_max) out now.current ≡ false =
+            sym (w.here.ensures.value ∙ ap (λ b. here (eqb b infinity) out now.current) w.to_bits.ensures.value)
+            ∙ sym w.value-is ∙ no' in
+        false≢true (sym on
+            ∙ here-same (free now.limits.j_max) out there now.current
+                (one-sampled held (product k.args.count k.args.cycle) out there mine at)
+            ∙ way.1.2)
+      | inr w ↦
+        let e = w.in-Err.field-0 in
+        sampled-not-refused held (product k.args.count k.args.cycle) there e at
+            (subst (λ t. Sampled held t (Err e)) k.time.is (subst (Sampled held k.time.result) w.in-Err.is k.sample.ensures.value))
+    ]

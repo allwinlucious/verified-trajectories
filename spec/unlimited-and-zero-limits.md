@@ -181,7 +181,7 @@ shortest one: from rest to rest the time comes as near to `|pf − p0| / v` as o
 
 - **Definition.** A motion with jumps over `D` in the time `T ≥ 0` is a position `x` on `[0, T]` with `x(T) − x(0) = D` and `|x(q) − x(s)| ≤ v (q − s)` for `s ≤ q`. So the position
   is continuous, and the speed is within the limit wherever there is one. The speeds of the two states are not in the definition: the joint has its own speed before the motion and the target's
-  after it, and reaches the speed of the motion by a jump at each end. **So the start speed does not change the motion.** It still has to be within the limit, as for every plan.
+  after it, and reaches the speed of the motion by a jump at each end. **So the start speed does not change the motion.** Past the limit the joint first gets back within it, as in every plan since 2026-12-25 ([start-outside.md](start-outside.md), point 11).
 - **The least time** is `|D| / v`. At least that much is needed by the condition for `s = 0`, `q = T`; the constant speed `v` towards the target takes just that.
 - **Every `T` from there on is possible** in a group, with the constant speed `D / T`.
 - **A sample at a jump gives the speed after it**: at `t = 0` already the speed of the motion, not that of the joint, and from `T` on the target held. The acceleration is 0 in between, and a jump

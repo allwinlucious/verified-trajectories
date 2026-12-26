@@ -1,0 +1,34 @@
+-- The jerk of one joint's motion at a time, with the way back: point 9 of spec/start-outside.md.
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Err, Ok, Result, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_modes.types use motion-Motion, Own, Shared
+from Rattle.motion.specs use Finite, value
+from Rattle.motion.specs.Jerk use Bounded, Jerked as JerkedOwn, Still
+from Rattle.motion.types use input-Error, InvalidInput
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use part
+from Rattle.shared_motion.specs use Formed
+from Rattle.shared_motion.specs.Jerk use JerkAt, Jerked as JerkedShared
+from Rattle.shared_motion.types use sample-Shared
+from reals.Rational.Rat use ℚ, ◌<◌ as ◌≺◌, ◌-◌ as ◌⊟◌
+
+-- The jerk of a motion in a group from the exact time t on.
+abbrev pub Later : sample-Shared → ℚ → Result Float input-Error → Type 0
+Later x t (Ok out) = Formed x × JerkAt x t out
+Later x t (Err InvalidInput) = ¬ (Formed x)
+Later x t (Err _) = ⊥
+
+-- Before the main part it is that of the way back: exact, within its rate, and 0 while the velocity is held. From its start on it is that
+-- of the main part.
+abbrev pub Jerked : motion-Motion → parts-Lead → Float → Result Float input-Error → Type 0
+Jerked (Own tr) l t r = O.Jerks (part tr l) t r
+Jerked (Shared x) l t r =
+    ((l.kind ≡ 0) × JerkedShared x t r)
+    ⊎ ((l.kind ≢ 0)
+       × (((¬ (O.Readable l t)) × (r ≡ Err InvalidInput))
+          ⊎ (O.Readable l t
+             × ((O.Reached l (value (to_bits t)) × Later x (value (to_bits t) ⊟ O.begins l) r)
+                ⊎ ((value (to_bits t) ≺ O.begins l)
+                   × JerkedOwn (O.led l) t r × Bounded (O.led l) t r × Still (O.led l) t r)))))

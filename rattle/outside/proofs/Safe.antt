@@ -1,0 +1,89 @@
+-- What a planned motion in two parts keeps to, and that a stop which motion answers itself has one answer.
+from RattleGenerated.Prelude use ThisTarget
+mod Safe ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Err, Lift, Ok, Result, ℕ, ⊤, ◌≡◌
+from Rattle.motion.types use
+    input-Control, Position, Velocity, input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration
+from Rattle.motion.specs use Moved-on, exact
+from Rattle.motion.specs.Raise use Always
+from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.outside.crate.needs use stop-stop-returns-in-Ok-clause-only-goal, stop-stop-returns-in_default-clause-only-goal,
+    stop-stop-returns-then-not-served-clause-only-goal, stop-stop-returns-then-not-outside-clause-only-goal, stop-stop-returns-clause-only-goal
+from Rattle.outside.specs use Keeps, Out, Planned, Rides-back, Recovered, Safe, Stopped, none, restarted
+from Rattle.outside.types use parts-Motion
+from reals.Rational.Rat use ℚ
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- `Always` reads nothing of the current state.
+elsewhere : (i : input-Input) (s : input-State) (tr : sample-Trajectory) → Always (restarted i s) tr → Always i tr
+elsewhere i s tr h =
+    (h.0, h.1, h.2, h.3,
+     (λ t τ start done at.
+        let e = h.4 t τ start done at in
+        (e.0, e.1, moved i.control τ (exact tr t).2 e.2)),
+     h.5, h.6, h.7)
+  where
+    moved : (c : input-Control) (τ q : ℚ) → Moved-on c (restarted i s) tr τ q → Moved-on c i tr τ q
+    moved Position τ q e = e
+    moved Velocity τ q e = tt
+
+pub planned-always : (i : input-Input) (m : parts-Motion) → Planned i (Ok m) → Always i m.main
+planned-always i m (inl (_, _, safe)) = safe.lower.0
+planned-always i m (inr (_, (acc, s, _, _, _, safe))) = elsewhere i s m.main safe.lower.0
+
+pub planned-safe : (i : input-Input) (r : Result parts-Motion input-Error) → Planned i r → Keeps r → Rides-back i r → Safe i r
+planned-safe i (Ok m) p k r = (planned-always i m p, k, r)
+planned-safe i (Err e) p k r = tt
+
+-- ---- One stop, from any start that is not outside
+
+abbrev ok-or : {A : Type 0} → A → Result A input-Error → A
+ok-or a (Ok b) = b
+ok-or a (Err _) = a
+
+abbrev is-ok : {A : Type 0} → Result A input-Error → Type 0
+is-ok (Ok _) = ⊤
+is-ok (Err _) = ⊥
+
+pub stop-stop-returns-in-Ok-clause-only {𝓁} : stop-stop-returns-in-Ok-clause-only-goal {𝓁}
+stop-stop-returns-in-Ok-clause-only k straight (Ok m) (inl (lead, stops, _)) =
+    let is = ap (ok-or m.main) (k.stop.ensures.only (Ok m.main) stops ∙ k.in-Ok.is) in
+    λ n. Ok (record { main = is n; lead = (lead.lower ∙ sym k.none.ensures.value) n })
+stop-stop-returns-in-Ok-clause-only k straight (Ok m) (inr (_, out, _, _)) = absurd (straight out.lower.1)
+stop-stop-returns-in-Ok-clause-only k straight (Err e) (inl (stops, _)) =
+    absurd (subst is-ok (sym (k.stop.ensures.only (Err e) stops ∙ k.in-Ok.is)) tt)
+stop-stop-returns-in-Ok-clause-only k straight (Err e) (inr (_, out, _)) = absurd (straight out.lower.1)
+
+abbrev err-or : {A : Type 0} → input-Error → Result A input-Error → input-Error
+err-or e (Ok _) = e
+err-or e (Err d) = d
+
+pub stop-stop-returns-in_default-clause-only {𝓁} : stop-stop-returns-in_default-clause-only-goal {𝓁}
+stop-stop-returns-in_default-clause-only k straight (Ok m) (inl (_, stops, _)) =
+    absurd (subst is-ok (k.stop.ensures.only (Ok m.main) stops ∙ k.in-Err.is) tt)
+stop-stop-returns-in_default-clause-only k straight (Ok m) (inr (_, out, _, _)) = absurd (straight out.lower.1)
+stop-stop-returns-in_default-clause-only k straight (Err e) (inl (stops, _)) =
+    ap Err (ap (err-or e) (k.stop.ensures.only (Err e) stops ∙ k.in-Err.is))
+stop-stop-returns-in_default-clause-only k straight (Err e) (inr (_, out, _)) = absurd (straight out.lower.1)
+
+-- What motion refuses is refused, if the start is not outside.
+refuses : (s : _) (l : _) (r : Result parts-Motion input-Error) → ((q : Result sample-Trajectory input-Error) → Stops s l q → q ≡ Err InvalidInput)
+    → ¬ (Out (halt s l)) → Stopped s l r → r ≡ Err InvalidInput
+refuses s l (Ok m) one straight (inl (_, stops, _)) = absurd (subst is-ok (one (Ok m.main) stops) tt)
+refuses s l (Ok m) one straight (inr (_, out, _, _)) = absurd (straight out.lower.1)
+refuses s l (Err e) one straight (inl (stops, _)) = ap Err (ap (err-or e) (one (Err e) stops))
+refuses s l (Err e) one straight (inr (_, out, _)) = absurd (straight out.lower.1)
+
+pub stop-stop-returns-then-not-served-clause-only {𝓁} : stop-stop-returns-then-not-served-clause-only-goal {𝓁}
+stop-stop-returns-then-not-served-clause-only k straight r said =
+    refuses _ _ r (λ q stops. k.stop.ensures.only q stops ∙ k.in-Err.is ∙ ap Err k.in-InvalidInput.is) straight said
+
+pub stop-stop-returns-then-not-outside-clause-only {𝓁} : stop-stop-returns-then-not-outside-clause-only-goal {𝓁}
+stop-stop-returns-then-not-outside-clause-only k straight r said =
+    refuses _ _ r (λ q stops. k.stop.ensures.only q stops ∙ k.in-Err.is ∙ ap Err k.in-InvalidInput.is) straight said
+
+pub stop-stop-returns-clause-only {𝓁} : stop-stop-returns-clause-only-goal {𝓁}
+stop-stop-returns-clause-only k straight r said =
+    absurd (straight (subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is)))

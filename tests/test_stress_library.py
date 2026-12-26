@@ -12,7 +12,7 @@ from common import down, up
 from stress_library import INF, MARK, NAN, Q, motion
 
 P, V = "position", "velocity"
-INVALID, LATE = "ErrorInvalidInput", "ErrorTrajectoryDuration"
+INVALID, LATE, RECOVERED = "ErrorInvalidInput", "ErrorTrajectoryDuration", "recovered"
 
 # One answered case or more for each row: (case, row, flip, words).
 RECORDED = [
@@ -86,17 +86,17 @@ RULES = [
     ((V, 0., 0., 0., 0., 9., 5e-324, 1., 1., INF), INVALID, None),
     ((P, 0., 0., 0., 9., .5, -1., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, 0., 0., 0., 9., up(.5), -1., 1., 1., 1.), INVALID, None),
-    # The state may be past a limit by 1e-12 of it, that amount included, and raises the limit.
+    # The state may be past a limit by 1e-12 of it, that amount included, and raises the limit. Past that it recovers first.
     ((P, 0., (10**12 + 1)*B, 0., 2e6, 0., 0., 10**12*B, 1e6, INF), "ok", "position_state"),
-    ((P, 0., up((10**12 + 1)*B), 0., 2e6, 0., 0., 10**12*B, 1e6, INF), INVALID, None),
+    ((P, 0., up((10**12 + 1)*B), 0., 2e6, 0., 0., 10**12*B, 1e6, INF), RECOVERED, None),
     ((V, 0., 0., -(10**12 + 1)*B, 0., 9., 0., 1., 10**12*B, 1e6), "ok", "velocity_state"),
-    ((V, 0., 0., down(-(10**12 + 1)*B), 0., 9., 0., 1., 10**12*B, 1e6), INVALID, None),
+    ((V, 0., 0., down(-(10**12 + 1)*B), 0., 9., 0., 1., 10**12*B, 1e6), RECOVERED, None),
     ((P, 0., .5 + 2.0**-40, 1., 9., 0., 0., 1., 2., 1.), "ok", "position_jerk_general"),
-    ((P, 0., .5 + 2.0**-39, 1., 9., 0., 0., 1., 2., 1.), INVALID, None),
+    ((P, 0., .5 + 2.0**-39, 1., 9., 0., 0., 1., 2., 1.), RECOVERED, None),
     ((P, 0., 1 + 2.0**-40, 0., 9., .5 + 2.0**-41, -1., 1., 1., 1.), "ok", "position_jerk_general"),
-    # A raised limit has to stay below 1e9.
-    ((P, 0., 1000000000.0005, 0., 9e9, 0., 0., down(1e9), 1e8, 1e8), INVALID, None),
-    ((V, 0., 0., 1e9, 0., 9., 0., 1., down(1e9), 1e8), INVALID, None),
+    # A raised limit has to stay below 1e9, or the state recovers first.
+    ((P, 0., 1000000000.0005, 0., 9e9, 0., 0., down(1e9), 1e8, 1e8), RECOVERED, None),
+    ((V, 0., 0., 1e9, 0., 9., 0., 1., down(1e9), 1e8), RECOVERED, None),
     # 7000 s, that time included.
     ((V, 0., 0., 0., 0., 7000., 0., 1., 1., INF), "ok", "velocity"),
     ((V, 0., 0., 0., 0., up(7000.), 0., 1., 1., INF), LATE, "velocity"),
@@ -178,6 +178,48 @@ class StressLibrary(unittest.TestCase):
             with self.subTest(case):
                 self.rejects(Recorded(case, row, 0, [*map(bits, words), *[0]*(13 - len(words))]), "than a rounding error")
 
+    def test_an_s_curve_is_raised_by_no_more_than_it_takes(self):
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        change = up(6999.)  # a hair over 7000 s under the limits as given
+        case = (V, 0., 1., 0., 0., 1. + change, 0., 1., 1., 1.)
+        for k in (1, 2, 100, 1000):
+            j = 1 + k*2.0**-52
+            words = [*map(bits, (0., 1., 0., 0., case[5], 0., j, 0., 1., float((Q(case[5]) - 1)/Q(j) + 1), j)), 0, 0]
+            raw = Recorded(case, 6, 0, words).raw
+            with self.subTest(k=k):
+                if k == 1:
+                    self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+                else:
+                    with self.assertRaisesRegex(ValueError, "limits raised by more than it takes"):
+                        model.verdict(case, 0, raw)
+
+    def test_a_raise_that_makes_a_change_fit_7000_s_is_found_past_the_largest_jerk(self):
+        """The jerk limit is the largest after one step, so the words do not show the raise. Below 100 the change takes too long."""
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        case = (V, 0., 1., 0., 0., 7000.999999999155, 0., 1., 1., 999999999.9999998)
+        a, j = 1 + 100*2.0**-52, model.TOP
+        r = a/j
+        words = [*map(bits, (0., 1., 0., 0., case[5], 0., j, 0., r, min(float((Q(case[5]) - 1)/Q(a) + Q(r)), 7000.), j)), 0, 0]
+        raw = Recorded(case, 6, 0, words).raw
+        self.assertEqual(model.raise_of(case, raw), 100)
+        self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+
+    def test_a_move_from_rest_keeps_the_bounds_of_position(self):
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        far, small = 3 + 2.0**-50 + 2.0**-51, 2.0**-65
+        still = 2*math.sqrt(small)
+        for d, r, t, k, message in ((far, 1 + 8*2.0**-53, 4., 1., None), (far, 1 + 10*2.0**-53, 4., 1., "speed over limit"),
+                                    (small, still/2, still, 1., None), (small, 0., still, 0., "the word w2"),
+                                    (small, 0., still, 1., "ends off the target p")):
+            case = (P, 0., 0., 0., d, 0., 0., 1., 1., INF)
+            raw = Recorded(case, 5, 0, [*map(bits, (0., 0., 0., d, 0., 0., 1., 0., r, t, k)), 0, 0]).raw
+            with self.subTest(d=d, r=r, k=k):
+                if message is None:
+                    self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+                else:
+                    with self.assertRaisesRegex(ValueError, message):
+                        model.verdict(case, 0, raw)
+
     def test_rejects_an_output_that_is_one_unit_off(self):
         for record in RECORDED:
             for i in range(4):
@@ -189,10 +231,10 @@ class StressLibrary(unittest.TestCase):
 
     def test_rejects_every_changed_word_that_repeats_the_input(self):
         for case, row, flip, words in RECORDED:
-            chosen = {4: 5, 6: 3}.get(row, 0)  # rows 4 and 6 may hold a jerk below the limit
+            chosen = row == 4  # it may hold a jerk below the limit
             unused = {0: 2, 1: 3, 2: 3, 5: 3, 6: 3}.get(row, 5)
             for i in [*range(8), *range(8 + unused, 13)]:
-                if i == 6 and chosen and model.problem(case)[1] in ("position_jerk", "scurve"):
+                if i == 6 and chosen and model.problem(case)[1] == "position_jerk":
                     continue
                 for bit in (0, 63):
                     with self.subTest(case, word=i, bit=bit):
@@ -262,8 +304,15 @@ class StressLibrary(unittest.TestCase):
             if status == "ok":
                 continue
             with self.subTest(case):
-                right = {INVALID: 1, LATE: 2}[status]
                 blank = MARK, MARK, [MARK]*13
+                if status == RECOVERED:
+                    self.rejects(Recorded(case, *blank, 1), "refused as invalid")
+                    self.rejects(Recorded(case, *blank, 2), "refused for its duration")
+                    library = Recorded(RECORDED[0][0], *answer)
+                    library.case = case
+                    self.rejects(library, "no way back")
+                    continue
+                right = {INVALID: 1, LATE: 2}[status]
                 self.assertEqual(self.check(Recorded(case, *blank, right))[0], status)
                 self.rejects(Recorded(case, *blank, 3 - right), "expected")
                 library = Recorded(RECORDED[0][0], *answer)
@@ -297,7 +346,16 @@ class StressLibrary(unittest.TestCase):
                     states = map(Q, (*case[2:4], *case[5:7]))
                     lo, _ = model.pjgeneral_bounds((Q(case[4]) - Q(case[1]), *states, cap, top, Q(case[9])))
                     error = LATE if lo > 7000 else None
-                self.assertEqual((error or "ok", found), (status, row))
+                self.assertEqual((error or "ok", found), (INVALID if status == RECOVERED else status, row))
+                self.assertEqual(model.starts_outside(case), status == RECOVERED)
+
+    def test_a_start_too_far_outside(self):
+        """The share of what the spec allows, on both sides of 1: about 2^32 for the hold alone, and half of that with the ramp's rounding."""
+        for case, far in (((V, 0., 0., 2.**31, 0., 0., 0., 1., 1., 1e6), False), ((V, 0., 0., 2.**33, 0., 0., 0., 1., 1., 1e7), True),
+                          ((P, 0., 2.**31, 0., 0., 0., 0., 1., 1e8, INF), False), ((P, 0., 2.**33, 0., 0., 0., 0., 1., 1e8, INF), True),
+                          ((P, 0., 2.**30, 0., 0., 0., 0., 1., 1e8, 1e9), False), ((P, 0., 2.**32, 0., 0., 0., 0., 1., 1e8, 1e9), True)):
+            with self.subTest(case):
+                self.assertEqual(model.left_over(case) > 1, far)
 
     def test_causes_of_a_refusal(self):
         for case, why in (

@@ -77,15 +77,26 @@ int main(void) {
     held = was;
     CHECK(motion_replan(&held, 1, 0, &input) == MOTION_INVALID_INPUT && memcmp(&held, &was, sizeof held) == 0);
     /* A limit lowered in that struct on the way, from 1 to 0.6 m/s at 0.5 m/s: a new motion that keeps to it. One that the
-     * state is past already is refused in every cycle, and nothing is forgotten. */
+     * state is past already: the joint slows down to it at a_max, for 0.2 s, and keeps to it from then on. */
     held = (motion_held){0};
     input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 1, INFINITY}};
     CHECK(motion_replan(&held, 0, 0.001, &input) == MOTION_OK);
     CHECK(motion_sample(&held.trajectory, 500 * 0.001, &input.current) == MOTION_OK && input.current.v == 0.5);
     was = held;
     input.limits.v_max = 0.3;
-    CHECK(motion_replan(&held, 500, 0.001, &input) == MOTION_INVALID_INPUT && memcmp(&held, &was, sizeof held) == 0);
-    CHECK(motion_replan(&held, 500, 0.001, &input) == MOTION_INVALID_INPUT);
+    CHECK(motion_recovery(&held.trajectory, &seconds) == MOTION_OK && seconds == 0);
+    CHECK(motion_replan(&held, 500, 0.001, &input) == MOTION_OK && held.input.limits.v_max == 0.3);
+    CHECK(motion_recovery(&held.trajectory, &seconds) == MOTION_OK && seconds > 0.199999 && seconds < 0.200001);
+    CHECK(motion_sample(&held.trajectory, 0, &on) == MOTION_OK && on.p == input.current.p && on.v == 0.5);
+    CHECK(motion_sample(&held.trajectory, 0.1, &on) == MOTION_OK && on.v > 0.399999 && on.v < 0.400001 && on.a == -1);
+    CHECK(motion_sample(&held.trajectory, 0.21, &on) == MOTION_OK && on.v <= 0.3 && on.v > 0.299999);
+    CHECK(motion_sample(&held.trajectory, 60, &on) == MOTION_OK && on.p == 1 && on.v == 0);
+    CHECK(motion_recovery(NULL, &seconds) == MOTION_INVALID_INPUT && motion_recovery(&held.trajectory, NULL) == MOTION_INVALID_INPUT);
+    /* Words of a way back that are not one are refused. */
+    held.trajectory.way[5] = UINT64_MAX;
+    CHECK(motion_duration(&held.trajectory, &seconds) == MOTION_INVALID_INPUT);
+    CHECK(motion_recovery(&held.trajectory, &seconds) == MOTION_INVALID_INPUT);
+    held = was;
     input.limits.v_max = 0.6;
     CHECK(motion_replan(&held, 500, 0.001, &input) == MOTION_OK && held.input.limits.v_max == 0.6);
     CHECK(motion_sample(&held.trajectory, 0.5, &on) == MOTION_OK && on.v <= 0.6 && on.v > 0.59);
@@ -181,7 +192,7 @@ int main(void) {
     motion_moves joint_moves, joint_before;
     motion_move empty;
     memset(&empty, 0, sizeof empty);
-    CHECK(sizeof empty == 336 && sizeof joint_moves == 8 + 32 * sizeof empty && sizeof modes == 24 + 32 * sizeof modes.joints[0]);
+    CHECK(sizeof empty == 392 && sizeof joint_moves == 8 + 32 * sizeof empty && sizeof modes == 24 + 32 * sizeof modes.joints[0]);
     memset(&joint_moves, 0xff, sizeof joint_moves);
     CHECK(motion_plan_joints(&modes, &joint_moves, NULL) == MOTION_OK);
     CHECK(motion_plan_joints(&modes, &joint_moves, &at) == MOTION_OK && at == MOTION_NO_JOINT);

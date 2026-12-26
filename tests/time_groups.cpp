@@ -4,8 +4,8 @@
 // Every group is planned by both in turn, so that other work on the machine hits both alike. For each size of the table it prints the
 // median and the 99th percentile over the calls, in us. For 2 to 32 joints it compares every word of the answers, and fails if one
 // differs or if no group is answered. So it does for groups with infinite, zero, huge and tiny limits, next to a joint that can only go on
-// or whose speed jumps, and for groups that are
-// planned again on the way, where the limits are raised by a hair. Those are not timed.
+// or whose speed jumps, and for groups that are planned again on the way, where the limits are raised by a hair. Those are not timed, and
+// it fails if less than a tenth of a kind is answered, or less than one in 200 of the last kind is raised. No group is on a line.
 #include <dlfcn.h>
 
 #include <algorithm>
@@ -207,7 +207,8 @@ int main(int argc, char **argv) {
             raised += more;
         }
         std::printf("%s: %d groups, %d answered, %d under raised limits, %d differ\n", NAMES[kind], 10 * groups, answered, raised, unequal);
-        wrong = wrong || unequal != 0 || answered == 0 || (kind == ON_THE_WAY && raised == 0);
+        // A tenth of the groups is answered, and one in 200 that is planned again is raised: less would test too little.
+        wrong = wrong || unequal != 0 || answered < groups || (kind == ON_THE_WAY && 20 * raised < groups);
     }
     return wrong;
 }

@@ -3,21 +3,23 @@ pub mod Axes
 pub mod Codes
 pub mod More
 pub mod Jerks
+pub mod Lemmas
 pub mod Joints
 pub mod JointsOnline
 pub mod Online
 pub mod Phases
 pub mod Questions
 pub mod Spans
+pub mod Words
 from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleFloats.Ieee use Float
-from Rattle.motion.specs use Lasts, Sampled
-from Rattle.motion.specs.Raise use Planned, Safe
-from Rattle.motion.specs.Replan use Replanned
+from Rattle.outside.specs use Lasts, PartOf, Planned, Recovers, Replanned, Safe, Sampled
+from Rattle.outside.types use parts-Motion, replan-Held
 from Rattle.motion.types use
-    Position, Velocity, input-Input, input-Error, input-State, replan-Held, sample-Trajectory
+    Position, Velocity, input-Input, input-Error, input-State
 from Rattle.motion_ffi.types use Held, Request
 pub from Rattle.motion_ffi.specs.Codes use code
+from Rattle.motion_ffi.specs.Words use Whole
 
 -- The output after a call that the library answered with r.
 abbrev pub Given : {A : Type 0} → Result A input-Error → Option A → Option A → ℕ → Type 0
@@ -31,23 +33,34 @@ Reads q i =
     × (i.current ≡ q.current) × (i.target ≡ q.target) × (i.limits ≡ q.limits)
 
 -- Another control is refused. Otherwise the call gives an answer that `plan` promises for the request.
-abbrev pub Plans : Request → Option sample-Trajectory → Option sample-Trajectory → ℕ → Type 1
+abbrev pub Plans : Request → Option parts-Motion → Option parts-Motion → ℕ → Type 1
 Plans q old new status =
     ◌⊎◌ {0, 1} ((q.control ≢ 0) × (q.control ≢ 1) × (status ≡ 1) × (new ≡ old))
-        ((i : input-Input) × (r : Result sample-Trajectory input-Error)
+        ((i : input-Input) × (r : Result parts-Motion input-Error)
             × Reads q i × Planned i r × Safe i r × Given r old new status)
 
 -- The whole call: a null pointer is refused, and then a given output is left as it was.
-abbrev pub PlanCall : Option (Option sample-Trajectory × Option sample-Trajectory) → Option Request → ℕ → Type 1
+abbrev pub PlanCall : Option (Option parts-Motion × Option parts-Motion) → Option Request → ℕ → Type 1
 PlanCall None q status = Lift (status ≡ 1)
 PlanCall (Some (old, new)) None status = Lift ((status ≡ 1) × (new ≡ old))
 PlanCall (Some (old, new)) (Some q) status = Plans q old new status
 
-abbrev pub Samples : sample-Trajectory → Float → Option input-State → Option input-State → ℕ → Type 0
-Samples tr t old new status = (r : Result input-State input-Error) × Sampled tr t r × Given r old new status
+-- Words that are no motion are refused, whatever the time. What `plan` answers is never refused for that (`planned-whole` in lemmas/Whole.antt).
+abbrev pub Refused : {A : Type 0} → Option A → Option A → ℕ → Type 0
+Refused old new status = (status ≡ 1) × (new ≡ old)
 
-abbrev pub Durations : sample-Trajectory → Option Float → Option Float → ℕ → Type 0
-Durations tr old new status = (r : Result Float input-Error) × Lasts tr r × Given r old new status
+abbrev pub Samples : parts-Motion → Float → Option input-State → Option input-State → ℕ → Type 0
+Samples tr t old new status =
+    ((¬ (Whole tr)) × Refused old new status) ⊎ (Whole tr × ((r : Result input-State input-Error) × Sampled tr t r × Given r old new status))
+
+abbrev pub Durations : parts-Motion → Option Float → Option Float → ℕ → Type 0
+Durations tr old new status =
+    ((¬ (Whole tr)) × Refused old new status) ⊎ (Whole tr × ((r : Result Float input-Error) × Lasts tr r × Given r old new status))
+
+abbrev pub Recoveries : parts-Motion → Option Float → Option Float → ℕ → Type 0
+Recoveries tr old new status =
+    ((¬ (Whole tr)) × Refused old new status)
+    ⊎ (Whole tr × ((r : Result Float input-Error) × Recovers tr r × PartOf tr r × Given r old new status))
 
 -- A request whose control is another number stands for no input.
 abbrev pub Reading : Request → Option input-Input → Type 0
@@ -56,12 +69,12 @@ Reading q None = (q.control ≢ 0) × (q.control ≢ 1)
 
 -- The input held and the motion held, read from the caller's memory.
 abbrev pub Holds : Held → replan-Held → Type 0
-Holds m h = Reads m.input h.input × (h.trajectory ≡ m.trajectory)
+Holds m h = Reads m.input h.input × (h.motion ≡ m.trajectory)
 
 -- The memory after the answer of `replan`: a new motion is held with the request it was planned for, word for word. 5 keeps the
 -- motion held, and the memory is as it was, like after an error.
 abbrev pub Answers : Request → Result (Option replan-Held) input-Error → Held → Held → ℕ → Type 0
-Answers q (Ok (Some x)) old new status = (status ≡ 0) × (new.input ≡ q) × (new.trajectory ≡ x.trajectory)
+Answers q (Ok (Some x)) old new status = (status ≡ 0) × (new.input ≡ q) × (new.trajectory ≡ x.motion)
 Answers q (Ok None) old new status = (status ≡ 5) × (new ≡ old)
 Answers q (Err e) old new status = (status ≡ code e) × (new ≡ old)
 

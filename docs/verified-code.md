@@ -2,14 +2,13 @@
 
 Seventeen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
-what the proof covers, how it was tested). [The library](library.md) uses all but `recovery`,
-which is a separate program.
+what the proof covers, how it was tested). [The library](library.md) uses all of them but
+`position_jerk_directional`.
 
 | Crate | Functions | Notes |
 |---|---|---|
 | [`velocity`](../rattle/velocity/) | `fastest`, `with_duration` | [notes](../rattle/velocity/NOTES.md) |
-| [`position`](../rattle/position/), rest to rest | `fastest`, `with_duration` | [notes](../rattle/position/NOTES.md) |
-| [`scurve`](../rattle/scurve/), velocity under a jerk limit | `fastest`, `with_duration` | [notes](../rattle/scurve/NOTES.md) |
+| [`position`](../rattle/position/), rest to rest, and velocity under a jerk limit without accelerations at the ends | `fastest`, `between`, `with_duration` | [notes](../rattle/position/NOTES.md) |
 | [`position_jerk`](../rattle/position_jerk/), the 7-phase profile, rest to rest | `fastest` | [notes](../rattle/position_jerk/NOTES.md) |
 | [`brake`](../rattle/brake/), the guaranteed stop | `stop` | [notes](../rattle/brake/NOTES.md) |
 | [`velocity_state`](../rattle/velocity_state/), velocity from any state | `fastest` | [notes](../rattle/velocity_state/NOTES.md) |
@@ -17,7 +16,7 @@ which is a separate program.
 | [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
 | [`position_jerk_directional`](../rattle/position_jerk_directional/), the same with separate limits in each direction (`v_min`, `v_max`, `a_min`, `a_max`; not yet used by the library) | `fastest` | [notes](../rattle/position_jerk_directional/NOTES.md) |
-| [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them (not yet used by the library) | `recover` | [notes](../rattle/recovery/NOTES.md) |
+| [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them | `recover` | [notes](../rattle/recovery/NOTES.md) |
 | [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `position_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
 | [`queries`](../rattle/queries/), the least and greatest position of a planned motion, also of a joint in a group, when it is at a position or has a speed, and its phases | `motion_extrema`, `motion_first_time_at`, `motion_first_time_at_speed`, `motion_phases` | [notes](../rattle/queries/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
@@ -39,15 +38,18 @@ the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and 
 [`joint_loop`](../rattle/joint_loop/NOTES.md) the control loop and protective stop for those,
 [`any_joints`](../rattle/any_joints/NOTES.md) one list for joints of all kinds under `durations`,
 [`shared_motion`](../rattle/shared_motion/NOTES.md) the state of a joint of a group at a time,
-[`group_motion`](../rattle/group_motion/NOTES.md) all joints of a group together, and
+[`group_motion`](../rattle/group_motion/NOTES.md) all joints of a group together,
+[`outside`](../rattle/outside/) a start outside the limits for one joint, over `motion` and `recovery`,
+[`outside_joints`](../rattle/outside_joints/) the same for several joints, over `joint_modes`,
+[`late_durations`](../rattle/late_durations/) `durations` for joints that begin at different times (these three are described in
+[start-outside.md](../spec/start-outside.md)), and
 [`ffi`](../rattle/ffi/) the C interface of `motion`, `controller`, `joint_modes` and `joint_loop`. The contracts of `ffi` say that each C function gives the library's
 answer; that a C caller's pointers are good is assumed.
 
 [`velocity`](../rattle/velocity/NOTES.md) is proved against its current spec: any finite velocities, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise. [`position`](../rattle/position/NOTES.md) is proved
-against its current spec: any finite `D ≥ 0`, limits in `[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors
-and relative bounds. [`scurve`](../rattle/scurve/NOTES.md) (jerk-limited velocity) is proved against its current
-spec: any finite velocities, limits in `[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise.
+against its current spec: any finite `D ≥ 0`, or any two finite ends, which are two velocities under a jerk limit, limits in
+`[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds.
 [`position_jerk`](../rattle/position_jerk/NOTES.md) is proved against its current spec: any finite `D ≥ 0`, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds.
 [`brake`](../rattle/brake/NOTES.md) is proved against its current spec: every finite state from which a stop within the
@@ -55,8 +57,10 @@ limits exists, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated err
 [`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its current spec:
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
 stated errors and relative bounds. It also takes an acceleration limit for each direction (`fastest_directional`, not
-yet used by the library), each kept with [its own allowance](#two-acceleration-limits-of-very-different-size). A
-protective stop under limits per direction does not exist yet: `brake` takes one limit for both directions.
+yet used by the library), each kept with [its own allowance](#two-acceleration-limits-of-very-different-size). Its
+[`stop_directional`](../spec/velocity-state-1dof.md#the-protective-stop-under-limits-per-direction) is the protective stop
+with a velocity and an acceleration limit for each direction (not yet used by the library either): the velocity stays
+within its limits at every instant, with no allowance. `brake` takes one limit for both directions.
 [`position_state`](../rattle/position_state/NOTES.md) is proved against its current spec: any finite `D`, limits in
 `[1e-6, 1e9)`, end velocities within the velocity limit, moves of at most `7e3 s`, the stated errors and relative bounds.
 [`position_jerk_state`](../rattle/position_jerk_state/NOTES.md) (jerk-limited position between moving states) is proved
@@ -89,22 +93,22 @@ target error and least time. Its durations agree within a factor `1 + 2⁻⁵²`
 
 ## How close to the least time
 
-`T` is the duration of the returned profile: its `t` field (`velocity`, `position`, `scurve`), or else the exact sum
+`T` is the duration of the returned profile: its `t` field (`velocity`, `position`), or else the exact sum
 of its phase lengths, a real number that need not be a binary64 one. `T*` is the least time of any motion within the
 limits. Each bound is part of the
 contract of the corresponding solver function (`fastest`; `stop` for `brake`; `together` and `straight` for
-`multi_axis`) for every input it answers, rounding included. For `velocity`, `position` and `scurve` it is proved of
-`fastest`, not of `with_duration`, which returns a motion of the requested duration. For `position`, `run_case` (used
-by the binary and by `plan`) states the same bound for `t = 0`, which asks for the fastest motion (`Least` in
-[its specs](../rattle/position/specs/Lib.antt)).
+`multi_axis`) for every input it answers, rounding included. For `velocity` and `position` it is proved of
+`fastest`, not of `with_duration`, which returns a motion of the requested duration. For `position`, `between` (used
+by `plan`) states the same bound, and so does `run_case` (used by the binary) for `t = 0`, which asks for the fastest motion (`Found` and
+`Least` in [its specs](../rattle/position/specs/Lib.antt)).
 
 | Solver | Proved bound | Relative part |
 |---|---|---:|
 | `velocity` | `\|T − T*\| ≤ 2·2⁻⁵² T* + 2⁻¹⁰⁷⁴` | 4.5·10⁻¹⁶ |
-| `position` (`fastest`), `scurve`, `position_jerk` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
+| `position` (`fastest`, `between`), `position_jerk` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
 | `brake` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
 | `velocity_state`, `position_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
-| `velocity_state` with a limit for each direction (`fastest_directional`) | the same; `2⁻⁵¹ T*` in place of `2⁻⁵² T*` for a profile whose [last ramp is shortened](#two-acceleration-limits-of-very-different-size) | 2.3·10⁻¹⁶; there 4.5·10⁻¹⁶ |
+| `velocity_state` with a limit for each direction (`fastest_directional`, `stop_directional`) | the same; `2⁻⁵¹ T*` in place of `2⁻⁵² T*` for a profile whose [last ramp is shortened](#two-acceleration-limits-of-very-different-size) | 2.3·10⁻¹⁶; there 4.5·10⁻¹⁶ |
 | `position_jerk_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `position_jerk_general`, `position_jerk_directional` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
 | `unlimited` | that of the solver it calls, `position_state` or `position_jerk_general`; next to a jump of `T*`, for the displacement that this solver answers | 2.3·10⁻¹⁶ |
@@ -125,8 +129,7 @@ a small move, because the first alone would also permit an answer that does not 
 | Solver | The end, relative to the limits or a fixed length | The end, relative to the move itself |
 |---|---|---|
 | `velocity` | `\|v0 + a·t − vf\|`, computed in binary64, below `max(1e-8, 8·2⁻⁵³·max(\|v0\|, \|vf\|))` | speed within `3·2⁻⁵³·\|vf − v0\| + 2⁻¹⁰⁰` |
-| `position` | distance within `2⁻⁷⁴` for `D` below `2⁻⁷⁴` | distance within `12·2⁻⁵³·D` for `D` from `2⁻⁷⁴` on |
-| `scurve` | none | speed within `2⁻⁴⁹·\|vf − v0\| + 2⁻⁹⁰⁰`; for a smaller change `full`, `paced` and `measured` say that it moves |
+| `position` | for a requested duration: distance within `2⁻⁷⁴` for `D` below `2⁻⁷⁴` | the fastest motion: distance, or change of speed, within `10·2⁻⁵³·D` at the full acceleration or jerk; for a requested duration: distance within `12·2⁻⁵³·D` for `D` from `2⁻⁷⁴` on |
 | `position_jerk` | distance within `max(1e-8, 8·2⁻⁵³·D)` | distance within `8·2⁻⁵³·D`, at the full jerk |
 | `brake` | speed within `75·2⁻⁵³·v_max` and acceleration within `22·2⁻⁵³·a_max` of rest, plus underflow | speed within `75·2⁻⁵³·(\|v0\| + a0²/2j)`, plus underflow |
 | `velocity_state` | speed within `4·2⁻⁵²·a_max·T`, plus underflow; acceleration within `2⁻⁵¹·a_max` | the phase times are those of a fastest motion that ends exactly on the target, each rounded down |
@@ -138,7 +141,8 @@ a small move, because the first alone would also permit an answer that does not 
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
 So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴`
-(`5.3e-23`), and the program gives that answer. The library's `plan` asks `position_state` for such moves instead. For
+(`5.3e-23`) and a requested duration, though the program moves there too unless the acceleration that it needs rounds to 0, and its clause `exact` names that answer. The library asks `position` for no
+duration, and its `plan` asks `position_state` for such moves. For
 motions that need an acceleration of at most `2⁻³⁹⁹`, the contract of `fixed_duration_general` permits it too.
 
 In the library, `plan_axes` and `stop` pass the bounds of the last column on, and so does `plan` for each solver that it

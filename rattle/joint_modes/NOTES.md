@@ -26,8 +26,9 @@ A [`Motion`](src/motion.rt) is a trajectory of `motion` or a motion of `shared_m
   the promise of `plan_axes` or of `arrange` for its joints, dealt back in order. A joint that is off has at every `t ≥ 0` exactly the state
   that goes on from its current one. Each error is allowed only for its reason, and `Line` and `SpeedLimit` only if
   every joint has a motion of its own.
-- `span` ([`src/span.rt`](src/span.rt)) says when the first and the last of several motions end, and which these are (`Spans` in [`specs/Span.antt`](specs/Span.antt)). The
-  comparison is of the exact durations. That the contract admits one answer is proved in [an attack package](../../tests/attacks/joint_modes/proofs/Span.antt).
+- `span` is in the crate `outside_joints` over this one ([`src/span.rt`](../outside_joints/src/span.rt)), since a motion can begin with a way back. It says when the first and the last of several
+  motions end, and which these are (`Spans` in [`specs/Span.antt`](../outside_joints/specs/Span.antt)). The comparison is of the exact durations. That the contract admits one answer is proved in
+  [an attack package](../../tests/attacks/outside_joints/proofs/Span.antt).
 - An error names the joint that caused it, and is without a joint only where no single one did: an empty list, or a
   group that is refused although every joint has a motion of its own.
 - `Bounded`: without an error, every joint that is not off and is controlled by position keeps `|v| ≤ v_max (1 + 2·10⁻¹²)`
@@ -63,4 +64,4 @@ spec who answers for each joint and compares the words, and it computes the moti
   [in the spec](../../spec/many-axes-modes.md#compared-with-ruckig).
 
 Times of a call from C, the best of 60 runs on a shared PC, for seven joints from rest to rest with one set of limits: 5.3 µs with `Time`, 4.3 µs with `Line` and 0.7 µs with `Independent`. Before moving groups were planned it
-was 5.2, 4.1 and 0.5 µs. The difference is mostly the larger output. From Python, seven joints that move take 370 µs, seven on a line 180 µs instead of the 470 µs that the same ones take off it, and the state of one of them at a time 3.1 µs, against 1.2 µs for a joint from rest to rest.
+was 5.2, 4.1 and 0.5 µs. The difference is mostly the larger output. From Python, before [moving groups were planned faster](../joint_loop/NOTES.md#time-per-call), seven joints that moved took 370 µs, seven on a line 180 µs and the same ones off it 470 µs. The state of one of them at a time takes 3.1 µs, against 1.2 µs for a joint from rest to rest.

@@ -1,0 +1,124 @@
+#![dialect(Rattle)]
+
+// A plan for a loop that plans in every cycle, for a motion that may have a way back.
+
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Replan use Pace };
+
+use motion::input::{Error, Input};
+use motion::replan::{Held as MainHeld, aims, here, paced, same};
+use motion::sample::{length, wellformed};
+use ramps::fixed::{blank, heap};
+use ramps::nat::{D, at_most, constant, decode, sub, times};
+
+use crate::parts::{Motion, none, sample, span};
+use crate::plan::plan;
+
+/// A motion that is followed, and the input that it was planned for.
+#[derive(Copy, Clone, Drop)]
+pub struct Held {
+    pub input: Input,
+    pub motion: Motion,
+}
+
+// Up to here a count of cycles is exact as an f64.
+const LAST: u64 = 9007199254740992;
+
+// Whether the rest of the motion held may be kept for this input.
+#[total]
+fn holdable(held: &Held, count: u64, cycle: f64, input: &Input) -> bool
+    requires { Pace (to_bits cycle) }
+    ensures { result ≡ true → specs.Holdable held.now count cycle input.now }
+    ensures back { result ≡ false → ¬ (specs.Holdable held.now count cycle input.now) }
+{
+    if !same(&held.input, input) {
+        return false;
+    }
+    if !wellformed(&held.motion.main) {
+        return false;
+    }
+    if at_most(&decode(held.motion.main.j), &constant(0, 0)) {
+        return false;
+    }
+    if !aims(&held.input, &held.motion.main) {
+        return false;
+    }
+    if count > LAST {
+        return false;
+    }
+    let time = (count as f64) * cycle;
+    match sample(&held.motion, time) {
+        Ok(state) => here(input.limits.j_max.to_bits() == 9218868437227405312, &state, &input.current),
+        Err(_) => false,
+    }
+}
+
+/// The length of the whole motion, times the rate `main.j`.
+#[total]
+fn whole(m: &Motion) -> D
+    ensures { result.0 ≡ specs.span m.now }
+    ensures size { result.1 ≤ 40000 }
+{
+    // Nobody asks for the steps here.
+    let mut work = 0;
+    if m.lead.kind == 0 {
+        return length(&m.main);
+    }
+    let mut out = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    span(&mut out, m, &mut s0, &mut s1, &mut s2, &mut work);
+    heap(&out)
+}
+
+// Whether the fresh motion takes strictly less time than the rest of the one held, both multiplied by the two rates.
+#[total]
+fn shorter(fresh: &Motion, held: &Motion, count: u64, cycle: u64) -> bool
+    ensures { result ≡ true → specs.Shorter fresh.now held.now count cycle }
+    ensures back { result ≡ false → specs.NotShorter fresh.now held.now count cycle }
+{
+    let j = decode(held.main.j);
+    let time = times(&constant(count, 0), &decode(cycle));
+    let rest = sub(&whole(held), &times(&j, &time));
+    !at_most(&times(&rest, &decode(fresh.main.j)), &times(&whole(fresh), &j))
+}
+
+/// `motion::replan::replan` for motions that may have a way back. `None` means: go on with the motion held. It is given only for the
+/// same control, target and limits and a current state that is on the motion, if no fresh motion takes less time than the rest.
+#[total]
+pub fn replan<level l>(held: &Held, count: u64, cycle: f64, input: &Input) -> Result<Option<Held>, Error>
+    where l >= 1, logic l
+    ensures { specs.Replanned held.now count cycle input.now result }
+{
+    if held.motion.lead.kind == 0 {
+        match motion::replan::replan(&MainHeld { input: held.input, trajectory: held.motion.main }, count, cycle, input) {
+            Ok(None) => return Ok(None),
+            Ok(Some(x)) => return Ok(Some(Held { input: x.input, motion: Motion { main: x.trajectory, lead: none() } })),
+            Err(Error::InvalidInput) => {}
+            Err(e) => return Err(e),
+        }
+        // No motion from within the limits, and no rest to keep.
+        if !paced(cycle.to_bits()) {
+            return Err(Error::InvalidInput);
+        }
+        return match plan(input) {
+            Ok(motion) => Ok(Some(Held { input: *input, motion })),
+            Err(e) => Err(e),
+        };
+    }
+    if !paced(cycle.to_bits()) {
+        return Err(Error::InvalidInput);
+    }
+    let keeps = holdable(held, count, cycle, input);
+    match plan(input) {
+        Ok(motion) => {
+            if keeps && !shorter(&motion, &held.motion, count, cycle.to_bits()) {
+                Ok(None)
+            } else {
+                Ok(Some(Held { input: *input, motion }))
+            }
+        }
+        Err(e) => if keeps { Ok(None) } else { Err(e) },
+    }
+}

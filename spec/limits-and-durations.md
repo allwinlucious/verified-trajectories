@@ -26,9 +26,10 @@ explicit motion at any given duration (`DirectionalContact`, `DirectionalRoots`,
 velocity range, the error bounds, kept rests, velocity control after a recovery and every float-level guarantee
 are to be proved. Of the rest of this spec, binaries implement one joint with a jerk limit under limits per
 direction: position control ([position-jerk-directional-1dof.md](position-jerk-directional-1dof.md)) and velocity
-control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)). A protective stop under limits per
-direction does not exist yet (issue 153), and groups of joints and motions without a jerk limit have no binary under
-limits per direction either. The existing
+control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)), and the protective stop
+([the same spec](velocity-state-1dof.md#the-protective-stop-under-limits-per-direction)). Groups of joints and motions
+without a jerk limit have no binary under limits per direction. Starts outside limits that are the same in both
+directions are implemented for one and several joints ([start-outside.md](start-outside.md)). The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
 Sections 3 and 4 for joints within symmetric limits, from an accepted state and with no kept rest, are
@@ -241,6 +242,9 @@ quantity `x` goes from `b` to `c` in the time `T`, stays in `[lo, hi]` with `lo 
   the right end is not always the formula of [position-state-1dof.md](position-state-1dof.md).
 - **The possible integrals** in a time `T ≥ T_min` are `[least T, most T]`, with `most T` the largest value of
   `p T − (p − b)²/(2 up) − (p − c)²/(2 down)` for `p ≤ hi`, and `least T` from the mirrored input (`exists_moves_iff`).
+- **Both symmetries** hold for the possible durations and so for the least one: the mirror (`durations_mirror`,
+  `tStar_mirror`), and time reversal, which exchanges `b` with `c` and `up` with `down` (`durations_reverse`,
+  `tStar_reverse`).
 
 All of it is proved over the reals in [`Ramp.lean`](../lean/Trajectories/Ramp.lean), for `b` and `c` within
 `[lo, hi]`. `Ramp.model` and `Ramp.model_possible` say the least time and the possible integrals in any complete
@@ -293,9 +297,12 @@ From a state within the new limits, a stop exists within
     T_stop = max(v_max/|a_min| + |a_min|/j,  |v_min|/a_max + a_max/j) + max(a_max, |a_min|)/j.
 
 Proved (`Recovery.exists_stop`): take the acceleration off at full jerk, then stop with the full deceleration of the
-direction.
+direction. The program for the fastest stop is that of
+[velocity-state-1dof.md](velocity-state-1dof.md#the-protective-stop-under-limits-per-direction).
 
 ## 2. A current state outside the limits
+
+What the library does of this section, and what it does not claim, is in [start-outside.md](start-outside.md).
 
 A measured state, or a limit lowered while moving, can leave the axis outside its limits. The motion then has two
 parts: a **recovery** back into the limits, then the time-optimal motion to the target.
@@ -537,8 +544,9 @@ fixed, a reference checker may use a numerically converged recovery optimum with
    optimality, the envelope test, the closed form in the table, both symmetries, asymmetric braking. All proved
    with a jerk limit (section 1), and so are the least common duration of several joints and the straight line
    (*Several joints*, *A straight line of several joints*). Without a jerk limit the one-axis theorems are proved
-   too (`Velocity1D`, `Ramp`), those for several joints for symmetric limits only. Open: a bound on the number of blocked intervals of one joint that does not depend on the
-   number of rows (proved for symmetric limits at jerk limit `1` only, `Blocked.blocked_two`).
+   too (`Velocity1D`, `Ramp`), those for several joints for symmetric limits only. Open: a bound on the number of
+   blocked intervals of one joint that does not depend on the number of rows (proved for symmetric limits at jerk
+   limit `1` only, `Blocked.blocked_two`).
 2. Recovery: the construction satisfies 1–4 with the full-`a0` bound; the least `T_r` is attained; an explicit
    profile of that duration for every case; the minimizing end state and explicit `ε_r, η_r` bounds. After `T_r`
    the limits can be kept.

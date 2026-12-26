@@ -1,0 +1,94 @@
+#![dialect(Rattle)]
+
+// When the first and the last of several motions end: spec/library-and-online-loop.md, "The duration of a whole group". A way back is a part
+// of its motion.
+
+use crate::motion::{Motion, duration, whole};
+use joint_modes::motion::rate;
+use motion::input::Error;
+use ramps::nat::{at_most, decode, times};
+
+ghost { from Rattle.outside_joints.specs.Span use All-last as All_last, First-of as First_of, Last-of as Last_of, Refuses, Spans, Within };
+
+/// `last` is the duration of the whole, and `first` is less where joints arrive separately. The joints are places in
+/// the list, the smallest where several end at the same exact time.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Span {
+    pub first: f64,
+    pub last: f64,
+    pub first_joint: u64,
+    pub last_joint: u64,
+}
+
+// Whether a ends after b, compared exactly.
+#[total]
+fn outlasts(a: &Motion, b: &Motion) -> bool
+    ensures { result ≡ true → ¬ (Within a.now b.now) }
+    ensures back { result ≡ false → Within a.now b.now }
+{
+    !at_most(&times(&whole(a), &decode(rate(&b.main))), &times(&whole(b), &decode(rate(&a.main))))
+}
+
+// Whether every motion has a duration, or the error of the first one that has none.
+#[total]
+fn check(motions: &[Motion]) -> Result<(), Error>
+    ensures { elim result [ Ok _ ↦ All_last motions.now (length motions.now) | Err e ↦ Refuses motions.now e ] }
+{
+    let mut i = 0;
+    while i < motions.len() {
+        if let Err(error) = duration(&motions[i]) {
+            return Err(error);
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+#[total]
+fn latest(motions: &[Motion]) -> usize
+    requires { (0 < length motions.now) × All_last motions.now (length motions.now) }
+    ensures { Last_of motions.now (length motions.now) result }
+{
+    let mut k = 0;
+    let mut i = 1;
+    while i < motions.len() {
+        if outlasts(&motions[i], &motions[k]) {
+            k = i;
+        }
+        i += 1;
+    }
+    k
+}
+
+#[total]
+fn earliest(motions: &[Motion]) -> usize
+    requires { (0 < length motions.now) × All_last motions.now (length motions.now) }
+    ensures { First_of motions.now (length motions.now) result }
+{
+    let mut k = 0;
+    let mut i = 1;
+    while i < motions.len() {
+        if outlasts(&motions[k], &motions[i]) {
+            k = i;
+        }
+        i += 1;
+    }
+    k
+}
+
+/// When the first of the motions of a plan ends and when the last one does. An empty list is invalid.
+#[total]
+pub fn span(motions: &[Motion]) -> Result<Span, Error>
+    ensures { Spans motions.now result }
+{
+    if motions.is_empty() {
+        return Err(Error::InvalidInput);
+    }
+    check(motions)?;
+    let a = earliest(motions);
+    let b = latest(motions);
+    let first = duration(&motions[a])?;
+    let last = duration(&motions[b])?;
+    Ok(Span { first, last, first_joint: a as u64, last_joint: b as u64 })
+}

@@ -18,19 +18,25 @@ from Rattle.joint_loop.crate.proofs.Lists use in-front, some-at, some-inside, wo
 from Rattle.joint_loop.crate.proofs.Runs use
     cycle-up, never-back, alone-goes-on, assoc, between, full, one-call, one-more, turned-at, went, δ-of, turn as keep-on
 from Rattle.joint_loop.specs use
-    spent, is-new, Calculated, Followed, Goes, Goes-at, Stepped, Updated, UpdatedAs, Updates, all-unchanged, asked, begun, current, follows, is-following, is-stopping, keeps,
+    had, head-or, is-new, tail, Calculated, Followed, Goes, Goes-at, Stepped, Updated, UpdatedAs, Updates, all-unchanged, asked, begun, current, follows, is-following, is-stopping, keeps,
     onward, same-state, stays, unchanged, unchanged-as, woven
 from Rattle.joint_loop.specs.Runs use
     Samples-of, Between, elapsed, Alone-back, Alone-motion, Comparable, From-the-plan, Goes-on, Holding, One-calculation, One-motion, Passed-back, Samples, back, returned
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
-from Rattle.joint_modes.specs use Alones, Motions, dealt, head-or, owns, shares, tail
+use Rattle.joint_modes.specs.Timing as JT
 from Rattle.joint_modes.specs.Clock use StateAt, on
-from Rattle.joint_modes.specs.Timing use Apart, Each as Planned-each, pace-of
+from Rattle.joint_modes.specs.Lemmas.Speed use motions-length
+from Rattle.joint_modes.specs.Timing use pace-of
+from Rattle.outside.specs use led
+from Rattle.outside_joints.specs use StateOn, unled
+from Rattle.outside_joints.specs.Lemmas.Lengths use planned-length
+from Rattle.outside_joints.specs.Timing use Apart, Each as Planned-each
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.group_motion.types use group-Pace
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use alike as same-as, atom, ring
-from Rattle.joint_modes.types use timing-Timing, joints-Plan, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, motion-Motion, Own, Shared
+from Rattle.joint_modes.types use timing-Timing, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, motion-Motion as Main, Own, Shared
 from Rattle.motion.specs use Toward, infinity, value
 from Rattle.motion.types use input-Input, input-State
 from native.List use get_elem?
@@ -72,13 +78,19 @@ number w y q x h is =
     let finite = subst IsFinite (sym is) (finite-word w (below w y q h)) in
     true_of_T _ ((eq_iff x x finite finite).1 refl)
 
-numbers : (m : motion-Motion) (t : ℚ) (s : input-State) → StateAt m t (Ok s)
+numbers-at : (m : Main) (t : ℚ) (s : input-State) → StateAt m t (Ok s)
     → (eq s.p s.p ≡ true) × (eq s.v s.v ≡ true) × (eq s.a s.a ≡ true)
-numbers (Own tr) t s h =
+numbers-at (Own tr) t s h =
     let g = h.1 in
     (number g.0 _ _ s.p g.3 g.6, number g.1 _ _ s.v g.4 g.7, number g.2 _ _ s.a g.5 g.8)
-numbers (Shared m) t s (_, g) =
+numbers-at (Shared m) t s (_, g) =
     (number g.0 _ _ s.p g.3 g.6, number g.1 _ _ s.v g.4 g.7, number g.2 _ _ s.a g.5 g.8)
+
+numbers : (m : motion-Motion) (t : ℚ) (s : input-State) → StateOn m t (Ok s)
+    → (eq s.p s.p ≡ true) × (eq s.v s.v ≡ true) × (eq s.a s.a ≡ true)
+numbers m t s (inl h) = numbers-at m.main t s h.1
+numbers m t s (inr (_, inl h)) = numbers-at m.main _ s h.1
+numbers m t s (inr (_, inr h)) = numbers-at (Own (led m.lead)) t s h.1
 
 -- ---- The joint passed back is unchanged.
 
@@ -219,7 +231,7 @@ cycle-on c new fresh js w out (mode, size, timing, all) f =
         let e = all k less' in
         let g = step k less' in
         (onward c.cycle e.0 g.0.state, returned e.1 g.0.state, g.3 ∙ ap Some g.4.3, back-at js out.joints k e.1 g.0 e.3 g.2,
-         again c.cycle e.0 e.1 g.0.state e.4 (numbers e.0.motion _ g.0.state g.4.1.0)))
+         again c.cycle e.0 e.1 g.0.state e.4 (numbers e.0.motion g.4.1.0.0 g.0.state g.4.1.0.2.0)))
 
 -- Another cycle time changes no joint.
 kept-between : (d c : several-Controller) (js : List joints-Joint) (w : timing-Timing) → Between d c → Expects d js w → Expects c js w
@@ -328,7 +340,7 @@ mod _ (N : ℕ) (c d : ℕ → several-Controller) (i : ℕ → List joints-Join
     whole = (w 0).whole
 
     abbrev start : ℚ
-    start = spent (c 0).cycle e
+    start = had (c 0).cycle e
 
     abbrev Said : (ℕ → Bool) → ℕ → ℕ → ℚ → Type 0
     Said new n m t =
@@ -337,7 +349,7 @@ mod _ (N : ℕ) (c d : ℕ → several-Controller) (i : ℕ → List joints-Join
     one : Said is-first 0 0 (start ⊞ δ-of (c 0)) × Holding k e.motion whole (start ⊞ δ-of (c 0)) (d 1)
     one =
         subst (λ x. Said is-first 0 0 (start ⊞ value (to_bits x)) × Holding k e.motion whole (start ⊞ value (to_bits x)) (d 1)) δ-is
-          (full k e.motion whole start base (d 1) true (out 0) (less, whole-is, (e, at, refl, ap (λ x. spent x e) δ-is)) first)
+          (full k e.motion whole start base (d 1) true (out 0) (less, whole-is, (e, at, refl, ap (λ x. had x e) δ-is)) first)
 
     next : (n : ℕ) → n + 1 < N → Holding k e.motion whole (start ⊞ elapsed c n) (d (n + 1))
         → Said (λ _. false) 0 (n + 1) (start ⊞ elapsed c n ⊞ δ-of (c (n + 1)))
@@ -380,29 +392,26 @@ one-calculation N c d i w out some fresh h =
         let e = holds.3 k less in
         let all = answers N c d i w out h b.0 b.2 (ap (λ x. x.cycle) made) (ap (λ x. x.timing.whole) made) k e.0 e.2
               (subst (λ n. k < n) (sym holds.1) less) in
-        (e.0, e.2, all, never-back N k (spent (c 0).cycle e.0) c out (λ n in-run. cycle-up _ _ _ _ _ (h.0 n in-run))
+        (e.0, e.2, all, never-back N k (had (c 0).cycle e.0) c out (λ n in-run. cycle-up _ _ _ _ _ (h.0 n in-run))
           (λ n in-run. let a = all n in-run in (a.0, a.1, a.3))))
 
 -- ---- With no motion to keep.
 
-alones-length : (js : List joints-Joint) (trs : List motion-Motion) → Alones js trs → length trs ≡ length js
-alones-length [] [] h = refl
-alones-length [] (tr ∷ trs) h = absurd h.lower
-alones-length (j ∷ js) [] h = absurd h.lower
-alones-length (j ∷ js) (Shared m ∷ trs) h = absurd h.lower
-alones-length (j ∷ js) (Own tr ∷ trs) h = ap suc (alones-length js trs h.1)
+each-apart : (js : List joints-Joint) (pace : group-Pace) (ms ns : List Main) → JT.Apart js pace ms ns → length ns ≡ length js
+each-apart [] pace [] [] h = refl
+each-apart [] pace [] (n ∷ ns) h = absurd h.lower
+each-apart [] pace (m ∷ ms) ns h = absurd h.lower
+each-apart (j ∷ js) pace [] ns h = absurd h.lower
+each-apart (j ∷ js) pace (m ∷ ms) [] h = absurd h.lower
+each-apart (j ∷ js) pace (m ∷ ms) (n ∷ ns) h = ap suc (each-apart js pace ms ns h.1)
 
-dealt-length : (js : List joints-Joint) (own moved : List motion-Motion) → length own ≡ length js → length (dealt js own moved) ≡ length js
-dealt-length [] own moved h = refl
-dealt-length (j ∷ js) [] moved h = absurd omega
-dealt-length (j ∷ js) (tr ∷ own) moved h = ap suc (dealt-length js own _ omega)
+each-length : (js : List joints-Joint) (pace : group-Pace) (ns : List Main) → JT.Each js pace (Ok ns) → length ns ≡ length js
+each-length js pace ns (inl (_, (k, (all, _)))) = motions-length js pace _ all
+each-length js pace ns (inr (_, (p, _, apart), _)) = each-apart js pace p.motions ns apart
 
-motions-length : (js : List joints-Joint) (pace : group-Pace) (p : joints-Plan) → Motions js pace p → length p.motions ≡ length js
-motions-length js pace p (inl h) = alones-length js p.motions h.2
-motions-length js pace p (inr (own, alone, _, inl (_, (line, _, (moved, _, _, is))))) =
-    ap length is ∙ dealt-length js own (owns moved) (alones-length js own alone)
-motions-length js pace p (inr (own, alone, _, inr (_, (g, _, _, is)))) =
-    ap length is ∙ dealt-length js own (shares g.motions) (alones-length js own alone)
+unled-length : (ms : List Main) → length (unled ms) ≡ length ms
+unled-length [] = refl
+unled-length (m ∷ ms) = ap suc (unled-length ms)
 
 apart-length : (js : List joints-Joint) (pace : group-Pace) (ms ns : List motion-Motion) → Apart js pace ms ns → length ns ≡ length js
 apart-length [] pace [] [] h = refl
@@ -413,8 +422,9 @@ apart-length (j ∷ js) pace (m ∷ ms) [] h = absurd h.lower
 apart-length (j ∷ js) pace (m ∷ ms) (n ∷ ns) h = ap suc (apart-length js pace ms ns h.1)
 
 plan-length : (js : List joints-Joint) (pace : group-Pace) (trs : List motion-Motion) → Planned-each js pace (Ok trs) → length trs ≡ length js
-plan-length js pace trs (inl (_, (k, (all, _)))) = motions-length js pace _ all
-plan-length js pace trs (inr (_, (p, _, apart), _)) = apart-length js pace p.motions trs apart
+plan-length js pace trs (inl (_, (k, planned))) = planned-length js pace _ planned
+plan-length js pace trs (inr (_, inl (ns, each', is))) = ap length is.lower ∙ unled-length ns ∙ each-length js pace ns each'
+plan-length js pace trs (inr (_, inr (_, _, ((p, _, apart), _)))) = apart-length js pace p.motions trs apart
 
 all-asked : (group : Bool) (hs : List several-Held) (js : List joints-Joint) → length js ≤ length hs → asked false group hs js ≡ js
 all-asked group hs [] h = refl
@@ -454,11 +464,11 @@ from-the-plan N c d i w out some new h =
           subst (λ n. k < n) (sym (woven-length false (stays old js) old.held js trs few)) less in
         let at = sym (in-front _ (drop (length js) old.held) k here) ∙ sym (ap (λ hs. get_elem? hs k) held-is) ∙ e.1 in
         let n = all-new (stays old js) old.held js trs k e.0 long at in
-        let nothing : spent old.cycle e.0 ≡ Q0 =
+        let nothing : had old.cycle e.0 ≡ Q0 =
           ap (λ x. on x old.cycle) n.1 ∙ ap (λ x. x ⊠ value (to_bits old.cycle)) (zero-// _) ∙ ring (reify atom) (unfold same-as in tt) in
         (e.0.motion, n.0, (λ m in-run.
             let a = e.2 m in-run in
-            let time : spent old.cycle e.0 ⊞ elapsed c m ≡ elapsed c m =
+            let time : had old.cycle e.0 ⊞ elapsed c m ≡ elapsed c m =
               ap (λ x. x ⊞ elapsed c m) nothing ∙ ring (reify atom) (unfold same-as in tt) in
             let flag : (is-first m && is-new e.0.clock) ≡ is-first m = ap (λ x. is-first m && is-new x) n.1 ∙ and-true (is-first m) in
             (a.0, a.1, subst₂ (λ x b. Answers e.0.motion (w 0).whole x b a.0) time flag a.2, subst (λ x. Told x a.0.time) time a.3)), e.3))
@@ -500,7 +510,7 @@ cycle-one k c new fresh js then w j out (mode, size, timing, at, (h, at-h, is)) 
     let less : k < c.size = subst (λ n. k < n) (sym size) (some-inside js k j at) in
     let g = went c.cycle c.timing.whole fresh (get_elem? c.held k) (get_elem? out.joints k) (get_elem? new.held k) (f.1 k less) h at-h in
     let s = g.0.state in
-    let n = numbers h.motion _ s g.4.1.0 in
+    let n = numbers h.motion g.4.1.0.0 s g.4.1.0.2.0 in
     (s, (ap is-following f.6 ∙ mode, f.7 ∙ size ∙ sym long, ap (λ x. alike x w) f.8 ∙ timing, given g.0 g.2,
          (onward c.cycle h s, g.3 ∙ ap Some g.4.3, again c.cycle h j s is n)),
      again-as j.mode j.mode j.input j.input s self n)
@@ -610,7 +620,7 @@ mod _ (N k : ℕ) (c d : ℕ → several-Controller) (i : ℕ → List joints-Jo
 
     alone-answers : One-motion N k tr whole t c out
     alone-answers = (alone-samples, never-back N k t c out (λ n less. cycle-up _ _ _ _ _ (h.0 n less))
-        (λ n less. let a = alone-samples n less in (a.0, a.1, a.2.3)))
+        (λ n less. let a = alone-samples n less in (a.0, a.1, a.2.1)))
 
   pub alone-back : 0 < N → Alone-motion N k c i w out
   alone-back some =
@@ -621,7 +631,7 @@ mod _ (N k : ℕ) (c d : ℕ → several-Controller) (i : ℕ → List joints-Jo
         | yes is ↦
           let e = expects (c 0) (i 0) (w 0) h.2 is in
           let x = e.3 k inside in
-          let t = spent (c 0).cycle x.0 in
+          let t = had (c 0).cycle x.0 in
           let held : Holding k x.0.motion (c 0).timing.whole t (c 0) = (subst (λ n. k < n) (sym e.1) inside, refl, (x.0, x.2, refl, refl)) in
           let f = following (c 0) (d 1) (i 0) (w 0) (out 0) is (h.0 0 some) in
           (x.0.motion, (c 0).timing.whole, t, inl held,
@@ -631,7 +641,7 @@ mod _ (N k : ℕ) (c d : ℕ → several-Controller) (i : ℕ → List joints-Jo
           let b = began (c 0) (d 1) (i 0) (w 0) (out 0) is (h.0 0 some) in
           let e = calculated-one k (c 0) b.0 (i 0) (w 0) j (h.1 0 some) at h.3.3 h.4 b.1 in
           let x = e.4 in
-          let t = spent b.0.cycle x.0 in
+          let t = had b.0.cycle x.0 in
           let δ-is : b.0.cycle ≡ (c 0).cycle = ap (λ y. y.cycle) b.1.0.2.2 in
           let held : Holding k x.0.motion b.0.timing.whole t b.0 = (subst (λ n. k < n) (sym e.1) inside, refl, (x.0, x.1, refl, refl)) in
           let first = keep-on k x.0.motion b.0.timing.whole t b.0 (d 1) true (out 0) held b.2 in

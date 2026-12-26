@@ -61,6 +61,8 @@ static motion::Input any_input() {
     input.current = state(chance(.3));
     input.target = state(chance(.5));
     input.limits = {maybe(uniform(.5, 3)), maybe(uniform(.5, 5)), chance(.2) ? INFINITY : maybe(uniform(1, 50))};
+    if (chance(.1)) input.current.v = uniform(-6, 6);  // outside the limits, most of them
+    if (chance(.1)) input.current.a = uniform(-9, 9);
     if (chance(.1)) input.control = 2;
     if (chance(.1)) input.limits.a_max = -1;
     if (chance(.05)) input.current.v = NAN;
@@ -91,11 +93,19 @@ static void questions(const Mine &mine, const Raw &raw, Extrema extrema, First a
             equal(mine.first_time_at_speed(x, after), at_speed, x, after);
         }
     }
-    CHECK(mine.first_time_at(1e6).value().found == 0);
+    CHECK(mine.first_time_at(1e30).value().found == 0);
+}
+
+// They are answered for a motion within its limits only.
+template <class Mine>
+static void no_questions(const Mine &mine) {
+    CHECK(mine.extrema().error() == Error::invalid_input && mine.phases().error() == Error::invalid_input);
+    CHECK(mine.first_time_at(mine.sample(0).value().p).error() == Error::invalid_input);
+    CHECK(mine.first_time_at_speed(0).error() == Error::invalid_input);
 }
 
 static void one_joint() {
-    int planned = 0, refused = 0, too_long = 0, still = 0, unbounded = 0;
+    int planned = 0, recovered = 0, refused = 0, too_long = 0, still = 0, unbounded = 0;
     for (int n = 0; n < 5000; n++) {
         const motion::Input input = any_input();
         motion_trajectory move{};
@@ -106,7 +116,9 @@ static void one_joint() {
         motion_reason reason{};
         motion_check(&input, &reason);
         CHECK(same<motion_reason>(motion::check(input), reason));
-        CHECK((reason.rule != 0) == (mine.error() == Error::invalid_input));
+        // The rules 17 to 19 say that the state is outside the limits, and the plan then recovers first.
+        const bool outside = reason.rule >= MOTION_RULE_CURRENT_PAST_SPEED && reason.rule <= MOTION_RULE_NO_STOP;
+        CHECK((reason.rule != 0) == (mine.error() == Error::invalid_input) || outside);
 
         motion_trajectory brake{};
         const std::uint32_t stopped = motion_stop(&input.current, &input.limits, &brake);
@@ -121,7 +133,12 @@ static void one_joint() {
         if (code != MOTION_OK) continue;
         double seconds = 0;
         CHECK(agrees(mine.value().duration(), motion_duration(&move, &seconds), seconds));
-        if (n % 10 == 0) questions(mine.value(), move, motion_extrema, motion_first_time_at, motion_first_time_at_speed, motion_phases);
+        double back = -1;
+        CHECK(agrees(mine.value().recovery(), motion_recovery(&move, &back), back));
+        CHECK(back <= seconds && (back == 0 || outside));
+        recovered += back > 0;
+        if (back > 0) no_questions(mine.value());
+        else if (n % 10 == 0) questions(mine.value(), move, motion_extrema, motion_first_time_at, motion_first_time_at_speed, motion_phases);
         for (const double t : {0., uniform(0, 1) * seconds, seconds, seconds + 1, -1., double(NAN)}) {
             motion_state s{};
             double jerk = 0;
@@ -129,7 +146,7 @@ static void one_joint() {
             CHECK(agrees(mine.value().jerk(t), motion_jerk(&move, t, &jerk), jerk));
         }
     }
-    CHECK(planned > 1000 && refused > 500 && too_long > 20 && still > 50 && unbounded > 10);
+    CHECK(planned > 1000 && recovered > 100 && refused > 500 && too_long > 20 && still > 50 && unbounded > 10);
 }
 
 static void errors() {
@@ -258,7 +275,9 @@ static void joints_with_modes() {
                 double jerk = 0;
                 CHECK(agrees(plan.value()[i].jerk(t), motion_move_jerk(&moves.joints[i], t, &jerk), jerk));
             }
-            if (n % 10 == 0)
+            if (moves.joints[i].lead)
+                no_questions(plan.value()[i]);
+            else if (n % 10 == 0)
                 questions(plan.value()[i], moves.joints[i], motion_move_extrema, motion_move_first_time_at,
                           motion_move_first_time_at_speed, motion_move_phases);
         }

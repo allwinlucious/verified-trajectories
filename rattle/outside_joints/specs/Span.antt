@@ -1,0 +1,48 @@
+-- What `span` promises: when the first and the last of several motions end, by their exact durations.
+from RattleGenerated.Prelude use Err, List, Ok, Result, Some, [], length, ℕ, ◌<◌, ◌≡◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from Rattle.joint_modes.specs use rate, span
+from Rattle.outside_joints.specs use Lasts, offset
+from Rattle.outside_joints.types use motion-Motion, span-Span
+from Rattle.motion.specs use value
+from Rattle.motion.types use input-Error, InvalidInput
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+
+-- The length of the whole, with the way back, times the rate of the main part.
+abbrev pub whole : motion-Motion → ℚ
+whole m = span m.main ⊞ value (rate m.main) ⊠ offset m.lead
+
+-- a ends no later than b. The exact duration of a motion is `whole` divided by that rate, which is positive.
+abbrev pub Within : motion-Motion → motion-Motion → Type 0
+Within a b = whole a ⊠ value (rate b.main) ≼ whole b ⊠ value (rate a.main)
+
+-- Each of the first n motions has a duration.
+abbrev pub All-last : List motion-Motion → ℕ → Type 0
+All-last ms n = (j : ℕ) (m : motion-Motion) → j < n → get_elem? ms j ≡ Some m → (t : Float) × Lasts m.main m.lead (Ok t)
+
+-- Of the first n motions none ends after motion k, and those before it in the list end before it.
+abbrev pub Last-of : List motion-Motion → ℕ → ℕ → Type 0
+Last-of ms n k =
+    (b : motion-Motion) × (k < n) × (get_elem? ms k ≡ Some b)
+    × ((j : ℕ) (m : motion-Motion) → j < n → get_elem? ms j ≡ Some m → Within m b × (j < k → ¬ (Within b m)))
+
+-- Of the first n motions none ends before motion k, and those before it in the list end after it.
+abbrev pub First-of : List motion-Motion → ℕ → ℕ → Type 0
+First-of ms n k =
+    (a : motion-Motion) × (k < n) × (get_elem? ms k ≡ Some a)
+    × ((j : ℕ) (m : motion-Motion) → j < n → get_elem? ms j ≡ Some m → Within a m × (j < k → ¬ (Within m a)))
+
+-- The time is that of motion k.
+abbrev pub Time-of : List motion-Motion → ℕ → Float → Type 0
+Time-of ms k t = (m : motion-Motion) × (get_elem? ms k ≡ Some m) × Lasts m.main m.lead (Ok t)
+
+-- Some motion of the list has no duration, for this reason.
+abbrev pub Refuses : List motion-Motion → input-Error → Type 0
+Refuses ms e = (j : ℕ) × (m : motion-Motion) × (get_elem? ms j ≡ Some m) × Lasts m.main m.lead (Err e)
+
+abbrev pub Spans : List motion-Motion → Result span-Span input-Error → Type 0
+Spans ms (Ok s) =
+    All-last ms (length ms) × First-of ms (length ms) s.first_joint × Last-of ms (length ms) s.last_joint
+    × Time-of ms s.first_joint s.first × Time-of ms s.last_joint s.last
+Spans ms (Err e) = ((ms ≡ []) × (e ≡ InvalidInput)) ⊎ Refuses ms e

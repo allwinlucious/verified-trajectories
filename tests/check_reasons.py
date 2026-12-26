@@ -121,17 +121,25 @@ def agree(c, seen):
     if reason:
         require(reason.rule == own[0] and same(reason.value, own[1]) and reason.joint == 0 and reason.text, c, reason, own)
     seen[reason.rule if reason else 0] += 1
+    stopped = False  # by an error that is not about a rule
     try:
         motion.plan(**c)
         refused = None
     except motion.InvalidInput as error:
         refused = error
     except motion.TrajectoryDuration:
-        refused = None
+        refused, stopped = None, True
     except (motion.NoMotion, motion.Unbounded, motion.LimitRange) as error:
         require(extended(c), "an error of infinite and zero limits", c, error)
         seen[type(error).__name__] += 1
-        refused = None
+        refused, stopped = None, True
+    if reason and reason.rule in (V0_PAST, A0_PAST, STOP):
+        # The joint recovers from such a start. It is refused only for a target that no start would reach.
+        again = broken(c | dict(current=(c["current"][0], 0.0, 0.0)))
+        require(stopped or (refused is None) == (again is None), c, reason, refused)
+        if refused:
+            require(refused.reason.rule == again[0] and same(refused.reason.value, again[1]), c, refused)
+        return reason
     require((refused is None) == (reason is None), c, reason, refused)
     if refused:
         require(same(refused.reason.value, reason.value) and refused.reason.rule == reason.rule
@@ -269,7 +277,8 @@ def joints(rng, count):
 
 
 def joint_modes(rng, count):
-    """An error of plan_joints says what `check` says of the joint that it names; a joint that is off has no reason."""
+    """An error of plan_joints says what `check` says of the joint that it names; a joint that is off has no reason. A start outside
+    the limits, which `check` tells, is no error."""
     seen = Counter()
     good = motion.Joint((0, 0, 0), (1, 0, 0), 2, 5, 50)
     for _ in range(count):
@@ -280,7 +289,8 @@ def joint_modes(rng, count):
         off = rng.random() < 0.2
         joints[k] = joints[k]._replace(**change, mode="off" if off else joints[k].mode)
         own = None if off else motion.check(*joints[k][:6])
-        refused = math.isnan(joints[k].current[1]) if off else own is not None
+        refused = math.isnan(joints[k].current[1]) if off else own is not None and own.rule not in (17, 18, 19)
+        seen["outside"] += own is not None and not refused
         try:
             moves = motion.plan_joints(joints)
             require(not refused, joints, "accepted")
@@ -294,7 +304,7 @@ def joint_modes(rng, count):
             seen["off" if off else own.rule] += 1
         else:
             seen[0] += 1
-    met = {0, "off", SPEED, ACCELERATION, JERK, V0, PF, VF_PAST, STOP}
+    met = {0, "off", "outside", SPEED, ACCELERATION, JERK, V0, PF, VF_PAST}
     require(met <= set(seen), "a kind of refused joint was not met", met - set(seen))
 
 
@@ -443,20 +453,26 @@ def online(rng, count):
         state = controller.update(state, **given).state
     require(state.a > 3, state)
     before = bytes(controller._raw)
-    for limits, rule, value in (((10, 1, 30), A0_PAST, state.a), ((NAN, 4, 30), SPEED, NAN), ((10, 4, -1), JERK, -1.0)):
+    for limits, rule, value in (((NAN, 4, 30), SPEED, NAN), ((10, 4, -1), JERK, -1.0)):
         for error in (refusal(controller.stop, *limits), refusal(motion.stop, state, *limits)):
             require(error.reason and error.reason.rule == rule and same(error.reason.value, value)
                     and error.reason.text in str(error), limits, error)
     for change, rule, value in ((dict(v_max=-1), SPEED, -1.0), (dict(target=(1, INF, 0)), VF, INF),
-                                (dict(a_max=1), A0_PAST, state.a)):
+                                (dict(a_max=1, v_max=-1), SPEED, -1.0)):  # an acceleration past the limit is no reason
         error = refusal(controller.update, state, **given | change)
         require(error.reason and error.reason.rule == rule and same(error.reason.value, value), change, error)
     require(bytes(controller._raw) == before, "a refusal changed the controller")
     require(not controller.update(state, **given).new_calculation, "planned again after a refusal")
+    # An acceleration past the limit is one to recover from, in both.
+    recovering = motion.Controller(0.001)
+    for _ in range(150):
+        state = recovering.update((0, 0, 0) if _ == 0 else state, **given).state
+    require(recovering.update(state, **given | dict(a_max=1)).new_calculation, "a lowered acceleration limit is refused")
+    recovering.stop(10, 0.5, 30)
     # Any refused stop has a reason.
     refused = 0
     for _ in range(count):
-        a, j = 10 ** rng.uniform(-2, 9), 10 ** rng.uniform(-2, 9)
+        a, j = 10 ** rng.uniform(-8, 11), 10 ** rng.uniform(-8, 11)
         state = (0.0, rng.uniform(-9, 9), a * rng.uniform(-1.5, 1.5))
         try:
             motion.stop(state, 10.0, a, j)
@@ -465,6 +481,8 @@ def online(rng, count):
             refused += 1
         except motion.TrajectoryDuration:
             pass
+    motion.stop(state_past := (0.0, 0.0, 3.0), 10.0, 1.0, 30.0)
+    require(motion.check(state_past, (0, 0, 0), 10.0, 1.0, 30.0, "velocity").rule == A0_PAST, "a start outside is found by check")
     require(refused > count // 10, "too few refused stops", refused)
 
 
