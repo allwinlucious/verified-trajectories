@@ -102,6 +102,22 @@ class VelocityDirectionalChecker(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "past the limit of its direction"):
             checker.check_line("up", (0.0, 0.0, 5.0, 0.0, -1.0, 2.0, 4.0), past.split())
 
+    def test_a_hold_of_minus_zero_is_refused(self):
+        """The contract has the word 0 where there is no hold, and -0.0 is another word that compares equal to 0."""
+        for case, row, why in (
+            # A ramp up and back down, below the limit.
+            ((0.0, 0.0, 1.0, 0.0, -1.0, 2.0, 4.0),
+             "ok 5.0000000000000000e-1 {} 5.0000000000000000e-1 4.0000000000000000e0 1.0000000000000000e0 0.0000000000000000e0",
+             "a hold below the limit"),
+            # The single ramp from a0 to af: no first ramp either.
+            ((0.0, 1.0, 0.125, 0.0, -1.0, 2.0, 4.0),
+             "ok 0.0000000000000000e0 {} 2.5000000000000000e-1 4.0000000000000000e0 1.2500000000000000e-1 0.0000000000000000e0",
+             "a hold on a direct ramp"),
+        ):
+            self.assertEqual(checker.check_line("still", case, row.format("0.0000000000000000e0").split()), "exact")
+            with self.assertRaisesRegex(ValueError, why):
+                checker.check_line("still", case, row.format("-0.0000000000000000e0").split())
+
     def test_the_last_ramp_at_the_smaller_of_two_limits_far_apart(self):
         """a_min = -1e-6 and a_max near 1e9, to a target at a_min. The answer has the last ramp one word shorter than the
         exact time rounded down, which ends 11 % past a_min; each other row is refused, and for its own reason."""
@@ -268,13 +284,13 @@ class VelocityDirectionalChecker(unittest.TestCase):
         self.assertEqual(self.compare(still, ["jump " + slow], ["jump 0 0 0.4 1e-12"]), 1)
 
     def test_a_file_without_a_kind_of_row_fails_where_the_kinds_are_asked_for(self):
-        """The command `check` asks for all four kinds, so a solver that never answers next to a jump fails it."""
+        """The command `check` asks for all five kinds, so a solver that never answers next to a jump fails it."""
         case = "up vdir 0.0 0.0 5.0 0.0 -1.0 2.0 4.0"
         paths = self.files([case], ["up " + UP])
         self.assertEqual(quiet(checker.check, *paths)[0], 0)
         code, text = quiet(checker.check, *paths, checker.GRID, checker.KINDS)
         self.assertEqual(code, 1)
-        for kind in ("nearby", checker.INVALID, checker.TOO_LONG):
+        for kind in ("shortened", "nearby", checker.INVALID, checker.TOO_LONG):
             self.assertIn(f"no row of the kind '{kind}'", text)
         self.assertNotIn("no row of the kind 'exact'", text)
         self.assertEqual(quiet(checker.check, *paths, checker.GRID, ("exact",))[0], 0)

@@ -63,7 +63,6 @@ T_HI = Q(7000)
 EPS = Q(1, 2**52)
 TOP = 4805340802404319232       # the word of 2^44, above every phase time
 GRID = 64                       # durations below the row's at which `search` looks for a motion
-NEARBY = []                     # the ids of the rows that `check_line` took as answers next to a jump
 KINDS = ("exact", "shortened", "nearby", INVALID, TOO_LONG)
 # sha256 of the answers of velocity_state_cli, built from commit dc4c45de (one limit only), to the rows of `before`.
 BEFORE = "427b8f8e57fea7ecbb60723207586a4b21f2b125ecfa1c002e0b756aab538976"
@@ -222,12 +221,12 @@ def picked(b, c, a, j, m, q, p, floor):
     if q <= m*m:
         require(m + m - b - c <= s, "longer than 7000 s")
         short = ramps(m, False)
-        require(p[1] == 0, "a hold on a direct ramp")
+        require(word(p[1]) == 0, "a hold on a direct ramp")
     elif q <= a*a:
         w = s + b + c
         require(w >= 0 and 4*q <= w*w, "longer than 7000 s")
         short = ramps(q, True)
-        require(p[1] == 0, "a hold below the limit")
+        require(word(p[1]) == 0, "a hold below the limit")
     else:
         require(a*a - a*(b + c) + q <= s*a, "longer than 7000 s")
         short = ramps(a, False)
@@ -318,8 +317,6 @@ def check_line(name, case, words, grid=GRID):
     short = pinned(solved, a0, af, lo, hi, j, (d1, d2, d3), k < 0)
     if may and not short:
         require(least(False) == what, "the duration is only as accurate as that of a shortened last ramp")
-    if what == "nearby":
-        NEARBY.append(name)
     eps = 2*EPS if short else EPS
     search((t - 3*ETA)/(1 + eps), (t + 3*ETA)/(1 - eps), solved, a0, af, lo, hi, j, grid)
     return "shortened" if short and what == "exact" else what
@@ -502,7 +499,6 @@ def check(case_path, result_path, grid=GRID, kinds=()):
     except ValueError as error:
         print(f"FAIL {error}")
         return 1
-    del NEARBY[:]
     failures, count = 0, {"exact": 0, "shortened": 0, "nearby": 0, INVALID: 0, TOO_LONG: 0}
     for name, case in todo.items():
         try:

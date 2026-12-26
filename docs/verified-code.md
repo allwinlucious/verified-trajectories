@@ -181,7 +181,7 @@ longest last ramp that does not: the greatest binary64 number for which the acce
 [the specs](../rattle/velocity_state/specs/Lib.antt)): a program that shortens less, or more, does not meet it.
 
 - **What it costs.** Such a profile is shorter than the least time by a little more than rounding alone, so its duration
-  is proved accurate to `2⁻⁵¹` of the least time in place of `2⁻⁵²`. In the example it is `3.0000000030000002 s` in
+  is proved accurate to `2⁻⁵¹` of the least time in place of `2⁻⁵²`. In the example it is `3.0000000030000005 s` in
   place of `3.0000000030000007 s`.
 - **What does not change.** The final acceleration still misses `af` by a rounding of the time, `1.1·10⁻⁷` here: the
   time of a ramp across `1e9` cannot be given more finely in binary64. It now misses on the side that is within the
