@@ -163,6 +163,8 @@ longer by at least `2⁻¹⁰` of the time. Everywhere else `e` is what was aske
 With a zero limit there is nothing to choose: at most one motion joins two states, apart from waiting where the joint
 is. The layer decides without rounding whether there is one.
 
+- **A time has no sign:** the word of the time of a steady motion or of a jump is that of a finite number and never that of `-0.0` (`Time`). Reason: `-0.0` has the value of 0, so the
+  accuracy alone allowed it, and a caller that orders the words takes it for the longest time.
 - **At the target**: the motion of 0 s. With `v` zero this includes equal accelerations that are not 0: the motion of 0 s keeps
   to every limit.
 - **No motion**: no motion of any duration exists. This is proved for every such answer. So a joint with `v = 0` that is

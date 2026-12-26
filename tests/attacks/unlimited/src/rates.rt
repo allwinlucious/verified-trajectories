@@ -1,6 +1,9 @@
 #![dialect(Rattle)]
 
-use unlimited::plan::{Answer, Error, Phases, rate};
+use unlimited::plan::{Answer, Error, Phases, rate, rate_counted};
+
+ghost { use Rattle.unlimited.specs as promised };
+ghost { from Rattle.unlimited.types use Moving, Steady, TrajectoryDuration };
 
 #[total]
 pub fn refuses(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64) -> Result<Answer<Phases>, Error>
@@ -47,4 +50,136 @@ pub fn blind<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64) -> Resul
 {
     let other = if m > 9218868437227405312 { 9218868437227405312 } else { m };
     rate(x0, x1, b, c, other, l)
+}
+
+/// The right answer, and the count of the words starts again at 0.
+#[total]
+pub fn forgets<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures rate { promised.Rate x0 x1 b c m l result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures lost { tried.new ≡ 0 }
+{
+    *tried = 0;
+    rate(x0, x1, b, c, m, l)
+}
+
+/// The right answer, and nothing is added to the count where the rate is constant.
+#[total]
+pub fn unasked<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures rate { promised.Rate x0 x1 b c m l result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures tries { (q : _) → result ≡ Ok (Moving q) → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { (t : _) → result ≡ Ok (Steady t) → tried.new ≡ tried.old }
+{
+    let mut own = *tried;
+    match rate_counted(x0, x1, b, c, m, l, &mut own) {
+        Ok(Answer::Steady(t)) => Ok(Answer::Steady(t)),
+        other => {
+            *tried = own;
+            other
+        }
+    }
+}
+
+/// The right answer, and the count grows by one word more than the limit.
+#[total]
+pub fn overcounts<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures rate { promised.Rate x0 x1 b c m l result }
+    ensures tries { (q : _) → result ≡ Ok (Moving q) → tried.old + 2 ≤ tried.new }
+    ensures crosses { (t : _) → result ≡ Ok (Steady t) → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { tried.new ≡ tried.old + 838 }
+{
+    *tried += 838;
+    rate(x0, x1, b, c, m, l)
+}
+
+/// The right answer and the right count, but when it takes more than 7000 s the count starts again at 0.
+#[total]
+pub fn restarts<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures rate { promised.Rate x0 x1 b c m l result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures tries { (q : _) → result ≡ Ok (Moving q) → tried.old + 2 ≤ tried.new }
+    ensures crosses { (t : _) → result ≡ Ok (Steady t) → tried.old + 2 ≤ tried.new }
+    ensures lost { result ≡ Err TrajectoryDuration → tried.new ≡ 0 }
+{
+    match rate_counted(x0, x1, b, c, m, l, tried) {
+        Err(Error::TrajectoryDuration) => {
+            *tried = 0;
+            Err(Error::TrajectoryDuration)
+        }
+        other => other,
+    }
+}
+
+/// The right answer, and nothing is added to the count where the rate changes.
+#[total]
+pub fn uncounted<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures answer { promised.Rate x0 x1 b c m l result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures crosses { (t : _) → result ≡ Ok (Steady t) → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { (q : _) → result ≡ Ok (Moving q) → tried.new ≡ tried.old }
+{
+    let mut own = *tried;
+    match rate_counted(x0, x1, b, c, m, l, &mut own) {
+        Ok(Answer::Moving(q)) => Ok(Answer::Moving(q)),
+        other => {
+            *tried = own;
+            other
+        }
+    }
+}
+
+/// The right answer, but a time of 0.0 s becomes -0.0.
+#[total]
+pub fn signed_zero<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    ensures right { specs.Unsigned x0 x1 b c m l result }
+{
+    match rate(x0, x1, b, c, m, l) {
+        Ok(Answer::Steady(0)) => Ok(Answer::Steady(9223372036854775808)),
+        other => other,
+    }
+}
+
+// Without a limit on the rate the solver searches from 0 to 1.
+#[test]
+fn starts_the_count_again() {
+    let one = (1.0f64).to_bits();
+    let mut few = 100;
+    let mut tried = 100;
+    assert!(forgets(0, one, 0, 0, 9218868437227405312, one, &mut few).is_ok());
+    assert!(rate_counted(0, one, 0, 0, 9218868437227405312, one, &mut tried).is_ok());
+    assert!(few == 0 && tried >= 102);
+    tried = 100;
+    assert!(matches!(uncounted(0, one, 0, 0, 9218868437227405312, one, &mut tried), Ok(Answer::Moving(_))));
+    assert!(tried == 100);
+    tried = 100;
+    assert!(matches!(unasked(0, one, one, one, one, 0, &mut tried), Ok(Answer::Steady(_))));
+    assert!(tried == 100);
+    assert!(matches!(overcounts(0, one, one, one, one, 0, &mut tried), Ok(Answer::Steady(_))));
+    assert!(tried == 938);
+    tried = 100;
+    assert!(matches!(restarts(0, (1e8f64).to_bits(), one, one, one, 0, &mut tried), Err(Error::TrajectoryDuration)));
+    assert!(tried == 0);
+}
+
+// The way 2^-1074 at the rate 2 takes less than the least number of seconds.
+#[test]
+fn gives_other_bits() {
+    let two = (2.0f64).to_bits();
+    assert!(matches!(rate(0, 1, two, two, two, 0), Ok(Answer::Steady(0))));
+    assert!(matches!(signed_zero(0, 1, two, two, two, 0), Ok(Answer::Steady(9223372036854775808))));
 }

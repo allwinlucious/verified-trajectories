@@ -1,0 +1,63 @@
+-- With two ends of size 0 only d itself is a rounding error away from d, and what is a rounding error there is one for any two ends.
+from Prim.Native.Nat use ℕ
+from Rattle.attack_velocity_state.specs use Itself
+from Rattle.ramps.specs use Rounding, scale, size
+from Rattle.velocity_state.specs use Between, LeastAt, Profile, value, WordsAt
+from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
+from RattleFloats.Proofs.Fractions use zero-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleGenerated.Prelude use Err, Ok, Result, ◌+◌ as ◌⊕◌, ◌≤◌ as ◌≤ℕ◌
+from RattleTriples.Tests use T
+from native.Rat use leb→≤, ≤_antisymm, total, ≤→leb
+from reals.Rational.Rat use leb, neg, ℚ, 𝟘, ◌≤◌
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌≡◌
+
+sized : (x : ℚ) → 𝟘 ≤ size x
+sized x = pick (leb 𝟘 x) refl
+  where
+    pick : (b : Bool) → leb 𝟘 x ≡ b → 𝟘 ≤ cond b x (neg x)
+    pick true e = leb→≤ 𝟘 x (subst T (sym e) tt)
+    pick false e = lin (total 𝟘 x (λ up. subst T e (≤→leb 𝟘 x up))) (reify atom) unfold follows in tt
+
+none : size (value 0) ≤ 𝟘
+none = subst (λ z. size z ≤ 𝟘) (sym (zero-// _)) (pick (leb 𝟘 𝟘))
+  where
+    pick : (b : Bool) → cond b 𝟘 (neg 𝟘) ≤ 𝟘
+    pick true = lin tt (reify atom) unfold follows in tt
+    pick false = lin tt (reify atom) unfold follows in tt
+
+wide : (d e : ℚ) (from-end to-end : ℕ) → Rounding d e (scale 0 0) → Rounding d e (scale from-end to-end)
+wide d e x y ((up, down), share) =
+    ((lin (up & none & sized (value x) & sized (value y)) (reify atom) unfold follows in tt,
+      lin (down & none & sized (value x) & sized (value y)) (reify atom) unfold follows in tt), share)
+
+same : (d e : ℚ) → Rounding d e (scale 0 0) → e ≡ d
+same d e ((up, down), _) =
+    ≤_antisymm _ _ (lin (up & none) (reify atom) unfold follows in tt) (lin (down & none) (reify atom) unfold follows in tt)
+
+pub fits : (d : ℚ) (x y b c a j : ℕ) (r : Result Profile check-Error) → Between (scale 0 0) d b c a j r → Between (scale x y) d b c a j r
+fits d x y b c a j (Ok p) (safe, inl own) = (safe, inl own)
+fits d x y b c a j (Ok p) (safe, inr (e, (jump, near, room, slow, next), least)) = (safe, inr (e, (jump, wide d e x y near, room, slow, next), least))
+fits d x y b c a j (Err InvalidInput) bad = bad
+fits d x y b c a j (Err TrajectoryDuration) long = long
+
+pub words : (d : ℚ) (x y b c a j : ℕ) (r : Result Profile check-Error) → WordsAt (scale 0 0) d b c a j r → WordsAt (scale x y) d b c a j r
+words d x y b c a j (Ok p) (e, inl own, least, exact, pinned) = (e, inl own, least, exact, pinned)
+words d x y b c a j (Ok p) (e, inr (jump, near, room, slow, next), least, exact, pinned) = (e, inr (jump, wide d e x y near, room, slow, next), least, exact, pinned)
+words d x y b c a j (Err _) t = t
+
+pub itself : (d : ℚ) (b c a j : ℕ) (r : Result Profile check-Error) → WordsAt (scale 0 0) d b c a j r → Itself d b c a j r
+itself d b c a j (Ok p) (e, inl own, least, _, _) = subst (λ z. LeastAt z b c a j p) own least
+itself d b c a j (Ok p) (e, inr (_, near, _, _, _), least, _, _) = subst (λ z. LeastAt z b c a j p) (same d e near) least
+itself d b c a j (Err _) t = t
+
+-- `tries` refuses an answer of `silent`, whose counter stays as it was.
+pub counted : (old new : ℕ) (r : Result Profile check-Error) (p : Profile) → r ≡ Ok p
+    → ((q : _) → r ≡ Ok q → old ⊕ 2 ≤ℕ new) → new ≡ old → ⊥
+counted old new r p is tries lost = let more : old ⊕ 2 ≤ℕ new = tries p is in omega only (more, lost)
+
+-- `onward` refuses a count that starts again, as that of `forgets`.
+pub kept : (old : ℕ) → 1 ≤ℕ old → old ≤ℕ 0 → ⊥
+kept old some onward = omega only (some, onward)

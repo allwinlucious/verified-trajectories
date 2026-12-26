@@ -2,7 +2,7 @@
 
 A proof only shows that a program meets its contract. It says nothing if the contract also admits a wrong program. So each
 folder here but two holds deliberately wrong programs, and Rattle accepts them: they are proved to meet the clauses that a crate
-published before. Beside them are proofs that the clauses added since refuse their answers. `joint_modes` and `joint_loop`
+published before, or a part of its contract where the row says so. Beside them are proofs that the clauses added since refuse their answers. `joint_modes` and `joint_loop`
 have only proofs of what the contract refuses: no wrong program was found for the first, and those for the second are in `new_joint_loop` and `last_joint`.
 
 If a contract changes, these packages show whether it still refuses the wrong programs. Nothing here is shipped: the
@@ -86,6 +86,23 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and recover
 | [position_jerk_directional](position_jerk_directional/src/two_ends.rt), `two_ends` | the same tolerance with limits per direction, at its five listed motions: the wrong way and not at all under limits near 1e9, the short motion for a target 12 and 18 numbers beyond its end, and 12 numbers beyond the end of a crest | `jumps` and `Rounding` in `Aside`, and `Exact` for the displacement itself: for every input, where `jumps` fails at two numbers that enclose the allowance ([`TwoEnds.antt`](position_jerk_directional/proofs/TwoEnds.antt)) |
 | `two_ends.rt` in the same two, and [motion](motion/src/two_ends.rt) for the library's `plan` | the second one, between two ends far from 0 or next to rest: the wrong way, twice as far, or not at all | `Beside` and `Slower` (only the direct motion, across a jump of 2⁻¹⁰) and `Rounding` in `Aside` |
 | [position_jerk_general](position_jerk_general/src/two_ends.rt), `past_the_tolerance_after_a_pause` | the motion after a pause, 0.53 s instead of 1.61 s, for a target 12 steps short of its end where a rounding error is 10.6 | `Rounding` in `Aside` |
+| [velocity_state](velocity_state/src/counts.rt), `silent` | no wrong motion: `between_counted` reports 0 words and 0 steps for a search | `tries`: an answer has tried two words or more |
+| [velocity_state](velocity_state/src/counts.rt), `forgets` | no wrong motion: `fastest_counted` sets the count of the words to 0 where a change takes more than 7000 s | `onward`: the count never goes down |
+| [velocity_state](velocity_state/src/counts.rt), `hides` | no wrong motion: `between_counted` reports 2 words and no step for them. It meets the contract without one clause | `least`: a step or more for each word |
+| [position](position/src/wrong.rt) and [brake](brake/src/wrong.rt), `forgets` | no wrong motion: `between` and `stop_counted` set the count of the steps to 0. They meet the contract without one clause | `grows`: the count never goes down |
+| [unlimited](unlimited/src/rates.rt), `unasked` | no wrong motion: `rate_counted` adds nothing to the count where the rate is constant. It meets the contract without one clause | `crosses`: such an answer has tried two words or more |
+| [unlimited](unlimited/src/rates.rt), `overcounts`, `restarts` and `uncounted`, and [`src/changes.rt`](unlimited/src/changes.rt) | no wrong motion: `rate_counted` adds 838 words, or counts right and sets the count to 0 for "more than 7000 s", or adds nothing where the rate changes. `src/changes.rt` has the same and `unasked` for `velocity_counted`. Each meets the contract without one clause | `steps`, `onward`, `tries`, and `crosses` for `unasked` |
+| [position](position/src/wrong.rt), `overcounts` | no wrong motion: `between` reports 67,995 steps. It meets the contract without one clause | `steps`: 67,994 at most |
+| [durations](durations/src/wrong.rt), `overcounts` and `overcounts_cycles` | no wrong motion: `minimum` and `cycles` say that one joint was asked 18 times. They meet the contract without one clause | `Rounds`: 17 at most for one joint |
+| [unlimited](unlimited/src/rates.rt), `forgets` | no wrong motion: `rate_counted` sets the count of the words to 0 for every input | `onward`, and `tries` or `crosses` for an answer that moves |
+| [unlimited](unlimited/src/rates.rt), `signed_zero` | no wrong motion, other bits: a constant rate lasts for -0.0 s instead of 0.0 s | `Time` ([`refused`](unlimited/proofs/Zero.antt)) |
+| [velocity](velocity/src/attack.rt), `refuses` | none: `with_duration` calls every input invalid. It meets `agrees` and `even`, which say nothing of an error | `outcome`, and `exact` |
+| `admits_nothing` in [position_jerk_general](position_jerk_general/src/wrong.rt) and [position_jerk_directional](position_jerk_directional/src/wrong.rt) | none: `admit` says that no states and limits are valid. It meets the clause for "valid" | `back`, the clause for "not valid" |
+| [durations](durations/src/wrong.rt), `silent` | no wrong motion: `minimum` says that the joints were asked 0 times | `Rounds`: at least once |
+| [durations](durations/src/wrong.rt), `unnumbered` | none: the right duration and motions with the number 0 for the duration. It meets the contract without one clause | `k ≡ t` in `Minimum` |
+| [position](position/src/wrong.rt), `takes_all_day` | none: the fastest motion of any move takes 7000 s. It meets `checked` | `least`, and `exact` |
+| [position](position/src/wrong.rt), `never` | none: `with_duration` finds no motion for any duration. It meets `accepted` and `real_feasibility`, which says nothing of the answer | `feasible`, and `exact` |
+| [position_jerk](position_jerk/src/wrong.rt), `creeps` | none: a move of 1 mm at the lowest speed limit there is, 1e-6 m/s, takes 1000 s. It meets `arrives` and `answer` without its last part | `Optimal` in `answer`, and `exact` |
 | [recovery](recovery/src/lib.rt) | answers each phase of 0 s as −0.0 s; a caller that orders the words takes that for the longest time | `plain` |
 | [queries](queries/src/jerk.rt), `src/jerk.rt` | answers about the jerk of a joint of a group that its first contract refuses already: the jerk without the joint's scale, that of one of the two rows, and that of the phase that ends at the time | `Jerked` of shared_motion; [`one_jerk.rt`](queries/src/one_jerk.rt) proves that it admits one answer |
 | [queries](queries/src/spans.rt), `src/spans.rt` | answers about the duration of a whole plan that its first contract refuses already: the duration of the first joint for that of all, and the right one without a word of a joint that arrives before the others | `First-of` and `Last-of` in `Spans` of outside_joints; [`Span.antt`](outside_joints/proofs/Span.antt) proves that it admits one answer |
@@ -97,8 +114,8 @@ Two folders were written with their contracts, not after them. [late](late/src/l
 why an input is refused, what the jerk is at a time and how long each joint needs alone. They never met a published
 contract, and it is proved that none of them can meet the present ones where it differs from the library.
 
-The rows have one cause in common, but for the first of `durations`, `sooner` there, that of `fixed_duration_state`, `early` of fixed_duration_general, the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the fourteen that say "no wrong motion"
-and the one that says "no wrong word": an end error was allowed relative to the limits, to the longest joint, to an acceleration that hardly lasts or as a fixed length, so
+The rows have one cause in common, but for the first of `durations`, `sooner` there, that of `fixed_duration_state`, `early` of fixed_duration_general, the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the twenty-five that say "no wrong motion",
+the one that says "no wrong word", and those of `takes_all_day`, `never`, `creeps`, `unnumbered`, `refuses` of velocity and `admits_nothing`: an end error was allowed relative to the limits, to the longest joint, to an acceleration that hardly lasts or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
 
 ## What is proved to be refused
@@ -138,6 +155,15 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - position_jerk_general: next to a jump of `T*` the contract allows the short motion and the detour to the exact target. A program that always
   takes the detour is not refused; [`stress_direct.py`](../stress_direct.py) fails on it. Next to a single ramp whose acceleration keeps its sign and that ends at no binary64 number,
   and for some targets at or near displacement 0, the contract allows only the detour.
+- velocity_state and position_jerk_directional: the same detour is allowed there. [`long_way`](velocity_state/src/counts.rt) always takes it and is proved to meet
+  every clause of `between` of velocity_state: 0.5 s instead of 0.1 s from 1 to 1.015 between the accelerations 0.1 and 0.2.
+- position: a `between` that reports 0 steps for every comparison meets every clause ([`silent`](position/src/wrong.rt)). A lower limit would have to say
+  when floating-point numbers decide, where 0 is right.
+- brake: a `stop_counted` that reports 0 steps for every stop meets every clause ([`silent`](brake/src/wrong.rt)).
+- velocity_state and unlimited: a program that reports 2 words for every answer, and none for "more than 7000 s", meets every clause.
+- durations: a program that always reports 1 round meets every clause.
+- unlimited: the clauses do not fix the last bits of the time of a steady motion or of a jump. For a change of 1 at the rate 1 the word after 1.0 s passes too, and for
+  one of `2⁻¹⁰⁷⁴` at the rate 2 the words 0, 1, 2 and 3 do. The motion is right to rounding, so no program is kept.
 - position_jerk_directional: under `optimal` alone two rows are proved to be refused, the one that stands still and the
   one that keeps its acceleration on a short move between two accelerations. A row the wrong way or one that stops
   early is refused by `found` on every input, and by the exact checker
