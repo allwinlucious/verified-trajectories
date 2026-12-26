@@ -847,4 +847,8 @@ below the answer may have a number in both directions for every joint. It requir
 answer of the request for one joint at `T`, and for joints that all have equal limits the bytes of `movinggeneral`.
 Its cases have groups in which the first duration of one joint lies in a gap of another, joints whose duration
 stands alone, the same groups with the joints in another order and with every sign exchanged, groups that cannot
-arrive in 7000 s and inputs that are not valid.
+arrive in 7000 s and inputs that are not valid: 974 groups, of which 827 are answered, 125 have no duration up to
+7000 s and 22 are not valid; 216 have equal limits throughout and the bytes of `movinggeneral`, and 374 are another
+order or the mirror image of a group and get its duration. No group of the tests is answered `ErrorUndecided`, so
+that answer is checked only on lines written by hand, in the tests of the checker. 3000 more random groups of one to
+four joints were run once for the time: 2.4 s together.

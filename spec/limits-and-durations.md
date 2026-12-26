@@ -30,8 +30,11 @@ control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)),
 ([the same spec](velocity-state-1dof.md#the-protective-stop-under-limits-per-direction)). One joint in exactly a
 given duration has two rows in binary64 that a program can sample, with allowances for the speed limits and the end,
 or the answer that no motion of the duration ends near the target, decided by the test below
-([fixed-duration-general.md](fixed-duration-general.md#one-joint-with-different-limits-in-each-direction)). Groups
-of joints and motions without a jerk limit have no binary under limits per direction. Starts outside limits that are
+([fixed-duration-general.md](fixed-duration-general.md#one-joint-with-different-limits-in-each-direction)). Several
+such joints arrive together at the first binary64 duration that no joint rules out
+([the same spec](fixed-duration-general.md#several-joints-some-with-different-limits)); with a minimum duration, in
+whole control cycles or on a line they have no binary, and neither have motions without a jerk limit under limits
+per direction. Starts outside limits that are
 the same in both directions are implemented for one and several joints ([start-outside.md](start-outside.md)). The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
