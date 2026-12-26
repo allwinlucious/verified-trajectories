@@ -94,8 +94,8 @@ Each section of the one-axis chapter ends with the name of its Lean `model` theo
 2. `velocity` and `position_jerk`: move `translated/ml`, `realmodel` and `logic` into the `rattle/` workspace, switch `//velocity` and
    `//position_jerk` to that logic (one attribute and the bridge file each), delete the rest of `translated/`, and have CI run `generate.sh` before Bazel (4 minutes with a cache of
    AnTT's build, 15 without).
-3. The five crates whose `specs/Motion.antt` already speaks only of the order and the field operations
-   (`position`, `velocity_state`, `position_state`, `position_jerk_general`):
+3. The three crates whose `specs/Motion.antt` already speaks only of the order and the field operations
+   (`position`, `velocity_state`, `position_jerk_general`):
    write each `model` theorem in Lean, add it to `theorems.txt`, bridge. No spec changes.
 4. `brake`, whose `specs/Motion.antt` uses AnTT's own integral, as `position_jerk` does: the same, with the
    lemma `between` of the `position_jerk` bridge moved to `realmodel`. No spec changes.

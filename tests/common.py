@@ -32,9 +32,9 @@ DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?
 KINDS = {"position": "position", "scurve": "jerk", "position_jerk": "position",
          "brake": "brake", "velocity_state": "vstate", "position_jerk_state": "pjstate",
          "position_state": "pstate", "position_jerk_general": "pjgeneral"}
-# S-curves of the velocity are the rows `jerk` of position's text program, and jerk-limited moves without an acceleration at the ends
-# are rows `pjgeneral` with two zeros (`general_case`).
-PROGRAM = {"scurve": "position", "position_jerk_state": "position_jerk_general"}
+# S-curves of the velocity are the rows `jerk` of position's text program, moves without a jerk limit the rows `pstate` of velocity_state's, and
+# jerk-limited moves without an acceleration at the ends are rows `pjgeneral` with two zeros (`general_case`).
+PROGRAM = {"scurve": "position", "position_state": "velocity_state", "position_jerk_state": "position_jerk_general"}
 WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10,
           "velocity_state": 6, "position_jerk_state": 6, "position_state": 6, "position_jerk_general": 6}
 getcontext().prec = 50
@@ -768,19 +768,6 @@ def compare_position_jerk_state_time(t, d, v0, vf, v_max, a_max, j_max):
         left = (2*lo + a*(t - a/j))*t - 2*d + 2*q*a/j
         return cmp(left*left, 4*q**3/j) if left >= 0 else -1
     return cmp((m + lo)*t + gap*s, 2*d)
-
-
-def position_jerk_state_error(case):
-    """The error spec/position-jerk-state-1dof.md asks for, or None."""
-    if not all(map(math.isfinite, case)):
-        return INVALID
-    d, v0, vf, v_max, a_max, j_max = map(Q, case)
-    if not (all(L_LO <= x < WIDE_L_HI for x in (v_max, a_max, j_max))
-            and max(abs(v0), abs(vf)) <= v_max):
-        return INVALID
-    if compare_position_jerk_state_time(T_HI, d, v0, vf, v_max, a_max, j_max) < 0:
-        return TOO_LONG
-    return None
 
 
 def general_case(case):

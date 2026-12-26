@@ -254,7 +254,9 @@ Velocity control with a jerk limit is this problem with `lo = a_min`, `hi = a_ma
 `fastest_directional` of `rattle/velocity_state` implements it in binary64
 ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)). Its least time is proved in AnTT for the
 motions themselves and not through `Ramp.model`; the checker compares its answers with the possible integrals
-above. Position control without a jerk limit has no binary under limits per direction.
+above. Position control without a jerk limit is answered by the same crate, with `lo = −v_max`, `hi = v_max` and `up = down = a_max`
+([position-state-1dof.md](position-state-1dof.md#who-answers-it)). It has no binary under limits per direction: velocity limits
+per direction alone are `fastest_directional` over the displacement, but two acceleration limits are two rates.
 
 ### A straight line of several joints
 

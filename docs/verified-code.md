@@ -11,12 +11,11 @@ what the proof covers, how it was tested). [The library](library.md) uses all of
 | [`position`](../rattle/position/), rest to rest, and velocity under a jerk limit without accelerations at the ends | `fastest`, `between`, `with_duration` | [notes](../rattle/position/NOTES.md) |
 | [`position_jerk`](../rattle/position_jerk/), the 7-phase profile, rest to rest | `fastest` | [notes](../rattle/position_jerk/NOTES.md) |
 | [`brake`](../rattle/brake/), the guaranteed stop | `stop` | [notes](../rattle/brake/NOTES.md) |
-| [`velocity_state`](../rattle/velocity_state/), velocity from any state | `fastest` | [notes](../rattle/velocity_state/NOTES.md) |
-| [`position_state`](../rattle/position_state/), position from any state | `fastest` | [notes](../rattle/position_state/NOTES.md) |
+| [`velocity_state`](../rattle/velocity_state/), velocity from any state, and position from any state without a jerk limit | `fastest`, `between`, `fastest_directional`, `stop_directional` | [notes](../rattle/velocity_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
 | [`position_jerk_directional`](../rattle/position_jerk_directional/), the same with separate limits in each direction (`v_min`, `v_max`, `a_min`, `a_max`; not yet used by the library) | `fastest` | [notes](../rattle/position_jerk_directional/NOTES.md) |
 | [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them | `recover` | [notes](../rattle/recovery/NOTES.md) |
-| [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `position_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
+| [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `velocity_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
 | [`queries`](../rattle/queries/), the least and greatest position of a planned motion, also of a joint in a group, when it is at a position or has a speed, and its phases | `motion_extrema`, `motion_first_time_at`, `motion_first_time_at_speed`, `motion_phases` | [notes](../rattle/queries/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
 | [`fixed_duration_general`](../rattle/fixed_duration_general/), one joint in exactly the given duration, any end accelerations | `fixed` | [notes](../rattle/fixed_duration_general/NOTES.md) |
@@ -60,8 +59,10 @@ yet used by the library), each kept with [its own allowance](#two-acceleration-l
 [`stop_directional`](../spec/velocity-state-1dof.md#the-protective-stop-under-limits-per-direction) is the protective stop
 with a velocity and an acceleration limit for each direction (not yet used by the library either): the velocity stays
 within its limits at every instant, with no allowance. `brake` takes one limit for both directions.
-[`position_state`](../rattle/position_state/NOTES.md) is proved against its current spec: any finite `D`, limits in
-`[1e-6, 1e9)`, end velocities within the velocity limit, moves of at most `7e3 s`, the stated errors and relative bounds.
+Its `between` is position control without a jerk limit, proved against
+[that spec](../spec/position-state-1dof.md) for an exact displacement, moves of at most `7e3 s`, the stated errors and relative bounds. It requires inputs that
+are already checked: limits in `[1e-6, 1e9)`, finite end velocities within the velocity limit. `fastest(0, v0, D, vf, v_max, a_max)` is the same for a
+binary64 `D`, takes any six words and refuses the invalid ones.
 [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md) (jerk-limited position from any state) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits from which every
 displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds. It also answers
@@ -103,10 +104,10 @@ by `plan`) states the same bound, and so does `run_case` (used by the binary) fo
 | `velocity` | `\|T − T*\| ≤ 2·2⁻⁵² T* + 2⁻¹⁰⁷⁴` | 4.5·10⁻¹⁶ |
 | `position` (`fastest`, `between`), `position_jerk` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
 | `brake` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
-| `velocity_state`, `position_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
+| `velocity_state`, for a velocity or a position | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `velocity_state` with a limit for each direction (`fastest_directional`, `stop_directional`) | the same; `2⁻⁵¹ T*` in place of `2⁻⁵² T*` for a profile whose [last ramp is shortened](#two-acceleration-limits-of-very-different-size) | 2.3·10⁻¹⁶; there 4.5·10⁻¹⁶ |
 | `position_jerk_general`, `position_jerk_directional` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
-| `unlimited` | that of the solver it calls, `position_state` or `position_jerk_general`; next to a jump of `T*`, for the displacement that this solver answers | 2.3·10⁻¹⁶ |
+| `unlimited` | that of the solver it calls, `velocity_state` or `position_jerk_general`; next to a jump of `T*`, for the displacement that this solver answers | 2.3·10⁻¹⁶ |
 | `recovery` (`T_r`, the least time back inside the limits) | `\|T − T_r\| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `multi_axis` | `T ≤ (1 + 20·2⁻⁵³) T' + 2⁻¹⁰⁷⁰` | 2.3·10⁻¹⁵ |
 
@@ -129,14 +130,14 @@ a small move, because the first alone would also permit an answer that does not 
 | `brake` | speed within `75·2⁻⁵³·v_max` and acceleration within `22·2⁻⁵³·a_max` of rest, plus underflow | speed within `75·2⁻⁵³·(\|v0\| + a0²/2j)`, plus underflow |
 | `velocity_state` | speed within `4·2⁻⁵²·a_max·T`, plus underflow; acceleration within `2⁻⁵¹·a_max` | the phase times are those of a fastest motion that ends exactly on the target, each rounded down |
 | `velocity_state` with a limit for each direction | speed within `4·2⁻⁵²·W·T`, plus underflow, and acceleration within `2⁻⁵¹·W`, with `W` the larger of the two limits | the same, with the last ramp shortened where it would end past its limit; the acceleration never passes the limit of the direction of the first ramp, nor the other limit by more than `2⁻⁵¹` of that limit ([below](#two-acceleration-limits-of-very-different-size)) |
-| `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same as `velocity_state` |
+| `velocity_state`, for a position | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same as for a velocity |
 | `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact | position and speed relative to the speeds of the move (`precise`); the answer is fixed (`found`) |
 | `position_jerk_directional` | none relative to a limit | position within `2⁻⁴¹·S·T`, plus underflow, and speed within `2⁻⁴¹·S`, with `S` the two end speeds of the row and every change of its speed added up without sign (`Safe`); acceleration exact; the answer is fixed (`found`) |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
 So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴`
 (`5.3e-23`) and a requested duration, though the program moves there too unless the acceleration that it needs rounds to 0, and its clause `exact` names that answer. The library asks `position` for no
-duration, and its `plan` asks `position_state` for such moves. For
+duration, and its `plan` asks `velocity_state` for such moves. For
 motions that need an acceleration of at most `2⁻³⁹⁹`, the contract of `fixed_duration_general` permits it too.
 
 In the library, `plan_axes` and `stop` pass the bounds of the last column on, and so does `plan` for each solver that it

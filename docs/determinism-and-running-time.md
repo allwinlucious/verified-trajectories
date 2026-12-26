@@ -82,7 +82,7 @@ How the rows were found: [`tests/loops.py`](../tests/loops.py) reads the sources
 for functions that call themselves, directly or through other functions of their file (no recursion of the
 second kind was found), and for library calls that loop over their argument. It does not see recursion through a
 function of another file, or a loop inside any other library function.
-`main.rt` of each program has no contract and is left out. `controller`, `velocity` and `position_state` have no loop
+`main.rt` of each program has no contract and is left out. `controller` and `velocity` have no loop
 and no recursion of their own. `velocity_state` has one: the search for a shortened last ramp under limits per
 direction.
 
@@ -278,12 +278,12 @@ What each public function can run is in the [spec](../spec/determinism-and-runni
 paths, read from the code:
 
 - `plan` picks one row; each row is straight-line code around one solver. Velocity control without a jerk limit
-  runs no loop and allocates nothing. The rows through `ramps::motion::solve` run 2 or 3 searches in a solve. Position
+  runs no loop and allocates nothing. The rows through `ramps::motion::solve_counted` run 2 or 3 searches in a solve. Position
   control between moving states runs `motion::sample::search` at most once, then the enclosure solver of `position_jerk_general` (at most 6 searches of constant work)
   and, where the enclosures cannot tell, its exact solver from the start (6 more).
 - With a start and a target in motion `plan` solves once more, under raised limits, and up to 10 times more if that saves a detour: at most 12 solves in all. The same
   holds for the joints that arrive together, with one solve of the group each time. From rest or to rest it is one solve.
-- Next to a jump of the least time these three solvers solve up to three times (`nearby` in each `src/check.rt`): for the move,
+- Next to a jump of the least time the solvers of these rows, `velocity_state` and `position_jerk_general`, solve up to three times (`nearby` in each `src/check.rt`): for the move,
   for the number at which the direct motion ends, and for the word below it. So the searches of a solve count up to three times.
 - `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
@@ -409,7 +409,7 @@ separate line of work: each step also states one answer for the functions it tou
    first (the row `outside` [above](#one-result-crate-by-crate)): one answer and a number of steps; the steps of a stop with an infinite or a zero acceleration limit, or a zero jerk limit, which
    [`rattle/unlimited`](../rattle/unlimited/NOTES.md) answers: only its words are counted, at most 837.
 4. **Plan**, row by row, then `plan`, the `update` that plans, and `ffi`. `velocity` has no loop: nothing to
-   count. `velocity_state` and `position_state` inherit the counted search of `ramps`; under limits per direction
+   count. `velocity_state`, which answers position control without a jerk limit too, inherits the counted search of `ramps`; under limits per direction
    `velocity_state` adds its own search for a shortened last ramp, counted too (at most 63 probes after each solve). `position` and
    `position_jerk` need the older numbers replaced. `position_jerk_general` gets a
    count in each of its searches (the pattern's proof with the bracket of each); the float loops are ranges.

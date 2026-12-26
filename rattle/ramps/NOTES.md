@@ -15,7 +15,7 @@ arithmetic and their search for the three phase durations are one library. The j
 | [src/jump.rt](src/jump.rt) | the exact tests that accept an answer next to a jump of the least time, proved |
 | [src/guess.rt](src/guess.rt) | floating-point guesses, **nothing claimed** |
 | [specs/Lib.antt](specs/Lib.antt) | the decoding of a binary64 word, `Bracket` and `Picked`, what an enclosure says (`Close`) and an answer that may be missing (`Known`) |
-| [specs/Search.antt](specs/Search.antt), [lemmas/Search.antt](lemmas/Search.antt) | the probe rule of the searches as a function, the number of its probes, and the proof that it is at most 93. `recovery`, `multi_axis` and `determinism_and_steps` use it, and so does the search of this crate, which returns its count. `solve_counted` adds up the counts of a solve; `solve` drops them |
+| [specs/Search.antt](specs/Search.antt), [lemmas/Search.antt](lemmas/Search.antt) | the probe rule of the searches as a function, the number of its probes, and the proof that it is at most 93. `recovery`, `multi_axis` and `determinism_and_steps` use it, and so does the search of this crate, which returns its count. `solve_counted` adds up the counts of a solve |
 | [lemmas/Once.antt](lemmas/Once.antt) | a bracket holds one word, so `Picked` and `Chosen` leave one answer |
 
 ## Arithmetic
@@ -38,7 +38,7 @@ the overflow bounds of the callers are those of the former numbers, and so are t
 `decode`, `constant`, `minus` and `at_most`. `difference` and `copy` are new here, and `lead` hands leading digits to the
 guesses, with nothing claimed.
 
-`velocity_state`, `position_state` and `position_jerk_general` all use it.
+`velocity_state` and `position_jerk_general` use it.
 [Times before and after](../../docs/general-solver-speed.md#done-the-shared-faster-numbers).
 
 The proof is in three files: [Limbs.antt](proofs/Limbs.antt) has one step of each loop as a fact about natural numbers,
@@ -167,7 +167,7 @@ inside, else a step from the end it lies beyond that grows eightfold each time, 
 `pick` and `search` do not mention the guess, so a wrong one costs probes and cannot change the answer. A right one
 takes two probes, against about 62 for bisection.
 
-`solve` decides the shape of the profile exactly and tells `guesses` which it is: ramps that meet at an end value,
+`solve_counted` decides the shape of the profile exactly and tells `guesses` which it is: ramps that meet at an end value,
 at `sqrt(q)`, or at the limit with a hold. `guesses` then evaluates the closed form in about twice double precision
 and rounds down. For ramps that end at an end value it was exact on every input tried. The misses left are mostly
 changes so small (`5e-324`) that `j · change` underflows to zero.

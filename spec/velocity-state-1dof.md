@@ -3,7 +3,8 @@
 The axis moves from any start state `(v0, a0)` to any target state `(vf, af)` under `|a| ≤ a_max` and
 `|jerk| ≤ j_max`, where `a_max > 0`, `j_max > 0`, `|a0| ≤ a_max` and `|af| ≤ a_max`. There is no velocity
 limit; the problem generalizes [jerk-velocity-1dof.md](jerk-velocity-1dof.md)
-and the unconstrained optimum of [brake-1dof.md](brake-1dof.md).
+and the unconstrained optimum of [brake-1dof.md](brake-1dof.md). Its solver also answers
+[position control without a jerk limit](position-state-1dof.md#who-answers-it), the same problem one derivative lower.
 
 ## The problem
 

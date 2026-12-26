@@ -11,7 +11,7 @@ CASES = {
     "position_jerk": ("PositionJerk1D", "fastest_isLeast"),
     "brake": ("Brake", "optimal_stop", "exists_stop"),
     "velocity_state": ("VelocityState1D", "fastest_isLeast"),
-    "position_state": ("PositionState1D", "fastest_isLeast"),
+    "velocity_state for a position": ("PositionState1D", "fastest_isLeast"),
     "position_jerk_general": ("PositionJerkGeneral1D", "closed_isLeast"),
 }
 
@@ -36,18 +36,20 @@ class LeanAnTTDoc(unittest.TestCase):
 
     def test_each_crate_links_to_its_theorems_and_contract(self):
         guide = GUIDE.read_text()
-        for crate, (module, *names) in CASES.items():
-            with self.subTest(crate=crate):
-                self.assertIn(f"## {crate}\n", guide)
-                part = guide.split(f"## {crate}\n")[1].split("\n## ")[0]
+        for heading, (module, *names) in CASES.items():
+            crate, *position = heading.split()
+            with self.subTest(heading=heading):
+                self.assertIn(f"## {heading}\n", guide)
+                part = guide.split(f"## {heading}\n")[1].split("\n## ")[0]
                 self.assertIn(f"lean/Trajectories/{module}.lean:", part)
                 for name in names:
                     self.assertIn(f"theorem {name} ", part)
-                self.assertIn(f"rattle/{crate}/specs/Motion.antt:", part)
-                self.assertIn("abbrev pub IsLeast ", part)
+                if not position:  # it is read with the definitions that the section on the crate quotes
+                    self.assertIn(f"rattle/{crate}/specs/Motion.antt:", part)
+                    self.assertIn("abbrev pub IsLeast ", part)
                 contract = "check.rt" if crate.endswith(("_state", "_general")) else "motion.rt"
                 self.assertIn(f"rattle/{crate}/src/{contract}:", part)
                 # position_jerk may also refuse, so optimality sits inside its one outcome contract.
                 # position returns a profile or a refusal under `found`, optimality included.
-                clause = {"position_jerk": "outcome", "position": "found"}.get(crate, "optimal")
+                clause = {"position_jerk": "outcome", "position": "found", "velocity_state for a position": "fits"}.get(heading, "optimal")
                 self.assertIn(f"ensures {clause} ", part)

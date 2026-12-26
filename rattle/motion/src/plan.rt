@@ -19,7 +19,7 @@ ghost { from Rattle.motion.specs.Raise use Planned, Safe };
 
 pub(crate) const INFINITY: u64 = 9218868437227405312;
 const ONE: u64 = 4607182418800017408;
-// 2^-74. position_state answers a smaller move, because its time is nearer to the least one.
+// 2^-74. velocity_state answers a smaller move, because its time is nearer to the least one.
 const CUTOFF: u64 = 4273916046374600704;
 
 #[total]
@@ -223,7 +223,7 @@ fn rounded_difference(x: f64, y: f64) -> u64 {
     if x.is_finite() && y.is_finite() { (x - y).to_bits() } else { 0 }
 }
 
-// Position control without a jerk limit.
+// Position control without a jerk limit: the problem of velocity_state one derivative lower, with the speeds as its accelerations.
 #[total]
 fn position_plain<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
@@ -246,17 +246,15 @@ fn position_plain<level l>(input: &Input) -> Result<Trajectory, Error>
         return Err(Error::InvalidInput);
     }
     let d = sub(&decode(pf), &decode(p0));
-    // Rounded, for the solver's unproved guesses alone.
-    let near = rounded_difference(input.target.p, input.current.p);
-    match position_state::check::between(&d, p0, pf, near, v0, vf, cap, a) {
+    match velocity_state::check::between(&d, p0, pf, v0, vf, cap, a) {
         Ok(q) => {
             let flip: u32 = if q.3 { 1 } else { 0 };
             Ok(Trajectory {
                 row: 2, flip, p0, v0, a0: 0, pf, vf, af, j: ONE, lim: a, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0,
             })
         }
-        Err(position_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
-        Err(position_state::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+        Err(velocity_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(velocity_state::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
     }
 }
 

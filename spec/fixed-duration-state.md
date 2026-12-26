@@ -16,7 +16,7 @@ The third, velocity control without a jerk limit, needs one acceleration for the
 ## The motion at a duration
 
 A motion of duration `T` is a function `x` with `x(0) = u`, `x(T) = w`, `|x| ≤ M` and `|x(s) − x(r)| ≤ R |s − r|`, whose
-integral is `D` (`Changes` in `rattle/position_state/specs/Motion.antt`). The answer is a **level**: `x` goes from `u` to
+integral is `D` (`Changes` in `rattle/velocity_state/specs/Motion.antt`). The answer is a **level**: `x` goes from `u` to
 the level `L` at the full rate, stays there, and goes to `w` at the full rate. With `S = R T`, this fits into `T` if
 `|L − u| + |L − w| ≤ S`, and then `R` times the integral is
 

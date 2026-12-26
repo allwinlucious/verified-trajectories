@@ -379,7 +379,7 @@ concentrated in the arithmetic size/canonicality invariants and the search finde
 ## Velocity and position from any state
 
 [`velocity_state`](../rattle/velocity_state/NOTES.md#running-time) and
-[`position_state`](../rattle/position_state/NOTES.md#running-time) got the first changes of the same list on 2026-12-23:
+`position_state` (since 2026-12-26 a part of [`velocity_state`](../rattle/velocity_state/NOTES.md#running-time)) got the first changes of the same list on 2026-12-23:
 64-bit limbs, sums aligned to the larger exponent, and searches that probe floating-point guesses first. Their profiles
 are simpler, so this was enough to reach a few microseconds. Output and published theorems are unchanged. The shared
 code is in [`ramps`](../rattle/ramps/NOTES.md), which `position_jerk_state` uses as well since its
