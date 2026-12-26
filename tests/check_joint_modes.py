@@ -449,14 +449,16 @@ def group_problems(members, pace):
             shape = motion_problems(joint, trajectory, trajectory.duration)
         wrong += [f"joint {i} of the group {what}" for what in shape]
     if every is not members:
-        wrong += line_problems(given, members, answer, last)
+        wrong += line_problems(members, answer, last, given=given)
         if leaps(every[0]):
             wrong.append("has a motion on a line without an acceleration or a jerk limit")
     return wrong
 
 
-def line_problems(given, members, answer, last, steps=23):
-    """Whether the joints on a line are at the same share of their motions at every time. `members` are they from the ends of their ways back."""
+def line_problems(members, answer, last, steps=23, given=None):
+    """Whether the joints on a line are at the same share of their motions at every time. `given` are they as they start, if that is not from `members`
+    but outside the limits: then `members` start where the ways back end."""
+    given = given or members
     line = [(start, joint, trajectory) for start, joint, trajectory in zip(given, members, answer) if joint.mode == "line"]
     named = line_of(members)[1][0]
     start, reference, its = given[named], members[named], answer[named]
@@ -540,7 +542,7 @@ def motion_problems(joint, trajectory, last, steps=40):
     if any(abs(s.a) > joint.a_max * room or placed and abs(s.v) > joint.v_max * room
            for k, s in enumerate(path) if last * k / steps >= back):
         wrong.append(f"reaches the speed {fast} and the acceleration {hard}")
-    lead = struct.unpack("<d", struct.pack("<Q", trajectory._raw.way[2]))[0]  # of a joint without a jerk limit that follows on a line
+    lead = struct.unpack("<d", struct.pack("<Q", trajectory._raw.way[2]))[0] if back else 0.0  # of a joint without a jerk limit that follows on a line
     most = max(joint.a_max, abs(a), abs(lead))  # on the way back
     if hard > most * room:
         wrong.append(f"reaches the acceleration {hard} on the way back")
