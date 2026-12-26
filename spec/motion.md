@@ -1330,7 +1330,7 @@ possible, and otherwise the first possible duration after it.
   `shared_motion velocity_skew: keeps` (`KeepsSkew`), at every instant and not only where phases meet; `outside_joints
   plan_joints_at: planned, bounded, kept`; `joint_loop update`.
 - **Lean:** `DirectionalSync.tSync_isLeast`, `DirectionalSync.search_isLeast`, `DirectionalLine.line_motion_iff`.
-- **Theorem:** a program that refuses such joints in a group, as the library once did, or gives a line one limit for both
+- **Theorem:** a program that refuses such joints in a group, or gives a line one limit for both
   directions, does not meet the contract: [Uneven.antt](../tests/attacks/group_motion/proofs/Uneven.antt).
 
 ### What is refused with limits per direction
@@ -1345,7 +1345,7 @@ The list is for an input in which a limit that is read differs from the other di
 | a start past a limit by more than the small excess, also for a stop if the acceleration is past its limit | `InvalidInput`, rules 17 to 19 | there is no way back yet: the next section |
 | `plan_axes` | `InvalidInput`, rules 4 and 5 | it is the short way for joints from rest to rest with equal limits. `plan_joints` takes the same joints with such limits |
 | a line whose reference has no speed or acceleration limit of its own, where another joint of the line limits it in one direction only | `LimitRange`, no joint | the reference would have an infinite limit next to one that differs, the first line of this table |
-| a line on which a joint with equal limits starts outside them | `Line`, with that joint | the way back of a line has one limit of each kind for both directions |
+| a line whose tightest limits differ by direction, on which a joint with equal limits starts outside its own | `Line`, with that joint | the way back of a line has one limit of each kind for both directions |
 
 A `min_duration` or a `cycle` out of range, more than 7000 s, and joints that are on no line are refused as for equal limits.
 
@@ -1718,7 +1718,8 @@ A promise that is not in this list has a proof behind it, named under its headin
 - That without an acceleration and a jerk limit `Unbounded` input has no fastest motion (chapter 2).
 - For the program `directional` (chapter 9): that the limits hold between the instants that its contract names, and how large `R` is next to the
   move. For the motions of the library the first is proved.
-- That the search for a common time after ways back needs at most `17·n + 1` rounds for `n` joints. That it ends is proved.
+- That the search for a common time after ways back needs at most `17·n + 1` rounds for `n` joints, none of them in position control
+  with limits per direction. That it ends is proved, for those too.
 - That each step of the exact arithmetic is counted in the bounds of chapter 10, and that nothing jumps before the end of a motion
   (chapter 3): both are read from the definitions.
 - How the statements in Lean and the contracts belong together. The two are proved by different tools, and no tool compares them.
