@@ -6,12 +6,14 @@ mod Span ⦃this_target : ThisTarget⦄ where
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
 from RattleGenerated.Prelude use List, Ok, Some, Err, [], ◌∷◌, length, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌
-from Rattle.joint_modes.crate.needs use
+from Rattle.outside_joints.crate.needs use
     span-check-loop-i-preserved-goal, span-earliest-loop-i-init-goal, span-earliest-loop-i-preserved-goal, span-latest-loop-i-init-goal,
-    span-latest-loop-i-preserved-goal
-from Rattle.joint_modes.specs use Lasts, rate, span
-from Rattle.joint_modes.specs.Span use All-last, Within
-from Rattle.joint_modes.types use motion-Motion, Own, Shared
+    span-latest-loop-i-preserved-goal, span-latest-returns-goal, span-earliest-returns-goal
+from Rattle.joint_modes.specs use rate
+from Rattle.joint_modes.types use Own, Shared
+from Rattle.outside_joints.specs use Lasts
+from Rattle.outside_joints.specs.Span use All-last, First-of, Last-of, Within, whole
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.motion.specs use value
 from native.List use get_elem?
 from native.Rat use leb→≤, mul-pos, total, ≤→leb
@@ -23,11 +25,14 @@ from std.Option use some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
 abbrev Good : motion-Motion → Type 0
-Good m = Q0 ≺ value (rate m)
+Good m = Q0 ≺ value (rate m.main)
 
-good : (m : motion-Motion) (t : Float) → Lasts m (Ok t) → Good m
-good (Own tr) t h = h.0
-good (Shared m) t h = λ back. lin back (reify atom) unfold follows in tt
+good-main : (x : _) (l : _) (t : Float) → Lasts x l (Ok t) → Q0 ≺ value (rate x)
+good-main (Own tr) l t h = h.0
+good-main (Shared m) l t h = λ back. lin back (reify atom) unfold follows in tt
+
+good : (m : motion-Motion) (t : Float) → Lasts m.main m.lead (Ok t) → Good m
+good m t h = good-main m.main m.lead t h
 
 of-test : (t : Bool) → T t → t ≡ true
 of-test true _ = refl
@@ -41,10 +46,10 @@ cases-of a b = by-test (leb a b) refl
     by-test false is = inr (λ h. false≢true (sym is ∙ of-test (leb a b) (≤→leb a b h)))
 
 follow : (a b c : motion-Motion) → Good a → Good b → Good c → Within a b → Within b c → Within a c
-follow a b c ga gb gc ab bc = elim (cases-of (span a ⊠ value (rate c)) (span c ⊠ value (rate a))) [
+follow a b c ga gb gc ab bc = elim (cases-of (whole a ⊠ value (rate c.main)) (whole c ⊠ value (rate a.main))) [
     | inl le ↦ le
     | inr over ↦
-      let gap : Q0 ≺ span a ⊠ value (rate c) ⊟ span c ⊠ value (rate a) = λ h. over (lin h (reify atom) unfold follows in tt) in
+      let gap : Q0 ≺ whole a ⊠ value (rate c.main) ⊟ whole c ⊠ value (rate a.main) = λ h. over (lin h (reify atom) unfold follows in tt) in
       absurd (mul-pos _ _ gap gb (lin (ab ✕ total _ _ gc & bc ✕ total _ _ ga) (reify atom) unfold follows in tt))
   ]
 
@@ -129,7 +134,7 @@ span-check-loop-i-preserved k =
           let one : k.element-motions.value ≡ m =
               some-injective _ _ (sym k.element-motions.is ∙ ap (get_elem? ms) (sym new) ∙ at) in
           let is : k.duration.result ≡ Ok k.in-Ok.field-0 = grind_qf only (k.in-Ok.is) in
-          (k.in-Ok.field-0, subst (λ x. Lasts x (Ok k.in-Ok.field-0)) one (subst (Lasts k.element-motions.value) is k.duration.ensures.value))
+          (k.in-Ok.field-0, subst (λ x. Lasts x.main x.lead (Ok k.in-Ok.field-0)) one (subst (Lasts k.element-motions.value.main k.element-motions.value.lead) is k.duration.ensures.value))
       ])
 
 pub span-latest-loop-i-init {𝓁} : span-latest-loop-i-init-goal {𝓁}
@@ -171,3 +176,15 @@ span-earliest-loop-i-preserved k =
           (next k.loop-i.k (keep Until back (λ x y. swap y x) self ms n k.loop-i.k b c k.element-motions.is k.element-motions-2.is
             (k.outlasts.ensures.back way.if-outlasts.is) k.loop-i.invariant.1))
     ])
+
+pub span-latest-returns {𝓁} : span-latest-returns-goal {𝓁}
+span-latest-returns k =
+    let ms = k.args.motions.now in
+    let all : k.loop-i.i ≡ length ms = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len.ensures.value) in
+    subst (λ n. Last-of ms n k.loop-i.k) all k.loop-i.invariant.1
+
+pub span-earliest-returns {𝓁} : span-earliest-returns-goal {𝓁}
+span-earliest-returns k =
+    let ms = k.args.motions.now in
+    let all : k.loop-i.i ≡ length ms = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len.ensures.value) in
+    subst (λ n. First-of ms n k.loop-i.k) all k.loop-i.invariant.1

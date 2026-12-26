@@ -27,11 +27,29 @@ CYCLES = (0.001, 0.004, 0.01, 0.1 / 3, 1 / 8)
 
 
 def held_legs(move):
-    """The legs of a motion among several, of either kind."""
+    """The legs of a motion among several, of either kind, with its way back."""
+    back, seam = lead_legs(move), Q(0)
+    if back:
+        seam = back[-1][1]
     if move.shared:
-        return shared_legs(shared_words(move))
-    first, *words = move.words[:14]
-    return one.legs(dict(zip(one.NAMES, (first & 0xFFFFFFFF, first >> 32, *words))))
+        main = shared_legs(shared_words(move))
+    else:
+        first, *words = move.words[:14]
+        main = one.legs(dict(zip(one.NAMES, (first & 0xFFFFFFFF, first >> 32, *words))))
+    return back + [(start + seam, end + seam, cubic) for start, end, cubic in main]
+
+
+def lead_legs(move):
+    """The legs of the way back into the limits, or none (spec/start-outside.md): a ramp at the rate and a hold, or with `lead` 2 a hold at the rate."""
+    if not move.lead:
+        return []
+    p, v, a, rate, ramp, hold = (Q(one.number(word)) for word in move.way)
+    s = -1 if move.down else 1
+    if move.lead == 2:
+        return [(Q(0), hold, (p, v, s * rate / 2, Q(0)))]
+    k = s * rate
+    after = p + v * ramp + a * ramp**2 / 2 + k * ramp**3 / 6, v + a * ramp + k * ramp**2 / 2, (a + k * ramp) / 2, Q(0)
+    return [(Q(0), ramp, (p, v, a / 2, k / 6)), (ramp, ramp + hold, after)]
 
 
 def check_cycle(move, t, whole, output, tally):

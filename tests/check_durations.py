@@ -79,12 +79,25 @@ def round_up(x):
     return t if Q(t) >= x else math.nextafter(t, math.inf)
 
 
-def possible_from(joints, low, high, unit=None):
+class Later:
+    """The test of a joint that begins at the time `begin`, for the time at which it ends."""
+
+    def __init__(self, test, begin):
+        self.test, self.begin = test, begin
+
+    def blocked(self, low, high):
+        return high < self.begin or self.test.blocked(max(Q(0), low - self.begin), high - self.begin)
+
+
+def possible_from(joints, low, high, unit=None, begins=None):
     """A duration in [low, high] at which it stays open whether all joints have a motion, or None if none has. With a
-    unit, only its multiples from low to high count, and low and high are numbers of units."""
+    unit, only its multiples from low to high count, and low and high are numbers of units. `begins` has the exact time at which
+    each joint begins, if that is not 0 for all; then the answer is the common time at which they end."""
     if low > high:
         return None
-    tests = [direction(joint, down) for joint in joints for down in (False, True)]
+    begins = begins or [0] * len(joints)
+    tests = [Later(direction(joint, down), Q(begin)) if begin else direction(joint, down)
+             for joint, begin in zip(joints, begins) for down in (False, True)]
     todo = [(low, high, 0)]
     while todo:
         low, high, depth = todo.pop()

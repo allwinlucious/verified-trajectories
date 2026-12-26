@@ -11,6 +11,7 @@ from motion import Joint
 
 class Glide:
     """A joint with a constant acceleration from the state (p, v, a); `name` tells one motion from another."""
+    recovery = 0.0  # it starts within its limits
 
     class Raw:
         def __init__(self, name):
@@ -104,7 +105,7 @@ class Named(unittest.TestCase):
     def test_the_reference_without_a_motion(self):
         along = REST._replace(current=(0, 0.1, 0), mode="line")
         for answer, names in ((checker.Refusal("InvalidInput"), [0]), (object(), [])):
-            with mock.patch.object(checker, "alone", lambda joint: answer):
+            with mock.patch.object(checker, "alone_within", lambda joint: answer):
                 self.assertEqual(checker.line_fault([along, along]), names)
 
     def test_the_share_of_the_way(self):

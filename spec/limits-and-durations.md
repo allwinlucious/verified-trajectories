@@ -28,7 +28,8 @@ are to be proved. Of the rest of this spec, binaries implement one joint with a 
 direction: position control ([position-jerk-directional-1dof.md](position-jerk-directional-1dof.md)) and velocity
 control ([velocity-state-1dof.md](velocity-state-1dof.md#limits-per-direction)). A protective stop under limits per
 direction does not exist yet (issue 153), and groups of joints and motions without a jerk limit have no binary under
-limits per direction either. The existing
+limits per direction either. Starts outside limits that are the same in both directions are implemented for one and
+several joints ([start-outside.md](start-outside.md)). The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
 Sections 3 and 4 for joints within symmetric limits, from an accepted state and with no kept rest, are
@@ -296,6 +297,8 @@ Proved (`Recovery.exists_stop`): take the acceleration off at full jerk, then st
 direction.
 
 ## 2. A current state outside the limits
+
+What the library does of this section, and what it does not claim, is in [start-outside.md](start-outside.md).
 
 A measured state, or a limit lowered while moving, can leave the axis outside its limits. The motion then has two
 parts: a **recovery** back into the limits, then the time-optimal motion to the target.

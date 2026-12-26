@@ -81,12 +81,14 @@ class Wrapper(unittest.TestCase):
             with self.subTest(t=t), self.assertRaisesRegex(motion.InvalidInput, "t is a finite time"):
                 motion.Trajectory(motion._Trajectory()).jerk(t)
 
-    def test_a_refused_stop_or_cycle_says_the_reason_by_its_own_state(self):
+    def test_a_refused_stop_or_cycle_says_the_reason_and_not_only_that_it_starts_outside(self):
         def library(name, request, *arguments):
             if name != "motion_check":
                 raise motion.InvalidInput(name)
-            # As the library: the acceleration to brake from is past the limit.
-            if request.current.a > request.limits.a_max:
+            # As the library: a limit out of range comes first, then the acceleration to brake from, which is past the limit.
+            if not request.limits.v_max > 0:
+                arguments[0].rule, arguments[0].value, arguments[0].text = 4, request.limits.v_max, b"limit"
+            elif request.current.a > request.limits.a_max:
                 arguments[0].rule, arguments[0].value, arguments[0].text = 18, request.current.a, b"past"
 
         with mock.patch.object(motion.controller, "_call") as call:
@@ -94,11 +96,18 @@ class Wrapper(unittest.TestCase):
             call.side_effect = self.call.side_effect = library
             controller._raw.current = motion._State(1, 2, 3)
             controller._raw.mode = 1  # it follows a motion
-            for refused in (lambda: controller.stop(9, 2, 9), lambda: motion.stop((1, 2, 3), 9, 2, 9),
-                            lambda: controller.update((1, 2, 3), (4, 0, 0), 9, 2, 9)):
-                with self.assertRaisesRegex(motion.InvalidInput, "^past: 3.0$") as raised:
-                    refused()
-                self.assertEqual(raised.exception.reason, motion.Reason(18, 0, 3.0, "past"))
+            for name, call_it in (("motion_controller_stop", lambda v_max: controller.stop(v_max, 2, 9)),
+                                  ("motion_controller_update", lambda v_max: controller.update((1, 2, 3), (4, 0, 0), v_max, 2, 9)),
+                                  ("motion_stop", lambda v_max: motion.stop((1, 2, 3), v_max, 2, 9))):
+                with self.subTest(name=name):
+                    with self.assertRaisesRegex(motion.InvalidInput, "^limit: -1.0$") as raised:
+                        call_it(-1)
+                    self.assertEqual(raised.exception.reason, motion.Reason(4, 0, -1.0, "limit"))
+                    # Each recovers from that acceleration, so that it is past the limit is not why it refuses: it is too far past, or the
+                    # rest of the way is. The error says so, and has no reason of `check`.
+                    with self.assertRaisesRegex(motion.InvalidInput, "^the current state is outside the limits, and too far for a way back") as raised:
+                        call_it(9)
+                    self.assertIsNone(raised.exception.reason)
             # Without a reason the error stays as it is.
             with self.assertRaisesRegex(motion.InvalidInput, "^motion_controller_stop$") as raised:
                 controller.stop(9, 4, 9)

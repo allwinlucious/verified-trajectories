@@ -23,6 +23,7 @@ class Fake:
     def __init__(self, c, change=lambda t, state: state):
         self.jerk, self.change = c["j_max"] == 1.0, change
         self.duration = 3.0 if self.jerk else 2.0
+        self.recovery = 0.0
 
     def sample(self, t):
         return self.change(t, motion.State(*(self.ramped(t) if self.jerk else self.plain(t))))
@@ -78,6 +79,15 @@ class LibraryChecker(unittest.TestCase):
             raise motion.InvalidInput("no")
         self.assertEqual(self.failures(refuse, rows, cases), "")
         self.assertIn("planned, but the spec asks for InvalidInput", self.failures(rows=rows, cases=cases))
+
+    def test_a_recovery_is_only_for_a_start_outside(self):
+        def recovers(c):
+            fake = Fake(c)
+            fake.recovery = 0.5
+            return fake
+        with mock.patch.object(motion, "check", lambda **c: None):
+            self.assertIn("fastest-0: planned, but the spec asks for", self.failures(lambda c: recovers(c), cases=[
+                ("fastest-0", "fastest", dict(PLAIN, a_max=1e9))], rows={"fastest-0": "-100 0 0 0"}))
 
     def test_failing_sample_and_duration(self):
         def raises(*_):

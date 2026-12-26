@@ -6,28 +6,32 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌
 from Rattle.controller.types use control-Mode, control-Output, Idle, Following, Stopping, Released
 from Rattle.joint_loop.specs use
-    Arrived, Brakes-at, Calculated, Each, is-off, First-leaves, Followed, Goes, Goes-at, Halted, Leaves-at, Stepped, Stopped, Uncalculated, Updated, UpdatedAs, Updates,
-    Recycled, Turns-at, all-finished, all-unchanged, asked, begun, coming, current, follows, is-following, keeps, onward, placed, places, spent, stays, turned,
-    unnamed, woven
+    Arrived, Brakes-at, Calculated, Commanded, Each, is-off, First-leaves, Followed, Goes, Goes-at, Halted, Leaves-at, Stepped, Stopped, Uncalculated, Updated, UpdatedAs, Updates,
+    Recycled, Turns-at, all-finished, all-unchanged, asked, begun, coming, current, follows, head-or, is-following, keeps, onward, placed, places, stays, tail,
+    turned, unnamed, woven
 from Rattle.controller.specs use Paced, alike
 from Rattle.group_motion.types use group-Pace
-from Rattle.joint_modes.specs.Clock use StateAt, on, snap, stepped
-from Rattle.joint_modes.specs.Lemmas.Instants use readable
-from Rattle.joint_modes.specs.Lemmas.Jerks use jerk-one
-from Rattle.joint_modes.specs.Timing use Apart, Each as Planned-each, Timed, Timely, pace-of, single
+from Rattle.joint_modes.specs.Clock use on, stepped
+from Rattle.joint_modes.specs.Timing use Timely, pace-of, single
+from Rattle.outside_joints.specs.Clock use JerkOn, Placed
+from Rattle.outside_joints.specs.Lemmas.Instants use placed-one
+from Rattle.outside_joints.specs.Lemmas.Jerks use one-jerk
+from Rattle.outside_joints.specs.Timing use Apart, Each as Planned-each, Timed
 from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
-from Rattle.joint_modes.specs use At-target, head-or, passed-on, tail
-from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, InvalidInput, Line as NoLine, SpeedLimit, TrajectoryDuration, motion-Motion, Own, timing-Timing
+from Rattle.joint_modes.specs use At-target, passed-on
+from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, InvalidInput, Line as NoLine, SpeedLimit, TrajectoryDuration, Own, clock-Clock, timing-Timing
 from Rattle.motion.specs use ticks-of, value
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.joint_modes.types use clock-Clock
 from RattleFloats.Ieee use binary64
 from RattleFloats.Rounds use round_rat
-from reals.Rational.Rat use ◌+◌ as ◌⊞◌
+from reals.Rational.Rat use ℚ, ◌+◌ as ◌⊞◌
 from RattleGenerated.Prelude use ◌*◌
-from Rattle.motion.specs.Stop use Stops
+from Rattle.outside_joints.specs use Past, StateOn
+from Rattle.outside_joints.types use motion-Motion
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Motion
 from Rattle.motion.types use
-    input-Error, input-Limits, input-State, sample-Trajectory, InvalidInput as Refused, TrajectoryDuration as TooLong, NoMotion, Unbounded, LimitRange
+    input-Error, input-Limits, input-State, InvalidInput as Refused, TrajectoryDuration as TooLong, NoMotion, Unbounded, LimitRange
 from native.List use get_elem?
 from std.Bool use Bool-discrete, cond, false≢true, not
 from std.Logic use inl, inr
@@ -156,7 +160,7 @@ no-lost-timing old new js w out plans done =
 -- What that says of one that waits for no other: its motion is the one that the pace gives it by itself.
 pub no-joint-without-timing : (j : joints-Joint) (js : List joints-Joint) (pace : group-Pace) (m n : motion-Motion) (ms ns : List motion-Motion)
     → Apart (j ∷ js) pace (m ∷ ms) (n ∷ ns) → single j ≡ true → Timed j.input pace (Ok n)
-no-joint-without-timing j js pace m n ms ns (inl (_, h), _) is = h
+no-joint-without-timing j js pace m n ms ns (inl (_, h, _), _) is = h
 no-joint-without-timing j js pace m n ms ns (inr (other, _), _) is = absurd (false≢true (sym other ∙ is))
 
 -- ---- Another cycle time.
@@ -193,7 +197,7 @@ no-fresh-count δ h = kept (eqb h.clock.passed 0)
 
 -- The time in an answer is the number that the exact time on the joint's motion rounds to, to nearest, also after a change of the cycle time.
 pub no-other-rounding : (δ : Float) (whole fresh : Bool) (h : several-Held) (o : control-Output) (next : several-Held) → Goes δ whole fresh h o next
-    → o.time ≡ round_rat binary64 (spent δ h ⊞ value (to_bits δ))
+    → o.time ≡ round_rat binary64 (on h.clock δ ⊞ value (to_bits δ))
 no-other-rounding δ whole fresh h o next g = g.2.2 ∙ ap (round_rat binary64) g.4
 
 -- The jerk in an answer is that from the exact time on: no other number is allowed, such as the jerk at the count times the new cycle time, at
@@ -201,7 +205,10 @@ no-other-rounding δ whole fresh h o next g = g.2.2 ∙ ap (round_rat binary64) 
 pub no-other-jerk : (δ : Float) (whole fresh : Bool) (h : several-Held) (o o' : control-Output) (next next' : several-Held)
     → Goes δ whole fresh h o next → Goes δ whole fresh h o' next' → o.jerk ≡ o'.jerk
 no-other-jerk δ whole fresh h o o' next next' g g' =
-    jerk-one h.motion (snap whole h.motion (coming δ h)) o.jerk o'.jerk (readable h.motion _ o.state g.1.0) g.1.4 g'.1.4
+    let (t, at, says) = g.1.0 in
+    let (t', at', says') = g'.1.0 in
+    let same = placed-one whole h.motion (coming δ h) t' t at' at in
+    one-jerk h.motion t o.state o.jerk o'.jerk says.0 says.3 (subst (λ x. JerkOn h.motion x o'.jerk) same says'.3)
 
 pub cycle-error-keeps : (old new : several-Controller) (δ : Float) (f : joints-Fault) → Recycled old δ new (Err f) → new ≡ old
 cycle-error-keeps old new δ f h = h.0
@@ -251,9 +258,9 @@ stop-ignores-input old new js others w v r stops (inr (few, h)) =
 
 brake-at : (a : Option several-Held) (b : Option input-Limits) (c : Option several-Held) → Brakes-at a b c
     → (h : several-Held) × (l : input-Limits) × (next : several-Held) × (a ≡ Some h) × (b ≡ Some l) × (c ≡ Some next)
-      × ((tr : sample-Trajectory) × Stops h.joint.input.current l (Ok tr) × (next.motion ≡ Own tr)) × (next.clock ≡ record { count = 0; passed = 0; })
-brake-at (Some h) (Some l) (Some next) (tr, stops, _, is) =
-    (h, l, next, refl, refl, refl, (tr, stops, ap (λ y. y.motion) is), ap (λ y. y.clock) is)
+      × ((m : parts-Motion) × O.Stopped h.joint.input.current l (Ok m) × (next.motion ≡ record { main = Own m.main; lead = m.lead })) × (next.clock ≡ record { count = 0; passed = 0; })
+brake-at (Some h) (Some l) (Some next) (m, stops, is) =
+    (h, l, next, refl, refl, refl, (m, stops, ap (λ y. y.motion) is), ap (λ y. y.clock) is)
 brake-at None b c h = absurd h.lower
 brake-at (Some x) None c h = absurd h.lower
 brake-at (Some x) (Some l) None h = absurd h.lower
@@ -262,7 +269,7 @@ brake-at (Some x) (Some l) None h = absurd h.lower
 pub no-joint-left : (old new : several-Controller) (ls : List input-Limits) (n : ℕ) → Stopped old ls new (Ok tt) → n < old.size
     → (h : several-Held) × (l : input-Limits) × (next : several-Held) × (get_elem? old.held n ≡ Some h) × (get_elem? ls n ≡ Some l)
       × (get_elem? new.held n ≡ Some next)
-      × ((tr : sample-Trajectory) × Stops h.joint.input.current l (Ok tr) × (next.motion ≡ Own tr)) × (next.clock ≡ record { count = 0; passed = 0; })
+      × ((m : parts-Motion) × O.Stopped h.joint.input.current l (Ok m) × (next.motion ≡ record { main = Own m.main; lead = m.lead })) × (next.clock ≡ record { count = 0; passed = 0; })
 no-joint-left old new ls n h less = brake-at _ _ _ (h.1 n less)
 
 -- A stop is never refused for what the joints are together.
@@ -308,12 +315,14 @@ no-early-end c new fresh out n h f less at all =
 -- stands still, runs ahead or takes the motion of another one.
 pub on-its-motion : (c new : several-Controller) (fresh : Bool) (out : several-Output) (n : ℕ) (h : several-Held)
     → Followed c fresh (Ok (out, new)) → n < c.size → get_elem? c.held n ≡ Some h
-    → (o : control-Output) × (get_elem? out.joints n ≡ Some o) × StateAt h.motion (snap c.timing.whole h.motion (coming c.cycle h)) (Ok o.state)
+    → (o : control-Output) × (get_elem? out.joints n ≡ Some o)
+      × ((t : ℚ) × Placed c.timing.whole h.motion (coming c.cycle h) t × StateOn h.motion t (Ok o.state))
 on-its-motion c new fresh out n h f less at =
-    let g = went _ _ _ _ _ _ (f.1 n less) h at in (g.0, g.2, g.4.1.0)
+    let g = went _ _ _ _ _ _ (f.1 n less) h at in (g.0, g.2, (g.4.1.0.0, g.4.1.0.1, g.4.1.0.2.0))
 
--- A joint that has finished is at its target, also at the end of a motion that it shares.
+-- A joint that has finished is at its target, also at the end of a motion that it shares and after a way back.
 pub no-false-arrival : (c : several-Controller) (out : several-Output) (n : ℕ) (h : several-Held) (o : control-Output)
     → Each c (Ok out) (Arrived c) → n < c.size → get_elem? c.held n ≡ Some h → get_elem? out.joints n ≡ Some o
-    → is-off h.joint.mode ≡ false → o.finished ≡ true → At-target h.joint.input o.state
-no-false-arrival c out n h o all less at at' on done = all n h o less at at' on done
+    → is-off h.joint.mode ≡ false → o.finished ≡ true → ((t : ℚ) → Commanded c.cycle c.timing.whole h t → Past h.motion.lead t)
+    → At-target h.joint.input o.state
+no-false-arrival c out n h o all less at at' on done past = all n h o less at at' on done past

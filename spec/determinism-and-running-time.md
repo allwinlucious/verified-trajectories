@@ -17,10 +17,10 @@ table of every loop and the order of the remaining work are in
 [docs/determinism-and-running-time.md](../docs/determinism-and-running-time.md).
 
 The functions meant are the public ones of the library ([library-and-online-loop.md](library-and-online-loop.md)):
-`plan`, `replan`, `sample`, `duration`, `jerk`, `check`, `stop`, `plan_axes`, `check_axes`, `shortest_times`, `plan_joints`, `move_sample`, `move_duration`, `move_jerk`, `moves_duration`, the
+`plan`, `replan`, `sample`, `duration`, `recovery`, `jerk`, `check`, `stop`, `plan_axes`, `check_axes`, `shortest_times`, `plan_joints`, `move_sample`, `move_duration`, `move_recovery`, `move_jerk`, `moves_duration`, the
 controller's `controller`, `update`, `update_timed`, `set_cycle`, `protective_stop` and `release`, the loop for several joints'
 `several.controller`, `several.update`, `several.update_timed`, `several.set_cycle`, `several.protective_stop` and `several.release` ([many-axes-loop.md](many-axes-loop.md)), the questions about a motion `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, and `move_extrema`, `move_first_time_at`,
-`move_first_time_at_speed`, `move_phases` for a joint among several, and the thirty-four C functions `motion_…` that wrap them.
+`move_first_time_at_speed`, `move_phases` for a joint among several, and the thirty-six C functions `motion_…` that wrap them.
 
 ## Deterministic
 
@@ -152,14 +152,15 @@ a lemma that the contract admits one. The other rows are read by hand from the c
 | `update`, when it follows (`specs.follows` is true) | `Updated`, and the clause `only`: the new controller and the output are the ones returned | yes, **proved** (2026-12-25). It rests on `sample_cycle`, on both directions of `ended`, and on `Clock`, which names the product `k·δ` of binary64 |
 | `ended`, `paced` | true exactly when a statement of the spec holds | yes for `ended`, inside the proof of `update`; `paced` needs both directions joined, one short lemma |
 | `position::motion`: `fits`, `fastest`, `with_duration`, `run_case` | `exact`: the result as a function of the inputs (since 2026-12-25) | yes, already a theorem |
-| `stop`, `protective_stop`, for one joint | `Stops`, `Stopped`, and the clause `only` of each | yes, **proved** (2026-12-25), for every state and all limits: [below](#stops) |
+| `stop`, `protective_stop`, for one joint | `Stops`, `Stopped`, and the clause `only` of each | yes, **proved** (2026-12-25), for `motion`'s `stop` for every state and all limits, and for the library's where that one does not refuse the state: [below](#stops). From an acceleration past the limit: open, as `plan` from outside |
 | `plan`, `plan_axes`, `update` when it plans | built from the rows above | no better than their rows: not read row by row. `plan` keeps an end allowance from rest to rest (`RestKeeps`) |
 | the search of `ramps` (`Bracket`) | the word returned separates "holds" from "does not hold" next to it | yes where `0 ≤ y`, for the bracket `(0, top)` from which `solve` starts it, **proved** (`once` in [`rattle/ramps/lemmas/Once.antt`](../rattle/ramps/lemmas/Once.antt)). It holds at every call in `solve` (`y` is `j` or `j a`), but the contract of `search` does not require it |
 
 ### Stops
 
 A stop should be one motion for each state and limits, since it is what a robot does when something went wrong. `stop` has one
-answer by its contract for **every** state and all limits, and `protective_stop` of one joint for the state that was commanded last:
+answer by its contract for **every** state and all limits, and `protective_stop` of one joint for the state that was commanded last. This is about `motion`'s `stop`. The library's (crate `outside`) gives
+that answer wherever it is not `InvalidInput`. From an acceleration past the limit it first gets back ([start-outside.md](start-outside.md)), and there the contract leaves the rounding of the state between the parts open:
 
 | State and limits | Who answers | Why there is one answer |
 |---|---|---|
@@ -569,7 +570,8 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `sample` | 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
 | `duration` | 1 on enclosures; only when those cannot tell, 1 more on exact numbers. **Proved: at most 100 words in each** | seven phase lengths; exact numbers in buffers, nothing allocates |
 | `move_sample` | as `sample` for a joint outside a group that moves; in one, 3 on exact numbers (88), **proved: at most 300 words** | in such a group two walks over at most 9 phases, on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
-| `move_duration` | as `duration` for a joint outside such a group, otherwise none | |
+| `move_duration` | as `duration` for a joint outside such a group, otherwise none; in one after a way back, one on exact numbers for the sum rounded toward zero | |
+| `move_recovery` | as `recovery` | none |
 | `move_jerk` | none for a joint outside a group that moves; in one, 1 on exact numbers (88), to round the jerk. **Proved: at most 100 words** in the search; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on exact numbers in buffers; nothing allocates |
 | `moves_duration`, `n ≤ 32` joints | `duration` for each joint, then for the first and the last one again | two loops over the joints with an exact comparison each; allocates |
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`; the longest exact result has **at most 259 limbs, proved** |
@@ -582,10 +584,12 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `first_time_at`, `first_time_at_speed`, `move_first_time_at`, `move_first_time_at_speed` | at most 1 on exact numbers, by halving (63): on the phase that is there first, or of the end | as `extrema` |
 | `phases`, `move_phases` | 6 on exact numbers (88; at most 100 proved, by the contract of the search) for each phase that takes time | as `extrema` |
 | `check` | at most 1 on exact numbers (88), for the speed limit that applies under position control with a jerk limit | one loop of at most 20 over the rules |
+| from a start outside: `plan`, `replan`, `stop` | as `plan` without a solve, then `check` and at most three searches for the way back: two in `recover` or one for a quotient, one for the usable acceleration limit; then two of `sample` for the state between the parts, and `plan` from there | as those |
+| `recovery` | one on exact numbers, for the sum rounded toward zero; none without a way back | none |
 | `check_axes` | none | one loop of at most 20 over the rules for each joint |
 | `shortest_times` | per joint 1 on exact numbers (88; at most 100 proved, by the contract of the search), for the time rounded toward zero | `check_axes`, then a loop over the joints |
 | `controller`, `set_cycle`, `release`, `halt` | none | none |
-| `update` that follows | `sample`, `ended` and `jerk` of `joint_modes::clock`. **Proved: at most 600 words for the state, with results of at most 259 limbs, or 336 for a motion with a minimum duration or in whole cycles**, reported by `follow_counted`. For such a motion the state takes at most 300 words, and `jerk` has one more search, to round it: at most 100 words, proved for the search and not counted by `follow_counted`. So a cycle tries at most 600 words in all, by reading the code. For the other motions `jerk` has no search. The time in the answer has no search, before a change of the cycle time and after it: one product, or one conversion of 128 bits and one product | as those two, and the exact phase lengths of `jerk` in every cycle; nothing allocates |
+| `update` that follows | `sample`, `ended` and `jerk` of `outside_joints::clock`. **Proved: at most 600 words for the state, with results of at most 259 limbs, or 336 for a motion with a minimum duration or in whole cycles**, reported by `follow_counted`. For such a motion the state takes at most 300 words after a way back, and `jerk` has one more search, to round it (none on the way back): at most 100 words, proved for the search and not counted by `follow_counted`. So a cycle tries at most 600 words in all, by reading the code. For the other motions `jerk` has no search. The time in the answer has no search, before a change of the cycle time and after it: one product, or one conversion of 128 bits and one product | as those two, and the exact phase lengths of `jerk` in every cycle; nothing allocates |
 | `update_timed` | as `update`; when it plans with a timing, `plan_joints` for a group of one | as those |
 | `update` that plans | as `plan`, then as above | |
 | `protective_stop` | as `stop` | |

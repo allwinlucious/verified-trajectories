@@ -22,10 +22,10 @@ from Rattle.motion.types use
     axes-Axis, input-Input, input-Control, input-Limits, input-State, Position, Velocity, sample-Trajectory
 from Rattle.multi_axis.specs use ProfileV
 from Rattle.joint_modes.specs use
-    Accelerates, AloneAs, Alone, Alones, All-keep, crowd, Fastest, Keeps, Keeps-as, Keeps-own, Keeps-shared, member, Motions, owns, shares, Speeds, axis, dealt, fits, grouped, grouped-as, is-position,
+    Accelerates, AloneAs, Alone, Alones, All-keep, crowd, Fastest, Keeps, Keeps-as, Keeps-motion, Keeps-own, Keeps-shared, member, Motions, owns, shares, Speeds, axis, dealt, fits, grouped, grouped-as, is-position,
     members, on-line, quiet, resting, there, together, zero
-from Rattle.joint_modes.crate.proofs.Lists use crowd-in, crowd-out, dealt-in, dealt-out, members-in, members-out
-from Rattle.joint_modes.crate.proofs.Speed use Stored, Stored-all, apart, fastest-held, is-zero, part, small-all, split, zero-float
+from Rattle.joint_modes.specs.Lemmas.Lists use crowd-in, crowd-out, dealt-in, dealt-out, members-in, members-out
+from Rattle.joint_modes.specs.Lemmas.Speed use Stored, Stored-all, apart, fastest-held, is-zero, part, small-all, split, zero-float
 from Rattle.joint_modes.types use joints-Joint, joints-Mode, joints-Plan, motion-Motion, Own, Shared, Time, IfNecessary, Line, Independent, Off
 from native.Rat use total, ≤_antisymm
 from reals.Rational.Rat use ℚ, leb, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -191,7 +191,7 @@ after m t t0 past =
     ap (λ b. cond b (S.begun m t) (S.going m t)) (leb_no t 𝟘 t0)
     ∙ ap (λ b. cond b held moving) (leb_yes (value m.t) t past)
 
-shared-keeps : (i : input-Input) (m : sample-Shared) → Kept i m → Keeps-shared i m
+pub shared-keeps : (i : input-Input) (m : sample-Shared) → Kept i m → Keeps-shared i m
 shared-keeps i m (h, smooth) =
     (h.0, pulled, (λ at. let s = h.1 (positioned at) in (sped-on s, s.1, s.2, (dr.3 (positioned at)).0, (dr.3 (positioned at)).1)), dr.0, dr.1, smooth)
   where
@@ -253,7 +253,7 @@ in-moving j m in-it h = at j.mode in-it
     at Line h = own
     at IfNecessary h = own
 
-moving-keep : (js : List joints-Joint) (own : List motion-Motion) (gs : List sample-Shared)
+pub moving-keep : (js : List joints-Joint) (own : List motion-Motion) (gs : List sample-Shared)
     → Stored-all js → Alones js own → All-kept (crowd js) gs → All-keep js (dealt js own (shares gs))
 moving-keep [] own gs st h k = tt
 moving-keep (j ∷ js) [] gs st h k = absurd h.lower
@@ -277,3 +277,21 @@ motions-keep js pace p fits (inr (own, h, _, inl (_, (line, t, (moved, (qs, ps, 
     subst (λ xs. All-keep js xs) (sym is) (dealt-keep js line own moved ps D fits t h rows)
 motions-keep js pace p fits (inr (own, h, _, inr (_, (g, arranged, _, is)))) =
     subst (λ xs. All-keep js xs) (sym is) (moving-keep js own g.motions fits h (arranged-kept (crowd js) pace g (small-all js fits) arranged))
+
+-- What a motion keeps for its request reads nothing of the current state.
+anywhere : (i : input-Input) (s : input-State) (tr : sample-Trajectory) → Always i tr
+    → Always (record { control = i.control; current = s; target = i.target; limits = i.limits; }) tr
+anywhere i s tr h =
+    (h.0, h.1, h.2, h.3,
+     (λ t τ start done at. let e = h.4 t τ start done at in (e.0, e.1, moved i.control τ (exact tr t).2 e.2)),
+     h.5, h.6, h.7)
+  where
+    moved : (c : input-Control) (τ q : ℚ) → Moved-on c i tr τ q
+        → Moved-on c (record { control = i.control; current = s; target = i.target; limits = i.limits; }) tr τ q
+    moved Position τ q e = e
+    moved Velocity τ q e = tt
+
+pub motion-on : (i : input-Input) (s : input-State) (m : motion-Motion) → Keeps-motion i m
+    → Keeps-motion (record { control = i.control; current = s; target = i.target; limits = i.limits; }) m
+motion-on i s (Own tr) k = (anywhere i s tr k.0, k.1)
+motion-on i s (Shared m) k = k

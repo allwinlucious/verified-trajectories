@@ -1,0 +1,231 @@
+-- Numbers of binary64 found by a search: how near they are, and that they keep to a limit.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use ℕ, None, Some, ◌%◌, ◌+◌, ◌≤◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.motion.specs use value, Finite, Limit, Within, Size, Under, infinity, mag
+from Rattle.motion.specs.Lemmas.Limits use cancel, limit-pos, limit-low, limit-finite
+from Rattle.motion.specs.Lemmas.Words use close, either, high, mag-neg, mag-of, mag-pos, mono, negated, nonneg, strict, tiny-pos, zero-word
+from Rattle.outside.specs use Squared, Root, Usable, Shed, Soonest, Floor, spare, reach, room, excess
+from Rattle.recovery.specs use Inputs, Lower, Wide
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RR
+from RattleFloats.Proofs.Real use rat-mul, rat-sub
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Support.Numbers use pow_pos
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌-◌ as ◌-ᵣ◌, ◌*◌ as ◌*ᵣ◌, ◌≤◌ as ◌≤ᵣ◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+pub weak : {x y : ℚ} → x ≺ y → x ≼ y
+weak {x} {y} h = total y x h
+
+-- Equations through a product and a difference.
+pub times-is : {r x y a b : ℚ} → r ≡ x ⊠ y → x ≡ a → y ≡ b → r ≡ a ⊠ b
+times-is e h k = e ∙ (λ n. h n ⊠ k n)
+
+pub minus-is : {r x y a b : ℚ} → r ≡ x ⊟ y → x ≡ a → y ≡ b → r ≡ a ⊟ b
+minus-is e h k = e ∙ (λ n. h n ⊟ k n)
+
+abbrev low : ℚ
+low = 4722366482869645 // 4722366482869645213696
+
+pub least-word : value 4517329193108106637 ≡ low
+least-word = refl
+
+pub room-least : (a v j : ℕ) → Limit v → Limit j → Squared 4517329193108106637 (reach v j)
+room-least a v j hv hj =
+    subst (λ x. x ⊠ x ≼ reach v j) (sym least-word)
+      (lin (hv.0 & hj.0 & hv.0 ✕ hj.0) (reify atom) unfold follows in tt)
+
+pub root-room : (a v j : ℕ) → Limit a → Limit v → Limit j → reach v j ≺ value a ⊠ value a → 4517329193108106637 < a
+root-room a v j ha hv hj past = elim (either a 4517329193108106637) [
+    | inl le ↦
+      let small : value a ≼ low = subst (λ x. value a ≼ x) least-word (mono a 4517329193108106637 le omega) in
+      let pos = weak (limit-pos a ha) in
+      absurd (past (lin (hv.0 & hj.0 & hv.0 ✕ hj.0 & small ✕ pos & small ✕ ha.0 & small & ha.0) (reify atom) unfold follows in tt))
+    | inr lt ↦ lt
+  ]
+
+pub usable-root : (a v j r : ℕ) → Limit a → reach v j ≺ value a ⊠ value a → Root (reach v j) 4517329193108106637 a r
+    → Usable a v j r
+usable-root a v j r ha over h =
+    let down = limit-low a ha in
+    let below-a : r < a = h.1 in
+    ( ( subst (λ x. x ≼ value r) least-word (mono 4517329193108106637 r h.0 omega)
+      , λ back. ha.1 (lin (back & mono r a omega down) (reify atom) unfold follows in tt) )
+    , h.2
+    , inr (below-a, elim h.3 [
+        | inl e ↦ subst (λ n. reach v j ≺ value n ⊠ value n) (sym e) over
+        | inr past ↦ past
+      ]) )
+
+pub zero-fits : (y m : ℚ) → Q0 ≼ m → value 0 ⊠ y ≼ m
+zero-fits y m h = subst (λ z. z ⊠ y ≼ m) (sym zero-word) (lin h (reify atom) unfold follows in tt)
+
+-- The last word below ∞ is far past every limit.
+pub last-word : (l r : ℕ) (y m : ℚ) → Limit l → Q0 ≼ y → r + 1 ≡ infinity → m ≼ value l ⊠ y → m ≼ value r ⊠ y
+last-word l r y m hl pos e h =
+    let fin = limit-finite l hl in
+    let small = limit-low l hl in
+    let up : value l ≼ value r = mono l r omega omega in
+    lin (h & up ✕ pos) (reify atom) unfold follows in tt
+
+pub shed-some : (x l r d : ℕ) → Limit l → Limit r → Q0 ≼ excess x l → excess x l ≼ (7000 // (2 ^ 0)) ⊠ value r
+    → Under (excess x l) (value r) 0 infinity d → Shed x l r (Some d)
+shed-some x l r d hl hr pos short h =
+    let rate = weak (limit-pos r hr) in
+    ( short
+    , h.1
+    , h.2
+    , elim h.3 [
+        | inl e ↦
+          let big : (7001 // 1) ≼ value (d + 1) = subst (λ n. (7001 // 1) ≼ value n) (sym e) inf-big in
+          λ back. limit-pos r hr (lin (back & short & big ✕ rate) (reify atom) unfold follows in tt)
+        | inr past ↦ past
+      ] )
+  where
+    inf-big : (7001 // 1) ≼ value infinity
+    inf-big = mono-from
+      where
+        seven : value 4664419695607152640 ≡ 7001 // 1
+        seven =
+          let small : 4664419695607152640 < 2 ^ 63 = omega in
+          mag-of 4664419695607152640 small ∙ //_same _ _ _ _ (pow_pos 40) (pow_pos 0) omega
+        mono-from : (7001 // 1) ≼ value infinity
+        mono-from = subst (λ z. z ≼ value infinity) seven (mono 4664419695607152640 infinity omega omega)
+
+pub soonest : (x l r : ℕ) → Soonest x l r
+soonest x l r f t start rate down =
+    let e : rat (excess x l) ≡ rat (value (x % 9223372036854775808)) -ᵣ rat (value l) = rat-sub _ _ in
+    RR.lin (RR.of_≡ e RR.& RR.of_≡ start RR.& rate RR.& down) (reify RR.atom) unfold RR.follows in tt
+
+pub floor-up : (q y : ℚ) (l r : ℕ) → Limit l → Q0 ≺ y → Q0 ≼ q → Size q (value l ⊠ y) → Under q y 0 infinity r → Floor q y l r
+floor-up q y l r hl pos sign inside h =
+    let y0 = weak pos in
+    let small = limit-low l hl in
+    let some : Q0 ≼ value r = nonneg r omega in
+    let wide = limit-pos l hl in
+    let up : value r ≼ value l = cancel (value r) (value l) y pos (lin (h.2 & inside.1) (reify atom) unfold follows in tt) in
+    let e : mag (value r) ≡ value r = mag-pos (value r) some in
+    ( (lin (some & weak wide) (reify atom) unfold follows in tt, up, omega only (h.1), limit-finite l hl)
+    , h.2
+    , subst (λ m. q ≼ (value r ⊞ (m ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074)))) ⊠ y) (sym e)
+        (elim h.3 [
+          | inl last ↦
+            let near = last-word l r y q hl y0 last inside.1 in
+            lin (near & some ✕ y0 & y0 ✕ tiny0) (reify atom) unfold follows in tt
+          | inr past ↦
+            let c = close r omega in
+            lin (weak past & c ✕ y0) (reify atom) unfold follows in tt
+        ]) )
+  where
+    tiny0 : Q0 ≼ 1 // (2 ^ 1074)
+    tiny0 = weak tiny-pos
+
+pub floor-down : (q y m : ℚ) (l r s : ℕ) → Limit l → Q0 ≺ y → m ≡ qneg q → Q0 ≼ m → Size q (value l ⊠ y) → Under m y 0 infinity r
+    → ((m ≼ value r ⊠ y) × (s ≡ r)) ⊎ ((value r ⊠ y ≺ m) × (s ≡ r + 1)) → Floor q y l (s + 2 ^ 63)
+floor-down q y m l r s hl pos is sign inside h way =
+    let y0 = weak pos in
+    let small = limit-low l hl in
+    let fin = limit-finite l hl in
+    let some : Q0 ≼ value r = nonneg r omega in
+    let bound : m ≼ value l ⊠ y = subst (λ z. z ≼ value l ⊠ y) (sym is) (lin inside.0 (reify atom) unfold follows in tt) in
+    let found : (s < infinity) × (value s ≼ value l) × (m ≼ value s ⊠ y)
+                × ((value s ⊟ (value s ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074)))) ⊠ y ≼ m) =
+      elim way [
+        | inl w ↦ subst (λ n. (n < infinity) × (value n ≼ value l) × (m ≼ value n ⊠ y)
+              × ((value n ⊟ (value n ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074)))) ⊠ y ≼ m)) (sym w.1)
+            ( h.1
+            , cancel (value r) (value l) y pos (lin (h.2 & bound) (reify atom) unfold follows in tt)
+            , w.0
+            , lin (h.2 & some ✕ y0 & y0 ✕ tiny0) (reify atom) unfold follows in tt )
+        | inr w ↦
+          let less : r < l = elim (either l r) [
+              | inl le ↦
+                let up = mono l r le omega in
+                absurd (w.0 (lin (bound & up ✕ y0) (reify atom) unfold follows in tt))
+              | inr lt ↦ lt
+            ] in
+          let c = close r omega in
+          let step = mono r (r + 1) omega omega in
+          subst (λ n. (n < infinity) × (value n ≼ value l) × (m ≼ value n ⊠ y)
+              × ((value n ⊟ (value n ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074)))) ⊠ y ≼ m)) (sym w.1)
+            ( omega
+            , mono (r + 1) l omega small
+            , elim h.3 [ inl last ↦ absurd (omega only (last, less, fin, small)) | inr past ↦ weak past ]
+            , lin (weak w.0 & c ✕ y0 & step ✕ y0) (reify atom) unfold follows in tt )
+      ] in
+    let there : Q0 ≼ value s = nonneg s omega in
+    let turned : value (s + 2 ^ 63) ≡ qneg (value s) = negated s omega in
+    let size : mag (value (s + 2 ^ 63)) ≡ value s = mag-neg (value (s + 2 ^ 63)) (value s) turned there in
+    let back : q ≡ qneg m = subst (λ z. q ≡ qneg z) (sym is) (ring (reify atom) (unfold alike in tt)) in
+    let fits-in : (qneg (value l) ≼ value (s + 2 ^ 63)) × (value (s + 2 ^ 63) ≼ value l) =
+      subst (λ v. (qneg (value l) ≼ v) × (v ≼ value l)) (sym turned)
+        (lin found.1 (reify atom) unfold follows in tt, lin (found.1 & there) (reify atom) unfold follows in tt) in
+    ( (fits-in.0, fits-in.1, omega only (found.0), fin)
+    , subst₂ (λ v z. v ⊠ y ≼ z) (sym turned) (sym back) (lin found.2 (reify atom) unfold follows in tt)
+    , subst₂ (λ v z. z ≼ (v ⊞ (mag (value (s + 2 ^ 63)) ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074)))) ⊠ y) (sym turned) (sym back)
+        (subst (λ g. qneg m ≼ (qneg (value s) ⊞ (g ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074)))) ⊠ y) (sym size)
+          (lin found.3 (reify atom) unfold follows in tt)) )
+  where
+    tiny0 : Q0 ≼ 1 // (2 ^ 1074)
+    tiny0 = weak tiny-pos
+
+-- What the crate recovery asks of the limits ±v and ±acc.
+pub mirror : (l : ℕ) → Limit l → value (l + 9223372036854775808) ≡ qneg (value l)
+mirror l h = let small = limit-low l h in negated l omega
+
+pub both-valid : (v0 a0 v acc j : ℕ) → Finite v0 → Finite a0 → Limit v → Limit acc → Limit j
+    → Inputs v0 a0 (v + 9223372036854775808) v (acc + 9223372036854775808) acc j
+both-valid v0 a0 v acc j fv fa hv ha hj = (fv, fa, lower v hv, hv, lower acc ha, ha, hj)
+  where
+    lower : (l : ℕ) → Limit l → Lower (l + 9223372036854775808)
+    lower l h =
+        let e : value l ≡ qneg (value (l + 9223372036854775808)) =
+          subst (λ z. value l ≡ qneg z) (sym (mirror l h)) (ring (reify atom) (unfold alike in tt)) in
+        subst (λ z. (low ≼ z) × (z ≺ 1000000000 // 1)) e h
+
+pub both-wide : (v acc j : ℕ) → Limit v → Limit acc → Squared acc (reach v j)
+    → Wide (v + 9223372036854775808) v (acc + 9223372036854775808) acc j
+both-wide v acc j hv ha h =
+    subst₂ (λ x y. (value acc ⊠ value acc ≼ (value j ⊞ value j) ⊠ (value v ⊟ x)) × (y ⊠ y ≼ (value j ⊞ value j) ⊠ (value v ⊟ x)))
+      (sym (mirror v hv)) (sym (mirror acc ha))
+      (lin h (reify atom) unfold follows in tt, lin h (reify atom) unfold follows in tt)
+
+pub square-pos : (w : ℕ) → Q0 ≼ value w ⊠ value w
+square-pos w = elim (either (2 ^ 63) w) [
+    | inl up ↦ let h = high w up in lin (h ✕ h) (reify atom) unfold follows in tt
+    | inr down ↦ let h = nonneg w down in lin (h ✕ h) (reify atom) unfold follows in tt
+  ]
+
+pub two-pos : (j : ℕ) → Limit j → Q0 ≺ (2 // (2 ^ 0)) ⊠ value j
+two-pos j h back = limit-pos j h (lin back (reify atom) unfold follows in tt)
+
+pub room-inside : (a l j : ℕ) → Limit l → Limit j → Squared a (reach l j)
+    → Size (room a l j) (value l ⊠ ((2 // (2 ^ 0)) ⊠ value j))
+room-inside a l j hl hj h =
+    let sq = square-pos a in
+    (lin (h & sq) (reify atom) unfold follows in tt, lin sq (reify atom) unfold follows in tt)
+
+-- The word with the other sign.
+pub turned-word : (f l : ℕ) → Limit l → Within f l → f < 2 ^ 63 → (value (f + 2 ^ 63) ≡ qneg (value f)) × Within (f + 2 ^ 63) l
+turned-word f l hl h low63 =
+    let e : value (f + 2 ^ 63) ≡ qneg (value f) = negated f low63 in
+    let two : (qneg (value l) ≼ value (f + 2 ^ 63)) × (value (f + 2 ^ 63) ≼ value l) =
+      subst (λ v. (qneg (value l) ≼ v) × (v ≼ value l)) (sym e)
+        (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt) in
+    let fin = h.2 in
+    (e, (two.0, two.1, omega only (fin, low63), h.3))
+
+pub turned-back : (f g l : ℕ) → Limit l → Within f l → f ≡ g + 2 ^ 63 → g < 2 ^ 63 → (value g ≡ qneg (value f)) × Within g l
+turned-back f g l hl h is low63 =
+    let e : value f ≡ qneg (value g) = ap value is ∙ negated g low63 in
+    let e' : value g ≡ qneg (value f) = subst (λ z. value g ≡ qneg z) (sym e) (ring (reify atom) (unfold alike in tt)) in
+    let two : (qneg (value l) ≼ value g) × (value g ≼ value l) =
+      subst (λ v. (qneg (value l) ≼ v) × (v ≼ value l)) (sym e')
+        (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt) in
+    let fin = h.2 in
+    (e', (two.0, two.1, omega only (fin, is, low63), h.3))

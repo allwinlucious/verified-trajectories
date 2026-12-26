@@ -121,11 +121,11 @@ class CInterface(unittest.TestCase):
                 self.assertEqual(model.check_case(self.library, case, rng, 10)[:2], (status, row))
 
     def test_a_speed_just_past_the_tolerance(self):
-        """v0 is over (1 + 1e-12) v_max, which the spec refuses, although the settled speed is within it and rounds up to
+        """v0 is over (1 + 1e-12) v_max, so the joint recovers first, although the settled speed is within it and rounds up to
         v0 itself."""
         case = ("position", 0., 1.000000000001, -2e-8, 5., 0., 0., 1., 1., 1.)
         self.assertEqual(model.problem(case)[0], "ErrorInvalidInput")
-        self.assertEqual(self.library.plan(case)[0], 1)
+        self.assertEqual(model.check_case(self.library, case, random.Random(1))[0], model.RECOVERED)
 
     def test_null_pointers(self):
         lib, raw, state, seconds = self.library.lib, self.answer(), motion._State(1, 2, 3), ctypes.c_double(4)
@@ -243,7 +243,9 @@ class CInterface(unittest.TestCase):
             request = motion._Input.from_buffer_copy(rng.randbytes(80))
             if rng.random() < .9:
                 request.control = rng.randrange(2)
-            raw = motion._Trajectory.from_buffer_copy(rng.randbytes(112))
+            raw = motion._Trajectory.from_buffer_copy(rng.randbytes(168))
+            if rng.random() < .5:
+                raw.lead = 0
             if rng.random() < .9:
                 raw.row, raw.flip = rng.randrange(8), rng.randrange(3)
                 raw.words[6] %= 2**63
@@ -280,17 +282,17 @@ class CInterface(unittest.TestCase):
             control, p0, v0, a0, pf, vf, af, v, a, j = case
             request = motion._Input(int(control == "velocity"), motion._State(p0, v0, a0), motion._State(pf, vf, af),
                                     motion._Limits(v, a, j))
-            for at in range(0, 112, 8):
-                memory = (ctypes.c_double * 40)()
+            for at in range(0, 168, 8):
+                memory = (ctypes.c_double * 48)()
                 ctypes.memmove(ctypes.byref(memory, 48), ctypes.byref(request), 80)
                 out = motion._Trajectory.from_buffer(memory, at)
                 self.assertEqual(lib.motion_plan(motion._Input.from_buffer(memory, 48), out), 0)
                 self.assertEqual(bytes(out), bytes(raw))
-                ctypes.memmove(memory, ctypes.byref(raw), 112)
+                ctypes.memmove(memory, ctypes.byref(raw), 168)
                 out = motion._State.from_buffer(memory, at)
                 self.assertEqual(lib.motion_sample(motion._Trajectory.from_buffer(memory), .3, out), 0)
                 self.assertEqual((out.p, out.v, out.a), state)
-                ctypes.memmove(memory, ctypes.byref(raw), 112)
+                ctypes.memmove(memory, ctypes.byref(raw), 168)
                 out = ctypes.c_double.from_buffer(memory, at)
                 self.assertEqual(lib.motion_duration(motion._Trajectory.from_buffer(memory), out), 0)
                 self.assertEqual(out.value, seconds)
@@ -322,7 +324,7 @@ class CInterface(unittest.TestCase):
         controller.update([good, braking])
         for refused, place, value in ((lambda: motion.JointController(0.001).update([good, bad]), 1, -1),
                                       (lambda: controller.stop([(1, -1, 10), (1, 2, 10)]), 0, -1),
-                                      (lambda: controller.stop([(1, 2, 10), (1, 1, 10)]), 1, None)):
+                                      (lambda: controller.stop([(1, 2, 10), (1, 2, -1)]), 1, -1)):
             with self.subTest(place=place, value=value), self.assertRaises(motion.InvalidInput) as raised:
                 refused()
             error = raised.exception
@@ -330,6 +332,7 @@ class CInterface(unittest.TestCase):
             self.assertTrue(str(error).startswith(f"joint {place}: {error.reason.text}: "), error)
             if value is not None:
                 self.assertEqual(error.reason.value, value)
+        controller.stop([(1, 2, 10), (1, 1, 10)])  # it accelerates with 1.5 now, and stops all the same
         off = motion.Joint((0, 1, 0), mode="off")
         moving = motion.JointController(0.001).update([off])
         self.assertEqual((moving.finished, moving.joints[0].state.v), (True, 1))  # it counts as finished while it moves
@@ -634,7 +637,7 @@ class Header(unittest.TestCase):
         kinds = {}
         for module in (motion, motion.controller, motion.joints_controller, motion.queries):
             for kind in vars(module).values():
-                if isinstance(kind, type) and issubclass(kind, ctypes.Structure) and kind.__module__ == module.__name__:
+                if isinstance(kind, type) and issubclass(kind, ctypes.Structure) and kind.__module__ == module.__name__ and kind is not motion._Main:
                     name = names.get(f"{kind.__module__}.{kind.__name__}", kind.__name__.strip("_"))
                     kinds["motion" + re.sub("([A-Z])", r"_\1", name).lower()] = kind
         headers = "".join(path.read_text() for path in (ROOT/"include").glob("*.h"))
@@ -875,8 +878,9 @@ class Wrapper(unittest.TestCase):
         slower = motion.replan(followed, 500, .001, state, **{**request, "v_max": .6})
         self.assertIsNot(slower, followed)
         self.assertLessEqual(max(slower.sample(k*.01).v for k in range(200)), .6)
-        with self.assertRaises(motion.InvalidInput):
-            motion.replan(followed, 500, .001, state, **{**request, "v_max": .3})
+        lowered = motion.replan(followed, 500, .001, state, **{**request, "v_max": .3})  # below the speed: it recovers
+        self.assertAlmostEqual(lowered.recovery, .2)
+        self.assertLessEqual(max(lowered.sample(.2 + k*.01).v for k in range(1, 200)), .3)
         moved = motion.replan(plan, 1, .1, **{**self.ok, "target": (2, 0, 0)})
         self.assertEqual(moved.duration, self.plan(target=(2, 0, 0)).duration)
 

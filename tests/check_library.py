@@ -137,14 +137,17 @@ def checks(c, trajectory):
         wrong.append(f"starts at {start}, not at {c['current']}")
     if not math.isinf(j) and start.a != a0:
         wrong.append(f"starts at acceleration {start.a}, not {a0}")
-    scale_v = max(v, abs(v0), abs(vf))
+    # From a start outside the limits they hold from the recovery on. Until then the speed may rise while a0 is taken away.
+    back = trajectory.recovery
+    first = abs(v0) + (a0 * a0 / (2 * j) if back and not math.isinf(j) else 0)
+    scale_v = max(v, first, abs(vf))
     previous, before = start, 0.0
     for k in range(1, SAMPLES + 1):
         t = T * k / SAMPLES
         s = sample(t)
-        if abs(s.a) > a * (1 + 1e-9):
+        if abs(s.a) > (max(a, abs(a0)) if t <= back else a) * (1 + 1e-9):
             wrong.append(f"acceleration {s.a} past {a} at {t}")
-        if control == "position" and abs(s.v) > v * (1 + 1e-9):
+        if control == "position" and abs(s.v) > (max(v, first) if t <= back else v) * (1 + 1e-9):
             wrong.append(f"speed {s.v} past {v} at {t}")
         # Consecutive samples agree with each other.
         step = t - before
@@ -186,7 +189,7 @@ def refusals():
     yield dict(ok, target=(math.nan, 0, 0)), bad
     yield dict(ok, current=(math.inf, 0, 0)), bad
     yield dict(ok, target=(1, 2, 0)), bad
-    yield dict(ok, current=(0, 0, 2)), bad
+    yield dict(ok, current=(0, 1e5, 0)), motion.TrajectoryDuration  # the way back alone takes longer
     yield dict(ok, j_max=math.inf, target=(1, 0, 0.5)), bad
     yield dict(ok, target=(1e6, 0, 0), v_max=1e-3), motion.TrajectoryDuration
 
@@ -211,11 +214,12 @@ def check(oracle_path):
                 failures.append(f"{name}: refused ({type(error).__name__}), but the spec asks for "
                                 f"{expected.__name__ if expected else 'a motion'}")
             continue
-        if expected:
-            failures.append(f"{name}: planned, but the spec asks for {expected.__name__}")
+        outside = trajectory.recovery > 0 and (reason := motion.check(**c)) is not None and reason.rule in (17, 18, 19)
+        if (expected is motion.InvalidInput) != outside or expected is motion.TrajectoryDuration:
+            failures.append(f"{name}: planned, but the spec asks for {expected.__name__ if expected else 'no recovery'}")
         try:
             failures += [f"{name}: {message}" for message in checks(c, trajectory)]
-            ours = trajectory.duration
+            this_time = trajectory.duration
         except ValueError as error:  # motion.Error is one
             failures.append(f"{name}: {type(error).__name__}: {error}")
             continue
@@ -227,10 +231,12 @@ def check(oracle_path):
             failures.append(f"{name}: Ruckig gave no motion to compare with ({result})")
             continue
         slack = 1e-7 * max(1.0, expected)
-        if ours > expected + slack:
+        if outside:  # tests/check_outside.py compares these: the least time back and then the least time need not be the least sum
+            tally[f"{kind}: from outside the limits"] += 1
+        elif this_time > expected + slack:
             tally[f"{kind}: slower than Ruckig"] += 1
-            failures.append(f"{name}: takes {ours}, Ruckig {expected}")
-        elif ours < expected - slack:
+            failures.append(f"{name}: takes {this_time}, Ruckig {expected}")
+        elif this_time < expected - slack:
             tally[f"{kind}: faster than Ruckig"] += 1
     for c, expected in refusals():
         try:

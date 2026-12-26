@@ -1,0 +1,244 @@
+#![dialect(Rattle)]
+
+// `joint_modes` is asked first, so every request that it takes keeps its answer.
+
+use crate::motion::{Motion, leaves};
+use crate::together::together;
+use group_motion::group::Pace;
+use joint_modes::clock::START;
+use joint_modes::joints::{self as within, Error, Fault, Joint, Mode, crowd, free, grouped, motions};
+use joint_modes::motion::Motion as Main;
+use motion::input::{Error as Refusal, Input};
+use outside::parts::{Lead, none};
+use outside::plan::{back, outside};
+
+ghost { from Rattle.joint_modes.specs use passed-on as passed };
+
+/// A motion for each joint in their order, and the number of control cycles of the group for `Pace::Cycles`, otherwise 0.
+#[derive(Drop)]
+pub struct Plan {
+    pub cycles: u64,
+    pub motions: Vec<Motion>,
+}
+
+#[total]
+fn passed_on(e: Refusal) -> Error
+    ensures { result ≡ passed e }
+{
+    match e {
+        Refusal::InvalidInput => Error::InvalidInput,
+        Refusal::TrajectoryDuration => Error::TrajectoryDuration,
+        Refusal::NoMotion => Error::NoMotion,
+        Refusal::Unbounded => Error::Unbounded,
+        Refusal::LimitRange => Error::LimitRange,
+    }
+}
+
+// Whether the joint has to get back within its limits: a joint that is off does not.
+#[total]
+fn strays(joint: &Joint) -> bool
+    ensures { result ≡ true → specs.Strays joint.now }
+    ensures back { result ≡ false → ¬ (specs.Strays joint.now) }
+{
+    if let Mode::Off = joint.mode {
+        return false;
+    }
+    outside(&joint.input)
+}
+
+#[total]
+pub fn some_strays(joints: &[Joint]) -> bool
+    ensures { result ≡ true → specs.Some-strays joints.now }
+    ensures back { result ≡ false → ¬ (specs.Some-strays joints.now) }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        if strays(&joints[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// The joint from the state in which its main part begins, and the way there.
+#[total]
+fn ready<level l>(joint: &Joint) -> Result<(Joint, Lead), Refusal>
+    where l >= 1, logic l
+    ensures { specs.Readied joint.now result }
+{
+    if !strays(joint) {
+        return Ok((*joint, none()));
+    }
+    match back(&joint.input) {
+        Ok((lead, current)) => {
+            let i = joint.input;
+            let input = Input { control: i.control, current, target: i.target, limits: i.limits };
+            Ok((Joint { mode: joint.mode, input }, lead))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[total]
+fn all_ready<level l>(joints: &[Joint]) -> Result<(Vec<Joint>, Vec<Lead>), Fault>
+    where l >= 1, logic l
+    ensures { specs.All-readied joints.now result }
+{
+    let mut from = Vec::with_capacity(joints.len());
+    let mut leads = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    while i < joints.len() {
+        match ready(&joints[i]) {
+            Ok((joint, lead)) => {
+                from.push(joint);
+                leads.push(lead);
+            }
+            Err(e) => return Err(Fault { error: passed_on(e), joint: Some(i) }),
+        }
+        i += 1;
+    }
+    Ok((from, leads))
+}
+
+// Whether a joint of the group begins with a way back.
+#[total]
+fn late(joints: &[Joint], leads: &[Lead]) -> bool
+    requires { length leads.now ≡ length joints.now }
+    ensures { result ≡ specs.late joints.now leads.now }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) && leads[i].kind != 0 {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[total]
+fn joined(mains: &[Main], leads: &[Lead]) -> Vec<Motion>
+    requires { length mains.now ≡ length leads.now }
+    ensures { result ≡ specs.joined mains.now leads.now }
+{
+    let mut out = Vec::with_capacity(mains.len());
+    let mut i = 0;
+    while i < mains.len() {
+        out.push(Motion { main: mains[i], lead: leads[i] });
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn unled(mains: &[Main]) -> Vec<Motion>
+    ensures { result ≡ specs.unled mains.now }
+{
+    let mut out = Vec::with_capacity(mains.len());
+    for main in mains {
+        out.push(Motion { main: *main, lead: none() });
+    }
+    out
+}
+
+// The main parts from the states in which they begin.
+#[total]
+fn onward<level l>(joints: &[Joint], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Main>), Fault>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length joints.now }
+    ensures { specs.Onward joints.now leads.now pace result }
+{
+    if late(joints, leads) && !(free(pace) && crowd(joints).len() == 1) {
+        return together(joints, leads, pace);
+    }
+    match motions(joints, pace) {
+        Ok(plan) => Ok((plan.cycles, plan.motions)),
+        Err(fault) => Err(fault),
+    }
+}
+
+// The first joint that passes its speed limit before the last one has ended.
+#[total]
+pub fn first_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize>
+    requires { length planned.now ≡ length joints.now }
+    ensures { specs.First-leaves joints.now planned.now result }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        let mut n = 0;
+        while n < planned.len() {
+            if leaves(&joints[i], &planned[i], &START, &planned[n], &START, 0.0) {
+                return Some(i);
+            }
+            n += 1;
+        }
+        i += 1;
+    }
+    None
+}
+
+// The ways back, and the main parts from the states in which they end, before a look at the speed limits.
+#[total]
+pub fn gone<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures { specs.Went joints.now pace result }
+    ensures kept { specs.Kept joints.now result }
+{
+    let (from, leads) = match all_ready(joints) {
+        Ok(both) => both,
+        Err(fault) => return Err(fault),
+    };
+    let (cycles, mains) = match onward(&from, &leads, pace) {
+        Ok(both) => both,
+        Err(fault) => return Err(fault),
+    };
+    Ok(Plan { cycles, motions: joined(&mains, &leads) })
+}
+
+// The answer when a joint is outside its limits.
+#[total]
+fn recovered<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures { specs.Recovered joints.now pace result }
+    ensures bounded { specs.Bounded joints.now result }
+    ensures kept { specs.Kept joints.now result }
+{
+    let plan = match gone(joints, pace) {
+        Ok(plan) => plan,
+        Err(fault) => return Err(fault),
+    };
+    match first_leaves(joints, &plan.motions) {
+        None => Ok(plan),
+        Some(i) => Err(Fault { error: Error::SpeedLimit, joint: Some(i) }),
+    }
+}
+
+/// One motion for each joint, in order, all from the same instant on. `pace` is about the joints that arrive together. A joint that
+/// starts outside its limits gets back within them first, in the least time in which it can.
+#[total]
+pub fn plan_joints_at<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    ensures planned { specs.Planned joints.now pace result }
+    ensures bounded { specs.Bounded joints.now result }
+    ensures kept { specs.Kept joints.now result }
+{
+    match within::plan_joints_at(joints, pace) {
+        Ok(plan) => Ok(Plan { cycles: plan.cycles, motions: unled(&plan.motions) }),
+        Err(fault) => if some_strays(joints) { recovered(joints, pace) } else { Err(fault) },
+    }
+}
+
+/// The same, each joint and the group in the least time.
+#[total]
+pub fn plan_joints<level l>(joints: &[Joint]) -> Result<Vec<Motion>, Fault>
+    where l >= 1, logic l
+    ensures planned { specs.Planned-fastest joints.now result }
+    ensures bounded { specs.Bounded-fastest joints.now result }
+    ensures kept { specs.Kept-fastest joints.now result }
+{
+    match plan_joints_at(joints, Pace::Fastest) {
+        Ok(plan) => Ok(plan.motions),
+        Err(fault) => Err(fault),
+    }
+}

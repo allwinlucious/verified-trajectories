@@ -12,7 +12,7 @@ from common import down, up
 from stress_library import INF, MARK, NAN, Q, motion
 
 P, V = "position", "velocity"
-INVALID, LATE = "ErrorInvalidInput", "ErrorTrajectoryDuration"
+INVALID, LATE, RECOVERED = "ErrorInvalidInput", "ErrorTrajectoryDuration", "recovered"
 
 # One answered case or more for each row: (case, row, flip, words).
 RECORDED = [
@@ -86,17 +86,17 @@ RULES = [
     ((V, 0., 0., 0., 0., 9., 5e-324, 1., 1., INF), INVALID, None),
     ((P, 0., 0., 0., 9., .5, -1., 1., 1., 1.), "ok", "position_jerk_general"),
     ((P, 0., 0., 0., 9., up(.5), -1., 1., 1., 1.), INVALID, None),
-    # The state may be past a limit by 1e-12 of it, that amount included, and raises the limit.
+    # The state may be past a limit by 1e-12 of it, that amount included, and raises the limit. Past that it recovers first.
     ((P, 0., (10**12 + 1)*B, 0., 2e6, 0., 0., 10**12*B, 1e6, INF), "ok", "position_state"),
-    ((P, 0., up((10**12 + 1)*B), 0., 2e6, 0., 0., 10**12*B, 1e6, INF), INVALID, None),
+    ((P, 0., up((10**12 + 1)*B), 0., 2e6, 0., 0., 10**12*B, 1e6, INF), RECOVERED, None),
     ((V, 0., 0., -(10**12 + 1)*B, 0., 9., 0., 1., 10**12*B, 1e6), "ok", "velocity_state"),
-    ((V, 0., 0., down(-(10**12 + 1)*B), 0., 9., 0., 1., 10**12*B, 1e6), INVALID, None),
+    ((V, 0., 0., down(-(10**12 + 1)*B), 0., 9., 0., 1., 10**12*B, 1e6), RECOVERED, None),
     ((P, 0., .5 + 2.0**-40, 1., 9., 0., 0., 1., 2., 1.), "ok", "position_jerk_general"),
-    ((P, 0., .5 + 2.0**-39, 1., 9., 0., 0., 1., 2., 1.), INVALID, None),
+    ((P, 0., .5 + 2.0**-39, 1., 9., 0., 0., 1., 2., 1.), RECOVERED, None),
     ((P, 0., 1 + 2.0**-40, 0., 9., .5 + 2.0**-41, -1., 1., 1., 1.), "ok", "position_jerk_general"),
-    # A raised limit has to stay below 1e9.
-    ((P, 0., 1000000000.0005, 0., 9e9, 0., 0., down(1e9), 1e8, 1e8), INVALID, None),
-    ((V, 0., 0., 1e9, 0., 9., 0., 1., down(1e9), 1e8), INVALID, None),
+    # A raised limit has to stay below 1e9, or the state recovers first.
+    ((P, 0., 1000000000.0005, 0., 9e9, 0., 0., down(1e9), 1e8, 1e8), RECOVERED, None),
+    ((V, 0., 0., 1e9, 0., 9., 0., 1., down(1e9), 1e8), RECOVERED, None),
     # 7000 s, that time included.
     ((V, 0., 0., 0., 0., 7000., 0., 1., 1., INF), "ok", "velocity"),
     ((V, 0., 0., 0., 0., up(7000.), 0., 1., 1., INF), LATE, "velocity"),
@@ -262,8 +262,15 @@ class StressLibrary(unittest.TestCase):
             if status == "ok":
                 continue
             with self.subTest(case):
-                right = {INVALID: 1, LATE: 2}[status]
                 blank = MARK, MARK, [MARK]*13
+                if status == RECOVERED:
+                    self.rejects(Recorded(case, *blank, 1), "refused as invalid")
+                    self.rejects(Recorded(case, *blank, 2), "refused for its duration")
+                    library = Recorded(RECORDED[0][0], *answer)
+                    library.case = case
+                    self.rejects(library, "no way back")
+                    continue
+                right = {INVALID: 1, LATE: 2}[status]
                 self.assertEqual(self.check(Recorded(case, *blank, right))[0], status)
                 self.rejects(Recorded(case, *blank, 3 - right), "expected")
                 library = Recorded(RECORDED[0][0], *answer)
@@ -297,7 +304,16 @@ class StressLibrary(unittest.TestCase):
                     states = map(Q, (*case[2:4], *case[5:7]))
                     lo, _ = model.pjgeneral_bounds((Q(case[4]) - Q(case[1]), *states, cap, top, Q(case[9])))
                     error = LATE if lo > 7000 else None
-                self.assertEqual((error or "ok", found), (status, row))
+                self.assertEqual((error or "ok", found), (INVALID if status == RECOVERED else status, row))
+                self.assertEqual(model.starts_outside(case), status == RECOVERED)
+
+    def test_a_start_too_far_outside(self):
+        """The share of what the spec allows, on both sides of 1: about 2^32 for the hold alone, and half of that with the ramp's rounding."""
+        for case, far in (((V, 0., 0., 2.**31, 0., 0., 0., 1., 1., 1e6), False), ((V, 0., 0., 2.**33, 0., 0., 0., 1., 1., 1e7), True),
+                          ((P, 0., 2.**31, 0., 0., 0., 0., 1., 1e8, INF), False), ((P, 0., 2.**33, 0., 0., 0., 0., 1., 1e8, INF), True),
+                          ((P, 0., 2.**30, 0., 0., 0., 0., 1., 1e8, 1e9), False), ((P, 0., 2.**32, 0., 0., 0., 0., 1., 1e8, 1e9), True)):
+            with self.subTest(case):
+                self.assertEqual(model.left_over(case) > 1, far)
 
     def test_causes_of_a_refusal(self):
         for case, why in (

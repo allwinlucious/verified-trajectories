@@ -8,8 +8,11 @@ import motion
 fast = dict(current=(0, 1.9, 2), target=(1, 0, 0), v_max=2, a_max=5, j_max=10)
 reason = motion.check(**fast)
 print(f"rule {reason.rule}: {reason.text}")
+# It is a start outside the limits, so the joint first gets back within them.
+print(f"plan: within the limits again after {motion.plan(**fast).recovery:.3f} s")
+
 try:
-    motion.plan(**fast)
+    motion.plan(current=(0, 0, 0), target=(1, 3, 0), v_max=2, a_max=5, j_max=10)
 except motion.InvalidInput as error:
     print(f"plan: {error}")
 

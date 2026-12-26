@@ -10,12 +10,12 @@ command for each of them. `protective_stop` makes every joint brake whatever the
 - `src/several.rt`: a `Controller` holds for each joint its request, its motion (`Motion`: a trajectory of its own, or one that it shares with a group) and its own clock (`Held`):
   the cycles since the motion began, and once the cycle time has changed the exact time since then ([`clock.rt`](../joint_modes/src/clock.rt)).
 - In each cycle `follows` decides whether anything changed. If not, `follow` takes every motion one cycle on. One cycle of a joint is the same for
-  both kinds of motion: `later`, `sample`, `ended` and `jerk` of `joint_modes::clock`, all at the exact time, and `stamp` of [`controller`](../controller/NOTES.md) for the time in the answer, rounded to nearest.
+  both kinds of motion: `sample`, `ended` and `jerk` of `outside_joints::clock`, all at the exact time that `later` of `joint_modes::clock` gives, on a way back too, and `stamp` of [`controller`](../controller/NOTES.md) for the time in the answer, rounded to nearest.
 - `set_cycle` writes the time on each clock exactly, without the cycle time that led to it, and changes the cycle time. No motion is planned.
-- If something changed, `calculate` first gives the joints with the mode `all_if_moving` the mode that it stands for now (`settle`), then asks `plan_joints_each` ([`joint_modes`](../joint_modes/NOTES.md)) for the joints that do not keep their motion,
+- If something changed, `calculate` first gives the joints with the mode `all_if_moving` the mode that it stands for now (`settle`), then asks `plan_joints_each` (`outside_joints`: [`joint_modes`](../joint_modes/NOTES.md), and ways back for joints outside their limits) for the joints that do not keep their motion,
   with the timing of the request: the group as `plan_joints` does, and each joint that waits for no other as a group of one if there is a timing. It puts the answers between the motions that are kept (`weave`), and compares the speed of every joint with its limit until each other
   one ends (`first_leaves`), exactly, from the length and the rate of each motion (`span`, `rate`).
-- `protective_stop` asks `stop` of [`motion`](../motion/) for each joint by itself.
+- `protective_stop` asks `stop` of `outside` for each joint by itself: that of [`motion`](../motion/), after a way back if the acceleration is past the limit.
 - The interfaces are [`rattle/ffi/src/joints_online.rt`](../ffi/src/joints_online.rt) (C,
   [`include/motion_joints_controller.h`](../../include/motion_joints_controller.h)) and
   [`python/motion/joints_controller.py`](../../python/motion/joints_controller.py).
@@ -82,6 +82,7 @@ and the Python wrapper, which are written by hand and tested.
 
 ## Not there
 
+- A way back for several joints on a line: `Line`.
 - A motion on from a line that the joints have left, as after a release during a stop: that is the error `Line`.
 - A proved bound on the size of the exact numbers in a cycle of a motion shared with a group.
 - A joint that keeps its motion gets no faster one when its limits stay and others change. A change of its own request always plans.
@@ -112,7 +113,7 @@ and one independent joint; 60 calls that plan all, 60 stops, 6,000 of each other
 | 32 | moving (before) | 6,144, 13,839 | 84, 165 | 87, 162 | 7.6, 18 |
 
 These are measurements of a few motions, not a bound. **A new target for a group in motion costs far more than one from rest**: the search asks the general solver for every joint at several
-durations. Every call copies the caller's 14.1 kB twice.
+durations. Every call copies the caller's 15.9 kB twice.
 
 **Planning a group in motion** was measured again on the same PC with a load of 3 to 7 from other work. *Before* has the
 [limits raised against a detour](../../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding), which cost a second solve where a start and a target are in motion, but not yet the faster search: *now* enclosures are

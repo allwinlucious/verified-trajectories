@@ -6,16 +6,21 @@ from RattleGenerated.Prelude use
 from Rattle.controller.types use
     control-Controller, control-Mode, control-Output, Idle, Following, Stopping, Released
 from Rattle.controller.specs use
-    Asked, Followed, Paced, Recycled, Stepped, Stopped, Updated, UpdatedAs, ahead, alike, follows, follows-at, onward, reached, recycled, released,
+    Ahead, Asked, Commanded, Followed, Paced, Recycled, Stepped, Stopped, Updated, UpdatedAs, alike, follows, follows-at, onward, recycled, released,
     replanned, same, stopping
 from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_modes.specs.Clock use StateAt, on, snap
 from Rattle.joint_modes.specs.Jerk use JerkAt
-from Rattle.joint_modes.specs.Lemmas.Instants use readable
-from Rattle.joint_modes.specs.Lemmas.Jerks use jerk-one
-from Rattle.joint_modes.specs.Clock use EndedAt, StateAt, UnderwayAt, instant, on, snap
 from Rattle.joint_modes.specs.Timing use Timely, pace-of
-from Rattle.joint_modes.types use clock-Clock, motion-Motion, Own, Shared, timing-Timing
-from Rattle.motion.specs use ticks-of, value
+from Rattle.joint_modes.types use clock-Clock, motion-Motion as Main, Own, Shared, timing-Timing
+from Rattle.motion.specs use served, ticks-of, value
+from Rattle.outside.specs use Out, Reached, Recovered, begins, none
+from Rattle.outside.types use parts-Motion
+from Rattle.outside_joints.specs use EndedOn, StateOn, UnderwayOn
+from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Moved, Slid
+from Rattle.outside_joints.specs.Lemmas.Instants use instant-one
+from Rattle.outside_joints.specs.Lemmas.Jerks use one-jerk
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Ieee use binary64
 from RattleFloats.Proofs.Rounding use fl_mono
@@ -23,9 +28,8 @@ from RattleFloats.Rounds use round_rat
 from RattleFloats.Solve.Rat use atom, follows as follows-from, lin, ◌&◌
 from RattleFloats.Value use val
 from native.Rat use total
-from reals.Rational.Rat use leb, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
-from Rattle.motion.specs.Raise use Planned
-from Rattle.motion.specs.Stop use Exactly, Halts, Inside, Limited, Stops
+from reals.Rational.Rat use ℚ, leb, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
+from Rattle.motion.specs.Stop use Exactly, Halts, halt, Inside, Limited, Stops
 from Rattle.brake.specs use Long
 from Rattle.motion.types use
     input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
@@ -57,15 +61,16 @@ ok-err : (out : control-Output) (e : input-Error) → Ok out ≡ Err e → ⊥
 ok-err out e p = subst is-ok p tt
 
 -- While the input and the timing are those held, the motion goes on: nothing is planned, and the time on it is one cycle time later. So a
--- minimum duration is not counted down, and no cycle is lost.
+-- minimum duration is not counted down, no cycle is lost, and a way back is not begun again.
 pub no-replan : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → follows old i w ≡ true
     → Updated old i w new (Ok out)
     → (out.new_calculation ≡ false) × (new.motion ≡ old.motion) × (new.timing ≡ old.timing)
-      × (reached new ≡ ahead old) × (on new.clock old.cycle ≡ on old.clock old.cycle ⊞ value (to_bits old.cycle))
-      × StateAt old.motion (ahead old) (Ok out.state)
+      × ((t : ℚ) × Ahead old t × Commanded new t × StateOn old.motion t (Ok out.state))
+      × (on new.clock old.cycle ≡ on old.clock old.cycle ⊞ value (to_bits old.cycle))
 no-replan old new i w out is h =
     let step = (subst (λ b. UpdatedAs b old i w new (Ok out)) is h).lower in
-    (step.5, ap (λ c. c.motion) step.7, ap (λ c. c.timing) step.7, ap reached step.7, step.8, step.2)
+    let (t, at, says) = step.2 in
+    (step.3, ap (λ c. c.motion) step.5, ap (λ c. c.timing) step.5, (t, at, subst (λ c. Commanded c t) (sym step.5) at, says.0), step.6)
 
 -- What a call that plans has done: the timing is one, a motion for this very input and this very timing is followed from its first cycle on.
 planned-step : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → follows old i w ≡ false
@@ -84,11 +89,12 @@ pub no-stale : (old new : control-Controller) (i : input-Input) (w : timing-Timi
     → Updated old i w new (Ok out)
     → (out.new_calculation ≡ true) × (new.clock ≡ record { count = 1; passed = 0; }) × (new.timing ≡ w)
       × ((m : motion-Motion) × Asked i (pace-of w old.cycle) (Ok m) × (new.motion ≡ m)
-         × StateAt m (instant w.whole m (record { count = 1; passed = 0; }) old.cycle) (Ok out.state))
+         × ((t : ℚ) × Instant w.whole m (record { count = 1; passed = 0; }) old.cycle t × StateOn m t (Ok out.state)))
 no-stale old new i w out is h =
     let s = planned-step old new i w out is h in
     let step = s.1.2 in
-    (step.5, ap (λ c. c.clock) step.7, ap (λ c. c.timing) step.7, (s.1.0, s.1.1, ap (λ c. c.motion) step.7, step.2))
+    let (t, at, says) = step.2 in
+    (step.3, ap (λ c. c.clock) step.5, ap (λ c. c.timing) step.5, (s.1.0, s.1.1, ap (λ c. c.motion) step.5, (t, at, says.0)))
 
 -- Another timing is a changed request, unless the axis is stopping: a changed minimum does not go unnoticed.
 pub no-deaf-timing : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → old.mode ≢ Stopping
@@ -119,38 +125,66 @@ step-of old new i w out h = at (follows old i w) refl
     at true is = (old, false, (subst (λ b. UpdatedAs b old i w new (Ok out)) is h).lower)
     at false is = let s = planned-step old new i w out is h in (replanned old i w s.1.0, true, s.1.2)
 
+-- The instant commanded is the one that the answer speaks of.
+said : (base new : control-Controller) (fresh : Bool) (out : control-Output) → Followed base fresh (Ok (out, new)) → (t : ℚ) → Commanded new t
+    → StateOn new.motion t (Ok out.state) × (out.finished ≡ true → EndedOn new.motion t) × (out.finished ≡ false → UnderwayOn new.motion t)
+      × JerkOn new.motion t out.jerk
+said base new fresh out s t at =
+    let (u, there, says) = s.2 in
+    let now : Commanded new u = subst (λ c. Commanded c u) (sym s.5) there in
+    subst (λ x. StateOn new.motion x (Ok out.state) × (out.finished ≡ true → EndedOn new.motion x) × (out.finished ≡ false → UnderwayOn new.motion x)
+            × JerkOn new.motion x out.jerk)
+        (instant-one new.timing.whole new.motion new.clock new.cycle u t now at)
+        (subst (λ m. StateOn m u (Ok out.state) × (out.finished ≡ true → EndedOn m u) × (out.finished ≡ false → UnderwayOn m u) × JerkOn m u out.jerk)
+            (sym (ap (λ c. c.motion) s.5)) says)
+
 pub no-early-end : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → Updated old i w new (Ok out)
-    → UnderwayAt new.motion (reached new) → out.finished ≢ true
-no-early-end old new i w out h under done =
-    let s = step-of old new i w out h in
-    let over : EndedAt new.motion (reached new) = subst (λ c. EndedAt c.motion (reached c)) (sym s.2.7) (s.2.3 done) in
-    under over
+    → (t : ℚ) → Commanded new t → UnderwayOn new.motion t → out.finished ≢ true
+no-early-end old new i w out h t at under done =
+    let s = step-of old new i w out h in under ((said s.0 new s.1 out s.2 t at).1 done)
 
 pub no-late-end : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) → Updated old i w new (Ok out)
-    → EndedAt new.motion (reached new) → out.finished ≢ false
-no-late-end old new i w out h over going =
-    let s = step-of old new i w out h in
-    let under : UnderwayAt new.motion (reached new) = subst (λ c. UnderwayAt c.motion (reached c)) (sym s.2.7) (s.2.4 going) in
-    under over
+    → (t : ℚ) → Commanded new t → EndedOn new.motion t → out.finished ≢ false
+no-late-end old new i w out h t at over going =
+    let s = step-of old new i w out h in (said s.0 new s.1 out s.2 t at).2 going over
 
 -- ---- The last cycle.
 
 -- With whole cycles, an instant past the number before the end counts as the end: n δ may lie a rounding step before it.
-pub last-is-the-end : (c : control-Controller) (m : sample-Shared) → c.motion ≡ Shared m → c.timing.whole ≡ true
-    → leb (on c.clock c.cycle) (value (m.t - 1)) ≡ false → leb (on c.clock c.cycle) (value m.t) ≡ true → reached c ≡ value m.t
-last-is-the-end c m is whole past before =
+pub last-is-the-end : (c : control-Controller) (m : sample-Shared) (s : ℚ) → c.motion.lead.kind ≡ 0 → c.motion.main ≡ Shared m → c.timing.whole ≡ true
+    → leb (on c.clock c.cycle) (value (m.t - 1)) ≡ false → leb (on c.clock c.cycle) (value m.t) ≡ true → Commanded c s → s ≡ value m.t
+last-is-the-end c m s within is whole past before (inr (some, _)) = absurd (some within)
+last-is-the-end c m s within is whole past before (inl (_, at)) =
     let t = on c.clock c.cycle in
-    ap₂ (λ w x. snap w x t) whole is
+    at ∙ ap₂ (λ w x. snap w x t) whole is
     ∙ ap (λ b. cond (not b && leb t (value m.t)) (value m.t) t) past
     ∙ ap (λ b. cond b (value m.t) t) before
 
--- Without them no instant is moved.
-pub no-moved-instant : (c : control-Controller) → c.timing.whole ≡ false → reached c ≡ on c.clock c.cycle
-no-moved-instant c whole = ap (λ w. snap w c.motion (on c.clock c.cycle)) whole ∙ stays c.motion
+-- The same after a way back: the end is that of the whole, not of the main part alone.
+pub last-after-a-way-back : (c : control-Controller) (m : sample-Shared) (s : ℚ) → c.motion.lead.kind ≢ 0 → c.motion.main ≡ Shared m
+    → c.timing.whole ≡ true → Slid m (begins c.motion.lead) (on c.clock c.cycle) → Commanded c s → s ≡ begins c.motion.lead ⊞ value m.t
+last-after-a-way-back c m s some is whole slid (inl (within, _)) = absurd (some within)
+last-after-a-way-back c m s some is whole slid (inr (_, moved)) =
+    at (subst (λ x. Moved true x (begins c.motion.lead) (on c.clock c.cycle) s) is
+        (subst (λ w. Moved w c.motion.main (begins c.motion.lead) (on c.clock c.cycle) s) whole moved))
   where
-    stays : (m : motion-Motion) → snap false m (on c.clock c.cycle) ≡ on c.clock c.cycle
+    at : Moved true (Shared m) (begins c.motion.lead) (on c.clock c.cycle) s → s ≡ begins c.motion.lead ⊞ value m.t
+    at (inl (_, end)) = end
+    at (inr (never, _)) = absurd (never slid)
+
+-- Without them no instant is moved.
+pub no-moved-instant : (c : control-Controller) (s : ℚ) → c.timing.whole ≡ false → Commanded c s → s ≡ on c.clock c.cycle
+no-moved-instant c s whole (inl (_, at)) = at ∙ ap (λ w. snap w c.motion.main (on c.clock c.cycle)) whole ∙ stays c.motion.main
+  where
+    stays : (m : Main) → snap false m (on c.clock c.cycle) ≡ on c.clock c.cycle
     stays (Own tr) = refl
     stays (Shared m) = refl
+no-moved-instant c s whole (inr (_, moved)) =
+    there c.motion.main (subst (λ w. Moved w c.motion.main (begins c.motion.lead) (on c.clock c.cycle) s) whole moved)
+  where
+    there : (m : Main) → Moved false m (begins c.motion.lead) (on c.clock c.cycle) s → s ≡ on c.clock c.cycle
+    there (Own tr) is = is
+    there (Shared m) is = is
 
 -- ---- Another cycle time.
 
@@ -200,17 +234,16 @@ pub no-other-rounding : (old new : control-Controller) (i : input-Input) (w : ti
     → out.time ≡ round_rat binary64 (on new.clock new.cycle)
 no-other-rounding old new i w out h =
     let s = step-of old new i w out h in
-    s.2.6.2 ∙ ap (λ δ. round_rat binary64 (on new.clock δ)) (sym (ap (λ c. c.cycle) s.2.7))
+    s.2.4.2 ∙ ap (λ δ. round_rat binary64 (on new.clock δ)) (sym (ap (λ c. c.cycle) s.2.5))
 
 -- The jerk is that from the exact time on, before a change of the cycle time and after it: no other number is allowed, such as the jerk at the
 -- count times the new cycle time, at the rounded time, or one cycle before.
 pub no-other-jerk : (old new : control-Controller) (i : input-Input) (w : timing-Timing) (out : control-Output) (jerk : Float)
-    → Updated old i w new (Ok out) → JerkAt new.motion (reached new) jerk → out.jerk ≡ jerk
-no-other-jerk old new i w out jerk h other =
+    → Updated old i w new (Ok out) → (t : ℚ) → Commanded new t → JerkOn new.motion t jerk → out.jerk ≡ jerk
+no-other-jerk old new i w out jerk h t at other =
     let s = step-of old new i w out h in
-    let held : JerkAt new.motion (reached new) out.jerk = subst (λ c. JerkAt c.motion (reached c) out.jerk) (sym s.2.7) s.2.10 in
-    let state : StateAt new.motion (reached new) (Ok out.state) = subst (λ c. StateAt c.motion (reached c) (Ok out.state)) (sym s.2.7) s.2.2 in
-    jerk-one new.motion (reached new) out.jerk jerk (readable new.motion _ out.state state) held other
+    let now = said s.0 new s.1 out s.2 t at in
+    one-jerk new.motion t out.state out.jerk jerk now.0 now.3 other
 
 -- It does not go down from one call to the next one that follows, also if the cycle time has been changed between them.
 pub no-time-back : (old mid turned new : control-Controller) (i j : input-Input) (w v : timing-Timing) (δ : Float) (u : ⊤) (out next : control-Output)
@@ -220,10 +253,10 @@ no-time-back old mid turned new i j w v δ u out next h change is h' =
     let one = step-of old mid i w out h in
     let two = (subst (λ b. UpdatedAs b turned j v new (Ok next)) is h').lower in
     let same : on turned.clock turned.cycle ≡ on mid.clock one.0.cycle =
-        (no-jump mid turned δ u change).0 ∙ ap (λ c. on mid.clock c.cycle) one.2.7 in
+        (no-jump mid turned δ u change).0 ∙ ap (λ c. on mid.clock c.cycle) one.2.5 in
     let later : on mid.clock one.0.cycle ≼ on new.clock turned.cycle =
-        lin (two.8 & same & total _ _ two.9) (reify atom) (unfold follows-from in tt) in
-    lin (fl_mono binary64 _ _ later & one.2.6.1 & two.6.1) (reify atom) (unfold follows-from in tt)
+        lin (two.6 & same & total _ _ two.7) (reify atom) (unfold follows-from in tt) in
+    lin (fl_mono binary64 _ _ later & one.2.4.1 & two.4.1) (reify atom) (unfold follows-from in tt)
 
 -- Another cycle time gives no new cycles: the count goes on, and at 2^53 no call that follows is answered.
 pub no-fresh-count : (old new : control-Controller) (δ : Float) (u : ⊤) → Recycled old δ new (Ok u) → new.clock.count ≡ old.clock.count
@@ -252,25 +285,42 @@ stop-ignores-input old new i other w v r is h =
     let step = (subst (λ b. UpdatedAs b old i w new r) (braking i w) h).lower in
     subst (λ b. UpdatedAs b old other v new r) (sym (braking other v)) (record { lower = step })
 
+-- From a state within the limits motion's own stop does not say "invalid".
+straight : (s : input-State) (l : input-Limits) → Limited l → Inside s l → ¬ (Stops s l (Err InvalidInput))
+straight s l fair within (inl unfair) = unfair fair
+straight s l fair within (inr (_, outside, _, _)) = outside within
+
 -- A stop is not refused from a state within the limits, unless every stop there takes more than 7000 s.
 pub stop-refuses-only-long : (old new : control-Controller) (l : input-Limits) (e : input-Error) → old.mode ≢ Idle → Limited l
     → Inside old.expected.current l → Stopped old l new (Err e)
     → (e ≡ TrajectoryDuration) × Long old.expected.current.v old.expected.current.a l.v_max l.a_max l.j_max
 stop-refuses-only-long old new l e moving fair within (_, inl (idle, _)) = absurd (moving idle)
-stop-refuses-only-long old new l InvalidInput moving fair within (_, inr (_, inl unfair)) = absurd (unfair fair)
-stop-refuses-only-long old new l InvalidInput moving fair within (_, inr (_, inr (_, outside, _, _))) = absurd (outside within)
-stop-refuses-only-long old new l TrajectoryDuration moving fair within (_, inr (_, (_, inl (_, long, _)))) = (refl, long)
-stop-refuses-only-long old new l TrajectoryDuration moving fair within (_, inr (_, (_, inr (outside, _, _)))) = absurd (outside within)
-stop-refuses-only-long old new l NoMotion moving fair within (_, inr (_, (_, outside, _, _))) = absurd (outside within)
-stop-refuses-only-long old new l Unbounded moving fair within (_, inr (_, (_, outside, _, _))) = absurd (outside within)
-stop-refuses-only-long old new l LimitRange moving fair within (_, inr (_, (_, outside, _, _))) = absurd (outside within)
+stop-refuses-only-long old new l e moving fair within (_, inr (_, inr (bad, _, _))) = absurd (straight old.expected.current l fair within bad)
+stop-refuses-only-long old new l InvalidInput moving fair within (_, inr (_, inl (bad, _))) = absurd (straight old.expected.current l fair within bad)
+stop-refuses-only-long old new l TrajectoryDuration moving fair within (_, inr (_, inl ((_, inl (_, long, _)), _))) = (refl, long)
+stop-refuses-only-long old new l TrajectoryDuration moving fair within (_, inr (_, inl ((_, inr (outside, _, _)), _))) = absurd (outside within)
+stop-refuses-only-long old new l NoMotion moving fair within (_, inr (_, inl ((_, outside, _, _), _))) = absurd (outside within)
+stop-refuses-only-long old new l Unbounded moving fair within (_, inr (_, inl ((_, outside, _, _), _))) = absurd (outside within)
+stop-refuses-only-long old new l LimitRange moving fair within (_, inr (_, inl ((_, outside, _, _), _))) = absurd (outside within)
 
 -- An accepted stop is followed from its start on, and from a state within the limits it keeps them exactly and ends at rest.
 pub stop-brakes : (old new : control-Controller) (l : input-Limits) (u : ⊤) → Inside old.expected.current l → Stopped old l new (Ok u)
     → (new.mode ≡ Stopping) × (new.clock ≡ record { count = 0; passed = 0; })
-      × ((tr : sample-Trajectory) × (new.motion ≡ Own tr) × Exactly old.expected.current l tr)
-stop-brakes old new l u within (_, (tr, _, halts, is)) =
-    (ap (λ c. c.mode) is, ap (λ c. c.clock) is, (tr, ap (λ c. c.motion) is, halts.1 within))
+      × ((tr : sample-Trajectory) × (new.motion ≡ record { main = Own tr; lead = none }) × Exactly old.expected.current l tr)
+stop-brakes old new l u within (_, (m, inr (bad, fair, _, _), is)) = absurd (straight old.expected.current l fair.lower.0 within bad)
+stop-brakes old new l u within (_, (m, inl (lead, _, halts), is)) =
+    (ap (λ c. c.mode) is, ap (λ c. c.clock) is,
+     (m.main, ap (λ c. c.motion) is ∙ ap (λ x. record { main = Own m.main; lead = x }) lead.lower, halts.lower.1 within))
+
+-- From a state outside the limits a stop is refused as invalid only if the way back or the motion after it is: that the state is outside
+-- is no reason. The controller as it was before starts outside were taken gave that answer.
+pub stop-from-outside : (old new : control-Controller) (l : input-Limits) → old.mode ≢ Idle → served (to_bits l.v_max) ≡ true
+    → Out (halt old.expected.current l) → Stopped old l new (Err InvalidInput) → Recovered (halt old.expected.current l) (Err InvalidInput)
+stop-from-outside old new l moving fast out (_, inl (idle, _)) = absurd (moving idle)
+stop-from-outside old new l moving fast out (_, inr (_, inl (_, reason))) =
+    absurd (elim reason.lower [ | inl other ↦ other refl | inr rest ↦ elim rest [ | inl slow ↦ slow fast | inr inside ↦ inside out ] ])
+stop-from-outside old new l moving fast out (_, inr (_, inr (_, _, inl (_, h)))) = absurd (h.lower refl out)
+stop-from-outside old new l moving fast out (_, inr (_, inr (_, _, inr (_, h)))) = h
 
 -- ---- What a new controller holds.
 

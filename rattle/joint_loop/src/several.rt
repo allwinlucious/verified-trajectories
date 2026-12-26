@@ -5,14 +5,18 @@
 // change of the cycle time.
 
 use controller::control::{self, Mode, alike, stamp};
-use joint_modes::clock::{Clock, START, ended, jerk, later, sample, since, turned};
-use joint_modes::joints::{Error, Fault, Joint, Mode as Kind, drifts, grouped, outruns};
-use joint_modes::motion::{Motion, rate, span};
-use joint_modes::timing::{LEAST_TIME, Timing, pace_of, plan_joints_each, timely};
+use joint_modes::clock::{Clock, START, later, turned};
+use joint_modes::joints::{Error, Fault, Joint, Mode as Kind, grouped};
+use joint_modes::motion::Motion as Main;
+use joint_modes::timing::{LEAST_TIME, Timing, pace_of, timely};
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
 use motion::sample::Trajectory;
-use motion::stop::{halt, stop};
-use ramps::nat::{decode, plus, sub, times};
+use motion::stop::halt;
+use outside::parts::none;
+use outside::stop::stop;
+use outside_joints::clock::{ended, jerk, sample};
+use outside_joints::motion::{Motion, leaves};
+use outside_joints::timing::plan_joints_each;
 
 ghost { from Rattle.controller.specs use Paced };
 ghost { from Rattle.joint_modes.specs use passed-on as passed };
@@ -26,6 +30,7 @@ pub const JOINTS: usize = 32;
 pub struct Held {
     /// The request that the motion was planned for, with the last commanded state as its current state.
     pub joint: Joint,
+    /// The way back within the limits, if it began outside them, and the main part.
     pub motion: Motion,
     /// How long ago the motion began.
     pub clock: Clock,
@@ -210,23 +215,6 @@ fn weave(old: &[Held; 32], joints: &[Joint], now: bool, group: bool, planned: &[
     held
 }
 
-// Whether the joint, which holds its target from its end on, passes its speed limit by the end of `last`.
-#[total]
-fn leaves(h: &Held, last: &Held, cycle: f64) -> bool
-    ensures { result ≡ true → specs.Leaves cycle h.now last.now }
-    ensures back { result ≡ false → ¬ (specs.Leaves cycle h.now last.now) }
-{
-    if !drifts(&h.joint) {
-        return false;
-    }
-    let j = decode(rate(&h.motion));
-    let k = decode(rate(&last.motion));
-    let both = times(&j, &k);
-    let spent = sub(&since(&h.clock, cycle), &since(&last.clock, cycle));
-    let ends = sub(&times(&span(&last.motion), &j), &times(&span(&h.motion), &k));
-    outruns(&h.joint.input, &both, &plus(&ends, &times(&spent, &both)))
-}
-
 // The first joint that passes its speed limit before the last one has ended.
 #[total]
 fn first_leaves(held: &[Held; 32], size: usize, cycle: f64) -> Option<usize>
@@ -237,7 +225,7 @@ fn first_leaves(held: &[Held; 32], size: usize, cycle: f64) -> Option<usize>
     while i < size {
         let mut n = 0;
         while n < size {
-            if leaves(&held[i], &held[n], cycle) {
+            if leaves(&held[i].joint, &held[i].motion, &held[i].clock, &held[n].motion, &held[n].clock, cycle) {
                 return Some(i);
             }
             n += 1;
@@ -286,7 +274,7 @@ fn advance(h: &Held, cycle: f64, whole: bool, fresh: bool) -> Option<(control::O
     requires { Paced cycle }
     ensures { elim result [ Some step ↦ specs.Goes cycle whole fresh h.now step.0 step.1 | None ↦ specs.Halted cycle whole h.now ] }
     ensures within { elim result [ Some step ↦ specs.Within cycle whole step.1 step.0 | None ↦ ⊤ ] }
-    ensures arrives { elim result [ Some step ↦ specs.Lands h.now step.0 | None ↦ ⊤ ] }
+    ensures arrives { elim result [ Some step ↦ specs.Lands cycle whole h.now step.0 | None ↦ ⊤ ] }
 {
     let clock = match later(&h.clock, cycle) {
         Some(clock) => clock,
@@ -356,7 +344,7 @@ pub fn controller(cycle: f64) -> Result<Controller, Fault>
     let blank = Trajectory {
         row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
     };
-    let none = Held { joint: Joint { mode: Kind::Off, input }, motion: Motion::Own(blank), clock: START };
+    let none = Held { joint: Joint { mode: Kind::Off, input }, motion: Motion { main: Main::Own(blank), lead: none() }, clock: START };
     Ok(Controller { cycle, mode: Mode::Idle, timing: LEAST_TIME, size: 0, held: [none; 32] })
 }
 
@@ -463,7 +451,7 @@ fn passed_on(e: Refusal) -> Error
 
 /// The protective stop of all joints: from the next cycle on, `update` brakes each joint to rest from its last commanded
 /// state under its own limits, whatever input it gets, until `release`. If one joint cannot stop, the error names it, and the
-/// controller is left as it was.
+/// controller is left as it was. From an acceleration past its limit a joint first gets back within it.
 #[total]
 pub fn protective_stop<level l>(c: &mut Controller, limits: &[Limits]) -> Result<(), Fault>
     where l >= 1, logic l
@@ -480,12 +468,12 @@ pub fn protective_stop<level l>(c: &mut Controller, limits: &[Limits]) -> Result
     let mut i = 0;
     while i < c.size {
         let state = c.held[i].joint.input.current;
-        let trajectory = match stop(&state, &limits[i]) {
-            Ok(trajectory) => trajectory,
+        let halted = match stop(&state, &limits[i]) {
+            Ok(halted) => halted,
             Err(e) => return Err(Fault { error: passed_on(e), joint: Some(i) }),
         };
         let joint = Joint { mode: Kind::Independent, input: halt(&state, &limits[i]) };
-        held[i] = Held { joint, motion: Motion::Own(trajectory), clock: START };
+        held[i] = Held { joint, motion: Motion { main: Main::Own(halted.main), lead: halted.lead }, clock: START };
         i += 1;
     }
     *c = Controller { cycle: c.cycle, mode: Mode::Stopping, timing: c.timing, size: c.size, held };

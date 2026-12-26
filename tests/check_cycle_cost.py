@@ -39,7 +39,7 @@ all.
 
 The cases: every case of tests/check_library.py as a run of the controller, every third with a protective stop
 after the run; the same motions sampled and read by cycles from the start to twice the duration; small moves under
-limits near 1e9 and changes down to 5e-324; trajectories of arbitrary finite words that `plan` never made, where the
+limits near 1e9 and changes down to 5e-324; loops from starts outside the limits, stopped within their first cycles; trajectories of arbitrary finite words that `plan` never made, where the
 enclosures often cannot tell; stops from many states; and every motion stopped within its first cycles, at a
 cycle time of 0.25 s. After the 150 cycles of the other runs most motions have ended, and the stop of an axis at
 rest never needs an exact number. Of the 1,254 stops within a motion, 7 are followed by a cycle on exact
@@ -59,6 +59,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_library  # noqa: E402
+import check_outside  # noqa: E402
 
 STEPS = 150
 SAMPLES = 60
@@ -98,6 +99,8 @@ SHARES = 1000
 # The same at count 0, the start, where `exact` of shared_motion takes a branch of its own. Their names begin with STARTED.
 STARTS = 40
 STARTED = "share-start-"
+# Loops from a start outside the limits, whose first cycles are on the way back: each needs a cycle on exact numbers somewhere.
+OUTSIDE = 300
 CODES = {"ok", "InvalidInput", "TrajectoryDuration", "Line", "SpeedLimit", "NoMotion", "Unbounded", "LimitRange"}
 
 
@@ -185,6 +188,12 @@ def cases():
     for name, c in motions:
         limits = " ".join(str(bits(x)) for x in (c["v_max"], 2 * c["a_max"], c.get("j_max", math.inf)))
         out.append(f"midway-{name} brake {bits(0.25)} {request(c)} {early.choice(EARLY)} {limits}")
+    away = random.Random(20261229)
+    for i, (control, start, target, v, a, j) in enumerate(check_outside.cases(OUTSIDE)):
+        c = dict(control=control, current=start, target=target, v_max=v, a_max=a, j_max=j)
+        # A stop under half the acceleration limit begins outside once more.
+        limits = " ".join(str(bits(x)) for x in (v, a / 2, j))
+        out.append(f"outside-{i} brake {bits(away.choice((0.004, 0.02, 0.25)))} {request(c)} {away.choice(EARLY)} {limits}")
     shares = random.Random(20261228)
     for i in range(SHARES):
         out.append(f"share-{i} share {share(shares, i)} {REPEATS}")

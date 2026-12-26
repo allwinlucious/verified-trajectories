@@ -171,6 +171,7 @@ Status sample(const Plan &plan, double t, P &p, V &v, A &a) {
 struct Trajectory : motion_trajectory {
     Result<State> sample(double t) const { return detail::call(State{}, motion_sample, this, t); }
     Result<double> duration() const { return detail::call(0.0, motion_duration, this); }
+    Result<double> recovery() const { return detail::call(0.0, motion_recovery, this); }  // 0: it began within the limits
     Result<double> jerk(double t) const { return detail::call(0.0, motion_jerk, this, t); }
 
     // Questions about the motion from its start to its end: motion_queries.h.
@@ -335,6 +336,7 @@ private:
 struct Move : motion_move {
     Result<State> sample(double t) const { return detail::call(State{}, motion_move_sample, this, t); }
     Result<double> duration() const { return detail::call(0.0, motion_move_duration, this); }
+    Result<double> recovery() const { return detail::call(0.0, motion_move_recovery, this); }  // 0: it began within the limits
     Result<double> jerk(double t) const { return detail::call(0.0, motion_move_jerk, this, t); }
 
     // Questions about the motion from its start to its end: motion_queries.h.
@@ -374,7 +376,7 @@ struct JointsLimits : motion_joints_limits {
     }
 };
 
-// The control loop for several joints, with a protective stop of all of them. About 14.1 kB, without the heap.
+// The control loop for several joints, with a protective stop of all of them. About 15.9 kB, without the heap.
 class JointsController {
 public:
     static Result<JointsController> create(double cycle) {

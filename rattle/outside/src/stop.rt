@@ -1,0 +1,38 @@
+#![dialect(Rattle)]
+
+// The protective stop from any state.
+
+use motion::extended::served;
+use motion::input::{Error, Limits, State};
+use motion::stop::halt;
+
+use crate::parts::{Motion, none};
+use crate::plan::{outside, plan};
+
+ghost { from Rattle.motion.specs.Stop use Stops, halt as halted };
+ghost { from Rattle.motion.types use InvalidInput };
+
+/// The stop of `motion::stop`. From an acceleration outside its limit, which that refuses, the acceleration first gets back within it,
+/// and then follows the fastest change to rest.
+#[total]
+pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Motion, Error>
+    where l >= 1, logic l
+    ensures { specs.Stopped state.now limits.now result }
+    ensures kept { specs.Keeps result }
+    ensures safe { specs.Safe (halted state.now limits.now) result }
+    ensures only { ¬ (specs.Out (halted state.now limits.now)) → (r : _) → specs.Stopped state.now limits.now r → r ≡ result }
+{
+    match motion::stop::stop(state, limits) {
+        Ok(main) => return Ok(Motion { main, lead: none() }),
+        Err(Error::InvalidInput) => {}
+        Err(e) => return Err(e),
+    }
+    if !served(limits.v_max.to_bits()) {
+        return Err(Error::InvalidInput);
+    }
+    let input = halt(state, limits);
+    if !outside(&input) {
+        return Err(Error::InvalidInput);
+    }
+    plan(&input)
+}

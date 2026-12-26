@@ -26,8 +26,9 @@ A [`Motion`](src/motion.rt) is a trajectory of `motion` or a motion of `shared_m
   the promise of `plan_axes` or of `arrange` for its joints, dealt back in order. A joint that is off has at every `t ≥ 0` exactly the state
   that goes on from its current one. Each error is allowed only for its reason, and `Line` and `SpeedLimit` only if
   every joint has a motion of its own.
-- `span` ([`src/span.rt`](src/span.rt)) says when the first and the last of several motions end, and which these are (`Spans` in [`specs/Span.antt`](specs/Span.antt)). The
-  comparison is of the exact durations. That the contract admits one answer is proved in [an attack package](../../tests/attacks/joint_modes/proofs/Span.antt).
+- `span` is in the crate `outside_joints` over this one ([`src/span.rt`](../outside_joints/src/span.rt)), since a motion can begin with a way back. It says when the first and the last of several
+  motions end, and which these are (`Spans` in [`specs/Span.antt`](../outside_joints/specs/Span.antt)). The comparison is of the exact durations. That the contract admits one answer is proved in
+  [an attack package](../../tests/attacks/outside_joints/proofs/Span.antt).
 - An error names the joint that caused it, and is without a joint only where no single one did: an empty list, or a
   group that is refused although every joint has a motion of its own.
 - `Bounded`: without an error, every joint that is not off and is controlled by position keeps `|v| ≤ v_max (1 + 2·10⁻¹²)`

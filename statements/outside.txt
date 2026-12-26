@@ -1,0 +1,985 @@
+== depends on
+motion ramps recovery
+
+== rattle/outside/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(
+name = "outside",
+visibility = ["//visibility:public"],
+deps = [
+"//motion",
+"//ramps",
+"//recovery",
+"@rattle//library/std",
+],
+)
+
+== rattle/outside/src/back.rt
+#![dialect(Rattle)]
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+use motion::input::{ Control, Error, Input };
+use motion::sample::below;
+use ramps::input::{ finite, limit };
+use ramps::fixed::{ blank, set_decode, set_difference };
+use ramps::nat::{ D, at_most, constant, decode, difference, plus, times };
+use recovery::solve::{ Error as Refusal, recover };
+use crate::parts::Lead;
+#[total] pub fn usable(a: u64, v: u64, j: u64) -> u64
+  requires { specs.Limit a
+  × specs.Limit v
+  × specs.Limit j }
+  ensures { specs.Usable a v j result }
+#[total] pub fn shed<level l>(x: u64, l: u64, r: u64) -> Option<u64>
+  where l >= 1, logic l
+  requires
+    { specs.Limit l
+  × specs.Limit r
+  × specs.Finite x
+  × (specs.value l ≺ specs.value (x % 9223372036854775808)) }
+  ensures { specs.Shed x l r result }
+  ensures soonest { specs.Soonest x l r }
+#[total] pub fn both<level l>(input: &Input, acc: u64) -> Result<Lead, Error>
+  where l >= 1, logic l
+  requires
+    { specs.Limits input.now
+  × specs.Usable (specs.a-word input.now) (specs.v-word input.now) (specs.j-word input.now) acc }
+  ensures { specs.Both input.now acc result }
+#[total] pub fn one<level l>(input: &Input, turning: bool) -> Result<Lead, Error>
+  where l >= 1, logic l
+  requires { specs.Single input.now turning }
+  ensures { specs.One input.now turning result }
+#[total] pub fn fine(input: &Input, lead: &Lead, acc: u64) -> bool
+  ensures { result ≡ true → specs.Fine input.now acc lead.now }
+  ensures back { result ≡ false → ¬ (specs.Fine input.now acc lead.now) }
+
+== rattle/outside/src/jerk.rt
+#![dialect(Rattle)]
+use motion::input::Error;
+use motion::jerk::turning;
+use motion::sample::wellformed;
+use ramps::input::finite;
+use ramps::fixed::{ at_most, blank, set_constant, set_decode, set_difference };
+use crate::parts::{ Motion, formed, led, start };
+#[total] pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
+  ensures { specs.Jerks m.now t result }
+
+== rattle/outside/src/landing.rt
+#![dialect(Rattle)]
+ghost { from reals.Rational.Rat use 𝟘, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌ };
+use motion::input::{ Error, State };
+use motion::sample::{ Trajectory, advance, below, initial, phase, toward };
+use ramps::input::within;
+use ramps::fixed::{ F, at_most, blank, negate, set_constant, set_copy, set_decode, set_sub, set_times };
+#[total] pub fn reached(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory)
+  ensures { (a.new.0, w.new.0, q.new.0) ≡ specs.reached tr.now }
+  ensures size { (a.new.1 ≤ 1125899906842624)
+  × (w.new.1 ≤ 1125899906842624)
+  × (q.new.1 ≤ 1125899906842624) }
+  ensures reach
+    { (a.new.2 ≤ 34)
+  × (a.new.3 ≤ 51)
+  × (w.new.2 ≤ 69)
+  × (w.new.3 ≤ 102)
+  × (q.new.2 ≤ 103)
+  × (q.new.3 ≤ 153) }
+#[total] pub fn clamp(x: u64, l: u64) -> u64
+  requires { specs.Limit l
+  × specs.Finite x }
+  ensures { specs.Clamped x l result }
+#[total] pub fn settle(v: u64, a: u64, l: u64, j: u64) -> u64
+  requires { specs.Limit l
+  × specs.Limit j
+  × specs.Within v l
+  × specs.Turnable a l j }
+  ensures { specs.Settles v a l j result }
+#[total] pub fn end(tr: &Trajectory) -> Option<(u64, u64, u64)>
+  requires { specs.Scale tr.now }
+  ensures { specs.Ends-at tr.now result }
+
+== rattle/outside/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod back;
+pub mod jerk;
+pub mod landing;
+pub mod parts;
+pub mod plan;
+pub mod replan;
+pub mod stop;
+
+== rattle/outside/src/parts.rt
+#![dialect(Rattle)]
+use motion::input::{ Error, State };
+use motion::sample::{ self, Trajectory, at, summed, toward, wellformed };
+use ramps::input::finite;
+use ramps::fixed::{ F, at_most, blank, limbs, set_constant, set_decode, set_difference, set_plus, set_sum,
+  set_times };
+ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌ };
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Lead { pub kind: u32, pub down: u32, pub p0: u64, pub v0:
+  u64, pub a0: u64, pub rate: u64, pub d1: u64, pub d2: u64, }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Motion { pub main: Trajectory, pub lead: Lead, }
+#[total] pub fn none() -> Lead
+  ensures { result ≡ specs.none }
+#[total] pub fn led(lead: &Lead) -> Trajectory
+  ensures { result ≡ specs.led lead.now }
+#[total] pub fn formed(lead: &Lead) -> bool
+  ensures { result ≡ true → specs.Formed lead.now }
+  ensures back { result ≡ false → ¬ (specs.Formed lead.now) }
+#[total] pub fn start(out: &mut F, lead: &Lead, s0: &mut F, s1: &mut F)
+  ensures { out.new.0 ≡ specs.begins lead.now }
+  ensures size { out.new.1 ≤ 1074 }
+  ensures reach { (out.new.2 ≤ 17)
+  × (out.new.3 ≤ 18) }
+#[total] pub fn sample_main(m: &Motion, t: &F, from: &F) ->(Result<State, Error>, u64, u64)
+  requires { (t.now.1 ≤ 1074)
+  × (from.now.1 ≤ 1074)
+  × specs.Reached m.now.lead t.now.0 }
+  requires start { from.now.0 ≡ specs.begins m.now.lead }
+  requires reach { (t.now.2 ≤ 17)
+  × (t.now.3 ≤ 18)
+  × (from.now.2 ≤ 17)
+  × (from.now.3 ≤ 18) }
+  ensures exact { specs.Later m.now t.now.0 result.0 }
+  ensures bounds { specs.BoundsOn m.now t.now.0 result.0 }
+  ensures arrives { specs.ArrivesOn m.now t.now.0 result.0 }
+  ensures only { (r : _) → specs.Later m.now t.now.0 r → r ≡ result.0 }
+  ensures most { result.1 ≤ 300 }
+  ensures limbs { result.2 ≤ 259 }
+#[total] pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
+  ensures { specs.Sampled m.now t result }
+#[total] pub fn span(out: &mut F, m: &Motion, s0: &mut F, s1: &mut F, s2: &mut F)
+  requires { m.now.lead.kind ≢ 0 }
+  ensures { out.new.0 ≡ specs.span m.now }
+  ensures size { out.new.1 ≤ 40000 }
+  ensures reach { (out.new.2 ≤ 34)
+  × (out.new.3 ≤ 43) }
+#[total] pub fn duration(m: &Motion) -> Result<f64, Error>
+  ensures { specs.Lasts m.now result }
+#[total] pub fn upward_over(x: &F, y: &F, s0: &mut F, s1: &mut F, s2: &mut F) -> Option<u64>
+  requires { (x.now.1 ≤ 40000)
+  × (x.now.2 ≤ 34)
+  × (x.now.3 ≤ 43) }
+  requires reach { (y.now.1 ≤ 1074)
+  × (y.now.2 ≤ 17)
+  × (y.now.3 ≤ 17) }
+  requires positive { specs.Above y.now.0 }
+  ensures { specs.UpwardOver y.now.0 x.now.0 result }
+  ensures positive { result ≢ None → specs.Positive x.now.0 }
+#[total] pub fn upward(x: &F, s0: &mut F, s1: &mut F, s2: &mut F) -> Option<u64>
+  requires { (x.now.1 ≤ 2148)
+  × (x.now.2 ≤ 17)
+  × (x.now.3 ≤ 19) }
+  ensures { specs.Upward x.now.0 result }
+  ensures positive { result ≢ None → specs.Positive x.now.0 }
+#[total] pub fn until(lead: &Lead) -> Result<f64, Error>
+  ensures { specs.Until lead.now result }
+#[total] pub fn recovery(m: &Motion) -> Result<f64, Error>
+  ensures { specs.Recovers m.now result }
+  ensures part { specs.PartOf m.now result }
+
+== rattle/outside/src/plan.rt
+#![dialect(Rattle)]
+use motion::input::{ Control, Error, Input, Limits, State };
+use motion::reason::{ Rule, check };
+use crate::back::{ both, fine, one, usable };
+use crate::landing::{ clamp, end, settle };
+use crate::parts::{ Lead, Motion, led, none };
+#[total] pub fn stood(input: &Input) -> Input
+  ensures { result ≡ specs.stood input.now }
+#[total] pub fn starts_past(rule: Rule) -> bool
+  ensures { result ≡ specs.starts-past rule }
+#[total] pub fn outside(input: &Input) -> bool
+  ensures { result ≡ true → specs.Out input.now }
+  ensures back { result ≡ false → ¬ (specs.Out input.now) }
+#[total] pub fn back<level l>(input: &Input) -> Result<(Lead, State), Error>
+  where l >= 1, logic l
+  requires { specs.Out input.now }
+  ensures { specs.Returned input.now result }
+  ensures kept { specs.Returning input.now result }
+#[total] pub fn plan<level l>(input: &Input) -> Result<Motion, Error>
+  where l >= 1, logic l
+  ensures { specs.Planned input.now result }
+  ensures kept { specs.Keeps result }
+  ensures safe { specs.Safe input.now result }
+
+== rattle/outside/src/replan.rt
+#![dialect(Rattle)]
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Replan use Pace };
+use motion::input::{ Error, Input };
+use motion::replan::{ Held as MainHeld, aims, here, paced, same };
+use motion::sample::{ length, wellformed };
+use ramps::fixed::{ blank, heap };
+use ramps::nat::{ D, at_most, constant, decode, sub, times };
+use crate::parts::{ Motion, none, sample, span };
+use crate::plan::plan;
+#[derive(Copy, Clone, Drop)] pub struct Held { pub input: Input, pub motion: Motion, }
+#[total] pub fn replan<level l>(held: &Held, count: u64, cycle: f64, input: &Input) -> Result<Option<Held>,
+  Error>
+  where l >= 1, logic l
+  ensures { specs.Replanned held.now count cycle input.now result }
+
+== rattle/outside/src/stop.rt
+#![dialect(Rattle)]
+use motion::extended::served;
+use motion::input::{ Error, Limits, State };
+use motion::stop::halt;
+use crate::parts::{ Motion, none };
+use crate::plan::{ outside, plan };
+ghost { from Rattle.motion.specs.Stop use Stops, halt as halted };
+ghost { from Rattle.motion.types use InvalidInput };
+#[total] pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Motion, Error>
+  where l >= 1, logic l
+  ensures { specs.Stopped state.now limits.now result }
+  ensures kept { specs.Keeps result }
+  ensures safe { specs.Safe (halted state.now limits.now) result }
+  ensures only
+    { ¬ (specs.Out (halted state.now limits.now)) → (r : _) → specs.Stopped state.now limits.now r → r ≡ result }
+
+== rattle/outside/specs/Lemmas.antt
+pub mod Part
+
+== rattle/outside/specs/Lib.antt
+pub mod Lemmas
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use ⊤, Bool, Err, None, Ok, Option, Result, Some, eqb, false, leb, ltb, true, ℕ, ⊤
+  , ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, Lift
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+pub from Rattle.motion.specs use value, Finite, Limit, Within, Scale, Size, Wellformed, State3, full, phase,
+  reached, infinity, mag, Rounded, Toward
+from Rattle.motion.specs use one, exact, initial, length-of, served, Given, Beyond, six-jj, over
+from Rattle.motion.specs use Sampled as Sampled-main, Fit-target, Holds-exact, Accelerates, Speeds, Unramped,
+  At-place, a-target, v-target, p-target, Lasts as Lasts-main
+from Rattle.motion.specs.Raise use Always, TOP, Planned as Planned-main, Safe as Safe-main
+from Rattle.motion.specs.Jerk use Bounded, Jerked, Over, Rated, Still, Under
+from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Replanned as Replanned-main,
+  unlimited as free
+from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.specs.Reason use First, Holds, number, unlimited
+from Rattle.motion.types use input-Control, input-Error, InvalidInput, input-Input, input-Limits, Position,
+  Velocity, input-State, reason-Rule, sample-Trajectory, TrajectoryDuration
+from Rattle.outside.types use parts-Lead, parts-Motion, replan-Held
+from Rattle.recovery.specs use Answer, Plain
+from Rattle.recovery.types use solve-Error, InvalidInput as Bad, TrajectoryDuration as Long, VelocityRange
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌-◌ as ◌-ᵣ◌, ◌*◌ as ◌*ᵣ◌, ◌≤◌ as ◌≤ᵣ◌, 𝟘 as zeroᵣ
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌
+  as ◌⊟◌
+from std.Bool use cond
+abbrev pub sign-bit : ℕ
+sign-bit =
+  9223372036854775808
+abbrev pub none : parts-Lead
+none =
+  record { kind =
+  0; down =
+  0; p0 =
+  0; v0 =
+  0; a0 =
+  0; rate =
+  0; d1 =
+  0; d2 =
+  0 }
+abbrev pub led : parts-Lead → sample-Trajectory
+led l =
+  cond (eqb l.kind 1) (record { row =
+  1; flip =
+  l.down; p0 =
+  l.p0; v0 =
+  l.v0; a0 =
+  l.a0; pf =
+  0; vf =
+  0; af =
+  0; j =
+  l.rate; lim =
+  0; w0 =
+  l.d1; w1 =
+  l.d2; w2 =
+  0; w3 =
+  0; w4 =
+  0 }) (record { row =
+  0; flip =
+  l.down; p0 =
+  l.p0; v0 =
+  l.v0; a0 =
+  0; pf =
+  0; vf =
+  0; af =
+  0; j =
+  one; lim =
+  0; w0 =
+  l.rate % sign-bit + cond (eqb l.down 1) sign-bit 0; w1 =
+  l.d2; w2 =
+  0; w3 =
+  0; w4 =
+  0 })
+abbrev pub Formed : parts-Lead → Type 0
+Formed l =
+  ((l.kind ≡ 1)
+  ⊎ ((l.kind ≡ 2)
+  × (l.d1 ≡ 0)))
+  × (0 < l.rate)
+  × (l.rate < sign-bit)
+  × (l.d1 < sign-bit)
+  × (l.d2 < sign-bit)
+  × Wellformed (led l)
+abbrev pub Readable : parts-Lead → Float → Type 0
+Readable l t =
+  Finite (to_bits t)
+  × Formed l
+abbrev pub begins : parts-Lead → ℚ
+begins l =
+  value l.d1 ⊞ value l.d2
+abbrev pub Reached : parts-Lead → ℚ → Type 0
+Reached l t =
+  begins l ≼ t
+abbrev pub onward : parts-Motion → ℚ → State3
+onward m t =
+  exact m.main (t ⊟ value m.lead.d1 ⊟ value m.lead.d2)
+abbrev pub Later : parts-Motion → ℚ → Result input-State input-Error → Type 0
+Later m t (Ok out) =
+  Scale m.main
+  × Given out m.main (onward m t)
+  × Wellformed m.main
+Later m t (Err InvalidInput) =
+  (¬ (Wellformed m.main))
+  ⊎ ((¬ (Scale m.main))
+  ⊎ Beyond m.main (onward m t))
+Later m t (Err _) =
+  ⊥
+abbrev pub Parted : parts-Motion → ℚ → Result input-State input-Error → Type 0 → Type 0
+Parted m t r before =
+  (Reached m.lead t
+  × Later m t r)
+  ⊎ ((t ≺ begins m.lead)
+  × before)
+abbrev pub Sampled : parts-Motion → Float → Result input-State input-Error → Type 0
+Sampled m t r =
+  ((m.lead.kind ≡ 0)
+  × Sampled-main m.main t r)
+  ⊎ ((m.lead.kind ≢ 0)
+  × (((¬ (Readable m.lead t))
+  × (r ≡ Err InvalidInput))
+  ⊎ (Readable m.lead t
+  × Parted m (value (to_bits t)) r (Sampled-main (led m.lead) t r))))
+abbrev pub span : parts-Motion → ℚ
+span m =
+  cond (eqb m.lead.kind 0) (length-of m.main) (value m.main.j ⊠ begins m.lead ⊞ length-of m.main)
+abbrev pub Upward : ℚ → Option ℕ → Type 0
+Upward x (Some w) =
+  (w < infinity)
+  × (x ≼ value w)
+  × ((s : ℕ) → s < w → value s ≺ x)
+Upward x None =
+  (x ≺ Q0)
+  ⊎ ((s : ℕ) → s < infinity → value s ≺ x)
+abbrev pub UpwardOver : ℚ → ℚ → Option ℕ → Type 0
+UpwardOver y x (Some w) =
+  (w < infinity)
+  × (x ≼ value w ⊠ y)
+  × ((s : ℕ) → s < w → value s ⊠ y ≺ x)
+  × (Q0 ≼ x)
+UpwardOver y x None =
+  (x ≺ Q0)
+  ⊎ ((s : ℕ) → s < infinity → value s ⊠ y ≺ x)
+abbrev pub Above : ℚ → Type 0
+Above y =
+  Q0 ≺ y
+abbrev pub Rounds : parts-Motion → Option ℕ → Type 0
+Rounds m o =
+  ((m.lead.kind ≡ 0)
+  × Rounded (value m.main.j) (length-of m.main) o)
+  ⊎ ((m.lead.kind ≢ 0)
+  × UpwardOver (value m.main.j) (span m) o)
+abbrev pub Lasts : parts-Motion → Result Float input-Error → Type 0
+Lasts m (Ok out) =
+  Scale m.main
+  × ((w : ℕ)
+  × Rounds m (Some w)
+  × (out ≡ from_bits w))
+  × Wellformed m.main
+  × (m.lead.kind ≢ 0 → Formed m.lead)
+Lasts m (Err InvalidInput) =
+  (¬ (Wellformed m.main))
+  ⊎ (((m.lead.kind ≢ 0)
+  × ¬ (Formed m.lead))
+  ⊎ ((¬ (Scale m.main))
+  ⊎ Rounds m None))
+Lasts m (Err _) =
+  ⊥
+abbrev pub Positive : ℚ → Type 0
+Positive x =
+  Q0 ≼ x
+abbrev pub Until : parts-Lead → Result Float input-Error → Type 0
+Until l (Ok out) =
+  ((l.kind ≡ 0)
+  × (out ≡ from_bits 0))
+  ⊎ ((l.kind ≢ 0)
+  × ((w : ℕ)
+  × Upward (begins l) (Some w)
+  × (out ≡ from_bits w)))
+Until l (Err InvalidInput) =
+  (l.kind ≢ 0)
+  × Upward (begins l) None
+Until l (Err _) =
+  ⊥
+abbrev pub Recovers : parts-Motion → Result Float input-Error → Type 0
+Recovers m (Ok out) =
+  ((t : Float)
+  × Lasts m (Ok t))
+  × Until m.lead (Ok out)
+Recovers m (Err e) =
+  Lasts m (Err e)
+  ⊎ (((t : Float)
+  × Lasts m (Ok t))
+  × Until m.lead (Err e))
+abbrev pub PartOf : parts-Motion → Result Float input-Error → Type 0
+PartOf m r =
+  m.lead.kind ≢ 0 → Q0 ≼ length-of m.main → (d t : Float) → Lasts m (Ok d) → r ≡ Ok t → value (to_bits t) ≼
+  value (to_bits d)
+abbrev pub onward-time : parts-Motion → ℚ → ℚ
+onward-time m t =
+  t ⊟ value m.lead.d1 ⊟ value m.lead.d2
+abbrev pub BoundsOn : parts-Motion → ℚ → Result input-State input-Error → Type 0
+BoundsOn m t (Ok out) =
+  ((A : ℚ) → Accelerates m.main A → Size (value (to_bits out.a)) A)
+  × ((V : ℚ) → Speeds m.main V → Unramped m.main (onward-time m t) → Size (value (to_bits out.v)) V)
+BoundsOn m t (Err e) =
+  ⊤
+abbrev pub ArrivesOn : parts-Motion → ℚ → Result input-State input-Error → Type 0
+ArrivesOn m t (Ok out) =
+  (i : input-Input) → Fit-target i → Holds-exact i m.main → begins m.lead ≺ t → length-of m.main ≼ value
+  m.main.j ⊠ onward-time m t → (value (to_bits out.a) ≡ a-target i)
+  × (a-target i ≡ Q0 → (value (to_bits out.v) ≡ v-target i)
+  × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+ArrivesOn m t (Err e) =
+  ⊤
+abbrev pub p-word : input-Input → ℕ
+p-word i =
+  to_bits i.current.p
+abbrev pub speed-word : input-Input → ℕ
+speed-word i =
+  to_bits i.current.v
+abbrev pub acceleration-word : input-Input → ℕ
+acceleration-word i =
+  to_bits i.current.a
+abbrev pub v-word : input-Input → ℕ
+v-word i =
+  to_bits i.limits.v_max
+abbrev pub a-word : input-Input → ℕ
+a-word i =
+  to_bits i.limits.a_max
+abbrev pub j-word : input-Input → ℕ
+j-word i =
+  to_bits i.limits.j_max
+abbrev pub Squared : ℕ → ℚ → Type 0
+Squared w q =
+  value w ⊠ value w ≼ q
+abbrev pub Root : ℚ → ℕ → ℕ → ℕ → Type 0
+Root q lo hi r =
+  (lo ≤ r)
+  × (r < hi)
+  × Squared r q
+  × ((r + 1 ≡ hi)
+  ⊎ (q ≺ value (r + 1) ⊠ value (r + 1)))
+abbrev pub reach : ℕ → ℕ → ℚ
+reach v j =
+  (4 // (2 ^ 0)) ⊠ (value j ⊠ value v)
+abbrev pub Usable : ℕ → ℕ → ℕ → ℕ → Type 0
+Usable a v j r =
+  Limit r
+  × Squared r (reach v j)
+  × ((r ≡ a)
+  ⊎ ((r < a)
+  × (reach v j ≺ value (r + 1) ⊠ value (r + 1))))
+abbrev pub steered : input-Control → ℕ → input-Control
+steered Velocity v =
+  Velocity
+steered Position v =
+  cond (eqb v infinity) Velocity Position
+abbrev pub capped : Float → Float
+capped a =
+  cond (eqb (to_bits a) infinity) (from_bits TOP) a
+abbrev pub stood : input-Input → input-Input
+stood i =
+  record { control =
+  steered i.control (to_bits i.limits.v_max); current =
+  i.current; target =
+  i.target; limits =
+  record { v_max =
+  i.limits.v_max; a_max =
+  capped i.limits.a_max; j_max =
+  i.limits.j_max };
+}
+abbrev pub excess : ℕ → ℕ → ℚ
+excess x l =
+  value (x % sign-bit) ⊟ value l
+abbrev pub Shed : ℕ → ℕ → ℕ → Option ℕ → Type 0
+Shed x l r (Some d) =
+  (excess x l ≼ (7000 // (2 ^ 0)) ⊠ value r)
+  × (d < infinity)
+  × (value d ⊠ value r ≼ excess x l)
+  × (excess x l ≺ value (d + 1) ⊠ value r)
+Shed x l r None =
+  (7000 // (2 ^ 0)) ⊠ value r ≺ excess x l
+abbrev pub Soonest : ℕ → ℕ → ℕ → Type 1
+Soonest x l r =
+  (f : ℝ → ℝ) (t : ℝ) → f zeroᵣ ≡ rat (value (x % sign-bit)) → f zeroᵣ -ᵣ f t ≤ᵣ rat (value r) *ᵣ t → f t ≤ᵣ
+  rat (value l) → rat (excess x l) ≤ᵣ rat (value r) *ᵣ t
+abbrev pub refused : solve-Error → input-Error
+refused Long =
+  TrajectoryDuration
+refused Bad =
+  InvalidInput
+refused VelocityRange =
+  InvalidInput
+abbrev pub Limits : input-Input → Type 0
+Limits i =
+  Finite (speed-word i)
+  × Finite (acceleration-word i)
+  × Limit (v-word i)
+  × Limit (a-word i)
+  × Limit (j-word i)
+abbrev pub Fastest-back : input-Input → ℕ → Result (ℕ
+  × ℕ
+  × Bool) solve-Error → Type 1
+Fastest-back i acc r =
+  Answer (speed-word i) (acceleration-word i) (v-word i + sign-bit) (v-word i) (acc + sign-bit) acc (j-word i)
+  r
+  × Lift { 0, 1 } (Plain (speed-word i) (acceleration-word i) (v-word i + sign-bit) (v-word i) (acc + sign-bit
+  ) acc (j-word i) r)
+abbrev pub Both : input-Input → ℕ → Result parts-Lead input-Error → Type 1
+Both i acc (Ok l) =
+  (d1 : ℕ)
+  × (d2 : ℕ)
+  × (rising : Bool)
+  × Fastest-back i acc (Ok (d1, d2, rising))
+  × Lift { 0, 1 } (l ≡ record { kind =
+  1; down =
+  cond rising 0 1; p0 =
+  p-word i; v0 =
+  speed-word i; a0 =
+  acceleration-word i; rate =
+  j-word i; d1 =
+  d1; d2 =
+  d2 })
+Both i acc (Err TrajectoryDuration) =
+  Fastest-back i acc (Err Long)
+Both i acc (Err _) =
+  Lift { 0, 1 } ⊥
+abbrev pub past : ℕ → ℕ → Type 0
+past x l =
+  value l ≺ value (x % sign-bit)
+abbrev pub Single : input-Input → Bool → Type 0
+Single i true =
+  Limit (a-word i)
+  × Limit (j-word i)
+  × Finite (acceleration-word i)
+  × past (acceleration-word i) (a-word i)
+Single i false =
+  Limit (v-word i)
+  × Limit (a-word i)
+  × Finite (speed-word i)
+  × past (speed-word i) (v-word i)
+abbrev pub falls : ℕ → ℕ
+falls x =
+  cond (ltb x sign-bit) 1 0
+abbrev pub One : input-Input → Bool → Result parts-Lead input-Error → Type 1
+One i true (Ok l) =
+  (d : ℕ)
+  × Lift { 0, 1 } (Shed (acceleration-word i) (a-word i) (j-word i) (Some d))
+  × Soonest (acceleration-word i) (a-word i) (j-word i)
+  × Lift { 0, 1 } (l ≡ record { kind =
+  1; down =
+  falls (acceleration-word i); p0 =
+  p-word i; v0 =
+  speed-word i; a0 =
+  acceleration-word i; rate =
+  j-word i; d1 =
+  d; d2 =
+  0 })
+One i false (Ok l) =
+  (d : ℕ)
+  × Lift { 0, 1 } (Shed (speed-word i) (v-word i) (a-word i) (Some d))
+  × Soonest (speed-word i) (v-word i) (a-word i)
+  × Lift { 0, 1 } (l ≡ record { kind =
+  2; down =
+  falls (speed-word i); p0 =
+  p-word i; v0 =
+  speed-word i; a0 =
+  0; rate =
+  a-word i; d1 =
+  0; d2 =
+  d })
+One i true (Err TrajectoryDuration) =
+  Lift { 0, 1 } (Shed (acceleration-word i) (a-word i) (j-word i) None)
+  × Soonest (acceleration-word i) (a-word i) (j-word i)
+One i false (Err TrajectoryDuration) =
+  Lift { 0, 1 } (Shed (speed-word i) (v-word i) (a-word i) None)
+  × Soonest (speed-word i) (v-word i) (a-word i)
+One i _ (Err _) =
+  Lift { 0, 1 } ⊥
+abbrev pub starts-past : reason-Rule → Bool
+starts-past r =
+  leb 17 (number r) && leb (number r) 19
+abbrev pub Out : input-Input → Type 0
+Out i =
+  (r : reason-Rule)
+  × (starts-past r ≡ true)
+  × First (Holds i) (Some r)
+abbrev pub ReadyAt : input-Control → Bool → input-Input → Type 0
+ReadyAt Velocity u i =
+  (u ≡ false)
+  × Single i true
+ReadyAt Position true i =
+  Single i false
+ReadyAt Position false i =
+  Limits i
+abbrev pub Ready : input-Input → Type 0
+Ready i =
+  ReadyAt i.control (unlimited i) i
+abbrev pub WayAt : input-Control → Bool → input-Input → ℕ → Result parts-Lead input-Error → Type 1
+WayAt Velocity u i acc r =
+  One i true r
+  × Lift { 0, 1 } (acc ≡ a-word i)
+WayAt Position true i acc r =
+  One i false r
+  × Lift { 0, 1 } (acc ≡ a-word i)
+WayAt Position false i acc r =
+  Lift { 0, 1 } (Usable (a-word i) (v-word i) (j-word i) acc)
+  × Both i acc r
+abbrev pub Way : input-Input → parts-Lead → ℕ → Type 1
+Way i l acc =
+  WayAt i.control (unlimited i) i acc (Ok l)
+abbrev pub Ways : input-Input → Result (parts-Lead
+  × ℕ) input-Error → Type 1
+Ways i (Ok w) =
+  Way i w.0 w.1
+Ways i (Err e) =
+  (acc : ℕ)
+  × WayAt i.control (unlimited i) i acc (Err e)
+abbrev pub facing : parts-Lead → State3 → State3
+facing l s =
+  cond (eqb l.down 1) s (qneg s.0, qneg s.1, s.2)
+abbrev pub Passing : State3 → State3 → State3 → Type 0
+Passing x e s =
+  (e.0 ≼ s.0)
+  × (s.0 ≼ x.0)
+  × ((x.1 ≼ s.1)
+  ⊎ (e.1 ≼ s.1))
+  × ((s.1 ≼ x.1)
+  ⊎ ((s.1 ≼ e.1)
+  ⊎ ((Q0 ≼ x.0)
+  × ((2 // (2 ^ 0)) ⊠ s.1 ≼ (2 // (2 ^ 0)) ⊠ x.1 ⊞ x.0 ⊠ x.0))))
+abbrev pub Keeps : Result parts-Motion input-Error → Type 0
+Keeps (Ok m) =
+  m.lead.kind ≢ 0 → (t : ℚ) → Q0 ≼ t → t ≺ begins m.lead → Passing (facing m.lead (initial (led m.lead))) (
+  facing m.lead (reached (led m.lead))) (facing m.lead (exact (led m.lead) t))
+Keeps (Err _) =
+  ⊤
+abbrev pub brim : ℚ → ℚ
+brim l =
+  l ⊞ l ⊠ (1 // (2 ^ 18))
+abbrev pub Slow-back : ℚ → ℚ → State3 → State3 → Type 0
+Slow-back r v x s =
+  ((x.1 ≼ s.1)
+  ⊎ (qneg (r ⊠ brim v) ≼ s.1))
+  × ((s.1 ≼ x.1)
+  ⊎ ((s.1 ≼ r ⊠ brim v)
+  ⊎ ((Q0 ≼ x.0)
+  × ((2 // (2 ^ 0)) ⊠ s.1 ≼ (2 // (2 ^ 0)) ⊠ x.1 ⊞ x.0 ⊠ x.0))))
+abbrev pub Eased : ℚ → State3 → State3 → Type 0
+Eased a x s =
+  (qneg (brim a) ≼ s.0)
+  × (s.0 ≼ x.0)
+abbrev pub RidesAt : input-Control → Bool → input-Input → ℚ → State3 → State3 → Type 0
+RidesAt Velocity u i r x s =
+  Eased (value (a-word i)) x s
+RidesAt Position true i r x s =
+  Slow-back r (value (v-word i)) x s
+RidesAt Position false i r x s =
+  Eased (value (a-word i)) x s
+  × Slow-back r (value (v-word i)) x s
+abbrev pub Riding : input-Input → parts-Lead → Type 0
+Riding i l =
+  (t : ℚ) → Q0 ≼ t → t ≺ begins l → RidesAt i.control (unlimited i) i (value (led l) .j) (facing l (initial (
+  led l))) (facing l (exact (led l) t))
+abbrev pub Rides : input-Input → parts-Lead → Type 0
+Rides i l =
+  Riding (stood i) l
+abbrev pub Rides-back : input-Input → Result parts-Motion input-Error → Type 0
+Rides-back i (Ok m) =
+  m.lead.kind ≢ 0 → Rides i m.lead
+Rides-back i (Err e) =
+  ⊤
+abbrev pub Clamped : ℕ → ℕ → ℕ → Type 0
+Clamped x l r =
+  (Within x l
+  × (r ≡ x))
+  ⊎ ((¬ (Within x l))
+  × (r ≡ cond (ltb x sign-bit) l (l + sign-bit)))
+abbrev pub spare : ℚ → ℚ
+spare x =
+  mag x ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074))
+abbrev pub Floor : ℚ → ℚ → ℕ → ℕ → Type 0
+Floor q y l r =
+  Within r l
+  × (value r ⊠ y ≼ q)
+  × (q ≼ (value r ⊞ spare (value r)) ⊠ y)
+abbrev pub settled : ℕ → ℕ → ℕ → ℚ
+settled v a j =
+  (2 // (2 ^ 0)) ⊠ value j ⊠ value v ⊞ value a ⊠ mag (value a)
+abbrev pub Turnable : ℕ → ℕ → ℕ → Type 0
+Turnable a l j =
+  (a < 2 ^ 64)
+  × Squared a (reach l j)
+abbrev pub room : ℕ → ℕ → ℕ → ℚ
+room a l j =
+  (2 // (2 ^ 0)) ⊠ value j ⊠ value l ⊟ value a ⊠ value a
+abbrev pub Settles : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Settles v a l j r =
+  let two =
+  (2 // (2 ^ 0)) ⊠ value j in
+  Within r l
+  × (((r ≡ v)
+  × (cond (ltb a sign-bit) (two ⊠ value v) (qneg (two ⊠ value v)) ≼ room a l j))
+  ⊎ ((f : ℕ)
+  × Floor (room a l j) two l f
+  × (((a < sign-bit)
+  × (value r ≡ value f)
+  × (room a l j ≺ two ⊠ value v))
+  ⊎ ((sign-bit ≤ a)
+  × (value r ≡ qneg (value f))
+  × (room a l j ≺ qneg (two ⊠ value v))))))
+abbrev pub Ends-at : sample-Trajectory → Option (ℕ
+  × ℕ
+  × ℕ) → Type 0
+Ends-at tr (Some e) =
+  Toward e.0 (six-jj tr) (reached tr) .2
+  × Toward e.1 (value tr.j) (reached tr) .1
+  × Toward e.2 (1 // (2 ^ 0)) (reached tr) .0
+Ends-at tr None =
+  Beyond tr (reached tr)
+abbrev pub gap : ℕ → ℚ
+gap d =
+  value d ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074))
+abbrev pub slip : parts-Lead → ℚ
+slip l =
+  value l.rate ⊠ gap l.d1
+abbrev pub tol : parts-Lead → ℚ
+tol l =
+  cond (eqb l.kind 1) ((mag (reached (led l)) .0 ⊞ slip l) ⊠ (gap l.d1 ⊞ gap l.d1 ⊞ gap l.d2) ⊞ slip l ⊠ value
+  l.d2) (value l.rate ⊠ gap l.d2)
+abbrev pub blur : parts-Lead → ℚ → ℚ
+blur l acc =
+  (acc ⊞ slip l ⊞ slip l) ⊠ (gap l.d1 ⊞ gap l.d1 ⊞ gap l.d2) ⊞ slip l ⊠ value l.d2
+abbrev pub part : ℕ → ℚ
+part l =
+  value l ⊠ (1 // (2 ^ 20))
+abbrev pub FineAt : input-Control → Bool → input-Input → ℕ → parts-Lead → Type 0
+FineAt Velocity u i acc l =
+  slip l ≼ part acc
+FineAt Position true i acc l =
+  value l.rate ⊠ gap l.d2 ≼ part (v-word i)
+FineAt Position false i acc l =
+  (slip l ≼ part acc)
+  × (blur l (value acc) ≼ part (v-word i))
+abbrev pub Fine : input-Input → ℕ → parts-Lead → Type 0
+Fine i acc l =
+  FineAt i.control (unlimited i) i acc l
+abbrev pub Speed-at : parts-Lead → ℚ → Type 0
+Speed-at l x =
+  (reached (led l)) .1 ≡ value (led l) .j ⊠ x
+abbrev pub Place-at : parts-Lead → ℚ → Type 0
+Place-at l x =
+  (reached (led l)) .2 ≡ six-jj (led l) ⊠ x
+abbrev pub InsideAt : input-Control → Bool → input-Input → ℕ → input-State → Type 0
+InsideAt Velocity u i acc s =
+  Within (to_bits s.a) (a-word i)
+InsideAt Position true i acc s =
+  Within (to_bits s.v) (v-word i)
+InsideAt Position false i acc s =
+  Within (to_bits s.v) (v-word i)
+  × Within (to_bits s.a) acc
+  × Size (settled (to_bits s.v) (to_bits s.a) (j-word i)) ((2 // (2 ^ 0)) ⊠ value (j-word i) ⊠ value (v-word i
+  ))
+abbrev pub StepAt : input-Control → Bool → parts-Lead → input-State → Type 0
+StepAt c u l s =
+  ((p : ℚ)
+  × Place-at l p
+  × Size (value (to_bits s.p) ⊟ p) (spare p))
+  × ((v : ℚ)
+  × Speed-at l v
+  × elim c [
+  | Velocity ↦ Size (value (to_bits s.v) ⊟ v) (spare v)
+  | Position ↦ Size (value (to_bits s.v) ⊟ v) (tol l ⊞ tol l ⊞ spare v ⊞ spare v ⊞ spare v)])
+  × cond u ⊤ (Size (value (to_bits s.a) ⊟ (reached (led l)) .0) (slip l ⊞ spare (reached (led l)) .0))
+abbrev pub Landed : input-Input → parts-Lead → ℕ → Result input-State input-Error → Type 0
+Landed i l acc (Ok s) =
+  (InsideAt i.control (unlimited i) i acc s
+  × StepAt i.control (unlimited i) l s)
+  × Fine i acc l
+Landed i l acc (Err InvalidInput) =
+  Beyond (led l) (reached (led l))
+  ⊎ (¬ (Fine i acc l))
+Landed i l acc (Err _) =
+  ⊥
+abbrev pub restarted : input-Input → input-State → input-Input
+restarted i s =
+  record { control =
+  i.control; current =
+  s; target =
+  i.target; limits =
+  i.limits }
+abbrev pub Returned : input-Input → Result (parts-Lead
+  × input-State) input-Error → Type 1
+Returned i (Ok r) =
+  (acc : ℕ)
+  × Way (stood i) r.0 acc
+  × Lift { 0, 1 } (Landed (stood i) r.0 acc (Ok r.1))
+Returned i (Err e) =
+  ◌⊎◌ { 1, 1 } (Ways (stood i) (Err e)) ((acc : ℕ)
+  × (l : parts-Lead)
+  × Way (stood i) l acc
+  × Lift { 0, 1 } (Landed (stood i) l acc (Err e)))
+abbrev pub Returning : input-Input → Result (parts-Lead
+  × input-State) input-Error → Type 0
+Returning i (Ok r) =
+  (r.0.kind ≢ 0)
+  × ((tr : sample-Trajectory) → Keeps (Ok (record { main =
+  tr; lead =
+  r.0 })))
+  × Rides i r.0
+Returning i (Err e) =
+  ⊤
+abbrev pub Recovered : input-Input → Result parts-Motion input-Error → Type 1
+Recovered i (Ok m) =
+  (acc : ℕ)
+  × (s : input-State)
+  × Way (stood i) m.lead acc
+  × Lift { 0, 1 } (Landed (stood i) m.lead acc (Ok s))
+  × Planned-main (restarted i s) (Ok m.main)
+  × Lift { 0, 1 } (Safe-main (restarted i s) (Ok m.main))
+Recovered i (Err e) =
+  ◌⊎◌ { 1, 1 } (Ways (stood i) (Err e)) ((acc : ℕ)
+  × (l : parts-Lead)
+  × Way (stood i) l acc
+  × ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (Landed (stood i) l acc (Err e))) ((s : input-State)
+  × Lift { 0, 1 } (Landed (stood i) l acc (Ok s))
+  × Planned-main (restarted i s) (Err e)))
+abbrev pub Planned : input-Input → Result parts-Motion input-Error → Type 1
+Planned i (Ok m) =
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (m.lead ≡ none)
+  × Planned-main i (Ok m.main)
+  × Lift { 0, 1 } (Safe-main i (Ok m.main))) (Lift { 0, 1 } (Out i)
+  × Recovered i (Ok m))
+Planned i (Err e) =
+  ◌⊎◌ { 1, 1 } (Planned-main i (Err e)
+  × Lift { 0, 1 } (e ≡ InvalidInput → ¬ (Out i))) (Lift { 0, 1 } (Out i)
+  × Recovered i (Err e))
+abbrev pub Safe : input-Input → Result parts-Motion input-Error → Type 0
+Safe i (Ok m) =
+  Always i m.main
+  × Keeps (Ok m)
+  × Rides-back i (Ok m)
+Safe i (Err e) =
+  ⊤
+abbrev pub JerksOn : parts-Motion → ℚ → Result Float input-Error → Type 0
+JerksOn m t (Ok out) =
+  Scale m.main
+  × Wellformed m.main
+  × Rated m.main (onward-time m t) (value (to_bits out))
+  × Under m.main (onward-time m t) (value (to_bits out))
+  × Over m.main (onward-time m t) (value (to_bits out))
+JerksOn m t (Err InvalidInput) =
+  (¬ (Wellformed m.main))
+  ⊎ (¬ (Scale m.main))
+JerksOn m t (Err _) =
+  ⊥
+abbrev pub Jerks : parts-Motion → Float → Result Float input-Error → Type 0
+Jerks m t r =
+  ((m.lead.kind ≡ 0)
+  × Jerked m.main t r
+  × Bounded m.main t r
+  × Still m.main t r)
+  ⊎ ((m.lead.kind ≢ 0)
+  × (((¬ (Readable m.lead t))
+  × (r ≡ Err InvalidInput))
+  ⊎ (Readable m.lead t
+  × ((Reached m.lead (value (to_bits t))
+  × JerksOn m (value (to_bits t)) r)
+  ⊎ ((value (to_bits t) ≺ begins m.lead)
+  × Jerked (led m.lead) t r
+  × Bounded (led m.lead) t r
+  × Still (led m.lead) t r)))))
+abbrev pub Stopped : input-State → input-Limits → Result parts-Motion input-Error → Type 1
+Stopped s l (Ok m) =
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (m.lead ≡ none)
+  × Stops s l (Ok m.main)
+  × Lift { 0, 1 } (Halts s l (Ok m.main))) (Stops s l (Err InvalidInput)
+  × Lift { 0, 1 } ((served (to_bits l.v_max) ≡ true)
+  × Out (halt s l))
+  × Planned (halt s l) (Ok m)
+  × Lift { 0, 1 } (Safe (halt s l) (Ok m)))
+Stopped s l (Err e) =
+  ◌⊎◌ { 1, 1 } (Stops s l (Err e)
+  × Lift { 0, 1 } (((e ≡ InvalidInput) → ⊥)
+  ⊎ ((¬ (served (to_bits l.v_max) ≡ true))
+  ⊎ (¬ (Out (halt s l)))))) (Stops s l (Err InvalidInput)
+  × Lift { 0, 1 } ((served (to_bits l.v_max) ≡ true)
+  × Out (halt s l))
+  × Planned (halt s l) (Err e))
+abbrev pub On-way : Bool → parts-Motion → ℕ → Float → input-State → Type 0
+On-way free held k δ s =
+  (k ≤ 2 ^ 53)
+  × ((out : input-State)
+  × Sampled held (product k δ) (Ok out)
+  × (here free out s ≡ true))
+abbrev pub Holdable : replan-Held → ℕ → Float → input-Input → Type 0
+Holdable held k δ now =
+  (same held.input now ≡ true)
+  × Wellformed held.motion.main
+  × Scale held.motion.main
+  × (aims held.input held.motion.main ≡ true)
+  × On-way (free now.limits.j_max) held.motion k δ now.current
+abbrev pub rest-of : parts-Motion → ℕ → ℕ → ℚ
+rest-of m k cycle =
+  span m ⊟ value m.main.j ⊠ elapsed k cycle
+abbrev pub Shorter : parts-Motion → parts-Motion → ℕ → ℕ → Type 0
+Shorter fresh held k cycle =
+  span fresh ⊠ value held.main.j ≺ rest-of held k cycle ⊠ value fresh.main.j
+abbrev pub NotShorter : parts-Motion → parts-Motion → ℕ → ℕ → Type 0
+NotShorter fresh held k cycle =
+  rest-of held k cycle ⊠ value fresh.main.j ≼ span fresh ⊠ value held.main.j
+abbrev pub Replanned : replan-Held → ℕ → Float → input-Input → Result (Option replan-Held) input-Error → Type 1
+Replanned held k δ now (Ok None) =
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (held.motion.lead.kind ≡ 0)
+  × Replanned-main (record { input =
+  held.input; trajectory =
+  held.motion.main }) k δ now (Ok None)) (Lift { 0, 1 } (Pace (to_bits δ))
+  × Lift { 0, 1 } (Holdable held k δ now)
+  × ◌⊎◌ { 1, 1 } ((e : input-Error)
+  × Planned now (Err e)) ((fresh : parts-Motion)
+  × Planned now (Ok fresh)
+  × Lift { 0, 1 } (NotShorter fresh held.motion k (to_bits δ))))
+Replanned held k δ now (Ok (Some fresh)) =
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (held.motion.lead.kind ≡ 0)
+  × Lift { 0, 1 } (fresh.motion.lead ≡ none)
+  × Replanned-main (record { input =
+  held.input; trajectory =
+  held.motion.main }) k δ now (Ok (Some (record { input =
+  fresh.input; trajectory =
+  fresh.motion.main })))) (Lift { 0, 1 } (Pace (to_bits δ))
+  × Planned now (Ok fresh.motion)
+  × Lift { 0, 1 } (Holdable held k δ now → Shorter fresh.motion held.motion k (to_bits δ))
+  × Lift { 0, 1 } (fresh.input ≡ now))
+Replanned held k δ now (Err e) =
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } ((¬ (Pace (to_bits δ)))
+  × (e ≡ InvalidInput))) (Lift { 0, 1 } (Pace (to_bits δ))
+  × ◌⊎◌ { 1, 1 } (Planned now (Err e)) (Lift { 0, 1 } (e ≡ InvalidInput → ⊥)
+  × Planned-main now (Err e))
+  × Lift { 0, 1 } (¬ (Holdable held k δ now)))
+

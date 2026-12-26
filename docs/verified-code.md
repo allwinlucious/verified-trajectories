@@ -2,8 +2,8 @@
 
 Seventeen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
-what the proof covers, how it was tested). [The library](library.md) uses all but `recovery`,
-which is a separate program.
+what the proof covers, how it was tested). [The library](library.md) uses all of them but
+`position_jerk_directional`.
 
 | Crate | Functions | Notes |
 |---|---|---|
@@ -17,7 +17,7 @@ which is a separate program.
 | [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
 | [`position_jerk_directional`](../rattle/position_jerk_directional/), the same with separate limits in each direction (`v_min`, `v_max`, `a_min`, `a_max`; not yet used by the library) | `fastest` | [notes](../rattle/position_jerk_directional/NOTES.md) |
-| [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them (not yet used by the library) | `recover` | [notes](../rattle/recovery/NOTES.md) |
+| [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them | `recover` | [notes](../rattle/recovery/NOTES.md) |
 | [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `position_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
 | [`queries`](../rattle/queries/), the least and greatest position of a planned motion, also of a joint in a group, when it is at a position or has a speed, and its phases | `motion_extrema`, `motion_first_time_at`, `motion_first_time_at_speed`, `motion_phases` | [notes](../rattle/queries/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
@@ -39,7 +39,11 @@ the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and 
 [`joint_loop`](../rattle/joint_loop/NOTES.md) the control loop and protective stop for those,
 [`any_joints`](../rattle/any_joints/NOTES.md) one list for joints of all kinds under `durations`,
 [`shared_motion`](../rattle/shared_motion/NOTES.md) the state of a joint of a group at a time,
-[`group_motion`](../rattle/group_motion/NOTES.md) all joints of a group together, and
+[`group_motion`](../rattle/group_motion/NOTES.md) all joints of a group together,
+[`outside`](../rattle/outside/) a start outside the limits for one joint, over `motion` and `recovery`,
+[`outside_joints`](../rattle/outside_joints/) the same for several joints, over `joint_modes`,
+[`late_durations`](../rattle/late_durations/) `durations` for joints that begin at different times (these three are described in
+[start-outside.md](../spec/start-outside.md)), and
 [`ffi`](../rattle/ffi/) the C interface of `motion`, `controller`, `joint_modes` and `joint_loop`. The contracts of `ffi` say that each C function gives the library's
 answer; that a C caller's pointers are good is assumed.
 

@@ -42,6 +42,11 @@ pub const START: Clock =
 #[total] pub fn turned(clock: &Clock, cycle: f64) -> Option<Clock>
   requires { Regular cycle }
   ensures { Turned cycle clock.now result }
+#[total] pub fn time(out: &mut F, clock: &Clock, cycle: f64, s0: &mut F, s1: &mut F)
+  ensures { out.new.0 ≡ on clock.now cycle }
+  ensures size { out.new.1 ≤ 1074 }
+  ensures reach { (out.new.2 ≤ 17)
+  × (out.new.3 ≤ 18) }
 #[total] pub fn since(clock: &Clock, cycle: f64) -> D
   ensures { result.0 ≡ on clock.now cycle }
   ensures size { result.1 ≤ 1074 }
@@ -98,6 +103,19 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   ensures { result ≡ specs.stands input.now }
 #[total] pub fn grouped(joint: &Joint) -> bool
   ensures { result ≡ specs.grouped joint.now }
+#[total] pub fn on_line(joint: &Joint) -> bool
+  ensures { result ≡ specs.on-line joint.now }
+#[total] pub fn crowd(joints: &[Joint]) -> Vec<Member>
+  ensures { result ≡ specs.crowd joints.now }
+#[total] pub fn each_alone<level l>(joints: &[Joint]) -> Result<Vec<Motion>, Fault>
+  where l >= 1, logic l
+  ensures { specs.EachAlone joints.now result }
+#[total] pub fn deal(joints: &[Joint], own: &[Motion], moved: &[Motion]) -> Vec<Motion>
+  requires { length own.now ≡ length joints.now }
+  requires all { length moved.now ≡ length (specs.members joints.now) }
+  ensures { result ≡ specs.dealt joints.now own.now moved.now }
+#[total] pub fn shared_motions(all: &[Shared]) -> Vec<Motion>
+  ensures { result ≡ specs.shares all.now }
 #[total] pub fn drifts(joint: &Joint) -> bool
   ensures { result ≡ true → specs.Watched-on joint.now }
   ensures back { result ≡ false → ¬ (specs.Watched-on joint.now) }
@@ -111,7 +129,7 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   ensures { specs.First-leaves joints.now planned.now result }
 #[total] pub fn free(pace: Pace) -> bool
   ensures { result ≡ specs.free pace }
-#[total] pub(crate) fn motions<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
+#[total] pub fn motions<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures { specs.Moved joints.now pace result }
 #[total] pub fn plan_joints_at<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
@@ -134,7 +152,6 @@ pub mod joints;
 pub mod motion;
 pub mod settle;
 pub mod timing;
-pub mod span;
 
 == rattle/joint_modes/src/motion.rt
 #![dialect(Rattle)]
@@ -173,20 +190,6 @@ ghost { from Rattle.joint_modes.specs.Settle use arrives, arriving, chosen, sett
 #[total] pub fn settle(joints: &mut [Joint], all: &[bool])
   ensures { joints.new ≡ settled (arriving joints.old) joints.old all.now }
 
-== rattle/joint_modes/src/span.rt
-#![dialect(Rattle)]
-use crate::motion::{ Motion, duration, rate, span as length };
-use motion::input::Error;
-use ramps::nat::{ at_most, decode, times };
-ghost
-  { from Rattle.joint_modes.specs.Span use All-last as All_last, First-of as First_of, Last-of as Last_of, Refuses
-  , Spans, Within }
-  ;
-#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Span { pub first: f64, pub last: f64, pub first_joint: u64,
-  pub last_joint: u64, }
-#[total] pub fn span(motions: &[Motion]) -> Result<Span, Error>
-  ensures { Spans motions.now result }
-
 == rattle/joint_modes/src/timing.rt
 #![dialect(Rattle)]
 ghost
@@ -212,6 +215,8 @@ pub const LEAST_TIME: Timing =
   ensures { Timed input.now pace result }
   ensures kept { elim result [Ok m ↦ specs.Keeps-motion input.now m
   | Err e ↦ ⊤] }
+#[total] pub fn single(joint: &Joint) -> bool
+  ensures { result ≡ single joint.now }
 #[total] pub fn plan_joints_each<level l>(joints: &[Joint], pace: Pace) -> Result<Vec<Motion>, Fault>
   where l >= 1, logic l
   ensures planned { Each joints.now pace result }
@@ -363,6 +368,10 @@ JerkAt (Shared m) t out =
 
 == rattle/joint_modes/specs/Lemmas.antt
 pub mod Slower
+pub mod Lists
+pub mod Speed
+pub mod Keeps
+pub mod Reads
 pub mod Instants
 pub mod Whole
 pub mod Times
@@ -375,7 +384,6 @@ pub mod Timing
 pub mod Settle
 pub mod Lemmas
 pub mod Jerk
-pub mod Span
 from Prim.Native.Nat use suc, zero as nought, ◌^◌
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
@@ -1056,59 +1064,6 @@ settled moving (j ∷ js) (x ∷ xs) =
   cond x (record { mode =
   chosen moving; input =
   j.input; }) j ∷ settled moving js xs
-
-== rattle/joint_modes/specs/Span.antt
-from RattleGenerated.Prelude use Err, List, Ok, Result, Some, [], length, ℕ, ◌<◌, ◌≡◌, ◌⊎◌
-from RattleFloats.Ieee use Float
-from Rattle.joint_modes.specs use Lasts, rate, span
-from Rattle.joint_modes.types use motion-Motion, span-Span
-from Rattle.motion.specs use value
-from Rattle.motion.types use input-Error, InvalidInput
-from native.List use get_elem?
-from reals.Rational.Rat use ℚ, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
-abbrev pub Within : motion-Motion → motion-Motion → Type 0
-Within a b =
-  span a ⊠ value (rate b) ≼ span b ⊠ value (rate a)
-abbrev pub All-last : List motion-Motion → ℕ → Type 0
-All-last ms n =
-  (j : ℕ) (m : motion-Motion) → j < n → get_elem? ms j ≡ Some m → (t : Float)
-  × Lasts m (Ok t)
-abbrev pub Last-of : List motion-Motion → ℕ → ℕ → Type 0
-Last-of ms n k =
-  (b : motion-Motion)
-  × (k < n)
-  × (get_elem? ms k ≡ Some b)
-  × ((j : ℕ) (m : motion-Motion) → j < n → get_elem? ms j ≡ Some m → Within m b
-  × (j < k → ¬ (Within b m)))
-abbrev pub First-of : List motion-Motion → ℕ → ℕ → Type 0
-First-of ms n k =
-  (a : motion-Motion)
-  × (k < n)
-  × (get_elem? ms k ≡ Some a)
-  × ((j : ℕ) (m : motion-Motion) → j < n → get_elem? ms j ≡ Some m → Within a m
-  × (j < k → ¬ (Within m a)))
-abbrev pub Time-of : List motion-Motion → ℕ → Float → Type 0
-Time-of ms k t =
-  (m : motion-Motion)
-  × (get_elem? ms k ≡ Some m)
-  × Lasts m (Ok t)
-abbrev pub Refuses : List motion-Motion → input-Error → Type 0
-Refuses ms e =
-  (j : ℕ)
-  × (m : motion-Motion)
-  × (get_elem? ms j ≡ Some m)
-  × Lasts m (Err e)
-abbrev pub Spans : List motion-Motion → Result span-Span input-Error → Type 0
-Spans ms (Ok s) =
-  All-last ms (length ms)
-  × First-of ms (length ms) s.first_joint
-  × Last-of ms (length ms) s.last_joint
-  × Time-of ms s.first_joint s.first
-  × Time-of ms s.last_joint s.last
-Spans ms (Err e) =
-  ((ms ≡ [])
-  × (e ≡ InvalidInput))
-  ⊎ Refuses ms e
 
 == rattle/joint_modes/specs/Timing.antt
 from Prim.Native.Nat use ◌^◌

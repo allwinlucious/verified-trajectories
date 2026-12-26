@@ -1,0 +1,153 @@
+-- The exact state at the end of the way back: that of recovery, over the rationals.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, ℕ, cond, eqb, true, false, ◌%◌, ◌+◌, ◌≡◌
+from Rattle.motion.specs use value, reached, six-jj, mag, State3, advance, Size
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of
+from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, zero-word
+from Rattle.outside.crate.proofs.Words use weak
+from Rattle.outside.specs use led
+from Rattle.outside.types use parts-Lead
+from Rattle.recovery.specs use Physical
+from Rattle.recovery.specs.Checks use gap as gapᵣ
+from RattleFloats.Proofs.Real use rat-sub, rat_reflects
+from RattleFloats.Proofs.Sizes use rat-abs
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RR
+from RattleFloats.Solve.Real use ℝ_algebra
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Rational.Rat use abs as absq
+use reals.Solver.Order as Order
+from reals.Field.RatField use rat-neg
+from reals.Field.FieldLaws use rat-add, rat-mul
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, neg, abs, ½, ◌-◌ as ◌⊖◌, ◌+◌ as ◌⊕◌, ◌*◌ as ◌⊗◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev lead1 : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → parts-Lead
+lead1 dn p v a j d h = record { kind = 1; down = dn; p0 = p; v0 = v; a0 = a; rate = j; d1 = d; d2 = h }
+
+-- A ramp with the jerk k j for the time d, and a hold for the time h.
+abbrev pub a-end : ℚ → ℚ → ℚ → ℚ → ℚ
+a-end k j a d = a ⊞ k ⊠ (j ⊠ d)
+
+abbrev pub v-end : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+v-end k j v a d h = v ⊞ (a ⊞ a-end k j a d) ⊠ d ⊠ (1 // (2 ^ 1)) ⊞ a-end k j a d ⊠ h
+
+abbrev p-end : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+p-end k j p v a d h =
+    let six = 1 // 6 in
+    let half = 1 // (2 ^ 1) in
+    p ⊞ v ⊠ d ⊞ half ⊠ (a ⊠ (d ⊠ d)) ⊞ six ⊠ (k ⊠ (j ⊠ (d ⊠ d ⊠ d)))
+    ⊞ (v ⊞ a ⊠ d ⊞ half ⊠ (k ⊠ (j ⊠ (d ⊠ d)))) ⊠ h ⊞ half ⊠ (a-end k j a d ⊠ (h ⊠ h))
+
+abbrev rest : State3 → State3
+rest s = advance Q0 Q0 s
+
+-- The seven phases, of which the third has the length j z with z = 0.
+abbrev seven : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → State3
+seven k k' j p v a d h z =
+    rest (rest (rest (rest (advance k' (j ⊠ z) (advance Q0 (j ⊠ h) (advance k (j ⊠ d)
+      (a, j ⊠ v, (6 // (2 ^ 0)) ⊠ (j ⊠ j ⊠ p))))))))
+
+pub fallen-end : (p v a j d h : ℕ) (k : ℚ) → (dn : Bool) → k ≡ cond dn (qneg (1 // 1)) (1 // 1)
+    → let l = lead1 (cond dn 1 0) p v a j d h in
+      ((reached (led l)).0 ≡ a-end k (value j) (value a) (value d))
+      × ((reached (led l)).1 ≡ value j ⊠ v-end k (value j) (value v) (value a) (value d) (value h))
+      × ((reached (led l)).2 ≡ six-jj (led l) ⊠ p-end k (value j) (value p) (value v) (value a) (value d) (value h))
+fallen-end p v a j d h k true e =
+    let go : reached (led (lead1 1 p v a j d h)) ≡ seven k (1 // 1) (value j) (value p) (value v) (value a) (value d) (value h) Q0 =
+      ap (λ k. seven k (1 // 1) (value j) (value p) (value v) (value a) (value d) (value h) (value 0)) (sym e)
+      ∙ ap (seven k (1 // 1) (value j) (value p) (value v) (value a) (value d) (value h)) zero-word in
+    ( ap (λ s. s.0) go ∙ ring (reify atom) (unfold alike in tt), ap (λ s. s.1) go ∙ ring (reify atom) (unfold alike in tt)
+    , ap (λ s. s.2) go ∙ ring (reify atom) (unfold alike in tt) )
+fallen-end p v a j d h k false e =
+    let go : reached (led (lead1 0 p v a j d h)) ≡ seven k (qneg (1 // 1)) (value j) (value p) (value v) (value a) (value d) (value h) Q0 =
+      ap (λ k. seven k (qneg (1 // 1)) (value j) (value p) (value v) (value a) (value d) (value h) (value 0)) (sym e)
+      ∙ ap (seven k (qneg (1 // 1)) (value j) (value p) (value v) (value a) (value d) (value h)) zero-word in
+    ( ap (λ s. s.0) go ∙ ring (reify atom) (unfold alike in tt), ap (λ s. s.1) go ∙ ring (reify atom) (unfold alike in tt)
+    , ap (λ s. s.2) go ∙ ring (reify atom) (unfold alike in tt) )
+
+-- ---- recovery's allowances over the rationals
+
+radd : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x ⊕ y ≡ rat (a ⊞ b)
+radd {x} {y} {a} {b} h k = (λ n. h n ⊕ k n) ∙ sym (rat-add a b)
+
+rsub : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x ⊖ y ≡ rat (a ⊟ b)
+rsub {x} {y} {a} {b} h k = (λ n. h n ⊖ k n) ∙ sym (rat-sub a b)
+
+rmul : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x ⊗ y ≡ rat (a ⊠ b)
+rmul {x} {y} {a} {b} h k = (λ n. h n ⊗ k n) ∙ sym (rat-mul a b)
+
+pub rneg : {x : ℝ} {a : ℚ} → x ≡ rat a → neg x ≡ rat (qneg a)
+unfolding qneg neg reals.Field.RatField.ℚ_field
+rneg {x} {a} h = (λ n. neg (h n)) ∙ sym (rat-neg ℝ a)
+
+rhalf : ½ {R = ℝ} ≡ rat (1 // (2 ^ 1))
+rhalf = RR.ring (reify RR.atom) (unfold RR.alike in tt)
+
+abs-mag : (x : ℚ) → absq x ≡ mag x
+abs-mag x =
+    elim (which (leb Q0 x)) [
+      | inl yes' ↦
+        let up = above-of Q0 x yes' in
+        Order.abs_of_nonneg ℚ_algebra x up ∙ sym (mag-pos x up)
+      | inr no' ↦
+        let down = weak (below-of Q0 x no') in
+        Order.abs_of_nonpos ℚ_algebra x down
+        ∙ sym (mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt)) (lin down (reify atom) unfold follows in tt))
+    ]
+
+rabs : {x : ℝ} {a : ℚ} → x ≡ rat a → abs x ≡ rat (mag a)
+rabs {x} {a} h = ap abs h ∙ sym (rat-abs ℝ_algebra a) ∙ ap rat (abs-mag a)
+
+down-to : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x ≤ y → a ≼ b
+down-to {x} {y} {a} {b} h k le = rat_reflects a b (subst (λ z. z ≤ rat b) h (subst (λ z. x ≤ z) k le))
+
+abbrev gapq : ℚ → ℚ
+gapq d = d ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074))
+
+rgap : {x : ℝ} {a : ℚ} → x ≡ rat a → gapᵣ x ≡ rat (gapq a)
+rgap {x} {a} h =
+    radd (rmul refl h) refl ∙ ap rat (ring (reify atom) (unfold alike in tt))
+
+-- slip and tol for the end acceleration a.
+abbrev pub slipq : ℚ → ℚ → ℚ
+slipq j d = j ⊠ gapq d
+
+abbrev pub tolq : ℚ → ℚ → ℚ → ℚ → ℚ
+tolq j a d h = (mag a ⊞ slipq j d) ⊠ (gapq d ⊞ gapq d ⊞ gapq h) ⊞ slipq j d ⊠ h
+
+abbrev pub settledq : ℚ → ℚ → ℚ → ℚ
+settledq j v a = (j ⊞ j) ⊠ v ⊞ a ⊠ mag a
+
+-- How far the end of a falling recovery can be from the limits.
+abbrev pub Short : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Short lo hi n p j v a d h =
+    let a1 = a-end (qneg (1 // 1)) j a d in
+    let v2 = v-end (qneg (1 // 1)) j v a d h in
+    let tol = tolq j a1 d h in
+    (Q0 ≼ d) × (Q0 ≼ h) × (n ≼ a1) × (a1 ≼ p ⊞ slipq j d) × (lo ⊟ tol ≼ v2) × (v2 ≼ hi ⊞ tol)
+    × ((j ⊞ j) ⊠ (lo ⊟ tol) ≼ settledq j v2 a1) × (settledq j v2 a1 ≼ (j ⊞ j) ⊠ (hi ⊞ tol))
+
+pub short : {lo hi n p j v a d h : ℝ} (lo' hi' n' p' j' v' a' d' h' : ℚ) → lo ≡ rat lo' → hi ≡ rat hi' → n ≡ rat n' → p ≡ rat p'
+    → j ≡ rat j' → v ≡ rat v' → a ≡ rat a' → d ≡ rat d' → h ≡ rat h' → Physical lo hi n p j v a d h
+    → Short lo' hi' n' p' j' v' a' d' h'
+short lo hi n p j v a d h elo ehi en ep ej ev ea ed eh ph =
+    let a1 = a-end (qneg (1 // 1)) j a d in
+    let v2 = v-end (qneg (1 // 1)) j v a d h in
+    let ra1 = rsub ea (rmul ej ed) ∙ ap rat (a-same j a d) in
+    let rv1 = radd ev (rmul (rmul (radd ea ra1) ed) rhalf) in
+    let rv2 = radd rv1 (rmul ra1 eh) in
+    let rslip = rmul ej (rgap ed) in
+    let rtol = radd (rmul (radd (rabs ra1) rslip) (radd (radd (rgap ed) (rgap ed)) (rgap eh))) (rmul rslip eh) in
+    let rset = radd (rmul (radd ej ej) rv2) (rmul ra1 (rabs ra1)) in
+    ( down-to refl ed ph.0, down-to refl eh ph.1, down-to en ra1 ph.5
+    , down-to ra1 (radd ep rslip) ph.6, down-to (rsub elo rtol) rv2 ph.7, down-to rv2 (radd ehi rtol) ph.8
+    , down-to (rmul (radd ej ej) (rsub elo rtol)) rset ph.9, down-to rset (rmul (radd ej ej) (radd ehi rtol)) ph.10 )
+  where
+    a-same : (j a d : ℚ) → a ⊟ j ⊠ d ≡ a-end (qneg (1 // 1)) j a d
+    a-same j a d = ring (reify atom) (unfold alike in tt)

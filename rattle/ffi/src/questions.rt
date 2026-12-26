@@ -5,15 +5,16 @@
 
 use std::mem::MaybeUninit;
 
+use outside::parts::Motion;
 use motion::sample::Trajectory;
 use queries::extrema::{Extrema, extrema};
 use queries::first::{first_time_at, first_time_at_speed};
 use queries::joint;
 
-use crate::joints::{Move, unpacked};
+use crate::joints::{Move, unpacked_main};
 use crate::{INVALID_INPUT, OK, code};
 
-ghost { from Rattle.motion_ffi.specs.Questions use ExtremaCall, FirstCall, MoveExtremaCall, MoveFirstCall, MoveSpeedCall, SpeedCall, instant };
+ghost { from Rattle.motion_ffi.specs.Questions use ExtremaCall, FirstCall, MoveExtremaCall, MoveFirstCall, MoveSpeedCall, SpeedCall, direct as direct_main, instant };
 
 /// `motion_instant`: a time, or that there is none.
 #[derive(Copy, Clone, Drop)]
@@ -21,6 +22,14 @@ ghost { from Rattle.motion_ffi.specs.Questions use ExtremaCall, FirstCall, MoveE
 pub struct Instant {
     pub found: u32,
     pub time: f64,
+}
+
+// The trajectory without a way back, or nothing: the questions here are answered for one within its limits from the start.
+#[total]
+pub(crate) fn direct(motion: &Motion) -> Option<Trajectory>
+    ensures { result ≡ direct_main motion.now }
+{
+    if motion.lead.kind == 0 { Some(motion.main) } else { None }
 }
 
 #[total]
@@ -36,7 +45,7 @@ fn told(found: Option<f64>) -> Instant
 #[total]
 #[unsafe(no_mangle)]
 pub extern "C" fn motion_extrema<level l>(
-    trajectory: Option<&Trajectory>,
+    trajectory: Option<&Motion>,
     out: Option<&mut MaybeUninit<Extrema>>,
 ) -> u32
     where l >= 1, logic l
@@ -48,7 +57,10 @@ pub extern "C" fn motion_extrema<level l>(
     let (Some(trajectory), Some(out)) = (trajectory, out) else {
         return INVALID_INPUT;
     };
-    match extrema(trajectory) {
+    let Some(main) = direct(trajectory) else {
+        return INVALID_INPUT;
+    };
+    match extrema(&main) {
         Ok(range) => {
             *out = MaybeUninit::new(range);
             OK
@@ -60,7 +72,7 @@ pub extern "C" fn motion_extrema<level l>(
 #[total]
 #[unsafe(no_mangle)]
 pub extern "C" fn motion_first_time_at<level l>(
-    trajectory: Option<&Trajectory>,
+    trajectory: Option<&Motion>,
     position: f64,
     after: f64,
     out: Option<&mut MaybeUninit<Instant>>,
@@ -74,7 +86,10 @@ pub extern "C" fn motion_first_time_at<level l>(
     let (Some(trajectory), Some(out)) = (trajectory, out) else {
         return INVALID_INPUT;
     };
-    match first_time_at(trajectory, position, after) {
+    let Some(main) = direct(trajectory) else {
+        return INVALID_INPUT;
+    };
+    match first_time_at(&main, position, after) {
         Ok(found) => {
             *out = MaybeUninit::new(told(found));
             OK
@@ -86,7 +101,7 @@ pub extern "C" fn motion_first_time_at<level l>(
 #[total]
 #[unsafe(no_mangle)]
 pub extern "C" fn motion_first_time_at_speed<level l>(
-    trajectory: Option<&Trajectory>,
+    trajectory: Option<&Motion>,
     speed: f64,
     after: f64,
     out: Option<&mut MaybeUninit<Instant>>,
@@ -100,7 +115,10 @@ pub extern "C" fn motion_first_time_at_speed<level l>(
     let (Some(trajectory), Some(out)) = (trajectory, out) else {
         return INVALID_INPUT;
     };
-    match first_time_at_speed(trajectory, speed, after) {
+    let Some(main) = direct(trajectory) else {
+        return INVALID_INPUT;
+    };
+    match first_time_at_speed(&main, speed, after) {
         Ok(found) => {
             *out = MaybeUninit::new(told(found));
             OK
@@ -124,7 +142,7 @@ pub extern "C" fn motion_move_extrema<level l>(
     let (Some(one), Some(out)) = (one, out) else {
         return INVALID_INPUT;
     };
-    let Some(motion) = unpacked(one) else {
+    let Some(motion) = unpacked_main(one) else {
         return INVALID_INPUT;
     };
     match joint::motion_extrema(&motion) {
@@ -153,7 +171,7 @@ pub extern "C" fn motion_move_first_time_at<level l>(
     let (Some(one), Some(out)) = (one, out) else {
         return INVALID_INPUT;
     };
-    let Some(motion) = unpacked(one) else {
+    let Some(motion) = unpacked_main(one) else {
         return INVALID_INPUT;
     };
     match joint::motion_first_time_at(&motion, position, after) {
@@ -182,7 +200,7 @@ pub extern "C" fn motion_move_first_time_at_speed<level l>(
     let (Some(one), Some(out)) = (one, out) else {
         return INVALID_INPUT;
     };
-    let Some(motion) = unpacked(one) else {
+    let Some(motion) = unpacked_main(one) else {
         return INVALID_INPUT;
     };
     match joint::motion_first_time_at_speed(&motion, speed, after) {

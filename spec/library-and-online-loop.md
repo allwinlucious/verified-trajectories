@@ -12,7 +12,7 @@ time and each joint's own shortest time (*Reasons, jerk and own times* below), a
 ([`rattle/controller`](../rattle/controller/); *The controller* below). Position extrema and the first time at a position are
 part of the library for a motion of one joint and for a joint among several, as are the first time at a speed and the phases
 ([`rattle/queries`](../rattle/queries/); *Questions about a planned motion* and the sections after it). The rest of this spec
-(`validate_input`, recovery) is not built. **The first version differs from this spec** (details under *Known
+(`validate_input`, limits per direction) is not built. Joints also start outside their limits: [start-outside.md](start-outside.md) has the rules (`rattle/outside`, `rattle/outside_joints`). **The first version differs from this spec** (details under *Known
 differences*): jerk-limited position control refuses some inputs that have a motion; a state within `τ` past a limit
 raises that limit on both sides; the controller replans from the numbers it is given, not from an exact stored state;
 and `sample(duration)` can be the state a moment before the end. That
@@ -185,7 +185,7 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
   different motion, and doing so in every cycle may never reach a moving target. The controller below avoids that while the
   input is unchanged, by not planning. A caller without it that plans again in every cycle calls `replan`
   ([Planning again in every cycle](#planning-again-in-every-cycle)), which keeps the rest of the motion it has.
-- **Not there:** `validate_input`, recovery, direction-dependent limits,
+- **Not there:** `validate_input`, direction-dependent limits,
   `t_min`, discretization, and a common duration of several axes that already move, have to arrive moving or are
   controlled by velocity. The modes of several axes that are there are in
   [many-axes-modes.md](many-axes-modes.md#the-first-version). The error of `plan` itself says only which of the two kinds it
@@ -315,7 +315,8 @@ has to know which joints arrive together.
   trajectory each, whose exact phases can sum to numbers that differ by their rounding. So `first` and `last` can then differ in the last places, though the joints
   arrive together, and a caller who asks whether joints arrived together must not compare them for equality.
 - **Exact.** The motions are compared by the exact sums of their phases, not by rounded numbers. Each of the two times is what `duration` gives for that joint: the exact
-  one rounded toward zero, or the common duration of a group as it is. Of joints that end at the same exact time the one with the smallest place is named.
+  one rounded toward zero, or up for a motion with a way back, or the common duration of a group as it is. So `first` can be one step of binary64 more than `last` if a joint with a way back ends
+  less than such a step before one without ([start-outside.md](start-outside.md), point 13). Of joints that end at the same exact time the one with the smallest place is named.
 - **It refuses** an empty list, as invalid, and a list with a motion that `duration` refuses, with the same error.
 - It is a call for the time of planning, not for a control cycle: it compares numbers on the heap. The control loop says itself when all joints have ended.
 
@@ -352,8 +353,9 @@ the next `update` plans from the current state of its input, whatever that is. T
 - Calls on one controller must not overlap, or a stop is lost. How to ask for one from another thread is in
   [many-axes-loop.md](many-axes-loop.md#the-protective-stop).
 - Before the first `update` there is no commanded state, so `stop` is `ErrorInvalidInput`. **A refused stop does not
-  stop**: the controller goes on as before. The other causes are limits out of range, an acceleration past `a_max`
-  (beyond the tolerance `τ`) and a stop of more than `7e3` s. With infinite or zero limits there are three more: `NoMotion` for an axis that
+  stop**: the controller goes on as before. The other causes are limits out of range, a stop
+  of more than `7e3` s, and an acceleration so far past `a_max` that no way back is planned, about `2³²` times it ([start-outside.md](start-outside.md), points 5 and 9). From any other acceleration past `a_max` it first gets back within it. (Changed on 2026-12-25: that was refused,
+  [start-outside.md](start-outside.md).) With infinite or zero limits there are three more: `NoMotion` for an axis that
   cannot come to rest because `a_max` or `j_max` is zero, `Unbounded` for one that moves with neither of the two limited, and `LimitRange` where
   a stop without `a_max` might need 1e9 or more.
 - A `stop` during a stop plans again, from the state reached.
@@ -382,7 +384,8 @@ controller of zero bytes is refused by `update` and `stop`.
 - **Limits** (`specs.Sound`, `specs.Bounded`). A controller from `controller(cycle)` holds only motions that keep to
   what `plan` promises for its input, whatever calls are made, and each commanded state keeps every bound on `|a|` and
   `|v|` that its motion keeps: with *The motion itself* above, `a_max (1 + 2·10⁻¹²)`, and `v_max (1 + 2·10⁻¹²)` in
-  position control until the motion ends.
+  position control until the motion ends. For a motion that starts outside the limits this holds from the end of the way back on, and before it what
+  [start-outside.md](start-outside.md) says.
 - **The end** (`specs.Arrives`). When `finished` is true the commanded acceleration is `af`; if `af = 0` the velocity
   is `vf`; if also `vf = 0`, in position control, the position is `pf`. After a stop these are zero acceleration and
   zero velocity.
@@ -1009,8 +1012,8 @@ controller's stored trajectory, expected input and cycle count are unchanged. Th
 | a value outside the structural supported range, including a directional limit outside its range (below) | `ErrorInvalidInput` |
 | `t_min < 0` | `ErrorInvalidInput` |
 | target outside its limits: `af ∉ [a_min, a_max]`, or position control with `vf ∉ [v_min, v_max]` | `ErrorInvalidInput` |
-| current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | `ErrorInvalidInput` until recovery is built ([limits-and-durations.md](limits-and-durations.md)); then a recovery |
-| position control with `x.v < (1 + τ) v_min` or `x.v > (1 + τ) v_max` | `ErrorInvalidInput` until recovery is built; then a recovery |
+| current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | a recovery ([start-outside.md](start-outside.md)); `ErrorInvalidInput` in `plan_axes`, and `Line` for a group on a line |
+| position control with `x.v < (1 + τ) v_min` or `x.v > (1 + τ) v_max` | the same |
 | `j_max = +∞` with `af ≠ 0` | `ErrorInvalidInput` |
 | no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a fresh recovery unless the library rest rule keeps a rest; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
 | `δ` not finite or outside its range (at controller construction, or in a standalone `Discrete` input; the loop ignores input `δ`) | `ErrorInvalidInput` |

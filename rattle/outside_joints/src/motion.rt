@@ -1,0 +1,148 @@
+#![dialect(Rattle)]
+
+// The motion of one joint among several: the way back into the limits, if there is one, and the main part, which is of either kind of
+// `joint_modes`. The main part begins at d1 + d2 exactly.
+
+use joint_modes::clock::{Clock, since};
+use joint_modes::joints::{Joint, drifts, outruns};
+use joint_modes::motion::{self as main, Motion as Main, rate, span};
+use motion::input::{Error, State};
+use motion::sample;
+use outside::parts::{self, Lead, led, start};
+use ramps::fixed::{F, at_most, blank, set_decode, set_difference, set_plus};
+use ramps::input::finite;
+use ramps::nat::{D, constant, decode, plus, sub, times};
+use shared_motion::sample::{self as shared, Shared};
+
+ghost { from Rattle.joint_modes.specs.Clock use on };
+ghost { from Rattle.outside_joints.specs.Span use whole as length_of };
+ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
+
+#[derive(Copy, Clone, Drop)]
+pub struct Motion {
+    pub main: Main,
+    pub lead: Lead,
+}
+
+// The state of the main part, which is one of a group, at the time t of the whole.
+#[total]
+fn later(m: &Shared, t: &F, from: &F) -> Result<State, Error>
+    requires { (t.now.1 ≤ 1074) × (from.now.1 ≤ 1074) }
+    requires reach { (t.now.2 ≤ 17) × (t.now.3 ≤ 18) × (from.now.2 ≤ 17) × (from.now.3 ≤ 18) }
+    ensures { specs.Read m.now (t.now.0 ⊟ from.now.0) result }
+{
+    let mut past = blank();
+    set_difference(&mut past, t, from);
+    shared::read(m, &past).0
+}
+
+/// The position, velocity and acceleration at the time t ≥ 0, each rounded toward zero.
+#[total]
+pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
+    ensures { specs.Sampled m.now.main m.now.lead t result }
+{
+    let group = match m.main {
+        Main::Own(main) => return parts::sample(&parts::Motion { main, lead: m.lead }, t),
+        Main::Shared(group) => group,
+    };
+    if m.lead.kind == 0 {
+        return shared::sample(&group, t);
+    }
+    let bits = t.to_bits();
+    if !finite(bits) || !parts::formed(&m.lead) {
+        return Err(Error::InvalidInput);
+    }
+    let mut time = blank();
+    let mut from = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    set_decode(&mut time, bits);
+    start(&mut from, &m.lead, &mut s0, &mut s1);
+    if at_most(&from, &time) { later(&group, &time, &from) } else { sample::sample(&led(&m.lead), t) }
+}
+
+/// The duration in seconds, with the way back. With one it is rounded up: so `recovery` never exceeds it, and for a joint in a group it is
+/// the common time, the same number for every joint. Without one it is rounded toward zero.
+#[total]
+pub fn duration(m: &Motion) -> Result<f64, Error>
+    ensures { specs.Lasts m.now.main m.now.lead result }
+{
+    let group = match m.main {
+        Main::Own(main) => return parts::duration(&parts::Motion { main, lead: m.lead }),
+        Main::Shared(group) => group,
+    };
+    if m.lead.kind == 0 {
+        return main::duration(&m.main);
+    }
+    if !shared::formed(&group) || !parts::formed(&m.lead) {
+        return Err(Error::InvalidInput);
+    }
+    let mut from = blank();
+    let mut whole = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    start(&mut from, &m.lead, &mut s0, &mut s1);
+    set_decode(&mut s2, group.t);
+    set_plus(&mut whole, &from, &s2);
+    match parts::upward(&whole, &mut s0, &mut s1, &mut s2) {
+        Some(x) => Ok(f64::from_bits(x)),
+        None => Err(Error::InvalidInput),
+    }
+}
+
+/// The time in seconds until which a limit may be exceeded, rounded up, so that every sample from it on is within them: 0 for a start within the limits.
+#[total]
+pub fn recovery(m: &Motion) -> Result<f64, Error>
+    ensures { specs.Recovers m.now.main m.now.lead result }
+    ensures part { specs.PartOf m.now.main m.now.lead result }
+{
+    match duration(m) {
+        Ok(_) => parts::until(&m.lead),
+        Err(e) => Err(e),
+    }
+}
+
+/// The length of the whole, with the way back, times the rate of the main part.
+#[total]
+pub fn whole(m: &Motion) -> D
+    ensures { result.0 ≡ length_of m.now }
+    ensures size { result.1 ≤ 40000 }
+{
+    let own = span(&m.main);
+    if m.lead.kind == 0 {
+        return plus(&own, &constant(0, 0));
+    }
+    plus(&own, &times(&decode(rate(&m.main)), &plus(&decode(m.lead.d1), &decode(m.lead.d2))))
+}
+
+// How long the main part has gone on at the time on the clock: negative before it begins.
+#[total]
+fn spent(lead: &Lead, clock: &Clock, cycle: f64) -> D
+    ensures { result.0 ≡ specs.spent (on clock.now cycle) lead.now }
+    ensures size { result.1 ≤ 4000 }
+{
+    let time = since(clock, cycle);
+    if lead.kind == 0 {
+        return sub(&time, &constant(0, 0));
+    }
+    sub(&time, &plus(&decode(lead.d1), &decode(lead.d2)))
+}
+
+/// Whether the joint, which holds its target from the end of `m` on, passes its speed limit by the end of `last`. The clocks say how
+/// long the two motions have gone on. It calls the allocator: it is for a call that plans.
+#[total]
+pub fn leaves(joint: &Joint, m: &Motion, clock: &Clock, last: &Motion, others: &Clock, cycle: f64) -> bool
+    ensures { result ≡ true → specs.Leaves joint.now m.now (on clock.now cycle) last.now (on others.now cycle) }
+    ensures back { result ≡ false → ¬ (specs.Leaves joint.now m.now (on clock.now cycle) last.now (on others.now cycle)) }
+{
+    if !drifts(joint) {
+        return false;
+    }
+    let j = decode(rate(&m.main));
+    let k = decode(rate(&last.main));
+    let both = times(&j, &k);
+    let apart = sub(&spent(&m.lead, clock, cycle), &spent(&last.lead, others, cycle));
+    let ends = sub(&times(&span(&last.main), &j), &times(&span(&m.main), &k));
+    outruns(&joint.input, &both, &plus(&ends, &times(&apart, &both)))
+}

@@ -8,13 +8,18 @@ mod Single ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, false, true, ⊤, ◌⊎◌
 from Rattle.controller.crate.needs use
-    control-follow-returns-clause-only-goal, control-follow_counted-returns-clause-only-goal, control-protective_stop-returns-clause-only-goal, control-update_timed-returns-then-follows-clause-only-goal
+    control-follow-returns-clause-only-goal, control-follow_counted-returns-clause-only-goal, control-protective_stop-returns-clause-only-goal, control-protective_stop-returns-clause-stopped-goal, control-update_timed-returns-then-follows-clause-only-goal
 from Rattle.controller.crate.proofs.Calls use control-follow-returns
-from Rattle.controller.specs use Followed, Told, Left, Stepped, Stopped, UpdatedAs, beside, ahead, follows, onward, stopping
+from Rattle.controller.specs use Followed, Told, Left, Stepped, Stopped, UpdatedAs, beside, follows, joined, onward, stopping
 from Rattle.controller.types use Following, Idle, Released, Stopping, control-Controller, control-Mode, control-Output
-from Rattle.joint_modes.specs.Clock use EndedAt, Later, StateAt, UnderwayAt, instant, on
-from Rattle.joint_modes.specs.Jerk use JerkAt
-from Rattle.joint_modes.types use clock-Clock, motion-Motion, Own
+from Rattle.joint_modes.specs.Clock use Later, on
+from Rattle.joint_modes.types use clock-Clock
+from Rattle.outside.specs use Stopped as Halted
+from Rattle.outside.types use parts-Motion
+from Rattle.outside_joints.specs use EndedOn, StateOn, UnderwayOn
+from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Seen
+from Rattle.outside_joints.specs.Lemmas.Instants use instant-one
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.motion.specs.Lemmas.Rounding use toward-one
 from RattleFloats.Solve.Rat use atom, follows as follows-from, lin
@@ -28,8 +33,8 @@ from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 one-end : (m : motion-Motion) (t : ℚ) (b d : Bool)
-    → (b ≡ true → EndedAt m t) → (b ≡ false → UnderwayAt m t)
-    → (d ≡ true → EndedAt m t) → (d ≡ false → UnderwayAt m t) → b ≡ d
+    → (b ≡ true → EndedOn m t) → (b ≡ false → UnderwayOn m t)
+    → (d ≡ true → EndedOn m t) → (d ≡ false → UnderwayOn m t) → b ≡ d
 one-end m t true true _ _ _ _ = refl
 one-end m t true false a _ _ d = absurd (d refl (a refl))
 one-end m t false true _ b c _ = absurd (b refl (c refl))
@@ -52,7 +57,7 @@ control-follow-returns-clause-only k (Err InvalidInput) (inr (inl full)) = absur
 control-follow-returns-clause-only k (Err InvalidInput) (inr (inr none)) =
     let c = k.args.c.old in
     let next = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
-    let one = subst (λ n. StateAt c.motion (instant c.timing.whole c.motion n c.cycle) (Err InvalidInput)) (sym next.1) none in
+    let one = subst (λ n. Seen c.timing.whole c.motion n c.cycle (Err InvalidInput)) (sym next.1) none in
     let same : Err InvalidInput ≡ Ok k.in-Ok.field-0 = k.sample-sampled.ensures.only (Err InvalidInput) one ∙ k.in-Ok.is in
     absurd (false≢true (ap answered same))
 control-follow-returns-clause-only k (Err TrajectoryDuration) h = absurd h
@@ -63,17 +68,22 @@ control-follow-returns-clause-only k (Ok (out, next)) h =
     let c = k.args.c.old in
     let on-it = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
     let mine = control-follow-returns k in
-    let one = subst (λ n. StateAt c.motion (instant c.timing.whole c.motion n c.cycle) (Ok out.state)) (sym on-it.1) h.2 in
-    let same : Ok out.state ≡ Ok k.in-Ok.field-0 = k.sample-sampled.ensures.only (Ok out.state) one ∙ k.in-Ok.is in
+    let (t, at, (state-at, over, under, jerk-at)) = h.2 in
+    let (u, at-u, (_, over-u, under-u, _)) = mine.2 in
+    let whole = c.timing.whole in
+    let at-n : Instant whole c.motion k.in-Some.field-0 c.cycle t = subst (λ n. Instant whole c.motion n c.cycle t) (sym on-it.1) at in
+    let same : Ok out.state ≡ Ok k.in-Ok.field-0 = k.sample-sampled.ensures.only (Ok out.state) (t, at-n, state-at) ∙ k.in-Ok.is in
     let state = ap (answer-of out.state) same in
-    let done = one-end c.motion (ahead c) _ _ h.3 h.4 mine.3 mine.4 in
-    let clock = ap (λ x. x.clock) h.7 ∙ sym on-it.1 in
+    let there = instant-one whole c.motion _ c.cycle u t at-u at in
+    let done = one-end c.motion t _ _ over under (subst (λ x. _ ≡ true → EndedOn c.motion x) there over-u)
+        (subst (λ x. _ ≡ false → UnderwayOn c.motion x) there under-u) in
+    let clock = ap (λ x. x.clock) h.5 ∙ sym on-it.1 in
     let time = one-time (on k.args.c.new.clock c.cycle) _ _
-        (subst (λ n. Told (on n c.cycle) out.time) (clock ∙ sym (ap (λ x. x.clock) k.end-c)) h.6) mine.6 in
+        (subst (λ n. Told (on n c.cycle) out.time) (clock ∙ sym (ap (λ x. x.clock) k.end-c)) h.4) mine.4 in
     let jerk = k.jerk-jerk.ensures.only out.jerk
-        (subst (λ n. JerkAt c.motion (instant c.timing.whole c.motion n c.cycle) out.jerk) (sym on-it.1) h.10) in
-    let kept = h.7 ∙ ap (onward c) state ∙ sym mine.7 in
-    λ i. Ok (record { state = state i; finished = done i; new_calculation = h.5 i; time = time i; jerk = jerk i; }, kept i)
+        (λ x at-x. subst (λ y. JerkOn c.motion y out.jerk) (instant-one whole c.motion _ c.cycle t x at-n at-x) jerk-at) in
+    let kept = h.5 ∙ ap (onward c) state ∙ sym mine.5 in
+    λ i. Ok (record { state = state i; finished = done i; new_calculation = h.3 i; time = time i; jerk = jerk i; }, kept i)
 
 pub control-follow_counted-returns-clause-only {𝓁} : control-follow_counted-returns-clause-only-goal {𝓁}
 control-follow_counted-returns-clause-only k r h = k.follow.ensures.only r h ∙ elim k.match-follow.branch [
@@ -111,38 +121,56 @@ idle Stopping = false
 idle Released = false
 
 -- From a controller that has commanded a state: what `Stopped` allows is what the one answer R of `stop` gives.
-halted : (old : control-Controller) (l : input-Limits) (R : Result sample-Trajectory input-Error)
-    → ¬ (old.mode ≡ Idle) → ((q : Result sample-Trajectory input-Error) → Stops old.expected.current l q → q ≡ R)
+halted : (old : control-Controller) (l : input-Limits) (R : Result parts-Motion input-Error)
+    → ¬ (old.mode ≡ Idle) → ((q : Result parts-Motion input-Error) → Halted old.expected.current l q → q ≡ R)
     → (new : control-Controller) (r : Result ⊤ input-Error) → Stopped old l new r
-    → ((tr : sample-Trajectory) × (R ≡ Ok tr) × (new ≡ stopping old l tr) × (r ≡ Ok tt))
+    → ((tr : parts-Motion) × (R ≡ Ok tr) × (new ≡ stopping old l tr) × (r ≡ Ok tt))
       ⊎ ((e : input-Error) × (R ≡ Err e) × (new ≡ old) × (r ≡ Err e))
-halted old l R busy one new (Ok tt) (_, (tr, stops, _, is)) = inl (tr, sym (one (Ok tr) stops), is, refl)
+halted old l R busy one new (Ok tt) (_, (tr, stops, is)) = inl (tr, sym (one (Ok tr) stops), is, refl)
 halted old l R busy one new (Err e) (is, inl (none, _)) = absurd (busy none)
 halted old l R busy one new (Err e) (is, inr (_, stops)) = inr (e, sym (one (Err e) stops), is, refl)
 
-abbrev error-of : input-Error → Result sample-Trajectory input-Error → input-Error
+abbrev error-of : input-Error → Result parts-Motion input-Error → input-Error
 error-of e (Ok _) = e
 error-of _ (Err e) = e
 
 not-idle : (m : control-Mode) → idle m ≡ false → ¬ (m ≡ Idle)
 not-idle m awake none = false≢true (sym awake ∙ ap idle none)
 
-pub control-protective_stop-returns-clause-only {𝓁} : control-protective_stop-returns-clause-only-goal {𝓁}
-control-protective_stop-returns-clause-only k new r said =
+pub control-protective_stop-returns-clause-stopped {𝓁} : control-protective_stop-returns-clause-stopped-goal {𝓁}
+control-protective_stop-returns-clause-stopped k =
     let old = k.args.c.old in
     let l = k.args.limits.now in
     let busy : ¬ (old.mode ≡ Idle) = not-idle old.mode (elim k.in_default.is [
         | inl a ↦ ap idle a.is
         | inr rest ↦ elim rest [ inl b ↦ ap idle b.is | inr c ↦ ap idle c.is ]
       ]) in
-    let theirs = halted old l k.stop.result busy k.stop.ensures.only new r said in
+    elim k.match-stop.branch [
+      | inl w ↦
+        let is : k.args.c.new ≡ stopping old l w.in-Ok.field-0 =
+            k.end-c ∙ w.c-is ∙ (λ i. record { cycle = old.cycle; clock = record { count = 0; passed = 0; }; mode = Stopping; timing = old.timing;
+                                              expected = w.halt.ensures.value i; motion = w.joined.ensures.value i; }) in
+        subst (Stopped old l k.args.c.new) (sym w.value-is) (busy, (w.in-Ok.field-0, subst (Halted old.expected.current l) w.in-Ok.is k.stop.ensures.value, is))
+      | inr w ↦ subst (Stopped old l k.args.c.new) (sym w.value-is)
+          (k.end-c ∙ w.c-is, inr (busy, subst (Halted old.expected.current l) w.in-Err.is k.stop.ensures.value))
+    ]
+
+pub control-protective_stop-returns-clause-only {𝓁} : control-protective_stop-returns-clause-only-goal {𝓁}
+control-protective_stop-returns-clause-only k straight new r said =
+    let old = k.args.c.old in
+    let l = k.args.limits.now in
+    let busy : ¬ (old.mode ≡ Idle) = not-idle old.mode (elim k.in_default.is [
+        | inl a ↦ ap idle a.is
+        | inr rest ↦ elim rest [ inl b ↦ ap idle b.is | inr c ↦ ap idle c.is ]
+      ]) in
+    let theirs = halted old l k.stop.result busy (k.stop.ensures.only straight) new r said in
     elim k.match-stop.branch [
       | inl w ↦ elim theirs [
           | inl (tr, is, news, value) ↦
               let same : tr ≡ w.in-Ok.field-0 = ap (answer-of tr) (sym is ∙ w.in-Ok.is) in
               (news ∙ ap (stopping old l) same
                  ∙ (λ i. record { cycle = old.cycle; clock = record { count = 0; passed = 0; }; mode = Stopping; timing = old.timing;
-                                  expected = sym w.halt.ensures.value i; motion = Own w.in-Ok.field-0; })
+                                  expected = sym w.halt.ensures.value i; motion = sym w.joined.ensures.value i; })
                  ∙ sym w.c-is ∙ sym k.end-c,
                value ∙ sym w.value-is)
           | inr (e, is, _, _) ↦ absurd (false≢true (ap answered (sym is ∙ w.in-Ok.is)))

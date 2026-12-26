@@ -1,5 +1,5 @@
 == depends on
-controller group_motion joint_loop joint_modes motion multi_axis queries shared_motion
+controller group_motion joint_loop joint_modes motion multi_axis outside outside_joints queries shared_motion
 
 == rattle/ffi/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
@@ -15,6 +15,8 @@ deps = [
 "//joint_modes",
 "//motion",
 "//multi_axis",
+"//outside",
+"//outside_joints",
 "//queries",
 "//shared_motion",
 "@rattle//library/std",
@@ -42,14 +44,15 @@ whole_program = True,
 use std::mem::MaybeUninit;
 use motion::axes::{ Axis, plan_axes };
 use motion::sample::Trajectory;
+use outside::parts::{ Lead, Motion, none };
 use crate::{ INVALID_INPUT, OK, code };
-ghost { from Rattle.motion_ffi.specs.Axes use AxesCall, blanks };
+ghost { from Rattle.motion_ffi.specs.Axes use AxesCall, alone, blanks };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Axes { pub count: u32, pub line: u32, pub axes: [Axis; 32],
   }
-#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Trajectories { pub axes: [Trajectory; 32], }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Trajectories { pub axes: [Motion; 32], }
 #[total] pub(crate) fn fill(planned: &[Trajectory]) -> Trajectories
   requires { length planned.now ≤ 32 }
-  ensures { result.axes ≡ planned.now ++ blanks (32 - length planned.now) }
+  ensures { result.axes ≡ alone planned.now ++ blanks (32 - length planned.now) }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_plan_axes<level l>(input: Option<&Axes>, out: Option<&
   mut MaybeUninit<Trajectories>>) -> u32
   where l >= 1, logic l
@@ -61,7 +64,7 @@ ghost { from Rattle.motion_ffi.specs.Axes use AxesCall, blanks };
 == rattle/ffi/src/jerks.rt
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
-use joint_modes::jerk::jerk;
+use outside_joints::jerk::jerk;
 use crate::joints::{ Move, unpacked };
 use crate::{ INVALID_INPUT, OK, code };
 ghost { from Rattle.motion_ffi.specs.Jerks use MoveJerkCall };
@@ -76,36 +79,43 @@ ghost { from Rattle.motion_ffi.specs.Jerks use MoveJerkCall };
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
 use group_motion::group::Pace;
-use joint_modes::joints::{ Error, Fault, Joint, Mode, Plan, plan_joints_at };
-use joint_modes::motion::{ Motion, duration, sample };
+use joint_modes::joints::{ Error, Fault, Joint, Mode };
+use joint_modes::motion::Motion as Main;
 use joint_modes::settle::settle;
 use motion::input::{ Control, Input, Limits, State };
 use motion::sample::Trajectory;
+use outside::parts::Lead;
+use outside_joints::joints::{ Plan, plan_joints_at };
+use outside_joints::motion::{ Motion, duration, recovery, sample };
 use shared_motion::sample::Shared;
 use crate::{ INVALID_INPUT, OK, code as code_of };
 ghost { from Rattle.motion_ffi.specs.Online use Read };
-ghost { from Rattle.motion_ffi.specs.Axes use blank as no_own };
+ghost { from Rattle.motion_ffi.specs.Axes use no-main as no_own };
 ghost
-  { from Rattle.motion_ffi.specs.Joints use Chosen, flags, no-group as no_group, Answers, Durations, JointsCall,
-  Samples, blanks, pack, packs, pace-of as pace_of, unpack, none as no_setting, Reads-all as Reads_all,
-  joint-code as joint_code, asked-joint as asked_joint, place }
+  { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group,
+  Answers, Durations, Recoveries, JointsCall, Samples, blanks, pack, packs, pace-of as pace_of, unpack, none as
+  no_setting, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place }
   ;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Entry { pub mode: u32, pub control: u32, pub current: State
   , pub target: State, pub limits: Limits, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Joints { pub count: u32, pub spare: u32, pub min_duration:
   f64, pub cycle: f64, pub joints: [Entry; 32], }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Move { pub shared: u32, pub spare: u32, pub own: Trajectory
-  , pub group: Shared, }
+  , pub group: Shared, pub lead: Lead, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Moves { pub cycles: u64, pub joints: [Move; 32], }
 pub(crate) const ALL_IF_MOVING: u32 =
   5;
 pub(crate) const NO_OWN: Trajectory =
   Trajectory { row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3
   : 0, w4: 0, };
+pub(crate) const NO_LEAD: Lead =
+  Lead { kind: 0, down: 0, p0: 0, v0: 0, a0: 0, rate: 0, d1: 0, d2: 0 };
 #[total] pub(crate) fn packed(motion: Motion) -> Move
   ensures { result ≡ pack motion }
 #[total] pub(crate) fn unpacked(one: &Move) -> Option<Motion>
   ensures { result ≡ unpack one.now }
+#[total] pub(crate) fn unpacked_main(one: &Move) -> Option<Main>
+  ensures { result ≡ unpack_main one.now }
 #[total] pub(crate) fn motion_of(it: &Move) -> Option<Motion>
   ensures { Read pack it.now result }
 #[total] pub(crate) fn motion_into(to: &mut Motion, it: &Move) -> bool
@@ -149,6 +159,15 @@ pub(crate) const NO_OWN: Trajectory =
   | None ↦ (result ≡ 1)
   × (room.new ≡ room.old)]
   | None ↦ result ≡ 1] }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_move_recovery(one: Option<&Move>, out: Option<&mut
+  MaybeUninit<f64>>) -> u32
+  ensures
+    { elim out [
+  | Some room ↦ elim one [
+  | Some m ↦ Recoveries (unpack m.now) room.old room.new result
+  | None ↦ (result ≡ 1)
+  × (room.new ≡ room.old)]
+  | None ↦ result ≡ 1] }
 
 == rattle/ffi/src/joints_online.rt
 #![dialect(Rust)]
@@ -160,10 +179,10 @@ use joint_modes::timing::{ LEAST_TIME, Timing };
 use joint_loop::several::{ self, Controller, Held, Output };
 use joint_modes::joints::{ Fault, Joint, Mode as Kind };
 use motion::input::{ Control, Input, Limits, State };
-use joint_modes::motion::Motion;
-use motion::sample::Trajectory;
-use crate::joints::{ ALL_IF_MOVING, Entry, Joints, Move, NO_OWN, choices, code, joint_of, motion_of, none,
-  packed, place_of };
+use joint_modes::motion::Motion as Main;
+use outside_joints::motion::Motion;
+use crate::joints::{ ALL_IF_MOVING, Entry, Joints, Move, NO_LEAD, NO_OWN, choices, code, joint_of, motion_of,
+  none, packed, place_of };
 use crate::online::{ Cycle, answer_of, high, low, passed_of, whole_of };
 use crate::{ INVALID_INPUT, OK };
 ghost { from Rattle.motion_ffi.specs.Joints use Unasked, pack, place as place_in };
@@ -225,9 +244,9 @@ mod online;
 use std::alloc::Heap;
 use std::mem::MaybeUninit;
 use motion::input::{ Control, Error, Input, Limits, State };
-use motion::plan::plan;
-use motion::replan::replan;
-use motion::sample::{ Trajectory, duration, sample };
+use outside::parts::{ Motion, duration, recovery, sample };
+use outside::plan::plan;
+use outside::replan::replan;
 ghost { from Rattle.motion_ffi.specs.Online use Read, asked };
 pub(crate) const OK: u32 =
   0;
@@ -240,14 +259,14 @@ pub(crate) const INVALID_INPUT: u32 =
 #[total] pub(crate) fn input_of(request: &Request) -> Option<Input>
   ensures { Read asked request.now result }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_plan<level l>(input: Option<&Request>, out: Option<&mut
-  MaybeUninit<Trajectory>>) -> u32
+  MaybeUninit<Motion>>) -> u32
   where l >= 1, logic l
   ensures
     { specs.PlanCall (elim out [Some room ↦ Some (room.old, room.new)
   | None ↦ None]) (elim input [Some request ↦ Some request.now
   | None ↦ None]) result }
-#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_sample(trajectory: Option<&Trajectory>, t: f64, out:
-  Option<&mut MaybeUninit<State>>) -> u32
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_sample(trajectory: Option<&Motion>, t: f64, out: Option
+  <&mut MaybeUninit<State>>) -> u32
   ensures
     { elim out [
   | Some room ↦ elim trajectory [
@@ -255,8 +274,8 @@ pub(crate) const INVALID_INPUT: u32 =
   | None ↦ (result ≡ 1)
   × (room.new ≡ room.old)]
   | None ↦ result ≡ 1] }
-#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_duration(trajectory: Option<&Trajectory>, out: Option<&
-  mut MaybeUninit<f64>>) -> u32
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_duration(trajectory: Option<&Motion>, out: Option<&mut
+  MaybeUninit<f64>>) -> u32
   ensures
     { elim out [
   | Some room ↦ elim trajectory [
@@ -264,7 +283,16 @@ pub(crate) const INVALID_INPUT: u32 =
   | None ↦ (result ≡ 1)
   × (room.new ≡ room.old)]
   | None ↦ result ≡ 1] }
-#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Held { pub input: Request, pub trajectory: Trajectory, }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_recovery(trajectory: Option<&Motion>, out: Option<&mut
+  MaybeUninit<f64>>) -> u32
+  ensures
+    { elim out [
+  | Some room ↦ elim trajectory [
+  | Some tr ↦ specs.Recoveries tr.now room.old room.new result
+  | None ↦ (result ≡ 1)
+  × (room.new ≡ room.old)]
+  | None ↦ result ≡ 1] }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Held { pub input: Request, pub trajectory: Motion, }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_replan<level l>(memory: Option<&mut Held>, count: u64,
   cycle: f64, input: Option<&Request>) -> u32
   where l >= 1, logic l
@@ -276,10 +304,10 @@ pub(crate) const INVALID_INPUT: u32 =
 == rattle/ffi/src/more.rt
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
-use motion::jerk::jerk;
 use motion::reason::{ Reason, Rule, check, check_axes };
-use motion::sample::Trajectory;
 use motion::times::shortest_times;
+use outside::jerk::jerk;
+use outside::parts::Motion;
 use crate::axes::Axes;
 use crate::{ INVALID_INPUT, OK, Request, code, input_of };
 ghost { from Rattle.motion.specs.Reason use number };
@@ -290,8 +318,8 @@ ghost { from native.List use get_elem? };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Told { pub rule: u32, pub joint: u32, pub value: f64, pub
   text: [u8; 96], }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Times { pub seconds: [f64; 32], }
-#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_jerk(trajectory: Option<&Trajectory>, t: f64, out:
-  Option<&mut MaybeUninit<f64>>) -> u32
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_jerk(trajectory: Option<&Motion>, t: f64, out: Option<&
+  mut MaybeUninit<f64>>) -> u32
   ensures
     { JerkCall (elim out [Some room ↦ Some (room.old, room.new)
   | None ↦ None]) (elim trajectory [Some tr ↦ Some tr.now
@@ -323,12 +351,13 @@ ghost { from native.List use get_elem? };
 use std::mem::MaybeUninit;
 use controller::control::{ self, Controller, Mode, Output };
 use joint_modes::clock::{ Clock, START };
-use joint_modes::motion::Motion;
+use joint_modes::motion::Motion as Main;
 use joint_modes::timing::{ LEAST_TIME, Timing };
 use motion::input::{ Control, Input, Limits, State };
-use motion::sample::Trajectory;
-use motion::stop::stop;
-use crate::joints::{ Move, NO_OWN, motion_into, motion_of, packed };
+use outside::parts;
+use outside::stop::stop;
+use outside_joints::motion::Motion;
+use crate::joints::{ Move, NO_LEAD, NO_OWN, motion_into, motion_of, packed };
 use crate::{ INVALID_INPUT, OK, Request, code, input_of };
 ghost
   { from Rattle.motion_ffi.specs.Online use flag-meant as flag_meant, CycleCall, TimedCall, high-word as high_word
@@ -390,7 +419,7 @@ ghost
   ensures { ReleaseCall (elim memory [Some m ↦ Some (m.old, m.new)
   | None ↦ None]) result }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_stop<level l>(state: Option<&State>, limits: Option<&
-  Limits>, out: Option<&mut MaybeUninit<Trajectory>>,) -> u32
+  Limits>, out: Option<&mut MaybeUninit<parts::Motion>>,) -> u32
   where l >= 1, logic l
   ensures
     { HaltCall (elim state [Some s ↦ Some s.now
@@ -401,14 +430,15 @@ ghost
 == rattle/ffi/src/phases.rt
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
-use motion::sample::Trajectory;
+use outside::parts::Motion;
 use queries::phases::{ Phase, motion_phases as phases_of, phases };
-use crate::joints::{ Move, unpacked };
+use crate::joints::{ Move, unpacked_main };
+use crate::questions::direct;
 use crate::{ INVALID_INPUT, OK, code };
 ghost { from Rattle.motion_ffi.specs.Phases use MovePhasesCall, PhasesCall, blanks as none_after };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct List { pub count: u64, pub phases: [Phase; 18], }
-#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_phases<level l>(trajectory: Option<&Trajectory>, out:
-  Option<&mut MaybeUninit<List>>) -> u32
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_phases<level l>(trajectory: Option<&Motion>, out: Option
+  <&mut MaybeUninit<List>>) -> u32
   where l >= 1, logic l
   ensures
     { PhasesCall (elim out [Some room ↦ Some (room.old, room.new)
@@ -425,33 +455,36 @@ ghost { from Rattle.motion_ffi.specs.Phases use MovePhasesCall, PhasesCall, blan
 == rattle/ffi/src/questions.rt
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
+use outside::parts::Motion;
 use motion::sample::Trajectory;
 use queries::extrema::{ Extrema, extrema };
 use queries::first::{ first_time_at, first_time_at_speed };
 use queries::joint;
-use crate::joints::{ Move, unpacked };
+use crate::joints::{ Move, unpacked_main };
 use crate::{ INVALID_INPUT, OK, code };
 ghost
   { from Rattle.motion_ffi.specs.Questions use ExtremaCall, FirstCall, MoveExtremaCall, MoveFirstCall,
-  MoveSpeedCall, SpeedCall, instant }
+  MoveSpeedCall, SpeedCall, direct as direct_main, instant }
   ;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Instant { pub found: u32, pub time: f64, }
-#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_extrema<level l>(trajectory: Option<&Trajectory>, out:
+#[total] pub(crate) fn direct(motion: &Motion) -> Option<Trajectory>
+  ensures { result ≡ direct_main motion.now }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_extrema<level l>(trajectory: Option<&Motion>, out:
   Option<&mut MaybeUninit<Extrema>>,) -> u32
   where l >= 1, logic l
   ensures
     { ExtremaCall (elim out [Some room ↦ Some (room.old, room.new)
   | None ↦ None]) (elim trajectory [Some tr ↦ Some tr.now
   | None ↦ None]) result }
-#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_first_time_at<level l>(trajectory: Option<&Trajectory>,
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_first_time_at<level l>(trajectory: Option<&Motion>,
   position: f64, after: f64, out: Option<&mut MaybeUninit<Instant>>,) -> u32
   where l >= 1, logic l
   ensures
     { FirstCall (elim out [Some room ↦ Some (room.old, room.new)
   | None ↦ None]) (elim trajectory [Some tr ↦ Some tr.now
   | None ↦ None]) position after result }
-#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_first_time_at_speed<level l>(trajectory: Option<&
-  Trajectory>, speed: f64, after: f64, out: Option<&mut MaybeUninit<Instant>>,) -> u32
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_first_time_at_speed<level l>(trajectory: Option<&Motion
+  >, speed: f64, after: f64, out: Option<&mut MaybeUninit<Instant>>,) -> u32
   where l >= 1, logic l
   ensures
     { SpeedCall (elim out [Some room ↦ Some (room.old, room.new)
@@ -482,8 +515,8 @@ ghost
 == rattle/ffi/src/spans.rt
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
-use joint_modes::motion::Motion;
-use joint_modes::span::{ Span, span };
+use outside_joints::motion::Motion;
+use outside_joints::span::{ Span, span };
 use crate::joints::{ Move, Moves, unpacked };
 use crate::{ INVALID_INPUT, OK, code };
 ghost { from Rattle.motion_ffi.specs.Spans use SpanCall, unpack-all as unpack_all };
@@ -500,6 +533,8 @@ from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some
 from Prim.Native.Nat use suc, zero
 from Rattle.motion.specs.Axes use Planned
 from Rattle.motion.types use input-Error, sample-Trajectory
+from Rattle.outside.specs use none
+from Rattle.outside.types use parts-Motion
 from Rattle.motion_ffi.specs use code
 from Rattle.motion_ffi.types use axes-Axes, axes-Trajectories
 abbrev pub Asks : axes-Axes → Type 0
@@ -507,8 +542,8 @@ Asks q =
   (0 < q.count)
   × (q.count ≤ 32)
   × (q.line ≤ 1)
-abbrev pub blank : sample-Trajectory
-blank =
+abbrev pub no-main : sample-Trajectory
+no-main =
   record { row =
   0; flip =
   0; p0 =
@@ -526,18 +561,30 @@ blank =
   0; w4 =
   0;
 }
-abbrev pub blanks : ℕ → List sample-Trajectory
+abbrev pub blank : parts-Motion
+blank =
+  record { main =
+  no-main; lead =
+  none }
+abbrev pub blanks : ℕ → List parts-Motion
 blanks zero =
   []
 blanks (suc n) =
   blank ∷ blanks n
+abbrev pub alone : List sample-Trajectory → List parts-Motion
+alone [] =
+  []
+alone (tr ∷ trs) =
+  record { main =
+  tr; lead =
+  none } ∷ alone trs
 abbrev pub Filled : Result (List sample-Trajectory) input-Error → Option axes-Trajectories → Option
   axes-Trajectories → ℕ → Type 0
 Filled (Ok trs) old new status =
   (status ≡ 0)
   × ((all : axes-Trajectories)
   × (new ≡ Some all)
-  × (all.axes ≡ trs ++ blanks (32 - length trs)))
+  × (all.axes ≡ alone trs ++ blanks (32 - length trs)))
 Filled (Err e) old new status =
   (status ≡ code e)
   × (new ≡ old)
@@ -577,8 +624,8 @@ code LimitRange =
 == rattle/ffi/specs/Jerks.antt
 from RattleGenerated.Prelude use None, Option, Result, Some, ℕ, ◌≡◌
 from RattleFloats.Ieee use Float
-from Rattle.joint_modes.specs.Jerk use Jerked
-from Rattle.joint_modes.types use motion-Motion
+from Rattle.outside_joints.specs.Jerk use Jerked
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.motion.types use input-Error
 from Rattle.motion_ffi.specs use Given
 from Rattle.motion_ffi.specs.Joints use unpack
@@ -586,7 +633,7 @@ from Rattle.motion_ffi.types use joints-Move
 abbrev pub Rates : Option motion-Motion → Float → Option Float → Option Float → ℕ → Type 0
 Rates (Some m) t old new status =
   (r : Result Float input-Error)
-  × Jerked m t r
+  × Jerked m.main m.lead t r
   × Given r old new status
 Rates None t old new status =
   (status ≡ 1)
@@ -605,16 +652,19 @@ MoveJerkCall (Some (old, new)) (Some one) t status =
 from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], Bool, cond, eqb, length,
   take, ℕ, ⊤, ◌%◌, ◌∷◌, ◌++◌, ◌-◌, ◌≡◌, ◌⊎◌, ◌<◌, ◌≤◌
 from native.List use get_elem?
-from Rattle.joint_modes.specs use Bounded, Lasts, Planned, Sampled
 from Rattle.joint_modes.specs.Settle use arriving, settled
+from Rattle.outside.specs use none as no-lead
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use Bounded, Kept, Lasts, PartOf, Planned, Recovers, Sampled
+from Rattle.outside_joints.types use joints-Plan, motion-Motion
 from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary,
   Line, Independent, Off, InvalidInput, TrajectoryDuration, Line as NoLine, SpeedLimit, NoMotion, Unbounded,
-  LimitRange, joints-Plan, motion-Motion, Own, Shared
+  LimitRange, motion-Motion as Main, Own, Shared
 from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Error, input-State, Position, Velocity, sample-Trajectory
 from Rattle.motion_ffi.specs use Given as Handed
-from Rattle.motion_ffi.specs.Axes use blank as no-own
+from Rattle.motion_ffi.specs.Axes use no-main as no-own
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Ieee use Float
 from Prim.Native.Nat use suc, zero
@@ -731,19 +781,24 @@ no-group =
   0; den =
   0;
 }
-abbrev pub pack : motion-Motion → joints-Move
-pack (Own tr) =
+abbrev pub pack-as : Main → parts-Lead → joints-Move
+pack-as (Own tr) l =
   record { shared =
   0; spare =
   0; own =
   tr; group =
-  no-group }
-pack (Shared m) =
+  no-group; lead =
+  l }
+pack-as (Shared m) l =
   record { shared =
   1; spare =
   0; own =
   no-own; group =
-  m }
+  m; lead =
+  l }
+abbrev pub pack : motion-Motion → joints-Move
+pack m =
+  pack-as m.main m.lead
 abbrev pub packs : List motion-Motion → List joints-Move
 packs [] =
   []
@@ -751,14 +806,27 @@ packs (m ∷ ms) =
   pack m ∷ packs ms
 abbrev pub unpack : joints-Move → Option motion-Motion
 unpack x =
-  cond (eqb x.shared 0) (Some (Own x.own)) (cond (eqb x.shared 1) (Some (Shared x.group)) None)
+  cond (eqb x.shared 0) (Some (record { main =
+  Own x.own; lead =
+  x.lead })) (cond (eqb x.shared 1) (Some (record { main =
+  Shared x.group; lead =
+  x.lead })) None)
+abbrev pub main-of : Option motion-Motion → Option Main
+main-of (Some m) =
+  Some m.main
+main-of None =
+  None
+abbrev pub unpack-main : joints-Move → Option Main
+unpack-main x =
+  cond (eqb x.lead.kind 0) (main-of (unpack x)) None
 abbrev pub blank : joints-Move
 blank =
   record { shared =
   0; spare =
   0; own =
   no-own; group =
-  no-group }
+  no-group; lead =
+  no-lead }
 abbrev pub blanks : ℕ → List joints-Move
 blanks zero =
   []
@@ -767,7 +835,7 @@ blanks (suc n) =
 abbrev pub Samples : Option motion-Motion → Float → Option input-State → Option input-State → ℕ → Type 0
 Samples (Some m) t old new status =
   (r : Result input-State input-Error)
-  × Sampled m t r
+  × Sampled m.main m.lead t r
   × Handed r old new status
 Samples None t old new status =
   (status ≡ 1)
@@ -775,9 +843,18 @@ Samples None t old new status =
 abbrev pub Durations : Option motion-Motion → Option Float → Option Float → ℕ → Type 0
 Durations (Some m) old new status =
   (r : Result Float input-Error)
-  × Lasts m r
+  × Lasts m.main m.lead r
   × Handed r old new status
 Durations None old new status =
+  (status ≡ 1)
+  × (new ≡ old)
+abbrev pub Recoveries : Option motion-Motion → Option Float → Option Float → ℕ → Type 0
+Recoveries (Some m) old new status =
+  (r : Result Float input-Error)
+  × Recovers m.main m.lead r
+  × PartOf m.main m.lead r
+  × Handed r old new status
+Recoveries None old new status =
   (status ≡ 1)
   × (new ≡ old)
 abbrev pub none : Float → Bool
@@ -820,6 +897,7 @@ Answers q r =
   × Asked-for (take q.count q.joints) js
   × Planned js (pace-of q) planned
   × Bounded js planned
+  × Kept js planned
   × Given planned r))
 abbrev pub Written : Result joints-Moves (ℕ
   × ℕ) → Option joints-Moves → Option joints-Moves → ℕ → ℕ → Type 0
@@ -1144,11 +1222,9 @@ pub mod Questions
 pub mod Spans
 from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleFloats.Ieee use Float
-from Rattle.motion.specs use Lasts, Sampled
-from Rattle.motion.specs.Raise use Planned, Safe
-from Rattle.motion.specs.Replan use Replanned
-from Rattle.motion.types use Position, Velocity, input-Input, input-Error, input-State, replan-Held,
-  sample-Trajectory
+from Rattle.outside.specs use Lasts, PartOf, Planned, Recovers, Replanned, Safe, Sampled
+from Rattle.outside.types use parts-Motion, replan-Held
+from Rattle.motion.types use Position, Velocity, input-Input, input-Error, input-State
 from Rattle.motion_ffi.types use Held, Request
 pub from Rattle.motion_ffi.specs.Codes use code
 abbrev pub Given : { A : Type 0 } → Result A input-Error → Option A → Option A → ℕ → Type 0
@@ -1167,19 +1243,19 @@ Reads q i =
   × (i.current ≡ q.current)
   × (i.target ≡ q.target)
   × (i.limits ≡ q.limits)
-abbrev pub Plans : Request → Option sample-Trajectory → Option sample-Trajectory → ℕ → Type 1
+abbrev pub Plans : Request → Option parts-Motion → Option parts-Motion → ℕ → Type 1
 Plans q old new status =
   ◌⊎◌ { 0, 1 } ((q.control ≢ 0)
   × (q.control ≢ 1)
   × (status ≡ 1)
   × (new ≡ old)) ((i : input-Input)
-  × (r : Result sample-Trajectory input-Error)
+  × (r : Result parts-Motion input-Error)
   × Reads q i
   × Planned i r
   × Safe i r
   × Given r old new status)
-abbrev pub PlanCall : Option (Option sample-Trajectory
-  × Option sample-Trajectory) → Option Request → ℕ → Type 1
+abbrev pub PlanCall : Option (Option parts-Motion
+  × Option parts-Motion) → Option Request → ℕ → Type 1
 PlanCall None q status =
   Lift (status ≡ 1)
 PlanCall (Some (old, new)) None status =
@@ -1187,15 +1263,21 @@ PlanCall (Some (old, new)) None status =
   × (new ≡ old))
 PlanCall (Some (old, new)) (Some q) status =
   Plans q old new status
-abbrev pub Samples : sample-Trajectory → Float → Option input-State → Option input-State → ℕ → Type 0
+abbrev pub Samples : parts-Motion → Float → Option input-State → Option input-State → ℕ → Type 0
 Samples tr t old new status =
   (r : Result input-State input-Error)
   × Sampled tr t r
   × Given r old new status
-abbrev pub Durations : sample-Trajectory → Option Float → Option Float → ℕ → Type 0
+abbrev pub Durations : parts-Motion → Option Float → Option Float → ℕ → Type 0
 Durations tr old new status =
   (r : Result Float input-Error)
   × Lasts tr r
+  × Given r old new status
+abbrev pub Recoveries : parts-Motion → Option Float → Option Float → ℕ → Type 0
+Recoveries tr old new status =
+  (r : Result Float input-Error)
+  × Recovers tr r
+  × PartOf tr r
   × Given r old new status
 abbrev pub Reading : Request → Option input-Input → Type 0
 Reading q (Some i) =
@@ -1206,12 +1288,12 @@ Reading q None =
 abbrev pub Holds : Held → replan-Held → Type 0
 Holds m h =
   Reads m.input h.input
-  × (h.trajectory ≡ m.trajectory)
+  × (h.motion ≡ m.trajectory)
 abbrev pub Answers : Request → Result (Option replan-Held) input-Error → Held → Held → ℕ → Type 0
 Answers q (Ok (Some x)) old new status =
   (status ≡ 0)
   × (new.input ≡ q)
-  × (new.trajectory ≡ x.trajectory)
+  × (new.trajectory ≡ x.motion)
 Answers q (Ok None) old new status =
   (status ≡ 5)
   × (new ≡ old)
@@ -1246,18 +1328,18 @@ from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some
 from Prim.Native.Nat use suc, zero
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits
-from Rattle.motion.specs.Jerk use Bounded, Jerked, Still
+from Rattle.outside.specs use Jerks
+from Rattle.outside.types use parts-Motion
 from Rattle.motion.specs.Reason use Agrees, Agreed, Checked, Checks, number
 from Rattle.motion.specs.Times use Alone, Alike
-from Rattle.motion.types use Control, Joints, Line, input-Error, input-Input, reason-Reason, reason-Rule,
-  sample-Trajectory
+from Rattle.motion.types use Control, Joints, Line, input-Error, input-Input, reason-Reason, reason-Rule
 from Rattle.motion_ffi.specs use Given, code
 from Rattle.motion_ffi.specs.Online use asked
 from Rattle.motion_ffi.specs.Axes use Asks
 from Rattle.motion_ffi.types use Request, axes-Axes, more-Times, more-Told
 from native.List use get_elem?
 abbrev pub JerkCall : Option (Option Float
-  × Option Float) → Option sample-Trajectory → Float → ℕ → Type 0
+  × Option Float) → Option parts-Motion → Float → ℕ → Type 0
 JerkCall None tr t status =
   status ≡ 1
 JerkCall (Some (old, new)) None t status =
@@ -1265,9 +1347,7 @@ JerkCall (Some (old, new)) None t status =
   × (new ≡ old)
 JerkCall (Some (old, new)) (Some tr) t status =
   (r : Result Float input-Error)
-  × Jerked tr t r
-  × Bounded tr t r
-  × Still tr t r
+  × Jerks tr t r
   × Given r old new status
 abbrev pub plain : reason-Rule → reason-Reason
 plain rule =
@@ -1370,6 +1450,8 @@ from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, 
 from Rattle.joint_modes.types use timing-Timing
 from Rattle.motion_ffi.specs.Joints use pack
 from RattleFloats.Ieee use Float
+from Rattle.outside.specs use Stopped as Stopped-any
+from Rattle.outside.types use parts-Motion
 from Rattle.motion.types use Position, Velocity, input-Control, input-Input, input-Error, input-Limits,
   input-State, sample-Trajectory
 from Rattle.motion.specs.Stop use Halts, Stops
@@ -1572,8 +1654,8 @@ ReleaseCall (Some (old, after)) status =
   × (old ≡ stored c)
   × (after ≡ stored (released c))
   × (status ≡ 0))
-abbrev pub HaltCall : Option input-State → Option input-Limits → Option (Option sample-Trajectory
-  × Option sample-Trajectory) → ℕ → Type 1
+abbrev pub HaltCall : Option input-State → Option input-Limits → Option (Option parts-Motion
+  × Option parts-Motion) → ℕ → Type 1
 HaltCall None l out status =
   Lift ((status ≡ 1)
   × Same out)
@@ -1583,9 +1665,8 @@ HaltCall (Some s) None out status =
 HaltCall (Some s) (Some l) None status =
   Lift (status ≡ 1)
 HaltCall (Some s) (Some l) (Some (old, new)) status =
-  (r : Result sample-Trajectory input-Error)
-  × Stops s l r
-  × Halts s l r
+  (r : Result parts-Motion input-Error)
+  × Stopped-any s l r
   × Put (λ tr. tr) r old new status
 
 == rattle/ffi/specs/Phases.antt
@@ -1596,7 +1677,9 @@ from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.joint_modes.types use motion-Motion
 from Rattle.motion.types use input-Error, sample-Trajectory
 from Rattle.motion_ffi.specs use code
-from Rattle.motion_ffi.specs.Joints use unpack
+from Rattle.motion_ffi.specs.Joints use unpack-main
+from Rattle.motion_ffi.specs.Questions use direct
+from Rattle.outside.types use parts-Motion
 from Rattle.motion_ffi.types use joints-Move, phases-List
 from Rattle.queries.specs use MotionGiven, MotionPhased, Phased
 from Rattle.queries.types use phases-Phase
@@ -1625,17 +1708,23 @@ Lists (Ok out) old new status =
 Lists (Err e) old new status =
   (status ≡ code e)
   × (new ≡ old)
+abbrev pub PhasesOf : Option sample-Trajectory → (old new : Option phases-List) → ℕ → Type 1
+PhasesOf None old new status =
+  Lift { 0, 1 } ((status ≡ 1)
+  × (new ≡ old))
+PhasesOf (Some tr) old new status =
+  (r : Result (List phases-Phase) input-Error)
+  × Lift { 0, 1 } (Phased tr r)
+  × Lift { 0, 1 } (Lists r old new status)
 abbrev pub PhasesCall : Option (Option phases-List
-  × Option phases-List) → Option sample-Trajectory → ℕ → Type 1
+  × Option phases-List) → Option parts-Motion → ℕ → Type 1
 PhasesCall None tr status =
   Lift { 0, 1 } (status ≡ 1)
 PhasesCall (Some (old, new)) None status =
   Lift { 0, 1 } ((status ≡ 1)
   × (new ≡ old))
-PhasesCall (Some (old, new)) (Some tr) status =
-  (r : Result (List phases-Phase) input-Error)
-  × Lift { 0, 1 } (Phased tr r)
-  × Lift { 0, 1 } (Lists r old new status)
+PhasesCall (Some (old, new)) (Some m) status =
+  PhasesOf (direct m) old new status
 abbrev pub Parts : Option motion-Motion → (old new : Option phases-List) → ℕ → Type 1
 Parts None old new status =
   Lift { 0, 1 } ((status ≡ 1)
@@ -1653,32 +1742,42 @@ MovePhasesCall (Some (old, new)) None status =
   Lift { 0, 1 } ((status ≡ 1)
   × (new ≡ old))
 MovePhasesCall (Some (old, new)) (Some one) status =
-  Parts (unpack one) old new status
+  Parts (unpack-main one) old new status
 
 == rattle/ffi/specs/Questions.antt
-from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌
+from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, cond, eqb, ℕ, ◌≡◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.joint_modes.types use motion-Motion
 from Rattle.motion.types use input-Error, sample-Trajectory
 from Rattle.motion_ffi.specs use Given, code
-from Rattle.motion_ffi.specs.Joints use unpack
+from Rattle.motion_ffi.specs.Joints use unpack-main
 from Rattle.motion_ffi.types use joints-Move, questions-Instant
+from Rattle.outside.types use parts-Motion
 from Rattle.queries.specs use Accepts, Answered, Extremes, MotionAccepts, MotionAnswered, MotionExtremes,
   MotionReplies, MotionSpeedAnswered, Replies, SpeedAnswered
 from Rattle.queries.types use extrema-Extrema
+abbrev pub direct : parts-Motion → Option sample-Trajectory
+direct m =
+  cond (eqb m.lead.kind 0) (Some m.main) None
+abbrev pub ExtremaOf : Option sample-Trajectory → (old new : Option extrema-Extrema) → ℕ → Type 1
+ExtremaOf None old new status =
+  Lift { 0, 1 } ((status ≡ 1)
+  × (new ≡ old))
+ExtremaOf (Some tr) old new status =
+  (r : Result extrema-Extrema input-Error)
+  × Extremes tr r
+  × Lift { 0, 1 } (Accepts tr r)
+  × Lift { 0, 1 } (Given r old new status)
 abbrev pub ExtremaCall : Option (Option extrema-Extrema
-  × Option extrema-Extrema) → Option sample-Trajectory → ℕ → Type 1
+  × Option extrema-Extrema) → Option parts-Motion → ℕ → Type 1
 ExtremaCall None tr status =
   Lift { 0, 1 } (status ≡ 1)
 ExtremaCall (Some (old, new)) None status =
   Lift { 0, 1 } ((status ≡ 1)
   × (new ≡ old))
-ExtremaCall (Some (old, new)) (Some tr) status =
-  (r : Result extrema-Extrema input-Error)
-  × Extremes tr r
-  × Lift { 0, 1 } (Accepts tr r)
-  × Lift { 0, 1 } (Given r old new status)
+ExtremaCall (Some (old, new)) (Some m) status =
+  ExtremaOf (direct m) old new status
 abbrev pub instant : Option Float → questions-Instant
 instant (Some t) =
   record { found =
@@ -1696,30 +1795,44 @@ Tells-first (Ok o) old new status =
 Tells-first (Err e) old new status =
   (status ≡ code e)
   × (new ≡ old)
+abbrev pub FirstOf : Option sample-Trajectory → Float → Float → (old new : Option questions-Instant) → ℕ → Type
+  1
+FirstOf None position after old new status =
+  Lift { 0, 1 } ((status ≡ 1)
+  × (new ≡ old))
+FirstOf (Some tr) position after old new status =
+  (r : Result (Option Float) input-Error)
+  × Answered tr position after r
+  × Lift { 0, 1 } (Replies tr position after r)
+  × Lift { 0, 1 } (Tells-first r old new status)
 abbrev pub FirstCall : Option (Option questions-Instant
-  × Option questions-Instant) → Option sample-Trajectory → Float → Float → ℕ → Type 1
+  × Option questions-Instant) → Option parts-Motion → Float → Float → ℕ → Type 1
 FirstCall None tr position after status =
   Lift { 0, 1 } (status ≡ 1)
 FirstCall (Some (old, new)) None position after status =
   Lift { 0, 1 } ((status ≡ 1)
   × (new ≡ old))
-FirstCall (Some (old, new)) (Some tr) position after status =
+FirstCall (Some (old, new)) (Some m) position after status =
+  FirstOf (direct m) position after old new status
+abbrev pub SpeedOf : Option sample-Trajectory → Float → Float → (old new : Option questions-Instant) → ℕ → Type
+  1
+SpeedOf None speed after old new status =
+  Lift { 0, 1 } ((status ≡ 1)
+  × (new ≡ old))
+SpeedOf (Some tr) speed after old new status =
   (r : Result (Option Float) input-Error)
-  × Answered tr position after r
-  × Lift { 0, 1 } (Replies tr position after r)
+  × SpeedAnswered tr speed after r
+  × Lift { 0, 1 } (Replies tr speed after r)
   × Lift { 0, 1 } (Tells-first r old new status)
 abbrev pub SpeedCall : Option (Option questions-Instant
-  × Option questions-Instant) → Option sample-Trajectory → Float → Float → ℕ → Type 1
+  × Option questions-Instant) → Option parts-Motion → Float → Float → ℕ → Type 1
 SpeedCall None tr speed after status =
   Lift { 0, 1 } (status ≡ 1)
 SpeedCall (Some (old, new)) None speed after status =
   Lift { 0, 1 } ((status ≡ 1)
   × (new ≡ old))
-SpeedCall (Some (old, new)) (Some tr) speed after status =
-  (r : Result (Option Float) input-Error)
-  × SpeedAnswered tr speed after r
-  × Lift { 0, 1 } (Replies tr speed after r)
-  × Lift { 0, 1 } (Tells-first r old new status)
+SpeedCall (Some (old, new)) (Some m) speed after status =
+  SpeedOf (direct m) speed after old new status
 abbrev pub Ranges : Option motion-Motion → (old new : Option extrema-Extrema) → ℕ → Type 1
 Ranges None old new status =
   Lift { 0, 1 } ((status ≡ 1)
@@ -1755,7 +1868,7 @@ MoveExtremaCall (Some (old, new)) None status =
   Lift { 0, 1 } ((status ≡ 1)
   × (new ≡ old))
 MoveExtremaCall (Some (old, new)) (Some one) status =
-  Ranges (unpack one) old new status
+  Ranges (unpack-main one) old new status
 abbrev pub MoveFirstCall : Option (Option questions-Instant
   × Option questions-Instant) → Option joints-Move → Float → Float → ℕ → Type 1
 MoveFirstCall None one position after status =
@@ -1764,7 +1877,7 @@ MoveFirstCall (Some (old, new)) None position after status =
   Lift { 0, 1 } ((status ≡ 1)
   × (new ≡ old))
 MoveFirstCall (Some (old, new)) (Some one) position after status =
-  Firsts (unpack one) position after old new status
+  Firsts (unpack-main one) position after old new status
 abbrev pub MoveSpeedCall : Option (Option questions-Instant
   × Option questions-Instant) → Option joints-Move → Float → Float → ℕ → Type 1
 MoveSpeedCall None one speed after status =
@@ -1773,13 +1886,13 @@ MoveSpeedCall (Some (old, new)) None speed after status =
   Lift { 0, 1 } ((status ≡ 1)
   × (new ≡ old))
 MoveSpeedCall (Some (old, new)) (Some one) speed after status =
-  Paces (unpack one) speed after old new status
+  Paces (unpack-main one) speed after old new status
 
 == rattle/ffi/specs/Spans.antt
 from RattleGenerated.Prelude use List, None, Option, Result, Some, [], length, take, ℕ, ◌++◌, ◌∷◌, ◌<◌, ◌≡◌,
   ◌≤◌, ◌⊎◌
-from Rattle.joint_modes.specs.Span use Spans
-from Rattle.joint_modes.types use motion-Motion, span-Span
+from Rattle.outside_joints.specs.Span use Spans
+from Rattle.outside_joints.types use motion-Motion, span-Span
 from Rattle.motion.types use input-Error
 from Rattle.motion_ffi.specs use Given
 from Rattle.motion_ffi.specs.Joints use unpack

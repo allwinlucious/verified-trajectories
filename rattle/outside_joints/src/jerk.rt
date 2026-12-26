@@ -1,0 +1,57 @@
+#![dialect(Rattle)]
+
+// The jerk of one joint's motion at a time, with the way back: point 9 of spec/start-outside.md. That of a loop is `clock::jerk`.
+
+use joint_modes::motion::Motion as Main;
+use motion::input::Error;
+use outside::parts::{self, led, start};
+use ramps::fixed::{F, at_most, blank, set_decode, set_difference};
+use ramps::input::finite;
+use shared_motion::jerk as shared;
+use shared_motion::sample::{Shared, formed};
+
+use crate::motion::Motion;
+
+ghost { from Rattle.outside_joints.specs.Jerk use Jerked, Later };
+ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
+
+// The jerk of the main part, which is one of a group, at the time t of the whole.
+#[total]
+fn later(m: &Shared, t: &F, from: &F) -> Result<f64, Error>
+    requires { (t.now.1 ≤ 1074) × (from.now.1 ≤ 1074) × (from.now.0 ≼ t.now.0) }
+    requires reach { (t.now.2 ≤ 17) × (t.now.3 ≤ 18) × (from.now.2 ≤ 17) × (from.now.3 ≤ 18) }
+    ensures { Later m.now (t.now.0 ⊟ from.now.0) result }
+{
+    if !formed(m) {
+        return Err(Error::InvalidInput);
+    }
+    let mut past = blank();
+    set_difference(&mut past, t, from);
+    Ok(shared::jerk_at(m, &past))
+}
+
+/// The jerk from the time t ≥ 0 on: before the main part that of the way back, which is exact, and from its start on that of the main
+/// part.
+#[total]
+pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
+    ensures { Jerked m.now.main m.now.lead t result }
+{
+    let group = match m.main {
+        Main::Own(main) => return outside::jerk::jerk(&parts::Motion { main, lead: m.lead }, t),
+        Main::Shared(group) => group,
+    };
+    if m.lead.kind == 0 {
+        return shared::jerk(&group, t);
+    }
+    let bits = t.to_bits();
+    if !finite(bits) || !parts::formed(&m.lead) {
+        return Err(Error::InvalidInput);
+    }
+    let mut time = blank();
+    let mut from = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    set_decode(&mut time, bits);
+    start(&mut from, &m.lead, &mut s0, &mut s1);
+    if at_most(&from, &time) { later(&group, &time, &from) } else { motion::jerk::jerk(&led(&m.lead), t) }
+}

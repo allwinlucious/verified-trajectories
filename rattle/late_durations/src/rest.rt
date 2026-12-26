@@ -1,0 +1,78 @@
+#![dialect(Rattle)]
+
+// What a common time t leaves to a joint that begins at d1 + d2, and back. The differences and sums are exact, and then rounded once.
+
+use motion::sample::toward;
+use ramps::fixed::{F, at_most, blank, set_constant, set_decode, set_difference, set_plus, set_sum};
+
+// The word of 7000 s.
+const LAST: u64 = 4664418596095524864;
+
+/// The largest binary64 number that is at most t - (d1 + d2), as a word. None if the joint begins after t.
+#[total]
+pub fn rest(t: u64, d1: u64, d2: u64) -> Option<u64>
+    requires { (t ≤ specs.last) × specs.Begun d1 d2 }
+    ensures { specs.Rest (specs.begins d1 d2) t result }
+{
+    let mut from = blank();
+    let mut time = blank();
+    let mut left = blank();
+    let mut one = blank();
+    let mut n = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    set_decode(&mut s0, d1);
+    set_decode(&mut s1, d2);
+    set_sum(&mut from, &s0, &s1);
+    set_decode(&mut time, t);
+    if !at_most(&from, &time) {
+        return None;
+    }
+    set_difference(&mut left, &time, &from);
+    set_constant(&mut one, 1, 0);
+    toward(&left, &one, &mut n, &mut s0, &mut s1, &mut s2).0
+}
+
+// The least binary64 number that is at least x ≥ 0, as a word, if that is at most 7000 s. The others are scratch space.
+#[total]
+fn above(x: &F, one: &mut F, n: &mut F, s0: &mut F, s1: &mut F, s2: &mut F) -> Option<u64>
+    requires { (x.now.1 ≤ 2148) × (x.now.2 ≤ 17) × (x.now.3 ≤ 19) }
+    requires positive { specs.Nonnegative x.now.0 }
+    ensures { specs.Above x.now.0 result }
+{
+    set_constant(one, 1, 0);
+    let w = match toward(x, one, n, s0, s1, s2).0 {
+        None => return None,
+        Some(w) => w,
+    };
+    if w > LAST {
+        return None;
+    }
+    set_decode(s0, w);
+    if at_most(x, s0) {
+        return Some(w);
+    }
+    if w == LAST { None } else { Some(w + 1) }
+}
+
+/// The least binary64 number t for which t - (d1 + d2) is at least the number n, as a word. None if that is more than 7000 s.
+#[total]
+pub fn until(n: u64, d1: u64, d2: u64) -> Option<u64>
+    requires { (n ≤ specs.last) × specs.Begun d1 d2 }
+    ensures { specs.Until (specs.begins d1 d2) n result }
+{
+    let mut from = blank();
+    let mut more = blank();
+    let mut sum = blank();
+    let mut one = blank();
+    let mut s0 = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    set_decode(&mut s0, d1);
+    set_decode(&mut s1, d2);
+    set_sum(&mut from, &s0, &s1);
+    set_decode(&mut more, n);
+    set_plus(&mut sum, &from, &more);
+    above(&sum, &mut one, &mut from, &mut s0, &mut s1, &mut s2)
+}

@@ -3,16 +3,19 @@ from RattleGenerated.Prelude use
     Err, Lift, List, None, Ok, Option, Result, Some, [], Bool, cond, eqb, length, take, ℕ, ⊤, ◌%◌,
     ◌∷◌, ◌++◌, ◌-◌, ◌≡◌, ◌⊎◌, ◌<◌, ◌≤◌
 from native.List use get_elem?
-from Rattle.joint_modes.specs use Bounded, Lasts, Planned, Sampled
 from Rattle.joint_modes.specs.Settle use arriving, settled
+from Rattle.outside.specs use none as no-lead
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use Bounded, Kept, Lasts, PartOf, Planned, Recovers, Sampled
+from Rattle.outside_joints.types use joints-Plan, motion-Motion
 from Rattle.joint_modes.types use
     joints-Error, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, TrajectoryDuration,
-    Line as NoLine, SpeedLimit, NoMotion, Unbounded, LimitRange, joints-Plan, motion-Motion, Own, Shared
+    Line as NoLine, SpeedLimit, NoMotion, Unbounded, LimitRange, motion-Motion as Main, Own, Shared
 from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Error, input-State, Position, Velocity, sample-Trajectory
 from Rattle.motion_ffi.specs use Given as Handed
-from Rattle.motion_ffi.specs.Axes use blank as no-own
+from Rattle.motion_ffi.specs.Axes use no-main as no-own
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Ieee use Float
 from Prim.Native.Nat use suc, zero
@@ -92,20 +95,32 @@ no-group = record {
   rp = 0; rv = 0; ra = 0; rvf = 0; raf = 0; num = 0; den = 0;
 }
 
+abbrev pub pack-as : Main → parts-Lead → joints-Move
+pack-as (Own tr) l = record { shared = 0; spare = 0; own = tr; group = no-group; lead = l }
+pack-as (Shared m) l = record { shared = 1; spare = 0; own = no-own; group = m; lead = l }
+
 abbrev pub pack : motion-Motion → joints-Move
-pack (Own tr) = record { shared = 0; spare = 0; own = tr; group = no-group }
-pack (Shared m) = record { shared = 1; spare = 0; own = no-own; group = m }
+pack m = pack-as m.main m.lead
 
 abbrev pub packs : List motion-Motion → List joints-Move
 packs [] = []
 packs (m ∷ ms) = pack m ∷ packs ms
 
 abbrev pub unpack : joints-Move → Option motion-Motion
-unpack x = cond (eqb x.shared 0) (Some (Own x.own)) (cond (eqb x.shared 1) (Some (Shared x.group)) None)
+unpack x = cond (eqb x.shared 0) (Some (record { main = Own x.own; lead = x.lead }))
+    (cond (eqb x.shared 1) (Some (record { main = Shared x.group; lead = x.lead })) None)
+
+abbrev pub main-of : Option motion-Motion → Option Main
+main-of (Some m) = Some m.main
+main-of None = None
+
+-- The motion of a move without a way back. One with a way back has none here: the questions of include/motion_queries.h refuse it.
+abbrev pub unpack-main : joints-Move → Option Main
+unpack-main x = cond (eqb x.lead.kind 0) (main-of (unpack x)) None
 
 -- What is after the last joint: n motions of zeros.
 abbrev pub blank : joints-Move
-blank = record { shared = 0; spare = 0; own = no-own; group = no-group }
+blank = record { shared = 0; spare = 0; own = no-own; group = no-group; lead = no-lead }
 
 abbrev pub blanks : ℕ → List joints-Move
 blanks zero = []
@@ -113,12 +128,16 @@ blanks (suc n) = blank ∷ blanks n
 
 -- Reading one: what the library says, and another `shared` than 0 or 1 is refused.
 abbrev pub Samples : Option motion-Motion → Float → Option input-State → Option input-State → ℕ → Type 0
-Samples (Some m) t old new status = (r : Result input-State input-Error) × Sampled m t r × Handed r old new status
+Samples (Some m) t old new status = (r : Result input-State input-Error) × Sampled m.main m.lead t r × Handed r old new status
 Samples None t old new status = (status ≡ 1) × (new ≡ old)
 
 abbrev pub Durations : Option motion-Motion → Option Float → Option Float → ℕ → Type 0
-Durations (Some m) old new status = (r : Result Float input-Error) × Lasts m r × Handed r old new status
+Durations (Some m) old new status = (r : Result Float input-Error) × Lasts m.main m.lead r × Handed r old new status
 Durations None old new status = (status ≡ 1) × (new ≡ old)
+
+abbrev pub Recoveries : Option motion-Motion → Option Float → Option Float → ℕ → Type 0
+Recoveries (Some m) old new status = (r : Result Float input-Error) × Recovers m.main m.lead r × PartOf m.main m.lead r × Handed r old new status
+Recoveries None old new status = (status ≡ 1) × (new ≡ old)
 
 -- ---- The settings: 0 is none
 
@@ -147,7 +166,7 @@ Answers q r =
         ((0 < q.count) × (q.count ≤ 32)
          × ◌⊎◌ {0, 1} ((n : ℕ) × Unasked (take q.count q.joints) n × Refuses (Some n) r)
              ((js : List joints-Joint) × (planned : Result joints-Plan joints-Fault)
-              × Asked-for (take q.count q.joints) js × Planned js (pace-of q) planned × Bounded js planned × Given planned r))
+              × Asked-for (take q.count q.joints) js × Planned js (pace-of q) planned × Bounded js planned × Kept js planned × Given planned r))
 
 -- The output, the place and the status after a call that gave r. An error leaves the output as it was.
 abbrev pub Written : Result joints-Moves (ℕ × ℕ) → Option joints-Moves → Option joints-Moves → ℕ → ℕ → Type 0
