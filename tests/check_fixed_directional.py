@@ -762,21 +762,25 @@ def checked(key, case, words, narrow):
 def check(inputs, outputs, narrow_outputs):
     pending, counts, seen = read_cases(inputs), Counter(), Counter()
     narrow = read_results(narrow_outputs)
-    requests = []
+    requests, unwanted, undecided = [], [], []
     for key, words in read_results(outputs).items():
         assert key in pending, f"unknown result {key}"
         requests.append((key, pending.pop(key), words, narrow.get(key)))
-    for word, met in parallel.each(checked, requests):
+    for (key, *_), (word, met) in zip(requests, parallel.each(checked, requests)):
+        if met["narrowed where the rule does not refuse"]:
+            unwanted.append(key)
+        if word == UNDECIDED:
+            undecided.append(key)
         counts[word] += 1
         seen.update(met)
     assert not pending, f"missing {next(iter(pending))}"
-    assert not seen["narrowed where the rule does not refuse"], "the answer of narrowed limits where the rule does not refuse"
+    assert not unwanted, f"{unwanted[0]}: the answer of narrowed limits where the rule does not refuse"
     seen.update(counts)
     print(dict(counts))
     print({what: seen[what] for what in sorted(seen) if what not in counts})
     missing = [what for what in REQUIRED if not seen[what]]
     assert not missing, f"no case of: {', '.join(missing)}"
-    assert not counts[UNDECIDED], "a request without an answer"
+    assert not undecided, f"{undecided[0]}: a request without an answer"
 
 
 def narrow_rows(path):
