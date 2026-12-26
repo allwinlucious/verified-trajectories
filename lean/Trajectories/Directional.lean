@@ -39,12 +39,12 @@ def Limits.reverse (L : Limits) : Limits where
   j_pos := L.j_pos
 
 theorem Limits.reverse_reverse (L : Limits) : L.reverse.reverse = L := by
-  cases L
+  rcases L with ⟨⟨_, _, _, _, _⟩, _, _, _, _, _⟩
   simp [Limits.reverse]
 
 theorem Limits.mirror_mirror (L : Limits) : L.mirror.mirror = L := by
-  cases L
-  simp [Limits.mirror]
+  rcases L with ⟨⟨_, _, _, _, _⟩, _, _, _, _, _⟩
+  simp [Limits.mirror, Bounds.mirror]
 
 /-- **Time reversal:** a motion run backwards is a motion from `(vf, -af)` to `(v0, -a0)` over the same
 distance, under the reversed limits. -/
@@ -137,7 +137,7 @@ noncomputable def stopBound (L : Limits) : ℝ :=
 private lemma change_time_le {d A' : ℝ} (L : Limits) (hd : 0 ≤ d) (hA : 0 < A') :
     Position1D.tStar d A' L.j ≤ d / A' + A' / L.j := by
   have hj := L.j_pos
-  unfold Position1D.tStar
+  unfold Position1D.tStar Jerk1D.tStar
   split_ifs with c
   · have xy : d / A' * (A' / L.j) = d / L.j := by
       rw [div_mul_div_comm, mul_comm d A', mul_div_mul_left _ _ hA.ne']
@@ -156,20 +156,10 @@ limits and takes at most `stopBound`. It takes the acceleration off at full jerk
 deceleration of its direction. -/
 theorem exists_stop (h : Within L v0 a0) :
     ∃ T a, Piece L v0 a0 0 0 T a ∧ T ≤ stopBound L := by
-  obtain ⟨hx, hv, hs⟩ := h
+  obtain ⟨b, p⟩ := stop_piece h
+  refine ⟨_, b, p, ?_⟩
+  obtain ⟨hx, _, hs⟩ := h
   have hj := L.j_pos
-  have v00 : (0 : ℝ) ∈ Icc L.vMin L.vMax := ⟨L.vMin_neg.le, L.vMax_pos.le⟩
-  have a00 : (0 : ℝ) ∈ Icc L.aMin L.aMax := ⟨L.aMin_neg.le, L.aMax_pos.le⟩
-  obtain ⟨b1, s1, e1, j1, w1, l1⟩ := ramp_down L v0 a0
-  have p1 : Piece L v0 a0 (settled L v0 a0) 0 (|a0| / L.j) b1 :=
-    ⟨div_nonneg (abs_nonneg _) hj.le, s1, e1, j1, fun t ht =>
-      ⟨uIcc_within a00 hx (w1 t ht).1, uIcc_within hv hs (w1 t ht).2⟩, l1⟩
-  obtain ⟨b2, r2, s2, e2, j2, w2, l2⟩ := change_fast L (settled L v0 a0) 0
-  have p2 : Piece L (settled L v0 a0) 0 0 0
-      (Position1D.tStar |0 - settled L v0 a0|
-        (if settled L v0 a0 ≤ 0 then L.aMax else -L.aMin) L.j) b2 :=
-    ⟨r2, s2, e2, j2, fun t ht => ⟨(w2 t ht).1, uIcc_within hs v00 (w2 t ht).2⟩, l2⟩
-  refine ⟨_, _, (p1.join p2).1, ?_⟩
   have first : |a0| / L.j ≤ max L.aMax (-L.aMin) / L.j :=
     div_le_div_of_nonneg_right
       (abs_le'.mpr ⟨hx.2.trans (le_max_left _ _), (neg_le_neg hx.1).trans (le_max_right _ _)⟩) hj.le

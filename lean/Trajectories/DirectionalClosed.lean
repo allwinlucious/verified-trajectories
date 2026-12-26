@@ -51,58 +51,15 @@ variable {L : Limits} {v0 a0 vf af : ℝ}
 theorem unit_of_motion {g : ℝ → ℝ} (m : Motion L D v0 a0 vf af T g) :
     UnitMotion (D/L.j) (v0/L.j) (a0/L.j) (vf/L.j) (af/L.j) (L.vMin/L.j) (L.vMax/L.j)
       (L.aMax/L.j) (-L.aMin/L.j) T (fun t => g t / L.j) := by
-  have hj := L.j_pos
-  have hv (t) : vel (v0/L.j) (fun x => g x / L.j) t = vel v0 g t / L.j := by
-    simp [vel, velocity, intervalIntegral.integral_div, add_div]
-  refine ⟨m.time_nonneg, ?_, ?_, fun s hs t ht => ?_, fun t ht => ?_, fun t ht => ?_,
-    by rw [hv, m.vel_end], ?_⟩
-  · show g 0 / L.j = a0 / L.j
-    rw [m.acc_start]
-  · show g T / L.j = af / L.j
-    rw [m.acc_end]
-  · show |g t / L.j - g s / L.j| ≤ 1 * |t - s|
-    rw [← sub_div, abs_div, abs_of_pos hj, div_le_iff₀ hj, one_mul, mul_comm]
-    exact m.jerk s hs t ht
-  · obtain ⟨b1, b2⟩ := m.acc_bound t ht
-    show -(-L.aMin/L.j) ≤ g t / L.j ∧ g t / L.j ≤ L.aMax / L.j
-    refine ⟨?_, div_le_div_of_nonneg_right b2 hj.le⟩
-    rw [show -(-L.aMin/L.j) = L.aMin/L.j by ring]
-    exact div_le_div_of_nonneg_right b1 hj.le
-  · obtain ⟨b1, b2⟩ := m.vel_bound t ht
-    rw [hv]
-    exact ⟨div_le_div_of_nonneg_right b1 hj.le, div_le_div_of_nonneg_right b2 hj.le⟩
-  · simp_rw [hv, intervalIntegral.integral_div, m.displacement]
+  simpa only [UnitMotion, ← div_eq_inv_mul, div_self L.j_pos.ne', neg_div, neg_neg] using
+    m.scale (inv_pos.mpr L.j_pos)
 
 /-- A motion at jerk limit `1`, multiplied by the jerk limit of `L`. -/
 theorem motion_of_unit {g : ℝ → ℝ}
     (m : UnitMotion (D/L.j) (v0/L.j) (a0/L.j) (vf/L.j) (af/L.j) (L.vMin/L.j) (L.vMax/L.j)
       (L.aMax/L.j) (-L.aMin/L.j) T g) :
     Motion L D v0 a0 vf af T (fun t => L.j * g t) := by
-  have hj := L.j_pos
-  have hv (t) : vel v0 (fun x => L.j * g x) t = L.j * vel (v0/L.j) g t := by
-    simp [vel, velocity, intervalIntegral.integral_const_mul, mul_add, mul_div_cancel₀ _ hj.ne']
-  have back (x : ℝ) : L.j * (x / L.j) = x := mul_div_cancel₀ _ hj.ne'
-  refine ⟨m.time_nonneg, ?_, ?_, fun s hs t ht => ?_, fun t ht => ?_, fun t ht => ?_, ?_, ?_⟩
-  · show L.j * g 0 = a0
-    rw [m.acc_start, back]
-  · show L.j * g T = af
-    rw [m.acc_end, back]
-  · show |L.j * g t - L.j * g s| ≤ L.j * |t - s|
-    rw [← mul_sub, abs_mul, abs_of_pos hj]
-    have b := m.jerk s hs t ht
-    rw [one_mul] at b
-    exact mul_le_mul_of_nonneg_left b hj.le
-  · obtain ⟨b1, b2⟩ := m.acc_bound t ht
-    rw [show -(-L.aMin/L.j) = L.aMin/L.j by ring] at b1
-    show L.aMin ≤ L.j * g t ∧ L.j * g t ≤ L.aMax
-    exact ⟨(back _).symm.trans_le (mul_le_mul_of_nonneg_left b1 hj.le),
-      (mul_le_mul_of_nonneg_left b2 hj.le).trans_eq (back _)⟩
-  · obtain ⟨b1, b2⟩ := m.vel_bound t ht
-    rw [hv]
-    exact ⟨(back _).symm.trans_le (mul_le_mul_of_nonneg_left b1 hj.le),
-      (mul_le_mul_of_nonneg_left b2 hj.le).trans_eq (back _)⟩
-  · rw [hv, m.vel_end, back]
-  · simp_rw [hv, intervalIntegral.integral_const_mul, m.displacement, back]
+  simpa only [neg_div, neg_neg, mul_div_cancel₀ _ L.j_pos.ne', mul_one] using m.scale L.j_pos
 
 /-- A state within the limits of `L`, divided by the jerk limit. -/
 theorem safe_of_within (h : Within L v0 a0) :

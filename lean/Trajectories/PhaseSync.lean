@@ -67,6 +67,38 @@ lemma vel_line (k s0 : ℝ) (b : ℝ → ℝ) (t : ℝ) :
     vel (k * s0) (fun s => k * b s) t = k * vel s0 b t := by
   simp [vel, PositionJerk1D.velocity, intervalIntegral.integral_const_mul, mul_add]
 
+theorem line_motion_iff_of_bounds {b : ℝ → ℝ} {L : ι → Recovery.Bounds} {M : Recovery.Bounds}
+    (hu : (support u).Nonempty) (hj : ∀ i, 0 ≤ (L i).j) (e : M.j = lineLimit u (fun i => (L i).j) hu)
+    (hv : ∀ {y : ℝ}, (∀ i, u i * y ∈ Icc (L i).vMin (L i).vMax) ↔ y ∈ Icc M.vMin M.vMax)
+    (ha : ∀ {y : ℝ}, (∀ i, u i * y ∈ Icc (L i).aMin (L i).aMax) ↔ y ∈ Icc M.aMin M.aMax) :
+    (∀ i, Recovery.Motion (L i) (u i * d) (u i * s0) (u i * c0) (u i * sf) (u i * cf) T fun t => u i * b t) ↔
+      Recovery.Motion M d s0 c0 sf cf T b := by
+  have hu' := hu
+  obtain ⟨k, hk⟩ := hu'
+  have k0 := mem_support.mp hk
+  have disp (i : ι) : (∫ t in (0)..T, vel (u i * s0) (fun s => u i * b s) t) =
+      u i * ∫ t in (0)..T, vel s0 b t := by
+    simp_rw [vel_line, intervalIntegral.integral_const_mul]
+  constructor
+  · intro h
+    have m := h k
+    refine ⟨m.time_nonneg, mul_left_cancel₀ k0 m.acc_start, mul_left_cancel₀ k0 m.acc_end,
+      fun s hs t ht => ?_, fun t ht => ha.mp fun i => (h i).acc_bound t ht,
+      fun t ht => ?_, ?_, ?_⟩
+    · rw [e]
+      exact (forall_change_le_iff hu hj s t).mp
+        fun i => (h i).jerk s hs t ht
+    · exact hv.mp fun i => vel_line (u i) s0 b t ▸ (h i).vel_bound t ht
+    · exact mul_left_cancel₀ k0 ((vel_line _ _ _ _).symm.trans m.vel_end)
+    · exact mul_left_cancel₀ k0 ((disp k).symm.trans m.displacement)
+  · intro m i
+    refine ⟨m.time_nonneg, by simp only [m.acc_start], by simp only [m.acc_end],
+      fun s hs t ht => ?_, fun t ht => ha.mpr (m.acc_bound t ht) i, fun t ht => ?_,
+      by rw [vel_line, m.vel_end], by rw [disp, m.displacement]⟩
+    · exact (forall_change_le_iff hu hj s t).mpr (by rw [← e]; exact m.jerk s hs t ht) i
+    · rw [vel_line]
+      exact hv.mpr (m.vel_bound t ht) i
+
 /-- **Straight-line motions are exactly scalar motions** (position control with a jerk limit): every axis keeps
 its limits following `u i` times the scalar acceleration `b` exactly when `b` keeps the scaled ones. -/
 theorem line_motion_iff {b : ℝ → ℝ} (hu : (support u).Nonempty) (hV : ∀ i, 0 ≤ V i)
@@ -74,31 +106,11 @@ theorem line_motion_iff {b : ℝ → ℝ} (hu : (support u).Nonempty) (hV : ∀ 
     (∀ i, BoundaryMotion (u i * d) (u i * s0) (u i * c0) (u i * sf) (u i * cf) (V i) (A i) (J i) T
         fun t => u i * b t) ↔
       BoundaryMotion d s0 c0 sf cf (lineLimit u V hu) (lineLimit u A hu) (lineLimit u J hu) T b := by
-  have hu' := hu
-  obtain ⟨k, hk⟩ := hu'
-  have k0 := mem_support.mp hk
-  have disp (i : ι) : (∫ t in (0)..T, vel (u i * s0) (fun s => u i * b s) t) =
-      u i * ∫ t in (0)..T, vel s0 b t := by
-    simp_rw [vel_line, intervalIntegral.integral_const_mul]
-  have jerk (s t : ℝ) := forall_change_le_iff (b := b) hu hJ s t
-  constructor
-  · intro h
-    have m := h k
-    refine ⟨m.time_nonneg, ?_, ?_, mul_left_cancel₀ k0 m.acc_start, mul_left_cancel₀ k0 m.acc_end,
-      fun t ht => ?_, fun t ht => ?_, fun s hs t ht => ?_⟩
-    · exact mul_left_cancel₀ k0 ((disp k).symm.trans m.displacement)
-    · exact mul_left_cancel₀ k0 ((vel_line _ _ _ _).symm.trans m.vel_end)
-    · exact (forall_abs_mul_le_iff hu hV).mp fun i => vel_line (u i) s0 b t ▸ (h i).vel_bound t ht
-    · exact (forall_abs_mul_le_iff hu hA).mp fun i => (h i).acc_bound t ht
-    · exact (jerk s t).mp fun i => (h i).jerk_bound s hs t ht
-  · intro m i
-    refine ⟨m.time_nonneg, by rw [disp, m.displacement], by rw [vel_line, m.vel_end],
-      by rw [m.acc_start], by rw [m.acc_end], fun t ht => ?_, fun t ht => ?_,
-      fun s hs t ht => ?_⟩
-    · rw [vel_line]
-      exact (forall_abs_mul_le_iff hu hV).mpr (m.vel_bound t ht) i
-    · exact (forall_abs_mul_le_iff hu hA).mpr (m.acc_bound t ht) i
-    · exact (jerk s t).mpr (m.jerk_bound s hs t ht) i
+  apply line_motion_iff_of_bounds (L := fun i => .symmetric (V i) (A i) (J i)) hu hJ rfl
+  · intro y
+    simpa only [Recovery.Bounds.symmetric, mem_Icc, ← abs_le] using forall_abs_mul_le_iff (x := y) hu hV
+  · intro y
+    simpa only [Recovery.Bounds.symmetric, mem_Icc, ← abs_le] using forall_abs_mul_le_iff (x := y) hu hA
 
 /-- **Straight-line motions are exactly scalar motions** without a jerk limit: `v` is the scalar velocity. -/
 theorem line_moves_iff {v : ℝ → ℝ} (hu : (support u).Nonempty) (hV : ∀ i, 0 ≤ V i)
@@ -135,8 +147,7 @@ theorem lineFeasible_eq (hu : (support u).Nonempty) (hV : ∀ i, 0 ≤ V i) (hA 
     LineFeasible u V A J d s0 c0 sf cf =
       {T | ∃ b, BoundaryMotion d s0 c0 sf cf (lineLimit u V hu) (lineLimit u A hu)
         (lineLimit u J hu) T b} :=
-  Set.ext fun T => exists_congr fun b =>
-    line_motion_iff (d := d) (s0 := s0) (c0 := c0) (sf := sf) (cf := cf) (T := T) (b := b) hu hV hA hJ
+  Set.ext fun _ => exists_congr fun _ => line_motion_iff hu hV hA hJ
 
 omit [Fintype ι] in
 /-- **Phase synchronization is never faster than time synchronization:** a straight-line motion is a
@@ -160,7 +171,7 @@ second `V = 10`, `J = 1/10`. The scalar problem has `V = 1` and `J = 1/10`, and 
 theorem scalar_infeasible {d T : ℝ} {b : ℝ → ℝ} :
     ¬ BoundaryMotion d (1 / 2) 1 0 0 1 1 (1 / 10) T b := by
   intro h
-  have j := h.jerk_bound 0 ⟨le_rfl, h.time_nonneg⟩
+  have j := h.jerk 0 ⟨le_rfl, h.time_nonneg⟩
   have long : 10 ≤ T := by
     have := j T ⟨h.time_nonneg, le_rfl⟩
     rw [h.acc_start, h.acc_end, sub_zero, abs_of_nonneg h.time_nonneg] at this
@@ -168,7 +179,7 @@ theorem scalar_infeasible {d T : ℝ} {b : ℝ → ℝ} :
     linarith
   have one : (1 : ℝ) ∈ Icc 0 T := ⟨zero_le_one, by linarith⟩
   have c : ContinuousOn b (Icc 0 1) :=
-    (PositionJerk1D.continuousOn_of_jerk (by norm_num) h.jerk_bound).mono
+    (PositionJerk1D.continuousOn_of_jerk (by norm_num) h.jerk).mono
       (Icc_subset_Icc le_rfl one.2)
   have low : (∫ _ in (0 : ℝ)..1, (9 / 10 : ℝ)) ≤ ∫ s in (0)..1, b s := by
     refine integral_mono_on zero_le_one intervalIntegrable_const
@@ -176,7 +187,7 @@ theorem scalar_infeasible {d T : ℝ} {b : ℝ → ℝ} :
     have := j s ⟨hs.1, hs.2.trans one.2⟩
     rw [h.acc_start, sub_zero, abs_of_nonneg hs.1, abs_le] at this
     linarith [this.1, hs.2]
-  have v := le_of_abs_le (h.vel_bound 1 one)
+  have v := le_of_abs_le (h.abs_vel 1 one)
   rw [vel, PositionJerk1D.velocity] at v
   rw [intervalIntegral.integral_const, smul_eq_mul] at low
   linarith
@@ -207,9 +218,9 @@ theorem example_time :
     IsLeast ({T | ∃ v, Position1D.Moves 10 1 10 T v} ∩ {T | ∃ v, Position1D.Moves 10 100 (1 / 2) T v})
       (101 / 10) := by
   have h1 : Position1D.tStar 10 1 10 = 101 / 10 := by
-    rw [Position1D.tStar, ite_eq_right (by norm_num)]; norm_num
+    rw [Position1D.tStar, Jerk1D.tStar, ite_eq_right (by norm_num)]; norm_num
   have h2 : Position1D.tStar 10 100 (1 / 2) ≤ 101 / 10 := by
-    rw [Position1D.tStar, ite_eq_left (by norm_num)]
+    rw [Position1D.tStar, Jerk1D.tStar, ite_eq_left (by norm_num)]
     have : Real.sqrt (10 / (1 / 2)) ≤ 9 / 2 := by
       rw [Real.sqrt_le_left (by norm_num)]; norm_num
     linarith
@@ -228,7 +239,7 @@ theorem example_time :
 theorem example_line :
     IsLeast {T | ∃ v, Position1D.Moves 10 1 (1 / 2) T v} 12 := by
   have h : Position1D.tStar 10 1 (1 / 2) = 12 := by
-    rw [Position1D.tStar, ite_eq_right (by norm_num)]; norm_num
+    rw [Position1D.tStar, Jerk1D.tStar, ite_eq_right (by norm_num)]; norm_num
   rw [← h]
   exact Position1D.fastest_isLeast (by norm_num) one_pos (by norm_num)
 

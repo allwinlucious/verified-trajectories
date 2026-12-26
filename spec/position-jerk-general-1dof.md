@@ -109,9 +109,9 @@ reference.
 
 ## Evaluating the envelopes
 
-The [envelope proof](../lean/Trajectories/PositionJerkContact1D.lean)
+The [envelope proof](../lean/Trajectories/PositionJerkGeneral1D.lean)
 constructs the upper profile (`Domain.upper`) and proves that it maximizes
-displacement (`Upper.greatest`). The [polynomial proof](../lean/Trajectories/PositionJerkRoots1D.lean)
+displacement (`Upper.greatest`). The [polynomial proof](../lean/Trajectories/PositionJerkGeneral1D.lean)
 shows that the equations below are equivalent to contact (`root_iff_upper`).
 Both are the case of equal limits of the proofs for limits per direction,
 [`DirectionalContact`](../lean/Trajectories/DirectionalContact.lean) and

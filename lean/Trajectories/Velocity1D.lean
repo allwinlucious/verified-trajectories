@@ -14,7 +14,6 @@ that the Rattle crate states (`rattle/velocity/specs/Motion.antt`).
 About integrals: Mathlib gives a function that isn't integrable the integral 0. The theorems below
 need no measurability hypothesis, and they still hold for such a `u`, so they are only stronger for it.
 -/
-import Mathlib
 import Trajectories.Model
 
 namespace Trajectories.Velocity1D
