@@ -180,7 +180,7 @@ slowing.recovery                                                      # 1.05 s, 
   acceleration that has the same direction is taken away. From then on every limit holds.
 - Each of the two parts is the fastest. Their sum need not be: a slower recovery can give a shorter whole. With a speed limit that is low for the acceleration limit
   (`a_max² > 4 j_max v_max`) the recovery is the fastest under the smaller acceleration limit `2 √(j_max v_max)`.
-- A start that is so far outside that a rounding step of binary64 is large against the limits is refused as invalid. That can be so from about two billion on for the product of two factors:
+- A start that is so far outside that a rounding step of binary64 is large against the limits is refused as invalid. That can be so from about half a billion on for the product of two factors:
   that of the acceleration past its limit, and that of the speed past `v_max`. A factor counts as 1 where the limit holds.
   - The speed is the one that has to come down. With a jerk limit that is the one that the joint reaches while its acceleration is taken away, `|v + a |a| / (2 j_max)|`.
   - In position control with a jerk limit the factor of the acceleration is against the smaller of `a_max` and `2 √(j_max v_max)`. In velocity control only the acceleration counts.
@@ -464,7 +464,7 @@ and for what `sample` returns, rounding included:
 - `10⁻¹²` is the room for `|a|` and `|v|` too where a limit was raised, and from every start within the limits. For a finite `j_max` in position control that includes the speed that is left
   when the acceleration is taken away, `|v0 + a0 |a0| / (2 j_max)| ≤ v_max`.
 - The motion ends on the target within the tolerance of the solver that answered ([table](../spec/library-and-online-loop.md)). The widest is that of a move under a jerk limit
-  with a speed or an acceleration at an end, or from rest to rest where `pf − p0` is not a binary64 number (0.1 to 0.7): `2⁻⁴³` (about `1.1·10⁻¹³`) of the speed limit times the duration,
+  with a speed or an acceleration at an end, or from rest to rest where `pf − p0` is not a binary64 number (0.1 to 0.7): `2⁻⁴³` (about `1.1·10⁻¹³`) of the speed limit that the solver was given (a raised one after a raise, and for `v_max = ∞` the one that stands in for it) times the duration,
   0.1 pm for a second at 1 m/s, and `2⁻¹⁰⁶⁵ v_max / j_max` more for underflow. From then on, for `t > 0`, `sample`
   returns the target acceleration; if that is zero, the target velocity; and at rest, in position control, the
   target position.
@@ -551,7 +551,7 @@ a single motion that lasts `n` cycles; the loop is compared with a model.
   ([which ones](install.md#inputs-and-results)). Velocity control has no speed limit.
 - **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](verified-code.md#how-close-to-the-target)
   follows the size of the motion. It can exceed a very small distance if the joint is moving at the start or the end.
-- **No running time is proved, only a number of steps, and not for every call.** A step is one pass of a loop over 64-bit words, or one operation on an exact number
+- **No running time is proved, only a number of steps, and not for every call.** A step is one pass of a loop over 64-bit words, one call of a recursion on 32-bit words, or one operation on an exact number
   ([definition](../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)):
 
   | Call | Proved limit |

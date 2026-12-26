@@ -129,7 +129,7 @@ branches. Lent numbers are the form for them too; that work is not done
 ## The steps of the exact numbers
 
 Every operation of `nat.rt` and `fixed.rt` has a parameter `work`, to which it adds its steps: one for each pass of a loop and one for the
-operation. The clause `steps` limits them by the lengths of the operands, and `least` asks for one or more. In `nat.rt` the counted forms are
+operation (but none for the outer loop of a product, each pass of which holds a counted inner loop). The clause `steps` limits them by the lengths of the operands, and `least` asks for one or more. In `nat.rt` the counted forms are
 `plus_counted` and so on; `plus` is the same function for callers that do not ask. `jump.rt` and `motion::solve_counted` add up in the same way: a solve
 takes at most 1,382,340 steps for numbers of the lengths that a change of speed has, and a search at most 7,396 for each word that it
 tries. The limits are what the shape of each expression gives, computed one operation after the other from the lengths

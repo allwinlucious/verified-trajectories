@@ -510,6 +510,10 @@ The program reads one more kind of row and answers in the same form as for `vdir
 - **All guarantees with limits per direction above,** for the target `vf = af = 0`: the least time, the exact motion behind
   the three words, the acceleration limits with their allowances. The rule near a jump never applies, because `af = 0`: the answer is always the one for the
   velocity change `−v0` itself.
+- **No shortened last ramp** (argued, not proved, and no clause says it): the last ramp of a stop ends at the acceleration 0,
+  and the rounding of the first ramp, at most `2⁻⁵²` of the two accelerations it crosses (below `4.5·10⁻⁷`), is smaller
+  than every limit, which is at least `10⁻⁶`. So the duration of a stop is within `2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` of the least one;
+  the contract allows the wider `2⁻⁵¹ T*` of a shortened profile.
 - **The velocity limits at every instant** (clause `speed`): for every real time `s` in each of the three phases,
   `v_min ≤ v(s) ≤ v_max`, for the returned durations over the reals. No allowance.
 - **A refusal is true** (clause `refused`): for finite numbers and limits in their ranges, `ErrorInvalidInput` means that no real

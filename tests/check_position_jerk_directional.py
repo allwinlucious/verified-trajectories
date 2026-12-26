@@ -914,6 +914,11 @@ def selftest():
     states = (0.001476287841796875, -0.16796875, 0.04928779602050781, 0.369140625, -huge, huge, -huge, huge, 1)
     crest, far_crest = (-0.0010056359072526295,) + states, (-0.0010056359072526271,) + states
     at_crest = "ok -1 1.8554687500000003e-1 3.69140625e-1 0 5.5511151231257827e-17 0"
+    # A crest with the peak held, under unequal limits: a_max = 1.5 is below the peak of 2 that the crest of these
+    # states would have. It ends at -3823/768 after 3.375 s; `held` is the next number above, `far_held` the twelfth.
+    states = (-3, 0, 0.5, 1, -10, 10, -3, 1.5, 1)
+    held, far_held = (-4.977864583333332,) + states, (-4.977864583333322,) + states
+    at_held = "ok 1 1.5 -7.5000003973642948e-1 8.7500003973643059e-1 0 0"
     # A single ramp from zero ends at 7/6 after 1 s. Below it the acceleration has to go under zero, and with a lower
     # limit of -0.0002 that takes more than 7000 s: for the next number below, the short motion and the refusal are
     # both right. For a number further below than a rounding error only the refusal is.
@@ -931,6 +936,7 @@ def selftest():
         (crest, at_crest),
         (crest, "ok 1 1.5895018143773337e-1 1.7742407397191476e-1 0 5.5511151231257827e-17 0"),
         (rest, "ok 1 7.9370052598409979e-1 7.9370052598409979e-1 0 0 0"),
+        (held, at_held),
         (slow_brake, "ok 1 1 0.5 0 1.5 7.75"),
         (small, "ok 1 7.8125e3 7.8125e3 0 0 0"),
         (there, "ok 1 0 0 0 0 0"),
@@ -945,6 +951,7 @@ def selftest():
         ("the short motion for a target 12 numbers beyond its end, more than a rounding error", far, short),
         ("the same on a small move under limits near 1e9", far_small, short_small),
         ("the short motion for a target 12 numbers beyond a crest", far_crest, at_crest),
+        ("the short motion for a target 12 numbers beyond a held crest", far_held, at_held),
         ("the short motion where the positions are no larger than the move, told to be", near, short + " tiny"),
         ("stands still", rest, "ok 1 0 0 0 0 0"),
         ("stands still on a small move under limits near 1e9", small, "ok 1 0 0 0 0 0"),
@@ -977,7 +984,7 @@ def selftest():
     del NEARBY[:]
     for case, row in right:
         check_line(case, row.split())
-    assert NEARBY == [slow_below[0], near[0], near_small[0], crest[0]], NEARBY
+    assert NEARBY == [slow_below[0], near[0], near_small[0], crest[0], held[0]], NEARBY
     for name, case, row in wrong:
         try:
             if row.endswith(" tiny"):   # |p0| + |pf| a thousandth of the move: no position is that small

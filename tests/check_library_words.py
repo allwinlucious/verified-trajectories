@@ -116,11 +116,16 @@ def ways(expect):
     inside, ramp = ((0, 0, 0), (1, 0, 0), 1, 1, 1), ((0, 0, 2), (3, 0, 0), 2, 1, 1)
     hold = ((0, 2, 0), (5, 0, 0), 1, 1, math.inf)
     partner = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+    # With a target in motion, so that also a group without a way back shares the motion.
+    moving = motion.Joint((0, 0, 0), (1, 0.5, 0), 1, 1, 1)
     for name, case in (("no way back", inside), ("a ramp", ramp), ("a hold", hold)):
         single = motion.plan(*case)
         for kind, held in (("alone", single), ("own", motion.plan_joints([motion.Joint(*case, mode="independent")])[0]),
-                           ("in a group", motion.plan_joints([motion.Joint(*case), partner])[0])):
+                           ("in a group", motion.plan_joints([motion.Joint(*case), partner])[0]),
+                          ("in a group in motion", motion.plan_joints([motion.Joint(*case), moving])[0])):
             label = f"{name}, {kind}"
+            if kind == "in a group in motion":
+                expect(f"{label}: shares the motion", [] if held._raw.shared == 1 else [f"shared is {held._raw.shared}"])
             answers = readers(held)
             refused_calls = {call for call, found in answers.items() if found == "InvalidInput"}
             asked = {"phases", "extrema", "first_time_at", "first_time_at_speed"} if name != "no way back" else set()

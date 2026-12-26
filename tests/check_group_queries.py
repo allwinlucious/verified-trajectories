@@ -124,9 +124,9 @@ def with_way_back(move, main):
 
 def outside(given):
     """Whether the start is outside its limits, by the exact rule of spec/start-outside.md. An infinite limit asks nothing, and
-    with a limit of zero there is no way back."""
+    with a limit of zero that is read there is no way back: velocity control does not read `v_max`."""
     control, _, v, a, *_, v_max, a_max, j = given
-    if 0 in (v_max, a_max, j):
+    if 0 in ((a_max, j) if control == "velocity" else (v_max, a_max, j)):
         return False
     over = lambda x, limit: limit < math.inf and abs(Q(x)) > Q(limit) * Q(ROOM)
     if control == "velocity":
@@ -417,6 +417,7 @@ OUTSIDE = [
      0.00033077279054477326, 0.03180322827446158, 0.014881082566381312),
     ("position", 0.0, 1.5, 0.0, 1.0, 0.0, 0.0, 1.0, 2.0, 10.0),
     ("velocity", 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 1.0, 2.0, 10.0),
+    ("velocity", 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 0.0, 2.0, 10.0),
     ("position", 0.0, -1.5, 0.0, 1.0, 0.25, 0.0, 1.0, 2.0, math.inf),
 ]
 # What N = 100 calls and single joints always have of each kind of motion and answer, at least.

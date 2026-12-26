@@ -95,6 +95,16 @@ class Texts(unittest.TestCase):
         self.assertEqual(same_text(PICK + COUNTING, PICK + COUNTING.replace("rest.1 + 1", "rest.1")),
                          ["`search` of the counted copy is not the text of the shipped `search`"])
 
+    def test_only_the_counter_of_steps_of_the_shipped_search_is_left_aside(self):
+        counting = COUNTING.replace("search(mid, hi)", "search(mid, hi, work)")
+        counting = counting.replace("    let rest", "    *work = work.saturating_add(1);\n    let rest")
+        self.assertNotEqual(counting, COUNTING)
+        self.assertEqual(same_text(PICK + counting, PICK + COUNTING), [])
+        for other in (counting.replace("search(mid, hi, work)", "search(mid, hi, work + 1)"),
+                      counting.replace("saturating_add(1)", "saturating_add(2)")):
+            self.assertEqual(same_text(PICK + other, PICK + COUNTING),
+                             ["`search` of the counted copy is not the text of the shipped `search`"])
+
     def test_a_missing_function_is_seen(self):
         self.assertEqual(same_text(PICK, PICK + COUNTING), ["the shipped file has no `pick` or no `search`"])
         self.assertEqual(len(same_text(PICK + COUNTING, "")), 2)

@@ -210,7 +210,7 @@ def crest_case(rng, p, n):
 
     if rng.random() < 0.5:
         peak, hold = top, rng.randint(1, 128) / 64
-        q = level(top / 4 + 1/64, top - 1/64) if top > 1/16 else top / 2    # the waiting speed falls where q > top / 4
+        q = level(top / 4 + 1/64, top - 1/64)    # the waiting speed falls where q > top / 4
         r = top * q / 2 - q * q
     else:
         peak, hold = level(1/8, top), 0.0

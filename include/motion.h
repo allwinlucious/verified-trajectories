@@ -253,7 +253,7 @@ typedef struct {
 /* The first rule that the input breaks. It returns MOTION_OK and fills in the reason, also when there is none; only a
  * null pointer is MOTION_INVALID_INPUT, and only changed settings are MOTION_FLOAT_SETTINGS. The rules 17 to 19 say that the current state is outside the limits. motion_plan then recovers
  * first, and refuses the input only if the target breaks rule 20 too, a number on the way is too large for a double, or the start is
- * so far outside that a rounding step is large against the limits. That can be so from about two billion on for the product of two
+ * so far outside that a rounding step is large against the limits. That can be so from about half a billion on for the product of two
  * factors: that of the acceleration past its limit, and that of the speed past v_max. The speed is the one that has to come down, so
  * with a jerk limit the one that the joint reaches while its acceleration is taken away, |v + a |a| / (2 j_max)|, also where current.v
  * is 0. A factor counts as 1 where the limit holds, and in MOTION_POSITION with a jerk limit that of the acceleration is against the
