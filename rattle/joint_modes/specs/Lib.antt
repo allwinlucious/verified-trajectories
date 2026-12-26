@@ -15,6 +15,7 @@ from Rattle.motion.specs use
     value, Finite, Zero, Size, Scale, State3, Timely, Wellformed, Holds, exact, length-of, one, infinity, over, six-jj, a-limit, v-limit, v-target,
     a-target, p-target, p-start, v-start, moment, At-place, Fit-target, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
     SampledCycle as SampledCycleOwn, Lasts as LastsOwn, extended, frozen
+from Rattle.motion.specs.Sides use Inside, a-room, sided, v-low, v-room
 from Rattle.motion.specs.Raise use Always, Planned as Solved, Safe
 from Rattle.group_motion.specs use Unasked
 from Rattle.group_motion.specs.Raise use Arranged, Unarranged
@@ -283,6 +284,22 @@ free (Cycles c) = false
 abbrev pub lonely : List joints-Joint → group-Pace → Bool
 lonely js pace = eqb (length (members js)) 0 || (free pace && eqb (length (members js)) 1)
 
+-- Joint n arrives with others and has a limit that differs by direction.
+abbrev pub Sided-at : List joints-Joint → ℕ → Type 0
+Sided-at js n = (j : joints-Joint) × (get_elem? js n ≡ Some j) × (grouped j ≡ true) × (sided j.input ≡ true)
+
+abbrev pub None-sided : List joints-Joint → Type 0
+None-sided js = (n : ℕ) → ¬ (Sided-at js n)
+
+abbrev pub First-sided : List joints-Joint → Option ℕ → Type 0
+First-sided js None = None-sided js
+First-sided js (Some n) = Sided-at js n
+
+-- Joints that arrive together have the same limits in both directions: with others such a request is invalid.
+abbrev pub Sided-group : List joints-Joint → joints-Error → Option ℕ → Type 0
+Sided-group js e None = ⊥
+Sided-group js e (Some n) = (e ≡ InvalidInput) × Sided-at js n
+
 -- plan_axes answers for the group: the shortest duration from rest to rest, all on the line or all off it.
 abbrev pub rests : List joints-Joint → group-Pace → Bool
 rests js pace = free pace && (together true js || together false js)
@@ -308,7 +325,8 @@ Motions js pace p =
     ◌⊎◌ {1, 1} (Lonely js pace p)
       ((own : List motion-Motion) × Alones js own × (lonely js pace ≡ false)
        × ◌⊎◌ {1, 1} ((free pace ≡ true) × ((line : Bool) × (together line js ≡ true) × Rested js own line p))
-           ((rests js pace ≡ false) × Travelled js own pace p))
+           ((rests js pace ≡ false) × Travelled js own pace p)
+       × None-sided js)
 
 -- The group is refused for the reason e, about the joint n of all joints if there is one.
 abbrev pub Unplanned : List joints-Joint → group-Pace → line-Error → Option ℕ → Type 1
@@ -355,7 +373,7 @@ Group-refused js pace e n =
 -- only that no answer was found. Without a joint it is about the list or the group as a whole.
 abbrev pub Stuck : List joints-Joint → group-Pace → joints-Error → Option ℕ → Type 1
 Stuck js pace e n =
-    ◌⊎◌ {1, 1} (Lift ((js ≡ []) × (e ≡ InvalidInput) × (n ≡ None))) (◌⊎◌ {1, 1} (Fails js e n) (Group-refused js pace e n))
+    ◌⊎◌ {1, 1} (Lift ((js ≡ []) × (e ≡ InvalidInput) × (n ≡ None))) (◌⊎◌ {1, 1} (Fails js e n) (◌⊎◌ {1, 1} (Group-refused js pace e n) (Lift ((lonely js pace ≡ false) × Sided-group js e n))))
 
 abbrev pub Moved : List joints-Joint → group-Pace → Result joints-Plan joints-Fault → Type 1
 Moved js pace (Ok p) = Motions js pace p
@@ -367,12 +385,12 @@ Moved js pace (Err f) = Stuck js pace f.error f.joint
 abbrev pub later : motion-Motion → motion-Motion → ℚ
 later m last = span last ⊠ value (rate m) ⊟ span m ⊠ value (rate last)
 
--- Holding the target for a time s ≥ 0 takes the joint past v_max (1 + 10⁻¹²). Both sides are times 10¹² and `both`, and so is s.
+-- Holding the target for a time s ≥ 0 takes the joint past v_max or v_min by more than 10⁻¹² of it. Both sides are times 10¹² and `both`, and so is s.
 abbrev pub Outruns : input-Input → ℚ → ℚ → Type 0
 Outruns i both s =
     (Q0 ≼ s)
-    × (¬ (Size ((v-target i ⊠ both ⊞ a-target i ⊠ s) ⊠ (1000000000000 // (2 ^ 0)))
-            (v-limit i ⊠ both ⊠ (1000000000001 // (2 ^ 0)))))
+    × (¬ (Inside ((v-target i ⊠ both ⊞ a-target i ⊠ s) ⊠ (1000000000000 // (2 ^ 0)))
+            (value (v-low i.limits) ⊠ (both ⊠ (1000000000001 // (2 ^ 0)))) (v-limit i ⊠ (both ⊠ (1000000000001 // (2 ^ 0))))))
 
 -- A planned joint in position control with a target acceleration has ended when `last` ends, and holding its target
 -- has taken it past its limit by then.
@@ -445,10 +463,10 @@ Planned-fastest js (Err f) = Planned js Soonest (Err f)
 
 -- ---- The speed until the last joint has ended.
 
--- |v| ≤ v_max (1 + 2·10⁻¹²) at the time t.
+-- |v| ≤ v_max (1 + 2·10⁻¹²) at the time t, or next to limits that differ by direction the bound of `plan` on the larger one.
 abbrev pub Slow-at : input-Input → motion-Motion → ℚ → Type 0
-Slow-at i (Own tr) t = Size (exact tr t).1 (value tr.j ⊠ over 2 (10 ^ 12) (v-limit i))
-Slow-at i (Shared m) t = Size (S.exact m t).1 (value m.den ⊠ value m.j ⊠ over 2 (10 ^ 12) (v-limit i))
+Slow-at i (Own tr) t = Size (exact tr t).1 (value tr.j ⊠ v-room i)
+Slow-at i (Shared m) t = Size (S.exact m t).1 (value m.den ⊠ value m.j ⊠ v-room i)
 
 -- At every time t > 0 at which `last` has not ended. At t = 0 the state is the one given.
 abbrev pub Slow-until : input-Input → motion-Motion → motion-Motion → Type 0
@@ -481,6 +499,11 @@ Bounded-fastest js (Err f) = ⊤
 abbrev pub target-limit : input-Input → ℚ
 target-limit i = cond (frozen i) (over 2 (10 ^ 12) (v-limit i)) (v-limit i)
 
+abbrev pub Target-within : input-Input → Type 0
+Target-within i =
+    cond (sided i) ((Q0 ≼ value (v-low i.limits)) × (Q0 ≼ v-limit i) × Inside (v-target i) (value (v-low i.limits)) (v-limit i))
+      ((Q0 ≼ v-limit i) × Size (v-target i) (target-limit i))
+
 -- What `plan` promises of the motion of one joint, and that it holds its target: in position control its words have the target
 -- acceleration, and a target that is not at constant velocity is within the speed limit.
 abbrev pub Keeps-own : input-Input → sample-Trajectory → Type 0
@@ -488,15 +511,15 @@ Keeps-own i tr =
     Always i tr
     × (is-position i.control ≡ true
        → (value tr.af ≡ a-target i)
-         × (Zero (to_bits i.target.a) ⊎ ((Q0 ≼ v-limit i) × Size (v-target i) (target-limit i))))
+         × (Zero (to_bits i.target.a) ⊎ Target-within i))
 
 -- What a motion in a group keeps, for the same request: the limits of `plan` from the first instant on, the speed limit until the end or as
 -- long as nothing accelerates it, and its own target, which is held from the end on. Its speed jumps only without both other limits.
 abbrev pub Keeps-shared : input-Input → sample-Shared → Type 0
 Keeps-shared i m =
-    S.Formed m × Accelerates (Shared m) (over 2 (10 ^ 12) (a-limit i))
+    S.Formed m × Accelerates (Shared m) (a-room i)
     × (is-position i.control ≡ true
-       → Speeds (Shared m) (over 2 (10 ^ 12) (v-limit i)) × (Q0 ≼ v-limit i) × Size (v-target i) (over 2 (10 ^ 12) (v-limit i))
+       → Speeds (Shared m) (v-room i) × (Q0 ≼ v-room i) × Size (v-target i) (v-room i)
          × (S.has-target m ≡ true) × (value m.pf ≡ p-target i))
     × (value m.af ≡ a-target i) × (value m.vf ≡ v-target i)
     × (m.kind ≡ 4 → (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity))

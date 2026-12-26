@@ -5,11 +5,11 @@ from RattleGenerated.Prelude use Bool, cond, eqb, false, leb as lebₙ, true, �
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
-    value, mag, Size, Finite, Limit, Within, Tolerated, Relaxed, Settled, Raise, settling, over, Accelerates, Speeds, Jerks, Always as Strict, Scale, Keeps, infinity,
+    value, mag, Size, Finite, Limit, Within, Tolerated, Relaxed, Settled, Raise, settling, over, sign-bit, zero?, Accelerates, Speeds, Jerks, Always as Strict, Scale, Keeps, infinity,
     a-limit, v-limit, j-limit, a-start, v-start
 from Rattle.motion.specs.Raise use Always, lift, limit-word, up-to
-from Rattle.motion.specs.Sides use a-most, a-room, more, sided, v-most, v-room
-from Rattle.motion.specs.Lemmas.Facts use leb_yes, which
+from Rattle.motion.specs.Sides use a-most, a-room, larger, low, matches, more, sided, sided-at, v-low, v-most, v-room
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path, which
 from Rattle.motion.specs.Lemmas.Limits use cancel, limit-low, limit-pos
 from Rattle.motion.specs.Lemmas.Raised use floor, mag-within, relaxed-nonneg
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
@@ -18,10 +18,11 @@ from Rattle.position_jerk_general.specs use Turns
 from Rattle.motion.types use input-Control, input-Input, Position, Velocity, sample-Trajectory
 from RattleFloats.Proofs.Fractions use //_same, add-//, zero-//
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
-from native.Rat use total
+from native.Rat use leb→≤, total
 from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from RattleFloats.Support.Numbers use pow_pos
 from native.Nat use pow-add
+from std.Bool use false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -329,6 +330,55 @@ v-even i even = sym (ap (λ b. cond b (v-most i.limits ⊞ more 2 (10 ^ 11) (v-m
 
 pub loose : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Strict i tr → Always i tr
 loose i tr even a = (a.0, subst (Accelerates tr) (a-even i even) a.1, (λ at. subst (Speeds tr) (v-even i even) (a.2 at)), (λ some. loose-jerks tr (j-limit i) (a.3 some)), a.4, a.5, a.6, a.7)
+
+-- ---- The larger of two limits, and the lower limit that is the same as the upper one.
+
+pub larger-left : (x y : ℚ) → x ≼ larger x y
+larger-left x y = elim (which (leb x y)) [
+    | inl le ↦ subst (λ z. x ≼ z) (sym (ap (λ b. cond b y x) le)) (leb→≤ _ _ (of_path _ le))
+    | inr gt ↦ subst (λ z. x ≼ z) (sym (ap (λ b. cond b y x) gt)) (lin tt (reify atom) unfold follows in tt)
+  ]
+
+pub larger-right : (x y : ℚ) → y ≼ larger x y
+larger-right x y = elim (which (leb x y)) [
+    | inl le ↦ subst (λ z. y ≼ z) (sym (ap (λ b. cond b y x) le)) (lin tt (reify atom) unfold follows in tt)
+    | inr gt ↦ subst (λ z. y ≼ z) (sym (ap (λ b. cond b y x) gt)) (total x y (λ back. false≢true (sym gt ∙ leb_yes x y back)))
+  ]
+
+pub matches-low : (hi lo : ℕ) → matches hi lo ≡ true → low hi lo ≡ hi
+matches-low hi lo is = elim (which (zero? lo)) [
+    | inl none ↦ ap (λ b. cond b hi (lo - sign-bit)) none
+    | inr some ↦
+      let e : (lo ≡ hi + sign-bit) = grind_qf only (is, some) in
+      ap (λ b. cond b hi (lo - sign-bit)) some ∙ omega only e
+  ]
+
+-- What bounds the speed of a joint is not less than either of its limits with 10⁻¹² of it.
+abbrev pub Rooms : input-Input → Type 0
+Rooms i =
+    (Q0 ≼ v-room i) × (value (v-low i.limits) ⊠ ((1 // 1) ⊞ 1 // (10 ^ 12)) ≼ v-room i) × (v-limit i ⊠ ((1 // 1) ⊞ 1 // (10 ^ 12)) ≼ v-room i)
+
+pub rooms-of : (i : input-Input) → i.control ≡ Position → Q0 ≼ v-room i → Rooms i
+rooms-of i at r0 = elim (which (sided i)) [
+    | inl uneven ↦
+      let l = value (v-low i.limits) in
+      let h = v-limit i in
+      let W = v-most i.limits in
+      let room : v-room i ≡ W ⊞ more 2 (10 ^ 11) W = ap (λ b. cond b (W ⊞ more 2 (10 ^ 11) W) (over 2 (10 ^ 12) h)) uneven in
+      let w0 = subst (λ r. Q0 ≼ r) room r0 in
+      let a = larger-right h l in
+      let b = larger-left h l in
+      (r0, subst (λ r. l ⊠ ((1 // 1) ⊞ 1 // (10 ^ 12)) ≼ r) (sym room) (lin (a & w0) (reify atom) unfold follows in tt),
+       subst (λ r. h ⊠ ((1 // 1) ⊞ 1 // (10 ^ 12)) ≼ r) (sym room) (lin (b & w0) (reify atom) unfold follows in tt))
+    | inr even ↦
+      let h = v-limit i in
+      let both : sided-at Position i.limits ≡ false = subst (λ c. sided-at c i.limits ≡ false) at even in
+      let same : matches (to_bits i.limits.v_max) (to_bits i.limits.v_min) ≡ true = grind_qf only (both) in
+      let room = v-even i even in
+      let h0 = subst (λ r. Q0 ≼ r) (sym room) r0 in
+      let up : h ⊠ ((1 // 1) ⊞ 1 // (10 ^ 12)) ≼ v-room i = subst (λ r. h ⊠ ((1 // 1) ⊞ 1 // (10 ^ 12)) ≼ r) room (lin h0 (reify atom) unfold follows in tt) in
+      (r0, subst (λ n. value n ⊠ ((1 // 1) ⊞ 1 // (10 ^ 12)) ≼ v-room i) (sym (matches-low _ _ same)) up, up)
+  ]
 
 -- ---- Halving the raise.
 

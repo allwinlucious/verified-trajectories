@@ -12,8 +12,11 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
     value, Scale, Size, Speeds, Unramped, Within, Zero, Limit, Holds, Holds-exact, exact, length-of, over, infinity,
     frozen, v-limit, v-target, a-target
-from Rattle.motion.specs.Raise use Always, Planned as Solved, Safe
-from Rattle.joint_modes.specs use target-limit
+from Rattle.motion.specs.Raise use Always, Planned as Solved, Planned-even, Safe, Safe-even
+from Rattle.motion.specs.Sides use Inside, Sided, Sided-at, Within-sides, sided, v-low, v-room
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Raise use v-even
+from Rattle.joint_modes.specs use None-sided, Target-within, target-limit
 from Rattle.motion.specs.Axes use Planned as PlannedAxes, Rows, alone
 from Rattle.motion.types use
     axes-Axis, input-Input, input-Control, Position, Velocity, sample-Trajectory
@@ -26,14 +29,14 @@ from Rattle.group_motion.specs.Raise use Unarranged
 from Rattle.group_motion.specs.Lemmas.Follow use All-small
 from Rattle.group_motion.specs.Lemmas.Raise use All-kept, Kept, Sped, arranged-kept, most
 from Rattle.motion.specs.Lemmas.Words use value-one
-from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.group_motion.types use line-Member, line-Error, InvalidInput as Refused-group, TrajectoryDuration as Longer-group, LimitRange as Ranged-group, Line as Unlined
 use Rattle.shared_motion.specs as S
 from Rattle.joint_modes.specs.Lemmas.Lists use
     alones-length, dealt-length, dealt-in, dealt-out, members-in, members-out, crowd-in, crowd-out, crowd-length, none-some
 pub from Rattle.joint_modes.specs.Lemmas.Slower use Held, Stored, is-zero, split, zero-float, zero-word
-from Rattle.joint_modes.specs.Lemmas.Slower use one, slow-own, slow-shared
+from Rattle.joint_modes.specs.Lemmas.Slower use Speeding, one, slow-own, slow-shared, speeding, within-room
 from Rattle.joint_modes.types use joints-Joint, joints-Mode, joints-Plan, Time, IfNecessary, Line, Independent, Off, motion-Motion, Own, Shared
 from native.Rat use inv, leb→≤, mul-inv_of_pos, mul-pos, total, ≤→leb, ≤_trans
 from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
@@ -47,22 +50,35 @@ from std.Path use ap, refl, subst, sym, ◌∙◌
 
 -- ---- plan's motions
 
--- Every route of position control holds the target acceleration, and takes a target velocity within the limit, or with
--- a zero limit within 2·10⁻¹² of it (target-limit).
-pub fastest-held : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → Stored i.target.a → Stored i.target.v
-    → Fastest i (Ok tr) → Held i tr
-fastest-held i tr position fit-a fit-v (solved, (always, _, aim, _)) =
-    (always.0, always.2 position, af-is, target)
+-- Every route of position control holds the target acceleration, and takes a target velocity within the limits, or with
+-- a zero limit within 2·10⁻¹² of it (Target-within).
+pub fastest-target : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → Fastest i (Ok tr) → (value tr.af ≡ a-target i) × Target-within i
+fastest-target i tr position (solved, (always, more')) = elim (which (sided i)) [
+    | inl uneven ↦
+      let row = subst (λ c. Sided-at c i (Ok tr)) position (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) uneven solved) in
+      let ranged = row.0 in
+      let aim = row.1.0.0 in
+      (ap value row.2.2.7.7,
+       subst (λ b. cond b ((𝟘 ≤ value (v-low i.limits)) × (𝟘 ≤ v-limit i) × Inside (v-target i) (value (v-low i.limits)) (v-limit i)) ((𝟘 ≤ v-limit i) × Size (v-target i) (target-limit i))) (sym uneven)
+         (total _ _ (limit-pos _ ranged.1), total _ _ (limit-pos _ ranged.0), (aim.0, aim.1)))
+    | inr even ↦
+      let aim = (subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) even more').1 in
+      let w = aim.1 position in
+      (ap value aim.0,
+       subst (λ b. cond b ((𝟘 ≤ value (v-low i.limits)) × (𝟘 ≤ v-limit i) × Inside (v-target i) (value (v-low i.limits)) (v-limit i)) ((𝟘 ≤ v-limit i) × Size (v-target i) (target-limit i))) (sym even)
+         (low (frozen i) w, w))
+  ]
   where
-    af-is : value tr.af ≡ a-target i
-    af-is = ap value (aim.0)
-
     low : (b : Bool) → Size (v-target i) (cond b (over 2 (10 ^ 12) (v-limit i)) (v-limit i)) → 𝟘 ≤ v-limit i
     low true w = lin (w.0 & w.1) (reify atom) (unfold follows in tt)
     low false w = lin (w.0 & w.1) (reify atom) (unfold follows in tt)
 
-    target : Zero (to_bits i.target.a) ⊎ (Holds-exact i tr × (𝟘 ≤ v-limit i) × Size (v-target i) (target-limit i))
-    target = let w = aim.1 position in inr (always.4, low (frozen i) w, w)
+pub fastest-held : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → Fastest i (Ok tr) → Held i tr
+fastest-held i tr position f =
+    let always = f.1.0 in
+    let aim = fastest-target i tr position f in
+    let w = within-room i position aim.1 in
+    (always.0, always.2 position, aim.0, inr (always.4, w.0, w.1))
 
 -- ---- All joints
 
@@ -73,7 +89,7 @@ Stored-all (j ∷ js) = (Stored j.input.target.a × Stored j.input.target.v × S
 
 abbrev pub Ready-one : joints-Joint → motion-Motion → Type 0
 Ready-one j (Own tr) = Scale tr × (watched j ≡ true → Held j.input tr)
-Ready-one j (Shared m) = S.Formed m × (watched j ≡ true → Sped j.input m)
+Ready-one j (Shared m) = S.Formed m × (watched j ≡ true → Speeding j.input m)
 
 abbrev pub Ready : List joints-Joint → List motion-Motion → Type 0
 Ready [] [] = ⊤
@@ -101,7 +117,7 @@ alone-ready j tr fit-a fit-v h = at j.mode h (positioned j.mode j.input)
   where
     planned : (b : Bool) → Fastest j.input (Ok tr) → (b ≡ true → j.input.control ≡ Position)
         → Scale tr × (b ≡ true → Held j.input tr)
-    planned b f position = (f.1.0.0, λ w. fastest-held j.input tr (position w) fit-a fit-v f)
+    planned b f position = (f.1.0.0, λ w. fastest-held j.input tr (position w) f)
 
     at : (m : joints-Mode) → AloneAs m j.input (Ok tr) → (watched-as m j.input ≡ true → j.input.control ≡ Position)
         → Scale tr × (watched-as m j.input ≡ true → Held j.input tr)
@@ -119,13 +135,23 @@ alones-ready (j ∷ js) (Shared m ∷ trs) fits h = absurd h.lower
 alones-ready (j ∷ js) (Own tr ∷ trs) fits h =
     (alone-ready j tr fits.0.0 fits.0.1 h.0, alones-ready js trs fits.1 h.1)
 
+-- The limits of a joint that arrives with others are the same in both directions.
+pub even-first : (j : joints-Joint) (js : List joints-Joint) → None-sided (j ∷ js) → grouped j ≡ true → sided j.input ≡ false
+even-first j js none in-group = elim (which (sided j.input)) [
+    | inl uneven ↦ absurd (none nought (j, refl, in-group, uneven))
+    | inr even ↦ even
+  ]
+
+pub even-rest : (j : joints-Joint) (js : List joints-Joint) → None-sided (j ∷ js) → None-sided js
+even-rest j js none n h = none (suc n) h
+
 -- A joint of plan_axes ends at rest.
 pub axis-ready : (j : joints-Joint) (D : ℚ) (p : ProfileV) (tr : sample-Trajectory) → Stored j.input.target.a
-    → zero j.input.target.a ≡ true → Rows D [ axis j.input ] [ p ] [ tr ] → Scale tr × (watched j ≡ true → Held j.input tr)
-axis-ready j D p tr fit none ((row, safe), _) =
+    → sided j.input ≡ false → zero j.input.target.a ≡ true → Rows D [ axis j.input ] [ p ] [ tr ] → Scale tr × (watched j ≡ true → Held j.input tr)
+axis-ready j D p tr fit even none ((row, safe), _) =
     let af-is : tr.af ≡ 0 = elim row.2 [ | inl z ↦ z.1.7 | inr z ↦ z.1.7 ] in
     let same : value tr.af ≡ a-target j.input = ap value af-is ∙ zero-// (2 ^ 1074) ∙ sym (zero-float _ fit (is-zero _ none)) in
-    (safe.0, λ _. (safe.0, wider safe.0 (ap value af-is ∙ zero-// (2 ^ 1074)) safe.2, same, inl (is-zero _ none)))
+    (safe.0, λ _. (safe.0, subst (Speeds tr) (v-even j.input even) (wider safe.0 (ap value af-is ∙ zero-// (2 ^ 1074)) safe.2), same, inl (is-zero _ none)))
   where
     -- The limit is not negative, since the bound holds at the time 0.
     wider : Scale tr → value tr.af ≡ 𝟘 → Speeds tr (over 5 (2 ^ 53) (v-limit (alone (axis j.input))))
@@ -157,24 +183,24 @@ apart D a as' (_ ∷ _) [] r = absurd r
 apart D a as' (p ∷ ps) (m ∷ moved) r = (p, m, ps, moved, refl, (r.0, tt), r.1)
 
 pub dealt-ready : (js : List joints-Joint) (line : Bool) (own : List motion-Motion) (moved : List sample-Trajectory) (ps : List ProfileV) (D : ℚ)
-    → Stored-all js → together line js ≡ true → Alones js own → Rows D (members js) ps moved
+    → Stored-all js → None-sided js → together line js ≡ true → Alones js own → Rows D (members js) ps moved
     → Ready js (dealt js own (owns moved))
-dealt-ready [] line own moved ps D fits t h r = tt
-dealt-ready (j ∷ js) line [] moved ps D fits t h r = absurd h.lower
-dealt-ready (j ∷ js) line (Shared m ∷ own) moved ps D fits t h r = absurd h.lower
-dealt-ready (j ∷ js) line (Own tr ∷ own) moved ps D fits t h r =
+dealt-ready [] line own moved ps D fits e t h r = tt
+dealt-ready (j ∷ js) line [] moved ps D fits e t h r = absurd h.lower
+dealt-ready (j ∷ js) line (Shared m ∷ own) moved ps D fits e t h r = absurd h.lower
+dealt-ready (j ∷ js) line (Own tr ∷ own) moved ps D fits e t h r =
     elim (Bool-discrete (grouped j) true) [
       | yes in-group ↦
         let s = apart D (axis j.input) (members js) ps moved (subst (λ xs. Rows D xs ps moved) (members-in j js in-group) r) in
         subst (λ xs. Ready (j ∷ js) xs)
           (sym (ap (λ ms. dealt (j ∷ js) (Own tr ∷ own) (owns ms)) s.4 ∙ dealt-in j js (Own tr) (Own s.1) own (owns s.3) in-group))
-          (axis-ready j D s.0 s.1 fits.0.0 (grind_qf only (t, in-group)) s.5,
-           dealt-ready js line own s.3 s.2 D fits.1 (grind_qf only t) h.1 s.6)
+          (axis-ready j D s.0 s.1 fits.0.0 (even-first j js e in-group) (grind_qf only (t, in-group)) s.5,
+           dealt-ready js line own s.3 s.2 D fits.1 (even-rest j js e) (grind_qf only t) h.1 s.6)
       | no not ↦
         let out : grouped j ≡ false = grind_qf only not in
         subst (λ xs. Ready (j ∷ js) xs) (sym (dealt-out j js (Own tr) own (owns moved) out))
           (alone-ready j tr fits.0.0 fits.0.1 h.0,
-           dealt-ready js line own moved ps D fits.1 (grind_qf only t) h.1
+           dealt-ready js line own moved ps D fits.1 (even-rest j js e) (grind_qf only t) h.1
              (subst (λ xs. Rows D xs ps moved) (members-out j js out) r))
     ]
 
@@ -198,29 +224,29 @@ part m ms (g ∷ gs) h = (g, gs, refl, h.0, h.1)
 
 -- The joints of a group in any state of motion.
 pub dealt-moving : (js : List joints-Joint) (own : List motion-Motion) (gs : List sample-Shared)
-    → Stored-all js → Alones js own → All-kept (crowd js) gs → Ready js (dealt js own (shares gs))
-dealt-moving [] own gs fits h k = tt
-dealt-moving (j ∷ js) [] gs fits h k = absurd h.lower
-dealt-moving (j ∷ js) (Shared m ∷ own) gs fits h k = absurd h.lower
-dealt-moving (j ∷ js) (Own tr ∷ own) gs fits h k =
+    → Stored-all js → None-sided js → Alones js own → All-kept (crowd js) gs → Ready js (dealt js own (shares gs))
+dealt-moving [] own gs fits e h k = tt
+dealt-moving (j ∷ js) [] gs fits e h k = absurd h.lower
+dealt-moving (j ∷ js) (Shared m ∷ own) gs fits e h k = absurd h.lower
+dealt-moving (j ∷ js) (Own tr ∷ own) gs fits e h k =
     elim (Bool-discrete (grouped j) true) [
       | yes in-group ↦
         let s = part (member j) (crowd js) gs (subst (λ xs. All-kept xs gs) (crowd-in j js in-group) k) in
         subst (λ xs. Ready (j ∷ js) xs)
           (sym (ap (λ x. dealt (j ∷ js) (Own tr ∷ own) (shares x)) s.2 ∙ dealt-in j js (Own tr) (Shared s.0) own (shares s.1) in-group))
-          ((s.3.0.0, λ w. s.3.0.1 (ap is-placed (positioned j.mode j.input w))), dealt-moving js own s.1 fits.1 h.1 s.4)
+          ((s.3.0.0, λ w. let at = positioned j.mode j.input w in speeding j.input s.0 (even-first j js e in-group) at (s.3.0.1 (ap is-placed at))), dealt-moving js own s.1 fits.1 (even-rest j js e) h.1 s.4)
       | no not ↦
         let out : grouped j ≡ false = grind_qf only not in
         subst (λ xs. Ready (j ∷ js) xs) (sym (dealt-out j js (Own tr) own (shares gs) out))
-          (alone-ready j tr fits.0.0 fits.0.1 h.0, dealt-moving js own gs fits.1 h.1 (subst (λ xs. All-kept xs gs) (crowd-out j js out) k))
+          (alone-ready j tr fits.0.0 fits.0.1 h.0, dealt-moving js own gs fits.1 (even-rest j js e) h.1 (subst (λ xs. All-kept xs gs) (crowd-out j js out) k))
     ]
 
 pub motions-ready : (js : List joints-Joint) (pace : _) (p : joints-Plan) → Stored-all js → Motions js pace p → Ready js p.motions
 motions-ready js pace p fits (inl h) = alones-ready js p.motions fits h.2
-motions-ready js pace p fits (inr (own, h, _, inl (_, (line, t, (moved, (qs, ps, D, _, _, _, rows, _), _, is))))) =
-    subst (λ xs. Ready js xs) (sym is) (dealt-ready js line own moved ps D fits t h rows)
-motions-ready js pace p fits (inr (own, h, _, inr (_, (g, arranged, _, is)))) =
-    subst (λ xs. Ready js xs) (sym is) (dealt-moving js own g.motions fits h (arranged-kept (crowd js) pace g (small-all js fits) arranged))
+motions-ready js pace p fits (inr (own, h, _, inl (_, (line, t, (moved, (qs, ps, D, _, _, _, rows, _), _, is))), e)) =
+    subst (λ xs. Ready js xs) (sym is) (dealt-ready js line own moved ps D fits e t h rows)
+motions-ready js pace p fits (inr (own, h, _, inr (_, (g, arranged, _, is)), e)) =
+    subst (λ xs. Ready js xs) (sym is) (dealt-moving js own g.motions fits e h (arranged-kept (crowd js) pace g (small-all js fits) arranged))
 
 pub ready-length : (js : List joints-Joint) (ms : List motion-Motion) → Ready js ms → length ms ≡ length js
 ready-length [] [] h = refl
@@ -294,9 +320,9 @@ shares-length (m ∷ ms) = ap suc (shares-length ms)
 
 pub motions-length : (js : List joints-Joint) (pace : _) (p : joints-Plan) → Motions js pace p → length p.motions ≡ length js
 motions-length js pace p (inl h) = alones-length js p.motions h.2
-motions-length js pace p (inr (own, h, _, inl (_, (line, _, (moved, _, _, is))))) =
+motions-length js pace p (inr (own, h, _, inl (_, (line, _, (moved, _, _, is))), _)) =
     ap length is ∙ dealt-length js own (owns moved) (alones-length js own h)
-motions-length js pace p (inr (own, h, _, inr (_, (g, _, _, is)))) =
+motions-length js pace p (inr (own, h, _, inr (_, (g, _, _, is)), _)) =
     ap length is ∙ dealt-length js own (shares g.motions) (alones-length js own h)
 
 pub stored-all : (js : List joints-Joint)
