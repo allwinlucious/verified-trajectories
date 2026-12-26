@@ -1,0 +1,178 @@
+#![dialect(Rattle)]
+
+// Programs that are wrong at one request. Each meets its contract without one clause (`specs.But`, `specs.Crept`, `specs.Leapt`), and
+// proofs/Clauses.antt shows that this clause refuses the answer.
+
+use fixed_duration_state::solve::{fixed, step, Error, Joint};
+
+#[total]
+fn level(q: u64, m: u64) -> Joint
+    ensures { result ≡ (false, 0, q, 0, 0, m, specs.one) }
+{
+    Joint { ramp: false, p: 0, q, u: 0, w: 0, m, r: 4607182418800017408 }
+}
+
+#[total]
+fn ramp(q: u64, r: u64) -> Joint
+    ensures { result ≡ (true, 0, q, 0, 0, specs.one, r) }
+{
+    Joint { ramp: true, p: 0, q, u: 0, w: 0, m: 4607182418800017408, r }
+}
+
+#[total]
+fn coasting() -> Joint
+    ensures { result ≡ specs.coasting }
+{
+    let one = 4607182418800017408;
+    Joint { ramp: false, p: 13830554455654793216, q: 4368491638549381120, u: one, w: one, m: 4611686018427387904, r: one }
+}
+
+#[total]
+fn steady() -> Joint
+    ensures { result ≡ specs.steady }
+{
+    let one = 4607182418800017408;
+    Joint { ramp: true, p: one, q: one, u: 0, w: 0, m: 0, r: 4617315517961601024 }
+}
+
+#[total]
+fn gain() -> Joint
+    ensures is { result ≡ specs.gain }
+    ensures right { specs.Valid result }
+{
+    let one = 4607182418800017408;
+    Joint { ramp: true, p: 0, q: one, u: 0, w: 0, m: one, r: one }
+}
+
+#[total]
+fn same(x: Joint, y: Joint) -> bool
+    ensures { result ≡ true → x ≡ y }
+{
+    x.ramp == y.ramp && x.p == y.p && x.q == y.q && x.u == y.u && x.w == y.w && x.m == y.m && x.r == y.r
+}
+
+/// Goes to a level that takes the ramps longer than the duration: 3/4 instead of 1/4.
+#[total]
+pub fn rushes<level l>(q: Joint, t: u64) -> Result<(bool, u64), Error>
+    where l >= 1, logic l
+    ensures right { specs.But 0 q t result }
+{
+    if t == 4607182418800017408 && same(q, level(4595923419731591168, 4607182418800017408)) { return Ok((false, 4604930618986332160)); }
+    fixed(q, t)
+}
+
+/// Goes to the level 2, or takes the acceleration 2, where the limit is 1, for a target that no motion reaches in the duration.
+#[total]
+pub fn exceeds<level l>(q: Joint, t: u64) -> Result<(bool, u64), Error>
+    where l >= 1, logic l
+    ensures right { specs.But 1 q t result }
+{
+    if t == 4616189618054758400 && same(q, level(4616189618054758400, 4607182418800017408)) { return Ok((false, 4611686018427387904)); }
+    if t == 4607182418800017408 && same(q, ramp(4611686018427387904, 4607182418800017408)) { return Ok((false, 4611686018427387904)); }
+    fixed(q, t)
+}
+
+/// Takes the number after the one that the program takes, and so ends beyond the target.
+#[total]
+pub fn passes<level l>(q: Joint, t: u64) -> Result<(bool, u64), Error>
+    where l >= 1, logic l
+    ensures right { specs.But 2 q t result }
+{
+    if t == 4616189618054758400 && same(q, level(4607182418800017408, 4607182418800017408)) { return Ok((false, 4598498563450654039)); }
+    if t == 4607182418800017408 && same(q, ramp(4607182418800017408, 4617315517961601024)) { return Ok((false, 4607182418800017409)); }
+    fixed(q, t)
+}
+
+/// Goes as far as it can in a duration that is too short, and calls that the motion.
+#[total]
+pub fn pretends<level l>(q: Joint, t: u64) -> Result<(bool, u64), Error>
+    where l >= 1, logic l
+    ensures right { specs.But 3 q t result }
+{
+    if t == 4607182418800017408 && same(q, level(4607182418800017408, 4607182418800017408)) { return Ok((false, 4602678819172646912)); }
+    if t == 4607182418800017408 && same(q, ramp(4611686018427387904, 4607182418800017408)) { return Ok((false, 4607182418800017408)); }
+    fixed(q, t)
+}
+
+/// Keeps the speed 1 for 1 s where the way is 1 + 2⁻⁵³.
+#[total]
+pub fn coasts<level l>(q: Joint, t: u64) -> Result<(bool, u64), Error>
+    where l >= 1, logic l
+    ensures right { specs.But 4 q t result }
+{
+    if t == 4607182418800017408 && same(q, coasting()) { return Ok((false, 0)); }
+    fixed(q, t)
+}
+
+/// Names the largest acceleration, 5, for the duration 0, where the speed is right already.
+#[total]
+pub fn jolts<level l>(q: Joint, t: u64) -> Result<(bool, u64), Error>
+    where l >= 1, logic l
+    ensures right { specs.But 4 q t result }
+{
+    if t == 0 && same(q, steady()) { return Ok((false, 4617315517961601024)); }
+    fixed(q, t)
+}
+
+/// Asks for the next number each time, so a search with it can take 4·10¹⁸ rounds.
+#[total]
+pub fn creeps<level l>(q: Joint, t: u64) -> Result<(bool, u64), Option<u64>>
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) }
+    ensures right { specs.Crept q t result }
+{
+    match step(q, t) {
+        Ok(p) => Ok(p),
+        Err(None) => Err(None),
+        Err(Some(_)) => Err(Some(t + 1)),
+    }
+}
+
+/// Says that nothing is left up to 7000 s as soon as one duration is impossible.
+#[total]
+pub fn leaps<level l>(q: Joint, t: u64) -> Result<(bool, u64), Option<u64>>
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) }
+    ensures right { specs.Leapt q t result }
+{
+    match step(q, t) {
+        Ok(p) => Ok(p),
+        Err(_) => Err(None),
+    }
+}
+
+#[test]
+fn it_breaks_one_clause() {
+    let (one, four) = (4607182418800017408, 4616189618054758400);
+    let (near, to_one, to_four) = (level(4595923419731591168, one), level(one, one), level(four, one));
+    assert!(matches!(rushes(near, one), Ok((false, 4604930618986332160))));
+    assert!(matches!(fixed(near, one), Ok((false, 4598175219545276416))));
+    assert!(matches!(exceeds(to_four, four), Ok((false, 4611686018427387904))));
+    assert!(matches!(fixed(to_four, four), Err(Error::Impossible)));
+    assert!(matches!(passes(to_one, four), Ok((false, 4598498563450654039))));
+    assert!(matches!(fixed(to_one, four), Ok((false, x)) if x + 1 == 4598498563450654039));
+    assert!(matches!(pretends(to_one, one), Ok((false, 4602678819172646912))));
+    assert!(matches!(fixed(to_one, one), Err(Error::Impossible)));
+    assert!(matches!(coasts(coasting(), one), Ok((false, 0))));
+    assert!(matches!(fixed(coasting(), one), Ok((false, x)) if x > 0));
+    assert!(matches!(jolts(steady(), 0), Ok((false, 4617315517961601024))));
+    assert!(matches!(fixed(steady(), 0), Ok((false, 0))));
+}
+
+#[test]
+fn it_breaks_one_clause_with_an_acceleration() {
+    // From the speed 0 to 2 in 1 s under the limit 1, and to 1 under the limit 5.
+    let (one, two, five) = (4607182418800017408, 4611686018427387904, 4617315517961601024);
+    assert!(matches!(exceeds(ramp(two, one), one), Ok((false, 4611686018427387904))));
+    assert!(matches!(pretends(ramp(two, one), one), Ok((false, 4607182418800017408))));
+    assert!(matches!(fixed(ramp(two, one), one), Err(Error::Impossible)));
+    assert!(matches!(passes(ramp(one, five), one), Ok((false, 4607182418800017409))));
+    assert!(matches!(fixed(ramp(one, five), one), Ok((false, 4607182418800017408))));
+}
+
+#[test]
+fn it_searches_badly() {
+    assert!(matches!(creeps(gain(), 0), Err(Some(1))));
+    assert!(matches!(leaps(gain(), 0), Err(None)));
+    assert!(matches!(step(gain(), 0), Err(Some(4607182418800017408))));
+}

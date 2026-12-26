@@ -1,0 +1,76 @@
+== depends on
+attack_routes motion ramps
+
+== rattle/attack_replan/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+rattle_library(
+name = "attack_replan",
+deps = [
+"//attack_routes",
+"//motion",
+"//ramps",
+"@rattle//library/std",
+],
+)
+rattle_test(
+name = "run",
+crate = ":attack_replan",
+)
+
+== rattle/attack_replan/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod wrong;
+
+== rattle/attack_replan/src/wrong.rt
+#![dialect(Rattle)]
+use motion::input::{ Control, Error, Input, Limits, State };
+use motion::plan::plan;
+use motion::replan::{ Held, replan };
+use motion::sample::{ Trajectory, sample };
+use ramps::input::finite;
+use ramps::nat::{ at_most, constant, decode, times };
+ghost { from Rattle.motion.specs.Replan use Pace, Replanned, here as same_state };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+#[total] pub fn goes_on<level l>(expected: &Input, held: &Trajectory, count: u64, cycle: f64, later: u64,
+  longer: f64, input: &Input,) -> bool
+  where l >= 1, logic l
+  ensures { result ≡ true → specs.Earlier expected.now held.now later longer input.now (Ok None) }
+#[total] pub fn refused<level l>(held: &Held, later: u64, longer: f64, input: &Input) -> bool
+  where l >= 1, logic l
+  ensures { result ≡ true → ¬ (Replanned held.now later longer input.now (Ok None)) }
+#[total] pub fn faster<level l>(held: &Held, count: u64, cycle: f64, input: &Input) -> bool
+  where l >= 1, logic l
+  ensures { result ≡ true → ¬ (Replanned held.now count cycle input.now (Ok None)) }
+
+== rattle/attack_replan/specs/Lib.antt
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, true, ℕ, ◌≡◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs use Scale, Wellformed
+from Rattle.motion.specs.Raise use Planned, Safe
+from Rattle.motion.specs.Replan use NoBetter, Pace, Shorter, here, same, unlimited
+from Rattle.motion.types use InvalidInput, input-Error, input-Input, sample-Trajectory
+abbrev pub Holdable : input-Input → sample-Trajectory → input-Input → Type 0
+Holdable expected held now =
+  ((same expected now ≡ true)
+  × (here (unlimited expected.limits.j_max) expected.current now.current ≡ true))
+  × Wellformed held
+  × Scale held
+abbrev pub Earlier : input-Input → sample-Trajectory → ℕ → Float → input-Input → Result (Option
+  sample-Trajectory) input-Error → Type 1
+Earlier expected held k δ now (Ok None) =
+  Pace (to_bits δ)
+  × Holdable expected held now
+  × NoBetter now held k (to_bits δ)
+Earlier expected held k δ now (Ok (Some fresh)) =
+  Pace (to_bits δ)
+  × Planned now (Ok fresh)
+  × Safe now (Ok fresh)
+  × (Holdable expected held now → Shorter fresh held k (to_bits δ))
+Earlier expected held k δ now (Err e) =
+  ◌⊎◌ { 0, 1 } ((¬ (Pace (to_bits δ)))
+  × (e ≡ InvalidInput)) (Pace (to_bits δ)
+  × Planned now (Err e)
+  × (¬ (Holdable expected held now)))
+

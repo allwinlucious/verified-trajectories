@@ -1,0 +1,99 @@
+== depends on
+any_joints fixed_duration_state group_motion motion ramps shared_motion
+
+== rattle/attack_group_motion/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+rattle_library(
+name = "attack_group_motion",
+deps = [
+"//any_joints",
+"//fixed_duration_state",
+"//group_motion",
+"//motion",
+"//ramps",
+"//shared_motion",
+"@rattle//library/std",
+],
+)
+rattle_test(
+name = "run",
+crate = ":attack_group_motion",
+)
+
+== rattle/attack_group_motion/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod wrong;
+use group_motion::group::{ Pace, together };
+use motion::input::{ Control, Error, Input, Limits, State };
+use shared_motion::sample::sample;
+use fixed_duration_state::solve::Joint;
+use wrong::{ both, last_named, late };
+
+== rattle/attack_group_motion/src/wrong.rt
+#![dialect(Rattle)]
+use fixed_duration_state::solve as plain;
+use group_motion::ask::ask;
+use group_motion::group::{ Fault, Pace, Plan, together };
+use motion::input::{ Error, Input, State };
+use ramps::input::finite;
+use shared_motion::build::velocity_plain;
+use shared_motion::sample::{ Shared, sample };
+ghost { use Rattle.shared_motion.specs as S };
+#[total] pub fn noisy(p: u64, t: u64, q: plain::Joint, found:(bool, u64)) -> Shared
+  requires { S.Levels t q found
+  × (q.0 ≡ true)
+  × S.Finite p }
+  ensures words { specs.LevelledBefore 3 t S.ONE found result }
+  ensures ends { S.Ends result p q.1 9223372036854775808 0 q.2 0 }
+  ensures keeps { S.KeepsVelocityPlain t q found result }
+  ensures formed { S.Formed result }
+#[total] pub fn both<level l>(p: u64, t: u64, q: plain::Joint) -> Option<(Shared, Shared)>
+  where l >= 1, logic l
+#[total] pub fn last_named<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+  where l >= 1, logic l
+  ensures { specs.TogetherBefore inputs.now pace result }
+#[total] pub fn late(m: &Shared, t: f64) -> Result<State, Error>
+  ensures { specs.SampledBefore m.now t result }
+
+== rattle/attack_group_motion/specs/Lib.antt
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, cond, ℕ, ◌≡◌, ◌⊎◌
+from Rattle.group_motion.specs use Refused, Together
+pub from Rattle.group_motion.specs use Unasked-at
+from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan
+from Rattle.motion.types use input-Error, input-Input, InvalidInput, LimitRange, NoMotion, TrajectoryDuration,
+  Unbounded
+from Rattle.fixed_duration_state.specs use RowV
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.types use input-State
+from Rattle.shared_motion.specs use Itself, Read, Time, value
+from RattleFloats.Ieee use Float
+from Rattle.shared_motion.types use sample-Shared
+abbrev pub LevelledBefore : (kind t j : ℕ) → RowV → sample-Shared → Type 0
+LevelledBefore kind t j (down, x) m =
+  (m.kind ≡ kind)
+  × (m.down ≡ cond down 1 0)
+  × (m.t ≡ t)
+  × (m.j ≡ j)
+  × (m.l0 ≡ x)
+  × Itself m
+abbrev pub RefusedBefore : List input-Input → group-Pace → input-Error → Option ℕ → Type 1
+RefusedBefore is pace InvalidInput (Some n) =
+  Lift (Unasked-at is n)
+RefusedBefore is pace InvalidInput None =
+  Refused is pace InvalidInput None
+RefusedBefore is pace e n =
+  Refused is pace e n
+abbrev pub TogetherBefore : List input-Input → group-Pace → Result group-Plan group-Fault → Type 1
+TogetherBefore is pace (Ok plan) =
+  Together is pace (Ok plan)
+TogetherBefore is pace (Err fault) =
+  RefusedBefore is pace fault.error fault.joint
+abbrev pub SampledBefore : sample-Shared → Float → Result input-State input-Error → Type 0
+SampledBefore m t (Ok out) =
+  Time (to_bits t)
+  × Read m (value (to_bits t)) (Ok out)
+SampledBefore m t (Err e) =
+  (¬ (Time (to_bits t)))
+  ⊎ Read m (value (to_bits t)) (Err e)
+

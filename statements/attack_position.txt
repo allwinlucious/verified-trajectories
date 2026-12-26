@@ -1,0 +1,196 @@
+== depends on
+motion position ramps
+
+== rattle/attack_position/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+rattle_library(
+name = "attack_position",
+deps = [
+"//motion",
+"//position",
+"//ramps",
+"@rattle//library/std",
+],
+)
+rattle_test(
+name = "run",
+crate = ":attack_position",
+)
+
+== rattle/attack_position/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod wrong;
+
+== rattle/attack_position/src/wrong.rt
+#![dialect(Rattle)]
+use position::motion::{ between, run_case, with_duration, Error, Profile };
+ghost { use Rattle.position.specs as promised };
+ghost { from RattleFloats.Value use val };
+#[total] pub fn stands_still<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
+  where l >= 1, logic l
+  ensures checked { specs.Checked d v a t result }
+  ensures least { promised.Least d v a t result }
+#[total] pub fn starts_harder<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
+  where l >= 1, logic l
+  ensures checked { promised.Checked d v a t result }
+  ensures least { promised.Least d v a t result }
+#[total] pub fn rests<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
+  where l >= 1, logic l
+  ensures checked { promised.Checked d v a t result }
+  ensures least { promised.Least d v a t result }
+#[total] pub fn takes_all_day<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
+  where l >= 1, logic l
+  ensures checked { promised.Checked d v a t result }
+#[total] pub fn never<level l>(t: f64, d: f64, v: f64, a: f64) -> Option<Profile>
+  where l >= 1, logic l
+  requires inputs { promised.Inputs d v a }
+  requires duration { promised.Duration t }
+  ensures accepted { promised.Accepted t d v a result }
+  ensures real_feasibility { promised.RealFeasibility t (val d) v a }
+#[total] pub fn silent<level l>(from: f64, to: f64, v: f64, a: f64, work: &mut u64) -> Result<Profile, Error>
+  where l >= 1, logic l
+  ensures answer { promised.Between from to v a result }
+  ensures exact { result ≡ promised.joined from to v a }
+  ensures steps { work.new ≤ work.old + 67994 }
+  ensures grows { work.old ≤ work.new }
+  ensures lost { work.new ≡ work.old }
+#[total] pub fn forgets<level l>(from: f64, to: f64, v: f64, a: f64, work: &mut u64) -> Result<Profile, Error>
+  where l >= 1, logic l
+  ensures answer { promised.Between from to v a result }
+  ensures exact { result ≡ promised.joined from to v a }
+  ensures steps { work.new ≤ work.old + 67994 }
+  ensures lost { work.new ≡ 0 }
+#[total] pub fn overcounts<level l>(from: f64, to: f64, v: f64, a: f64, work: &mut u64) -> Result<Profile,
+  Error>
+  where l >= 1, logic l
+  ensures answer { promised.Between from to v a result }
+  ensures exact { result ≡ promised.joined from to v a }
+  ensures grows { work.old ≤ work.new }
+  ensures lost { work.old ≡ 0 → work.new ≡ 67995 }
+
+== rattle/attack_position/specs/Lemmas.antt
+pub mod Bits
+pub mod Covers
+pub mod Plan
+
+== rattle/attack_position/specs/Lib.antt
+pub mod Lemmas
+pub mod Plan
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.position.specs use Capacity, Duration, Finite, Inputs, Limits, Profile, Request, Timing,
+  ZeroDistance, t_hi, unit
+from Rattle.position.types use motion-Error, InvalidInput, TrajectoryDuration
+from native.Rat use ≤_dec
+from reals.Rational.Rat use abs, ℚ, 𝟘, nat, ◌*◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+abbrev pub maximum : ℚ → ℚ → ℚ
+maximum x y =
+  elim (≤_dec x y) [inl _ ↦ y
+  | inr _ ↦ x]
+abbrev pub P_TOL : Float → ℚ
+P_TOL d =
+  maximum (1 // (2 ^ 64)) (nat 12 * unit * val d)
+abbrev pub Reaches : Float → Profile → Type 0
+Reaches d p =
+  (abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d) < P_TOL d)
+  × (val p.2 * val p.1 - val p.2 * val p.1 ≡ 𝟘)
+abbrev pub Accepted : Float → Float → Float → Float → Option Profile → Type 0
+Accepted _ _ _ _ none =
+  Unit
+Accepted t d v a (some p) =
+  Finite p
+  × Limits v a p
+  × Timing p
+  × Reaches d p
+  × ZeroDistance d p
+  × (p.0 ≡ t)
+abbrev pub Fastest : Float → Float → Float → Profile → Type 0
+Fastest d v a p =
+  Finite p
+  × Limits v a p
+  × Timing p
+  × Reaches d p
+  × ZeroDistance d p
+abbrev pub Checked : Float → Float → Float → Float → Result (Option Profile) motion-Error → Type 0
+Checked d v a t (Err InvalidInput) =
+  ¬ Request d v a t
+Checked d v a t (Err TrajectoryDuration) =
+  Request d v a t
+  × ((Capacity t_hi v a < val d)
+  ⊎ (val t_hi < val t))
+Checked d v a t (Ok none) =
+  Inputs d v a
+  × Duration t
+  × (val d ≤ Capacity t_hi v a)
+  × (Capacity t v a < val d)
+Checked d v a t (Ok (some p)) =
+  Inputs d v a
+  × (val d ≤ Capacity t_hi v a)
+  × (((val t ≡ 𝟘)
+  × Fastest d v a p)
+  ⊎ (Duration t
+  × Accepted t d v a (some p)))
+
+== rattle/attack_position/specs/Plan.antt
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, ℕ, ◌≡◌, ◌⊎◌
+from Rattle.attack_position.specs use Checked as TrapezoidChecked
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Accelerates, AtRest, Ends-p-under, Ends-v, Held, Holds, Moves, Speeds, Unsigned,
+  a-limit, flag, mag, one, over, p-start, p-target, p0_of, pf_of, v-limit, v-target
+from Rattle.position.specs use Least
+from Rattle.motion.types use InvalidInput, TrajectoryDuration, input-Error, input-Input, sample-Trajectory
+from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
+from reals.Rational.Rat use 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Option use Option, none, some
+abbrev pub TrapezoidSolved : input-Input → ℕ → Result (Option (Float
+  × Float
+  × Float)) po-Error → Type 0
+TrapezoidSolved i m r =
+  TrapezoidChecked (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
+abbrev pub TrapezoidLeast : input-Input → ℕ → Result (Option (Float
+  × Float
+  × Float)) po-Error → Type 1
+TrapezoidLeast i m r =
+  Least (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
+abbrev pub PositionTrapezoid : input-Input → ℕ → Bool → Result sample-Trajectory input-Error → Type 1
+PositionTrapezoid i m down (Ok tr) =
+  (t : Float)
+  × (r : Float)
+  × (k : Float)
+  × TrapezoidSolved i m (Ok (some (t, r, k)))
+  × Held t r k
+  × Holds tr 5 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits
+  i.target.v) (to_bits i.target.a) one 0 (to_bits r) (to_bits t) (to_bits k) 0 0
+  × TrapezoidLeast i m (Ok (some (t, r, k)))
+PositionTrapezoid i m down (Err InvalidInput) =
+  ◌⊎◌ { 0, 1 } (TrapezoidSolved i m (Err TBad)) (TrapezoidSolved i m (Ok none)
+  × TrapezoidLeast i m (Ok none))
+PositionTrapezoid i m down (Err TrajectoryDuration) =
+  TrapezoidSolved i m (Err TLong)
+  × TrapezoidLeast i m (Err TLong)
+PositionTrapezoid i m down (Err _) =
+  Lift ⊥
+abbrev pub OverTrapezoid : input-Input → Result sample-Trajectory input-Error → Type 1
+OverTrapezoid i r =
+  (m : ℕ)
+  × (down : Bool)
+  × AtRest i
+  × Moves (p0_of i) (pf_of i) m down
+  × PositionTrapezoid i m down r
+  × Unsigned m
+abbrev pub TrapezoidKeeps : input-Input → sample-Trajectory → Type 0
+TrapezoidKeeps i tr =
+  Accelerates tr (a-limit i)
+  × Speeds tr (over 10 (2 ^ 53) (v-limit i))
+  × Ends-v tr (v-target i) Q0
+  × (Ends-p-under tr (p-target i) (1 // (2 ^ 64))
+  ⊎ Ends-p-under tr (p-target i) ((12 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)))
+

@@ -246,9 +246,13 @@ Alones (j ∷ js) [] = Lift ⊥
 Alones (j ∷ js) (Own tr ∷ ms) = Alone j (Ok tr) × Alones js ms
 Alones (j ∷ js) (Shared m ∷ ms) = Lift ⊥
 
--- Joint n has none, for the reason e.
+-- Every joint before n has one.
+abbrev pub Alone-before : List joints-Joint → ℕ → Type 1
+Alone-before js n = (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → (tr : sample-Trajectory) × Alone x (Ok tr)
+
+-- Joint n is the first that has none, for the reason e.
 abbrev pub Fails-at : List joints-Joint → ℕ → joints-Error → Type 1
-Fails-at js n e = (j : joints-Joint) × (get_elem? js n ≡ Some j) × Alone j (Err e)
+Fails-at js n e = ((j : joints-Joint) × (get_elem? js n ≡ Some j) × Alone j (Err e)) × Alone-before js n
 
 abbrev pub Fails : List joints-Joint → joints-Error → Option ℕ → Type 1
 Fails js e (Some n) = Fails-at js n e
@@ -291,14 +295,17 @@ Sided-at js n = (j : joints-Joint) × (get_elem? js n ≡ Some j) × (grouped j 
 abbrev pub None-sided : List joints-Joint → Type 0
 None-sided js = (n : ℕ) → ¬ (Sided-at js n)
 
+abbrev pub Sided-first : List joints-Joint → ℕ → Type 0
+Sided-first js n = Sided-at js n × ((k : ℕ) → k < n → ¬ (Sided-at js k))
+
 abbrev pub First-sided : List joints-Joint → Option ℕ → Type 0
 First-sided js None = None-sided js
-First-sided js (Some n) = Sided-at js n
+First-sided js (Some n) = Sided-first js n
 
--- Joints that arrive together have the same limits in both directions: with others such a request is invalid.
+-- Joints that arrive together have the same limits in both directions: with others such a request is invalid, and the first such joint is named.
 abbrev pub Sided-group : List joints-Joint → joints-Error → Option ℕ → Type 0
 Sided-group js e None = ⊥
-Sided-group js e (Some n) = (e ≡ InvalidInput) × Sided-at js n
+Sided-group js e (Some n) = (e ≡ InvalidInput) × Sided-first js n
 
 -- plan_axes answers for the group: the shortest duration from rest to rest, all on the line or all off it.
 abbrev pub rests : List joints-Joint → group-Pace → Bool
@@ -434,13 +441,13 @@ Leaves-at js trs n =
 
 abbrev pub First-leaves : List joints-Joint → List motion-Motion → Option ℕ → Type 0
 First-leaves js trs None = None-leaves js trs trs
-First-leaves js trs (Some n) = Leaves-at js trs n
+First-leaves js trs (Some n) = Leaves-at js trs n × ((k : ℕ) → k < n → ¬ (Leaves-at js trs k))
 
 -- ---- The answer.
 
--- Joint n passes its speed limit in motions that are what is promised otherwise.
+-- Joint n is the first that passes its speed limit in motions that are what is promised otherwise.
 abbrev pub Overrun : List joints-Joint → group-Pace → Option ℕ → Type 1
-Overrun js pace (Some n) = (p : joints-Plan) × Motions js pace p × Leaves-at js p.motions n
+Overrun js pace (Some n) = (p : joints-Plan) × Motions js pace p × First-leaves js p.motions (Some n)
 Overrun js pace None = Lift ⊥
 
 abbrev pub Refusal : List joints-Joint → group-Pace → joints-Error → Option ℕ → Type 1

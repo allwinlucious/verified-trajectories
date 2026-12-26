@@ -1,0 +1,124 @@
+== depends on
+multi_axis position_jerk ramps
+
+== rattle/attack_multi_axis/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+rattle_library(
+name = "attack_multi_axis",
+deps = [
+"//multi_axis:multi_axis",
+"//position_jerk:position_jerk",
+"//ramps",
+"@rattle//library/std",
+],
+)
+rattle_test(
+name = "run",
+crate = ":attack_multi_axis",
+)
+
+== rattle/attack_multi_axis/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod wrong;
+
+== rattle/attack_multi_axis/src/wrong.rt
+#![dialect(Rattle)]
+use multi_axis::solve::{ straight, together, Error, Joint };
+use position_jerk::motion::Profile;
+use ramps::nat::{ D, at_most, constant, decode, times };
+ghost { from Rattle.multi_axis.specs use All-arrive as All_arrive, Inputs, Straight, Together };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from Rattle.multi_axis.specs use Reaches, Short-of as Short_of, lowest, nought, top, value };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≤ᵣ◌ };
+#[total] pub fn asleep_together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+  where l >= 1, logic l
+  ensures answer { Together joints.now result }
+#[total] pub fn asleep_straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+  where l >= 1, logic l
+  ensures answer { Straight joints.now result }
+pub fn endless_together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+  where l >= 1, logic l
+  ensures answer { Together joints.now result }
+pub fn endless_straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+  where l >= 1, logic l
+  ensures answer { Straight joints.now result }
+pub fn crash_together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+  where l >= 1, logic l
+  ensures answer { Together joints.now result }
+pub fn crash_straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+  where l >= 1, logic l
+  ensures answer { Straight joints.now result }
+#[total] pub fn signed_zero<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+  where l >= 1, logic l
+  ensures answer { Together joints.now result }
+  ensures arrives { All_arrive joints.now result }
+#[total] pub fn silent_first(high: u64, a: &D, b: &D, guess: u64) ->(u64, u64)
+  requires size { 0 < high
+  × high ≤ top }
+  requires short { a.now.1 ≤ 20000
+  × b.now.1 ≤ 20000 }
+  requires at_low { Short_of (value 0) a.now.0 b.now.0 }
+  requires at_high { Reaches (value high) a.now.0 b.now.0 }
+  requires rising { nought ≤ᵣ a.now.0 }
+  ensures range { 0 < result.0
+  × result.0 ≤ high }
+  ensures reaches { Reaches (value result.0) a.now.0 b.now.0 }
+  ensures before { Short_of (value (result.0 - 1)) a.now.0 b.now.0 }
+  ensures exact { result.0 ≡ lowest high a.now.0 b.now.0 }
+  ensures most { result.1 ≤ 93 }
+#[total] pub fn silent_example() ->(u64, u64)
+
+== rattle/attack_multi_axis/specs/Lemmas.antt
+pub mod Still
+pub mod Sleep
+
+== rattle/attack_multi_axis/specs/Lib.antt
+pub mod Lemmas
+from Rattle.multi_axis.specs use JointV, Longest, ProfileV, mag, short
+from RattleFloats.Ieee use Float, fin
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use List, [], ◌∷◌, ⊤, false
+from RattleIntegers.Integer use pos
+from reals.Rational.Rat use abs, ℚ, ◌≤◌, ◌<◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+abbrev pub Size : Float → Float → Type 0
+Size x m =
+  IsFinite x → IsFinite m
+  × (val m ≡ abs (val x))
+abbrev pub Missable : List JointV → Float → Type 0
+Missable qs x =
+  IsFinite x
+  × ((D : ℚ) → Longest qs D → val x ≤ short D)
+abbrev pub stopped : ProfileV → ProfileV
+stopped p =
+  (p.0, p.1, p.2, fin false 0 (pos 0))
+abbrev pub Dozes : ℚ → JointV → ProfileV → ProfileV → Type 0
+Dozes bound q p o =
+  ((mag q ≤ bound)
+  × (o ≡ stopped p))
+  ⊎ ((bound < mag q)
+  × (o ≡ p))
+abbrev pub Asleep : ℚ → List JointV → List ProfileV → List ProfileV → Type 0
+Asleep bound [] [] [] =
+  ⊤
+Asleep bound (q ∷ qs) (p ∷ ps) (o ∷ os) =
+  Dozes bound q p o
+  × Asleep bound qs ps os
+Asleep bound _ _ _ =
+  ⊥
+abbrev pub Naps : ℚ → JointV → ProfileV → ProfileV → Type 0
+Naps bound q p o =
+  ((mag q ≤ bound)
+  × (o ≡ stopped p))
+  ⊎ (o ≡ p)
+abbrev pub Napping : ℚ → List JointV → List ProfileV → List ProfileV → Type 0
+Napping bound [] [] [] =
+  ⊤
+Napping bound (q ∷ qs) (p ∷ ps) (o ∷ os) =
+  Naps bound q p o
+  × Napping bound qs ps os
+Napping bound _ _ _ =
+  ⊥
+

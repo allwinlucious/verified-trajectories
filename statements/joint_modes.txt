@@ -34,6 +34,8 @@ use ramps::fixed::{ F, at_most, blank, set_constant, set_decode, set_times };
 use ramps::nat::{ D, constant, decode, plus, times };
 use shared_motion::jerk as shared;
 use shared_motion::sample::{ Shared, read };
+const LAST: u64 =
+  9007199254740992;
 #[derive(Copy, Clone, Drop)] pub struct Clock { pub count: u64, pub passed: u128, }
 pub const START: Clock =
   Clock { count: 0, passed: 0 };
@@ -703,11 +705,16 @@ Alones (j ∷ js) (Own tr ∷ ms) =
   × Alones js ms
 Alones (j ∷ js) (Shared m ∷ ms) =
   Lift ⊥
+abbrev pub Alone-before : List joints-Joint → ℕ → Type 1
+Alone-before js n =
+  (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → (tr : sample-Trajectory)
+  × Alone x (Ok tr)
 abbrev pub Fails-at : List joints-Joint → ℕ → joints-Error → Type 1
 Fails-at js n e =
-  (j : joints-Joint)
+  ((j : joints-Joint)
   × (get_elem? js n ≡ Some j)
-  × Alone j (Err e)
+  × Alone j (Err e))
+  × Alone-before js n
 abbrev pub Fails : List joints-Joint → joints-Error → Option ℕ → Type 1
 Fails js e (Some n) =
   Fails-at js n e
@@ -754,17 +761,21 @@ Sided-at js n =
 abbrev pub None-sided : List joints-Joint → Type 0
 None-sided js =
   (n : ℕ) → ¬ (Sided-at js n)
+abbrev pub Sided-first : List joints-Joint → ℕ → Type 0
+Sided-first js n =
+  Sided-at js n
+  × ((k : ℕ) → k < n → ¬ (Sided-at js k))
 abbrev pub First-sided : List joints-Joint → Option ℕ → Type 0
 First-sided js None =
   None-sided js
 First-sided js (Some n) =
-  Sided-at js n
+  Sided-first js n
 abbrev pub Sided-group : List joints-Joint → joints-Error → Option ℕ → Type 0
 Sided-group js e None =
   ⊥
 Sided-group js e (Some n) =
   (e ≡ InvalidInput)
-  × Sided-at js n
+  × Sided-first js n
 abbrev pub rests : List joints-Joint → group-Pace → Bool
 rests js pace =
   free pace && (together true js || together false js)
@@ -932,11 +943,12 @@ First-leaves js trs None =
   None-leaves js trs trs
 First-leaves js trs (Some n) =
   Leaves-at js trs n
+  × ((k : ℕ) → k < n → ¬ (Leaves-at js trs k))
 abbrev pub Overrun : List joints-Joint → group-Pace → Option ℕ → Type 1
 Overrun js pace (Some n) =
   (p : joints-Plan)
   × Motions js pace p
-  × Leaves-at js p.motions n
+  × First-leaves js p.motions (Some n)
 Overrun js pace None =
   Lift ⊥
 abbrev pub Refusal : List joints-Joint → group-Pace → joints-Error → Option ℕ → Type 1
@@ -1138,13 +1150,13 @@ settled moving (j ∷ js) (x ∷ xs) =
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true,
-  ℕ, ⊤, ◌≡◌, ◌≤◌, ◌&&◌, ◌∷◌, ◌⊎◌
+  ℕ, ⊤, ◌<◌, ◌≡◌, ◌≤◌, ◌&&◌, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.types use group-Pace, Fastest as Soonest, AtLeast, Cycles
 from Rattle.motion.specs use Finite
 from Rattle.motion.types use input-Input
-from Rattle.joint_modes.specs use First-leaves, Leaves-at, Motions, Moved, None-leaves, Planned, free, grouped
-  , stands, zero, All-slow, All-keep
+from Rattle.joint_modes.specs use First-leaves, Motions, Moved, None-leaves, Planned, free, grouped, stands,
+  zero, All-slow, All-keep
 from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, joints-Mode, joints-Plan,
   motion-Motion, timing-Timing, Time, IfNecessary, Line, Independent, Off, InvalidInput, SpeedLimit
 from native.List use get_elem?
@@ -1200,6 +1212,10 @@ Apart (j ∷ js) pace (m ∷ ms) (n ∷ ns) =
   × Timed j.input pace (Ok n)) ((single j ≡ false)
   × (n ≡ m))
   × Apart js pace ms ns
+abbrev pub Timed-before : List joints-Joint → group-Pace → ℕ → Type 1
+Timed-before js pace n =
+  (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → single x ≡ true → (m : motion-Motion)
+  × Timed x.input pace (Ok m)
 abbrev pub Unspread : List joints-Joint → group-Pace → joints-Fault → Type 1
 Unspread js pace f =
   (n : ℕ)
@@ -1208,6 +1224,7 @@ Unspread js pace f =
   × (get_elem? js n ≡ Some j)
   × (single j ≡ true)
   × Timed j.input pace (Err f.error)
+  × Timed-before js pace n
 abbrev pub Spread : List joints-Joint → group-Pace → List motion-Motion → Type 1
 Spread js pace ns =
   (p : joints-Plan)
@@ -1225,12 +1242,14 @@ Each js pace (Ok ms) =
 Each js pace (Err f) =
   ◌⊎◌ { 1, 1 } ((free pace ≡ true)
   × Planned js pace (Err f)) ((free pace ≡ false)
-  × ◌⊎◌ { 1, 1 } (Moved js pace (Err f)) (◌⊎◌ { 1, 1 } (Unspread js pace f) ((n : ℕ)
+  × ◌⊎◌ { 1, 1 } (Moved js pace (Err f)) (◌⊎◌ { 1, 1 } ((p : joints-Plan)
+  × Motions js pace p
+  × Unspread js pace f) ((n : ℕ)
   × (ms : List motion-Motion)
   × (f.joint ≡ Some n)
   × (f.error ≡ SpeedLimit)
   × Spread js pace ms
-  × Leaves-at js ms n)))
+  × First-leaves js ms (Some n))))
 abbrev pub Each-bounded : List joints-Joint → Result (List motion-Motion) joints-Fault → Type 0
 Each-bounded js (Ok ms) =
   All-slow js ms ms

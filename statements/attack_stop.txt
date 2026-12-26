@@ -1,0 +1,139 @@
+== depends on
+attack_brake brake motion position ramps velocity_state
+
+== rattle/attack_stop/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+rattle_library(
+name = "attack_stop",
+deps = [
+"//attack_brake",
+"//brake",
+"//motion",
+"//position",
+"//ramps",
+"//velocity_state",
+"@rattle//library/std",
+],
+)
+rattle_test(
+name = "run",
+crate = ":attack_stop",
+)
+
+== rattle/attack_stop/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod other;
+
+== rattle/attack_stop/src/other.rt
+#![dialect(Rattle)]
+use attack_brake::wrong::signed_zero as signed;
+use brake::motion::Profile;
+use motion::extended::extended;
+use motion::input::{ Error, Limits, State };
+use motion::sample::Trajectory;
+use motion::cycles::{ ended_counted, sample_cycle_counted };
+use motion::stop::{ halt, stop, stop_counted };
+use ramps::fixed::{ at_most, blank, set_decode };
+use ramps::input::{ finite, limit };
+ghost { from Rattle.motion.specs.Stop use Carried, Counted, Halts, Inside, Ordinary, Stops };
+ghost { from Rattle.motion.specs.Sides use even as even_as };
+ghost { from Rattle.ramps.specs use counted as at_least };
+#[total] pub fn signed_zero<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
+  where l >= 1, logic l
+  ensures before { even_as limits.now ≡ true → specs.StopsBefore state.now limits.now result }
+#[total] pub fn ramp<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
+  where l >= 1, logic l
+  ensures open { even_as limits.now ≡ true → specs.StopsOpen state.now limits.now result }
+#[total] pub fn uncounted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<
+  Trajectory, Error>
+  where l >= 1, logic l
+  requires room { tried.old ≤ 1000 }
+  ensures stops { Stops state.now limits.now result }
+  ensures safe { Halts state.now limits.now result }
+  ensures steps { tried.new ≤ tried.old + 837 }
+  ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
+  ensures counted { Counted state.now limits.now → tried.new ≡ tried.old }
+  ensures work { work.new ≤ work.old + 1929220 }
+  ensures lost { (tried.new ≡ tried.old)
+  × (work.new ≡ work.old) }
+#[total] pub fn undercounted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) ->
+  Result<Trajectory, Error>
+  where l >= 1, logic l
+  requires room { tried.old ≤ 1000 }
+  ensures stops { Stops state.now limits.now result }
+  ensures safe { Halts state.now limits.now result }
+  ensures steps { tried.new ≤ tried.old + 837 }
+  ensures none { even_as limits.now ≡ true → Inside state.now limits.now → tried.new ≡ tried.old }
+  ensures counted { Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old }
+  ensures single { Ordinary limits.now → tried.new ≤ tried.old + 279 }
+  ensures work { Ordinary limits.now → work.new ≤ work.old + 3186081 }
+  ensures searchless { Ordinary limits.now → Counted state.now limits.now → work.new ≤ work.old + 1857203 }
+  ensures least { at_least work.old (tried.new - tried.old) ≤ work.new }
+  ensures tries
+    { (q : _) → Ordinary limits.now → result ≡ Ok q → Counted state.now limits.now
+  ⊎ (tried.old + 2 ≤ tried.new) }
+
+== rattle/attack_stop/specs/Lib.antt
+from RattleGenerated.Prelude use Err, Ok, Result, ◌≡◌, ◌⊎◌
+from Rattle.brake.specs use Profile, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long,
+  Finite as Sized, answered
+from Rattle.brake.types use TrajectoryDuration as BLong
+from Rattle.motion.specs use Planned
+from Rattle.motion.specs.Stop use Braked, Carried, Inside, Limited, halt
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, input-State, input-Limits,
+  sample-Trajectory
+abbrev pub BrakedBefore : input-State → input-Limits → Profile → Type 1
+BrakedBefore s l q =
+  Sized q
+  × WithinLimits s.v s.a l.v_max l.a_max l.j_max q
+  × Duration s.v s.a l.v_max l.a_max l.j_max q
+  × Rest s.v s.a l.v_max l.a_max q
+  × Shaped l.j_max q
+  × Optimal s.v s.a l.v_max l.a_max l.j_max q
+  × Stopped s.v s.a l.j_max q
+  × FullJerk l.j_max q
+abbrev pub StopsBefore : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+StopsBefore s l (Ok tr) =
+  Limited l
+  × ◌⊎◌ { 1, 1 } (Inside s l
+  × ((q : Profile)
+  × BrakedBefore s l q
+  × Carried s l q tr)) ((¬ (Inside s l))
+  × Planned (halt s l) (Ok tr))
+StopsBefore s l (Err InvalidInput) =
+  ◌⊎◌ { 0, 1 } (¬ (Limited l)) (Limited l
+  × (¬ (Inside s l))
+  × Planned (halt s l) (Err InvalidInput))
+StopsBefore s l (Err TrajectoryDuration) =
+  Limited l
+  × ◌⊎◌ { 1, 1 } (Inside s l
+  × Long s.v s.a l.v_max l.a_max l.j_max) ((¬ (Inside s l))
+  × Planned (halt s l) (Err TrajectoryDuration))
+StopsBefore s l (Err e) =
+  Limited l
+  × (¬ (Inside s l))
+  × Planned (halt s l) (Err e)
+abbrev pub StopsOpen : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+StopsOpen s l (Ok tr) =
+  Limited l
+  × ◌⊎◌ { 1, 1 } (Inside s l
+  × ((q : Profile)
+  × Braked s l q
+  × Carried s l q tr)) ((¬ (Inside s l))
+  × Planned (halt s l) (Ok tr))
+StopsOpen s l (Err InvalidInput) =
+  ◌⊎◌ { 0, 1 } (¬ (Limited l)) (Limited l
+  × (¬ (Inside s l))
+  × Planned (halt s l) (Err InvalidInput))
+StopsOpen s l (Err TrajectoryDuration) =
+  Limited l
+  × ◌⊎◌ { 1, 1 } (Inside s l
+  × Long s.v s.a l.v_max l.a_max l.j_max
+  × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Err BLong)) ((¬ (Inside s l))
+  × Planned (halt s l) (Err TrajectoryDuration))
+StopsOpen s l (Err e) =
+  Limited l
+  × (¬ (Inside s l))
+  × Planned (halt s l) (Err e)
+
