@@ -1,0 +1,454 @@
+#![dialect(Rattle)]
+
+// Limits that differ by direction: "Limits for each direction" in spec/library-and-online-loop.md. The answers are the rows that
+// `sample` and all other functions read already.
+
+use ramps::input::{finite, limit, limit_counted};
+use ramps::nat::{D, at_most, at_most_counted, constant, constant_counted, decode, decode_counted, minus, minus_counted, plus, times};
+
+use crate::extended::{served, usual};
+use crate::input::{Control, Error, Input, Limits, State};
+use crate::plan::{INFINITY, below};
+use crate::sample::Trajectory;
+
+ghost { from Rattle.motion.specs.Sides use matches as matches_as, low as low_as, even as even_as, sided as sided_as, eased as eased_as };
+ghost { from Rattle.motion.specs.Sides use upper as upper_as, lower as lower_as, left as left_as, Cleared, Speeds-under as Speeds_under };
+ghost { from Rattle.motion.specs.Sides use rates as rates_as, Ranged, Ranging, Among, Aimed, PositionSided, VelocitySided, Sided };
+ghost { from Rattle.motion.specs.Stop use Halted, Halted-ranged as Halted_ranged };
+ghost { from Rattle.motion.types use InvalidInput };
+ghost { from Rattle.motion.specs.Sides use v-low as v_low, a-low as a_low, Nearly, Speed-allowed as Speed_allowed, Stoppable, blamed as blamed_as };
+ghost { from Rattle.motion.specs use Finite, Limit };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+
+const SIGN: u64 = 9223372036854775808;
+
+// Whether the word `lo` of a lower limit asks for the same as the upper one `hi`: it is 0, or -hi.
+#[total]
+pub(crate) fn matches(hi: u64, lo: u64) -> bool
+    ensures { result ≡ matches_as hi lo }
+{
+    lo % SIGN == 0 || (hi < SIGN && lo == hi + SIGN)
+}
+
+/// Whether the limits are the same in both directions.
+#[total]
+pub fn even(limits: &Limits) -> bool
+    ensures { result ≡ even_as limits.now }
+{
+    matches(limits.v_max.to_bits(), limits.v_min.to_bits()) && matches(limits.a_max.to_bits(), limits.a_min.to_bits())
+}
+
+/// Whether a limit that is read differs by direction. Velocity control reads none of the speed.
+#[total]
+pub fn sided(input: &Input) -> bool
+    ensures { result ≡ sided_as input.now }
+{
+    match input.control {
+        Control::Position => !even(&input.limits),
+        Control::Velocity => !matches(input.limits.a_max.to_bits(), input.limits.a_min.to_bits()),
+    }
+}
+
+// The size of the lower limit `lo`, which is that of `hi` where it is 0. For a positive number, which is no lower limit, it is 0.
+#[total]
+fn low(hi: u64, lo: u64) -> u64
+    ensures { result ≡ low_as hi lo }
+{
+    if lo % SIGN == 0 {
+        hi
+    } else if lo < SIGN {
+        0
+    } else {
+        lo - SIGN
+    }
+}
+
+/// The size of the speed limit in the negative direction, as a word: that of `v_max` where `v_min` is 0.
+#[total]
+pub fn speed_low(limits: &Limits) -> u64
+    ensures { result ≡ v_low limits.now }
+{
+    low(limits.v_max.to_bits(), limits.v_min.to_bits())
+}
+
+#[total]
+fn larger(x: u64, y: u64) -> u64
+    ensures { result ≡ max x y }
+{
+    if x < y { y } else { x }
+}
+
+// The limit a that applies to a state of the size x: x itself where that is past a by at most 10⁻¹² of m, the larger of the two limits.
+#[total]
+fn eased(x: u64, a: u64, m: u64, work: &mut u64) -> u64
+    ensures { result ≡ eased_as x a m }
+    ensures steps { work.new ≤ work.old + 1000 }
+    ensures grows { work.old ≤ work.new }
+{
+    if x <= a {
+        return a;
+    }
+    let scale = constant_counted(1000000000000, 0, work);
+    let bound = ramps::nat::plus_counted(&ramps::nat::times_counted(&decode_counted(a, work), &scale, work), &decode_counted(m, work), work);
+    if at_most_counted(&ramps::nat::times_counted(&decode_counted(x, work), &scale, work), &bound, work) { x } else { a }
+}
+
+// The upper limit h that applies to the state x, and the size l of the lower one.
+#[total]
+fn upper(x: u64, h: u64, m: u64, work: &mut u64) -> u64
+    ensures { result ≡ upper_as x h m }
+    ensures steps { work.new ≤ work.old + 1000 }
+    ensures grows { work.old ≤ work.new }
+{
+    if x < SIGN { eased(x, h, m, work) } else { h }
+}
+
+#[total]
+fn lower(x: u64, l: u64, m: u64, work: &mut u64) -> u64
+    ensures { result ≡ lower_as x l m }
+    ensures steps { work.new ≤ work.old + 1000 }
+    ensures grows { work.old ≤ work.new }
+{
+    if x < SIGN { l } else { eased(x - SIGN, l, m, work) }
+}
+
+// The acceleration limits that apply: the size of the lower one, and the upper one.
+#[total]
+fn rates(input: &Input, work: &mut u64) -> (u64, u64)
+    ensures { result ≡ rates_as input.now }
+    ensures size { Ranging input.now → (result.0 < 9223372036854775808) × (result.1 < 9223372036854775808) }
+    ensures steps { work.new ≤ work.old + 2000 }
+    ensures grows { work.old ≤ work.new }
+{
+    let h = input.limits.a_max.to_bits();
+    let l = low(h, input.limits.a_min.to_bits());
+    let m = larger(h, l);
+    let a0 = input.current.a.to_bits();
+    (lower(a0, l, m, work), upper(a0, h, m, work))
+}
+
+// 2j times the speed that is left when the acceleration is taken away.
+#[total]
+fn left(v0: u64, a0: u64, j: u64) -> D
+    ensures { result.0 ≡ left_as v0 a0 j }
+    ensures size { result.1 ≤ 5370 }
+{
+    let b = decode(a0);
+    let size = if at_most(&constant(0, 0), &b) { decode(a0) } else { minus(decode(a0)) };
+    plus(&times(&times(&constant(2, 0), &decode(j)), &decode(v0)), &times(&b, &size))
+}
+
+// The limit `cur`, raised to t / y rounded up where that is past it, and past the given limit a by at most 10⁻¹² of m.
+#[total]
+fn cleared(t: &D, y: &D, a: u64, m: u64, cur: u64) -> u64
+    requires { (specs.Positive y.now.0) × (cur < 9223372036854775808) × Limit a × Limit m }
+    requires sizes { (t.now.1 ≤ 5370) × (y.now.1 ≤ 1074) }
+    ensures { Cleared t.now.0 y.now.0 a m cur result }
+{
+    if at_most(t, &times(&decode(cur), y)) {
+        return cur;
+    }
+    let scale = constant(1000000000000, 0);
+    let bound = times(y, &plus(&times(&decode(a), &scale), &decode(m)));
+    if !at_most(&times(t, &scale), &bound) {
+        return cur;
+    }
+    let r = below(t, y, 0, INFINITY).0;
+    if at_most(t, &times(&decode(r), y)) { r } else { r + 1 }
+}
+
+// The speed limits that apply: the size of the lower one, and the upper one.
+#[total]
+pub(crate) fn speeds(input: &Input) -> (u64, u64)
+    requires { Ranged input.now }
+    ensures { Speeds_under input.now result }
+    ensures size { (result.0 < 9223372036854775808) × (result.1 < 9223372036854775808) }
+{
+    let h = input.limits.v_max.to_bits();
+    let l = low(h, input.limits.v_min.to_bits());
+    let m = larger(h, l);
+    let v0 = input.current.v.to_bits();
+    let j = input.limits.j_max.to_bits();
+    let mut work = 0;
+    let t = left(v0, input.current.a.to_bits(), j);
+    let y = times(&constant(2, 0), &decode(j));
+    let high = cleared(&t, &y, h, m, upper(v0, h, m, &mut work));
+    (cleared(&minus(t), &y, l, m, lower(v0, l, m, &mut work)), high)
+}
+
+// A finite number in [-l, h].
+#[total]
+pub(crate) fn among(x: u64, l: u64, h: u64, work: &mut u64) -> bool
+    ensures { result ≡ true → Among x l h }
+    ensures back { result ≡ false → ¬ (Among x l h) }
+    ensures steps { work.new ≤ work.old + 154 }
+    ensures grows { work.old ≤ work.new }
+{
+    if !finite(x) {
+        return false;
+    }
+    let v = decode_counted(x, work);
+    if !at_most_counted(&v, &decode_counted(h, work), work) {
+        return false;
+    }
+    at_most_counted(&minus_counted(decode_counted(l, work), work), &v, work)
+}
+
+#[total]
+fn pair_ranged(hi: u64, lo: u64) -> bool
+    ensures { result ≡ true → Limit hi × Limit (low_as hi lo) }
+    ensures back { result ≡ false → ¬ (Limit hi × Limit (low_as hi lo)) }
+{
+    limit(hi) && limit(low(hi, lo))
+}
+
+/// What the reasons ask of the limits of the speed, and of the acceleration.
+#[total]
+pub(crate) fn speed_ranged(limits: &Limits) -> bool
+    ensures { result ≡ true → Limit (to_bits limits.now.v_max) × Limit (v_low limits.now) }
+    ensures back { result ≡ false → ¬ (Limit (to_bits limits.now.v_max) × Limit (v_low limits.now)) }
+{
+    pair_ranged(limits.v_max.to_bits(), limits.v_min.to_bits())
+}
+
+/// Whether a stop takes these speed limits: one for both directions that `plan` serves, or two in their ranges.
+#[total]
+pub fn speed_allowed(limits: &Limits) -> bool
+    ensures { result ≡ true → Speed_allowed limits.now }
+    ensures back { result ≡ false → ¬ (Speed_allowed limits.now) }
+{
+    if matches(limits.v_max.to_bits(), limits.v_min.to_bits()) { served(limits.v_max.to_bits()) } else { speed_ranged(limits) }
+}
+
+#[total]
+pub(crate) fn rate_ranged(limits: &Limits) -> bool
+    ensures { result ≡ true → Limit (to_bits limits.now.a_max) × Limit (a_low limits.now) }
+    ensures back { result ≡ false → ¬ (Limit (to_bits limits.now.a_max) × Limit (a_low limits.now)) }
+{
+    pair_ranged(limits.a_max.to_bits(), limits.a_min.to_bits())
+}
+
+#[total]
+fn pair_kept(x: u64, hi: u64, lo: u64) -> bool
+    ensures { result ≡ true → Among x (low_as hi lo) hi }
+    ensures back { result ≡ false → ¬ (Among x (low_as hi lo) hi) }
+{
+    let mut work = 0;
+    among(x, low(hi, lo), hi, &mut work)
+}
+
+/// Whether the target is within the limits.
+#[total]
+pub(crate) fn speed_kept(x: u64, limits: &Limits) -> bool
+    ensures { result ≡ true → Among x (v_low limits.now) (to_bits limits.now.v_max) }
+    ensures back { result ≡ false → ¬ (Among x (v_low limits.now) (to_bits limits.now.v_max)) }
+{
+    pair_kept(x, limits.v_max.to_bits(), limits.v_min.to_bits())
+}
+
+#[total]
+pub(crate) fn rate_kept(x: u64, limits: &Limits) -> bool
+    ensures { result ≡ true → Among x (a_low limits.now) (to_bits limits.now.a_max) }
+    ensures back { result ≡ false → ¬ (Among x (a_low limits.now) (to_bits limits.now.a_max)) }
+{
+    pair_kept(x, limits.a_max.to_bits(), limits.a_min.to_bits())
+}
+
+#[total]
+fn pair_near(x: u64, hi: u64, lo: u64) -> bool
+    ensures { result ≡ true → Nearly x (low_as hi lo) hi }
+    ensures back { result ≡ false → ¬ (Nearly x (low_as hi lo) hi) }
+{
+    let l = low(hi, lo);
+    let m = larger(hi, l);
+    let mut work = 0;
+    let least = lower(x, l, m, &mut work);
+    let most = upper(x, hi, m, &mut work);
+    limit(least) && (limit(most) && among(x, least, most, &mut work))
+}
+
+/// Whether the start is within the limits that apply to it.
+#[total]
+pub(crate) fn speed_near(x: u64, limits: &Limits) -> bool
+    ensures { result ≡ true → Nearly x (v_low limits.now) (to_bits limits.now.v_max) }
+    ensures back { result ≡ false → ¬ (Nearly x (v_low limits.now) (to_bits limits.now.v_max)) }
+{
+    pair_near(x, limits.v_max.to_bits(), limits.v_min.to_bits())
+}
+
+#[total]
+pub(crate) fn rate_near(x: u64, limits: &Limits) -> bool
+    ensures { result ≡ true → Nearly x (a_low limits.now) (to_bits limits.now.a_max) }
+    ensures back { result ≡ false → ¬ (Nearly x (a_low limits.now) (to_bits limits.now.a_max)) }
+{
+    pair_near(x, limits.a_max.to_bits(), limits.a_min.to_bits())
+}
+
+/// Whether the acceleration b, or -b if `mirrored`, can be taken away from the speed u within the speed limits that apply.
+#[total]
+pub(crate) fn stoppable(input: &Input, u: u64, b: u64, mirrored: bool) -> bool
+    requires { Ranged input.now }
+    ensures { result ≡ true → Stoppable input.now u b mirrored }
+    ensures back { result ≡ false → ¬ (Stoppable input.now u b mirrored) }
+{
+    let s = speeds(input);
+    let j = input.limits.j_max.to_bits();
+    let y = times(&constant(2, 0), &decode(j));
+    let change = left(0, b, j);
+    let t = plus(&times(&y, &decode(u)), &if mirrored { minus(change) } else { change });
+    limit(s.0) && (limit(s.1) && (at_most(&minus(times(&y, &decode(s.0))), &t) && at_most(&t, &times(&y, &decode(s.1)))))
+}
+
+/// Which of two limits a reason names: the lower one, where the two differ and the upper one is in its range.
+#[total]
+pub(crate) fn blamed(hi: f64, lo: f64, differ: bool) -> f64
+    ensures { result ≡ blamed_as hi lo differ }
+{
+    let mut work = 0;
+    if differ && usual(hi.to_bits(), &mut work) { lo } else { hi }
+}
+
+#[total]
+pub(crate) fn ranging(input: &Input, work: &mut u64) -> bool
+    ensures { result ≡ true → Ranging input.now }
+    ensures back { result ≡ false → ¬ (Ranging input.now) }
+    ensures steps { work.new ≤ work.old + 285 }
+    ensures grows { work.old ≤ work.new }
+{
+    let h = input.limits.a_max.to_bits();
+    limit_counted(h, work) && (limit_counted(low(h, input.limits.a_min.to_bits()), work) && limit_counted(input.limits.j_max.to_bits(), work))
+}
+
+#[total]
+fn ranged(input: &Input) -> bool
+    ensures { result ≡ true → Ranged input.now }
+    ensures back { result ≡ false → ¬ (Ranged input.now) }
+{
+    let h = input.limits.v_max.to_bits();
+    let mut work = 0;
+    limit(h) && (limit(low(h, input.limits.v_min.to_bits())) && ranging(input, &mut work))
+}
+
+#[total]
+fn aimed(input: &Input) -> bool
+    ensures { result ≡ true → Aimed input.now }
+    ensures back { result ≡ false → ¬ (Aimed input.now) }
+{
+    let v = input.limits.v_max.to_bits();
+    let a = input.limits.a_max.to_bits();
+    let mut work = 0;
+    among(input.target.v.to_bits(), low(v, input.limits.v_min.to_bits()), v, &mut work)
+        && among(input.target.a.to_bits(), low(a, input.limits.a_min.to_bits()), a, &mut work)
+}
+
+// Position control.
+#[total]
+fn moved<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures row { PositionSided input.now result }
+{
+    if !ranged(input) || !aimed(input) || !speed_near(input.current.v.to_bits(), &input.limits) {
+        return Err(Error::InvalidInput);
+    }
+    let p0 = input.current.p.to_bits();
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let pf = input.target.p.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let j = input.limits.j_max.to_bits();
+    let mut work = 0;
+    let s = speeds(input);
+    let r = rates(input, &mut work);
+    match position_jerk_directional::check::fastest_between(p0, pf, v0, a0, vf, af, s.0 + SIGN, s.1, r.0 + SIGN, r.1, j) {
+        Ok((down, q)) => {
+            let flip: u32 = if down { 1 } else { 0 };
+            Ok(Trajectory {
+                row: 3, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: q.3, w4: q.4,
+            })
+        }
+        Err(position_jerk_directional::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(position_jerk_directional::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+// Velocity control. It adds to `tried` how many words its searches tried and to `work` the steps of its exact numbers.
+#[total]
+pub(crate) fn turned<level l>(input: &Input, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { tried.old ≤ 1000 }
+    ensures row { VelocitySided input.now result }
+    ensures steps { tried.new ≤ tried.old + 1026 }
+    ensures work { work.new ≤ work.old + 4529622 }
+    ensures single { specs.Zero (to_bits input.now.target.a) → (tried.new ≤ tried.old + 342) × (work.new ≤ work.old + 1493298) }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
+{
+    let p0 = input.current.p.to_bits();
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let a = input.limits.a_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    if !finite(p0) || !ranging(input, work) || !among(af, low(a, input.limits.a_min.to_bits()), a, work) {
+        return Err(Error::InvalidInput);
+    }
+    let r = rates(input, work);
+    match velocity_state::check::fastest_directional_counted(v0, a0, vf, af, r.0 + SIGN, r.1, j, tried, work) {
+        Ok(q) => {
+            let flip: u32 = if q.3 { 1 } else { 0 };
+            Ok(Trajectory {
+                row: 1, flip, p0, v0, a0, pf: 0, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0,
+            })
+        }
+        Err(velocity_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(velocity_state::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+/// The fastest stop that keeps to all limits, for limits in their ranges. A start from which there is none is invalid here.
+#[total]
+pub(crate) fn stopped<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { Halted_ranged limits.now × Finite (to_bits state.now.p) }
+    requires room { tried.old ≤ 1000 }
+    ensures row { Halted state.now limits.now result }
+    ensures steps { tried.new ≤ tried.old + 342 }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures none { result ≡ Err InvalidInput → tried.new ≡ tried.old }
+{
+    let v0 = state.v.to_bits();
+    let a0 = state.a.to_bits();
+    let v = limits.v_max.to_bits();
+    let a = limits.a_max.to_bits();
+    let j = limits.j_max.to_bits();
+    let least = low(v, limits.v_min.to_bits()) + SIGN;
+    let n = low(a, limits.a_min.to_bits()) + SIGN;
+    match velocity_state::check::stop_directional_counted(v0, a0, least, v, n, a, j, tried, work) {
+        Ok(q) => {
+            let flip: u32 = if q.3 { 1 } else { 0 };
+            Ok(Trajectory {
+                row: 1, flip, p0: state.p.to_bits(), v0, a0, pf: 0, vf: 0, af: 0, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0,
+            })
+        }
+        Err(velocity_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(velocity_state::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+/// The fastest motion for an input whose limits differ by direction.
+#[total]
+pub(crate) fn plan<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures planned { Sided input.now result }
+{
+    match input.control {
+        Control::Position => moved(input),
+        Control::Velocity => {
+            let mut tried = 0;
+            let mut work = 0;
+            turned(input, &mut tried, &mut work)
+        }
+    }
+}

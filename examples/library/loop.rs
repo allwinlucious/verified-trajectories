@@ -1,7 +1,7 @@
 //! A 1 kHz control loop, through include/motion_controller.h: move 1 m, and brake to rest from the
 //! 500th cycle on.
 #[repr(C)] #[derive(Clone, Copy, Default)] struct State { p: f64, v: f64, a: f64 }
-#[repr(C)] #[derive(Clone, Copy, Default)] struct Limits { v_max: f64, a_max: f64, j_max: f64 }
+#[repr(C)] #[derive(Clone, Copy, Default)] struct Limits { v_max: f64, a_max: f64, j_max: f64, v_min: f64, a_min: f64 }
 #[repr(C)] struct Input { control: u32, current: State, target: State, limits: Limits }
 #[repr(C)] struct Move { shared: u32, spare: u32, words: [u64; 41], lead: u32, down: u32, way: [u64; 6] }
 impl Default for Move { fn default() -> Self { Move { shared: 0, spare: 0, words: [0; 41], lead: 0, down: 0, way: [0; 6] } } }
@@ -21,9 +21,9 @@ extern "C" {
 
 fn main() {
     let rest = |p| State { p, v: 0.0, a: 0.0 };
-    let limits = Limits { v_max: 1.0, a_max: 4.0, j_max: 30.0 };
+    let limits = Limits { v_max: 1.0, a_max: 4.0, j_max: 30.0, v_min: 0.0, a_min: 0.0 };
     let mut input = Input { control: 0, current: rest(0.0), target: rest(1.0), limits }; // 0: position
-    let stop = Limits { v_max: 1.0, a_max: 8.0, j_max: 100.0 };
+    let stop = Limits { v_max: 1.0, a_max: 8.0, j_max: 100.0, v_min: 0.0, a_min: 0.0 };
     let (mut controller, mut output) = (Controller::default(), Output::default());
     let mut cycles = 0;
     // SAFETY: each pointer is to a whole value of the type that the header declares.

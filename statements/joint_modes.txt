@@ -98,6 +98,7 @@ use motion::extended::extended;
 use motion::input::{ Control, Error as Refusal, Input };
 use motion::plan::plan;
 use motion::sample::Trajectory;
+use motion::sides::{ sided, speed_low };
 ghost { from native.List use get_elem? as item_at };
 use ramps::input::finite;
 use shared_motion::sample::Shared;
@@ -116,6 +117,8 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   ensures { result ≡ specs.stands input.now }
 #[total] pub fn grouped(joint: &Joint) -> bool
   ensures { result ≡ specs.grouped joint.now }
+#[total] pub fn first_sided(joints: &[Joint]) -> Option<usize>
+  ensures { specs.First-sided joints.now result }
 #[total] pub fn on_line(joint: &Joint) -> bool
   ensures { result ≡ specs.on-line joint.now }
 #[total] pub fn crowd(joints: &[Joint]) -> Vec<Member>
@@ -430,6 +433,7 @@ from Rattle.motion.specs use value, Finite, Zero, Size, Scale, State3, Timely, W
   length-of, one, infinity, over, six-jj, a-limit, v-limit, v-target, a-target, p-target, p-start, v-start,
   moment, At-place, Fit-target, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
   SampledCycle as SampledCycleOwn, Lasts as LastsOwn, extended, frozen
+from Rattle.motion.specs.Sides use Directed, Inside, a-room, sided, v-low, v-room
 from Rattle.motion.specs.Raise use Always, Planned as Solved, Safe
 from Rattle.group_motion.specs use Unasked
 from Rattle.group_motion.specs.Raise use Arranged, Unarranged
@@ -746,6 +750,30 @@ free (Cycles c) =
 abbrev pub lonely : List joints-Joint → group-Pace → Bool
 lonely js pace =
   eqb (length (members js)) 0 || (free pace && eqb (length (members js)) 1)
+abbrev pub Sided-at : List joints-Joint → ℕ → Type 0
+Sided-at js n =
+  (j : joints-Joint)
+  × (get_elem? js n ≡ Some j)
+  × (grouped j ≡ true)
+  × (sided j.input ≡ true)
+abbrev pub None-sided : List joints-Joint → Type 0
+None-sided js =
+  (n : ℕ) → ¬ (Sided-at js n)
+abbrev pub Sided-first : List joints-Joint → ℕ → Type 0
+Sided-first js n =
+  Sided-at js n
+  × ((k : ℕ) → k < n → ¬ (Sided-at js k))
+abbrev pub First-sided : List joints-Joint → Option ℕ → Type 0
+First-sided js None =
+  None-sided js
+First-sided js (Some n) =
+  Sided-first js n
+abbrev pub Sided-group : List joints-Joint → joints-Error → Option ℕ → Type 0
+Sided-group js e None =
+  ⊥
+Sided-group js e (Some n) =
+  (e ≡ InvalidInput)
+  × Sided-first js n
 abbrev pub rests : List joints-Joint → group-Pace → Bool
 rests js pace =
   free pace && (together true js || together false js)
@@ -775,7 +803,8 @@ Motions js pace p =
   × ((line : Bool)
   × (together line js ≡ true)
   × Rested js own line p)) ((rests js pace ≡ false)
-  × Travelled js own pace p))
+  × Travelled js own pace p)
+  × None-sided js)
 abbrev pub Unplanned : List joints-Joint → group-Pace → line-Error → Option ℕ → Type 1
 Unplanned js pace e None =
   Unarranged (crowd js) pace e None
@@ -841,7 +870,9 @@ abbrev pub Stuck : List joints-Joint → group-Pace → joints-Error → Option 
 Stuck js pace e n =
   ◌⊎◌ { 1, 1 } (Lift ((js ≡ [])
   × (e ≡ InvalidInput)
-  × (n ≡ None))) (◌⊎◌ { 1, 1 } (Fails js e n) (Group-refused js pace e n))
+  × (n ≡ None))) (◌⊎◌ { 1, 1 } (Fails js e n) (◌⊎◌ { 1, 1 } (Group-refused js pace e n) (Lift ((lonely js pace
+  ≡ false)
+  × Sided-group js e n))))
 abbrev pub Moved : List joints-Joint → group-Pace → Result joints-Plan joints-Fault → Type 1
 Moved js pace (Ok p) =
   Motions js pace p
@@ -853,8 +884,8 @@ later m last =
 abbrev pub Outruns : input-Input → ℚ → ℚ → Type 0
 Outruns i both s =
   (Q0 ≼ s)
-  × (¬ (Size ((v-target i ⊠ both ⊞ a-target i ⊠ s) ⊠ (1000000000000 // (2 ^ 0))) (v-limit i ⊠ both ⊠ (
-  1000000000001 // (2 ^ 0)))))
+  × (¬ (Inside ((v-target i ⊠ both ⊞ a-target i ⊠ s) ⊠ (1000000000000 // (2 ^ 0))) (value (v-low i.limits) ⊠ (
+  both ⊠ (1000000000001 // (2 ^ 0)))) (v-limit i ⊠ (both ⊠ (1000000000001 // (2 ^ 0))))))
 abbrev pub Overruns : input-Input → motion-Motion → motion-Motion → Type 0
 Overruns i tr last =
   Outruns i (value (rate tr) ⊠ value (rate last)) (later tr last)
@@ -949,9 +980,9 @@ Planned-fastest js (Err f) =
   Planned js Soonest (Err f)
 abbrev pub Slow-at : input-Input → motion-Motion → ℚ → Type 0
 Slow-at i (Own tr) t =
-  Size (exact tr t) .1 (value tr.j ⊠ over 2 (10 ^ 12) (v-limit i))
+  Size (exact tr t) .1 (value tr.j ⊠ v-room i)
 Slow-at i (Shared m) t =
-  Size (S.exact m t) .1 (value m.den ⊠ value m.j ⊠ over 2 (10 ^ 12) (v-limit i))
+  Size (S.exact m t) .1 (value m.den ⊠ value m.j ⊠ v-room i)
 abbrev pub Slow-until : input-Input → motion-Motion → motion-Motion → Type 0
 Slow-until i m last =
   (t : ℚ) → Q0 ≺ t → value (rate last) ⊠ t ≼ span last → Slow-at i m t
@@ -984,20 +1015,26 @@ Bounded-fastest js (Err f) =
 abbrev pub target-limit : input-Input → ℚ
 target-limit i =
   cond (frozen i) (over 2 (10 ^ 12) (v-limit i)) (v-limit i)
+abbrev pub Target-within : input-Input → Type 0
+Target-within i =
+  cond (sided i) ((Q0 ≼ value (v-low i.limits))
+  × (Q0 ≼ v-limit i)
+  × Inside (v-target i) (value (v-low i.limits)) (v-limit i)) ((Q0 ≼ v-limit i)
+  × Size (v-target i) (target-limit i))
 abbrev pub Keeps-own : input-Input → sample-Trajectory → Type 0
 Keeps-own i tr =
   Always i tr
   × (is-position i.control ≡ true → (value tr.af ≡ a-target i)
   × (Zero (to_bits i.target.a)
-  ⊎ ((Q0 ≼ v-limit i)
-  × Size (v-target i) (target-limit i))))
+  ⊎ Target-within i))
+  × Directed i tr
 abbrev pub Keeps-shared : input-Input → sample-Shared → Type 0
 Keeps-shared i m =
   S.Formed m
-  × Accelerates (Shared m) (over 2 (10 ^ 12) (a-limit i))
-  × (is-position i.control ≡ true → Speeds (Shared m) (over 2 (10 ^ 12) (v-limit i))
-  × (Q0 ≼ v-limit i)
-  × Size (v-target i) (over 2 (10 ^ 12) (v-limit i))
+  × Accelerates (Shared m) (a-room i)
+  × (is-position i.control ≡ true → Speeds (Shared m) (v-room i)
+  × (Q0 ≼ v-room i)
+  × Size (v-target i) (v-room i)
   × (S.has-target m ≡ true)
   × (value m.pf ≡ p-target i))
   × (value m.af ≡ a-target i)

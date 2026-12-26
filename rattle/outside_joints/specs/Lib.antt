@@ -21,6 +21,7 @@ pub from Rattle.late_durations.specs use Moves, Zip, last
 from Rattle.motion.specs use Fit-target, value, Size
 use Rattle.motion.specs as M
 pub from Rattle.motion.specs use moment
+from Rattle.motion.specs.Sides use Inside, Rates-in, Speeds-in
 from Rattle.motion.types use
     input-Error, input-Input, input-State, sample-Trajectory, InvalidInput as Refused, TrajectoryDuration as Longer
 use Rattle.outside.specs as O
@@ -93,6 +94,16 @@ BoundsOn m t (Ok s) =
          × ((V : ℚ) → J.Speeds m.main V → J.Unramped m.main (spent t m.lead) → Size (value (to_bits s.v)) V))
       × (m.lead.kind ≢ 0 → t ≺ O.begins m.lead → C.BoundsAt (Own (O.led m.lead)) t (Ok s))
 BoundsOn m t (Err e) = ⊤
+
+-- Bounds that differ by direction, for a motion of a joint by itself. A joint that arrives with others has the same limits in both.
+abbrev pub Ways-of : motion-Motion → ℚ → input-State → Type 0
+Ways-of (Own tr) τ s =
+    ((l h : ℚ) → Q0 ≼ l → Q0 ≼ h → Rates-in tr l h → Inside (value (to_bits s.a)) l h)
+    × ((l h : ℚ) → Q0 ≼ l → Q0 ≼ h → Speeds-in tr l h → M.Unramped tr τ → Inside (value (to_bits s.v)) l h)
+Ways-of (Shared x) τ s = ⊤
+
+abbrev pub WaysOn : Move → ℚ → input-State → Type 0
+WaysOn m t s = Covers m.main m.lead t → Ways-of m.main (spent t m.lead) s
 
 -- And at or past the end it is the target.
 abbrev pub ArrivesOn : Move → ℚ → Result input-State input-Error → Type 0
@@ -275,7 +286,7 @@ Met-on js ls pace own n ms =
 -- Every other joint has its own motion.
 abbrev pub Both-met : List joints-Joint → List parts-Lead → group-Pace → ℕ → List motion-Motion → Type 1
 Both-met js ls pace n ms =
-    (own : List motion-Motion) × J.Alones js own × ◌⊎◌ {1, 1} (Met-off js ls pace own n ms) (Met-on js ls pace own n ms)
+    (own : List motion-Motion) × J.Alones js own × ◌⊎◌ {1, 1} (Met-off js ls pace own n ms) (Met-on js ls pace own n ms) × J.None-sided js
 
 -- The error of the group, and the place of its joint among all.
 abbrev pub Placed : List joints-Joint → Option ℕ → Option ℕ → Type 0
@@ -305,7 +316,8 @@ Split js ls n =
     (j : joints-Joint) × (get_elem? js n ≡ Some j) × (k : ℕ) × J.Place js k n
     × ((l : parts-Lead) × (i : ℕ) × (get_elem? (led-by js ls) i ≡ Some l) × First-split (J.crowd js) (led-by js ls) l (Some k))
 
--- The errors: of a joint alone, of the numbers of the pace, of the group for one of its joints, of a joint that parts from the line, and of the group.
+-- The errors: of a joint alone, of the numbers of the pace, of the group for one of its joints, of a joint that parts from the line, of the group, and of
+-- a joint of it whose limits differ by direction.
 abbrev pub Meets : List joints-Joint → List parts-Lead → group-Pace → Result (ℕ × List motion-Motion) joints-Fault → Type 1
 Meets js ls pace (Ok r) = Both-met js ls pace r.0 r.1
 Meets js ls pace (Err f) =
@@ -315,7 +327,8 @@ Meets js ls pace (Err f) =
           (Lift {1, 1} ((n : ℕ) × (((j : joints-Joint) × (get_elem? js n ≡ Some j)) × ((g : line-Fault) × Named js g f × Unmet js ls pace g))
              × (f ≡ record { error = f.error; joint = Some n })))
           (◌⊎◌ {1, 1} (Lift {0, 1} ((n : ℕ) × Split js ls n × (f ≡ record { error = NoLine; joint = Some n })))
-            ((g : line-Fault) × (g.joint ≡ None) × Named js g f × Unmet js ls pace g × Lift {0, 1} (f ≡ record { error = f.error; joint = None })))))
+            (◌⊎◌ {1, 1} ((g : line-Fault) × (g.joint ≡ None) × Named js g f × Unmet js ls pace g × Lift {0, 1} (f ≡ record { error = f.error; joint = None }))
+              (Lift {0, 1} ((n : ℕ) × J.Sided-first js n × (f ≡ record { error = InvalidInput; joint = Some n })))))))
 
 -- ---- The answer
 

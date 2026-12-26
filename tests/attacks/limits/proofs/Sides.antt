@@ -1,0 +1,141 @@
+-- Where the acceleration limits differ by direction, the contracts of `plan` and of the stop refuse the answers of src/sides.rt.
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, false, max, true, ℕ, ◌+◌, ◌-◌, ◌≡◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use value, sign-bit, Finite, Limit, Planned as Direct
+from Rattle.motion.specs.Raise use Planned, Planned-even
+from Rattle.motion.specs.Sides use Among, Sided, Sided-at, VelocitySided, a-low, even, low, lower, matches, rates, sided, sided-at, upper
+from Rattle.motion.specs.Stop use Stops, Stops-even, Stops-sided, halt
+from Rattle.motion.types use input-Input, input-Limits, input-State, input-Error, InvalidInput, Velocity, sample-Trajectory
+from Rattle.velocity_state.specs use InputsIn, KeptIn, Profile
+from RattleFloats.Proofs.Fractions use //_le_iff
+from RattleFloats.Proofs.Real use rat_reflects
+from RattleFloats.Solve.Real use atom, follows, lin
+use RattleFloats.Solve.Rat as QR
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, 𝟘, 𝟙, ◌≤◌
+from reals.Rational.Rat use computes, ℚ, ◌//◌, ◌≤◌ as ◌≼◌
+from std.Bool use not
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- The words of -5, -1, 1, 2 and 4, and of the times 0.25 s and 0.5 s.
+abbrev minus-five : ℕ
+minus-five = 13840687554816376832
+
+abbrev minus-one : ℕ
+minus-one = 13830554455654793216
+
+abbrev one : ℕ
+one = 4607182418800017408
+
+abbrev two : ℕ
+two = 4611686018427387904
+
+abbrev four : ℕ
+four = 4616189618054758400
+
+abbrev quarter : ℕ
+quarter = 4598175219545276416
+
+abbrev half : ℕ
+half = 4602678819172646912
+
+never : (1 // 1) ≼ (0 // 1) → ⊥
+never bad = omega ((//_le_iff 1 1 0 1 omega omega).0 bad)
+
+absurdly : 𝟙 ≤ 𝟘 {R = ℝ} → ⊥
+absurdly bad =
+    let far : rat {R = ℝ} (1 // 1) ≤ rat (0 // 1) = lin bad (reify atom) unfold follows in tt in
+    never (rat_reflects _ _ far)
+
+-- After the first ramp the acceleration is -2: from -1 in 0.25 s, and from 0 in 0.5 s.
+steeper : (h : ℕ) → KeptIn minus-one one two four (Ok (quarter, h, half, true)) → ⊥
+steeper h over = absurdly (lin over.0 (reify atom) unfold follows in tt)
+
+steep : (h : ℕ) → KeptIn 0 one two four (Ok (half, h, half, true)) → ⊥
+steep h over = absurdly (lin over.0 (reify atom) unfold follows in tt)
+
+-- The limits of src/sides.rt, whatever those of the speed are, and its two starts.
+abbrev Sidelong : input-Limits → Type 0
+Sidelong l = (to_bits l.a_max ≡ two) × (to_bits l.a_min ≡ minus-one) × (to_bits l.j_max ≡ four)
+
+abbrev pub Downward : input-Input → Type 0
+Downward i =
+    (i.control ≡ Velocity) × Finite (to_bits i.current.p) × (to_bits i.current.v ≡ 0) × (to_bits i.current.a ≡ minus-one)
+    × (to_bits i.target.v ≡ minus-five) × (to_bits i.target.a ≡ 0) × Sidelong i.limits
+
+abbrev pub Rising : input-State → input-Limits → Type 0
+Rising s l = (to_bits s.a ≡ 0) × Sidelong l
+
+uneven : (i : input-Input) → i.control ≡ Velocity → Sidelong i.limits → sided i ≡ true
+uneven i control l =
+    subst (λ c. sided-at c i.limits ≡ true) (sym control) (subst₂ (λ hi lo. not (matches hi lo) ≡ true) (sym l.0) (sym l.1) refl)
+
+abbrev applied : ℕ → ℕ → ℕ → ℕ × ℕ
+applied a0 h lo = (lower a0 (low h lo) (max h (low h lo)), upper a0 h (max h (low h lo)))
+
+abbrev Words-are : sample-Trajectory → ℕ → Type 0
+Words-are tr first' = (tr.flip ≡ 1) × (tr.w0 ≡ first') × (tr.w2 ≡ half)
+
+-- The words of such a trajectory for any start b that applies the limits -1 and 2.
+kept-of : (i : input-Input) (tr : sample-Trajectory) (b w : ℕ) → to_bits i.current.a ≡ b → applied b two minus-one ≡ (one, two) → Sidelong i.limits → Words-are tr w
+    → VelocitySided i (Ok tr) → (h : ℕ) × KeptIn b one two four (Ok (w, h, half, true))
+kept-of i tr b w rest apply l words (_, (r, h, s, down, (_, _, kept), hold)) =
+    let is : down ≡ true = grind_qf only (hold.1, words.0) in
+    let own : rates i ≡ (one, two) = (λ n. applied (rest n) (l.0 n) (l.1 n)) ∙ apply in
+    let at = subst₂ (λ (x : ℕ × ℕ) (q : Profile). KeptIn (to_bits i.current.a) ((x.0 + sign-bit) - sign-bit) x.1 (to_bits i.limits.j_max) (Ok q))
+          own (λ n. ((sym hold.10 ∙ words.1) n, h, (sym hold.12 ∙ words.2) n, is n)) kept in
+    (h, subst₂ (λ a j. KeptIn a one two j (Ok (w, h, half, true))) rest l.2 at)
+
+asked : (i : input-Input) (r : Result sample-Trajectory input-Error) → i.control ≡ Velocity → Sidelong i.limits → Planned i r → VelocitySided i r
+asked i r control l plan =
+    subst (λ c. Sided-at c i r) control (subst (λ b. cond b (Sided i r) (Planned-even i r)) (uneven i control l) plan)
+
+pub upper-only-refused : (i : input-Input) (tr : sample-Trajectory) → Downward i → Words-are tr quarter → Planned i (Ok tr) → ⊥
+upper-only-refused i tr (control, _, _, rest, _, _, l) words plan =
+    let found = kept-of i tr minus-one quarter rest refl l words (asked i (Ok tr) control l plan) in steeper found.0 found.1
+
+pub upper-stop-refused : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Rising s l → Words-are tr half → Stops s l (Ok tr) → ⊥
+upper-stop-refused s l tr (rest, side) words h = elim (subst (λ b. cond b (Stops-even s l (Ok tr)) (Stops-sided s l (Ok tr))) apart h) [
+    | inl bad ↦ grind_qf only (bad.lower.1)
+    | inr (_, _, inl (stop, _)) ↦
+      let hold = stop.5 in
+      let is : stop.3 ≡ true = grind_qf only (hold.1, words.0) in
+      let low-is : a-low l ≡ one = λ n. low (side.0 n) (side.1 n) in
+      let at = subst₂ (λ (n : ℕ) (q : Profile). KeptIn (to_bits s.a) ((n + sign-bit) - sign-bit) (to_bits l.a_max) (to_bits l.j_max) (Ok q))
+            low-is (λ n. ((sym hold.10 ∙ words.1) n, stop.1, (sym hold.12 ∙ words.2) n, is n)) stop.4.2 in
+      steep stop.1 (subst₂ (λ (a : ℕ) (x : ℕ × ℕ). KeptIn a one x.0 x.1 (Ok (half, stop.1, half, true))) rest (λ n. (side.0 n, side.2 n)) at)
+    | inr (_, _, inr (_, slowed)) ↦
+      let turned = subst (λ b. cond b (VelocitySided (halt s l) (Ok tr)) (Direct (halt s l) (Ok tr))) (uneven (halt s l) refl side) slowed in
+      let found = kept-of (halt s l) tr 0 half rest refl side words turned in steep found.0 found.1
+  ]
+  where
+    apart : even l ≡ false
+    apart =
+        let differs : matches (to_bits l.a_max) (to_bits l.a_min) ≡ false = subst₂ (λ hi lo. matches hi lo ≡ false) (sym side.0) (sym side.1) refl in
+        grind_qf only (differs)
+
+-- The input is valid, so it is not refused as invalid.
+pub turned-away-refused : (i : input-Input) → Downward i → Planned i (Err InvalidInput) → ⊥
+turned-away-refused i (control, place, still, rest, goal, ends, l) plan = elim (asked i (Err InvalidInput) control l plan) [
+    | inl bad ↦
+      bad.lower (place,
+        (subst Limit (sym l.0) two-limit, subst Limit (sym (λ n. low (l.0 n) (l.1 n))) one-limit, subst Limit (sym l.2) four-limit),
+        subst₂ (λ (x : ℕ) (y : ℕ × ℕ). Among x (low y.0 y.1) y.0) (sym ends) (sym (λ n. (l.0 n, l.1 n)))
+          (unfold computes in tt, unfold computes in tt, omega))
+    | inr bad ↦
+      let own : rates i ≡ (one, two) = (λ n. applied (rest n) (l.0 n) (l.1 n)) in
+      bad.0.lower (omega,
+        subst₂ (λ (r : ℕ × ℕ) (x : (ℕ × ℕ) × (ℕ × ℕ) × ℕ). InputsIn x.0.0 x.0.1 x.1.0 x.1.1 ((r.0 + sign-bit) - sign-bit) r.1 x.2) (sym own)
+          (sym (λ n. ((still n, rest n), (goal n, ends n), l.2 n)))
+          ((one-limit, two-limit, four-limit, (unfold computes in tt, unfold computes in tt, omega), (unfold computes in tt, unfold computes in tt, omega), omega, omega, omega),
+           omega, omega))
+  ]
+  where
+    one-limit : Limit one
+    one-limit = (unfold computes in tt, (λ h. unfold computes in h))
+    two-limit : Limit two
+    two-limit = (unfold computes in tt, (λ h. unfold computes in h))
+    four-limit : Limit four
+    four-limit = (unfold computes in tt, (λ h. unfold computes in h))

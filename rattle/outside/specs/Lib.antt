@@ -15,6 +15,7 @@ from Rattle.motion.specs.Raise use Always, TOP, Planned as Planned-main, Safe as
 from Rattle.motion.specs.Jerk use Bounded, Jerked, Over, Rated, Still, Under
 from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Replanned as Replanned-main, unlimited as free
 from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.specs.Sides use Directed, Speed-allowed, sided
 from Rattle.motion.specs.Reason use First, Holds, number, unlimited
 from Rattle.motion.types use
     input-Control, input-Error, InvalidInput, input-Input, input-Limits, Position, Velocity, input-State, reason-Rule, sample-Trajectory, TrajectoryDuration
@@ -210,7 +211,8 @@ stood i = record {
   control = steered i.control (to_bits i.limits.v_max);
   current = i.current;
   target = i.target;
-  limits = record { v_max = i.limits.v_max; a_max = capped i.limits.a_max; j_max = i.limits.j_max };
+  limits = record { v_max = i.limits.v_max; a_max = capped i.limits.a_max; j_max = i.limits.j_max;
+                    v_min = i.limits.v_min; a_min = i.limits.a_min };
 }
 
 -- What |x| is past l.
@@ -287,9 +289,9 @@ One i _ (Err _) = Lift {0, 1} ⊥
 abbrev pub starts-past : reason-Rule → Bool
 starts-past r = leb 17 (number r) && leb (number r) 19
 
--- The first rule that the input breaks is one of them.
+-- The first rule that the input breaks is one of them, and there is a way back: no limit differs by direction.
 abbrev pub Out : input-Input → Type 0
-Out i = (r : reason-Rule) × (starts-past r ≡ true) × First (Holds i) (Some r)
+Out i = (r : reason-Rule) × (starts-past r ≡ true) × First (Holds i) (Some r) × (sided i ≡ false)
 
 -- What a way back needs: the limits that it uses, the numbers that it reads, and one of them past its limit.
 abbrev pub ReadyAt : input-Control → Bool → input-Input → Type 0
@@ -562,9 +564,10 @@ Planned i (Ok m) =
 Planned i (Err e) =
     ◌⊎◌ {1, 1} (Planned-main i (Err e) × Lift {0, 1} (e ≡ InvalidInput → ¬ (Out i))) (Lift {0, 1} (Out i) × Recovered i (Err e))
 
--- What `plan` promises of the motion itself: the main part keeps to the limits and ends on the target, and before it `Keeps` and `Rides` hold.
+-- What `plan` promises of the motion itself: the main part keeps to the limits, to each of them where they differ by direction, and ends on the target, and
+-- before it `Keeps` and `Rides` hold.
 abbrev pub Safe : input-Input → Result parts-Motion input-Error → Type 0
-Safe i (Ok m) = Always i m.main × Keeps (Ok m) × Rides-back i (Ok m)
+Safe i (Ok m) = Always i m.main × Keeps (Ok m) × Rides-back i (Ok m) × Directed i m.main
 Safe i (Err e) = ⊤
 
 -- ---- The jerk
@@ -593,11 +596,11 @@ Jerks m t r =
 abbrev pub Stopped : input-State → input-Limits → Result parts-Motion input-Error → Type 1
 Stopped s l (Ok m) =
     ◌⊎◌ {1, 1} (Lift {0, 1} (m.lead ≡ none) × Stops s l (Ok m.main) × Lift {0, 1} (Halts s l (Ok m.main)))
-      (Stops s l (Err InvalidInput) × Lift {0, 1} ((served (to_bits l.v_max) ≡ true) × Out (halt s l)) × Planned (halt s l) (Ok m)
+      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Planned (halt s l) (Ok m)
        × Lift {0, 1} (Safe (halt s l) (Ok m)))
 Stopped s l (Err e) =
-    ◌⊎◌ {1, 1} (Stops s l (Err e) × Lift {0, 1} (((e ≡ InvalidInput) → ⊥) ⊎ ((¬ (served (to_bits l.v_max) ≡ true)) ⊎ (¬ (Out (halt s l))))))
-      (Stops s l (Err InvalidInput) × Lift {0, 1} ((served (to_bits l.v_max) ≡ true) × Out (halt s l)) × Planned (halt s l) (Err e))
+    ◌⊎◌ {1, 1} (Stops s l (Err e) × Lift {0, 1} (((e ≡ InvalidInput) → ⊥) ⊎ ((¬ Speed-allowed l) ⊎ (¬ (Out (halt s l))))))
+      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Planned (halt s l) (Err e))
 
 -- ---- A plan in every cycle
 

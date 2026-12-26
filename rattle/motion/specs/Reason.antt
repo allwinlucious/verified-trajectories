@@ -8,6 +8,7 @@ from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
     value, extended, frozen, served, Finite, Limit, Within, Zero, Relaxed, Settled, Speeding, Unless-infinite, infinity
 from Rattle.motion.specs.Raise use Planned as Plans
+from Rattle.motion.specs.Sides use Among, Nearly, Stoppable, a-low, blamed, matches, sided, v-low
 from Rattle.motion.specs use Near as Close
 from Rattle.motion.specs.Axes use Near
 from Rattle.motion.specs.Axes use Planned as Plans-axes
@@ -152,8 +153,30 @@ HoldsFor e i JerkLimit = served (to_bits i.limits.j_max) ≡ true
 HoldsFor true i s = HoldsOpen i.control (unlimited i) i s
 HoldsFor false i s = HoldsAt i.control (unlimited i) i s
 
+abbrev pub HoldsEven : input-Input → reason-Rule → Type 0
+HoldsEven i = HoldsFor (extended i) i
+
+-- ---- Where a limit that is read differs by direction. All limits that are read are in [1e-6, 1e9) then, the jerk limit too.
+abbrev pub HoldsSided : input-Control → input-Input → reason-Rule → Type 0
+HoldsSided c i SpeedLimit = Placed c (Limit (to_bits i.limits.v_max) × Limit (v-low i.limits))
+HoldsSided c i AccelerationLimit = Limit (to_bits i.limits.a_max) × Limit (a-low i.limits)
+HoldsSided c i JerkLimit = Limit (to_bits i.limits.j_max)
+HoldsSided c i CurrentPosition = Finite (to_bits i.current.p)
+HoldsSided c i CurrentVelocity = Finite (to_bits i.current.v)
+HoldsSided c i CurrentAcceleration = Finite (to_bits i.current.a)
+HoldsSided c i TargetPosition = Placed c (Finite (to_bits i.target.p))
+HoldsSided c i TargetVelocity = Finite (to_bits i.target.v)
+HoldsSided c i TargetAcceleration = Finite (to_bits i.target.a)
+HoldsSided c i TargetPastSpeed = Placed c (Among (to_bits i.target.v) (v-low i.limits) (to_bits i.limits.v_max))
+HoldsSided c i TargetPastAcceleration = Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max)
+HoldsSided c i CurrentPastSpeed = Placed c (Nearly (to_bits i.current.v) (v-low i.limits) (to_bits i.limits.v_max))
+HoldsSided c i CurrentPastAcceleration = Nearly (to_bits i.current.a) (a-low i.limits) (to_bits i.limits.a_max)
+HoldsSided c i NoStop = Placed c (Stoppable i (to_bits i.current.v) (to_bits i.current.a) false)
+HoldsSided c i TargetUnreachable = Placed c (Stoppable i (to_bits i.target.v) (to_bits i.target.a) true)
+HoldsSided c i _ = ⊤
+
 abbrev pub Holds : input-Input → reason-Rule → Type 0
-Holds i = HoldsFor (extended i) i
+Holds i s = cond (sided i) (HoldsSided i.control i s) (HoldsEven i s)
 
 -- Every rule before this number holds.
 abbrev pub Before : (reason-Rule → Type 0) → ℕ → Type 0
@@ -166,8 +189,8 @@ First H (Some r) = Before H (number r) × (¬ (H r))
 
 -- The value that a rule is about.
 abbrev pub named : input-Input → reason-Rule → Float
-named i SpeedLimit = i.limits.v_max
-named i AccelerationLimit = i.limits.a_max
+named i SpeedLimit = blamed i.limits.v_max i.limits.v_min (sided i)
+named i AccelerationLimit = blamed i.limits.a_max i.limits.a_min (sided i)
 named i JerkLimit = i.limits.j_max
 named i CurrentPosition = i.current.p
 named i CurrentVelocity = i.current.v
@@ -202,8 +225,8 @@ gap a = sub binary64 a.target a.start
 
 -- What each rule asks of one joint.
 abbrev pub Keeps : axes-Axis → reason-Rule → Type 0
-Keeps a SpeedLimit = Limit (to_bits a.limits.v_max)
-Keeps a AccelerationLimit = Limit (to_bits a.limits.a_max)
+Keeps a SpeedLimit = Limit (to_bits a.limits.v_max) × (matches (to_bits a.limits.v_max) (to_bits a.limits.v_min) ≡ true)
+Keeps a AccelerationLimit = Limit (to_bits a.limits.a_max) × (matches (to_bits a.limits.a_max) (to_bits a.limits.a_min) ≡ true)
 Keeps a JerkLimit = Limit (to_bits a.limits.j_max)
 Keeps a CurrentPosition = Finite (to_bits a.start)
 Keeps a TargetPosition = Finite (to_bits a.target)
@@ -211,8 +234,8 @@ Keeps a Distance = Near (to_bits (gap a)) (to_bits a.start) (to_bits a.target)
 Keeps a _ = ⊤
 
 abbrev pub about : axes-Axis → reason-Rule → Float
-about a SpeedLimit = a.limits.v_max
-about a AccelerationLimit = a.limits.a_max
+about a SpeedLimit = blamed a.limits.v_max a.limits.v_min true
+about a AccelerationLimit = blamed a.limits.a_max a.limits.a_min true
 about a JerkLimit = a.limits.j_max
 about a CurrentPosition = a.start
 about a TargetPosition = a.target

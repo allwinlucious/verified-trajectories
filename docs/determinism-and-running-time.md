@@ -119,6 +119,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/axes.rt` | `plan_axes` | loop | 2 | the range, and `length axes - i` | `n` each | exact compares, one `push` |
 | motion | `src/jerk.rt` | `turning` | loop | 1 | `7 - i` | 7, or up to the phase that holds the time | one phase, one compare and one difference on exact numbers |
 | motion | `src/reason.rt` | `broken` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule: compares, for some rules on exact numbers. The search for the speed limit that applies runs once, before the loop |
+| motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |
 | motion | `src/reason.rt` | `broken_axis` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule |
 | motion | `src/reason.rt` | `check_axes` | loop | 1 | `length axes - i` | `n`, or up to the first joint that breaks a rule | one `broken_axis` |
 | motion | `src/raise.rt` | `raised` | loop | 1 | `width`: 1024, halved | 10 | a whole solve of one joint and one exact compare. Only for a start and a target in motion, and only if the solve for 1024 saves a detour |
@@ -228,6 +229,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/line.rt` | `least` | loop | 1 | the joints left | `n` | one exact quotient rounded down, a search of 88 probes |
 | group_motion | `src/line.rt` | `after` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `woven` | loop | 1 | the joints left | `n` | one copy |
+| joint_modes | `src/joints.rt` | `first_sided` | loop | 1 | the joints left | `n` | one test |
 | joint_modes | `src/joints.rt` | `each_alone` | loop | 1 | the joints left | `n` | `plan` for one joint |
 | joint_modes | `src/joints.rt` | `all_fit` | loop | 1 | the joints left | `n` | one test |
 | joint_modes | `src/joints.rt` | `members` | loop | 1 | the joints left | `n` | one copy |

@@ -12,6 +12,7 @@ use motion::extended::extended;
 use motion::input::{Control, Error as Refusal, Input};
 use motion::plan::plan;
 use motion::sample::Trajectory;
+use motion::sides::{sided, speed_low};
 ghost { from native.List use get_elem? as item_at };
 
 use ramps::input::finite;
@@ -122,6 +123,21 @@ pub fn grouped(joint: &Joint) -> bool
         Mode::Independent => false,
         Mode::Off => false,
     }
+}
+
+/// The first joint of the group whose limits differ by direction: such joints do not arrive together.
+#[total]
+pub fn first_sided(joints: &[Joint]) -> Option<usize>
+    ensures { specs.First-sided joints.now result }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) && sided(&joints[i].input) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 // Whether plan_axes takes the joint: from rest to rest in position control, with a jerk limit, and no limit infinite or zero.
@@ -351,9 +367,10 @@ pub fn outruns(input: &Input, both: &D, later: &D) -> bool
         &times(&decode(input.target.a.to_bits()), later),
     );
     let scaled = times(&speed, &constant(1000000000000, 0));
-    let limit = times(&decode(input.limits.v_max.to_bits()), both);
-    let bound = times(&limit, &constant(1000000000001, 0));
-    !(at_most(&scaled, &bound) && at_most(&minus(bound), &scaled))
+    let grown = times(both, &constant(1000000000001, 0));
+    let high = times(&decode(input.limits.v_max.to_bits()), &grown);
+    let low = times(&decode(speed_low(&input.limits)), &grown);
+    !(at_most(&scaled, &high) && at_most(&minus(low), &scaled))
 }
 
 // Whether the joint, which holds its target from the end of `m` on, passes its speed limit by the end of `last`.
@@ -487,6 +504,9 @@ pub fn motions<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
     let count = members(joints).len();
     if count == 0 || (free(pace) && count == 1) {
         return Ok(Plan { cycles: 0, motions: own });
+    }
+    if let Some(i) = first_sided(joints) {
+        return Err(Fault { error: Error::InvalidInput, joint: Some(i) });
     }
     if free(pace) {
         if all_fit(joints, true) {

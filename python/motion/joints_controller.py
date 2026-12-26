@@ -19,9 +19,9 @@ again. What is proved: "What is proved" in spec/many-axes-loop.md.
 import ctypes
 from typing import NamedTuple
 
-from . import (InvalidInput, State, _explained_joint, _explained_start, _function, _items, _Joint, _limits, _Limits, _Move, _NO_JOINT,
+from . import (InvalidInput, State, _explained_joint, _explained_stop, _function, _items, _Joint, _limits, _Limits, _Move, _NO_JOINT,
                _number, _raise, _requests, _Settings, _wrong)
-from .controller import _IDLE, _Locked, _STOPPING, _stop_requests, Output, _Output, _timing
+from .controller import _IDLE, _Locked, _STOPPING, Output, _Output, _timing
 
 __all__ = ["JointController", "JointsOutput"]
 
@@ -148,19 +148,20 @@ class JointController(_Locked):
     def stop(self, limits):
         """The protective stop: from the next `update` on, every joint brakes to rest whatever the input is.
 
-        `limits` has (v_max, a_max, j_max) for each joint, in order, also for those that are off, and has to end. On an error, such as a limit out of
+        `limits` has (v_max, a_max, j_max), or (v_max, a_max, j_max, v_min, a_min), for each joint, in order, also for those that are off, and has to end. On an error, such as a limit out of
         range, the controller is left as it was, and no joint stops."""
         limits = _items("limits", limits)
         request = (_Limits * len(limits))()
         for i, one in enumerate(limits):
             try:
-                v_max, a_max, j_max = one
+                v_max, a_max, j_max, *lower = one
+                v_min, a_min = lower or (None, None)
             except (TypeError, ValueError):
-                error = _wrong(f"joint {i}: limits are (v_max, a_max, j_max), not {one!r}")
+                error = _wrong(f"joint {i}: limits are (v_max, a_max, j_max), or these and (v_min, a_min), not {one!r}")
                 error.joint = i if isinstance(error, InvalidInput) else None
                 raise error from None
             try:
-                request[i] = _limits(v_max, a_max, j_max)
+                request[i] = _limits(v_max, a_max, j_max, v_min, a_min)
             except InvalidInput as wrong:
                 error = InvalidInput(f"joint {i}: {wrong}")
                 error.joint = i
@@ -171,7 +172,7 @@ class JointController(_Locked):
             except InvalidInput as error:
                 if error.joint is not None:
                     i = error.joint
-                    raise _explained_start(error, *_stop_requests(self._places[i].now.joint.current, request[i])) from None
+                    raise _explained_stop(error, self._places[i].now.joint.current, request[i]) from None
                 if self._raw.mode != _IDLE:
                     raise
                 raise InvalidInput("motion_joints_controller_stop: no state was commanded yet, so there is nothing to stop. "

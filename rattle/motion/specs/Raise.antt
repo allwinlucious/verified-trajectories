@@ -9,6 +9,7 @@ from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
     value, Within, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact, Holds-target, Wellformed, Timely, KeepsFor, Planned as Direct, Unless-infinite, infinity, extended, frozen,
     a-limit, v-limit, j-limit, a-start, v-start, length-of, over
+from Rattle.motion.specs.Sides use Sided, Within-sides, a-room, sided, v-room
 from Rattle.position_jerk_general.specs use Turns
 from Rattle.motion.types use
     input-Control, Position, Velocity, input-Input, input-Error, TrajectoryDuration, sample-Trajectory
@@ -47,7 +48,8 @@ lifted k i = record {
   control = i.control;
   current = i.current;
   target = i.target;
-  limits = record { v_max = lift-speed i.control k i.limits.v_max; a_max = lift k i.limits.a_max; j_max = lift k i.limits.j_max };
+  limits = record { v_max = lift-speed i.control k i.limits.v_max; a_max = lift k i.limits.a_max; j_max = lift k i.limits.j_max;
+                    v_min = i.limits.v_min; a_min = i.limits.a_min };
 }
 
 -- ---- When a raise counts.
@@ -131,17 +133,22 @@ Raised i (Ok tr) =
           × Contained (lifted k i)))
 Raised i (Err e) = Lift ⊥
 
+abbrev pub Planned-even : input-Input → Result sample-Trajectory input-Error → Type 1
+Planned-even i r = ◌⊎◌ {1, 1} (Kept i r) (Raised i r)
+
+-- Where a limit differs by direction there is one solve and no raise.
 abbrev pub Planned : input-Input → Result sample-Trajectory input-Error → Type 1
-Planned i r = ◌⊎◌ {1, 1} (Kept i r) (Raised i r)
+Planned i r = cond (sided i) (Sided i r) (Planned-even i r)
 
 -- ---- What the motion keeps to.
 
--- `Always` of Lib.antt with room on the jerk as well: 10⁻¹² of it.
+-- `Always` of Lib.antt with room on the jerk as well: 10⁻¹² of it. Where a limit differs by direction, this is stated for the larger of the
+-- two, and `Within-sides` says it for each.
 abbrev pub Always : input-Input → sample-Trajectory → Type 0
 Always i tr =
     Scale tr
-    × Accelerates tr (over 2 (10 ^ 12) (a-limit i))
-    × (i.control ≡ Position → Speeds tr (over 2 (10 ^ 12) (v-limit i)))
+    × Accelerates tr (a-room i)
+    × (i.control ≡ Position → Speeds tr (v-room i))
     × (eqb (to_bits i.limits.j_max) infinity ≡ false → Jerks tr (over 1 (10 ^ 12) (j-limit i)))
     × Holds-exact i tr × Holds-target i tr × Wellformed tr × Timely tr
 
@@ -165,6 +172,9 @@ Kept-to i tr =
     ⊎ ((k : ℕ) × (1 ≤ k) × (k ≤ CAP) × KeepsFor (extended i) (lifted k i) tr × Hair i tr)
 
 -- With a raise the closer bound always holds, and without one from a start within the limits, none of which is zero.
+abbrev pub Safe-even : input-Input → sample-Trajectory → Type 0
+Safe-even i tr = Kept-to i tr × Target-held i tr × (frozen i ≡ false → Contained i → Hair i tr)
+
 abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 0
-Safe i (Ok tr) = Always i tr × Kept-to i tr × Target-held i tr × (frozen i ≡ false → Contained i → Hair i tr)
+Safe i (Ok tr) = Always i tr × cond (sided i) (Within-sides i tr) (Safe-even i tr)
 Safe i (Err e) = ⊤

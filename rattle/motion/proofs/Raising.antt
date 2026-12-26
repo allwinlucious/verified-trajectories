@@ -11,15 +11,16 @@ from Rattle.motion.specs use
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos
 from Rattle.motion.specs.Lemmas.Kinds use same-extended, same-frozen
-from Rattle.motion.specs.Lemmas.Raise use Hairs, Like, hairs-any, like-of, loose, pulls, runs, still-limited
-from Rattle.motion.specs.Raise use Contained, Final, Hair, Planned, Safe, lift, lift-speed, lifted, limit-word, up-to
+from Rattle.motion.specs.Lemmas.Raise use Hairs, Like, a-even, v-even, hairs-any, like-of, loose, pulls, runs, still-limited
+from Rattle.motion.specs.Sides use Sided, Within-sides, sided
+from Rattle.motion.specs.Raise use Contained, Final, Hair, Planned as Any, Planned-even as Planned, Safe, Safe-even, lift, lift-speed, lifted, limit-word, up-to
 from Rattle.motion.specs.Replan use aims, aims-at
-from Rattle.motion.crate.proofs.Held use answer-aims
+from Rattle.motion.crate.proofs.Held use answer-aims, sided-aims
 from Rattle.motion.crate.proofs.Kept use Near-limits, opened, within-size
 from Rattle.motion.crate.proofs.Open use opened-tells, read-of, usual-tells
 from Rattle.motion.crate.proofs.Served use asked, kinds, limit-ends, limit-usual, word-is
 from Rattle.motion.specs.Lemmas.Words use zero-of
-from Rattle.motion.specs.Reason use Holds, HoldsAt, HoldsFor, Placed, Jerking, unlimited
+from Rattle.motion.specs.Reason use HoldsEven as Holds, HoldsAt, HoldsFor, Placed, Jerking, unlimited
 from Rattle.motion.types use
     input-Control, input-Error, InvalidInput, NoMotion, Unbounded, LimitRange, TrajectoryDuration, input-Input, Position, Velocity, sample-Trajectory, reason-Rule,
     AccelerationLimit, JerkLimit, SpeedLimit, TargetPastSpeed, TargetVelocity
@@ -55,10 +56,16 @@ plan-tells i (Ok tr) fit (inr h) =
      (λ no'. absurd (saves-valid slow tr h.1.2.4 ((tells i slow fit h.1.1).1 no'))))
 plan-tells i (Err e) fit (inr h) = absurd h.lower
 
+even-aims : (i : input-Input) (tr : sample-Trajectory) → Planned i (Ok tr) → aims i tr ≡ true
+even-aims i tr (inl kept) = answer-aims i tr kept.0
+even-aims i tr (inr h) = answer-aims (lifted h.1.2.0 i) tr h.1.2.3
+
 -- A motion that `plan` answers with aims at the target of its input.
-pub plan-aims : (i : input-Input) (tr : sample-Trajectory) → Planned i (Ok tr) → aims i tr ≡ true
-plan-aims i tr (inl kept) = answer-aims i tr kept.0
-plan-aims i tr (inr h) = answer-aims (lifted h.1.2.0 i) tr h.1.2.3
+pub plan-aims : (i : input-Input) (tr : sample-Trajectory) → Any i (Ok tr) → aims i tr ≡ true
+plan-aims i tr h = elim (which (sided i)) [
+    | inl yes' ↦ sided-aims i.control i tr (subst (λ b. cond b (Sided i (Ok tr)) (Planned i (Ok tr))) yes' h)
+    | inr no' ↦ even-aims i tr (subst (λ b. cond b (Sided i (Ok tr)) (Planned i (Ok tr))) no' h)
+  ]
 
 wider-jerks : (tr : sample-Trajectory) (J J' : ℚ) → J ≼ J' → Jerks tr J → Jerks tr J'
 wider-jerks tr J J' le h s t s0 st under =
@@ -186,12 +193,15 @@ held-word Position i tr h = grind_qf only (h)
 held-word Velocity i tr h = grind_qf only (h)
 
 -- Without a raise the promise is that of one solve, whose bound on the jerk has no room at all.
-pub plain-safe : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Direct i r → Kept-direct i r → Safe i r
-plain-safe i (Err e) fit planned h = tt
-plain-safe i (Ok tr) fit planned h =
+pub even-safe : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Rattle.motion.specs.Raise.Always i tr → Safe-even i tr → Safe i (Ok tr)
+even-safe i tr even a s = (a, subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) (sym even) s)
+
+pub plain-safe : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Fit i → Direct i r → Kept-direct i r → Safe i r
+plain-safe i (Err e) even fit planned h = tt
+plain-safe i (Ok tr) even fit planned h =
     let r = ruled i (Ok tr) fit planned (λ is. ok-not tr InvalidInput is) in
     let A0 = served-low _ (small _ fit.7) r.0 in
-    (loose i tr h.0, inl h.1, (held-word i.control i tr (answer-aims i tr planned), aim r (which (frozen i))),
+    even-safe i tr even (loose i tr even h.0) (inl h.1, (held-word i.control i tr (answer-aims i tr planned), aim r (which (frozen i))),
      (λ some start.
         let c = near-any i tr fit some start planned h in
         (wider-accelerates tr _ _ c.0 (lin A0 (reify atom) unfold follows in tt),
@@ -224,13 +234,13 @@ fits-lifted k i fit = (fit.0, fit.1, fit.2, fit.3, fit.4, fit.5, speed i.control
     speed Velocity = fit.6
 
 -- What is kept under limits raised by k is kept within a hair of those given.
-pub raised-safe : (i : input-Input) (k : ℕ) (tr : sample-Trajectory) → Fit i → Ruled i → frozen i ≡ false → 1 ≤ k → k ≤ 1024
+pub raised-safe : (i : input-Input) (k : ℕ) (tr : sample-Trajectory) → sided i ≡ false → Fit i → Ruled i → frozen i ≡ false → 1 ≤ k → k ≤ 1024
     → Direct (lifted k i) (Ok tr) → Kept-direct (lifted k i) (Ok tr) → Contained (lifted k i) → Safe i (Ok tr)
-raised-safe i k tr fit rules some one' most planned h start =
+raised-safe i k tr even fit rules some one' most planned h start =
     let a = h.0 in
-    ((a.0,
-      wider-accelerates tr _ _ hair.0 (lin A0 (reify atom) unfold follows in tt),
-      (λ at. wider-speeds tr _ _ a.0 (hair.1 at) (lin (V0 at) (reify atom) unfold follows in tt)),
+    even-safe i tr even (a.0,
+      subst (Accelerates tr) (a-even i even) (wider-accelerates tr _ _ hair.0 (lin A0 (reify atom) unfold follows in tt)),
+      (λ at. subst (Speeds tr) (v-even i even) (wider-speeds tr _ _ a.0 (hair.1 at) (lin (V0 at) (reify atom) unfold follows in tt))),
       (λ some.
          wider-jerks tr (j-limit i') _ (lin (hj.1 & J0) (reify atom) unfold follows in tt)
            (a.3 (still-limited k i.limits.j_max ∙ some))),
@@ -238,8 +248,8 @@ raised-safe i k tr fit rules some one' most planned h start =
       (λ t out at start done.
         let e = a.5 t out at start done in
         (e.0, λ none'. let f = e.1 none' in (f.0, λ rest. placed i.control (value (to_bits out.p)) (f.1 rest)))),
-      a.6, a.7),
-     inr (k, one', most, subst (λ b. KeepsFor b i' tr) (same-extended k i) h.1, hair),
+      a.6, a.7)
+     (inr (k, one', most, subst (λ b. KeepsFor b i' tr) (same-extended k i) h.1, hair),
      (held-word i.control i tr (answer-aims i' tr planned), subst (λ b. i.control ≡ Position → Size (v-target i) (cond b (over 2 (10 ^ 12) (v-limit i)) (v-limit i))) (sym some) (rules.3 some)), (λ _ _. hair))
   where
     moved : (c : input-Control) (τ q : ℚ) → Moved-on c (lifted k i) tr τ q → Moved-on c i tr τ q

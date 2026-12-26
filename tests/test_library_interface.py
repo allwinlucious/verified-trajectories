@@ -241,7 +241,7 @@ class CInterface(unittest.TestCase):
         rng = random.Random(501)
         lib, slowest = self.library.lib, 0.0
         for _ in range(20000):
-            request = motion._Input.from_buffer_copy(rng.randbytes(80))
+            request = motion._Input.from_buffer_copy(rng.randbytes(ctypes.sizeof(motion._Input)))
             if rng.random() < .9:
                 request.control = rng.randrange(2)
             raw = motion._Trajectory.from_buffer_copy(rng.randbytes(168))
@@ -784,8 +784,46 @@ class Wrapper(unittest.TestCase):
         for state in ([1, 0, 0], motion.State(1, 0, 0), iter((1, 0, 0)), (Decimal(1), False, 0.0)):
             self.assertEqual(self.plan(target=state).duration, self.plan().duration)
 
+    def test_limits_for_each_direction(self):
+        even = self.plan()
+        for same in (dict(v_min=-1), dict(a_min=-1), dict(v_min=-1.0, a_min=-1.0), dict(v_min=None)):
+            self.assertEqual(bytes(self.plan(**same)._raw), bytes(even._raw))
+        sided = self.plan(a_min=-0.5)
+        self.assertGreater(sided.duration, even.duration)
+        goal = {name: value for name, value in self.ok.items() if name != "current"}
+        kept = [motion.replan(sided, k, 0.01, sided.sample(k * 0.01), **goal, a_min=-0.5) is sided for k in range(1, 100)]
+        self.assertIn(True, kept)                                 # not always: a rounding error can make a new plan shorter
+        self.assertIsNot(motion.replan(sided, 1, 0.01, sided.sample(0.01), **goal), sided)
+        for changes, why in ((dict(v_min=0), "v_min is a negative number"), (dict(a_min=0), "a_min is a negative number"), (dict(v_min="x"), "v_min is"),
+                             (dict(v_min=0.5), r"v_min not in \(-1e9, -1e-6\]: 0\.5$"), (dict(a_min=-1e10), "a_min not in"), (dict(a_min=-0.5, j_max=INF), "jerk limit"),
+                             (dict(a_min=-0.5, current=(0, 0, -0.6)), "current acceleration is past"), (dict(v_min=-0.5, target=(1, -0.6, 0)), "target velocity is past")):
+            with self.subTest(changes), self.assertRaisesRegex(motion.InvalidInput, why):
+                self.plan(**changes)
+        self.assertEqual(motion.check(**self.ok, a_min=2).value, 2)
+        one, other = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1, a_min=-0.5), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+        with self.assertRaisesRegex(motion.InvalidInput, "^joint 1: .*differ by direction") as caught:
+            motion.plan_joints([other, one])
+        self.assertEqual(caught.exception.joint, 1)
+        controller = motion.Controller(0.01)
+        with self.assertRaisesRegex(motion.InvalidInput, "minimum duration or whole cycles"):
+            controller.update(**self.ok, a_min=-0.5, whole_cycles=True)
+        state = controller.update(**self.ok, a_min=-0.5).state
+        controller.stop(1, 1, 1, a_min=-0.5)
+        while not controller.update(state, None, None, None).finished:
+            pass
+        self.assertEqual(motion.stop((0, 0.5, 0), 1, 1, 1, v_min=-1, a_min=-0.5).sample(100)[1:], (0, 0))
+        with self.assertRaisesRegex(motion.InvalidInput, "no state was commanded yet"):
+            motion.Controller(0.01).stop(1, 1, 1, a_min=-0.5)
+        with self.assertRaisesRegex(motion.InvalidInput, "no state was commanded yet"):
+            motion.JointController(0.01).stop([(1, 1, 1, None, -0.5)])
+        with self.assertRaisesRegex(motion.InvalidInput, "current acceleration is past"):
+            motion.stop((0, 0, -0.6), 1, 1, 1, a_min=-0.5)
+        for zero in (0, 0.0, -0.0):
+            still = dict(current=(0, 0, 0), target=(0, 0, 0), v_max=0, a_max=1, j_max=1)
+            self.assertEqual(bytes(motion.plan(**still, v_min=zero)._raw), bytes(motion.plan(**still)._raw))
+
     def test_errors_say_what_is_wrong(self):
-        with self.assertRaisesRegex(motion.InvalidInput, r"^the speed limit v_max is not in .*: -1\.0$"):
+        with self.assertRaisesRegex(motion.InvalidInput, r"^v_max is not in .*: -1\.0$"):
             self.plan(v_max=-1)
         for error, why, changes in ((motion.NoMotion, "a limit is zero", dict(v_max=0)), (motion.Unbounded, "no shortest", dict(v_max=INF, a_max=INF, j_max=INF)),
                                     (motion.LimitRange, "1e9", dict(target=(1e15, 0, 0), v_max=INF, a_max=9e8, j_max=9e8))):

@@ -11,6 +11,7 @@ use ramps::fixed::{at_most, blank, set_decode};
 use ramps::input::{finite, limit};
 
 ghost { from Rattle.motion.specs.Stop use Carried, Counted, Halts, Inside, Ordinary, Stops };
+ghost { from Rattle.motion.specs.Sides use even as even_as };
 ghost { from Rattle.ramps.specs use counted as at_least };
 
 const INFINITY: u64 = 9218868437227405312;
@@ -31,7 +32,7 @@ fn braking(state: &State, limits: &Limits, q: &Profile) -> Trajectory
 #[total]
 pub fn signed_zero<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    ensures before { specs.StopsBefore state.now limits.now result }
+    ensures before { even_as limits.now ≡ true → specs.StopsBefore state.now limits.now result }
 {
     if limit(limits.v_max.to_bits()) && finite(state.p.to_bits()) {
         if let Ok(q) = signed(state.v, state.a, limits.v_max, limits.a_max, limits.j_max) {
@@ -45,7 +46,7 @@ pub fn signed_zero<level l>(state: &State, limits: &Limits) -> Result<Trajectory
 #[total]
 pub fn ramp<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    ensures open { specs.StopsOpen state.now limits.now result }
+    ensures open { even_as limits.now ≡ true → specs.StopsOpen state.now limits.now result }
 {
     let p0 = state.p.to_bits();
     let v0 = state.v.to_bits();
@@ -94,7 +95,7 @@ pub fn undercounted<level l>(state: &State, limits: &Limits, tried: &mut u64, wo
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
     ensures steps { tried.new ≤ tried.old + 837 }
-    ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
+    ensures none { even_as limits.now ≡ true → Inside state.now limits.now → tried.new ≡ tried.old }
     ensures counted { Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old }
     ensures single { Ordinary limits.now → tried.new ≤ tried.old + 279 }
     ensures work { Ordinary limits.now → work.new ≤ work.old + 3186081 }
@@ -114,7 +115,7 @@ pub fn undercounted<level l>(state: &State, limits: &Limits, tried: &mut u64, wo
 #[test]
 fn gives_other_bits() {
     let state = State { p: 0.0, v: 1.0, a: 0.0 };
-    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0 };
+    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 };
     assert!(matches!(stop(&state, &limits), Ok(t) if t.w1 == 0));
     assert!(matches!(signed_zero(&state, &limits), Ok(t) if t.w1 == 9223372036854775808));
 }
@@ -122,7 +123,7 @@ fn gives_other_bits() {
 #[test]
 fn takes_the_other_row() {
     let state = State { p: 0.0, v: 6.0, a: 0.0 };
-    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0 };
+    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 };
     assert!(matches!(stop(&state, &limits), Ok(t) if t.row == 6));
     assert!(matches!(ramp(&state, &limits), Ok(t) if t.row == 1));
 }
@@ -131,7 +132,7 @@ fn takes_the_other_row() {
 fn steps(v: f64, a: f64, v_max: f64, a_max: f64, j_max: f64) -> u64 {
     let mut tried = 0;
     let mut work = 0;
-    let _ = stop_counted(&State { p: 0.0, v, a }, &Limits { v_max, a_max, j_max }, &mut tried, &mut work);
+    let _ = stop_counted(&State { p: 0.0, v, a }, &Limits { v_max, a_max, j_max, v_min: 0.0, a_min: 0.0 }, &mut tried, &mut work);
     work
 }
 
@@ -160,7 +161,7 @@ fn counts_the_checks_of_the_limits() {
 
 fn probes(v: f64, a: f64) -> u64 {
     let state = State { p: 0.0, v, a };
-    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0 };
+    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 };
     let mut tried = 0;
     assert!(stop_counted(&state, &limits, &mut tried, &mut 0).is_ok());
     let mut lost = 0;

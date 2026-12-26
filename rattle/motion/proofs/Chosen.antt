@@ -2,18 +2,21 @@
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], length, eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌⊎◌
 from RattleFloats.Ieee use Float
-from Rattle.motion.specs.Raise use Planned as Plans
+from Rattle.motion.specs.Raise use Planned as Plans, Planned-even
 from Rattle.motion.specs.Axes use Held-axis
 from Rattle.motion.specs.Axes use Planned as Plans-axes
 from Rattle.motion.specs.Reason use
-    Agreed, Agrees, Before, Checked, Checks, First, Holds, HoldsAt, Keeps, number, unlimited
+    Agreed, Agrees, Before, Checked, Checks, First, Holds, HoldsAt, HoldsEven, HoldsSided, Keeps, number, unlimited
 from Rattle.motion.types use
     axes-Axis, input-Error, input-Input, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, reason-Reason,
     reason-Rule, Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity,
     CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed,
     TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
 from Rattle.motion.crate.proofs.Plain use Fit
-from Rattle.motion.crate.proofs.Refusals use long-not, ok-not, refused-iff
+from Rattle.motion.crate.proofs.Refusals use Tells, long-not, ok-not, refused-iff
+from Rattle.motion.crate.proofs.SideRules use sided-tells
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Sides use Sided, sided
 from Rattle.motion.crate.proofs.Raising use plan-tells
 from Rattle.motion.crate.proofs.RefusalsAxes use Accepts, All-held, Fine, Says-axes, found-breaks, says-axes
 from Prim.Native.Nat use suc, zero
@@ -109,12 +112,22 @@ some-not x e = subst (λ o. elim o [ Some _ ↦ ⊤ | None ↦ ⊥ ]) e tt
 broken-of : (i : input-Input) (r : reason-Reason) → Checked i (Some r) → ¬ ((s : reason-Rule) → Holds i s)
 broken-of i r h all = h.0.1 (all r.rule)
 
+any-tells : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Plans i r → Tells (Holds i) r
+any-tells i r fit h = elim (which (sided i)) [
+    | inl yes' ↦
+      subst (λ b. Tells (λ s. cond b (HoldsSided i.control i s) (HoldsEven i s)) r) (sym yes')
+        (sided-tells i.control i r fit (subst (λ b. cond b (Sided i r) (Planned-even i r)) yes' h))
+    | inr no' ↦
+      subst (λ b. Tells (λ s. cond b (HoldsSided i.control i s) (HoldsEven i s)) r) (sym no')
+        (plan-tells i r fit (subst (λ b. cond b (Sided i r) (Planned-even i r)) no' h))
+  ]
+
 pub agrees-of : (i : input-Input) (o : Option reason-Reason) → Fit i → Checked i o → Agrees i o
 agrees-of i None fit h = λ a planned.
-    let iff = plan-tells i a fit planned in
+    let iff = any-tells i a fit planned in
     (λ e. absurd (iff.0 e h), λ some'. absurd (some' refl))
 agrees-of i (Some r) fit h = λ a planned.
-    let iff = plan-tells i a fit planned in
+    let iff = any-tells i a fit planned in
     (λ _. some-not r, λ _. iff.1 (broken-of i r h))
 
 -- ---- Several joints.

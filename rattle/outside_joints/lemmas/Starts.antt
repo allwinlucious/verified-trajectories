@@ -3,16 +3,22 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 use Rattle.joint_modes.specs as J
 use Rattle.joint_modes.specs.Lemmas.Slower as Before
-from Rattle.joint_modes.types use joints-Joint
-from Rattle.motion.specs use Size, a-target, moment, v-limit, v-target, value
-from Rattle.motion.types use input-Input
+from Rattle.joint_modes.specs.Clock use StateAt
+from Rattle.joint_modes.types use clock-Clock, joints-Joint, motion-Motion as Main, Own, Shared
+from Rattle.motion.specs.Lemmas.Rounding use float-in
+from Rattle.motion.specs use a-target, moment, v-limit, v-target, value
+from Rattle.motion.specs.Sides use Inside, v-low
+from Rattle.motion.types use input-Input, input-State, sample-Trajectory
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead
-from Rattle.outside_joints.specs use Leaves, Past, later, offset, spent
+from Rattle.outside_joints.specs use Covers, Leaves, Past, StateOn, Ways-of, WaysOn, later, offset, spent
+from Rattle.outside_joints.specs.Clock use Instant, Seen
+from Rattle.outside_joints.specs.Lemmas.Instants use instant-one
 from Rattle.outside_joints.types use motion-Motion
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
-from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Ok, cond, eqb, false, true, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.Rat use total
 from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -61,7 +67,40 @@ slow x m g last h fit keeps position w lp stays t t0 inside =
     let is : M * j - J.span m.main * l ≡ later m g last h = ring (reify atom) (unfold alike in tt) in
     let not : J.zero i.target.a ≡ false → ¬ (Before.Passes i m.main l M) =
         λ some bad.
-          let there = subst (λ q. (𝟘 ≤ q) × (¬ (Size ((v-target i * (j * l) + a-target i * q) * (1000000000000 // (2 ^ 0)))
-                (v-limit i * (j * l) * (1000000000001 // (2 ^ 0)))))) is bad in
+          let there = subst (λ q. (𝟘 ≤ q) × (¬ (Inside ((v-target i * (j * l) + a-target i * q) * (1000000000000 // (2 ^ 0)))
+                (value (v-low i.limits) * ((j * l) * (1000000000001 // (2 ^ 0)))) (v-limit i * ((j * l) * (1000000000001 // (2 ^ 0))))))) is bad in
           stays (w, some, there) in
     Before.slow i m.main l M fit keeps position lp not (spent g m.lead + t) t0 (lin inside (reify atom) (unfold follows in tt))
+
+-- ---- Each direction by itself
+
+-- What a sample reads is within every pair of bounds that the motion keeps to.
+own-ways : (tr : sample-Trajectory) (t : ℚ) (s : input-State) → 𝟘 ≤ t → StateAt (Own tr) t (Ok s) → Ways-of (Own tr) t s
+own-ways tr t s t0 (scale, given, _) =
+    ((λ l h l0 h0 rates.
+        let b = rates.0 t t0 in
+        float-in s.a given.2 (1 // (2 ^ 0)) _ l h given.8 given.5 (λ back. lin back (reify atom) (unfold follows in tt)) l0 h0
+          (lin b.0 (reify atom) (unfold follows in tt), lin b.1 (reify atom) (unfold follows in tt))),
+     λ l h l0 h0 speeds still. float-in s.v given.1 (value tr.j) _ l h given.7 given.4 scale l0 h0 (speeds.0 t t0 still))
+
+ways-on : (m : motion-Motion) (t : ℚ) (s : input-State) → 𝟘 < t → StateOn m t (Ok s) → WaysOn m t s
+ways-on m t s t0 on covers = at m.main refl
+  where
+    at : (x : Main) → m.main ≡ x → Ways-of x (spent t m.lead) s
+    at (Shared x) is = tt
+    at (Own tr) is = elim on [
+        | inl (none, h) ↦
+          subst (λ τ. Ways-of (Own tr) τ s) (sym (spent-none t m.lead none)) (own-ways tr t s (total _ _ t0) (subst (λ x. StateAt x t (Ok s)) is h))
+        | inr (some, inl (reached, h)) ↦
+          subst (λ τ. Ways-of (Own tr) τ s) (sym (spent-some t m.lead some))
+            (own-ways tr (t - O.begins m.lead) s (lin reached (reify atom) (unfold follows in tt)) (subst (λ x. StateAt x (t - O.begins m.lead) (Ok s)) is h))
+        | inr (some, inr (before, _)) ↦
+          let past : (m.lead.kind ≡ 0) ⊎ O.Reached m.lead t = subst (λ x. Covers x m.lead t) is covers in
+          elim past [ | inl none ↦ absurd (some none) | inr reached ↦ absurd (before reached) ]
+      ]
+
+pub seen-ways : (whole : Bool) (m : motion-Motion) (c : clock-Clock) (δ : Float) (t : ℚ) (s : input-State) → 𝟘 < t → Instant whole m c δ t
+    → Seen whole m c δ (Ok s) → WaysOn m t s
+seen-ways whole m c δ t s t0 at (u, at', on) =
+    subst (λ u. WaysOn m u s) (instant-one whole m c δ u t at' at)
+      (ways-on m u s (subst (λ x. 𝟘 < x) (instant-one whole m c δ t u at at') t0) on)

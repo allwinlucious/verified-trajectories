@@ -346,7 +346,8 @@ steps of its tests come on top, and its own contract states no number.
 
 **The steps of the same calls, proved:** `fastest_counted` takes at most 4,241,982, and 1,395,792 to an acceleration of 0. `fastest_directional_counted` takes at most
 4,527,183, and to an acceleration of 0 one solve: at most 342 words and 1,490,859 steps. As for the other solvers these are upper limits on the number that the
-program reports. The library does not call `fastest_directional` yet, so no limit of a stop or a cycle says anything about limits per direction.
+program reports. In the library `plan` and the stop call them where the acceleration limits differ by direction. The steps of such a stop are not bounded by a clause: those bounds are stated for limits that are the same
+in both directions (`Ordinary`). A cycle that follows its motion has the same limits as ever, since its trajectory is one of the rows 1 and 3.
 
 What this does and does not say. The number that one search returns is tied to the probe rule by `count`. Since the clause `tries`, under those other limits an answer that needed a
 search comes with a counter that grew by 2 or more, so a body that adds nothing is refused ([`uncounted`](../tests/attacks/stop/src/other.rt)).

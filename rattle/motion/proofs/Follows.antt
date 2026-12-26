@@ -1,4 +1,4 @@
--- position_jerk_general proves its motion as a list of phases over the reals, each a jerk and a
+-- position_jerk_general and position_jerk_directional prove their motions as a list of phases over the reals, each a jerk and a
 -- duration (specs.Motion.Follows). Motion walks the same phases in the scaled time j t. Here:
 -- what Follows says of them holds of motion's walk.
 from RattleGenerated.Prelude use Bool, Lift, List, ℕ, ⊤, [], ◌∷◌, ◌≡◌, ◌⊎◌
@@ -6,7 +6,8 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.motion.specs use Size, Phase, State3, advance, sign, enter, full
 from Rattle.motion.crate.proofs.Path use Along, Lengths, Jerky, run, cancel, stills, idle, idle-run, idle-lengths, idle-jerky
 from Rattle.motion.crate.proofs.Reals use radd, rsub, rmul, rneg, down-to
-from Rattle.position_jerk_general.specs.Motion use Follows, Held, speed, distance
+from Rattle.position_jerk_general.specs.Motion use Follows, speed, distance
+use Rattle.position_jerk_directional.specs.Motion as In
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat, neg, 𝟘, ½, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
@@ -31,6 +32,15 @@ Match J I [] (r ∷ rs) = Lift ⊥
 Match J I (p ∷ ps) (r ∷ rs) =
     (r.0 ≡ rat (sign p.3 ⊠ J)) × (r.1 ≡ rat (p.0 ⊠ I)) × (p.1 ≡ std.Bool.false) × Size (sign p.3) (1 // 1)
     × Match J I ps rs
+
+-- The acceleration in [n, p] and the speed, in motion's scale, in [l, h].
+abbrev pub Boxed : ℚ → ℚ → ℚ → ℚ → State3 → Type 0
+Boxed n p l h s = ((n ≼ s.0) × (s.0 ≼ p)) × ((l ≼ s.1) × (s.1 ≼ h))
+
+abbrev pub Result-in : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → List Phase → State3 → (ℝ → ℝ → ℝ → Type 1) → Type 1
+Result-in J p0 n p l h I ps s End =
+    Lengths ps × Jerky ps × Along (Boxed n p (J ⊠ l) (J ⊠ h)) ps s
+    × ((x : ℚ) × (u : ℚ) × (a : ℚ) × (run ps s ≡ state-of J p0 x u a) × End (rat x) (rat u) (rat a))
 
 abbrev pub Bounded : ℚ → ℚ → State3 → Type 0
 Bounded A W s = Size s.0 A × Size s.1 W
@@ -68,7 +78,7 @@ step-is J I p0 k x u a l one =
     λ n. (a' n, w' n, q' n)
 
 -- The reals' acceleration, speed and distance after a duration, as rationals.
-after-is : (k t x u a : ℚ)
+pub after-is : (k t x u a : ℚ)
     → (◌≡◌ {A = ℝ} (rat a + rat k * rat t) (rat (a ⊞ k ⊠ t)))
       × (◌≡◌ {A = ℝ} (speed (rat u) (rat a) (rat k) (rat t)) (rat (u ⊞ a ⊠ t ⊞ (1 // 2) ⊠ k ⊠ t ⊠ t)))
       × (◌≡◌ {A = ℝ} (rat x + distance (rat u) (rat a) (rat k) (rat t))
@@ -82,58 +92,58 @@ after-is k t x u a =
                       (rmul (rmul (rmul (same (1 // 2)) (same a)) (same t)) (same t)))
                 (rmul (rmul (rmul (rmul (same (1 // 6)) (same k)) (same t)) (same t)) (same t))))
 
-pub follow : (J I p0 A V : ℚ) → Q0 ≺ I → J ⊠ I ≡ 1 // 1
+pub follow-in : (J I p0 n p lo hi : ℚ) → Q0 ≺ I → J ⊠ I ≡ 1 // 1
     → (ps : List Phase) (rs : List (ℝ × ℝ)) → Match J I ps rs
-    → (x u a : ℚ) → Bounded A (J ⊠ V) (state-of J p0 x u a) → (End : ℝ → ℝ → ℝ → Type 1)
-    → Follows (rat V) (rat A) rs (rat x) (rat u) (rat a) End
-    → Result J p0 A V I ps (state-of J p0 x u a) End
-follow J I p0 A V ipos one ps [] m x u a bound End end =
-    let n = m.lower.0 in
+    → (x u a : ℚ) → Boxed n p (J ⊠ lo) (J ⊠ hi) (state-of J p0 x u a) → (End : ℝ → ℝ → ℝ → Type 1)
+    → In.Follows (rat lo) (rat hi) (rat n) (rat p) rs (rat x) (rat u) (rat a) End
+    → Result-in J p0 n p lo hi I ps (state-of J p0 x u a) End
+follow-in J I p0 n p lo hi ipos one ps [] m x u a bound End end =
+    let c = m.lower.0 in
     let s0 = state-of J p0 x u a in
-    subst (λ qs. Result J p0 A V I qs s0 End) (sym m.lower.1)
-        (idle-lengths n, idle-jerky n, idle (Bounded A (J ⊠ V)) n s0 bound, (x, u, a, idle-run n s0, end))
-follow J I p0 A V ipos one [] (r ∷ rs) bad x u a _ End _ = absurd bad.lower
-follow J I p0 A V ipos one (p ∷ ps) (r ∷ rs) m x u a bound End f =
-    let k = sign p.3 in
-    let t = p.0 ⊠ I in
+    subst (λ qs. Result-in J p0 n p lo hi I qs s0 End) (sym m.lower.1)
+        (idle-lengths c, idle-jerky c, idle (Boxed n p (J ⊠ lo) (J ⊠ hi)) c s0 bound, (x, u, a, idle-run c s0, end))
+follow-in J I p0 n p lo hi ipos one [] (r ∷ rs) bad x u a _ End _ = absurd bad.lower
+follow-in J I p0 n p lo hi ipos one (q ∷ ps) (r ∷ rs) m x u a bound End f =
+    let k = sign q.3 in
+    let t = q.0 ⊠ I in
     let kr : r.0 ≡ rat (k ⊠ J) = m.0 in
     let tr : r.1 ≡ rat t = m.1 in
-    let held : Held (rat V) (rat A) (rat u) (rat a) (rat (k ⊠ J)) (rat t) =
-        subst (λ y. Held (rat V) (rat A) (rat u) (rat a) y (rat t)) kr
-            (subst (λ y. Held (rat V) (rat A) (rat u) (rat a) r.0 y) tr f.0) in
+    let held : In.Held (rat lo) (rat hi) (rat n) (rat p) (rat u) (rat a) (rat (k ⊠ J)) (rat t) =
+        subst (λ y. In.Held (rat lo) (rat hi) (rat n) (rat p) (rat u) (rat a) y (rat t)) kr
+            (subst (λ y. In.Held (rat lo) (rat hi) (rat n) (rat p) (rat u) (rat a) r.0 y) tr f.0) in
     let t0 : Q0 ≼ t = down-to (same Q0) (same t) held.0 in
     let i0 : Q0 ≼ I = total I Q0 ipos in
     -- the length is not negative
-    let len : Q0 ≼ p.0 = cancel Q0 p.0 I ipos (lin t0 (reify atom) unfold follows in tt) in
-    let at : (l : ℚ) → Q0 ≼ l → l ≼ p.0 → Bounded A (J ⊠ V) (advance k l (state-of J p0 x u a)) =
+    let len : Q0 ≼ q.0 = cancel Q0 q.0 I ipos (lin t0 (reify atom) unfold follows in tt) in
+    let at : (l : ℚ) → Q0 ≼ l → l ≼ q.0 → Boxed n p (J ⊠ lo) (J ⊠ hi) (advance k l (state-of J p0 x u a)) =
         λ l low high.
             let s = l ⊠ I in
             let s0 : Q0 ≼ s = lin (low ✕ i0) (reify atom) unfold follows in tt in
-            let gap : Q0 ≼ p.0 ⊟ l = lin high (reify atom) unfold follows in tt in
+            let gap : Q0 ≼ q.0 ⊟ l = lin high (reify atom) unfold follows in tt in
             let s1 : s ≼ t = lin (gap ✕ i0) (reify atom) unfold follows in tt in
             let h = held.1 (rat s) (rat_mono Q0 s s0) (rat_mono s t s1) in
             let is = after-is (k ⊠ J) s x u a in
             let acc = a ⊞ (k ⊠ J) ⊠ s in
             let vel = u ⊞ a ⊠ s ⊞ (1 // 2) ⊠ (k ⊠ J) ⊠ s ⊠ s in
-            let al : qneg A ≼ acc = down-to (rneg (same A)) is.0 h.0 in
-            let ah : acc ≼ A = down-to is.0 (same A) h.1 in
-            let vl : qneg V ≼ vel = down-to (rneg (same V)) is.1 h.2 in
-            let vh : vel ≼ V = down-to is.1 (same V) h.3 in
+            let al : n ≼ acc = down-to (same n) is.0 h.0 in
+            let ah : acc ≼ p = down-to is.0 (same p) h.1 in
+            let vl : lo ≼ vel = down-to (same lo) is.1 h.2 in
+            let vh : vel ≼ hi = down-to is.1 (same hi) h.3 in
             let j0 : Q0 ≼ J = lin (jpos) (reify atom) unfold follows in tt in
             let w = J ⊠ vel in
-            let wl : Q0 ≼ vel ⊞ V = lin vl (reify atom) unfold follows in tt in
-            let wh : Q0 ≼ V ⊟ vel = lin vh (reify atom) unfold follows in tt in
-            let speed-size : Size w (J ⊠ V) =
+            let wl : Q0 ≼ vel ⊟ lo = lin vl (reify atom) unfold follows in tt in
+            let wh : Q0 ≼ hi ⊟ vel = lin vh (reify atom) unfold follows in tt in
+            let speed-size : (J ⊠ lo ≼ w) × (w ≼ J ⊠ hi) =
                 (lin (j0 ✕ wl) (reify atom) unfold follows in tt, lin (j0 ✕ wh) (reify atom) unfold follows in tt) in
             let moved = step-is J I p0 k x u a l one in
-            (subst (λ y. Size y A) (sym (ap (λ z. z.0) moved)) (al, ah),
-             subst (λ y. Size y (J ⊠ V)) (sym (ap (λ z. z.1) moved)) speed-size) in
+            (subst (λ y. (n ≼ y) × (y ≼ p)) (sym (ap (λ z. z.0) moved)) (al, ah),
+             subst (λ y. (J ⊠ lo ≼ y) × (y ≼ J ⊠ hi)) (sym (ap (λ z. z.1) moved)) speed-size) in
     let next = after-is (k ⊠ J) t x u a in
     let x' = x ⊞ (u ⊠ t ⊞ (1 // 2) ⊠ a ⊠ t ⊠ t ⊞ (1 // 6) ⊠ (k ⊠ J) ⊠ t ⊠ t ⊠ t) in
     let u' = u ⊞ a ⊠ t ⊞ (1 // 2) ⊠ (k ⊠ J) ⊠ t ⊠ t in
     let a' = a ⊞ (k ⊠ J) ⊠ t in
-    let rest : Follows (rat V) (rat A) rs (rat x') (rat u') (rat a') End =
-        let moved : Follows (rat V) (rat A) rs
+    let rest : In.Follows (rat lo) (rat hi) (rat n) (rat p) rs (rat x') (rat u') (rat a') End =
+        let moved : In.Follows (rat lo) (rat hi) (rat n) (rat p) rs
                 (rat x + distance (rat u) (rat a) r.0 r.1) (speed (rat u) (rat a) r.0 r.1) (rat a + r.0 * r.1) End =
             f.1 in
         let first : (rat x + distance (rat u) (rat a) r.0 r.1) ≡ rat x' =
@@ -141,23 +151,23 @@ follow J I p0 A V ipos one (p ∷ ps) (r ∷ rs) m x u a bound End f =
         let second : speed (rat u) (rat a) r.0 r.1 ≡ rat u' =
             (λ n. speed (rat u) (rat a) (kr n) (tr n)) ∙ next.1 in
         let third : rat a + r.0 * r.1 ≡ rat a' = (λ n. rat a + kr n * tr n) ∙ next.0 in
-        subst (λ y. Follows (rat V) (rat A) rs y (rat u') (rat a') End) first
-            (subst (λ y. Follows (rat V) (rat A) rs (rat x + distance (rat u) (rat a) r.0 r.1) y (rat a') End) second
-                (subst (λ y. Follows (rat V) (rat A) rs (rat x + distance (rat u) (rat a) r.0 r.1)
+        subst (λ y. In.Follows (rat lo) (rat hi) (rat n) (rat p) rs y (rat u') (rat a') End) first
+            (subst (λ y. In.Follows (rat lo) (rat hi) (rat n) (rat p) rs (rat x + distance (rat u) (rat a) r.0 r.1) y (rat a') End) second
+                (subst (λ y. In.Follows (rat lo) (rat hi) (rat n) (rat p) rs (rat x + distance (rat u) (rat a) r.0 r.1)
                             (speed (rat u) (rat a) r.0 r.1) y End) third moved)) in
-    let entered : enter p (state-of J p0 x u a) ≡ state-of J p0 x u a =
-        let unset : RattleGenerated.Prelude.cond p.1 p.2 a ≡ a =
-            ap (λ b. RattleGenerated.Prelude.cond b p.2 a) m.2 in
+    let entered : enter q (state-of J p0 x u a) ≡ state-of J p0 x u a =
+        let unset : RattleGenerated.Prelude.cond q.1 q.2 a ≡ a =
+            ap (λ b. RattleGenerated.Prelude.cond b q.2 a) m.2 in
         λ n. (unset n, J ⊠ u, (6 // (2 ^ 0)) ⊠ (J ⊠ J ⊠ (p0 ⊞ x))) in
-    let ended : full p (state-of J p0 x u a) ≡ state-of J p0 x' u' a' =
-        ap (advance k p.0) entered ∙ step-is J I p0 k x u a p.0 one in
-    let next-bound : Bounded A (J ⊠ V) (state-of J p0 x' u' a') =
-        subst (Bounded A (J ⊠ V)) (step-is J I p0 k x u a p.0 one)
-            (at p.0 len (lin tt (reify atom) unfold follows in tt)) in
-    let tail = follow J I p0 A V ipos one ps rs m.4 x' u' a' next-bound End rest in
-    let along : Along (Bounded A (J ⊠ V)) (p ∷ ps) (state-of J p0 x u a) =
-        ((λ l low high. subst (λ s. Bounded A (J ⊠ V) (advance k l s)) (sym entered) (at l low high)),
-         subst (λ s. Along (Bounded A (J ⊠ V)) ps s) (sym ended) tail.2) in
+    let ended : full q (state-of J p0 x u a) ≡ state-of J p0 x' u' a' =
+        ap (advance k q.0) entered ∙ step-is J I p0 k x u a q.0 one in
+    let next-bound : Boxed n p (J ⊠ lo) (J ⊠ hi) (state-of J p0 x' u' a') =
+        subst (Boxed n p (J ⊠ lo) (J ⊠ hi)) (step-is J I p0 k x u a q.0 one)
+            (at q.0 len (lin tt (reify atom) unfold follows in tt)) in
+    let tail = follow-in J I p0 n p lo hi ipos one ps rs m.4 x' u' a' next-bound End rest in
+    let along : Along (Boxed n p (J ⊠ lo) (J ⊠ hi)) (q ∷ ps) (state-of J p0 x u a) =
+        ((λ l low high. subst (λ s. Boxed n p (J ⊠ lo) (J ⊠ hi) (advance k l s)) (sym entered) (at l low high)),
+         subst (λ s. Along (Boxed n p (J ⊠ lo) (J ⊠ hi)) ps s) (sym ended) tail.2) in
     let found = tail.3 in
     ((len, tail.0), (m.2, len, m.3, tail.1), along,
      (found.0, found.1, found.2, ap (run ps) ended ∙ found.3, found.4))
@@ -169,3 +179,34 @@ follow J I p0 A V ipos one (p ∷ ps) (r ∷ rs) m x u a bound End f =
             let i0' : Q0 ≼ I = total I Q0 ipos in
             lin (gap ✕ i0' & one) (reify atom) unfold follows in tt
 
+
+-- With the same limit in both directions position_jerk_general says the same.
+both-ways : (v a : ℝ) (rs : List (ℝ × ℝ)) (x u b : ℝ) (End : ℝ → ℝ → ℝ → Type 1)
+    → Follows v a rs x u b End → In.Follows (neg v) v (neg a) a rs x u b End
+both-ways v a [] x u b End h = h
+both-ways v a (r ∷ rs) x u b End h = (h.0, both-ways v a rs _ _ _ End h.1)
+
+-- A state in the box is one of the sizes.
+boxed-size : (J A V : ℚ) (s : State3) → Boxed (qneg A) A (J ⊠ qneg V) (J ⊠ V) s → Bounded A (J ⊠ V) s
+boxed-size J A V s b =
+    (b.0, (lin (b.1.0) (reify atom) unfold follows in tt, b.1.1))
+
+pub along-of : (P Q : State3 → Type 0) → ((s : State3) → P s → Q s) → (ps : List Phase) (s : State3) → Along P ps s → Along Q ps s
+along-of P Q f [] s h = tt
+along-of P Q f (p ∷ ps) s h = ((λ l low high. f _ (h.0 l low high)), along-of P Q f ps (full p s) h.1)
+
+pub follow : (J I p0 A V : ℚ) → Q0 ≺ I → J ⊠ I ≡ 1 // 1
+    → (ps : List Phase) (rs : List (ℝ × ℝ)) → Match J I ps rs
+    → (x u a : ℚ) → Bounded A (J ⊠ V) (state-of J p0 x u a) → (End : ℝ → ℝ → ℝ → Type 1)
+    → Follows (rat V) (rat A) rs (rat x) (rat u) (rat a) End
+    → Result J p0 A V I ps (state-of J p0 x u a) End
+follow J I p0 A V ipos one ps rs m x u a bound End f =
+    let s0 = state-of J p0 x u a in
+    let wide : In.Follows (rat (qneg V)) (rat V) (rat (qneg A)) (rat A) rs (rat x) (rat u) (rat a) End =
+        subst (λ y. In.Follows y (rat V) (rat (qneg A)) (rat A) rs (rat x) (rat u) (rat a) End) (rneg (same V))
+            (subst (λ y. In.Follows (neg (rat V)) (rat V) y (rat A) rs (rat x) (rat u) (rat a) End) (rneg (same A))
+                (both-ways (rat V) (rat A) rs (rat x) (rat u) (rat a) End f)) in
+    let start : Boxed (qneg A) A (J ⊠ qneg V) (J ⊠ V) s0 =
+        (bound.0, (lin (bound.1.0) (reify atom) unfold follows in tt, bound.1.1)) in
+    let found = follow-in J I p0 (qneg A) A (qneg V) V ipos one ps rs m x u a start End wide in
+    (found.0, found.1, along-of _ _ (boxed-size J A V) ps s0 found.2, found.3)

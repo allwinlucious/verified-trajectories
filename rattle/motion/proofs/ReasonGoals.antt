@@ -8,7 +8,8 @@ from Rattle.motion.crate.needs use
     reason-turning_back-returns-goal, reason-escapes-returns-clause-back-goal, reason-holds-holds_usual-requires-clause-unnamed-1-goal,
     reason-holds_usual-turning_back-requires-clause-unnamed-1-goal, reason-holds_usual-turning_back-else-unlimited-requires-clause-unnamed-1-goal,
     reason-broken-loop-k-init-goal, reason-broken-returns-then-not-holds-goal, reason-broken-loop-k-preserved-goal,
-    reason-broken-returns-goal, reason-check-returns-clause-agrees-goal, reason-holds_axis-not_nan_sub-result-goal,
+    reason-broken-returns-goal, reason-broken_sided-loop-k-init-goal, reason-broken_sided-returns-then-not-holds_sided-goal,
+    reason-broken_sided-loop-k-preserved-goal, reason-broken_sided-returns-goal, reason-check-returns-clause-agrees-goal, reason-holds_axis-not_nan_sub-result-goal,
     reason-named_axis-not_nan_sub-result-goal, reason-broken_axis-loop-k-init-goal,
     reason-broken_axis-returns-then-not-holds_axis-goal, reason-broken_axis-loop-k-preserved-goal,
     reason-broken_axis-returns-goal, reason-check_axes-returns-then-len-eq0-clause-checked-goal,
@@ -26,7 +27,7 @@ from Rattle.motion.crate.proofs.RefusalsAxes use All-held, all-snoc
 from Rattle.motion.crate.proofs.Same use finite-is, relaxed-one
 from Rattle.motion.specs use served, Limit, Within, value
 from Rattle.motion.specs.Reason use
-    Agreed, All-hold, Applies, Before, Checked, Checks, Escapes, First, Holds, HoldsAt, Keeps, Moderate, number, unlimited, Placed, HoldsFor
+    Agreed, All-hold, Applies, Before, Checked, Checks, Escapes, First, Holds, HoldsAt, HoldsEven, HoldsSided, Keeps, Moderate, number, unlimited, Placed, HoldsFor
 from Rattle.motion.types use
     axes-Axis, reason-Reason, CurrentPosition, CurrentVelocity, Position, AccelerationLimit, SpeedLimit, JerkLimit, TargetPosition
 from Rattle.position_jerk_general.specs use Turns
@@ -135,6 +136,23 @@ reason-broken-loop-k-preserved k =
 pub reason-broken-returns {𝓁} : reason-broken-returns-goal {𝓁}
 reason-broken-returns k = before-all _ k.loop-k.k (omega only k.loop-k-test.is) k.loop-k.invariant.2
 
+pub reason-broken_sided-loop-k-init {𝓁} : reason-broken_sided-loop-k-init-goal {𝓁}
+reason-broken_sided-loop-k-init k = (omega, omega, before-one _)
+
+pub reason-broken_sided-returns-then-not-holds_sided {𝓁} : reason-broken_sided-returns-then-not-holds_sided-goal {𝓁}
+reason-broken_sided-returns-then-not-holds_sided k =
+    first-of _ k.loop-k.k k.rule_at-rule.result k.rule_at-rule.ensures.value k.loop-k.invariant.2
+      (k.holds_sided.ensures.back k.if-not-holds_sided.is)
+
+pub reason-broken_sided-loop-k-preserved {𝓁} : reason-broken_sided-loop-k-preserved-goal {𝓁}
+reason-broken_sided-loop-k-preserved k =
+    (omega only k.k.is, omega only (k.k.is, k.loop-k-test.is),
+     before-next _ k.loop-k.k k.k.result k.rule_at-rule.result k.rule_at-rule.ensures.value k.k.is k.loop-k.invariant.2
+       (k.holds_sided.ensures.value k.if-not-holds_sided.is))
+
+pub reason-broken_sided-returns {𝓁} : reason-broken_sided-returns-goal {𝓁}
+reason-broken_sided-returns k = before-all _ k.loop-k.k (omega only k.loop-k-test.is) k.loop-k.invariant.2
+
 pub reason-check-returns-clause-agrees {𝓁} : reason-check-returns-clause-agrees-goal {𝓁}
 reason-check-returns-clause-agrees k =
     let i = k.args.input.now in
@@ -142,16 +160,22 @@ reason-check-returns-clause-agrees k =
         (k.ranges.input-current-p.0, k.ranges.input-current-v.0, k.ranges.input-current-a.0,
          k.ranges.input-target-p.0, k.ranges.input-target-v.0, k.ranges.input-target-a.0,
          k.ranges.input-limits-v_max.0, k.ranges.input-limits-a_max.0, k.ranges.input-limits-j_max.0) in
-    let checked : Checked i k.match-broken.value =
-        elim k.match-broken.branch [
+    let first : First (Holds i) k.if-sided.found = elim k.if-sided.branch [
+        | inl a ↦ subst (λ b. First (λ s. cond b (HoldsSided i.control i s) (HoldsEven i s)) k.if-sided.found)
+            (sym (sym k.sided.ensures.value ∙ a.if-sided.is)) (subst (First (HoldsSided i.control i)) (sym a.found-is) a.broken_sided-found.ensures.value)
+        | inr a ↦ subst (λ b. First (λ s. cond b (HoldsSided i.control i s) (HoldsEven i s)) k.if-sided.found)
+            (sym (sym k.sided.ensures.value ∙ a.if-sided.is)) (subst (First (HoldsEven i)) (sym a.found-is) a.broken-found.ensures.value)
+      ] in
+    let checked : Checked i k.match-found.value =
+        elim k.match-found.branch [
           | inl a ↦
             subst (λ o. Checked i o) (sym a.value-is)
-              (subst (λ o. First (Holds i) o) a.in-None.is k.broken.ensures.value)
+              (subst (λ o. First (Holds i) o) a.in-None.is first)
           | inr b ↦
             subst (λ o. Checked i o) (sym b.value-is)
-              (subst (λ o. First (Holds i) o) b.in-Some.is k.broken.ensures.value, refl, b.named_value.ensures.value)
+              (subst (λ o. First (Holds i) o) b.in-Some.is first, refl, b.named_value.ensures.value)
         ] in
-    agrees-of i k.match-broken.value fit checked
+    agrees-of i k.match-found.value fit checked
 
 pub reason-holds_axis-not_nan_sub-result {𝓁} : reason-holds_axis-not_nan_sub-result-goal {𝓁}
 reason-holds_axis-not_nan_sub-result k =

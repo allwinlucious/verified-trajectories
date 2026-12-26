@@ -11,10 +11,12 @@ from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use value, Scale, Size, Speeds, Zero, Holds-exact, exact, frozen, length-of, over, v-limit, v-target, a-target
 from Rattle.motion.types use input-Control, input-Input, Position, Velocity, sample-Trajectory
-from Rattle.joint_modes.specs use Keeps-motion, Slow-at, is-position, rate, span, target-limit, zero
+from Rattle.motion.specs.Sides use Inside, more, sided, v-low, v-most, v-room
+from Rattle.motion.specs.Lemmas.Raise use Rooms, larger-left, larger-right, rooms-of, v-even
+from Rattle.joint_modes.specs use Keeps-motion, Slow-at, Target-within, is-position, rate, span, target-limit, zero
 from Rattle.group_motion.specs.Lemmas.Raise use Sped
 from Rattle.motion.specs.Lemmas.Words use value-one
-from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
 from Rattle.shared_motion.types use sample-Shared
 use Rattle.shared_motion.specs as S
 from Rattle.joint_modes.types use motion-Motion, Own, Shared
@@ -33,11 +35,12 @@ split x y = elim (Bool-discrete (leb x y) true) [
     | no not ↦ inr (λ le. not (true_of_T _ (≤→leb x y le)))
   ]
 
--- The speed at the time τ after the end, times j l.
-between : (j l L M t τ vf a V : ℚ) → 𝟘 < j → 𝟘 < l → j * τ ≡ j * t - L → L ≤ j * t → l * t ≤ M → 𝟘 ≤ V → Size vf (over 2 (10 ^ 12) V)
-    → Size ((vf * (j * l) + a * (M * j - L * l)) * (1000000000000 // (2 ^ 0))) (V * (j * l) * (1000000000001 // (2 ^ 0)))
-    → Size (j * (vf + a * τ)) (j * over 2 (10 ^ 12) V)
-between j l L M t τ vf a V jp lp τ-is past inside V0 v end =
+-- The speed at the time τ after the end, times j l. The bound R has room for the limits n and V, each with 10⁻¹² of it.
+between : (j l L M t τ vf a n V R : ℚ) → 𝟘 < j → 𝟘 < l → j * τ ≡ j * t - L → L ≤ j * t → l * t ≤ M
+    → n * (1 // 1 + 1 // (10 ^ 12)) ≤ R → V * (1 // 1 + 1 // (10 ^ 12)) ≤ R → Size vf R
+    → Inside ((vf * (j * l) + a * (M * j - L * l)) * (1000000000000 // (2 ^ 0))) (n * ((j * l) * (1000000000001 // (2 ^ 0)))) (V * ((j * l) * (1000000000001 // (2 ^ 0))))
+    → Size (j * (vf + a * τ)) (j * R)
+between j l L M t τ vf a n V R jp lp τ-is past inside nr vr v end =
     let j0 = total _ _ jp in
     let l0 = total _ _ lp in
     let jl : 𝟘 ≤ j * l = lin (j0 ✕ l0) (reify atom) (unfold follows in tt) in
@@ -46,19 +49,20 @@ between j l L M t τ vf a V jp lp τ-is past inside V0 v end =
         lin (inside ✕ j0 & RattleFloats.Solve.Rat.multiple l τ-is) (reify atom) (unfold follows in tt) in
     let v1 = v.0 ✕ jl in
     let v2 = v.1 ✕ jl in
-    let grown = V0 ✕ jl in
+    let low = nr ✕ jl in
+    let high = vr ✕ jl in
     elim (split 𝟘 a) [
       | inl up ↦
         (O.mul_cancel ℚ_algebra _ _ l lp
-           (lin (v1 & grown & (up ✕ on) ✕ l0) (reify atom) (unfold follows in tt)),
+           (lin (v1 & (up ✕ on) ✕ l0) (reify atom) (unfold follows in tt)),
          O.mul_cancel ℚ_algebra _ _ l lp
-           (lin (end.1 & grown & up ✕ left) (reify atom) (unfold follows in tt)))
+           (lin (end.1 & high & up ✕ left) (reify atom) (unfold follows in tt)))
       | inr down ↦
         let down0 = total _ _ down in
         (O.mul_cancel ℚ_algebra _ _ l lp
-           (lin (end.0 & grown & down0 ✕ left) (reify atom) (unfold follows in tt)),
+           (lin (end.0 & low & down0 ✕ left) (reify atom) (unfold follows in tt)),
          O.mul_cancel ℚ_algebra _ _ l lp
-           (lin (v2 & grown & (down0 ✕ on) ✕ l0) (reify atom) (unfold follows in tt)))
+           (lin (v2 & (down0 ✕ on) ✕ l0) (reify atom) (unfold follows in tt)))
     ]
 
 wider-size : (x V : ℚ) → Size x V → 𝟘 ≤ V → Size x (over 2 (10 ^ 12) V)
@@ -72,15 +76,35 @@ target-wide i V0 = pick (frozen i)
     pick true h = h
     pick false h = wider-size _ _ h V0
 
+pub within-room : (i : input-Input) → i.control ≡ Position → Target-within i → Rooms i × Size (v-target i) (v-room i)
+within-room i at h = elim (which (sided i)) [
+    | inl uneven ↦
+      let l = value (v-low i.limits) in
+      let v = v-limit i in
+      let W = v-most i.limits in
+      let w = subst (λ b. cond b ((𝟘 ≤ l) × (𝟘 ≤ v) × Inside (v-target i) l v) ((𝟘 ≤ v) × Size (v-target i) (target-limit i))) uneven h in
+      let room : W + more 2 (10 ^ 11) W ≡ v-room i = sym (ap (λ b. cond b (W + more 2 (10 ^ 11) W) (over 2 (10 ^ 12) v)) uneven) in
+      let a = larger-right v l in
+      let b = larger-left v l in
+      (rooms-of i at (subst (λ r. 𝟘 ≤ r) room (lin (w.0 & a) (reify atom) (unfold follows in tt))),
+       subst (Size (v-target i)) room (lin (w.2.0 & w.0 & a) (reify atom) (unfold follows in tt), lin (w.2.1 & w.1 & b) (reify atom) (unfold follows in tt)))
+    | inr even ↦
+      let l = value (v-low i.limits) in
+      let v = v-limit i in
+      let w = subst (λ b. cond b ((𝟘 ≤ l) × (𝟘 ≤ v) × Inside (v-target i) l v) ((𝟘 ≤ v) × Size (v-target i) (target-limit i))) even h in
+      let room = v-even i even in
+      (rooms-of i at (subst (λ r. 𝟘 ≤ r) room (lin w.0 (reify atom) (unfold follows in tt))), subst (Size (v-target i)) room (target-wide i w.0 w.1))
+  ]
+
 pub at-position : (c : input-Control) → is-position c ≡ true → c ≡ Position
 at-position Position h = refl
 at-position Velocity h = absurd (false≢true h)
 
--- A size is decided.
-pub size-of : (x b : ℚ) → ¬ (¬ (Size x b)) → Size x b
-size-of x b h =
-    (elim (split (qneg b) x) [ | inl y ↦ y | inr n ↦ absurd (h (λ s. n s.0)) ],
-     elim (split x b) [ | inl y ↦ y | inr n ↦ absurd (h (λ s. n s.1)) ])
+-- Whether a number is between two bounds is decided.
+inside-of : (x l h : ℚ) → ¬ (¬ (Inside x l h)) → Inside x l h
+inside-of x l h not =
+    (elim (split (qneg l) x) [ | inl y ↦ y | inr n ↦ absurd (not (λ s. n s.0)) ],
+     elim (split x h) [ | inl y ↦ y | inr n ↦ absurd (not (λ s. n s.1)) ])
 
 -- ---- Zeros
 
@@ -108,39 +132,52 @@ is-zero x h = grind_qf only h
 -- The speed limit until the end, the target held after it, and a target within the limit.
 abbrev pub Held : input-Input → sample-Trajectory → Type 0
 Held i tr =
-    Scale tr × Speeds tr (over 2 (10 ^ 12) (v-limit i)) × (value tr.af ≡ a-target i)
-    × (Zero (to_bits i.target.a)
-       ⊎ (Holds-exact i tr × (𝟘 ≤ v-limit i) × Size (v-target i) (target-limit i)))
+    Scale tr × Speeds tr (v-room i) × (value tr.af ≡ a-target i)
+    × (Zero (to_bits i.target.a) ⊎ (Holds-exact i tr × Rooms i × Size (v-target i) (v-room i)))
 
--- The joint has ended when the other motion ends, and holding its target has taken it past v_max (1 + 10⁻¹²) by then: `Overruns` of the
+-- The same of a motion in a group: until its end by the last part, and from there on the target is held.
+abbrev pub Speeding : input-Input → sample-Shared → Type 0
+Speeding i m =
+    S.Formed m × Rooms i × Size (v-target i) (v-room i) × (value m.vf ≡ v-target i) × (value m.af ≡ a-target i)
+    × ((t : ℚ) → 𝟘 < t → t < value m.t → Size (S.exact m t).1 (value m.den * value m.j * v-room i))
+
+-- In a group the limits are the same in both directions.
+pub speeding : (i : input-Input) (m : sample-Shared) → sided i ≡ false → i.control ≡ Position → Sped i m → Speeding i m
+speeding i m even at s =
+    let room = v-even i even in
+    let V0 = s.1 in
+    (s.0, rooms-of i at (subst (λ r. 𝟘 ≤ r) room (lin V0 (reify atom) (unfold follows in tt))), subst (Size (v-target i)) room s.2, s.3, s.4,
+     λ t t0 early. subst (λ r. Size (S.exact m t).1 (value m.den * value m.j * r)) room (s.5 t t0 early))
+
+-- The joint has ended when the other motion ends, and holding its target has taken it past v_max or v_min by more than 10⁻¹² of it by then: `Overruns` of the
 -- specs for a motion that started at the same time.
 abbrev pub Passes : input-Input → motion-Motion → (l M : ℚ) → Type 0
 Passes i m l M =
     let both = value (rate m) * l in
     let late = M * value (rate m) - span m * l in
     (𝟘 ≤ late)
-    × (¬ (Size ((v-target i * both + a-target i * late) * (1000000000000 // (2 ^ 0)))
-            (v-limit i * both * (1000000000001 // (2 ^ 0)))))
+    × (¬ (Inside ((v-target i * both + a-target i * late) * (1000000000000 // (2 ^ 0)))
+            (value (v-low i.limits) * (both * (1000000000001 // (2 ^ 0)))) (v-limit i * (both * (1000000000001 // (2 ^ 0))))))
 
 pub slow-own : (i : input-Input) (tr : sample-Trajectory) (l M : ℚ) → Stored i.target.a → Held i tr → 𝟘 < l
     → (zero i.target.a ≡ false → ¬ (Passes i (Own tr) l M)) → (t : ℚ) → 𝟘 < t → l * t ≤ M → Slow-at i (Own tr) t
 slow-own i tr l M fit (jp, speeds, af-is, target) lp stays t t0 inside =
     elim target [
       | inl none ↦ speeds.0 t (total _ _ t0) (inr (af-is ∙ zero-float _ fit none))
-      | inr (holds, V0, within) ↦
+      | inr (holds, rooms, within) ↦
         elim (Bool-discrete (zero i.target.a) true) [
           | yes none ↦ speeds.0 t (total _ _ t0) (inr (af-is ∙ zero-float _ fit (is-zero _ none)))
           | no some ↦
             elim (split (value tr.j * t) (length-of tr)) [
               | inl early ↦ speeds.0 t (total _ _ t0) (inl early)
-              | inr past ↦ ended holds V0 within (stays (grind_qf only some)) past
+              | inr past ↦ ended holds rooms within (stays (grind_qf only some)) past
             ]
         ]
     ]
   where
-    ended : Holds-exact i tr → 𝟘 ≤ v-limit i → Size (v-target i) (target-limit i) → ¬ (Passes i (Own tr) l M)
-        → length-of tr < value tr.j * t → Size (exact tr t).1 (value tr.j * over 2 (10 ^ 12) (v-limit i))
-    ended holds V0 within not past =
+    ended : Holds-exact i tr → Rooms i → Size (v-target i) (v-room i) → ¬ (Passes i (Own tr) l M)
+        → length-of tr < value tr.j * t → Size (exact tr t).1 (value tr.j * v-room i)
+    ended holds rooms within not past =
         let j = value tr.j in
         let L = length-of tr in
         let past0 = total _ _ past in
@@ -151,9 +188,9 @@ slow-own i tr l M fit (jp, speeds, af-is, target) lp stays t t0 inside =
         let state = holds t τ after past0 τ-is in
         let late : 𝟘 ≤ M * j - L * l =
             lin (inside ✕ total _ _ jp & past0 ✕ total _ _ lp) (reify atom) (unfold follows in tt) in
-        let end = size-of _ _ (λ s. not (late, s)) in
-        subst (λ v. Size v (j * over 2 (10 ^ 12) (v-limit i))) (sym state.1)
-          (between j l L M t τ (v-target i) (a-target i) (v-limit i) jp lp τ-is past0 inside V0 (target-wide i V0 within) end)
+        let end = inside-of _ _ _ (λ s. not (late, s)) in
+        subst (λ v. Size v (j * v-room i)) (sym state.1)
+          (between j l L M t τ (v-target i) (a-target i) (value (v-low i.limits)) (v-limit i) (v-room i) jp lp τ-is past0 inside rooms.1 rooms.2 within end)
 
 -- A motion in a group: until T by `sped`, and from T on the target is held.
 pub one : value S.ONE ≡ 1 // 1
@@ -164,13 +201,13 @@ times-den d j x b d0 j0 s =
     let dj : 𝟘 ≤ d * j = lin (d0 ✕ j0) (reify atom) (unfold follows in tt) in
     (lin (s.0 ✕ dj) (reify atom) (unfold follows in tt), lin (s.1 ✕ dj) (reify atom) (unfold follows in tt))
 
-pub slow-shared : (i : input-Input) (m : sample-Shared) (l M : ℚ) → Stored i.target.a → Sped i m → 𝟘 < l
+pub slow-shared : (i : input-Input) (m : sample-Shared) (l M : ℚ) → Stored i.target.a → Speeding i m → 𝟘 < l
     → (zero i.target.a ≡ false → ¬ (Passes i (Shared m) l M)) → (t : ℚ) → 𝟘 < t → l * t ≤ M → Slow-at i (Shared m) t
 slow-shared i m l M fit held lp stays t t0 inside =
     elim (split (value m.t) t) [
       | inr early ↦ held.5 t t0 early
       | inl past ↦
-        let W = over 2 (10 ^ 12) (v-limit i) in
+        let W = v-room i in
         let d = value m.den in
         let j = value m.j in
         let vt = v-target i in
@@ -192,21 +229,21 @@ slow-shared i m l M fit held lp stays t t0 inside =
         subst (λ x. Size x (d * j * W)) (sym is) (times-den d j _ W (total _ _ held.0.9) (total _ _ held.0.8) rest)
     ]
   where
-    later-on : zero i.target.a ≡ false → value m.t ≤ t → Size (v-target i + a-target i * (t - value m.t)) (over 2 (10 ^ 12) (v-limit i))
+    later-on : zero i.target.a ≡ false → value m.t ≤ t → Size (v-target i + a-target i * (t - value m.t)) (v-room i)
     later-on some past =
         let T = value m.t in
         let l0 = total _ _ lp in
         let stop = stays some in
         let stop' : ¬ ((𝟘 ≤ M * (1 // 1) - T * l)
-              × (¬ (Size ((v-target i * (1 // 1 * l) + a-target i * (M * (1 // 1) - T * l)) * (1000000000000 // (2 ^ 0)))
-                     (v-limit i * (1 // 1 * l) * (1000000000001 // (2 ^ 0)))))) =
+              × (¬ (Inside ((v-target i * (1 // 1 * l) + a-target i * (M * (1 // 1) - T * l)) * (1000000000000 // (2 ^ 0)))
+                     (value (v-low i.limits) * ((1 // 1 * l) * (1000000000001 // (2 ^ 0)))) (v-limit i * ((1 // 1 * l) * (1000000000001 // (2 ^ 0))))))) =
             subst (λ o. ¬ ((𝟘 ≤ M * o - T * l)
-              × (¬ (Size ((v-target i * (o * l) + a-target i * (M * o - T * l)) * (1000000000000 // (2 ^ 0)))
-                     (v-limit i * (o * l) * (1000000000001 // (2 ^ 0))))))) one stop in
+              × (¬ (Inside ((v-target i * (o * l) + a-target i * (M * o - T * l)) * (1000000000000 // (2 ^ 0)))
+                     (value (v-low i.limits) * ((o * l) * (1000000000001 // (2 ^ 0)))) (v-limit i * ((o * l) * (1000000000001 // (2 ^ 0)))))))) one stop in
         let late : 𝟘 ≤ M * (1 // 1) - T * l = lin (inside & past ✕ l0) (reify atom) (unfold follows in tt) in
-        let end = size-of _ _ (λ s. stop' (late, s)) in
-        let whole = between (1 // 1) l T M t (t - T) (v-target i) (a-target i) (v-limit i) (λ no. lin no (reify atom) (unfold follows in tt)) lp
-            (ring (reify atom) (unfold alike in tt)) (lin past (reify atom) (unfold follows in tt)) inside held.1 held.2 end in
+        let end = inside-of _ _ _ (λ s. stop' (late, s)) in
+        let whole = between (1 // 1) l T M t (t - T) (v-target i) (a-target i) (value (v-low i.limits)) (v-limit i) (v-room i) (λ no. lin no (reify atom) (unfold follows in tt)) lp
+            (ring (reify atom) (unfold alike in tt)) (lin past (reify atom) (unfold follows in tt)) inside held.1.1 held.1.2 held.2 end in
         (lin whole.0 (reify atom) (unfold follows in tt), lin whole.1 (reify atom) (unfold follows in tt))
 
 -- What a motion keeps for its request, as `plan_joints` promises it, is enough for it.
@@ -215,9 +252,9 @@ pub slow : (i : input-Input) (m : motion-Motion) (l M : ℚ) → Stored i.target
 slow i (Own tr) l M fit h position lp stays =
     slow-own i tr l M fit
       (h.0.0, h.0.2 (at-position i.control position), (h.1 position).0,
-       elim (h.1 position).1 [ | inl z ↦ inl z | inr w ↦ inr (h.0.4, w.0, w.1) ]) lp stays
+       elim (h.1 position).1 [ | inl z ↦ inl z | inr w ↦ let r = within-room i (at-position i.control position) w in inr (h.0.4, r.0, r.1) ]) lp stays
 slow i (Shared m) l M fit h position lp stays =
     let p = h.2 position in
     slow-shared i m l M fit
-      (h.0, p.1, p.2, h.4, h.3,
+      (h.0, rooms-of i (at-position i.control position) p.1, p.2, h.4, h.3,
        λ t t0 early. p.0 t t0 (inl (subst (λ o. o * t ≤ value m.t) (sym one) (lin (total _ _ early) (reify atom) (unfold follows in tt))))) lp stays

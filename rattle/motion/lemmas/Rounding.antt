@@ -3,6 +3,7 @@
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, ℕ, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌+◌, ◌-◌, ◌/◌
 from Rattle.motion.specs use value, mag, Toward, infinity, overflow, Size
+from Rattle.motion.specs.Sides use Inside
 from Rattle.motion.specs.Lemmas.Facts use leb_yes, which, of_path
 from Rattle.motion.specs.Lemmas.Words use negated, next, nonneg, mono, strict, zero-word, mag-pos, mag-neg, cleared, either
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
@@ -95,6 +96,27 @@ toward-within w y q b h pos size =
         (lin (n.1 & le) (reify atom) unfold follows in tt,
          lin (n.1 & up & le) (reify atom) unfold follows in tt)
     ]
+
+-- Rounding toward zero does not leave [-l, h].
+pub toward-in : (w : ℕ) (y q l h : ℚ) → Toward w y q → Q0 ≺ y → Q0 ≼ l → Q0 ≼ h → Inside q (y ⊠ l) (y ⊠ h) → Inside (value w) l h
+toward-in w y q l h to pos l0 h0 b =
+    let y0 : Q0 ≼ y = total y Q0 pos in
+    elim (read-word w y q to).0 [
+      | inl up ↦
+        let s = toward-within w y q h to pos (lin (up.0 & y0 ✕ h0) (reify atom) unfold follows in tt, b.1) in
+        let m0 : Q0 ≼ value to.0 = nonneg to.0 (let small = to.1 in omega only small) in
+        (lin (up.1 & m0 & l0) (reify atom) unfold follows in tt, s.1)
+      | inr down ↦
+        let s = toward-within w y q l to pos (b.0, lin (down.0 & y0 ✕ l0) (reify atom) unfold follows in tt) in
+        let m0 : Q0 ≼ value to.0 = nonneg to.0 (let small = to.1 in omega only small) in
+        (s.0, lin (down.1 & m0 & h0) (reify atom) unfold follows in tt)
+    ]
+
+pub float-in : (x : Float) (w : ℕ) (y q l h : ℚ) → x ≡ from_bits w → Toward w y q → Q0 ≺ y → Q0 ≼ l → Q0 ≼ h → Inside q (y ⊠ l) (y ⊠ h)
+    → Inside (value (to_bits x)) l h
+float-in x w y q l h is to pos l0 h0 b =
+    let bits : to_bits x ≡ w = ap to_bits is ∙ word-bits w (read-word w y q to).1 in
+    subst (λ z. Inside z l h) (sym (ap value bits)) (toward-in w y q l h to pos l0 h0 b)
 
 -- A number that binary64 holds is sampled as itself.
 pub toward-exact : (w n : ℕ) (y q : ℚ) → Toward w y q → Q0 ≺ y → n < 2 ^ 64 → n % (2 ^ 63) < infinity

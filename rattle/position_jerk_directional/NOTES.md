@@ -4,7 +4,7 @@
 one joint from any state within the limits to any admissible target state, with a jerk limit `J` and separate limits in
 each direction, `v_min ≤ v ≤ v_max` and `a_min ≤ a ≤ a_max`. It is proved for **every** input, with no premise, no
 axiom and no unproved module. It is a text program of its own (`position_jerk_directional_cli`, rows
-`id pjdirectional D v0 a0 vf af v_min v_max a_min a_max J`) and is not part of the motion library.
+`id pjdirectional D v0 a0 vf af v_min v_max a_min a_max J`), and the motion library calls it for one joint whose limits differ.
 
 ## What is proved
 

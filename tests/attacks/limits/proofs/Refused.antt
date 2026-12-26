@@ -7,7 +7,8 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
     extended, extended-at, frozen-at, infinity, one, value, Fitting, Fitting-at, Leapt, Limit, Loosened, Near, Planned as Direct, Relaxed, Settled,
     Speeding, Unless-infinite, Within
-from Rattle.motion.specs.Raise use Planned, starts
+from Rattle.motion.specs.Raise use Planned, Planned-even, starts
+from Rattle.motion.specs.Sides use Sided, sided
 from Rattle.motion.specs.Replan use Holdable, Pace, Replanned
 from Rattle.motion.types use input-Error, input-Input, Position, sample-Trajectory, replan-Held, InvalidInput, NoMotion, Unbounded
 use Rattle.unlimited.specs as U
@@ -23,13 +24,17 @@ from std.Path use ap, refl, subst, sym, transport, ◌∙◌
 wrong-answer : {k : input-Error} (tr : sample-Trajectory) → ◌≡◌ {A = Result sample-Trajectory input-Error} (Ok tr) (Err k) → ⊥
 wrong-answer tr h = grind_qf only h
 
--- Nothing is raised from rest.
-from-rest : (i : input-Input) (r : Result sample-Trajectory input-Error) → to_bits i.current.v ≡ 0 → to_bits i.current.a ≡ 0 → Planned i r → Direct i r
-from-rest i r v a (inl h) = h.0
-from-rest i (Err e) v a (inr h) = absurd h.lower
-from-rest i (Ok tr) v a (inr h) =
-    let still : starts i ≡ false = λ n. not (eqb (v n % 9223372036854775808) 0 && eqb (a n % 9223372036854775808) 0) in
-    absurd (false≢true (sym still ∙ h.0.0))
+-- Nothing is raised from rest. The limits here are the same in both directions.
+from-rest : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → to_bits i.current.v ≡ 0 → to_bits i.current.a ≡ 0
+    → Planned i r → Direct i r
+from-rest i r even v a h = by r (subst (λ b. cond b (Sided i r) (Planned-even i r)) even h)
+  where
+    by : (r : Result sample-Trajectory input-Error) → Planned-even i r → Direct i r
+    by r (inl h) = h.0
+    by (Err e) (inr h) = absurd h.lower
+    by (Ok tr) (inr h) =
+        let still : starts i ≡ false = λ n. not (eqb (v n % 9223372036854775808) 0 && eqb (a n % 9223372036854775808) 0) in
+        absurd (false≢true (sym still ∙ h.0.0))
 
 -- A state within a limit leaves it as it is.
 kept : (x a r : ℕ) → Within x a → Relaxed x a r → r ≡ a
@@ -93,8 +98,8 @@ moves =
             (unfold computes in tt, unfold computes in tt, omega, subst U.Finite (sym one-stands) omega),
             turned), refl)))))
 
-pub closed-refused : (i : input-Input) → Asks i true (0, 0, one, 0, infinity, one, one) → Planned i (Err InvalidInput) → ⊥
-closed-refused i e plan = no (position-kind i (Err InvalidInput) Moves opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ e.2 e.3 plan))
+pub closed-refused : (i : input-Input) → sided i ≡ false → Asks i true (0, 0, one, 0, infinity, one, one) → Planned i (Err InvalidInput) → ⊥
+closed-refused i even e plan = no (position-kind i (Err InvalidInput) Moves opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ even e.2 e.3 plan))
   where
     no : Answers Moves (Err InvalidInput) → ⊥
     no (inl (tr, h)) = wrong-answer tr (sym h)
@@ -130,9 +135,9 @@ capped-kind =
 abbrev pub Jumping : input-Input → Type 0
 Jumping i = Asks i true (0, 0, one, 0, one, infinity, infinity)
 
-jumping : (i : input-Input) (r : Result sample-Trajectory input-Error) → Jumping i → Planned i r → Leapt i one r
-jumping i r e plan =
-    let (v, speeding, leapt) = endless-kind i r opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i r e.2 e.3 plan) in
+jumping : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Jumping i → Planned i r → Leapt i one r
+jumping i r even e plan =
+    let (v, speeding, leapt) = endless-kind i r opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i r even e.2 e.3 plan) in
     subst (λ v. Leapt i v r) (v-is v speeding) leapt
   where
     opens : extended i ≡ true
@@ -152,19 +157,19 @@ jumping i r e plan =
             (to_bits i.limits.a_max) Endless
     is v speeding = transport (sym (λ n. U.TrapezoidKind (e.1 n) (e.4 n) (e.2 n) (e.5 n) (e.6 n) (v-is v speeding n) (e.8 n) Endless)) capped-kind
 
-pub capped-refused : (i : input-Input) (tr : sample-Trajectory) → Jumping i → tr.w0 ≢ 0 → Planned i (Ok tr) → ⊥
-capped-refused i tr e speeds-up plan = let (_, (b, T, _, holds)) = jumping i (Ok tr) e plan in speeds-up holds.10
+pub capped-refused : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Jumping i → tr.w0 ≢ 0 → Planned i (Ok tr) → ⊥
+capped-refused i tr even e speeds-up plan = let (_, (b, T, _, holds)) = jumping i (Ok tr) even e plan in speeds-up holds.10
 
 -- ---- `endless`: there is a speed limit, so the answer is not that there is no shortest motion.
 
-pub endless-refused : (i : input-Input) → Jumping i → Planned i (Err Unbounded) → ⊥
-endless-refused i e plan = let h = (jumping i (Err Unbounded) e plan).lower in omega only (h)
+pub endless-refused : (i : input-Input) → sided i ≡ false → Jumping i → Planned i (Err Unbounded) → ⊥
+endless-refused i even e plan = let h = (jumping i (Err Unbounded) even e plan).lower in omega only (h)
 
 -- ---- `crawls`: the motion goes at the limit, not at the speed that the joint has.
 
-pub crawls-refused : (i : input-Input) (tr : sample-Trajectory) → Jumping i → tr.v0 ≡ 0 → Planned i (Ok tr) → ⊥
-crawls-refused i tr e still plan =
-    let (_, (b, T, leap, holds)) = jumping i (Ok tr) e plan in
+pub crawls-refused : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Jumping i → tr.v0 ≡ 0 → Planned i (Ok tr) → ⊥
+crawls-refused i tr even e still plan =
+    let (_, (b, T, leap, holds)) = jumping i (Ok tr) even e plan in
     let none : b ≡ 0 = sym holds.3 ∙ still in
     elim leap.5 [
       | inl there ↦ away (sym (λ n. U.gap (e.1 n) (e.4 n)) ∙ there.0)
@@ -185,8 +190,8 @@ stays-kind =
         inr (((none, none, low, low), refl),
           inr ((λ h. away h.0), inl (unfold computes in tt, refl))))))
 
-pub stays-refused : (i : input-Input) (tr : sample-Trajectory) → Asks i true (0, 0, one, 0, 0, one, 0) → Planned i (Ok tr) → ⊥
-stays-refused i tr e plan = wrong-answer tr (position-kind i (Ok tr) Stuck opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ e.2 e.3 plan))
+pub stays-refused : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Asks i true (0, 0, one, 0, 0, one, 0) → Planned i (Ok tr) → ⊥
+stays-refused i tr even e plan = wrong-answer tr (position-kind i (Ok tr) Stuck opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ even e.2 e.3 plan))
   where
     opens : extended i ≡ true
     opens = (λ n. extended-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ∙ unfold computes in refl

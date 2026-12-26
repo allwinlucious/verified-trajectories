@@ -16,6 +16,7 @@ from Rattle.motion.types use
     input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use value, infinity, At-place, a-target, v-target, p-target, ticks-of
 from Rattle.motion.specs.Raise use Always
+from Rattle.motion.specs.Sides use Directed, even
 from Rattle.motion.specs.Stop use halt
 from Rattle.group_motion.types use group-Pace
 from Rattle.joint_modes.specs use Keeps-shared, free, stands
@@ -26,7 +27,7 @@ from Rattle.joint_modes.types use
     InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded as Endless, LimitRange as Ranged
 from Rattle.outside.specs use Out, Planned, Keeps, none, Stopped as Halted
 from Rattle.outside.types use parts-Lead, parts-Motion
-from Rattle.outside_joints.specs use BoundsOn, EndedOn, Past, StateOn, UnderwayOn, part
+from Rattle.outside_joints.specs use BoundsOn, EndedOn, Past, StateOn, UnderwayOn, WaysOn, part
 from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Placed
 from Rattle.outside_joints.specs.Timing use Timed
 from Rattle.outside_joints.types use motion-Motion
@@ -54,6 +55,7 @@ same x y =
     && (not position || eq x.target.p y.target.p) && eq x.target.v y.target.v && eq x.target.a y.target.a
     && (not position || eq x.limits.v_max y.limits.v_max) && eq x.limits.a_max y.limits.a_max
     && eq x.limits.j_max y.limits.j_max
+    && (not position || eq x.limits.v_min y.limits.v_min) && eq x.limits.a_min y.limits.a_min
 
 -- The same timing: the same number, and both in whole cycles or both not.
 abbrev pub alike : timing-Timing → timing-Timing → Bool
@@ -206,11 +208,12 @@ Updated old i w new r = UpdatedAs (follows old i w) old i w new r
 
 -- ---- What holds between the calls.
 
--- What a motion keeps for its request: the main part keeps to the limits and ends on the target, `Always` in motion's specs, and for one
+-- What a motion keeps for its request: the main part keeps to the limits and ends on the target, `Always` in motion's specs, to each direction
+-- by itself where they differ, `Directed`, and for one
 -- of a given duration `Keeps-shared` in joint_modes'. Before it, on the way back, the acceleration is between its ends, and the speed as
 -- `Keeps` in the specs of outside says.
 abbrev pub Holds-main : input-Input → Main → Type 0
-Holds-main i (Own tr) = Always i tr
+Holds-main i (Own tr) = Always i tr × Directed i tr
 Holds-main i (Shared m) = Keeps-shared i m
 
 abbrev pub Holds-motion : input-Input → motion-Motion → Type 0
@@ -231,9 +234,9 @@ SoundAt Released c = Holds-motion c.expected c.motion
 abbrev pub Sound : control-Controller → Type 0
 Sound c = Paced c.cycle × SoundAt c.mode c
 
--- The commanded state keeps to every bound that the motion held keeps to.
+-- The commanded state keeps to every bound that the motion held keeps to, in each direction for a motion that is not of a group.
 abbrev pub Bounded : control-Controller → Result control-Output input-Error → Type 0
-Bounded c (Ok out) = (t : ℚ) → Commanded c t → (Q0 ≺ t) × BoundsOn c.motion t (Ok out.state)
+Bounded c (Ok out) = (t : ℚ) → Commanded c t → (Q0 ≺ t) × BoundsOn c.motion t (Ok out.state) × WaysOn c.motion t out.state
 Bounded c (Err e) = ⊤
 
 -- A finished motion commands its target: the target acceleration; with none, the target velocity;
@@ -267,7 +270,7 @@ unused cycle = record {
     cycle = cycle; clock = record { count = 0; passed = 0; }; mode = Idle; timing = at-once;
     expected = halt (record { p = of_bits binary64 0; v = of_bits binary64 0; a = of_bits binary64 0; })
         (record { v_max = of_bits binary64 4607182418800017408; a_max = of_bits binary64 4607182418800017408;
-                  j_max = of_bits binary64 4607182418800017408; });
+                  j_max = of_bits binary64 4607182418800017408; v_min = of_bits binary64 0; a_min = of_bits binary64 0; });
     motion = record {
         main = Own (record {
             row = 0; flip = 0; p0 = 0; v0 = 0; a0 = 0; pf = 0; vf = 0; af = 0; j = 0; lim = 0; w0 = 0; w1 = 0; w2 = 0; w3 = 0; w4 = 0;
@@ -297,9 +300,10 @@ Stopped old l new (Err e) =
     (new ≡ old) × ◌⊎◌ {0, 1} ((old.mode ≡ Idle) × (e ≡ InvalidInput))
         ((old.mode ≢ Idle) × Halted old.expected.current l (Err e))
 
--- The last commanded state is not outside these limits. Then the contract admits one stop, also where the limits are refused.
+-- The last commanded state is not outside these limits, which are the same in both directions. Then the contract admits one stop, also where the
+-- limits are refused.
 abbrev pub Straight : control-Controller → input-Limits → Type 0
-Straight c l = ¬ (Out (halt c.expected.current l))
+Straight c l = (even l ≡ true) × (¬ (Out (halt c.expected.current l)))
 
 abbrev pub release-mode : control-Mode → control-Mode
 release-mode Idle = Idle

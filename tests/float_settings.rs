@@ -10,7 +10,7 @@ const DEFAULT: u32 = 0x1f80;
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct State { p: f64, v: f64, a: f64 }
 #[repr(C)]
-struct Limits { v_max: f64, a_max: f64, j_max: f64 }
+struct Limits { v_max: f64, a_max: f64, j_max: f64, v_min: f64, a_min: f64 }
 #[repr(C)]
 struct Input { control: u32, current: State, target: State, limits: Limits }
 #[repr(C)]
@@ -37,7 +37,7 @@ fn main() {
         control: 0,
         current: State::default(),
         target: State { p: 1.0, ..State::default() },
-        limits: Limits { v_max: 1.0, a_max: 4.0, j_max: 30.0 },
+        limits: Limits { v_max: 1.0, a_max: 4.0, j_max: 30.0, v_min: 0.0, a_min: 0.0 },
     };
     let mut first = Trajectory::default();
     assert_eq!(plan_under(DEFAULT, &input, &mut first), MOTION_OK);

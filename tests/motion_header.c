@@ -16,7 +16,7 @@
     } while (0)
 
 int main(void) {
-    motion_input input = {MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}};
+    motion_input input = {MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30, 0, 0}};
     motion_trajectory move, kept;
     motion_state state;
     double seconds;
@@ -44,7 +44,7 @@ int main(void) {
     CHECK(memcmp(&move, &kept, sizeof move) == 0);
 
     /* A limit that is infinite or zero. */
-    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {INFINITY, 1, INFINITY}};
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {INFINITY, 1, INFINITY, 0, 0}};
     CHECK(motion_plan(&input, &move) == MOTION_OK && motion_duration(&move, &seconds) == MOTION_OK && seconds == 2);
     kept = move;
     input.limits.v_max = 0;
@@ -57,13 +57,13 @@ int main(void) {
     input.limits.v_max = INFINITY;
     CHECK(motion_plan(&input, &move) == MOTION_UNBOUNDED && memcmp(&move, &kept, sizeof move) == 0);
     input.target.p = 1e15;
-    input.limits = (motion_limits){INFINITY, 9e8, 9e8};
+    input.limits = (motion_limits){INFINITY, 9e8, 9e8, 0, 0};
     CHECK(motion_plan(&input, &move) == MOTION_LIMIT_RANGE && memcmp(&move, &kept, sizeof move) == 0);
 
     /* A loop that plans in every cycle, with one input struct: it starts with nothing held, and the rest is then kept. */
     motion_state on;
     motion_held held = {0}, was;
-    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {0, 1, 0}, {1, 1, INFINITY}};
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {0, 1, 0}, {1, 1, INFINITY, 0, 0}};
     CHECK(motion_replan(&held, 0, 0.25, &input) == MOTION_OK);
     CHECK(motion_sample(&held.trajectory, 0.25, &input.current) == MOTION_OK);
     was = held;
@@ -79,7 +79,7 @@ int main(void) {
     /* A limit lowered in that struct on the way, from 1 to 0.6 m/s at 0.5 m/s: a new motion that keeps to it. One that the
      * state is past already: the joint slows down to it at a_max, for 0.2 s, and keeps to it from then on. */
     held = (motion_held){0};
-    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 1, INFINITY}};
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 1, INFINITY, 0, 0}};
     CHECK(motion_replan(&held, 0, 0.001, &input) == MOTION_OK);
     CHECK(motion_sample(&held.trajectory, 500 * 0.001, &input.current) == MOTION_OK && input.current.v == 0.5);
     was = held;
@@ -109,14 +109,14 @@ int main(void) {
     CHECK(motion_plan(&input, &move) == MOTION_OK);
 
     /* A target from which the speed limit was already broken is refused: 1 + 4*4/(2*30) > 1. */
-    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {5, 1, -4}, {1, 4, 30}};
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {5, 1, -4}, {1, 4, 30, 0, 0}};
     CHECK(motion_plan(&input, &move) == MOTION_INVALID_INPUT);
     /* At t = 0, a motion of duration 0 gives the current state. */
-    input = (motion_input){MOTION_POSITION, {3, 0, 0}, {3, 0, 0}, {1, 4, 30}};
+    input = (motion_input){MOTION_POSITION, {3, 0, 0}, {3, 0, 0}, {1, 4, 30, 0, 0}};
     CHECK(motion_plan(&input, &move) == MOTION_OK && motion_sample(&move, 0, &state) == MOTION_OK && state.p == 3);
 
     /* Several joints: one duration, each on its target. A refusal leaves the output as it was. */
-    motion_axis joints[2] = {{0, 1, {1, 4, 30}}, {2, 1.5, {1, 4, 30}}};
+    motion_axis joints[2] = {{0, 1, {1, 4, 30, 0, 0}}, {2, 1.5, {1, 4, 30, 0, 0}}};
     motion_trajectory moves[2], before[2];
     CHECK(motion_plan_axes(joints, 2, 0, moves, 2) == MOTION_OK);
     CHECK(motion_duration(&moves[1], &seconds) == MOTION_OK && seconds > 1.38 && seconds < 1.39);
@@ -132,7 +132,7 @@ int main(void) {
 
     /* The jerk: 0, or the limit with its sign, and that of the phase which begins at the time. */
     double jerk = 7;
-    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {8, 0, 0}, {2, 1, 1}};
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {8, 0, 0}, {2, 1, 1, 0, 0}};
     CHECK(motion_plan(&input, &move) == MOTION_OK && motion_duration(&move, &seconds) == MOTION_OK && seconds == 7);
     CHECK(motion_jerk(&move, 0, &jerk) == MOTION_OK && jerk == 1);
     CHECK(motion_jerk(&move, 1, &jerk) == MOTION_OK && jerk == 0);
@@ -150,7 +150,7 @@ int main(void) {
     input.limits.v_max = -3;
     memset(&reason, 0xff, sizeof reason);
     CHECK(motion_check(&input, &reason) == MOTION_OK && reason.rule == MOTION_RULE_SPEED_LIMIT && reason.value == -3);
-    CHECK(reason.joint == 0 && strncmp(reason.text, "the speed limit v_max is not in [1e-6, 1e9), nor", 48) == 0);
+    CHECK(reason.joint == 0 && strncmp(reason.text, "v_max is not in [1e-6, 1e9), nor", 32) == 0);
     input.control = 2;
     CHECK(motion_check(&input, &reason) == MOTION_OK && reason.rule == MOTION_RULE_CONTROL && reason.value == 0);
     CHECK(motion_check(NULL, &reason) == MOTION_INVALID_INPUT && motion_check(&input, NULL) == MOTION_INVALID_INPUT);
@@ -173,23 +173,47 @@ int main(void) {
     CHECK(motion_shortest_times(joints, 2, times, 2) == MOTION_TRAJECTORY_DURATION && times[0] > 1.38);
     CHECK(motion_shortest_times(NULL, 0, NULL, 0) == MOTION_INVALID_INPUT && motion_shortest_times(joints, 2, times, 1) == MOTION_INVALID_INPUT);
 
+    /* Limits that differ by direction: down at 1 only. 0 and the negated upper limits are the same in both. */
+    motion_trajectory even, sided;
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 3, 20, 0, 0}};
+    CHECK(motion_plan(&input, &even) == MOTION_OK);
+    input.limits = (motion_limits){1, 3, 20, -1, -3};
+    CHECK(motion_plan(&input, &sided) == MOTION_OK && memcmp(&even, &sided, sizeof even) == 0);
+    input.limits.a_min = -1;
+    CHECK(motion_plan(&input, &sided) == MOTION_OK && motion_duration(&sided, &seconds) == MOTION_OK && seconds > 1.76 && seconds < 1.77);
+    for (int i = 0; i <= 100; i++) CHECK(motion_sample(&sided, seconds * i / 100, &state) == MOTION_OK && state.a > -1.000001 && state.a < 3.000001);
+    input.limits.a_min = 1;
+    CHECK(motion_plan(&input, &sided) == MOTION_INVALID_INPUT && motion_check(&input, &reason) == MOTION_OK);
+    CHECK(reason.rule == MOTION_RULE_ACCELERATION_LIMIT && reason.value == 1);
+    joints[0] = joints[1] = (motion_axis){0, 1, {1, 4, 30, 0, 0}};
+    joints[1].limits.v_min = -0.5;
+    CHECK(motion_check_axes(joints, 2, 0, &reason) == MOTION_OK && reason.rule == MOTION_RULE_SPEED_LIMIT && reason.joint == 1 && reason.value == -0.5);
+    CHECK(strstr(reason.text, "v_min is neither 0 nor -v_max") != NULL);
+
 #define PLAN(count) motion_plan_joints(modes, count, &settings, joint_moves, 3, &cycles, &at)
     /* Joint modes: one joint by position, one by velocity, and one that is off and whose limits are not read. */
-    motion_joint modes[3] = {{MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}},
-                             {MOTION_INDEPENDENT, MOTION_VELOCITY, {0, 0, 0}, {0, 2, 0}, {1, 4, 30}},
-                             {MOTION_OFF, MOTION_POSITION, {5, 1, 2}, {NAN, NAN, NAN}, {-1, NAN, 0}}};
+    motion_joint modes[3] = {{MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30, 0, 0}},
+                             {MOTION_INDEPENDENT, MOTION_VELOCITY, {0, 0, 0}, {0, 2, 0}, {1, 4, 30, 0, 0}},
+                             {MOTION_OFF, MOTION_POSITION, {5, 1, 2}, {NAN, NAN, NAN}, {-1, NAN, 0, 0, 0}}};
     motion_joints_settings settings = {0, 0};
     uint64_t cycles = 7;
     uint32_t at = 7;
     motion_move joint_moves[3], joint_before[3];
     motion_move empty;
     memset(&empty, 0, sizeof empty);
-    CHECK(sizeof empty == 392 && sizeof modes[0] == 80 && sizeof settings == 16);
+    CHECK(sizeof empty == 392 && sizeof modes[0] == 96 && sizeof settings == 16);
     CHECK(motion_plan_joints(modes, 3, NULL, joint_moves, 3, NULL, NULL) == MOTION_OK);
     CHECK(PLAN(3) == MOTION_OK && at == MOTION_NO_JOINT);
     CHECK(motion_move_sample(&joint_moves[0], 2, &state) == MOTION_OK && state.p == 1 && state.v == 0 && state.a == 0);
     CHECK(motion_move_sample(&joint_moves[1], 2, &state) == MOTION_OK && state.v == 2 && state.a == 0);
     CHECK(motion_move_sample(&joint_moves[2], 2, &state) == MOTION_OK && state.p == 11 && state.v == 5 && state.a == 2);
+    /* With other limits in one direction a joint is planned by itself, and not with others that arrive together. */
+    modes[1].limits.a_min = -2;
+    CHECK(PLAN(3) == MOTION_OK && joint_moves[1].shared == 0);
+    modes[1].mode = MOTION_TIME;
+    CHECK(PLAN(3) == MOTION_INVALID_INPUT && at == 1);
+    modes[1].limits.a_min = 0;
+    modes[1].mode = MOTION_INDEPENDENT;
     /* The first two arrive together, in the shortest time, in whole cycles and not before 3 s. */
     modes[1].mode = MOTION_TIME;
     CHECK(PLAN(3) == MOTION_OK && cycles == 0 && joint_moves[1].shared == 1);
@@ -210,8 +234,8 @@ int main(void) {
     modes[0].mode = modes[1].mode = MOTION_LINE;
     CHECK(PLAN(3) == MOTION_NO_LINE && at <= 1);
     /* Two joints on a line that move: the second has -2 times the way and the speed of the first. */
-    modes[0] = (motion_joint){MOTION_LINE, MOTION_POSITION, {0, 0.25, 0}, {1, 0, 0}, {1, 4, 30}};
-    modes[1] = (motion_joint){MOTION_LINE, MOTION_POSITION, {3, -0.5, 0}, {1, 0, 0}, {1, 4, 30}};
+    modes[0] = (motion_joint){MOTION_LINE, MOTION_POSITION, {0, 0.25, 0}, {1, 0, 0}, {1, 4, 30, 0, 0}};
+    modes[1] = (motion_joint){MOTION_LINE, MOTION_POSITION, {3, -0.5, 0}, {1, 0, 0}, {1, 4, 30, 0, 0}};
     CHECK(PLAN(3) == MOTION_OK && at == MOTION_NO_JOINT);
     motion_state other;
     CHECK(motion_move_sample(&joint_moves[0], 0.75, &state) == MOTION_OK && state.p > 0.25 && state.p < 1);
@@ -221,8 +245,8 @@ int main(void) {
     cycles = 7;
     modes[1].current.v = 0.5;
     CHECK(PLAN(3) == MOTION_NO_LINE && at <= 1);
-    modes[0] = (motion_joint){MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}};
-    modes[1] = (motion_joint){MOTION_INDEPENDENT, MOTION_POSITION, {0, 0, 0}, {0.5, 0, 4}, {1, 4, 30}};
+    modes[0] = (motion_joint){MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30, 0, 0}};
+    modes[1] = (motion_joint){MOTION_INDEPENDENT, MOTION_POSITION, {0, 0, 0}, {0.5, 0, 4}, {1, 4, 30, 0, 0}};
     modes[0].target.p = 100;
     CHECK(PLAN(3) == MOTION_SPEED_LIMIT && at == 1);
     modes[1].mode = 6;

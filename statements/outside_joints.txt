@@ -255,8 +255,8 @@ use motion::input::Input;
 #![dialect(Rattle)]
 use group_motion::group::{ Pace, proper };
 use group_motion::line::{ Error as Stuck, Fault as Refusal, Member, after, inputs, reference, second, woven };
-use joint_modes::joints::{ Error, Fault, Joint, boundless_at, crowd, deal, each_alone, grouped, no_group, place
-  , shared_motions };
+use joint_modes::joints::{ Error, Fault, Joint, boundless_at, crowd, deal, each_alone, first_sided, grouped,
+  no_group, place, shared_motions };
 use joint_modes::motion::Motion as Main;
 use outside::parts::Lead;
 use crate::meet::meet;
@@ -619,6 +619,7 @@ pub from Rattle.late_durations.specs use Moves, Zip, last
 from Rattle.motion.specs use Fit-target, value, Size
 use Rattle.motion.specs as M
 pub from Rattle.motion.specs use moment
+from Rattle.motion.specs.Sides use Inside, Rates-in, Speeds-in
 from Rattle.motion.types use input-Error, input-Input, input-State, sample-Trajectory, InvalidInput as Refused
   , TrajectoryDuration as Longer
 use Rattle.outside.specs as O
@@ -692,6 +693,15 @@ BoundsOn m t (Ok s) =
   × (m.lead.kind ≢ 0 → t ≺ O.begins m.lead → C.BoundsAt (Own (O.led m.lead)) t (Ok s))
 BoundsOn m t (Err e) =
   ⊤
+abbrev pub Ways-of : motion-Motion → ℚ → input-State → Type 0
+Ways-of (Own tr) τ s =
+  ((l h : ℚ) → Q0 ≼ l → Q0 ≼ h → Rates-in tr l h → Inside (value (to_bits s.a)) l h)
+  × ((l h : ℚ) → Q0 ≼ l → Q0 ≼ h → Speeds-in tr l h → M.Unramped tr τ → Inside (value (to_bits s.v)) l h)
+Ways-of (Shared x) τ s =
+  ⊤
+abbrev pub WaysOn : Move → ℚ → input-State → Type 0
+WaysOn m t s =
+  Covers m.main m.lead t → Ways-of m.main (spent t m.lead) s
 abbrev pub ArrivesOn : Move → ℚ → Result input-State input-Error → Type 0
 ArrivesOn m t (Ok out) =
   (i : input-Input) → Fit-target i → C.Ends-on i m.main → Q0 ≺ t → Past m.lead t → EndedOn m t → J.At-target i
@@ -953,6 +963,7 @@ Both-met js ls pace n ms =
   (own : List motion-Motion)
   × J.Alones js own
   × ◌⊎◌ { 1, 1 } (Met-off js ls pace own n ms) (Met-on js ls pace own n ms)
+  × J.None-sided js
 abbrev pub Placed : List joints-Joint → Option ℕ → Option ℕ → Type 0
 Placed js None None =
   ⊤
@@ -1013,13 +1024,17 @@ Meets js ls pace (Err f) =
   × Split js ls n
   × (f ≡ record { error =
   NoLine; joint =
-  Some n }))) ((g : line-Fault)
+  Some n }))) (◌⊎◌ { 1, 1 } ((g : line-Fault)
   × (g.joint ≡ None)
   × Named js g f
   × Unmet js ls pace g
   × Lift { 0, 1 } (f ≡ record { error =
   f.error; joint =
-  None })))))
+  None })) (Lift { 0, 1 } ((n : ℕ)
+  × J.Sided-first js n
+  × (f ≡ record { error =
+  InvalidInput; joint =
+  Some n })))))))
 abbrev pub waits : List joints-Joint → List parts-Lead → group-Pace → Bool
 waits js ls pace =
   late js ls && cond (J.free pace && eqb (length (J.crowd js)) 1) false true

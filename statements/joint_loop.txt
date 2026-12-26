@@ -193,11 +193,12 @@ from Rattle.joint_modes.specs.Timing use Timely, pace-of
 from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Error, joints-Fault, joints-Joint,
   joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, SpeedLimit, motion-Motion as Main, Own
   , Shared
-from Rattle.motion.specs use value, Scale, Size, a-limit, over, ticks-of, v-limit
+from Rattle.motion.specs use value, Scale, Size, Unramped, ticks-of
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Motion
 use Rattle.outside_joints.specs as W
-pub from Rattle.outside_joints.specs use BoundsOn, Covers, Past, StateOn
+pub from Rattle.outside_joints.specs use BoundsOn, Covers, Past, StateOn, WaysOn
+from Rattle.motion.specs.Sides use Inside, a-room, a-sides, even, sided, v-room, v-sides
 from Rattle.outside_joints.specs.Clock use Placed
 from Rattle.outside_joints.specs.Timing use Each as Planned-each
 from Rattle.outside_joints.types use motion-Motion
@@ -533,6 +534,7 @@ abbrev pub Within : Float → Bool → several-Held → control-Output → Type 
 Within δ whole h o =
   (t : ℚ) → Commanded δ whole h t → (Q0 ≺ t)
   × BoundsOn h.motion t (Ok o.state)
+  × WaysOn h.motion t o.state
 abbrev pub Each : Controller → Result Output joints-Fault → (several-Held → control-Output → Type 0) → Type 0
 Each c (Ok out) P =
   (n : ℕ) (h : several-Held) (o : control-Output) → n < c.size → get_elem? c.held n ≡ Some h → get_elem?
@@ -557,12 +559,20 @@ Moving c =
   × (m < c.size)
   × (get_elem? c.held m ≡ Some last)
   × (value (rate last.motion.main) ⊠ spent c.cycle last ≼ span last.motion.main)
+abbrev pub Sidewise : joints-Joint → Main → ℚ → input-State → Type 0
+Sidewise j (Own tr) τ s =
+  (is-off j.mode ≡ false → Inside (value (to_bits s.a)) (a-sides j.input.limits) .0 (a-sides j.input.limits) .1
+  )
+  × (watched j ≡ true → Unramped tr τ → Inside (value (to_bits s.v)) (v-sides j.input.limits) .0 (v-sides
+  j.input.limits) .1)
+Sidewise j (Shared m) τ s =
+  ⊤
 abbrev pub Limited : Controller → several-Held → control-Output → Type 0
 Limited c h o =
   (t : ℚ) → Commanded c.cycle c.timing.whole h t → Covers h.motion.main h.motion.lead t → (is-off h.joint.mode
-  ≡ false → Size (value (to_bits o.state.a)) (over 2 (10 ^ 12) (a-limit h.joint.input)))
-  × (watched h.joint ≡ true → Moving c → Size (value (to_bits o.state.v)) (over 2 (10 ^ 12) (v-limit
-  h.joint.input)))
+  ≡ false → Size (value (to_bits o.state.a)) (a-room h.joint.input))
+  × (watched h.joint ≡ true → Moving c → Size (value (to_bits o.state.v)) (v-room h.joint.input))
+  × (sided h.joint.input ≡ true → Sidewise h.joint h.motion.main (W.spent t h.motion.lead) o.state)
 abbrev pub Arrived : Controller → several-Held → control-Output → Type 0
 Arrived c h o =
   is-off h.joint.mode ≡ false → o.finished ≡ true → ((t : ℚ) → Commanded c.cycle c.timing.whole h t → Past
@@ -626,8 +636,9 @@ Stoppable c ls =
   × (length ls ≡ c.size)
 abbrev pub Straight : Controller → List input-Limits → Type 0
 Straight c ls =
-  (n : ℕ) (h : several-Held) (l : input-Limits) → get_elem? c.held n ≡ Some h → get_elem? ls n ≡ Some l → ¬ (
-  O.Out (halt h.joint.input.current l))
+  (n : ℕ) (h : several-Held) (l : input-Limits) → get_elem? c.held n ≡ Some h → get_elem? ls n ≡ Some l → (
+  even l ≡ true)
+  × (¬ (O.Out (halt h.joint.input.current l)))
 abbrev pub Stopped : Controller → List input-Limits → Controller → Result ⊤ joints-Fault → Type 1
 Stopped old ls new (Ok _) =
   Stoppable old ls
@@ -960,6 +971,7 @@ from Rattle.outside_joints.specs.Clock use Placed
 from Rattle.outside_joints.specs.Timing use Each as Planned-each
 from Rattle.outside_joints.types use motion-Motion
 from Rattle.motion.specs use value, Size
+from Rattle.motion.specs.Sides use Inside, a-low, a-sides, v-low
 from Rattle.motion.types use input-Limits, input-State
 from native.List use get_elem?
 from Prim.Native.Nat use suc, zero
@@ -1106,6 +1118,10 @@ abbrev pub Within-limits : input-Limits → input-State → Type 0
 Within-limits l s =
   Size (value (to_bits s.a)) (value (to_bits l.a_max))
   × Size (value (to_bits s.v)) (value (to_bits l.v_max))
+abbrev pub Within-each : input-Limits → input-State → Type 0
+Within-each l s =
+  Inside (value (to_bits s.a)) (a-sides l) .0 (a-sides l) .1
+  × Inside (value (to_bits s.v)) (value (v-low l)) (value (to_bits l.v_max))
 
 == rattle/joint_loop/specs/Slices.antt
 from RattleGenerated.Prelude use Err, List, Ok, Result, Some, length, ℕ, ◌≡◌, ◌≤◌, ◌⊎◌, ◌<◌, None

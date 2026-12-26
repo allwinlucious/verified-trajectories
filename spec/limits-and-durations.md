@@ -34,7 +34,9 @@ or the answer that no motion of the duration ends near the target, decided by th
 such joints arrive together at the first binary64 duration that no joint rules out
 ([the same spec](fixed-duration-general.md#several-joints-some-with-different-limits)); with a minimum duration, in
 whole control cycles or on a line they have no binary, and neither have motions without a jerk limit under limits
-per direction. Starts outside limits that are
+per direction. The motion library has position control, velocity control and the stop of these for one joint
+([library-and-online-loop.md](library-and-online-loop.md#limits-for-each-direction)), and not yet the joints that
+arrive together (issue 203). Starts outside limits that are
 the same in both directions are implemented for one and several joints ([start-outside.md](start-outside.md)). The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 

@@ -4,6 +4,7 @@
 
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::reason::{Rule, check};
+use motion::sides::sided;
 
 use crate::back::{both, fine, one, usable};
 use crate::landing::{clamp, end, settle};
@@ -24,7 +25,7 @@ pub fn stood(input: &Input) -> Input
         Control::Position => if input.limits.v_max.to_bits() == INFINITY { Control::Velocity } else { Control::Position },
     };
     let a_max = if input.limits.a_max.to_bits() == INFINITY { f64::from_bits(TOP) } else { input.limits.a_max };
-    let limits = Limits { v_max: input.limits.v_max, a_max, j_max: input.limits.j_max };
+    let limits = Limits { v_max: input.limits.v_max, a_max, j_max: input.limits.j_max, v_min: input.limits.v_min, a_min: input.limits.a_min };
     Input { control, current: input.current, target: input.target, limits }
 }
 
@@ -102,7 +103,8 @@ pub fn outside(input: &Input) -> bool
     ensures back { result ≡ false → ¬ (specs.Out input.now) }
 {
     match check(input) {
-        Some(reason) => starts_past(reason.rule),
+        // There is no way back into limits that differ by direction.
+        Some(reason) => starts_past(reason.rule) && !sided(input),
         None => false,
     }
 }
@@ -147,7 +149,8 @@ fn recovered<level l>(input: &Input) -> Result<Motion, Error>
 }
 
 /// The motion for this input, or why there is none. From a start within the limits it is that of `motion::plan`. From one outside, the
-/// joint first gets back within the limits in the least time in which it can, and then takes the fastest motion from there.
+/// joint first gets back within the limits in the least time in which it can, and then takes the fastest motion from there. Where a limit
+/// differs by direction there is no way back, and such a start is invalid.
 #[total]
 pub fn plan<level l>(input: &Input) -> Result<Motion, Error>
     where l >= 1, logic l
@@ -161,7 +164,7 @@ pub fn plan<level l>(input: &Input) -> Result<Motion, Error>
         Err(e) => return Err(e),
     }
     match check(input) {
-        Some(reason) => if starts_past(reason.rule) { recovered(input) } else { Err(Error::InvalidInput) },
+        Some(reason) => if starts_past(reason.rule) && !sided(input) { recovered(input) } else { Err(Error::InvalidInput) },
         None => Err(Error::InvalidInput),
     }
 }

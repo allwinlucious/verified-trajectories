@@ -111,7 +111,7 @@ class _State(ctypes.Structure):
 
 
 class _Limits(ctypes.Structure):
-    _fields_ = [(name, ctypes.c_double) for name in ("v_max", "a_max", "j_max")]
+    _fields_ = [(name, ctypes.c_double) for name in ("v_max", "a_max", "j_max", "v_min", "a_min")]
 
 
 class _Input(ctypes.Structure):
@@ -304,8 +304,28 @@ def _refused(request):
     return _Input(request.control, _State(request.current.p, 0, 0), request.target, request.limits)
 
 
+def _differ(request):
+    """Whether a limit that is read differs by direction."""
+    limits = request.limits
+    return limits.a_min not in (0, -limits.a_max) or (request.control == 0 and limits.v_min not in (0, -limits.v_max))
+
+
+def _explained_stop(error, state, limits):
+    """The error of a stop, saying why it was refused: for limits that `plan` does not take, v_max too, or a state that cannot come to rest under them."""
+    requests = _Input(0, _State(), _State(), limits), _Input(1, state, _State(), limits)
+    return _explained(error, *requests) if any(map(_differ, requests)) else _explained_start(error, *requests)
+
+
 def _explained_start(error, *requests):
     """The error of a planner that recovers from a start outside the limits, saying why it refused one of these requests."""
+    if any(map(_differ, requests)):  # there is no way back into such limits, so a start outside them is a reason
+        explained = _explained(error, *requests)
+        if explained is error:
+            where = "" if error.joint is None else f"joint {error.joint}: "
+            explained = InvalidInput(f"{where}a joint whose limits differ by direction can't arrive together with others, nor have a minimum "
+                                     "duration or whole cycles")
+            explained.joint = error.joint
+        return explained
     explained = _explained(error, *map(_refused, requests))
     if explained is error and any(_refused(request) is not request for request in requests):
         where = "" if error.joint is None else f"joint {error.joint}: "
@@ -480,19 +500,31 @@ def _state(name, state):
     return _State(*(_number(f"{name}.{field}", x) for field, x in zip(State._fields, values)))
 
 
-def _limits(v_max, a_max, j_max):
-    return _Limits(_number("v_max", v_max), _number("a_max", a_max), _number("j_max", j_max))
+def _lower(name, x, upper):
+    """The limit in the other direction as the library has it, where 0 means the same as the upper one. Next to an upper one that is not 0, nobody
+    who writes 0 here means that."""
+    if x is None:
+        return 0.0
+    limit = _number(name, x)
+    if limit == 0 and upper != 0:
+        raise _wrong(f"{name} is a negative number, or None for the same limit in both directions, not {x!r}")
+    return limit
 
 
-def _request(current, target, v_max, a_max, j_max, control):
+def _limits(v_max, a_max, j_max, v_min=None, a_min=None):
+    v, a, j = _number("v_max", v_max), _number("a_max", a_max), _number("j_max", j_max)
+    return _Limits(v, a, j, _lower("v_min", v_min, v), _lower("a_min", a_min, a))
+
+
+def _request(current, target, v_max, a_max, j_max, control, v_min=None, a_min=None):
     controls = {"position": 0, "velocity": 1}
     if not isinstance(control, str) or control not in controls:
         raise _wrong(f"control is 'position' or 'velocity', not {control!r}")
     return _Input(controls[control], _state("current", current), _state("target", target),
-                  _limits(v_max, a_max, j_max))
+                  _limits(v_max, a_max, j_max, v_min, a_min))
 
 
-def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
+def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None):
     """The fastest motion from `current` to `target`, each a (position, velocity, acceleration).
 
     control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
@@ -511,8 +543,13 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     limits are raised by a hair, no further than it takes, and speed, acceleration and jerk pass them by at most a relative 1e-12 in all. Nothing is
     raised for a `current` more than about 2.3e-13 (relative) past a limit, with a limit of 0, or in position control with a finite v_max above 999999999: give math.inf if no speed limit is meant. In every cycle use
     `replan` or a controller: each plan on the way uses up some of that room.
+
+    `v_min` and `a_min` are the limits in the negative direction, as negative numbers. Without them, and with -v_max and -a_max, both directions have the
+    same limits. Where they differ, all limits have to be finite and not 0, j_max too, no limit is raised as above, and a `current` past a limit by more than a relative 1e-12 of
+    the larger of the two raises InvalidInput: there is no way back into such limits. The acceleration passes them by at most 2e-12 of the larger
+    one, and in position control, until the motion ends, the speed by 2e-11.
     """
-    request = _request(current, target, v_max, a_max, j_max, control)
+    request = _request(current, target, v_max, a_max, j_max, control, v_min, a_min)
     raw = _Trajectory()
     try:
         _call("motion_plan", request, raw)
@@ -521,7 +558,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     return Trajectory(raw, request)
 
 
-def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.inf, control="position"):
+def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None):
     """What a loop that plans in every cycle follows next: `trajectory` itself, or a new Trajectory.
 
     `trajectory` is one that `plan` or `replan` returned; it knows the request it was planned for. `count` is the number of its
@@ -551,7 +588,7 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
         raise _wrong(f"trajectory is one that plan or replan returned, not {trajectory!r}")
     if not isinstance(count, int) or not 0 <= count < 2**64:
         raise _wrong(f"count is a number of cycles, not {count!r}")
-    request = _request(current, target, v_max, a_max, j_max, control)
+    request = _request(current, target, v_max, a_max, j_max, control, v_min, a_min)
     held = _Held(trajectory._request, trajectory._raw)
     code = _function("motion_replan")(held, count, _number("cycle", cycle), request)
     if code == _KEPT:
@@ -563,15 +600,16 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
     return Trajectory(held.trajectory, request)
 
 
-def check(current, target, v_max, a_max, j_max=math.inf, control="position"):
+def check(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None):
     """The first rule that these values break, as a Reason, or None if they break none.
 
-    The rules 17 to 19 say that the current state is outside the limits: `plan` then recovers first. It refuses every other one.
+    The rules 17 to 19 say that the current state is outside the limits: `plan` then recovers first, unless a limit differs by direction. It refuses
+    every other one.
     A motion longer than 7000 s has no Reason, nor has an input for which `plan` raises NoMotion, Unbounded or LimitRange:
     it is not invalid. An argument of the wrong shape or type raises
     InvalidInput, as in `plan`.
     """
-    return _reason("motion_check", _request(current, target, v_max, a_max, j_max, control))
+    return _reason("motion_check", _request(current, target, v_max, a_max, j_max, control, v_min, a_min))
 
 
 def _columns(**arguments):
@@ -714,6 +752,9 @@ class Joint(NamedTuple):
     mode="all_if_moving": as "time" if some joint of the list arrives moving, and else as "independent". On every joint it says:
         all arrive together as soon as one of them arrives moving.
     mode="off": not planned. It goes on at its current acceleration; target and limits are not used and may be anything.
+
+    A joint with a `v_min` or an `a_min` that differs from the other direction is planned by itself: as the only joint of its group, or with
+    "independent". Joints that arrive together with such a limit raise InvalidInput, as does one with a duration that it has to keep to.
     """
     current: tuple
     target: tuple = (0.0, 0.0, 0.0)
@@ -722,6 +763,8 @@ class Joint(NamedTuple):
     j_max: float = math.inf
     control: str = "position"
     mode: str = "time"
+    v_min: float = None
+    a_min: float = None
 
 
 _MODES = {"time": 0, "time_if_necessary": 1, "line": 2, "independent": 3, "off": 4, "moving_together": 1, "all_if_moving": 5}
@@ -736,8 +779,8 @@ def _joint(i, joint):
             raise _wrong(f"joint {i}: mode is one of {', '.join(_MODES)}, not {joint.mode!r}")
         try:
             if joint.mode == "off":  # target and limits are not used, so they may be anything
-                joint = joint._replace(target=(0.0, 0.0, 0.0), v_max=0.0, a_max=0.0, j_max=0.0)
-            one = _request(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control)
+                joint = joint._replace(target=(0.0, 0.0, 0.0), v_max=0.0, a_max=0.0, j_max=0.0, v_min=None, a_min=None)
+            one = _request(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control, joint.v_min, joint.a_min)
         except InvalidInput as error:
             raise _wrong(f"joint {i}: {error}") from None
     except InvalidInput as error:

@@ -13,7 +13,7 @@ what the proof covers, how it was tested). [The library](library.md) uses all of
 | [`brake`](../rattle/brake/), the guaranteed stop | `stop` | [notes](../rattle/brake/NOTES.md) |
 | [`velocity_state`](../rattle/velocity_state/), velocity from any state, and position from any state without a jerk limit | `fastest`, `between`, `fastest_directional`, `stop_directional` | [notes](../rattle/velocity_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
-| [`position_jerk_directional`](../rattle/position_jerk_directional/), the same with separate limits in each direction (`v_min`, `v_max`, `a_min`, `a_max`; not yet used by the library) | `fastest` | [notes](../rattle/position_jerk_directional/NOTES.md) |
+| [`position_jerk_directional`](../rattle/position_jerk_directional/), the same with separate limits in each direction (`v_min`, `v_max`, `a_min`, `a_max`), which the library uses for one joint | `fastest` | [notes](../rattle/position_jerk_directional/NOTES.md) |
 | [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them | `recover` | [notes](../rattle/recovery/NOTES.md) |
 | [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `velocity_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
 | [`queries`](../rattle/queries/), the least and greatest position of a planned motion, also of a joint in a group, when it is at a position or has a speed, and its phases | `motion_extrema`, `motion_first_time_at`, `motion_first_time_at_speed`, `motion_phases` | [notes](../rattle/queries/NOTES.md) |
@@ -51,10 +51,10 @@ against its current spec: any finite `D ≥ 0`, or any two finite ends, which ar
 limits exists, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
 [`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its current spec:
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
-stated errors and relative bounds. It also takes an acceleration limit for each direction (`fastest_directional`, not
-yet used by the library), each kept with [its own allowance](#two-acceleration-limits-of-very-different-size). Its
+stated errors and relative bounds. It also takes an acceleration limit for each direction (`fastest_directional`, which
+the library uses for one joint), each kept with [its own allowance](#two-acceleration-limits-of-very-different-size). Its
 [`stop_directional`](../spec/velocity-state-1dof.md#the-protective-stop-under-limits-per-direction) is the protective stop
-with a velocity and an acceleration limit for each direction (not yet used by the library either): the velocity stays
+with a velocity and an acceleration limit for each direction (the library uses it too): the velocity stays
 within its limits at every instant, with no allowance. `brake` takes one limit for both directions.
 Its `between` is position control without a jerk limit, proved against
 [that spec](../spec/position-state-1dof.md) for an exact displacement, moves of at most `7e3 s`, the stated errors and relative bounds. It requires inputs that

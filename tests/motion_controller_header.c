@@ -18,8 +18,8 @@ static int failures = 0;
     } while (0)
 
 int main(void) {
-    const motion_limits limits = {1, 4, 30};
-    motion_input input = {MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}};
+    const motion_limits limits = {1, 4, 30, 0, 0};
+    motion_input input = {MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30, 0, 0}};
     motion_controller c, before;
     motion_output out, kept;
     motion_trajectory stop;
@@ -106,7 +106,7 @@ int main(void) {
     /* Released, it reads its input again. */
     CHECK(motion_controller_release(&c) == MOTION_OK && motion_controller_release(NULL) == MOTION_INVALID_INPUT);
     CHECK(motion_controller_update(&c, NULL, &out) == MOTION_INVALID_INPUT);
-    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}};
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30, 0, 0}};
     input.current = out.state;
     CHECK(motion_controller_update(&c, &input, &out) == MOTION_OK && out.new_calculation);
 
