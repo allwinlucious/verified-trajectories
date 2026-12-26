@@ -8,6 +8,7 @@ from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.group_motion.types use line-Member
 from Rattle.motion.specs use infinity, Rounded, Size, value
 from Rattle.motion.specs.Axes use Near
+from Rattle.motion.specs.Sides use a-low, v-low
 from Rattle.motion.types use input-Control, input-Input, Position, Velocity
 from Rattle.shared_motion.specs use ONE
 from Rattle.shared_motion.types use sample-Shared
@@ -171,10 +172,15 @@ Astray ms n =
 abbrev pub far : ℕ → ℕ
 far w = cond (eqb w infinity) 9218868437227405311 w
 
--- The speed limit, which velocity control does not have, the acceleration limit, or the jerk limit.
-abbrev pub cap : ℕ → input-Input → ℕ
-cap k i =
-    cond (eqb k 0) (cond (placed i) (far (to_bits i.limits.v_max)) infinity) (cond (eqb k 1) (far (to_bits i.limits.a_max)) (to_bits i.limits.j_max))
+-- The speed limit, which velocity control does not have, the acceleration limit, or the jerk limit: the size of the one in the negative direction if `down`.
+abbrev pub cap : Bool → ℕ → input-Input → ℕ
+cap down k i =
+    cond (eqb k 0) (cond (placed i) (far (cond down (v-low i.limits) (to_bits i.limits.v_max))) infinity)
+      (cond (eqb k 1) (far (cond down (a-low i.limits) (to_bits i.limits.a_max))) (to_bits i.limits.j_max))
+
+-- The direction of a joint with the ratio n where the reference goes down or not: the other one if n is negative.
+abbrev pub facing : ℕ → Bool → Bool
+facing n down = cond (ltb n 9223372036854775808) down (not down)
 
 abbrev pub or-none : Option ℕ → ℕ
 or-none (Some w) = w
@@ -186,12 +192,13 @@ Share l n d w =
     (((l ≡ infinity) ⊎ (bare n ≡ 0)) × (w ≡ infinity))
     ⊎ ((l ≢ infinity) × (bare n ≢ 0) × ((x : Option ℕ) × Rounded (value (bare n)) (value l ⊠ value d) x × (w ≡ or-none x)))
 
--- The least of these.
-abbrev pub Least : ℕ → ℕ → input-Input → List line-Member → ℕ → Type 0
-Least k c r [] w = w ≡ infinity
-Least k c r (m ∷ ms) w =
-    cond m.line ((a : ℕ) × (b : ℕ) × Share (cap k m.input) (num c r m.input) (den c r m.input) a × Least k c r ms b × (w ≡ min a b))
-      (Least k c r ms w)
+-- The least of these, for the reference going down or not.
+abbrev pub Least : Bool → ℕ → ℕ → input-Input → List line-Member → ℕ → Type 0
+Least down k c r [] w = w ≡ infinity
+Least down k c r (m ∷ ms) w =
+    cond m.line
+      ((a : ℕ) × (b : ℕ) × Share (cap (facing (num c r m.input) down) k m.input) (num c r m.input) (den c r m.input) a × Least down k c r ms b × (w ≡ min a b))
+      (Least down k c r ms w)
 
 -- A limit from 1e9 on is none for the solvers, and what stands for it is below 1e9.
 abbrev pub opened : ℕ → ℕ
@@ -201,14 +208,32 @@ opened w = cond (ltb w 4741671816366391296) w infinity
 abbrev pub opened-pull : (a j : ℕ) → ℕ
 opened-pull a j = cond (eqb j infinity) (far a) (opened a)
 
--- The reference with these limits.
-abbrev pub scaled : input-Input → (v a j : ℕ) → input-Input
-scaled r v a j = record {
+-- The upper and the lower limit of the sizes h and l, as words. Where they are the same there is no lower one. A lower limit of 0 would say the same: then the
+-- upper one is 0 as well.
+abbrev pub upward : (h l : ℕ) → ℕ
+upward h l = cond (eqb l 0) 0 h
+
+abbrev pub downward : (h l : ℕ) → ℕ
+downward h l = cond (eqb l h || eqb l 0) 0 (l + 9223372036854775808)
+
+-- The reference with the speed limits v up and l down, the acceleration limits a and b, and the jerk limit j.
+abbrev pub scaled : input-Input → (v l a b j : ℕ) → input-Input
+scaled r v l a b j = record {
   control = r.control;
   current = record { p = r.current.p; v = r.current.v; a = from_bits (start r) };
   target = r.target;
-  limits = record { v_max = from_bits v; a_max = from_bits a; j_max = from_bits j; v_min = from_bits 0; a_min = from_bits 0 };
+  limits = record {
+    v_max = from_bits (upward v l); a_max = from_bits (upward a b); j_max = from_bits j;
+    v_min = from_bits (downward v l); a_min = from_bits (downward a b);
+  };
 }
+
+-- i is the reference r under the limits that hold for all joints on the line.
+abbrev pub Shared-limits : List line-Member → ℕ → (r i : input-Input) → Type 0
+Shared-limits ms c r i =
+    (v : ℕ) × (l : ℕ) × (a : ℕ) × (b : ℕ) × (j : ℕ)
+    × Least false 0 c r ms v × Least true 0 c r ms l × Least false 1 c r ms a × Least true 1 c r ms b × Least false 2 c r ms j
+    × (i ≡ scaled r (opened v) (opened l) (opened-pull a j) (opened-pull b j) j)
 
 -- ---- The motions
 
