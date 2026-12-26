@@ -1,0 +1,78 @@
+-- From what one joint of a group with limits per direction says at two words to what the contract says of every
+-- word between them: the joint has no motion of exactly that duration to exactly its target.
+from Prim.Native.Nat use ℕ, ◌+◌ as ◌⊕◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from Rattle.fixed_duration_general.specs.DirectionalTable use exact_side
+from Rattle.moving_axes_general.specs use Accepted, After, Can, Even, F, JointV, last, Left, PairV, plain, Ready, Rests, Skips, Still, Stop, table_at, Turned, way_at
+from Rattle.moving_axes_general.specs.Ways use exact_way, side_way, Way
+from Rattle.moving_axes_general.specs.Lemmas.Stays use stays
+from Rattle.position_jerk_general.specs.Solve use value
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by, less_part
+from Rattle.position_jerk_general.specs.Lemmas.Grid use F0, gap_mono, le_mono, three, zero_rounds
+from RattleFloats.Proofs.Real use rat-sub, rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Solve.Rat use atom as qatom, follows as qfollows, lin as qlin, ◌&◌ as ◌&ℚ◌, ◌✕◌ as ◌✕ℚ◌
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌
+from RattleGenerated.Prelude use Lift, None, Option, Some
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, 𝟘, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤
+from reals.Rational.Rat use ℚ, neg, ◌//◌, 𝟘 as Q0, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr
+from std.Path use subst, sym, ◌≡◌
+
+-- ---- Words
+
+first : 𝟘 < F 1
+first = less_part _ _ _ three (less_by _ _ _ _ zero_rounds.2 (lin tt (reify atom) unfold follows in tt))
+
+apart : (n : ℕ) → n ≪ last ⊕ 1 → F n < F (n ⊕ 1)
+apart n h =
+    let g = rat_mono _ _ (gap_mono 0 n omega omega) in
+    less_by _ _ _ _ first
+      (lin (g & of_≡ (rat-sub (value 1) (value 0)) & of_≡ (rat-sub (value (n ⊕ 1)) (value n)) & of_≡ F0) (reify atom) unfold follows in tt)
+
+-- A later word is a larger number.
+later : (k m : ℕ) → k ≪ m → m ≦ last → F m ≤ F k → ⊥
+later k m lt hm le = not-lt_of_≤ _ _ (≤_trans _ _ _ (le_mono (k ⊕ 1) m omega omega) le) (apart k omega)
+
+-- ---- Equal limits: what the search for one limit skips
+
+pub rests_even : (q : PairV) → Even q → (t n : ℕ) → n ≦ last ⊕ 1 → Skips (plain q) t n → Rests q t n
+rests_even q ev t n hn skips m tm mn = inl (ev, λ can. skips (F m) can (λ k kt bad. later k m omega omega bad) m mn (≤_refl _))
+
+-- ---- Different limits: between two words of one way the table has no number
+
+pub blocked_between : (q : PairV) (side : Bool) (w : Way) (t m n : ℕ) → Q0 ≼ value q.9 → (w.0 ≡ 0 → ⊥) → t ≦ m → m ≦ n → n ≦ last
+    → way_at q side t ≡ w → way_at q side n ≡ w → table_at q side m ≡ 0
+unfolding way_at table_at side_way exact_side
+blocked_between (d, u, b, w', f, lo, hi, n', p, j) true w t m n j0 nz tm mn nl w1 w3 =
+    let one : value t ≼ value m = rat_reflects _ _ (le_mono t m tm omega) in
+    let two : value m ≼ value n = rat_reflects _ _ (le_mono m n mn omega) in
+    stays _ _ _ _ _ _ _ _ _ _ _ w nz (qlin (j0 ✕ℚ one) (reify qatom) unfold qfollows in tt) (qlin (j0 ✕ℚ two) (reify qatom) unfold qfollows in tt) w1 w3
+blocked_between (d, u, b, w', f, lo, hi, n', p, j) false w t m n j0 nz tm mn nl w1 w3 =
+    let one : value t ≼ value m = rat_reflects _ _ (le_mono t m tm omega) in
+    let two : value m ≼ value n = rat_reflects _ _ (le_mono m n mn omega) in
+    stays _ _ _ _ _ _ _ _ _ _ _ w nz (qlin (j0 ✕ℚ one) (reify qatom) unfold qfollows in tt) (qlin (j0 ✕ℚ two) (reify qatom) unfold qfollows in tt) w1 w3
+
+-- ---- What one joint says, as the contract has it
+
+pub turned_even : (q : PairV) (t : ℕ) (p : JointV) (s : Stop) → Even q → p ≡ plain q → (r : Option ℕ) → Left p s t r → Turned q t (Some r)
+turned_even q t p s ev pe None left = rests_even q ev t (last ⊕ 1) omega (subst (λ z. Skips z t (last ⊕ 1)) pe left)
+turned_even q t p s ev pe (Some n) left = (left.0, left.1, rests_even q ev t n omega (subst (λ z. Skips z t n) pe left.2))
+
+-- The jerk limit of an accepted joint is above 0.
+pub jerk_nonneg : (q : PairV) → Accepted q → (Even q → ⊥) → Q0 ≼ value q.9
+jerk_nonneg (d, u, b, w', f, lo, hi, n', p, j) (inl (same, _)) odd = absurd (odd same)
+jerk_nonneg (d, u, b, w', f, lo, hi, n', p, j) (inr (_, inputs)) odd = qlin inputs.1.13.0 (reify qatom) unfold qfollows in tt
+
+pub rests_sided : (q : PairV) (low : Bool) (w : Way) (t end : ℕ) → (Even q → ⊥) → Q0 ≼ value q.9 → (w.0 ≡ 0 → ⊥) → t ≦ end → end ≦ last
+    → way_at q low t ≡ w → way_at q low end ≡ w → Rests q t (end ⊕ 1)
+rests_sided q low w t end odd j0 nz te el w1 w3 m tm mn =
+    inr (record { lower = (odd, (low, blocked_between q low w t m end j0 nz tm omega el w1 w3)) })
+
+-- At one word, from the table alone.
+pub rests_once : (q : PairV) (low : Bool) (t : ℕ) → (Even q → ⊥) → table_at q low t ≡ 0 → Rests q t (t ⊕ 1)
+rests_once q low t odd none m tm mn =
+    let same : t ≡ m = omega in
+    inr (record { lower = (odd, (low, subst (λ z. table_at q low z ≡ 0) same none)) })
