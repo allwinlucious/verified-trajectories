@@ -203,7 +203,7 @@ The [spec](../spec/start-outside.md) has the rules and the reasons.
 for one joint or any joint of `plan_axes` or `plan_joints`:
 
 - At a switch it is the jerk of the phase that begins there. From the end of the motion on it is 0.
-- Without a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time.
+- Without a jerk limit the acceleration jumps at the switches, and the jerk is 0 at every time. A sample gives the acceleration of the phase that begins at the switch, and at `t = 0` that of the first one, for a joint alone and in a group.
 - Where the acceleration or the speed jumps the jerk would be infinite: this is the jerk right after the jump, 0 without a jerk limit.
 - It is exact, not rounded: 0, or the jerk of the trajectory with its sign. It is rounded toward zero for a joint in a group that moves, and in the control loops for every motion that was planned with
   `min_duration` or `whole_cycles`, also of a single joint: there it is a mix of the jerks of two motions, scaled on a line. It changes where either of the two switches.

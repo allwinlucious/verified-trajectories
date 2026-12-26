@@ -553,7 +553,8 @@ of one or two rows on exact numbers and runs three exact searches.
 | the same | `exact` | the clause of `sample_cycle`, unchanged, on its first result |
 
 The phases are in a list with room for nine, in the caller's stack. `shared_motion::sample::walk` calls itself once for each and has no
-buffer of its own: it is lent two states and hands them on. Whether the motion has ended is one comparison of the duration
+buffer of its own: it is lent two states and hands them on. Before it, the test of the words adds up the phases of each row
+(`fills`, once for each phase) and refuses a negative one. Whether the motion has ended is one comparison of the duration
 with `count · cycle`, in buffers too. The counts are those of [the clauses above](#a-following-cycle): what they do not
 say holds here too. That `sample_cycle` has one answer for a shared motion is not a clause of it, but it follows from `exact`:
 [`Samples.antt`](../tests/attacks/joint_modes/proofs/Samples.antt).

@@ -43,8 +43,9 @@ the ratio of two speeds or distances, kept as two numbers. So the joints are at 
 
 `sample(motion, t)` is, for a finite `t ≥ 0`, the exact state at `t`, each number rounded toward zero to binary64:
 
-1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target). For the kinds 2 and 3, without a jerk limit, and `T > 0` the
-   acceleration is that of the motion at 0, not `a0`;
+1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target). Where `a0` is zero and `T > 0` the
+   acceleration is that of the motion at 0. The words of a joint without a jerk limit have `a0 = 0`, whether it is on its own, in a group or a follower on a line with a joint that has one; a joint with a jerk limit
+   whose `a0` is 0 has a motion that starts with 0, so nothing changes for it;
 2. for `0 < t < T` the scaled mix above, computed without any rounding;
 3. from `T` on the target held: `af`, `vf + af τ`, `pf + vf τ + ½ af τ²` with `τ = t − T`. In velocity control the position goes on from the one that was reached.
 

@@ -211,6 +211,17 @@ def check():
             broken._raw.flip = flip
             expect(f"row {row}, flip = {flip}", refused(broken))
 
+    # A phase of negative length is none, in every function. These words are lengths of phases in the row they are of.
+    lengths = {0: ("w1",), 1: ("w0", "w1", "w2"), 2: ("w0", "w1", "w2"), 3: ("w2", "w3"), 4: ("w0", "w1", "w2", "w3", "w4"),
+               5: ("w0",), 6: ("w0",)}
+    for row, trajectory in plans.items():
+        for name in lengths[row]:
+            broken = copy(trajectory)
+            broken._raw.words[WORDS.index(name)] = bits(-1.0)
+            got = readers(broken)
+            expect(f"planned row {row}, {name} negative",
+                   [f"{call} answered {found!r}" for call, found in got.items() if found != "InvalidInput"])
+
     ways(expect)
 
     # On both sides of the size from which `position` answers.

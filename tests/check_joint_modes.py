@@ -434,6 +434,9 @@ def motion_problems(joint, trajectory, last, steps=40):
         wrong.append(f"holds {tuple(held)}")
     if last == 0:
         return wrong
+    # Without a jerk limit the acceleration may jump at the start: the one at 0 is already that of the motion.
+    if not jerky and abs(first.a - trajectory.sample(math.ulp(0.0)).a) > 1e-9 * (1 + abs(first.a)):
+        wrong.append(f"starts with the acceleration {first.a}")
     # How far the motion itself goes, how fast and how hard: errors are shares of these.
     (p, v, a), (pf, vf, af) = joint.current, joint.target
     a = a if jerky else 0.0

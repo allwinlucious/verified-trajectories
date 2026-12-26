@@ -118,7 +118,7 @@ typedef struct {
 /* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes
  * and motion_replan should fill it in. Words that are not a trajectory (an infinity
  * or a NaN among them, a row that does not exist, a flip other than 0 or 1, a jerk that is not
- * positive) are refused by motion_sample, motion_duration, motion_jerk and motion_recovery with
+ * positive, a phase of negative length) are refused by motion_sample, motion_duration, motion_jerk and motion_recovery with
  * MOTION_INVALID_INPUT, and so are words of a way back that are none, such as a negative time, or one that is not 0 where there is no
  * way back. They are refused at every time t, whichever part of the motion it is in. */
 typedef struct {
@@ -200,7 +200,9 @@ uint32_t motion_replan(motion_held *MOTION_RESTRICT held, uint64_t count, double
 
 /* The position, velocity and acceleration at the time t >= 0, each rounded toward zero.
  * After the end of the motion, for t > 0, the target acceleration is held; if it is 0, so is the
- * target velocity. A motion of duration 0 still gives the current state at t = 0. */
+ * target velocity. A motion of duration 0 still gives the current state at t = 0.
+ * Without a jerk limit the acceleration jumps: at a switch it is that of the phase which begins there, and at t = 0 that of
+ * the first one. */
 uint32_t motion_sample(const motion_trajectory *MOTION_RESTRICT trajectory, double t,
                        motion_state *MOTION_RESTRICT out);
 

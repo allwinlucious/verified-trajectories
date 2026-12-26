@@ -911,6 +911,13 @@ class Wrapper(unittest.TestCase):
                 with self.subTest(wrong), self.assertRaises(motion.InvalidInput):
                     moved.first_time_at(**wrong)
 
+    def test_the_acceleration_at_a_switch(self):
+        # To 1 under an acceleration limit of 1 and no jerk limit: speeds up for 1 s, then brakes for 1 s.
+        joint = motion.Joint((0, 0, 0), (1, 0, 0), 10, 1, math.inf)
+        for moved in (motion.plan((0, 0, 0), (1, 0, 0), 10, 1, math.inf), *motion.plan_joints([joint, joint])):
+            times = (0, math.nextafter(1, 0), 1, math.nextafter(2, 0), 2)
+            self.assertEqual([moved.sample(t).a for t in times], [1, 1, -1, -1, 0])
+
     def test_the_target_of_a_long_cruise_is_reached(self):
         # The phases end 4.001 2^-53 of the distance short of the target.
         joints = [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)]
