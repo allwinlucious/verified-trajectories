@@ -11,10 +11,10 @@ and signs of p + q sqrt(x). There is no tolerance but the ones that the spec sta
 """
 import math
 import random
-import sys
 from collections import Counter
 from fractions import Fraction as Q
 
+import rowcheck
 from common import INVALID, TOO_LONG, rows
 
 RANGE = "ErrorVelocityRange"
@@ -291,34 +291,44 @@ def to_text(case):
     return " ".join(map(repr, case))
 
 
+def read_case(words):
+    require(len(words) == 8 and words[0] == "recovery", f"bad case row: {' '.join(words)}")
+    return tuple(map(float, words[1:]))
+
+
 def read_cases(path):
-    table = {}
-    for _, words in rows(path, skip_input_comments=True):
-        require(len(words) == 9 and words[1] == "recovery", f"bad case row {words[0]}")
-        require(words[0] not in table, f"{path}: repeated id {words[0]}")
-        table[words[0]] = tuple(map(float, words[2:]))
+    table = rowcheck.read_cases(path, read_case)
     require(table, f"{path}: no cases")
     return table
 
 
 def check(case_path, result_path):
-    table, seen, counts, wrong = read_cases(case_path), set(), Counter(), []
-    for lineno, words in rows(result_path):
-        name = words[0]
-        require(name in table and name not in seen, f"{result_path}:{lineno}: unknown or repeated id {name}")
-        seen.add(name)
-        why = reason(table[name], words[1:])
+    table, counts, wrong = read_cases(case_path), Counter(), []
+    for name, words in rowcheck.read_answers(result_path, table).items():
+        why = reason(table[name], words)
         if why:
-            wrong.append(f"{name}: {why}: {to_text(table[name])} -> {' '.join(words[1:])}")
+            wrong.append(f"{name}: {why}: {to_text(table[name])} -> {' '.join(words)}")
         else:
             status, rising, phases = reference(table[name])
             shape = status if status != "ok" else ("still" if not any(phases) else "rising" if rising else "falling")
             counts[shape] += 1
-    require(len(seen) == len(table), f"{len(table) - len(seen)} cases have no answer")
     for line in wrong[:20]:
         print("WRONG", line)
     print(f"{len(table)} cases, {len(wrong)} wrong;", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
     return not wrong
+
+
+def write_cases(*args):
+    for index, case in enumerate(cases(*map(int, args))):
+        print(f"c{index} recovery {to_text(case)}")
+
+
+def write_moves(path):
+    """The moves of the moderate cases, for oracle/ruckig."""
+    for name, case in read_cases(path).items():
+        if moderate(case):
+            for target, row in zip(TARGETS, oracle_rows(case)):
+                print(f"{name}{target} recovery {row}")
 
 
 # --- Ruckig, through its public interface ----------------------------------------------------------------
@@ -459,24 +469,6 @@ def against(case_path, result_path, ruckig_path):
     return ok
 
 
-def main(argv):
-    if len(argv) >= 2 and argv[1] == "cases":
-        for index, case in enumerate(cases(*map(int, argv[2:4]))):
-            print(f"c{index} recovery {to_text(case)}")
-        return 0
-    if len(argv) == 3 and argv[1] == "ruckig":
-        for name, case in read_cases(argv[2]).items():
-            if moderate(case):
-                for target, row in zip(TARGETS, oracle_rows(case)):
-                    print(f"{name}{target} recovery {row}")
-        return 0
-    if len(argv) == 4 and argv[1] == "check":
-        return 0 if check(argv[2], argv[3]) else 1
-    if len(argv) == 5 and argv[1] == "against":
-        return 0 if against(*argv[2:]) else 1
-    print(__doc__, file=sys.stderr)
-    return 2
-
-
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "ruckig": (write_moves, 1, 1), "check": (check, 2, 2),
+                               "against": (against, 3, 3)}, asserts=False)

@@ -48,6 +48,7 @@ from common import (
     velocity_state_t_star, velocity_state_tolerances, velocity_t_star,
     velocity_tolerance,
 )
+from phases import integrate
 
 
 # ---------------------------------------------------------------------------
@@ -186,17 +187,14 @@ def replay(v0, a0, limit, jerk, phases, v_max=None, slack=LIMIT_TOL):
     a, v = a0, v0
     float_a, float_v = float(a0), float(v0)
     t = 0
-    for fd, fj in phases:
-        d, j = Q(fd), Q(fj)
+    phases = list(phases)
+    exact = integrate(((Q(fd), Q(fj)) for fd, fj in phases), 0, v0, a0)
+    for (fd, fj), (d, j, _, next_v, next_a, turn) in zip(phases, exact):
         require(d >= 0, "negative phase duration")
         require(abs(j) <= jerk, "jerk over limit")
-        next_a = a + j*d
         require(max(abs(a), abs(next_a)) <= (1 + slack)*limit, "acceleration over limit")
-        next_v = v + (a + next_a)*d/2
-        if v_max is not None and j and 0 < -a/j < d:
-            require(abs(v - a*a/(2*j)) <= (1 + slack)*v_max,
-                    "velocity over limit inside phase")
         if v_max is not None:
+            require(turn is None or abs(turn) <= (1 + slack)*v_max, "velocity over limit inside phase")
             require(max(abs(v), abs(next_v)) <= (1 + slack)*v_max, "velocity over limit")
         a, v = next_a, next_v
         t += d
@@ -262,18 +260,12 @@ def position_jerk_state_result(case, status, fields):
     # Exact rational replay, with position integrated per phase.
     p, v, a = Q(0), v0, Q(0)
     float_p, float_v, float_a = 0.0, float(v0), 0.0
-    for dd, u in zip(durations, jerks):
+    for dd, u, next_p, next_v, next_exact_a, turn in integrate(zip(durations, jerks), p, v, a):
         fd, fj = float(dd), float(u)
-        require(max(abs(a), abs(a + u * dd)) <= (1 + Q(1, 2**51)) * a_max,
-                "acceleration over limit")
-        require(max(abs(v), abs(v + a * dd + u * dd * dd / 2)) <= (1 + Q(1, 2**51)) * v_max,
-                "velocity over limit")
-        if u and 0 < -a / u < dd:
-            s = -a / u
-            require(abs(v + a * s + u * s * s / 2) <= (1 + Q(1, 2**51)) * v_max,
-                    "velocity over limit inside phase")
-        p, v, a = (p + v * dd + a * dd * dd / 2 + u * dd**3 / 6,
-                   v + a * dd + u * dd * dd / 2, a + u * dd)
+        require(max(abs(a), abs(next_exact_a)) <= (1 + Q(1, 2**51)) * a_max, "acceleration over limit")
+        require(max(abs(v), abs(next_v)) <= (1 + Q(1, 2**51)) * v_max, "velocity over limit")
+        require(turn is None or abs(turn) <= (1 + Q(1, 2**51)) * v_max, "velocity over limit inside phase")
+        p, v, a = next_p, next_v, next_exact_a
         next_a = float_a + fj * fd
         next_v = float_v + (float_a + next_a) * (fd * 0.5)
         float_p, float_v, float_a = float_p + (float_v + next_v) * (fd * 0.5), next_v, next_a

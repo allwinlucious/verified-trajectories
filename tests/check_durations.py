@@ -13,10 +13,7 @@ nor the argument of the program (which durations can't be skipped) are part of t
 those of each joint's own motion: the comparisons with the minimum duration and with a number of cycles are exact.
 """
 import math
-import multiprocessing
-import os
 import random
-import sys
 from collections import Counter
 from fractions import Fraction as Q
 
@@ -24,6 +21,7 @@ import check_fixed_duration_general as one
 import check_fixed_duration_state as plain
 from check_moving_axes_general import DEEP, TOO_LONG, Direction
 from check_moving_axes_general import cases as moving_cases
+import rowcheck
 from common import INVALID, rows
 
 C_LO, C_HI = 1e-6, 1e3
@@ -272,45 +270,42 @@ def for_ruckig(joint):
     return (d, u, 0.0, w, 0.0, m, r, math.inf) if math.isfinite(d) and Q(d) == Q(q) - Q(p) else None
 
 
+def read_case(words):
+    kind, count, *numbers = words
+    size = 1 + (kind == "cycles")
+    assert kind in KINDS and len(numbers) >= size, "bad case"
+    joints, tokens = [], numbers[size:]
+    for _ in range(int(count)):
+        assert tokens, "bad case"
+        joint, tokens = read_joint(tokens)
+        joints.append(joint)
+    assert not tokens, "bad case"
+    return kind, tuple(map(float, numbers[:size])), joints
+
+
 def read_cases(path):
-    out = {}
-    for _, (case_id, kind, count, *numbers) in rows(path, skip_input_comments=True):
-        size = 1 + (kind == "cycles")
-        assert kind in KINDS and case_id not in out and len(numbers) >= size, "bad case"
-        joints, tokens = [], numbers[size:]
-        for _ in range(int(count)):
-            assert tokens, "bad case"
-            joint, tokens = read_joint(tokens)
-            joints.append(joint)
-        assert not tokens, "bad case"
-        out[case_id] = kind, tuple(map(float, numbers[:size])), joints
-    return out
+    return rowcheck.read_cases(path, read_case)
 
 
-def verdict(job):
-    """(status, None) for a right answer, (None, why) for a wrong one."""
-    case_id, case, tokens = job
-    try:
-        assert case is not None, "unknown or repeated case"
-        return f"{case[0]} {check_line(*case, tokens)}", None
-    except (AssertionError, ValueError) as error:
-        return None, f"{case_id}: {error}"
+def check_row(case, tokens):
+    return f"{case[0]} {check_line(*case, tokens)}"
 
 
 def check(case_path, result_path):
-    expected = read_cases(case_path)
-    left, jobs = dict(expected), []
-    for _, (case_id, *tokens) in rows(result_path):
-        jobs.append((case_id, left.pop(case_id, None), tokens))
-    with multiprocessing.Pool(min(4, os.cpu_count() or 1)) as pool:
-        verdicts = pool.map(verdict, jobs, chunksize=4)
-    failures = [why for _, why in verdicts if why] + [f"{case_id}: no result" for case_id in left]
-    for status, count in sorted(Counter(good for good, _ in verdicts if good).items()):
-        print(f"{status:32} {count}")
-    print(f"{len(expected)} cases, {len(failures)} failures")
-    for failure in failures[:20]:
-        print(failure)
-    return bool(expected) and not failures
+    return rowcheck.check(read_cases(case_path), result_path, check_row, width=32, processes=True, chunk=4)
+
+
+def write_cases(*args):
+    for index, (kind, setting, joints) in enumerate(cases(*map(int, args))):
+        print(f"d{index} {kind} {len(joints)} {' '.join((*map(repr, setting), *map(written, joints)))}")
+
+
+def write_ruckig(path):
+    """The cases that Ruckig's harness can be asked."""
+    for case_id, (kind, setting, joints) in read_cases(path).items():
+        taken = list(map(for_ruckig, joints))
+        if valid(kind, setting, joints) and None not in taken:
+            print(f"{case_id} {kind} {len(taken)} {' '.join(map(repr, (*setting, *(x for q in taken for x in q))))}")
 
 
 # --- against Ruckig ---------------------------------------------------------------------------------------
@@ -397,19 +392,5 @@ def against(case_path, result_path, ruckig_path):
 
 
 if __name__ == "__main__":
-    if not __debug__:
-        sys.exit("check_durations.py decides with assert: run it without -O")
-    if sys.argv[1:2] == ["cases"]:
-        for index, (kind, setting, joints) in enumerate(cases(*map(int, sys.argv[2:4]))):
-            print(f"d{index} {kind} {len(joints)} {' '.join((*map(repr, setting), *map(written, joints)))}")
-    elif len(sys.argv) == 3 and sys.argv[1] == "ruckig":
-        for case_id, (kind, setting, joints) in read_cases(sys.argv[2]).items():
-            taken = list(map(for_ruckig, joints))
-            if valid(kind, setting, joints) and None not in taken:
-                print(f"{case_id} {kind} {len(taken)} {' '.join(map(repr, (*setting, *(x for q in taken for x in q))))}")
-    elif len(sys.argv) == 4 and sys.argv[1] == "check":
-        sys.exit(0 if check(*sys.argv[2:]) else 1)
-    elif len(sys.argv) == 5 and sys.argv[1] == "against":
-        sys.exit(0 if against(*sys.argv[2:]) else 1)
-    else:
-        sys.exit(__doc__)
+    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "ruckig": (write_ruckig, 1, 1), "check": (check, 2, 2),
+                               "against": (against, 3, 3)})
