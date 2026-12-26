@@ -669,7 +669,7 @@ where every target has to be proved ([what you have to trust](../docs/trust.md#w
 
 Believed bounds, from the code and the model of the search rule. Proved for the shipped code are the 93 probes per search of
 `multi_axis` (in the row of `plan_axes`), of `ramps` (the rows of `plan` with 2 or 3 searches in a solve, and `stop`, with at most 279 in
-a call, or 837 with an infinite or a zero acceleration limit, or a zero jerk limit) and of `recovery`, which the library does not reach, and 100 per search of `sample`,
+a call, or 837 with an infinite or a zero acceleration limit, or a zero jerk limit) and of `recovery`, which the library reaches from a start outside the limits, and 100 per search of `sample`,
 `duration` and `sample_cycle`: at most 600 in a call or in a cycle that follows (the clauses `most` in `rattle/motion/src`). The
 bracket of these searches reaches up to the word of infinity, so their proved limit is larger. The full
 table with every loop is in the [docs page](../docs/determinism-and-running-time.md).

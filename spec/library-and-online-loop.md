@@ -770,8 +770,7 @@ In position control `v_max' = max(v_max, x.v, w)` using only the values among `x
 neither raises a bound nor is an error by itself: the effective limit stays unchanged and the ordinary existence
 test decides. With `j_max = +∞` there is no settled-speed term and `a` is ignored; in position control the same
 per-side formulas raise `v_max'` or `v_min'` from `x.v` only within its tolerance. Velocity control has no velocity
-bounds. An out-of-tolerance state is an error; with recovery built, [limits-and-durations.md](limits-and-durations.md)
-replaces current-state error by a recovery. Targets get no tolerance: `af` must lie in `[a_min, a_max]`, and in
+bounds. From an out-of-tolerance state the joint first recovers ([start-outside.md](start-outside.md), [limits-and-durations.md](limits-and-durations.md)). Targets get no tolerance: `af` must lie in `[a_min, a_max]`, and in
 position control `vf` in `[v_min, v_max]`.
 
 What is proved then: guarantees 2–5 hold with the per-side effective bounds in place of the given ones. In particular
@@ -1017,7 +1016,7 @@ controller's stored trajectory, expected input and cycle count are unchanged. Th
 | current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | a recovery ([start-outside.md](start-outside.md)), also in Python's `plan_axes`, and `Line` for a group on a line. C's `motion_plan_axes` takes positions only, so it has no such start |
 | position control with `x.v < (1 + τ) v_min` or `x.v > (1 + τ) v_max` | the same |
 | `j_max = +∞` with `af ≠ 0` | `ErrorInvalidInput` |
-| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a fresh recovery unless the library rest rule keeps a rest; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
+| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | a fresh recovery ([start-outside.md](start-outside.md)) unless the library rest rule keeps a rest; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
 | `δ` not finite or outside its range (at controller construction, or in a standalone `Discrete` input; the loop ignores input `δ`) | `ErrorInvalidInput` |
 | `t < 0` | `ErrorInvalidInput` |
 | `sample` at a finite `t` whose exact state is not finite in binary64 (overflow, defined under *Sampling at any time*) | `ErrorInvalidInput` |
@@ -1040,8 +1039,8 @@ have one and others do not, and the library must decide exactly which. A state l
 difference `pf − p0` in position control); accelerations `a0, af` are finite binary64 values; cycle time `δ` stays in
 `[1e-6, 1e3]` (when used: at controller construction or as a `Discrete` input); every returned trajectory duration
 `T` is at most `7e3` s. State and target limit bounds are **not**
-part of this structural range: current-state bounds are accepted within the per-bound `τ` tolerance or recovered when
-recovery is built, and target bounds are checked in the error table and validation rule 3. Anything outside the
+part of this structural range: current-state bounds are accepted within the per-bound `τ` tolerance or recovered
+([start-outside.md](start-outside.md)), and target bounds are checked in the error table and validation rule 3. Anything outside the
 structural range is rejected with `ErrorInvalidInput`; a valid input whose least duration exceeds `7e3 s`, or with
 `t_min > 7e3`, is `ErrorTrajectoryDuration`. The lower limit `1e-6` and the cycle-time lower bound are kept because the
 arithmetic proofs need bounded nonzero divisors and rounding terms. The old caps `|p0|, |pf| ≤ 1e9`, `|pf − p0| ≤
@@ -1072,7 +1071,7 @@ calculation succeeds: it may still return `ErrorTrajectoryDuration`.
 With symmetric limits these are the absolute bounds; `v_min = −v_max` and `a_min = −a_max` by default. Rules 2 and 3
 check the **given** limits strictly (no `τ`, no effective limits and no recovery) and only when their switch is on;
 rule 1 never checks them. A calculation instead accepts a current state past a bound by at most relative `τ` through
-the effective limits, and with recovery built accepts any out-of-limit current state by recovery; target bounds are
+the effective limits, and one further out by a recovery ([start-outside.md](start-outside.md), with the few starts that it refuses); target bounds are
 always errors. Thus validation's accepted state set is a strict subset of the calculation's accepted set; with both
 switches on, success means the state and target pass the strict directional bounds, so a motion exists for every
 displacement and a calculation from the numbers as given does not return `ErrorInvalidInput` (it may still return
@@ -1204,7 +1203,7 @@ Each row is checked in exact arithmetic on the returned phases.
 | jerk-limited, on the ramp into a cruise at `v_max`, target moved farther | accepted; planned from the stored state |
 | late in a trajectory arriving at `vf = v_max` with `af > 0`, `a_max` doubled, target unchanged | success, `T` at most the old remaining time |
 | late in a trajectory, target unchanged, `t_min` raised or `Discrete` switched on mid-motion | rest not kept; new plan meets new timing or `ErrorInvalidInput` |
-| a current state past a limit by less than `τ` relative; by `1e-9` relative | accepted; `ErrorInvalidInput` until recovery is built ([limits-and-durations.md](limits-and-durations.md)), then a recovery |
+| a current state past a limit by less than `τ` relative; by `1e-9` relative | accepted; a recovery ([start-outside.md](start-outside.md)) |
 | `validate_input` with each pair of switches, one broken rule at a time | the reason names that rule, field and axis |
 | `validate_input` with two broken fields on one axis | names the earlier field in the declared field order |
 | `new_calculation` and `time` over a loop with one target change | true on the first and the changed cycle; `time = k δ` |
@@ -1212,7 +1211,7 @@ Each row is checked in exact arithmetic on the returned phases.
 | `get_first_time_at_position` at a tangency, a repeated position, `pf` itself at `T`, one never reached, after `time_after` | the first time, or nothing; `pf` with no earlier match returns `T` |
 | `sample` at `0` (including a zero-length first phase), at every phase boundary, at `T`, beyond `T` | matches the rules above; after `T` the exact target continuation, with no drift |
 | every row of the error table, plus NaN, `±∞`, `−0.0`, subnormals, range ends | the listed code; output unchanged |
-| random bit patterns in every field | an error or a success that passes the applicable guarantees (with recovery built, limits-and-durations.md's where it recovers); never a crash |
+| random bit patterns in every field | an error or a success that passes the applicable guarantees ([start-outside.md](start-outside.md)'s where it recovers); never a crash |
 | velocity control from `v0 = 5000` to `vf = 0`, and a large finite `p0` | accepted, no `ErrorInvalidInput` |
 | `p0 = 1`, `pf = 1e-20`, whose f64 difference is inexact | planned for the exact `pf − p0` |
 | acceptance: a C++ and a Python program drive a simulated joint | every commanded state passes guarantees 1 and 3 |

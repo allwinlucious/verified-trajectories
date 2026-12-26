@@ -6,7 +6,7 @@ change before a useful bound can be proved, and the order of the work that is le
 
 **Where it stands.** Equal bits are proved for the six solver crates of [the table below](#one-result-crate-by-crate), for `sample`,
 `duration` and `sample_cycle` of `motion`, for a control cycle that follows its motion, and for a stop, of one joint and of several,
-[from every state](../spec/determinism-and-running-time.md#stops). The number of probes is proved for
+[from every state that is not outside the limits given](../spec/determinism-and-running-time.md#stops). The number of probes is proved for
 the searches of `recovery`, `multi_axis`, `ramps` and those same calls of `motion`. **Two calls for one joint have one proved limit on all of their exact work:** a stop, from every state that is not outside the limits,
 [at most 3,186,081 steps](../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop) (1,857,203 where it runs no search; for limits as they usually are, not for an infinite or a zero acceleration limit, or a zero jerk limit), and a cycle that follows its motion,
 [at most 1,168,340, or 2,625,235 for a motion planned with a timing, and 93,000 more with a way back](../spec/determinism-and-running-time.md#the-work-of-a-following-cycle). Such a cycle computes in buffers of 340 limbs, on numbers of
@@ -412,7 +412,8 @@ separate line of work: each step also states one answer for the functions it tou
 3. **Stop**: `brake`, `stop`, `protective_stop`. The float loops of 16 and 4 are `for` loops over a range. The
    exact conditions use the older numbers (a frame per word), with a proved number of steps; they still have to move to the numbers of step 1, for the
    heap and the depth. One answer for every
-   state, at most 279 probes where `brake` refuses the state, and at most 3,186,081 steps in all are done (2026-12-25). **Left:** the steps of a stop with an infinite or a zero acceleration limit, or a zero jerk limit, which
+   state that is not outside the limits given, at most 279 probes where `brake` refuses the state, and at most 3,186,081 steps in all are done (2026-12-25). **Left:** a stop from a state outside the limits, which plans a way back
+   first (the row `outside` [above](#one-result-crate-by-crate)): one answer and a number of steps; the steps of a stop with an infinite or a zero acceleration limit, or a zero jerk limit, which
    [`rattle/unlimited`](../rattle/unlimited/NOTES.md) answers: only its words are counted, at most 837.
 4. **Plan**, row by row, then `plan`, the `update` that plans, and `ffi`. `velocity` has no loop: nothing to
    count. `velocity_state` and `position_state` inherit the counted search of `ramps`; under limits per direction
