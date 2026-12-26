@@ -91,6 +91,9 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and recover
 | [velocity_state](velocity_state/src/counts.rt), `hides` | no wrong motion: `between_counted` reports 2 words and no step for them. It meets the contract without one clause | `least`: a step or more for each word |
 | [position](position/src/wrong.rt) and [brake](brake/src/wrong.rt), `forgets` | no wrong motion: `between` and `stop_counted` set the count of the steps to 0. They meet the contract without one clause | `grows`: the count never goes down |
 | [unlimited](unlimited/src/rates.rt), `unasked` | no wrong motion: `rate_counted` adds nothing to the count where the rate is constant. It meets the contract without one clause | `crosses`: such an answer has tried two words or more |
+| [unlimited](unlimited/src/rates.rt), `overcounts` and `restarts` | no wrong motion: `rate_counted` adds 838 words, or counts right and sets the count to 0 for "more than 7000 s". Each meets the contract without one clause | `steps` for the first, `onward` for the second |
+| [position](position/src/wrong.rt), `overcounts` | no wrong motion: `between` reports 67,995 steps. It meets the contract without one clause | `steps`: 67,994 at most |
+| [durations](durations/src/wrong.rt), `overcounts` | no wrong motion: `minimum` says that one joint was asked 18 times. It meets the contract without one clause | `Rounds`: 17 at most for one joint |
 | [unlimited](unlimited/src/rates.rt), `forgets` | no wrong motion: `rate_counted` sets the count of the words to 0 for every input | `onward`, and `tries` or `crosses` for an answer that moves |
 | [unlimited](unlimited/src/rates.rt), `signed_zero` | no wrong motion, other bits: a constant rate lasts for -0.0 s instead of 0.0 s | `Time` ([`refused`](unlimited/proofs/Zero.antt)) |
 | [velocity](velocity/src/attack.rt), `refuses` | none: `with_duration` calls every input invalid. It meets `agrees` and `even`, which say nothing of an error | `outcome`, and `exact` |
@@ -111,7 +114,7 @@ Two folders were written with their contracts, not after them. [late](late/src/l
 why an input is refused, what the jerk is at a time and how long each joint needs alone. They never met a published
 contract, and it is proved that none of them can meet the present ones where it differs from the library.
 
-The rows have one cause in common, but for the first of `durations`, `sooner` there, that of `fixed_duration_state`, `early` of fixed_duration_general, the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the twenty-two that say "no wrong motion",
+The rows have one cause in common, but for the first of `durations`, `sooner` there, that of `fixed_duration_state`, `early` of fixed_duration_general, the two about a jump of `T*` (`elsewhere.rt` and `two_ends.rt`), `plain` of recovery, the twenty-five that say "no wrong motion",
 the one that says "no wrong word", and those of `takes_all_day`, `never`, `creeps`, `unnumbered`, `refuses` of velocity and `admits_nothing`: an end error was allowed relative to the limits, to the longest joint, to an acceleration that hardly lasts or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
 

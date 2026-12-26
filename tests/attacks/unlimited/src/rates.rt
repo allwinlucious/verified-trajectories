@@ -3,7 +3,7 @@
 use unlimited::plan::{Answer, Error, Phases, rate, rate_counted};
 
 ghost { use Rattle.unlimited.specs as promised };
-ghost { from Rattle.unlimited.types use Moving, Steady };
+ghost { from Rattle.unlimited.types use Moving, Steady, TrajectoryDuration };
 
 #[total]
 pub fn refuses(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64) -> Result<Answer<Phases>, Error>
@@ -86,6 +86,41 @@ pub fn unasked<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried:
     }
 }
 
+/// The right answer, and the count grows by one word more than the limit.
+#[total]
+pub fn overcounts<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures rate { promised.Rate x0 x1 b c m l result }
+    ensures tries { (q : _) → result ≡ Ok (Moving q) → tried.old + 2 ≤ tried.new }
+    ensures crosses { (t : _) → result ≡ Ok (Steady t) → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+    ensures lost { tried.new ≡ tried.old + 838 }
+{
+    *tried += 838;
+    rate(x0, x1, b, c, m, l)
+}
+
+/// The right answer and the right count, but when it takes more than 7000 s the count starts again at 0.
+#[total]
+pub fn restarts<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64, tried: &mut u64) -> Result<Answer<Phases>, Error>
+    where k >= 1, logic k
+    requires room { tried.old ≤ 1000 }
+    ensures rate { promised.Rate x0 x1 b c m l result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures tries { (q : _) → result ≡ Ok (Moving q) → tried.old + 2 ≤ tried.new }
+    ensures crosses { (t : _) → result ≡ Ok (Steady t) → tried.old + 2 ≤ tried.new }
+    ensures lost { result ≡ Err TrajectoryDuration → tried.new ≡ 0 }
+{
+    match rate_counted(x0, x1, b, c, m, l, tried) {
+        Err(Error::TrajectoryDuration) => {
+            *tried = 0;
+            Err(Error::TrajectoryDuration)
+        }
+        other => other,
+    }
+}
+
 /// The right answer, but a time of 0.0 s becomes -0.0.
 #[total]
 pub fn signed_zero<level k>(x0: u64, x1: u64, b: u64, c: u64, m: u64, l: u64) -> Result<Answer<Phases>, Error>
@@ -110,6 +145,11 @@ fn starts_the_count_again() {
     tried = 100;
     assert!(matches!(unasked(0, one, one, one, one, 0, &mut tried), Ok(Answer::Steady(_))));
     assert!(tried == 100);
+    assert!(matches!(overcounts(0, one, one, one, one, 0, &mut tried), Ok(Answer::Steady(_))));
+    assert!(tried == 938);
+    tried = 100;
+    assert!(matches!(restarts(0, (1e8f64).to_bits(), one, one, one, 0, &mut tried), Err(Error::TrajectoryDuration)));
+    assert!(tried == 0);
 }
 
 // The way 2^-1074 at the rate 2 takes less than the least number of seconds.
