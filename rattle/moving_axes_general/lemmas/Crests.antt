@@ -1,0 +1,126 @@
+-- Four inequalities about the crest polynomial p(s) = s²/4 + e and the top speed of a row.
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from reals.Rational.Rat use ℚ, 𝟘, leb, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from native.Rat use leb→≤, ≤→leb
+from native.Rat.Dec use T
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.moving_axes_general.specs.Lemmas.Rules use More
+
+which : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+which true = inl refl
+which false = inr refl
+
+to_path : (b : Bool) → T b → b ≡ true
+to_path true h = refl
+to_path false h = absurd h
+
+of_path : (b : Bool) → b ≡ true → T b
+of_path b e = subst T (sym e) tt
+
+-- x ≤ y or not.
+decide : (x y : ℚ) → (x ≤ y) ⊎ More x y
+decide x y = elim (which (leb x y))
+    [ inl ey ↦ inl (leb→≤ x y (of_path _ ey))
+    | inr en ↦ inr (λ h. false≢true (sym en ∙ to_path _ (≤→leb x y h))) ]
+
+-- A comparison that cannot be strict the other way.
+unless : (x y : ℚ) → (More x y → ⊥) → x ≤ y
+unless x y deny = elim (decide x y) [ inl h ↦ h | inr bad ↦ absurd (deny bad) ]
+
+-- From q s ≤ p t (all positive): q² > g t² gives p² > g s².
+carry : (p q s t g : ℚ) → More s 𝟘 → More t 𝟘 → More q 𝟘 → q * s ≤ p * t
+    → More (q * q) (g * (t * t)) → More (p * p) (g * (s * s))
+carry p q s t g s0 t0 q0 k big =
+    let sum : 𝟘 ≤ p * t + q * s = lin (k & q0 ✕ s0) (reify atom) unfold follows in tt in
+    let sq : (q * s) * (q * s) ≤ (p * t) * (p * t) = lin (k ✕ sum) (reify atom) unfold follows in tt in
+    λ bad. lin (sq & bad ✕ (t0 ✕ t0) & big ✕ (s0 ✕ s0)) (reify atom) unfold follows in tt
+
+-- p(s) = s²/4 + e
+abbrev pub crest : ℚ → ℚ → ℚ
+crest e s = (s * s) * (1 // 4) + e
+
+-- p(s)² > g s² stays true towards smaller s on the left part s² ≤ 4 g
+pub crest_left : (e g s2 s3 : ℚ) → More s2 𝟘 → s2 ≤ s3 → (s3 * s3) ≤ (4 // 1) * g
+    → More (crest e s3) 𝟘 → More (crest e s2) 𝟘
+    → More (crest e s3 * crest e s3) (g * (s3 * s3)) → More (crest e s2 * crest e s2) (g * (s2 * s2))
+crest_left e g s2 s3 s20 h23 hg p30 p20 big =
+    let s30 : More s3 𝟘 = λ bad. lin (bad & s20 & h23) (reify atom) unfold follows in tt in
+    let high : More e ((s3 * s3) * (1 // 4)) =
+        λ bad. lin (big & bad ✕ p30 & bad ✕ (s30 ✕ s30) & hg ✕ (s30 ✕ s30)) (reify atom) unfold follows in tt in
+    let f : (s2 * s3) * (1 // 4) ≤ e = lin (high & h23 ✕ s30) (reify atom) unfold follows in tt in
+    let k : crest e s3 * s2 ≤ crest e s2 * s3 = lin (h23 ✕ f) (reify atom) unfold follows in tt in
+    carry (crest e s2) (crest e s3) s2 s3 g s20 s30 p30 k big
+
+-- and towards larger s on the right part s² > 4 g
+pub crest_right : (e g s1 s2 : ℚ) → More s1 𝟘 → s1 ≤ s2 → 𝟘 ≤ g → More (s1 * s1) ((4 // 1) * g)
+    → More (crest e s1) 𝟘
+    → More (crest e s1 * crest e s1) (g * (s1 * s1)) → More (crest e s2 * crest e s2) (g * (s2 * s2))
+crest_right e g s1 s2 s10 h12 g0 far p10 big =
+    let s20 : More s2 𝟘 = λ bad. lin (bad & s10 & h12) (reify atom) unfold follows in tt in
+    elim (decide g e)
+    [ inl ge ↦
+        let a0 : More ((s2 * s2) * (1 // 4) - g) 𝟘 =
+            λ bad. lin (bad & far & h12 ✕ s10 & h12 ✕ s20) (reify atom) unfold follows in tt in
+        λ bad. lin (bad & a0 ✕ a0 & a0 ✕ ge & ge ✕ ge & ge ✕ g0) (reify atom) unfold follows in tt
+    | inr lt ↦
+        let f : e ≤ (s1 * s2) * (1 // 4) = lin (lt & far & h12 ✕ s10) (reify atom) unfold follows in tt in
+        let k : crest e s1 * s2 ≤ crest e s2 * s1 = lin (h12 ✕ f) (reify atom) unfold follows in tt in
+        carry (crest e s2) (crest e s1) s2 s1 g s20 s10 p10 k big ]
+
+-- From p1² ≤ g s1² and p3² ≤ g s3² (all positive): p1 p3 ≤ g s1 s3.
+mix : (p1 p3 s1 s3 g : ℚ) → More s1 𝟘 → More s3 𝟘 → 𝟘 ≤ g → More p1 𝟘 → More p3 𝟘
+    → p1 * p1 ≤ g * (s1 * s1) → p3 * p3 ≤ g * (s3 * s3) → p1 * p3 ≤ g * (s1 * s3)
+mix p1 p3 s1 s3 g s10 s30 g0 p10 p30 h1 h3 =
+    let r : 𝟘 ≤ g * (s1 * s3) = lin (g0 ✕ (s10 ✕ s30)) (reify atom) unfold follows in tt in
+    let u : 𝟘 ≤ g * (s1 * s1) = lin (g0 ✕ (s10 ✕ s10)) (reify atom) unfold follows in tt in
+    let both : (p1 * p3) * (p1 * p3) ≤ (g * (s1 * s3)) * (g * (s1 * s3)) =
+        lin (h1 ✕ (p30 ✕ p30) & h3 ✕ u) (reify atom) unfold follows in tt in
+    let w : More (p1 * p3 + g * (s1 * s3)) 𝟘 = λ bad. lin (bad & r & p10 ✕ p30) (reify atom) unfold follows in tt in
+    unless _ _ (λ bad. lin (both & bad ✕ w) (reify atom) unfold follows in tt)
+
+-- The middle point of a convex combination.
+under : (p1 p2 p3 s1 s2 s3 g : ℚ) → More s3 s1 → s1 ≤ s2 → s2 ≤ s3 → More p1 𝟘 → More p2 𝟘 → More p3 𝟘
+    → (s3 - s1) * p2 ≤ (s3 - s2) * p1 + (s2 - s1) * p3 → p1 * p3 ≤ g * (s1 * s3)
+    → p1 * p1 ≤ g * (s1 * s1) → p3 * p3 ≤ g * (s3 * s3) → p2 * p2 ≤ g * (s2 * s2)
+under p1 p2 p3 s1 s2 s3 g lt h12 h23 p10 p20 p30 c m h1 h3 =
+    let sum : 𝟘 ≤ (s3 - s1) * p2 + ((s3 - s2) * p1 + (s2 - s1) * p3) =
+        lin (h23 ✕ p10 & h12 ✕ p30 & lt ✕ p20) (reify atom) unfold follows in tt in
+    let csq : ((s3 - s1) * p2) * ((s3 - s1) * p2) ≤ ((s3 - s2) * p1 + (s2 - s1) * p3) * ((s3 - s2) * p1 + (s2 - s1) * p3) =
+        lin (c ✕ sum) (reify atom) unfold follows in tt in
+    let wsq : ((s3 - s2) * p1 + (s2 - s1) * p3) * ((s3 - s2) * p1 + (s2 - s1) * p3) ≤ g * (((s3 - s1) * s2) * ((s3 - s1) * s2)) =
+        lin (h1 ✕ (h23 ✕ h23) & m ✕ (h12 ✕ h23) & h3 ✕ (h12 ✕ h12)) (reify atom) unfold follows in tt in
+    unless _ _ (λ bad. lin (csq & wsq & bad ✕ (lt ✕ lt)) (reify atom) unfold follows in tt)
+
+-- p(s)² ≤ g s² holds between two points where it holds (p > 0)
+pub crest_under : (e g s1 s2 s3 : ℚ) → More s1 𝟘 → More s3 s1 → s1 ≤ s2 → s2 ≤ s3 → 𝟘 ≤ g
+    → More (crest e s1) 𝟘 → More (crest e s3) 𝟘
+    → crest e s1 * crest e s1 ≤ g * (s1 * s1) → crest e s3 * crest e s3 ≤ g * (s3 * s3)
+    → crest e s2 * crest e s2 ≤ g * (s2 * s2)
+crest_under e g s1 s2 s3 s10 lt h12 h23 g0 p10 p30 h1 h3 =
+    let s20 : More s2 𝟘 = λ bad. lin (bad & s10 & h12) (reify atom) unfold follows in tt in
+    let s30 : More s3 𝟘 = λ bad. lin (bad & s10 & lt) (reify atom) unfold follows in tt in
+    let p20 : More (crest e s2) 𝟘 = λ bad. lin (bad & p10 & h12 ✕ s10 & h12 ✕ s20) (reify atom) unfold follows in tt in
+    let c : (s3 - s1) * crest e s2 ≤ (s3 - s2) * crest e s1 + (s2 - s1) * crest e s3 =
+        lin ((h12 ✕ h23) ✕ h12 & (h12 ✕ h23) ✕ h23) (reify atom) unfold follows in tt in
+    let m : crest e s1 * crest e s3 ≤ g * (s1 * s3) = mix (crest e s1) (crest e s3) s1 s3 g s10 s30 g0 p10 p30 h1 h3 in
+    under (crest e s1) (crest e s2) (crest e s3) s1 s2 s3 g lt h12 h23 p10 p20 p30 c m h1 h3
+
+-- the top speed g + A² − c − 2 A sqrt(g) of a row with a hold is at most 0: said without the root
+abbrev pub Reaches : ℚ → ℚ → ℚ → Type 0
+Reaches A c g = (g + A * A - c ≤ 𝟘) ⊎ ((g + A * A - c) * (g + A * A - c) ≤ (4 // 1) * ((A * A) * g))
+
+pub peak_down : (A c g1 g2 : ℚ) → 𝟘 ≤ A → A * A ≤ g1 → g1 ≤ g2 → Reaches A c g2 → Reaches A c g1
+peak_down A c g1 g2 a0 ag h12 r =
+    elim (decide (g1 + A * A - c) 𝟘)
+    [ inl h ↦ inl h
+    | inr w1 ↦ elim r
+        [ inl h2 ↦ absurd (lin (w1 & h2 & h12) (reify atom) unfold follows in tt)
+        | inr sq ↦ inr (unless _ _ (λ bad.
+            let aa : 𝟘 ≤ A * A = lin (a0 ✕ a0) (reify atom) unfold follows in tt in
+            let big : More (g1 + A * A - c) ((2 // 1) * (A * A)) =
+                λ b2. lin (bad & b2 ✕ w1 & b2 ✕ aa & ag ✕ aa) (reify atom) unfold follows in tt in
+            let m : (4 // 1) * (A * A) ≤ (2 // 1) * (g1 + A * A - c) + (g2 - g1) =
+                lin (big & h12) (reify atom) unfold follows in tt in
+            lin (bad & sq & h12 ✕ m) (reify atom) unfold follows in tt)) ] ]

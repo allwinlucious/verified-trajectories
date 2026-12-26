@@ -1,0 +1,128 @@
+#![dialect(Rattle)]
+
+use crate::directional::fill_gap;
+use fixed_duration_general::directional::{directional, Answer};
+use moving_axes_general::sided::{group, together, Common, Fault, Sided};
+use moving_axes_general::solve::{moving, Joint};
+
+// Wrong programs for a group of joints with a limit for each direction, written with the contract of `group` and
+// `together` of moving_axes_general, which they never met. proofs/Sided.antt proves that the contract refuses what
+// each one answers, and the tests below show that the answers are really given and what the program answers there.
+//
+// The joint of the tests is the gap joint of spec/fixed-duration-general.md: D = 0 between two states at rest with the
+// acceleration 1, v in [-2, 4], a in [-1, 2], J = 1. Its durations are 0 s and those from 4 s on.
+
+/// Asks one joint only from the largest duration that it knows to be free, 4 s, as a search does that starts after
+/// the last gap it has met and never looks before it. The gap joint has a motion of 0 s.
+#[total]
+pub fn after_the_gap<level l>(joints: &[Sided]) -> Result<(u64, Vec<Answer>), Fault>
+    where l >= 1, logic l
+{
+    if joints.len() != 1 { return group(joints); }
+    let q = joints[0];
+    match directional(q.d, q.u, q.b, q.w, q.f, q.lo, q.hi, q.n, q.p, q.j, 4616189618054758400) {
+        Answer::Mixed(x) => {
+            let mut out = Vec::new();
+            out.push(Answer::Mixed(x));
+            Ok((4616189618054758400, out))
+        }
+        _ => group(joints),
+    }
+}
+
+/// Gives up where it should go on: it says that no duration up to 7000 s has a motion of every joint, as a search
+/// does that stops at the first duration that a joint refuses.
+#[total]
+pub fn gives_up(joints: &[Sided]) -> Result<(u64, Vec<Answer>), Fault> {
+    if joints.len() == 0 { Err(Fault::NotValid) } else { Err(Fault::TooLong) }
+}
+
+/// Says of one joint that the solver has no motion for it at 4 s, as a search does that gives up at the first
+/// duration after a gap and never asked the durations before the gap.
+#[total]
+pub fn undecided_late<level l>(joints: &[Sided]) -> Result<(u64, Vec<Answer>), Fault>
+    where l >= 1, logic l
+{
+    if joints.len() == 1 { Err(Fault::NoRows(0, 4616189618054758400)) } else { group(joints) }
+}
+
+/// Answers one joint with 1 s and the answer of `fill_gap` there: for the gap joint a duration inside its gap, and
+/// the motion that stands still.
+#[total]
+pub fn in_the_gap<level l>(joints: &[Sided]) -> Result<(u64, Vec<Answer>), Fault>
+    where l >= 1, logic l
+{
+    if joints.len() != 1 { return group(joints); }
+    let q = joints[0];
+    let mut out = Vec::new();
+    out.push(fill_gap(q.d, q.u, q.b, q.w, q.f, q.lo, q.hi, q.n, q.p, q.j, 4607182418800017408));
+    Ok((4607182418800017408, out))
+}
+
+/// Forgets the lower limits: every joint is taken for one with its upper limits in both directions, and the group
+/// gets the answer of the solver for equal limits.
+#[total]
+pub fn as_equal<level l>(joints: &[Sided]) -> Common
+    where l >= 1, logic l
+{
+    let mut plain = Vec::new();
+    for q in joints {
+        plain.push(Joint { d: q.d, u: q.u, b: q.b, w: q.w, f: q.f, v: q.hi, a: q.p, j: q.j });
+    }
+    Common::AllEqual(moving(&plain))
+}
+
+/// Never takes the way of equal limits: joints that all have the same limit in both directions get the answer of the
+/// search for different ones.
+#[total]
+pub fn as_different<level l>(joints: &[Sided]) -> Common
+    where l >= 1, logic l
+{
+    Common::Different(group(joints))
+}
+
+#[test]
+fn the_program_answers_the_gap_joint_with_no_time() {
+    let (one, two, four) = (4607182418800017408, 4611686018427387904, 4616189618054758400);
+    let (minus_two, minus_one) = (13835058055282163712, 13830554455654793216);
+    let joints = [Sided { d: 0, u: 0, b: one, w: 0, f: one, lo: minus_two, hi: four, n: minus_one, p: two, j: one }];
+    assert!(matches!(group(&joints), Ok((0, _))));
+    assert!(matches!(together(&joints), Common::Different(Ok((0, _)))));
+}
+
+#[test]
+fn it_answers_after_the_gap_or_inside_it() {
+    let (one, two, four) = (4607182418800017408, 4611686018427387904, 4616189618054758400);
+    let (minus_two, minus_one) = (13835058055282163712, 13830554455654793216);
+    let joints = [Sided { d: 0, u: 0, b: one, w: 0, f: one, lo: minus_two, hi: four, n: minus_one, p: two, j: one }];
+    match after_the_gap(&joints) {
+        Ok(found) => assert!(found.0 == four && found.1.len() == 1 && matches!(found.1[0], Answer::Mixed(_))),
+        Err(_) => assert!(false),
+    }
+    match in_the_gap(&joints) {
+        Ok(found) => assert!(found.0 == one && found.1.len() == 1
+            && matches!(found.1[0], Answer::Mixed((4611686018427387904, 0, (1, 0, 0, 0, 0), (1, 0, 0, 0, 0))))),
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn it_gives_up_or_blames_the_solver() {
+    let (one, two, four) = (4607182418800017408, 4611686018427387904, 4616189618054758400);
+    let (minus_two, minus_one) = (13835058055282163712, 13830554455654793216);
+    let joints = [Sided { d: 0, u: 0, b: one, w: 0, f: one, lo: minus_two, hi: four, n: minus_one, p: two, j: one }];
+    assert!(matches!(gives_up(&joints), Err(Fault::TooLong)));
+    assert!(matches!(undecided_late(&joints), Err(Fault::NoRows(0, 4616189618054758400))));
+}
+
+#[test]
+fn it_takes_the_wrong_way() {
+    let (one, two, four) = (4607182418800017408, 4611686018427387904, 4616189618054758400);
+    let (minus_two, minus_one) = (13835058055282163712, 13830554455654793216);
+    let gap = [Sided { d: 0, u: 0, b: one, w: 0, f: one, lo: minus_two, hi: four, n: minus_one, p: two, j: one }];
+    assert!(matches!(as_equal(&gap), Common::AllEqual(_)));
+    // The same states under v in [-2, 2] and a in [-1, 1]: equal limits.
+    let even = [Sided { d: 0, u: 0, b: one, w: 0, f: one, lo: minus_two, hi: two, n: minus_one, p: one, j: one }];
+    assert!(matches!(as_different(&even), Common::Different(_)));
+    assert!(matches!(together(&even), Common::AllEqual(_)));
+}

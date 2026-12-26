@@ -736,7 +736,7 @@ search or the outcome of searches that ran their ordinary course, and the counts
 pointers and bad codes return at once.
 
 The search for a common duration, in `fixed_duration_general` and `moving_axes_general`, has known bounds on its own recursions: at most 429 halvings of a limit, and for `n` joints at
-most `16 n` moves of the duration, each a search of at most 12 tests from a guess and a bisection of at most 63 steps ([notes](../rattle/moving_axes_general/NOTES.md#what-is-proved)).
+most `16 n` moves of the duration, each a search of at most 12 tests from a guess and a bisection of at most 63 steps ([notes](../rattle/moving_axes_general/NOTES.md#what-is-proved)). For a group in which the limits of some joint differ between the directions (`together`) the bisection has 63 steps too, but the number of moves of the duration has no proved bound: only that every move goes forward, so that the search ends ([spec](fixed-duration-general.md#several-joints-some-with-different-limits)).
 
 ### The size of the numbers
 

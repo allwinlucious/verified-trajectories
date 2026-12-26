@@ -1344,7 +1344,7 @@ joint.
 ### Programs for limits per direction
 
 The library calls the first three of these for one joint. The programs take a joint whose limits differ by direction: `v_min < 0 < v_max` and `a_min < 0 < a_max`, each of a size from
-`10⁻⁶` to below `10⁹`, and one `j_max`. All need a jerk limit, and none is for several joints. All but the last refuse a current
+`10⁻⁶` to below `10⁹`, and one `j_max`. All need a jerk limit, and one of them is for several joints. All but the last refuse a current
 state outside the limits, without the room for a small excess that the library has. A caller whose states are computed gives
 limits that are a little wider than those it plans with.
 
@@ -1354,6 +1354,7 @@ limits that are a little wider than those it plans with.
 | `velocity_state fastest_directional` | the fastest change of velocity and acceleration |
 | `velocity_state stop_directional` | the fastest stop within all limits |
 | `fixed_duration_general directional` | a motion by position in exactly a given duration |
+| `moving_axes_general together` | one duration in which several joints arrive together, by position |
 | `recovery recover` | the shortest way back into the limits |
 
 ### Promise: each limit keeps its own tolerance
@@ -1411,7 +1412,42 @@ With equal limits the answer has the contract of `fixed`.
 - **Not checked by a proof checker:** that the table which decides `Impossible` in the contract is the one that is proved in Lean.
   A [script](../tools/directional_table.py) carries it over, and tests compare the two.
 
+### Promise: several joints with limits per direction arrive together
+
+`together` takes several joints, each with its own limits, and gives one duration `T`, a binary64 number, for all of them. A joint
+*has an exact motion* at a duration if a motion of exactly that duration within its limits ends exactly on its target.
+
+| Answer | Meaning |
+|---|---|
+| a duration and a motion for each joint | each motion has all that `directional` promises of a motion for that joint at `T`; no binary64 duration below `T` has an exact motion of every joint |
+| `TooLong` | no binary64 duration up to 7000 s has an exact motion of every joint |
+| `NoRows`, with a joint and a duration `T` | no binary64 duration below `T` has an exact motion of every joint, and what `directional` promises admits an answer without a motion for the named joint at `T` |
+| `NotValid` | `directional` does not accept one of the joints, and only then |
+
+If every joint has equal limits in both directions, or there is no joint, the answer has what the solver for several joints with
+one limit promises; with no joint that is its answer for an invalid input.
+
+The promise is about binary64 durations, because a possible duration of a joint can be a single number that is no binary64 number:
+such a duration is passed over, and the group takes the next one that all joints can do. No joint arrives before the others. The
+promise is about exact motions: a duration below `T` at which every joint would get a motion only by its tolerance is passed over
+too.
+
+- **Contract:** `moving_axes_general together` (`Together`, `Grouped`, `Idle`); that a joint is blocked between two durations at which
+  it is blocked in the same way: `moving_axes_general` lemma `stays`.
+- **Tested, not proved:** that each motion is, bit for bit, the answer of `directional` for its joint at `T`, and that a group with
+  equal limits gets the bits of the solver with one limit: both follow from the source, which calls these functions, and the
+  promises admit more than one answer. That `NoRows` never comes, and that the answer of the named joint is then `Undecided`: no
+  request of the tests gets it.
+- **Not proved:** a bound on the work of a call. That it ends is proved.
+- **Not checked by a proof checker:** that "no exact motion" in the contract, which for different limits is the table of
+  `directional` without a tolerance, is the statement that is proved in Lean about that table.
+
 ### Example
+
+Two joints start and end at a speed of 0. The first starts and ends with an acceleration of 1 m/s², at the same place, with a speed from
+−2 to 4 m/s, an acceleration from −1 to 2 m/s² and a jerk of at most 1 m/s³: it can do this in 0 s or in 4 s and more, and in no
+time between. The second has 1 m to go under limits of 2 m/s, 1 m/s² and 1 m/s³, which takes it more than 3 s. Together they get
+4 s.
 
 A joint at rest at 0 m has to be at 1 m, at rest, with a speed from −2 to 4 m/s, an acceleration from −1 to 2 m/s² and a jerk of
 at most 1 m/s³. A given duration of 1 s is `Impossible`. With 5 s there is a motion that takes exactly that long.
@@ -1617,6 +1653,8 @@ A promise that is not in this list has a proof behind it, named under its headin
 - Equal bits of the calls that plan (chapter 10), and that equal limits given as `v_min` and `a_min` change none (chapter 9).
 - That a cycle which follows a motion asks for no memory, after the first call of its thread (chapter 10).
 - That `Undecided` never comes (chapter 9).
+- For `together` (chapter 9): that the search knows a way for every duration at which a joint is blocked. Where it knew none, it
+  would go on by one binary64 number at a time, which is right and could take very long.
 
 **What is argued and not checked**
 

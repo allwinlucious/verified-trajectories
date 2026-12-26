@@ -1,5 +1,5 @@
 == depends on
-fixed_duration_general position_jerk_general ramps
+fixed_duration_general position_jerk_directional position_jerk_general ramps
 
 == rattle/moving_axes_general/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
@@ -8,6 +8,7 @@ name = "moving_axes_general",
 visibility = ["//visibility:public"],
 deps = [
 "//fixed_duration_general",
+"//position_jerk_directional",
 "//position_jerk_general",
 "//ramps",
 "@rattle//library/std",
@@ -72,16 +73,20 @@ pub type Stop =
 #![dialect(Rust)]
 pub mod classes;
 mod near_classes;
+pub mod sided;
 pub mod solve;
+pub mod ways;
 
 == rattle/moving_axes_general/src/main.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+use fixed_duration_general::directional::Answer;
 use fixed_duration_general::rows::Row;
 use moving_axes_general::classes::Class;
+use moving_axes_general::sided::{ together, Common, Fault, Sided };
 use moving_axes_general::solve::{ moving, stands_seen, told, Error, Joint };
 fn main()
-calls classes::Class, solve::Error, solve::Joint, solve::moving, solve::stands_seen, solve::told
+calls classes::Class, sided::Common, sided::Fault, sided::Sided, sided::together, solve::Error, solve::Joint, solve::moving, solve::stands_seen, solve::told
 
 == rattle/moving_axes_general/src/near_classes.rt
 #![dialect(Rattle)]
@@ -100,6 +105,46 @@ ghost { from Rattle.ramps.specs use Known };
 #[total] pub fn stop(d: &N, u: &N, b: &N, w: &N, f: &N, a: &N, j: &N, t: &N, why: Reason) -> Option<Stop>
   ensures { Known result (specs.stop d.now u.now b.now w.now f.now a.now j.now t.now why) }
 #[total] pub fn leaving(q:(&N, &N, &N, &N, &N, &N, &N, &N), j: u64, side: bool, k: Class) -> u64
+
+== rattle/moving_axes_general/src/sided.rt
+#![dialect(Rattle)]
+use crate::solve::{ Error, Joint, ask, leave, moving };
+use crate::ways::{ Way, way };
+use fixed_duration_general::check::joint;
+use fixed_duration_general::directional::{ Answer, directional };
+use fixed_duration_general::rows::Row;
+use fixed_duration_general::table::side;
+use position_jerk_directional::check::admit;
+use position_jerk_general::check::finite;
+use position_jerk_general::model::negated;
+use ramps::nat::{ decode, times };
+use std::marker::Model;
+#[derive(Copy, Clone, Drop)] pub struct Sided { pub d: u64, pub u: u64, pub b: u64, pub w: u64, pub f: u64, pub
+  lo: u64, pub hi: u64, pub n: u64, pub p: u64, pub j: u64, }
+impl Model for Sided { ghost Value =
+   { ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ }; ghost Sided =
+   { λ d u b w f lo hi n p j. (d, u, b, w, f, lo, hi, n, p, j) }; }
+#[derive(Copy, Clone, Drop)] pub enum Fault { NotValid, TooLong, NoRows(usize, u64), }
+#[derive(Drop)] pub enum Common { AllEqual(Result<(u64, Vec<(u64, u64, Row, Row)>), Error>), Different(Result<
+  (u64, Vec<Answer>), Fault>), }
+#[total] pub fn accepted(q: Sided) -> bool
+  ensures { result ≡ true → specs.Accepted q }
+  ensures back { result ≡ false → ¬ (specs.Accepted q) }
+#[total] pub fn group<level l>(joints: &[Sided]) -> Result<(u64, Vec<Answer>), Fault>
+  where l >= 1, logic l
+  ensures { specs.Grouped joints.now result }
+#[total] pub fn together<level l>(joints: &[Sided]) -> Common
+  where l >= 1, logic l
+  ensures { specs.Together joints.now result }
 
 == rattle/moving_axes_general/src/solve.rt
 #![dialect(Rattle)]
@@ -130,8 +175,19 @@ impl Model for Joint { ghost Value =
 #[total] pub fn all_valid(joints: &[Joint]) -> bool
   ensures { result ≡ true → specs.Each specs.Valid joints.now }
   ensures back { result ≡ false → ¬ (specs.Each specs.Valid joints.now) }
+#[total] pub fn ask<level l>(q: Joint, t: u64) -> Result<(u64, u64, Row, Row), Stop>
+  where l >= 1, logic l
+  requires { specs.Valid q
+  × (t ≤ specs.last) }
+  ensures { specs.Asked q t result }
 #[total] pub fn stands_seen(q: Joint, side: bool, k: Class, t: u64) -> Option<bool>
   ensures { Known result (specs.stands_at q side k t) }
+#[total] pub fn leave<level l>(q: Joint, s: Stop, t: u64) -> Option<u64>
+  where l >= 1, logic l
+  requires { specs.Valid q
+  × (t ≤ specs.last)
+  × specs.Blocks q s t }
+  ensures { specs.Left q s t result }
 #[total] pub fn step<level l>(joints: &[Joint], t: u64) -> Result<Vec<(u64, u64, Row, Row)>, Option<u64>>
   where l >= 1, logic l
   requires { specs.Each specs.Valid joints.now
@@ -161,6 +217,28 @@ impl Model for Joint { ghost Value =
   ensures last { specs.Halved q t result }
 #[total] pub fn told<level l>(q: Joint, t: u64) -> bool
   where l >= 1, logic l
+
+== rattle/moving_axes_general/src/ways.rt
+#![dialect(Rattle)]
+use fixed_duration_general::table::side;
+use position_jerk_general::model::{ half, leq, negated, num, sq };
+use ramps::nat::{ D, constant, plus, sub, times };
+ghost { from reals.Rational.Rat use ◌//◌ };
+pub type Way =
+  (u64, bool, bool, bool, bool);
+#[total] pub fn way(distance: &D, v: &D, b: &D, w: &D, f: &D, cap: &D, up: &D, down: &D, time: &D) -> Way
+  requires
+    { (distance.now.1 ≤ 40000)
+  × (v.now.1 ≤ 4000)
+  × (b.now.1 ≤ 4000)
+  × (w.now.1 ≤ 4000)
+  × (f.now.1 ≤ 4000)
+  × (cap.now.1 ≤ 4000)
+  × (up.now.1 ≤ 4000)
+  × (down.now.1 ≤ 4000)
+  × (time.now.1 ≤ 4000) }
+  ensures
+    { result ≡ specs.side_way distance.now.0 v.now.0 b.now.0 w.now.0 f.now.0 cap.now.0 up.now.0 down.now.0 time.now.0 }
 
 == rattle/moving_axes_general/specs/Classes.antt
 from Rattle.fixed_duration_general.specs.Rows use after, before, quick_flat, quick_held, quick_ramp, started
@@ -339,18 +417,39 @@ stands d u b w f v a j side k t =
 
 == rattle/moving_axes_general/specs/Lemmas.antt
 pub mod Falls
+pub mod Rules
+pub mod Turns
+pub mod Crests
+pub mod Holds
+pub mod Cruises
+pub mod Peaks
+pub mod Tests
+pub mod Stays
+pub mod Rests
 
 == rattle/moving_axes_general/specs/Lib.antt
 pub mod Lemmas
 pub mod Classes
+pub mod Ways
 from Prim.Native.Nat use suc, zero
 from Rattle.position_jerk_general.specs.Model use either
 from RattleGenerated.Prelude use Bool, true, false, ◌-◌, Err, Lift, List, None, Ok, Option, Result, Some, [],
   length, ℕ, ⊤, ◌∷◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ◌^◌
 use Rattle.fixed_duration_general.specs as One
-from Rattle.fixed_duration_general.types use check-Error, solve-Reason
+from Rattle.fixed_duration_general.types use check-Error, directional-Answer, Equal, Mixed, Narrowed, Rejected
+  , solve-Reason, Undecided
+from Rattle.moving_axes_general.types use AllEqual, Different, NoRows, NotValid, sided-Common, sided-Fault,
+  TooLong
+from Rattle.position_jerk_directional.specs.Contract use Inputs as SidedInputs
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, neg, ◌*◌ as ◌⊠◌
+from std.Bool use cond, not
 pub from Rattle.moving_axes_general.specs.Classes use bars, class, closed, covers, covers_cruise, covers_flat,
   covers_held, covers_ramp, loss_held, loss_ramp, number, past_held, past_ramp, shape, stands, stop, Stop
+pub from Rattle.moving_axes_general.specs.Ways use class_flat, class_free, class_hold, class_open, exact_class
+  , exact_way, part, past_free, past_hold, side_way, Way
+unfoldable pub from Rattle.fixed_duration_general.specs.DirectionalTable use exact_choose, exact_radical,
+  exact_side
 from Rattle.moving_axes_general.types use classes-Class, Gap, Held, HeldPast, High, InvalidInput, Other, Ramp,
   RampPast, Short, TrajectoryDuration, solve-Error
 from Rattle.position_jerk_general.specs.Motion use Motion
@@ -563,4 +662,277 @@ Stepped qs t (Err (Some n)) =
   × (n ≤ last)
   × Jumps qs t n
   × ((s : ℕ) → n ≤ s → s ≤ last → remaining qs s < remaining qs t)
+abbrev pub PairV : Type 0
+PairV =
+  ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+abbrev pub Even : PairV → Type 0
+Even (d, u, b, w, f, lo, hi, n, p, j) =
+  One.Same lo hi n p
+abbrev pub plain : PairV → JointV
+plain (d, u, b, w, f, lo, hi, n, p, j) =
+  (d, u, b, w, f, hi, p, j)
+abbrev pub plains : List PairV → List JointV
+plains [] =
+  []
+plains (q ∷ qs) =
+  plain q ∷ plains qs
+abbrev pub Accepted : PairV → Type 0
+Accepted (d, u, b, w, f, lo, hi, n, p, j) =
+  (One.Same lo hi n p
+  × One.Inputs d u b w f hi p j)
+  ⊎ ((¬ (One.Same lo hi n p))
+  × SidedInputs d u b w f lo hi n p j)
+unfoldable pub table_at : PairV → Bool → ℕ → ℕ
+table_at (d, u, b, w, f, lo, hi, n, p, j) side t =
+  let J =
+  value j in
+  let x =
+  J ⊠ J ⊠ value d in
+  let v =
+  J ⊠ value u in
+  let z =
+  J ⊠ value w in
+  let e =
+  J ⊠ value t in
+  cond side (exact_side (neg x) (neg v) (neg (value b)) (neg z) (neg (value f)) (neg (J ⊠ value lo)) (neg (
+  value n)) (value p) e) (exact_side x v (value b) z (value f) (J ⊠ value hi) (value p) (neg (value n)) e)
+unfoldable pub way_at : PairV → Bool → ℕ → Way
+way_at (d, u, b, w, f, lo, hi, n, p, j) side t =
+  let J =
+  value j in
+  let x =
+  J ⊠ J ⊠ value d in
+  let v =
+  J ⊠ value u in
+  let z =
+  J ⊠ value w in
+  let e =
+  J ⊠ value t in
+  cond side (side_way (neg x) (neg v) (neg (value b)) (neg z) (neg (value f)) (neg (J ⊠ value lo)) (neg (value
+  n)) (value p) e) (side_way x v (value b) z (value f) (J ⊠ value hi) (value p) (neg (value n)) e)
+abbrev pub Still : ℕ → PairV → Type 1
+Still t q =
+  (Even q
+  × (Can (F t) (plain q) → ⊥))
+  ⊎ Lift { 0, 1 } ((¬ (Even q))
+  × ((side : Bool)
+  × (table_at q side t ≡ 0)))
+abbrev pub Rests : PairV → (t n : ℕ) → Type 1
+Rests q t n =
+  (m : ℕ) → t ≤ m → m < n → Still m q
+abbrev pub Idle : List PairV → ℕ → Type 1
+Idle qs t =
+  (m : ℕ) → m < t → Any1 (Still m) qs
+abbrev pub Ready : ℕ → PairV → Type 1
+Ready t q =
+  (Even q
+  × ((p : RowV)
+  × Starts t (plain q) p))
+  ⊎ Lift { 0, 1 } ((¬ (Even q))
+  × (table_at q false t ≡ 0 → ⊥)
+  × (table_at q true t ≡ 0 → ⊥))
+abbrev pub Turned : PairV → ℕ → Option (Option ℕ) → Type 1
+Turned q t None =
+  Ready t q
+Turned q t (Some None) =
+  Rests q t (last + 1)
+Turned q t (Some (Some n)) =
+  (t < n)
+  × (n ≤ last)
+  × Rests q t n
+abbrev pub Asks : List PairV → ℕ → Option (Option ℕ) → Type 1
+Asks qs t None =
+  Each1 (Ready t) qs
+Asks qs t (Some None) =
+  Any1 (λ q. Rests q t (last + 1)) qs
+Asks qs t (Some (Some n)) =
+  (t < n)
+  × (n ≤ last)
+  × Any1 (λ q. Rests q t n) qs
+abbrev pub moves : directional-Answer → Bool
+moves (Equal (Ok x)) =
+  true
+moves (Equal (Err why)) =
+  false
+moves (Mixed x) =
+  true
+moves (Narrowed x) =
+  true
+moves (Rejected why) =
+  false
+moves Undecided =
+  false
+abbrev pub Solved : ℕ → PairV → directional-Answer → Type 1
+Solved t (d, u, b, w, f, lo, hi, n, p, j) a =
+  One.Directional d u b w f lo hi n p j t a
+abbrev pub Moved : ℕ → PairV → directional-Answer → Type 1
+Moved t q a =
+  Solved t q a
+  × Lift { 0, 1 } (moves a ≡ true)
+abbrev pub Pairs1 : (PairV → directional-Answer → Type 1) → List PairV → List directional-Answer → Type 1
+Pairs1 P [] [] =
+  Lift ⊤
+Pairs1 P [] (a ∷ rest) =
+  Lift ⊥
+Pairs1 P (q ∷ qs) [] =
+  Lift ⊥
+Pairs1 P (q ∷ qs) (a ∷ rest) =
+  P q a
+  × Pairs1 P qs rest
+abbrev pub Replied : List PairV → ℕ → Result (List directional-Answer) ℕ → Type 1
+Replied qs t (Ok found) =
+  Pairs1 (Moved t) qs found
+Replied qs t (Err i) =
+  (q : PairV)
+  × (a : directional-Answer)
+  × Lift { 0, 1 } (get_elem? qs i ≡ Some q)
+  × Solved t q a
+  × Lift { 0, 1 } (moves a ≡ false)
+abbrev pub Proper : List PairV → Type 0
+Proper qs =
+  (0 < length qs)
+  × Each Accepted qs
+abbrev pub Sought : List PairV → Result (ℕ
+  × List directional-Answer) sided-Fault → Type 1
+Sought qs (Ok (t, found)) =
+  (t ≤ last)
+  × Pairs1 (Moved t) qs found
+  × Idle qs t
+Sought qs (Err NotValid) =
+  Lift ⊥
+Sought qs (Err TooLong) =
+  Idle qs (last + 1)
+Sought qs (Err (NoRows i t)) =
+  (t ≤ last)
+  × Idle qs t
+  × Each1 (Ready t) qs
+  × Replied qs t (Err i)
+abbrev pub Grouped : List PairV → Result (ℕ
+  × List directional-Answer) sided-Fault → Type 1
+Grouped qs (Ok x) =
+  Proper qs
+  × Sought qs (Ok x)
+Grouped qs (Err NotValid) =
+  Lift (¬ (Proper qs))
+Grouped qs (Err TooLong) =
+  Proper qs
+  × Sought qs (Err TooLong)
+Grouped qs (Err (NoRows i t)) =
+  Proper qs
+  × Sought qs (Err (NoRows i t))
+abbrev pub Together : List PairV → sided-Common → Type 1
+Together qs (AllEqual x) =
+  Each Even qs
+  × Moving (plains qs) x
+  × Lasting (plains qs) x
+Together qs (Different x) =
+  (Each Even qs → ⊥)
+  × Grouped qs x
+
+== rattle/moving_axes_general/specs/Ways.antt
+from Rattle.fixed_duration_general.specs.DirectionalTable use exact_choose, exact_radical, exact_side
+from Rattle.position_jerk_general.specs.Model use also, either
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from reals.Rational.Rat use ℚ, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, not, true
+abbrev pub Way : Type 0
+Way =
+  ℕ
+  × Bool
+  × Bool
+  × Bool
+  × Bool
+abbrev pub part : ℕ → Way
+part n =
+  (n, false, false, false, false)
+unfoldable pub past_free : ℚ → ℚ → ℚ → Bool
+past_free c e S =
+  let u =
+  S * S in
+  either (leb ((3 // 1) * (u * u) + (16 // 1) * (c * u) + (16 // 1) * (e * e)) (0 // 1)) (leb ((16 // 1) * (e *
+  e)) ((3 // 1) * (u * u)))
+unfoldable pub past_hold : ℚ → ℚ → ℚ → Bool
+past_hold k A g =
+  either (exact_radical (neg ((2 // 1) * g + k)) ((3 // 1) * A) g) (leb ((9 // 1) * (A * A)) ((16 // 1) * g))
+unfoldable pub class_free : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+class_free l r b f V S =
+  let e =
+  r - l in
+  let x =
+  (S * S) * (1 // 4) in
+  let p =
+  x + e in
+  let z =
+  x - e in
+  let m =
+  ((l * S) * S) + (p * (p + (0 // 1))) in
+  cond (leb (b * S) p) (cond (leb (neg (f * S)) z) (cond (also (not (leb p (0 // 1))) (also (not (leb z (0 // 1
+  ))) (not (leb m ((V * S) * S))))) (5, leb S ((2 // 1) * b), leb S (neg ((2 // 1) * f)), leb (S * S) ((4 // 1
+  ) * (V - l)), false) (6, leb S ((2 // 1) * b), leb S (neg ((2 // 1) * f)), either (leb p (0 // 1)) (leb z (0
+  // 1)), past_free (l + r) e S)) (part 4)) (part 3)
+unfoldable pub class_flat : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+class_flat l r V P N S =
+  let e =
+  r - l in
+  let U =
+  P + N in
+  let p =
+  P * U in
+  let z =
+  N * U in
+  let h =
+  (e + (N * S)) - (U * U) in
+  let m =
+  ((l * U) * U) + (p * (p + h)) in
+  cond (leb S ((2 // 1) * U)) (part 0) (cond (also (not (leb p (0 // 1))) (also (not (leb z (0 // 1))) (not (
+  leb m ((V * U) * U))))) (part 7) (part 8))
+unfoldable pub class_hold : ℕ → ℕ → ℕ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+class_hold n0 n1 n2 k c m V A U x g =
+  cond (also (not (leb x g)) (not (leb (U * U) g))) (cond (exact_radical c (1 // 1) g) (cond (leb g (A * A)) (
+  n1, true, past_hold k A g, false, false) (cond (exact_radical (V - m) ((2 // 1) * A) g) (n1, false, past_hold
+  k A g, false, false) (part n2))) (n0, leb g (A * A), false, false, false)) (part 0)
+unfoldable pub class_open : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+class_open l r b f V P N S =
+  let e =
+  r - l in
+  let U =
+  P + N in
+  let x =
+  (S * S) * (1 // 4) in
+  let gP =
+  (P * S) - e in
+  let gN =
+  (N * S) + e in
+  cond (also (leb (x - (N * S)) e) (leb e ((P * S) - x))) (class_free l r b f V S) (cond (also (leb ((U * U) -
+  (N * S)) e) (leb e ((P * S) - (U * U)))) (class_flat l r V P N S) (cond (leb (((P - N) * S) * (1 // 2)) e) (
+  class_hold 9 10 11 ((2 // 1) * r + P * P) (f - P) ((l + (P * P)) + (P * S)) V P U x gP) (class_hold 12 13 14
+  ((2 // 1) * l + N * N) (neg (N + b)) ((l + gN) + (N * N)) V N U x gN)))
+unfoldable pub exact_class : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+exact_class l r b f V P N S =
+  let e =
+  r - l in
+  cond (also (not (leb P (0 // 1))) (also (not (leb N (0 // 1))) (also (leb b P) (also (leb (neg f) N) (also (
+  leb l V) (also (leb r V) (leb (0 // 1) V))))))) (cond (also (leb (0 // 1) S) (also (leb (neg (N * S)) e) (
+  leb e (P * S)))) (cond (leb S (0 // 1)) (part 2) (class_open l r b f V P N S)) (part 1)) (part 0)
+unfoldable pub exact_way : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+exact_way Y l r b f V P N S =
+  cond (eqb (exact_choose Y l r b f V P N S) 0) (exact_class l r b f V P N S) (part 0)
+unfoldable pub side_way : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Way
+side_way D v b w f V P N T =
+  let l =
+  (v - ((b * b) * (1 // 2))) in
+  let r =
+  (w - ((f * f) * (1 // 2))) in
+  exact_way ((((((6 // 1) * D) + (((6 // 1) * l) * b)) - (((6 // 1) * r) * f)) + ((b * b) * b)) - ((f * f) * f
+  )) l r b f V P N ((T + b) - f)
 

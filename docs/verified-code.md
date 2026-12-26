@@ -21,7 +21,7 @@ what the proof covers, how it was tested). [The library](library.md) uses all of
 | [`fixed_duration_general`](../rattle/fixed_duration_general/), one joint in exactly the given duration, any end accelerations; with separate limits in each direction two rows in binary64 under the cap on the acceleration limits that the move needs, which pass an exact test of the duration, the limits and the end, or that no motion of exactly the duration ends near the target (not yet used by the library) | `fixed`, `directional` | [notes](../rattle/fixed_duration_general/NOTES.md) |
 | [`fixed_duration_state`](../rattle/fixed_duration_state/), one joint in exactly the given duration, without a jerk limit or controlled by velocity | `fixed`, `step` | [notes](../rattle/fixed_duration_state/NOTES.md) |
 | [`durations`](../rattle/durations/), several joints of all kinds in any state, with a minimum duration or in whole control cycles | `minimum`, `cycles` | [notes](../rattle/durations/NOTES.md) |
-| [`moving_axes_general`](../rattle/moving_axes_general/), several moving joints together, any end accelerations | `moving` | [notes](../rattle/moving_axes_general/NOTES.md) |
+| [`moving_axes_general`](../rattle/moving_axes_general/), several moving joints together, any end accelerations; with separate limits in each direction for some joints the first binary64 duration that no joint rules out, with the answer of `directional` for each joint ([spec](../spec/fixed-duration-general.md#several-joints-some-with-different-limits); not yet used by the library) | `moving`, `together` | [notes](../rattle/moving_axes_general/NOTES.md) |
 
 In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts. A row that does not
 fit the format of the crate's spec ends the program with an error; `position_jerk_general` and
@@ -212,7 +212,9 @@ decided against: the answer keeps to the exact duration.
 What a caller does with such a joint: it lets the joint take its own fastest motion, which
 [`position_jerk_directional`](../rattle/position_jerk_directional/NOTES.md) gives, or it asks for the next duration
 that the joint can do, `5/3 s` here. In a group that has to arrive together this is the duration that all joints can
-do, which the solver for several joints finds for one limit and which is not built for limits per direction yet.
+do, which the solver for several joints finds: `together` of `moving_axes_general` passes over a duration that
+stands alone and is no binary64 number, and never lets a joint arrive before the others
+([spec](../spec/fixed-duration-general.md#several-joints-some-with-different-limits)).
 
 ## One contract in words: velocity control
 
