@@ -21,7 +21,7 @@ the rows:
   on every case, in every call. `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
-  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,625,235 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
+  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,235 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
   A program that builds has these limits proved, so a failure here means a wrong reading of the rows, not a wrong count.
 - **Exact steps** (`PINNED`): some cases, which reach the exact numbers, report exactly the number of steps written down here. A step that is
   lost, or counted twice, makes the number another one, which no limit shows. A change of the numbers' code can change them for a good reason.
@@ -74,8 +74,8 @@ MOST_LIMBS = 259
 MOST_TRIED_SHARED = 300
 MOST_LIMBS_SHARED = 336
 # The proved limits on the steps of a call: `sample_cycle_counted`, `follow_counted` and `stop_counted`.
-MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_625_235, "recycled": 2_625_235,
-              "group": 2_383_036, "group-timed": 2_383_036, "share": 2_382_867,
+MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_675_235, "recycled": 2_675_235,
+              "group": 2_433_036, "group-timed": 2_433_036, "share": 2_432_867,
               "stop": 3_186_081, "ended": 28_193}
 # What a way back adds to a cycle, for a start outside the limits.
 WAY_BACK = 93_000
@@ -84,12 +84,12 @@ MOST_TRIED_STOP = 279
 # The most steps of a call in these rows, exactly.
 PINNED = {
     ("forged-195", "cycle"): 823,
-    ("forged-11", "cycle"): 6461,
+    ("forged-8", "cycle"): 4770,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 2091,
-    ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 4800,
-    ("loop-pjgeneral-45", "recycled"): 3145,
+    ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 5231,
+    ("loop-pjgeneral-45", "recycled"): 3499,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 2133,
-    ("share-312", "share"): 22580,
+    ("share-897", "share"): 7761,
 }
 FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "usual", "worst")
 # One joint with a minimum duration in whole cycles, before and after a change of its cycle time.

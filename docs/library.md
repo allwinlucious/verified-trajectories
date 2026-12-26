@@ -589,11 +589,11 @@ a single motion that lasts `n` cycles; the loop is compared with a model.
   | Call | Proved limit |
   |---|---|
   | `stop`, and `protective_stop` of one joint, which calls it once | 3,186,081 steps; with an infinite or a zero acceleration limit, or a zero jerk limit none, only at most 837 words tried; from a state outside the limits none, since it plans |
-  | `update` of one joint, in a cycle that follows its motion | 1,168,340 steps, or 2,625,235 for a motion with a minimum duration or in whole cycles; 93,000 more for a motion with a way back |
+  | `update` of one joint, in a cycle that follows its motion | 1,168,340 steps, or 2,675,235 for a motion with a minimum duration or in whole cycles; 93,000 more for a motion with a way back |
   | the same two for several joints | none yet |
   | `plan`, `plan_axes`, `plan_joints`, `replan`, and an `update` that plans | none |
 
-  The limits hold for every input and are far above what occurs: the tests saw at most 23,449 steps in a stop and 22,580 in the sample of a cycle, of a motion with arbitrary words; a cycle that follows a planned motion took at most 4,800. On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
+  The limits hold for every input and are far above what occurs: the tests saw at most 23,449 steps in a stop and 7,761 in the sample of a cycle, of a motion with arbitrary words; a cycle that follows a planned motion took at most 4,800. On a cloud machine `plan` for one joint takes 0.04 to 10 µs on average by kind of motion,
   and `sample` 0.5 to 0.9 µs ([measurements](benchmark.md#the-librarys-sample-before-and-after)).
 
 ## What no proof covers

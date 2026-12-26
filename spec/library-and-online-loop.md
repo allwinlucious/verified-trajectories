@@ -73,8 +73,7 @@ the absolute part of that bound went from `4·2⁻¹⁰⁷⁴ s` to `2⁻¹⁰�
   are not a trajectory or a sum too large for binary64. Words are **not a trajectory** when one of the thirteen is
   `∞` or NaN, the row is not one of the seven, `flip` is not 0 or 1, the jerk `j` is not positive, or a phase takes a
   negative time (`specs.Proper`, `specs.Scale`). `jerk` and every other function that reads a trajectory refuses the same words.
-  (Until 2026-12-26 `sample`, `duration` and `jerk` accepted a negative phase, which the questions about a motion refused, so
-  words that one function read were no motion to another, and a duration could be negative.)
+  A negative phase is refused because the questions about a motion have no answer for one, and its duration could be negative.
   Every trajectory that `plan` returns is one (part of `specs.Safe`). Since 2026-12-24 `specs.Safe` also says that no phase
   of it takes a negative time and that it takes at most `7001 s`: other crates need both, and only the proofs had them. Until 2026-12-24 only the jerk was checked:
   the exact arithmetic reads the word of `∞` as `2¹⁰²⁴` and a NaN as more, and a row past 6 as row 6, so forged

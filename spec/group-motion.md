@@ -43,15 +43,14 @@ the ratio of two speeds or distances, kept as two numbers. So the joints are at 
 
 `sample(motion, t)` is, for a finite `t ≥ 0`, the exact state at `t`, each number rounded toward zero to binary64:
 
-1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target). Where `a0` is zero and `T > 0` the
-   acceleration is that of the motion at 0. The words of a joint without a jerk limit have `a0 = 0`, whether it is on its own, in a group or a follower on a line with a joint that has one; a joint with a jerk limit
-   whose `a0` is 0 has a motion that starts with 0, so nothing changes for it;
+1. at `t = 0` the state `p0, v0, a0`; for the kind 4 the motion itself at 0, so the position `p0` and already the constant speed (or with `T = 0` the target). Where `T > 0`, the acceleration is that of the motion at 0 for the
+   kinds 2 and 3, and for a joint on a line that has no jerk limit, whose words say so with `a0 = -0.0` (a follower with a jerk limit has `a0 = +0.0` for both zeros). A joint with a jerk limit keeps its own `a0`: the motion of a
+   follower starts with the reference's acceleration times the ratio, which can differ from `a0` by what the line allows, also where `a0` is 0;
 2. for `0 < t < T` the scaled mix above, computed without any rounding;
 3. from `T` on the target held: `af`, `vf + af τ`, `pf + vf τ + ½ af τ²` with `τ = t − T`. In velocity control the position goes on from the one that was reached.
 
 Without a jerk limit the acceleration jumps. **At a switch it is that of the phase that begins there**, phases that take no time skipped, and at `t = 0` that of the first phase. This is the rule of a joint on its own
-([library-and-online-loop.md](library-and-online-loop.md#sampling-at-any-time)) and of the jerk. (Until 2026-12-26 a joint of a group gave the acceleration of the phase that ends there, and 0 at `t = 0`, so the
-same motion read differently when the joint moved in a group.) A caller who wants the acceleration before a switch samples before it.
+([library-and-online-loop.md](library-and-online-loop.md#sampling-at-any-time)) and of the jerk. One rule for both, so that a motion does not read differently when the joint moves in a group. A caller who wants the acceleration before a switch samples before it.
 
 `sample_cycle(motion, k, δ)` is the same at the exact product `k δ`.
 

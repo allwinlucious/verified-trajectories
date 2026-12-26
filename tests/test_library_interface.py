@@ -918,6 +918,25 @@ class Wrapper(unittest.TestCase):
             times = (0, math.nextafter(1, 0), 1, math.nextafter(2, 0), 2)
             self.assertEqual([moved.sample(t).a for t in times], [1, 1, -1, -1, 0])
 
+    def test_the_acceleration_at_a_switch_of_a_velocity(self):
+        # To the speed 1 under an acceleration limit of 1 and no jerk limit: speeds up for 1 s.
+        joint = motion.Joint((0, 0, 0), (0, 1, 0), 10, 1, math.inf, control="velocity")
+        for moved in (motion.plan((0, 0, 0), (0, 1, 0), 10, 1, math.inf, "velocity"), *motion.plan_joints([joint, joint])):
+            self.assertEqual([moved.sample(t).a for t in (0, math.nextafter(1, 0), 1)], [1, 1, 0])
+
+    def test_the_acceleration_at_the_start_of_a_follower(self):
+        # On a line with a joint that has a jerk limit, a joint without one has the acceleration of the line from the start.
+        jerky = motion.Joint((0, 0, 1), (.1, 0, 0), 1, 2, 10, mode="line")
+        jerkless = motion.Joint((0, 0, 5), (.2, 0, 0), 1, 2, math.inf, mode="line")
+        moved = motion.plan_joints([jerkless, jerky])
+        self.assertAlmostEqual(moved[0].sample(0).a, 2)
+        self.assertAlmostEqual(moved[0].sample(0).a, moved[0].sample(math.ulp(0)).a)
+        self.assertEqual(moved[1].sample(0).a, 1)
+        # A follower with a jerk limit keeps its own, also 0 next to a reference that does not start with 0.
+        for own in (0.0, -0.0, 1e-12):
+            pair = [motion.Joint((0, 1, a), (1, 0, 0), 10, 10, 1e8, mode="line") for a in (1e-5, own)]
+            self.assertEqual(motion.plan_joints(pair)[1].sample(0).a, own)
+
     def test_the_target_of_a_long_cruise_is_reached(self):
         # The phases end 4.001 2^-53 of the distance short of the target.
         joints = [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)]

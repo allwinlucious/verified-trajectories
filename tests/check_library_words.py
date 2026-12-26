@@ -222,6 +222,24 @@ def check():
             expect(f"planned row {row}, {name} negative",
                    [f"{call} answered {found!r}" for call, found in got.items() if found != "InvalidInput"])
 
+    # The same of the motion that a joint shares with its group. Its words follow the 14 of a joint's own motion: kind and
+    # direction, then t, j, six of the states, the weight, l0 to l4 and h0 to h4.
+    l0, l1, h1 = 14 + 10, 14 + 11, 14 + 16
+    for kind, control, start, target, jerk, words in ((0, "position", (0, 0, 0), (1, 0.5, 0), 1, (l1, h1)),
+                                                      (1, "velocity", (0, 0, 0), (0, 1, 0), 1, (l0,)),
+                                                      (2, "position", (0, 0, 0), (1, 0.5, 0), math.inf, (l0,))):
+        joint = motion.Joint(start, target, 2, 1, jerk, control=control)
+        held = motion.plan_joints([joint, joint])[0]
+        expect(f"a group of the kind {kind}", [] if held._raw.shared == 1 and held._raw.words[14] % 2**32 == kind
+               else [f"shared {held._raw.shared}, kind {held._raw.words[14] % 2**32}"])
+        for index in words:
+            raw = type(held._raw)()
+            ctypes.memmove(ctypes.byref(raw), ctypes.byref(held._raw), ctypes.sizeof(raw))
+            raw.words[index] = bits(-1.0)
+            got = readers(type(held)(raw))
+            expect(f"a group of the kind {kind}, word {index} negative",
+                   [f"{call} answered {found!r}" for call, found in got.items() if found != "InvalidInput"])
+
     ways(expect)
 
     # On both sides of the size from which `position` answers.
