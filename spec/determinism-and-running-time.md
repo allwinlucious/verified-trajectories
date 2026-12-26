@@ -11,7 +11,7 @@ required to be proved for the whole library in the end. Today the first is prove
 motion, and for `stop` and `protective_stop`, of one joint and of several, from every state that is not outside the limits given ([why](#stops)). Of the second, the number of probes is proved for the searches of
 `recovery`, `multi_axis` and `ramps`, and for all those calls of the library. **Two calls have one proved limit on all of their exact work:
 a stop, at most 3,186,081 steps unless the acceleration limit is infinite or zero or the jerk limit is zero, and not from a state outside the limits, where it plans ([what a step is](#the-work-of-the-exact-numbers-in-a-stop)), and a control cycle that follows its
-motion, at most 1,168,340, or 2,625,235 if it was planned with a timing, and 93,000 more if it has a way back ([where it comes from](#the-work-of-a-following-cycle)).** Both are for one joint. No clause counts the work inside a probe of
+motion, at most 1,168,340, or 2,675,235 if it was planned with a timing, and 93,000 more if it has a way back ([where it comes from](#the-work-of-a-following-cycle)).** Both are for one joint. No clause counts the work inside a probe of
 `recovery` and `multi_axis`, nor that of `plan`. [A control cycle that follows a
 trajectory](#a-following-cycle) computes in buffers of fixed size and asks for no memory. The pattern for both is
 [`rattle/determinism_and_steps`](../rattle/determinism_and_steps/NOTES.md); the
@@ -476,7 +476,7 @@ as `recovery`, `multi_axis` and the solvers do. What is proved, by `bazel build 
 | the same | `steps` | its fourth result, the work of the cycle, is **at most 1,110,000** steps ([below](#the-work-of-a-following-cycle)) |
 | the same | `least`, `passes` | a step or more for each word reported, and with an answer 7 more |
 | the same | `exact`, `bounds`, `arrives`, `only` | the clauses of `sample_cycle`, unchanged, on its first result |
-| `controller::control::follow_counted` | `most`, `limbs`, `steps` | the same numbers for an `update` that follows, whose whole work, jerk included, is **at most 1,168,340** steps, or **2,625,235** for a motion planned with a timing, and 93,000 more with a way back (the words of the search that rounds the jerk of such a motion are not in the first number), next to the clauses `Followed`, `Kept`, `Ending` and `only` of the private `follow` that `update` runs |
+| `controller::control::follow_counted` | `most`, `limbs`, `steps` | the same numbers for an `update` that follows, whose whole work, jerk included, is **at most 1,168,340** steps, or **2,675,235** for a motion planned with a timing, and 93,000 more with a way back (the words of the search that rounds the jerk of such a motion are not in the first number), next to the clauses `Followed`, `Kept`, `Ending` and `only` of the private `follow` that `update` runs |
 
 `sample_cycle` is the same private function as `sample_cycle_counted` with the three numbers dropped, and the
 `update` of the controller runs the same `follow` as `follow_counted` and drops them too. The C functions are
@@ -523,11 +523,11 @@ A cycle has three parts, in [`rattle/joint_modes/src/clock.rt`](../rattle/joint_
 | Part | Steps at most, a motion of its own | With a timing |
 |---|---:|---:|
 | the time, on exact numbers: `count · cycle`, or 128 bits of the clock after a change of the cycle time | 180 | 425, with the choice of the end |
-| the state (`read` and the time; `sample` of the clock) | 1,102,419; the clause says 1,110,000 | 2,383,036 |
+| the state (`read` and the time; `sample` of the clock) | 1,102,419; the clause says 1,110,000 | 2,433,036 |
 | whether the motion has ended (`ended`) | 28,193 | 530 |
 | the jerk, its rounding included (`jerk`) | 30,147 | 241,669 |
-| **the cycle (`follow_counted`)** | **1,168,340** | **2,625,235** |
-| the same for a motion with a way back: 31,000 more for each of the last three parts | 1,261,340 | 2,718,235 |
+| **the cycle (`follow_counted`)** | **1,168,340** | **2,675,235** |
+| the same for a motion with a way back: 31,000 more for each of the last three parts | 1,261,340 | 2,768,235 |
 
 Which of them applies is `steps-of` in [`rattle/controller/specs/Lib.antt`](../rattle/controller/specs/Lib.antt). A motion with a [way back](start-outside.md) is
 followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/clock.rt), which asks each time whether the main part has begun: at most 29,300 steps, nearly all of them one search
@@ -549,7 +549,7 @@ of one or two rows on exact numbers and runs three exact searches.
 |---|---|---|
 | `shared_motion::sample::sample_cycle_counted` | `most` | the words that its three searches tried are **at most 300** |
 | the same | `limbs` | the longest of its three exact results has **at most 336** limbs |
-| the same | `steps` | its whole work is **at most 2,382,867** steps |
+| the same | `steps` | its whole work is **at most 2,432,867** steps |
 | the same | `exact` | the clause of `sample_cycle`, unchanged, on its first result |
 
 The phases are in a list with room for nine, in the caller's stack. `shared_motion::sample::walk` calls itself once for each and has no
@@ -713,7 +713,7 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `check_axes` | none | one loop of at most 20 over the rules for each joint |
 | `shortest_times` | per joint 1 on exact numbers (88; at most 100 proved, by the contract of the search), for the time rounded toward zero | `check_axes`, then a loop over the joints |
 | `controller`, `set_cycle`, `release`, `halt` | none | none |
-| `update` that follows | `sample`, `ended` and `jerk` of `outside_joints::clock`. **Proved: at most 600 words for the state, with results of at most 259 limbs, or 336 for a motion with a minimum duration or in whole cycles**, reported by `follow_counted`. For such a motion the state takes at most 300 words after a way back, and `jerk` has one more search, to round it (none on the way back): at most 100 words, proved for the search and not counted by `follow_counted`. So a cycle tries at most 600 words in all, by reading the code. For the other motions `jerk` has no search. The time in the answer has no search, before a change of the cycle time and after it: one product, or one conversion of 128 bits and one product | as those two, and the exact phase lengths of `jerk` in every cycle, **at most 1,168,340 steps in all, or 2,625,235 for a motion with a minimum duration or in whole cycles, and with a way back at most 93,000 more, proved**; nothing allocates |
+| `update` that follows | `sample`, `ended` and `jerk` of `outside_joints::clock`. **Proved: at most 600 words for the state, with results of at most 259 limbs, or 336 for a motion with a minimum duration or in whole cycles**, reported by `follow_counted`. For such a motion the state takes at most 300 words after a way back, and `jerk` has one more search, to round it (none on the way back): at most 100 words, proved for the search and not counted by `follow_counted`. So a cycle tries at most 600 words in all, by reading the code. For the other motions `jerk` has no search. The time in the answer has no search, before a change of the cycle time and after it: one product, or one conversion of 128 bits and one product | as those two, and the exact phase lengths of `jerk` in every cycle, **at most 1,168,340 steps in all, or 2,675,235 for a motion with a minimum duration or in whole cycles, and with a way back at most 93,000 more, proved**; nothing allocates |
 | `update_timed` | as `update`; when it plans with a timing, `plan_joints` for a group of one | as those |
 | `update` that plans | as `plan`, then as above | |
 | `protective_stop` | as `stop` | |
