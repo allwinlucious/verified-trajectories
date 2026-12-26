@@ -123,25 +123,27 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/reason.rt` | `check_axes` | loop | 1 | `length axes - i` | `n`, or up to the first joint that breaks a rule | one `broken_axis` |
 | motion | `src/raise.rt` | `raised` | loop | 1 | `width`: 1024, halved | 10 | a whole solve of one joint and one exact compare. Only for a start and a target in motion, and only if the solve for 1024 saves a detour |
 | motion | `src/times.rt` | `shortest_times` | loop | 1 | `length axes - i` | `n` | the fastest motion of a joint, one `search` of `src/sample.rt`, one `push` |
-| ffi | `src/axes.rt` | `fill` | loop | 1 | `length planned - i` | at most 32, by the contract | one copy of a trajectory |
-| ffi | `src/joints.rt` | `read` | loop | 1 | `length entries - i` | at most 32: the caller hands over at most as many | one entry, one `push` |
-| ffi | `src/joints.rt` | `choices` | loop | 1 | `length entries - i` | at most 32, by the contract | one compare |
-| ffi | `src/joints.rt` | `fill` | loop | 1 | `length motions - i` | at most 32, by the contract | one copy of a motion |
 | ffi | `src/phases.rt` | `listed` | loop | 1 | `length all - i` | at most 18, by the contract | one copy of a phase |
 | ffi | `src/more.rt` | `filled` | loop | 1 | `95 - i` | the length of the text, at most 95 | one byte |
-| ffi | `src/more.rt` | `padded_times` | loop | 1 | `length times - i` | at most 32, by the contract | one word |
-| ffi | `src/joints_online.rt` | `load_held` | loop | 1 | `32 - i` | 32, or up to the first place that holds no motion | one copy of a joint and its motion |
-| ffi | `src/joints_online.rt` | `store_held` | loop | 1 | `32 - i` | 32 | one copy of a joint and its motion |
-| ffi | `src/joints_online.rt` | `answers_of` | loop | 1 | `32 - i` | 32 | one copy of an answer |
-| ffi | `src/joints_online.rt` | `read` | loop | 1 | `count - i` | at most 32, by the contract, or up to the first entry that is no joint | one copy of a joint |
-| ffi | `src/spans.rt` | `read` | loop | 1 | the moves left | 32 | one copy |
-| joint_loop | `src/several.rt` | `all_unchanged` | loop | 1 | `length joints - i` | `n`, or up to the first joint that changed | compares of one joint |
-| joint_loop | `src/several.rt` | `group_stays` | loop | 1 | `length joints - i` | `n`, or up to the first joint of the group that changed | compares of one joint |
-| joint_loop | `src/several.rt` | `asked` | loop | 1 | `length joints - i` | `n` | compares of one joint, one copy |
-| joint_loop | `src/several.rt` | `place` | loop | 1 | `length joints - i` | `n`, or up to the joint sought | compares of one joint |
-| joint_loop | `src/several.rt` | `weave` | loop | 1 | `length joints - i` | `n` | compares of one joint, one copy of a motion |
-| joint_loop | `src/several.rt` | `first_leaves` | loop | 2 | `size - i`, and `size - n` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
+| ffi | `src/axes.rt` | `hand_over` | loop | 1 | `length planned - i` | `n` | one copy of a trajectory |
+| ffi | `src/joints.rt` | `read` | loop | 1 | `length entries - i` | `n`, or up to the first entry that is no joint | one entry, one `push` |
+| ffi | `src/joints.rt` | `choices` | loop | 1 | the entries left | `n` | one compare, one `push` |
+| ffi | `src/joints.rt` | `hand_over` | loop | 1 | `length motions - i` | `n` | one copy of a motion |
+| ffi | `src/more.rt` | `hand_over` | loop | 1 | `length times - i` | `n` | one word |
+| ffi | `src/joints_online.rt` | `motion_joints_controller_init` | loop | 1 | `length places - i` | the places of the caller | one copy of an empty place |
+| ffi | `src/joints_online.rt` | `heard` | loop | 1 | `length entries - i` | `n`, or up to the first entry that is no joint | one entry |
+| ffi | `src/joints_online.rt` | `hand_over` | loop | 1 | `length out - i` | `n` | one copy of an answer |
+| ffi | `src/spans.rt` | `read` | loop | 1 | the moves left | `n` | one copy, one `push` |
 | joint_loop | `src/several.rt` | `protective_stop` | loop | 1 | `size - i` | `n`, or up to the first joint that is refused | one `stop` |
+| joint_loop | `src/several.rt` | `controller` | loop | 1 | `length places - i` | the places of the caller | one copy of an empty place |
+| joint_loop | `src/several.rt` | `legible` | loop | 1 | `size - i` | `n`, or up to the first place that holds no motion | reads what one place holds |
+| joint_loop | `src/several.rt` | `heard` | loop | 1 | `length joints - i` | `n`, or up to the first entry that is no joint | one entry |
+| joint_loop | `src/several.rt` | `all_unchanged` | loop | 1 | `length joints - i` | `n`, or up to the first joint that changed | compares of one joint |
+| joint_loop | `src/several.rt` | `all_held` | loop | 1 | `n - i` | `n`, in a cycle that plans | one copy of a joint and its motion, one `push` |
+| joint_loop | `src/several.rt` | `all_asked` | loop | 1 | `length joints - i` | `n`, in a cycle that plans | one copy of a joint, one `push` |
+| joint_loop | `src/several.rt` | `put` | loop | 1 | `length held - i` | `n`, in a cycle that plans | one copy of a joint and its motion |
+| joint_loop | `src/several.rt` | `take_over` | loop | 1 | `n - i` | `n` | one copy of a joint and its motion |
+| joint_loop | `src/several.rt` | `set_cycle` | loop | 1 | `size - i` | `n`, or up to the first joint whose time does not fit | the exact time on one motion, in two words, one copy of a joint and its motion |
 | recovery | `src/solve.rt` | `search` | recursion | 1 | `hi - lo`: `4.8·10^18`; **93 probes, in the contract** | 85 probes | as `ramps` (row added later on 2026-12-24) |
 | outside | `src/back.rt` | `root` | recursion | 1 | `hi - lo`: at most `2.3·10^17`, the words from 1e-6 to the acceleration limit | at most 58 probes, not in the contract | `decode`, one square, one `at_most` on exact numbers. Only from a start outside, in a narrow speed range |
 | multi_axis | `src/solve.rt` | `all_valid` | loop | 1 | the range | `n` | float tests |
@@ -230,7 +232,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_modes | `src/settle.rt` | `settle` | loop | 1 | `length joints - i` | `n` | one test, one copy of a joint |
 | joint_modes | `src/timing.rt` | `apart` | loop | 1 | `length joints - i` | `n`, or up to the first joint without a motion | `plan_joints` for a group of one, or one copy of a motion |
 | joint_loop | `src/several.rt` | `follow` | loop | 1 | `size - i` | `n`, or up to the first joint without an answer | one `sample`, one `ended` and one `jerk` of `outside_joints::clock`, of a motion with a way back or not |
-| joint_loop | `src/several.rt` | `all_turned` | loop | 1 | `size - i` | `n`, or up to the first joint whose time does not fit | the exact time on one motion, in two words, one copy of a joint and its motion |
+| joint_loop | `src/slices.rt` | `group_stays` | loop | 1 | `length joints - i` | `n`, or up to the first joint of the group that changed | compares of one joint |
+| joint_loop | `src/slices.rt` | `first_leaves` | loop | 2 | `n - i`, and `n - k` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
+| joint_loop | `src/slices.rt` | `calculate` | loop | 2 | `length joints - i` | `n` | one copy of a joint, or of a motion |
 | late_durations | `src/plan.rt` | `every` | loop | 1 | the joints left | `n` | one test |
 | late_durations | `src/plan.rt` | `all` | loop | 1 | `length ls - i` | `n`, or up to the first joint without a motion at that time | one `step` of `any_joints` for one joint, and the duration that the time leaves it, on exact numbers |
 | late_durations | `src/plan.rt` | `settled` | loop | 1 | `length ls - i` | `n` | one `needed` of `any_joints` for one joint |
@@ -304,13 +308,13 @@ paths, read from the code:
 - `stop` runs `brake`: float code with loops of 16 and 4, and exact arithmetic of fixed shape on narrow
   conditions. When `brake` refuses the state, it runs the solver of `plan` for velocity control: velocity without a jerk limit, position
   from no acceleration, velocity_state from any other. Only the last one searches.
-- `plan_axes` is linear in the number of joints, which only the C function bounds (32). Along a straight line it
+- `plan_axes` is linear in the number of joints. Along a straight line it
   runs three searches whose every probe is a loop over the joints.
 - `plan_joints` plans every joint alone and then the group with `plan_axes`, or with `group_motion` if it moves or has a setting: the searches of [`durations`](../rattle/durations/NOTES.md), which end after a stated number of steps. Its own loops are over the joints, and one is
   over all pairs of them.
 - With a joint that starts outside its limits `plan_joints` first asks as before, then finds each way back, and then the common time by the rounds of `late_durations`. That they end is proved. That there are at most `17 n + 1` for `n` joints is an argument in [the spec](../spec/start-outside.md), point 10, not proved.
 - The loop for several joints (`joint_loop`) runs for each joint what the one-joint `update` runs, or one sample of its motion in the group. Its own loops are over the joints, and in a
-  cycle that plans one is over all pairs of them. Its C functions copy 32 places in and out.
+  cycle that plans one is over all pairs of them. Its C functions work in the caller's places and touch only those of the joints in use.
 - `controller`, `release` and `halt` run no loop.
 
 ## Exact numbers

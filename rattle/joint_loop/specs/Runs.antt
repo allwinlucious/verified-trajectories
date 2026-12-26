@@ -5,8 +5,8 @@ from RattleGenerated.Prelude use Bool, List, Ok, Some, [], eqb, false, length, t
 from Rattle.controller.specs use Answers, Says, Told, alike, is-first
 from Rattle.controller.types use control-Output
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.joint_loop.specs use Calculated, Each, Recycled, had, is-new, Updates, Within, current, follows, is-stopping, keeps, stays, unchanged
-from Rattle.joint_loop.types use several-Controller, several-Held, several-Output
+from Rattle.joint_loop.specs use Controller, Output, Calculated, Each, Recycled, had, is-new, Updates, Within, current, follows, is-stopping, keeps, stays, unchanged
+from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs.Timing use pace-of
 from Rattle.joint_modes.types use Independent, Off, joints-Joint, timing-Timing
 from Rattle.outside_joints.specs.Clock use Placed
@@ -19,13 +19,13 @@ from Prim.Native.Nat use suc, zero
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌
 
 -- Between two calls nothing has happened, or the cycle time has been set.
-abbrev pub Between : several-Controller → several-Controller → Type 0
+abbrev pub Between : Controller → Controller → Type 0
 Between d c = (c ≡ d) ⊎ ((δ : Float) × Recycled d δ c (Ok tt))
 
 -- N calls, numbered from 0, that each answer: c n is the controller before call n, i n the joints, w n the timing, out n the answer, and
 -- d (n + 1) the controller that the call has left.
-abbrev pub Run : ℕ → (ℕ → several-Controller) → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing)
-    → (ℕ → several-Output) → Type 1
+abbrev pub Run : ℕ → (ℕ → Controller) → (ℕ → Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing)
+    → (ℕ → Output) → Type 1
 Run N c d i w out =
     ((n : ℕ) → n < N
      → Updates (c n) (i n) (w n) (d (n + 1)) (Ok (out n))
@@ -33,12 +33,12 @@ Run N c d i w out =
     × ((n : ℕ) → n + 1 < N → Between (d (n + 1)) (c (n + 1)))
 
 -- The time at the end of call n: the sum of the cycle times of the calls 0 to n.
-abbrev pub elapsed : (ℕ → several-Controller) → ℕ → ℚ
+abbrev pub elapsed : (ℕ → Controller) → ℕ → ℚ
 elapsed c zero = value (to_bits (c 0).cycle)
 elapsed c (suc n) = elapsed c n ⊞ value (to_bits (c (suc n)).cycle)
 
 -- Joint k goes on with the motion that it has: nothing is planned in this call, or it keeps its motion while others are planned.
-abbrev pub Goes-on : ℕ → several-Controller → List joints-Joint → timing-Timing → Type 0
+abbrev pub Goes-on : ℕ → Controller → List joints-Joint → timing-Timing → Type 0
 Goes-on k c js w =
     (follows c js w ≡ true)
     ⊎ ((h : several-Held) × (j : joints-Joint) × (get_elem? c.held k ≡ Some h) × (get_elem? js k ≡ Some j)
@@ -51,30 +51,30 @@ Samples tr whole before t o =
     ((s : ℚ) × Placed whole tr t s × Says tr o s) × Told t o.time × (Q0 ≺ before → o.new_calculation ≡ false)
 
 -- Joint k has had the motion tr for the time t.
-abbrev pub Holding : ℕ → motion-Motion → Bool → ℚ → several-Controller → Type 0
+abbrev pub Holding : ℕ → motion-Motion → Bool → ℚ → Controller → Type 0
 Holding k tr whole t c =
     (k < c.size) × (c.timing.whole ≡ whole)
     × ((h : several-Held) × (get_elem? c.held k ≡ Some h) × (h.motion ≡ tr) × (had c.cycle h ≡ t))
 
 -- The time in the answers for joint k never goes down.
-abbrev pub Never-back : ℕ → ℕ → (ℕ → several-Output) → Type 0
+abbrev pub Never-back : ℕ → ℕ → (ℕ → Output) → Type 0
 Never-back N k out =
     (n : ℕ) → n + 1 < N → (a b : control-Output) → get_elem? (out n).joints k ≡ Some a → get_elem? (out (n + 1)).joints k ≡ Some b
     → val a.time ≼ val b.time
 
 -- The time on it before call n.
-abbrev pub since : (ℕ → several-Controller) → ℚ → ℕ → ℚ
+abbrev pub since : (ℕ → Controller) → ℚ → ℕ → ℚ
 since c t zero = t
 since c t (suc n) = t ⊞ elapsed c n
 
 -- Then its next answers are the samples of that motion one cycle later, two cycles later, …, whatever the other joints do and however long
 -- the cycles are. In particular it has finished from the first of these times on that is not before the end of tr. The time in an answer is that
 -- time rounded to nearest, and never goes down.
-abbrev pub Samples-of : ℕ → ℕ → motion-Motion → Bool → ℚ → (ℕ → several-Controller) → (ℕ → several-Output) → Type 0
+abbrev pub Samples-of : ℕ → ℕ → motion-Motion → Bool → ℚ → (ℕ → Controller) → (ℕ → Output) → Type 0
 Samples-of N k tr whole t c out =
     (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Samples tr whole (since c t n) (t ⊞ elapsed c n) o
 
-abbrev pub One-motion : ℕ → ℕ → motion-Motion → Bool → ℚ → (ℕ → several-Controller) → (ℕ → several-Output) → Type 0
+abbrev pub One-motion : ℕ → ℕ → motion-Motion → Bool → ℚ → (ℕ → Controller) → (ℕ → Output) → Type 0
 One-motion N k tr whole t c out = Samples-of N k tr whole t c out × Never-back N k out
 
 -- ---- Passing the commanded states back.
@@ -97,21 +97,21 @@ abbrev pub Comparable : List joints-Joint → Type 0
 Comparable js = (k : ℕ) (j : joints-Joint) → get_elem? js k ≡ Some j → unchanged j j ≡ true
 
 -- N calls that each answer, where the caller passes the commanded states back and changes nothing else than the cycle time. They do not begin during a stop,
--- which has motions of its own. (A controller has 32 places: that is its type.)
-abbrev pub Passed-back : ℕ → (ℕ → several-Controller) → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing)
-    → (ℕ → several-Output) → Type 1
+-- which has motions of its own.
+abbrev pub Passed-back : ℕ → (ℕ → Controller) → (ℕ → Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing)
+    → (ℕ → Output) → Type 1
 Passed-back N c d i w out =
     ((n : ℕ) → n < N → Updates (c n) (i n) (w n) (d (n + 1)) (Ok (out n)))
-    × (length (c 0).held ≡ 32) × (is-stopping (c 0).mode ≡ false)
+    × (is-stopping (c 0).mode ≡ false)
     × Comparable (i 0) × (alike (w 0) (w 0) ≡ true)
     × ((n : ℕ) → n + 1 < N → (i (n + 1) ≡ back (i n) (out n).joints) × (w (n + 1) ≡ w n) × Between (d (n + 1)) (c (n + 1)))
 
 -- Then every call after the first one follows. If the first one plans, all the answers are of the one calculation `base` that it made: for each
 -- joint k the samples of one motion h at δ₀, δ₀ + δ₁, δ₀ + δ₁ + δ₂, … after the time that h has had, if it was kept, and only the first call
 -- calculates.
-abbrev pub One-calculation : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing) → (ℕ → several-Output) → Type 1
+abbrev pub One-calculation : ℕ → (ℕ → Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing) → (ℕ → Output) → Type 1
 One-calculation N c i w out =
-    (base : several-Controller) × Calculated (c 0) (i 0) (w 0) base
+    (base : Controller) × Calculated (c 0) (i 0) (w 0) base
     × ((n : ℕ) → n < N → (out n).new_calculation ≡ is-first n)
     × ((k : ℕ) → k < length (i 0) → (h : several-Held) × (get_elem? base.held k ≡ Some h)
        × ((n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o)
@@ -121,7 +121,7 @@ One-calculation N c i w out =
 
 -- If the first call has no motion to keep, as the first one of all or after a release, there is one answer `ms` of plan_joints_each for the
 -- first list of joints and the first timing, and the answers for joint k are the samples of its motion at δ₀, δ₀ + δ₁, δ₀ + δ₁ + δ₂, ….
-abbrev pub From-the-plan : ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing) → (ℕ → several-Output) → Type 1
+abbrev pub From-the-plan : ℕ → (ℕ → Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing) → (ℕ → Output) → Type 1
 From-the-plan N c i w out =
     (ms : List motion-Motion) × Planned-each (i 0) (pace-of (w 0) (c 0).cycle) (Ok ms)
     × ((k : ℕ) → k < length (i 0) → (tr : motion-Motion) × (get_elem? ms k ≡ Some tr)
@@ -131,11 +131,11 @@ From-the-plan N c i w out =
 
 -- N calls that each answer, in which joint k is independent or off and only its commanded state is passed back, while the other joints may change
 -- in any way. Their number and the timing stay.
-abbrev pub Alone-back : ℕ → ℕ → (ℕ → several-Controller) → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing)
-    → (ℕ → several-Output) → Type 1
+abbrev pub Alone-back : ℕ → ℕ → (ℕ → Controller) → (ℕ → Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing)
+    → (ℕ → Output) → Type 1
 Alone-back N k c d i w out =
     ((n : ℕ) → n < N → Updates (c n) (i n) (w n) (d (n + 1)) (Ok (out n)))
-    × ((n : ℕ) → n < N → length (c n).held ≡ 32) × (is-stopping (c 0).mode ≡ false)
+    × (is-stopping (c 0).mode ≡ false)
     × ((j : joints-Joint) × (get_elem? (i 0) k ≡ Some j) × ((j.mode ≡ Independent) ⊎ (j.mode ≡ Off)) × (unchanged j j ≡ true))
     × (alike (w 0) (w 0) ≡ true)
     × ((n : ℕ) → n + 1 < N → (length (i (n + 1)) ≡ length (i n)) × (w (n + 1) ≡ w n) × Between (d (n + 1)) (c (n + 1)))
@@ -143,11 +143,11 @@ Alone-back N k c d i w out =
        → get_elem? (i (n + 1)) k ≡ Some (returned j o.state))
 
 -- Then all its answers are the samples of one motion, from the first call on: the one that it had, or the one of the calculation in that call.
-abbrev pub Alone-motion : ℕ → ℕ → (ℕ → several-Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing) → (ℕ → several-Output) → Type 1
+abbrev pub Alone-motion : ℕ → ℕ → (ℕ → Controller) → (ℕ → List joints-Joint) → (ℕ → timing-Timing) → (ℕ → Output) → Type 1
 Alone-motion N k c i w out =
     (tr : motion-Motion) × (whole : Bool) × (t : ℚ)
     × (◌⊎◌ {0, 1} (Holding k tr whole t (c 0))
-         ((base : several-Controller) × Calculated (c 0) (i 0) (w 0) base × (base.cycle ≡ (c 0).cycle) × Holding k tr whole t base))
+         ((base : Controller) × Calculated (c 0) (i 0) (w 0) base × (base.cycle ≡ (c 0).cycle) × Holding k tr whole t base))
     × One-motion N k tr whole t c out
 
 -- The state is within the limits, exactly.

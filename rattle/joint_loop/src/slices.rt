@@ -1,0 +1,111 @@
+#![dialect(Rattle)]
+
+// The calculation of the loop for several joints. It asks for memory, as every call that plans does.
+
+use controller::control::{Mode, alike};
+use joint_modes::clock::START;
+use joint_modes::joints::{Error, Fault, Joint, grouped};
+use joint_modes::timing::{Timing, pace_of, timely};
+use outside_joints::motion::{Motion, leaves};
+use outside_joints::timing::plan_joints_each;
+
+use crate::several::{Head, Held, keeps, unchanged};
+
+ghost { from Rattle.joint_loop.specs.Places use seen };
+ghost { from Rattle.joint_loop.specs.Slices use Calculates, made };
+
+const UNNAMED: Fault = Fault { error: Error::InvalidInput, joint: None };
+
+// Whether every joint of the group is the one held.
+#[total]
+fn group_stays(held: &[Held], joints: &[Joint]) -> bool
+    requires { length joints.now ≤ length held.now }
+    ensures { result ≡ specs.group-stays held.now joints.now }
+{
+    let mut i = 0;
+    'group: while i < joints.len() {
+        if grouped(&joints[i]) && !unchanged(&held[i].joint, &joints[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+// The first joint that passes its speed limit before the last one has ended.
+#[total]
+fn first_leaves(held: &[Held], cycle: f64) -> Option<usize>
+    ensures { specs.First-leaves cycle (length held.now) held.now result }
+{
+    let mut i = 0;
+    'first: while i < held.len() {
+        let mut n = 0;
+        'other: while n < held.len() {
+            if leaves(&held[i].joint, &held[i].motion, &held[i].clock, &held[n].motion, &held[n].clock, cycle) {
+                return Some(i);
+            }
+            n += 1;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The motions from this cycle on, one for each of `joints`, when some joint has to be planned. `held` has a motion for each of them.
+#[total]
+pub fn calculate<level l>(head: &Head, held: &[Held], joints: &[Joint], timing: &Timing) -> Result<Vec<Held>, Fault>
+    where l >= 1, logic l
+    requires { length held.now ≡ length joints.now }
+    ensures { Calculates (seen head.now held.now) joints.now timing.now result }
+    ensures sound {
+        specs.Sound (seen head.now held.now)
+        → (elim result [ Ok woven ↦ specs.Sound (made head.now joints.now timing.now woven) | Err f ↦ ⊤ ])
+    }
+{
+    if !timely(timing) {
+        return Err(UNNAMED);
+    }
+    let following = match head.mode {
+        Mode::Following => true,
+        _ => false,
+    };
+    let now = following && head.size == joints.len() && alike(&head.timing, timing);
+    let group = group_stays(held, joints);
+    let mut some = Vec::new();
+    let mut places = Vec::new();
+    let mut i = 0;
+    'pick: while i < joints.len() {
+        if !keeps(&held[i], &joints[i], now, group) {
+            some.push(joints[i]);
+            places.push(i);
+        }
+        i += 1;
+    }
+    let planned = match plan_joints_each(&some, pace_of(timing, head.cycle)) {
+        Ok(planned) => planned,
+        Err(fault) => {
+            let joint = match fault.joint {
+                Some(m) => if m < places.len() { Some(places[m]) } else { None },
+                None => None,
+            };
+            return Err(Fault { error: fault.error, joint });
+        }
+    };
+    let motions: &[Motion] = &planned;
+    let mut out = Vec::new();
+    let mut m = 0;
+    let mut i = 0;
+    'weave: while i < joints.len() {
+        if !keeps(&held[i], &joints[i], now, group) && m < motions.len() {
+            out.push(Held { joint: joints[i], motion: motions[m], clock: START });
+            m += 1;
+        } else {
+            out.push(held[i]);
+        }
+        i += 1;
+    }
+    match first_leaves(&out, head.cycle) {
+        None => Ok(out),
+        Some(i) => Err(Fault { error: Error::SpeedLimit, joint: Some(i) }),
+    }
+}

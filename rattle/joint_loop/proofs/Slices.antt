@@ -1,0 +1,454 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Slices ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/slices.rt: the calculation.
+from Prim.Native.Nat use suc, zero as nought
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤,
+    ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
+from Rattle.joint_loop.crate.needs use
+    slices-group_stays-returns-then-not-unchanged-goal, slices-group_stays-group-preserved-goal,
+    slices-first_leaves-other-preserved-goal, slices-first_leaves-first-preserved-goal,
+    slices-calculate-pick-preserved-goal, slices-calculate-returns-in-Err-goal, slices-calculate-weave-init-goal,
+    slices-calculate-weave-preserved-goal, slices-calculate-returns-goal, slices-calculate-returns-clause-sound-goal
+from Rattle.controller.types use control-Mode, Following
+from std.Logic use inl, inr
+from Rattle.controller.specs use alike
+from Rattle.joint_loop.crate.proofs.Lists use
+    append-one, asked-in, asked-out, drop-at, drop-end, kept-length, places-in, places-out, some-at, woven-in, woven-out
+from Rattle.joint_loop.specs use
+    First-leaves, Leaves, Leaves-at, asked, begun, current, group-stays, is-following, keeps, places, placed, stays, woven, unchanged
+from Rattle.joint_loop.specs.Slices use Calculates, Woven, made
+from Rattle.joint_loop.types use several-Held
+from Rattle.joint_modes.specs use grouped
+from Rattle.joint_modes.specs.Timing use pace-of
+from Rattle.joint_modes.types use joints-Joint, timing-Timing
+from Rattle.outside_joints.specs use All-keep
+from Rattle.outside_joints.specs.Timing use Each as Planned-each
+from Rattle.outside_joints.types use motion-Motion
+from Rattle.joint_loop.specs.Places use seen
+from native.List use get_elem?
+from std.List use append-nil
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+from std.Bool use not
+
+from Rattle.joint_loop.crate.proofs.Goals use Fit, woven-fit
+from Rattle.joint_loop.crate.proofs.Slow use rate-as, slow
+from Rattle.joint_loop.specs use Sound
+from std.Bool use false≢true
+
+-- ---- The group.
+
+pub slices-group_stays-returns-then-not-unchanged {𝓁} : slices-group_stays-returns-then-not-unchanged-goal {𝓁}
+slices-group_stays-returns-then-not-unchanged k =
+    let i = k.group.i in
+    let hs = k.args.held.now in
+    let js = k.args.joints.now in
+    let h = k.element-held.value in
+    let j = k.element-joints.value in
+    let in-group : grouped j ≡ true = sym k.grouped.ensures.value ∙ k.if-grouped.is in
+    let changed : unchanged h.joint j ≡ false = sym k.unchanged.ensures.value ∙ k.if-not-unchanged.is in
+    let here : group-stays (h ∷ drop (suc i) hs) (j ∷ drop (suc i) js) ≡ false =
+        ap₂ (λ g u. (not g || u) && group-stays (drop (suc i) hs) (drop (suc i) js)) in-group changed in
+    sym here ∙ sym (ap₂ group-stays (drop-at hs i h k.element-held.is) (drop-at js i j k.element-joints.is)) ∙ k.group.invariant.1
+
+pub slices-group_stays-group-preserved {𝓁} : slices-group_stays-group-preserved-goal {𝓁}
+slices-group_stays-group-preserved k =
+    let i = k.group.i in
+    let hs = k.args.held.now in
+    let js = k.args.joints.now in
+    let j = k.element-joints.value in
+    let inside : i < length js = omega only (k.group-test.is, k.len.ensures.value) in
+    let found : (h : several-Held) × (get_elem? hs i ≡ Some h) × ((not (grouped j) || unchanged h.joint j) ≡ true) =
+        elim k.not-then-grouped.branch [
+          | inl w ↦
+            let at = some-at hs i (omega only (inside, k.requires)) in
+            let out : grouped j ≡ false = sym k.grouped.ensures.value ∙ w.if-grouped.is in
+            (at.0, at.1, ap (λ g. not g || unchanged at.0.joint j) out)
+          | inr w ↦
+            let same : unchanged w.element-held.value.joint j ≡ true = sym w.unchanged.ensures.value ∙ w.if-not-unchanged.is in
+            (w.element-held.value, w.element-held.is, ap (λ u. not (grouped j) || u) same ∙ either (grouped j))
+        ] in
+    let on : i + 1 ≡ suc i = omega in
+    let step : group-stays (drop i hs) (drop i js) ≡ group-stays (drop (suc i) hs) (drop (suc i) js) =
+        ap₂ group-stays (drop-at hs i found.0 found.1) (drop-at js i j k.element-joints.is)
+        ∙ ap (λ b. b && group-stays (drop (suc i) hs) (drop (suc i) js)) found.2 in
+    (omega only (k.i.is, inside),
+     ap (λ n. group-stays (drop n hs) (drop n js)) (k.i.is ∙ on) ∙ sym step ∙ k.group.invariant.1)
+  where
+    either : (g : Bool) → (not g || true) ≡ true
+    either true = refl
+    either false = refl
+
+-- ---- The speed limit.
+
+pub slices-first_leaves-first-preserved {𝓁} : slices-first_leaves-first-preserved-goal {𝓁}
+slices-first_leaves-first-preserved k =
+    (omega only (k.i.is, k.first-test.is, k.len.ensures.value),
+     λ n less bad.
+       let cases : (n < k.first.i) ⊎ (n ≡ k.first.i) = omega only (less, k.i.is) in
+       elim cases [
+         | inl before ↦ k.first.invariant.1 n before bad
+         | inr here ↦
+           k.other.invariant.1 bad.0 bad.1 bad.2 (omega only (bad.4, k.other-test.is, k.len-2.ensures.value))
+             (subst (λ m. get_elem? k.args.held.now m ≡ Some bad.1) here bad.5) bad.6 bad.7
+       ])
+
+pub slices-first_leaves-other-preserved {𝓁} : slices-first_leaves-other-preserved-goal {𝓁}
+slices-first_leaves-other-preserved k =
+    (omega only (k.n.is, k.other-test.is, k.len-2.ensures.value),
+     λ m h last less at at' bad.
+       let cases : (m < k.other.n) ⊎ (m ≡ k.other.n) = omega only (less, k.n.is) in
+       elim cases [
+         | inl before ↦ k.other.invariant.1 m h last before at at' bad
+         | inr here ↦
+           let a : h ≡ k.element-held.value = some-injective _ _ (sym at ∙ k.element-held.is) in
+           let b : last ≡ k.element-held-2.value =
+               some-injective _ _ (sym at' ∙ ap (get_elem? k.args.held.now) here ∙ k.element-held-2.is) in
+           k.leaves.ensures.back k.if-leaves.is (subst₂ (Leaves k.args.cycle) a b bad)
+       ])
+
+-- ---- The calculation.
+
+pub slices-calculate-pick-preserved {𝓁} : slices-calculate-pick-preserved-goal {𝓁}
+slices-calculate-pick-preserved k =
+    let i = k.pick.i in
+    let hs = k.args.held.now in
+    let js = k.args.joints.now in
+    let now = k.after-if-following.now in
+    let group = k.group_stays-group.result in
+    let h = k.element-held.value in
+    let j = k.element-joints.value in
+    let inside : i < length js = omega only (k.pick-test.is, k.len-2.ensures.value) in
+    let on : i + 1 ≡ suc i = omega in
+    let next : k.i.result ≡ suc i = k.i.is ∙ on in
+    let dh = drop-at hs i h k.element-held.is in
+    let dj = drop-at js i j k.element-joints.is in
+    let rest-asked = asked now group (drop (suc i) hs) (drop (suc i) js) in
+    let both : (k.if-not-keeps.some ++ rest-asked ≡ asked now group hs js)
+        × (k.if-not-keeps.places ++ places now group (suc i) (drop (suc i) hs) (drop (suc i) js) ≡ places now group 0 hs js) =
+        elim k.if-not-keeps.branch [
+          | inl w ↦
+            let is : keeps now group h j ≡ false = sym k.keeps.ensures.value ∙ w.if-not-keeps.is in
+            let here : asked now group (drop i hs) (drop i js) ≡ j ∷ rest-asked =
+                ap₂ (asked now group) dh dj ∙ asked-in now group h j _ _ is in
+            let there : places now group i (drop i hs) (drop i js) ≡ i ∷ places now group (suc i) (drop (suc i) hs) (drop (suc i) js) =
+                ap₂ (places now group i) dh dj ∙ places-in now group i h j _ _ is
+                ∙ ap (λ n. i ∷ places now group n (drop (suc i) hs) (drop (suc i) js)) on in
+            (ap (λ xs. xs ++ rest-asked) (w.some-is ∙ w.push.ensures.value) ∙ append-one k.pick.some rest-asked j
+             ∙ ap (λ xs. k.pick.some ++ xs) (sym here) ∙ k.pick.invariant.1,
+             ap (λ xs. xs ++ places now group (suc i) (drop (suc i) hs) (drop (suc i) js)) (w.places-is ∙ w.push-then-not-keeps.ensures.value)
+             ∙ append-one k.pick.places _ i ∙ ap (λ xs. k.pick.places ++ xs) (sym there) ∙ k.pick.invariant.2)
+          | inr w ↦
+            let is : keeps now group h j ≡ true = sym k.keeps.ensures.value ∙ w.if-not-keeps.is in
+            let here : asked now group (drop i hs) (drop i js) ≡ rest-asked = ap₂ (asked now group) dh dj ∙ asked-out now group h j _ _ is in
+            let there : places now group i (drop i hs) (drop i js) ≡ places now group (suc i) (drop (suc i) hs) (drop (suc i) js) =
+                ap₂ (places now group i) dh dj ∙ places-out now group i h j _ _ is
+                ∙ ap (λ n. places now group n (drop (suc i) hs) (drop (suc i) js)) on in
+            (ap (λ xs. xs ++ rest-asked) w.some-is ∙ ap (λ xs. k.pick.some ++ xs) (sym here) ∙ k.pick.invariant.1,
+             ap (λ xs. xs ++ places now group (suc i) (drop (suc i) hs) (drop (suc i) js)) w.places-is
+             ∙ ap (λ xs. k.pick.places ++ xs) (sym there) ∙ k.pick.invariant.2)
+        ] in
+    (omega only (k.i.is, inside),
+     ap (λ n. k.if-not-keeps.some ++ asked now group (drop n hs) (drop n js)) next ∙ both.0,
+     ap₂ (λ m n. k.if-not-keeps.places ++ places now group m (drop n hs) (drop n js)) next next ∙ both.1)
+
+-- `now` is what the specs call `current`.
+and-false : (a b : Bool) → b ≡ false → (a && b) ≡ false
+and-false true b h = h
+and-false false b h = refl
+
+decided : (mode : control-Mode) (size n : ℕ) (old z : timing-Timing) (now : Bool)
+    → ((now ≡ true) × (is-following mode ≡ true) × (size ≡ n) × (alike old z ≡ true))
+      ⊎ ((now ≡ false) × ((is-following mode ≡ false) ⊎ ((size ≢ n) ⊎ (alike old z ≡ false))))
+    → now ≡ (is-following mode && (eqb size n && alike old z))
+decided mode size n old z now (inl (a, b, c, d)) =
+    let e : eqb size n ≡ true = grind (c) in a ∙ sym (ap₂ (λ x y. x && y) b (ap₂ (λ x y. x && y) e d))
+decided mode size n old z now (inr (a, inl b)) = a ∙ sym (ap (λ x. x && (eqb size n && alike old z)) b)
+decided mode size n old z now (inr (a, inr (inl b))) =
+    let e : eqb size n ≡ false = grind (b) in
+    a ∙ sym (and-false (is-following mode) _ (ap (λ x. x && alike old z) e))
+decided mode size n old z now (inr (a, inr (inr b))) =
+    a ∙ sym (and-false (is-following mode) _ (and-false (eqb size n) _ b))
+
+longer : (xs : List several-Held) (x : several-Held) → length (xs ++ [ x ]) ≡ suc (length xs)
+longer [] x = refl
+longer (y ∷ ys) x = ap suc (longer ys x)
+
+-- What the loop over the joints has found when it is done.
+picked : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (some : List joints-Joint) (i : ℕ) → length js ≤ i
+    → some ++ asked now group (drop i hs) (drop i js) ≡ asked now group hs js → some ≡ asked now group hs js
+picked now group hs js some i past h =
+    sym (append-nil some) ∙ ap (λ xs. some ++ asked now group (drop i hs) xs) (sym (drop-end js i past)) ∙ h
+
+placed-all : (now group : Bool) (hs : List several-Held) (js : List joints-Joint) (found : List ℕ) (i : ℕ) → length js ≤ i
+    → found ++ places now group i (drop i hs) (drop i js) ≡ places now group 0 hs js → found ≡ places now group 0 hs js
+placed-all now group hs js found i past h =
+    sym (append-nil found) ∙ ap (λ xs. found ++ places now group i (drop i hs) xs) (sym (drop-end js i past)) ∙ h
+
+mode-following : (m : control-Mode) → m ≡ Following → is-following m ≡ true
+mode-following m h = ap is-following h
+
+past-end : (xs : List ℕ) (n : ℕ) → length xs ≤ n → get_elem? xs n ≡ None
+past-end [] n h = grind
+past-end (x ∷ xs) nought h = absurd omega
+past-end (x ∷ xs) (suc n) h = past-end xs n omega
+
+pub slices-calculate-returns-in-Err {𝓁} : slices-calculate-returns-in-Err-goal {𝓁}
+slices-calculate-returns-in-Err k =
+    let hs = k.args.held.now in
+    let js = k.args.joints.now in
+    let z = k.args.timing.now in
+    let cy = k.args.head.now.cycle in
+    let c = seen k.args.head.now hs in
+    let now = k.after-if-following.now in
+    let group = k.group_stays-group.result in
+    let g = k.in-Err.field-0 in
+    let past : length js ≤ k.pick.i = omega only (k.pick-test.is, k.len-2.ensures.value) in
+    let same : k.deref.result.now ≡ k.pick.some = grind (k.deref.ensures.value) in
+    let asks = same ∙ picked now group hs js k.pick.some k.pick.i past k.pick.invariant.1 in
+    let all = placed-all now group hs js k.pick.places k.pick.i past k.pick.invariant.2 in
+    let following : is-following k.args.head.now.mode ≡ k.match-mode.following = elim k.match-mode.branch [
+        | inl w ↦ ap is-following w.in-Following.is ∙ sym w.following-is
+        | inr w ↦
+          elim w.in_default.is [
+            | inl a ↦ ap is-following a.is
+            | inr rest ↦ elim rest [ inl b ↦ ap is-following b.is | inr d ↦ ap is-following d.is ]
+          ] ∙ sym w.following-is
+      ] in
+    let is-now : now ≡ current c js z = decided k.args.head.now.mode k.args.head.now.size (length js) k.args.head.now.timing z now
+        (elim k.after-if-following.branch [
+          | inl w ↦
+            inl (w.now-is, following ∙ w.if-following.is, grind (w.if-size-len.is, w.len.ensures.value),
+                 sym w.alike.ensures.value ∙ w.if-alike.is)
+          | inr w ↦
+            inr (w.now-is, elim w.not-then-following.branch [
+              | inl u ↦ inl (following ∙ u.if-following.is)
+              | inr rest ↦ elim rest [
+                  | inl u ↦
+                    let differs : k.args.head.now.size ≢ length js = λ same. u.if-size-len.is (same ∙ sym u.len.ensures.value) in
+                    inr (inl differs)
+                  | inr u ↦ inr (inr (sym u.alike.ensures.value ∙ u.if-alike.is))
+                ]
+            ])
+        ]) in
+    let is-group : group ≡ stays c js = k.group_stays-group.ensures.value in
+    let planned : Planned-each (asked (current c js z) (stays c js) hs js) (pace-of z cy) (Err g) =
+        subst₂ (λ xs pace. Planned-each xs pace (Err g))
+          (asks ∙ ap₂ (λ a b. asked a b hs js) is-now is-group) k.pace_of.ensures.value
+          (rw k.in-Err.is at k.plan_joints_each.ensures.planned) in
+    let named : k.match-joint.joint ≡ placed (places now group 0 hs js) g.joint = elim k.match-joint.branch [
+        | inl w ↦
+          let to : placed (places now group 0 hs js) g.joint ≡ get_elem? k.pick.places w.in-Some.field-0 =
+              ap (placed (places now group 0 hs js)) w.in-Some.is ∙ sym (ap (λ xs. get_elem? xs w.in-Some.field-0) all) in
+          w.joint-is ∙ elim w.if-m-len.branch [
+              | inl x ↦
+                let view : x.deref-then-m-len.result.now ≡ k.pick.places = grind (x.deref-then-m-len.ensures.value) in
+                x.joint-is ∙ sym x.element-value.is ∙ ap (λ xs. get_elem? xs w.in-Some.field-0) view ∙ sym to
+              | inr x ↦
+                x.joint-is ∙ sym (past-end k.pick.places w.in-Some.field-0 (omega only (x.if-m-len.is, w.len-in-Some.ensures.value))) ∙ sym to
+            ]
+        | inr w ↦ w.joint-is ∙ sym (ap (placed (places now group 0 hs js)) w.in-None.is)
+      ] in
+    inr (inl (g, planned, refl, named ∙ ap₂ (λ a b. placed (places a b 0 hs js) g.joint) is-now is-group))
+
+pub slices-calculate-weave-init {𝓁} : slices-calculate-weave-init-goal {𝓁}
+slices-calculate-weave-init k =
+    let hs = k.args.held.now in
+    let js = k.args.joints.now in
+    let now = k.after-if-following.now in
+    let group = k.group_stays-group.result in
+    let trs = k.deref-motions.result.now in
+    let past : length js ≤ k.pick.i = omega only (k.pick-test.is, k.len-2.ensures.value) in
+    let same : k.deref.result.now ≡ k.pick.some = grind (k.deref.ensures.value) in
+    let asks = same ∙ picked now group hs js k.pick.some k.pick.i past k.pick.invariant.1 in
+    let moved : trs ≡ k.in-Ok.field-0 = grind (k.deref-motions.ensures.value) in
+    let kept : All-keep (asked now group hs js) trs =
+        subst₂ All-keep asks (sym moved) (rw k.in-Ok.is at k.plan_joints_each.ensures.kept) in
+    let many : length trs ≡ length (asked now group hs js) = kept-length _ _ kept in
+    let empty : k.new-out.result ≡ [] = k.new-out.ensures.value in
+    (omega, omega, ap length empty, omega only (many), ap (λ xs. xs ++ woven now group hs js trs) empty)
+
+pub slices-calculate-weave-preserved {𝓁} : slices-calculate-weave-preserved-goal {𝓁}
+slices-calculate-weave-preserved k =
+    let i = k.weave.i in
+    let m = k.weave.m in
+    let out = k.weave.out in
+    let hs = k.args.held.now in
+    let js = k.args.joints.now in
+    let now = k.after-if-following.now in
+    let group = k.group_stays-group.result in
+    let trs = k.deref-motions.result.now in
+    let h = k.element-held.value in
+    let j = k.element-joints.value in
+    let inside : i < length js = omega only (k.weave-test.is, k.len-3.ensures.value) in
+    let on : i + 1 ≡ suc i = omega in
+    let next : k.i.result ≡ suc i = k.i.is ∙ on in
+    let dh = drop-at hs i h k.element-held.is in
+    let dj = drop-at js i j k.element-joints.is in
+    let hs' = drop (suc i) hs in
+    let js' = drop (suc i) js in
+    let inv = k.weave.invariant in
+    let goes : (k.after-if-not-keeps.m ≤ length trs) × (length k.after-if-not-keeps.out ≡ suc i)
+        × (length trs - k.after-if-not-keeps.m ≡ length (asked now group hs' js'))
+        × (k.after-if-not-keeps.out ++ woven now group hs' js' (drop k.after-if-not-keeps.m trs) ≡ woven now group hs js trs) =
+        elim k.after-if-not-keeps.branch [
+          | inl w ↦
+            let is : keeps now group h j ≡ false = sym k.keeps-2.ensures.value ∙ w.if-not-keeps-2.is in
+            let tr = w.element-motions.value in
+            let under : m < length trs = omega only (w.if-m-len-then-not-keeps.is, w.len-then-not-keeps.ensures.value) in
+            let plus : m + 1 ≡ suc m = omega in
+            let to : k.after-if-not-keeps.m ≡ suc m = w.m-is ∙ w.m.is ∙ plus in
+            let made : k.after-if-not-keeps.out ≡ out ++ [ begun j tr ] = w.out-is ∙ w.push-then-m-len.ensures.value in
+            let here : length (asked now group (drop i hs) (drop i js)) ≡ suc (length (asked now group hs' js')) =
+                ap length (ap₂ (asked now group) dh dj ∙ asked-in now group h j _ _ is) in
+            let woven-here : woven now group (drop i hs) (drop i js) (drop m trs)
+                ≡ begun j tr ∷ woven now group hs' js' (drop (suc m) trs) =
+                ap (λ ms. woven now group (drop i hs) (drop i js) ms) (drop-at trs m tr w.element-motions.is)
+                ∙ ap₂ (λ a b. woven now group a b (tr ∷ drop (suc m) trs)) dh dj
+                ∙ woven-in now group h j tr _ _ _ is in
+            (omega only (to, under),
+             ap length made ∙ longer out _ ∙ ap suc inv.2,
+             omega only (to, here, inv.3, under),
+             ap₂ (λ a b. a ++ woven now group hs' js' (drop b trs)) made to
+             ∙ append-one out _ (begun j tr) ∙ ap (λ xs. out ++ xs) (sym woven-here) ∙ inv.4)
+          | inr w ↦
+            let kept : keeps now group h j ≡ true = elim w.not-then-not-keeps.branch [
+                | inl u ↦ sym k.keeps-2.ensures.value ∙ u.if-not-keeps-2.is
+                | inr u ↦
+                  let is : keeps now group h j ≡ false = sym k.keeps-2.ensures.value ∙ u.if-not-keeps-2.is in
+                  let here : length (asked now group (drop i hs) (drop i js)) ≡ suc (length (asked now group hs' js')) =
+                      ap length (ap₂ (asked now group) dh dj ∙ asked-in now group h j _ _ is) in
+                  let over : length trs ≤ m = omega only (u.if-m-len-then-not-keeps.is, u.len-then-not-keeps.ensures.value) in
+                  absurd (omega only (here, inv.3, over))
+              ] in
+            let made : k.after-if-not-keeps.out ≡ out ++ [ h ] = w.out-is ∙ w.push-else-not-keeps.ensures.value in
+            let here : asked now group (drop i hs) (drop i js) ≡ asked now group hs' js' =
+                ap₂ (asked now group) dh dj ∙ asked-out now group h j _ _ kept in
+            let woven-here : woven now group (drop i hs) (drop i js) (drop m trs) ≡ h ∷ woven now group hs' js' (drop m trs) =
+                ap₂ (λ a b. woven now group a b (drop m trs)) dh dj ∙ woven-out now group h j _ _ _ kept in
+            (subst (λ n. n ≤ length trs) (sym w.m-is) inv.1,
+             ap length made ∙ longer out h ∙ ap suc inv.2,
+             ap (λ n. length trs - n) w.m-is ∙ inv.3 ∙ ap length here,
+             ap₂ (λ a b. a ++ woven now group hs' js' (drop b trs)) made w.m-is
+             ∙ append-one out _ h ∙ ap (λ xs. out ++ xs) (sym woven-here) ∙ inv.4)
+        ] in
+    (omega only (next, inside), goes.0, goes.1 ∙ sym next,
+     goes.2 ∙ sym (ap (λ n. length (asked now group (drop n hs) (drop n js))) next),
+     ap (λ n. k.after-if-not-keeps.out ++ woven now group (drop n hs) (drop n js) (drop k.after-if-not-keeps.m trs)) next ∙ goes.3)
+
+pub slices-calculate-returns {𝓁} : slices-calculate-returns-goal {𝓁}
+slices-calculate-returns k =
+    let hs = k.args.held.now in
+    let js = k.args.joints.now in
+    let z = k.args.timing.now in
+    let cy = k.args.head.now.cycle in
+    let c = seen k.args.head.now hs in
+    let now = k.after-if-following.now in
+    let group = k.group_stays-group.result in
+    let trs = k.deref-motions.result.now in
+    let out = k.weave.out in
+    let inv = k.weave.invariant in
+    let past : length js ≤ k.pick.i = omega only (k.pick-test.is, k.len-2.ensures.value) in
+    let same : k.deref.result.now ≡ k.pick.some = grind (k.deref.ensures.value) in
+    let asks = same ∙ picked now group hs js k.pick.some k.pick.i past k.pick.invariant.1 in
+    let moved : trs ≡ k.in-Ok.field-0 = grind (k.deref-motions.ensures.value) in
+    let done : length js ≤ k.weave.i = omega only (k.weave-test.is, k.len-3.ensures.value) in
+    let all : out ≡ woven now group hs js trs =
+        sym (append-nil out)
+        ∙ ap (λ js'. out ++ woven now group (drop k.weave.i hs) js' (drop k.weave.m trs)) (sym (drop-end js k.weave.i done))
+        ∙ inv.4 in
+    let many : length out ≡ length js = omega only (inv.2, inv.0, done) in
+    let following : is-following k.args.head.now.mode ≡ k.match-mode.following = elim k.match-mode.branch [
+        | inl w ↦ ap is-following w.in-Following.is ∙ sym w.following-is
+        | inr w ↦
+          elim w.in_default.is [
+            | inl a ↦ ap is-following a.is
+            | inr rest ↦ elim rest [ inl b ↦ ap is-following b.is | inr d ↦ ap is-following d.is ]
+          ] ∙ sym w.following-is
+      ] in
+    let is-now : now ≡ current c js z = decided k.args.head.now.mode k.args.head.now.size (length js) k.args.head.now.timing z now
+        (elim k.after-if-following.branch [
+          | inl w ↦
+            inl (w.now-is, following ∙ w.if-following.is, grind (w.if-size-len.is, w.len.ensures.value),
+                 sym w.alike.ensures.value ∙ w.if-alike.is)
+          | inr w ↦
+            inr (w.now-is, elim w.not-then-following.branch [
+              | inl u ↦ inl (following ∙ u.if-following.is)
+              | inr rest ↦ elim rest [
+                  | inl u ↦
+                    let differs : k.args.head.now.size ≢ length js = λ same. u.if-size-len.is (same ∙ sym u.len.ensures.value) in
+                    inr (inl differs)
+                  | inr u ↦ inr (inr (sym u.alike.ensures.value ∙ u.if-alike.is))
+                ]
+            ])
+        ]) in
+    let is-group : group ≡ stays c js = k.group_stays-group.ensures.value in
+    let planned : Planned-each (asked (current c js z) (stays c js) hs js) (pace-of z cy) (Ok k.in-Ok.field-0) =
+        subst₂ (λ xs pace. Planned-each xs pace (Ok k.in-Ok.field-0))
+          (asks ∙ ap₂ (λ a b. asked a b hs js) is-now is-group) k.pace_of.ensures.value
+          (rw k.in-Ok.is at k.plan_joints_each.ensures.planned) in
+    let made : Woven c js z out =
+        (k.timely.ensures.value k.if-not-timely.is,
+         (k.in-Ok.field-0, planned,
+          all ∙ ap (λ ms. woven now group hs js ms) moved ∙ ap₂ (λ a b. woven a b hs js k.in-Ok.field-0) is-now is-group)) in
+    let view : k.deref-2.result.now ≡ out = grind (k.deref-2.ensures.value) in
+    let found = subst (λ xs. First-leaves cy (length xs) xs k.first_leaves.result) view k.first_leaves.ensures.value in
+    elim k.match-first_leaves.branch [
+      | inl w ↦
+        let none = subst (First-leaves cy (length out) out) w.in-None-first_leaves.is found in
+        subst (Calculates c js z) (sym w.value-is) (made, many, subst (λ n. First-leaves cy n out None) many none)
+      | inr w ↦
+        let at = subst (First-leaves cy (length out) out) w.in-Some-first_leaves.is found in
+        subst (Calculates c js z) (sym w.value-is)
+          (inr (inr (out, w.in-Some-first_leaves.field-0, made, refl, refl,
+                     subst (λ n. Leaves-at cy n out w.in-Some-first_leaves.field-0) many at)))
+    ]
+
+pub slices-calculate-returns-clause-sound {𝓁} : slices-calculate-returns-clause-sound-goal {𝓁}
+slices-calculate-returns-clause-sound k sound =
+    let hs = k.args.held.now in
+    let js = k.args.joints.now in
+    let c = k.args.head.now in
+    let now = k.after-if-following.now in
+    let group = k.group_stays-group.result in
+    let trs = k.deref-motions.result.now in
+    let out = k.weave.out in
+    let inv = k.weave.invariant in
+    let past : length js ≤ k.pick.i = omega only (k.pick-test.is, k.len-2.ensures.value) in
+    let same : k.deref.result.now ≡ k.pick.some = grind (k.deref.ensures.value) in
+    let asks = same ∙ picked now group hs js k.pick.some k.pick.i past k.pick.invariant.1 in
+    let moved : trs ≡ k.in-Ok.field-0 = grind (k.deref-motions.ensures.value) in
+    let kept : All-keep (asked now group hs js) trs =
+        subst₂ All-keep asks (sym moved) (rw k.in-Ok.is at k.plan_joints_each.ensures.kept) in
+    let done : length js ≤ k.weave.i = omega only (k.weave-test.is, k.len-3.ensures.value) in
+    let all : out ≡ woven now group hs js trs =
+        sym (append-nil out)
+        ∙ ap (λ js'. out ++ woven now group (drop k.weave.i hs) js' (drop k.weave.m trs)) (sym (drop-end js k.weave.i done))
+        ∙ inv.4 in
+    let many : length out ≡ length js = omega only (inv.2, inv.0, done) in
+    let size : now ≡ true → c.size ≡ length js = λ is. elim k.after-if-following.branch [
+        | inl w ↦ w.if-size-len.is ∙ w.len.ensures.value
+        | inr w ↦ absurd (false≢true (sym w.now-is ∙ is))
+      ] in
+    let old : now ≡ true → (n : ℕ) (h : several-Held) → n < length js → get_elem? hs n ≡ Some h → Fit h =
+        λ is n h less at. (sound.1 n h (subst (λ m. n < m) (sym (size is)) less) at, (k.ranges.held-items-joint-input-target-a n h at).0) in
+    let fit : (n : ℕ) (h : several-Held) → n < length js → get_elem? out n ≡ Some h → Fit h =
+        λ n h less at.
+          woven-fit now group hs js trs old (λ m j at'. (k.ranges.joints-items-input-target-a m j at').0) kept n h less
+            (ap (λ xs. get_elem? xs n) (sym all) ∙ at) in
+    let view : k.deref-2.result.now ≡ out = grind (k.deref-2.ensures.value) in
+    let found = subst (λ xs. First-leaves c.cycle (length xs) xs k.first_leaves.result) view k.first_leaves.ensures.value in
+    elim k.match-first_leaves.branch [
+      | inl w ↦
+        let none = subst (λ n. First-leaves c.cycle n out None) many (subst (First-leaves c.cycle (length out) out) w.in-None-first_leaves.is found) in
+        rw w.value-is
+          (sound.0, (λ n h less at. (fit n h less at).0),
+           (λ n m h last less less' at at' watch.
+             let a = fit n h less at in
+             let b = fit m last less' at' in
+             slow c.cycle h last a.1 a.0 (rate-as _ last.joint.input last.motion.main b.0.0)
+               watch (λ bad. none n (m, h, last, less, less', at, at', bad))))
+      | inr w ↦ rw w.value-is tt
+    ]
