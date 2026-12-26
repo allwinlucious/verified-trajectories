@@ -155,4 +155,6 @@ def quickest_limits(move, torque, speed_limit, jerk_limit):
         duration = 1 / reached + reached / acceleration + acceleration / jerk
         if best is None or duration < best[0]:
             best = duration, speed, acceleration
+    if best is None:
+        raise AssertionError(f"no speed keeps every motor within {torque:.3f} N m on this move")
     return tuple(map(round_down_to_4_digits, (best[1], best[2], jerk)))

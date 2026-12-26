@@ -31,6 +31,7 @@ fi
 
 # The delta robot's model. Its meshes' origin is not stated there, so they are not stored here.
 cat > "$TMP/irb360.sha256" <<'SUMS'
+c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  LICENSE
 379a3701614a0e933fd20de79992da506945af224e045071df5ef53787de6bdb  urdf/irb360_mimic.urdf
 103e5a6b95b6a691b8df9b1833c111d21f593f19d1da39dbde9b263266b94b29  meshes/visual/base_link.STL
 5a4a1bfd81ee56a53182546ef38e5f6b33ec0933384c92bb93c0de28e9be9faa  meshes/visual/Link_Axis1.STL

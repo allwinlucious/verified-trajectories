@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delta.bounds import check, slopes, terms  # noqa: E402
 from delta.demo import LIMITS_OF, cycle_moves, plan_move  # noqa: E402
-from delta.robot import ARM, BASE, PAYLOAD, ROD, TORQUE, Model, inverse  # noqa: E402
+from delta.robot import ARM, BASE, PAYLOAD, PLATFORM, ROD, TORQUE, Model, inverse  # noqa: E402
 from shared.planner import VerifiedPlanner  # noqa: E402
 from shared.scene import MENAGERIE  # noqa: E402
 
@@ -28,6 +28,7 @@ def poses(n):
 
 
 class Delta(unittest.TestCase):
+    @unittest.skipUnless(MODEL.is_dir(), "the model irb360 is not downloaded: examples/run.sh delta --test fetches it")
     def test_the_lengths_are_those_of_the_model_that_is_drawn(self):
         model = pin.buildModelFromUrdf(str(MODEL / "urdf" / "irb360_mimic.urdf"))
         place = {name: model.jointPlacements[model.getJointId(name)].translation
@@ -36,6 +37,11 @@ class Delta(unittest.TestCase):
         self.assertAlmostEqual(np.linalg.norm(place["joint_1_1_1"][[0, 2]]), ARM, 5)
         rod = model.inertias[model.getJointId("joint_1_1_3")].lever           # its centre of mass is its middle
         self.assertAlmostEqual(2 * np.linalg.norm(rod), ROD, 5)
+        data = model.createData()
+        pin.forwardKinematics(model, data, pin.neutral(model))
+        ends = [model.getJointId(f"joint_1_{i}_3") for i in (1, 2)]           # the two rods of an arm, on the platform
+        middle = np.mean([data.oMi[j].act(2 * model.inertias[j].lever) for j in ends], axis=0)
+        self.assertAlmostEqual(np.linalg.norm(middle[:2]), PLATFORM, 5)
 
     def test_the_model_agrees_with_virtual_work(self):
         for load in (0.0, PAYLOAD):
