@@ -76,6 +76,7 @@ uint32_t motion_joints_controller_init(motion_joints_controller *controller, dou
  *
  * A limit may be lowered below the present speed or acceleration of a joint, and a first state may be outside the limits: the joint
  * then gets back within them first, as in motion_plan_joints. Joints on a line get back along it, together, and the request can change again on the way.
+ * (A joint without a jerk limit then has to be passed with its commanded acceleration too. If it is exactly at its target, at rest, it stands and does not count.)
  * The state commanded is past a limit only before motion_move_recovery of held[i].motion.
  *
  * A group that has to arrive MOVING: change a joint only when it has a new target. A commanded state is rounded, and can miss by a hair the only

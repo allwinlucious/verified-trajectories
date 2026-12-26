@@ -366,26 +366,40 @@ def lines(rng, met, count=400):
         met["on a line"] += 1
 
 
-def turns(rng, met, count=200):
+def turns(rng, met, count=240):
     """A request on a line that changes in the middle of the way back. Each joint has a rate of its own there, rounded, so where the acceleration, the speed
-    or the way of the line passes 0, what is left of it is no ratio. Every cycle up to the end of the way back is tried, and the loop goes on from one."""
+    or the way of the line passes 0, what is left of it is no ratio. Every cycle up to the end of the way back is tried, and the loop goes on from one. Some of
+    the joints that follow have no jerk limit, so their accelerations contradict no ratio."""
+    def on_ratios(joints, sampled, ratios, what):
+        """The joints move at their ratios from here on. One that stands, with no jerk limit and exactly at its target, does not count."""
+        lead = joints[0]
+        for t, states in sampled:
+            for joint, r, state in zip(joints, ratios, states):
+                size = abs(lead.current[1]) + abs(states[0].v) + (abs(lead.current[2]) + abs(states[0].a or 0)) * t
+                if not stands(joint):
+                    require(abs(state.v - r * states[0].v) <= 1e-9 * abs(r) * size, f"off the ratio {r} at {t}, {what}: {state}, {states[0]}: {joints}")
+                    gone = state.p - joint.current[0] - r * (states[0].p - lead.current[0])
+                    require(abs(gone) <= 1e-9 * abs(r) * size * t + 1e-14 * (1 + abs(state.p) + abs(r * states[0].p)), f"off the line at {t}, {what}: {joints}")
+
     ends = (1, 2, 3, 5, .5, 1.5, .3, .7)
     for n in range(count):
-        cycle, control = rng.choice((.001, .01, .0025)), "velocity" if n % 4 == 3 else "position"
-        a, j = rng.choice(ends) * rng.choice((1, 1, rng.uniform(1, 2))), rng.choice((5, 10, 20, 40))
+        cycle, control = rng.choice((.001, .01, .0025, 1 / 128, 1 / 1024)), "velocity" if n % 2 else "position"
+        a, j = rng.choice(ends) * rng.choice((1, 1, 1, 1, rng.uniform(1, 2))), rng.choice((4, 5, 8, 10, 20, 40))
         ratios = [1.0] + [rng.choice((-1, 1)) * rng.choice((.1, .3, .7, 1.7, 3, rng.uniform(.05, 4))) for _ in range(rng.randint(1, 4))]
-        kind, v_max, a_max = rng.choice(("speed", "acceleration")), 1, 2 * a
+        kind, v_max, a_max = rng.choice(("speed", "speed", "speed", "acceleration")), 1, 2 * a
         ramp = a / j  # the time in which the acceleration goes to 0
         v, far = 2.0, 90.0
         if kind == "acceleration" or control == "velocity":  # it passes its limit, and the speed passes 0 on a cycle
             v_max, a_max = 99, a / 2
             k = rng.randint(1, max(1, int(ramp / cycle) // 3)) * cycle
-            v = -(a * k - j * k * k / 2)
+            v = -(a * k - j * k * k / 2) * rng.choice((1, 1, 1 + 10 ** rng.uniform(-14, -3)))  # or nearly on it
+            if n % 3 == 0:  # and the way passes 0 there too
+                far = v * k + a * k * k / 2 - j * k**3 / 6
         elif n % 3 < 2:  # the way passes 0 on a cycle
             k = rng.randint(1, 9) * cycle
             far = v * k + a * k * k / 2 - j * k**3 / 6
-        joints = [Joint((0, r * v, r * a), (r * far, 0, 0) if control == "position" else (0, 0, 0), abs(r) * v_max, abs(r) * a_max, abs(r) * j, control, "line")
-                  for r in ratios]
+        joints = [Joint((0, r * v, r * a), (r * far, 0, 0) if control == "position" else (0, 0, 0), abs(r) * v_max, abs(r) * a_max, abs(r) * j if k == 0 or rng.random() < .5 else INF, control, "line")
+                  for k, r in enumerate(ratios)]
         first = attempt(lambda: motion.plan_joints(joints))
         require(not isinstance(first, str), f"{first}: {joints}")
         cycles = int(first[0].recovery / cycle) + 1
@@ -400,15 +414,20 @@ def turns(rng, met, count=200):
             for what, asked in changed.items():
                 group = attempt(lambda: motion.plan_joints(asked))
                 require(not isinstance(group, str), f"{group} of joint {getattr(group, 'joint', None)}, {what} in cycle {k} of the way back: {asked}")
-                require(len({(x.recovery, x.duration) for x in group}) == 1, "a line with two times")
+                moving = [x for joint, x in zip(asked, group) if not stands(joint)]
+                require(len({(x.recovery, x.duration) for x in moving}) == 1, "a line with two times")
+                on_ratios(asked, [(t, [x.sample(t) for x in group]) for t in (cycle, group[0].recovery, group[0].duration / 2)], ratios, f"{what} in cycle {k}")
                 met["changed on the way back"] += 1
+                met["changed beside a joint without a jerk limit"] += any(joint.j_max == INF for joint in asked)
             small = [abs(x) < 1e-12 for x in (joints[0].current[1], joints[0].current[2], joints[0].target[0] - joints[0].current[0])]
             for name, there in zip(("speed", "acceleration", "way"), small):
                 met[f"changed where the {name} passes 0"] += there and (name != "way" or control == "position")
             if k == turn:
                 out = loop.update(changed["lower"])
-                require(out.new_calculation and [tuple(x.state) for x in out.joints] == [tuple(x.sample(cycle)) for x in attempt(lambda: motion.plan_joints(changed["lower"]))],
-                        "the loop and the planner differ")
+                group = motion.plan_joints(changed["lower"])
+                same = [tuple(x.state) == tuple(y.sample(cycle)) for joint, x, y in zip(changed["lower"], out.joints, group) if not stands(joint)]
+                # If the one that changed stands, the group is as it was and keeps its motion.
+                require(stands(joints[i]) or out.new_calculation and all(same), f"the loop and the planner differ: {changed['lower']}")
                 loop.update([joint._replace(current=tuple(answer.state)) for joint, answer in zip(joints, out.joints)])  # and back to the limits before
                 break
 
@@ -468,7 +487,7 @@ def main(count, seed):
     for kind in ("no speed limit", "no acceleration limit", "with a way back", "whole cycles", "ended in its cycle", "moved to the end", "groups",
                  "cycle time changed", "a minimum in the way back", "lowered on the way", "raised after a way back", "to the end",
                  "no limit, in a group", "on a line", "lowered on a line",
-                 "changed on the way back", "changed where the speed passes 0", "changed where the acceleration passes 0", "changed where the way passes 0"):
+                 "changed on the way back", "changed beside a joint without a jerk limit", "changed where the speed passes 0", "changed where the acceleration passes 0", "changed where the way passes 0"):
         require(met[kind] >= 20, f"too few cases: {kind}")
 
 

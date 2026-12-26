@@ -115,6 +115,14 @@ fn way(input: &Input) -> u64
     }
 }
 
+// The acceleration that is given for a joint, also one without a jerk limit.
+#[total]
+fn given(input: &Input) -> u64
+    ensures { result ≡ specs.given input.now }
+{
+    if bare(input.current.a.to_bits()) < INFINITY { input.current.a.to_bits() } else { 0 }
+}
+
 /// The numbers that are proportional on a line, in the order in which they are looked at.
 #[total]
 pub fn part(c: u64, input: &Input) -> u64
@@ -124,7 +132,26 @@ pub fn part(c: u64, input: &Input) -> u64
     if c == 1 { return input.target.v.to_bits(); }
     if c == 2 { return input.target.a.to_bits(); }
     if c == 3 { return start(input); }
+    if c == 5 { return given(input); }
     way(input)
+}
+
+/// Whether the number c tells no ratio: it is 0, or a speed that the acceleration makes in 2^-20 s, about a microsecond, which can be all rounding.
+#[total]
+pub fn faint(c: u64, r: &Input) -> bool
+    ensures { result ≡ specs.faint c r.now }
+{
+    bare(part(c, r)) == 0 || (c == 0 && bare(start(r)) >= bare(r.current.v.to_bits()) + 90071992547409920)
+}
+
+// Whether the way tells no ratio: there is none, or it is no more than rounding, or than the acceleration moves in about a microsecond.
+#[total]
+fn blurred(r: &Input) -> bool
+    ensures { result ≡ specs.blurred r.now }
+{
+    let w = bare(way(r));
+    !placed(r) || bare(r.current.p.to_bits()) >= w + 225179981368524800 || bare(r.target.p.to_bits()) >= w + 225179981368524800
+        || bare(start(r)) >= w + 180143985094819840
 }
 
 #[total]
@@ -180,17 +207,21 @@ fn largest(members: &[Member], some: bool, c: u64, first: usize) -> usize
 }
 
 #[total]
-fn key(c: u64, input: &Input) -> u64
-    ensures { result ≡ specs.key c input.now }
+fn key(c: u64, r: &Input, input: &Input) -> u64
+    ensures { result ≡ specs.key c r.now input.now }
 {
-    if c == 3 && !jerky(input) { 4 } else { c }
+    if c == 3 && !jerky(input) {
+        if blurred(r) { 5 } else { 4 }
+    } else {
+        c
+    }
 }
 
 #[total]
 pub fn den(c: u64, r: &Input, input: &Input) -> u64
     ensures { result ≡ specs.den c r.now input.now }
 {
-    let x = bare(part(key(c, input), r));
+    let x = bare(part(key(c, r, input), r));
     if x == 0 { ONE } else { x }
 }
 
@@ -198,7 +229,7 @@ pub fn den(c: u64, r: &Input, input: &Input) -> u64
 pub fn num(c: u64, r: &Input, input: &Input) -> u64
     ensures { result ≡ specs.num c r.now input.now }
 {
-    let k = key(c, input);
+    let k = key(c, r, input);
     let x = part(k, r);
     if bare(x) == 0 { return ONE; }
     if x < HIGH { part(k, input) } else { flip(part(k, input)) }
@@ -287,7 +318,7 @@ pub fn stray(members: &[Member], c: u64, r: &Input) -> Option<usize>
     None
 }
 
-// The number that tells the ratios, and the reference. Without one, the first joint that is not on the line by the first number that is not 0 for all.
+// The number that tells the ratios, and the reference. Without one, the first joint that is not on the line by the first number that tells one.
 #[total]
 fn leader(members: &[Member], some: bool, first: usize) -> Result<(u64, usize), usize>
     requires at { (m : _) × (item_at members.now first ≡ Some m) × (specs.leads some m ≡ true) }
@@ -302,7 +333,7 @@ fn leader(members: &[Member], some: bool, first: usize) -> Result<(u64, usize), 
     while c < 4 {
         let n = largest(members, some, c, first);
         let r = members[n].input;
-        if bare(part(c, &r)) != 0 {
+        if !faint(c, &r) {
             match stray(members, c, &r) {
                 None => return Ok((c, n)),
                 Some(i) => {

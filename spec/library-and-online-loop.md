@@ -665,7 +665,7 @@ A joint of a group moves by the words of [group-motion.md](group-motion.md) (`Sh
 - **The time `T` is the same number for all joints of the group**, so an extremum or a target that is reached at the end has the same word for all of them.
 - **The target counts as reached at the end.** If `position = pf` in position control, `after ≤ T` and the phases are at `pf` at no time in `[after, T]`, the answer is `T`, with no
   condition on the distance. Reason: `sample` gives exactly `pf` from `T` on. What the phases miss is bounded by what `arrange` accepts: a joint on a line may differ from the
-  reference's way by `10⁻¹⁰` of its own way and by `2⁻⁵⁰` of the positions, those of the reference too. A caller cannot see the reference, so a condition on the distance could only be explained by numbers
+  reference's way by `10⁻¹⁰` of its own way and by `2⁻⁵⁰` of the positions, those of the reference too, and by what the reference's speed at the start does in `10⁻¹²` s, times the ratio. A caller cannot see the reference, so a condition on the distance could only be explained by numbers
   that the caller does not have. The same holds for `speed = vf`. `extrema` speaks of the phases alone, as for one joint.
 - **What is refused:** words that are not such a motion (`Formed`), a merged phase of negative length, rows that do not take the whole duration `T`, a number that is not one to ask about, and a time too large
   for binary64. No motion that `plan_joints` gives is refused.

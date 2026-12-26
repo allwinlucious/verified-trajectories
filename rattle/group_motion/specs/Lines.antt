@@ -38,10 +38,14 @@ start i = cond (eqb (to_bits i.limits.j_max) infinity) 0 (to_bits i.current.a)
 abbrev pub way : input-Input → ℕ
 way i = cond (placed i && is_finite i.target.p && is_finite i.current.p) (to_bits (sub binary64 i.target.p i.current.p)) 0
 
+-- The acceleration that is given for a joint, also one without a jerk limit, or 0 if it is not finite. It tells a ratio only where nothing else does.
+abbrev pub given : input-Input → ℕ
+given i = cond (ltb (bare (to_bits i.current.a)) infinity) (to_bits i.current.a) 0
+
 abbrev pub part : ℕ → input-Input → ℕ
 part c i =
     cond (eqb c 0) (to_bits i.current.v)
-      (cond (eqb c 1) (to_bits i.target.v) (cond (eqb c 2) (to_bits i.target.a) (cond (eqb c 3) (start i) (way i))))
+      (cond (eqb c 1) (to_bits i.target.v) (cond (eqb c 2) (to_bits i.target.a) (cond (eqb c 3) (start i) (cond (eqb c 5) (given i) (way i)))))
 
 -- ---- The reference
 
@@ -58,8 +62,19 @@ some-jerky (m ∷ ms) = (m.line && jerky m.input) || some-jerky ms
 abbrev pub leads : Bool → line-Member → Bool
 leads some m = m.line && (jerky m.input || not some)
 
-abbrev pub Still : List line-Member → ℕ → Type 0
-Still ms c = (i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true → bare (part c m.input) ≡ 0
+-- The number c of a joint tells no ratio: it is 0, or a speed that the acceleration makes in 2⁻²⁰ s, about 10⁻⁶ s. Such a speed can be all rounding. The words
+-- of positive numbers are in the order of these, and 2⁵² more is twice the number.
+abbrev pub faint : ℕ → input-Input → Bool
+faint c r =
+    eqb (bare (part c r)) 0
+    || (eqb c 0 && not (ltb (bare (start r)) (bare (to_bits r.current.v) + 90071992547409920)))
+
+-- Its way tells no ratio: there is none, or it is no more than the rounding of the positions, or than its acceleration moves in about 10⁻⁶ s.
+abbrev pub blurred : input-Input → Bool
+blurred r =
+    not (placed r)
+    || (not (ltb (bare (to_bits r.current.p)) (bare (way r) + 225179981368524800) && ltb (bare (to_bits r.target.p)) (bare (way r) + 225179981368524800))
+        || not (ltb (bare (start r)) (bare (way r) + 180143985094819840)))
 
 -- Joint n is the first with the largest number c of all that can be the reference.
 abbrev pub Largest : List line-Member → (c n : ℕ) → line-Member → Type 0
@@ -68,18 +83,19 @@ Largest ms c n r =
     × ((i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true
          → (bare (part c m.input) ≤ bare (part c r.input)) × (i < n → bare (part c m.input) < bare (part c r.input)))
 
--- The number of the joint i that is compared: that one, or its way if that one is the acceleration at the start and it has none.
-abbrev pub key : ℕ → input-Input → ℕ
-key c i = cond (eqb c 3 && not (jerky i)) 4 c
+-- The number of the joint i that is compared: that one. If it is the acceleration at the start and the joint has none, its way, or what is given for it if
+-- the way of the reference tells nothing.
+abbrev pub key : ℕ → (r i : input-Input) → ℕ
+key c r i = cond (eqb c 3 && not (jerky i)) (cond (blurred r) 5 4) c
 
 -- The joint i moves num/den times as far and as fast as the reference r. If nothing tells the ratio, that is 1.
 abbrev pub den : ℕ → (r i : input-Input) → ℕ
-den c r i = let x = part (key c i) r in cond (eqb (bare x) 0) ONE (bare x)
+den c r i = let x = part (key c r i) r in cond (eqb (bare x) 0) ONE (bare x)
 
 abbrev pub num : ℕ → (r i : input-Input) → ℕ
 num c r i =
-    let x = part (key c i) r in
-    let y = part (key c i) i in
+    let x = part (key c r i) r in
+    let y = part (key c r i) i in
     cond (eqb (bare x) 0) ONE (cond (ltb x 9223372036854775808) y (flip y))
 
 -- ---- Who is on the line
@@ -125,20 +141,24 @@ AllOn ms c r = (i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → m.l
 abbrev pub Off-at : List line-Member → ℕ → input-Input → ℕ → Type 0
 Off-at ms c r n = (m : line-Member) × (get_elem? ms n ≡ Some m) × (m.line ≡ true) × (¬ (OnLine c r m.input))
 
--- The number c does not tell the ratios: it is 0 for all that can be the reference, or some joint is not on the line by it.
-abbrev pub Passed : List line-Member → ℕ → Type 0
-Passed ms c = Still ms c ⊎ ((k : ℕ) × (r : line-Member) × Largest ms c k r × ((n : ℕ) × Off-at ms c r.input n))
+-- The number c tells no ratio, not even for the joint with the largest.
+abbrev pub Dim : List line-Member → ℕ → Type 0
+Dim ms c = (k : ℕ) × (r : line-Member) × Largest ms c k r × (faint c r.input ≡ true)
 
--- c is the first number that is not 0 for all of them and puts all on the line, or the ways. These are the last, since they are the least exact: a
+-- The number c does not tell the ratios: it tells none, or some joint is not on the line by it.
+abbrev pub Passed : List line-Member → ℕ → Type 0
+Passed ms c = Dim ms c ⊎ ((k : ℕ) × (r : line-Member) × Largest ms c k r × ((n : ℕ) × Off-at ms c r.input n))
+
+-- c is the first number that tells a ratio and puts all on the line, or the ways. These are the last, since they are the least exact: a
 -- position that a controller samples is rounded, and near the target that is much of what is left of the way.
 abbrev pub Leads : List line-Member → (c n : ℕ) → line-Member → Type 0
-Leads ms c n r = Largest ms c n r × ((k : ℕ) → k < c → Passed ms k) × ((bare (part c r.input) ≢ 0) ⊎ (c ≡ 4))
+Leads ms c n r = Largest ms c n r × ((k : ℕ) → k < c → Passed ms k) × ((faint c r.input ≡ false) ⊎ (c ≡ 4))
 
--- By the first number that is not 0 for all of them, or the ways, joint n is not on the line. None if the numbers before c are all 0.
+-- By the first number that tells a ratio, or the ways, joint n is not on the line. None if the numbers before c tell none.
 abbrev pub Blamed : List line-Member → ℕ → Option ℕ → Type 0
-Blamed ms c None = (j : ℕ) → j < c → Still ms j
+Blamed ms c None = (j : ℕ) → j < c → Dim ms j
 Blamed ms c (Some n) =
-    (i : ℕ) × (k : ℕ) × (r : line-Member) × Largest ms i k r × ((bare (part i r.input) ≢ 0) ⊎ (i ≡ 4)) × ((j : ℕ) → j < i → Still ms j) × Off-at ms i r.input n
+    (i : ℕ) × (k : ℕ) × (r : line-Member) × Largest ms i k r × ((faint i r.input ≡ false) ⊎ (i ≡ 4)) × ((j : ℕ) → j < i → Dim ms j) × Off-at ms i r.input n
 
 -- No number puts all on the line, and by the first one joint n is not on it.
 abbrev pub Astray : List line-Member → ℕ → Type 0

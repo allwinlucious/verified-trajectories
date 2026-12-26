@@ -191,7 +191,7 @@ slowing.recovery                                                      # 1.05 s, 
   with a speed or an acceleration. In C, `motion_plan_axes` takes positions only, so its joints start at rest.
 - **Several joints on a line stay on it** on the way back. They get back together, all with the same `recovery`, in the least time in which the line can under the limits that hold for all of its joints, and go on along it. (Where these have no `a_max`, or a low `v_max`,
   it is the least with accelerations up to `2√(j_max v_max)`, as for one joint: 15.97 s instead of 6.3 s from 100 m/s to 1 m/s at `j_max = 10`.) A joint without a `j_max` takes the acceleration of the joint that leads times its ratio during the way back, so
-  it can pass its own `a_max` then, also if it starts within its limits. So a
+  it can pass its own `a_max` then, also if it starts within its limits. In a loop pass its commanded acceleration back too: where neither speeds, targets nor ways tell its ratio, that does. So a
   limit can be lowered below the present speed of a group on a line too. Their states have to be on one line, as for a start within the limits: `motion.NoLine` otherwise.
 - `min_duration` and `whole_cycles` are about the whole motion, the way back included. The way back stays the fastest one, and the time is added after it.
 - With `v_max` or `a_max` infinite, only the other limit is got back to. (Velocity control does not read `v_max`, so there it does not count.) With a timing, or in a group that waits for a way back, such a joint gets `motion.LimitRange` only where

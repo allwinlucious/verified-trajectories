@@ -193,12 +193,22 @@ def parts(joint):
             joint.target[0] - joint.current[0] if placed else 0.0)
 
 
+def way_tells(reference):
+    """Whether the way of the reference is more than rounding, and than its acceleration at the start moves in about 10⁻⁶ s."""
+    way = abs(Fraction(parts(reference)[4]))
+    return reference.control == "position" and way * 2**50 > max(abs(reference.current[0]), abs(reference.target[0])) and way * 2**40 > abs(parts(reference)[3])
+
+
 def ratio(joint, reference, c):
-    """How many times as far as the reference this joint moves, told by the number c of `parts`. That is the way instead of the acceleration at the
-    start, which says nothing of a joint without a jerk limit. 1 if the reference has none."""
-    c = 4 if c == 3 and joint.j_max == math.inf else c
-    its = parts(reference)[c]
-    return Fraction(parts(joint)[c]) / Fraction(its) if its != 0 else Fraction(1)
+    """How many times as far as the reference this joint moves, told by the number c of `parts`. If that is the acceleration at the start and the joint has
+    no jerk limit, the way tells it or, where that is no more than rounding, the acceleration that is given. 1 if the reference has none."""
+    mine, its = parts(joint)[c], parts(reference)[c]
+    if c == 3 and joint.j_max == math.inf:
+        if way_tells(reference):
+            mine, its = parts(joint)[4], parts(reference)[4]
+        else:
+            mine, its = joint.current[2] if math.isfinite(joint.current[2]) else 0.0, reference.current[2]
+    return Fraction(mine) / Fraction(its) if its != 0 else Fraction(1)
 
 
 MOMENT = Fraction(1, 10**12)  # a start may be off the line by what the reference does in this time, in seconds: "Who is on the line" in the spec
@@ -224,12 +234,12 @@ def on_line(joint, reference, c):
 
 
 def told(line, leader):
-    """The first number that is not 0 for its reference, `leader(c)`, and puts all of `line` on the line, or the ways; and the places in `line` of
-    those that are not on it: none of them if there is such a number, or those by the first one that is not 0."""
+    """The first number that tells a ratio of its reference, `leader(c)`, and puts all of `line` on the line, or the ways; and the places in `line` of
+    those that are not on it: none of them if there is such a number, or those by the first one that tells one."""
     first = None
     for c in range(5):
         one = leader(c)
-        if parts(one)[c] == 0 and c < 4:
+        if c < 4 and (parts(one)[c] == 0 or c == 0 and abs(Fraction(parts(one)[0])) * 2**20 <= abs(parts(one)[3])):  # a speed can be all rounding
             continue
         off = [k for k, joint in enumerate(line) if not on_line(joint, one, c)]
         if not off:

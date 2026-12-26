@@ -109,6 +109,8 @@ ghost { from native.List use get_elem? as item_at };
   ensures { result ≡ specs.bare x }
 #[total] pub fn part(c: u64, input: &Input) -> u64
   ensures { result ≡ specs.part c input.now }
+#[total] pub fn faint(c: u64, r: &Input) -> bool
+  ensures { result ≡ specs.faint c r.now }
 #[total] pub fn jerky(input: &Input) -> bool
   ensures { result ≡ specs.jerky input.now }
 #[total] pub fn leads(some: bool, member: &Member) -> bool
@@ -266,10 +268,10 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Value use IsFinite
 from Rattle.any_joints.specs use Zip1
-pub from Rattle.group_motion.specs.Lines use AllOn, Along, Astray, Blamed, Off-at, Passed, Alike, bare, cap,
-  copied, den, far, flip, gone, head-or, is-placed, jerky, key, Largest, leads, Leads, Least, num, OnLine,
-  opened, opened-pull, others, part, placed, places, scaled, Share, some-jerky, start, Still, tail, way, Within
-  , woven
+pub from Rattle.group_motion.specs.Lines use AllOn, blurred, Dim, faint, given, Along, Astray, Blamed, Off-at,
+  Passed, Alike, bare, cap, copied, den, far, flip, gone, head-or, is-placed, jerky, key, Largest, leads, Leads
+  , Least, num, OnLine, opened, opened-pull, others, part, placed, places, scaled, Share, some-jerky, start,
+  tail, way, Within, woven
 pub from Rattle.group_motion.specs.Loose use Free, Freed, Frees, Kept, lacks, leaping, level, First-narrow,
   Narrow-at, real, Sound, stood, vast, Wide, Wides
 pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Allows, Arrives,
@@ -796,10 +798,13 @@ abbrev pub way : input-Input → ℕ
 way i =
   cond (placed i && is_finite i.target.p && is_finite i.current.p) (to_bits (sub binary64 i.target.p
   i.current.p)) 0
+abbrev pub given : input-Input → ℕ
+given i =
+  cond (ltb (bare (to_bits i.current.a)) infinity) (to_bits i.current.a) 0
 abbrev pub part : ℕ → input-Input → ℕ
 part c i =
   cond (eqb c 0) (to_bits i.current.v) (cond (eqb c 1) (to_bits i.target.v) (cond (eqb c 2) (to_bits i.target.a
-  ) (cond (eqb c 3) (start i) (way i))))
+  ) (cond (eqb c 3) (start i) (cond (eqb c 5) (given i) (way i)))))
 abbrev pub jerky : input-Input → Bool
 jerky i =
   not (eqb (to_bits i.limits.j_max) infinity)
@@ -811,10 +816,15 @@ some-jerky (m ∷ ms) =
 abbrev pub leads : Bool → line-Member → Bool
 leads some m =
   m.line && (jerky m.input || not some)
-abbrev pub Still : List line-Member → ℕ → Type 0
-Still ms c =
-  (i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true → bare (part c m.input)
-  ≡ 0
+abbrev pub faint : ℕ → input-Input → Bool
+faint c r =
+  eqb (bare (part c r)) 0 || (eqb c 0 && not (ltb (bare (start r)) (bare (to_bits r.current.v) +
+  90071992547409920)))
+abbrev pub blurred : input-Input → Bool
+blurred r =
+  not (placed r) || (not (ltb (bare (to_bits r.current.p)) (bare (way r) + 225179981368524800) && ltb (bare (
+  to_bits r.target.p)) (bare (way r) + 225179981368524800)) || not (ltb (bare (start r)) (bare (way r) +
+  180143985094819840)))
 abbrev pub Largest : List line-Member → (c n : ℕ) → line-Member → Type 0
 Largest ms c n r =
   (get_elem? ms n ≡ Some r)
@@ -822,20 +832,20 @@ Largest ms c n r =
   × ((i : ℕ) (m : line-Member) → get_elem? ms i ≡ Some m → leads (some-jerky ms) m ≡ true → (bare (part c
   m.input) ≤ bare (part c r.input))
   × (i < n → bare (part c m.input) < bare (part c r.input)))
-abbrev pub key : ℕ → input-Input → ℕ
-key c i =
-  cond (eqb c 3 && not (jerky i)) 4 c
+abbrev pub key : ℕ → (r i : input-Input) → ℕ
+key c r i =
+  cond (eqb c 3 && not (jerky i)) (cond (blurred r) 5 4) c
 abbrev pub den : ℕ → (r i : input-Input) → ℕ
 den c r i =
   let x =
-  part (key c i) r in
+  part (key c r i) r in
   cond (eqb (bare x) 0) ONE (bare x)
 abbrev pub num : ℕ → (r i : input-Input) → ℕ
 num c r i =
   let x =
-  part (key c i) r in
+  part (key c r i) r in
   let y =
-  part (key c i) i in
+  part (key c r i) i in
   cond (eqb (bare x) 0) ONE (cond (ltb x 9223372036854775808) y (flip y))
 abbrev pub Within : ℚ → ℚ → Type 0
 Within x b =
@@ -879,9 +889,15 @@ Off-at ms c r n =
   × (get_elem? ms n ≡ Some m)
   × (m.line ≡ true)
   × (¬ (OnLine c r m.input))
+abbrev pub Dim : List line-Member → ℕ → Type 0
+Dim ms c =
+  (k : ℕ)
+  × (r : line-Member)
+  × Largest ms c k r
+  × (faint c r.input ≡ true)
 abbrev pub Passed : List line-Member → ℕ → Type 0
 Passed ms c =
-  Still ms c
+  Dim ms c
   ⊎ ((k : ℕ)
   × (r : line-Member)
   × Largest ms c k r
@@ -891,19 +907,19 @@ abbrev pub Leads : List line-Member → (c n : ℕ) → line-Member → Type 0
 Leads ms c n r =
   Largest ms c n r
   × ((k : ℕ) → k < c → Passed ms k)
-  × ((bare (part c r.input) ≢ 0)
+  × ((faint c r.input ≡ false)
   ⊎ (c ≡ 4))
 abbrev pub Blamed : List line-Member → ℕ → Option ℕ → Type 0
 Blamed ms c None =
-  (j : ℕ) → j < c → Still ms j
+  (j : ℕ) → j < c → Dim ms j
 Blamed ms c (Some n) =
   (i : ℕ)
   × (k : ℕ)
   × (r : line-Member)
   × Largest ms i k r
-  × ((bare (part i r.input) ≢ 0)
+  × ((faint i r.input ≡ false)
   ⊎ (i ≡ 4))
-  × ((j : ℕ) → j < i → Still ms j)
+  × ((j : ℕ) → j < i → Dim ms j)
   × Off-at ms i r.input n
 abbrev pub Astray : List line-Member → ℕ → Type 0
 Astray ms n =
