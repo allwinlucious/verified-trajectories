@@ -538,10 +538,10 @@ solving (`Relaxed`, and `Settled` for the settled speed under a jerk limit, in
 one. The other exception is the raise that saves a detour: the motion is then the fastest under the raised limits.
 `sample` returns the exact state of the planned phases, rounded toward zero.
 
-A loop that plans in every cycle calls [`replan`](../rattle/motion/src/replan.rt) (`motion_replan` in C). With `plan` alone it may
+A loop that plans in every cycle calls [`replan`](../rattle/outside/src/replan.rt) (`motion_replan` in C). With `plan` alone it may
 never reach a target that moves. `replan` keeps the rest of the motion held unless a new one is strictly shorter. It is proved
 ([`Arrives`](../rattle/motion/proofs/Arrives.antt)) that then the time left goes down by at least one cycle in every cycle, so that
-the motion ends, for a caller that passes the commanded state back and keeps the target and the limits, also if it begins with
+the motion ends, for a caller that passes the commanded state back, keeps the target and the limits and gets a state from every sample, also if it begins with
 a way back into the limits ([the theorem for that](../rattle/outside/proofs/Arrives.antt)). The motion followed is in
 every cycle one that `plan` promises for that target, with its bounds on the end. The motion is held together with the input it was planned for
 (`motion_held` in C, the `Trajectory` itself in Python), so a changed target or limit always gives a new motion or an error. It is proved
