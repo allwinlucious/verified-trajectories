@@ -71,7 +71,7 @@ jobs:
         with:
           name: programs
           path: programs.tar
-          retention-days: 1
+          retention-days: ${{ github.event_name == 'push' && 30 || 1 }}  # main's are what the job main-library takes
 
       - name: Save Bazel downloads
         if: github.ref == 'refs/heads/main' && steps.setup.outputs.downloads-hit != 'true'
@@ -573,9 +573,138 @@ jobs:
           rattle/bazel-bin/moving_axes_general/moving_axes_general_cli < build/moving_directional_equal.txt > build/moving_directional_equal.out
           python3 tests/checks/check_moving_directional.py check build/moving_directional.txt build/moving_directional.out build/moving_directional_joints.out build/moving_directional_equal.out
 
+  # The library of the commit on main that a pull request is merged with, for the job slower. It does not wait for the job proofs, so that
+  # building it here takes no longer than that job. Steps are left out where there is nothing to compare, as in moveit.
+  main-library:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    outputs:
+      compare: ${{ steps.look.outputs.compare }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2  # with the first parent: main before the merge
+
+      - name: Look whether the library, its compiler, its packages or the comparison changed
+        id: look
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "Nothing to compare: this is not the run of a pull request."
+            echo "compare=no" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet HEAD^1 HEAD -- include rattle packaging tools/library_speed.cpp tools/library_speed.py tools/fetch_rattle.sh .github/workflows/rattle.yml; then
+            echo "Nothing to compare: the library, its compiler, its packages and the comparison are those of main."
+            echo "compare=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "compare=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only a run of a push to main, for this very commit: no pull request can leave a library there.
+      - name: Take the library that main's own run built and proved
+        id: take
+        if: steps.look.outputs.compare == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main=$(git rev-parse HEAD^1)
+          mkdir -p build/main build/taken
+          git archive HEAD^1 include | tar -x -C build/main
+          take() {
+            local run artifact
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/rattle.yml/runs?branch=main&event=push&head_sha=$main" --jq '.workflow_runs[0].id // empty') &&
+              [ -n "$run" ] &&
+              artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=programs" --jq '[.artifacts[] | select(.expired | not)] | max_by(.created_at) | .id // empty') &&
+              [ -n "$artifact" ] &&
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > build/taken/programs.zip &&
+              unzip -q build/taken/programs.zip -d build/taken &&
+              tar -xf build/taken/programs.tar -C build/taken rattle/bazel-bin/ffi/motion_shared &&
+              install -m 755 build/taken/rattle/bazel-bin/ffi/motion_shared build/main/libmotion.so
+          }
+          if take; then
+            echo "The library of $main is from its run on main."
+          else
+            echo "No library of $main from a run on main: it is built here."
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+            git checkout -q HEAD^1
+          fi
+
+      - uses: ./.github/actions/rattle-setup
+        if: steps.take.outputs.build == 'yes'
+
+      - name: Build the library of main, with the proofs of main that are in the cache
+        if: steps.take.outputs.build == 'yes'
+        run: |
+          (cd rattle && $BAZEL build $OPTIONS $BUILD_OPTIONS //ffi:motion_shared)
+          install -m 755 rattle/bazel-bin/ffi/motion_shared build/main/libmotion.so
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.look.outputs.compare == 'yes'
+        with:
+          name: main-library
+          path: build/main
+          if-no-files-found: error
+          retention-days: 1
+
+  # A pull request that makes the library slower fails here, unless it has the label slower-on-purpose. The numbers are in
+  # tools/library_speed.py. The steps run unless main-library says that there is nothing to compare.
+  slower:
+    needs: [proofs, main-library]
+    runs-on: ubuntu-24.04  # its valgrind is the version named below
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: The comparison refuses a slower library, and one that it did not measure
+        run: python3 -m unittest tests/unit/test_library_speed.py
+
+      - name: Nothing to compare
+        if: needs.main-library.outputs.compare == 'no'
+        run: echo "Not compared with main, as nothing that the library is made of changed, or this is not a pull request." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Take the library that the job proofs built
+        if: needs.main-library.outputs.compare != 'no'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+
+      - name: Take the library of main
+        if: needs.main-library.outputs.compare != 'no'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: main-library
+          path: build/main
+
+      - name: Install valgrind 3.22.0
+        if: needs.main-library.outputs.compare != 'no'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends valgrind=1:3.22.0-0ubuntu3
+
+      - name: Compare instructions, times and answers with main
+        if: needs.main-library.outputs.compare != 'no'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          tar -xf programs.tar
+          mkdir -p build/here
+          cp -r include build/here/include
+          install -m 755 rattle/bazel-bin/ffi/motion_shared build/here/libmotion.so
+          # Asked for now, as a run that is started again still has the labels of its first start in its event.
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" --jq '.[].name')
+          allowed=()
+          if grep -qxF slower-on-purpose <<< "$labels"; then allowed=(--slower-on-purpose); fi
+          python3 tools/library_speed.py guard build/main build/here "${allowed[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # The check that main requires. It runs even when a job failed, as a skipped check would count as passed.
   rattle:
-    needs: [proofs, attacks, patterns, library, packages, moveit, answers, answers-limits, answers-durations]
+    needs: [proofs, attacks, patterns, library, packages, moveit, answers, answers-limits, answers-durations, main-library, slower]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

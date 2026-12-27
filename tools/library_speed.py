@@ -10,6 +10,11 @@ tools/library_speed.cpp. A run in which other work took more than 2% of the meas
 and all are recorded; after five such runs nothing is written.
 The motions of the library alone are those of tests/checks/check_library.py and tests/random/range_test.py. Reported there: the
 median over the runs with min and max, of the mean time per call.
+
+    python3 tools/library_speed.py guard MAIN HERE [--slower-on-purpose]
+
+compares two versions of the library without Ruckig, for the job slower of .github/workflows/rattle.yml: each folder has libmotion.so and
+its include/. It prints a table and fails if HERE needs noticeably more instructions than MAIN, or far more time. Needs valgrind.
 """
 import argparse
 import hashlib
@@ -28,18 +33,24 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+FLAGS = ["-std=c++17", "-O3", "-DNDEBUG"]
 PACKAGE = f"motion-{(ROOT / 'VERSION').read_text().strip()}-linux-x86_64"
 ARCHIVE = ROOT / f"build/release/{PACKAGE}.tar.gz"
 UNPACKED = tempfile.TemporaryDirectory()  # goes away with the program
 LIBRARY = Path(UNPACKED.name) / "libmotion.so"
-PACKED = ARCHIVE.read_bytes()
-with tarfile.open(fileobj=io.BytesIO(PACKED)) as package:
-    LIBRARY.write_bytes(package.extractfile(f"{PACKAGE}/lib/libmotion.so").read())
-os.environ["MOTION_LIBRARY"] = str(LIBRARY)
-sys.path[:0] = [str(ROOT / "tests" / d) for d in ("checks", "random")] + [str(ROOT / "python")]
-import check_library  # noqa: E402
-import motion  # noqa: E402
-import range_test  # noqa: E402
+
+
+def unpack():
+    """Reads the archive, and loads the Python wrapper and the tests' motions with its library."""
+    global PACKED, check_library, motion, range_test
+    PACKED = ARCHIVE.read_bytes()
+    with tarfile.open(fileobj=io.BytesIO(PACKED)) as package:
+        LIBRARY.write_bytes(package.extractfile(f"{PACKAGE}/lib/libmotion.so").read())
+    os.environ["MOTION_LIBRARY"] = str(LIBRARY)
+    sys.path[:0] = [str(ROOT / "tests" / d) for d in ("checks", "random")] + [str(ROOT / "python")]
+    import check_library
+    import motion
+    import range_test
 
 
 def source():
@@ -91,20 +102,19 @@ def build(work):
     subprocess.run(["git", "clone", "-q", "https://github.com/pantor/ruckig", str(source)], check=True)
     subprocess.run(["git", "-C", str(source), "checkout", "-q", commit], check=True)
     (work / "libmotion.so").write_bytes(LIBRARY.read_bytes())
-    flags = ["-std=c++17", "-O3", "-DNDEBUG"]
     include = ["-isystem", str(source / "include")]
 
     def ruckig(file):  # -w: a warning would print lines of Ruckig's source
-        subprocess.run(["g++", *flags, "-w", *include, "-c", str(file), "-o", str(work / f"{file.stem}.o")], check=True,
+        subprocess.run(["g++", *FLAGS, "-w", *include, "-c", str(file), "-o", str(work / f"{file.stem}.o")], check=True,
                        stderr=subprocess.DEVNULL)
         return str(work / f"{file.stem}.o")
 
     with ThreadPoolExecutor(3) as pool:
         objects = list(pool.map(ruckig, (f for f in sorted((source / "src/ruckig").glob("*.cpp")) if "cloud_client" not in f.name)))
-    subprocess.run(["g++", *flags, "-Wall", "-Werror", *include, f"-I{ROOT}/include", str(ROOT / "tools/library_speed.cpp"),
+    subprocess.run(["g++", *FLAGS, "-Wall", "-Werror", *include, f"-I{ROOT}/include", str(ROOT / "tools/library_speed.cpp"),
                     *objects, f"-L{work}", "-lmotion", "-o", str(work / "library_speed")], check=True)
     version = subprocess.run(["g++", "--version"], capture_output=True, text=True, check=True).stdout.splitlines()[0]
-    return {"ruckig_commit": commit, "compiler": version, "flags": " ".join(flags)}
+    return {"ruckig_commit": commit, "compiler": version, "flags": " ".join(FLAGS)}
 
 
 def busy(core):
@@ -183,7 +193,118 @@ def python_wrapper(runs, calls=20000):
     return {key: spread(values) for key, values in result.items()}
 
 
+# What main may be exceeded by. The same library gives the same count to the last instruction, and docs/performance.md has the times.
+MORE_INSTRUCTIONS, MORE_TIME = 0.02, 0.25
+LABEL = "slower-on-purpose"
+
+
+def guarded():
+    """The kinds of calls that are compared, with the number of moves."""
+    for joints in (1, 7):
+        for what, cases, starts in (("plan", (500, 12), ("rest", "moving", "through")), ("sample", (500, 20), ("rest", "moving")),
+                                    ("follow", (20, 2), ("rest", "moving")), ("replan", (40, 3), ("rest", "moving"))):
+            for start in starts:
+                for limits in ("jerk", "nojerk"):
+                    yield (what, joints, start, limits), cases[joints == 7] * (5 if what in ("follow", "replan") and start == "rest" else 1)
+
+
+def judge(main, here):
+    """What is wrong with a kind of call, from what guard() has measured of both, or None.
+    A slower time counts only if every round of it is slower than every round of main, so one disturbed round is not enough."""
+    if not all(side["instructions"] > 0 and side["ns"] and side["answers"] and not side["all_refused"] for side in (main, here)):
+        return "not compared"
+    if here["instructions"] > (1 + MORE_INSTRUCTIONS) * main["instructions"]:
+        return "more instructions"
+    if min(here["ns"]) > max((1 + MORE_TIME) * min(main["ns"]), max(main["ns"])):
+        return "more time"
+    return None
+
+
+def verdict(faults, allowed):
+    """The exit code, and the sentence above the table."""
+    if "not compared" in faults:
+        return 1, "**Not compared:** a kind of call has no count, no time or no answer."
+    if not faults:
+        return 1, "**Not compared:** no kinds of calls."
+    slower = sum(f is not None for f in faults)
+    if not slower:
+        return 0, "**Not slower than main.**"
+    if allowed:
+        return 0, f"**Slower than main in {slower} of {len(faults)} kinds of calls, on purpose:** the pull request has the label `{LABEL}`."
+    return 1, (f"**Slower than main in {slower} of {len(faults)} kinds of calls.** If that is on purpose, give the pull request the label "
+               f"`{LABEL}` and run this job again.")
+
+
+def guard(folders, allowed, rounds, seed):
+    kinds, sides = list(guarded()), ("main", "here")
+    libraries = {side: folder.resolve() for side, folder in zip(sides, folders)}
+    results = {(kind, side): {"ns": []} for kind, _ in kinds for side in sides}
+    with tempfile.TemporaryDirectory() as work:
+        programs = {}
+        for side, folder in libraries.items():
+            programs[side] = Path(work) / side
+            subprocess.run(["g++", *FLAGS, "-DWITHOUT_RUCKIG", "-Wall", "-Werror", f"-I{folder}/include", str(ROOT / "tools/library_speed.cpp"),
+                            str(folder / "libmotion.so"), "-o", str(programs[side])], check=True)
+
+        def run(kind, cases, side, rounds, *before):
+            done = subprocess.run([*before, str(programs[side]), *map(str, kind), str(rounds), str(cases), str(seed)], capture_output=True,
+                                  text=True, env={"PATH": os.environ["PATH"], "LD_BIND_NOW": "1",
+                                                  "LD_LIBRARY_PATH": str(libraries[side])})
+            if done.returncode:
+                sys.exit(f"{side}, {' '.join(map(str, kind))}: exit code {done.returncode}\n{done.stderr}")
+            return json.loads(done.stdout), done.stderr
+
+        def count(job):
+            (kind, cases), side = job
+            out, report = run(kind, cases, side, 0, "valgrind", "--tool=callgrind", "--collect-atstart=no", "--callgrind-out-file=/dev/null")
+            results[kind, side].update(
+                instructions=int(re.search(r"Collected : (\d+)", report)[1]) / out["calls"], answers=out["answers"],
+                all_refused=out["refused"] == out["calls"])
+
+        for number in range(rounds):  # before the counting, while nothing else runs here
+            for kind, cases in kinds:
+                for side in sides[::1 if number % 2 else -1]:
+                    out, _ = run(kind, cases, side, 2)
+                    results[kind, side]["ns"].append(min(out["ns"]))
+                    if results[kind, side].setdefault("native", out["answers"]) != out["answers"]:
+                        sys.exit(f"{side}, {kind}: another answer to the same moves")
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            list(pool.map(count, itertools.product(sorted(kinds, key=lambda k: -k[0][1]), sides)))
+    rows, faults = [], []
+    for kind, _ in kinds:
+        main, here = (results[kind, side] for side in sides)
+        for side, result in zip(sides, (main, here)):
+            if result["answers"] != result["native"]:
+                sys.exit(f"{side}, {kind}: another answer under valgrind than without it, so its count means nothing")
+        faults.append(judge(main, here))
+        other = sum(a != b for a, b in itertools.zip_longest(main["answers"], here["answers"]))
+        fast, now = min(main["ns"]), min(here["ns"])
+        what, joints, start, limits = kind
+        name = {"plan": "plan", "sample": "sample", "follow": "cycle that follows", "replan": "cycle that plans"}[what]
+        rows.append(f"| {name} | {joints} | {dict(rest='rest', moving='in motion', through='in motion, target too')[start]} | "
+                    f"{'yes' if limits == 'jerk' else 'no'} | {main['instructions']:,.0f} | {here['instructions']:,.0f} | "
+                    f"{here['instructions'] / main['instructions'] - 1:+.2%} | {fast / 1e3:.3f} | {now / 1e3:.3f} | {now / fast - 1:+.1%} | "
+                    f"{f'{other} of ' + str(len(main['answers'])) if other else 'same'} | {f'**{faults[-1]}**' if faults[-1] else ''} |")
+    code, sentence = verdict(faults, allowed)
+    sums = [hashlib.sha256((folder / "libmotion.so").read_bytes()).hexdigest()[:12] for folder in folders]
+    print(f"### The library next to main's\n\n{sentence}\n\n"
+          f"Per call: instructions, and the time of the fastest of {rounds} rounds. More than {MORE_INSTRUCTIONS:.0%} more instructions fail, and "
+          f"{MORE_TIME:.0%} more time if every round was slower than all of main's. Only the label `{LABEL}` lets either pass. "
+          f"`libmotion.so` of main: `{sums[0]}`, here: `{sums[1]}`.\n\n"
+          "| Call | Joints | Start | Jerk limit | Instructions, main | here | change | Time, main [µs] | here | change | Bits of the answers | |\n"
+          "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---|---|\n" + "\n".join(rows))
+    return code
+
+
 def main():
+    if sys.argv[1:2] == ["guard"]:
+        p = argparse.ArgumentParser(prog="library_speed.py guard")
+        p.add_argument("folders", type=Path, nargs=2, metavar=("MAIN", "HERE"))
+        p.add_argument(f"--{LABEL}", dest="allowed", action="store_true", help="report a slower library, but pass")
+        p.add_argument("--rounds", type=int, default=10)
+        p.add_argument("--seed", type=int, default=1)
+        args = p.parse_args(sys.argv[2:])
+        sys.exit(guard(args.folders, args.allowed, args.rounds, args.seed))
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--runs", type=int, default=7)
     p.add_argument("--reps", type=int, default=20)
@@ -192,6 +313,7 @@ def main():
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--json", type=Path)
     args = p.parse_args()
+    unpack()
     commit = source()
     cpu = next(l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name"))
     with tempfile.TemporaryDirectory() as work:
