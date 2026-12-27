@@ -398,7 +398,8 @@ typedef struct {
  *
  * `joint` may be null. Otherwise every call writes to it: after an error the place in `joints`, from 0 on, of a joint
  * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the number of joints or of places in `out`, a setting, or a group
- * that has no motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT.
+ * that has no motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT. If the mode or the control of a joint
+ * does not exist, the first such joint is named, also if a setting is wrong too.
  *
  * A group that starts or arrives moving took 0.2 to 0.4 ms for 6 joints and 1 to 1.5 ms for 32 in one measurement, and
  * several times that where the limits were raised to save a detour, see rattle/joint_loop/NOTES.md. */
