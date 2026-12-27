@@ -1,6 +1,7 @@
 #!/bin/bash
 # The contracts of a following cycle in rattle/motion, and of the test in its raise.rt, against wrong programs: tests/refused/cycle_refused.sh
-# At the end, the same for the count of the search of rattle/ramps and for two answers of rattle/velocity.
+# At the end, the same for the count of the search of rattle/ramps, for two answers of rattle/velocity and for the searches of
+# rattle/fixed_duration_state.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
 # false, and expects the proofs of the package to fail at that clause. A proof that fails is not by itself a proof
@@ -45,18 +46,40 @@ open(path, "w").write(text)
 PY
 }
 
-# The goals that the last run failed at: those it names, and those whose answer in proofs/ has an error.
+# The goals that the last run failed at, from its errors alone: those that an error lists as not proved, and those whose answer in proofs/ an
+# error is in. None if any error is of another kind than a wrong program causes: a parse error, for one, takes all answers of its file away, and
+# then their goals are listed as not proved. An answer that names a fact which the changed program no longer has counts as failed.
 failed_goals() {
-  python3 - "$keep/log" "$package" <<'PY'
+  python3 - "$keep/log" <<'PY'
 import re, sys
-log, package = open(sys.argv[1]).read(), sys.argv[2]
-names = set(re.findall(r"\b(?:motion|sample|near|cycles|plan|raise)-[a-z_]+-returns[\w-]*", log))
-for file, line in re.findall(r"(proofs/\w+\.antt):(\d+)", log):
-    above = open(f"{package}/{file}").read().split("\n")[:int(line)]
-    answers = [m.group(1) for m in (re.match(r"(?:pub )?([a-z][\w-]*-[\w-]+) ", row) for row in above) if m]
-    if answers:
-        names.add(answers[-1])
-print(" ".join(sorted(name.removesuffix("-goal") for name in names)))
+KINDS = re.compile(r"""error:\ (?:
+    `[\w-]+`\ has\ goals\ that\ its\ tactic\ doesn't\ prove\n
+  | (?:computed\ as\ far\ as\ they\ go|as\ printed),\ the\ two\ types\ differ\ only\ where\b
+  | expected\ type\ `[^\n]*`,\ but\ this\ has\ type\ `
+  | [^\n]*`omega`:\ the\ goal\ does\ not\ follow\ from\ what\ it\ read
+  | [^\n]*`grind_qf`\ finds\ no\ proof
+  | record\ `Rattle\.\w+\.crate\.needs\.[\w-]+-known-\d+`\ has\ no\ field\ `
+  | `record\ \{[^\n]*\n(?:[^\n]*\n)*\ +has\ no\ field\ `
+  | module\ `Rattle\.\w+\.crate\.needs`\ has\ no\ `[\w-]+-goal`
+)""", re.X)
+names = set()
+for part in re.split(r"(?m)^(?=(?:error|warning): |found \d+ error)", open(sys.argv[1]).read()):
+    if not part.startswith("error: "):
+        continue
+    if not KINDS.match(part):
+        sys.exit("not an error of a wrong program: " + part.split("\n")[0])
+    open_goals = re.match(r"error: `([\w-]+)` has goals that its tactic doesn't prove\n", part)
+    if open_goals:
+        names.update(f"{open_goals[1]}-{goal}" for goal in re.findall(r"(?m)^    goal ([\w-]+), line \d+ : ", part))
+        continue
+    place = re.search(r"(?m)^ *--> (\S+?):(\d+):", part)  # the first is where the error is, others are where it points to
+    if place and re.fullmatch(r"\w+/proofs/\w+\.antt", place[1]):
+        above = open(place[1]).read().split("\n")[:int(place[2])]
+        starts = [row for row in above if re.match(r"\S", row) and not row.startswith("unfolding ")]
+        answer = re.match(r"(?:pub )?([a-z]\w*-[\w-]+) ", starts[-1]) if starts else None
+        if answer:
+            names.add(answer[1])
+print(" ".join(sorted(names)))
 PY
 }
 
@@ -305,5 +328,24 @@ refused "plan that answers InvalidInput" "motion-plan-returns" src/motion.rt \
     let quotient = delta / a;
     // A quotient clearly below 7000"
 
+# ---- The searches of rattle/fixed_duration_state: at most `left` tests, each with the exact answer.
+next_package fixed_duration_state
+
+# A guess at one end of the bracket can leave nearly all words on the other side.
+refused "a search that tries the guess wherever it lies" "solve-pick-returns-clause-halves" src/solve.rt \
+  "    if next.0 - lo > half {" "    if 0.0 < 1.0 {
+        next
+    } else if next.0 - lo > half {"
+refused "a test that says no where the enclosures do not tell" "solve-holds-returns" src/solve.rt \
+  "Some(x) => x, None => stands_exact(q, k, t) }" "Some(x) => x, None => false }"
+# The joint has to be blocked at the word before t too, or a real duration between the two is skipped.
+refused "a test on enclosures that leaves out the word before" "near-holds-returns" src/near.rt \
+  "&times(&z.r, &decode(before)))?)" "&times(&z.r, &decode(t)))?)"
+refused "a level on enclosures that may pass the limit" "near-fits-returns" src/near.rt \
+  "    if !at_most(&level, &z.m)? { return Some(false); }
+" ""
+refused "an acceleration on enclosures that may pass the limit" "near-gentle-returns" src/near.rt \
+  "    at_most(&x, &z.r)" "    Some(true)"
+
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 46 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 52 ]
