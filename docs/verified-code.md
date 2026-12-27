@@ -1,8 +1,7 @@
 # The verified code
 
 Fifteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
-(the definitions the contracts use) and `proofs/` (AnTT, checked by the build). [The library](library.md) uses all of them but
-`position_jerk_directional`.
+(the definitions the contracts use) and `proofs/` (AnTT, checked by the build). [The library](library.md) uses all of them.
 
 | Crate | Functions |
 |---|---|

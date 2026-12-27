@@ -283,7 +283,7 @@ Every motion of `plan`, `plan_axes` and `plan_joints` has the four methods, also
   are no phases, although `sample` goes on at its acceleration.
 - `extrema` answers for every motion that `plan` or `plan_joints` returns, and the first times for every finite position or speed and every time `after ≥ 0`.
 
-All of this is proved over the real numbers. The calls allocate and take many
+What this section calls proved is proved over the real numbers. The calls allocate and take many
 exact steps, so make them when planning, not in every control cycle.
 
 ## Once per control cycle

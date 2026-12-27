@@ -61,7 +61,7 @@ class DocLinks(unittest.TestCase):
                         self.assertIn(anchor, anchors(target))
 
     def test_no_new_pages_or_notes_files(self):
-        tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
+        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\0")
         pages = {f for f in tracked if f.lower().endswith(".md")}
         self.assertEqual(pages - KNOWN_PAGES, set(), "a new page: put the fact into a page there is")
         self.assertEqual(KNOWN_PAGES - pages, set(), "a page that is gone: take it off the list")

@@ -1768,8 +1768,9 @@ A promise that is not in this list has a proof behind it, named under its headin
 - Of a motion with a way back only each part is the shortest, not the whole. The same holds for a group that waits for one.
 - No time in seconds is promised for any call, and no bound on the work of a call that plans.
 - Where an error lists more than one cause, which joint is named is proved only where the promise says "first".
-- For joints from rest to rest (`plan_axes`), nothing is said about how a faster joint spends the common duration: within its
-  limits it may start harder and cruise longer than it needs.
+- For joints from rest to rest (`plan_axes`), nothing says that a faster joint spends the common duration well. Without `line`
+  it takes the phases of its own fastest move, stretched in time to that duration (`multi_axis together: exact`); with `line`
+  all joints have the same phase times (`multi_axis straight`). No other aim is stated for it.
 
 **What is tested and not proved**
 

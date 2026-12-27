@@ -3,7 +3,7 @@
 [The specification](../spec/motion.md#10-the-same-bits-again-and-limits-on-work) says what the library promises: the same input
 gives the same bits, and the work of some calls has a bound. This page says what lies behind that: when a contract admits one
 answer only, what a step is and how a number of steps becomes a theorem, every loop and recursion of the proved crates with its
-bounds, measured times, and the work that is left.
+bounds, measured times, and what has no bound.
 
 **Where it stands.** Equal bits are proved for the six solver crates of [the table below](#one-result-crate-by-crate), for `sample`,
 `duration` and `sample_cycle` of `motion`, for a control cycle that follows its motion, and for a stop, of one joint and of several,
@@ -106,16 +106,6 @@ answer is one is not proved.
 
 **The stop of the loop for several joints** has one answer for every controller and every list of limits from which no joint is outside (`Straight`): one new controller, and success
 or one error, which names the first joint that cannot stop ([`last_refused`](../tests/attacks/last_joint/src/wrong.rt) names another and is refused).
-
-### What has to be added for the rest
-
-1. **A search gets a contract with one answer, so that its guess does not matter**, as that of `ramps` has. Nothing about a guess is modelled: it stays a hint with free bits. The same can
-   be done for every search whose test is monotonic.
-2. **Strict float code with an allowance gets a clause that gives the result**: `ensures { result ≡ specs.answer
-   arguments }`, where `specs.answer` is the code again over the binary64 model. The clause promises nothing about
-   motions. Where the code uses `mul_add`, the proof also shows that its result is a number, and for `cbrt_nearest` that its operand is one.
-3. **Float code in the Rust dialect whose result is returned** gets clauses that give each result up to the bits of a NaN, because no operation or test tells two NaNs
-   apart. A value that passed a test that no NaN passes is then given to the bit, as in `brake`.
 
 No theorem of the pinned version of Rattle says that a program without choices is a function, and a statement about two runs can be written only as a program that makes both calls, or as a
 clause like `only`. The functions that such clauses name are definitions of a contract, so [`statements/`](../statements/) records them.
@@ -751,74 +741,23 @@ exact numbers: 322 of the 197,549 following cycles. Right after the same call, w
 
 A sample of a shared motion takes 6.3 µs in the usual case where it took 3.6 µs on the heap: it has no enclosures, so every sample makes some 60 exact numbers, and making one copies its 2,760 bytes. At the 99th percentile both take 12 µs.
 
-## Loops that need a change
+## What has no proved bound
 
-| What | Why no useful bound can be proved as it is | The change |
-|---|---|---|
-| Every search but that of `ramps`, that of `recovery`, the two of `multi_axis` and the two of `motion`, which have it (16 recursions and 2 loops were counted, these among them) | The measure is the width of the bracket | **Program**: the search returns its count, as that of `ramps` does, and its caller drops it. One addition per probe. Or proofs only: a measure of the kind of `ramps`, which then appears in no theorem. A plain bisection after a failed guess would lower 85 to about 64, at the cost of the two-probe case |
-| The limb loops of `ramps` on the heap | Each operation bounds the length of its result (`limbs`), but the solvers do not carry the bound to their searches. **Done for the cycle**, in buffers (`ramps::fixed`) | **Contracts and proofs**: the clause `limbs` at each use in the solvers; then numbers that the caller lends, as in the cycle |
-| The older numbers | Lengths and depths follow from sizes that their users do not state; recursion uses a frame per word | **Program**: replace them by the limb numbers, as the moving-state solvers already did. Otherwise size clauses through their seven users |
-| The allocator | Its work is not a step of this code, and a refusal aborts. **Out of `sample`, `duration`, `sample_cycle`, `ended` and the `update` that follows**; still in `plan`, `stop` and the solvers | **Program**: as above |
-| `plan_axes` and the many-joint solvers | Linear in a length that only `ffi` bounds | a `requires` on the length |
-| `update`, `sample_cycle`, `ended` | **Done**: enclosures first, counted searches, buffers | |
+- **Searches without a count.** A search for which no number is given above has its termination measure only, which is the
+  width of its bracket.
+- **Numbers on the heap.** The solver crates and `motion::plan` compute with the vectors of `ramps::nat`. Each operation bounds
+  the length of its result (`limbs`), but the solvers do not carry that bound to their searches. The allocator's work is no step,
+  and a refusal by it aborts. `sample`, `duration`, `sample_cycle`, `ended` and an `update` that follows do not use it.
+- **The older exact numbers** of `position` and `position_jerk`: their lengths and depths follow from sizes that their users do
+  not state, and a recursion uses a frame for each word. The exact conditions of a stop use such numbers, with a proved number of
+  steps.
+- **Several joints.** `plan_axes` and the solvers for several joints are linear in a length that only `ffi` bounds, and no one
+  number is given for a cycle of the loop for several joints.
+- **Stops.** A stop from a state outside the limits plans a way back first and has no number of steps. With an infinite or a zero
+  acceleration limit, or a zero jerk limit, only the words of a stop are counted, at most 837.
+- **Time.** No bound in seconds is given.
 
-## The order of the work
-
-**The real-time control loop comes first.** What runs in every cycle needs a bound before what runs once per
-motion, so the order follows a call of `update` and not the crates from the leaves up. Equal bits are not a
-separate line of work: each step also states one answer for the functions it touches
-([how](#what-has-to-be-added-for-the-rest)).
-
-1. **Exact numbers in buffers of bounded size, without the heap. Done for `ramps` and `motion`
-   (2026-12-25).** `ramps::fixed` has the limb numbers in a buffer of 340 limbs with a length; each operation
-   writes into a number that its caller lends, has
-   a `requires` that its result fits and an `ensures` on how far the result reaches, and `motion` proves the
-   capacity enough for every trajectory of finite words. That takes the allocator out of `sample`, `duration`,
-   `sample_cycle` and `ended`, with its uncounted work and its abort, and gives every limb loop there a proved
-   bound: the capacity. **Left:** the solver crates and `motion::plan` still use the vectors of `ramps::nat`.
-   Most of their numbers are short (2 to 40 limbs); the form for them is the lent number of the cycle
-  . They wait for the branches that
-   are changing the solvers. **Measured, and accepted:** the usual `update` that follows went from 5.5 µs to
-   1.4 µs, and the slowest one from 11 µs to 15 µs, 19 µs in a second run (69 µs while each exact result was an
-   array returned by value). Right after the same call the slowest one takes 9 µs, less than before; in its
-   place among the other calls an exact cycle is rare and finds its code and its 33 numbers of 2,200 bytes
-   outside the caches
-   ([the measurement](#a-cycle-before-and-after-the-numbers-left-the-heap)).
-   `jerk` and the samples of `shared_motion` compute in the same buffers, the latter in 6.3 µs where they took 3.6 µs
-   on the heap. Since the output of a cycle has the jerk (2026-12-25), a cycle that follows also takes the exact phase lengths up to
-   its time: 0.4 µs in the usual call of `jerk` alone, and the usual `update` takes 1.2 µs in a new run of the test; `replan`, the planners for several joints and the questions of `queries`
-   take their phase lengths and legs from the same functions and go on with numbers of the heap, because they
-   plan or hand out lists.
-2. **Following a trajectory: `sample_cycle`, `ended`, `update`. Done (2026-12-25).**
-   - An enclosure path for both (`state_at` and `ended` in `motion/src/near.rt`), so that the usual cycle runs no exact
-     operation and no exact search; and one for `duration` (`near::lasts`).
-   - One answer for `sample`, `duration`, `sample_cycle`, `controller` and the `update` that follows.
-   - The count of both searches: at most 100 probes each, 600 in a cycle; the number of a search that returns a word
-     is bound from both sides, that of one on enclosures that stops without a word from above only. `sample_cycle_counted` and `follow_counted` return the words that the searches of the state tried and the
-     length of its longest exact result, at most 259 limbs
-     ([what is proved](#a-following-cycle)).
-   - The exact path without the heap (step 1).
-   - The whole work of a cycle in one number, its jerk included: at most 1,168,340 steps, or 2,675,235 for a motion planned with a timing, and 93,000 more with a way back
-     ([its parts](#the-work-of-a-following-cycle)).
-   - **Left:** one number for the cycle of the loop for several joints. The sample of a shared motion, its end and its jerk have theirs.
-3. **Stop**: `brake`, `stop`, `protective_stop`. The float loops of 16 and 4 are `for` loops over a range. The
-   exact conditions use the older numbers (a frame per word), with a proved number of steps; they still have to move to the numbers of step 1, for the
-   heap and the depth. One answer for every
-   state that is not outside the limits given, at most 279 probes where `brake` refuses the state, and at most 3,186,081 steps in all are done (2026-12-25). **Left:** a stop from a state outside the limits, which plans a way back
-   first (the row `outside` [above](#one-result-crate-by-crate)): one answer and a number of steps; the steps of a stop with an infinite or a zero acceleration limit, or a zero jerk limit, which
-   [`rattle/unlimited`](../rattle/unlimited/) answers: only its words are counted, at most 837.
-4. **Plan**, row by row, then `plan`, the `update` that plans, and `ffi`. `velocity` has no loop: nothing to
-   count. `velocity_state`, which answers position control without a jerk limit too, inherits the counted search of `ramps`; under limits per direction
-   `velocity_state` adds its own search for a shortened last ramp, counted too (at most 63 probes after each solve). `position` and
-   `position_jerk` need the older numbers replaced. `position_jerk_general` gets a
-   count in each of its searches (the proof of `ramps` with the bracket of each); the float loops are ranges.
-5. **The solvers for several joints**: `multi_axis` and `plan_axes`, with the number of joints as a parameter
-   of the bound and a `requires` on it where only `ffi` bounds it today.
-
-Steps that touch a solver wait for the branches that are changing it.
-
-A bound in seconds is a further piece of work, after the counts: the count times a measured or analysed cost per
-step on a named machine.
+Open work is in [the issue on the work of a call](https://github.com/allwinlucious/verified-trajectories/issues/161).
 
 ## Checking
 
