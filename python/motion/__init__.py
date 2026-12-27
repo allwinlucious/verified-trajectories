@@ -458,7 +458,10 @@ class GroupTrajectory(Trajectory):
         return queries.first_time("motion_move_first_time_at", self._raw, "position", position, after)
 
     def first_time_at_speed(self, speed, after=0.0):
-        """The first time from `after` on at which the joint has the speed `speed`: as for one joint."""
+        """The first time from `after` on at which the joint has the speed `speed`: as for one joint.
+
+        A joint that follows another one on a line starts with the speed of that one times its ratio. `sample(0)` still gives its own start
+        speed, which can differ by a hair. So for that speed the answer can be later than 0, or None."""
         return queries.first_time("motion_move_first_time_at_speed", self._raw, "speed", speed, after)
 
     def phases(self):
@@ -526,9 +529,9 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits.
     With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start.
     A sample at a jump gives the speed after it.
-    From a state outside the limits the joint first gets back within them, as fast
-    as it can: until `recovery`, a limit may be exceeded. With a low v_max, a_max**2 > 4 * j_max * v_max, that is the fastest way back
-    under the smaller acceleration limit 2 * sqrt(j_max * v_max), and it can take longer than one under a_max. `check` says whether a
+    From a state outside the limits the joint first gets back within them: until `recovery`, a limit may be exceeded.
+    In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk.
+    "Promise: the way back is the shortest of its kind" in spec/motion.md has the exact condition. `check` says whether a
     start is outside. One that is so far outside that a rounding step of binary64 is large against the limits is refused, and with a
     limit of 0 one outside raises NoMotion. An argument of the wrong shape or type raises
     InvalidInput, as a value outside the accepted range does. That error says which rule is broken and by what.
@@ -606,10 +609,17 @@ def check(current, target, v_max, a_max, j_max=math.inf, control="position", v_m
     return _reason("motion_check", _request(current, target, v_max, a_max, j_max, control, v_min, a_min))
 
 
+def _read(name, iterator):
+    try:
+        return list(iterator)
+    except TypeError as error:
+        raise _wrong(f"{name} cannot be read: {error}") from error
+
+
 def _columns(**arguments):
     """Each argument as a list. Those without a length are read side by side, to one number past the shortest one, so that one
-    that never ends is refused beside one that does."""
-    columns, unread = {}, {}
+    that never ends is refused beside one that does. An iterator given for two arguments is refused: they would share its numbers."""
+    columns, unread, seen = {}, {}, []
     for name, values in arguments.items():
         if type(values) is list:
             columns[name] = values
@@ -618,14 +628,17 @@ def _columns(**arguments):
             iterator = iter(values)
         except TypeError:
             raise _wrong(f"{name} has one number for each joint, not {values!r}") from None
+        if any(iterator is other for other in seen):
+            raise _wrong(f"{name} is the same iterator as another argument, so the two would share its numbers")
+        seen.append(iterator)
         if isinstance(values, Sized):
-            columns[name] = list(iterator)
+            columns[name] = _read(name, iterator)
         else:
             columns[name], unread[name] = [], iterator
     count = 0
     while unread and all(len(column) >= count for column in columns.values()):
         for name, iterator in unread.items():
-            columns[name].extend(itertools.islice(iterator, 1))
+            columns[name].extend(_read(name, itertools.islice(iterator, 1)))
         count += 1
     return list(columns.values())
 
@@ -665,7 +678,8 @@ def plan_axes(start, target, v_max, a_max, j_max, line=False):
 
     Every argument has one number for each joint. The joints take the same time up to
     rounding; one that has almost nothing to move may stay still. With `line` they keep to the straight line
-    between start and target. An argument of the wrong shape or type raises InvalidInput. At least one argument has to end.
+    between start and target. An argument of the wrong shape or type raises InvalidInput. At least one argument has to end,
+    and no iterator may be given twice.
 
     A number in `start` or `target` is a position at rest. A joint that starts or arrives moving has a state there,
     (position, velocity, acceleration). With one or more states, the answer and the errors are those of `plan_joints`
@@ -700,6 +714,7 @@ def _plan_moving(start, target, v_max, a_max, j_max, line):
 def check_axes(start, target, v_max, a_max, j_max):
     """Why `plan_axes` refuses these joints: a Reason with the first joint that breaks a rule, or None.
 
+    Every argument has one number for each joint, and at least one argument has to end.
     If a limit is math.inf or 0, it is the first joint that `check` has a Reason for."""
     request = _joints(start, target, v_max, a_max, j_max)
     if _special(request):
@@ -720,6 +735,8 @@ def _alone(i, joint):
 
 def shortest_times(start, target, v_max, a_max, j_max):
     """The time in seconds that each joint would need alone, under its own limits.
+
+    Every argument has one number for each joint, and at least one argument has to end.
 
     Without `line`, the largest is the common duration of `plan_axes`, up to rounding. TrajectoryDuration if some
     joint alone needs more than 7000 s. If a limit is math.inf or 0, these are the durations and the errors of `plan`.
@@ -837,10 +854,9 @@ def plan_joints(joints, min_duration=None, cycle=None):
 
     A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion. Then the group
     arrives together. Joints with "line" get back together and stay on their line, all with the same
-    `recovery`, in the least time under the limits that hold for all (if these have no a_max, or a low v_max, the least with accelerations up to
-    2 sqrt(j_max v_max)). Until then a joint without a j_max has the acceleration of the joint that leads times its ratio, which can pass
+    `recovery`, under the limits that hold for all. Until then a joint without a j_max has the acceleration of the joint that leads times its ratio, which can pass
     its own a_max, also if it starts within its limits. Pass such a joint with the acceleration that it has: where the speeds are near 0 and neither the
-    targets nor the ways tell its ratio, that does. If it is exactly at its target, at rest, it stands and does not count. If their states are not on one line, that is NoLine. A joint with v_max or a_max math.inf raises LimitRange, as in every group, only if it
+    targets nor the ways tell its ratio, that does, and without it NoLine can be raised or the ratio be off. If it is exactly at its target, at rest, it stands and does not count. If their states are not on one line, that is NoLine. A joint with v_max or a_max math.inf raises LimitRange, as in every group, only if it
     might need 1e9 or more to be faster. `min_duration` and `cycle` are about the whole motion, the way back included.
 
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
