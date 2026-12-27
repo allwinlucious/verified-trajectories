@@ -833,5 +833,207 @@ theorem before_root_early (h : Early A (r-l) c) (hb : -A ≤ b) (bc : b ≤ c) (
 
 end
 
+/-! ### The crest -/
+
+/-- The size of the level of a crest whose peak is held. -/
+def heldCrest (A r : ℝ) : ℝ := (A/2 + √(A^2/4 - 4*r))/2
+
+/-- There is such a crest: the waiting speed turns negative while the peak is held. -/
+def HeldCrest (A l r : ℝ) : Prop := 16*r ≤ A^2 ∧ A^2 ≤ r - l + heldCrest A r^2
+
+/-- The square of the size of the level of a crest without a hold. -/
+def freeCrest (l r : ℝ) : ℝ := (√((8*r - (r-l))^2 - 48*r^2) - (8*r - (r-l)))/6
+
+/-- There is such a crest. -/
+def FreeCrest (A l r : ℝ) : Prop :=
+  8*r ≤ r - l ∧ 48*r^2 ≤ (8*r - (r-l))^2 ∧ 0 ≤ r + freeCrest l r ∧ r - l + freeCrest l r ≤ A^2
+
+private lemma wait_free (ha : 0 < A) (h : y ≤ A) (g : r - l + y^2 ≤ A^2) :
+    wait A l r y = r + y^2 + √(r-l+y^2)*y/2 := by
+  unfold wait; rw [(row_free ha h g).1, fall_low h, min_eq_right h]
+
+/-- **The crest with a held peak, in closed form.** -/
+theorem held_crest (ha : 0 < A) (h : HeldCrest A l r) :
+    Early A (r-l) (-heldCrest A r) ∧ wait A l r (-heldCrest A r) = 0 := by
+  obtain ⟨h1, h2⟩ := h
+  have s := Real.sq_sqrt (show 0 ≤ A^2/4 - 4*r by linarith)
+  have s0 := Real.sqrt_nonneg (A^2/4 - 4*r)
+  have low : A/4 ≤ heldCrest A r := by unfold heldCrest; linarith
+  have g : A^2 ≤ r - l + (-heldCrest A r)^2 := by rw [neg_sq]; exact h2
+  refine ⟨.inl ⟨g, by linarith⟩, ?_⟩
+  rw [(held_row ha (by linarith) g).2.2]
+  unfold heldCrest; nlinarith
+
+/-- **The crest without a hold, in closed form.** -/
+theorem free_crest (ha : 0 < A) (lr : l ≤ r) (h : FreeCrest A l r) :
+    Early A (r-l) (-√(freeCrest l r)) ∧ wait A l r (-√(freeCrest l r)) = 0 := by
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  have s := Real.sq_sqrt (show 0 ≤ (8*r - (r-l))^2 - 48*r^2 by linarith)
+  have s0 := Real.sqrt_nonneg ((8*r - (r-l))^2 - 48*r^2)
+  have e6 : 6*freeCrest l r = √((8*r - (r-l))^2 - 48*r^2) - (8*r - (r-l)) := by unfold freeCrest; ring
+  have q0 : 0 ≤ freeCrest l r := by linarith
+  generalize freeCrest l r = Q at *
+  have root : 3*Q^2 + (8*r-(r-l))*Q + 4*r^2 = 0 := by
+    rw [show √((8*r - (r-l))^2 - 48*r^2) = 6*Q + (8*r - (r-l)) by linarith] at s
+    linarith
+  have six : 0 ≤ 6*Q + (8*r-(r-l)) := by linarith
+  have sq := Real.sq_sqrt q0
+  have he : 0 ≤ r - l := sub_nonneg.mpr lr
+  have prod : (2*(r+Q))^2 = (r-l+Q)*Q := by linarith
+  have g : r - l + (-√Q)^2 ≤ A^2 := by rw [neg_sq, sq]; exact h4
+  refine ⟨.inr ⟨g, by simp, ?_⟩, ?_⟩
+  · rw [neg_sq, sq]
+    have k : 2*Q + (r-l) ≤ 4*(2*(r+Q)) := by linarith
+    have := pow_le_pow_left₀ (by linarith) k 2
+    rw [mul_pow, prod] at this
+    linarith
+  · rw [wait_free ha (by linarith [Real.sqrt_nonneg Q]) g, neg_sq, sq]
+    have : √(r-l+Q)*√Q = 2*(r+Q) := by
+      rw [← Real.sqrt_mul (by linarith), ← prod, Real.sqrt_sq (by linarith)]
+    linarith
+
+private lemma held_found (ha : 0 < A) (yu : y ≤ u) (u0 : u ≤ 0) (g : A^2 ≤ r - l + u^2)
+    (up : 0 ≤ wait A l r y) (down : wait A l r u < 0) : HeldCrest A l r ∧ y ≤ -heldCrest A r := by
+  have g' : A^2 ≤ r - l + y^2 := by nlinarith
+  rw [(held_row ha (by linarith) g).2.2] at down
+  rw [(held_row ha (by linarith) g').2.2] at up
+  have d : 16*r ≤ A^2 := by nlinarith [sq_nonneg (u + A/4)]
+  have s := Real.sq_sqrt (show 0 ≤ A^2/4 - 4*r by linarith)
+  have s0 := Real.sqrt_nonneg (A^2/4 - 4*r)
+  have up' : -u ≤ heldCrest A r := by
+    unfold heldCrest
+    by_contra! c
+    nlinarith
+  have low : heldCrest A r ≤ -y := by
+    unfold heldCrest at up' ⊢
+    by_contra! c
+    have k : -y ≤ (A/2 - √(A^2/4 - 4*r))/2 := by
+      by_contra! c'
+      nlinarith [mul_pos (sub_pos.mpr c) (sub_pos.mpr c')]
+    nlinarith [mul_nonneg (show 0 ≤ (A/2 - √(A^2/4 - 4*r))/2 + u by linarith)
+      (show 0 ≤ (A/2 + √(A^2/4 - 4*r))/2 + u by linarith)]
+  exact ⟨⟨d, by nlinarith⟩, by linarith⟩
+
+private lemma free_found (ha : 0 < A) (yu : y ≤ u) (u0 : u ≤ 0) (g : r - l + y^2 ≤ A^2) (lr : l ≤ r)
+    (up : 0 ≤ wait A l r y) (down : wait A l r u < 0) : FreeCrest A l r ∧ y ≤ -√(freeCrest l r) := by
+  have g' : r - l + u^2 ≤ A^2 := by nlinarith
+  have he := sub_nonneg.mpr lr
+  rw [wait_free ha (by linarith) g'] at down
+  rw [wait_free ha (by linarith) g] at up
+  have n := Real.sq_sqrt (show 0 ≤ r-l+y^2 by positivity)
+  have n' := Real.sq_sqrt (show 0 ≤ r-l+u^2 by positivity)
+  have n0 := Real.sqrt_nonneg (r-l+y^2)
+  have n0' := Real.sqrt_nonneg (r-l+u^2)
+  generalize √(r-l+y^2) = p at *
+  generalize √(r-l+u^2) = q at *
+  have py : 0 ≤ p*(-y) := mul_nonneg n0 (by linarith)
+  have qu : 0 ≤ q*(-u) := mul_nonneg n0' (by linarith)
+  have far : 0 ≤ 3*(y^2)^2 + (8*r-(r-l))*y^2 + 4*r^2 := by
+    have : (p*(-y))^2 ≤ (2*(r+y^2))^2 := pow_le_pow_left₀ py (by linarith) 2
+    rw [mul_pow, n, neg_sq] at this
+    linarith
+  have uy : u^2 < y^2 := by
+    have : y < u := yu.lt_of_ne fun e => by
+      subst e
+      have : p = q := (sq_eq_sq₀ n0 n0').mp (by rw [n, n'])
+      rw [this] at up; linarith
+    nlinarith
+  have y2 : 0 < y^2 := (sq_nonneg u).trans_lt uy
+  have ry : 0 < r + y^2 := by
+    have : 0 < p := n0.lt_of_ne fun e => by rw [← e] at n; linarith
+    have : 0 < -y := by nlinarith
+    linarith [mul_pos ‹0 < p› this]
+  obtain ⟨Q, k1, k2, k3, k4⟩ : ∃ Q, 0 < Q ∧ Q < y^2 ∧ 0 ≤ r + Q ∧ 3*Q^2 + (8*r-(r-l))*Q + 4*r^2 ≤ 0 := by
+    have u2 : 0 < u^2 ∨ r < 0 := by
+      rcases (sq_nonneg u).eq_or_lt with z | z
+      · have : u = 0 := pow_eq_zero_iff two_ne_zero |>.mp z.symm
+        rw [this] at down; exact .inr (by linarith)
+      · exact .inl z
+    rcases le_total 0 (r+u^2) with c | c
+    · have : (2*(r+u^2))^2 < (q*(-u))^2 := pow_lt_pow_left₀ (by linarith) (by linarith) two_ne_zero
+      rw [mul_pow q, n', neg_sq] at this
+      exact ⟨u^2, by rcases u2 with k | k <;> linarith, uy, c, by linarith⟩
+    · have r0 : r < 0 := by rcases u2 with k | k <;> linarith
+      exact ⟨-r, by linarith, by linarith, by simp, by nlinarith⟩
+  have c0 : 8*r-(r-l) ≤ 0 := by
+    by_contra! c
+    nlinarith [mul_pos c k1, sq_nonneg r, pow_pos k1 2]
+  have d : (6*Q + (8*r-(r-l)))^2 ≤ (8*r-(r-l))^2 - 48*r^2 := by linarith
+  have low : Q ≤ freeCrest l r := by
+    have := Real.le_sqrt_of_sq_le d
+    unfold freeCrest; linarith
+  have top : freeCrest l r ≤ y^2 := by
+    have s6 : 0 ≤ 6*y^2 + (8*r-(r-l)) := by
+      have : 0 ≤ (y^2 - Q)*(3*(y^2+Q) + (8*r-(r-l))) := by linarith
+      have := nonneg_of_mul_nonneg_right this (sub_pos.mpr k2)
+      linarith
+    have : √((8*r - (r-l))^2 - 48*r^2) ≤ 6*y^2 + (8*r-(r-l)) := Real.sqrt_le_iff.mpr ⟨s6, by linarith⟩
+    unfold freeCrest; linarith
+  refine ⟨⟨by linarith, by linarith [sq_nonneg (6*Q + (8*r-(r-l)))], by linarith, by linarith⟩, ?_⟩
+  have : √(freeCrest l r) ≤ -y := Real.sqrt_le_iff.mpr ⟨by linarith, by rw [neg_sq]; exact top⟩
+  linarith
+
+/-- **Where the waiting speed is not negative, it stays so or there is a crest further on,** at one of the two levels
+in closed form. -/
+theorem crest_or_rise (ha : 0 < A) (lr : l ≤ r) (hy : -A ≤ y) (up : 0 ≤ wait A l r y) :
+    (HeldCrest A l r ∧ y ≤ -heldCrest A r) ∨ (FreeCrest A l r ∧ y ≤ -√(freeCrest l r)) ∨
+      ∀ u, y ≤ u → 0 ≤ wait A l r u := by
+  by_contra! h
+  obtain ⟨h1, h2, u, yu, down⟩ := h
+  have zero : Late A (r-l) 0 := by
+    rcases le_total (A^2) (r-l+0^2) with k | k
+    · exact .inl ⟨k, by linarith⟩
+    · exact .inr ⟨k, .inl le_rfl⟩
+  have y0 : y ≤ 0 := by
+    by_contra! c
+    linarith [wait_late ha lr (zero.mono ha lr (by linarith) c.le) hy yu]
+  obtain ⟨u, yu, u0, down⟩ : ∃ u, y ≤ u ∧ u ≤ 0 ∧ wait A l r u < 0 := by
+    rcases le_total u 0 with k | k
+    · exact ⟨u, yu, k, down⟩
+    · exact ⟨0, y0, le_rfl, (wait_late ha lr zero (by linarith) k).trans_lt down⟩
+  rcases le_total (A^2) (r-l+u^2) with g | g
+  · obtain ⟨k, k'⟩ := held_found ha yu u0 g up down
+    linarith [h1 k]
+  rcases le_total (r-l+y^2) (A^2) with g' | g'
+  · obtain ⟨k, k'⟩ := free_found ha yu u0 g' lr up down
+    linarith [h2 k]
+  have s := Real.sq_sqrt (show 0 ≤ A^2 - (r-l) by nlinarith)
+  have s0 := Real.sqrt_nonneg (A^2 - (r-l))
+  have b1 : y ≤ -√(A^2-(r-l)) := by
+    have : √(A^2-(r-l)) ≤ -y := Real.sqrt_le_iff.mpr ⟨by linarith, by nlinarith⟩
+    linarith
+  have b2 : -√(A^2-(r-l)) ≤ u := by
+    have : -u ≤ √(A^2-(r-l)) := Real.le_sqrt_of_sq_le (by nlinarith)
+    linarith
+  rcases lt_or_ge (wait A l r (-√(A^2-(r-l)))) 0 with k | k
+  · obtain ⟨k, k'⟩ := held_found ha b1 (by linarith) (by rw [neg_sq, s]; linarith) up k
+    linarith [h1 k]
+  · obtain ⟨k, k'⟩ := free_found ha b2 u0 (by rw [neg_sq, s]; linarith) lr k down
+    linarith [h2 k]
+
+/-- **The two ends and the crest are enough:** where they miss the target, everything between them does. -/
+theorem clear_closed {x : ℝ} (ha : 0 < A) (lr : l ≤ r) (hy : -A ≤ y) (m : way A l r y < x) (m' : way A l r b < x)
+    (c : HeldCrest A l r → -heldCrest A r ∈ Icc y b → way A l r (-heldCrest A r) < x)
+    (c' : FreeCrest A l r → -√(freeCrest l r) ∈ Icc y b → way A l r (-√(freeCrest l r)) < x) :
+    Clear A l r x y b := by
+  rcases lt_or_ge b y with q | yb
+  · exact fun u hu => absurd (hu.1.trans hu.2) q.not_ge
+  rcases le_total (wait A l r y) 0 with k | k
+  · rcases early_or_late A (r-l) y with E | L
+    · refine clear_probe ha lr hy E le_rfl yb ?_ m'
+      rw [max_eq_left k, sub_self]; linarith
+    · exact clear_late ha lr hy L m m'
+  have key {q : ℝ} (yq : y ≤ q) (E : Early A (r-l) q) (z : wait A l r q = 0)
+      (m : q ∈ Icc y b → way A l r q < x) : Clear A l r x y b := by
+    rcases le_total q b with j | j
+    · refine clear_probe ha lr hy E yq j ?_ m'
+      rw [z]; simpa using m ⟨yq, j⟩
+    · refine clear_rising ha lr hy (fun u hu => ?_) m'
+      rw [← z]; exact wait_early ha lr E (hy.trans hu.1) (hu.2.trans j)
+  rcases crest_or_rise ha lr hy k with ⟨j, j'⟩ | ⟨j, j'⟩ | j
+  · exact key j' (held_crest ha j).1 (held_crest ha j).2 (c j)
+  · exact key j' (free_crest ha lr j).1 (free_crest ha lr j).2 (c' j)
+  · exact clear_rising ha lr hy (fun u hu => j u hu.1) m'
+
 end
 end Trajectories.LeastTime
