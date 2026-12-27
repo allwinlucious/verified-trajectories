@@ -149,7 +149,8 @@ names do take such limits, with the answers of `plan_joints`, `check` and `plan`
 motion. Python has one rule more: its `plan_joints` refuses a `min_duration` or a `cycle` that is 0, negative or not finite, also
 without a group; for no setting, leave it out.
 
-A field that is not read may hold anything, also something that is not a number.
+A field that is not read may hold anything, also something that is not a number. Tested, not proved, is that it changes no bit of
+an answer ([test](../tests/check_repeat.py)).
 
 **The target has to fit the limits**, unless one of the limits is 0 (*a zero limit holds still*, below):
 
