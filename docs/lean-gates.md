@@ -132,7 +132,7 @@ theorem, the kernel replay every declaration of the library, and `replay.sh --fr
 - anything about the Rattle programs, their contracts or the binary. It is about real numbers only. That a contract says
   the same as a theorem here is [argued in prose](lean-to-antt.md).
 - that the statements are the right ones, or that none is missing. Left out are cases of the theorems in the file (equal limits in
-  both directions with their own formulas) and what `spec/blend.md` states with a jerk limit.
+  both directions with their own formulas) and what `docs/blends.md` states with a jerk limit.
 - the meaning of Mathlib's definitions, such as the integral. The same compiled Mathlib is under the file and under the
   library.
 - anything against a fault that both kernels share, or in the program that compares.
