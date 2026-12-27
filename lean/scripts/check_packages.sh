@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks what is under .lake/packages against the commits in lake-manifest.json and against packages.sha256,
 # without loading any of it. Run it after `lake exe cache get` and before `lake build`, which runs code from
-# these files. What this does and does not guarantee is in docs/lean-gates.md. scripts/test_packages.sh tests it.
+# these files. What this does and does not guarantee is in docs/reproduce.md. scripts/test_packages.sh tests it.
 #
 #   scripts/check_packages.sh           fails if the packages differ
 #   scripts/check_packages.sh update    rewrites packages.sha256

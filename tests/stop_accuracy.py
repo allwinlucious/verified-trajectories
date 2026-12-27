@@ -95,7 +95,7 @@ def main():
     print(", ".join(f"{name} {value:.4g}" for name, value in found.items()))
     bad = args.expect and (found["median error"] > 0.5 or found["99th percentile"] > 2 or found["past a limit"])
     if bad:
-        sys.exit("less accurate than recorded in docs/ruckig-comparison.md, or past a limit")
+        sys.exit("less accurate than recorded in docs/performance.md, or past a limit")
 
 
 if __name__ == "__main__":

@@ -12,10 +12,9 @@ PAGES = [p for d in (".", "docs", "spec", "rattle/*", "tools/*", "examples", "ex
 KNOWN_PAGES = {
     ".claude/skills/antt/SKILL.md", ".claude/skills/rattle/SKILL.md", ".claude/skills/rattle/references/errors.md",
     ".claude/skills/rattle/references/large.md", ".claude/skills/rattle/references/lemmas.md", "CLAUDE.md",
-    "COMMERCIAL.md", "README.md", "docs/blend-astra.md", "docs/blends.md", "docs/clean-room.md",
-    "docs/determinism-and-running-time.md", "docs/install.md", "docs/lean-gates.md", "docs/lean-to-antt.md",
-    "docs/library.md", "docs/math.md", "docs/progress.md", "docs/reproduce.md",
-    "docs/ruckig-comparison.md", "docs/speed.md", "docs/trust.md", "docs/verified-code.md",
+    "COMMERCIAL.md", "README.md", "docs/blends.md", "docs/determinism-and-running-time.md", "docs/install.md",
+    "docs/lean-to-antt.md", "docs/library.md", "docs/math.md", "docs/performance.md", "docs/progress.md",
+    "docs/reproduce.md", "docs/trust.md",
     "examples/README.md", "examples/blender/README.md", "examples/blender/delta/README.md",
     "examples/blender/hand/README.md", "examples/blender/humanoid/README.md", "examples/delta/README.md",
     "examples/franka/README.md", "examples/gantry/README.md", "examples/humanoid/README.md",

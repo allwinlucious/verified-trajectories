@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sends every declaration of the compiled Trajectories modules through Lean's kernel again, with
 # `leanchecker` from the toolchain that lean-toolchain names. Run it after `lake build`. What this does and
-# does not guarantee is in docs/lean-gates.md. scripts/test_replay.sh tests it.
+# does not guarantee is in docs/reproduce.md. scripts/test_replay.sh tests it.
 #
 #   scripts/replay.sh           replays the Trajectories modules; what they import is taken as it is
 #   scripts/replay.sh --fresh   then also replays everything they import, Mathlib included: much memory

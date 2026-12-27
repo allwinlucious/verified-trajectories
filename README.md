@@ -51,7 +51,7 @@ meet the spec. Each solver goes through the same steps:
    there is no binary.
 
 [docs/lean-to-antt.md](docs/lean-to-antt.md) shows the theorems next to the contracts. The solvers were written
-[without access to other planners' source](docs/clean-room.md).
+[without access to other planners' source](docs/reproduce.md#clean-room).
 
 ## Usage
 
@@ -78,7 +78,7 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 
 Work in progress. One joint works from any state, to a position, a velocity or a stop. Several joints, at rest or
 already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it. Joints can have separate
-limits for each direction, also when they arrive together. There are no waypoints and no position limits. [docs/verified-code.md](docs/verified-code.md) lists what is proved today, and
+limits for each direction, also when they arrive together. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
 open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
 
 ## Performance
@@ -95,7 +95,7 @@ Time per call for one joint, next to [Ruckig](https://github.com/pantor/ruckig) 
 
 These are special cases with a solver of their own, while Ruckig runs its general one. For jerk-limited moves of a joint
 that is already moving, Ruckig was 7 to 11 times faster when last measured, on older versions and including text I/O.
-[Setup and all numbers](docs/speed.md), [accuracy](docs/ruckig-comparison.md).
+[Setup and all numbers](docs/performance.md), [accuracy](docs/performance.md#the-eight-binaries-over-their-whole-input-range).
 
 ## Building
 
