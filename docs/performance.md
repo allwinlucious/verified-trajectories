@@ -84,7 +84,7 @@ Without one:
 | 7 | moving → moving | 333 (330–340) | 321 / 583 / 862 | 0.70 (0.67–0.73) | 0.67 / 0.81 / 0.93 | 478× |
 
 These times are older than the enclosures of [`velocity_state`](../rattle/velocity_state/), which plans one joint without a jerk limit. Measured in one run with the older code on a
-cloud machine (Xeon, 2.3 GHz) a plan from motion to motion takes 1.99 against 3.67 µs. The other rows change by 3 to 6%, because every limit is checked by its word. In 7,000 plans with 26,565 samples no bit differed.
+cloud machine (Xeon, at 3.8 GHz while it ran) a plan from motion to motion takes 1.99 against 3.67 µs. The other rows of `plan` gain at most 6%. In 7,000 plans with 26,565 samples no bit differed.
 
 From rest to rest with a jerk limit `motion_plan_axes` is faster: 2.31 µs for 3, 4.82 µs for 6, 5.47 µs for 7 joints.
 
@@ -118,7 +118,7 @@ takes about twice as long. After that the two loops are in different states.
 
 These times are older than the [enclosures](../rattle/ramps/) for a motion that joints share: every sample computed on exact numbers, about 6 µs for each
 joint. With enclosures first a sample of 7 joints takes 1/9 of the time and a cycle that follows 1/6, both measured in one run with the older code on a
-cloud machine (Xeon, 2.3 GHz): 11.3 against 101 µs and 12.2 against 74 µs. In 70,182 samples with their jerk and 115,542 cycles no bit differed.
+cloud machine (Xeon, at 3.8 GHz while it ran): 11.3 against 101 µs and 12.2 against 74 µs. In 70,182 samples with their jerk and 115,542 cycles no bit differed.
 A cycle of 7 joints that arrive together thus takes 4% of a period of 1 ms, and one that plans again 16%.
 The slowest such cycle observed took 40% (401 µs). The 222 µs in the table, 22%, are the slowest cycle when each counts at its fastest round.
 
