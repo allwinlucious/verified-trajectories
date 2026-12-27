@@ -1,7 +1,7 @@
 # verified-trajectories
 
-A formally verified trajectory generation library for robots. From a state within a joint's
-velocity, acceleration and jerk limits it computes the fastest motion to another one within them, up to rounding, or without the velocity limit where only a velocity has to be reached.
+A formally verified trajectory generation library for robots. It computes the fastest motion from one state to another
+within a joint's velocity, acceleration and jerk limits. The [specification](spec/motion.md) says for which states it does, which limits count and up to which tolerances.
 
 Every solver starts as a [spec](spec/motion.md) in plain language. The math is proved in [Lean](https://lean-lang.org), the code is
 written in [Rattle](https://github.com/anthropics/rattle) and proved to do what the spec says, but for [this list](spec/motion.md#12-what-is-not-proved). The result is an ordinary
@@ -77,8 +77,8 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 ## Status
 
 Work in progress. One joint goes to a position, a velocity or a stop, also if it is already moving. Several joints, at rest or
-already moving, arrive together. From outside the limits that count a joint first gets back within them, and joints on a line do so along it, but [not from every such start](spec/motion.md#what-is-refused). The velocity limit does not count for a stop, nor where only a velocity has to be reached. Joints can have separate
-limits for each direction, also when they arrive together, but where one that counts differs there is no way back yet, nor along a line with such a joint on it. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
+already moving, arrive together. From outside the limits that count a joint first gets back within them, and joints on a line do so along it, but [not from every such start](spec/motion.md#what-is-refused). Whether a start is outside does not depend on the velocity limit for a stop, nor where only a velocity has to be reached. Joints can have separate
+limits for each direction, also when they arrive together, but where one that counts for this differs there is no way back yet, nor along a line with such a joint on it. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
 open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
 
 ## Performance

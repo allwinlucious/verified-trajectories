@@ -140,7 +140,7 @@ class Controller(_Locked):
     def stop(self, v_max, a_max, j_max=math.inf, v_min=None, a_min=None):
         """The protective stop: from the next `update` on, brake to rest whatever its input is.
 
-        On an error the controller is left as it was, and does not stop. The errors are InvalidInput (a limit out of range, an acceleration so far
+        On an error the controller is left as it was, and does not stop. The errors are InvalidInput (a limit out of range, with a j_max an acceleration so far
         past a_max that `plan` refuses it, or no state commanded yet), TrajectoryDuration, and for limits that are infinite or 0 NoMotion (a joint that moves, with
         a_max=0 or j_max=0), Unbounded (neither a_max nor j_max) and LimitRange. Where a_min differs from -a_max, an acceleration past one of
         the two by more than a relative 1e-12 of the larger is InvalidInput."""
