@@ -14,11 +14,11 @@
 // timed call comes right after the same call, made untimed on a copy of its controller: what is timed then has
 // its code and its data in the caches, which the rare calls of a real loop do not.
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -27,8 +27,10 @@
 #include "motion.h"
 #include "motion_controller.h"
 
-static double now() {
-    return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now().time_since_epoch()).count();
+static double now() {  // the raw clock, which WSL does not adjust
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC_RAW, &t);
+    return 1e9 * t.tv_sec + t.tv_nsec;
 }
 
 static uint64_t word(const std::vector<std::string> &f, size_t i) { return std::strtoull(f.at(i).c_str(), nullptr, 10); }

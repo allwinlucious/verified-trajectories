@@ -107,12 +107,18 @@ def filter_cases(src: Path, keep_ids: set[str], dest: Path) -> tuple[int, int]:
     return count_case_lines(dest)
 
 
+def clocks() -> tuple[float, float]:
+    """The raw clock, and the one that programs time themselves with. WSL speeds the second up or slows it down by some percent
+    while it corrects the time."""
+    return time.clock_gettime(time.CLOCK_MONOTONIC_RAW), time.monotonic()
+
+
 def run_and_check(cmd: list[str], input_path: Path, output_path: Path, expected_rows: int, label: str) -> float:
     """Run cmd with stdin/stdout files, verify exit status and output row count, return elapsed seconds."""
     with input_path.open("rb") as fin, output_path.open("wb") as fout:
-        t0 = time.perf_counter()
+        t0, _ = clocks()
         proc = subprocess.run(cmd, stdin=fin, stdout=fout, stderr=subprocess.PIPE)
-        elapsed = time.perf_counter() - t0
+        elapsed = clocks()[0] - t0
     if proc.returncode != 0:
         err = proc.stderr.decode(errors="replace").strip()
         raise RuntimeError(f"{label} failed (exit {proc.returncode}): {err}")
@@ -124,9 +130,11 @@ def run_and_check(cmd: list[str], input_path: Path, output_path: Path, expected_
 
 
 def run_solver_time(cmd: list[str], reps: int, input_path: Path, expected_cases: int, label: str) -> float:
-    """Run cmd --time-solver REPS on input_path, validate cases and calls, return in-process seconds."""
+    """Run cmd --time-solver REPS on input_path, validate cases and calls, return in-process seconds of the raw clock."""
+    raw, adjusted = clocks()
     with input_path.open("rb") as fin:
         proc = subprocess.run([*cmd, "--time-solver", str(reps)], stdin=fin, capture_output=True)
+    raw, adjusted = (after - before for after, before in zip(clocks(), (raw, adjusted)))
     if proc.returncode != 0:
         err = proc.stderr.decode(errors="replace").strip()
         raise RuntimeError(f"{label} failed (exit {proc.returncode}): {err}")
@@ -154,7 +162,7 @@ def run_solver_time(cmd: list[str], reps: int, input_path: Path, expected_cases:
         raise RuntimeError(f"{label} calls mismatch: got {calls}, expected {expected_calls}")
     if not (math.isfinite(seconds) and seconds >= 0.0 and math.isfinite(checksum)):
         raise RuntimeError(f"{label}: non-finite timing or checksum in {lines[0]!r}")
-    return seconds
+    return seconds * raw / adjusted
 
 
 def parse_statuses(output_path: Path, is_ruckig: bool, label: str) -> dict[str, bool]:

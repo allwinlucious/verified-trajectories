@@ -13,6 +13,7 @@ import json
 import re
 import statistics
 import subprocess
+import time
 from pathlib import Path
 
 
@@ -21,11 +22,13 @@ def sha256(path):
 
 
 def run(program, cases, reps):
-    """ns per call of one run"""
+    """ns per call of one run, by the raw clock: WSL adjusts the one that the programs read by some percent"""
+    raw, adjusted = time.clock_gettime(time.CLOCK_MONOTONIC_RAW), time.monotonic()
     with open(cases) as stream:
         out = subprocess.run([program, "--time-solver", str(reps)], stdin=stream, capture_output=True, text=True, check=True)
+    raw, adjusted = time.clock_gettime(time.CLOCK_MONOTONIC_RAW) - raw, time.monotonic() - adjusted
     fields = dict(field.split("=", 1) for field in out.stdout.split() if "=" in field)
-    return float(fields["seconds"]) / int(fields["calls"]) * 1e9
+    return float(fields["seconds"]) / int(fields["calls"]) * 1e9 * raw / adjusted
 
 
 def main():

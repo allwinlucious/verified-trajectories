@@ -101,14 +101,15 @@ Time per call for one joint, next to [Ruckig](https://github.com/pantor/ruckig) 
 
 | | this library | Ruckig |
 |---|---:|---:|
-| velocity | 7.5 ns | 29 ns |
-| velocity, jerk-limited | 18 ns | 63 ns |
-| position, rest to rest | 11 ns | 58 ns |
+| velocity | 6.7 ns | 29 ns |
+| velocity, jerk-limited | 14 ns | 59 ns |
+| position, rest to rest | 13 ns | 55 ns |
 | position, rest to rest, jerk-limited | 31 ns | 144 ns |
-| stop | 27 ns | 60 ns |
+| stop | 26 ns | 61 ns |
 
-These are special cases with a solver of their own, while Ruckig runs its general one. For jerk-limited moves of a joint
-that is already moving, Ruckig was 7 to 11 times faster when last measured, on older versions and including text I/O.
+These are special cases with a solver of their own, timed without the library around it, while Ruckig runs its general one. Called through
+the C interface the library is slower than Ruckig: 2.9 µs against 0.13 µs for a jerk-limited move of a joint that is already moving, and
+100 µs against 3.0 µs for seven such joints that arrive together.
 [Setup and all numbers](docs/performance.md), [accuracy](docs/performance.md#the-eight-binaries-over-their-whole-input-range).
 
 ## Building
