@@ -75,10 +75,7 @@ and `|a| ≤ a_max`. The library takes different ones too, and chapter 9 says wh
 about equal limits. Where a theorem covers different limits, the page says so.
 
 **Without a jerk limit** (`j_max = ∞`) the acceleration may jump. It is then no part of the state: `a0` is not read, and `af` has
-to be 0. Joints on a line (chapter 5) aside, there is one exception, open as
-[issue #199](https://github.com/allwinlucious/verified-trajectories/issues/199): the question whether a start is in motion, in *a
-start next to a jump* (chapter 3), reads `a0` here too. So with `v0 = 0` an `a0` other than 0 can get the joint, or its group,
-raised limits, and with them a shorter motion, or one in place of `TrajectoryDuration`.
+to be 0. Only for joints on a line (chapter 5) `a0` can count here too.
 
 **Control.** What has to be reached is one of two things:
 
@@ -152,7 +149,8 @@ names do take such limits, with the answers of `plan_joints`, `check` and `plan`
 motion. Python has one rule more: its `plan_joints` refuses a `min_duration` or a `cycle` that is 0, negative or not finite, also
 without a group; for no setting, leave it out.
 
-A field that is not read may hold anything, also something that is not a number.
+A field that is not read may hold anything, also something that is not a number. Tested, not proved, is that it changes no bit of
+an answer ([test](../tests/check_repeat.py)).
 
 **The target has to fit the limits**, unless one of the limits is 0 (*a zero limit holds still*, below):
 
@@ -486,6 +484,10 @@ On the way to a target in motion the limits are raised by a hair if that avoids 
 - This is done if the start is within the raised limits, its settled speed included, and the motion under them is shorter by a
   factor of at least `1 + 2⁻¹⁰`, or exists within 7000 s where there was none.
 - `k` is the smallest for which that holds, in the sense that it does not hold for `k − 1`.
+- A joint starts in motion if `v0` is not 0 or, with a jerk limit, `a0` is not 0. Without a jerk limit `a0` does not count, because
+  it is not read. So with `v0 = 0` a move that needs a hair more than 7000 s is `TrajectoryDuration`, and with whole cycles
+  (chapter 5) one that needs a hair more than 2 cycles takes 3. The same holds for a group in which no joint starts in motion.
+  Before, an `a0` other than 0 could get such requests raised limits, and with them an answer or a shorter motion.
 - For one joint it is never done from rest or to rest, with a zero limit, or in position control with a finite `v_max` above
   `999999999`.
 

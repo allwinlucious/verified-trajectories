@@ -237,7 +237,8 @@ thread and then on twelve threads at once, each in its own shuffled order, and c
 result code. It fails on any difference, on a job that returns nothing, on a duplicate job, on a thread that
 dies, when no two jobs ran at the same time, and when a kind of job has no job in which **every call
 succeeded** (for a job of the one-joint controller: the start, each of its 40 updates, the stop and the release) or its refusals
-were never refused. It takes about 40 seconds on a desktop PC: 500 jobs of 6438 calls, each job ten times on each thread.
+were never refused. Then it puts other bits, NaN among them, into every field that is documented as not read, for one joint, for several and in both
+loops, and compares the bytes of the answers. It takes about 40 seconds on a desktop PC: 500 jobs of 6438 calls, each job ten times on each thread.
 
 It tests one binary on one machine under one setting. It is evidence for the whole library where the proof covers
 one crate; it says nothing about another machine, and finding no difference proves none.

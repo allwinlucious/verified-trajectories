@@ -1,5 +1,6 @@
 -- A contract without the rules on when the limits are raised, and how far: the answer of `plan` for the same input under some raised limits.
-from RattleGenerated.Prelude use Bool, false, List, Ok, Result, [], ℕ, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, false, List, Ok, Result, [], eqb, ℕ, ⊤, ◌%◌, ◌+◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from std.Bool use not
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.specs use inert, lines
 from Rattle.group_motion.specs.Raise use Arranged, lifted-one
@@ -18,6 +19,27 @@ abbrev pub Marked : input-Input → Type 0
 Marked i = (i.control ≡ Position) × (¬ (to_bits i.limits.j_max ≡ infinity)) × (¬ (Zero (to_bits i.current.a) × Zero (to_bits i.target.a)))
     × (to_bits i.limits.j_max + 4096 ≤ TOP) × (extended i ≡ false)
     × Zero (to_bits i.limits.v_min) × Zero (to_bits i.limits.a_min)
+
+-- Position control without a jerk limit, from the speed 0 to a target in motion: the motion carries the acceleration limit under which it
+-- was planned. That is again some way below 1e9.
+abbrev pub Unjerked : input-Input → Type 0
+Unjerked i = (i.control ≡ Position) × (to_bits i.limits.j_max ≡ infinity) × Zero (to_bits i.current.v) × (¬ (Zero (to_bits i.target.v)))
+    × (to_bits i.limits.a_max + 4096 ≤ TOP) × (extended i ≡ false)
+    × Zero (to_bits i.limits.v_min) × Zero (to_bits i.limits.a_min)
+
+-- The field of the start acceleration holds something, whether it is read or not.
+abbrev pub pulls : input-Input → Bool
+pulls i = not (eqb (to_bits i.current.a % 9223372036854775808) 0)
+
+abbrev pub some-pulls : List line-Member → Bool
+some-pulls [] = false
+some-pulls (m ∷ ms) = pulls m.input || some-pulls ms
+
+-- Every joint starts at the speed 0, and at the acceleration 0 if it has a jerk limit.
+abbrev pub Unmoved : List line-Member → Type 0
+Unmoved [] = ⊤
+Unmoved (m ∷ ms) =
+    (Zero (to_bits m.input.current.v) × ((to_bits m.input.limits.j_max ≡ infinity) ⊎ Zero (to_bits m.input.current.a))) × Unmoved ms
 
 -- Every joint of a group raised, whether it has room for it or not.
 abbrev pub lifted-all : ℕ → List line-Member → List line-Member

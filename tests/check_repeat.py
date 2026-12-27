@@ -13,6 +13,9 @@ call succeed (for a controller job: the start, every update, the stop and the re
 call, so the calls of different threads do run at the same time; the count is of jobs, which is what Python
 can see.)
 
+Then every field that is documented as not read ("What is accepted" in spec/motion.md) gets other bits, NaN among them, and the
+answers have to be the same bytes: for one joint, for several and in both control loops, also next to 7000 s.
+
 This is the test of spec/determinism-and-running-time.md, "What is only tested". It runs one binary on one
 machine in one floating-point environment; it says nothing about another of any of those.
 """
@@ -340,6 +343,182 @@ def repeat(todo, threads=THREADS, rounds=ROUNDS, seed=1):
     return failures, overlaps[0], first
 
 
+# ---- Fields that are not read
+
+JUNK = (0x7FF8000000000000, 0xFFF0000000000001, 0x7FF0000000000000, 0xFFF0000000000000, 0x8000000000000000, 1,
+        *(struct.unpack("<Q", struct.pack("<d", x))[0] for x in (1.0, -1.0, 1e-3, 1e300)))
+TIMINGS = ((0.0, 0.0), (0.7, 0.0), (0.0, 2.0 ** -7), (0.7, 2.0 ** -7))
+OFF, LINE = motion._MODES["off"], motion._MODES["line"]
+
+
+def not_read(made, beside=True):
+    """(part, field) of a C input or joint for every number that is not read. `beside`: other joints of its list are on a line."""
+    mode = getattr(made, "mode", None)
+    if mode == OFF:
+        return [(part, name) for part in ("target", "limits") for name, _ in getattr(made, part)._fields_]
+    out = [("current", "a")] if made.limits.j_max == math.inf and not (mode == LINE and beside) else []
+    return out + ([("target", "p"), ("limits", "v_max"), ("limits", "v_min")] if made.control == 1 else [])
+
+
+def fill(rng, part, name):
+    """Puts other bits into a number of a C struct, as a word: a Python float could lose those of a NaN."""
+    word = rng.choice(JUNK) if rng.random() < 0.8 else rng.getrandbits(64)
+    ctypes.c_uint64.from_buffer(part, getattr(type(part), name).offset).value = word
+
+
+def junk(rng, made):
+    """The same C input, or array of joints, with other bits in what is not read. Without `rng` it is as it was."""
+    made = type(made).from_buffer_copy(made)
+    joints = made if isinstance(made, ctypes.Array) else [made]
+    beside = sum(getattr(one, "mode", None) == LINE for one in joints) > 1
+    for one in joints:
+        for part, name in not_read(one, beside) if rng else ():
+            fill(rng, getattr(one, part), name)
+    return made
+
+
+def one_answer(library, made, rng):
+    """(bytes, result codes, whether there is a plan, whether every call of the loops succeeded): what `check`, `plan`, `replan`, `stop` and the loop, with a timing and a stop, answer for one joint."""
+    record = Record()
+
+    def ask():
+        return ctypes.byref(junk(rng, made))
+    reason, raw, seconds = room(motion._Reason), room(motion._Trajectory), room(ctypes.c_double)
+    record.call(library.motion_check(ask(), ctypes.byref(reason)), reason)
+    planned = record.call(library.motion_plan(ask(), ctypes.byref(raw)), raw) == 0
+    if planned:
+        record.call(library.motion_duration(ctypes.byref(raw), ctypes.byref(seconds)), seconds)
+        held, state = motion._Held(junk(rng, made), raw), room(motion._State)
+        record.call(library.motion_sample(ctypes.byref(raw), 2.0 ** -5, ctypes.byref(state)), state)
+        later = type(made).from_buffer_copy(made)
+        later.current = state
+        record.call(library.motion_replan(ctypes.byref(held), 4, 2.0 ** -7, ctypes.byref(junk(rng, later))), held.trajectory)
+    limits = motion._Limits(1.0, 1.0, made.limits.j_max)
+    state, raw = motion._State(0.0, 0.5, 0.0), room(motion._Trajectory)
+    if rng and made.limits.j_max == math.inf:
+        fill(rng, state, "a")
+    record.call(library.motion_stop(ctypes.byref(state), ctypes.byref(limits), ctypes.byref(raw)), raw)
+    loops = len(record.codes)
+    for least, whole in ((0.0, 0), (0.7, 1)):
+        memory, now = online._Controller(), type(made).from_buffer_copy(made)
+        record.call(library.motion_controller_init(ctypes.byref(memory), 2.0 ** -7))
+        for k in range(12):
+            if k == 9:
+                record.call(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits)), memory.motion)
+            out, timing, asked = room(online._Output), online._Timing(least, whole), junk(rng, now)
+            if rng and memory.mode == online._STOPPING:  # then nothing is read
+                ctypes.memmove(ctypes.byref(asked), rng.randbytes(ctypes.sizeof(asked)), ctypes.sizeof(asked))
+                timing = online._Timing(math.nan, rng.getrandbits(64))
+            code = library.motion_controller_update_timed(ctypes.byref(memory), ctypes.byref(asked), ctypes.byref(timing), ctypes.byref(out))
+            if record.call(code, out, memory.motion) == 0 and memory.mode != online._STOPPING:
+                now.current = out.state
+    return *record.done(), planned, not any(record.codes[loops:])
+
+
+def several_answers(library, made, rng):
+    """The same for `plan_joints` and the loop for several joints, with and without a timing."""
+    record, count, plans, loops = Record(), len(made), [], []
+    for least, cycle in TIMINGS:
+        raw, cycles, place = room(motion._Move * count), room(ctypes.c_uint64), room(ctypes.c_uint32)
+        settings, alone = motion._Settings(least, cycle), motion._Settings(least, cycle)
+        if rng and all(one.mode in (OFF, motion._MODES["independent"]) for one in made):  # no group
+            fill(rng, alone, "min_duration")
+            fill(rng, alone, "cycle")
+        plans.append(record.call(library.motion_plan_joints(junk(rng, made), count, ctypes.byref(alone), raw, count, ctypes.byref(cycles),
+                                                            ctypes.byref(place)), raw, cycles, place))
+        first = len(record.codes)
+        head, places, place = several._Head(), (several._Place * count)(), room(ctypes.c_uint32)
+        memory, now = (ctypes.byref(head), places, count), type(made).from_buffer_copy(made)
+        record.call(library.motion_joints_controller_init(*memory, 2.0 ** -7))
+        for k in range(9):
+            if k == 6:
+                limits = (motion._Limits * count)(*[motion._Limits(1.0, 100.0, one.limits.j_max if one.mode != OFF else 1.0) for one in made])
+                record.call(library.motion_joints_controller_stop(*memory, limits, count, ctypes.byref(place)), place)
+            out, flags, asked = room(online._Output * count), room(several._Flags), junk(rng, now)
+            if rng and head.mode == online._STOPPING:
+                ctypes.memmove(asked, rng.randbytes(ctypes.sizeof(asked)), ctypes.sizeof(asked))
+                settings = motion._Settings(math.nan, math.nan)
+            code = library.motion_joints_controller_update(*memory, asked, count, ctypes.byref(settings), out, count, ctypes.byref(flags),
+                                                           ctypes.byref(place))
+            if record.call(code, out, flags, place, *(one.now.motion for one in places)) == 0 and head.mode != online._STOPPING:
+                for one, answer in zip(now, out):
+                    one.current = answer.state
+        loops += record.codes[first:]
+    return *record.done(), not any(plans), not any(loops)
+
+
+# The kinds of inputs: next to 7000 s, and those of which none is refused.
+LATE, FREE = ("late", "late group", "late alone"), ("line alone", "whole cycles")
+UNREAD = (*LATE, *FREE, "one", "several")
+
+
+def unread_inputs(rng):
+    """(kind, C input or joints) with a number that is not read."""
+    joint = motion.Joint
+    # From speed 0 without a jerk limit to a target in motion, next to 7000 s: raised limits would save the refused ones.
+    late = [joint((0.0, 0.0, 0.0), (math.nextafter(6999.5, side), 1.0, 0.0), 1.0, 1.0) for side in (0.0, 7000.0)]
+    late += [joint((0.0, 0.0, 0.0), (0.0, math.nextafter(7.0, side), 0.0), 1.0, 1e-3, control="velocity") for side in (0.0, 8.0)]
+    sided = joint((0.0, 0.0, 0.0), (1.0, 0.75, 0.0), 1.0, 1.0, 20.0, control="velocity", v_min=-0.5, a_min=-0.25)
+    for one in late:
+        yield "late", motion._request(one.current, one.target, one.v_max, one.a_max, one.j_max, one.control)
+        for other in late:
+            yield "late group", motion._requests([one, other])
+        yield "late group", motion._requests([one, joint((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 1.0, 1.0, 10.0)])
+        yield "late alone", motion._requests([one._replace(mode="independent"), joint((0.5, 0.25, 0.125), mode="off")])
+    # A hair more than 2 s, so a whole number of cycles only under raised limits.
+    hair = joint((0.0, 0.0, 0.0), (math.nextafter(1.5, 2.0), 1.0, 0.0), 1.0, 1.0)
+    yield "whole cycles", motion._request(hair.current, hair.target, hair.v_max, hair.a_max, hair.j_max, hair.control)
+    yield "whole cycles", motion._requests([hair])
+    yield "whole cycles", motion._requests([hair, joint((0.0, 0.0, 0.0), (0.5, 0.0, 0.0), 1.0, 1.0, 10.0)])
+    yield "line alone", motion._requests([hair._replace(mode="line")])
+    yield "line alone", motion._requests([hair._replace(mode="line"), joint((0.0, 0.0, 0.0), (0.5, 0.0, 0.0), 1.0, 1.0, 10.0)])
+    cases = [c for _, _, c in check_library.cases()] + [c for c, _ in check_library.refusals()]
+    cases += [dict(current=(0.0, 0.0, 0.0), target=(1.0, 0.75, 0.0), v_max=1.0, a_max=1.0, j_max=j, control=control, v_min=-0.5, a_min=-0.25)
+              for control, j in (("velocity", 20.0), ("velocity", math.inf), ("position", math.inf))]
+    for v, a, control in itertools.product((math.inf, 0.0, 1.0), (math.inf, 0.0, 1.0), ("position", "velocity")):
+        for v0, vf in ((0.0, 0.0), (0.0, 0.5), (0.5, 0.0), (0.5, 0.5), (1.5, 0.5)):
+            cases.append(dict(current=(0.0, v0, 0.0), target=(1.0, vf, 0.0), v_max=v, a_max=a, j_max=math.inf, control=control))
+    found = {}
+    for c in cases:
+        try:
+            made = request(c)
+        except motion.Error:
+            continue
+        kind = (made.control, made.limits.j_max == math.inf, made.limits.a_max in (0.0, math.inf))
+        found[kind] = found.get(kind, 0) + 1
+        if not_read(made) and found[kind] <= 40:
+            yield "one", made
+    for joints in itertools.chain(check_joint_modes.FIXED, check_joint_modes.calls(rng, 400), [[sided, late[0]], [sided, sided]]):
+        try:
+            made = motion._requests(joints)
+        except motion.Error:
+            continue
+        if any(map(not_read, made)):
+            yield "several", made
+
+
+def answers(library):
+    """What `unread` asks: the answers of this library for one joint or for several."""
+    return lambda made, rng: (several_answers if isinstance(made, ctypes.Array) else one_answer)(library, made, rng)
+
+
+def unread(answer, inputs, times=6):
+    """(failures, counts): the answers with other bits in what is not read. By kind of input the counts are those with a plan, those whose
+    loops succeeded in every call, and all."""
+    rng, failures, counts = random.Random(199), [], {kind: (0, 0, 0) for kind in UNREAD}
+    for kind, made in inputs:
+        plain = answer(made, None)
+        counts[kind] = tuple(map(sum, zip(counts[kind], (plain[2], plain[3], 1))))
+        if any(answer(made, rng) != plain for _ in range(times)):
+            failures.append(f"{kind}: other bits in what is not read change the answer: {bytes(made).hex()}")
+    for kind, (planned, looped, total) in counts.items():
+        if not planned or not looped:
+            failures.append(f"of the {total} inputs '{kind}' {planned} have a plan and {looped} a loop that succeeds")
+        elif kind not in FREE and planned == total:
+            failures.append(f"no input '{kind}' is refused")
+    return failures, counts
+
+
 def answered(first):
     """By kind of job (the first word of its name): in how many did every call succeed, and how many there are."""
     counts = {}
@@ -370,6 +549,8 @@ def main():
     failures, overlaps, first = repeat(todo)
     counts = answered(first)
     failures += one_sided(counts)
+    changed, tried = unread(answers(library), unread_inputs(random.Random(198)))
+    failures += changed
     for failure in failures[:25]:
         print("FAIL", failure)
     kinds = ", ".join(f"{kind} {ok}/{total}" for kind, (ok, total) in sorted(counts.items()))
@@ -377,6 +558,7 @@ def main():
     print(f"{len(todo)} jobs of {calls} calls (every call succeeded/all: {kinds}), each once alone and {ROUNDS} "
           f"times on each of {THREADS} threads; {overlaps} jobs began while another was under way; "
           f"{time.perf_counter() - started:.1f} s")
+    print(f"other bits in what is not read (planned/looped/all: {', '.join(f'{kind} {"/".join(map(str, n))}' for kind, n in tried.items())})")
     print(f"{len(failures)} failures")
     return 1 if failures else 0
 

@@ -393,7 +393,8 @@ def jerk_limit(joints, i):
     """What the jerk of joint i may reach: its limit, raised only if it has room and some joint of the group starts and some target is in motion.
     A joint outside the group is planned by itself."""
     group = [joint for joint in joints if grouped(joint)] if grouped(joints[i]) else [joints[i]]
-    moves = any(any(joint.current[1:]) for joint in group) and any(any(joint.target[1:]) for joint in group)
+    starts = [joint.current[1] or joint.j_max != math.inf and joint.current[2] for joint in group]  # without a jerk limit a0 does not count
+    moves = any(starts) and any(any(joint.target[1:]) for joint in group)
     return lifted(joints[i].j_max) if moves and able(joints[i]) else joints[i].j_max
 
 
