@@ -9,13 +9,14 @@ CASES = """memory vector 64
 loop-a follow 1 2 3
 loop-b brake 1 2 3
 read-a sample 1 2 3
+way-back-a back 1 2 3
 forged-0 words 1 2 3
 halt-a stop 1 2 3
 plan-a plan 1 2 3
 share-0 share 1 2 3
 share-start-0 share 1 2 3
 """
-KINDS = {"memory": "vector", "loop-a": "follow", "loop-b": "brake", "read-a": "sample", "forged-0": "words",
+KINDS = {"memory": "vector", "loop-a": "follow", "loop-b": "brake", "read-a": "sample", "way-back-a": "back", "forged-0": "words",
          "halt-a": "stop", "plan-a": "plan", "share-0": "share", "share-start-0": "share"}
 
 
@@ -199,6 +200,9 @@ class CycleCostChecker(unittest.TestCase):
 
     def test_an_update_that_planned_fails(self):
         self.assert_fails(rows(set_in("after", code="planned")), "loop-b after: planned")
+
+    def test_a_motion_without_a_way_back_is_no_case_of_one(self):
+        self.assert_fails(rows(set_in("group-back-sample", code="within")), "way-back-a group-back-sample: within")
 
     def test_a_part_that_made_no_call_fails(self):
         self.assert_fails(rows(set_in("ended", calls=0)), "ended: no call was made")

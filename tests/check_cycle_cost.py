@@ -18,7 +18,8 @@ the rows:
   three joints with the request of the case, each on its own motion; `group`: three that are to arrive together,
   on motions that they share where they move at an end; `joints-timed` and `group-timed`: the same with a minimum
   duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
-  on every case, in every call. `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
+  on every case, in every call; `sample`, `jerk` and `duration` also at times in seconds on motions with a way back (`back-…` for one joint,
+  `group-back-…` for three that are to arrive together). `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
   A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,235 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
@@ -82,6 +83,7 @@ MOST_TRIED_STOP = 279
 # The most steps of a call in these rows, exactly.
 PINNED = {
     ("forged-195", "cycle"): 823,
+    ("forged-8", "cycle"): 4770,
     ("forged-11", "cycle"): 6449,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 2091,
     ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 5231,
@@ -89,17 +91,21 @@ PINNED = {
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 2133,
     ("share-264", "share"): 3886,
     ("share-689", "share"): 4488,
+    ("share-costliest", "share"): 7761,
 }
 FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "usual", "worst")
 # One joint with a minimum duration in whole cycles, before and after a change of its cycle time.
 TIMED = ("timed", "recycled")
-# The parts that a request can be refused in, before a cycle follows.
-MAY_REFUSE = {*TIMED, "own-recycled", "joints", "group", "joints-timed", "group-timed"}
+# Motions with a way back, read at times in seconds.
+BACK = ("back-duration", "back-sample", "back-jerk", "group-back-duration", "group-back-sample", "group-back-jerk")
+# The parts that a request can be refused in, before a cycle follows or a motion is read.
+MAY_REFUSE = {*TIMED, "own-recycled", "joints", "group", "joints-timed", "group-timed", *BACK}
 # The parts that each kind of case must print, in order. A case stops at the first part that is refused.
 PARTS = {
     "follow": ("follow", "own-recycled", *TIMED, "joints", "group", "joints-timed", "group-timed"),
     "brake": ("follow", "own-recycled", *TIMED, "joints", "group", "joints-timed", "group-timed", "stop", "after"),
     "sample": ("duration", "sample", "jerk", "cycle", "ended"),
+    "back": BACK,
     "words": ("sample", "jerk", "cycle", "ended", "duration"),
     "share": ("share", "share_jerk"),
     "stop": ("stop",),
@@ -120,6 +126,14 @@ SHARES = 1000
 # The same at count 0, the start, where `exact` of shared_motion takes a branch of its own. Their names begin with STARTED.
 STARTS = 40
 STARTED = "share-start-"
+# The `share` case with the most steps that is known: a kind, `down`, 26 words, a count, a cycle and the repetitions.
+COSTLIEST = (
+    "1 0 4614609282426933601 4732583917914259963 13665047741516297698 4442798810888038945 4776949548402945838 "
+    "13705297405915722988 4578496240251961029 13787584889757160342 4601458189367757116 4686971365532912981 "
+    "9224085102420425185 0 10440039480489589326 4677253130168704492 4 4495777034480001569 13824341572712795013 "
+    "13730286008913102854 6737930747146456455 4527218976541070340 4512516250243927787 9223485153889936677 774617184433321 "
+    "13917995943713611310 4744307069216983501 4507793204945988730 8755 4558351176455326235 5"
+)
 # Loops from a start outside the limits, whose first cycles are on the way back: each needs a cycle on exact numbers somewhere.
 OUTSIDE = 300
 CODES = {"ok", "InvalidInput", "TrajectoryDuration", "Line", "SpeedLimit", "NoMotion", "Unbounded", "LimitRange"}
@@ -261,9 +275,11 @@ def cases():
         # A stop under half the acceleration limit begins outside once more.
         limits = " ".join(str(bits(x)) for x in (v, a / 2, j))
         out.append(f"outside-{i} brake {bits(away.choice((0.004, 0.02, 0.25)))} {request(c)} {away.choice(EARLY)} {limits}")
+        out.append(f"way-back-{i} back {request(c)} {SAMPLES}")
     shares = random.Random(20261228)
     for i in range(SHARES):
         out.append(f"share-{i} share {share(shares, i)} {REPEATS}")
+    out.append(f"share-costliest share {COSTLIEST}")
     for i in range(STARTS):
         *motion, _, cycle = share(shares, i).split()
         out.append(f"{STARTED}{i} share {' '.join(motion)} 0 {cycle} {REPEATS}")
@@ -398,7 +414,7 @@ def summary(ran):
     lines = ["| Part | Cases | Calls | Requests for memory | Most in one call | Most words tried in a cycle | "
              "Longest exact number, limbs | Counted cycles on exact numbers | Most steps in a call | Usual time, ns | Worst time, ns |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_jerk", "cycle", "ended", "sample", "jerk", "duration", "stop", "plan", "vector"):
+    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_jerk", "cycle", "ended", "sample", "jerk", "duration", *BACK, "stop", "plan", "vector"):
         found = [n for _, _, n in ran.get(part, [])]
         if not found:
             continue
