@@ -529,7 +529,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits.
     With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start.
     A sample at a jump gives the speed after it.
-    From a state outside the limits the joint first gets back within them: until `recovery`, a limit may be exceeded.
+    From a state outside the limits, unless they differ by direction, the joint first gets back within them: until `recovery`, a limit may be exceeded.
     In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk.
     "Promise: the way back is the shortest of its kind" in spec/motion.md has the exact condition. `check` says whether a
     start is outside. One that is so far outside that a rounding step of binary64 is large against the limits is refused, and with a
@@ -852,7 +852,7 @@ def plan_joints(joints, min_duration=None, cycle=None):
     j_max are math.inf. Between the start and the end of the motion, both left out, the acceleration of a joint of such a
     group changes no faster than j_max allows, or within a relative 1e-12 of that if the limits were raised.
 
-    A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion. Then the group
+    A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion, unless they differ by direction (`Joint`). Then the group
     arrives together. Joints with "line" get back together and stay on their line, all with the same
     `recovery`, under the limits that hold for all. Until then a joint without a j_max has the acceleration of the joint that leads times its ratio, which can pass
     its own a_max, also if it starts within its limits. Pass such a joint with the acceleration that it has: where the speeds are near 0 and neither the
