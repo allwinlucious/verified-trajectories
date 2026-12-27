@@ -1,0 +1,101 @@
+-- With a timing that is none the contract of today admits one error: `InvalidInput` without a joint.
+from Prim.Native.Nat use suc, zero as nought
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, length, true, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from Rattle.attack_early_fault.specs use CalculatesBefore
+from Rattle.joint_loop.specs use
+    Controller, Output, UpdatedAs, Updated, asked, current, follows, is-following, placed, places, stays, unnamed
+from Rattle.joint_loop.specs.Slices use Calculates
+from Rattle.joint_loop.types use several-Held
+from Rattle.joint_modes.specs.Timing use Timely, pace-of
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, timing-Timing
+from Rattle.outside_joints.specs.Timing use Each as Planned-each
+from native.List use get_elem?
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- What `planned_first` meets.
+
+pub weaker : (c : Controller) (js : List joints-Joint) (w : timing-Timing) (r : Result (List several-Held) joints-Fault)
+    → Calculates c js w r → CalculatesBefore c js w r
+weaker c js w (Ok hs) h = h
+weaker c js w (Err f) (inl h) = inl h
+weaker c js w (Err f) (inr (inl (_, h))) = inr (inl h)
+weaker c js w (Err f) (inr (inr h)) = inr (inr h)
+
+-- A controller that follows nothing plans every joint, each at its own place.
+all-asked : (group : Bool) (hs : List several-Held) (js : List joints-Joint) → length hs ≡ length js → asked false group hs js ≡ js
+all-asked group hs [] same = refl
+all-asked group [] (j ∷ js) same = absurd (omega only (same))
+all-asked group (h ∷ hs) (j ∷ js) same = ap (λ r. j ∷ r) (all-asked group hs js (omega only (same)))
+
+own-place : (group : Bool) (n : ℕ) (hs : List several-Held) (js : List joints-Joint) (m : ℕ) → length hs ≡ length js → m < length js
+    → get_elem? (places false group n hs js) m ≡ Some (n + m)
+own-place group n hs [] m same less = absurd (omega only (less))
+own-place group n [] (j ∷ js) m same less = absurd (omega only (same))
+own-place group n (h ∷ hs) (j ∷ js) nought same less = ap (λ k. Some k) omega
+own-place group n (h ∷ hs) (j ∷ js) (suc m) same less =
+    own-place group (n + 1) hs js m (omega only (same)) (omega only (less)) ∙ ap (λ k. Some k) omega
+
+no-place : (group : Bool) (n : ℕ) (hs : List several-Held) (js : List joints-Joint) (m : ℕ) → length js ≤ m
+    → get_elem? (places false group n hs js) m ≡ None
+no-place group n hs [] m past = refl
+no-place group n [] (j ∷ js) m past = refl
+no-place group n (h ∷ hs) (j ∷ js) nought past = absurd (omega only (past))
+no-place group n (h ∷ hs) (j ∷ js) (suc m) past = no-place group (n + 1) hs js m (omega only (past))
+
+the-same : (m : ℕ) → 0 + m ≡ m
+the-same m = omega
+
+pub planner-first : (c : Controller) (js : List joints-Joint) (w : timing-Timing) (g f : joints-Fault) → is-following c.mode ≡ false
+    → length c.held ≡ length js → Planned-each js (pace-of w c.cycle) (Err g) → f.error ≡ g.error
+    → ((m : ℕ) × (g.joint ≡ Some m) × (((m < length js) × (f.joint ≡ Some m)) ⊎ ((length js ≤ m) × (f.joint ≡ None))))
+      ⊎ ((g.joint ≡ None) × (f.joint ≡ None))
+    → CalculatesBefore c js w (Err f)
+planner-first c js w g f idle same planned error joint =
+    inr (inl (g, subst (λ xs. Planned-each xs (pace-of w c.cycle) (Err g)) (sym every) planned, error, named joint))
+  where
+    now : current c js w ≡ false
+    now = grind_qf only (idle)
+
+    every : asked (current c js w) (stays c js) c.held js ≡ js
+    every = ap (λ b. asked b (stays c js) c.held js) now ∙ all-asked (stays c js) c.held js same
+
+    there : (o : Option ℕ) → placed (places (current c js w) (stays c js) 0 c.held js) o ≡ placed (places false (stays c js) 0 c.held js) o
+    there o = ap (λ b. placed (places b (stays c js) 0 c.held js) o) now
+
+    named : ((m : ℕ) × (g.joint ≡ Some m) × (((m < length js) × (f.joint ≡ Some m)) ⊎ ((length js ≤ m) × (f.joint ≡ None))))
+        ⊎ ((g.joint ≡ None) × (f.joint ≡ None)) → f.joint ≡ placed (places (current c js w) (stays c js) 0 c.held js) g.joint
+    named (inl (m, is, inl (less, own))) =
+        own ∙ sym (there g.joint ∙ ap (placed (places false (stays c js) 0 c.held js)) is ∙ own-place (stays c js) 0 c.held js m same less ∙ ap (λ k. Some k) (the-same m))
+    named (inl (m, is, inr (past, none))) =
+        none ∙ sym (there g.joint ∙ ap (placed (places false (stays c js) 0 c.held js)) is ∙ no-place (stays c js) 0 c.held js m past)
+    named (inr (is, none)) = none ∙ sym (there g.joint ∙ ap (placed (places false (stays c js) 0 c.held js)) is)
+
+-- ---- What the contract of today refuses.
+
+pub only-invalid : (c : Controller) (js : List joints-Joint) (w : timing-Timing) (r : Result (List several-Held) joints-Fault) → ¬ (Timely w)
+    → Calculates c js w r → r ≡ Err unnamed
+only-invalid c js w (Ok hs) bad ((timely, _), _, _) = absurd (bad timely)
+only-invalid c js w (Err f) bad (inl (_, is)) = ap (λ g. Err g) is
+only-invalid c js w (Err f) bad (inr (inl (timely, _))) = absurd (bad timely)
+only-invalid c js w (Err f) bad (inr (inr (_, _, (timely, _), _, _, _))) = absurd (bad timely)
+
+-- `planned_first`: an error that names a joint, whatever the error is.
+pub planned-refused : (c : Controller) (js : List joints-Joint) (w : timing-Timing) (f : joints-Fault) (m : ℕ) → ¬ (Timely w) → f.joint ≡ Some m
+    → Calculates c js w (Err f) → ⊥
+planned-refused c js w f m bad named h = absurd (grind only (only-invalid c js w (Err f) bad h, named))
+
+-- The same for one call of `update` that does not follow, also with more joints than there is room for: whatever program meets the contract.
+pub only-unnamed : (old new : Controller) (js : List joints-Joint) (w : timing-Timing) (r : Result Output joints-Fault)
+    → (¬ (Timely w)) ⊎ (length old.held < length js) → follows old js w ≡ false → Updated old js w new r → (r ≡ Err unnamed) × (new ≡ old)
+only-unnamed old new js w r bad plans h = by bad (subst (λ b. UpdatedAs b old js w new r) plans h)
+  where
+    by : (¬ (Timely w)) ⊎ (length old.held < length js) → UpdatedAs false old js w new r → (r ≡ Err unnamed) × (new ≡ old)
+    by (inl bad) (inl (_, (made, _), _)) = absurd (bad made.1)
+    by (inr more) (inl (_, (made, _), _)) = absurd (omega only (more, made.0))
+    by _ (inr (f, inl (_, is), says, kept)) = (says ∙ ap (λ g. Err g) is, kept)
+    by (inl bad) (inr (f, inr (inl h), _, _)) = absurd (bad h.1)
+    by (inr more) (inr (f, inr (inl h), _, _)) = absurd (omega only (more, h.0))
+    by (inl bad) (inr (f, inr (inr h), _, _)) = absurd (bad h.2.1)
+    by (inr more) (inr (f, inr (inr h), _, _)) = absurd (omega only (more, h.2.0))

@@ -9,10 +9,10 @@ from Rattle.motion_ffi.crate.needs use
     joints-hand_over-loop-i-preserved-goal, joints-hand_over-returns-goal, joints-answer-hand_over-requires-goal, joints-choices-loop-entry-preserved-goal,
     joints-choices-returns-goal, joints-chosen-returns-goal, joints-read-loop-i-preserved-goal, joints-read-returns-goal, joints-motion_plan_joints-returns-goal
 from Rattle.motion_ffi.crate.proofs.Handing use drop-end, none-some, the-whole, written
-from Rattle.motion_ffi.specs.Joints use Answers, Asked-for, Asks, JointsCall, Places, Same, Written, flags, pack
+from Rattle.motion_ffi.specs.Joints use Answers, Asked-before, Asked-for, Asks, asked-joint, JointsCall, Places, Same, Written, flags, pack
 from Rattle.motion_ffi.types use joints-Entry
 from Rattle.outside_joints.specs.Lemmas.Lengths use planned-length
-from RattleGenerated.Prelude use Bool, Err, List, eqb, None, Ok, Option, Some, [], drop, length, take, ℕ, ◌<◌, ◌∷◌, ◌++◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, Err, List, eqb, None, Ok, Option, Some, [], drop, length, take, ℕ, ◌<◌, ◌∷◌, ◌++◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from Prim.Native.Nat use suc, zero as nought
 from native.List use get_elem?, set
 from std.List use append-nil, append_assoc
@@ -35,6 +35,16 @@ drop-at : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ So
 drop-at [] i x at = absurd (none-some x i [] refl at)
 drop-at (y ∷ ys) nought x at = ap (λ z. z ∷ ys) (some-injective _ _ at)
 drop-at (y ∷ ys) (suc i) x at = drop-at ys i x at
+
+-- If the entries before entry i ask for joints and it does too, so do all up to it.
+pub asked-next : (es : List joints-Entry) (i : ℕ) (e : joints-Entry) (j : joints-Joint) → get_elem? es i ≡ Some e → asked-joint e ≡ Some j
+    → Asked-before es i → Asked-before es (suc i)
+asked-next es i e j at is before m d less there =
+    let cases : (m < i) ⊎ (m ≡ i) = omega only (less) in
+    elim cases [
+      | inl earlier ↦ before m d earlier there
+      | inr same ↦ (j, ap asked-joint (some-injective _ _ (sym there ∙ ap (get_elem? es) same ∙ at)) ∙ is)
+    ]
 
 -- ---- The output
 
@@ -74,18 +84,18 @@ joints-read-loop-i-preserved k =
     let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
     let one = sym k.joint_of.ensures.value ∙ k.in-Some.is in
     let j = k.in-Some.field-0 in
-    subst (λ n. (n ≤ length es) × ((js : List joints-Joint) → Asks (drop n es) js → Asks es (k.borrow-push.new ++ js))) (sym next)
-      (inside, λ js h.
+    subst (λ n. (n ≤ length es) × Asked-before es n × ((js : List joints-Joint) → Asks (drop n es) js → Asks es (k.borrow-push.new ++ js))) (sym next)
+      (inside, asked-next es i k.element-entries.value j k.element-entries.is one k.loop-i.invariant.1, λ js h.
         subst (λ xs. Asks es xs)
           (sym (ap (λ out. out ++ js) k.push.ensures.value ∙ append_assoc k.loop-i.joints [ j ] js))
-          (k.loop-i.invariant.1 (j ∷ js)
+          (k.loop-i.invariant.2 (j ∷ js)
             (subst (λ xs. Asks xs (j ∷ js)) (sym (drop-at es i k.element-entries.value k.element-entries.is)) (one, h))))
 
 pub joints-read-returns {𝓁} : joints-read-returns-goal {𝓁}
 joints-read-returns k =
     let end : drop k.loop-i.i k.args.entries.now ≡ [] = drop-end _ k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
     subst (λ xs. Asks k.args.entries.now xs) (append-nil k.loop-i.joints)
-      (k.loop-i.invariant.1 [] (subst (λ es. Asks es []) (sym end) tt))
+      (k.loop-i.invariant.2 [] (subst (λ es. Asks es []) (sym end) tt))
 
 pub joints-motion_plan_joints-returns {𝓁} : joints-motion_plan_joints-returns-goal {𝓁}
 joints-motion_plan_joints-returns k =
