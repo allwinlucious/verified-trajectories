@@ -15,8 +15,7 @@ What is found, by text:
 
 What is not found: recursion through a function of another file, a loop inside any other library function (a
 `push` that has to move its vector, the allocator), and anything in `main.rt`, which has no contract. Two
-functions of one file with the same name (in two `impl` blocks) are read as one. The pattern package
-`determinism_and_steps` is left out because nothing of it is shipped.
+functions of one file with the same name (in two `impl` blocks) are read as one.
 """
 import re
 import sys
@@ -26,7 +25,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs" / "determinism-and-running-time.md"
 HEADING = "## Every loop and recursion"
-LEFT_OUT = {"determinism_and_steps"}
 KINDS = ("loop", "recursion", "library")
 LOOP = re.compile(r"(?<![\w.'])(?:while\b|loop\s*\{|for\s+[^;{]*?\sin\s)")
 LIBRARY = re.compile(r"\.(extend_from_slice|copy_from_slice|to_vec|resize|fill)\(")
@@ -98,7 +96,7 @@ def found(root=ROOT):
     rows = Counter()
     for path in sorted((root / "rattle").glob("*/src/**/*.rt")):
         crate = path.relative_to(root / "rattle").parts[0]
-        if path.name == "main.rt" or crate in LEFT_OUT:
+        if path.name == "main.rt":
             continue
         file = str(path.relative_to(root / "rattle" / crate))
         bodies = {}
@@ -119,7 +117,7 @@ def ranges(root=ROOT):
     out = {}
     for path in sorted((root / "rattle").glob("*/src/**/*.rt")):
         crate = path.relative_to(root / "rattle").parts[0]
-        if path.name == "main.rt" or crate in LEFT_OUT:
+        if path.name == "main.rt":
             continue
         text = path.read_text()
         constants = dict(CONSTANT.findall(text))

@@ -127,7 +127,7 @@ needs up to 65 rounds.
 
 ## The interface for several moving joints
 
-The search needs one function that decides how joints are blocked. `rattle/any_joints` has it for lists of all kinds, on top of the same function for one kind in
+The search needs one function that decides how joints are blocked. `step` of `rattle/durations` has it for lists of all kinds, on top of the same function for one kind in
 `rattle/moving_axes_general` (`solve`, and `sided` for limits that differ) and `rattle/fixed_duration_state`:
 
     step(joints, t)  in:   valid joints, and a binary64 number t in [0, 7000]

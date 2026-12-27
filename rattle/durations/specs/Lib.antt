@@ -1,9 +1,13 @@
 -- What rattle/durations promises. spec/duration-settings.md says the same in words.
+pub mod Step
+pub mod Grid
+pub mod Late
 from Prim.Native.Nat use ◌*◌ as ◌⊗◌, ◌-◌ as ◌∸◌
 from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, length, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ◌^◌
 from Rattle.durations.types use plan-Error, InvalidInput, TrajectoryDuration
 from Rattle.position_jerk_general.specs.Contract use Finite, real
-pub from Rattle.any_joints.specs use After, Answered, Can, Drives, Each, Each1, F, Inputs, JointV, last, Lasts, MotionV, remaining, room, Starts, Valid, value, Zip1
+pub from Rattle.durations.specs.Step use After, Answered, Can, Drives, Each, Each1, F, Inputs, JointV, last, Lasts, MotionV, One, remaining, room, Starts, Stepped, Valid, value, ways, Zip1
+pub from Rattle.durations.specs.Grid use Allowed, At, Cycle, exact, lasting, Least, Paced, Up
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
@@ -13,14 +17,6 @@ from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌≤◌ as ◌≼◌
 -- rattle/fixed_duration_general for position control with a jerk limit, its clauses `right` and `last`, and rattle/fixed_duration_state for the others,
 -- where `Lasts` says nothing. `Answered qs t`: that solver has an answer for every joint at t, so the duration can be asked again. `Can T q`: some motion of
 -- the real duration T, within the limits, ends exactly on target; where the limits differ by direction, of T rounded up to binary64.
-
--- A minimum duration: a finite number that is not negative.
-abbrev pub Least : ℕ → Type 0
-Least m = Finite m × (𝟘 ≼ value m)
-
--- A cycle time in [1e-6, 1e3]; the lower end is the binary64 number 1e-6.
-abbrev pub Cycle : ℕ → Type 0
-Cycle c = Finite c × (4722366482869645 // (2 ^ 72) ≼ value c) × (value c ≼ 1000 // 1)
 
 -- Every common duration from m on is larger than every binary64 number whose word is before t.
 abbrev pub Shortest : List JointV → ℕ → ℕ → Type 1
@@ -36,14 +32,6 @@ Minimum qs m (Ok (k, t, ps, n)) =
 Minimum qs m (Err InvalidInput) = Lift (¬ (Inputs qs × Least m))
 Minimum qs m (Err TrajectoryDuration) = Inputs qs × Least m × Shortest qs m (last + 1)
 
--- k cycles of the length c, exactly.
-abbrev pub lasting : ℕ → ℕ → ℚ
-lasting k c = (k // 1) * value c
-
--- t is the least binary64 number that is at least x.
-abbrev pub Up : ℚ → ℕ → Type 0
-Up x t = (t ≤ last) × (x ≼ value t) × ((t ≡ 0) ⊎ (x ≼ value (t ∸ 1) → ⊥))
-
 -- No number of cycles n < k that lasts at least m is a common duration.
 abbrev pub Fewest : List JointV → ℕ → ℕ → ℕ → Type 1
 Fewest qs m c k = (n : ℕ) → n < k → value m ≼ lasting n c → Each1 (Can (real (lasting n c))) qs → ⊥
@@ -56,30 +44,11 @@ Cycles qs m c (Err InvalidInput) = Lift (¬ (Inputs qs × Least m × Cycle c))
 Cycles qs m c (Err TrajectoryDuration) =
     Inputs qs × Least m × Cycle c × ((k : ℕ) → lasting k c ≼ 7000 // 1 → Fewest qs m c (k + 1))
 
--- ---- Inside the program: the durations that a setting allows, numbered. With no cycle every binary64 number is
--- allowed, and its number is its word.
-
-abbrev pub Paced : Option ℕ → Type 0
-Paced None = ⊤
-Paced (Some c) = Cycle c
-
--- The duration of a number, exactly.
-abbrev pub exact : Option ℕ → ℕ → ℚ
-exact None k = value k
-exact (Some c) k = lasting k c
+-- ---- Inside the program
 
 abbrev pub Small : Option ℕ → ℕ → Type 0
 Small None k = ⊤
 Small (Some c) k = k ≤ 8589934592
-
-abbrev pub Allowed : Option ℕ → ℕ → Type 0
-Allowed None k = k ≤ last
-Allowed (Some c) k = lasting k c ≼ 7000 // 1
-
--- And as a binary64 number.
-abbrev pub At : Option ℕ → ℕ → ℕ → Type 0
-At None k t = (t ≡ k) × (t ≤ last)
-At (Some c) k t = Up (lasting k c) t
 
 abbrev pub Lasting : ℚ → Type 0
 Lasting x = (𝟘 ≼ x) × (x ≼ 7000 // 1)
