@@ -126,7 +126,9 @@ fn counts_settled(u: Pair, a: f64, q: Pair, speed: Pair, given: f64, jerk: f64) 
 
 /// The request as sums of two doubles that lose nothing, or why it is not for this check.
 #[inline(always)]
-pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Result<Sums, u32> {
+pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Result<Sums, u32>
+    ensures asked { (s : _) → result ≡ Ok s → specs.Accepted start.now target.now limits.now once s }
+{
     let jerk = limits.j_max;
     if !(range(limits.a_max) & range(limits.v_max) & range(jerk) & (limits.v_min == 0.0) & (limits.a_min == 0.0)) {
         return Err(why::INPUT);
@@ -388,7 +390,13 @@ fn ramp_exact(s: &Sums, v: &View, speed: f64, way: f64) -> bool {
 
 /// The direction, and the levels between which the least time lies.
 #[inline(always)]
-pub fn stretch(s: &Sums, group: bool) -> (View, Stretch) {
+pub fn stretch<level l>(s: &Sums, group: bool) -> (View, Stretch)
+    where l >= 1, logic l
+    ensures located {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → result.1.why ≡ 0
+        → specs.Sees q result.0 × specs.Located q result.0 result.1
+    }
+{
     let up = view(s, false);
     let v = if s.a0 < s.af { view(s, true) } else { up };
     if ((s.a0 != 0.0) | (s.af != 0.0) | (s.d2.high == 0.0)) && ramp(s, &v, group) {
@@ -537,7 +545,13 @@ fn over_twice(x: Pair, y: Pair) -> Pair {
 /// The time of the fastest motion with the first and the last ramp in full, so longer by b - f. None if the root is
 /// not proved to be it.
 #[inline(always)]
-pub fn least(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<Pair> {
+pub fn least<level l>(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<Pair>
+    where l >= 1, logic l
+    ensures least {
+        (t : _) → result ≡ Some t → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now
+        → specs.Located q v.now at.now → at.now.ends ≡ 0 → specs.Timed q v.now t
+    }
+{
     let x = root.x;
     if !((x == 0.0) | ((x.abs() >= 1e-40) & (x.abs() < 1e40))) {
         return None;
@@ -562,7 +576,13 @@ pub fn least(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<Pair> {
 
 /// The time of the motion that already ends at the target, in the same measure.
 #[inline(always)]
-pub fn ends(s: &Sums, v: &View, at: &Stretch) -> Option<Pair> {
+pub fn ends<level l>(s: &Sums, v: &View, at: &Stretch) -> Option<Pair>
+    where l >= 1, logic l
+    ensures first {
+        (t : _) → result ≡ Some t → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now
+        → specs.Located q v.now at.now → at.now.ends ≢ 0 → specs.Opened q v.now t
+    }
+{
     if at.ends == 2 {
         return Some(two_sum(2.0 * v.b, -2.0 * v.f));
     }
@@ -617,17 +637,23 @@ fn keeps(s: &Sums, v: &View, m: f64, q: &Row) -> bool {
 /// Which of the four clauses the motion of these words breaks: it lasts the time `time`, its two halves join at one
 /// speed, it lands on the target, and it keeps the limits.
 #[inline(always)]
-pub fn faults(s: &Sums, v: &View, time: Pair, q: &Row, next: bool) -> u32 {
+pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) -> u32
+    where l >= 1, logic l
+    ensures right {
+        result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time
+        → specs.Follows o q v.now time next row.now
+    }
+{
     let whole = time.high - (v.b - v.f);
-    let m = q.p.mul_add(q.p + q.h, v.l);
-    let n = q.z.mul_add(q.z + q.k, v.r);
-    let may = allowed(s, v.down, m, q.p, q.z);
-    let x = (m + v.l).mul_add(q.p + q.p + q.h, (n + v.r).mul_add(q.z + q.z + q.k, (m + n) * q.c));
+    let m = row.p.mul_add(row.p + row.h, v.l);
+    let n = row.z.mul_add(row.z + row.k, v.r);
+    let may = allowed(s, v.down, m, row.p, row.z);
+    let x = (m + v.l).mul_add(row.p + row.p + row.h, (n + v.r).mul_add(row.z + row.z + row.k, (m + n) * row.c));
     broken(
-        lasts(time, whole, q) & (whole < 6999.99 * s.jerk),
+        lasts(time, whole, row) & (whole < 6999.99 * s.jerk),
         (m - n).abs() <= may,
         (x - v.x2).abs() + 8.881784197001252e-16 * s.size <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
-        keeps(s, v, m, q),
+        keeps(s, v, m, row),
     )
 }
 
@@ -638,7 +664,10 @@ pub fn turned(back: bool, q: &Row) -> Row {
 }
 
 /// Whether this is the fastest motion. `root` is a hint: any other only makes the answer no.
-pub fn check(start: &State, target: &State, limits: &Limits, down: bool, root: &Root, q: &Row) -> bool {
+pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool, root: &Root, q: &Row) -> bool
+    where l >= 1, logic l
+    ensures right { result ≡ true → specs.Answers start.now target.now limits.now down q.now }
+{
     let Ok(s) = accept(start, target, limits, false) else {
         return false;
     };
