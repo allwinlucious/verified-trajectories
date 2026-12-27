@@ -404,14 +404,16 @@ counts as before. And a computed miss counts if it is larger than its own error.
 **The reading** in which `r ≥ l` is free to choose at `r = l`, but for one case. A single rising line from `a0` to `af`
 with `a0 ≤ af < 0` has no level there; it has one when read backwards.
 
-**The first root is the least time.** `F` reaches `2W` at most once before the crest. After a miss in the second zone, or in
-the first where `s ≤ 0`, it does so at most once too. So the least time is that of a level `b` with `F(b) = 2W`
+**The first root is the least time.** Up to the crest `F` is `2W` at one duration at most, and so it is after a
+miss in the second zone, or in the first where `s ≤ 0`. (One duration is one level, but for `r = l`: there the levels from
+`−A` to 0 are all the same motion.) So the least time is that of a level `b` with `F(b) = 2W`
 
 - if a level of the first zone at or after `b` is beyond `2W`, or `b` is in the first zone with `s ≥ 0`, the crest itself
   included (at `r = l` such a `b` is the first motion);
 - or if the levels up to one with `s ≤ 0`, or in the second zone, miss `2W`, and `b` comes after it.
 
-`F` need not reach `2W` at all: its levels end at `v_max`, and then the cruise after the last one makes up the rest.
+`F` need not reach `2W` at all, for its levels end at `v_max`. If the last one, with the peak speed `v_max`, is short of `2W`, a
+cruise after it makes up the rest. If it is beyond `2W`, a cruise does not help, since it only adds distance.
 
 **Near the root.** The miss is a polynomial times a positive factor, one of four. Which one depends on the row:
 [the least time](#the-least-time) has those without a hold, with a held peak and with both holds, each for the levels
