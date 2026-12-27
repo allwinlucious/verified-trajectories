@@ -1,18 +1,21 @@
 -- Where the acceleration limits differ by direction, the contracts of `plan` and of the stop refuse the answers of src/sides.rt.
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, false, max, true, ℕ, ◌+◌, ◌-◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Result, cond, eqb, false, max, true, ℕ, ◌+◌, ◌-◌, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Prim.Native.Nat use ◌^◌
-from Rattle.motion.specs use value, concluded, exact, initial, length-of, Jerks, over, passed, phase, sign, sign-bit, step, Finite, Limit, Planned as Direct, Size
-from Rattle.motion.specs.Lemmas.Facts use leb_no
-from Rattle.motion.specs.Raise use Planned, Planned-even
-from Rattle.motion.specs.Sides use Among, Directed, a-room, a-sides, larger, more, Sided, Sided-at, VelocitySided, a-low, even, low, lower, matches, rates, sided, sided-at, upper
-from Rattle.motion.specs.Stop use Stops, Stops-even, Stops-sided, halt
-from Rattle.motion.types use input-Input, input-Limits, input-State, input-Error, InvalidInput, Velocity, sample-Trajectory
+from Rattle.motion.specs use value, concluded, exact, infinity, initial, length-of, Jerks, over, passed, phase, sign, sign-bit, step, Finite, Limit, Planned as Direct, Size
+from Rattle.motion.specs.Lemmas.Facts use leb_no, which
+from Rattle.motion.specs.Lemmas.Raise use hairs-any, still-limited
+from Rattle.motion.specs.Replan use Replanned
+from Rattle.motion.specs.Raise use Jerk-exact, Planned, Planned-even, Safe, Safe-even
+from Rattle.motion.specs.Sides use Within-sides, Among, Directed, a-room, a-sides, larger, more, Sided, Sided-at, VelocitySided, a-low, even, low, lower, matches, rates, sided, sided-at, upper
+from Rattle.motion.specs.Stop use Halts, Halts-even, Halts-sided, Stops, Stops-even, Stops-sided, halt
+from Rattle.motion.types use input-Input, input-Limits, input-State, input-Error, InvalidInput, Velocity, replan-Held, sample-Trajectory
 from Rattle.velocity_state.specs use InputsIn, KeptIn, Profile
 from RattleFloats.Proofs.Fractions use //_le_iff
 from RattleFloats.Proofs.Real use rat_reflects
 from RattleFloats.Solve.Real use atom, follows, lin
 use RattleFloats.Solve.Rat as QR
+from RattleFloats.Ieee use Float
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat, 𝟘, 𝟙, ◌≤◌
@@ -155,9 +158,9 @@ at-first tr t early ramp =
 abbrev minus-two : ℕ
 minus-two = 13835058055282163712
 
-pub kept-rest-refused : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Velocity → Sidelong i.limits → tr.a0 ≡ minus-two
+kept-rest : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Velocity → Sidelong i.limits → tr.a0 ≡ minus-two
     → Q0 ≺ (phase tr 0).0 → (phase tr 0).1 ≡ false → Size (exact tr Q0).0 (a-room i) × (Directed i tr → ⊥)
-kept-rest-refused i tr control l start long ramp =
+kept-rest i tr control l start long ramp =
     let apart = uneven i control l in
     let early : value tr.j ⊠ Q0 ≺ (phase tr 0).0 = λ back. long (QR.lin back (reify QR.atom) unfold QR.follows in tt) in
     let there : (exact tr Q0).0 ≡ value minus-two =
@@ -174,14 +177,59 @@ kept-rest-refused i tr control l start long ramp =
 
 -- The jerk limit had a room of 10⁻¹² of it wherever the contract named one, also where nothing was raised. The rate 1 + 2⁻⁴¹ under the limit 1 is within that
 -- room, and the limit itself, which holds there now, refuses it: of a motion whose acceleration goes up for more than a second.
-pub hasty-refused : (tr : sample-Trajectory) → value tr.j ≡ 1 // 1 ⊞ 1 // (2 ^ 41) → value tr.j ≺ (phase tr 0).0 → value tr.j ≺ length-of tr
-    → (phase tr 0).1 ≡ false → (phase tr 0).3 ≡ 1 → (value tr.j ≼ over 1 (10 ^ 12) (1 // 1)) × (Jerks tr (1 // 1) → ⊥)
-hasty-refused tr rate long lasts ramp up =
+hasty : (tr : sample-Trajectory) → value tr.j ≡ 1 // 1 ⊞ 1 // (2 ^ 41) → value tr.j ≺ (phase tr 0).0 → value tr.j ≺ length-of tr
+    → (phase tr 0).1 ≡ false → (phase tr 0).3 ≡ 1 → (value tr.j ≼ over 1 (10 ^ 12) (1 // 1)) × ((J : ℚ) → Jerks tr J → value tr.j ≼ J)
+hasty tr rate long lasts ramp up =
     (subst (λ x. x ≼ over 1 (10 ^ 12) (1 // 1)) (sym rate) (unfold computes in tt),
-     λ keeps.
+     λ J keeps.
        let at-one : value tr.j ⊠ (1 // 1) ≡ value tr.j = QR.ring (reify QR.atom) (unfold QR.alike in tt) in
        let soon : value tr.j ⊠ Q0 ≺ (phase tr 0).0 = λ back. long (QR.lin (back QR.& rate) (reify QR.atom) unfold QR.follows in tt) in
        let change = (keeps Q0 (1 // 1) (unfold computes in tt) (unfold computes in tt) (subst (λ x. x ≺ length-of tr) (sym at-one) lasts)).1 in
        let first' = at-first tr Q0 soon ramp ∙ ap (λ k. value tr.a0 ⊞ sign k ⊠ (value tr.j ⊠ Q0)) up in
        let later = at-first tr (1 // 1) (subst (λ x. x ≺ (phase tr 0).0) (sym at-one) long) ramp ∙ ap (λ k. value tr.a0 ⊞ sign k ⊠ (value tr.j ⊠ (1 // 1))) up in
-       QR.lin (change QR.& first' QR.& later QR.& rate) (reify QR.atom) unfold QR.follows in tt)
+       QR.lin (change QR.& first' QR.& later) (reify QR.atom) unfold QR.follows in tt)
+
+-- So `replan` does not keep such a rest of a motion that has the promises of `plan`.
+pub kept-rest-refused : (held : replan-Held) (k : ℕ) (δ : Float) (now : input-Input) → now.control ≡ Velocity → Sidelong now.limits → held.trajectory.a0 ≡ minus-two
+    → Q0 ≺ (phase held.trajectory 0).0 → (phase held.trajectory 0).1 ≡ false → Safe held.input (Ok held.trajectory) → Replanned held k δ now (Ok None) → ⊥
+kept-rest-refused held k δ now control l start long ramp safe kept = (kept-rest now held.trajectory control l start long ramp).1 (kept.3 safe).1
+
+-- A motion with the rate 1 + 2⁻⁴¹ that goes on for more than a second, under a jerk limit of 1.
+abbrev pub Hasty : input-Limits → sample-Trajectory → Type 0
+Hasty l tr =
+    (value (to_bits l.j_max) ≡ 1 // 1) × (eqb (to_bits l.j_max) infinity ≡ false)
+    × (value tr.j ≡ 1 // 1 ⊞ 1 // (2 ^ 41)) × (value tr.j ≺ (phase tr 0).0) × (value tr.j ≺ length-of tr) × ((phase tr 0).1 ≡ false) × ((phase tr 0).3 ≡ 1)
+
+-- No limit J that is below 1 + 2⁻⁴¹ holds for it. A raise takes the limit 1 to 1 + 2.3·10⁻¹³ at most.
+too-fast : (l : input-Limits) (tr : sample-Trajectory) (J : ℚ) → Hasty l tr → J ≼ over 23 (10 ^ 14) (value (to_bits l.j_max)) → Jerks tr J → ⊥
+too-fast l tr J (one', _, rate, long, lasts, ramp, up) small keeps =
+    let least = (hasty tr rate long lasts ramp up).1 J keeps in
+    let never : (1 // 1 ⊞ 1 // (2 ^ 41) ≼ over 23 (10 ^ 14) (1 // 1)) → ⊥ = λ h. unfold computes in h in
+    never (subst₂ (λ x y. x ≼ over 23 (10 ^ 14) y) rate one' (QR.lin (least QR.& small) (reify QR.atom) unfold QR.follows in tt))
+
+unraised : (l : input-Limits) (tr : sample-Trajectory) → Hasty l tr → Jerks tr (value (to_bits l.j_max)) → ⊥
+unraised l tr h = too-fast l tr _ h (QR.lin h.0 (reify QR.atom) unfold QR.follows in tt)
+
+-- `plan` promises that it is none of its motions, whether it raised a limit or not,
+pub hasty-refused : (i : input-Input) (tr : sample-Trajectory) → Hasty i.limits tr → Safe i (Ok tr) → ⊥
+hasty-refused i tr h safe = elim (which (sided i)) [
+    | inl apart ↦ unraised i.limits tr h (subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) apart safe.1).2
+    | inr same ↦ elim (subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) same safe.1).0 [
+        | inl given ↦ unraised i.limits tr h (given.1 h.1)
+        | inr (k, _, small, _, _, exact') ↦
+          let r = hairs-any k i.limits.j_max small (QR.lin h.0 (reify QR.atom) unfold QR.follows in tt) in
+          too-fast i.limits tr _ h r.1 (exact' (still-limited k i.limits.j_max ∙ h.1))
+      ]
+  ]
+
+-- and so does the stop, under equal limits as well.
+pub hasty-stop-refused : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Hasty l tr → Halts s l (Ok tr) → ⊥
+hasty-stop-refused s l tr h safe = elim (which (even l)) [
+    | inl same ↦ unraised l tr h ((subst (λ b. cond b (Halts-even s l tr) (Halts-sided s l tr)) same safe).0.3 h.1)
+    | inr apart ↦ unraised l tr h (subst (λ b. cond b (Halts-even s l tr) (Halts-sided s l tr)) apart safe).3
+  ]
+
+-- Nor does `replan` lose the limit without room of a motion that it keeps.
+pub hasty-rest-refused : (held : replan-Held) (k : ℕ) (δ : Float) (now : input-Input) → Hasty now.limits held.trajectory → Safe held.input (Ok held.trajectory)
+    → Jerk-exact held.input held.trajectory → Replanned held k δ now (Ok None) → ⊥
+hasty-rest-refused held k δ now h safe exact' kept = unraised now.limits held.trajectory h ((kept.3 safe).2 exact' h.1)

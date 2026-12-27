@@ -1,0 +1,132 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Exact ⦃this_target : ThisTarget⦄ where
+
+-- The jerk limit without room, through the ways back.
+from Prim.Native.Nat use suc
+from Rattle.group_motion.specs use woven
+from Rattle.group_motion.types use group-Pace
+use Rattle.joint_modes.specs as J
+from Rattle.joint_modes.specs.Lemmas.Exact use dealt-exact, motions-exact
+from Rattle.joint_modes.specs.Lemmas.Speed use small-all, Stored-all, stored-all
+from Rattle.joint_modes.types use joints-Joint, motion-Motion as Main, Own, Shared
+from Rattle.motion.types use input-State
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.crate.proofs.Lists use off-kept, on-kept, onward-length, readies-length
+from Rattle.outside_joints.crate.needs use
+    joints-gone-returns-clause-exact-goal, joints-recovered-returns-clause-exact-goal, joints-plan_joints_at-returns-clause-exact-goal
+from Rattle.outside_joints.specs use Exact-of, from-state, joined, led-by, mains, Onward, other-leads, Readied, Readies, Resumed, Started, Starts, unled
+from Rattle.outside_joints.types use line-Drawn
+from RattleGenerated.Prelude use Lift, List, None, Ok, Option, Some, [], length, ℕ, ◌∷◌, ◌≡◌, ◌⊎◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+mains-unled : (ms : List Main) → mains (unled ms) ≡ ms
+mains-unled [] = refl
+mains-unled (m ∷ ms) = ap (λ xs. m ∷ xs) (mains-unled ms)
+
+mains-joined : (ms : List Main) (ls : List parts-Lead) → length ms ≡ length ls → mains (joined ms ls) ≡ ms
+mains-joined [] ls h = refl
+mains-joined (m ∷ ms) [] h = absurd omega
+mains-joined (m ∷ ms) (l ∷ ls) h = ap (λ xs. m ∷ xs) (mains-joined ms ls omega)
+
+itself : (js : List joints-Joint) → Resumed js js
+itself [] = tt
+itself (j ∷ js) = (inl refl, itself js)
+
+resumed : (o : Option line-Drawn) (js rs : List joints-Joint) (ls : List parts-Lead) → Starts o js rs ls → Resumed js rs
+resumed o [] [] [] h = tt
+resumed o [] [] (l ∷ ls) h = absurd h.lower
+resumed o [] (r ∷ rs) ls h = absurd h.lower
+resumed o (j ∷ js) [] ls h = absurd h.lower
+resumed o (j ∷ js) (r ∷ rs) [] h = absurd h.lower
+resumed o (j ∷ js) (r ∷ rs) (l ∷ ls) h = (one o h.0, resumed o js rs ls h.1)
+  where
+    Again : Type 0
+    Again = (r ≡ j) ⊎ ((s : input-State) × (r ≡ from-state j s))
+    off : Readied j (Ok (r, l)) → Again
+    off (inl h) = inl h.lower.1
+    off (inr (_, (s, _, h))) = inr (s, h.lower.1)
+    one : (o : Option line-Drawn) → Started o j (Ok (r, l)) → Again
+    one None h = off h
+    one (Some d) (inl h) = let on = h.lower.1 in inr (on.0, on.2)
+    one (Some d) (inr h) = off h.1
+
+-- The jerk limit does not depend on the state.
+moved : (j : joints-Joint) (s : input-State) (m : Main) → J.Exact-one (from-state j s).input m → J.Exact-one j.input m
+moved j s (Own tr) h = h
+moved j s (Shared m) h = h
+
+back : (js rs : List joints-Joint) (ms : List Main) → Resumed js rs → J.All-exact rs ms → J.All-exact js ms
+back [] [] ms h k = k
+back [] (r ∷ rs) ms h k = absurd h
+back (j ∷ js) [] ms h k = absurd h
+back (j ∷ js) (r ∷ rs) [] h k = absurd k
+back (j ∷ js) (r ∷ rs) (m ∷ ms) h k =
+    (elim h.0 [
+       | inl is ↦ subst (λ x. J.Exact-one x.input m) is k.0
+       | inr (s, is) ↦ moved j s m (subst (λ x. J.Exact-one x.input m) is k.0)
+     ], back js rs ms h.1 k.1)
+
+-- A group that waits for a way back is planned without a raise.
+onward-exact : (js : List joints-Joint) (ls : List parts-Lead) (pace : group-Pace) (p : ℕ × List Main) → Stored-all js → Onward js ls pace (Ok p) → J.Exact js pace p.1
+onward-exact js ls pace p fits (inl h) = motions-exact js pace _ fits h.1
+onward-exact js ls pace p fits (inr (_, (own, alone, inl (gs, _, (qs, k, t, ps, said, _, writes, on, _), is)))) =
+    inl (subst (J.All-exact js) (sym is.lower)
+      (dealt-exact js own gs alone (off-kept (J.crowd js) qs (led-by js ls) ps gs (small-all js fits) said.lower.0 on writes.lower)))
+onward-exact js ls pace p fits (inr (_, (own, alone, inr (r, l, g, gs, ref, _, met, is)))) =
+    let ms = J.crowd js in
+    inl (subst (J.All-exact js) (sym is.lower)
+      (dealt-exact js own (woven r.c r.own g ms gs) alone (on-kept ms r l (other-leads ms (led-by js ls)) pace p.0 g gs (small-all js fits) ref met).1))
+
+gone-exact : (js rs : List joints-Joint) (ls : List parts-Lead) (pace : group-Pace) (p : ℕ × List Main) → Stored-all rs → Readies js rs ls → Onward rs ls pace (Ok p)
+    → Exact-of js pace (joined p.1 ls)
+gone-exact js rs ls pace p fits ready on =
+    let sizes = readies-length js rs ls ready in
+    let is = mains-joined p.1 ls (onward-length rs ls pace p on ∙ sizes.0 ∙ sym sizes.1) in
+    let same = resumed ready.0 js rs ls ready.2 in
+    elim (onward-exact rs ls pace p fits on) [
+      | inl all ↦ inl (subst (J.All-exact js) (sym is) (back js rs p.1 same all))
+      | inr raised ↦ inr (rs, record { lower = same }, subst (J.By-raise rs pace) (sym is) raised)
+    ]
+
+pub joints-gone-returns-clause-exact {𝓁} : joints-gone-returns-clause-exact-goal {𝓁}
+joints-gone-returns-clause-exact k =
+    let js = k.args.joints.now in
+    let ls = k.in-Ok.field-0.1 in
+    let rs-is : k.deref.result.now ≡ k.in-Ok.field-0.0 = grind (k.deref.ensures.value) in
+    let ls-is : k.deref-4.result.now ≡ ls = grind (k.deref-4.ensures.value) in
+    let ms-is : k.deref-3.result.now ≡ k.in-Ok-onward.field-0.1 = grind (k.deref-3.ensures.value) in
+    let fits = stored-all k.deref.result.now (λ i j at.
+        ((k.deref.range-items-input-target-a i j at).0, (k.deref.range-items-input-target-v i j at).0,
+         (k.deref.range-items-input-current-v i j at).0, (k.deref.range-items-input-current-a i j at).0)) in
+    let on : Onward k.in-Ok.field-0.0 ls k.args.pace (Ok k.in-Ok-onward.field-0) =
+        subst₂ (λ x y. Onward x y k.args.pace (Ok k.in-Ok-onward.field-0)) rs-is (grind (k.deref-2.ensures.value)) (rw k.in-Ok-onward.is at k.onward.ensures.value) in
+    subst (Exact-of js k.args.pace) (sym (k.joined.ensures.value ∙ subst₂ (λ x y. joined k.deref-3.result.now k.deref-4.result.now ≡ joined x y) ms-is ls-is refl))
+      (gone-exact js k.in-Ok.field-0.0 ls k.args.pace k.in-Ok-onward.field-0 (subst Stored-all rs-is fits) (rw k.in-Ok.is at k.all_ready.ensures.value) on)
+
+pub joints-recovered-returns-clause-exact {𝓁} : joints-recovered-returns-clause-exact-goal {𝓁}
+joints-recovered-returns-clause-exact k =
+    let keep : Exact-of k.args.joints.now k.args.pace k.in-Ok.field-0.motions = rw k.in-Ok.is at k.gone.ensures.exact in
+    elim k.match-first_leaves.branch [ | inl w ↦ rw w.value-is keep | inr w ↦ rw w.value-is (record { lower = tt }) ]
+
+pub joints-plan_joints_at-returns-clause-exact {𝓁} : joints-plan_joints_at-returns-clause-exact-goal {𝓁}
+joints-plan_joints_at-returns-clause-exact k =
+    let js = k.args.joints.now in
+    let fits = stored-all js (λ i j at.
+        ((k.ranges.joints-items-input-target-a i j at).0, (k.ranges.joints-items-input-target-v i j at).0,
+         (k.ranges.joints-items-input-current-v i j at).0, (k.ranges.joints-items-input-current-a i j at).0)) in
+    elim k.match-plan_joints_at.branch [
+      | inl w ↦
+        let ms = w.in-Ok.field-0.motions in
+        let same : w.deref.result.now ≡ ms = grind (w.deref.ensures.value) in
+        let planned : J.Planned js k.args.pace (Ok w.in-Ok.field-0) = rw w.in-Ok.is at k.plan_joints_at.ensures.planned in
+        rw w.value-is (subst (Exact-of js k.args.pace) (sym (w.unled.ensures.value ∙ ap unled same))
+          (elim (motions-exact js k.args.pace w.in-Ok.field-0 fits planned.0) [
+            | inl all ↦ inl (subst (J.All-exact js) (sym (mains-unled ms)) all)
+            | inr raised ↦ inr (js, record { lower = itself js }, subst (J.By-raise js k.args.pace) (sym (mains-unled ms)) raised)
+          ]))
+      | inr w ↦ elim w.if-some_strays.branch [
+          | inl b ↦ rw (w.value-is, b.value-is) b.recovered.ensures.exact
+          | inr b ↦ rw (w.value-is, b.value-is) (record { lower = tt })
+        ]
+    ]

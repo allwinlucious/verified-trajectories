@@ -393,7 +393,8 @@ typedef struct {
  * its limits, and the others are raised all the same. A limit of 0 stays 0, and the other limits of its joint are raised. Speed and
  * acceleration then pass the limits by at most a relative 1e-12 in all, or 2e-12 for a joint with MOTION_LINE, for one that starts more than
  * about 2.3e-13 past a limit, and for one that goes on as it is because a limit is 0 or, in MOTION_VELOCITY, a_max and j_max are INFINITY.
- * The acceleration of a joint of a moving group changes no faster than j_max allows, within a relative 1e-12, which is proved.
+ * Between the start and the end of the motion of a moving group, both left out, the acceleration of a joint changes no faster than j_max
+ * allows, or than j_max allows within a relative 1e-12 if the limits were raised. That is proved.
  *
  * `joint` may be null. Otherwise every call writes to it: after an error the place in `joints`, from 0 on, of a joint
  * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the number of joints or of places in `out`, a setting, or a group

@@ -381,18 +381,20 @@ Nothing limits the position: the library knows no position limits, and a motion 
 **At which times this is proved.** At every rational time, so at every binary64 number and after every whole number of cycles. For
 the calls of the library "at every instant" means in the proofs:
 
-| Call | acceleration, and speed in position control | change of the acceleration, with a jerk limit |
-|---|---|---|
-| `plan`, `replan`, `stop`, `plan_axes`, and a joint of `plan_joints` with a motion of its own | every rational time from the start on, and every sample | between any two rational times from the start on and before the end |
-| the same calls on a way back (chapter 4) | every rational time before its end | no clause for the change; the jerk that `jerk` gives is `±j_max`, for a joint that follows on a line its share of that of the line, or 0 |
-| a joint of `plan_joints` in a group in motion (chapter 5) | every rational time after the start | between any two rational times after the start and before the end |
-| the controllers (chapter 6) and `protective_stop` (chapter 7) | every commanded state, and the motion that is followed as above | the motion that is followed, as above |
+| Call | acceleration | speed in position control | change of the acceleration, with a jerk limit |
+|---|---|---|---|
+| `plan`, `replan`, `stop`, `plan_axes`, and a joint of `plan_joints` with a motion of its own | every rational time from the start on, and every sample | the same times until the end, and after it if `af = 0` | between any two rational times from the start on and before the end |
+| the same calls on a way back (chapter 4) | every rational time before its end | the same times | no clause for the change; the jerk that `jerk` gives is `±j_max`, for a joint that follows on a line its share of that of the line, or 0 |
+| a joint of `plan_joints` in a group in motion (chapter 5) | every rational time after the start, and every sample after it | the same times until the end, and after it if `af = 0` | between any two rational times after the start and before the end |
+| the controllers (chapter 6) and `protective_stop` (chapter 7) | every commanded state, and the motion that is followed as above | the same, until the motion ends, and after it if `af = 0` | the motion that is followed, as above |
 
-A sample is the exact state at a rational time, rounded toward zero, so it is within the bounds that hold at that time.
+A sample is the exact state at a rational time, rounded toward zero, so it is within the bounds that hold at that time. That a
+speed limit also holds after the end of a joint with `af ≠ 0`, while others still move, is a promise of its own in chapter 5.
 
 For the times between the rational ones the bounds are argued, not proved. Within a phase the acceleration is a straight line and the
-speed a parabola, also for a joint in a group. So a bound that is passed at some time is passed at rational times right after it as
-well, and there it holds. That a clause says so for every real time is
+speed a parabola, also for a joint in a group. So a bound that is passed at some time in a range of the table is passed at rational
+times right after it as well, which are still in that range, and there it holds. The start and the end that the table leaves out are
+left out here too. That a clause says so for every real time is
 [issue #207](https://github.com/allwinlucious/verified-trajectories/issues/207).
 
 - **Contract:** `motion plan: safe` (`Always`, `Hair`; the exact jerk limit in `Kept-to`, and in `Within-sides` for limits per
@@ -696,12 +698,15 @@ All joints of a group start in their own current state, keep to their own limits
 - In a group in motion the duration is one number `T`, the same for all joints. In a group from rest to rest, a joint that has a
   way to go takes between `T'` and `(1 + 2u)·T' + 2⁻¹⁰⁷⁰ s`, with one `T'` for all.
 - The limits hold as in chapter 3. In a group from rest to rest the jerk limit is exact. In a group in motion the acceleration of
-  each joint with a jerk limit changes within `s` seconds by at most `j_max·(1 + 10⁻¹²)·s`, on a line too.
+  each joint with a jerk limit changes within `s` seconds by at most `j_max·s`, on a line too, between two times after the start and
+  before the end. Both ends are left out: there the state is the given one and the target. If the limits of the group were raised
+  (*a start next to a jump*, chapter 3), it is at most `j_max·(1 + 10⁻¹²)·s`.
 - When the motion ends, just before the target is held, it is off the target by at most what the rows *a group* of
   [the table](#11-all-tolerances) say. These errors are bounded by an acceleration that the move needs, and not by the limits.
 - After the end each joint holds its target as in chapter 3.
 
 - **Contract:** `joint_modes plan_joints: planned, kept, bounded` (the jerk limit: `Jerks-shared` in `Keeps-shared`);
+  `outside_joints plan_joints_at: exact` (the jerk limit without room, unless the group was raised);
   `group_motion raise::arrange` (`Together`); `fixed_duration_general fixed: right, last`;
   `fixed_duration_state fixed: right`; `motion plan_axes: planned`.
 
@@ -1732,7 +1737,7 @@ p0|` and `Δv = |vf − v0|`, exactly.
 **What the rows leave out.**
 
 - The jerk limit is exact, but where limits are raised: there the acceleration changes by at most `j_max·(1 + 10⁻¹²)` a second. For a
-  joint in a group in motion that is what is proved, raised or not.
+  motion that a controller follows with other joints, that is what is proved, raised or not.
 - In a group in motion the positions count from `pf − p0` rounded once, and terms for underflow are left out. "One binary64
   number" means that every common duration that is possible is larger than the binary64 number just before `T`. In a group from
   rest to rest the durations of two joints differ by at most a share of `2u` and `2⁻¹⁰⁷⁰ s`.

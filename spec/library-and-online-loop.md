@@ -956,7 +956,7 @@ lower cap leaves.
 
 **Joints of a group.** `|v|` and `|a|` of a joint that is not on a line with others pass their limits by at most `10⁻¹²` too, under the same condition, which is proved
 ([`Hair.antt`](../rattle/group_motion/lemmas/Hair.antt)). On a line it is `2·10⁻¹²`, since a joint may be beside the line by a share of `10⁻¹²` of its own, besides the raise. The jerk passes its
-limit by at most `10⁻¹²`, on a line too, which is a clause of `plan_joints` (`Keeps-shared`).
+limit by at most `10⁻¹²` after a raise, on a line too, and else not at all, which are clauses of `plan_joints` (`Keeps-shared`, `Exact`).
 
 **Cost.** One more solve for each plan with a start and a target in motion, and up to 10 more where a detour is avoided. Measured on one machine (x86-64, 2026-12-25), with the library before and now:
 
