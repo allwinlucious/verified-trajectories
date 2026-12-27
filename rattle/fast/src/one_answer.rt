@@ -3,8 +3,8 @@
 //! One joint with a jerk limit: the answer, in doubles. Nothing is claimed about it: `one_check` decides.
 
 use crate::level::{Row, Sums, View, peak, way};
-use crate::one_check::{BOTH, CRUISE, FREE, HELD, Root, Stretch};
-use crate::twice::{D, min, plus};
+use crate::one_check::{BOTH, CRUISE, FREE, HELD, Root, Stretch, at_both, at_free, at_held, near};
+use crate::twice::{D, max, min, plus};
 
 const STEPS: u32 = 40;
 const CLOSE: f64 = 2e-9;
@@ -151,18 +151,24 @@ fn side(g: f64, cap: f64) -> (f64, f64) {
 /// The words of the motion: the last of them takes what the rounding of the others left of the time.
 #[inline(always)]
 pub fn words(v: &View, speed: f64, root: &Root, time: D) -> Row {
-    let x = root.x;
+    let a = v.cap;
     if root.kind == FREE {
-        let p = min(0.5 * (x + v.e / x), v.cap);
+        let x = 0.5 * time.h;
+        let p = min(0.5 * (x + v.e / x), a);
         Row { p, z: plus(time, -2.0 * p).h * 0.5, h: 0.0, k: 0.0, c: 0.0 }
     } else if root.kind == HELD {
-        Row { p: v.cap, z: x, h: left(time, 2.0 * (v.cap + x)), k: 0.0, c: 0.0 }
+        let y = root.x;
+        let off = plus(time, -(2.0 * y + a)).h - (v.e + y * y) / a;
+        let z = min(y + 0.5 * off * a / (a + y), a);
+        Row { p: a, z, h: left(time, 2.0 * (a + z)), k: 0.0, c: 0.0 }
     } else if root.kind == BOTH {
-        let k = (x - v.r) / v.cap - v.cap;
-        Row { p: v.cap, z: v.cap, h: left(plus(time, -4.0 * v.cap), k), k, c: 0.0 }
+        let m = 0.5 * (a * (time.h - 2.0 * a) + v.l + v.r);
+        let k = max((m - v.r) / a - a, 0.0);
+        Row { p: a, z: a, h: left(plus(time, -4.0 * a), k), k, c: 0.0 }
     } else {
-        let (p, h) = side(speed - v.l, v.cap);
-        let (z, k) = side(speed - v.r, v.cap);
+        let (p, h) = side(speed - v.l, a);
+        let (z, k) = side(speed - v.r, a);
+        let (p, z) = (max(p, v.b), max(z, -v.f)); // a start that already nears the limit
         Row { p, z, h, k, c: left(plus(plus(time, -2.0 * p), -2.0 * z), h + k) }
     }
 }
@@ -177,4 +183,21 @@ pub fn words_of_level(v: &View, y: f64, at_gap: bool, time: D) -> Row {
         return Row { p: v.cap, z: y, h: left(time, 2.0 * (v.cap + y)), k: 0.0, c: 0.0 };
     }
     Row { p: plus(time, -2.0 * y).h * 0.5, z: y, h: 0.0, k: 0.0, c: 0.0 }
+}
+
+/// One step nearer to the root in twice the digits, where the slope is too small for doubles.
+#[inline(never)]
+pub fn closer(s: &Sums, v: &View, root: &Root) -> Root {
+    let x = root.x;
+    let at = if root.kind == FREE {
+        at_free(s, v, x)
+    } else if root.kind == HELD {
+        at_held(s, v, x)
+    } else if root.kind == BOTH {
+        at_both(s, v, x)
+    } else {
+        return *root;
+    };
+    let (z, _) = near(x, &at);
+    Root { kind: root.kind, x: z.h }
 }

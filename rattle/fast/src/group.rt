@@ -3,10 +3,10 @@
 //! Joints with a jerk limit that arrive together.
 
 use crate::group_answer::{Mix, gentle, moved, need};
-use crate::group_check::{Move, Task, arrives, arrives_alone, middle, seconds, waits, waits_in_gap, waits_past, whole};
+use crate::group_check::{Move, Task, middle, seconds, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole};
 use crate::level::{Row, Sums, View, view};
-use crate::one_answer::{guess, length, words, words_of_level};
-use crate::one_check::{Root, Stretch, accept, ends, least, stretch};
+use crate::one_answer::{closer, guess, length, words, words_of_level};
+use crate::one_check::{LASTS, Root, Stretch, accept, ends, least, stretch};
 use crate::plain::{Joint, MOST};
 use crate::twice::{D, max, min};
 use crate::why;
@@ -26,7 +26,7 @@ const NO_ROW: Row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 };
 const EMPTY: Known = Known {
     s: Sums { u: NONE, w: NONE, q0: NONE, q1: NONE, d2: NONE, speed: NONE, a0: 0.0, af: 0.0, cap: 0.0, jerk: 0.0, mass: 0.0, size: 0.0, moving: false },
     v: View { l: 0.0, r: 0.0, e: 0.0, x2: 0.0, b: 0.0, f: 0.0, cap: 0.0, free: 0.0, back: false, down: false },
-    at: Stretch { from: 0.0, to: 0.0, first: 0.0, room: 0.0, shut: false, ends: 0, why: 0 },
+    at: Stretch { from: 0.0, to: 0.0, first: 0.0, shut: false, ends: 0, why: 0 },
     root: Root { kind: 0, x: 0.0 },
     time: NONE,
 };
@@ -37,7 +37,11 @@ fn certify(k: &mut Known) -> Result<f64, u32> {
     if k.at.why != 0 {
         return Err(k.at.why);
     }
-    let time = if k.at.ends != 0 { ends(&k.s, &k.v, &k.at) } else { least(&k.s, &k.v, &k.at, &k.root) };
+    let mut time = if k.at.ends != 0 { ends(&k.s, &k.v, &k.at) } else { least(&k.s, &k.v, &k.at, &k.root) };
+    if time.is_none() && (k.at.ends == 0) {
+        k.root = closer(&k.s, &k.v, &k.root);
+        time = least(&k.s, &k.v, &k.at, &k.root);
+    }
     k.time = time.ok_or(why::ROOT)?;
     seconds(&k.s, &k.v, k.time).ok_or(why::COVER)
 }
@@ -51,7 +55,7 @@ fn row(k: &Known) -> Row {
     } else {
         words(&k.v, k.s.speed.h, &k.root, k.time)
     };
-    if k.v.back { Row { p: r.z, z: r.p, h: r.k, k: r.h, c: r.c } } else { r }
+    r
 }
 
 #[inline(always)]
@@ -110,14 +114,13 @@ fn join(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result<Option<f6
         if t.span > 9.5367431640625e-7 * span {
             let need = need(t.l, t.r, t.x, t.span);
             if need > 1e-90 {
-                let (m, cap) = gentle(&t, 2.0 * need, s.cap, speed, own);
+                let (m, cap) = gentle(&t, 2.0 * need, s.cap, speed);
                 if m.fit == 1 {
                     let q = moved(time, cap, &m, true);
-                    if !arrives(&t, speed, &q) {
-                        return Err(why::CHECK);
+                    if strays(&t, s.cap, speed, &q) == 0 {
+                        *out = q;
+                        return Ok(None);
                     }
-                    *out = q;
-                    return Ok(None);
                 }
             }
         }
@@ -132,28 +135,31 @@ fn join(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result<Option<f6
         }
         return Err(why::TIE);
     }
-    let (m, cap) = gentle(&t, need, s.cap, speed, own);
+    let (m, cap) = gentle(&t, need, s.cap, speed);
     if m.fit == 1 {
         let q = moved(time, cap, &m, false);
-        if !arrives(&t, speed, &q) {
-            return Err(why::CHECK);
+        if strays(&t, s.cap, speed, &q) == 0 {
+            *out = q;
+            return Ok(None);
         }
-        *out = q;
-        return Ok(None);
     }
     if own {
-        if m.fit == 0 {
-            return Err(why::BLOCKED);
-        }
+        // Its own fastest motion.
         let q = row(k);
-        if !arrives_alone(&t, speed, cap, k.v.down, &q) {
-            return Err(why::CHECK);
+        let cap = max(max(q.p, q.z), max(s.a0.abs(), s.af.abs()));
+        if strays_alone(s, &k.v, span, &q) == 0 {
+            let q = if k.v.back { Row { p: q.z, z: q.p, h: q.k, k: q.h, c: q.c } } else { q };
+            *out = Move { time, cap, mix: if k.v.down { 0.0 } else { 1.0 }, low: q, high: q, apart: 0, kinds: 2 };
+            return Ok(None);
         }
-        *out = Move { time, cap, mix: if k.v.down { 0.0 } else { 1.0 }, low: q, high: q, apart: 0, kinds: 2 };
-        return Ok(None);
+        return Err(why::CHECK);
     }
-    if m.fit == 2 {
-        return Err(why::TIE);
+    if m.fit != 0 {
+        let q = moved(time, cap, &m, false);
+        if strays_closely(s, &t, &q) == 0 {
+            *out = q;
+            return Ok(None);
+        }
     }
     let later = next(k, &m, cap, span)?;
     if later > time { Ok(Some(later)) } else { Err(why::BLOCKED) }
@@ -173,7 +179,7 @@ fn together(joints: &[Joint], out: &mut [Move]) -> Result<(), u32> {
             return Err(why::INPUT);
         }
         let s = accept(&q.current, &q.target, &q.limits, true)?;
-        let (v, at) = stretch(&s);
+        let (v, at) = stretch(&s, true);
         let root = if at.ends != 0 { Root { kind: 0, x: 0.0 } } else { guess(&v, s.speed.h, &at) };
         own[i] = if at.ends != 0 { at.first / s.jerk } else { (length(&v, s.speed.h, &root) + v.f - v.b) / s.jerk };
         known[i] = Known { s, v, at, root, time: NONE };
@@ -185,7 +191,7 @@ fn together(joints: &[Joint], out: &mut [Move]) -> Result<(), u32> {
         }
         let mut again = false;
         for i in 0..n {
-            if let Some(later) = join(&mut known[i], time, own[i] == time, &mut out[i])? {
+            if let Some(later) = join(&mut known[i], time, own[i] >= time * 0.99999999999999, &mut out[i])? {
                 time = later;
                 own[i] = later;
                 again = true;
@@ -204,4 +210,39 @@ pub fn plan_group(joints: &[Joint], out: &mut [Move]) -> u32 {
         Ok(()) => why::DONE,
         Err(code) => code,
     }
+}
+
+/// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
+pub fn judge_group(joints: &[Joint], moves: &[Move]) -> u32 {
+    let rest = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 };
+    let mut own = [rest; MOST];
+    let n = joints.len();
+    if (n > MOST) | (moves.len() != n) {
+        return 256;
+    }
+    if plan_group(joints, &mut own[..n]) != why::DONE {
+        return 512;
+    }
+    let mut all = 0;
+    for i in 0..n {
+        let Ok(s) = accept(&joints[i].current, &joints[i].target, &joints[i].limits, true) else {
+            return 256;
+        };
+        let q = &moves[i];
+        if !(q.time == own[i].time) {
+            all |= LASTS;
+        }
+        let span = q.time * s.jerk;
+        let t = if q.apart != 0 { middle(&s, span) } else { whole(&s, span) };
+        all |= if q.kinds == 2 {
+            let v = view(&s, q.mix == 0.0);
+            let r = q.high;
+            strays_alone(&s, &v, span, &if v.back { Row { p: r.z, z: r.p, h: r.k, k: r.h, c: r.c } } else { r })
+        } else if q.apart != 0 {
+            strays(&t, s.cap, s.speed.h, q)
+        } else {
+            strays(&t, s.cap, s.speed.h, q) & strays_closely(&s, &t, q)
+        };
+    }
+    all
 }

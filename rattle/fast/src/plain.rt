@@ -2,9 +2,9 @@
 
 //! Without a jerk limit: one joint, and joints that arrive together.
 
-use crate::one_check::{Limits, State};
-use crate::plain_answer::{guess, words, words_in};
-use crate::plain_check::{Plain, Ramps, accept, arrives, blocked, cover, least, right};
+use crate::one_check::{LASTS, Limits, State};
+use crate::plain_answer::{guess, nearer, speed_in, words, words_in};
+use crate::plain_check::{Plain, Ramps, accept, blocked, cover, faults, least, left, strays};
 use crate::twice::D;
 use crate::why;
 
@@ -24,14 +24,14 @@ pub struct Joint {
 
 #[inline(always)]
 pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32> {
-    let p = accept(start, target, limits, false)?;
-    let peak = least(&p)?;
+    let p = accept(start, target, limits)?;
+    let peak = least(&p, false)?;
     let q = words(&p, &peak);
-    if right(&p, peak.time, &q) { Ok(q) } else { Err(if q.time < 6999.9 { why::CHECK } else { why::LONG }) }
+    if faults(&p, peak.time, &q) == 0 { Ok(q) } else { Err(if q.time < 6999.9 { why::CHECK } else { why::LONG }) }
 }
 
 const NONE: D = D { h: 0.0, l: 0.0 };
-const EMPTY: Plain = Plain { v0: 0.0, vf: 0.0, top: 0.0, a: 0.0, d: 0.0, half: NONE, ad: NONE, far: 0.0 };
+const EMPTY: Plain = Plain { v0: 0.0, vf: 0.0, top: 0.0, a: 0.0, d: 0.0, half: NONE, ad: NONE };
 
 /// The largest of the least times, rounded up: a guess for each joint says which ones have to be known exactly.
 #[inline(always)]
@@ -47,7 +47,7 @@ fn slowest(p: &[Plain; MOST], own: &mut [f64; MOST], n: usize) -> Result<f64, u3
         let mut more = false;
         for i in 0..n {
             if !sure[i] && own[i] >= time * 0.99999999 {
-                own[i] = cover(least(&p[i])?.time).ok_or(why::COVER)?;
+                own[i] = cover(least(&p[i], true)?.time).ok_or(why::COVER)?;
                 sure[i] = true;
                 more = true;
             }
@@ -57,6 +57,23 @@ fn slowest(p: &[Plain; MOST], own: &mut [f64; MOST], n: usize) -> Result<f64, u3
         }
     }
     Err(why::ROOT)
+}
+
+/// A speed between two full ramps with which the joint arrives in the time `time`.
+#[inline(always)]
+fn speed(p: &Plain, time: f64) -> Option<f64> {
+    let w = speed_in(p, time);
+    let rest = left(p, time, w);
+    if strays(p, time, w, &rest) == 0 {
+        return Some(w);
+    }
+    // One step nearer, or next to its own least time its one ramp.
+    for w in [nearer(p, w, &rest), p.vf, p.v0] {
+        if strays(p, time, w, &left(p, time, w)) == 0 {
+            return Some(w);
+        }
+    }
+    None
 }
 
 pub fn plan_group(joints: &[Joint], out: &mut [Ramps]) -> u32 {
@@ -79,34 +96,62 @@ fn together(joints: &[Joint], out: &mut [Ramps]) -> Result<(), u32> {
         if q.control != 0 {
             return Err(why::INPUT);
         }
-        p[i] = accept(&q.current, &q.target, &q.limits, true)?;
+        p[i] = accept(&q.current, &q.target, &q.limits)?;
         own[i] = guess(&p[i]);
     }
     let mut time = slowest(&p, &mut own, n)?;
-    for _ in 0..n {
-        let mut again = false;
+    for _ in 0..=n {
+        if !(time < 6999.9) {
+            return Err(why::LONG);
+        }
+        let mut later = 0.0;
         for i in 0..n {
-            if own[i] < time {
-                if let Some(next) = blocked(&p[i], time)? {
-                    time = next;
-                    own[i] = next;
-                    again = true;
-                }
-            }
+            let q = &p[i];
+            let Some(w) = speed(q, time) else {
+                later = blocked(q, time).ok_or(why::CHECK)?;
+                break;
+            };
+            out[i] = words_in(q, time, w);
         }
-        if !again {
-            break;
+        if later == 0.0 {
+            return Ok(());
         }
+        time = later;
     }
-    if !(time < 6999.9) {
-        return Err(why::LONG);
+    Err(why::BLOCKED)
+}
+
+/// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
+pub fn judge(start: &State, target: &State, limits: &Limits, q: &Ramps) -> u32 {
+    let Ok(p) = accept(start, target, limits) else {
+        return 256;
+    };
+    match least(&p, false) {
+        Ok(peak) => faults(&p, peak.time, q),
+        Err(_) => 512,
     }
+}
+
+/// The same for joints that arrive together, all clauses that any joint breaks.
+pub fn judge_group(joints: &[Joint], moves: &[Ramps]) -> u32 {
+    let mut own = [Ramps { time: 0.0, w: 0.0, t1: 0.0, t2: 0.0, t3: 0.0 }; MOST];
+    let n = joints.len();
+    if (n > MOST) | (moves.len() != n) {
+        return 256;
+    }
+    if plan_group(joints, &mut own[..n]) != why::DONE {
+        return 512;
+    }
+    let mut all = 0;
     for i in 0..n {
-        let q = words_in(&p[i], time, own[i] == time);
-        if !arrives(&p[i], time, own[i] == time, &q) {
-            return Err(why::CHECK);
+        let Ok(p) = accept(&joints[i].current, &joints[i].target, &joints[i].limits) else {
+            return 256;
+        };
+        let q = &moves[i];
+        if !(q.time == own[i].time) {
+            all |= LASTS;
         }
-        out[i] = q;
+        all |= strays(&p, q.time, q.w, &left(&p, q.time, q.w));
     }
-    Ok(())
+    all
 }

@@ -60,15 +60,36 @@ fn between(p: &Plain, time: f64) -> f64 {
     if b.h > 0.0 { s * 2.0 * g.h / add(b, r).h } else { s * 0.5 * sub(b, r).h }
 }
 
+/// That speed, kept between those at the ends if it is only a rounding error outside, and corrected once.
 #[inline(always)]
-pub fn words_in(p: &Plain, time: f64, own: bool) -> Ramps {
-    let spare = p.a * time - (p.vf - p.v0).abs();
-    let hair = 8.881784197001252e-16 * p.a * time + 4.440892098500626e-16 * (p.v0.abs() + p.vf.abs());
-    if own && (spare.abs() <= hair) & (p.v0 != p.vf) {
-        return Ramps { time, w: p.vf, t1: (p.vf - p.v0).abs() / p.a, t2: 0.0, t3: 0.0 };
-    }
+pub fn speed_in(p: &Plain, time: f64) -> f64 {
     let w = max(min(between(p, time), p.top), -p.top);
-    let t1 = (w - p.v0).abs() / p.a;
-    let t3 = (w - p.vf).abs() / p.a;
+    let low = min(p.v0, p.vf);
+    let high = max(p.v0, p.vf);
+    let hair = 1e-13 * p.a * time;
+    if (w > high) & (w <= high + hair) {
+        high
+    } else if (w < low) & (w >= low - hair) {
+        low
+    } else {
+        w
+    }
+}
+
+/// The same after one step towards the target, or out of two ramps that overlap by a rounding.
+#[inline(always)]
+pub fn nearer(p: &Plain, w: f64, left: &(D, D)) -> f64 {
+    if left.0.h > 0.0 {
+        return max(min(w + left.1.h / left.0.h, p.top), -p.top);
+    }
+    let step = 1.2e-16 * w.abs() - 0.5 * left.0.h;
+    if w > 0.5 * (p.v0 + p.vf) { w - step } else { w + step }
+}
+
+#[inline(always)]
+pub fn words_in(p: &Plain, time: f64, w: f64) -> Ramps {
+    let by = 1.0 / p.a;
+    let t1 = (w - p.v0).abs() * by;
+    let t3 = (w - p.vf).abs() * by;
     Ramps { time, w, t1, t2: max(time - t1 - t3, 0.0), t3 }
 }
