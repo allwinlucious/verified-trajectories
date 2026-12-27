@@ -110,9 +110,9 @@ not compare with the Ryzen PC's, which is faster. Old and new, every run and the
 | Velocity, ordinary limits | 12.1 (12.1–12.2) | 11.9 (11.9–12.0) | 13.1 (13.1–13.2) |
 | Velocity, random, whole range | 13.1 (13.0–13.2) | 12.8 (12.7–12.8) | 13.9 (13.8–13.9) |
 
-Against the old stop this is from 6% faster to 7% slower at ordinary limits and 12 to 21% faster over the whole range,
-where the inputs whose acceptance needs exact arithmetic dominate the average. Velocity is about 7% faster at ordinary
-limits.
+Against the old stop this is from 6% faster to 7% slower at ordinary limits, and 12 to 21% less time over the whole
+range, where the inputs whose acceptance needs exact arithmetic dominate the average. Velocity takes about 7% less time at
+ordinary limits.
 
 **A stop during a stop** was made faster later the same day, with float tests for states that slow down already. One
 rented machine (AMD EPYC 7763), both proved programs with `o3 = True`, solver only, 9 runs in turn, median with min–max
