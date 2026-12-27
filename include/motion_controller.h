@@ -107,8 +107,8 @@ uint32_t motion_controller_set_cycle(motion_controller *controller, double cycle
  * is MOTION_INVALID_INPUT.
  * On anything but MOTION_OK the controller is left as it was, and DOES NOT STOP: check what it
  * returns. The causes:
- * - MOTION_INVALID_INPUT: no state commanded yet, a limit out of range, or an acceleration so far past a_max that
- *   motion_plan refuses it, or, where a_min differs, past a limit as above.
+ * - MOTION_INVALID_INPUT: no state commanded yet, a limit out of range, or, with a finite j_max, an
+ *   acceleration so far past a_max that motion_plan refuses it, or, where a_min differs, past a limit as above.
  * - MOTION_TRAJECTORY_DURATION: a stop of more than 7000 s.
  * - MOTION_NO_MOTION: a_max or j_max is 0, and the axis cannot come to rest with it.
  * - MOTION_UNBOUNDED: the axis moves, and a_max and j_max are both INFINITY, so no stop is the fastest.
