@@ -124,7 +124,7 @@ The safety guarantee: **from any state within the limits whose speed is still wi
 
 Moving from `A` to `C` through a corner `B` without stopping, and without passing through `B`. The motion obeys
 the stricter of the two segments' limits, speed `V` and acceleration `A` (as magnitudes in the plane). Two
-separate scenarios, one constraint each (see [`spec/blend.md`](spec/blend.md)):
+separate scenarios, one constraint each (see [`docs/blends.md`](docs/blends.md)):
 
 - **Blend zone `r`:** inside the circle of radius `r` around `B` the path can be anything; outside, it stays on
   the lines.
@@ -166,6 +166,6 @@ turn and never stops.
 
 ## Open questions
 
-- **Exact blend optima** above 120° and with the jerk limit are research problems (see [`spec/blend.md`](spec/blend.md)).
+- **Exact blend optima** above 120° and with the jerk limit are research problems (see [`docs/blends.md`](docs/blends.md)).
 - **Can the Lean statements be carried into AnTT mechanically,** with Rattle's translator, or does each need
   a hand-written bridge?

@@ -15,7 +15,7 @@ statements are inventoried at the end.
 
 ## After the correction
 
-**Turning on the spot costs time.** I changed scenario 2 in `spec/blend.md`
+**Turning on the spot costs time.** I changed scenario 2 in [`docs/blends.md`](blends.md)
 and replaced the main `Rate` predicate. I removed the free-reset results,
 including `stops_beat_rolling`. The determinant inequality survives only
 as `CrossBound`, a necessary condition and a way to build a heading for
