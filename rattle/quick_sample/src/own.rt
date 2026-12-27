@@ -1,0 +1,203 @@
+#![dialect(Rust)]
+
+//! The motion of one joint at a time, read off its words as `motion::sample` reads them.
+
+use motion::sample::Trajectory;
+
+use crate::numbers::{Number, float, subtract};
+use crate::walk::{Walk, begin, pass, reached, sizes};
+
+/// 2^-93: more than what all steps of a sample lose of the sizes of their terms.
+pub const LOSS: f64 = 1.0097419586828951e-28;
+
+/// 1 / 6, to within 2^-108.
+#[inline(always)]
+pub fn sixth<T: Number>() -> T {
+    T::divide(float(1.0), float(6.0))
+}
+
+/// An acceleration, a speed and a position with what they may be off by, 0 for an exact one, and the jerk.
+#[derive(Copy, Clone, Drop)]
+pub struct Found<T> {
+    pub a: T,
+    pub ea: f64,
+    pub v: T,
+    pub ev: f64,
+    pub p: T,
+    pub ep: f64,
+    pub jerk: f64,
+    /// Whether the phase is known, for the state and for the jerk.
+    pub known: bool,
+    pub switch: bool,
+}
+
+#[inline(always)]
+pub fn value(word: u64) -> f64 {
+    f64::from_bits(word)
+}
+
+/// The states held from the time of `from` on, `past` after it.
+#[inline(always)]
+pub fn held<T: Number>(from: T, efrom: f64, v: f64, a: f64, past: T) -> Found<T> {
+    if v == 0.0 && a == 0.0 {
+        return Found { a: float(0.0), ea: 0.0, v: float(0.0), ev: 0.0, p: from, ep: efrom, jerk: 0.0, known: true, switch: false };
+    }
+    let gain = T::scaled(past, a);
+    let mean = T::plus(T::exactly(gain, 0.5), v);
+    let size = past.pair().high * (v.abs() + past.pair().high * a.abs());
+    Found {
+        a: float(a), ea: 0.0,
+        v: if a == 0.0 { float(v) } else { T::plus(gain, v) }, ev: if a == 0.0 { 0.0 } else { LOSS * (v.abs() + past.pair().high * a.abs()) },
+        p: T::add(from, T::multiply(past, mean)), ep: efrom + LOSS * (from.pair().high.abs() + size), jerk: 0.0, known: true, switch: false,
+    }
+}
+
+// The phases of row 3 and of the rows of a group: from the level `b` over p, h, and either z after a cruise or z at once.
+#[inline(always)]
+fn general<T: Number>(k: &mut Walk<T>, tr: &Trajectory, down: f64) -> bool {
+    let f = value(tr.af) * down;
+    let (w0, w1) = (value(tr.w0), value(tr.w1));
+    if pass(k, T::sum(w0, -k.level), w0, 1.0) || pass(k, float(value(tr.w2)), w0, 0.0) {
+        return true;
+    }
+    if value(tr.w4) <= 0.0 {
+        pass(k, T::sum(w0, w1), -w1, -1.0) || pass(k, float(value(tr.w3)), -w1, 0.0) || pass(k, T::sum(w1, f), f, 1.0)
+    } else {
+        pass(k, float(w0), 0.0, -1.0) || pass(k, float(value(tr.w4)), 0.0, 0.0) || pass(k, float(w1), -w1, -1.0)
+            || pass(k, float(value(tr.w3)), -w1, 0.0) || pass(k, T::sum(w1, f), f, 1.0)
+    }
+}
+
+#[inline(always)]
+fn symmetric<T: Number>(k: &mut Walk<T>, tr: &Trajectory) -> bool {
+    let (w0, w3) = (value(tr.w0), value(tr.w3));
+    pass(k, float(w0), w0, 1.0) || pass(k, float(value(tr.w1)), w0, 0.0) || pass(k, float(w0), 0.0, -1.0)
+        || pass(k, float(value(tr.w2)), 0.0, 0.0) || pass(k, float(w3), -w3, -1.0) || pass(k, float(value(tr.w4)), -w3, 0.0)
+        || pass(k, float(w3), 0.0, 1.0)
+}
+
+/// The state at the time `t` > 0 of words that are a motion.
+#[inline(always)]
+pub fn at<T: Number>(tr: &Trajectory, t: T) -> Found<T> {
+    let j = value(tr.j);
+    let sign = if tr.flip == 1 { -1.0 } else { 1.0 };
+    let (p0, v0, a0) = (value(tr.p0), value(tr.v0), value(tr.a0));
+    if tr.row == 3 {
+        return lengths(tr, t, j, sign, p0, v0, a0);
+    }
+    if tr.row == 0 || tr.row == 2 || tr.row == 5 {
+        return steps(tr, t, sign, p0, v0);
+    }
+    let w0 = value(tr.w0);
+    let mut k = begin(t, 0.0, t.pair().high);
+    let mut c = j * sign;
+    let within = if tr.row == 4 {
+        symmetric(&mut k, tr)
+    } else if tr.row == 1 {
+        pass(&mut k, float(w0), w0, 1.0) || pass(&mut k, float(value(tr.w1)), w0, 0.0) || pass(&mut k, float(value(tr.w2)), 0.0, -1.0)
+    } else {
+        let w2 = value(tr.w2);
+        c = if w2 > 0.0 { j } else if w2 < 0.0 { -j } else { 0.0 };
+        pass(&mut k, float(w0), w0, 1.0) || pass(&mut k, T::sum(value(tr.w1), -2.0 * w0), w0, 0.0) || pass(&mut k, float(w0), 0.0, -1.0)
+    };
+    let c6 = T::scaled(sixth::<T>(), c);
+    if !within {
+        if tr.row == 4 {
+            let mut out = held(float(value(tr.pf)), 0.0, value(tr.vf), value(tr.af), k.left);
+            out.known = !k.close;
+            return out;
+        }
+        // The position that velocity control reached.
+        let end = subtract(t, k.left);
+        let q = if tr.row == 1 { landed(&k, w0, value(tr.w2)) } else { k.q };
+        let base = T::plus(T::multiply(end, T::plus(T::scaled(end, 0.5 * a0), v0)), p0);
+        let size = p0.abs() + t.pair().high * (v0.abs() + t.pair().high * a0.abs() + 4.0 * j * (k.size + 2.0 * t.pair().high * w0));
+        let mut out = held(T::add(base, T::multiply(q, c6)), LOSS * size, value(tr.vf), value(tr.af), k.left);
+        out.known = !k.close;
+        return out;
+    }
+    let (level, w, q) = reached(&k);
+    let push = T::scaled(level, c);
+    let speed = T::add(T::plus(T::scaled(t, a0), v0), T::exactly(T::scaled(w, c), 0.5));
+    let place = T::add(T::plus(T::multiply(t, T::plus(T::scaled(t, 0.5 * a0), v0)), p0), T::multiply(q, c6));
+    let (sa, sw, sq) = sizes(&k, level);
+    let fast = v0.abs() + t.pair().high * a0.abs();
+    Found {
+        a: T::plus(push, a0),
+        ea: if k.rate == 0.0 && a0 == 0.0 { 0.0 } else { LOSS * (a0.abs() + j * sa) },
+        v: speed, ev: LOSS * (fast + j * sw), p: place, ep: LOSS * (p0.abs() + t.pair().high * fast + j * sq), jerk: k.rate * c, known: true, switch: k.close,
+    }
+}
+
+// The last phase of row 1 need not end at the level 0: what `pass` added to q for it is put right.
+#[inline(always)]
+fn landed<T: Number>(k: &Walk<T>, w0: f64, w2: f64) -> T {
+    // l² (α1 - (α0 - l)) too little or too much, with α0 = w0, l = w2 and α1 = 0.
+    subtract(k.q, T::multiply(T::product(w2, w2), T::sum(w2, -w0)))
+}
+
+#[inline(always)]
+fn lengths<T: Number>(tr: &Trajectory, t: T, j: f64, sign: f64, p0: f64, v0: f64, a0: f64) -> Found<T> {
+    let mut k = begin(T::scaled(t, j), a0 * sign, t.pair().high * j);
+    let per = T::divide(float(1.0), float(j));
+    if !general(&mut k, tr, sign) {
+        let mut out = held(float(value(tr.pf)), 0.0, value(tr.vf), value(tr.af), T::multiply(k.left, per));
+        out.known = !k.close;
+        return out;
+    }
+    let (level, w, q) = reached(&k);
+    let per = T::exactly(per, sign);
+    let speed = T::plus(T::exactly(T::multiply(w, per), 0.5), v0);
+    // `sign` squares away, so it goes back in with the sixth.
+    let place = T::add(T::plus(T::scaled(t, v0), p0), T::multiply(q, T::multiply(T::multiply(per, per), T::scaled(sixth::<T>(), sign))));
+    let (sa, sw, sq) = sizes(&k, level);
+    let inverse = per.pair().high.abs();
+    Found {
+        a: T::exactly(level, sign), ea: if k.rate == 0.0 { 0.0 } else { LOSS * sa },
+        v: speed, ev: LOSS * (v0.abs() + inverse * sw),
+        p: place, ep: LOSS * (p0.abs() + t.pair().high * v0.abs() + inverse * inverse * sq), jerk: k.rate * sign * j, known: true, switch: k.close,
+    }
+}
+
+// Rows whose acceleration jumps: in the walk the speed takes the place of the acceleration.
+#[inline(always)]
+fn steps<T: Number>(tr: &Trajectory, t: T, sign: f64, p0: f64, v0: f64) -> Found<T> {
+    let mut k = begin(t, 0.0, t.pair().high);
+    let j = value(tr.j);
+    let (w0, w1, w2) = (value(tr.w0), value(tr.w1), value(tr.w2));
+    let mut c = sign;
+    let within = if tr.row == 0 {
+        c = w0;
+        pass(&mut k, float(w1), w1, 1.0)
+    } else if tr.row == 2 {
+        c = sign * value(tr.lim);
+        pass(&mut k, float(w0), w0, 1.0) || pass(&mut k, float(w1), w0, 0.0) || pass(&mut k, float(w2), 0.0, -1.0)
+    } else {
+        c = sign * w2;
+        pass(&mut k, float(w0), w0, 1.0) || pass(&mut k, T::sum(w1, -2.0 * w0), w0, 0.0) || pass(&mut k, float(w0), 0.0, -1.0)
+    };
+    // A length is j times a time, and without a jerk limit j is 1.
+    let whole = j == 1.0;
+    if !within {
+        if tr.row != 0 {
+            let mut out = held(float(value(tr.pf)), 0.0, value(tr.vf), value(tr.af), k.left);
+            out.known = whole && !k.close;
+            return out;
+        }
+        let end: T = float(w1);
+        let from = T::plus(T::multiply(end, T::plus(T::product(w1, 0.5 * c), v0)), p0);
+        let size = p0.abs() + w1 * (v0.abs() + w1 * c.abs());
+        let mut out = held(from, LOSS * size, value(tr.vf), value(tr.af), k.left);
+        out.known = whole && !k.close;
+        return out;
+    }
+    let (level, w, _) = reached(&k);
+    let push = T::scaled(level, c);
+    let (sv, sw, _) = sizes(&k, level);
+    let exact = k.rate == 0.0 && v0 == 0.0;
+    Found {
+        a: float(k.rate * c), ea: 0.0, v: T::plus(push, v0), ev: if exact { 0.0 } else { LOSS * (v0.abs() + c.abs() * sv) },
+        p: T::add(T::plus(T::scaled(t, v0), p0), T::exactly(T::scaled(w, c), 0.5)), ep: LOSS * (p0.abs() + t.pair().high * v0.abs() + c.abs() * sw),
+        jerk: 0.0, known: whole && !k.close, switch: false,
+    }
+}

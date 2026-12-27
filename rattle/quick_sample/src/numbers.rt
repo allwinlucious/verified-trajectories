@@ -1,0 +1,168 @@
+#![dialect(Rust)]
+
+//! Pairs, and pairs that also know whether every step up to them was exact. The same formulas run on both.
+
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::pair;
+
+pub trait Number: Copy + Drop {
+    fn both(high: f64, low: f64) -> Self;
+    fn pair(self) -> Pair;
+    /// Whether the number is known to be exact.
+    fn sure(self) -> bool;
+    fn sum(a: f64, b: f64) -> Self;
+    fn product(a: f64, b: f64) -> Self;
+    fn add(x: Self, y: Self) -> Self;
+    fn multiply(x: Self, y: Self) -> Self;
+    /// `x` times a float.
+    fn scaled(x: Self, by: f64) -> Self;
+    /// `x` times a power of two, 1, -1 or 0.
+    fn exactly(x: Self, by: f64) -> Self;
+    fn plus(x: Self, a: f64) -> Self;
+    fn divide(x: Self, y: Self) -> Self;
+}
+
+#[inline(always)]
+pub fn subtract<T: Number>(x: T, y: T) -> T {
+    T::add(x, T::exactly(y, -1.0))
+}
+
+#[inline(always)]
+pub fn float<T: Number>(a: f64) -> T {
+    T::both(a, 0.0)
+}
+
+#[inline(always)]
+fn renewed(high: f64, low: f64) -> Pair {
+    let sum = high + low;
+    Pair { high: sum, low: (high - sum) + low }
+}
+
+impl Number for Pair {
+    #[inline(always)]
+    fn both(high: f64, low: f64) -> Pair {
+        Pair { high, low }
+    }
+    #[inline(always)]
+    fn pair(self) -> Pair {
+        self
+    }
+    #[inline(always)]
+    fn sure(self) -> bool {
+        false
+    }
+    #[inline(always)]
+    fn sum(a: f64, b: f64) -> Pair {
+        two_sum(a, b)
+    }
+    #[inline(always)]
+    fn product(a: f64, b: f64) -> Pair {
+        two_prod(a, b)
+    }
+    #[inline(always)]
+    fn add(x: Pair, y: Pair) -> Pair {
+        pair::add(x, y)
+    }
+    #[inline(always)]
+    fn multiply(x: Pair, y: Pair) -> Pair {
+        pair::multiply(x, y)
+    }
+    #[inline(always)]
+    fn scaled(x: Pair, by: f64) -> Pair {
+        let p = two_prod(x.high, by);
+        renewed(p.high, x.low.mul_add(by, p.low))
+    }
+    #[inline(always)]
+    fn exactly(x: Pair, by: f64) -> Pair {
+        Pair { high: x.high * by, low: x.low * by }
+    }
+    #[inline(always)]
+    fn plus(x: Pair, a: f64) -> Pair {
+        let s = two_sum(x.high, a);
+        renewed(s.high, s.low + x.low)
+    }
+    #[inline(always)]
+    fn divide(x: Pair, y: Pair) -> Pair {
+        pair::divide(x, y)
+    }
+}
+
+#[derive(Copy, Clone, Drop)]
+pub struct Watched {
+    pub at: Pair,
+    pub sure: bool,
+}
+
+// The least size from which a product of two floats loses nothing.
+#[inline(always)]
+fn whole(a: f64, b: f64) -> bool {
+    a == 0.0 || b == 0.0 || (a * b).abs() > 1e-290
+}
+
+// high + a + b with whether the low part lost nothing.
+#[inline(always)]
+fn joined(high: f64, a: f64, b: f64, sure: bool) -> Watched {
+    let low = two_sum(a, b);
+    Watched { at: renewed(high, low.high), sure: sure && low.low == 0.0 }
+}
+
+impl Number for Watched {
+    #[inline(always)]
+    fn both(high: f64, low: f64) -> Watched {
+        Watched { at: Pair { high, low }, sure: true }
+    }
+    #[inline(always)]
+    fn pair(self) -> Pair {
+        self.at
+    }
+    #[inline(always)]
+    fn sure(self) -> bool {
+        self.sure
+    }
+    #[inline(always)]
+    fn sum(a: f64, b: f64) -> Watched {
+        Watched { at: two_sum(a, b), sure: true }
+    }
+    #[inline(always)]
+    fn product(a: f64, b: f64) -> Watched {
+        Watched { at: two_prod(a, b), sure: whole(a, b) }
+    }
+    #[inline(always)]
+    fn add(x: Watched, y: Watched) -> Watched {
+        let s = two_sum(x.at.high, y.at.high);
+        let low = two_sum(x.at.low, y.at.low);
+        joined(s.high, s.low, low.high, x.sure && y.sure && low.low == 0.0)
+    }
+    #[inline(always)]
+    fn multiply(x: Watched, y: Watched) -> Watched {
+        let p = two_prod(x.at.high, y.at.high);
+        let q = two_prod(x.at.high, y.at.low);
+        let r = two_prod(x.at.low, y.at.high);
+        let s = two_sum(q.high, r.high);
+        let sure = x.sure && y.sure && whole(x.at.high, y.at.high) && whole(x.at.high, y.at.low) && whole(x.at.low, y.at.high)
+            && q.low == 0.0 && r.low == 0.0 && s.low == 0.0 && (x.at.low == 0.0 || y.at.low == 0.0);
+        joined(p.high, p.low, s.high + (q.low + r.low), sure)
+    }
+    #[inline(always)]
+    fn scaled(x: Watched, by: f64) -> Watched {
+        let p = two_prod(x.at.high, by);
+        let q = two_prod(x.at.low, by);
+        joined(p.high, p.low, q.high, x.sure && q.low == 0.0 && whole(x.at.high, by) && whole(x.at.low, by))
+    }
+    #[inline(always)]
+    fn exactly(x: Watched, by: f64) -> Watched {
+        Watched { at: Pair { high: x.at.high * by, low: x.at.low * by }, sure: x.sure }
+    }
+    #[inline(always)]
+    fn plus(x: Watched, a: f64) -> Watched {
+        let s = two_sum(x.at.high, a);
+        joined(s.high, s.low, x.at.low, x.sure)
+    }
+    #[inline(always)]
+    fn divide(x: Watched, y: Watched) -> Watched {
+        let q = pair::divide(x.at, y.at);
+        let back = two_prod(q.high, y.at.high);
+        let sure = x.sure && y.sure && x.at.low == 0.0 && y.at.low == 0.0 && q.low == 0.0 && back.high == x.at.high && back.low == 0.0;
+        Watched { at: q, sure: sure && whole(q.high, y.at.high) }
+    }
+}

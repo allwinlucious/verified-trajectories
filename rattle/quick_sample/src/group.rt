@@ -1,0 +1,261 @@
+#![dialect(Rust)]
+
+//! The motion of a joint of a group at a time, read off its words as `shared_motion::sample` reads them.
+
+use shared_motion::sample::Shared;
+
+use crate::numbers::{Number, float, subtract};
+use crate::own::{Found, LOSS, held, sixth, value};
+use crate::walk::{Walk, begin, pass, reached, sizes, stay};
+
+// Whether a length that is not a word is known not to be negative. `size` is that of the lengths that it is what is left of.
+#[inline(always)]
+fn onward<T: Number>(x: T, size: f64) -> bool {
+    x.pair().high > LOSS * size
+}
+
+// The phases of a row between the levels `b` and `f`, which last `all`. The second result says whether none is negative.
+#[inline(always)]
+fn ramps<T: Number>(k: &mut Walk<T>, n: u64, p: f64, z: f64, h: f64, l: f64, b: f64, f: f64, all: T) -> (bool, bool) {
+    let first = T::sum(p, -b);
+    let last = T::sum(z, f);
+    let both = T::sum(p, z);
+    let used = T::add(T::add(first, last), T::add(both, T::sum(h, l)));
+    let rest = subtract(all, used);
+    let good = first.pair().high >= 0.0 && last.pair().high >= 0.0 && p >= 0.0 && z >= 0.0 && h >= 0.0 && l >= 0.0 && onward(rest, all.pair().high);
+    if n != 1 {
+        // The hold at one of these levels is only known as what is left.
+        k.size += 2.0 * k.span * (p + z);
+    }
+    let stopped = if n == 1 {
+        pass(k, first, p, 1.0) || pass(k, float(h), p, 0.0) || pass(k, float(p), 0.0, -1.0) || pass(k, rest, 0.0, 0.0)
+            || pass(k, float(z), -z, -1.0) || pass(k, float(l), -z, 0.0)
+    } else {
+        pass(k, first, p, 1.0) || pass(k, if n == 0 { rest } else { float(h) }, p, 0.0) || pass(k, both, -z, -1.0)
+            || pass(k, if n == 0 { float(l) } else { rest }, -z, 0.0)
+    };
+    // The hold that a row has no phase for is 0.
+    (stopped, good && (n == 1 || (if n == 0 { h == 0.0 } else { l == 0.0 })))
+}
+
+// `specs.row`, in the direction in which its first ramp goes up.
+#[inline(always)]
+fn row<T: Number>(s: T, n: u64, p: f64, z: f64, h: f64, l: f64, b: f64, f: f64, all: T) -> (Walk<T>, bool) {
+    let mut k = begin(s, b, all.pair().high);
+    if n < 3 {
+        let (stopped, good) = ramps(&mut k, n, p, z, h, l, b, f, all);
+        if !stopped {
+            stay(&mut k, 1.0);
+        }
+        return (k, good);
+    }
+    let ends = T::sum(b.abs(), f.abs());
+    let inner = subtract(all, ends);
+    let stopped = pass(&mut k, float(b.abs()), 0.0, if b < 0.0 { 1.0 } else { -1.0 });
+    if stopped {
+        // The rest is only looked at.
+        let mut other = begin(float(0.0), 0.0, 0.0);
+        let (_, good) = ramps(&mut other, n - 3, p, z, h, l, 0.0, 0.0, inner);
+        return (k, good);
+    }
+    let (stopped, good) = ramps(&mut k, n - 3, p, z, h, l, 0.0, 0.0, inner);
+    if !stopped && !pass(&mut k, T::sum(z, 0.0), 0.0, 1.0) {
+        stay(&mut k, if f < 0.0 { -1.0 } else { 1.0 });
+    }
+    (k, good)
+}
+
+// (1 - c) x + c y
+#[inline(always)]
+fn mixed<T: Number>(x: T, y: T, c: f64) -> T {
+    T::add(T::multiply(T::sum(1.0, -c), x), T::scaled(y, c))
+}
+
+#[inline(always)]
+fn nothing<T: Number>() -> Found<T> {
+    Found { a: float(0.0), ea: 0.0, v: float(0.0), ev: 0.0, p: float(0.0), ep: 0.0, jerk: 0.0, known: false, switch: true }
+}
+
+// num / den, or nothing for 1.
+#[inline(always)]
+fn ratio<T: Number>(m: &Shared) -> Option<T> {
+    if m.num == m.den { None } else { Some(T::divide(float(value(m.num)), float(value(m.den)))) }
+}
+
+#[inline(always)]
+fn times<T: Number>(r: &Option<T>, x: T) -> T {
+    match r {
+        Some(r) => T::multiply(*r, x),
+        None => x,
+    }
+}
+
+/// The state at the time `t` > 0 of finite words.
+#[inline(always)]
+pub fn at<T: Number>(m: &Shared, t: T) -> Found<T> {
+    let end = value(m.t);
+    let d = subtract(t, float(end));
+    if d.pair().high.abs() <= LOSS * end && d.pair().high != 0.0 {
+        return nothing();
+    }
+    if d.pair().high >= 0.0 {
+        // This also looks at the words in the same way as before the end.
+        let last = along(m, float(end), end);
+        if !last.known {
+            return nothing();
+        }
+        if m.kind == 0 || m.kind == 2 || m.kind == 4 {
+            return held(float(value(m.pf)), 0.0, value(m.vf), value(m.af), d);
+        }
+        return held(last.p, last.ep, value(m.vf), value(m.af), d);
+    }
+    along(m, t, end)
+}
+
+#[inline(always)]
+fn along<T: Number>(m: &Shared, t: T, end: f64) -> Found<T> {
+    let j = value(m.j);
+    if m.kind == 0 {
+        return blended(m, t, end, j);
+    }
+    levels(m, t, end, j)
+}
+
+#[inline(always)]
+fn blended<T: Number>(m: &Shared, t: T, end: f64, j: f64) -> Found<T> {
+    let (b, f, c) = (value(m.ra), value(m.raf), value(m.weight));
+    let s = T::scaled(t, j);
+    let all = T::product(end, j);
+    let (x, fine) = row(s, m.l0, value(m.l1), value(m.l2), value(m.l3), value(m.l4), -b, -f, all);
+    let (y, good) = row(s, m.h0, value(m.h1), value(m.h2), value(m.h3), value(m.h4), b, f, all);
+    if !fine || !good {
+        return nothing();
+    }
+    let (xa, xw, xq) = reached(&x);
+    let (ya, yw, yq) = reached(&y);
+    let r = ratio(m);
+    // The low row is walked upside down.
+    let a = mixed(T::exactly(xa, -1.0), ya, c);
+    let w = mixed(T::exactly(xw, -1.0), yw, c);
+    let q = mixed(T::exactly(xq, -1.0), yq, c);
+    let per = T::divide(float(1.0), float(j));
+    let gain = T::exactly(T::multiply(w, per), 0.5);
+    let speed = times(&r, T::plus(gain, value(m.rv)));
+    let way = T::add(T::scaled(t, value(m.rv)), T::multiply(q, T::multiply(T::multiply(per, per), sixth::<T>())));
+    let place = T::plus(times(&r, way), value(m.p0));
+    let rate = T::scaled(T::plus(T::scaled(T::sum(y.rate, x.rate), c), -x.rate), j);
+    let scale = size(&r);
+    // What a row takes for the cruise is what the others leave of the whole.
+    let (xs, ys) = (sizes(&x, xa), sizes(&y, ya));
+    // Of the low row, of the high one, and what 1 / j is.
+    let (lower, upper, inverse) = ((1.0 - c).abs() * scale, c.abs() * scale, per.pair().high);
+    let fast = scale * value(m.rv).abs();
+    // A row without weight says nothing.
+    let still = (x.rate == 0.0 || c == 1.0) && (y.rate == 0.0 || c == 0.0);
+    let single = r_is_none(&r) && (c == 0.0 || c == 1.0 || (xa.pair().high == 0.0 && ya.pair().high == 0.0));
+    let held = scale * ((1.0 - c).abs() * xa.pair().high.abs() + (c * ya.pair().high).abs());
+    let (jerk, sure) = jolt(times(&r, rate), x.rate, y.rate, c, j, r);
+    Found {
+        a: times(&r, a), ea: if still && single { 0.0 } else if still { LOSS * held } else { LOSS * (lower * xs.0 + upper * ys.0) },
+        v: speed, ev: LOSS * (fast + inverse * (lower * xs.1 + upper * ys.1)),
+        p: place, ep: LOSS * (value(m.p0).abs() + end * fast + inverse * inverse * (lower * xs.2 + upper * ys.2)),
+        jerk, known: true, switch: x.close || y.close || !sure,
+    }
+}
+
+// The jerk rounded toward zero, and whether that is certain.
+#[inline(always)]
+fn jolt<T: Number>(rate: T, x: f64, y: f64, c: f64, j: f64, r: Option<T>) -> (f64, bool) {
+    if x == 0.0 && y == 0.0 {
+        return (0.0, true);
+    }
+    let plain = match r {
+        Some(_) => false,
+        None => x == -y || c == 0.0 || c == 1.0,
+    };
+    let (word, sure) = crate::walk::cut(rate.pair(), if plain || rate.sure() { 0.0 } else { LOSS * j * (1.0 + rate.pair().high.abs()) });
+    (f64::from_bits(word), sure)
+}
+
+// The kinds with one level.
+#[inline(always)]
+fn levels<T: Number>(m: &Shared, t: T, end: f64, j: f64) -> Found<T> {
+    let sign = if m.down == 1 { -1.0 } else { 1.0 };
+    let (p0, rv, x) = (value(m.p0), value(m.rv), value(m.l0));
+    let r = ratio(m);
+    let scale = size(&r);
+    if m.kind >= 3 {
+        let (v, a) = if m.kind == 3 { (rv, x * sign) } else { (x * sign, 0.0) };
+        let gain = T::scaled(t, a);
+        let fast = scale * (v.abs() + t.pair().high * a.abs());
+        let exact = scale == 1.0 && r_is_none(&r);
+        return Found {
+            a: times(&r, float(a)), ea: if exact || a == 0.0 { 0.0 } else { LOSS * a.abs() * scale },
+            v: times(&r, T::plus(gain, v)), ev: if exact && a == 0.0 { 0.0 } else { LOSS * fast },
+            p: T::plus(times(&r, T::multiply(t, T::plus(T::exactly(gain, 0.5), v))), p0), ep: LOSS * (p0.abs() + t.pair().high * fast),
+            jerk: 0.0, known: true, switch: false,
+        };
+    }
+    // The walk counts from the level at the start. Its last phase goes from x to the level at the end.
+    let (from, to) = if m.kind == 1 { (value(m.ra), value(m.raf)) } else { (rv, value(m.rvf)) };
+    let gap = T::plus(T::exactly(T::sum(from, -to), sign), x);
+    if gap.pair().high.abs() <= LOSS * (from.abs() + to.abs() + x) && gap.pair().high != 0.0 {
+        return nothing();
+    }
+    let under = gap.pair().high < 0.0;
+    let last = if under { T::exactly(gap, -1.0) } else { gap };
+    let s = T::scaled(t, j);
+    let all = T::product(end, j);
+    let mut k = begin(s, 0.0, all.pair().high);
+    let short = m.kind == 2 && all.pair().high < x * 0.9999999999;
+    k.size += 2.0 * k.span * x;
+    let hold = subtract(all, T::plus(last, x));
+    if x < 0.0 || (!short && !onward(hold, all.pair().high)) {
+        return nothing();
+    }
+    if !(short || pass(&mut k, float(x), x, 1.0) || pass(&mut k, hold, x, 0.0)) {
+        stay(&mut k, if under { 1.0 } else { -1.0 });
+    }
+    if short {
+        stay(&mut k, 1.0);
+    }
+    let (level, w, q) = reached(&k);
+    let per = T::divide(float(1.0), float(j));
+    let (sa, sw, sq) = sizes(&k, level);
+    let inverse = per.pair().high;
+    if m.kind == 1 {
+        let fast = scale * (rv.abs() + end * from.abs());
+        let speed = T::plus(T::add(T::scaled(t, from), T::exactly(T::multiply(w, per), 0.5 * sign)), rv);
+        let bow = T::multiply(t, T::plus(T::scaled(t, 0.5 * from), rv));
+        let way = T::add(bow, T::multiply(q, T::multiply(T::multiply(per, per), T::scaled(sixth::<T>(), sign))));
+        let (jerk, sure) = jolt(times(&r, float(k.rate * sign * j)), -k.rate, k.rate, 1.0, j, r);
+        return Found {
+            a: times(&r, T::plus(T::exactly(level, sign), from)), ea: if k.rate == 0.0 && r_is_none(&r) { 0.0 } else { LOSS * scale * (from.abs() + sa) },
+            v: times(&r, speed), ev: LOSS * (fast + scale * inverse * sw),
+            p: T::plus(times(&r, way), p0), ep: LOSS * (p0.abs() + end * fast + scale * inverse * inverse * sq),
+            jerk, known: true, switch: k.close || !sure,
+        };
+    }
+    let way = T::add(T::scaled(t, rv), T::exactly(T::multiply(w, per), 0.5 * sign));
+    Found {
+        a: times(&r, float(k.rate * sign * j)), ea: if r_is_none(&r) || k.rate == 0.0 { 0.0 } else { LOSS * j * scale },
+        v: times(&r, T::plus(T::exactly(level, sign), from)), ev: if k.rate == 0.0 && r_is_none(&r) { 0.0 } else { LOSS * scale * (from.abs() + sa) },
+        p: T::plus(times(&r, way), p0), ep: LOSS * (p0.abs() + scale * (end * rv.abs() + inverse * sw)), jerk: 0.0, known: !k.close, switch: false,
+    }
+}
+
+#[inline(always)]
+fn size<T: Number>(r: &Option<T>) -> f64 {
+    match r {
+        Some(r) => (*r).pair().high.abs(),
+        None => 1.0,
+    }
+}
+
+#[inline(always)]
+fn r_is_none<T: Number>(r: &Option<T>) -> bool {
+    match r {
+        Some(_) => false,
+        None => true,
+    }
+}

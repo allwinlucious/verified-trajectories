@@ -1,0 +1,96 @@
+#![dialect(Rust)]
+
+//! The walk over phases of constant rate in a unit scale: the length s, the level x with x' = k in {-1, 0, 1}, twice its
+//! integral w and six times its double integral q. Every phase begins and ends at a level that is a float.
+
+use pairs::exact::Pair;
+
+use crate::numbers::{Number, float, subtract};
+
+#[derive(Copy, Clone, Drop)]
+pub struct Walk<T> {
+    /// What is left of the length.
+    pub left: T,
+    pub level: f64,
+    pub w: T,
+    pub q: T,
+    /// The rate of the phase in which the walk stopped.
+    pub rate: f64,
+    /// Lengths that differ by less than this are not told apart at first sight.
+    pub blur: f64,
+    /// At least the length walked, and the sizes of what was added up to w.
+    pub span: f64,
+    pub size: f64,
+    /// Whether the walk came so close to a switch that the rate is not known.
+    pub close: bool,
+}
+
+#[inline(always)]
+pub fn begin<T: Number>(s: T, level: f64, span: f64) -> Walk<T> {
+    Walk { left: s, level, w: float(0.0), q: float(0.0), rate: 0.0, blur: s.pair().high * 1.8e-15, span, size: 0.0, close: false }
+}
+
+/// Passes a phase, or stops in it.
+#[inline(always)]
+pub fn pass<T: Number>(k: &mut Walk<T>, length: T, end: f64, rate: f64) -> bool {
+    let d = k.left.pair().high - length.pair().high;
+    if d < k.blur {
+        if d < -k.blur {
+            k.rate = rate;
+            return true;
+        }
+        let fine = subtract(k.left, length);
+        if !fine.sure() && fine.pair().high.abs() <= k.blur * 1e-12 {
+            k.close = true;
+        }
+        if fine.pair().high < 0.0 {
+            k.rate = rate;
+            return true;
+        }
+    }
+    let g = T::multiply(length, T::sum(k.level, end));
+    let h = T::add(g, T::scaled(length, k.level));
+    k.q = T::add(k.q, T::multiply(length, T::add(T::scaled(k.w, 3.0), h)));
+    k.w = T::add(k.w, g);
+    k.size += g.pair().high.abs();
+    k.left = subtract(k.left, length);
+    k.level = end;
+    false
+}
+
+/// Stops in the last phase, whose end is not looked for.
+#[inline(always)]
+pub fn stay<T: Number>(k: &mut Walk<T>, rate: f64) {
+    k.rate = rate;
+}
+
+/// The level, w and q where the walk stopped.
+#[inline(always)]
+pub fn reached<T: Number>(k: &Walk<T>) -> (T, T, T) {
+    let x = k.left;
+    let kx = T::exactly(x, k.rate);
+    let level = T::plus(kx, k.level);
+    let w = T::add(k.w, T::multiply(x, T::plus(kx, 2.0 * k.level)));
+    let bend = T::add(kx, T::product(3.0, k.level));
+    let q = T::add(k.q, T::multiply(x, T::add(T::scaled(k.w, 3.0), T::multiply(x, bend))));
+    (level, w, q)
+}
+
+/// The sizes of the terms of the level, w and q where the walk stopped, for lengths that are off by their part of the span.
+#[inline(always)]
+pub fn sizes<T: Number>(k: &Walk<T>, level: T) -> (f64, f64, f64) {
+    let a = k.level.abs() + k.rate.abs() * k.span;
+    let w = k.size + 2.0 * k.span * (k.level.abs() + level.pair().high.abs());
+    (a, w, 4.0 * k.span * w)
+}
+
+/// The word of `x` rounded toward zero, if an error of at most `e` cannot change it. `e` = 0 says that `x` is exact.
+#[inline(always)]
+pub fn cut(x: Pair, e: f64) -> (u64, bool) {
+    if x.high == 0.0 {
+        return (0, e == 0.0);
+    }
+    let known = (x.low.abs() > e || e == 0.0) && x.high.abs() < 1e200 && x.high.abs() > 1e-200;
+    let inward = (x.high > 0.0 && x.low < 0.0) || (x.high < 0.0 && x.low > 0.0);
+    (if inward { x.high.to_bits() - 1 } else { x.high.to_bits() }, known)
+}
