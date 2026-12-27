@@ -204,6 +204,38 @@ class StressLibrary(unittest.TestCase):
         self.assertEqual(model.raise_of(case, raw), 100)
         self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
 
+    def test_a_raise_that_the_largest_acceleration_limit_does_not_show(self):
+        """Up to 643 numbers further every motion takes more than 7000 s."""
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        case = (P, 0., 1., 0., 7000.000000001, 1., 0., 1., model.TOP, INF)
+        for k in (644, 1000):
+            v = 1 + k*2.0**-52
+            r = (v - 1)/model.TOP
+            words = [*map(bits, (0., 1., 0., case[4], 1., 0., 1., model.TOP, r, float(Q(case[4])/Q(v)), r)), 0, 0]
+            raw = Recorded(model.raised(case, k), 2, 0, words).raw
+            with self.subTest(k=k):
+                if k == 644:
+                    self.assertEqual(model.raise_of(case, raw), 644)
+                    self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+                else:
+                    with self.assertRaisesRegex(ValueError, "limits raised by more than it takes"):
+                        model.verdict(case, 0, raw)
+
+    def test_the_short_motion_next_to_a_jump_also_without_a_speed_limit(self):
+        """Braking from 3 to 2 ends less than one rounding step past the target. On it only a detour of more than 7000 s is possible."""
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        for pf, message in ((2499.9999999999995, None), (2499.99999, "than a rounding error|ends off the target"), (up(2500.), "optimality bound")):
+            words = [*map(bits, (0., 3., 0., pf, 2., 0., 1., .001, 999.9999999999999)), 0, 0, 0, 0]
+            raw = motion._Trajectory(2, 1, (ctypes.c_uint64 * 13)(*words))
+            for v in (INF, 1e6):
+                case = (P, 0., 3., 0., pf, 2., 0., v, .001, INF)
+                with self.subTest(pf=pf, v=v):
+                    if message is None:
+                        self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+                    else:
+                        with self.assertRaisesRegex(ValueError, message):
+                            model.verdict(case, 0, raw)
+
     def test_the_speed_may_jump_after_a_way_back_only_without_acceleration_and_jerk_limits(self):
         """From 1.000000000001 under v_max = 1 to a target behind: the way back ends near 1 and the move goes at -1."""
         case = (P, 1., 1.000000000001, 0., 0., 0., 0., 1., INF, INF)

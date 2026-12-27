@@ -233,15 +233,22 @@ def problem(kind, x):
     return Jerk(p0, pf, u, b, w, f, v, a, j)
 
 
+def due(asked, answered):
+    """The status that is right for a motion that is asked for. An answer past 7000 s stands only next to a jump of the least time, which `check` decides."""
+    right = asked.expected()
+    limits = (asked.m, asked.s) if isinstance(asked, Rate) else (asked.v, asked.a, asked.j)
+    return "ok" if answered and right == TOO_LONG and 0 not in limits else right
+
+
 def check_line(kind, x, tokens):
     status, *rest = tokens
     asked = problem(kind, x)
     if isinstance(asked, str):
         assert status == asked and not rest, f"{status}: expected {asked}"
         return status
-    right = asked.expected()
     if status == "ok" and rest[:1] in ([STILL], [STEADY]):
         status, *rest = rest
+    right = due(asked, status == "ok")
     if status == RANGE and right in ("ok", TOO_LONG):
         assert not rest and asked.out_of_range(), f"refused for its range, but the answer is {right}"
         return f"{RANGE} (a limit that is not there)"

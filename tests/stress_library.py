@@ -54,6 +54,7 @@ TAU = Q(1, 10**12)
 ROOM = 1 + 2*TAU
 MAX = Q(sys.float_info.max)
 NAMES = {0: "ok", 1: "ErrorInvalidInput", 2: "ErrorTrajectoryDuration", 6: open_limits.STUCK, 7: open_limits.OPEN, 8: open_limits.RANGE}
+ROWS = "velocity", "velocity_state", "position_state", "position_jerk_general", "position_jerk", "position", "scurve"
 KEEP = 12
 MARK = 0x5a5a5a5a  # what the output holds before a call, to see an error write to it
 
@@ -471,8 +472,11 @@ def shown(case, raw, first):
     def keeps(k):
         try:
             one_verdict(raised(case, k), 0, raw, case)
-        except ValueError as e:
-            return str(e) not in ("acceleration over limit", "speed over limit", "ok, expected ErrorTrajectoryDuration")
+        except (ValueError, AssertionError) as e:
+            if str(e) in ("acceleration over limit", "speed over limit", "ok, expected ErrorTrajectoryDuration"):
+                return False
+            took = sum(t for t, _, _ in phases(case, raw, ROWS[raw.row]))
+            return took >= (least(raised(case, k)) or 0)  # else it is quicker than any motion under these limits
         return True
     return first + min(bisect.bisect_left(range(first, CAP + 1), True, key=keeps), max(CAP - first, 0))
 
@@ -617,7 +621,7 @@ def open_verdict(case, code, raw, given=None):
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
     asked = open_problem(case)
     motion = asked if isinstance(asked, str) else open_limits.problem(*asked)
-    right = motion if isinstance(motion, str) else motion.expected()
+    right = motion if isinstance(motion, str) else open_limits.due(motion, not code)
     if right == open_limits.OPEN and control == "position" and v < INF:
         return leap_verdict(case, status, raw, asked[1][6], (given or case)[7])
     if code and isinstance(asked, tuple):
@@ -1362,7 +1366,8 @@ def loop(path, ruckig, seed, until, results):
             code, new, _ = library.plan(case)
             steps += 1
             seconds = None if code else library.duration(new)[1]
-            pending.append((case, seconds, left))
+            if ruckig:
+                pending.append((case, seconds, left))
             if rng.random() < 1/200:
                 tally["steps checked exactly"] += 1
                 try:
