@@ -1678,10 +1678,10 @@ tried** in searches, and the length of the longest exact number, in **words** of
 | Call | Steps, at most | Numbers tried | Words |
 |---|---|---|---|
 | a cycle of a controller for one joint that follows a motion | 1,168,340 | 600 | 259 |
-| the same, planned with a timing | 2,675,235 | 600 | 336 |
+| the same, planned with a timing | 2,675,671 | 600 | 336 |
 | the same two for a motion with a way back | 93,000 more | 600 | as above |
 | a sample at a cycle, one joint | 1,110,000 | 600 | 259 |
-| a sample at a cycle, a joint in a group in motion | 2,432,867 | 300 | 336 |
+| a sample at a cycle, a joint in a group in motion | 2,433,185 | 600 | 336 |
 | a `stop` under equal limits from within them, all three finite and none of them 0 | 1,857,203 | 0 | |
 | one under equal limits with a finite `a_max`, where neither `a_max` nor `j_max` is 0: from `a0 = 0`, or without a jerk limit | 1,857,203 | 0 | |
 | the same limits, from any other state without a way back | 3,186,081 | 279 | |
@@ -1689,12 +1689,19 @@ tried** in searches, and the length of the longest exact number, in **words** of
 | a `stop` under limits per direction | none | 837 | |
 | a `stop` with a way back, and every call that plans | none | none | |
 
+A sample tries at most 300 words on enclosures of fixed size, and 300 more on exact numbers only where the enclosures do not decide
+the result. For a joint in a group too: it is several times as fast in the usual case, and the bound has to hold where both run.
+
+In a cycle of a controller the column counts the searches for the state. It leaves out up to three for the end of a motion with a way
+back in whole cycles, and up to two that round the jerk of a motion with a timing: at most 100 numbers each, proved, and their steps are
+in the first column.
+
 The rows of a `stop` count the work of `motion stop_counted`, also where that refuses the limits or the state. If it answers `InvalidInput`,
 the call looks at the limits and the state again, and plans a way back if there is one. That work is not counted. If it answers
 `TrajectoryDuration`, so does the call, at once.
 
 These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion took at most
-5,231 steps in the tests. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
+4,765 steps in the tests. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
 that plans can take longer than a control cycle of 1 ms.
 
 The numbers are proved of the count that the function named below returns. That this count has every step of the call is read from
