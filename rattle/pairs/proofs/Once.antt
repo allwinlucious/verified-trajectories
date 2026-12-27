@@ -1,0 +1,161 @@
+-- One operation on plain floats, and a pair with another sign or twice as large.
+from RattleGenerated.Prelude use ThisTarget
+mod Once ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+use Prim.Native.Nat as N
+from Rattle.pairs.crate.needs use
+    once-by-returns-clause-near-goal, once-double-returns-clause-number-goal, once-halve-returns-clause-number-goal,
+    once-minus-returns-clause-near-goal, once-opposite-returns-clause-number-goal, once-plus-returns-clause-near-goal,
+    once-rounded-returns-clause-near-goal, once-size-returns-clause-number-goal, once-twofold-returns-clause-number-goal
+from Rattle.pairs.crate.proofs.Floats use Gives, Word, added, fl64, multiplied, operand, settled, subtracted
+from Rattle.pairs.crate.proofs.Parts use Part, opened
+from Rattle.pairs.crate.proofs.Sizes use both, fl_zero, off_units, u, units, units_sum
+from Rattle.pairs.crate.proofs.Sums use triangle
+from Rattle.pairs.specs use Normal, Once, exact, part, power
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, Held-val, add_good, mul_good, twice_exact
+from RattleFloats.Proofs.Exact use //_same, Multiple, Multiple-add, fl_of_Multiple
+from RattleFloats.Support.Numbers use pow_pos
+from RattleIeee.Bits use of_bits
+from RattleFloats.Proofs.FloatOps use abs_val
+from RattleFloats.Proofs.Powers use mul_power_exact
+from RattleFloats.Proofs.Results use fl_doubled
+from RattleFloats.Proofs.Patterns use of_bits_power
+from RattleFloats.Proofs.Rounding use fl-neg, fl_error_normal, reach-zero
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
+from RattleFloats.Value use IsFinite, least_normal, val
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec, ≤_trans
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+wide : power 1000 + power 1000 ≤ nat (2 ^ 1020)
+wide = lin tt (reify atom) unfold follows in tt
+
+sum_most : (x y : ℚ) → abs x ≤ power 1000 → abs y ≤ power 1000 → abs (x + y) ≤ nat (2 ^ 1020)
+sum_most x y p q = lin (O.abs-add ℚ_algebra x y & p & q & wide) (reify atom) unfold follows in tt
+
+pub once-plus-returns-clause-near {𝓁} : once-plus-returns-clause-near-goal {𝓁}
+once-plus-returns-clause-near k =
+    let A : Good k.args.a = (k.requires.0.0, k.ranges.a.0) in
+    let B : Good k.args.b = (k.requires.1.0, k.ranges.b.0) in
+    let is = added _ _ A B _ k.add.ensures.value (sum_most _ _ k.requires.0.1 k.requires.1.1) in
+    (is.0.0, rw is.1 (off_units _ (units_sum _ _ A B)))
+
+pub once-minus-returns-clause-near {𝓁} : once-minus-returns-clause-near-goal {𝓁}
+once-minus-returns-clause-near k =
+    let a = k.args.a in
+    let b = k.args.b in
+    let A : Good a = (k.requires.0.0, k.ranges.a.0) in
+    let B : Good b = (k.requires.1.0, k.ranges.b.0) in
+    let (M, mv) = Good-neg b B in
+    let turn : val a + val (F.neg b) ≡ val a - val b = lin mv (reify atom) unfold follows in tt in
+    let most : abs (val a - val b) ≤ nat (2 ^ 1020) =
+      subst (λ z. abs z ≤ nat (2 ^ 1020)) turn
+        (sum_most _ _ k.requires.0.1 (rw (mv, O.abs-neg ℚ_algebra (val b)) k.requires.1.1)) in
+    let is = subtracted a b A B _ k.sub.ensures.value most in
+    (is.0.0, rw is.1 (off_units _ (subst (Multiple binary64 0) turn (units_sum a (F.neg b) A M))))
+
+-- A product that is 0 or loses no digit is off by its rounding alone.
+relative : (x : ℚ) → (x ≡ 𝟘) ⊎ (part 968 ≤ abs x) → abs (fl64 x - x) ≤ u * abs x
+relative x it = elim it [
+  | inl zero ↦ off_units x (0, 0, lin zero (reify atom) unfold follows in tt)
+  | inr large ↦
+      let (above, below) = fl_error_normal binary64 x (lin large (reify atom) unfold follows in tt) in
+      both _ _ (lin above (reify atom) unfold follows in tt) (lin below (reify atom) unfold follows in tt)
+]
+
+pub once-by-returns-clause-near {𝓁} : once-by-returns-clause-near-goal {𝓁}
+once-by-returns-clause-near k =
+    let A : Good k.args.a = (k.requires.0.0, k.ranges.a.0) in
+    let B : Good k.args.b = (k.requires.0.1, k.ranges.b.0) in
+    let edge : power 1000 ≤ nat (2 ^ 1020) = lin wide (reify atom) unfold follows in tt in
+    let is = multiplied _ _ A B _ k.mul.ensures.value (≤_trans _ _ _ k.requires.0.2 edge) in
+    (is.0.0, rw is.1 (relative _ k.requires.1))
+
+pub once-size-returns-clause-number {𝓁} : once-size-returns-clause-number-goal {𝓁}
+once-size-returns-clause-number k = rw k.abs.ensures.value (abs_val _ k.requires)
+
+-- Twice a sum of floats rounds to twice what the sum rounds to.
+doubled : (x : ℚ) → Multiple binary64 0 x → fl64 (x + x) ≡ fl64 x + fl64 x
+doubled x whole =
+    let is : nat (2 ^ 1) * x ≡ x + x = ring (reify atom) unfold alike in tt in
+    elim (≤_dec (least_normal binary64) (abs x)) [
+      | inl normal ↦ lin (sym (ap fl64 is) ∙ fl_doubled binary64 1 x normal) (reify atom) unfold follows in tt
+      | inr small ↦
+          let edge = reach-zero binary64 in
+          let once = fl_of_Multiple binary64 0 x whole
+              (λ reach. small (lin (reach & edge & O.abs_nonneg ℚ_algebra x) (reify atom) unfold follows in tt)) in
+          let both_of = fl_of_Multiple binary64 0 (x + x) (Multiple-add binary64 0 x x whole whole)
+              (λ reach. small (lin (reach & edge & O.abs-add ℚ_algebra x x) (reify atom) unfold follows in tt)) in
+          lin (once & both_of) (reify atom) unfold follows in tt
+    ]
+
+pub once-double-returns-clause-number {𝓁} : once-double-returns-clause-number-goal {𝓁}
+once-double-returns-clause-number k =
+    let A : Good k.args.a = (k.requires.0, k.ranges.a.0) in
+    let is = added _ _ A A _ k.add.ensures.value (sum_most _ _ k.requires.1 k.requires.1) in
+    (is.0.0, lin (is.1 & doubled _ (units _ A) & Held-val _ A) (reify atom) unfold follows in tt)
+
+pub once-halve-returns-clause-number {𝓁} : once-halve-returns-clause-number-goal {𝓁}
+once-halve-returns-clause-number k =
+    let a = k.args.a in
+    let A : Good a = (k.requires.0.0, k.ranges.a.0) in
+    let (H, hv) = of_bits_power 1022 omega omega in
+    let half = of_bits binary64 (N.◌*◌ 1022 (2 ^ 52)) in
+    let hv2 : val half ≡ 1 // 2 = hv ∙ //_same _ _ _ _ (pow_pos 1023) omega omega in
+    let q = val a * val half in
+    let two : q + q ≡ val a = lin (multiple (val a) hv2) (reify atom) unfold follows in tt in
+    let small : abs q ≤ nat (2 ^ 1020) =
+      let is : val a * (1 // 2) ≡ q = lin (multiple (val a) hv2) (reify atom) unfold follows in tt in
+      both _ _ (lin (is & k.requires.0.1 & O.≤-abs ℚ_algebra (val a) & O.abs_nonneg ℚ_algebra (val a) & wide) (reify atom) unfold follows in tt)
+        (lin (is & k.requires.0.1 & O.neg-≤-abs ℚ_algebra (val a) & O.abs_nonneg ℚ_algebra (val a) & wide) (reify atom) unfold follows in tt) in
+    let is = multiplied a half A H _ k.mul.ensures.value small in
+    (is.0.0, elim k.requires.1 [
+      | inl zero ↦
+          lin (is.1 & fl_zero q (lin (zero & two) (reify atom) unfold follows in tt) & zero) (reify atom) unfold follows in tt
+      | inr large ↦
+          let whole : nat (2 ^ 1) * q ≡ val a = lin two (reify atom) unfold follows in tt in
+          let normal : least_normal binary64 ≤ abs q =
+            lin (O.abs-add ℚ_algebra q q & ap abs two & large) (reify atom) unfold follows in tt in
+          lin (is.1 & fl_doubled binary64 1 q normal & ap fl64 whole & Held-val _ A) (reify atom) unfold follows in tt
+    ])
+
+nearest : (h x : ℚ) → h ≡ fl64 x → Multiple binary64 0 x → abs (h - x) ≤ u * abs x
+nearest h x is whole = rw is (off_units x whole)
+
+pub once-rounded-returns-clause-near {𝓁} : once-rounded-returns-clause-near-goal {𝓁}
+once-rounded-returns-clause-near k =
+    let (H, L, is) = subst Normal k.fields_of-x.is k.requires in
+    let whole = units_sum _ _ (H, k.ranges-fields_of-x.x-high.0) (L, k.ranges-fields_of-x.x-low.0) in
+    rw k.fields_of-x.is (H, nearest _ _ is whole)
+
+pub once-opposite-returns-clause-number {𝓁} : once-opposite-returns-clause-number-goal {𝓁}
+once-opposite-returns-clause-number k =
+    let (H, L, is) = subst Normal k.fields_of-x.is k.requires in
+    let (NH, hv) = Good-neg _ (H, k.ranges-fields_of-x.x-high.0) in
+    let (NL, lv) = Good-neg _ (L, k.ranges-fields_of-x.x-low.0) in
+    let whole : val (F.neg k.fields_of-x.high) + val (F.neg k.fields_of-x.low) ≡ neg (val k.fields_of-x.high + val k.fields_of-x.low) =
+      lin (hv & lv) (reify atom) unfold follows in tt in
+    rw k.fields_of-x.is ((NH.0, NL.0, hv ∙ ap neg is ∙ sym (fl-neg binary64 _) ∙ ap fl64 (sym whole)), whole)
+
+pub once-twofold-returns-clause-number {𝓁} : once-twofold-returns-clause-number-goal {𝓁}
+once-twofold-returns-clause-number k =
+    let x = opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires in
+    let (_, _, is) = (subst Normal k.fields_of-x.is k.requires.0) in
+    let low : abs (val k.fields_of-x.low) ≤ power 1000 = lin (x.small & x.whole) (reify atom) unfold follows in tt in
+    let high : abs (val k.fields_of-x.high) ≤ power 1000 = lin x.most (reify atom) unfold follows in tt in
+    let H = added _ _ x.high x.high _ k.add.ensures.value (sum_most _ _ high high) in
+    let L = added _ _ x.low x.low _ k.add-2.ensures.value (sum_most _ _ low low) in
+    let hv : val k.add.result ≡ val k.fields_of-x.high + val k.fields_of-x.high =
+      lin (H.1 & doubled _ (units _ x.high) & Held-val _ x.high) (reify atom) unfold follows in tt in
+    let lv : val k.add-2.result ≡ val k.fields_of-x.low + val k.fields_of-x.low =
+      lin (L.1 & doubled _ (units _ x.low) & Held-val _ x.low) (reify atom) unfold follows in tt in
+    let X = val k.fields_of-x.high + val k.fields_of-x.low in
+    let whole : val k.add.result + val k.add-2.result ≡ X + X = lin (hv & lv) (reify atom) unfold follows in tt in
+    let round : val k.add.result ≡ fl64 (X + X) =
+      lin (hv & is & doubled X (units_sum _ _ x.high x.low)) (reify atom) unfold follows in tt in
+    rw k.fields_of-x.is ((H.0.0, L.0.0, round ∙ ap fl64 (sym whole)), whole)
