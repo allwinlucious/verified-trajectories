@@ -1,0 +1,99 @@
+#![dialect(Rust)]
+
+//! One phase of a motion as numbers that a loop can keep: the state at a time in it, not rounded, and the jerk.
+
+use pairs::exact::{Pair, two_sum};
+
+use crate::numbers::Number;
+use crate::own::{Found, LOSS};
+use crate::walk::cut;
+
+const THIRD: Pair = Pair { high: 0.3333333333333333, low: 1.850371707708594e-17 };
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Kept {
+    /// The time of the state, and the time up to which its phase goes on. It is no phase where `until` is not above `from`.
+    pub from: f64,
+    pub until: f64,
+    pub p: Pair,
+    pub v: Pair,
+    pub a: Pair,
+    pub push: Pair,
+    /// What the three numbers of a state in the phase can be off by.
+    pub ep: f64,
+    pub ev: f64,
+    pub ea: f64,
+    /// The jerk rounded toward zero.
+    pub jerk: f64,
+    pub ended: u64,
+}
+
+pub const NOTHING: Kept = Kept {
+    from: 0.0, until: 0.0, p: Pair { high: 0.0, low: 0.0 }, v: Pair { high: 0.0, low: 0.0 }, a: Pair { high: 0.0, low: 0.0 },
+    push: Pair { high: 0.0, low: 0.0 }, ep: 0.0, ev: 0.0, ea: 0.0, jerk: 0.0, ended: 0,
+};
+
+/// The phase of the state `x` at the time `t`.
+#[inline(always)]
+pub fn keep<T: Number>(x: &Found<T>, t: f64) -> Kept {
+    if !x.known || x.switch {
+        return NOTHING;
+    }
+    // Next to the switch the phase is looked for again. A motion that has ended is looked at again when its time has doubled.
+    let until = (t + x.ahead * 0.999999999).min(t + t + 1.0) - 1e-12 * t;
+    let long = until - t;
+    let (p, v, a, push) = (x.p.pair(), x.v.pair(), x.a.pair(), x.push.pair());
+    let ep = if x.p.sure() { 0.0 } else { x.ep };
+    let ev = if x.v.sure() { 0.0 } else { x.ev };
+    let ea = if x.a.sure() { 0.0 } else { x.ea };
+    let ej = LOSS * push.high.abs();
+    let straight = push.high == 0.0;
+    let still = straight && a.high == 0.0;
+    let bend = a.high.abs() + long * push.high.abs();
+    let fast = v.high.abs() + long * bend;
+    Kept {
+        from: t, until, p, v, a, push,
+        ep: ep + long * (ev + long * (ea + long * ej)) + if still && v.high == 0.0 && ev == 0.0 { 0.0 } else { LOSS * (p.high.abs() + long * fast) },
+        ev: ev + long * (ea + long * ej) + if still && ea == 0.0 { 0.0 } else { LOSS * fast },
+        ea: ea + if straight { 0.0 } else { long * ej + LOSS * bend },
+        jerk: x.jerk + 0.0, ended: if x.ended { 1 } else { 0 },
+    }
+}
+
+/// Whether the phase holds the time `t`.
+#[inline(always)]
+pub fn holds(k: &Kept, t: Pair) -> bool {
+    t.high >= k.from && t.high < k.until && (t.high > k.from || t.low >= 0.0)
+}
+
+#[derive(Copy, Clone, Drop)]
+pub struct Told {
+    pub p: u64,
+    pub v: u64,
+    pub a: u64,
+    pub sure: bool,
+}
+
+/// The state at a time that the phase holds, rounded toward zero, and whether that is certain.
+#[inline(always)]
+pub fn read(k: &Kept, t: Pair) -> Told {
+    let s = two_sum(t.high, -k.from);
+    let x = Pair { high: s.high, low: s.low + t.low };
+    let x = Pair { high: x.high + x.low, low: (x.high - (x.high + x.low)) + x.low };
+    if k.push.high == 0.0 {
+        // One acceleration.
+        let half = Pair::multiply(x, Pair::exactly(k.a, 0.5));
+        let (v, sv) = cut(if k.a.high == 0.0 { k.v } else { Pair::add(k.v, Pair::exactly(half, 2.0)) }, k.ev);
+        let (p, sp) = cut(Pair::add(k.p, Pair::multiply(x, Pair::add(k.v, half))), k.ep);
+        let (a, sa) = cut(k.a, k.ea);
+        return Told { p, v, a, sure: sp && sv && sa };
+    }
+    let gain = Pair::multiply(k.push, x);
+    let (a, sa) = cut(Pair::add(k.a, gain), k.ea);
+    let mean = Pair::add(k.a, Pair::exactly(gain, 0.5));
+    let (v, sv) = cut(Pair::add(k.v, Pair::multiply(x, mean)), k.ev);
+    let bow = Pair::exactly(Pair::add(k.a, Pair::multiply(gain, THIRD)), 0.5);
+    let (p, sp) = cut(Pair::add(k.p, Pair::multiply(x, Pair::add(k.v, Pair::multiply(x, bow)))), k.ep);
+    Told { p, v, a, sure: sp && sv && sa }
+}

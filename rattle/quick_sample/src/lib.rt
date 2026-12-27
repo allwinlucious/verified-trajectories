@@ -3,7 +3,10 @@
 
 //! An unproved prototype: samples in floating point with a bound on the error, and today's way where the bound cannot tell.
 
+pub mod cycle;
+pub mod four;
 pub mod group;
+pub mod kept;
 pub mod numbers;
 pub mod own;
 pub mod walk;
@@ -19,6 +22,7 @@ use outside_joints::motion::{Motion, sample};
 use pairs::exact::{Pair, two_sum};
 use shared_motion::sample::Shared;
 
+use crate::kept::{Kept, NOTHING, Told, holds, keep, read};
 use crate::numbers::{Number, Watched, float, subtract};
 use crate::own::{Found, LOSS, value};
 use crate::walk::cut;
@@ -38,6 +42,8 @@ pub struct Quick {
     /// 0, or what the bound did not decide: 1 the acceleration, 2 the speed, 4 the position, 8 the phase or the words.
     pub open: u32,
     pub jerk_known: u32,
+    /// Whether the motion has ended, for a state that is known.
+    pub ended: u64,
 }
 
 /// `motion_move` of include/motion.h.
@@ -52,20 +58,30 @@ pub struct Move {
 }
 
 #[inline(always)]
-pub fn finish<T: Number>(x: &Found<T>) -> Quick {
-    let (a, ka) = cut(x.a.pair(), if x.a.sure() { 0.0 } else { x.ea });
-    let (v, kv) = cut(x.v.pair(), if x.v.sure() { 0.0 } else { x.ev });
-    let (p, kp) = cut(x.p.pair(), if x.p.sure() { 0.0 } else { x.ep });
-    let open = (if ka { 0 } else { 1 }) + (if kv { 0 } else { 2 }) + (if kp { 0 } else { 4 }) + (if x.known { 0 } else { 8 });
-    Quick {
-        state: State { p: value(p), v: value(v), a: value(a) },
-        jerk: x.jerk,
-        open,
-        jerk_known: if open == 0 && !x.switch { 1 } else { 0 },
+fn beside<T: Number>(x: T, e: f64, side: Option<f64>) -> (u64, bool) {
+    match side {
+        Some(low) => cut(Pair { high: x.pair().high, low }, 0.0),
+        None => cut(x.pair(), if x.sure() { 0.0 } else { e }),
     }
 }
 
-const UNKNOWN: Quick = Quick { state: State { p: 0.0, v: 0.0, a: 0.0 }, jerk: 0.0, open: 8, jerk_known: 0 };
+#[inline(always)]
+pub fn finish<T: Number>(x: &Found<T>) -> Quick {
+    let (a, ka) = cut(x.a.pair(), if x.a.sure() { 0.0 } else { x.ea });
+    let (v, kv) = beside(x.v, x.ev, x.sides.0);
+    let (p, kp) = beside(x.p, x.ep, x.sides.1);
+    let open = (if ka { 0 } else { 1 }) + (if kv { 0 } else { 2 }) + (if kp { 0 } else { 4 }) + (if x.known { 0 } else { 8 });
+    Quick {
+        state: State { p: value(p), v: value(v), a: value(a) },
+        // Not -0.0.
+        jerk: x.jerk + 0.0,
+        open,
+        jerk_known: if open == 0 && !x.switch { 1 } else { 0 },
+        ended: if x.ended { 1 } else { 0 },
+    }
+}
+
+const UNKNOWN: Quick = Quick { state: State { p: 0.0, v: 0.0, a: 0.0 }, jerk: 0.0, open: 8, jerk_known: 0, ended: 0 };
 
 #[inline(always)]
 fn bare(word: u64) -> f64 {
@@ -76,7 +92,7 @@ fn bare(word: u64) -> f64 {
 /// The state at the start: that of the words, except for an acceleration that jumps there.
 #[inline(always)]
 fn first<T: Number>(p0: u64, v0: u64, a: f64, x: &Found<T>) -> Quick {
-    Quick { state: State { p: bare(p0), v: bare(v0), a: a + 0.0 }, jerk: x.jerk, open: 0, jerk_known: if x.switch { 0 } else { 1 } }
+    Quick { state: State { p: bare(p0), v: bare(v0), a: a + 0.0 }, jerk: x.jerk + 0.0, open: 0, jerk_known: if x.switch { 0 } else { 1 }, ended: 0 }
 }
 
 #[inline(always)]
@@ -87,7 +103,7 @@ fn own_as<T: Number>(tr: &Trajectory, t: Pair) -> Quick {
         // Every phase has passed at 0 only where none takes time.
         let still = value(tr.w0) == 0.0 && value(tr.w1) == 0.0 && value(tr.w2) == 0.0;
         if jumps && (still || tr.row == 0 && value(tr.w1) == 0.0) {
-            return Quick { state: State { p: bare(tr.p0), v: bare(tr.v0), a: bare(tr.a0) }, jerk: 0.0, open: 0, jerk_known: 1 };
+            return Quick { state: State { p: bare(tr.p0), v: bare(tr.v0), a: bare(tr.a0) }, jerk: 0.0, open: 0, jerk_known: 1, ended: 0 };
         }
         if jumps && !x.known {
             return UNKNOWN;
@@ -105,11 +121,17 @@ fn own_watched(tr: &Trajectory, t: Pair) -> Quick {
 /// One joint's own motion at a time that is not negative.
 #[inline(always)]
 pub fn own_at(tr: &Trajectory, t: Pair, jerk: bool) -> Quick {
-    if !wellformed(tr) || !(value(tr.j) > 0.0) || !(t.high >= 0.0) || !(t.high < 1e15) {
+    if !own_ready(tr, t.high) {
         return UNKNOWN;
     }
     let x = own_as::<Pair>(tr, t);
     if x.open == 0 && (!jerk || x.jerk_known == 1) { x } else { own_watched(tr, t) }
+}
+
+// Whether the words are a motion that has phases, at a time in the range of all bounds.
+#[inline(always)]
+fn own_ready(tr: &Trajectory, t: f64) -> bool {
+    wellformed(tr) && value(tr.j) > 0.0 && t >= 0.0 && t < 1e15
 }
 
 #[inline(always)]
@@ -184,6 +206,27 @@ pub fn single_at(m: &Single, t: Pair, jerk: bool) -> Quick {
     }
 }
 
+/// The phase of a motion at the time `t` > 0, as numbers to keep.
+#[inline(always)]
+pub fn kept_as<T: Number>(m: &Move, t: f64) -> Kept {
+    let mut d = float::<Pair>(t);
+    if m.lead.kind != 0 {
+        match since(&m.lead, d) {
+            Some(past) => d = past,
+            None => return NOTHING,
+        }
+    } else if !tidy(&m.lead) {
+        return NOTHING;
+    }
+    if m.shared == 1 {
+        if !whole(&m.group) || !(t < 1e15) { NOTHING } else { keep(&group::at::<T>(&m.group, T::both(d.high, d.low)), t) }
+    } else if m.shared == 0 {
+        if !own_ready(&m.own, t) { NOTHING } else { keep(&own::at::<T>(&m.own, T::both(d.high, d.low)), t) }
+    } else {
+        NOTHING
+    }
+}
+
 #[inline(always)]
 pub fn move_at(m: &Move, t: Pair, jerk: bool) -> Quick {
     if m.lead.kind != 0 {
@@ -211,7 +254,7 @@ pub extern "C" fn quick_sample(m: Option<&Single>, t: f64, jerk: u32, out: Optio
     }
     match parts::sample(m, t) {
         Ok(state) => {
-            *out = MaybeUninit::new(Quick { state, jerk: 0.0, open: x.open, jerk_known: 0 });
+            *out = MaybeUninit::new(Quick { state, jerk: 0.0, open: x.open, jerk_known: 0, ended: 0 });
             1
         }
         Err(_) => 2,
@@ -232,9 +275,45 @@ pub extern "C" fn quick_move_sample(m: Option<&Move>, t: f64, jerk: u32, out: Op
     let main = if m.shared == 1 { Main::Shared(m.group) } else { Main::Own(m.own) };
     match sample(&Motion { main, lead: m.lead }, t) {
         Ok(state) => {
-            *out = MaybeUninit::new(Quick { state, jerk: 0.0, open: x.open, jerk_known: 0 });
+            *out = MaybeUninit::new(Quick { state, jerk: 0.0, open: x.open, jerk_known: 0, ended: 0 });
             1
         }
         Err(_) => 2,
     }
+}
+
+/// The phase of a motion at the time `t`, for `quick_kept_sample`: 0, or 1 where there is none to keep.
+#[unsafe(no_mangle)]
+pub extern "C" fn quick_keep(m: Option<&Move>, t: f64, out: Option<&mut MaybeUninit<Kept>>) -> u32 {
+    let (Some(m), Some(out)) = (m, out) else {
+        return 1;
+    };
+    let mut k = kept_as::<Pair>(m, t);
+    if !told(&k, t) {
+        k = kept_as::<Watched>(m, t);
+    }
+    *out = MaybeUninit::new(k);
+    if told(&k, t) { 0 } else { 1 }
+}
+
+#[inline(always)]
+fn told(k: &Kept, t: f64) -> bool {
+    let at = float::<Pair>(t);
+    let x: Told = read(k, at);
+    holds(k, at) && x.sure
+}
+
+/// The state at a time in a phase that was kept: 0, or 1 where the bound does not decide it or the phase does not hold the time.
+#[unsafe(no_mangle)]
+pub extern "C" fn quick_kept_sample(k: Option<&Kept>, t: f64, out: Option<&mut MaybeUninit<Quick>>) -> u32 {
+    let (Some(k), Some(out)) = (k, out) else {
+        return 1;
+    };
+    let at = float::<Pair>(t);
+    let x = read(k, at);
+    if !holds(k, at) || !x.sure {
+        return 1;
+    }
+    *out = MaybeUninit::new(Quick { state: State { p: value(x.p), v: value(x.v), a: value(x.a) }, jerk: k.jerk, open: 0, jerk_known: 1, ended: k.ended });
+    0
 }

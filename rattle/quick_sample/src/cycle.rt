@@ -1,0 +1,269 @@
+#![dialect(Rust)]
+
+//! A cycle of a controller that follows, for one joint and for several. It looks for a phase only when the last one is over.
+
+use std::hint::black_box;
+use std::mem::MaybeUninit;
+
+use motion::input::{Limits, State};
+use pairs::exact::{Pair, two_prod};
+
+use crate::four;
+use crate::kept::{Kept, NOTHING, Told, holds, read};
+use crate::own::value;
+use crate::{Move, kept_as, move_at};
+
+/// `motion_input` of include/motion.h, and with the mode in the place of its padding `motion_joint`.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Request {
+    pub control: u32,
+    pub current: State,
+    pub target: State,
+    pub limits: Limits,
+}
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Entry {
+    pub mode: u32,
+    pub control: u32,
+    pub current: State,
+    pub target: State,
+    pub limits: Limits,
+}
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Memory {
+    pub cycle: f64,
+    pub count: u64,
+    pub passed_low: u64,
+    pub passed_high: u64,
+    pub least: f64,
+    pub whole: u64,
+    pub mode: u32,
+    pub control: u32,
+    pub current: State,
+    pub target: State,
+    pub limits: Limits,
+    pub motion: Move,
+}
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Answer {
+    pub state: State,
+    pub time: f64,
+    pub finished: u32,
+    pub new_calculation: u32,
+    pub jerk: f64,
+}
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Cell {
+    pub joint: Entry,
+    pub motion: Move,
+    pub count: u64,
+    pub passed_low: u64,
+    pub passed_high: u64,
+}
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Place {
+    pub now: Cell,
+    pub next: Cell,
+    pub answer: Answer,
+}
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Head {
+    pub cycle: f64,
+    pub mode: u64,
+    pub size: u64,
+    pub least: f64,
+    pub whole: u64,
+}
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Flags {
+    pub finished: u32,
+    pub new_calculation: u32,
+}
+
+const LAST: u64 = 9007199254740992;
+
+#[inline(always)]
+fn default_settings() -> bool {
+    let half_step = black_box(1.1102230246251565e-16);
+    1.0 + half_step == 1.0 && 1.0000000000000002 + half_step == 1.0000000000000004
+        && black_box(1.1125369292536007e-308) + 5.562684646268003e-309 > 0.0
+}
+
+// `controller::control::same`, without a jump.
+#[inline(always)]
+fn same(control: u32, current: &State, target: &State, limits: &Limits, now: &State, to: &State, under: &Limits) -> bool {
+    let speed = control == 1;
+    let unlimited = limits.j_max.to_bits() == 9218868437227405312;
+    (current.p == now.p) & (current.v == now.v) & (unlimited | (current.a == now.a)) & (speed | (target.p == to.p)) & (target.v == to.v)
+        & (target.a == to.a) & (speed | (limits.v_max == under.v_max)) & (limits.a_max == under.a_max) & (limits.j_max == under.j_max)
+        & (speed | (limits.v_min == under.v_min)) & (limits.a_min == under.a_min)
+}
+
+// The answer at the time, from the phase that is kept or a new one, which is kept from then on.
+#[inline(always)]
+fn state(k: &mut Kept, m: &Move, t: Pair) -> Option<Answer> {
+    if holds(k, t) {
+        let x = read(k, t);
+        if x.sure {
+            return Some(answer(k, &x, t.high));
+        }
+    }
+    anew(k, m, t)
+}
+
+#[inline(never)]
+fn anew(k: &mut Kept, m: &Move, t: Pair) -> Option<Answer> {
+    if !holds(k, t) {
+        renew(k, m, t);
+        let x = read(k, t);
+        if holds(k, t) && x.sure {
+            return Some(answer(k, &x, t.high));
+        }
+    }
+    exactly_at(m, t)
+}
+
+#[inline(never)]
+fn renew(k: &mut Kept, m: &Move, t: Pair) {
+    // A product of a count and a cycle time that is rounded up is past the time asked for.
+    let from = if t.low < 0.0 { value(t.high.to_bits() - 1) } else { t.high };
+    *k = kept_as::<Pair>(m, from);
+}
+
+// Without a phase: often the state is exactly a float.
+#[inline(never)]
+fn exactly_at(m: &Move, t: Pair) -> Option<Answer> {
+    let x = move_at(m, t, true);
+    if x.jerk_known == 0 {
+        return None;
+    }
+    Some(Answer { state: x.state, time: t.high, finished: x.ended as u32, new_calculation: 0, jerk: x.jerk })
+}
+
+#[inline(always)]
+fn answer(k: &Kept, x: &Told, time: f64) -> Answer {
+    Answer {
+        state: State { p: value(x.p), v: value(x.v), a: value(x.a) }, time, finished: k.ended as u32, new_calculation: 0, jerk: k.jerk,
+    }
+}
+
+/// `motion_controller_update` for a cycle that follows, with room for a phase: 0, or 1 where `motion_controller_update` has to be called.
+#[unsafe(no_mangle)]
+pub extern "C" fn quick_update(memory: Option<&mut Memory>, kept: Option<&mut Kept>, input: Option<&Request>, out: Option<&mut MaybeUninit<Answer>>) -> u32 {
+    let (Some(m), Some(k), Some(q), Some(out)) = (memory, kept, input, out) else {
+        return 1;
+    };
+    let follows = m.mode == 1 && m.control == q.control && m.control < 2
+        && same(m.control, &m.current, &m.target, &m.limits, &q.current, &q.target, &q.limits) && m.least == 0.0 && m.whole == 0 && m.passed_low | m.passed_high == 0 && m.count < LAST
+        && m.cycle >= 1e-6 && m.cycle <= 1e3 && default_settings();
+    if !follows {
+        *k = NOTHING;
+        return 1;
+    }
+    let count = m.count + 1;
+    let t = two_prod(count as f64, m.cycle);
+    let Some(told) = state(k, &m.motion, t) else {
+        *k = NOTHING;
+        return 1;
+    };
+    m.count = count;
+    m.current = told.state;
+    *out = MaybeUninit::new(told);
+    0
+}
+
+/// `motion_joints_controller_update` in the same way, with room for a phase of each joint. With `forget` no phase is kept.
+#[unsafe(no_mangle)]
+pub extern "C" fn quick_joints_update(head: Option<&mut Head>, places: &mut [Place], kept: &mut [Kept], joints: &[Entry], forget: u32,
+                                      out: &mut [MaybeUninit<Answer>], flags: Option<&mut MaybeUninit<Flags>>) -> u32 {
+    let (Some(head), Some(flags)) = (head, flags) else {
+        return 1;
+    };
+    let n = joints.len();
+    let follows = head.mode == 1 && head.size == n as u64 && n > 0 && places.len() >= n && kept.len() >= n && out.len() == n
+        && head.least == 0.0 && head.whole == 0 && head.cycle >= 1e-6 && head.cycle <= 1e3 && default_settings();
+    let ended = if follows { all(head.cycle, places, kept, joints, forget != 0) } else { None };
+    let Some(ended) = ended else {
+        let mut i = 0;
+        while i < kept.len() {
+            kept[i] = NOTHING;
+            i += 1;
+        }
+        return 1;
+    };
+    // Every joint has its next state now.
+    let mut i = 0;
+    while i < n {
+        let place = &mut places[i];
+        place.now.count += 1;
+        place.now.joint.current = place.answer.state;
+        out[i] = MaybeUninit::new(place.answer);
+        i += 1;
+    }
+    *flags = MaybeUninit::new(Flags { finished: if ended { 1 } else { 0 }, new_calculation: 0 });
+    0
+}
+
+#[inline(always)]
+fn all(cycle: f64, places: &mut [Place], kept: &mut [Kept], joints: &[Entry], forget: bool) -> Option<bool> {
+    let n = joints.len();
+    let mut i = 0;
+    while i < n {
+        let (now, q) = (&places[i].now, &joints[i]);
+        let held = &now.joint;
+        let goes = held.mode == q.mode && held.control == q.control && q.mode < 4 && q.control < 2
+            && same(q.control, &held.current, &held.target, &held.limits, &q.current, &q.target, &q.limits) && now.passed_low | now.passed_high == 0
+            && now.count < LAST;
+        if !goes {
+            return None;
+        }
+        let t = two_prod((now.count + 1) as f64, cycle);
+        if forget {
+            kept[i] = NOTHING;
+        }
+        if !holds(&kept[i], t) {
+            renew(&mut kept[i], &now.motion, t);
+        }
+        i += 1;
+    }
+    let mut ended = true;
+    let mut from = 0;
+    while from < n {
+        let at = |h: usize| if from + h < n { from + h } else { from };
+        let time = |h: usize| two_prod((places[at(h)].now.count + 1) as f64, cycle);
+        let t = [time(0), time(1), time(2), time(3)];
+        let (told, sure) = four::read([&kept[at(0)], &kept[at(1)], &kept[at(2)], &kept[at(3)]], t);
+        let mut h = 0;
+        while h < 4 && from + h < n {
+            let i = from + h;
+            let next = if sure >> h & 1 == 1 && holds(&kept[i], t[h]) {
+                answer(&kept[i], &told[h], t[h].high)
+            } else {
+                let Some(next) = exactly_at(&places[i].now.motion, t[h]) else {
+                    return None;
+                };
+                next
+            };
+            ended = ended && next.finished == 1;
+            places[i].answer = next;
+            h += 1;
+        }
+        from += 4;
+    }
+    Some(ended)
+}

@@ -1,0 +1,90 @@
+#![dialect(Rust)]
+
+//! `kept::read` for four phases at once.
+
+use std::simd::StdFloat;
+use std::simd::prelude::*;
+
+use pairs::exact::Pair;
+
+use crate::kept::{Kept, Told};
+
+#[derive(Copy, Clone, Drop)]
+struct Pairs {
+    high: f64x4,
+    low: f64x4,
+}
+
+#[inline(always)]
+fn sum(a: f64x4, b: f64x4) -> Pairs {
+    let high = a + b;
+    let t = high - a;
+    Pairs { high, low: (a - (high - t)) + (b - t) }
+}
+
+#[inline(always)]
+fn renewed(high: f64x4, low: f64x4) -> Pairs {
+    let sum = high + low;
+    Pairs { high: sum, low: (high - sum) + low }
+}
+
+#[inline(always)]
+fn add(x: Pairs, y: Pairs) -> Pairs {
+    let s = sum(x.high, y.high);
+    renewed(s.high, s.low + (x.low + y.low))
+}
+
+#[inline(always)]
+fn multiply(x: Pairs, y: Pairs) -> Pairs {
+    let high = x.high * y.high;
+    let low = x.high.mul_add(y.high, -high);
+    renewed(high, x.high.mul_add(y.low, x.low.mul_add(y.high, low)))
+}
+
+#[inline(always)]
+fn half(x: Pairs) -> Pairs {
+    let h = f64x4::splat(0.5);
+    Pairs { high: x.high * h, low: x.low * h }
+}
+
+#[inline(always)]
+fn all(a: Pair, b: Pair, c: Pair, d: Pair) -> Pairs {
+    Pairs { high: f64x4::from_array([a.high, b.high, c.high, d.high]), low: f64x4::from_array([a.low, b.low, c.low, d.low]) }
+}
+
+// The first floats, in which lanes the number is nearer to 0 than they are, and in which lanes that is certain.
+#[inline(always)]
+fn cut(x: Pairs, e: f64x4) -> ([f64; 4], u64, u64) {
+    let zero = f64x4::splat(0.0);
+    let size = x.high.abs();
+    let known = (x.low.abs().simd_gt(e) & size.simd_lt(f64x4::splat(1e200)) & size.simd_gt(f64x4::splat(1e-200)))
+        | (e.simd_eq(zero) & x.low.simd_eq(zero) & (size.simd_lt(f64x4::splat(1e200))));
+    // The product of the two can be too small for a float.
+    let inward = (x.high.simd_gt(zero) & x.low.simd_lt(zero)) | (x.high.simd_lt(zero) & x.low.simd_gt(zero));
+    ((x.high + zero).to_array(), inward.to_bitmask(), known.to_bitmask())
+}
+
+#[inline(always)]
+fn word(x: &([f64; 4], u64, u64), i: usize) -> u64 {
+    x.0[i].to_bits().wrapping_sub(x.1 >> i & 1)
+}
+
+/// The states of four phases at the times that they hold, and in which lanes they are certain.
+#[inline(always)]
+pub fn read(k: [&Kept; 4], t: [Pair; 4]) -> ([Told; 4], u64) {
+    let [k0, k1, k2, k3] = k;
+    let [t0, t1, t2, t3] = t;
+    let t = all(t0, t1, t2, t3);
+    let s = sum(t.high, -f64x4::from_array([k0.from, k1.from, k2.from, k3.from]));
+    let x = renewed(s.high, s.low + t.low);
+    let (a, v, p) = (all(k0.a, k1.a, k2.a, k3.a), all(k0.v, k1.v, k2.v, k3.v), all(k0.p, k1.p, k2.p, k3.p));
+    let push = all(k0.push, k1.push, k2.push, k3.push);
+    let third = Pairs { high: f64x4::splat(0.3333333333333333), low: f64x4::splat(1.850371707708594e-17) };
+    let gain = multiply(push, x);
+    let now = cut(add(a, gain), f64x4::from_array([k0.ea, k1.ea, k2.ea, k3.ea]));
+    let fast = cut(add(v, multiply(x, add(a, half(gain)))), f64x4::from_array([k0.ev, k1.ev, k2.ev, k3.ev]));
+    let bow = half(add(a, multiply(gain, third)));
+    let far = cut(add(p, multiply(x, add(v, multiply(x, bow)))), f64x4::from_array([k0.ep, k1.ep, k2.ep, k3.ep]));
+    let one = |i: usize| Told { p: word(&far, i), v: word(&fast, i), a: word(&now, i), sure: true };
+    ([one(0), one(1), one(2), one(3)], now.2 & fast.2 & far.2)
+}
