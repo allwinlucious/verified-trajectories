@@ -602,10 +602,12 @@ are blocked in one way have no hole.** So a bisection finds the last binary64 nu
 the search goes on with the next. No possible duration is skipped, and a way once left does not come back.
 
 One joint that is blocked is enough to go on, and the others need not be solved for that `T`. So where no joint of the group has
-a jerk limit in position control, the one that takes longest alone, by a rough formula in floating point, is asked first. These
-joints are decided exactly, so the answer does not depend on the order. With a jerk limit it can: the solver may have an answer a
-few binary64 numbers before the first possible `T`, and next to a jump two orders then give durations that are far apart. Those
-groups are asked in the order of their joints.
+a jerk limit in position control, the one that takes longest alone, by a rough formula in floating point, is asked first. That
+can change how often the joints are asked, but not the common duration or the motions: such a joint has no answer at any number that
+it skips (`one_stretch` in [`Blocked`](../rattle/fixed_duration_state/proofs/Blocked.antt)), so every order stops at the first
+number at which all have one. With a jerk limit a joint can skip a number at which it would have had an answer, a little before the
+first possible `T`. Next to a jump two orders then give durations that are far apart, so those groups are asked in the order of
+their joints.
 
 For equal limits, in terms of the level `y`:
 
