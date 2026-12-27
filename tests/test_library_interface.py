@@ -10,6 +10,7 @@ import pickle
 import random
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -20,6 +21,7 @@ import unittest
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
@@ -767,6 +769,139 @@ class FloatSettings(unittest.TestCase):
         for i, call in enumerate(calls):  # under the default settings each is refused as before
             with self.subTest(call=i, line=call.__code__.co_firstlineno), self.assertRaises(motion.InvalidInput):
                 call()
+
+
+class StopDuringAnUpdate(unittest.TestCase):
+    """A stop that succeeds while an `update` runs: that update and every later one brake, whatever the list of joints is."""
+    LIMITS = 1, 2, 10
+
+    def moving(self):
+        """A controller with two joints on the way to 10 m at 1 m/s, and a copy that was stopped there without a race."""
+        controller = motion.JointController(.001)
+        joints = [motion.Joint((0, 0, 0), (10, 0, 0), *self.LIMITS)] * 2
+        for _ in range(1500):
+            joints = [joint._replace(current=one.state) for joint, one in zip(joints, controller.update(joints).joints)]
+        self.assertGreater(joints[0].current.v, .99)
+        stopped = copy.copy(controller)
+        self.stop(stopped)
+        return controller, joints, stopped
+
+    def stop(self, controller):
+        controller.stop([self.LIMITS] * 2)
+
+    def from_a_thread(self, controller):
+        thread = threading.Thread(target=self.stop, args=(controller,))
+        thread.start()
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+
+    def lists(self, joints):
+        """The next list with as many joints as before, with one more and with one less."""
+        return joints, joints + joints[:1], joints[:1]
+
+    def brakes(self, controller, stopped, joints, first):
+        """`first` is what the update with the stop in it gave: from there on all is as after a stop without a race."""
+        same = [stopped.update(None) for _ in range(1000)]
+        for i, wanted in enumerate(same):
+            self.assertEqual(controller.update(joints) if i else first, wanted, f"cycle {i}")
+        self.assertTrue(same[-1].finished)
+        self.assertEqual([one.state.v for one in same[-1].joints], [0, 0])
+
+    def test_while_the_joints_are_read(self):
+        for stop in self.stop, self.from_a_thread:
+            for i in range(3):
+                controller, joints, stopped = self.moving()
+                joints = self.lists(joints)[i]
+
+                def sensor():
+                    yield from joints
+                    stop(controller)
+                with self.subTest(stop=stop.__name__, joints=len(joints)):
+                    self.brakes(controller, stopped, joints, controller.update(sensor()))
+
+    def test_between_the_last_look_and_the_lock(self):
+        for i in range(3):
+            controller, joints, stopped = self.moving()
+            joints, lock, stop = self.lists(joints)[i], controller._lock, self.from_a_thread
+
+            class Late:  # the other thread gets the lock first
+                def __enter__(self):
+                    controller._lock = lock
+                    stop(controller)
+                    lock.acquire()
+
+                def __exit__(self, *_):
+                    lock.release()
+            controller._lock = Late()
+            with self.subTest(joints=len(joints)):
+                self.brakes(controller, stopped, joints, controller.update(joints))
+
+    def test_from_a_signal_handler_while_a_larger_controller_is_made(self):
+        """The handler runs in the thread of the update, which its own lock lets in."""
+        controller, joints, stopped = self.moving()
+        joints, make, module = joints + joints[:1], motion.joints_controller._controller, motion.joints_controller
+
+        def interrupted(*arguments):
+            made = make(*arguments)
+            signal.raise_signal(signal.SIGUSR1)
+            return made
+        before = signal.signal(signal.SIGUSR1, lambda *_: self.stop(controller))
+        self.addCleanup(signal.signal, signal.SIGUSR1, before)
+        with mock.patch.object(module, "_controller", interrupted):
+            first = controller.update(joints)
+        self.brakes(controller, stopped, joints, first)
+
+    def test_an_exception_while_the_joints_are_read(self):
+        for error in RuntimeError, KeyboardInterrupt:
+            for i in range(3):
+                controller, joints, stopped = self.moving()
+                joints = self.lists(joints)[i]
+
+                def sensor():
+                    yield from joints
+                    self.stop(controller)
+                    raise error
+                with self.subTest(error=error.__name__, joints=len(joints)):
+                    if error is RuntimeError:
+                        first = controller.update(sensor())
+                    else:  # what ends the program is not held back, and the next update brakes
+                        with self.assertRaises(error):
+                            controller.update(sensor())
+                        first = controller.update(joints)
+                    self.brakes(controller, stopped, joints, first)
+
+    def test_a_cycle_time_that_is_slow_to_read_holds_up_no_stop(self):
+        test = self
+
+        class Slow:
+            def __init__(self, stop):
+                self.stop = stop
+
+            def __float__(self):
+                thread = threading.Thread(target=self.stop)
+                thread.start()
+                thread.join(2)
+                self.held_up = thread.is_alive()
+                return .002
+        one = motion.Controller(.001)
+        one.update((0, 0, 0), (1, 0, 0), *self.LIMITS)
+        several = self.moving()[0]
+        for controller, stop in (one, lambda: one.stop(*test.LIMITS)), (several, lambda: test.stop(several)):
+            with self.subTest(controller=type(controller).__name__):
+                slow = Slow(stop)
+                controller.set_cycle(slow)
+                self.assertFalse(slow.held_up)
+                self.assertEqual((controller._raw.mode, controller._raw.cycle), (2, .002))
+
+    def test_a_cycle_time_whose_reading_adds_a_joint_counts_for_the_larger_controller(self):
+        controller, joints, _ = self.moving()
+
+        class Adds:
+            def __float__(self):
+                controller.update(joints + joints[:1])
+                return .002
+        controller.set_cycle(Adds())
+        self.assertEqual((controller._raw.size, controller._raw.cycle), (3, .002))
 
 
 class Wrapper(unittest.TestCase):
