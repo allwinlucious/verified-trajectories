@@ -1378,7 +1378,8 @@ of a group in motion holds, with these differences:
   binary64, it is one at which the joint has a motion that ends exactly on its target, and at which `directional` gives a motion
   (*a given duration with limits per direction*, below). A possible duration can be a single number, and if that is no binary64
   number it is passed over. The second condition is a computed fact: a duration with an exact motion is passed over only if the
-  smaller limits in both directions allow no motion there and, besides, the rule for `Impossible` refuses it or the program's own
+  solver for one limit returns an error there for the smaller limits in both directions (no motion, or a request that is not valid
+  under them, such as a start past them) and, besides, the rule for `Impossible` refuses it or the program's own
   search finds none. That this never happens is tested, not proved.
 - No limit of such a joint is raised to save a detour. Those of the others in its group still are.
 - **On a line** the limits of the line are the tightest ones for each direction. A joint whose ratio to the reference is negative

@@ -54,11 +54,12 @@ can only become no answer.
   size (`Inner`). A motion within the narrowed limits is within the limits of the request. The clause has no
   condition: that the program gives this answer only where the rule refuses or no rows pass is in the source and
   tested, not in the contract.
-* `Rejected Impossible`: the rule refuses, and the narrowed request has no motion by the contract for one limit.
+* `Rejected Impossible`: the rule refuses, and the solver for one limit returns an error for the narrowed request (`NoInner`: `Impossible`, or
+  `InvalidInput` where it is not valid under the narrowed limits).
 * `Rejected InvalidInput`: the inputs are not those of
   [position_jerk_directional](../position_jerk_directional/src/check.rt) with a duration in `[0, 7000]`.
-* `Undecided` (`ErrorUndecided`): the rule does not refuse, the search finds no rows (`search ≡ none`), and the narrowed request has
-  no motion. `search` in [specs/Search.antt](specs/Search.antt) is the search of [directional.rt](src/directional.rt) as a function:
+* `Undecided` (`ErrorUndecided`): the rule does not refuse, the search finds no rows (`search ≡ none`), and the narrowed
+  request gives an error, as above. `search` in [specs/Search.antt](specs/Search.antt) is the search of [directional.rt](src/directional.rt) as a function:
   the cap, the rows that are tried for each direction in their order, and the weight. The program runs it only where the rule does not
   refuse, and is proved to agree with it there. It says nothing of a motion, only that the program may not give up where its own search
   has an answer.
