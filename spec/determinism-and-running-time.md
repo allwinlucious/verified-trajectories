@@ -880,7 +880,8 @@ small moves under huge limits) has no room. The repeat test still runs such move
 searches are longest and the guesses poorest.
 
 The contracts of a following cycle have their own trials in
-[`tests/cycle_refused.sh`](../tests/cycle_refused.sh), against the proofs of `motion`. The enclosure path of
+[`tests/cycle_refused.sh`](../tests/cycle_refused.sh), against the proofs of `motion`. The same script tries wrong programs against the
+counted search of `ramps` (`count`, `most`, and `exact` of `pick`) and against `velocity`'s `too_long` and `plan`. The enclosure path of
 `sample_cycle` and `ended` adds no clause and no allowance: it is proved against the published clauses, whose
 time is the exact product `count · cycle`. Refused:
 

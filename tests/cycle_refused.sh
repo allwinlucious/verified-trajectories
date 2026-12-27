@@ -1,8 +1,9 @@
 #!/bin/bash
 # The contracts of a following cycle in rattle/motion against wrong programs: tests/cycle_refused.sh
+# At the end, the same for the count of the search of rattle/ramps and for two answers of rattle/velocity.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
-# false, and expects the proofs of `motion` to fail at that clause. A proof that fails is not by itself a proof
+# false, and expects the proofs of the package to fail at that clause. A proof that fails is not by itself a proof
 # that none exists: the reason why the clause is false is given with each trial.
 # Each "accepted" trial is a body that the contracts ACCEPT: kept to show what they do not say.
 #
@@ -49,7 +50,7 @@ failed_goals() {
   python3 - "$keep/log" "$package" <<'PY'
 import re, sys
 log, package = open(sys.argv[1]).read(), sys.argv[2]
-names = set(re.findall(r"\b(?:sample|near|cycles|plan)-[a-z_]+-returns[\w-]*", log))
+names = set(re.findall(r"\b(?:motion|sample|near|cycles|plan)-[a-z_]+-returns[\w-]*", log))
 for file, line in re.findall(r"(proofs/\w+\.antt):(\d+)", log):
     above = open(f"{package}/{file}").read().split("\n")[:int(line)]
     answers = [m.group(1) for m in (re.match(r"(?:pub )?([a-z][\w-]*-[\w-]+) ", row) for row in above) if m]
@@ -235,5 +236,45 @@ refused "a row with a phase of negative length" "sample-fills-returns" src/sampl
     }
 " ""
 
+# ---- The counted search of rattle/ramps: its number is specs.probes of the word returned, and at most 93.
+next_package() {
+  package=$1
+  rm -rf "$keep/src" "$keep/proofs"
+  cp -R "$package/src" "$package/proofs" "$keep"
+  accepted "$package as it is"
+}
+next_package ramps
+
+refused "a search of ramps that does not add one per probe" "motion-search-returns-clause-count" src/motion.rt \
+  "    (rest.0, rest.1 + 1)" "    (rest.0, rest.1)"
+refused "a search of ramps that reports 0 probes" "motion-search-returns-clause-count" src/motion.rt \
+  "    (rest.0, rest.1 + 1)" "    (rest.0, 0)"
+# A bracket of one word takes no probe.
+refused "a search of ramps that reports a probe where it made none" "motion-search-returns" src/motion.rt \
+  "if hi == lo + 1 { return (lo, 0); }" "if hi == lo + 1 { return (lo, 1); }"
+# 85 probes occur (tests/search_probes.py), so 84 is false.
+refused "a bound of 84 probes for every bracket" "motion-search-returns-clause-most" src/motion.rt \
+  "    ensures most { result.1 ≤ 93 }" "    ensures most { result.1 ≤ 84 }"
+refused "a step of ramps that grows fourfold" "motion-pick-returns" src/motion.rt \
+  "{ step * 8 } else { step }" "{ step * 4 } else { step }"
+refused "a probe next to the lower end in place of the midpoint" "motion-pick-returns" src/motion.rt \
+  "if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }" \
+  "if step < hi - lo { (lo + step, wider) } else { (lo + 1, step) }"
+
+# ---- rattle/velocity. From 0 to 7001 at acceleration 1 takes too long, so false is wrong; inputs that are accepted
+# are not InvalidInput.
+next_package velocity
+
+refused "too_long that always answers false" "motion-too_long-returns" src/motion.rt \
+  "    let h = 7000.0 * a;" "    if 0.0 < 1.0 { return false; }
+    let h = 7000.0 * a;"
+refused "plan that answers InvalidInput" "motion-plan-returns" src/motion.rt \
+  "    let delta = vf - v0;
+    let quotient = delta / a;
+    // A quotient clearly below 7000" "    if 0.0 < 1.0 { return Err(Error::InvalidInput); }
+    let delta = vf - v0;
+    let quotient = delta / a;
+    // A quotient clearly below 7000"
+
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 29 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 39 ]

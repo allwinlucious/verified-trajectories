@@ -474,4 +474,5 @@ The answers of two builds of the library, bit for bit:
 
 The proofs of the two theorems of `velocity`: `bazel build //velocity` in `rattle/`, as for every crate
 ([reproduce.md](reproduce.md)).
-`tests/cycle_refused.sh` keeps wrong programs that the contracts of a following cycle in `motion` refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.
+`tests/cycle_refused.sh` keeps wrong programs that the contracts of a following cycle in `motion`, of the search of
+`ramps` and of `velocity` refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.
