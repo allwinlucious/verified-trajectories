@@ -1,13 +1,17 @@
 """The checker of the questions about a joint of a group accepts the motion of the spec and refuses wrong answers."""
+import contextlib
+import io
 import math
 import random
 import unittest
 from collections import Counter
 from fractions import Fraction as Q
 from types import SimpleNamespace
+from unittest.mock import patch
 
+import check_group_queries as checker
 import check_queries as one
-from check_group_queries import ANSWERS, KINDS, LIMITS, OUTSIDE, check_motion, cut, missing, motion, outside, owes, shared_legs, speeds_of
+from check_group_queries import ANSWERS, FIELDS, KINDS, LIMITS, OUTSIDE, check_jerk_limit, check_motion, cut, missing, motion, outside, owes, shared_legs, speeds_of
 
 
 def shared(**changes):
@@ -47,6 +51,68 @@ class Legs(unittest.TestCase):
         self.assertEqual(cut(low, high, Q(1, 4)), [(Q(-1, 2), 1), (Q(1), 1), (Q(1, 2), 1)])
         with self.assertRaises(ValueError):
             cut(low, [(Q(1), Q(1))], Q(0))
+
+
+class Jerks(unittest.TestCase):
+    """A motion from the acceleration 0 to 2 in 1 s, twice as far as its reference: that of tests/attacks/joint_modes/proofs/Jerks.antt."""
+
+    def ramp(self):
+        x = shared(kind=1, t=Q(1), l0=Q(1), raf=Q(1), num=Q(2))
+        words = [x["kind"] | int(x["down"]) << 32, *(one.word(float(x[name])) for name in FIELDS)]
+        trajectory = motion.GroupTrajectory.__new__(motion.GroupTrajectory)
+        trajectory._raw = SimpleNamespace(row=0, flip=0, lead=0, words=[0] * 14 + words)
+        return trajectory
+
+    def check(self, j, others=(), v=5.0, start=(0.0, 1.0, 0.0), target=(3.0, 2.0, 2.0)):
+        check_jerk_limit(self.ramp(), [motion.Joint(start, target, v, 4.0, j), *others], 0, Counter())
+
+    def test_the_limit_is_exact(self):
+        self.check(2.0)
+        self.check(math.inf)
+        rest = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+        below = math.nextafter(2.0, 0)
+        for j, how in ((1.0, {}), (below, {"start": (0.0, 0.0, 0.0)}), (below, {"target": (3.0, 0.0, 0.0)}), (below, {"others": [rest], "target": (3.0, 0.0, 0.0)}),
+                       (2.0 - 1e-12, {"v": 1e9}), (below, {"v": 999999999.5}), (below, {"v": 0.5}), (below, {"start": (0.0, 1.0, 4.1)}), (below, {"start": (0.0, 4.0, 3.0)})):
+            with self.subTest(j=j, how=how), self.assertRaisesRegex(ValueError, "past its limit"):
+                self.check(j, **how)
+
+    def test_the_start_and_the_target_in_motion_can_be_of_two_joints_of_the_group(self):
+        ends = {"start": (0.0, 1.0, 0.0), "target": (3.0, 0.0, 0.0)}
+        other = lambda mode: motion.Joint((0, 0, 0), (1, 1, 0), 3, 3, 3, mode=mode)
+        self.check(math.nextafter(2.0, 0), [other("time")], **ends)
+        with self.assertRaisesRegex(ValueError, "past its limit"):
+            self.check(math.nextafter(2.0, 0), [other("independent")], **ends)
+
+    def own(self):
+        """An ordinary trajectory from rest to rest, whose jerk is 2."""
+        tr = dict.fromkeys(one.NAMES, 0) | {"row": 4, "j": one.word(2.0), "w0": one.word(0.5)}
+        return SimpleNamespace(_raw=SimpleNamespace(row=4, flip=0, lead=0, words=[tr[name] for name in one.NAMES[2:]]))
+
+    def test_a_motion_of_its_own(self):
+        joint = lambda j: motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, j)
+        check_jerk_limit(self.own(), [joint(2.0)], 0, Counter())
+        with self.assertRaisesRegex(ValueError, "past its limit"):
+            check_jerk_limit(self.own(), [joint(1.0)], 0, Counter())
+
+    def test_every_planned_motion_is_checked(self):
+        # Each call of the library gives one motion, whose jerk is past every limit below 2, and nothing else is looked at.
+        joints = [motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)] * 2
+        given = ("position", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+        for kind in (self.ramp, self.own):
+            with (self.subTest(kind.__name__),
+                  patch.multiple(checker, FIXED=[joints], CRUISES=[], OUTSIDE=[given], check_motion=lambda *_: None, calls=lambda rng, n: [], special=lambda rng: joints,
+                                 at_once=lambda rng: joints, single=lambda rng: given, open_single=lambda rng: given),
+                  patch.object(motion, "plan", lambda *_, **__: kind()), patch.object(motion, "plan_joints", lambda group, **_: [kind() for _ in group])):
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertFalse(checker.check(3, 1))
+                for place in ("call 0, joint 0", "call 0, joint 1", "single joint 0", "single joint 1", "start outside"):
+                    self.assertRegex(out.getvalue(), f"{place}: ValueError: the jerk 2.0 past its limit")
+
+    def test_a_raise_is_1024_numbers(self):
+        self.check(one.number(one.word(2.0) - 1024))
+        self.check(math.nextafter(2.0, 0), v=math.inf)
+        with self.assertRaisesRegex(ValueError, "past its limit"):
+            self.check(one.number(one.word(2.0) - 1025))
 
 
 class Times(unittest.TestCase):

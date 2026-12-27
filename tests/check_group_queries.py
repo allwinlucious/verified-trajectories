@@ -238,6 +238,39 @@ def get_back(joints):
     return {group[i] for i in aligned} if isinstance(aligned, dict) else set()
 
 
+def lifted(limit):
+    """A limit after the largest raise, 1024 binary64 numbers further and below 1e9. An infinite or a zero one stays."""
+    return one.number(min(one.word(limit) + 1024, one.word(1e9) - 1)) if 1e-6 <= limit < 1e9 else limit
+
+
+def able(joint):
+    """Whether the joint takes part in a raise: its speeds stay clear of 1e9, and the largest raise has room for its start (`Able` in
+    rattle/group_motion/specs/Raise.antt)."""
+    (_, u, b), placed = map(Q, joint.current), joint.control == "position"
+    v, a, j = map(lifted, (joint.v_max, joint.a_max, joint.j_max))
+    if placed and 999999999 < joint.v_max < math.inf or j < math.inf and a < math.inf and abs(b) > a:
+        return False
+    left = u + b * abs(b) / (2 * Q(j)) if 0 < j < math.inf else u
+    return not placed or v == math.inf or max(abs(u), abs(left)) <= v
+
+
+def jerk_limit(joints, i):
+    """What the jerk of joint i may reach: its limit, raised only if it has room and some joint of the group starts and some target is in motion.
+    A joint outside the group is planned by itself."""
+    group = [joint for joint in joints if grouped(joint)] if grouped(joints[i]) else [joints[i]]
+    moves = any(any(joint.current[1:]) for joint in group) and any(any(joint.target[1:]) for joint in group)
+    return lifted(joints[i].j_max) if moves and able(joints[i]) else joints[i].j_max
+
+
+def check_jerk_limit(trajectory, joints, i, tally):
+    """The jerk of a motion without a way back keeps the limit that was asked for, exactly."""
+    if trajectory._raw.lead or joints[i].mode == "off" or joints[i].j_max == math.inf:
+        return
+    most = max((abs(6 * c[3]) for start, end, c in legs_of(trajectory) if start < end), default=0)
+    require(most <= Q(jerk_limit(joints, i)), f"the jerk {float(most)} past its limit")
+    tally["the jerk limit", "kept" if most <= joints[i].j_max else "raised"] += 1
+
+
 def check_motion(rng, trajectory, given, tally, off=False, along=False):
     raw = trajectory._raw
     require(bool(raw.lead) == (along or outside(given) and not off), "a way back from a start within the limits" if raw.lead else "no way back from a start outside the limits")
@@ -411,6 +444,11 @@ def arguments(joint):
     return joint.control, *joint.current, *joint.target, joint.v_max, joint.a_max, joint.j_max
 
 
+def as_joint(given):
+    """The joint of such an input."""
+    return motion.Joint(given[1:4], given[4:7], *given[7:], control=given[0])
+
+
 # From rest to rest on long cruises: the phases of the first joints end up to 4.001 2^-53 of the distance short of the target, so only
 # a bound by the distance counts their end.
 CRUISES = [
@@ -463,6 +501,7 @@ def check(count, seed):
         for i, trajectory in enumerate(plan):
             try:
                 check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned)
+                check_jerk_limit(trajectory, joints, i, tally)
             except (ValueError, OverflowError, AssertionError, motion.Error) as error:
                 failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
     for n in range(2 * count):
@@ -479,15 +518,17 @@ def check(count, seed):
             tally[kind, "motions"] += 1
         try:
             check_motion(rng, trajectory, given, tally)
+            check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"single joint {n}: {type(error).__name__}: {error}: {trajectory._raw.row} {list(trajectory._raw.words)}")
     for given in OUTSIDE:
-        joint = motion.Joint(given[1:4], given[4:7], *given[7:], control=given[0])
+        joint = as_joint(given)
         rest = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
         try:
             check_motion(rng, motion.plan(given[1:4], given[4:7], *given[7:], control=given[0]), given, tally)
-            for one_joint, trajectory in zip((joint, rest), motion.plan_joints([joint, rest])):
-                check_motion(rng, trajectory, arguments(one_joint), tally)
+            for i, trajectory in enumerate(motion.plan_joints([joint, rest])):
+                check_motion(rng, trajectory, arguments((joint, rest)[i]), tally)
+                check_jerk_limit(trajectory, [joint, rest], i, tally)
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"start outside: {type(error).__name__}: {error}: {given}")
     for (name, kind), amount in sorted(tally.items()):
