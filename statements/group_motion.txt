@@ -170,14 +170,14 @@ use motion::sides::sided;
 use durations::grid::{ cycle, first, inside, least, next, word };
 use durations::step::{ Joint, step };
 use ramps::nat::{ at_most, constant, decode, times };
-use crate::group::{ Pace, Plan, questions };
+use crate::group::{ Pace, Plan, chosen, proper, questions };
 use crate::line;
 use crate::line::{ Error, Fault, Member, after, inputs, reference, second };
 use crate::steady::{ Date, dates };
 ghost
-  { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Early, Hopeless, Lifts, On, Put, Saves
-  , Some-able as Able_in, Under-way as Moves_on, Useless, Vain, Counts as Counts_all, Saves-none as Saved_none
-  , some-goes as goes_some, some-starts as starts_some, cycle-of as cycle_of, earliest as earliest_of }
+  { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Beats, Hopeless, Lifts, On, Put, Saves
+  , Some-able as Able_in, Under-way as Moves_on, Useless, Counts as Counts_all, Saves-none as Saved_none,
+  some-goes as goes_some, some-starts as starts_some, cycle-of as cycle_of, earliest as earliest_of }
   ;
 ghost { from Rattle.durations.specs use Allowed, At, Paced };
 ghost { from Rattle.durations.specs.Step use After, Can, Each, Each1, F, Valid, last as last_word };
@@ -191,16 +191,10 @@ ghost { from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌ };
   requires { k ≤ 1024 }
   ensures some { (ls : _) → result ≡ Some ls → Lifts k members.now ls }
   ensures none { result ≡ None → (ls : _) → ¬ (Lifts k members.now ls) }
-#[derive(Drop)] pub enum Most { Hopeless, Useless, Counts(Plan), }
-#[total] pub fn most<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>) -> Most
+#[total] pub fn solves<level l>(members: &[Member], pace: Pace) ->(Result<Plan, Fault>, u64)
   where l >= 1, logic l
-  ensures hopeless { result ≡ types.Hopeless → Vain members.now pace slow.now }
-  ensures useless { result ≡ types.Useless → Useless 1024 members.now pace slow.now }
-  ensures counts
-    { (plan : _) → result ≡ types.Counts plan → ((ls : _)
-  × Lifts 1024 members.now ls
-  × specs.Arranged ls pace (Ok plan))
-  × Saves slow.now plan }
+  ensures { Arranged members.now pace result.0 }
+  ensures few { result.1 ≤ 12 }
 #[total] pub fn arrange<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures { Arranged members.now pace result }
@@ -1375,11 +1369,14 @@ Saves-for TrajectoryDuration =
 abbrev pub Early : ℕ → ℕ → Type 0
 Early held t =
   (1025 // 1) ⊠ value t ≼ (1024 // 1) ⊠ value held
-abbrev pub Saves : Result group-Plan line-Fault → group-Plan → Type 0
-Saves (Ok slow) quick =
-  Early slow.duration quick.duration
-Saves (Err f) quick =
+abbrev pub Beats : Result group-Plan line-Fault → ℕ → Type 0
+Beats (Ok slow) t =
+  Early slow.duration t
+Beats (Err f) t =
   Saves-for f.error
+abbrev pub Saves : Result group-Plan line-Fault → group-Plan → Type 0
+Saves slow quick =
+  Beats slow quick.duration
 abbrev pub Counts : Result group-Plan line-Fault → Result group-Plan line-Fault → Type 0
 Counts slow (Ok quick) =
   Saves slow quick
@@ -1413,19 +1410,14 @@ On None T =
 On (Some c) T =
   (k : ℕ)
   × (T ≡ real (lasting k c))
-abbrev pub Too-late : List line-Member → group-Pace → ℕ → Type 1
-Too-late ms pace held =
+abbrev pub Hopeless : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Hopeless ms pace slow =
   (is : List input-Input)
   × Put ms is
   × ((qs : List JointV)
   × Asks is qs
   × ((T : ℝ) → F (earliest pace) ≤ℝ T → On (cycle-of pace) T → Each1 (Can T) qs → ((n : ℕ) (i : input-Input) →
-  Frozen-at is n i → Meets T i) → (t : ℕ) → t ≤ last → T ≤ℝ F t → ¬ (Early held t)))
-abbrev pub Hopeless : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
-Hopeless ms pace (Ok slow) =
-  Too-late ms pace slow.duration
-Hopeless ms pace (Err f) =
-  Lift ⊥
+  Frozen-at is n i → Meets T i) → (t : ℕ) → t ≤ last → T ≤ℝ F t → ¬ (Beats slow t)))
 abbrev pub Useless : ℕ → List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Useless k ms pace slow =
   ◌⊎◌ { 0, 1 } ((ls : List line-Member) → ¬ (Lifts k ms ls)) ((ls : List line-Member)
