@@ -399,8 +399,8 @@ static void timed(int rounds, size_t cases, int only) {
             if (round >= 0) ns[way].push_back((now() - from) / (repeats * cases));
         }
         if (only >= 0) {
-            // One line of callgrind's totals for each of these.
-            CALLGRIND_DUMP_STATS_AT((std::to_string(joints) + " " + start + " " + jerkless[!limited]).c_str());
+            const std::string name = std::to_string(joints) + " " + start + " " + jerkless[!limited];
+            CALLGRIND_DUMP_STATS_AT(name.c_str());
             continue;
         }
         for (auto &x : ns) std::sort(x.begin(), x.end());
@@ -464,7 +464,8 @@ static void timed_cycles(int rounds, size_t cases, int only) {
                 if (only >= 0) CALLGRIND_TOGGLE_COLLECT;
             }
             if (round >= 0) ns[way].push_back(spent / cycles);
-            if (only >= 0) CALLGRIND_DUMP_STATS_AT(("cycles " + std::to_string(cycles) + " " + std::to_string(n) + " " + jerkless[!limited]).c_str());
+            const std::string name = "cycles " + std::to_string(cycles) + " " + std::to_string(n) + " " + jerkless[!limited];
+            if (only >= 0) CALLGRIND_DUMP_STATS_AT(name.c_str());
         }
         if (only >= 0) continue;
         for (auto &x : ns) std::sort(x.begin(), x.end());
