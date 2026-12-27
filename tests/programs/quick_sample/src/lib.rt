@@ -1,7 +1,8 @@
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 
-//! An unproved prototype: samples in floating point with a bound on the error, and today's way where the bound cannot tell.
+//! Samples and control cycles in floating point with a bound on the error, without proofs. A call that the bound does not decide
+//! says so, and is left to the library.
 
 pub mod cycle;
 pub mod four;
@@ -12,13 +13,12 @@ pub mod own;
 pub mod walk;
 
 use std::alloc::Heap;
+use std::hint::black_box;
 use std::mem::MaybeUninit;
 
-use joint_modes::motion::Motion as Main;
 use motion::input::State;
 use motion::sample::{Trajectory, wellformed};
 use outside::parts::{self, Lead, Motion as Single};
-use outside_joints::motion::{Motion, sample};
 use pairs::exact::{Pair, two_sum};
 use shared_motion::sample::Shared;
 
@@ -38,12 +38,24 @@ const HIGH: u64 = 9223372036854775808;
 pub struct Quick {
     pub state: State,
     pub jerk: f64,
-    /// 0, or what the bound did not decide: 1 the acceleration, 2 the speed, 4 the position, 8 the phase or the words.
+    /// 0, or a sum of the reasons below.
     pub open: u32,
     pub jerk_known: u32,
     /// Whether the motion has ended, for a state that is known.
     pub ended: u64,
 }
+
+// What the bound did not decide, or did not look at.
+const ACCELERATION: u32 = 1;
+const SPEED: u32 = 2;
+const PLACE: u32 = 4;
+const PHASE: u32 = 8;
+// The library refuses these words, or may.
+const WORDS: u32 = 16;
+// A motion without a jerk limit whose lengths are not times.
+const SCALE: u32 = 32;
+const OUTSIDE: u32 = 64;
+const SETTINGS: u32 = 128;
 
 /// `motion_move` of include/motion.h.
 #[derive(Copy, Clone, Drop)]
@@ -69,7 +81,7 @@ pub fn finish<T: Number>(x: &Found<T>) -> Quick {
     let (a, ka) = cut(x.a.pair(), if x.a.sure() { 0.0 } else { x.ea });
     let (v, kv) = beside(x.v, x.ev, x.sides.0);
     let (p, kp) = beside(x.p, x.ep, x.sides.1);
-    let open = (if ka { 0 } else { 1 }) + (if kv { 0 } else { 2 }) + (if kp { 0 } else { 4 }) + (if x.known { 0 } else { 8 });
+    let open = (if ka { 0 } else { ACCELERATION }) + (if kv { 0 } else { SPEED }) + (if kp { 0 } else { PLACE }) + (if x.known { 0 } else { PHASE });
     Quick {
         state: State { p: value(p), v: value(v), a: value(a) },
         // Not -0.0.
@@ -80,7 +92,10 @@ pub fn finish<T: Number>(x: &Found<T>) -> Quick {
     }
 }
 
-const UNKNOWN: Quick = Quick { state: State { p: 0.0, v: 0.0, a: 0.0 }, jerk: 0.0, open: 8, jerk_known: 0, ended: 0 };
+#[inline(always)]
+fn open(why: u32) -> Quick {
+    Quick { state: State { p: 0.0, v: 0.0, a: 0.0 }, jerk: 0.0, open: why, jerk_known: 0, ended: 0 }
+}
 
 #[inline(always)]
 fn bare(word: u64) -> f64 {
@@ -105,7 +120,7 @@ fn own_as<T: Number>(tr: &Trajectory, t: Pair) -> Quick {
             return Quick { state: State { p: bare(tr.p0), v: bare(tr.v0), a: bare(tr.a0) }, jerk: 0.0, open: 0, jerk_known: 1, ended: 0 };
         }
         if jumps && !x.known {
-            return UNKNOWN;
+            return open(PHASE);
         }
         return first(tr.p0, tr.v0, if jumps { x.a.pair().high } else { value(tr.a0) }, &x);
     }
@@ -120,8 +135,9 @@ fn own_watched(tr: &Trajectory, t: Pair) -> Quick {
 /// One joint's own motion at a time that is not negative.
 #[inline(always)]
 pub fn own_at(tr: &Trajectory, t: Pair, jerk: bool) -> Quick {
-    if !own_ready(tr, t.high) {
-        return UNKNOWN;
+    let why = own_words(tr, t.high);
+    if why != 0 {
+        return open(why);
     }
     let x = own_as::<Pair>(tr, t);
     if x.open == 0 && (!jerk || x.jerk_known == 1) { x } else { own_watched(tr, t) }
@@ -137,22 +153,34 @@ fn ranged(x: u64) -> bool {
     x % HIGH < RANGE
 }
 
-// Whether the words are a motion that has phases, at a time in the range of all bounds.
+// 0 for the words of a motion at a time in the range of all bounds, or why not.
 #[inline(always)]
-fn own_ready(tr: &Trajectory, t: f64) -> bool {
-    wellformed(tr) && value(tr.j) >= LEAST && t >= 0.0 && t < 1e15
+fn own_words(tr: &Trajectory, t: f64) -> u32 {
+    if !wellformed(tr) || !(value(tr.j) > 0.0) || !(t >= 0.0) {
+        return WORDS;
+    }
+    let ranged = value(tr.j) >= LEAST && t < 1e15
         && ranged(tr.p0) && ranged(tr.v0) && ranged(tr.a0) && ranged(tr.pf) && ranged(tr.vf) && ranged(tr.af) && ranged(tr.j)
-        && ranged(tr.lim) && ranged(tr.w0) && ranged(tr.w1) && ranged(tr.w2) && ranged(tr.w3) && ranged(tr.w4)
+        && ranged(tr.lim) && ranged(tr.w0) && ranged(tr.w1) && ranged(tr.w2) && ranged(tr.w3) && ranged(tr.w4);
+    if !ranged {
+        return OUTSIDE;
+    }
+    // The lengths of a motion are j times a time.
+    if (tr.row == 0 || tr.row == 2 || tr.row == 5) && value(tr.j) != 1.0 { SCALE } else { 0 }
 }
 
 #[inline(always)]
-fn whole(m: &Shared) -> bool {
-    m.kind <= 4 && m.down <= 1 && m.h0 <= 5 && (m.kind != 0 || m.l0 <= 5) && (if m.kind == 0 { true } else { ranged(m.l0) })
+fn group_words(m: &Shared, t: f64) -> u32 {
+    let named = m.kind <= 4 && m.down <= 1 && m.h0 <= 5 && (m.kind != 0 || m.l0 <= 5);
+    if !named || !(value(m.j) > 0.0) || !(value(m.den) > 0.0) || !(value(m.t) >= 0.0) || !(t >= 0.0) {
+        return WORDS;
+    }
+    let ranged = value(m.j) >= LEAST && value(m.den) >= LEAST && t < 1e15 && (m.kind == 0 || ranged(m.l0))
         && ranged(m.p0) && ranged(m.v0) && ranged(m.a0) && ranged(m.pf) && ranged(m.vf) && ranged(m.af)
         && ranged(m.weight) && ranged(m.l1) && ranged(m.l2) && ranged(m.l3) && ranged(m.l4) && ranged(m.h1)
         && ranged(m.h2) && ranged(m.h3) && ranged(m.h4) && ranged(m.rp) && ranged(m.rv) && ranged(m.ra)
-        && ranged(m.rvf) && ranged(m.raf) && ranged(m.num) && ranged(m.den) && ranged(m.t) && ranged(m.j)
-        && value(m.j) >= LEAST && value(m.den) >= LEAST && value(m.t) >= 0.0
+        && ranged(m.rvf) && ranged(m.raf) && ranged(m.num) && ranged(m.den) && ranged(m.t) && ranged(m.j);
+    if ranged { 0 } else { OUTSIDE }
 }
 
 #[inline(always)]
@@ -160,12 +188,12 @@ fn group_as<T: Number>(m: &Shared, t: Pair) -> Quick {
     let x = group::at::<T>(m, T::both(t.high, t.low));
     if t.high == 0.0 {
         if !x.known || m.kind == 4 || value(m.t) == 0.0 {
-            return UNKNOWN;
+            return open(PHASE);
         }
         if m.a0 == HIGH {
             // The motion's own acceleration, here the only number that is not a word.
             let (a, known) = cut(x.a.pair(), if x.a.sure() { 0.0 } else { x.ea });
-            return if known { first(m.p0, m.v0, value(a), &x) } else { UNKNOWN };
+            return if known { first(m.p0, m.v0, value(a), &x) } else { open(PHASE) };
         }
         return first(m.p0, m.v0, value(m.a0), &x);
     }
@@ -180,37 +208,41 @@ fn group_watched(m: &Shared, t: Pair) -> Quick {
 /// A joint's motion in a group at a time that is not negative.
 #[inline(always)]
 pub fn group_at(m: &Shared, t: Pair, jerk: bool) -> Quick {
-    if !whole(m) || !(t.high >= 0.0) || !(t.high < 1e15) {
-        return UNKNOWN;
+    let why = group_words(m, t.high);
+    if why != 0 {
+        return open(why);
     }
     let x = group_as::<Pair>(m, t);
     if x.open == 0 && (!jerk || x.jerk_known == 1) { x } else { group_watched(m, t) }
 }
 
-// The time since the main part began, if that is known to be behind.
+// The time since the main part began, if that is known to be behind, or why there is none.
 #[inline(always)]
-fn since(lead: &Lead, t: Pair) -> Option<Pair> {
-    let from = two_sum(value(lead.d1), value(lead.d2));
-    let d = subtract(t, from);
-    // The words of a way back without a jerk limit have no acceleration.
-    let tidy = lead.kind != 2 || lead.a0 == 0;
-    if tidy && parts::formed(lead) && ranged(lead.d1) && ranged(lead.d2) && d.high > LOSS * t.high { Some(d) } else { None }
+fn since(lead: &Lead, t: Pair) -> Result<Pair, u32> {
+    if !tidy(lead) || !parts::formed(lead) || !(t.high >= 0.0) {
+        return Err(WORDS);
+    }
+    if !ranged(lead.d1) || !ranged(lead.d2) || !(t.high < 1e15) {
+        return Err(OUTSIDE);
+    }
+    let d = subtract(t, two_sum(value(lead.d1), value(lead.d2)));
+    if d.high > LOSS * t.high { Ok(d) } else { Err(PHASE) }
 }
 
-// Without a way back all of its words are 0.
+// The words that a way back leaves at 0: all where there is none, and the acceleration of one without a jerk limit.
 #[inline(always)]
 fn tidy(x: &Lead) -> bool {
-    x.down as u64 | x.p0 | x.v0 | x.a0 | x.rate | x.d1 | x.d2 == 0
+    if x.kind == 0 { x.down as u64 | x.p0 | x.v0 | x.a0 | x.rate | x.d1 | x.d2 == 0 } else { x.kind != 2 || x.a0 == 0 }
 }
 
 #[inline(always)]
 pub fn single_at(m: &Single, t: Pair, jerk: bool) -> Quick {
     if m.lead.kind == 0 {
-        return if tidy(&m.lead) { own_at(&m.main, t, jerk) } else { UNKNOWN };
+        return if tidy(&m.lead) { own_at(&m.main, t, jerk) } else { open(WORDS) };
     }
     match since(&m.lead, t) {
-        Some(d) => own_at(&m.main, d, jerk),
-        None => UNKNOWN,
+        Ok(d) => own_at(&m.main, d, jerk),
+        Err(why) => open(why),
     }
 }
 
@@ -220,16 +252,16 @@ pub fn kept_as<T: Number>(m: &Move, t: f64) -> Kept {
     let mut d = float::<Pair>(t);
     if m.lead.kind != 0 {
         match since(&m.lead, d) {
-            Some(past) => d = past,
-            None => return NOTHING,
+            Ok(past) => d = past,
+            Err(_) => return NOTHING,
         }
     } else if !tidy(&m.lead) {
         return NOTHING;
     }
     if m.shared == 1 {
-        if !whole(&m.group) || !(t < 1e15) { NOTHING } else { keep(&group::at::<T>(&m.group, T::both(d.high, d.low)), t) }
+        if group_words(&m.group, t) != 0 { NOTHING } else { keep(&group::at::<T>(&m.group, T::both(d.high, d.low)), t) }
     } else if m.shared == 0 {
-        if !own_ready(&m.own, t) { NOTHING } else { keep(&own::at::<T>(&m.own, T::both(d.high, d.low)), t) }
+        if own_words(&m.own, t) != 0 { NOTHING } else { keep(&own::at::<T>(&m.own, T::both(d.high, d.low)), t) }
     } else {
         NOTHING
     }
@@ -237,57 +269,56 @@ pub fn kept_as<T: Number>(m: &Move, t: f64) -> Kept {
 
 #[inline(always)]
 pub fn move_at(m: &Move, t: Pair, jerk: bool) -> Quick {
+    let mut from_start = t;
     if m.lead.kind != 0 {
-        return match since(&m.lead, t) {
-            Some(d) => if m.shared == 1 { group_at(&m.group, d, jerk) } else if m.shared == 0 { own_at(&m.own, d, jerk) } else { UNKNOWN },
-            None => UNKNOWN,
-        };
+        match since(&m.lead, t) {
+            Ok(d) => from_start = d,
+            Err(why) => return open(why),
+        }
+    } else if !tidy(&m.lead) {
+        return open(WORDS);
     }
-    if !tidy(&m.lead) {
-        return UNKNOWN;
+    if m.shared == 1 {
+        group_at(&m.group, from_start, jerk)
+    } else if m.shared == 0 {
+        own_at(&m.own, from_start, jerk)
+    } else {
+        open(WORDS)
     }
-    if m.shared == 1 { group_at(&m.group, t, jerk) } else if m.shared == 0 { own_at(&m.own, t, jerk) } else { UNKNOWN }
 }
 
-/// `motion_sample`: 0, 1 where today's way decided, or 2 for an error.
+/// Whether this thread rounds to nearest and keeps subnormal numbers, as `settings` in the crate `ffi` finds out.
+#[inline(always)]
+pub fn default_settings() -> bool {
+    let half_step = black_box(1.1102230246251565e-16);
+    1.0 + half_step == 1.0 && 1.0000000000000002 + half_step == 1.0000000000000004
+        && black_box(1.1125369292536007e-308) + 5.562684646268003e-309 > 0.0
+}
+
+#[inline(always)]
+fn told_or_open(x: Quick, jerk: bool, out: &mut MaybeUninit<Quick>) -> u32 {
+    *out = MaybeUninit::new(x);
+    if x.open == 0 && (!jerk || x.jerk_known == 1) { 0 } else { 1 }
+}
+
+/// `motion_sample`, and with `jerk` also `motion_jerk`: 0, or 1 where these have to be called, with the reasons in `open`.
 #[unsafe(no_mangle)]
 pub extern "C" fn quick_sample(m: Option<&Single>, t: f64, jerk: u32, out: Option<&mut MaybeUninit<Quick>>) -> u32 {
     let (Some(m), Some(out)) = (m, out) else {
-        return 2;
+        return 1;
     };
-    let x = single_at(m, float(t), jerk != 0);
-    if x.open == 0 {
-        *out = MaybeUninit::new(x);
-        return 0;
-    }
-    match parts::sample(m, t) {
-        Ok(state) => {
-            *out = MaybeUninit::new(Quick { state, jerk: 0.0, open: x.open, jerk_known: 0, ended: 0 });
-            1
-        }
-        Err(_) => 2,
-    }
+    let x = if default_settings() { single_at(m, float(t), jerk != 0) } else { open(SETTINGS) };
+    told_or_open(x, jerk != 0, out)
 }
 
-/// `motion_move_sample`, with the same results.
+/// The same for `motion_move_sample` and `motion_move_jerk`.
 #[unsafe(no_mangle)]
 pub extern "C" fn quick_move_sample(m: Option<&Move>, t: f64, jerk: u32, out: Option<&mut MaybeUninit<Quick>>) -> u32 {
     let (Some(m), Some(out)) = (m, out) else {
-        return 2;
+        return 1;
     };
-    let x = move_at(m, float(t), jerk != 0);
-    if x.open == 0 {
-        *out = MaybeUninit::new(x);
-        return 0;
-    }
-    let main = if m.shared == 1 { Main::Shared(m.group) } else { Main::Own(m.own) };
-    match sample(&Motion { main, lead: m.lead }, t) {
-        Ok(state) => {
-            *out = MaybeUninit::new(Quick { state, jerk: 0.0, open: x.open, jerk_known: 0, ended: 0 });
-            1
-        }
-        Err(_) => 2,
-    }
+    let x = if default_settings() { move_at(m, float(t), jerk != 0) } else { open(SETTINGS) };
+    told_or_open(x, jerk != 0, out)
 }
 
 /// The phase of a motion at the time `t`, for `quick_kept_sample`: 0, or 1 where there is none to keep.
@@ -296,6 +327,9 @@ pub extern "C" fn quick_keep(m: Option<&Move>, t: f64, out: Option<&mut MaybeUni
     let (Some(m), Some(out)) = (m, out) else {
         return 1;
     };
+    if !default_settings() {
+        return 1;
+    }
     let mut k = kept_as::<Pair>(m, t);
     if !told(&k, t) {
         k = kept_as::<Watched>(m, t);
@@ -319,7 +353,7 @@ pub extern "C" fn quick_kept_sample(k: Option<&Kept>, t: f64, out: Option<&mut M
     };
     let at = float::<Pair>(t);
     let x = read(k, at);
-    if !holds(k, at) || !x.sure {
+    if !default_settings() || !holds(k, at) || !x.sure {
         return 1;
     }
     *out = MaybeUninit::new(Quick { state: State { p: value(x.p), v: value(x.v), a: value(x.a) }, jerk: k.jerk, open: 0, jerk_known: 1, ended: k.ended });

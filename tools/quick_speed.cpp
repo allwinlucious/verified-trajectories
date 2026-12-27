@@ -1,9 +1,11 @@
-// Compares the unproved samples of rattle/quick_sample bit for bit with the library, and times both in one process.
+// Compares the samples and cycles of tests/programs/quick_sample bit for bit with the library, and times both in one process. What it
+// leaves open is asked of the library, in the times and the counts too.
 //     quick_speed LIBRARY PROTOTYPE check KIND CASES SEED      KIND: plain, round, wide, broken or cycles
 //     quick_speed LIBRARY PROTOTYPE time ROUNDS CASES SEED
 //     quick_speed LIBRARY PROTOTYPE count WAY CASES SEED       for callgrind with --collect-atstart=no: WAY 0 is today's
-//     quick_speed LIBRARY PROTOTYPE cases FILE 0 0             the wrong answers that earlier versions of the prototype gave
-// `check` prints one line per kind of motion and time: samples, those that the bound did not decide, those of the jerk, wrong ones.
+//     quick_speed LIBRARY PROTOTYPE cases FILE 0 0
+// `check` prints one line per kind of motion and time: samples, those left open, those of which only the jerk is, wrong ones. It fails
+// for a wrong one, for a kind that nothing was compared of, and where more is left open than `allowed` says.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,12 +17,13 @@
 #include <random>
 #include <string>
 #include <vector>
+#include <xmmintrin.h>
 #include <valgrind/callgrind.h>
 #include "motion_controller.h"
 #include "motion_joints_controller.h"
 #include "motion_queries.h"
 
-// A phase of a motion that a caller keeps: rattle/quick_sample/src/kept.rt.
+// A phase of a motion that a caller keeps: tests/programs/quick_sample/src/kept.rt.
 struct phase_kept { double from, until, numbers[12]; uint64_t ended; };
 struct quick { motion_state state; double jerk; uint32_t open, jerk_known; uint64_t ended; };
 
@@ -97,7 +100,7 @@ static motion_input alone(const motion_joint &q) {
     return in;
 }
 
-struct count { long all = 0, slow = 0, jerks = 0, wrong = 0, refused = 0, open[4] = {}; };
+struct count { long all = 0, slow = 0, jerks = 0, wrong = 0, refused = 0, open[8] = {}; };
 static std::map<std::string, count> counts;
 
 template <class M> struct ways;
@@ -124,22 +127,18 @@ template <class M> static void compare(const std::string &name, const M &m, doub
     count &c = counts[name];
     ++c.all;
     uint32_t how = ways<M>::quickly(&m, t, 1, &got);
-    if (how == 2) {
-        // Then today's way has refused it already.
-        ++c.refused;
-        return;
-    }
     if (how) {
+        if (!got.open) { ++c.jerks; return; }
+        // The library refuses most of what is left open for its words.
+        if (ways<M>::sample(&m, t, &want) != MOTION_OK) { ++c.refused; return; }
         ++c.slow;
-        for (int i = 0; i < 4; ++i) c.open[i] += how == 1 && got.open >> i & 1;
+        for (int i = 0; i < 8; ++i) c.open[i] += got.open >> i & 1;
         return;
     }
     bool refused = ways<M>::sample(&m, t, &want) != MOTION_OK, bad = refused || !same(want.p, got.state.p) || !same(want.v, got.state.v)
         || !same(want.a, got.state.a);
-    if (got.jerk_known) {
-        double jerk;
-        bad |= ways<M>::jerk(&m, t, &jerk) != MOTION_OK || !same(jerk, got.jerk);
-    } else ++c.jerks;
+    double jerk;
+    bad |= !got.jerk_known || ways<M>::jerk(&m, t, &jerk) != MOTION_OK || !same(jerk, got.jerk);
     if (bad && ++c.wrong <= 3) {
         std::printf("WRONG %s t=%a\n  got  %a %a %a jerk %a\n  want %a %a %a\n  words", name.c_str(), t, got.state.p, got.state.v, got.state.a,
                     got.jerk, want.p, want.v, want.a);
@@ -195,6 +194,7 @@ static void from_kept(const std::string &name, const motion_move &m, double end)
 static const double paces[] = {0.001, 0.002, 0.005, 0.01, 0.0078125, 0.25, 1e-6, 1. / 3};
 
 // Both controllers get the same requests for several joints; the prototype hands the cycles that it does not answer to the library.
+static long settled = 0;  // cycles at rest from a kept phase
 static void loops(const std::string &source, long cases) {
     static auto quickly = find<joints_cycle>(prototype, "quick_joints_update");
     static auto alone_quickly = find<one_cycle>(prototype, "quick_update");
@@ -249,7 +249,13 @@ static void loops(const std::string &source, long cases) {
 
             if (random_() % 150 == 0) ask.target.p = number(source, -3, 3);
             uint32_t one = today_motion_controller_update()(&single[0], &ask, &told[0]), two = MOTION_OK;
-            if (alone_quickly(&single[1], &kept_one, &ask, &told[1])) {
+            const phase_kept before = kept_one;
+            const bool rests = told[0].finished && told[0].state.v == 0 && told[0].state.a == 0 && before.until > before.from && before.ended;
+            const uint32_t left = alone_quickly(&single[1], &kept_one, &ask, &told[1]);
+            // The phase of a motion that has come to rest is not looked for again.
+            if (!left && rests && before.from != kept_one.from && ++d.wrong <= 3) std::printf("WRONG: a phase looked for again in cycle %d\n", k);
+            settled += !left && rests;
+            if (left) {
                 two = today_motion_controller_update()(&single[1], &ask, &told[1]);
                 if (two == MOTION_OK && !told[1].new_calculation) ++d.slow; else ++d.refused;
             }
@@ -262,12 +268,23 @@ static void loops(const std::string &source, long cases) {
     }
 }
 
+// A word at an end of a range, or one of a motion with a bit changed or from another place.
+static uint64_t damaged(uint64_t old, uint64_t other) {
+    static const uint64_t ends[] = {0, 1, 2, 3, 0x000fffffffffffff, 0x0010000000000000, 0x3cb0000000000000, 0x3ff0000000000000, 0x3ff0000000000001,
+                                    0x4620000000000000, 0x4630000000000000, 0x7fdfffffffffffff, 0x7fefffffffffffff, 0x7ff0000000000000, 0x7ff8000000000000};
+    switch (random_() % 4) {
+        case 0: return other;
+        case 1: return ends[random_() % (sizeof ends / 8)] | random_() << 63;
+        default: return old ^ uint64_t(1) << (random_() % 64);
+    }
+}
+
 static void broken(motion_trajectory m, double end) {
     uint64_t *w = reinterpret_cast<uint64_t *>(&m);
     for (int i = 0; i < 40; ++i) {
         uint64_t before = w[random_() % 21], *at = &w[random_() % 21];
         uint64_t old = *at;
-        *at = random_() % 3 ? *at ^ (uint64_t(1) << (random_() % 64)) : before;
+        *at = damaged(old, before);
         for (int k = 0; k < 3; ++k) compare("one, broken words", m, end * draw(0, 1.2));
         if (random_() % 4) *at = old;
     }
@@ -275,30 +292,49 @@ static void broken(motion_trajectory m, double end) {
 static void broken(motion_move m, double end) {
     uint64_t *w = reinterpret_cast<uint64_t *>(&m);
     for (int i = 0; i < 40; ++i) {
-        size_t from = m.shared ? 15 : 1, many = m.shared ? 28 : 14;
+        size_t from = m.shared ? 15 : 1, many = m.shared ? 27 : 14;
         uint64_t *at = &w[from + random_() % many], before = w[from + random_() % many], old = *at;
-        *at = random_() % 3 ? *at ^ (uint64_t(1) << (random_() % 64)) : before;
+        *at = damaged(old, before);
         for (int k = 0; k < 3; ++k) compare("group, broken words", m, end * draw(0, 1.2));
         if (random_() % 4) *at = old;
     }
 }
 
-static void summary() {
-    long wrong = 0;
+// The largest part, in percent, of the samples and cycles of a kind that may be left open.
+static double allowed(const std::string &name) {
+    auto has = [&](const char *part) { return name.find(part) != name.npos; };
+    if (has("broken") || has("tiny and huge")) return 100;  // most of them are no motion, or states below any bound
+    if (has("next to a switch")) return 20;
+    if (has("phases kept")) return 25;
+    if (has("cycles")) return 15;
+    if (has("from a kept phase")) return 5;
+    return 1;
+}
+
+static void summary(const std::vector<std::string> &kinds) {
+    bool failed = false;
     for (const auto &c : counts) {
-        std::printf("%-45s %10ld refused %ld, undecided %.4f%% (a %.4f v %.4f p %.4f phase %.4f), jerk alone %.4f%%, wrong %ld\n", c.first.c_str(),
-                    c.second.all, c.second.refused,
-                    100. * c.second.slow / c.second.all, 100. * c.second.open[0] / c.second.all,
-                    100. * c.second.open[1] / c.second.all, 100. * c.second.open[2] / c.second.all, 100. * c.second.open[3] / c.second.all, 100. * c.second.jerks / c.second.all, c.second.wrong);
-        wrong += c.second.wrong;
+        const count &x = c.second;
+        const double part = 100. / std::max(1L, x.all);
+        const bool often = part * (x.slow + x.jerks) > allowed(c.first) && x.slow + x.jerks > 5;
+        std::printf("%-45s %10ld refused %ld, open %.4f%% (a %.4f v %.4f p %.4f phase %.4f words %.4f scale %.4f range %.4f), jerk alone %.4f%%, wrong %ld%s\n",
+                    c.first.c_str(), x.all, x.refused, part * x.slow, part * x.open[0], part * x.open[1], part * x.open[2], part * x.open[3], part * x.open[4],
+                    part * x.open[5], part * x.open[6], part * x.jerks, x.wrong, often ? "  TOO OFTEN" : "");
+        failed |= x.wrong || often;
     }
-    if (wrong) std::exit(1);
+    for (const std::string &kind : kinds) {
+        long compared = 0;
+        for (const auto &c : counts) if (c.first.find(kind) != c.first.npos) compared += c.second.all - c.second.slow - c.second.jerks - c.second.refused;
+        if (compared < 100) std::printf("only %ld answers were compared of: %s\n", compared, kind.c_str()), failed = true;
+    }
+    if (failed) std::exit(1);
 }
 
 static void check(const std::string &kind, long cases) {
     if (kind == "cycles") {
         for (const char *source : {"plain", "round", "wide"}) loops(source, cases);
-        return summary();
+        if (settled < 100) std::printf("only %ld cycles at rest\n", settled), std::exit(1);
+        return summary({"cycles of joints, plain", "cycles of joints, round", "cycles of joints, wide", "cycles of one joint, plain", "cycles of one joint, round", "cycles of one joint, wide"});
     }
     const std::string source = kind == "broken" ? "plain" : kind;
     for (long i = 0; i < cases; ++i) {
@@ -333,14 +369,19 @@ static void check(const std::string &kind, long cases) {
             from_kept(name, moves[k], end);
         }
     }
-    summary();
+    if (kind == "broken") return summary({"one, broken words", "group, broken words"});
+    std::vector<std::string> kinds;
+    for (const char *what : {"one, jerk limit", "one, no jerk limit", "group, jerk limit", "group, no jerk limit"})
+        for (const char *when : {" on the way", " after the end", " at round times", " next to a switch"}) kinds.push_back(std::string(what) + when);
+    for (const char *what : {"group, jerk limit", "group, no jerk limit"}) kinds.push_back(std::string(what) + " from a kept phase");
+    summary(kinds);
 }
 
 // The times of samples in alternating rounds, in ns per sample. One of a kind: one joint, or `joints` that move together.
 static void timed(int rounds, size_t cases, int only) {
     static auto keep = find<keep_phase>(prototype, "quick_keep");
     static auto read = find<kept_sample>(prototype, "quick_kept_sample");
-    printf("%-30s %10s %10s %10s %10s %10s\n", only < 0 ? "ns, median of the rounds" : "instructions", "today", "new", "today+jerk", "new+jerk", "kept+jerk");
+    printf("%-30s %10s %10s %10s %10s %10s\n", only < 0 ? "ns, median of the rounds" : "instructions", "library", "new", "library+jerk", "new+jerk", "kept+jerk");
     for (size_t joints : {1, 7}) for (bool limited : {true, false}) for (const char *start : {"rest", "moving"}) {
         std::vector<motion_trajectory> ones;
         std::vector<motion_move> moves;
@@ -367,10 +408,12 @@ static void timed(int rounds, size_t cases, int only) {
             times.push_back(end * unit());
         }
         std::vector<phase_kept> kept(cases * joints);
+        std::vector<char> no_phase(cases * joints);
+        long asked = 0;
         for (size_t i = 0; i < kept.size(); ++i) {
             motion_move m{};
             if (joints == 1) std::memcpy(reinterpret_cast<uint64_t *>(&m) + 1, &ones[i], 14 * 8); else m = moves[i];
-            keep(&m, times[i / joints], &kept[i]);
+            no_phase[i] = keep(&m, times[i / joints], &kept[i]) != 0;
         }
         std::vector<double> ns[5];
         double sum = 0;
@@ -383,17 +426,22 @@ static void timed(int rounds, size_t cases, int only) {
             double jerk = 0, from = now();
             for (int again = 0; again < repeats; ++again) for (size_t i = 0; i < cases; ++i) for (size_t k = 0; k < joints; ++k) {
                 double t = times[i];
-                if (way == 4) {
-                    read(&kept[i * joints + k], t, &x);
-                } else if (joints == 1) {
-                    if (way % 2) ways<motion_trajectory>::quickly(&ones[i], t, way == 3, &x);
-                    else ways<motion_trajectory>::sample(&ones[i], t, &s), way == 2 && ways<motion_trajectory>::jerk(&ones[i], t, &jerk);
+                const bool jerky = way >= 2;
+                bool left = way == 0 || way == 2;
+                if (way == 4) left = no_phase[i * joints + k] || read(&kept[i * joints + k], t, &x);
+                else if (!left) left = joints == 1 ? ways<motion_trajectory>::quickly(&ones[i], t, jerky, &x) : ways<motion_move>::quickly(&moves[i * joints + k], t, jerky, &x);
+                asked += left && way != 0 && way != 2;
+                if (!left) {
+                    sum += x.state.p;
+                    continue;
+                }
+                if (joints == 1) {
+                    ways<motion_trajectory>::sample(&ones[i], t, &s), jerky && ways<motion_trajectory>::jerk(&ones[i], t, &jerk);
                 } else {
                     const motion_move &m = moves[i * joints + k];
-                    if (way % 2) ways<motion_move>::quickly(&m, t, way == 3, &x);
-                    else ways<motion_move>::sample(&m, t, &s), way == 2 && ways<motion_move>::jerk(&m, t, &jerk);
+                    ways<motion_move>::sample(&m, t, &s), jerky && ways<motion_move>::jerk(&m, t, &jerk);
                 }
-                sum += way % 2 || way == 4 ? x.state.p : s.p;
+                sum += s.p;
             }
             if (only >= 0) CALLGRIND_TOGGLE_COLLECT;
             if (round >= 0) ns[way].push_back((now() - from) / (repeats * cases));
@@ -404,8 +452,8 @@ static void timed(int rounds, size_t cases, int only) {
             continue;
         }
         for (auto &x : ns) std::sort(x.begin(), x.end());
-        std::printf("%zu %-7s %-20s %10.1f %10.1f %10.1f %10.1f %10.1f%s\n", joints, start, jerkless[!limited], ns[0][rounds / 2], ns[1][rounds / 2],
-                    ns[2][rounds / 2], ns[3][rounds / 2], ns[4][rounds / 2], sum == 0.5 ? " " : "");
+        std::printf("%zu %-7s %-20s %10.1f %10.1f %10.1f %10.1f %10.1f   samples asked of the library: %ld%s\n", joints, start, jerkless[!limited], ns[0][rounds / 2], ns[1][rounds / 2],
+                    ns[2][rounds / 2], ns[3][rounds / 2], ns[4][rounds / 2], asked, sum == 0.5 ? " " : "");
     }
 }
 
@@ -413,7 +461,7 @@ static void timed(int rounds, size_t cases, int only) {
 static void timed_cycles(int rounds, size_t cases, int only) {
     static auto quickly = find<joints_cycle>(prototype, "quick_joints_update");
     static auto alone_quickly = find<one_cycle>(prototype, "quick_update");
-    printf("%-34s %10s %10s %10s\n", "ns per cycle of 5 ms", "today", "new", "forgetful");
+    printf("%-34s %10s %10s %10s\n", "ns per cycle of 5 ms", "library", "new", "forgetful");
     for (size_t n : {1, 7}) for (bool limited : {true, false}) {
         std::vector<double> ns[3];
         long slow = 0, all = 0;
@@ -469,24 +517,27 @@ static void timed_cycles(int rounds, size_t cases, int only) {
         }
         if (only >= 0) continue;
         for (auto &x : ns) std::sort(x.begin(), x.end());
-        std::printf("%zu %-32s %10.1f %10.1f %10.1f   cycles for today's way: %ld of %ld\n", n, jerkless[!limited], ns[0][rounds / 2], ns[1][rounds / 2],
+        std::printf("%zu %-32s %10.1f %10.1f %10.1f   cycles asked of the library: %ld of %ld\n", n, jerkless[!limited], ns[0][rounds / 2], ns[1][rounds / 2],
                     n == 1 ? 0. : ns[2][rounds / 2], slow, all);
     }
 }
 
-// A line of the file: what the answer was wrong for, one or move, the time (or, after `kept`, that of the phase and that of the sample),
-// the wrong state and jerk, the right ones or four times `refuse`, and the words of the motion, all numbers as their bits. The library has
-// to give the right answer, and the prototype that one or none.
-static void cases(const char *file) {
+// The reasons in `open`, by their bits.
+static const char *const reasons[] = {"acceleration", "speed", "place", "phase", "words", "scale", "range", "settings"};
+
+// A line of the file: the reason for which the prototype has to leave the call open, or `right` where it has to answer; one or move, the
+// time (after `kept`, that of the phase and that of the sample), a wrong state and jerk, the right ones or four times `refuse`, and
+// the words of the motion, all numbers as their bits. The library has to give the right answer.
+static long cases(const char *file) {
     static auto keep = find<keep_phase>(prototype, "quick_keep");
     static auto read = find<kept_sample>(prototype, "quick_kept_sample");
     std::FILE *in = std::fopen(file, "r");
     if (!in) std::exit(1);
-    char why[64], kind[16];
-    long missed = 0;
+    char due_to[64], kind[16];
+    long failed = 0, all = 0;
     auto word = [&] { unsigned long long w = 0; if (std::fscanf(in, "%llx", &w) != 1) std::exit(1); return uint64_t(w); };
     auto number_of = [](uint64_t w) { double d; std::memcpy(&d, &w, 8); return d; };
-    while (std::fscanf(in, "%63s %15s", why, kind) == 2) {
+    while (std::fscanf(in, "%63s %15s", due_to, kind) == 2) {
         double at = number_of(word()), t = number_of(word());
         uint64_t wrong[4];
         for (uint64_t &w : wrong) w = word();
@@ -506,20 +557,80 @@ static void cases(const char *file) {
         double jerk = 0;
         bool right = alone_ ? today_motion_sample()(&one, t, &want) == MOTION_OK && today_motion_jerk()(&one, t, &jerk) == MOTION_OK
                             : today_motion_move_sample()(&move, t, &want) == MOTION_OK && today_motion_move_jerk()(&move, t, &jerk) == MOTION_OK;
-        quick got;
-        phase_kept k;
-        uint32_t how = !std::strcmp(kind, "kept") ? keep(&move, at, &k) || read(&k, t, &got)
-                     : alone_ ? ways<motion_trajectory>::quickly(&one, t, 1, &got) : ways<motion_move>::quickly(&move, t, 1, &got);
-        bool same_ = right && same(want.p, got.state.p) && same(want.v, got.state.v) && same(want.a, got.state.a) && same(jerk, got.jerk);
         const uint64_t now_[4] = {bits(want.p), bits(want.v), bits(want.a), bits(jerk)};
         // The library agrees with the file, and the wrong answer is one: otherwise the case tests nothing.
         bool still = right != refuses && (!right || (!std::memcmp(now_, due, sizeof due) && std::memcmp(now_, wrong, sizeof wrong)));
-        const char *verdict = !still ? "no case" : how ? "refused" : same_ ? "right" : "missed";
-        std::printf("%-28s %-5s %s\n", why, kind, verdict);
-        missed += !still || (!how && !same_);
+        quick got{};
+        phase_kept k;
+        uint32_t left = !std::strcmp(kind, "kept") ? keep(&move, at, &k) || read(&k, t, &got)
+                      : alone_ ? ways<motion_trajectory>::quickly(&one, t, 1, &got) : ways<motion_move>::quickly(&move, t, 1, &got);
+        std::string verdict;
+        if (!still) verdict = "no case";
+        else if (!left) verdict = right && same(want.p, got.state.p) && same(want.v, got.state.v) && same(want.a, got.state.a) && same(jerk, got.jerk) ? "right" : "missed";
+        else for (int i = 0; i < 8; ++i) if (got.open >> i & 1) verdict += (verdict.empty() ? "" : "+") + std::string(reasons[i]);
+        const bool good = verdict == due_to;
+        std::printf("%-6s %s%s\n", kind, verdict.c_str(), good ? "" : (std::string(", and it has to be ") + due_to).c_str());
+        failed += !good, ++all;
     }
     std::fclose(in);
-    if (missed) std::exit(1);
+    if (!all) std::printf("no case in %s\n", file);
+    return failed + !all;
+}
+
+// Every call of the prototype leaves a thread with other floating-point settings to the library, which refuses it.
+static long settings() {
+    motion_move move{};
+    const double words[] = {0, 1, 1. / 3, 0, 0, 0, 0, 1, 0, 2, 1};
+    std::memcpy(reinterpret_cast<uint64_t *>(&move) + 1, words, sizeof words);
+    motion_trajectory one{};
+    std::memcpy(&one, words, sizeof words);
+    motion_controller controller{};
+    today_motion_controller_init()(&controller, 0.01);
+    motion_input ask{};
+    ask.target.p = 1, ask.limits.v_max = ask.limits.a_max = ask.limits.j_max = 1;
+    motion_output told{};
+    if (today_motion_controller_update()(&controller, &ask, &told) != MOTION_OK) std::exit(1);
+    ask.current = told.state;
+    motion_joint joint{};
+    joint.target = ask.target, joint.limits = ask.limits;
+    motion_joints_head head{};
+    motion_joint_place place{};
+    motion_joints_flags flags{};
+    motion_output out{};
+    if (today_motion_joints_controller_init()(&head, &place, 1, 0.01) != MOTION_OK
+        || today_motion_joints_controller_update()(&head, &place, 1, &joint, 1, nullptr, &out, 1, &flags, nullptr) != MOTION_OK) std::exit(1);
+    joint.current = out.state;
+    static auto keep = find<keep_phase>(prototype, "quick_keep");
+    static auto read = find<kept_sample>(prototype, "quick_kept_sample");
+    static auto one_update = find<one_cycle>(prototype, "quick_update");
+    static auto update = find<joints_cycle>(prototype, "quick_joints_update");
+    long failed = 0;
+    phase_kept phase{};
+    if (keep(&move, 0.3, &phase)) ++failed;
+    const unsigned usual = _mm_getcsr();
+    const std::pair<const char *, unsigned> all[] = {{"usual", 0}, {"up", 0x4000}, {"down", 0x2000}, {"toward zero", 0x6000}, {"flush to zero", 0x8000}, {"denormals are zero", 0x0040}};
+    for (const auto &other : all) {
+        const bool changed = other.second != 0;
+        quick got[4]{};
+        phase_kept fresh{}, kept[2]{};
+        motion_controller c = controller;
+        motion_joints_head h = head;
+        motion_joint_place p = place;
+        motion_state state;
+        _mm_setcsr(usual | other.second);
+        uint32_t left[] = {ways<motion_trajectory>::quickly(&one, 0, 1, &got[0]), ways<motion_trajectory>::quickly(&one, 0.5, 0, &got[1]),
+                           ways<motion_move>::quickly(&move, 0, 1, &got[2]), ways<motion_move>::quickly(&move, 0.5, 0, &got[3]),
+                           keep(&move, 0.3, &fresh), read(&phase, 0.7, &got[0]), one_update(&c, &kept[0], &ask, &told),
+                           update(&h, &p, 1, &kept[1], 1, &joint, 1, 0, &out, 1, &flags)};
+        uint32_t library_says = ways<motion_move>::sample(&move, 0.5, &state);
+        _mm_setcsr(usual);
+        bool good = (library_says == MOTION_FLOAT_SETTINGS) == changed;
+        for (uint32_t x : left) good &= x == changed;
+        for (int i = 1; i < 4 && changed; ++i) good &= got[i].open == 128;
+        std::printf("settings: %s, %s\n", other.first, good ? changed ? "left to the library" : "answered" : "WRONG");
+        failed += !good;
+    }
+    return failed;
 }
 
 int main(int argc, char **argv) {
@@ -528,7 +639,7 @@ int main(int argc, char **argv) {
     if (!library || !prototype) return std::fprintf(stderr, "%s\n", dlerror()), 1;
     random_.seed(std::strtoull(argv[6], nullptr, 10));
     if (std::string(argv[3]) == "check") check(argv[4], std::atol(argv[5]));
-    else if (std::string(argv[3]) == "cases") cases(argv[4]);
+    else if (std::string(argv[3]) == "cases") return cases(argv[4]) + settings() != 0;
     else if (std::string(argv[3]) == "count") timed(0, std::atol(argv[5]), std::atoi(argv[4])), timed_cycles(0, std::max(2l, std::atol(argv[5]) / 20), std::atoi(argv[4]));
     else timed(std::atoi(argv[4]), std::atol(argv[5]), -1), timed_cycles(std::atoi(argv[4]), std::max(2l, std::atol(argv[5]) / 20), -1);
 }
