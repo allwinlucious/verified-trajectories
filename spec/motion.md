@@ -848,10 +848,11 @@ the line has none either.
 For joints that start within their limits, and for the main parts, that it is the first is proved for a joint that has no motion
 alone, whatever the error, for one whose kept speed or acceleration a group cannot take, and for `SpeedLimit`. It is tested, not
 proved, for `Line` and for a `LimitRange` that only the group has. In C and Python a mode or a value that cannot be read at all
-comes before everything else.
+comes before everything else. In C, of the joints whose mode or control does not exist the first is named, in the control loop too.
+That is proved: the contract once allowed any of them, and a caller who repairs the joint named would have begun with the wrong one.
 
 - **Contract:** `joint_modes plan_joints: planned` (`Refusal`, `Fails-at`, `First-leaves`); `group_motion raise::arrange`
-  (`First-unasked`).
+  (`First-unasked`); `ffi motion_plan_joints`, `ffi motion_joints_controller_update` (`Unasked`).
 
 ### Promise: missing limits in a group
 
@@ -1113,6 +1114,11 @@ Where the joint comes to rest is a result, not a target. There is no promise abo
 
 From the stop until the release every `update` follows the stop, whatever input it gets: an unchanged one, a new target, one that
 is not a number, in C even a null pointer.
+
+In Python `stop` may come while an `update` runs, from another thread or from an object that the `update` reads. From the next
+`update` on every one follows the stop then too, also if the list of joints has become longer or shorter, or if reading it fails.
+An `update` that had read a longer list used to put a new controller in the place of the one that was stopping, and the joints went on.
+This is tested, not proved, as no proof covers the Python code.
 
 - **Contract:** `controller update: updated`; `joint_loop update` (`Updated`); `ffi motion_controller_update`,
   `ffi motion_joints_controller_update`.
@@ -1782,6 +1788,7 @@ A promise that is not in this list has a proof behind it, named under its headin
 - That `first_time_at` finds the target position at the end, for the kinds of motion that chapter 8 names.
 - Equal bits of the calls that plan (chapter 10), and that equal limits given as `v_min` and `a_min` change none (chapter 9).
 - That a cycle which follows a motion asks for no memory, after the first call of its thread (chapter 10).
+- That a stop which comes while an `update` of the Python loop runs is kept (chapter 7).
 - That `Undecided` never comes (chapter 9).
 - With limits per direction (chapter 9), for `together` and for the groups of the library: that the search knows a way for every
   duration at which a joint is blocked. Where it knew none, it would go on by one binary64 number at a time, which is right and
