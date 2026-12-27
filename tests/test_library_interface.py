@@ -1114,6 +1114,17 @@ class Wrapper(unittest.TestCase):
             motion.plan_joints([slow, one])
         self.assertEqual((refused.exception.joint, refused.exception.reason), (0, None))
 
+    def test_a_target_in_motion_breaks_no_rule(self):
+        self.assertIsNone(motion.check((0, 0, 0), (1, 1.5, 0), 2, 5, 10))
+
+    def test_a_joint_that_needs_too_long_to_come_back_is_named(self):
+        """Coming back to 1 m/s takes 10,000 s. That is the error, not the start outside the limits that `check` names."""
+        slow = motion.Joint((0, 2, 0), (1, 0, 0), 1, .0001)
+        self.assertIsNotNone(motion.check(*slow[:5]))
+        with self.assertRaisesRegex(motion.TrajectoryDuration, "7000 s") as refused:
+            motion.plan_joints([motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1), slow])
+        self.assertEqual(refused.exception.joint, 1)
+
     def test_a_zero_limit_next_to_a_new_target(self):
         """Planned again from its rounded state, a joint with a zero limit can have no motion, and all go on with those that they have."""
         rise = motion.Joint((0, .25, .125), (2.8125, .875, .125), 1, 1, 0)

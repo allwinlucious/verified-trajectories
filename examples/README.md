@@ -30,7 +30,9 @@ Each demo starts from one short script, `NAME/demo.py`. In the first five it is 
 and planning, checking, drawing and recording are shared and live in [`shared/`](shared/). Start with
 [the rail](rail/demo.py). The delta robot brings its own model, checks and drawing, on the shared layout.
 
-[`library/`](library/README.md) is not a robot demo: it calls the [`motion` library](../docs/library.md) from Python, C++ and Rust.
+[`library/`](library/README.md) is not a robot demo: its [eleven short examples](library/README.md#one-subject-each) of the
+[`motion` library](../docs/library.md) go from one joint and a control loop to joints together, stops, limits, questions about a motion and errors. They are in Python
+and C++, the one about your own vector types only in C++, and one move and two loops are there in Rust too.
 
 [`blender/`](blender/README.md) renders three loops with Blender, planned by the same binaries: the Franka arm in a small
 work cell, [the G1 humanoid](blender/humanoid/README.md) moving crates between two belts, and
