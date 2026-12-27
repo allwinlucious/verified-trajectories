@@ -577,8 +577,8 @@ So `plan`, `plan_joints` and the loops do this:
 **`plan` in every cycle uses up the room**, because each new state is rounded again. Of 100 joints planned 400 times on the way, 38 still arrived late (63 without the rule). Use `replan`, `Controller` or
 `JointsController`: they keep the rest of the motion instead.
 
-With start and target in motion a `plan` takes about twice as long (7 µs instead of 3 in one measurement), and about 0.1 ms where a detour is avoided. For joints together it is twice as long too
-(0.15 ms for three, 0.3 ms for six), and where a detour is avoided 0.7 ms for three joints and 1.5 ms for six, up to 3 and 5 ms for 99 of 100: more than a control cycle of 1 ms.
+With start and target in motion a `plan` takes about twice as long (7 µs instead of 3 in one measurement), and about 0.1 ms where a detour is avoided. Joints together are planned a second time only
+where they could arrive early enough, and else only a common time is searched again. Where a detour is avoided they take 0.7 ms for three joints and 1.5 ms for six, up to 3 and 5 ms for 99 of 100: more than a control cycle of 1 ms.
 
 ## What is proved
 
